@@ -80,6 +80,13 @@ pub mod helpers {
     pub const GTEXTURE_POOL_ALLOC_RVA: u32 = 0x0DDB_E898;
     /// `GPoolSizeVRAMPercentage` (`0x0DDBE8C0`, `i32` percent).
     pub const GPOOL_SIZE_VRAM_PCT_RVA: u32 = 0x0DDB_E8C0;
+    /// `GAverageMS` (`0x0DEF5218`, `f32` ms — updated by UE5 AND by FSR 3.1 FI when `UpdateGlobalFrameTime=1`).
+    pub const GAVERAGE_MS_RVA: u32 = 0x0DEF_5218;
+    /// `GAverageFPS` (`0x0DEF5258`, `f32` fps — includes FSR 3.1 interpolated frames when `UpdateGlobalFrameTime=1`).
+    pub const GAVERAGE_FPS_RVA: u32 = 0x0DEF_5258;
+    /// `FFXFrameInterpolation` smoothed displayed FPS (`0x0DF59C10`, `f32`) & ms (`0x0DF59C14`, `f32`, verified at `0x04C18DB0`).
+    pub const FFX_FI_AVG_FPS_RVA: u32 = 0x0DF5_9C10;
+    pub const FFX_FI_AVG_MS_RVA: u32 = 0x0DF5_9C14;
 }
 
 /// Verified x64 inline detour specification checked offline (against `ArkAscended.exe`) and at runtime before patching.
@@ -134,6 +141,19 @@ pub const HOOK_ENGINE_TICK: ClientDetourSpec = ClientDetourSpec {
     rva: 0x0639_D360,
     expected_bytes: &[
         0x48, 0x89, 0x4C, 0x24, 0x08, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
+    ],
+    rip_rel: None,
+};
+
+/// `SetFSRFIEnabled(bool bEnabled)` (`0x04C35240`, 18 RIP-free prologue bytes).
+/// Blocks Wildcard's `EGFGSRManager` (`0x064A7490`) from resetting `r.FidelityFX.FI.Enabled` to `0`
+/// ONLY when opt-in `ASA_FRAME_GEN=1` is active (default OFF!).
+pub const HOOK_SET_FSR_FI_ENABLED: ClientDetourSpec = ClientDetourSpec {
+    name: "SetFSRFIEnabled",
+    rva: 0x04C3_5240,
+    expected_bytes: &[
+        0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00,
+        0x0F, 0xB6, 0xD9,
     ],
     rip_rel: None,
 };
@@ -345,6 +365,11 @@ pub mod cvar_rvas {
     pub const NANITE_STREAMING_POOL_SIZE: u32 = 0x0DDA_F4F0;
     pub const FSR_ENABLE: u32 = 0x0DDD_A0B8;
     pub const FSR_FI_ENABLE: u32 = 0x0DDD_A4A8;
+    pub const FSR_FI_OVERRIDE_SWAPCHAIN_DX12: u32 = 0x0DDD_A550;
+    pub const FSR_FI_UPDATE_GLOBAL_FRAME_TIME: u32 = 0x0DDD_A4D8;
+    pub const FSR_FI_ALLOW_ASYNC_WORKLOADS: u32 = 0x0DDD_A568;
+    pub const REFLEX_ENABLE: u32 = 0x0DDD_A7B8;
+    pub const REFLEX_MODE: u32 = 0x0DDD_A818;
     pub const AA_METHOD: u32 = 0x0DDA_FFB8;
     pub const TAA_UPSCALER: u32 = 0x0DDC_AB98;
     pub const TAA_UPSAMPLING: u32 = 0x0DDB_00D8;
@@ -354,6 +379,12 @@ pub mod cvar_rvas {
     pub const CLOUD_RT_MODE: u32 = 0x0DDD_47D0;
     pub const CLOUD_PREFER_ASYNC: u32 = 0x0DDD_4818;
     pub const CLOUD_APPLY_FOG_LATE: u32 = 0x0DDD_4180;
+    pub const CLOUD_STEP_SIZE_ZERO_DENSITY: u32 = 0x0DDD_4120;
+    pub const CLOUD_VIEW_RAY_SAMPLE_MAX: u32 = 0x0DDD_40F0;
+    pub const BLOOM_ASYNC_COMPUTE: u32 = 0x0DDC_9EF0;
+    pub const LUMEN_SURFACE_CACHE_ATLAS_SIZE: u32 = 0x0DDC_5080;
+    pub const LUMEN_GLOBAL_SDF_RESOLUTION: u32 = 0x0DDC_4FE8;
+    pub const LUMEN_UNUSED_PAGES_FRAMES: u32 = 0x0DDC_58E0;
     pub const VOLFOG_CONSERVATIVE_DEPTH: u32 = 0x0DDD_4600;
     pub const LUMEN_ASYNC_COMPUTE: u32 = 0x0DDC_3A28;
     pub const LUMEN_DIFFUSE_ASYNC: u32 = 0x0DDC_3BB0;
@@ -411,7 +442,16 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         name: "r.Streaming.PoolSize",
         wrapper_rva: cvar_rvas::STREAMING_POOL_SIZE,
         ctor_rva: 0x0115_5EE0,
-        value: CvarValue::Int(3200),
+        value: CvarValue::Int(2600),
+        dlss_only: false,
+    },
+    // Wave 7 VRAM: Restore UE 5.8.3 stock `r.VT.PoolSizeScale=1.0` at boot (Wildcard inflated to 1.50).
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "r.VT.PoolSizeScale",
+        wrapper_rva: cvar_rvas::VT_POOL_SIZE_SCALE,
+        ctor_rva: 0x0115_D870,
+        value: CvarValue::Float(1.0),
         dlss_only: false,
     },
     // Removed `r.Streaming.FramesForFullUpdate=1` (stock=5) and fixed `r.Streaming.LimitPoolSizeToVRAM` to 0 (stock=0):
@@ -632,6 +672,62 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         value: CvarValue::Int(1),
         dlss_only: false,
     },
+    // Wave 6+7 Zero-Downgrade GPU & VRAM Cuts (measured live on RTX 3070 via ASA_GPU_PASS_PROBE, gated by `ASA_GPU_OPTS=1`):
+    // - `r.VolumetricCloud.StepSizeOnZeroConservativeDensity=4`: skips 4x faster strictly in zero-density empty air
+    //   (`-1.94 ms` GPU measured on RTX 3070; keeps `Mode=1` & `EmptySpaceSkipping=0`, zero blocky artifacts!).
+    // - `r.VolumetricCloud.ViewRaySampleMaxCount=128.0`: trims Wildcard's 192 cap to 128 (`-1.01 ms` GPU, `-31 MB` VRAM).
+    // - `r.Bloom.AsyncCompute=1`: restores UE5 stock async-compute FFT bloom (Wildcard forced `0`).
+    // - `r.LumenScene.SurfaceCache.AtlasSize=2048`: cuts Lumen atlas VRAM (`-215..336 MB` measured, 0 GPU regression).
+    // - `r.LumenScene.GlobalSDF.Resolution=128`: restores UE5 stock `128` from Wildcard's `200` (`-100 MB` VRAM, `-0.13 ms` GPU).
+    // - `r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages=64`: reclaims stale Lumen surface cache pages 4x faster.
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.VolumetricCloud.StepSizeOnZeroConservativeDensity",
+        wrapper_rva: cvar_rvas::CLOUD_STEP_SIZE_ZERO_DENSITY,
+        ctor_rva: 0x011F_74E0,
+        value: CvarValue::Int(4),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.VolumetricCloud.ViewRaySampleMaxCount",
+        wrapper_rva: cvar_rvas::CLOUD_VIEW_RAY_SAMPLE_MAX,
+        ctor_rva: 0x011F_7420,
+        value: CvarValue::Float(128.0),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.Bloom.AsyncCompute",
+        wrapper_rva: cvar_rvas::BLOOM_ASYNC_COMPUTE,
+        ctor_rva: 0x011C_EA10,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Computations,
+        name: "r.LumenScene.SurfaceCache.AtlasSize",
+        wrapper_rva: cvar_rvas::LUMEN_SURFACE_CACHE_ATLAS_SIZE,
+        ctor_rva: 0x011B_2E20,
+        value: CvarValue::Int(2048),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Computations,
+        name: "r.LumenScene.GlobalSDF.Resolution",
+        wrapper_rva: cvar_rvas::LUMEN_GLOBAL_SDF_RESOLUTION,
+        ctor_rva: 0x011B_2A20,
+        value: CvarValue::Int(128),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Computations,
+        name: "r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages",
+        wrapper_rva: cvar_rvas::LUMEN_UNUSED_PAGES_FRAMES,
+        ctor_rva: 0x011B_5640,
+        value: CvarValue::Int(64),
+        dlss_only: false,
+    },
     // Domain 5: ANIMATIONS (UE 5.8.3 Animation Budget Allocator + 0-frame wake)
     VerifiedClientCvar {
         domain: DomainTag::Animations,
@@ -713,6 +809,51 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         ctor_rva: 0x0110_68D0,
         value: CvarValue::Float(66.7),
         dlss_only: true,
+    },
+];
+
+/// Opt-in FSR 3.1 Frame Generation + NVIDIA Streamline Reflex CVar table.
+/// STRICTLY gated by `ASA_FRAME_GEN=1` (default OFF = `0` — NEVER enforced during native runs!).
+pub const FRAME_GEN_CVAR_TABLE: &[VerifiedClientCvar] = &[
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.FidelityFX.FI.Enabled",
+        wrapper_rva: cvar_rvas::FSR_FI_ENABLE,
+        ctor_rva: 0x0124_0DB0,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.FidelityFX.FI.OverrideSwapChainDX12",
+        wrapper_rva: cvar_rvas::FSR_FI_OVERRIDE_SWAPCHAIN_DX12,
+        ctor_rva: 0x0124_1050,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.FidelityFX.FI.UpdateGlobalFrameTime",
+        wrapper_rva: cvar_rvas::FSR_FI_UPDATE_GLOBAL_FRAME_TIME,
+        ctor_rva: 0x0124_0E70,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "t.Streamline.Reflex.Enable",
+        wrapper_rva: cvar_rvas::REFLEX_ENABLE,
+        ctor_rva: 0x0124_23B0,
+        value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "t.Streamline.Reflex.Mode",
+        wrapper_rva: cvar_rvas::REFLEX_MODE,
+        ctor_rva: 0x0124_2520,
+        value: CvarValue::Int(1),
+        dlss_only: false,
     },
 ];
 
@@ -824,6 +965,8 @@ pub struct HookConfig {
     pub dlss_quality_lock: bool,
     /// Target `r.ScreenPercentage` when `dlss_quality_lock` is active (default `66.7` = DLSS Quality).
     pub target_screen_pct: f32,
+    /// Opt-in FSR 3.1 Frame Generation + NVIDIA Reflex (`ASA_FRAME_GEN=1`, strictly default `false`!).
+    pub frame_gen_enabled: bool,
 }
 
 impl Default for HookConfig {
@@ -832,6 +975,7 @@ impl Default for HookConfig {
             hooks_enabled: true,
             dlss_quality_lock: true,
             target_screen_pct: 66.7,
+            frame_gen_enabled: false,
         }
     }
 }
@@ -847,6 +991,7 @@ impl HookConfig {
         };
         let hooks_enabled = parse_bool("ASA_CLIENT_HOOKS", true);
         let dlss_quality_lock = hooks_enabled && parse_bool("ASA_CLIENT_DLSS", true);
+        let frame_gen_enabled = hooks_enabled && parse_bool("ASA_FRAME_GEN", false);
         let target_screen_pct = get("ASA_SCREEN_PERCENTAGE")
             .and_then(|s| s.trim().parse::<f32>().ok())
             .filter(|v| v.is_finite())
@@ -856,6 +1001,7 @@ impl HookConfig {
             hooks_enabled,
             dlss_quality_lock,
             target_screen_pct,
+            frame_gen_enabled,
         }
     }
 
@@ -968,15 +1114,23 @@ pub fn build_counter_trampoline_bytes(
 pub struct HookTelemetrySnapshot {
     pub hooks_installed: u32,
     pub dlss_lock_active: bool,
+    pub frame_gen_active: bool,
     pub apply_settings_calls: u64,
     pub res_scale_overrides: u64,
     pub dlss_disable_blocked: u64,
+    pub fsr_fi_disable_blocked: u64,
     pub cvar_enforcements: u64,
     pub live_screen_pct: f32,
     pub live_dlss_enable: i32,
     pub live_dlss_supported: bool,
     pub live_fsr_enable: i32,
     pub live_fsr_fi_enable: i32,
+    pub live_reflex_enable: i32,
+    pub live_reflex_mode: i32,
+    pub live_avg_fps_engine: f32,
+    pub live_avg_ms_engine: f32,
+    pub live_ffx_fi_fps: f32,
+    pub live_ffx_fi_ms: f32,
     pub live_aa_method: i32,
     pub live_hzb_occlusion: i32,
     pub live_cloud_ess: i32,
@@ -1010,6 +1164,8 @@ pub struct HookTelemetrySnapshot {
     pub nvngx_dlss_loaded: bool,
     pub sl_interposer_loaded: bool,
     pub sl_dlss_loaded: bool,
+    pub sl_reflex_loaded: bool,
+    pub amd_ffx_fg_loaded: bool,
     pub dlss_is_active_calls: u64,
     pub dlss_begin_view_calls: u64,
     pub dlss_add_passes_calls: u64,
@@ -1019,9 +1175,11 @@ pub struct HookTelemetrySnapshot {
 
 static HOOKS_INSTALLED_COUNT: AtomicU32 = AtomicU32::new(0);
 static DLSS_LOCK_ACTIVE: AtomicBool = AtomicBool::new(false);
+static FRAME_GEN_ACTIVE: AtomicBool = AtomicBool::new(false);
 static APPLY_SETTINGS_CALLS: AtomicU64 = AtomicU64::new(0);
 static RES_SCALE_OVERRIDES: AtomicU64 = AtomicU64::new(0);
 static DLSS_DISABLE_BLOCKED: AtomicU64 = AtomicU64::new(0);
+static FSR_FI_DISABLE_BLOCKED: AtomicU64 = AtomicU64::new(0);
 static CVAR_ENFORCEMENTS: AtomicU64 = AtomicU64::new(0);
 
 static SNAP_SCREEN_PCT_BITS: AtomicU32 = AtomicU32::new(0);
@@ -1029,6 +1187,12 @@ static SNAP_DLSS_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_DLSS_SUPPORTED: AtomicBool = AtomicBool::new(false);
 static SNAP_FSR_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_FSR_FI_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_REFLEX_ENABLE: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_REFLEX_MODE: AtomicU32 = AtomicU32::new(u32::MAX);
+static SNAP_AVG_FPS_ENGINE_BITS: AtomicU32 = AtomicU32::new(0);
+static SNAP_AVG_MS_ENGINE_BITS: AtomicU32 = AtomicU32::new(0);
+static SNAP_FFX_FI_FPS_BITS: AtomicU32 = AtomicU32::new(0);
+static SNAP_FFX_FI_MS_BITS: AtomicU32 = AtomicU32::new(0);
 static SNAP_AA_METHOD: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_HZB_OCCLUSION: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_CLOUD_ESS: AtomicU32 = AtomicU32::new(u32::MAX);
@@ -1062,6 +1226,8 @@ static SNAP_NVNGX_CORE_LOADED: AtomicBool = AtomicBool::new(false);
 static SNAP_NVNGX_LOADED: AtomicBool = AtomicBool::new(false);
 static SNAP_SL_INTERPOSER_LOADED: AtomicBool = AtomicBool::new(false);
 static SNAP_SL_DLSS_LOADED: AtomicBool = AtomicBool::new(false);
+static SNAP_SL_REFLEX_LOADED: AtomicBool = AtomicBool::new(false);
+static SNAP_AMD_FFX_FG_LOADED: AtomicBool = AtomicBool::new(false);
 static PROBE_DLSS_IS_ACTIVE_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static PROBE_DLSS_BEGIN_VIEW_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 static PROBE_DLSS_COUNTER_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -1082,15 +1248,23 @@ pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
     HookTelemetrySnapshot {
         hooks_installed: HOOKS_INSTALLED_COUNT.load(Ordering::Acquire),
         dlss_lock_active: DLSS_LOCK_ACTIVE.load(Ordering::Acquire),
+        frame_gen_active: FRAME_GEN_ACTIVE.load(Ordering::Acquire),
         apply_settings_calls: APPLY_SETTINGS_CALLS.load(Ordering::Acquire),
         res_scale_overrides: RES_SCALE_OVERRIDES.load(Ordering::Acquire),
         dlss_disable_blocked: DLSS_DISABLE_BLOCKED.load(Ordering::Acquire),
+        fsr_fi_disable_blocked: FSR_FI_DISABLE_BLOCKED.load(Ordering::Acquire),
         cvar_enforcements: CVAR_ENFORCEMENTS.load(Ordering::Acquire),
         live_screen_pct: f32::from_bits(SNAP_SCREEN_PCT_BITS.load(Ordering::Acquire)),
         live_dlss_enable: SNAP_DLSS_ENABLE.load(Ordering::Acquire) as i32,
         live_dlss_supported: SNAP_DLSS_SUPPORTED.load(Ordering::Acquire),
         live_fsr_enable: SNAP_FSR_ENABLE.load(Ordering::Acquire) as i32,
         live_fsr_fi_enable: SNAP_FSR_FI_ENABLE.load(Ordering::Acquire) as i32,
+        live_reflex_enable: SNAP_REFLEX_ENABLE.load(Ordering::Acquire) as i32,
+        live_reflex_mode: SNAP_REFLEX_MODE.load(Ordering::Acquire) as i32,
+        live_avg_fps_engine: f32::from_bits(SNAP_AVG_FPS_ENGINE_BITS.load(Ordering::Acquire)),
+        live_avg_ms_engine: f32::from_bits(SNAP_AVG_MS_ENGINE_BITS.load(Ordering::Acquire)),
+        live_ffx_fi_fps: f32::from_bits(SNAP_FFX_FI_FPS_BITS.load(Ordering::Acquire)),
+        live_ffx_fi_ms: f32::from_bits(SNAP_FFX_FI_MS_BITS.load(Ordering::Acquire)),
         live_aa_method: SNAP_AA_METHOD.load(Ordering::Acquire) as i32,
         live_hzb_occlusion: SNAP_HZB_OCCLUSION.load(Ordering::Acquire) as i32,
         live_cloud_ess: SNAP_CLOUD_ESS.load(Ordering::Acquire) as i32,
@@ -1124,6 +1298,8 @@ pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
         nvngx_dlss_loaded: SNAP_NVNGX_LOADED.load(Ordering::Acquire),
         sl_interposer_loaded: SNAP_SL_INTERPOSER_LOADED.load(Ordering::Acquire),
         sl_dlss_loaded: SNAP_SL_DLSS_LOADED.load(Ordering::Acquire),
+        sl_reflex_loaded: SNAP_SL_REFLEX_LOADED.load(Ordering::Acquire),
+        amd_ffx_fg_loaded: SNAP_AMD_FFX_FG_LOADED.load(Ordering::Acquire),
         dlss_is_active_calls: read_probe_counter(&PROBE_DLSS_IS_ACTIVE_ADDR),
         dlss_begin_view_calls: read_probe_counter(&PROBE_DLSS_BEGIN_VIEW_ADDR),
         dlss_add_passes_calls: read_probe_counter(&PROBE_DLSS_COUNTER_ADDR),
@@ -1260,6 +1436,7 @@ mod win_hooks {
     static ORIG_APPLY_SETTINGS: AtomicUsize = AtomicUsize::new(0);
     static ORIG_SET_RES_SCALE: AtomicUsize = AtomicUsize::new(0);
     static ORIG_ENABLE_DLSS: AtomicUsize = AtomicUsize::new(0);
+    static ORIG_SET_FSR_FI_ENABLED: AtomicUsize = AtomicUsize::new(0);
     static ORIG_ENGINE_TICK: AtomicUsize = AtomicUsize::new(0);
     static ORIG_SHOOTER_BROWSE: AtomicUsize = AtomicUsize::new(0);
     static ORIG_BROADCAST_TRAVEL_FAILURE: AtomicUsize = AtomicUsize::new(0);
@@ -1656,6 +1833,13 @@ mod win_hooks {
                             | cvar_rvas::VSM_WPO_DISABLE_LOD_BIAS
                             | cvar_rvas::VSM_RECEIVER_MASK_LOCAL
                             | cvar_rvas::LUMEN_RADIANCE_CACHE_SORT_TILES
+                            | cvar_rvas::CLOUD_STEP_SIZE_ZERO_DENSITY
+                            | cvar_rvas::CLOUD_VIEW_RAY_SAMPLE_MAX
+                            | cvar_rvas::BLOOM_ASYNC_COMPUTE
+                            | cvar_rvas::LUMEN_SURFACE_CACHE_ATLAS_SIZE
+                            | cvar_rvas::LUMEN_GLOBAL_SDF_RESOLUTION
+                            | cvar_rvas::LUMEN_UNUSED_PAGES_FRAMES
+                            | cvar_rvas::VT_POOL_SIZE_SCALE
                     )
                 {
                     continue;
@@ -1729,9 +1913,34 @@ mod win_hooks {
                     }
                 }
             }
+            // Opt-in FSR 3.1 Frame Generation + NVIDIA Reflex (ONLY when `ASA_FRAME_GEN=1`!)
+            if FRAME_GEN_ACTIVE.load(Ordering::Acquire) {
+                for spec in FRAME_GEN_CVAR_TABLE {
+                    let icvar = unsafe { cvar_ptr(base, spec.wrapper_rva) };
+                    if icvar.is_null() {
+                        continue;
+                    }
+                    if let CvarValue::Int(want) = spec.value {
+                        let cur = unsafe { cvar_get_int(icvar) };
+                        if force_all || cur != Some(want) {
+                            if let Some(stock) = cur {
+                                if let Ok(mut b) = CVAR_BACKUP.lock() {
+                                    b.save_once(
+                                        spec.name,
+                                        spec.wrapper_rva,
+                                        icvar as usize,
+                                        CvarValue::Int(stock),
+                                        CvarValue::Int(want),
+                                    );
+                                }
+                            }
+                            unsafe { cvar_set_int(base, icvar, want) };
+                            CVAR_ENFORCEMENTS.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                }
+            }
         }
-
-        // Read `GetDefault<UDLSSSettings>()->bEnableDLSSD3D12` (+0x31) safely on GameThread once engine is live.
         if SNAP_DLSS_D3D12_SETTING.load(Ordering::Acquire) == 0xFF {
             let get_cfg: unsafe extern "C" fn() -> *const u8 =
                 unsafe { std::mem::transmute(base + helpers::GET_DLSS_SETTINGS_RVA as usize) };
@@ -1766,6 +1975,28 @@ mod win_hooks {
             }
             if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::FSR_FI_ENABLE)) {
                 SNAP_FSR_FI_ENABLE.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::REFLEX_ENABLE)) {
+                SNAP_REFLEX_ENABLE.store(v as u32, Ordering::Release);
+            }
+            if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::REFLEX_MODE)) {
+                SNAP_REFLEX_MODE.store(v as u32, Ordering::Release);
+            }
+            let avg_ms = std::ptr::read_volatile((base + helpers::GAVERAGE_MS_RVA as usize) as *const f32);
+            let avg_fps = std::ptr::read_volatile((base + helpers::GAVERAGE_FPS_RVA as usize) as *const f32);
+            let fi_fps = std::ptr::read_volatile((base + helpers::FFX_FI_AVG_FPS_RVA as usize) as *const f32);
+            let fi_ms = std::ptr::read_volatile((base + helpers::FFX_FI_AVG_MS_RVA as usize) as *const f32);
+            if avg_ms.is_finite() {
+                SNAP_AVG_MS_ENGINE_BITS.store(avg_ms.to_bits(), Ordering::Release);
+            }
+            if avg_fps.is_finite() {
+                SNAP_AVG_FPS_ENGINE_BITS.store(avg_fps.to_bits(), Ordering::Release);
+            }
+            if fi_fps.is_finite() {
+                SNAP_FFX_FI_FPS_BITS.store(fi_fps.to_bits(), Ordering::Release);
+            }
+            if fi_ms.is_finite() {
+                SNAP_FFX_FI_MS_BITS.store(fi_ms.to_bits(), Ordering::Release);
             }
             if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::AA_METHOD)) {
                 SNAP_AA_METHOD.store(v as u32, Ordering::Release);
@@ -1842,6 +2073,11 @@ mod win_hooks {
             SNAP_NVNGX_LOADED.store(is_module_loaded("nvngx_dlss.dll"), Ordering::Release);
             SNAP_SL_INTERPOSER_LOADED.store(is_module_loaded("sl.interposer.dll"), Ordering::Release);
             SNAP_SL_DLSS_LOADED.store(is_module_loaded("sl.dlss.dll"), Ordering::Release);
+            SNAP_SL_REFLEX_LOADED.store(is_module_loaded("sl.reflex.dll"), Ordering::Release);
+            SNAP_AMD_FFX_FG_LOADED.store(
+                is_module_loaded("amd_fidelityfx_framegeneration_dx12.dll"),
+                Ordering::Release,
+            );
         }
     }
 
@@ -1911,6 +2147,20 @@ mod win_hooks {
                 let icvar = cvar_ptr(base, cvar_rvas::SCREEN_PERCENTAGE);
                 cvar_set_float(base, icvar, target_sp);
             }
+        }
+    }
+
+    unsafe extern "C" fn detour_set_fsr_fi_enabled(enable: u8) {
+        let fg_on = FRAME_GEN_ACTIVE.load(Ordering::Acquire);
+        let mut effective = enable;
+        if fg_on && enable == 0 {
+            effective = 1;
+            FSR_FI_DISABLE_BLOCKED.fetch_add(1, Ordering::Relaxed);
+        }
+        let orig_addr = ORIG_SET_FSR_FI_ENABLED.load(Ordering::Acquire);
+        if orig_addr != 0 {
+            let orig: unsafe extern "C" fn(u8) = unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(effective) };
         }
     }
 
@@ -2136,35 +2386,29 @@ mod win_hooks {
         }
 
         const PROBE_STEPS: &[ProbeStep] = &[
-            ProbeStep { label: "ALL_ON_DLSS_START", cvar: "", val: ProbeVal::None },
-            // 1. Direct DLSS vs TSR & DLSS Preset comparison (zero downgrade)
-            ProbeStep { label: "DLSS_OFF_TSR_66_7", cvar: "r.NGX.DLSS.Enable", val: ProbeVal::Int(0) },
-            ProbeStep { label: "DLSS_Preset_C_CNN", cvar: "r.NGX.DLSS.Preset", val: ProbeVal::Int(3) },
-            ProbeStep { label: "DLSS_Preset_E_CNN", cvar: "r.NGX.DLSS.Preset", val: ProbeVal::Int(5) },
-            ProbeStep { label: "DLSS_Preset_J_Transf", cvar: "r.NGX.DLSS.Preset", val: ProbeVal::Int(10) },
-            ProbeStep { label: "DLSS_Preset_K_Transf", cvar: "r.NGX.DLSS.Preset", val: ProbeVal::Int(11) },
-            // 2. Zero-downgrade GPU/Async/EarlyZ/HZB/Cloud/Lumen/Shadow efficiency checks
-            ProbeStep { label: "Cloud_PreferAsync_0", cvar: "r.VolumetricRenderTarget.PreferAsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "Cloud_Mode_Check_0", cvar: "r.VolumetricRenderTarget.Mode", val: ProbeVal::Int(0) },
-            ProbeStep { label: "Cloud_Mode_3", cvar: "r.VolumetricRenderTarget.Mode", val: ProbeVal::Int(3) },
+            ProbeStep { label: "W6B_BASE_START", cvar: "", val: ProbeVal::None },
+            // Re-check Lumen AsyncCompute strictly AFTER world settle (t>=48s)
             ProbeStep { label: "Lumen_AsyncCompute_0", cvar: "r.Lumen.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "Lumen_DiffuseAsync_0", cvar: "r.Lumen.DiffuseIndirect.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "Lumen_ReflAsync_0", cvar: "r.Lumen.Reflections.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "RDG_AsyncCompute_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "EarlyZPass_2_Opaque", cvar: "r.EarlyZPass", val: ProbeVal::Int(2) },
-            ProbeStep { label: "EarlyZPass_3_Masked", cvar: "r.EarlyZPass", val: ProbeVal::Int(3) },
-            ProbeStep { label: "HZB_Occlusion_0", cvar: "r.HZBOcclusion", val: ProbeVal::Int(0) },
-            ProbeStep { label: "DropMips_2_Hidden", cvar: "r.Streaming.DropMips", val: ProbeVal::Int(2) },
-            ProbeStep { label: "StreamPool_1400MB", cvar: "r.Streaming.PoolSize", val: ProbeVal::Int(1400) },
-            ProbeStep { label: "StreamPool_1000MB", cvar: "r.Streaming.PoolSize", val: ProbeVal::Int(1000) },
-            // 3. Per-pass GPU cost decomposition under real Tensor DLSS
-            ProbeStep { label: "PASS_VolumetricCloud_0", cvar: "r.VolumetricCloud", val: ProbeVal::Int(0) },
-            ProbeStep { label: "PASS_ShadowQuality_0", cvar: "r.ShadowQuality", val: ProbeVal::Int(0) },
-            ProbeStep { label: "PASS_LumenDiffuse_0", cvar: "r.Lumen.DiffuseIndirect.Allow", val: ProbeVal::Int(0) },
-            ProbeStep { label: "PASS_LumenRefl_0", cvar: "r.Lumen.Reflections.Allow", val: ProbeVal::Int(0) },
-            ProbeStep { label: "PASS_DistFieldShadow_0", cvar: "r.DistanceFieldShadowing", val: ProbeVal::Int(0) },
-            ProbeStep { label: "PASS_VolumetricFog_0", cvar: "r.VolumetricFog", val: ProbeVal::Int(0) },
-            ProbeStep { label: "ALL_ON_DLSS_END", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "Bloom_AsyncCompute_0", cvar: "r.Bloom.AsyncCompute", val: ProbeVal::Int(0) },
+            // Volumetric Clouds zero-downgrade sample & empty-air levers (Mode=1, ESS=0 untouched!)
+            ProbeStep { label: "Cloud_ZeroStep_4", cvar: "r.VolumetricCloud.StepSizeOnZeroConservativeDensity", val: ProbeVal::Int(4) },
+            ProbeStep { label: "Cloud_ZeroStep_6", cvar: "r.VolumetricCloud.StepSizeOnZeroConservativeDensity", val: ProbeVal::Int(6) },
+            ProbeStep { label: "Cloud_ViewMax_128", cvar: "r.VolumetricCloud.ViewRaySampleMaxCount", val: ProbeVal::Float(128.0) },
+            ProbeStep { label: "Cloud_ViewMax_96", cvar: "r.VolumetricCloud.ViewRaySampleMaxCount", val: ProbeVal::Float(96.0) },
+            ProbeStep { label: "Cloud_ShadViewMax_48", cvar: "r.VolumetricCloud.Shadow.ViewRaySampleMaxCount", val: ProbeVal::Float(48.0) },
+            ProbeStep { label: "Cloud_ShadMapMax_64", cvar: "r.VolumetricCloud.ShadowMap.RaySampleMaxCount", val: ProbeVal::Float(64.0) },
+            // Lumen GI & SurfaceCache cadence / memory levers
+            ProbeStep { label: "Lumen_GlobalSDF_128", cvar: "r.LumenScene.GlobalSDF.Resolution", val: ProbeVal::Int(128) },
+            ProbeStep { label: "Lumen_DirectUpd_64", cvar: "r.LumenScene.DirectLighting.UpdateFactor", val: ProbeVal::Int(64) },
+            ProbeStep { label: "Lumen_CardCapt_128", cvar: "r.LumenScene.SurfaceCache.CardCaptureFactor", val: ProbeVal::Int(128) },
+            ProbeStep { label: "Lumen_RadBudget_64", cvar: "r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget", val: ProbeVal::Int(64) },
+            ProbeStep { label: "Lumen_OctRes_8", cvar: "r.Lumen.ScreenProbeGather.TracingOctahedronResolution", val: ProbeVal::Int(8) },
+            ProbeStep { label: "Lumen_SkipFoliage_1", cvar: "r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipFoliageHits", val: ProbeVal::Int(1) },
+            ProbeStep { label: "VSM_SMRT_Adaptive_1", cvar: "r.Shadow.Virtual.SMRT.AdaptiveRayCount", val: ProbeVal::Int(1) },
+            ProbeStep { label: "Water_ReflChecker_1", cvar: "r.Water.SingleLayer.Reflection.DownsampleCheckerboard", val: ProbeVal::Int(1) },
+            ProbeStep { label: "W6B_BASE_END", cvar: "", val: ProbeVal::None },
         ];
 
         struct ProbeState {
@@ -2305,8 +2549,8 @@ mod win_hooks {
             }
 
             let elapsed = now.duration_since(st.step_started.unwrap()).as_secs_f64();
-            // Skip first 0.8s so GPU pipeline settles after CVar toggle; accumulate 0.8s..3.2s.
-            if elapsed >= 0.8 {
+            // Skip first 0.6s so GPU pipeline settles after CVar toggle; accumulate 0.6s..2.6s.
+            if elapsed >= 0.6 {
                 let spc = unsafe {
                     std::ptr::read_volatile((base + RVA_GSECONDS_PER_CYCLE) as *const f64)
                 };
@@ -2342,7 +2586,7 @@ mod win_hooks {
                 st.prims_sum += prims as u64;
             }
 
-            if elapsed >= 3.2 {
+            if elapsed >= 2.6 {
                 let step = PROBE_STEPS[st.step_idx];
                 let nf = st.frames.max(1) as f64;
                 let dlss_d = read_probe_counter(&PROBE_DLSS_COUNTER_ADDR).saturating_sub(st.dlss_start);
@@ -2526,6 +2770,7 @@ mod win_hooks {
     pub fn detach_hooks_and_restore_cvars() -> DetachSummary {
         HOOKS_ACTIVE.store(false, Ordering::Release);
         DLSS_LOCK_ACTIVE.store(false, Ordering::Release);
+        FRAME_GEN_ACTIVE.store(false, Ordering::Release);
 
         // 1. Restore every overridden CVar back to its saved stock value (preferring GameThread tick when live).
         let cvars_restored = if ENGINE_TICK_SEEN.load(Ordering::Acquire)
@@ -2662,6 +2907,7 @@ mod win_hooks {
         EXE_BASE.store(base, Ordering::Release);
         HOOKS_ACTIVE.store(cfg.hooks_enabled, Ordering::Release);
         DLSS_LOCK_ACTIVE.store(cfg.dlss_quality_lock, Ordering::Release);
+        FRAME_GEN_ACTIVE.store(cfg.frame_gen_enabled, Ordering::Release);
         TARGET_SCREEN_PCT_BITS.store(cfg.target_screen_pct.to_bits(), Ordering::Release);
 
         // Opt-in diagnostic probes (`ASA_DLSS_PROBE=1` or `ASA_GPU_PASS_PROBE=1` or active hooks):
@@ -2862,6 +3108,16 @@ mod win_hooks {
             ) {
                 installed += 1;
             }
+            if cfg.frame_gen_enabled
+                && install_detour(
+                    base,
+                    &HOOK_SET_FSR_FI_ENABLED,
+                    detour_set_fsr_fi_enabled as *const () as usize,
+                    &ORIG_SET_FSR_FI_ENABLED,
+                )
+            {
+                installed += 1;
+            }
             if install_detour(
                 base,
                 &HOOK_ENGINE_TICK,
@@ -2955,7 +3211,7 @@ mod tests {
 
         let mut names = HashSet::new();
         let mut wrappers = HashSet::new();
-        for c in CLIENT_CVAR_TABLE {
+        for c in CLIENT_CVAR_TABLE.iter().chain(FRAME_GEN_CVAR_TABLE.iter()) {
             for b in banned {
                 assert!(
                     !c.name.eq_ignore_ascii_case(b),
@@ -3038,9 +3294,13 @@ mod tests {
         let def = HookConfig::from_env_fn(|_| None);
         assert!(def.hooks_enabled);
         assert!(def.dlss_quality_lock);
+        assert!(!def.frame_gen_enabled, "ASA_FRAME_GEN must default OFF (0)");
         assert!((def.target_screen_pct - 66.7).abs() < 1e-4);
         assert!((def.effective_resolution_scale(1.0) * 85.0 - 66.7).abs() < 1e-3);
         assert!(def.effective_dlss_enable(false));
+
+        let fg_on = HookConfig::from_env_fn(|k| (k == "ASA_FRAME_GEN").then(|| "1".into()));
+        assert!(fg_on.frame_gen_enabled);
 
         let mut env_native = HashMap::new();
         env_native.insert("ASA_CLIENT_HOOKS", "1".to_string());
@@ -3197,6 +3457,7 @@ mod tests {
         // 1. Verify all 4 detour prologues + 3 counter probes + opt-in local-MP patches/hooks byte-for-byte.
         for h in ALL_CLIENT_HOOKS.iter().chain(ALL_COUNTER_PROBES.iter()).chain(
             [
+                &HOOK_SET_FSR_FI_ENABLED,
                 &PATCH_IS_NETWORK_COMPATIBLE,
                 &PATCH_EOS_IP_CONN_SKIP_CLOSE,
                 &HOOK_SHOOTER_BROWSE,
@@ -3252,7 +3513,7 @@ mod tests {
 
         // 3. Verify EVERY CVar ctor function actually references its claimed `.data` wrapper_rva!
         // Scans the 256-byte ctor body for RIP-relative disp32 resolving to `wrapper_rva` (or `wrapper_rva + 8`).
-        for c in CLIENT_CVAR_TABLE {
+        for c in CLIENT_CVAR_TABLE.iter().chain(FRAME_GEN_CVAR_TABLE.iter()) {
             let code = read_at_rva(c.ctor_rva, 256);
             let mut found = false;
             for pos in 0..code.len().saturating_sub(4) {

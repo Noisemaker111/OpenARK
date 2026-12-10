@@ -38,6 +38,7 @@ import {
   DEFAULT_GPU_BROKER_URL,
   DEFAULT_MIN_FREE_VRAM_MIB,
   DEFAULT_ORIGIN_SCRIPT,
+  DEFAULT_PAK99_UCAS,
   DEFAULT_PAK99_UTOC,
   DEFAULT_PROF_DLL,
   DEFAULT_SERVER_DIR,
@@ -2303,6 +2304,243 @@ async function executeServerGrind(opts: {
   console.log("\n" + formatMatrixReport(matrix, { diff: true }));
 }
 
+function findClientPid(): number | null {
+  try {
+    const r = Bun.spawnSync([
+      "pwsh",
+      "-NoProfile",
+      "-Command",
+      "(Get-Process ArkAscended -ErrorAction SilentlyContinue | Select-Object -First 1).Id",
+    ]);
+    const id = Number(r.stdout.toString().trim());
+    return Number.isFinite(id) && id > 0 ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+function killClientProcesses(wrapperPid?: number): void {
+  try {
+    Bun.spawnSync(["taskkill", "/IM", "ArkAscended.exe", "/T", "/F"]);
+  } catch {}
+  if (wrapperPid && wrapperPid > 0) {
+    try {
+      Bun.spawnSync(["taskkill", "/PID", String(wrapperPid), "/T", "/F"]);
+    } catch {}
+  }
+}
+
+function sendClientWindowClick(rx: number, ry: number): boolean {
+  const clientPid = findClientPid();
+  if (!clientPid) return false;
+  const ps = `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class AsaClick {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr hWnd, ref POINT lpPoint);
+  [DllImport("user32.dll")] public static extern void SwitchToThisWindow(IntPtr hWnd, bool fAltTab);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int X, int Y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint dwFlags, uint dx, uint dy, uint dwData, UIntPtr dwExtraInfo);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  public static IntPtr FindMainWindow(uint targetPid) {
+    IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows((h, l) => {
+      uint p = 0; GetWindowThreadProcessId(h, out p);
+      if (p == targetPid && IsWindowVisible(h)) {
+        RECT r; if (GetWindowRect(h, out r)) {
+          long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+          if (area > bestArea) { bestArea = area; best = h; }
+        }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
+}
+"@
+$hwnd = [AsaClick]::FindMainWindow(${clientPid})
+if ($hwnd -eq [IntPtr]::Zero) { exit 1 }
+[AsaClick]::ShowWindow($hwnd, 9) | Out-Null
+[AsaClick]::SwitchToThisWindow($hwnd, $true)
+[AsaClick]::SetForegroundWindow($hwnd) | Out-Null
+Start-Sleep -Milliseconds 250
+$crect = New-Object AsaClick+RECT
+[AsaClick]::GetClientRect($hwnd, [ref]$crect) | Out-Null
+$w = [Math]::Max(1, $crect.Right - $crect.Left)
+$h = [Math]::Max(1, $crect.Bottom - $crect.Top)
+$origin = New-Object AsaClick+POINT
+$origin.X = 0; $origin.Y = 0
+[AsaClick]::ClientToScreen($hwnd, [ref]$origin) | Out-Null
+$cx = [int]($w * ${rx})
+$cy = [int]($h * ${ry})
+$sx = $origin.X + $cx
+$sy = $origin.Y + $cy
+[AsaClick]::SetCursorPos($sx, $sy) | Out-Null
+Start-Sleep -Milliseconds 120
+$lp = [IntPtr]((($cy -band 0xFFFF) -shl 16) -bor ($cx -band 0xFFFF))
+[AsaClick]::PostMessage($hwnd, 0x0200, [IntPtr]::Zero, $lp) | Out-Null
+Start-Sleep -Milliseconds 50
+[AsaClick]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 80
+[AsaClick]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+Start-Sleep -Milliseconds 100
+[AsaClick]::PostMessage($hwnd, 0x0201, [IntPtr]1, $lp) | Out-Null
+Start-Sleep -Milliseconds 50
+[AsaClick]::PostMessage($hwnd, 0x0202, [IntPtr]::Zero, $lp) | Out-Null
+exit 0
+`;
+  try {
+    const r = Bun.spawnSync(["pwsh", "-NoProfile", "-Command", ps]);
+    return r.exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
+function captureClientScreenshot(outPng: string): boolean {
+  const clientPid = findClientPid();
+  if (!clientPid) return false;
+  const ps = `
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class AsaShot {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  public static IntPtr FindMainWindow(uint targetPid) {
+    IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows((h, l) => {
+      uint p = 0; GetWindowThreadProcessId(h, out p);
+      if (p == targetPid && IsWindowVisible(h)) {
+        RECT r; if (GetWindowRect(h, out r)) {
+          long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+          if (area > bestArea) { bestArea = area; best = h; }
+        }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
+}
+"@
+$hwnd = [AsaShot]::FindMainWindow(${clientPid})
+if ($hwnd -eq [IntPtr]::Zero) { exit 1 }
+$rect = New-Object AsaShot+RECT
+[AsaShot]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
+$w = [Math]::Max(1, $rect.Right - $rect.Left)
+$h = [Math]::Max(1, $rect.Bottom - $rect.Top)
+$bmp = New-Object System.Drawing.Bitmap($w, $h)
+$gfx = [System.Drawing.Graphics]::FromImage($bmp)
+$hdc = $gfx.GetHdc()
+$ok = [AsaShot]::PrintWindow($hwnd, $hdc, 2)
+$gfx.ReleaseHdc($hdc)
+if (-not $ok) { $gfx.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size($w, $h))) }
+$bmp.Save('${outPng.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
+$gfx.Dispose(); $bmp.Dispose()
+exit 0
+`;
+  try {
+    const r = Bun.spawnSync(["pwsh", "-NoProfile", "-Command", ps]);
+    return r.exitCode === 0 && existsSync(outPng) && statSync(outPng).size > 2000;
+  } catch {
+    return false;
+  }
+}
+
+function isInWorldWindow(w: WindowEventWithPasses): boolean {
+  if (w.frames < 10) return false;
+  const p = w.gpu_passes;
+  if (p?.active && (p.frames ?? 0) > 0) {
+    // Character creation portrait has clouds=0, baseNanite~1.4ms, lumenGi~0.4ms;
+    // real TheIsland_WP open world has baseNanite>=2.5ms, lumenGi>=1.5ms, or clouds>=0.25ms.
+    const nanite = p.base_nanite_ms ?? 0;
+    const lgi = p.lumen_gi_ms ?? 0;
+    const clouds = p.clouds_ms ?? 0;
+    return nanite >= 2.5 || lgi >= 1.5 || clouds >= 0.25;
+  }
+  return (w.dlss_passes ?? 0) >= 10 && w.gpu_ms >= 10 && w.vram_local_mb >= 4000;
+}
+
+function sendClientConsoleCommands(commands: string[]): boolean {
+  if (commands.length === 0) return true;
+  const clientPid = findClientPid();
+  if (!clientPid) return false;
+  // Batch console commands cleanly using UE5's `|` command separator (<=8 cmds per submit to stay under input buffer limits).
+  const chunks: string[] = [];
+  for (let i = 0; i < commands.length; i += 8) {
+    chunks.push(commands.slice(i, i + 8).join(" | "));
+  }
+  const encoded = Buffer.from(JSON.stringify(chunks), "utf8").toString("base64");
+  const ps = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class AsaConsole {
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  public static IntPtr FindMainWindow(uint targetPid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      uint p = 0;
+      GetWindowThreadProcessId(h, out p);
+      if (p == targetPid && IsWindowVisible(h)) { found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+  public static void TapKey(byte vk) {
+    keybd_event(vk, 0, 0, UIntPtr.Zero);
+    System.Threading.Thread.Sleep(30);
+    keybd_event(vk, 0, 2, UIntPtr.Zero);
+  }
+}
+"@
+$hwnd = [AsaConsole]::FindMainWindow(${clientPid})
+if ($hwnd -eq [IntPtr]::Zero) { exit 1 }
+[AsaConsole]::SetForegroundWindow($hwnd) | Out-Null
+Start-Sleep -Milliseconds 150
+$chunks = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')) | ConvertFrom-Json
+foreach ($cmd in $chunks) {
+  [AsaConsole]::TapKey(0xC0) # VK_OEM_3 (tilde/backtick console key)
+  Start-Sleep -Milliseconds 120
+  [System.Windows.Forms.Clipboard]::SetText([string]$cmd)
+  [System.Windows.Forms.SendKeys]::SendWait('^v')
+  Start-Sleep -Milliseconds 60
+  [AsaConsole]::TapKey(0x0D) # VK_RETURN
+  Start-Sleep -Milliseconds 350
+}
+exit 0
+`;
+  try {
+    const r = Bun.spawnSync(["pwsh", "-NoProfile", "-STA", "-Command", ps]);
+    return r.exitCode === 0;
+  } catch {
+    return false;
+  }
+}
+
 async function executeClientGrind(opts: {
   tierArg: GrindTierArg;
   host?: string | null;
@@ -2322,12 +2560,21 @@ async function executeClientGrind(opts: {
   const vramStatus = brokerStatus.reachable ? null : queryNvidiaVram();
   const gpuAccess = evaluateGpuAccess(brokerStatus, vramStatus, DEFAULT_MIN_FREE_VRAM_MIB);
 
+  // On slim thin-client installs where pakchunk99-Windows.ucas is absent on disk,
+  // live runs must mount the virtual .ucas streaming proxy even for client:idle.
+  const effectiveVirtualUcas =
+    opts.virtualUcas !== undefined
+      ? opts.virtualUcas
+      : !opts.dryRun && !existsSync(DEFAULT_PAK99_UCAS)
+        ? true
+        : undefined;
+
   const plans = tiers.map((tier) =>
     buildClientTierPlan({
       tier,
       host: opts.host,
       mode: opts.mode,
-      virtualUcas: opts.virtualUcas,
+      virtualUcas: effectiveVirtualUcas,
       sampleSec: opts.sampleSec,
       gpuAccess,
       brokerStatus,
@@ -2389,101 +2636,269 @@ async function executeClientGrind(opts: {
 
   const commit = getHeadCommitShort();
   const recorded: GrindRecord[] = [];
+  const needStreamingStack = plans.some((p) => p.virtualUcas);
+  let virtualUcasSize: number | undefined;
+  let originProc: ReturnType<typeof spawn> | null = null;
+  let proxyProc: ReturnType<typeof spawn> | null = null;
 
-  for (const plan of plans) {
-    const outDir = path.dirname(plan.profOutPath);
-    mkdirSync(outDir, { recursive: true });
-    try {
-      rmSync(plan.profOutPath, { force: true });
-    } catch {}
-
-    // Optional virtual .ucas streaming proxy stack for load/heavy tiers
-    if (plan.virtualUcas) {
-      await step(`boot-streaming-proxy (${plan.tier})`, async () => {
-        const originProc = spawn(
-          ["bun", DEFAULT_ORIGIN_SCRIPT, "--host", "127.0.0.1", "--port", "8089", "--pak99-utoc", DEFAULT_PAK99_UTOC],
-          { log: path.join(outDir, `origin-${plan.tier}.log`), cwd: REPO_ROOT },
-        );
-        await waitFor({ http: "http://127.0.0.1:8089/health", pid: originProc.pid, stall: 60 });
-        const proxyProc = spawn(
-          [
-            DEFAULT_STREAM_EXE,
-            "proxy",
-            "--utoc",
-            DEFAULT_PAK99_UTOC,
-            "--origin",
-            "http://127.0.0.1:8089",
-            "--cache-dir",
-            DEFAULT_CACHE_DIR,
-            "--cache-mb",
-            "3072",
-            "--ram-mb",
-            "128",
-            "--bind",
-            "127.0.0.1:8088",
-          ],
-          { log: path.join(outDir, `proxy-${plan.tier}.log`), cwd: REPO_ROOT },
-        );
-        await waitFor({ http: "http://127.0.0.1:8088/health", pid: proxyProc.pid, stall: 30 });
-      });
-    }
-
-    if (isMultiplayerMode(plan.mode)) {
-      await step(`apply-mp-engine-ini (${plan.tier})`, () => {
-        applyMpLocalIniFile(plan.engineIni);
-        onCleanup(() => {
-          try {
-            restoreMpLocalIniFile(plan.engineIni);
-          } catch {}
-        });
-      });
-    }
-
-    const useHotReloadLoader = existsSync(plan.loaderDllSrc);
-    await step(`install-client-dlls (${plan.tier})`, () => {
-      cleanClientLoaderArtifacts(plan.win64Dir);
-      if (useHotReloadLoader) {
-        copyFileSync(plan.loaderDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
-        copyFileSync(plan.payloadDllSrc, path.join(plan.win64Dir, "asa_client_payload.dll"));
-      } else {
-        copyFileSync(plan.payloadDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
+  const stopStreamingStack = () => {
+    for (const p of [proxyProc, originProc]) {
+      if (p) {
+        try {
+          Bun.spawnSync(["taskkill", "/PID", String(p.pid), "/T", "/F"]);
+        } catch {}
+        try {
+          p.kill();
+        } catch {}
       }
-      onCleanup(() => cleanClientLoaderArtifacts(plan.win64Dir));
-    });
+    }
+    proxyProc = null;
+    originProc = null;
+  };
+  onCleanup(stopStreamingStack);
 
-    await step(`run-client-${plan.tier} (${plan.gpuAccess.strategy})`, async () => {
-      const proc = spawn(plan.execCommand, {
-        log: path.join(outDir, `client-${plan.tier}.log`),
-        cwd: plan.win64Dir,
-        env: plan.env,
-      });
-      await proc.exited;
-      cleanClientLoaderArtifacts(plan.win64Dir);
+  if (needStreamingStack) {
+    const streamLogDir = path.join(REPO_ROOT, ".runs", "grind");
+    mkdirSync(streamLogDir, { recursive: true });
+    await step("boot-streaming-proxy (shared across tiers)", async () => {
+      originProc = spawn(
+        ["bun", DEFAULT_ORIGIN_SCRIPT, "--host", "127.0.0.1", "--port", "8089", "--pak99-utoc", DEFAULT_PAK99_UTOC],
+        { log: path.join(streamLogDir, "origin.log"), cwd: REPO_ROOT },
+      );
+      await waitFor({ http: "http://127.0.0.1:8089/health", pid: originProc.pid, stall: 60 });
+      try {
+        const health = (await (await fetch("http://127.0.0.1:8089/health")).json()) as {
+          containers?: Array<{ name: string; virtualUcasSize?: number }>;
+        };
+        const c99 = health.containers?.find((c) => c.name === "pakchunk99-Windows");
+        if (c99?.virtualUcasSize && c99.virtualUcasSize > 0) {
+          virtualUcasSize = c99.virtualUcasSize;
+        }
+      } catch {}
+
+      proxyProc = spawn(
+        [
+          DEFAULT_STREAM_EXE,
+          "proxy",
+          "--utoc",
+          DEFAULT_PAK99_UTOC,
+          "--origin",
+          "http://127.0.0.1:8089",
+          "--cache-dir",
+          DEFAULT_CACHE_DIR,
+          "--cache-mb",
+          "3072",
+          "--ram-mb",
+          "128",
+          "--bind",
+          "127.0.0.1:8088",
+          "--force-origin",
+        ],
+        { log: path.join(streamLogDir, "proxy.log"), cwd: REPO_ROOT },
+      );
+      await waitFor({ http: "http://127.0.0.1:8088/health", pid: proxyProc.pid, stall: 30 });
+    });
+  }
+
+  try {
+    for (const plan of plans) {
+      const outDir = path.dirname(plan.profOutPath);
+      mkdirSync(outDir, { recursive: true });
+      try {
+        rmSync(plan.profOutPath, { force: true });
+      } catch {}
+
+      if (plan.virtualUcas && virtualUcasSize && virtualUcasSize > 0) {
+        plan.env.ASA_VIRTUAL_UCAS_SIZE = String(virtualUcasSize);
+      }
+      // Forward opt-in runtime experiment toggles (`ASA_FRAME_GEN`, `ASA_GPU_PASS_PROBE*`, `ASA_GPU_OPTS`).
+      for (const k of [
+        "ASA_FRAME_GEN",
+        "ASA_SKIP_AMD_FFX",
+        "ASA_GPU_OPTS",
+        "ASA_GPU_PASS_PROBE",
+        "ASA_GPU_PASS_PROBE_START_SEC",
+        "ASA_GPU_PASS_PROBE_OUT",
+      ]) {
+        if (process.env[k] !== undefined) plan.env[k] = process.env[k]!;
+      }
+      if (plan.env.ASA_FRAME_GEN === "1") {
+        plan.env.ASA_SKIP_AMD_FFX = "0";
+        if (!plan.execCommand.includes("-fsrswapchain")) {
+          plan.execCommand = [...plan.execCommand, "-fsrswapchain"];
+        }
+      }
+
       if (isMultiplayerMode(plan.mode)) {
-        restoreMpLocalIniFile(plan.engineIni);
+        await step(`apply-mp-engine-ini (${plan.tier})`, () => {
+          applyMpLocalIniFile(plan.engineIni);
+          onCleanup(() => {
+            try {
+              restoreMpLocalIniFile(plan.engineIni);
+            } catch {}
+          });
+        });
       }
-    });
 
-    await step(`record-client-${plan.tier}`, () => {
-      const telemetryFile = existsSync(plan.profOutPath) ? plan.profOutPath : DEFAULT_LIVE_LOG;
-      if (!existsSync(telemetryFile)) {
-        throw new Failure(`client telemetry JSONL missing at ${telemetryFile}`, 3);
-      }
-      const rec = buildClientRecordFromJsonl({
-        text: readFileSync(telemetryFile, "utf8"),
-        tier: plan.tier,
-        tag: opts.tag ?? `grind-client-${plan.tier}`,
-        source: path.relative(REPO_ROOT, telemetryFile),
-        commit,
-        ts: new Date().toISOString(),
-        mode: "proof",
+      const useHotReloadLoader = existsSync(plan.loaderDllSrc);
+      await step(`install-client-dlls (${plan.tier})`, () => {
+        cleanClientLoaderArtifacts(plan.win64Dir);
+        if (useHotReloadLoader) {
+          copyFileSync(plan.loaderDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
+          copyFileSync(plan.payloadDllSrc, path.join(plan.win64Dir, "asa_client_payload.dll"));
+        } else {
+          copyFileSync(plan.payloadDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
+        }
+        onCleanup(() => cleanClientLoaderArtifacts(plan.win64Dir));
       });
-      if (!rec) {
-        throw new Failure(`no steady telemetry windows parsed from ${telemetryFile}`, 3);
-      }
-      appendLedgerRecords(opts.ledgerPath, [rec]);
-      recorded.push(rec);
-    });
+
+      let recordedSteadyFloorSec = 0;
+      await step(`run-client-${plan.tier} (${plan.gpuAccess.strategy})`, async () => {
+        const proc = spawn(plan.execCommand, {
+          log: path.join(outDir, `client-${plan.tier}.log`),
+          cwd: plan.win64Dir,
+          env: plan.env,
+        });
+        let exited = false;
+        proc.exited.then(() => {
+          exited = true;
+        });
+
+        const targetWins = Math.max(2, Math.round(plan.sampleSec / 5));
+        const maxWallSec = 180;
+        const t0 = performance.now();
+        let firstWinAt: number | null = null;
+        let clickedCreate = false;
+        let clickedSpawn = false;
+        let inWorldAt: number | null = null;
+        let scriptSent = plan.consoleScript.length === 0;
+        let steadyFloorSec = 45;
+        let shotTaken = false;
+        const shotPath = path.join(outDir, `client-${plan.tier}-${opts.tag ?? "grind"}.png`);
+
+        try {
+          while (!exited && (performance.now() - t0) / 1000 < maxWallSec) {
+            await Bun.sleep(2500);
+            const elapsedSec = (performance.now() - t0) / 1000;
+            const telemetryPath = existsSync(plan.profOutPath) ? plan.profOutPath : null;
+            if (!telemetryPath) continue;
+            const text = readFileSync(telemetryPath, "utf8");
+            const { windows } = parseTelemetryJsonl(text) as { windows: WindowEventWithPasses[] };
+            if (firstWinAt === null && windows.some((w) => w.frames >= 10)) {
+              firstWinAt = elapsedSec;
+            }
+            const worldWins = windows.filter(isInWorldWindow);
+            if (worldWins.length > 0 && inWorldAt === null) {
+              inWorldAt = worldWins[0].t_sec;
+              steadyFloorSec = inWorldAt + 12;
+              process.stderr.write(
+                `[grind:${plan.tier} @ ${elapsedSec.toFixed(1)}s] entered 3D world (t=${inWorldAt.toFixed(1)}s); settling until t>=${steadyFloorSec.toFixed(0)}s\n`,
+              );
+            }
+
+            // If still on Character Creation (no in-world windows yet), click CREATE -> SPAWN automatically.
+            if (inWorldAt === null && firstWinAt !== null) {
+              if (!clickedCreate && elapsedSec >= firstWinAt + 2.5) {
+                clickedCreate = true;
+                const ok = sendClientWindowClick(0.87, 0.89);
+                process.stderr.write(`[grind:${plan.tier} @ ${elapsedSec.toFixed(1)}s] clicked CREATE (ok=${ok})\n`);
+              } else if (clickedCreate && !clickedSpawn && elapsedSec >= firstWinAt + 9.5) {
+                clickedSpawn = true;
+                const ok = sendClientWindowClick(0.87, 0.90);
+                process.stderr.write(`[grind:${plan.tier} @ ${elapsedSec.toFixed(1)}s] clicked SPAWN (ok=${ok})\n`);
+              }
+            }
+
+            if (inWorldAt !== null && !scriptSent && worldWins.length >= 2) {
+              scriptSent = true;
+              const ok = sendClientConsoleCommands(plan.consoleScript);
+              const lastT = windows.at(-1)?.t_sec ?? elapsedSec;
+              steadyFloorSec = lastT + (plan.tier === "heavy" ? 15 : 10);
+              process.stderr.write(
+                `[grind:${plan.tier} @ ${elapsedSec.toFixed(1)}s] console script (${plan.consoleScript.length} cmds, ok=${ok}); settling until t>=${steadyFloorSec.toFixed(0)}s\n`,
+              );
+            }
+
+            const readyWins = worldWins.filter((w) => w.t_sec >= steadyFloorSec);
+            const lastW = windows.at(-1);
+            if (lastW) {
+              const p = lastW.gpu_passes;
+              const passStr = p?.active
+                ? ` nanite=${p.base_nanite_ms?.toFixed(2)} lGI=${p.lumen_gi_ms?.toFixed(2)} cloud=${p.clouds_ms?.toFixed(2)}`
+                : "";
+              process.stderr.write(
+                `[grind:${plan.tier} @ ${elapsedSec.toFixed(1)}s] wins=${windows.length} world=${worldWins.length} steady=${readyWins.length}/${targetWins} fps=${lastW.mean_fps} gpu=${lastW.gpu_ms}ms vram=${lastW.vram_local_mb}MB ws=${lastW.ws_mb}MB${passStr}\n`,
+              );
+            }
+            if (!shotTaken && readyWins.length >= 1) {
+              shotTaken = captureClientScreenshot(shotPath);
+            }
+            if (inWorldAt !== null && scriptSent && readyWins.length >= targetWins) {
+              recordedSteadyFloorSec = steadyFloorSec;
+              break;
+            }
+          }
+          if (!shotTaken && !exited) {
+            captureClientScreenshot(shotPath);
+          }
+        } finally {
+          killClientProcesses(proc.pid);
+          await Promise.race([proc.exited, Bun.sleep(5000)]);
+          // Retry DLL removal briefly while OS releases image handles.
+          for (let i = 0; i < 10; i++) {
+            cleanClientLoaderArtifacts(plan.win64Dir);
+            if (!existsSync(path.join(plan.win64Dir, "VERSION.dll"))) break;
+            await Bun.sleep(250);
+          }
+          if (isMultiplayerMode(plan.mode)) {
+            restoreMpLocalIniFile(plan.engineIni);
+          }
+        }
+      });
+
+      await step(`record-client-${plan.tier}`, () => {
+        const telemetryFile = existsSync(plan.profOutPath) ? plan.profOutPath : DEFAULT_LIVE_LOG;
+        if (!existsSync(telemetryFile)) {
+          throw new Failure(`client telemetry JSONL missing at ${telemetryFile}`, 3);
+        }
+        // Keep only steady in-world windows (never mix Character Creation portrait windows into world metrics).
+        const rawText = readFileSync(telemetryFile, "utf8");
+        const filteredLines: string[] = [];
+        for (const line of rawText.split(/\r?\n/)) {
+          const t = line.trim();
+          if (!t) continue;
+          try {
+            const obj = JSON.parse(t) as WindowEventWithPasses & { event?: string };
+            if (obj.event === "prof_init") {
+              filteredLines.push(t);
+            } else if (
+              obj.event === "window" &&
+              isInWorldWindow(obj) &&
+              (recordedSteadyFloorSec <= 0 || obj.t_sec >= recordedSteadyFloorSec)
+            ) {
+              filteredLines.push(t);
+            }
+          } catch {}
+        }
+        const recText = filteredLines.length >= 2 ? filteredLines.join("\n") + "\n" : rawText;
+        const rec = buildClientRecordFromJsonl({
+          text: recText,
+          tier: plan.tier,
+          tag: opts.tag ?? `grind-client-${plan.tier}`,
+          source: path.relative(REPO_ROOT, telemetryFile),
+          commit,
+          ts: new Date().toISOString(),
+          mode: "proof",
+        });
+        if (!rec) {
+          throw new Failure(`no steady in-world telemetry windows parsed from ${telemetryFile}`, 3);
+        }
+        appendLedgerRecords(opts.ledgerPath, [rec]);
+        recorded.push(rec);
+      });
+    }
+  } finally {
+    stopStreamingStack();
   }
 
   await verify("all client grind tiers recorded and Win64 clean", () => {

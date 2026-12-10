@@ -20,6 +20,7 @@ pub struct ClientBytePatch {
     pub est_saved_mb: f32,
     pub dlss_only: bool,
     pub shader_preload_only: bool,
+    pub frame_gen_only: bool,
 }
 
 /// 1. `FWindowsPlatformMemory::SetupMemoryPools` (`BackupOOMMemoryPool` `64 MB -> 1 MB`, `-63 MB` Private).
@@ -32,6 +33,7 @@ pub const PATCH_BACKUP_OOM_POOL: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 63.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 2a. `TCachedOSPageAllocator` site 1 (`64 MB -> 8 MB` ceiling — stops hoarding boot slabs in Private/WS).
@@ -44,6 +46,7 @@ pub const PATCH_CACHED_OS_PAGE_1: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 28.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 2b. `TCachedOSPageAllocator` site 2 (`64 MB -> 8 MB` ceiling).
@@ -56,6 +59,7 @@ pub const PATCH_CACHED_OS_PAGE_2: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 28.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 3a. `LowLevelTasks::FScheduler` standby worker scale `.data` float (`2.0f -> 1.0f`, `-20.7 MB` Private).
@@ -68,6 +72,7 @@ pub const PATCH_LOWLEVEL_TASKS_SCALE: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 10.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 3b. `LowLevelTasks::FScheduler::StartWorkers` NOP `addss xmm4, xmm4` (removes 2× standby multiplier).
@@ -80,6 +85,7 @@ pub const PATCH_LOWLEVEL_TASKS_DOUBLE: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 10.7,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 4. `NNERuntimeORT` startup skip (dead ONNX/DirectML/WARP/D3D11 DLL chain never used by gameplay, `-42.3 MB` image + private).
@@ -92,6 +98,7 @@ pub const PATCH_SKIP_NNE_RUNTIME_ORT: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 42.3,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 5a/b. `FFFXBackendModule::StartupModule` skip preloading unused AMD FidelityFX DX12 payload DLLs on NVIDIA RTX
@@ -107,6 +114,7 @@ pub const PATCH_SKIP_AMD_FFX_UPSCALER: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 27.4,
     dlss_only: true,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 pub const PATCH_SKIP_AMD_FFX_FRAMEGEN: ClientBytePatch = ClientBytePatch {
@@ -117,6 +125,7 @@ pub const PATCH_SKIP_AMD_FFX_FRAMEGEN: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 38.2,
     dlss_only: true,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 6. `r.ShaderCodeLibrary.PreloadShaderMaps` `.data` default (`1 -> 0`).
@@ -131,6 +140,7 @@ pub const PATCH_SHADER_PRELOAD_OFF: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 600.0,
     dlss_only: false,
     shader_preload_only: true,
+    frame_gen_only: false,
 };
 
 /// 7. `r.DiscardUnusedQuality` ctor default (`0 -> 1`).
@@ -144,6 +154,7 @@ pub const PATCH_DISCARD_UNUSED_QUALITY: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 300.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 8a. `RHI.TransientAllocator.MinimumHeapSize` `.data` default (`128 MB -> 32 MB`).
@@ -156,6 +167,7 @@ pub const PATCH_RHI_TRANSIENT_MIN_HEAP: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 192.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 8b. `RHI.TransientAllocator.GarbageCollectLatency` `.data` default (`16 -> 4` frames).
@@ -168,6 +180,7 @@ pub const PATCH_RHI_TRANSIENT_GC_LATENCY: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 64.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 9a. `d3d12.UploadHeap.BigBlock.PoolSize` `.data` default (`32 MB -> 8 MB`).
@@ -180,6 +193,7 @@ pub const PATCH_D3D12_UPLOAD_BIG_POOL: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 48.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 9b. `d3d12.UploadHeap.SmallBlock.PoolSize` `.data` default (`4 MB -> 2 MB`).
@@ -191,6 +205,7 @@ pub const PATCH_D3D12_UPLOAD_SMALL_POOL: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 8.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
 };
 
 /// 9c. `d3d12.FastAllocator.MinPagesToRetain` `.data` default (`5 -> 1`).
@@ -202,6 +217,23 @@ pub const PATCH_D3D12_FASTALLOC_MIN_PAGES: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 16.0,
     dlss_only: false,
     shader_preload_only: false,
+    frame_gen_only: false,
+};
+
+/// 10. Opt-in (`ASA_FRAME_GEN=1` ONLY, default OFF!) `EGFGSRManager` boot gate (`0x04C34BB5`):
+///     When `GameUserSettings.ini` has `FrameGenerationMethod=0`, Wildcard skips `0x04C34BE6` and sets
+///     `r.FidelityFX.FI.OverrideSwapChainDX12=0` before D3D12 creates the swapchain. Patching `cmp eax,1; je +0x2C`
+///     -> `nop; nop; nop; jmp +0x2C` forces Wildcard's own boot path to select FSR 3.1 FG (`[rdi+30h]=1`), keep
+///     `OverrideSwapChainDX12=1`, and load `FFXD3D12Backend` without editing any `.ini` files on disk!
+pub const PATCH_FORCE_FSR_FG_BOOT: ClientBytePatch = ClientBytePatch {
+    name: "EGFGSRManager_ForceFsrFgBoot",
+    rva: 0x04C3_4BB5,
+    expected: &[0x83, 0xF8, 0x01, 0x74, 0x2C],
+    replacement: &[0x90, 0x90, 0x90, 0xEB, 0x2C],
+    est_saved_mb: 0.0,
+    dlss_only: false,
+    shader_preload_only: false,
+    frame_gen_only: true,
 };
 
 pub const ALL_CLIENT_BYTE_PATCHES: &[ClientBytePatch] = &[
@@ -220,6 +252,7 @@ pub const ALL_CLIENT_BYTE_PATCHES: &[ClientBytePatch] = &[
     PATCH_D3D12_UPLOAD_BIG_POOL,
     PATCH_D3D12_UPLOAD_SMALL_POOL,
     PATCH_D3D12_FASTALLOC_MIN_PAGES,
+    PATCH_FORCE_FSR_FG_BOOT,
 ];
 
 /// `dtNavMesh::init(dtNavMesh* this, const dtNavMeshParams* params)` (`0x04CEE1C0`, 19 RIP-free prologue bytes).
@@ -258,6 +291,7 @@ pub struct MemFixConfig {
     pub enabled: bool,
     pub skip_amd_ffx: bool,
     pub disable_shader_preload: bool,
+    pub force_fsr_fg_boot: bool,
 }
 
 impl MemFixConfig {
@@ -272,13 +306,16 @@ impl MemFixConfig {
         let hooks_on = parse_bool("ASA_CLIENT_HOOKS", true);
         let mem_on = hooks_on && parse_bool("ASA_CLIENT_MEM_FIXES", true);
         let dlss_on = hooks_on && parse_bool("ASA_CLIENT_DLSS", true);
-        let skip_amd_ffx = mem_on && dlss_on && parse_bool("ASA_SKIP_AMD_FFX", true);
+        let frame_gen_on = hooks_on && parse_bool("ASA_FRAME_GEN", false);
+        // Never skip AMD FidelityFX FrameGen DLL when opt-in `ASA_FRAME_GEN=1` is requested!
+        let skip_amd_ffx = mem_on && dlss_on && !frame_gen_on && parse_bool("ASA_SKIP_AMD_FFX", true);
         // Shader preload disabled by default when mem fixes active; set `ASA_SHADER_PRELOAD=1` to keep stock preload.
         let disable_shader_preload = mem_on && !parse_bool("ASA_SHADER_PRELOAD", false);
         Self {
             enabled: mem_on,
             skip_amd_ffx,
             disable_shader_preload,
+            force_fsr_fg_boot: frame_gen_on,
         }
     }
 
@@ -298,10 +335,8 @@ pub fn parse_loader_mem_patches_env<F: Fn(&str) -> Option<String>>(get: F) -> u3
 
 pub fn mem_patches_applied() -> u32 {
     let local = PATCHES_APPLIED_COUNT.load(Ordering::Acquire);
-    if local > 0 {
-        return local;
-    }
-    parse_loader_mem_patches_env(|k| std::env::var(k).ok())
+    let loader = parse_loader_mem_patches_env(|k| std::env::var(k).ok());
+    loader.saturating_add(local)
 }
 
 pub fn navmesh_caps_applied() -> u64 {
@@ -414,6 +449,9 @@ mod win_mem_fixes {
             if spec.shader_preload_only && !cfg.disable_shader_preload {
                 continue;
             }
+            if spec.frame_gen_only && !cfg.force_fsr_fg_boot {
+                continue;
+            }
             if unsafe { apply_byte_patch(base, spec) } {
                 applied += 1;
             }
@@ -466,6 +504,12 @@ mod tests {
         let keep_preload = MemFixConfig::from_env_fn(|k| (k == "ASA_SHADER_PRELOAD").then(|| "1".into()));
         assert!(keep_preload.enabled);
         assert!(!keep_preload.disable_shader_preload);
+
+        let fg = MemFixConfig::from_env_fn(|k| (k == "ASA_FRAME_GEN").then(|| "1".into()));
+        assert!(fg.enabled);
+        assert!(!fg.skip_amd_ffx, "ASA_FRAME_GEN=1 must NOT skip AMD FidelityFX DLLs");
+        assert!(fg.force_fsr_fg_boot, "ASA_FRAME_GEN=1 must enable EGFGSRManager boot patch");
+        assert!(!def.force_fsr_fg_boot, "default config must keep force_fsr_fg_boot OFF");
 
         assert_eq!(parse_loader_mem_patches_env(|_| None), 0);
         assert_eq!(
