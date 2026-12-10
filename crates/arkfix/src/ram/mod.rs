@@ -597,6 +597,13 @@ pub(crate) fn init_gen1() {
 
 pub(crate) fn activate() -> u32 {
     let mut ok = 0u32;
+    match cold::install_gc_gate() {
+        Ok(()) => {
+            ok += 1;
+            eprintln!("arkfix: UWorld::Tick prefaults new joins before the scheduled GC check");
+        }
+        Err(e) => eprintln!("arkfix: skipped the scheduled GC join guard: {e}"),
+    }
     let specs: &[(&str, usize, &[u8], usize, &AtomicUsize)] = &[
         (
             "UAnimSequence::Serialize offloads CompressedByteStream+Tracks to ArkCas",
@@ -899,7 +906,7 @@ pub(crate) fn on_tick(gm: usize) {
     // On the first tick after SaveWorld returns, schedule a debounced, zero-hitch re-reclaim pass
     // (+3 s settle, +8 s live-tick observe, 2 MiB micro-batched MADV_PAGEOUT -> done ~14–16 s post-save).
     if active(BIT_RAM_OPT) && gm >= 0x10000 {
-        cold::note_engine_gc_state(ark_server_abi::world::game_world());
+        cold::observe_gc_without_gate();
         let save_t = unsafe { *((gm + GAMEMODE_LAST_SAVE_TIME) as *const f64) };
         let bits = save_t.to_bits();
         let slot = shared_last_save_time_slot();

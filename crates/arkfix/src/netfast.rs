@@ -14,8 +14,11 @@
 //!
 //! Modes: `1`/`mmsg` (recvmmsg/sendmmsg), `gso` (+ UDP_SEGMENT TX), `uring` (io_uring fixed buffers),
 //! `uring-gso`, `baseline` (same syscalls as stock, for A/B). Unset, `0` or `off`: stock path.
+//! On a testmap, `state/fast-udp.mode` overrides the environment on activation, including hot-swap.
 use ark_net_fast::{ArkNetEngine, PeerAddrV4, TransportConfig, TransportKind};
 use std::ffi::{c_int, c_void};
+use std::io::ErrorKind;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
@@ -35,6 +38,18 @@ pub fn parse_mode(v: Option<&str>) -> Result<Option<TransportKind>, String> {
         "baseline" => Ok(Some(TransportKind::Baseline)),
         other => Err(format!("unknown ARKFIX_FAST_UDP={other:?} (use mmsg, gso, uring, uring-gso, baseline or 0)")),
     }
+}
+
+fn configured_mode(env: Option<&str>, testmap_state: Option<&Path>) -> Result<Option<TransportKind>, String> {
+    if let Some(state) = testmap_state {
+        let path = state.join("fast-udp.mode");
+        match std::fs::read_to_string(&path) {
+            Ok(mode) => return parse_mode(Some(&mode)),
+            Err(err) if err.kind() == ErrorKind::NotFound => (),
+            Err(err) => return Err(format!("read {}: {err}", path.display())),
+        }
+    }
+    parse_mode(env)
 }
 
 fn set_errno(e: c_int) {
@@ -218,7 +233,8 @@ impl Net {
         }
     }
 
-    pub fn engine_stats(&self, fd: c_int) -> Option<ark_net_fast::ArkNetStats> {
+    #[cfg(test)]
+    fn engine_stats(&self, fd: c_int) -> Option<ark_net_fast::ArkNetStats> {
         self.slots.iter().find(|s| s.fd == fd)?.engine.as_ref().map(|e| e.stats())
     }
 
@@ -226,6 +242,16 @@ impl Net {
     /// datagrams that were received from the kernel but never asked for (lost with the engine).
     pub fn teardown(&mut self) -> usize {
         self.end_of_flush();
+        for slot in &self.slots {
+            if let Some(engine) = &slot.engine {
+                let stats = engine.stats();
+                eprintln!(
+                    "arkfix: fast UDP stats port={} mode={} rx_packets={} rx_syscalls={} rx_prefetch_hits={} tx_packets={} tx_syscalls={} tx_gso_bursts={} tx_flushes={}",
+                    engine.local_addr().port, self.kind, stats.rx_packets, stats.rx_syscalls, stats.rx_prefetch_hits,
+                    stats.tx_packets, stats.tx_syscalls, stats.tx_gso_bursts, stats.tx_batched_flushes
+                );
+            }
+        }
         let stranded = self.slots.iter().filter_map(|s| s.engine.as_ref()).map(|e| e.rx_queued()).sum();
         self.slots.clear();
         stranded
@@ -327,11 +353,15 @@ fn libc_sym(name: &std::ffi::CStr) -> usize {
     unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) as usize }
 }
 
-/// Reads `ARKFIX_FAST_UDP` and takes over the exe's `recvfrom` (and, with the `TickFlush` hook,
+/// Reads the UDP mode and takes over the exe's `recvfrom` (and, with the `TickFlush` hook,
 /// `sendto`) GOT slots. Returns the number of hooks installed (0 when off or anything failed).
 pub fn install() -> u32 {
     use ark_server_abi::offsets::{EXE_END, NET_DRIVER_TICK_FLUSH, NET_DRIVER_TICK_FLUSH_PROLOGUE, RECVFROM_GOT, SENDTO_GOT};
-    let kind = match parse_mode(std::env::var("ARKFIX_FAST_UDP").ok().as_deref()) {
+    let testmap_state = std::env::var_os("ARKFIX_TESTMAP")
+        .filter(|name| !name.is_empty() && std::env::var_os("ARKFIX_PROD").is_none())
+        .and_then(|_| ark_contracts::paths::resolve_state_dir());
+    let mode = std::env::var("ARKFIX_FAST_UDP").ok();
+    let kind = match configured_mode(mode.as_deref(), testmap_state.as_deref()) {
         Ok(Some(k)) => k,
         Ok(None) => return 0,
         Err(e) => {
@@ -390,19 +420,15 @@ pub fn install() -> u32 {
 pub fn deactivate() {
     use ark_server_abi::offsets::{RECVFROM_GOT, SENDTO_GOT};
     let rx_saved = RECVFROM_SAVED.swap(0, Ordering::AcqRel);
-    if rx_saved != 0 && !unsafe { unpatch_slot(RECVFROM_GOT, hook_recvfrom as *const () as usize, rx_saved) } {
-        eprintln!("arkfix: fast UDP: recvfrom GOT no longer ours; left as is");
-    }
+    let rx_restored = (rx_saved != 0).then(|| unsafe { unpatch_slot(RECVFROM_GOT, hook_recvfrom as *const () as usize, rx_saved) });
     let tx_saved = SENDTO_SAVED.swap(0, Ordering::AcqRel);
-    if tx_saved != 0 && !unsafe { unpatch_slot(SENDTO_GOT, hook_sendto as *const () as usize, tx_saved) } {
-        eprintln!("arkfix: fast UDP: sendto GOT no longer ours; left as is");
-    }
+    let tx_restored = (tx_saved != 0).then(|| unsafe { unpatch_slot(SENDTO_GOT, hook_sendto as *const () as usize, tx_saved) });
     ACTIVE.store(false, Ordering::Release);
     if let Some(mut n) = NET.lock().unwrap_or_else(|e| e.into_inner()).take() {
         let stranded = n.teardown();
         eprintln!(
-            "arkfix: fast UDP off: {} sockets released, {} datagrams served, {} sends batched, {} stranded in the RX batch",
-            n.stats.adopted, n.stats.rx_served, n.stats.tx_queued, stranded
+            "arkfix: fast UDP off: {} sockets released, {} datagrams served, {} sends batched, {} stranded in the RX batch, flush_errors={}, passthrough={}, GOT restored recvfrom={rx_restored:?} sendto={tx_restored:?}",
+            n.stats.adopted, n.stats.rx_served, n.stats.tx_queued, stranded, n.stats.flush_errors, n.stats.passthrough
         );
     }
 }
@@ -430,6 +456,24 @@ mod tests {
         assert_eq!(parse_mode(Some("baseline")), Ok(Some(TransportKind::Baseline)));
         assert!(parse_mode(Some("sqpoll")).is_err());
         assert!(parse_mode(Some("yes please")).is_err());
+    }
+
+    #[test]
+    fn testmap_mode_is_reread_on_activation() {
+        let dir = std::env::temp_dir().join(format!("arkfix-fast-udp-mode-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let env = Some("mmsg");
+        let path = dir.join("fast-udp.mode");
+        assert_eq!(configured_mode(env, Some(&dir)), Ok(Some(TransportKind::BatchedMmsg)));
+        std::fs::write(&path, "uring-gso\n").unwrap();
+        assert_eq!(configured_mode(env, Some(&dir)), Ok(Some(TransportKind::IoUringGsoGro)));
+        assert_eq!(configured_mode(env, None), Ok(Some(TransportKind::BatchedMmsg)));
+        std::fs::write(&path, "off\n").unwrap();
+        assert_eq!(configured_mode(env, Some(&dir)), Ok(None));
+        std::fs::write(&path, "typo\n").unwrap();
+        assert!(configured_mode(env, Some(&dir)).is_err());
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
     }
 
     #[test]

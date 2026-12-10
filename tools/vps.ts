@@ -177,6 +177,7 @@ function usage(): never {
   bun tools/vps.ts warm <up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
   bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
   bun tools/vps.ts bench-testmap --map <name> [--testmap <alias>] [--cpu] [--ram] [--perf] [--dwell <sec>] [--json] [--dry-run]
+  bun tools/vps.ts testmap-udp <alias> [--inspect | <off|mmsg|uring-gso> <VPS-libarkfix.so>]
   bun tools/vps.ts stream-origin <plan|status|smoke> [--port 8792] [--json] [--dry-run]   (ASE thin-client HTTP origin; --help for all)
   bun tools/vps.ts mux <start|status|stop>
   bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
@@ -289,6 +290,12 @@ if (import.meta.main) {
     case "bench-testmap":
       await cmdBenchTestmap(rest);
       break;
+    case "testmap-udp": {
+      if (rest.length === 0 || rest.includes("--help")) usage();
+      const script = readFileSync(new URL("./vps/testmap-udp.ts", import.meta.url), "utf8");
+      const result = await sshRun(["bun", "run", "-", ...rest].map(shQuote).join(" "), { input: script });
+      process.exit(result.status ?? 1);
+    }
     case "stream-origin":
       await cmdStreamOrigin(rest);
       break;
