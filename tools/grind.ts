@@ -4049,6 +4049,75 @@ function isInWorldWindow(w: WindowEventWithPasses): boolean {
 }
 
 /**
+ * Slim installs have no `pakchunk99-Windows.ucas` on disk: the client must stream it through the local
+ * origin (:8089) + proxy (:8088) or the first map load reads a missing container and crashes
+ * (`ArkAscended.exe+0x17FFC38`). Live runs auto-enable streaming when the file is absent.
+ */
+export function needsVirtualUcas(explicit: boolean | undefined, dryRun: boolean, pak99Ucas = DEFAULT_PAK99_UCAS): boolean | undefined {
+  if (explicit !== undefined) return explicit;
+  return !dryRun && !existsSync(pak99Ucas) ? true : undefined;
+}
+
+/** Boot the local streaming origin + proxy (torn down on exit via `onCleanup`). */
+async function bootStreamingStack(label: string): Promise<{ virtualUcasSize: number | undefined; stop: () => void }> {
+  let virtualUcasSize: number | undefined;
+  let originProc: ReturnType<typeof spawn> | null = null;
+  let proxyProc: ReturnType<typeof spawn> | null = null;
+  const stop = () => {
+    for (const p of [proxyProc, originProc]) {
+      if (!p) continue;
+      try {
+        Bun.spawnSync(["taskkill", "/PID", String(p.pid), "/T", "/F"]);
+      } catch {}
+      try {
+        p.kill();
+      } catch {}
+    }
+    proxyProc = null;
+    originProc = null;
+  };
+  onCleanup(stop);
+  const streamLogDir = path.join(REPO_ROOT, ".runs", "grind");
+  mkdirSync(streamLogDir, { recursive: true });
+  await step(`boot-streaming-proxy (${label})`, async () => {
+    originProc = spawn(
+      ["bun", DEFAULT_ORIGIN_SCRIPT, "--host", "127.0.0.1", "--port", "8089", "--pak99-utoc", DEFAULT_PAK99_UTOC],
+      { log: path.join(streamLogDir, "origin.log"), cwd: REPO_ROOT },
+    );
+    await waitFor({ http: "http://127.0.0.1:8089/health", pid: originProc.pid, stall: 60 });
+    try {
+      const health = (await (await fetch("http://127.0.0.1:8089/health")).json()) as {
+        containers?: Array<{ name: string; virtualUcasSize?: number }>;
+      };
+      const c99 = health.containers?.find((c) => c.name === "pakchunk99-Windows");
+      if (c99?.virtualUcasSize && c99.virtualUcasSize > 0) virtualUcasSize = c99.virtualUcasSize;
+    } catch {}
+    proxyProc = spawn(
+      [
+        DEFAULT_STREAM_EXE,
+        "proxy",
+        "--utoc",
+        DEFAULT_PAK99_UTOC,
+        "--origin",
+        "http://127.0.0.1:8089",
+        "--cache-dir",
+        DEFAULT_CACHE_DIR,
+        "--cache-mb",
+        "3072",
+        "--ram-mb",
+        "128",
+        "--bind",
+        "127.0.0.1:8088",
+        "--force-origin",
+      ],
+      { log: path.join(streamLogDir, "proxy.log"), cwd: REPO_ROOT },
+    );
+    await waitFor({ http: "http://127.0.0.1:8088/health", pid: proxyProc.pid, stall: 30 });
+  });
+  return { virtualUcasSize, stop };
+}
+
+/**
  * Singleplayer boots into Character Creation: click CREATE, then SPAWN, keyed off the first telemetry
  * window (the UI is up once frames flow). Shared by `client` and `--ab` grinds.
  */
@@ -4167,12 +4236,7 @@ async function executeClientGrind(opts: {
 
   // On slim thin-client installs where pakchunk99-Windows.ucas is absent on disk,
   // live runs must mount the virtual .ucas streaming proxy even for client:idle.
-  const effectiveVirtualUcas =
-    opts.virtualUcas !== undefined
-      ? opts.virtualUcas
-      : !opts.dryRun && !existsSync(DEFAULT_PAK99_UCAS)
-        ? true
-        : undefined;
+  const effectiveVirtualUcas = needsVirtualUcas(opts.virtualUcas, opts.dryRun);
 
   const plans = tiers.map((tier) =>
     buildClientTierPlan({
@@ -4254,68 +4318,8 @@ async function executeClientGrind(opts: {
   const commit = getHeadCommitShort();
   const recorded: GrindRecord[] = [];
   const needStreamingStack = plans.some((p) => p.virtualUcas);
-  let virtualUcasSize: number | undefined;
-  let originProc: ReturnType<typeof spawn> | null = null;
-  let proxyProc: ReturnType<typeof spawn> | null = null;
-
-  const stopStreamingStack = () => {
-    for (const p of [proxyProc, originProc]) {
-      if (p) {
-        try {
-          Bun.spawnSync(["taskkill", "/PID", String(p.pid), "/T", "/F"]);
-        } catch {}
-        try {
-          p.kill();
-        } catch {}
-      }
-    }
-    proxyProc = null;
-    originProc = null;
-  };
-  onCleanup(stopStreamingStack);
-
-  if (needStreamingStack) {
-    const streamLogDir = path.join(REPO_ROOT, ".runs", "grind");
-    mkdirSync(streamLogDir, { recursive: true });
-    await step("boot-streaming-proxy (shared across tiers)", async () => {
-      originProc = spawn(
-        ["bun", DEFAULT_ORIGIN_SCRIPT, "--host", "127.0.0.1", "--port", "8089", "--pak99-utoc", DEFAULT_PAK99_UTOC],
-        { log: path.join(streamLogDir, "origin.log"), cwd: REPO_ROOT },
-      );
-      await waitFor({ http: "http://127.0.0.1:8089/health", pid: originProc.pid, stall: 60 });
-      try {
-        const health = (await (await fetch("http://127.0.0.1:8089/health")).json()) as {
-          containers?: Array<{ name: string; virtualUcasSize?: number }>;
-        };
-        const c99 = health.containers?.find((c) => c.name === "pakchunk99-Windows");
-        if (c99?.virtualUcasSize && c99.virtualUcasSize > 0) {
-          virtualUcasSize = c99.virtualUcasSize;
-        }
-      } catch {}
-
-      proxyProc = spawn(
-        [
-          DEFAULT_STREAM_EXE,
-          "proxy",
-          "--utoc",
-          DEFAULT_PAK99_UTOC,
-          "--origin",
-          "http://127.0.0.1:8089",
-          "--cache-dir",
-          DEFAULT_CACHE_DIR,
-          "--cache-mb",
-          "3072",
-          "--ram-mb",
-          "128",
-          "--bind",
-          "127.0.0.1:8088",
-          "--force-origin",
-        ],
-        { log: path.join(streamLogDir, "proxy.log"), cwd: REPO_ROOT },
-      );
-      await waitFor({ http: "http://127.0.0.1:8088/health", pid: proxyProc.pid, stall: 30 });
-    });
-  }
+  const stream = needStreamingStack ? await bootStreamingStack("shared across tiers") : null;
+  const virtualUcasSize = stream?.virtualUcasSize;
 
   try {
     for (const plan of plans) {
@@ -4500,7 +4504,7 @@ async function executeClientGrind(opts: {
       });
     }
   } finally {
-    stopStreamingStack();
+    stream?.stop();
   }
 
   await verify("all client grind tiers recorded and Win64 clean", () => {
@@ -4798,7 +4802,7 @@ async function executeAbGrind(opts: {
     map: opts.map,
     host: opts.host,
     mode: opts.mode,
-    virtualUcas: opts.virtualUcas,
+    virtualUcas: needsVirtualUcas(opts.virtualUcas, opts.dryRun),
     sampleSec: opts.sampleSec,
     biomes: opts.biomes,
     bisect: opts.bisect,
@@ -4912,6 +4916,11 @@ async function executeAbGrind(opts: {
     } catch {}
     onCleanup(() => cleanClientLoaderArtifacts(plan.win64Dir));
   });
+
+  if (plan.virtualUcas) {
+    const stream = await bootStreamingStack("pakchunk99 streamed: slim install");
+    if (stream.virtualUcasSize) plan.baseEnv.ASA_VIRTUAL_UCAS_SIZE = String(stream.virtualUcasSize);
+  }
 
   const commit = getHeadCommitShort();
   const proc = spawn(plan.execCommand, {

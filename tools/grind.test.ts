@@ -855,3 +855,16 @@ describe("Wave 9 Tier 0 scheduling probe analysis", () => {
     expect(res.candidates[0].label).toBe("RDG_Async_0"); // sorted fastest first
   });
 });
+
+describe("slim-install streaming rule", () => {
+  test("live runs stream pakchunk99 when the .ucas is absent; explicit flags and dry-runs win", async () => {
+    const { needsVirtualUcas } = await import("./grind");
+    const absent = path.join(makeTmpDir(), "pakchunk99-Windows.ucas");
+    expect(needsVirtualUcas(undefined, false, absent)).toBe(true);
+    expect(needsVirtualUcas(undefined, true, absent)).toBeUndefined();
+    expect(needsVirtualUcas(false, false, absent)).toBe(false);
+    const present = path.join(makeTmpDir(), "pakchunk99-Windows.ucas");
+    writeFileSync(present, "x");
+    expect(needsVirtualUcas(undefined, false, present)).toBeUndefined();
+  });
+});
