@@ -6,14 +6,18 @@
 //   bun tools/grind.ts server --tier <idle|load|heavy|all> [--save-dir ArkGrind] [--sample-sec 15] [--map TheIsland_WP] [--no-loader] [--tag <tag>] [--dry-run]
 //   bun tools/grind.ts client --tier <idle|load|heavy|all> [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--virtual-ucas|--no-virtual-ucas] [--sample-sec <N>] [--tag <tag>] [--dry-run]
 //   bun tools/grind.ts biomes [--map TheIsland_WP|Aberration_WP|Gen2_WP|Aquatica_WP] [--scenario <id|all>] [--sample-sec <N>] [--virtual-ucas|--no-virtual-ucas] [--tag <tag>] [--dry-run]
+//   bun tools/grind.ts --ab [--biomes] [--bisect] [--map TheIsland_WP] [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--sample-sec <N>] [--dry-run] [--json]
 
 import {
   appendFileSync,
   copyFileSync,
   existsSync,
   mkdirSync,
+  openSync,
+  closeSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -28,7 +32,30 @@ import {
   computeVucasRates,
   type WindowEvent,
 } from "./perf";
-import { sendRconCommand } from "./rcon";
+import {
+  DEFAULT_RCON_PASSWORD,
+  DEFAULT_RCON_PORT,
+  DEFAULT_SERVER_HOST,
+  parseHostPort,
+  parseListPlayersOutput,
+  sendRconCommand,
+  type PlayerEntry,
+} from "./rcon";
+import { DEFAULT_JON_PLAYER_ID, DEFAULT_JON_PLAYER_NAME } from "./play";
+import { stageClientPayloadAtomic } from "./ship";
+import {
+  bisectCulpritOpt,
+  calibrateStockNoiseFloor,
+  computeMotionParity,
+  computeTileDiff,
+  evaluateParityGate,
+  loadOptRegistryFromSource,
+  loadPngRgba,
+  parseLayer2Traps,
+  type BisectResult,
+  type OptRegistryEntry,
+  type ParityGateVerdict,
+} from "./parity-oracle";
 import {
   applyMpLocalIniFile,
   buildExecutionCommand,
@@ -63,6 +90,13 @@ export const DEFAULT_BENCH_HISTORY_PATH = path.join(REPO_ROOT, "bench-history.js
 export const DEFAULT_BENCH_RUNS_DIR = path.join(REPO_ROOT, ".runs", "bench");
 export const DEFAULT_REMOTE_PROOF_PATH = path.join(REPO_ROOT, ".runs", "remote-proof-result.json");
 export const DEFAULT_ASATOOL_EXE = path.join(REPO_ROOT, "target", "release", "asatool.exe");
+export const DEFAULT_WORLD_ATLAS_PATH = path.join(REPO_ROOT, "target", "asatool-index", "world-atlas.json");
+export const DEFAULT_WORLD_ATLAS_SERVER_PATH = path.join(
+  REPO_ROOT,
+  "target",
+  "asatool-index",
+  "world-atlas-server.json",
+);
 
 export type GrindSide = "client" | "server";
 export type GrindTier = "idle" | "load" | "heavy";
@@ -373,6 +407,76 @@ export interface BiomeInvariantResult {
   failures: string[];
 }
 
+export interface WorldAtlasMapEntry {
+  map_name: string;
+  installed: boolean;
+  umap_path: string;
+  container: string;
+  dlc_name: string | null;
+  dlc_steam_id: string | null;
+  world_partition: {
+    enabled: boolean;
+    generated_cells: number;
+    data_layers: string[];
+  };
+  submaps: string[];
+  regimes: string[];
+  metadata_counts: {
+    npc_zones: number;
+    biomes: number;
+    physics_volumes: number;
+    pain_volumes: number;
+    volumetric_clouds: number;
+  };
+}
+
+export interface WorldAtlasJson {
+  schema: number;
+  target: string;
+  paks_dir: string;
+  elapsed_ms: number;
+  summary: {
+    containers_scanned: number;
+    total_utoc_files: number;
+    total_pak_entries: number;
+    asset_registry_bytes: number;
+    mounted_dlcs_declared: number;
+    maps_total: number;
+    maps_installed: number;
+    world_partition_cells: number;
+    data_layers: number;
+    global_volumetric_clouds: number;
+    global_biomes: number;
+    global_npc_zones: number;
+    global_niagara_fluid: number;
+    global_foliage_wind: number;
+    global_fonts: number;
+  };
+  maps: WorldAtlasMapEntry[];
+}
+
+export interface AtlasExtremeRegimeProbe {
+  regimeLabel: string;
+  biomeScenarioId: BiomeScenarioId;
+  atlasRegimeTags: string[];
+  primaryMap: string;
+  installed: boolean;
+  coveringMaps: Array<{ mapName: string; installed: boolean }>;
+  dataLayers: string[];
+  submaps: string[];
+  globalAssetCounts: Record<string, number>;
+}
+
+export interface BiomeAtlasMetadata {
+  regimeLabel: string;
+  atlasSource: string;
+  mapInstalled: boolean;
+  worldPartitionCells: number;
+  dataLayers: string[];
+  submaps: string[];
+  atlasRegimes: string[];
+}
+
 export interface BiomeScenarioSpec {
   id: BiomeScenarioId;
   map: string;
@@ -385,6 +489,7 @@ export interface BiomeScenarioSpec {
   stressTargets: string[];
   visualChecks: string[];
   invariants: BiomeInvariantGates;
+  atlas?: BiomeAtlasMetadata;
 }
 
 export interface BiomeScenarioPlan extends BiomeScenarioSpec {
@@ -398,6 +503,9 @@ export interface BiomeScenarioPlan extends BiomeScenarioSpec {
 export interface BiomeVerificationPlan {
   map: string;
   extensibleMaps: string[];
+  atlasSource: string | null;
+  atlasSummary: WorldAtlasJson["summary"] | null;
+  atlasExtremeRegimes: AtlasExtremeRegimeProbe[];
   mode: LaunchMode;
   target: string;
   virtualUcas: boolean;
@@ -409,6 +517,80 @@ export interface BiomeVerificationPlan {
   payloadDllSrc: string;
   engineIni: string;
   scenarios: BiomeScenarioPlan[];
+}
+
+export interface SqliteLockFinding {
+  path: string;
+  kind: "wal-or-journal" | "exclusive-lock";
+  detail: string;
+}
+
+export interface PreLaunchLockReport {
+  ok: boolean;
+  strayProcesses: string[];
+  sqliteLocks: SqliteLockFinding[];
+  stalePlayersOnline: PlayerEntry[];
+  stalePlayersKicked: PlayerEntry[];
+  blockers: string[];
+  warnings: string[];
+}
+
+export interface AbHotReloadPhase {
+  id: "A-stock-oracle" | "B-patched";
+  label: string;
+  env: Record<string, string>;
+  sampleSec: number;
+  capturesScreenshots: boolean;
+}
+
+export interface AbGrindPlan {
+  sessionReuse: true;
+  coldReboots: 1;
+  map: string;
+  mode: LaunchMode;
+  target: string;
+  virtualUcas: boolean;
+  sampleSec: number;
+  biomesEnabled: boolean;
+  bisectEnabled: boolean;
+  clientExe: string;
+  win64Dir: string;
+  loaderDllSrc: string;
+  payloadDllSrc: string;
+  overrideEnvPath: string;
+  reloadTriggerPath: string;
+  profOutPath: string;
+  artifactsDir: string;
+  launchArgs: string[];
+  execCommand: string[];
+  baseEnv: Record<string, string>;
+  phases: [AbHotReloadPhase, AbHotReloadPhase];
+  optRegistryCount: number;
+  hotToggleOptCount: number;
+  bootOnlyOptCount: number;
+  bisectMaxSteps: number;
+  biomeScenarios: BiomeScenarioSpec[];
+  atlasSource: string | null;
+  atlasExtremeRegimes: AtlasExtremeRegimeProbe[];
+  gpuAccess: GpuAccessDecision;
+  brokerStatus: GpuBrokerStatus;
+  lockCheckTargets: {
+    sqliteDirs: string[];
+    rconHost: string | null;
+    rconPort: number;
+    playerId: string;
+  };
+}
+
+export interface AbPairedResult {
+  stockRecord: GrindRecord;
+  patchedRecord: GrindRecord;
+  deltas: MetricDelta[];
+  gpuPassDeltas: Record<string, { stock: number | null; patched: number | null; diff: number | null }>;
+  parity: ParityGateVerdict;
+  bisect: BisectResult | null;
+  ok: boolean;
+  summary: string;
 }
 
 // ============================================================================
@@ -2183,9 +2365,237 @@ export function evaluateBiomeInvariants(
   return { ok: failures.length === 0, failures };
 }
 
-export function buildBiomeScenarios(map = "TheIsland_WP", sampleSecOverride?: number): BiomeScenarioSpec[] {
+// ============================================================================
+// World Atlas Loader (`asatool atlas` -> `world-atlas.json`) & Extreme Regimes
+// ============================================================================
+
+export function loadWorldAtlas(atlasPath: string = DEFAULT_WORLD_ATLAS_PATH): {
+  atlas: WorldAtlasJson | null;
+  source: string | null;
+} {
+  const candidates = [atlasPath, DEFAULT_WORLD_ATLAS_PATH, DEFAULT_WORLD_ATLAS_SERVER_PATH];
+  for (const p of candidates) {
+    if (!p || !existsSync(p)) continue;
+    try {
+      const parsed = JSON.parse(readFileSync(p, "utf8")) as WorldAtlasJson;
+      if (parsed && Array.isArray(parsed.maps) && parsed.summary) {
+        return { atlas: parsed, source: normalizeSourcePath(path.relative(REPO_ROOT, p)) };
+      }
+    } catch {}
+  }
+  return { atlas: null, source: null };
+}
+
+function findAtlasMapEntry(atlas: WorldAtlasJson | null, mapName: string): WorldAtlasMapEntry | null {
+  if (!atlas) return null;
+  const target = mapName.toLowerCase();
+  const alias = target === "gen2_wp" ? "genesis_wp" : target;
+  return (
+    atlas.maps.find((m) => m.map_name.toLowerCase() === target) ??
+    atlas.maps.find((m) => m.map_name.toLowerCase() === alias) ??
+    atlas.maps.find((m) => m.map_name.toLowerCase().startsWith(alias.replace(/_wp$/, ""))) ??
+    null
+  );
+}
+
+const SCENARIO_ATLAS_MATCHERS: Readonly<
+  Record<
+    BiomeScenarioId,
+    {
+      regimeLabel: string;
+      atlasRegimeTags: string[];
+      dataLayerPattern: RegExp;
+      submapPattern: RegExp;
+    }
+  >
+> = {
+  "daylight-beach": {
+    regimeLabel: "360° Foliage/Fluid/Dino Wake",
+    atlasRegimeTags: ["outdoor_landscape", "volumetric_clouds_sky"],
+    dataLayerPattern: /^(Landscape|BiomeZones|DinoSpawns|MainMap_VFX|OverworldGlobal|PCG|Persistent)$/i,
+    submapPattern: /Overworld|MainMap/i,
+  },
+  "midnight-lights": {
+    regimeLabel: "Night Tek Megabase",
+    atlasRegimeTags: ["urban_megastructure", "boss_arena_instance"],
+    dataLayerPattern: /^(MainMap_Near|MainMap_VFX|EndGame_Ascension_Lighting|EndGame_Ascension|BossArena_)/i,
+    submapPattern: /BossArena|Ascension/i,
+  },
+  "underground-cave": {
+    regimeLabel: "Underground/Rad Cave",
+    atlasRegimeTags: ["underground_cave", "extreme_heat_or_magma"],
+    dataLayerPattern: /^(Cave_|VolcanoEntrance)/i,
+    submapPattern: /Cave_/i,
+  },
+  "deep-ocean": {
+    regimeLabel: "Deep Ocean",
+    atlasRegimeTags: ["deep_underwater"],
+    dataLayerPattern: /^(Ocean|Cave_Underwater_)/i,
+    submapPattern: /Underwater/i,
+  },
+  "skybox-fast-flight": {
+    regimeLabel: "Cloud Flight/Horizon & Zero-G Space",
+    atlasRegimeTags: ["volumetric_clouds_sky", "zero_g_space"],
+    dataLayerPattern: /^(MainMap_Far|OverworldGlobal|VolcanoEntrance|Landscape)$/i,
+    submapPattern: /Ascension|Space/i,
+  },
+  "dense-base-dinos": {
+    regimeLabel: "Dense Base + 60 Dinos / Dino Wake",
+    atlasRegimeTags: ["outdoor_landscape", "urban_megastructure"],
+    dataLayerPattern: /^(DinoSpawns|BiomeZones|Persistent|MainMap_Near|Landscape)$/i,
+    submapPattern: /BossArena/i,
+  },
+};
+
+/**
+ * Synthesize the 6 extreme-regime covering probes directly from `world-atlas.json`
+ * (`Zero-G Space`, `Underground/Rad Cave`, `Deep Ocean`, `Cloud Flight/Horizon`, `Night Tek Megabase`,
+ * `360° Foliage/Fluid/Dino Wake`), grounded in real map/DataLayer/submap inventory.
+ */
+export function buildAtlasExtremeRegimes(
+  atlas: WorldAtlasJson | null,
+  activeMap = "TheIsland_WP",
+): AtlasExtremeRegimeProbe[] {
+  const activeEntry = findAtlasMapEntry(atlas, activeMap);
+  const allLayers = activeEntry?.world_partition.data_layers ?? [];
+  const allSubmaps = activeEntry?.submaps ?? [];
+  const summary = atlas?.summary;
+
+  const defs: Array<{
+    regimeLabel: string;
+    biomeScenarioId: BiomeScenarioId;
+    atlasRegimeTags: string[];
+    layerRe: RegExp;
+    submapRe: RegExp;
+    counts: Record<string, number>;
+  }> = [
+    {
+      regimeLabel: "Zero-G Space",
+      biomeScenarioId: "skybox-fast-flight",
+      atlasRegimeTags: ["zero_g_space"],
+      layerRe: /^(OverworldGlobal|MainMap_Far|EndGame_Ascension)$/i,
+      submapRe: /Ascension|Space/i,
+      counts: {
+        world_partition_cells: summary?.world_partition_cells ?? 0,
+        volumetric_clouds: summary?.global_volumetric_clouds ?? 0,
+      },
+    },
+    {
+      regimeLabel: "Underground/Rad Cave",
+      biomeScenarioId: "underground-cave",
+      atlasRegimeTags: ["underground_cave", "extreme_heat_or_magma"],
+      layerRe: /^(Cave_|VolcanoEntrance)/i,
+      submapRe: /Cave_/i,
+      counts: {
+        cave_data_layers: allLayers.filter((l) => /^Cave_|Volcano/i.test(l)).length,
+        biomes: summary?.global_biomes ?? 0,
+      },
+    },
+    {
+      regimeLabel: "Deep Ocean",
+      biomeScenarioId: "deep-ocean",
+      atlasRegimeTags: ["deep_underwater"],
+      layerRe: /^(Ocean|Cave_Underwater_)/i,
+      submapRe: /Underwater/i,
+      counts: {
+        niagara_fluid: summary?.global_niagara_fluid ?? 0,
+        underwater_submaps: allSubmaps.filter((s) => /Underwater/i.test(s)).length,
+      },
+    },
+    {
+      regimeLabel: "Cloud Flight/Horizon",
+      biomeScenarioId: "skybox-fast-flight",
+      atlasRegimeTags: ["volumetric_clouds_sky"],
+      layerRe: /^(MainMap_Far|OverworldGlobal|Landscape)$/i,
+      submapRe: /Ascension/i,
+      counts: {
+        volumetric_clouds: summary?.global_volumetric_clouds ?? 0,
+        foliage_wind: summary?.global_foliage_wind ?? 0,
+      },
+    },
+    {
+      regimeLabel: "Night Tek Megabase",
+      biomeScenarioId: "midnight-lights",
+      atlasRegimeTags: ["urban_megastructure", "boss_arena_instance"],
+      layerRe: /^(MainMap_Near|MainMap_VFX|EndGame_Ascension_Lighting|BossArena_)/i,
+      submapRe: /BossArena|Ascension/i,
+      counts: {
+        lighting_layers: allLayers.filter((l) => /Lighting|VFX|Near|BossArena/i.test(l)).length,
+        fonts: summary?.global_fonts ?? 0,
+      },
+    },
+    {
+      regimeLabel: "360° Foliage/Fluid/Dino Wake",
+      biomeScenarioId: "daylight-beach",
+      atlasRegimeTags: ["outdoor_landscape"],
+      layerRe: /^(Landscape|BiomeZones|DinoSpawns|MainMap_VFX|PCG)$/i,
+      submapRe: /BossArena/i,
+      counts: {
+        foliage_wind: summary?.global_foliage_wind ?? 0,
+        niagara_fluid: summary?.global_niagara_fluid ?? 0,
+        npc_zones: summary?.global_npc_zones ?? 0,
+      },
+    },
+  ];
+
+  return defs.map((d) => {
+    const coveringMaps = atlas
+      ? atlas.maps
+          .filter((m) => m.regimes.some((r) => d.atlasRegimeTags.includes(r)))
+          .map((m) => ({ mapName: m.map_name, installed: m.installed }))
+      : [];
+    const primary =
+      coveringMaps.find((m) => m.mapName.toLowerCase() === activeMap.toLowerCase()) ??
+      coveringMaps.find((m) => m.installed) ??
+      coveringMaps[0] ?? { mapName: activeMap, installed: Boolean(activeEntry?.installed) };
+
+    return {
+      regimeLabel: d.regimeLabel,
+      biomeScenarioId: d.biomeScenarioId,
+      atlasRegimeTags: d.atlasRegimeTags,
+      primaryMap: primary.mapName,
+      installed: primary.installed,
+      coveringMaps,
+      dataLayers: allLayers.filter((l) => d.layerRe.test(l)),
+      submaps: allSubmaps.filter((s) => d.submapRe.test(s)),
+      globalAssetCounts: d.counts,
+    };
+  });
+}
+
+function attachAtlasToBiomeScenario(
+  spec: BiomeScenarioSpec,
+  atlas: WorldAtlasJson | null,
+  atlasSource: string | null,
+): BiomeScenarioSpec {
+  const matcher = SCENARIO_ATLAS_MATCHERS[spec.id];
+  const entry = findAtlasMapEntry(atlas, spec.map);
+  const allLayers = entry?.world_partition.data_layers ?? [];
+  const allSubmaps = entry?.submaps ?? [];
+  const matchedLayers = allLayers.filter((l) => matcher.dataLayerPattern.test(l));
+  const matchedSubmaps = allSubmaps.filter((s) => matcher.submapPattern.test(s));
+  return {
+    ...spec,
+    atlas: {
+      regimeLabel: matcher.regimeLabel,
+      atlasSource: atlasSource ?? "fallback-static",
+      mapInstalled: entry?.installed ?? false,
+      worldPartitionCells: entry?.world_partition.generated_cells ?? 0,
+      dataLayers: matchedLayers.length > 0 ? matchedLayers : allLayers.slice(0, 6),
+      submaps: matchedSubmaps,
+      atlasRegimes: entry?.regimes ?? matcher.atlasRegimeTags,
+    },
+  };
+}
+
+export function buildBiomeScenarios(
+  map = "TheIsland_WP",
+  sampleSecOverride?: number,
+  atlasOverride?: { atlas: WorldAtlasJson | null; source: string | null },
+): BiomeScenarioSpec[] {
   const profile = BIOME_MAP_PROFILES[map] ?? BIOME_MAP_PROFILES.TheIsland_WP;
   const inv = (): BiomeInvariantGates => ({ ...DEFAULT_BIOME_INVARIANTS });
+  const loadedAtlas = atlasOverride ?? loadWorldAtlas();
 
   const denseSpecies = [
     "Raptor_Character_BP_C",
@@ -2219,7 +2629,7 @@ export function buildBiomeScenarios(map = "TheIsland_WP", sampleSecOverride?: nu
     "Summon TekLight_C",
   ];
 
-  return [
+  const scenarios: BiomeScenarioSpec[] = [
     {
       id: "daylight-beach",
       map,
@@ -2368,6 +2778,7 @@ export function buildBiomeScenarios(map = "TheIsland_WP", sampleSecOverride?: nu
       invariants: inv(),
     },
   ];
+  return scenarios.map((s) => attachAtlasToBiomeScenario(s, loadedAtlas.atlas, loadedAtlas.source));
 }
 
 export function buildBiomeVerificationPlan(opts: {
@@ -2388,6 +2799,8 @@ export function buildBiomeVerificationPlan(opts: {
   utocPath?: string;
   resX?: number;
   resY?: number;
+  atlasPath?: string;
+  atlasOverride?: { atlas: WorldAtlasJson | null; source: string | null };
 }): BiomeVerificationPlan {
   const map = opts.map ?? "TheIsland_WP";
   const mode: LaunchMode = opts.mode ?? (opts.host ? "mp-remote" : "singleplayer");
@@ -2402,7 +2815,9 @@ export function buildBiomeVerificationPlan(opts: {
   const resX = opts.resX ?? 1920;
   const resY = opts.resY ?? 1080;
 
-  const allSpecs = buildBiomeScenarios(map, opts.sampleSec);
+  const loadedAtlas = opts.atlasOverride ?? loadWorldAtlas(opts.atlasPath);
+  const atlasExtremeRegimes = buildAtlasExtremeRegimes(loadedAtlas.atlas, map);
+  const allSpecs = buildBiomeScenarios(map, opts.sampleSec, loadedAtlas);
   const selected =
     opts.scenarioFilter && opts.scenarioFilter !== "all"
       ? allSpecs.filter((s) => s.id === opts.scenarioFilter)
@@ -2448,9 +2863,19 @@ export function buildBiomeVerificationPlan(opts: {
     };
   });
 
+  const extensibleSet = new Set<string>(Object.keys(BIOME_MAP_PROFILES));
+  if (loadedAtlas.atlas) {
+    for (const m of loadedAtlas.atlas.maps) {
+      if (m.map_name.endsWith("_WP")) extensibleSet.add(m.map_name);
+    }
+  }
+
   return {
     map,
-    extensibleMaps: Object.keys(BIOME_MAP_PROFILES),
+    extensibleMaps: [...extensibleSet],
+    atlasSource: loadedAtlas.source,
+    atlasSummary: loadedAtlas.atlas?.summary ?? null,
+    atlasExtremeRegimes,
     mode,
     target,
     virtualUcas,
@@ -2462,6 +2887,529 @@ export function buildBiomeVerificationPlan(opts: {
     payloadDllSrc,
     engineIni,
     scenarios,
+  };
+}
+
+// ============================================================================
+// Pre-Launch Lock Check (Stray Procs + ga.sqlite3/Save Locks + RCON Ghost Kick)
+// ============================================================================
+
+/** Scan candidate save/telemetry directories for stray SQLite WAL/SHM/journal files or active locks on `ga.sqlite3`. */
+export function scanSqliteLockFiles(dirs: string[]): SqliteLockFinding[] {
+  const findings: SqliteLockFinding[] = [];
+  const seen = new Set<string>();
+
+  const walk = (dir: string, depth: number) => {
+    if (depth > 3 || !dir || !existsSync(dir)) return;
+    let entries: string[];
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of entries) {
+      const full = path.join(dir, name);
+      if (seen.has(full)) continue;
+      const lower = name.toLowerCase();
+      if (
+        lower === "ga.sqlite3-wal" ||
+        lower === "ga.sqlite3-shm" ||
+        lower === "ga.sqlite3-journal" ||
+        lower.endsWith(".sqlite3-wal") ||
+        lower.endsWith(".sqlite3-shm") ||
+        lower.endsWith(".sqlite3-journal") ||
+        lower.endsWith(".ark-wal") ||
+        lower.endsWith(".ark-shm") ||
+        lower.endsWith(".ark-journal")
+      ) {
+        seen.add(full);
+        findings.push({
+          path: normalizeSourcePath(full),
+          kind: "wal-or-journal",
+          detail: `stale SQLite lock/journal sidecar '${name}'`,
+        });
+        continue;
+      }
+      if (lower === "ga.sqlite3") {
+        seen.add(full);
+        // Probe whether another process holds an exclusive/write lock on ga.sqlite3 without modifying bytes.
+        try {
+          const fd = openSync(full, "r+");
+          closeSync(fd);
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException)?.code ?? "LOCKED";
+          if (code === "EBUSY" || code === "EACCES" || code === "EPERM") {
+            findings.push({
+              path: normalizeSourcePath(full),
+              kind: "exclusive-lock",
+              detail: `ga.sqlite3 locked by another process (${code})`,
+            });
+          }
+        }
+        continue;
+      }
+      if (depth < 2 && (lower === "saved" || lower === "savedarks" || lower === "savedarkslocal" || lower.includes("arkgrind") || lower.includes("asabench"))) {
+        try {
+          if (statSync(full).isDirectory()) walk(full, depth + 1);
+        } catch {}
+      }
+    }
+  };
+
+  for (const d of dirs) walk(d, 0);
+  return findings;
+}
+
+/** Pure evaluator combining stray processes, SQLite lock findings, and RCON ListPlayers ghost sessions. */
+export function evaluatePreLaunchLocks(input: {
+  strayProcesses: string[];
+  sqliteLocks: SqliteLockFinding[];
+  playersOnline?: PlayerEntry[];
+  playerId?: string;
+  playerName?: string;
+  kickedPlayers?: PlayerEntry[];
+  allowStrayServer?: boolean;
+}): PreLaunchLockReport {
+  const blockers: string[] = [];
+  const warnings: string[] = [];
+
+  const relevantProcs = input.allowStrayServer
+    ? input.strayProcesses.filter((p) => !/ArkAscendedServer/i.test(p))
+    : input.strayProcesses;
+  if (relevantProcs.length > 0) {
+    blockers.push(`stray ASA process(es) running: ${relevantProcs.join(", ")}`);
+  }
+
+  for (const lock of input.sqliteLocks) {
+    if (lock.kind === "exclusive-lock") {
+      blockers.push(`SQLite file locked: ${lock.path} (${lock.detail})`);
+    } else {
+      warnings.push(`SQLite sidecar detected: ${lock.path} (${lock.detail})`);
+    }
+  }
+
+  const targetId = (input.playerId ?? DEFAULT_JON_PLAYER_ID).toLowerCase();
+  const targetName = (input.playerName ?? DEFAULT_JON_PLAYER_NAME).toLowerCase();
+  const matchedGhosts = (input.playersOnline ?? []).filter(
+    (p) => p.id.toLowerCase() === targetId || p.name.toLowerCase() === targetName,
+  );
+  const kickedIds = new Set((input.kickedPlayers ?? []).map((p) => p.id.toLowerCase()));
+  const unKickedGhosts = matchedGhosts.filter((p) => !kickedIds.has(p.id.toLowerCase()));
+  if (unKickedGhosts.length > 0) {
+    blockers.push(
+      `stale RCON player session still logged in (would hit 'PlayerId is already logged in'): ${unKickedGhosts.map((p) => `${p.name} (${p.id})`).join(", ")}`,
+    );
+  }
+
+  return {
+    ok: blockers.length === 0,
+    strayProcesses: relevantProcs,
+    sqliteLocks: input.sqliteLocks,
+    stalePlayersOnline: matchedGhosts,
+    stalePlayersKicked: input.kickedPlayers ?? [],
+    blockers,
+    warnings,
+  };
+}
+
+export function listStrayAsaProcesses(): string[] {
+  if (process.platform !== "win32") return [];
+  try {
+    const r = Bun.spawnSync([
+      "powershell",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "Get-Process -Name 'ArkAscended*' -ErrorAction SilentlyContinue | ForEach-Object { \"$($_.ProcessName) (PID $($_.Id))\" }",
+    ]);
+    return r.stdout
+      .toString()
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+export function defaultSqliteScanDirs(clientExe: string = DEFAULT_CLIENT_EXE, saveDir = "ArkGrind"): string[] {
+  const clientRoot = path.resolve(path.dirname(clientExe), "..", "..", "..");
+  const serverSaved = path.join(DEFAULT_SERVER_DIR, "ShooterGame", "Saved");
+  return [
+    path.join(clientRoot, "ShooterGame", "Saved"),
+    path.join(clientRoot, "ShooterGame", "Saved", "SavedArksLocal"),
+    serverSaved,
+    path.join(serverSaved, saveDir),
+  ];
+}
+
+/**
+ * Live pre-launch lock check: inspects stray `ArkAscended*` processes, `ga.sqlite3` / save SQLite locks,
+ * and (when `rconHost` is given) runs lock-free RCON `ListPlayers` and kicks stale ghost sessions automatically.
+ */
+export async function runPreLaunchLockCheck(opts: {
+  sqliteDirs?: string[];
+  rconHost?: string | null;
+  rconPort?: number;
+  rconPassword?: string;
+  playerId?: string;
+  playerName?: string;
+  kickStalePlayers?: boolean;
+  allowStrayServer?: boolean;
+  dryRun?: boolean;
+}): Promise<PreLaunchLockReport> {
+  const strayProcesses = listStrayAsaProcesses();
+  const sqliteLocks = scanSqliteLockFiles(opts.sqliteDirs ?? defaultSqliteScanDirs());
+  let playersOnline: PlayerEntry[] = [];
+  const kickedPlayers: PlayerEntry[] = [];
+
+  if (opts.rconHost && !opts.dryRun) {
+    try {
+      const { host } = parseHostPort(opts.rconHost, opts.rconPort ?? DEFAULT_RCON_PORT);
+      const rconPort = opts.rconPort ?? DEFAULT_RCON_PORT;
+      const rconPassword = opts.rconPassword ?? DEFAULT_RCON_PASSWORD;
+      const listRes = await sendRconCommand({
+        host,
+        port: rconPort,
+        password: rconPassword,
+        command: "ListPlayers",
+        timeoutMs: 5000,
+      });
+      playersOnline = parseListPlayersOutput(listRes.response);
+      const targetId = (opts.playerId ?? DEFAULT_JON_PLAYER_ID).toLowerCase();
+      const targetName = (opts.playerName ?? DEFAULT_JON_PLAYER_NAME).toLowerCase();
+      const ghosts = playersOnline.filter(
+        (p) => p.id.toLowerCase() === targetId || p.name.toLowerCase() === targetName,
+      );
+      if (opts.kickStalePlayers !== false) {
+        for (const ghost of ghosts) {
+          try {
+            await sendRconCommand({
+              host,
+              port: rconPort,
+              password: rconPassword,
+              command: `KickPlayer ${ghost.id}`,
+              timeoutMs: 5000,
+            });
+            kickedPlayers.push(ghost);
+          } catch {}
+        }
+      }
+    } catch {
+      // Unreachable RCON is non-fatal for singleplayer or offline checks.
+    }
+  }
+
+  return evaluatePreLaunchLocks({
+    strayProcesses,
+    sqliteLocks,
+    playersOnline,
+    playerId: opts.playerId,
+    playerName: opts.playerName,
+    kickedPlayers,
+    allowStrayServer: opts.allowStrayServer,
+  });
+}
+
+// ============================================================================
+// Layer 3+4 Hot-Reload A/B Grind Mode (`bun tools/grind.ts --ab`)
+// ============================================================================
+
+export const OPT_OVERRIDE_ENV_FILENAME = "asa_opt_override.env";
+export const PAYLOAD_RELOAD_TRIGGER_FILENAME = "asa_client_payload.reload";
+
+/** Serialize env override map to deterministic `KEY=VALUE` lines for `asa_opt_override.env`. */
+export function formatOptOverrideEnv(overrides: Record<string, string>): string {
+  const keys = Object.keys(overrides).sort();
+  return [
+    "# Managed by tools/grind.ts --ab (read by asa-client-prof opt_registry on live hot-reload)",
+    ...keys.map((k) => `${k}=${overrides[k]}`),
+    "",
+  ].join("\n");
+}
+
+/**
+ * Trigger a 2 s live hot-reload in the running `ArkAscended.exe` process by atomically writing
+ * `<win64Dir>/asa_opt_override.env` and touching `<win64Dir>/asa_client_payload.reload`
+ * (optionally staging a fresh `asa_client_prof.dll` via `stageClientPayloadAtomic`).
+ */
+export function triggerClientHotReload(
+  win64Dir: string,
+  overrides: Record<string, string>,
+  opts: { stagePayloadSrc?: string; dryRun?: boolean } = {},
+): {
+  overrideEnvPath: string;
+  reloadTriggerPath: string;
+  overrideContent: string;
+  stagedPayloadSha256: string | null;
+  dryRun: boolean;
+} {
+  const overrideEnvPath = path.join(win64Dir, OPT_OVERRIDE_ENV_FILENAME);
+  const reloadTriggerPath = path.join(win64Dir, PAYLOAD_RELOAD_TRIGGER_FILENAME);
+  const overrideContent = formatOptOverrideEnv(overrides);
+
+  if (opts.dryRun) {
+    return {
+      overrideEnvPath,
+      reloadTriggerPath,
+      overrideContent,
+      stagedPayloadSha256: null,
+      dryRun: true,
+    };
+  }
+
+  mkdirSync(win64Dir, { recursive: true });
+  const tmpOverride = `${overrideEnvPath}.tmp.${process.pid}`;
+  writeFileSync(tmpOverride, overrideContent, "utf8");
+  renameSync(tmpOverride, overrideEnvPath);
+
+  let stagedPayloadSha256: string | null = null;
+  if (opts.stagePayloadSrc && existsSync(opts.stagePayloadSrc)) {
+    const staged = stageClientPayloadAtomic(opts.stagePayloadSrc, win64Dir);
+    stagedPayloadSha256 = staged.sha256;
+  }
+  // Touch `.reload` trigger so `asa-client-loader`'s 500 ms watcher detaches -> reloads -> re-attaches with new overrides.
+  writeFileSync(reloadTriggerPath, `${Date.now()}\n`, "utf8");
+  return {
+    overrideEnvPath,
+    reloadTriggerPath,
+    overrideContent,
+    stagedPayloadSha256,
+    dryRun: false,
+  };
+}
+
+/** Build the single-session hot-reload A/B grind plan (Stock Oracle ASA_ALL_OPTS=0 <-> Patched ASA_ALL_OPTS=1). */
+export function buildAbGrindPlan(opts: {
+  map?: string;
+  host?: string | null;
+  mode?: LaunchMode;
+  virtualUcas?: boolean;
+  sampleSec?: number;
+  biomes?: boolean;
+  bisect?: boolean;
+  gpuAccess: GpuAccessDecision;
+  brokerStatus: GpuBrokerStatus;
+  clientExe?: string;
+  loaderDllSrc?: string;
+  payloadDllSrc?: string;
+  rconHost?: string | null;
+  rconPort?: number;
+  atlasPath?: string;
+  atlasOverride?: { atlas: WorldAtlasJson | null; source: string | null };
+  optRegistry?: OptRegistryEntry[];
+  proxyPort?: number;
+  resX?: number;
+  resY?: number;
+}): AbGrindPlan {
+  const map = opts.map ?? "TheIsland_WP";
+  const mode: LaunchMode = opts.mode ?? (opts.host ? "mp-remote" : "singleplayer");
+  const target = mode === "singleplayer" ? map : normalizeRemoteHost(opts.host ?? `${DEFAULT_SERVER_HOST}:7877`, 7877);
+  const virtualUcas = opts.virtualUcas ?? false;
+  const sampleSec = opts.sampleSec ?? 15;
+  const biomesEnabled = Boolean(opts.biomes);
+  const bisectEnabled = Boolean(opts.bisect);
+  const clientExe = opts.clientExe ?? DEFAULT_CLIENT_EXE;
+  const win64Dir = path.dirname(clientExe);
+  const loaderDllSrc = opts.loaderDllSrc ?? DEFAULT_CLIENT_LOADER_DLL;
+  const payloadDllSrc = opts.payloadDllSrc ?? DEFAULT_PROF_DLL;
+  const proxyPort = opts.proxyPort ?? 8088;
+  const resX = opts.resX ?? 1920;
+  const resY = opts.resY ?? 1080;
+
+  const artifactsDir = path.join(REPO_ROOT, ".runs", "grind", "ab");
+  const profOutPath = path.join(artifactsDir, `ab-${map}.jsonl`);
+  const overrideEnvPath = path.join(win64Dir, OPT_OVERRIDE_ENV_FILENAME);
+  const reloadTriggerPath = path.join(win64Dir, PAYLOAD_RELOAD_TRIGGER_FILENAME);
+
+  const launchArgs: string[] = [];
+  if (mode === "singleplayer") launchArgs.push(target);
+  launchArgs.push("-NoBattlEye", "-NOSPLASH", "-unattended", "-Windowed", `-ResX=${resX}`, `-ResY=${resY}`);
+  if (virtualUcas) launchArgs.push("-NoHangDetection");
+
+  const baseEnv: Record<string, string> = {
+    ASA_PROF_RUN: `grind_ab_${map}`,
+    ASA_PROF_OUT: profOutPath,
+    ASA_GPU_PROF: "1",
+    ASA_CLIENT_HOOKS: "1",
+    ASA_CLIENT_DLSS: "1",
+    ASA_HOTSWAP_WATCH: "1",
+    ASA_HOTSWAP_POLL_MS: "250",
+    ASA_OPT_OVERRIDE_FILE: overrideEnvPath,
+    ASA_ALL_OPTS: "0",
+  };
+  if (isMultiplayerMode(mode)) {
+    baseEnv.ASA_ALLOW_LOCAL_MP = "1";
+    baseEnv.ASA_CONNECT_URL = target;
+  }
+  if (virtualUcas) {
+    baseEnv.ASA_VIRTUAL_UCAS_URL = `http://127.0.0.1:${proxyPort}/ucas/pakchunk99-Windows`;
+    baseEnv.ASA_VIRTUAL_UCAS_FILE = "pakchunk99-Windows.ucas";
+    baseEnv.ASA_VIRTUAL_UCAS_CACHE_DIR = DEFAULT_CACHE_DIR;
+    baseEnv.ASA_VIRTUAL_UCAS_UTOC_PATH = DEFAULT_PAK99_UTOC;
+  }
+
+  const execCommand = buildExecutionCommand({ exe: clientExe, args: launchArgs, env: baseEnv }, opts.gpuAccess.strategy);
+
+  const registry = opts.optRegistry ?? loadOptRegistryFromSource();
+  const hotToggleOpts = registry.filter((e) => e.reloadScope === "HotToggle" && e.id !== "hooks.root");
+  const bootOnlyOpts = registry.filter((e) => e.reloadScope === "BootOnly");
+  const bisectMaxSteps = hotToggleOpts.length > 0 ? Math.ceil(Math.log2(hotToggleOpts.length)) : 0;
+
+  const loadedAtlas = opts.atlasOverride ?? loadWorldAtlas(opts.atlasPath);
+  const atlasExtremeRegimes = buildAtlasExtremeRegimes(loadedAtlas.atlas, map);
+  const biomeScenarios = biomesEnabled ? buildBiomeScenarios(map, sampleSec, loadedAtlas) : [];
+
+  const rconHost =
+    opts.rconHost ?? (isMultiplayerMode(mode) ? parseHostPort(target, 7877).host : null);
+
+  return {
+    sessionReuse: true,
+    coldReboots: 1,
+    map,
+    mode,
+    target,
+    virtualUcas,
+    sampleSec,
+    biomesEnabled,
+    bisectEnabled,
+    clientExe,
+    win64Dir,
+    loaderDllSrc,
+    payloadDllSrc,
+    overrideEnvPath,
+    reloadTriggerPath,
+    profOutPath,
+    artifactsDir,
+    launchArgs,
+    execCommand,
+    baseEnv,
+    phases: [
+      {
+        id: "A-stock-oracle",
+        label: "Stock Oracle (ASA_ALL_OPTS=0)",
+        env: { ASA_ALL_OPTS: "0" },
+        sampleSec,
+        capturesScreenshots: true,
+      },
+      {
+        id: "B-patched",
+        label: "Patched (ASA_ALL_OPTS=1, 2s live hot-reload)",
+        env: { ASA_ALL_OPTS: "1" },
+        sampleSec,
+        capturesScreenshots: true,
+      },
+    ],
+    optRegistryCount: registry.length,
+    hotToggleOptCount: hotToggleOpts.length,
+    bootOnlyOptCount: bootOnlyOpts.length,
+    bisectMaxSteps,
+    biomeScenarios,
+    atlasSource: loadedAtlas.source,
+    atlasExtremeRegimes,
+    gpuAccess: opts.gpuAccess,
+    brokerStatus: opts.brokerStatus,
+    lockCheckTargets: {
+      sqliteDirs: defaultSqliteScanDirs(clientExe),
+      rconHost,
+      rconPort: opts.rconPort ?? DEFAULT_RCON_PORT,
+      playerId: DEFAULT_JON_PLAYER_ID,
+    },
+  };
+}
+
+/** Compare paired Stock (A) vs Patched (B) records across FPS/p50/p95/1%low/GPU-pass/VRAM/CPU + Layer-3 parity gate. */
+export function computeAbPairedComparison(
+  stockRecord: GrindRecord,
+  patchedRecord: GrindRecord,
+  parity: ParityGateVerdict,
+  bisect: BisectResult | null = null,
+): AbPairedResult {
+  const baseDeltas = computeRecordDiff(stockRecord, patchedRecord);
+  const mkExtra = (
+    key: string,
+    label: string,
+    unit: string,
+    direction: "higher" | "lower",
+    a: number | null | undefined,
+    b: number | null | undefined,
+  ): MetricDelta => {
+    const av = isFiniteNum(a) ? a : null;
+    const bv = isFiniteNum(b) ? b : null;
+    if (av === null || bv === null) {
+      return { key, label, unit, direction, from: av, to: bv, diff: null, pct: null, improved: null };
+    }
+    const diff = round(bv - av, 2);
+    const pct = Math.abs(av) > 1e-6 ? round(((bv - av) / av) * 100, 1) : null;
+    const improved = Math.abs(diff) < 1e-6 ? null : direction === "higher" ? diff > 0 : diff < 0;
+    return { key, label, unit, direction, from: av, to: bv, diff, pct, improved };
+  };
+
+  const deltas: MetricDelta[] = [
+    ...baseDeltas,
+    mkExtra("p50Ms", "Frame p50", "ms", "lower", stockRecord.fps.p50Ms, patchedRecord.fps.p50Ms),
+    mkExtra("p95Ms", "Frame p95", "ms", "lower", stockRecord.fps.p95Ms, patchedRecord.fps.p95Ms),
+    mkExtra("spillMb", "VRAM Spill", "MB", "lower", stockRecord.gpu.spillMb, patchedRecord.gpu.spillMb),
+    mkExtra("cpuPct", "CPU %", "%", "lower", stockRecord.cpu.pct, patchedRecord.cpu.pct),
+    mkExtra("gtMs", "GameThread", "ms", "lower", stockRecord.cpu.gtMs, patchedRecord.cpu.gtMs),
+    mkExtra("rtMs", "RenderThread", "ms", "lower", stockRecord.cpu.rtMs, patchedRecord.cpu.rtMs),
+    mkExtra("rhiMs", "RHIThread", "ms", "lower", stockRecord.cpu.rhiMs, patchedRecord.cpu.rhiMs),
+  ];
+
+  const passKeys: Array<keyof GpuPassesBreakdown> = [
+    "baseNaniteMs",
+    "shadowsMs",
+    "lumenGiMs",
+    "lumenReflMs",
+    "cloudsMs",
+    "fogWaterMs",
+    "dlssPostMs",
+    "otherMs",
+    "asyncMs",
+    "sumGfxMs",
+  ];
+  const gpuPassDeltas: AbPairedResult["gpuPassDeltas"] = {};
+  for (const k of passKeys) {
+    const sv = stockRecord.gpu.passes?.[k];
+    const pv = patchedRecord.gpu.passes?.[k];
+    const sNum = typeof sv === "number" && Number.isFinite(sv) ? sv : null;
+    const pNum = typeof pv === "number" && Number.isFinite(pv) ? pv : null;
+    gpuPassDeltas[k] = {
+      stock: sNum,
+      patched: pNum,
+      diff: sNum !== null && pNum !== null ? round(pNum - sNum, 3) : null,
+    };
+  }
+
+  const fpsDelta = deltas.find((d) => d.key === "fps");
+  const gpuDelta = deltas.find((d) => d.key === "gpuMs");
+  const vramDelta = deltas.find((d) => d.key === "vramMb");
+  const ok = parity.pass;
+  const summary = [
+    `A/B ${ok ? "PASS" : "FAIL"}`,
+    fpsDelta?.diff !== null && fpsDelta?.diff !== undefined
+      ? `FPS ${fpsDelta.from}->${fpsDelta.to} (${fpsDelta.diff >= 0 ? "+" : ""}${fpsDelta.diff})`
+      : null,
+    gpuDelta?.diff !== null && gpuDelta?.diff !== undefined
+      ? `GPU ${gpuDelta.from}->${gpuDelta.to}ms (${gpuDelta.diff >= 0 ? "+" : ""}${gpuDelta.diff}ms)`
+      : null,
+    vramDelta?.diff !== null && vramDelta?.diff !== undefined
+      ? `VRAM ${vramDelta.from}->${vramDelta.to}MB (${vramDelta.diff >= 0 ? "+" : ""}${vramDelta.diff}MB)`
+      : null,
+    bisect?.culprit ? `culprit=${bisect.culprit.id} (${bisect.steps} steps)` : null,
+  ]
+    .filter(Boolean)
+    .join(" | ");
+
+  return {
+    stockRecord,
+    patchedRecord,
+    deltas,
+    gpuPassDeltas,
+    parity,
+    bisect,
+    ok,
+    summary,
   };
 }
 
@@ -2485,7 +3433,12 @@ function cleanServerLoaderArtifacts(win64Dir: string): void {
 }
 
 function cleanClientLoaderArtifacts(win64Dir: string): void {
-  for (const f of ["VERSION.dll", "asa_client_payload.dll"]) {
+  for (const f of [
+    "VERSION.dll",
+    "asa_client_payload.dll",
+    OPT_OVERRIDE_ENV_FILENAME,
+    PAYLOAD_RELOAD_TRIGGER_FILENAME,
+  ]) {
     try {
       rmSync(path.join(win64Dir, f), { force: true });
     } catch {}
@@ -2564,13 +3517,14 @@ async function executeServerGrind(opts: {
     return pcLine.includes("idle") || `PC is not idle: ${pcLine}`;
   });
   await need("ArkAscendedServer.exe exists", () => existsSync(plans[0].serverExe) || `missing ${plans[0].serverExe}`);
-  await need("no stray ArkAscendedServer.exe running", async () => {
-    const r = await exec(
-      ["powershell", "-NoProfile", "-Command", "(Get-Process ArkAscendedServer -ErrorAction SilentlyContinue).Count"],
-      { quiet: true },
+  await step("pre-launch lock check (processes + SQLite save locks)", async () => {
+    const lockReport = await runPreLaunchLockCheck({
+      sqliteDirs: defaultSqliteScanDirs(DEFAULT_CLIENT_EXE, opts.saveDir),
+      rconHost: null,
+    });
+    await need("no stray ASA processes or SQLite save locks", () =>
+      lockReport.ok || `PRE-LAUNCH LOCK BLOCKED: ${lockReport.blockers.join("; ")}`,
     );
-    const n = Number(r.out.trim() || "0");
-    return n === 0 || `${n} ArkAscendedServer.exe process(es) already running`;
   });
 
   if (
@@ -3125,6 +4079,18 @@ async function executeClientGrind(opts: {
   await need("RTX 3070 GPU broker allows launch (Jon not playing)", () =>
     gpuAccess.allowed || `RTX 3070 GPU GATE BLOCKED: ${gpuAccess.reason}`,
   );
+  await step("pre-launch lock check (stray procs, ga.sqlite3 locks, RCON ghost kick)", async () => {
+    const rconHost = isMultiplayerMode(plans[0].mode) ? parseHostPort(plans[0].target, 7877).host : null;
+    const lockReport = await runPreLaunchLockCheck({
+      sqliteDirs: defaultSqliteScanDirs(plans[0].clientExe),
+      rconHost,
+      kickStalePlayers: true,
+      allowStrayServer: isMultiplayerMode(plans[0].mode),
+    });
+    await need("pre-launch lock check passed", () =>
+      lockReport.ok || `PRE-LAUNCH LOCK BLOCKED: ${lockReport.blockers.join("; ")}`,
+    );
+  });
   await need("ArkAscended.exe exists", () => existsSync(plans[0].clientExe) || `missing ${plans[0].clientExe}`);
   await need("asa_client_prof.dll release build exists", () =>
     existsSync(plans[0].payloadDllSrc) || `missing ${plans[0].payloadDllSrc}`,
@@ -3467,6 +4433,9 @@ async function executeBiomesGrind(opts: {
           event: "grind_biomes_dry_run",
           map: plan.map,
           extensibleMaps: plan.extensibleMaps,
+          atlasSource: plan.atlasSource,
+          atlasSummary: plan.atlasSummary,
+          atlasExtremeRegimes: plan.atlasExtremeRegimes,
           mode: plan.mode,
           target: plan.target,
           virtualUcas: plan.virtualUcas,
@@ -3486,6 +4455,7 @@ async function executeBiomesGrind(opts: {
             stressTargets: s.stressTargets,
             invariants: s.invariants,
             visualChecks: s.visualChecks,
+            atlas: s.atlas ?? null,
             profOutPath: normalizeSourcePath(path.relative(REPO_ROOT, s.profOutPath)),
             screenshotPath: normalizeSourcePath(path.relative(REPO_ROOT, s.screenshotPath)),
           })),
@@ -3501,6 +4471,18 @@ async function executeBiomesGrind(opts: {
   await need("RTX 3070 GPU broker allows launch (Jon not playing)", () =>
     gpuAccess.allowed || `RTX 3070 GPU GATE BLOCKED: ${gpuAccess.reason}`,
   );
+  await step("pre-launch lock check (stray procs, ga.sqlite3 locks, RCON ghost kick)", async () => {
+    const rconHost = isMultiplayerMode(plan.mode) ? parseHostPort(plan.target, 7877).host : null;
+    const lockReport = await runPreLaunchLockCheck({
+      sqliteDirs: defaultSqliteScanDirs(plan.clientExe),
+      rconHost,
+      kickStalePlayers: true,
+      allowStrayServer: isMultiplayerMode(plan.mode),
+    });
+    await need("pre-launch lock check passed", () =>
+      lockReport.ok || `PRE-LAUNCH LOCK BLOCKED: ${lockReport.blockers.join("; ")}`,
+    );
+  });
   await need("ArkAscended.exe exists", () => existsSync(plan.clientExe) || `missing ${plan.clientExe}`);
   await need("asa_client_prof.dll release build exists", () =>
     existsSync(plan.payloadDllSrc) || `missing ${plan.payloadDllSrc}`,
@@ -3622,12 +4604,339 @@ async function executeBiomesGrind(opts: {
   );
 }
 
+async function waitForSteadyAbWindowSlice(opts: {
+  profOutPath: string;
+  prevWinCount: number;
+  targetWins: number;
+  timeoutSec: number;
+  exited: () => boolean;
+}): Promise<{ windows: WindowEventWithPasses[]; rawLines: string[] }> {
+  const t0 = performance.now();
+  while (!opts.exited() && (performance.now() - t0) / 1000 < opts.timeoutSec) {
+    await Bun.sleep(1500);
+    if (!existsSync(opts.profOutPath)) continue;
+    const rawText = readFileSync(opts.profOutPath, "utf8");
+    const lines = rawText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+    const { windows } = parseTelemetryJsonl(rawText) as { windows: WindowEventWithPasses[] };
+    const freshWins = windows.slice(opts.prevWinCount).filter(isInWorldWindow);
+    if (freshWins.length >= opts.targetWins) {
+      return { windows: freshWins, rawLines: lines };
+    }
+  }
+  const rawText = existsSync(opts.profOutPath) ? readFileSync(opts.profOutPath, "utf8") : "";
+  const lines = rawText.split(/\r?\n/).filter((l) => l.trim().length > 0);
+  const { windows } = parseTelemetryJsonl(rawText) as { windows: WindowEventWithPasses[] };
+  return { windows: windows.slice(opts.prevWinCount).filter(isInWorldWindow), rawLines: lines };
+}
+
+async function executeAbGrind(opts: {
+  map: string;
+  host?: string | null;
+  mode?: LaunchMode;
+  virtualUcas?: boolean;
+  sampleSec?: number;
+  biomes: boolean;
+  bisect: boolean;
+  tag?: string;
+  dryRun: boolean;
+  json: boolean;
+  brokerUrl: string;
+  rconHost?: string | null;
+  rconPort?: number;
+  rconPassword?: string;
+  atlasPath?: string;
+}): Promise<void> {
+  const brokerStatus = await step("query RTX 3070 GPU broker (read-only)", () =>
+    queryGpuBrokerStatus(opts.brokerUrl),
+  );
+  const vramStatus = brokerStatus.reachable ? null : queryNvidiaVram();
+  const gpuAccess = evaluateGpuAccess(brokerStatus, vramStatus, DEFAULT_MIN_FREE_VRAM_MIB);
+
+  const plan = buildAbGrindPlan({
+    map: opts.map,
+    host: opts.host,
+    mode: opts.mode,
+    virtualUcas: opts.virtualUcas,
+    sampleSec: opts.sampleSec,
+    biomes: opts.biomes,
+    bisect: opts.bisect,
+    gpuAccess,
+    brokerStatus,
+    rconHost: opts.rconHost,
+    rconPort: opts.rconPort,
+    atlasPath: opts.atlasPath,
+  });
+
+  const lockReport = await step("pre-launch lock check (stray procs, ga.sqlite3 locks, RCON)", () =>
+    runPreLaunchLockCheck({
+      sqliteDirs: plan.lockCheckTargets.sqliteDirs,
+      rconHost: plan.lockCheckTargets.rconHost,
+      rconPort: plan.lockCheckTargets.rconPort,
+      rconPassword: opts.rconPassword,
+      playerId: plan.lockCheckTargets.playerId,
+      kickStalePlayers: !opts.dryRun,
+      allowStrayServer: isMultiplayerMode(plan.mode),
+      dryRun: opts.dryRun,
+    }),
+  );
+
+  if (opts.dryRun) {
+    await step("validate single-session hot-reload A/B plan (dry-run)", async () => {
+      await need("single live session reused (no cold reboot between A and B)", () =>
+        plan.sessionReuse && plan.coldReboots === 1,
+      );
+      await need("-NoBattlEye present", () => plan.launchArgs.includes("-NoBattlEye"));
+      await need("Phase A disables opts (ASA_ALL_OPTS=0) and Phase B enables opts (ASA_ALL_OPTS=1)", () =>
+        plan.phases[0].env.ASA_ALL_OPTS === "0" && plan.phases[1].env.ASA_ALL_OPTS === "1",
+      );
+      await need("OPT_REGISTRY loaded for Layer-4 bisection", () => plan.optRegistryCount >= 17);
+      if (plan.biomesEnabled) {
+        await need("biome probes wired from world-atlas.json", () => plan.biomeScenarios.length === 6);
+      }
+    });
+
+    await verify("A/B hot-reload dry-run plan validated without launching ArkAscended.exe", () =>
+      plan.coldReboots === 1 && plan.phases.length === 2,
+    );
+
+    const payload = {
+      event: "grind_ab_dry_run",
+      sessionReuse: plan.sessionReuse,
+      coldReboots: plan.coldReboots,
+      map: plan.map,
+      mode: plan.mode,
+      target: plan.target,
+      virtualUcas: plan.virtualUcas,
+      sampleSec: plan.sampleSec,
+      biomesEnabled: plan.biomesEnabled,
+      bisectEnabled: plan.bisectEnabled,
+      optRegistryCount: plan.optRegistryCount,
+      hotToggleOptCount: plan.hotToggleOptCount,
+      bootOnlyOptCount: plan.bootOnlyOptCount,
+      bisectMaxSteps: plan.bisectMaxSteps,
+      overrideEnvPath: normalizeSourcePath(plan.overrideEnvPath),
+      reloadTriggerPath: normalizeSourcePath(plan.reloadTriggerPath),
+      phases: plan.phases,
+      atlasSource: plan.atlasSource,
+      atlasExtremeRegimes: plan.atlasExtremeRegimes,
+      biomeScenarioCount: plan.biomeScenarios.length,
+      biomeScenarios: plan.biomeScenarios.map((s) => ({
+        id: s.id,
+        title: s.title,
+        atlas: s.atlas ?? null,
+      })),
+      preLaunchLockCheck: lockReport,
+      gpuBroker: plan.brokerStatus,
+      gpuAccess: plan.gpuAccess,
+      launchArgs: plan.launchArgs,
+      baseEnv: plan.baseEnv,
+    };
+
+    if (opts.json || opts.dryRun) {
+      console.log(JSON.stringify(payload, null, 2));
+    }
+    return;
+  }
+
+  // Live safety gates — NEVER interrupt Jon gaming or launch into a locked/stale session!
+  await need("RTX 3070 GPU broker allows launch (Jon not playing)", () =>
+    gpuAccess.allowed || `RTX 3070 GPU GATE BLOCKED: ${gpuAccess.reason}`,
+  );
+  await need("pre-launch lock check passed", () =>
+    lockReport.ok || `PRE-LAUNCH LOCK BLOCKED: ${lockReport.blockers.join("; ")}`,
+  );
+  await need("ArkAscended.exe exists", () => existsSync(plan.clientExe) || `missing ${plan.clientExe}`);
+  await need("asa_client_loader.dll exists (required for 2s live hot-reload A/B)", () =>
+    existsSync(plan.loaderDllSrc) || `missing ${plan.loaderDllSrc}`,
+  );
+  await need("asa_client_prof.dll release build exists", () =>
+    existsSync(plan.payloadDllSrc) || `missing ${plan.payloadDllSrc}`,
+  );
+
+  mkdirSync(plan.artifactsDir, { recursive: true });
+  try {
+    rmSync(plan.profOutPath, { force: true });
+  } catch {}
+
+  await step("install hot-reload loader + initial Stock Oracle override (ASA_ALL_OPTS=0)", () => {
+    cleanClientLoaderArtifacts(plan.win64Dir);
+    copyFileSync(plan.loaderDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
+    stageClientPayloadAtomic(plan.payloadDllSrc, plan.win64Dir);
+    triggerClientHotReload(plan.win64Dir, plan.phases[0].env);
+    onCleanup(() => cleanClientLoaderArtifacts(plan.win64Dir));
+  });
+
+  const commit = getHeadCommitShort();
+  const proc = spawn(plan.execCommand, {
+    log: path.join(plan.artifactsDir, `ab-${plan.map}.log`),
+    cwd: plan.win64Dir,
+    env: plan.baseEnv,
+  });
+  let exited = false;
+  proc.exited.then(() => {
+    exited = true;
+  });
+
+  let abResult: AbPairedResult | null = null;
+  try {
+    // Wait for single live session to enter 3D world
+    const targetWins = Math.max(2, Math.round(plan.sampleSec / 5));
+    const stockSlice = await step("Phase A: collect Stock Oracle (ASA_ALL_OPTS=0) telemetry & frames", async () => {
+      const slice = await waitForSteadyAbWindowSlice({
+        profOutPath: plan.profOutPath,
+        prevWinCount: 0,
+        targetWins,
+        timeoutSec: 180,
+        exited: () => exited,
+      });
+      if (plan.biomesEnabled && plan.biomeScenarios.length > 0) {
+        sendClientConsoleCommands(plan.biomeScenarios[0].consoleScript);
+        await Bun.sleep(4000);
+      }
+      captureClientScreenshot(path.join(plan.artifactsDir, "stockA.png"));
+      await Bun.sleep(400);
+      captureClientScreenshot(path.join(plan.artifactsDir, "stockB.png"));
+      captureClientScreenshot(path.join(plan.artifactsDir, "stockT0.png"));
+      await Bun.sleep(600);
+      captureClientScreenshot(path.join(plan.artifactsDir, "stockT10.png"));
+      return slice;
+    });
+
+    const prevCountAfterA = existsSync(plan.profOutPath)
+      ? parseTelemetryJsonl(readFileSync(plan.profOutPath, "utf8")).windows.length
+      : stockSlice.windows.length;
+
+    // Hot-reload IN-PLACE to Patched (ASA_ALL_OPTS=1) — ZERO cold reboot!
+    const patchedSlice = await step("Phase B: 2s live hot-reload -> Patched (ASA_ALL_OPTS=1)", async () => {
+      triggerClientHotReload(plan.win64Dir, plan.phases[1].env, { stagePayloadSrc: plan.payloadDllSrc });
+      await Bun.sleep(2500);
+      const slice = await waitForSteadyAbWindowSlice({
+        profOutPath: plan.profOutPath,
+        prevWinCount: prevCountAfterA,
+        targetWins,
+        timeoutSec: Math.max(45, plan.sampleSec * 3),
+        exited: () => exited,
+      });
+      captureClientScreenshot(path.join(plan.artifactsDir, "patchedT0.png"));
+      await Bun.sleep(600);
+      captureClientScreenshot(path.join(plan.artifactsDir, "patchedT10.png"));
+      return slice;
+    });
+
+    const stockRec = buildClientRecordFromJsonl({
+      text: stockSlice.windows.map((w) => JSON.stringify(w)).join("\n") + "\n",
+      tier: "idle",
+      tag: opts.tag ? `${opts.tag}-stock` : "ab-stock-oracle",
+      source: normalizeSourcePath(path.relative(REPO_ROOT, plan.profOutPath)),
+      commit,
+      ts: new Date().toISOString(),
+      mode: "proof",
+    });
+    const patchedRec = buildClientRecordFromJsonl({
+      text: patchedSlice.windows.map((w) => JSON.stringify(w)).join("\n") + "\n",
+      tier: "idle",
+      tag: opts.tag ? `${opts.tag}-patched` : "ab-patched",
+      source: normalizeSourcePath(path.relative(REPO_ROOT, plan.profOutPath)),
+      commit,
+      ts: new Date().toISOString(),
+      mode: "proof",
+    });
+    if (!stockRec || !patchedRec) {
+      throw new Failure("Unable to parse paired Stock/Patched steady telemetry windows from live A/B session", 3);
+    }
+
+    const evaluateCurrentParity = (): ParityGateVerdict => {
+      const stockAPath = path.join(plan.artifactsDir, "stockA.png");
+      const stockBPath = path.join(plan.artifactsDir, "stockB.png");
+      const stockT0Path = path.join(plan.artifactsDir, "stockT0.png");
+      const stockT10Path = path.join(plan.artifactsDir, "stockT10.png");
+      const patchedT0Path = path.join(plan.artifactsDir, "patchedT0.png");
+      const patchedT10Path = path.join(plan.artifactsDir, "patchedT10.png");
+
+      let tileDiff = null;
+      let motionParity = null;
+      if (existsSync(stockAPath) && existsSync(stockBPath) && existsSync(patchedT0Path)) {
+        const sA = loadPngRgba(stockAPath);
+        const sB = loadPngRgba(stockBPath);
+        const p0 = loadPngRgba(patchedT0Path);
+        if (sA.width === sB.width && sA.height === sB.height && sA.width === p0.width && sA.height === p0.height) {
+          const floor = calibrateStockNoiseFloor(sA.rgba, sB.rgba, sA.width, sA.height);
+          tileDiff = computeTileDiff(sA.rgba, p0.rgba, sA.width, sA.height, { stockNoiseFloor: floor });
+        }
+      }
+      if (existsSync(stockT0Path) && existsSync(stockT10Path) && existsSync(patchedT0Path) && existsSync(patchedT10Path)) {
+        const s0 = loadPngRgba(stockT0Path);
+        const s10 = loadPngRgba(stockT10Path);
+        const p0 = loadPngRgba(patchedT0Path);
+        const p10 = loadPngRgba(patchedT10Path);
+        if (s0.width === p0.width && s0.height === p0.height) {
+          motionParity = computeMotionParity(p0.rgba, p10.rgba, s0.rgba, s10.rgba, s0.width, s0.height);
+        }
+      }
+      const rawProf = existsSync(plan.profOutPath) ? readFileSync(plan.profOutPath, "utf8") : "";
+      const layer2Traps = parseLayer2Traps(rawProf);
+      return evaluateParityGate({ tileDiff, motionParity, layer2Traps });
+    };
+
+    const parityVerdict = await step("Layer-3 differential parity oracle (8x8 tile diff + motion + Layer-2 traps)", () =>
+      evaluateCurrentParity(),
+    );
+
+    let bisectResult: BisectResult | null = null;
+    if (!parityVerdict.pass && plan.bisectEnabled && !exited) {
+      bisectResult = await step("Layer-4 O(log N) hot-reload culprit bisection (same live session)", async () => {
+        const registry = loadOptRegistryFromSource();
+        const hotIndices = registry
+          .filter((e) => e.reloadScope === "HotToggle" && e.id !== "hooks.root")
+          .map((e) => e.index);
+        return await bisectCulpritOpt(
+          registry,
+          async ({ env }) => {
+            const overrideMap: Record<string, string> = {
+              ASA_ALL_OPTS: env.ASA_ALL_OPTS,
+              ASA_OPT_BISECT_LO: env.ASA_OPT_BISECT_LO,
+              ASA_OPT_BISECT_HI: env.ASA_OPT_BISECT_HI,
+              ASA_OPT_BISECT_MASK: env.ASA_OPT_BISECT_MASK,
+            };
+            if (env.ASA_OPT_ENABLE) overrideMap.ASA_OPT_ENABLE = env.ASA_OPT_ENABLE;
+            triggerClientHotReload(plan.win64Dir, overrideMap);
+            await Bun.sleep(2500);
+            captureClientScreenshot(path.join(plan.artifactsDir, "patchedT0.png"));
+            await Bun.sleep(600);
+            captureClientScreenshot(path.join(plan.artifactsDir, "patchedT10.png"));
+            return !evaluateCurrentParity().pass;
+          },
+          { candidateIndices: hotIndices },
+        );
+      });
+    }
+
+    abResult = computeAbPairedComparison(stockRec, patchedRec, parityVerdict, bisectResult);
+  } finally {
+    killClientProcesses(proc.pid);
+    await Promise.race([proc.exited, Bun.sleep(5000)]);
+    for (let i = 0; i < 10; i++) {
+      cleanClientLoaderArtifacts(plan.win64Dir);
+      if (!existsSync(path.join(plan.win64Dir, "VERSION.dll"))) break;
+      await Bun.sleep(250);
+    }
+  }
+
+  console.log(JSON.stringify({ event: "grind_ab_result", map: plan.map, result: abResult }, null, 2));
+  await verify("Layer-3 A/B parity gate passed", () =>
+    Boolean(abResult?.ok) || (abResult?.parity.failures.join(" | ") ?? "A/B result missing"),
+  );
+}
+
 // ============================================================================
 // CLI Parsing & Entry Point
 // ============================================================================
 
 export interface ParsedGrindCli {
-  command: "report" | "seed-ledger" | "server" | "client" | "biomes" | "help";
+  command: "report" | "seed-ledger" | "server" | "client" | "biomes" | "ab" | "help";
+  ab: boolean;
+  biomes: boolean;
+  bisect: boolean;
   diff: boolean;
   json: boolean;
   dryRun: boolean;
@@ -3643,6 +4952,10 @@ export interface ParsedGrindCli {
   virtualUcas?: boolean;
   tag?: string;
   brokerUrl: string;
+  rconHost: string | null;
+  rconPort: number;
+  rconPassword: string;
+  atlasPath: string;
 }
 
 export function parseGrindArgs(argv: string[]): ParsedGrindCli {
@@ -3656,19 +4969,23 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     cmdRaw === "seed-ledger" ||
     cmdRaw === "server" ||
     cmdRaw === "client" ||
-    cmdRaw === "biomes"
+    cmdRaw === "biomes" ||
+    cmdRaw === "ab"
   ) {
     command = cmdRaw;
   } else if (cmdRaw.startsWith("-")) {
-    command = "report";
+    command = argv.includes("--ab") ? "ab" : "report";
     startIdx = 0;
   } else {
     throw new Failure(
-      `unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client | biomes)`,
+      `unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client | biomes | ab | --ab)`,
       2,
     );
   }
 
+  let ab = command === "ab";
+  let biomes = false;
+  let bisect = false;
   let diff = false;
   let json = false;
   let dryRun = false;
@@ -3684,6 +5001,10 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
   let virtualUcas: boolean | undefined;
   let tag: string | undefined;
   let brokerUrl = DEFAULT_GPU_BROKER_URL;
+  let rconHost: string | null = null;
+  let rconPort = DEFAULT_RCON_PORT;
+  let rconPassword = DEFAULT_RCON_PASSWORD;
+  let atlasPath = DEFAULT_WORLD_ATLAS_PATH;
 
   for (let i = startIdx; i < argv.length; i++) {
     const a = argv[i];
@@ -3692,7 +5013,12 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
       if (v === undefined) throw new Failure(`missing value for ${a}`, 2);
       return v;
     };
-    if (a === "--diff") diff = true;
+    if (a === "--ab") {
+      ab = true;
+      command = "ab";
+    } else if (a === "--biomes") biomes = true;
+    else if (a === "--bisect") bisect = true;
+    else if (a === "--diff") diff = true;
     else if (a === "--json") json = true;
     else if (a === "--dry-run") dryRun = true;
     else if (a === "--ledger") ledgerPath = path.resolve(next());
@@ -3719,6 +5045,13 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     else if (a === "--no-loader") useLoader = false;
     else if (a === "--loader") useLoader = true;
     else if (a === "--host") host = next();
+    else if (a === "--rcon-host") rconHost = next();
+    else if (a === "--rcon-port") {
+      const p = Number(next());
+      if (!Number.isInteger(p) || p < 1 || p > 65535) throw new Failure(`invalid --rcon-port '${p}'`, 2);
+      rconPort = p;
+    } else if (a === "--rcon-password") rconPassword = next();
+    else if (a === "--atlas") atlasPath = path.resolve(next());
     else if (a === "--mode") {
       const m = next();
       if (m !== "singleplayer" && m !== "mp-local" && m !== "mp-remote") {
@@ -3738,6 +5071,9 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
 
   return {
     command,
+    ab,
+    biomes,
+    bisect,
     diff,
     json,
     dryRun,
@@ -3753,6 +5089,10 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     virtualUcas,
     tag,
     brokerUrl,
+    rconHost,
+    rconPort,
+    rconPassword,
+    atlasPath,
   };
 }
 
@@ -3763,6 +5103,7 @@ const HELP_TEXT = [
   "  bun tools/grind.ts server --tier <idle|load|heavy|all> [--save-dir ArkGrind] [--sample-sec 15] [--map TheIsland_WP] [--no-loader] [--tag <tag>] [--dry-run]",
   "  bun tools/grind.ts client --tier <idle|load|heavy|all> [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--virtual-ucas|--no-virtual-ucas] [--sample-sec <N>] [--tag <tag>] [--dry-run]",
   "  bun tools/grind.ts biomes [--map TheIsland_WP|Aberration_WP|Gen2_WP|Aquatica_WP] [--scenario <id|all>] [--sample-sec <N>] [--virtual-ucas|--no-virtual-ucas] [--tag <tag>] [--dry-run]",
+  "  bun tools/grind.ts --ab [--biomes] [--bisect] [--map TheIsland_WP] [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--sample-sec <N>] [--dry-run] [--json]",
 ].join("\n");
 
 if (import.meta.main) {
@@ -3843,6 +5184,26 @@ if (import.meta.main) {
         tag: parsed.tag,
         dryRun: parsed.dryRun,
         brokerUrl: parsed.brokerUrl,
+      });
+    });
+  } else if (parsed.command === "ab") {
+    await main("grind-ab", async () => {
+      await executeAbGrind({
+        map: parsed.map,
+        host: parsed.host,
+        mode: parsed.mode,
+        virtualUcas: parsed.virtualUcas,
+        sampleSec: parsed.sampleSec,
+        biomes: parsed.biomes,
+        bisect: parsed.bisect,
+        tag: parsed.tag,
+        dryRun: parsed.dryRun,
+        json: parsed.json,
+        brokerUrl: parsed.brokerUrl,
+        rconHost: parsed.rconHost,
+        rconPort: parsed.rconPort,
+        rconPassword: parsed.rconPassword,
+        atlasPath: parsed.atlasPath,
       });
     });
   }

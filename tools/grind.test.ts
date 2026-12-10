@@ -8,6 +8,8 @@ import {
   ALL_BIOME_SCENARIOS,
   appendLedgerRecords,
   BIOME_MAP_PROFILES,
+  buildAbGrindPlan,
+  buildAtlasExtremeRegimes,
   buildBiomeScenarios,
   buildBiomeVerificationPlan,
   buildClientRecordFromJsonl,
@@ -16,23 +18,33 @@ import {
   buildServerRecordFromBenchSummary,
   buildServerRconScenario,
   buildServerTierPlan,
+  computeAbPairedComparison,
   computeRecordDiff,
   countServerTickStallsFromLog,
   DEFAULT_BIOME_INVARIANTS,
   evaluateBiomeInvariants,
   evaluateCellGaps,
+  evaluatePreLaunchLocks,
   expandTiers,
   formatMatrixReport,
+  formatOptOverrideEnv,
   loadLedger,
+  loadWorldAtlas,
   matchCommitForTimestamp,
+  OPT_OVERRIDE_ENV_FILENAME,
   parseGrindArgs,
   parseRemoteProofRecords,
+  PAYLOAD_RELOAD_TRIGGER_FILENAME,
+  scanSqliteLockFiles,
+  triggerClientHotReload,
   validateGrindRecord,
   validateSaveDirName,
   CELL_TARGETS,
   REPO_ROOT,
   type GrindRecord,
 } from "./grind";
+import { evaluateParityGate } from "./parity-oracle";
+import { DEFAULT_JON_PLAYER_ID } from "./play";
 import { evaluateGpuAccess, type GpuBrokerStatus } from "../client-seed/launch-mp-thin";
 
 const tmpDirs: string[] = [];
@@ -613,5 +625,184 @@ describe("6-scenario extreme-biome verification gate", () => {
     expect(b.scenario).toBe("skybox-fast-flight");
     expect(b.dryRun).toBe(true);
     expect(() => parseGrindArgs(["biomes", "--scenario", "volcano-bogus"])).toThrow();
+  });
+});
+
+describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atlas.json wiring", () => {
+  test("world-atlas.json wires real DataLayers, submaps, and all 6 extreme regimes into biomes", () => {
+    const loaded = loadWorldAtlas();
+    expect(loaded.atlas).not.toBeNull();
+    expect(loaded.source).toContain("world-atlas.json");
+
+    const regimes = buildAtlasExtremeRegimes(loaded.atlas, "TheIsland_WP");
+    expect(regimes.map((r) => r.regimeLabel)).toEqual([
+      "Zero-G Space",
+      "Underground/Rad Cave",
+      "Deep Ocean",
+      "Cloud Flight/Horizon",
+      "Night Tek Megabase",
+      "360° Foliage/Fluid/Dino Wake",
+    ]);
+    expect(regimes.find((r) => r.regimeLabel === "Zero-G Space")?.primaryMap).toBe("Genesis_WP");
+    expect(regimes.find((r) => r.regimeLabel === "Underground/Rad Cave")?.dataLayers.some((l) => l.startsWith("Cave_"))).toBe(true);
+    expect(regimes.find((r) => r.regimeLabel === "Deep Ocean")?.submaps.some((s) => s.includes("Underwater"))).toBe(true);
+
+    const islandScenarios = buildBiomeScenarios("TheIsland_WP", 15, loaded);
+    const cave = islandScenarios.find((s) => s.id === "underground-cave")!;
+    const ocean = islandScenarios.find((s) => s.id === "deep-ocean")!;
+    expect(cave.atlas?.mapInstalled).toBe(true);
+    expect(cave.atlas?.worldPartitionCells).toBeGreaterThan(2000);
+    expect(cave.atlas?.dataLayers.some((l) => l.startsWith("Cave_"))).toBe(true);
+    expect(ocean.atlas?.dataLayers).toContain("Ocean");
+    expect(ocean.atlas?.submaps.some((s) => s.includes("Underwater"))).toBe(true);
+  });
+
+  test("pre-launch lock check catches stray processes, ga.sqlite3 locks/sidecars, and stale RCON ghost sessions", () => {
+    const dir = makeTmpDir();
+    writeFileSync(path.join(dir, "ga.sqlite3"), "sqlite-header", "utf8");
+    writeFileSync(path.join(dir, "ga.sqlite3-wal"), "wal", "utf8");
+    const findings = scanSqliteLockFiles([dir]);
+    expect(findings.some((f) => f.kind === "wal-or-journal" && f.path.endsWith("ga.sqlite3-wal"))).toBe(true);
+
+    // Clean state passes
+    expect(
+      evaluatePreLaunchLocks({
+        strayProcesses: [],
+        sqliteLocks: [],
+        playersOnline: [],
+      }).ok,
+    ).toBe(true);
+
+    // Stray ArkAscended.exe blocks launch
+    const strayBlock = evaluatePreLaunchLocks({
+      strayProcesses: ["ArkAscended (PID 4242)"],
+      sqliteLocks: [],
+    });
+    expect(strayBlock.ok).toBe(false);
+    expect(strayBlock.blockers[0]).toContain("ArkAscended (PID 4242)");
+
+    // Exclusive ga.sqlite3 lock blocks launch
+    const sqliteBlock = evaluatePreLaunchLocks({
+      strayProcesses: [],
+      sqliteLocks: [{ path: "Saved/ga.sqlite3", kind: "exclusive-lock", detail: "EBUSY" }],
+    });
+    expect(sqliteBlock.ok).toBe(false);
+    expect(sqliteBlock.blockers[0]).toContain("ga.sqlite3");
+
+    // Stale RCON player session blocks if un-kicked, passes once kicked
+    const ghost = { index: 0, name: "Jon", id: DEFAULT_JON_PLAYER_ID };
+    const ghostBlock = evaluatePreLaunchLocks({
+      strayProcesses: [],
+      sqliteLocks: [],
+      playersOnline: [ghost],
+      kickedPlayers: [],
+    });
+    expect(ghostBlock.ok).toBe(false);
+    expect(ghostBlock.blockers[0]).toContain("PlayerId is already logged in");
+
+    const ghostKicked = evaluatePreLaunchLocks({
+      strayProcesses: [],
+      sqliteLocks: [],
+      playersOnline: [ghost],
+      kickedPlayers: [ghost],
+    });
+    expect(ghostKicked.ok).toBe(true);
+    expect(ghostKicked.stalePlayersKicked).toHaveLength(1);
+  });
+
+  test("hot-reload trigger writer & paired A/B comparison compute full FPS/GPU-pass/VRAM/CPU deltas", () => {
+    const dir = makeTmpDir();
+    const res = triggerClientHotReload(dir, { ASA_ALL_OPTS: "1", ASA_OPT_BISECT_LO: "0", ASA_OPT_BISECT_HI: "8" });
+    expect(res.dryRun).toBe(false);
+    expect(res.overrideEnvPath).toBe(path.join(dir, OPT_OVERRIDE_ENV_FILENAME));
+    expect(res.reloadTriggerPath).toBe(path.join(dir, PAYLOAD_RELOAD_TRIGGER_FILENAME));
+    expect(formatOptOverrideEnv({ ASA_ALL_OPTS: "0" })).toContain("ASA_ALL_OPTS=0");
+
+    const stock = sampleClientRecord({
+      tag: "ab-stock",
+      fps: { mean: 50.0, p50Ms: 20.0, p95Ms: 23.0, low1Pct: 41.0, maxMs: 28.0, hitches25: 1, stalls: null },
+      gpu: {
+        ms: 19.5,
+        vramMb: 6100,
+        vramBudgetMb: 7100,
+        spillMb: 350,
+        passes: { active: true, frames: 300, baseNaniteMs: 5.0, shadowsMs: 4.0, cloudsMs: 2.5 },
+      },
+      cpu: { pct: 20.0, cores: 4.8, gtMs: 9.0, rtMs: 4.5, rhiMs: 3.5 },
+    });
+    const patched = sampleClientRecord({
+      tag: "ab-patched",
+      fps: { mean: 64.0, p50Ms: 15.6, p95Ms: 17.2, low1Pct: 55.0, maxMs: 20.5, hitches25: 0, stalls: null },
+      gpu: {
+        ms: 15.1,
+        vramMb: 5400,
+        vramBudgetMb: 7100,
+        spillMb: 190,
+        passes: { active: true, frames: 300, baseNaniteMs: 4.4, shadowsMs: 2.9, cloudsMs: 1.7 },
+      },
+      cpu: { pct: 16.5, cores: 3.9, gtMs: 7.4, rtMs: 3.8, rhiMs: 2.9 },
+    });
+
+    const paired = computeAbPairedComparison(stock, patched, evaluateParityGate({}));
+    expect(paired.ok).toBe(true);
+    expect(paired.deltas.find((d) => d.key === "fps")?.diff).toBeCloseTo(14.0, 2);
+    expect(paired.deltas.find((d) => d.key === "p95Ms")?.diff).toBeCloseTo(-5.8, 2);
+    expect(paired.deltas.find((d) => d.key === "low1")?.diff).toBeCloseTo(14.0, 2);
+    expect(paired.deltas.find((d) => d.key === "vramMb")?.diff).toBeCloseTo(-700, 1);
+    expect(paired.deltas.find((d) => d.key === "gtMs")?.diff).toBeCloseTo(-1.6, 2);
+    expect(paired.gpuPassDeltas.shadowsMs.diff).toBeCloseTo(-1.1, 3);
+    expect(paired.gpuPassDeltas.cloudsMs.diff).toBeCloseTo(-0.8, 3);
+    expect(paired.summary).toContain("A/B PASS");
+  });
+
+  test("parseGrindArgs & CLI `bun tools/grind.ts --ab --biomes --bisect --dry-run --json` validate single-session A/B", () => {
+    const parsed = parseGrindArgs(["--ab", "--biomes", "--bisect", "--dry-run", "--json"]);
+    expect(parsed.command).toBe("ab");
+    expect(parsed.ab).toBe(true);
+    expect(parsed.biomes).toBe(true);
+    expect(parsed.bisect).toBe(true);
+    expect(parsed.dryRun).toBe(true);
+    expect(parsed.json).toBe(true);
+
+    const freeBroker: GpuBrokerStatus = {
+      reachable: true,
+      url: "http://127.0.0.1:3778",
+      holder: null,
+      jonGame: null,
+      tenants: [],
+    };
+    const plan = buildAbGrindPlan({
+      biomes: true,
+      bisect: true,
+      gpuAccess: evaluateGpuAccess(freeBroker, null),
+      brokerStatus: freeBroker,
+    });
+    expect(plan.sessionReuse).toBe(true);
+    expect(plan.coldReboots).toBe(1);
+    expect(plan.phases[0].env.ASA_ALL_OPTS).toBe("0");
+    expect(plan.phases[1].env.ASA_ALL_OPTS).toBe("1");
+    expect(plan.optRegistryCount).toBe(17);
+    expect(plan.bisectMaxSteps).toBeLessThanOrEqual(5);
+    expect(plan.biomeScenarios).toHaveLength(6);
+
+    const res = Bun.spawnSync(
+      ["bun", "tools/grind.ts", "--ab", "--biomes", "--bisect", "--dry-run", "--json"],
+      {
+        cwd: REPO_ROOT,
+        env: { ...process.env, ASA_NO_ISSUE_LOG: "1" },
+      },
+    );
+    expect(res.exitCode).toBe(0);
+    const out = JSON.parse(res.stdout.toString());
+    expect(out.event).toBe("grind_ab_dry_run");
+    expect(out.sessionReuse).toBe(true);
+    expect(out.coldReboots).toBe(1);
+    expect(out.biomesEnabled).toBe(true);
+    expect(out.bisectEnabled).toBe(true);
+    expect(out.biomeScenarioCount).toBe(6);
+    expect(out.optRegistryCount).toBe(17);
+    expect(out.atlasSource).toContain("world-atlas.json");
+    expect(out.atlasExtremeRegimes).toHaveLength(6);
+    expect(out.preLaunchLockCheck).toBeDefined();
   });
 });
