@@ -33,6 +33,7 @@ bun tools/issues.ts check-html <file.html> [--widths 728,390] # Zero-image headl
 bun tools/setup-server.ts [--dir <path>] [--no-validate]   # Download/update ASA dedicated server (AppID 2430930)
 bun tools/recon.ts [--exe <path>]                          # PE64 recon, imports, UE5 version, allocators, globals, paks
 bun tools/bench.ts [--map TheIsland_WP] [--sample-sec 30]  # Cold boot, VM/RAM, thread CPU, tick pacing & SaveWorld profile
+bun tools/grind.ts report|seed-ledger|server|client [--diff] [--tier idle|load|heavy|all] [--dry-run] # 6-cell Client/Server perf matrix ledger & runner
 bun tools/inspect-save.ts [<path-to-.ark>]                 # Inspect ASA SQLite3 .ark save tables & row/blob sizes
 ```
 

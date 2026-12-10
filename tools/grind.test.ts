@@ -1,0 +1,511 @@
+// grind.test.ts — Offline unit + CLI dry-run tests for tools/grind.ts (schema, ledger dedup, diff math, tier plans, worst-cell ranking).
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  aggregateGpuPasses,
+  appendLedgerRecords,
+  buildClientRecordFromJsonl,
+  buildClientTierPlan,
+  buildMatrixReport,
+  buildServerRecordFromBenchSummary,
+  buildServerRconScenario,
+  buildServerTierPlan,
+  computeRecordDiff,
+  countServerTickStallsFromLog,
+  evaluateCellGaps,
+  expandTiers,
+  formatMatrixReport,
+  loadLedger,
+  matchCommitForTimestamp,
+  parseGrindArgs,
+  parseRemoteProofRecords,
+  validateGrindRecord,
+  validateSaveDirName,
+  CELL_TARGETS,
+  REPO_ROOT,
+  type GrindRecord,
+} from "./grind";
+import { evaluateGpuAccess, type GpuBrokerStatus } from "../client-seed/launch-mp-thin";
+
+const tmpDirs: string[] = [];
+function makeTmpDir(): string {
+  const d = mkdtempSync(path.join(os.tmpdir(), "asa-grind-test-"));
+  tmpDirs.push(d);
+  return d;
+}
+
+afterEach(() => {
+  while (tmpDirs.length > 0) {
+    const d = tmpDirs.pop()!;
+    try {
+      rmSync(d, { recursive: true, force: true });
+    } catch {}
+  }
+});
+
+function sampleClientRecord(overrides: Partial<GrindRecord> = {}): GrindRecord {
+  return {
+    ts: "2026-12-09T18:00:00.000Z",
+    commit: "58657c2",
+    side: "client",
+    tier: "idle",
+    tag: "sample-client",
+    source: ".runs/client-proof/sample.jsonl",
+    gpu: { ms: 16.29, vramMb: 5642.1, vramBudgetMb: 7116.2, spillMb: 274.3 },
+    ram: { wsMb: 4754.1, privMb: 10363.0, peakWsMb: 5035.3 },
+    cpu: { pct: 17.91, cores: 4.3, gtMs: 8.03, rtMs: 3.98, rhiMs: 3.31 },
+    fps: { mean: 57.13, p50Ms: 17.53, p95Ms: 18.86, low1Pct: 48.08, maxMs: 22.1, hitches25: 0, stalls: null },
+    latency: {
+      frameP50Ms: 17.53,
+      streamP50Us: null,
+      streamP95Us: null,
+      streamMbS: null,
+      wanRttMs: null,
+      saveWorldMs: null,
+      rconMs: null,
+    },
+    ...overrides,
+  };
+}
+
+function sampleServerRecord(overrides: Partial<GrindRecord> = {}): GrindRecord {
+  return {
+    ts: "2026-12-09T16:03:00.000Z",
+    commit: "b69d927",
+    side: "server",
+    tier: "idle",
+    tag: "wave9-warm",
+    source: ".runs/bench/2026-12-09T16-03-06-775Z/summary.json",
+    gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+    ram: { wsMb: 1305.6, privMb: 1244.2, peakWsMb: 1353.7 },
+    cpu: { pct: 4.37, cores: 0.044, gtMs: null, rtMs: null, rhiMs: null },
+    fps: { mean: 29.91, p50Ms: 33.43, p95Ms: 33.63, low1Pct: null, maxMs: 33.63, hitches25: null, stalls: 0 },
+    latency: {
+      frameP50Ms: 33.43,
+      streamP50Us: null,
+      streamP95Us: null,
+      streamMbS: null,
+      wanRttMs: null,
+      saveWorldMs: 14.5,
+      rconMs: 2.25,
+    },
+    ...overrides,
+  };
+}
+
+describe("schema validation & ledger I/O", () => {
+  test("validates well-formed client and server records including gpu.passes", () => {
+    const c = sampleClientRecord({
+      gpu: {
+        ms: 14.2,
+        vramMb: 4200,
+        vramBudgetMb: 7100,
+        spillMb: 200,
+        passes: { active: true, frames: 300, baseNaniteMs: 4.1, shadowsMs: 2.8, cloudsMs: 1.9 },
+      },
+    });
+    expect(validateGrindRecord(c).ok).toBe(true);
+    expect(validateGrindRecord(sampleServerRecord()).ok).toBe(true);
+  });
+
+  test("rejects malformed records (bad side, tier, NaN, missing section)", () => {
+    expect(validateGrindRecord(null).ok).toBe(false);
+    expect(validateGrindRecord({ ...sampleClientRecord(), side: "gpu" }).ok).toBe(false);
+    expect(validateGrindRecord({ ...sampleClientRecord(), tier: "ultra" }).ok).toBe(false);
+    expect(
+      validateGrindRecord({
+        ...sampleClientRecord(),
+        fps: { ...sampleClientRecord().fps, mean: Number.NaN },
+      }).ok,
+    ).toBe(false);
+    const noCpu = { ...sampleClientRecord() } as Record<string, unknown>;
+    delete noCpu.cpu;
+    expect(validateGrindRecord(noCpu).ok).toBe(false);
+  });
+
+  test("appendLedgerRecords deduplicates idempotently across path slash variants", () => {
+    const dir = makeTmpDir();
+    const ledger = path.join(dir, "grind-ledger.jsonl");
+    const rec1 = sampleClientRecord({ source: ".runs\\client-proof\\run1.jsonl" });
+    const rec1Dup = sampleClientRecord({ source: ".runs/client-proof/run1.jsonl" });
+    const rec2 = sampleServerRecord();
+
+    const first = appendLedgerRecords(ledger, [rec1, rec2], { dedup: true });
+    expect(first).toEqual({ added: 2, skipped: 0, total: 2 });
+
+    const second = appendLedgerRecords(ledger, [rec1Dup, rec2], { dedup: true });
+    expect(second).toEqual({ added: 0, skipped: 2, total: 2 });
+
+    const loaded = loadLedger(ledger);
+    expect(loaded).toHaveLength(2);
+    expect(loaded[0].source).toBe(".runs/client-proof/run1.jsonl");
+  });
+
+  test("loadLedger skips corrupt JSON lines gracefully", () => {
+    const dir = makeTmpDir();
+    const ledger = path.join(dir, "corrupt.jsonl");
+    writeFileSync(ledger, `${JSON.stringify(sampleServerRecord())}\n{bad json\n{"side":"bogus"}\n`, "utf8");
+    const loaded = loadLedger(ledger);
+    expect(loaded).toHaveLength(1);
+    expect(loaded[0].side).toBe("server");
+  });
+});
+
+describe("diff math, gap evaluation & worst-cell ranking", () => {
+  test("computes signed client & server metric deltas and improvement flags", () => {
+    const baseC = sampleClientRecord({
+      fps: { mean: 46.85, p50Ms: 21.35, p95Ms: 22.75, low1Pct: 42.06, maxMs: 27, hitches25: 2, stalls: null },
+      gpu: { ms: 20.37, vramMb: 5899.4, vramBudgetMb: 7048.9, spillMb: 301.4 },
+      ram: { wsMb: 5183.3, privMb: 10819.8, peakWsMb: 5388.8 },
+    });
+    const nextC = sampleClientRecord();
+    const diffs = computeRecordDiff(baseC, nextC);
+    const fpsDelta = diffs.find((d) => d.key === "fps")!;
+    const gpuDelta = diffs.find((d) => d.key === "gpuMs")!;
+    const vramDelta = diffs.find((d) => d.key === "vramMb")!;
+    expect(fpsDelta.diff).toBeCloseTo(10.28, 2);
+    expect(fpsDelta.improved).toBe(true);
+    expect(gpuDelta.diff).toBeCloseTo(-4.08, 2);
+    expect(gpuDelta.improved).toBe(true);
+    expect(vramDelta.diff).toBeCloseTo(-257.3, 1);
+    expect(vramDelta.improved).toBe(true);
+
+    const baseS = sampleServerRecord({
+      ram: { wsMb: 10215.4, privMb: 10463.2, peakWsMb: 10715.1 },
+      cpu: { pct: 35.73, cores: 0.357, gtMs: null, rtMs: null, rhiMs: null },
+      latency: { frameP50Ms: 36.25, streamP50Us: null, streamP95Us: null, streamMbS: null, wanRttMs: null, saveWorldMs: 320.8, rconMs: 30.54 },
+    });
+    const srvDiffs = computeRecordDiff(baseS, sampleServerRecord());
+    expect(srvDiffs.find((d) => d.key === "saveWorldMs")?.improved).toBe(true);
+    expect(srvDiffs.find((d) => d.key === "cpuPct")?.improved).toBe(true);
+  });
+
+  test("ranks worst measured cell by gap score and keeps unmeasured cells pending", () => {
+    const passServerIdle = sampleServerRecord(); // 29.91 FPS, 1.27G WS, 4.37% CPU, 14.5ms save -> PASS
+    const gapClientIdle = sampleClientRecord(); // 57.13 FPS vs 100/200, 5.51G VRAM vs 4G -> GAP
+    const worseClientLoad = sampleClientRecord({
+      tier: "load",
+      tag: "heavy-thrash-load",
+      fps: { mean: 40.0, p50Ms: 25.0, p95Ms: 31.0, low1Pct: 28.0, maxMs: 55.0, hitches25: 50, stalls: null },
+      latency: {
+        frameP50Ms: 25.0,
+        streamP50Us: 800,
+        streamP95Us: 4000,
+        streamMbS: 45.0,
+        wanRttMs: 60,
+        saveWorldMs: null,
+        rconMs: null,
+      },
+    });
+
+    expect(evaluateCellGaps(passServerIdle, CELL_TARGETS["server:idle"])).toHaveLength(0);
+    const report = buildMatrixReport([passServerIdle, gapClientIdle, worseClientLoad]);
+    expect(report.measuredCells).toBe(3);
+    expect(report.pendingCells).toEqual(["client:heavy", "server:load", "server:heavy"]);
+    expect(report.cells.find((c) => c.key === "server:idle")?.status).toBe("pass");
+    expect(report.cells.find((c) => c.key === "client:heavy")?.status).toBe("pending");
+    expect(report.priorityCell).toBe("client:load");
+
+    const rendered = formatMatrixReport(report, { diff: true });
+    expect(rendered).toContain("PENDING");
+    expect(rendered).toContain("server:idle");
+    expect(rendered).toContain("Biggest Gap / Next Priority: client:load");
+  });
+});
+
+describe("telemetry & log parsers", () => {
+  test("parses client JSONL including gpu_passes and streaming rates", () => {
+    const lines = [
+      JSON.stringify({ event: "prof_init", run: "grind_client_load" }),
+      JSON.stringify({
+        event: "window",
+        win: 2,
+        t_sec: 10,
+        run: "grind_client_load",
+        frames: 300,
+        mean_fps: 60,
+        mean_ms: 16.6,
+        p50_ms: 16.5,
+        p95_ms: 18.2,
+        low_1pct_fps: 52,
+        gt_ms: 7.2,
+        rt_ms: 4.1,
+        rhi_ms: 2.5,
+        gpu_ms: 15.1,
+        gpu_passes: {
+          active: true,
+          frames: 300,
+          base_nanite_ms: 4.2,
+          shadows_ms: 3.1,
+          lumen_gi_ms: 2.0,
+          lumen_refl_ms: 1.1,
+          clouds_ms: 1.8,
+          fog_water_ms: 0.9,
+          dlss_post_ms: 1.4,
+          other_ms: 0.6,
+          async_ms: 2.2,
+          sum_gfx_ms: 15.1,
+        },
+        hitches_25ms: 0,
+        hitches_50ms: 0,
+        hitches_100ms: 0,
+        limiter: "GPU",
+        ws_mb: 4400,
+        priv_mb: 9200,
+        peak_ws_mb: 4600,
+        cpu_pct: 15,
+        cpu_cores: 3.6,
+        vram_local_mb: 4900,
+        vram_budget_mb: 7100,
+        vram_spill_mb: 220,
+        vucas_reads: 100,
+        vucas_bytes: 10 * 1024 * 1024,
+        vucas_p50_us: 12,
+        vucas_p95_us: 45,
+        vucas_errors: 0,
+      }),
+      JSON.stringify({
+        event: "window",
+        win: 3,
+        t_sec: 15,
+        run: "grind_client_load",
+        frames: 310,
+        mean_fps: 62,
+        mean_ms: 16.1,
+        p50_ms: 16.0,
+        p95_ms: 17.8,
+        low_1pct_fps: 54,
+        gt_ms: 7.0,
+        rt_ms: 4.0,
+        rhi_ms: 2.4,
+        gpu_ms: 14.5,
+        gpu_passes: {
+          active: true,
+          frames: 310,
+          base_nanite_ms: 4.0,
+          shadows_ms: 2.9,
+          lumen_gi_ms: 1.8,
+          lumen_refl_ms: 1.0,
+          clouds_ms: 1.6,
+          fog_water_ms: 0.9,
+          dlss_post_ms: 1.4,
+          other_ms: 0.9,
+          async_ms: 2.0,
+          sum_gfx_ms: 14.5,
+        },
+        hitches_25ms: 1,
+        hitches_50ms: 0,
+        hitches_100ms: 0,
+        limiter: "GPU",
+        ws_mb: 4500,
+        priv_mb: 9300,
+        peak_ws_mb: 4700,
+        cpu_pct: 16,
+        cpu_cores: 3.8,
+        vram_local_mb: 5000,
+        vram_budget_mb: 7100,
+        vram_spill_mb: 230,
+        vucas_reads: 140,
+        vucas_bytes: 20 * 1024 * 1024,
+        vucas_p50_us: 14,
+        vucas_p95_us: 55,
+        vucas_errors: 0,
+      }),
+    ].join("\n");
+
+    const rec = buildClientRecordFromJsonl({
+      text: lines,
+      tier: "load",
+      tag: "test-load",
+      source: ".runs/test.jsonl",
+      commit: "abc1234",
+      ts: "2026-12-09T20:00:00.000Z",
+    });
+    expect(rec).not.toBeNull();
+    expect(rec!.fps.mean).toBe(61);
+    expect(rec!.gpu.passes?.active).toBe(true);
+    expect(rec!.gpu.passes?.frames).toBe(610);
+    expect(rec!.gpu.passes?.shadowsMs).toBe(3);
+    expect(rec!.latency.streamMbS).toBe(2);
+    expect(rec!.latency.streamP50Us).toBe(13);
+    expect(aggregateGpuPasses([])).toBeNull();
+  });
+
+  test("counts server tick stalls from UE log and parses server summary + remote proof", () => {
+    const log = [
+      "[2026.12.09-16.00.01:000][100]SERVER: grind_probe_1",
+      "[2026.12.09-16.00.02:000][130]SERVER: grind_probe_2", // 1000ms / 30 = 33.3ms (ok)
+      "[2026.12.09-16.00.03:000][140]SERVER: grind_probe_3", // 1000ms / 10 = 100ms (stall!)
+    ].join("\n");
+    expect(countServerTickStallsFromLog(log)).toBe(1);
+
+    const srvRec = buildServerRecordFromBenchSummary({
+      summary: {
+        working_set_gb: 1.25,
+        peak_working_set_gb: 1.3,
+        private_bytes_gb: 1.2,
+        cpu_pct_1core: 4.5,
+        tick_stats: { avgFps: 30.0, p50Ms: 33.3, p95Ms: 33.6, maxMs: 34.0 },
+        rcon_rtt_ms: { p50: 2.1 },
+        save_world_log_ms: 14.2,
+      },
+      tier: "idle",
+      tag: "unit-srv",
+      source: ".runs/bench/unit/summary.json",
+      commit: "b69d927",
+      ts: "2026-12-09T16:00:00.000Z",
+      stallsOverride: 0,
+    });
+    expect(srvRec.ram.wsMb).toBe(1280);
+    expect(srvRec.latency.saveWorldMs).toBe(14.2);
+
+    const remoteRecs = parseRemoteProofRecords({
+      raw: {
+        listPlayers: JSON.stringify({ ms: 210.4 }),
+        remoteDump: [
+          "[+ 100ms] LOCAL_MP_STATS srv_fps=27.5 pawn=0x1234",
+          "[+ 200ms] LOCAL_MP_STATS srv_fps=30.2 pawn=0x1234",
+          "[+ 300ms] LOCAL_MP_STATS srv_fps=30.4 pawn=0x1234",
+          "[+ 400ms] SAVE_TIMING save_to_file #3: 75.50 ms",
+          "=== RSS ===",
+          "  839 2048000 22.5 35 GameThread",
+        ].join("\n"),
+      },
+      source: ".runs/remote-proof-result.json",
+      commit: "cdb1d73",
+      ts: "2026-12-09T22:36:00.000Z",
+    });
+    expect(remoteRecs).toHaveLength(1);
+    expect(remoteRecs[0].side).toBe("server");
+    expect(remoteRecs[0].tier).toBe("load");
+    expect(remoteRecs[0].ram.wsMb).toBe(2000);
+    expect(remoteRecs[0].fps.mean).toBe(30.3);
+    expect(remoteRecs[0].latency.saveWorldMs).toBe(75.5);
+    expect(remoteRecs[0].latency.rconMs).toBe(210.4);
+  });
+
+  test("matchCommitForTimestamp selects earliest commit inside forward proof grace window", () => {
+    const commits = [
+      { sha: "later99", tsMs: Date.parse("2026-12-09T16:12:00Z"), subject: "later" },
+      { sha: "wave9aa", tsMs: Date.parse("2026-12-09T16:06:00Z"), subject: "wave9" },
+      { sha: "wave8bb", tsMs: Date.parse("2026-12-09T14:36:00Z"), subject: "wave8" },
+    ];
+    expect(matchCommitForTimestamp(Date.parse("2026-12-09T16:03:00Z"), commits)).toBe("wave9aa");
+    expect(matchCommitForTimestamp(Date.parse("2026-12-09T15:00:00Z"), commits)).toBe("wave8bb");
+  });
+});
+
+describe("tier command builders & safety gates", () => {
+  test("validates isolated save directories and rejects live save folders", () => {
+    expect(validateSaveDirName("ArkGrind").ok).toBe(true);
+    expect(validateSaveDirName("SavedArks").ok).toBe(false);
+    expect(validateSaveDirName("TheIsland_WP").ok).toBe(false);
+    expect(validateSaveDirName("../escape").ok).toBe(false);
+  });
+
+  test("builds deterministic server tier scenarios (0 / 30 / 120 dinos) with password last in URL", () => {
+    expect(expandTiers("all")).toEqual(["idle", "load", "heavy"]);
+    expect(buildServerRconScenario("idle").expectedActiveDinos).toBe(0);
+    expect(buildServerRconScenario("load").expectedActiveDinos).toBe(30);
+    expect(buildServerRconScenario("load").commands).toHaveLength(30);
+    expect(buildServerRconScenario("heavy").expectedActiveDinos).toBe(120);
+    expect(buildServerRconScenario("heavy").commands.length).toBeGreaterThanOrEqual(120);
+
+    const plan = buildServerTierPlan({ tier: "heavy", saveDir: "ArkGrind", rconPassword: "secret" });
+    expect(plan.launchArgs[0].endsWith("ServerAdminPassword=secret")).toBe(true);
+    expect(plan.launchArgs).toContain("-AltSaveDirectoryName=ArkGrind");
+    expect(plan.launchArgs).toContain("-NoBattlEye");
+  });
+
+  test("builds deterministic client tier plans with GPU broker wrapping and Jon-gaming block", () => {
+    const freeBroker: GpuBrokerStatus = {
+      reachable: true,
+      url: "http://127.0.0.1:3778",
+      holder: null,
+      jonGame: null,
+      tenants: [{ id: "qwen4" }],
+    };
+    const freeAccess = evaluateGpuAccess(freeBroker, null);
+    expect(freeAccess.allowed).toBe(true);
+    expect(freeAccess.strategy).toBe("compute-run-rtx3070");
+
+    const heavyPlan = buildClientTierPlan({
+      tier: "heavy",
+      gpuAccess: freeAccess,
+      brokerStatus: freeBroker,
+    });
+    expect(heavyPlan.execCommand.slice(1, 5)).toEqual(["run", "--here", "--need", "rtx3070"]);
+    expect(heavyPlan.virtualUcas).toBe(true);
+    expect(heavyPlan.env.ASA_GPU_PROF).toBe("1");
+    expect(heavyPlan.env.ASA_BENCH_SECONDS).toBe("25");
+    expect(heavyPlan.expectedDinosInView).toBe(60);
+    expect(heavyPlan.consoleScript).toContain("fly");
+    expect(heavyPlan.waypoints.length).toBe(4);
+
+    const jonGamingBroker: GpuBrokerStatus = {
+      reachable: true,
+      url: "http://127.0.0.1:3778",
+      holder: null,
+      jonGame: [{ pid: 9999, name: "ArkAscended.exe" }],
+      tenants: [],
+    };
+    const blocked = evaluateGpuAccess(jonGamingBroker, null);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.reason).toContain("Jon is playing");
+  });
+
+  test("parseGrindArgs parses all subcommands and rejects invalid flags", () => {
+    expect(parseGrindArgs(["report", "--diff", "--json"]).command).toBe("report");
+    expect(parseGrindArgs(["seed-ledger", "--dry-run"]).dryRun).toBe(true);
+    const srv = parseGrindArgs(["server", "--tier", "heavy", "--save-dir", "ArkGrind2", "--dry-run"]);
+    expect(srv.command).toBe("server");
+    expect(srv.tier).toBe("heavy");
+    expect(srv.saveDir).toBe("ArkGrind2");
+    const cli = parseGrindArgs(["client", "--tier", "load", "--host", "35.212.87.112:7777", "--dry-run"]);
+    expect(cli.command).toBe("client");
+    expect(cli.host).toBe("35.212.87.112:7777");
+    expect(() => parseGrindArgs(["bogus"])).toThrow();
+    expect(() => parseGrindArgs(["server", "--tier", "extreme"])).toThrow();
+  });
+});
+
+describe("CLI end-to-end offline & dry-run verification", () => {
+  test("bun tools/grind.ts report --diff --json returns valid 6-cell matrix", () => {
+    const res = Bun.spawnSync(["bun", "tools/grind.ts", "report", "--diff", "--json"], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, ASA_NO_ISSUE_LOG: "1" },
+    });
+    expect(res.exitCode).toBe(0);
+    const parsed = JSON.parse(res.stdout.toString());
+    expect(parsed.cells).toHaveLength(6);
+    expect(parsed.measuredCells).toBeGreaterThanOrEqual(4);
+    expect(parsed.pendingCells).toContain("client:heavy");
+    expect(parsed.pendingCells).toContain("server:heavy");
+  });
+
+  test("bun tools/grind.ts server --tier all --dry-run succeeds without launching server", () => {
+    const res = Bun.spawnSync(["bun", "tools/grind.ts", "server", "--tier", "all", "--dry-run"], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, ASA_NO_ISSUE_LOG: "1" },
+    });
+    expect(res.exitCode).toBe(0);
+    const parsed = JSON.parse(res.stdout.toString());
+    expect(parsed.event).toBe("grind_server_dry_run");
+    expect(parsed.tiers).toHaveLength(3);
+    expect(parsed.tiers.map((t: { tier: string }) => t.tier)).toEqual(["idle", "load", "heavy"]);
+  });
+
+  test("bun tools/grind.ts client --tier all --dry-run succeeds without launching client", () => {
+    const res = Bun.spawnSync(["bun", "tools/grind.ts", "client", "--tier", "all", "--dry-run"], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, ASA_NO_ISSUE_LOG: "1" },
+    });
+    expect(res.exitCode).toBe(0);
+    const parsed = JSON.parse(res.stdout.toString());
+    expect(parsed.event).toBe("grind_client_dry_run");
+    expect(parsed.tiers).toHaveLength(3);
+    expect(parsed.tiers.map((t: { tier: string }) => t.tier)).toEqual(["idle", "load", "heavy"]);
+  });
+});

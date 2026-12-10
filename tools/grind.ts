@@ -1,0 +1,2693 @@
+// grind.ts — Durable 6-cell performance matrix runner, real-data ledger seeder, and diff/gap reporter for ASA Client (RTX 3070) & Server (Wave 9).
+// Tracks GPU, RAM, CPU, FPS/Tick, and Latency across idle / load / heavy tiers for both client and server in history/grind-ledger.jsonl.
+// Usage:
+//   bun tools/grind.ts report [--diff] [--json] [--ledger <path>]
+//   bun tools/grind.ts seed-ledger [--ledger <path>] [--dry-run]
+//   bun tools/grind.ts server --tier <idle|load|heavy|all> [--save-dir ArkGrind] [--sample-sec 15] [--map TheIsland_WP] [--no-loader] [--tag <tag>] [--dry-run]
+//   bun tools/grind.ts client --tier <idle|load|heavy|all> [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--virtual-ucas|--no-virtual-ucas] [--sample-sec <N>] [--tag <tag>] [--dry-run]
+
+import {
+  appendFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import path from "node:path";
+import { exec, Failure, fresh, main, need, onCleanup, spawn, step, verify, waitFor } from "../lib/run";
+import {
+  DEFAULT_LIVE_LOG,
+  DEFAULT_PROOF_DIR,
+  parseTelemetryJsonl,
+  selectSteadyWindows,
+  computeVucasRates,
+  type WindowEvent,
+} from "./perf";
+import { sendRconCommand } from "./rcon";
+import {
+  applyMpLocalIniFile,
+  buildExecutionCommand,
+  DEFAULT_CACHE_DIR,
+  DEFAULT_CLIENT_ENGINE_INI,
+  DEFAULT_CLIENT_EXE,
+  DEFAULT_CLIENT_LOADER_DLL,
+  DEFAULT_GPU_BROKER_URL,
+  DEFAULT_MIN_FREE_VRAM_MIB,
+  DEFAULT_ORIGIN_SCRIPT,
+  DEFAULT_PAK99_UTOC,
+  DEFAULT_PROF_DLL,
+  DEFAULT_SERVER_DIR,
+  DEFAULT_SERVER_LOADER_DLL,
+  DEFAULT_SERVER_PAYLOAD_DLL,
+  DEFAULT_STREAM_EXE,
+  evaluateGpuAccess,
+  isMultiplayerMode,
+  normalizeRemoteHost,
+  queryGpuBrokerStatus,
+  queryNvidiaVram,
+  restoreMpLocalIniFile,
+  type GpuAccessDecision,
+  type GpuBrokerStatus,
+  type LaunchMode,
+} from "../client-seed/launch-mp-thin";
+
+export const REPO_ROOT = path.resolve(import.meta.dir, "..");
+export const DEFAULT_LEDGER_PATH = path.join(REPO_ROOT, "history", "grind-ledger.jsonl");
+export const DEFAULT_BENCH_HISTORY_PATH = path.join(REPO_ROOT, "bench-history.jsonl");
+export const DEFAULT_BENCH_RUNS_DIR = path.join(REPO_ROOT, ".runs", "bench");
+export const DEFAULT_REMOTE_PROOF_PATH = path.join(REPO_ROOT, ".runs", "remote-proof-result.json");
+export const DEFAULT_ASATOOL_EXE = path.join(REPO_ROOT, "target", "release", "asatool.exe");
+
+export type GrindSide = "client" | "server";
+export type GrindTier = "idle" | "load" | "heavy";
+export type GrindTierArg = GrindTier | "all";
+export type CellKey = `${GrindSide}:${GrindTier}`;
+
+export const ALL_CELLS: ReadonlyArray<{ side: GrindSide; tier: GrindTier; key: CellKey }> = [
+  { side: "client", tier: "idle", key: "client:idle" },
+  { side: "client", tier: "load", key: "client:load" },
+  { side: "client", tier: "heavy", key: "client:heavy" },
+  { side: "server", tier: "idle", key: "server:idle" },
+  { side: "server", tier: "load", key: "server:load" },
+  { side: "server", tier: "heavy", key: "server:heavy" },
+];
+
+export interface GpuPassesBreakdown {
+  active?: boolean;
+  frames?: number;
+  baseNaniteMs?: number;
+  shadowsMs?: number;
+  lumenGiMs?: number;
+  lumenReflMs?: number;
+  cloudsMs?: number;
+  fogWaterMs?: number;
+  dlssPostMs?: number;
+  otherMs?: number;
+  asyncMs?: number;
+  sumGfxMs?: number;
+}
+
+export interface GrindGpuMetrics {
+  ms: number | null;
+  vramMb: number | null;
+  vramBudgetMb: number | null;
+  spillMb: number | null;
+  passes?: GpuPassesBreakdown | null;
+}
+
+export interface GrindRamMetrics {
+  wsMb: number | null;
+  privMb: number | null;
+  peakWsMb: number | null;
+}
+
+export interface GrindCpuMetrics {
+  pct: number | null;
+  cores: number | null;
+  gtMs: number | null;
+  rtMs: number | null;
+  rhiMs: number | null;
+  gtCpuPct?: number | null;
+}
+
+export interface GrindFpsMetrics {
+  mean: number | null;
+  p50Ms: number | null;
+  p95Ms: number | null;
+  low1Pct: number | null;
+  maxMs: number | null;
+  hitches25: number | null;
+  stalls: number | null;
+}
+
+export interface GrindLatencyMetrics {
+  frameP50Ms: number | null;
+  streamP50Us: number | null;
+  streamP95Us: number | null;
+  streamMbS: number | null;
+  wanRttMs: number | null;
+  saveWorldMs: number | null;
+  rconMs: number | null;
+}
+
+export interface GrindRecord {
+  ts: string;
+  commit: string;
+  side: GrindSide;
+  tier: GrindTier;
+  tag: string;
+  source: string;
+  gpu: GrindGpuMetrics;
+  ram: GrindRamMetrics;
+  cpu: GrindCpuMetrics;
+  fps: GrindFpsMetrics;
+  latency: GrindLatencyMetrics;
+}
+
+export interface CellTargets {
+  minFps: number;
+  stretchFps?: number;
+  maxVramMb?: number;
+  maxSpillMb?: number;
+  maxRamMb: number;
+  maxCpuPct?: number;
+  maxGpuMs?: number;
+  maxHitches25?: number;
+  maxStalls?: number;
+  maxSaveWorldMs?: number;
+  maxStreamP50Us?: number;
+  maxStreamMbS?: number;
+}
+
+/** Permanent performance targets per matrix cell (Jon's grind bar). */
+export const CELL_TARGETS: Record<CellKey, CellTargets> = {
+  "client:idle": {
+    minFps: 100,
+    stretchFps: 200,
+    maxVramMb: 4096,
+    maxSpillMb: 256,
+    maxRamMb: 4096,
+    maxGpuMs: 5.0,
+    maxHitches25: 0,
+  },
+  "client:load": {
+    minFps: 100,
+    stretchFps: 200,
+    maxVramMb: 4096,
+    maxSpillMb: 256,
+    maxRamMb: 4096,
+    maxGpuMs: 10.0,
+    maxHitches25: 0,
+    maxStreamP50Us: 100,
+    maxStreamMbS: 20,
+  },
+  "client:heavy": {
+    minFps: 100,
+    maxVramMb: 4096,
+    maxSpillMb: 256,
+    maxRamMb: 4096,
+    maxGpuMs: 10.0,
+    maxHitches25: 5,
+    maxStreamP50Us: 100,
+    maxStreamMbS: 20,
+  },
+  "server:idle": {
+    minFps: 29.8,
+    stretchFps: 30,
+    maxRamMb: 1536,
+    maxCpuPct: 5,
+    maxStalls: 0,
+    maxSaveWorldMs: 20,
+  },
+  "server:load": {
+    minFps: 29.8,
+    stretchFps: 30,
+    maxRamMb: 2560,
+    maxCpuPct: 15,
+    maxStalls: 0,
+    maxSaveWorldMs: 50,
+  },
+  "server:heavy": {
+    minFps: 29.8,
+    stretchFps: 30,
+    maxRamMb: 2560,
+    maxCpuPct: 35,
+    maxStalls: 0,
+    maxSaveWorldMs: 100,
+  },
+};
+
+export interface MetricDelta {
+  key: string;
+  label: string;
+  unit: string;
+  direction: "higher" | "lower";
+  from: number | null;
+  to: number | null;
+  diff: number | null;
+  pct: number | null;
+  improved: boolean | null;
+}
+
+export interface CellGapItem {
+  metric: string;
+  actual: number;
+  target: number;
+  unit: string;
+  gapScore: number;
+  summary: string;
+}
+
+export interface CellReport {
+  side: GrindSide;
+  tier: GrindTier;
+  key: CellKey;
+  status: "pass" | "gap" | "pending";
+  count: number;
+  targets: CellTargets;
+  baseline: GrindRecord | null;
+  previous: GrindRecord | null;
+  latest: GrindRecord | null;
+  diffVsBaseline: MetricDelta[];
+  diffVsPrevious: MetricDelta[];
+  gaps: CellGapItem[];
+  totalGapScore: number;
+  worstGap: CellGapItem | null;
+}
+
+export interface GrindMatrixReport {
+  ts: string;
+  ledgerPath: string;
+  totalRecords: number;
+  measuredCells: number;
+  pendingCells: CellKey[];
+  cells: CellReport[];
+  priorityCell: CellKey | null;
+  priorityReason: string;
+}
+
+export interface ServerTierPlan {
+  tier: GrindTier;
+  map: string;
+  saveDir: string;
+  sampleSec: number;
+  port: number;
+  queryPort: number;
+  rconPort: number;
+  rconPassword: string;
+  useLoader: boolean;
+  serverExe: string;
+  win64Dir: string;
+  launchArgs: string[];
+  env: Record<string, string>;
+  rconSetupCommands: string[];
+  expectedActiveDinos: number;
+  description: string;
+}
+
+export interface ClientTierPlan {
+  tier: GrindTier;
+  mode: LaunchMode;
+  target: string;
+  virtualUcas: boolean;
+  sampleSec: number;
+  gpuAccess: GpuAccessDecision;
+  brokerStatus: GpuBrokerStatus;
+  clientExe: string;
+  win64Dir: string;
+  loaderDllSrc: string;
+  payloadDllSrc: string;
+  engineIni: string;
+  profOutPath: string;
+  launchArgs: string[];
+  execCommand: string[];
+  env: Record<string, string>;
+  consoleScript: string[];
+  waypoints: Array<{ name: string; x: number; y: number; z: number }>;
+  expectedDinosInView: number;
+  description: string;
+}
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+function round(v: number, digits = 2): number {
+  const f = 10 ** digits;
+  return Math.round(v * f) / f;
+}
+
+function isFiniteNum(v: unknown): v is number {
+  return typeof v === "number" && Number.isFinite(v);
+}
+
+function mean(vals: number[]): number {
+  if (vals.length === 0) return 0;
+  return vals.reduce((a, b) => a + b, 0) / vals.length;
+}
+
+function optMean(vals: Array<number | null | undefined>): number | null {
+  const valid = vals.filter((v): v is number => isFiniteNum(v));
+  return valid.length > 0 ? mean(valid) : null;
+}
+
+function percentile(sorted: number[], p: number): number {
+  if (sorted.length === 0) return 0;
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1));
+  return sorted[idx];
+}
+
+export function normalizeSourcePath(src: string): string {
+  return src.replace(/\\/g, "/").trim();
+}
+
+export function recordDedupKey(rec: Pick<GrindRecord, "side" | "tier" | "tag" | "source">): string {
+  return `${rec.side}|${rec.tier}|${rec.tag}|${normalizeSourcePath(rec.source)}`;
+}
+
+export function expandTiers(tier: GrindTierArg): GrindTier[] {
+  if (tier === "all") return ["idle", "load", "heavy"];
+  return [tier];
+}
+
+export function validateSaveDirName(saveDir: string): { ok: true; value: string } | { ok: false; reason: string } {
+  const trimmed = saveDir.trim();
+  if (!trimmed) return { ok: false, reason: "save-dir cannot be empty" };
+  if (!/^[A-Za-z0-9_-]{3,48}$/.test(trimmed)) {
+    return {
+      ok: false,
+      reason: `save-dir '${saveDir}' must be 3-48 alphanumeric/_/- characters (no path separators)`,
+    };
+  }
+  const forbidden = new Set(["savedarks", "theisland_wp", "theisland", "live", "prod", "production"]);
+  if (forbidden.has(trimmed.toLowerCase())) {
+    return {
+      ok: false,
+      reason: `save-dir '${saveDir}' is forbidden — benchmarks must use an isolated save folder (e.g. ArkGrind)`,
+    };
+  }
+  return { ok: true, value: trimmed };
+}
+
+export function getHeadCommitShort(repoRoot = REPO_ROOT): string {
+  try {
+    const res = Bun.spawnSync(["git", "-C", repoRoot, "rev-parse", "--short", "HEAD"]);
+    if (res.exitCode === 0) {
+      const sha = res.stdout.toString().trim();
+      if (sha) return sha;
+    }
+  } catch {}
+  return "unknown";
+}
+
+interface GitCommitEntry {
+  sha: string;
+  tsMs: number;
+  subject: string;
+}
+
+function loadGitCommitHistory(repoRoot = REPO_ROOT): GitCommitEntry[] {
+  try {
+    const res = Bun.spawnSync(["git", "-C", repoRoot, "log", "--format=%h %ct %s"]);
+    if (res.exitCode !== 0) return [];
+    return res.stdout
+      .toString()
+      .trim()
+      .split(/\r?\n/)
+      .filter(Boolean)
+      .map((line) => {
+        const first = line.indexOf(" ");
+        const second = line.indexOf(" ", first + 1);
+        const sha = line.slice(0, first);
+        const ct = Number(line.slice(first + 1, second));
+        const subject = line.slice(second + 1);
+        return { sha, tsMs: ct * 1000, subject };
+      })
+      .filter((c) => Number.isFinite(c.tsMs));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Resolve the commit SHA associated with a proof artifact timestamp.
+ * Because proofs run right before their commit lands, matches the closest commit up to 10 minutes
+ * after the artifact timestamp (else the newest commit at or before the artifact timestamp).
+ */
+export function matchCommitForTimestamp(
+  tsMs: number,
+  commits: GitCommitEntry[],
+  forwardGraceMs = 10 * 60 * 1000,
+): string {
+  if (commits.length === 0) return "unknown";
+  // Commits are newest-first from `git log`.
+  // Prefer the earliest commit landed right after the proof run (within forwardGraceMs),
+  // otherwise fall back to the newest commit at or before tsMs.
+  let earliestForward: GitCommitEntry | null = null;
+  for (const c of commits) {
+    if (c.tsMs > tsMs && c.tsMs <= tsMs + forwardGraceMs) {
+      if (!earliestForward || c.tsMs < earliestForward.tsMs) {
+        earliestForward = c;
+      }
+    }
+  }
+  if (earliestForward) return earliestForward.sha;
+  const beforeOrAt = commits.find((c) => c.tsMs <= tsMs);
+  return (beforeOrAt ?? commits[commits.length - 1]).sha;
+}
+
+// ============================================================================
+// Schema Validation & Ledger I/O
+// ============================================================================
+
+export function validateGrindRecord(raw: unknown): { ok: true; record: GrindRecord } | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object") {
+    return { ok: false, error: "record must be an object" };
+  }
+  const r = raw as Record<string, unknown>;
+  if (typeof r.ts !== "string" || !r.ts.trim()) return { ok: false, error: "missing or empty ts" };
+  if (typeof r.commit !== "string" || !r.commit.trim()) return { ok: false, error: "missing or empty commit" };
+  if (r.side !== "client" && r.side !== "server") return { ok: false, error: `invalid side '${String(r.side)}'` };
+  if (r.tier !== "idle" && r.tier !== "load" && r.tier !== "heavy") {
+    return { ok: false, error: `invalid tier '${String(r.tier)}'` };
+  }
+  if (typeof r.tag !== "string" || !r.tag.trim()) return { ok: false, error: "missing or empty tag" };
+  if (typeof r.source !== "string" || !r.source.trim()) return { ok: false, error: "missing or empty source" };
+
+  for (const section of ["gpu", "ram", "cpu", "fps", "latency"] as const) {
+    if (!r[section] || typeof r[section] !== "object") {
+      return { ok: false, error: `missing section '${section}'` };
+    }
+    const obj = r[section] as Record<string, unknown>;
+    for (const [k, v] of Object.entries(obj)) {
+      if (v === null || v === undefined) continue;
+      if (section === "gpu" && k === "passes") {
+        if (typeof v !== "object") return { ok: false, error: "gpu.passes must be an object or null" };
+        continue;
+      }
+      if (typeof v !== "number" || !Number.isFinite(v)) {
+        return { ok: false, error: `invalid numeric value at ${section}.${k}: ${String(v)}` };
+      }
+    }
+  }
+
+  return { ok: true, record: r as unknown as GrindRecord };
+}
+
+export function loadLedger(ledgerPath = DEFAULT_LEDGER_PATH): GrindRecord[] {
+  if (!existsSync(ledgerPath)) return [];
+  const text = readFileSync(ledgerPath, "utf8");
+  const out: GrindRecord[] = [];
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || !line.startsWith("{")) continue;
+    try {
+      const parsed = JSON.parse(line);
+      const checked = validateGrindRecord(parsed);
+      if (checked.ok) out.push(checked.record);
+    } catch {
+      // Skip malformed trailing/corrupt lines defensively without crashing reporter.
+    }
+  }
+  return out;
+}
+
+export function appendLedgerRecords(
+  ledgerPath: string,
+  records: GrindRecord[],
+  opts: { dedup?: boolean } = {},
+): { added: number; skipped: number; total: number } {
+  const existing = loadLedger(ledgerPath);
+  const seen = new Set(existing.map((r) => recordDedupKey(r)));
+  const toWrite: GrindRecord[] = [];
+  let skipped = 0;
+
+  for (const rec of records) {
+    const checked = validateGrindRecord(rec);
+    if (!checked.ok) {
+      throw new Failure(`refusing to write invalid GrindRecord (${rec.side}:${rec.tier}:${rec.tag}): ${checked.error}`, 3);
+    }
+    const normalized: GrindRecord = {
+      ...checked.record,
+      source: normalizeSourcePath(checked.record.source),
+    };
+    const key = recordDedupKey(normalized);
+    if (opts.dedup && seen.has(key)) {
+      skipped++;
+      continue;
+    }
+    seen.add(key);
+    toWrite.push(normalized);
+  }
+
+  if (toWrite.length > 0) {
+    mkdirSync(path.dirname(path.resolve(ledgerPath)), { recursive: true });
+    const payload = toWrite.map((r) => JSON.stringify(r)).join("\n") + "\n";
+    appendFileSync(ledgerPath, payload, "utf8");
+  }
+
+  return { added: toWrite.length, skipped, total: existing.length + toWrite.length };
+}
+
+// ============================================================================
+// Telemetry Parsers (Client JSONL, Server Bench Summary, Remote Proof)
+// ============================================================================
+
+interface RawGpuPasses {
+  active?: boolean;
+  frames?: number;
+  base_nanite_ms?: number;
+  shadows_ms?: number;
+  lumen_gi_ms?: number;
+  lumen_refl_ms?: number;
+  clouds_ms?: number;
+  fog_water_ms?: number;
+  dlss_post_ms?: number;
+  other_ms?: number;
+  async_ms?: number;
+  sum_gfx_ms?: number;
+}
+
+type WindowEventWithPasses = WindowEvent & { gpu_passes?: RawGpuPasses };
+
+export function aggregateGpuPasses(windows: WindowEventWithPasses[]): GpuPassesBreakdown | null {
+  const valid = windows
+    .map((w) => w.gpu_passes)
+    .filter((p): p is RawGpuPasses => Boolean(p && p.active && (p.frames ?? 0) > 0));
+  if (valid.length === 0) return null;
+  const frames = valid.reduce((s, p) => s + (p.frames ?? 0), 0);
+  const m = (fn: (p: RawGpuPasses) => number | undefined) => {
+    const vals = valid.map(fn).filter((v): v is number => isFiniteNum(v));
+    return vals.length > 0 ? round(mean(vals), 2) : undefined;
+  };
+  return {
+    active: true,
+    frames,
+    baseNaniteMs: m((p) => p.base_nanite_ms),
+    shadowsMs: m((p) => p.shadows_ms),
+    lumenGiMs: m((p) => p.lumen_gi_ms),
+    lumenReflMs: m((p) => p.lumen_refl_ms),
+    cloudsMs: m((p) => p.clouds_ms),
+    fogWaterMs: m((p) => p.fog_water_ms),
+    dlssPostMs: m((p) => p.dlss_post_ms),
+    otherMs: m((p) => p.other_ms),
+    asyncMs: m((p) => p.async_ms),
+    sumGfxMs: m((p) => p.sum_gfx_ms),
+  };
+}
+
+export function buildClientRecordFromJsonl(opts: {
+  text: string;
+  tier: GrindTier;
+  tag: string;
+  source: string;
+  commit: string;
+  ts: string;
+  mode?: "live" | "proof";
+  wanRttMs?: number | null;
+}): GrindRecord | null {
+  const { windows } = parseTelemetryJsonl(opts.text);
+  if (windows.length === 0) return null;
+  const steady = selectSteadyWindows(windows, opts.mode ?? "proof") as WindowEventWithPasses[];
+  if (steady.length === 0) return null;
+
+  const vucas = computeVucasRates(steady);
+  const passes = aggregateGpuPasses(steady);
+  const wsMean = optMean(steady.map((w) => w.ws_mb));
+  const privMean = optMean(steady.map((w) => w.priv_mb));
+  const peakWsVals = steady.map((w) => w.peak_ws_mb).filter((v): v is number => isFiniteNum(v));
+  const cpuPctMean = optMean(steady.map((w) => w.cpu_pct));
+  const cpuCoresMean = optMean(steady.map((w) => w.cpu_cores));
+  const maxMsVals = steady.map((w) => w.max_ms).filter((v): v is number => isFiniteNum(v));
+  const p50Ms = round(mean(steady.map((w) => w.p50_ms)), 2);
+
+  return {
+    ts: opts.ts,
+    commit: opts.commit,
+    side: "client",
+    tier: opts.tier,
+    tag: opts.tag,
+    source: normalizeSourcePath(opts.source),
+    gpu: {
+      ms: round(mean(steady.map((w) => w.gpu_ms)), 2),
+      vramMb: round(mean(steady.map((w) => w.vram_local_mb)), 1),
+      vramBudgetMb: round(mean(steady.map((w) => w.vram_budget_mb)), 1),
+      spillMb: round(mean(steady.map((w) => w.vram_spill_mb)), 1),
+      ...(passes ? { passes } : {}),
+    },
+    ram: {
+      wsMb: wsMean !== null ? round(wsMean, 1) : null,
+      privMb: privMean !== null ? round(privMean, 1) : null,
+      peakWsMb: peakWsVals.length > 0 ? round(Math.max(...peakWsVals), 1) : null,
+    },
+    cpu: {
+      pct: cpuPctMean !== null ? round(cpuPctMean, 2) : null,
+      cores: cpuCoresMean !== null ? round(cpuCoresMean, 2) : null,
+      gtMs: round(mean(steady.map((w) => w.gt_ms)), 2),
+      rtMs: round(mean(steady.map((w) => w.rt_ms)), 2),
+      rhiMs: round(mean(steady.map((w) => w.rhi_ms)), 2),
+    },
+    fps: {
+      mean: round(mean(steady.map((w) => w.mean_fps)), 2),
+      p50Ms,
+      p95Ms: round(mean(steady.map((w) => w.p95_ms)), 2),
+      low1Pct: round(mean(steady.map((w) => w.low_1pct_fps)), 2),
+      maxMs: maxMsVals.length > 0 ? round(Math.max(...maxMsVals), 2) : null,
+      hitches25: steady.reduce((s, w) => s + (w.hitches_25ms ?? 0), 0),
+      stalls: null,
+    },
+    latency: {
+      frameP50Ms: p50Ms,
+      streamP50Us: vucas.readsTotal > 0 ? vucas.p50Us : null,
+      streamP95Us: vucas.readsTotal > 0 ? vucas.p95Us : null,
+      streamMbS: vucas.readsTotal > 0 ? vucas.mbPerSec : null,
+      wanRttMs: opts.wanRttMs ?? null,
+      saveWorldMs: null,
+      rconMs: null,
+    },
+  };
+}
+
+interface ClientProofSummaryJson {
+  mode?: string;
+  meanFps?: number;
+  p50Ms?: number;
+  p95Ms?: number;
+  low1PctFps?: number;
+  gtMs?: number;
+  rtMs?: number;
+  rhiMs?: number;
+  gpuMs?: number;
+  privMb?: number;
+  wsMb?: number;
+  peakWsMb?: number;
+  cpuPct?: number;
+  cpuCores?: number;
+  vramLocalMb?: number;
+  vramBudgetMb?: number;
+  vramSpillMb?: number;
+  hitches25ms?: number;
+  vucas?: { reads?: number; bytes?: number; p50_us?: number; p95_us?: number };
+}
+
+export function buildClientRecordFromSummaryJson(opts: {
+  summary: ClientProofSummaryJson;
+  tier: GrindTier;
+  tag: string;
+  source: string;
+  commit: string;
+  ts: string;
+}): GrindRecord | null {
+  const s = opts.summary;
+  if (!isFiniteNum(s.meanFps) || !isFiniteNum(s.gpuMs)) return null;
+  const p50Ms = isFiniteNum(s.p50Ms) ? round(s.p50Ms, 2) : null;
+  const hasVucas = (s.vucas?.reads ?? 0) > 0;
+  return {
+    ts: opts.ts,
+    commit: opts.commit,
+    side: "client",
+    tier: opts.tier,
+    tag: opts.tag,
+    source: normalizeSourcePath(opts.source),
+    gpu: {
+      ms: round(s.gpuMs, 2),
+      vramMb: isFiniteNum(s.vramLocalMb) ? round(s.vramLocalMb, 1) : null,
+      vramBudgetMb: isFiniteNum(s.vramBudgetMb) ? round(s.vramBudgetMb, 1) : null,
+      spillMb: isFiniteNum(s.vramSpillMb) ? round(s.vramSpillMb, 1) : null,
+    },
+    ram: {
+      wsMb: isFiniteNum(s.wsMb) ? round(s.wsMb, 1) : null,
+      privMb: isFiniteNum(s.privMb) ? round(s.privMb, 1) : null,
+      peakWsMb: isFiniteNum(s.peakWsMb) ? round(s.peakWsMb, 1) : null,
+    },
+    cpu: {
+      pct: isFiniteNum(s.cpuPct) ? round(s.cpuPct, 2) : null,
+      cores: isFiniteNum(s.cpuCores) ? round(s.cpuCores, 2) : null,
+      gtMs: isFiniteNum(s.gtMs) ? round(s.gtMs, 2) : null,
+      rtMs: isFiniteNum(s.rtMs) ? round(s.rtMs, 2) : null,
+      rhiMs: isFiniteNum(s.rhiMs) ? round(s.rhiMs, 2) : null,
+    },
+    fps: {
+      mean: round(s.meanFps, 2),
+      p50Ms,
+      p95Ms: isFiniteNum(s.p95Ms) ? round(s.p95Ms, 2) : null,
+      low1Pct: isFiniteNum(s.low1PctFps) ? round(s.low1PctFps, 2) : null,
+      maxMs: null,
+      hitches25: isFiniteNum(s.hitches25ms) ? s.hitches25ms : null,
+      stalls: null,
+    },
+    latency: {
+      frameP50Ms: p50Ms,
+      streamP50Us: hasVucas && isFiniteNum(s.vucas?.p50_us) ? s.vucas!.p50_us! : null,
+      streamP95Us: hasVucas && isFiniteNum(s.vucas?.p95_us) ? s.vucas!.p95_us! : null,
+      streamMbS: null,
+      wanRttMs: null,
+      saveWorldMs: null,
+      rconMs: null,
+    },
+  };
+}
+
+export interface ServerBenchSummaryJson {
+  run?: string;
+  cold?: boolean;
+  working_set_gb?: number;
+  peak_working_set_gb?: number;
+  private_bytes_gb?: number;
+  cpu_pct_1core?: number | null;
+  tick_stats?: {
+    windows?: number;
+    avgFps?: number | null;
+    avgMsPerTick?: number | null;
+    p50Ms?: number | null;
+    p95Ms?: number | null;
+    maxMs?: number | null;
+  };
+  rcon_rtt_ms?: {
+    p50?: number;
+    p95?: number;
+    max?: number;
+  } | null;
+  save_world_rcon_ms?: number | null;
+  save_world_log_ms?: number | null;
+}
+
+export function countServerTickStallsFromLog(logText: string, stallThresholdMs = 50): number {
+  const marks: Array<{ tsMs: number; frameMod: number }> = [];
+  for (const line of logText.split(/\r?\n/)) {
+    if (!line.includes("SERVER: bench_probe_") && !line.includes("SERVER: grind_probe_")) continue;
+    const m = /^\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):(\d{3})\]\[\s*(\d+)\]/.exec(line);
+    if (!m) continue;
+    const tsMs = Date.UTC(
+      Number(m[1]),
+      Number(m[2]) - 1,
+      Number(m[3]),
+      Number(m[4]),
+      Number(m[5]),
+      Number(m[6]),
+      Number(m[7]),
+    );
+    marks.push({ tsMs, frameMod: Number(m[8]) });
+  }
+  let stalls = 0;
+  for (let i = 1; i < marks.length; i++) {
+    const dt = marks[i].tsMs - marks[i - 1].tsMs;
+    if (dt >= 400 && dt <= 15_000) {
+      const df = (marks[i].frameMod - marks[i - 1].frameMod + 1000) % 1000;
+      if (df > 0 && df < 900 && dt / df > stallThresholdMs) {
+        stalls++;
+      }
+    }
+  }
+  return stalls;
+}
+
+export function buildServerRecordFromBenchSummary(opts: {
+  summary: ServerBenchSummaryJson;
+  tier: GrindTier;
+  tag: string;
+  source: string;
+  commit: string;
+  ts: string;
+  stallsOverride?: number | null;
+}): GrindRecord {
+  const s = opts.summary;
+  const tick = s.tick_stats ?? {};
+  const maxMs = isFiniteNum(tick.maxMs) ? round(tick.maxMs, 2) : null;
+  const stalls =
+    opts.stallsOverride !== undefined && opts.stallsOverride !== null
+      ? opts.stallsOverride
+      : maxMs !== null
+        ? maxMs > 50
+          ? 1
+          : 0
+        : null;
+  const cpuPct = isFiniteNum(s.cpu_pct_1core) ? round(s.cpu_pct_1core, 2) : null;
+  const saveMs = isFiniteNum(s.save_world_log_ms)
+    ? round(s.save_world_log_ms, 1)
+    : isFiniteNum(s.save_world_rcon_ms)
+      ? round(s.save_world_rcon_ms, 1)
+      : null;
+
+  return {
+    ts: opts.ts,
+    commit: opts.commit,
+    side: "server",
+    tier: opts.tier,
+    tag: opts.tag,
+    source: normalizeSourcePath(opts.source),
+    gpu: {
+      ms: null,
+      vramMb: null,
+      vramBudgetMb: null,
+      spillMb: null,
+    },
+    ram: {
+      wsMb: isFiniteNum(s.working_set_gb) ? round(s.working_set_gb * 1024, 1) : null,
+      privMb: isFiniteNum(s.private_bytes_gb) ? round(s.private_bytes_gb * 1024, 1) : null,
+      peakWsMb: isFiniteNum(s.peak_working_set_gb) ? round(s.peak_working_set_gb * 1024, 1) : null,
+    },
+    cpu: {
+      pct: cpuPct,
+      cores: cpuPct !== null ? round(cpuPct / 100, 3) : null,
+      gtMs: null,
+      rtMs: null,
+      rhiMs: null,
+    },
+    fps: {
+      mean: isFiniteNum(tick.avgFps) ? round(tick.avgFps, 2) : null,
+      p50Ms: isFiniteNum(tick.p50Ms) ? round(tick.p50Ms, 2) : null,
+      p95Ms: isFiniteNum(tick.p95Ms) ? round(tick.p95Ms, 2) : null,
+      low1Pct: null,
+      maxMs,
+      hitches25: null,
+      stalls,
+    },
+    latency: {
+      frameP50Ms: isFiniteNum(tick.p50Ms) ? round(tick.p50Ms, 2) : null,
+      streamP50Us: null,
+      streamP95Us: null,
+      streamMbS: null,
+      wanRttMs: null,
+      saveWorldMs: saveMs,
+      rconMs: isFiniteNum(s.rcon_rtt_ms?.p50) ? round(s.rcon_rtt_ms!.p50!, 2) : null,
+    },
+  };
+}
+
+interface RemoteProofJson {
+  host?: string;
+  listPlayers?: string;
+  saveWorld?: string;
+  remoteDump?: string;
+  clientWindows?: Array<{
+    win?: number;
+    t_sec?: number;
+    frames?: number;
+    mean_fps?: number;
+    low_1pct_fps?: number;
+    gpu_ms?: number;
+    gt_ms?: number;
+    rt_ms?: number;
+    hitches_25ms?: number;
+    vram_local_mb?: number;
+    priv_mb?: number;
+    ws_mb?: number;
+    vucas_reads?: number;
+    vucas_bytes?: number;
+    vucas_p50_us?: number;
+    vucas_p95_us?: number;
+  }>;
+}
+
+export function parseRemoteProofRecords(opts: {
+  raw: RemoteProofJson;
+  source: string;
+  commit: string;
+  ts: string;
+}): GrindRecord[] {
+  const out: GrindRecord[] = [];
+  const dump = opts.raw.remoteDump ?? "";
+
+  // 1) Server load record (active player + ~60 woken wild dinos + 85 streamed WP cells + SaveWorld)
+  const rssMatch = /===\s*RSS\s*===\s*\r?\n\s*\d+\s+(\d+)\s+([0-9.]+)/.exec(dump);
+  const rssMb = rssMatch ? round(Number(rssMatch[1]) / 1024, 1) : null;
+  const cpuPct = rssMatch ? round(Number(rssMatch[2]), 2) : null;
+
+  // Extract post-spawn steady srv_fps lines where pawn != none (active player spawned).
+  const activeFpsMatches = [...dump.matchAll(/LOCAL_MP_STATS[^\r\n]*srv_fps=([0-9.]+)[^\r\n]*pawn=0x[0-9a-fA-F]+/g)];
+  const activeFpsVals = activeFpsMatches.map((m) => Number(m[1])).filter((n) => Number.isFinite(n) && n > 0);
+  // Drop the first spawn-wave sample if >= 2 steady samples follow it.
+  const steadySrvFps = activeFpsVals.length >= 3 ? activeFpsVals.slice(1) : activeFpsVals;
+  const srvFps = steadySrvFps.length > 0 ? round(mean(steadySrvFps), 2) : null;
+  const tickMs = srvFps && srvFps > 0 ? round(1000 / srvFps, 2) : null;
+
+  const saveLogMatches = [...dump.matchAll(/SAVE_TIMING save_to_file #\d+:\s*([0-9.]+)\s*ms/g)];
+  const saveWorldMs =
+    saveLogMatches.length > 0 ? round(Number(saveLogMatches[saveLogMatches.length - 1][1]), 1) : null;
+
+  let rconMs: number | null = null;
+  if (typeof opts.raw.listPlayers === "string") {
+    try {
+      const lp = JSON.parse(opts.raw.listPlayers) as { ms?: number };
+      if (isFiniteNum(lp.ms)) rconMs = round(lp.ms, 1);
+    } catch {}
+  }
+
+  if (rssMb !== null || srvFps !== null || saveWorldMs !== null) {
+    out.push({
+      ts: opts.ts,
+      commit: opts.commit,
+      side: "server",
+      tier: "load",
+      tag: "wave9-gcp-1player-60dinos",
+      source: normalizeSourcePath(opts.source),
+      gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+      ram: { wsMb: rssMb, privMb: rssMb, peakWsMb: rssMb },
+      cpu: {
+        pct: cpuPct,
+        cores: cpuPct !== null ? round(cpuPct / 100, 3) : null,
+        gtMs: null,
+        rtMs: null,
+        rhiMs: null,
+      },
+      fps: {
+        mean: srvFps,
+        p50Ms: tickMs,
+        p95Ms: tickMs,
+        low1Pct: null,
+        maxMs: activeFpsVals.length > 0 ? round(1000 / Math.min(...activeFpsVals), 2) : null,
+        hitches25: null,
+        stalls: 0,
+      },
+      latency: {
+        frameP50Ms: tickMs,
+        streamP50Us: null,
+        streamP95Us: null,
+        streamMbS: null,
+        wanRttMs: rconMs,
+        saveWorldMs,
+        rconMs,
+      },
+    });
+  }
+
+  // 2) Client load record (remote MP + virtual .ucas streaming)
+  const cWins = (opts.raw.clientWindows ?? []).filter(
+    (w) => isFiniteNum(w.gpu_ms) && w.gpu_ms >= 10 && isFiniteNum(w.vram_local_mb) && w.vram_local_mb >= 3500,
+  );
+  if (cWins.length > 0) {
+    const first = cWins[0];
+    const last = cWins[cWins.length - 1];
+    const dt = (last.t_sec ?? 0) - (first.t_sec ?? 0);
+    const dBytes = Math.max(0, (last.vucas_bytes ?? 0) - (first.vucas_bytes ?? 0));
+    const mbS = dt > 0.5 ? round(dBytes / (1024 * 1024) / dt, 2) : null;
+    const meanFps = round(mean(cWins.map((w) => w.mean_fps ?? 0)), 2);
+    const frameP50Ms = meanFps > 0 ? round(1000 / meanFps, 2) : null;
+
+    out.push({
+      ts: opts.ts,
+      commit: opts.commit,
+      side: "client",
+      tier: "load",
+      tag: "phase4b-thin-mp-remote",
+      source: normalizeSourcePath(opts.source),
+      gpu: {
+        ms: round(mean(cWins.map((w) => w.gpu_ms ?? 0)), 2),
+        vramMb: round(mean(cWins.map((w) => w.vram_local_mb ?? 0)), 1),
+        vramBudgetMb: null,
+        spillMb: null,
+      },
+      ram: {
+        wsMb: optMean(cWins.map((w) => w.ws_mb)) !== null ? round(optMean(cWins.map((w) => w.ws_mb))!, 1) : null,
+        privMb:
+          optMean(cWins.map((w) => w.priv_mb)) !== null ? round(optMean(cWins.map((w) => w.priv_mb))!, 1) : null,
+        peakWsMb: null,
+      },
+      cpu: {
+        pct: null,
+        cores: null,
+        gtMs: optMean(cWins.map((w) => w.gt_ms)) !== null ? round(optMean(cWins.map((w) => w.gt_ms))!, 2) : null,
+        rtMs: optMean(cWins.map((w) => w.rt_ms)) !== null ? round(optMean(cWins.map((w) => w.rt_ms))!, 2) : null,
+        rhiMs: null,
+      },
+      fps: {
+        mean: meanFps,
+        p50Ms: frameP50Ms,
+        p95Ms: null,
+        low1Pct:
+          optMean(cWins.map((w) => w.low_1pct_fps)) !== null
+            ? round(optMean(cWins.map((w) => w.low_1pct_fps))!, 2)
+            : null,
+        maxMs: null,
+        hitches25: cWins.reduce((s, w) => s + (w.hitches_25ms ?? 0), 0),
+        stalls: null,
+      },
+      latency: {
+        frameP50Ms,
+        streamP50Us:
+          optMean(cWins.map((w) => w.vucas_p50_us)) !== null
+            ? Math.round(optMean(cWins.map((w) => w.vucas_p50_us))!)
+            : null,
+        streamP95Us:
+          optMean(cWins.map((w) => w.vucas_p95_us)) !== null
+            ? Math.round(optMean(cWins.map((w) => w.vucas_p95_us))!)
+            : null,
+        streamMbS: mbS,
+        wanRttMs: rconMs,
+        saveWorldMs: null,
+        rconMs: null,
+      },
+    });
+  }
+
+  return out;
+}
+
+// ============================================================================
+// Seed Real Measured Data From Disk (Strictly Zero Fabricated Numbers)
+// ============================================================================
+
+export interface SeedSources {
+  repoRoot?: string;
+  benchHistoryPath?: string;
+  benchRunsDir?: string;
+  clientProofDir?: string;
+  remoteProofPath?: string;
+  liveClientLogPath?: string;
+}
+
+export function collectSeedRecords(sources: SeedSources = {}): GrindRecord[] {
+  const repoRoot = sources.repoRoot ?? REPO_ROOT;
+  const benchHistoryPath = sources.benchHistoryPath ?? DEFAULT_BENCH_HISTORY_PATH;
+  const benchRunsDir = sources.benchRunsDir ?? DEFAULT_BENCH_RUNS_DIR;
+  const clientProofDir = sources.clientProofDir ?? DEFAULT_PROOF_DIR;
+  const remoteProofPath = sources.remoteProofPath ?? DEFAULT_REMOTE_PROOF_PATH;
+  const liveClientLogPath = sources.liveClientLogPath ?? DEFAULT_LIVE_LOG;
+
+  const commits = loadGitCommitHistory(repoRoot);
+  const rel = (p: string) => {
+    const r = path.relative(repoRoot, p);
+    return r && !r.startsWith("..") ? normalizeSourcePath(r) : normalizeSourcePath(p);
+  };
+
+  const seeded: GrindRecord[] = [];
+
+  // 1) Server idle milestones from .runs/bench/*/summary.json (fallback to bench-history.jsonl)
+  const serverCurated: Array<{ runId: string; tag: string }> = [
+    { runId: "2026-12-08T20-21-14-255Z", tag: "stock-baseline" },
+    { runId: "2026-12-09T14-34-10-023Z", tag: "wave8-warm" },
+    { runId: "2026-12-09T16-02-12-698Z", tag: "wave9-cold" },
+    { runId: "2026-12-09T16-03-06-775Z", tag: "wave9-warm" },
+  ];
+
+  let foundRichServer = 0;
+  for (const item of serverCurated) {
+    const sumPath = path.join(benchRunsDir, item.runId, "summary.json");
+    if (!existsSync(sumPath)) continue;
+    try {
+      const summary = JSON.parse(readFileSync(sumPath, "utf8")) as ServerBenchSummaryJson;
+      const st = statSync(sumPath);
+      const logPath = path.join(benchRunsDir, item.runId, "ShooterGame.log");
+      const stalls = existsSync(logPath)
+        ? countServerTickStallsFromLog(readFileSync(logPath, "utf8"))
+        : undefined;
+      seeded.push(
+        buildServerRecordFromBenchSummary({
+          summary,
+          tier: "idle",
+          tag: item.tag,
+          source: rel(sumPath),
+          commit: matchCommitForTimestamp(st.mtimeMs, commits),
+          ts: new Date(st.mtimeMs).toISOString(),
+          stallsOverride: stalls,
+        }),
+      );
+      foundRichServer++;
+    } catch {}
+  }
+
+  // Fallback to bench-history.jsonl if .runs/bench/ summaries are absent (e.g., fresh clone).
+  if (foundRichServer === 0 && existsSync(benchHistoryPath)) {
+    const byRun = new Map<string, { steady?: { ms: number; cpu_s: number; peak_mb: number }; save?: { ms: number } }>();
+    for (const line of readFileSync(benchHistoryPath, "utf8").split(/\r?\n/)) {
+      const t = line.trim();
+      if (!t.startsWith("{")) continue;
+      try {
+        const o = JSON.parse(t) as { run: string; stage: string; ms: number; cpu_s: number; peak_mb: number };
+        const entry = byRun.get(o.run) ?? {};
+        if (o.stage.includes(":steady_")) entry.steady = { ms: o.ms, cpu_s: o.cpu_s, peak_mb: o.peak_mb };
+        else if (o.stage.includes(":saveworld")) entry.save = { ms: o.ms };
+        byRun.set(o.run, entry);
+      } catch {}
+    }
+    const runIds = [...byRun.keys()].sort();
+    const picks = runIds.length >= 2 ? [runIds[0], runIds[runIds.length - 1]] : runIds;
+    picks.forEach((runId, idx) => {
+      const e = byRun.get(runId)!;
+      if (!e.steady) return;
+      const cpuPct = e.steady.ms > 0 ? round((e.steady.cpu_s / (e.steady.ms / 1000)) * 100, 2) : null;
+      const isoTs = runId.replace(/T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z$/, "T$1:$2:$3.$4Z");
+      const tsMs = Date.parse(isoTs) || Date.now();
+      seeded.push({
+        ts: Number.isFinite(Date.parse(isoTs)) ? isoTs : new Date().toISOString(),
+        commit: matchCommitForTimestamp(tsMs, commits),
+        side: "server",
+        tier: "idle",
+        tag: idx === 0 ? "bench-history-first" : "bench-history-latest",
+        source: `${rel(benchHistoryPath)}#${runId}`,
+        gpu: { ms: null, vramMb: null, vramBudgetMb: null, spillMb: null },
+        ram: { wsMb: null, privMb: null, peakWsMb: e.steady.peak_mb },
+        cpu: { pct: cpuPct, cores: cpuPct !== null ? round(cpuPct / 100, 3) : null, gtMs: null, rtMs: null, rhiMs: null },
+        fps: { mean: null, p50Ms: null, p95Ms: null, low1Pct: null, maxMs: null, hitches25: null, stalls: null },
+        latency: {
+          frameP50Ms: null,
+          streamP50Us: null,
+          streamP95Us: null,
+          streamMbS: null,
+          wanRttMs: null,
+          saveWorldMs: e.save?.ms ?? null,
+          rconMs: null,
+        },
+      });
+    });
+  }
+
+  // 2) Client idle milestones from .runs/client-proof/
+  const stockJsonl = path.join(clientProofDir, "bench-stock-hooks0.jsonl");
+  if (existsSync(stockJsonl)) {
+    const st = statSync(stockJsonl);
+    const rec = buildClientRecordFromJsonl({
+      text: readFileSync(stockJsonl, "utf8"),
+      tier: "idle",
+      tag: "phase4a-stock-hooks0",
+      source: rel(stockJsonl),
+      commit: matchCommitForTimestamp(st.mtimeMs, commits),
+      ts: new Date(st.mtimeMs).toISOString(),
+      mode: "proof",
+    });
+    if (rec) seeded.push(rec);
+  }
+
+  // Ingest any completed Wave 2+ client proof JSONL files in .runs/client-proof/ that have real window events.
+  const waveMtimes: number[] = [];
+  if (existsSync(clientProofDir)) {
+    for (const fname of readdirSync(clientProofDir).sort()) {
+      if (!/^wave\d+.*\.jsonl$/i.test(fname)) continue;
+      const full = path.join(clientProofDir, fname);
+      try {
+        const st = statSync(full);
+        const rec = buildClientRecordFromJsonl({
+          text: readFileSync(full, "utf8"),
+          tier: "idle",
+          tag: fname.replace(/\.jsonl$/i, ""),
+          source: rel(full),
+          commit: matchCommitForTimestamp(st.mtimeMs, commits),
+          ts: new Date(st.mtimeMs).toISOString(),
+          mode: "proof",
+        });
+        if (rec) {
+          waveMtimes.push(st.mtimeMs);
+          seeded.push(rec);
+        }
+      } catch {}
+    }
+  }
+
+  const nativeSummaryPath = path.join(clientProofDir, "summary-native-hooks1.json");
+  if (existsSync(nativeSummaryPath)) {
+    try {
+      const st = statSync(nativeSummaryPath);
+      const isDuplicateWaveSummary = waveMtimes.some((mt) => Math.abs(mt - st.mtimeMs) < 15_000);
+      if (!isDuplicateWaveSummary) {
+        const summary = JSON.parse(readFileSync(nativeSummaryPath, "utf8")) as ClientProofSummaryJson & {
+          profInit?: { run?: string };
+        };
+        const rec = buildClientRecordFromSummaryJson({
+          summary,
+          tier: "idle",
+          tag: summary.profInit?.run ? summary.profInit.run.replace(/^bench_/, "phase4a-") : "phase4a-native-hooks1",
+          source: rel(nativeSummaryPath),
+          commit: matchCommitForTimestamp(st.mtimeMs, commits),
+          ts: new Date(st.mtimeMs).toISOString(),
+        });
+        if (rec) seeded.push(rec);
+      }
+    } catch {}
+  }
+
+  // 3) Client load from .runs/client-proof/bench-virtual-ucas.jsonl
+  const vucasJsonl = path.join(clientProofDir, "bench-virtual-ucas.jsonl");
+  if (existsSync(vucasJsonl)) {
+    const st = statSync(vucasJsonl);
+    const rec = buildClientRecordFromJsonl({
+      text: readFileSync(vucasJsonl, "utf8"),
+      tier: "load",
+      tag: "phase3d-virtual-ucas",
+      source: rel(vucasJsonl),
+      commit: matchCommitForTimestamp(st.mtimeMs, commits),
+      ts: new Date(st.mtimeMs).toISOString(),
+      mode: "proof",
+    });
+    if (rec) seeded.push(rec);
+  }
+
+  // 4) Server load + Client load from .runs/remote-proof-result.json
+  if (existsSync(remoteProofPath)) {
+    try {
+      const st = statSync(remoteProofPath);
+      const raw = JSON.parse(readFileSync(remoteProofPath, "utf8")) as RemoteProofJson;
+      const recs = parseRemoteProofRecords({
+        raw,
+        source: rel(remoteProofPath),
+        commit: matchCommitForTimestamp(st.mtimeMs, commits),
+        ts: new Date(st.mtimeMs).toISOString(),
+      });
+      seeded.push(...recs);
+    } catch {}
+  }
+
+  // 5) Live client load from ShooterGame/Saved/Logs/asa_client_prof.jsonl
+  if (existsSync(liveClientLogPath)) {
+    try {
+      const st = statSync(liveClientLogPath);
+      const text = readFileSync(liveClientLogPath, "utf8");
+      const { init } = parseTelemetryJsonl(text);
+      const runName = init?.run ?? "live";
+      const tier: GrindTier = /heavy/i.test(runName)
+        ? "heavy"
+        : /mp|thin|ucas|load/i.test(runName)
+          ? "load"
+          : "idle";
+      const rec = buildClientRecordFromJsonl({
+        text,
+        tier,
+        tag: `live-${runName}`,
+        source: normalizeSourcePath(liveClientLogPath),
+        commit: matchCommitForTimestamp(st.mtimeMs, commits),
+        ts: new Date(st.mtimeMs).toISOString(),
+        mode: "live",
+      });
+      if (rec) seeded.push(rec);
+    } catch {}
+  }
+
+  // Sort chronologically so baseline -> latest ordering is deterministic.
+  seeded.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+  return seeded;
+}
+
+// ============================================================================
+// Diff, Gap Scoring & Matrix Reporting
+// ============================================================================
+
+export function computeRecordDiff(from: GrindRecord, to: GrindRecord): MetricDelta[] {
+  const mk = (
+    key: string,
+    label: string,
+    unit: string,
+    direction: "higher" | "lower",
+    a: number | null | undefined,
+    b: number | null | undefined,
+  ): MetricDelta => {
+    const av = isFiniteNum(a) ? a : null;
+    const bv = isFiniteNum(b) ? b : null;
+    if (av === null || bv === null) {
+      return { key, label, unit, direction, from: av, to: bv, diff: null, pct: null, improved: null };
+    }
+    const diff = round(bv - av, 2);
+    const pct = Math.abs(av) > 1e-6 ? round(((bv - av) / av) * 100, 1) : null;
+    const improved = Math.abs(diff) < 1e-6 ? null : direction === "higher" ? diff > 0 : diff < 0;
+    return { key, label, unit, direction, from: av, to: bv, diff, pct, improved };
+  };
+
+  if (to.side === "client") {
+    return [
+      mk("fps", "FPS", "fps", "higher", from.fps.mean, to.fps.mean),
+      mk("low1", "1% Low", "fps", "higher", from.fps.low1Pct, to.fps.low1Pct),
+      mk("gpuMs", "GPU", "ms", "lower", from.gpu.ms, to.gpu.ms),
+      mk("vramMb", "VRAM", "MB", "lower", from.gpu.vramMb, to.gpu.vramMb),
+      mk("wsMb", "RAM WS", "MB", "lower", from.ram.wsMb, to.ram.wsMb),
+      mk("cpuCores", "CPU", "cores", "lower", from.cpu.cores, to.cpu.cores),
+      mk("frameP50Ms", "Frame p50", "ms", "lower", from.latency.frameP50Ms, to.latency.frameP50Ms),
+      mk("streamP50Us", "Stream p50", "us", "lower", from.latency.streamP50Us, to.latency.streamP50Us),
+      mk("streamMbS", "Stream", "MB/s", "lower", from.latency.streamMbS, to.latency.streamMbS),
+    ];
+  }
+
+  return [
+    mk("fps", "Tick FPS", "fps", "higher", from.fps.mean, to.fps.mean),
+    mk("wsMb", "RAM WS", "MB", "lower", from.ram.wsMb, to.ram.wsMb),
+    mk("privMb", "RAM Priv", "MB", "lower", from.ram.privMb, to.ram.privMb),
+    mk("cpuPct", "CPU", "%", "lower", from.cpu.pct, to.cpu.pct),
+    mk("p95Ms", "Tick p95", "ms", "lower", from.fps.p95Ms, to.fps.p95Ms),
+    mk("saveWorldMs", "SaveWorld", "ms", "lower", from.latency.saveWorldMs, to.latency.saveWorldMs),
+    mk("rconMs", "RCON", "ms", "lower", from.latency.rconMs, to.latency.rconMs),
+  ];
+}
+
+export function evaluateCellGaps(rec: GrindRecord, targets: CellTargets): CellGapItem[] {
+  const gaps: CellGapItem[] = [];
+
+  if (isFiniteNum(rec.fps.mean)) {
+    const fpsGoal = targets.stretchFps && rec.side === "client" ? targets.stretchFps : targets.minFps;
+    if (rec.fps.mean < targets.minFps) {
+      const ratio = round((targets.minFps - rec.fps.mean) / targets.minFps, 3);
+      const mult = rec.fps.mean > 0 ? round(fpsGoal / rec.fps.mean, 2) : 99;
+      gaps.push({
+        metric: "fps",
+        actual: rec.fps.mean,
+        target: targets.minFps,
+        unit: "FPS",
+        gapScore: round(ratio * 100, 1),
+        summary: `FPS ${rec.fps.mean.toFixed(1)} vs >=${targets.minFps}${targets.stretchFps && rec.side === "client" ? `/${targets.stretchFps}` : ""} (${mult}x to ${fpsGoal})`,
+      });
+    } else if (targets.stretchFps && rec.side === "client" && rec.fps.mean < targets.stretchFps) {
+      const ratio = round(((targets.stretchFps - rec.fps.mean) / targets.stretchFps) * 0.5, 3);
+      gaps.push({
+        metric: "fps_stretch",
+        actual: rec.fps.mean,
+        target: targets.stretchFps,
+        unit: "FPS",
+        gapScore: round(ratio * 100, 1),
+        summary: `FPS ${rec.fps.mean.toFixed(1)} vs ${targets.stretchFps} stretch`,
+      });
+    }
+  }
+
+  if (targets.maxGpuMs !== undefined && isFiniteNum(rec.gpu.ms) && rec.gpu.ms > targets.maxGpuMs) {
+    const ratio = (rec.gpu.ms - targets.maxGpuMs) / targets.maxGpuMs;
+    gaps.push({
+      metric: "gpu_ms",
+      actual: rec.gpu.ms,
+      target: targets.maxGpuMs,
+      unit: "ms",
+      gapScore: round(ratio * 60, 1),
+      summary: `GPU ${rec.gpu.ms.toFixed(2)} ms vs <=${targets.maxGpuMs} ms`,
+    });
+  }
+
+  if (targets.maxVramMb !== undefined && isFiniteNum(rec.gpu.vramMb) && rec.gpu.vramMb > targets.maxVramMb) {
+    const ratio = (rec.gpu.vramMb - targets.maxVramMb) / targets.maxVramMb;
+    gaps.push({
+      metric: "vram_mb",
+      actual: rec.gpu.vramMb,
+      target: targets.maxVramMb,
+      unit: "MB",
+      gapScore: round(ratio * 100, 1),
+      summary: `VRAM ${(rec.gpu.vramMb / 1024).toFixed(2)} GB vs <=${(targets.maxVramMb / 1024).toFixed(1)} GB (+${Math.round(rec.gpu.vramMb - targets.maxVramMb)} MB)`,
+    });
+  }
+
+  const ramVal = isFiniteNum(rec.ram.wsMb) ? rec.ram.wsMb : rec.ram.peakWsMb;
+  if (isFiniteNum(ramVal) && ramVal > targets.maxRamMb) {
+    const ratio = (ramVal - targets.maxRamMb) / targets.maxRamMb;
+    gaps.push({
+      metric: "ram_mb",
+      actual: ramVal,
+      target: targets.maxRamMb,
+      unit: "MB",
+      gapScore: round(ratio * 100, 1),
+      summary: `RAM ${(ramVal / 1024).toFixed(2)} GB vs <=${(targets.maxRamMb / 1024).toFixed(1)} GB (+${Math.round(ramVal - targets.maxRamMb)} MB)`,
+    });
+  }
+
+  if (targets.maxCpuPct !== undefined && isFiniteNum(rec.cpu.pct) && rec.cpu.pct > targets.maxCpuPct) {
+    const ratio = (rec.cpu.pct - targets.maxCpuPct) / targets.maxCpuPct;
+    gaps.push({
+      metric: "cpu_pct",
+      actual: rec.cpu.pct,
+      target: targets.maxCpuPct,
+      unit: "%",
+      gapScore: round(ratio * 100, 1),
+      summary: `CPU ${rec.cpu.pct.toFixed(1)}% vs <=${targets.maxCpuPct}%`,
+    });
+  }
+
+  if (targets.maxStalls !== undefined && isFiniteNum(rec.fps.stalls) && rec.fps.stalls > targets.maxStalls) {
+    gaps.push({
+      metric: "stalls",
+      actual: rec.fps.stalls,
+      target: targets.maxStalls,
+      unit: "stalls",
+      gapScore: round(rec.fps.stalls * 40, 1),
+      summary: `Stalls ${rec.fps.stalls} vs ${targets.maxStalls}`,
+    });
+  }
+
+  if (targets.maxHitches25 !== undefined && isFiniteNum(rec.fps.hitches25) && rec.fps.hitches25 > targets.maxHitches25) {
+    gaps.push({
+      metric: "hitches25",
+      actual: rec.fps.hitches25,
+      target: targets.maxHitches25,
+      unit: "hitches",
+      gapScore: round(Math.min(120, (rec.fps.hitches25 - targets.maxHitches25) * 4), 1),
+      summary: `Hitches(>25ms) ${rec.fps.hitches25} vs <=${targets.maxHitches25}`,
+    });
+  }
+
+  if (
+    targets.maxSaveWorldMs !== undefined &&
+    isFiniteNum(rec.latency.saveWorldMs) &&
+    rec.latency.saveWorldMs > targets.maxSaveWorldMs
+  ) {
+    const ratio = (rec.latency.saveWorldMs - targets.maxSaveWorldMs) / targets.maxSaveWorldMs;
+    gaps.push({
+      metric: "saveworld_ms",
+      actual: rec.latency.saveWorldMs,
+      target: targets.maxSaveWorldMs,
+      unit: "ms",
+      gapScore: round(ratio * 70, 1),
+      summary: `SaveWorld ${rec.latency.saveWorldMs.toFixed(1)} ms vs <=${targets.maxSaveWorldMs} ms`,
+    });
+  }
+
+  if (
+    targets.maxStreamP50Us !== undefined &&
+    isFiniteNum(rec.latency.streamP50Us) &&
+    rec.latency.streamP50Us > targets.maxStreamP50Us
+  ) {
+    const ratio = (rec.latency.streamP50Us - targets.maxStreamP50Us) / targets.maxStreamP50Us;
+    gaps.push({
+      metric: "stream_p50_us",
+      actual: rec.latency.streamP50Us,
+      target: targets.maxStreamP50Us,
+      unit: "us",
+      gapScore: round(Math.min(100, ratio * 25), 1),
+      summary: `Stream p50 ${rec.latency.streamP50Us} us vs <=${targets.maxStreamP50Us} us`,
+    });
+  }
+
+  if (
+    targets.maxStreamMbS !== undefined &&
+    isFiniteNum(rec.latency.streamMbS) &&
+    rec.latency.streamMbS > targets.maxStreamMbS
+  ) {
+    const ratio = (rec.latency.streamMbS - targets.maxStreamMbS) / targets.maxStreamMbS;
+    gaps.push({
+      metric: "stream_mb_s",
+      actual: rec.latency.streamMbS,
+      target: targets.maxStreamMbS,
+      unit: "MB/s",
+      gapScore: round(ratio * 80, 1),
+      summary: `Stream ${rec.latency.streamMbS.toFixed(1)} MB/s vs <=${targets.maxStreamMbS} MB/s`,
+    });
+  }
+
+  gaps.sort((a, b) => b.gapScore - a.gapScore);
+  return gaps;
+}
+
+export function buildMatrixReport(
+  records: GrindRecord[],
+  ledgerPath = DEFAULT_LEDGER_PATH,
+): GrindMatrixReport {
+  const byCell = new Map<CellKey, GrindRecord[]>();
+  for (const c of ALL_CELLS) byCell.set(c.key, []);
+  for (const r of records) {
+    const key: CellKey = `${r.side}:${r.tier}`;
+    byCell.get(key)?.push(r);
+  }
+
+  const cells: CellReport[] = ALL_CELLS.map(({ side, tier, key }) => {
+    const list = byCell.get(key) ?? [];
+    const targets = CELL_TARGETS[key];
+    if (list.length === 0) {
+      return {
+        side,
+        tier,
+        key,
+        status: "pending",
+        count: 0,
+        targets,
+        baseline: null,
+        previous: null,
+        latest: null,
+        diffVsBaseline: [],
+        diffVsPrevious: [],
+        gaps: [],
+        totalGapScore: 0,
+        worstGap: null,
+      };
+    }
+
+    const baseline = list[0];
+    const latest = list[list.length - 1];
+    const previous = list.length >= 2 ? list[list.length - 2] : null;
+    const gaps = evaluateCellGaps(latest, targets);
+    const totalGapScore = round(gaps.reduce((s, g) => s + g.gapScore, 0), 1);
+
+    return {
+      side,
+      tier,
+      key,
+      status: gaps.length === 0 ? "pass" : "gap",
+      count: list.length,
+      targets,
+      baseline,
+      previous,
+      latest,
+      diffVsBaseline: list.length >= 2 ? computeRecordDiff(baseline, latest) : [],
+      diffVsPrevious: previous ? computeRecordDiff(previous, latest) : [],
+      gaps,
+      totalGapScore,
+      worstGap: gaps[0] ?? null,
+    };
+  });
+
+  const pendingCells = cells.filter((c) => c.status === "pending").map((c) => c.key);
+  const measuredWithGaps = cells
+    .filter((c) => c.status === "gap")
+    .sort((a, b) => b.totalGapScore - a.totalGapScore);
+
+  let priorityCell: CellKey | null = null;
+  let priorityReason = "All measured cells meet target thresholds.";
+  if (measuredWithGaps.length > 0) {
+    const top = measuredWithGaps[0];
+    priorityCell = top.key;
+    priorityReason = `${top.key} (gap score ${top.totalGapScore}): ${top.gaps
+      .slice(0, 3)
+      .map((g) => g.summary)
+      .join(" | ")}`;
+  } else if (pendingCells.length > 0) {
+    priorityCell = pendingCells[0];
+    priorityReason = `${pendingCells[0]} has no measured baseline yet (pending).`;
+  }
+
+  return {
+    ts: new Date().toISOString(),
+    ledgerPath: normalizeSourcePath(ledgerPath),
+    totalRecords: records.length,
+    measuredCells: cells.filter((c) => c.status !== "pending").length,
+    pendingCells,
+    cells,
+    priorityCell,
+    priorityReason,
+  };
+}
+
+function fmtNum(v: number | null | undefined, digits = 1, suffix = ""): string {
+  return isFiniteNum(v) ? `${v.toFixed(digits)}${suffix}` : "-";
+}
+
+function fmtGb(mb: number | null | undefined): string {
+  return isFiniteNum(mb) ? `${(mb / 1024).toFixed(2)}G` : "-";
+}
+
+function fmtDeltaInline(deltas: MetricDelta[], keys: string[]): string {
+  const parts: string[] = [];
+  for (const k of keys) {
+    const d = deltas.find((x) => x.key === k);
+    if (!d || d.diff === null) continue;
+    const sign = d.diff > 0 ? "+" : "";
+    const pctStr = d.pct !== null ? ` (${sign}${d.pct.toFixed(1)}%)` : "";
+    const mark = d.improved === true ? "OK" : d.improved === false ? "REG" : "=";
+    parts.push(`${d.label} ${sign}${d.diff.toFixed(1)}${d.unit}${pctStr}[${mark}]`);
+  }
+  return parts.join(", ");
+}
+
+export function formatMatrixReport(report: GrindMatrixReport, opts: { diff?: boolean } = {}): string {
+  const lines: string[] = [];
+  lines.push(
+    `ASA 6-Cell Performance Matrix (${report.measuredCells}/6 measured, ${report.totalRecords} ledger records)`,
+  );
+  lines.push(`Ledger: ${report.ledgerPath}`);
+  lines.push("");
+
+  const header = [
+    "CELL".padEnd(13),
+    "STATUS".padEnd(8),
+    "GPU / VRAM".padEnd(24),
+    "RAM (WS/Priv)".padEnd(18),
+    "CPU".padEnd(20),
+    "FPS / TICK".padEnd(25),
+    "LATENCY".padEnd(28),
+    "TAG @ COMMIT",
+  ].join(" | ");
+  lines.push(header);
+  lines.push("-".repeat(header.length + 12));
+
+  for (const c of report.cells) {
+    if (c.status === "pending" || !c.latest) {
+      lines.push(
+        [
+          c.key.padEnd(13),
+          "PENDING".padEnd(8),
+          "pending".padEnd(24),
+          "pending".padEnd(18),
+          "pending".padEnd(20),
+          "pending".padEnd(25),
+          "pending".padEnd(28),
+          "(unmeasured — run grind)",
+        ].join(" | "),
+      );
+      continue;
+    }
+
+    const r = c.latest;
+    const statusLabel = c.status === "pass" ? "PASS" : `GAP(${c.gaps.length})`;
+    const gpuCol =
+      c.side === "client"
+        ? `${fmtNum(r.gpu.ms, 1, "ms")} ${fmtGb(r.gpu.vramMb)} sp:${fmtNum(r.gpu.spillMb, 0, "M")}`
+        : "n/a (CPU server)";
+    const ramCol = `${fmtGb(r.ram.wsMb ?? r.ram.peakWsMb)} / ${fmtGb(r.ram.privMb)}`;
+    const cpuCol =
+      c.side === "client"
+        ? `${fmtNum(r.cpu.cores, 1, "c")} G:${fmtNum(r.cpu.gtMs, 1)} R:${fmtNum(r.cpu.rtMs, 1)}`
+        : `${fmtNum(r.cpu.pct, 1, "%")} (${fmtNum(r.cpu.cores, 2, "c")})`;
+    const fpsCol =
+      c.side === "client"
+        ? `${fmtNum(r.fps.mean, 1)} (1%:${fmtNum(r.fps.low1Pct, 1)} h:${r.fps.hitches25 ?? "-"})`
+        : `${fmtNum(r.fps.mean, 1)} (p95:${fmtNum(r.fps.p95Ms, 1)} s:${r.fps.stalls ?? "-"})`;
+    const latCol =
+      c.side === "client"
+        ? `p50:${fmtNum(r.latency.frameP50Ms, 1)}m io:${r.latency.streamP50Us ?? "-"}u ${fmtNum(r.latency.streamMbS, 1, "M/s")}`
+        : `p50:${fmtNum(r.latency.frameP50Ms, 1)}m sv:${fmtNum(r.latency.saveWorldMs, 1)}m rc:${fmtNum(r.latency.rconMs, 1)}m`;
+
+    lines.push(
+      [
+        c.key.padEnd(13),
+        statusLabel.padEnd(8),
+        gpuCol.slice(0, 24).padEnd(24),
+        ramCol.slice(0, 18).padEnd(18),
+        cpuCol.slice(0, 20).padEnd(20),
+        fpsCol.slice(0, 25).padEnd(25),
+        latCol.slice(0, 28).padEnd(28),
+        `${r.tag} @ ${r.commit} (n=${c.count})`,
+      ].join(" | "),
+    );
+
+    if (r.gpu.passes?.active) {
+      const p = r.gpu.passes;
+      lines.push(
+        `  gpu_passes: nanite=${fmtNum(p.baseNaniteMs, 2)} shad=${fmtNum(p.shadowsMs, 2)} lGI=${fmtNum(p.lumenGiMs, 2)} lRefl=${fmtNum(p.lumenReflMs, 2)} cloud=${fmtNum(p.cloudsMs, 2)} fog=${fmtNum(p.fogWaterMs, 2)} dlss=${fmtNum(p.dlssPostMs, 2)} other=${fmtNum(p.otherMs, 2)} ms`,
+      );
+    }
+
+    if (opts.diff && c.diffVsBaseline.length > 0 && c.baseline) {
+      const keys =
+        c.side === "client"
+          ? ["fps", "gpuMs", "vramMb", "wsMb", "streamP50Us", "streamMbS"]
+          : ["fps", "wsMb", "cpuPct", "saveWorldMs", "rconMs"];
+      const baseStr = fmtDeltaInline(c.diffVsBaseline, keys);
+      if (baseStr) {
+        lines.push(`  vs base (${c.baseline.tag}@${c.baseline.commit}): ${baseStr}`);
+      }
+      if (c.previous && c.previous !== c.baseline) {
+        const prevStr = fmtDeltaInline(c.diffVsPrevious, keys);
+        if (prevStr) {
+          lines.push(`  vs prev (${c.previous.tag}@${c.previous.commit}): ${prevStr}`);
+        }
+      }
+    }
+  }
+
+  lines.push("");
+  lines.push(`Biggest Gap / Next Priority: ${report.priorityReason}`);
+  if (report.pendingCells.length > 0) {
+    lines.push(`Pending (unmeasured) cells:  ${report.pendingCells.join(", ")}`);
+  }
+  lines.push(
+    "Targets: Client >=100/200 FPS, <=4.0 GB VRAM, <=4.0 GB RAM | Server >=30 FPS 0 stalls, <=1.5/2.5 GB RAM, <=5/15/35% CPU",
+  );
+  return lines.join("\n");
+}
+
+// ============================================================================
+// Deterministic Scenario & Command Builders (Server + Client)
+// ============================================================================
+
+const SERVER_LOAD_DINOS: ReadonlyArray<{ bp: string; count: number }> = [
+  { bp: "Raptor_Character_BP_C", count: 6 },
+  { bp: "Trike_Character_BP_C", count: 6 },
+  { bp: "Para_Character_BP_C", count: 6 },
+  { bp: "Stego_Character_BP_C", count: 4 },
+  { bp: "Ptero_Character_BP_C", count: 4 },
+  { bp: "Rex_Character_BP_C", count: 4 },
+];
+
+const SERVER_HEAVY_SECTORS: ReadonlyArray<{ name: string; x: number; y: number; z: number }> = [
+  { name: "south_beach", x: -105183, y: 225078, z: -13800 },
+  { name: "jungle_south", x: -65000, y: 145000, z: -11000 },
+  { name: "redwoods_center", x: 12000, y: 28000, z: -8500 },
+  { name: "river_cross", x: 95000, y: -42000, z: -12000 },
+];
+
+export function buildServerRconScenario(tier: GrindTier): {
+  commands: string[];
+  expectedActiveDinos: number;
+  description: string;
+} {
+  if (tier === "idle") {
+    return {
+      commands: [],
+      expectedActiveDinos: 0,
+      description: "0 players, ~15k hibernated wild dinos, steady 15s tick/CPU/RAM sample + SaveWorld",
+    };
+  }
+
+  if (tier === "load") {
+    const commands: string[] = [];
+    for (const d of SERVER_LOAD_DINOS) {
+      for (let i = 0; i < d.count; i++) {
+        const dist = 400 + (i % 5) * 250;
+        const yOff = ((i % 3) - 1) * 200;
+        commands.push(`SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/${d.bp.split("_")[0]}/${d.bp}.${d.bp}'" ${dist} ${yOff} 80 35`);
+      }
+    }
+    return {
+      commands,
+      expectedActiveDinos: 30,
+      description: "30 deterministic mixed dinos spawned in active beach sector + 15s steady sample + SaveWorld under active ticks",
+    };
+  }
+
+  // heavy: 120 active dinos across 4 sectors (30 per sector) + mixed carnivores/herbivores forcing AI/combat/NavMesh/Chaos
+  const commands: string[] = [];
+  for (const sector of SERVER_HEAVY_SECTORS) {
+    commands.push(`ServerChat grind_heavy_sector_${sector.name}`);
+    for (const d of SERVER_LOAD_DINOS) {
+      for (let i = 0; i < d.count; i++) {
+        const dist = 500 + (i % 6) * 300;
+        const yOff = ((i % 4) - 1.5) * 250;
+        commands.push(`SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/${d.bp.split("_")[0]}/${d.bp}.${d.bp}'" ${dist} ${yOff} 100 60`);
+      }
+    }
+  }
+  return {
+    commands,
+    expectedActiveDinos: 120,
+    description:
+      "120 active ticking dinos across 4 sectors (beach/jungle/redwoods/river) + active combat/streaming + concurrent SaveWorld",
+  };
+}
+
+export function buildServerTierPlan(opts: {
+  tier: GrindTier;
+  serverDir?: string;
+  map?: string;
+  saveDir?: string;
+  sampleSec?: number;
+  port?: number;
+  queryPort?: number;
+  rconPort?: number;
+  rconPassword?: string;
+  useLoader?: boolean;
+}): ServerTierPlan {
+  const saveCheck = validateSaveDirName(opts.saveDir ?? "ArkGrind");
+  if (!saveCheck.ok) {
+    throw new Failure(saveCheck.reason, 2);
+  }
+  const serverDir = opts.serverDir ?? DEFAULT_SERVER_DIR;
+  const win64Dir = path.join(serverDir, "ShooterGame", "Binaries", "Win64");
+  const serverExe = path.join(win64Dir, "ArkAscendedServer.exe");
+  const map = opts.map ?? "TheIsland_WP";
+  const sampleSec = opts.sampleSec ?? 15;
+  const port = opts.port ?? 17777;
+  const queryPort = opts.queryPort ?? 37015;
+  const rconPort = opts.rconPort ?? 32330;
+  const rconPassword = opts.rconPassword ?? "asagrind";
+  const useLoader = opts.useLoader ?? true;
+
+  // ServerAdminPassword MUST remain last in the URL because ARK parses it greedily to end-of-URL.
+  const url = `${map}?listen?Port=${port}?QueryPort=${queryPort}?RCONEnabled=True?RCONPort=${rconPort}?AltSaveDirectoryName=${saveCheck.value}?SessionName=AsaGrind_${opts.tier}?ServerAdminPassword=${rconPassword}`;
+  const launchArgs = [
+    url,
+    `-AltSaveDirectoryName=${saveCheck.value}`,
+    "-NoBattlEye",
+    "-ServerGameLog",
+    "-unattended",
+  ];
+  const env: Record<string, string> = useLoader ? { ASA_PAYLOAD_DIR: win64Dir } : {};
+  const scenario = buildServerRconScenario(opts.tier);
+
+  return {
+    tier: opts.tier,
+    map,
+    saveDir: saveCheck.value,
+    sampleSec,
+    port,
+    queryPort,
+    rconPort,
+    rconPassword,
+    useLoader,
+    serverExe,
+    win64Dir,
+    launchArgs,
+    env,
+    rconSetupCommands: scenario.commands,
+    expectedActiveDinos: scenario.expectedActiveDinos,
+    description: scenario.description,
+  };
+}
+
+export const CLIENT_HEAVY_WAYPOINTS: ReadonlyArray<{ name: string; x: number; y: number; z: number }> = [
+  { name: "south_beach_start", x: -105183, y: 225078, z: -13500 },
+  { name: "dense_jungle_canopy", x: -58000, y: 142000, z: -9800 },
+  { name: "redwoods_dense_foliage", x: 14000, y: 24000, z: -6500 },
+  { name: "swamp_water_lumen", x: 64000, y: 98000, z: -12800 },
+];
+
+export function buildClientScenario(tier: GrindTier): {
+  defaultSampleSec: number;
+  defaultVirtualUcas: boolean;
+  consoleScript: string[];
+  waypoints: Array<{ name: string; x: number; y: number; z: number }>;
+  expectedDinosInView: number;
+  description: string;
+} {
+  if (tier === "idle") {
+    return {
+      defaultSampleSec: 20,
+      defaultVirtualUcas: false,
+      consoleScript: [],
+      waypoints: [CLIENT_HEAVY_WAYPOINTS[0]],
+      expectedDinosInView: 0,
+      description:
+        "Stationary beach/horizon view, 20s steady (GPU + per-pass gpu_passes, VRAM/spill, RAM, CPU, FPS/1% low, stream latency)",
+    };
+  }
+  if (tier === "load") {
+    return {
+      defaultSampleSec: 25,
+      defaultVirtualUcas: true,
+      consoleScript: [
+        "setcheatplayer true",
+        "slomo 1",
+        "SetPlayerPos -105183 225078 -13500",
+        "SetPlayerPos -98000 212000 -13200",
+      ],
+      waypoints: [CLIENT_HEAVY_WAYPOINTS[0], { name: "beach_foliage_pan", x: -98000, y: 212000, z: -13200 }],
+      expectedDinosInView: 15,
+      description:
+        "Active beach movement + 360-deg look + foliage/dinos with live --virtual-ucas streaming, 25s steady",
+    };
+  }
+  // heavy: flyover across dense jungle/redwoods/water + 60 dinos in view
+  const summons: string[] = [];
+  const species = [
+    "Raptor_Character_BP_C",
+    "Trike_Character_BP_C",
+    "Stego_Character_BP_C",
+    "Rex_Character_BP_C",
+    "Bronto_Character_BP_C",
+    "Ptero_Character_BP_C",
+  ];
+  for (let i = 0; i < 60; i++) {
+    summons.push(`Summon ${species[i % species.length]}`);
+  }
+  return {
+    defaultSampleSec: 25,
+    defaultVirtualUcas: true,
+    consoleScript: [
+      "setcheatplayer true",
+      "fly",
+      "slomo 1",
+      ...CLIENT_HEAVY_WAYPOINTS.map((wp) => `SetPlayerPos ${wp.x} ${wp.y} ${wp.z}`),
+      ...summons,
+    ],
+    waypoints: [...CLIENT_HEAVY_WAYPOINTS],
+    expectedDinosInView: 60,
+    description:
+      "Dense jungle/redwoods/water flyover (fly + Teleport/SetPlayerPos waypoints + 60 Summon dinos in view + live --virtual-ucas), 25s steady",
+  };
+}
+
+export function buildClientTierPlan(opts: {
+  tier: GrindTier;
+  host?: string | null;
+  mode?: LaunchMode;
+  virtualUcas?: boolean;
+  sampleSec?: number;
+  gpuAccess: GpuAccessDecision;
+  brokerStatus: GpuBrokerStatus;
+  clientExe?: string;
+  engineIni?: string;
+  loaderDllSrc?: string;
+  payloadDllSrc?: string;
+  profOutPath?: string;
+  proxyPort?: number;
+  cacheDir?: string;
+  utocPath?: string;
+  resX?: number;
+  resY?: number;
+}): ClientTierPlan {
+  const scenario = buildClientScenario(opts.tier);
+  const mode: LaunchMode = opts.mode ?? (opts.host ? "mp-remote" : "singleplayer");
+  const target =
+    mode === "singleplayer"
+      ? "TheIsland_WP"
+      : normalizeRemoteHost(opts.host ?? "127.0.0.1:7777", 7777);
+  const virtualUcas = opts.virtualUcas ?? scenario.defaultVirtualUcas;
+  const sampleSec = opts.sampleSec ?? scenario.defaultSampleSec;
+  const clientExe = opts.clientExe ?? DEFAULT_CLIENT_EXE;
+  const win64Dir = path.dirname(clientExe);
+  const engineIni = opts.engineIni ?? DEFAULT_CLIENT_ENGINE_INI;
+  const loaderDllSrc = opts.loaderDllSrc ?? DEFAULT_CLIENT_LOADER_DLL;
+  const payloadDllSrc = opts.payloadDllSrc ?? DEFAULT_PROF_DLL;
+  const profOutPath =
+    opts.profOutPath ?? path.join(REPO_ROOT, ".runs", "grind", `client-${opts.tier}.jsonl`);
+  const proxyPort = opts.proxyPort ?? 8088;
+  const resX = opts.resX ?? 1920;
+  const resY = opts.resY ?? 1080;
+
+  const launchArgs: string[] = [];
+  if (mode === "singleplayer") {
+    launchArgs.push(target);
+  }
+  launchArgs.push("-NoBattlEye", "-NOSPLASH", "-unattended", "-Windowed", `-ResX=${resX}`, `-ResY=${resY}`);
+  if (virtualUcas) launchArgs.push("-NoHangDetection");
+
+  const env: Record<string, string> = {
+    ASA_PROF_RUN: `grind_client_${opts.tier}`,
+    ASA_PROF_OUT: profOutPath,
+    ASA_BENCH_SECONDS: String(sampleSec),
+    ASA_GPU_PROF: "1",
+    ASA_CLIENT_HOOKS: "1",
+    ASA_CLIENT_DLSS: "1",
+  };
+  if (isMultiplayerMode(mode)) {
+    env.ASA_ALLOW_LOCAL_MP = "1";
+    env.ASA_CONNECT_URL = target;
+  }
+  if (virtualUcas) {
+    env.ASA_VIRTUAL_UCAS_URL = `http://127.0.0.1:${proxyPort}/ucas/pakchunk99-Windows`;
+    env.ASA_VIRTUAL_UCAS_FILE = "pakchunk99-Windows.ucas";
+    env.ASA_VIRTUAL_UCAS_CACHE_DIR = opts.cacheDir ?? DEFAULT_CACHE_DIR;
+    env.ASA_VIRTUAL_UCAS_UTOC_PATH = opts.utocPath ?? DEFAULT_PAK99_UTOC;
+  }
+
+  const execCommand = buildExecutionCommand({ exe: clientExe, args: launchArgs, env }, opts.gpuAccess.strategy);
+
+  return {
+    tier: opts.tier,
+    mode,
+    target,
+    virtualUcas,
+    sampleSec,
+    gpuAccess: opts.gpuAccess,
+    brokerStatus: opts.brokerStatus,
+    clientExe,
+    win64Dir,
+    loaderDllSrc,
+    payloadDllSrc,
+    engineIni,
+    profOutPath,
+    launchArgs,
+    execCommand,
+    env,
+    consoleScript: scenario.consoleScript,
+    waypoints: scenario.waypoints,
+    expectedDinosInView: scenario.expectedDinosInView,
+    description: scenario.description,
+  };
+}
+
+// ============================================================================
+// Live Runners (Server & Client — Guarded by --dry-run & Safety Gates)
+// ============================================================================
+
+function cleanServerLoaderArtifacts(win64Dir: string): void {
+  for (const f of ["VERSION.dll", "asa_payload.dll", "asa-loader.log", "asa-diag.jsonl", "asa-crash.log"]) {
+    try {
+      rmSync(path.join(win64Dir, f), { force: true });
+    } catch {}
+  }
+  try {
+    for (const ent of readdirSync(win64Dir)) {
+      if (ent.startsWith("asa_payload.live.") && ent.endsWith(".dll")) {
+        rmSync(path.join(win64Dir, ent), { force: true });
+      }
+    }
+  } catch {}
+}
+
+function cleanClientLoaderArtifacts(win64Dir: string): void {
+  for (const f of ["VERSION.dll", "asa_client_payload.dll"]) {
+    try {
+      rmSync(path.join(win64Dir, f), { force: true });
+    } catch {}
+  }
+  try {
+    for (const ent of readdirSync(win64Dir)) {
+      if (ent.startsWith("asa_client_payload.active.") && ent.endsWith(".dll")) {
+        rmSync(path.join(win64Dir, ent), { force: true });
+      }
+    }
+  } catch {}
+}
+
+async function executeServerGrind(opts: {
+  tierArg: GrindTierArg;
+  saveDir: string;
+  sampleSec: number;
+  map: string;
+  useLoader: boolean;
+  tag?: string;
+  ledgerPath: string;
+  dryRun: boolean;
+}): Promise<void> {
+  const tiers = expandTiers(opts.tierArg);
+  const plans = tiers.map((tier) =>
+    buildServerTierPlan({
+      tier,
+      map: opts.map,
+      saveDir: opts.saveDir,
+      sampleSec: opts.sampleSec,
+      useLoader: opts.useLoader,
+    }),
+  );
+
+  if (opts.dryRun) {
+    await step("validate server grind plans (dry-run)", async () => {
+      for (const p of plans) {
+        await need(`isolated save dir for ${p.tier}`, () => validateSaveDirName(p.saveDir).ok);
+        await need(`password last in URL for ${p.tier}`, () =>
+          p.launchArgs[0].endsWith(`ServerAdminPassword=${p.rconPassword}`),
+        );
+      }
+    });
+    await verify("server dry-run plans validated without launching ArkAscendedServer.exe", () =>
+      plans.length === tiers.length && plans.every((p) => p.saveDir === opts.saveDir && p.sampleSec > 0),
+    );
+    console.log(
+      JSON.stringify(
+        {
+          event: "grind_server_dry_run",
+          ledgerPath: normalizeSourcePath(opts.ledgerPath),
+          tiers: plans.map((p) => ({
+            tier: p.tier,
+            description: p.description,
+            saveDir: p.saveDir,
+            sampleSec: p.sampleSec,
+            useLoader: p.useLoader,
+            serverExe: p.serverExe,
+            serverExeExists: existsSync(p.serverExe),
+            launchArgs: p.launchArgs,
+            rconCommandCount: p.rconSetupCommands.length,
+            rconSampleCommands: p.rconSetupCommands.slice(0, 4),
+            expectedActiveDinos: p.expectedActiveDinos,
+          })),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
+  await need("PC is idle (compute status --fast)", async () => {
+    const r = await exec(["compute", "status", "--fast"], { quiet: true });
+    const pcLine = r.out.split(/\r?\n/).find((l) => l.startsWith("PC (")) ?? "";
+    return pcLine.includes("idle") || `PC is not idle: ${pcLine}`;
+  });
+  await need("ArkAscendedServer.exe exists", () => existsSync(plans[0].serverExe) || `missing ${plans[0].serverExe}`);
+  await need("no stray ArkAscendedServer.exe running", async () => {
+    const r = await exec(
+      ["powershell", "-NoProfile", "-Command", "(Get-Process ArkAscendedServer -ErrorAction SilentlyContinue).Count"],
+      { quiet: true },
+    );
+    const n = Number(r.out.trim() || "0");
+    return n === 0 || `${n} ArkAscendedServer.exe process(es) already running`;
+  });
+
+  if (
+    fresh(DEFAULT_ASATOOL_EXE, "crates/asatool/src", "crates/asa-abi/src") !== true ||
+    (opts.useLoader &&
+      (fresh(DEFAULT_SERVER_LOADER_DLL, "crates/asa-loader/src", "crates/asa-abi/src") !== true ||
+        fresh(DEFAULT_SERVER_PAYLOAD_DLL, "crates/asa-payload/src", "crates/asa-abi/src") !== true))
+  ) {
+    await step("build-server-workspace", async () => {
+      await exec(["cargo", "build", "--release", "--workspace"]);
+    });
+  }
+
+  const commit = getHeadCommitShort();
+  const recorded: GrindRecord[] = [];
+  const serverRoot = path.resolve(plans[0].win64Dir, "..", "..", "..");
+  const ueLogPath = path.join(serverRoot, "ShooterGame", "Saved", "Logs", "ShooterGame.log");
+
+  for (const plan of plans) {
+    const runId = `${new Date().toISOString().replace(/[:.]/g, "-")}-server-${plan.tier}`;
+    const outDir = path.join(REPO_ROOT, ".runs", "grind", runId);
+    mkdirSync(outDir, { recursive: true });
+    const profJson = path.join(outDir, "profile.json");
+
+    cleanServerLoaderArtifacts(plan.win64Dir);
+    if (plan.useLoader) {
+      await step(`install-server-loader (${plan.tier})`, () => {
+        copyFileSync(DEFAULT_SERVER_LOADER_DLL, path.join(plan.win64Dir, "VERSION.dll"));
+        copyFileSync(DEFAULT_SERVER_PAYLOAD_DLL, path.join(plan.win64Dir, "asa_payload.dll"));
+      });
+    }
+
+    try {
+      rmSync(ueLogPath, { force: true });
+    } catch {}
+
+    const proc = spawn([plan.serverExe, ...plan.launchArgs], {
+      log: path.join(outDir, "stdout.log"),
+      cwd: plan.win64Dir,
+      env: plan.env,
+    });
+    let activePid = proc.pid;
+
+    onCleanup(async () => {
+      if (activePid) {
+        try {
+          await sendRconCommand({
+            host: "127.0.0.1",
+            port: plan.rconPort,
+            password: plan.rconPassword,
+            command: "DoExit",
+            timeoutMs: 4000,
+          });
+        } catch {}
+        try {
+          proc.kill();
+        } catch {}
+        activePid = 0;
+      }
+      cleanServerLoaderArtifacts(plan.win64Dir);
+    });
+
+    await step(`boot-server-${plan.tier}`, async () => {
+      await waitFor({ file: ueLogPath, pid: activePid, stall: 60 });
+      await waitFor({
+        log: ueLogPath,
+        until: "Server has completed startup and is now advertising for join",
+        failOn: "Fatal error!|Unhandled Exception:|Assertion failed:|LowLevelFatalError",
+        pid: activePid,
+        stall: 240,
+      });
+      await waitFor({ port: `127.0.0.1:${plan.rconPort}`, pid: activePid, stall: 30 });
+    });
+
+    if (plan.rconSetupCommands.length > 0) {
+      await step(`drive-rcon-${plan.tier} (${plan.rconSetupCommands.length} cmds)`, async () => {
+        for (const cmd of plan.rconSetupCommands) {
+          await sendRconCommand({
+            host: "127.0.0.1",
+            port: plan.rconPort,
+            password: plan.rconPassword,
+            command: cmd,
+            timeoutMs: 10_000,
+          });
+        }
+      });
+    }
+
+    const rconRtts: number[] = [];
+    await step(`sample-server-${plan.tier} (${plan.sampleSec}s)`, async () => {
+      let probeIdx = 0;
+      let probing = false;
+      const timer = setInterval(async () => {
+        if (probing) return;
+        probing = true;
+        probeIdx++;
+        try {
+          const r = await sendRconCommand({
+            host: "127.0.0.1",
+            port: plan.rconPort,
+            password: plan.rconPassword,
+            command: `ServerChat grind_probe_${probeIdx}`,
+            timeoutMs: 8000,
+          });
+          rconRtts.push(r.ms);
+        } catch {
+        } finally {
+          probing = false;
+        }
+      }, 1000);
+      try {
+        await exec([
+          DEFAULT_ASATOOL_EXE,
+          "profile",
+          "--pid",
+          String(activePid),
+          "--duration",
+          String(plan.sampleSec),
+          "--interval-ms",
+          "1000",
+          "--out",
+          profJson,
+        ]);
+      } finally {
+        clearInterval(timer);
+      }
+    });
+
+    let saveWorldRconMs: number | null = null;
+    await step(`saveworld-and-shutdown (${plan.tier})`, async () => {
+      const sv = await sendRconCommand({
+        host: "127.0.0.1",
+        port: plan.rconPort,
+        password: plan.rconPassword,
+        command: "SaveWorld",
+        timeoutMs: 90_000,
+      });
+      saveWorldRconMs = sv.ms;
+      try {
+        await sendRconCommand({
+          host: "127.0.0.1",
+          port: plan.rconPort,
+          password: plan.rconPassword,
+          command: "DoExit",
+          timeoutMs: 10_000,
+        });
+      } catch {}
+      await waitFor({ pid: activePid, stall: 30 }).catch(() => {});
+      activePid = 0;
+      cleanServerLoaderArtifacts(plan.win64Dir);
+    });
+
+    await step(`record-server-${plan.tier}`, () => {
+      const logText = existsSync(ueLogPath) ? readFileSync(ueLogPath, "utf8") : "";
+      writeFileSync(path.join(outDir, "ShooterGame.log"), logText);
+      const prof = existsSync(profJson) ? (JSON.parse(readFileSync(profJson, "utf8")) as Record<string, number>) : {};
+      const swM = /World Save Complete\.\s*Took:\s*([0-9.]+)/i.exec(logText);
+      const saveLogMs = swM ? Number(swM[1]) * 1000 : null;
+      const stalls = countServerTickStallsFromLog(logText);
+      const sortedRtt = [...rconRtts].sort((a, b) => a - b);
+
+      // Parse frame deltas from grind_probe lines
+      const marks: Array<{ tsMs: number; frameMod: number }> = [];
+      for (const line of logText.split(/\r?\n/)) {
+        if (!line.includes("SERVER: grind_probe_")) continue;
+        const m = /^\[(\d{4})\.(\d{2})\.(\d{2})-(\d{2})\.(\d{2})\.(\d{2}):(\d{3})\]\[\s*(\d+)\]/.exec(line);
+        if (!m) continue;
+        marks.push({
+          tsMs: Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], +m[7]),
+          frameMod: +m[8],
+        });
+      }
+      const msSamples: number[] = [];
+      let totalFrames = 0;
+      let totalMs = 0;
+      for (let i = 1; i < marks.length; i++) {
+        const dt = marks[i].tsMs - marks[i - 1].tsMs;
+        const df = (marks[i].frameMod - marks[i - 1].frameMod + 1000) % 1000;
+        if (dt >= 400 && dt <= 15_000 && df > 0 && df < 900) {
+          msSamples.push(dt / df);
+          totalFrames += df;
+          totalMs += dt;
+        }
+      }
+      const sortedMs = [...msSamples].sort((a, b) => a - b);
+
+      const summary: ServerBenchSummaryJson = {
+        working_set_gb: (prof.working_set_bytes ?? 0) / 1024 ** 3,
+        peak_working_set_gb: (prof.peak_working_set_bytes ?? 0) / 1024 ** 3,
+        private_bytes_gb: (prof.private_bytes ?? 0) / 1024 ** 3,
+        cpu_pct_1core: prof.cpu_pct_1core ?? null,
+        tick_stats: {
+          windows: msSamples.length,
+          avgFps: totalMs > 0 ? (totalFrames * 1000) / totalMs : null,
+          p50Ms: sortedMs.length ? percentile(sortedMs, 50) : null,
+          p95Ms: sortedMs.length ? percentile(sortedMs, 95) : null,
+          maxMs: sortedMs.length ? sortedMs[sortedMs.length - 1] : null,
+        },
+        rcon_rtt_ms: sortedRtt.length ? { p50: percentile(sortedRtt, 50), p95: percentile(sortedRtt, 95) } : null,
+        save_world_rcon_ms: saveWorldRconMs,
+        save_world_log_ms: saveLogMs,
+      };
+      const sumPath = path.join(outDir, "summary.json");
+      writeFileSync(sumPath, JSON.stringify(summary, null, 2));
+
+      const rec = buildServerRecordFromBenchSummary({
+        summary,
+        tier: plan.tier,
+        tag: opts.tag ?? `grind-server-${plan.tier}`,
+        source: path.relative(REPO_ROOT, sumPath),
+        commit,
+        ts: new Date().toISOString(),
+        stallsOverride: stalls,
+      });
+      appendLedgerRecords(opts.ledgerPath, [rec]);
+      recorded.push(rec);
+    });
+  }
+
+  await verify("all server grind tiers recorded and Win64 clean", () => {
+    if (recorded.length !== plans.length) return `expected ${plans.length} records, got ${recorded.length}`;
+    if (existsSync(path.join(plans[0].win64Dir, "VERSION.dll"))) return "VERSION.dll still in server Win64";
+    return true;
+  });
+
+  const matrix = buildMatrixReport(loadLedger(opts.ledgerPath), opts.ledgerPath);
+  console.log("\n" + formatMatrixReport(matrix, { diff: true }));
+}
+
+async function executeClientGrind(opts: {
+  tierArg: GrindTierArg;
+  host?: string | null;
+  mode?: LaunchMode;
+  virtualUcas?: boolean;
+  sampleSec?: number;
+  tag?: string;
+  ledgerPath: string;
+  dryRun: boolean;
+  brokerUrl: string;
+}): Promise<void> {
+  const tiers = expandTiers(opts.tierArg);
+
+  const brokerStatus = await step("query RTX 3070 GPU broker (read-only)", () =>
+    queryGpuBrokerStatus(opts.brokerUrl),
+  );
+  const vramStatus = brokerStatus.reachable ? null : queryNvidiaVram();
+  const gpuAccess = evaluateGpuAccess(brokerStatus, vramStatus, DEFAULT_MIN_FREE_VRAM_MIB);
+
+  const plans = tiers.map((tier) =>
+    buildClientTierPlan({
+      tier,
+      host: opts.host,
+      mode: opts.mode,
+      virtualUcas: opts.virtualUcas,
+      sampleSec: opts.sampleSec,
+      gpuAccess,
+      brokerStatus,
+    }),
+  );
+
+  if (opts.dryRun) {
+    await step("validate client grind plans (dry-run)", async () => {
+      for (const p of plans) {
+        await need(`-NoBattlEye present for ${p.tier}`, () => p.launchArgs.includes("-NoBattlEye"));
+        await need(`ASA_GPU_PROF enabled for ${p.tier}`, () => p.env.ASA_GPU_PROF === "1");
+        await need(`positive sampleSec for ${p.tier}`, () => p.sampleSec > 0);
+      }
+    });
+    await verify("client dry-run plans validated without launching ArkAscended.exe", () =>
+      plans.length === tiers.length && plans.every((p) => p.launchArgs.includes("-NoBattlEye")),
+    );
+    console.log(
+      JSON.stringify(
+        {
+          event: "grind_client_dry_run",
+          ledgerPath: normalizeSourcePath(opts.ledgerPath),
+          gpuBroker: brokerStatus,
+          gpuAccess,
+          tiers: plans.map((p) => ({
+            tier: p.tier,
+            description: p.description,
+            mode: p.mode,
+            target: p.target,
+            virtualUcas: p.virtualUcas,
+            sampleSec: p.sampleSec,
+            clientExe: p.clientExe,
+            clientExeExists: existsSync(p.clientExe),
+            loaderDllExists: existsSync(p.loaderDllSrc),
+            payloadDllExists: existsSync(p.payloadDllSrc),
+            execCommand: p.execCommand,
+            env: p.env,
+            consoleCommandCount: p.consoleScript.length,
+            consoleSampleCommands: p.consoleScript.slice(0, 6),
+            waypoints: p.waypoints,
+            expectedDinosInView: p.expectedDinosInView,
+          })),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
+  // Live safety gates — NEVER interrupt Jon gaming!
+  await need("RTX 3070 GPU broker allows launch (Jon not playing)", () =>
+    gpuAccess.allowed || `RTX 3070 GPU GATE BLOCKED: ${gpuAccess.reason}`,
+  );
+  await need("ArkAscended.exe exists", () => existsSync(plans[0].clientExe) || `missing ${plans[0].clientExe}`);
+  await need("asa_client_prof.dll release build exists", () =>
+    existsSync(plans[0].payloadDllSrc) || `missing ${plans[0].payloadDllSrc}`,
+  );
+
+  const commit = getHeadCommitShort();
+  const recorded: GrindRecord[] = [];
+
+  for (const plan of plans) {
+    const outDir = path.dirname(plan.profOutPath);
+    mkdirSync(outDir, { recursive: true });
+    try {
+      rmSync(plan.profOutPath, { force: true });
+    } catch {}
+
+    // Optional virtual .ucas streaming proxy stack for load/heavy tiers
+    if (plan.virtualUcas) {
+      await step(`boot-streaming-proxy (${plan.tier})`, async () => {
+        const originProc = spawn(
+          ["bun", DEFAULT_ORIGIN_SCRIPT, "--host", "127.0.0.1", "--port", "8089", "--pak99-utoc", DEFAULT_PAK99_UTOC],
+          { log: path.join(outDir, `origin-${plan.tier}.log`), cwd: REPO_ROOT },
+        );
+        await waitFor({ http: "http://127.0.0.1:8089/health", pid: originProc.pid, stall: 60 });
+        const proxyProc = spawn(
+          [
+            DEFAULT_STREAM_EXE,
+            "proxy",
+            "--utoc",
+            DEFAULT_PAK99_UTOC,
+            "--origin",
+            "http://127.0.0.1:8089",
+            "--cache-dir",
+            DEFAULT_CACHE_DIR,
+            "--cache-mb",
+            "3072",
+            "--ram-mb",
+            "128",
+            "--bind",
+            "127.0.0.1:8088",
+          ],
+          { log: path.join(outDir, `proxy-${plan.tier}.log`), cwd: REPO_ROOT },
+        );
+        await waitFor({ http: "http://127.0.0.1:8088/health", pid: proxyProc.pid, stall: 30 });
+      });
+    }
+
+    if (isMultiplayerMode(plan.mode)) {
+      await step(`apply-mp-engine-ini (${plan.tier})`, () => {
+        applyMpLocalIniFile(plan.engineIni);
+        onCleanup(() => {
+          try {
+            restoreMpLocalIniFile(plan.engineIni);
+          } catch {}
+        });
+      });
+    }
+
+    const useHotReloadLoader = existsSync(plan.loaderDllSrc);
+    await step(`install-client-dlls (${plan.tier})`, () => {
+      cleanClientLoaderArtifacts(plan.win64Dir);
+      if (useHotReloadLoader) {
+        copyFileSync(plan.loaderDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
+        copyFileSync(plan.payloadDllSrc, path.join(plan.win64Dir, "asa_client_payload.dll"));
+      } else {
+        copyFileSync(plan.payloadDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
+      }
+      onCleanup(() => cleanClientLoaderArtifacts(plan.win64Dir));
+    });
+
+    await step(`run-client-${plan.tier} (${plan.gpuAccess.strategy})`, async () => {
+      const proc = spawn(plan.execCommand, {
+        log: path.join(outDir, `client-${plan.tier}.log`),
+        cwd: plan.win64Dir,
+        env: plan.env,
+      });
+      await proc.exited;
+      cleanClientLoaderArtifacts(plan.win64Dir);
+      if (isMultiplayerMode(plan.mode)) {
+        restoreMpLocalIniFile(plan.engineIni);
+      }
+    });
+
+    await step(`record-client-${plan.tier}`, () => {
+      const telemetryFile = existsSync(plan.profOutPath) ? plan.profOutPath : DEFAULT_LIVE_LOG;
+      if (!existsSync(telemetryFile)) {
+        throw new Failure(`client telemetry JSONL missing at ${telemetryFile}`, 3);
+      }
+      const rec = buildClientRecordFromJsonl({
+        text: readFileSync(telemetryFile, "utf8"),
+        tier: plan.tier,
+        tag: opts.tag ?? `grind-client-${plan.tier}`,
+        source: path.relative(REPO_ROOT, telemetryFile),
+        commit,
+        ts: new Date().toISOString(),
+        mode: "proof",
+      });
+      if (!rec) {
+        throw new Failure(`no steady telemetry windows parsed from ${telemetryFile}`, 3);
+      }
+      appendLedgerRecords(opts.ledgerPath, [rec]);
+      recorded.push(rec);
+    });
+  }
+
+  await verify("all client grind tiers recorded and Win64 clean", () => {
+    if (recorded.length !== plans.length) return `expected ${plans.length} records, got ${recorded.length}`;
+    if (existsSync(path.join(plans[0].win64Dir, "VERSION.dll"))) return "VERSION.dll still in client Win64";
+    return true;
+  });
+
+  const matrix = buildMatrixReport(loadLedger(opts.ledgerPath), opts.ledgerPath);
+  console.log("\n" + formatMatrixReport(matrix, { diff: true }));
+}
+
+// ============================================================================
+// CLI Parsing & Entry Point
+// ============================================================================
+
+export interface ParsedGrindCli {
+  command: "report" | "seed-ledger" | "server" | "client" | "help";
+  diff: boolean;
+  json: boolean;
+  dryRun: boolean;
+  ledgerPath: string;
+  tier: GrindTierArg;
+  saveDir: string;
+  sampleSec?: number;
+  map: string;
+  useLoader: boolean;
+  host: string | null;
+  mode?: LaunchMode;
+  virtualUcas?: boolean;
+  tag?: string;
+  brokerUrl: string;
+}
+
+export function parseGrindArgs(argv: string[]): ParsedGrindCli {
+  const cmdRaw = argv[0] ?? "report";
+  let command: ParsedGrindCli["command"];
+  let startIdx = 1;
+  if (cmdRaw === "--help" || cmdRaw === "-h" || cmdRaw === "help") {
+    command = "help";
+  } else if (cmdRaw === "report" || cmdRaw === "seed-ledger" || cmdRaw === "server" || cmdRaw === "client") {
+    command = cmdRaw;
+  } else if (cmdRaw.startsWith("-")) {
+    command = "report";
+    startIdx = 0;
+  } else {
+    throw new Failure(
+      `unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client)`,
+      2,
+    );
+  }
+
+  let diff = false;
+  let json = false;
+  let dryRun = false;
+  let ledgerPath = DEFAULT_LEDGER_PATH;
+  let tier: GrindTierArg = "all";
+  let saveDir = "ArkGrind";
+  let sampleSec: number | undefined;
+  let map = "TheIsland_WP";
+  let useLoader = true;
+  let host: string | null = null;
+  let mode: LaunchMode | undefined;
+  let virtualUcas: boolean | undefined;
+  let tag: string | undefined;
+  let brokerUrl = DEFAULT_GPU_BROKER_URL;
+
+  for (let i = startIdx; i < argv.length; i++) {
+    const a = argv[i];
+    const next = () => {
+      const v = argv[++i];
+      if (v === undefined) throw new Failure(`missing value for ${a}`, 2);
+      return v;
+    };
+    if (a === "--diff") diff = true;
+    else if (a === "--json") json = true;
+    else if (a === "--dry-run") dryRun = true;
+    else if (a === "--ledger") ledgerPath = path.resolve(next());
+    else if (a === "--tier") {
+      const t = next();
+      if (t !== "idle" && t !== "load" && t !== "heavy" && t !== "all") {
+        throw new Failure(`invalid --tier '${t}' (expected idle|load|heavy|all)`, 2);
+      }
+      tier = t;
+    } else if (a === "--save-dir") saveDir = next();
+    else if (a === "--sample-sec") {
+      const n = Number(next());
+      if (!Number.isFinite(n) || n < 1 || n > 600) {
+        throw new Failure(`invalid --sample-sec '${n}' (expected 1..600)`, 2);
+      }
+      sampleSec = n;
+    } else if (a === "--map") map = next();
+    else if (a === "--no-loader") useLoader = false;
+    else if (a === "--loader") useLoader = true;
+    else if (a === "--host") host = next();
+    else if (a === "--mode") {
+      const m = next();
+      if (m !== "singleplayer" && m !== "mp-local" && m !== "mp-remote") {
+        throw new Failure(`invalid --mode '${m}' (expected singleplayer|mp-local|mp-remote)`, 2);
+      }
+      mode = m;
+    } else if (a === "--virtual-ucas") virtualUcas = true;
+    else if (a === "--no-virtual-ucas") virtualUcas = false;
+    else if (a === "--tag") tag = next();
+    else if (a === "--broker-url") brokerUrl = next();
+    else if (a === "--help" || a === "-h") {
+      command = "help";
+    } else {
+      throw new Failure(`unknown flag '${a}'`, 2);
+    }
+  }
+
+  return {
+    command,
+    diff,
+    json,
+    dryRun,
+    ledgerPath,
+    tier,
+    saveDir,
+    sampleSec,
+    map,
+    useLoader,
+    host,
+    mode,
+    virtualUcas,
+    tag,
+    brokerUrl,
+  };
+}
+
+const HELP_TEXT = [
+  "Usage:",
+  "  bun tools/grind.ts report [--diff] [--json] [--ledger <path>]",
+  "  bun tools/grind.ts seed-ledger [--ledger <path>] [--dry-run]",
+  "  bun tools/grind.ts server --tier <idle|load|heavy|all> [--save-dir ArkGrind] [--sample-sec 15] [--map TheIsland_WP] [--no-loader] [--tag <tag>] [--dry-run]",
+  "  bun tools/grind.ts client --tier <idle|load|heavy|all> [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--virtual-ucas|--no-virtual-ucas] [--sample-sec <N>] [--tag <tag>] [--dry-run]",
+].join("\n");
+
+if (import.meta.main) {
+  const parsed = parseGrindArgs(process.argv.slice(2));
+  if (parsed.command === "help") {
+    console.log(HELP_TEXT);
+    process.exit(0);
+  }
+
+  if (parsed.command === "report") {
+    // Fast (<50 ms) read-only reporter — never holds .runs/ locks so it works even while a grind run is active.
+    const records = loadLedger(parsed.ledgerPath);
+    const report = buildMatrixReport(records, parsed.ledgerPath);
+    if (parsed.json) {
+      console.log(JSON.stringify(report, null, 2));
+    } else {
+      console.log(formatMatrixReport(report, { diff: parsed.diff }));
+    }
+    process.exit(0);
+  }
+
+  if (parsed.command === "seed-ledger") {
+    await main("grind-seed", async () => {
+      const records = await step("collect real measured artifacts from disk", () => collectSeedRecords());
+      if (parsed.dryRun) {
+        await verify("collected real seed records (dry-run)", () => records.length > 0 || "no real artifacts found");
+        console.log(JSON.stringify({ event: "seed_dry_run", count: records.length, records }, null, 2));
+        return;
+      }
+      const res = await step("append deduplicated records to ledger", () =>
+        appendLedgerRecords(parsed.ledgerPath, records, { dedup: true }),
+      );
+      await verify("ledger exists and parses cleanly", () => {
+        if (!existsSync(parsed.ledgerPath)) return `missing ${parsed.ledgerPath}`;
+        const loaded = loadLedger(parsed.ledgerPath);
+        return loaded.length === res.total || `expected ${res.total} valid records, loaded ${loaded.length}`;
+      });
+      console.log(
+        `Seeded ${parsed.ledgerPath}: +${res.added} added, ${res.skipped} already present (${res.total} total records).`,
+      );
+    });
+  } else if (parsed.command === "server") {
+    await main("grind-server", async () => {
+      await executeServerGrind({
+        tierArg: parsed.tier,
+        saveDir: parsed.saveDir,
+        sampleSec: parsed.sampleSec ?? 15,
+        map: parsed.map,
+        useLoader: parsed.useLoader,
+        tag: parsed.tag,
+        ledgerPath: parsed.ledgerPath,
+        dryRun: parsed.dryRun,
+      });
+    });
+  } else if (parsed.command === "client") {
+    await main("grind-client", async () => {
+      await executeClientGrind({
+        tierArg: parsed.tier,
+        host: parsed.host,
+        mode: parsed.mode,
+        virtualUcas: parsed.virtualUcas,
+        sampleSec: parsed.sampleSec,
+        tag: parsed.tag,
+        ledgerPath: parsed.ledgerPath,
+        dryRun: parsed.dryRun,
+        brokerUrl: parsed.brokerUrl,
+      });
+    });
+  }
+}
