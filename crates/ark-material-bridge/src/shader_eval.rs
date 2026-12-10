@@ -222,8 +222,9 @@ pub fn cpu_unpack_orm_swizzle(
 
 /// Pure-Rust reference mirror of WGSL `decode_tangent_normal` (BC5 Z-reconstruction & RGBA8).
 pub fn cpu_decode_tangent_normal(sample: [f32; 4], is_bc5: bool, strength: f32) -> [f32; 3] {
-    let x = (sample[0] * 2.0 - 1.0) * strength;
-    let y = (sample[1] * 2.0 - 1.0) * strength;
+    let safe_strength = strength.clamp(0.0, 4.0);
+    let x = (sample[0] * 2.0 - 1.0) * safe_strength;
+    let y = (sample[1] * 2.0 - 1.0) * safe_strength;
     let z = if is_bc5 {
         let len_sq = (x * x + y * y).clamp(0.0, 0.9999);
         (1.0 - len_sq).max(1e-4).sqrt()
@@ -238,6 +239,140 @@ pub fn cpu_decode_tangent_normal(sample: [f32; 4], is_bc5: bool, strength: f32) 
     };
     let inv = 1.0 / (x * x + y * y + z * z).sqrt().max(1e-6);
     [x * inv, y * inv, z * inv]
+}
+
+#[inline]
+fn vec3_cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+#[inline]
+fn vec3_dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+#[inline]
+fn vec3_norm(v: [f32; 3]) -> [f32; 3] {
+    let inv = 1.0 / vec3_dot(v, v).sqrt().max(1e-12);
+    [v[0] * inv, v[1] * inv, v[2] * inv]
+}
+
+/// Pure-Rust reference mirror of WGSL `compute_cotangent_frame_from_derivs`,
+/// returning `[T, B, N]` columns where `T = +grad u` and `B = +grad v` regardless of
+/// world-space handedness (`det > 0` UE5 left-handed or `det < 0` right-handed / mirrored).
+pub fn cpu_compute_cotangent_frame_from_derivs(
+    n_world: [f32; 3],
+    dp1: [f32; 3],
+    dp2: [f32; 3],
+    duv1: [f32; 2],
+    duv2: [f32; 2],
+) -> [[f32; 3]; 3] {
+    let dp2perp = vec3_cross(dp2, n_world);
+    let dp1perp = vec3_cross(n_world, dp1);
+    let det = vec3_dot(dp1, dp2perp);
+    let det_sign = if det < 0.0 { -1.0 } else { 1.0 };
+    let t_raw = [
+        (dp2perp[0] * duv1[0] + dp1perp[0] * duv2[0]) * det_sign,
+        (dp2perp[1] * duv1[0] + dp1perp[1] * duv2[0]) * det_sign,
+        (dp2perp[2] * duv1[0] + dp1perp[2] * duv2[0]) * det_sign,
+    ];
+    let b_raw = [
+        (dp2perp[0] * duv1[1] + dp1perp[0] * duv2[1]) * det_sign,
+        (dp2perp[1] * duv1[1] + dp1perp[1] * duv2[1]) * det_sign,
+        (dp2perp[2] * duv1[1] + dp1perp[2] * duv2[1]) * det_sign,
+    ];
+    let t_len_sq = vec3_dot(t_raw, t_raw);
+    let b_len_sq = vec3_dot(b_raw, b_raw);
+    if t_len_sq.max(b_len_sq) < 1e-12 {
+        let up = if n_world[2].abs() > 0.95 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 0.0, 1.0]
+        };
+        let fallback_t = vec3_norm(vec3_cross(up, n_world));
+        let fallback_b = vec3_cross(n_world, fallback_t);
+        return [fallback_t, fallback_b, n_world];
+    }
+    let (t_unit, b_unit) = if t_len_sq >= 1e-12 {
+        let tu = vec3_norm(t_raw);
+        let bu = if b_len_sq >= 1e-12 {
+            vec3_norm(b_raw)
+        } else {
+            vec3_cross(n_world, tu)
+        };
+        (tu, bu)
+    } else {
+        let bu = vec3_norm(b_raw);
+        (vec3_cross(bu, n_world), bu)
+    };
+    [t_unit, b_unit, n_world]
+}
+
+/// Pure-Rust reference mirror of WGSL `apply_tangent_normal` for offline `E008` parity tests.
+pub fn cpu_apply_tangent_normal(
+    n_world_in: [f32; 3],
+    tangent_world: [f32; 4],
+    dp1: [f32; 3],
+    dp2: [f32; 3],
+    duv1: [f32; 2],
+    duv2: [f32; 2],
+    ts_normal: [f32; 3],
+) -> [f32; 3] {
+    let n_world = vec3_norm(n_world_in);
+    let tbn = if tangent_world[0] * tangent_world[0]
+        + tangent_world[1] * tangent_world[1]
+        + tangent_world[2] * tangent_world[2]
+        > 0.25
+    {
+        let t_raw = vec3_norm([tangent_world[0], tangent_world[1], tangent_world[2]]);
+        let ndt = vec3_dot(n_world, t_raw);
+        let t = vec3_norm([
+            t_raw[0] - n_world[0] * ndt,
+            t_raw[1] - n_world[1] * ndt,
+            t_raw[2] - n_world[2] * ndt,
+        ]);
+        let sign_w = if tangent_world[3] >= 0.0 { 1.0 } else { -1.0 };
+        let b_raw = vec3_cross(n_world, t);
+        let b = [b_raw[0] * sign_w, b_raw[1] * sign_w, b_raw[2] * sign_w];
+        [t, b, n_world]
+    } else {
+        cpu_compute_cotangent_frame_from_derivs(n_world, dp1, dp2, duv1, duv2)
+    };
+    vec3_norm([
+        tbn[0][0] * ts_normal[0] + tbn[1][0] * ts_normal[1] + tbn[2][0] * ts_normal[2],
+        tbn[0][1] * ts_normal[0] + tbn[1][1] * ts_normal[1] + tbn[2][1] * ts_normal[2],
+        tbn[0][2] * ts_normal[0] + tbn[1][2] * ts_normal[1] + tbn[2][2] * ts_normal[2],
+    ])
+}
+
+/// Pure-Rust reference mirror of WGSL `sample_triplanar_normal_world` given pre-sampled
+/// X/Y/Z projection normal texels (`DirectX -Y` UE5 convention).
+pub fn cpu_blend_triplanar_normal_world(
+    n_world_in: [f32; 3],
+    sample_x: [f32; 4],
+    sample_y: [f32; 4],
+    sample_z: [f32; 4],
+    is_bc5: bool,
+    strength: f32,
+) -> [f32; 3] {
+    let n_world = vec3_norm(n_world_in);
+    let w = cpu_triplanar_blend_weights(n_world, 4.0);
+    let tx = cpu_decode_tangent_normal(sample_x, is_bc5, strength);
+    let ty = cpu_decode_tangent_normal(sample_y, is_bc5, strength);
+    let tz = cpu_decode_tangent_normal(sample_z, is_bc5, strength);
+
+    let nx = [n_world[0], n_world[1] + tx[0], n_world[2] - tx[1]];
+    let ny = [n_world[0] + ty[0], n_world[1], n_world[2] - ty[1]];
+    let nz = [n_world[0] + tz[0], n_world[1] + tz[1], n_world[2]];
+    vec3_norm([
+        nx[0] * w[0] + ny[0] * w[1] + nz[0] * w[2],
+        nx[1] * w[0] + ny[1] * w[1] + nz[1] * w[2],
+        nx[2] * w[0] + ny[2] * w[1] + nz[2] * w[2],
+    ])
 }
 
 /// Pure-Rust reference mirror of WGSL `blend_detail_normal_udn`.
@@ -455,5 +590,90 @@ mod tests {
                 "WGSL missing exact swizzle declaration `{needle}`"
             );
         }
+    }
+
+    #[test]
+    fn e008_directx_minus_y_normal_and_tbn_handedness_never_invert_lighting() {
+        // DirectX / UE5 BC5 normal map texels (raw R=nx, G=ny_dx from material_vt.rs):
+        // - Top slope of a raised rock/pebble: G < 0.5 (dark green, ny_dx < 0) -> MUST tilt +Z (UP toward sun!)
+        // - Bottom slope of a raised rock/pebble: G > 0.5 (bright green, ny_dx > 0) -> MUST tilt -Z (DOWN into shadow!)
+        // - Right slope of a raised rock/pebble: R > 0.5 (nx > 0) -> MUST tilt along +U (screen RIGHT!)
+        let dx_bump_top = cpu_decode_tangent_normal([0.5, 0.125, 0.0, 1.0], true, 1.0);
+        let dx_bump_bottom = cpu_decode_tangent_normal([0.5, 0.875, 0.0, 1.0], true, 1.0);
+        let dx_bump_right = cpu_decode_tangent_normal([0.875, 0.5, 0.0, 1.0], true, 1.0);
+
+        // 1. Live UE5 Left-Handed Z-Up world (Forward=+X, Right=+Y, Up=+Z, Vulkan dpdy=-Z, UE5 top-down UV):
+        // Wall facing camera at N=(-1,0,0), screen-right dp1=(0,1,0), screen-down dp2=(0,0,-1).
+        let ue_n = [-1.0, 0.0, 0.0];
+        let ue_dp1 = [0.0, 1.0, 0.0];
+        let ue_dp2 = [0.0, 0.0, -1.0];
+        let duv1 = [1.0, 0.0];
+        let duv2 = [0.0, 1.0];
+
+        let wn_top = cpu_apply_tangent_normal(ue_n, [0.0; 4], ue_dp1, ue_dp2, duv1, duv2, dx_bump_top);
+        let wn_bot = cpu_apply_tangent_normal(ue_n, [0.0; 4], ue_dp1, ue_dp2, duv1, duv2, dx_bump_bottom);
+        let wn_right = cpu_apply_tangent_normal(ue_n, [0.0; 4], ue_dp1, ue_dp2, duv1, duv2, dx_bump_right);
+        assert!(wn_top[2] > 0.65, "UE5 DirectX bump TOP must tilt +Z (UP toward sun), got {wn_top:?}");
+        assert!(wn_bot[2] < -0.65, "UE5 DirectX bump BOTTOM must tilt -Z (DOWN), got {wn_bot:?}");
+        assert!(wn_right[1] > 0.65, "UE5 DirectX bump RIGHT must tilt +Y (screen right), got {wn_right:?}");
+
+        // Explicit UE5 vertex tangent (TangentX=+Y, TangentZ.w=+1) must match cotangent frame identically!
+        let wn_explicit_top =
+            cpu_apply_tangent_normal(ue_n, [0.0, 1.0, 0.0, 1.0], ue_dp1, ue_dp2, duv1, duv2, dx_bump_top);
+        for c in 0..3 {
+            assert!(
+                (wn_explicit_top[c] - wn_top[c]).abs() < 1e-4,
+                "Explicit UE5 vertex tangent diverged from cotangent frame on axis {c}: {wn_explicit_top:?} vs {wn_top:?}"
+            );
+        }
+
+        // 2. Right-Handed Z-Up world (Forward=+Y, Right=+X, Up=+Z, Vulkan dpdy=-Z, det < 0):
+        // det_sign must preserve identical physical bump orientation without flipping T or B!
+        let rh_n = [0.0, -1.0, 0.0];
+        let rh_dp1 = [1.0, 0.0, 0.0];
+        let rh_dp2 = [0.0, 0.0, -1.0];
+        let rh_top = cpu_apply_tangent_normal(rh_n, [0.0; 4], rh_dp1, rh_dp2, duv1, duv2, dx_bump_top);
+        let rh_right = cpu_apply_tangent_normal(rh_n, [0.0; 4], rh_dp1, rh_dp2, duv1, duv2, dx_bump_right);
+        assert!(rh_top[2] > 0.65, "RH det<0 DirectX bump TOP must STILL tilt +Z (UP), got {rh_top:?}");
+        assert!(rh_right[0] > 0.65, "RH det<0 DirectX bump RIGHT must STILL tilt +X (right), got {rh_right:?}");
+
+        // 3. Non-uniformly stretched UVs (10:1 aspect ratio) must preserve full unit-length T and B!
+        let stretched = cpu_compute_cotangent_frame_from_derivs(
+            ue_n,
+            ue_dp1,
+            ue_dp2,
+            [10.0, 0.0],
+            [0.0, 1.0],
+        );
+        let t_len = vec3_dot(stretched[0], stretched[0]).sqrt();
+        let b_len = vec3_dot(stretched[1], stretched[1]).sqrt();
+        assert!((t_len - 1.0).abs() < 1e-5, "T must be unit length on 10:1 stretched UVs, got {t_len}");
+        assert!((b_len - 1.0).abs() < 1e-5, "B must be unit length on 10:1 stretched UVs, got {b_len}");
+
+        // 4. Triplanar cliffs on ALL 4 vertical faces (+X, -X, +Y, -Y) must tilt DirectX bump TOP upward (+Z)!
+        let top_sample = [0.5, 0.125, 0.0, 1.0];
+        for cliff_n in [
+            [-1.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [0.0, 1.0, 0.0],
+        ] {
+            let tri_n = cpu_blend_triplanar_normal_world(
+                cliff_n,
+                top_sample,
+                top_sample,
+                top_sample,
+                true,
+                1.0,
+            );
+            assert!(
+                tri_n[2] > 0.5,
+                "Triplanar cliff {cliff_n:?} DirectX bump TOP must tilt +Z (UP), got {tri_n:?}"
+            );
+        }
+
+        // 5. Negative normal strength is clamped safely to 0 (flat normal, never inverted!).
+        let clamped_neg = cpu_decode_tangent_normal([0.9, 0.1, 0.0, 1.0], true, -2.0);
+        assert!(clamped_neg[0].abs() < 1e-5 && clamped_neg[1].abs() < 1e-5 && (clamped_neg[2] - 1.0).abs() < 1e-5);
     }
 }

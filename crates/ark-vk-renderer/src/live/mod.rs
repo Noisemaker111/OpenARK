@@ -106,26 +106,348 @@ pub(super) struct LandscapeWeightmapMeta {
     pub(super) flags: [f32; 4],
 }
 
-/// GPU frame uniform shared by shadow, PBR, terrain, sky, and water passes.
+/// Physical UE5 `TheIsland_WP` environment defaults & live overrides fed into `LiveFrameUniform`
+/// and `VolumetricCloudUniforms`.
+///
+/// Any field left at `0.0` (or `[0.0; 3]`, e.g. `LiveFrameParams::default()` on v1 snapshots or
+/// callers that don't yet extract live UE5 atmosphere components) automatically resolves to
+/// calibrated physical `TheIsland_WP` daylight defaults while sanitizing all `NaN`/`Inf` values
+/// (`E008` numeric hygiene).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LiveFrameParams {
+    // --- UDirectionalLightComponent ---
+    /// Directional sun intensity (e.g. `3.4..11.4`; `0.0` falls back to `LiveFramePacket::sun_intensity`).
+    pub sun_intensity: f32,
+    /// Linear sun RGB color (`[0.0; 3]` falls back to `LiveFramePacket::sun_color`).
+    pub sun_color_rgb: [f32; 3],
+
+    // --- USkyLightComponent / USkyAtmosphereComponent ---
+    /// SkyLight indirect irradiance intensity (`0.0` -> `1.20` default).
+    pub sky_intensity: f32,
+    /// Linear zenith sky color (`[0.0; 3]` -> `[0.15, 0.44, 0.61]` TheIsland daylight).
+    pub sky_zenith_rgb: [f32; 3],
+    /// Linear horizon sky color (`[0.0; 3]` -> `[0.84, 0.88, 0.80]` TheIsland daylight).
+    pub sky_horizon_rgb: [f32; 3],
+    /// Linear lower-hemisphere ground bounce color (`[0.0; 3]` -> `[0.46, 0.34, 0.21]` warm sand bounce).
+    pub lower_hemisphere_rgb: [f32; 3],
+
+    // --- UExponentialHeightFogComponent ---
+    /// UE5 `FogDensity` (`0.0` -> `0.018` TheIsland tropical haze).
+    pub fog_density: f32,
+    /// UE5 `FogHeightFalloff` (`0.0` -> `0.20` -> `50 m` scale height).
+    pub fog_height_falloff: f32,
+    /// UE5 `FogInscatteringLuminance` / `FogInscatteringColor` linear RGB (`[0.0; 3]` -> `[0.66, 0.78, 0.82]`).
+    pub fog_inscattering_rgb: [f32; 3],
+    /// UE5 `StartDistance` in cm (`0.0` -> `3500.0` cm = `35 m` crisp foreground).
+    pub fog_start_distance: f32,
+
+    // --- UVolumetricCloudComponent ---
+    /// UE5 `LayerBottomAltitude` in km (`0.0` -> `1.20` km).
+    pub cloud_bottom_km: f32,
+    /// UE5 `LayerHeight` in km (`0.0` -> `3.00` km).
+    pub cloud_height_km: f32,
+
+    // --- APostProcessVolume / FPostProcessSettings ---
+    /// UE5 `AutoExposureBias` + `GlobalExposureCompensationOffset` in EV100 stops (`0.0` -> neutral `1.08x` ACES baseline).
+    pub exposure_ev100: f32,
+    /// UE5 `BloomIntensity` weight (`0.0` -> `0.14` default).
+    pub bloom_intensity: f32,
+    /// UE5 `AmbientOcclusionIntensity` scalar (`0.0` -> `1.0` default).
+    pub ao_intensity: f32,
+}
+
+/// Sanitized, guaranteed-finite physical environment parameters ready for `LiveFrameUniform`
+/// and `VolumetricCloudUniforms`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResolvedFrameParams {
+    pub sun_intensity: f32,
+    pub sun_color_rgb: [f32; 3],
+    pub sky_intensity: f32,
+    pub sky_zenith_rgb: [f32; 3],
+    pub sky_horizon_rgb: [f32; 3],
+    pub lower_hemisphere_rgb: [f32; 3],
+    pub fog_density: f32,
+    pub fog_height_falloff: f32,
+    pub fog_inscattering_rgb: [f32; 3],
+    pub fog_start_distance_cm: f32,
+    pub cloud_bottom_km: f32,
+    pub cloud_height_km: f32,
+    pub exposure_ev100: f32,
+    pub linear_exposure: f32,
+    pub bloom_intensity: f32,
+    pub ao_intensity: f32,
+}
+
+impl LiveFrameParams {
+    pub const DEFAULT_SUN_INTENSITY: f32 = 4.0;
+    pub const DEFAULT_SUN_COLOR_RGB: [f32; 3] = [1.0, 0.94, 0.84];
+    pub const DEFAULT_SKY_INTENSITY: f32 = 1.20;
+    pub const DEFAULT_SKY_ZENITH_RGB: [f32; 3] = [0.15, 0.44, 0.61];
+    pub const DEFAULT_SKY_HORIZON_RGB: [f32; 3] = [0.84, 0.88, 0.80];
+    pub const DEFAULT_LOWER_HEMISPHERE_RGB: [f32; 3] = [0.46, 0.34, 0.21];
+    pub const DEFAULT_FOG_DENSITY: f32 = 0.018;
+    pub const DEFAULT_FOG_HEIGHT_FALLOFF: f32 = 0.20;
+    pub const DEFAULT_FOG_INSCATTERING_RGB: [f32; 3] = [0.66, 0.78, 0.82];
+    pub const DEFAULT_FOG_START_DISTANCE_CM: f32 = 3_500.0;
+    pub const DEFAULT_CLOUD_BOTTOM_KM: f32 = 1.20;
+    pub const DEFAULT_CLOUD_HEIGHT_KM: f32 = 3.00;
+    pub const DEFAULT_BASE_EXPOSURE: f32 = 1.08;
+    pub const DEFAULT_BLOOM_INTENSITY: f32 = 0.14;
+    pub const DEFAULT_AO_INTENSITY: f32 = 1.0;
+
+    /// Returns explicit physical UE5 `TheIsland_WP` daylight defaults for every parameter.
+    #[must_use]
+    pub const fn island_daylight() -> Self {
+        Self {
+            sun_intensity: Self::DEFAULT_SUN_INTENSITY,
+            sun_color_rgb: Self::DEFAULT_SUN_COLOR_RGB,
+            sky_intensity: Self::DEFAULT_SKY_INTENSITY,
+            sky_zenith_rgb: Self::DEFAULT_SKY_ZENITH_RGB,
+            sky_horizon_rgb: Self::DEFAULT_SKY_HORIZON_RGB,
+            lower_hemisphere_rgb: Self::DEFAULT_LOWER_HEMISPHERE_RGB,
+            fog_density: Self::DEFAULT_FOG_DENSITY,
+            fog_height_falloff: Self::DEFAULT_FOG_HEIGHT_FALLOFF,
+            fog_inscattering_rgb: Self::DEFAULT_FOG_INSCATTERING_RGB,
+            fog_start_distance: Self::DEFAULT_FOG_START_DISTANCE_CM,
+            cloud_bottom_km: Self::DEFAULT_CLOUD_BOTTOM_KM,
+            cloud_height_km: Self::DEFAULT_CLOUD_HEIGHT_KM,
+            exposure_ev100: 0.0,
+            bloom_intensity: Self::DEFAULT_BLOOM_INTENSITY,
+            ao_intensity: Self::DEFAULT_AO_INTENSITY,
+        }
+    }
+
+    /// Resolves unset (`0.0`) and non-finite fields to calibrated physical UE5 `TheIsland_WP`
+    /// defaults, using `packet_sun_color` / `packet_sun_intensity` when the directional overrides
+    /// on `LiveFrameParams` are unset.
+    #[must_use]
+    pub fn resolve(
+        &self,
+        packet_sun_color: [f32; 3],
+        packet_sun_intensity: f32,
+    ) -> ResolvedFrameParams {
+        let sanitize_pos = |v: f32, default: f32, lo: f32, hi: f32| -> f32 {
+            if v.is_finite() && v > 0.0 {
+                v.clamp(lo, hi)
+            } else {
+                default
+            }
+        };
+        let sanitize_rgb = |c: [f32; 3], default: [f32; 3]| -> [f32; 3] {
+            if c.iter().all(|v| v.is_finite() && *v >= 0.0) && (c[0] + c[1] + c[2]) > 1e-5 {
+                [
+                    c[0].clamp(0.0, 16.0),
+                    c[1].clamp(0.0, 16.0),
+                    c[2].clamp(0.0, 16.0),
+                ]
+            } else {
+                default
+            }
+        };
+
+        let pkt_sun_int = if packet_sun_intensity.is_finite() && packet_sun_intensity >= 0.0 {
+            packet_sun_intensity.clamp(0.0, 64.0)
+        } else {
+            Self::DEFAULT_SUN_INTENSITY
+        };
+        let sun_intensity = if self.sun_intensity.is_finite() && self.sun_intensity > 0.0 {
+            self.sun_intensity.clamp(0.0, 64.0)
+        } else {
+            pkt_sun_int
+        };
+        let pkt_sun_col = sanitize_rgb(packet_sun_color, Self::DEFAULT_SUN_COLOR_RGB);
+        let sun_color_rgb = sanitize_rgb(self.sun_color_rgb, pkt_sun_col);
+
+        let sky_intensity = sanitize_pos(self.sky_intensity, Self::DEFAULT_SKY_INTENSITY, 0.05, 8.0);
+        let sky_zenith_rgb = sanitize_rgb(self.sky_zenith_rgb, Self::DEFAULT_SKY_ZENITH_RGB);
+        let sky_horizon_rgb = sanitize_rgb(self.sky_horizon_rgb, Self::DEFAULT_SKY_HORIZON_RGB);
+        let lower_hemisphere_rgb =
+            sanitize_rgb(self.lower_hemisphere_rgb, Self::DEFAULT_LOWER_HEMISPHERE_RGB);
+
+        let fog_density = sanitize_pos(self.fog_density, Self::DEFAULT_FOG_DENSITY, 1e-5, 0.5);
+        let fog_height_falloff =
+            sanitize_pos(self.fog_height_falloff, Self::DEFAULT_FOG_HEIGHT_FALLOFF, 0.005, 4.0);
+        let fog_inscattering_rgb =
+            sanitize_rgb(self.fog_inscattering_rgb, Self::DEFAULT_FOG_INSCATTERING_RGB);
+        let fog_start_distance_cm = sanitize_pos(
+            self.fog_start_distance,
+            Self::DEFAULT_FOG_START_DISTANCE_CM,
+            0.0,
+            200_000.0,
+        );
+
+        let cloud_bottom_km =
+            sanitize_pos(self.cloud_bottom_km, Self::DEFAULT_CLOUD_BOTTOM_KM, 0.1, 20.0);
+        let cloud_height_km =
+            sanitize_pos(self.cloud_height_km, Self::DEFAULT_CLOUD_HEIGHT_KM, 0.2, 20.0);
+
+        let exposure_ev100 = if self.exposure_ev100.is_finite() {
+            self.exposure_ev100.clamp(-6.0, 6.0)
+        } else {
+            0.0
+        };
+        let linear_exposure =
+            (Self::DEFAULT_BASE_EXPOSURE * 2.0_f32.powf(exposure_ev100)).clamp(0.05, 16.0);
+        let bloom_intensity =
+            sanitize_pos(self.bloom_intensity, Self::DEFAULT_BLOOM_INTENSITY, 0.0, 2.0);
+        let ao_intensity = sanitize_pos(self.ao_intensity, Self::DEFAULT_AO_INTENSITY, 0.0, 2.0);
+
+        ResolvedFrameParams {
+            sun_intensity,
+            sun_color_rgb,
+            sky_intensity,
+            sky_zenith_rgb,
+            sky_horizon_rgb,
+            lower_hemisphere_rgb,
+            fog_density,
+            fog_height_falloff,
+            fog_inscattering_rgb,
+            fog_start_distance_cm,
+            cloud_bottom_km,
+            cloud_height_km,
+            exposure_ev100,
+            linear_exposure,
+            bloom_intensity,
+            ao_intensity,
+        }
+    }
+}
+
+/// GPU frame uniform shared by shadow, PBR, terrain, sky, water, and post passes (416 bytes, 16B aligned).
+/// Byte-for-byte matched to WGSL `struct FrameUniform` in `live.wgsl` (verified offline via `naga`).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Pod, Zeroable)]
-struct LiveFrameUniform {
-    view_proj: Mat4,
-    inv_view_proj: Mat4,
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
+pub struct LiveFrameUniform {
+    pub view_proj: Mat4,
+    pub inv_view_proj: Mat4,
+    pub sun_view_proj: Mat4,
+    pub sun_view_proj_near: Mat4,
+    /// Unit vector pointing TOWARD the sun (Z-up world space) + sun intensity in `.w`.
+    pub sun_dir_intensity: [f32; 4],
+    /// Linear sun RGB + ACES linear exposure (`base_exposure * exp2(exposure_ev100)`) in `.w`.
+    pub sun_color_exposure: [f32; 4],
+    /// Zenith linear RGB + `time_seconds` in `.w`.
+    pub sky_zenith_time: [f32; 4],
+    /// Horizon linear RGB + UE5 `ExponentialHeightFog::FogDensity` in `.w`.
+    pub sky_horizon_fog: [f32; 4],
+    /// `[water_level_rel_z, water_enabled (0 or 1), camera_world_z, viewport_width]`.
+    pub water_and_cam: [f32; 4],
+    /// `[viewport_height, light_count_f32, slate_blend_mode_f32, encode_srgb_f32]`.
+    pub viewport_and_lights: [f32; 4],
+    /// Lower-hemisphere linear bounce RGB (`USkyLightComponent::LowerHemisphereColor`) + `sky_intensity` in `.w`.
+    pub sky_lower_hemi_intensity: [f32; 4],
+    /// UE5 `FogInscatteringLuminance` linear RGB + `FogHeightFalloff` in `.w`.
+    pub fog_inscatter_falloff: [f32; 4],
+    /// `[fog_start_distance_cm, cloud_bottom_m, cloud_top_m, cloud_coverage]`.
+    pub fog_start_cloud_bounds: [f32; 4],
+    /// `[exposure_ev100, bloom_intensity, ao_intensity, 0.0]`.
+    pub post_params: [f32; 4],
+}
+
+#[inline]
+fn sanitize_mat4(m: Mat4) -> Mat4 {
+    let mut out = m;
+    for col in &mut out {
+        for v in col {
+            if !v.is_finite() {
+                *v = 0.0;
+            }
+        }
+    }
+    out
+}
+
+#[inline]
+fn sanitize_f32(v: f32, default: f32) -> f32 {
+    if v.is_finite() {
+        v
+    } else {
+        default
+    }
+}
+
+/// Builds a sanitized, guaranteed-finite [`LiveFrameUniform`] from a [`LiveFramePacket`] and
+/// [`LiveFrameParams`] (used by Pass 1–6 and offline numeric-hygiene/parity verification).
+#[allow(clippy::too_many_arguments)]
+#[must_use]
+pub fn build_live_frame_uniform(
+    packet: &LiveFramePacket,
+    resolved: &ResolvedFrameParams,
+    sun_dir: [f32; 3],
     sun_view_proj: Mat4,
     sun_view_proj_near: Mat4,
-    /// Unit vector pointing TOWARD the sun (Z-up world space) + sun intensity in `.w`.
-    sun_dir_intensity: [f32; 4],
-    /// Linear sun RGB + exposure in `.w`.
-    sun_color_exposure: [f32; 4],
-    /// Zenith linear RGB + time_seconds in `.w`.
-    sky_zenith_time: [f32; 4],
-    /// Horizon linear RGB + fog density in `.w`.
-    sky_horizon_fog: [f32; 4],
-    /// `[water_level_rel_z, water_enabled (0 or 1), camera_world_z, viewport_width]`.
-    water_and_cam: [f32; 4],
-    /// `[viewport_height, light_count_f32, 0.0, 0.0]`.
-    viewport_and_lights: [f32; 4],
+    viewport_width: u32,
+    viewport_height: u32,
+    slate_blend_mode: u32,
+    encode_srgb: bool,
+) -> LiveFrameUniform {
+    let sdir = normalize3(sun_dir);
+    let safe_time = sanitize_f32(packet.time_seconds, 0.0);
+    let safe_water_z = sanitize_f32(packet.water_level_rel_z, -1000.0);
+    let safe_cam_z = sanitize_f32(packet.camera_world_z, 0.0);
+    let cloud_bottom_m = resolved.cloud_bottom_km * 1000.0;
+    let cloud_top_m = (resolved.cloud_bottom_km + resolved.cloud_height_km) * 1000.0;
+    LiveFrameUniform {
+        view_proj: sanitize_mat4(packet.view_projection),
+        inv_view_proj: sanitize_mat4(packet.inv_view_projection),
+        sun_view_proj: sanitize_mat4(sun_view_proj),
+        sun_view_proj_near: sanitize_mat4(sun_view_proj_near),
+        sun_dir_intensity: [sdir[0], sdir[1], sdir[2], resolved.sun_intensity],
+        sun_color_exposure: [
+            resolved.sun_color_rgb[0],
+            resolved.sun_color_rgb[1],
+            resolved.sun_color_rgb[2],
+            resolved.linear_exposure,
+        ],
+        sky_zenith_time: [
+            resolved.sky_zenith_rgb[0],
+            resolved.sky_zenith_rgb[1],
+            resolved.sky_zenith_rgb[2],
+            safe_time,
+        ],
+        sky_horizon_fog: [
+            resolved.sky_horizon_rgb[0],
+            resolved.sky_horizon_rgb[1],
+            resolved.sky_horizon_rgb[2],
+            resolved.fog_density,
+        ],
+        water_and_cam: [
+            safe_water_z,
+            if packet.water_enabled { 1.0 } else { 0.0 },
+            safe_cam_z,
+            viewport_width.max(1) as f32,
+        ],
+        viewport_and_lights: [
+            viewport_height.max(1) as f32,
+            packet.lights.len() as f32,
+            slate_blend_mode as f32,
+            if encode_srgb { 1.0 } else { 0.0 },
+        ],
+        sky_lower_hemi_intensity: [
+            resolved.lower_hemisphere_rgb[0],
+            resolved.lower_hemisphere_rgb[1],
+            resolved.lower_hemisphere_rgb[2],
+            resolved.sky_intensity,
+        ],
+        fog_inscatter_falloff: [
+            resolved.fog_inscattering_rgb[0],
+            resolved.fog_inscattering_rgb[1],
+            resolved.fog_inscattering_rgb[2],
+            resolved.fog_height_falloff,
+        ],
+        fog_start_cloud_bounds: [
+            resolved.fog_start_distance_cm,
+            cloud_bottom_m,
+            cloud_top_m,
+            0.44,
+        ],
+        post_params: [
+            resolved.exposure_ev100,
+            resolved.bloom_intensity,
+            resolved.ao_intensity,
+            0.0,
+        ],
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -269,6 +591,9 @@ pub struct LiveBackend {
     // Persistent 3D volumetric cloud LUTs & bind group (uploaded ONCE at backend creation!)
     cloud_gpu: CloudGpuResources,
     cloud_bg: wgpu::BindGroup,
+
+    // Live UE5 lighting/atmosphere/fog/cloud/exposure overrides (unset/0.0 -> physical TheIsland defaults)
+    frame_params: LiveFrameParams,
 
     // Persistent growing dynamic per-frame buffers (zero steady-state buffer creation)
     frame_uniform: wgpu::Buffer,
@@ -436,6 +761,7 @@ impl LiveBackend {
             post_composite_bgl: bgls.post_composite_bgl,
             cloud_gpu,
             cloud_bg,
+            frame_params: LiveFrameParams::default(),
             frame_uniform: dyn_bufs.frame_uniform,
             instance_buffer: dyn_bufs.instance_buffer,
             instance_capacity: dyn_bufs.instance_capacity,
@@ -486,6 +812,20 @@ impl LiveBackend {
             extent: dev_targets.extent,
             pitch: dev_targets.pitch,
         })
+    }
+
+    /// Updates live UE5 lighting/atmosphere/fog/cloud/exposure parameters consumed by subsequent
+    /// [`LiveBackend::render`] and [`LiveBackend::render_to_interop_swapchain`] calls.
+    #[inline]
+    pub fn set_frame_params(&mut self, params: LiveFrameParams) {
+        self.frame_params = params;
+    }
+
+    /// Returns the currently configured [`LiveFrameParams`].
+    #[inline]
+    #[must_use]
+    pub fn frame_params(&self) -> LiveFrameParams {
+        self.frame_params
     }
 
     pub fn enable_snapshot_capture(&mut self) {
@@ -554,12 +894,13 @@ impl LiveBackend {
 }
 
 fn normalize3(v: [f32; 3]) -> [f32; 3] {
-    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
-    if len > 1e-5 {
-        [v[0] / len, v[1] / len, v[2] / len]
-    } else {
-        [0.45, -0.35, 0.82]
+    if v.iter().all(|c| c.is_finite()) {
+        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if len > 1e-5 && len.is_finite() {
+            return [v[0] / len, v[1] / len, v[2] / len];
+        }
     }
+    [0.45, -0.35, 0.82]
 }
 
 fn cross3(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -712,6 +1053,130 @@ mod tests {
         assert_eq!(v.len(), 17 * 17);
         assert_eq!(idx.len(), 16 * 16 * 6);
         assert!(idx.iter().all(|&i| (i as usize) < v.len()));
+    }
+
+    #[test]
+    fn live_frame_params_defaults_custom_overrides_and_nan_sanitization() {
+        assert_eq!(std::mem::size_of::<LiveFrameUniform>(), 416);
+
+        // 1. Default (all 0.0 / unset) resolves to physical TheIsland_WP defaults + packet sun.
+        let def = LiveFrameParams::default().resolve([1.0, 0.92, 0.80], 3.8);
+        assert!((def.sun_intensity - 3.8).abs() < 1e-5);
+        assert_eq!(def.sun_color_rgb, [1.0, 0.92, 0.80]);
+        assert!((def.sky_intensity - LiveFrameParams::DEFAULT_SKY_INTENSITY).abs() < 1e-5);
+        assert_eq!(def.sky_zenith_rgb, LiveFrameParams::DEFAULT_SKY_ZENITH_RGB);
+        assert_eq!(def.sky_horizon_rgb, LiveFrameParams::DEFAULT_SKY_HORIZON_RGB);
+        assert_eq!(
+            def.lower_hemisphere_rgb,
+            LiveFrameParams::DEFAULT_LOWER_HEMISPHERE_RGB
+        );
+        assert!((def.fog_density - LiveFrameParams::DEFAULT_FOG_DENSITY).abs() < 1e-6);
+        assert!(
+            (def.fog_height_falloff - LiveFrameParams::DEFAULT_FOG_HEIGHT_FALLOFF).abs() < 1e-6
+        );
+        assert!((def.cloud_bottom_km - LiveFrameParams::DEFAULT_CLOUD_BOTTOM_KM).abs() < 1e-5);
+        assert!((def.cloud_height_km - LiveFrameParams::DEFAULT_CLOUD_HEIGHT_KM).abs() < 1e-5);
+        assert!((def.linear_exposure - LiveFrameParams::DEFAULT_BASE_EXPOSURE).abs() < 1e-5);
+
+        // 2. Explicit live UE5 overrides flow verbatim into LiveFrameUniform.
+        let custom = LiveFrameParams {
+            sun_intensity: 11.4,
+            sun_color_rgb: [1.0, 0.94, 0.84],
+            sky_intensity: 1.35,
+            sky_zenith_rgb: [0.12, 0.38, 0.68],
+            sky_horizon_rgb: [0.80, 0.86, 0.78],
+            lower_hemisphere_rgb: [0.38, 0.28, 0.16],
+            fog_density: 0.022,
+            fog_height_falloff: 0.24,
+            fog_inscattering_rgb: [0.62, 0.74, 0.80],
+            fog_start_distance: 4200.0,
+            cloud_bottom_km: 1.60,
+            cloud_height_km: 4.50,
+            exposure_ev100: 0.5,
+            bloom_intensity: 0.22,
+            ao_intensity: 0.85,
+        };
+        let res = custom.resolve([1.0, 1.0, 1.0], 3.0);
+        let ident: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let pkt = LiveFramePacket {
+            view_projection: ident,
+            inv_view_projection: ident,
+            camera_world_z: 120.0,
+            water_level_rel_z: -50.0,
+            water_enabled: true,
+            time_seconds: 12.5,
+            sun_direction: [0.4, -0.5, 0.7],
+            sun_color: [1.0, 1.0, 1.0],
+            sun_intensity: 3.0,
+            instances: Vec::new(),
+            skinned_instances: Vec::new(),
+            bone_matrices: Vec::new(),
+            lights: Vec::new(),
+            draws: Vec::new(),
+            skinned_draws: Vec::new(),
+            landscape_draws: Vec::new(),
+        };
+        let u = build_live_frame_uniform(&pkt, &res, pkt.sun_direction, ident, ident, 1920, 1080, 3, true);
+        assert!((u.sun_dir_intensity[3] - 11.4).abs() < 1e-4);
+        assert_eq!([u.sky_zenith_time[0], u.sky_zenith_time[1], u.sky_zenith_time[2]], [0.12, 0.38, 0.68]);
+        assert!((u.sky_horizon_fog[3] - 0.022).abs() < 1e-5);
+        assert!((u.sky_lower_hemi_intensity[3] - 1.35).abs() < 1e-5);
+        assert!((u.fog_inscatter_falloff[3] - 0.24).abs() < 1e-5);
+        assert!((u.fog_start_cloud_bounds[0] - 4200.0).abs() < 1e-3);
+        assert!((u.fog_start_cloud_bounds[1] - 1600.0).abs() < 1e-3);
+        assert!((u.fog_start_cloud_bounds[2] - 6100.0).abs() < 1e-3);
+        assert!((u.post_params[0] - 0.5).abs() < 1e-5);
+        assert!((u.post_params[1] - 0.22).abs() < 1e-5);
+        assert!((u.post_params[2] - 0.85).abs() < 1e-5);
+        assert!((u.sun_color_exposure[3] - LiveFrameParams::DEFAULT_BASE_EXPOSURE * 2.0_f32.sqrt()).abs() < 1e-4);
+
+        // 3. E008 numeric hygiene: NaN / +Inf / -Inf inputs must produce ZERO non-finite floats!
+        let poison = LiveFrameParams {
+            sun_intensity: f32::NAN,
+            sun_color_rgb: [f32::INFINITY, f32::NAN, -1.0],
+            sky_intensity: f32::NEG_INFINITY,
+            sky_zenith_rgb: [f32::NAN; 3],
+            sky_horizon_rgb: [f32::INFINITY; 3],
+            lower_hemisphere_rgb: [-5.0, f32::NAN, 0.0],
+            fog_density: f32::NAN,
+            fog_height_falloff: f32::INFINITY,
+            fog_inscattering_rgb: [f32::NAN; 3],
+            fog_start_distance: f32::NEG_INFINITY,
+            cloud_bottom_km: f32::NAN,
+            cloud_height_km: f32::INFINITY,
+            exposure_ev100: f32::NAN,
+            bloom_intensity: f32::INFINITY,
+            ao_intensity: f32::NAN,
+        };
+        let mut poison_pkt = pkt;
+        poison_pkt.time_seconds = f32::NAN;
+        poison_pkt.camera_world_z = f32::INFINITY;
+        poison_pkt.water_level_rel_z = f32::NEG_INFINITY;
+        poison_pkt.sun_direction = [f32::NAN, f32::INFINITY, 0.0];
+        poison_pkt.view_projection[0][0] = f32::NAN;
+        let res_clean = poison.resolve([f32::NAN; 3], f32::INFINITY);
+        let u_clean = build_live_frame_uniform(
+            &poison_pkt,
+            &res_clean,
+            poison_pkt.sun_direction,
+            ident,
+            ident,
+            1920,
+            1080,
+            0,
+            false,
+        );
+        let floats: &[f32] = bytemuck::cast_slice(bytemuck::bytes_of(&u_clean));
+        assert_eq!(floats.len(), 104);
+        assert!(
+            floats.iter().all(|v| v.is_finite()),
+            "E008 violation: non-finite float leaked into LiveFrameUniform"
+        );
     }
 
     #[test]

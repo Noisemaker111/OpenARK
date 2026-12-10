@@ -106,10 +106,18 @@ fn unpack_orm_swizzle(
     return vec3<f32>(ao, rough, metal);
 }
 
-/// Decodes a tangent-space normal from either 2-channel BC5 (unit Z reconstructed)
+/// Decodes a UE5 DirectX `-Y` tangent-space normal from either 2-channel BC5 (unit Z reconstructed)
 /// or 3/4-channel RGBA8/BC7 normal map, scaled by `strength`.
+///
+/// Convention lock (`E008`):
+/// - `ark-ue-bridge::live_mesh::material_vt::decode_bc5_normals_rgba8` unpacks UE5 `TC_Normalmap`
+///   BC5 directly to linear `RGBA8` (`R = nx`, `G = ny_dx`, `B = nz`) without inverting `G`.
+/// - In UE5 DirectX tangent space (`T = +dP/du` right, `B = +dP/dv` down in top-left-origin UV):
+///   `R > 0.5` (`nx > 0`) tilts along `+T` (`+U`), and `G < 0.5` (`ny < 0`) tilts along `-B` (`-V`, UP),
+///   matching `Engine/Shaders/Private/Common.ush::UnpackNormalMap` + `LocalVertexFactory.ush`.
 fn decode_tangent_normal(tex_sample: vec4<f32>, is_bc5: bool, strength: f32) -> vec3<f32> {
-    let xy = (tex_sample.xy * 2.0 - vec2<f32>(1.0)) * strength;
+    let safe_strength = clamp(strength, 0.0, 4.0);
+    let xy = (tex_sample.xy * 2.0 - vec2<f32>(1.0)) * safe_strength;
     var z: f32;
     if (is_bc5) {
         let len_sq = clamp(dot(xy, xy), 0.0, 0.9999);
@@ -128,8 +136,14 @@ fn blend_detail_normal_udn(base_n: vec3<f32>, detail_n: vec3<f32>, weight: f32) 
     return normalize(combined);
 }
 
-/// Computes a MikkTSpace-compatible cotangent frame from screen-space derivatives
-/// when mesh vertices do not supply an explicit tangent attribute.
+/// Computes a handedness-invariant MikkTSpace/UE5-compatible cotangent frame `(T = +grad u, B = +grad v, N)`
+/// from screen-space derivatives when mesh vertices do not supply an explicit tangent attribute.
+///
+/// Multiplying by `sign(dot(dp1, cross(dp2, n_world)))` ensures `T` ALWAYS points along `+dP/du`
+/// and `B` ALWAYS points along `+dP/dv` (down in top-left-origin UE5/DirectX textures) across
+/// left-handed UE5 worlds, right-handed test cameras, mirrored/negative-scale instances, and
+/// two-sided backface flips — and normalizing `T` and `B` independently preserves full normal relief
+/// on non-uniformly stretched UVs.
 fn compute_cotangent_frame_from_derivs(
     n_world: vec3<f32>,
     dp1: vec3<f32>,
@@ -139,18 +153,33 @@ fn compute_cotangent_frame_from_derivs(
 ) -> mat3x3<f32> {
     let dp2perp = cross(dp2, n_world);
     let dp1perp = cross(n_world, dp1);
-    let t = dp2perp * duv1.x + dp1perp * duv2.x;
-    let b = dp2perp * duv1.y + dp1perp * duv2.y;
-    let max_len_sq = max(dot(t, t), dot(b, b));
-    if (max_len_sq < 1e-10) {
+    let det = dot(dp1, dp2perp);
+    let det_sign = select(1.0, -1.0, det < 0.0);
+    let t_raw = (dp2perp * duv1.x + dp1perp * duv2.x) * det_sign;
+    let b_raw = (dp2perp * duv1.y + dp1perp * duv2.y) * det_sign;
+    let t_len_sq = dot(t_raw, t_raw);
+    let b_len_sq = dot(b_raw, b_raw);
+    if (max(t_len_sq, b_len_sq) < 1e-12) {
         // Fallback orthonormal basis for degenerate UVs.
         let up = select(vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(1.0, 0.0, 0.0), abs(n_world.z) > 0.95);
         let fallback_t = normalize(cross(up, n_world));
         let fallback_b = cross(n_world, fallback_t);
         return mat3x3<f32>(fallback_t, fallback_b, n_world);
     }
-    let invmax = inverseSqrt(max_len_sq);
-    return mat3x3<f32>(t * invmax, b * invmax, n_world);
+    var t_unit: vec3<f32>;
+    var b_unit: vec3<f32>;
+    if (t_len_sq >= 1e-12) {
+        t_unit = t_raw * inverseSqrt(t_len_sq);
+        if (b_len_sq >= 1e-12) {
+            b_unit = b_raw * inverseSqrt(b_len_sq);
+        } else {
+            b_unit = cross(n_world, t_unit);
+        }
+    } else {
+        b_unit = b_raw * inverseSqrt(b_len_sq);
+        t_unit = cross(b_unit, n_world);
+    }
+    return mat3x3<f32>(t_unit, b_unit, n_world);
 }
 
 /// Transforms a tangent-space normal into world space using explicit vertex tangents when
@@ -191,6 +220,8 @@ fn triplanar_blend_weights(n_world: vec3<f32>, sharpness: f32) -> vec3<f32> {
 }
 
 /// World-aligned triplanar RGBA texture sample for cliffs, rocks, and mod megastructures.
+/// Uses `-world_pos.z` for vertical cliff V coordinates so top-left-origin DirectX/UE5 textures
+/// (`v = 0` top, `v = 1` bottom) map right-side-up on cliffs (`+V` = `-Z`).
 fn sample_triplanar_rgba(
     tex: texture_2d<f32>,
     smp: sampler,
@@ -199,8 +230,8 @@ fn sample_triplanar_rgba(
     world_scale: f32,
 ) -> vec4<f32> {
     let w = triplanar_blend_weights(n_world, 4.0);
-    let uv_x = world_pos.yz * world_scale;
-    let uv_y = world_pos.xz * world_scale;
+    let uv_x = vec2<f32>(world_pos.y, -world_pos.z) * world_scale;
+    let uv_y = vec2<f32>(world_pos.x, -world_pos.z) * world_scale;
     let uv_z = world_pos.xy * world_scale;
     let sx = textureSample(tex, smp, uv_x);
     let sy = textureSample(tex, smp, uv_y);
@@ -208,7 +239,8 @@ fn sample_triplanar_rgba(
     return sx * w.x + sy * w.y + sz * w.z;
 }
 
-/// World-aligned triplanar normal sampling with UDN world-space normal blending.
+/// World-aligned triplanar normal sampling with UDN world-space normal blending respecting
+/// UE5 DirectX `-Y` normal convention (`+V` = `-Z` on vertical X/Y cliff faces, `+V` = `+Y` on Z).
 fn sample_triplanar_normal_world(
     tex: texture_2d<f32>,
     smp: sampler,
@@ -221,14 +253,19 @@ fn sample_triplanar_normal_world(
     let n_world = normalize(n_world_in);
     let w = triplanar_blend_weights(n_world, 4.0);
 
-    let tx = decode_tangent_normal(textureSample(tex, smp, world_pos.yz * world_scale), is_bc5, strength);
-    let ty = decode_tangent_normal(textureSample(tex, smp, world_pos.xz * world_scale), is_bc5, strength);
-    let tz = decode_tangent_normal(textureSample(tex, smp, world_pos.xy * world_scale), is_bc5, strength);
+    let uv_x = vec2<f32>(world_pos.y, -world_pos.z) * world_scale;
+    let uv_y = vec2<f32>(world_pos.x, -world_pos.z) * world_scale;
+    let uv_z = world_pos.xy * world_scale;
 
-    // UDN swizzle into world space respecting axis hemisphere signs.
-    let nx = vec3<f32>(n_world.x, tx.x + n_world.y, tx.y + n_world.z);
-    let ny = vec3<f32>(ty.x + n_world.x, n_world.y, ty.y + n_world.z);
-    let nz = vec3<f32>(tz.x + n_world.x, tz.y + n_world.y, n_world.z);
+    let tx = decode_tangent_normal(textureSample(tex, smp, uv_x), is_bc5, strength);
+    let ty = decode_tangent_normal(textureSample(tex, smp, uv_y), is_bc5, strength);
+    let tz = decode_tangent_normal(textureSample(tex, smp, uv_z), is_bc5, strength);
+
+    // UDN swizzle into world space: on X/Y cliffs dP/dv = -Z, so DirectX -Y normal (G < 0.5 => ny < 0
+    // on top of a raised bump) applies `-tx.y` / `-ty.y` to tilt the world normal UP (+Z)!
+    let nx = vec3<f32>(n_world.x, n_world.y + tx.x, n_world.z - tx.y);
+    let ny = vec3<f32>(n_world.x + ty.x, n_world.y, n_world.z - ty.y);
+    let nz = vec3<f32>(n_world.x + tz.x, n_world.y + tz.y, n_world.z);
     return normalize(nx * w.x + ny * w.y + nz * w.z);
 }
 
@@ -434,16 +471,20 @@ fn eval_universal_pbr_lighting(
     let diffuse = kd * albedo / UNIVERSAL_PI;
     var radiance = (diffuse + specular) * light_color * n_dot_l;
 
-    // Two-sided foliage backlit subsurface scattering + wrap lighting.
+    // Two-sided foliage backlit subsurface scattering + wrap lighting (UE5 TwoSidedBxDF energy conservation:
+    // uses `SubsurfaceColor / PI` blended gently with `albedo` instead of double-squaring `subsurface_color * albedo`).
     if ((flags & (MAT_FLAG_TWO_SIDED_FOLIAGE | MAT_FLAG_HAS_SUBSURFACE)) != 0u
         && surf.subsurface_strength > 1e-3)
     {
-        let wrap = 0.45;
+        let wrap = 0.50;
         let wrap_ndl = max((dot(n, l) + wrap) / ((1.0 + wrap) * (1.0 + wrap)), 0.0);
         let back_dir = normalize(l + n * 0.35);
         let back_scatter = pow(clamp(dot(v, -back_dir), 0.0, 1.0), 3.0);
-        let sss_tint = surf.subsurface_color * albedo;
-        radiance = radiance + sss_tint * light_color * (back_scatter * 0.85 + wrap_ndl * 0.30) * surf.subsurface_strength;
+        let two_sided_trans = abs(dot(n, l)) * 0.25;
+        let has_sss_col = dot(surf.subsurface_color, vec3<f32>(1.0)) > 1e-3;
+        let sss_albedo = select(albedo, mix(albedo, surf.subsurface_color, 0.65), has_sss_col);
+        let sss_energy = (back_scatter * 0.90 + wrap_ndl * 0.45 + two_sided_trans) * clamp(surf.subsurface_strength, 0.0, 2.0);
+        radiance = radiance + (sss_albedo / UNIVERSAL_PI) * light_color * sss_energy;
     }
 
     let ambient = ambient_color * albedo * (1.0 - 0.5 * surf.metallic) * surf.ao;

@@ -321,10 +321,12 @@ fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample:
     let sun_col = cloud.sun_color_coverage.rgb * cloud.sun_dir_intensity.w * 3.65;
     let direct_lum = sun_col * direct_scatter * powder_mix;
 
-    // Luminous tropical sky-dome + sunlit ocean/beach bounce from below (ambient multi-scatter).
+    // Luminous tropical sky-dome + sunlit ocean/beach bounce from below (ambient multi-scatter),
+    // driven dynamically from live UE5 zenith/horizon sky uniforms + sky_intensity bounce.
     let h = local_sample.height_frac;
     let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(0.98, 1.00, 0.98), 0.38);
-    let warm_bottom = vec3f(0.56, 0.64, 0.70) * cloud.cloud_params.w;
+    let warm_bottom = mix(cloud.sky_zenith_bottom_m.rgb, cloud.sky_horizon_top_m.rgb, 0.58)
+        * (0.88 * cloud.cloud_params.w);
     let ambient_tint = mix(warm_bottom, sky_top, smoothstep(0.05, 0.78, h));
     let ambient_ao = mix(0.64, 1.0, smoothstep(0.0, 0.65, h)) * exp(-tau * 0.07);
     let ambient_lum = ambient_tint * (0.76 * ambient_ao);

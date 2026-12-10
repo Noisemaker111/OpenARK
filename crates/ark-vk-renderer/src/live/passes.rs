@@ -16,12 +16,21 @@ use ash::vk;
 use super::clouds::VolumetricCloudUniforms;
 use super::resources::interop_format_needs_srgb_encode;
 use super::{
-    build_sun_ortho_zup, normalize3, LiveBackend, LiveFramePacket, LiveFrameUniform, LiveImage,
-    LiveInteropFrameResult,
+    build_live_frame_uniform, build_sun_ortho_zup, normalize3, LiveBackend, LiveFramePacket,
+    LiveFrameParams, LiveImage, LiveInteropFrameResult, ResolvedFrameParams,
 };
 
 impl LiveBackend {
     pub fn render(&mut self, packet: &LiveFramePacket) -> Result<LiveImage, String> {
+        let params = self.frame_params;
+        self.render_with_params(packet, &params)
+    }
+
+    pub fn render_with_params(
+        &mut self,
+        packet: &LiveFramePacket,
+        params: &LiveFrameParams,
+    ) -> Result<LiveImage, String> {
         if packet.draws.is_empty()
             && packet.skinned_draws.is_empty()
             && packet.landscape_draws.is_empty()
@@ -38,38 +47,22 @@ impl LiveBackend {
         let sun_dir = normalize3(packet.sun_direction);
         let sun_vp_near = build_sun_ortho_zup(sun_dir, 2_800.0, 14_000.0);
         let sun_vp = build_sun_ortho_zup(sun_dir, 10_000.0, 26_000.0);
+        let resolved = params.resolve(packet.sun_color, packet.sun_intensity);
 
-        let uniform = LiveFrameUniform {
-            view_proj: packet.view_projection,
-            inv_view_proj: packet.inv_view_projection,
-            sun_view_proj: sun_vp,
-            sun_view_proj_near: sun_vp_near,
-            sun_dir_intensity: [sun_dir[0], sun_dir[1], sun_dir[2], packet.sun_intensity],
-            sun_color_exposure: [
-                packet.sun_color[0],
-                packet.sun_color[1],
-                packet.sun_color[2],
-                1.08, // ACES exposure
-            ],
-            // Tropical ARK sky palette (linear sRGB)
-            sky_zenith_time: [0.11, 0.36, 0.64, packet.time_seconds],
-            sky_horizon_fog: [0.64, 0.76, 0.80, 0.0000032],
-            water_and_cam: [
-                packet.water_level_rel_z,
-                if packet.water_enabled { 1.0 } else { 0.0 },
-                packet.camera_world_z,
-                self.extent.width as f32,
-            ],
-            viewport_and_lights: [
-                self.extent.height as f32,
-                packet.lights.len() as f32,
-                0.0,
-                0.0,
-            ],
-        };
+        let uniform = build_live_frame_uniform(
+            packet,
+            &resolved,
+            sun_dir,
+            sun_vp,
+            sun_vp_near,
+            self.extent.width,
+            self.extent.height,
+            0,
+            false,
+        );
         self.queue
             .write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
-        self.upload_cloud_uniforms(packet, sun_dir);
+        self.upload_cloud_uniforms(packet, sun_dir, &resolved);
         let upload_ms = upload_start.elapsed().as_secs_f64() * 1000.0;
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -99,6 +92,26 @@ impl LiveBackend {
     pub fn render_to_interop_swapchain(
         &mut self,
         packet: &LiveFramePacket,
+        backbuffer_index: u32,
+        wait_fence_value: u64,
+        signal_fence_value: u64,
+        slate_blend_mode: u32,
+    ) -> Result<LiveInteropFrameResult, String> {
+        let params = self.frame_params;
+        self.render_to_interop_swapchain_with_params(
+            packet,
+            &params,
+            backbuffer_index,
+            wait_fence_value,
+            signal_fence_value,
+            slate_blend_mode,
+        )
+    }
+
+    pub fn render_to_interop_swapchain_with_params(
+        &mut self,
+        packet: &LiveFramePacket,
+        params: &LiveFrameParams,
         backbuffer_index: u32,
         wait_fence_value: u64,
         signal_fence_value: u64,
@@ -134,41 +147,22 @@ impl LiveBackend {
         let sun_dir = normalize3(packet.sun_direction);
         let sun_vp_near = build_sun_ortho_zup(sun_dir, 2_800.0, 14_000.0);
         let sun_vp = build_sun_ortho_zup(sun_dir, 10_000.0, 26_000.0);
+        let resolved = params.resolve(packet.sun_color, packet.sun_intensity);
 
-        let uniform = LiveFrameUniform {
-            view_proj: packet.view_projection,
-            inv_view_proj: packet.inv_view_projection,
-            sun_view_proj: sun_vp,
-            sun_view_proj_near: sun_vp_near,
-            sun_dir_intensity: [sun_dir[0], sun_dir[1], sun_dir[2], packet.sun_intensity],
-            sun_color_exposure: [
-                packet.sun_color[0],
-                packet.sun_color[1],
-                packet.sun_color[2],
-                1.08,
-            ],
-            sky_zenith_time: [0.11, 0.36, 0.64, packet.time_seconds],
-            sky_horizon_fog: [0.64, 0.76, 0.80, 0.0000032],
-            water_and_cam: [
-                packet.water_level_rel_z,
-                if packet.water_enabled { 1.0 } else { 0.0 },
-                packet.camera_world_z,
-                self.extent.width as f32,
-            ],
-            viewport_and_lights: [
-                self.extent.height as f32,
-                packet.lights.len() as f32,
-                slate_blend_mode as f32,
-                if interop_format_needs_srgb_encode(target_format) {
-                    1.0
-                } else {
-                    0.0
-                },
-            ],
-        };
+        let uniform = build_live_frame_uniform(
+            packet,
+            &resolved,
+            sun_dir,
+            sun_vp,
+            sun_vp_near,
+            self.extent.width,
+            self.extent.height,
+            slate_blend_mode,
+            interop_format_needs_srgb_encode(target_format),
+        );
         self.queue
             .write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
-        self.upload_cloud_uniforms(packet, sun_dir);
+        self.upload_cloud_uniforms(packet, sun_dir, &resolved);
         let upload_ms = upload_start.elapsed().as_secs_f64() * 1000.0;
 
         // Harvest any completed 16-byte GPU timestamp slots non-blockingly so we report live
@@ -564,21 +558,29 @@ impl LiveBackend {
     }
 
     /// Uploads per-frame 3D volumetric cloud parameters into the persistent `CloudGpuResources`
-    /// uniform buffer (zero per-frame allocations).
-    fn upload_cloud_uniforms(&self, packet: &LiveFramePacket, sun_dir: [f32; 3]) {
-        let cam_z_m = (packet.camera_world_z * 0.01).clamp(-50.0, 10_000.0);
+    /// uniform buffer (zero per-frame allocations), synchronized with `ResolvedFrameParams`.
+    fn upload_cloud_uniforms(
+        &self,
+        packet: &LiveFramePacket,
+        sun_dir: [f32; 3],
+        resolved: &ResolvedFrameParams,
+    ) {
+        let cam_z_m = if packet.camera_world_z.is_finite() {
+            (packet.camera_world_z * 0.01).clamp(-50.0, 10_000.0)
+        } else {
+            0.0
+        };
         let safe_time = if packet.time_seconds.is_finite() {
             packet.time_seconds
         } else {
             0.0
         };
         let frame_idx = (safe_time.rem_euclid(1024.0) * 60.0) as u32 & 63;
-        let cloud_u = VolumetricCloudUniforms::island_daylight(
+        let cloud_u = VolumetricCloudUniforms::from_resolved_params(
             packet.inv_view_projection,
             [0.0, 0.0, cam_z_m],
             sun_dir,
-            packet.sun_color,
-            packet.sun_intensity,
+            resolved,
             safe_time,
             frame_idx,
             self.extent.width,
