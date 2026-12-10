@@ -19,15 +19,15 @@ pub const CLIENT_EXE_TIMESTAMP: u32 = 0x8B49_AECB;
 pub const CLIENT_EXE_SIZE: u32 = 0x0EE8_1000;
 
 /// Total UE reflection inventory present in `sdk-client.json`.
-pub const SDK_CLASS_COUNT: usize = 0;
-pub const SDK_STRUCT_COUNT: usize = 0;
-pub const SDK_PROP_COUNT: usize = 0;
-pub const SDK_UFUNC_COUNT: usize = 0;
+pub const SDK_CLASS_COUNT: usize = 11743;
+pub const SDK_STRUCT_COUNT: usize = 9167;
+pub const SDK_PROP_COUNT: usize = 155482;
+pub const SDK_UFUNC_COUNT: usize = 33837;
 
 /// Counts emitted into this generated Rust SDK crate.
-pub const GENERATED_CLASS_COUNT: usize = 0;
-pub const GENERATED_FIELD_COUNT: usize = 0;
-pub const GENERATED_TYPED_ACCESSOR_COUNT: usize = 0;
-pub const GENERATED_UFUNC_COUNT: usize = 0;
+pub const GENERATED_CLASS_COUNT: usize = 45;
+pub const GENERATED_FIELD_COUNT: usize = 9347;
+pub const GENERATED_TYPED_ACCESSOR_COUNT: usize = 8248;
+pub const GENERATED_UFUNC_COUNT: usize = 3091;
 pub const GENERATED_CLIENT_CVAR_COUNT: usize = 71;
 pub const GENERATED_SERVER_CVAR_COUNT: usize = 16;
