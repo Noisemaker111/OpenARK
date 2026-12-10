@@ -362,9 +362,8 @@ fn format_func_flags(flags: u32) -> String {
     }
 }
 
-pub fn run_sdk_class(sdk_path: &Path, pattern: &str, limit: usize) -> Result<(), String> {
+pub fn run_sdk_class_with_db(db: &SdkDb, pattern: &str, limit: usize) -> Result<(), String> {
     let t0 = Instant::now();
-    let db = SdkDb::load(sdk_path)?;
     let matches = db.find_classes(pattern, limit);
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
 
@@ -443,9 +442,8 @@ pub fn run_sdk_class(sdk_path: &Path, pattern: &str, limit: usize) -> Result<(),
     Ok(())
 }
 
-pub fn run_sdk_field(sdk_path: &Path, query: &str, limit: usize) -> Result<(), String> {
+pub fn run_sdk_field_with_db(db: &SdkDb, query: &str, limit: usize) -> Result<(), String> {
     let t0 = Instant::now();
-    let db = SdkDb::load(sdk_path)?;
     let hits = db.find_fields(query, limit);
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
 
@@ -471,9 +469,8 @@ pub fn run_sdk_field(sdk_path: &Path, query: &str, limit: usize) -> Result<(), S
     Ok(())
 }
 
-pub fn run_sdk_ufunc(sdk_path: &Path, query: &str, limit: usize) -> Result<(), String> {
+pub fn run_sdk_ufunc_with_db(db: &SdkDb, query: &str, limit: usize) -> Result<(), String> {
     let t0 = Instant::now();
-    let db = SdkDb::load(sdk_path)?;
     let hits = db.find_ufuncs(query, limit);
     let ms = t0.elapsed().as_secs_f64() * 1000.0;
 

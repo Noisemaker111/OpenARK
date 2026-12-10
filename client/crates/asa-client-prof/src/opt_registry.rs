@@ -303,8 +303,55 @@ impl OptOverrideConfig {
         }
     }
 
+    /// Parse simple `KEY=VALUE` lines from a sidecar hot-reload override file (`asa_opt_override.env`).
+    pub fn parse_override_file_text(text: &str) -> std::collections::HashMap<String, String> {
+        let mut map = std::collections::HashMap::new();
+        for raw in text.lines() {
+            let line = raw.trim();
+            if line.is_empty() || line.starts_with('#') {
+                continue;
+            }
+            if let Some((k, v)) = line.split_once('=') {
+                let key = k.trim();
+                let val = v.trim().trim_matches('"').trim_matches('\'');
+                if !key.is_empty() {
+                    map.insert(key.to_string(), val.to_string());
+                }
+            }
+        }
+        map
+    }
+
+    /// Resolve optional live hot-reload override file: `ASA_OPT_OVERRIDE_FILE` -> `<exe_dir>/asa_opt_override.env`.
+    pub fn default_override_file_path() -> Option<std::path::PathBuf> {
+        if let Ok(p) = std::env::var("ASA_OPT_OVERRIDE_FILE") {
+            let trimmed = p.trim();
+            if !trimmed.is_empty() {
+                return Some(std::path::PathBuf::from(trimmed));
+            }
+        }
+        let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+        let candidate = exe_dir.join("asa_opt_override.env");
+        if candidate.exists() {
+            Some(candidate)
+        } else {
+            None
+        }
+    }
+
+    /// Build config from process env overlaid with an optional sidecar override file (`asa_opt_override.env`),
+    /// enabling same-binary live hot-reload A/B toggles (`ASA_ALL_OPTS=0` <-> `1`) without cold rebooting.
+    pub fn from_env_with_override_file(override_path: Option<&std::path::Path>) -> Self {
+        let overrides = override_path
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|txt| Self::parse_override_file_text(&txt))
+            .unwrap_or_default();
+        Self::from_env_fn(|k| overrides.get(k).cloned().or_else(|| std::env::var(k).ok()))
+    }
+
     pub fn from_env() -> Self {
-        Self::from_env_fn(|k| std::env::var(k).ok())
+        let path = Self::default_override_file_path();
+        Self::from_env_with_override_file(path.as_deref())
     }
 }
 
@@ -557,5 +604,26 @@ mod tests {
         assert!(!states[1]);
         assert!(states[2]);
         assert!(!states[3]);
+    }
+
+    #[test]
+    fn sidecar_override_file_toggles_stock_oracle_and_bisect_slice() {
+        let tmp = std::env::temp_dir().join(format!(
+            "asa-opt-override-test-{}.env",
+            std::process::id()
+        ));
+        std::fs::write(&tmp, "# Stock oracle baseline\nASA_ALL_OPTS=0\n").unwrap();
+        let cfg_a = OptOverrideConfig::from_env_with_override_file(Some(&tmp));
+        let states_a = evaluate_opt_states(&OPT_REGISTRY, &cfg_a);
+        assert!(states_a.iter().all(|&on| !on));
+
+        std::fs::write(&tmp, "ASA_ALL_OPTS=1\nASA_OPT_BISECT_LO=11\nASA_OPT_BISECT_HI=12\nASA_OPT_ENABLE=cvar.tier0.vsm_hzb_and_cache\n").unwrap();
+        let cfg_b = OptOverrideConfig::from_env_with_override_file(Some(&tmp));
+        let states_b = evaluate_opt_states(&OPT_REGISTRY, &cfg_b);
+        let _ = std::fs::remove_file(&tmp);
+        assert!(states_b[0], "hooks.root stays active during bisection");
+        assert!(states_b[6], "explicit prerequisite dep stays active");
+        assert!(states_b[11], "target opt #11 is active");
+        assert!(!states_b[1], "outside slice stays off");
     }
 }

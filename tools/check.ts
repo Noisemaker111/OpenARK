@@ -10,6 +10,7 @@ const BUN_TEST_CANDIDATES = [
   "tools/manifest.test.ts",
   "tools/perf.test.ts",
   "tools/ship.test.ts",
+  "tools/parity-oracle.test.ts",
   "tools/grind.test.ts",
   "tools/pack-live.test.ts",
   "tools/vps-asa.test.ts",

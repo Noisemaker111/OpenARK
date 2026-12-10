@@ -7,7 +7,7 @@ use std::time::Instant;
 use iced_x86::{Decoder, DecoderOptions, Formatter, IntelFormatter, Mnemonic, OpKind};
 
 use crate::disasm::try_read_string_at_rva;
-use crate::index::{build_or_refresh_index, load_or_build_index, AsaIndex};
+use crate::index::{build_or_refresh_index, AsaIndex};
 use crate::mmap::MmapFile;
 use crate::pe::Pe64;
 
@@ -133,10 +133,9 @@ pub fn run_index(exe_path: &Path, force: bool) -> Result<(), String> {
     Ok(())
 }
 
-pub fn run_find(exe_path: &Path, patterns: &[String], limit: usize) -> Result<(), String> {
+pub fn run_find_with_index(idx: &AsaIndex, patterns: &[String], limit: usize) -> Result<(), String> {
     let t0 = Instant::now();
-    let idx = load_or_build_index(exe_path)?;
-    let mut hits = search_indexed_strings(&idx, patterns);
+    let mut hits = search_indexed_strings(idx, patterns);
     let total = hits.len();
 
     // Sort: strings with xrefs first, then exact/shorter matches, then higher ref count
@@ -196,9 +195,14 @@ pub fn run_find(exe_path: &Path, patterns: &[String], limit: usize) -> Result<()
     Ok(())
 }
 
-pub fn run_fn(exe_path: &Path, rva: u32, disasm_count: Option<usize>) -> Result<(), String> {
+pub fn run_fn_with_index(
+    idx: &AsaIndex,
+    exe_path: &Path,
+    rva: u32,
+    disasm_count: Option<usize>,
+    pe_mmap: Option<&MmapFile>,
+) -> Result<(), String> {
     let t0 = Instant::now();
-    let idx = load_or_build_index(exe_path)?;
     let Some(fn_idx) = idx.find_fn_idx(rva) else {
         return Err(format!("RVA 0x{rva:08X} is not inside any .pdata function"));
     };
@@ -258,7 +262,14 @@ pub fn run_fn(exe_path: &Path, rva: u32, disasm_count: Option<usize>) -> Result<
     }
 
     if let Some(max_insns) = disasm_count {
-        let mmap = MmapFile::open(exe_path)?;
+        let owned_mmap;
+        let mmap = match pe_mmap {
+            Some(m) => m,
+            None => {
+                owned_mmap = MmapFile::open(exe_path)?;
+                &owned_mmap
+            }
+        };
         let pe = Pe64::parse(mmap.as_slice())?;
         let start_rva = rva;
         let off = pe
@@ -372,10 +383,21 @@ fn annotate_insn(
     String::new()
 }
 
-pub fn run_crash(exe_path: &Path, rva: u32) -> Result<(), String> {
+pub fn run_crash_with_index(
+    idx: &AsaIndex,
+    exe_path: &Path,
+    rva: u32,
+    pe_mmap: Option<&MmapFile>,
+) -> Result<(), String> {
     let t0 = Instant::now();
-    let idx = load_or_build_index(exe_path)?;
-    let mmap = MmapFile::open(exe_path)?;
+    let owned_mmap;
+    let mmap = match pe_mmap {
+        Some(m) => m,
+        None => {
+            owned_mmap = MmapFile::open(exe_path)?;
+            &owned_mmap
+        }
+    };
     let pe = Pe64::parse(mmap.as_slice())?;
     let fns = idx.fns();
 
@@ -494,9 +516,13 @@ pub fn run_crash(exe_path: &Path, rva: u32) -> Result<(), String> {
     Ok(())
 }
 
-pub fn run_call_graph(exe_path: &Path, rva: u32, depth: usize, reverse: bool) -> Result<(), String> {
+pub fn run_call_graph_with_index(
+    idx: &AsaIndex,
+    rva: u32,
+    depth: usize,
+    reverse: bool,
+) -> Result<(), String> {
     let t0 = Instant::now();
-    let idx = load_or_build_index(exe_path)?;
     let Some(root_idx) = idx.find_fn_idx(rva) else {
         return Err(format!("RVA 0x{rva:08X} is not inside any .pdata function"));
     };
@@ -582,9 +608,8 @@ pub fn run_call_graph(exe_path: &Path, rva: u32, depth: usize, reverse: bool) ->
     Ok(())
 }
 
-pub fn run_cvar(exe_path: &Path, pattern: &str, limit: usize) -> Result<(), String> {
+pub fn run_cvar_with_index(idx: &AsaIndex, pattern: &str, limit: usize) -> Result<(), String> {
     let t0 = Instant::now();
-    let idx = load_or_build_index(exe_path)?;
     let pat_lower: Vec<u8> = pattern
         .as_bytes()
         .iter()
@@ -941,20 +966,19 @@ fn clip_str(s: &str, max: usize) -> &str {
     }
 }
 
-pub fn run_abi_match(
-    src_exe: &Path,
+pub fn run_abi_match_with_indices(
+    src: &AsaIndex,
+    dst: &AsaIndex,
     dst_exe: &Path,
     src_rva: u32,
     top_n: usize,
 ) -> Result<(), String> {
     let t0 = Instant::now();
-    let src = load_or_build_index(src_exe)?;
-    let dst = load_or_build_index(dst_exe)?;
     let Some(src_fn_idx) = src.find_fn_idx(src_rva) else {
         return Err(format!("src RVA 0x{src_rva:08X} is not inside any .pdata function"));
     };
     let sf = src.fns()[src_fn_idx as usize];
-    let matches = score_abi_matches(&src, &dst, src_fn_idx, top_n);
+    let matches = score_abi_matches(src, dst, src_fn_idx, top_n);
 
     println!(
         "=== ABI-MATCH 0x{:08X} ({}B, strs={}, calls={}, callers={}) -> {} ({:.1} ms) ===",
