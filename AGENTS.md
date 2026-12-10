@@ -2,8 +2,18 @@
 
 The goal is ARK: Survival Evolved that runs fast on the client and cheap on the dedicated
 server, on the owner's own install. `STATE.md` holds live cluster status, active tracks,
-and constraints; README says where things stand; `docs/` holds what we know and why. Read
-`STATE.md` and this file before changing anything.
+and constraints; `docs/PRODUCTS.md` maps our 4 independent products across ASE & ASA;
+README says where things stand; `docs/` holds what we know and why. Read `STATE.md` and
+this file before changing anything.
+
+## 4 Independent Products (Aligned with `../asa-render`)
+
+All ASE and ASA work ships as 4 independently runnable & testable products (`docs/PRODUCTS.md`, canonical spec in `../asa-render/docs/PRODUCTS.md`):
+
+1. **Client Performance (`client-perf`):** `crates/ark-loader` + `crates/ark-render` + `dxbc`/`vkrhi` — runs on a full Steam install with zero streaming (`-arkstream` unset = `0` overhead).
+2. **Thin-Client Live Streaming (`live-stream`):** `crates/ark-stream` + `crates/ark-texwire` + `ark_symbols.bin` (`338.5 -> 0.54–3.2 GB`, persistent L2 ring, TCP/HTTP/R2 origin) — runs standalone or layered onto Product 1.
+3. **Dedicated Server (`dedicated-server`):** `crates/arkfix` + `crates/livemods` + `crates/ark-server-abi` + `crates/panel` — runs standalone on the 6-map VPS cluster for both stock and thin clients.
+4. **Shared Platform, SDK & Dev Tooling (`ark-platform`):** `crates/arkpdb` (`pdbscan`), `crates/ark-contracts`, `crates/ark-metrics`, `tools/vps.ts`, `tools/bench/run.ts` — pairs with ASA's `ark-sdk-gen`/`asa-sdk`/`asatool` (`manifest -> lint -> ship -> grind`) toward shared `ark-sdk-gen`, `ark-hotreload`, `ark-cas`, and `ark-telemetry` crates.
 
 ## What the game is, and where facts come from
 
