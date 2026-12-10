@@ -32,6 +32,10 @@ pub struct ModuleState {
     pub launch_flags: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_origin_url: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_cache_mb: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_ram_mb: Option<u32>,
 }
 
 /// Record of Steam `localconfig.vdf` edits for one Steam user account.

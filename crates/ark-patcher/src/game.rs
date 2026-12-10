@@ -108,11 +108,12 @@ impl Game {
         }
     }
 
-    /// Performance & bug-fix payload DLL name placed in `ShooterGame\Binaries\Win64\`.
-    pub fn perf_payload_dll_name(self) -> &'static str {
+    /// Direct performance & bug-fix payload DLL name placed in `ShooterGame\Binaries\Win64\`.
+    /// ASE uses Ed25519-signed payloads staged under `ark-payload/payload-vN.{dll,manifest.json}` (or fetched over HTTPS by `d3d11.dll`), never a bare unsigned `Win64\ark_payload.dll`.
+    pub fn perf_payload_dll_name(self) -> Option<&'static str> {
         match self {
-            Game::Asa => "asa_client_prof.dll",
-            Game::Ase => "ark_payload.dll",
+            Game::Asa => Some("asa_client_prof.dll"),
+            Game::Ase => None,
         }
     }
 
@@ -121,6 +122,22 @@ impl Game {
         match self {
             Game::Asa => Some("asa-client-stream.exe"),
             Game::Ase => None,
+        }
+    }
+
+    /// Compact pre-extracted symbol table required by thin installs when the full `.pdb` is absent.
+    pub fn stream_symbols_bin_name(self) -> Option<&'static str> {
+        match self {
+            Game::Asa => None,
+            Game::Ase => Some("ark_symbols.bin"),
+        }
+    }
+
+    /// Subdirectory under `ShooterGame\Binaries\Win64\` where Ed25519-signed payloads are staged.
+    pub fn signed_payload_subdir(self) -> Option<&'static str> {
+        match self {
+            Game::Asa => None,
+            Game::Ase => Some("ark-payload"),
         }
     }
 

@@ -15,7 +15,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { exec, Failure, main, step, verify } from "../lib/run";
 
@@ -125,12 +125,65 @@ export function sha256File(filePath: string): string {
   return createHash("sha256").update(readFileSync(filePath)).digest("hex");
 }
 
+function firstExistingPath(candidates: string[]): string {
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  return candidates[0];
+}
+
+function findPreSignedAsePayload(
+  aseRepoRoot: string,
+): { version: number; dllPath: string; manifestPath: string; statePath?: string } | null {
+  const dirs = [
+    path.join(aseRepoRoot, "target", "vps", "ark-payload"),
+    path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark-payload"),
+    path.join(aseRepoRoot, "target", "release", "ark-payload"),
+    path.join(aseRepoRoot, "dist", "ark-payload"),
+  ];
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    let bestVer = 0;
+    for (const ent of readdirSync(dir, { withFileTypes: true })) {
+      if (!ent.isFile()) continue;
+      const m = /^payload-v(\d+)\.manifest\.json$/i.exec(ent.name);
+      if (!m) continue;
+      const v = Number(m[1]);
+      if (v > bestVer && existsSync(path.join(dir, `payload-v${v}.dll`))) {
+        bestVer = v;
+      }
+    }
+    if (bestVer > 0) {
+      const statePath = path.join(dir, "state.json");
+      return {
+        version: bestVer,
+        dllPath: path.join(dir, `payload-v${bestVer}.dll`),
+        manifestPath: path.join(dir, `payload-v${bestVer}.manifest.json`),
+        statePath: existsSync(statePath) ? statePath : undefined,
+      };
+    }
+  }
+  return null;
+}
+
 export function defaultBundleEntries(
   repoRoot: string = REPO_ROOT,
   aseRepoRoot: string = ASE_REPO_ROOT,
 ): BundleEntry[] {
   const exeName = process.platform === "win32" ? "ark-patcher.exe" : "ark-patcher";
-  return [
+  const aseLoaderPath = firstExistingPath([
+    path.join(aseRepoRoot, "target", "vps", "d3d11.dll"),
+    path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "d3d11.dll"),
+    path.join(aseRepoRoot, "target", "release", "d3d11.dll"),
+  ]);
+  const aseSymbolsPath = firstExistingPath([
+    path.join(aseRepoRoot, "target", "vps", "ark_symbols.bin"),
+    path.join(aseRepoRoot, "target", "release", "ark_symbols.bin"),
+    path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark_symbols.bin"),
+    path.join(aseRepoRoot, "dist", "ark_symbols.bin"),
+  ]);
+
+  const entries: BundleEntry[] = [
     {
       label: "ARK Patcher companion binary",
       srcPath: path.join(repoRoot, "crates", "ark-patcher", "target", "release", exeName),
@@ -156,18 +209,135 @@ export function defaultBundleEntries(
       required: false,
     },
     {
-      label: "ASE d3d11.dll hot-reload loader",
-      srcPath: path.join(aseRepoRoot, "target", "release", "d3d11.dll"),
+      label: "ASE d3d11.dll signed-update loader (ark-loader)",
+      srcPath: aseLoaderPath,
       destRel: "payloads/ase/d3d11.dll",
       required: false,
     },
     {
-      label: "ASE performance & bug-fix payload",
-      srcPath: path.join(aseRepoRoot, "target", "release", "ark_payload.dll"),
-      destRel: "payloads/ase/ark_payload.dll",
+      label: "ASE compact PE-keyed symbol table (ark_symbols.bin)",
+      srcPath: aseSymbolsPath,
+      destRel: "payloads/ase/ark_symbols.bin",
       required: false,
     },
   ];
+
+  const preSigned = findPreSignedAsePayload(aseRepoRoot);
+  if (preSigned) {
+    entries.push(
+      {
+        label: `ASE Ed25519-signed payload v${preSigned.version} DLL`,
+        srcPath: preSigned.dllPath,
+        destRel: `payloads/ase/ark-payload/payload-v${preSigned.version}.dll`,
+        required: false,
+      },
+      {
+        label: `ASE Ed25519-signed payload v${preSigned.version} manifest`,
+        srcPath: preSigned.manifestPath,
+        destRel: `payloads/ase/ark-payload/payload-v${preSigned.version}.manifest.json`,
+        required: false,
+      },
+    );
+    if (preSigned.statePath) {
+      entries.push({
+        label: "ASE ark-loader state.json",
+        srcPath: preSigned.statePath,
+        destRel: "payloads/ase/ark-payload/state.json",
+        required: false,
+      });
+    }
+  }
+
+  return entries;
+}
+
+/** Generate `payloads/ase/ark_symbols.bin` (~23 KB) via `../ark-render/target/release/pdbscan.exe` if absent. */
+async function ensureAseSymbolsBin(
+  outDir: string,
+  aseRepoRoot: string,
+  quiet: boolean,
+): Promise<boolean> {
+  const dst = path.join(outDir, "payloads", "ase", "ark_symbols.bin");
+  if (existsSync(dst)) return true;
+
+  const pdbscanExe = path.join(
+    aseRepoRoot,
+    "target",
+    "release",
+    process.platform === "win32" ? "pdbscan.exe" : "pdbscan",
+  );
+  if (!existsSync(pdbscanExe)) return false;
+
+  mkdirSync(path.dirname(dst), { recursive: true });
+  try {
+    await exec(
+      [
+        pdbscanExe,
+        "client",
+        "export-symbols",
+        dst,
+        "--src",
+        path.join(aseRepoRoot, "crates", "ark-render", "src"),
+        "--src",
+        path.join(aseRepoRoot, "crates", "ark-render", "examples", "benchcheck.rs"),
+      ],
+      { cwd: aseRepoRoot, quiet },
+    );
+    return existsSync(dst) && statSync(dst).size > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** Sign `ark_payload.dll` into `payloads/ase/ark-payload/payload-v1.{dll,manifest.json}` + `state.json` using the PC-only Ed25519 key if not already staged. */
+async function ensureSignedAsePayload(
+  outDir: string,
+  aseRepoRoot: string,
+  quiet: boolean,
+): Promise<string[]> {
+  const dstDir = path.join(outDir, "payloads", "ase", "ark-payload");
+  if (existsSync(dstDir)) {
+    const existing = readdirSync(dstDir);
+    if (
+      existing.some((f) => /^payload-v\d+\.dll$/i.test(f)) &&
+      existing.some((f) => /^payload-v\d+\.manifest\.json$/i.test(f))
+    ) {
+      return existing.map((f) => `payloads/ase/ark-payload/${f}`);
+    }
+  }
+
+  const signingKeyPath = path.join(homedir(), ".ark-render", "signing-key.pem");
+  const publishScript = path.join(aseRepoRoot, "tools", "publish-client-dll.ts");
+  const payloadDll = firstExistingPath([
+    path.join(aseRepoRoot, "target", "vps", "ark_payload.dll"),
+    path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark_payload.dll"),
+    path.join(aseRepoRoot, "target", "release", "ark_payload.dll"),
+  ]);
+
+  if (!existsSync(signingKeyPath) || !existsSync(publishScript) || !existsSync(payloadDll)) {
+    return [];
+  }
+
+  mkdirSync(dstDir, { recursive: true });
+  await exec(
+    [
+      "bun",
+      publishScript,
+      "--sign-local",
+      dstDir,
+      "--dll",
+      payloadDll,
+      "--version",
+      "1",
+      "--note",
+      "ark-patcher bundled payload",
+    ],
+    { cwd: aseRepoRoot, quiet },
+  );
+
+  return readdirSync(dstDir)
+    .sort()
+    .map((f) => `payloads/ase/ark-payload/${f}`);
 }
 
 function walkFilesSorted(root: string, dir: string = root): string[] {
@@ -233,7 +403,12 @@ function generateReadme(includedRels: string[], missingOptional: string[]): stri
 }
 
 /** Run real end-to-end isolated Steam install -> selective uninstall -> full uninstall proof against the packaged binary. */
-async function provePackagedBinary(outDir: string, hasAsaPayloads: boolean, hasAsePayloads: boolean): Promise<void> {
+async function provePackagedBinary(
+  outDir: string,
+  hasAsaPayloads: boolean,
+  hasAsePayloads: boolean,
+  hasAseSignedPayload: boolean,
+): Promise<void> {
   const exePath = path.join(outDir, process.platform === "win32" ? "ark-patcher.exe" : "ark-patcher");
   const tmp = mkdtempSync(path.join(tmpdir(), "ark-patcher-pack-prove-"));
   try {
@@ -278,6 +453,10 @@ async function provePackagedBinary(outDir: string, hasAsaPayloads: boolean, hasA
         `\t\t\t\t\t"2399830"`,
         `\t\t\t\t\t{`,
         `\t\t\t\t\t\t"LaunchOptions"\t\t"-d3d12 -ResX=1920"`,
+        `\t\t\t\t\t}`,
+        `\t\t\t\t\t"346110"`,
+        `\t\t\t\t\t{`,
+        `\t\t\t\t\t\t"LaunchOptions"\t\t"-nomansky"`,
         `\t\t\t\t\t}`,
         `\t\t\t\t}`,
         `\t\t\t}`,
@@ -329,14 +508,73 @@ async function provePackagedBinary(outDir: string, hasAsaPayloads: boolean, hasA
     }
 
     if (hasAsePayloads) {
-      const e1 = await runJson(["install", "--game", "ase", "--all"]);
-      await verify("ASE perf+stream install", () => e1.perf_installed === true && e1.stream_installed === true);
-      const e2 = await runJson(["uninstall", "--game", "ase", "--all"]);
-      await verify("ASE full uninstall", () => e2.perf_installed === false && e2.stream_installed === false);
-      const leftoverAse = readdirSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64"));
+      const aseWin64 = path.join(aseDir, "ShooterGame", "Binaries", "Win64");
+      const aseStreamJsonPath = path.join(aseWin64, "ark-stream.json");
+      const asePayloadDir = path.join(aseWin64, "ark-payload");
+
+      // 1. StreamOnly: perf_hooks_enabled == false, ark_symbols.bin + signed ark-payload/ staged, zero bare ark_payload.dll
+      const e1 = await runJson(["install", "--game", "ase", "--stream"]);
+      await verify("ASE stream-only install", () => e1.perf_installed === false && e1.stream_installed === true);
+      await verify("ASE ark_symbols.bin staged", () => existsSync(path.join(aseWin64, "ark_symbols.bin")));
       await verify(
-        `zero leftover ASE files (found: ${leftoverAse.join(", ")})`,
+        "ASE no bare unsigned ark_payload.dll",
+        () => !existsSync(path.join(aseWin64, "ark_payload.dll")),
+      );
+      if (hasAseSignedPayload) {
+        await verify(
+          "ASE signed ark-payload/ staged",
+          () =>
+            existsSync(path.join(asePayloadDir, "payload-v1.dll")) &&
+            existsSync(path.join(asePayloadDir, "payload-v1.manifest.json")) &&
+            existsSync(path.join(asePayloadDir, "state.json")),
+        );
+      }
+      const sc1 = JSON.parse(readFileSync(aseStreamJsonPath, "utf8")) as Record<string, unknown>;
+      await verify(
+        "ASE StreamOnly ark-stream.json sets perf_hooks_enabled=false",
+        () => sc1.schema_version === 1 && sc1.game === "ase" && sc1.stream_enabled === true && sc1.perf_hooks_enabled === false,
+      );
+
+      // 2. Add Perf -> Both: perf_hooks_enabled flips to true
+      const e2 = await runJson(["install", "--game", "ase", "--perf"]);
+      await verify("ASE stream+perf install", () => e2.perf_installed === true && e2.stream_installed === true);
+      const sc2 = JSON.parse(readFileSync(aseStreamJsonPath, "utf8")) as Record<string, unknown>;
+      await verify("ASE Both ark-stream.json sets perf_hooks_enabled=true", () => sc2.perf_hooks_enabled === true);
+
+      // 3. Remove Perf -> StreamOnly: perf_hooks_enabled flips back to false, ark_symbols.bin & ark-payload/ preserved
+      const e3 = await runJson(["uninstall", "--game", "ase", "--perf"]);
+      await verify("ASE selective perf uninstall", () => e3.perf_installed === false && e3.stream_installed === true);
+      await verify("ASE ark_symbols.bin preserved after removing Perf", () => existsSync(path.join(aseWin64, "ark_symbols.bin")));
+      if (hasAseSignedPayload) {
+        await verify("ASE signed ark-payload/ preserved after removing Perf", () => existsSync(path.join(asePayloadDir, "payload-v1.dll")));
+      }
+      const sc3 = JSON.parse(readFileSync(aseStreamJsonPath, "utf8")) as Record<string, unknown>;
+      await verify("ASE ark-stream.json flips back to perf_hooks_enabled=false", () => sc3.perf_hooks_enabled === false);
+
+      // 4. Remove Stream -> Stock: 0 leftover files, empty ark-payload/ removed, VDF restored
+      const e4 = await runJson(["uninstall", "--game", "ase", "--stream"]);
+      await verify("ASE full uninstall", () => e4.perf_installed === false && e4.stream_installed === false);
+      const leftoverAse = readdirSync(aseWin64);
+      await verify(
+        `zero leftover ASE files/dirs (found: ${leftoverAse.join(", ")})`,
         () => leftoverAse.length === 1 && leftoverAse[0] === "ShooterGame.exe",
+      );
+      const vdfAfterAse = readFileSync(vdfPath, "utf8");
+      await verify(
+        "exact original ASE LaunchOptions restored in VDF",
+        () => vdfAfterAse.includes(`"-nomansky"`) && !vdfAfterAse.includes("-arkstream"),
+      );
+
+      // 5. PerfOnly sanity: no ark-stream.json (zero streaming overhead) and clean removal
+      const e5 = await runJson(["install", "--game", "ase", "--perf"]);
+      await verify("ASE perf-only install", () => e5.perf_installed === true && e5.stream_installed === false);
+      await verify("ASE PerfOnly omits ark-stream.json", () => !existsSync(aseStreamJsonPath));
+      const e6 = await runJson(["uninstall", "--game", "ase", "--perf"]);
+      await verify("ASE perf-only uninstall", () => e6.perf_installed === false && e6.stream_installed === false);
+      const leftoverPerf = readdirSync(aseWin64);
+      await verify(
+        `zero leftover ASE files after PerfOnly (found: ${leftoverPerf.join(", ")})`,
+        () => leftoverPerf.length === 1 && leftoverPerf[0] === "ShooterGame.exe",
       );
     }
   } finally {
@@ -409,8 +647,30 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
     copyFileSync(e.srcPath, dst);
   }
 
+  // Generate ASE compact `ark_symbols.bin` (~23 KB) if not pre-built on disk.
+  const hasSymbols = await ensureAseSymbolsBin(opts.outDir, ASE_REPO_ROOT, opts.json);
+  if (hasSymbols) {
+    for (let i = missingOptional.length - 1; i >= 0; i--) {
+      if (missingOptional[i].includes("ark_symbols.bin")) missingOptional.splice(i, 1);
+    }
+  }
+
+  // Stage real Ed25519-signed ASE `ark-payload/payload-vN.{dll,manifest.json}` + `state.json` if signing key & DLL exist.
+  const signedAseRels = await ensureSignedAsePayload(opts.outDir, ASE_REPO_ROOT, opts.json);
+  const hasAseSignedPayload =
+    signedAseRels.some((r) => /payload-v\d+\.dll$/i.test(r)) &&
+    signedAseRels.some((r) => /payload-v\d+\.manifest\.json$/i.test(r));
+  if (!hasAseSignedPayload) {
+    missingOptional.push(
+      "ASE Ed25519-signed ark-payload/ (no pre-signed ark-payload/ or ~/.ark-render/signing-key.pem; d3d11.dll fetches over HTTPS)",
+    );
+  }
+
+  const stagedRels = walkFilesSorted(opts.outDir).filter(
+    (r) => r !== "SHA256SUMS.txt" && r !== "README.txt",
+  );
   const readmePath = path.join(opts.outDir, "README.txt");
-  writeFileSync(readmePath, generateReadme(included.map((e) => e.destRel), missingOptional), "utf8");
+  writeFileSync(readmePath, generateReadme(stagedRels, missingOptional), "utf8");
 
   const rels = walkFilesSorted(opts.outDir).filter((r) => r !== "SHA256SUMS.txt");
   const files: PackagedFileInfo[] = rels.map((relPath) => {
@@ -437,13 +697,15 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
   let e2eProved = false;
   if (!opts.skipProve) {
     const hasAsa =
-      included.some((e) => e.destRel === "payloads/asa/VERSION.dll") &&
-      included.some((e) => e.destRel === "payloads/asa/asa_client_prof.dll") &&
-      included.some((e) => e.destRel === "payloads/asa/asa-client-stream.exe");
+      existsSync(path.join(opts.outDir, "payloads", "asa", "VERSION.dll")) &&
+      existsSync(path.join(opts.outDir, "payloads", "asa", "asa_client_prof.dll")) &&
+      existsSync(path.join(opts.outDir, "payloads", "asa", "asa-client-stream.exe"));
     const hasAse =
-      included.some((e) => e.destRel === "payloads/ase/d3d11.dll") &&
-      included.some((e) => e.destRel === "payloads/ase/ark_payload.dll");
-    await step("prove-packaged-ark-patcher-e2e", () => provePackagedBinary(opts.outDir, hasAsa, hasAse));
+      existsSync(path.join(opts.outDir, "payloads", "ase", "d3d11.dll")) &&
+      existsSync(path.join(opts.outDir, "payloads", "ase", "ark_symbols.bin"));
+    await step("prove-packaged-ark-patcher-e2e", () =>
+      provePackagedBinary(opts.outDir, hasAsa, hasAse, hasAseSignedPayload),
+    );
     e2eProved = true;
   }
 
