@@ -369,9 +369,6 @@ pub mod cvar_rvas {
     pub const STREAMING_MAX_TEMP_MB: u32 = sdk_cvars::R_STREAMING_MAX_TEMP_MEMORY_ALLOWED.wrapper_rva;
     pub const VT_POOL_SIZE_SCALE: u32 = 0x0DDB_2EA0;
     pub const NANITE_STREAMING_POOL_SIZE: u32 = 0x0DDA_F4F0;
-    pub const NANITE_COARSE_STREAMING_POOL_MB: u32 = 0x0DDA_F278;
-    pub const GLOBAL_SDF_NUM_CLIPMAPS: u32 = 0x0DDC_0AF0;
-    pub const VSM_SMRT_RAY_COUNT_DIRECTIONAL: u32 = 0x0DDD_3598;
     pub const FSR_ENABLE: u32 = 0x0DDD_A0B8;
     pub const FSR_FI_ENABLE: u32 = 0x0DDD_A4A8;
     pub const FSR_FI_OVERRIDE_SWAPCHAIN_DX12: u32 = 0x0DDD_A550;
@@ -388,12 +385,7 @@ pub mod cvar_rvas {
     pub const CLOUD_RT_MODE: u32 = 0x0DDD_47D0;
     pub const CLOUD_PREFER_ASYNC: u32 = 0x0DDD_4818;
     pub const CLOUD_APPLY_FOG_LATE: u32 = 0x0DDD_4180;
-    pub const CLOUD_STEP_SIZE_ZERO_DENSITY: u32 = 0x0DDD_4120;
-    pub const CLOUD_VIEW_RAY_SAMPLE_MAX: u32 = 0x0DDD_40F0;
     pub const BLOOM_ASYNC_COMPUTE: u32 = 0x0DDC_9EF0;
-    pub const LUMEN_SURFACE_CACHE_ATLAS_SIZE: u32 = 0x0DDC_5080;
-    pub const LUMEN_GLOBAL_SDF_RESOLUTION: u32 = 0x0DDC_4FE8;
-    pub const LUMEN_UNUSED_PAGES_FRAMES: u32 = 0x0DDC_58E0;
     pub const VOLFOG_CONSERVATIVE_DEPTH: u32 = 0x0DDD_4600;
     pub const LUMEN_ASYNC_COMPUTE: u32 = 0x0DDC_3A28;
     pub const LUMEN_DIFFUSE_ASYNC: u32 = 0x0DDC_3BB0;
@@ -408,17 +400,14 @@ pub mod cvar_rvas {
     pub const VSM_NON_NANITE_HZB: u32 = 0x0DDD_3370;
     pub const VSM_CLIPMAP_WPO_DISABLE_DIST: u32 = sdk_cvars::R_SHADOW_VIRTUAL_CLIPMAP_WPO_DISABLE_DISTANCE.wrapper_rva;
     pub const VSM_FORCE_INVALIDATE_DIRECTIONAL: u32 = 0x0DDD_3BC0;
-    pub const VSM_WPO_DISABLE_LOD_BIAS: u32 = 0x0DDD_3D80;
     pub const VSM_RECEIVER_MASK_LOCAL: u32 = 0x0DDD_3628;
     pub const LUMEN_RADIANCE_CACHE_SORT_TILES: u32 = 0x0DDC_4158;
     pub const STREAMING_HIDDEN_PRIM_SCALE: u32 = 0x0DDB_2128;
     pub const STREAMING_LIMIT_TO_VRAM: u32 = 0x0DDB_21B8;
     pub const D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET: u32 = 0x0DDD_76F0;
     pub const STREAMING_POOL_MESHES: u32 = sdk_cvars::R_STREAMING_POOL_SIZE_FOR_MESHES.wrapper_rva;
-    pub const RENDER_TARGET_POOL_MIN: u32 = 0x0DD4_8258;
     pub const IO_DISPATCHER_CACHE_MB: u32 = 0x0DD3_D3A0;
     pub const LUMEN_WAVE_OPS: u32 = 0x0DDC_3A40;
-    pub const WP_FORCE_SPATIAL_Z_CULL: u32 = 0x0DDB_38D0;
     pub const NIAGARA_VIS_CULLING: u32 = 0x0DDE_0478;
     pub const NIAGARA_DYNAMIC_BOUNDS_CULL: u32 = 0x0DDE_0458;
     pub const ANIM_URO_ENABLE: u32 = 0x0DDA_61C0;
@@ -428,9 +417,9 @@ pub mod cvar_rvas {
     pub const ANIM_BUDGET_FORCE_WAKE_TICK: u32 = 0x0DDE_A890;
 }
 
-/// Compile-time lock asserting that EVERY `CLIENT_CVAR_TABLE` & `FRAME_GEN_CVAR_TABLE` CVar present in
-/// generated `asa_sdk::cvars::client` matches its generated `wrapper_rva` bit-for-bit (38 wrapper RVAs locked
-/// here + 8 direct `asa_sdk` constants in `cvar_rvas` + 2 PE identity constants = 48 SDK-backed constants).
+/// Compile-time lock asserting that EVERY `CLIENT_CVAR_TABLE`, `FRAME_GEN_CVAR_TABLE`, and telemetry CVar
+/// present in generated `asa_sdk::cvars::client` matches its generated `wrapper_rva` bit-for-bit (35 wrapper
+/// RVAs locked here + 8 direct `asa_sdk` constants in `cvar_rvas` + 2 PE identity constants = 45 SDK-backed constants).
 const _: () = {
     use asa_sdk::cvars::client as s;
     assert!(cvar_rvas::SCREEN_PERCENTAGE == s::R_SCREEN_PERCENTAGE.wrapper_rva);
@@ -439,7 +428,6 @@ const _: () = {
     assert!(cvar_rvas::STREAMING_POOL_SIZE == s::R_STREAMING_POOL_SIZE.wrapper_rva);
     assert!(cvar_rvas::VT_POOL_SIZE_SCALE == s::R_VT_POOL_SIZE_SCALE.wrapper_rva);
     assert!(cvar_rvas::NANITE_STREAMING_POOL_SIZE == s::R_NANITE_STREAMING_STREAMING_POOL_SIZE.wrapper_rva);
-    assert!(cvar_rvas::RENDER_TARGET_POOL_MIN == s::R_RENDER_TARGET_POOL_MIN.wrapper_rva);
     assert!(cvar_rvas::FSR_FI_ENABLE == s::R_FIDELITY_FX_FI_ENABLED.wrapper_rva);
     assert!(cvar_rvas::TAA_UPSCALER == s::R_TEMPORAL_AA_UPSCALER.wrapper_rva);
     assert!(cvar_rvas::TAA_UPSAMPLING == s::R_TEMPORAL_AA_UPSAMPLING.wrapper_rva);
@@ -458,14 +446,12 @@ const _: () = {
     assert!(cvar_rvas::VSM_INVALIDATE_HZB == s::R_SHADOW_VIRTUAL_CACHE_INVALIDATE_USE_HZB.wrapper_rva);
     assert!(cvar_rvas::VSM_CPU_CULL_LIGHT_RADIUS == s::R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS.wrapper_rva);
     assert!(cvar_rvas::VSM_NON_NANITE_HZB == s::R_SHADOW_VIRTUAL_NON_NANITE_USE_HZB.wrapper_rva);
-    assert!(cvar_rvas::VSM_WPO_DISABLE_LOD_BIAS == s::R_SHADOW_VIRTUAL_CLIPMAP_WPO_DISABLE_DISTANCE_LOD_BIAS.wrapper_rva);
     assert!(cvar_rvas::LUMEN_RADIANCE_CACHE_SORT_TILES == s::R_LUMEN_RADIANCE_CACHE_SORT_TRACE_TILES.wrapper_rva);
     assert!(cvar_rvas::STREAMING_HIDDEN_PRIM_SCALE == s::R_STREAMING_HIDDEN_PRIMITIVE_SCALE.wrapper_rva);
     assert!(cvar_rvas::STREAMING_LIMIT_TO_VRAM == s::R_STREAMING_LIMIT_POOL_SIZE_TO_VRAM.wrapper_rva);
     assert!(cvar_rvas::D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET == s::D3D12_ADJUST_TEXTURE_POOL_SIZE_BASED_ON_BUDGET.wrapper_rva);
     assert!(cvar_rvas::IO_DISPATCHER_CACHE_MB == s::S_IO_DISPATCHER_CACHE_SIZE_MB.wrapper_rva);
     assert!(cvar_rvas::LUMEN_WAVE_OPS == s::R_LUMEN_WAVE_OPS.wrapper_rva);
-    assert!(cvar_rvas::WP_FORCE_SPATIAL_Z_CULL == s::WP_RUNTIME_FORCE_RUNTIME_SPATIAL_HASH_Z_CULLING.wrapper_rva);
     assert!(cvar_rvas::ANIM_URO_ENABLE == s::A_URO_ENABLE.wrapper_rva);
     assert!(cvar_rvas::ANIM_BUDGET_ENABLED == s::A_BUDGET_ENABLED.wrapper_rva);
     assert!(cvar_rvas::ANIM_BUDGET_ZERO_SIG_NON_RENDERED == s::A_BUDGET_COMPONENTS_WITH_ZERO_SIG_ARE_NON_RENDERED.wrapper_rva);
@@ -491,58 +477,19 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         value: CvarValue::Float(0.75),
         dlss_only: false,
     },
+    // Keep healthy 3200 MB texture streaming pool headroom for dense Tek bases & multi-biome sweeps.
+    // Removed quality/pool/biome-risk cuts (enforced permanently by `asatool lint cvar` `CVAR_QUALITY_OR_BIOME_CUT`):
+    // - `r.VT.PoolSizeScale=0.75` (stock=1.0; blurry landscape tiles on fast Wyvern/Tek-suit flight)
+    // - `r.Nanite.Streaming.StreamingPoolSize=256` & `CoarseStreamingMeshMemoryPoolSizeInMB=64` (stock=512/220; coarse-mesh pop in dense bases/Aberration/Gen2)
+    // - `r.RenderTargetPoolMin=200` (binary stock=400 MB; transient RT reallocation churn)
+    // - `r.AOGlobalDistanceField.NumClipmaps=4` (Wildcard=5; halves distant GlobalSDF GI range in open/skybox/space)
+    // - `wp.Runtime.ForceRuntimeSpatialHashZCulling=1` (stock=-1; vertical Z-culling breaks caves, deep ocean, and Gen2 Space strata)
     VerifiedClientCvar {
         domain: DomainTag::Data,
         name: "r.Streaming.PoolSize",
         wrapper_rva: cvar_rvas::STREAMING_POOL_SIZE,
         ctor_rva: 0x0115_5EE0,
-        value: CvarValue::Int(2100),
-        dlss_only: false,
-    },
-    // Wave 8 VRAM: Scale VT physical pools at boot (avoids mid-frame rebuild stall; trims Wildcard's 1.50x inflation).
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.VT.PoolSizeScale",
-        wrapper_rva: cvar_rvas::VT_POOL_SIZE_SCALE,
-        ctor_rva: 0x0115_D870,
-        value: CvarValue::Float(0.75),
-        dlss_only: false,
-    },
-    // Wave 8 VRAM + GPU: Trim Nanite streaming pool from Wildcard's 512 MB -> 256 MB (live RTX 3070 probe:
-    // -256 MB VRAM + -0.64 ms GPU, zero pop-in!) and coarse Nanite mesh pool 220 -> 64 MB at boot.
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.Nanite.Streaming.StreamingPoolSize",
-        wrapper_rva: cvar_rvas::NANITE_STREAMING_POOL_SIZE,
-        ctor_rva: 0x0113_FA50,
-        value: CvarValue::Int(256),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB",
-        wrapper_rva: cvar_rvas::NANITE_COARSE_STREAMING_POOL_MB,
-        ctor_rva: 0x0113_E990,
-        value: CvarValue::Int(64),
-        dlss_only: false,
-    },
-    // Wave 8 VRAM: Restore UE 5.8.3 stock `r.RenderTargetPoolMin=200` (binary help: "Default is 200 MB";
-    // Wildcard inflated to 400 MB, pinning ~200 MB of idle boot-time transient RenderTargets).
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "r.RenderTargetPoolMin",
-        wrapper_rva: cvar_rvas::RENDER_TARGET_POOL_MIN,
-        ctor_rva: 0x0102_0600,
-        value: CvarValue::Int(200),
-        dlss_only: false,
-    },
-    // Wave 8 VRAM: Restore UE 5.8.3 stock 4 GlobalSDF clipmaps (Wildcard inflated to 5 -> +25% 3D volume VRAM).
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.AOGlobalDistanceField.NumClipmaps",
-        wrapper_rva: cvar_rvas::GLOBAL_SDF_NUM_CLIPMAPS,
-        ctor_rva: 0x0119_55E0,
-        value: CvarValue::Int(4),
+        value: CvarValue::Int(3200),
         dlss_only: false,
     },
     // Removed `r.Streaming.FramesForFullUpdate=1` (stock=5) and fixed `r.Streaming.LimitPoolSizeToVRAM` to 0 (stock=0):
@@ -578,14 +525,6 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         wrapper_rva: cvar_rvas::IO_DISPATCHER_CACHE_MB,
         ctor_rva: 0x0101_BC50,
         value: CvarValue::Int(64),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Data,
-        name: "wp.Runtime.ForceRuntimeSpatialHashZCulling",
-        wrapper_rva: cvar_rvas::WP_FORCE_SPATIAL_Z_CULL,
-        ctor_rva: 0x0116_4FA0,
-        value: CvarValue::Int(1),
         dlss_only: false,
     },
     // Domain 3: COMPUTATIONS (Lumen SurfaceCache, VSM invalidation, Niagara visibility)
@@ -740,29 +679,11 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         dlss_only: false,
     },
     VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias",
-        wrapper_rva: cvar_rvas::VSM_WPO_DISABLE_LOD_BIAS,
-        ctor_rva: 0x011F_65E0,
-        value: CvarValue::Int(0),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
         domain: DomainTag::Graphics,
         name: "r.Shadow.Virtual.UseReceiverMaskLocal",
         wrapper_rva: cvar_rvas::VSM_RECEIVER_MASK_LOCAL,
         ctor_rva: 0x011F_4240,
         value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    // Wave 8 GPU: VSM directional SMRT ray count 8 -> 4 (4 rays x 4 samples = 16 shadow samples/px;
-    // live RTX 3070 probe: -0.20 ms GPU, keeps full soft VSM shadows 100% ON).
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.Shadow.Virtual.SMRT.RayCountDirectional",
-        wrapper_rva: cvar_rvas::VSM_SMRT_RAY_COUNT_DIRECTIONAL,
-        ctor_rva: 0x011F_4000,
-        value: CvarValue::Int(4),
         dlss_only: false,
     },
     VerifiedClientCvar {
@@ -773,60 +694,20 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         value: CvarValue::Int(1),
         dlss_only: false,
     },
-    // Wave 6+7 Zero-Downgrade GPU & VRAM Cuts (measured live on RTX 3070 via ASA_GPU_PASS_PROBE, gated by `ASA_GPU_OPTS=1`):
-    // - `r.VolumetricCloud.StepSizeOnZeroConservativeDensity=4`: skips 4x faster strictly in zero-density empty air
-    //   (`-1.94 ms` GPU measured on RTX 3070; keeps `Mode=1` & `EmptySpaceSkipping=0`, zero blocky artifacts!).
-    // - `r.VolumetricCloud.ViewRaySampleMaxCount=128.0`: trims Wildcard's 192 cap to 128 (`-1.01 ms` GPU, `-31 MB` VRAM).
-    // - `r.Bloom.AsyncCompute=1`: restores UE5 stock async-compute FFT bloom (Wildcard forced `0`).
-    // - `r.LumenScene.SurfaceCache.AtlasSize=2048`: cuts Lumen atlas VRAM (`-215..336 MB` measured, 0 GPU regression).
-    // - `r.LumenScene.GlobalSDF.Resolution=128`: restores UE5 stock `128` from Wildcard's `200` (`-100 MB` VRAM, `-0.13 ms` GPU).
-    // - `r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages=64`: reclaims stale Lumen surface cache pages 4x faster.
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricCloud.StepSizeOnZeroConservativeDensity",
-        wrapper_rva: cvar_rvas::CLOUD_STEP_SIZE_ZERO_DENSITY,
-        ctor_rva: 0x011F_74E0,
-        value: CvarValue::Int(4),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Graphics,
-        name: "r.VolumetricCloud.ViewRaySampleMaxCount",
-        wrapper_rva: cvar_rvas::CLOUD_VIEW_RAY_SAMPLE_MAX,
-        ctor_rva: 0x011F_7420,
-        value: CvarValue::Float(128.0),
-        dlss_only: false,
-    },
+    // Pure async-compute scheduling win (restores UE5 stock async-compute FFT bloom; Wildcard forced 0).
+    // Removed quality/sampling/atlas cuts (enforced permanently by `asatool lint cvar` `CVAR_QUALITY_OR_BIOME_CUT`):
+    // - `r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias=0` (binary stock=3; breaks low-angle dusk/redwood shadows)
+    // - `r.Shadow.Virtual.SMRT.RayCountDirectional=4` (binary stock=7; noisy/banded penumbras in redwoods/dusk/space)
+    // - `r.VolumetricCloud.StepSizeOnZeroConservativeDensity=4` & `ViewRaySampleMaxCount=128` (binary stock=1/768; slices/bands clouds during flight or from space)
+    // - `r.LumenScene.SurfaceCache.AtlasSize=2048` (binary stock=4096; black GI bounce in dense Tek bases & Aberration caves)
+    // - `r.LumenScene.GlobalSDF.Resolution=128` (binary `.data` stock=252; GI light leaks in caves & Tek bases)
+    // - `r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages=64` (binary `.data` stock=256; 4x faster GI eviction/flashing on camera turns)
     VerifiedClientCvar {
         domain: DomainTag::Graphics,
         name: "r.Bloom.AsyncCompute",
         wrapper_rva: cvar_rvas::BLOOM_ASYNC_COMPUTE,
         ctor_rva: 0x011C_EA10,
         value: CvarValue::Int(1),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.LumenScene.SurfaceCache.AtlasSize",
-        wrapper_rva: cvar_rvas::LUMEN_SURFACE_CACHE_ATLAS_SIZE,
-        ctor_rva: 0x011B_2E20,
-        value: CvarValue::Int(2048),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.LumenScene.GlobalSDF.Resolution",
-        wrapper_rva: cvar_rvas::LUMEN_GLOBAL_SDF_RESOLUTION,
-        ctor_rva: 0x011B_2A20,
-        value: CvarValue::Int(128),
-        dlss_only: false,
-    },
-    VerifiedClientCvar {
-        domain: DomainTag::Computations,
-        name: "r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages",
-        wrapper_rva: cvar_rvas::LUMEN_UNUSED_PAGES_FRAMES,
-        ctor_rva: 0x011B_5640,
-        value: CvarValue::Int(64),
         dlss_only: false,
     },
     // Domain 5: ANIMATIONS (UE 5.8.3 Animation Budget Allocator + 0-frame wake)
@@ -1931,21 +1812,9 @@ mod win_hooks {
                     && matches!(
                         spec.wrapper_rva,
                         cvar_rvas::VSM_FORCE_INVALIDATE_DIRECTIONAL
-                            | cvar_rvas::VSM_WPO_DISABLE_LOD_BIAS
                             | cvar_rvas::VSM_RECEIVER_MASK_LOCAL
                             | cvar_rvas::LUMEN_RADIANCE_CACHE_SORT_TILES
-                            | cvar_rvas::CLOUD_STEP_SIZE_ZERO_DENSITY
-                            | cvar_rvas::CLOUD_VIEW_RAY_SAMPLE_MAX
                             | cvar_rvas::BLOOM_ASYNC_COMPUTE
-                            | cvar_rvas::LUMEN_SURFACE_CACHE_ATLAS_SIZE
-                            | cvar_rvas::LUMEN_GLOBAL_SDF_RESOLUTION
-                            | cvar_rvas::LUMEN_UNUSED_PAGES_FRAMES
-                            | cvar_rvas::VT_POOL_SIZE_SCALE
-                            | cvar_rvas::NANITE_STREAMING_POOL_SIZE
-                            | cvar_rvas::NANITE_COARSE_STREAMING_POOL_MB
-                            | cvar_rvas::RENDER_TARGET_POOL_MIN
-                            | cvar_rvas::GLOBAL_SDF_NUM_CLIPMAPS
-                            | cvar_rvas::VSM_SMRT_RAY_COUNT_DIRECTIONAL
                     )
                 {
                     continue;
@@ -3312,7 +3181,7 @@ mod tests {
         assert!(validate_client_cvar_table().is_ok());
         assert!(CLIENT_CVAR_TABLE.len() >= 30);
 
-        // Explicitly prove removed visual-bug / experimental / stock-default CVars stay OUT of CLIENT_CVAR_TABLE.
+        // Explicitly prove removed visual-bug / experimental / quality-cut / biome-risk CVars stay OUT of CLIENT_CVAR_TABLE.
         let banned = [
             "r.EarlyZPassMovable",
             "r.VolumetricCloud.EmptySpaceSkipping",
@@ -3321,6 +3190,19 @@ mod tests {
             "fx.Niagara.Scalability.VisibilityCulling",
             "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
             "r.Shadow.Virtual.Clipmap.WPODisableDistance",
+            "r.LumenScene.SurfaceCache.AtlasSize",
+            "r.Shadow.Virtual.SMRT.RayCountDirectional",
+            "r.VolumetricCloud.ViewRaySampleMaxCount",
+            "r.VolumetricCloud.StepSizeOnZeroConservativeDensity",
+            "r.VT.PoolSizeScale",
+            "r.Nanite.Streaming.StreamingPoolSize",
+            "r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB",
+            "wp.Runtime.ForceRuntimeSpatialHashZCulling",
+            "r.RenderTargetPoolMin",
+            "r.LumenScene.GlobalSDF.Resolution",
+            "r.AOGlobalDistanceField.NumClipmaps",
+            "r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages",
+            "r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias",
         ];
 
         let mut names = HashSet::new();
@@ -3686,8 +3568,8 @@ mod tests {
             "DropMips must stay at stock 0 (never evict cached/hidden mips)"
         );
         match find("r.Streaming.PoolSize").map(|c| c.value) {
-            Some(CvarValue::Int(mb)) if mb >= 2048 => {}
-            other => panic!("r.Streaming.PoolSize must be >= 2048 MB, got {other:?}"),
+            Some(CvarValue::Int(mb)) if mb >= 2600 => {}
+            other => panic!("r.Streaming.PoolSize must be >= 2600 MB, got {other:?}"),
         }
     }
 
@@ -3713,8 +3595,8 @@ mod tests {
             }
         }
         assert!(
-            matched >= 38,
-            "expected >= 38 table CVars verified against asa-sdk, got {matched}"
+            matched >= 32,
+            "expected >= 32 table CVars verified against asa-sdk, got {matched}"
         );
     }
 }
