@@ -658,6 +658,7 @@ mod tests {
             live_dlss_support_enum: 0,
             live_dlss_mode_enum: 3,
             grhi_vendor_id: 0x10DE,
+            d3d12_enhanced_barriers: 1,
             ngx_proton_flag: 0,
             dlss_d3d12_setting: 1,
             ngx_init_calls: 1,

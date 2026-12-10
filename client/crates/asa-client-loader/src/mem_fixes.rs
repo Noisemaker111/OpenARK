@@ -27,6 +27,7 @@ pub struct ClientBytePatch {
     pub est_saved_mb: f32,
     pub dlss_only: bool,
     pub shader_preload_only: bool,
+    pub enhanced_barriers_only: bool,
 }
 
 /// 1. `FWindowsPlatformMemory::SetupMemoryPools` (`BackupOOMMemoryPool` `64 MB -> 1 MB`, `-63 MB` Private).
@@ -38,6 +39,7 @@ pub const PATCH_BACKUP_OOM_POOL: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 63.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 2a. `TCachedOSPageAllocator` site 1 (`64 MB -> 8 MB` ceiling).
@@ -49,6 +51,7 @@ pub const PATCH_CACHED_OS_PAGE_1: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 28.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 2b. `TCachedOSPageAllocator` site 2 (`64 MB -> 8 MB` ceiling).
@@ -60,6 +63,7 @@ pub const PATCH_CACHED_OS_PAGE_2: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 28.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 3a. `LowLevelTasks::FScheduler` standby worker scale `.data` float (`2.0f -> 1.0f`).
@@ -71,6 +75,7 @@ pub const PATCH_LOWLEVEL_TASKS_SCALE: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 10.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 3b. `LowLevelTasks::FScheduler::StartWorkers` NOP `addss xmm4, xmm4` (removes 2× standby multiplier).
@@ -82,6 +87,7 @@ pub const PATCH_LOWLEVEL_TASKS_DOUBLE: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 10.7,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 4. `NNERuntimeORT` startup skip (dead ONNX/DirectML/WARP/D3D11 DLL chain never used by gameplay).
@@ -93,6 +99,7 @@ pub const PATCH_SKIP_NNE_RUNTIME_ORT: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 42.3,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 5a. `FFFXBackendModule::StartupModule` skip preloading unused AMD FidelityFX upscaler DLL on NVIDIA RTX.
@@ -104,6 +111,7 @@ pub const PATCH_SKIP_AMD_FFX_UPSCALER: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 27.4,
     dlss_only: true,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 5b. `FFFXBackendModule::StartupModule` skip preloading unused AMD FidelityFX framegen DLL on NVIDIA RTX.
@@ -115,6 +123,7 @@ pub const PATCH_SKIP_AMD_FFX_FRAMEGEN: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 38.2,
     dlss_only: true,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 6. `r.ShaderCodeLibrary.PreloadShaderMaps` `.data` default (`1 -> 0`, on-demand shadermaps).
@@ -126,6 +135,7 @@ pub const PATCH_SHADER_PRELOAD_OFF: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 600.0,
     dlss_only: false,
     shader_preload_only: true,
+    enhanced_barriers_only: false,
 };
 
 /// 7. `r.DiscardUnusedQuality` ctor default (`0 -> 1`).
@@ -137,6 +147,7 @@ pub const PATCH_DISCARD_UNUSED_QUALITY: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 300.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 8a. `RHI.TransientAllocator.MinimumHeapSize` `.data` default (`128 MB -> 32 MB`).
@@ -148,6 +159,7 @@ pub const PATCH_RHI_TRANSIENT_MIN_HEAP: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 192.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 8b. `RHI.TransientAllocator.GarbageCollectLatency` `.data` default (`16 -> 4` frames).
@@ -159,6 +171,7 @@ pub const PATCH_RHI_TRANSIENT_GC_LATENCY: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 64.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 9a. `d3d12.UploadHeap.BigBlock.PoolSize` `.data` default (`32 MB -> 8 MB`).
@@ -170,6 +183,7 @@ pub const PATCH_D3D12_UPLOAD_BIG_POOL: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 48.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 9b. `d3d12.UploadHeap.SmallBlock.PoolSize` `.data` default (`4 MB -> 2 MB`).
@@ -181,6 +195,7 @@ pub const PATCH_D3D12_UPLOAD_SMALL_POOL: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 8.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 9c. `d3d12.FastAllocator.MinPagesToRetain` `.data` default (`5 -> 1`).
@@ -192,6 +207,50 @@ pub const PATCH_D3D12_FASTALLOC_MIN_PAGES: ClientBytePatch = ClientBytePatch {
     est_saved_mb: 16.0,
     dlss_only: false,
     shader_preload_only: false,
+    enhanced_barriers_only: false,
+};
+
+/// 10a. Wave 9 Tier 0: `r.D3D12.PreferredBarrierImplementation` `.data` default (`1` Legacy -> `0` Auto/Enhanced Barriers).
+///      Binary proof at `0x0493383E..0x049339CB` (`D3D12Adapter.cpp`): `0` checks `OPTIONS12.EnhancedBarriersSupported`
+///      and selects `FD3D12EnhancedBarrierImplementation` (`vtable 0x0B874C90`) when supported by GPU/Agility SDK,
+///      cleanly falling back to Legacy (`0x0B874BF8`) otherwise. Zero visual change; splits layout/sync barriers cleanly.
+pub const PATCH_D3D12_ENHANCED_BARRIERS: ClientBytePatch = ClientBytePatch {
+    name: "D3D12_PreferredBarrierImplementation_Legacy_to_AutoEnhanced",
+    rva: 0x0D9F_AF94,
+    expected: &[0x01, 0x00, 0x00, 0x00],
+    replacement: &[0x00, 0x00, 0x00, 0x00],
+    est_saved_mb: 0.0,
+    dlss_only: false,
+    shader_preload_only: false,
+    enhanced_barriers_only: true,
+};
+
+/// 10b. Wave 9 Tier 0: `D3D12.Bindless.GarbageCollectLatency` `.data` default (`600 -> 60` update cycles).
+///      Binary proof at `0x01224390`: stock hoards freed bindless descriptor heaps for 600 cycles (~10-12 s);
+///      reclaiming after 60 cycles (~1 s, 20x safer than 3-frame GPU in-flight queue) trims non-streaming VRAM retention.
+pub const PATCH_D3D12_BINDLESS_GC_LATENCY: ClientBytePatch = ClientBytePatch {
+    name: "D3D12_Bindless_GCLatency_600_to_60",
+    rva: 0x0D9F_AF30,
+    expected: &[0x58, 0x02, 0x00, 0x00],
+    replacement: &[0x3C, 0x00, 0x00, 0x00],
+    est_saved_mb: 24.0,
+    dlss_only: false,
+    shader_preload_only: false,
+    enhanced_barriers_only: false,
+};
+
+/// 10c. Wave 9 Tier 0: `d3d12.ReservedResourceHeapSizeMB` ctor default (`16 MB -> 4 MB`).
+///      Binary proof at `0x01224F1B`: reduces D3D12 reserved-resource backing heap slab granularity from 16 MB to 4 MB,
+///      eliminating up to 12 MB rounding tail waste per backing heap without capping any texture/Nanite/VT pool.
+pub const PATCH_D3D12_RESERVED_HEAP_SIZE: ClientBytePatch = ClientBytePatch {
+    name: "D3D12_ReservedResourceHeapSizeMB_16_to_4",
+    rva: 0x0122_4F1B,
+    expected: &[0xC7, 0x44, 0x24, 0x40, 0x10, 0x00, 0x00, 0x00],
+    replacement: &[0xC7, 0x44, 0x24, 0x40, 0x04, 0x00, 0x00, 0x00],
+    est_saved_mb: 32.0,
+    dlss_only: false,
+    shader_preload_only: false,
+    enhanced_barriers_only: false,
 };
 
 pub const ALL_CLIENT_BYTE_PATCHES: &[ClientBytePatch] = &[
@@ -210,6 +269,9 @@ pub const ALL_CLIENT_BYTE_PATCHES: &[ClientBytePatch] = &[
     PATCH_D3D12_UPLOAD_BIG_POOL,
     PATCH_D3D12_UPLOAD_SMALL_POOL,
     PATCH_D3D12_FASTALLOC_MIN_PAGES,
+    PATCH_D3D12_ENHANCED_BARRIERS,
+    PATCH_D3D12_BINDLESS_GC_LATENCY,
+    PATCH_D3D12_RESERVED_HEAP_SIZE,
 ];
 
 /// Pure env config for pre-boot client memory fixes (matches `asa-client-prof` gating 1:1).
@@ -218,6 +280,7 @@ pub struct MemFixConfig {
     pub enabled: bool,
     pub skip_amd_ffx: bool,
     pub disable_shader_preload: bool,
+    pub enhanced_barriers: bool,
 }
 
 impl MemFixConfig {
@@ -234,10 +297,13 @@ impl MemFixConfig {
         let dlss_on = hooks_on && parse_bool("ASA_CLIENT_DLSS", true);
         let skip_amd_ffx = mem_on && dlss_on && parse_bool("ASA_SKIP_AMD_FFX", true);
         let disable_shader_preload = mem_on && !parse_bool("ASA_SHADER_PRELOAD", false);
+        // Measured Wave 9 RTX 3070: Enhanced Barriers (`0`/`2`) regressed GPU +4-9 ms & exploded RDG sync/clouds; opt-in only.
+        let enhanced_barriers = mem_on && parse_bool("ASA_D3D12_ENHANCED_BARRIERS", false);
         Self {
             enabled: mem_on,
             skip_amd_ffx,
             disable_shader_preload,
+            enhanced_barriers,
         }
     }
 
@@ -336,6 +402,9 @@ pub fn ensure_installed_in_dllmain() -> u32 {
         if spec.shader_preload_only && !cfg.disable_shader_preload {
             continue;
         }
+        if spec.enhanced_barriers_only && !cfg.enhanced_barriers {
+            continue;
+        }
         if unsafe { apply_byte_patch(base, spec) } {
             applied += 1;
         }
@@ -369,8 +438,8 @@ mod tests {
     }
 
     #[test]
-    fn mem_fix_table_has_exact_15_well_formed_patches() {
-        assert_eq!(ALL_CLIENT_BYTE_PATCHES.len(), 15);
+    fn mem_fix_table_has_exact_18_well_formed_patches() {
+        assert_eq!(ALL_CLIENT_BYTE_PATCHES.len(), 18);
         for p in ALL_CLIENT_BYTE_PATCHES {
             assert!(!p.expected.is_empty(), "{} empty", p.name);
             assert_eq!(
@@ -389,11 +458,19 @@ mod tests {
         assert!(!off.enabled);
         assert!(!off.skip_amd_ffx);
         assert!(!off.disable_shader_preload);
+        assert!(!off.enhanced_barriers);
 
         let def = MemFixConfig::from_env_fn(|_| None);
         assert!(def.enabled);
         assert!(def.skip_amd_ffx);
         assert!(def.disable_shader_preload);
+        assert!(!def.enhanced_barriers);
+
+        let opt_eb = MemFixConfig::from_env_fn(|k| {
+            (k == "ASA_D3D12_ENHANCED_BARRIERS").then(|| "1".into())
+        });
+        assert!(opt_eb.enabled);
+        assert!(opt_eb.enhanced_barriers);
 
         let keep_preload =
             MemFixConfig::from_env_fn(|k| (k == "ASA_SHADER_PRELOAD").then(|| "1".into()));
@@ -407,7 +484,7 @@ mod tests {
     }
 
     #[test]
-    fn verify_all_15_mem_fix_targets_against_local_ark_ascended_exe() {
+    fn verify_all_18_mem_fix_targets_against_local_ark_ascended_exe() {
         let path = Path::new(STEAM_CLIENT_EXE);
         if !path.exists() {
             return;
@@ -433,6 +510,6 @@ mod tests {
             );
             verified += 1;
         }
-        assert_eq!(verified, 15, "all 15 pre-boot PE byte patches must verify");
+        assert_eq!(verified, 18, "all 18 pre-boot PE byte patches must verify");
     }
 }

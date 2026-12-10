@@ -24,6 +24,7 @@ const BUN_TEST_CANDIDATES = [
 // Run FFI, live HTTP server, and headless-Chrome CDP WebSocket tests in their own Bun process
 // so Bun 1.4.3 Windows post-FFI/socket GC finalizers cannot segfault subsequent test files.
 const BUN_ISOLATED_TEST_CANDIDATES = [
+  "lib/hidden-launch.test.ts",
   "tools/issues.test.ts",
   "tools/install-thin.test.ts",
   "client-seed/on-demand-cdn.test.ts",

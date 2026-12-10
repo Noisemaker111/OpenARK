@@ -92,12 +92,13 @@ pub mod ids {
     pub const HOOK_DLSS_QUALITY_LOCK: &str = "hook.dlss_quality_lock";
     pub const HOOK_FSR_FRAME_GEN: &str = "hook.fsr_frame_gen";
     pub const BOOT_MEM_FIXES: &str = "boot.mem_fixes";
+    pub const BOOT_D3D12_TIER0: &str = "boot.d3d12_tier0";
     pub const BOOT_VIRTUAL_UCAS: &str = "boot.virtual_ucas";
     pub const HOOK_LOCAL_MP_COMPAT: &str = "hook.local_mp_compat";
 }
 
 /// Process-wide hierarchical optimization registry covering every client hook and CVar group.
-pub static OPT_REGISTRY: [OptDescriptor; 17] = [
+pub static OPT_REGISTRY: [OptDescriptor; 18] = [
     OptDescriptor::new(
         ids::HOOKS_ROOT,
         OptTier::Tier0,
@@ -215,6 +216,14 @@ pub static OPT_REGISTRY: [OptDescriptor; 17] = [
         OptTier::Tier0,
         ReloadScope::BootOnly,
         &["memory", "boot"],
+        &[],
+        true,
+    ),
+    OptDescriptor::new(
+        ids::BOOT_D3D12_TIER0,
+        OptTier::Tier0,
+        ReloadScope::BootOnly,
+        &["graphics", "d3d12", "vram"],
         &[],
         true,
     ),
