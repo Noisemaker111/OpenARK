@@ -1,15 +1,8 @@
-# Standalone Cargo workspace for the unified drop-in embedded Rust 3D renderer host.
-# Isolated via `[workspace]` so builds/tests never contend with root Cargo.toml or sibling tracks.
-
-[workspace]
-resolver = "2"
-members = ["."]
-
 [package]
 name = "ark-renderer-host"
 version = "0.1.0"
 edition = "2021"
-description = "Unified drop-in embedded Rust 3D renderer host (cdylib + Rust API) fusing ark-vk-renderer, ark-ue-bridge, ark-subsystems, and ark-simd for ASA (VERSION.dll) and ASE (d3d11.dll)"
+description = "Unified drop-in embedded Rust 3D renderer host (cdylib + Rust API) fusing ark-vk-renderer, ark-ue-bridge, ark-subsystems, ark-material-bridge, and ark-simd for ASA (VERSION.dll) and ASE (d3d11.dll)"
 publish = false
 
 [lib]
@@ -18,6 +11,7 @@ path = "src/lib.rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+ark-material-bridge = { path = "../ark-material-bridge" }
 ark-vk-renderer = { path = "../ark-vk-renderer" }
 ark-swapchain-interop = { path = "../ark-swapchain-interop" }
 ark-ue-bridge = { path = "../ark-ue-bridge" }
@@ -26,15 +20,3 @@ ark-simd = { path = "../ark-simd" }
 bytemuck = { version = "1.25.2", features = ["derive"] }
 png = "0.18.1"
 rayon = "1.12.0"
-
-[profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
-
-[profile.fast]
-inherits = "release"
-opt-level = 2
-lto = false
-codegen-units = 16
-incremental = true

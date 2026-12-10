@@ -28,9 +28,14 @@ struct Light {
 @group(0) @binding(2) var shadow_map: texture_depth_2d;
 @group(0) @binding(3) var shadow_sampler: sampler_comparison;
 @group(0) @binding(4) var shadow_map_near: texture_depth_2d;
+@group(0) @binding(5) var<storage, read> materials: array<UniversalMaterialGpu>;
 
 @group(1) @binding(0) var albedo_tex: texture_2d<f32>;
 @group(1) @binding(1) var linear_sampler: sampler;
+@group(1) @binding(2) var normal_tex: texture_2d<f32>;
+@group(1) @binding(3) var orm_tex: texture_2d<f32>;
+@group(1) @binding(4) var emissive_tex: texture_2d<f32>;
+@group(1) @binding(5) var<uniform> draw_material: vec4<u32>;
 
 struct BoneMat {
     row0: vec4f,
@@ -266,10 +271,6 @@ fn geometry_smith(n_dot_v: f32, n_dot_l: f32, roughness: f32) -> f32 {
     return (n_dot_v / (n_dot_v * (1.0 - k) + k)) * (n_dot_l / (n_dot_l * (1.0 - k) + k));
 }
 
-fn fresnel_schlick(cos_theta: f32, f0: vec3f) -> vec3f {
-    return f0 + (vec3f(1.0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
-}
-
 fn fresnel_schlick_roughness(cos_theta: f32, f0: vec3f, roughness: f32) -> vec3f {
     return f0 + (max(vec3f(1.0 - roughness), f0) - f0) * pow(clamp(1.0 - cos_theta, 0.0, 1.0), 5.0);
 }
@@ -424,9 +425,35 @@ fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic:
     return kd * albedo * diff_irrad + spec_env;
 }
 
-// --- Pass 2A: Textured Static / ISM / Skeletal PBR ---
-@vertex fn vs_main(v: MeshVertIn) -> MeshVertOut {
+// --- Pass 2A: Textured Static / ISM / Skeletal PBR (+ Terrain Vertex Shader) ---
+@vertex fn vs_terrain(v: MeshVertIn) -> MeshVertOut {
     let world = mul_3x4_pos(v.row0, v.row1, v.row2, v.pos);
+    let wn = mul_3x4_dir(v.row0, v.row1, v.row2, v.normal);
+    let n_len = length(wn);
+    var out: MeshVertOut;
+    out.clip = frame.view_proj * vec4f(world, 1.0);
+    out.world = world;
+    out.normal = select(vec3f(0.0, 0.0, 1.0), wn / n_len, n_len > 1e-5);
+    out.uv = v.uv;
+    out.tint = v.tint;
+    out.mat_params = v.mat_params;
+    return out;
+}
+
+@vertex fn vs_main(v: MeshVertIn) -> MeshVertOut {
+    var world = mul_3x4_pos(v.row0, v.row1, v.row2, v.pos);
+    if (draw_material.x != 0u && (draw_material.y & MAT_FLAG_WIND_WPO) != 0u) {
+        let mat = materials[draw_material.x];
+        let height_w = clamp(max(v.pos.z, 0.0) * 0.0025, 0.0, 1.0);
+        let wpo_m = eval_wind_wpo(
+            world * 0.01,
+            height_w,
+            clamp(mat.detail_triplanar_wind.w, 0.0, 0.35),
+            frame.sky_zenith_time.w,
+            vec2<f32>(0.82, 0.57),
+        );
+        world += wpo_m * 100.0;
+    }
     let wn = mul_3x4_dir(v.row0, v.row1, v.row2, v.normal);
     let n_len = length(wn);
     var out: MeshVertOut;
@@ -441,7 +468,19 @@ fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic:
 
 @vertex fn vs_skinned_main(v: SkinnedVertIn) -> MeshVertOut {
     let skinned = eval_skin_pos_nrm(v);
-    let world = mul_3x4_pos(v.row0, v.row1, v.row2, skinned[0]);
+    var world = mul_3x4_pos(v.row0, v.row1, v.row2, skinned[0]);
+    if (draw_material.x != 0u && (draw_material.y & MAT_FLAG_WIND_WPO) != 0u) {
+        let mat = materials[draw_material.x];
+        let height_w = clamp(max(skinned[0].z, 0.0) * 0.0025, 0.0, 1.0);
+        let wpo_m = eval_wind_wpo(
+            world * 0.01,
+            height_w,
+            clamp(mat.detail_triplanar_wind.w, 0.0, 0.35),
+            frame.sky_zenith_time.w,
+            vec2<f32>(0.82, 0.57),
+        );
+        world += wpo_m * 100.0;
+    }
     let wn = mul_3x4_dir(v.row0, v.row1, v.row2, skinned[1]);
     let n_len = length(wn);
     var out: MeshVertOut;
@@ -471,6 +510,161 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
 }
 
 @fragment fn fs_main(in: MeshVertOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4f {
+    // --- Track 6 Universal Black-Box Material Bridge PBR Path (uniform branch on draw_material.x) ---
+    if (draw_material.x != 0u) {
+        let mat = materials[draw_material.x];
+        let uflags = draw_material.y;
+        let v = normalize(-in.world);
+
+        var n_geom = normalize(in.normal);
+        let two_sided_u = (uflags & (MAT_FLAG_TWO_SIDED | MAT_FLAG_TWO_SIDED_FOLIAGE)) != 0u;
+        if (two_sided_u && dot(n_geom, v) < 0.0) {
+            n_geom = -n_geom;
+        } else if (!front_facing && !two_sided_u) {
+            n_geom = -n_geom;
+        }
+
+        let uv_scale = max(mat.coat_wetness_uv.w, 1e-3);
+        let scaled_uv = in.uv * uv_scale;
+
+        var albedo_sample: vec4<f32>;
+        var orm_sample: vec4<f32>;
+        var emissive_sample: vec4<f32>;
+        var world_normal = n_geom;
+
+        if ((uflags & MAT_FLAG_TRIPLANAR_WORLD_ALIGNED) != 0u) {
+            let p_m = in.world * 0.01;
+            let tri_scale = max(mat.detail_triplanar_wind.z, 1e-3);
+            albedo_sample = sample_triplanar_rgba(albedo_tex, linear_sampler, p_m, n_geom, tri_scale);
+            orm_sample = sample_triplanar_rgba(orm_tex, linear_sampler, p_m, n_geom, tri_scale);
+            emissive_sample = sample_triplanar_rgba(emissive_tex, linear_sampler, p_m, n_geom, tri_scale);
+            if ((uflags & MAT_FLAG_HAS_NORMAL_TEX) != 0u) {
+                world_normal = sample_triplanar_normal_world(
+                    normal_tex,
+                    linear_sampler,
+                    p_m,
+                    n_geom,
+                    tri_scale,
+                    (uflags & MAT_FLAG_NORMAL_IS_BC5) != 0u,
+                    mat.pbr_scalars.w,
+                );
+            }
+        } else {
+            albedo_sample = textureSample(albedo_tex, linear_sampler, scaled_uv);
+            let normal_sample = textureSample(normal_tex, linear_sampler, scaled_uv);
+            orm_sample = textureSample(orm_tex, linear_sampler, scaled_uv);
+            emissive_sample = textureSample(emissive_tex, linear_sampler, scaled_uv);
+            if ((uflags & MAT_FLAG_HAS_NORMAL_TEX) != 0u) {
+                let ts_n = decode_tangent_normal(
+                    normal_sample,
+                    (uflags & MAT_FLAG_NORMAL_IS_BC5) != 0u,
+                    mat.pbr_scalars.w,
+                );
+                // Explicit vertex tangents absent -> MikkTSpace screen-space cotangent frame via dpdx/dpdy.
+                world_normal = apply_tangent_normal(n_geom, vec4<f32>(0.0), in.world, scaled_uv, ts_n);
+            }
+        }
+
+        let surf = assemble_universal_surface(
+            mat,
+            albedo_sample,
+            orm_sample,
+            emissive_sample,
+            vec4<f32>(1.0),
+            vec4<f32>(albedo_sample.a),
+            world_normal,
+            in.clip.xy,
+        );
+        if (surf.should_discard) {
+            discard;
+        }
+
+        let sun_dir = normalize(frame.sun_dir_intensity.xyz);
+        let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
+        let sun_rad = sun_tint * (frame.sun_dir_intensity.w * 0.86);
+        let cam_dist = length(in.world);
+        let legacy_flags = u32(in.mat_params.w + 0.5);
+        let is_obelisk = (legacy_flags & 4u) != 0u;
+        let is_foliage_mat = (uflags & MAT_FLAG_TWO_SIDED_FOLIAGE) != 0u;
+        let is_1p_mesh = cam_dist < 130.0 && !is_obelisk;
+
+        var shade_n = surf.normal;
+        if (is_foliage_mat && cam_dist > 150.0) {
+            shade_n = normalize(mix(shade_n, vec3f(0.0, 0.0, 1.0), 0.35));
+        }
+        var surf_lit = surf;
+        surf_lit.normal = shade_n;
+
+        var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
+        if (is_1p_mesh) {
+            let rear_sun_block = smoothstep(0.15, 0.65, dot(v, sun_dir));
+            shadow *= mix(1.0, 0.08, rear_sun_block);
+        }
+        let eff_shadow = select(shadow, mix(0.28, 1.0, shadow), is_foliage_mat);
+
+        // Dynamic shoreline wetness when water plane is active.
+        var shore_wetness = 0.0;
+        if (frame.water_and_cam.y > 0.5) {
+            let h_above = in.world.z - frame.water_and_cam.x;
+            shore_wetness = smoothstep(-25.0, 8.0, h_above) * (1.0 - smoothstep(18.0, 48.0, h_above));
+        }
+
+        // Direct GGX + Clear-Coat + Two-Sided Foliage backlit SSS + Wetness + HDR Emissive + Unlit.
+        var color = eval_universal_pbr_lighting(
+            surf_lit,
+            uflags,
+            v,
+            sun_dir,
+            sun_rad * eff_shadow,
+            vec3<f32>(0.0),
+            shore_wetness,
+        );
+
+        if ((uflags & MAT_FLAG_UNLIT) == 0u) {
+            let wet = select(
+                0.0,
+                clamp(shore_wetness * surf_lit.wetness_response, 0.0, 1.0),
+                (uflags & MAT_FLAG_WETNESS_RESPONSE) != 0u,
+            );
+            let wet_albedo = mix(surf_lit.albedo, surf_lit.albedo * 0.58, wet * (1.0 - surf_lit.metallic));
+            let wet_rough = clamp(mix(surf_lit.roughness, 0.10, wet * 0.85), 0.04, 1.0);
+
+            // Dynamic local point/spot lights
+            let lcount = u32(frame.viewport_and_lights.y + 0.5);
+            for (var i = 0u; i < lcount; i++) {
+                let light = lights[i];
+                let radius = light.position_radius.w;
+                if (radius <= 0.0) {
+                    continue;
+                }
+                let to_l = light.position_radius.xyz - in.world;
+                let dist = length(to_l);
+                if (dist < radius && dist > 0.01) {
+                    let atten = pow(1.0 - dist / radius, 2.0);
+                    color += eval_pbr(
+                        wet_albedo,
+                        wet_rough,
+                        surf_lit.metallic,
+                        shade_n,
+                        v,
+                        to_l / dist,
+                        light.color.rgb * (light.direction_intensity.w * atten),
+                    );
+                }
+            }
+
+            color += eval_ibl_ambient(shade_n, v, wet_albedo, wet_rough, surf_lit.metallic) * surf_lit.ao;
+            if (is_obelisk && dot(surf_lit.emissive, vec3f(1.0)) < 1e-3) {
+                let core_band = smoothstep(0.62, 0.94, abs(sin(in.world.z * 0.00055))) * (1.0 - abs(shade_n.z));
+                color += vec3f(0.55, 0.14, 0.16) * core_band * 0.45;
+            }
+        }
+
+        color = apply_aerial_fog(color, in.world);
+        return vec4f(color, 1.0);
+    }
+
+    // --- Legacy v1 Snapshot / Unbridged Draw Path (draw_material.x == 0u; 100% v1 parity preserved) ---
     let tex = textureSample(albedo_tex, linear_sampler, in.uv);
     let flags = u32(in.mat_params.w + 0.5);
     let alpha_masked = (flags & 1u) != 0u;

@@ -145,6 +145,7 @@ fn format_to_u8(f: LiveTextureFormat) -> u8 {
         LiveTextureFormat::Bc3Srgb => 4,
         LiveTextureFormat::Bc7Srgb => 5,
         LiveTextureFormat::R8Unorm => 6,
+        LiveTextureFormat::Rgba8Unorm => 7,
     }
 }
 
@@ -157,6 +158,7 @@ fn u8_to_format(v: u8) -> Result<LiveTextureFormat, String> {
         4 => Ok(LiveTextureFormat::Bc3Srgb),
         5 => Ok(LiveTextureFormat::Bc7Srgb),
         6 => Ok(LiveTextureFormat::R8Unorm),
+        7 => Ok(LiveTextureFormat::Rgba8Unorm),
         other => Err(format!("unknown snapshot texture format tag {other}")),
     }
 }
