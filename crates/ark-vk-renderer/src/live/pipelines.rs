@@ -233,7 +233,7 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         }),
         post: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("post layout"),
-            bind_group_layouts: &[Some(&post_bgl)],
+            bind_group_layouts: &[Some(&post_bgl), Some(&water_depth_bgl), Some(&frame_bgl)],
             immediate_size: 0,
         }),
     };
@@ -579,8 +579,8 @@ pub(super) fn build_live_pipelines(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: hdr_format,
-                blend: Some(wgpu::BlendState::ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALPHA,
             })],
         }),
         primitive: Default::default(),
