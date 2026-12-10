@@ -4,8 +4,8 @@ use std::ffi::{CStr, c_void};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::{null, null_mut};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use ark_ue_bridge::hooks::{ENGINE_GET_CURRENT_PLAY_WORLD, RENDERER_BEGIN_VIEW_FAMILY};
@@ -24,6 +24,29 @@ use crate::opt_registry::{self, ids::RENDERER_3D};
 
 const RENDERER_FLAG: &str = "ASA_RUST_RENDERER";
 const GGAME_THREAD_ID: u64 = 0x0DEA_910C;
+// The hidden proof can retain native mesh arrays as UE serializes them. Each
+// edit supplies true to a verified bNeedsCPUAccess argument or its local.
+// Both inline and streamed static LODs have separate serialization paths.
+const RETAIN_MESH_CPU: &[(u32, &[u8], &[u8])] = &[
+    (
+        0x0364_331A,
+        &[0x45, 0x0F, 0xB6, 0xC6],
+        &[0x41, 0xB0, 0x01, 0x90],
+    ),
+    (
+        0x0364_3353,
+        &[0x45, 0x0F, 0xB6, 0xC6],
+        &[0x41, 0xB0, 0x01, 0x90],
+    ),
+    (0x0364_743F, &[0x33, 0xD2], &[0xB2, 0x01]),
+    (0x0364_766A, &[0x45, 0x33, 0xC0], &[0x41, 0xB0, 0x01]),
+    (0x0357_9CF1, &[0x45, 0x32, 0xED], &[0x41, 0xB5, 0x01]),
+    (
+        0x0357_9CFB,
+        &[0x44, 0x0F, 0xB6, 0xE8],
+        &[0x41, 0xB5, 0x01, 0x90],
+    ),
+];
 
 type Handle = *mut c_void;
 type Observe = unsafe extern "system" fn(*mut c_void);
@@ -91,7 +114,7 @@ struct RendererHost {
     destroy: Destroy,
 }
 
-// The state mutex serializes all host calls and the DLL owns no live GPU context in ingress mode.
+// Calls and destruction of this host handle are serialized by its mutex.
 unsafe impl Send for RendererHost {}
 
 impl RendererHost {
@@ -116,7 +139,7 @@ impl RendererHost {
         let destroy: Destroy = unsafe { std::mem::transmute(library.symbol(c"ark_host_destroy")?) };
         library.symbol(c"ark_host_get_telemetry")?;
 
-        let mut config = ArkHostConfigC::new(ASA_ENGINE_FLAVOR, 0, 0, false);
+        let mut config = ArkHostConfigC::new(ASA_ENGINE_FLAVOR, 1920, 1080, true);
         config.mode = HOST_LIVE_INGRESS;
         let mut handle = null_mut();
         let rc = unsafe { create(&config, &mut handle) };
@@ -143,10 +166,20 @@ impl Drop for RendererHost {
 struct Installed {
     base: u64,
     register: SetObserver,
-    host: RendererHost,
+    host: Arc<Mutex<RendererHost>>,
     scratch: LiveSceneScratch,
     last: Observation,
+    extraction: ExtractionWindow,
     host_enabled: bool,
+}
+
+#[derive(Default)]
+struct ExtractionWindow {
+    steady_frames: u32,
+    steady_sum_ms: f64,
+    steady_max_ms: f64,
+    discovery_frames: u32,
+    discovery_max_ms: f64,
 }
 
 #[derive(Default)]
@@ -206,6 +239,34 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
         .map(std::path::PathBuf::from)
         .unwrap_or_else(|| exe.with_file_name("ark_renderer_host.dll"));
     let renderer = RendererHost::open(&path)?;
+    if std::env::var_os("ASA_RENDERER_RETAIN_MESH_CPU").as_deref()
+        == Some(std::ffi::OsStr::new("1"))
+    {
+        for &(rva, expected, _) in RETAIN_MESH_CPU {
+            let mut bytes = [0; 4];
+            if !reader.read_bytes(base + u64::from(rva), &mut bytes[..expected.len()])
+                || &bytes[..expected.len()] != expected
+            {
+                return Err(format!("mesh CPU retention byte mismatch at {rva:#x}"));
+            }
+        }
+        for &(rva, expected, replacement) in RETAIN_MESH_CPU {
+            let rc = unsafe {
+                (host.patch_bytes_once)(
+                    (base + u64::from(rva)) as usize,
+                    expected.as_ptr(),
+                    expected.len(),
+                    replacement.as_ptr(),
+                    replacement.len(),
+                )
+            };
+            if rc != 0 {
+                return Err(format!(
+                    "mesh CPU retention patch at {rva:#x} returned {rc}"
+                ));
+            }
+        }
+    }
     let slot = base + u64::from(RENDERER_BEGIN_VIEW_FAMILY.vtable_entry_rva.unwrap());
     let original = base + u64::from(RENDERER_BEGIN_VIEW_FAMILY.rva);
     if unsafe { register(slot as *const AtomicUsize, original as usize, Some(observe)) } != 0 {
@@ -214,12 +275,13 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
     Ok(Box::new(Installed {
         base,
         register,
-        host: renderer,
+        host: Arc::new(Mutex::new(renderer)),
         scratch: LiveSceneScratch::default(),
         last: Observation {
             stage: "waiting_for_view_family",
             ..Observation::default()
         },
+        extraction: ExtractionWindow::default(),
         host_enabled: false,
     }))
 }
@@ -256,15 +318,21 @@ fn sync_toggle(installed: &mut Installed, enabled: bool) -> bool {
     if installed.host_enabled == enabled {
         return true;
     }
+    let Ok(host) = installed.host.try_lock() else {
+        return false;
+    };
     let rc = unsafe {
-        (installed.host.toggle)(
-            installed.host.handle,
+        (host.toggle)(
+            host.handle,
             SubsystemId::Renderer3D as u8,
             u8::from(enabled),
         )
     };
     if rc == 0 {
         installed.host_enabled = enabled;
+        if !enabled {
+            installed.scratch = LiveSceneScratch::default();
+        }
         true
     } else {
         installed.last = Observation {
@@ -276,7 +344,7 @@ fn sync_toggle(installed: &mut Installed, enabled: bool) -> bool {
 }
 
 unsafe extern "system" fn observe(family: *mut c_void) {
-    if !opt_registry::is_enabled(RENDERER_3D) || !SAMPLE_PENDING.load(Ordering::Acquire) {
+    if !opt_registry::is_enabled(RENDERER_3D) {
         return;
     }
     let Ok(mut state) = STATE.try_lock() else {
@@ -293,20 +361,30 @@ unsafe extern "system" fn observe(family: *mut c_void) {
     {
         return;
     }
-    if !SAMPLE_PENDING.swap(false, Ordering::AcqRel) || !sync_toggle(installed, true) {
+    if !sync_toggle(installed, true) {
         return;
     }
-    // The engine owns the view and world during this callback. No pointers survive capture.
-    installed.last = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // The engine owns the view for this callback. Cached component addresses are refreshed
+    // only on the GameThread, and the host consumes the submission before we return.
+    let observation = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         capture(installed, &reader, family as u64)
     }))
-    .unwrap_or(Observation {
+    .unwrap_or(Some(Observation {
         stage: "capture_panicked",
         ..Observation::default()
-    });
+    }));
+    if let Some(observation) = observation {
+        if installed.last.stage != "world_submitted" || observation.stage == "world_submitted" {
+            installed.last = observation;
+        }
+    }
 }
 
-fn capture(installed: &mut Installed, reader: &RawProcessMemory, family: u64) -> Observation {
+fn capture(
+    installed: &mut Installed,
+    reader: &RawProcessMemory,
+    family: u64,
+) -> Option<Observation> {
     let result = (|| {
         let start = Instant::now();
         let engine = reader
@@ -324,26 +402,42 @@ fn capture(installed: &mut Installed, reader: &RawProcessMemory, family: u64) ->
         }
         let classes = ComponentClasses::read(reader, installed.base)
             .ok_or("component_classes_unavailable")?;
-        let snapshot = installed.scratch.capture(reader, &classes, world, family)?;
+        let snapshot = installed.scratch.capture(reader, &classes, world, family);
         let extract_ms = start.elapsed().as_secs_f64() * 1000.0;
+        if installed.scratch.topology_rebuilt || matches!(snapshot, Err("discovering_scene")) {
+            installed.extraction.discovery_frames += 1;
+            installed.extraction.discovery_max_ms =
+                installed.extraction.discovery_max_ms.max(extract_ms);
+        } else if snapshot.is_ok() {
+            installed.extraction.steady_frames += 1;
+            installed.extraction.steady_sum_ms += extract_ms;
+            installed.extraction.steady_max_ms = installed.extraction.steady_max_ms.max(extract_ms);
+        }
+        let snapshot = snapshot?;
+        if !SAMPLE_PENDING.load(Ordering::Acquire) {
+            return Ok(None);
+        }
+        let Ok(host) = installed.host.try_lock() else {
+            return Ok(None);
+        };
         let start = Instant::now();
-        if unsafe { (installed.host.submit)(installed.host.handle, &snapshot) } != 0 {
+        if unsafe { (host.submit)(host.handle, &snapshot) } != 0 {
             return Err("host_submission_failed");
         }
+        SAMPLE_PENDING.store(false, Ordering::Release);
         let submit_ms = start.elapsed().as_secs_f64() * 1000.0;
-        let mut telemetry = HostTelemetry::default();
-        let render_rc = unsafe { (installed.host.render)(installed.host.handle, &mut telemetry) };
-        Ok(Observation {
+        Ok(Some(Observation {
             stage: "world_submitted",
-            telemetry,
             extract_ms,
             submit_ms,
-            render_rc,
-        })
+            ..Observation::default()
+        }))
     })();
-    result.unwrap_or_else(|stage| Observation {
-        stage,
-        ..Observation::default()
+    result.unwrap_or_else(|stage| {
+        Some(Observation {
+            stage,
+            ..Observation::default()
+        })
     })
 }
 
@@ -362,9 +456,7 @@ pub fn window_json() -> Option<String> {
             crate::metrics::json_escape(reason)
         )),
         State::Installed(installed) => {
-            if !next_enabled {
-                sync_toggle(installed, false);
-            }
+            let host = Arc::clone(&installed.host);
             let mut last = std::mem::replace(
                 &mut installed.last,
                 Observation {
@@ -378,6 +470,20 @@ pub fn window_json() -> Option<String> {
                     ..Observation::default()
                 };
             }
+            let timings = std::mem::take(&mut installed.extraction);
+            let warmup_ms = installed.scratch.warmup_ms;
+            let discovery_ms = installed.scratch.discovery_ms;
+            if !next_enabled {
+                SAMPLE_PENDING.store(false, Ordering::Release);
+            }
+            drop(state);
+            if last.stage == "world_submitted" {
+                let host = host.lock().unwrap();
+                last.render_rc = unsafe { (host.render)(host.handle, &mut last.telemetry) };
+            }
+            if !next_enabled && let State::Installed(installed) = &mut *STATE.lock().unwrap() {
+                sync_toggle(installed, false);
+            }
             SAMPLE_PENDING.store(next_enabled, Ordering::Release);
             let t = last.telemetry;
             let published_unix_us = std::time::SystemTime::now()
@@ -389,8 +495,13 @@ pub fn window_json() -> Option<String> {
             } else {
                 "null".to_owned()
             };
+            let render_ms = if t.gpu_enabled != 0 && last.render_rc == 0 && t.gpu_render_ms > 0.0 {
+                format!("{:.3}", t.gpu_render_ms)
+            } else {
+                "null".to_owned()
+            };
             Some(format!(
-                r#"{{"stage":"{}","enabled":{},"stock_present":true,"static":{},"ism":{},"ism_instances":{},"skeletal":{},"lights":{},"extract_ms":{:.3},"submit_ms":{:.3},"render_ms":null,"render_rc":{},"published_unix_us":{}}}"#,
+                r#"{{"stage":"{}","enabled":{},"stock_present":true,"static":{},"ism":{},"ism_instances":{},"skeletal":{},"lights":{},"extract_ms":{:.3},"steady_frames":{},"steady_mean_ms":{:.3},"steady_max_ms":{:.3},"discovery_frames":{},"discovery_max_ms":{:.3},"warmup_ms":{:.3},"discovery_cpu_ms":{:.3},"submit_ms":{:.3},"render_ms":{},"render_readback_ms":{:.3},"render_rc":{},"render_frame":{},"drawn_static":{},"drawn_ism":{},"drawn_skeletal":{},"draws":{},"published_unix_us":{}}}"#,
                 last.stage,
                 enabled,
                 t.input_static_instances,
@@ -399,8 +510,22 @@ pub fn window_json() -> Option<String> {
                 t.input_skeletal_instances,
                 t.active_lights,
                 last.extract_ms,
+                timings.steady_frames,
+                timings.steady_sum_ms / f64::from(timings.steady_frames.max(1)),
+                timings.steady_max_ms,
+                timings.discovery_frames,
+                timings.discovery_max_ms,
+                warmup_ms,
+                discovery_ms,
                 last.submit_ms,
+                render_ms,
+                t.total_frame_ms,
                 render_rc,
+                t.frame_index,
+                t.visible_static_instances,
+                t.bvh_visible_actors,
+                t.visible_skeletal_instances,
+                t.indirect_draws,
                 published_unix_us,
             ))
         }
@@ -429,7 +554,7 @@ mod tests {
         let mut receipt = HostTelemetry::default();
         assert_eq!(unsafe { (host.render)(host.handle, &mut receipt) }, 0);
         assert_eq!(receipt.abi_version, HOST_ABI_VERSION);
-        assert_eq!(receipt.gpu_enabled, 0);
+        assert_eq!(receipt.gpu_enabled, 0); // Device creation waits for the first render.
         assert_eq!(receipt.active_subsystem_mask, 0);
     }
 }

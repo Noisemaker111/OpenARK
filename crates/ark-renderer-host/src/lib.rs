@@ -19,6 +19,7 @@
 //!   (`25,000` static/foliage instances + `200 × 60`-bone dinos = `12,000` bones + `32` lights + Slate HUD).
 
 pub mod cabi;
+mod live;
 pub mod pipeline;
 pub mod synthetic;
 

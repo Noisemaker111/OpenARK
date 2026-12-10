@@ -176,7 +176,7 @@ fn install_entry_trampoline() {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *mut c_void) -> i32 {
+pub extern "system" fn DllMain(module: HMODULE, reason: u32, reserved: *mut c_void) -> i32 {
     if reason == DLL_PROCESS_ATTACH {
         unsafe { DisableThreadLibraryCalls(module) };
         BOOT.get_or_init(Instant::now);
@@ -186,7 +186,9 @@ pub extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *mut c_v
             vucas_bridge::ensure_iat_installed_in_dllmain();
             install_entry_trampoline();
         }
-    } else if reason == DLL_PROCESS_DETACH {
+    } else if reason == DLL_PROCESS_DETACH && reserved.is_null() {
+        // At process termination Windows has already killed the worker threads.
+        // Their Rust JoinHandles cannot be joined through the payload detach path.
         if check_gate_in_process() == GateDecision::Allowed {
             let _ = lifecycle::unload_payload();
         }

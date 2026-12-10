@@ -11,6 +11,7 @@
 
 pub mod backend;
 pub mod culler;
+pub mod live;
 pub mod math;
 pub mod render_graph;
 pub mod scene_abi;

@@ -72,8 +72,9 @@ impl<T> From<&[T]> for LiveSlice<T> {
     }
 }
 
-/// Borrowed for the duration of ark_host_submit_world. Engine addresses in PODs are IDs
-/// only across this boundary. The host never dereferences them.
+/// Borrowed for the duration of ark_host_submit_world. In live GPU mode the host
+/// copies the descriptors and uses guarded reads of the in-process engine addresses
+/// to copy resident mesh and instance buffers. No borrowed Rust slice is retained.
 #[repr(C)]
 pub struct LiveWorldSubmission {
     pub abi_version: u32,
