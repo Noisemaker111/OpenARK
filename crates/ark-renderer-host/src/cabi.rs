@@ -9,14 +9,21 @@
 //! - Clean GPU drain & zero-leak teardown via [`ark_host_destroy`]
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
 
 pub use ark_ue_bridge::host_abi::ArkHostConfigC;
+use ark_swapchain_interop::{
+    AdapterLuid, InteropFormat, INTEROP_ABI_MAGIC, INTEROP_ABI_VERSION,
+};
 use ark_ue_bridge::host_abi::{
-    LiveSlice, LiveWorldSubmission, HOST_ERR_PRESENT_UNAVAILABLE, HOST_LIVE_INGRESS,
+    CameraSnapshot, LiveSlice, LiveWorldSubmission, HOST_ERR_PRESENT_UNAVAILABLE, HOST_LIVE_INGRESS,
 };
 use ark_ue_bridge::{
-    LightPod, SkeletalMeshPod, StaticMeshInstancePod, SubsystemId, WorldSnapshotHeader,
+    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, SkeletalMeshPod,
+    StaticMeshInstancePod, SubsystemId, WorldSnapshotHeader,
 };
+use ark_vk_renderer::live::SwapchainInteropConfig;
 use ark_vk_renderer::scene_abi::{
     EngineFlavor, PipelineBucket, SceneFrameHeader, SlateCompositeDesc,
 };
@@ -32,17 +39,113 @@ pub const ARK_HOST_ERR_ABI_MISMATCH: i32 = -2;
 pub const ARK_HOST_ERR_INVALID_ARG: i32 = -3;
 pub const ARK_HOST_ERR_GPU_INIT: i32 = -4;
 pub const ARK_HOST_ERR_GPU_RENDER: i32 = -5;
+pub const ARK_HOST_ERR_LUID_MISMATCH: i32 = -7;
 pub const ARK_HOST_ERR_PANIC: i32 = -99;
 
+/// Phase 2E direct D3D12 <-> Vulkan swapchain & native Slate HUD interop descriptor.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ArkHostInteropDescC {
+    pub magic: u32,
+    pub abi_version: u32,
+    pub d3d_adapter_luid: u64,
+    pub resize_epoch: u64,
+    pub width: u32,
+    pub height: u32,
+    pub backbuffer_count: u32,
+    pub backbuffer_dxgi_format: u32,
+    pub slate_handle: u64,
+    pub slate_dxgi_format: u32,
+    /// `0` = straight alpha, `1` = premultiplied alpha, `2` = UE5 adaptive Slate composite.
+    pub slate_blend_mode: u32,
+    pub timeline_fence_handle: u64,
+    pub timeline_initial_value: u64,
+    pub backbuffer_handles: [u64; 4],
+}
+
+/// Staging mailbox decoupling GameThread snapshot/camera ingress (`pending_live`) from
+/// RHIThread Vulkan rendering (`state`) so neither thread ever stalls waiting on the other!
+#[derive(Default)]
+struct PendingLiveUpdate {
+    ingress_frames: u64,
+    input_static_instances: u32,
+    input_ism_batches: u32,
+    input_ism_instances: u32,
+    input_skeletal_instances: u32,
+    active_lights: u32,
+    landscape_components: u32,
+    cpu_prep_total_us: f64,
+    has_counts: bool,
+
+    world_ptr: u64,
+    exe_base: u64,
+    time_seconds: f64,
+    water_level_z: f64,
+    has_water_level: bool,
+    camera: Option<CameraSnapshot>,
+    has_full_snapshot: bool,
+    statics: Vec<StaticMeshInstancePod>,
+    ism: Vec<InstancedStaticMeshBatchPod>,
+    skeletal: Vec<SkeletalMeshPod>,
+    lights: Vec<LightPod>,
+    landscapes: Vec<LandscapeTilePod>,
+}
+
 /// Opaque host handle owned across the C-ABI boundary.
+///
+/// Lock order invariant: NEVER acquire `state` while holding `pending_live` (always `state` ->
+/// `pending_live`, or `pending_live` alone on the GameThread ingress fast path).
 #[repr(C)]
 pub struct ArkHostHandle {
-    state: HostState,
+    is_live: bool,
+    gpu_requested: bool,
+    active_mask: AtomicU32,
+    pending_live: Mutex<PendingLiveUpdate>,
+    state: Mutex<HostState>,
 }
 
 enum HostState {
     Standalone(Box<RendererHost>),
     Live(Box<LiveState>),
+}
+
+fn drain_pending_live(pending_lock: &Mutex<PendingLiveUpdate>, live: &mut LiveState) {
+    let mut p = pending_lock.lock().unwrap();
+    if p.has_counts {
+        live.telemetry.frame_index = p.ingress_frames;
+        live.telemetry.input_static_instances = p.input_static_instances;
+        live.telemetry.input_ism_batches = p.input_ism_batches;
+        live.telemetry.input_ism_instances = p.input_ism_instances;
+        live.telemetry.input_skeletal_instances = p.input_skeletal_instances;
+        live.telemetry.active_lights = p.active_lights;
+        live.telemetry.landscape_components = p.landscape_components;
+        live.telemetry.cpu_prep_total_us = p.cpu_prep_total_us;
+        p.has_counts = false;
+    }
+    if p.has_full_snapshot {
+        if live.world_ptr != 0 && live.world_ptr != p.world_ptr {
+            live.evict_world_caches();
+        }
+        live.world_ptr = p.world_ptr;
+        live.exe_base = p.exe_base;
+        live.time_seconds = p.time_seconds;
+        live.water_level_z = p.water_level_z;
+        live.has_water_level = p.has_water_level;
+        core::mem::swap(&mut live.statics, &mut p.statics);
+        core::mem::swap(&mut live.ism, &mut p.ism);
+        core::mem::swap(&mut live.skeletal, &mut p.skeletal);
+        core::mem::swap(&mut live.lights, &mut p.lights);
+        core::mem::swap(&mut live.landscapes, &mut p.landscapes);
+        live.scene_dirty = true;
+        p.has_full_snapshot = false;
+    }
+    if let Some(cam) = p.camera.take() {
+        live.camera = Some(cam);
+        live.last_camera = Some(cam);
+        if p.time_seconds.is_finite() {
+            live.time_seconds = p.time_seconds;
+        }
+    }
 }
 
 unsafe fn live_slice<T>(raw: &LiveSlice<T>) -> Option<&[T]> {
@@ -58,11 +161,11 @@ unsafe fn live_slice<T>(raw: &LiveSlice<T>) -> Option<&[T]> {
     Some(unsafe { core::slice::from_raw_parts(raw.data, raw.len) })
 }
 
-unsafe fn submit_live(live: &mut LiveState, world: &LiveWorldSubmission) -> i32 {
+unsafe fn submit_live_staged(handle: &ArkHostHandle, world: &LiveWorldSubmission) -> i32 {
     if world.abi_version != HOST_ABI_VERSION {
         return ARK_HOST_ERR_ABI_MISMATCH;
     }
-    if live.telemetry.active_subsystem_mask & SubsystemId::Renderer3D.bit() == 0 {
+    if handle.active_mask.load(Ordering::Acquire) & SubsystemId::Renderer3D.bit() == 0 {
         return ARK_HOST_OK;
     }
     let start = std::time::Instant::now();
@@ -95,35 +198,35 @@ unsafe fn submit_live(live: &mut LiveState, world: &LiveWorldSubmission) -> i32 
     else {
         return ARK_HOST_ERR_INVALID_ARG;
     };
-    live.telemetry.frame_index += 1;
-    live.telemetry.input_static_instances = statics.len() as u32;
-    live.telemetry.input_ism_batches = ism.len() as u32;
-    live.telemetry.input_ism_instances = instance_count;
-    live.telemetry.input_skeletal_instances = skeletal.len() as u32;
-    live.telemetry.active_lights = lights.len() as u32;
-    live.telemetry.landscape_components = landscapes.len() as u32;
-    if live.gpu_requested {
-        if live.world_ptr != 0 && live.world_ptr != world.world.world_ptr {
-            live.evict_world_caches();
-        }
-        live.world_ptr = world.world.world_ptr;
-        live.exe_base = world.exe_base;
-        live.time_seconds = world.world.time_seconds;
-        live.water_level_z = world.water_level_z;
-        live.has_water_level = world.has_water_level != 0;
-        live.camera = Some(world.camera);
-        live.statics.clear();
-        live.statics.extend_from_slice(statics);
-        live.ism.clear();
-        live.ism.extend_from_slice(ism);
-        live.skeletal.clear();
-        live.skeletal.extend_from_slice(skeletal);
-        live.lights.clear();
-        live.lights.extend_from_slice(lights);
-        live.landscapes.clear();
-        live.landscapes.extend_from_slice(landscapes);
+    let mut p = handle.pending_live.lock().unwrap();
+    p.ingress_frames += 1;
+    p.input_static_instances = statics.len() as u32;
+    p.input_ism_batches = ism.len() as u32;
+    p.input_ism_instances = instance_count;
+    p.input_skeletal_instances = skeletal.len() as u32;
+    p.active_lights = lights.len() as u32;
+    p.landscape_components = landscapes.len() as u32;
+    p.has_counts = true;
+    if handle.gpu_requested {
+        p.world_ptr = world.world.world_ptr;
+        p.exe_base = world.exe_base;
+        p.time_seconds = world.world.time_seconds;
+        p.water_level_z = world.water_level_z;
+        p.has_water_level = world.has_water_level != 0;
+        p.camera = Some(world.camera);
+        p.statics.clear();
+        p.statics.extend_from_slice(statics);
+        p.ism.clear();
+        p.ism.extend_from_slice(ism);
+        p.skeletal.clear();
+        p.skeletal.extend_from_slice(skeletal);
+        p.lights.clear();
+        p.lights.extend_from_slice(lights);
+        p.landscapes.clear();
+        p.landscapes.extend_from_slice(landscapes);
+        p.has_full_snapshot = true;
     }
-    live.telemetry.cpu_prep_total_us = start.elapsed().as_secs_f64() * 1e6;
+    p.cpu_prep_total_us = start.elapsed().as_secs_f64() * 1e6;
     ARK_HOST_OK
 }
 
@@ -235,7 +338,11 @@ pub unsafe extern "C" fn ark_host_create(
                 return ARK_HOST_ERR_INVALID_ARG;
             }
             *out_handle = Box::into_raw(Box::new(ArkHostHandle {
-                state: HostState::Live(Box::new(LiveState::new(
+                is_live: true,
+                gpu_requested: cfg.enable_gpu != 0,
+                active_mask: AtomicU32::new(cfg.initial_subsystem_mask),
+                pending_live: Mutex::new(PendingLiveUpdate::default()),
+                state: Mutex::new(HostState::Live(Box::new(LiveState::new(
                     cfg.width,
                     cfg.height,
                     cfg.enable_gpu != 0,
@@ -247,7 +354,7 @@ pub unsafe extern "C" fn ark_host_create(
                         viewport_height: cfg.height,
                         ..Default::default()
                     },
-                ))),
+                )))),
             }));
             return ARK_HOST_OK;
         }
@@ -291,7 +398,11 @@ pub unsafe extern "C" fn ark_host_create(
         match RendererHost::new(rust_cfg) {
             Ok(host) => {
                 *out_handle = Box::into_raw(Box::new(ArkHostHandle {
-                    state: HostState::Standalone(Box::new(host)),
+                    is_live: false,
+                    gpu_requested: cfg.enable_gpu != 0,
+                    active_mask: AtomicU32::new(cfg.initial_subsystem_mask),
+                    pending_live: Mutex::new(PendingLiveUpdate::default()),
+                    state: Mutex::new(HostState::Standalone(Box::new(host))),
                 }));
                 ARK_HOST_OK
             }
@@ -316,11 +427,13 @@ pub unsafe extern "C" fn ark_host_submit_world(
         if handle.is_null() || world.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
         }
-        let host = match &mut (*handle).state {
-            HostState::Live(live) => {
-                return submit_live(live, &*world.cast::<LiveWorldSubmission>())
-            }
-            HostState::Standalone(host) => host,
+        let h = &*handle;
+        if h.is_live {
+            return submit_live_staged(h, &*world.cast::<LiveWorldSubmission>());
+        }
+        let mut guard = h.state.lock().unwrap();
+        let HostState::Standalone(host) = &mut *guard else {
+            return ARK_HOST_ERR_INVALID_ARG;
         };
         let w = &*world;
         if w.abi_version != HOST_ABI_VERSION {
@@ -437,8 +550,11 @@ pub unsafe extern "C" fn ark_host_render_frame(
         if handle.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
         }
-        let host = match &mut (*handle).state {
+        let h = &*handle;
+        let mut guard = h.state.lock().unwrap();
+        let host = match &mut *guard {
             HostState::Live(live) => {
+                drain_pending_live(&h.pending_live, live);
                 let rc =
                     if live.telemetry.active_subsystem_mask & SubsystemId::Renderer3D.bit() == 0 {
                         ARK_HOST_OK
@@ -492,13 +608,24 @@ pub unsafe extern "C" fn ark_host_toggle_subsystem(
         let Some(id) = decode_subsystem_id(subsystem_id) else {
             return ARK_HOST_ERR_INVALID_ARG;
         };
-        match &mut (*handle).state {
+        let h = &*handle;
+        if enabled != 0 {
+            h.active_mask.fetch_or(id.bit(), Ordering::AcqRel);
+        } else {
+            h.active_mask.fetch_and(!id.bit(), Ordering::AcqRel);
+        }
+        let mut guard = h.state.lock().unwrap();
+        match &mut *guard {
             HostState::Live(live) => {
                 if enabled != 0 {
                     live.telemetry.active_subsystem_mask |= id.bit();
                 } else {
                     live.telemetry.active_subsystem_mask &= !id.bit();
                     if id == SubsystemId::Renderer3D {
+                        let mut p = h.pending_live.lock().unwrap();
+                        p.camera = None;
+                        p.has_full_snapshot = false;
+                        drop(p);
                         live.reset();
                     }
                 }
@@ -524,8 +651,24 @@ pub unsafe extern "C" fn ark_host_get_telemetry(
         if handle.is_null() || out_telemetry.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
         }
-        *out_telemetry = match &(*handle).state {
-            HostState::Live(live) => live.telemetry,
+        let h = &*handle;
+        let mut guard = h.state.lock().unwrap();
+        *out_telemetry = match &mut *guard {
+            HostState::Live(live) => {
+                let p = h.pending_live.lock().unwrap();
+                let mut tel = live.telemetry;
+                if p.has_counts {
+                    tel.frame_index = p.ingress_frames;
+                    tel.input_static_instances = p.input_static_instances;
+                    tel.input_ism_batches = p.input_ism_batches;
+                    tel.input_ism_instances = p.input_ism_instances;
+                    tel.input_skeletal_instances = p.input_skeletal_instances;
+                    tel.active_lights = p.active_lights;
+                    tel.landscape_components = p.landscape_components;
+                    tel.cpu_prep_total_us = p.cpu_prep_total_us;
+                }
+                tel
+            }
             HostState::Standalone(host) => host.telemetry(),
         };
         ARK_HOST_OK
@@ -545,8 +688,225 @@ pub unsafe extern "C" fn ark_host_destroy(handle: *mut ArkHostHandle) -> i32 {
         if handle.is_null() {
             return ARK_HOST_OK;
         }
-        if let HostState::Standalone(host) = Box::from_raw(handle).state {
-            host.shutdown();
+        let boxed = Box::from_raw(handle);
+        match boxed.state.into_inner().unwrap() {
+            HostState::Standalone(host) => host.shutdown(),
+            HostState::Live(mut live) => live.teardown_interop(),
+        }
+        ARK_HOST_OK
+    }))
+    .unwrap_or(ARK_HOST_ERR_PANIC)
+}
+
+/// Configures Phase 2E direct D3D12 <-> Vulkan swapchain & Slate HUD interop on a live host.
+///
+/// # Safety
+/// `handle` and `desc` must be valid non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn ark_host_configure_interop(
+    handle: *mut ArkHostHandle,
+    desc: *const ArkHostInteropDescC,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() || desc.is_null() {
+            return ARK_HOST_ERR_NULL_PTR;
+        }
+        let d = &*desc;
+        if d.magic != INTEROP_ABI_MAGIC || d.abi_version != INTEROP_ABI_VERSION {
+            return ARK_HOST_ERR_ABI_MISMATCH;
+        }
+        if d.width == 0
+            || d.height == 0
+            || d.width > 16_384
+            || d.height > 16_384
+            || !(1..=4).contains(&d.backbuffer_count)
+            || d.slate_handle == 0
+            || d.timeline_fence_handle == 0
+        {
+            return ARK_HOST_ERR_INVALID_ARG;
+        }
+        let Some(slate_format) = InteropFormat::from_dxgi(d.slate_dxgi_format) else {
+            return ARK_HOST_ERR_INVALID_ARG;
+        };
+        let Some(backbuffer_format) = InteropFormat::from_dxgi(d.backbuffer_dxgi_format) else {
+            return ARK_HOST_ERR_INVALID_ARG;
+        };
+        let expected_luid = AdapterLuid::from_u64(d.d3d_adapter_luid);
+        if expected_luid.is_zero() {
+            return ARK_HOST_ERR_LUID_MISMATCH;
+        }
+        let mut backbuffer_handles = Vec::with_capacity(d.backbuffer_count as usize);
+        for i in 0..(d.backbuffer_count as usize) {
+            if d.backbuffer_handles[i] == 0 {
+                return ARK_HOST_ERR_INVALID_ARG;
+            }
+            backbuffer_handles.push(d.backbuffer_handles[i]);
+        }
+
+        let h = &*handle;
+        let mut guard = h.state.lock().unwrap();
+        let HostState::Live(live) = &mut *guard else {
+            return ARK_HOST_ERR_INVALID_ARG;
+        };
+        let cfg = SwapchainInteropConfig {
+            expected_luid,
+            resize_epoch: d.resize_epoch,
+            width: d.width,
+            height: d.height,
+            slate_handle: d.slate_handle,
+            slate_format,
+            backbuffer_handles,
+            backbuffer_format,
+            timeline_fence_handle: d.timeline_fence_handle,
+            timeline_initial_value: d.timeline_initial_value,
+        };
+        match live.configure_interop(cfg, d.slate_blend_mode) {
+            Ok(()) => ARK_HOST_OK,
+            Err(reason) => {
+                eprintln!("ark_renderer_host configure_interop failed: {reason}");
+                if reason.contains("LUID") {
+                    ARK_HOST_ERR_LUID_MISMATCH
+                } else {
+                    ARK_HOST_ERR_GPU_INIT
+                }
+            }
+        }
+    }))
+    .unwrap_or(ARK_HOST_ERR_PANIC)
+}
+
+/// Tears down all imported D3D12 <-> Vulkan swapchain images & timeline semaphores (`vkDeviceWaitIdle`
+/// + zero leaks). Must be called right before `IDXGISwapChain::ResizeBuffers` reallocates buffers.
+///
+/// # Safety
+/// `handle` must be null or a live handle returned by [`ark_host_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ark_host_teardown_interop(handle: *mut ArkHostHandle) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return ARK_HOST_OK;
+        }
+        let h = &*handle;
+        let mut guard = h.state.lock().unwrap();
+        if let HostState::Live(live) = &mut *guard {
+            live.teardown_interop();
+        }
+        ARK_HOST_OK
+    }))
+    .unwrap_or(ARK_HOST_ERR_PANIC)
+}
+
+/// Queries the active Vulkan discrete adapter LUID on a live host (for strict LUID verification).
+///
+/// # Safety
+/// `handle` and `out_luid` must be valid non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn ark_host_query_vk_luid(
+    handle: *mut ArkHostHandle,
+    out_luid: *mut u64,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() || out_luid.is_null() {
+            return ARK_HOST_ERR_NULL_PTR;
+        }
+        let h = &*handle;
+        let mut guard = h.state.lock().unwrap();
+        let HostState::Live(live) = &mut *guard else {
+            return ARK_HOST_ERR_INVALID_ARG;
+        };
+        match live.query_vk_luid() {
+            Ok(luid) => {
+                *out_luid = luid;
+                ARK_HOST_OK
+            }
+            Err(_) => ARK_HOST_ERR_GPU_INIT,
+        }
+    }))
+    .unwrap_or(ARK_HOST_ERR_PANIC)
+}
+
+/// Renders the latest live world snapshot + native UE5 Slate HUD composite directly into the
+/// imported swapchain target for `backbuffer_index` with **ZERO CPU staging readback**, waiting
+/// GPU-side on `wait_fence_value` and signaling `signal_fence_value` back to D3D12!
+///
+/// # Safety
+/// `handle` must be a live handle returned by [`ark_host_create`]; `out_telemetry` may be null.
+#[no_mangle]
+pub unsafe extern "C" fn ark_host_render_interop_frame(
+    handle: *mut ArkHostHandle,
+    backbuffer_index: u32,
+    wait_fence_value: u64,
+    signal_fence_value: u64,
+    out_telemetry: *mut HostTelemetry,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return ARK_HOST_ERR_NULL_PTR;
+        }
+        let h = &*handle;
+        let mut guard = h.state.lock().unwrap();
+        let HostState::Live(live) = &mut *guard else {
+            return ARK_HOST_ERR_INVALID_ARG;
+        };
+        drain_pending_live(&h.pending_live, live);
+        let rc = if live.telemetry.active_subsystem_mask & SubsystemId::Renderer3D.bit() == 0 {
+            ARK_HOST_OK
+        } else if live.gpu_requested {
+            match live.render_interop(backbuffer_index, wait_fence_value, signal_fence_value) {
+                Ok(()) => ARK_HOST_OK,
+                Err(reason) => {
+                    eprintln!("ark_renderer_host live interop render: {reason}");
+                    ARK_HOST_ERR_GPU_RENDER
+                }
+            }
+        } else {
+            HOST_ERR_PRESENT_UNAVAILABLE
+        };
+        if !out_telemetry.is_null() {
+            *out_telemetry = live.telemetry;
+        }
+        rc
+    }))
+    .unwrap_or(ARK_HOST_ERR_PANIC)
+}
+
+/// Ultra-fast (<1 us) lock-decoupled camera-only update for GameThread frames where incremental
+/// World Partition discovery is in progress (`Err("discovering_scene")`): updates the live camera
+/// without touching `state` so UE5's 20.6 ms 3D renderer stays 100% skipped!
+///
+/// # Safety
+/// `handle` and `camera` must be valid non-null pointers.
+#[no_mangle]
+pub unsafe extern "C" fn ark_host_update_camera(
+    handle: *mut ArkHostHandle,
+    camera: *const CameraSnapshot,
+    time_seconds: f64,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() || camera.is_null() {
+            return ARK_HOST_ERR_NULL_PTR;
+        }
+        let h = &*handle;
+        if !h.is_live {
+            return ARK_HOST_ERR_INVALID_ARG;
+        }
+        let cam = *camera;
+        if !cam
+            .origin
+            .iter()
+            .chain(&cam.view)
+            .chain(&cam.projection)
+            .all(|v| v.is_finite())
+        {
+            return ARK_HOST_ERR_INVALID_ARG;
+        }
+        if h.active_mask.load(Ordering::Acquire) & SubsystemId::Renderer3D.bit() == 0 {
+            return ARK_HOST_OK;
+        }
+        let mut p = h.pending_live.lock().unwrap();
+        p.camera = Some(cam);
+        if time_seconds.is_finite() {
+            p.time_seconds = time_seconds;
         }
         ARK_HOST_OK
     }))
@@ -622,6 +982,82 @@ mod tests {
             assert_eq!(ark_host_toggle_subsystem(raw, renderer_id, 1), ARK_HOST_OK);
             snapshot.ism.data = core::ptr::null();
             assert_eq!(submit(&snapshot), ARK_HOST_ERR_INVALID_ARG);
+            assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
+        }
+    }
+
+    #[test]
+    fn interop_cabi_validates_nulls_magic_and_zero_luid_fail_closed() {
+        let mut config = ArkHostConfigC::new(EngineFlavor::AsaUe58, 1920, 1080, false);
+        config.mode = HOST_LIVE_INGRESS;
+        let mut raw = core::ptr::null_mut();
+        unsafe {
+            assert_eq!(ark_host_create(&config, &mut raw), ARK_HOST_OK);
+            assert_eq!(
+                ark_host_configure_interop(core::ptr::null_mut(), core::ptr::null()),
+                ARK_HOST_ERR_NULL_PTR
+            );
+            assert_eq!(
+                ark_host_query_vk_luid(raw, core::ptr::null_mut()),
+                ARK_HOST_ERR_NULL_PTR
+            );
+            let mut desc = ArkHostInteropDescC {
+                magic: 0xDEAD_BEEF,
+                abi_version: INTEROP_ABI_VERSION,
+                d3d_adapter_luid: 0,
+                resize_epoch: 1,
+                width: 1920,
+                height: 1080,
+                backbuffer_count: 2,
+                backbuffer_dxgi_format: ark_swapchain_interop::dxgi_format::R8G8B8A8_UNORM,
+                slate_handle: 0x100,
+                slate_dxgi_format: ark_swapchain_interop::dxgi_format::R8G8B8A8_UNORM,
+                slate_blend_mode: 2,
+                timeline_fence_handle: 0x200,
+                timeline_initial_value: 0,
+                backbuffer_handles: [0x300, 0x301, 0, 0],
+            };
+            assert_eq!(
+                ark_host_configure_interop(raw, &desc),
+                ARK_HOST_ERR_ABI_MISMATCH
+            );
+            desc.magic = INTEROP_ABI_MAGIC;
+            assert_eq!(
+                ark_host_configure_interop(raw, &desc),
+                ARK_HOST_ERR_LUID_MISMATCH
+            );
+            assert_eq!(ark_host_teardown_interop(raw), ARK_HOST_OK);
+            assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
+        }
+    }
+
+    #[test]
+    fn update_camera_validates_null_nan_and_updates_live_mailbox() {
+        let mut config = ArkHostConfigC::new(EngineFlavor::AsaUe58, 1920, 1080, false);
+        config.mode = HOST_LIVE_INGRESS;
+        let mut raw = core::ptr::null_mut();
+        unsafe {
+            assert_eq!(ark_host_create(&config, &mut raw), ARK_HOST_OK);
+            assert_eq!(
+                ark_host_toggle_subsystem(raw, SubsystemId::Renderer3D as u8, 1),
+                ARK_HOST_OK
+            );
+            assert_eq!(
+                ark_host_update_camera(core::ptr::null_mut(), core::ptr::null(), 1.0),
+                ARK_HOST_ERR_NULL_PTR
+            );
+            assert_eq!(
+                ark_host_update_camera(raw, core::ptr::null(), 1.0),
+                ARK_HOST_ERR_NULL_PTR
+            );
+            let mut cam = CameraSnapshot {
+                origin: [1.0, 2.0, 3.0],
+                projection: [0.0; 16],
+                view: [0.0; 16],
+            };
+            assert_eq!(ark_host_update_camera(raw, &cam, 42.5), ARK_HOST_OK);
+            cam.origin[0] = f64::NAN;
+            assert_eq!(ark_host_update_camera(raw, &cam, 42.5), ARK_HOST_ERR_INVALID_ARG);
             assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
         }
     }

@@ -62,8 +62,39 @@ cargo test --manifest-path crates/ark-swapchain-interop/Cargo.toml --test gpu_d3
 
 ---
 
-## 4. Exact 3-Line Phase 2E Wiring Plan
+## 4. Phase 2E Full Cutover Wiring & Live Hidden RTX 3070 Proof (SHIPPED — Opt-In)
 
-1. **In `asa-client-prof` (`IDXGISwapChain3::Present`/`ResizeBuffers` + `DrawWindows_Private` hook):** link `ark_swapchain_interop` (or load `ark_swapchain_interop.dll`), export the Slate overlay + backbuffers via `d3d12_export::win32::create_shared_slate_overlay` / `export_swapchain_backbuffers`, and gate every frame through `ark_interop_begin_present` / `ark_interop_begin_resize` / `ark_interop_complete_resize`.
-2. **In `FRendererModule::BeginRenderingViewFamily`:** check `ark_interop_try_arm_skip_cleanup(interop) == 1`, submit the `LiveWorldSubmission` + `SlateCompositeHandoff` to `ark_renderer_host`, and call UE's `PerFrameCleanupIfSkipRenderer` + `ark_interop_ack_skip_cleanup(interop)` so UE5 skips its 3D RDG passes cleanly.
-3. **In `ark-renderer-host` / `ark-vk-renderer`:** import `SlateCompositeDesc::shared_handle_raw` and the active backbuffer/fence handles via `vk_import::VkInteropDevice::import_win32_image` + `import_d3d12_fence`, render Pass 6 directly into the imported backbuffer with Slate alpha composite, and report `ark_interop_complete_present(interop, status)` (automatic fail-closed fallback to `StockUe` on any error).
+Phase 2E is wired end-to-end behind opt-in `ASA_RUST_RENDERER=1` + `ASA_RUST_RENDERER_CUTOVER=1` (default OFF so Wave 10 stock and Phase 2D shadow preview stay 100% untouched):
+
+1. **Client D3D12/DXGI + Slate + `PerFrameCleanupIfSkipRenderer` Cutover (`client/crates/asa-client-prof/src/{cutover.rs,renderer.rs}` + `client/crates/asa-client-loader/src/view_family.rs`):**
+   - Hooks `FD3D12Viewport::PresentChecked` (`0x0499A9A0`, 14 RIP-free bytes) to lazily bind the live `IDXGISwapChain3` (`+0xA0`), `ID3D12CommandQueue` (`[adapter+0x7E8]+0xB50`), and `ID3D12Device` (`Queue::GetDevice`), verifying strict `AdapterLuid` match against Vulkan before patching COM vtable slots `IDXGISwapChain3::Present` (slot 8) and `ResizeBuffers` (slot 13), plus `FSlateRHIRenderer::DrawWindows_Private` (`0x039DA020`, 16 RIP-free bytes).
+   - Uses `D3d12PresentCopier` (ring-buffered D3D12 command allocators, zero CPU stalls) to copy UE5's Slate-drawn backbuffer into `SharedSlateOverlay`, signal the shared `ID3D12Fence` timeline handle, wait GPU-side for Vulkan Pass 6 composite (`direct_swapchain_share=true` writes directly into the live `R10G10B10A2_UNORM` swapchain backbuffer with zero copyback!), and clear the next backbuffer right after `Present`.
+   - Inside `FRendererModule::BeginRenderingViewFamily` (`0x04026F90`): pushes per-frame snapshots through a lock-decoupled `pending_live` staging mailbox (and `<2 us` camera-only updates via `ark_host_update_camera` during incremental World Partition discovery so UE5 3D never falls back!), calls UE5's native `FRendererModule::PerFrameCleanupIfSkipRenderer` (`0x04028230`), and acks `ark_interop_ack_skip_cleanup`. Instant `HotToggle` rollback (`ASA_RUST_RENDERER_CUTOVER=0`) or any error fails closed to `StockUe` immediately with `0` crashes.
+2. **Vulkan Direct Backbuffer Composite + Native Slate HUD (`crates/ark-vk-renderer/src/live/{resources.rs,passes.rs,pipelines.rs,mod.rs}`, `live.wgsl`, `crates/ark-renderer-host/src/{cabi.rs,live/mod.rs}`):**
+   - Opens `wgpu::Device` on the exact LUID-matched Vulkan GPU via `wgpu::hal::vulkan::Adapter::open_with_callback` with `VK_KHR_external_memory_win32` + `VK_KHR_external_semaphore_win32`.
+   - Imports shared Slate + swapchain backbuffers + `ID3D12Fence` timeline semaphore directly onto `wgpu-hal`'s `ash::Device`, renders Passes 1–4 + Pass 6 (`fs_post_composite`, ACES filmic + sRGB + native Slate composite) directly into the imported target with **zero CPU staging readback**, GPU-only timeline semaphore wait (`FRAGMENT_SHADER`) / signal via `wgpu::hal::vulkan::Queue::{add_wait_semaphore, add_signal_semaphore}`, and non-blocking 2-slot GPU timestamp readback.
+
+### 4.1 Live Hidden RTX 3070 `TheIsland_WP` OFF → ON (`FullCutoverWithSlate`) → Rollback Proof
+
+Run `.runs/renderer/island-qMqUNg` (`1920×1080`, `fmt=24` `R10G10B10A2_UNORM`, `direct_swapchain_share=true`, `sync=0`, `flags=0x200`, hidden `ArkHiddenBench`, `0` visible windows, `exitCode: 0`, `forcedExit: false`, `versionDllPresent: false`):
+
+| Metric | Stock UE5 OFF (Win 10–12) | Rust Vulkan Cutover ON (Win 15–17 steady) | Live Rollback OFF (Win 19) |
+| --- | ---: | ---: | ---: |
+| **Live FPS** | **30.43–33.84** (mean **32.43**) | **102.71–113.05** (mean **108.44**, **3.34×**) | **25.30** (RDG re-warm) |
+| **1% Low FPS** | **19.22–27.81** (mean **23.80**) | **45.94–57.66** (mean **50.96**, **2.14×**) | **2.13** (transition) |
+| **GameThread (`gt_ms`)** | 9.84–14.75 ms | **7.49–7.97 ms** | 10.37 ms |
+| **RenderThread (`rt_ms`)** | 5.62–8.56 ms | **0.90–0.98 ms** (**6.8× faster**) | 29.32 ms |
+| **RHIThread (`rhi_ms`)** | 4.75–6.59 ms | **1.10–1.18 ms** (**4.7× faster**) | 11.20 ms |
+| **UE5 D3D12 GPU (`ue_gpu`)** | 25.77–28.27 ms | **0.74–2.55 ms** (**0.737 ms** steady Slate-only) | 28.78 ms |
+| **Rust Vulkan GPU (`vk_gpu`)** | — | **3.195–3.199 ms** (**8.3× faster GPU**) | — |
+| **CPU Cull / Submit** | — | **0.816–0.984 ms** / **0.971–1.085 ms** | — |
+| **VRAM (`vram_local_mb`)** | 6,418–6,709 MiB | **3,716.7 MiB** (**−2.70 GB** steady!) | 6,518.1 MiB |
+| **UE5 3D (`dlss_passes`)** | 153–169 / win | **0 / win** (**2,145 / 2,145** skipped, `0` fallbacks) | 129 / win |
+
+*(Clean-PC steady soak `.runs/renderer/island-uacdxd` before the harness `inWorld` fix also sustained **125.94–129.02 FPS**, **80.19–92.58 FPS** 1% low, **6.72–6.80 ms** GT, **0.74–0.78 ms** RT, **0.93 ms** RHI, **0.62 ms** UE5 Slate GPU, **3.35–3.38 ms** Rust Vulkan GPU, and **3,308–3,977 MiB** VRAM across **21,134** consecutive frames with **0** fallbacks.)*
+
+### 4.2 Visual Audit & Remaining Gaps Before Default-On
+- **Verified on live swapchain (`renderer-cutover-on.png` vs `renderer-off.png`):** Textured Rust Vulkan 3D world (`12,427 / 607,197` instances, `816` meshes, `170` textures, `154` decoded VTs, GPU-skinned 1P hands, 2-cascade beach palm shadows, coastal water + foam, Obelisk) + crisp native UE5 Slate HUD (`112 FPS` overlay, bottom hotbar digits `1..0`, all 7 right-side survival status icons) composited cleanly on `ArkAscended.exe`'s live swapchain.
+- **Remaining gaps before default-on:**
+  1. **Translucent dark UI panels / hotbar slot backgrounds:** `FSlateRHIRenderingPolicy` on ASA 98.15 leaves low-opacity dark UI boxes (`1..0` slot squares) nearly transparent on `R10G10B10A2_UNORM` (2-bit alpha / `CW_RGB` writes). Redirecting Slate's backbuffer RT inside `DrawWindows_Private` to a dedicated `R8G8B8A8_UNORM` offscreen target with `CW_RGBA` alpha retention will restore exact dark translucent hotbar boxes, inventory panels, and escape menus.
+  2. **3D visual parity & full UI/menu validation:** Track A/B visual parity (higher-res VT mips, wet beach/SSR, tropical GI/foliage LODs) plus interactive menu/inventory/alt-tab live resize soak testing.

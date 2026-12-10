@@ -20,9 +20,28 @@ type Window = Parameters<typeof isInWorldWindow>[0] & {
     stage: string;
     reason?: string;
     enabled: boolean;
+    stock_present?: boolean;
     render_frame?: number;
     render_ms?: number | null;
     published_unix_us?: number;
+    cutover?: {
+      desired: boolean;
+      bound: boolean;
+      active_mode: number;
+      cutover_frames: number;
+      skip_cleanup_acks: number;
+      fallback_events: number;
+      last_fallback_reason: number;
+      resize_epoch: number;
+      slate_draws: number;
+      direct_swapchain_share: boolean;
+      gpu_ms: number;
+      cull_ms: number;
+      submit_ms: number;
+      total_presents: number;
+      stock_bypasses: number;
+      last_error: string | null;
+    };
   };
 };
 
@@ -227,8 +246,9 @@ if (import.meta.main && process.argv[2] === "--close-run") {
 } else if (import.meta.main) await main("renderer-phase2", async () => {
   const onlyPlan = process.argv.includes("--plan");
   const smoke = process.argv.includes("--smoke");
+  const cutoverMode = process.argv.includes("--cutover") || process.env.ASA_RUST_RENDERER_CUTOVER === "1";
   const offWindows = smoke ? 1 : 3;
-  const onWindows = smoke ? 1 : 3;
+  const onWindows = smoke ? 1 : (cutoverMode ? 4 : 3);
   const hostDll = path.join(REPO_ROOT, "crates/ark-renderer-host/target/release/ark_renderer_host.dll");
   for (const file of [hostDll, DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL]) {
     await need(`built ${path.basename(file)}`, () => existsSync(file));
@@ -258,8 +278,10 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   const env: Record<string, string> = {
     ASA_RUST_RENDERER: "1", ASA_RENDERER_HOST_PATH: hostDll, ASA_OPT_OVERRIDE_FILE: sidecar,
     ASA_RENDERER_FRAME_DIR: output, ASA_RENDERER_RETAIN_MESH_CPU: "1",
-    ASA_PROF_OUT: telemetry, ASA_PROF_RUN: "renderer_phase2", ASA_CLIENT_HOOKS: "1",
-    ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+    ASA_PROF_OUT: telemetry, ASA_PROF_RUN: cutoverMode ? "renderer_phase2e_cutover" : "renderer_phase2",
+    ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+    ...(cutoverMode ? { ASA_RUST_RENDERER_CUTOVER: "1" } : {}),
+    ...(process.env.ASA_SLATE_BLEND_MODE ? { ASA_SLATE_BLEND_MODE: process.env.ASA_SLATE_BLEND_MODE } : {}),
     ...(process.env.ASA_RENDERER_DUMP_SCENE ? { ASA_RENDERER_DUMP_SCENE: process.env.ASA_RENDERER_DUMP_SCENE } : {}),
   };
   const processes: HiddenProcess[] = [];
@@ -302,7 +324,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     }
     copyFileSync(DEFAULT_CLIENT_LOADER_DLL, artifact);
     copyFileSync(DEFAULT_PROF_DLL, payload);
-    writeFileSync(sidecar, "ASA_RUST_RENDERER=0\n");
+    writeFileSync(sidecar, cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n");
     writeFileSync(telemetry, "");
     client = launch(args, "client.log", { cwd: win64, env });
     const active = client;
@@ -341,11 +363,16 @@ if (import.meta.main && process.argv[2] === "--close-run") {
           }
           const hwnd = hiddenClientWindow(active.pid);
           windowChecks++;
+          const cutoverActive = cutoverMode
+            && rec.rust_renderer?.stage === "cutover_active"
+            && (rec.rust_renderer.cutover?.cutover_frames ?? 0) > 0
+            && (rec.rust_renderer.cutover?.skip_cleanup_acks ?? 0) > 0;
+          const inWorld = isInWorldWindow(rec) || (off >= offWindows && cutoverActive);
           console.log(JSON.stringify({
             window: rec.win, fps: rec.mean_fps, gpuMs: rec.gpu_ms,
-            vramMiB: rec.vram_local_mb, world: isInWorldWindow(rec), renderer: rec.rust_renderer,
+            vramMiB: rec.vram_local_mb, world: inWorld, renderer: rec.rust_renderer,
           }));
-          if (!isInWorldWindow(rec)) {
+          if (!inWorld) {
             if (hwnd && rec.frames >= 10 && ++count % 2 === 0) await windowOp(active.pid, count % 4 === 0 ? "spawn" : "create");
             continue;
           }
@@ -353,27 +380,39 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             matched.push(rec);
             if (++off === offWindows) {
               await windowOp(active.pid, "screenshot", path.join(output, "renderer-off.png"));
-              writeFileSync(sidecar, "ASA_RUST_RENDERER=1\n");
+              writeFileSync(
+                sidecar,
+                cutoverMode ? "ASA_RUST_RENDERER=1\nASA_RUST_RENDERER_CUTOVER=1\n" : "ASA_RUST_RENDERER=1\n",
+              );
             }
           }
-          if (rec.rust_renderer?.stage === "world_submitted") {
+          if ((cutoverMode && cutoverActive) || (!cutoverMode && rec.rust_renderer?.stage === "world_submitted")) {
             missed = 0;
             matched.push(rec);
             if (++on === onWindows) {
-              await windowOp(active.pid, "screenshot", path.join(output, "renderer-on.png"));
-              writeFileSync(sidecar, "ASA_RUST_RENDERER=0\n");
+              await windowOp(
+                active.pid,
+                "screenshot",
+                path.join(output, cutoverMode ? "renderer-cutover-on.png" : "renderer-on.png"),
+              );
+              writeFileSync(
+                sidecar,
+                cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n",
+              );
             }
-          } else if (rec.rust_renderer?.enabled && ++missed >= 3) {
-            throw new Failure(`three playable windows without a host submission: ${rec.rust_renderer.stage}`);
+          } else if (rec.rust_renderer?.enabled && ++missed >= (cutoverMode ? 5 : 3)) {
+            throw new Failure(`playable windows without a host submission/cutover: ${JSON.stringify(rec.rust_renderer)}`);
           }
           if (rec.rust_renderer?.stage === "hot_toggle_off" && on >= onWindows) {
-            const rustPngs = matched.flatMap((window) => {
-              const renderer = window.rust_renderer;
-              if (!renderer?.render_ms || renderer.render_frame === undefined) return [];
-              const file = path.join(output, `renderer-rust-${renderer.render_frame}.png`);
-              return existsSync(file) ? [file] : [];
-            });
-            writeFileSync(path.join(output, "result.json"), JSON.stringify({ windowChecks, watcherLatencyMs, matched, rollback: rec, rustPngs }, null, 2));
+            const rustPngs = cutoverMode
+              ? [path.join(output, "renderer-cutover-on.png")].filter((f) => existsSync(f))
+              : matched.flatMap((window) => {
+                  const renderer = window.rust_renderer;
+                  if (!renderer?.render_ms || renderer.render_frame === undefined) return [];
+                  const file = path.join(output, `renderer-rust-${renderer.render_frame}.png`);
+                  return existsSync(file) ? [file] : [];
+                });
+            writeFileSync(path.join(output, "result.json"), JSON.stringify({ windowChecks, watcherLatencyMs, matched, rollback: rec, rustPngs, cutoverMode }, null, 2));
             completed = true;
             if (rustPngs.length === 0) throw new Failure("the live host produced no timed Vulkan frame or PNG");
             return;

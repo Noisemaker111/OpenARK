@@ -11,6 +11,7 @@ pub(super) struct LiveBindGroupLayouts {
     pub(super) bone_bgl: wgpu::BindGroupLayout,
     pub(super) water_depth_bgl: wgpu::BindGroupLayout,
     pub(super) post_bgl: wgpu::BindGroupLayout,
+    pub(super) post_composite_bgl: wgpu::BindGroupLayout,
 }
 
 pub(super) struct LivePipelineLayouts {
@@ -22,6 +23,7 @@ pub(super) struct LivePipelineLayouts {
     pub(super) mesh_skinned: wgpu::PipelineLayout,
     pub(super) water: wgpu::PipelineLayout,
     pub(super) post: wgpu::PipelineLayout,
+    pub(super) post_composite: wgpu::PipelineLayout,
 }
 
 pub(super) struct LivePipelines {
@@ -191,6 +193,48 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         ],
     });
 
+    let post_composite_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live post+slate composite bgl"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
+    });
+
     let pipeline_layouts = LivePipelineLayouts {
         shadow_opaque: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow opaque layout"),
@@ -236,6 +280,11 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
             bind_group_layouts: &[Some(&post_bgl)],
             immediate_size: 0,
         }),
+        post_composite: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("post+slate composite layout"),
+            bind_group_layouts: &[Some(&post_composite_bgl)],
+            immediate_size: 0,
+        }),
     };
 
     let bgls = LiveBindGroupLayouts {
@@ -245,6 +294,7 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         bone_bgl,
         water_depth_bgl,
         post_bgl,
+        post_composite_bgl,
     };
     (bgls, pipeline_layouts)
 }
@@ -639,12 +689,61 @@ pub(super) fn build_live_pipelines(
     })
 }
 
+/// Builds the Pass 6 ACES + native UE5 Slate HUD composite pipeline targeting the exact
+/// swapchain surface format (`Rgba8Unorm`, `Bgra8Unorm`, `Rgb10a2Unorm`, etc.).
+pub(super) fn build_post_composite_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl_source: &str,
+    target_format: wgpu::TextureFormat,
+) -> Result<wgpu::RenderPipeline, String> {
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ASA live 2E post+slate shader"),
+        source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live ACES + Slate HUD composite"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_post"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_post_composite"),
+            compilation_options: Default::default(),
+            targets: &[Some(target_format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    if let Some(err) = pollster::block_on(error_scope.pop()) {
+        return Err(format!("WGSL Pass 6 composite validation failed: {err}"));
+    }
+    Ok(pipeline)
+}
+
 impl LiveBackend {
     /// Hot-swaps only the WGSL shader module & render pipelines in ~15 ms while keeping
     /// all uploaded meshes, skinned meshes, textures, and render targets resident in VRAM!
     pub fn reload_wgsl(&mut self, wgsl_source: &str) -> Result<f64, String> {
         let t0 = std::time::Instant::now();
         let pipes = build_live_pipelines(&self.device, &self.pipeline_layouts, wgsl_source)?;
+        if let Some(interop) = self.swapchain_interop.as_mut() {
+            interop.post_composite_pipeline = build_post_composite_pipeline(
+                &self.device,
+                &self.pipeline_layouts.post_composite,
+                wgsl_source,
+                interop.target_wgpu_format,
+            )?;
+        }
+        self.wgsl_source = wgsl_source.to_owned();
         self.shadow_opaque_pipeline = pipes.shadow_opaque_pipeline;
         self.shadow_masked_pipeline = pipes.shadow_masked_pipeline;
         self.shadow_skinned_pipeline = pipes.shadow_skinned_pipeline;

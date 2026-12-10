@@ -14,3 +14,13 @@ path = "src/lib.rs"
 asa-sdk.workspace = true
 ruzstd = "0.9"
 ark-ue-bridge = { path = "../../../crates/ark-ue-bridge" }
+ark-swapchain-interop = { path = "../../../crates/ark-swapchain-interop" }
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }

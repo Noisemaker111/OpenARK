@@ -863,6 +863,7 @@ fn water_wave_grad(p_m: vec2f, t: f32) -> vec2f {
 @group(0) @binding(0) var hdr_input: texture_2d<f32>;
 @group(0) @binding(1) var post_sampler: sampler;
 @group(0) @binding(2) var<uniform> post_frame: FrameUniform;
+@group(0) @binding(3) var slate_input: texture_2d<f32>;
 
 struct PostOut {
     @builtin(position) clip: vec4f,
@@ -895,9 +896,72 @@ fn aces_filmic(x: vec3f) -> vec3f {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
 }
 
+fn linear_to_srgb_ch(x: f32) -> f32 {
+    let c = clamp(x, 0.0, 1.0);
+    if (c <= 0.0031308) {
+        return c * 12.92;
+    }
+    return 1.055 * pow(c, 1.0 / 2.4) - 0.055;
+}
+
+fn linear_to_srgb(c: vec3f) -> vec3f {
+    return vec3f(
+        linear_to_srgb_ch(c.r),
+        linear_to_srgb_ch(c.g),
+        linear_to_srgb_ch(c.b),
+    );
+}
+
 @fragment fn fs_post(in: PostOut) -> @location(0) vec4f {
     let hdr = textureSample(hdr_input, post_sampler, in.uv).rgb * post_frame.sun_color_exposure.w;
     let mapped = aces_filmic(max(hdr, vec3f(0.0)));
     // Output target is Rgba8UnormSrgb so hardware performs exact linear -> sRGB encoding!
     return vec4f(mapped, 1.0);
+}
+
+// --- Pass 6: Direct SwapChain ACES Tonemap + Native UE5 Slate HUD Alpha Composite ---
+@fragment fn fs_post_composite(in: PostOut) -> @location(0) vec4f {
+    let hdr = textureSample(hdr_input, post_sampler, in.uv).rgb * post_frame.sun_color_exposure.w;
+    let mapped = aces_filmic(max(hdr, vec3f(0.0)));
+    // D3D12 flip-model swapchains are typically linear UNORM where UE5 outputs sRGB-encoded pixels.
+    let encode_srgb = post_frame.viewport_and_lights.w > 0.5;
+    let scene_col = select(mapped, linear_to_srgb(mapped), encode_srgb);
+
+    let slate = textureSample(slate_input, post_sampler, in.uv);
+    let blend_mode = u32(post_frame.viewport_and_lights.z + 0.5);
+    let sa = clamp(slate.a, 0.0, 1.0);
+
+    var out_rgb: vec3f;
+    if (blend_mode == 0u) {
+        // Straight alpha (non-premultiplied RGBA8 Slate overlay)
+        out_rgb = mix(scene_col, slate.rgb, sa);
+    } else if (blend_mode == 1u) {
+        // Premultiplied alpha (UE5 Slate rendered over [0, 0, 0, 0])
+        out_rgb = clamp(slate.rgb + scene_col * (1.0 - sa), vec3f(0.0), vec3f(1.0));
+    } else if (blend_mode == 2u) {
+        // UE5 adaptive over [0,0,0,0]: premultiplied alpha when alpha > 0, plus RGB-only fallback
+        // if a Slate pass wrote color with CW_RGB leaving alpha == 0.
+        let max_rgb = max(slate.r, max(slate.g, slate.b));
+        if (sa > 0.002) {
+            out_rgb = clamp(slate.rgb + scene_col * (1.0 - sa), vec3f(0.0), vec3f(1.0));
+        } else if (max_rgb > 0.004) {
+            out_rgb = slate.rgb;
+        } else {
+            out_rgb = scene_col;
+        }
+    } else {
+        // Mode 3: UE5 Slate transmittance over [0,0,0,1] clear (BF_Zero, BF_InverseSourceAlpha)!
+        // Untouched background stays [0,0,0,1] -> transmittance=1.0 -> scene_col.
+        // Translucent dark hotbar boxes reduce alpha -> scene_col * sa + slate.rgb!
+        // Opaque icons & text drive alpha -> 0 -> slate.rgb, with CW_RGB fallback when sa ~= 1.
+        let max_rgb = max(slate.r, max(slate.g, slate.b));
+        if (sa < 0.99) {
+            out_rgb = clamp(slate.rgb + scene_col * sa, vec3f(0.0), vec3f(1.0));
+        } else if (max_rgb > 0.004) {
+            out_rgb = slate.rgb;
+        } else {
+            out_rgb = scene_col;
+        }
+    }
+    return vec4f(out_rgb, 1.0);
 }

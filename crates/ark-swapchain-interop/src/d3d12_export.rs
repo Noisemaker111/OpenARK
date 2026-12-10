@@ -231,18 +231,23 @@ pub mod win32 {
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     use windows::Win32::Graphics::Direct3D12::{
         D3D12CreateDevice, ID3D12CommandAllocator, ID3D12CommandList, ID3D12CommandQueue,
-        ID3D12Device, ID3D12DeviceChild, ID3D12Fence, ID3D12GraphicsCommandList, ID3D12Resource,
-        D3D12_CLEAR_VALUE, D3D12_CLEAR_VALUE_0, D3D12_COMMAND_LIST_TYPE_DIRECT,
-        D3D12_COMMAND_QUEUE_DESC, D3D12_COMMAND_QUEUE_FLAG_NONE, D3D12_COMMAND_QUEUE_PRIORITY_NORMAL,
-        D3D12_CPU_PAGE_PROPERTY_UNKNOWN, D3D12_FENCE_FLAG_SHARED, D3D12_HEAP_FLAG_NONE,
-        D3D12_HEAP_FLAG_SHARED, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_DEFAULT,
-        D3D12_HEAP_TYPE_UPLOAD, D3D12_MEMORY_POOL_UNKNOWN, D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
-        D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+        ID3D12DescriptorHeap, ID3D12Device, ID3D12DeviceChild, ID3D12Fence,
+        ID3D12GraphicsCommandList, ID3D12Resource, D3D12_CLEAR_VALUE, D3D12_CLEAR_VALUE_0,
+        D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_QUEUE_DESC, D3D12_COMMAND_QUEUE_FLAG_NONE,
+        D3D12_COMMAND_QUEUE_PRIORITY_NORMAL, D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+        D3D12_DESCRIPTOR_HEAP_DESC, D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+        D3D12_DESCRIPTOR_HEAP_TYPE_RTV, D3D12_FENCE_FLAG_NONE, D3D12_FENCE_FLAG_SHARED,
+        D3D12_HEAP_FLAG_NONE, D3D12_HEAP_FLAG_SHARED, D3D12_HEAP_PROPERTIES,
+        D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK, D3D12_HEAP_TYPE_UPLOAD,
+        D3D12_MEMORY_POOL_UNKNOWN, D3D12_PLACED_SUBRESOURCE_FOOTPRINT, D3D12_RESOURCE_BARRIER,
+        D3D12_RESOURCE_BARRIER_0, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
         D3D12_RESOURCE_BARRIER_FLAG_NONE, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
-        D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-        D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,
-        D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATE_COMMON,
-        D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_GENERIC_READ,
+        D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER,
+        D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
+        D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, D3D12_RESOURCE_FLAG_NONE,
+        D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST,
+        D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_GENERIC_READ,
+        D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET,
         D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_SUBRESOURCE_FOOTPRINT,
         D3D12_TEXTURE_COPY_LOCATION, D3D12_TEXTURE_COPY_LOCATION_0,
         D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
@@ -685,12 +690,12 @@ pub mod win32 {
                     .Reset(&self.allocator, None)
                     .map_err(|e| map_hresult("ID3D12GraphicsCommandList::Reset", e))?;
 
-                let to_copy = transition_barrier(
+                let mut b_copy = [transition_barrier(
                     &target.resource,
                     D3D12_RESOURCE_STATE_COMMON,
                     D3D12_RESOURCE_STATE_COPY_DEST,
-                );
-                self.cmd_list.ResourceBarrier(&[to_copy]);
+                )];
+                emit_transition_barriers(&self.cmd_list, &mut b_copy);
 
                 let dst_loc = D3D12_TEXTURE_COPY_LOCATION {
                     pResource: core::mem::ManuallyDrop::new(Some(target.resource.clone())),
@@ -721,12 +726,12 @@ pub mod win32 {
                 core::mem::ManuallyDrop::drop(&mut dst_loc.pResource);
                 core::mem::ManuallyDrop::drop(&mut src_loc.pResource);
 
-                let to_common = transition_barrier(
+                let mut b_common = [transition_barrier(
                     &target.resource,
                     D3D12_RESOURCE_STATE_COPY_DEST,
                     D3D12_RESOURCE_STATE_COMMON,
-                );
-                self.cmd_list.ResourceBarrier(&[to_common]);
+                )];
+                emit_transition_barriers(&self.cmd_list, &mut b_common);
                 self.cmd_list
                     .Close()
                     .map_err(|e| map_hresult("ID3D12GraphicsCommandList::Close", e))?;
@@ -757,6 +762,422 @@ pub mod win32 {
 
             Ok(())
         }
+
+        /// Reads back a shared D3D12 texture (`COMMON -> COPY_SOURCE -> COMMON`) into tightly
+        /// packed host RGBA8 bytes after waiting for `fence >= wait_value` on the direct queue.
+        pub fn wait_and_readback_rgba8(
+            &self,
+            source: &LiveD3d12SharedTexture,
+            fence: &LiveD3d12SharedFence,
+            wait_value: u64,
+        ) -> InteropResult<Vec<u8>> {
+            let width = source.export.width;
+            let height = source.export.height;
+            let bpp = source.export.format.bytes_per_pixel();
+            let row_bytes = (width * bpp) as usize;
+            let aligned_pitch = ((width * bpp) + 255) & !255;
+            let buf_size = u64::from(aligned_pitch) * u64::from(height);
+
+            let readback_heap = D3D12_HEAP_PROPERTIES {
+                Type: D3D12_HEAP_TYPE_READBACK,
+                CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+                MemoryPoolPreference: D3D12_MEMORY_POOL_UNKNOWN,
+                CreationNodeMask: 1,
+                VisibleNodeMask: 1,
+            };
+            let buf_desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Alignment: 0,
+                Width: buf_size,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: DXGI_FORMAT(0),
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                Flags: D3D12_RESOURCE_FLAG_NONE,
+            };
+            let mut rb_buf: Option<ID3D12Resource> = None;
+            unsafe {
+                self.device.CreateCommittedResource(
+                    &readback_heap,
+                    D3D12_HEAP_FLAG_NONE,
+                    &buf_desc,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    None,
+                    &mut rb_buf,
+                )
+            }
+            .map_err(|e| map_hresult("ID3D12Device::CreateCommittedResource(Readback)", e))?;
+            let rb_buf = rb_buf.ok_or(InteropError::NullHandle)?;
+
+            let done_fence: ID3D12Fence =
+                unsafe { self.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
+                    .map_err(|e| map_hresult("ID3D12Device::CreateFence(Readback)", e))?;
+
+            unsafe {
+                self.queue
+                    .Wait(&fence.fence, wait_value)
+                    .map_err(|e| map_hresult("ID3D12CommandQueue::Wait", e))?;
+                self.allocator
+                    .Reset()
+                    .map_err(|e| map_hresult("ID3D12CommandAllocator::Reset", e))?;
+                self.cmd_list
+                    .Reset(&self.allocator, None)
+                    .map_err(|e| map_hresult("ID3D12GraphicsCommandList::Reset", e))?;
+
+                let mut b_src = [transition_barrier(
+                    &source.resource,
+                    D3D12_RESOURCE_STATE_COMMON,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                )];
+                emit_transition_barriers(&self.cmd_list, &mut b_src);
+
+                let dst_loc = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: core::mem::ManuallyDrop::new(Some(rb_buf.clone())),
+                    Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        PlacedFootprint: D3D12_PLACED_SUBRESOURCE_FOOTPRINT {
+                            Offset: 0,
+                            Footprint: D3D12_SUBRESOURCE_FOOTPRINT {
+                                Format: DXGI_FORMAT(source.export.format.as_dxgi() as i32),
+                                Width: width,
+                                Height: height,
+                                Depth: 1,
+                                RowPitch: aligned_pitch,
+                            },
+                        },
+                    },
+                };
+                let src_loc = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: core::mem::ManuallyDrop::new(Some(source.resource.clone())),
+                    Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
+                };
+                self.cmd_list
+                    .CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None);
+                let mut dst_loc = dst_loc;
+                let mut src_loc = src_loc;
+                core::mem::ManuallyDrop::drop(&mut dst_loc.pResource);
+                core::mem::ManuallyDrop::drop(&mut src_loc.pResource);
+
+                let mut b_common = [transition_barrier(
+                    &source.resource,
+                    D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    D3D12_RESOURCE_STATE_COMMON,
+                )];
+                emit_transition_barriers(&self.cmd_list, &mut b_common);
+                self.cmd_list
+                    .Close()
+                    .map_err(|e| map_hresult("ID3D12GraphicsCommandList::Close", e))?;
+
+                let lists: [Option<ID3D12CommandList>; 1] = [Some(
+                    self.cmd_list
+                        .cast()
+                        .map_err(|e| map_hresult("CommandList::cast", e))?,
+                )];
+                self.queue.ExecuteCommandLists(&lists);
+                self.queue
+                    .Signal(&done_fence, 1)
+                    .map_err(|e| map_hresult("ID3D12CommandQueue::Signal(Readback)", e))?;
+
+                let event = windows::Win32::System::Threading::CreateEventW(
+                    None,
+                    false,
+                    false,
+                    PCWSTR::null(),
+                )
+                .map_err(|e| map_hresult("CreateEventW", e))?;
+                done_fence
+                    .SetEventOnCompletion(1, event)
+                    .map_err(|e| map_hresult("ID3D12Fence::SetEventOnCompletion", e))?;
+                windows::Win32::System::Threading::WaitForSingleObject(event, 5_000);
+                let _ = windows::Win32::Foundation::CloseHandle(event);
+
+                let mut mapped: *mut core::ffi::c_void = core::ptr::null_mut();
+                rb_buf
+                    .Map(0, None, Some(&mut mapped))
+                    .map_err(|e| map_hresult("ID3D12Resource::Map(Readback)", e))?;
+                let src = mapped as *const u8;
+                let mut out = vec![0u8; row_bytes * (height as usize)];
+                for y in 0..height as usize {
+                    core::ptr::copy_nonoverlapping(
+                        src.add(y * aligned_pitch as usize),
+                        out.as_mut_ptr().add(y * row_bytes),
+                        row_bytes,
+                    );
+                }
+                rb_buf.Unmap(0, None);
+                Ok(out)
+            }
+        }
+    }
+
+    /// Ring-buffered D3D12 command recorder on UE5's live `ID3D12Device` + `ID3D12CommandQueue`
+    /// for zero-CPU-stall `Present` cutover:
+    /// - Copies UE5's Slate-drawn backbuffer into the shared Slate overlay & signals the timeline fence
+    /// - GPU-waits for Vulkan's composite pass and copies the shared composite target into the backbuffer
+    /// - Alpha-clears the next swapchain backbuffer to `[0, 0, 0, 0]` right after `Present` so the
+    ///   next frame's native Slate HUD draws onto a clean transparent canvas.
+    pub struct D3d12PresentCopier {
+        device: ID3D12Device,
+        allocators: Vec<ID3D12CommandAllocator>,
+        allocator_fence_vals: Vec<u64>,
+        cmd_list: ID3D12GraphicsCommandList,
+        rtv_heap: ID3D12DescriptorHeap,
+        rtv_stride: usize,
+        ring_cursor: usize,
+        ring_fence: ID3D12Fence,
+        ring_seq: u64,
+    }
+
+    impl D3d12PresentCopier {
+        const RING_SIZE: usize = 8;
+
+        pub fn new(device: &ID3D12Device) -> InteropResult<Self> {
+            let mut allocators = Vec::with_capacity(Self::RING_SIZE);
+            for _ in 0..Self::RING_SIZE {
+                let alloc: ID3D12CommandAllocator =
+                    unsafe { device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT) }
+                        .map_err(|e| map_hresult("CreateCommandAllocator(PresentCopier)", e))?;
+                allocators.push(alloc);
+            }
+            let cmd_list: ID3D12GraphicsCommandList = unsafe {
+                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocators[0], None)
+            }
+            .map_err(|e| map_hresult("CreateCommandList(PresentCopier)", e))?;
+            unsafe { cmd_list.Close() }
+                .map_err(|e| map_hresult("CommandList::Close(PresentCopier)", e))?;
+
+            let heap_desc = D3D12_DESCRIPTOR_HEAP_DESC {
+                Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
+                NumDescriptors: 4,
+                Flags: D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
+                NodeMask: 0,
+            };
+            let rtv_heap: ID3D12DescriptorHeap =
+                unsafe { device.CreateDescriptorHeap(&heap_desc) }
+                    .map_err(|e| map_hresult("CreateDescriptorHeap(RTV)", e))?;
+            let rtv_stride =
+                unsafe { device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) }
+                    as usize;
+            let ring_fence: ID3D12Fence =
+                unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
+                    .map_err(|e| map_hresult("CreateFence(PresentCopier)", e))?;
+
+            Ok(Self {
+                device: device.clone(),
+                allocators,
+                allocator_fence_vals: vec![0; Self::RING_SIZE],
+                cmd_list,
+                rtv_heap,
+                rtv_stride,
+                ring_cursor: 0,
+                ring_fence,
+                ring_seq: 0,
+            })
+        }
+
+        fn begin_cmd(&mut self) -> InteropResult<usize> {
+            let slot = self.ring_cursor;
+            self.ring_cursor = (self.ring_cursor + 1) % Self::RING_SIZE;
+            let needed = self.allocator_fence_vals[slot];
+            if needed > 0 && unsafe { self.ring_fence.GetCompletedValue() } < needed {
+                self.wait_ring_value(needed, 2_000)?;
+            }
+            unsafe {
+                self.allocators[slot]
+                    .Reset()
+                    .map_err(|e| map_hresult("CommandAllocator::Reset", e))?;
+                self.cmd_list
+                    .Reset(&self.allocators[slot], None)
+                    .map_err(|e| map_hresult("CommandList::Reset", e))?;
+            }
+            Ok(slot)
+        }
+
+        fn submit_cmd(&mut self, queue: &ID3D12CommandQueue, slot: usize) -> InteropResult<()> {
+            unsafe {
+                self.cmd_list
+                    .Close()
+                    .map_err(|e| map_hresult("CommandList::Close", e))?;
+                let list: ID3D12CommandList = self
+                    .cmd_list
+                    .cast()
+                    .map_err(|e| map_hresult("CommandList::cast", e))?;
+                let lists = [Some(list)];
+                queue.ExecuteCommandLists(&lists);
+                self.ring_seq += 1;
+                queue
+                    .Signal(&self.ring_fence, self.ring_seq)
+                    .map_err(|e| map_hresult("CommandQueue::Signal(Ring)", e))?;
+                self.allocator_fence_vals[slot] = self.ring_seq;
+            }
+            Ok(())
+        }
+
+        fn wait_ring_value(&self, target: u64, timeout_ms: u32) -> InteropResult<()> {
+            if unsafe { self.ring_fence.GetCompletedValue() } >= target {
+                return Ok(());
+            }
+            let event = unsafe {
+                windows::Win32::System::Threading::CreateEventW(
+                    None,
+                    false,
+                    false,
+                    PCWSTR::null(),
+                )
+            }
+            .map_err(|e| map_hresult("CreateEventW(Ring)", e))?;
+            let set_res = unsafe { self.ring_fence.SetEventOnCompletion(target, event) };
+            if set_res.is_ok() {
+                unsafe { windows::Win32::System::Threading::WaitForSingleObject(event, timeout_ms) };
+            }
+            unsafe {
+                let _ = windows::Win32::Foundation::CloseHandle(event);
+            }
+            set_res.map_err(|e| map_hresult("ID3D12Fence::SetEventOnCompletion(Ring)", e))
+        }
+
+        /// Drains all in-flight copier commands on `queue` (required before `ResizeBuffers` / teardown).
+        pub fn drain(&mut self, queue: &ID3D12CommandQueue) -> InteropResult<()> {
+            self.ring_seq += 1;
+            let target = self.ring_seq;
+            unsafe { queue.Signal(&self.ring_fence, target) }
+                .map_err(|e| map_hresult("CommandQueue::Signal(Drain)", e))?;
+            self.wait_ring_value(target, 5_000)
+        }
+
+        /// Copies `backbuffer` (`PRESENT` -> `COPY_SOURCE` -> `PRESENT`) into `slate_target`
+        /// (`COMMON` -> `COPY_DEST` -> `COMMON`) and signals `shared_fence` to `signal_value`.
+        pub fn copy_backbuffer_to_slate_and_signal(
+            &mut self,
+            queue: &ID3D12CommandQueue,
+            backbuffer: &ID3D12Resource,
+            slate_target: &ID3D12Resource,
+            shared_fence: &LiveD3d12SharedFence,
+            signal_value: u64,
+        ) -> InteropResult<()> {
+            let slot = self.begin_cmd()?;
+            unsafe {
+                let mut pre = [
+                    transition_barrier(
+                        backbuffer,
+                        D3D12_RESOURCE_STATE_PRESENT,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                    transition_barrier(
+                        slate_target,
+                        D3D12_RESOURCE_STATE_COMMON,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                    ),
+                ];
+                emit_transition_barriers(&self.cmd_list, &mut pre);
+                self.cmd_list.CopyResource(slate_target, backbuffer);
+                let mut post = [
+                    transition_barrier(
+                        backbuffer,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        D3D12_RESOURCE_STATE_PRESENT,
+                    ),
+                    transition_barrier(
+                        slate_target,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                        D3D12_RESOURCE_STATE_COMMON,
+                    ),
+                ];
+                emit_transition_barriers(&self.cmd_list, &mut post);
+            }
+            self.submit_cmd(queue, slot)?;
+            shared_fence.signal_on_queue(queue, signal_value)
+        }
+
+        /// GPU-waits on `shared_fence >= wait_value` on `queue`, then (if `!direct_share`)
+        /// copies `composite_source` (`COMMON`) into `backbuffer` (`PRESENT`).
+        pub fn wait_and_copy_composite_to_backbuffer(
+            &mut self,
+            queue: &ID3D12CommandQueue,
+            composite_source: &ID3D12Resource,
+            backbuffer: &ID3D12Resource,
+            shared_fence: &LiveD3d12SharedFence,
+            wait_value: u64,
+            direct_share: bool,
+        ) -> InteropResult<()> {
+            unsafe { queue.Wait(&shared_fence.fence, wait_value) }
+                .map_err(|e| map_hresult("CommandQueue::Wait(SharedFence)", e))?;
+            if direct_share {
+                return Ok(());
+            }
+            let slot = self.begin_cmd()?;
+            unsafe {
+                let mut pre = [
+                    transition_barrier(
+                        composite_source,
+                        D3D12_RESOURCE_STATE_COMMON,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                    ),
+                    transition_barrier(
+                        backbuffer,
+                        D3D12_RESOURCE_STATE_PRESENT,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                    ),
+                ];
+                emit_transition_barriers(&self.cmd_list, &mut pre);
+                self.cmd_list.CopyResource(backbuffer, composite_source);
+                let mut post = [
+                    transition_barrier(
+                        backbuffer,
+                        D3D12_RESOURCE_STATE_COPY_DEST,
+                        D3D12_RESOURCE_STATE_PRESENT,
+                    ),
+                    transition_barrier(
+                        composite_source,
+                        D3D12_RESOURCE_STATE_COPY_SOURCE,
+                        D3D12_RESOURCE_STATE_COMMON,
+                    ),
+                ];
+                emit_transition_barriers(&self.cmd_list, &mut post);
+            }
+            self.submit_cmd(queue, slot)
+        }
+
+        /// Clears `backbuffer` (`PRESENT -> RENDER_TARGET -> PRESENT`) to `[0.0, 0.0, 0.0, clear_alpha]`
+        /// right after `Present` so UE5's native Slate HUD draws onto a clean canvas on the next frame
+        /// (`clear_alpha = 1.0` for UE5 transmittance alpha `BF_Zero, BF_InverseSourceAlpha`; `0.0` for
+        /// premultiplied/straight alpha).
+        pub fn clear_backbuffer_transparent(
+            &mut self,
+            queue: &ID3D12CommandQueue,
+            backbuffer: &ID3D12Resource,
+            rtv_slot: u32,
+            clear_alpha: f32,
+        ) -> InteropResult<()> {
+            let slot = self.begin_cmd()?;
+            unsafe {
+                let mut rtv = self.rtv_heap.GetCPUDescriptorHandleForHeapStart();
+                rtv.ptr += (rtv_slot as usize % 4) * self.rtv_stride;
+                self.device
+                    .CreateRenderTargetView(backbuffer, None, rtv);
+                let mut to_rt = [transition_barrier(
+                    backbuffer,
+                    D3D12_RESOURCE_STATE_PRESENT,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET,
+                )];
+                emit_transition_barriers(&self.cmd_list, &mut to_rt);
+                self.cmd_list
+                    .ClearRenderTargetView(rtv, &[0.0, 0.0, 0.0, clear_alpha], None);
+                let mut to_present = [transition_barrier(
+                    backbuffer,
+                    D3D12_RESOURCE_STATE_RENDER_TARGET,
+                    D3D12_RESOURCE_STATE_PRESENT,
+                )];
+                emit_transition_barriers(&self.cmd_list, &mut to_present);
+            }
+            self.submit_cmd(queue, slot)
+        }
     }
 
     fn transition_barrier(
@@ -775,6 +1196,20 @@ pub mod win32 {
                     StateAfter: after,
                 }),
             },
+        }
+    }
+
+    /// Submits transition barriers on `cmd_list` and releases every cloned `ID3D12Resource` COM ref.
+    unsafe fn emit_transition_barriers(
+        cmd_list: &ID3D12GraphicsCommandList,
+        barriers: &mut [D3D12_RESOURCE_BARRIER],
+    ) {
+        unsafe {
+            cmd_list.ResourceBarrier(barriers);
+            for barrier in barriers {
+                let trans = &mut *barrier.Anonymous.Transition;
+                core::mem::ManuallyDrop::drop(&mut trans.pResource);
+            }
         }
     }
 }

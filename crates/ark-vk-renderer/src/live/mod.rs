@@ -13,6 +13,7 @@ pub mod resources;
 
 use std::{collections::HashMap, ops::Range, path::Path};
 
+use ark_swapchain_interop::AdapterLuid;
 use bytemuck::{Pod, Zeroable};
 
 use crate::{
@@ -23,9 +24,11 @@ use crate::{
 use pipelines::{
     build_live_pipelines, create_bind_group_and_pipeline_layouts, LivePipelineLayouts,
 };
+pub use resources::SwapchainInteropConfig;
 use resources::{
     create_device_and_targets, create_dynamic_buffers, create_fallback_texture_bg,
     create_water_resources, CachedGpuMesh, CachedGpuTexture, SnapshotRecorder,
+    SwapchainInteropTargets,
 };
 
 /// Vertex format for persistent cached static, skeletal, and landscape GPU meshes (32 bytes).
@@ -191,11 +194,22 @@ pub struct LiveImage {
     pub submit_and_readback_ms: f64,
 }
 
+/// Timings returned by [`LiveBackend::render_to_interop_swapchain`] (zero CPU staging readback!).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LiveInteropFrameResult {
+    pub gpu_ms: f64,
+    pub upload_ms: f64,
+    pub submit_ms: f64,
+}
+
 pub struct LiveBackend {
     device: wgpu::Device,
     queue: wgpu::Queue,
     pub adapter: String,
+    adapter_luid: AdapterLuid,
+    supports_win32_interop: bool,
     supports_bc: bool,
+    wgsl_source: String,
     generation: u64,
     recorder: Option<SnapshotRecorder>,
 
@@ -205,10 +219,14 @@ pub struct LiveBackend {
     textures: HashMap<u64, CachedGpuTexture>,
     fallback_texture_bg: wgpu::BindGroup,
     linear_sampler: wgpu::Sampler,
+    clamp_sampler: wgpu::Sampler,
     shadow_sampler: wgpu::Sampler,
     texture_bgl: wgpu::BindGroupLayout,
     frame_bgl: wgpu::BindGroupLayout,
     bone_bgl: wgpu::BindGroupLayout,
+    water_depth_bgl: wgpu::BindGroupLayout,
+    post_bgl: wgpu::BindGroupLayout,
+    post_composite_bgl: wgpu::BindGroupLayout,
 
     // Persistent growing dynamic per-frame buffers (zero steady-state buffer creation)
     frame_uniform: wgpu::Buffer,
@@ -247,6 +265,9 @@ pub struct LiveBackend {
     post_pipeline: wgpu::RenderPipeline,
     post_bg: wgpu::BindGroup,
 
+    // Phase 2E direct D3D12 <-> Vulkan swapchain & Slate HUD interop targets (opt-in)
+    swapchain_interop: Option<SwapchainInteropTargets>,
+
     // Render targets & readback
     _hdr_color: wgpu::Texture,
     hdr_view: wgpu::TextureView,
@@ -263,13 +284,41 @@ pub struct LiveBackend {
     pitch: u32,
 }
 
+impl Drop for LiveBackend {
+    fn drop(&mut self) {
+        self.teardown_swapchain_interop();
+    }
+}
+
 impl LiveBackend {
     pub fn new(width: u32, height: u32) -> Result<Self, String> {
-        Self::new_with_wgsl(width, height, include_str!("../live.wgsl"))
+        Self::new_with_wgsl_and_luid(width, height, include_str!("../live.wgsl"), None)
+    }
+
+    pub fn new_for_luid(
+        width: u32,
+        height: u32,
+        expected_luid: AdapterLuid,
+    ) -> Result<Self, String> {
+        Self::new_with_wgsl_and_luid(
+            width,
+            height,
+            include_str!("../live.wgsl"),
+            Some(expected_luid),
+        )
     }
 
     pub fn new_with_wgsl(width: u32, height: u32, wgsl_source: &str) -> Result<Self, String> {
-        let dev_targets = create_device_and_targets(width, height)?;
+        Self::new_with_wgsl_and_luid(width, height, wgsl_source, None)
+    }
+
+    pub fn new_with_wgsl_and_luid(
+        width: u32,
+        height: u32,
+        wgsl_source: &str,
+        expected_luid: Option<AdapterLuid>,
+    ) -> Result<Self, String> {
+        let dev_targets = create_device_and_targets(width, height, expected_luid)?;
         let (bgls, pipeline_layouts) =
             create_bind_group_and_pipeline_layouts(&dev_targets.device);
         let pipes = build_live_pipelines(&dev_targets.device, &pipeline_layouts, wgsl_source)?;
@@ -298,7 +347,10 @@ impl LiveBackend {
             device: dev_targets.device,
             queue: dev_targets.queue,
             adapter: dev_targets.adapter,
+            adapter_luid: dev_targets.adapter_luid,
+            supports_win32_interop: dev_targets.supports_win32_interop,
             supports_bc: dev_targets.supports_bc,
+            wgsl_source: wgsl_source.to_owned(),
             generation: 1,
             recorder: None,
             meshes: HashMap::new(),
@@ -306,10 +358,14 @@ impl LiveBackend {
             textures: HashMap::new(),
             fallback_texture_bg,
             linear_sampler: dev_targets.linear_sampler,
+            clamp_sampler: dev_targets.clamp_sampler,
             shadow_sampler: dev_targets.shadow_sampler,
             texture_bgl: bgls.texture_bgl,
             frame_bgl: bgls.frame_bgl,
             bone_bgl: bgls.bone_bgl,
+            water_depth_bgl: bgls.water_depth_bgl,
+            post_bgl: bgls.post_bgl,
+            post_composite_bgl: bgls.post_composite_bgl,
             frame_uniform: dyn_bufs.frame_uniform,
             instance_buffer: dyn_bufs.instance_buffer,
             instance_capacity: dyn_bufs.instance_capacity,
@@ -341,6 +397,7 @@ impl LiveBackend {
             water_pipeline: pipes.water_pipeline,
             post_pipeline: pipes.post_pipeline,
             post_bg: dyn_bufs.post_bg,
+            swapchain_interop: None,
             _hdr_color: dev_targets.hdr_color,
             hdr_view: dev_targets.hdr_view,
             depth_tex: dev_targets.depth_tex,
@@ -780,5 +837,194 @@ mod tests {
         backend.clear_caches();
         assert_eq!(backend.cached_mesh_count(), 0);
         assert_eq!(backend.cached_texture_count(), 0);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn live_backend_d3d12_interop_pass6_composites_3d_and_slate_zero_leaks() {
+        use ark_swapchain_interop::d3d12_export::win32::{
+            create_shared_slate_overlay, create_shared_timeline_fence, D3d12HeadlessContext,
+        };
+        use ark_swapchain_interop::d3d12_export::{
+            generate_slate_test_pattern_rgba8, D3d12SlateSurfaceDesc,
+        };
+        use ark_swapchain_interop::vk_import::{live_vk_image_count, live_vk_semaphore_count};
+        use ark_swapchain_interop::{live_win32_handle_count, InteropFormat};
+
+        let Ok(d3d) = D3d12HeadlessContext::new_hardware(None) else {
+            return; // Skip if no hardware D3D12 adapter.
+        };
+        let handles_before = live_win32_handle_count();
+        let vk_imgs_before = live_vk_image_count();
+        let vk_sems_before = live_vk_semaphore_count();
+
+        let width = 256u32;
+        let height = 256u32;
+        let mut backend = LiveBackend::new_for_luid(width, height, d3d.adapter_luid)
+            .expect("LUID-matched LiveBackend must open on the same GPU as D3D12");
+        assert!(backend.supports_win32_interop());
+        assert_eq!(backend.adapter_luid(), d3d.adapter_luid);
+
+        // Bogus LUID must fail closed!
+        let bogus = AdapterLuid::from_parts(0xDEAD_BEEF, 0x1337);
+        assert!(LiveBackend::new_for_luid(width, height, bogus).is_err());
+
+        let slate_desc = D3d12SlateSurfaceDesc::alpha_cleared_rgba8(width, height).unwrap();
+        let slate_tex =
+            create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 0, Some(d3d.adapter_luid))
+                .expect("export shared Slate overlay");
+        let target_tex0 =
+            create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 0, Some(d3d.adapter_luid))
+                .expect("export shared composite target 0");
+        let target_tex1 =
+            create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 1, Some(d3d.adapter_luid))
+                .expect("export shared composite target 1");
+        let fence = create_shared_timeline_fence(&d3d.device, 0, Some(d3d.adapter_luid))
+            .expect("export shared D3D12 timeline fence");
+
+        backend
+            .configure_swapchain_interop(&SwapchainInteropConfig {
+                expected_luid: d3d.adapter_luid,
+                resize_epoch: 1,
+                width,
+                height,
+                slate_handle: slate_tex.export.handle.as_raw_u64(),
+                slate_format: InteropFormat::R8G8B8A8Unorm,
+                backbuffer_handles: vec![
+                    target_tex0.export.handle.as_raw_u64(),
+                    target_tex1.export.handle.as_raw_u64(),
+                ],
+                backbuffer_format: InteropFormat::R8G8B8A8Unorm,
+                timeline_fence_handle: fence.export.handle.as_raw_u64(),
+                timeline_initial_value: 0,
+            })
+            .expect("configure_swapchain_interop");
+
+        // Upload a deterministic Slate HUD pattern (transparent top-left, gold badge at (4..20,4..20),
+        // crisp white center crosshair) via D3D12 and signal fence = 1.
+        let slate_pixels = generate_slate_test_pattern_rgba8(width, height, 7);
+        d3d.upload_rgba8_and_signal(&slate_tex, &slate_pixels, &fence, 1)
+            .expect("upload Slate via D3D12");
+
+        // Upload a bright 3D triangle visible in top-left/center.
+        let mesh_verts = [
+            LiveVertex {
+                pos: [-180.0, 200.0, -80.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 0.0],
+            },
+            LiveVertex {
+                pos: [180.0, 200.0, -80.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 0.0],
+            },
+            LiveVertex {
+                pos: [0.0, 200.0, 140.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.5, 1.0],
+            },
+        ];
+        backend.upload_mesh(1, &mesh_verts, &[0, 1, 2]);
+        let vp: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let inv_vp = mat4_inverse(&vp).unwrap();
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let packet = LiveFramePacket {
+            view_projection: vp,
+            inv_view_projection: inv_vp,
+            camera_world_z: 150.0,
+            water_level_rel_z: -200.0,
+            water_enabled: false,
+            time_seconds: 1.0,
+            sun_direction: [0.4, -0.3, 0.85],
+            sun_color: [1.0, 0.94, 0.82],
+            sun_intensity: 3.2,
+            instances: vec![LiveInstance {
+                rows: ident,
+                tint: [0.9, 0.4, 0.2, 0.0],
+                material_params: [0.6, 0.0, 0.0, 0.0],
+            }],
+            skinned_instances: Vec::new(),
+            bone_matrices: Vec::new(),
+            lights: Vec::new(),
+            draws: vec![LiveMeshDraw {
+                mesh_key: 1,
+                texture_key: 0,
+                indices: 0..3,
+                instances: 0..1,
+                alpha_masked: false,
+                two_sided: true,
+                cast_shadow: true,
+                near_shadow: true,
+                shadow_only: false,
+            }],
+            skinned_draws: Vec::new(),
+            landscape_draws: Vec::new(),
+        };
+
+        // Render Pass 1-4 + Pass 6 straight-alpha Slate composite into target_tex0 (wait=1, signal=2)!
+        backend
+            .render_to_interop_swapchain(&packet, 0, 1, 2, 0)
+            .expect("render_to_interop_swapchain");
+
+        // Read back target_tex0 on D3D12 AFTER GPU-waiting on shared fence >= 2!
+        let composited = d3d
+            .wait_and_readback_rgba8(&target_tex0, &fence, 2)
+            .expect("D3D12 wait + readback");
+        assert_eq!(composited.len(), (width * height * 4) as usize);
+
+        // 1. Gold Slate badge at (10, 10) must be exact [245, 200, 72, 255] (±1 for filter/rounding)!
+        let badge = &composited[((10 * width + 10) * 4) as usize..][..4];
+        assert!(
+            badge[0].abs_diff(245) <= 2
+                && badge[1].abs_diff(200) <= 2
+                && badge[2].abs_diff(72) <= 2
+                && badge[3] == 255,
+            "expected gold Slate badge at (10,10), got {:?}",
+            badge
+        );
+
+        // 2. White center crosshair at (128, 128) must be [255, 255, 255, 255]!
+        let cross = &composited[((128 * width + 128) * 4) as usize..][..4];
+        assert!(
+            cross[0] >= 250 && cross[1] >= 250 && cross[2] >= 250 && cross[3] == 255,
+            "expected crisp white Slate crosshair at center, got {:?}",
+            cross
+        );
+
+        // 3. Top-left transparent Slate region (64, 32) must show our 3D sky (non-black blue sky, NOT [0,0,0,0])!
+        let sky_px = &composited[((32 * width + 64) * 4) as usize..][..4];
+        assert!(
+            sky_px[2] > 60 && sky_px[3] == 255,
+            "expected 3D sky visible through alpha=0 Slate region at (64,32), got {:?}",
+            sky_px
+        );
+
+        // Teardown interop + drop D3D12 handles and prove ZERO handle/Vulkan leaks!
+        backend.teardown_swapchain_interop();
+        drop(backend);
+        drop(slate_tex);
+        drop(target_tex0);
+        drop(target_tex1);
+        drop(fence);
+        assert_eq!(live_vk_image_count(), vk_imgs_before, "leaked VkImportedImage");
+        assert_eq!(
+            live_vk_semaphore_count(),
+            vk_sems_before,
+            "leaked VkImportedSemaphore"
+        );
+        assert_eq!(
+            live_win32_handle_count(),
+            handles_before,
+            "leaked Win32 NT handle"
+        );
     }
 }
