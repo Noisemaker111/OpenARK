@@ -6,12 +6,23 @@
 // to client-stream's bounded persistent disk LRU cache.
 
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, openSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  readSync,
+  writeFileSync,
+} from "node:fs";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 import {
   decryptAndDecompressSteamChunk,
+  parseSteamManifestAllFiles,
   parseSteamManifestUcasChunks,
+  type ManifestFileChunks,
   type SteamChunk,
 } from "./fetch-native-patch";
 
@@ -19,8 +30,12 @@ export const DEFAULT_MANIFEST_PATH =
   "C:\\Users\\Jk101\\asa-server\\client-utoc\\.DepotDownloader\\2399831_2361110110825778296.manifest";
 export const DEFAULT_ORIG_UTOC_PATH =
   "C:\\Users\\Jk101\\asa-server\\client-utoc\\ShooterGame\\Content\\Paks\\pakchunk0-Windows.utoc";
+export const DEFAULT_SLIM_PAKS_DIR =
+  "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended\\ShooterGame\\Content\\Paks";
 export const DEFAULT_PAK99_UTOC_PATH =
   "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended\\ShooterGame\\Content\\Paks\\pakchunk99-Windows.utoc";
+export const DEFAULT_PAK0_UTOC_PATH =
+  "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended\\ShooterGame\\Content\\Paks\\pakchunk0-Windows.utoc";
 const STEAM_USER_MODULE =
   "C:\\Users\\Jk101\\asa-server\\steam-tools\\node_modules\\steam-user\\index.js";
 
@@ -240,17 +255,32 @@ export interface SyntheticHeaderSidecarEntry {
   compressedSize: number;
   binOffset: number;
   sha256: string;
+  /** Optional UE5 FIoChunkId (hex) owning this block for auditability. */
+  chunkIdHex?: string;
+  /** Optional UE5 FIoHash (BLAKE3-160 hex from .utoc ChunkMetas) of the owning chunk. */
+  ioHashHex?: string;
 }
 
 export interface SyntheticHeaderSidecarManifest {
   version: 1;
   container: string;
   blockCount: number;
+  /** Total synthetic bytes stored in the companion `.header-blocks.bin`. */
+  totalBytes?: number;
+  /** Expected logical virtual `.ucas` size (16-byte aligned) from `.utoc`. */
+  virtualUcasSize?: number;
+  /** SHA-256 of the source `.utoc` file when generated (optional integrity anchor). */
+  utocSha256?: string;
   entries: SyntheticHeaderSidecarEntry[];
 }
 
-export function syntheticHeaderSidecarPaths(utocPath: string): { jsonPath: string; binPath: string } {
-  const base = utocPath.replace(/\.utoc$/i, "");
+export function syntheticHeaderSidecarPaths(
+  utocPath: string,
+  outDir?: string,
+): { jsonPath: string; binPath: string } {
+  const stem = path.basename(utocPath).replace(/\.utoc$/i, "");
+  const dir = outDir ?? path.dirname(utocPath);
+  const base = path.join(dir, stem);
   return {
     jsonPath: `${base}.header-blocks.json`,
     binPath: `${base}.header-blocks.bin`,
@@ -258,23 +288,48 @@ export function syntheticHeaderSidecarPaths(utocPath: string): { jsonPath: strin
 }
 
 /**
- * Extract the tiny (~700 KB) synthetic FIoContainerHeader blocks from a local `.ucas` into a
- * verified `.header-blocks.{json,bin}` sidecar so the 55 GiB `.ucas` file can be deleted safely.
+ * Extract ONLY the synthetic/modified blocks (e.g. patched `FIoContainerHeader`) from a read-only
+ * `.ucas` into a SHA-256 verified `.header-blocks.{json,bin}` sidecar so the multi-GiB `.ucas`
+ * can be virtual-streamed from `$0` Valve SteamPipe CDN.
  */
 export function extractSyntheticHeaderSidecar(
   utocPath: string,
   origUtocPath: string,
   ucasPath: string,
-): { jsonPath: string; binPath: string; blockCount: number; totalBytes: number } {
+  outDir?: string,
+): {
+  container: string;
+  jsonPath: string;
+  binPath: string;
+  blockCount: number;
+  mappedBlocks: number;
+  totalBlocks: number;
+  totalBytes: number;
+  virtualUcasSize: number;
+  utocSha256: string;
+} {
   const orig = parseUtocFile(origUtocPath);
-  const utoc = parseUtocFile(utocPath);
+  const utocBuf = readFileSync(utocPath);
+  const utocSha256 = createHash("sha256").update(utocBuf).digest("hex");
+  const utoc = parseUtocBuffer(utocBuf, path.basename(utocPath, path.extname(utocPath)));
   const idx = new VirtualContainerIndex(utoc, orig, ucasPath);
   if (idx.syntheticBackedBlocks !== idx.unmappedBlocks) {
     throw new Error(
       `Only backed ${idx.syntheticBackedBlocks}/${idx.unmappedBlocks} synthetic blocks from ${ucasPath}`,
     );
   }
-  const { jsonPath, binPath } = syntheticHeaderSidecarPaths(utocPath);
+
+  // Build reverse block -> entry map so each sidecar entry records its owning FIoChunkId + FIoHash.
+  const blockToEntry = new Int32Array(utoc.blockCount).fill(-1);
+  for (let ei = 0; ei < utoc.entryCount; ei++) {
+    const [bStart, bEnd] = blocksForEntry(utoc, ei);
+    for (let b = bStart; b < bEnd; b++) blockToEntry[b] = ei;
+  }
+
+  if (outDir) {
+    mkdirSync(outDir, { recursive: true });
+  }
+  const { jsonPath, binPath } = syntheticHeaderSidecarPaths(utocPath, outDir);
   const chunks: Buffer[] = [];
   const entries: SyntheticHeaderSidecarEntry[] = [];
   let binOffset = 0;
@@ -283,12 +338,15 @@ export function extractSyntheticHeaderSidecar(
     if (!data) continue;
     const blk = utoc.compressionBlocks[b];
     const sha256 = createHash("sha256").update(data).digest("hex");
+    const ei = blockToEntry[b];
     entries.push({
       blockIdx: b,
       offset: blk.offset,
       compressedSize: blk.compressedSize,
       binOffset,
       sha256,
+      chunkIdHex: ei >= 0 ? utoc.chunkIdsHex[ei] : undefined,
+      ioHashHex: ei >= 0 ? utoc.chunkMetas[ei]?.ioHashHex : undefined,
     });
     chunks.push(data);
     binOffset += data.length;
@@ -297,39 +355,71 @@ export function extractSyntheticHeaderSidecar(
     version: 1,
     container: utoc.name,
     blockCount: entries.length,
+    totalBytes: binOffset,
+    virtualUcasSize: utoc.virtualUcasSize,
+    utocSha256,
     entries,
   };
   writeFileSync(binPath, Buffer.concat(chunks));
   writeFileSync(jsonPath, JSON.stringify(manifest, null, 2) + "\n", "utf8");
-  return { jsonPath, binPath, blockCount: entries.length, totalBytes: binOffset };
+  return {
+    container: utoc.name,
+    jsonPath,
+    binPath,
+    blockCount: entries.length,
+    mappedBlocks: idx.mappedBlocks,
+    totalBlocks: utoc.blockCount,
+    totalBytes: binOffset,
+    virtualUcasSize: utoc.virtualUcasSize,
+    utocSha256,
+  };
+}
+
+export interface VirtualContainerOptions {
+  /** Override registered container name (e.g. "pakchunk0-Windows-depot"). */
+  aliasName?: string;
+  /** Per-container Steam manifest chunks (e.g. Depot 2399831's `pakchunk0optional-Windows.ucas`). */
+  steamChunks?: SteamChunk[];
+  /** Human-readable name of the backing Steam manifest file. */
+  sourceSteamFile?: string;
 }
 
 /**
- * ContainerTranslator maps every compression block in a virtual container (either
- * `pakchunk99-Windows` or original `pakchunk0-Windows` itself) to its exact byte offset
- * inside Depot 2399831's original `pakchunk0-Windows.ucas`.
+ * ContainerTranslator maps every compression block in a virtual container (`pakchunk0-Windows`,
+ * `pakchunk0optional-Windows`, `pakchunk98-Windows`, `pakchunk99-Windows`, etc.) to its exact
+ * byte offset inside Depot 2399831's SteamPipe CDN manifest chunks, while isolating any modified
+ * or synthetic blocks (e.g. patched `FIoContainerHeader`) via BLAKE3-160 `FIoHash` verification.
  */
 export class VirtualContainerIndex {
   readonly name: string;
   readonly utoc: ParsedUtoc;
+  /** Optional per-container Steam chunk table (when backed by a different Depot 2399831 file). */
+  readonly steamChunks?: SteamChunk[];
+  readonly sourceSteamFile: string;
   /** Parallel to `utoc.compressionBlocks`: original Depot 2399831 `.ucas` byte offset, or -1 if synthetic. */
   readonly blockToOrigOffset: Float64Array;
-  /** Read-only in-memory cache of synthetic/unmapped blocks (e.g. ~700 KB FIoContainerHeader tail). */
+  /** Read-only in-memory cache of synthetic/unmapped blocks (e.g. patched FIoContainerHeader). */
   readonly syntheticBlocks = new Map<number, Buffer>();
   readonly chunkIdToEntryIdx = new Map<string, number>();
   readonly ioHashToEntryIdx = new Map<string, number>();
   readonly mappedBlocks: number;
   readonly unmappedBlocks: number;
   readonly syntheticBackedBlocks: number;
+  readonly syntheticBytes: number;
+  /** True when the container is a verbatim 1:1 file in Depot 2399831 (e.g. `pakchunk0optional-Windows.ucas`). */
+  readonly isIdentity: boolean;
 
   constructor(
     utoc: ParsedUtoc,
     origUtoc: ParsedUtoc | null,
     syntheticBackingUcasPath?: string,
     syntheticHeaderSidecarJsonPath?: string,
+    opts: VirtualContainerOptions = {},
   ) {
-    this.name = utoc.name;
+    this.name = opts.aliasName ?? utoc.name;
     this.utoc = utoc;
+    this.steamChunks = opts.steamChunks;
+    this.sourceSteamFile = opts.sourceSteamFile ?? "pakchunk0-Windows.ucas";
     this.blockToOrigOffset = new Float64Array(utoc.blockCount);
     this.blockToOrigOffset.fill(-1);
 
@@ -344,12 +434,14 @@ export class VirtualContainerIndex {
     let unmapped = 0;
 
     if (!origUtoc || origUtoc === utoc) {
-      // Identity mapping: container IS original Depot 2399831 pakchunk0-Windows.
+      // Identity mapping: container is verbatim in Depot 2399831 (e.g. pakchunk0optional-Windows or full depot pakchunk0).
+      this.isIdentity = true;
       for (let b = 0; b < utoc.blockCount; b++) {
         this.blockToOrigOffset[b] = utoc.compressionBlocks[b].offset;
       }
       mapped = utoc.blockCount;
     } else {
+      this.isIdentity = false;
       // Build chunk_id -> entry index map for original full pakchunk0-Windows.utoc.
       const origByChunkId = new Map<string, number>();
       for (let i = 0; i < origUtoc.entryCount; i++) {
@@ -359,15 +451,39 @@ export class VirtualContainerIndex {
       for (let i = 0; i < utoc.entryCount; i++) {
         const origIdx = origByChunkId.get(utoc.chunkIdsHex[i]);
         if (origIdx === undefined) continue;
+
+        // CRITICAL: Never map a modified chunk (same FIoChunkId, different BLAKE3-160 FIoHash —
+        // e.g. slim pakchunk0-Windows's patched FIoContainerHeader!) to the old Depot 2399831 bytes!
+        const slimHash = utoc.chunkMetas[i]?.ioHashHex;
+        const origHash = origUtoc.chunkMetas[origIdx]?.ioHashHex;
+        if (slimHash && origHash && slimHash !== origHash) {
+          continue;
+        }
+
         const [vStart, vEnd] = blocksForEntry(utoc, i);
         const [oStart, oEnd] = blocksForEntry(origUtoc, origIdx);
-        const n = Math.min(vEnd - vStart, oEnd - oStart);
+        if (vEnd - vStart !== oEnd - oStart) {
+          continue;
+        }
+
+        const n = vEnd - vStart;
+        let allMatch = true;
         for (let k = 0; k < n; k++) {
           const vb = utoc.compressionBlocks[vStart + k];
           const ob = origUtoc.compressionBlocks[oStart + k];
-          if (vb.compressedSize === ob.compressedSize) {
-            this.blockToOrigOffset[vStart + k] = ob.offset;
+          if (
+            vb.compressedSize !== ob.compressedSize ||
+            vb.uncompressedSize !== ob.uncompressedSize ||
+            vb.compressionMethodIndex !== ob.compressionMethodIndex
+          ) {
+            allMatch = false;
+            break;
           }
+        }
+        if (!allMatch) continue;
+
+        for (let k = 0; k < n; k++) {
+          this.blockToOrigOffset[vStart + k] = origUtoc.compressionBlocks[oStart + k].offset;
         }
       }
 
@@ -381,6 +497,7 @@ export class VirtualContainerIndex {
     this.unmappedBlocks = unmapped;
 
     let backed = 0;
+    let backedBytes = 0;
     if (unmapped > 0 && syntheticHeaderSidecarJsonPath && existsSync(syntheticHeaderSidecarJsonPath)) {
       const binPath = syntheticHeaderSidecarJsonPath.replace(/\.json$/i, ".bin");
       if (existsSync(binPath)) {
@@ -399,6 +516,7 @@ export class VirtualContainerIndex {
           if (sha !== ent.sha256) continue;
           this.syntheticBlocks.set(ent.blockIdx, slice);
           backed++;
+          backedBytes += slice.length;
         }
       }
     }
@@ -418,6 +536,7 @@ export class VirtualContainerIndex {
           if (got === blk.compressedSize) {
             this.syntheticBlocks.set(b, buf);
             backed++;
+            backedBytes += buf.length;
           }
         }
       } finally {
@@ -425,6 +544,7 @@ export class VirtualContainerIndex {
       }
     }
     this.syntheticBackedBlocks = backed;
+    this.syntheticBytes = backedBytes;
   }
 
   /**
@@ -439,6 +559,15 @@ export class VirtualContainerIndex {
       throw new Error(
         `Range ${start}-${end} out of bounds for ${this.name} (size=${this.utoc.virtualUcasSize})`,
       );
+    }
+
+    // Verbatim Depot 2399831 container (e.g. pakchunk0optional-Windows.ucas): copy exact byte range
+    // directly from SteamPipe chunks so even non-zero inter-block alignment/padding bytes match 100% bit-for-bit!
+    if (this.isIdentity) {
+      return {
+        steamOps: [{ dstOff: 0, origUcasOff: start, len: end - start + 1 }],
+        syntheticOps: [],
+      };
     }
 
     const blocks = this.utoc.compressionBlocks;
@@ -619,6 +748,23 @@ export class SteamChunkLru {
 
 export type SteamRawChunkFetcher = (chunk: SteamChunk) => Promise<Buffer>;
 
+export interface RawSteamFileIndex {
+  /** Served file name (e.g. "pakchunk0-Windows.pak"). */
+  name: string;
+  /** Original path inside Depot 2399831 manifest. */
+  manifestPath: string;
+  /** Exact file length in bytes. */
+  size: number;
+  /** Sorted 1 MiB SteamPipe CDN chunks backing this file verbatim. */
+  steamChunks: SteamChunk[];
+}
+
+export interface ContainerServeStats {
+  requests: number;
+  bytesServed: number;
+  syntheticRangeHits: number;
+}
+
 export interface OnDemandOriginStats {
   requests: number;
   bytesServed: number;
@@ -627,14 +773,23 @@ export interface OnDemandOriginStats {
   steamMicroCacheHits: number;
   steamMicroCacheMisses: number;
   singleFlightCoalesced: number;
+  byContainer: Record<string, ContainerServeStats>;
+}
+
+function normalizeContainerKey(raw: string): string {
+  return raw.trim().replace(/\.ucas$/i, "").toLowerCase();
 }
 
 /**
- * Live $0-GCP Steam CDN fetcher with single-flight deduplication and bounded 1 MiB micro-cache.
+ * Live $0-GCP Steam CDN fetcher with multi-container & raw-file support,
+ * single-flight deduplication, and bounded 1 MiB micro-cache.
  */
 export class SteamCdnOrigin {
   readonly steamChunks: SteamChunk[];
   readonly containers = new Map<string, VirtualContainerIndex>();
+  private readonly containersByNorm = new Map<string, VirtualContainerIndex>();
+  readonly rawFiles = new Map<string, RawSteamFileIndex>();
+  private readonly rawFilesByNorm = new Map<string, RawSteamFileIndex>();
   readonly microCache: SteamChunkLru;
   private readonly fetcher: SteamRawChunkFetcher;
   private readonly inflight = new Map<string, Promise<Buffer>>();
@@ -646,6 +801,7 @@ export class SteamCdnOrigin {
     steamMicroCacheHits: 0,
     steamMicroCacheMisses: 0,
     singleFlightCoalesced: 0,
+    byContainer: {},
   };
 
   constructor(
@@ -653,13 +809,38 @@ export class SteamCdnOrigin {
     containers: VirtualContainerIndex[],
     fetcher: SteamRawChunkFetcher,
     microCacheChunks = 64,
+    rawFiles: RawSteamFileIndex[] = [],
   ) {
     this.steamChunks = steamChunks;
     for (const c of containers) {
       this.containers.set(c.name, c);
+      this.containersByNorm.set(normalizeContainerKey(c.name), c);
+    }
+    for (const rf of rawFiles) {
+      this.rawFiles.set(rf.name, rf);
+      this.rawFilesByNorm.set(rf.name.trim().toLowerCase(), rf);
     }
     this.fetcher = fetcher;
     this.microCache = new SteamChunkLru(microCacheChunks);
+  }
+
+  resolveContainer(name: string): VirtualContainerIndex | undefined {
+    return this.containers.get(name) ?? this.containersByNorm.get(normalizeContainerKey(name));
+  }
+
+  resolveRawFile(name: string): RawSteamFileIndex | undefined {
+    return this.rawFiles.get(name) ?? this.rawFilesByNorm.get(name.trim().toLowerCase());
+  }
+
+  private bumpContainerStats(name: string, bytes: number, usedSynthetic: boolean): void {
+    let cs = this.stats.byContainer[name];
+    if (!cs) {
+      cs = { requests: 0, bytesServed: 0, syntheticRangeHits: 0 };
+      this.stats.byContainer[name] = cs;
+    }
+    cs.requests++;
+    cs.bytesServed += bytes;
+    if (usedSynthetic) cs.syntheticRangeHits++;
   }
 
   async getDecryptedSteamChunk(chunk: SteamChunk): Promise<Buffer> {
@@ -692,13 +873,14 @@ export class SteamCdnOrigin {
 
   /** Fetch an exact inclusive byte range `[start, end]` of a registered virtual `.ucas` container. */
   async fetchVirtualRange(containerName: string, start: number, end: number): Promise<Buffer> {
-    const container = this.containers.get(containerName);
+    const container = this.resolveContainer(containerName);
     if (!container) {
       throw new Error(`Unknown container '${containerName}'`);
     }
     const len = end - start + 1;
     const { steamOps, syntheticOps } = container.planVirtualRangeWithSynthetic(start, end);
-    const plan = planSteamChunksForCopyOps(this.steamChunks, steamOps);
+    const backingChunks = container.steamChunks ?? this.steamChunks;
+    const plan = planSteamChunksForCopyOps(backingChunks, steamOps);
     const out = Buffer.alloc(len); // zero-filled so 16-byte alignment padding is guaranteed 0x00
 
     for (const s of syntheticOps) {
@@ -716,12 +898,41 @@ export class SteamCdnOrigin {
 
     this.stats.requests++;
     this.stats.bytesServed += len;
+    this.bumpContainerStats(container.name, len, syntheticOps.length > 0);
+    return out;
+  }
+
+  /** Fetch an exact inclusive byte range `[start, end]` of a registered raw Depot 2399831 file (e.g. `pakchunk0-Windows.pak`). */
+  async fetchRawFileRange(fileName: string, start: number, end: number): Promise<Buffer> {
+    const rf = this.resolveRawFile(fileName);
+    if (!rf) {
+      throw new Error(`Unknown raw file '${fileName}'`);
+    }
+    if (start < 0 || end < start || end >= rf.size) {
+      throw new Error(`Range ${start}-${end} out of bounds for ${rf.name} (size=${rf.size})`);
+    }
+    const len = end - start + 1;
+    const plan = planSteamChunksForCopyOps(rf.steamChunks, [
+      { dstOff: 0, origUcasOff: start, len },
+    ]);
+    const out = Buffer.alloc(len);
+    await Promise.all(
+      plan.map(async (item) => {
+        const raw = await this.getDecryptedSteamChunk(item.chunk);
+        for (const s of item.slices) {
+          raw.copy(out, s.dstOff, s.srcOff, s.srcOff + s.len);
+        }
+      }),
+    );
+    this.stats.requests++;
+    this.stats.bytesServed += len;
+    this.bumpContainerStats(rf.name, len, false);
     return out;
   }
 
   /** Fetch a single raw `.ucas` compression block by container name & block index. */
   async fetchBlock(containerName: string, blockIdx: number): Promise<Buffer> {
-    const container = this.containers.get(containerName);
+    const container = this.resolveContainer(containerName);
     if (!container) {
       throw new Error(`Unknown container '${containerName}'`);
     }
@@ -729,7 +940,7 @@ export class SteamCdnOrigin {
     if (!blk) {
       throw new Error(`Block ${blockIdx} out of range for ${containerName}`);
     }
-    return this.fetchVirtualRange(containerName, blk.offset, blk.offset + blk.compressedSize - 1);
+    return this.fetchVirtualRange(container.name, blk.offset, blk.offset + blk.compressedSize - 1);
   }
 
   /** Fetch the raw `.ucas` block-span backing a `FIoChunkId` (hex) or `FIoHash` (hex). */
@@ -738,7 +949,7 @@ export class SteamCdnOrigin {
     idOrHashHex: string,
     subRange?: { start: number; end: number } | null,
   ): Promise<{ data: Buffer; totalSize: number; start: number; end: number }> {
-    const container = this.containers.get(containerName);
+    const container = this.resolveContainer(containerName);
     if (!container) {
       throw new Error(`Unknown container '${containerName}'`);
     }
@@ -758,7 +969,7 @@ export class SteamCdnOrigin {
     const totalSize = lastBlk.offset + lastBlk.compressedSize - baseOff;
     const reqStart = subRange ? subRange.start : 0;
     const reqEnd = subRange ? Math.min(subRange.end, totalSize - 1) : totalSize - 1;
-    const data = await this.fetchVirtualRange(containerName, baseOff + reqStart, baseOff + reqEnd);
+    const data = await this.fetchVirtualRange(container.name, baseOff + reqStart, baseOff + reqEnd);
     return { data, totalSize, start: reqStart, end: reqEnd };
   }
 }
@@ -817,16 +1028,31 @@ export function startOnDemandHttpServer(
       const url = new URL(req.url);
       const pathname = url.pathname;
 
-      if (req.method === "GET" && pathname === "/health") {
+      if (req.method === "GET" && (pathname === "/health" || pathname === "/containers")) {
         const containers = Array.from(origin.containers.values()).map((c) => ({
           name: c.name,
           entries: c.utoc.entryCount,
           blocks: c.utoc.blockCount,
           mappedBlocks: c.mappedBlocks,
           unmappedBlocks: c.unmappedBlocks,
+          syntheticBackedBlocks: c.syntheticBackedBlocks,
+          syntheticBytes: c.syntheticBytes,
           virtualUcasSize: c.utoc.virtualUcasSize,
+          sourceSteamFile: c.sourceSteamFile,
+          ready: c.unmappedBlocks === c.syntheticBackedBlocks,
         }));
-        return Response.json({ ok: true, steamChunks: origin.steamChunks.length, containers });
+        const rawFiles = Array.from(origin.rawFiles.values()).map((rf) => ({
+          name: rf.name,
+          manifestPath: rf.manifestPath,
+          size: rf.size,
+          steamChunks: rf.steamChunks.length,
+        }));
+        return Response.json({
+          ok: true,
+          steamChunks: origin.steamChunks.length,
+          containers,
+          rawFiles,
+        });
       }
 
       if (req.method === "GET" && pathname === "/stats") {
@@ -837,11 +1063,92 @@ export function startOnDemandHttpServer(
         });
       }
 
-      // GET /ucas/<container_name> with Range: bytes=start-end
+      // HEAD /ucas/<container_name> or HEAD /file/<raw_file_name> -> instant 0-byte size probe
+      if (req.method === "HEAD" && (pathname.startsWith("/ucas/") || pathname.startsWith("/file/"))) {
+        const isFile = pathname.startsWith("/file/");
+        const key = decodeURIComponent(pathname.slice(isFile ? "/file/".length : "/ucas/".length));
+        const container = !isFile ? origin.resolveContainer(key) : undefined;
+        if (container) {
+          return new Response(null, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": String(container.utoc.virtualUcasSize),
+              "Accept-Ranges": "bytes",
+              "X-Origin": "valve-steam-cdn",
+            },
+          });
+        }
+        const rf = origin.resolveRawFile(key);
+        if (rf) {
+          return new Response(null, {
+            status: 200,
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "Content-Length": String(rf.size),
+              "Accept-Ranges": "bytes",
+              "X-Origin": "valve-steam-cdn",
+            },
+          });
+        }
+        return new Response(`unknown target ${key}`, { status: 404 });
+      }
+
+      // GET /file/<raw_file_name> with Range: bytes=start-end (e.g. pakchunk0-Windows.pak)
+      if (req.method === "GET" && pathname.startsWith("/file/")) {
+        const fName = decodeURIComponent(pathname.slice("/file/".length));
+        const rf = origin.resolveRawFile(fName);
+        if (!rf) {
+          return new Response(`unknown raw file ${fName}`, { status: 404 });
+        }
+        const range = parseHttpByteRange(req.headers.get("range"), rf.size);
+        if (!range) {
+          return new Response("Range header required (bytes=start-end)", { status: 416 });
+        }
+        try {
+          const body = await origin.fetchRawFileRange(rf.name, range.start, range.end);
+          return new Response(body, {
+            status: 206,
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "Content-Range": `bytes ${range.start}-${range.end}/${rf.size}`,
+              "Content-Length": String(body.length),
+              "Accept-Ranges": "bytes",
+              "X-Origin": "valve-steam-cdn",
+            },
+          });
+        } catch (e) {
+          return new Response(String(e), { status: 502 });
+        }
+      }
+
+      // GET /ucas/<container_name> with Range: bytes=start-end (also accepts .ucas suffix & raw file fallback)
       if (req.method === "GET" && pathname.startsWith("/ucas/")) {
         const cName = decodeURIComponent(pathname.slice("/ucas/".length));
-        const container = origin.containers.get(cName);
+        const container = origin.resolveContainer(cName);
         if (!container) {
+          const rf = origin.resolveRawFile(cName);
+          if (rf) {
+            const range = parseHttpByteRange(req.headers.get("range"), rf.size);
+            if (!range) {
+              return new Response("Range header required (bytes=start-end)", { status: 416 });
+            }
+            try {
+              const body = await origin.fetchRawFileRange(rf.name, range.start, range.end);
+              return new Response(body, {
+                status: 206,
+                headers: {
+                  "Content-Type": "application/octet-stream",
+                  "Content-Range": `bytes ${range.start}-${range.end}/${rf.size}`,
+                  "Content-Length": String(body.length),
+                  "Accept-Ranges": "bytes",
+                  "X-Origin": "valve-steam-cdn",
+                },
+              });
+            } catch (e) {
+              return new Response(String(e), { status: 502 });
+            }
+          }
           return new Response(`unknown container ${cName}`, { status: 404 });
         }
         const totalSize = container.utoc.virtualUcasSize;
@@ -850,13 +1157,14 @@ export function startOnDemandHttpServer(
           return new Response("Range header required (bytes=start-end)", { status: 416 });
         }
         try {
-          const body = await origin.fetchVirtualRange(cName, range.start, range.end);
+          const body = await origin.fetchVirtualRange(container.name, range.start, range.end);
           return new Response(body, {
             status: 206,
             headers: {
               "Content-Type": "application/octet-stream",
               "Content-Range": `bytes ${range.start}-${range.end}/${totalSize}`,
               "Content-Length": String(body.length),
+              "Accept-Ranges": "bytes",
               "X-Origin": "valve-steam-cdn",
             },
           });
@@ -901,12 +1209,12 @@ export function startOnDemandHttpServer(
         if (key.endsWith(".iochunk")) key = key.slice(0, -".iochunk".length);
         const rangeHdr = req.headers.get("range");
         try {
-          const container = origin.containers.get(cName);
+          const container = origin.resolveContainer(cName);
           if (!container) return new Response(`unknown container ${cName}`, { status: 404 });
           const subRange = rangeHdr
             ? parseHttpByteRange(rangeHdr, Number.MAX_SAFE_INTEGER)
             : null;
-          const res = await origin.fetchByChunkOrHash(cName, key, subRange);
+          const res = await origin.fetchByChunkOrHash(container.name, key, subRange);
           if (subRange) {
             return new Response(res.data, {
               status: 206,
@@ -1032,53 +1340,184 @@ export async function fetchDepotKeyFromSteam(
   });
 }
 
+/**
+ * Discover and construct all multi-container `VirtualContainerIndex` + `RawSteamFileIndex` entries
+ * for a Paks directory (read-only!) against Depot 2399831's manifest and original full `.utoc`.
+ */
+export function loadMultiContainerIndices(opts: {
+  manifestPath: string;
+  origUtocPath: string;
+  paksDir?: string;
+  utocPaths?: string[];
+  sidecarDir?: string;
+  includeRawPak?: boolean;
+}): {
+  steamChunks: SteamChunk[];
+  containers: VirtualContainerIndex[];
+  rawFiles: RawSteamFileIndex[];
+} {
+  const manifestFiles = parseSteamManifestAllFiles(opts.manifestPath, (name) => {
+    const low = name.replace(/\\/g, "/").toLowerCase();
+    return low.endsWith(".ucas") || low.endsWith("/pakchunk0-windows.pak");
+  });
+  const byBasename = new Map<string, ManifestFileChunks>();
+  for (const mf of manifestFiles) {
+    const base = path.basename(mf.name.replace(/\\/g, "/")).toLowerCase();
+    byBasename.set(base, mf);
+  }
+  const primaryDepotUcas = byBasename.get("pakchunk0-windows.ucas");
+  const steamChunks = primaryDepotUcas
+    ? primaryDepotUcas.chunks
+    : parseSteamManifestUcasChunks(opts.manifestPath);
+
+  const origUtoc = parseUtocFile(opts.origUtocPath);
+  const utocFiles: string[] = [];
+  if (opts.utocPaths && opts.utocPaths.length > 0) {
+    for (const p of opts.utocPaths) {
+      if (existsSync(p)) utocFiles.push(p);
+    }
+  } else if (opts.paksDir && existsSync(opts.paksDir)) {
+    const entries = readdirSync(opts.paksDir)
+      .filter((f) => f.toLowerCase().endsWith(".utoc"))
+      .sort();
+    for (const f of entries) {
+      utocFiles.push(path.join(opts.paksDir, f));
+    }
+  }
+
+  const containers: VirtualContainerIndex[] = [];
+  let registeredSlimPak0 = false;
+
+  for (const utocPath of utocFiles) {
+    const utoc = parseUtocFile(utocPath);
+    const ucasBasename = `${utoc.name}.ucas`.toLowerCase();
+    const directManifestFile = byBasename.get(ucasBasename);
+
+    // Unmodified Depot 2399831 file (e.g. pakchunk0optional-Windows.ucas or global.ucas or full pakchunk0):
+    // identity-map directly to its own SteamPipe manifest chunks with 0 synthetic blocks!
+    if (directManifestFile && directManifestFile.size === utoc.virtualUcasSize) {
+      containers.push(
+        new VirtualContainerIndex(utoc, null, undefined, undefined, {
+          steamChunks: directManifestFile.chunks,
+          sourceSteamFile: path.basename(directManifestFile.name.replace(/\\/g, "/")),
+        }),
+      );
+      if (utoc.name.toLowerCase() === "pakchunk0-windows") registeredSlimPak0 = true;
+      continue;
+    }
+
+    // Repacked slim container (pakchunk0-Windows, pakchunk98-Windows, pakchunk99-Windows):
+    // translate against Depot 2399831's original pakchunk0-Windows.utoc + verified header sidecar!
+    const sidecarFromDir = opts.sidecarDir
+      ? syntheticHeaderSidecarPaths(utocPath, opts.sidecarDir)
+      : null;
+    const siblingSidecar = syntheticHeaderSidecarPaths(utocPath);
+    const sidecarJson =
+      sidecarFromDir && existsSync(sidecarFromDir.jsonPath)
+        ? sidecarFromDir.jsonPath
+        : existsSync(siblingSidecar.jsonPath)
+          ? siblingSidecar.jsonPath
+          : undefined;
+    const companionUcas = utocPath.replace(/\.utoc$/i, ".ucas");
+
+    containers.push(
+      new VirtualContainerIndex(
+        utoc,
+        origUtoc,
+        existsSync(companionUcas) ? companionUcas : undefined,
+        sidecarJson,
+        {
+          steamChunks,
+          sourceSteamFile: "pakchunk0-Windows.ucas",
+        },
+      ),
+    );
+    if (utoc.name.toLowerCase() === "pakchunk0-windows") registeredSlimPak0 = true;
+  }
+
+  // Always expose the unmodified full Depot 2399831 pakchunk0-Windows (under -depot alias if slim pakchunk0 is present).
+  containers.push(
+    new VirtualContainerIndex(origUtoc, null, undefined, undefined, {
+      aliasName: registeredSlimPak0 ? "pakchunk0-Windows-depot" : "pakchunk0-Windows",
+      steamChunks,
+      sourceSteamFile: "pakchunk0-Windows.ucas",
+    }),
+  );
+
+  const rawFiles: RawSteamFileIndex[] = [];
+  if (opts.includeRawPak !== false) {
+    const pak0 = byBasename.get("pakchunk0-windows.pak");
+    if (pak0) {
+      rawFiles.push({
+        name: "pakchunk0-Windows.pak",
+        manifestPath: pak0.name,
+        size: pak0.size,
+        steamChunks: pak0.chunks,
+      });
+    }
+  }
+
+  return { steamChunks, containers, rawFiles };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   let port = 8089;
   let host = "127.0.0.1";
   let manifestPath = DEFAULT_MANIFEST_PATH;
   let origUtocPath = DEFAULT_ORIG_UTOC_PATH;
-  let pak99UtocPath = DEFAULT_PAK99_UTOC_PATH;
+  let paksDir: string | undefined = existsSync(DEFAULT_SLIM_PAKS_DIR)
+    ? DEFAULT_SLIM_PAKS_DIR
+    : undefined;
+  let sidecarDir: string | undefined = undefined;
+  let outDir: string | undefined = undefined;
+  const utocPaths: string[] = [];
   let username = "noisemaker11";
   let microCacheChunks = 64;
   let depotKeyHex = process.env.ASA_DEPOT_KEY_HEX ?? "";
+  let includeRawPak = true;
 
   for (let i = 0; i < args.length; i++) {
     if (args[i] === "--port" && args[i + 1]) port = Number(args[++i]);
     else if (args[i] === "--host" && args[i + 1]) host = args[++i];
     else if (args[i] === "--manifest" && args[i + 1]) manifestPath = args[++i];
     else if (args[i] === "--orig-utoc" && args[i + 1]) origUtocPath = args[++i];
-    else if (args[i] === "--pak99-utoc" && args[i + 1]) pak99UtocPath = args[++i];
+    else if (args[i] === "--paks-dir" && args[i + 1]) paksDir = args[++i];
+    else if ((args[i] === "--pak99-utoc" || args[i] === "--utoc") && args[i + 1]) {
+      utocPaths.push(args[++i]);
+    } else if (args[i] === "--sidecar-dir" && args[i + 1]) sidecarDir = args[++i];
+    else if (args[i] === "--out-dir" && args[i + 1]) outDir = args[++i];
     else if (args[i] === "--username" && args[i + 1]) username = args[++i];
     else if (args[i] === "--micro-cache" && args[i + 1]) microCacheChunks = Number(args[++i]);
     else if (args[i] === "--depot-key-hex" && args[i + 1]) depotKeyHex = args[++i];
+    else if (args[i] === "--no-raw-pak") includeRawPak = false;
   }
 
   if (args.includes("--extract-headers")) {
-    const companionUcas = pak99UtocPath.replace(/\.utoc$/i, ".ucas");
-    const res = extractSyntheticHeaderSidecar(pak99UtocPath, origUtocPath, companionUcas);
-    console.log(JSON.stringify({ event: "headers_extracted", ...res }, null, 2));
+    const targets = utocPaths.length > 0 ? utocPaths : [DEFAULT_PAK99_UTOC_PATH];
+    const results = targets.map((utocPath) => {
+      const companionUcas = utocPath.replace(/\.utoc$/i, ".ucas");
+      return extractSyntheticHeaderSidecar(utocPath, origUtocPath, companionUcas, outDir);
+    });
+    console.log(
+      JSON.stringify(
+        { event: "headers_extracted", results: results.length === 1 ? results[0] : results },
+        null,
+        2,
+      ),
+    );
     return;
   }
 
   const t0 = performance.now();
-  const steamChunks = parseSteamManifestUcasChunks(manifestPath);
-  const origUtoc = parseUtocFile(origUtocPath);
-  const containers: VirtualContainerIndex[] = [new VirtualContainerIndex(origUtoc, null)];
-
-  if (pak99UtocPath && existsSync(pak99UtocPath)) {
-    const p99Utoc = parseUtocFile(pak99UtocPath);
-    const companionUcas = pak99UtocPath.replace(/\.utoc$/i, ".ucas");
-    const sidecar = syntheticHeaderSidecarPaths(pak99UtocPath);
-    containers.push(
-      new VirtualContainerIndex(
-        p99Utoc,
-        origUtoc,
-        existsSync(companionUcas) ? companionUcas : undefined,
-        existsSync(sidecar.jsonPath) ? sidecar.jsonPath : undefined,
-      ),
-    );
-  }
+  const { steamChunks, containers, rawFiles } = loadMultiContainerIndices({
+    manifestPath,
+    origUtocPath,
+    paksDir: utocPaths.length > 0 ? undefined : paksDir,
+    utocPaths: utocPaths.length > 0 ? utocPaths : undefined,
+    sidecarDir,
+    includeRawPak,
+  });
 
   const depotKey = depotKeyHex
     ? Buffer.from(depotKeyHex, "hex")
@@ -1088,7 +1527,7 @@ async function main() {
   const fetcher = makeLiveSteamFetcher(depotKey, 2399831, (n) => {
     if (originRef) originRef.stats.steamEncryptedBytes += n;
   });
-  originRef = new SteamCdnOrigin(steamChunks, containers, fetcher, microCacheChunks);
+  originRef = new SteamCdnOrigin(steamChunks, containers, fetcher, microCacheChunks, rawFiles);
 
   const srv = startOnDemandHttpServer(originRef, { hostname: host, port });
   const initMs = (performance.now() - t0).toFixed(0);
@@ -1104,7 +1543,14 @@ async function main() {
         mappedBlocks: c.mappedBlocks,
         unmappedBlocks: c.unmappedBlocks,
         syntheticBackedBlocks: c.syntheticBackedBlocks,
+        syntheticKiB: Number((c.syntheticBytes / 1024).toFixed(1)),
+        sourceSteamFile: c.sourceSteamFile,
         virtualUcasGiB: Number((c.utoc.virtualUcasSize / 1073741824).toFixed(3)),
+      })),
+      rawFiles: rawFiles.map((rf) => ({
+        name: rf.name,
+        sizeGiB: Number((rf.size / 1073741824).toFixed(3)),
+        steamChunks: rf.steamChunks.length,
       })),
     }),
   );

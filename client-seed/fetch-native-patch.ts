@@ -106,7 +106,24 @@ function skipField(b: Uint8Array, pos: number, wt: number): number {
   throw new Error(`Unknown protobuf wire type ${wt}`);
 }
 
-export function parseSteamManifestUcasChunks(manifestPath: string): SteamChunk[] {
+export interface ManifestFileChunks {
+  name: string;
+  size: number;
+  chunks: SteamChunk[];
+}
+
+function normalizeManifestPath(p: string): string {
+  return p.replace(/\\/g, "/").toLowerCase();
+}
+
+/**
+ * Parse all files (or those matching `filter`) from a Valve Steam depot protobuf manifest
+ * in a single pass, returning sorted 1 MiB chunk tables per file.
+ */
+export function parseSteamManifestAllFiles(
+  manifestPath: string,
+  filter?: (name: string) => boolean,
+): ManifestFileChunks[] {
   const buf = readFileSync(manifestPath);
   const magic = buf.readUInt32LE(0);
   if (magic !== 0x71f617d0) {
@@ -114,7 +131,7 @@ export function parseSteamManifestUcasChunks(manifestPath: string): SteamChunk[]
   }
   const plen = buf.readUInt32LE(4);
   const p = buf.subarray(8, 8 + plen);
-  const chunks: SteamChunk[] = [];
+  const out: ManifestFileChunks[] = [];
   let pos = 0;
   while (pos < p.length) {
     const [tag, p1] = readVarint(p, pos);
@@ -124,6 +141,9 @@ export function parseSteamManifestUcasChunks(manifestPath: string): SteamChunk[]
       pos = end;
       let fp = p2;
       let name = "";
+      let size = 0;
+      let want = false;
+      const chunks: SteamChunk[] = [];
       while (fp < end) {
         const [ft, fp1] = readVarint(p, fp);
         const ffn = ft >>> 3;
@@ -131,8 +151,11 @@ export function parseSteamManifestUcasChunks(manifestPath: string): SteamChunk[]
         if (ffn === 1 && fwt === 2) {
           const [slen, fp2] = readVarint(p, fp1);
           name = Buffer.from(p.subarray(fp2, fp2 + slen)).toString("utf8");
+          want = !filter || filter(name);
           fp = fp2 + slen;
-        } else if (ffn === 6 && fwt === 2 && name.endsWith("pakchunk0-Windows.ucas")) {
+        } else if (ffn === 2 && fwt === 0) {
+          [size, fp] = readVarint(p, fp1);
+        } else if (ffn === 6 && fwt === 2 && want) {
           const [clen, fp2] = readVarint(p, fp1);
           let cp = fp2;
           const cend = fp2 + clen;
@@ -164,12 +187,38 @@ export function parseSteamManifestUcasChunks(manifestPath: string): SteamChunk[]
           fp = skipField(p, fp1, fwt);
         }
       }
+      if (want && chunks.length > 0) {
+        chunks.sort((a, b) => a.off - b.off);
+        out.push({ name, size, chunks });
+      }
     } else {
       pos = skipField(p, p1, tag & 7);
     }
   }
-  chunks.sort((a, b) => a.off - b.off);
-  return chunks;
+  return out;
+}
+
+/**
+ * Parse sorted 1 MiB Steam chunks for a specific file in a Depot manifest (matched by normalized suffix).
+ */
+export function parseSteamManifestFileChunks(
+  manifestPath: string,
+  fileSuffix: string,
+): SteamChunk[] {
+  const needle = normalizeManifestPath(fileSuffix);
+  const matches = parseSteamManifestAllFiles(manifestPath, (name) =>
+    normalizeManifestPath(name).endsWith(needle),
+  );
+  if (matches.length === 0) {
+    throw new Error(`File matching '${fileSuffix}' not found in manifest ${manifestPath}`);
+  }
+  // Prefer exact basename/path match if multiple files share a suffix
+  const exact = matches.find((m) => normalizeManifestPath(m.name) === needle);
+  return (exact ?? matches[0]).chunks;
+}
+
+export function parseSteamManifestUcasChunks(manifestPath: string): SteamChunk[] {
+  return parseSteamManifestFileChunks(manifestPath, "pakchunk0-Windows.ucas");
 }
 
 /**

@@ -1,10 +1,16 @@
-// on-demand-cdn.test.ts — Offline unit & HTTP origin tests for Steam CDN -> IoStore range translation.
+// on-demand-cdn.test.ts — Offline unit & HTTP origin tests for multi-container Steam CDN -> IoStore range translation.
 import { describe, expect, test } from "bun:test";
 import crypto from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import {
+  DEFAULT_MANIFEST_PATH,
   DEFAULT_ORIG_UTOC_PATH,
+  DEFAULT_PAK0_UTOC_PATH,
   DEFAULT_PAK99_UTOC_PATH,
+  DEFAULT_SLIM_PAKS_DIR,
+  loadMultiContainerIndices,
   parseHttpByteRange,
   parseUtocFile,
   planSteamChunksForCopyOps,
@@ -14,7 +20,14 @@ import {
   syntheticHeaderSidecarPaths,
   VirtualContainerIndex,
   type ParsedUtoc,
+  type RawSteamFileIndex,
 } from "./on-demand-cdn";
+import {
+  auditSlimInstall,
+  buildAndVerifySidecar,
+  classifyInstallFile,
+  DEFAULT_SLIM_INSTALL_DIR,
+} from "./build-pakchunk0-sidecar";
 import type { SteamChunk } from "./fetch-native-patch";
 
 function makeSyntheticUtoc(
@@ -237,6 +250,289 @@ describe("on-demand-cdn pure planners & HTTP origin", () => {
       );
       expect(tailPlan.syntheticOps.length).toBe(1);
       expect(tailPlan.syntheticOps[0].data.length).toBe(lastBlk.compressedSize);
+    }
+  });
+
+  test("modified FIoContainerHeader with identical FIoChunkId is isolated via ioHash mismatch and served from sidecar", async () => {
+    // Regression proof: slim pakchunk0-Windows reuses the SAME FIoChunkId for FIoContainerHeader
+    // with the same 65536-byte uncompressed block size, but a different BLAKE3-160 FIoHash.
+    const origBlob = Buffer.alloc(1024, 0xaa);
+    const steamChunks: SteamChunk[] = [
+      { sha: "orig0", off: 0, end: 1024, orig: 1024, comp: 512 },
+    ];
+    const hdrId = "47e495953ddde48100000006";
+    const bulkId = "112233445566778899000002";
+    const bulkHash = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    const origUtoc = makeSyntheticUtoc("pakchunk0-Windows", [
+      { idHex: bulkId, ioHashHex: bulkHash, blocks: [{ off: 0, comp: 128, uncomp: 128 }] },
+      {
+        idHex: hdrId,
+        ioHashHex: "1111111111111111111111111111111111111111",
+        blocks: [
+          { off: 128, comp: 64, uncomp: 64 },
+          { off: 192, comp: 64, uncomp: 64 },
+          { off: 256, comp: 32, uncomp: 32 },
+        ],
+      },
+    ]);
+
+    // Slim pakchunk0-Windows has SAME hdrId & SAME first block comp/uncomp size (64B!),
+    // but DIFFERENT ioHashHex and 2 blocks instead of 3!
+    const slimUtoc = makeSyntheticUtoc("pakchunk0-Windows", [
+      { idHex: bulkId, ioHashHex: bulkHash, blocks: [{ off: 0, comp: 128, uncomp: 128 }] },
+      {
+        idHex: hdrId,
+        ioHashHex: "2222222222222222222222222222222222222222",
+        blocks: [
+          { off: 128, comp: 64, uncomp: 64 },
+          { off: 192, comp: 20, uncomp: 20 },
+        ],
+      },
+    ]);
+
+    const tmpDir = path.join(os.tmpdir(), `asa_hdr_iso_${process.pid}_${Date.now()}`);
+    mkdirSync(tmpDir, { recursive: true });
+    try {
+      const fakeUcas = Buffer.alloc(224);
+      origBlob.subarray(0, 128).copy(fakeUcas, 0);
+      fakeUcas.fill(0x5a, 128, 192); // patched header block 0
+      fakeUcas.fill(0x7c, 192, 212); // patched header block 1
+      const fakeUcasPath = path.join(tmpDir, "pakchunk0-Windows.ucas");
+      writeFileSync(fakeUcasPath, fakeUcas);
+
+      const vIdx = new VirtualContainerIndex(slimUtoc, origUtoc, fakeUcasPath);
+      expect(vIdx.mappedBlocks).toBe(1); // ONLY bulkId maps to origBlob
+      expect(vIdx.unmappedBlocks).toBe(2); // BOTH header blocks isolated as synthetic!
+      expect(vIdx.syntheticBackedBlocks).toBe(2);
+
+      let cdnFetches = 0;
+      const origin = new SteamCdnOrigin(
+        steamChunks,
+        [vIdx],
+        async (sc) => {
+          cdnFetches++;
+          return Buffer.from(origBlob.subarray(sc.off, sc.end));
+        },
+        8,
+      );
+
+      // Reading the patched header range must NOT touch Steam CDN at all (0 fetches) and return 0x5a / 0x7c!
+      const hdrBytes = await origin.fetchVirtualRange("pakchunk0-Windows", 128, 223);
+      expect(cdnFetches).toBe(0);
+      expect(hdrBytes.subarray(0, 64).every((b) => b === 0x5a)).toBe(true);
+      expect(hdrBytes.subarray(64, 84).every((b) => b === 0x7c)).toBe(true);
+      expect(hdrBytes.subarray(84, 96).every((b) => b === 0x00)).toBe(true);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  test("multi-container + raw-file HTTP server serves pakchunk0, pakchunk0optional, pakchunk99, and pakchunk0.pak with HEAD probes", async () => {
+    const depot0 = Buffer.alloc(1024);
+    const depotOpt = Buffer.alloc(512);
+    const depotPak = Buffer.alloc(768);
+    for (let i = 0; i < depot0.length; i++) depot0[i] = (i * 13 + 7) & 0xff;
+    for (let i = 0; i < depotOpt.length; i++) depotOpt[i] = (i * 29 + 3) & 0xff;
+    for (let i = 0; i < depotPak.length; i++) depotPak[i] = (i * 41 + 5) & 0xff;
+
+    const chunks0: SteamChunk[] = [
+      { sha: "c0_0", off: 0, end: 512, orig: 512, comp: 256 },
+      { sha: "c0_1", off: 512, end: 1024, orig: 512, comp: 256 },
+    ];
+    const chunksOpt: SteamChunk[] = [
+      { sha: "opt_0", off: 0, end: 512, orig: 512, comp: 256 },
+    ];
+    const chunksPak: SteamChunk[] = [
+      { sha: "pak_0", off: 0, end: 512, orig: 512, comp: 256 },
+      { sha: "pak_1", off: 512, end: 768, orig: 256, comp: 128 },
+    ];
+
+    const id0 = "0102030405060708090a0002";
+    const id99 = "1112131415161718191a0002";
+    const hash0 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const hash99 = "cccccccccccccccccccccccccccccccccccccccc";
+    const origUtoc = makeSyntheticUtoc("pakchunk0-Windows", [
+      { idHex: id0, ioHashHex: hash0, blocks: [{ off: 64, comp: 80, uncomp: 80 }] },
+      { idHex: id99, ioHashHex: hash99, blocks: [{ off: 500, comp: 60, uncomp: 60 }] },
+    ]);
+    const slim0Utoc = makeSyntheticUtoc("pakchunk0-Windows", [
+      { idHex: id0, ioHashHex: hash0, blocks: [{ off: 0, comp: 80, uncomp: 80 }] },
+    ]);
+    const p99Utoc = makeSyntheticUtoc("pakchunk99-Windows", [
+      { idHex: id99, ioHashHex: hash99, blocks: [{ off: 0, comp: 60, uncomp: 60 }] },
+    ]);
+    const optUtoc = makeSyntheticUtoc("pakchunk0optional-Windows", [
+      {
+        idHex: "2122232425262728292a0003",
+        ioHashHex: "dddddddddddddddddddddddddddddddddddddddd",
+        blocks: [{ off: 0, comp: 100, uncomp: 100 }],
+      },
+    ]);
+
+    const c0 = new VirtualContainerIndex(slim0Utoc, origUtoc, undefined, undefined, {
+      steamChunks: chunks0,
+      sourceSteamFile: "pakchunk0-Windows.ucas",
+    });
+    const c99 = new VirtualContainerIndex(p99Utoc, origUtoc, undefined, undefined, {
+      steamChunks: chunks0,
+      sourceSteamFile: "pakchunk0-Windows.ucas",
+    });
+    const cOpt = new VirtualContainerIndex(optUtoc, null, undefined, undefined, {
+      steamChunks: chunksOpt,
+      sourceSteamFile: "pakchunk0optional-Windows.ucas",
+    });
+    const rawPak: RawSteamFileIndex = {
+      name: "pakchunk0-Windows.pak",
+      manifestPath: "ShooterGame\\Content\\Paks\\pakchunk0-Windows.pak",
+      size: depotPak.length,
+      steamChunks: chunksPak,
+    };
+
+    const chunkMap = new Map<string, Buffer>([
+      ["c0_0", depot0.subarray(0, 512)],
+      ["c0_1", depot0.subarray(512, 1024)],
+      ["opt_0", depotOpt],
+      ["pak_0", depotPak.subarray(0, 512)],
+      ["pak_1", depotPak.subarray(512, 768)],
+    ]);
+
+    const origin = new SteamCdnOrigin(
+      chunks0,
+      [c0, c99, cOpt],
+      async (sc) => Buffer.from(chunkMap.get(sc.sha)!),
+      16,
+      [rawPak],
+    );
+
+    const srv = startOnDemandHttpServer(origin, { port: 0 });
+    try {
+      const base = `http://${srv.hostname}:${srv.port}`;
+
+      // HEAD probes (0-byte instant size discovery, including optional .ucas suffix & case-insensitive!)
+      const h0 = await fetch(`${base}/ucas/pakchunk0-Windows.ucas`, { method: "HEAD" });
+      expect(h0.status).toBe(200);
+      expect(Number(h0.headers.get("content-length"))).toBe(80);
+
+      const hPak = await fetch(`${base}/file/pakchunk0-Windows.pak`, { method: "HEAD" });
+      expect(hPak.status).toBe(200);
+      expect(Number(hPak.headers.get("content-length"))).toBe(768);
+
+      // GET /ucas/pakchunk0-Windows
+      const r0 = await fetch(`${base}/ucas/pakchunk0-Windows`, { headers: { Range: "bytes=0-79" } });
+      expect(r0.status).toBe(206);
+      expect(Buffer.from(await r0.arrayBuffer()).equals(depot0.subarray(64, 144))).toBe(true);
+
+      // GET /ucas/pakchunk99-Windows (straddles c0_0 & c0_1!)
+      const r99 = await fetch(`${base}/ucas/pakchunk99-Windows`, { headers: { Range: "bytes=0-59" } });
+      expect(r99.status).toBe(206);
+      expect(Buffer.from(await r99.arrayBuffer()).equals(depot0.subarray(500, 560))).toBe(true);
+
+      // GET /ucas/pakchunk0optional-Windows (backed by its own chunksOpt!)
+      const rOpt = await fetch(`${base}/ucas/pakchunk0optional-Windows`, { headers: { Range: "bytes=0-99" } });
+      expect(rOpt.status).toBe(206);
+      expect(Buffer.from(await rOpt.arrayBuffer()).equals(depotOpt.subarray(0, 100))).toBe(true);
+
+      // GET /file/pakchunk0-Windows.pak (straddles pak_0 & pak_1!)
+      const rPak = await fetch(`${base}/file/pakchunk0-Windows.pak`, { headers: { Range: "bytes=480-559" } });
+      expect(rPak.status).toBe(206);
+      expect(Buffer.from(await rPak.arrayBuffer()).equals(depotPak.subarray(480, 560))).toBe(true);
+
+      // GET /containers lists all 3 containers + 1 raw file
+      const catalog = (await (await fetch(`${base}/containers`)).json()) as {
+        containers: Array<{ name: string; ready: boolean }>;
+        rawFiles: Array<{ name: string; size: number }>;
+      };
+      expect(catalog.containers.map((c) => c.name)).toEqual([
+        "pakchunk0-Windows",
+        "pakchunk99-Windows",
+        "pakchunk0optional-Windows",
+      ]);
+      expect(catalog.containers.every((c) => c.ready)).toBe(true);
+      expect(catalog.rawFiles).toHaveLength(1);
+      expect(catalog.rawFiles[0].name).toBe("pakchunk0-Windows.pak");
+    } finally {
+      srv.stop(true);
+    }
+  });
+
+  test("buildAndVerifySidecar refuses writing inside Steam ASA install dir by default", () => {
+    expect(() =>
+      buildAndVerifySidecar({
+        utocPath: DEFAULT_PAK0_UTOC_PATH,
+        origUtocPath: DEFAULT_ORIG_UTOC_PATH,
+        outDir: DEFAULT_SLIM_PAKS_DIR,
+      }),
+    ).toThrow(/Refusing to write sidecars inside Steam ASA folder/);
+    expect(classifyInstallFile("ShooterGame\\Content\\Paks\\pakchunk0-Windows.ucas")).toBe(
+      "pakchunk0-Windows.ucas",
+    );
+    expect(classifyInstallFile("ShooterGame\\Content\\Paks\\pakchunk0-Windows.pak")).toBe(
+      "pakchunk0-Windows.pak",
+    );
+  });
+
+  test("real read-only slim pakchunk0 + pakchunk98 + pakchunk0optional multi-container mapping & temp sidecar parity", () => {
+    if (
+      !existsSync(DEFAULT_ORIG_UTOC_PATH) ||
+      !existsSync(DEFAULT_PAK0_UTOC_PATH) ||
+      !existsSync(DEFAULT_MANIFEST_PATH)
+    ) {
+      return;
+    }
+
+    const tmpOut = path.join(os.tmpdir(), `asa_real_sidecar_test_${process.pid}_${Date.now()}`);
+    try {
+      // Extract pakchunk0-Windows & pakchunk98-Windows sidecars into TEMP dir (strictly read-only on Steam folder!)
+      const p0Rep = buildAndVerifySidecar({
+        utocPath: DEFAULT_PAK0_UTOC_PATH,
+        origUtocPath: DEFAULT_ORIG_UTOC_PATH,
+        outDir: tmpOut,
+      });
+      expect(p0Rep.mappedBlocks).toBe(728_124);
+      expect(p0Rep.syntheticBlocks).toBe(88);
+      expect(p0Rep.verifiedAgainstDiskBlocks).toBe(88);
+      expect(p0Rep.binBytes).toBe(5_745_872);
+
+      const p98UtocPath = path.join(DEFAULT_SLIM_PAKS_DIR, "pakchunk98-Windows.utoc");
+      const p98Rep = buildAndVerifySidecar({
+        utocPath: p98UtocPath,
+        origUtocPath: DEFAULT_ORIG_UTOC_PATH,
+        outDir: tmpOut,
+      });
+      expect(p98Rep.mappedBlocks).toBe(1_238);
+      expect(p98Rep.syntheticBlocks).toBe(1);
+      expect(p98Rep.verifiedAgainstDiskBlocks).toBe(1);
+      expect(p98Rep.binBytes).toBe(35_656);
+
+      // Load full multi-container catalog using our temp sidecars
+      const loaded = loadMultiContainerIndices({
+        manifestPath: DEFAULT_MANIFEST_PATH,
+        origUtocPath: DEFAULT_ORIG_UTOC_PATH,
+        paksDir: DEFAULT_SLIM_PAKS_DIR,
+        sidecarDir: tmpOut,
+        includeRawPak: true,
+      });
+      const byName = new Map(loaded.containers.map((c) => [c.name, c]));
+      expect(byName.get("pakchunk0-Windows")?.syntheticBackedBlocks).toBe(88);
+      expect(byName.get("pakchunk98-Windows")?.syntheticBackedBlocks).toBe(1);
+      expect(byName.get("pakchunk99-Windows")?.syntheticBackedBlocks).toBe(11);
+      expect(byName.get("pakchunk0optional-Windows")?.mappedBlocks).toBe(23_811);
+      expect(byName.get("pakchunk0optional-Windows")?.unmappedBlocks).toBe(0);
+      expect(byName.get("pakchunk0optional-Windows")?.steamChunks?.length).toBe(605);
+      expect(loaded.rawFiles.find((r) => r.name === "pakchunk0-Windows.pak")?.steamChunks.length).toBe(1587);
+
+      // Verify read-only footprint audit projections
+      const audit = auditSlimInstall(
+        DEFAULT_SLIM_INSTALL_DIR,
+        p0Rep.binBytes + p0Rep.jsonBytes + p98Rep.binBytes + p98Rep.jsonBytes,
+      );
+      expect(audit.totalGiB).toBeGreaterThan(25.0);
+      expect(audit.projectedFootprints.tierA_allUcasVirtualGiB).toBeLessThan(2.4);
+      expect(audit.projectedFootprints.tierB_allUcasAndPak0VirtualGiB).toBeLessThan(0.85);
+      expect(audit.projectedFootprints.tierC_cleanCoreGiB).toBeLessThan(0.7);
+    } finally {
+      rmSync(tmpOut, { recursive: true, force: true });
     }
   });
 });

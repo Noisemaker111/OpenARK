@@ -37,8 +37,8 @@ fn print_usage() {
     eprintln!(
         "Usage:\n  \
          asa-client-stream [daemon|proxy] [--from-config [path]] [--origin <url>] [--listen|--bind <addr>]\n    \
-           [--cache-dir <dir>] [--cache-mb <MiB>] [--ram-mb <MiB>] [--utoc <path> | --paks-dir <dir>]\n    \
-           [--force-origin] [--no-readahead] [--watch-pid <pid>]\n  \
+           [--cache-dir <dir>] [--cache-mb <MiB>] [--ram-mb <MiB>] [--utoc <path>... | --paks-dir <dir>]\n    \
+           [--virtual-container <name>...] [--sidecar-dir <dir>] [--force-origin] [--no-readahead] [--watch-pid <pid>]\n  \
          asa-client-stream <bench|serve|prove-cdn|bench-readahead> [options]\n\n\
          Zero-CLI default: reads sibling <exe_dir>/ark-stream.json (listen_addr defaults to {DEFAULT_LISTEN_ADDR}).\n\
          Precedence: CLI > env (ASA_STREAM_*) > ark-stream.json > defaults."
@@ -78,19 +78,35 @@ fn run_prove_cdn(args: &[String]) -> io::Result<()> {
     let max_chunks: usize = arg_val(args, "--chunks")
         .and_then(|s| s.parse().ok())
         .unwrap_or(10);
+    let sidecar_dir = arg_val(args, "--sidecar-dir").map(PathBuf::from);
+    let include_headers = args.iter().any(|a| a == "--verify-headers");
 
     let _ = std::fs::remove_dir_all(&cache_dir);
     let container = IoStoreContainer::open(&utoc_path)?;
 
     // Select diverse cold BulkData (.ubulk, chunk_type == 2) texture chunks spanning 256 KiB .. 4 MiB
-    // so we exercise real multi-block reads AND straddling 1 MiB Steam CDN chunk boundaries!
+    // (plus optional FIoContainerHeader chunk_type == 6 ranges when --verify-headers is set).
     let mut candidates: Vec<(usize, u64, u64, usize, String)> = Vec::new();
+    let mut header_picks: Vec<(usize, u64, u64, usize, String)> = Vec::new();
     let mut entry_to_path: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
     for f in &container.files {
         entry_to_path.insert(f.toc_entry_index, f.path.clone());
     }
     for (ei, cid) in container.chunk_ids.iter().enumerate() {
-        if cid.chunk_type() != 2 {
+        let ct = cid.chunk_type();
+        if include_headers && ct == 6 {
+            if let Some(br) = container.blocks_for_entry(ei) {
+                if br.start < br.end {
+                    let first = container.compression_blocks[br.start];
+                    let last = container.compression_blocks[br.end - 1];
+                    let start = first.offset;
+                    let end = last.offset + last.compressed_size as u64 - 1;
+                    header_picks.push((ei, start, end, br.end - br.start, "FIoContainerHeader".to_string()));
+                }
+            }
+            continue;
+        }
+        if ct != 2 {
             continue;
         }
         if let Some(br) = container.blocks_for_entry(ei) {
@@ -111,9 +127,10 @@ fn run_prove_cdn(args: &[String]) -> io::Result<()> {
             }
         }
     }
-    // Spread picks evenly across the 59 GB container so we hit distinct cold Steam CDN chunks
+    // Spread picks evenly across the container so we hit distinct cold Steam CDN chunks
     let step = (candidates.len() / max_chunks.max(1)).max(1);
-    let picks: Vec<_> = candidates.into_iter().step_by(step).take(max_chunks).collect();
+    let mut picks: Vec<_> = header_picks;
+    picks.extend(candidates.into_iter().step_by(step).take(max_chunks));
     if picks.is_empty() {
         return Err(io::Error::new(io::ErrorKind::NotFound, "no BulkData candidates found"));
     }
@@ -146,7 +163,15 @@ fn run_prove_cdn(args: &[String]) -> io::Result<()> {
     {
         let lru = PersistentDiskLru::open(&cache_dir, cap_bytes, ram_bytes)?;
         let origin_client = HttpOriginClient::new(&origin_url)?;
-        let proxy = Arc::new(ProxyBackend::new(origin_client, lru, true));
+        let proxy = ProxyBackend::with_multi_container_options(
+            origin_client,
+            lru,
+            true,
+            containers.clone(),
+            None,
+            &[],
+            sidecar_dir.as_deref(),
+        )?;
         let srv = LiveIoStoreServer::start_with_proxy(
             containers.clone(),
             "127.0.0.1:0",
@@ -212,7 +237,15 @@ fn run_prove_cdn(args: &[String]) -> io::Result<()> {
         let lru = PersistentDiskLru::open(&cache_dir, cap_bytes, ram_bytes)?;
         restored_blocks = lru.metrics.restored_from_disk;
         let origin_client = HttpOriginClient::new(&origin_url)?;
-        let proxy = Arc::new(ProxyBackend::new(origin_client, lru, true));
+        let proxy = ProxyBackend::with_multi_container_options(
+            origin_client,
+            lru,
+            true,
+            containers.clone(),
+            None,
+            &[],
+            sidecar_dir.as_deref(),
+        )?;
         let srv = LiveIoStoreServer::start_with_proxy(
             containers.clone(),
             "127.0.0.1:0",
