@@ -8,6 +8,7 @@
 pub mod cache;
 pub mod chunker;
 pub mod http_origin;
+pub mod maps;
 pub mod origin;
 pub mod protocol;
 pub mod server;
@@ -35,9 +36,23 @@ impl StageMetric {
 
 /// Normalizes an ASE Windows/UE4 path into lowercase `/`-separated canonical relative form.
 /// Mirrors `crates/ark-render/src/loadfix/file_index.rs` semantics while using `/` as catalog key.
+/// Supports relative `../../../...`, drive-rooted `C:\...`, and Win32 extended-length `\\?\C:\...`
+/// paths while rejecting network UNC paths (`\\server\share`, `\\?\UNC\...`).
 pub fn normalize_virtual_path(raw: &str, base_dir: Option<&str>) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+    let mut trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    // Strip Win32 extended-length local drive prefix `\\?\C:\...` (produced by UE4 for deep DLC/Mod paths > 240 chars).
+    if let Some(after_ext) = trimmed.strip_prefix(r"\\?\") {
+        let ab = after_ext.as_bytes();
+        if ab.len() >= 2 && ab[0].is_ascii_alphabetic() && ab[1] == b':' {
+            trimmed = after_ext;
+        } else {
+            return None;
+        }
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
         return None;
     }
     let mut parts: Vec<String> = Vec::with_capacity(12);
@@ -118,6 +133,9 @@ mod tests {
         assert_eq!(normalize_virtual_path(rel, Some(base)).as_deref(), Some(want));
         assert_eq!(normalize_virtual_path(abs, Some(base)).as_deref(), Some(want));
         assert_eq!(normalize_virtual_path(want, Some(base)).as_deref(), Some(want));
+        let ext = r"\\?\C:\Program Files (x86)\Steam\steamapps\common\ARK\ShooterGame\SeekFreeContent\Maps\TheIslandSubMaps\LandscapeSublevel.umap";
+        assert_eq!(normalize_virtual_path(ext, Some(base)).as_deref(), Some(want));
         assert_eq!(normalize_virtual_path(r"\\server\share\x.uasset", Some(base)), None);
+        assert_eq!(normalize_virtual_path(r"\\?\UNC\server\share\x.uasset", Some(base)), None);
     }
 }

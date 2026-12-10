@@ -593,6 +593,12 @@ pub(crate) fn list_dir(norm_dir: &str) -> Option<&'static [DirChild]> {
     client()?.list_dir(norm_dir)
 }
 
+pub(crate) fn prefetch_mod_ids(mod_ids: &[u64]) {
+    if let Some(c) = client() {
+        let _ = c.prefetch_mod_ids(mod_ids);
+    }
+}
+
 pub(crate) fn open_read(norm_path: &str) -> *mut c_void {
     let Some(c) = client() else {
         return std::ptr::null_mut();
@@ -678,15 +684,25 @@ fn log_milestone(tag: &str, map: &str) {
 }
 
 /// Called from `bench/probe.rs` when map / loading / pawn state transitions.
-/// Logs exact streamed bytes & latency milestones at MainMenu and world spawn.
+/// Logs exact streamed bytes & latency milestones at MainMenu and world spawn, and resets
+/// per-map spawn/velocity state on map travel (e.g. TheIsland -> Ragnarok -> Gen2 -> Fjordur).
 pub fn on_game_context(map: &str, loading: bool, has_pawn: bool) {
     if !is_active() {
         return;
     }
     let last = LAST_MILESTONE_MAP.get_or_init(|| Mutex::new(String::new()));
     if let Ok(mut g) = last.lock() {
-        if *g != map {
+        if !map.is_empty() && !g.eq_ignore_ascii_case(map) {
             *g = map.to_string();
+            if !map.eq_ignore_ascii_case("MainMenu") {
+                LOGGED_SPAWN.store(false, Ordering::Release);
+            }
+            if let Some(tracker) = SPATIAL_TRACKER.get() {
+                if let Ok(mut t) = tracker.lock() {
+                    t.last_pos = None;
+                    t.last_ms = 0;
+                }
+            }
         }
     }
     if !loading && map.eq_ignore_ascii_case("MainMenu") {
@@ -765,8 +781,11 @@ pub fn tick_spatial_prefetch(player_pos: Option<[f32; 3]>, active_map: &str) {
     };
 
     // Rank active map sublevels using `vis_oracle` camera frustum (`[!CanSee]` deprioritization)
-    // + 3-second velocity lookahead, then enqueue top visible/near-camera blocks non-blockingly.
-    let map_filter = active_map.to_ascii_lowercase();
+    // + 3-second velocity lookahead, resolving all 13 official map package aliases (`Gen2` ->
+    // `genesis2`, `Aberration_P` -> `aberration`, `Aquatica` -> `abyss`, etc.).
+    let map_filter = ark_stream::maps::canonical_map_key(active_map)
+        .map(str::to_string)
+        .unwrap_or_else(|| active_map.to_ascii_lowercase());
     let pred_xy = (pos[0] + vx * 3.0, pos[1] + vy * 3.0);
     let candidates = c.sublevel_candidates(&map_filter);
     if !candidates.is_empty() {
@@ -987,5 +1006,96 @@ mod tests {
             score_front < score_back,
             "visible sublevel ({score_front}) must strictly outrank behind-camera [!CanSee] sublevel ({score_back})"
         );
+    }
+
+    #[test]
+    fn all_13_maps_and_workshop_mods_stream_via_ifilehandle_vtable_and_spatial_prefetch() {
+        let base = std::env::temp_dir().join(format!("ark-render-stream-all13-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+
+        let maps: &[(&str, &str, &str)] = &[
+            ("TheIsland", "ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/TheIsland.umap", "ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/A1_Near_WIP.umap"),
+            ("TheCenter", "ShooterGame/Content/Mods/TheCenter/TheCenter.umap", "ShooterGame/Content/Mods/TheCenter/TheCenter_A2_Near.umap"),
+            ("ScorchedEarth_P", "ShooterGame/Content/Maps/ScorchedEarth/ScorchedEarth_P.umap", "ShooterGame/Content/Maps/ScorchedEarth/SE_A1_Near.umap"),
+            ("Ragnarok", "ShooterGame/SeekFreeContent/Mods/Ragnarok/Ragnarok.umap", "ShooterGame/SeekFreeContent/Mods/Ragnarok/Ragnarok_G5_UW_Near_1.umap"),
+            ("Aberration_P", "ShooterGame/SeekFreeContent/Maps/Aberration/Aberration_P.umap", "ShooterGame/SeekFreeContent/Maps/Aberration/AB_A1_Near.umap"),
+            ("Extinction", "ShooterGame/SeekFreeContent/Maps/Extinction/Extinction.umap", "ShooterGame/SeekFreeContent/Maps/Extinction/A2_Near.umap"),
+            ("Valguero_P", "ShooterGame/Content/Mods/Valguero/Valguero_P.umap", "ShooterGame/Content/Mods/Valguero/Valguero_B2_Near.umap"),
+            ("Genesis", "ShooterGame/SeekFreeContent/Maps/Genesis/Genesis.umap", "ShooterGame/SeekFreeContent/Maps/Genesis/A1_Near_Lunar.umap"),
+            ("CrystalIsles", "ShooterGame/Content/Mods/CrystalIsles/CrystalIsles.umap", "ShooterGame/Content/Mods/CrystalIsles/CI_A3_Near.umap"),
+            ("Gen2", "ShooterGame/SeekFreeContent/Maps/Genesis2/Gen2.umap", "ShooterGame/SeekFreeContent/Maps/Genesis2/A10_Near_Eden_2.umap"),
+            ("LostIsland", "ShooterGame/Content/Mods/LostIsland/LostIsland.umap", "ShooterGame/Content/Mods/LostIsland/LI_B1_Near.umap"),
+            ("Fjordur", "ShooterGame/SeekFreeContent/Mods/FjordurOfficial/Fjordur.umap", "ShooterGame/SeekFreeContent/Mods/FjordurOfficial/FJ_A2_Near.umap"),
+            ("Aquatica", "ShooterGame/SeekFreeContent/Maps/Abyss/Aquatica.umap", "ShooterGame/SeekFreeContent/Maps/Abyss/AQ_A5_Near.umap"),
+        ];
+
+        for (i, &(_, main_p, sub_p)) in maps.iter().enumerate() {
+            for p in [main_p, sub_p] {
+                let full = root.join(p);
+                std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+                let data: Vec<u8> = (0usize..4096).map(|k| ((k + i * 17) & 0xff) as u8).collect();
+                std::fs::write(&full, &data).unwrap();
+            }
+            // Dead DX10 .sm4 companion that must be excluded from virtual catalog
+            std::fs::write(root.join(format!("{main_p}.sm4")), b"SM4_DEAD").unwrap();
+        }
+        // Workshop mod descriptor + asset
+        let mod_asset = "ShooterGame/Content/Mods/1404697612/PrimalGameData_BP.uasset";
+        let mod_desc = "ShooterGame/Content/Mods/1404697612.mod";
+        std::fs::create_dir_all(root.join("ShooterGame/Content/Mods/1404697612")).unwrap();
+        std::fs::write(root.join(mod_desc), b"WORKSHOP_MOD_DESC").unwrap();
+        std::fs::write(root.join(mod_asset), vec![0x7Au8; 2048]).unwrap();
+
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv = OriginServerHandle::start(idx, "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+        let cli = OriginClient::connect(OriginClientConfig {
+            server_addr: srv.addr.to_string(),
+            base_dir: Some(format!(r"{}\ShooterGame\Binaries\Win64", root.display())),
+            disk_cache_dir: None,
+            max_ram_bytes: 8 * 1024 * 1024,
+            max_disk_bytes: 0,
+            read_ahead_blocks: 0,
+            enable_bg_prefetch: false,
+            ..Default::default()
+        })
+        .unwrap();
+
+        // Stream every one of the 13 maps through FStreamFileHandle's 7-slot MSVC x64 vtable
+        for (i, &(pkg, main_p, sub_p)) in maps.iter().enumerate() {
+            let rel_mixed = format!("../../../{}", main_p.to_ascii_uppercase());
+            assert!(cli.file_exists(&rel_mixed), "{pkg} case-insensitive exists failed");
+            assert!(!cli.file_exists(&format!("../../../{main_p}.sm4")), "{pkg} .sm4 must be excluded");
+
+            let fh = cli.open_read(&rel_mixed).unwrap();
+            let raw = FStreamFileHandle::into_raw(fh);
+            let h = raw.cast::<FStreamFileHandle>();
+            let vt = unsafe { vtable_of(raw) };
+            assert_eq!(unsafe { (vt.size)(h) }, 4096);
+            let mut buf = vec![0u8; 4096];
+            assert!(unsafe { (vt.read)(h, buf.as_mut_ptr(), 4096) });
+            let want: Vec<u8> = (0usize..4096).map(|k| ((k + i * 17) & 0xff) as u8).collect();
+            assert_eq!(buf, want, "payload parity mismatch on {pkg}");
+            let _ = unsafe { (vt.scalar_deleting_dtor)(h, 1) };
+
+            // Canonical map_filter resolves sublevel candidates for every one of the 13 UE4 map names
+            let canon = ark_stream::maps::canonical_map_key(pkg).unwrap();
+            let cands = cli.sublevel_candidates(canon);
+            assert_eq!(cands.len(), 1, "expected 1 spatial sublevel for {pkg} ({sub_p})");
+        }
+
+        // Workshop mod descriptor (.mod) + mod asset open & read cleanly via vtable
+        for &(p, expected_len) in &[(mod_desc, 17i64), (mod_asset, 2048i64)] {
+            let fh = cli.open_read(&format!("../../../{p}")).unwrap();
+            let raw = FStreamFileHandle::into_raw(fh);
+            let h = raw.cast::<FStreamFileHandle>();
+            let vt = unsafe { vtable_of(raw) };
+            assert_eq!(unsafe { (vt.size)(h) }, expected_len);
+            let _ = unsafe { (vt.scalar_deleting_dtor)(h, 1) };
+        }
+
+        cli.shutdown();
+        srv.stop();
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

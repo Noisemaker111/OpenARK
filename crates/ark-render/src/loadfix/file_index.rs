@@ -141,11 +141,23 @@ pub fn invalidate_file_index() {
 }
 
 /// Normalizes a Windows/UE4 path (relative to `base_dir` if not drive-rooted) into
-/// lowercase `\`-separated form with `.` and `..` collapsed. Returns `None` for UNC or
-/// unusual paths that should pass straight through to Windows.
+/// lowercase `\`-separated form with `.` and `..` collapsed. Supports Win32 extended-length
+/// local drive paths (`\\?\C:\...`) produced for deep DLC/Mod paths while returning `None`
+/// for network UNC paths (`\\server\share`, `\\?\UNC\...`) so they pass straight through.
 pub(crate) fn normalize_path(raw: &str, base_dir: &str) -> Option<String> {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() || trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+    let mut trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Some(after_ext) = trimmed.strip_prefix(r"\\?\") {
+        let ab = after_ext.as_bytes();
+        if ab.len() >= 2 && ab[0].is_ascii_alphabetic() && ab[1] == b':' {
+            trimmed = after_ext;
+        } else {
+            return None;
+        }
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
         return None;
     }
     let bytes = trimmed.as_bytes();
@@ -545,9 +557,16 @@ fn prewarm_read_file(norm_path: &str) -> bool {
 }
 
 /// Immediately prioritizes active Workshop mod folders (`Content/Mods/<id>`) and `CoreBlueprints`
-/// at the front of the 12-thread bulk pre-reader queue when `LoadGameMods` starts.
+/// at the front of the 12-thread bulk pre-reader queue when `LoadGameMods` starts (and triggers
+/// background virtual mod prefetch when `-arkstream` thin-client mode is active).
 pub fn trigger_mod_prewarm(mod_ids: &[u64]) {
-    if mod_ids.is_empty() || crate::has_switch("-noarkprewarm") || !crate::in_shootergame() {
+    if mod_ids.is_empty() || !crate::in_shootergame() {
+        return;
+    }
+    if super::stream_file::is_active() {
+        super::stream_file::prefetch_mod_ids(mod_ids);
+    }
+    if crate::has_switch("-noarkprewarm") {
         return;
     }
     let p = pool();
@@ -1443,5 +1462,83 @@ mod tests {
         );
         assert!(!ok2);
         assert_eq!(stopper.seen.len(), 2);
+    }
+
+    #[test]
+    fn all_13_maps_and_mods_normalize_index_and_enumerate_virtually() {
+        let base = r"c:\steam\ark\shootergame\binaries\win64";
+
+        // Extended-length Win32 local paths (`\\?\C:\...`) normalize cleanly while UNC paths stay bypassed.
+        let ext = r"\\?\C:\Steam\ARK\ShooterGame\Content\Mods\FjordurOfficial\Asgard_Landscape_sharedassets\Tile.uasset";
+        let norm_ext = normalize_path(ext, base).unwrap();
+        assert_eq!(
+            norm_ext,
+            r"c:\steam\ark\shootergame\content\mods\fjordurofficial\asgard_landscape_sharedassets\tile.uasset"
+        );
+        assert!(is_indexable_asset_path(&norm_ext));
+        assert!(normalize_path(r"\\?\UNC\fileserver\share\x.uasset", base).is_none());
+        assert!(normalize_path(r"\\fileserver\share\x.uasset", base).is_none());
+
+        // Every one of the 13 official map discovery & asset paths + Workshop .mod descriptor paths
+        // resolves inside `is_indexable_asset_path` so local fast-miss + virtual `-arkstream` fallback triggers.
+        let all_13_and_mod_paths = [
+            "../../../ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/TheIsland.umap",
+            "../../../ShooterGame/Content/Mods/TheCenter/TheCenter.umap",
+            "../../../ShooterGame/Content/Maps/ScorchedEarth/ScorchedEarth_P.umap",
+            "../../../ShooterGame/Content/ScorchedEarth/Dinos/Wyvern/Wyvern_Character_BP.uasset",
+            "../../../ShooterGame/SeekFreeContent/Mods/Ragnarok/Ragnarok.umap",
+            "../../../ShooterGame/SeekFreeContent/Maps/Aberration/Aberration_P.umap",
+            "../../../ShooterGame/Content/Aberration/Dinos/RockDrake/RockDrake_Character_BP.uasset",
+            "../../../ShooterGame/SeekFreeContent/Maps/Extinction/Extinction.umap",
+            "../../../ShooterGame/Content/Mods/Valguero/Valguero_P.umap",
+            "../../../ShooterGame/SeekFreeContent/Maps/Genesis/Genesis.umap",
+            "../../../ShooterGame/Content/Mods/CrystalIsles/CrystalIsles.umap",
+            "../../../ShooterGame/SeekFreeContent/Maps/Genesis2/Gen2.umap",
+            "../../../ShooterGame/Content/Mods/LostIsland/LostIsland.umap",
+            "../../../ShooterGame/SeekFreeContent/Mods/FjordurOfficial/Fjordur.umap",
+            "../../../ShooterGame/SeekFreeContent/Maps/Abyss/Aquatica.umap",
+            "../../../ShooterGame/Content/Mods/1404697612.mod",
+            "../../../ShooterGame/Content/Mods/1404697612/mod.info",
+            "../../../ShooterGame/Content/Mods/1404697612/PrimalGameData_BP.uasset",
+        ];
+
+        for rel in all_13_and_mod_paths {
+            let norm = normalize_path(rel, base).unwrap();
+            assert!(is_indexable_asset_path(&norm), "not indexable: {rel} -> {norm}");
+            assert!(
+                should_fast_miss_open_read(rel, base, |_| Some(false)),
+                "missing local path must hit fast-miss / stream fallback: {rel}"
+            );
+            // Case-insensitive parity: uppercase path normalizes identically
+            let upper = normalize_path(&rel.to_ascii_uppercase(), base).unwrap();
+            assert_eq!(upper, norm, "case-insensitive norm mismatch for {rel}");
+        }
+
+        // Virtual-only directory enumeration (0 local entries!) for Content/Mods discovers all 6 DLC map dirs + .mod descriptors
+        let virts = vec![
+            ark_stream::origin::DirChild { name: "1404697612.mod".into(), lower_name: "1404697612.mod".into(), is_dir: false },
+            ark_stream::origin::DirChild { name: "1404697612".into(), lower_name: "1404697612".into(), is_dir: true },
+            ark_stream::origin::DirChild { name: "CrystalIsles".into(), lower_name: "crystalisles".into(), is_dir: true },
+            ark_stream::origin::DirChild { name: "FjordurOfficial".into(), lower_name: "fjordurofficial".into(), is_dir: true },
+            ark_stream::origin::DirChild { name: "LostIsland".into(), lower_name: "lostisland".into(), is_dir: true },
+            ark_stream::origin::DirChild { name: "Ragnarok".into(), lower_name: "ragnarok".into(), is_dir: true },
+            ark_stream::origin::DirChild { name: "TheCenter".into(), lower_name: "thecenter".into(), is_dir: true },
+            ark_stream::origin::DirChild { name: "Valguero".into(), lower_name: "valguero".into(), is_dir: true },
+        ];
+        let mut collected: Vec<(String, bool)> = Vec::new();
+        let ok = merge_and_visit_dir(
+            "../../../ShooterGame/Content/Mods/",
+            None,
+            Some(&virts),
+            |full, is_dir| {
+                collected.push((full.to_string(), is_dir));
+                true
+            },
+        );
+        assert!(ok);
+        assert_eq!(collected.len(), 8);
+        assert!(collected.iter().any(|(p, d)| p == "../../../ShooterGame/Content/Mods/1404697612.mod" && !*d));
+        assert!(collected.iter().any(|(p, d)| p == "../../../ShooterGame/Content/Mods/FjordurOfficial" && *d));
+        assert!(collected.iter().any(|(p, d)| p == "../../../ShooterGame/Content/Mods/Ragnarok" && *d));
     }
 }

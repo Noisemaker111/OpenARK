@@ -157,62 +157,28 @@ pub struct DirChild {
     pub is_dir: bool,
 }
 
-/// Infers approximate world `(x_cm, y_cm)` coordinates for ARK sublevel `.umap` tiles
-/// (e.g. `TheIslandSubMaps/A1_Far_WIP.umap` .. `D4_...`) so predictive spatial prefetch
-/// ranks sublevels near/ahead of the player's camera before distant `[!CanSee]` zones.
+/// Infers approximate world `(x_cm, y_cm)` coordinates for ARK sublevel `.umap` tiles across
+/// all 13 official maps (`A1_Near_WIP`, `AB_A1_Near`, `AQ_A5_Far`, `Ragnarok_G5_...`,
+/// `A10_Near_Eden_2`, `SE_C2_...`, `_x<N>_y<M>`).
 pub fn infer_world_xy(lower_path: &str) -> Option<(i32, i32)> {
-    if !lower_path.ends_with(".umap") {
-        return None;
-    }
-    let leaf = lower_path.rsplit('/').next()?;
-    let bytes = leaf.as_bytes();
-    // Pattern 1: `<A-D><1-4>_...` (TheIsland 4x4 grid, each cell ~200,000 cm across [-400k, +400k])
-    if bytes.len() >= 3
-        && (b'a'..=b'h').contains(&bytes[0])
-        && (b'1'..=b'8').contains(&bytes[1])
-        && (bytes[2] == b'_' || bytes[2] == b'.')
-    {
-        let col = (bytes[0] - b'a') as i32;
-        let row = (bytes[1] - b'1') as i32;
-        let x = -300_000 + col * 200_000;
-        let y = -300_000 + row * 200_000;
-        return Some((x, y));
-    }
-    // Pattern 2: `..._x<N>_y<M>...` (UE4 WorldComposition tile convention)
-    if let Some(x_pos) = leaf.find("_x") {
-        let rest = &leaf[x_pos + 2..];
-        if let Some(y_pos) = rest.find("_y") {
-            let xs = &rest[..y_pos];
-            let ys_raw = &rest[y_pos + 2..];
-            let ys: String = ys_raw
-                .chars()
-                .take_while(|c| c.is_ascii_digit() || *c == '-')
-                .collect();
-            if let (Ok(gx), Ok(gy)) = (xs.parse::<i32>(), ys.parse::<i32>()) {
-                return Some((gx.saturating_mul(100_000), gy.saturating_mul(100_000)));
-            }
-        }
-    }
-    None
+    crate::maps::infer_all_maps_world_xy(lower_path)
 }
 
-/// Extracts the active map group key (e.g. `"theislandsubmaps"`, `"ragnarok"`, `"genesis2"`)
-/// from a normalized lowercase virtual path when a map or sublevel is opened.
+/// Extracts the canonical active map group key (e.g. `"theisland"`, `"ragnarok"`, `"gen2"`,
+/// `"aberration"`, `"aquatica"`, `"fjordur"`, or `"mod:<id>"`) from a normalized lowercase
+/// virtual `.umap` path when a map or sublevel is opened.
 pub fn map_group_from_path(lower_path: &str) -> Option<String> {
     if !lower_path.ends_with(".umap") {
         return None;
     }
-    let parts: Vec<&str> = lower_path.split('/').collect();
-    if let Some(idx) = parts.iter().position(|&p| p == "maps" || p == "mods") {
-        if let Some(next) = parts.get(idx + 1) {
-            if next.ends_with(".umap") {
-                let stem = next.trim_end_matches(".umap");
-                return Some(format!("{stem}submaps"));
-            }
-            return Some((*next).to_string());
+    match crate::maps::classify_virtual_path(lower_path) {
+        crate::maps::VirtualAssetBucket::Map(key) => Some(key.to_string()),
+        crate::maps::VirtualAssetBucket::WorkshopMod(id) => Some(format!("mod:{id}")),
+        crate::maps::VirtualAssetBucket::SharedContent => {
+            crate::maps::canonical_map_key(lower_path).map(str::to_string)
         }
+        _ => None,
     }
-    None
 }
 
 pub(crate) fn encode_file_table(files: &[OriginFileMeta]) -> io::Result<Vec<u8>> {
@@ -782,7 +748,7 @@ fn handle_origin_client(
                     .files
                     .iter()
                     .filter_map(|mf| {
-                        if !map_filter.is_empty() && !mf.lower_path.contains(&map_filter) {
+                        if !crate::maps::path_matches_map_filter(&mf.lower_path, &map_filter) {
                             return None;
                         }
                         let (wx, wy) = mf.world_xy?;
@@ -2270,20 +2236,54 @@ impl OriginClient {
     }
 
     /// Returns `(file_id, world_xy, block_count)` for sublevels matching `map_filter`
-    /// so the client's `vis_oracle` frustum can rank visible/ahead sublevels ahead of `[!CanSee]` zones.
+    /// (resolving UE4 map package names like `Gen2`, `Aberration_P`, `ScorchedEarth_P`,
+    /// `Valguero_P`, `Aquatica`, `Fjordur`, etc.) so the client's `vis_oracle` frustum
+    /// can rank visible/ahead sublevels ahead of `[!CanSee]` zones across all 13 maps.
     pub fn sublevel_candidates(&self, map_filter: &str) -> Vec<(u32, (i32, i32), u32)> {
-        let needle = map_filter.to_ascii_lowercase();
         self.files
             .iter()
             .filter_map(|f| {
                 let xy = f.world_xy?;
-                if !needle.is_empty() && !f.lower_path.contains(&needle) {
+                if !crate::maps::path_matches_map_filter(&f.lower_path, map_filter) {
                     return None;
                 }
                 let n_blk = f.size.div_ceil(ORIGIN_BLOCK_SIZE as u64).min(2) as u32;
                 (n_blk > 0).then_some((f.file_id, xy, n_blk))
             })
             .collect()
+    }
+
+    /// Pre-warms descriptor (`.mod`, `mod.info`, `modmeta.info`) and initial tiny `.uasset`
+    /// blocks for active Workshop mods on the background prefetch channel.
+    pub fn prefetch_mod_ids(&self, mod_ids: &[u64]) -> usize {
+        if mod_ids.is_empty() {
+            return 0;
+        }
+        let mut blocks: Vec<(u32, u32)> = Vec::new();
+        for &id in mod_ids {
+            for rel in [
+                format!("shootergame/content/mods/{id}.mod"),
+                format!("shootergame/content/mods/{id}/mod.info"),
+                format!("shootergame/content/mods/{id}/modmeta.info"),
+            ] {
+                if let Some(&fid) = self.by_lower.get(&rel) {
+                    blocks.push((fid, 0));
+                }
+            }
+            let mod_root = format!("shootergame/content/mods/{id}");
+            if let Some(fids) = self.dir_tiny_files.get(&mod_root) {
+                for &fid in fids.iter().take(16) {
+                    blocks.push((fid, 0));
+                }
+            }
+            if blocks.len() >= 64 {
+                blocks.truncate(64);
+                break;
+            }
+        }
+        let n = blocks.len();
+        self.enqueue_prefetch_blocks(blocks);
+        n
     }
 
     /// Fetches missing blocks `[first_blk .. end_blk + adaptive_ra]` in ONE batched RPC or
@@ -2855,11 +2855,19 @@ mod tests {
         );
         assert_eq!(
             map_group_from_path("shootergame/seekfreecontent/maps/theisland.umap").as_deref(),
-            Some("theislandsubmaps")
+            Some("theisland")
         );
         assert_eq!(
             map_group_from_path("shootergame/seekfreecontent/maps/theislandsubmaps/a1_far_wip.umap").as_deref(),
-            Some("theislandsubmaps")
+            Some("theisland")
+        );
+        assert_eq!(
+            map_group_from_path("shootergame/seekfreecontent/maps/genesis2/gen2.umap").as_deref(),
+            Some("gen2")
+        );
+        assert_eq!(
+            map_group_from_path("shootergame/content/maps/mainmenu.umap"),
+            None
         );
     }
 
@@ -3301,5 +3309,92 @@ mod tests {
         assert_eq!(resolve_l2_disk_mb_from(None, Some("4096"), Some("1024")), 4096);
         assert_eq!(resolve_l2_disk_mb_from(None, None, Some("2048")), 2048);
         assert_eq!(resolve_l2_disk_mb_from(Some("512"), Some("4096"), None), 512);
+    }
+
+    #[test]
+    fn all_13_maps_and_workshop_mods_stream_discover_and_resolve_sublevels() {
+        let base = std::env::temp_dir().join(format!("ark-origin-all13-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+
+        // Build synthetic files representing every one of the 13 official maps + Workshop mod + .sm4 dead weight
+        let map_entries: &[(&str, &str, &str)] = &[
+            ("TheIsland", "ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/TheIsland.umap", "ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/A1_Near_WIP.umap"),
+            ("TheCenter", "ShooterGame/Content/Mods/TheCenter/TheCenter.umap", "ShooterGame/Content/Mods/TheCenter/TheCenter_A2_Near.umap"),
+            ("ScorchedEarth_P", "ShooterGame/Content/Maps/ScorchedEarth/ScorchedEarth_P.umap", "ShooterGame/Content/Maps/ScorchedEarth/SE_B2_Near.umap"),
+            ("Ragnarok", "ShooterGame/SeekFreeContent/Mods/Ragnarok/Ragnarok.umap", "ShooterGame/SeekFreeContent/Mods/Ragnarok/Ragnarok_G5_UW_Near_1.umap"),
+            ("Aberration_P", "ShooterGame/SeekFreeContent/Maps/Aberration/Aberration_P.umap", "ShooterGame/SeekFreeContent/Maps/Aberration/AB_A1_Near.umap"),
+            ("Extinction", "ShooterGame/SeekFreeContent/Maps/Extinction/Extinction.umap", "ShooterGame/SeekFreeContent/Maps/Extinction/A3_Near.umap"),
+            ("Valguero_P", "ShooterGame/Content/Mods/Valguero/Valguero_P.umap", "ShooterGame/Content/Mods/Valguero/Valguero_C2_Near.umap"),
+            ("Genesis", "ShooterGame/SeekFreeContent/Maps/Genesis/Genesis.umap", "ShooterGame/SeekFreeContent/Maps/Genesis/A1_Near_Lunar.umap"),
+            ("CrystalIsles", "ShooterGame/Content/Mods/CrystalIsles/CrystalIsles.umap", "ShooterGame/Content/Mods/CrystalIsles/CI_A4_Far.umap"),
+            ("Gen2", "ShooterGame/SeekFreeContent/Maps/Genesis2/Gen2.umap", "ShooterGame/SeekFreeContent/Maps/Genesis2/A10_Near_Eden_2.umap"),
+            ("LostIsland", "ShooterGame/Content/Mods/LostIsland/LostIsland.umap", "ShooterGame/Content/Mods/LostIsland/LI_B1_Near.umap"),
+            ("Fjordur", "ShooterGame/SeekFreeContent/Mods/FjordurOfficial/Fjordur.umap", "ShooterGame/SeekFreeContent/Mods/FjordurOfficial/FJ_A2_Near.umap"),
+            ("Aquatica", "ShooterGame/SeekFreeContent/Maps/Abyss/Aquatica.umap", "ShooterGame/SeekFreeContent/Maps/Abyss/AQ_A5_Near.umap"),
+        ];
+
+        for (idx, (_, main_p, sub_p)) in map_entries.iter().enumerate() {
+            for p in [main_p, sub_p] {
+                let full = root.join(p);
+                fs::create_dir_all(full.parent().unwrap()).unwrap();
+                fs::write(&full, vec![(idx as u8).wrapping_add(0x21); 8192]).unwrap();
+            }
+            // Add a dead DX10 .sm4 next to each map that must be excluded by skip_sm4=true.
+            let sm4 = root.join(format!("{sub_p}.sm4"));
+            fs::write(sm4, b"DEAD_SM4_DX10").unwrap();
+        }
+        // Add a Workshop mod descriptor + mod assets.
+        let mod_dir = root.join("ShooterGame/Content/Mods/1404697612");
+        fs::create_dir_all(&mod_dir).unwrap();
+        fs::write(root.join("ShooterGame/Content/Mods/1404697612.mod"), b"MODDESC_1404697612").unwrap();
+        fs::write(mod_dir.join("mod.info"), b"MODINFO").unwrap();
+        fs::write(mod_dir.join("PrimalGameData_BP_Mod.uasset"), vec![0x55u8; 4096]).unwrap();
+
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv = OriginServerHandle::start(idx, "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+        let base_dir = format!(r"{}\ShooterGame\Binaries\Win64", root.display());
+        let client = OriginClient::connect(OriginClientConfig {
+            server_addr: srv.addr.to_string(),
+            base_dir: Some(base_dir),
+            disk_cache_dir: None,
+            max_ram_bytes: 8 * 1024 * 1024,
+            max_disk_bytes: 0,
+            read_ahead_blocks: 0,
+            enable_bg_prefetch: false,
+            ..Default::default()
+        })
+        .unwrap();
+
+        // 1) Every single one of the 13 maps resolves via UE4 package name, relative path, extended \\?\C:\ path,
+        //    has >=1 spatial sublevel candidate, excludes .sm4, and reads bit-exact!
+        for &(pkg, main_p, sub_p) in map_entries {
+            let rel = format!("../../../{main_p}");
+            assert!(client.file_exists(&rel), "missing {pkg} via {rel}");
+            let ext = format!("\\\\?\\C:\\ARK\\{}", sub_p.replace('/', "\\"));
+            assert!(client.file_exists(&ext), "missing {pkg} via extended path {ext}");
+            assert!(!client.file_exists(&format!("../../../{sub_p}.sm4")), ".sm4 must be excluded for {pkg}");
+
+            let cands = client.sublevel_candidates(pkg);
+            assert_eq!(cands.len(), 1, "expected 1 spatial sublevel candidate for {pkg}, got {}", cands.len());
+            let got = read_all_4k(&client, &rel);
+            assert_eq!(got.len(), 8192);
+        }
+
+        // 2) Directory listing on Content/Mods discovers both official DLC map dirs AND numeric Workshop .mod descriptors!
+        let mods_children = client.list_dir("../../../ShooterGame/Content/Mods").unwrap();
+        assert!(mods_children.iter().any(|c| c.name == "1404697612.mod" && !c.is_dir));
+        assert!(mods_children.iter().any(|c| c.name == "1404697612" && c.is_dir));
+        assert!(mods_children.iter().any(|c| c.name == "TheCenter" && c.is_dir));
+        assert!(mods_children.iter().any(|c| c.name == "Valguero" && c.is_dir));
+        assert!(mods_children.iter().any(|c| c.name == "CrystalIsles" && c.is_dir));
+        assert!(mods_children.iter().any(|c| c.name == "LostIsland" && c.is_dir));
+
+        // 3) Workshop mod prefetch queues descriptor + mod.info + tiny uassets cleanly
+        assert!(client.prefetch_mod_ids(&[1_404_697_612]) >= 3);
+
+        client.shutdown();
+        srv.stop();
+        let _ = fs::remove_dir_all(&base);
     }
 }
