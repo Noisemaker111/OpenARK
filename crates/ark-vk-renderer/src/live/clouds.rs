@@ -17,6 +17,8 @@ use std::sync::OnceLock;
 use bytemuck::{Pod, Zeroable};
 use rayon::prelude::*;
 
+use super::ResolvedFrameParams;
+
 /// Embedded WGSL source for the 3D raymarched volumetric clouds pass and cloud shadow helper.
 pub const VOLUMETRIC_CLOUDS_WGSL: &str = include_str!("volumetric_clouds.wgsl");
 
@@ -103,6 +105,110 @@ impl VolumetricCloudUniforms {
             cloud_params: [0.68, 0.72, 1.0, 1.15],
         }
     }
+
+    /// Constructs volumetric cloud uniforms driven directly by live sanitized [`ResolvedFrameParams`]
+    /// (`UVolumetricCloudComponent` altitudes, `USkyAtmosphereComponent` zenith/horizon,
+    /// `UExponentialHeightFogComponent` aerial density, and `UDirectionalLightComponent` sun).
+    #[allow(clippy::too_many_arguments)]
+    #[must_use]
+    pub fn from_resolved_params(
+        inv_view_proj: [[f32; 4]; 4],
+        camera_pos_m: [f32; 3],
+        sun_dir: [f32; 3],
+        params: &ResolvedFrameParams,
+        time_seconds: f32,
+        frame_index: u32,
+        screen_width: u32,
+        screen_height: u32,
+    ) -> Self {
+        let mut clean_inv = inv_view_proj;
+        for col in &mut clean_inv {
+            for v in col {
+                if !v.is_finite() {
+                    *v = 0.0;
+                }
+            }
+        }
+        let sdir = if sun_dir.iter().all(|v| v.is_finite()) {
+            let len = (sun_dir[0] * sun_dir[0] + sun_dir[1] * sun_dir[1] + sun_dir[2] * sun_dir[2])
+                .sqrt();
+            if len > 1e-5 && len.is_finite() {
+                [sun_dir[0] / len, sun_dir[1] / len, sun_dir[2] / len]
+            } else {
+                [0.45, -0.35, 0.82]
+            }
+        } else {
+            [0.45, -0.35, 0.82]
+        };
+        let safe_time = if time_seconds.is_finite() {
+            time_seconds
+        } else {
+            0.0
+        };
+        let safe_cam = [
+            if camera_pos_m[0].is_finite() { camera_pos_m[0] } else { 0.0 },
+            if camera_pos_m[1].is_finite() { camera_pos_m[1] } else { 0.0 },
+            if camera_pos_m[2].is_finite() {
+                camera_pos_m[2].clamp(-50.0, 10_000.0)
+            } else {
+                0.0
+            },
+        ];
+        let bot_m = params.cloud_bottom_km * 1000.0;
+        let top_m = (params.cloud_bottom_km + params.cloud_height_km) * 1000.0;
+        // Scale UE5 ExponentialHeightFog density (0.018 default -> 0.000045 m^-1) cleanly for cloud aerial haze.
+        let aerial_density = (params.fog_density * 0.0025).clamp(0.000_008, 0.000_25);
+        let ambient_bounce = (params.sky_intensity * 0.95).clamp(0.25, 3.0);
+        let wind_x = safe_time * 9.5;
+        let wind_y = safe_time * 5.2;
+        Self {
+            inv_view_proj: clean_inv,
+            camera_pos_planet_radius: [
+                safe_cam[0],
+                safe_cam[1],
+                safe_cam[2],
+                DEFAULT_PLANET_RADIUS_M,
+            ],
+            sun_dir_intensity: [sdir[0], sdir[1], sdir[2], params.sun_intensity],
+            sun_color_coverage: [
+                params.sun_color_rgb[0],
+                params.sun_color_rgb[1],
+                params.sun_color_rgb[2],
+                0.44,
+            ],
+            sky_zenith_bottom_m: [
+                params.sky_zenith_rgb[0],
+                params.sky_zenith_rgb[1],
+                params.sky_zenith_rgb[2],
+                bot_m,
+            ],
+            sky_horizon_top_m: [
+                params.sky_horizon_rgb[0],
+                params.sky_horizon_rgb[1],
+                params.sky_horizon_rgb[2],
+                top_m,
+            ],
+            wind_offset_time: [wind_x, wind_y, 0.0, safe_time],
+            screen_res_frame_aerial: [
+                screen_width.max(1) as f32,
+                screen_height.max(1) as f32,
+                (frame_index & 63) as f32,
+                aerial_density,
+            ],
+            cloud_params: [0.68, 0.72, 1.0, ambient_bounce],
+        }
+    }
+}
+
+/// Canonical GPU formats of all 4 volumetric cloud lookup tables (all strictly linear UNORM, NEVER sRGB!).
+#[must_use]
+pub const fn cloud_lut_texture_formats() -> [(&'static str, wgpu::TextureFormat); 4] {
+    [
+        ("volumetric cloud 64^3 base shape", wgpu::TextureFormat::Rgba8Unorm),
+        ("volumetric cloud 32^3 detail erosion", wgpu::TextureFormat::Rgba8Unorm),
+        ("volumetric cloud 256^2 weather map", wgpu::TextureFormat::Rgba8Unorm),
+        ("volumetric cloud 64^2 blue noise LUT", wgpu::TextureFormat::R8Unorm),
+    ]
 }
 
 /// Complete CPU-side set of generated volumetric cloud LUTs ready for GPU upload.
@@ -203,13 +309,14 @@ impl CloudGpuResources {
             height: BASE_SHAPE_DIM,
             depth_or_array_layers: BASE_SHAPE_DIM,
         };
+        let lut_formats = cloud_lut_texture_formats();
         let shape_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("volumetric cloud 64^3 base shape"),
+            label: Some(lut_formats[0].0),
             size: shape_size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: lut_formats[0].1,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -236,12 +343,12 @@ impl CloudGpuResources {
             depth_or_array_layers: DETAIL_EROSION_DIM,
         };
         let detail_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("volumetric cloud 32^3 detail erosion"),
+            label: Some(lut_formats[1].0),
             size: detail_size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: lut_formats[1].1,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -267,12 +374,12 @@ impl CloudGpuResources {
             depth_or_array_layers: 1,
         };
         let weather_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("volumetric cloud 256^2 weather map"),
+            label: Some(lut_formats[2].0),
             size: weather_size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: lut_formats[2].1,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -298,12 +405,12 @@ impl CloudGpuResources {
             depth_or_array_layers: 1,
         };
         let blue_noise_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("volumetric cloud 64^2 blue noise LUT"),
+            label: Some(lut_formats[3].0),
             size: bn_size,
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
+            format: lut_formats[3].1,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
@@ -1175,6 +1282,73 @@ mod tests {
         assert!(u.sky_horizon_top_m[3] > u.sky_zenith_bottom_m[3]);
         let bytes = bytemuck::bytes_of(&u);
         assert_eq!(bytes.len(), 192);
+    }
+
+    #[test]
+    fn cloud_luts_are_strictly_linear_and_uniforms_wire_live_ue5_params() {
+        for (label, fmt) in cloud_lut_texture_formats() {
+            assert!(
+                !fmt.is_srgb(),
+                "E008 violation: cloud LUT `{label}` must be linear, got {fmt:?}"
+            );
+        }
+
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let params = super::super::LiveFrameParams {
+            sun_intensity: 9.5,
+            sun_color_rgb: [1.0, 0.88, 0.72],
+            sky_intensity: 1.4,
+            sky_zenith_rgb: [0.10, 0.30, 0.58],
+            sky_horizon_rgb: [0.92, 0.78, 0.66],
+            fog_density: 0.024,
+            cloud_bottom_km: 1.60,
+            cloud_height_km: 4.50,
+            ..Default::default()
+        }
+        .resolve([1.0, 1.0, 1.0], 3.0);
+
+        let u = VolumetricCloudUniforms::from_resolved_params(
+            ident,
+            [0.0, 0.0, 15.0],
+            [0.3, -0.4, 0.85],
+            &params,
+            5.0,
+            3,
+            1920,
+            1080,
+        );
+        assert!((u.sky_zenith_bottom_m[3] - 1600.0).abs() < 1e-3);
+        assert!((u.sky_horizon_top_m[3] - 6100.0).abs() < 1e-3);
+        assert_eq!(
+            [u.sky_zenith_bottom_m[0], u.sky_zenith_bottom_m[1], u.sky_zenith_bottom_m[2]],
+            [0.10, 0.30, 0.58]
+        );
+        assert_eq!(
+            [u.sky_horizon_top_m[0], u.sky_horizon_top_m[1], u.sky_horizon_top_m[2]],
+            [0.92, 0.78, 0.66]
+        );
+        assert!((u.sun_dir_intensity[3] - 9.5).abs() < 1e-4);
+
+        // NaN/Inf inputs produce zero non-finite floats across all 48 uniform scalars.
+        let bad_inv = [[f32::NAN; 4]; 4];
+        let u_clean = VolumetricCloudUniforms::from_resolved_params(
+            bad_inv,
+            [f32::NAN, f32::INFINITY, f32::NEG_INFINITY],
+            [f32::NAN, 0.0, 0.0],
+            &params,
+            f32::INFINITY,
+            0,
+            0,
+            0,
+        );
+        let floats: &[f32] = bytemuck::cast_slice(bytemuck::bytes_of(&u_clean));
+        assert_eq!(floats.len(), 48);
+        assert!(floats.iter().all(|v| v.is_finite()));
     }
 
     #[test]

@@ -15,6 +15,10 @@ struct FrameUniform {
     sky_horizon_fog: vec4f,
     water_and_cam: vec4f,
     viewport_and_lights: vec4f,
+    sky_lower_hemi_intensity: vec4f,
+    fog_inscatter_falloff: vec4f,
+    fog_start_cloud_bounds: vec4f,
+    post_params: vec4f,
 };
 
 struct Light {
@@ -388,8 +392,8 @@ fn sample_shadow(world_pos: vec3f, normal: vec3f, screen_px: vec2f) -> f32 {
 }
 
 /// Fast 2-tap volumetric cloud shadow transmittance for Pass 2 terrain, foliage, and meshes.
-/// Projects camera-relative `world_pos_cm` along `sun_dir` into the curved cumulus cloud deck
-/// (`1.8 km` and `3.0 km`) and samples the 256x256 tileable 2D weather map shared with Pass 3B.
+/// Projects camera-relative `world_pos_cm` along `sun_dir` into the live `UVolumetricCloudComponent`
+/// altitude shell (`frame.fog_start_cloud_bounds.yz`) and samples the 256x256 tileable 2D weather map.
 fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32 {
     if (sun_dir.z <= 0.03) {
         return 1.0;
@@ -397,9 +401,12 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
     let pos_m = world_pos_cm * 0.01;
     let cam_alt_m = clamp(frame.water_and_cam.z * 0.01, -50.0, 10000.0);
     let pos_alt_m = cam_alt_m + pos_m.z;
+    let bot_m = max(frame.fog_start_cloud_bounds.y, 100.0);
+    let top_m = max(frame.fog_start_cloud_bounds.z, bot_m + 200.0);
+    let thick_m = top_m - bot_m;
     let inv_sz = 1.0 / max(sun_dir.z, 0.12);
-    let t_low = max((1850.0 - pos_alt_m) * inv_sz, 0.0);
-    let t_high = max((3050.0 - pos_alt_m) * inv_sz, 0.0);
+    let t_low = max((bot_m + thick_m * 0.22 - pos_alt_m) * inv_sz, 0.0);
+    let t_high = max((bot_m + thick_m * 0.62 - pos_alt_m) * inv_sz, 0.0);
 
     let time_s = frame.sky_zenith_time.w;
     let wind_drift = vec2f(time_s * 9.5, time_s * 5.2) * 0.35;
@@ -417,10 +424,11 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
 }
 
 fn sky_gradient(ray_dir: vec3f) -> vec3f {
-    // Crisp luminous tropical coastal daylight sky matching UE5 TheIsland_WP (luma ~208, std ~31)
-    let sky_zenith = vec3f(0.15, 0.44, 0.61);
-    let sky_mid = vec3f(0.42, 0.67, 0.72);
-    let sky_horizon = vec3f(0.84, 0.88, 0.80);
+    // Live UE5 USkyAtmosphereComponent + USkyLightComponent zenith/horizon Rayleigh-Mie gradient.
+    let sky_gain = clamp(frame.sky_lower_hemi_intensity.w / 1.20, 0.25, 2.5);
+    let sky_zenith = frame.sky_zenith_time.rgb * sky_gain;
+    let sky_horizon = frame.sky_horizon_fog.rgb * sky_gain;
+    let sky_mid = mix(sky_horizon, sky_zenith, 0.42);
     let elev = clamp(ray_dir.z, 0.0, 1.0);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_cos = max(dot(ray_dir, sun_dir), 0.0);
@@ -434,46 +442,86 @@ fn sky_gradient(ray_dir: vec3f) -> vec3f {
 }
 
 fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
-    // Calibrated UE5 ExponentialHeightFog + SkyAtmosphere aerial perspective:
-    // Clear foreground (<45 m), warm sunlit tropical haze over jungle (80-250 m), luminous misty Obelisk (~1 km).
+    // Physical UE5 UExponentialHeightFogComponent analytical line integral +
+    // USkyAtmosphereComponent Rayleigh/Mie aerial perspective (keeps foreground <StartDistance crisp,
+    // bathes distant towering landmarks like Obelisks in luminous sky-colored atmospheric scattering).
     let dist = length(world_pos);
     let ray_dir = world_pos / max(dist, 1.0);
-    let eff = max(dist - 4500.0, 0.0);
-    let h_above = max(world_pos.z - frame.water_and_cam.x, 0.0);
-    let height_scale = exp(-h_above * 0.00008);
-    let density = frame.sky_horizon_fog.w * (1.05 * mix(0.68, 1.0, height_scale));
-    let base_fog = clamp(1.0 - exp(-eff * density), 0.0, 0.68);
-    // Soft humid cloud-deck mist veiling towering distant landmarks (Obelisk at >350 m & elevated ray_dir.z).
-    let obelisk_mist = smoothstep(32000.0, 95000.0, dist) * smoothstep(0.06, 0.28, ray_dir.z) * 0.36;
-    let fog = clamp(max(base_fog, obelisk_mist), 0.0, 0.78);
+    let fog_start = max(frame.fog_start_cloud_bounds.x, 0.0);
+    let eff = max(dist - fog_start, 0.0);
+    if (eff <= 1.0) {
+        return color;
+    }
+
+    let fog_density = max(frame.sky_horizon_fog.w, 0.0);
+    let fog_falloff = max(frame.fog_inscatter_falloff.w, 0.005);
+    let falloff_cm = fog_falloff * 0.001;
+
+    // Height above sea/fog reference plane at fog start and end points along camera ray.
+    let start_z = ray_dir.z * min(dist, fog_start);
+    let h0 = max(start_z - frame.water_and_cam.x, 0.0);
+    let ray_dz = world_pos.z - start_z;
+    let x = clamp(falloff_cm * ray_dz, -12.0, 12.0);
+    let falloff_int = select((1.0 - exp(-x)) / x, 1.0 - 0.5 * x, abs(x) < 1e-3);
+    let tau_height = (fog_density * 0.001) * eff * exp(-clamp(falloff_cm * h0, 0.0, 12.0)) * falloff_int;
+
+    // USkyAtmosphereComponent Rayleigh (8 km) + Mie (1.2 km) aerial perspective: remains active on
+    // tall distant landmarks above the exponential height-fog layer (fixes dark/oversharpened Obelisk!).
+    let dist_m = eff * 0.01;
+    let h_end = max(world_pos.z - frame.water_and_cam.x, 0.0);
+    let h_mid_m = 0.5 * (h0 + h_end) * 0.01;
+    let aerial_height_scale = exp(-h_mid_m / 2400.0);
+    let aerial_density_scale = clamp(fog_density / 0.018, 0.45, 2.5);
+    let tau_aerial = dist_m * (0.00052 * aerial_height_scale * aerial_density_scale);
+
+    let tau_total = max(tau_height + tau_aerial, 0.0);
+    let fog = clamp(1.0 - exp(-tau_total), 0.0, 0.84);
+
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
-    let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.10;
-    let fog_base = vec3f(0.74, 0.81, 0.78) + frame.sun_color_exposure.rgb * vec3f(0.08, 0.07, 0.04) * (0.35 + sun_inscatter);
-    let fog_col = mix(fog_base, sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.05))), 0.35);
+    let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.14;
+    let height_fog_col = frame.fog_inscatter_falloff.rgb
+        + frame.sun_color_exposure.rgb * vec3f(0.10, 0.09, 0.06) * (0.35 + sun_inscatter);
+    let aerial_sky_col = sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.05)));
+    let aerial_share = clamp(tau_aerial / max(tau_total, 1e-5), 0.25, 0.85);
+    let fog_col = mix(height_fog_col, aerial_sky_col, aerial_share);
     return mix(color, fog_col, fog);
+}
+
+// UE4/UE5 Brian Karis analytical Environment BRDF split-sum approximation (energy-conserving IBL).
+fn env_brdf_approx(f0: vec3f, roughness: f32, n_dot_v: f32) -> vec3f {
+    let c0 = vec4f(-1.0, -0.0275, -0.572, 0.022);
+    let c1 = vec4f(1.0, 0.0425, 1.04, -0.04);
+    let r = roughness * c0 + c1;
+    let a004 = min(r.x * r.x, exp2(-9.28 * n_dot_v)) * r.x + r.y;
+    let ab = vec2f(-1.04, 1.04) * a004 + r.zw;
+    return max(f0 * ab.x + vec3f(ab.y), vec3f(0.0));
 }
 
 fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic: f32) -> vec3f {
     let up = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
-    // Physical tropical Lumen multi-bounce GI: balanced warm sunlit sand/rock bounce + luminous sky dome!
-    let sun_warm = frame.sun_color_exposure.rgb * vec3f(1.06, 0.94, 0.78);
-    let sky_fill = mix(vec3f(0.46, 0.43, 0.36), vec3f(0.32, 0.38, 0.38), up) * sun_warm;
-    let ground_bounce = vec3f(0.50, 0.34, 0.18) * sun_warm;
-    let diff_irrad = mix(ground_bounce, sky_fill, smoothstep(0.18, 0.88, up)) * 0.34;
+    // Physical UE5 USkyLightComponent upper + lower hemisphere irradiance + Lumen ground bounce!
+    let sky_intensity = clamp(frame.sky_lower_hemi_intensity.w, 0.10, 4.0);
+    let sky_scale = sky_intensity / 1.20;
+    let sun_warm = frame.sun_color_exposure.rgb * vec3f(1.04, 0.96, 0.84);
+    let sky_upper = mix(frame.sky_horizon_fog.rgb, frame.sky_zenith_time.rgb, smoothstep(0.45, 1.0, up)) * sky_scale;
+    let lower_hemi = frame.sky_lower_hemi_intensity.rgb * sun_warm * sky_scale;
+    // Calibrated hemisphere diffuse irradiance (brighter upper sky + warm beach bounce for 1P hands & canopy).
+    let diff_irrad = mix(lower_hemi * 0.82, sky_upper * 0.56, smoothstep(0.15, 0.85, up));
 
     let n_dot_v = max(dot(n, v), 0.02);
     let f0 = mix(vec3f(0.04), albedo, metallic);
+    let env_brdf = env_brdf_approx(f0, roughness, n_dot_v);
     let f_env = fresnel_schlick_roughness(n_dot_v, f0, roughness);
     let kd = (vec3f(1.0) - f_env) * (1.0 - metallic);
 
     let refl = reflect(-v, n);
-    let env_raw = select(
-        mix(ground_bounce * 0.65, vec3f(0.40, 0.45, 0.44), clamp(refl.z * 3.0 + 1.0, 0.0, 1.0)),
+    let env_sharp = select(
+        mix(lower_hemi * 0.72, frame.sky_horizon_fog.rgb * 0.58 * sky_scale, clamp(refl.z * 3.0 + 1.0, 0.0, 1.0)),
         sky_gradient(refl),
         refl.z >= 0.0
     );
-    let smooth_pow = (1.0 - roughness) * (1.0 - roughness);
-    let spec_env = env_raw * f_env * (smooth_pow * 0.68 + metallic * 0.35);
+    let env_filtered = mix(env_sharp, diff_irrad * 1.35, roughness * roughness);
+    let spec_env = env_filtered * env_brdf * 0.82;
 
     return kd * albedo * diff_irrad + spec_env;
 }
@@ -678,10 +726,10 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             surf_lit.ao *= mix(0.52, 1.0, smoothstep(-0.20, 0.52, shade_n.z));
             surf_lit.roughness = clamp(0.74 + 0.18 * (1.0 - n_fine), 0.56, 0.94);
         } else if (is_foliage_mat) {
-            // Warm sunlit tropical lime-green canopy modulation matching UE5 TheIsland_WP palms.
-            surf_lit.albedo = mix(surf_lit.albedo, surf_lit.albedo * vec3f(1.12, 1.18, 0.68), 0.38);
-            surf_lit.subsurface_color = max(surf_lit.subsurface_color, surf_lit.albedo * vec3f(1.15, 1.22, 0.58));
-            surf_lit.subsurface_strength = max(surf_lit.subsurface_strength, 0.62);
+            // Preserve true UE5 BaseColor * FoliageTint (no artificial yellow-green double-tint!) and
+            // clamp grazing leaf roughness so distant canopy cards don't sparkle with HFx > 1.5x.
+            surf_lit.roughness = clamp(surf_lit.roughness, 0.44, 0.92);
+            surf_lit.subsurface_strength = max(surf_lit.subsurface_strength, 0.58);
         }
 
         var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
@@ -689,14 +737,15 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             shadow *= sample_cloud_shadow_transmittance(in.world, sun_dir);
         }
         if (is_1p_mesh) {
-            // First-person character hands: warm skin fill + subtle rear-sun wrap (prevents pitch-black silhouette!).
-            let rear_sun_block = smoothstep(0.20, 0.72, dot(v, sun_dir));
-            shadow *= mix(1.0, 0.22, rear_sun_block);
-            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.055, 0.038, 0.028)) * vec3f(1.15, 0.98, 0.88);
-            surf_lit.roughness = clamp(surf_lit.roughness, 0.52, 0.84);
-            surf_lit.ao = max(surf_lit.ao, 0.68);
+            // First-person character hands: gentle torso rear-sun wrap + calibrated skin roughness/AO
+            // so shaded palms retain UE5 Lumen GI luminance instead of crushing to dLuma = -12.9.
+            let rear_sun_block = smoothstep(0.24, 0.78, dot(v, sun_dir));
+            shadow *= mix(1.0, 0.42, rear_sun_block);
+            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.065, 0.044, 0.032)) * vec3f(1.08, 0.98, 0.92);
+            surf_lit.roughness = clamp(surf_lit.roughness, 0.48, 0.80);
+            surf_lit.ao = max(surf_lit.ao, 0.76);
         }
-        let eff_shadow = select(shadow, mix(0.32, 1.0, shadow), is_foliage_mat);
+        let eff_shadow = select(shadow, mix(0.36, 1.0, shadow), is_foliage_mat);
 
         // Dynamic shoreline wetness when water plane is active.
         var shore_wetness = 0.0;
@@ -751,9 +800,13 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
 
             color += eval_ibl_ambient(shade_n, v, wet_albedo, wet_rough, surf_lit.metallic) * surf_lit.ao;
             if (is_1p_mesh) {
-                // Warm beach sand & sky ambient bounce on first-person hands matching UE5 Lumen GI.
-                let up_fill = 0.55 + 0.45 * max(shade_n.z, 0.0);
-                color += surf_lit.albedo * vec3f(0.55, 0.44, 0.36) * up_fill;
+                // Physical skin subsurface wrap + live hemisphere beach/sky Lumen GI bounce on 1P hands.
+                let wrap_skin = clamp((dot(shade_n, sun_dir) + 0.45) / 1.45, 0.0, 1.0);
+                color += (surf_lit.albedo / PI) * sun_rad * (0.24 * wrap_skin) * eff_shadow;
+                let sky_s = clamp(frame.sky_lower_hemi_intensity.w / 1.20, 0.35, 2.5);
+                let hemi_skin = mix(frame.sky_lower_hemi_intensity.rgb, frame.sky_horizon_fog.rgb, 0.45) * sky_s;
+                let up_fill = 0.60 + 0.40 * max(shade_n.z, 0.0);
+                color += surf_lit.albedo * hemi_skin * (0.72 * up_fill);
             }
             if (is_obelisk && dot(surf_lit.emissive, vec3f(1.0)) < 1e-3) {
                 let core_band = smoothstep(0.62, 0.94, abs(sin(in.world.z * 0.00055))) * (1.0 - abs(shade_n.z));
@@ -1241,9 +1294,10 @@ struct PostOut {
 }
 
 fn post_sky_gradient(ray_dir: vec3f) -> vec3f {
-    let sky_zenith = vec3f(0.14, 0.44, 0.62);
-    let sky_mid = vec3f(0.40, 0.66, 0.73);
-    let sky_horizon = vec3f(0.82, 0.87, 0.81);
+    let sky_gain = clamp(post_frame.sky_lower_hemi_intensity.w / 1.20, 0.25, 2.5);
+    let sky_zenith = post_frame.sky_zenith_time.rgb * sky_gain;
+    let sky_horizon = post_frame.sky_horizon_fog.rgb * sky_gain;
+    let sky_mid = mix(sky_horizon, sky_zenith, 0.42);
     let elev = clamp(ray_dir.z, 0.0, 1.0);
     let sun_dir = normalize(post_frame.sun_dir_intensity.xyz);
     let sun_cos = max(dot(ray_dir, sun_dir), 0.0);
@@ -1284,9 +1338,12 @@ fn post_sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -
     let pos_m = world_pos_cm * 0.01;
     let cam_alt_m = clamp(post_frame.water_and_cam.z * 0.01, -50.0, 10000.0);
     let pos_alt_m = cam_alt_m + pos_m.z;
+    let bot_m = max(post_frame.fog_start_cloud_bounds.y, 100.0);
+    let top_m = max(post_frame.fog_start_cloud_bounds.z, bot_m + 200.0);
+    let thick_m = top_m - bot_m;
     let inv_sz = 1.0 / max(sun_dir.z, 0.12);
-    let t_low = max((1850.0 - pos_alt_m) * inv_sz, 0.0);
-    let t_high = max((3050.0 - pos_alt_m) * inv_sz, 0.0);
+    let t_low = max((bot_m + thick_m * 0.22 - pos_alt_m) * inv_sz, 0.0);
+    let t_high = max((bot_m + thick_m * 0.62 - pos_alt_m) * inv_sz, 0.0);
 
     let time_s = post_frame.sky_zenith_time.w;
     let wind_drift = vec2f(time_s * 9.5, time_s * 5.2) * 0.35;
@@ -1553,7 +1610,10 @@ fn eval_ssao(px: vec2i, uv: vec2f, center_depth: f32, dims: vec2f) -> f32 {
             }
         }
     }
-    let ao = 1.0 - clamp(occ * 0.28, 0.0, 0.42);
+    let ao_intensity = clamp(post_frame.post_params.z, 0.0, 2.0);
+    // Ease close-range viewmodel SSAO (<1.3 m) so 1P fingers keep crisp creases without pitch-dark self-crushing.
+    let near_1p_ease = mix(0.38, 1.0, smoothstep(45.0, 140.0, cam_dist));
+    let ao = 1.0 - clamp(occ * 0.28 * ao_intensity * near_1p_ease, 0.0, 0.42);
     let dist_fade = 1.0 - smoothstep(6000.0, 14000.0, cam_dist);
     return mix(1.0, ao, dist_fade);
 }
@@ -1601,14 +1661,15 @@ fn eval_post_mapped(in: PostOut) -> vec3f {
         let ssao = eval_ssao(px, in.uv, center_depth, dims);
         hdr *= ssao;
 
-        // Subtle 4-tap physical highlight bloom around bright sky/sunlit crown edges (matches UE5 sky-bleed!)
+        // Subtle 4-tap physical highlight bloom driven by live APostProcessVolume BloomIntensity.
+        let bloom_weight = clamp(post_frame.post_params.y, 0.0, 2.0);
         let b0 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(-2.5, -2.5) * inv_dims, 0.0).rgb;
         let b1 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(2.5, -2.5) * inv_dims, 0.0).rgb;
         let b2 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(-2.5, 2.5) * inv_dims, 0.0).rgb;
         let b3 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(2.5, 2.5) * inv_dims, 0.0).rgb;
         let bloom_avg = (max(b0 - vec3f(0.85), vec3f(0.0)) + max(b1 - vec3f(0.85), vec3f(0.0))
             + max(b2 - vec3f(0.85), vec3f(0.0)) + max(b3 - vec3f(0.85), vec3f(0.0))) * 0.25;
-        hdr += bloom_avg * 0.14;
+        hdr += bloom_avg * bloom_weight;
     }
 
     return aces_filmic(max(hdr * post_frame.sun_color_exposure.w, vec3f(0.0)));

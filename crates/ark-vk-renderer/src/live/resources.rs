@@ -102,10 +102,84 @@ pub(super) struct CachedGpuMesh {
     pub(super) local_xy_bounds: [f32; 4],
 }
 
+/// Semantic PBR / environment role of a GPU texture, governing its mandatory linear vs sRGB
+/// `wgpu::TextureFormat` color-space contract (`E008`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextureChannelRole {
+    /// Base color / albedo texture: MUST decode sRGB -> linear on GPU (`*.is_srgb() == true`).
+    Albedo,
+    /// Emissive color texture: MUST decode sRGB -> linear on GPU (`*.is_srgb() == true`).
+    Emissive,
+    /// Tangent-space normal map (`BC5` unpacked to `RGBA8` or `RGBA8`): MUST be linear (`Rgba8Unorm`).
+    Normal,
+    /// Packed ORM / ORD / MRAO / RMO / SRM roughness-metallic-AO mask: MUST be linear (`Rgba8Unorm` / `R8Unorm`).
+    Orm,
+    /// 4-channel semantic landscape weightmap splat: MUST be linear (`Rgba8Unorm`).
+    LandscapeWeightmap,
+    /// 3D volumetric cloud Perlin-Worley / detail LUT: MUST be linear (`Rgba8Unorm`).
+    CloudVolume3D,
+    /// 2D volumetric cloud weather map: MUST be linear (`Rgba8Unorm`).
+    CloudWeather2D,
+    /// 2D blue-noise raymarch jitter LUT: MUST be linear (`R8Unorm`).
+    CloudBlueNoise2D,
+}
+
+/// Maps a [`LiveTextureFormat`] to its exact GPU [`wgpu::TextureFormat`].
+#[inline]
+#[must_use]
+pub const fn wgpu_format_for_live_texture(fmt: LiveTextureFormat) -> wgpu::TextureFormat {
+    match fmt {
+        LiveTextureFormat::Bgra8Srgb => wgpu::TextureFormat::Bgra8UnormSrgb,
+        LiveTextureFormat::Rgba8Srgb => wgpu::TextureFormat::Rgba8UnormSrgb,
+        LiveTextureFormat::Rgba8Unorm => wgpu::TextureFormat::Rgba8Unorm,
+        LiveTextureFormat::R8Unorm => wgpu::TextureFormat::R8Unorm,
+        LiveTextureFormat::Bc1Srgb => wgpu::TextureFormat::Bc1RgbaUnormSrgb,
+        LiveTextureFormat::Bc2Srgb => wgpu::TextureFormat::Bc2RgbaUnormSrgb,
+        LiveTextureFormat::Bc3Srgb => wgpu::TextureFormat::Bc3RgbaUnormSrgb,
+        LiveTextureFormat::Bc7Srgb => wgpu::TextureFormat::Bc7RgbaUnormSrgb,
+    }
+}
+
+/// Enforces the `E008` linear-vs-sRGB color-space invariant for a given [`TextureChannelRole`]:
+/// - Albedo & Emissive MUST use hardware sRGB formats (`is_srgb() == true`).
+/// - Normal, ORM, LandscapeWeightmap, and all Cloud LUTs MUST use linear UNORM formats (`is_srgb() == false`).
+#[inline]
+#[must_use]
+pub fn is_wgpu_format_valid_for_role(
+    role: TextureChannelRole,
+    fmt: wgpu::TextureFormat,
+) -> bool {
+    match role {
+        TextureChannelRole::Albedo | TextureChannelRole::Emissive => fmt.is_srgb(),
+        TextureChannelRole::Normal
+        | TextureChannelRole::Orm
+        | TextureChannelRole::LandscapeWeightmap
+        | TextureChannelRole::CloudVolume3D
+        | TextureChannelRole::CloudWeather2D
+        | TextureChannelRole::CloudBlueNoise2D => !fmt.is_srgb(),
+    }
+}
+
+/// Canonical GPU formats of all persistent 1x1 fallback textures created by `resources.rs`.
+#[must_use]
+pub const fn fallback_pbr_texture_formats() -> [(TextureChannelRole, wgpu::TextureFormat); 5] {
+    [
+        (TextureChannelRole::Albedo, wgpu::TextureFormat::Rgba8UnormSrgb),
+        (TextureChannelRole::Normal, wgpu::TextureFormat::Rgba8Unorm),
+        (TextureChannelRole::Orm, wgpu::TextureFormat::Rgba8Unorm),
+        (TextureChannelRole::Emissive, wgpu::TextureFormat::Rgba8UnormSrgb),
+        (
+            TextureChannelRole::LandscapeWeightmap,
+            wgpu::TextureFormat::Rgba8Unorm,
+        ),
+    ]
+}
+
 pub(super) struct CachedGpuTexture {
     pub(super) _texture: wgpu::Texture,
     pub(super) view: wgpu::TextureView,
     pub(super) bind_group: wgpu::BindGroup,
+    pub(super) wgpu_format: wgpu::TextureFormat,
 }
 
 pub(super) struct CachedMaterialBindGroup {
@@ -497,37 +571,38 @@ pub(super) fn create_fallback_pbr_resources(
     texture_bgl: &wgpu::BindGroupLayout,
     linear_sampler: &wgpu::Sampler,
 ) -> (FallbackPbrTextures, wgpu::BindGroup) {
-    // Persistent 1x1 neutral fallback PBR textures:
-    // - White albedo (1,1,1,1)
-    // - Flat tangent-space normal (128,128,255,255 -> [0,0,1])
-    // - Default linear ORM (255,209,0,255 -> AO=1.0, Roughness=0.82, Metallic=0.0)
-    // - Black emissive (0,0,0,255)
+    // Persistent 1x1 neutral fallback PBR textures (E008 color-space verified):
+    // - White albedo (1,1,1,1) -> Rgba8UnormSrgb
+    // - Flat tangent-space normal (128,128,255,255 -> [0,0,1]) -> linear Rgba8Unorm
+    // - Default linear ORM (255,209,0,255 -> AO=1.0, Roughness=0.82, Metallic=0.0) -> linear Rgba8Unorm
+    // - Black emissive (0,0,0,255) -> Rgba8UnormSrgb (matches live Emissive sRGB contract!)
+    let formats = fallback_pbr_texture_formats();
     let (white_tex, white_view) = create_1x1_texture(
         device,
         queue,
         "fallback white albedo",
-        wgpu::TextureFormat::Rgba8UnormSrgb,
+        formats[0].1,
         [255, 255, 255, 255],
     );
     let (flat_normal_tex, flat_normal_view) = create_1x1_texture(
         device,
         queue,
         "fallback flat normal",
-        wgpu::TextureFormat::Rgba8Unorm,
+        formats[1].1,
         [128, 128, 255, 255],
     );
     let (default_orm_tex, default_orm_view) = create_1x1_texture(
         device,
         queue,
         "fallback default orm",
-        wgpu::TextureFormat::Rgba8Unorm,
+        formats[2].1,
         [255, 209, 0, 255],
     );
     let (black_emissive_tex, black_emissive_view) = create_1x1_texture(
         device,
         queue,
         "fallback black emissive",
-        wgpu::TextureFormat::Rgba8Unorm,
+        formats[3].1,
         [0, 0, 0, 255],
     );
     let default_draw_mat_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1013,14 +1088,18 @@ impl LiveBackend {
             .get(&binding.albedo_tex_key)
             .map(|t| &t.view)
             .unwrap_or(&self.fallback_pbr.white_view);
+        // E008 guard: NEVER bind an sRGB texture into Normal or ORM slots (gamma decoding corrupts
+        // tangent-space normal vectors and linear roughness/metallic/AO channels!).
         let normal_view = self
             .textures
             .get(&binding.normal_tex_key)
+            .filter(|t| is_wgpu_format_valid_for_role(TextureChannelRole::Normal, t.wgpu_format))
             .map(|t| &t.view)
             .unwrap_or(&self.fallback_pbr.flat_normal_view);
         let orm_view = self
             .textures
             .get(&binding.orm_tex_key)
+            .filter(|t| is_wgpu_format_valid_for_role(TextureChannelRole::Orm, t.wgpu_format))
             .map(|t| &t.view)
             .unwrap_or(&self.fallback_pbr.default_orm_view);
         let emissive_view = self
@@ -1363,66 +1442,25 @@ impl LiveBackend {
         if upload.width == 0 || upload.height == 0 || upload.bytes.is_empty() {
             return false;
         }
-        let (wgpu_fmt, bytes_per_row, rows_per_image) = match upload.format {
-            LiveTextureFormat::Bgra8Srgb => (
-                wgpu::TextureFormat::Bgra8UnormSrgb,
-                upload.width * 4,
-                upload.height,
-            ),
-            LiveTextureFormat::Rgba8Srgb => (
-                wgpu::TextureFormat::Rgba8UnormSrgb,
-                upload.width * 4,
-                upload.height,
-            ),
-            LiveTextureFormat::Rgba8Unorm => (
-                wgpu::TextureFormat::Rgba8Unorm,
-                upload.width * 4,
-                upload.height,
-            ),
-            LiveTextureFormat::R8Unorm => (
-                wgpu::TextureFormat::R8Unorm,
-                upload.width,
-                upload.height,
-            ),
+        let wgpu_fmt = wgpu_format_for_live_texture(upload.format);
+        let (bytes_per_row, rows_per_image) = match upload.format {
+            LiveTextureFormat::Bgra8Srgb
+            | LiveTextureFormat::Rgba8Srgb
+            | LiveTextureFormat::Rgba8Unorm => (upload.width * 4, upload.height),
+            LiveTextureFormat::R8Unorm => (upload.width, upload.height),
             LiveTextureFormat::Bc1Srgb => {
                 if !self.supports_bc || upload.width % 4 != 0 || upload.height % 4 != 0 {
                     return false;
                 }
-                (
-                    wgpu::TextureFormat::Bc1RgbaUnormSrgb,
-                    (upload.width / 4) * 8,
-                    upload.height / 4,
-                )
+                ((upload.width / 4) * 8, upload.height / 4)
             }
-            LiveTextureFormat::Bc2Srgb => {
+            LiveTextureFormat::Bc2Srgb
+            | LiveTextureFormat::Bc3Srgb
+            | LiveTextureFormat::Bc7Srgb => {
                 if !self.supports_bc || upload.width % 4 != 0 || upload.height % 4 != 0 {
                     return false;
                 }
-                (
-                    wgpu::TextureFormat::Bc2RgbaUnormSrgb,
-                    (upload.width / 4) * 16,
-                    upload.height / 4,
-                )
-            }
-            LiveTextureFormat::Bc3Srgb => {
-                if !self.supports_bc || upload.width % 4 != 0 || upload.height % 4 != 0 {
-                    return false;
-                }
-                (
-                    wgpu::TextureFormat::Bc3RgbaUnormSrgb,
-                    (upload.width / 4) * 16,
-                    upload.height / 4,
-                )
-            }
-            LiveTextureFormat::Bc7Srgb => {
-                if !self.supports_bc || upload.width % 4 != 0 || upload.height % 4 != 0 {
-                    return false;
-                }
-                (
-                    wgpu::TextureFormat::Bc7RgbaUnormSrgb,
-                    (upload.width / 4) * 16,
-                    upload.height / 4,
-                )
+                ((upload.width / 4) * 16, upload.height / 4)
             }
         };
         let expected = (bytes_per_row as usize).saturating_mul(rows_per_image as usize);
@@ -1505,6 +1543,7 @@ impl LiveBackend {
                 _texture: texture,
                 view,
                 bind_group,
+                wgpu_format: wgpu_fmt,
             },
         );
         true
@@ -1961,6 +2000,79 @@ impl LiveBackend {
                 }
                 destroy_imported_semaphore_on_device(raw_dev, &mut timeline_sem);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn e008_fallback_and_channel_texture_formats_enforce_srgb_vs_linear_contract() {
+        // 1. Every persistent 1x1 fallback texture must satisfy its role's color-space contract.
+        for (role, fmt) in fallback_pbr_texture_formats() {
+            assert!(
+                is_wgpu_format_valid_for_role(role, fmt),
+                "E008 violation: fallback texture role {role:?} has mismatched format {fmt:?}"
+            );
+        }
+
+        // 2. Albedo & Emissive accept ONLY sRGB formats and reject linear formats.
+        for srgb_fmt in [
+            LiveTextureFormat::Rgba8Srgb,
+            LiveTextureFormat::Bgra8Srgb,
+            LiveTextureFormat::Bc1Srgb,
+            LiveTextureFormat::Bc2Srgb,
+            LiveTextureFormat::Bc3Srgb,
+            LiveTextureFormat::Bc7Srgb,
+        ] {
+            let wf = wgpu_format_for_live_texture(srgb_fmt);
+            assert!(is_wgpu_format_valid_for_role(TextureChannelRole::Albedo, wf));
+            assert!(is_wgpu_format_valid_for_role(TextureChannelRole::Emissive, wf));
+            assert!(
+                !is_wgpu_format_valid_for_role(TextureChannelRole::Normal, wf),
+                "Normal map must NEVER accept sRGB format {wf:?}"
+            );
+            assert!(
+                !is_wgpu_format_valid_for_role(TextureChannelRole::Orm, wf),
+                "ORM map must NEVER accept sRGB format {wf:?}"
+            );
+            assert!(
+                !is_wgpu_format_valid_for_role(TextureChannelRole::LandscapeWeightmap, wf),
+                "Landscape weightmap must NEVER accept sRGB format {wf:?}"
+            );
+        }
+
+        // 3. Normal, ORM, LandscapeWeightmap, and Cloud LUTs accept ONLY linear formats.
+        for lin_fmt in [LiveTextureFormat::Rgba8Unorm, LiveTextureFormat::R8Unorm] {
+            let wf = wgpu_format_for_live_texture(lin_fmt);
+            assert!(is_wgpu_format_valid_for_role(TextureChannelRole::Normal, wf));
+            assert!(is_wgpu_format_valid_for_role(TextureChannelRole::Orm, wf));
+            assert!(is_wgpu_format_valid_for_role(
+                TextureChannelRole::LandscapeWeightmap,
+                wf
+            ));
+            assert!(is_wgpu_format_valid_for_role(
+                TextureChannelRole::CloudVolume3D,
+                wf
+            ));
+            assert!(is_wgpu_format_valid_for_role(
+                TextureChannelRole::CloudWeather2D,
+                wf
+            ));
+            assert!(is_wgpu_format_valid_for_role(
+                TextureChannelRole::CloudBlueNoise2D,
+                wf
+            ));
+            assert!(!is_wgpu_format_valid_for_role(
+                TextureChannelRole::Albedo,
+                wf
+            ));
+            assert!(!is_wgpu_format_valid_for_role(
+                TextureChannelRole::Emissive,
+                wf
+            ));
         }
     }
 }
