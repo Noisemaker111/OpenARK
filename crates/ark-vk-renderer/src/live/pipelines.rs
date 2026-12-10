@@ -24,6 +24,7 @@ pub(super) struct LiveBindGroupLayouts {
     pub(super) shadow_frame_bgl: wgpu::BindGroupLayout,
     pub(super) frame_bgl: wgpu::BindGroupLayout,
     pub(super) texture_bgl: wgpu::BindGroupLayout,
+    pub(super) landscape_weightmap_bgl: wgpu::BindGroupLayout,
     pub(super) bone_bgl: wgpu::BindGroupLayout,
     pub(super) water_depth_bgl: wgpu::BindGroupLayout,
     pub(super) post_bgl: wgpu::BindGroupLayout,
@@ -35,6 +36,8 @@ pub(super) struct LivePipelineLayouts {
     pub(super) shadow_masked: wgpu::PipelineLayout,
     pub(super) shadow_skinned: wgpu::PipelineLayout,
     pub(super) terrain: wgpu::PipelineLayout,
+    pub(super) sky: wgpu::PipelineLayout,
+    pub(super) clouds: wgpu::PipelineLayout,
     pub(super) mesh: wgpu::PipelineLayout,
     pub(super) mesh_skinned: wgpu::PipelineLayout,
     pub(super) water: wgpu::PipelineLayout,
@@ -54,12 +57,14 @@ pub(super) struct LivePipelines {
     pub(super) mesh_skinned_pipeline: wgpu::RenderPipeline,
     pub(super) terrain_pipeline: wgpu::RenderPipeline,
     pub(super) sky_pipeline: wgpu::RenderPipeline,
+    pub(super) cloud_pipeline: wgpu::RenderPipeline,
     pub(super) water_pipeline: wgpu::RenderPipeline,
     pub(super) post_pipeline: wgpu::RenderPipeline,
 }
 
 pub(super) fn create_bind_group_and_pipeline_layouts(
     device: &wgpu::Device,
+    cloud_bgl: &wgpu::BindGroupLayout,
 ) -> (LiveBindGroupLayouts, LivePipelineLayouts) {
     let shadow_frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("live shadow frame bgl"),
@@ -134,6 +139,22 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
                 },
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 7,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
         ],
     });
 
@@ -198,6 +219,39 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
             },
         ],
     });
+
+    let landscape_weightmap_bgl =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("live landscape weightmap @group(1) bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
 
     let bone_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("live bone palette bgl"),
@@ -322,8 +376,18 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
             immediate_size: 0,
         }),
         terrain: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("terrain & sky layout"),
+            label: Some("terrain weightmap layout"),
+            bind_group_layouts: &[Some(&frame_bgl), Some(&landscape_weightmap_bgl)],
+            immediate_size: 0,
+        }),
+        sky: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sky dome layout"),
             bind_group_layouts: &[Some(&frame_bgl)],
+            immediate_size: 0,
+        }),
+        clouds: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("volumetric clouds layout"),
+            bind_group_layouts: &[Some(cloud_bgl)],
             immediate_size: 0,
         }),
         mesh: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -361,6 +425,7 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         shadow_frame_bgl,
         frame_bgl,
         texture_bgl,
+        landscape_weightmap_bgl,
         bone_bgl,
         water_depth_bgl,
         post_bgl,
@@ -654,8 +719,8 @@ pub(super) fn build_live_pipelines(
     });
 
     let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("live sky atmosphere clouds"),
-        layout: Some(&layouts.terrain),
+        label: Some("live sky atmosphere dome"),
+        layout: Some(&layouts.sky),
         vertex: wgpu::VertexState {
             module: &shader,
             entry_point: Some("vs_sky"),
@@ -676,6 +741,47 @@ pub(super) fn build_live_pipelines(
             stencil: Default::default(),
             bias: Default::default(),
         }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let cloud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ASA live 3D volumetric clouds shader"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(super::clouds::VOLUMETRIC_CLOUDS_WGSL)),
+    });
+    let cloud_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live 3D volumetric clouds"),
+        layout: Some(&layouts.clouds),
+        vertex: wgpu::VertexState {
+            module: &cloud_shader,
+            entry_point: Some("vs_volumetric_clouds"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &cloud_shader,
+            entry_point: Some("fs_volumetric_clouds"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: hdr_format,
+                blend: Some(wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
@@ -755,6 +861,7 @@ pub(super) fn build_live_pipelines(
         mesh_skinned_pipeline,
         terrain_pipeline,
         sky_pipeline,
+        cloud_pipeline,
         water_pipeline,
         post_pipeline,
     })
@@ -827,6 +934,7 @@ impl LiveBackend {
         self.mesh_skinned_pipeline = pipes.mesh_skinned_pipeline;
         self.terrain_pipeline = pipes.terrain_pipeline;
         self.sky_pipeline = pipes.sky_pipeline;
+        self.cloud_pipeline = pipes.cloud_pipeline;
         self.water_pipeline = pipes.water_pipeline;
         self.post_pipeline = pipes.post_pipeline;
         Ok(t0.elapsed().as_secs_f64() * 1000.0)

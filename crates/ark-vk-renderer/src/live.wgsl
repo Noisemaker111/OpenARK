@@ -29,6 +29,8 @@ struct Light {
 @group(0) @binding(3) var shadow_sampler: sampler_comparison;
 @group(0) @binding(4) var shadow_map_near: texture_depth_2d;
 @group(0) @binding(5) var<storage, read> materials: array<UniversalMaterialGpu>;
+@group(0) @binding(6) var cloud_weather_map: texture_2d<f32>;
+@group(0) @binding(7) var cloud_weather_sampler: sampler;
 
 @group(1) @binding(0) var albedo_tex: texture_2d<f32>;
 @group(1) @binding(1) var linear_sampler: sampler;
@@ -36,6 +38,15 @@ struct Light {
 @group(1) @binding(3) var orm_tex: texture_2d<f32>;
 @group(1) @binding(4) var emissive_tex: texture_2d<f32>;
 @group(1) @binding(5) var<uniform> draw_material: vec4<u32>;
+
+struct LandscapeWeightmapMeta {
+    uv_scale_bias: vec4f,
+    flags: vec4f,
+};
+
+@group(1) @binding(0) var landscape_splat_tex: texture_2d<f32>;
+@group(1) @binding(1) var landscape_splat_sampler: sampler;
+@group(1) @binding(2) var<uniform> landscape_splat_meta: LandscapeWeightmapMeta;
 
 struct BoneMat {
     row0: vec4f,
@@ -77,6 +88,16 @@ struct MeshVertOut {
     @location(2) uv: vec2f,
     @location(3) tint: vec4f,
     @location(4) mat_params: vec4f,
+};
+
+struct TerrainVertOut {
+    @builtin(position) clip: vec4f,
+    @location(0) world: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) uv: vec2f,
+    @location(3) tint: vec4f,
+    @location(4) mat_params: vec4f,
+    @location(5) splat_uv: vec2f,
 };
 
 struct ShadowMaskedOut {
@@ -366,6 +387,35 @@ fn sample_shadow(world_pos: vec3f, normal: vec3f, screen_px: vec2f) -> f32 {
     return far_val;
 }
 
+/// Fast 2-tap volumetric cloud shadow transmittance for Pass 2 terrain, foliage, and meshes.
+/// Projects camera-relative `world_pos_cm` along `sun_dir` into the curved cumulus cloud deck
+/// (`1.8 km` and `3.0 km`) and samples the 256x256 tileable 2D weather map shared with Pass 3B.
+fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32 {
+    if (sun_dir.z <= 0.03) {
+        return 1.0;
+    }
+    let pos_m = world_pos_cm * 0.01;
+    let cam_alt_m = clamp(frame.water_and_cam.z * 0.01, -50.0, 10000.0);
+    let pos_alt_m = cam_alt_m + pos_m.z;
+    let inv_sz = 1.0 / max(sun_dir.z, 0.12);
+    let t_low = max((1850.0 - pos_alt_m) * inv_sz, 0.0);
+    let t_high = max((3050.0 - pos_alt_m) * inv_sz, 0.0);
+
+    let time_s = frame.sky_zenith_time.w;
+    let wind_drift = vec2f(time_s * 9.5, time_s * 5.2) * 0.35;
+    let uv0 = (pos_m.xy + sun_dir.xy * t_low + wind_drift) * (1.0 / 36000.0);
+    let uv1 = (pos_m.xy + sun_dir.xy * t_high + wind_drift) * (1.0 / 36000.0);
+
+    let w0 = textureSampleLevel(cloud_weather_map, cloud_weather_sampler, uv0, 0.0);
+    let w1 = textureSampleLevel(cloud_weather_map, cloud_weather_sampler, uv1, 0.0);
+    // Smooth optical-depth approximation from weather coverage (R) + rain core absorption (B).
+    let cov = smoothstep(0.54, 0.94, w0.r * 0.62 + w1.r * 0.38);
+    let rain_boost = 1.0 + (w0.b * 0.6 + w1.b * 0.4) * 0.35;
+    let trans = exp(-cov * 0.30 * rain_boost);
+    let sun_fade = smoothstep(0.03, 0.18, sun_dir.z);
+    return mix(1.0, clamp(trans, 0.78, 1.0), sun_fade);
+}
+
 fn sky_gradient(ray_dir: vec3f) -> vec3f {
     // Crisp luminous tropical coastal daylight sky matching UE5 TheIsland_WP (luma ~208, std ~31)
     let sky_zenith = vec3f(0.15, 0.44, 0.61);
@@ -426,17 +476,18 @@ fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic:
 }
 
 // --- Pass 2A: Textured Static / ISM / Skeletal PBR (+ Terrain Vertex Shader) ---
-@vertex fn vs_terrain(v: MeshVertIn) -> MeshVertOut {
+@vertex fn vs_terrain(v: MeshVertIn) -> TerrainVertOut {
     let world = mul_3x4_pos(v.row0, v.row1, v.row2, v.pos);
     let wn = mul_3x4_dir(v.row0, v.row1, v.row2, v.normal);
     let n_len = length(wn);
-    var out: MeshVertOut;
+    var out: TerrainVertOut;
     out.clip = frame.view_proj * vec4f(world, 1.0);
     out.world = world;
     out.normal = select(vec3f(0.0, 0.0, 1.0), wn / n_len, n_len > 1e-5);
     out.uv = v.uv;
     out.tint = v.tint;
     out.mat_params = v.mat_params;
+    out.splat_uv = v.pos.xy * landscape_splat_meta.uv_scale_bias.xy + landscape_splat_meta.uv_scale_bias.zw;
     return out;
 }
 
@@ -596,6 +647,9 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         surf_lit.normal = shade_n;
 
         var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
+        if (!is_1p_mesh) {
+            shadow *= sample_cloud_shadow_transmittance(in.world, sun_dir);
+        }
         if (is_1p_mesh) {
             let rear_sun_block = smoothstep(0.15, 0.65, dot(v, sun_dir));
             shadow *= mix(1.0, 0.08, rear_sun_block);
@@ -759,6 +813,9 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     // UE5 canopy normal transfer (smooths wild per-card foliage normals -> higher structural coherence!)
     let shade_n = select(n, normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.42)), is_foliage_leaf);
     var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
+    if (!is_1p_mesh) {
+        shadow *= sample_cloud_shadow_transmittance(in.world, sun_dir);
+    }
 
     var color = vec3f(0.0);
     if (is_foliage_leaf) {
@@ -822,12 +879,28 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     return vec4f(color, 1.0);
 }
 
-// --- Pass 2B: Crisp Landscape Terrain (Warm Golden Beach Sand, Wet Shore, Jungle Turf, Cliff Strata) ---
-@fragment fn fs_terrain(in: MeshVertOut) -> @location(0) vec4f {
-    var n = normalize(in.normal);
-    if (n.z < 0.0) {
-        n = -n;
-    }
+// --- Pass 2B: Multi-Layer Weightmap-Blended Landscape Terrain ---
+// Samples @group(1) semantic splat RGBA8 (R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Cliff),
+// falling back seamlessly to elevation/slope semantic weights on v1 snapshots without weightmaps.
+fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
+    let blend = pow(abs(n), vec3f(3.0));
+    let w = blend / max(blend.x + blend.y + blend.z, 1e-4);
+    // Horizontal sedimentary sandstone bedding + fractured cliff grit across all 3 planes
+    let strata_x = vnoise_t(vec2f(p_m.y * 0.42, p_m.z * 1.65)) * 0.58 + vnoise_t(vec2f(p_m.y * 3.8, p_m.z * 8.2)) * 0.42;
+    let strata_y = vnoise_t(vec2f(p_m.x * 0.42, p_m.z * 1.65)) * 0.58 + vnoise_t(vec2f(p_m.x * 3.8, p_m.z * 8.2)) * 0.42;
+    let strata_z = vnoise_t(p_m.xy * 0.65) * 0.55 + vnoise_t(p_m.xy * 4.5) * 0.45;
+    let macro_strata = strata_x * w.x + strata_y * w.y + strata_z * w.z;
+
+    let fine_x = vnoise_t(vec2f(p_m.y * 14.0, p_m.z * 18.0));
+    let fine_y = vnoise_t(vec2f(p_m.x * 14.0, p_m.z * 18.0));
+    let fine_z = vnoise_t(p_m.xy * 15.0);
+    let micro_grit = fine_x * w.x + fine_y * w.y + fine_z * w.z;
+    return vec2f(macro_strata, micro_grit);
+}
+
+@fragment fn fs_terrain(in: TerrainVertOut) -> @location(0) vec4f {
+    let geom_n = normalize(select(in.normal, -in.normal, in.normal.z < 0.0));
+    var n = geom_n;
     let v = normalize(-in.world);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
@@ -835,45 +908,104 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
 
     let h_above_water = in.world.z - frame.water_and_cam.x;
     let world_xy_m = in.uv * 4.0;
+    let world_p_m = vec3f(world_xy_m, in.world.z * 0.01);
     let macro_n = vnoise_t(world_xy_m * 0.09);
     let mid_n = vnoise_t(world_xy_m * 0.75);
-    // Ultra-fine millimeter/centimeter quartz sand grain: crisp HF = 1.0x with minimal 8x8 variance -> preserves high SSIM!
+    // Ultra-fine quartz sand grain + pebble micro-detail
     let fine_grain = vnoise_t(world_xy_m * 78.0);
     let micro_grit = vnoise_t(world_xy_m * 195.0 + vec2f(3.7, -5.1));
+    let pebble_cell = worley_inv(world_xy_m * 12.5 + vec2f(-2.1, 4.3));
+    let pebble_mask = smoothstep(0.62, 0.88, pebble_cell) * smoothstep(0.32, 0.76, mid_n);
+
+    // Resolve 4-channel semantic weights: R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Cliff.
+    var w_dry = 0.0;
+    var w_wet = 0.0;
+    var w_grass = 0.0;
+    var w_rock = 0.0;
+
+    if (landscape_splat_meta.flags.x > 0.5) {
+        let tex_dims = max(landscape_splat_meta.flags.yz, vec2f(1.0));
+        let clamped_uv = clamp(in.splat_uv, vec2f(0.0), vec2f(1.0));
+        let aligned_uv = (clamped_uv * (tex_dims - vec2f(1.0)) + vec2f(0.5)) / tex_dims;
+        let splat_raw = textureSample(landscape_splat_tex, landscape_splat_sampler, aligned_uv);
+        let w_sum = max(splat_raw.r + splat_raw.g + splat_raw.b + splat_raw.a, 1e-4);
+        let ws = splat_raw / w_sum;
+        w_dry = ws.r;
+        w_wet = ws.g;
+        w_grass = ws.b;
+        w_rock = ws.a;
+    } else {
+        // v1 snapshot / weightmap-free fallback: smooth UE5 TheIsland elevation/slope semantic weights.
+        let dry_t = smoothstep(14.0, 66.0, h_above_water + (macro_n - 0.5) * 20.0);
+        let grass_t = smoothstep(320.0, 640.0, h_above_water + (macro_n - 0.5) * 160.0) * smoothstep(0.66, 0.88, geom_n.z);
+        let rock_t = smoothstep(0.88, 0.62, geom_n.z);
+        w_rock = rock_t;
+        let non_rock = 1.0 - rock_t;
+        w_grass = non_rock * grass_t;
+        let sand_rem = non_rock * (1.0 - grass_t);
+        w_dry = sand_rem * dry_t;
+        w_wet = sand_rem * (1.0 - dry_t);
+    }
 
     let dist = length(in.world);
     let near_fade = 1.0 - smoothstep(1400.0, 9000.0, dist);
     let far_relief_fade = 1.0 - smoothstep(14000.0, 38000.0, dist);
-    let sand_ripple = sin(world_xy_m.x * 3.0 + world_xy_m.y * 1.5 + mid_n * 2.5) * 0.5 + 0.5;
-    let ripple_h = mid_n * 0.14 + fine_grain * 0.44 + micro_grit * 0.34 + sand_ripple * 0.08;
-    n = perturb_normal_screen(in.world, n, ripple_h, 0.24 * near_fade + 0.14 * far_relief_fade);
 
-    // Exact UE5 linear-RGB warm sandy-tan ratio (1.00 : 0.66 : 0.34) calibrated to beach_sun_R (190,147,97) & beach_shad_C (76,58,39)!
+    // Layer R: Dry Beach Sand + Fine Quartz Grain & Scattered Pebble Micro-Normal Detail
     let sand_hf = (fine_grain - 0.5) * 0.28 + (micro_grit - 0.5) * 0.54;
     let grain = clamp(1.0 + (mid_n - 0.5) * 0.10 + sand_hf * mix(0.22, 0.80, near_fade), 0.74, 1.26);
-    let seabed = vec3f(0.15, 0.098, 0.052) * grain;
-    let wet_sand = vec3f(0.26, 0.172, 0.090) * grain;
-    let dry_sand = vec3f(0.52, 0.338, 0.175) * (0.93 + 0.14 * macro_n) * grain;
-    let jungle_turf = vec3f(0.13, 0.16, 0.052) * (0.80 + 0.36 * macro_n) * grain;
-    let cliff_rock = vec3f(0.32, 0.20, 0.095) * (0.76 + 0.44 * mid_n);
+    let sand_ripple = sin(world_xy_m.x * 3.0 + world_xy_m.y * 1.5 + mid_n * 2.5) * 0.5 + 0.5;
+    let sand_h = mid_n * 0.14 + fine_grain * 0.40 + micro_grit * 0.30 + sand_ripple * 0.08 + pebble_mask * 0.18;
+    let pebble_col = vec3f(0.36, 0.27, 0.17) * (0.85 + 0.30 * fine_grain);
+    let dry_sand_base = vec3f(0.52, 0.338, 0.175) * (0.93 + 0.14 * macro_n) * grain;
+    let dry_sand_col = mix(dry_sand_base, pebble_col, pebble_mask * 0.34 * near_fade);
+    let dry_sand_rough = mix(0.90, 0.76, pebble_mask * 0.5);
 
+    // Layer G: Wet Shoreline Sand (darker moisture-soaked albedo, glossy damp specular sheen near water_level_z)
     let above_sea = smoothstep(-55.0, 10.0, h_above_water);
-    let dry_w = smoothstep(14.0, 66.0, h_above_water + (macro_n - 0.5) * 20.0);
-    let grass_w = smoothstep(320.0, 640.0, h_above_water + (macro_n - 0.5) * 160.0) * smoothstep(0.66, 0.88, n.z);
-    let slope_rock = smoothstep(0.88, 0.62, n.z);
+    let seabed_col = vec3f(0.15, 0.098, 0.052) * grain;
+    let wet_shore_col = vec3f(0.24, 0.158, 0.082) * grain;
+    let wet_sand_col = mix(seabed_col, wet_shore_col, above_sea);
+    let shore_sheen = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(14.0, 42.0, h_above_water));
+    let wet_sand_rough = mix(0.62, 0.32, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
+    let wet_h = mid_n * 0.10 + fine_grain * 0.24 + micro_grit * 0.16;
 
-    var albedo = mix(seabed, wet_sand, above_sea);
-    albedo = mix(albedo, dry_sand, dry_w);
-    albedo = mix(albedo, jungle_turf, grass_w);
-    albedo = mix(albedo, cliff_rock, slope_rock);
+    // Layer B: Lush Tropical Island Grass & Warm Jungle Loam/Dirt
+    let grass_patch = vnoise_t(world_xy_m * 1.65 + vec2f(7.3, -4.2));
+    let grass_blades = vnoise_t(world_xy_m * 42.0) * 0.55 + vnoise_t(world_xy_m * 115.0) * 0.45;
+    let lush_green = mix(vec3f(0.095, 0.155, 0.036), vec3f(0.175, 0.225, 0.055), clamp(macro_n * 0.6 + grass_patch * 0.4, 0.0, 1.0));
+    let jungle_dirt = vec3f(0.18, 0.125, 0.060) * (0.85 + 0.30 * mid_n);
+    let dirt_mix = smoothstep(0.22, 0.58, (1.0 - macro_n) * 0.65 + (1.0 - geom_n.z) * 0.55);
+    let grass_col = mix(lush_green, jungle_dirt, dirt_mix * 0.36) * (0.86 + 0.28 * grass_blades);
+    let grass_rough = mix(0.86, 0.92, dirt_mix);
+    let grass_h = grass_patch * 0.28 + grass_blades * 0.72;
 
-    let wet_band = smoothstep(-25.0, 8.0, h_above_water) * (1.0 - smoothstep(18.0, 48.0, h_above_water));
-    let roughness = mix(mix(0.90, 0.80, slope_rock), 0.56, wet_band);
+    // Layer A: Triplanar Layered Sandstone / Cliff Rock with Crisp Slope Micro-Normals
+    let rock_tri = triplanar_rock_strata(world_p_m, geom_n);
+    let cliff_ochre = mix(vec3f(0.24, 0.155, 0.082), vec3f(0.50, 0.33, 0.175), rock_tri.x);
+    let cliff_col = cliff_ochre * (0.82 + 0.36 * rock_tri.y);
+    let cliff_rough = clamp(0.76 + 0.16 * (1.0 - rock_tri.y), 0.60, 0.94);
+    let rock_h = rock_tri.x * 0.52 + rock_tri.y * 0.48;
 
-    let shadow = sample_shadow(in.world, n, in.clip.xy);
-    var color = eval_pbr(albedo, roughness, 0.0, n, v, sun_dir, sun_rad) * shadow;
-    let shadow_occ = mix(0.88, 1.0, shadow);
-    color += eval_ibl_ambient(n, v, albedo, roughness, 0.0) * shadow_occ;
+    // Combine all 4 semantic layers smoothly
+    var albedo = dry_sand_col * w_dry + wet_sand_col * w_wet + grass_col * w_grass + cliff_col * w_rock;
+    var roughness = dry_sand_rough * w_dry + wet_sand_rough * w_wet + grass_rough * w_grass + cliff_rough * w_rock;
+    // Extra shoreline wet sheen band tightly along water_level_z when water is active
+    if (frame.water_and_cam.y > 0.5) {
+        let tidal_wet = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(14.0, 36.0, h_above_water)) * (1.0 - w_rock * 0.7);
+        roughness = mix(roughness, 0.36, tidal_wet * 0.55);
+    }
+
+    let combined_h = sand_h * w_dry + wet_h * w_wet + grass_h * w_grass + rock_h * w_rock;
+    let bump_strength = (0.24 * w_dry + 0.12 * w_wet + 0.34 * w_grass + 0.52 * w_rock) * near_fade
+        + (0.14 * w_dry + 0.10 * w_wet + 0.18 * w_grass + 0.28 * w_rock) * far_relief_fade;
+    n = perturb_normal_screen(in.world, geom_n, combined_h, bump_strength);
+
+    let cavity_ao = mix(1.0, mix(0.68, 1.0, smoothstep(-0.15, 0.55, n.z)), w_rock);
+    let shadow = sample_shadow(in.world, n, in.clip.xy) * sample_cloud_shadow_transmittance(in.world, sun_dir);
+    var color = eval_pbr(albedo, clamp(roughness, 0.12, 0.96), 0.0, n, v, sun_dir, sun_rad) * shadow;
+    let shadow_occ = mix(0.88, 1.0, shadow) * cavity_ao;
+    color += eval_ibl_ambient(n, v, albedo, clamp(roughness, 0.12, 0.96), 0.0) * shadow_occ;
     color = apply_aerial_fog(color, in.world);
     return vec4f(color, 1.0);
 }
@@ -974,7 +1106,8 @@ fn eval_water_sky_refl(ray_dir: vec3f) -> vec3f {
     let p_near = frame.inv_view_proj * vec4f(in.ndc, 1.0, 1.0);
     let p_far = frame.inv_view_proj * vec4f(in.ndc, 0.0005, 1.0);
     let ray_dir = normalize(p_far.xyz / p_far.w - p_near.xyz / p_near.w);
-    return vec4f(eval_sky_and_clouds(ray_dir), 1.0);
+    // Pure Rayleigh/Mie atmospheric sky dome; Pass 3B (`volumetric_clouds.wgsl`) composites real 3D raymarched clouds over this!
+    return vec4f(sky_gradient(ray_dir), 1.0);
 }
 
 // --- Pass 4: Depth-Aware Physically-Based Coastal Lagoon Water ---
@@ -1035,6 +1168,8 @@ fn water_wave_grad(p_m: vec2f, t: f32) -> vec2f {
 @group(2) @binding(2) var post_shadow_map: texture_depth_2d;
 @group(2) @binding(3) var post_shadow_sampler: sampler_comparison;
 @group(2) @binding(4) var post_shadow_map_near: texture_depth_2d;
+@group(2) @binding(6) var post_cloud_weather_map: texture_2d<f32>;
+@group(2) @binding(7) var post_cloud_weather_sampler: sampler;
 
 struct PostOut {
     @builtin(position) clip: vec4f,
@@ -1093,6 +1228,31 @@ fn post_sample_shadow_water(world_pos: vec3f) -> f32 {
         return textureSampleCompareLevel(post_shadow_map, post_shadow_sampler, uv_f, clamp(ndc_f.z - 0.00050, 0.0, 1.0));
     }
     return 1.0;
+}
+
+fn post_sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32 {
+    if (sun_dir.z <= 0.03) {
+        return 1.0;
+    }
+    let pos_m = world_pos_cm * 0.01;
+    let cam_alt_m = clamp(post_frame.water_and_cam.z * 0.01, -50.0, 10000.0);
+    let pos_alt_m = cam_alt_m + pos_m.z;
+    let inv_sz = 1.0 / max(sun_dir.z, 0.12);
+    let t_low = max((1850.0 - pos_alt_m) * inv_sz, 0.0);
+    let t_high = max((3050.0 - pos_alt_m) * inv_sz, 0.0);
+
+    let time_s = post_frame.sky_zenith_time.w;
+    let wind_drift = vec2f(time_s * 9.5, time_s * 5.2) * 0.35;
+    let uv0 = (pos_m.xy + sun_dir.xy * t_low + wind_drift) * (1.0 / 36000.0);
+    let uv1 = (pos_m.xy + sun_dir.xy * t_high + wind_drift) * (1.0 / 36000.0);
+
+    let w0 = textureSampleLevel(post_cloud_weather_map, post_cloud_weather_sampler, uv0, 0.0);
+    let w1 = textureSampleLevel(post_cloud_weather_map, post_cloud_weather_sampler, uv1, 0.0);
+    let cov = smoothstep(0.54, 0.94, w0.r * 0.62 + w1.r * 0.38);
+    let rain_boost = 1.0 + (w0.b * 0.6 + w1.b * 0.4) * 0.35;
+    let trans = exp(-cov * 0.30 * rain_boost);
+    let sun_fade = smoothstep(0.03, 0.18, sun_dir.z);
+    return mix(1.0, clamp(trans, 0.78, 1.0), sun_fade);
 }
 
 // Full-lagoon deterministic SSR raymarch against reversed-Z scene_depth_tex (reaches 320 m+ trees, cliffs & sky!)
@@ -1229,7 +1389,7 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
     let n_dot_h = max(dot(n, h), 0.0);
     let sun_spec = (pow(n_dot_h, 220.0) * 1.4 + pow(n_dot_h, 28.0) * 0.05)
         * post_frame.sun_color_exposure.rgb * post_frame.sun_dir_intensity.w;
-    let shadow = post_sample_shadow_water(world_pos);
+    let shadow = post_sample_shadow_water(world_pos) * post_sample_cloud_shadow_transmittance(world_pos, sun_dir);
 
     var shore_foam = 0.0;
     if (water_depth_cm < 34.0) {

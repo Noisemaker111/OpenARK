@@ -13,6 +13,7 @@ use std::{
 
 use ash::vk;
 
+use super::clouds::VolumetricCloudUniforms;
 use super::resources::interop_format_needs_srgb_encode;
 use super::{
     build_sun_ortho_zup, normalize3, LiveBackend, LiveFramePacket, LiveFrameUniform, LiveImage,
@@ -68,6 +69,7 @@ impl LiveBackend {
         };
         self.queue
             .write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
+        self.upload_cloud_uniforms(packet, sun_dir);
         let upload_ms = upload_start.elapsed().as_secs_f64() * 1000.0;
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -75,12 +77,13 @@ impl LiveBackend {
 
         self.encode_shadow_passes(&mut encoder, packet);
         self.encode_main_and_sky_pass(&mut encoder, packet);
-        // Snapshot scene depth once for water mask + Pass 5 SSR/refraction & depth-aware post.
+        // Snapshot scene depth once for Pass 3B volumetric clouds depth-wrapping + Pass 4/5 water SSR & post.
         encoder.copy_texture_to_texture(
             self.depth_tex.as_image_copy(),
             self.depth_copy_tex.as_image_copy(),
             self.extent,
         );
+        self.encode_volumetric_clouds_pass(&mut encoder);
         if packet.water_enabled {
             self.encode_water_pass(&mut encoder);
         }
@@ -165,6 +168,7 @@ impl LiveBackend {
         };
         self.queue
             .write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
+        self.upload_cloud_uniforms(packet, sun_dir);
         let upload_ms = upload_start.elapsed().as_secs_f64() * 1000.0;
 
         // Harvest any completed 16-byte GPU timestamp slots non-blockingly so we report live
@@ -200,12 +204,13 @@ impl LiveBackend {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.encode_shadow_passes(&mut encoder, packet);
         self.encode_main_and_sky_pass(&mut encoder, packet);
-        // Snapshot scene depth once for water mask + Pass 6 SSR/refraction & depth-aware post.
+        // Snapshot scene depth once for Pass 3B volumetric clouds depth-wrapping + Pass 4/6 water SSR & post.
         encoder.copy_texture_to_texture(
             self.depth_tex.as_image_copy(),
             self.depth_copy_tex.as_image_copy(),
             self.extent,
         );
+        self.encode_volumetric_clouds_pass(&mut encoder);
         if packet.water_enabled {
             self.encode_water_pass(&mut encoder);
         }
@@ -492,6 +497,8 @@ impl LiveBackend {
                 let Some(mesh) = self.meshes.get(&tile.mesh_key) else {
                     continue;
                 };
+                let wm_bg = self.resolve_landscape_weightmap_bg(tile.mesh_key);
+                pass.set_bind_group(1, wm_bg, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(0..mesh.index_count, 0, tile.instances.clone());
@@ -551,8 +558,61 @@ impl LiveBackend {
             }
         }
 
-        // 3: Depth-gated atmospheric sky dome & cumulus clouds (runs ONLY where depth == 0.0!)
+        // 3A: Depth-gated atmospheric Rayleigh/Mie sky dome (runs ONLY where depth == 0.0!)
         pass.set_pipeline(&self.sky_pipeline);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Uploads per-frame 3D volumetric cloud parameters into the persistent `CloudGpuResources`
+    /// uniform buffer (zero per-frame allocations).
+    fn upload_cloud_uniforms(&self, packet: &LiveFramePacket, sun_dir: [f32; 3]) {
+        let cam_z_m = (packet.camera_world_z * 0.01).clamp(-50.0, 10_000.0);
+        let safe_time = if packet.time_seconds.is_finite() {
+            packet.time_seconds
+        } else {
+            0.0
+        };
+        let frame_idx = (safe_time.rem_euclid(1024.0) * 60.0) as u32 & 63;
+        let cloud_u = VolumetricCloudUniforms::island_daylight(
+            packet.inv_view_projection,
+            [0.0, 0.0, cam_z_m],
+            sun_dir,
+            packet.sun_color,
+            packet.sun_intensity,
+            safe_time,
+            frame_idx,
+            self.extent.width,
+            self.extent.height,
+        );
+        self.queue.write_buffer(
+            &self.cloud_gpu.uniform_buffer,
+            0,
+            bytemuck::bytes_of(&cloud_u),
+        );
+    }
+
+    /// Pass 3B: Real 3D raymarched volumetric clouds composited with premultiplied alpha over
+    /// Pass 3A's atmospheric sky dome and depth-bounded against `depth_copy_tex` so clouds wrap
+    /// naturally behind/around tall distant landmarks without cutting through foreground geometry.
+    fn encode_volumetric_clouds_pass(&self, encoder: &mut wgpu::CommandEncoder) {
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Pass 3B: 3D Volumetric Clouds"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.hdr_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(&self.cloud_pipeline);
+        pass.set_bind_group(0, &self.cloud_bg, &[]);
         pass.draw(0..3, 0..1);
     }
 

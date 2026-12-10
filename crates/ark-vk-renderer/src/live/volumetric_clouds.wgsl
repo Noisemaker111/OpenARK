@@ -177,8 +177,9 @@ struct CloudSample {
 };
 
 /// Evaluates 3D volumetric cloud density at camera-relative world position `p_rel_m` (meters).
-/// When `sample_detail` is false, skips the 32^3 detail texture (used during empty-space skip & distant light steps).
-fn sample_cloud_volume(p_rel_m: vec3f, sample_detail: bool) -> CloudSample {
+/// `detail_weight` in `[0, 1]` band-limits the 32^3 detail erosion volume against pixel footprint
+/// (full crisp detail at 1080p, smooth Nyquist anti-aliasing at distant horizon / low-res targets).
+fn sample_cloud_volume_aa(p_rel_m: vec3f, detail_weight: f32) -> CloudSample {
     let planet_r_m = cloud.camera_pos_planet_radius.w;
     let cam_alt_m = cloud.camera_pos_planet_radius.z;
     let bot_m = cloud.sky_zenith_bottom_m.w;
@@ -227,7 +228,7 @@ fn sample_cloud_volume(p_rel_m: vec3f, sample_detail: bool) -> CloudSample {
         return CloudSample(0.0, rain_abs, h);
     }
 
-    if (sample_detail) {
+    if (detail_weight > 0.02) {
         // 32^3 high-frequency Worley detail erosion (~850 m tile scale) carves cauliflower wisps!
         let detail_uvw = vec3f(
             (world_xy_m.x + shear_xy_m.x * 1.45) * (1.0 / 850.0),
@@ -238,13 +239,17 @@ fn sample_cloud_volume(p_rel_m: vec3f, sample_detail: bool) -> CloudSample {
         let high_freq_fbm = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
         // Bottoms are wispy/billowy, tops are crisply sculpted cauliflower puffs.
         let detail_mod = mix(high_freq_fbm, 1.0 - high_freq_fbm, clamp(h * 8.0, 0.0, 1.0));
-        let erode_strength = cloud.cloud_params.y;
+        let erode_strength = cloud.cloud_params.y * detail_weight;
         d = remap_sat(d, detail_mod * 0.28 * erode_strength, 1.0, 0.0, 1.0);
     }
 
     // Soft bottom feathering + configurable global density scale.
     let density = d * smoothstep(0.0, 0.08, h) * cloud.cloud_params.x;
     return CloudSample(density, rain_abs, h);
+}
+
+fn sample_cloud_volume(p_rel_m: vec3f, sample_detail: bool) -> CloudSample {
+    return sample_cloud_volume_aa(p_rel_m, select(0.0, 1.0, sample_detail));
 }
 
 /// Standard Henyey-Greenstein phase function normalized to integrate to 1 over the sphere.
@@ -264,36 +269,34 @@ fn dual_lobe_phase(cos_theta: f32, silver_boost: f32) -> f32 {
     return max(lobe + silver, 0.04);
 }
 
-/// 6-step sun-direction optical-depth march with Beer-Powder multiple-scattering approximation
-/// (3-octave energy-conserving multi-scatter sum matching UE5's `VolumetricCloud` look).
+/// 3-step sun-direction optical-depth march with Beer-Powder multiple-scattering approximation
+/// (3-octave energy-conserving multi-scatter sum calibrated to UE5's luminous tropical `VolumetricCloud` look).
 fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample: CloudSample, jitter: f32) -> vec3f {
     let thickness_m = max(cloud.sky_horizon_top_m.w - cloud.sky_zenith_bottom_m.w, 100.0);
-    let base_step_m = thickness_m * 0.055;
+    let base_step_m = thickness_m * 0.085;
 
-    // 5 exponentially increasing short/mid steps + 1 distant self-shadow cone tap = 6 steps total.
-    var step_mults = array<f32, 6>(0.55, 1.15, 2.25, 4.10, 7.20, 13.50);
+    // 3 exponentially increasing macro optical-depth taps (fast, smooth, zero single-frame speckle!).
+    var step_mults = array<f32, 3>(0.75, 2.35, 6.40);
     var optical_depth = 0.0;
     var prev_t = 0.0;
 
-    for (var i = 0; i < 6; i++) {
-        let t_dist = step_mults[i] * base_step_m * (0.85 + 0.30 * jitter);
-        let seg_len = max(t_dist - prev_t, base_step_m * 0.35);
+    for (var i = 0; i < 3; i++) {
+        let t_dist = step_mults[i] * base_step_m * (0.97 + 0.06 * jitter);
+        let seg_len = max(t_dist - prev_t, base_step_m * 0.45);
         prev_t = t_dist;
 
-        // Slight cone spread on deeper taps prevents harsh shadow aliasing.
         let sample_pos = p_rel_m + sun_dir * t_dist;
-        let use_detail = i < 3;
-        let s = sample_cloud_volume(sample_pos, use_detail);
+        let s = sample_cloud_volume(sample_pos, false);
         optical_depth += s.density * seg_len;
     }
 
-    // Rain/precipitation pockets absorb more direct sunlight (darker storm bellies).
-    let sigma_t = 0.032 * (1.0 + local_sample.rain_absorption * 0.65);
+    // Gentle extinction keeps tropical cumulus bellies luminous silver-blue instead of charcoal gray.
+    let sigma_t = 0.0125 * (1.0 + local_sample.rain_absorption * 0.30);
     let tau = optical_depth * sigma_t;
 
-    // Beer-Powder term: prevents dark edges from looking flat while giving bright sunlit rims.
-    let powder = 1.0 - exp(-2.0 * max(local_sample.density * 140.0, 0.02));
-    let powder_mix = mix(0.68, 1.35, powder);
+    // Beer-Powder term: bright sunlit cumulus rims while preserving soft volume in shaded troughs.
+    let powder = 1.0 - exp(-2.0 * max(local_sample.density * 85.0, 0.04));
+    let powder_mix = mix(0.84, 1.22, powder);
 
     // 3-octave multiple scattering approximation (Oz/Wrenninge/UE5 style):
     // Octave k attenuates optical depth by b^k, luminance by a^k, and anisotropy by c^k.
@@ -304,27 +307,27 @@ fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample:
     var c_pow = 1.0;
     for (var oct = 0; oct < 3; oct++) {
         let beer_oct = exp(-tau * b_pow);
-        let g_fwd = 0.78 * c_pow;
-        let g_back = -0.28 * c_pow;
-        let ph = mix(henyey_greenstein(cos_theta, g_back), henyey_greenstein(cos_theta, g_fwd), 0.62);
-        let silver = select(0.0, henyey_greenstein(cos_theta, 0.90) * 0.32 * silver_boost, oct == 0);
+        let g_fwd = 0.72 * c_pow;
+        let g_back = -0.22 * c_pow;
+        let ph = mix(henyey_greenstein(cos_theta, g_back), henyey_greenstein(cos_theta, g_fwd), 0.60);
+        let silver = select(0.0, henyey_greenstein(cos_theta, 0.88) * 0.25 * silver_boost, oct == 0);
         direct_scatter += a_pow * beer_oct * (ph + silver);
-        a_pow *= 0.48;
-        b_pow *= 0.42;
+        a_pow *= 0.60;
+        b_pow *= 0.36;
         c_pow *= 0.55;
     }
 
-    // Sun energy scaled for ACES HDR range matching `live.wgsl`'s sun_intensity.
-    let sun_col = cloud.sun_color_coverage.rgb * cloud.sun_dir_intensity.w * 4.2;
+    // Sun energy calibrated to UE5 TheIsland_WP sky_clouds luma (~208 sRGB).
+    let sun_col = cloud.sun_color_coverage.rgb * cloud.sun_dir_intensity.w * 3.65;
     let direct_lum = sun_col * direct_scatter * powder_mix;
 
-    // Soft warm tropical sky-dome + sunlit ocean/sand bounce from below (ambient multi-scatter).
+    // Luminous tropical sky-dome + sunlit ocean/beach bounce from below (ambient multi-scatter).
     let h = local_sample.height_frac;
-    let sky_top = mix(cloud.sky_horizon_top_m.rgb, cloud.sky_zenith_bottom_m.rgb, 0.55);
-    let warm_bottom = vec3f(0.56, 0.50, 0.42) * cloud.cloud_params.w;
-    let ambient_tint = mix(warm_bottom, sky_top, smoothstep(0.05, 0.85, h));
-    let ambient_ao = mix(0.45, 1.0, smoothstep(0.0, 0.75, h)) * exp(-tau * 0.14);
-    let ambient_lum = ambient_tint * (0.48 * ambient_ao);
+    let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(0.98, 1.00, 0.98), 0.38);
+    let warm_bottom = vec3f(0.56, 0.64, 0.70) * cloud.cloud_params.w;
+    let ambient_tint = mix(warm_bottom, sky_top, smoothstep(0.05, 0.78, h));
+    let ambient_ao = mix(0.64, 1.0, smoothstep(0.0, 0.65, h)) * exp(-tau * 0.07);
+    let ambient_lum = ambient_tint * (0.76 * ambient_ao);
 
     return direct_lum + ambient_lum;
 }
@@ -370,38 +373,36 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
 }
 
 @fragment fn fs_volumetric_clouds(in: CloudVertOut) -> @location(0) vec4f {
-    // Reconstruct exact camera ray direction (Z-up, cm -> unit direction) from Reversed-Z inv_view_proj.
-    let p_near = cloud.inv_view_proj * vec4f(in.ndc, 1.0, 1.0);
-    let p_far = cloud.inv_view_proj * vec4f(in.ndc, 0.0005, 1.0);
-    let ray_dir = normalize(p_far.xyz / max(p_far.w, 1e-6) - p_near.xyz / max(p_near.w, 1e-6));
+    // Fast early-out on foreground Reversed-Z scene geometry before spherical-shell raymarch!
+    let depth_dims = textureDimensions(scene_depth_tex);
+    let max_px = vec2i(i32(max(depth_dims.x, 1u) - 1u), i32(max(depth_dims.y, 1u) - 1u));
+    let px = clamp(vec2i(in.clip.xy), vec2i(0, 0), max_px);
+    let raw_depth = textureLoad(scene_depth_tex, px, 0);
 
     let planet_r_m = cloud.camera_pos_planet_radius.w;
     let cam_alt_m = cloud.camera_pos_planet_radius.z;
     let bot_m = cloud.sky_zenith_bottom_m.w;
     let top_m = cloud.sky_horizon_top_m.w;
 
-    // Intersect curved planetary cloud shell.
-    let shell_t = intersect_cloud_layer(cam_alt_m, ray_dir, planet_r_m, bot_m, top_m);
-    if (shell_t.y <= shell_t.x) {
-        return vec4f(0.0, 0.0, 0.0, 0.0);
-    }
-
-    // Reconstruct scene linear depth (meters) from Reversed-Z depth buffer so clouds wrap naturally
-    // behind/around tall landmarks like the Obelisk without cutting through foreground geometry!
-    let depth_dims = textureDimensions(scene_depth_tex);
-    let max_px = vec2i(i32(max(depth_dims.x, 1u) - 1u), i32(max(depth_dims.y, 1u) - 1u));
-    let px = clamp(vec2i(in.clip.xy), vec2i(0, 0), max_px);
-    let raw_depth = textureLoad(scene_depth_tex, px, 0);
-
     var max_scene_dist_m = 1e9;
     if (raw_depth > 1e-6) {
         let scene_clip = cloud.inv_view_proj * vec4f(in.ndc, raw_depth, 1.0);
-        let scene_rel_cm = scene_clip.xyz / max(scene_clip.w, 1e-6);
+        let scene_rel_cm = scene_clip.xyz / max(abs(scene_clip.w), 1e-9);
         max_scene_dist_m = length(scene_rel_cm) * CM_TO_M;
+        // When camera is below the cloud deck, any geometry closer than (bot_m - cam_alt_m) strictly occludes clouds!
+        if (cam_alt_m < bot_m && max_scene_dist_m <= (bot_m - cam_alt_m)) {
+            return vec4f(0.0, 0.0, 0.0, 0.0);
+        }
     }
 
-    // Early out when foreground geometry is strictly closer than the cloud shell entry.
-    if (max_scene_dist_m <= shell_t.x) {
+    // Reconstruct exact camera ray direction (Z-up, cm -> unit direction) from Reversed-Z inv_view_proj.
+    let p_near = cloud.inv_view_proj * vec4f(in.ndc, 1.0, 1.0);
+    let p_far = cloud.inv_view_proj * vec4f(in.ndc, 0.0005, 1.0);
+    let ray_dir = normalize(p_far.xyz / max(abs(p_far.w), 1e-9) - p_near.xyz / max(abs(p_near.w), 1e-9));
+
+    // Intersect curved planetary cloud shell.
+    let shell_t = intersect_cloud_layer(cam_alt_m, ray_dir, planet_r_m, bot_m, top_m);
+    if (shell_t.y <= shell_t.x || max_scene_dist_m <= shell_t.x) {
         return vec4f(0.0, 0.0, 0.0, 0.0);
     }
 
@@ -412,7 +413,7 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
         return vec4f(0.0, 0.0, 0.0, 0.0);
     }
 
-    // Spatio-temporal blue-noise jitter eliminates slicing/banding at 32-48 adaptive steps.
+    // Subtle spatio-temporal blue-noise jitter breaks step banding without adding single-frame stipple grain.
     let bn_dims = textureDimensions(cloud_blue_noise_tex);
     let bn_px = vec2i(
         i32(u32(max(in.clip.x, 0.0)) % max(bn_dims.x, 1u)),
@@ -425,62 +426,51 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
     let sun_dir = normalize(cloud.sun_dir_intensity.xyz);
     let cos_theta = dot(ray_dir, sun_dir);
 
-    // Adaptive 32..48 primary step count: steeper rays need ~32 steps, grazing horizon rays up to 48.
+    // Smooth 20..28 uniform step count: branch-coherent, zero coarse-rewind seams, fast (<1 ms at 1080p)!
     let elev_abs = abs(ray_dir.z);
-    let base_steps = i32(mix(48.0, 32.0, clamp(elev_abs * 2.5, 0.0, 1.0)));
-    let fine_step_m = march_len / f32(base_steps);
+    let base_steps = i32(mix(28.0, 20.0, clamp(elev_abs * 2.5, 0.0, 1.0)));
+    let step_m = march_len / f32(base_steps);
+    // Angular pixel footprint (rad/px) for exact Nyquist band-limiting of sub-pixel detail & dithering.
+    let pixel_rad = 2.0 / max(cloud.screen_res_frame_aerial.y, 1.0);
+    let start_footprint_m = t_start * pixel_rad;
+    let jitter_aa = 1.0 - smoothstep(14.0, 36.0, start_footprint_m);
 
-    var t = t_start + fine_step_m * jitter;
+    var t = t_start + step_m * (0.18 * jitter * jitter_aa);
     var transmittance = 1.0;
     var scattered = vec3f(0.0);
     var t_weight_sum = 0.0;
     var weight_sum = 0.0;
 
-    var in_cloud = false;
-    var empty_streak = 0;
-
-    // Adaptive primary raymarch: 2x coarse stride in empty sky -> step back into 1x fine detail in clouds.
-    for (var step = 0; step < 48; step++) {
-        if (t >= t_end || transmittance < 0.012) {
+    for (var step = 0; step < 28; step++) {
+        if (step >= base_steps || t >= t_end || transmittance < 0.02) {
             break;
         }
         let p_rel_m = ray_dir * t;
-        let dt = min(select(fine_step_m * 2.0, fine_step_m, in_cloud), t_end - t);
-
-        if (!in_cloud) {
-            let coarse = sample_cloud_volume(p_rel_m, false);
-            if (coarse.density > 0.002) {
-                // Hit a cloud boundary: rewind half a coarse stride and enter fine detail march.
-                in_cloud = true;
-                empty_streak = 0;
-                t = max(t_start, t - fine_step_m);
-                continue;
+        let dt = min(step_m, t_end - t);
+        let coarse = sample_cloud_volume_aa(p_rel_m, 0.0);
+        if (coarse.density > 0.002) {
+            // Nyquist band-limit 32^3 detail erosion against pixel footprint (crisp at 1080p, smooth at horizon/low-res).
+            let footprint_m = t * pixel_rad;
+            let detail_aa = 1.0 - smoothstep(18.0, 56.0, footprint_m);
+            var sample_c = coarse;
+            if (detail_aa > 0.02) {
+                sample_c = sample_cloud_volume_aa(p_rel_m, detail_aa);
             }
-            t += dt;
-            continue;
-        }
+            if (sample_c.density > 0.001) {
+                let light_rad = march_sun_light(p_rel_m, sun_dir, cos_theta, sample_c, jitter * jitter_aa);
+                let sigma_e = sample_c.density * mix(0.0085, 0.022, detail_aa);
+                let step_trans = exp(-sigma_e * dt);
+                // Energy-conserving analytical step integration (Sebastian Hillaire, Frostbite / UE5).
+                let step_scatter = (light_rad - light_rad * step_trans) / max(sigma_e, 1e-5);
+                scattered += transmittance * step_scatter * sigma_e;
 
-        let fine = sample_cloud_volume(p_rel_m, true);
-        if (fine.density > 0.001) {
-            empty_streak = 0;
-            let light_rad = march_sun_light(p_rel_m, sun_dir, cos_theta, fine, jitter);
-            let sigma_e = fine.density * 0.032;
-            let step_trans = exp(-sigma_e * dt);
-            // Energy-conserving analytical step integration (Sebastian Hillaire, Frostbite / UE5).
-            let step_scatter = (light_rad - light_rad * step_trans) / max(sigma_e, 1e-5);
-            scattered += transmittance * step_scatter * sigma_e;
-
-            let w = transmittance * (1.0 - step_trans);
-            t_weight_sum += t * w;
-            weight_sum += w;
-            transmittance *= step_trans;
-        } else {
-            empty_streak += 1;
-            if (empty_streak >= 3) {
-                in_cloud = false;
+                let w = transmittance * (1.0 - step_trans);
+                t_weight_sum += t * w;
+                weight_sum += w;
+                transmittance *= step_trans;
             }
         }
-        t += fine_step_m;
+        t += step_m;
     }
 
     let opacity = clamp(1.0 - transmittance, 0.0, 1.0);
@@ -491,11 +481,11 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
     // Depth-gated aerial perspective: blend distant horizon clouds smoothly into tropical coastal haze.
     let mean_t_m = t_weight_sum / max(weight_sum, 1e-4);
     let aerial_density = max(cloud.screen_res_frame_aerial.w, 0.0);
-    let aerial_factor = clamp(1.0 - exp(-max(mean_t_m - 2200.0, 0.0) * aerial_density), 0.0, 0.82);
+    let aerial_factor = clamp(1.0 - exp(-max(mean_t_m - 2400.0, 0.0) * aerial_density), 0.0, 0.78);
     let aerial_sky = eval_cloud_aerial_sky(ray_dir, sun_dir);
     let final_rgb = mix(scattered, aerial_sky * opacity, aerial_factor);
 
     // Soft horizon extinction prevents hard edge pop at planetary grazing angles.
-    let horizon_soft = smoothstep(-0.01, 0.055, ray_dir.z);
+    let horizon_soft = smoothstep(-0.005, 0.065, ray_dir.z);
     return vec4f(final_rgb * horizon_soft, opacity * horizon_soft);
 }

@@ -20,9 +20,9 @@ use crate::snapshot::{SavedMesh, SavedSkinnedMesh, SavedTexture};
 
 use super::pipelines::{build_post_composite_pipeline, LiveBindGroupLayouts};
 use super::{
-    build_water_grid, LiveBackend, LiveBoneMatrix, LiveFramePacket, LiveFrameUniform,
-    LiveInstance, LiveLight, LiveMaterialBinding, LiveSkinnedInstance, LiveSkinnedVertex,
-    LiveTextureFormat, LiveTextureUpload, LiveVertex, UniversalMaterialGpu,
+    build_water_grid, LandscapeWeightmapMeta, LiveBackend, LiveBoneMatrix, LiveFramePacket,
+    LiveFrameUniform, LiveInstance, LiveLight, LiveMaterialBinding, LiveSkinnedInstance,
+    LiveSkinnedVertex, LiveTextureFormat, LiveTextureUpload, LiveVertex, UniversalMaterialGpu,
 };
 
 /// Configuration handed from `asa-client-prof` / `ark-renderer-host` to import a D3D12
@@ -90,11 +90,16 @@ pub(super) fn interop_format_needs_srgb_encode(fmt: InteropFormat) -> bool {
 }
 
 pub(super) const SHADOW_MAP_SIZE: u32 = 2048;
+/// Matches `ark-renderer-host`'s `FAR_LOD_KEY_BIT` so far-LOD landscape tiles automatically
+/// reuse their owning tile's persistent GPU weightmap bind group without duplicate uploads.
+const LANDSCAPE_FAR_LOD_KEY_BIT: u64 = 1u64 << 61;
 
 pub(super) struct CachedGpuMesh {
     pub(super) vertices: wgpu::Buffer,
     pub(super) indices: wgpu::Buffer,
     pub(super) index_count: u32,
+    /// `[min_x, min_y, max_x, max_y]` in mesh local space (used to map landscape `v.pos.xy -> [0, 1]` splat UV).
+    pub(super) local_xy_bounds: [f32; 4],
 }
 
 pub(super) struct CachedGpuTexture {
@@ -105,6 +110,24 @@ pub(super) struct CachedGpuTexture {
 
 pub(super) struct CachedMaterialBindGroup {
     pub(super) _draw_mat_buf: wgpu::Buffer,
+    pub(super) bind_group: wgpu::BindGroup,
+}
+
+pub(super) struct CachedLandscapeWeightmap {
+    pub(super) _texture: wgpu::Texture,
+    pub(super) _view: wgpu::TextureView,
+    pub(super) meta_buf: wgpu::Buffer,
+    pub(super) width: u32,
+    pub(super) height: u32,
+    pub(super) bind_group: wgpu::BindGroup,
+}
+
+/// Persistent 1x1 neutral fallback landscape weightmap (`flags.x = 0.0`) used whenever a tile
+/// has no uploaded weightmap (e.g., v1 `island-scene.bin` snapshots — zero crash, zero alloc!).
+pub(super) struct FallbackLandscapeWeightmap {
+    pub(super) _tex: wgpu::Texture,
+    pub(super) _view: wgpu::TextureView,
+    pub(super) _meta_buf: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
 }
 
@@ -556,6 +579,67 @@ pub(super) fn create_fallback_pbr_resources(
     (fb, fallback_bg)
 }
 
+pub(super) fn create_fallback_landscape_weightmap(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    landscape_weightmap_bgl: &wgpu::BindGroupLayout,
+    clamp_sampler: &wgpu::Sampler,
+) -> FallbackLandscapeWeightmap {
+    let (tex, view) = create_1x1_texture(
+        device,
+        queue,
+        "fallback neutral landscape weightmap",
+        wgpu::TextureFormat::Rgba8Unorm,
+        [255, 0, 0, 0],
+    );
+    let meta = LandscapeWeightmapMeta {
+        uv_scale_bias: [1.0, 1.0, 0.0, 0.0],
+        flags: [0.0, 1.0, 1.0, 0.0],
+    };
+    let meta_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("fallback landscape weightmap meta"),
+        contents: bytemuck::bytes_of(&meta),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("fallback landscape weightmap bg"),
+        layout: landscape_weightmap_bgl,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::Sampler(clamp_sampler),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: meta_buf.as_entire_binding(),
+            },
+        ],
+    });
+    FallbackLandscapeWeightmap {
+        _tex: tex,
+        _view: view,
+        _meta_buf: meta_buf,
+        bind_group,
+    }
+}
+
+#[inline]
+fn xy_bounds_to_uv_scale_bias(bounds: [f32; 4]) -> [f32; 4] {
+    let dx = bounds[2] - bounds[0];
+    let dy = bounds[3] - bounds[1];
+    if dx.is_finite() && dy.is_finite() && dx.abs() > 1e-4 && dy.abs() > 1e-4 {
+        let sx = 1.0 / dx;
+        let sy = 1.0 / dy;
+        [sx, sy, -bounds[0] * sx, -bounds[1] * sy]
+    } else {
+        [1.0, 1.0, 0.0, 0.0]
+    }
+}
+
 pub(super) fn create_water_resources(
     device: &wgpu::Device,
     water_depth_bgl: &wgpu::BindGroupLayout,
@@ -589,6 +673,7 @@ pub(super) fn create_water_resources(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn create_dynamic_buffers(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -598,6 +683,8 @@ pub(super) fn create_dynamic_buffers(
     shadow_view: &wgpu::TextureView,
     shadow_near_view: &wgpu::TextureView,
     shadow_sampler: &wgpu::Sampler,
+    cloud_weather_view: &wgpu::TextureView,
+    cloud_linear_sampler: &wgpu::Sampler,
 ) -> DynamicFrameBuffers {
     // Pre-allocate persistent dynamic buffers (16k static instances, 256 skinned, 4096 bones, 64 lights, 256 materials)
     let instance_capacity = 16_384;
@@ -652,6 +739,8 @@ pub(super) fn create_dynamic_buffers(
         shadow_near_view,
         shadow_sampler,
         &material_buffer,
+        cloud_weather_view,
+        cloud_linear_sampler,
     );
     let shadow_frame_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("live shadow frame bg"),
@@ -709,6 +798,8 @@ pub(super) fn make_frame_bg(
     shadow_near_view: &wgpu::TextureView,
     shadow_sampler: &wgpu::Sampler,
     material_buffer: &wgpu::Buffer,
+    cloud_weather_view: &wgpu::TextureView,
+    cloud_linear_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("live frame bg"),
@@ -737,6 +828,14 @@ pub(super) fn make_frame_bg(
             wgpu::BindGroupEntry {
                 binding: 5,
                 resource: material_buffer.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(cloud_weather_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 7,
+                resource: wgpu::BindingResource::Sampler(cloud_linear_sampler),
             },
         ],
     })
@@ -845,6 +944,8 @@ impl LiveBackend {
                 &self.shadow_near_view,
                 &self.shadow_sampler,
                 &self.material_buffer,
+                &self.cloud_gpu.weather_view,
+                &self.cloud_gpu.linear_repeat_sampler,
             );
         }
         self.queue
@@ -883,6 +984,8 @@ impl LiveBackend {
                 &self.shadow_near_view,
                 &self.shadow_sampler,
                 &self.material_buffer,
+                &self.cloud_gpu.weather_view,
+                &self.cloud_gpu.linear_repeat_sampler,
             );
         }
         self.queue.write_buffer(&self.material_buffer, 0, bytes);
@@ -992,6 +1095,120 @@ impl LiveBackend {
             .unwrap_or(&self.fallback_texture_bg)
     }
 
+    /// Uploads a per-tile 4-channel semantic landscape weightmap splat texture
+    /// (`R = DrySand/Pebbles, G = WetSand, B = Grass/Dirt, A = Rock/Cliff`) once into the
+    /// persistent GPU cache for Pass 2 `fs_terrain` `@group(1)` binding.
+    pub fn upload_landscape_weightmap(
+        &mut self,
+        tile_key: u64,
+        width: u32,
+        height: u32,
+        rgba8: &[u8],
+    ) -> bool {
+        let expected = (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4);
+        if width == 0 || height == 0 || rgba8.len() < expected {
+            return false;
+        }
+        let size = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("cached landscape weightmap splat"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            texture.as_image_copy(),
+            &rgba8[..expected],
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(width * 4),
+                rows_per_image: Some(height),
+            },
+            size,
+        );
+        let view = texture.create_view(&Default::default());
+        let uv_scale_bias = self
+            .meshes
+            .get(&tile_key)
+            .or_else(|| self.meshes.get(&(tile_key & !LANDSCAPE_FAR_LOD_KEY_BIT)))
+            .map(|m| xy_bounds_to_uv_scale_bias(m.local_xy_bounds))
+            .unwrap_or([1.0, 1.0, 0.0, 0.0]);
+        let meta = LandscapeWeightmapMeta {
+            uv_scale_bias,
+            flags: [1.0, width as f32, height as f32, 0.0],
+        };
+        let meta_buf = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("cached landscape weightmap meta"),
+                contents: bytemuck::bytes_of(&meta),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            });
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cached landscape weightmap bg"),
+            layout: &self.landscape_weightmap_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.clamp_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: meta_buf.as_entire_binding(),
+                },
+            ],
+        });
+        self.landscape_weightmaps.insert(
+            tile_key,
+            CachedLandscapeWeightmap {
+                _texture: texture,
+                _view: view,
+                meta_buf,
+                width,
+                height,
+                bind_group,
+            },
+        );
+        true
+    }
+
+    pub fn has_landscape_weightmap(&self, tile_key: u64) -> bool {
+        self.landscape_weightmaps.contains_key(&tile_key)
+            || self
+                .landscape_weightmaps
+                .contains_key(&(tile_key & !LANDSCAPE_FAR_LOD_KEY_BIT))
+    }
+
+    pub fn cached_landscape_weightmap_count(&self) -> usize {
+        self.landscape_weightmaps.len()
+    }
+
+    #[inline]
+    pub(super) fn resolve_landscape_weightmap_bg(&self, mesh_key: u64) -> &wgpu::BindGroup {
+        self.landscape_weightmaps
+            .get(&mesh_key)
+            .or_else(|| {
+                self.landscape_weightmaps
+                    .get(&(mesh_key & !LANDSCAPE_FAR_LOD_KEY_BIT))
+            })
+            .map(|w| &w.bind_group)
+            .unwrap_or(&self.fallback_landscape_weightmap.bind_group)
+    }
+
     /// Evict all cached GPU meshes and textures on world teardown.
     pub fn clear_caches(&mut self) {
         self.generation += 1;
@@ -999,6 +1216,7 @@ impl LiveBackend {
         self.skinned_meshes.clear();
         self.textures.clear();
         self.material_bgs.clear();
+        self.landscape_weightmaps.clear();
         self.material_table_hash = 0;
         self.queue.write_buffer(
             &self.material_buffer,
@@ -1061,12 +1279,36 @@ impl LiveBackend {
                 },
             );
         }
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for v in vertices {
+            min_x = min_x.min(v.pos[0]);
+            min_y = min_y.min(v.pos[1]);
+            max_x = max_x.max(v.pos[0]);
+            max_y = max_y.max(v.pos[1]);
+        }
+        let local_xy_bounds = [min_x, min_y, max_x, max_y];
+        if let Some(wm) = self
+            .landscape_weightmaps
+            .get(&key)
+            .or_else(|| self.landscape_weightmaps.get(&(key & !LANDSCAPE_FAR_LOD_KEY_BIT)))
+        {
+            let meta = LandscapeWeightmapMeta {
+                uv_scale_bias: xy_bounds_to_uv_scale_bias(local_xy_bounds),
+                flags: [1.0, wm.width as f32, wm.height as f32, 0.0],
+            };
+            self.queue
+                .write_buffer(&wm.meta_buf, 0, bytemuck::bytes_of(&meta));
+        }
         self.meshes.insert(
             key,
             CachedGpuMesh {
                 vertices: vb,
                 indices: ib,
                 index_count: indices.len() as u32,
+                local_xy_bounds,
             },
         );
     }
@@ -1111,6 +1353,7 @@ impl LiveBackend {
                 vertices: vb,
                 indices: ib,
                 index_count: indices.len() as u32,
+                local_xy_bounds: [0.0, 0.0, 1.0, 1.0],
             },
         );
     }
@@ -1350,6 +1593,9 @@ impl LiveBackend {
                 resource: wgpu::BindingResource::TextureView(&depth_copy_view),
             }],
         });
+        self.cloud_bg = self
+            .cloud_gpu
+            .create_bind_group(&self.device, &depth_copy_view);
         self.post_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("live post bg"),
             layout: &self.post_bgl,
