@@ -2536,40 +2536,45 @@ mod win_hooks {
 
         /// Wave 9 Tier 0 probe set: ONLY queue-scheduling switches whose binary help text promises
         /// identical output (no resolution / ray / sample / pool / feature changes). Every candidate
-        /// sits between two `BASE` steps so `tools/grind.ts --ab` can pair it against the base on
-        /// both sides (cancels slow drift such as time of day). Two rounds give a repeat check.
+        /// sits between two `BASE` steps so `tools/grind.ts --ab` pairs it against the base on both
+        /// sides (cancels slow drift). Three rounds give a repeat check.
         /// Excluded on purpose: `r.SkyAtmosphereAsyncCompute=1` (help text: disables opaque shadow
-        /// sampling on the atmosphere -> visible change) and read-only `r.D3D12.AllowAsyncCompute`.
+        /// sampling on the atmosphere -> visible change), read-only `r.D3D12.AllowAsyncCompute`, and
+        /// two measured losers from live run 3 (2026-12-09): `r.RDG.AsyncCompute=2` (+4.2 ms GPU,
+        /// +27 ms RT) and `r.RDG.AsyncComputeTransientAliasing=0` (+2.9 / -2.3 ms: noise, more VRAM).
         const PROBE_STEPS: &[ProbeStep] = &[
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "RDG_Async_2", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(2) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "StochLight_Async_2", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(2) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "RDG_AsyncAlias_0", cvar: "r.RDG.AsyncComputeTransientAliasing", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "DFShadow_Async_1", cvar: "r.DFShadowAsyncCompute", val: ProbeVal::Int(1) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "SkinCache_Async_1", cvar: "r.SkinCache.AsyncCompute", val: ProbeVal::Int(1) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            // Round 2 (repeat check)
-            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "RDG_Async_2", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(2) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "StochLight_Async_2", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(2) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "RDG_AsyncAlias_0", cvar: "r.RDG.AsyncComputeTransientAliasing", val: ProbeVal::Int(0) },
+            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "DFShadow_Async_1", cvar: "r.DFShadowAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "SkinCache_Async_1", cvar: "r.SkinCache.AsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "StochLight_Async_2", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(2) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "DFShadow_Async_1", cvar: "r.DFShadowAsyncCompute", val: ProbeVal::Int(1) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },

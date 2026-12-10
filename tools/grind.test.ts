@@ -868,3 +868,13 @@ describe("slim-install streaming rule", () => {
     expect(needsVirtualUcas(undefined, false, present)).toBeUndefined();
   });
 });
+
+describe("A/B segment steadiness gate", () => {
+  test("waits out the post-reload VRAM re-settle seen live (34 ms -> 22.7 ms) and accepts steady GPU time", async () => {
+    const { isGpuSteady } = await import("./grind");
+    const w = (ms: number[]) => ms.map((gpu_ms) => ({ gpu_ms }));
+    expect(isGpuSteady(w([34.4, 34.9, 34.1, 28.8, 23.3]))).toBe(false); // still recovering
+    expect(isGpuSteady(w([22.8, 22.7, 22.3]))).toBe(true);
+    expect(isGpuSteady(w([22.7, 22.3]))).toBe(false); // not enough evidence
+  });
+});
