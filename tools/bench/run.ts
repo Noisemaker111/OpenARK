@@ -13,7 +13,8 @@
  *   bun tools/bench/run.ts attack-melee --renderer headless --while-gaming --connect "host:7827?Password=x" --query-port 27045 --admin-password y
  *                                                               joins a test map; the script's {admin-password} is that value
  *   bun tools/bench/run.ts --cleanup                            closes games a killed run left open, takes the DLL out
- *   options: --map TheIsland  --extra "<switches>"  --no-build  --force  --quiet-after <s>
+ *   options: --map TheIsland  --extra "<switches>"  --no-build  --force  --quiet-after <s>  --visible
+ *            --visible: show game/server on the interactive desktop (default is hidden on ArkHiddenBench)
  *            --while-gaming: runs next to the owner's game, hidden (-arkhidden: no window, never takes focus)
  *            --dll <path>: run that build of the DLL instead of target/release/d3d11.dll (a before/after)
  *            --wait: queue behind another thread's run instead of refusing (the game folder holds a
@@ -38,13 +39,14 @@
  * Results go to target/bench/<time>-<script>/<renderer>/ with events.jsonl, the
  * logs and summary.json (milestone times). Exit code 1 on any failure.
  */
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, watch, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { acquireFifoLock, BENCH_ARTIFACTS, BENCH_FILES, BENCH_REPORT_FILES } from "../lib/bench-ipc.ts";
 import { arkWin64Dir, resolveArkDir, resolveVpsIp } from "../lib/env.ts";
 import { runBuild } from "../vps/build.ts";
+import { resolveLaunchVisibility, spawnHidden, type HiddenProcess } from "./hidden-launch.ts";
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
@@ -53,7 +55,7 @@ const opt = (n: string, d = "") => {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : d;
 };
 const VALUED = ["--rejoin-after", "--crash-at", "--renderer", "--connect", "--query-port", "--admin-password", "--map", "--extra", "--quiet-after", "--dll"];
-const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup", "--remote-payload", "--keep-payload"];
+const KNOWN = [...VALUED, "--server", "--join", "--menu", "--while-gaming", "--visible", "--hidden", "--udp-probe", "--crash-rejoin", "--wait", "--no-build", "--force", "--cleanup", "--remote-payload", "--keep-payload"];
 if (flag("help") || args.includes("-h")) {
   // The usage is this file's own header comment.
   const head = readFileSync(import.meta.path, "utf8").split("*/")[0];
@@ -72,6 +74,7 @@ const asServer = flag("server");
 const localJoin = flag("join");
 const menuOnly = flag("menu");
 const whileGaming = flag("while-gaming");
+const visibility = resolveLaunchVisibility(args, process.env);
 const connect = opt("connect");
 const queryPort = opt("query-port", "27015");
 const adminPassword = opt("admin-password");
@@ -172,12 +175,15 @@ const outRoot = join(repo, "target", "bench", `${stamp}-${basename(scriptPath, "
 mkdirSync(outRoot, { recursive: true });
 
 // ---- cleanup that always runs ------------------------------------------------------
-const children: ChildProcess[] = [];
+const children: HiddenProcess[] = [];
 let cleaned = false;
 function cleanup() {
   if (cleaned) return;
   cleaned = true;
-  for (const c of children) if (c.exitCode === null) spawnSync("taskkill", ["/F", "/T", "/PID", String(c.pid)]);
+  for (const c of children) {
+    if (c.isAlive()) spawnSync("taskkill", ["/F", "/T", "/PID", String(c.pid)]);
+    c.dispose();
+  }
   for (const f of MADE) rmSync(join(bin, f), { force: true });
   if (!flag("keep-payload")) rmSync(join(bin, "ark-payload"), { recursive: true, force: true });
   if (localJoin || asServer) for (const d of SERVER_STATE) rmSync(d, { recursive: true, force: true });
@@ -275,7 +281,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   let launch: string[];
   const failed: string[] = [];
   const milestones: Record<string, number> = {};
-  let host: ChildProcess | undefined;
+  let host: HiddenProcess | undefined;
 
   if (r === "server") {
     exe = "ShooterGameServer.exe";
@@ -287,8 +293,20 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
       // No join password: the client's `open` can't pass one to a local server, nor a
       // Steam ticket unless -UseOldAuthenticaionTiming (the exe's own spelling).
       const adminPw = secret();
-      console.log(`[${r}] starting a local server for the client to join`);
-      host = spawn(join(bin, "ShooterGameServer.exe"), [`${map}?listen?SessionName=arkbench-${secret()}?ServerAdminPassword=${adminPw}?RCONEnabled=True?RCONPort=32330?MaxPlayers=10`, "-server", "-NoBattlEye", "-UseOldAuthenticaionTiming", `-AltSaveDirectoryName=ArkBench-${stamp}`, "-arkbench", "-arkbenchwatch"], { cwd: bin, detached: false, stdio: "ignore" });
+      console.log(`[${r}] starting a local server for the client to join (visibility=${visibility.hidden ? "hidden" : "visible"})`);
+      host = spawnHidden(
+        [
+          join(bin, "ShooterGameServer.exe"),
+          `${map}?listen?SessionName=arkbench-${secret()}?ServerAdminPassword=${adminPw}?RCONEnabled=True?RCONPort=32330?MaxPlayers=10`,
+          "-server",
+          "-NoBattlEye",
+          "-UseOldAuthenticaionTiming",
+          `-AltSaveDirectoryName=ArkBench-${stamp}`,
+          "-arkbench",
+          "-arkbenchwatch",
+        ],
+        { cwd: bin, hidden: visibility.hidden, consoleApp: true },
+      );
       trackPid(host.pid);
       children.push(host);
       ps(`(Get-Process -Id ${host.pid}).PriorityClass = 'Idle'`);
@@ -321,9 +339,13 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
     );
   }
 
-  console.log(`[${r}] ${exe} ${redact(launch.join(" "))}${connect ? `  (joins ${redact(connect)} from the main menu)` : ""}`);
   const started = Date.now();
-  const p = spawn(join(bin, exe), launch, { cwd: bin, stdio: "ignore" });
+  const p = spawnHidden([join(bin, exe), ...launch], {
+    cwd: bin,
+    hidden: visibility.hidden,
+    consoleApp: exe === "ShooterGameServer.exe",
+  });
+  console.log(`[${r}] ${exe} (pid=${p.pid}, mode=${p.mode}, desktop=${p.desktopName ?? "Default"}) ${redact(launch.join(" "))}${connect ? `  (joins ${redact(connect)} from the main menu)` : ""}`);
   trackPid(p.pid);
   children.push(p);
   if (r === "headless") {
@@ -395,7 +417,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
       clearInterval(guard);
       done(why);
     };
-    p.on("exit", (code) => end(code ?? -1));
+    p.exited.then((code) => end(code ?? -1));
     // Liveness only: the DLL reports every 5 s from its own thread, so silence means hung.
     const guard = setInterval(() => {
       f.read();
@@ -411,7 +433,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
   });
   f.read();
   f.close();
-  if (host && host.exitCode === null) spawnSync("taskkill", ["/F", "/T", "/PID", String(host.pid)]);
+  if (host && host.isAlive()) await host.kill();
 
   writeFileSync(join(dir, "events.jsonl"), events.map((e) => JSON.stringify(e)).join("\n") + "\n");
   for (const n of BENCH_REPORT_FILES) {
@@ -439,7 +461,7 @@ async function runOne(r: string, label = r, crashInBody = false): Promise<Outcom
 }
 
 /** Up when its RCON port accepts; ends early if the server exits or goes silent (via watch-run). */
-async function waitServer(host: ChildProcess, dir: string) {
+async function waitServer(host: HiddenProcess, dir: string) {
   const started = Date.now();
   const f = follow(join(bin, BENCH_FILES.serverDiag), (e) => {
     if (e.kind === "bench") console.log(`[server ${((Date.now() - started) / 1000).toFixed(1).padStart(6)}s] ${e.msg}`);
