@@ -20,6 +20,8 @@ pub mod mem_fixes;
 pub mod version_proxy;
 pub mod vucas_bridge;
 mod win32;
+#[cfg(windows)]
+mod view_family;
 
 use win32::{
     DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, DisableThreadLibraryCalls, GetCommandLineW,

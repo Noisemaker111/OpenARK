@@ -81,15 +81,15 @@ pub struct SceneExtractorLayout {
     pub prim_bounds_scale: usize,
 
     // --- UStaticMeshComponent & UInstancedStaticMeshComponent ---
-    /// `UStaticMeshComponent::StaticMesh` (`UStaticMesh*`, SDK `+0x0710`; note `+0x18` client `UPrimitiveComponent` delta check on live client).
+    /// `UStaticMeshComponent::StaticMesh` (client generated property descriptor at `0x0B21E4E0`).
     pub static_mesh_asset: usize,
-    /// `UInstancedStaticMeshComponent::PerInstanceSMData` (`TArray<FInstancedStaticMeshInstanceData>`, 64B `FMatrix44f` per element, SDK `+0x07E8`).
+    /// `UInstancedStaticMeshComponent::PerInstanceSMData` (client disasm `0x02FA05B0`, 64B per matrix).
     pub ism_per_instance_data: usize,
     /// Size in bytes of `FInstancedStaticMeshInstanceData` (`64` bytes = `Matrix44f`).
     pub ism_instance_stride: usize,
-    /// `UInstancedStaticMeshComponent::NumCustomDataFloats` (`i32`, SDK `+0x0870`).
+    /// `UInstancedStaticMeshComponent::NumCustomDataFloats` (client property descriptor at `0x0AFCD0E0`).
     pub ism_num_custom_data_floats: usize,
-    /// `UInstancedStaticMeshComponent::PerInstanceSMCustomData` (`TArray<f32>`, SDK `+0x0878`).
+    /// `UInstancedStaticMeshComponent::PerInstanceSMCustomData` (client property descriptor at `0x0AFCD038`).
     pub ism_per_instance_custom_data: usize,
 
     // --- USkinnedMeshComponent & USkeletalMeshComponent (Client-verified!) ---
@@ -222,11 +222,11 @@ pub const CLIENT_98_15_LAYOUT: SceneExtractorLayout = SceneExtractorLayout {
     prim_bounds_scale: 0x0360,
 
     // UStaticMeshComponent & UInstancedStaticMeshComponent
-    static_mesh_asset: 0x0710,
-    ism_per_instance_data: 0x07E8,
+    static_mesh_asset: 0x0728,
+    ism_per_instance_data: 0x0800,
     ism_instance_stride: 64,
-    ism_num_custom_data_floats: 0x0870,
-    ism_per_instance_custom_data: 0x0878,
+    ism_num_custom_data_floats: 0x0880,
+    ism_per_instance_custom_data: 0x0888,
 
     // USkinnedMeshComponent & USkeletalMeshComponent (client-verified offsets)
     skinned_skeletal_mesh: 0x0728,

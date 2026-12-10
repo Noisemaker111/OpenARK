@@ -122,12 +122,8 @@ impl MemoryReader for SliceMemory<'_> {
     }
 }
 
-/// Live in-process Win64 memory reader guarded by canonical user-space range checks.
-///
-/// # Safety
-/// Callers must only construct and use `RawProcessMemory` while paused on the GameThread / RenderThread
-/// at a valid engine hook point (`BeginRenderingViewFamily` / `UGameViewportClient::Draw`) where the
-/// inspected `UWorld` and its components are live and not concurrently freed by GC.
+/// Read live engine memory through Windows so inaccessible and partially mapped ranges fail closed.
+/// Use a GameThread hook to keep the inspected world and its components coherent.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RawProcessMemory;
 
@@ -140,12 +136,33 @@ impl MemoryReader for RawProcessMemory {
         if !is_valid_user_range(addr, dst.len()) {
             return false;
         }
-        // SAFETY: `addr..addr+dst.len()` is verified non-null and within canonical user-space.
-        // Caller guarantees live engine pointers on GameThread/RenderThread hook boundary.
-        unsafe {
-            std::ptr::copy_nonoverlapping(addr as *const u8, dst.as_mut_ptr(), dst.len());
+        #[cfg(windows)]
+        {
+            use core::ffi::c_void;
+            #[link(name = "kernel32")]
+            unsafe extern "system" {
+                fn GetCurrentProcess() -> *mut c_void;
+                fn ReadProcessMemory(
+                    process: *mut c_void,
+                    address: *const c_void,
+                    buffer: *mut c_void,
+                    len: usize,
+                    read: *mut usize,
+                ) -> i32;
+            }
+            let mut read = 0;
+            let ok = unsafe {
+                ReadProcessMemory(
+                    GetCurrentProcess(), addr as *const c_void,
+                    dst.as_mut_ptr().cast(), dst.len(), &mut read,
+                )
+            };
+            ok != 0 && read == dst.len()
         }
-        true
+        #[cfg(not(windows))]
+        {
+            false
+        }
     }
 }
 

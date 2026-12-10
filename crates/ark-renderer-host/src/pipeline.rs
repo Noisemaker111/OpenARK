@@ -85,47 +85,7 @@ impl Default for HostConfig {
     }
 }
 
-/// Per-frame measured timing & pipeline telemetry (`#[repr(C)]` for direct C-ABI readback).
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct HostTelemetry {
-    pub abi_version: u32,
-    pub engine_flavor: u32,
-    pub frame_index: u64,
-    pub active_subsystem_mask: u32,
-    pub avx2_fma_active: u32,
-    pub gpu_enabled: u32,
-    pub gpu_discrete: u32,
-
-    // Pipeline entity & visibility counts
-    pub input_static_instances: u32,
-    pub visible_static_instances: u32,
-    pub bvh_visible_actors: u32,
-    pub input_skeletal_instances: u32,
-    pub visible_skeletal_instances: u32,
-    pub evaluated_skeletal_instances: u32,
-    pub skipped_hidden_skeletal: u32,
-    pub woke_instant_skeletal: u32,
-    pub evaluated_bones: u32,
-    pub active_lights: u32,
-    pub indirect_draws: u32,
-    pub verified_bridge_hooks: u32,
-
-    // Measured wall-clock stage timings
-    pub extract_us: f64,
-    pub avx2_cull_and_bvh_us: f64,
-    pub avx2_bones_us: f64,
-    pub packet_build_us: f64,
-    pub cpu_prep_total_us: f64,
-    pub gpu_render_ms: f64,
-    pub total_frame_ms: f64,
-    pub equivalent_fps: f64,
-
-    // Deterministic output verification
-    pub pixel_hash_fnv1a: u64,
-    pub viewport_width: u32,
-    pub viewport_height: u32,
-}
+pub use ark_ue_bridge::host_abi::HostTelemetry;
 
 /// Borrowed zero-copy world snapshot submitted to [`RendererHost::prepare_frame_cpu`].
 pub struct WorldSubmission<'a> {

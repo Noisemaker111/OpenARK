@@ -24,6 +24,12 @@ pub enum EngineFlavor {
     AseUe45 = 2,
 }
 
+impl From<EngineFlavor> for u32 {
+    fn from(flavor: EngineFlavor) -> Self {
+        flavor as Self
+    }
+}
+
 /// Bitflags for `SceneFrameHeader::flags`.
 pub mod scene_flags {
     pub const ATMOSPHERE: u32 = 1 << 0;

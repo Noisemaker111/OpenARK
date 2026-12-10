@@ -77,6 +77,7 @@ impl OptDescriptor {
 
 /// Canonical optimization IDs referenced by `hooks.rs`, `gpu_opts.rs`, `mem_fixes.rs`, and `virtual_ucas.rs`.
 pub mod ids {
+    pub const RENDERER_3D: &str = ark_ue_bridge::SubsystemId::Renderer3D.opt_id();
     pub const HOOKS_ROOT: &str = "hooks.root";
     pub const CVAR_TIER0_IO_CACHE: &str = "cvar.tier0.io_cache";
     pub const CVAR_TIER0_HZB: &str = "cvar.tier0.hzb";
@@ -99,7 +100,7 @@ pub mod ids {
 }
 
 /// Process-wide hierarchical optimization registry covering every client hook and CVar group.
-pub static OPT_REGISTRY: [OptDescriptor; 19] = [
+pub static OPT_REGISTRY: [OptDescriptor; 20] = [
     OptDescriptor::new(
         ids::HOOKS_ROOT,
         OptTier::Tier0,
@@ -251,6 +252,14 @@ pub static OPT_REGISTRY: [OptDescriptor; 19] = [
         &["data", "vram"],
         &[ids::HOOKS_ROOT, ids::CVAR_TIER1_STREAMING_POOL],
         true,
+    ),
+    OptDescriptor::new(
+        ids::RENDERER_3D,
+        OptTier::Tier2OptIn,
+        ReloadScope::HotToggle,
+        &["renderer"],
+        &[],
+        false,
     ),
 ];
 
