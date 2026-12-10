@@ -44,10 +44,17 @@ pub struct ArkStreamConfigFile {
     pub listen_addr: Option<String>,
     #[serde(default)]
     pub virtual_container: Option<String>,
+    /// Multi-container list (e.g. `["pakchunk0-Windows.ucas", "pakchunk0optional-Windows.ucas", "pakchunk98-Windows.ucas", "pakchunk99-Windows.ucas"]`).
+    #[serde(default)]
+    pub virtual_containers: Option<Vec<String>>,
     #[serde(default)]
     pub paks_dir: Option<String>,
     #[serde(default)]
     pub utoc_path: Option<String>,
+    #[serde(default)]
+    pub utoc_paths: Option<Vec<String>>,
+    #[serde(default)]
+    pub sidecar_dir: Option<String>,
     #[serde(default)]
     pub force_origin: Option<bool>,
     #[serde(default)]
@@ -66,7 +73,10 @@ pub struct CliOverrides {
     pub cache_mb: Option<u64>,
     pub ram_mb: Option<u64>,
     pub utoc_path: Option<PathBuf>,
+    pub utoc_paths: Vec<PathBuf>,
     pub paks_dir: Option<PathBuf>,
+    pub sidecar_dir: Option<PathBuf>,
+    pub virtual_containers: Vec<String>,
     pub force_origin: Option<bool>,
     pub readahead: Option<bool>,
     pub watch_pid: Option<u32>,
@@ -82,11 +92,40 @@ pub struct ResolvedDaemonConfig {
     pub cache_mb: u64,
     pub ram_mb: u64,
     pub utoc_path: Option<PathBuf>,
+    pub utoc_paths: Vec<PathBuf>,
     pub paks_dir: Option<PathBuf>,
+    pub sidecar_dir: Option<PathBuf>,
     pub virtual_container: Option<String>,
+    pub virtual_containers: Vec<String>,
     pub force_origin: bool,
     pub readahead: bool,
     pub watch_pid: Option<u32>,
+}
+
+/// Normalize a container identifier (`pakchunk0-Windows.ucas`, `PAKCHUNK0-WINDOWS.utoc`, `pakchunk0-Windows`)
+/// to its canonical lowercase stem (`pakchunk0-windows`) for case-insensitive multi-container matching.
+pub fn normalize_container_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let base = trimmed
+        .rsplit(|c| c == '\\' || c == '/')
+        .next()
+        .unwrap_or(trimmed);
+    let lower = base.to_ascii_lowercase();
+    if let Some(stem) = lower.strip_suffix(".ucas") {
+        stem.to_string()
+    } else if let Some(stem) = lower.strip_suffix(".utoc") {
+        stem.to_string()
+    } else {
+        lower
+    }
+}
+
+fn parse_container_list_csv(raw: &str) -> Vec<String> {
+    raw.split([',', ';'])
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
 }
 
 /// Normalize an HTTP origin URL (`http://127.0.0.1:8088/` -> `http://127.0.0.1:8088`) so
@@ -253,10 +292,21 @@ pub fn parse_daemon_args(args: &[String]) -> io::Result<CliOverrides> {
                 out.ram_mb = Some(parse_u64_field("--ram-mb", &v)?);
             }
             "--utoc" => {
-                out.utoc_path = Some(PathBuf::from(take_val(flag, eq_val, &mut i)?));
+                let p = PathBuf::from(take_val(flag, eq_val, &mut i)?);
+                if out.utoc_path.is_none() {
+                    out.utoc_path = Some(p.clone());
+                }
+                out.utoc_paths.push(p);
             }
             "--paks-dir" => {
                 out.paks_dir = Some(PathBuf::from(take_val(flag, eq_val, &mut i)?));
+            }
+            "--sidecar-dir" => {
+                out.sidecar_dir = Some(PathBuf::from(take_val(flag, eq_val, &mut i)?));
+            }
+            "--virtual-container" | "--virtual-containers" => {
+                let raw = take_val(flag, eq_val, &mut i)?;
+                out.virtual_containers.extend(parse_container_list_csv(&raw));
             }
             "--force-origin" => {
                 out.force_origin = Some(true);
@@ -416,6 +466,9 @@ where
     };
     let env_utoc = non_empty_env(&env_fn, "ASA_STREAM_UTOC");
     let env_paks_dir = non_empty_env(&env_fn, "ASA_STREAM_PAKS_DIR");
+    let env_sidecar_dir = non_empty_env(&env_fn, "ASA_STREAM_SIDECAR_DIR");
+    let env_virtual_containers = non_empty_env(&env_fn, "ASA_STREAM_VIRTUAL_CONTAINERS")
+        .map(|raw| parse_container_list_csv(&raw));
     let env_force_origin = match non_empty_env(&env_fn, "ASA_STREAM_FORCE_ORIGIN") {
         Some(v) => Some(parse_bool_env("ASA_STREAM_FORCE_ORIGIN", &v)?),
         None => None,
@@ -530,6 +583,25 @@ where
         ));
     }
 
+    let mut utoc_paths: Vec<PathBuf> = if !cli.utoc_paths.is_empty() {
+        cli.utoc_paths.clone()
+    } else if let Some(ref u) = cli.utoc_path {
+        vec![u.clone()]
+    } else if let Some(ref u) = env_utoc {
+        u.split(';')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(PathBuf::from)
+            .collect()
+    } else if let Some(list) = file_cfg.as_ref().and_then(|c| c.utoc_paths.as_ref()) {
+        list.iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(|raw| resolve_path_relative_to(base_dir, raw))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let utoc_path = cli
         .utoc_path
         .clone()
@@ -541,7 +613,13 @@ where
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(|raw| resolve_path_relative_to(base_dir, raw))
-        });
+        })
+        .or_else(|| utoc_paths.first().cloned());
+    if utoc_paths.is_empty() {
+        if let Some(ref single) = utoc_path {
+            utoc_paths.push(single.clone());
+        }
+    }
 
     let paks_dir = cli
         .paks_dir
@@ -556,9 +634,43 @@ where
                 .map(|raw| resolve_path_relative_to(base_dir, raw))
         });
 
+    let sidecar_dir = cli
+        .sidecar_dir
+        .clone()
+        .or_else(|| env_sidecar_dir.map(PathBuf::from))
+        .or_else(|| {
+            file_cfg
+                .as_ref()
+                .and_then(|c| c.sidecar_dir.as_deref())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|raw| resolve_path_relative_to(base_dir, raw))
+        });
+
     let virtual_container = file_cfg
         .as_ref()
         .and_then(|c| c.virtual_container.clone());
+
+    let virtual_containers: Vec<String> = if !cli.virtual_containers.is_empty() {
+        cli.virtual_containers.clone()
+    } else if let Some(list) = env_virtual_containers {
+        list
+    } else if let Some(list) = file_cfg.as_ref().and_then(|c| c.virtual_containers.as_ref()) {
+        list.iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect()
+    } else if let Some(ref single) = virtual_container {
+        let t = single.trim();
+        if t.is_empty() {
+            Vec::new()
+        } else {
+            vec![t.to_string()]
+        }
+    } else {
+        Vec::new()
+    };
 
     let force_origin = cli
         .force_origin
@@ -582,8 +694,11 @@ where
         cache_mb,
         ram_mb,
         utoc_path,
+        utoc_paths,
         paks_dir,
+        sidecar_dir,
         virtual_container,
+        virtual_containers,
         force_origin,
         readahead,
         watch_pid,
@@ -591,11 +706,18 @@ where
 }
 
 /// Resolve IoStore containers for the daemon:
-/// 1. Explicit `utoc_path` -> open that `.utoc` (fail closed if missing/invalid).
+/// 1. Explicit `utoc_paths` / `utoc_path` -> open each `.utoc` (fail closed if missing/invalid).
 /// 2. Explicit `paks_dir` -> load all `.utoc` files in that directory (fail closed if unreadable).
 /// 3. Auto-discover sibling `ShooterGame/Content/Paks` relative to `<exe_dir>` (e.g. `Win64/../../Content/Paks`);
 ///    if no Paks directory exists (such as isolated loopback test dirs), starts cleanly with 0 containers.
 pub fn discover_containers(cfg: &ResolvedDaemonConfig, exe_dir: &Path) -> io::Result<Vec<IoStoreContainer>> {
+    if !cfg.utoc_paths.is_empty() {
+        let mut out = Vec::with_capacity(cfg.utoc_paths.len());
+        for utoc in &cfg.utoc_paths {
+            out.push(IoStoreContainer::open(utoc)?);
+        }
+        return Ok(out);
+    }
     if let Some(ref utoc) = cfg.utoc_path {
         return Ok(vec![IoStoreContainer::open(utoc)?]);
     }
@@ -868,5 +990,55 @@ mod tests {
         assert_eq!(normalize_origin_url("http://127.0.0.1:8088/"), "http://127.0.0.1:8088");
         assert_eq!(normalize_origin_url("HTTP://LocalHost:8088///"), "http://localhost:8088");
         assert_eq!(normalize_origin_url("127.0.0.1:8088"), "http://127.0.0.1:8088");
+    }
+
+    #[test]
+    fn multi_container_config_supports_virtual_containers_sidecar_dir_and_repeatable_utoc() {
+        let dir = make_temp_dir("multi_container");
+        let cfg_path = dir.join(STREAM_CONFIG_FILENAME);
+        fs::write(
+            &cfg_path,
+            serde_json::json!({
+                "schema_version": 1,
+                "stream_enabled": true,
+                "origin_url": "http://127.0.0.1:8089",
+                "sidecar_dir": "sidecars",
+                "virtual_containers": [
+                    "pakchunk0-Windows.ucas",
+                    "pakchunk0optional-Windows.ucas",
+                    "pakchunk98-Windows.ucas",
+                    "pakchunk99-Windows.ucas"
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let cli = parse_daemon_args(&[]).unwrap();
+        let resolved = resolve_daemon_config(&cli, &dir, no_env).unwrap();
+        assert_eq!(resolved.virtual_containers.len(), 4);
+        assert_eq!(resolved.sidecar_dir, Some(dir.join("sidecars")));
+        assert_eq!(normalize_container_name(r"C:\Paks\PAKCHUNK0-Windows.UCAS"), "pakchunk0-windows");
+        assert_eq!(normalize_container_name("pakchunk99-Windows.utoc"), "pakchunk99-windows");
+
+        // CLI overrides virtual_containers and supports repeatable --utoc
+        let args: Vec<String> = vec![
+            "--from-config",
+            "--utoc",
+            "a.utoc",
+            "--utoc",
+            "b.utoc",
+            "--virtual-container",
+            "pakchunk0-Windows,pakchunk99-Windows",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let cli2 = parse_daemon_args(&args).unwrap();
+        let resolved2 = resolve_daemon_config(&cli2, &dir, no_env).unwrap();
+        assert_eq!(resolved2.utoc_paths.len(), 2);
+        assert_eq!(resolved2.virtual_containers, vec!["pakchunk0-Windows", "pakchunk99-Windows"]);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -206,7 +206,9 @@ pub struct ReadaheadState {
     cap: u64,
     streams: Vec<Stream>,
     next_stream_id: u64,
-    last_stream: Option<u64>,
+    /// Last active stream per container (`ci`), so interleaved reads across `pakchunk0-Windows`
+    /// and `pakchunk99-Windows` never cancel each other's sequential run hazard!
+    last_stream_by_container: HashMap<usize, u64>,
     /// `(continued, seen)` per run-length bucket, with a weak optimistic prior and exponential forgetting.
     hazard: [(u32, u32); HAZARD_BUCKETS],
     tick: u64,
@@ -228,7 +230,7 @@ impl ReadaheadState {
             cap,
             streams: Vec::new(),
             next_stream_id: 0,
-            last_stream: None,
+            last_stream_by_container: HashMap::new(),
             hazard: [(3, 4); HAZARD_BUCKETS],
             tick: 0,
             seq: 0,
@@ -419,8 +421,13 @@ impl ReadaheadState {
         });
         let matched_id = matched.map(|i| self.streams[i].id);
 
-        // The previous read's stream did not get this read: its run stopped there.
-        if let Some(prev) = self.last_stream.filter(|&p| Some(p) != matched_id) {
+        // The previous read's stream in THIS container did not get this read: its run stopped there.
+        if let Some(prev) = self
+            .last_stream_by_container
+            .get(&ci)
+            .copied()
+            .filter(|&p| Some(p) != matched_id)
+        {
             if let Some(i) = self.streams.iter().position(|st| st.id == prev) {
                 if self.streams[i].outcome_pending {
                     self.streams[i].outcome_pending = false;
@@ -476,7 +483,7 @@ impl ReadaheadState {
                 self.streams.len() - 1
             }
         };
-        self.last_stream = Some(self.streams[idx].id);
+        self.last_stream_by_container.insert(ci, self.streams[idx].id);
 
         let (last_end, frontier, run) = {
             let st = &self.streams[idx];
@@ -695,5 +702,24 @@ mod tests {
         }
         assert_eq!(st.cap_bytes(), start);
         assert_eq!((st.metrics.throttle_downs, st.metrics.throttle_ups), (1, 1));
+    }
+
+    #[test]
+    fn interleaved_multi_container_streams_preserve_independent_run_hazards() {
+        let l0 = layout();
+        let l1 = layout();
+        let mut st = ReadaheadState::new(cfg());
+        // Alternate sequential 2-block windows between container 0 (pakchunk0) and container 1 (pakchunk99).
+        for step in 0..20u32 {
+            let s = step * 2;
+            let _ = st.on_access(&l0, 0, s, s + 1);
+            let _ = st.on_access(&l1, 1, s, s + 1);
+        }
+        // Neither container's read should cancel the other's sequential run!
+        // Prior is (3, 4); each of the 2 streams continues past run=1 -> (5, 6) = 0.8333 (vs 0.125 if cross-cancelled),
+        // and the tail bucket (run >= 8) accumulates 26 continuations -> (29, 30) = 0.9667 -> ramps deep.
+        assert!(st.continue_prob(1) > 0.80, "run=1 prob={}", st.continue_prob(1));
+        assert!(st.continue_prob(8) > 0.90, "run=8 prob={}", st.continue_prob(8));
+        assert!(st.windows_ahead(8) >= 4, "windows_ahead(8)={}", st.windows_ahead(8));
     }
 }

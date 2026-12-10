@@ -4,17 +4,22 @@
 //! and optional calibrated WAN RTT simulation for real-network latency benchmarks.
 
 use crate::cache::{PersistentDiskLru, PersistentLruMetrics};
+use crate::config::normalize_container_name;
 use crate::origin::{coalesce_block_ranges, HttpOriginClient};
 use crate::readahead::{ContainerLayout, ReadaheadConfig, ReadaheadState};
+use crate::sidecar::ContainerSidecar;
 use crate::utoc::IoStoreContainer;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+const RAW_FILE_PAGE_BYTES: u64 = 256 * 1024;
 
 /// One origin fetch of one block that other readers can wait on instead of fetching it again.
 pub struct Flight {
@@ -214,6 +219,12 @@ pub struct ProxyBackend {
     pub force_origin: bool,
     pub max_range_bytes: u64,
     pub counters: ProxyCounters,
+    /// Normalized lowercase container stems explicitly marked virtual (even if a read-only `.ucas` sits on disk).
+    pub virtual_containers: HashSet<String>,
+    /// Verified in-RAM synthetic header sidecars keyed by normalized container stem (`pakchunk0-windows`, etc.).
+    pub sidecars: HashMap<String, Arc<ContainerSidecar>>,
+    /// Cached `HEAD /file/<name>` sizes for raw Depot 2399831 files (e.g. `pakchunk0-Windows.pak`).
+    raw_file_sizes: Mutex<HashMap<String, u64>>,
     /// Single-flight registry: `(container_idx, block_idx)` -> the one fetch in progress for it.
     inflight: Mutex<HashMap<(usize, u32), Arc<Flight>>>,
     pub readahead: Option<Arc<ReadaheadShared>>,
@@ -227,29 +238,72 @@ impl ProxyBackend {
             force_origin,
             max_range_bytes: 8 * 1024 * 1024,
             counters: ProxyCounters::default(),
+            virtual_containers: HashSet::new(),
+            sidecars: HashMap::new(),
+            raw_file_sizes: Mutex::new(HashMap::new()),
             inflight: Mutex::new(HashMap::new()),
             readahead: None,
         }
     }
 
-    /// Proxy with predictive readahead: `cfg.workers` background threads pull predicted blocks from the
-    /// origin into the persistent LRU while foreground reads wait on their own round trip.
-    pub fn with_readahead(
+    /// Returns true if `container` should be served via the virtual streaming proxy (sidecar + L2 LRU + origin)
+    /// rather than direct local `.ucas` disk reads.
+    #[inline]
+    pub fn is_container_virtual(&self, container: &IoStoreContainer) -> bool {
+        self.force_origin
+            || container.ucas_size == 0
+            || self
+                .virtual_containers
+                .contains(&normalize_container_name(&container.name))
+    }
+
+    #[inline]
+    pub fn sidecar_for(&self, container_name: &str) -> Option<&Arc<ContainerSidecar>> {
+        self.sidecars.get(&normalize_container_name(container_name))
+    }
+
+    /// Build a multi-container proxy with explicit virtual container list, optional verified `.header-blocks.{json,bin}`
+    /// sidecars, and optional per-container predictive readahead.
+    pub fn with_multi_container_options(
         origin: HttpOriginClient,
         cache: PersistentDiskLru,
         force_origin: bool,
         containers: Arc<Vec<IoStoreContainer>>,
-        cfg: ReadaheadConfig,
-    ) -> Arc<Self> {
+        readahead_cfg: Option<ReadaheadConfig>,
+        virtual_containers: &[String],
+        sidecar_dir: Option<&Path>,
+    ) -> io::Result<Arc<Self>> {
+        let virtual_set: HashSet<String> = virtual_containers
+            .iter()
+            .map(|s| normalize_container_name(s))
+            .filter(|s| !s.is_empty())
+            .collect();
+
+        let mut sidecars = HashMap::new();
+        for c in containers.iter() {
+            if let Some(sc) = ContainerSidecar::load_for_container(c, sidecar_dir)? {
+                sidecars.insert(normalize_container_name(&c.name), Arc::new(sc));
+            }
+        }
+
+        let Some(cfg) = readahead_cfg else {
+            let mut px = ProxyBackend::new(origin, cache, force_origin);
+            px.virtual_containers = virtual_set;
+            px.sidecars = sidecars;
+            return Ok(Arc::new(px));
+        };
+
         let layouts = containers
             .iter()
             .map(|c| {
-                (force_origin || c.ucas_size == 0).then(|| Arc::new(ContainerLayout::build(c)))
+                let is_virt = force_origin
+                    || c.ucas_size == 0
+                    || virtual_set.contains(&normalize_container_name(&c.name));
+                is_virt.then(|| Arc::new(ContainerLayout::build(c)))
             })
             .collect();
         let workers = cfg.workers.max(1);
         let mut state = ReadaheadState::new(cfg.clone());
-        // A previous session's learned run-length hazard (same game files, same odds) beats the prior.
         let hazard_path = cache.dir().join(HAZARD_FILENAME);
         if let Some(seed) = cfg.hazard_seed.as_deref() {
             state.seed_hazard(seed);
@@ -270,13 +324,10 @@ impl ProxyBackend {
             prefetch_max_range_bytes: 512 * 1024,
             gate: Mutex::new((0, 0)),
             gate_cv: Condvar::new(),
-            // Measured link 70.4 MB/s, one CDN connection 18.17 MB/s: a demand read that lands next to 3
-            // prefetch transfers still gets ~17.6 MB/s, and while it is on the wire only 2 more may start
-            // (3 flows x 18.17 fit the link), so speculation never meaningfully slows a foreground read.
             prefetch_parallel_idle: workers.min(3),
             prefetch_parallel_under_demand: 2,
         });
-        Arc::new_cyclic(|weak: &Weak<ProxyBackend>| {
+        Ok(Arc::new_cyclic(|weak: &Weak<ProxyBackend>| {
             for i in 0..workers {
                 let w = weak.clone();
                 let sh = shared.clone();
@@ -290,9 +341,32 @@ impl ProxyBackend {
                     });
             }
             let mut px = ProxyBackend::new(origin, cache, force_origin);
+            px.virtual_containers = virtual_set;
+            px.sidecars = sidecars;
             px.readahead = Some(shared);
             px
-        })
+        }))
+    }
+
+    /// Proxy with predictive readahead: `cfg.workers` background threads pull predicted blocks from the
+    /// origin into the persistent LRU while foreground reads wait on their own round trip.
+    pub fn with_readahead(
+        origin: HttpOriginClient,
+        cache: PersistentDiskLru,
+        force_origin: bool,
+        containers: Arc<Vec<IoStoreContainer>>,
+        cfg: ReadaheadConfig,
+    ) -> Arc<Self> {
+        Self::with_multi_container_options(
+            origin,
+            cache,
+            force_origin,
+            containers,
+            Some(cfg),
+            &[],
+            None,
+        )
+        .expect("with_readahead without sidecar errors")
     }
 
     pub fn flush_cache(&self) -> io::Result<()> {
@@ -437,6 +511,7 @@ impl ProxyBackend {
 
     fn run_prefetch_job(&self, sh: &ReadaheadShared, ci: usize, blocks: &[u32]) {
         let Some(container) = sh.containers.get(ci) else { return };
+        let sidecar = self.sidecar_for(&container.name);
         let mut mine: Vec<(u32, Arc<Flight>)> = Vec::with_capacity(blocks.len());
         {
             let mut infl = self.inflight.lock().unwrap();
@@ -446,7 +521,10 @@ impl ProxyBackend {
                 if (bi as usize) >= container.compression_blocks.len() || !st.claim(ci, bi) {
                     continue;
                 }
-                if infl.contains_key(&(ci, bi)) || cache.contains(&container.name, bi) {
+                if sidecar.is_some_and(|sc| sc.get_slot(bi as usize).is_some())
+                    || infl.contains_key(&(ci, bi))
+                    || cache.contains(&container.name, bi)
+                {
                     st.release(ci, bi);
                     continue;
                 }
@@ -526,9 +604,22 @@ impl ProxyBackend {
         }
 
         let mut out: Vec<Option<Arc<Vec<u8>>>> = vec![None; blocks.len()];
-        {
+        // 1. Verified in-RAM synthetic header sidecar fast-path (0 disk I/O, 0 origin fetches).
+        if let Some(sidecar) = self.sidecar_for(&container.name) {
+            for (i, &bi) in blocks.iter().enumerate() {
+                if let Some(slot) = sidecar.get_slot(bi) {
+                    server.sidecar_hits.fetch_add(1, Ordering::Relaxed);
+                    out[i] = Some(Arc::new(slot.to_vec()));
+                }
+            }
+        }
+        // 2. Persistent L2 disk + RAM LRU lookup for remaining blocks.
+        if out.iter().any(Option::is_none) {
             let mut cache = self.cache.lock().unwrap();
             for (i, &bi) in blocks.iter().enumerate() {
+                if out[i].is_some() {
+                    continue;
+                }
                 if let Some(b) = cache.get(&container.name, bi as u32) {
                     server.cache_hits.fetch_add(1, Ordering::Relaxed);
                     out[i] = Some(Arc::new(b));
@@ -589,6 +680,96 @@ impl ProxyBackend {
             .map(|o| o.ok_or_else(|| io::Error::new(io::ErrorKind::Other, "block unresolved")))
             .collect()
     }
+
+    /// Resolve and cache the exact byte size of a raw upstream file (e.g. `pakchunk0-Windows.pak`).
+    pub fn raw_file_size(&self, file_name: &str) -> io::Result<u64> {
+        let key = file_name.trim().to_ascii_lowercase();
+        if let Ok(g) = self.raw_file_sizes.lock() {
+            if let Some(&sz) = g.get(&key) {
+                return Ok(sz);
+            }
+        }
+        let sz = self.origin.head_file_size(file_name)?;
+        if let Ok(mut g) = self.raw_file_sizes.lock() {
+            g.insert(key, sz);
+        }
+        Ok(sz)
+    }
+
+    /// Serve an arbitrary byte range `[start, end]` of a raw Depot 2399831 file (e.g. `pakchunk0-Windows.pak`)
+    /// backed by 256 KiB pages in `PersistentDiskLru` + upstream `GET /file/<name>`.
+    pub fn resolve_raw_file_range(
+        &self,
+        file_name: &str,
+        start: u64,
+        end: u64,
+        total_size: u64,
+        counters: &ServerCounters,
+    ) -> io::Result<Vec<u8>> {
+        let len = (end - start + 1) as usize;
+        let cache_key = format!("file:{}", file_name.trim().to_ascii_lowercase());
+        let first_page = (start / RAW_FILE_PAGE_BYTES) as u32;
+        let last_page = (end / RAW_FILE_PAGE_BYTES) as u32;
+        let page_count = (last_page - first_page + 1) as usize;
+
+        let mut pages: Vec<Option<Vec<u8>>> = vec![None; page_count];
+        let mut missing_pages: Vec<u32> = Vec::new();
+        {
+            let mut cache = self.cache.lock().unwrap();
+            for p in first_page..=last_page {
+                if let Some(bytes) = cache.get(&cache_key, p) {
+                    counters.cache_hits.fetch_add(1, Ordering::Relaxed);
+                    pages[(p - first_page) as usize] = Some(bytes);
+                } else {
+                    missing_pages.push(p);
+                }
+            }
+        }
+
+        // Coalesce contiguous missing pages into minimal upstream range fetches.
+        let mut idx = 0usize;
+        while idx < missing_pages.len() {
+            let run_start = missing_pages[idx];
+            let mut run_end = run_start;
+            while idx + 1 < missing_pages.len()
+                && missing_pages[idx + 1] == run_end + 1
+                && ((run_end + 1 - run_start + 1) as u64) * RAW_FILE_PAGE_BYTES <= self.max_range_bytes
+            {
+                idx += 1;
+                run_end = missing_pages[idx];
+            }
+            let byte_start = run_start as u64 * RAW_FILE_PAGE_BYTES;
+            let byte_end = ((run_end as u64 + 1) * RAW_FILE_PAGE_BYTES - 1).min(total_size - 1);
+            let fetched = self.origin.fetch_file_range(file_name, byte_start, byte_end)?;
+            self.counters.demand_origin_requests.fetch_add(1, Ordering::Relaxed);
+            self.counters
+                .demand_origin_bytes
+                .fetch_add(fetched.len() as u64, Ordering::Relaxed);
+            counters.origin_fetches.fetch_add(1, Ordering::Relaxed);
+            counters
+                .origin_bytes_fetched
+                .fetch_add(fetched.len() as u64, Ordering::Relaxed);
+
+            let mut cache = self.cache.lock().unwrap();
+            for p in run_start..=run_end {
+                let p_off = (p as u64 * RAW_FILE_PAGE_BYTES - byte_start) as usize;
+                let p_end = (p_off + RAW_FILE_PAGE_BYTES as usize).min(fetched.len());
+                let slice = fetched[p_off..p_end].to_vec();
+                let _ = cache.insert(&cache_key, p, &slice);
+                pages[(p - first_page) as usize] = Some(slice);
+            }
+            idx += 1;
+        }
+
+        let mut out = vec![0u8; len];
+        for (i, maybe_page) in pages.into_iter().enumerate() {
+            let p_idx = first_page as u64 + i as u64;
+            let p_bytes = maybe_page
+                .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "raw file page unresolved"))?;
+            copy_block_overlap(&mut out, start, end, p_idx * RAW_FILE_PAGE_BYTES, &p_bytes);
+        }
+        Ok(out)
+    }
 }
 
 impl Drop for ProxyBackend {
@@ -621,14 +802,41 @@ pub struct ServerCounters {
     pub raw_bytes_read: AtomicU64,
     pub wire_bytes_sent: AtomicU64,
     pub cache_hits: AtomicU64,
+    pub sidecar_hits: AtomicU64,
     pub origin_fetches: AtomicU64,
     pub origin_bytes_fetched: AtomicU64,
     pub hot_ranges: Mutex<HashMap<(u64, u32), u32>>,
+    pub by_container: Mutex<HashMap<String, (u64, u64)>>,
 }
 
 const MAX_TRACKED_HOT_RANGES: usize = 16_384;
 
 impl ServerCounters {
+    pub fn record_container_serve(&self, name: &str, bytes: u64) {
+        if let Ok(mut map) = self.by_container.lock() {
+            let entry = map.entry(name.to_string()).or_insert((0, 0));
+            entry.0 = entry.0.saturating_add(1);
+            entry.1 = entry.1.saturating_add(bytes);
+        }
+    }
+
+    pub fn snapshot_by_container(&self) -> serde_json::Value {
+        let Ok(map) = self.by_container.lock() else {
+            return serde_json::json!({});
+        };
+        let mut obj = serde_json::Map::new();
+        let mut keys: Vec<&String> = map.keys().collect();
+        keys.sort();
+        for k in keys {
+            let (reqs, bytes) = map[k];
+            obj.insert(
+                k.clone(),
+                serde_json::json!({ "requests": reqs, "bytes": bytes }),
+            );
+        }
+        serde_json::Value::Object(obj)
+    }
+
     pub fn record_ucas_range(&self, start: u64, len: usize) {
         if let Ok(mut map) = self.hot_ranges.lock() {
             let key = (start, len.min(u32::MAX as usize) as u32);
@@ -729,6 +937,16 @@ impl LiveIoStoreServer {
         let effective_origin = health
             .origin_url
             .or_else(|| proxy.as_ref().map(|p| p.origin.origin_url().to_string()));
+        let container_names: Vec<String> = containers.iter().map(|c| c.name.clone()).collect();
+        let virtual_container_names: Vec<String> = containers
+            .iter()
+            .filter(|c| {
+                proxy
+                    .as_ref()
+                    .is_some_and(|p| p.is_container_virtual(c))
+            })
+            .map(|c| c.name.clone())
+            .collect();
         let health_json = Arc::new(
             serde_json::json!({
                 "ok": true,
@@ -737,6 +955,8 @@ impl LiveIoStoreServer {
                 "listen_addr": addr.to_string(),
                 "origin_url": effective_origin,
                 "containers": containers.len(),
+                "container_names": container_names,
+                "virtual_containers": virtual_container_names,
                 "watch_pid": health.watch_pid,
             })
             .to_string()
@@ -746,6 +966,7 @@ impl LiveIoStoreServer {
         let mut name_map = HashMap::new();
         for (i, c) in containers.iter().enumerate() {
             name_map.insert(c.name.clone(), i);
+            name_map.insert(normalize_container_name(&c.name), i);
         }
         let name_map = Arc::new(name_map);
         let counters = Arc::new(ServerCounters::default());
@@ -845,6 +1066,14 @@ fn parse_hex_bytes<const N: usize>(hex: &str) -> Option<[u8; N]> {
     Some(out)
 }
 
+fn resolve_container_index(c_str: &str, name_map: &HashMap<String, usize>) -> Option<usize> {
+    c_str
+        .parse::<usize>()
+        .ok()
+        .or_else(|| name_map.get(c_str).copied())
+        .or_else(|| name_map.get(&normalize_container_name(c_str)).copied())
+}
+
 fn read_block_resolved(
     container: &IoStoreContainer,
     ci: usize,
@@ -855,7 +1084,7 @@ fn read_block_resolved(
 ) -> io::Result<Vec<u8>> {
     let use_proxy = proxy
         .as_ref()
-        .is_some_and(|p| p.force_origin || container.ucas_size == 0);
+        .is_some_and(|p| p.is_container_virtual(container));
     if use_proxy {
         let px = proxy.as_ref().unwrap();
         let comp_len = container.compression_blocks[bi].compressed_size as usize;
@@ -884,7 +1113,7 @@ fn read_ucas_range_resolved(
     let len = (end - start + 1) as usize;
     let use_proxy = proxy
         .as_ref()
-        .is_some_and(|p| p.force_origin || container.ucas_size == 0);
+        .is_some_and(|p| p.is_container_virtual(container));
 
     if !use_proxy {
         let f = open_files
@@ -992,6 +1221,33 @@ fn handle_connection(
             continue;
         }
 
+        if method == "GET" && path == "/containers" {
+            let list: Vec<serde_json::Value> = containers
+                .iter()
+                .enumerate()
+                .map(|(i, c)| {
+                    let virt = proxy.as_ref().is_some_and(|p| p.is_container_virtual(c));
+                    let sc = proxy.as_ref().and_then(|p| p.sidecar_for(&c.name));
+                    serde_json::json!({
+                        "index": i,
+                        "name": c.name,
+                        "entries": c.chunk_ids.len(),
+                        "blocks": c.compression_blocks.len(),
+                        "utoc_size": c.utoc_size,
+                        "ucas_size": c.ucas_size,
+                        "virtual_ucas_size": c.virtual_ucas_size,
+                        "effective_ucas_size": c.effective_ucas_size(),
+                        "virtualized": virt,
+                        "sidecar_blocks": sc.map(|s| s.block_count()).unwrap_or(0),
+                        "sidecar_bytes": sc.map(|s| s.total_bytes()).unwrap_or(0),
+                    })
+                })
+                .collect();
+            let body = serde_json::json!({ "containers": list }).to_string();
+            write_response(&mut writer, "200 OK", "application/json", "identity", body.as_bytes())?;
+            continue;
+        }
+
         if method == "GET" && path == "/stats" {
             let (unique_ranges, top_hot_ranges) = counters.snapshot_top_hot_ranges(8);
             let body = serde_json::json!({
@@ -1000,10 +1256,12 @@ fn handle_connection(
                 "raw_bytes_read": counters.raw_bytes_read.load(Ordering::Relaxed),
                 "wire_bytes_sent": counters.wire_bytes_sent.load(Ordering::Relaxed),
                 "cache_hits": counters.cache_hits.load(Ordering::Relaxed),
+                "sidecar_hits": counters.sidecar_hits.load(Ordering::Relaxed),
                 "origin_fetches": counters.origin_fetches.load(Ordering::Relaxed),
                 "origin_bytes_fetched": counters.origin_bytes_fetched.load(Ordering::Relaxed),
                 "unique_ranges": unique_ranges,
                 "top_hot_ranges": top_hot_ranges,
+                "by_container": counters.snapshot_by_container(),
                 "cache": proxy.as_ref().and_then(|p| p.cache_metrics()),
                 "prefetch": proxy.as_ref().map(|p| p.readahead_stats()),
             })
@@ -1012,14 +1270,70 @@ fn handle_connection(
             continue;
         }
 
+        // HEAD /ucas/<container_idx|name> or HEAD /file/<name> -> instant 0-byte size probe
+        if method == "HEAD" && (path.starts_with("/ucas/") || path.starts_with("/file/")) {
+            let is_file = path.starts_with("/file/");
+            let key = &path[if is_file { "/file/".len() } else { "/ucas/".len() }..];
+            if !is_file {
+                if let Some(ci) = resolve_container_index(key, &name_map) {
+                    if let Some(container) = containers.get(ci) {
+                        let hdr = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n\r\n",
+                            container.effective_ucas_size()
+                        );
+                        writer.write_all(hdr.as_bytes())?;
+                        writer.flush()?;
+                        continue;
+                    }
+                }
+            }
+            if let Some(ref px) = proxy {
+                if let Ok(sz) = px.raw_file_size(key) {
+                    let hdr = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {sz}\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n\r\n"
+                    );
+                    writer.write_all(hdr.as_bytes())?;
+                    writer.flush()?;
+                    continue;
+                }
+            }
+            let hdr = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n";
+            writer.write_all(hdr.as_bytes())?;
+            writer.flush()?;
+            continue;
+        }
+
+        // GET /file/<raw_file_name> with Range: bytes=start-end (e.g. pakchunk0-Windows.pak)
+        if method == "GET" && path.starts_with("/file/") {
+            let f_name = &path["/file/".len()..];
+            if let (Some(px), Some((start, end))) = (&proxy, range_header) {
+                if let Ok(total_size) = px.raw_file_size(f_name) {
+                    if end >= start && end < total_size {
+                        let raw = px.resolve_raw_file_range(f_name, start, end, total_size, &counters)?;
+                        let len = raw.len();
+                        counters.blocks_served.fetch_add(1, Ordering::Relaxed);
+                        counters.raw_bytes_read.fetch_add(len as u64, Ordering::Relaxed);
+                        counters.wire_bytes_sent.fetch_add(len as u64, Ordering::Relaxed);
+                        counters.record_container_serve(f_name, len as u64);
+                        let hdr = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {start}-{end}/{total_size}\r\nContent-Length: {len}\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n\r\n"
+                        );
+                        writer.write_all(hdr.as_bytes())?;
+                        writer.write_all(&raw)?;
+                        writer.flush()?;
+                        continue;
+                    }
+                }
+            }
+            write_response(&mut writer, "416 Range Not Satisfiable", "text/plain", "identity", b"bad raw file range")?;
+            continue;
+        }
+
         // GET /block/<container_idx|name>/<block_idx>
         if method == "GET" && path.starts_with("/block/") {
             let rest = &path["/block/".len()..];
             if let Some((c_str, b_str)) = rest.split_once('/') {
-                let c_idx = c_str
-                    .parse::<usize>()
-                    .ok()
-                    .or_else(|| name_map.get(c_str).copied());
+                let c_idx = resolve_container_index(c_str, &name_map);
                 let b_idx = b_str.parse::<usize>().ok();
                 if let (Some(ci), Some(bi)) = (c_idx, b_idx) {
                     if let Some(container) = containers.get(ci) {
@@ -1034,6 +1348,7 @@ fn handle_connection(
                             )?;
                             counters.blocks_served.fetch_add(1, Ordering::Relaxed);
                             counters.raw_bytes_read.fetch_add(raw.len() as u64, Ordering::Relaxed);
+                            counters.record_container_serve(&container.name, raw.len() as u64);
 
                             let (encoding, payload) = maybe_compress(&raw, blk.compression_method_index, wire_compression)?;
                             counters.wire_bytes_sent.fetch_add(payload.len() as u64, Ordering::Relaxed);
@@ -1050,10 +1365,7 @@ fn handle_connection(
         // GET /ucas/<container_idx|name> with Range: bytes=start-end (matches UE5 FOnDemandHttpIoDispatcher!)
         if method == "GET" && path.starts_with("/ucas/") {
             let c_str = &path["/ucas/".len()..];
-            let c_idx = c_str
-                .parse::<usize>()
-                .ok()
-                .or_else(|| name_map.get(c_str).copied());
+            let c_idx = resolve_container_index(c_str, &name_map);
             if let (Some(ci), Some((start, end))) = (c_idx, range_header) {
                 if let Some(container) = containers.get(ci) {
                     let eff_size = container.effective_ucas_size();
@@ -1072,14 +1384,36 @@ fn handle_connection(
                         counters.raw_bytes_read.fetch_add(len as u64, Ordering::Relaxed);
                         counters.wire_bytes_sent.fetch_add(len as u64, Ordering::Relaxed);
                         counters.record_ucas_range(start, len);
+                        counters.record_container_serve(&container.name, len as u64);
                         let hdr = format!(
-                            "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
+                            "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n\r\n",
                             start, end, eff_size, len
                         );
                         writer.write_all(hdr.as_bytes())?;
                         writer.write_all(&raw)?;
                         writer.flush()?;
                         continue;
+                    }
+                }
+            } else if c_idx.is_none() {
+                // Uniform /ucas/<raw_file> fallback (e.g. /ucas/pakchunk0-Windows.pak)
+                if let (Some(px), Some((start, end))) = (&proxy, range_header) {
+                    if let Ok(total_size) = px.raw_file_size(c_str) {
+                        if end >= start && end < total_size {
+                            let raw = px.resolve_raw_file_range(c_str, start, end, total_size, &counters)?;
+                            let len = raw.len();
+                            counters.blocks_served.fetch_add(1, Ordering::Relaxed);
+                            counters.raw_bytes_read.fetch_add(len as u64, Ordering::Relaxed);
+                            counters.wire_bytes_sent.fetch_add(len as u64, Ordering::Relaxed);
+                            counters.record_container_serve(c_str, len as u64);
+                            let hdr = format!(
+                                "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {start}-{end}/{total_size}\r\nContent-Length: {len}\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n\r\n"
+                            );
+                            writer.write_all(hdr.as_bytes())?;
+                            writer.write_all(&raw)?;
+                            writer.flush()?;
+                            continue;
+                        }
                     }
                 }
             }
@@ -1092,10 +1426,7 @@ fn handle_connection(
             let is_ias = path.starts_with("/ias/");
             let rest = &path[if is_ias { "/ias/".len() } else { "/chunk/".len() }..];
             if let Some((c_str, raw_key)) = rest.split_once('/') {
-                let c_idx = c_str
-                    .parse::<usize>()
-                    .ok()
-                    .or_else(|| name_map.get(c_str).copied());
+                let c_idx = resolve_container_index(c_str, &name_map);
                 let key = raw_key.strip_suffix(".iochunk").unwrap_or(raw_key);
                 if let Some(ci) = c_idx {
                     if let Some(container) = containers.get(ci) {
@@ -1401,5 +1732,366 @@ mod tests {
         assert_eq!(top[0]["n"], 4);
         assert_eq!(top[1]["off"], "0x4c680000");
         assert_eq!(top[1]["n"], 2);
+    }
+
+    fn make_test_container(
+        dir: &Path,
+        name: &str,
+        blocks: Vec<crate::utoc::CompressionBlockEntry>,
+        local_ucas: Option<&[u8]>,
+    ) -> IoStoreContainer {
+        let ucas_path = dir.join(format!("{name}.ucas"));
+        let ucas_size = if let Some(data) = local_ucas {
+            std::fs::write(&ucas_path, data).unwrap();
+            data.len() as u64
+        } else {
+            0
+        };
+        let max_end = blocks
+            .iter()
+            .map(|b| b.offset + b.compressed_size as u64)
+            .max()
+            .unwrap_or(0);
+        IoStoreContainer {
+            name: name.to_string(),
+            utoc_path: dir.join(format!("{name}.utoc")),
+            ucas_path,
+            utoc_size: 144,
+            ucas_size,
+            virtual_ucas_size: (max_end + 15) & !15,
+            header: crate::utoc::TocHeader {
+                version: 8,
+                header_size: 144,
+                entry_count: 1,
+                compressed_block_entry_count: blocks.len() as u32,
+                compressed_block_entry_size: 12,
+                compression_method_name_count: 0,
+                compression_method_name_length: 0,
+                compression_block_size: 65536,
+                directory_index_size: 0,
+                partition_count: 1,
+                container_id: 1,
+                container_flags: 0,
+                chunk_perfect_hash_seeds_count: 0,
+                partition_size: 0,
+                chunks_without_perfect_hash_count: 0,
+            },
+            chunk_ids: Vec::new(),
+            offset_lengths: Vec::new(),
+            compression_blocks: blocks,
+            compression_methods: Vec::new(),
+            mount_point: String::new(),
+            files: Vec::new(),
+            chunk_metas: Vec::new(),
+        }
+    }
+
+    fn http_raw_exchange(addr: SocketAddr, req: &str) -> (u16, String, Vec<u8>) {
+        let mut stream = TcpStream::connect(addr).unwrap();
+        stream.write_all(req.as_bytes()).unwrap();
+        stream.flush().unwrap();
+        let mut reader = BufReader::new(stream);
+        let mut status_line = String::new();
+        reader.read_line(&mut status_line).unwrap();
+        let status = status_line
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse::<u16>()
+            .unwrap();
+        let mut headers = String::new();
+        let mut content_len = 0usize;
+        let is_head = req.starts_with("HEAD ");
+        loop {
+            let mut line = String::new();
+            let n = reader.read_line(&mut line).unwrap();
+            if n == 0 || line == "\r\n" || line == "\n" {
+                break;
+            }
+            if let Some((k, v)) = line.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("content-length") {
+                    content_len = v.trim().parse().unwrap_or(0);
+                }
+            }
+            headers.push_str(&line);
+        }
+        let mut body = Vec::new();
+        if !is_head && content_len > 0 {
+            body.resize(content_len, 0);
+            reader.read_exact(&mut body).unwrap();
+        }
+        (status, headers, body)
+    }
+
+    #[test]
+    fn multi_container_proxy_serves_sidecar_origin_local_and_raw_pak_with_head_probes() {
+        let dir = std::env::temp_dir().join(format!("asa_multicontainer_srv_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let paks_dir = dir.join("paks");
+        let sidecar_dir = dir.join("sidecars");
+        let cache_dir = dir.join("cache");
+        std::fs::create_dir_all(&paks_dir).unwrap();
+        std::fs::create_dir_all(&sidecar_dir).unwrap();
+
+        let p0_blk0 = vec![0x11u8; 64];
+        let p0_hdr_blk1 = vec![0x99u8; 20]; // synthetic FIoContainerHeader in sidecar!
+        let p99_blk0 = vec![0x22u8; 48];
+        let global_disk = vec![0x77u8; 64];
+        let raw_pak_bytes: Vec<u8> = (0..1024usize).map(|i| ((i * 31 + 7) & 0xff) as u8).collect();
+
+        // Start a minimal fake origin serving /ucas/pakchunk0-Windows, /ucas/pakchunk99-Windows, /file/pakchunk0-Windows.pak
+        let origin_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin_addr = origin_listener.local_addr().unwrap();
+        let origin_stop = Arc::new(AtomicBool::new(false));
+        let origin_hits = Arc::new(AtomicU64::new(0));
+        let origin_stop_bg = origin_stop.clone();
+        let origin_hits_bg = origin_hits.clone();
+        let p0_b0_bg = p0_blk0.clone();
+        let p99_b0_bg = p99_blk0.clone();
+        let pak_bg = raw_pak_bytes.clone();
+
+        let origin_thread = thread::spawn(move || {
+            while !origin_stop_bg.load(Ordering::Acquire) {
+                let Ok((mut s, _)) = origin_listener.accept() else { break };
+                if origin_stop_bg.load(Ordering::Acquire) {
+                    break;
+                }
+                let mut r = BufReader::new(s.try_clone().unwrap());
+                loop {
+                    let mut req_line = String::new();
+                    if r.read_line(&mut req_line).unwrap_or(0) == 0 {
+                        break;
+                    }
+                    let mut parts = req_line.split_whitespace();
+                    let method = parts.next().unwrap_or("").to_string();
+                    let path = parts.next().unwrap_or("").to_string();
+                    let mut range: Option<(usize, usize)> = None;
+                    loop {
+                        let mut h = String::new();
+                        let n = r.read_line(&mut h).unwrap_or(0);
+                        if n == 0 || h == "\r\n" || h == "\n" {
+                            break;
+                        }
+                        if let Some((k, v)) = h.split_once(':') {
+                            if k.trim().eq_ignore_ascii_case("range") {
+                                if let Some(spec) = v.trim().strip_prefix("bytes=") {
+                                    if let Some((a, b)) = spec.split_once('-') {
+                                        range = Some((a.parse().unwrap(), b.parse().unwrap()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if method == "HEAD" && path == "/file/pakchunk0-Windows.pak" {
+                        let resp = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nConnection: keep-alive\r\n\r\n",
+                            pak_bg.len()
+                        );
+                        let _ = s.write_all(resp.as_bytes());
+                        let _ = s.flush();
+                        continue;
+                    }
+                    origin_hits_bg.fetch_add(1, Ordering::Relaxed);
+                    let src: &[u8] = if path == "/ucas/pakchunk0-Windows" {
+                        &p0_b0_bg
+                    } else if path == "/ucas/pakchunk99-Windows" {
+                        &p99_b0_bg
+                    } else if path == "/file/pakchunk0-Windows.pak" {
+                        &pak_bg
+                    } else {
+                        let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n");
+                        let _ = s.flush();
+                        continue;
+                    };
+                    let (st, en) = range.unwrap_or((0, src.len() - 1));
+                    let slice = &src[st..=en];
+                    let hdr = format!(
+                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {st}-{en}/{}\r\nConnection: keep-alive\r\n\r\n",
+                        slice.len(),
+                        src.len()
+                    );
+                    let _ = s.write_all(hdr.as_bytes());
+                    let _ = s.write_all(slice);
+                    let _ = s.flush();
+                }
+            }
+        });
+
+        // Write verified sidecar for pakchunk0-Windows block 1 (synthetic FIoContainerHeader)
+        let hdr_sha = crate::sidecar::sha256_hex(&p0_hdr_blk1);
+        std::fs::write(sidecar_dir.join("pakchunk0-Windows.header-blocks.bin"), &p0_hdr_blk1).unwrap();
+        std::fs::write(
+            sidecar_dir.join("pakchunk0-Windows.header-blocks.json"),
+            serde_json::json!({
+                "version": 1,
+                "container": "pakchunk0-Windows",
+                "blockCount": 1,
+                "entries": [{
+                    "blockIdx": 1,
+                    "offset": 64,
+                    "compressedSize": 20,
+                    "binOffset": 0,
+                    "sha256": hdr_sha,
+                }]
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        let c_p0 = make_test_container(
+            &paks_dir,
+            "pakchunk0-Windows",
+            vec![
+                crate::utoc::CompressionBlockEntry {
+                    offset: 0,
+                    compressed_size: 64,
+                    uncompressed_size: 64,
+                    compression_method_index: 1,
+                },
+                crate::utoc::CompressionBlockEntry {
+                    offset: 64,
+                    compressed_size: 20,
+                    uncompressed_size: 20,
+                    compression_method_index: 0,
+                },
+            ],
+            Some(&vec![0xEEu8; 96]), // present on disk, but explicitly marked virtual -> MUST NOT read 0xEE!
+        );
+        let c_p99 = make_test_container(
+            &paks_dir,
+            "pakchunk99-Windows",
+            vec![crate::utoc::CompressionBlockEntry {
+                offset: 0,
+                compressed_size: 48,
+                uncompressed_size: 48,
+                compression_method_index: 1,
+            }],
+            None,
+        );
+        let c_global = make_test_container(
+            &paks_dir,
+            "global",
+            vec![crate::utoc::CompressionBlockEntry {
+                offset: 0,
+                compressed_size: 64,
+                uncompressed_size: 64,
+                compression_method_index: 0,
+            }],
+            Some(&global_disk),
+        );
+
+        let containers = Arc::new(vec![c_p0, c_p99, c_global]);
+        let lru = PersistentDiskLru::open(&cache_dir, 4 * 1024 * 1024, 1024 * 1024).unwrap();
+        let origin_client = HttpOriginClient::new(&format!("http://{origin_addr}")).unwrap();
+        let proxy = ProxyBackend::with_multi_container_options(
+            origin_client,
+            lru,
+            false,
+            containers.clone(),
+            None,
+            &["pakchunk0-Windows.ucas".to_string()],
+            Some(&sidecar_dir),
+        )
+        .unwrap();
+        let srv = LiveIoStoreServer::start_with_proxy(
+            containers,
+            "127.0.0.1:0",
+            WireCompression::Passthrough,
+            0,
+            Some(proxy),
+        )
+        .unwrap();
+
+        // 1. HEAD probe on pakchunk0-Windows.ucas (case-insensitive + .ucas suffix!)
+        let (st, hdrs, _) = http_raw_exchange(
+            srv.addr,
+            "HEAD /ucas/PAKCHUNK0-WINDOWS.UCAS HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 200);
+        assert!(hdrs.to_ascii_lowercase().contains("content-length: 96"), "{hdrs}");
+
+        // 2. Sidecar block 1 of pakchunk0-Windows -> served from verified RAM with 0 origin hits!
+        let (st, _, body) = http_raw_exchange(
+            srv.addr,
+            "GET /ucas/pakchunk0-Windows HTTP/1.1\r\nHost: localhost\r\nRange: bytes=64-95\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 206);
+        assert_eq!(&body[..20], &p0_hdr_blk1[..]);
+        assert!(body[20..].iter().all(|&b| b == 0));
+        assert_eq!(origin_hits.load(Ordering::Relaxed), 0);
+        assert_eq!(srv.counters.sidecar_hits.load(Ordering::Relaxed), 1);
+
+        // 3. Data block 0 of pakchunk0-Windows -> fetched from origin (NOT local 0xEE disk bytes!)
+        let (st, _, body) = http_raw_exchange(
+            srv.addr,
+            "GET /ucas/pakchunk0-Windows HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-63\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 206);
+        assert_eq!(body, p0_blk0);
+        assert_eq!(origin_hits.load(Ordering::Relaxed), 1);
+
+        // 4. Container pakchunk99-Windows -> fetched from origin
+        let (st, _, body) = http_raw_exchange(
+            srv.addr,
+            "GET /ucas/pakchunk99-Windows HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-47\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 206);
+        assert_eq!(body, p99_blk0);
+        assert_eq!(origin_hits.load(Ordering::Relaxed), 2);
+
+        // 5. Local `global` container (not in virtual_containers, has disk .ucas) -> served from disk (0 origin hits!)
+        let (st, _, body) = http_raw_exchange(
+            srv.addr,
+            "GET /ucas/global HTTP/1.1\r\nHost: localhost\r\nRange: bytes=0-63\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 206);
+        assert_eq!(body, global_disk);
+        assert_eq!(origin_hits.load(Ordering::Relaxed), 2);
+
+        // 6. Raw file pakchunk0-Windows.pak via HEAD + GET /file/ (and warm L2 cache hit on 2nd read!)
+        let (st, hdrs, _) = http_raw_exchange(
+            srv.addr,
+            "HEAD /file/pakchunk0-Windows.pak HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 200);
+        assert!(hdrs.to_ascii_lowercase().contains("content-length: 1024"), "{hdrs}");
+
+        let (st, _, pak_slice1) = http_raw_exchange(
+            srv.addr,
+            "GET /file/pakchunk0-Windows.pak HTTP/1.1\r\nHost: localhost\r\nRange: bytes=100-299\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 206);
+        assert_eq!(pak_slice1, raw_pak_bytes[100..=299]);
+        assert_eq!(origin_hits.load(Ordering::Relaxed), 3);
+
+        // Second read from same cached 256 KiB page -> 0 extra origin hits!
+        let (st, _, pak_slice2) = http_raw_exchange(
+            srv.addr,
+            "GET /ucas/pakchunk0-Windows.pak HTTP/1.1\r\nHost: localhost\r\nRange: bytes=500-699\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 206);
+        assert_eq!(pak_slice2, raw_pak_bytes[500..=699]);
+        assert_eq!(origin_hits.load(Ordering::Relaxed), 3);
+
+        // 7. GET /containers catalog
+        let (st, _, cat_body) = http_raw_exchange(
+            srv.addr,
+            "GET /containers HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        );
+        assert_eq!(st, 200);
+        let cat_json: serde_json::Value = serde_json::from_slice(&cat_body).unwrap();
+        let arr = cat_json["containers"].as_array().unwrap();
+        assert_eq!(arr.len(), 3);
+        assert_eq!(arr[0]["name"], "pakchunk0-Windows");
+        assert_eq!(arr[0]["virtualized"], true);
+        assert_eq!(arr[0]["sidecar_blocks"], 1);
+        assert_eq!(arr[2]["name"], "global");
+        assert_eq!(arr[2]["virtualized"], false);
+
+        srv.shutdown();
+        origin_stop.store(true, Ordering::Release);
+        let _ = TcpStream::connect(origin_addr);
+        let _ = origin_thread.join();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

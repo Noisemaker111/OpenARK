@@ -7,6 +7,7 @@ pub mod prefetch;
 pub mod readahead;
 pub mod readahead_bench;
 pub mod server;
+pub mod sidecar;
 pub mod utoc;
 
 /// Real slim-install `.utoc` (no `.ucas` on disk) and a real session's LRU index, used by the

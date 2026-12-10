@@ -56,6 +56,38 @@ impl KeepAliveConn {
         Ok(Self { writer, reader })
     }
 
+    fn head_content_length(&mut self, req_bytes: &[u8]) -> io::Result<(u16, Option<u64>)> {
+        self.writer.write_all(req_bytes)?;
+        self.writer.flush()?;
+
+        let mut status_line = String::new();
+        let n = self.reader.read_line(&mut status_line)?;
+        if n == 0 {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "origin closed connection"));
+        }
+        let status_code = status_line
+            .split_whitespace()
+            .nth(1)
+            .and_then(|s| s.parse::<u16>().ok())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, format!("bad status: {status_line}")))?;
+
+        let mut content_len: Option<u64> = None;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let hn = self.reader.read_line(&mut line)?;
+            if hn == 0 || line == "\r\n" || line == "\n" {
+                break;
+            }
+            if let Some((k, v)) = line.split_once(':') {
+                if k.trim().eq_ignore_ascii_case("content-length") {
+                    content_len = v.trim().parse::<u64>().ok();
+                }
+            }
+        }
+        Ok((status_code, content_len))
+    }
+
     fn request(&mut self, req_bytes: &[u8]) -> io::Result<(u16, Vec<u8>)> {
         self.writer.write_all(req_bytes)?;
         self.writer.flush()?;
@@ -181,6 +213,79 @@ impl HttpOriginClient {
             }
         }
         Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "origin request failed")))
+    }
+
+    fn exec_head_with_retry(&self, req: &str) -> io::Result<(u16, Option<u64>)> {
+        let mut last_err = None;
+        for attempt in 0..2 {
+            let mut conn = if attempt == 0 {
+                self.checkout()?
+            } else {
+                KeepAliveConn::connect(&self.endpoint.host_port)?
+            };
+            match conn.head_content_length(req.as_bytes()) {
+                Ok(res) => {
+                    self.checkin(conn);
+                    return Ok(res);
+                }
+                Err(e) => {
+                    last_err = Some(e);
+                }
+            }
+        }
+        Err(last_err.unwrap_or_else(|| io::Error::new(io::ErrorKind::Other, "origin HEAD failed")))
+    }
+
+    /// Probe exact size of a raw Depot 2399831 file (e.g. `pakchunk0-Windows.pak`) via `HEAD /file/<name>`.
+    pub fn head_file_size(&self, file_name: &str) -> io::Result<u64> {
+        let req = format!(
+            "HEAD /file/{file_name} HTTP/1.1\r\nHost: {}\r\nConnection: keep-alive\r\n\r\n",
+            self.endpoint.host_header
+        );
+        let (status, len) = self.exec_head_with_retry(&req)?;
+        if status != 200 {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("origin HEAD /file/{file_name} returned HTTP {status}"),
+            ));
+        }
+        len.ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("origin HEAD /file/{file_name} missing Content-Length"),
+            )
+        })
+    }
+
+    /// Fetch an exact inclusive byte range `[start, end]` from `GET /file/<file_name>`.
+    pub fn fetch_file_range(
+        &self,
+        file_name: &str,
+        start: u64,
+        end: u64,
+    ) -> io::Result<Vec<u8>> {
+        let req = format!(
+            "GET /file/{file_name} HTTP/1.1\r\nHost: {}\r\nRange: bytes={start}-{end}\r\nConnection: keep-alive\r\n\r\n",
+            self.endpoint.host_header
+        );
+        let (status, body) = self.exec_with_retry(&req)?;
+        if status != 206 && status != 200 {
+            return Err(io::Error::new(
+                io::ErrorKind::Other,
+                format!(
+                    "origin HTTP {status} for /file/{file_name} bytes={start}-{end}: {}",
+                    String::from_utf8_lossy(&body)
+                ),
+            ));
+        }
+        let expected = (end - start + 1) as usize;
+        if body.len() != expected {
+            return Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                format!("origin returned {} bytes, expected {expected}", body.len()),
+            ));
+        }
+        Ok(body)
     }
 
     /// Fetch an exact inclusive byte range `[start, end]` from `GET /ucas/<container_name>`.

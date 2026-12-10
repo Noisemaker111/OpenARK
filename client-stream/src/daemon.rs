@@ -30,6 +30,10 @@ pub struct HealthStatus {
     #[serde(default)]
     pub containers: Option<usize>,
     #[serde(default)]
+    pub container_names: Option<Vec<String>>,
+    #[serde(default)]
+    pub virtual_containers: Option<Vec<String>>,
+    #[serde(default)]
     pub watch_pid: Option<u32>,
 }
 
@@ -526,17 +530,20 @@ pub fn run_daemon(cfg: &ResolvedDaemonConfig, exe_dir: &Path) -> io::Result<Daem
     )?;
     let restored = lru.metrics.restored_from_disk;
     let origin_client = HttpOriginClient::new(&cfg.origin_url)?;
-    let proxy = if cfg.readahead {
-        ProxyBackend::with_readahead(
-            origin_client,
-            lru,
-            cfg.force_origin,
-            containers.clone(),
-            ReadaheadConfig::default(),
-        )
-    } else {
-        Arc::new(ProxyBackend::new(origin_client, lru, cfg.force_origin))
-    };
+    let proxy = ProxyBackend::with_multi_container_options(
+        origin_client,
+        lru,
+        cfg.force_origin,
+        containers.clone(),
+        cfg.readahead.then(ReadaheadConfig::default),
+        &cfg.virtual_containers,
+        cfg.sidecar_dir.as_deref(),
+    )?;
+    let sidecar_count = proxy.sidecars.len();
+    let virtual_count = containers
+        .iter()
+        .filter(|c| proxy.is_container_virtual(c))
+        .count();
 
     let bind_str = cfg.listen_addr.to_string();
     let health_meta = HealthMetadata {
@@ -583,10 +590,12 @@ pub fn run_daemon(cfg: &ResolvedDaemonConfig, exe_dir: &Path) -> io::Result<Daem
 
     let bound_addr = srv.addr;
     println!(
-        "Live UE 5.8.3 IoStore CDN-Proxy listening on http://{} -> origin {} ({} containers, cap={} MiB, ram={} MiB, restored={} blocks, readahead={}, watch_pid={:?})",
+        "Live UE 5.8.3 IoStore CDN-Proxy listening on http://{} -> origin {} ({} containers, {} virtual, {} sidecars, cap={} MiB, ram={} MiB, restored={} blocks, readahead={}, watch_pid={:?})",
         bound_addr,
         cfg.origin_url,
         containers.len(),
+        virtual_count,
+        sidecar_count,
         cfg.cache_mb,
         cfg.ram_mb,
         restored,
