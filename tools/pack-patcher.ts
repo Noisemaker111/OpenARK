@@ -1,7 +1,7 @@
-// pack-patcher.ts — Standalone bundler & E2E isolated-Steam prover for `ark-patcher` (`dist/ark-patcher/`).
-// Bundles release `ark-patcher.exe` + real built ASA/ASE loader/payload/stream artifacts + `SHA256SUMS.txt` (zero copyrighted game files).
+// pack-patcher.ts — Standalone bundler, release ZIP packager (`dist/ark-patcher-win64.zip`), & E2E isolated-Steam prover for `ark-patcher`.
+// Bundles release `ark-patcher.exe` + real built ASA/ASE loader/payload/stream artifacts + `SHA256SUMS.txt` + plain-English `README.txt` (zero copyrighted game files).
 // Usage:
-//   bun tools/pack-patcher.ts [--out dist/ark-patcher] [--dry-run] [--skip-build] [--skip-prove] [--json]
+//   bun tools/pack-patcher.ts [--out dist/ark-patcher] [--zip] [--zip-out dist/ark-patcher-win64.zip] [--dry-run] [--skip-build] [--skip-prove] [--json]
 
 import { createHash } from "node:crypto";
 import {
@@ -17,6 +17,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
+import { deflateRawSync } from "node:zlib";
 import { exec, Failure, main, step, verify } from "../lib/run";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -24,6 +25,7 @@ export const ASE_REPO_ROOT = path.resolve(REPO_ROOT, "..", "ark-render");
 export const PATCHER_MANIFEST = path.join(REPO_ROOT, "crates", "ark-patcher", "Cargo.toml");
 export const PATCHER_TARGET_DIR = path.join(REPO_ROOT, "crates", "ark-patcher", "target");
 export const DEFAULT_OUT_DIR = path.join(REPO_ROOT, "dist", "ark-patcher");
+export const DEFAULT_ZIP_PATH = path.join(REPO_ROOT, "dist", "ark-patcher-win64.zip");
 export const MAX_BINARY_BYTES = 5 * 1024 * 1024;
 
 export const FORBIDDEN_GAME_EXTENSIONS: ReadonlySet<string> = new Set([
@@ -56,6 +58,8 @@ export const FORBIDDEN_GAME_FILENAMES: ReadonlySet<string> = new Set([
 
 export interface PackPatcherOptions {
   outDir: string;
+  zip: boolean;
+  zipOutPath: string;
   dryRun: boolean;
   skipBuild: boolean;
   skipProve: boolean;
@@ -83,12 +87,17 @@ export interface PackPatcherResult {
   missingOptional: string[];
   totalBytes: number;
   checksumFile: string;
+  zipPath: string | null;
+  zipBytes: number | null;
+  zipSha256: string | null;
   complianceOk: boolean;
   e2eProved: boolean;
 }
 
 export function parseArgs(argv: string[], repoRoot: string = REPO_ROOT): PackPatcherOptions {
   let outDir = path.join(repoRoot, "dist", "ark-patcher");
+  let zip = false;
+  let zipOutPath: string | null = null;
   let dryRun = false;
   let skipBuild = false;
   let skipProve = false;
@@ -100,6 +109,13 @@ export function parseArgs(argv: string[], repoRoot: string = REPO_ROOT): PackPat
       const next = argv[++i];
       if (!next) throw new Failure("--out requires a directory path", 2);
       outDir = path.isAbsolute(next) ? next : path.resolve(repoRoot, next);
+    } else if (a === "--zip") {
+      zip = true;
+    } else if (a === "--zip-out") {
+      const next = argv[++i];
+      if (!next) throw new Failure("--zip-out requires a file path", 2);
+      zip = true;
+      zipOutPath = path.isAbsolute(next) ? next : path.resolve(repoRoot, next);
     } else if (a === "--dry-run") {
       dryRun = true;
     } else if (a === "--skip-build") {
@@ -110,7 +126,7 @@ export function parseArgs(argv: string[], repoRoot: string = REPO_ROOT): PackPat
       json = true;
     } else if (a === "-h" || a === "--help") {
       console.log(
-        "Usage: bun tools/pack-patcher.ts [--out dist/ark-patcher] [--dry-run] [--skip-build] [--skip-prove] [--json]",
+        "Usage: bun tools/pack-patcher.ts [--out dist/ark-patcher] [--zip] [--zip-out dist/ark-patcher-win64.zip] [--dry-run] [--skip-build] [--skip-prove] [--json]",
       );
       process.exit(0);
     } else {
@@ -118,7 +134,8 @@ export function parseArgs(argv: string[], repoRoot: string = REPO_ROOT): PackPat
     }
   }
 
-  return { outDir, dryRun, skipBuild, skipProve, json };
+  const resolvedZipPath = zipOutPath ?? path.join(path.dirname(outDir), "ark-patcher-win64.zip");
+  return { outDir, zip, zipOutPath: resolvedZipPath, dryRun, skipBuild, skipProve, json };
 }
 
 export function sha256File(filePath: string): string {
@@ -355,6 +372,14 @@ function walkFilesSorted(root: string, dir: string = root): string[] {
   return out;
 }
 
+function snapshotTree(root: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const rel of walkFilesSorted(root)) {
+    out[rel] = sha256File(path.join(root, rel));
+  }
+  return out;
+}
+
 export function auditZeroCopyrightedGameFiles(bundleDir: string): {
   ok: boolean;
   checked: number;
@@ -375,24 +400,172 @@ export function auditZeroCopyrightedGameFiles(bundleDir: string): {
   return { ok: violations.length === 0 && rels.length > 0, checked: rels.length, violations };
 }
 
+// IEEE 802.3 CRC-32 lookup table for deterministic standard ZIP archives.
+const CRC32_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) {
+      c = (c & 1) !== 0 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    }
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+function crc32(buf: Uint8Array): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c = CRC32_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+/** Write a deterministic standard Deflate ZIP archive of all files inside `sourceDir` (forward-slash paths). */
+export function writeReleaseZip(sourceDir: string, zipOutPath: string): {
+  bytes: number;
+  entries: string[];
+} {
+  const rels = walkFilesSorted(sourceDir);
+  if (rels.length === 0) {
+    throw new Failure(`Cannot create empty ZIP from ${sourceDir}`, 1);
+  }
+
+  const localParts: Buffer[] = [];
+  const centralParts: Buffer[] = [];
+  let offset = 0;
+
+  // Deterministic DOS timestamp (2026-01-01 00:00:00) for reproducible release builds.
+  const dosTime = 0;
+  const dosDate = ((2026 - 1980) << 9) | (1 << 5) | 1;
+
+  for (const rel of rels) {
+    const raw = readFileSync(path.join(sourceDir, rel));
+    const nameBuf = Buffer.from(rel.replace(/\\/g, "/"), "utf8");
+    const checksum = crc32(raw);
+    const deflated = deflateRawSync(raw, { level: 9 });
+    const useDeflate = deflated.length < raw.length;
+    const method = useDeflate ? 8 : 0;
+    const payload = useDeflate ? deflated : raw;
+
+    const localHdr = Buffer.alloc(30);
+    localHdr.writeUInt32LE(0x04034b50, 0); // local file header signature
+    localHdr.writeUInt16LE(20, 4); // version needed to extract (2.0)
+    localHdr.writeUInt16LE(0x0800, 6); // UTF-8 filename flag
+    localHdr.writeUInt16LE(method, 8);
+    localHdr.writeUInt16LE(dosTime, 10);
+    localHdr.writeUInt16LE(dosDate, 12);
+    localHdr.writeUInt32LE(checksum, 14);
+    localHdr.writeUInt32LE(payload.length, 18);
+    localHdr.writeUInt32LE(raw.length, 22);
+    localHdr.writeUInt16LE(nameBuf.length, 26);
+    localHdr.writeUInt16LE(0, 28); // extra field length
+
+    localParts.push(localHdr, nameBuf, payload);
+
+    const centralHdr = Buffer.alloc(46);
+    centralHdr.writeUInt32LE(0x02014b50, 0); // central file header signature
+    centralHdr.writeUInt16LE(20, 4); // version made by
+    centralHdr.writeUInt16LE(20, 6); // version needed
+    centralHdr.writeUInt16LE(0x0800, 8); // UTF-8 filename flag
+    centralHdr.writeUInt16LE(method, 10);
+    centralHdr.writeUInt16LE(dosTime, 12);
+    centralHdr.writeUInt16LE(dosDate, 14);
+    centralHdr.writeUInt32LE(checksum, 16);
+    centralHdr.writeUInt32LE(payload.length, 20);
+    centralHdr.writeUInt32LE(raw.length, 24);
+    centralHdr.writeUInt16LE(nameBuf.length, 28);
+    centralHdr.writeUInt16LE(0, 30); // extra len
+    centralHdr.writeUInt16LE(0, 32); // comment len
+    centralHdr.writeUInt16LE(0, 34); // disk start
+    centralHdr.writeUInt16LE(0, 36); // internal attrs
+    centralHdr.writeUInt32LE(0, 38); // external attrs
+    centralHdr.writeUInt32LE(offset, 42);
+
+    centralParts.push(centralHdr, nameBuf);
+    offset += localHdr.length + nameBuf.length + payload.length;
+  }
+
+  const centralDirBuf = Buffer.concat(centralParts);
+  const eocd = Buffer.alloc(22);
+  eocd.writeUInt32LE(0x06054b50, 0); // end of central dir signature
+  eocd.writeUInt16LE(0, 4);
+  eocd.writeUInt16LE(0, 6);
+  eocd.writeUInt16LE(rels.length, 8);
+  eocd.writeUInt16LE(rels.length, 10);
+  eocd.writeUInt32LE(centralDirBuf.length, 12);
+  eocd.writeUInt32LE(offset, 16);
+  eocd.writeUInt16LE(0, 20);
+
+  mkdirSync(path.dirname(zipOutPath), { recursive: true });
+  const zipBuf = Buffer.concat([...localParts, centralDirBuf, eocd]);
+  writeFileSync(zipOutPath, zipBuf);
+  return { bytes: zipBuf.length, entries: rels };
+}
+
+/** Extract the generated ZIP into a temp folder with native `tar -xf` and verify every file hash + zero copyrighted game files. */
+async function verifyReleaseZip(
+  zipOutPath: string,
+  expectedFiles: PackagedFileInfo[],
+  checksumFilePath: string,
+): Promise<void> {
+  const tmp = mkdtempSync(path.join(tmpdir(), "ark-patcher-zip-verify-"));
+  try {
+    await exec(["tar", "-xf", zipOutPath, "-C", tmp], { quiet: true });
+
+    const extractedRels = walkFilesSorted(tmp);
+    const expectedAll = [
+      ...expectedFiles.map((f) => ({ relPath: f.relPath, sha256: f.sha256 })),
+      { relPath: "SHA256SUMS.txt", sha256: sha256File(checksumFilePath) },
+    ].sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
+
+    await verify(
+      `ZIP extracts all ${expectedAll.length} release files cleanly`,
+      () =>
+        extractedRels.length === expectedAll.length &&
+        expectedAll.every(
+          (e, idx) =>
+            extractedRels[idx] === e.relPath &&
+            sha256File(path.join(tmp, e.relPath)) === e.sha256,
+        ),
+    );
+
+    const zipCompliance = auditZeroCopyrightedGameFiles(tmp);
+    await verify(
+      `ZIP contains 0 copyrighted game files (${zipCompliance.checked} files checked)`,
+      () => zipCompliance.ok,
+    );
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
 function generateReadme(includedRels: string[], missingOptional: string[]): string {
   const lines = [
     "ARK Patcher — Companion Patcher for ASA & ASE",
     "==============================================",
     "",
-    "1. Double-click ark-patcher.exe (no runtime or install required).",
-    "2. Pick ASA (ARK: Survival Ascended) or ASE (ARK: Survival Evolved).",
-    "3. Click Install on Performance & Bug Fixes, Tiny Install, or both.",
-    "4. Restart Steam once if it was running, then launch ARK normally from Steam.",
-    "5. Click Remove (or Remove all when both are active) anytime to revert cleanly.",
+    "How to use:",
+    "1. Extract this entire ZIP folder somewhere convenient.",
+    "2. Double-click ark-patcher.exe (no runtime or installer needed).",
+    "3. Pick ASA (ARK: Survival Ascended) or ASE (ARK: Survival Evolved).",
+    "4. Choose either or both:",
+    "   - Performance & Bug Fixes: patches your existing Steam install cleanly",
+    "     (restart Steam once if it was open, then launch ARK normally from Steam).",
+    "   - Tiny Install (Streaming): installs fresh into its own separate folder",
+    "     (ARK Survival Ascended (Stream) or ARK (Stream)) — never modifies or",
+    "     deletes your existing Steam game files. Safe to uninstall your full",
+    "     Steam copy after joining a streamed server.",
+    "5. Click Remove anytime to revert cleanly (Tiny Install removes only its",
+    "   managed separate folder and never touches your full Steam install or saves).",
     "",
     "CLI mode (same engine):",
     "  ark-patcher.exe status --game asa",
-    "  ark-patcher.exe install --game asa --perf --stream",
-    "  ark-patcher.exe uninstall --game asa --perf",
+    "  ark-patcher.exe install --game asa --perf",
+    "  ark-patcher.exe install --game asa --stream [--stream-dir <folder>]",
     "  ark-patcher.exe uninstall --game asa --all",
     "",
-    "Included files (verified via SHA256SUMS.txt):",
+    "Included files (verified via SHA256SUMS.txt — 0 copyrighted game files):",
     ...includedRels.map((r) => `  - ${r}`),
   ];
   if (missingOptional.length > 0) {
@@ -402,7 +575,7 @@ function generateReadme(includedRels: string[], missingOptional: string[]): stri
   return lines.join("\n");
 }
 
-/** Run real end-to-end isolated Steam install -> selective uninstall -> full uninstall proof against the packaged binary. */
+/** Run real end-to-end isolated Steam install -> coexistence -> selective uninstall -> full uninstall proof against the packaged binary. */
 async function provePackagedBinary(
   outDir: string,
   hasAsaPayloads: boolean,
@@ -415,10 +588,17 @@ async function provePackagedBinary(
     const steamRoot = path.join(tmp, "Steam");
     const asaDir = path.join(steamRoot, "steamapps", "common", "ARK Survival Ascended");
     const aseDir = path.join(steamRoot, "steamapps", "common", "ARK");
+    const asaStreamDir = path.join(steamRoot, "steamapps", "common", "ARK Survival Ascended (Stream)");
+    const aseStreamDir = path.join(steamRoot, "steamapps", "common", "ARK (Stream)");
+
     mkdirSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64"), { recursive: true });
+    mkdirSync(path.join(asaDir, "ShooterGame", "Content", "Paks"), { recursive: true });
     mkdirSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64"), { recursive: true });
-    writeFileSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ArkAscended.exe"), "DUMMY");
-    writeFileSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64", "ShooterGame.exe"), "DUMMY");
+    mkdirSync(path.join(aseDir, "ShooterGame", "Content", "Paks"), { recursive: true });
+    writeFileSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ArkAscended.exe"), "DUMMY-ASA");
+    writeFileSync(path.join(asaDir, "ShooterGame", "Content", "Paks", "pakchunk0-Windows.pak"), "DUMMY-PAK");
+    writeFileSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64", "ShooterGame.exe"), "DUMMY-ASE");
+    writeFileSync(path.join(aseDir, "ShooterGame", "Content", "Paks", "ShooterGame.pak"), "DUMMY-ASE-PAK");
 
     mkdirSync(path.join(steamRoot, "steamapps"), { recursive: true });
     writeFileSync(
@@ -437,35 +617,33 @@ async function provePackagedBinary(
     const cfgDir = path.join(steamRoot, "userdata", "424242", "config");
     mkdirSync(cfgDir, { recursive: true });
     const vdfPath = path.join(cfgDir, "localconfig.vdf");
-    writeFileSync(
-      vdfPath,
-      [
-        `"UserLocalConfigStore"`,
-        `{`,
-        `\t"Software"`,
-        `\t{`,
-        `\t\t"Valve"`,
-        `\t\t{`,
-        `\t\t\t"Steam"`,
-        `\t\t\t{`,
-        `\t\t\t\t"apps"`,
-        `\t\t\t\t{`,
-        `\t\t\t\t\t"2399830"`,
-        `\t\t\t\t\t{`,
-        `\t\t\t\t\t\t"LaunchOptions"\t\t"-d3d12 -ResX=1920"`,
-        `\t\t\t\t\t}`,
-        `\t\t\t\t\t"346110"`,
-        `\t\t\t\t\t{`,
-        `\t\t\t\t\t\t"LaunchOptions"\t\t"-nomansky"`,
-        `\t\t\t\t\t}`,
-        `\t\t\t\t}`,
-        `\t\t\t}`,
-        `\t\t}`,
-        `\t}`,
-        `}`,
-        "",
-      ].join("\n"),
-    );
+    const origVdf = [
+      `"UserLocalConfigStore"`,
+      `{`,
+      `\t"Software"`,
+      `\t{`,
+      `\t\t"Valve"`,
+      `\t\t{`,
+      `\t\t\t"Steam"`,
+      `\t\t\t{`,
+      `\t\t\t\t"apps"`,
+      `\t\t\t\t{`,
+      `\t\t\t\t\t"2399830"`,
+      `\t\t\t\t\t{`,
+      `\t\t\t\t\t\t"LaunchOptions"\t\t"-d3d12 -ResX=1920"`,
+      `\t\t\t\t\t}`,
+      `\t\t\t\t\t"346110"`,
+      `\t\t\t\t\t{`,
+      `\t\t\t\t\t\t"LaunchOptions"\t\t"-nomansky"`,
+      `\t\t\t\t\t}`,
+      `\t\t\t\t}`,
+      `\t\t\t}`,
+      `\t\t}`,
+      `\t}`,
+      `}`,
+      "",
+    ].join("\n");
+    writeFileSync(vdfPath, origVdf);
 
     const runJson = async (args: string[]) => {
       const res = await exec(
@@ -476,105 +654,114 @@ async function provePackagedBinary(
     };
 
     if (hasAsaPayloads) {
-      const r1 = await runJson(["install", "--game", "asa", "--perf"]);
-      await verify("ASA perf-only install", () => r1.perf_installed === true && r1.stream_installed === false);
+      const asaBefore = JSON.stringify(snapshotTree(asaDir));
 
-      const r2 = await runJson(["install", "--game", "asa", "--stream"]);
-      await verify("ASA perf+stream install", () => r2.perf_installed === true && r2.stream_installed === true);
-
-      const r3 = await runJson(["uninstall", "--game", "asa", "--perf"]);
-      await verify("ASA selective perf uninstall", () => r3.perf_installed === false && r3.stream_installed === true);
-      await verify(
-        "asa_client_prof.dll removed",
-        () => !existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa_client_prof.dll")),
+      // 1. Install Tiny Install (Stream) -> separate folder ONLY; existing full ASA Steam copy + VDF byte-for-byte UNTOUCHED!
+      const s1 = await runJson(["install", "--game", "asa", "--stream"]);
+      await verify("ASA Tiny Install installs into separate folder", () =>
+        s1.perf_installed === false &&
+        s1.stream_installed === true &&
+        existsSync(path.join(asaStreamDir, "Launch ARK (Stream).cmd")) &&
+        existsSync(path.join(asaStreamDir, ".ark-patcher-stream.json")) &&
+        existsSync(path.join(asaStreamDir, "ShooterGame", "Binaries", "Win64", "asa-client-stream.exe")) &&
+        existsSync(path.join(asaStreamDir, "ShooterGame", "Binaries", "Win64", "ark-stream.json")),
       );
       await verify(
-        "asa-client-stream.exe preserved",
-        () => existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa-client-stream.exe")),
+        "ASA full Steam install byte-for-byte UNTOUCHED by Tiny Install",
+        () => JSON.stringify(snapshotTree(asaDir)) === asaBefore && readFileSync(vdfPath, "utf8") === origVdf,
       );
 
-      const r4 = await runJson(["uninstall", "--game", "asa", "--stream"]);
-      await verify("ASA full uninstall", () => r4.perf_installed === false && r4.stream_installed === false);
-      const leftover = readdirSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64"));
+      // 2. Install Performance & Bug Fixes on existing Steam install -> coexists cleanly with Tiny Install
+      const r2 = await runJson(["install", "--game", "asa", "--perf"]);
+      await verify("ASA perf+stream coexistence", () => r2.perf_installed === true && r2.stream_installed === true);
       await verify(
-        `zero leftover ASA files (found: ${leftover.join(", ")})`,
-        () => leftover.length === 1 && leftover[0] === "ArkAscended.exe",
+        "ASA perf files live in Steam Win64 without streaming flags",
+        () =>
+          existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa_client_prof.dll")) &&
+          !existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa-client-stream.exe")),
       );
-      const vdfAfter = readFileSync(vdfPath, "utf8");
-      await verify(
-        "exact original ASA LaunchOptions restored in VDF",
-        () => vdfAfter.includes(`"-d3d12 -ResX=1920"`),
+
+      // 3. Remove Tiny Install -> deletes ONLY separate stream folder (0 leftovers); Perf + full Steam untouched!
+      const r3 = await runJson(["uninstall", "--game", "asa", "--stream"]);
+      await verify("ASA Tiny Install remove deletes separate dir cleanly", () =>
+        r3.perf_installed === true &&
+        r3.stream_installed === false &&
+        !existsSync(asaStreamDir) &&
+        existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa_client_prof.dll")),
+      );
+
+      // 4. Remove Perf -> full Steam install matches exact original snapshot & VDF restored!
+      const r4 = await runJson(["uninstall", "--game", "asa", "--perf"]);
+      await verify("ASA perf uninstall restores exact original Steam tree & VDF", () =>
+        r4.perf_installed === false &&
+        r4.stream_installed === false &&
+        JSON.stringify(snapshotTree(asaDir)) === asaBefore &&
+        readFileSync(vdfPath, "utf8").includes(`"-d3d12 -ResX=1920"`),
       );
     }
 
     if (hasAsePayloads) {
-      const aseWin64 = path.join(aseDir, "ShooterGame", "Binaries", "Win64");
-      const aseStreamJsonPath = path.join(aseWin64, "ark-stream.json");
-      const asePayloadDir = path.join(aseWin64, "ark-payload");
+      const aseBefore = JSON.stringify(snapshotTree(aseDir));
+      const vdfBeforeAse = readFileSync(vdfPath, "utf8");
+      const aseStreamWin64 = path.join(aseStreamDir, "ShooterGame", "Binaries", "Win64");
+      const aseStreamJsonPath = path.join(aseStreamWin64, "ark-stream.json");
+      const aseStreamPayloadDir = path.join(aseStreamWin64, "ark-payload");
 
-      // 1. StreamOnly: perf_hooks_enabled == false, ark_symbols.bin + signed ark-payload/ staged, zero bare ark_payload.dll
+      // 1. Tiny Install (Stream) -> separate ARK (Stream) dir; existing full ASE Steam install byte-for-byte UNTOUCHED!
       const e1 = await runJson(["install", "--game", "ase", "--stream"]);
-      await verify("ASE stream-only install", () => e1.perf_installed === false && e1.stream_installed === true);
-      await verify("ASE ark_symbols.bin staged", () => existsSync(path.join(aseWin64, "ark_symbols.bin")));
+      await verify("ASE Tiny Install installs into separate folder", () =>
+        e1.perf_installed === false &&
+        e1.stream_installed === true &&
+        existsSync(path.join(aseStreamDir, "Launch ARK (Stream).cmd")) &&
+        existsSync(path.join(aseStreamWin64, "d3d11.dll")) &&
+        existsSync(path.join(aseStreamWin64, "ark_symbols.bin")) &&
+        !existsSync(path.join(aseStreamWin64, "ark_payload.dll")),
+      );
       await verify(
-        "ASE no bare unsigned ark_payload.dll",
-        () => !existsSync(path.join(aseWin64, "ark_payload.dll")),
+        "ASE full Steam install byte-for-byte UNTOUCHED by Tiny Install",
+        () => JSON.stringify(snapshotTree(aseDir)) === aseBefore && readFileSync(vdfPath, "utf8") === vdfBeforeAse,
       );
       if (hasAseSignedPayload) {
         await verify(
-          "ASE signed ark-payload/ staged",
+          "ASE signed ark-payload/ staged inside separate stream folder",
           () =>
-            existsSync(path.join(asePayloadDir, "payload-v1.dll")) &&
-            existsSync(path.join(asePayloadDir, "payload-v1.manifest.json")) &&
-            existsSync(path.join(asePayloadDir, "state.json")),
+            existsSync(path.join(aseStreamPayloadDir, "payload-v1.dll")) &&
+            existsSync(path.join(aseStreamPayloadDir, "payload-v1.manifest.json")) &&
+            existsSync(path.join(aseStreamPayloadDir, "state.json")),
         );
       }
       const sc1 = JSON.parse(readFileSync(aseStreamJsonPath, "utf8")) as Record<string, unknown>;
       await verify(
-        "ASE StreamOnly ark-stream.json sets perf_hooks_enabled=false",
-        () => sc1.schema_version === 1 && sc1.game === "ase" && sc1.stream_enabled === true && sc1.perf_hooks_enabled === false,
+        "ASE separate ark-stream.json sets separate_install=true and perf_hooks_enabled=false",
+        () =>
+          sc1.schema_version === 1 &&
+          sc1.game === "ase" &&
+          sc1.separate_install === true &&
+          sc1.stream_enabled === true &&
+          sc1.perf_hooks_enabled === false,
       );
 
-      // 2. Add Perf -> Both: perf_hooks_enabled flips to true
+      // 2. Add Perf on full ASE Steam install -> both coexist cleanly
       const e2 = await runJson(["install", "--game", "ase", "--perf"]);
-      await verify("ASE stream+perf install", () => e2.perf_installed === true && e2.stream_installed === true);
-      const sc2 = JSON.parse(readFileSync(aseStreamJsonPath, "utf8")) as Record<string, unknown>;
-      await verify("ASE Both ark-stream.json sets perf_hooks_enabled=true", () => sc2.perf_hooks_enabled === true);
+      await verify("ASE perf+stream coexistence", () => e2.perf_installed === true && e2.stream_installed === true);
 
-      // 3. Remove Perf -> StreamOnly: perf_hooks_enabled flips back to false, ark_symbols.bin & ark-payload/ preserved
+      // 3. Remove Perf -> full ASE Steam tree restored byte-for-byte; separate stream folder untouched!
       const e3 = await runJson(["uninstall", "--game", "ase", "--perf"]);
-      await verify("ASE selective perf uninstall", () => e3.perf_installed === false && e3.stream_installed === true);
-      await verify("ASE ark_symbols.bin preserved after removing Perf", () => existsSync(path.join(aseWin64, "ark_symbols.bin")));
-      if (hasAseSignedPayload) {
-        await verify("ASE signed ark-payload/ preserved after removing Perf", () => existsSync(path.join(asePayloadDir, "payload-v1.dll")));
-      }
-      const sc3 = JSON.parse(readFileSync(aseStreamJsonPath, "utf8")) as Record<string, unknown>;
-      await verify("ASE ark-stream.json flips back to perf_hooks_enabled=false", () => sc3.perf_hooks_enabled === false);
+      await verify("ASE perf uninstall leaves separate Tiny Install intact", () =>
+        e3.perf_installed === false &&
+        e3.stream_installed === true &&
+        JSON.stringify(snapshotTree(aseDir)) === aseBefore &&
+        existsSync(path.join(aseStreamWin64, "ark_symbols.bin")),
+      );
 
-      // 4. Remove Stream -> Stock: 0 leftover files, empty ark-payload/ removed, VDF restored
+      // 4. Remove Stream -> separate ARK (Stream) folder deleted with 0 leftovers, full ASE Steam still untouched!
       const e4 = await runJson(["uninstall", "--game", "ase", "--stream"]);
-      await verify("ASE full uninstall", () => e4.perf_installed === false && e4.stream_installed === false);
-      const leftoverAse = readdirSync(aseWin64);
-      await verify(
-        `zero leftover ASE files/dirs (found: ${leftoverAse.join(", ")})`,
-        () => leftoverAse.length === 1 && leftoverAse[0] === "ShooterGame.exe",
-      );
-      const vdfAfterAse = readFileSync(vdfPath, "utf8");
-      await verify(
-        "exact original ASE LaunchOptions restored in VDF",
-        () => vdfAfterAse.includes(`"-nomansky"`) && !vdfAfterAse.includes("-arkstream"),
-      );
-
-      // 5. PerfOnly sanity: no ark-stream.json (zero streaming overhead) and clean removal
-      const e5 = await runJson(["install", "--game", "ase", "--perf"]);
-      await verify("ASE perf-only install", () => e5.perf_installed === true && e5.stream_installed === false);
-      await verify("ASE PerfOnly omits ark-stream.json", () => !existsSync(aseStreamJsonPath));
-      const e6 = await runJson(["uninstall", "--game", "ase", "--perf"]);
-      await verify("ASE perf-only uninstall", () => e6.perf_installed === false && e6.stream_installed === false);
-      const leftoverPerf = readdirSync(aseWin64);
-      await verify(
-        `zero leftover ASE files after PerfOnly (found: ${leftoverPerf.join(", ")})`,
-        () => leftoverPerf.length === 1 && leftoverPerf[0] === "ShooterGame.exe",
+      await verify("ASE Tiny Install remove deletes separate dir with 0 leftovers", () =>
+        e4.perf_installed === false &&
+        e4.stream_installed === false &&
+        !existsSync(aseStreamDir) &&
+        JSON.stringify(snapshotTree(aseDir)) === aseBefore &&
+        readFileSync(vdfPath, "utf8").includes(`"-nomansky"`),
       );
     }
   } finally {
@@ -625,6 +812,15 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
       bytes: statSync(e.srcPath).size,
       sha256: sha256File(e.srcPath),
     }));
+    await verify(
+      `dry-run plan ready (${files.length} files, zero forbidden game names)`,
+      () =>
+        files.every(
+          (f) =>
+            !FORBIDDEN_GAME_EXTENSIONS.has(path.extname(f.relPath).toLowerCase()) &&
+            !FORBIDDEN_GAME_FILENAMES.has(path.basename(f.relPath).toLowerCase()),
+        ),
+    );
     return {
       outDir: opts.outDir,
       dryRun: true,
@@ -633,6 +829,9 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
       missingOptional,
       totalBytes: files.reduce((a, b) => a + b.bytes, 0),
       checksumFile: path.join(opts.outDir, "SHA256SUMS.txt"),
+      zipPath: opts.zip ? opts.zipOutPath : null,
+      zipBytes: null,
+      zipSha256: null,
       complianceOk: true,
       e2eProved: false,
     };
@@ -693,6 +892,23 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
   if (!compliance.ok) {
     throw new Failure(`Bundle compliance violation: ${compliance.violations.join("; ")}`, 1);
   }
+  await verify(
+    `bundle contains 0 copyrighted game files (${compliance.checked} files checked)`,
+    () => compliance.ok,
+  );
+
+  let zipPath: string | null = null;
+  let zipBytes: number | null = null;
+  let zipSha256: string | null = null;
+  if (opts.zip) {
+    await step("package-release-zip", async () => {
+      const built = writeReleaseZip(opts.outDir, opts.zipOutPath);
+      zipPath = opts.zipOutPath;
+      zipBytes = built.bytes;
+      zipSha256 = sha256File(opts.zipOutPath);
+      await verifyReleaseZip(opts.zipOutPath, files, checksumFile);
+    });
+  }
 
   let e2eProved = false;
   if (!opts.skipProve) {
@@ -717,6 +933,9 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
     missingOptional,
     totalBytes: files.reduce((a, b) => a + b.bytes, 0),
     checksumFile,
+    zipPath,
+    zipBytes,
+    zipSha256,
     complianceOk: compliance.ok,
     e2eProved,
   };
@@ -732,6 +951,11 @@ if (import.meta.main) {
       console.log(
         `Packaged ark-patcher (${(res.binaryBytes / (1024 * 1024)).toFixed(2)} MB binary, ${res.files.length} files, ${(res.totalBytes / (1024 * 1024)).toFixed(2)} MB total) -> ${res.outDir}`,
       );
+      if (res.zipPath && res.zipBytes !== null) {
+        console.log(
+          `  Release ZIP:                ${res.zipPath} (${(res.zipBytes / (1024 * 1024)).toFixed(2)} MB)`,
+        );
+      }
       console.log(`  Zero-game-files compliance: ${res.complianceOk ? "PASS" : "FAIL"}`);
       console.log(`  Isolated Steam E2E proof:   ${res.e2eProved ? "PASS" : "skipped"}`);
     }

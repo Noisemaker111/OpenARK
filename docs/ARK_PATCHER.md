@@ -1,43 +1,44 @@
 # `ark-patcher` — Single-Binary Companion Patcher for ASA & ASE
 
-`ark-patcher.exe` is a compact, pocket-sized (`432×312` logical px, DPI-scaled) zero-runtime native Windows utility (Win32 + GDI/GDI+, `<1 MB` release LTO binary, zero Electron/WebView/Node/GPU dependencies) modeled after T7 Patch. Players pick **ASA** or **ASE**, click **Install** or **Remove** on either independent patch, and launch ARK normally from Steam.
+`ark-patcher.exe` is a compact, pocket-sized (`432×312` logical px, DPI-scaled) zero-runtime native Windows utility (Win32 + GDI/GDI+, `<1 MB` release LTO binary, zero Electron/WebView/Node/GPU dependencies) modeled after T7 Patch. Players pick **ASA** or **ASE** and install either or both independent products with one click.
 
-## Independent Modules (5-Product Architecture)
+## Independent Modules & Separate-Directory Guarantee
 
-Both modules install and uninstall independently and share a reference-counted proxy loader DLL so neither forces the other:
+| Module | Product | Install Location | ASA (`AppID 2399830`) | ASE (`AppID 346110`) |
+| --- | --- | --- | --- | --- |
+| **Performance & Bug Fixes** | `client-perf` | Existing Steam install (`ShooterGame\Binaries\Win64\`) | `VERSION.dll` + `asa_client_prof.dll` + `ark-perf.json`, Steam flags `-NoBattlEye -NOSPLASH` | `d3d11.dll` (`ark-loader`) + Ed25519-signed `ark-payload/payload-vN.{dll,manifest.json}` & `state.json` (or HTTPS-fetched) + `ark-perf.json`, Steam flags `-NoBattlEye` |
+| **Tiny Install** | `live-stream` | **Own separate folder** (default `<SteamLibrary>\steamapps\common\ARK Survival Ascended (Stream)` / `ARK (Stream)`, or custom via `Change` / `--stream-dir`) | `ShooterGame\Binaries\Win64\VERSION.dll` + `asa-client-stream.exe` + `ark-stream.json` (`separate_install: true`) + `Launch ARK (Stream).cmd` | `ShooterGame\Binaries\Win64\d3d11.dll` + signed `ark-payload/` + `ark_symbols.bin` (~23 KB replacing 336 MB PDB) + `ark-stream.json` (`separate_install: true`, `perf_hooks_enabled: false`) + `Launch ARK (Stream).cmd` |
 
-| Module | Product | ASA (`AppID 2399830`) | ASE (`AppID 346110`) |
-| --- | --- | --- | --- |
-| **Performance & Bug Fixes** | `client-perf` | `VERSION.dll` (shared) + `asa_client_prof.dll` + `ark-perf.json`, Steam flags `-NoBattlEye -NOSPLASH` | `d3d11.dll` (shared `ark-loader`) + Ed25519-signed `ark-payload/payload-vN.{dll,manifest.json}` & `state.json` (shared, or HTTPS-fetched) + `ark-perf.json`, Steam flags `-NoBattlEye` (`ark-stream.json` absent -> `PerfOnly` zero streaming overhead) |
-| **Tiny Install** | `live-stream` | `VERSION.dll` (shared) + `asa-client-stream.exe` + `ark-stream.json`, Steam flags `-NoBattlEye -NoHangDetection -arkstream` (`25 GB vs 212 GB`) | `d3d11.dll` (shared `ark-loader`) + Ed25519-signed `ark-payload/payload-vN.{dll,manifest.json}` & `state.json` (shared) + `ark_symbols.bin` (~23 KB replacing 336 MB PDB) + `ark-stream.json` (`perf_hooks_enabled: false` standalone, `true` with Perf), Steam flags `-NoBattlEye -arkstream=http://127.0.0.1:8088` (`<1 GB vs 338 GB`) |
+- **Zero mutation of existing Steam installs by Tiny Install:** Installing or removing **Tiny Install** NEVER writes to, shrinks, modifies, or deletes any file inside an existing full Steam ARK directory, and NEVER touches Steam `localconfig.vdf`. Fail-closed path guards reject pointing `--stream-dir` at an existing full ARK folder, any Steam library/common root, or any directory containing existing ARK executables or `.pak`/`.ucas`/`.utoc` files. Players can test and join a streamed server first, then safely uninstall their full 212 GB / 338 GB Steam copy whenever they choose.
+- **Safe manifest-tracked removal:**
+  - **Performance & Bug Fixes** tracks every Win64 file in `.ark-patcher-state.json` (with SHA-256 + `.ark-patcher.bak` backups for preexisting DLLs) and restores exact original Steam `LaunchOptions` on uninstall.
+  - **Tiny Install** tracks every staged file in `<stream_dir>\.ark-patcher-stream.json`. Clicking **Remove** deletes ONLY manifest-tracked files and removes `<stream_dir>` itself only when strictly empty — leaving `0` leftovers on a clean remove while preserving any player saves or personal files outside our manifest.
+- **Steam `localconfig.vdf` integration (`client-perf` only):** Auto-detects Steam via `HKCU\Software\Valve\Steam` (or `--steam-root <dir>`), scans `steamapps\libraryfolders.vdf` + `appmanifest_<appid>.acf`, creates a once-only `localconfig.vdf.ark-patcher.bak` on first touch, preserves unrelated apps and preexisting user launch flags verbatim, warns when `steam.exe` is running, and restores exact original `LaunchOptions` on uninstall.
 
-- **Receipt tracking (`.ark-patcher-state.json`):** Written inside `ShooterGame\Binaries\Win64\` with SHA-256 hashes and per-file module ownership. Uninstalling removes ONLY files whose owner count drops to zero, prunes empty managed subdirectories (e.g., `ark-payload/`), restores any preexisting user DLL backed up as `*.ark-patcher.bak`, and deletes the receipt itself when no modules remain.
-- **Steam `localconfig.vdf` integration:** Auto-detects Steam via `HKCU\Software\Valve\Steam` (or `--steam-root <dir>`), scans `steamapps\libraryfolders.vdf` + `appmanifest_<appid>.acf`, creates a once-only `localconfig.vdf.ark-patcher.bak` on first touch, merges ONLY the active module flags while preserving unrelated apps and preexisting user launch flags verbatim, warns when `steam.exe` is running, and restores exact original `LaunchOptions` on full uninstall.
-
-## Build, Test & Package Commands
+## Build, Test & Release Packaging
 
 ```bash
 # Offline test suite (isolated temp Steam trees — never touches live Steam)
 CARGO_TARGET_DIR=crates/ark-patcher/target cargo test --manifest-path crates/ark-patcher/Cargo.toml
 
-# Release binary (<5 MB LTO single exe)
+# Release binary (<1 MB LTO single exe)
 CARGO_TARGET_DIR=crates/ark-patcher/target cargo build --release --manifest-path crates/ark-patcher/Cargo.toml
 
-# Bundle ark-patcher.exe + real built ASA/ASE payloads + SHA256SUMS.txt and run E2E isolated proof
-bun tools/pack-patcher.ts
+# Bundle dist/ark-patcher/ + dist/ark-patcher-win64.zip (0 copyrighted game files verified) + isolated Steam E2E proof
+bun tools/pack-patcher.ts --zip
 ```
 
 ## CLI Usage (Shares 100% of GUI Engine)
 
 ```bash
-ark-patcher.exe status    --game asa [--steam-root <dir>] [--game-dir <dir>] [--json]
-ark-patcher.exe install   --game asa --perf [--stream] [--payload-dir <dir>] [--steam-root <dir>]
-ark-patcher.exe uninstall --game asa --perf [--steam-root <dir>]
-ark-patcher.exe uninstall --game asa --all  [--steam-root <dir>]
+ark-patcher.exe status    --game asa [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--json]
+ark-patcher.exe install   --game asa --perf [--stream] [--stream-dir <dir>] [--payload-dir <dir>] [--steam-root <dir>]
+ark-patcher.exe uninstall --game asa --stream [--stream-dir <dir>] [--steam-root <dir>]
+ark-patcher.exe uninstall --game asa --all    [--steam-root <dir>]
 ```
 
 For GUI visual verification on an isolated Steam tree without touching real Steam:
 
 ```bash
-ark-patcher.exe --game asa --steam-root <temp_steam> --payload-dir dist/ark-patcher/payloads --screenshot before.png
+ark-patcher.exe --game asa --steam-root <temp_steam> --payload-dir dist/ark-patcher/payloads --screenshot preview.png
 ```
