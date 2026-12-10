@@ -6,6 +6,7 @@ import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
 import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
 import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS } from "../lib/env.ts";
 import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, sshRun } from "../lib/ssh.ts";
+import { runUsersSeeCheck } from "../check-users-see.ts";
 import { runBuild } from "./build.ts";
 
 export { DETERMINISTIC_FAILURE_RE };
@@ -47,10 +48,9 @@ export async function syncWinclient(): Promise<number> {
 /** Runs the "Users see:" check over what a deploy would push; true when it passes. */
 export function usersSeeCheck(): boolean {
   const arkTip = spawnSync("git", ["rev-parse", "--verify", "refs/remotes/ark/rust-renderer"], { cwd: REPO, encoding: "utf8" });
-  const checkArgs = [join(REPO, "tools", "check-users-see.ts")];
-  if (arkTip.status === 0 && arkTip.stdout.trim()) checkArgs.push("--range", `${arkTip.stdout.trim()}..HEAD`);
-  else checkArgs.push("--commit", "HEAD");
-  return spawnSync("bun", checkArgs, { cwd: REPO, stdio: "inherit" }).status === 0;
+  const tip = arkTip.status === 0 ? arkTip.stdout.trim() : "";
+  // In-process, one `git log` for the whole range (no cold `bun` subprocess).
+  return runUsersSeeCheck(tip ? { range: `${tip}..HEAD` } : { commit: "HEAD" }, REPO);
 }
 
 export function cmdDeploy(args: string[]) {
@@ -331,7 +331,7 @@ export async function cmdClientSync() {
   ];
   const send = (dir: string, paths: string[], dest: string) => {
     const t = spawn("tar", ["-c", "-C", dir, ...paths], { stdio: ["ignore", "pipe", "inherit"] });
-    const s = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, `mkdir -p ${dest} && tar -x -C ${dest}`], { stdio: ["pipe", "inherit", "inherit"] });
+    const s = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, `mkdir -p ${shQuote(dest)} && tar -x -C ${shQuote(dest)}`], { stdio: ["pipe", "inherit", "inherit"] });
     t.stdout.pipe(s.stdin);
     return new Promise<number>((done) => s.on("exit", (c) => done(c ?? 1)));
   };

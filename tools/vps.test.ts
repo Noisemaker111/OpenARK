@@ -20,6 +20,26 @@ import {
 import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
 import { parseVpsEnvJson, resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles } from "./lib/ssh.ts";
+import { cmdShip } from "./vps/ship.ts";
+
+/** Runs `vps.ts ship <args>` in-process and returns everything it printed. Throws if it tries to exit. */
+async function captureShip(args: string[]): Promise<string> {
+  const lines: string[] = [];
+  const keep = { log: console.log, error: console.error, exit: process.exit };
+  const grab = (...a: unknown[]) => void lines.push(a.map(String).join(" "));
+  console.log = grab;
+  console.error = grab;
+  process.exit = ((code?: number) => {
+    throw new Error(`ship ${args.join(" ")} exited ${code}: ${lines.join("\n")}`);
+  }) as typeof process.exit;
+  try {
+    await cmdShip(args);
+  } finally {
+    Object.assign(console, { log: keep.log, error: keep.error });
+    process.exit = keep.exit;
+  }
+  return lines.join("\n");
+}
 import {
   benchTestmapConfig,
   benchTestmapRemotePath,
@@ -1139,38 +1159,27 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
     expect(status?.state.phase_elapsed_ms?.cutting_over).toBe(550);
   });
 
-  test("ship --dry-run --offline and ship rollback --dry-run --offline emit aligned atomic release steps", () => {
-    const r = spawnSync(process.execPath, [join(import.meta.dir, "vps.ts"), "ship", "--dry-run", "--offline"], {
-      encoding: "utf8",
-    });
-    expect(r.status).toBe(0);
-    expect(r.stdout).toContain("mode: atomic (ark release)");
-    expect(r.stdout).toContain("git push ark -o release=1 HEAD:rust-renderer");
-    expect(r.stdout).toContain("ark release prepare --sha ");
-    expect(r.stdout).toContain("ark-payload --release --no-download");
-    expect(r.stdout).toContain("challenge-sign on PC (<1 ms, 0 MB WAN)");
-    expect(r.stdout).toContain("ark release start --sha ");
-    expect(r.stdout).toContain("--client-mode swarm --skip-build");
-    expect(r.stdout).toContain("ark release watch --sha ");
-    expect(r.stdout).toContain("dry run (nothing changed)");
+  test("ship --dry-run --offline and ship rollback --dry-run --offline emit aligned atomic release steps", async () => {
+    // In-process: the dry run is pure planning plus local git reads, so no cold `bun vps.ts` subprocess
+    // (it used to take 3 of them, ~7 s, behind a 20 s timeout). `bun tools/vps.ts ship ...` calls this same cmdShip.
+    const out = await captureShip(["--dry-run", "--offline"]);
+    expect(out).toContain("mode: atomic (ark release)");
+    expect(out).toContain("git push ark -o release=1 HEAD:rust-renderer");
+    expect(out).toContain("ark release prepare --sha ");
+    expect(out).toContain("ark-payload --release --no-download");
+    expect(out).toContain("challenge-sign on PC (<1 ms, 0 MB WAN)");
+    expect(out).toContain("ark release start --sha ");
+    expect(out).toContain("--client-mode swarm --skip-build");
+    expect(out).toContain("ark release watch --sha ");
+    expect(out).toContain("dry run (nothing changed)");
 
-    const rWarm = spawnSync(
-      process.execPath,
-      [join(import.meta.dir, "vps.ts"), "ship", "--dry-run", "--offline", "--with-client"],
-      { encoding: "utf8" },
-    );
-    expect(rWarm.status).toBe(0);
-    expect(rWarm.stdout).toContain("--with-client: would ensure warm ShooterGame.exe");
-    expect(rWarm.stdout).toContain("--client-mode warm --skip-build");
+    const warm = await captureShip(["--dry-run", "--offline", "--with-client"]);
+    expect(warm).toContain("--with-client: would ensure warm ShooterGame.exe");
+    expect(warm).toContain("--client-mode warm --skip-build");
 
-    const rRb = spawnSync(
-      process.execPath,
-      [join(import.meta.dir, "vps.ts"), "ship", "rollback", "--dry-run", "--offline", "--to", "6608b05"],
-      { encoding: "utf8" },
-    );
-    expect(rRb.status).toBe(0);
-    expect(rRb.stdout).toContain("release rollback --to 6608b05");
-  }, 20_000); // three cold `bun vps.ts` subprocesses; bun's 5 s default flakes when the box is busy
+    const rb = await captureShip(["rollback", "--dry-run", "--offline", "--to", "6608b05"]);
+    expect(rb).toContain("release rollback --to 6608b05");
+  });
 });
 
 describe("bench-testmap CLI, watch-run command generation, and metric parsing", () => {
@@ -1289,15 +1298,16 @@ describe("bench-testmap CLI, watch-run command generation, and metric parsing", 
 
   test("waitDwellWindow runs the full dwell even when perf exits instantly, and waits for a slower perf", async () => {
     // Regression: unusable perf resolved at once and the old race ended a 5 s dwell after 0.05 s.
+    // Lower bounds only (a timer never fires meaningfully early), so short windows stay flake-free.
     let t0 = performance.now();
-    await waitDwellWindow(150, Promise.resolve("perf: command not found"));
-    expect(performance.now() - t0).toBeGreaterThanOrEqual(140);
+    await waitDwellWindow(40, Promise.resolve("perf: command not found"));
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(35);
     t0 = performance.now();
-    await waitDwellWindow(20, new Promise((r) => setTimeout(r, 120)));
-    expect(performance.now() - t0).toBeGreaterThanOrEqual(110);
+    await waitDwellWindow(5, new Promise((r) => setTimeout(r, 40)));
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(35);
     t0 = performance.now();
-    await waitDwellWindow(60, null);
-    expect(performance.now() - t0).toBeGreaterThanOrEqual(50);
+    await waitDwellWindow(20, null);
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(15);
     // The collector ships this exact function (no race, no TS annotations left in the JS).
     const script = buildBenchTestmapRemoteScript();
     expect(script).toContain(`const waitDwellWindow = ${waitDwellWindow.toString()};`);

@@ -156,17 +156,29 @@ function printJeprofSummary(jeprofText: string, mapPath: string, topN: number): 
   }
 }
 
+/** Splits the one-round-trip audit output into the printed report and the saved JSON. Pure. */
+export function splitAuditOutput(stdout: string): { report: string; json: string | null } {
+  const i = stdout.indexOf(RAM_AUDIT_JSON_MARK);
+  if (i < 0) return { report: stdout, json: null };
+  return { report: stdout.slice(0, i), json: stdout.slice(i + RAM_AUDIT_JSON_MARK.length).replace(/^\r?\n/, "") };
+}
+
+const RAM_AUDIT_JSON_MARK = "===RAM_AUDIT_JSON===";
+
 function runRemoteAudit(testmap: string, topN: number, savePath?: string): void {
+  // The name lands inside a remote shell script; refuse anything that is not a plain testmap alias.
+  if (!/^[A-Za-z0-9._-]+$/.test(testmap)) {
+    console.error(`invalid testmap name: ${JSON.stringify(testmap)}`);
+    process.exit(2);
+  }
+  // One round trip: wait on inotify (watch-run, no sleep poll), print the report, and append the JSON
+  // after a marker when --save wants it (it used to take a second ssh exec just to cat it).
   const script = `
 set -euo pipefail
 state="/srv/ark/testmaps/${testmap}/state"
 rm -f "$state/ram-audit.json" "$state/ram-audit.txt" "$state/ram-audit.jeprof"
 touch "$state/ram-audit.req"
-for i in $(seq 1 200); do
-  if [ -f "$state/ram-audit.json" ]; then break; fi
-  sleep 0.1
-done
-if [ ! -f "$state/ram-audit.json" ]; then
+if ! watch-run wait --file "$state/ram-audit.json" --stall 20 --quiet; then
   echo "ERROR: ram-audit.json did not appear in $state" >&2
   exit 1
 fi
@@ -175,20 +187,15 @@ if [ -f "$state/ram-audit.jeprof" ]; then
   echo "===JEPROF_READY==="
   ls -lh "$state/ram-audit.jeprof"
 fi
-`;
+${savePath ? `echo "${RAM_AUDIT_JSON_MARK}"\ncat "$state/ram-audit.json"\n` : ""}`;
   const r = spawnSync("bun", ["tools/vps.ts", "exec", "-"], { input: script, encoding: "utf8" });
   if (r.status !== 0) {
     console.error(r.stderr || r.stdout);
     process.exit(r.status ?? 1);
   }
-  console.log(r.stdout);
-  if (savePath) {
-    const jr = spawnSync("bun", ["tools/vps.ts", "exec", "-"], {
-      input: `cat /srv/ark/testmaps/${testmap}/state/ram-audit.json`,
-      encoding: "utf8",
-    });
-    if (jr.status === 0) writeFileSync(savePath, jr.stdout);
-  }
+  const { report, json } = splitAuditOutput(r.stdout);
+  console.log(report);
+  if (savePath && json !== null) writeFileSync(savePath, json);
   if (r.stdout.includes("===JEPROF_READY===")) {
     // Run symbolizer directly on the VPS where /srv/ark/ShooterGameServer.map lives
     const py = `

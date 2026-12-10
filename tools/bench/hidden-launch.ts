@@ -558,7 +558,7 @@ export function spawnHidden(argv: readonly string[], opts: HiddenSpawnOptions = 
       ptr(saBuf),
       CREATE_ALWAYS,
       FILE_ATTRIBUTE_NORMAL,
-      0n,
+      0, // hTemplateFile = NULL (u64 arg takes a number)
     );
     if (hLog === INVALID_HANDLE_VALUE) {
       const err = win.kernel32.symbols.GetLastError();

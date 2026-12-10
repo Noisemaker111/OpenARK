@@ -432,7 +432,7 @@ export async function runMuxDaemon(): Promise<never> {
     if (payload && len > 0) ssh.stdin!.write(payload);
   };
 
-  let rxBuf = Buffer.alloc(0);
+  let rxBuf: Buffer = Buffer.alloc(0);
   ssh.stdout!.on("data", (chunk: Buffer) => {
     rxBuf = rxBuf.length ? Buffer.concat([rxBuf, chunk]) : chunk;
     while (rxBuf.length >= 9) {
@@ -586,7 +586,7 @@ export async function sshRun(
         Authorization: `Bearer ${st.token}`,
         "X-Cmd": Buffer.from(withCargoPath(remoteCmd), "utf8").toString("base64"),
       },
-      body,
+      body: body as BodyInit | undefined, // Bun's fetch takes a Buffer body as-is
     });
     if (!res.ok || !res.body) return sshExec(remoteCmd, opts);
 

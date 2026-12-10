@@ -196,13 +196,13 @@ for (const s of rawSettings) {
 }
 
 writeFileSync(settingsPath, JSON.stringify(cleaned, null, 2) + "\n");
-const counts = cleaned.reduce(
+const counts = cleaned.reduce<Record<string, number>>(
   (acc, s) => {
     const m = String(s.apply_mode);
     acc[m] = (acc[m] || 0) + 1;
     return acc;
   },
-  {} as Record<string, number>,
+  {},
 );
   console.log(
     `settings.json: kept ${cleaned.length} verified ASE keys (removed ${removed.length} ASA/ghost/dup keys). Modes:`,

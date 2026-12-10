@@ -12,7 +12,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { queryVpsWarmStatus, runVpsWarmScript } from "../lib/bench-ipc.ts";
-import { ARK_BIN, REPO, shQuote, sshRun } from "../lib/ssh.ts";
+import { ARK_BIN, REPO, shQuote, SSH_HOST, sshRun } from "../lib/ssh.ts";
 
 const args = process.argv.slice(2);
 const opt = (k: string) => {
@@ -129,7 +129,7 @@ for (let r = 0; r < runs; r++) {
     const h0 = await lines("hitreg.jsonl");
     const n0 = await lines("net-rate.jsonl");
     const bytes: Record<string, number> = {};
-    const cap = spawn("ssh", ["-o", "BatchMode=yes", "vps", `sudo tcpdump -i any -n -q -l 'udp and src port ${port}'`]);
+    const cap = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, `sudo tcpdump -i any -n -q -l 'udp and src port ${port}'`]);
     let buf = "";
     cap.stdout.on("data", (d: Buffer) => {
       buf += d.toString();
@@ -148,7 +148,7 @@ for (let r = 0; r < runs; r++) {
     const secs = (performance.now() - t0) / 1000;
     const c1 = await cpuTicks();
     cap.kill();
-    spawnSync("ssh", ["-o", "BatchMode=yes", "vps", `sudo pkill -f "tcpdump -i any -n -q -l udp and src port ${port}" || true`]);
+    spawnSync("ssh", ["-o", "BatchMode=yes", SSH_HOST, `sudo pkill -f "tcpdump -i any -n -q -l udp and src port ${port}" || true`]);
     if (w.status) console.error(`[net-ab] fight failed (${v.name} run ${r}): ${w.note}`);
     const hits = await after("hitreg.jsonl", h0);
     const net = await after("net-rate.jsonl", n0);
