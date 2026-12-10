@@ -58,6 +58,19 @@ pub struct SdkDb {
 }
 
 impl SdkDb {
+    pub fn empty(target: &str, ue_version: &str) -> Self {
+        Self {
+            schema: 1,
+            target: target.to_owned(),
+            exe_timestamp: 0,
+            exe_size: 0,
+            ue_version: ue_version.to_owned(),
+            stats: SdkStats::default(),
+            types: Vec::new(),
+            by_name_lower: HashMap::new(),
+        }
+    }
+
     pub fn load(path: &Path) -> Result<Self, String> {
         let bytes = fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))?;
         Self::parse_json(&bytes)

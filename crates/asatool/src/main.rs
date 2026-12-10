@@ -1,6 +1,7 @@
 // main.rs — asatool CLI: persistent PE64 index (functions, strings, xrefs, call graph, CVars, crash triage, abi-match),
 // recon, global finder, x64 disassembler/verify, single-process `--batch` multi-query mode, and live Win32 profiler for ASA.
 mod atlas;
+mod client_render;
 mod disasm;
 mod globals;
 mod index;
@@ -54,7 +55,7 @@ fn print_usage() {
     eprintln!("    asatool recon <target>");
     eprintln!("    asatool globals <target>");
     eprintln!("    asatool strings <target> <pat...>");
-    eprintln!("    asatool verify <target>");
+    eprintln!("    asatool verify <server|client|client-render> [--json] [--emit-rust [path]]");
     eprintln!("    asatool disasm <target> <rva_hex> [--count N]");
     eprintln!("    asatool fn-info <target> [--callers] <rva_hex...>");
     eprintln!("    asatool annotate <target> <stack-profile.json>");
@@ -575,8 +576,70 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
             Ok(())
         }
         "verify" => {
-            let arg = args.get(1).ok_or_else(|| DispatchErr::Usage("verify <target>".into()))?;
-            disasm::run_verify(&resolve_target(arg))?;
+            let target = args
+                .get(1)
+                .ok_or_else(|| {
+                    DispatchErr::Usage(
+                        "verify <server|client|client-render|path> [--json] [--emit-rust [path]]"
+                            .into(),
+                    )
+                })?
+                .as_str();
+            let mut json_mode = false;
+            let mut emit_rust_path: Option<PathBuf> = None;
+            let mut emit_rust_stdout = false;
+            let mut exe_override: Option<String> = None;
+            let mut i = 2;
+            while i < args.len() {
+                match args[i].as_str() {
+                    "--json" => json_mode = true,
+                    "--emit-rust" => {
+                        if let Some(next) = args.get(i + 1) {
+                            if !next.starts_with('-') {
+                                emit_rust_path = Some(PathBuf::from(next));
+                                i += 2;
+                                continue;
+                            }
+                        }
+                        emit_rust_stdout = true;
+                    }
+                    s if !s.starts_with('-') && exe_override.is_none() => {
+                        exe_override = Some(s.to_string());
+                    }
+                    other => {
+                        return Err(DispatchErr::Usage(format!(
+                            "unknown verify arg '{other}'"
+                        )));
+                    }
+                }
+                i += 1;
+            }
+            match target {
+                "client-render" => {
+                    let exe_path = resolve_target(exe_override.as_deref().unwrap_or("client"));
+                    client_render::run_verify_client_render(
+                        &exe_path,
+                        json_mode,
+                        emit_rust_path.as_deref(),
+                        emit_rust_stdout,
+                    )?;
+                }
+                "client" => {
+                    let exe_path = resolve_target(exe_override.as_deref().unwrap_or("client"));
+                    client_render::run_verify_client(&exe_path, json_mode)?;
+                }
+                "server" => {
+                    disasm::run_verify(&resolve_target("server"))?;
+                }
+                other => {
+                    let path = resolve_target(other);
+                    if other.to_ascii_lowercase().contains("arkascended.exe") {
+                        client_render::run_verify_client(&path, json_mode)?;
+                    } else {
+                        disasm::run_verify(&path)?;
+                    }
+                }
+            }
             Ok(())
         }
         "disasm" => {
