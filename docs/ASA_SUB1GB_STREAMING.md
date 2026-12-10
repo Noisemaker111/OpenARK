@@ -115,11 +115,9 @@ Offline & loopback test suites:
 
 ---
 
-## 4. Exact 1-Step Client Hookup Contract (Ready After Phase 2D Releases `client/`)
+## 4. Client Runtime Hookup Status (Wired & Offline-Proven)
 
-`client-stream` (`asa-client-stream.exe`) and `client-seed/on-demand-cdn.ts` already expose the complete multi-container HTTP/1.1 & shared L2 `blocks.cas` + `lru_index.bin` (`ASACAS01`, which ALREADY stores a multi-container string table!) contract.
-
-Right now, the Win32 IAT hook lives in `client/crates/asa-client-loader/src/{vucas_bridge.rs,local_cas.rs}` and `client/crates/asa-client-prof/src/virtual_ucas.rs` (note: `client/crates/asa-iostore` is the offline `.utoc`/`.pak` inspector/stripper and needs **0** runtime hook changes — only an optional CLI helper if we later want `asa-iostore` to emit `.header-blocks.{json,bin}` in Rust).
+`client-stream` (`asa-client-stream.exe`), `client-seed/on-demand-cdn.ts`, `client/crates/asa-client-loader/src/vucas_bridge.rs`, and `client/crates/asa-client-prof/src/virtual_ucas.rs` now share the complete multi-container HTTP/1.1, shared `ASACAS01` L2 CAS (`blocks.cas` + `lru_index.bin`), and zero-CLI sibling `ark-stream.json` auto-spawn contract (note: `client/crates/asa-iostore` is the offline `.utoc`/`.pak` inspector/stripper and needs **0** runtime hook changes).
 
 ### Multi-Container HTTP & CAS Contract Served Today by `asa-client-stream.exe`
 
@@ -134,24 +132,16 @@ Right now, the Win32 IAT hook lives in `client/crates/asa-client-loader/src/{vuc
 - **Catalog Discovery:** `GET /containers` returns all loaded `.utoc` containers, `effective_ucas_size`, `virtualized`, and `sidecar_blocks`.
 - **Shared Zero-IPC L2 CAS (`lru_index.bin`, `ASACAS01`):** already encodes multi-container `(container_id, block_idx, size_bytes, disk_offset)` entries keyed by container stem (`pakchunk0-Windows`, `pakchunk0optional-Windows`, `pakchunk98-Windows`, `pakchunk99-Windows`) inside one shared `blocks.cas`.
 
-### Minimal 1-Step Hookup Diff Needed in `client/` Once Phase 2D Completes
+### Shipped Client Runtime Hookup (`client/`)
 
-1. **`client/crates/asa-client-loader/src/vucas_bridge.rs` (`PersistentVucasBridge`) & `client/crates/asa-client-prof/src/virtual_ucas.rs` (`VirtualUcasEngine`):**
-   - Replace single `target_filename: String` + single `cached_size: AtomicU64` + single `local_cas: Option<Arc<LocalCasReader>>` with a small `Vec<VirtualFileTarget>` (or `HashMap<String, VirtualFileTarget>` keyed by lowercase basename):
-     ```rust
-     struct VirtualFileTarget {
-         filename: String,          // e.g. "pakchunk0-Windows.ucas"
-         http_path: String,         // e.g. "/ucas/pakchunk0-Windows" (or "/file/pakchunk0-Windows.pak")
-         cached_size: AtomicU64,    // resolved via HEAD /ucas/<filename> or sibling .utoc
-         local_cas: Option<Arc<LocalCasReader>>, // opened from Paks/<stem>.utoc + shared cache_dir
-     }
-     ```
-   - Store `target_idx: u8` on each `HandleSlot` (keeps the existing `0x5655_4341` tagged pseudo-handle layout unchanged!).
-   - Parse `ASA_VIRTUAL_UCAS_FILES` (comma-separated, e.g. `pakchunk0-Windows.ucas,pakchunk0optional-Windows.ucas,pakchunk98-Windows.ucas,pakchunk99-Windows.ucas,pakchunk0-Windows.pak`) OR auto-read sibling `ark-stream.json`'s `virtual_containers` list, keeping `ASA_VIRTUAL_UCAS_FILE` as single-container fallback!
-   - For `HttpRangeClient`: accept base URL `http://127.0.0.1:8088` and pass `target.http_path` per request instead of a single fixed `endpoint.path` (reusing the exact same keep-alive socket pool!).
-   - In `PersistentVucasBridge::init_local_cas_from_env()`: loop over every `.ucas` target, calling existing `LocalCasReader::open(cache_dir, paks_dir.join(format!("{stem}.utoc")), Some(stem), 0)` — `LocalCasReader` ALREADY filters `lru_index.bin` by `container_name`!
-2. **Live Cutover Sequence (after `client/` hookup passes live join proof):**
+1. **`client/crates/asa-client-loader/src/vucas_bridge.rs` (`PersistentVucasBridge`) & `client/crates/asa-client-prof/src/virtual_ucas.rs` (`VirtualUcasEngine`) — SHIPPED:**
+   - Generalized single-target state to `Vec<VirtualFileTarget>` keyed by lowercase basename + `target_idx: u8` on each `HandleSlot` (preserving the exact `0x5655_4341` tagged pseudo-handle layout and `CLIENT_HOST_ABI_VERSION = 1` via high-byte target multiplexing where target `0` stays bit-identical to legacy offsets).
+   - Supports `ASA_VIRTUAL_UCAS_FILES` (CSV), sibling `<exe_dir>/ark-stream.json` (`virtual_containers` / `virtual_container`), and legacy single-container `ASA_VIRTUAL_UCAS_FILE` (`0` overhead when neither env nor `ark-stream.json` enables streaming; fail-closed on malformed JSON or `stream_enabled: false`).
+   - `HttpRangeClient` issues per-target `HEAD`/`GET /ucas/<filename>` (`.ucas`) and `/file/<filename>` (`.pak`) over the shared keep-alive TCP pool, and `PersistentVucasBridge::init_local_cas_for_dir` opens one `LocalCasReader` per `.ucas` target against the shared `ASACAS01` `lru_index.bin`.
+   - When activated via sibling `ark-stream.json` (`stream_enabled: true`) and `listen_addr/health` is not already serving, spawns sibling `asa-client-stream.exe --from-config <ark-stream.json> --watch-pid <current_pid>` (`CREATE_NO_WINDOW`) on a background thread strictly outside `DllMain` loader lock and gates the first HTTP fallback on `/health` readiness via a lock-free-fast-path `DaemonReadyGate`.
+   - `client/crates/asa-client-prof/src/sdk_client_dump.rs`: wired `asa_sdk_dump::dump_if_requested(CLIENT_98_15_CONFIG)` + `shutdown_watcher` behind opt-in `ASA_DUMP_SDK=1` (`0` overhead when unset).
+2. **Live Cutover Sequence (Ready Once RTX 3070 Is Free):**
    1. Run `bun client-seed/build-pakchunk0-sidecar.ts build --out-dir "<PaksDir>" --allow-steam-write` (writes `5.54 MiB` of SHA-256 verified sidecars next to `pakchunk0-Windows.utoc` and `pakchunk98-Windows.utoc`).
    2. Update `ark-stream.json` `virtual_containers` to `["pakchunk0-Windows.ucas", "pakchunk0optional-Windows.ucas", "pakchunk98-Windows.ucas", "pakchunk99-Windows.ucas"]` (plus `"pakchunk0-Windows.pak"` for Tier B `0.755 GiB`).
-   3. Start `on-demand-cdn.ts` + `asa-client-stream.exe`, boot & join the streamed ASA server with the virtualized containers active (`--force-origin` / `virtual_containers`) BEFORE deleting any `.ucas` file.
+   3. Start `on-demand-cdn.ts` (client auto-spawns sibling `asa-client-stream.exe --from-config ark-stream.json --watch-pid <pid>`), boot & join the streamed ASA server with the virtualized containers active BEFORE deleting any `.ucas` file.
    4. Only after a clean live join with `0` `vucas_error`s, remove `pakchunk0-Windows.ucas`, `pakchunk0optional-Windows.ucas`, `pakchunk98-Windows.ucas` (and optionally `pakchunk0-Windows.pak`), then refresh `appmanifest_2399830.acf` via `bun client-seed/steam-manifest.ts`.
