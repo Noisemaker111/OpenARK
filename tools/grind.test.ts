@@ -6,7 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import {
   ALL_CELLS,
+  AB_ARM_ORDER,
   CELL_TARGETS,
+  abPatchedEnv,
+  buildAseAbPlan,
+  evaluateAbFramesDir,
+  formatAseAbPlan,
   LAYER2_CONSERVATION_TRAPS,
   LAYER3_ORACLE_GATES,
   REPO_ROOT,
@@ -398,5 +403,217 @@ describe("CLI end-to-end offline & dry-run verification", () => {
     const cliJson = JSON.parse(cliRes.stdout.toString());
     expect(cliJson.event).toBe("ase_grind_regimes_dry_run");
     expect(cliJson.regimesCount).toBe(5);
+  });
+});
+
+describe("Layer 3+4 stock-vs-patched A/B (`grind.ts --ab`)", () => {
+  // Same shape as the real Steam atlas: three maps cover all 8 extreme regimes.
+  const abAtlas: AseWorldAtlas = {
+    schema: 1,
+    game: "ASE",
+    ark_root: "C:/ARK",
+    elapsed_ms: 12,
+    summary: {
+      maps_total: 4,
+      maps_installed: 3,
+      maps_uninstalled_declared: 1,
+      maps_dir_umaps: 900,
+      dlc_mods_umaps: 204,
+      utility_umaps: 0,
+      workshop_mod_umaps: 0,
+      total_official_umaps: 1104,
+      world_settings_overrides: 13,
+      regimes_covered: 8,
+    },
+    world_settings_overrides: [],
+    maps: [
+      {
+        map_name: "Gen2",
+        installed: true,
+        source_dir: "Mods/Gen2",
+        root_umap: null,
+        world_settings_override: null,
+        submap_count: 300,
+        detected_grids: ["Space", "Boss", "XYGrid"],
+        grid_counts: { space: 20, boss: 10, foliage: 30, sky_lighting: 9 },
+        regimes: ["zero_g_space", "clouds_sky", "dense_foliage_base", "urban_megastructure", "boss_arena_instance"],
+        regime_evidence: { zero_g_space: ["Space_Asteroids_0_Geo"], dense_foliage_base: ["A10_Near_Eden_2"] },
+      },
+      {
+        map_name: "Aquatica",
+        installed: true,
+        source_dir: "Mods/Aquatica",
+        root_umap: null,
+        world_settings_override: null,
+        submap_count: 120,
+        detected_grids: ["Underworld", "Cave", "Ocean"],
+        grid_counts: { underworld: 40, cave: 20, ocean: 5 },
+        regimes: ["underground_rad_cave", "deep_ocean"],
+        regime_evidence: { underground_rad_cave: ["AQ_Abyss_Foliage_Far"] },
+      },
+      {
+        map_name: "Ragnarok",
+        installed: true,
+        source_dir: "Mods/Ragnarok",
+        root_umap: null,
+        world_settings_override: null,
+        submap_count: 200,
+        detected_grids: ["Ocean", "XYGrid"],
+        grid_counts: { ocean: 60, foliage: 10 },
+        regimes: ["deep_ocean", "extreme_heat_volcanic"],
+        regime_evidence: { deep_ocean: ["Ragnarok_A1_Underwater"], extreme_heat_volcanic: ["Ragnarok_A3_Volcano_Far"] },
+      },
+      {
+        map_name: "Valguero",
+        installed: false,
+        source_dir: "",
+        root_umap: null,
+        world_settings_override: null,
+        submap_count: 0,
+        detected_grids: [],
+        grid_counts: {},
+        regimes: ["zero_g_space"],
+      },
+    ],
+  };
+  const abAtlasFile = path.join(tmpRoot, "ab-ase-world-atlas.json");
+  writeFileSync(abAtlasFile, JSON.stringify(abAtlas), "utf8");
+
+  test("parses --ab flags in flag-first and subcommand forms", () => {
+    const p = parseGrindArgs(["--ab", "--regimes", "--bisect", "--dry-run", "--json"]);
+    expect(p.command).toBe("ab");
+    expect([p.regimes, p.bisect, p.dryRun, p.json]).toEqual([true, true, true, true]);
+    const q = parseGrindArgs(["ab", "--map", "Ragnarok", "--frames", "caps"]);
+    expect(q.command).toBe("ab");
+    expect(q.map).toBe("Ragnarok");
+    expect(q.framesDir).toBe(path.resolve("caps"));
+    expect(q.regimes).toBe(false);
+    expect(() => parseGrindArgs(["--ab", "--frames"])).toThrow("missing value");
+  });
+
+  test("--regimes plans the minimal 3-map covering set with stock/patched arms from the real OPT_REGISTRY", async () => {
+    const plan = await buildAseAbPlan({ regimes: true, bisect: true, atlasPath: abAtlasFile });
+    expect(plan.coveringMaps.sort()).toEqual(["Aquatica", "Gen2", "Ragnarok"]);
+    expect(plan.regimesCovered).toBe(8);
+    expect(plan.probes.flatMap((p) => p.regimes).sort()).toHaveLength(8);
+    expect(plan.optRegistry.count).toBe(20);
+    expect(plan.stockEnv).toEqual({ ARK_ALL_OPTS: "0" });
+    expect(plan.patchedEnv.ARK_OPT_DISABLE?.split(",").sort()).toEqual(["buildfix", "dino_collision", "graphics", "hitreg"]);
+    for (const probe of plan.probes) {
+      expect(probe.arms.map((a) => a.name)).toEqual([...AB_ARM_ORDER]);
+      expect(probe.arms[0].overrideFile).toContain("ARK_ALL_OPTS=0\n");
+      expect(probe.arms[1].overrideFile).toContain("ARK_OPT_DISABLE=");
+      expect(probe.arms[1].captures).toEqual(["patchedB.bmp", "patchedB10.bmp"]);
+    }
+    // Bisection only flips HotToggle Tier0/Tier1 opts, in <= ceil(log2 N) hot-swaps, and self-checks every culprit.
+    expect(plan.bisect.candidates).not.toContain("hooks.root");
+    expect(plan.bisect.candidates).not.toContain("loadfix");
+    expect(plan.bisect.candidates).not.toContain("hitreg");
+    expect(plan.bisect.maxSteps).toBe(Math.ceil(Math.log2(plan.bisect.candidates.length)));
+    expect(plan.bisect.selfCheck).toEqual({
+      candidates: plan.bisect.candidates.length,
+      isolated: plan.bisect.candidates.length,
+      maxStepsUsed: plan.bisect.maxSteps,
+      misses: [],
+    });
+    const text = formatAseAbPlan(plan);
+    expect(text).toContain("3 maps, 8 regimes");
+    expect(text).toContain(`self-check: ${plan.bisect.candidates.length}/${plan.bisect.candidates.length} culprits isolated`);
+  });
+
+  test("without --regimes probes one map; Tier2OptIn opts are excluded from the patched arm", async () => {
+    const plan = await buildAseAbPlan({ regimes: false, bisect: false, map: "Ragnarok" });
+    expect(plan.coveringMaps).toEqual(["Ragnarok"]);
+    expect(plan.atlasSource).toBe("not_used");
+    expect(plan.bisect.selfCheck).toBeNull();
+    expect(abPatchedEnv([])).toEqual({ ARK_ALL_OPTS: "1" });
+  });
+
+  test("CLI: `--ab --regimes --bisect --dry-run --json` emits the plan; live runs refuse with exit 2", () => {
+    const res = Bun.spawnSync(
+      ["bun", "tools/grind.ts", "--ab", "--regimes", "--bisect", "--dry-run", "--json", "--atlas", abAtlasFile],
+      { cwd: REPO_ROOT },
+    );
+    expect(res.exitCode).toBe(0);
+    const json = JSON.parse(res.stdout.toString());
+    expect(json.event).toBe("ase_grind_ab_dry_run");
+    expect(json.coveringMaps.sort()).toEqual(["Aquatica", "Gen2", "Ragnarok"]);
+    expect(json.bisect.selfCheck.misses).toEqual([]);
+
+    const live = Bun.spawnSync(["bun", "tools/grind.ts", "--ab", "--atlas", abAtlasFile], { cwd: REPO_ROOT });
+    expect(live.exitCode).toBe(2);
+    expect(live.stderr.toString()).toContain("bench/run.ts");
+  });
+
+  test("--frames judges a captured A/B/A2 set: healthy passes, frozen water fails, missing evidence fails", () => {
+    const [w, h] = [64, 48];
+    const frame = (phase: number, still = false) => {
+      const px = new Uint8Array(w * h * 4);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const water = x < 32 && !still ? Math.round(100 * Math.sin((x + y) * 0.6 + phase)) : 0;
+          px[i] = 30 + (x % 40);
+          px[i + 1] = 90 + water;
+          px[i + 2] = 140 + (y % 30);
+          px[i + 3] = 255;
+        }
+      }
+      return px;
+    };
+    const bmp = (rgba: Uint8Array) => {
+      const stride = Math.ceil((w * 3) / 4) * 4;
+      const out = new Uint8Array(54 + stride * h);
+      const v = new DataView(out.buffer);
+      out[0] = 0x42;
+      out[1] = 0x4d;
+      v.setUint32(10, 54, true);
+      v.setUint32(14, 40, true);
+      v.setInt32(18, w, true);
+      v.setInt32(22, h, true);
+      v.setUint16(28, 24, true);
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const s = (y * w + x) * 4;
+          const d = 54 + (h - 1 - y) * stride + x * 3;
+          out[d] = rgba[s + 2];
+          out[d + 1] = rgba[s + 1];
+          out[d + 2] = rgba[s];
+        }
+      }
+      return out;
+    };
+    const writeSet = (dir: string, patchedFrozen: boolean, diag: string | null) => {
+      const set: Record<string, Uint8Array> = {
+        stockA: frame(0),
+        stockA10: frame(1.2),
+        patchedB: frame(0),
+        patchedB10: patchedFrozen ? frame(0) : frame(1.2),
+        stockA2: frame(0),
+      };
+      for (const [name, px] of Object.entries(set)) writeFileSync(path.join(dir, `${name}.bmp`), bmp(px));
+      if (diag !== null) writeFileSync(path.join(dir, "ark-render-diag.jsonl"), diag);
+    };
+
+    const healthy = mkdtempSync(path.join(tmpRoot, "ab-healthy-"));
+    writeSet(healthy, false, '{"t_ms":1,"tid":1,"kind":"hitch","msg":"ok"}\n');
+    const ok = evaluateAbFramesDir(healthy);
+    expect(ok.missing).toEqual([]);
+    expect(ok.result.verdict.failures).toEqual([]);
+    expect(ok.result.verdict.pass).toBe(true);
+
+    const frozen = mkdtempSync(path.join(tmpRoot, "ab-frozen-"));
+    writeSet(frozen, true, "");
+    const bad = evaluateAbFramesDir(frozen);
+    expect(bad.result.verdict.pass).toBe(false);
+    expect(bad.result.verdict.failures.some((f) => f.startsWith("motion-parity"))).toBe(true);
+    const cli = Bun.spawnSync(["bun", "tools/grind.ts", "--ab", "--frames", frozen, "--json"], { cwd: REPO_ROOT });
+    expect(cli.exitCode).toBe(1);
+
+    const noDiag = mkdtempSync(path.join(tmpRoot, "ab-nodiag-"));
+    writeSet(noDiag, false, null);
+    const miss = evaluateAbFramesDir(noDiag);
+    expect(miss.missing).toEqual(["ark-render-diag.jsonl"]);
+    expect(miss.result.verdict.pass).toBe(false);
   });
 });
