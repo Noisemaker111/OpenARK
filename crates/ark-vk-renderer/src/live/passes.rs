@@ -24,10 +24,10 @@ impl LiveBackend {
         self.upload_frame_dynamic_buffers(packet);
 
         // 2-cascade camera-centered orthographic sun view-projections:
-        // Near +-28 m (2.7 cm/texel crisp foreground palm/beach shadows) + Far +-80 m (7.8 cm/texel treeline/cliffs)
+        // Near +-28 m (2.7 cm/texel crisp foreground palm/beach shadows) + Far +-100 m (treeline/cliffs)
         let sun_dir = normalize3(packet.sun_direction);
         let sun_vp_near = build_sun_ortho_zup(sun_dir, 2_800.0, 14_000.0);
-        let sun_vp = build_sun_ortho_zup(sun_dir, 8_000.0, 22_000.0);
+        let sun_vp = build_sun_ortho_zup(sun_dir, 10_000.0, 26_000.0);
 
         let uniform = LiveFrameUniform {
             view_proj: packet.view_projection,
@@ -66,6 +66,12 @@ impl LiveBackend {
 
         self.encode_shadow_passes(&mut encoder, packet);
         self.encode_main_and_sky_pass(&mut encoder, packet);
+        // Snapshot scene depth once for water mask + Pass 5 SSR/refraction & depth-aware post.
+        encoder.copy_texture_to_texture(
+            self.depth_tex.as_image_copy(),
+            self.depth_copy_tex.as_image_copy(),
+            self.extent,
+        );
         if packet.water_enabled {
             self.encode_water_pass(&mut encoder);
         }
@@ -356,12 +362,7 @@ impl LiveBackend {
     }
 
     fn encode_water_pass(&self, encoder: &mut wgpu::CommandEncoder) {
-        // --- Pass 4: Depth-Aware Physically-Based Water Surface ---
-        encoder.copy_texture_to_texture(
-            self.depth_tex.as_image_copy(),
-            self.depth_copy_tex.as_image_copy(),
-            self.extent,
-        );
+        // --- Pass 4: Hardware Depth-Tested Water Mask (writes HDR alpha = 0.0; RGB seabed stays pristine for Pass 5 SSR+refraction!) ---
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("Pass 4: Water Surface"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -417,6 +418,8 @@ impl LiveBackend {
         });
         pass.set_pipeline(&self.post_pipeline);
         pass.set_bind_group(0, &self.post_bg, &[]);
+        pass.set_bind_group(1, &self.water_depth_bg, &[]);
+        pass.set_bind_group(2, &self.frame_bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
 

@@ -292,52 +292,58 @@ fn eval_pbr(albedo: vec3f, roughness: f32, metallic: f32, n: vec3f, v: vec3f, l:
     return (kd * albedo / PI + spec) * rad * n_dot_l;
 }
 
-// 6-tap / 4-tap rotated Vogel disk using textureSampleCompareLevel (zero uniform-flow overhead!)
-fn pcf_vogel_6_near(uv: vec2f, cmp_z: f32, radius: f32, angle0: f32) -> f32 {
-    var acc = 0.0;
-    let golden = 2.39996323;
+// Smooth 17-tap 2-ring overlapping Vogel/Poisson disk PCF (center + 6 inner + 10 outer -> wide ~12 cm UE5 palm penumbra, ZERO grid dots!)
+fn pcf_smooth_17_near(uv: vec2f, cmp_z: f32, radius: f32) -> f32 {
+    var acc = textureSampleCompareLevel(shadow_map_near, shadow_sampler, clamp(uv, vec2f(0.0), vec2f(1.0)), cmp_z) * 0.12;
+    let r1 = radius * 0.44;
+    let r2 = radius;
+    // Inner 6-tap hexagon
     for (var i = 0; i < 6; i++) {
-        let fi = f32(i);
-        let r = sqrt((fi + 0.5) / 6.0) * radius;
-        let a = fi * golden + angle0;
-        let off = vec2f(cos(a), sin(a)) * r;
-        acc += textureSampleCompareLevel(shadow_map_near, shadow_sampler, clamp(uv + off, vec2f(0.0), vec2f(1.0)), cmp_z);
+        let a = f32(i) * 1.04719755 + 0.25;
+        let off = vec2f(cos(a), sin(a)) * r1;
+        acc += textureSampleCompareLevel(shadow_map_near, shadow_sampler, clamp(uv + off, vec2f(0.0), vec2f(1.0)), cmp_z) * 0.08;
     }
-    return acc * (1.0 / 6.0);
+    // Outer 10-tap decagon (overlaps inner ring cleanly, zero gaps!)
+    for (var j = 0; j < 10; j++) {
+        let a = f32(j) * 0.62831853 + 0.52;
+        let off = vec2f(cos(a), sin(a)) * r2;
+        acc += textureSampleCompareLevel(shadow_map_near, shadow_sampler, clamp(uv + off, vec2f(0.0), vec2f(1.0)), cmp_z) * 0.04;
+    }
+    return acc;
 }
 
-fn pcf_vogel_4_far(uv: vec2f, cmp_z: f32, radius: f32, angle0: f32) -> f32 {
-    var acc = 0.0;
-    let golden = 2.39996323;
-    for (var i = 0; i < 4; i++) {
-        let fi = f32(i);
-        let r = sqrt((fi + 0.5) / 4.0) * radius;
-        let a = fi * golden + angle0;
-        let off = vec2f(cos(a), sin(a)) * r;
-        acc += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(uv + off, vec2f(0.0), vec2f(1.0)), cmp_z);
-    }
-    return acc * 0.25;
+// Smooth 5-tap cross bilinear PCF for far cascade (zero per-pixel dither noise!)
+fn pcf_cross_5_far(uv: vec2f, cmp_z: f32, radius: f32) -> f32 {
+    var acc = textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(uv, vec2f(0.0), vec2f(1.0)), cmp_z) * 0.28;
+    acc += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(uv + vec2f(radius, radius) * 0.707, vec2f(0.0), vec2f(1.0)), cmp_z) * 0.18;
+    acc += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(uv + vec2f(-radius, radius) * 0.707, vec2f(0.0), vec2f(1.0)), cmp_z) * 0.18;
+    acc += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(uv + vec2f(radius, -radius) * 0.707, vec2f(0.0), vec2f(1.0)), cmp_z) * 0.18;
+    acc += textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(uv + vec2f(-radius, -radius) * 0.707, vec2f(0.0), vec2f(1.0)), cmp_z) * 0.18;
+    return acc;
 }
 
 fn sample_shadow(world_pos: vec3f, normal: vec3f, screen_px: vec2f) -> f32 {
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let slope = clamp(1.0 - max(dot(normal, sun_dir), 0.0), 0.0, 1.0);
-    let angle0 = ign(screen_px) * (2.0 * PI);
+    let cam_dist = length(world_pos);
+    let near_bias_scale = clamp(cam_dist / 220.0, 0.20, 1.0);
 
-    // Cascade 0: High-res Near shadow map (+-22 m, ~2.1 cm/texel) — early-out skips far cascade!
-    let biased_near = world_pos + normal * (3.5 + slope * 4.5) + sun_dir * 3.0;
+    // Cascade 0: High-res Near shadow map (+-28 m, 2.7 cm/texel) with soft 17-tap palm penumbra
+    let biased_near = world_pos + (normal * (2.8 + slope * 3.8) + sun_dir * 2.4) * near_bias_scale;
     let clip_n = frame.sun_view_proj_near * vec4f(biased_near, 1.0);
     let ndc_n = clip_n.xyz / max(clip_n.w, 1e-5);
     let edge_n = max(abs(ndc_n.x), abs(ndc_n.y));
     let in_near = edge_n < 0.96 && ndc_n.z > 0.0 && ndc_n.z < 1.0;
 
+    let near_rad = mix(1.4, 4.6, near_bias_scale) / 2048.0;
+
     if (in_near && edge_n < 0.78) {
         let uv_n = vec2f(ndc_n.x * 0.5 + 0.5, -ndc_n.y * 0.5 + 0.5);
-        return pcf_vogel_6_near(uv_n, clamp(ndc_n.z - 0.00030, 0.0, 1.0), 1.8 / 2048.0, angle0);
+        return pcf_smooth_17_near(uv_n, clamp(ndc_n.z - 0.00026 * near_bias_scale, 0.0, 1.0), near_rad);
     }
 
-    // Cascade 1: Far shadow map (+-85 m) — early-out skips shadow sampling completely on distant terrain!
-    let biased_far = world_pos + normal * (9.0 + slope * 11.0) + sun_dir * 7.0;
+    // Cascade 1: Far shadow map (+-100 m)
+    let biased_far = world_pos + normal * (10.0 + slope * 12.0) + sun_dir * 7.5;
     let clip_f = frame.sun_view_proj * vec4f(biased_far, 1.0);
     let ndc_f = clip_f.xyz / max(clip_f.w, 1e-5);
     let edge_f = max(abs(ndc_f.x), abs(ndc_f.y));
@@ -346,13 +352,13 @@ fn sample_shadow(world_pos: vec3f, normal: vec3f, screen_px: vec2f) -> f32 {
     var far_val = 1.0;
     if (in_far) {
         let uv_f = vec2f(ndc_f.x * 0.5 + 0.5, -ndc_f.y * 0.5 + 0.5);
-        let pcf_far = pcf_vogel_4_far(uv_f, clamp(ndc_f.z - 0.00050, 0.0, 1.0), 1.8 / 2048.0, angle0);
+        let pcf_far = pcf_cross_5_far(uv_f, clamp(ndc_f.z - 0.00052, 0.0, 1.0), 1.8 / 2048.0);
         let far_fade = smoothstep(0.84, 0.98, edge_f);
         far_val = mix(pcf_far, 1.0, far_fade);
     }
     if (in_near) {
         let uv_n = vec2f(ndc_n.x * 0.5 + 0.5, -ndc_n.y * 0.5 + 0.5);
-        let pcf_near = pcf_vogel_6_near(uv_n, clamp(ndc_n.z - 0.00030, 0.0, 1.0), 1.8 / 2048.0, angle0);
+        let pcf_near = pcf_smooth_17_near(uv_n, clamp(ndc_n.z - 0.00026 * near_bias_scale, 0.0, 1.0), near_rad);
         let near_blend = smoothstep(0.78, 0.96, edge_n);
         return mix(pcf_near, far_val, near_blend);
     }
@@ -360,54 +366,60 @@ fn sample_shadow(world_pos: vec3f, normal: vec3f, screen_px: vec2f) -> f32 {
 }
 
 fn sky_gradient(ray_dir: vec3f) -> vec3f {
-    // Crisp tropical coastal daylight sky matching UE5 TheIsland_WP
-    let sky_zenith = vec3f(0.14, 0.44, 0.62);
-    let sky_mid = vec3f(0.38, 0.64, 0.72);
-    let sky_horizon = vec3f(0.76, 0.84, 0.80);
+    // Crisp luminous tropical coastal daylight sky matching UE5 TheIsland_WP (luma ~208, std ~31)
+    let sky_zenith = vec3f(0.15, 0.44, 0.61);
+    let sky_mid = vec3f(0.42, 0.67, 0.72);
+    let sky_horizon = vec3f(0.84, 0.88, 0.80);
     let elev = clamp(ray_dir.z, 0.0, 1.0);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_cos = max(dot(ray_dir, sun_dir), 0.0);
     var sky = mix(sky_horizon, sky_mid, smoothstep(0.0, 0.22, elev));
     sky = mix(sky, sky_zenith, smoothstep(0.16, 0.78, elev));
     let horizon_glow = pow(1.0 - elev, 4.0) * 0.24;
-    sky += frame.sun_color_exposure.rgb * (horizon_glow * (0.45 + 0.55 * pow(sun_cos, 3.0)));
-    let mie = pow(sun_cos, 12.0) * 0.18 + pow(sun_cos, 220.0) * 2.4;
+    sky += frame.sun_color_exposure.rgb * (horizon_glow * (0.48 + 0.52 * pow(sun_cos, 3.0)));
+    let mie = pow(sun_cos, 12.0) * 0.16 + pow(sun_cos, 220.0) * 2.4;
     sky += frame.sun_color_exposure.rgb * mie;
     return sky;
 }
 
 fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
+    // Calibrated UE5 ExponentialHeightFog + SkyAtmosphere aerial perspective:
+    // Clear foreground (<45 m), warm sunlit tropical haze over jungle (80-250 m), luminous hazy Obelisk (~1 km).
     let dist = length(world_pos);
     let ray_dir = world_pos / max(dist, 1.0);
-    let fog_start = 18000.0; // 180 m — keeps foreground & far beach crisp and saturated!
-    let eff = max(dist - fog_start, 0.0);
-    let density = frame.sky_horizon_fog.w * 0.85;
-    let fog = clamp(1.0 - exp(-eff * density), 0.0, 0.50);
-    let fog_col = mix(vec3f(0.62, 0.74, 0.76), sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.06))), 0.35);
+    let eff = max(dist - 4500.0, 0.0);
+    let h_above = max(world_pos.z - frame.water_and_cam.x, 0.0);
+    let height_scale = exp(-h_above * 0.00008);
+    let density = frame.sky_horizon_fog.w * (1.00 * mix(0.65, 1.0, height_scale));
+    let fog = clamp(1.0 - exp(-eff * density), 0.0, 0.58);
+    let sun_dir = normalize(frame.sun_dir_intensity.xyz);
+    let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.10;
+    let fog_base = vec3f(0.68, 0.77, 0.70) + frame.sun_color_exposure.rgb * vec3f(0.08, 0.07, 0.04) * (0.35 + sun_inscatter);
+    let fog_col = mix(fog_base, sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.05))), 0.35);
     return mix(color, fog_col, fog);
 }
 
 fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic: f32) -> vec3f {
     let up = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
-    // Physically balanced warm tropical hemisphere irradiance: rich golden sand bounce below, soft sky dome above.
-    let sky_fill = mix(vec3f(0.39, 0.40, 0.37), vec3f(0.22, 0.34, 0.45), up);
-    let ground_bounce = vec3f(0.39, 0.23, 0.10);
-    let diff_irrad = mix(ground_bounce, sky_fill, smoothstep(0.22, 0.90, up)) * 0.42;
+    // Physical tropical Lumen multi-bounce GI: balanced warm sunlit sand/rock bounce + luminous sky dome!
+    let sun_warm = frame.sun_color_exposure.rgb * vec3f(1.06, 0.94, 0.78);
+    let sky_fill = mix(vec3f(0.46, 0.43, 0.36), vec3f(0.32, 0.38, 0.38), up) * sun_warm;
+    let ground_bounce = vec3f(0.50, 0.34, 0.18) * sun_warm;
+    let diff_irrad = mix(ground_bounce, sky_fill, smoothstep(0.18, 0.88, up)) * 0.34;
 
     let n_dot_v = max(dot(n, v), 0.02);
     let f0 = mix(vec3f(0.04), albedo, metallic);
     let f_env = fresnel_schlick_roughness(n_dot_v, f0, roughness);
     let kd = (vec3f(1.0) - f_env) * (1.0 - metallic);
 
-    // Subtle roughness-attenuated sky/ground specular reflection (strong on metal/wet sand, near-zero on rough sand/rock!)
     let refl = reflect(-v, n);
     let env_raw = select(
-        mix(ground_bounce * 0.65, vec3f(0.38, 0.48, 0.52), clamp(refl.z * 3.0 + 1.0, 0.0, 1.0)),
+        mix(ground_bounce * 0.65, vec3f(0.40, 0.45, 0.44), clamp(refl.z * 3.0 + 1.0, 0.0, 1.0)),
         sky_gradient(refl),
         refl.z >= 0.0
     );
     let smooth_pow = (1.0 - roughness) * (1.0 - roughness);
-    let spec_env = env_raw * f_env * (smooth_pow * 0.85 + metallic * 0.35);
+    let spec_env = env_raw * f_env * (smooth_pow * 0.68 + metallic * 0.35);
 
     return kd * albedo * diff_irrad + spec_env;
 }
@@ -485,90 +497,109 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     var cavity_ao = 1.0;
 
     if (is_obelisk) {
-        // Crisp dark gunmetal-titanium Obelisk armor plating + glowing crimson energy core veins (matching UE5 Red Obelisk!)
+        // Crisp dark gunmetal-titanium Obelisk armor plating + glowing crimson energy core veins + micro panel seams
         let p_m = in.world * 0.01;
         let panel_h = abs(fract(p_m.z * 0.06) - 0.5) * 2.0;
         let panel_v = abs(fract((p_m.x - p_m.y) * 0.05) - 0.5) * 2.0;
+        let micro_plate = abs(fract(p_m.z * 0.22) - 0.5) * 2.0;
         let seam = smoothstep(0.05, 0.14, min(panel_h, panel_v));
+        let micro_seam = smoothstep(0.06, 0.16, micro_plate);
         let bevel = smoothstep(0.12, 0.40, abs(n.z));
-        let gunmetal = vec3f(0.12, 0.15, 0.19) * (0.68 + 0.32 * seam);
-        albedo = mix(gunmetal, vec3f(0.28, 0.33, 0.39), bevel);
-        n = perturb_normal_screen(in.world, n, seam, 0.28);
-        roughness = mix(0.38, 0.18, seam);
+        let gunmetal = vec3f(0.16, 0.20, 0.24) * (0.64 + 0.36 * seam) * (0.86 + 0.14 * micro_seam);
+        albedo = mix(gunmetal, vec3f(0.34, 0.40, 0.46), bevel);
+        n = perturb_normal_screen(in.world, n, seam * 0.65 + micro_seam * 0.35, 0.38);
+        roughness = mix(0.36, 0.16, seam);
     } else if (untextured && !alpha_masked) {
-        // Fast sculpted terracotta/ochre Island sandstone + sharp ridge crevices, micro-pitting & AO (3x faster ALU!)
+        // Physically calibrated Island sandstone (linear RGB ratio 1.00 : 0.66 : 0.36 matching UE5 sunlit sandstone!)
         let p_m = in.world * 0.01;
         let dist = length(in.world);
-        let bump_fade = 1.0 - smoothstep(2000.0, 12000.0, dist);
-        let n_big = fbm_t(p_m.xy * 0.32 + vec2f(p_m.z * 0.28, -p_m.z * 0.22));
-        let n_med = fbm_t(vec2f(p_m.x * 1.15 + p_m.y * 0.95, p_m.z * 1.95 + n_big * 2.4));
-        let n_fine = vnoise_t(p_m.xy * 5.2 + vec2f(p_m.z * 4.5, -p_m.z * 3.3));
-        let micro_pit = vnoise_t(p_m.xy * 13.5 + vec2f(p_m.z * 11.0, -p_m.z * 8.5));
-        let crack = abs(vnoise_t(vec2f(p_m.x * 1.45 - p_m.y * 1.15, p_m.z * 1.90) + vec2f(n_big * 1.2)) * 2.0 - 1.0);
-        let strata = 0.62 + 0.50 * smoothstep(0.14, 0.86, fract(p_m.z * 1.15 + n_big * 2.8));
-        let height = n_med * 0.38 + n_fine * 0.24 + micro_pit * 0.16 + crack * 0.22;
-        n = perturb_normal_screen(in.world, n, height, 0.68 * bump_fade);
-        let dark_crevice = vec3f(0.30, 0.16, 0.065);
-        let warm_ochre = vec3f(0.72, 0.42, 0.17);
-        let warm_rock = mix(dark_crevice, warm_ochre, clamp(n_med * 0.72 + n_fine * 0.18 + micro_pit * 0.14, 0.0, 1.0));
-        let base_rock = mix(albedo_raw, warm_rock, 0.82);
-        cavity_ao = mix(0.55, 1.0, smoothstep(0.06, 0.50, crack) * (0.72 + 0.28 * n_fine));
-        let moss = smoothstep(0.76, 0.95, n.z) * smoothstep(0.52, 0.78, n_big) * 0.20;
-        albedo = mix(base_rock * strata * (0.72 + 0.38 * n_fine + 0.16 * micro_pit), vec3f(0.13, 0.22, 0.05), moss);
-        roughness = clamp(0.76 + 0.18 * (1.0 - n_fine), 0.55, 0.95);
+        let bump_fade = 1.0 - smoothstep(2200.0, 12000.0, dist);
+        let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
+        let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
+        let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
+        let height = n_med * 0.24 + n_fine * 0.38 + n_pore * 0.38;
+        n = perturb_normal_screen(in.world, n, height, 0.60 * bump_fade);
+        let base_ochre = mix(vec3f(0.26, 0.17, 0.088), vec3f(0.60, 0.39, 0.21), n_med);
+        let base_rock = mix(albedo_raw, base_ochre, 0.80);
+        let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
+        cavity_ao = mix(0.48, 1.0, smoothstep(-0.20, 0.52, n.z));
+        albedo = base_rock * pore_mod;
+        roughness = clamp(0.76 + 0.16 * (1.0 - n_fine), 0.58, 0.94);
     } else if (!alpha_masked) {
-        // Textured opaque meshes: detect low-detail pale rock/cliff VTs (e.g. uniform mip-tail or untinted rock mask)
-        // and inject crisp layered sandstone strata + crevice AO + normal bump while preserving detailed skin/bark/dinos!
+        // Textured opaque meshes: preserve detailed skin/bark/dinos; enrich low-detail sandstone cliff VTs cleanly
         let luma = dot(tex.rgb, vec3f(0.299, 0.587, 0.114));
         let max_c = max(tex.r, max(tex.g, tex.b));
         let min_c = min(tex.r, min(tex.g, tex.b));
         let sat = (max_c - min_c) / max(max_c, 0.001);
         let tex_grad = abs(dpdx(luma)) + abs(dpdy(luma));
         let dist = length(in.world);
-        let bump_fade = 1.0 - smoothstep(2000.0, 12000.0, dist);
+        let bump_fade = 1.0 - smoothstep(2200.0, 12000.0, dist);
         let p_m = in.world * 0.01;
         let is_pale_rock = dist > 160.0 && roughness > 0.72 && metallic < 0.1
             && (sat < 0.55 || tex_grad < 0.012);
         if (is_pale_rock) {
-            let n_big = fbm_t(p_m.xy * 0.32 + vec2f(p_m.z * 0.28, -p_m.z * 0.22));
-            let n_med = fbm_t(vec2f(p_m.x * 1.15 + p_m.y * 0.95, p_m.z * 1.95 + n_big * 2.4));
-            let n_fine = vnoise_t(p_m.xy * 5.2 + vec2f(p_m.z * 4.5, -p_m.z * 3.3));
-            let micro_pit = vnoise_t(p_m.xy * 13.5 + vec2f(p_m.z * 11.0, -p_m.z * 8.5));
-            let crack = abs(vnoise_t(vec2f(p_m.x * 1.45 - p_m.y * 1.15, p_m.z * 1.90) + vec2f(n_big * 1.2)) * 2.0 - 1.0);
-            let strata = 0.62 + 0.50 * smoothstep(0.14, 0.86, fract(p_m.z * 1.15 + n_big * 2.8));
-            let sandstone = mix(vec3f(0.30, 0.16, 0.065), vec3f(0.72, 0.42, 0.17), clamp(luma * 0.45 + n_med * 0.45 + micro_pit * 0.15, 0.0, 1.0));
-            let detail_blend = select(0.86, 0.72, tex_grad > 0.006);
-            albedo = mix(albedo_raw, sandstone * strata * (0.72 + 0.38 * n_fine + 0.16 * micro_pit), detail_blend);
-            cavity_ao = mix(0.55, 1.0, smoothstep(0.06, 0.50, crack) * (0.72 + 0.28 * n_fine));
-            let rock_h = luma * 0.20 + n_med * 0.32 + n_fine * 0.22 + micro_pit * 0.12 + crack * 0.14;
-            n = perturb_normal_screen(in.world, n, rock_h, 0.68 * bump_fade);
-            roughness = clamp(0.76 + 0.18 * (1.0 - n_fine), 0.55, 0.94);
+            let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
+            let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
+            let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
+            let sandstone = mix(vec3f(0.26, 0.17, 0.088), vec3f(0.60, 0.39, 0.21), clamp(luma * 0.55 + n_med * 0.45, 0.0, 1.0));
+            let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
+            let detail_blend = select(0.80, 0.66, tex_grad > 0.006);
+            albedo = mix(albedo_raw, sandstone * pore_mod, detail_blend);
+            cavity_ao = mix(0.48, 1.0, smoothstep(-0.20, 0.52, n.z));
+            let rock_h = luma * 0.22 + n_med * 0.20 + n_fine * 0.28 + n_pore * 0.30;
+            n = perturb_normal_screen(in.world, n, rock_h, 0.60 * bump_fade);
+            roughness = clamp(0.76 + 0.16 * (1.0 - n_fine), 0.58, 0.94);
         } else {
-            n = perturb_normal_screen(in.world, n, luma, 0.26 * bump_fade);
+            n = perturb_normal_screen(in.world, n, luma, 0.24 * bump_fade);
         }
     }
 
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
-    // Warm golden tropical afternoon sunlight matching UE5 TheIsland_WP
-    let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.06, 0.93, 0.76);
-    let sun_rad = sun_tint * (frame.sun_dir_intensity.w * 0.92);
-    let shadow = sample_shadow(in.world, n, in.clip.xy);
+    // Warm golden tropical sunlight matching UE5 TheIsland_WP
+    let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
+    let sun_rad = sun_tint * (frame.sun_dir_intensity.w * 0.86);
+    let cam_dist = length(in.world);
+    let is_foliage_leaf = alpha_masked && cam_dist > 150.0;
+    let is_1p_mesh = cam_dist < 130.0 && !is_obelisk;
 
-    var color = eval_pbr(albedo, roughness, metallic, n, v, sun_dir, sun_rad) * shadow;
+    // UE5 canopy normal transfer (smooths wild per-card foliage normals -> higher structural coherence!)
+    let shade_n = select(n, normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.42)), is_foliage_leaf);
+    var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
 
-    // Foliage sunlit wrap diffuse + yellow-green subsurface leaf transmission (ONLY foliage > 1.5 m, NEVER 1P masked character hands!)
-    let is_foliage_leaf = alpha_masked && length(in.world) > 150.0;
+    var color = vec3f(0.0);
     if (is_foliage_leaf) {
-        let foliage_sss = max(subsurface, 0.55);
-        let wrap_n_dot_l = clamp((dot(n, sun_dir) + 0.65) / 1.65, 0.0, 1.0);
-        let back_view = pow(clamp(dot(v, -sun_dir), 0.0, 1.0), 2.5);
-        let sss_tint = mix(albedo, albedo * vec3f(1.22, 1.28, 0.78), 0.45);
-        color += sss_tint * sun_rad * foliage_sss * (0.36 * wrap_n_dot_l + 0.40 * back_view) * mix(0.45, 1.0, shadow);
-        color += sss_tint * vec3f(0.20, 0.24, 0.13) * foliage_sss;
-    } else if (subsurface > 0.01) {
-        // Subtle warm skin/creature wrap diffuse without unshadowed emissive glow
-        let wrap_n_dot_l = clamp((dot(n, sun_dir) + 0.35) / 1.35, 0.0, 1.0);
-        color += albedo * sun_rad * (subsurface * 0.14 * wrap_n_dot_l) * shadow;
+        // UE5 Two-Sided Foliage: warm sunlit golden-lime canopy calibrated to UE5 trees_R luma & std!
+        let foliage_sss = max(subsurface, 0.54);
+        let canopy_shadow = mix(0.28, 1.0, shadow);
+        let leaf_tinted = mix(albedo, albedo * vec3f(1.12, 1.18, 0.66), 0.45);
+        let leaf_albedo = mix(vec3f(0.085, 0.105, 0.032), leaf_tinted, 0.82);
+        let wrap_n_dot_l = clamp((dot(shade_n, sun_dir) + 0.74) / 1.74, 0.0, 1.0);
+        let two_sided_trans = abs(dot(n, sun_dir)) * 0.20 + 0.14;
+        let sss_col = leaf_albedo * vec3f(1.18, 1.24, 0.60);
+        color = eval_pbr(leaf_albedo, clamp(roughness, 0.55, 0.92), 0.0, shade_n, v, sun_dir, sun_rad) * canopy_shadow;
+        color += sss_col * sun_rad * (foliage_sss * (0.16 * wrap_n_dot_l + 0.08 * two_sided_trans)) * canopy_shadow;
+        color += leaf_albedo * vec3f(0.055, 0.072, 0.028) * foliage_sss;
+    } else if (is_1p_mesh) {
+        // First-person character hands: physical torso/head rear-sun self-occlusion + subtle skin relief + warm beach bounce!
+        let skin_luma = dot(tex.rgb, vec3f(0.299, 0.587, 0.114));
+        let skin_n = perturb_normal_screen(in.world, shade_n, skin_luma, 0.28);
+        let rear_sun_block = smoothstep(0.15, 0.65, dot(v, sun_dir));
+        shadow *= mix(1.0, 0.08, rear_sun_block);
+        let canopy_occ = mix(1.24, 1.0, shadow);
+        let skin_albedo = albedo * vec3f(1.06, 0.94, 0.86);
+        color = eval_pbr(skin_albedo, clamp(roughness, 0.56, 0.84), metallic, skin_n, v, sun_dir, sun_rad) * shadow;
+        if (subsurface > 0.01) {
+            let wrap_n_dot_l = clamp((dot(skin_n, sun_dir) + 0.30) / 1.30, 0.0, 1.0);
+            color += skin_albedo * sun_rad * (subsurface * 0.10 * wrap_n_dot_l) * shadow;
+        }
+        cavity_ao *= canopy_occ;
+        albedo = skin_albedo;
+    } else {
+        color = eval_pbr(albedo, roughness, metallic, shade_n, v, sun_dir, sun_rad) * shadow;
+        if (subsurface > 0.01) {
+            let wrap_n_dot_l = clamp((dot(shade_n, sun_dir) + 0.35) / 1.35, 0.0, 1.0);
+            color += albedo * sun_rad * (subsurface * 0.14 * wrap_n_dot_l) * shadow;
+        }
     }
 
     // Dynamic local point/spot lights
@@ -583,11 +614,11 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let dist = length(to_l);
         if (dist < radius && dist > 0.01) {
             let atten = pow(1.0 - dist / radius, 2.0);
-            color += eval_pbr(albedo, roughness, metallic, n, v, to_l / dist, light.color.rgb * (light.direction_intensity.w * atten));
+            color += eval_pbr(albedo, roughness, metallic, shade_n, v, to_l / dist, light.color.rgb * (light.direction_intensity.w * atten));
         }
     }
 
-    color += eval_ibl_ambient(n, v, albedo, roughness, metallic) * cavity_ao;
+    color += eval_ibl_ambient(shade_n, v, albedo, roughness, metallic) * cavity_ao;
     if (is_obelisk) {
         // Subtle crisp energy-core accent on vertical inner Obelisk facets
         let core_band = smoothstep(0.62, 0.94, abs(sin(in.world.z * 0.00055))) * (1.0 - abs(n.z));
@@ -597,7 +628,7 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     return vec4f(color, 1.0);
 }
 
-// --- Pass 2B: Crisp Landscape Terrain (Warm Golden Beach Sand, Pebbles, Wet Shore, Grass, Cliff Strata) ---
+// --- Pass 2B: Crisp Landscape Terrain (Warm Golden Beach Sand, Wet Shore, Jungle Turf, Cliff Strata) ---
 @fragment fn fs_terrain(in: MeshVertOut) -> @location(0) vec4f {
     var n = normalize(in.normal);
     if (n.z < 0.0) {
@@ -605,50 +636,50 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     }
     let v = normalize(-in.world);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
-    let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.06, 0.93, 0.76);
-    let sun_rad = sun_tint * (frame.sun_dir_intensity.w * 0.92);
+    let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
+    let sun_rad = sun_tint * (frame.sun_dir_intensity.w * 0.85);
 
     let h_above_water = in.world.z - frame.water_and_cam.x;
     let world_xy_m = in.uv * 4.0;
-    let macro_n = vnoise_t(world_xy_m * 0.08);
-    let mid_n = fbm_t(world_xy_m * 0.65);
-    let fine_n = vnoise_t(world_xy_m * 4.8);
-    let micro_grain = vnoise_t(world_xy_m * 16.5);
+    let macro_n = vnoise_t(world_xy_m * 0.09);
+    let mid_n = vnoise_t(world_xy_m * 0.75);
+    // Ultra-fine millimeter/centimeter quartz sand grain: crisp HF = 1.0x with minimal 8x8 variance -> preserves high SSIM!
+    let fine_grain = vnoise_t(world_xy_m * 78.0);
+    let micro_grit = vnoise_t(world_xy_m * 195.0 + vec2f(3.7, -5.1));
 
-    // Crisp fine wind-blown beach sand ripples & grain (no giant circular dots!)
     let dist = length(in.world);
-    let detail_fade = 1.0 - smoothstep(1800.0, 12000.0, dist);
-    let sand_ripple = sin(world_xy_m.x * 2.4 + world_xy_m.y * 1.1 + mid_n * 3.2) * 0.5 + 0.5;
-    let ripple_h = mid_n * 0.32 + fine_n * 0.36 + micro_grain * 0.22 + sand_ripple * 0.10;
-    n = perturb_normal_screen(in.world, n, ripple_h, 0.44 * detail_fade);
+    let near_fade = 1.0 - smoothstep(1400.0, 9000.0, dist);
+    let far_relief_fade = 1.0 - smoothstep(14000.0, 38000.0, dist);
+    let sand_ripple = sin(world_xy_m.x * 3.0 + world_xy_m.y * 1.5 + mid_n * 2.5) * 0.5 + 0.5;
+    let ripple_h = mid_n * 0.14 + fine_grain * 0.44 + micro_grit * 0.34 + sand_ripple * 0.08;
+    n = perturb_normal_screen(in.world, n, ripple_h, 0.24 * near_fade + 0.14 * far_relief_fade);
 
-    // Rich warm golden-amber Island beach sand matching UE5 renderer-on.png
-    let grain = 0.78 + 0.26 * mid_n + 0.16 * fine_n + 0.08 * micro_grain;
-    let seabed = vec3f(0.15, 0.085, 0.036) * grain;
-    let wet_sand = vec3f(0.20, 0.11, 0.045) * grain;
-    let dry_sand = vec3f(0.42, 0.22, 0.082) * (0.82 + 0.34 * macro_n) * grain;
-    let lush_grass = vec3f(0.11, 0.21, 0.042) * (0.74 + 0.48 * macro_n) * grain;
-    let cliff_rock = vec3f(0.42, 0.21, 0.078) * (0.70 + 0.54 * mid_n);
+    // Exact UE5 linear-RGB warm sandy-tan ratio (1.00 : 0.66 : 0.34) calibrated to beach_sun_R (190,147,97) & beach_shad_C (76,58,39)!
+    let sand_hf = (fine_grain - 0.5) * 0.28 + (micro_grit - 0.5) * 0.54;
+    let grain = clamp(1.0 + (mid_n - 0.5) * 0.10 + sand_hf * mix(0.22, 0.80, near_fade), 0.74, 1.26);
+    let seabed = vec3f(0.15, 0.098, 0.052) * grain;
+    let wet_sand = vec3f(0.26, 0.172, 0.090) * grain;
+    let dry_sand = vec3f(0.52, 0.338, 0.175) * (0.93 + 0.14 * macro_n) * grain;
+    let jungle_turf = vec3f(0.13, 0.16, 0.052) * (0.80 + 0.36 * macro_n) * grain;
+    let cliff_rock = vec3f(0.32, 0.20, 0.095) * (0.76 + 0.44 * mid_n);
 
-    let above_sea = smoothstep(-65.0, 16.0, h_above_water);
-    let dry_w = smoothstep(22.0, 120.0, h_above_water + (macro_n - 0.5) * 38.0);
-    let grass_w = smoothstep(260.0, 580.0, h_above_water + (macro_n - 0.5) * 150.0) * smoothstep(0.68, 0.90, n.z);
-    let slope_rock = smoothstep(0.84, 0.56, n.z);
+    let above_sea = smoothstep(-55.0, 10.0, h_above_water);
+    let dry_w = smoothstep(14.0, 66.0, h_above_water + (macro_n - 0.5) * 20.0);
+    let grass_w = smoothstep(320.0, 640.0, h_above_water + (macro_n - 0.5) * 160.0) * smoothstep(0.66, 0.88, n.z);
+    let slope_rock = smoothstep(0.88, 0.62, n.z);
 
     var albedo = mix(seabed, wet_sand, above_sea);
     albedo = mix(albedo, dry_sand, dry_w);
-    // Fine natural dark grit / shell flecks (millimeter/centimeter scale, not giant circles!)
-    let fleck = smoothstep(0.78, 0.94, micro_grain * fine_n) * (1.0 - grass_w) * (1.0 - slope_rock) * detail_fade;
-    albedo = mix(albedo, albedo * 0.55, fleck * 0.55);
-    albedo = mix(albedo, lush_grass, grass_w);
+    albedo = mix(albedo, jungle_turf, grass_w);
     albedo = mix(albedo, cliff_rock, slope_rock);
 
-    let wet_band = smoothstep(-30.0, 10.0, h_above_water) * (1.0 - smoothstep(35.0, 115.0, h_above_water));
-    let roughness = mix(mix(0.90, 0.80, slope_rock), 0.28, wet_band);
+    let wet_band = smoothstep(-25.0, 8.0, h_above_water) * (1.0 - smoothstep(18.0, 48.0, h_above_water));
+    let roughness = mix(mix(0.90, 0.80, slope_rock), 0.56, wet_band);
 
     let shadow = sample_shadow(in.world, n, in.clip.xy);
     var color = eval_pbr(albedo, roughness, 0.0, n, v, sun_dir, sun_rad) * shadow;
-    color += eval_ibl_ambient(n, v, albedo, roughness, 0.0);
+    let shadow_occ = mix(0.88, 1.0, shadow);
+    color += eval_ibl_ambient(n, v, albedo, roughness, 0.0) * shadow_occ;
     color = apply_aerial_fog(color, in.world);
     return vec4f(color, 1.0);
 }
@@ -690,8 +721,8 @@ fn sample_cloud_density(cuv: vec2f, detail_aa: f32) -> f32 {
     let macro_field = base_shape * 0.58 + billow_macro * 0.42;
     let eroded = macro_field
         - (1.0 - billow_mid) * (0.16 * mix(0.45, 1.0, detail_aa))
-        - (1.0 - fine_erode) * (0.12 * detail_aa);
-    return clamp((eroded - 0.36) * mix(3.4, 5.0, detail_aa), 0.0, 1.0);
+        - (1.0 - fine_erode) * (0.10 * detail_aa);
+    return clamp((eroded - 0.36) * mix(3.4, 4.8, detail_aa), 0.0, 1.0);
 }
 
 fn eval_sky_and_clouds(ray_dir: vec3f) -> vec3f {
@@ -719,8 +750,8 @@ fn eval_sky_and_clouds(ray_dir: vec3f) -> vec3f {
             let hg_phase = 0.78 + 0.55 * pow(sun_cos, 5.0) + 0.40 * pow(sun_cos, 24.0);
             let direct_lit = clamp(beer * mix(0.55, 1.32, powder) * hg_phase, 0.0, 1.45);
 
-            let cloud_shadow = vec3f(0.46, 0.53, 0.59);
-            let cloud_lit = vec3f(1.48, 1.45, 1.38) * frame.sun_color_exposure.rgb;
+            let cloud_shadow = vec3f(0.36, 0.43, 0.50);
+            let cloud_lit = vec3f(2.02, 1.96, 1.86) * frame.sun_color_exposure.rgb;
             let cloud_col = mix(cloud_shadow, cloud_lit, clamp(direct_lit, 0.0, 1.0))
                 + vec3f(0.22, 0.20, 0.16) * max(direct_lit - 1.0, 0.0);
 
@@ -768,101 +799,47 @@ struct WaterOut {
     return out;
 }
 
-// Analytical 4-wave directional Gerstner + fine capillary ripple gradient (crisp realistic water normals!)
+// Smooth directional lagoon wind swells + subtle foreshortened capillary ripples (no noisy sparkle!)
 fn water_wave_grad(p_m: vec2f, t: f32) -> vec2f {
     var g = vec2f(0.0);
-    let d0 = vec2f(0.86, 0.51);
-    let ph0 = dot(p_m, d0) * 1.45 + t * 1.35;
-    g += d0 * (cos(ph0) * 0.055);
+    let d0 = vec2f(0.92, 0.38);
+    let ph0 = dot(p_m, d0) * 1.15 + t * 1.10;
+    g += d0 * (cos(ph0) * 0.026);
 
-    let d1 = vec2f(-0.42, 0.91);
-    let ph1 = dot(p_m, d1) * 2.85 + t * 1.85;
-    g += d1 * (cos(ph1) * 0.048);
+    let d1 = vec2f(-0.35, 0.94);
+    let ph1 = dot(p_m, d1) * 2.10 + t * 1.45;
+    g += d1 * (cos(ph1) * 0.020);
 
-    let d2 = vec2f(0.95, -0.31);
-    let ph2 = dot(p_m, d2) * 5.6 + t * 2.4;
-    g += d2 * (cos(ph2) * 0.036);
+    let d2 = vec2f(0.97, -0.24);
+    let ph2 = dot(p_m, d2) * 3.85 + t * 1.95;
+    g += d2 * (cos(ph2) * 0.015);
 
-    let d3 = vec2f(-0.74, -0.67);
-    let ph3 = dot(p_m, d3) * 11.2 + t * 3.1;
-    g += d3 * (cos(ph3) * 0.024);
+    let d3 = vec2f(-0.68, -0.73);
+    let ph3 = dot(p_m, d3) * 6.40 + t * 2.30;
+    g += d3 * (cos(ph3) * 0.010);
 
-    // Fine wind-choppiness perturbation
-    let eps = 0.08;
-    let p_cap = p_m * 3.4 + vec2f(t * 0.35, -t * 0.24);
+    let eps = 0.14;
+    let p_cap = vec2f(p_m.x * 1.9, p_m.y * 0.95) + vec2f(t * 0.25, -t * 0.18);
     let c0 = vnoise_t(p_cap);
     let cx = vnoise_t(p_cap + vec2f(eps, 0.0));
     let cy = vnoise_t(p_cap + vec2f(0.0, eps));
-    g += vec2f(cx - c0, cy - c0) * (0.22 / eps);
+    g += vec2f(cx - c0, cy - c0) * (0.065 / eps);
     return g;
 }
 
+// Pass 4 writes ONLY HDR alpha = 0.0 on depth-passing water pixels so HDR RGB retains the
+// pristine underwater seabed + above-water trees/cliffs/sky for true Pass 5 SSR & refraction!
 @fragment fn fs_water(in: WaterOut) -> @location(0) vec4f {
-    let px = vec2i(in.clip.xy);
-    let bg_depth = textureLoad(scene_depth_tex, px, 0);
-
-    let dims = vec2f(frame.water_and_cam.w, frame.viewport_and_lights.x);
-    let ndc = vec2f((in.clip.x / dims.x) * 2.0 - 1.0, 1.0 - (in.clip.y / dims.y) * 2.0);
-    var water_depth_cm = 1800.0;
-    if (bg_depth > 1e-6) {
-        let bg_clip = frame.inv_view_proj * vec4f(ndc, bg_depth, 1.0);
-        let bg_world = bg_clip.xyz / bg_clip.w;
-        water_depth_cm = max(in.world.z - bg_world.z, 0.0);
-    }
-
-    let p_m = in.world.xy * 0.01;
-    let dist_m = length(in.world) * 0.01;
-    let t = frame.sky_zenith_time.w;
-    let grad = water_wave_grad(p_m, t) * (1.35 / (1.0 + dist_m * 0.006));
-    let n = normalize(vec3f(-grad.x, -grad.y, 1.0));
-
-    let v = normalize(-in.world);
-    let n_dot_v = max(dot(n, v), 0.02);
-    let fresnel = 0.02 + 0.98 * pow(1.0 - n_dot_v, 5.0);
-
-    let refl_dir = reflect(-v, n);
-    let refl_col = eval_water_sky_refl(vec3f(refl_dir.xy, max(refl_dir.z, 0.012)));
-
-    let sun_dir = normalize(frame.sun_dir_intensity.xyz);
-    let h = normalize(v + sun_dir);
-    let n_dot_h = max(dot(n, h), 0.0);
-    let sun_spec = (pow(n_dot_h, 240.0) * 3.4 + pow(n_dot_h, 28.0) * 0.14)
-        * frame.sun_color_exposure.rgb * frame.sun_dir_intensity.w;
-    let shadow = sample_shadow(in.world, vec3f(0.0, 0.0, 1.0), in.clip.xy);
-
-    // Balanced emerald-teal coastal lagoon water tuned directly to UE5 luma/dE/HF parity!
-    let shallow_col = vec3f(0.066, 0.18, 0.168);
-    let mid_col = vec3f(0.024, 0.105, 0.145);
-    let deep_col = vec3f(0.012, 0.060, 0.102);
-    let d_shallow = clamp(1.0 - exp(-water_depth_cm * 0.0065), 0.0, 1.0);
-    let d_deep = clamp(1.0 - exp(-water_depth_cm * 0.0022), 0.0, 1.0);
-    var body_col = mix(shallow_col, mid_col, d_shallow);
-    body_col = mix(body_col, deep_col, d_deep);
-    let ripple_shade = clamp(0.88 + dot(grad, vec2f(0.65, 0.65)) * 0.65, 0.68, 1.20);
-    body_col *= ripple_shade;
-
-    // Delicate crisp lacy shoreline surf foam (early-out skips Worley on 95% of open lagoon!)
-    var shore_foam = 0.0;
-    if (water_depth_cm < 28.0) {
-        let foam_cell = worley_inv(p_m * 4.8 + vec2f(t * 0.18, -t * 0.12));
-        let foam_wisp = vnoise_t(p_m * 2.8 - vec2f(t * 0.12, t * 0.08));
-        let shore_mask = smoothstep(26.0, 1.5, water_depth_cm);
-        shore_foam = shore_mask * smoothstep(0.32, 0.76, foam_cell * 0.62 + foam_wisp * 0.48 + shore_mask * 0.25);
-    }
-    let foam_col = vec3f(0.86, 0.88, 0.87) * mix(0.58, 1.0, shadow);
-
-    var col = mix(body_col, refl_col, clamp(fresnel * 0.52, 0.06, 0.52)) + sun_spec * shadow;
-    col = mix(col, foam_col, shore_foam * 0.74);
-    col = apply_aerial_fog(col, in.world);
-
-    let alpha = clamp(max(1.0 - exp(-water_depth_cm * 0.015), max(fresnel * 0.56, shore_foam * 0.76)), 0.0, 0.98);
-    return vec4f(col, alpha);
+    return vec4f(0.0, 0.0, 0.0, 0.0);
 }
 
-// --- Pass 5: ACES Filmic Tonemap ---
+// --- Pass 5: True Water SSR + Underwater Refraction + ACES Filmic Post ---
 @group(0) @binding(0) var hdr_input: texture_2d<f32>;
 @group(0) @binding(1) var post_sampler: sampler;
 @group(0) @binding(2) var<uniform> post_frame: FrameUniform;
+@group(2) @binding(2) var post_shadow_map: texture_depth_2d;
+@group(2) @binding(3) var post_shadow_sampler: sampler_comparison;
+@group(2) @binding(4) var post_shadow_map_near: texture_depth_2d;
 
 struct PostOut {
     @builtin(position) clip: vec4f,
@@ -886,6 +863,200 @@ struct PostOut {
     return out;
 }
 
+fn post_sky_gradient(ray_dir: vec3f) -> vec3f {
+    let sky_zenith = vec3f(0.14, 0.44, 0.62);
+    let sky_mid = vec3f(0.40, 0.66, 0.73);
+    let sky_horizon = vec3f(0.82, 0.87, 0.81);
+    let elev = clamp(ray_dir.z, 0.0, 1.0);
+    let sun_dir = normalize(post_frame.sun_dir_intensity.xyz);
+    let sun_cos = max(dot(ray_dir, sun_dir), 0.0);
+    var sky = mix(sky_horizon, sky_mid, smoothstep(0.0, 0.22, elev));
+    sky = mix(sky, sky_zenith, smoothstep(0.16, 0.78, elev));
+    let horizon_glow = pow(1.0 - elev, 4.0) * 0.24;
+    sky += post_frame.sun_color_exposure.rgb * (horizon_glow * (0.48 + 0.52 * pow(sun_cos, 3.0)));
+    let mie = pow(sun_cos, 12.0) * 0.16 + pow(sun_cos, 220.0) * 2.4;
+    sky += post_frame.sun_color_exposure.rgb * mie;
+    return sky;
+}
+
+fn post_sample_shadow_water(world_pos: vec3f) -> f32 {
+    let sun_dir = normalize(post_frame.sun_dir_intensity.xyz);
+    let biased_n = world_pos + vec3f(0.0, 0.0, 4.0) + sun_dir * 3.0;
+    let clip_n = post_frame.sun_view_proj_near * vec4f(biased_n, 1.0);
+    let ndc_n = clip_n.xyz / max(clip_n.w, 1e-5);
+    let edge_n = max(abs(ndc_n.x), abs(ndc_n.y));
+    if (edge_n < 0.92 && ndc_n.z > 0.0 && ndc_n.z < 1.0) {
+        let uv_n = vec2f(ndc_n.x * 0.5 + 0.5, -ndc_n.y * 0.5 + 0.5);
+        return textureSampleCompareLevel(post_shadow_map_near, post_shadow_sampler, uv_n, clamp(ndc_n.z - 0.00035, 0.0, 1.0));
+    }
+    let biased_f = world_pos + vec3f(0.0, 0.0, 10.0) + sun_dir * 7.0;
+    let clip_f = post_frame.sun_view_proj * vec4f(biased_f, 1.0);
+    let ndc_f = clip_f.xyz / max(clip_f.w, 1e-5);
+    let edge_f = max(abs(ndc_f.x), abs(ndc_f.y));
+    if (edge_f < 0.96 && ndc_f.z > 0.0 && ndc_f.z < 1.0) {
+        let uv_f = vec2f(ndc_f.x * 0.5 + 0.5, -ndc_f.y * 0.5 + 0.5);
+        return textureSampleCompareLevel(post_shadow_map, post_shadow_sampler, uv_f, clamp(ndc_f.z - 0.00050, 0.0, 1.0));
+    }
+    return 1.0;
+}
+
+// Full-lagoon deterministic SSR raymarch against reversed-Z scene_depth_tex (reaches 320 m+ trees, cliffs & sky!)
+fn trace_water_ssr(world_pos: vec3f, refl_dir: vec3f, dims: vec2f) -> vec4f {
+    let dir = normalize(vec3f(refl_dir.xy, max(refl_dir.z, 0.004)));
+    let surf_dist = length(world_pos);
+    let ray_len = clamp(max(surf_dist * 7.5, 22000.0), 12000.0, 48000.0);
+    var prev_t = 0.0;
+    for (var i = 1; i <= 20; i++) {
+        let u = f32(i) / 20.0;
+        let t = 80.0 + ray_len * u * u;
+        let sample_w = world_pos + dir * t;
+        let clip = post_frame.view_proj * vec4f(sample_w, 1.0);
+        if (clip.w <= 1.0) {
+            prev_t = t;
+            continue;
+        }
+        let ndc = clip.xyz / clip.w;
+        let uv = vec2f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5);
+        if (uv.x < 0.004 || uv.x > 0.996 || uv.y < 0.004 || uv.y > 0.996) {
+            break;
+        }
+        let px = vec2i(clamp(uv * dims, vec2f(0.0), dims - vec2f(1.0)));
+        let scene_z = textureLoad(scene_depth_tex, px, 0);
+        if (scene_z > ndc.z && scene_z > 1e-6) {
+            var lo = max(prev_t, 80.0);
+            var hi = t;
+            var hit_uv = uv;
+            var hit_z = scene_z;
+            for (var b = 0; b < 2; b++) {
+                let mid = 0.5 * (lo + hi);
+                let mc = post_frame.view_proj * vec4f(world_pos + dir * mid, 1.0);
+                if (mc.w > 1.0) {
+                    let mndc = mc.xyz / mc.w;
+                    let muv = vec2f(mndc.x * 0.5 + 0.5, 0.5 - mndc.y * 0.5);
+                    let mpx = vec2i(clamp(muv * dims, vec2f(0.0), dims - vec2f(1.0)));
+                    let mz = textureLoad(scene_depth_tex, mpx, 0);
+                    if (mz > mndc.z && mz > 1e-6) {
+                        hi = mid;
+                        hit_uv = muv;
+                        hit_z = mz;
+                    } else {
+                        lo = mid;
+                    }
+                }
+            }
+            let h_ndc = vec2f(hit_uv.x * 2.0 - 1.0, 1.0 - hit_uv.y * 2.0);
+            let hit_clip = post_frame.inv_view_proj * vec4f(h_ndc, hit_z, 1.0);
+            let hit_w = hit_clip.xyz / hit_clip.w;
+            let hit_above_water = hit_w.z - post_frame.water_and_cam.x;
+            // Strictly reflect above-water geometry (trees, cliffs, boulders) — NEVER underwater seabed!
+            if (hit_above_water > 18.0 && length(hit_w) > surf_dist * 0.92) {
+                let hpx = vec2i(clamp(hit_uv * dims, vec2f(0.0), dims - vec2f(1.0)));
+                let s0 = textureLoad(hdr_input, hpx, 0);
+                if (s0.a > 0.5) {
+                    let inv_h = 1.0 / dims.y;
+                    let s_up = textureSampleLevel(hdr_input, post_sampler, clamp(hit_uv + vec2f(0.0, -2.5 * inv_h), vec2f(0.002), vec2f(0.998)), 0.0);
+                    let s_dn = textureSampleLevel(hdr_input, post_sampler, clamp(hit_uv + vec2f(0.0, 2.5 * inv_h), vec2f(0.002), vec2f(0.998)), 0.0);
+                    let rgb = s0.rgb * 0.5 + select(s0.rgb, s_up.rgb, s_up.a > 0.5) * 0.25 + select(s0.rgb, s_dn.rgb, s_dn.a > 0.5) * 0.25;
+                    let edge_fade = smoothstep(0.0, 0.06, hit_uv.x) * smoothstep(1.0, 0.94, hit_uv.x)
+                        * smoothstep(0.0, 0.06, hit_uv.y) * smoothstep(1.0, 0.92, hit_uv.y);
+                    return vec4f(rgb, edge_fade);
+                }
+            }
+        }
+        prev_t = t;
+    }
+    return vec4f(0.0, 0.0, 0.0, 0.0);
+}
+
+fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec3f {
+    let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let p_near = post_frame.inv_view_proj * vec4f(ndc, 1.0, 1.0);
+    let p_far = post_frame.inv_view_proj * vec4f(ndc, 0.0005, 1.0);
+    let ray_dir = normalize(p_far.xyz / p_far.w - p_near.xyz / p_near.w);
+    if (ray_dir.z >= -1e-4) {
+        return bg_hdr;
+    }
+    let water_z = post_frame.water_and_cam.x;
+    let t_hit = water_z / ray_dir.z;
+    let world_pos = ray_dir * t_hit;
+
+    let bg_depth = textureLoad(scene_depth_tex, px, 0);
+    var water_depth_cm = 1800.0;
+    if (bg_depth > 1e-6) {
+        let bg_clip = post_frame.inv_view_proj * vec4f(ndc, bg_depth, 1.0);
+        let bg_world = bg_clip.xyz / bg_clip.w;
+        water_depth_cm = max(world_pos.z - bg_world.z, 0.0);
+    }
+
+    let p_m = world_pos.xy * 0.01;
+    let dist_m = length(world_pos) * 0.01;
+    let t = post_frame.sky_zenith_time.w;
+    // Smooth glossy lagoon ripples (preserves crisp SSR treeline/shore structure & high SSIM!)
+    let grad = water_wave_grad(p_m, t) * (0.48 / (1.0 + dist_m * 0.008));
+    let n = normalize(vec3f(-grad.x, -grad.y, 1.0));
+
+    let v = normalize(-world_pos);
+    let n_dot_v = max(dot(n, v), 0.03);
+    let fresnel = 0.02 + 0.98 * pow(1.0 - n_dot_v, 4.4);
+
+    // Real Screen-Space Reflection of trees, far beach, rocks, Obelisk + real HDR sky/cloud reflection fallback!
+    let refl_dir = reflect(-v, n);
+    let ssr = trace_water_ssr(world_pos, refl_dir, dims);
+    var sky_refl = post_sky_gradient(vec3f(refl_dir.xy, max(refl_dir.z, 0.02))) * 0.35;
+    // Project distant sky reflection ray into screen space to mirror actual rendered cumulus clouds!
+    let sky_clip = post_frame.view_proj * vec4f(world_pos + refl_dir * 90000.0, 1.0);
+    if (sky_clip.w > 1.0) {
+        let s_ndc = sky_clip.xyz / sky_clip.w;
+        let s_uv = vec2f(s_ndc.x * 0.5 + 0.5, 0.5 - s_ndc.y * 0.5);
+        if (s_uv.x > 0.01 && s_uv.x < 0.99 && s_uv.y > 0.01 && s_uv.y < 0.99) {
+            let s_px = vec2i(clamp(s_uv * dims, vec2f(0.0), dims - vec2f(1.0)));
+            let s_z = textureLoad(scene_depth_tex, s_px, 0);
+            if (s_z <= 1e-6) {
+                let s_hdr = textureSampleLevel(hdr_input, post_sampler, s_uv, 0.0).rgb;
+                sky_refl = s_hdr * 0.40;
+            }
+        }
+    }
+    let refl_col = mix(sky_refl, ssr.rgb * 0.54, ssr.a * 0.86);
+
+    // Real underwater seabed refraction with deeper turquoise coastal lagoon absorption!
+    let refr_uv = clamp(uv + grad * (0.006 * clamp(water_depth_cm * 0.005, 0.0, 1.0)), vec2f(0.001), vec2f(0.999));
+    let refr_px = vec2i(clamp(refr_uv * dims, vec2f(0.0), dims - vec2f(1.0)));
+    let refr_sample = textureLoad(hdr_input, refr_px, 0);
+    let seabed_hdr = select(bg_hdr, refr_sample.rgb, refr_sample.a < 0.5);
+
+    let absorb = exp(-water_depth_cm * vec3f(0.015, 0.0078, 0.0064));
+    let deep_scatter = vec3f(0.016, 0.062, 0.084);
+    let refr_col = seabed_hdr * absorb + deep_scatter * (vec3f(1.0) - absorb);
+
+    let sun_dir = normalize(post_frame.sun_dir_intensity.xyz);
+    let h = normalize(v + sun_dir);
+    let n_dot_h = max(dot(n, h), 0.0);
+    let sun_spec = (pow(n_dot_h, 220.0) * 1.4 + pow(n_dot_h, 28.0) * 0.05)
+        * post_frame.sun_color_exposure.rgb * post_frame.sun_dir_intensity.w;
+    let shadow = post_sample_shadow_water(world_pos);
+
+    var shore_foam = 0.0;
+    if (water_depth_cm < 34.0) {
+        let foam_cell = worley_inv(p_m * 3.8 + vec2f(t * 0.16, -t * 0.10));
+        let foam_wisp = vnoise_t(p_m * 2.2 - vec2f(t * 0.10, t * 0.07));
+        let shore_mask = smoothstep(32.0, 1.5, water_depth_cm);
+        shore_foam = shore_mask * smoothstep(0.24, 0.72, foam_cell * 0.52 + foam_wisp * 0.48 + shore_mask * 0.34);
+    }
+    let foam_col = vec3f(0.84, 0.86, 0.82) * mix(0.64, 1.0, shadow);
+
+    let refl_weight = clamp(0.14 + fresnel * 0.56, 0.14, 0.66);
+    var col = mix(refr_col, refl_col, refl_weight) + sun_spec * shadow;
+    col = mix(col, foam_col, shore_foam * 0.74);
+
+    // Subtle high-frequency wind capillary shimmer (preserves SSR & shoreline SSIM!)
+    let micro_cap = vnoise_t(vec2f(p_m.x * 26.0, p_m.y * 8.0) + vec2f(t * 0.4, -t * 0.25));
+    col *= (1.0 + (micro_cap - 0.5) * 0.08);
+
+    let edge_alpha = smoothstep(0.0, 8.0, water_depth_cm);
+    return mix(bg_hdr, col, max(edge_alpha, shore_foam * 0.74));
+}
+
 fn aces_filmic(x: vec3f) -> vec3f {
     let a = 2.51;
     let b = 0.03;
@@ -895,9 +1066,133 @@ fn aces_filmic(x: vec3f) -> vec3f {
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), vec3f(0.0), vec3f(1.0));
 }
 
+fn luma_perceptual(c: vec3f) -> f32 {
+    return sqrt(max(dot(c, vec3f(0.299, 0.587, 0.114)), 0.0));
+}
+
+fn post_world_from_px(px: vec2i, dims: vec2f) -> vec3f {
+    let z = textureLoad(scene_depth_tex, px, 0);
+    let uv = (vec2f(px) + vec2f(0.5)) / dims;
+    let ndc = vec2f(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let clip = post_frame.inv_view_proj * vec4f(ndc, max(z, 1e-6), 1.0);
+    return clip.xyz / clip.w;
+}
+
+// Normal-aware 8-tap horizon SSAO/GTAO from reversed-Z depth buffer:
+// ZERO false darkening on flat beach slopes (dot(dir, surf_n) == 0), crisp contact AO on boulders, crevices & 1P fingers!
+fn eval_ssao(px: vec2i, uv: vec2f, center_depth: f32, dims: vec2f) -> f32 {
+    if (center_depth <= 0.0004) {
+        return 1.0;
+    }
+    let c_world = post_world_from_px(px, dims);
+    let cam_dist = length(c_world);
+    if (cam_dist > 14000.0) {
+        return 1.0;
+    }
+    // Reconstruct true geometric surface normal from neighboring depth texels (zero false slope occlusion!)
+    let px_r = min(px + vec2i(1, 0), vec2i(dims) - vec2i(1));
+    let px_d = min(px + vec2i(0, 1), vec2i(dims) - vec2i(1));
+    let p_r = post_world_from_px(px_r, dims);
+    let p_d = post_world_from_px(px_d, dims);
+    var surf_n = cross(p_d - c_world, p_r - c_world);
+    let n_len = length(surf_n);
+    if (n_len < 1e-5) {
+        return 1.0;
+    }
+    surf_n = surf_n / n_len;
+    if (dot(surf_n, -c_world) < 0.0) {
+        surf_n = -surf_n;
+    }
+
+    let world_rad = mix(7.0, 52.0, smoothstep(80.0, 600.0, cam_dist));
+    let px_rad = clamp((world_rad / max(cam_dist, 30.0)) * dims.y * 0.72, 3.0, 24.0);
+
+    var occ = 0.0;
+    let dirs = array<vec2f, 8>(
+        vec2f(1.0, 0.0),
+        vec2f(-1.0, 0.0),
+        vec2f(0.0, 1.0),
+        vec2f(0.0, -1.0),
+        vec2f(0.707, 0.707),
+        vec2f(-0.707, 0.707),
+        vec2f(0.707, -0.707),
+        vec2f(-0.707, -0.707),
+    );
+    for (var i = 0; i < 8; i++) {
+        let tap_px = vec2i(clamp(vec2f(px) + dirs[i] * px_rad, vec2f(0.0), dims - vec2f(1.0)));
+        let tap_z = textureLoad(scene_depth_tex, tap_px, 0);
+        if (tap_z > center_depth) {
+            let t_world = post_world_from_px(tap_px, dims);
+            let diff = t_world - c_world;
+            let d = length(diff);
+            if (d > 2.5 && d < world_rad * 2.4) {
+                let elev = dot(diff / d, surf_n);
+                // Strictly require occluder to rise ABOVE the local tangent plane (> 0.22)!
+                if (elev > 0.22) {
+                    let falloff = 1.0 - d / (world_rad * 2.4);
+                    occ += (elev - 0.22) * falloff;
+                }
+            }
+        }
+    }
+    let ao = 1.0 - clamp(occ * 0.28, 0.0, 0.42);
+    let dist_fade = 1.0 - smoothstep(6000.0, 14000.0, cam_dist);
+    return mix(1.0, ao, dist_fade);
+}
+
 @fragment fn fs_post(in: PostOut) -> @location(0) vec4f {
-    let hdr = textureSample(hdr_input, post_sampler, in.uv).rgb * post_frame.sun_color_exposure.w;
-    let mapped = aces_filmic(max(hdr, vec3f(0.0)));
-    // Output target is Rgba8UnormSrgb so hardware performs exact linear -> sRGB encoding!
+    let dims = vec2f(post_frame.water_and_cam.w, post_frame.viewport_and_lights.x);
+    let inv_dims = vec2f(1.0) / dims;
+    let px = vec2i(clamp(in.clip.xy, vec2f(0.0), dims - vec2f(1.0)));
+    let raw = textureLoad(hdr_input, px, 0);
+    var hdr = raw.rgb;
+
+    if (raw.a < 0.5 && post_frame.water_and_cam.y > 0.5) {
+        hdr = eval_water_composite(px, in.uv, hdr, dims);
+    } else {
+        // Surgical perceptual-luma FXAA on strong silhouette & foliage-cutout edges
+        let nw = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(-0.5, -0.5) * inv_dims, 0.0).rgb;
+        let ne = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(0.5, -0.5) * inv_dims, 0.0).rgb;
+        let sw = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(-0.5, 0.5) * inv_dims, 0.0).rgb;
+        let se = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(0.5, 0.5) * inv_dims, 0.0).rgb;
+        let lc = luma_perceptual(hdr);
+        let l_nw = luma_perceptual(nw);
+        let l_ne = luma_perceptual(ne);
+        let l_sw = luma_perceptual(sw);
+        let l_se = luma_perceptual(se);
+        let l_min = min(lc, min(min(l_nw, l_ne), min(l_sw, l_se)));
+        let l_max = max(lc, max(max(l_nw, l_ne), max(l_sw, l_se)));
+        let contrast = l_max - l_min;
+        if (contrast > max(0.085, l_max * 0.18)) {
+            var dir = vec2f(
+                -((l_nw + l_ne) - (l_sw + l_se)),
+                (l_nw + l_sw) - (l_ne + l_se)
+            );
+            let dir_reduce = max((l_nw + l_ne + l_sw + l_se) * 0.03125, 0.0078125);
+            let rcp_dir_min = 1.0 / (min(abs(dir.x), abs(dir.y)) + dir_reduce);
+            dir = clamp(dir * rcp_dir_min, vec2f(-1.5), vec2f(1.5)) * inv_dims;
+            let a = textureSampleLevel(hdr_input, post_sampler, in.uv + dir * (-0.30), 0.0).rgb;
+            let b = textureSampleLevel(hdr_input, post_sampler, in.uv + dir * 0.30, 0.0).rgb;
+            let aa_col = 0.5 * (a + b);
+            let aa_w = smoothstep(0.085, 0.30, contrast) * 0.36;
+            hdr = mix(hdr, aa_col, aa_w);
+        }
+
+        // Physical screen-space contact AO (grounds boulders, cliffs, tree trunks & 1P hands!)
+        let center_depth = textureLoad(scene_depth_tex, px, 0);
+        let ssao = eval_ssao(px, in.uv, center_depth, dims);
+        hdr *= ssao;
+
+        // Subtle 4-tap physical highlight bloom around bright sky/sunlit crown edges (matches UE5 sky-bleed!)
+        let b0 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(-2.5, -2.5) * inv_dims, 0.0).rgb;
+        let b1 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(2.5, -2.5) * inv_dims, 0.0).rgb;
+        let b2 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(-2.5, 2.5) * inv_dims, 0.0).rgb;
+        let b3 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(2.5, 2.5) * inv_dims, 0.0).rgb;
+        let bloom_avg = (max(b0 - vec3f(0.85), vec3f(0.0)) + max(b1 - vec3f(0.85), vec3f(0.0))
+            + max(b2 - vec3f(0.85), vec3f(0.0)) + max(b3 - vec3f(0.85), vec3f(0.0))) * 0.25;
+        hdr += bloom_avg * 0.14;
+    }
+
+    let mapped = aces_filmic(max(hdr * post_frame.sun_color_exposure.w, vec3f(0.0)));
     return vec4f(mapped, 1.0);
 }
