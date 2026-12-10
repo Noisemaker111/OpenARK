@@ -6,9 +6,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ark_hotreload::{
-    hex_encode, public_key_from_secret, sha256_hex, shadow_filename, sign_payload_digest,
-    BackendError, HostContext, HotReloadConfig, HotReloadManager, NativeBackend, PayloadBackend,
-    ReloadError, ReloadOutcome, ReloadWatcher, VerifyError, WatchEvent, ARK_HOTRELOAD_ABI_VERSION,
+    generate_secret_key, hex_encode, is_native_payload_header, parse_key32_arg,
+    public_key_from_secret, sha256_hex, shadow_filename, sign_payload_digest, BackendError,
+    HostContext, HotReloadConfig, HotReloadManager, NativeBackend, PayloadBackend, ReloadError,
+    ReloadOutcome, ReloadWatcher, VerifyError, VerifyPolicy, WatchEvent, ARK_HOTRELOAD_ABI_VERSION,
 };
 
 fn unique_temp_dir(label: &str) -> PathBuf {
@@ -441,5 +442,67 @@ fn native_backend_rejects_corrupt_binary_cleanly() {
     let err = NativeBackend.load(&bad).err().expect("invalid DLL must fail");
     assert!(matches!(err, BackendError::LoadFailed { .. }));
 
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn os_rng_keygen_key_file_parsing_and_sign_verify_roundtrip() {
+    let a = generate_secret_key().unwrap();
+    let b = generate_secret_key().unwrap();
+    assert_ne!(a, b, "two OS CSPRNG keys must differ");
+
+    let dir = unique_temp_dir("keygen");
+    let key_file = dir.join("ark-live.key");
+    fs::write(&key_file, format!("{}\n", hex_encode(&a))).unwrap();
+    assert_eq!(parse_key32_arg(key_file.to_str().unwrap()).unwrap(), a);
+    assert_eq!(parse_key32_arg(&hex_encode(&a)).unwrap(), a);
+    assert!(parse_key32_arg("abcd").is_err());
+
+    // A payload signed with the fresh key verifies under its public key and no other.
+    let payload = b"MZ\x90\x00fresh-key-payload";
+    let sig = sign_payload_digest(&a, &sha256_hex(payload));
+    let ok = VerifyPolicy {
+        ed25519_public_key: Some(public_key_from_secret(&a)),
+        ..Default::default()
+    };
+    assert!(ok.verify_bytes(payload, Some(&sig)).is_ok());
+    let wrong = VerifyPolicy {
+        ed25519_public_key: Some(public_key_from_secret(&b)),
+        ..Default::default()
+    };
+    assert_eq!(
+        wrong.verify_bytes(payload, Some(&sig)).unwrap_err(),
+        VerifyError::SignatureRejected
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn non_native_payload_is_rejected_before_the_active_one_is_detached() {
+    assert!(is_native_payload_header(b"MZ\x90\x00"));
+    assert!(is_native_payload_header(b"\x7fELF\x02"));
+    assert!(is_native_payload_header(&[0xCF, 0xFA, 0xED, 0xFE]));
+    assert!(!is_native_payload_header(b"<html>truncated upload"));
+
+    let dir = unique_temp_dir("native_header");
+    let src = dir.join("ark_payload.dll");
+    fs::write(&src, b"MZ V1_OK").unwrap();
+    let mut cfg = HotReloadConfig::new(&src, "ark_payload");
+    cfg.policy.require_native_header = true;
+    let backend = ScriptedBackend::default();
+    let mut mgr = HotReloadManager::with_backend(cfg, backend.clone());
+    mgr.load_initial().unwrap();
+    assert_eq!(mgr.active_generation(), Some(1));
+
+    fs::write(&src, b"<html>502 Bad Gateway</html>").unwrap();
+    let err = mgr.reload().unwrap_err();
+    assert!(matches!(err, ReloadError::Verify(VerifyError::NotNativePayload)));
+    assert_eq!(mgr.active_generation(), Some(1));
+    assert!(
+        !backend.events().iter().any(|e| e.starts_with("detach")),
+        "gen 1 must never be detached for a non-native candidate: {:?}",
+        backend.events()
+    );
+    mgr.shutdown();
     let _ = fs::remove_dir_all(&dir);
 }

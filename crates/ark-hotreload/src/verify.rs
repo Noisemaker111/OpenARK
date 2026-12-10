@@ -20,6 +20,7 @@ pub enum VerifyError {
     InvalidPublicKey(String),
     InvalidSignatureFormat(String),
     SignatureRejected,
+    NotNativePayload,
 }
 
 impl fmt::Display for VerifyError {
@@ -38,6 +39,9 @@ impl fmt::Display for VerifyError {
                 write!(f, "invalid Ed25519 signature format: {e}")
             }
             VerifyError::SignatureRejected => write!(f, "Ed25519 signature verification failed"),
+            VerifyError::NotNativePayload => {
+                write!(f, "payload is not a native PE/ELF/Mach-O image")
+            }
         }
     }
 }
@@ -122,6 +126,79 @@ fn from_hex_digit(b: u8) -> Result<u8, VerifyError> {
     }
 }
 
+#[cfg(windows)]
+#[link(name = "advapi32")]
+extern "system" {
+    // RtlGenRandom: the OS CSPRNG behind CryptGenRandom, exported under this name.
+    #[link_name = "SystemFunction036"]
+    fn rtl_gen_random(buf: *mut u8, len: u32) -> u8;
+}
+
+/// Fills `buf` from the operating system CSPRNG (no extra crates, so no lockfile churn).
+pub fn os_random(buf: &mut [u8]) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        // SAFETY: `buf` is a valid writable slice of `buf.len()` bytes for the duration of the call.
+        let ok = unsafe { rtl_gen_random(buf.as_mut_ptr(), buf.len() as u32) };
+        if ok == 0 {
+            return Err(io::Error::new(io::ErrorKind::Other, "RtlGenRandom failed"));
+        }
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        File::open("/dev/urandom")?.read_exact(buf)
+    }
+}
+
+/// Generates a fresh 32-byte Ed25519 secret key seed from the OS CSPRNG.
+pub fn generate_secret_key() -> io::Result<[u8; 32]> {
+    let mut sk = [0u8; 32];
+    os_random(&mut sk)?;
+    if sk.iter().all(|&b| b == 0) {
+        return Err(io::Error::new(io::ErrorKind::Other, "OS RNG returned all zeros"));
+    }
+    Ok(sk)
+}
+
+/// Parses a 32-byte key given either as 64 hex characters or as a path to a file holding them
+/// (what `ark-modsync keygen` writes), so CLIs take `--sign-key ark-live.key` or the raw hex.
+pub fn parse_key32_arg(arg: &str) -> Result<[u8; 32], VerifyError> {
+    let trimmed = arg.trim();
+    let text = if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        trimmed.to_string()
+    } else {
+        std::fs::read_to_string(trimmed)
+            .map_err(|e| VerifyError::Io(format!("reading key file '{trimmed}': {e}")))?
+            .trim()
+            .to_string()
+    };
+    let bytes = hex_decode(&text)?;
+    if bytes.len() != 32 {
+        return Err(VerifyError::InvalidHex(format!(
+            "expected 32-byte key (64 hex chars), got {} bytes",
+            bytes.len()
+        )));
+    }
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&bytes);
+    Ok(out)
+}
+
+/// True when `head` starts like a native loadable image: PE (`MZ`), ELF, or Mach-O (thin or fat).
+pub fn is_native_payload_header(head: &[u8]) -> bool {
+    const MACHO: [[u8; 4]; 5] = [
+        [0xFE, 0xED, 0xFA, 0xCE],
+        [0xCE, 0xFA, 0xED, 0xFE],
+        [0xFE, 0xED, 0xFA, 0xCF],
+        [0xCF, 0xFA, 0xED, 0xFE],
+        [0xCA, 0xFE, 0xBA, 0xBE],
+    ];
+    head.starts_with(b"MZ")
+        || head.starts_with(b"\x7fELF")
+        || (head.len() >= 4 && MACHO.iter().any(|m| head[..4] == m[..]))
+}
+
 /// Constructs the canonical signed message for a payload SHA-256 hex digest.
 pub fn canonical_signature_message(sha256_hex: &str) -> Vec<u8> {
     let mut msg = Vec::with_capacity(SIGNATURE_DOMAIN_PREFIX.len() + 64);
@@ -151,6 +228,9 @@ pub struct VerifyPolicy {
     pub expected_sha256: Option<String>,
     /// If `Some`, a valid Ed25519 signature over `ark-hotreload-v1:<sha256>` is mandatory.
     pub ed25519_public_key: Option<[u8; 32]>,
+    /// Reject bytes that are not a native image (PE/ELF/Mach-O) before the active payload is detached,
+    /// so a truncated or mislabeled upload never costs an unload + rollback.
+    pub require_native_header: bool,
 }
 
 impl VerifyPolicy {
@@ -162,6 +242,10 @@ impl VerifyPolicy {
         signature_bytes: Option<&[u8]>,
     ) -> Result<String, VerifyError> {
         let actual_sha = sha256_hex(payload_bytes);
+
+        if self.require_native_header && !is_native_payload_header(payload_bytes) {
+            return Err(VerifyError::NotNativePayload);
+        }
 
         if let Some(expected) = &self.expected_sha256 {
             let norm = expected.trim().to_ascii_lowercase();

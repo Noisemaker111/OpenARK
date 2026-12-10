@@ -1,4 +1,4 @@
-// client.rs — Content-addressed mod sync client with resumable Range downloads, SHA-256 fail-closed verification, SSE watch mode, JSONL progress events, and `--reload-trigger`.
+// client.rs — Content-addressed mod sync client: resumable Range downloads, fail-closed SHA-256 + Ed25519 manifest verification, signed anti-replay, post-sync verification with automatic last-known-good rollback, SSE watch mode, JSONL events, `--reload-trigger`.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -10,11 +10,23 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ark_hotreload::sha256_file;
+use ark_hotreload::{hex_encode, is_native_payload_header, sha256_file};
 use serde::{Deserialize, Serialize};
 
 use crate::http::{http_request_bytes, http_request_stream, join_url};
 use crate::manifest::{validate_mod_id, validate_safe_rel_path, verify_manifest, ModManifest};
+use crate::state::{load_snapshot, now_ms, save_snapshot, GenerationRef, RollbackRecord, SyncState};
+
+/// Extra post-sync check run against `<out>/active/` after every file verified (e.g. a test-load of a
+/// mod DLL). `Err(reason)` rolls the whole generation back to last-known-good.
+#[derive(Clone)]
+pub struct PostVerifyHook(pub Arc<dyn Fn(&ModManifest, &Path) -> Result<(), String> + Send + Sync>);
+
+impl fmt::Debug for PostVerifyHook {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PostVerifyHook(..)")
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SyncConfig {
@@ -22,8 +34,10 @@ pub struct SyncConfig {
     pub out_dir: PathBuf,
     pub watch: bool,
     pub reload_trigger: Option<PathBuf>,
+    /// Pinned Ed25519 public key: manifests must be signed by it, and generations may never go back.
     pub public_key: Option<[u8; 32]>,
     pub reconnect_backoff: Duration,
+    pub post_verify: Option<PostVerifyHook>,
 }
 
 impl SyncConfig {
@@ -35,6 +49,7 @@ impl SyncConfig {
             reload_trigger: None,
             public_key: None,
             reconnect_backoff: Duration::from_millis(250),
+            post_verify: None,
         }
     }
 }
@@ -73,6 +88,14 @@ pub enum SyncEvent {
         bytes_downloaded: u64,
         reload_triggered: bool,
     },
+    /// A pushed generation failed post-sync verification; `<out>/active/` is back on last-known-good.
+    RolledBack {
+        failed_generation: u64,
+        failed_manifest_sha256: String,
+        restored_generation: u64,
+        restored_manifest_sha256: String,
+        reason: String,
+    },
     Error {
         stage: String,
         message: String,
@@ -104,6 +127,25 @@ pub enum SyncError {
         expected: String,
         actual: String,
     },
+    /// Signed sync refused a manifest older than (or conflicting with) the last-known-good generation.
+    Downgrade {
+        offered_generation: u64,
+        last_good_generation: u64,
+    },
+    /// This exact manifest already failed post-sync verification once; it is not applied again.
+    Quarantined {
+        generation: u64,
+        manifest_sha256: String,
+    },
+    /// The new generation failed post-sync verification and `active/` was restored to last-known-good.
+    RolledBack {
+        failed_generation: u64,
+        restored_generation: u64,
+        reason: String,
+    },
+    /// Post-sync verification failed with no last-known-good to restore; `active/` was cleared.
+    PostVerifyFailed(String),
+    RollbackFailed(String),
 }
 
 impl fmt::Display for SyncError {
@@ -121,6 +163,33 @@ impl fmt::Display for SyncError {
                 f,
                 "tampered blob rejected for {mod_id}/{path}: expected sha256 {expected}, got {actual}"
             ),
+            SyncError::Downgrade {
+                offered_generation,
+                last_good_generation,
+            } => write!(
+                f,
+                "signed manifest generation {offered_generation} rejected: last-known-good is {last_good_generation} (replay/downgrade)"
+            ),
+            SyncError::Quarantined {
+                generation,
+                manifest_sha256,
+            } => write!(
+                f,
+                "manifest gen {generation} ({}) is quarantined after failing verification",
+                &manifest_sha256[..manifest_sha256.len().min(12)]
+            ),
+            SyncError::RolledBack {
+                failed_generation,
+                restored_generation,
+                reason,
+            } => write!(
+                f,
+                "gen {failed_generation} failed post-sync verification ({reason}); rolled back to gen {restored_generation}"
+            ),
+            SyncError::PostVerifyFailed(r) => {
+                write!(f, "post-sync verification failed with no last-known-good: {r}")
+            }
+            SyncError::RollbackFailed(r) => write!(f, "rollback to last-known-good failed: {r}"),
         }
     }
 }
@@ -183,17 +252,46 @@ where
         SyncError::Manifest(msg)
     })?;
 
-    verify_manifest(&manifest, config.public_key.as_ref()).map_err(|e| {
-        let msg = e.to_string();
+    let mut state = SyncState::load(&config.out_dir);
+    let reject = |state: &mut SyncState, on_event: &mut F, stage: &str, err: SyncError| {
         emit_event(
-            &mut on_event,
+            on_event,
             SyncEvent::Error {
-                stage: "verify_manifest".to_string(),
-                message: msg.clone(),
+                stage: stage.to_string(),
+                message: err.to_string(),
             },
         );
-        SyncError::Manifest(msg)
-    })?;
+        state.last_error = Some(err.to_string());
+        state.last_sync_unix_ms = now_ms();
+        let _ = state.save(&config.out_dir);
+        err
+    };
+
+    if let Err(e) = verify_manifest(&manifest, config.public_key.as_ref()) {
+        return Err(reject(&mut state, &mut on_event, "verify_manifest", SyncError::Manifest(e.to_string())));
+    }
+    // Signed mode pins the generation order: a replayed older (validly signed) manifest is refused.
+    if config.public_key.is_some() {
+        if let Some(lg) = &state.last_good {
+            let older = manifest.generation < lg.generation;
+            let forked =
+                manifest.generation == lg.generation && manifest.manifest_sha256 != lg.manifest_sha256;
+            if older || forked {
+                let err = SyncError::Downgrade {
+                    offered_generation: manifest.generation,
+                    last_good_generation: lg.generation,
+                };
+                return Err(reject(&mut state, &mut on_event, "anti_replay", err));
+            }
+        }
+    }
+    if state.is_quarantined(&manifest.manifest_sha256) {
+        let err = SyncError::Quarantined {
+            generation: manifest.generation,
+            manifest_sha256: manifest.manifest_sha256.clone(),
+        };
+        return Err(reject(&mut state, &mut on_event, "quarantined", err));
+    }
 
     // 2. Stage & verify every blob into `.cas/<sha256>` (resumable HTTP 206 Range).
     let mut files_total = 0usize;
@@ -245,59 +343,71 @@ where
     }
 
     // 3. All blobs are 100% SHA-256 verified in CAS — now atomically materialize `<out>/active/`.
-    let mut expected_active_paths: HashSet<PathBuf> = HashSet::new();
-    let mut changed_files: Vec<String> = Vec::new();
-    let mut hot_reloadable_changed = false;
+    let applied = apply_manifest(&manifest, &active_dir, &cas_dir, &mut on_event)?;
+    let changed_files = applied.changed_files.clone();
+    let hot_reloadable_changed = applied.hot_reloadable_changed;
 
-    for m in &manifest.mods {
-        let mod_active_dir = active_dir.join(&m.id);
-        fs::create_dir_all(&mod_active_dir).map_err(|e| SyncError::Io(e.to_string()))?;
-        let mut mod_has_hot = false;
-
-        for f in &m.files {
-            let rel = validate_safe_rel_path(&f.path).map_err(|e| SyncError::Manifest(e.to_string()))?;
-            let dst = mod_active_dir.join(&rel);
-            if let Some(parent) = dst.parent() {
-                fs::create_dir_all(parent).map_err(|e| SyncError::Io(e.to_string()))?;
-            }
-            expected_active_paths.insert(dst.clone());
-            if f.hot_reloadable {
-                mod_has_hot = true;
-            }
-
-            let already_matches = dst.is_file()
-                && dst.metadata().map(|md| md.len() == f.size).unwrap_or(false)
-                && sha256_file(&dst).map(|h| h == f.sha256).unwrap_or(false);
-
-            if !already_matches {
-                let cas_path = cas_dir.join(&f.sha256);
-                materialize_atomic(&cas_path, &dst).map_err(|e| SyncError::Io(e.to_string()))?;
-                changed_files.push(format!("{}/{}", m.id, f.path));
-                if f.hot_reloadable {
-                    hot_reloadable_changed = true;
+    // 4. Post-sync verification of what is now mounted; any failure rolls the whole generation back to
+    //    last-known-good (from the CAS, no network) before the game is ever told to reload.
+    if let Err(reason) = post_verify(&manifest, &active_dir, &applied.changed_paths, config.post_verify.as_ref()) {
+        state.quarantine(&manifest, &reason);
+        let restored = state
+            .last_good
+            .clone()
+            .and_then(|lg| load_snapshot(&config.out_dir, &lg).map(|m| (lg, m)));
+        let err = match restored {
+            Some((lg, good)) => {
+                let rb = apply_manifest(&good, &active_dir, &cas_dir, &mut |_| {})
+                    .map_err(|e| e.to_string())
+                    .and_then(|r| post_verify(&good, &active_dir, &r.changed_paths, None));
+                match rb {
+                    Ok(()) => {
+                        state.last_rollback = Some(RollbackRecord {
+                            failed_generation: manifest.generation,
+                            failed_manifest_sha256: manifest.manifest_sha256.clone(),
+                            restored_generation: lg.generation,
+                            restored_manifest_sha256: lg.manifest_sha256.clone(),
+                            reason: reason.clone(),
+                            unix_ms: now_ms(),
+                        });
+                        emit_event(
+                            &mut on_event,
+                            SyncEvent::RolledBack {
+                                failed_generation: manifest.generation,
+                                failed_manifest_sha256: manifest.manifest_sha256.clone(),
+                                restored_generation: lg.generation,
+                                restored_manifest_sha256: lg.manifest_sha256.clone(),
+                                reason: reason.clone(),
+                            },
+                        );
+                        SyncError::RolledBack {
+                            failed_generation: manifest.generation,
+                            restored_generation: lg.generation,
+                            reason,
+                        }
+                    }
+                    Err(e) => SyncError::RollbackFailed(format!("{reason}; restoring gen {}: {e}", lg.generation)),
                 }
             }
-        }
-
-        emit_event(
-            &mut on_event,
-            SyncEvent::Mounted {
-                mod_id: m.id.clone(),
-                files: m.files.len(),
-                bytes: m.total_bytes,
-                hot_reloadable: mod_has_hot,
-            },
-        );
+            None => {
+                // Nothing verified to fall back to: unmount rather than leave unverified content live.
+                let _ = prune_stale_active(&active_dir, &HashSet::new());
+                SyncError::PostVerifyFailed(reason)
+            }
+        };
+        return Err(reject(&mut state, &mut on_event, "post_verify", err));
     }
 
-    // Prune files/mods removed from the server manifest.
-    let pruned = prune_stale_active(&active_dir, &expected_active_paths)
-        .map_err(|e| SyncError::Io(e.to_string()))?;
-    for p in pruned {
-        changed_files.push(format!("-{p}"));
-    }
+    save_snapshot(&config.out_dir, &manifest).map_err(|e| SyncError::Io(e.to_string()))?;
+    let signed = config.public_key.is_some();
+    state.record_good(&config.out_dir, GenerationRef::of(&manifest, signed));
+    state.game = manifest.game.clone();
+    state.signer_public_key = config.public_key.map(|pk| hex_encode(&pk));
+    state.last_error = None;
+    state.last_sync_unix_ms = now_ms();
+    state.save(&config.out_dir).map_err(|e| SyncError::Io(e.to_string()))?;
 
-    // 4. Touch `--reload-trigger` whenever active files changed.
+    // 5. Touch `--reload-trigger` whenever active files changed.
     let mut reload_triggered = false;
     if !changed_files.is_empty() {
         if let Some(trigger_path) = &config.reload_trigger {
@@ -336,6 +446,107 @@ where
         changed_files,
         reload_triggered,
     })
+}
+
+struct Applied {
+    changed_files: Vec<String>,
+    changed_paths: HashSet<PathBuf>,
+    hot_reloadable_changed: bool,
+}
+
+/// Materialize exactly `manifest` into `active_dir` from verified CAS blobs and prune everything else.
+fn apply_manifest<F: FnMut(SyncEvent)>(
+    manifest: &ModManifest,
+    active_dir: &Path,
+    cas_dir: &Path,
+    on_event: &mut F,
+) -> Result<Applied, SyncError> {
+    let mut expected_active_paths: HashSet<PathBuf> = HashSet::new();
+    let mut out = Applied {
+        changed_files: Vec::new(),
+        changed_paths: HashSet::new(),
+        hot_reloadable_changed: false,
+    };
+    for m in &manifest.mods {
+        let mod_active_dir = active_dir.join(&m.id);
+        fs::create_dir_all(&mod_active_dir).map_err(|e| SyncError::Io(e.to_string()))?;
+        let mut mod_has_hot = false;
+        for f in &m.files {
+            let rel =
+                validate_safe_rel_path(&f.path).map_err(|e| SyncError::Manifest(e.to_string()))?;
+            let dst = mod_active_dir.join(&rel);
+            if let Some(parent) = dst.parent() {
+                fs::create_dir_all(parent).map_err(|e| SyncError::Io(e.to_string()))?;
+            }
+            expected_active_paths.insert(dst.clone());
+            mod_has_hot |= f.hot_reloadable;
+            let already_matches = dst.is_file()
+                && dst.metadata().map(|md| md.len() == f.size).unwrap_or(false)
+                && sha256_file(&dst).map(|h| h == f.sha256).unwrap_or(false);
+            if !already_matches {
+                materialize_atomic(&cas_dir.join(&f.sha256), &dst)
+                    .map_err(|e| SyncError::Io(e.to_string()))?;
+                out.changed_files.push(format!("{}/{}", m.id, f.path));
+                out.changed_paths.insert(dst);
+                out.hot_reloadable_changed |= f.hot_reloadable;
+            }
+        }
+        on_event(SyncEvent::Mounted {
+            mod_id: m.id.clone(),
+            files: m.files.len(),
+            bytes: m.total_bytes,
+            hot_reloadable: mod_has_hot,
+        });
+    }
+    let pruned = prune_stale_active(active_dir, &expected_active_paths)
+        .map_err(|e| SyncError::Io(e.to_string()))?;
+    out.changed_files.extend(pruned.into_iter().map(|p| format!("-{p}")));
+    Ok(out)
+}
+
+/// Verify what is mounted: every file present at its manifest size, every changed file re-hashed,
+/// every hot-reloadable payload a real native image, then the caller's hook.
+fn post_verify(
+    manifest: &ModManifest,
+    active_dir: &Path,
+    changed: &HashSet<PathBuf>,
+    hook: Option<&PostVerifyHook>,
+) -> Result<(), String> {
+    for m in &manifest.mods {
+        for f in &m.files {
+            let rel = validate_safe_rel_path(&f.path).map_err(|e| e.to_string())?;
+            let dst = active_dir.join(&m.id).join(rel);
+            let len = dst
+                .metadata()
+                .map_err(|e| format!("{}/{} missing after sync: {e}", m.id, f.path))?
+                .len();
+            if len != f.size {
+                return Err(format!("{}/{} is {len} B, manifest says {}", m.id, f.path, f.size));
+            }
+            if changed.contains(&dst) {
+                let sha = sha256_file(&dst).map_err(|e| e.to_string())?;
+                if sha != f.sha256 {
+                    return Err(format!("{}/{} hashes to {sha} after mount", m.id, f.path));
+                }
+            }
+            if f.hot_reloadable {
+                let mut head = [0u8; 4];
+                let n = File::open(&dst)
+                    .and_then(|mut h| h.read(&mut head))
+                    .map_err(|e| e.to_string())?;
+                if !is_native_payload_header(&head[..n]) {
+                    return Err(format!(
+                        "{}/{} is not a native PE/ELF/Mach-O image",
+                        m.id, f.path
+                    ));
+                }
+            }
+        }
+    }
+    match hook {
+        Some(h) => (h.0)(manifest, active_dir),
+        None => Ok(()),
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -592,8 +803,13 @@ where
     FEv: FnMut(SyncEvent),
     FSync: FnMut(SyncSummary),
 {
-    let initial = sync_once(config, &mut on_event)?;
-    on_sync(initial);
+    // A rejected or rolled-back push leaves last-known-good mounted, so keep watching for the fixed
+    // one; only an unreachable server / broken disk at startup is fatal.
+    match sync_once(config, &mut on_event) {
+        Ok(initial) => on_sync(initial),
+        Err(e @ (SyncError::Http(_) | SyncError::Io(_))) => return Err(e),
+        Err(_) => {}
+    }
 
     let mut backoff = config.reconnect_backoff;
     let events_url = join_url(&config.server_url, "/v1/events");

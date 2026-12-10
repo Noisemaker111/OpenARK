@@ -12,7 +12,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ark_hotreload::{public_key_from_secret, sha256_hex};
 use ark_modsync::http::{read_http_request, write_simple_response};
 use ark_modsync::{
-    compute_manifest_digest, pull_mod, sync_once, sync_watch, ModEntry, ModFileEntry, ModManifest,
+    compute_manifest_digest, mod_entry, pull_mod, sync_once, sync_watch, ModFileEntry, ModManifest,
     PullModOptions, RunningServer, ServerConfig, SyncConfig, SyncError, SyncEvent, SyncSummary,
     MANIFEST_SCHEMA_VERSION,
 };
@@ -42,7 +42,7 @@ fn loopback_end_to_end_initial_sync_cas_hit_and_live_sse_update_under_1s() {
     fs::create_dir_all(mods_dir.join("mod_alpha/Content/Paks")).unwrap();
     fs::create_dir_all(mods_dir.join("mod_beta")).unwrap();
     let alpha_v1 = b"ALPHA_PAK_CONTENT_V1_0123456789".repeat(64);
-    let beta_v1 = b"BETA_HOTRELOAD_PAYLOAD_V1".repeat(32);
+    let beta_v1 = [b"MZ".as_slice(), &b"BETA_HOTRELOAD_PAYLOAD_V1".repeat(32)].concat();
     fs::write(mods_dir.join("mod_alpha/Content/Paks/Alpha.pak"), &alpha_v1).unwrap();
     fs::write(mods_dir.join("mod_beta/custom_mod.dll"), &beta_v1).unwrap();
 
@@ -108,7 +108,7 @@ fn loopback_end_to_end_initial_sync_cas_hit_and_live_sse_update_under_1s() {
     thread::sleep(Duration::from_millis(60));
 
     // Update ONLY `mod_beta/custom_mod.dll` on the server -> watcher detects & pushes SSE `manifest_updated`!
-    let beta_v2 = b"BETA_HOTRELOAD_PAYLOAD_V2_LIVE_PUSH!".repeat(32);
+    let beta_v2 = [b"MZ".as_slice(), &b"BETA_HOTRELOAD_PAYLOAD_V2_LIVE_PUSH!".repeat(32)].concat();
     let push_started = Instant::now();
     fs::write(mods_dir.join("mod_beta/custom_mod.dll"), &beta_v2).unwrap();
 
@@ -223,17 +223,15 @@ fn tampered_blob_fails_closed_and_keeps_active_mod_intact() {
     let claimed_sha = sha256_hex(claimed_v2);
     let tampered_wire_bytes = b"EVIL_TAMPERED_V2_BYTES!!";
 
-    let mod_entry = ModEntry {
-        id: "safe_mod".to_string(),
-        version: claimed_sha[..12].to_string(),
-        total_bytes: claimed_v2.len() as u64,
-        files: vec![ModFileEntry {
+    let mod_entry = mod_entry(
+        "safe_mod".to_string(),
+        vec![ModFileEntry {
             path: "mod.pak".to_string(),
             size: claimed_v2.len() as u64,
             sha256: claimed_sha.clone(),
             hot_reloadable: false,
         }],
-    };
+    );
     let manifest_sha = compute_manifest_digest("asa", std::slice::from_ref(&mod_entry));
     let manifest = ModManifest {
         schema_version: MANIFEST_SCHEMA_VERSION,
