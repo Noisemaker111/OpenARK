@@ -3413,7 +3413,7 @@ export function buildAbGrindPlan(opts: {
       env: {
         ASA_ALL_OPTS: "1",
         ASA_GPU_PASS_PROBE: "1",
-        ASA_GPU_PASS_PROBE_START_SEC: "3",
+        ASA_GPU_PASS_PROBE_START_SEC: "5",
         ASA_GPU_PASS_PROBE_OUT: probeOutPath,
       },
       sampleSec,
@@ -4748,6 +4748,37 @@ async function executeBiomesGrind(opts: {
   );
 }
 
+/** True when the last `n` in-world windows' GPU time spread is within `tolPct` of their mean. */
+export function isGpuSteady(windows: Array<{ gpu_ms: number }>, n = 3, tolPct = 6): boolean {
+  if (windows.length < n) return false;
+  const last = windows.slice(-n).map((w) => w.gpu_ms);
+  const m = last.reduce((a, b) => a + b, 0) / n;
+  if (!(m > 0)) return false;
+  return ((Math.max(...last) - Math.min(...last)) / m) * 100 <= tolPct;
+}
+
+/** Wait (on telemetry windows, not a wall clock) until GPU time is steady after a reload/spawn. */
+async function waitUntilGpuSteady(opts: {
+  readProf: () => string;
+  exited: () => boolean;
+  timeoutSec: number;
+}): Promise<{ waitedSec: number; steady: boolean; windows: number }> {
+  const start = parseTelemetryJsonl(opts.readProf()).windows.length;
+  const t0 = performance.now();
+  while (!opts.exited()) {
+    const all = parseTelemetryJsonl(opts.readProf()).windows as WindowEventWithPasses[];
+    const fresh = all.slice(start).filter(isInWorldWindow);
+    const waitedSec = round((performance.now() - t0) / 1000, 1);
+    if (isGpuSteady(fresh)) return { waitedSec, steady: true, windows: fresh.length };
+    if (waitedSec > opts.timeoutSec) {
+      process.stderr.write(`[grind:ab] GPU never steadied within ${opts.timeoutSec} s; sampling anyway (flagged)\n`);
+      return { waitedSec, steady: false, windows: fresh.length };
+    }
+    await Bun.sleep(1500);
+  }
+  throw new Failure("ArkAscended.exe exited while waiting for steady GPU time", 3);
+}
+
 async function waitForSteadyAbWindowSlice(opts: {
   profOutPath: string;
   prevWinCount: number;
@@ -4964,6 +4995,8 @@ async function executeAbGrind(opts: {
   let aba: AbaParityResult | null = null;
   let probe: ReturnType<typeof analyzeGpuProbe> | null = null;
   const reloadSec: Record<string, number> = {};
+  let worldEntryOffset = 0;
+  let segmentSummary: Record<string, { settleSec: number; fps: number; gpuMs: number; vramMb: number }> = {};
   try {
     const targetWins = Math.max(2, Math.round(plan.sampleSec / 5));
 
@@ -4982,47 +5015,51 @@ async function executeAbGrind(opts: {
       throw new Failure("ArkAscended.exe exited before entering the world", 3);
     });
 
-    // Spawn streams cells, textures and Nanite pages for ~20 s; sampling stock during that and patched
-    // later would credit the settle to the patch. Discard 4 in-world windows (~20 s) first.
-    await step("settle after spawn (discard 4 in-world windows)", () =>
-      waitForSteadyAbWindowSlice({
-        profOutPath: plan.profOutPath,
-        prevWinCount: countWindows(),
-        targetWins: 4,
-        timeoutSec: 90,
-        exited: () => exited,
-      }),
-    );
+    // Layer-2 traps only count in the 3D world (the Character Creation preview renders with TSR and
+    // would trip NGX_DLSS_INIT_FAILED before DLSS is ever used).
+    worldEntryOffset = readProf().length;
 
-    const stockSlice = await step("Phase A: Stock Oracle telemetry (Tier 2 opt-ins held)", () =>
-      waitForSteadyAbWindowSlice({
-        profOutPath: plan.profOutPath,
-        prevWinCount: countWindows(),
-        targetWins,
-        timeoutSec: Math.max(60, plan.sampleSec * 4),
-        exited: () => exited,
-      }),
-    );
-
-    // ABA screenshots at equal gaps so the stock-vs-stock floor spans the same world drift.
-    await step("Layer-3 frames: stock A -> patched B -> stock A2", async () => {
-      const a = await shotPair("stock");
-      reloadSec.toPatched = await hotReloadTo("patched", plan.phases[1].env);
-      const b = await shotPair("patched");
-      reloadSec.toStock = await hotReloadTo("stock", plan.phases[0].env);
-      const a2 = captureClientScreenshot(shot("stock2T0"));
-      return { stockFrames: a, patchedFrames: b, stock2Frame: a2, reloadSec };
-    });
-
-    reloadSec.toPatchedAgain = await hotReloadTo("patched (telemetry)", plan.phases[1].env);
-    const patchedSlice = await step("Phase B: Patched telemetry (ASA_ALL_OPTS=1)", () =>
-      waitForSteadyAbWindowSlice({
-        profOutPath: plan.profOutPath,
-        prevWinCount: countWindows(),
-        targetWins,
-        timeoutSec: Math.max(60, plan.sampleSec * 4),
-        exited: () => exited,
-      }),
+    // A toggle that changes streaming/pool CVars re-settles VRAM for up to ~100 s after a hot-reload
+    // (run 3: GPU 34 ms pinned at the VRAM budget, then 22.7 ms). Every segment therefore waits until
+    // GPU time is steady before sampling, and segments interleave A1 B1 A2 B2 so slow world drift
+    // (sun, clouds, streaming) hits both arms equally.
+    const segmentWindows: Record<string, WindowEventWithPasses[]> = {};
+    const settleSec: Record<string, number> = {};
+    const runSegment = async (id: "A1" | "B1" | "A2" | "B2") => {
+      const env = id.startsWith("A") ? plan.phases[0].env : plan.phases[1].env;
+      if (id !== "A1") reloadSec[id] = await hotReloadTo(id, env);
+      const settled = await step(`segment ${id}: wait for steady GPU time`, () =>
+        waitUntilGpuSteady({ readProf, exited: () => exited, timeoutSec: 180 }),
+      );
+      settleSec[id] = settled.waitedSec;
+      const slice = await step(`segment ${id}: sample ${targetWins} windows`, () =>
+        waitForSteadyAbWindowSlice({
+          profOutPath: plan.profOutPath,
+          prevWinCount: countWindows(),
+          targetWins,
+          timeoutSec: Math.max(60, plan.sampleSec * 4),
+          exited: () => exited,
+        }),
+      );
+      segmentWindows[id] = slice.windows;
+      // Post-settle frames; A1 -> B1 -> A2 are equally spaced for the ABA floor.
+      if (id === "A1") await shotPair("stock");
+      if (id === "B1") await shotPair("patched");
+      if (id === "A2") captureClientScreenshot(shot("stock2T0"));
+    };
+    for (const id of ["A1", "B1", "A2", "B2"] as const) await runSegment(id);
+    const stockSlice = { windows: [...segmentWindows.A1, ...segmentWindows.A2] };
+    const patchedSlice = { windows: [...segmentWindows.B1, ...segmentWindows.B2] };
+    segmentSummary = Object.fromEntries(
+      Object.entries(segmentWindows).map(([id, ws]) => [
+        id,
+        {
+          settleSec: settleSec[id],
+          fps: round(mean(ws.map((w) => w.mean_fps)), 2),
+          gpuMs: round(mean(ws.map((w) => w.gpu_ms)), 2),
+          vramMb: round(mean(ws.map((w) => w.vram_local_mb)), 0),
+        },
+      ]),
     );
 
     if (opts.probe !== false) {
@@ -5084,7 +5121,7 @@ async function executeAbGrind(opts: {
           patchedB10: loadShot("patchedT10"),
           stockA2: loadShot("stock2T0"),
         },
-        parseLayer2Traps(readProf()),
+        parseLayer2Traps(readProf().slice(worldEntryOffset)),
       ),
     );
 
@@ -5115,7 +5152,7 @@ async function executeAbGrind(opts: {
                 patchedB10: loadShot("patchedT10"),
                 stockA2: loadShot("stock2T0"),
               },
-              parseLayer2Traps(readProf()),
+              parseLayer2Traps(readProf().slice(worldEntryOffset)),
             ).verdict;
             return !verdict.pass;
           },
@@ -5150,6 +5187,7 @@ async function executeAbGrind(opts: {
         event: "grind_ab_result",
         map: plan.map,
         reloadSec,
+        segments: segmentSummary,
         noiseFloor: aba?.noiseFloor ?? null,
         stockVsPatched: aba?.stockVsPatched
           ? { pass: aba.stockVsPatched.pass, reason: aba.stockVsPatched.reason }
