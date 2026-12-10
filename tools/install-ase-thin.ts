@@ -18,6 +18,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statfsSync,
   statSync,
   writeFileSync,
 } from "node:fs";
@@ -1132,29 +1133,15 @@ function nearestExistingDir(targetPath: string): string {
 }
 
 function probeFreeDiskBytes(targetPath: string): number | null {
-  const existing = nearestExistingDir(targetPath);
-  if (process.platform === "win32") {
-    const driveMatch = /^([A-Za-z]):/.exec(existing);
-    if (!driveMatch) return null;
-    const drive = driveMatch[1].toUpperCase();
-    const res = Bun.spawnSync([
-      "powershell",
-      "-NoProfile",
-      "-NonInteractive",
-      "-Command",
-      `(Get-PSDrive -Name '${drive}').Free`,
-    ]);
-    if (res.exitCode !== 0) return null;
-    const bytes = Number(res.stdout.toString().trim());
+  // In-process statfs (GetDiskFreeSpaceExW on Windows, statfs on Linux): same number as
+  // `(Get-PSDrive).Free` / `df`, without a ~0.5 s PowerShell spawn.
+  try {
+    const s = statfsSync(nearestExistingDir(targetPath));
+    const bytes = Number(s.bavail) * Number(s.bsize);
     return Number.isFinite(bytes) && bytes >= 0 ? bytes : null;
+  } catch {
+    return null;
   }
-  const res = Bun.spawnSync(["df", "-k", existing]);
-  if (res.exitCode !== 0) return null;
-  const lines = res.stdout.toString().trim().split(/\r?\n/);
-  if (lines.length < 2) return null;
-  const cols = lines[lines.length - 1].trim().split(/\s+/);
-  const availKb = Number(cols[3]);
-  return Number.isFinite(availKb) ? availKb * 1024 : null;
 }
 
 function probeGpuVram(): { available: boolean; name: string; vramMib: number; detail: string } {

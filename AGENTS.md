@@ -77,7 +77,13 @@ the shipped exes, never guessed from a stock Unreal version: ARK's fork mixes ve
 
 ## Build and checks
 
+The one offline check for `tools/` is `bun tools/check.ts` (~2 s): every `tools/**/*.test.ts` in its own
+parallel `bun test` process (so the Win32 FFI suite stays isolated), TypeScript 7 `tsc` over `tools/`
+(root `package.json`; a fresh worktree gets one cached `bun install`), and `repo-check`. Run it before
+committing any `tools/` change; `--json` for machines, `--list` for the plan.
+
 ```
+bun tools/check.ts [--json] [--list]                    # all tools/ tests + tsc + repo-check in parallel, ~2 s
 bun tools/vps.ts test [<crate|dll>...]                  # Linux crates or Windows crates via Wine (auto-discovered from Cargo.toml)
 bun tools/vps.ts check dll                              # ~5 s fast Windows type-check without linking
 bun tools/vps.ts build dll [--release]                  # fast inner-loop DLL build (--release adds LTO/shrink for publish/ship)
@@ -86,7 +92,6 @@ bun tools/vps.ts bench-testmap --map <Map> [--testmap <alias>] [--cpu] [--ram] [
 bun tools/worktree-setup.ts [--check] [--json]          # <1s worktree bootstrap: pdbscan.exe + pdbscan-index + web deps + kache check
 bun tools/vps.ts sh [--dll] | sync | pull | prune       # CRLF-safe remote shell, delta sync, binary pull, stale-worktree prune
 bun tools/grind.ts regimes --dry-run                    # Layer-1/3 extreme-regime covering set from ase-world-atlas.json
-bun test tools/vps.test.ts tools/worktree-setup.test.ts tools/grind.test.ts # local Bun unit tests (pure TS, no cargo/GPU)
 bun tools/vps.ts ship [--dry-run]                       # unified build, stage, promote & client publish
 ```
 

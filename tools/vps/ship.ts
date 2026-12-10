@@ -363,7 +363,8 @@ export async function cmdShip(args: string[]) {
     return r;
   };
   const git = (g: string[]) => spawnSync("git", g, { cwd: REPO, encoding: "utf8" });
-  const fail = (msg: string): never => {
+  // Annotated on the binding (not just the arrow) so TS narrows after `if (!x) fail(...)`.
+  const fail: (msg: string) => never = (msg) => {
     console.error(`[ship] ${msg}`);
     process.exit(1);
   };
@@ -486,8 +487,8 @@ async function runAtomicReleaseShip(ctx: {
     t0,
     timings,
     timed,
-    fail,
   } = ctx;
+  const fail: (msg: string) => never = ctx.fail;
 
   const fullNote = `${note ?? `ship ${shortSha}`} git=${headSha.slice(0, 12)}`;
   const remoteClientDll = remoteArtifactPath("ark-payload", { profile: "release" });
@@ -735,7 +736,8 @@ async function runLegacyShip(ctx: {
   timed: <T>(name: string, f: () => Promise<T>) => Promise<T>;
   fail: (msg: string) => never;
 }) {
-  const { headSha, dryRun, offline, keepWarm, maps, stageMap, note, payload, plan, t0, timings, timed, fail } = ctx;
+  const { headSha, dryRun, offline, keepWarm, maps, stageMap, note, payload, plan, t0, timings, timed } = ctx;
+  const fail: (msg: string) => never = ctx.fail;
   const payloadDll = join(REPO, "target", "vps", "ark_payload.dll");
   if (dryRun) {
     console.log(

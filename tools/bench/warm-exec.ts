@@ -274,7 +274,7 @@ if (import.meta.main) {
     const execMs = Date.now() - execT0;
     const totalMs = Date.now() - startedAt;
     const timing = { est_secs: Number(est.totalSecs.toFixed(1)), queue_ms: queueMs, ready_ms: readyMs, exec_ms: execMs, total_ms: totalMs };
-    writeFileSync(join(outDir, "summary.json"), JSON.stringify({ renderer: "warm", id, timing, ...res }, null, 2));
+    writeFileSync(join(outDir, "summary.json"), JSON.stringify({ renderer: "warm", timing, ...res }, null, 2));
     console.log(
       `[warm-exec] done ok=${res.ok} exec=${(execMs / 1000).toFixed(2)}s est=${est.totalSecs.toFixed(1)}s queue=${(queueMs / 1000).toFixed(2)}s total=${(totalMs / 1000).toFixed(2)}s ticks=${res.ticks}${res.error ? ` error=${res.error}` : ""}`,
     );

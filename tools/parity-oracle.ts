@@ -959,7 +959,7 @@ export async function bisectCulpritOpt(
 }
 
 /** Render overrides as the `ark_opt_override.env` sidecar text. */
-export function formatOverrideFile(env: Record<string, string>, header = "Managed by tools/grind.ts --ab"): string {
+export function formatOverrideFile(env: Readonly<Record<string, string>> | BisectEnvOverride, header = "Managed by tools/grind.ts --ab"): string {
   const lines = [`# ${header} (read by crates/ark-render/src/opt_registry.rs on payload activation)`];
   for (const [k, v] of Object.entries(env)) lines.push(`${k}=${v}`);
   return `${lines.join("\n")}\n`;

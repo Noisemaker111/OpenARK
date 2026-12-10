@@ -33,22 +33,57 @@ export function usersSeeFor(message: string): string[] {
   return [...message.matchAll(/^Users see \(([0-9a-f]{7,40})\):\s*\S.{4,}/gim)].map((m) => m[1].toLowerCase());
 }
 
-function git(args: string[]): { ok: boolean; stdout: string; stderr: string } {
-  const r = spawnSync("git", args, { cwd: REPO, encoding: "utf8" });
+function git(args: string[], repo = REPO): { ok: boolean; stdout: string; stderr: string } {
+  const r = spawnSync("git", args, { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return { ok: r.status === 0, stdout: (r.stdout || "").trim(), stderr: (r.stderr || "").trim() };
 }
 
-function checkCommit(sha: string, coveredLater: string[] = []): string | null {
-  const filesRes = git(["diff-tree", "--no-commit-id", "--name-only", "-r", sha]);
-  if (!filesRes.ok) return `failed to inspect commit ${sha}: ${filesRes.stderr}`;
-  const touched = filesRes.stdout.split("\n").map((s) => s.trim()).filter(Boolean).filter(isUserVisiblePath);
+export interface CommitInfo {
+  sha: string;
+  message: string;
+  files: string[];
+}
+
+const REC = "\x1e";
+const FLD = "\x1f";
+
+/** Parses `git log --format=%x1e%H%x1f%B%x1f --name-only` output into one record per commit. */
+export function parseCommitLog(out: string): CommitInfo[] {
+  return out
+    .split(REC)
+    .filter((r) => r.trim())
+    .map((rec) => {
+      const [sha, message = "", files = ""] = rec.split(FLD);
+      return {
+        sha: sha.trim(),
+        message: message.trim(),
+        files: files.split("\n").map((l) => l.trim()).filter(Boolean),
+      };
+    });
+}
+
+/**
+ * Every commit in `spec` (a `base..head` range, or one commit) with its message and touched
+ * paths, from ONE `git log` call. (It used to cost 3 git spawns per commit, ~2.6 s for 26
+ * commits on Windows, which made every `vps.ts ship` and its test pay that.)
+ */
+export function readCommits(spec: { range?: string; commit?: string }, repo = REPO): { ok: true; commits: CommitInfo[] } | { ok: false; error: string } {
+  const sel = spec.range ? [spec.range] : ["-1", spec.commit ?? "HEAD"];
+  // --no-renames matches the old per-commit `diff-tree -r` (both sides of a rename are listed);
+  // merges list no files, as `diff-tree` without -m did.
+  const r = git(["-c", "core.quotePath=false", "log", "--no-renames", "--name-only", `--format=${"%x1e%H%x1f%B%x1f"}`, ...sel, "--"], repo);
+  if (!r.ok) return { ok: false, error: r.stderr || `invalid ${spec.range ? "range" : "commit"} ${spec.range ?? spec.commit ?? "HEAD"}` };
+  return { ok: true, commits: parseCommitLog(r.stdout) };
+}
+
+/** The refusal text for one commit, or null when it is fine. Pure. */
+export function checkCommit(c: CommitInfo, coveredLater: string[] = []): string | null {
+  const touched = c.files.filter(isUserVisiblePath);
   if (touched.length === 0) return null;
-  const msgRes = git(["log", "-1", "--format=%B", sha]);
-  if (!msgRes.ok) return `failed to read commit message for ${sha}: ${msgRes.stderr}`;
-  if (hasUsersSeeLine(msgRes.stdout)) return null;
-  if (coveredLater.some((p) => sha.toLowerCase().startsWith(p))) return null;
-  const short = sha.slice(0, 8);
-  const subj = msgRes.stdout.split("\n")[0] || "(no subject)";
+  if (hasUsersSeeLine(c.message)) return null;
+  if (coveredLater.some((p) => c.sha.toLowerCase().startsWith(p))) return null;
+  const short = c.sha.slice(0, 8);
+  const subj = c.message.split("\n")[0] || "(no subject)";
   return [
     `REFUSED: commit ${short} ("${subj}") touches user-visible UI or gameplay settings without a "Users see:" line:`,
     ...touched.slice(0, 8).map((f) => `  - ${f}`),
@@ -58,6 +93,25 @@ function checkCommit(sha: string, coveredLater: string[] = []): string | null {
   ]
     .filter(Boolean)
     .join("\n");
+}
+
+/** Pure: refusals for a list of commits, honoring later `Users see (<sha>):` cover lines. */
+export function checkCommits(commits: CommitInfo[]): string[] {
+  const covered = commits.flatMap((c) => usersSeeFor(c.message));
+  return commits.map((c) => checkCommit(c, covered)).filter((e): e is string => e !== null);
+}
+
+/** In-process check used by `vps.ts ship/stage`: prints like the CLI, returns pass/fail. */
+export function runUsersSeeCheck(spec: { range?: string; commit?: string }, repo = REPO): boolean {
+  const read = readCommits(spec, repo);
+  if (!read.ok) {
+    console.error(read.error);
+    return false;
+  }
+  const failures = checkCommits(read.commits);
+  for (const f of failures) console.error(f);
+  if (failures.length === 0) console.log(`users-see check ok (${read.commits.length} commit${read.commits.length === 1 ? "" : "s"})`);
+  return failures.length === 0;
 }
 
 function main() {
@@ -77,7 +131,7 @@ function main() {
     const staged = git(["diff", "--cached", "--name-only"]).stdout.split("\n").map((s) => s.trim()).filter(Boolean);
     const touched = staged.filter(isUserVisiblePath);
     if (touched.length > 0 && !hasUsersSeeLine(msg)) {
-      console.error("REFUSED: staged changes touch user-visible UI or gameplay settings without a \"Users see:\" line:");
+      console.error('REFUSED: staged changes touch user-visible UI or gameplay settings without a "Users see:" line:');
       for (const f of touched.slice(0, 10)) console.error(`  - ${f}`);
       console.error("Add to the commit message:  Users see: <what Jon & friends will notice>");
       process.exit(1);
@@ -87,35 +141,11 @@ function main() {
 
   const rangeIdx = args.indexOf("--range");
   const commitIdx = args.indexOf("--commit");
-  let commits: string[] = [];
-  if (rangeIdx >= 0 && args[rangeIdx + 1]) {
-    const r = git(["rev-list", args[rangeIdx + 1]]);
-    if (!r.ok) {
-      console.error(r.stderr || `invalid range ${args[rangeIdx + 1]}`);
-      process.exit(1);
-    }
-    commits = r.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
-  } else {
-    const target = commitIdx >= 0 && args[commitIdx + 1] ? args[commitIdx + 1] : "HEAD";
-    const r = git(["rev-parse", target]);
-    if (!r.ok) {
-      console.error(r.stderr || `invalid commit ${target}`);
-      process.exit(1);
-    }
-    commits = [r.stdout];
-  }
-
-  const covered = commits.flatMap((sha) => usersSeeFor(git(["log", "-1", "--format=%B", sha]).stdout));
-  const failures: string[] = [];
-  for (const sha of commits) {
-    const err = checkCommit(sha, covered);
-    if (err) failures.push(err);
-  }
-  if (failures.length > 0) {
-    for (const f of failures) console.error(f);
-    process.exit(1);
-  }
-  console.log(`users-see check ok (${commits.length} commit${commits.length === 1 ? "" : "s"})`);
+  const spec =
+    rangeIdx >= 0 && args[rangeIdx + 1]
+      ? { range: args[rangeIdx + 1] }
+      : { commit: commitIdx >= 0 && args[commitIdx + 1] ? args[commitIdx + 1] : "HEAD" };
+  process.exit(runUsersSeeCheck(spec) ? 0 : 1);
 }
 
 if (import.meta.main) main();
