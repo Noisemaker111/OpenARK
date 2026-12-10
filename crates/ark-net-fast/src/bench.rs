@@ -3,7 +3,7 @@
 use crate::framing::{
     ArkDatagramFlags, PacketBatch, fill_deterministic_payload, verify_deterministic_payload,
 };
-use crate::transport::{TransportConfig, TransportKind, create_transport};
+use crate::transport::{TransportConfig, TransportKind, UdpTransport, create_transport};
 use std::io;
 use std::time::{Duration, Instant};
 
@@ -263,9 +263,14 @@ pub fn verify_all_backends() -> io::Result<usize> {
         };
         let mut server = create_transport(kind, cfg)?;
         let srv_addr = server.local_addr();
-        let mut clients = Vec::with_capacity(16);
+        let mut clients: Vec<Box<dyn UdpTransport>> = Vec::with_capacity(16);
         for _ in 0..16 {
-            clients.push(create_transport(TransportKind::BatchedMmsg, cfg)?);
+            let client = create_transport(TransportKind::BatchedMmsg, cfg)?;
+            let addr = client.local_addr();
+            if addr == srv_addr || clients.iter().any(|other| other.local_addr() == addr) {
+                return Err(io::Error::other(format!("{kind} multi-peer verification allocated duplicate socket {addr:?}")));
+            }
+            clients.push(client);
         }
 
         // All 16 clients send 2 packets each -> server drains in 1 batched recv_batch!
@@ -298,7 +303,7 @@ pub fn verify_all_backends() -> io::Result<usize> {
             if n == 0 && Instant::now() > deadline {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
-                    "multi-peer server rx timeout",
+                    format!("{kind} multi-peer server {srv_addr:?} rx timeout after {received}/32 datagrams"),
                 ));
             }
         }
