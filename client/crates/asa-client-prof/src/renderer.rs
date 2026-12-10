@@ -501,8 +501,11 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
     if std::env::var_os("ASA_RENDERER_RETAIN_MESH_CPU").as_deref()
         == Some(std::ffi::OsStr::new("1"))
     {
-        for &(rva, expected, _) in RETAIN_MESH_CPU {
-            let mut bytes = [0; 4];
+        for &(rva, expected, replacement) in RETAIN_MESH_CPU {
+            let mut bytes = [0u8; 16];
+            if expected.len() > bytes.len() || expected.len() != replacement.len() {
+                return Err(format!("mesh CPU retention patch length invalid at {rva:#x}"));
+            }
             if !reader.read_bytes(base + u64::from(rva), &mut bytes[..expected.len()])
                 || &bytes[..expected.len()] != expected
             {
@@ -1120,6 +1123,22 @@ mod tests {
             .err()
             .expect("non-host DLL must be rejected");
         assert_eq!(reason, "missing renderer export ark_host_abi_version");
+    }
+
+    #[test]
+    fn retain_mesh_cpu_patch_lengths_fit_verify_buffer() {
+        for &(rva, expected, replacement) in RETAIN_MESH_CPU {
+            assert!(
+                !expected.is_empty() && expected.len() <= 16,
+                "RETAIN_MESH_CPU length {} out of bounds at {rva:#x}",
+                expected.len()
+            );
+            assert_eq!(
+                expected.len(),
+                replacement.len(),
+                "RETAIN_MESH_CPU expected/replacement length mismatch at {rva:#x}"
+            );
+        }
     }
 
     #[test]
