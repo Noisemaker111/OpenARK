@@ -1,8 +1,24 @@
 //! Render pipeline & bind group layout creation plus fast live WGSL hot-reload.
 
+use std::borrow::Cow;
+
 use super::{
     LiveBackend, LiveInstance, LiveSkinnedInstance, LiveSkinnedVertex, LiveVertex,
 };
+
+/// Prepends `ark_material_bridge::UNIVERSAL_PBR_WGSL` when compiling `live.wgsl` (idempotent).
+pub(super) fn compose_live_wgsl(wgsl_source: &str) -> Cow<'_, str> {
+    if wgsl_source.contains("struct UniversalMaterialGpu") {
+        Cow::Borrowed(wgsl_source)
+    } else {
+        let mut combined =
+            String::with_capacity(ark_material_bridge::UNIVERSAL_PBR_WGSL.len() + wgsl_source.len() + 2);
+        combined.push_str(ark_material_bridge::UNIVERSAL_PBR_WGSL);
+        combined.push('\n');
+        combined.push_str(wgsl_source);
+        Cow::Owned(combined)
+    }
+}
 
 pub(super) struct LiveBindGroupLayouts {
     pub(super) shadow_frame_bgl: wgpu::BindGroupLayout,
@@ -108,11 +124,21 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
                 },
                 count: None,
             },
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
         ],
     });
 
     let texture_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live albedo texture bgl"),
+        label: Some("live pbr material texture bgl"),
         entries: &[
             wgpu::BindGroupLayoutEntry {
                 binding: 0,
@@ -128,6 +154,46 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
                 binding: 1,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
                 count: None,
             },
         ],
@@ -312,10 +378,11 @@ pub(super) fn build_live_pipelines(
     let ldr_format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let depth_format = wgpu::TextureFormat::Depth32Float;
 
+    let composed_wgsl = compose_live_wgsl(wgsl_source);
     let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ASA live 2D shaders"),
-        source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
+        source: wgpu::ShaderSource::Wgsl(composed_wgsl),
     });
 
     let mesh_vertex_buffers = [
@@ -569,7 +636,7 @@ pub(super) fn build_live_pipelines(
         layout: Some(&layouts.terrain),
         vertex: wgpu::VertexState {
             module: &shader,
-            entry_point: Some("vs_main"),
+            entry_point: Some("vs_terrain"),
             compilation_options: Default::default(),
             buffers: &mesh_vertex_buffers,
         },
@@ -701,10 +768,11 @@ pub(super) fn build_post_composite_pipeline(
     wgsl_source: &str,
     target_format: wgpu::TextureFormat,
 ) -> Result<wgpu::RenderPipeline, String> {
+    let composed_wgsl = compose_live_wgsl(wgsl_source);
     let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ASA live 2E post+slate shader"),
-        source: wgpu::ShaderSource::Wgsl(wgsl_source.into()),
+        source: wgpu::ShaderSource::Wgsl(composed_wgsl),
     });
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("live ACES + Slate HUD composite"),

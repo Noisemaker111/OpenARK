@@ -15,9 +15,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::Instant;
 
+use ark_material_bridge::MaterialTableBuilder;
 use ark_simd::aligned::has_avx2_fma;
 use ark_simd::frustum::FrustumPlanes6;
 use ark_ue_bridge::host_abi::{CameraSnapshot, HostTelemetry};
+use ark_ue_bridge::live_mesh::material_vt::OrmChannelSummary;
 use ark_ue_bridge::live_mesh::{read_object_name, MeshSection};
 use ark_ue_bridge::{
     InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, RawProcessMemory, SkeletalMeshPod,
@@ -31,7 +33,7 @@ use ark_vk_renderer::live::{
 use ark_vk_renderer::math::{mat4_mul, Mat4};
 
 use cache_mesh::{CachedIsmBatch, CachedLandscapeTile, CachedMeshMeta, CachedSkeletalMeta};
-use cache_tex::{build_instance_shading, CachedMaterialInfo};
+use cache_tex::{build_instance_shading, new_material_table_with_sentinel, CachedMaterialInfo};
 use cull_ism::{cull_ism_scene, IsmSceneIndex, IsmShardScratch};
 use cull_static::{cull_static_scene, StaticSceneIndex};
 
@@ -166,6 +168,9 @@ pub struct LiveState {
     static_meshes: HashMap<u64, Option<CachedMeshMeta>>,
     skeletal_meshes: HashMap<u64, Option<CachedSkeletalMeta>>,
     materials: HashMap<u64, CachedMaterialInfo>,
+    material_table: MaterialTableBuilder,
+    last_uploaded_material_hash: u64,
+    orm_summaries: HashMap<u64, OrmChannelSummary>,
     texture_attempted: HashSet<u64>,
     vt_textures_decoded: u32,
     ism_batches_vec: Vec<CachedIsmBatch>,
@@ -223,6 +228,9 @@ impl LiveState {
             static_meshes: HashMap::new(),
             skeletal_meshes: HashMap::new(),
             materials: HashMap::new(),
+            material_table: new_material_table_with_sentinel(),
+            last_uploaded_material_hash: 0,
+            orm_summaries: HashMap::new(),
             texture_attempted: HashSet::new(),
             vt_textures_decoded: 0,
             ism_batches_vec: Vec::new(),
@@ -259,6 +267,9 @@ impl LiveState {
         self.static_meshes.clear();
         self.skeletal_meshes.clear();
         self.materials.clear();
+        self.material_table = new_material_table_with_sentinel();
+        self.last_uploaded_material_hash = 0;
+        self.orm_summaries.clear();
         self.texture_attempted.clear();
         self.vt_textures_decoded = 0;
         self.ism_batches_vec.clear();
@@ -661,7 +672,13 @@ impl LiveState {
 
         self.telemetry.gpu_enabled = 1;
         self.telemetry.gpu_discrete = 1;
+        let mat_hash = self.material_table.table_hash();
         let backend = self.backend.as_mut().unwrap();
+        if mat_hash != self.last_uploaded_material_hash && !self.material_table.is_empty() {
+            let mat_bytes = self.material_table.to_gpu_bytes();
+            backend.upload_material_table(&mat_bytes, mat_hash);
+            self.last_uploaded_material_hash = mat_hash;
+        }
         let render_result = backend.render(&packet);
 
         if !self.snapshot_saved && self.telemetry.frame_index >= 3 {
@@ -1173,7 +1190,13 @@ impl LiveState {
         self.telemetry.gpu_enabled = 1;
         self.telemetry.gpu_discrete = 1;
         let blend_mode = self.slate_blend_mode;
+        let mat_hash = self.material_table.table_hash();
         let backend = self.backend.as_mut().unwrap();
+        if mat_hash != self.last_uploaded_material_hash && !self.material_table.is_empty() {
+            let mat_bytes = self.material_table.to_gpu_bytes();
+            backend.upload_material_table(&mat_bytes, mat_hash);
+            self.last_uploaded_material_hash = mat_hash;
+        }
         let render_result = backend.render_to_interop_swapchain(
             &packet,
             backbuffer_index,
