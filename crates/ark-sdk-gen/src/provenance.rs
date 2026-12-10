@@ -253,6 +253,18 @@ pub fn classify_cvar_provenance(
         };
     }
 
+    // A scheduling-named switch whose own help text documents a rendering side effect is not
+    // equivalence-preserving (e.g. `r.SkyAtmosphereAsyncCompute`: "opaque shadow map sampling on
+    // atmosphere will be disabled to avoid race conditions").
+    for kw in ["will be disabled", "disabled to avoid", "will not be rendered", "race condition"] {
+        if help_lower.contains(kw) {
+            return ProvenanceDecision {
+                class: ProvenanceClass::QualityOrScalability,
+                reason: format!("binary help text documents a visible side effect ('{kw}')"),
+            };
+        }
+    }
+
     // -------------------------------------------------------------------------
     // Gate 6 (Default-Deny): Positive proof required for `SchedulingOrCache`
     // -------------------------------------------------------------------------

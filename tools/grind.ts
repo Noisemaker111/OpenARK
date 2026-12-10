@@ -6,7 +6,7 @@
 //   bun tools/grind.ts server --tier <idle|load|heavy|all> [--save-dir ArkGrind] [--sample-sec 15] [--map TheIsland_WP] [--no-loader] [--tag <tag>] [--dry-run]
 //   bun tools/grind.ts client --tier <idle|load|heavy|all> [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--virtual-ucas|--no-virtual-ucas] [--sample-sec <N>] [--tag <tag>] [--dry-run]
 //   bun tools/grind.ts biomes [--map TheIsland_WP|Aberration_WP|Gen2_WP|Aquatica_WP] [--scenario <id|all>] [--sample-sec <N>] [--virtual-ucas|--no-virtual-ucas] [--tag <tag>] [--dry-run]
-//   bun tools/grind.ts --ab [--biomes] [--bisect] [--map TheIsland_WP] [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--sample-sec <N>] [--dry-run] [--json]
+//   bun tools/grind.ts --ab [--biomes] [--bisect] [--no-probe] [--map TheIsland_WP] [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--sample-sec <N>] [--dry-run] [--json]
 
 import {
   appendFileSync,
@@ -45,13 +45,11 @@ import { DEFAULT_JON_PLAYER_ID, DEFAULT_JON_PLAYER_NAME } from "./play";
 import { stageClientPayloadAtomic } from "./ship";
 import {
   bisectCulpritOpt,
-  calibrateStockNoiseFloor,
-  computeMotionParity,
-  computeTileDiff,
-  evaluateParityGate,
+  evaluateAbaParity,
   loadOptRegistryFromSource,
   loadPngRgba,
   parseLayer2Traps,
+  type AbaParityResult,
   type BisectResult,
   type OptRegistryEntry,
   type ParityGateVerdict,
@@ -536,7 +534,7 @@ export interface PreLaunchLockReport {
 }
 
 export interface AbHotReloadPhase {
-  id: "A-stock-oracle" | "B-patched";
+  id: "A-stock-oracle" | "B-patched" | "P-probe";
   label: string;
   env: Record<string, string>;
   sampleSec: number;
@@ -565,6 +563,9 @@ export interface AbGrindPlan {
   execCommand: string[];
   baseEnv: Record<string, string>;
   phases: [AbHotReloadPhase, AbHotReloadPhase];
+  /** Optional last phase: patched + in-session Tier 0 scheduling probe sweep (`ASA_GPU_PASS_PROBE`). */
+  probePhase: AbHotReloadPhase;
+  probeOutPath: string;
   optRegistryCount: number;
   hotToggleOptCount: number;
   bootOnlyOptCount: number;
@@ -3179,6 +3180,110 @@ export function triggerClientHotReload(
   };
 }
 
+/**
+ * Stock-oracle override env. Tier 0/1 optimizations go to stock, but default-on Tier 2 opt-in features
+ * the player chose (DLSS Quality lock) stay ON in both arms: otherwise A renders TSR at a different
+ * resolution and every tile differs for reasons that have nothing to do with the Tier 0/1 opts under test.
+ */
+export function buildStockOracleEnv(registry: OptRegistryEntry[]): Record<string, string> {
+  const keep = new Set<string>();
+  const byId = new Map(registry.map((e) => [e.id, e]));
+  const addWithDeps = (id: string) => {
+    if (keep.has(id)) return;
+    keep.add(id);
+    for (const d of byId.get(id)?.deps ?? []) addWithDeps(d);
+  };
+  for (const e of registry) {
+    if (e.tier === "Tier2OptIn" && e.defaultEnabled && e.reloadScope === "HotToggle") addWithDeps(e.id);
+  }
+  const env: Record<string, string> = { ASA_ALL_OPTS: "0" };
+  if (keep.size > 0) env.ASA_OPT_ENABLE = [...keep].sort().join(",");
+  return env;
+}
+
+export interface GpuProbeEvent {
+  idx: number;
+  label: string;
+  cvar: string;
+  orig: string;
+  frames: number;
+  gpu_ms: number;
+  gt_ms: number;
+  rt_ms: number;
+  rhi_ms: number;
+  vram_local_mb: number;
+  vram_spill_mb: number;
+}
+
+export interface GpuProbeCandidateResult {
+  label: string;
+  cvar: string;
+  /** Live stock value the probe saved before toggling (proves what the game really runs). */
+  liveOrig: string;
+  rounds: number;
+  /** Mean of (candidate - mean of neighbouring BASE steps), per round. Negative = faster. */
+  gpuDeltaMs: number;
+  gpuDeltaPerRound: number[];
+  rhiDeltaMs: number;
+  rtDeltaMs: number;
+  vramDeltaMb: number;
+  /** Largest jump between consecutive BASE steps (gpu_ms): the local noise a win must beat. */
+  baseNoiseMs: number;
+  /** Faster in every round by more than the BASE noise. */
+  consistentWin: boolean;
+}
+
+/** Parse `gpu_probe` JSONL and pair each candidate step with the BASE steps on both sides. */
+export function analyzeGpuProbe(text: string): { baseNoiseMs: number; candidates: GpuProbeCandidateResult[] } {
+  const events: GpuProbeEvent[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.includes('"gpu_probe"')) continue;
+    try {
+      const e = JSON.parse(line) as GpuProbeEvent & { event?: string };
+      if (e.event === "gpu_probe" && Number.isFinite(e.gpu_ms) && e.frames > 0) events.push(e);
+    } catch {}
+  }
+  events.sort((a, b) => a.idx - b.idx);
+  const bases = events.filter((e) => e.label === "BASE").map((e) => e.gpu_ms);
+  // Local noise: largest jump between consecutive BASE steps (slow drift cancels in the neighbour pairing).
+  let maxStep = 0;
+  for (let i = 1; i < bases.length; i++) maxStep = Math.max(maxStep, Math.abs(bases[i] - bases[i - 1]));
+  const baseNoiseMs = round(maxStep, 3);
+
+  const groups = new Map<string, { cvar: string; orig: string; d: number[]; rhi: number[]; rt: number[]; vram: number[] }>();
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i];
+    if (e.label === "BASE") continue;
+    const prev = events.slice(0, i).reverse().find((x) => x.label === "BASE");
+    const next = events.slice(i + 1).find((x) => x.label === "BASE");
+    const nb = [prev, next].filter((x): x is GpuProbeEvent => Boolean(x));
+    if (nb.length === 0) continue;
+    const avg = (f: (x: GpuProbeEvent) => number) => nb.reduce((s, x) => s + f(x), 0) / nb.length;
+    const g = groups.get(e.label) ?? { cvar: e.cvar, orig: e.orig, d: [], rhi: [], rt: [], vram: [] };
+    g.d.push(e.gpu_ms - avg((x) => x.gpu_ms));
+    g.rhi.push(e.rhi_ms - avg((x) => x.rhi_ms));
+    g.rt.push(e.rt_ms - avg((x) => x.rt_ms));
+    g.vram.push(e.vram_local_mb - avg((x) => x.vram_local_mb));
+    groups.set(e.label, g);
+  }
+
+  const candidates: GpuProbeCandidateResult[] = [...groups.entries()].map(([label, g]) => ({
+    label,
+    cvar: g.cvar,
+    liveOrig: g.orig,
+    rounds: g.d.length,
+    gpuDeltaMs: round(mean(g.d), 3),
+    gpuDeltaPerRound: g.d.map((v) => round(v, 3)),
+    rhiDeltaMs: round(mean(g.rhi), 3),
+    rtDeltaMs: round(mean(g.rt), 3),
+    vramDeltaMb: round(mean(g.vram), 1),
+    baseNoiseMs,
+    consistentWin: g.d.length >= 2 && g.d.every((v) => v < -Math.max(baseNoiseMs, 0.05)),
+  }));
+  candidates.sort((a, b) => a.gpuDeltaMs - b.gpuDeltaMs);
+  return { baseNoiseMs, candidates };
+}
+
 /** Build the single-session hot-reload A/B grind plan (Stock Oracle ASA_ALL_OPTS=0 <-> Patched ASA_ALL_OPTS=1). */
 export function buildAbGrindPlan(opts: {
   map?: string;
@@ -3252,6 +3357,8 @@ export function buildAbGrindPlan(opts: {
   const execCommand = buildExecutionCommand({ exe: clientExe, args: launchArgs, env: baseEnv }, opts.gpuAccess.strategy);
 
   const registry = opts.optRegistry ?? loadOptRegistryFromSource();
+  const stockOracleEnv = buildStockOracleEnv(registry);
+  const probeOutPath = path.join(artifactsDir, `ab-${map}-probe.jsonl`);
   const hotToggleOpts = registry.filter((e) => e.reloadScope === "HotToggle" && e.id !== "hooks.root");
   const bootOnlyOpts = registry.filter((e) => e.reloadScope === "BootOnly");
   const bisectMaxSteps = hotToggleOpts.length > 0 ? Math.ceil(Math.log2(hotToggleOpts.length)) : 0;
@@ -3287,8 +3394,8 @@ export function buildAbGrindPlan(opts: {
     phases: [
       {
         id: "A-stock-oracle",
-        label: "Stock Oracle (ASA_ALL_OPTS=0)",
-        env: { ASA_ALL_OPTS: "0" },
+        label: "Stock Oracle (ASA_ALL_OPTS=0, Tier 2 opt-ins held)",
+        env: stockOracleEnv,
         sampleSec,
         capturesScreenshots: true,
       },
@@ -3300,6 +3407,19 @@ export function buildAbGrindPlan(opts: {
         capturesScreenshots: true,
       },
     ],
+    probePhase: {
+      id: "P-probe",
+      label: "Patched + Tier 0 scheduling probe sweep (ASA_GPU_PASS_PROBE=1)",
+      env: {
+        ASA_ALL_OPTS: "1",
+        ASA_GPU_PASS_PROBE: "1",
+        ASA_GPU_PASS_PROBE_START_SEC: "3",
+        ASA_GPU_PASS_PROBE_OUT: probeOutPath,
+      },
+      sampleSec,
+      capturesScreenshots: false,
+    },
+    probeOutPath,
     optRegistryCount: registry.length,
     hotToggleOptCount: hotToggleOpts.length,
     bootOnlyOptCount: bootOnlyOpts.length,
@@ -3928,6 +4048,41 @@ function isInWorldWindow(w: WindowEventWithPasses): boolean {
   return (w.dlss_passes ?? 0) >= 10 && w.gpu_ms >= 10 && w.vram_local_mb >= 4000;
 }
 
+/**
+ * Singleplayer boots into Character Creation: click CREATE, then SPAWN, keyed off the first telemetry
+ * window (the UI is up once frames flow). Shared by `client` and `--ab` grinds.
+ */
+class CharacterCreationClicker {
+  private firstWinAt: number | null = null;
+  private clickedCreate = false;
+  private clickedSpawn = false;
+
+  constructor(private readonly tag = "grind") {}
+
+  tick(windows: WindowEventWithPasses[], elapsedSec: number): void {
+    if (this.firstWinAt === null && windows.some((w) => w.frames >= 10)) this.firstWinAt = elapsedSec;
+    if (this.firstWinAt === null || windows.some(isInWorldWindow)) return;
+    if (!this.clickedCreate && elapsedSec >= this.firstWinAt + 2.5) {
+      this.clickedCreate = true;
+      const ok = sendClientWindowClick(0.87, 0.89);
+      process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] clicked CREATE (ok=${ok})\n`);
+    } else if (this.clickedCreate && !this.clickedSpawn && elapsedSec >= this.firstWinAt + 9.5) {
+      this.clickedSpawn = true;
+      const ok = sendClientWindowClick(0.87, 0.9);
+      process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] clicked SPAWN (ok=${ok})\n`);
+    }
+  }
+}
+
+/** Number of `ProbeStep`s in the payload's `PROBE_STEPS` table (one `gpu_probe` line each). */
+function gpuProbeExpectedSteps(hooksRs = path.join(REPO_ROOT, "client", "crates", "asa-client-prof", "src", "hooks.rs")): number {
+  const src = readFileSync(hooksRs, "utf8");
+  const start = src.indexOf("const PROBE_STEPS: &[ProbeStep] = &[");
+  const end = src.indexOf("];", start);
+  if (start < 0 || end < 0) return 0;
+  return (src.slice(start, end).match(/ProbeStep \{ label:/g) ?? []).length;
+}
+
 function sendClientConsoleCommands(commands: string[]): boolean {
   if (commands.length === 0) return true;
   const clientPid = findClientPid();
@@ -4229,9 +4384,7 @@ async function executeClientGrind(opts: {
         const targetWins = Math.max(2, Math.round(plan.sampleSec / 5));
         const maxWallSec = 180;
         const t0 = performance.now();
-        let firstWinAt: number | null = null;
-        let clickedCreate = false;
-        let clickedSpawn = false;
+        const clicker = new CharacterCreationClicker(`grind:${plan.tier}`);
         let inWorldAt: number | null = null;
         let scriptSent = plan.consoleScript.length === 0;
         let steadyFloorSec = 45;
@@ -4246,9 +4399,6 @@ async function executeClientGrind(opts: {
             if (!telemetryPath) continue;
             const text = readFileSync(telemetryPath, "utf8");
             const { windows } = parseTelemetryJsonl(text) as { windows: WindowEventWithPasses[] };
-            if (firstWinAt === null && windows.some((w) => w.frames >= 10)) {
-              firstWinAt = elapsedSec;
-            }
             const worldWins = windows.filter(isInWorldWindow);
             if (worldWins.length > 0 && inWorldAt === null) {
               inWorldAt = worldWins[0].t_sec;
@@ -4259,17 +4409,7 @@ async function executeClientGrind(opts: {
             }
 
             // If still on Character Creation (no in-world windows yet), click CREATE -> SPAWN automatically.
-            if (inWorldAt === null && firstWinAt !== null) {
-              if (!clickedCreate && elapsedSec >= firstWinAt + 2.5) {
-                clickedCreate = true;
-                const ok = sendClientWindowClick(0.87, 0.89);
-                process.stderr.write(`[grind:${plan.tier} @ ${elapsedSec.toFixed(1)}s] clicked CREATE (ok=${ok})\n`);
-              } else if (clickedCreate && !clickedSpawn && elapsedSec >= firstWinAt + 9.5) {
-                clickedSpawn = true;
-                const ok = sendClientWindowClick(0.87, 0.90);
-                process.stderr.write(`[grind:${plan.tier} @ ${elapsedSec.toFixed(1)}s] clicked SPAWN (ok=${ok})\n`);
-              }
-            }
+            if (inWorldAt === null) clicker.tick(windows, elapsedSec);
 
             if (inWorldAt !== null && !scriptSent && worldWins.length >= 2) {
               scriptSent = true;
@@ -4637,6 +4777,8 @@ async function executeAbGrind(opts: {
   sampleSec?: number;
   biomes: boolean;
   bisect: boolean;
+  probe?: boolean;
+  ledgerPath?: string;
   tag?: string;
   dryRun: boolean;
   json: boolean;
@@ -4754,15 +4896,20 @@ async function executeAbGrind(opts: {
   );
 
   mkdirSync(plan.artifactsDir, { recursive: true });
-  try {
-    rmSync(plan.profOutPath, { force: true });
-  } catch {}
+  for (const f of [plan.profOutPath, plan.probeOutPath]) {
+    try {
+      rmSync(f, { force: true });
+    } catch {}
+  }
 
-  await step("install hot-reload loader + initial Stock Oracle override (ASA_ALL_OPTS=0)", () => {
+  await step("install hot-reload loader + initial Stock Oracle override", () => {
     cleanClientLoaderArtifacts(plan.win64Dir);
     copyFileSync(plan.loaderDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
     stageClientPayloadAtomic(plan.payloadDllSrc, plan.win64Dir);
     triggerClientHotReload(plan.win64Dir, plan.phases[0].env);
+    try {
+      rmSync(plan.reloadTriggerPath, { force: true });
+    } catch {}
     onCleanup(() => cleanClientLoaderArtifacts(plan.win64Dir));
   });
 
@@ -4777,51 +4924,112 @@ async function executeAbGrind(opts: {
     exited = true;
   });
 
+  const shot = (name: string) => path.join(plan.artifactsDir, `${name}.png`);
+  const readProf = () => (existsSync(plan.profOutPath) ? readFileSync(plan.profOutPath, "utf8") : "");
+  const countAttaches = () => (readProf().match(/"event":"prof_init"/g) ?? []).length;
+  const countWindows = () => parseTelemetryJsonl(readProf()).windows.length;
+
+  // Hot-reload to `env`, then wait for the payload's own `prof_init` line (the re-attach event), then let
+  // temporal effects (DLSS history, Lumen accumulation) converge before capturing anything.
+  const SETTLE_AFTER_ATTACH_MS = 2500;
+  const hotReloadTo = async (label: string, env: Record<string, string>) => {
+    const before = countAttaches();
+    triggerClientHotReload(plan.win64Dir, env);
+    const t0 = performance.now();
+    while (!exited && countAttaches() <= before) {
+      if (performance.now() - t0 > 30_000) throw new Failure(`hot-reload to ${label}: no prof_init within 30 s`, 3);
+      await Bun.sleep(200);
+    }
+    if (exited) throw new Failure(`ArkAscended.exe exited during hot-reload to ${label}`, 3);
+    await Bun.sleep(SETTLE_AFTER_ATTACH_MS);
+    return round((performance.now() - t0) / 1000, 2);
+  };
+  const shotPair = async (name: string) => {
+    const ok0 = captureClientScreenshot(shot(`${name}T0`));
+    await Bun.sleep(600);
+    const ok10 = captureClientScreenshot(shot(`${name}T10`));
+    return ok0 && ok10;
+  };
+
   let abResult: AbPairedResult | null = null;
+  let aba: AbaParityResult | null = null;
+  let probe: ReturnType<typeof analyzeGpuProbe> | null = null;
+  const reloadSec: Record<string, number> = {};
   try {
-    // Wait for single live session to enter 3D world
     const targetWins = Math.max(2, Math.round(plan.sampleSec / 5));
-    const stockSlice = await step("Phase A: collect Stock Oracle (ASA_ALL_OPTS=0) telemetry & frames", async () => {
-      const slice = await waitForSteadyAbWindowSlice({
-        profOutPath: plan.profOutPath,
-        prevWinCount: 0,
-        targetWins,
-        timeoutSec: 180,
-        exited: () => exited,
-      });
-      if (plan.biomesEnabled && plan.biomeScenarios.length > 0) {
-        sendClientConsoleCommands(plan.biomeScenarios[0].consoleScript);
-        await Bun.sleep(4000);
+
+    await step("enter 3D world (click through character creation)", async () => {
+      const clicker = new CharacterCreationClicker();
+      const t0 = performance.now();
+      while (!exited) {
+        const elapsed = (performance.now() - t0) / 1000;
+        if (elapsed > 240) throw new Failure("never reached the 3D world within 240 s", 3);
+        const { windows } = parseTelemetryJsonl(readProf()) as { windows: WindowEventWithPasses[] };
+        const inWorld = windows.filter(isInWorldWindow);
+        if (inWorld.length >= 2) return { enteredAtSec: round(elapsed, 1), inWorldWindows: inWorld.length };
+        clicker.tick(windows, elapsed);
+        await Bun.sleep(1500);
       }
-      captureClientScreenshot(path.join(plan.artifactsDir, "stockA.png"));
-      await Bun.sleep(400);
-      captureClientScreenshot(path.join(plan.artifactsDir, "stockB.png"));
-      captureClientScreenshot(path.join(plan.artifactsDir, "stockT0.png"));
-      await Bun.sleep(600);
-      captureClientScreenshot(path.join(plan.artifactsDir, "stockT10.png"));
-      return slice;
+      throw new Failure("ArkAscended.exe exited before entering the world", 3);
     });
 
-    const prevCountAfterA = existsSync(plan.profOutPath)
-      ? parseTelemetryJsonl(readFileSync(plan.profOutPath, "utf8")).windows.length
-      : stockSlice.windows.length;
-
-    // Hot-reload IN-PLACE to Patched (ASA_ALL_OPTS=1) — ZERO cold reboot!
-    const patchedSlice = await step("Phase B: 2s live hot-reload -> Patched (ASA_ALL_OPTS=1)", async () => {
-      triggerClientHotReload(plan.win64Dir, plan.phases[1].env, { stagePayloadSrc: plan.payloadDllSrc });
-      await Bun.sleep(2500);
-      const slice = await waitForSteadyAbWindowSlice({
+    const stockSlice = await step("Phase A: Stock Oracle telemetry (Tier 2 opt-ins held)", () =>
+      waitForSteadyAbWindowSlice({
         profOutPath: plan.profOutPath,
-        prevWinCount: prevCountAfterA,
+        prevWinCount: countWindows(),
         targetWins,
-        timeoutSec: Math.max(45, plan.sampleSec * 3),
+        timeoutSec: Math.max(60, plan.sampleSec * 4),
         exited: () => exited,
-      });
-      captureClientScreenshot(path.join(plan.artifactsDir, "patchedT0.png"));
-      await Bun.sleep(600);
-      captureClientScreenshot(path.join(plan.artifactsDir, "patchedT10.png"));
-      return slice;
+      }),
+    );
+
+    // ABA screenshots at equal gaps so the stock-vs-stock floor spans the same world drift.
+    await step("Layer-3 frames: stock A -> patched B -> stock A2", async () => {
+      const a = await shotPair("stock");
+      reloadSec.toPatched = await hotReloadTo("patched", plan.phases[1].env);
+      const b = await shotPair("patched");
+      reloadSec.toStock = await hotReloadTo("stock", plan.phases[0].env);
+      const a2 = captureClientScreenshot(shot("stock2T0"));
+      return { stockFrames: a, patchedFrames: b, stock2Frame: a2, reloadSec };
     });
+
+    reloadSec.toPatchedAgain = await hotReloadTo("patched (telemetry)", plan.phases[1].env);
+    const patchedSlice = await step("Phase B: Patched telemetry (ASA_ALL_OPTS=1)", () =>
+      waitForSteadyAbWindowSlice({
+        profOutPath: plan.profOutPath,
+        prevWinCount: countWindows(),
+        targetWins,
+        timeoutSec: Math.max(60, plan.sampleSec * 4),
+        exited: () => exited,
+      }),
+    );
+
+    if (opts.probe !== false) {
+      reloadSec.toProbe = await hotReloadTo("probe sweep", plan.probePhase.env);
+      probe = await step("Phase P: Tier 0 scheduling probe sweep (BASE-paired)", async () => {
+        const expectedSteps = gpuProbeExpectedSteps();
+        const t0 = performance.now();
+        let lastCount = -1;
+        let lastChange = performance.now();
+        while (!exited) {
+          const text = existsSync(plan.probeOutPath) ? readFileSync(plan.probeOutPath, "utf8") : "";
+          const count = (text.match(/"event":"gpu_probe"/g) ?? []).length;
+          if (count !== lastCount) {
+            lastCount = count;
+            lastChange = performance.now();
+          }
+          const done = text.includes('"label":"BASE"') && count >= expectedSteps;
+          if (done) return analyzeGpuProbe(text);
+          // Liveness, not a wall clock: each step writes a line every ~3.6 s; 20 s of silence = stalled.
+          if (performance.now() - lastChange > 20_000) {
+            throw new Failure(`probe stalled at ${count}/${expectedSteps} steps`, 3);
+          }
+          if (performance.now() - t0 > 600_000) throw new Failure("probe sweep exceeded 10 min", 3);
+          await Bun.sleep(1000);
+        }
+        throw new Failure("ArkAscended.exe exited during the probe sweep", 3);
+      });
+    }
 
     const stockRec = buildClientRecordFromJsonl({
       text: stockSlice.windows.map((w) => JSON.stringify(w)).join("\n") + "\n",
@@ -4845,45 +5053,22 @@ async function executeAbGrind(opts: {
       throw new Failure("Unable to parse paired Stock/Patched steady telemetry windows from live A/B session", 3);
     }
 
-    const evaluateCurrentParity = (): ParityGateVerdict => {
-      const stockAPath = path.join(plan.artifactsDir, "stockA.png");
-      const stockBPath = path.join(plan.artifactsDir, "stockB.png");
-      const stockT0Path = path.join(plan.artifactsDir, "stockT0.png");
-      const stockT10Path = path.join(plan.artifactsDir, "stockT10.png");
-      const patchedT0Path = path.join(plan.artifactsDir, "patchedT0.png");
-      const patchedT10Path = path.join(plan.artifactsDir, "patchedT10.png");
-
-      let tileDiff = null;
-      let motionParity = null;
-      if (existsSync(stockAPath) && existsSync(stockBPath) && existsSync(patchedT0Path)) {
-        const sA = loadPngRgba(stockAPath);
-        const sB = loadPngRgba(stockBPath);
-        const p0 = loadPngRgba(patchedT0Path);
-        if (sA.width === sB.width && sA.height === sB.height && sA.width === p0.width && sA.height === p0.height) {
-          const floor = calibrateStockNoiseFloor(sA.rgba, sB.rgba, sA.width, sA.height);
-          tileDiff = computeTileDiff(sA.rgba, p0.rgba, sA.width, sA.height, { stockNoiseFloor: floor });
-        }
-      }
-      if (existsSync(stockT0Path) && existsSync(stockT10Path) && existsSync(patchedT0Path) && existsSync(patchedT10Path)) {
-        const s0 = loadPngRgba(stockT0Path);
-        const s10 = loadPngRgba(stockT10Path);
-        const p0 = loadPngRgba(patchedT0Path);
-        const p10 = loadPngRgba(patchedT10Path);
-        if (s0.width === p0.width && s0.height === p0.height) {
-          motionParity = computeMotionParity(p0.rgba, p10.rgba, s0.rgba, s10.rgba, s0.width, s0.height);
-        }
-      }
-      const rawProf = existsSync(plan.profOutPath) ? readFileSync(plan.profOutPath, "utf8") : "";
-      const layer2Traps = parseLayer2Traps(rawProf);
-      return evaluateParityGate({ tileDiff, motionParity, layer2Traps });
-    };
-
-    const parityVerdict = await step("Layer-3 differential parity oracle (8x8 tile diff + motion + Layer-2 traps)", () =>
-      evaluateCurrentParity(),
+    const loadShot = (name: string) => (existsSync(shot(name)) ? loadPngRgba(shot(name)) : null);
+    aba = await step("Layer-3 ABA parity (time-matched noise floor + motion + Layer-2 traps)", () =>
+      evaluateAbaParity(
+        {
+          stockA: loadShot("stockT0"),
+          stockA10: loadShot("stockT10"),
+          patchedB: loadShot("patchedT0"),
+          patchedB10: loadShot("patchedT10"),
+          stockA2: loadShot("stock2T0"),
+        },
+        parseLayer2Traps(readProf()),
+      ),
     );
 
     let bisectResult: BisectResult | null = null;
-    if (!parityVerdict.pass && plan.bisectEnabled && !exited) {
+    if (!aba.verdict.pass && plan.bisectEnabled && !exited) {
       bisectResult = await step("Layer-4 O(log N) hot-reload culprit bisection (same live session)", async () => {
         const registry = loadOptRegistryFromSource();
         const hotIndices = registry
@@ -4899,19 +5084,33 @@ async function executeAbGrind(opts: {
               ASA_OPT_BISECT_MASK: env.ASA_OPT_BISECT_MASK,
             };
             if (env.ASA_OPT_ENABLE) overrideMap.ASA_OPT_ENABLE = env.ASA_OPT_ENABLE;
-            triggerClientHotReload(plan.win64Dir, overrideMap);
-            await Bun.sleep(2500);
-            captureClientScreenshot(path.join(plan.artifactsDir, "patchedT0.png"));
-            await Bun.sleep(600);
-            captureClientScreenshot(path.join(plan.artifactsDir, "patchedT10.png"));
-            return !evaluateCurrentParity().pass;
+            await hotReloadTo("bisect slice", overrideMap);
+            await shotPair("patched");
+            const verdict = evaluateAbaParity(
+              {
+                stockA: loadShot("stockT0"),
+                stockA10: loadShot("stockT10"),
+                patchedB: loadShot("patchedT0"),
+                patchedB10: loadShot("patchedT10"),
+                stockA2: loadShot("stock2T0"),
+              },
+              parseLayer2Traps(readProf()),
+            ).verdict;
+            return !verdict.pass;
           },
           { candidateIndices: hotIndices },
         );
       });
     }
 
-    abResult = computeAbPairedComparison(stockRec, patchedRec, parityVerdict, bisectResult);
+    abResult = computeAbPairedComparison(stockRec, patchedRec, aba.verdict, bisectResult);
+
+    if (opts.ledgerPath) {
+      const res = await step("append paired Stock/Patched records to grind ledger", () =>
+        appendLedgerRecords(opts.ledgerPath!, [stockRec, patchedRec], { dedup: false }),
+      );
+      process.stderr.write(`[grind:ab] ledger +${res.added} (${res.total} total)\n`);
+    }
   } finally {
     killClientProcesses(proc.pid);
     await Promise.race([proc.exited, Bun.sleep(5000)]);
@@ -4922,7 +5121,38 @@ async function executeAbGrind(opts: {
     }
   }
 
-  console.log(JSON.stringify({ event: "grind_ab_result", map: plan.map, result: abResult }, null, 2));
+  const strays = listStrayAsaProcesses();
+  const loaderLeft = existsSync(path.join(plan.win64Dir, "VERSION.dll"));
+  console.log(
+    JSON.stringify(
+      {
+        event: "grind_ab_result",
+        map: plan.map,
+        reloadSec,
+        noiseFloor: aba?.noiseFloor ?? null,
+        stockVsPatched: aba?.stockVsPatched
+          ? { pass: aba.stockVsPatched.pass, reason: aba.stockVsPatched.reason }
+          : null,
+        patchedVsStockAfter: aba?.patchedVsStockAfter
+          ? { pass: aba.patchedVsStockAfter.pass, reason: aba.patchedVsStockAfter.reason }
+          : null,
+        motion: aba?.verdict.motionParity
+          ? { pass: aba.verdict.motionParity.pass, reason: aba.verdict.motionParity.reason }
+          : null,
+        layer2Traps: aba?.verdict.layer2Traps?.traps.length ?? null,
+        probe,
+        cleanup: { strayAsaProcesses: strays, versionDllLeft: loaderLeft },
+        result: abResult
+          ? { ok: abResult.ok, summary: abResult.summary, deltas: abResult.deltas, gpuPassDeltas: abResult.gpuPassDeltas, failures: abResult.parity.failures }
+          : null,
+      },
+      null,
+      2,
+    ),
+  );
+  await verify("0 stray ArkAscended processes and VERSION.dll removed", () =>
+    (strays.length === 0 && !loaderLeft) || `strays=[${strays.join(", ")}] versionDllLeft=${loaderLeft}`,
+  );
   await verify("Layer-3 A/B parity gate passed", () =>
     Boolean(abResult?.ok) || (abResult?.parity.failures.join(" | ") ?? "A/B result missing"),
   );
@@ -4937,6 +5167,7 @@ export interface ParsedGrindCli {
   ab: boolean;
   biomes: boolean;
   bisect: boolean;
+  noProbe: boolean;
   diff: boolean;
   json: boolean;
   dryRun: boolean;
@@ -4986,6 +5217,7 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
   let ab = command === "ab";
   let biomes = false;
   let bisect = false;
+  let noProbe = false;
   let diff = false;
   let json = false;
   let dryRun = false;
@@ -5018,6 +5250,7 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
       command = "ab";
     } else if (a === "--biomes") biomes = true;
     else if (a === "--bisect") bisect = true;
+    else if (a === "--no-probe") noProbe = true;
     else if (a === "--diff") diff = true;
     else if (a === "--json") json = true;
     else if (a === "--dry-run") dryRun = true;
@@ -5074,6 +5307,7 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     ab,
     biomes,
     bisect,
+    noProbe,
     diff,
     json,
     dryRun,
@@ -5103,7 +5337,7 @@ const HELP_TEXT = [
   "  bun tools/grind.ts server --tier <idle|load|heavy|all> [--save-dir ArkGrind] [--sample-sec 15] [--map TheIsland_WP] [--no-loader] [--tag <tag>] [--dry-run]",
   "  bun tools/grind.ts client --tier <idle|load|heavy|all> [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--virtual-ucas|--no-virtual-ucas] [--sample-sec <N>] [--tag <tag>] [--dry-run]",
   "  bun tools/grind.ts biomes [--map TheIsland_WP|Aberration_WP|Gen2_WP|Aquatica_WP] [--scenario <id|all>] [--sample-sec <N>] [--virtual-ucas|--no-virtual-ucas] [--tag <tag>] [--dry-run]",
-  "  bun tools/grind.ts --ab [--biomes] [--bisect] [--map TheIsland_WP] [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--sample-sec <N>] [--dry-run] [--json]",
+  "  bun tools/grind.ts --ab [--biomes] [--bisect] [--no-probe] [--map TheIsland_WP] [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--sample-sec <N>] [--dry-run] [--json]",
 ].join("\n");
 
 if (import.meta.main) {
@@ -5196,6 +5430,8 @@ if (import.meta.main) {
         sampleSec: parsed.sampleSec,
         biomes: parsed.biomes,
         bisect: parsed.bisect,
+        probe: !parsed.noProbe,
+        ledgerPath: parsed.ledgerPath,
         tag: parsed.tag,
         dryRun: parsed.dryRun,
         json: parsed.json,

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import {
   aggregateGpuPasses,
+  analyzeGpuProbe,
   ALL_BIOME_SCENARIOS,
   appendLedgerRecords,
   BIOME_MAP_PROFILES,
@@ -780,7 +781,11 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(plan.sessionReuse).toBe(true);
     expect(plan.coldReboots).toBe(1);
     expect(plan.phases[0].env.ASA_ALL_OPTS).toBe("0");
+    // Stock arm holds the player's Tier 2 opt-ins (DLSS lock) so A and B render at the same resolution.
+    expect(plan.phases[0].env.ASA_OPT_ENABLE).toBe("hook.dlss_quality_lock,hooks.root");
     expect(plan.phases[1].env.ASA_ALL_OPTS).toBe("1");
+    expect(plan.probePhase.env.ASA_GPU_PASS_PROBE).toBe("1");
+    expect(plan.probePhase.env.ASA_GPU_PASS_PROBE_OUT).toBe(plan.probeOutPath);
     expect(plan.optRegistryCount).toBe(17);
     expect(plan.bisectMaxSteps).toBeLessThanOrEqual(5);
     expect(plan.biomeScenarios).toHaveLength(6);
@@ -804,5 +809,49 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(out.atlasSource).toContain("world-atlas.json");
     expect(out.atlasExtremeRegimes).toHaveLength(6);
     expect(out.preLaunchLockCheck).toBeDefined();
+  });
+});
+
+describe("Wave 9 Tier 0 scheduling probe analysis", () => {
+  const line = (idx: number, label: string, gpu: number, cvar = "", orig = "none") =>
+    JSON.stringify({
+      event: "gpu_probe",
+      idx,
+      label,
+      cvar,
+      orig,
+      frames: 150,
+      gpu_ms: gpu,
+      gt_ms: 11,
+      rt_ms: 5,
+      rhi_ms: 4,
+      vram_local_mb: 5800,
+      vram_spill_mb: 280,
+    });
+
+  test("pairs each candidate with its neighbouring BASE steps and flags only consistent wins", () => {
+    // Slow upward drift (+0.1 ms per BASE) must cancel out; the real win is -0.6 ms in both rounds.
+    const text = [
+      line(0, "BASE", 16.0),
+      line(1, "RDG_Async_0", 15.5, "r.RDG.AsyncCompute", "1"),
+      line(2, "BASE", 16.2),
+      line(3, "StochLight_Async_2", 16.3, "r.StochasticLighting.AsyncCompute", "1"),
+      line(4, "BASE", 16.2),
+      line(5, "RDG_Async_0", 15.7, "r.RDG.AsyncCompute", "1"),
+      line(6, "BASE", 16.4),
+      line(7, "StochLight_Async_2", 16.0, "r.StochasticLighting.AsyncCompute", "1"),
+      line(8, "BASE", 16.4),
+      "not json",
+    ].join("\n");
+    const res = analyzeGpuProbe(text);
+    expect(res.baseNoiseMs).toBe(0.2);
+    const rdg = res.candidates.find((c) => c.label === "RDG_Async_0")!;
+    expect(rdg.rounds).toBe(2);
+    expect(rdg.liveOrig).toBe("1");
+    expect(rdg.gpuDeltaMs).toBe(-0.6);
+    expect(rdg.consistentWin).toBe(true);
+    const stoch = res.candidates.find((c) => c.label === "StochLight_Async_2")!;
+    expect(stoch.consistentWin).toBe(false); // +0.1 then -0.4: not consistent
+    expect(res.candidates[0].label).toBe("RDG_Async_0"); // sorted fastest first
   });
 });

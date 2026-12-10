@@ -1240,11 +1240,19 @@ export function evaluateParityGate(input: {
   tileDiff?: TileDiffResult | null;
   motionParity?: MotionParityResult | null;
   layer2Traps?: Layer2TrapParseResult | null;
+  /** Live runs set this: a missing screenshot or trap log is a FAIL, never a silent pass. */
+  requireEvidence?: boolean;
 }): ParityGateVerdict {
   const failures: string[] = [];
   const tileDiff = input.tileDiff ?? null;
   const motionParity = input.motionParity ?? null;
   const layer2Traps = input.layer2Traps ?? null;
+
+  if (input.requireEvidence) {
+    if (!tileDiff) failures.push("tile-diff: no evidence (stock/patched screenshots missing or size mismatch)");
+    if (!motionParity) failures.push("motion-parity: no evidence (T0/T10 screenshot pairs missing or size mismatch)");
+    if (!layer2Traps) failures.push("layer2-traps: no evidence (profiler log missing)");
+  }
 
   if (tileDiff && !tileDiff.pass) {
     failures.push(`tile-diff: ${tileDiff.reason}`);
@@ -1266,4 +1274,79 @@ export function evaluateParityGate(input: {
     layer2Traps,
     failures,
   };
+}
+
+// ============================================================================
+// 5. ABA Live Parity (Stock -> Patched -> Stock inside one session)
+// ============================================================================
+
+export interface AbaParityFrames {
+  /** Stock frame before the switch to patched, and its +~0.6 s follow-up for motion. */
+  stockA: DecodedRgbaImage | null;
+  stockA10: DecodedRgbaImage | null;
+  /** Patched frame (and +~0.6 s follow-up) captured right after the hot-reload settled. */
+  patchedB: DecodedRgbaImage | null;
+  patchedB10: DecodedRgbaImage | null;
+  /** Stock frame again after switching back: same time gap on both sides of `patchedB`. */
+  stockA2: DecodedRgbaImage | null;
+}
+
+export interface AbaParityResult {
+  /** Stock-vs-stock self-noise floor measured across the full A -> A2 gap (2x the A -> B gap). */
+  noiseFloor: StockNoiseFloor | null;
+  stockVsPatched: TileDiffResult | null;
+  patchedVsStockAfter: TileDiffResult | null;
+  verdict: ParityGateVerdict;
+}
+
+function sameSize(...imgs: Array<DecodedRgbaImage | null>): boolean {
+  const first = imgs[0];
+  if (!first) return false;
+  return imgs.every((i) => i !== null && i.width === first.width && i.height === first.height);
+}
+
+/**
+ * Time-matched Layer-3 gate. The world keeps moving (sun, clouds, wind), so the stock-vs-stock floor must
+ * span at least as much time as the stock-vs-patched comparison. With frames captured A -> B -> A2 at
+ * equal gaps, the floor comes from A vs A2 (twice the gap) and the patched frame must sit inside it
+ * against BOTH neighbours. Missing or mismatched frames FAIL (no silent pass).
+ */
+export function evaluateAbaParity(
+  frames: AbaParityFrames,
+  layer2Traps: Layer2TrapParseResult | null,
+): AbaParityResult {
+  const { stockA, stockA10, patchedB, patchedB10, stockA2 } = frames;
+  let noiseFloor: StockNoiseFloor | null = null;
+  let stockVsPatched: TileDiffResult | null = null;
+  let patchedVsStockAfter: TileDiffResult | null = null;
+  let motionParity: MotionParityResult | null = null;
+
+  if (sameSize(stockA, patchedB, stockA2)) {
+    const w = stockA!.width;
+    const h = stockA!.height;
+    noiseFloor = calibrateStockNoiseFloor(stockA!.rgba, stockA2!.rgba, w, h);
+    stockVsPatched = computeTileDiff(stockA!.rgba, patchedB!.rgba, w, h, { stockNoiseFloor: noiseFloor });
+    patchedVsStockAfter = computeTileDiff(patchedB!.rgba, stockA2!.rgba, w, h, { stockNoiseFloor: noiseFloor });
+  }
+  if (sameSize(stockA, stockA10, patchedB, patchedB10)) {
+    motionParity = computeMotionParity(
+      patchedB!.rgba,
+      patchedB10!.rgba,
+      stockA!.rgba,
+      stockA10!.rgba,
+      stockA!.width,
+      stockA!.height,
+    );
+  }
+
+  // Report the worse of the two neighbour comparisons as the gate's tile diff.
+  let tileDiff: TileDiffResult | null = null;
+  if (stockVsPatched && patchedVsStockAfter) {
+    if (!stockVsPatched.pass) tileDiff = stockVsPatched;
+    else if (!patchedVsStockAfter.pass) tileDiff = patchedVsStockAfter;
+    else tileDiff = stockVsPatched.worstTileError >= patchedVsStockAfter.worstTileError ? stockVsPatched : patchedVsStockAfter;
+  }
+
+  const verdict = evaluateParityGate({ tileDiff, motionParity, layer2Traps, requireEvidence: true });
+  return { noiseFloor, stockVsPatched, patchedVsStockAfter, verdict };
 }

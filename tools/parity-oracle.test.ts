@@ -15,6 +15,7 @@ import {
   computeTileDiff,
   decodePngRgba,
   DEFAULT_OPT_REGISTRY,
+  evaluateAbaParity,
   evaluateParityGate,
   loadOptRegistryFromSource,
   parseLayer2Traps,
@@ -357,5 +358,51 @@ describe("Layer 2 trap parser & Layer 4 O(log N) OPT_REGISTRY bisection driver",
       expect(r.culpritIndex).toBe(culpritIdx);
       expect(r.steps).toBeLessThanOrEqual(5);
     }
+  });
+});
+
+describe("Layer 3: live ABA parity (stock -> patched -> stock, time-matched floor)", () => {
+  const W = 128;
+  const H = 128;
+  const img = (rgba: Uint8Array) => ({ width: W, height: H, rgba });
+  const noTraps = parseLayer2Traps("");
+  // World drift between captures (clouds/foliage/water keep moving): phase advances per capture.
+  const frames = (patchedRgba: Uint8Array) => ({
+    stockA: img(addSubtleTaaNoise(makeSyntheticScene(W, H, 0), 2, 1)),
+    stockA10: img(addSubtleTaaNoise(makeSyntheticScene(W, H, 0.3), 2, 2)),
+    patchedB: img(patchedRgba),
+    patchedB10: img(addSubtleTaaNoise(makeSyntheticScene(W, H, 0.8), 2, 4)),
+    stockA2: img(addSubtleTaaNoise(makeSyntheticScene(W, H, 1.0), 2, 5)),
+  });
+
+  test("a back-to-back stock floor false-fails pure world drift; the ABA floor passes it", () => {
+    const stockA = addSubtleTaaNoise(makeSyntheticScene(W, H, 0), 2, 1);
+    const stockBackToBack = addSubtleTaaNoise(makeSyntheticScene(W, H, 0), 2, 9);
+    const driftedPatched = addSubtleTaaNoise(makeSyntheticScene(W, H, 0.5), 2, 3);
+    // Old wiring: floor from two stock frames 400 ms apart, compared against a frame seconds later.
+    const oldFloor = calibrateStockNoiseFloor(stockA, stockBackToBack, W, H);
+    expect(computeTileDiff(stockA, driftedPatched, W, H, { stockNoiseFloor: oldFloor }).pass).toBe(false);
+    // ABA: the floor spans the same drift, so an unchanged renderer passes.
+    const res = evaluateAbaParity(frames(driftedPatched), noTraps);
+    expect(res.noiseFloor).not.toBeNull();
+    expect(res.stockVsPatched?.pass).toBe(true);
+    expect(res.patchedVsStockAfter?.pass).toBe(true);
+    expect(res.verdict.pass).toBe(true);
+  });
+
+  test("a localized artifact in the patched frame still FAILS under the ABA floor", () => {
+    const halo = injectHaloArtifact(addSubtleTaaNoise(makeSyntheticScene(W, H, 0.5), 2, 3), W, 24, 88, 4);
+    const res = evaluateAbaParity(frames(halo), noTraps);
+    expect(res.verdict.pass).toBe(false);
+    expect(res.verdict.failures.join(" ")).toContain("tile-diff");
+  });
+
+  test("missing frames or trap log FAIL instead of passing silently", () => {
+    const f = frames(addSubtleTaaNoise(makeSyntheticScene(W, H, 0.5), 2, 3));
+    const res = evaluateAbaParity({ ...f, stockA2: null }, null);
+    expect(res.verdict.pass).toBe(false);
+    expect(res.verdict.failures.some((x) => x.includes("no evidence"))).toBe(true);
+    expect(evaluateParityGate({ requireEvidence: true }).pass).toBe(false);
+    expect(evaluateParityGate({}).pass).toBe(true);
   });
 });

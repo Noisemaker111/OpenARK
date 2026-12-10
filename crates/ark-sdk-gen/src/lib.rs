@@ -425,6 +425,8 @@ mod tests {
             ("r.Streaming.DropMips", crate::asaindex::CvarRustType::I32),
             ("r.Streaming.HiddenPrimitiveScale", crate::asaindex::CvarRustType::F32),
             ("r.Streaming.FramesForFullUpdate", crate::asaindex::CvarRustType::I32),
+            // Wave 9 recon: async by name, but help text says it disables atmosphere shadow sampling.
+            ("r.SkyAtmosphereAsyncCompute", crate::asaindex::CvarRustType::I32),
         ];
 
         let idx = AsaIndexReader::open(idx_path).expect("open client .asaindex");
@@ -464,6 +466,13 @@ mod tests {
             ("r.Shadow.Virtual.Cache.ForceInvalidateDirectional", crate::asaindex::CvarRustType::I32),
             ("r.Shadow.Virtual.UseReceiverMaskLocal", crate::asaindex::CvarRustType::I32),
             ("r.Shadow.Virtual.NonNanite.UseHZB", crate::asaindex::CvarRustType::I32),
+            // Wave 9 queue-scheduling candidates (probed live by `ASA_GPU_PASS_PROBE`).
+            ("r.RDG.AsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.RDG.AsyncComputeTransientAliasing", crate::asaindex::CvarRustType::I32),
+            ("r.StochasticLighting.AsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.Forward.LightGridAsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.DFShadowAsyncCompute", crate::asaindex::CvarRustType::I32),
+            ("r.SkinCache.AsyncCompute", crate::asaindex::CvarRustType::I32),
         ];
         let resolved_safe = idx.resolve_cvars(safe_tier0, Some(exe_path), &ini_gt);
         assert_eq!(resolved_safe.len(), safe_tier0.len());
