@@ -132,6 +132,8 @@ pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     log("asa_payload_shutdown");
     // First: wake any in-flight Wave 10 idle wait so the GameThread leaves payload code before FreeLibrary.
     idle_tick::shutdown();
+    // Close Wave 11's spawn gate while its accounting detours are detached (next gen re-opens it).
+    wave11_ram::shutdown();
     world_pop::save_persistent_state();
     local_mp::save_persistent_state();
     boot_fixes::flush_stats();
