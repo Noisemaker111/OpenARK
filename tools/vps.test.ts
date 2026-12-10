@@ -21,6 +21,14 @@ import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
 import { parseVpsEnvJson, resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles } from "./lib/ssh.ts";
 import {
+  benchTestmapConfig,
+  benchTestmapRemotePath,
+  buildBenchTestmapUploadCommand,
+  encodeBenchTestmapConfig,
+  waitDwellWindow,
+  WATCH_RUN_SSH_MAX_CMD_BYTES,
+} from "./vps/bench-testmap.ts";
+import {
   BENCH_TESTMAP_MARKER,
   buildBenchTestmapRemoteScript,
   buildBenchTestmapWatchRunArgs,
@@ -1220,15 +1228,75 @@ describe("bench-testmap CLI, watch-run command generation, and metric parsing", 
     expect(argv).toContain("BatchMode=yes");
     expect(argv).toContain("ark");
     const remoteCmd = argv[argv.length - 1];
-    expect(remoteCmd.startsWith("bun -e ")).toBe(true);
+    expect(remoteCmd).toMatch(/^bun '\/tmp\/ark-bench-testmap\/collector-[0-9a-f]{16}\.js' [A-Za-z0-9+/=]+$/);
     // Read-only testmap inspection only; never touches live map units or runs shell sleep loops.
-    const script = buildBenchTestmapRemoteScript(opts, "/srv/ark/bin/ark");
+    const script = buildBenchTestmapRemoteScript();
     expect(script).toContain('"testmap", "status"');
     expect(script).toContain("smaps_rollup");
     expect(script).toContain("telemetry-latest.json");
     expect(script).toContain("server-diag.jsonl");
     expect(script).toContain("--timeout");
     expect(script).not.toMatch(/\bsleep\s+\d/);
+  });
+
+  test("bench-testmap transport survives watch-run ssh: tiny shell-safe command, lossless config, runnable collector", () => {
+    // Regression: the old 13.4 KiB inline `bun -e '<script>'` was cut at watch-run ssh's ~6.1 KiB command
+    // budget, so remote bash died on an unterminated quote in ~0.13 s and no --dwell window ever ran.
+    const nasty = `It's "Island" $(rm -rf /) \`x\` \\ ; | & 'q' 中`;
+    const opts = { ...parseBenchTestmapArgs(["--map", "TheIsland", "--cpu", "--ram", "--perf", "--dwell", "600"]), map: nasty };
+    const argv = buildBenchTestmapWatchRunArgs(opts, "ark", "/srv/ark/bin/ark");
+    const remoteCmd = argv[argv.length - 1];
+    expect(Buffer.byteLength(remoteCmd)).toBeLessThan(WATCH_RUN_SSH_MAX_CMD_BYTES / 10);
+    // Only the content-addressed path (quoted, fixed alphabet) and one base64 word: nothing a shell can reinterpret.
+    expect(remoteCmd).toMatch(/^bun '[a-z0-9/._-]+' [A-Za-z0-9+/=]+$/);
+    const b64 = remoteCmd.split(" ").pop()!;
+    expect(JSON.parse(Buffer.from(b64, "base64").toString("utf8"))).toEqual(benchTestmapConfig(opts, "/srv/ark/bin/ark"));
+
+    // The collector itself is static, so its remote path is stable per content and changes when the code does.
+    const script = buildBenchTestmapRemoteScript();
+    expect(Buffer.byteLength(script)).toBeGreaterThan(WATCH_RUN_SSH_MAX_CMD_BYTES); // would never fit inline
+    expect(benchTestmapRemotePath(script)).toBe(benchTestmapRemotePath());
+    expect(benchTestmapRemotePath(script + "\n")).not.toBe(benchTestmapRemotePath(script));
+    const up = buildBenchTestmapUploadCommand(benchTestmapRemotePath(script));
+    expect(up).toMatch(/^mkdir -p '\/tmp\/ark-bench-testmap' && cat > '.+\.js\.tmp' && mv -f '.+\.js\.tmp' '.+\.js'$/);
+
+    // Run the real collector locally with the exact argv word: it must parse, decode the nasty config
+    // losslessly, and emit its marker JSON (stub `ark` fails, so it takes the read-only error path).
+    const dir = mkdtempSync(join(tmpdir(), "bench-testmap-"));
+    try {
+      const collector = join(dir, "collector.js");
+      const stubArk = join(dir, "ark-stub.cmd");
+      writeFileSync(collector, script);
+      writeFileSync(stubArk, process.platform === "win32" ? "@exit /b 3\r\n" : "#!/bin/sh\nexit 3\n", { mode: 0o755 });
+      const cfgB64 = encodeBenchTestmapConfig(benchTestmapConfig(opts, stubArk));
+      const r = spawnSync(process.execPath, [collector, cfgB64], { encoding: "utf8", shell: false });
+      const out = parseBenchTestmapOutput(r.stdout);
+      expect(r.status).toBe(1);
+      expect(out.ok).toBe(false);
+      expect(out.map).toBe(nasty);
+      expect(out.testmap).toBe("stage-theisland");
+      expect(out.dwell_requested_s).toBe(600);
+      expect(out.sections).toEqual({ cpu: true, ram: true, perf: true });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("waitDwellWindow runs the full dwell even when perf exits instantly, and waits for a slower perf", async () => {
+    // Regression: unusable perf resolved at once and the old race ended a 5 s dwell after 0.05 s.
+    let t0 = performance.now();
+    await waitDwellWindow(150, Promise.resolve("perf: command not found"));
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(140);
+    t0 = performance.now();
+    await waitDwellWindow(20, new Promise((r) => setTimeout(r, 120)));
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(110);
+    t0 = performance.now();
+    await waitDwellWindow(60, null);
+    expect(performance.now() - t0).toBeGreaterThanOrEqual(50);
+    // The collector ships this exact function (no race, no TS annotations left in the JS).
+    const script = buildBenchTestmapRemoteScript();
+    expect(script).toContain(`const waitDwellWindow = ${waitDwellWindow.toString()};`);
+    expect(script).not.toContain("clearTimeout(timer)");
   });
 
   test("parseSmapsRollup, parseProcStat, and parsePerfStatCsv parse real Linux kernel formats", () => {
