@@ -14,11 +14,14 @@ import {
 } from "./ship";
 
 describe("tools/ship.ts", () => {
-  test("parseShipArgs defaults to both client & server and respects flags", () => {
+  test("parseShipArgs defaults to bare-metal 203.0.113.11 /srv/asa and respects flags", () => {
     const def = parseShipArgs([]);
     expect(def.client).toBe(true);
     expect(def.server).toBe(true);
     expect(def.dryRun).toBe(false);
+    expect(def.serverHost).toBe("203.0.113.11");
+    expect(def.serverDir).toBe("/srv/asa/server/ShooterGame/Binaries/Win64");
+    expect(def.sshUser).toBe("ubuntu");
 
     const clientOnly = parseShipArgs(["--client", "--dry-run", "--client-dir", "C:\\tmp\\win64"]);
     expect(clientOnly.client).toBe(true);
@@ -26,11 +29,11 @@ describe("tools/ship.ts", () => {
     expect(clientOnly.dryRun).toBe(true);
     expect(clientOnly.clientDir).toBe("C:\\tmp\\win64");
 
-    const serverOnly = parseShipArgs(["--server", "--force", "--server-host", "35.212.87.112"]);
+    const serverOnly = parseShipArgs(["--server", "--force", "--server-host", "203.0.113.11"]);
     expect(serverOnly.client).toBe(false);
     expect(serverOnly.server).toBe(true);
     expect(serverOnly.force).toBe(true);
-    expect(serverOnly.serverHost).toBe("35.212.87.112");
+    expect(serverOnly.serverHost).toBe("203.0.113.11");
   });
 
   test("detectChangedTargets builds ONLY changed Rust crates in scope", () => {
@@ -110,24 +113,29 @@ describe("tools/ship.ts", () => {
     }
   });
 
-  test("buildServerUploadPlan uses watch-run ssh atomic mv -f and NEVER restarts systemd service", () => {
+  test("buildServerUploadPlan uses watch-run ssh SHA-256 verification, backup, atomic mv -f, and NEVER restarts systemd service", () => {
     const plan = buildServerUploadPlan({
       localPath: path.join(REPO_ROOT, "target", "release", "asa_payload.dll"),
-      serverHost: "35.212.87.112",
-      sshUser: "you",
-      sshKey: "C:\\Users\\you\\.ssh\\google_compute_engine",
-      serverDir: "/opt/asa-server/ShooterGame/Binaries/Win64",
+      serverHost: "203.0.113.11",
+      sshUser: "ubuntu",
+      sshKey: "C:\\Users\\you\\.ssh\\vps",
+      serverDir: "/srv/asa/server/ShooterGame/Binaries/Win64",
+      expectedSha256: "a".repeat(64),
+      forceReload: true,
       pid: 9999,
       watchRunBin: "watch-run.exe",
     });
 
-    expect(plan.sshTarget).toBe("you@35.212.87.112");
+    expect(plan.sshTarget).toBe("ubuntu@203.0.113.11");
     expect(plan.scpArgv[0]).toBe("scp");
     expect(plan.watchRunSshArgv[0]).toBe("watch-run.exe");
     expect(plan.watchRunSshArgv[1]).toBe("ssh");
     const remoteCmd = plan.watchRunSshArgv[plan.watchRunSshArgv.length - 1];
+    expect(remoteCmd).toContain("sha256sum -c -");
+    expect(remoteCmd).toContain("asa_payload.dll.bak");
     expect(remoteCmd).toContain("mv -f");
-    expect(remoteCmd).toContain("/opt/asa-server/ShooterGame/Binaries/Win64/asa_payload.dll");
+    expect(remoteCmd).toContain("/srv/asa/server/ShooterGame/Binaries/Win64/asa_payload.dll");
+    expect(remoteCmd).toContain("asa_payload.reload");
     expect(remoteCmd).toContain("sha256sum");
     expect(remoteCmd).not.toContain("systemctl");
     expect(remoteCmd).not.toContain("restart");
