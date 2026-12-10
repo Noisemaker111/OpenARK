@@ -117,3 +117,22 @@ Deterministic byte-level RGBA parity (`crates/ark-vk-renderer/src/parity.rs` aga
 - `trees_R`: `41.4%` (`SSIM=0.265`, `ΔE=25.8`, `dLuma=-8.4` — primary remaining gap: far Nanite canopy LODs + Lumen bounce)
 
 Offline checks passed across all 146 tests: `ark-simd` (11), `ark-ue-bridge` (20, including VT v1/v2 Morton decoding, skeletal skinning, Chaos heightfields, PE64 verify), `ark-vk-renderer` (14, including `parity.rs` SSIM/HF/ΔE tests & 5-pass Vulkan render), `ark-renderer-host` (10, including `<1.5 ms` 607k/17k culling, behind-camera sun frustum, bone skinning, e2e GPU, zero-alloc CPU), and Windows client workspace (90 + 1 shipped-DLL loader test).
+
+## Phase 2E proof on the RTX 3070 (Direct D3D12↔Vulkan SwapChain + Native Slate Cutover)
+
+Opt-in `ASA_RUST_RENDERER=1` + `ASA_RUST_RENDERER_CUTOVER=1` (default OFF, instant `HotToggle` rollback) connects `crates/ark-swapchain-interop` to `ark-vk-renderer`, `ark-renderer-host`, `asa-client-loader`, and `asa-client-prof` so our 5-pass HDR Vulkan scene + Pass 6 ACES & native UE5 Slate HUD composite present directly onto `ArkAscended.exe`'s live `1920×1080` swapchain (`direct_swapchain_share=true`, shared `ID3D12Fence` timeline sync, **zero CPU staging readback**) while UE5's 3D renderer is skipped via `FRendererModule::PerFrameCleanupIfSkipRenderer` (`0x04028230`). See [`docs/PHASE2E_SWAPCHAIN_INTEROP.md`](PHASE2E_SWAPCHAIN_INTEROP.md) for full architecture and telemetry.
+
+Live hidden RTX 3070 `TheIsland_WP` OFF → ON (`FullCutoverWithSlate`) → Rollback proof (`.runs/renderer/island-qMqUNg`, `0` visible desktop windows, `exitCode: 0`, `forcedExit: false`, `versionDllPresent: false`):
+
+| Metric | Stock UE5 OFF (Win 10–12) | Rust Vulkan Cutover ON (Win 15–17 steady) | Live Rollback OFF (Win 19) |
+| --- | ---: | ---: | ---: |
+| Live FPS (`1920×1080`) | **30.43–33.84** (mean **32.43**) | **102.71–113.05** (mean **108.44**, **3.34×**) | **25.30** (RDG re-warm) |
+| 1% Low FPS | **19.22–27.81** (mean **23.80**) | **45.94–57.66** (mean **50.96**, **2.14×**) | **2.13** (transition) |
+| GT / RT / RHI (`ms`) | 9.84–14.75 / 5.62–8.56 / 4.75–6.59 | **7.49–7.97 / 0.90–0.98 / 1.10–1.18** | 10.37 / 29.32 / 11.20 |
+| UE5 D3D12 GPU / Rust Vulkan GPU | 25.77–28.27 ms / — | **0.737 ms** (Slate-only) / **3.195–3.199 ms** | 28.78 ms / — |
+| VRAM (`vram_local_mb`) | 6,418–6,709 MiB | **3,716.7 MiB** (**−2.70 GB** steady) | 6,518.1 MiB |
+| UE5 3D skipped / fallbacks | 0 / 0 | **2,145 / 2,145** (`dlss_passes=0`, **0 fallbacks**) | resumed (`dlss=129`) |
+
+*(Uncontended steady soak `.runs/renderer/island-uacdxd` hit **125.94–129.02 FPS**, **80.19–92.58 FPS** 1% low, **6.72–6.80 ms** GT, **0.62 ms** UE5 Slate GPU, **3.35–3.38 ms** Rust Vulkan GPU, and **3,308–3,977 MiB** VRAM across **21,134** frames with `0` fallbacks.)*
+
+All **161 tests** passed (`--release`, `-D warnings`, `0` warnings): `ark-swapchain-interop` (9 offline + 1 RTX 3070 5-resize roundtrip), `ark-simd` (11), `ark-ue-bridge` (20), `ark-vk-renderer` (15, incl. RTX 3070 Pass 6 interop composite), `ark-renderer-host` (12, incl. C-ABI interop + `ark_host_update_camera`), and `client/` workspace (92 + 1 shipped-DLL dynamic loader test). Remaining gaps before default-on: dedicated `R8G8B8A8_UNORM` Slate offscreen RT override to restore translucent dark hotbar slot boxes/menus on `R10G10B10A2_UNORM` swapchains, Track A/B 3D visual parity, and interactive menu/alt-tab resize soak validation.

@@ -955,3 +955,263 @@ impl Drop for VkInteropDevice {
         }
     }
 }
+
+/// Queries the Windows adapter LUID of an existing `vk::PhysicalDevice` on an external
+/// `ash::Instance` (e.g. owned by `wgpu-hal`), returning `None` if invalid or zero.
+///
+/// # Safety
+/// `instance` and `physical_device` must be valid live Vulkan handles.
+pub unsafe fn query_physical_device_luid(
+    instance: &ash::Instance,
+    physical_device: vk::PhysicalDevice,
+) -> Option<AdapterLuid> {
+    let mut id_props = vk::PhysicalDeviceIDProperties::default();
+    let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut id_props);
+    unsafe { instance.get_physical_device_properties2(physical_device, &mut props2) };
+    if id_props.device_luid_valid != vk::TRUE {
+        return None;
+    }
+    let luid = AdapterLuid(id_props.device_luid);
+    (!luid.is_zero()).then_some(luid)
+}
+
+/// Imports a D3D12/D3D11 Win32 NT handle onto an EXISTING `ash::Device` (such as `wgpu-hal`'s
+/// Vulkan device), returning a tracked [`VkImportedImage`].
+///
+/// The caller must enable `VK_KHR_external_memory_win32` on `device` and destroy the returned
+/// object via [`destroy_imported_image_on_device`] after draining the GPU (`vkDeviceWaitIdle`).
+///
+/// # Safety
+/// `instance`, `physical_device`, `device`, and `win32_handle` must be valid handles on the
+/// exact same adapter LUID.
+pub unsafe fn import_win32_image_on_device(
+    instance: &ash::Instance,
+    physical_device: vk::PhysicalDevice,
+    device: &ash::Device,
+    win32_handle: vk::HANDLE,
+    meta: VkImportedImageMeta,
+) -> InteropResult<VkImportedImage> {
+    validate_surface_dims(meta.width, meta.height)?;
+    if win32_handle == 0 || win32_handle == -1 {
+        return Err(InteropError::NullHandle);
+    }
+    let handle_type = meta
+        .handle_kind
+        .as_vk_memory_handle_type()
+        .ok_or(InteropError::NullHandle)?;
+
+    let ext_mem_win32 = ash::khr::external_memory_win32::Device::new(instance, device);
+    let mem_props = unsafe { instance.get_physical_device_memory_properties(physical_device) };
+
+    let mut ext_img_info =
+        vk::ExternalMemoryImageCreateInfo::default().handle_types(handle_type);
+    let img_info = vk::ImageCreateInfo::default()
+        .push_next(&mut ext_img_info)
+        .image_type(vk::ImageType::TYPE_2D)
+        .format(meta.format.as_vk())
+        .extent(vk::Extent3D {
+            width: meta.width,
+            height: meta.height,
+            depth: 1,
+        })
+        .mip_levels(1)
+        .array_layers(1)
+        .samples(vk::SampleCountFlags::TYPE_1)
+        .tiling(vk::ImageTiling::OPTIMAL)
+        .usage(
+            vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST
+                | vk::ImageUsageFlags::SAMPLED
+                | vk::ImageUsageFlags::COLOR_ATTACHMENT,
+        )
+        .sharing_mode(vk::SharingMode::EXCLUSIVE)
+        .initial_layout(vk::ImageLayout::UNDEFINED);
+
+    let image = unsafe { device.create_image(&img_info, None) }.map_err(|r| {
+        InteropError::VulkanApi {
+            api: "vkCreateImage(ExternalWin32)",
+            code: r.as_raw(),
+        }
+    })?;
+
+    let mem_reqs = unsafe { device.get_image_memory_requirements(image) };
+    let mut handle_props = vk::MemoryWin32HandlePropertiesKHR::default();
+    unsafe {
+        ext_mem_win32.get_memory_win32_handle_properties(
+            handle_type,
+            win32_handle,
+            &mut handle_props,
+        )
+    }
+    .map_err(|r| {
+        unsafe { device.destroy_image(image, None) };
+        InteropError::VulkanApi {
+            api: "vkGetMemoryWin32HandlePropertiesKHR",
+            code: r.as_raw(),
+        }
+    })?;
+
+    let mem_type_idx = match pick_external_memory_type_index(
+        &mem_props,
+        mem_reqs.memory_type_bits,
+        handle_props.memory_type_bits,
+        vk::MemoryPropertyFlags::empty(),
+    ) {
+        Ok(idx) => idx,
+        Err(e) => {
+            unsafe { device.destroy_image(image, None) };
+            return Err(e);
+        }
+    };
+
+    let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(image);
+    let mut import_info = vk::ImportMemoryWin32HandleInfoKHR::default()
+        .handle_type(handle_type)
+        .handle(win32_handle);
+    let alloc_info = vk::MemoryAllocateInfo::default()
+        .push_next(&mut dedicated)
+        .push_next(&mut import_info)
+        .allocation_size(mem_reqs.size)
+        .memory_type_index(mem_type_idx);
+
+    let memory = unsafe { device.allocate_memory(&alloc_info, None) }.map_err(|r| {
+        unsafe { device.destroy_image(image, None) };
+        InteropError::VulkanApi {
+            api: "vkAllocateMemory(ImportWin32Handle)",
+            code: r.as_raw(),
+        }
+    })?;
+
+    if let Err(r) = unsafe { device.bind_image_memory(image, memory, 0) } {
+        unsafe {
+            device.free_memory(memory, None);
+            device.destroy_image(image, None);
+        }
+        return Err(InteropError::VulkanApi {
+            api: "vkBindImageMemory",
+            code: r.as_raw(),
+        });
+    }
+
+    let view_info = vk::ImageViewCreateInfo::default()
+        .image(image)
+        .view_type(vk::ImageViewType::TYPE_2D)
+        .format(meta.format.as_vk())
+        .subresource_range(vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        });
+    let view = unsafe { device.create_image_view(&view_info, None) }.map_err(|r| {
+        unsafe {
+            device.free_memory(memory, None);
+            device.destroy_image(image, None);
+        }
+        InteropError::VulkanApi {
+            api: "vkCreateImageView",
+            code: r.as_raw(),
+        }
+    })?;
+
+    LIVE_VK_IMPORTED_IMAGES.fetch_add(1, Ordering::AcqRel);
+    Ok(VkImportedImage {
+        image,
+        memory,
+        view,
+        meta,
+        destroyed: false,
+    })
+}
+
+/// Destroys a [`VkImportedImage`] created on an external `ash::Device`.
+///
+/// # Safety
+/// No GPU commands referencing `imported` may still be in flight.
+pub unsafe fn destroy_imported_image_on_device(
+    device: &ash::Device,
+    imported: &mut VkImportedImage,
+) {
+    if !imported.destroyed {
+        unsafe {
+            device.destroy_image_view(imported.view, None);
+            device.destroy_image(imported.image, None);
+            device.free_memory(imported.memory, None);
+        }
+        imported.destroyed = true;
+        LIVE_VK_IMPORTED_IMAGES.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Imports a D3D12 shared `ID3D12Fence` Win32 NT handle onto an EXISTING `ash::Device`.
+///
+/// # Safety
+/// `instance`, `device`, and `win32_handle` must be valid handles on the same adapter LUID, and
+/// `device` must have `VK_KHR_external_semaphore_win32` + timeline semaphores enabled.
+pub unsafe fn import_d3d12_fence_on_device(
+    instance: &ash::Instance,
+    device: &ash::Device,
+    win32_handle: vk::HANDLE,
+    is_timeline: bool,
+    initial_value: u64,
+) -> InteropResult<VkImportedSemaphore> {
+    if win32_handle == 0 || win32_handle == -1 {
+        return Err(InteropError::NullHandle);
+    }
+
+    let ext_sem_win32 = ash::khr::external_semaphore_win32::Device::new(instance, device);
+    let mut type_info = vk::SemaphoreTypeCreateInfo::default()
+        .semaphore_type(if is_timeline {
+            vk::SemaphoreType::TIMELINE
+        } else {
+            vk::SemaphoreType::BINARY
+        })
+        .initial_value(initial_value);
+    let create_info = vk::SemaphoreCreateInfo::default().push_next(&mut type_info);
+
+    let semaphore = unsafe { device.create_semaphore(&create_info, None) }.map_err(|r| {
+        InteropError::VulkanApi {
+            api: "vkCreateSemaphore",
+            code: r.as_raw(),
+        }
+    })?;
+
+    let import_info = vk::ImportSemaphoreWin32HandleInfoKHR::default()
+        .semaphore(semaphore)
+        .handle_type(vk::ExternalSemaphoreHandleTypeFlags::D3D12_FENCE)
+        .handle(win32_handle);
+
+    if let Err(r) = unsafe { ext_sem_win32.import_semaphore_win32_handle(&import_info) } {
+        unsafe { device.destroy_semaphore(semaphore, None) };
+        return Err(InteropError::VulkanApi {
+            api: "vkImportSemaphoreWin32HandleKHR",
+            code: r.as_raw(),
+        });
+    }
+
+    LIVE_VK_IMPORTED_SEMAPHORES.fetch_add(1, Ordering::AcqRel);
+    Ok(VkImportedSemaphore {
+        semaphore,
+        is_timeline,
+        handle_kind: SharedHandleKind::D3d12Fence,
+        destroyed: false,
+    })
+}
+
+/// Destroys a [`VkImportedSemaphore`] created on an external `ash::Device`.
+///
+/// # Safety
+/// No GPU queue wait/signal referencing `sem` may still be in flight.
+pub unsafe fn destroy_imported_semaphore_on_device(
+    device: &ash::Device,
+    sem: &mut VkImportedSemaphore,
+) {
+    if !sem.destroyed {
+        unsafe {
+            device.destroy_semaphore(sem.semaphore, None);
+        }
+        sem.destroyed = true;
+        LIVE_VK_IMPORTED_SEMAPHORES.fetch_sub(1, Ordering::AcqRel);
+    }
+}

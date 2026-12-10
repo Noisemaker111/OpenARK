@@ -2,18 +2,92 @@
 //! dynamic per-frame buffers, and persistent GPU mesh & texture upload/eviction caches.
 
 use std::collections::HashMap;
+use std::ffi::CStr;
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
 
+use ark_swapchain_interop::vk_import::{
+    destroy_imported_image_on_device, destroy_imported_semaphore_on_device,
+    import_d3d12_fence_on_device, import_win32_image_on_device, query_physical_device_luid,
+    VkImportedImage, VkImportedImageMeta, VkImportedSemaphore,
+};
+use ark_swapchain_interop::{AdapterLuid, InteropFormat, SharedHandleKind};
+use ash::vk;
 use bytemuck::Zeroable;
 use wgpu::util::DeviceExt;
 
 use crate::snapshot::{SavedMesh, SavedSkinnedMesh, SavedTexture};
 
-use super::pipelines::LiveBindGroupLayouts;
+use super::pipelines::{build_post_composite_pipeline, LiveBindGroupLayouts};
 use super::{
     build_water_grid, LiveBackend, LiveBoneMatrix, LiveFramePacket, LiveFrameUniform,
     LiveInstance, LiveLight, LiveSkinnedInstance, LiveSkinnedVertex, LiveTextureFormat,
     LiveTextureUpload, LiveVertex,
 };
+
+/// Configuration handed from `asa-client-prof` / `ark-renderer-host` to import a D3D12
+/// Slate overlay, swapchain backbuffers (or shared proxy targets), and shared timeline fence
+/// directly into `LiveBackend`'s LUID-matched Vulkan device.
+#[derive(Clone, Debug)]
+pub struct SwapchainInteropConfig {
+    pub expected_luid: AdapterLuid,
+    pub resize_epoch: u64,
+    pub width: u32,
+    pub height: u32,
+    pub slate_handle: u64,
+    pub slate_format: InteropFormat,
+    pub backbuffer_handles: Vec<u64>,
+    pub backbuffer_format: InteropFormat,
+    pub timeline_fence_handle: u64,
+    pub timeline_initial_value: u64,
+}
+
+pub(super) struct ImportedSwapchainTarget {
+    pub(super) imported: VkImportedImage,
+    pub(super) _wgpu_texture: wgpu::Texture,
+    pub(super) view: wgpu::TextureView,
+}
+
+/// Active epoch's imported D3D12 <-> Vulkan shared Slate overlay, backbuffer targets,
+/// timeline semaphore, and Pass 6 composite pipeline/bind-group.
+pub(super) struct SwapchainInteropTargets {
+    pub(super) resize_epoch: u64,
+    pub(super) target_format: InteropFormat,
+    pub(super) target_wgpu_format: wgpu::TextureFormat,
+    pub(super) slate_imported: VkImportedImage,
+    pub(super) _slate_wgpu: wgpu::Texture,
+    pub(super) _slate_view: wgpu::TextureView,
+    pub(super) backbuffers: Vec<ImportedSwapchainTarget>,
+    pub(super) timeline_sem: VkImportedSemaphore,
+    pub(super) post_composite_pipeline: wgpu::RenderPipeline,
+    pub(super) post_composite_bg: wgpu::BindGroup,
+    pub(super) ts_readback: [wgpu::Buffer; 2],
+    pub(super) ts_mapped: [bool; 2],
+    pub(super) ts_ready: [Arc<AtomicBool>; 2],
+    pub(super) last_gpu_ms: f64,
+}
+
+#[inline]
+pub(super) fn interop_format_to_wgpu(fmt: InteropFormat) -> wgpu::TextureFormat {
+    match fmt {
+        InteropFormat::R8G8B8A8Unorm => wgpu::TextureFormat::Rgba8Unorm,
+        InteropFormat::R8G8B8A8UnormSrgb => wgpu::TextureFormat::Rgba8UnormSrgb,
+        InteropFormat::B8G8R8A8Unorm => wgpu::TextureFormat::Bgra8Unorm,
+        InteropFormat::B8G8R8A8UnormSrgb => wgpu::TextureFormat::Bgra8UnormSrgb,
+        InteropFormat::R10G10B10A2Unorm => wgpu::TextureFormat::Rgb10a2Unorm,
+        InteropFormat::R16G16B16A16Float => wgpu::TextureFormat::Rgba16Float,
+    }
+}
+
+#[inline]
+pub(super) fn interop_format_needs_srgb_encode(fmt: InteropFormat) -> bool {
+    matches!(
+        fmt,
+        InteropFormat::R8G8B8A8Unorm
+            | InteropFormat::B8G8R8A8Unorm
+            | InteropFormat::R10G10B10A2Unorm
+    )
+}
 
 pub(super) const SHADOW_MAP_SIZE: u32 = 2048;
 
@@ -40,6 +114,8 @@ pub(super) struct DeviceAndTargets {
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
     pub(super) adapter: String,
+    pub(super) adapter_luid: AdapterLuid,
+    pub(super) supports_win32_interop: bool,
     pub(super) supports_bc: bool,
     pub(super) linear_sampler: wgpu::Sampler,
     pub(super) clamp_sampler: wgpu::Sampler,
@@ -83,34 +159,114 @@ pub(super) struct DynamicFrameBuffers {
     pub(super) post_bg: wgpu::BindGroup,
 }
 
-pub(super) fn create_device_and_targets(width: u32, height: u32) -> Result<DeviceAndTargets, String> {
+pub(super) fn create_device_and_targets(
+    width: u32,
+    height: u32,
+    expected_luid: Option<AdapterLuid>,
+) -> Result<DeviceAndTargets, String> {
     let mut descriptor = wgpu::InstanceDescriptor::new_without_display_handle();
     descriptor.backends = wgpu::Backends::VULKAN;
     let instance = wgpu::Instance::new(descriptor);
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        ..Default::default()
-    }))
-    .map_err(|e| e.to_string())?;
-    let info = adapter.get_info();
-    if info.device_type != wgpu::DeviceType::DiscreteGpu {
-        return Err(format!(
-            "live Vulkan requires a discrete adapter, selected {}",
-            info.name
-        ));
+
+    let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+    let mut chosen: Option<(wgpu::Adapter, AdapterLuid, bool)> = None;
+
+    for cand in adapters {
+        let info = cand.get_info();
+        if info.device_type != wgpu::DeviceType::DiscreteGpu {
+            continue;
+        }
+        let (cand_luid, has_win32_ext) = unsafe {
+            cand.as_hal::<wgpu::hal::api::Vulkan>()
+                .map(|hal_ad| {
+                    let raw_inst = hal_ad.shared_instance().raw_instance();
+                    let pd = hal_ad.raw_physical_device();
+                    let luid = query_physical_device_luid(raw_inst, pd).unwrap_or(AdapterLuid::ZERO);
+                    let exts = raw_inst
+                        .enumerate_device_extension_properties(pd)
+                        .unwrap_or_default();
+                    let has_ext = |needle: &CStr| {
+                        exts.iter()
+                            .any(|e| CStr::from_ptr(e.extension_name.as_ptr()) == needle)
+                    };
+                    let ok = has_ext(ash::khr::external_memory_win32::NAME)
+                        && has_ext(ash::khr::external_semaphore_win32::NAME);
+                    (luid, ok)
+                })
+                .unwrap_or((AdapterLuid::ZERO, false))
+        };
+        if let Some(req) = expected_luid {
+            if !req.matches_strict(cand_luid) {
+                continue;
+            }
+            if !has_win32_ext {
+                return Err(format!(
+                    "Vulkan adapter {} matches {} but lacks VK_KHR_external_{{memory,semaphore}}_win32",
+                    info.name, req
+                ));
+            }
+            chosen = Some((cand, cand_luid, true));
+            break;
+        }
+        chosen = Some((cand, cand_luid, has_win32_ext));
+        break;
     }
+
+    let (adapter, adapter_luid, supports_win32_interop) = match chosen {
+        Some(c) => c,
+        None => {
+            if let Some(req) = expected_luid {
+                return Err(format!(
+                    "no discrete Vulkan adapter matches D3D12 adapter {req}"
+                ));
+            }
+            return Err("live Vulkan requires a discrete adapter".into());
+        }
+    };
+    let info = adapter.get_info();
     let adapter_features = adapter.features();
     let supports_bc = adapter_features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
     let mut required_features = wgpu::Features::TIMESTAMP_QUERY;
     if supports_bc {
         required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
     }
-    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        label: Some("ASA live Vulkan 2C"),
+    let device_desc = wgpu::DeviceDescriptor {
+        label: Some("ASA live Vulkan 2E"),
         required_features,
         ..Default::default()
-    }))
-    .map_err(|e| e.to_string())?;
+    };
+
+    // Always enable Win32 external memory + semaphore extensions when the discrete Vulkan GPU
+    // supports them so Phase 2E cutover can import D3D12 Slate/backbuffer/fence handles on the
+    // exact same wgpu::Device without recreating caches!
+    let (device, queue) = if supports_win32_interop {
+        let open = unsafe {
+            let hal_ad = adapter
+                .as_hal::<wgpu::hal::api::Vulkan>()
+                .ok_or_else(|| "Vulkan HAL adapter unavailable".to_owned())?;
+            hal_ad
+                .open_with_callback(
+                    required_features,
+                    &device_desc.required_limits,
+                    &device_desc.memory_hints,
+                    Some(Box::new(|args| {
+                        let ext_mem = ash::khr::external_memory_win32::NAME;
+                        let ext_sem = ash::khr::external_semaphore_win32::NAME;
+                        if !args.extensions.contains(&ext_mem) {
+                            args.extensions.push(ext_mem);
+                        }
+                        if !args.extensions.contains(&ext_sem) {
+                            args.extensions.push(ext_sem);
+                        }
+                    })),
+                )
+                .map_err(|e| format!("Vulkan HAL open_with_callback failed: {e}"))?
+        };
+        unsafe { adapter.create_device_from_hal(open, &device_desc) }
+            .map_err(|e| format!("create_device_from_hal failed: {e}"))?
+    } else {
+        pollster::block_on(adapter.request_device(&device_desc)).map_err(|e| e.to_string())?
+    };
 
     let extent = wgpu::Extent3d {
         width,
@@ -232,6 +388,8 @@ pub(super) fn create_device_and_targets(width: u32, height: u32) -> Result<Devic
         device,
         queue,
         adapter: info.name,
+        adapter_luid,
+        supports_win32_interop,
         supports_bc,
         linear_sampler,
         clamp_sampler,
@@ -824,5 +982,456 @@ impl LiveBackend {
             },
         );
         true
+    }
+
+    /// Returns the Vulkan physical device's canonical 64-bit Windows `AdapterLuid`.
+    #[inline]
+    pub fn adapter_luid(&self) -> AdapterLuid {
+        self.adapter_luid
+    }
+
+    /// Returns `true` when Win32 external memory + semaphore extensions are enabled on this device.
+    #[inline]
+    pub fn supports_win32_interop(&self) -> bool {
+        self.supports_win32_interop
+    }
+
+    /// Returns the active swapchain interop resize epoch (`0` when interop is not configured).
+    #[inline]
+    pub fn interop_resize_epoch(&self) -> u64 {
+        self.swapchain_interop
+            .as_ref()
+            .map(|s| s.resize_epoch)
+            .unwrap_or(0)
+    }
+
+    /// Rebuilds resolution-dependent HDR/depth/post render targets without evicting any cached
+    /// GPU meshes or textures (used during `IDXGISwapChain3::ResizeBuffers` cutover transitions).
+    pub fn resize_render_targets(&mut self, width: u32, height: u32) {
+        if width == 0 || height == 0 || (self.extent.width == width && self.extent.height == height)
+        {
+            return;
+        }
+        let extent = wgpu::Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        };
+        let make_tex = |label, format, usage| {
+            self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: extent,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let hdr_color = make_tex(
+            "live HDR color",
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let hdr_view = hdr_color.create_view(&Default::default());
+        let target = make_tex(
+            "live sRGB target",
+            wgpu::TextureFormat::Rgba8UnormSrgb,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let depth_tex = make_tex(
+            "live reversed Z",
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        );
+        let depth_view = depth_tex.create_view(&Default::default());
+        let depth_copy_tex = make_tex(
+            "live depth copy for water",
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+        );
+        let depth_copy_view = depth_copy_tex.create_view(&Default::default());
+        let pitch = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("live color and timestamps"),
+            size: u64::from(pitch) * u64::from(height) + 16,
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.water_depth_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("water depth bg"),
+            layout: &self.water_depth_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&depth_copy_view),
+            }],
+        });
+        self.post_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("live post bg"),
+            layout: &self.post_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&hdr_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.clamp_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: self.frame_uniform.as_entire_binding(),
+                },
+            ],
+        });
+        self._hdr_color = hdr_color;
+        self.hdr_view = hdr_view;
+        self.depth_tex = depth_tex;
+        self.depth_view = depth_view;
+        self.depth_copy_tex = depth_copy_tex;
+        self.target = target;
+        self.readback = readback;
+        self.extent = extent;
+        self.pitch = pitch;
+    }
+
+    /// Imports a D3D12 shared Slate overlay texture, shared backbuffer target(s), and shared
+    /// `ID3D12Fence` timeline semaphore directly onto this `LiveBackend`'s Vulkan device.
+    ///
+    /// Fails closed on LUID mismatch, missing extensions, invalid handles, or import errors.
+    /// Tears down any previous epoch's imported Vulkan objects cleanly (`0` leaks).
+    pub fn configure_swapchain_interop(
+        &mut self,
+        cfg: &SwapchainInteropConfig,
+    ) -> Result<(), String> {
+        self.teardown_swapchain_interop();
+
+        if !self.supports_win32_interop {
+            return Err("Vulkan device lacks VK_KHR_external_{memory,semaphore}_win32".into());
+        }
+        if !cfg.expected_luid.matches_strict(self.adapter_luid) {
+            return Err(format!(
+                "adapter LUID mismatch: D3D12 {} vs Vulkan {}",
+                cfg.expected_luid, self.adapter_luid
+            ));
+        }
+        if cfg.width == 0 || cfg.height == 0 || cfg.backbuffer_handles.is_empty() {
+            return Err("invalid swapchain interop dimensions or empty backbuffers".into());
+        }
+
+        self.resize_render_targets(cfg.width, cfg.height);
+
+        let target_wgpu_format = interop_format_to_wgpu(cfg.backbuffer_format);
+        let slate_wgpu_format = interop_format_to_wgpu(cfg.slate_format);
+
+        let hal_wrap_tex = |raw_image: vk::Image,
+                            label: &'static str,
+                            wgpu_fmt: wgpu::TextureFormat,
+                            hal_usage: wgpu::TextureUses,
+                            wgpu_usage: wgpu::TextureUsages,
+                            initial_state: wgpu::TextureUses|
+         -> Result<wgpu::Texture, String> {
+            let size = wgpu::Extent3d {
+                width: cfg.width,
+                height: cfg.height,
+                depth_or_array_layers: 1,
+            };
+            let hal_desc = wgpu::hal::TextureDescriptor {
+                label: Some(label),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu_fmt,
+                usage: hal_usage,
+                memory_flags: wgpu::hal::MemoryFlags::empty(),
+                view_formats: Vec::new(),
+            };
+            let hal_tex = unsafe {
+                let hal_dev = self
+                    .device
+                    .as_hal::<wgpu::hal::api::Vulkan>()
+                    .ok_or_else(|| "Vulkan HAL device unavailable".to_owned())?;
+                // Drop callback is a no-op because `SwapchainInteropTargets` owns & destroys
+                // the `VkImportedImage` explicitly AFTER `vkDeviceWaitIdle` in `teardown_swapchain_interop`.
+                hal_dev.texture_from_raw(
+                    raw_image,
+                    &hal_desc,
+                    Some(Box::new(|| {})),
+                    wgpu::hal::vulkan::TextureMemory::External,
+                )
+            };
+            let wgpu_desc = wgpu::TextureDescriptor {
+                label: Some(label),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu_fmt,
+                usage: wgpu_usage,
+                view_formats: &[],
+            };
+            Ok(unsafe {
+                self.device
+                    .create_texture_from_hal::<wgpu::hal::api::Vulkan>(
+                        hal_tex,
+                        &wgpu_desc,
+                        initial_state,
+                    )
+            })
+        };
+
+        let (mut slate_imported, raw_bbs, mut timeline_sem) = unsafe {
+            let hal_dev = self
+                .device
+                .as_hal::<wgpu::hal::api::Vulkan>()
+                .ok_or_else(|| "Vulkan HAL device unavailable".to_owned())?;
+            let raw_inst = hal_dev.shared_instance().raw_instance();
+            let raw_pd = hal_dev.raw_physical_device();
+            let raw_dev = hal_dev.raw_device();
+
+            let slate_meta = VkImportedImageMeta {
+                width: cfg.width,
+                height: cfg.height,
+                format: cfg.slate_format,
+                handle_kind: SharedHandleKind::D3d12Resource,
+                resize_epoch: cfg.resize_epoch,
+                slot_index: 0,
+            };
+            let slate_img = import_win32_image_on_device(
+                raw_inst,
+                raw_pd,
+                raw_dev,
+                cfg.slate_handle as vk::HANDLE,
+                slate_meta,
+            )
+            .map_err(|e| format!("import Slate shared handle failed: {e}"))?;
+
+            let mut bbs = Vec::with_capacity(cfg.backbuffer_handles.len());
+            for (slot, &h) in cfg.backbuffer_handles.iter().enumerate() {
+                let bb_meta = VkImportedImageMeta {
+                    width: cfg.width,
+                    height: cfg.height,
+                    format: cfg.backbuffer_format,
+                    handle_kind: SharedHandleKind::D3d12Resource,
+                    resize_epoch: cfg.resize_epoch,
+                    slot_index: slot as u32,
+                };
+                match import_win32_image_on_device(
+                    raw_inst,
+                    raw_pd,
+                    raw_dev,
+                    h as vk::HANDLE,
+                    bb_meta,
+                ) {
+                    Ok(img) => bbs.push(img),
+                    Err(e) => {
+                        let mut s = slate_img;
+                        destroy_imported_image_on_device(raw_dev, &mut s);
+                        for mut b in bbs {
+                            destroy_imported_image_on_device(raw_dev, &mut b);
+                        }
+                        return Err(format!("import backbuffer[{slot}] shared handle failed: {e}"));
+                    }
+                }
+            }
+
+            let sem = match import_d3d12_fence_on_device(
+                raw_inst,
+                raw_dev,
+                cfg.timeline_fence_handle as vk::HANDLE,
+                true,
+                cfg.timeline_initial_value,
+            ) {
+                Ok(sem) => sem,
+                Err(e) => {
+                    let mut s = slate_img;
+                    destroy_imported_image_on_device(raw_dev, &mut s);
+                    for mut b in bbs {
+                        destroy_imported_image_on_device(raw_dev, &mut b);
+                    }
+                    return Err(format!("import D3D12 timeline fence failed: {e}"));
+                }
+            };
+            (slate_img, bbs, sem)
+        };
+
+        let wrap_res: Result<
+            (
+                wgpu::Texture,
+                wgpu::TextureView,
+                Vec<(wgpu::Texture, wgpu::TextureView)>,
+                wgpu::RenderPipeline,
+                wgpu::BindGroup,
+                [wgpu::Buffer; 2],
+            ),
+            String,
+        > = (|| {
+            let slate_wgpu = hal_wrap_tex(
+                slate_imported.image,
+                "interop D3D12 Slate overlay",
+                slate_wgpu_format,
+                wgpu::TextureUses::RESOURCE | wgpu::TextureUses::COPY_SRC,
+                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
+                wgpu::TextureUses::RESOURCE,
+            )?;
+            let slate_view = slate_wgpu.create_view(&Default::default());
+
+            let mut bb_views = Vec::with_capacity(raw_bbs.len());
+            for bb_img in &raw_bbs {
+                let bb_wgpu = hal_wrap_tex(
+                    bb_img.image,
+                    "interop D3D12 swapchain target",
+                    target_wgpu_format,
+                    wgpu::TextureUses::COLOR_TARGET
+                        | wgpu::TextureUses::COPY_SRC
+                        | wgpu::TextureUses::COPY_DST,
+                    wgpu::TextureUsages::RENDER_ATTACHMENT
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST,
+                    wgpu::TextureUses::UNINITIALIZED,
+                )?;
+                let view = bb_wgpu.create_view(&Default::default());
+                bb_views.push((bb_wgpu, view));
+            }
+
+            let post_composite_pipeline = build_post_composite_pipeline(
+                &self.device,
+                &self.pipeline_layouts.post_composite,
+                &self.wgsl_source,
+                target_wgpu_format,
+            )?;
+            let post_composite_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("live post+slate composite bg"),
+                layout: &self.post_composite_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&self.hdr_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.clamp_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.frame_uniform.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 3,
+                        resource: wgpu::BindingResource::TextureView(&slate_view),
+                    },
+                ],
+            });
+            let make_ts_buf = || {
+                self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("interop gpu timestamp readback"),
+                    size: 16,
+                    usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                })
+            };
+            Ok((
+                slate_wgpu,
+                slate_view,
+                bb_views,
+                post_composite_pipeline,
+                post_composite_bg,
+                [make_ts_buf(), make_ts_buf()],
+            ))
+        })();
+
+        match wrap_res {
+            Ok((
+                slate_wgpu,
+                slate_view,
+                bb_views,
+                post_composite_pipeline,
+                post_composite_bg,
+                ts_readback,
+            )) => {
+                let backbuffers = raw_bbs
+                    .into_iter()
+                    .zip(bb_views)
+                    .map(|(imported, (wgpu_texture, view))| ImportedSwapchainTarget {
+                        imported,
+                        _wgpu_texture: wgpu_texture,
+                        view,
+                    })
+                    .collect();
+                self.swapchain_interop = Some(SwapchainInteropTargets {
+                    resize_epoch: cfg.resize_epoch,
+                    target_format: cfg.backbuffer_format,
+                    target_wgpu_format,
+                    slate_imported,
+                    _slate_wgpu: slate_wgpu,
+                    _slate_view: slate_view,
+                    backbuffers,
+                    timeline_sem,
+                    post_composite_pipeline,
+                    post_composite_bg,
+                    ts_readback,
+                    ts_mapped: [false, false],
+                    ts_ready: [
+                        Arc::new(AtomicBool::new(false)),
+                        Arc::new(AtomicBool::new(false)),
+                    ],
+                    last_gpu_ms: 0.0,
+                });
+                Ok(())
+            }
+            Err(e) => {
+                // Clean up raw Vulkan handles if wrapping failed partway.
+                unsafe {
+                    if let Some(hal_dev) = self.device.as_hal::<wgpu::hal::api::Vulkan>() {
+                        let raw_dev = hal_dev.raw_device();
+                        let _ = raw_dev.device_wait_idle();
+                        destroy_imported_image_on_device(raw_dev, &mut slate_imported);
+                        for mut b in raw_bbs {
+                            destroy_imported_image_on_device(raw_dev, &mut b);
+                        }
+                        destroy_imported_semaphore_on_device(raw_dev, &mut timeline_sem);
+                    }
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Drains the Vulkan device and destroys every imported Win32 image/semaphore cleanly (`0` leaks).
+    pub fn teardown_swapchain_interop(&mut self) {
+        let Some(mut interop) = self.swapchain_interop.take() else {
+            return;
+        };
+        let _ = self.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+        // Extract raw Vulkan handles, drop all wgpu wrappers first, then wait idle & free Vk objects.
+        let mut slate_imported = interop.slate_imported;
+        let mut timeline_sem = interop.timeline_sem;
+        let mut bb_imgs: Vec<VkImportedImage> = interop
+            .backbuffers
+            .drain(..)
+            .map(|b| b.imported)
+            .collect();
+        drop(interop.post_composite_bg);
+        drop(interop.post_composite_pipeline);
+        drop(interop._slate_view);
+        drop(interop._slate_wgpu);
+        drop(interop.ts_readback);
+
+        unsafe {
+            if let Some(hal_dev) = self.device.as_hal::<wgpu::hal::api::Vulkan>() {
+                let raw_dev = hal_dev.raw_device();
+                let _ = raw_dev.device_wait_idle();
+                destroy_imported_image_on_device(raw_dev, &mut slate_imported);
+                for img in &mut bb_imgs {
+                    destroy_imported_image_on_device(raw_dev, img);
+                }
+                destroy_imported_semaphore_on_device(raw_dev, &mut timeline_sem);
+            }
+        }
     }
 }

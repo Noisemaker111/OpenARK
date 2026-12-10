@@ -15,6 +15,8 @@ pub mod mem_fixes;
 pub mod metrics;
 pub mod opt_registry;
 #[cfg(windows)]
+mod cutover;
+#[cfg(windows)]
 mod renderer;
 pub mod runtime;
 pub mod sampler;

@@ -26,6 +26,7 @@ use ark_ue_bridge::{
 use ark_vk_renderer::live::{
     build_sun_ortho_zup, mat4_inverse, LiveBackend, LiveBoneMatrix, LiveFramePacket, LiveInstance,
     LiveLandscapeDraw, LiveLight, LiveMeshDraw, LiveSkinnedDraw, LiveSkinnedInstance,
+    SwapchainInteropConfig,
 };
 use ark_vk_renderer::math::{mat4_mul, Mat4};
 
@@ -150,6 +151,10 @@ pub struct LiveState {
     pub water_level_z: f64,
     pub has_water_level: bool,
     pub camera: Option<CameraSnapshot>,
+    pub last_camera: Option<CameraSnapshot>,
+    pub slate_blend_mode: u32,
+    pub scene_dirty: bool,
+    pub cached_ism_input_instances: u32,
     pub statics: Vec<StaticMeshInstancePod>,
     pub ism: Vec<InstancedStaticMeshBatchPod>,
     pub lights: Vec<LightPod>,
@@ -205,6 +210,10 @@ impl LiveState {
             water_level_z: 0.0,
             has_water_level: false,
             camera: None,
+            last_camera: None,
+            slate_blend_mode: 2,
+            scene_dirty: true,
+            cached_ism_input_instances: 0,
             statics: Vec::new(),
             ism: Vec::new(),
             lights: Vec::new(),
@@ -256,6 +265,8 @@ impl LiveState {
         self.ism_batch_map.clear();
         self.ism_index = IsmSceneIndex::default();
         self.static_index = StaticSceneIndex::default();
+        self.scene_dirty = true;
+        self.cached_ism_input_instances = 0;
         self.landscape_tiles.clear();
         self.static_override_mat0.clear();
         self.skel_override_mat0.clear();
@@ -789,8 +800,437 @@ impl LiveState {
         Ok(())
     }
 
+    /// Configures Phase 2E direct D3D12 <-> Vulkan swapchain & Slate HUD interop on the exact
+    /// LUID-matched Vulkan GPU, preserving all cached meshes & textures across resizes!
+    pub fn configure_interop(
+        &mut self,
+        cfg: SwapchainInteropConfig,
+        slate_blend_mode: u32,
+    ) -> Result<(), String> {
+        let need_new_backend = match self.backend.as_ref() {
+            None => true,
+            Some(b) => !cfg.expected_luid.matches_strict(b.adapter_luid()) || !b.supports_win32_interop(),
+        };
+        if need_new_backend {
+            if let Some(mut old) = self.backend.take() {
+                old.teardown_swapchain_interop();
+            }
+            let mut backend = LiveBackend::new_for_luid(cfg.width, cfg.height, cfg.expected_luid)?;
+            if std::env::var_os("ASA_RENDERER_DUMP_SCENE").is_some() {
+                backend.enable_snapshot_capture();
+            }
+            eprintln!(
+                "ark_renderer_host live Vulkan 2E interop adapter {} ({})",
+                backend.adapter,
+                backend.adapter_luid()
+            );
+            self.backend = Some(backend);
+        }
+        let backend = self.backend.as_mut().unwrap();
+        backend.configure_swapchain_interop(&cfg)?;
+        self.width = cfg.width;
+        self.height = cfg.height;
+        self.slate_blend_mode = slate_blend_mode;
+        self.telemetry.viewport_width = cfg.width;
+        self.telemetry.viewport_height = cfg.height;
+        Ok(())
+    }
+
+    /// Drains Vulkan and tears down all imported swapchain/Slate Win32 handles (`0` leaks).
+    pub fn teardown_interop(&mut self) {
+        if let Some(backend) = self.backend.as_mut() {
+            backend.teardown_swapchain_interop();
+        }
+    }
+
+    /// Queries the Vulkan physical device's canonical 64-bit Windows `AdapterLuid`.
+    pub fn query_vk_luid(&mut self) -> Result<u64, String> {
+        if self.backend.is_none() {
+            let mut backend = LiveBackend::new(self.width.max(16), self.height.max(16))?;
+            if std::env::var_os("ASA_RENDERER_DUMP_SCENE").is_some() {
+                backend.enable_snapshot_capture();
+            }
+            self.backend = Some(backend);
+        }
+        Ok(self.backend.as_ref().unwrap().adapter_luid().to_u64())
+    }
+
+    /// Phase 2E direct swapchain cutover render: runs the exact same `<1.5 ms` AVX2+Rayon cull &
+    /// persistent mesh/VT cache sync, then submits Passes 1–4 + Pass 6 (ACES + native Slate HUD)
+    /// directly into `backbuffer_index` with ZERO CPU staging readback!
+    pub fn render_interop(
+        &mut self,
+        backbuffer_index: u32,
+        wait_fence_value: u64,
+        signal_fence_value: u64,
+    ) -> Result<(), String> {
+        let camera = self
+            .camera
+            .take()
+            .or(self.last_camera)
+            .ok_or("no live snapshot submitted yet")?;
+        if self.backend.is_none() {
+            return Err("interop backend not configured".into());
+        }
+        self.telemetry.avx2_fma_active = u32::from(has_avx2_fma());
+
+        let project = view_projection(camera);
+        let inv_project = mat4_inverse(&project).ok_or("singular view-projection matrix")?;
+        let frustum = frustum_from_col_major(&project);
+        let mem = RawProcessMemory;
+        let exe_base = self.exe_base;
+
+        let upload_prep_start = Instant::now();
+        let ism_input_instances = if self.scene_dirty {
+            let statics_topo_dirty = self.static_index.source_keys.len() != self.statics.len()
+                || self
+                    .statics
+                    .iter()
+                    .zip(&self.static_index.source_keys)
+                    .any(|(pod, key)| {
+                        let vis_flags = (pod.visible & 1) | ((pod.hidden_in_game & 1) << 1);
+                        key.component_ptr != pod.component_ptr
+                            || key.static_mesh_ptr != pod.static_mesh_ptr
+                            || key.vis_flags != vis_flags
+                    });
+            if statics_topo_dirty {
+                for i in 0..self.statics.len() {
+                    let pod = self.statics[i];
+                    if pod.visible == 0 || pod.hidden_in_game != 0 {
+                        continue;
+                    }
+                    self.ensure_static_mesh(&mem, exe_base, pod.static_mesh_ptr);
+                }
+            }
+            let ism_topo_dirty = self.ism_index.source_keys.len() != self.ism.len()
+                || self
+                    .ism
+                    .iter()
+                    .zip(&self.ism_index.source_keys)
+                    .any(|(batch, key)| {
+                        let vis_flags = (batch.visible & 1) | ((batch.hidden_in_game & 1) << 1);
+                        key.component_ptr != batch.component_ptr
+                            || key.static_mesh_ptr != batch.static_mesh_ptr
+                            || key.instance_data_ptr != batch.instance_data_ptr
+                            || key.instance_count != batch.instance_count
+                            || key.vis_flags != vis_flags
+                    });
+            if ism_topo_dirty {
+                for i in 0..self.ism.len() {
+                    let batch = self.ism[i];
+                    if batch.visible == 0 || batch.hidden_in_game != 0 {
+                        continue;
+                    }
+                    self.ensure_static_mesh(&mem, exe_base, batch.static_mesh_ptr);
+                }
+            }
+            for i in 0..self.skeletal.len() {
+                let pod = self.skeletal[i];
+                if pod.visible == 0 || pod.hidden_in_game != 0 {
+                    continue;
+                }
+                self.ensure_skeletal_mesh(&mem, exe_base, pod.skinned_asset_ptr);
+            }
+            if self.landscape_tiles.len() != self.landscapes.len() {
+                for i in 0..self.landscapes.len() {
+                    let tile = self.landscapes[i];
+                    if tile.heightmap_texture_ptr != 0 {
+                        self.ensure_landscape_tile(&mem, exe_base, &tile);
+                    }
+                }
+            }
+            let ism_count = self.sync_ism_index(&mem, exe_base);
+            self.sync_static_index(&mem, exe_base);
+            self.cached_ism_input_instances = ism_count;
+            self.scene_dirty = false;
+            ism_count
+        } else {
+            self.cached_ism_input_instances
+        };
+        let cache_upload_ms = upload_prep_start.elapsed().as_secs_f64() * 1000.0;
+
+        let cull_start = Instant::now();
+        let (sun_dir, sun_color, sun_intensity, local_lights) =
+            extract_sun_and_lights(&self.lights, camera.origin);
+        let sun_vp = build_sun_ortho_zup(sun_dir, SHADOW_HALF_EXTENT_CM, 22_000.0);
+        let sun_frustum = frustum_from_col_major(&sun_vp);
+
+        self.bucket_pool.reset_frame();
+
+        let water_plane_z: Option<f64> = if self.has_water_level {
+            Some(self.water_level_z)
+        } else {
+            self.static_index.water_plane_z
+        };
+        let cull_underwater_rel_z: Option<f32> = water_plane_z
+            .filter(|&wz| camera.origin[2] > wz + 20.0)
+            .map(|wz| (wz - camera.origin[2]) as f32 - 220.0);
+
+        let mut total_input_instances: u32 =
+            ism_input_instances.saturating_add(self.static_index.visible_input_count);
+        let num_shards = self.ism_index.shard_ranges.len();
+        let num_buckets = self.bucket_pool.keys.len();
+
+        let static_index = &self.static_index;
+        let cull_masks = &mut self.cull_masks;
+        let sun_cull_masks = &mut self.sun_cull_masks;
+        let bucket_pool = &mut self.bucket_pool;
+        let ism_index = &self.ism_index;
+        let ism_shards = &mut self.ism_shards[..num_shards];
+
+        let ((static_drawn, _, _), (ism_drawn, _, _)) = rayon::join(
+            || {
+                cull_static_scene(
+                    static_index,
+                    camera,
+                    &frustum,
+                    &sun_frustum,
+                    cull_underwater_rel_z,
+                    cull_masks,
+                    sun_cull_masks,
+                    bucket_pool,
+                )
+            },
+            || {
+                cull_ism_scene(
+                    ism_index,
+                    ism_shards,
+                    num_buckets,
+                    camera,
+                    &frustum,
+                    &sun_frustum,
+                    cull_underwater_rel_z,
+                )
+            },
+        );
+
+        let mut skinned_instances = std::mem::take(&mut self.skinned_instances_buf);
+        skinned_instances.clear();
+        let mut skinned_draws = std::mem::take(&mut self.skinned_draws_buf);
+        skinned_draws.clear();
+        let mut bone_matrices = std::mem::take(&mut self.bone_matrices_buf);
+        bone_matrices.clear();
+        let mut near_skel_diags: Vec<String> = Vec::new();
+        let (skel_input_count, skeletal_drawn, _) = self.evaluate_skeletal_draws(
+            &mem,
+            exe_base,
+            camera,
+            &frustum,
+            &sun_frustum,
+            &mut skinned_instances,
+            &mut skinned_draws,
+            &mut bone_matrices,
+            &mut near_skel_diags,
+        );
+        total_input_instances = total_input_instances.saturating_add(skel_input_count);
+
+        let mut instances = std::mem::take(&mut self.instances_buf);
+        instances.clear();
+        let mut draws = std::mem::take(&mut self.draws_buf);
+        draws.clear();
+        let mut landscape_draws = std::mem::take(&mut self.landscape_draws_buf);
+        landscape_draws.clear();
+
+        let static_insts: usize = self
+            .bucket_pool
+            .touched
+            .iter()
+            .map(|&b| self.bucket_pool.vecs[b as usize].len())
+            .sum();
+        let ism_shard_insts: usize = self.ism_shards[..num_shards]
+            .iter()
+            .flat_map(|sh| sh.touched.iter().map(|&b| sh.bucket_vecs[b as usize].len()))
+            .sum();
+        instances.reserve(static_insts + ism_shard_insts);
+
+        let mut emit_bucket = |bidx: u32, bucket_instances: &[LiveInstance]| {
+            if bucket_instances.is_empty() {
+                return;
+            }
+            let key = self.bucket_pool.keys[bidx as usize];
+            let start = instances.len() as u32;
+            let count = bucket_instances.len() as u32;
+            instances.extend_from_slice(bucket_instances);
+            draws.push(LiveMeshDraw {
+                mesh_key: key.mesh_key,
+                texture_key: key.texture_key,
+                indices: key.section_first_index
+                    ..(key.section_first_index + key.section_index_count),
+                instances: start..(start + count),
+                alpha_masked: key.alpha_masked,
+                two_sided: key.two_sided,
+                cast_shadow: key.cast_shadow,
+                near_shadow: key.near_shadow,
+                shadow_only: key.shadow_only,
+            });
+        };
+
+        for &bidx in &self.bucket_pool.touched {
+            emit_bucket(bidx, &self.bucket_pool.vecs[bidx as usize]);
+        }
+        for sh in &self.ism_shards[..num_shards] {
+            for &bidx in &sh.touched {
+                emit_bucket(bidx, &sh.bucket_vecs[bidx as usize]);
+            }
+        }
+
+        let mut landscape_min_z = f64::INFINITY;
+        for tile in &self.landscapes {
+            let Some(Some(cached)) = self.landscape_tiles.get(&tile.component_ptr) else {
+                continue;
+            };
+            let mut tr = tile.transform;
+            if cached.is_chaos_heightfield {
+                tr.scale_xyz = [1.0, 1.0, 1.0];
+            }
+            let rows = transform_rows(tr, camera.origin);
+            let (wc, we, _) = world_aabb(rows, cached.local_center, cached.local_extent);
+            if !frustum.intersects_aabb_ce(wc[0], wc[1], wc[2], we[0], we[1], we[2]) {
+                continue;
+            }
+            landscape_min_z = landscape_min_z.min(camera.origin[2] + f64::from(wc[2] - we[2]));
+            let start = instances.len() as u32;
+            instances.push(LiveInstance {
+                rows,
+                tint: [1.0, 1.0, 1.0, 0.0],
+                material_params: [0.85, 0.0, 0.0, 0.0],
+            });
+            let dist_sq = wc[0] * wc[0] + wc[1] * wc[1] + wc[2] * wc[2];
+            let mesh_key = if cached.has_far_mesh && dist_sq >= FAR_LANDSCAPE_DIST_SQ {
+                tile.component_ptr | LANDSCAPE_KEY_BIT | FAR_LOD_KEY_BIT
+            } else {
+                tile.component_ptr | LANDSCAPE_KEY_BIT
+            };
+            landscape_draws.push(LiveLandscapeDraw {
+                mesh_key,
+                instances: start..(start + 1),
+            });
+        }
+        let cull_us = cull_start.elapsed().as_secs_f64() * 1e6;
+
+        let (water_enabled, water_world_z) = if let Some(wz) = water_plane_z {
+            (true, wz)
+        } else if !landscape_draws.is_empty() && landscape_min_z < camera.origin[2] - 120.0 {
+            let est_z = (landscape_min_z + 250.0).min(camera.origin[2] - 150.0);
+            (true, est_z)
+        } else {
+            (false, 0.0)
+        };
+        let water_level_rel_z = (water_world_z - camera.origin[2]) as f32;
+
+        let total_drawn = static_drawn + ism_drawn + skeletal_drawn + landscape_draws.len() as u32;
+        self.telemetry.visible_static_instances = static_drawn;
+        self.telemetry.bvh_visible_actors = ism_drawn;
+        self.telemetry.visible_skeletal_instances = skeletal_drawn;
+        self.telemetry.skinned_skeletal_draws = skinned_draws.len() as u32;
+        self.telemetry.evaluated_bones = bone_matrices.len() as u32;
+        self.telemetry.indirect_draws =
+            (draws.len() + skinned_draws.len() + landscape_draws.len()) as u32;
+        self.telemetry.avx2_cull_and_bvh_us = cull_us;
+        self.telemetry.landscape_components = self.landscapes.len() as u32;
+        self.telemetry.drawn_landscape_components = landscape_draws.len() as u32;
+        self.telemetry.total_input_instances = total_input_instances;
+        self.telemetry.total_drawn_instances = total_drawn;
+
+        if draws.is_empty() && skinned_draws.is_empty() && landscape_draws.is_empty() {
+            self.instances_buf = instances;
+            self.draws_buf = draws;
+            self.skinned_instances_buf = skinned_instances;
+            self.skinned_draws_buf = skinned_draws;
+            self.bone_matrices_buf = bone_matrices;
+            self.landscape_draws_buf = landscape_draws;
+            return Err("no CPU-resident UE triangles intersect the view".into());
+        }
+
+        let safe_time = if self.time_seconds.is_finite()
+            && self.time_seconds >= 0.0
+            && self.time_seconds < 1.0e7
+        {
+            (self.time_seconds % 3600.0) as f32
+        } else {
+            self.start_instant.elapsed().as_secs_f32() % 3600.0
+        };
+
+        let packet = LiveFramePacket {
+            view_projection: project,
+            inv_view_projection: inv_project,
+            camera_world_z: camera.origin[2] as f32,
+            water_level_rel_z,
+            water_enabled,
+            time_seconds: safe_time,
+            sun_direction: sun_dir,
+            sun_color,
+            sun_intensity,
+            instances,
+            skinned_instances,
+            bone_matrices,
+            lights: local_lights,
+            draws,
+            skinned_draws,
+            landscape_draws,
+        };
+
+        self.telemetry.gpu_enabled = 1;
+        self.telemetry.gpu_discrete = 1;
+        let blend_mode = self.slate_blend_mode;
+        let backend = self.backend.as_mut().unwrap();
+        let render_result = backend.render_to_interop_swapchain(
+            &packet,
+            backbuffer_index,
+            wait_fence_value,
+            signal_fence_value,
+            blend_mode,
+        );
+
+        self.instances_buf = packet.instances;
+        self.draws_buf = packet.draws;
+        self.skinned_instances_buf = packet.skinned_instances;
+        self.skinned_draws_buf = packet.skinned_draws;
+        self.bone_matrices_buf = packet.bone_matrices;
+        self.landscape_draws_buf = packet.landscape_draws;
+
+        let res = render_result?;
+        self.telemetry.cached_meshes = backend.cached_mesh_count() as u32;
+        self.telemetry.cached_textures = backend.cached_texture_count() as u32;
+        self.telemetry.vt_textures_decoded = self.vt_textures_decoded;
+        self.telemetry.upload_ms = cache_upload_ms + res.upload_ms;
+        self.telemetry.gpu_render_ms = res.gpu_ms;
+        self.telemetry.total_frame_ms = res.submit_ms;
+
+        if !self.logged_profile {
+            self.logged_profile = true;
+            eprintln!(
+                "ark_renderer_host 2E cutover[cold]: gpu={:.3}ms upload={:.3}ms cull={:.3}ms submit={:.3}ms drawn={}/{} meshes={} tex={} vt={}",
+                res.gpu_ms,
+                self.telemetry.upload_ms,
+                cull_us / 1000.0,
+                res.submit_ms,
+                total_drawn,
+                total_input_instances,
+                self.telemetry.cached_meshes,
+                self.telemetry.cached_textures,
+                self.vt_textures_decoded,
+            );
+        } else if !self.logged_steady_profile && self.telemetry.frame_index >= 10 {
+            self.logged_steady_profile = true;
+            eprintln!(
+                "ark_renderer_host 2E cutover[steady f{}]: gpu={:.3}ms upload={:.3}ms cull={:.3}ms submit={:.3}ms drawn={}/{}",
+                self.telemetry.frame_index,
+                res.gpu_ms,
+                self.telemetry.upload_ms,
+                cull_us / 1000.0,
+                res.submit_ms,
+                total_drawn,
+                total_input_instances,
+            );
+        }
+        Ok(())
+    }
+
     pub fn reset(&mut self) {
         self.camera = None;
+        self.last_camera = None;
+        self.teardown_interop();
         self.evict_world_caches();
         self.backend = None;
         self.telemetry.gpu_enabled = 0;
