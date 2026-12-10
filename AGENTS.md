@@ -32,7 +32,7 @@ Every product must stay independently buildable, runnable, and verifiable withou
 ```
 bun tools/manifest.ts                                      # <1 s warm: refresh .asaindex, validate sdk-server.json, lint cvar+stream -> manifest.json
 cargo run --release -p ark-sdk-gen [-- --check|--classes A,B] # <0.4 s: regenerate/verify typed crates/asa-sdk from sdk-server.json + .asaindex
-bun tools/check.ts [--allow-running]                       # Full offline gate: cargo test --workspace, asatool verify, lint cvar/stream, bun tests
+bun tools/check.ts [--allow-running]                       # Full offline gate (~8 s, parallel lanes): cargo test, asatool verify/lint, bun tests, tsc --noEmit, repo-check (0 errors/dumb waits)
 bun tools/ship.ts [--client] [--server] [--dry-run]        # Unified 2 s live hot-shipper for client & server payloads (zero restart)
 bun tools/grind.ts report|seed-ledger|server|client [--diff] [--tier idle|load|heavy|all] [--dry-run] # 6-cell perf matrix ledger & runner
 bun tools/play.ts [--host <IP:7777>] [--no-virtual-ucas] [--fix-ini] [--dry-run] # Safe play wrapper (INI guard, RCON ghost kick, visible desktop)

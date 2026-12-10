@@ -118,6 +118,12 @@ describe("tools/vps-asa.ts", () => {
     expect(prov).toContain("PRAGMA integrity_check;");
     expect(prov).not.toContain("systemctl restart ark-map");
     expect(prov).not.toContain("systemctl stop ark-map");
+
+    // The generated script must parse, and wait on events (watch-run / inotify), never sleep.
+    expect(() => new Bun.Transpiler({ loader: "ts" }).transformSync(prov)).not.toThrow();
+    expect(prov).not.toMatch(/Bun\.sleep|setTimeout\(\s*\w+\s*,\s*\d/);
+    expect(prov).toContain('"watch-run", "wait", "--log", UE_LOG');
+    expect(prov).toContain("waitForLogAfter(UE_LOG, saveLogFrom, /World Save Complete/i");
   });
 
   test("CLI deploy --dry-run executes cleanly with exit 0", () => {

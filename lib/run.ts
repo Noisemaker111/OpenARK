@@ -1,5 +1,6 @@
 // run.ts — durable-command kit: live timed steps, loud exec errors, pre/postconditions, no exit 0 without verify(), crash cleanup, event waits.
 // Canonical copy: ~/4thwall/tools/cli-kit/run.ts. `new-tool` vendors it into a repo as lib/run.ts. Zero dependencies; Bun only.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { recordIssue, type IssueKind } from "../tools/issues";
@@ -16,7 +17,9 @@ const loggedErrors = new WeakSet<object>();
 let verified = 0;
 let runDir = "";
 let currentRun = "";
-let currentStep = "";
+// Per-async-context step name, so steps run side by side (Promise.all) each label their own failures.
+const stepCtx = new AsyncLocalStorage<string>();
+const stepName = () => stepCtx.getStore() ?? "";
 
 function scriptLabel(): string {
   if (currentRun) return currentRun;
@@ -71,6 +74,13 @@ export class Failure extends Error {
     super(msg);
   }
 }
+/** Thrown by exec()/waitFor() when their `signal` aborted (a deadline passed or the caller gave up); never auto-logged as an issue. */
+export class Aborted extends Failure {
+  constructor(msg: string) {
+    super(msg, 1);
+    this.issueLogged = true;
+  }
+}
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const shout = (e: unknown, line: string) => {
   if (!(e instanceof Failure && e.logged)) log(line);
@@ -80,11 +90,9 @@ const shout = (e: unknown, line: string) => {
 /** A named phase: prints start, then ok/FAIL with elapsed time, and records it for the summary. Never silent. */
 export async function step<T>(name: string, fn: () => T | Promise<T>): Promise<T> {
   const t = performance.now();
-  const prevStep = currentStep;
-  currentStep = name;
   log(`-> ${name}`);
   try {
-    const v = await fn();
+    const v = await stepCtx.run(name, fn);
     const s = (performance.now() - t) / 1000;
     steps.push({ name, s, ok: true });
     log(`ok ${name} (${s.toFixed(1)}s)`);
@@ -104,9 +112,15 @@ export async function step<T>(name: string, fn: () => T | Promise<T>): Promise<T
       markIssueLogged(e);
     }
     throw e;
-  } finally {
-    currentStep = prevStep;
   }
+}
+
+/** Runs independent steps side by side and waits for every one (no fail-fast, so each prints its own ok/FAIL and time);
+ *  then throws the first failure. Use for checks that share no files, ports or build locks. */
+export async function parallel(tasks: Record<string, () => unknown>): Promise<void> {
+  const results = await Promise.allSettled(Object.entries(tasks).map(([name, fn]) => step(name, fn)));
+  const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 export type ExecResult = { code: number; out: string; ms: number };
@@ -114,10 +128,11 @@ export type ExecResult = { code: number; out: string; ms: number };
  *  with the command, cwd, exit code, elapsed time and the last 40 lines, so `2>/dev/null`, `| tail` and `|| true` have nothing to add. */
 export async function exec(
   argv: string[],
-  o: { cwd?: string; env?: Record<string, string>; quiet?: boolean; ok?: number[]; _noIssueLog?: boolean } = {},
+  o: { cwd?: string; env?: Record<string, string>; quiet?: boolean; ok?: number[]; signal?: AbortSignal; _noIssueLog?: boolean } = {},
 ): Promise<ExecResult> {
   const t = performance.now();
   const cwd = o.cwd ?? process.cwd();
+  if (o.signal?.aborted) throw new Aborted(`aborted before start: ${argv.join(" ")}`);
   const p = Bun.spawn(argv, { cwd, env: { ...process.env, ...o.env }, stdout: "pipe", stderr: "pipe" });
   const kill = () => {
     try {
@@ -125,6 +140,7 @@ export async function exec(
     } catch {}
   };
   cleanups.push(kill);
+  o.signal?.addEventListener("abort", kill, { once: true });
   let out = "";
   const pump = async (s: ReadableStream<Uint8Array>, sink: NodeJS.WriteStream) => {
     const dec = new TextDecoder();
@@ -138,6 +154,8 @@ export async function exec(
   const code = await p.exited;
   const ms = performance.now() - t;
   cleanups.splice(cleanups.indexOf(kill), 1);
+  o.signal?.removeEventListener("abort", kill);
+  if (o.signal?.aborted) throw new Aborted(`aborted after ${(ms / 1000).toFixed(1)}s: ${argv.join(" ")}`);
   if (!(o.ok ?? [0]).includes(code)) {
     const tail = out.trimEnd().split("\n").slice(-40).join("\n");
     const f = new Failure(`exit ${code} after ${(ms / 1000).toFixed(1)}s\n  cmd: ${argv.join(" ")}\n  cwd: ${cwd}\n  --- last 40 lines ---\n${tail}`);
@@ -150,7 +168,7 @@ export async function exec(
         .join(" | ");
       autoLogIssue(
         "exec-fail",
-        `${scriptLabel()}${currentStep ? ` :: ${currentStep}` : ""} @ ${path.basename(argv[0])}`,
+        `${scriptLabel()}${stepName() ? ` :: ${stepName()}` : ""} @ ${path.basename(argv[0])}`,
         `${argv.join(" ")} (exit ${code})`,
         (`exit ${code}${lastLines ? `: ${lastLines}` : ""}`).slice(0, 320),
       );
@@ -176,7 +194,7 @@ async function check(kind: string, what: string, fn: () => unknown, code: number
   shout(f, `FAIL ${f.message}`);
   autoLogIssue(
     "check-fail",
-    `${scriptLabel()}${currentStep ? ` :: ${currentStep}` : ""} (${kind})`,
+    `${scriptLabel()}${stepName() ? ` :: ${stepName()}` : ""} (${kind})`,
     `${defaultHow()} # ${kind}: ${what}`,
     summarizeWhy(f.message),
   );
@@ -226,34 +244,47 @@ const WHY: Record<number, string> = {
   125: "crash dialog / hung window",
   126: "process died before the event",
 };
-/** Waits on a real event through watch-run (log line, file, pid, port, http) with its stall, crash-dialog and death detection. No sleeps. */
+/** Waits on a real event through watch-run (log line, file, pid, port, http, process exit) with its stall, crash-dialog and
+ *  death detection. No sleeps. `signal` is the deadline (`AbortSignal.timeout(ms)`): on abort it throws `Aborted`.
+ *  Exit codes listed in `ok` return instead of throwing (e.g. `ok: [0, 126]` to treat "process died first" as an answer). */
 export async function waitFor(o: {
   log?: string;
   until?: string;
   failOn?: string;
+  fromEnd?: boolean;
   file?: string;
   pid?: number;
+  /** With `pid`: wait for that process to finish (0 at once if it is not running). */
+  exit?: boolean;
+  /** Wait for every process whose command line contains this to finish (0 at once if none). */
+  proc?: string;
   port?: string | number;
   http?: string;
   stall?: number;
+  ok?: number[];
+  signal?: AbortSignal;
 }): Promise<ExecResult> {
   const a = [watchRun(), "wait"];
   if (o.log) a.push("--log", o.log);
   if (o.until) a.push("--until", o.until);
   if (o.failOn) a.push("--fail-on", o.failOn);
+  if (o.fromEnd) a.push("--from-end");
   if (o.file) a.push("--file", o.file);
   if (o.pid) a.push("--pid", String(o.pid));
+  if (o.exit) a.push("--exit");
+  if (o.proc) a.push("--proc", o.proc);
   if (o.port) a.push("--port", String(o.port));
   if (o.http) a.push("--http", o.http);
   if (o.stall !== undefined) a.push("--stall", String(o.stall));
   try {
-    return await exec(a, { quiet: true, _noIssueLog: true });
+    return await exec(a, { quiet: true, _noIssueLog: true, ok: o.ok, signal: o.signal });
   } catch (e) {
+    if (e instanceof Aborted) throw e;
     const code = Number(/^exit (\d+)/.exec(message(e))?.[1]);
     const f = new Failure(`${WHY[code] ?? "wait failed"}: ${message(e)}`);
     autoLogIssue(
       code === 125 ? "crash" : "exec-fail",
-      `${scriptLabel()}${currentStep ? ` :: ${currentStep}` : ""} @ waitFor`,
+      `${scriptLabel()}${stepName() ? ` :: ${stepName()}` : ""} @ waitFor`,
       a.join(" "),
       summarizeWhy(f.message),
     );
@@ -359,7 +390,7 @@ export async function main(
       const isCheck = e instanceof Failure && (e.code === 2 || e.code === 3);
       autoLogIssue(
         isCheck ? "check-fail" : "exec-fail",
-        currentStep ? `${name} :: ${currentStep}` : name,
+        stepName() ? `${name} :: ${stepName()}` : name,
         defaultHow(),
         summarizeWhy(message(e)),
       );
