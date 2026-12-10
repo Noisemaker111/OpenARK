@@ -6,4 +6,5 @@ pub mod paths;
 pub mod receipts;
 pub mod release;
 pub mod sha256;
+pub mod stream_origin;
 pub mod watch;

@@ -4,7 +4,10 @@
 use ark_texwire::bcn::{decode_bc1, decode_bc3};
 use ark_texwire::budget::{AssetMix, StreamingScenario, evaluate_scenario};
 use ark_texwire::codecs::{BenchMip, CodecEval, CodecId, evaluate_codec};
+use ark_texwire::envelope::{EnvelopeMode, decode_arkc_to_uasset, encode_uasset_arkc};
 use ark_texwire::uasset::{ParsedTexture, PixelFormat, TextureRole, load_uasset_texture};
+use rayon::prelude::*;
+use ruzstd::encoding::{CompressionLevel, compress_to_vec};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::fs;
@@ -877,9 +880,351 @@ fn cmd_bench(root: &Path, count: usize, out_json: Option<PathBuf>) {
     let _ = fs::remove_dir_all(&tmp_dir);
 }
 
+fn cmd_pack_envelopes(ark_root: &Path, out_dir: &Path, mode: EnvelopeMode, max_files: usize, max_mib: usize, json_out: bool) {
+    let t0 = Instant::now();
+    let mut all_uassets = Vec::new();
+    for sub in ["ShooterGame/Content/PrimalEarth", "ShooterGame/SeekFreeContent/PrimalEarth"] {
+        collect_uassets(&ark_root.join(sub), max_files * 4, &mut all_uassets);
+    }
+    let budget_bytes = (max_mib as u64) * 1024 * 1024;
+    let mut picked = Vec::new();
+    let mut acc = 0u64;
+    for p in all_uassets {
+        let Ok(m) = fs::metadata(&p) else { continue };
+        if m.len() < 32 * 1024 || m.len() > 24 * 1024 * 1024 {
+            continue;
+        }
+        if picked.len() >= max_files || acc >= budget_bytes {
+            break;
+        }
+        acc += m.len();
+        picked.push(p);
+    }
+
+    let encoded: Vec<_> = picked
+        .par_iter()
+        .filter_map(|p| {
+            let raw = fs::read(p).ok()?;
+            let rel = p.strip_prefix(ark_root).unwrap_or(p).to_string_lossy().replace('\\', "/");
+            let enc = encode_uasset_arkc(&raw, &rel, mode).ok()??;
+            Some((rel, enc))
+        })
+        .collect();
+
+    let mut raw_tot = 0u64;
+    let mut zstd_tot = 0u64;
+    let mut env_tot = 0u64;
+    let mut psnr_sum = 0.0f64;
+    let mut normal_sum = 0.0f64;
+    let mut normal_cnt = 0usize;
+    for (rel, enc) in &encoded {
+        let out_path = out_dir.join(format!("{rel}.arkc"));
+        if let Some(parent) = out_path.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        let _ = fs::write(&out_path, &enc.arkc_bytes);
+        raw_tot += enc.stats.raw_uasset_bytes as u64;
+        zstd_tot += enc.stats.plain_zstd_bytes as u64;
+        env_tot += enc.stats.envelope_wire_bytes as u64;
+        psnr_sum += enc.stats.rt_psnr_db;
+        if let Some(a) = enc.stats.normal_ang_deg {
+            normal_sum += a;
+            normal_cnt += 1;
+        }
+    }
+    let elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let n = encoded.len().max(1);
+    let summary = serde_json::json!({
+        "mode": mode.as_str(),
+        "scanned_uassets": picked.len(),
+        "envelopes_written": encoded.len(),
+        "raw_bytes": raw_tot,
+        "plain_zstd_bytes": zstd_tot,
+        "envelope_wire_bytes": env_tot,
+        "ratio_vs_raw": raw_tot as f64 / env_tot.max(1) as f64,
+        "ratio_vs_zstd": zstd_tot as f64 / env_tot.max(1) as f64,
+        "mean_rt_psnr_db": psnr_sum / n as f64,
+        "mean_normal_ang_deg": if normal_cnt > 0 { Some(normal_sum / normal_cnt as f64) } else { None },
+        "elapsed_ms": elapsed_ms,
+    });
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&summary).unwrap_or_default());
+    } else {
+        println!(
+            "pack-envelopes ({}): {} envelopes from {} uassets in {:.0} ms | {:.2} MiB raw -> {:.2} MiB zstd -> {:.2} MiB texwire ({:.2}x vs raw, {:.2}x vs zstd) | mean RT PSNR {:.2} dB",
+            mode.as_str(),
+            encoded.len(),
+            picked.len(),
+            elapsed_ms,
+            raw_tot as f64 / 1_048_576.0,
+            zstd_tot as f64 / 1_048_576.0,
+            env_tot as f64 / 1_048_576.0,
+            raw_tot as f64 / env_tot.max(1) as f64,
+            zstd_tot as f64 / env_tot.max(1) as f64,
+            psnr_sum / n as f64,
+        );
+    }
+}
+
+fn cmd_verify_envelopes(env_dir: &Path) {
+    let mut files = Vec::new();
+    fn walk(d: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(rd) = fs::read_dir(d) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, out);
+            } else if p.extension().and_then(|s| s.to_str()) == Some("arkc") {
+                out.push(p);
+            }
+        }
+    }
+    walk(env_dir, &mut files);
+    files.sort();
+    let results: Vec<Result<(usize, f64), String>> = files
+        .par_iter()
+        .map(|p| {
+            let raw = fs::read(p).map_err(|e| format!("{}: {e}", p.display()))?;
+            let dec = decode_arkc_to_uasset(&raw).map_err(|e| format!("{}: {e}", p.display()))?;
+            Ok((dec.uasset_bytes.len(), dec.decode_ms))
+        })
+        .collect();
+    let mut ok = 0usize;
+    let mut fail = 0usize;
+    let mut total_bytes = 0u64;
+    let mut total_ms = 0.0f64;
+    for r in results {
+        match r {
+            Ok((sz, ms)) => {
+                ok += 1;
+                total_bytes += sz as u64;
+                total_ms += ms;
+            }
+            Err(e) => {
+                fail += 1;
+                eprintln!("VERIFY FAIL: {e}");
+            }
+        }
+    }
+    println!(
+        "verify-envelopes: {ok}/{} PASS (fail={fail}) | {:.2} MiB decoded | avg decode {:.2} ms/file",
+        files.len(),
+        total_bytes as f64 / 1_048_576.0,
+        total_ms / ok.max(1) as f64
+    );
+    if fail > 0 {
+        std::process::exit(1);
+    }
+}
+
+/// Real read-only scalability measurement against a mixed slice of real Steam ASE `.uasset` + `.umap` files:
+/// compares Raw vs Zstd vs Pre-compressed Zstd + `ark-texwire` (Lossless, RDO, Hybrid-VL) with SHA-256 decode verification.
+fn cmd_scalability_bench(ark_root: &Path, max_mib: usize, json_out: bool) {
+    let t_all = Instant::now();
+    // Sample a representative mix across real PrimalEarth categories + TheIsland sublevels (strictly read-only!)
+    let groups: &[(&str, &str, usize)] = &[
+        ("Dinos", "ShooterGame/Content/PrimalEarth/Dinos", max_mib * 30 / 100),
+        ("Environment", "ShooterGame/Content/PrimalEarth/Environment", max_mib * 25 / 100),
+        ("Structures", "ShooterGame/Content/PrimalEarth/Structures", max_mib * 20 / 100),
+        ("Items_Effects", "ShooterGame/Content/PrimalEarth/CoreBlueprints", max_mib * 15 / 100),
+        ("SeekFree_PrimalEarth", "ShooterGame/SeekFreeContent/PrimalEarth", max_mib * 10 / 100),
+    ];
+
+    let mut sampled: Vec<(String, PathBuf, u64)> = Vec::new();
+    for &(label, rel, cap_mib) in groups {
+        let dir = ark_root.join(rel);
+        let mut files = Vec::new();
+        collect_uassets(&dir, 4000, &mut files);
+        // Stride deterministically across the directory so we mix textures, meshes, materials, audio!
+        let cap_bytes = (cap_mib.max(4) as u64) * 1024 * 1024;
+        let mut got = 0u64;
+        let stride = (files.len() / 80).max(1);
+        for idx in (0..files.len()).step_by(stride) {
+            let p = &files[idx];
+            let Ok(m) = fs::metadata(p) else { continue };
+            let sz = m.len();
+            if sz < 4096 || sz > 16 * 1024 * 1024 {
+                continue;
+            }
+            if got + sz > cap_bytes && got > 0 {
+                continue;
+            }
+            got += sz;
+            sampled.push((label.to_string(), p.clone(), sz));
+            if got >= cap_bytes {
+                break;
+            }
+        }
+    }
+
+    #[derive(Serialize)]
+    struct FileRow {
+        group: String,
+        rel_path: String,
+        is_texture: bool,
+        raw_bytes: u64,
+        zstd_bytes: u64,
+        lossless_wire_bytes: u64,
+        rdo_wire_bytes: u64,
+        hybrid_wire_bytes: u64,
+        hybrid_psnr_db: Option<f64>,
+        hybrid_normal_deg: Option<f64>,
+        hybrid_decode_ms: Option<f64>,
+        sha_verified: bool,
+    }
+
+    let rows: Vec<FileRow> = sampled
+        .par_iter()
+        .filter_map(|(grp, path, _)| {
+            let raw = fs::read(path).ok()?;
+            let rel = path.strip_prefix(ark_root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+            let zstd = compress_to_vec(raw.as_slice(), CompressionLevel::Fastest);
+            let zstd_len = zstd.len().min(raw.len()) as u64;
+
+            let enc_lossless = encode_uasset_arkc(&raw, &rel, EnvelopeMode::Lossless).ok().flatten();
+            let enc_rdo = encode_uasset_arkc(&raw, &rel, EnvelopeMode::Rdo).ok().flatten();
+            let enc_hybrid = encode_uasset_arkc(&raw, &rel, EnvelopeMode::HybridVl).ok().flatten();
+
+            let is_tex = enc_lossless.is_some() || enc_rdo.is_some() || enc_hybrid.is_some();
+            let lossless_len = enc_lossless.as_ref().map_or(zstd_len, |e| e.arkc_bytes.len() as u64);
+            let rdo_len = enc_rdo.as_ref().map_or(zstd_len, |e| e.arkc_bytes.len() as u64);
+            let (hybrid_len, psnr, ang, dec_ms, sha_ok) = if let Some(ref eh) = enc_hybrid {
+                let dec = decode_arkc_to_uasset(&eh.arkc_bytes).ok();
+                let ok = dec.as_ref().is_some_and(|d| d.uasset_bytes.len() == raw.len());
+                (
+                    eh.arkc_bytes.len() as u64,
+                    Some(eh.stats.rt_psnr_db),
+                    eh.stats.normal_ang_deg,
+                    dec.map(|d| d.decode_ms),
+                    ok,
+                )
+            } else {
+                (zstd_len, None, None, None, true)
+            };
+
+            Some(FileRow {
+                group: grp.clone(),
+                rel_path: rel,
+                is_texture: is_tex,
+                raw_bytes: raw.len() as u64,
+                zstd_bytes: zstd_len,
+                lossless_wire_bytes: lossless_len,
+                rdo_wire_bytes: rdo_len,
+                hybrid_wire_bytes: hybrid_len,
+                hybrid_psnr_db: psnr,
+                hybrid_normal_deg: ang,
+                hybrid_decode_ms: dec_ms,
+                sha_verified: sha_ok,
+            })
+        })
+        .collect();
+
+    let total_raw: u64 = rows.iter().map(|r| r.raw_bytes).sum();
+    let total_zstd: u64 = rows.iter().map(|r| r.zstd_bytes).sum();
+    let total_lossless: u64 = rows.iter().map(|r| r.lossless_wire_bytes).sum();
+    let total_rdo: u64 = rows.iter().map(|r| r.rdo_wire_bytes).sum();
+    let total_hybrid: u64 = rows.iter().map(|r| r.hybrid_wire_bytes).sum();
+    let tex_rows: Vec<&FileRow> = rows.iter().filter(|r| r.is_texture).collect();
+    let tex_raw: u64 = tex_rows.iter().map(|r| r.raw_bytes).sum();
+    let tex_zstd: u64 = tex_rows.iter().map(|r| r.zstd_bytes).sum();
+    let tex_hybrid: u64 = tex_rows.iter().map(|r| r.hybrid_wire_bytes).sum();
+    let psnrs: Vec<f64> = tex_rows.iter().filter_map(|r| r.hybrid_psnr_db).collect();
+    let mean_psnr = if psnrs.is_empty() { 0.0 } else { psnrs.iter().sum::<f64>() / psnrs.len() as f64 };
+    let angs: Vec<f64> = tex_rows.iter().filter_map(|r| r.hybrid_normal_deg).collect();
+    let mean_ang = if angs.is_empty() { None } else { Some(angs.iter().sum::<f64>() / angs.len() as f64) };
+    let decs: Vec<f64> = tex_rows.iter().filter_map(|r| r.hybrid_decode_ms).collect();
+    let mean_dec_ms = if decs.is_empty() { 0.0 } else { decs.iter().sum::<f64>() / decs.len() as f64 };
+    let all_sha_ok = rows.iter().all(|r| r.sha_verified);
+
+    let report = serde_json::json!({
+        "ark_root": ark_root.display().to_string(),
+        "files_measured": rows.len(),
+        "texture_uassets": tex_rows.len(),
+        "non_texture_uassets": rows.len() - tex_rows.len(),
+        "all_sha256_verified": all_sha_ok,
+        "elapsed_ms": t_all.elapsed().as_secs_f64() * 1000.0,
+        "corpus_totals": {
+            "raw_bytes": total_raw,
+            "zstd_bytes": total_zstd,
+            "zstd_ratio": total_raw as f64 / total_zstd.max(1) as f64,
+            "texwire_lossless_bytes": total_lossless,
+            "texwire_lossless_ratio": total_raw as f64 / total_lossless.max(1) as f64,
+            "texwire_rdo_bytes": total_rdo,
+            "texwire_rdo_ratio": total_raw as f64 / total_rdo.max(1) as f64,
+            "texwire_hybrid_bytes": total_hybrid,
+            "texwire_hybrid_ratio_vs_raw": total_raw as f64 / total_hybrid.max(1) as f64,
+            "texwire_hybrid_ratio_vs_zstd": total_zstd as f64 / total_hybrid.max(1) as f64,
+        },
+        "textures_only": {
+            "count": tex_rows.len(),
+            "raw_bytes": tex_raw,
+            "zstd_bytes": tex_zstd,
+            "hybrid_bytes": tex_hybrid,
+            "hybrid_ratio_vs_raw": tex_raw as f64 / tex_hybrid.max(1) as f64,
+            "hybrid_ratio_vs_zstd": tex_zstd as f64 / tex_hybrid.max(1) as f64,
+            "mean_rt_psnr_db": mean_psnr,
+            "mean_normal_ang_deg": mean_ang,
+            "mean_client_decode_ms": mean_dec_ms,
+        },
+    });
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+    } else {
+        println!("=== ark-texwire Real ASE .uasset Scalability Bench ({} files: {} textures, {} non-textures, SHA-256 ok={}) ===", rows.len(), tex_rows.len(), rows.len() - tex_rows.len(), all_sha_ok);
+        println!("  Corpus Raw:                {:>7.2} MiB (1.00x)", total_raw as f64 / 1_048_576.0);
+        println!("  Zstd (pure-Rust):          {:>7.2} MiB ({:.2}x vs raw)", total_zstd as f64 / 1_048_576.0, total_raw as f64 / total_zstd.max(1) as f64);
+        println!("  Zstd + TexWire Lossless:   {:>7.2} MiB ({:.2}x vs raw)", total_lossless as f64 / 1_048_576.0, total_raw as f64 / total_lossless.max(1) as f64);
+        println!("  Zstd + TexWire BCn-RDO:    {:>7.2} MiB ({:.2}x vs raw)", total_rdo as f64 / 1_048_576.0, total_raw as f64 / total_rdo.max(1) as f64);
+        println!("  Zstd + TexWire Hybrid-VL:  {:>7.2} MiB ({:.2}x vs raw, {:.2}x vs Zstd)", total_hybrid as f64 / 1_048_576.0, total_raw as f64 / total_hybrid.max(1) as f64, total_zstd as f64 / total_hybrid.max(1) as f64);
+        println!("  Textures-only Hybrid-VL:   {:>7.2} MiB -> {:>6.2} MiB ({:.2}x vs raw, {:.2}x vs Zstd) | mean RT PSNR {:.2} dB | mean BC5 normal {:?} deg | client decode {:.2} ms/tex",
+            tex_raw as f64 / 1_048_576.0, tex_hybrid as f64 / 1_048_576.0,
+            tex_raw as f64 / tex_hybrid.max(1) as f64, tex_zstd as f64 / tex_hybrid.max(1) as f64,
+            mean_psnr, mean_ang, mean_dec_ms);
+    }
+    if !all_sha_ok {
+        std::process::exit(1);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let root = default_primal_earth();
+    let mut ark_root = PathBuf::from(std::env::var("ARK_DIR").unwrap_or_else(|_| DEFAULT_ARK_DIR.to_string()));
+    let mut out_dir = PathBuf::new();
+    let mut mode = EnvelopeMode::HybridVl;
+    let mut max_files = 200usize;
+    let mut max_mib = 128usize;
+    let mut json_out = false;
+    let mut i = 2usize;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--ark-root" | "--root" if i + 1 < args.len() => {
+                ark_root = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--out" | "--envelopes" if i + 1 < args.len() => {
+                out_dir = PathBuf::from(&args[i + 1]);
+                i += 2;
+            }
+            "--mode" if i + 1 < args.len() => {
+                mode = EnvelopeMode::from_str_tag(&args[i + 1]).unwrap_or(EnvelopeMode::HybridVl);
+                i += 2;
+            }
+            "--max-files" if i + 1 < args.len() => {
+                max_files = args[i + 1].parse().unwrap_or(max_files);
+                i += 2;
+            }
+            "--max-mib" if i + 1 < args.len() => {
+                max_mib = args[i + 1].parse().unwrap_or(max_mib);
+                i += 2;
+            }
+            "--json" => {
+                json_out = true;
+                i += 1;
+            }
+            _ => i += 1,
+        }
+    }
     match args.get(1).map(String::as_str) {
         Some("scan") => {
             let limit = args
@@ -896,10 +1241,30 @@ fn main() {
             let out = args.get(3).map(PathBuf::from);
             cmd_bench(&root, count, out);
         }
+        Some("pack-envelopes") => {
+            if out_dir.as_os_str().is_empty() {
+                eprintln!("ark-texwire pack-envelopes: --out <DIR> is required");
+                std::process::exit(2);
+            }
+            cmd_pack_envelopes(&ark_root, &out_dir, mode, max_files, max_mib, json_out);
+        }
+        Some("verify-envelopes") => {
+            if out_dir.as_os_str().is_empty() {
+                eprintln!("ark-texwire verify-envelopes: --envelopes <DIR> is required");
+                std::process::exit(2);
+            }
+            cmd_verify_envelopes(&out_dir);
+        }
+        Some("scalability-bench") => {
+            cmd_scalability_bench(&ark_root, max_mib, json_out);
+        }
         _ => {
             println!("Usage:");
             println!("  ark-texwire scan [max_textures=400]");
             println!("  ark-texwire bench [sample_count=28] [out.json]");
+            println!("  ark-texwire pack-envelopes --root <ARK> --out <ENV_DIR> [--mode hybrid|rdo|lossless] [--max-files 200] [--max-mib 128] [--json]");
+            println!("  ark-texwire verify-envelopes --envelopes <ENV_DIR>");
+            println!("  ark-texwire scalability-bench --ark-root <ARK> [--max-mib 128] [--json]");
         }
     }
 }

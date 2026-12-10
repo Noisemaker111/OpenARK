@@ -26,6 +26,8 @@ use crate::chunker::zstd_decompress_bytes;
 use crate::http_origin::read_chunked_body;
 use crate::http_serve::{HttpServeConfig, HttpServeHandle};
 use crate::origin::{decode_file_table, OriginFileMeta, OriginIndex, ORIGIN_BLOCK_SIZE};
+use crate::pack::{pack_origin, PackConfig};
+use crate::texwire_codec::TexWirePackMode;
 use crate::texwire_meta::{decompress_block_with, ChunkEnvelope};
 
 pub const BENCH_JSON_MARKER: &str = "___ARK_STREAM_BENCH_JSON___";
@@ -40,6 +42,8 @@ pub struct BenchConfig {
     pub cache_mb: usize,
     /// `/v1/blocks` codec handed to the server (`--http-codec`).
     pub block_codec: crate::texwire_meta::WireCodec,
+    /// Pre-compress the corpus offline with `pack_origin` and serve via `--pack-dir`.
+    pub prepack: bool,
     pub keep_corpus: bool,
     pub seed: u64,
 }
@@ -53,6 +57,7 @@ impl Default for BenchConfig {
             server_exe: None,
             cache_mb: 256,
             block_codec: HttpServeConfig::default().block_codec,
+            prepack: false,
             keep_corpus: false,
             seed: 0x5eed_a5e0_0000_0001,
         }
@@ -91,15 +96,21 @@ pub struct PhaseReport {
     pub p95_ms: f64,
     pub p99_ms: f64,
     pub max_ms: f64,
+    pub server_cpu_s: Option<f64>,
+    pub server_cpu_us_per_req: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct ServerFootprint {
     pub mode: String,
     pub pid: u32,
+    pub prepacked: bool,
+    pub pack_ms: Option<f64>,
     pub rss_mib: Option<f64>,
     pub hwm_mib: Option<f64>,
     pub threads: Option<u64>,
+    pub cpu_s: Option<f64>,
+    pub cpu_us_per_req: Option<f64>,
     pub alive_at_end: bool,
 }
 
@@ -361,14 +372,18 @@ pub fn parse_http_ready(line: &str) -> Option<SocketAddr> {
     url.trim_start_matches("http://").parse().ok()
 }
 
-fn start_server(cfg: &BenchConfig, root: &Path) -> io::Result<(Server, SocketAddr, u32)> {
+fn start_server(cfg: &BenchConfig, root: &Path, pack_dir: Option<&Path>) -> io::Result<(Server, SocketAddr, u32)> {
     match &cfg.server_exe {
         Some(exe) => {
-            let mut child = Command::new(exe)
-                .args(["serve", "--root"])
+            let mut cmd = Command::new(exe);
+            cmd.args(["serve", "--root"])
                 .arg(root)
                 .args(["--bind", "none", "--http-bind", "127.0.0.1:0", "--server-cache-mb", &cfg.cache_mb.to_string()])
-                .args(["--http-codec", cfg.block_codec.as_str()])
+                .args(["--http-codec", cfg.block_codec.as_str()]);
+            if let Some(pd) = pack_dir {
+                cmd.arg("--pack-dir").arg(pd);
+            }
+            let mut child = cmd
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::inherit())
@@ -399,12 +414,28 @@ fn start_server(cfg: &BenchConfig, root: &Path) -> io::Result<(Server, SocketAdd
         }
         None => {
             let idx = Arc::new(OriginIndex::scan(root, true)?);
-            let hcfg = HttpServeConfig { block_cache_bytes: cfg.cache_mb << 20, block_codec: cfg.block_codec, ..HttpServeConfig::default() };
+            let hcfg = HttpServeConfig {
+                block_cache_bytes: cfg.cache_mb << 20,
+                block_codec: cfg.block_codec,
+                pack_dir: pack_dir.map(Path::to_path_buf),
+                ..HttpServeConfig::default()
+            };
             let h = HttpServeHandle::start(idx, "127.0.0.1:0", hcfg)?;
             let addr = h.addr;
             Ok((Server::InProcess(h), addr, std::process::id()))
         }
     }
+}
+
+fn proc_cpu_seconds(pid: u32) -> Option<f64> {
+    let s = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let after_comm = s.rsplit_once(')')?.1;
+    let fields: Vec<&str> = after_comm.split_whitespace().collect();
+    // After ')': field 0 is state (field 3 in proc(5)), so utime (14) = idx 11, stime (15) = idx 12.
+    let utime: u64 = fields.get(11)?.parse().ok()?;
+    let stime: u64 = fields.get(12)?.parse().ok()?;
+    // Standard Linux USER_HZ is 100 ticks/sec.
+    Some((utime + stime) as f64 / 100.0)
 }
 
 fn proc_footprint(pid: u32) -> (Option<f64>, Option<f64>, Option<u64>) {
@@ -558,7 +589,8 @@ fn pct(sorted: &[u64], p: f64) -> f64 {
     sorted[idx] as f64 / 1000.0
 }
 
-fn run_jobs(name: &str, addr: SocketAddr, ctx: &Ctx, jobs: Vec<Vec<Job>>) -> PhaseReport {
+fn run_jobs(name: &str, addr: SocketAddr, server_pid: u32, ctx: &Ctx, jobs: Vec<Vec<Job>>) -> PhaseReport {
+    let cpu0 = proc_cpu_seconds(server_pid);
     let t0 = Instant::now();
     let results: Vec<(Vec<u64>, u64, u64)> = std::thread::scope(|s| {
         let handles: Vec<_> = jobs
@@ -596,16 +628,21 @@ fn run_jobs(name: &str, addr: SocketAddr, ctx: &Ctx, jobs: Vec<Vec<Job>>) -> Pha
         handles.into_iter().map(|h| h.join().unwrap_or_default()).collect()
     });
     let wall = t0.elapsed().as_secs_f64();
+    let server_cpu_s = cpu0
+        .and_then(|c0| proc_cpu_seconds(server_pid).map(|c1| ((c1 - c0).max(0.0) * 1000.0).round() / 1000.0));
     let workers = results.len();
     let mut lat: Vec<u64> = results.iter().flat_map(|r| r.0.iter().copied()).collect();
     lat.sort_unstable();
     let bytes: u64 = results.iter().map(|r| r.1).sum();
     let errors: u64 = results.iter().map(|r| r.2).sum();
+    let req_n = lat.len() as u64;
+    let server_cpu_us_per_req = server_cpu_s
+        .and_then(|c| (req_n > 0).then(|| (c * 1e6 / req_n as f64 * 10.0).round() / 10.0));
     let r2 = |v: f64| (v * 100.0).round() / 100.0;
     PhaseReport {
         name: name.to_string(),
         workers,
-        requests: lat.len() as u64,
+        requests: req_n,
         errors,
         wall_ms: r2(wall * 1000.0),
         rps: r2(lat.len() as f64 / wall.max(1e-9)),
@@ -615,6 +652,8 @@ fn run_jobs(name: &str, addr: SocketAddr, ctx: &Ctx, jobs: Vec<Vec<Job>>) -> Pha
         p95_ms: r2(pct(&lat, 0.95)),
         p99_ms: r2(pct(&lat, 0.99)),
         max_ms: r2(lat.last().copied().unwrap_or(0) as f64 / 1000.0),
+        server_cpu_s,
+        server_cpu_us_per_req,
     }
 }
 
@@ -683,13 +722,32 @@ fn to_jobs(runs: &[Vec<(usize, u32, u32)>]) -> Vec<Vec<Job>> {
     runs.iter().map(|l| l.iter().map(|&(i, a, b)| Job::Blocks(i, a, b)).collect()).collect()
 }
 
+static BENCH_RUN_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 /// Runs the whole benchmark; never panics on server misbehavior (it becomes `ok: false`).
 pub fn run(cfg: &BenchConfig) -> io::Result<BenchReport> {
-    let root = std::env::temp_dir().join(format!("ark-stream-bench-http-{}", std::process::id()));
+    let seq = BENCH_RUN_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let root = std::env::temp_dir().join(format!("ark-stream-bench-http-{}-{seq}", std::process::id()));
+    let pack_dir = std::env::temp_dir().join(format!("ark-stream-bench-pack-{}-{seq}", std::process::id()));
+    let _ = fs::remove_dir_all(&pack_dir);
     let (corpus, _) = generate_corpus(&root, cfg.corpus_mib, cfg.seed)?;
+    let pack_ms = if cfg.prepack {
+        let rep = pack_origin(&PackConfig {
+            ark_root: root.clone(),
+            out_dir: pack_dir.clone(),
+            codec: cfg.block_codec,
+            texwire_mode: TexWirePackMode::Off,
+            skip_sm4: true,
+            ..PackConfig::default()
+        })?;
+        Some(rep.elapsed_ms)
+    } else {
+        None
+    };
     let t_start = Instant::now();
-    let (mut server, addr, pid) = start_server(cfg, &root)?;
+    let (mut server, addr, pid) = start_server(cfg, &root, cfg.prepack.then_some(pack_dir.as_path()))?;
     let startup_ms = t_start.elapsed().as_secs_f64() * 1000.0;
+    let cpu_start = proc_cpu_seconds(pid);
 
     let result = (|| -> io::Result<BenchReport> {
         let mut conn = RawConn::connect(addr)?;
@@ -701,18 +759,19 @@ pub fn run(cfg: &BenchConfig) -> io::Result<BenchReport> {
 
         let parity = run_parity(&mut conn, &ctx, &mut rng)?;
         let mut phases = Vec::new();
-        phases.push(run_jobs("mixed", addr, &ctx, plan_jobs(&ctx, Mix::Mixed, cfg.workers, cfg.requests_per_worker, &mut rng)));
+        phases.push(run_jobs("mixed", addr, pid, &ctx, plan_jobs(&ctx, Mix::Mixed, cfg.workers, cfg.requests_per_worker, &mut rng)));
         phases.push(run_jobs(
             "range_1mib",
             addr,
+            pid,
             &ctx,
             plan_jobs(&ctx, Mix::Range1M, cfg.workers, (cfg.requests_per_worker / 4).max(4), &mut rng),
         ));
         let runs = block_pass_jobs(&ctx, cfg.workers, (cfg.cache_mb as u64) << 20, &mut rng);
         // Fresh run list over the whole corpus: mostly cold misses (compress on demand).
-        phases.push(run_jobs("blocks_cold", addr, &ctx, to_jobs(&runs)));
+        phases.push(run_jobs("blocks_cold", addr, pid, &ctx, to_jobs(&runs)));
         let m_mid: serde_json::Value = serde_json::from_slice(&conn.request("GET", "/metrics", "")?.body).unwrap_or_default();
-        phases.push(run_jobs("blocks_warm", addr, &ctx, to_jobs(&runs)));
+        phases.push(run_jobs("blocks_warm", addr, pid, &ctx, to_jobs(&runs)));
         let healthz: serde_json::Value = serde_json::from_slice(&conn.request("GET", "/healthz", "")?.body).unwrap_or_default();
         let metrics: serde_json::Value = serde_json::from_slice(&conn.request("GET", "/metrics", "")?.body).unwrap_or_default();
 
@@ -723,6 +782,12 @@ pub fn run(cfg: &BenchConfig) -> io::Result<BenchReport> {
         let blocks_wire_ratio = metrics["blocks"]["ratio"].as_f64().unwrap_or(0.0);
 
         let (rss, hwm, threads) = proc_footprint(pid);
+        let cpu_s = cpu_start
+            .and_then(|c0| proc_cpu_seconds(pid).map(|c1| ((c1 - c0).max(0.0) * 1000.0).round() / 1000.0));
+        let total_reqs = metrics["requests"]["total"].as_u64().unwrap_or(0);
+        let cpu_us_per_req = cpu_s.and_then(|c| {
+            (total_reqs > 0).then(|| (c * 1e6 / total_reqs as f64 * 10.0).round() / 10.0)
+        });
         let (mode, alive) = match &mut server {
             Server::Child(c) => ("child-process", matches!(c.try_wait(), Ok(None))),
             Server::InProcess(_) => ("in-process", true),
@@ -737,7 +802,18 @@ pub fn run(cfg: &BenchConfig) -> io::Result<BenchReport> {
             phases,
             blocks_wire_ratio,
             warm_block_hit_rate_pct: warm_hit_rate,
-            server: ServerFootprint { mode: mode.into(), pid, rss_mib: rss, hwm_mib: hwm, threads, alive_at_end: alive },
+            server: ServerFootprint {
+                mode: mode.into(),
+                pid,
+                prepacked: cfg.prepack,
+                pack_ms,
+                rss_mib: rss,
+                hwm_mib: hwm,
+                threads,
+                cpu_s,
+                cpu_us_per_req,
+                alive_at_end: alive,
+            },
             crashes,
             healthz,
             metrics,
@@ -753,6 +829,7 @@ pub fn run(cfg: &BenchConfig) -> io::Result<BenchReport> {
     }
     if !cfg.keep_corpus {
         let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&pack_dir);
     }
     result
 }
@@ -776,8 +853,8 @@ pub fn format_summary(r: &BenchReport) -> String {
         ));
     }
     s.push_str(&format!(
-        "  blocks wire ratio {:.2}x | warm block-cache hit {:.1}% | server {} rss {:?} MiB hwm {:?} MiB threads {:?} | crashes {}",
-        r.blocks_wire_ratio, r.warm_block_hit_rate_pct, r.server.mode, r.server.rss_mib, r.server.hwm_mib, r.server.threads, r.crashes
+        "  blocks wire ratio {:.2}x | warm block-cache hit {:.1}% | server {} prepacked={} rss {:?} MiB hwm {:?} MiB cpu {:?} s ({:?} us/req) threads {:?} | crashes {}",
+        r.blocks_wire_ratio, r.warm_block_hit_rate_pct, r.server.mode, r.server.prepacked, r.server.rss_mib, r.server.hwm_mib, r.server.cpu_s, r.server.cpu_us_per_req, r.server.threads, r.crashes
     ));
     for f in &r.parity.failures {
         s.push_str(&format!("\n  PARITY FAIL: {f}"));
@@ -828,5 +905,105 @@ mod tests {
         assert!(r.warm_block_hit_rate_pct > 90.0, "warm hit {}", r.warm_block_hit_rate_pct);
         assert_eq!(r.crashes, 0);
         assert!(r.metrics["per_map"].as_array().is_some_and(|a| a.iter().any(|b| b["bucket"] == "theisland")));
+    }
+
+    #[test]
+    fn prepacked_bench_smoke_serves_zero_miss_from_pack() {
+        let r = run(&BenchConfig {
+            corpus_mib: 6,
+            workers: 3,
+            requests_per_worker: 24,
+            cache_mb: 16,
+            prepack: true,
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(r.ok, "{}", format_summary(&r));
+        assert_eq!(r.healthz["prepacked"], true);
+        assert_eq!(r.metrics["pack"]["enabled"], true);
+        assert!(r.metrics["pack"]["hits"].as_u64().unwrap_or(0) > 0);
+        assert_eq!(r.metrics["block_cache"]["misses"].as_u64().unwrap_or(999), 0, "prepacked serve should never compress on miss");
+        assert!(r.blocks_wire_ratio > 1.0);
+    }
+
+    #[test]
+    fn end_to_end_pack_origin_texwire_serve_and_client_mid_file_seek() {
+        use crate::origin::{OriginClient, OriginClientConfig};
+        use crate::texwire_codec::tests::make_synthetic_uasset_dxt1;
+
+        let ns = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+        let base = std::env::temp_dir().join(format!("ark-e2e-pack-texwire-{ns}"));
+        let root = base.join("root");
+        let pack_dir = base.join("pack");
+        let dir = root.join("ShooterGame/Content/PrimalEarth");
+        fs::create_dir_all(&dir).unwrap();
+
+        // Multi-block DXT1 texture (~128 KiB -> 3 blocks) + non-texture binary uasset
+        let tex_uasset = make_synthetic_uasset_dxt1(512, 512);
+        assert!(tex_uasset.len() > ORIGIN_BLOCK_SIZE * 2);
+        let tex_rel = "ShooterGame/Content/PrimalEarth/T_Cliff_D.uasset";
+        fs::write(root.join(tex_rel), &tex_uasset).unwrap();
+
+        let mesh_raw: Vec<u8> = (0..(150 * 1024)).map(|i| ((i * 29 + 7) % 31) as u8).collect();
+        let mesh_rel = "ShooterGame/Content/PrimalEarth/SM_Rock.uasset";
+        fs::write(root.join(mesh_rel), &mesh_raw).unwrap();
+
+        let rep = pack_origin(&PackConfig {
+            ark_root: root.clone(),
+            out_dir: pack_dir.clone(),
+            codec: crate::texwire_meta::WireCodec::Zstd,
+            texwire_mode: TexWirePackMode::Rdo,
+            skip_sm4: true,
+            threads: 2,
+            ..PackConfig::default()
+        })
+        .unwrap();
+        assert_eq!(rep.texwire_envelopes, 1);
+
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let mut srv = HttpServeHandle::start(
+            idx,
+            "127.0.0.1:0",
+            HttpServeConfig { pack_dir: Some(pack_dir.clone()), ..HttpServeConfig::default() },
+        )
+        .unwrap();
+        assert_eq!(srv.envelope_count, 1);
+
+        // Connect with default BuiltinTexWireDecoder (no custom decoder needed!)
+        let client = OriginClient::connect(OriginClientConfig {
+            server_addr: srv.url.clone(),
+            enable_bg_prefetch: false,
+            ..Default::default()
+        })
+        .unwrap();
+
+        // 1) Non-texture file served bit-exact from pre-compressed Zstd pack
+        let mut fh = client.open_read(mesh_rel).unwrap();
+        let mut got_mesh = vec![0u8; mesh_raw.len()];
+        assert!(fh.read(&mut got_mesh));
+        assert_eq!(got_mesh, mesh_raw);
+        assert!(srv.stats.pack_hits.load(std::sync::atomic::Ordering::Relaxed) >= 3);
+        assert_eq!(srv.stats.block_cache_misses.load(std::sync::atomic::Ordering::Relaxed), 0);
+
+        // 2) Seek straight into block 2 (>128 KiB) of the multi-block ARKT texwire .uasset!
+        let mut th = client.open_read(tex_rel).unwrap();
+        assert!(th.seek((ORIGIN_BLOCK_SIZE * 2) as i64));
+        let mut tail = vec![0u8; tex_uasset.len() - ORIGIN_BLOCK_SIZE * 2];
+        assert!(th.read(&mut tail));
+        assert_eq!(tail.len(), tex_uasset.len() - ORIGIN_BLOCK_SIZE * 2);
+        // Header magic at offset 0 must ALSO be intact (proves whole-file envelope landed at block 0, not block 2!)
+        assert!(th.seek(0));
+        let mut hdr = [0u8; 4];
+        assert!(th.read(&mut hdr));
+        assert_eq!(hdr, 0x9E2A_83C1u32.to_le_bytes());
+
+        let cm = client.metrics();
+        assert_eq!(cm.texwire_decoded_blocks, 1);
+        assert!(cm.wire_bytes_fetched > 0);
+        assert_eq!(srv.stats.envelope_responses.load(std::sync::atomic::Ordering::Relaxed), 1);
+
+        client.shutdown();
+        srv.stop();
+        let _ = fs::remove_dir_all(&base);
     }
 }

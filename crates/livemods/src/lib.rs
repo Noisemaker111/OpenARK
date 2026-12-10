@@ -18,6 +18,7 @@ pub mod plan;
 pub mod sdk_dump;
 pub mod skin_wardrobe;
 pub mod spawns;
+pub mod stream_origin;
 pub mod sync;
 pub mod telemetry;
 pub mod vigil;
@@ -233,6 +234,7 @@ mod tick {
         crate::telemetry::deactivate();
         crate::vigil::deactivate();
         crate::payload_ver::deactivate();
+        crate::stream_origin::deactivate();
         STATE.with(|s| {
             *s.borrow_mut() = None;
         });
@@ -407,6 +409,17 @@ mod tick {
             });
             return true;
         }
+        if crate::stream_origin::is_query_command(&text) {
+            let player = STATE.with(|s| {
+                s.borrow()
+                    .as_ref()
+                    .and_then(|st| st.on.iter().find(|p| p.pc == pc).copied())
+            });
+            if let Some(p) = player {
+                let _ = crate::stream_origin::sync_player(p);
+            }
+            return true;
+        }
         let Some(r) = sync::parse_reply(&text) else { return true };
         let is_hello = matches!(r, sync::Reply::Hello(_));
         let hello_sync = STATE.with(|s| {
@@ -433,6 +446,7 @@ mod tick {
             is_hello.then(|| (st.dir.clone(), st.gm, p, st.on.clone(), disabled_cmds, show_hotswap_live))
         });
         if let Some((dir, gm, p, on, disabled_cmds, show_hotswap_live)) = hello_sync {
+            let _ = crate::stream_origin::sync_player(p);
             crate::map_sync::sync_player(&dir, gm, p);
             crate::map_social::sync_player(&dir, gm, p, &on);
             crate::map_beds::sync_player(gm, p);
@@ -483,6 +497,7 @@ mod tick {
 
     fn pass(st: &mut State, gm: usize, now: Instant, ch: &Changed) {
         let payload_changed = crate::payload_ver::tick(&st.dir, ch);
+        let stream_origin_changed = crate::stream_origin::tick(&st.dir, ch, &st.on, &st.sync.capable);
         let wanted_payload = crate::payload_ver::current_wanted();
         let on = players::connected(gm);
         if !st.first_pass_done {
@@ -509,6 +524,9 @@ mod tick {
                 send(&out);
                 crate::payload_ver::broadcast_update_activity(ver);
             }
+        }
+        if stream_origin_changed {
+            receipt(st);
         }
         if ch.has(LIVE_MODS_TXT) {
             check_list(st, gm, now);
@@ -683,6 +701,7 @@ mod tick {
                                     eprintln!("livemods: post-mount UpdatePublishedSession skipped ({why})");
                                 }
                                 let _ = crate::payload_ver::force_refresh();
+                                let _ = crate::stream_origin::force_refresh();
                                 broadcast_activity_to(
                                     &st.sync.capable,
                                     "mod",
@@ -951,13 +970,14 @@ mod tick {
             )
         };
         let body = format!(
-            "{{\"mtime_s\":{},\"mtime_ns\":{},\"phase\":\"{phase}\",{}\"mods\":[{}],\"wanted\":[{}],\"freeze_ms\":{},\"players\":[{}]}}\n",
+            "{{\"mtime_s\":{},\"mtime_ns\":{},\"phase\":\"{phase}\",{}\"mods\":[{}],\"wanted\":[{}],\"freeze_ms\":{},\"stream_origin\":{},\"players\":[{}]}}\n",
             st.mtime.0,
             st.mtime.1,
             restart.map(|w| format!("\"why\":\"{w}\",")).unwrap_or_default(),
             q(&active),
             q(&wanted),
             st.freeze_ms.map(|m| format!("{m:.1}")).unwrap_or("null".into()),
+            crate::stream_origin::status_json_value(),
             st.on.iter().map(player).collect::<Vec<_>>().join(",")
         );
         if body == st.last {
