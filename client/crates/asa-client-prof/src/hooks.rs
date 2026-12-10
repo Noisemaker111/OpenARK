@@ -1145,25 +1145,30 @@ pub struct VramHysteresisConfig {
     pub grow_cooldown_ticks: u32,
 }
 
+impl VramHysteresisConfig {
+    /// Single source of truth for the shipped tuning (used by `Default` and the GameThread static).
+    pub const DEFAULT: Self = Self {
+        min_pool_mb: 1200,
+        max_pool_mb: 2600,
+        high_vram_max_pool_mb: 3200,
+        target_pressure: 0.83,
+        high_water_pressure: 0.855,
+        panic_pressure: 0.895,
+        low_water_pressure: 0.77,
+        non_stream_tex_allowance_mb: 192.0,
+        quantum_mb: 64,
+        min_step_down_mb: 128,
+        max_step_down_mb: 384,
+        panic_max_step_down_mb: 512,
+        step_up_mb: 128,
+        grow_confirm_ticks: 3,
+        grow_cooldown_ticks: 5,
+    };
+}
+
 impl Default for VramHysteresisConfig {
     fn default() -> Self {
-        Self {
-            min_pool_mb: 1200,
-            max_pool_mb: 2600,
-            high_vram_max_pool_mb: 3200,
-            target_pressure: 0.83,
-            high_water_pressure: 0.855,
-            panic_pressure: 0.895,
-            low_water_pressure: 0.77,
-            non_stream_tex_allowance_mb: 192.0,
-            quantum_mb: 64,
-            min_step_down_mb: 128,
-            max_step_down_mb: 384,
-            panic_max_step_down_mb: 512,
-            step_up_mb: 128,
-            grow_confirm_ticks: 3,
-            grow_cooldown_ticks: 5,
-        }
+        Self::DEFAULT
     }
 }
 
@@ -1212,6 +1217,8 @@ pub struct VramBudgetHysteresisController {
     low_streak: u32,
     shrink_count: u64,
     grow_count: u64,
+    /// Sequence number of the last DXGI sample consumed by `step_sample` (0 = none yet).
+    last_seq: u64,
 }
 
 impl Default for VramBudgetHysteresisController {
@@ -1229,6 +1236,7 @@ impl VramBudgetHysteresisController {
             low_streak: 0,
             shrink_count: 0,
             grow_count: 0,
+            last_seq: 0,
         }
     }
 
@@ -1238,6 +1246,7 @@ impl VramBudgetHysteresisController {
         self.low_streak = 0;
         self.shrink_count = 0;
         self.grow_count = 0;
+        self.last_seq = 0;
     }
 
     #[inline]
@@ -1253,6 +1262,35 @@ impl VramBudgetHysteresisController {
     #[inline]
     pub fn grow_count(&self) -> u64 {
         self.grow_count
+    }
+
+    /// Advance the controller only when `seq` is a DXGI sample it has not consumed yet.
+    /// The GameThread enforces CVars every 60 frames (~0.5-2.5 Hz depending on FPS) while DXGI is
+    /// sampled at 1 Hz, so re-stepping the same stale sample would double-shrink on one reading and
+    /// make cooldown/confirm counts depend on FPS. A repeated `seq` returns `Hold` with no state change.
+    pub fn step_sample(
+        &mut self,
+        seq: u64,
+        local_usage_mb: f64,
+        local_budget_mb: f64,
+        alloc_tex_pool_mb: i64,
+    ) -> VramHysteresisDecision {
+        if seq != 0 && seq == self.last_seq {
+            let cur = self.current_target_pool_mb();
+            let pressure = if local_budget_mb.is_finite() && local_budget_mb > 0.0 && local_usage_mb.is_finite() {
+                (local_usage_mb / local_budget_mb).clamp(0.0, 2.0)
+            } else {
+                0.0
+            };
+            return VramHysteresisDecision {
+                action: VramHysteresisAction::Hold,
+                target_pool_mb: cur,
+                pressure_ratio: pressure,
+                budget_safe_pool_mb: cur,
+            };
+        }
+        self.last_seq = seq;
+        self.step(local_usage_mb, local_budget_mb, alloc_tex_pool_mb)
     }
 
     /// Advance the hysteresis controller by one 1 Hz sample from live DXGI `QueryVideoMemoryInfo`.
@@ -1892,23 +1930,7 @@ mod win_hooks {
     static CVAR_DRIFTS: Mutex<Vec<CvarDriftEvent>> = Mutex::new(Vec::new());
     static STANDALONE_PATCHES: Mutex<Vec<StandalonePatch>> = Mutex::new(Vec::new());
     static VRAM_HYSTERESIS: Mutex<VramBudgetHysteresisController> =
-        Mutex::new(VramBudgetHysteresisController::new(VramHysteresisConfig {
-            min_pool_mb: 1200,
-            max_pool_mb: 2600,
-            high_vram_max_pool_mb: 3200,
-            target_pressure: 0.83,
-            high_water_pressure: 0.855,
-            panic_pressure: 0.895,
-            low_water_pressure: 0.77,
-            non_stream_tex_allowance_mb: 192.0,
-            quantum_mb: 64,
-            min_step_down_mb: 128,
-            max_step_down_mb: 384,
-            panic_max_step_down_mb: 512,
-            step_up_mb: 128,
-            grow_confirm_ticks: 3,
-            grow_cooldown_ticks: 5,
-        }));
+        Mutex::new(VramBudgetHysteresisController::new(VramHysteresisConfig::DEFAULT));
 
     struct InFlightGuard;
     impl InFlightGuard {
@@ -2355,7 +2377,7 @@ mod win_hooks {
                     };
                     let alloc_pool_mb = (alloc_pool_bytes / (1024 * 1024)).max(0);
                     if let Ok(mut ctrl) = VRAM_HYSTERESIS.lock() {
-                        let dec = ctrl.step(s.local_usage_mb, s.local_budget_mb, alloc_pool_mb);
+                        let dec = ctrl.step_sample(s.seq, s.local_usage_mb, s.local_budget_mb, alloc_pool_mb);
                         SNAP_VRAM_HYST_ACTIVE.store(true, Ordering::Release);
                         SNAP_VRAM_HYST_POOL_MB.store(dec.target_pool_mb as u32, Ordering::Release);
                         SNAP_VRAM_HYST_PRESSURE_BITS.store(
@@ -4275,5 +4297,70 @@ mod tests {
         let b0 = fresh_b.step(5500.0, 6900.0, 640);
         assert_eq!(b0.action, VramHysteresisAction::Init);
         assert_eq!(b0.target_pool_mb, 1200);
+    }
+
+    #[test]
+    fn vram_hysteresis_ignores_stale_dxgi_sample_so_fps_cannot_double_shrink() {
+        // GameThread enforcement runs every 60 frames (~1.6 Hz at 100 FPS) but DXGI refreshes at 1 Hz:
+        // the same high-pressure sample is seen twice and must shrink only once.
+        let mut ctrl = VramBudgetHysteresisController::default();
+        let init = ctrl.step_sample(1, 5000.0, 6913.0, 1500);
+        assert_eq!(init.action, VramHysteresisAction::Init);
+        let first = ctrl.step_sample(2, 6300.0, 6913.0, 1700);
+        assert_eq!(first.action, VramHysteresisAction::Shrink);
+        let after_first = ctrl.current_target_pool_mb();
+        for _ in 0..5 {
+            let again = ctrl.step_sample(2, 6300.0, 6913.0, 1700);
+            assert_eq!(again.action, VramHysteresisAction::Hold);
+            assert_eq!(again.target_pool_mb, after_first);
+        }
+        assert_eq!(ctrl.shrink_count(), 1);
+        assert_eq!(ctrl.step_sample(3, 6300.0, 6913.0, 1700).action, VramHysteresisAction::Shrink);
+        assert_eq!(ctrl.shrink_count(), 2);
+    }
+
+    #[test]
+    fn vram_hysteresis_closed_loop_holds_rtx3070_under_88pct_without_pool_collapse() {
+        // Closed-loop model of an 8 GB RTX 3070 (DXGI budget 6,913 MB): local usage = non-streaming
+        // residents + streamed textures, where the streamer fills up to min(pool, demand) and UE5 needs
+        // a few seconds to evict down to a newly lowered pool. Demand swings through a heavy biome
+        // (redwoods + dinos, Wave 9 Run 3 cliff), a light biome and back.
+        let budget = 6913.0_f64;
+        let mut ctrl = VramBudgetHysteresisController::default();
+        let mut streamed = 2300.0_f64;
+        let mut max_settled_pressure = 0.0_f64;
+        let mut min_pool = i32::MAX;
+        let mut pool_changes = 0u32;
+        let mut prev_pool = None;
+        for sec in 0..600u64 {
+            let (non_stream, demand): (f64, f64) = match sec {
+                0..=179 => (4300.0, 2400.0),   // heavy biome: unbounded would sit at 6,700 / 6,913 = 96.9%
+                180..=359 => (3500.0, 1100.0), // light biome
+                _ => (4500.0, 2600.0),         // heavier return trip
+            };
+            let usage = non_stream + streamed;
+            let d = ctrl.step_sample(sec + 1, usage, budget, streamed.round() as i64);
+            let pool = d.target_pool_mb as f64;
+            min_pool = min_pool.min(d.target_pool_mb);
+            if prev_pool.is_some_and(|p| p != d.target_pool_mb) {
+                pool_changes += 1;
+            }
+            prev_pool = Some(d.target_pool_mb);
+            // Streamer: evicts toward the pool at <= 300 MB/s, streams in toward demand at <= 200 MB/s.
+            let want = demand.min(pool);
+            streamed = if want < streamed { (streamed - 300.0).max(want) } else { (streamed + 200.0).min(want) };
+            // Ignore the 15 s transient after each biome change; steady state is what WDDM pages on.
+            let settled = !matches!(sec % 180, 0..=14);
+            if settled {
+                max_settled_pressure = max_settled_pressure.max((non_stream + streamed) / budget);
+            }
+        }
+        assert!(
+            max_settled_pressure <= 0.88,
+            "settled local VRAM must stay <= 88% of DXGI budget, got {:.1}%",
+            max_settled_pressure * 100.0
+        );
+        assert!(min_pool >= 1200, "pool must never collapse below 1,200 MB (stock UE5 drops to 382 MB), got {min_pool}");
+        assert!(pool_changes <= 24, "pool must not sawtooth: {pool_changes} changes in 600 s");
     }
 }
