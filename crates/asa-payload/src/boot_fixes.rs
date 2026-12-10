@@ -26,6 +26,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use asa_abi::{funcs, globals, hooks, HostApi};
+use asa_sdk::classes::{NPCZoneManager, ShooterGameMode};
+
+// Compile-time parity checks against verified UE 5.8.3 disassembly.
+const _: () = assert!(ShooterGameMode::HIBERNATION_MANAGER == 0x1268);
+const _: () = assert!(NPCZoneManager::NPC_SPAWN_LIMITS == 0x0600);
 
 use crate::mem_fixes::is_range_readable;
 use crate::win32::{GetModuleHandleA, GetProcAddress, SetEnvironmentVariableA};
@@ -181,8 +186,13 @@ unsafe extern "C" fn hook_gamemode_tick(this: usize, delta_seconds: f32) {
                 let spawner_ticks = SPAWNER_TICK_COUNT.load(Ordering::Relaxed);
                 let fast_forward = if let Ok(mut g) = ADVERTISE_GATE.lock() {
                     let gate = g.get_or_insert_with(StartupAdvertiseGate::default);
-                    if gate.ticks() == 0 && is_range_readable(this + 0x1268, 8) {
-                        let hiber_mgr = unsafe { *((this + 0x1268) as *const usize) };
+                    if gate.ticks() == 0
+                        && is_range_readable(this + ShooterGameMode::HIBERNATION_MANAGER, 8)
+                    {
+                        let hiber_mgr = unsafe {
+                            ShooterGameMode::hibernation_manager(this as *const u8)
+                                .map_or(0, |p| p as usize)
+                        };
                         if hiber_mgr > 0x10000
                             && hiber_mgr < 0x0000_7FFF_FFFF_0000
                             && (hiber_mgr & 7) == 0

@@ -28,6 +28,16 @@ use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::Instant;
 
 use asa_abi::{funcs, globals, hooks, HostApi};
+use asa_sdk::classes::PrimalDinoCharacter;
+
+// Compile-time parity checks against verified UE 5.8.3 disassembly.
+const _: () = assert!(PrimalDinoCharacter::LAST_ENTER_STASIS_TIME == 0x0160);
+const _: () = assert!(PrimalDinoCharacter::LAST_EXIT_STASIS_TIME == 0x0168);
+const _: () = assert!(PrimalDinoCharacter::TARGETING_TEAM == 0x01A8);
+const _: () = assert!(PrimalDinoCharacter::B_STASISED == 0x01E4);
+const _: () = assert!(PrimalDinoCharacter::B_STASISED_MASK == 0x08);
+const _: () = assert!(PrimalDinoCharacter::B_IS_DEAD == 0x178B);
+const _: () = assert!(PrimalDinoCharacter::B_IS_DEAD_MASK == 0x20);
 
 use crate::mem_fixes::is_range_readable;
 use crate::{host, log};
@@ -558,13 +568,6 @@ const CLASS_KIND_STATUS_COMP: u8 = 2;
 const UOBJECT_CLASS_OFF: usize = 0x10;
 const UOBJECT_OUTER_OFF: usize = 0x20;
 const USTRUCT_SUPER_OFF: usize = 0x40;
-const PRIMAL_ACTOR_ENTER_STASIS_OFF: usize = 0x160;
-const PRIMAL_ACTOR_EXIT_STASIS_OFF: usize = 0x168;
-const PRIMAL_ACTOR_TARGETING_TEAM_OFF: usize = 0x1A8;
-const PRIMAL_ACTOR_STASISED_BYTE_OFF: usize = 0x1E4;
-const PRIMAL_ACTOR_STASISED_MASK: u8 = 0x08;
-const PRIMAL_CHAR_IS_DEAD_BYTE_OFF: usize = 0x178B;
-const PRIMAL_CHAR_IS_DEAD_MASK: u8 = 0x20;
 const SAVE_REC_OBJ_OFF: usize = 0xB8;
 const WILD_TEAM_THRESHOLD: i32 = 50_000;
 
@@ -631,19 +634,18 @@ unsafe extern "C" fn asa_check_skip_stasis_save(rec_ptr: usize, prev_hash_ptr: u
         _ => return 0,
     };
 
-    let stasised = (unsafe { *((dino_ptr + PRIMAL_ACTOR_STASISED_BYTE_OFF) as *const u8) }
-        & PRIMAL_ACTOR_STASISED_MASK)
-        != 0;
-    let team = unsafe { *((dino_ptr + PRIMAL_ACTOR_TARGETING_TEAM_OFF) as *const i32) };
-    let is_dead = (unsafe { *((dino_ptr + PRIMAL_CHAR_IS_DEAD_BYTE_OFF) as *const u8) }
-        & PRIMAL_CHAR_IS_DEAD_MASK)
-        != 0;
+    let dino_p = dino_ptr as *const u8;
+    let stasised = unsafe { PrimalDinoCharacter::b_stasised(dino_p) }.unwrap_or(false);
+    let team = unsafe { PrimalDinoCharacter::targeting_team(dino_p) }.unwrap_or(WILD_TEAM_THRESHOLD);
+    let is_dead = unsafe { PrimalDinoCharacter::b_is_dead(dino_p) }.unwrap_or(true);
     if !stasised || team >= WILD_TEAM_THRESHOLD || is_dead {
         return 0;
     }
 
-    let enter_bits = unsafe { *((dino_ptr + PRIMAL_ACTOR_ENTER_STASIS_OFF) as *const u64) };
-    let exit_bits = unsafe { *((dino_ptr + PRIMAL_ACTOR_EXIT_STASIS_OFF) as *const u64) };
+    let enter_bits = unsafe { PrimalDinoCharacter::last_enter_stasis_time(dino_p) }
+        .map_or(0, f64::to_bits);
+    let exit_bits = unsafe { PrimalDinoCharacter::last_exit_stasis_time(dino_p) }
+        .map_or(0, f64::to_bits);
     let guid = (
         unsafe { *(rec_ptr as *const u64) },
         unsafe { *((rec_ptr + 8) as *const u64) },

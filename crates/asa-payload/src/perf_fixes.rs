@@ -10,6 +10,22 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use asa_abi::{funcs, hooks, HostApi};
+use asa_sdk::classes::{NPCZoneManager, PrimalDinoCharacter, ShooterGameMode};
+
+// Compile-time parity checks against verified UE 5.8.3 disassembly.
+const _: () = assert!(PrimalDinoCharacter::GENE_TRAITS == 0x1DD0);
+const _: () = assert!(PrimalDinoCharacter::B_IS_FEMALE == 0x2AB7);
+const _: () = assert!(PrimalDinoCharacter::B_IS_FEMALE_MASK == (1 << 3));
+const _: () = assert!(PrimalDinoCharacter::B_IS_BABY == 0x2ABD);
+const _: () = assert!(PrimalDinoCharacter::B_IS_BABY_MASK == (1 << 5));
+const _: () = assert!(NPCZoneManager::B_ENABLED == 0x0520);
+const _: () = assert!(NPCZoneManager::B_ENABLED_MASK == 0xFF);
+const _: () = assert!(NPCZoneManager::USE_DESIRED_NUMBER_OF_NPC == 0x0610);
+const _: () = assert!(NPCZoneManager::NUM_NPC_SPAWNED == 0x0620);
+const _: () = assert!(NPCZoneManager::NUM_SPAWN_FAILURES == 0x0624);
+const _: () = assert!(ShooterGameMode::HIBERNATION_MANAGER == 0x1268);
+const _: () = assert!(ShooterGameMode::NPC_ACTIVE_COUNT == 0x39D4);
+const _: () = assert!(ShooterGameMode::NPC_COUNT == 0x39D8);
 
 use crate::uobject_census::resolve_fname;
 use crate::{host, log};
@@ -491,11 +507,9 @@ static GENE_CACHE: Mutex<Option<GeneCache>> = Mutex::new(None);
 
 #[inline]
 unsafe fn read_dino_baby_female_flags(creature: usize) -> u8 {
-    // Verified from UE 5.8.3 reflection getters:
-    //   bIsBaby   @ 0x04ED3050: ([rcx + 0x2ABD] >> 5) & 1
-    //   bIsFemale @ 0x04ED2880: ([rcx + 0x2AB7] >> 3) & 1
-    let is_baby = (unsafe { *((creature + 0x2ABD) as *const u8) } >> 5) & 1;
-    let is_female = (unsafe { *((creature + 0x2AB7) as *const u8) } >> 3) & 1;
+    let ptr = creature as *const u8;
+    let is_baby = u8::from(unsafe { PrimalDinoCharacter::b_is_baby(ptr) }.unwrap_or(false));
+    let is_female = u8::from(unsafe { PrimalDinoCharacter::b_is_female(ptr) }.unwrap_or(false));
     (is_baby << 1) | is_female
 }
 
@@ -542,7 +556,10 @@ unsafe extern "C" fn hook_can_trait_be_added_fast(
                 if let Ok(mut g) = GENE_CACHE.lock() {
                     let c = g.get_or_insert_with(GeneCache::default);
                     if is_dino_class(c, cls) {
-                        let num_traits = unsafe { *((creature + 0x1DD8) as *const i32) };
+                        let num_traits = unsafe {
+                            PrimalDinoCharacter::gene_traits(creature as *const u8)
+                                .map_or(-1, |arr| arr.count)
+                        };
                         if num_traits == 0 {
                             let flags = unsafe { read_dino_baby_female_flags(creature) };
                             let key = (this, cls, trait_id, flags);
@@ -1000,8 +1017,8 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
     if !valid_ptr(this) {
         return unsafe { orig(this) };
     }
-    let enabled = unsafe { *((this + 0x520) as *const u8) };
-    if enabled == 0 {
+    let enabled = unsafe { NPCZoneManager::b_enabled(this as *const u8) }.unwrap_or(false);
+    if !enabled {
         return unsafe { orig(this) };
     }
 
@@ -1057,9 +1074,10 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
         std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::GET_CURRENT_NUM_NPC as usize)
     };
     let cur = unsafe { get_cur(this) };
-    let desired = unsafe { *((this + 0x610) as *const i32) };
-    let total_spawned = unsafe { *((this + 0x620) as *const i32) };
-    let fails = unsafe { *((this + 0x624) as *const i32) };
+    let spawner_ptr = this as *const u8;
+    let desired = unsafe { NPCZoneManager::use_desired_number_of_npc(spawner_ptr) }.unwrap_or(0);
+    let total_spawned = unsafe { NPCZoneManager::num_npc_spawned(spawner_ptr) }.unwrap_or(0);
+    let fails = unsafe { NPCZoneManager::num_spawn_failures(spawner_ptr) }.unwrap_or(0);
 
     let decision = if let Ok(mut g) = SPAWNER_HEALTH.lock() {
         let map = g.get_or_insert_with(|| HashMap::with_capacity(256));
@@ -1072,7 +1090,8 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
     match decision {
         SpawnerDecision::Run => {
             let ret = unsafe { orig(this) };
-            let after_total = unsafe { *((this + 0x620) as *const i32) };
+            let after_total =
+                unsafe { NPCZoneManager::num_npc_spawned(spawner_ptr) }.unwrap_or(total_spawned);
             crate::boot_fixes::note_spawner_tick(ret != 0 || after_total != total_spawned);
             ret
         }
@@ -1307,12 +1326,16 @@ fn read_live_npc_census(exe_base: usize) -> Option<NpcCensus> {
         return None;
     }
     let gm = CACHED_GAME_MODE.load(Ordering::Acquire);
-    if !valid_ptr(gm) || !is_range_readable(gm + 0x39D4, 8) || !is_range_readable(gm + 0x1268, 8) {
+    if !valid_ptr(gm)
+        || !is_range_readable(gm + ShooterGameMode::NPC_ACTIVE_COUNT, 8)
+        || !is_range_readable(gm + ShooterGameMode::HIBERNATION_MANAGER, 8)
+    {
         return None;
     }
-    let active = unsafe { *((gm + 0x39D4) as *const i32) };
-    let live_total = unsafe { *((gm + 0x39D8) as *const i32) };
-    let hiber_mgr = unsafe { *((gm + 0x1268) as *const usize) };
+    let gm_ptr = gm as *const u8;
+    let active = unsafe { ShooterGameMode::npc_active_count(gm_ptr) }.unwrap_or(0);
+    let live_total = unsafe { ShooterGameMode::npc_count(gm_ptr) }.unwrap_or(0);
+    let hiber_mgr = unsafe { ShooterGameMode::hibernation_manager(gm_ptr) }.map_or(0, |p| p as usize);
     let (arr_num, struct_num, free_num) =
         if valid_ptr(hiber_mgr) && is_range_readable(hiber_mgr + 0x540, 0xA8) {
             let a = unsafe { *((hiber_mgr + 0x540) as *const i32) };
@@ -1504,5 +1527,20 @@ mod tests {
         assert_eq!(c.hibernated_struct, 0);
         assert_eq!(c.total, 14905);
         assert_eq!(c.g_hiber, 1);
+    }
+
+    #[test]
+    fn dino_baby_female_flags_roundtrip_via_asa_sdk() {
+        let mut buf = vec![0u64; (PrimalDinoCharacter::SIZE + 7) / 8];
+        let ptr = buf.as_mut_ptr() as *mut u8;
+        unsafe {
+            assert_eq!(read_dino_baby_female_flags(ptr as usize), 0b00);
+            assert!(PrimalDinoCharacter::set_b_is_female(ptr, true));
+            assert_eq!(read_dino_baby_female_flags(ptr as usize), 0b01);
+            assert!(PrimalDinoCharacter::set_b_is_baby(ptr, true));
+            assert_eq!(read_dino_baby_female_flags(ptr as usize), 0b11);
+            assert!(PrimalDinoCharacter::set_b_is_female(ptr, false));
+            assert_eq!(read_dino_baby_female_flags(ptr as usize), 0b10);
+        }
     }
 }
