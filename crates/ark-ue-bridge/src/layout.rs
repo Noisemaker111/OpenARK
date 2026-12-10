@@ -81,6 +81,10 @@ pub struct SceneExtractorLayout {
     pub prim_bounds_scale: usize,
 
     // --- UStaticMeshComponent & UInstancedStaticMeshComponent ---
+    /// `UMeshComponent::OverrideMaterials` (`TArray<UMaterialInterface*>`, client property descriptor `0x0B19A5F0`).
+    pub mesh_override_materials: usize,
+    /// `UStaticMesh::StaticMaterials` (`TArray<FStaticMaterial>`, stride 64B, client property descriptor `0x0B497000`).
+    pub static_mesh_materials: usize,
     /// `UStaticMeshComponent::StaticMesh` (client generated property descriptor at `0x0B21E4E0`).
     pub static_mesh_asset: usize,
     /// `UInstancedStaticMeshComponent::PerInstanceSMData` (client disasm `0x02FA05B0`, 64B per matrix).
@@ -91,6 +95,10 @@ pub struct SceneExtractorLayout {
     pub ism_num_custom_data_floats: usize,
     /// `UInstancedStaticMeshComponent::PerInstanceSMCustomData` (client property descriptor at `0x0AFCD038`).
     pub ism_per_instance_custom_data: usize,
+    /// `UInstancedStaticMeshComponent::InstanceStartCullDistance` (`i32`, client property descriptor `0x0AFCD258`).
+    pub ism_instance_start_cull_distance: usize,
+    /// `UInstancedStaticMeshComponent::InstanceEndCullDistance` (`i32`, client property descriptor `0x0AFCD220`).
+    pub ism_instance_end_cull_distance: usize,
 
     // --- USkinnedMeshComponent & USkeletalMeshComponent (Client-verified!) ---
     /// `USkinnedMeshComponent::SkeletalMesh` (`USkeletalMesh*`, client disasm `0x02D1D306` & `0x02C8C119`; `+0x18` vs server `+0x0710`).
@@ -130,27 +138,31 @@ pub struct SceneExtractorLayout {
     /// `UDirectionalLightComponent::LightSourceAngle` (`f32`, SDK `+0x0478`).
     pub dir_light_source_angle: usize,
 
-    // --- ALandscapeProxy & ULandscapeComponent ---
+    // --- ALandscapeProxy, ULandscapeComponent & UWaterMeshComponent (Client-verified!) ---
     /// `ALandscapeProxy::LandscapeMaterial` (`UMaterialInterface*`, SDK `+0x0650`).
     pub landscape_proxy_material: usize,
     /// `ALandscapeProxy::LandscapeComponents` (`TArray<ULandscapeComponent*>`, SDK `+0x0688`).
     pub landscape_proxy_components: usize,
-    /// `ULandscapeComponent::SectionBaseX` (`i32`, SDK `+0x0698`).
+    /// `ULandscapeComponent::SectionBaseX` (`i32`, client property descriptor `0x0B896080`).
     pub landscape_comp_section_base_x: usize,
-    /// `ULandscapeComponent::SectionBaseY` (`i32`, SDK `+0x069C`).
+    /// `ULandscapeComponent::SectionBaseY` (`i32`, client property descriptor `0x0B896048`).
     pub landscape_comp_section_base_y: usize,
-    /// `ULandscapeComponent::ComponentSizeQuads` (`i32`, SDK `+0x06A0`).
+    /// `ULandscapeComponent::ComponentSizeQuads` (`i32`, client property descriptor `0x0B896010`).
     pub landscape_comp_size_quads: usize,
-    /// `ULandscapeComponent::SubsectionSizeQuads` (`i32`, SDK `+0x06A4`).
+    /// `ULandscapeComponent::SubsectionSizeQuads` (`i32`, client property descriptor `0x0B896178`).
     pub landscape_comp_subsection_size_quads: usize,
-    /// `ULandscapeComponent::NumSubsections` (`i32`, SDK `+0x06A8`).
+    /// `ULandscapeComponent::NumSubsections` (`i32`, client property descriptor `0x0B896140`).
     pub landscape_comp_num_subsections: usize,
-    /// `ULandscapeComponent::WeightmapScaleBias` (`FVector4d` 32B, SDK `+0x0700`).
+    /// `ULandscapeComponent::WeightmapScaleBias` (`FVector4d` 32B, client property descriptor `0x0B895F20`).
     pub landscape_comp_weightmap_scale_bias: usize,
-    /// `ULandscapeComponent::HeightmapScaleBias` (`FVector4d` 32B, SDK `+0x0730`).
+    /// `ULandscapeComponent::HeightmapScaleBias` (`FVector4d` 32B, client property descriptor `0x0B895CB0`).
     pub landscape_comp_heightmap_scale_bias: usize,
-    /// `ULandscapeComponent::HeightmapTexture` (`UTexture2D*`, SDK `+0x07A8`).
+    /// `ULandscapeComponent::HeightmapTexture` (`UTexture2D*`, client property descriptor `0x0B895B00`).
     pub landscape_comp_heightmap_texture: usize,
+    /// `ULandscapeComponent::WeightmapTextures` (`TArray<UTexture2D*>`, client property descriptor `0x0B895C00`).
+    pub landscape_comp_weightmap_textures: usize,
+    /// `UWaterMeshComponent::FarDistanceMeshHeightWithoutOcean` (`f64`, client property descriptor `0x0C457210`).
+    pub water_mesh_far_height: usize,
 
     // --- Subsystems 4 & 5 Key Runtime Offsets ---
     /// `UCharacterMovementComponent::UpdatedComponent` (`USceneComponent*`, client disasm `0x0382F8C6`).
@@ -222,11 +234,15 @@ pub const CLIENT_98_15_LAYOUT: SceneExtractorLayout = SceneExtractorLayout {
     prim_bounds_scale: 0x0360,
 
     // UStaticMeshComponent & UInstancedStaticMeshComponent
+    mesh_override_materials: 0x06B0,
+    static_mesh_materials: 0x0168,
     static_mesh_asset: 0x0728,
     ism_per_instance_data: 0x0800,
     ism_instance_stride: 64,
     ism_num_custom_data_floats: 0x0880,
     ism_per_instance_custom_data: 0x0888,
+    ism_instance_start_cull_distance: 0x08B4,
+    ism_instance_end_cull_distance: 0x08B8,
 
     // USkinnedMeshComponent & USkeletalMeshComponent (client-verified offsets)
     skinned_skeletal_mesh: 0x0728,
@@ -255,17 +271,19 @@ pub const CLIENT_98_15_LAYOUT: SceneExtractorLayout = SceneExtractorLayout {
     spot_light_outer_cone: 0x045C,
     dir_light_source_angle: 0x0478,
 
-    // ALandscapeProxy & ULandscapeComponent
+    // ALandscapeProxy, ULandscapeComponent & UWaterMeshComponent (client-verified)
     landscape_proxy_material: 0x0650,
     landscape_proxy_components: 0x0688,
-    landscape_comp_section_base_x: 0x0698,
-    landscape_comp_section_base_y: 0x069C,
-    landscape_comp_size_quads: 0x06A0,
-    landscape_comp_subsection_size_quads: 0x06A4,
-    landscape_comp_num_subsections: 0x06A8,
-    landscape_comp_weightmap_scale_bias: 0x0700,
-    landscape_comp_heightmap_scale_bias: 0x0730,
-    landscape_comp_heightmap_texture: 0x07A8,
+    landscape_comp_section_base_x: 0x06B0,
+    landscape_comp_section_base_y: 0x06B4,
+    landscape_comp_size_quads: 0x06B8,
+    landscape_comp_subsection_size_quads: 0x06BC,
+    landscape_comp_num_subsections: 0x06C0,
+    landscape_comp_weightmap_scale_bias: 0x0710,
+    landscape_comp_heightmap_scale_bias: 0x0740,
+    landscape_comp_heightmap_texture: 0x07B8,
+    landscape_comp_weightmap_textures: 0x07D0,
+    water_mesh_far_height: 0x0930,
 
     // Subsystems 4 & 5
     char_move_updated_component: 0x00F8,

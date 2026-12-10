@@ -10,9 +10,9 @@ The JSONL reports scene counts, steady capture sample count, mean and maximum, d
 
 ## Cutover status
 
-Live ABI 2 supports an optional offscreen Vulkan device. The host copies real resident position and index buffers from the static and skeletal render data, uses the captured LWC camera and world transforms, and draws real ISM batches from their native matrices. The pass shades the triangles using diagnostic colors and captured light descriptors. Skeletal meshes use bind-pose vertices, with camera-enclosing bind poses omitted from the preview. Assets with unavailable CPU buffers are skipped, and a frame with no usable geometry or a clear-only readback returns a GPU render error. The proof runner sets `ASA_RENDERER_RETAIN_MESH_CPU=1` to retain CPU buffers at the verified inline and streaming serializers on the isolated test install. That retention applies in both A/B conditions for the session. `ASA_RENDERER_FRAME_DIR` saves completed Rust frames as `renderer-rust-<frame>.png`.
+Live ABI 2 drives a persistent-cache 5-pass HDR Vulkan live renderer (`Pass 1` 2048×2048 directional PCF shadow map, `Pass 2` Cook-Torrance GGX PBR with live `ALandscape` early-Z terrain + resident `UTexture2D` BC1/BC2/BC3/BC7/BGRA8/RGBA8 albedo & alpha-tested foliage cutout, `Pass 3` depth-gated atmospheric sky & smooth C2 Perlin cumulus clouds, `Pass 4` depth-aware Beer-Lambert/Fresnel water surface with shoreline surf foam, `Pass 5` ACES filmic tonemapping). The host caches GPU vertex/index buffers (with dual near/far LODs, including one-time spatial vertex-clustered far LODs for single-LOD Nanite fallbacks) and resident textures across frames, runs `ark-simd` 8-wide AVX2+FMA frustum culling over persistent SoA ISM AABBs, and extracts 100% CPU-resident 16-bit terrain heightfields from `ULandscapeHeightfieldCollisionComponent` (`HeightfieldRef` `+0x768` -> `Chaos::FHeightField` `+0x30`). `ASA_RENDERER_RETAIN_MESH_CPU=1` retains `FStaticMeshVertexBuffer` normals/UVs and non-VT `UTexture2D` bulk mips alongside vertex positions/indices on the isolated test install.
 
-UE still runs its original view family, native Slate draw and DXGI present. Full cutover needs renderer-owned asset lifetimes, a path for GPU-only geometry, Nanite and Landscape, material and lighting parity, and skin weights with the current pose and inverse bind matrices. Native Slate needs an alpha-preserving target and synchronized D3D12/Vulkan sharing on the same adapter, followed by resize-safe swapchain output. The offscreen pass currently runs once per telemetry window and uses the coarsest available CPU-resident LOD. Runtime component replacements inside an unchanged actor-array header and registration changes outside the observed dirty lists need dedicated lifecycle notifications.
+UE still runs its original view family, native Slate draw and DXGI present. Remaining work for full swapchain cutover: Virtual Texture (`FVirtualTextureBuiltData` at `FTexturePlatformData + 0x28`, where cooked ASA rock/leaf atlases store `mips=0, vt != 0`) page/mip-tail decoding, GPU skinning (`BoneTransforms` + inverse bind matrices) and first-person arms, shadow-only behind-camera canopy casters for foreground beach shadows, native Slate alpha-preserving D3D12/Vulkan interop on the same adapter, resize-safe swapchain present, and per-frame vsync-paced submission instead of per-window sampling.
 
 ## Reproduce
 
@@ -61,3 +61,24 @@ Four live frames returned 0 on the NVIDIA GeForce RTX 3070 Vulkan adapter. GPU t
 Both conditions presented through UE. The combined application still recorded frames over 25 ms, with 82 OFF and 34 ON across the windows in the table. The per-callback measurements establish the extraction bound for this run. The FPS and VRAM measurements cover concurrent UE presentation and the sampled Vulkan preview.
 
 Offline checks passed for the Windows client workspace (90 tests plus the shipped-DLL load), UE bridge (13), renderer host (5), and Vulkan renderer (8). The bridge test covers dirty transform refresh and streamed-level removal. The host CPU preparation and Vulkan culler retained their zero-allocation test coverage.
+
+## Phase 2C proof on the RTX 3070
+
+The run in `.runs/renderer/island-ZXNLe7` (`TheIsland_WP`, 1920×1080, hidden `ArkHiddenBench`, 0 visible desktop windows, exit code 0, 0 leftover `ArkAscended.exe` or `VERSION.dll`) proved `<6 ms` steady-state GPU raster on all steady frames while rendering real terrain, water, shadows, clouds, UVs/normals, and resident UE5 textures.
+
+| Metric | Phase 2B (`island-fJiHbE`) | Phase 2C (`island-ZXNLe7`, steady frames 2–4) |
+| --- | ---: | ---: |
+| GPU raster (`render_ms`) | 52.144–58.109 ms | **5.643–5.697 ms** (8.831 ms cold frame 1) |
+| Upload (`upload_ms`) | re-uploaded every frame | **0.576–1.213 ms** (237.7 ms cold cache fill; 0 static mesh/tex uploads steady) |
+| AVX2 frustum cull (`cull_ms`) | unculled (all 96,650 ISM) | **5.993–10.842 ms** (119.3 ms cold ISM SoA build) |
+| GameThread extract (`steady_mean_ms`) | 0.327–0.353 ms | **0.329–0.361 ms** (`0.326–0.485 ms` latest sample) |
+| Drawn / total instances | 97,326 / 613,355 | **12,409–12,412 / 607,218–607,222** (98.0% culled) |
+| Triangles submitted (`main` / `shadow`) | ~120M / 0 | **4.39M / 0.46M** across 285–286 draws |
+| Live `ALandscape` tiles drawn / total | 0 / 0 | **52 / 108** (`ULandscapeHeightfieldCollisionComponent` Chaos 16-bit heightfields) |
+| Persistent GPU mesh / texture cache | 0 / 0 | **793–795 meshes** (near+far LODs + terrain) / **16 unique `UTexture2D`s** (44 materials bound; 410/416 resolved albedo ptrs, remaining misses are cooked Virtual Textures `mips=0, vt != 0`) |
+| Live water plane | none | `UWaterBodyComponent` / `UWaterMeshComponent` (`z = -14455.2 cm`, `cam_z = -14293.6 cm`) |
+| Concurrent UE5 FPS / VRAM (ON windows) | 45.16 FPS / 6,444.9 MiB | **44.53 FPS / 6,609 MiB** (44.26 FPS / 6,159.8 MiB after rollback) |
+
+Visual inspection comparing `.runs/renderer/island-ZXNLe7/renderer-rust-3.png` against `renderer-on.png` confirms pixel-aligned beach geometry, real `ALandscape` foreground sand and far grassy hills occluding buried rock undersides, rippling turquoise lagoon with shoreline surf foam, smooth C2 Perlin cumulus clouds framing the Red Obelisk, crisp alpha-cutout foreground palm fronds, PCF shadows, and live coastal wildlife.
+
+Offline checks passed across all crates (126 total): Windows client workspace (90 tests + 1 shipped-DLL dynamic loader test), `ark-ue-bridge` (17 tests, including live PE64 verify, `FStaticMeshVertexBuffer` normals/UVs/sections, `u8` `EPixelFormat`, Chaos `FHeightField` 16-bit terrain extraction, and far-LOD decimation), `ark-vk-renderer` (11 tests, including headless RTX 3070 5-pass Vulkan render & C2-smooth sky regression), and `ark-renderer-host` (7 tests, including AVX2 reversed-Z frustum parity, e2e C-ABI pipeline, and zero-alloc CPU prep).

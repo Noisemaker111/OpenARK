@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use crate::extract::{is_valid_user_range, TArrayHeader};
 use crate::host_abi::{CameraSnapshot, LiveWorldSubmission, HOST_ABI_VERSION};
 use crate::{
-    InstancedStaticMeshBatchPod, LightPod, MemoryReader, SceneExtractor, SkeletalMeshPod,
-    SliceMemory, StaticMeshInstancePod, WorldSnapshotHeader, CLIENT_98_15_LAYOUT,
+    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, MemoryReader, SceneExtractor,
+    SkeletalMeshPod, SliceMemory, StaticMeshInstancePod, WorldSnapshotHeader, CLIENT_98_15_LAYOUT,
 };
 
 const FAMILY_VIEWS: u64 = 0x08; // Draw at 0x02F2C0A3; family base rbp+2F0 at 0x02F2C5A6.
@@ -30,14 +30,24 @@ enum ComponentKind {
     Ism,
     Skeletal,
     Light,
+    DirectionalLight,
+    Landscape,
+    LandscapeCollision,
+    WaterMesh,
 }
 
 pub struct ComponentClasses {
+    pub exe_base: u64,
     scene: u64,
     statics: u64,
     ism: u64,
     skeletal: u64,
     light: u64,
+    directional_light: u64,
+    landscape: u64,
+    landscape_collision: u64,
+    water_mesh: u64,
+    water_body: u64,
 }
 
 impl ComponentClasses {
@@ -45,11 +55,17 @@ impl ComponentClasses {
     pub fn read(reader: &impl MemoryReader, base: u64) -> Option<Self> {
         let class = |rva| reader.read_u64(base + rva).filter(|p| *p != 0);
         Some(Self {
-            scene: class(0x0DED_6FC8)?,    // 0x02CF662F.
-            statics: class(0x0DED_9958)?,  // 0x02D8945F.
-            ism: class(0x0DEC_9470)?,      // 0x029028FF.
-            skeletal: class(0x0DED_86D0)?, // 0x02D1BD7F.
-            light: class(0x0DED_66C0)?,    // 0x02C9424F.
+            exe_base: base,
+            scene: class(0x0DED_6FC8)?,               // 0x02CF662F.
+            statics: class(0x0DED_9958)?,             // 0x02D8945F.
+            ism: class(0x0DEC_9470)?,                 // 0x029028FF.
+            skeletal: class(0x0DED_86D0)?,            // 0x02D1BD7F.
+            light: class(0x0DED_66C0)?,               // 0x02C9424F.
+            directional_light: class(0x0DED_6C68).unwrap_or(0), // 0x02C736CF.
+            landscape: class(0x0DF5_49C8).unwrap_or(0),         // 0x049D0BDF.
+            landscape_collision: class(0x0DF5_4540).unwrap_or(0), // 0x049B4DE0.
+            water_mesh: class(0x0DF9_7DD0).unwrap_or(0),        // 0x0710C65F.
+            water_body: class(0x0DF9_67F8).unwrap_or(0),        // 0x070E536F.
         })
     }
 
@@ -60,7 +76,24 @@ impl ComponentClasses {
                 cls if cls == self.ism => return Some(ComponentKind::Ism),
                 cls if cls == self.statics => return Some(ComponentKind::Static),
                 cls if cls == self.skeletal => return Some(ComponentKind::Skeletal),
+                cls if self.directional_light != 0 && cls == self.directional_light => {
+                    return Some(ComponentKind::DirectionalLight);
+                }
                 cls if cls == self.light => return Some(ComponentKind::Light),
+                cls if self.landscape_collision != 0 && cls == self.landscape_collision => {
+                    return Some(ComponentKind::LandscapeCollision);
+                }
+                cls if self.landscape_collision == 0
+                    && self.landscape != 0
+                    && cls == self.landscape =>
+                {
+                    return Some(ComponentKind::Landscape);
+                }
+                cls if (self.water_mesh != 0 && cls == self.water_mesh)
+                    || (self.water_body != 0 && cls == self.water_body) =>
+                {
+                    return Some(ComponentKind::WaterMesh);
+                }
                 cls if cls == self.scene => return Some(ComponentKind::Scene),
                 _ => class = reader.read_u64(class.checked_add(SUPER_STRUCT)?)?,
             }
@@ -107,6 +140,8 @@ struct Components {
     ism: Vec<InstancedStaticMeshBatchPod>,
     skeletal: Vec<SkeletalMeshPod>,
     lights: Vec<LightPod>,
+    landscapes: Vec<LandscapeTilePod>,
+    water_level_z: Option<f64>,
 }
 
 #[derive(Default)]
@@ -125,7 +160,8 @@ enum ComponentSlot {
     Static(usize),
     Ism(usize),
     Skeletal(usize),
-    Light(usize),
+    Light(usize, bool),
+    Landscape(usize, bool),
 }
 
 #[derive(Default)]
@@ -213,9 +249,15 @@ impl LiveSceneScratch {
             ComponentKind::Static => layout.static_mesh_asset + 8,
             ComponentKind::Ism => layout.ism_per_instance_custom_data + 16,
             ComponentKind::Skeletal => layout.skel_global_anim_rate_scale + 4,
-            ComponentKind::Light => {
-                (layout.light_temperature + 4).max(layout.light_b_use_temperature.byte_offset + 1)
+            ComponentKind::Light | ComponentKind::DirectionalLight => {
+                (layout.local_light_attenuation_radius + 4)
+                    .max(layout.dir_light_source_angle + 4)
+                    .max(layout.light_temperature + 4)
+                    .max(layout.light_b_use_temperature.byte_offset + 1)
             }
+            ComponentKind::Landscape => layout.landscape_comp_heightmap_texture + 8,
+            ComponentKind::LandscapeCollision => 0x770, // HeightfieldRef at +0x768 (0x049CAE9F)
+            ComponentKind::WaterMesh => layout.water_mesh_far_height + 8,
         };
         let begin = layout.scene_b_visible.byte_offset & !7;
         let mut component_fields = [0; 0xC80];
@@ -264,7 +306,134 @@ impl LiveSceneScratch {
                 ex.read_skeletal_mesh_component(component)
                     .filter(|p| is_valid_user_range(p.skinned_asset_ptr, 8)),
             ),
-            ComponentKind::Light => update!(Light, lights, ex.read_light_component(component)),
+            ComponentKind::Light | ComponentKind::DirectionalLight => {
+                let is_dir = kind == ComponentKind::DirectionalLight;
+                let pod = available
+                    .then(|| {
+                        let mut p = ex.read_light_component(component)?;
+                        if is_dir {
+                            p.attenuation_radius = 0.0;
+                            p._pad = 1; // Explicit directional light marker.
+                        }
+                        Some(p)
+                    })
+                    .flatten();
+                match (slot, pod) {
+                    (Some(ComponentSlot::Light(index, _)), Some(p)) => {
+                        components.lights[index] = p
+                    }
+                    (Some(ComponentSlot::Light(index, _)), None) => {
+                        components.lights[index].visible = 0
+                    }
+                    (None, Some(p)) => components.lights.push(p),
+                    _ => {}
+                }
+            }
+            ComponentKind::Landscape => {
+                // Skip ULandscapeComponent when ULandscapeHeightfieldCollisionComponent provides
+                // the 100% CPU-resident Chaos FHeightField (HeightmapTexture CPU bulk data is
+                // discarded after UE5 GPU upload on cooked builds).
+                let pod = available
+                    .then(|| {
+                        let visible = fields
+                            .read_bool_bitfield(component, layout.scene_b_visible)
+                            .unwrap_or(true);
+                        let hidden = fields
+                            .read_bool_bitfield(component, layout.scene_b_hidden_in_game)
+                            .unwrap_or(false);
+                        if !visible || hidden {
+                            return None;
+                        }
+                        ex.read_landscape_component(component).filter(|p| {
+                            p.component_size_quads > 0
+                                && p.component_size_quads <= 512
+                                && p.num_subsections > 0
+                                && p.num_subsections <= 4
+                                && is_valid_user_range(p.heightmap_texture_ptr, 0x168)
+                        })
+                    })
+                    .flatten();
+                match (slot, pod) {
+                    (Some(ComponentSlot::Landscape(index, false)), Some(p)) => {
+                        components.landscapes[index] = p
+                    }
+                    (Some(ComponentSlot::Landscape(index, false)), None) => {
+                        components.landscapes[index].heightmap_texture_ptr = 0
+                    }
+                    (None, Some(p)) => components.landscapes.push(p),
+                    _ => {}
+                }
+            }
+            ComponentKind::LandscapeCollision => {
+                // ULandscapeHeightfieldCollisionComponent::HeightfieldRef at +0x768 (verified at
+                // 0x049CAE9F & 0x049CB3AB in ArkAscended.exe). Chaos::FHeightField stays 100%
+                // CPU-resident in RAM for physics queries even when HeightmapTexture drops CPU mips.
+                const COLLISION_HEIGHTFIELD_REF: u64 = 0x768;
+                const COLLISION_SECTION_BASE_X: u64 = 0x6B8;
+                const COLLISION_SECTION_BASE_Y: u64 = 0x6BC;
+                const COLLISION_SIZE_QUADS: u64 = 0x6C0;
+                let pod = available
+                    .then(|| {
+                        let hf_ref = fields.read_u64(component + COLLISION_HEIGHTFIELD_REF)?;
+                        if !is_valid_user_range(hf_ref, 0x40) {
+                            return None;
+                        }
+                        let transform = ex.read_ftransform(
+                            component + layout.scene_component_to_world as u64,
+                        )?;
+                        let section_base_x =
+                            fields.read_i32(component + COLLISION_SECTION_BASE_X).unwrap_or(0);
+                        let section_base_y =
+                            fields.read_i32(component + COLLISION_SECTION_BASE_Y).unwrap_or(0);
+                        let size_quads =
+                            fields.read_i32(component + COLLISION_SIZE_QUADS).unwrap_or(255);
+                        Some(LandscapeTilePod {
+                            component_ptr: component,
+                            heightmap_texture_ptr: hf_ref,
+                            transform,
+                            section_base_x,
+                            section_base_y,
+                            component_size_quads: size_quads,
+                            subsection_size_quads: size_quads,
+                            num_subsections: 1,
+                            _pad0: 1, // Marks Chaos FHeightFieldRef mode
+                            heightmap_scale_bias: [0.0; 4],
+                            weightmap_scale_bias: [0.0; 4],
+                        })
+                    })
+                    .flatten();
+                match (slot, pod) {
+                    (Some(ComponentSlot::Landscape(index, true)), Some(p)) => {
+                        components.landscapes[index] = p
+                    }
+                    (Some(ComponentSlot::Landscape(index, true)), None) => {
+                        components.landscapes[index].heightmap_texture_ptr = 0
+                    }
+                    (None, Some(p)) => components.landscapes.push(p),
+                    _ => {}
+                }
+            }
+            ComponentKind::WaterMesh => {
+                if available {
+                    if let Some(tr) = ex.read_ftransform(
+                        component + layout.scene_component_to_world as u64,
+                    ) {
+                        let z = tr.translation_xyz[2];
+                        if z.is_finite() {
+                            components.water_level_z = Some(z);
+                        }
+                    }
+                    if components.water_level_z.is_none() {
+                        if let Some(far_h) =
+                            fields.read_f64(component + layout.water_mesh_far_height as u64)
+                        {
+                            if far_h.is_finite() {
+                                components.water_level_z = Some(far_h);
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -341,6 +510,13 @@ impl LiveSceneScratch {
                 let Some(actor) = reader.read_u64(actor_slot).filter(|&p| p != 0) else {
                     continue;
                 };
+                // Skip actors marked bHidden=true (HLOD proxies, hidden collision/volume actors).
+                if reader
+                    .read_bool_bitfield(actor, layout.actor_b_hidden)
+                    .unwrap_or(false)
+                {
+                    continue;
+                }
                 if let Some(root) = reader
                     .read_u64(actor + layout.actor_root_component as u64)
                     .filter(|&p| p != 0)
@@ -366,6 +542,8 @@ impl LiveSceneScratch {
         self.components.ism.clear();
         self.components.skeletal.clear();
         self.components.lights.clear();
+        self.components.landscapes.clear();
+        self.components.water_level_z = None;
         for address in &self.active_levels {
             let Some(level) = self.levels.get_mut(address) else {
                 continue;
@@ -395,7 +573,50 @@ impl LiveSceneScratch {
             append!(Static, statics);
             append!(Ism, ism);
             append!(Skeletal, skeletal);
-            append!(Light, lights);
+            for &pod in &level.components.lights {
+                if let std::collections::hash_map::Entry::Vacant(entry) =
+                    self.slots.entry(pod.component_ptr)
+                {
+                    let is_dir = pod._pad == 1;
+                    entry.insert(ComponentSlot::Light(self.components.lights.len(), is_dir));
+                    let latest = if level.published {
+                        match self.previous_slots.get(&pod.component_ptr) {
+                            Some(ComponentSlot::Light(index, _)) => {
+                                self.previous_components.lights[*index]
+                            }
+                            _ => pod,
+                        }
+                    } else {
+                        pod
+                    };
+                    self.components.lights.push(latest);
+                }
+            }
+            for &pod in &level.components.landscapes {
+                if let std::collections::hash_map::Entry::Vacant(entry) =
+                    self.slots.entry(pod.component_ptr)
+                {
+                    let is_collision = pod._pad0 == 1;
+                    entry.insert(ComponentSlot::Landscape(
+                        self.components.landscapes.len(),
+                        is_collision,
+                    ));
+                    let latest = if level.published {
+                        match self.previous_slots.get(&pod.component_ptr) {
+                            Some(ComponentSlot::Landscape(index, _)) => {
+                                self.previous_components.landscapes[*index]
+                            }
+                            _ => pod,
+                        }
+                    } else {
+                        pod
+                    };
+                    self.components.landscapes.push(latest);
+                }
+            }
+            if self.components.water_level_z.is_none() {
+                self.components.water_level_z = level.components.water_level_z;
+            }
             level.published = true;
         }
     }
@@ -414,7 +635,10 @@ impl LiveSceneScratch {
             let kind = match slot {
                 ComponentSlot::Static(_) => ComponentKind::Static,
                 ComponentSlot::Ism(_) => ComponentKind::Ism,
-                ComponentSlot::Light(_) => ComponentKind::Light,
+                ComponentSlot::Light(_, true) => ComponentKind::DirectionalLight,
+                ComponentSlot::Light(_, false) => ComponentKind::Light,
+                ComponentSlot::Landscape(_, false) => ComponentKind::Landscape,
+                ComponentSlot::Landscape(_, true) => ComponentKind::LandscapeCollision,
                 ComponentSlot::Skeletal(_) => continue,
             };
             Self::read_component(reader, component, kind, &mut self.components, Some(slot));
@@ -471,16 +695,18 @@ impl LiveSceneScratch {
             && self.components.ism.is_empty()
             && self.components.skeletal.is_empty()
             && self.components.lights.is_empty()
+            && self.components.landscapes.is_empty()
         {
             return Err("no_scene_components");
         }
-        Ok(self.submission(world, camera))
+        Ok(self.submission(world, camera, classes.exe_base))
     }
 
     fn submission(
         &self,
         world: WorldSnapshotHeader,
         camera: CameraSnapshot,
+        exe_base: u64,
     ) -> LiveWorldSubmission {
         LiveWorldSubmission {
             abi_version: HOST_ABI_VERSION,
@@ -491,6 +717,11 @@ impl LiveSceneScratch {
             ism: self.components.ism.as_slice().into(),
             skeletal: self.components.skeletal.as_slice().into(),
             lights: self.components.lights.as_slice().into(),
+            landscapes: self.components.landscapes.as_slice().into(),
+            exe_base,
+            water_level_z: self.components.water_level_z.unwrap_or(0.0),
+            has_water_level: u32::from(self.components.water_level_z.is_some()),
+            _pad2: 0,
         }
     }
 }
@@ -541,11 +772,17 @@ mod tests {
             .copy_from_slice(&6200.0f32.to_le_bytes());
         bytes[layout.light_b_use_temperature.byte_offset] = layout.light_b_use_temperature.mask;
         let classes = ComponentClasses {
+            exe_base: 0,
             scene: 0,
             statics: 0,
             ism: 0,
             skeletal: 0,
             light: class,
+            directional_light: 0,
+            landscape: 0,
+            landscape_collision: 0,
+            water_mesh: 0,
+            water_body: 0,
         };
         let mut level = CachedLevel::default();
         LiveSceneScratch::collect_component(
@@ -608,11 +845,17 @@ mod tests {
             write(&mut mem, matrices + offset, &1.0f64.to_le_bytes());
         }
         let classes = ComponentClasses {
+            exe_base: 0,
             scene: 0,
             statics: 0,
             ism: 0,
             skeletal: 0,
             light: LIGHT,
+            directional_light: 0,
+            landscape: 0,
+            landscape_collision: 0,
+            water_mesh: 0,
+            water_body: 0,
         };
         let mut scratch = LiveSceneScratch::default();
         while matches!(

@@ -59,20 +59,20 @@ unsafe fn live_slice<T>(raw: &LiveSlice<T>) -> Option<&[T]> {
 }
 
 unsafe fn submit_live(live: &mut LiveState, world: &LiveWorldSubmission) -> i32 {
-    let tel = &mut live.telemetry;
     if world.abi_version != HOST_ABI_VERSION {
         return ARK_HOST_ERR_ABI_MISMATCH;
     }
-    if tel.active_subsystem_mask & SubsystemId::Renderer3D.bit() == 0 {
+    if live.telemetry.active_subsystem_mask & SubsystemId::Renderer3D.bit() == 0 {
         return ARK_HOST_OK;
     }
     let start = std::time::Instant::now();
-    let (Some(statics), Some(ism), Some(skeletal), Some(lights)) = (unsafe {
+    let (Some(statics), Some(ism), Some(skeletal), Some(lights), Some(landscapes)) = (unsafe {
         (
             live_slice(&world.statics),
             live_slice(&world.ism),
             live_slice(&world.skeletal),
             live_slice(&world.lights),
+            live_slice(&world.landscapes),
         )
     }) else {
         return ARK_HOST_ERR_INVALID_ARG;
@@ -95,13 +95,22 @@ unsafe fn submit_live(live: &mut LiveState, world: &LiveWorldSubmission) -> i32 
     else {
         return ARK_HOST_ERR_INVALID_ARG;
     };
-    tel.frame_index += 1;
-    tel.input_static_instances = statics.len() as u32;
-    tel.input_ism_batches = ism.len() as u32;
-    tel.input_ism_instances = instance_count;
-    tel.input_skeletal_instances = skeletal.len() as u32;
-    tel.active_lights = lights.len() as u32;
+    live.telemetry.frame_index += 1;
+    live.telemetry.input_static_instances = statics.len() as u32;
+    live.telemetry.input_ism_batches = ism.len() as u32;
+    live.telemetry.input_ism_instances = instance_count;
+    live.telemetry.input_skeletal_instances = skeletal.len() as u32;
+    live.telemetry.active_lights = lights.len() as u32;
+    live.telemetry.landscape_components = landscapes.len() as u32;
     if live.gpu_requested {
+        if live.world_ptr != 0 && live.world_ptr != world.world.world_ptr {
+            live.evict_world_caches();
+        }
+        live.world_ptr = world.world.world_ptr;
+        live.exe_base = world.exe_base;
+        live.time_seconds = world.world.time_seconds;
+        live.water_level_z = world.water_level_z;
+        live.has_water_level = world.has_water_level != 0;
         live.camera = Some(world.camera);
         live.statics.clear();
         live.statics.extend_from_slice(statics);
@@ -111,8 +120,10 @@ unsafe fn submit_live(live: &mut LiveState, world: &LiveWorldSubmission) -> i32 
         live.skeletal.extend_from_slice(skeletal);
         live.lights.clear();
         live.lights.extend_from_slice(lights);
+        live.landscapes.clear();
+        live.landscapes.extend_from_slice(landscapes);
     }
-    tel.cpu_prep_total_us = start.elapsed().as_secs_f64() * 1e6;
+    live.telemetry.cpu_prep_total_us = start.elapsed().as_secs_f64() * 1e6;
     ARK_HOST_OK
 }
 
@@ -224,8 +235,11 @@ pub unsafe extern "C" fn ark_host_create(
                 return ARK_HOST_ERR_INVALID_ARG;
             }
             *out_handle = Box::into_raw(Box::new(ArkHostHandle {
-                state: HostState::Live(Box::new(LiveState {
-                    telemetry: HostTelemetry {
+                state: HostState::Live(Box::new(LiveState::new(
+                    cfg.width,
+                    cfg.height,
+                    cfg.enable_gpu != 0,
+                    HostTelemetry {
                         abi_version: HOST_ABI_VERSION,
                         engine_flavor: cfg.engine_flavor,
                         active_subsystem_mask: cfg.initial_subsystem_mask,
@@ -233,16 +247,7 @@ pub unsafe extern "C" fn ark_host_create(
                         viewport_height: cfg.height,
                         ..Default::default()
                     },
-                    width: cfg.width,
-                    height: cfg.height,
-                    gpu_requested: cfg.enable_gpu != 0,
-                    camera: None,
-                    statics: Vec::new(),
-                    ism: Vec::new(),
-                    skeletal: Vec::new(),
-                    lights: Vec::new(),
-                    backend: None,
-                })),
+                ))),
             }));
             return ARK_HOST_OK;
         }
@@ -587,6 +592,11 @@ mod tests {
                 skeletal: (&[][..]).into(),
                 lights: (&[][..]).into(),
                 ism: batches.as_slice().into(),
+                landscapes: (&[][..]).into(),
+                exe_base: 0,
+                water_level_z: 0.0,
+                has_water_level: 0,
+                _pad2: 0,
             };
             let submit =
                 |s: &LiveWorldSubmission| ark_host_submit_world(raw, core::ptr::from_ref(s).cast());

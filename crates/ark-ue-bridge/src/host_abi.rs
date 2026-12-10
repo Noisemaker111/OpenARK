@@ -1,8 +1,8 @@
 //! Wire types shared by the ASA client and the dynamically linked renderer host.
 
 use crate::{
-    InstancedStaticMeshBatchPod, LightPod, SkeletalMeshPod, StaticMeshInstancePod,
-    WorldSnapshotHeader,
+    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, SkeletalMeshPod,
+    StaticMeshInstancePod, WorldSnapshotHeader,
 };
 
 pub const HOST_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKH");
@@ -85,6 +85,11 @@ pub struct LiveWorldSubmission {
     pub ism: LiveSlice<InstancedStaticMeshBatchPod>,
     pub skeletal: LiveSlice<SkeletalMeshPod>,
     pub lights: LiveSlice<LightPod>,
+    pub landscapes: LiveSlice<LandscapeTilePod>,
+    pub exe_base: u64,
+    pub water_level_z: f64,
+    pub has_water_level: u32,
+    pub _pad2: u32,
 }
 
 #[repr(C)]
@@ -122,4 +127,11 @@ pub struct HostTelemetry {
     pub viewport_height: u32,
     pub input_ism_batches: u32,
     pub input_ism_instances: u32,
+    pub upload_ms: f64,
+    pub cached_meshes: u32,
+    pub cached_textures: u32,
+    pub landscape_components: u32,
+    pub drawn_landscape_components: u32,
+    pub total_input_instances: u32,
+    pub total_drawn_instances: u32,
 }
