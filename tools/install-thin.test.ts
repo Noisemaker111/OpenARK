@@ -91,15 +91,23 @@ async function startLoopbackModsyncServer(
 }
 
 describe("tools/install-thin.ts", () => {
-  test("parses pack and setup CLI arguments and validates server/URLs", () => {
+  test("parses pack and setup CLI arguments and defaults pack to bare-metal 147.135.6.166:7877", () => {
+    const defPack = parseInstallThinArgs(["pack"], REPO_ROOT);
+    expect(defPack.command).toBe("pack");
+    if (defPack.command === "pack") {
+      expect(defPack.serverHost).toBe("147.135.6.166:7877");
+      expect(defPack.modsyncUrl).toBe("http://147.135.6.166:8790");
+      expect(defPack.game).toBe("asa");
+    }
+
     const pack = parseInstallThinArgs(
-      ["pack", "--server", "35.212.87.112:7777", "--out", "dist/custom-installer"],
+      ["pack", "--server", "147.135.6.166:7877", "--out", "dist/custom-installer"],
       REPO_ROOT,
     );
     expect(pack.command).toBe("pack");
     if (pack.command === "pack") {
-      expect(pack.serverHost).toBe("35.212.87.112:7777");
-      expect(pack.modsyncUrl).toBe("http://35.212.87.112:8790");
+      expect(pack.serverHost).toBe("147.135.6.166:7877");
+      expect(pack.modsyncUrl).toBe("http://147.135.6.166:8790");
       expect(pack.game).toBe("asa");
       expect(pack.cacheMb).toBe(3072);
       expect(pack.ramMb).toBe(512);
@@ -126,7 +134,6 @@ describe("tools/install-thin.ts", () => {
       expect(setup.dryRun).toBe(true);
     }
 
-    expect(() => parseInstallThinArgs(["pack"])).toThrow();
     expect(() => parseInstallThinArgs(["pack", "--server", "bad host:99999"])).toThrow();
     expect(() => parseInstallThinArgs(["setup", "--config", "only-config.json"])).toThrow();
   });

@@ -6,7 +6,7 @@
 //   4. Live Auto-Sync Server Mods (ark-modsync sync -> <install-dir>\mods\)
 //   5. Generate 1-Click Play Launcher (Play-Jon-ARK.cmd) & Verify Ready Invariants
 // Usage:
-//   bun tools/install-thin.ts pack --server <ip:7777> [--modsync http://<ip>:8790] [--out dist/ark-installer] [--game asa|ase] [--dry-run] [--json]
+//   bun tools/install-thin.ts pack [--server 147.135.6.166:7877] [--modsync http://147.135.6.166:8790] [--out dist/ark-installer] [--game asa|ase] [--dry-run] [--json]
 //   bun tools/install-thin.ts setup --config <path> --install-dir <dir> [--bundle-dir <dir>] [--dry-run] [--skip-steam] [--steam-user <user>] [--json]
 
 import { createHash } from "node:crypto";
@@ -30,6 +30,10 @@ import {
 } from "./play";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
+export const DEFAULT_ASA_GAME_PORT = 7877;
+export const DEFAULT_ASE_GAME_PORT = 7777;
+export const DEFAULT_ASA_SERVER_HOST = "147.135.6.166:7877";
+export const DEFAULT_MODSYNC_URL = "http://147.135.6.166:8790";
 export const DEFAULT_PACK_OUT_DIR = path.join(REPO_ROOT, "dist", "ark-installer");
 export const DEFAULT_SLIM_FILELIST_SRC = path.join(
   REPO_ROOT,
@@ -302,15 +306,15 @@ export interface SetupDeps {
 const USAGE = `install-thin — 1-click "From Nothing to Playing" thin-client bundler & friend installer (ASA / ASE)
 
 USAGE:
-  bun tools/install-thin.ts pack --server <ip:7777> [--modsync http://<ip>:8790] [--out dist/ark-installer] [--game asa|ase] [--cache-mb 3072] [--ram-mb 512] [--dry-run] [--json]
+  bun tools/install-thin.ts pack [--server ${DEFAULT_ASA_SERVER_HOST}] [--modsync ${DEFAULT_MODSYNC_URL}] [--out dist/ark-installer] [--game asa|ase] [--cache-mb 3072] [--ram-mb 512] [--dry-run] [--json]
   bun tools/install-thin.ts setup --config <path> --install-dir <dir> [--bundle-dir <dir>] [--dry-run] [--skip-steam] [--steam-user <user>] [--depot-downloader <path>] [--json]
 `;
 
 /** Normalize <host>[:port] with validation. */
-export function normalizeServerHost(raw: string, defaultPort = 7777): string {
+export function normalizeServerHost(raw: string, defaultPort = DEFAULT_ASA_GAME_PORT): string {
   const trimmed = raw.trim();
   if (!trimmed) {
-    throw new Failure("--server cannot be empty (expected <ip:7777>)", 2);
+    throw new Failure(`--server cannot be empty (expected <ip:${defaultPort}>)`, 2);
   }
   const hasPort = /:\d+$/.test(trimmed);
   const full = hasPort ? trimmed : `${trimmed}:${defaultPort}`;
@@ -318,7 +322,7 @@ export function normalizeServerHost(raw: string, defaultPort = 7777): string {
   const host = full.slice(0, colon).trim();
   const port = Number(full.slice(colon + 1));
   if (!host || /\s/.test(host) || !Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Failure(`Invalid --server '${raw}' (expected <ip_or_host>[:port], e.g. 35.212.87.112:7777)`, 2);
+    throw new Failure(`Invalid --server '${raw}' (expected <ip_or_host>[:port], e.g. ${DEFAULT_ASA_SERVER_HOST})`, 2);
   }
   return `${host}:${port}`;
 }
@@ -352,7 +356,8 @@ export function buildInstallerConfig(opts: {
   proxyPort?: number;
 }): InstallerConfig {
   const game: SupportedGame = opts.game ?? "asa";
-  const serverHost = normalizeServerHost(opts.serverHost, 7777);
+  const defaultPort = game === "asa" ? DEFAULT_ASA_GAME_PORT : DEFAULT_ASE_GAME_PORT;
+  const serverHost = normalizeServerHost(opts.serverHost, defaultPort);
   const modsyncUrl = validateHttpUrl(
     opts.modsyncUrl ?? defaultModsyncUrlForServer(serverHost),
     "--modsync",
@@ -388,7 +393,8 @@ export function validateInstallerConfig(raw: unknown): InstallerConfig {
     throw new Failure("config.json missing valid 'modsyncUrl'", 2);
   }
   const game = c.game === "ase" ? "ase" : "asa";
-  const serverHost = normalizeServerHost(c.serverHost, 7777);
+  const defaultPort = game === "asa" ? DEFAULT_ASA_GAME_PORT : DEFAULT_ASE_GAME_PORT;
+  const serverHost = normalizeServerHost(c.serverHost, defaultPort);
   const modsyncUrl = validateHttpUrl(c.modsyncUrl, "config.modsyncUrl");
   const numOr = (v: unknown, def: number, label: string): number => {
     if (v === undefined) return def;
@@ -467,10 +473,8 @@ export function parseInstallThinArgs(
       else throw new Failure(`Unknown pack argument: ${a}`, 2);
     }
 
-    if (!serverRaw) {
-      throw new Failure("pack requires --server <ip:7777>", 2);
-    }
-    const serverHost = normalizeServerHost(serverRaw, 7777);
+    const defaultPort = game === "asa" ? DEFAULT_ASA_GAME_PORT : DEFAULT_ASE_GAME_PORT;
+    const serverHost = normalizeServerHost(serverRaw || DEFAULT_ASA_SERVER_HOST, defaultPort);
     const modsyncUrl = validateHttpUrl(
       modsyncRaw ?? defaultModsyncUrlForServer(serverHost),
       "--modsync",

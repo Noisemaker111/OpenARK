@@ -7,6 +7,7 @@ import {
   decodeRconPackets,
   DEFAULT_RCON_PASSWORD,
   DEFAULT_RCON_PORT,
+  DEFAULT_SERVER_HOST,
   encodeRconPacket,
   parseHostPort,
   parseListPlayersOutput,
@@ -37,7 +38,16 @@ describe("tools/rcon.ts", () => {
     expect(d2.rest.length).toBe(0);
   });
 
-  test("resolves ark-asa-server IP from GCP status cache when --host is omitted", () => {
+  test("defaults to bare-metal 147.135.6.166:27120 when --host is omitted and supports --vm legacy lookup", () => {
+    const def = parseRconArgs(["ListPlayers"], { env: {} });
+    expect(def.host).toBe(DEFAULT_SERVER_HOST);
+    expect(def.host).toBe("147.135.6.166");
+    expect(def.port).toBe(27120);
+    expect(def.port).toBe(DEFAULT_RCON_PORT);
+    expect(def.password).toBe(DEFAULT_RCON_PASSWORD);
+    expect(def.hostSource).toBe("default:bare-metal");
+    expect(def.command).toBe("ListPlayers");
+
     const tmp = mkdtempSync(path.join(os.tmpdir(), "asa-rcon-test-"));
     try {
       const cachePath = path.join(tmp, "gcp-status.json");
@@ -53,11 +63,9 @@ describe("tools/rcon.ts", () => {
       const res = resolveGcpServerIp(cachePath);
       expect(res.ip).toBe("35.212.87.112");
 
-      const opts = parseRconArgs(["ListPlayers"], { cachePath, env: {} });
+      const opts = parseRconArgs(["--vm", "ark-asa-server", "ListPlayers"], { cachePath, env: {} });
       expect(opts.host).toBe("35.212.87.112");
       expect(opts.port).toBe(DEFAULT_RCON_PORT);
-      expect(opts.password).toBe(DEFAULT_RCON_PASSWORD);
-      expect(opts.command).toBe("ListPlayers");
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -72,7 +80,7 @@ describe("tools/rcon.ts", () => {
     expect(opts.port).toBe(32330);
     expect(opts.password).toBe("pw123");
     expect(opts.command).toBe("ServerChat hello world");
-    expect(parseHostPort("35.212.87.112")).toEqual({ host: "35.212.87.112", port: 27020 });
+    expect(parseHostPort("147.135.6.166")).toEqual({ host: "147.135.6.166", port: 27120 });
   });
 
   test("parses ARK ListPlayers output into structured player records", () => {

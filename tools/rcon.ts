@@ -1,12 +1,17 @@
 // rcon.ts — Instant (<200 ms), lock-free direct Source RCON client for ASA dedicated servers.
-// Auto-reads `ark-asa-server` IP from ~/.compute-fleet/gcp-status.json when --host is omitted; never holds .runs/ locks.
-// Usage: bun tools/rcon.ts [--host <IP[:port]>] [--port 27020] [--pass <pw>] [--timeout-ms 5000] [--json] <cmd...>
+// Defaults to Jon's bare-metal ASA Wave 9 server (147.135.6.166:27120); never holds .runs/ locks.
+// Usage: bun tools/rcon.ts [--host <IP[:port]>] [--port 27120] [--pass <pw>] [--timeout-ms 5000] [--json] <cmd...>
 
 import { existsSync, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-export const DEFAULT_RCON_PORT = 27020;
+export const DEFAULT_SERVER_HOST = "147.135.6.166";
+export const DEFAULT_GAME_PORT = 7877;
+export const DEFAULT_QUERY_PORT = 27115;
+export const DEFAULT_RCON_PORT = 27120;
+export const DEFAULT_MODSYNC_PORT = 8790;
+export const DEFAULT_MODSYNC_URL = `http://${DEFAULT_SERVER_HOST}:${DEFAULT_MODSYNC_PORT}`;
 export const DEFAULT_RCON_PASSWORD = "asacloudplay";
 export const DEFAULT_VM_NAME = "ark-asa-server";
 export const DEFAULT_GCP_STATUS_PATH = path.join(os.homedir(), ".compute-fleet", "gcp-status.json");
@@ -237,7 +242,7 @@ export function parseRconArgs(
   let password = env.ASA_RCON_PASSWORD ?? DEFAULT_RCON_PASSWORD;
   let timeoutMs = 5_000;
   let json = false;
-  let vmName = DEFAULT_VM_NAME;
+  let vmName: string | null = null;
   const cmdParts: string[] = [];
 
   for (let i = 0; i < argv.length; i++) {
@@ -261,7 +266,7 @@ export function parseRconArgs(
       json = true;
     } else if (a === "--help" || a === "-h") {
       throw new Error(
-        "Usage: bun tools/rcon.ts [--host <IP[:port]>] [--port 27020] [--pass <pw>] [--timeout-ms 5000] [--json] <cmd...>",
+        "Usage: bun tools/rcon.ts [--host <IP[:port]>] [--port 27120] [--pass <pw>] [--timeout-ms 5000] [--json] <cmd...>",
       );
     } else {
       cmdParts.push(a);
@@ -290,15 +295,18 @@ export function parseRconArgs(
     host = parsed.host;
     port = portOverride ?? parsed.port;
     hostSource = "env:ASA_RCON_HOST";
-  } else {
+  } else if (vmName) {
     const res = resolveGcpServerIp(deps?.cachePath, vmName);
     if (!res.ip) {
       throw new Error(
-        `Could not auto-resolve '${vmName}' IP from GCP cache (${res.source}); pass --host <IP:27020>`,
+        `Could not auto-resolve '${vmName}' IP from GCP cache (${res.source}); pass --host <IP:${DEFAULT_RCON_PORT}>`,
       );
     }
     host = res.ip;
     hostSource = res.source;
+  } else {
+    host = DEFAULT_SERVER_HOST;
+    hostSource = "default:bare-metal";
   }
 
   return { host, port, password, timeoutMs, json, command, hostSource };

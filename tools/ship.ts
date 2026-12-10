@@ -6,22 +6,20 @@
 
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { exec, Failure, main, step, verify, watchRun } from "../lib/run";
+import { DEFAULT_SERVER_HOST as BARE_METAL_HOST } from "./rcon";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
 export const DEFAULT_CLIENT_STAGE_DIR =
   process.env.ASA_CLIENT_PAYLOAD_DIR ??
   "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended\\ShooterGame\\Binaries\\Win64";
-export const DEFAULT_SERVER_HOST = process.env.ASA_SERVER_HOST ?? "35.212.87.112";
-export const DEFAULT_SERVER_DIR = "/opt/asa-server/ShooterGame/Binaries/Win64";
-export const DEFAULT_SSH_USER =
-  process.env.GCP_SSH_USER ?? process.env.USERNAME ?? process.env.USER ?? "Jk101";
-export const DEFAULT_SSH_KEY = path.join(
-  process.env.USERPROFILE ?? process.env.HOME ?? "",
-  ".ssh",
-  "google_compute_engine",
-);
+export const DEFAULT_SERVER_HOST = process.env.ASA_SERVER_HOST ?? BARE_METAL_HOST;
+export const DEFAULT_SERVER_DIR = "/srv/asa/server/ShooterGame/Binaries/Win64";
+export const DEFAULT_SSH_USER = process.env.ASA_VPS_SSH_USER ?? "ubuntu";
+export const DEFAULT_SSH_KEY =
+  process.env.ASA_VPS_SSH_KEY ?? path.join(os.homedir(), ".ssh", "vps");
 
 export type ShipTarget =
   | "asa-client-prof"
@@ -167,8 +165,8 @@ export function parseShipArgs(argv: string[]): ShipOptions {
             "  --dry-run             Print exact build/stage/upload plan without modifying files or contacting server",
             "  --force               Force building & shipping selected targets even when git shows no diffs",
             "  --client-dir <path>   Override live client payload directory",
-            "  --server-host <host>  Override server IP/host (default: 35.212.87.112)",
-            "  --server-dir <path>   Override remote Win64 dir (default: /opt/asa-server/ShooterGame/Binaries/Win64)",
+            "  --server-host <host>  Override server IP/host (default: 147.135.6.166)",
+            "  --server-dir <path>   Override remote Win64 dir (default: /srv/asa/server/ShooterGame/Binaries/Win64)",
           ].join("\n"),
         );
         process.exit(0);
@@ -348,9 +346,9 @@ export function buildSshCommonArgs(sshKey: string): string[] {
 }
 
 /**
- * Construct the zero-downtime, zero-restart atomic upload plan for `ark-asa-server` using `watch-run ssh`.
- * Uploads to `/tmp`, promotes via atomic `mv -f` inside `remoteDir`, and verifies `sha256sum`.
- * NEVER restarts `asa-wave9-server.service` or kicks connected players!
+ * Construct the zero-downtime, zero-restart atomic upload plan for bare-metal `asa-wave9-server` using `watch-run ssh`.
+ * Uploads to `/tmp`, verifies SHA-256 (auto-rollback/fail-closed on mismatch), backs up `.bak`, promotes via atomic
+ * `mv -f` inside `remoteDir`, and triggers `asa-loader` hot-swap (<1s, same PID, ZERO service restart, ZERO player kick!).
  */
 export function buildServerUploadPlan(params: {
   localPath: string;
@@ -358,6 +356,8 @@ export function buildServerUploadPlan(params: {
   sshUser: string;
   sshKey: string;
   serverDir: string;
+  expectedSha256?: string;
+  forceReload?: boolean;
   pid?: number;
   watchRunBin?: string;
 }): ServerUploadPlan {
@@ -367,16 +367,34 @@ export function buildServerUploadPlan(params: {
   const remoteDir = params.serverDir.replace(/\/+$/, "");
   const remoteTempPath = `/tmp/asa_payload.dll.upload.${pid}`;
   const remoteStageTmpPath = `${remoteDir}/asa_payload.dll.tmp.${pid}`;
+  const remoteBackupPath = `${remoteDir}/asa_payload.dll.bak`;
   const remoteFinalPath = `${remoteDir}/asa_payload.dll`;
+  const remoteReloadFlag = `${remoteDir}/asa_payload.reload`;
   const wr = params.watchRunBin ?? watchRun();
 
   const scpArgv = ["scp", ...sshOpts, params.localPath, `${sshTarget}:${remoteTempPath}`];
-  const remotePromoteCmd = [
+  const verifyStageCmd = params.expectedSha256
+    ? `echo '${params.expectedSha256.toLowerCase()}  ${remoteStageTmpPath}' | sha256sum -c - >/dev/null || (sudo rm -f '${remoteStageTmpPath}' '${remoteTempPath}'; exit 3)`
+    : null;
+  const steps: string[] = [
     `sudo install -m 0644 '${remoteTempPath}' '${remoteStageTmpPath}'`,
+    `(id asa >/dev/null 2>&1 && sudo chown asa:asa '${remoteStageTmpPath}' || true)`,
+  ];
+  if (verifyStageCmd) {
+    steps.push(verifyStageCmd);
+  }
+  steps.push(
+    `(test -f '${remoteFinalPath}' && sudo cp -f '${remoteFinalPath}' '${remoteBackupPath}' || true)`,
     `sudo mv -f '${remoteStageTmpPath}' '${remoteFinalPath}'`,
-    `rm -f '${remoteTempPath}'`,
-    `sha256sum '${remoteFinalPath}'`,
-  ].join(" && ");
+  );
+  if (params.forceReload) {
+    steps.push(
+      `sudo touch '${remoteReloadFlag}'`,
+      `(id asa >/dev/null 2>&1 && sudo chown asa:asa '${remoteReloadFlag}' || true)`,
+    );
+  }
+  steps.push(`rm -f '${remoteTempPath}'`, `sha256sum '${remoteFinalPath}'`);
+  const remotePromoteCmd = steps.join(" && ");
 
   const watchRunSshArgv = [
     wr,
@@ -542,6 +560,8 @@ if (import.meta.main) {
         sshUser: opts.sshUser,
         sshKey: opts.sshKey,
         serverDir: opts.serverDir,
+        expectedSha256: localSha,
+        forceReload: opts.force,
       });
       await step(`upload server payload to ${plan.sshTarget}`, async () => {
         await exec(plan.scpArgv);

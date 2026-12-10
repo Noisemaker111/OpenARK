@@ -1,25 +1,30 @@
 // play.ts — Durable 1-command interactive ASA play launcher wrapping client-seed/launch-mp-thin.ts.
-// Prevents the 3 classic live-play footguns BEFORE launching ArkAscended.exe:
+// Prevents the 4 classic live-play footguns BEFORE launching ArkAscended.exe:
 //   1. Checks GameUserSettings.ini for accidentally disabled visual/foliage settings (warns, or fixes with --fix-ini).
 //   2. Queries lock-free RCON ListPlayers and auto-kicks any stale ghost session for Jon's PlayerId.
-//   3. Detects hidden sandbox desktops (GetThreadDesktop != "Default") and refuses invisible launches unless --allow-hidden.
+//   3. Optionally syncs active server mods via `ark-modsync sync` before launch (defaults to 147.135.6.166:8790).
+//   4. Detects hidden sandbox desktops (GetThreadDesktop != "Default") and refuses invisible launches unless --allow-hidden.
 // Usage:
-//   bun tools/play.ts [--host <IP:7777>] [--local] [--no-virtual-ucas] [--fix-ini] [--no-kick]
-//                     [--allow-hidden] [--dry-run] [--json] [-- <extra launch-mp-thin args>]
+//   bun tools/play.ts [--host <IP:7877>] [--modsync http://<IP>:8790] [--no-modsync] [--local] [--no-virtual-ucas]
+//                     [--fix-ini] [--no-kick] [--allow-hidden] [--dry-run] [--json] [-- <extra launch-mp-thin args>]
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import {
+  DEFAULT_GAME_PORT,
+  DEFAULT_MODSYNC_PORT,
+  DEFAULT_MODSYNC_URL,
   DEFAULT_RCON_PASSWORD,
   DEFAULT_RCON_PORT,
+  DEFAULT_SERVER_HOST,
   parseHostPort,
   parseListPlayersOutput,
-  resolveGcpServerIp,
   sendRconCommand,
   type PlayerEntry,
 } from "./rcon";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
+export const DEFAULT_REMOTE_GAME_HOST = `${DEFAULT_SERVER_HOST}:${DEFAULT_GAME_PORT}`;
 export const DEFAULT_CLIENT_DIR =
   "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended";
 export const DEFAULT_GAME_USER_SETTINGS_INI = path.join(
@@ -30,6 +35,8 @@ export const DEFAULT_GAME_USER_SETTINGS_INI = path.join(
   "Windows",
   "GameUserSettings.ini",
 );
+export const DEFAULT_MODS_OUT_DIR = path.join(DEFAULT_CLIENT_DIR, "ShooterGame", "Mods", "ark-live");
+export const DEFAULT_MODSYNC_EXE = path.join(REPO_ROOT, "target", "release", "ark-modsync.exe");
 export const DEFAULT_LAUNCH_SCRIPT = path.join(REPO_ROOT, "client-seed", "launch-mp-thin.ts");
 export const DEFAULT_JON_PLAYER_ID = "0002f4b5802f4f83a856cba1ac06ed5f";
 export const DEFAULT_JON_PLAYER_NAME = "Jon";
@@ -61,6 +68,10 @@ export interface PlayOptions {
   rconHost: string | null;
   rconPort: number;
   rconPassword: string;
+  modsyncUrl: string | null;
+  noModsync: boolean;
+  modsOutDir: string;
+  modsyncExe: string;
   virtualUcas: boolean;
   withServer: boolean;
   gusIniPath: string;
@@ -73,6 +84,18 @@ export interface PlayOptions {
   dryRun: boolean;
   json: boolean;
   extraArgs: string[];
+}
+
+export interface ModsyncPreflightResult {
+  attempted: boolean;
+  skippedReason: string | null;
+  url: string | null;
+  outDir: string;
+  argv: string[];
+  ok: boolean;
+  modsCount: number;
+  filesDownloaded: number;
+  error: string | null;
 }
 
 /** Audit GameUserSettings.ini text for accidentally disabled fluid/foliage visual settings. */
@@ -290,6 +313,10 @@ export function parsePlayArgs(
   let rconHost: string | null = null;
   let rconPort = DEFAULT_RCON_PORT;
   let rconPassword = env.ASA_RCON_PASSWORD ?? DEFAULT_RCON_PASSWORD;
+  let modsyncUrl: string | null = env.ASA_MODSYNC_URL?.trim() || null;
+  let noModsync = false;
+  let modsOutDir = env.ASA_MODS_DIR ?? DEFAULT_MODS_OUT_DIR;
+  let modsyncExe = env.ASA_MODSYNC_EXE ?? DEFAULT_MODSYNC_EXE;
   let virtualUcas = true;
   let withServer = false;
   let gusIniPath = env.ASA_GAME_USER_SETTINGS_INI ?? DEFAULT_GAME_USER_SETTINGS_INI;
@@ -333,6 +360,14 @@ export function parsePlayArgs(
       rconPort = Number(next());
     } else if (a === "--rcon-pass" || a === "--pass") {
       rconPassword = next();
+    } else if (a === "--modsync") {
+      modsyncUrl = next();
+    } else if (a === "--no-modsync") {
+      noModsync = true;
+    } else if (a === "--mods-dir") {
+      modsOutDir = next();
+    } else if (a === "--modsync-exe") {
+      modsyncExe = next();
     } else if (a === "--virtual-ucas") {
       virtualUcas = true;
     } else if (a === "--no-virtual-ucas") {
@@ -359,7 +394,7 @@ export function parsePlayArgs(
       json = true;
     } else if (a === "--help" || a === "-h") {
       throw new Error(
-        "Usage: bun tools/play.ts [--host <IP:7777>] [--local] [--no-virtual-ucas] [--fix-ini] [--no-kick] [--allow-hidden] [--dry-run] [--json] [-- <extra launch-mp-thin args>]",
+        "Usage: bun tools/play.ts [--host <IP:7877>] [--modsync http://<IP>:8790] [--no-modsync] [--local] [--no-virtual-ucas] [--fix-ini] [--no-kick] [--allow-hidden] [--dry-run] [--json] [-- <extra launch-mp-thin args>]",
       );
     } else {
       throw new Error(`Unknown argument '${a}' (use '--' before launch-mp-thin passthrough flags)`);
@@ -372,6 +407,10 @@ export function parsePlayArgs(
     rconHost,
     rconPort,
     rconPassword,
+    modsyncUrl,
+    noModsync,
+    modsOutDir,
+    modsyncExe,
     virtualUcas,
     withServer,
     gusIniPath,
@@ -401,7 +440,6 @@ function isLocalClientRunning(): boolean {
 
 export interface PlayPreflightDeps {
   desktopName?: string;
-  gcpCachePath?: string;
   localClientRunning?: boolean;
   rconExec?: (opts: {
     host: string;
@@ -410,6 +448,7 @@ export interface PlayPreflightDeps {
     command: string;
     timeoutMs?: number;
   }) => Promise<{ reply: string; ms: number }>;
+  modsyncExec?: (argv: string[]) => Promise<{ exitCode: number; stdout: string; stderr: string }>;
 }
 
 export interface PlayPreflightReport {
@@ -418,6 +457,8 @@ export interface PlayPreflightReport {
   desktop: DesktopCheckResult;
   resolvedGameHost: string | null;
   resolvedRconTarget: { host: string; port: number } | null;
+  resolvedModsyncUrl: string | null;
+  modsync: ModsyncPreflightResult;
   iniPath: string;
   iniExists: boolean;
   iniIssues: IniVisualIssue[];
@@ -429,7 +470,32 @@ export interface PlayPreflightReport {
   dryRun: boolean;
 }
 
-/** Execute all preflight checks (desktop visibility, GameUserSettings INI audit/fix, RCON ghost-session kick). */
+export function buildModsyncArgv(modsyncExe: string, modsyncUrl: string, modsOutDir: string): string[] {
+  return [modsyncExe, "sync", "--server", modsyncUrl, "--out", modsOutDir];
+}
+
+function parseModsyncJsonlSummary(stdout: string): { modsCount: number; filesDownloaded: number } {
+  let modsCount = 0;
+  let filesDownloaded = 0;
+  for (const raw of stdout.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line.startsWith("{")) continue;
+    try {
+      const ev = JSON.parse(line) as {
+        event?: string;
+        mods?: number;
+        files_downloaded?: number;
+        downloaded?: number;
+      };
+      if (typeof ev.mods === "number") modsCount = Math.max(modsCount, ev.mods);
+      if (typeof ev.files_downloaded === "number") filesDownloaded += ev.files_downloaded;
+      else if (ev.event === "file_downloaded" || ev.event === "downloaded") filesDownloaded += 1;
+    } catch {}
+  }
+  return { modsCount, filesDownloaded };
+}
+
+/** Execute all preflight checks (desktop visibility, GameUserSettings INI audit/fix, RCON ghost-session kick, ark-modsync pre-launch sync). */
 export async function runPlayPreflight(
   opts: PlayOptions,
   deps: PlayPreflightDeps = {},
@@ -437,22 +503,26 @@ export async function runPlayPreflight(
   const desktopName = deps.desktopName ?? detectCurrentDesktopName();
   const desktop = evaluateDesktopVisibility(desktopName, opts.allowHidden);
 
-  // 1) Resolve game host & RCON target
+  // 1) Resolve game host, RCON target & ark-modsync URL (defaults to bare-metal 147.135.6.166:7877)
   let resolvedGameHost: string | null = opts.host;
   let rconIp: string | null = null;
   let rconPort = opts.rconPort;
+  let resolvedModsyncUrl: string | null = opts.modsyncUrl;
 
   if (opts.mode === "mp-remote") {
     if (!resolvedGameHost) {
-      const gcp = resolveGcpServerIp(deps.gcpCachePath);
-      if (gcp.ip) {
-        resolvedGameHost = `${gcp.ip}:7777`;
-        rconIp = gcp.ip;
+      resolvedGameHost = DEFAULT_REMOTE_GAME_HOST;
+      rconIp = DEFAULT_SERVER_HOST;
+      if (!resolvedModsyncUrl) {
+        resolvedModsyncUrl = DEFAULT_MODSYNC_URL;
       }
     } else {
-      const parsed = parseHostPort(resolvedGameHost, 7777);
+      const parsed = parseHostPort(resolvedGameHost, DEFAULT_GAME_PORT);
       resolvedGameHost = `${parsed.host}:${parsed.port}`;
       rconIp = parsed.host;
+      if (!resolvedModsyncUrl) {
+        resolvedModsyncUrl = `http://${parsed.host}:${DEFAULT_MODSYNC_PORT}`;
+      }
     }
   }
   if (opts.rconHost) {
@@ -461,6 +531,60 @@ export async function runPlayPreflight(
     rconPort = parsed.port;
   }
   const resolvedRconTarget = rconIp ? { host: rconIp, port: rconPort } : null;
+
+  // 2) Optional pre-launch ark-modsync sync check
+  const modsyncArgv = resolvedModsyncUrl
+    ? buildModsyncArgv(opts.modsyncExe, resolvedModsyncUrl, opts.modsOutDir)
+    : [];
+  let modsync: ModsyncPreflightResult = {
+    attempted: false,
+    skippedReason: null,
+    url: resolvedModsyncUrl,
+    outDir: opts.modsOutDir,
+    argv: modsyncArgv,
+    ok: true,
+    modsCount: 0,
+    filesDownloaded: 0,
+    error: null,
+  };
+  if (opts.noModsync) {
+    modsync.skippedReason = "disabled via --no-modsync";
+  } else if (!resolvedModsyncUrl) {
+    modsync.skippedReason = `not applicable for mode=${opts.mode}`;
+  } else if (opts.dryRun) {
+    modsync.skippedReason = "dry-run (planned only)";
+  } else if (!desktop.allowed) {
+    modsync.skippedReason = "blocked by hidden desktop check";
+  } else if (!deps.modsyncExec && !existsSync(opts.modsyncExe)) {
+    modsync.skippedReason = `ark-modsync binary not found at ${opts.modsyncExe}`;
+  } else {
+    modsync.attempted = true;
+    try {
+      mkdirSync(opts.modsOutDir, { recursive: true });
+      const res = deps.modsyncExec
+        ? await deps.modsyncExec(modsyncArgv)
+        : await (async () => {
+            const p = Bun.spawnSync(modsyncArgv, { stdout: "pipe", stderr: "pipe" });
+            return {
+              exitCode: p.exitCode,
+              stdout: new TextDecoder().decode(p.stdout),
+              stderr: new TextDecoder().decode(p.stderr),
+            };
+          })();
+      if (res.exitCode === 0) {
+        const parsed = parseModsyncJsonlSummary(res.stdout);
+        modsync.ok = true;
+        modsync.modsCount = parsed.modsCount;
+        modsync.filesDownloaded = parsed.filesDownloaded;
+      } else {
+        modsync.ok = false;
+        modsync.error = (res.stderr || res.stdout || `exit ${res.exitCode}`).trim();
+      }
+    } catch (err) {
+      modsync.ok = false;
+      modsync.error = err instanceof Error ? err.message : String(err);
+    }
+  }
 
   // 2) Audit (and optionally fix) GameUserSettings.ini
   const iniExists = existsSync(opts.gusIniPath);
@@ -527,8 +651,7 @@ export async function runPlayPreflight(
   if (!desktop.allowed) {
     blockedReason = desktop.reason;
   } else if (opts.mode === "mp-remote" && !resolvedGameHost) {
-    blockedReason =
-      "Could not resolve remote server IP from ~/.compute-fleet/gcp-status.json; pass --host <IP:7777>";
+    blockedReason = `Could not resolve remote server host; pass --host ${DEFAULT_REMOTE_GAME_HOST}`;
   }
 
   return {
@@ -537,6 +660,8 @@ export async function runPlayPreflight(
     desktop,
     resolvedGameHost,
     resolvedRconTarget,
+    resolvedModsyncUrl,
+    modsync,
     iniPath: opts.gusIniPath,
     iniExists,
     iniIssues,
@@ -562,7 +687,14 @@ if (import.meta.main) {
       } else {
         console.log(`=== ASA PLAY PREFLIGHT (${ms} ms, dryRun=${opts.dryRun}) ===`);
         console.log(`  desktop: ${report.desktop.desktopName} (${report.desktop.reason})`);
-        console.log(`  target:  mode=${opts.mode}  game=${report.resolvedGameHost ?? "none"}  rcon=${report.resolvedRconTarget ? `${report.resolvedRconTarget.host}:${report.resolvedRconTarget.port}` : "none"}`);
+        console.log(`  target:  mode=${opts.mode}  game=${report.resolvedGameHost ?? "none"}  rcon=${report.resolvedRconTarget ? `${report.resolvedRconTarget.host}:${report.resolvedRconTarget.port}` : "none"}  modsync=${report.resolvedModsyncUrl ?? "none"}`);
+        if (report.modsync.attempted) {
+          console.log(
+            `  modsync: ${report.modsync.ok ? `OK (mods=${report.modsync.modsCount}, downloaded=${report.modsync.filesDownloaded})` : `WARN ${report.modsync.error}`}`,
+          );
+        } else if (report.modsync.skippedReason) {
+          console.log(`  modsync: SKIP (${report.modsync.skippedReason})`);
+        }
         if (report.iniFixedKeys.length > 0) {
           console.log(`  ini:     FIXED [${report.iniFixedKeys.join(", ")}] in ${report.iniPath}`);
         } else if (report.iniIssues.length > 0) {
