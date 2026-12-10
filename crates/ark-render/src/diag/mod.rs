@@ -6,6 +6,7 @@ pub mod telemetry;
 pub use crate::ue::win::json_escape;
 pub use failures::take_last_failure;
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::io::Write;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
@@ -46,16 +47,187 @@ static GAME_CTX: Mutex<GameContext> = Mutex::new(GameContext {
 });
 
 static PREV_RHI: Mutex<(u64, u64, u64, u64, u64)> = Mutex::new((0, 0, 0, 0, 0));
+static IN_WORLD: AtomicBool = AtomicBool::new(false);
+static IS_LOADING: AtomicBool = AtomicBool::new(false);
+static WORLD_FRAMES: AtomicU64 = AtomicU64::new(0);
+
+/// Clean unpaused duration (seconds) before publishing a `WORLD_CLOCK_OR_SAVE_DRIFT` rate sample.
+/// Longer than `invariants::WORLD_CLOCK_MIN_WINDOW_SECS` (2.0 s) so sub-millisecond frame-edge
+/// jitter stays well below the ±0.005 conservation tolerance.
+const CLOCK_PUBLISH_WINDOW_SECS: f64 = 3.0;
+/// Single-frame duration above which UE4 `MaxDeltaTime` clamping or OS stalls may occur; reset
+/// the window cleanly instead of emitting a false positive.
+const CLOCK_MAX_CLEAN_FRAME_SECS: f64 = 0.15;
+
+/// Lock-free Game Thread world-clock conservation tracker (`UWorld::TimeSeconds` vs monotonic
+/// wall clock), feeding Layer-2 `WORLD_CLOCK_OR_SAVE_DRIFT`.
+#[derive(Debug, Default)]
+pub struct WorldClockTracker {
+    world_ptr: usize,
+    prev_game_s: f64,
+    prev_real_s: f64,
+    prev_wall_s: f64,
+    has_prev: bool,
+    accum_game_s: f64,
+    accum_wall_s: f64,
+    last_paused: Option<bool>,
+}
+
+impl WorldClockTracker {
+    pub fn reset(&mut self) {
+        self.has_prev = false;
+        self.accum_game_s = 0.0;
+        self.accum_wall_s = 0.0;
+    }
+
+    /// Feeds one `UGameEngine::Tick` observation and returns a `WorldClockSaveProbe` when either
+    /// pause/loading state flips or a clean `>= 3.0 s` unpaused window completes.
+    pub fn sample(
+        &mut self,
+        world_ptr: usize,
+        game_s: f64,
+        real_s: f64,
+        wall_s: f64,
+        in_world: bool,
+        loading: bool,
+        idle: bool,
+    ) -> Option<crate::invariants::WorldClockSaveProbe> {
+        if !in_world
+            || loading
+            || idle
+            || world_ptr == 0
+            || !game_s.is_finite()
+            || !real_s.is_finite()
+            || !wall_s.is_finite()
+        {
+            self.reset();
+            if self.last_paused != Some(true) {
+                self.last_paused = Some(true);
+                return Some(crate::invariants::WorldClockSaveProbe {
+                    active: in_world,
+                    paused_or_loading: true,
+                    clock_rate: 1.0,
+                    ..Default::default()
+                });
+            }
+            return None;
+        }
+
+        if !self.has_prev
+            || self.world_ptr != world_ptr
+            || game_s < self.prev_game_s
+            || real_s < self.prev_real_s
+            || wall_s <= self.prev_wall_s
+        {
+            self.world_ptr = world_ptr;
+            self.prev_game_s = game_s;
+            self.prev_real_s = real_s;
+            self.prev_wall_s = wall_s;
+            self.has_prev = true;
+            self.accum_game_s = 0.0;
+            self.accum_wall_s = 0.0;
+            return None;
+        }
+
+        let d_game = game_s - self.prev_game_s;
+        let d_real = real_s - self.prev_real_s;
+        let d_wall = wall_s - self.prev_wall_s;
+        self.prev_game_s = game_s;
+        self.prev_real_s = real_s;
+        self.prev_wall_s = wall_s;
+
+        // Single-player Esc pause: RealTimeSeconds advances while TimeSeconds freezes.
+        if d_game <= 1e-6 && d_real > 1e-6 {
+            self.accum_game_s = 0.0;
+            self.accum_wall_s = 0.0;
+            if self.last_paused != Some(true) {
+                self.last_paused = Some(true);
+                return Some(crate::invariants::WorldClockSaveProbe {
+                    active: true,
+                    paused_or_loading: true,
+                    clock_rate: 1.0,
+                    ..Default::default()
+                });
+            }
+            return None;
+        }
+
+        // Drop windows straddling >150 ms frame hitches / alt-tab / MaxDeltaTime clamps.
+        if d_wall > CLOCK_MAX_CLEAN_FRAME_SECS
+            || d_real > CLOCK_MAX_CLEAN_FRAME_SECS
+            || d_game > CLOCK_MAX_CLEAN_FRAME_SECS
+        {
+            self.accum_game_s = 0.0;
+            self.accum_wall_s = 0.0;
+            return None;
+        }
+
+        self.accum_game_s += d_game;
+        self.accum_wall_s += d_wall;
+        self.last_paused = Some(false);
+
+        if self.accum_wall_s >= CLOCK_PUBLISH_WINDOW_SECS {
+            let probe = crate::invariants::WorldClockSaveProbe {
+                active: true,
+                paused_or_loading: false,
+                sample_window_secs: self.accum_wall_s,
+                clock_rate: self.accum_game_s / self.accum_wall_s,
+                ..Default::default()
+            };
+            self.accum_game_s = 0.0;
+            self.accum_wall_s = 0.0;
+            return Some(probe);
+        }
+        None
+    }
+}
+
+thread_local! {
+    static WORLD_CLOCK: RefCell<WorldClockTracker> = RefCell::new(WorldClockTracker::default());
+}
+
+/// Lock-free `(in_world, world_frames)` state for Layer-2 conservation trap preconditions.
+#[inline]
+pub fn world_frame_state() -> (bool, u64) {
+    (IN_WORLD.load(Relaxed), WORLD_FRAMES.load(Relaxed))
+}
+
+/// Feeds `UWorld::TimeSeconds` and `UWorld::RealTimeSeconds` against monotonic wall time on the
+/// Game Thread to publish `WORLD_CLOCK_OR_SAVE_DRIFT` probes at ~3 s cadence (0 locks/frame).
+pub fn record_world_clock(world_ptr: usize, game_s: f64, real_s: f64, wall_now: Instant, idle: bool) {
+    let boot = *BOOT.get_or_init(Instant::now);
+    let wall_s = wall_now.saturating_duration_since(boot).as_secs_f64();
+    let in_world = IN_WORLD.load(Relaxed);
+    let loading = IS_LOADING.load(Relaxed);
+    let probe = WORLD_CLOCK.with(|c| {
+        c.borrow_mut().sample(world_ptr, game_s, real_s, wall_s, in_world, loading, idle)
+    });
+    if let Some(p) = probe {
+        crate::invariants::publish_clock_save(p);
+    }
+}
 
 pub fn update_context(map: &str, mode: &str, loading: bool, in_body: bool) {
     crate::timeline::on_loading(map, loading);
-    if let Ok(mut g) = GAME_CTX.try_lock() {
-        g.map.clear();
-        g.map.push_str(map);
-        g.mode.clear();
-        g.mode.push_str(mode);
-        g.loading = loading;
-        g.in_body = in_body;
+    let in_world = !loading && in_body && !map.is_empty() && !map.eq_ignore_ascii_case("MainMenu");
+    IS_LOADING.store(loading, Relaxed);
+    let was_in_world = IN_WORLD.swap(in_world, Relaxed);
+    let map_changed = GAME_CTX
+        .try_lock()
+        .map(|mut g| {
+            let changed = !g.map.eq_ignore_ascii_case(map);
+            g.map.clear();
+            g.map.push_str(map);
+            g.mode.clear();
+            g.mode.push_str(mode);
+            g.loading = loading;
+            g.in_body = in_body;
+            changed
+        })
+        .unwrap_or(false);
+    if !in_world || !was_in_world || map_changed {
+        WORLD_FRAMES.store(0, Relaxed);
+        crate::invariants::add_asset_fallbacks(in_world, 0, 0, 0, 0, 0);
     }
 }
 
@@ -194,6 +366,12 @@ fn sampler_cost_ns() -> u64 {
 /// Called from `UGameEngine::Tick` on the game thread: starts the profiler when
 /// `sampler_period_ms` asks for it and handles the `F1` console hotkey.
 pub fn on_game_tick(engine: *mut c_void) {
+    if IN_WORLD.load(Relaxed) {
+        let frames = WORLD_FRAMES.fetch_add(1, Relaxed) + 1;
+        if frames == crate::invariants::WORLD_MIN_FRAMES || frames % 60 == 0 {
+            crate::invariants::add_asset_fallbacks(true, frames, 0, 0, 0, 0);
+        }
+    }
     if crate::in_shootergame() {
         crate::graphics::on_game_tick();
         crate::report::upload_pending();
@@ -602,6 +780,10 @@ pub fn record_frame(frame_ms: u64, gt_ms: f64, rt_ms: f64, gpu_ms: f64, total_fr
 
 
 pub fn on_deactivate() {
+    IN_WORLD.store(false, Relaxed);
+    IS_LOADING.store(false, Relaxed);
+    WORLD_FRAMES.store(0, Relaxed);
+    let _ = WORLD_CLOCK.try_with(|c| c.borrow_mut().reset());
     if let Ok(mut g) = LIVE_SAMPLER.lock() {
         *g = None;
     }
@@ -735,5 +917,68 @@ mod tests {
         };
         assert_eq!(count_items(&long_json, "\"top_gt\":["), 20);
         assert_eq!(count_items(&long_json, "\"top_gt_incl\":["), 15);
+    }
+
+    #[test]
+    fn world_clock_tracker_stays_silent_on_healthy_paused_and_hitched_and_traps_drift() {
+        use crate::invariants::{InvariantCode, UniversalConservationProbes, evaluate_invariants};
+
+        let mut tr = WorldClockTracker::default();
+        let dt = 1.0 / 60.0;
+        let mut t_game = 10.0;
+        let mut t_real = 10.0;
+        let mut t_wall = 10.0;
+
+        // 1. Healthy 60 FPS gameplay for 3.5 s -> emits 1 clean probe with clock_rate ≈ 1.000, 0 traps.
+        let mut emitted = Vec::new();
+        for _ in 0..210 {
+            if let Some(p) = tr.sample(0x1234, t_game, t_real, t_wall, true, false, false) {
+                emitted.push(p);
+            }
+            t_game += dt;
+            t_real += dt;
+            t_wall += dt;
+        }
+        assert_eq!(emitted.len(), 1);
+        assert!((emitted[0].clock_rate - 1.0).abs() < 1e-6);
+        let mut probes = UniversalConservationProbes::EMPTY;
+        probes.clock_save = emitted[0];
+        assert!(evaluate_invariants(&probes).is_empty(), "healthy 1.0x clock must not trip");
+
+        // 2. Single-player Esc pause (RealTimeSeconds advances while TimeSeconds freezes) -> paused, 0 traps.
+        let mut pause_probe = None;
+        for _ in 0..180 {
+            if let Some(p) = tr.sample(0x1234, t_game, t_real, t_wall, true, false, false) {
+                pause_probe = Some(p);
+            }
+            t_real += dt;
+            t_wall += dt;
+        }
+        let pp = pause_probe.expect("pause transition should publish paused_or_loading=true");
+        assert!(pp.paused_or_loading);
+        probes.clock_save = pp;
+        assert!(evaluate_invariants(&probes).is_empty(), "paused clock must not trip");
+
+        // 3. A 250 ms frame hitch resets the window cleanly -> 0 false positives.
+        t_game += 0.10; // clamped below wall dt
+        t_real += 0.25;
+        t_wall += 0.25;
+        assert!(tr.sample(0x1234, t_game, t_real, t_wall, true, false, false).is_none());
+
+        // 4. Genuine 2% clock drift (game advances 1.02x wall time) over >= 3.0 s -> trips WORLD_CLOCK_OR_SAVE_DRIFT!
+        let mut drift_probe = None;
+        for _ in 0..210 {
+            t_game += dt * 1.02;
+            t_real += dt;
+            t_wall += dt;
+            if let Some(p) = tr.sample(0x1234, t_game, t_real, t_wall, true, false, false) {
+                drift_probe = Some(p);
+            }
+        }
+        let dp = drift_probe.expect("drifting clock must emit after 3.0 s window");
+        assert!((dp.clock_rate - 1.02).abs() < 1e-4, "got {}", dp.clock_rate);
+        probes.clock_save = dp;
+        let codes: Vec<InvariantCode> = evaluate_invariants(&probes).into_iter().map(|f| f.code).collect();
+        assert_eq!(codes, vec![InvariantCode::WorldClockOrSaveDrift]);
     }
 }

@@ -9,11 +9,14 @@
 //!   `ARK_OPT_OVERRIDE_FILE`) and change on the next signed payload hot-swap (~1–5 s, no relaunch).
 //! - `BootOnly` opts read the process environment only, so a hot-swap never flips them mid-session.
 //! - Leaf opts inside one module (`vis_oracle.*` domains, `cpufix.gc_incremental_purge`,
-//!   `loadfix.stream_file`) follow their parent's install gate; they toggle on their own only once
-//!   their module reads [`is_enabled`].
+//!   `loadfix.stream_file`) follow their parent's install gate AND check [`is_enabled`] directly
+//!   inside their own module so `O(log N)` bisection isolates the exact domain.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(test)]
+pub(crate) static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// File name of the live hot-reload sidecar `tools/grind.ts --ab` writes next to `ShooterGame.exe`.
 pub const OVERRIDE_FILE_NAME: &str = "ark_opt_override.env";

@@ -389,6 +389,9 @@ struct LiveState {
 static LIVE: Mutex<LiveState> = Mutex::new(LiveState { probes: UniversalConservationProbes::EMPTY, trap: None });
 static LAST_POLL_MS: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
 fn with_probes(f: impl FnOnce(&mut UniversalConservationProbes)) {
     if let Ok(mut g) = LIVE.lock() {
         f(&mut g.probes);

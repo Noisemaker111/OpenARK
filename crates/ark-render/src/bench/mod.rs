@@ -793,6 +793,7 @@ static PENDING_JOIN: Mutex<Option<String>> = Mutex::new(None);
 
 
 unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
+    let wall_now = Instant::now();
     let e = ENGINE.get().expect("hooked only after ENGINE is set");
     LAST_TICK_MS.store(crate::diag::elapsed_ms(), Relaxed);
     crate::focusfix::record_game_thread();
@@ -837,6 +838,14 @@ unsafe extern "system" fn engine_tick(this: *mut c_void, dt: f32, idle: bool) {
     unsafe { (e.tick)(this, dt, idle) };
     if e.exe == Exe::Client {
         crate::hooks::on_engine_tick();
+        if !crate::has_switch("-benchmark") {
+            let world = unsafe { *(e.world as *const usize) };
+            if world >= 0x10000 {
+                let game_s = unsafe { *((world + crate::game::field::UWorld_TimeSeconds) as *const f64) };
+                let real_s = unsafe { *((world + crate::game::field::UWorld_RealTimeSeconds) as *const f64) };
+                crate::diag::record_world_clock(world, game_s, real_s, wall_now, idle);
+            }
+        }
     }
     if RECORDING.load(Relaxed) != 0 {
         TICK_US.lock().unwrap().push(t.elapsed().as_micros().min(u32::MAX as u128) as u32);

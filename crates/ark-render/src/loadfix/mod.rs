@@ -30,7 +30,11 @@ pub fn install() {
         install_stristr();
     }
     if !crate::has_switch("-noarkfileindex") {
-        stream_file::install();
+        if stream_file::opt_enabled() {
+            stream_file::install();
+        } else {
+            crate::log("loadfix: stream_file disabled by opt_registry (loadfix.stream_file)");
+        }
         file_index::install();
     }
     fast_paths::install();

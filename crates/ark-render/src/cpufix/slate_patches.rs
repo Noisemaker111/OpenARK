@@ -458,6 +458,7 @@ pub(super) unsafe extern "system" fn timer_manager_tick(mgr: usize, delta: f32) 
             }
         }
     }
+    super::observe_timer_tick(delta);
     unsafe { orig(mgr, delta) };
 }
 
