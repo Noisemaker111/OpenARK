@@ -1,4 +1,4 @@
-//! Opt-in ASE (UE 4.5) bridge to `ark_renderer_host.dll` (`'ARKH'` ABI 2, `EngineFlavor::AseUe45 = 2`)
+//! Opt-in ASE (UE 4.5) bridge to `ark_renderer_host.dll` (`'ARKH'` ABI 3, `EngineFlavor::AseUe45 = 2`)
 //! and `ark_swapchain_interop.dll` (`'ARKI'` ABI 1, D3D11 <-> Vulkan Slate interop).
 //!
 //! Default OFF (`0` overhead when neither `-arkrustrenderer` nor `ARK_RUST_RENDERER=1` is set).
@@ -6,8 +6,8 @@
 //! directly from `ShooterGame.pdb` via `crate::renderer_bridge` — zero hand-coded hex offsets.
 //!
 //! ## Module layout
-//! - [`abi`]: `'ARKH'` ABI-2 + `'ARKI'` ABI-1 wire structs, constants, and dynamic DLL loaders.
-//! - [`extract`]: Guarded `MemoryReader`, PDB-driven UE 4.5 scene extractor, and incremental cache.
+//! - [`abi`]: `'ARKH'` ABI-3 + `'ARKI'` ABI-1 wire structs, constants, and dynamic DLL loaders.
+//! - [`extract`]: Guarded `MemoryReader`, PDB-driven UE 4.5 scene & lighting extractor, and incremental cache.
 //! - [`d3d11_interop`]: D3D11 shared-handle Slate export (`IDXGIResource1` + `IDXGIKeyedMutex`),
 //!   lock-free `Present`/`ResizeBuffers` state machine, and fail-closed `AseSwapChainCoordinator`.
 //! - [`snapshot`]: Offline binary world snapshot capture (`ARK_RENDERER_SNAPSHOT_OUT`) & replay.
@@ -512,8 +512,9 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                                             }
                                             let ism_inst: u64 = rt.cache.ism.iter().map(|b| b.instance_count as u64).sum();
                                             let sc_stats = rt.swapchain.controller.stats();
+                                            let sl = rt.cache.scene_lighting;
                                             crate::log(&format!(
-                                                "host_bridge: frame=#{} submit_ms={submit_ms:.3} render_ms={render_ms:.3} host_gpu_ms={:.3} statics={} ism={} (inst={ism_inst}) skel={} lights={} land={} vis_static={} vis_skel={} draws={} luid={} arki_dll={} presents={} shared={}",
+                                                "host_bridge: frame=#{} submit_ms={submit_ms:.3} render_ms={render_ms:.3} host_gpu_ms={:.3} statics={} ism={} (inst={ism_inst}) skel={} lights={} land={} vis_static={} vis_skel={} draws={} light_flags={:#x} sun_int={:.2} sky_int={:.2} fog={:.4} luid={} arki_dll={} presents={} shared={}",
                                                 rt.frames_submitted,
                                                 rt.last_telemetry.gpu_render_ms,
                                                 rt.cache.statics.len(),
@@ -524,6 +525,10 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
                                                 rt.last_telemetry.visible_static_instances,
                                                 rt.last_telemetry.visible_skeletal_instances,
                                                 rt.last_telemetry.indirect_draws,
+                                                sl.present_flags,
+                                                sl.sun_intensity,
+                                                sl.sky_intensity,
+                                                sl.fog_density,
                                                 rt.swapchain.d3d_adapter_luid,
                                                 rt.swapchain.interop_session.is_some(),
                                                 sc_stats.total_presents,
@@ -558,7 +563,7 @@ unsafe extern "system" fn hook_begin_rendering_view_family(
 ///
 /// Fails closed (leaves stock D3D11 rendering untouched with 0 hooks installed) if:
 /// - `-arkrustrenderer` / `ARK_RUST_RENDERER=1` was not requested,
-/// - `ark_renderer_host.dll` is missing, unreadable, missing any export, or mismatches ABI 2, or
+/// - `ark_renderer_host.dll` is missing, unreadable, missing any export, or mismatches ABI 3, or
 /// - `FRendererModule` vtable symbol cannot be resolved.
 pub fn install() {
     if !requested() || INSTALLED.load(Ordering::Acquire) {
@@ -645,6 +650,7 @@ pub fn install() {
     }
 
     let host_mode = session.mode().label();
+    let has_parity_audit = session.has_parity_audit_export();
     let snapshot_latch = SnapshotCaptureLatch::from_env();
     let snap_armed = snapshot_latch.is_pending();
     if let Ok(mut guard) = RUNTIME.lock() {
@@ -671,7 +677,7 @@ pub fn install() {
     }
     INSTALLED.store(true, Ordering::Release);
     crate::log(&format!(
-        "host_bridge: active (EngineFlavor::AseUe45={}, ABI={}, mode={host_mode}, dll={}, hooks={}, snapshot_armed={})",
+        "host_bridge: active (EngineFlavor::AseUe45={}, ABI={}, mode={host_mode}, parity_audit={has_parity_audit}, dll={}, hooks={}, snapshot_armed={})",
         ASE_ENGINE_FLAVOR,
         HOST_ABI_VERSION,
         dll_path.display(),
@@ -775,6 +781,8 @@ mod tests {
         assert!(rs::UWorld > 0x400);
         assert!(rs::FSceneView > 0x200);
         assert!(rs::FD3D11Viewport >= 0xC0);
+        assert!(rs::USkyLightComponent > 0x300);
+        assert!(rs::UExponentialHeightFogComponent > 0x200);
         for hook in ASE_BRIDGE_HOOKS {
             assert_ne!(hook.rva, 0, "PDB-generated RVA for {} must be non-zero", hook.name);
             assert!(hook.mangled.starts_with('?'));
