@@ -3,6 +3,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ark_material_bridge::{
+    translate_material, MaterialFeatureFlags, MaterialSlot, MaterialTableBuilder,
+    OrmChannelSwizzle, RawUeMaterialSnapshot, TextureCompression, TexturePixelFormat, TextureSlot,
+    TranslatedMaterial, UeBlendMode, UeShadingModel, UniversalMaterialGpu,
+};
 use ark_ue_bridge::live_mesh::material_vt::{
     decode_mip_to_rgba8, decode_normal_mip_to_rgba8, read_texture2d_mip_layer_ex,
     read_texture2d_vt_info, resolve_material_pbr, summarize_emissive_mip, summarize_orm_mip,
@@ -10,7 +15,9 @@ use ark_ue_bridge::live_mesh::material_vt::{
 };
 use ark_ue_bridge::live_mesh::{read_texture2d_mip_ex, BlendModeKind, PixelFormatKind};
 use ark_ue_bridge::{MemoryReader, RawProcessMemory};
-use ark_vk_renderer::live::{LiveInstance, LiveTextureFormat, LiveTextureUpload};
+use ark_vk_renderer::live::{
+    LiveInstance, LiveMaterialBinding, LiveTextureFormat, LiveTextureUpload,
+};
 
 use super::cache_mesh::CachedMeshMeta;
 use super::{Affine, LiveState, MAX_TEXTURE_DIM};
@@ -22,11 +29,36 @@ pub(super) const PBR_MAX_TEXTURE_DIM: u32 = if MAX_TEXTURE_DIM < 1024 {
 } else {
     MAX_TEXTURE_DIM
 };
-/// Maximum decoded dimension for auxiliary Normal / ORM / Emissive channel textures.
-#[allow(dead_code)]
-pub(super) const PBR_AUX_CHANNEL_MAX_DIM: u32 = 512;
+/// Maximum decoded dimension for auxiliary Normal / ORM / Emissive channel textures (`1024x1024`).
+pub(super) const PBR_AUX_CHANNEL_MAX_DIM: u32 = 1024;
 /// Fast summary decode cap used on cold material load to extract mean ORM roughness/metallic/AO.
+#[allow(dead_code)]
 pub(super) const PBR_ORM_SUMMARY_MAX_DIM: u32 = 256;
+
+/// High-bit namespaces for persistent GPU texture/material keys (Windows 64-bit user pointers use
+/// bits `0..47`, so high bits `53..60` guarantee zero key collisions even on multi-layer VTs).
+pub(super) const MATERIAL_BIND_KEY_BIT: u64 = 1u64 << 60;
+pub(super) const NORMAL_TEX_KEY_BIT: u64 = 1u64 << 59;
+pub(super) const ORM_TEX_KEY_BIT: u64 = 1u64 << 58;
+pub(super) const EMISSIVE_TEX_KEY_BIT: u64 = 1u64 << 57;
+
+#[inline]
+pub(super) const fn material_bind_key(mat_ptr: u64) -> u64 {
+    mat_ptr | MATERIAL_BIND_KEY_BIT
+}
+
+#[inline]
+pub(super) const fn channel_tex_key(tex_ptr: u64, channel_bit: u64, vt_layer: u32) -> u64 {
+    tex_ptr | channel_bit | (((vt_layer & 0x7) as u64) << 53)
+}
+
+/// Creates a `MaterialTableBuilder` with slot `0` reserved as the neutral legacy sentinel
+/// (`UniversalMaterialGpu::default()`), so every translated UE5 material gets slot `1..N`.
+pub(super) fn new_material_table_with_sentinel() -> MaterialTableBuilder {
+    let mut table = MaterialTableBuilder::with_capacity(256);
+    let _ = table.insert(0, UniversalMaterialGpu::default());
+    table
+}
 
 #[derive(Clone, Debug)]
 pub(super) struct CachedMaterialInfo {
@@ -81,6 +113,15 @@ pub(super) struct CachedMaterialInfo {
     pub(super) emissive_intensity: f32,
     #[allow(dead_code)]
     pub(super) normal_strength: f32,
+
+    // Universal black-box material bridge GPU descriptor slot & persistent multi-channel bind key
+    #[allow(dead_code)]
+    pub(super) universal_slot: u32,
+    #[allow(dead_code)]
+    pub(super) universal_flags: u32,
+    #[allow(dead_code)]
+    pub(super) orm_swizzle: OrmChannelSwizzle,
+    pub(super) gpu_material_bind_key: u64,
 }
 
 /// Zero-allocation `Copy` PBR channel & shading descriptor ready for Track B (`passes.rs`/`live.wgsl`).
@@ -247,6 +288,7 @@ pub(super) struct PbrCacheStats {
 #[derive(Default)]
 pub(super) struct PbrChannelCache {
     materials: HashMap<u64, CachedMaterialInfo>,
+    material_table: MaterialTableBuilder,
     albedos: HashMap<u64, CachedAlbedoPayload>,
     normals: HashMap<u64, CachedNormalPayload>,
     orms: HashMap<u64, CachedOrmPayload>,
@@ -262,7 +304,10 @@ pub(super) struct PbrChannelCache {
 #[allow(dead_code)]
 impl PbrChannelCache {
     pub(super) fn new() -> Self {
-        Self::default()
+        Self {
+            material_table: new_material_table_with_sentinel(),
+            ..Self::default()
+        }
     }
 
     /// Resolves & caches a material and all available PBR channels once per unique `mat_ptr`.
@@ -287,21 +332,30 @@ impl PbrChannelCache {
         let albedo_ptr = resolved.base.albedo_texture_ptr;
         let allow_albedo = !skip_material && albedo_ptr != 0 && !is_obelisk;
         let mut albedo_dims = [0u32; 2];
+        let mut albedo_format: Option<PixelFormatKind> = None;
         let mut albedo_is_vt = false;
+        let mut albedo_vt_layers: Vec<PixelFormatKind> = Vec::new();
         let mut has_albedo = false;
 
         // Detect multi-layer VT channels (e.g. layer 1 = BC5 normal, layer 2 = ORM) when separate
         // normal/ORM UTexture2D params weren't bound explicitly.
         let mut normal_ptr = resolved.normal_texture_ptr;
         let mut normal_vt_layer: Option<u32> = None;
+        let mut normal_dims = [0u32; 2];
+        let mut normal_format: Option<PixelFormatKind> = None;
         let mut orm_ptr = resolved.orm_texture_ptr;
         let mut orm_vt_layer: Option<u32> = None;
+        let mut orm_dims = [0u32; 2];
+        let mut orm_format: Option<PixelFormatKind> = None;
         let orm_layout = resolved.orm_layout;
         let emissive_ptr = resolved.emissive_texture_ptr;
+        let mut emissive_dims = [0u32; 2];
+        let mut emissive_format: Option<PixelFormatKind> = None;
 
         if allow_albedo {
             if let Some(existing) = self.albedos.get(&albedo_ptr) {
                 albedo_dims = [existing.width, existing.height];
+                albedo_format = Some(existing.format);
                 albedo_is_vt = existing.is_vt;
                 has_albedo = true;
             } else if self.attempted_albedo.insert(albedo_ptr) {
@@ -309,6 +363,7 @@ impl PbrChannelCache {
                     read_texture2d_mip_ex(reader, exe_base, albedo_ptr, PBR_MAX_TEXTURE_DIM)
                 {
                     albedo_dims = [mip.width, mip.height];
+                    albedo_format = Some(mip.format);
                     albedo_is_vt = is_vt;
                     has_albedo = true;
                     if is_vt {
@@ -326,9 +381,14 @@ impl PbrChannelCache {
                     );
                 }
             }
-            if albedo_is_vt && (normal_ptr == 0 || orm_ptr == 0) {
+            if albedo_is_vt {
                 if let Some(vt_info) = read_texture2d_vt_info(reader, exe_base, albedo_ptr) {
-                    if vt_info.num_layers >= 2 {
+                    for layer in 0..vt_info.num_layers.min(4) {
+                        if let Some(fmt) = vt_info.layer_formats[layer as usize] {
+                            albedo_vt_layers.push(fmt);
+                        }
+                    }
+                    if (normal_ptr == 0 || orm_ptr == 0) && vt_info.num_layers >= 2 {
                         for layer in 1..vt_info.num_layers.min(4) {
                             match vt_info.layer_formats[layer as usize] {
                                 Some(PixelFormatKind::Bc5) if normal_ptr == 0 => {
@@ -357,7 +417,9 @@ impl PbrChannelCache {
         let mut has_normal = false;
         if !skip_material && normal_ptr != 0 {
             let n_layer = normal_vt_layer.unwrap_or(0);
-            if self.normals.contains_key(&normal_ptr) {
+            if let Some(existing) = self.normals.get(&normal_ptr) {
+                normal_dims = [existing.width, existing.height];
+                normal_format = Some(PixelFormatKind::Rgba8);
                 has_normal = true;
             } else if self.attempted_normal.insert(normal_ptr) {
                 if let Some((mip, is_vt)) = read_texture2d_mip_layer_ex(
@@ -367,7 +429,9 @@ impl PbrChannelCache {
                     n_layer,
                     PBR_AUX_CHANNEL_MAX_DIM,
                 ) {
+                    normal_format = Some(mip.format);
                     if let Some(rgba8) = decode_normal_mip_to_rgba8(&mip) {
+                        normal_dims = [mip.width, mip.height];
                         has_normal = true;
                         self.normals.insert(
                             normal_ptr,
@@ -389,6 +453,8 @@ impl PbrChannelCache {
         if !skip_material && orm_ptr != 0 {
             let o_layer = orm_vt_layer.unwrap_or(0);
             if let Some(existing) = self.orms.get(&orm_ptr) {
+                orm_dims = [existing.width, existing.height];
+                orm_format = Some(PixelFormatKind::Rgba8);
                 has_orm = true;
                 orm_summary = Some(existing.summary);
             } else if self.attempted_orm.insert(orm_ptr) {
@@ -399,9 +465,11 @@ impl PbrChannelCache {
                     o_layer,
                     PBR_AUX_CHANNEL_MAX_DIM,
                 ) {
+                    orm_format = Some(mip.format);
                     if let (Some(rgba8), Some(summary)) =
                         (decode_mip_to_rgba8(&mip), summarize_orm_mip(&mip, orm_layout))
                     {
+                        orm_dims = [mip.width, mip.height];
                         has_orm = true;
                         orm_summary = Some(summary);
                         self.orms.insert(
@@ -425,6 +493,8 @@ impl PbrChannelCache {
         let mut emissive_color = resolved.emissive_color;
         if !skip_material && emissive_ptr != 0 {
             if let Some(existing) = self.emissives.get(&emissive_ptr) {
+                emissive_dims = [existing.width, existing.height];
+                emissive_format = Some(PixelFormatKind::Rgba8);
                 has_emissive = true;
                 if emissive_color.is_none() {
                     emissive_color = Some([
@@ -441,9 +511,11 @@ impl PbrChannelCache {
                     emissive_ptr,
                     PBR_AUX_CHANNEL_MAX_DIM,
                 ) {
+                    emissive_format = Some(mip.format);
                     if let (Some(rgba8), Some(mean_rgb)) =
                         (decode_mip_to_rgba8(&mip), summarize_emissive_mip(&mip))
                     {
+                        emissive_dims = [mip.width, mip.height];
                         has_emissive = true;
                         if emissive_color.is_none() {
                             emissive_color = Some([mean_rgb[0], mean_rgb[1], mean_rgb[2], 1.0]);
@@ -463,6 +535,39 @@ impl PbrChannelCache {
             }
         }
 
+        let translated = translate_resolved_material(
+            mat_ptr,
+            &resolved,
+            is_foliage,
+            is_obelisk,
+            &MaterialBridgeChannels {
+                albedo_dims,
+                albedo_format,
+                albedo_is_vt,
+                albedo_vt_layers,
+                has_albedo,
+                normal_ptr,
+                normal_vt_layer,
+                normal_dims,
+                normal_format,
+                has_normal,
+                orm_ptr,
+                orm_vt_layer,
+                orm_dims,
+                orm_format,
+                has_orm,
+                orm_summary,
+                emissive_dims,
+                emissive_format,
+                has_emissive,
+                emissive_color,
+            },
+        );
+        if self.material_table.is_empty() {
+            let _ = self.material_table.insert(0, UniversalMaterialGpu::default());
+        }
+        let slot = self.material_table.insert(mat_ptr, translated.gpu);
+
         let info = build_cached_material_info(
             resolved,
             skip_material,
@@ -480,9 +585,30 @@ impl PbrChannelCache {
             orm_summary,
             has_emissive,
             emissive_color,
+            slot.0,
+            translated.feature_flags.bits(),
+            translated.orm_swizzle,
+            0,
         );
         self.materials.insert(mat_ptr, info);
         self.materials.get(&mat_ptr)
+    }
+
+    #[inline]
+    pub(super) fn material_table(&self) -> &MaterialTableBuilder {
+        &self.material_table
+    }
+
+    #[inline]
+    pub(super) fn get_material_slot(&self, mat_ptr: u64) -> Option<MaterialSlot> {
+        self.material_table.lookup_key(mat_ptr)
+    }
+
+    #[inline]
+    pub(super) fn get_gpu_descriptor(&self, mat_ptr: u64) -> Option<&UniversalMaterialGpu> {
+        self.material_table
+            .lookup_key(mat_ptr)
+            .and_then(|s| self.material_table.get(s))
     }
 
     #[inline]
@@ -530,6 +656,7 @@ impl PbrChannelCache {
 
     pub(super) fn clear(&mut self) {
         self.materials.clear();
+        self.material_table = new_material_table_with_sentinel();
         self.albedos.clear();
         self.normals.clear();
         self.orms.clear();
@@ -541,6 +668,299 @@ impl PbrChannelCache {
         self.vt_decoded = 0;
         self.material_hits = 0;
     }
+}
+
+pub(super) struct MaterialBridgeChannels {
+    pub(super) albedo_dims: [u32; 2],
+    pub(super) albedo_format: Option<PixelFormatKind>,
+    pub(super) albedo_is_vt: bool,
+    pub(super) albedo_vt_layers: Vec<PixelFormatKind>,
+    pub(super) has_albedo: bool,
+    pub(super) normal_ptr: u64,
+    pub(super) normal_vt_layer: Option<u32>,
+    pub(super) normal_dims: [u32; 2],
+    pub(super) normal_format: Option<PixelFormatKind>,
+    pub(super) has_normal: bool,
+    pub(super) orm_ptr: u64,
+    pub(super) orm_vt_layer: Option<u32>,
+    pub(super) orm_dims: [u32; 2],
+    pub(super) orm_format: Option<PixelFormatKind>,
+    pub(super) has_orm: bool,
+    pub(super) orm_summary: Option<OrmChannelSummary>,
+    pub(super) emissive_dims: [u32; 2],
+    pub(super) emissive_format: Option<PixelFormatKind>,
+    pub(super) has_emissive: bool,
+    pub(super) emissive_color: Option<[f32; 4]>,
+}
+
+fn map_pixel_format_to_bridge(fmt: Option<PixelFormatKind>) -> TexturePixelFormat {
+    match fmt {
+        Some(PixelFormatKind::Bgra8) => TexturePixelFormat::Bgra8,
+        Some(PixelFormatKind::Rgba8) => TexturePixelFormat::Rgba8,
+        Some(PixelFormatKind::Bc1) => TexturePixelFormat::Bc1,
+        Some(PixelFormatKind::Bc2) => TexturePixelFormat::Bc2,
+        Some(PixelFormatKind::Bc3) => TexturePixelFormat::Bc3,
+        Some(PixelFormatKind::Bc4) => TexturePixelFormat::Bc4,
+        Some(PixelFormatKind::Bc5) => TexturePixelFormat::Bc5,
+        Some(PixelFormatKind::Bc7) => TexturePixelFormat::Bc7,
+        Some(PixelFormatKind::G8) => TexturePixelFormat::G8,
+        Some(PixelFormatKind::G16) => TexturePixelFormat::G16,
+        None => TexturePixelFormat::Unknown,
+    }
+}
+
+fn map_blend_mode_to_bridge(mode: BlendModeKind) -> UeBlendMode {
+    match mode {
+        BlendModeKind::Opaque => UeBlendMode::Opaque,
+        BlendModeKind::Masked => UeBlendMode::Masked,
+        BlendModeKind::Translucent => UeBlendMode::Translucent,
+    }
+}
+
+fn map_shading_model_to_bridge(model: ShadingModelKind) -> UeShadingModel {
+    match model {
+        ShadingModelKind::Unlit => UeShadingModel::Unlit,
+        ShadingModelKind::DefaultLit => UeShadingModel::DefaultLit,
+        ShadingModelKind::Subsurface => UeShadingModel::Subsurface,
+        ShadingModelKind::TwoSidedFoliage => UeShadingModel::TwoSidedFoliage,
+        ShadingModelKind::ClearCoat => UeShadingModel::ClearCoat,
+        ShadingModelKind::Other(raw) => UeShadingModel::from_ue_raw(raw),
+    }
+}
+
+fn orm_param_name_for_layout(layout: OrmChannelLayout) -> &'static str {
+    match layout {
+        OrmChannelLayout::Orm => "ORM",
+        OrmChannelLayout::Ord => "ORD",
+        OrmChannelLayout::Mra => "MRAO",
+        OrmChannelLayout::Rma => "RMO",
+        OrmChannelLayout::Srm => "SRM",
+    }
+}
+
+/// Converts Track A's extracted [`ResolvedMaterialPbr`] + decoded channel info into a
+/// [`RawUeMaterialSnapshot`] and runs `ark-material-bridge`'s universal black-box
+/// [`translate_material`] classifier to produce a GPU-aligned 144-byte [`UniversalMaterialGpu`].
+pub(super) fn translate_resolved_material(
+    mat_ptr: u64,
+    resolved: &ResolvedMaterialPbr,
+    is_foliage: bool,
+    is_obelisk: bool,
+    ch: &MaterialBridgeChannels,
+) -> TranslatedMaterial {
+    let mut snap = RawUeMaterialSnapshot::new(&resolved.base.material_name)
+        .with_id(mat_ptr)
+        .with_blend_mode(map_blend_mode_to_bridge(resolved.base.blend_mode))
+        .with_shading_model(map_shading_model_to_bridge(resolved.shading_model))
+        .with_two_sided(resolved.base.two_sided || is_foliage)
+        .with_opacity_mask_clip(resolved.base.opacity_mask_clip);
+
+    if let Some(v) = resolved.switch_use_color_tint {
+        snap = snap.with_switch("UseColorTint", v);
+    }
+    if let Some(v) = resolved.switch_use_normal {
+        snap = snap.with_switch("UseNormal", v);
+    }
+    if let Some(v) = resolved.switch_use_orm {
+        snap = snap.with_switch("UseORM", v);
+    }
+    if let Some(v) = resolved.switch_use_emissive {
+        snap = snap.with_switch("UseEmissive", v);
+    }
+    if let Some(v) = resolved.switch_use_subsurface {
+        snap = snap.with_switch("UseSubsurface", v);
+    }
+
+    if let Some(c) = resolved.foliage_tint {
+        snap = snap.with_vector("FoliageTint", c);
+    }
+    if let Some(c) = resolved.color_tint {
+        snap = snap.with_vector("ColorTint", c);
+    }
+    if let Some(c) = resolved.base.base_color {
+        snap = snap.with_vector("BaseColor", c);
+    }
+    if let Some(c) = resolved.subsurface_color {
+        snap = snap.with_vector("SubsurfaceColor", c);
+    }
+    if let Some(c) = ch.emissive_color {
+        snap = snap.with_vector("EmissiveColor", c);
+    }
+
+    if let Some(r) = resolved
+        .roughness_scalar
+        .or_else(|| ch.orm_summary.map(|s| s.mean_roughness))
+    {
+        snap = snap.with_scalar("Roughness", r);
+    }
+    if let Some(m) = resolved
+        .metallic_scalar
+        .or_else(|| ch.orm_summary.map(|s| s.mean_metallic))
+    {
+        snap = snap.with_scalar("Metallic", m);
+    }
+    if let Some(s) = ch.orm_summary {
+        snap = snap.with_scalar("AO", s.mean_ao);
+    }
+    if let Some(e) = resolved.emissive_intensity {
+        snap = snap.with_scalar("EmissiveIntensity", e);
+    }
+    if let Some(s) = resolved.subsurface_intensity {
+        snap = snap.with_scalar("SubsurfaceIntensity", s);
+    }
+    if let Some(n) = resolved.normal_strength {
+        snap = snap.with_scalar("NormalStrength", n);
+    }
+
+    if ch.has_albedo && resolved.base.albedo_texture_ptr != 0 && !is_obelisk {
+        let mut slot = TextureSlot::new(
+            "BaseColor",
+            &resolved.base.texture_name,
+            resolved.base.albedo_texture_ptr,
+            map_pixel_format_to_bridge(ch.albedo_format),
+            Some(true),
+            ch.albedo_dims[0],
+            ch.albedo_dims[1],
+        );
+        if ch.albedo_is_vt && !ch.albedo_vt_layers.is_empty() {
+            let layers = ch
+                .albedo_vt_layers
+                .iter()
+                .map(|&f| map_pixel_format_to_bridge(Some(f)))
+                .collect();
+            slot = slot.with_virtual_texture(layers);
+        }
+        snap = snap.with_texture(slot);
+    }
+
+    if ch.has_normal && ch.normal_ptr != 0 {
+        let n_name = if resolved.normal_texture_name.is_empty() {
+            "T_Normal_N"
+        } else {
+            &resolved.normal_texture_name
+        };
+        let n_key = channel_tex_key(
+            ch.normal_ptr,
+            NORMAL_TEX_KEY_BIT,
+            ch.normal_vt_layer.unwrap_or(0),
+        );
+        snap = snap.with_texture(
+            TextureSlot::new(
+                "Normal",
+                n_name,
+                n_key,
+                map_pixel_format_to_bridge(ch.normal_format),
+                Some(false),
+                ch.normal_dims[0],
+                ch.normal_dims[1],
+            )
+            .with_compression(TextureCompression::Normalmap),
+        );
+    }
+
+    if ch.has_orm && ch.orm_ptr != 0 {
+        let o_key = channel_tex_key(ch.orm_ptr, ORM_TEX_KEY_BIT, ch.orm_vt_layer.unwrap_or(0));
+        snap = snap.with_texture(
+            TextureSlot::new(
+                orm_param_name_for_layout(resolved.orm_layout),
+                &resolved.orm_texture_name,
+                o_key,
+                map_pixel_format_to_bridge(ch.orm_format),
+                Some(false),
+                ch.orm_dims[0],
+                ch.orm_dims[1],
+            )
+            .with_compression(TextureCompression::Masks),
+        );
+    }
+
+    if ch.has_emissive && resolved.emissive_texture_ptr != 0 {
+        let e_key = channel_tex_key(resolved.emissive_texture_ptr, EMISSIVE_TEX_KEY_BIT, 0);
+        snap = snap.with_texture(TextureSlot::new(
+            "Emissive",
+            &resolved.emissive_texture_name,
+            e_key,
+            map_pixel_format_to_bridge(ch.emissive_format),
+            Some(true),
+            ch.emissive_dims[0],
+            ch.emissive_dims[1],
+        ));
+    }
+
+    if resolved.subsurface_texture_ptr != 0 {
+        snap = snap.with_texture(TextureSlot::new(
+            "Subsurface",
+            &resolved.subsurface_texture_name,
+            resolved.subsurface_texture_ptr,
+            TexturePixelFormat::Rgba8,
+            Some(true),
+            0,
+            0,
+        ));
+    }
+
+    let mut translated = translate_material(&snap);
+
+    // Reconcile GPU texture flags strictly against the resident uploaded channels so the shader
+    // never samples an absent channel and falls back cleanly to neutral defaults.
+    let mut flags = translated.feature_flags;
+    if ch.has_albedo && !is_obelisk {
+        flags.insert(MaterialFeatureFlags::HAS_ALBEDO_TEX);
+    } else {
+        flags.remove(MaterialFeatureFlags::HAS_ALBEDO_TEX);
+    }
+    if ch.has_normal && translated.switch_gates.use_normal != Some(false) {
+        flags.insert(MaterialFeatureFlags::HAS_NORMAL_TEX);
+    } else {
+        flags.remove(MaterialFeatureFlags::HAS_NORMAL_TEX);
+    }
+    if ch.has_orm && translated.switch_gates.use_orm != Some(false) {
+        flags.insert(MaterialFeatureFlags::HAS_ORM_TEX);
+    } else {
+        flags.remove(MaterialFeatureFlags::HAS_ORM_TEX);
+    }
+    if ch.has_emissive && translated.switch_gates.use_emissive != Some(false) {
+        flags.insert(MaterialFeatureFlags::HAS_EMISSIVE_TEX);
+    } else {
+        flags.remove(MaterialFeatureFlags::HAS_EMISSIVE_TEX);
+    }
+    // Subsurface & alpha-mask dedicated textures are not bound as separate textures yet;
+    // keep albedo alpha + scalar subsurface color active.
+    flags.remove(MaterialFeatureFlags::HAS_SUBSURFACE_TEX);
+    flags.remove(MaterialFeatureFlags::HAS_ALPHA_MASK_TEX);
+
+    if is_foliage {
+        flags.insert(MaterialFeatureFlags::TWO_SIDED_FOLIAGE);
+        flags.insert(MaterialFeatureFlags::TWO_SIDED);
+        if translated.switch_gates.use_subsurface != Some(false) {
+            flags.insert(MaterialFeatureFlags::HAS_SUBSURFACE);
+            if translated.gpu.subsurface_color_strength[3] <= 0.01 {
+                translated.gpu.subsurface_color_strength = [0.42, 0.62, 0.16, 0.62];
+            }
+        }
+        if ch.has_albedo {
+            flags.insert(MaterialFeatureFlags::ALPHA_MASKED);
+            flags.insert(MaterialFeatureFlags::ALPHA_TO_COVERAGE);
+        }
+    }
+    if is_obelisk {
+        if resolved.metallic_scalar.is_none() {
+            translated.gpu.pbr_scalars[1] = 0.75;
+        }
+        if resolved.roughness_scalar.is_none() {
+            translated.gpu.pbr_scalars[0] = 0.28;
+        }
+        if !ch.has_albedo && resolved.color_tint.is_none() && resolved.base.base_color.is_none() {
+            translated.gpu.base_color_alpha_clip[0] = 0.58;
+            translated.gpu.base_color_alpha_clip[1] = 0.65;
+            translated.gpu.base_color_alpha_clip[2] = 0.72;
+        }
+    }
+
+    translated.feature_flags = flags;
+    translated.gpu.flags_and_swizzle[0] = flags.bits();
+    translated.gpu.flags_and_swizzle[1] = translated.orm_swizzle.pack_u32();
+    translated
 }
 
 fn classify_material_flags(resolved: &ResolvedMaterialPbr) -> (bool, bool, bool) {
@@ -575,6 +995,10 @@ fn build_cached_material_info(
     orm_summary: Option<OrmChannelSummary>,
     has_emissive_texture: bool,
     emissive_color: Option<[f32; 4]>,
+    universal_slot: u32,
+    universal_flags: u32,
+    orm_swizzle: OrmChannelSwizzle,
+    gpu_material_bind_key: u64,
 ) -> CachedMaterialInfo {
     let default_roughness = if is_obelisk {
         0.28
@@ -648,6 +1072,10 @@ fn build_cached_material_info(
         subsurface,
         emissive_intensity,
         normal_strength,
+        universal_slot,
+        universal_flags,
+        orm_swizzle,
+        gpu_material_bind_key,
     }
 }
 
@@ -680,7 +1108,9 @@ impl LiveState {
 
         let mut has_gpu_texture = false;
         let mut albedo_dims = [0u32; 2];
+        let mut albedo_format: Option<PixelFormatKind> = None;
         let mut albedo_is_vt = false;
+        let mut albedo_vt_layers: Vec<PixelFormatKind> = Vec::new();
         let tex_ptr = resolved.base.albedo_texture_ptr;
         // Obelisk materials store RGB channel masks (not direct sRGB albedo); use clean metallic PBR on Obelisk!
         let allow_tex = !skip_material && tex_ptr != 0 && !is_obelisk;
@@ -693,6 +1123,7 @@ impl LiveState {
                         read_texture2d_mip_ex(mem, exe_base, tex_ptr, PBR_MAX_TEXTURE_DIM)
                     {
                         albedo_dims = [mip.width, mip.height];
+                        albedo_format = Some(mip.format);
                         albedo_is_vt = is_vt;
                         if let Some(live_fmt) = map_albedo_pixel_format(mip.format) {
                             has_gpu_texture = backend.upload_texture(
@@ -719,9 +1150,14 @@ impl LiveState {
         let mut normal_vt_layer: Option<u32> = None;
         let mut orm_ptr = resolved.orm_texture_ptr;
         let mut orm_vt_layer: Option<u32> = None;
-        if allow_tex && albedo_is_vt && (normal_ptr == 0 || orm_ptr == 0) {
+        if allow_tex && albedo_is_vt {
             if let Some(vt_info) = read_texture2d_vt_info(mem, exe_base, tex_ptr) {
-                if vt_info.num_layers >= 2 {
+                for layer in 0..vt_info.num_layers.min(4) {
+                    if let Some(fmt) = vt_info.layer_formats[layer as usize] {
+                        albedo_vt_layers.push(fmt);
+                    }
+                }
+                if (normal_ptr == 0 || orm_ptr == 0) && vt_info.num_layers >= 2 {
                     for layer in 1..vt_info.num_layers.min(4) {
                         match vt_info.layer_formats[layer as usize] {
                             Some(PixelFormatKind::Bc5) if normal_ptr == 0 => {
@@ -745,19 +1181,189 @@ impl LiveState {
             }
         }
 
-        // Summarize ORM roughness/metallic/AO once on cold load so PBR materials get exact UE5 values.
-        let orm_summary = if !skip_material && orm_ptr != 0 {
-            let o_layer = orm_vt_layer.unwrap_or(0);
-            read_texture2d_mip_layer_ex(mem, exe_base, orm_ptr, o_layer, PBR_ORM_SUMMARY_MAX_DIM)
-                .and_then(|(mip, _)| summarize_orm_mip(&mip, resolved.orm_layout))
-        } else {
-            None
-        };
+        // Upload resident 1024x1024 decoded Normal map (BC5/RGBA8 -> linear Rgba8Unorm tangent-space).
+        let mut has_normal_texture = false;
+        let mut normal_dims = [0u32; 2];
+        let mut normal_format: Option<PixelFormatKind> = None;
+        let mut normal_gpu_key = 0u64;
+        if !skip_material && normal_ptr != 0 {
+            let n_layer = normal_vt_layer.unwrap_or(0);
+            let gpu_key = channel_tex_key(normal_ptr, NORMAL_TEX_KEY_BIT, n_layer);
+            if let Some(backend) = self.backend.as_mut() {
+                if backend.has_texture(gpu_key) {
+                    has_normal_texture = true;
+                    normal_gpu_key = gpu_key;
+                } else if self.texture_attempted.insert(gpu_key) {
+                    if let Some((mip, _is_vt)) = read_texture2d_mip_layer_ex(
+                        mem,
+                        exe_base,
+                        normal_ptr,
+                        n_layer,
+                        PBR_AUX_CHANNEL_MAX_DIM,
+                    ) {
+                        normal_dims = [mip.width, mip.height];
+                        normal_format = Some(mip.format);
+                        if let Some(rgba8) = decode_normal_mip_to_rgba8(&mip) {
+                            if backend.upload_texture(
+                                gpu_key,
+                                LiveTextureUpload {
+                                    width: mip.width,
+                                    height: mip.height,
+                                    format: LiveTextureFormat::Rgba8Unorm,
+                                    bytes: &rgba8,
+                                },
+                            ) {
+                                has_normal_texture = true;
+                                normal_gpu_key = gpu_key;
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
-        let has_normal_texture = !skip_material && normal_ptr != 0;
-        let has_orm_texture = !skip_material && orm_ptr != 0;
-        let has_emissive_texture = !skip_material && resolved.emissive_texture_ptr != 0;
-        let emissive_color = resolved.emissive_color;
+        // Upload resident 1024x1024 decoded ORM/ORD/MRAO/RMO map (linear Rgba8Unorm) + extract mean scalars.
+        let mut has_orm_texture = false;
+        let mut orm_dims = [0u32; 2];
+        let mut orm_format: Option<PixelFormatKind> = None;
+        let mut orm_gpu_key = 0u64;
+        let mut orm_summary: Option<OrmChannelSummary> = None;
+        if !skip_material && orm_ptr != 0 {
+            let o_layer = orm_vt_layer.unwrap_or(0);
+            let gpu_key = channel_tex_key(orm_ptr, ORM_TEX_KEY_BIT, o_layer);
+            if let Some(backend) = self.backend.as_mut() {
+                if backend.has_texture(gpu_key) {
+                    has_orm_texture = true;
+                    orm_gpu_key = gpu_key;
+                    orm_summary = self.orm_summaries.get(&gpu_key).copied();
+                } else if self.texture_attempted.insert(gpu_key) {
+                    if let Some((mip, _is_vt)) = read_texture2d_mip_layer_ex(
+                        mem,
+                        exe_base,
+                        orm_ptr,
+                        o_layer,
+                        PBR_AUX_CHANNEL_MAX_DIM,
+                    ) {
+                        orm_dims = [mip.width, mip.height];
+                        orm_format = Some(mip.format);
+                        orm_summary = summarize_orm_mip(&mip, resolved.orm_layout);
+                        if let Some(sum) = orm_summary {
+                            self.orm_summaries.insert(gpu_key, sum);
+                        }
+                        if let Some(rgba8) = decode_mip_to_rgba8(&mip) {
+                            if backend.upload_texture(
+                                gpu_key,
+                                LiveTextureUpload {
+                                    width: mip.width,
+                                    height: mip.height,
+                                    format: LiveTextureFormat::Rgba8Unorm,
+                                    bytes: &rgba8,
+                                },
+                            ) {
+                                has_orm_texture = true;
+                                orm_gpu_key = gpu_key;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Upload resident 1024x1024 decoded Emissive map (sRGB Rgba8Srgb) + extract mean color.
+        let mut has_emissive_texture = false;
+        let mut emissive_dims = [0u32; 2];
+        let mut emissive_format: Option<PixelFormatKind> = None;
+        let mut emissive_gpu_key = 0u64;
+        let mut emissive_color = resolved.emissive_color;
+        if !skip_material && resolved.emissive_texture_ptr != 0 {
+            let gpu_key = channel_tex_key(resolved.emissive_texture_ptr, EMISSIVE_TEX_KEY_BIT, 0);
+            if let Some(backend) = self.backend.as_mut() {
+                if backend.has_texture(gpu_key) {
+                    has_emissive_texture = true;
+                    emissive_gpu_key = gpu_key;
+                } else if self.texture_attempted.insert(gpu_key) {
+                    if let Some((mip, _is_vt)) = read_texture2d_mip_ex(
+                        mem,
+                        exe_base,
+                        resolved.emissive_texture_ptr,
+                        PBR_AUX_CHANNEL_MAX_DIM,
+                    ) {
+                        emissive_dims = [mip.width, mip.height];
+                        emissive_format = Some(mip.format);
+                        if let Some(rgba8) = decode_mip_to_rgba8(&mip) {
+                            if emissive_color.is_none() {
+                                if let Some(mean_rgb) = summarize_emissive_mip(&mip) {
+                                    emissive_color =
+                                        Some([mean_rgb[0], mean_rgb[1], mean_rgb[2], 1.0]);
+                                }
+                            }
+                            if backend.upload_texture(
+                                gpu_key,
+                                LiveTextureUpload {
+                                    width: mip.width,
+                                    height: mip.height,
+                                    format: LiveTextureFormat::Rgba8Srgb,
+                                    bytes: &rgba8,
+                                },
+                            ) {
+                                has_emissive_texture = true;
+                                emissive_gpu_key = gpu_key;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Run Universal Black-Box Material Bridge (`ark-material-bridge`) -> 144 B `UniversalMaterialGpu`
+        // + register persistent per-material GPU texture binding (Albedo + Normal + ORM + Emissive).
+        let translated = translate_resolved_material(
+            mat_ptr,
+            &resolved,
+            is_foliage,
+            is_obelisk,
+            &MaterialBridgeChannels {
+                albedo_dims,
+                albedo_format,
+                albedo_is_vt,
+                albedo_vt_layers,
+                has_albedo: has_gpu_texture,
+                normal_ptr,
+                normal_vt_layer,
+                normal_dims,
+                normal_format,
+                has_normal: has_normal_texture,
+                orm_ptr,
+                orm_vt_layer,
+                orm_dims,
+                orm_format,
+                has_orm: has_orm_texture,
+                orm_summary,
+                emissive_dims,
+                emissive_format,
+                has_emissive: has_emissive_texture,
+                emissive_color,
+            },
+        );
+        let slot = self.material_table.insert(mat_ptr, translated.gpu);
+        let mut gpu_material_bind_key = 0u64;
+        if !skip_material {
+            if let Some(backend) = self.backend.as_mut() {
+                let bind_key = material_bind_key(mat_ptr);
+                backend.register_material_binding(
+                    bind_key,
+                    LiveMaterialBinding {
+                        material_slot: slot.0,
+                        feature_flags: translated.feature_flags.bits(),
+                        albedo_tex_key: if has_gpu_texture { tex_ptr } else { 0 },
+                        normal_tex_key: normal_gpu_key,
+                        orm_tex_key: orm_gpu_key,
+                        emissive_tex_key: emissive_gpu_key,
+                    },
+                );
+                gpu_material_bind_key = bind_key;
+            }
+        }
 
         let info = build_cached_material_info(
             resolved,
@@ -776,6 +1382,10 @@ impl LiveState {
             orm_summary,
             has_emissive_texture,
             emissive_color,
+            slot.0,
+            translated.feature_flags.bits(),
+            translated.orm_swizzle,
+            gpu_material_bind_key,
         );
         self.materials.insert(mat_ptr, info);
     }
@@ -953,8 +1563,14 @@ pub(super) fn build_instance_shading(
     is_ism: bool,
 ) -> (LiveInstance, bool, bool, u64) {
     let has_tex = mat.is_some_and(|m| m.has_gpu_texture);
-    let tex_key = if has_tex {
-        mat.unwrap().albedo_texture_ptr
+    let tex_key = if let Some(m) = mat {
+        if m.gpu_material_bind_key != 0 {
+            m.gpu_material_bind_key
+        } else if m.has_gpu_texture {
+            m.albedo_texture_ptr
+        } else {
+            0
+        }
     } else {
         0
     };
@@ -1226,12 +1842,24 @@ mod tests {
         let orm_ptr_before = cache.get_orm(TEX_ORM).unwrap().rgba8.as_ptr();
         assert_eq!(&cache.get_normal(TEX_NRM).unwrap().rgba8[0..4], &[128, 128, 255, 255]);
 
-        // Verify Track B MaterialPbrBinding
+        // Verify Track B MaterialPbrBinding & Track 6 UniversalMaterialGpu slot
         let binding = cache.get_binding(MAT_MI).expect("pbr binding");
         assert_eq!(binding.albedo_key, TEX_ALB);
         assert_eq!(binding.normal_key, TEX_NRM);
         assert_eq!(binding.orm_key, TEX_ORM);
         assert!(binding.has_normal && binding.has_orm && binding.has_gpu_albedo);
+        let mat_slot = cache.get_material_slot(MAT_MI).expect("universal slot");
+        assert!(mat_slot.0 >= 1, "slot 0 is reserved for neutral sentinel");
+        let gpu_desc = cache.get_gpu_descriptor(MAT_MI).expect("universal gpu desc");
+        let gpu_flags = gpu_desc.feature_flags();
+        assert!(gpu_flags.contains(MaterialFeatureFlags::HAS_ALBEDO_TEX));
+        assert!(gpu_flags.contains(MaterialFeatureFlags::HAS_NORMAL_TEX));
+        assert!(gpu_flags.contains(MaterialFeatureFlags::HAS_ORM_TEX));
+        assert!(gpu_flags.contains(MaterialFeatureFlags::TWO_SIDED_FOLIAGE));
+        assert_eq!(
+            cache.material_table().to_gpu_bytes().len(),
+            cache.material_table().len() * UniversalMaterialGpu::SIZE_BYTES
+        );
 
         // Steady-state lookup proof: 1,000 consecutive lookups perform ZERO memory reads & ZERO buffer reallocations!
         let reads_after_cold = reader.reads.get();
@@ -1375,6 +2003,10 @@ mod tests {
             subsurface: 0.72,
             emissive_intensity: 0.0,
             normal_strength: 1.0,
+            universal_slot: 1,
+            universal_flags: 0,
+            orm_swizzle: OrmChannelSwizzle::Orm,
+            gpu_material_bind_key: 0,
         };
         let (inst, alpha_masked, two_sided, tex_key) =
             build_instance_shading(ident, &meta, Some(&mat), true);
@@ -1390,5 +2022,129 @@ mod tests {
         // Untextured foliage fallback should also be warm sunlit lime-green (not dark olive)
         let (fallback, _, _, _) = build_instance_shading(ident, &meta, None, true);
         assert!(fallback.tint[1] >= 0.40 && fallback.tint[0] > fallback.tint[2] * 2.0);
+    }
+
+    #[test]
+    fn translate_resolved_material_routes_ord_triplanar_emissive_and_vt_key_namespaces() {
+        // 1. Collision-free GPU texture keys even on same multi-layer VT pointer!
+        const VT_PTR: u64 = 0x0000_0234_5678_9000;
+        let k_alb = VT_PTR;
+        let k_nrm_l1 = channel_tex_key(VT_PTR, NORMAL_TEX_KEY_BIT, 1);
+        let k_orm_l2 = channel_tex_key(VT_PTR, ORM_TEX_KEY_BIT, 2);
+        let k_emi = channel_tex_key(VT_PTR, EMISSIVE_TEX_KEY_BIT, 0);
+        let k_mat = material_bind_key(VT_PTR);
+        let keys = [k_alb, k_nrm_l1, k_orm_l2, k_emi, k_mat];
+        let unique: HashSet<u64> = keys.into_iter().collect();
+        assert_eq!(unique.len(), 5, "all channel/material GPU keys must be distinct");
+
+        // 2. World-aligned cliff rock with Megascans ORD layout -> TRIPLANAR + Ord swizzle
+        let mut cliff = ResolvedMaterialPbr::default();
+        cliff.base.material_name = "MI_WorldAligned_CliffRock_01".into();
+        cliff.base.texture_name = "T_CliffRock_D".into();
+        cliff.base.albedo_texture_ptr = 0x1111;
+        cliff.normal_texture_ptr = 0x2222;
+        cliff.normal_texture_name = "T_CliffRock_N".into();
+        cliff.orm_texture_ptr = 0x3333;
+        cliff.orm_texture_name = "T_CliffRock_ORD".into();
+        cliff.orm_layout = OrmChannelLayout::Ord;
+        let tr_cliff = translate_resolved_material(
+            0xAAAA,
+            &cliff,
+            false,
+            false,
+            &MaterialBridgeChannels {
+                albedo_dims: [1024, 1024],
+                albedo_format: Some(PixelFormatKind::Bc7),
+                albedo_is_vt: true,
+                albedo_vt_layers: vec![PixelFormatKind::Bc7],
+                has_albedo: true,
+                normal_ptr: 0x2222,
+                normal_vt_layer: None,
+                normal_dims: [1024, 1024],
+                normal_format: Some(PixelFormatKind::Bc5),
+                has_normal: true,
+                orm_ptr: 0x3333,
+                orm_vt_layer: None,
+                orm_dims: [1024, 1024],
+                orm_format: Some(PixelFormatKind::Bc1),
+                has_orm: true,
+                orm_summary: Some(OrmChannelSummary {
+                    mean_ao: 0.85,
+                    mean_roughness: 0.78,
+                    mean_metallic: 0.0,
+                }),
+                emissive_dims: [0, 0],
+                emissive_format: None,
+                has_emissive: false,
+                emissive_color: None,
+            },
+        );
+        assert!(tr_cliff
+            .feature_flags
+            .contains(MaterialFeatureFlags::TRIPLANAR_WORLD_ALIGNED));
+        assert!(tr_cliff
+            .feature_flags
+            .contains(MaterialFeatureFlags::HAS_NORMAL_TEX));
+        assert!(tr_cliff
+            .feature_flags
+            .contains(MaterialFeatureFlags::HAS_ORM_TEX));
+        assert_eq!(tr_cliff.orm_swizzle, OrmChannelSwizzle::Ord);
+        assert_eq!(tr_cliff.gpu.orm_swizzle(), OrmChannelSwizzle::Ord);
+        assert!(tr_cliff.gpu.all_scalars_finite());
+
+        // 3. Emissive Obelisk / Workshop mod glowing rune material
+        let mut tek = ResolvedMaterialPbr::default();
+        tek.base.material_name = "MI_Obelisk_TekRunes".into();
+        tek.emissive_texture_ptr = 0x4444;
+        tek.emissive_texture_name = "T_Obelisk_Glow_E".into();
+        tek.emissive_color = Some([0.2, 0.8, 1.0, 1.0]);
+        tek.emissive_intensity = Some(6.0);
+        let tr_tek = translate_resolved_material(
+            0xBBBB,
+            &tek,
+            false,
+            true,
+            &MaterialBridgeChannels {
+                albedo_dims: [0, 0],
+                albedo_format: None,
+                albedo_is_vt: false,
+                albedo_vt_layers: Vec::new(),
+                has_albedo: false,
+                normal_ptr: 0,
+                normal_vt_layer: None,
+                normal_dims: [0, 0],
+                normal_format: None,
+                has_normal: false,
+                orm_ptr: 0,
+                orm_vt_layer: None,
+                orm_dims: [0, 0],
+                orm_format: None,
+                has_orm: false,
+                orm_summary: None,
+                emissive_dims: [1024, 1024],
+                emissive_format: Some(PixelFormatKind::Rgba8),
+                has_emissive: true,
+                emissive_color: Some([0.2, 0.8, 1.0, 1.0]),
+            },
+        );
+        assert!(tr_tek
+            .feature_flags
+            .contains(MaterialFeatureFlags::HAS_EMISSIVE_TEX));
+        assert!(!tr_tek
+            .feature_flags
+            .contains(MaterialFeatureFlags::HAS_ALBEDO_TEX));
+        assert!((tr_tek.gpu.emissive_color_intensity[3] - 6.0).abs() < 1e-4);
+        assert!((tr_tek.gpu.pbr_scalars[1] - 0.75).abs() < 1e-4);
+
+        // 4. Table builder deduplication + sentinel slot 0
+        let mut table = new_material_table_with_sentinel();
+        let s1 = table.insert(0xAAAA, tr_cliff.gpu);
+        let s2 = table.insert(0xBBBB, tr_tek.gpu);
+        let s1_dup = table.insert(0xCCCC, tr_cliff.gpu);
+        assert_eq!(s1.0, 1);
+        assert_eq!(s2.0, 2);
+        assert_eq!(s1_dup, s1);
+        assert_eq!(table.len(), 3);
+        assert_eq!(table.to_gpu_bytes().len(), 3 * 144);
     }
 }
