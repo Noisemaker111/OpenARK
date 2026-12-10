@@ -576,6 +576,358 @@ pub fn frustum_cull_aabb_soa(
     )
 }
 
+/// Filter parameters for fused frustum + distance + projected-size + underwater culling.
+#[derive(Clone, Copy, Debug)]
+pub struct CullFilterParams {
+    /// Batch origin minus camera origin (`[bx, by, bz]`) added to SoA `(cx, cy, cz)` for camera distance.
+    pub cam_offset: [f32; 3],
+    /// Maximum squared distance from camera (`f32::INFINITY` = uncapped).
+    pub max_dist_sq: f32,
+    /// Minimum squared distance before applying projected-size rejection (`f32::INFINITY` = disabled).
+    pub proj_min_dist_sq: f32,
+    /// Minimum `(radius / dist)^2` ratio when `dist_sq > proj_min_dist_sq` (`0.0` = disabled).
+    pub min_proj_ratio_sq: f32,
+    /// Minimum allowed `cz + ez` in batch-local coordinates (`f32::NEG_INFINITY` = disabled).
+    pub min_top_z: f32,
+    /// Minimum allowed `rad_sq` (`0.0` = disabled, e.g. `80.0^2` for shadow-only casters).
+    pub min_rad_sq: f32,
+}
+
+impl Default for CullFilterParams {
+    fn default() -> Self {
+        Self {
+            cam_offset: [0.0; 3],
+            max_dist_sq: f32::INFINITY,
+            proj_min_dist_sq: f32::INFINITY,
+            min_proj_ratio_sq: 0.0,
+            min_top_z: f32::NEG_INFINITY,
+            min_rad_sq: 0.0,
+        }
+    }
+}
+
+/// Scalar reference for fused frustum + distance + projected-size + underwater culling.
+#[inline(never)]
+pub fn frustum_cull_filtered_soa_scalar(
+    planes: &FrustumPlanes6,
+    cx: &[f32],
+    cy: &[f32],
+    cz: &[f32],
+    ex: &[f32],
+    ey: &[f32],
+    ez: &[f32],
+    rad_sq: &[f32],
+    filter: &CullFilterParams,
+    out_masks: &mut [u64],
+) -> usize {
+    let count = cx.len();
+    assert_eq!(cy.len(), count);
+    assert_eq!(cz.len(), count);
+    assert_eq!(ex.len(), count);
+    assert_eq!(ey.len(), count);
+    assert_eq!(ez.len(), count);
+    assert_eq!(rad_sq.len(), count);
+    let words = mask_word_count(count);
+    assert!(out_masks.len() >= words);
+    if count == 0 {
+        return 0;
+    }
+
+    let [bx, by, bz] = filter.cam_offset;
+    let max_d2 = filter.max_dist_sq;
+    let proj_d2 = filter.proj_min_dist_sq;
+    let proj_r2 = filter.min_proj_ratio_sq;
+    let min_z = filter.min_top_z;
+    let min_r2 = filter.min_rad_sq;
+
+    let mut visible = 0usize;
+    for w in 0..words {
+        let base = w * 64;
+        let end = (base + 64).min(count);
+        let mut word = 0u64;
+        for i in base..end {
+            if !planes.intersects_aabb_ce(cx[i], cy[i], cz[i], ex[i], ey[i], ez[i]) {
+                continue;
+            }
+            if cz[i] + ez[i] < min_z {
+                continue;
+            }
+            let r2 = rad_sq[i];
+            if r2 < min_r2 {
+                continue;
+            }
+            let dx = cx[i] + bx;
+            let dy = cy[i] + by;
+            let dz = cz[i] + bz;
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if d2 > max_d2 {
+                continue;
+            }
+            if d2 > proj_d2 && r2 < d2 * proj_r2 {
+                continue;
+            }
+            word |= 1u64 << (i - base);
+        }
+        out_masks[w] = word;
+        visible += word.count_ones() as usize;
+    }
+    visible
+}
+
+/// Fused 8-wide AVX2 + FMA frustum + distance + projected-size + underwater culler.
+///
+/// # Safety
+/// Caller must verify CPU support for `avx2` and `fma`.
+#[cfg(target_arch = "x86_64")]
+#[target_feature(enable = "avx2,fma")]
+#[inline(never)]
+pub unsafe fn frustum_cull_filtered_soa_avx2(
+    planes: &FrustumPlanes6,
+    cx: &[f32],
+    cy: &[f32],
+    cz: &[f32],
+    ex: &[f32],
+    ey: &[f32],
+    ez: &[f32],
+    rad_sq: &[f32],
+    filter: &CullFilterParams,
+    out_masks: &mut [u64],
+) -> usize {
+    use std::arch::x86_64::*;
+
+    let count = cx.len();
+    assert_eq!(cy.len(), count);
+    assert_eq!(cz.len(), count);
+    assert_eq!(ex.len(), count);
+    assert_eq!(ey.len(), count);
+    assert_eq!(ez.len(), count);
+    assert_eq!(rad_sq.len(), count);
+    let words = mask_word_count(count);
+    assert!(out_masks.len() >= words);
+    if count == 0 {
+        return 0;
+    }
+
+    #[repr(C, align(32))]
+    struct FusedVec {
+        nx: [__m256; 6],
+        ny: [__m256; 6],
+        nz: [__m256; 6],
+        d: [__m256; 6],
+        neg_ax: [__m256; 6],
+        neg_ay: [__m256; 6],
+        neg_az: [__m256; 6],
+        bx: __m256,
+        by: __m256,
+        bz: __m256,
+        max_d2: __m256,
+        proj_d2: __m256,
+        proj_r2: __m256,
+        min_z: __m256,
+        min_r2: __m256,
+    }
+
+    let fv = FusedVec {
+        nx: std::array::from_fn(|i| _mm256_set1_ps(planes.nx[i])),
+        ny: std::array::from_fn(|i| _mm256_set1_ps(planes.ny[i])),
+        nz: std::array::from_fn(|i| _mm256_set1_ps(planes.nz[i])),
+        d: std::array::from_fn(|i| _mm256_set1_ps(planes.d[i])),
+        neg_ax: std::array::from_fn(|i| _mm256_set1_ps(-planes.ax[i])),
+        neg_ay: std::array::from_fn(|i| _mm256_set1_ps(-planes.ay[i])),
+        neg_az: std::array::from_fn(|i| _mm256_set1_ps(-planes.az[i])),
+        bx: _mm256_set1_ps(filter.cam_offset[0]),
+        by: _mm256_set1_ps(filter.cam_offset[1]),
+        bz: _mm256_set1_ps(filter.cam_offset[2]),
+        max_d2: _mm256_set1_ps(filter.max_dist_sq),
+        proj_d2: _mm256_set1_ps(filter.proj_min_dist_sq),
+        proj_r2: _mm256_set1_ps(filter.min_proj_ratio_sq),
+        min_z: _mm256_set1_ps(filter.min_top_z),
+        min_r2: _mm256_set1_ps(filter.min_rad_sq),
+    };
+
+    #[target_feature(enable = "avx2,fma")]
+    #[inline]
+    unsafe fn eval_8_fused(
+        vx: __m256,
+        vy: __m256,
+        vz: __m256,
+        rx: __m256,
+        ry: __m256,
+        rz: __m256,
+        vr2: __m256,
+        fv: &FusedVec,
+    ) -> u64 {
+        let c0 = _mm256_fmadd_ps(vz, fv.nz[0], _mm256_fmadd_ps(vy, fv.ny[0], _mm256_fmadd_ps(vx, fv.nx[0], fv.d[0])));
+        let r0 = _mm256_fmadd_ps(rz, fv.neg_az[0], _mm256_fmadd_ps(ry, fv.neg_ay[0], _mm256_mul_ps(rx, fv.neg_ax[0])));
+        let mut vis = _mm256_cmp_ps(c0, r0, _CMP_GE_OQ);
+
+        let c1 = _mm256_fmadd_ps(vz, fv.nz[1], _mm256_fmadd_ps(vy, fv.ny[1], _mm256_fmadd_ps(vx, fv.nx[1], fv.d[1])));
+        let r1 = _mm256_fmadd_ps(rz, fv.neg_az[1], _mm256_fmadd_ps(ry, fv.neg_ay[1], _mm256_mul_ps(rx, fv.neg_ax[1])));
+        vis = _mm256_and_ps(vis, _mm256_cmp_ps(c1, r1, _CMP_GE_OQ));
+
+        let c2 = _mm256_fmadd_ps(vz, fv.nz[2], _mm256_fmadd_ps(vy, fv.ny[2], _mm256_fmadd_ps(vx, fv.nx[2], fv.d[2])));
+        let r2 = _mm256_fmadd_ps(rz, fv.neg_az[2], _mm256_fmadd_ps(ry, fv.neg_ay[2], _mm256_mul_ps(rx, fv.neg_ax[2])));
+        vis = _mm256_and_ps(vis, _mm256_cmp_ps(c2, r2, _CMP_GE_OQ));
+
+        let c3 = _mm256_fmadd_ps(vz, fv.nz[3], _mm256_fmadd_ps(vy, fv.ny[3], _mm256_fmadd_ps(vx, fv.nx[3], fv.d[3])));
+        let r3 = _mm256_fmadd_ps(rz, fv.neg_az[3], _mm256_fmadd_ps(ry, fv.neg_ay[3], _mm256_mul_ps(rx, fv.neg_ax[3])));
+        vis = _mm256_and_ps(vis, _mm256_cmp_ps(c3, r3, _CMP_GE_OQ));
+
+        let c4 = _mm256_fmadd_ps(vz, fv.nz[4], _mm256_fmadd_ps(vy, fv.ny[4], _mm256_fmadd_ps(vx, fv.nx[4], fv.d[4])));
+        let r4 = _mm256_fmadd_ps(rz, fv.neg_az[4], _mm256_fmadd_ps(ry, fv.neg_ay[4], _mm256_mul_ps(rx, fv.neg_ax[4])));
+        vis = _mm256_and_ps(vis, _mm256_cmp_ps(c4, r4, _CMP_GE_OQ));
+
+        let c5 = _mm256_fmadd_ps(vz, fv.nz[5], _mm256_fmadd_ps(vy, fv.ny[5], _mm256_fmadd_ps(vx, fv.nx[5], fv.d[5])));
+        let r5 = _mm256_fmadd_ps(rz, fv.neg_az[5], _mm256_fmadd_ps(ry, fv.neg_ay[5], _mm256_mul_ps(rx, fv.neg_ax[5])));
+        vis = _mm256_and_ps(vis, _mm256_cmp_ps(c5, r5, _CMP_GE_OQ));
+
+        if _mm256_movemask_ps(vis) == 0 {
+            return 0;
+        }
+
+        // Underwater check: cz + ez >= min_top_z
+        let top_z = _mm256_add_ps(vz, rz);
+        vis = _mm256_and_ps(vis, _mm256_cmp_ps(top_z, fv.min_z, _CMP_GE_OQ));
+
+        // Min radius check: rad_sq >= min_rad_sq
+        vis = _mm256_and_ps(vis, _mm256_cmp_ps(vr2, fv.min_r2, _CMP_GE_OQ));
+
+        // Distance & projected-size checks: dist_sq <= max_d2 && (dist_sq <= proj_d2 || rad_sq >= dist_sq * proj_r2)
+        let dx = _mm256_add_ps(vx, fv.bx);
+        let dy = _mm256_add_ps(vy, fv.by);
+        let dz = _mm256_add_ps(vz, fv.bz);
+        let d2 = _mm256_fmadd_ps(dz, dz, _mm256_fmadd_ps(dy, dy, _mm256_mul_ps(dx, dx)));
+        vis = _mm256_and_ps(vis, _mm256_cmp_ps(d2, fv.max_d2, _CMP_LE_OQ));
+
+        let near_ok = _mm256_cmp_ps(d2, fv.proj_d2, _CMP_LE_OQ);
+        let proj_ok = _mm256_cmp_ps(vr2, _mm256_mul_ps(d2, fv.proj_r2), _CMP_GE_OQ);
+        vis = _mm256_and_ps(vis, _mm256_or_ps(near_ok, proj_ok));
+
+        (_mm256_movemask_ps(vis) as u32) as u64
+    }
+
+    let pcx = cx.as_ptr();
+    let pcy = cy.as_ptr();
+    let pcz = cz.as_ptr();
+    let pex = ex.as_ptr();
+    let pey = ey.as_ptr();
+    let pez = ez.as_ptr();
+    let pr2 = rad_sq.as_ptr();
+
+    let mut visible = 0usize;
+    let full_words = count / 64;
+    for w in 0..full_words {
+        let base = w * 64;
+        let mut word = 0u64;
+        let mut sub = 0usize;
+        while sub < 8 {
+            let off = base + sub * 8;
+            let m = eval_8_fused(
+                _mm256_loadu_ps(pcx.add(off)),
+                _mm256_loadu_ps(pcy.add(off)),
+                _mm256_loadu_ps(pcz.add(off)),
+                _mm256_loadu_ps(pex.add(off)),
+                _mm256_loadu_ps(pey.add(off)),
+                _mm256_loadu_ps(pez.add(off)),
+                _mm256_loadu_ps(pr2.add(off)),
+                &fv,
+            );
+            word |= m << (sub * 8);
+            sub += 1;
+        }
+        *out_masks.get_unchecked_mut(w) = word;
+        visible += word.count_ones() as usize;
+    }
+
+    let rem_start = full_words * 64;
+    if rem_start < count {
+        let rem = count - rem_start;
+        let full_chunks = rem / 8;
+        let mut word = 0u64;
+        for sub in 0..full_chunks {
+            let off = rem_start + sub * 8;
+            let m = eval_8_fused(
+                _mm256_loadu_ps(pcx.add(off)),
+                _mm256_loadu_ps(pcy.add(off)),
+                _mm256_loadu_ps(pcz.add(off)),
+                _mm256_loadu_ps(pex.add(off)),
+                _mm256_loadu_ps(pey.add(off)),
+                _mm256_loadu_ps(pez.add(off)),
+                _mm256_loadu_ps(pr2.add(off)),
+                &fv,
+            );
+            word |= m << (sub * 8);
+        }
+        let tail_start = rem_start + full_chunks * 8;
+        let [bx, by, bz] = filter.cam_offset;
+        for i in tail_start..count {
+            if !planes.intersects_aabb_ce(cx[i], cy[i], cz[i], ex[i], ey[i], ez[i]) {
+                continue;
+            }
+            if cz[i] + ez[i] < filter.min_top_z || rad_sq[i] < filter.min_rad_sq {
+                continue;
+            }
+            let dx = cx[i] + bx;
+            let dy = cy[i] + by;
+            let dz = cz[i] + bz;
+            let d2 = dx * dx + dy * dy + dz * dz;
+            if d2 > filter.max_dist_sq {
+                continue;
+            }
+            if d2 > filter.proj_min_dist_sq && rad_sq[i] < d2 * filter.min_proj_ratio_sq {
+                continue;
+            }
+            word |= 1u64 << (i - rem_start);
+        }
+        out_masks[full_words] = word;
+        visible += word.count_ones() as usize;
+    }
+
+    visible
+}
+
+/// Runtime-dispatched fused frustum + distance + projected-size + underwater SoA culler.
+#[inline]
+pub fn frustum_cull_aabb_filtered_soa(
+    planes: &FrustumPlanes6,
+    aabbs: &AabbSoa,
+    rad_sq: &[f32],
+    filter: &CullFilterParams,
+    out_masks: &mut [u64],
+) -> usize {
+    #[cfg(target_arch = "x86_64")]
+    {
+        if has_avx2_fma() {
+            return unsafe {
+                frustum_cull_filtered_soa_avx2(
+                    planes,
+                    &aabbs.cx,
+                    &aabbs.cy,
+                    &aabbs.cz,
+                    &aabbs.ex,
+                    &aabbs.ey,
+                    &aabbs.ez,
+                    rad_sq,
+                    filter,
+                    out_masks,
+                )
+            };
+        }
+    }
+    frustum_cull_filtered_soa_scalar(
+        planes,
+        &aabbs.cx,
+        &aabbs.cy,
+        &aabbs.cz,
+        &aabbs.ex,
+        &aabbs.ey,
+        &aabbs.ez,
+        rad_sq,
+        filter,
+        out_masks,
+    )
+}
+
 /// C-ABI entry point for 8-wide AVX2+FMA frustum culling (with automatic scalar fallback).
 ///
 /// Writes `ceil(count / 64)` `u64` words into `out_masks` (unused high bits in the last word
@@ -620,4 +972,63 @@ pub unsafe extern "C" fn ark_simd_frustum_cull_soa(
     let sez = std::slice::from_raw_parts(ez, count);
     let sout = std::slice::from_raw_parts_mut(out_masks, words);
     frustum_cull_soa(planes_ref, scx, scy, scz, sex, sey, sez, sout)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fused_avx2_culler_matches_scalar_across_distance_proj_underwater_and_rad() {
+        let vp = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let planes = FrustumPlanes6::from_view_proj_zo(&vp);
+        let n = 197; // Non-multiple of 64 and 8 to exercise all AVX2 + tail paths!
+        let mut aabbs = AabbSoa::zeroed(n);
+        let mut rad_sq = vec![0.0f32; n];
+        for i in 0..n {
+            let z = 100.0 + (i as f32) * 35.0;
+            let x = ((i % 9) as f32 - 4.0) * 80.0;
+            let y = ((i % 7) as f32 - 3.0) * 60.0;
+            let r = 20.0 + ((i % 13) as f32) * 25.0;
+            aabbs.cx[i] = x;
+            aabbs.cy[i] = y;
+            aabbs.cz[i] = z;
+            aabbs.ex[i] = r;
+            aabbs.ey[i] = r;
+            aabbs.ez[i] = r;
+            rad_sq[i] = r * r;
+        }
+        let filter = CullFilterParams {
+            cam_offset: [15.0, -25.0, 50.0],
+            max_dist_sq: 4_500.0 * 4_500.0,
+            proj_min_dist_sq: 800.0 * 800.0,
+            min_proj_ratio_sq: 0.02 * 0.02,
+            min_top_z: 220.0,
+            min_rad_sq: 45.0 * 45.0,
+        };
+        let words = mask_word_count(n);
+        let mut mask_simd = vec![0u64; words];
+        let mut mask_scalar = vec![0u64; words];
+        let c_simd = frustum_cull_aabb_filtered_soa(&planes, &aabbs, &rad_sq, &filter, &mut mask_simd);
+        let c_scalar = frustum_cull_filtered_soa_scalar(
+            &planes,
+            &aabbs.cx,
+            &aabbs.cy,
+            &aabbs.cz,
+            &aabbs.ex,
+            &aabbs.ey,
+            &aabbs.ez,
+            &rad_sq,
+            &filter,
+            &mut mask_scalar,
+        );
+        assert_eq!(c_simd, c_scalar);
+        assert_eq!(mask_simd, mask_scalar);
+        assert!(c_simd > 0 && c_simd < n);
+    }
 }

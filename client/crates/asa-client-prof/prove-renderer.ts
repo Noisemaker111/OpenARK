@@ -260,6 +260,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     ASA_RENDERER_FRAME_DIR: output, ASA_RENDERER_RETAIN_MESH_CPU: "1",
     ASA_PROF_OUT: telemetry, ASA_PROF_RUN: "renderer_phase2", ASA_CLIENT_HOOKS: "1",
     ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+    ...(process.env.ASA_RENDERER_DUMP_SCENE ? { ASA_RENDERER_DUMP_SCENE: process.env.ASA_RENDERER_DUMP_SCENE } : {}),
   };
   const processes: HiddenProcess[] = [];
   const launch = (argv: string[], log: string, options: Parameters<typeof spawnHidden>[1] = {}) => {

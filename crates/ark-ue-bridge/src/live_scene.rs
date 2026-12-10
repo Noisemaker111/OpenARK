@@ -48,6 +48,7 @@ pub struct ComponentClasses {
     landscape_collision: u64,
     water_mesh: u64,
     water_body: u64,
+    shooter_character: u64,
 }
 
 impl ComponentClasses {
@@ -66,7 +67,27 @@ impl ComponentClasses {
             landscape_collision: class(0x0DF5_4540).unwrap_or(0), // 0x049B4DE0.
             water_mesh: class(0x0DF9_7DD0).unwrap_or(0),        // 0x0710C65F.
             water_body: class(0x0DF9_67F8).unwrap_or(0),        // 0x070E536F.
+            shooter_character: class(0x0DF8_C7D0).unwrap_or(0), // 0x05DE704F (AShooterCharacter::Mesh1P +0x21B0).
         })
+    }
+
+    fn is_shooter_character(&self, reader: &impl MemoryReader, mut class: u64) -> bool {
+        if self.shooter_character == 0 {
+            return false;
+        }
+        for _ in 0..64 {
+            if class == 0 {
+                return false;
+            }
+            if class == self.shooter_character {
+                return true;
+            }
+            class = match reader.read_u64(class.checked_add(SUPER_STRUCT).unwrap_or(0)) {
+                Some(next) => next,
+                None => return false,
+            };
+        }
+        false
     }
 
     fn classify(&self, reader: &impl MemoryReader, mut class: u64) -> Option<ComponentKind> {
@@ -528,6 +549,19 @@ impl LiveSceneScratch {
                 {
                     Self::add_pointers(reader, instances, &mut level.pending);
                 }
+                // AShooterCharacter::Mesh1P (+0x21B0, verified at 0x062F2FDD) is a C++ subobject
+                // not attached to RootComponent in the constructor; push it explicitly for 1P arms!
+                if classes.shooter_character != 0 {
+                    if let Some(actor_cls) = reader.read_u64(actor + CLASS_PRIVATE) {
+                        if classes.is_shooter_character(reader, actor_cls) {
+                            if let Some(mesh_1p) =
+                                reader.read_u64(actor + 0x21B0).filter(|&p| p != 0)
+                            {
+                                level.pending.push(mesh_1p);
+                            }
+                        }
+                    }
+                }
             }
         }
         self.discovery_cpu += start.elapsed();
@@ -783,6 +817,7 @@ mod tests {
             landscape_collision: 0,
             water_mesh: 0,
             water_body: 0,
+            shooter_character: 0,
         };
         let mut level = CachedLevel::default();
         LiveSceneScratch::collect_component(
@@ -856,6 +891,7 @@ mod tests {
             landscape_collision: 0,
             water_mesh: 0,
             water_body: 0,
+            shooter_character: 0,
         };
         let mut scratch = LiveSceneScratch::default();
         while matches!(

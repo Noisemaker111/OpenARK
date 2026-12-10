@@ -13,6 +13,8 @@ pub mod backend;
 pub mod culler;
 pub mod live;
 pub mod math;
+pub mod parity;
 pub mod render_graph;
 pub mod scene_abi;
 pub mod shaders;
+pub mod snapshot;
