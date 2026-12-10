@@ -1,0 +1,23 @@
+# Standalone Cargo workspace for the embedded Rust Vulkan/DX12 renderer.
+# Isolated via `[workspace]` so builds/tests never contend with root Cargo.toml or sibling tracks.
+
+[workspace]
+resolver = "2"
+members = ["."]
+
+[package]
+name = "ark-vk-renderer"
+version = "0.1.0"
+edition = "2021"
+description = "Embedded native Rust Vulkan/DX12 3D renderer for ASA (UE 5.8.3) and ASE (UE 4.5) drop-in DLLs"
+
+[dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"] }
+pollster = "1.0.1"
+rayon = "1.12.0"
+wgpu = "30.0.2"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
