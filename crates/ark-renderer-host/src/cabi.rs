@@ -17,7 +17,8 @@ use ark_swapchain_interop::{
     AdapterLuid, InteropFormat, INTEROP_ABI_MAGIC, INTEROP_ABI_VERSION,
 };
 use ark_ue_bridge::host_abi::{
-    CameraSnapshot, LiveSlice, LiveWorldSubmission, HOST_ERR_PRESENT_UNAVAILABLE, HOST_LIVE_INGRESS,
+    CameraSnapshot, LiveSceneLightingPod, LiveSlice, LiveWorldSubmission,
+    HOST_ERR_PRESENT_UNAVAILABLE, HOST_LIVE_INGRESS,
 };
 use ark_ue_bridge::{
     InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, SkeletalMeshPod,
@@ -82,6 +83,8 @@ struct PendingLiveUpdate {
     time_seconds: f64,
     water_level_z: f64,
     has_water_level: bool,
+    scene_lighting: LiveSceneLightingPod,
+    has_scene_lighting: bool,
     camera: Option<CameraSnapshot>,
     has_full_snapshot: bool,
     statics: Vec<StaticMeshInstancePod>,
@@ -121,6 +124,10 @@ fn drain_pending_live(pending_lock: &Mutex<PendingLiveUpdate>, live: &mut LiveSt
         live.telemetry.landscape_components = p.landscape_components;
         live.telemetry.cpu_prep_total_us = p.cpu_prep_total_us;
         p.has_counts = false;
+    }
+    if p.has_scene_lighting {
+        live.scene_lighting = p.scene_lighting;
+        p.has_scene_lighting = false;
     }
     if p.has_full_snapshot {
         if live.world_ptr != 0 && live.world_ptr != p.world_ptr {
@@ -206,6 +213,8 @@ unsafe fn submit_live_staged(handle: &ArkHostHandle, world: &LiveWorldSubmission
     p.input_skeletal_instances = skeletal.len() as u32;
     p.active_lights = lights.len() as u32;
     p.landscape_components = landscapes.len() as u32;
+    p.scene_lighting = world.scene_lighting;
+    p.has_scene_lighting = true;
     p.has_counts = true;
     if handle.gpu_requested {
         p.world_ptr = world.world.world_ptr;
@@ -763,6 +772,7 @@ pub unsafe extern "C" fn ark_host_configure_interop(
         match live.configure_interop(cfg, d.slate_blend_mode) {
             Ok(()) => ARK_HOST_OK,
             Err(reason) => {
+                live.interop_errors = live.interop_errors.saturating_add(1);
                 eprintln!("ark_renderer_host configure_interop failed: {reason}");
                 if reason.contains("LUID") {
                     ARK_HOST_ERR_LUID_MISMATCH
@@ -855,6 +865,7 @@ pub unsafe extern "C" fn ark_host_render_interop_frame(
             match live.render_interop(backbuffer_index, wait_fence_value, signal_fence_value) {
                 Ok(()) => ARK_HOST_OK,
                 Err(reason) => {
+                    live.interop_errors = live.interop_errors.saturating_add(1);
                     eprintln!("ark_renderer_host live interop render: {reason}");
                     ARK_HOST_ERR_GPU_RENDER
                 }
@@ -913,6 +924,58 @@ pub unsafe extern "C" fn ark_host_update_camera(
     .unwrap_or(ARK_HOST_ERR_PANIC)
 }
 
+/// Writes a complete live `RenderParityAudit` JSON (`parity-audit.json`) from a live host handle
+/// to `out_path_utf8` (or falls back to `ARK_PARITY_AUDIT_OUT` env var when `out_path_utf8` is null
+/// or `out_path_len == 0`).
+///
+/// # Safety
+/// - `handle` must be a live handle returned by [`ark_host_create`].
+/// - If `out_path_len > 0`, `out_path_utf8` must point to `out_path_len` readable UTF-8 bytes.
+#[no_mangle]
+pub unsafe extern "C" fn ark_host_dump_parity_audit(
+    handle: *mut ArkHostHandle,
+    out_path_utf8: *const u8,
+    out_path_len: usize,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() {
+            return ARK_HOST_ERR_NULL_PTR;
+        }
+        let path_str = if !out_path_utf8.is_null() && out_path_len > 0 {
+            if out_path_len > 4096 {
+                return ARK_HOST_ERR_INVALID_ARG;
+            }
+            let bytes = core::slice::from_raw_parts(out_path_utf8, out_path_len);
+            let Ok(s) = core::str::from_utf8(bytes) else {
+                return ARK_HOST_ERR_INVALID_ARG;
+            };
+            s.to_string()
+        } else if let Ok(env_path) = std::env::var("ARK_PARITY_AUDIT_OUT") {
+            if env_path.is_empty() {
+                return ARK_HOST_ERR_INVALID_ARG;
+            }
+            env_path
+        } else {
+            return ARK_HOST_ERR_INVALID_ARG;
+        };
+
+        let h = &*handle;
+        let mut guard = h.state.lock().unwrap();
+        let HostState::Live(live) = &mut *guard else {
+            return ARK_HOST_ERR_INVALID_ARG;
+        };
+        drain_pending_live(&h.pending_live, live);
+        match live.write_parity_audit(std::path::Path::new(&path_str)) {
+            Ok(()) => ARK_HOST_OK,
+            Err(reason) => {
+                eprintln!("ark_renderer_host dump_parity_audit failed: {reason}");
+                ARK_HOST_ERR_GPU_RENDER
+            }
+        }
+    }))
+    .unwrap_or(ARK_HOST_ERR_PANIC)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -957,6 +1020,7 @@ mod tests {
                 water_level_z: 0.0,
                 has_water_level: 0,
                 _pad2: 0,
+                scene_lighting: LiveSceneLightingPod::default(),
             };
             let submit =
                 |s: &LiveWorldSubmission| ark_host_submit_world(raw, core::ptr::from_ref(s).cast());
@@ -1058,6 +1122,96 @@ mod tests {
             assert_eq!(ark_host_update_camera(raw, &cam, 42.5), ARK_HOST_OK);
             cam.origin[0] = f64::NAN;
             assert_eq!(ark_host_update_camera(raw, &cam, 42.5), ARK_HOST_ERR_INVALID_ARG);
+            assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
+        }
+    }
+
+    #[test]
+    fn dump_parity_audit_cabi_roundtrips_live_scene_lighting_and_lints() {
+        use ark_render_lint::audit::RenderParityAudit;
+        use ark_render_lint::rules::lint_audit;
+        use ark_ue_bridge::host_abi::{
+            SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS,
+            SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN,
+            SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
+        };
+
+        let mut config = ArkHostConfigC::new(EngineFlavor::AsaUe58, 1920, 1080, false);
+        config.mode = HOST_LIVE_INGRESS;
+        let mut raw = core::ptr::null_mut();
+        unsafe {
+            assert_eq!(ark_host_create(&config, &mut raw), ARK_HOST_OK);
+            assert_eq!(
+                ark_host_toggle_subsystem(raw, SubsystemId::Renderer3D as u8, 1),
+                ARK_HOST_OK
+            );
+            let snapshot = LiveWorldSubmission {
+                abi_version: HOST_ABI_VERSION,
+                _pad: 0,
+                world: WorldSnapshotHeader {
+                    world_ptr: 1,
+                    scene_ptr: 2,
+                    ..Default::default()
+                },
+                camera: CameraSnapshot {
+                    origin: [0.0; 3],
+                    projection: [0.0; 16],
+                    view: [0.0; 16],
+                },
+                statics: (&[][..]).into(),
+                skeletal: (&[][..]).into(),
+                lights: (&[][..]).into(),
+                ism: (&[][..]).into(),
+                landscapes: (&[][..]).into(),
+                exe_base: 0,
+                water_level_z: -14455.2,
+                has_water_level: 1,
+                _pad2: 0,
+                scene_lighting: LiveSceneLightingPod {
+                    present_flags: SCENE_LIGHTING_HAS_SUN
+                        | SCENE_LIGHTING_HAS_SKY_LIGHT
+                        | SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD
+                        | SCENE_LIGHTING_HAS_HEIGHT_FOG
+                        | SCENE_LIGHTING_HAS_POST_PROCESS
+                        | SCENE_LIGHTING_HAS_WATER_LEVEL,
+                    sun_dir: [0.412, -0.585, 0.699],
+                    sun_intensity: 11.4,
+                    sun_color: [1.0, 0.94, 0.84],
+                    sky_intensity: 1.35,
+                    fog_density: 0.018,
+                    fog_height_falloff: 0.22,
+                    cloud_bottom_km: 1.6,
+                    cloud_height_km: 4.5,
+                    exposure_ev100: 0.45,
+                    water_level_z: -14455.2,
+                    ..Default::default()
+                },
+            };
+            assert_eq!(
+                ark_host_submit_world(raw, core::ptr::from_ref(&snapshot).cast()),
+                ARK_HOST_OK
+            );
+            assert_eq!(
+                ark_host_dump_parity_audit(core::ptr::null_mut(), core::ptr::null(), 0),
+                ARK_HOST_ERR_NULL_PTR
+            );
+
+            let out_path = std::env::temp_dir().join("ark_host_cabi_parity_audit.json");
+            let path_str = out_path.to_string_lossy().into_owned();
+            assert_eq!(
+                ark_host_dump_parity_audit(raw, path_str.as_ptr(), path_str.len()),
+                ARK_HOST_OK
+            );
+            let parsed = RenderParityAudit::from_file(&out_path).expect("valid audit JSON");
+            assert!((parsed.scene_lighting.ue_truth.sun_intensity - 11.4).abs() < 1e-3);
+            assert!((parsed.scene_lighting.ue_truth.exposure_ev100 - 0.45).abs() < 1e-3);
+            assert!((parsed.scene_lighting.ue_truth.water_level_z - (-14455.2)).abs() < 0.1);
+            let lint = lint_audit(&parsed);
+            assert!(
+                lint.diagnostics.iter().any(|d| d.code == "E006"),
+                "expected E006 lighting drift vs hardcoded Vulkan defaults"
+            );
+            let _ = std::fs::remove_file(&out_path);
             assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
         }
     }

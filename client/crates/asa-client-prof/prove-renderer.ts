@@ -45,6 +45,106 @@ type Window = Parameters<typeof isInWorldWindow>[0] & {
   };
 };
 
+type ParityLintDiagnostic = {
+  code: string;
+  slug: string;
+  severity: "Error" | "Warning";
+  pillar: string;
+  impact_score: number;
+  title: string;
+};
+
+type ParityLintResult = {
+  capture_id: string;
+  map_name: string;
+  engine_version: string;
+  frame_index: number;
+  error_count: number;
+  warning_count: number;
+  diagnostics: ParityLintDiagnostic[];
+  pillar_summary: Array<{
+    pillar: string;
+    errors: number;
+    warnings: number;
+    status: string;
+  }>;
+};
+
+type ParityLintSummary = {
+  auditPath: string;
+  lintReportPath?: string;
+  missing?: boolean;
+  error?: string;
+  errorCount?: number;
+  warningCount?: number;
+  errorCodes?: string[];
+  warningCodes?: string[];
+  pillarSummary?: ParityLintResult["pillar_summary"];
+};
+
+function resolveRenderLintCommand(): string[] {
+  const candidates = [
+    path.join(REPO_ROOT, "target", "release", "ark-render-lint.exe"),
+    path.join(REPO_ROOT, "target", "debug", "ark-render-lint.exe"),
+    path.join(REPO_ROOT, "target", "release", "ark-render-lint"),
+    path.join(REPO_ROOT, "target", "debug", "ark-render-lint"),
+  ];
+  for (const bin of candidates) {
+    if (existsSync(bin)) return [bin];
+  }
+  return ["cargo", "run", "--quiet", "-p", "ark-render-lint", "--"];
+}
+
+function runParityLint(auditPath: string, outputDir: string): ParityLintSummary {
+  if (!existsSync(auditPath)) {
+    console.warn(`ark-render-lint: parity audit file not emitted at ${auditPath}`);
+    return { auditPath, missing: true };
+  }
+  const cmd = resolveRenderLintCommand();
+  const jsonRes = Bun.spawnSync([...cmd, "check", auditPath, "--json"], {
+    cwd: REPO_ROOT,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (jsonRes.exitCode !== 0 && jsonRes.exitCode !== 1) {
+    const errText = jsonRes.stderr.toString().trim() || `exit ${jsonRes.exitCode}`;
+    console.warn(`ark-render-lint --json failed: ${errText}`);
+    return { auditPath, error: errText };
+  }
+  const rawJson = jsonRes.stdout.toString().trim();
+  let parsed: ParityLintResult | undefined;
+  try {
+    parsed = JSON.parse(rawJson) as ParityLintResult;
+  } catch (err) {
+    const msg = `failed to parse ark-render-lint JSON output: ${String(err)}`;
+    console.warn(msg);
+    return { auditPath, error: msg };
+  }
+  const lintReportPath = path.join(outputDir, "parity-lint.json");
+  writeFileSync(lintReportPath, JSON.stringify(parsed, null, 2));
+
+  // Print grouped rustc-style E001-E008 diagnostics + pillar summary cleanly alongside result.json.
+  const humanRes = Bun.spawnSync([...cmd, "check", auditPath], {
+    cwd: REPO_ROOT,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const humanText = humanRes.stdout.toString();
+  if (humanText.trim().length > 0) {
+    console.log(humanText.trimEnd());
+  }
+
+  return {
+    auditPath,
+    lintReportPath,
+    errorCount: parsed.error_count,
+    warningCount: parsed.warning_count,
+    errorCodes: parsed.diagnostics.filter((d) => d.severity === "Error").map((d) => d.code),
+    warningCodes: parsed.diagnostics.filter((d) => d.severity === "Warning").map((d) => d.code),
+    pillarSummary: parsed.pillar_summary,
+  };
+}
+
 function cloneInstall(output: string): string {
   const game = path.join(output, "game");
   const fromGame = path.join(DEFAULT_CLIENT_DIR, "ShooterGame");
@@ -272,12 +372,14 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   const payload = path.join(win64, "asa_client_payload.dll");
   const sidecar = path.join(output, "asa_opt_override.env");
   const telemetry = path.join(output, "asa_client_prof.jsonl");
+  const parityAuditPath = path.join(output, "parity-audit.json");
   const args = [path.join(win64, "ArkAscended.exe"), "TheIsland_WP?AltSaveDirectoryName=AsaBenchRenderer",
     "-NoBattlEye", "-NOSPLASH", "-unattended", "-Windowed", "-ResX=1920", "-ResY=1080",
     "-AltSaveDirectoryName=AsaBenchRenderer", "-NoHangDetection"];
   const env: Record<string, string> = {
     ASA_RUST_RENDERER: "1", ASA_RENDERER_HOST_PATH: hostDll, ASA_OPT_OVERRIDE_FILE: sidecar,
     ASA_RENDERER_FRAME_DIR: output, ASA_RENDERER_RETAIN_MESH_CPU: "1",
+    ARK_PARITY_AUDIT_OUT: parityAuditPath,
     ASA_PROF_OUT: telemetry, ASA_PROF_RUN: cutoverMode ? "renderer_phase2e_cutover" : "renderer_phase2",
     ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
     ...(cutoverMode ? { ASA_RUST_RENDERER_CUTOVER: "1" } : {}),
@@ -296,6 +398,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   let client: HiddenProcess | undefined;
   let forcedExit = false;
   let completed = false;
+  let parityLintRan = false;
   try {
     if (!existsSync(DEFAULT_PAK99_UCAS)) {
       await step("start isolated loopback streaming ports", async () => {
@@ -412,7 +515,12 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                   const file = path.join(output, `renderer-rust-${renderer.render_frame}.png`);
                   return existsSync(file) ? [file] : [];
                 });
-            writeFileSync(path.join(output, "result.json"), JSON.stringify({ windowChecks, watcherLatencyMs, matched, rollback: rec, rustPngs, cutoverMode }, null, 2));
+            const parityLint = runParityLint(parityAuditPath, output);
+            parityLintRan = true;
+            writeFileSync(
+              path.join(output, "result.json"),
+              JSON.stringify({ windowChecks, watcherLatencyMs, matched, rollback: rec, rustPngs, cutoverMode, parityLint }, null, 2),
+            );
             completed = true;
             if (rustPngs.length === 0) throw new Failure("the live host produced no timed Vulkan frame or PNG");
             return;
@@ -448,6 +556,9 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     rmSync(payload, { force: true });
     for (const file of readdirSync(win64)) {
       if (/^asa_client_payload\.active\.\d+\.\d+\.dll$/.test(file)) rmSync(path.join(win64, file));
+    }
+    if (!parityLintRan && existsSync(parityAuditPath)) {
+      runParityLint(parityAuditPath, output);
     }
     if (client) {
       console.log(JSON.stringify({ exitCode: client.exitCode, forcedExit, versionDllPresent: existsSync(artifact), output }));

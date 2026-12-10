@@ -3,8 +3,19 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use ark_render_lint::ue5_scene_truth::{
+    directional_light, exponential_height_fog, light_component, light_component_base,
+    post_process_settings, post_process_volume, scene_component, sky_atmosphere, sky_light,
+    volumetric_cloud, water,
+};
+
 use crate::extract::{is_valid_user_range, TArrayHeader};
-use crate::host_abi::{CameraSnapshot, LiveWorldSubmission, HOST_ABI_VERSION};
+use crate::host_abi::{
+    CameraSnapshot, LiveSceneLightingPod, LiveWorldSubmission, HOST_ABI_VERSION,
+    SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS,
+    SCENE_LIGHTING_HAS_SKY_ATMOSPHERE, SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN,
+    SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
+};
 use crate::{
     InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, MemoryReader, SceneExtractor,
     SkeletalMeshPod, SliceMemory, StaticMeshInstancePod, WorldSnapshotHeader, CLIENT_98_15_LAYOUT,
@@ -31,6 +42,10 @@ enum ComponentKind {
     Skeletal,
     Light,
     DirectionalLight,
+    SkyLight,
+    SkyAtmosphere,
+    VolumetricCloud,
+    ExponentialHeightFog,
     Landscape,
     LandscapeCollision,
     WaterMesh,
@@ -44,6 +59,11 @@ pub struct ComponentClasses {
     skeletal: u64,
     light: u64,
     directional_light: u64,
+    sky_light: u64,
+    sky_atmosphere: u64,
+    volumetric_cloud: u64,
+    exponential_height_fog: u64,
+    post_process_volume: u64,
     landscape: u64,
     landscape_collision: u64,
     water_mesh: u64,
@@ -57,29 +77,34 @@ impl ComponentClasses {
         let class = |rva| reader.read_u64(base + rva).filter(|p| *p != 0);
         Some(Self {
             exe_base: base,
-            scene: class(0x0DED_6FC8)?,               // 0x02CF662F.
-            statics: class(0x0DED_9958)?,             // 0x02D8945F.
-            ism: class(0x0DEC_9470)?,                 // 0x029028FF.
-            skeletal: class(0x0DED_86D0)?,            // 0x02D1BD7F.
-            light: class(0x0DED_66C0)?,               // 0x02C9424F.
-            directional_light: class(0x0DED_6C68).unwrap_or(0), // 0x02C736CF.
-            landscape: class(0x0DF5_49C8).unwrap_or(0),         // 0x049D0BDF.
-            landscape_collision: class(0x0DF5_4540).unwrap_or(0), // 0x049B4DE0.
-            water_mesh: class(0x0DF9_7DD0).unwrap_or(0),        // 0x0710C65F.
-            water_body: class(0x0DF9_67F8).unwrap_or(0),        // 0x070E536F.
-            shooter_character: class(0x0DF8_C7D0).unwrap_or(0), // 0x05DE704F (AShooterCharacter::Mesh1P +0x21B0).
+            scene: class(0x0DED_6FC8)?,                             // 0x02CF662F.
+            statics: class(0x0DED_9958)?,                           // 0x02D8945F.
+            ism: class(0x0DEC_9470)?,                               // 0x029028FF.
+            skeletal: class(0x0DED_86D0)?,                          // 0x02D1BD7F.
+            light: class(0x0DED_66C0)?,                             // 0x02C9424F.
+            directional_light: class(0x0DED_6C68).unwrap_or(0),     // 0x02C736CF.
+            sky_light: class(0x0DED_8200).unwrap_or(0),             // 0x02D46B6F.
+            sky_atmosphere: class(0x0DED_8298).unwrap_or(0),        // 0x02D4386F.
+            volumetric_cloud: class(0x0DED_9618).unwrap_or(0),      // 0x02D9E3BF.
+            exponential_height_fog: class(0x0DED_6B28).unwrap_or(0), // 0x02C7C17F.
+            post_process_volume: class(0x0DEE_A8C0).unwrap_or(0),   // 0x03436E1F.
+            landscape: class(0x0DF5_49C8).unwrap_or(0),             // 0x049D0BDF.
+            landscape_collision: class(0x0DF5_4540).unwrap_or(0),   // 0x049B4DE0.
+            water_mesh: class(0x0DF9_7DD0).unwrap_or(0),            // 0x0710C65F.
+            water_body: class(0x0DF9_67F8).unwrap_or(0),            // 0x070E536F.
+            shooter_character: class(0x0DF8_C7D0).unwrap_or(0),     // 0x05DE704F (AShooterCharacter::Mesh1P +0x21B0).
         })
     }
 
-    fn is_shooter_character(&self, reader: &impl MemoryReader, mut class: u64) -> bool {
-        if self.shooter_character == 0 {
+    fn is_subclass(&self, reader: &impl MemoryReader, mut class: u64, target: u64) -> bool {
+        if target == 0 {
             return false;
         }
         for _ in 0..64 {
             if class == 0 {
                 return false;
             }
-            if class == self.shooter_character {
+            if class == target {
                 return true;
             }
             class = match reader.read_u64(class.checked_add(SUPER_STRUCT).unwrap_or(0)) {
@@ -88,6 +113,14 @@ impl ComponentClasses {
             };
         }
         false
+    }
+
+    fn is_shooter_character(&self, reader: &impl MemoryReader, class: u64) -> bool {
+        self.is_subclass(reader, class, self.shooter_character)
+    }
+
+    fn is_post_process_volume(&self, reader: &impl MemoryReader, class: u64) -> bool {
+        self.is_subclass(reader, class, self.post_process_volume)
     }
 
     fn classify(&self, reader: &impl MemoryReader, mut class: u64) -> Option<ComponentKind> {
@@ -100,7 +133,19 @@ impl ComponentClasses {
                 cls if self.directional_light != 0 && cls == self.directional_light => {
                     return Some(ComponentKind::DirectionalLight);
                 }
+                cls if self.sky_light != 0 && cls == self.sky_light => {
+                    return Some(ComponentKind::SkyLight);
+                }
                 cls if cls == self.light => return Some(ComponentKind::Light),
+                cls if self.sky_atmosphere != 0 && cls == self.sky_atmosphere => {
+                    return Some(ComponentKind::SkyAtmosphere);
+                }
+                cls if self.volumetric_cloud != 0 && cls == self.volumetric_cloud => {
+                    return Some(ComponentKind::VolumetricCloud);
+                }
+                cls if self.exponential_height_fog != 0 && cls == self.exponential_height_fog => {
+                    return Some(ComponentKind::ExponentialHeightFog);
+                }
                 cls if self.landscape_collision != 0 && cls == self.landscape_collision => {
                     return Some(ComponentKind::LandscapeCollision);
                 }
@@ -155,6 +200,541 @@ fn read_camera(reader: &impl MemoryReader, family: u64, scene: u64) -> Option<Ca
     })
 }
 
+#[inline]
+fn srgb_u8_to_linear(v: u8) -> f32 {
+    let s = f32::from(v) / 255.0;
+    if s <= 0.04045 {
+        s / 12.92
+    } else {
+        ((s + 0.055) / 1.055).powf(2.4)
+    }
+}
+
+/// Converts a Kelvin color temperature (`1000K..20000K`) into a normalized linear RGB tint
+/// (matching UE5's white-balanced blackbody curve where `6500K ≈ [1.0, 1.0, 1.0]`).
+fn kelvin_to_linear_rgb(kelvin: f32) -> [f32; 3] {
+    let temp = kelvin.clamp(1_000.0, 20_000.0) / 100.0;
+    let r = if temp <= 66.0 {
+        1.0
+    } else {
+        (329.698_73 * (temp - 60.0).powf(-0.133_204_76) / 255.0).clamp(0.0, 1.0)
+    };
+    let g = if temp <= 66.0 {
+        ((99.470_8 * temp.ln() - 161.119_57) / 255.0).clamp(0.0, 1.0)
+    } else {
+        (288.122_16 * (temp - 60.0).powf(-0.075_514_85) / 255.0).clamp(0.0, 1.0)
+    };
+    let b = if temp >= 66.0 {
+        1.0
+    } else if temp <= 19.0 {
+        0.0
+    } else {
+        ((138.517_73 * (temp - 10.0).ln() - 305.044_8) / 255.0).clamp(0.0, 1.0)
+    };
+    // Approximate sRGB -> linear on blackbody curve
+    [r.powf(2.2), g.powf(2.2), b.powf(2.2)]
+}
+
+fn read_linear_color(reader: &impl MemoryReader, addr: u64) -> Option<[f32; 4]> {
+    let mut b = [0u8; 16];
+    if !reader.read_bytes(addr, &mut b) {
+        return None;
+    }
+    let c = [
+        f32::from_le_bytes(b[0..4].try_into().unwrap()),
+        f32::from_le_bytes(b[4..8].try_into().unwrap()),
+        f32::from_le_bytes(b[8..12].try_into().unwrap()),
+        f32::from_le_bytes(b[12..16].try_into().unwrap()),
+    ];
+    c.iter().all(|v| v.is_finite()).then_some(c)
+}
+
+fn read_fcolor_linear_rgb(reader: &impl MemoryReader, addr: u64) -> Option<[f32; 3]> {
+    let mut bgra = [0u8; 4];
+    if !reader.read_bytes(addr, &mut bgra) {
+        return None;
+    }
+    Some([
+        srgb_u8_to_linear(bgra[2]),
+        srgb_u8_to_linear(bgra[1]),
+        srgb_u8_to_linear(bgra[0]),
+    ])
+}
+
+#[inline]
+fn effective_light_intensity(intensity: f32, intensity_scale: f32, final_scale: f32) -> f32 {
+    if !intensity.is_finite() {
+        return 0.0;
+    }
+    if final_scale.is_finite() && final_scale > 0.0 {
+        intensity * final_scale
+    } else if intensity_scale.is_finite() && intensity_scale > 0.0 {
+        intensity * intensity_scale
+    } else {
+        intensity
+    }
+}
+
+fn quat_neg_x_axis_unit(q: [f64; 4]) -> Option<[f32; 3]> {
+    if !q.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let [x, y, z, w] = q;
+    let qlen2 = x * x + y * y + z * z + w * w;
+    if qlen2 <= 1e-12 {
+        return None;
+    }
+    let inv = qlen2.sqrt().recip();
+    let (x, y, z, w) = (x * inv, y * inv, z * inv, w * inv);
+    // UE5 directional light shines along local +X -> vector pointing toward the sun is -X.
+    let fx = 1.0 - 2.0 * (y * y + z * z);
+    let fy = 2.0 * (x * y + z * w);
+    let fz = 2.0 * (x * z - y * w);
+    let to_sun = [-fx as f32, -fy as f32, -fz as f32];
+    let len = (to_sun[0] * to_sun[0] + to_sun[1] * to_sun[1] + to_sun[2] * to_sun[2]).sqrt();
+    if len <= 1e-5 || !len.is_finite() {
+        return None;
+    }
+    Some([to_sun[0] / len, to_sun[1] / len, to_sun[2] / len])
+}
+
+/// Extracted live ground truth from a UE 5.8.3 `UDirectionalLightComponent`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DirectionalLightTruth {
+    pub sun_dir: [f32; 3],
+    pub sun_intensity: f32,
+    pub sun_color: [f32; 3],
+    pub source_angle_deg: f32,
+    pub is_atmosphere_sun: bool,
+    pub atmosphere_sun_index: i32,
+    pub affects_world: bool,
+}
+
+/// Extracted live ground truth from a UE 5.8.3 `USkyLightComponent`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyLightTruth {
+    pub intensity: f32,
+    pub color: [f32; 3],
+    pub lower_hemisphere_color: [f32; 3],
+    pub affects_world: bool,
+}
+
+/// Extracted live ground truth from a UE 5.8.3 `USkyAtmosphereComponent`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyAtmosphereTruth {
+    pub bottom_radius_km: f32,
+    pub atmosphere_height_km: f32,
+    pub rayleigh_scattering_scale: f32,
+    pub mie_scattering_scale: f32,
+    pub mie_anisotropy: f32,
+    pub sky_luminance_factor: [f32; 3],
+    pub aerial_perspective_scale: f32,
+}
+
+/// Extracted live ground truth from a UE 5.8.3 `UVolumetricCloudComponent`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct VolumetricCloudTruth {
+    pub layer_bottom_km: f32,
+    pub layer_height_km: f32,
+    pub tracing_max_dist_km: f32,
+    pub planet_radius_km: f32,
+}
+
+/// Extracted live ground truth from a UE 5.8.3 `UExponentialHeightFogComponent`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeightFogTruth {
+    pub fog_density: f32,
+    pub fog_height_falloff: f32,
+    pub fog_color: [f32; 3],
+    pub fog_max_opacity: f32,
+    pub start_distance: f32,
+    pub volumetric_fog_enabled: bool,
+}
+
+/// Extracted live ground truth from a UE 5.8.3 `APostProcessVolume` actor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PostProcessVolumeTruth {
+    pub enabled: bool,
+    pub unbound: bool,
+    pub is_water_pp: bool,
+    pub priority: f32,
+    pub blend_weight: f32,
+    pub exposure_ev100: f32,
+    pub exposure_min_brightness: f32,
+    pub exposure_max_brightness: f32,
+    pub bloom_intensity: f32,
+    pub film_slope: f32,
+    pub waterline_z: Option<f32>,
+}
+
+/// Reads verified client UE 5.8.3 `UDirectionalLightComponent` ground truth using
+/// `ark_render_lint::ue5_scene_truth::{scene_component, light_component_base, light_component, directional_light}`.
+pub fn read_directional_light_truth(
+    reader: &impl MemoryReader,
+    component: u64,
+) -> Option<DirectionalLightTruth> {
+    let mut buf = [0u8; directional_light::CLASS_SIZE];
+    if !reader.read_bytes(component, &mut buf) {
+        return None;
+    }
+    let mem = SliceMemory::new(component, &buf);
+    let layout = CLIENT_98_15_LAYOUT;
+    let visible = mem
+        .read_bool_bitfield(component, layout.scene_b_visible)
+        .unwrap_or(true);
+    let hidden = mem
+        .read_bool_bitfield(component, layout.scene_b_hidden_in_game)
+        .unwrap_or(false);
+    if !visible || hidden {
+        return None;
+    }
+    let affects_byte = mem
+        .read_u8(component + light_component_base::B_AFFECTS_WORLD_OFFSET as u64)
+        .unwrap_or(light_component_base::B_AFFECTS_WORLD_MASK);
+    let affects_world = (affects_byte & light_component_base::B_AFFECTS_WORLD_MASK) != 0;
+
+    let ex = SceneExtractor::client_98_15(&mem);
+    let tr = ex.read_ftransform(component + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64)?;
+    let sun_dir = quat_neg_x_axis_unit(tr.rotation_xyzw)?;
+
+    let raw_intensity = mem
+        .read_f32(component + light_component_base::INTENSITY as u64)?
+        .max(0.0);
+    let intensity_scale = mem
+        .read_f32(component + light_component_base::INTENSITY_SCALE as u64)
+        .unwrap_or(1.0);
+    let final_scale = mem
+        .read_f32(component + light_component_base::FINAL_INTENSITY_SCALE as u64)
+        .unwrap_or(1.0);
+    let sun_intensity = effective_light_intensity(raw_intensity, intensity_scale, final_scale);
+
+    let mut sun_color = read_fcolor_linear_rgb(
+        &mem,
+        component + light_component_base::LIGHT_COLOR as u64,
+    )
+    .unwrap_or([1.0, 1.0, 1.0]);
+    if sun_color[0] + sun_color[1] + sun_color[2] <= 1e-4 {
+        if let Some(ci) =
+            read_linear_color(&mem, component + light_component_base::COLOR_INTENSITY as u64)
+        {
+            if ci[0] + ci[1] + ci[2] > 1e-4 {
+                let max_c = ci[0].max(ci[1]).max(ci[2]).max(1e-4);
+                sun_color = [ci[0] / max_c, ci[1] / max_c, ci[2] / max_c];
+            } else {
+                sun_color = [1.0, 1.0, 1.0];
+            }
+        } else {
+            sun_color = [1.0, 1.0, 1.0];
+        }
+    }
+    let use_temp = (mem
+        .read_u8(component + light_component::B_USE_TEMPERATURE_OFFSET as u64)
+        .unwrap_or(0)
+        & light_component::B_USE_TEMPERATURE_MASK)
+        != 0;
+    if use_temp {
+        if let Some(temp_k) = mem.read_f32(component + light_component::TEMPERATURE as u64) {
+            if temp_k.is_finite() && (1_000.0..=20_000.0).contains(&temp_k) {
+                let kt = kelvin_to_linear_rgb(temp_k);
+                sun_color = [
+                    sun_color[0] * kt[0],
+                    sun_color[1] * kt[1],
+                    sun_color[2] * kt[2],
+                ];
+            }
+        }
+    }
+
+    let source_angle_deg = mem
+        .read_f32(component + directional_light::LIGHT_SOURCE_ANGLE as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.5357);
+    let atmo_flags = mem
+        .read_u8(component + directional_light::B_ATMOSPHERE_SUN_LIGHT_OFFSET as u64)
+        .unwrap_or(0);
+    let is_atmosphere_sun = (atmo_flags
+        & (directional_light::B_ATMOSPHERE_SUN_LIGHT_MASK
+            | directional_light::B_USED_AS_ATMOSPHERE_SUN_LIGHT_MASK))
+        != 0;
+    let atmosphere_sun_index = mem
+        .read_i32(component + directional_light::ATMOSPHERE_SUN_LIGHT_INDEX as u64)
+        .unwrap_or(0);
+
+    Some(DirectionalLightTruth {
+        sun_dir,
+        sun_intensity,
+        sun_color,
+        source_angle_deg,
+        is_atmosphere_sun,
+        atmosphere_sun_index,
+        affects_world,
+    })
+}
+
+/// Reads verified client UE 5.8.3 `USkyLightComponent` ground truth.
+pub fn read_sky_light_truth(reader: &impl MemoryReader, component: u64) -> Option<SkyLightTruth> {
+    let mut buf = [0u8; sky_light::CLASS_SIZE];
+    if !reader.read_bytes(component, &mut buf) {
+        return None;
+    }
+    let mem = SliceMemory::new(component, &buf);
+    let layout = CLIENT_98_15_LAYOUT;
+    let visible = mem
+        .read_bool_bitfield(component, layout.scene_b_visible)
+        .unwrap_or(true);
+    let hidden = mem
+        .read_bool_bitfield(component, layout.scene_b_hidden_in_game)
+        .unwrap_or(false);
+    if !visible || hidden {
+        return None;
+    }
+    let affects_world = (mem
+        .read_u8(component + light_component_base::B_AFFECTS_WORLD_OFFSET as u64)
+        .unwrap_or(light_component_base::B_AFFECTS_WORLD_MASK)
+        & light_component_base::B_AFFECTS_WORLD_MASK)
+        != 0;
+    let raw_intensity = mem.read_f32(component + sky_light::INTENSITY as u64)?;
+    if !raw_intensity.is_finite() || raw_intensity < 0.0 {
+        return None;
+    }
+    let intensity_scale = mem
+        .read_f32(component + light_component_base::INTENSITY_SCALE as u64)
+        .unwrap_or(1.0);
+    let final_scale = mem
+        .read_f32(component + light_component_base::FINAL_INTENSITY_SCALE as u64)
+        .unwrap_or(1.0);
+    let intensity = effective_light_intensity(raw_intensity, intensity_scale, final_scale);
+
+    let mut color =
+        read_fcolor_linear_rgb(&mem, component + sky_light::LIGHT_COLOR as u64).unwrap_or([1.0; 3]);
+    if color[0] + color[1] + color[2] <= 1e-4 {
+        if let Some(ci) =
+            read_linear_color(&mem, component + light_component_base::COLOR_INTENSITY as u64)
+        {
+            if ci[0] + ci[1] + ci[2] > 1e-4 {
+                color = [ci[0], ci[1], ci[2]];
+            } else {
+                color = [1.0, 1.0, 1.0];
+            }
+        } else {
+            color = [1.0, 1.0, 1.0];
+        }
+    }
+    let lower_hemisphere_color = read_linear_color(
+        &mem,
+        component + sky_light::LOWER_HEMISPHERE_COLOR as u64,
+    )
+    .map(|c| [c[0], c[1], c[2]])
+    .unwrap_or([0.0, 0.0, 0.0]);
+
+    Some(SkyLightTruth {
+        intensity,
+        color,
+        lower_hemisphere_color,
+        affects_world,
+    })
+}
+
+/// Reads verified client UE 5.8.3 `USkyAtmosphereComponent` ground truth.
+pub fn read_sky_atmosphere_truth(
+    reader: &impl MemoryReader,
+    component: u64,
+) -> Option<SkyAtmosphereTruth> {
+    let mut buf = [0u8; sky_atmosphere::CLASS_SIZE];
+    if !reader.read_bytes(component, &mut buf) {
+        return None;
+    }
+    let mem = SliceMemory::new(component, &buf);
+    let bottom_radius_km = mem
+        .read_f32(component + sky_atmosphere::BOTTOM_RADIUS as u64)
+        .filter(|v| v.is_finite() && *v > 0.0)?;
+    let atmosphere_height_km = mem
+        .read_f32(component + sky_atmosphere::ATMOSPHERE_HEIGHT as u64)
+        .filter(|v| v.is_finite() && *v > 0.0)?;
+    let rayleigh_scattering_scale = mem
+        .read_f32(component + sky_atmosphere::RAYLEIGH_SCATTERING_SCALE as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.0331);
+    let mie_scattering_scale = mem
+        .read_f32(component + sky_atmosphere::MIE_SCATTERING_SCALE as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.003996);
+    let mie_anisotropy = mem
+        .read_f32(component + sky_atmosphere::MIE_ANISOTROPY as u64)
+        .filter(|v| v.is_finite() && (-1.0..=1.0).contains(v))
+        .unwrap_or(0.8);
+    let sky_luminance_factor = read_linear_color(
+        &mem,
+        component + sky_atmosphere::SKY_LUMINANCE_FACTOR as u64,
+    )
+    .map(|c| [c[0], c[1], c[2]])
+    .unwrap_or([1.0, 1.0, 1.0]);
+    let aerial_perspective_scale = mem
+        .read_f32(component + sky_atmosphere::AERIAL_PERSPECTIVE_VIEW_DISTANCE_SCALE as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(1.0);
+
+    Some(SkyAtmosphereTruth {
+        bottom_radius_km,
+        atmosphere_height_km,
+        rayleigh_scattering_scale,
+        mie_scattering_scale,
+        mie_anisotropy,
+        sky_luminance_factor,
+        aerial_perspective_scale,
+    })
+}
+
+/// Reads verified client UE 5.8.3 `UVolumetricCloudComponent` ground truth.
+pub fn read_volumetric_cloud_truth(
+    reader: &impl MemoryReader,
+    component: u64,
+) -> Option<VolumetricCloudTruth> {
+    let mut buf = [0u8; volumetric_cloud::CLASS_SIZE];
+    if !reader.read_bytes(component, &mut buf) {
+        return None;
+    }
+    let mem = SliceMemory::new(component, &buf);
+    let layer_bottom_km = mem
+        .read_f32(component + volumetric_cloud::LAYER_BOTTOM_ALTITUDE as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)?;
+    let layer_height_km = mem
+        .read_f32(component + volumetric_cloud::LAYER_HEIGHT as u64)
+        .filter(|v| v.is_finite() && *v > 0.0)?;
+    let tracing_max_dist_km = mem
+        .read_f32(component + volumetric_cloud::TRACING_MAX_DISTANCE as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(50.0);
+    let planet_radius_km = mem
+        .read_f32(component + volumetric_cloud::PLANET_RADIUS as u64)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(6360.0);
+
+    Some(VolumetricCloudTruth {
+        layer_bottom_km,
+        layer_height_km,
+        tracing_max_dist_km,
+        planet_radius_km,
+    })
+}
+
+/// Reads verified client UE 5.8.3 `UExponentialHeightFogComponent` ground truth.
+pub fn read_exponential_height_fog_truth(
+    reader: &impl MemoryReader,
+    component: u64,
+) -> Option<HeightFogTruth> {
+    let mut buf = [0u8; exponential_height_fog::CLASS_SIZE];
+    if !reader.read_bytes(component, &mut buf) {
+        return None;
+    }
+    let mem = SliceMemory::new(component, &buf);
+    let fog_density = mem
+        .read_f32(component + exponential_height_fog::FOG_DENSITY as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)?;
+    let fog_height_falloff = mem
+        .read_f32(component + exponential_height_fog::FOG_HEIGHT_FALLOFF as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)?;
+    let lum = read_linear_color(
+        &mem,
+        component + exponential_height_fog::FOG_INSCATTERING_LUMINANCE as u64,
+    );
+    let col = read_linear_color(
+        &mem,
+        component + exponential_height_fog::FOG_INSCATTERING_COLOR as u64,
+    );
+    let fog_color = lum
+        .filter(|c| c[0] + c[1] + c[2] > 1e-5)
+        .or(col)
+        .map(|c| [c[0], c[1], c[2]])
+        .unwrap_or([0.447, 0.638, 1.0]);
+    let fog_max_opacity = mem
+        .read_f32(component + exponential_height_fog::FOG_MAX_OPACITY as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(1.0);
+    let start_distance = mem
+        .read_f32(component + exponential_height_fog::START_DISTANCE as u64)
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .unwrap_or(0.0);
+    let volumetric_fog_enabled = mem
+        .read_u8(component + exponential_height_fog::B_ENABLE_VOLUMETRIC_FOG as u64)
+        .unwrap_or(0)
+        != 0;
+
+    Some(HeightFogTruth {
+        fog_density,
+        fog_height_falloff,
+        fog_color,
+        fog_max_opacity,
+        start_distance,
+        volumetric_fog_enabled,
+    })
+}
+
+/// Reads verified client UE 5.8.3 `APostProcessVolume` exposure, tonemap, and waterline truth.
+pub fn read_post_process_volume_truth(
+    reader: &impl MemoryReader,
+    actor: u64,
+) -> Option<PostProcessVolumeTruth> {
+    let flags = reader.read_u8(actor + post_process_volume::B_ENABLED_OFFSET as u64)?;
+    let enabled = (flags & post_process_volume::B_ENABLED_MASK) != 0;
+    let unbound = (flags & post_process_volume::B_UNBOUND_MASK) != 0;
+    let priority = reader
+        .read_f32(actor + post_process_volume::PRIORITY as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let blend_weight = reader
+        .read_f32(actor + post_process_volume::BLEND_WEIGHT as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(1.0);
+    let settings = actor + post_process_volume::SETTINGS as u64;
+    let auto_exposure_bias = reader
+        .read_f32(settings + post_process_settings::AUTO_EXPOSURE_BIAS as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let global_exposure_offset = reader
+        .read_f32(actor + post_process_volume::GLOBAL_EXPOSURE_COMPENSATION_OFFSET as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let exposure_min_brightness = reader
+        .read_f32(settings + post_process_settings::AUTO_EXPOSURE_MIN_BRIGHTNESS as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let exposure_max_brightness = reader
+        .read_f32(settings + post_process_settings::AUTO_EXPOSURE_MAX_BRIGHTNESS as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let bloom_intensity = reader
+        .read_f32(settings + post_process_settings::BLOOM_INTENSITY as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.675);
+    let film_slope = reader
+        .read_f32(settings + post_process_settings::FILM_SLOPE as u64)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(0.88);
+    let is_water_pp = (reader
+        .read_u8(actor + post_process_volume::B_WATER_PP_OFFSET as u64)
+        .unwrap_or(0)
+        & post_process_volume::B_WATER_PP_MASK)
+        != 0;
+    let waterline_z = reader
+        .read_f32(actor + post_process_volume::MATERIAL_WATER_LINE_PARAMETER_VALUE as u64)
+        .filter(|v| v.is_finite() && v.abs() > 1e-3);
+
+    Some(PostProcessVolumeTruth {
+        enabled,
+        unbound,
+        is_water_pp,
+        priority,
+        blend_weight,
+        exposure_ev100: auto_exposure_bias + global_exposure_offset,
+        exposure_min_brightness,
+        exposure_max_brightness,
+        bloom_intensity,
+        film_slope,
+        waterline_z,
+    })
+}
+
 #[derive(Default)]
 struct Components {
     statics: Vec<StaticMeshInstancePod>,
@@ -163,6 +743,13 @@ struct Components {
     lights: Vec<LightPod>,
     landscapes: Vec<LandscapeTilePod>,
     water_level_z: Option<f64>,
+    dir_light_ptrs: Vec<u64>,
+    sky_light_ptrs: Vec<u64>,
+    sky_atmosphere_ptrs: Vec<u64>,
+    volumetric_cloud_ptrs: Vec<u64>,
+    height_fog_ptrs: Vec<u64>,
+    post_process_actors: Vec<u64>,
+    scene_lighting: LiveSceneLightingPod,
 }
 
 #[derive(Default)]
@@ -267,18 +854,41 @@ impl LiveSceneScratch {
         let layout = CLIENT_98_15_LAYOUT;
         let end = match kind {
             ComponentKind::Scene => return,
+            ComponentKind::SkyLight => {
+                if slot.is_none() && !components.sky_light_ptrs.contains(&component) {
+                    components.sky_light_ptrs.push(component);
+                }
+                return;
+            }
+            ComponentKind::SkyAtmosphere => {
+                if slot.is_none() && !components.sky_atmosphere_ptrs.contains(&component) {
+                    components.sky_atmosphere_ptrs.push(component);
+                }
+                return;
+            }
+            ComponentKind::VolumetricCloud => {
+                if slot.is_none() && !components.volumetric_cloud_ptrs.contains(&component) {
+                    components.volumetric_cloud_ptrs.push(component);
+                }
+                return;
+            }
+            ComponentKind::ExponentialHeightFog => {
+                if slot.is_none() && !components.height_fog_ptrs.contains(&component) {
+                    components.height_fog_ptrs.push(component);
+                }
+                return;
+            }
             ComponentKind::Static => layout.static_mesh_asset + 8,
             ComponentKind::Ism => layout.ism_per_instance_custom_data + 16,
             ComponentKind::Skeletal => layout.skel_global_anim_rate_scale + 4,
-            ComponentKind::Light | ComponentKind::DirectionalLight => {
-                (layout.local_light_attenuation_radius + 4)
-                    .max(layout.dir_light_source_angle + 4)
-                    .max(layout.light_temperature + 4)
-                    .max(layout.light_b_use_temperature.byte_offset + 1)
-            }
+            ComponentKind::Light => (layout.local_light_attenuation_radius + 4)
+                .max(layout.light_temperature + 4)
+                .max(layout.light_b_use_temperature.byte_offset + 1),
+            ComponentKind::DirectionalLight => directional_light::CLASS_SIZE,
             ComponentKind::Landscape => layout.landscape_comp_heightmap_texture + 8,
             ComponentKind::LandscapeCollision => 0x770, // HeightfieldRef at +0x768 (0x049CAE9F)
-            ComponentKind::WaterMesh => layout.water_mesh_far_height + 8,
+            ComponentKind::WaterMesh => (water::FAR_DISTANCE_MESH_HEIGHT_WITHOUT_OCEAN + 8)
+                .max(layout.water_mesh_far_height + 8),
         };
         let begin = layout.scene_b_visible.byte_offset & !7;
         let mut component_fields = [0; 0xC80];
@@ -302,7 +912,11 @@ impl LiveSceneScratch {
             };
         }
         match kind {
-            ComponentKind::Scene => {}
+            ComponentKind::Scene
+            | ComponentKind::SkyLight
+            | ComponentKind::SkyAtmosphere
+            | ComponentKind::VolumetricCloud
+            | ComponentKind::ExponentialHeightFog => {}
             ComponentKind::Static => update!(
                 Static,
                 statics,
@@ -329,12 +943,22 @@ impl LiveSceneScratch {
             ),
             ComponentKind::Light | ComponentKind::DirectionalLight => {
                 let is_dir = kind == ComponentKind::DirectionalLight;
+                if is_dir && slot.is_none() && !components.dir_light_ptrs.contains(&component) {
+                    components.dir_light_ptrs.push(component);
+                }
                 let pod = available
                     .then(|| {
                         let mut p = ex.read_light_component(component)?;
                         if is_dir {
                             p.attenuation_radius = 0.0;
                             p._pad = 1; // Explicit directional light marker.
+                            // Use client-verified +0x0498 (server +0x0478 is CascadeDistributionExponent!).
+                            if let Some(angle) = fields
+                                .read_f32(component + directional_light::LIGHT_SOURCE_ANGLE as u64)
+                                .filter(|v| v.is_finite() && *v >= 0.0)
+                            {
+                                p.light_source_angle = angle;
+                            }
                         }
                         Some(p)
                     })
@@ -531,6 +1155,17 @@ impl LiveSceneScratch {
                 let Some(actor) = reader.read_u64(actor_slot).filter(|&p| p != 0) else {
                     continue;
                 };
+                // Record APostProcessVolume BEFORE bHidden skip: UE5 AVolume actors frequently have
+                // bHidden=true in-game while still actively driving global exposure/tonemap/waterline!
+                if classes.post_process_volume != 0 {
+                    if let Some(actor_cls) = reader.read_u64(actor + CLASS_PRIVATE) {
+                        if classes.is_post_process_volume(reader, actor_cls)
+                            && !level.components.post_process_actors.contains(&actor)
+                        {
+                            level.components.post_process_actors.push(actor);
+                        }
+                    }
+                }
                 // Skip actors marked bHidden=true (HLOD proxies, hidden collision/volume actors).
                 if reader
                     .read_bool_bitfield(actor, layout.actor_b_hidden)
@@ -578,6 +1213,13 @@ impl LiveSceneScratch {
         self.components.lights.clear();
         self.components.landscapes.clear();
         self.components.water_level_z = None;
+        self.components.dir_light_ptrs.clear();
+        self.components.sky_light_ptrs.clear();
+        self.components.sky_atmosphere_ptrs.clear();
+        self.components.volumetric_cloud_ptrs.clear();
+        self.components.height_fog_ptrs.clear();
+        self.components.post_process_actors.clear();
+        self.components.scene_lighting = LiveSceneLightingPod::default();
         for address in &self.active_levels {
             let Some(level) = self.levels.get_mut(address) else {
                 continue;
@@ -651,8 +1293,189 @@ impl LiveSceneScratch {
             if self.components.water_level_z.is_none() {
                 self.components.water_level_z = level.components.water_level_z;
             }
+            macro_rules! merge_ptrs {
+                ($field:ident) => {
+                    for &ptr in &level.components.$field {
+                        if !self.components.$field.contains(&ptr) {
+                            self.components.$field.push(ptr);
+                        }
+                    }
+                };
+            }
+            merge_ptrs!(dir_light_ptrs);
+            merge_ptrs!(sky_light_ptrs);
+            merge_ptrs!(sky_atmosphere_ptrs);
+            merge_ptrs!(volumetric_cloud_ptrs);
+            merge_ptrs!(height_fog_ptrs);
+            merge_ptrs!(post_process_actors);
             level.published = true;
         }
+    }
+
+    fn refresh_scene_lighting(&mut self, reader: &impl MemoryReader) {
+        let mut out = LiveSceneLightingPod::default();
+
+        // 1. UDirectionalLightComponent: prefer active atmosphere sun (index 0, above horizon)
+        //    with highest effective intensity, falling back to best active directional light.
+        let mut best_sun: Option<(u8, f32, DirectionalLightTruth)> = None;
+        for &ptr in &self.components.dir_light_ptrs {
+            let Some(truth) = read_directional_light_truth(reader, ptr) else {
+                continue;
+            };
+            if !truth.affects_world {
+                continue;
+            }
+            let tier = if truth.is_atmosphere_sun
+                && truth.atmosphere_sun_index == 0
+                && truth.sun_dir[2] > 0.0
+            {
+                3
+            } else if truth.is_atmosphere_sun && truth.atmosphere_sun_index == 0 {
+                2
+            } else if truth.sun_dir[2] > 0.0 {
+                1
+            } else {
+                0
+            };
+            let take = match best_sun {
+                None => true,
+                Some((best_tier, best_int, _)) => {
+                    tier > best_tier || (tier == best_tier && truth.sun_intensity > best_int)
+                }
+            };
+            if take {
+                best_sun = Some((tier, truth.sun_intensity, truth));
+            }
+        }
+        if let Some((_, _, sun)) = best_sun {
+            out.present_flags |= SCENE_LIGHTING_HAS_SUN;
+            out.sun_atmosphere_index = sun.atmosphere_sun_index;
+            out.sun_dir = sun.sun_dir;
+            out.sun_intensity = sun.sun_intensity;
+            out.sun_color = sun.sun_color;
+            out.sun_source_angle_deg = sun.source_angle_deg;
+        }
+
+        // 2. USkyLightComponent
+        let mut best_sky: Option<SkyLightTruth> = None;
+        for &ptr in &self.components.sky_light_ptrs {
+            let Some(sky) = read_sky_light_truth(reader, ptr) else {
+                continue;
+            };
+            if !sky.affects_world {
+                continue;
+            }
+            if best_sky.is_none_or(|prev| sky.intensity > prev.intensity) {
+                best_sky = Some(sky);
+            }
+        }
+        if let Some(sky) = best_sky {
+            out.present_flags |= SCENE_LIGHTING_HAS_SKY_LIGHT;
+            out.sky_intensity = sky.intensity;
+            out.sky_color = sky.color;
+            out.sky_lower_hemisphere_color = sky.lower_hemisphere_color;
+        }
+
+        // 3. USkyAtmosphereComponent
+        for &ptr in &self.components.sky_atmosphere_ptrs {
+            if let Some(atmo) = read_sky_atmosphere_truth(reader, ptr) {
+                out.present_flags |= SCENE_LIGHTING_HAS_SKY_ATMOSPHERE;
+                out.atmosphere_bottom_radius_km = atmo.bottom_radius_km;
+                out.atmosphere_height_km = atmo.atmosphere_height_km;
+                out.rayleigh_scattering_scale = atmo.rayleigh_scattering_scale;
+                out.mie_scattering_scale = atmo.mie_scattering_scale;
+                out.mie_anisotropy = atmo.mie_anisotropy;
+                out.sky_luminance_factor = atmo.sky_luminance_factor;
+                out.aerial_perspective_scale = atmo.aerial_perspective_scale;
+                break;
+            }
+        }
+
+        // 4. UVolumetricCloudComponent
+        for &ptr in &self.components.volumetric_cloud_ptrs {
+            if let Some(cloud) = read_volumetric_cloud_truth(reader, ptr) {
+                out.present_flags |= SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD;
+                out.cloud_bottom_km = cloud.layer_bottom_km;
+                out.cloud_height_km = cloud.layer_height_km;
+                out.cloud_tracing_max_dist_km = cloud.tracing_max_dist_km;
+                out.cloud_planet_radius_km = cloud.planet_radius_km;
+                break;
+            }
+        }
+
+        // 5. UExponentialHeightFogComponent
+        let mut best_fog: Option<HeightFogTruth> = None;
+        for &ptr in &self.components.height_fog_ptrs {
+            let Some(fog) = read_exponential_height_fog_truth(reader, ptr) else {
+                continue;
+            };
+            if best_fog.is_none_or(|prev| fog.fog_density > prev.fog_density) {
+                best_fog = Some(fog);
+            }
+        }
+        if let Some(fog) = best_fog {
+            out.present_flags |= SCENE_LIGHTING_HAS_HEIGHT_FOG;
+            out.fog_density = fog.fog_density;
+            out.fog_height_falloff = fog.fog_height_falloff;
+            out.fog_max_opacity = fog.fog_max_opacity;
+            out.fog_start_distance = fog.start_distance;
+            out.fog_color = fog.fog_color;
+            out.volumetric_fog_enabled = u32::from(fog.volumetric_fog_enabled);
+        }
+
+        // 6. APostProcessVolume (prefer enabled, unbound, non-water volume with highest Priority)
+        let mut best_pp: Option<(u8, f32, PostProcessVolumeTruth)> = None;
+        let mut pp_waterline_z: Option<f32> = None;
+        for &actor in &self.components.post_process_actors {
+            let Some(pp) = read_post_process_volume_truth(reader, actor) else {
+                continue;
+            };
+            if pp.is_water_pp && pp_waterline_z.is_none() {
+                pp_waterline_z = pp.waterline_z;
+            }
+            if !pp.enabled || pp.blend_weight <= 0.0 {
+                continue;
+            }
+            let tier = if pp.unbound && !pp.is_water_pp {
+                2
+            } else if pp.unbound {
+                1
+            } else {
+                0
+            };
+            let take = match best_pp {
+                None => true,
+                Some((best_tier, best_prio, _)) => {
+                    tier > best_tier || (tier == best_tier && pp.priority >= best_prio)
+                }
+            };
+            if take {
+                best_pp = Some((tier, pp.priority, pp));
+            }
+        }
+        if let Some((_, _, pp)) = best_pp {
+            out.present_flags |= SCENE_LIGHTING_HAS_POST_PROCESS;
+            out.exposure_ev100 = pp.exposure_ev100;
+            out.exposure_min_brightness = pp.exposure_min_brightness;
+            out.exposure_max_brightness = pp.exposure_max_brightness;
+            out.post_process_priority = pp.priority;
+            out.bloom_intensity = pp.bloom_intensity;
+            out.film_slope = pp.film_slope;
+        }
+
+        // 7. Water surface Z (UWaterMeshComponent preferred, fallback to APostProcessVolume waterline)
+        if let Some(wz) = self.components.water_level_z {
+            if wz.is_finite() {
+                out.present_flags |= SCENE_LIGHTING_HAS_WATER_LEVEL;
+                out.water_level_z = wz as f32;
+            }
+        } else if let Some(wz) = pp_waterline_z {
+            out.present_flags |= SCENE_LIGHTING_HAS_WATER_LEVEL;
+            out.water_level_z = wz;
+            self.components.water_level_z = Some(f64::from(wz));
+        }
+
+        self.components.scene_lighting = out;
     }
 
     fn refresh_components(&mut self, reader: &impl MemoryReader, world: u64) {
@@ -688,6 +1511,8 @@ impl LiveSceneScratch {
                 Some(ComponentSlot::Skeletal(index)),
             );
         }
+        // Keep live time-of-day lighting/atmosphere/cloud/fog/exposure fresh every frame (<2 us).
+        self.refresh_scene_lighting(reader);
     }
 
     pub fn capture(
@@ -730,6 +1555,7 @@ impl LiveSceneScratch {
             && self.components.skeletal.is_empty()
             && self.components.lights.is_empty()
             && self.components.landscapes.is_empty()
+            && self.components.scene_lighting.present_flags == 0
         {
             return Err("no_scene_components");
         }
@@ -756,6 +1582,7 @@ impl LiveSceneScratch {
             water_level_z: self.components.water_level_z.unwrap_or(0.0),
             has_water_level: u32::from(self.components.water_level_z.is_some()),
             _pad2: 0,
+            scene_lighting: self.components.scene_lighting,
         }
     }
 }
@@ -813,6 +1640,11 @@ mod tests {
             skeletal: 0,
             light: class,
             directional_light: 0,
+            sky_light: 0,
+            sky_atmosphere: 0,
+            volumetric_cloud: 0,
+            exponential_height_fog: 0,
+            post_process_volume: 0,
             landscape: 0,
             landscape_collision: 0,
             water_mesh: 0,
@@ -887,6 +1719,11 @@ mod tests {
             skeletal: 0,
             light: LIGHT,
             directional_light: 0,
+            sky_light: 0,
+            sky_atmosphere: 0,
+            volumetric_cloud: 0,
+            exponential_height_fog: 0,
+            post_process_volume: 0,
             landscape: 0,
             landscape_collision: 0,
             water_mesh: 0,
@@ -920,6 +1757,416 @@ mod tests {
             Err("no_scene_components")
         ));
         assert!(scratch.components.lights.is_empty());
+    }
+
+    #[test]
+    fn extracts_live_ue583_scene_lighting_atmosphere_clouds_fog_and_post_process_truth() {
+        const BASE: u64 = 0x10000;
+        const LEVELS: u64 = BASE + 0x0C00;
+        const LEVEL: u64 = BASE + 0x0D00;
+        const ACTORS: u64 = BASE + 0x1100;
+        const FAMILY: u64 = BASE + 0x1200;
+        const VIEW: u64 = BASE + 0x1300;
+        const SCENE: u64 = BASE + 0x2800;
+
+        // Distinct fake UClass pointers for all 6 UE 5.8.3 scene environment classes + water.
+        const CLS_DIR: u64 = BASE + 0x2900;
+        const CLS_SKY: u64 = BASE + 0x2980;
+        const CLS_ATMO: u64 = BASE + 0x2A00;
+        const CLS_CLOUD: u64 = BASE + 0x2A80;
+        const CLS_FOG: u64 = BASE + 0x2B00;
+        const CLS_PP: u64 = BASE + 0x2B80;
+        const CLS_WATER: u64 = BASE + 0x2C00;
+
+        // Actor pointers (7 actors in ULevel::Actors: sun, moon, skylight, skyatmo, cloud, fog, pp_main, pp_low, water)
+        const A_SUN: u64 = BASE + 0x3000;
+        const A_MOON: u64 = BASE + 0x3500;
+        const A_SKY: u64 = BASE + 0x3A00;
+        const A_ATMO: u64 = BASE + 0x3F00;
+        const A_CLOUD: u64 = BASE + 0x4400;
+        const A_FOG: u64 = BASE + 0x4900;
+        const A_WATER: u64 = BASE + 0x4E00;
+        const A_PP_HIGH: u64 = BASE + 0x5400; // size 0x2030 -> ends at 0x7430
+        const A_PP_LOW: u64 = BASE + 0x7600; // size 0x2030 -> ends at 0x9630
+
+        // Component pointers
+        const C_SUN: u64 = BASE + 0xA000; // size 0x518
+        const C_MOON: u64 = BASE + 0xA800; // size 0x518
+        const C_SKY: u64 = BASE + 0xB000; // size 0x4F0
+        const C_ATMO: u64 = BASE + 0xB800; // size 0x3C0
+        const C_CLOUD: u64 = BASE + 0xC000; // size 0x338
+        const C_FOG: u64 = BASE + 0xC800; // size 0x398
+        const C_WATER: u64 = BASE + 0xD000; // size 0x950
+
+        let mut mem = vec![0u8; 0x10000];
+        let write = |mem: &mut [u8], address: u64, val: &[u8]| {
+            let off = (address - BASE) as usize;
+            mem[off..off + val.len()].copy_from_slice(val);
+        };
+        let write_f32 = |mem: &mut [u8], address: u64, val: f32| {
+            write(mem, address, &val.to_le_bytes());
+        };
+        let write_linear = |mem: &mut [u8], address: u64, rgba: [f32; 4]| {
+            for (i, ch) in rgba.iter().enumerate() {
+                write_f32(mem, address + (i * 4) as u64, *ch);
+            }
+        };
+        let header = |mem: &mut [u8], address: u64, data: u64, n: u32| {
+            write(mem, address, &data.to_le_bytes());
+            write(mem, address + 8, &n.to_le_bytes());
+            write(mem, address + 12, &n.to_le_bytes());
+        };
+
+        let l = CLIENT_98_15_LAYOUT;
+        header(&mut mem, BASE + l.world_levels as u64, LEVELS, 1);
+        write(&mut mem, BASE + l.world_scene as u64, &SCENE.to_le_bytes());
+        write(&mut mem, LEVELS, &LEVEL.to_le_bytes());
+        write(
+            &mut mem,
+            LEVEL + l.level_owning_world as u64,
+            &BASE.to_le_bytes(),
+        );
+
+        let actor_list = [
+            A_SUN, A_MOON, A_SKY, A_ATMO, A_CLOUD, A_FOG, A_WATER, A_PP_HIGH, A_PP_LOW,
+        ];
+        header(
+            &mut mem,
+            LEVEL + l.level_actors as u64,
+            ACTORS,
+            actor_list.len() as u32,
+        );
+        for (i, &a) in actor_list.iter().enumerate() {
+            write(&mut mem, ACTORS + (i * 8) as u64, &a.to_le_bytes());
+        }
+
+        // Link actors -> root components
+        for (actor, comp, cls) in [
+            (A_SUN, C_SUN, CLS_DIR),
+            (A_MOON, C_MOON, CLS_DIR),
+            (A_SKY, C_SKY, CLS_SKY),
+            (A_ATMO, C_ATMO, CLS_ATMO),
+            (A_CLOUD, C_CLOUD, CLS_CLOUD),
+            (A_FOG, C_FOG, CLS_FOG),
+            (A_WATER, C_WATER, CLS_WATER),
+        ] {
+            write(
+                &mut mem,
+                actor + l.actor_root_component as u64,
+                &comp.to_le_bytes(),
+            );
+            write(&mut mem, comp + CLASS_PRIVATE, &cls.to_le_bytes());
+            write(
+                &mut mem,
+                comp + l.scene_b_visible.byte_offset as u64,
+                &[l.scene_b_visible.mask],
+            );
+        }
+
+        // 1A. Primary Sun UDirectionalLightComponent (pitch -45 deg -> local +X points down, so -X points up!)
+        // Quaternion for rotation around Y by +45 deg: q = [0, sin(22.5 deg), 0, cos(22.5 deg)]
+        // Local +X = [cos(45), 0, -sin(45)] -> to_sun = -X = [-0.7071, 0, +0.7071]
+        let half = std::f64::consts::FRAC_PI_8;
+        let q_sun = [0.0f64, half.sin(), 0.0, half.cos()];
+        for (i, v) in q_sun.iter().enumerate() {
+            write(
+                &mut mem,
+                C_SUN + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64 + (i * 8) as u64,
+                &v.to_le_bytes(),
+            );
+        }
+        write_f32(&mut mem, C_SUN + light_component_base::INTENSITY as u64, 10.0);
+        write_f32(
+            &mut mem,
+            C_SUN + light_component_base::FINAL_INTENSITY_SCALE as u64,
+            1.14,
+        );
+        // FColor BGRA8: R=255, G=245, B=225, A=255
+        write(
+            &mut mem,
+            C_SUN + light_component_base::LIGHT_COLOR as u64,
+            &[225, 245, 255, 255],
+        );
+        write(
+            &mut mem,
+            C_SUN + light_component_base::B_AFFECTS_WORLD_OFFSET as u64,
+            &[light_component_base::B_AFFECTS_WORLD_MASK],
+        );
+        write_f32(
+            &mut mem,
+            C_SUN + directional_light::LIGHT_SOURCE_ANGLE as u64,
+            0.72,
+        );
+        write(
+            &mut mem,
+            C_SUN + directional_light::B_ATMOSPHERE_SUN_LIGHT_OFFSET as u64,
+            &[directional_light::B_ATMOSPHERE_SUN_LIGHT_MASK],
+        );
+        write(
+            &mut mem,
+            C_SUN + directional_light::ATMOSPHERE_SUN_LIGHT_INDEX as u64,
+            &0i32.to_le_bytes(),
+        );
+
+        // 1B. Moon UDirectionalLightComponent (AtmosphereSunLightIndex = 1, higher raw intensity to prove index 0 wins!)
+        for (i, v) in q_sun.iter().enumerate() {
+            write(
+                &mut mem,
+                C_MOON + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64 + (i * 8) as u64,
+                &v.to_le_bytes(),
+            );
+        }
+        write_f32(&mut mem, C_MOON + light_component_base::INTENSITY as u64, 99.0);
+        write(
+            &mut mem,
+            C_MOON + light_component_base::B_AFFECTS_WORLD_OFFSET as u64,
+            &[light_component_base::B_AFFECTS_WORLD_MASK],
+        );
+        write(
+            &mut mem,
+            C_MOON + directional_light::B_ATMOSPHERE_SUN_LIGHT_OFFSET as u64,
+            &[directional_light::B_ATMOSPHERE_SUN_LIGHT_MASK],
+        );
+        write(
+            &mut mem,
+            C_MOON + directional_light::ATMOSPHERE_SUN_LIGHT_INDEX as u64,
+            &1i32.to_le_bytes(),
+        );
+
+        // 2. USkyLightComponent
+        write_f32(&mut mem, C_SKY + sky_light::INTENSITY as u64, 1.35);
+        write(
+            &mut mem,
+            C_SKY + sky_light::LIGHT_COLOR as u64,
+            &[255, 220, 180, 255],
+        );
+        write(
+            &mut mem,
+            C_SKY + light_component_base::B_AFFECTS_WORLD_OFFSET as u64,
+            &[light_component_base::B_AFFECTS_WORLD_MASK],
+        );
+        write_linear(
+            &mut mem,
+            C_SKY + sky_light::LOWER_HEMISPHERE_COLOR as u64,
+            [0.12, 0.14, 0.16, 1.0],
+        );
+
+        // 3. USkyAtmosphereComponent
+        write_f32(&mut mem, C_ATMO + sky_atmosphere::BOTTOM_RADIUS as u64, 6360.0);
+        write_f32(&mut mem, C_ATMO + sky_atmosphere::ATMOSPHERE_HEIGHT as u64, 60.0);
+        write_f32(
+            &mut mem,
+            C_ATMO + sky_atmosphere::RAYLEIGH_SCATTERING_SCALE as u64,
+            0.0331,
+        );
+        write_f32(
+            &mut mem,
+            C_ATMO + sky_atmosphere::MIE_SCATTERING_SCALE as u64,
+            0.0042,
+        );
+        write_f32(&mut mem, C_ATMO + sky_atmosphere::MIE_ANISOTROPY as u64, 0.82);
+        write_linear(
+            &mut mem,
+            C_ATMO + sky_atmosphere::SKY_LUMINANCE_FACTOR as u64,
+            [1.0, 1.05, 1.12, 1.0],
+        );
+        write_f32(
+            &mut mem,
+            C_ATMO + sky_atmosphere::AERIAL_PERSPECTIVE_VIEW_DISTANCE_SCALE as u64,
+            1.25,
+        );
+
+        // 4. UVolumetricCloudComponent
+        write_f32(
+            &mut mem,
+            C_CLOUD + volumetric_cloud::LAYER_BOTTOM_ALTITUDE as u64,
+            1.6,
+        );
+        write_f32(&mut mem, C_CLOUD + volumetric_cloud::LAYER_HEIGHT as u64, 4.5);
+        write_f32(
+            &mut mem,
+            C_CLOUD + volumetric_cloud::TRACING_MAX_DISTANCE as u64,
+            65.0,
+        );
+        write_f32(
+            &mut mem,
+            C_CLOUD + volumetric_cloud::PLANET_RADIUS as u64,
+            6360.0,
+        );
+
+        // 5. UExponentialHeightFogComponent
+        write_f32(
+            &mut mem,
+            C_FOG + exponential_height_fog::FOG_DENSITY as u64,
+            0.018,
+        );
+        write_f32(
+            &mut mem,
+            C_FOG + exponential_height_fog::FOG_HEIGHT_FALLOFF as u64,
+            0.22,
+        );
+        write_linear(
+            &mut mem,
+            C_FOG + exponential_height_fog::FOG_INSCATTERING_LUMINANCE as u64,
+            [0.45, 0.65, 0.88, 1.0],
+        );
+        write_f32(
+            &mut mem,
+            C_FOG + exponential_height_fog::FOG_MAX_OPACITY as u64,
+            0.85,
+        );
+        write_f32(
+            &mut mem,
+            C_FOG + exponential_height_fog::START_DISTANCE as u64,
+            500.0,
+        );
+        write(
+            &mut mem,
+            C_FOG + exponential_height_fog::B_ENABLE_VOLUMETRIC_FOG as u64,
+            &[1],
+        );
+
+        // 6. UWaterMeshComponent (translation Z = -14455.2 cm)
+        write(
+            &mut mem,
+            C_WATER + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64 + 48,
+            &(-14455.2f64).to_le_bytes(),
+        );
+
+        // 7. APostProcessVolume actors (mark A_PP_HIGH as bHidden=true to prove volumes survive bHidden!)
+        write(&mut mem, A_PP_HIGH + CLASS_PRIVATE, &CLS_PP.to_le_bytes());
+        write(
+            &mut mem,
+            A_PP_HIGH + l.actor_b_hidden.byte_offset as u64,
+            &[l.actor_b_hidden.mask],
+        );
+        write(
+            &mut mem,
+            A_PP_HIGH + post_process_volume::B_ENABLED_OFFSET as u64,
+            &[post_process_volume::B_ENABLED_MASK | post_process_volume::B_UNBOUND_MASK],
+        );
+        write_f32(&mut mem, A_PP_HIGH + post_process_volume::PRIORITY as u64, 10.0);
+        write_f32(
+            &mut mem,
+            A_PP_HIGH + post_process_volume::BLEND_WEIGHT as u64,
+            1.0,
+        );
+        write_f32(
+            &mut mem,
+            A_PP_HIGH
+                + post_process_volume::SETTINGS as u64
+                + post_process_settings::AUTO_EXPOSURE_BIAS as u64,
+            0.30,
+        );
+        write_f32(
+            &mut mem,
+            A_PP_HIGH + post_process_volume::GLOBAL_EXPOSURE_COMPENSATION_OFFSET as u64,
+            0.15,
+        );
+        write_f32(
+            &mut mem,
+            A_PP_HIGH
+                + post_process_volume::SETTINGS as u64
+                + post_process_settings::FILM_SLOPE as u64,
+            0.88,
+        );
+
+        // Lower priority volume that must NOT win over A_PP_HIGH
+        write(&mut mem, A_PP_LOW + CLASS_PRIVATE, &CLS_PP.to_le_bytes());
+        write(
+            &mut mem,
+            A_PP_LOW + post_process_volume::B_ENABLED_OFFSET as u64,
+            &[post_process_volume::B_ENABLED_MASK | post_process_volume::B_UNBOUND_MASK],
+        );
+        write_f32(&mut mem, A_PP_LOW + post_process_volume::PRIORITY as u64, 1.0);
+        write_f32(
+            &mut mem,
+            A_PP_LOW + post_process_volume::BLEND_WEIGHT as u64,
+            1.0,
+        );
+        write_f32(
+            &mut mem,
+            A_PP_LOW
+                + post_process_volume::SETTINGS as u64
+                + post_process_settings::AUTO_EXPOSURE_BIAS as u64,
+            -3.0,
+        );
+
+        // Camera view family
+        header(&mut mem, FAMILY + FAMILY_VIEWS, FAMILY + 0x60, 1);
+        write(&mut mem, FAMILY + 0x60, &VIEW.to_le_bytes());
+        write(&mut mem, FAMILY + FAMILY_SCENE, &SCENE.to_le_bytes());
+        let matrices = VIEW + VIEW_MATRICES;
+        for offset in [0, 40, VIEW_MATRIX + 120] {
+            write(&mut mem, matrices + offset, &1.0f64.to_le_bytes());
+        }
+
+        let classes = ComponentClasses {
+            exe_base: 0,
+            scene: 0,
+            statics: 0,
+            ism: 0,
+            skeletal: 0,
+            light: 0,
+            directional_light: CLS_DIR,
+            sky_light: CLS_SKY,
+            sky_atmosphere: CLS_ATMO,
+            volumetric_cloud: CLS_CLOUD,
+            exponential_height_fog: CLS_FOG,
+            post_process_volume: CLS_PP,
+            landscape: 0,
+            landscape_collision: 0,
+            water_mesh: CLS_WATER,
+            water_body: 0,
+            shooter_character: 0,
+        };
+
+        let mut scratch = LiveSceneScratch::default();
+        let submission = loop {
+            match scratch.capture(&SliceMemory::new(BASE, &mem), &classes, BASE, FAMILY) {
+                Ok(sub) => break sub,
+                Err("discovering_scene") => continue,
+                Err(e) => panic!("unexpected capture error: {e}"),
+            }
+        };
+
+        let sl = submission.scene_lighting;
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_SUN));
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_SKY_LIGHT));
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_SKY_ATMOSPHERE));
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD));
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_HEIGHT_FOG));
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_POST_PROCESS));
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL));
+
+        assert_eq!(sl.sun_atmosphere_index, 0, "primary sun (index 0) must beat moon (index 1)");
+        assert!((sl.sun_dir[2] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-4);
+        assert!((sl.sun_intensity - 11.4).abs() < 1e-3);
+        assert!((sl.sun_source_angle_deg - 0.72).abs() < 1e-4);
+        assert!((sl.sky_intensity - 1.35).abs() < 1e-4);
+        assert!((sl.atmosphere_bottom_radius_km - 6360.0).abs() < 1e-3);
+        assert!((sl.atmosphere_height_km - 60.0).abs() < 1e-3);
+        assert!((sl.cloud_bottom_km - 1.6).abs() < 1e-4);
+        assert!((sl.cloud_height_km - 4.5).abs() < 1e-4);
+        assert!((sl.fog_density - 0.018).abs() < 1e-5);
+        assert!((sl.fog_height_falloff - 0.22).abs() < 1e-4);
+        assert_eq!(sl.volumetric_fog_enabled, 1);
+        assert!((sl.exposure_ev100 - 0.45).abs() < 1e-4, "expected 0.30 + 0.15 = 0.45 EV100");
+        assert!((sl.water_level_z - (-14455.2)).abs() < 0.1);
+
+        // Live time-of-day update on next frame (no topology rebuild!) must immediately observe new fog & exposure.
+        write_f32(&mut mem, C_FOG + exponential_height_fog::FOG_DENSITY as u64, 0.042);
+        write_f32(
+            &mut mem,
+            A_PP_HIGH + post_process_volume::GLOBAL_EXPOSURE_COMPENSATION_OFFSET as u64,
+            0.55,
+        );
+        let sub2 = scratch
+            .capture(&SliceMemory::new(BASE, &mem), &classes, BASE, FAMILY)
+            .expect("second capture");
+        assert!(!scratch.topology_rebuilt);
+        assert!((sub2.scene_lighting.fog_density - 0.042).abs() < 1e-5);
+        assert!((sub2.scene_lighting.exposure_ev100 - 0.85).abs() < 1e-4);
     }
 
     #[cfg(windows)]
