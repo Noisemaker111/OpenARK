@@ -5,22 +5,218 @@
 
 use crate::cache::{PersistentDiskLru, PersistentLruMetrics};
 use crate::origin::{coalesce_block_ranges, HttpOriginClient};
+use crate::readahead::{ContainerLayout, ReadaheadConfig, ReadaheadState};
 use crate::utoc::IoStoreContainer;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+/// One origin fetch of one block that other readers can wait on instead of fetching it again.
+pub struct Flight {
+    result: Mutex<Option<Result<Arc<Vec<u8>>, String>>>,
+    cv: Condvar,
+    pub prefetch: bool,
+}
+
+impl Flight {
+    fn new(prefetch: bool) -> Self {
+        Self {
+            result: Mutex::new(None),
+            cv: Condvar::new(),
+            prefetch,
+        }
+    }
+
+    fn complete(&self, r: Result<Arc<Vec<u8>>, String>) {
+        let mut g = self.result.lock().unwrap();
+        *g = Some(r);
+        self.cv.notify_all();
+    }
+
+    fn wait(&self) -> Result<Arc<Vec<u8>>, String> {
+        let mut g = self.result.lock().unwrap();
+        loop {
+            if let Some(r) = g.as_ref() {
+                return r.clone();
+            }
+            g = self.cv.wait(g).unwrap();
+        }
+    }
+}
+
+/// Foreground/background split of origin traffic plus demand-read stall samples for `/stats`.
+#[derive(Debug, Default)]
+pub struct ProxyCounters {
+    pub demand_origin_requests: AtomicU64,
+    pub demand_origin_bytes: AtomicU64,
+    pub demand_joined_prefetch: AtomicU64,
+    pub demand_joined_demand: AtomicU64,
+    pub prefetch_origin_requests: AtomicU64,
+    pub prefetch_origin_bytes: AtomicU64,
+    pub prefetch_fetched_blocks: AtomicU64,
+    pub prefetch_failures: AtomicU64,
+    stall_us: Mutex<VecDeque<u32>>,
+}
+
+const STALL_SAMPLES: usize = 8192;
+
+impl ProxyCounters {
+    fn record_stall(&self, us: u64) {
+        if let Ok(mut q) = self.stall_us.lock() {
+            if q.len() == STALL_SAMPLES {
+                q.pop_front();
+            }
+            q.push_back(us.min(u32::MAX as u64) as u32);
+        }
+    }
+
+    /// `(samples, p50_us, p95_us, p99_us)` over the most recent demand reads.
+    pub fn stall_percentiles(&self) -> (usize, u32, u32, u32) {
+        let Ok(q) = self.stall_us.lock() else {
+            return (0, 0, 0, 0);
+        };
+        let mut v: Vec<u32> = q.iter().copied().collect();
+        drop(q);
+        if v.is_empty() {
+            return (0, 0, 0, 0);
+        }
+        v.sort_unstable();
+        let at = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
+        (v.len(), at(0.50), at(0.95), at(0.99))
+    }
+}
+
+/// Background prefetch queue shared by the proxy's demand path and its worker threads.
+pub struct ReadaheadShared {
+    pub state: Mutex<ReadaheadState>,
+    layouts: Vec<Option<Arc<ContainerLayout>>>,
+    containers: Arc<Vec<IoStoreContainer>>,
+    queue: Mutex<VecDeque<(usize, Vec<u32>)>>,
+    queued_blocks: AtomicUsize,
+    cv: Condvar,
+    stop: AtomicBool,
+    max_queued_blocks: usize,
+    /// Prefetch origin ranges are split at this size so the demand-priority gate can act between them.
+    pub prefetch_max_range_bytes: u64,
+    /// `(prefetch requests on the wire, demand fetches on the wire)`.
+    gate: Mutex<(usize, usize)>,
+    gate_cv: Condvar,
+    /// Prefetch requests allowed on the wire while no demand fetch is / while one is.
+    pub prefetch_parallel_idle: usize,
+    pub prefetch_parallel_under_demand: usize,
+}
+
+/// Holds one slot of the demand-priority gate for the duration of an origin request.
+struct GateSlot<'a> {
+    sh: &'a ReadaheadShared,
+    prefetch: bool,
+}
+
+impl ReadaheadShared {
+    /// Demand never waits; prefetch waits while the wire already carries its share.
+    fn enter(&self, prefetch: bool) -> GateSlot<'_> {
+        let mut g = self.gate.lock().unwrap();
+        if prefetch {
+            loop {
+                let limit = if g.1 > 0 {
+                    self.prefetch_parallel_under_demand
+                } else {
+                    self.prefetch_parallel_idle
+                };
+                if g.0 < limit.max(1) || self.stop.load(Ordering::Relaxed) {
+                    break;
+                }
+                g = self.gate_cv.wait(g).unwrap();
+            }
+            g.0 += 1;
+        } else {
+            g.1 += 1;
+        }
+        GateSlot { sh: self, prefetch }
+    }
+}
+
+impl Drop for GateSlot<'_> {
+    fn drop(&mut self) {
+        let mut g = self.sh.gate.lock().unwrap();
+        if self.prefetch {
+            g.0 -= 1;
+        } else {
+            g.1 -= 1;
+        }
+        self.sh.gate_cv.notify_all();
+    }
+}
+
+const PREFETCH_JOB_MAX_BLOCKS: usize = 32;
+/// Learned readahead run-length hazard, persisted in the cache dir across sessions.
+pub const HAZARD_FILENAME: &str = "readahead_hazard.json";
+
+impl ReadaheadShared {
+    fn enqueue(&self, ci: usize, blocks: Vec<u32>) {
+        if blocks.is_empty() {
+            return;
+        }
+        let mut runs: Vec<Vec<u32>> = Vec::new();
+        for bi in blocks {
+            match runs.last_mut() {
+                Some(r) if *r.last().unwrap() + 1 == bi && r.len() < PREFETCH_JOB_MAX_BLOCKS => r.push(bi),
+                _ => runs.push(vec![bi]),
+            }
+        }
+        let mut dropped: Vec<(usize, Vec<u32>)> = Vec::new();
+        {
+            let mut q = self.queue.lock().unwrap();
+            for r in runs {
+                self.queued_blocks.fetch_add(r.len(), Ordering::Relaxed);
+                q.push_back((ci, r));
+            }
+            while self.queued_blocks.load(Ordering::Relaxed) > self.max_queued_blocks {
+                let Some(old) = q.pop_front() else { break };
+                self.queued_blocks.fetch_sub(old.1.len(), Ordering::Relaxed);
+                dropped.push(old);
+            }
+        }
+        if !dropped.is_empty() {
+            let mut st = self.state.lock().unwrap();
+            for (dci, bs) in dropped {
+                for bi in bs {
+                    st.drop_stale(dci, bi);
+                }
+            }
+        }
+        self.cv.notify_all();
+    }
+
+    fn next_job(&self) -> Option<(usize, Vec<u32>)> {
+        let mut q = self.queue.lock().unwrap();
+        loop {
+            if self.stop.load(Ordering::Relaxed) {
+                return None;
+            }
+            if let Some(job) = q.pop_front() {
+                self.queued_blocks.fetch_sub(job.1.len(), Ordering::Relaxed);
+                return Some(job);
+            }
+            q = self.cv.wait(q).unwrap();
+        }
+    }
+}
 
 pub struct ProxyBackend {
     pub origin: HttpOriginClient,
     pub cache: Mutex<PersistentDiskLru>,
     pub force_origin: bool,
-    pub max_merge_gap_bytes: u64,
     pub max_range_bytes: u64,
+    pub counters: ProxyCounters,
+    /// Single-flight registry: `(container_idx, block_idx)` -> the one fetch in progress for it.
+    inflight: Mutex<HashMap<(usize, u32), Arc<Flight>>>,
+    pub readahead: Option<Arc<ReadaheadShared>>,
 }
 
 impl ProxyBackend {
@@ -29,20 +225,382 @@ impl ProxyBackend {
             origin,
             cache: Mutex::new(cache),
             force_origin,
-            max_merge_gap_bytes: 256 * 1024,
             max_range_bytes: 8 * 1024 * 1024,
+            counters: ProxyCounters::default(),
+            inflight: Mutex::new(HashMap::new()),
+            readahead: None,
         }
     }
 
+    /// Proxy with predictive readahead: `cfg.workers` background threads pull predicted blocks from the
+    /// origin into the persistent LRU while foreground reads wait on their own round trip.
+    pub fn with_readahead(
+        origin: HttpOriginClient,
+        cache: PersistentDiskLru,
+        force_origin: bool,
+        containers: Arc<Vec<IoStoreContainer>>,
+        cfg: ReadaheadConfig,
+    ) -> Arc<Self> {
+        let layouts = containers
+            .iter()
+            .map(|c| {
+                (force_origin || c.ucas_size == 0).then(|| Arc::new(ContainerLayout::build(c)))
+            })
+            .collect();
+        let workers = cfg.workers.max(1);
+        let mut state = ReadaheadState::new(cfg.clone());
+        // A previous session's learned run-length hazard (same game files, same odds) beats the prior.
+        let hazard_path = cache.dir().join(HAZARD_FILENAME);
+        if let Some(seed) = cfg.hazard_seed.as_deref() {
+            state.seed_hazard(seed);
+        } else if let Ok(raw) = std::fs::read(&hazard_path) {
+            if let Ok(table) = serde_json::from_slice::<Vec<(u32, u32)>>(&raw) {
+                state.seed_hazard(&table);
+            }
+        }
+        let shared = Arc::new(ReadaheadShared {
+            max_queued_blocks: cfg.max_queued_blocks.max(PREFETCH_JOB_MAX_BLOCKS),
+            state: Mutex::new(state),
+            layouts,
+            containers,
+            queue: Mutex::new(VecDeque::new()),
+            queued_blocks: AtomicUsize::new(0),
+            cv: Condvar::new(),
+            stop: AtomicBool::new(false),
+            prefetch_max_range_bytes: 512 * 1024,
+            gate: Mutex::new((0, 0)),
+            gate_cv: Condvar::new(),
+            // Measured link 70.4 MB/s, one CDN connection 18.17 MB/s: a demand read that lands next to 3
+            // prefetch transfers still gets ~17.6 MB/s, and while it is on the wire only 2 more may start
+            // (3 flows x 18.17 fit the link), so speculation never meaningfully slows a foreground read.
+            prefetch_parallel_idle: workers.min(3),
+            prefetch_parallel_under_demand: 2,
+        });
+        Arc::new_cyclic(|weak: &Weak<ProxyBackend>| {
+            for i in 0..workers {
+                let w = weak.clone();
+                let sh = shared.clone();
+                let _ = thread::Builder::new()
+                    .name(format!("readahead-{i}"))
+                    .spawn(move || {
+                        while let Some((ci, blocks)) = sh.next_job() {
+                            let Some(px) = w.upgrade() else { return };
+                            px.run_prefetch_job(&sh, ci, &blocks);
+                        }
+                    });
+            }
+            let mut px = ProxyBackend::new(origin, cache, force_origin);
+            px.readahead = Some(shared);
+            px
+        })
+    }
+
     pub fn flush_cache(&self) -> io::Result<()> {
-        if let Ok(mut guard) = self.cache.lock() {
+        let dir = if let Ok(mut guard) = self.cache.lock() {
             guard.flush_index()?;
+            Some(guard.dir().to_path_buf())
+        } else {
+            None
+        };
+        if let Some(dir) = dir {
+            self.save_hazard(&dir)?;
         }
         Ok(())
     }
 
+    /// Persist the learned readahead hazard next to the LRU so the next session starts calibrated.
+    pub fn save_hazard(&self, dir: &std::path::Path) -> io::Result<()> {
+        let Some(sh) = &self.readahead else { return Ok(()) };
+        let table = sh.state.lock().unwrap().hazard_table();
+        let tmp = dir.join(format!("{HAZARD_FILENAME}.tmp"));
+        std::fs::write(&tmp, serde_json::to_vec(&table).unwrap_or_default())?;
+        std::fs::rename(&tmp, dir.join(HAZARD_FILENAME))
+    }
+
     pub fn cache_metrics(&self) -> Option<PersistentLruMetrics> {
         self.cache.lock().ok().map(|g| g.metrics.clone())
+    }
+
+    /// `/stats` view of readahead usefulness, origin traffic split and demand stall percentiles.
+    pub fn readahead_stats(&self) -> serde_json::Value {
+        let c = &self.counters;
+        let (samples, p50, p95, p99) = c.stall_percentiles();
+        let ra = self.readahead.as_ref().map(|sh| {
+            let m = sh.state.lock().unwrap().snapshot();
+            serde_json::json!({
+                "metrics": m,
+                "usefulness_pct": (m.usefulness_pct() * 100.0).round() / 100.0,
+                "queued_blocks": sh.queued_blocks.load(Ordering::Relaxed),
+            })
+        });
+        serde_json::json!({
+            "enabled": self.readahead.is_some(),
+            "readahead": ra,
+            "demand_origin_requests": c.demand_origin_requests.load(Ordering::Relaxed),
+            "demand_origin_bytes": c.demand_origin_bytes.load(Ordering::Relaxed),
+            "demand_joined_prefetch": c.demand_joined_prefetch.load(Ordering::Relaxed),
+            "demand_joined_demand": c.demand_joined_demand.load(Ordering::Relaxed),
+            "prefetch_origin_requests": c.prefetch_origin_requests.load(Ordering::Relaxed),
+            "prefetch_origin_bytes": c.prefetch_origin_bytes.load(Ordering::Relaxed),
+            "prefetch_fetched_blocks": c.prefetch_fetched_blocks.load(Ordering::Relaxed),
+            "prefetch_failures": c.prefetch_failures.load(Ordering::Relaxed),
+            "demand_stall_samples": samples,
+            "demand_stall_p50_us": p50,
+            "demand_stall_p95_us": p95,
+            "demand_stall_p99_us": p99,
+        })
+    }
+
+    /// Fetch `items` (blocks this caller registered flights for) from the origin, insert them into the
+    /// LRU, then publish each result to its flight. Every flight is completed, even on error.
+    fn fetch_fill(
+        &self,
+        container: &IoStoreContainer,
+        ci: usize,
+        items: &[(u32, Arc<Flight>)],
+        demand: Option<&ServerCounters>,
+        max_range_bytes: u64,
+    ) -> io::Result<HashMap<u32, Arc<Vec<u8>>>> {
+        let prefetch = demand.is_none();
+        let mut flights: HashMap<u32, Arc<Flight>> = HashMap::with_capacity(items.len());
+        let mut missing: Vec<(usize, u64, u32)> = Vec::with_capacity(items.len());
+        for (bi, f) in items {
+            let b = *bi as usize;
+            missing.push((b, container.compression_blocks[b].offset, container.block_slot_len(b)));
+            flights.insert(*bi, f.clone());
+        }
+        // Block slots tile the .ucas with no gaps, so gap 0 still merges every contiguous run and never
+        // re-downloads a neighbouring block that is cached or already in flight for another reader.
+        let groups = coalesce_block_ranges(&missing, 0, max_range_bytes);
+        let mut out = HashMap::with_capacity(items.len());
+        let mut first_err: Option<io::Error> = None;
+        for g in groups {
+            let fetched = if first_err.is_none() {
+                let _slot = self.readahead.as_ref().map(|sh| sh.enter(prefetch));
+                self.origin.fetch_ucas_range(&container.name, g.start, g.end)
+            } else {
+                Err(io::Error::new(io::ErrorKind::Other, "earlier origin range failed"))
+            };
+            match fetched {
+                Ok(bytes) => {
+                    let (req, by) = if prefetch {
+                        (&self.counters.prefetch_origin_requests, &self.counters.prefetch_origin_bytes)
+                    } else {
+                        (&self.counters.demand_origin_requests, &self.counters.demand_origin_bytes)
+                    };
+                    req.fetch_add(1, Ordering::Relaxed);
+                    by.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                    if let Some(sc) = demand {
+                        sc.origin_fetches.fetch_add(1, Ordering::Relaxed);
+                        sc.origin_bytes_fetched.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                    }
+                    let mut landed = Vec::with_capacity(g.blocks.len());
+                    {
+                        let mut cache = self.cache.lock().unwrap();
+                        for &(bi, off, sz) in &g.blocks {
+                            let rel = (off - g.start) as usize;
+                            let slot = Arc::new(bytes[rel..rel + sz as usize].to_vec());
+                            let _ = cache.insert(&container.name, bi as u32, &slot);
+                            landed.push((bi as u32, slot));
+                        }
+                    }
+                    // Cache first, then retire flights: a newcomer sees either the flight or the bytes.
+                    let mut infl = self.inflight.lock().unwrap();
+                    for (bi, slot) in landed {
+                        infl.remove(&(ci, bi));
+                        if let Some(f) = flights.get(&bi) {
+                            f.complete(Ok(slot.clone()));
+                        }
+                        out.insert(bi, slot);
+                    }
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    let mut infl = self.inflight.lock().unwrap();
+                    for &(bi, _, _) in &g.blocks {
+                        infl.remove(&(ci, bi as u32));
+                        if let Some(f) = flights.get(&(bi as u32)) {
+                            f.complete(Err(msg.clone()));
+                        }
+                    }
+                    if first_err.is_none() {
+                        first_err = Some(e);
+                    }
+                }
+            }
+        }
+        match first_err {
+            Some(e) => Err(e),
+            None => Ok(out),
+        }
+    }
+
+    fn run_prefetch_job(&self, sh: &ReadaheadShared, ci: usize, blocks: &[u32]) {
+        let Some(container) = sh.containers.get(ci) else { return };
+        let mut mine: Vec<(u32, Arc<Flight>)> = Vec::with_capacity(blocks.len());
+        {
+            let mut infl = self.inflight.lock().unwrap();
+            let cache = self.cache.lock().unwrap();
+            let mut st = sh.state.lock().unwrap();
+            for &bi in blocks {
+                if (bi as usize) >= container.compression_blocks.len() || !st.claim(ci, bi) {
+                    continue;
+                }
+                if infl.contains_key(&(ci, bi)) || cache.contains(&container.name, bi) {
+                    st.release(ci, bi);
+                    continue;
+                }
+                let f = Arc::new(Flight::new(true));
+                infl.insert((ci, bi), f.clone());
+                mine.push((bi, f));
+            }
+        }
+        if mine.is_empty() {
+            return;
+        }
+        let res = self.fetch_fill(container, ci, &mine, None, sh.prefetch_max_range_bytes);
+        let mut st = sh.state.lock().unwrap();
+        match res {
+            Ok(got) => {
+                self.counters
+                    .prefetch_fetched_blocks
+                    .fetch_add(got.len() as u64, Ordering::Relaxed);
+                for (bi, _) in &mine {
+                    if got.contains_key(bi) {
+                        st.mark_landed(ci, *bi);
+                    } else {
+                        st.mark_failed(ci, *bi);
+                    }
+                }
+            }
+            Err(_) => {
+                self.counters.prefetch_failures.fetch_add(1, Ordering::Relaxed);
+                for (bi, _) in &mine {
+                    st.mark_failed(ci, *bi);
+                }
+            }
+        }
+    }
+
+    /// Foreground demand read of a contiguous ascending block run: cache, then join any in-flight fetch
+    /// (prefetch or another reader), then fetch the rest from the origin itself. Predicted neighbours are
+    /// queued before the origin round trip starts, so they travel in parallel with it.
+    pub fn resolve_blocks(
+        &self,
+        container: &IoStoreContainer,
+        ci: usize,
+        blocks: &[usize],
+        server: &ServerCounters,
+    ) -> io::Result<Vec<Arc<Vec<u8>>>> {
+        let t0 = Instant::now();
+        let r = self.resolve_blocks_inner(container, ci, blocks, server, true);
+        if r.is_ok() && !blocks.is_empty() {
+            self.counters.record_stall(t0.elapsed().as_micros() as u64);
+        }
+        r
+    }
+
+    fn resolve_blocks_inner(
+        &self,
+        container: &IoStoreContainer,
+        ci: usize,
+        blocks: &[usize],
+        server: &ServerCounters,
+        notify_readahead: bool,
+    ) -> io::Result<Vec<Arc<Vec<u8>>>> {
+        if blocks.is_empty() {
+            return Ok(Vec::new());
+        }
+        if notify_readahead {
+            if let Some(sh) = &self.readahead {
+                if let Some(Some(layout)) = sh.layouts.get(ci) {
+                    let pred = sh.state.lock().unwrap().on_access(
+                        layout,
+                        ci,
+                        blocks[0] as u32,
+                        *blocks.last().unwrap() as u32,
+                    );
+                    sh.enqueue(ci, pred);
+                }
+            }
+        }
+
+        let mut out: Vec<Option<Arc<Vec<u8>>>> = vec![None; blocks.len()];
+        {
+            let mut cache = self.cache.lock().unwrap();
+            for (i, &bi) in blocks.iter().enumerate() {
+                if let Some(b) = cache.get(&container.name, bi as u32) {
+                    server.cache_hits.fetch_add(1, Ordering::Relaxed);
+                    out[i] = Some(Arc::new(b));
+                }
+            }
+        }
+
+        let mut joins: Vec<(usize, Arc<Flight>)> = Vec::new();
+        let mut mine: Vec<(u32, Arc<Flight>)> = Vec::new();
+        let mut mine_idx: Vec<usize> = Vec::new();
+        {
+            let mut infl = self.inflight.lock().unwrap();
+            let mut cache = self.cache.lock().unwrap();
+            for (i, &bi) in blocks.iter().enumerate() {
+                if out[i].is_some() {
+                    continue;
+                }
+                let key = (ci, bi as u32);
+                if let Some(f) = infl.get(&key) {
+                    if f.prefetch {
+                        self.counters.demand_joined_prefetch.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        self.counters.demand_joined_demand.fetch_add(1, Ordering::Relaxed);
+                    }
+                    joins.push((i, f.clone()));
+                } else if let Some(b) = cache.get(&container.name, bi as u32) {
+                    server.cache_hits.fetch_add(1, Ordering::Relaxed);
+                    out[i] = Some(Arc::new(b));
+                } else {
+                    let f = Arc::new(Flight::new(false));
+                    infl.insert(key, f.clone());
+                    mine.push((bi as u32, f));
+                    mine_idx.push(i);
+                }
+            }
+        }
+
+        if !mine.is_empty() {
+            let got = self.fetch_fill(container, ci, &mine, Some(server), self.max_range_bytes)?;
+            for (k, (bi, _)) in mine.iter().enumerate() {
+                out[mine_idx[k]] = got.get(bi).cloned();
+            }
+        }
+
+        for (i, f) in joins {
+            match f.wait() {
+                Ok(b) => out[i] = Some(b),
+                Err(_) => {
+                    // The flight we joined failed (e.g. prefetch origin error): fetch it ourselves.
+                    let mut again =
+                        self.resolve_blocks_inner(container, ci, &blocks[i..=i], server, false)?;
+                    out[i] = again.pop();
+                }
+            }
+        }
+
+        out.into_iter()
+            .map(|o| o.ok_or_else(|| io::Error::new(io::ErrorKind::Other, "block unresolved")))
+            .collect()
+    }
+}
+
+impl Drop for ProxyBackend {
+    fn drop(&mut self) {
+        if let Some(sh) = &self.readahead {
+            sh.stop.store(true, Ordering::Relaxed);
+            let _q = sh.queue.lock().unwrap();
+            sh.cv.notify_all();
+            drop(_q);
+            let _g = sh.gate.lock().unwrap();
+            sh.gate_cv.notify_all();
+        }
     }
 }
 
@@ -237,24 +795,12 @@ fn read_block_resolved(
         .is_some_and(|p| p.force_origin || container.ucas_size == 0);
     if use_proxy {
         let px = proxy.as_ref().unwrap();
-        let blk = container.compression_blocks[bi];
-        let comp_len = blk.compressed_size as usize;
-        if let Ok(mut guard) = px.cache.lock() {
-            if let Some(bytes) = guard.get(&container.name, bi as u32) {
-                counters.cache_hits.fetch_add(1, Ordering::Relaxed);
-                return Ok(bytes[..comp_len.min(bytes.len())].to_vec());
-            }
-        }
-        let slot_len = container.block_slot_len(bi) as u64;
-        let raw_slot = px
-            .origin
-            .fetch_ucas_range(&container.name, blk.offset, blk.offset + slot_len - 1)?;
-        counters.origin_fetches.fetch_add(1, Ordering::Relaxed);
-        counters.origin_bytes_fetched.fetch_add(raw_slot.len() as u64, Ordering::Relaxed);
-        if let Ok(mut guard) = px.cache.lock() {
-            let _ = guard.insert(&container.name, bi as u32, &raw_slot);
-        }
-        return Ok(raw_slot[..comp_len.min(raw_slot.len())].to_vec());
+        let comp_len = container.compression_blocks[bi].compressed_size as usize;
+        let slot = px
+            .resolve_blocks(container, ci, &[bi], counters)?
+            .pop()
+            .unwrap_or_default();
+        return Ok(slot[..comp_len.min(slot.len())].to_vec());
     }
 
     let f = open_files
@@ -290,50 +836,10 @@ fn read_ucas_range_resolved(
     let px = proxy.as_ref().unwrap();
     let overlapping = container.blocks_overlapping_ucas_range(start, end);
     let mut out = vec![0u8; len]; // zero-filled for exact 16-byte alignment padding
-    let mut missing: Vec<(usize, u64, u32)> = Vec::new();
-
-    {
-        let mut guard = px
-            .cache
-            .lock()
-            .map_err(|_| io::Error::new(io::ErrorKind::Other, "cache mutex poisoned"))?;
-        for &bi in &overlapping {
-            let blk = container.compression_blocks[bi];
-            let slot_len = container.block_slot_len(bi);
-            if let Some(cached) = guard.get(&container.name, bi as u32) {
-                counters.cache_hits.fetch_add(1, Ordering::Relaxed);
-                copy_block_overlap(&mut out, start, end, blk.offset, &cached);
-            } else {
-                missing.push((bi, blk.offset, slot_len));
-            }
-        }
+    let slots = px.resolve_blocks(container, ci, &overlapping, counters)?;
+    for (&bi, slot) in overlapping.iter().zip(slots.iter()) {
+        copy_block_overlap(&mut out, start, end, container.compression_blocks[bi].offset, slot);
     }
-
-    if !missing.is_empty() {
-        let groups = coalesce_block_ranges(&missing, px.max_merge_gap_bytes, px.max_range_bytes);
-        for g in groups {
-            let fetched = px.origin.fetch_ucas_range(&container.name, g.start, g.end)?;
-            counters.origin_fetches.fetch_add(1, Ordering::Relaxed);
-            counters
-                .origin_bytes_fetched
-                .fetch_add(fetched.len() as u64, Ordering::Relaxed);
-
-            let mut guard = px
-                .cache
-                .lock()
-                .map_err(|_| io::Error::new(io::ErrorKind::Other, "cache mutex poisoned"))?;
-            for (bi, blk_off, blk_sz) in g.blocks {
-                let rel = (blk_off - g.start) as usize;
-                let slice = &fetched[rel..rel + blk_sz as usize];
-                let _ = guard.insert(&container.name, bi as u32, slice);
-                copy_block_overlap(&mut out, start, end, blk_off, slice);
-            }
-            if guard.has_unflushed_bin_entries() {
-                let _ = guard.flush_bin_index();
-            }
-        }
-    }
-
     Ok(out)
 }
 
@@ -435,6 +941,7 @@ fn handle_connection(
                 "unique_ranges": unique_ranges,
                 "top_hot_ranges": top_hot_ranges,
                 "cache": proxy.as_ref().and_then(|p| p.cache_metrics()),
+                "prefetch": proxy.as_ref().map(|p| p.readahead_stats()),
             })
             .to_string();
             write_response(&mut writer, "200 OK", "application/json", "identity", body.as_bytes())?;
