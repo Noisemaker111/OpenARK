@@ -183,3 +183,55 @@ let far_mesh = decode_static_mesh_nanite(mem, mesh_ptr, 3.0)
   - **Root pages vs. streaming `.ubulk` pages:** `decode_static_mesh_nanite` currently decodes resident `RootData` pages (`0..NumRootPages`). Ultra-close hero rocks/cliffs whose finest leaf clusters reside in `StreamablePages` (`FByteBulkData`) will additionally need either CPU-locked `StreamablePages` bulk reads (when resident) or GPU readback from `Nanite.StreamingManager.ClusterPageData` (`0x0349B2FB`).
   - **Cross-page vertex references (`PageClusterMap` / `VertexRefData`):** Single-page root clusters decode self-contained vertices directly; cross-page delta vertex references (when `FPageStreamingState::Flags & 1` references parent clusters on a dependency page) require passing resolved parent pages alongside `PageDependencies` (`TArray<u16>` at `+0x68`).
   - **UE 5.8.3 GPU-transcoded live-capture parity:** While all CPU-side `Nanite::FResources`, `FPageStreamingState`, `FPackedHierarchyNode`, and `FFixupChunk` layouts are 100% binary-verified against `ArkAscended.exe`, cooked `.ubulk`/`.uasset` payloads in `pakchunk0-Windows.ucas` are Oodle-compressed; live validation against a captured resident `RootData` dump in `cache_mesh.rs` is the next step once Track 2 is wired into `ark-renderer-host`.
+
+---
+
+## 5. Track 7: Leaf-Cluster Streaming (`StreamablePages` + `FStreamingManager`), `cache_mesh.rs` Wiring & Beach Clutter Retention
+
+### 5.1 Binary-Verified `FByteBulkData` (`Nanite::FResources + 0x0010`, `sizeof = 0x28`)
+
+Verified directly against `ArkAscended.exe` (`TS=0x8B49AECB`) in `FBulkData::Copy` (`0x017EC050`), `FBulkData::Unlock` (`0x017EC460`), `FBulkData::RemoveBulkData` (`0x017EC4B0`), `FOwnedBulkDataPtr::~FOwnedBulkDataPtr` (`0x017EBC00`), and `Nanite::FResources::~FResources` (`0x03487A92`):
+
+| Offset (rel. to `FByteBulkData`) | Size | Type | Field | Binary Evidence |
+| --- | --- | --- | --- | --- |
+| `+0x00` (`FResources + 0x10`) | `8` | `void*` / `FOwnedBulkDataPtr*` | `Data` | `0x017EC084`, `0x03487A99` |
+| `+0x08..+0x0C` (`FResources + 0x18`) | `5` | `uint8[5]` (40-bit LE) | `BulkDataSize` | `0x017EC06F..0x017EC0AC` |
+| `+0x0D..+0x11` (`FResources + 0x1D`) | `5` | `uint8[5]` (40-bit LE) | `BulkDataOffset` | `0x017EBD28..0x017EBD6F` |
+| `+0x13` (`FResources + 0x23`) | `1` | `uint8` | `LockStatus` | `0x017EC466` (`mov byte ptr [rcx+13h], 0`) |
+| `+0x14` (`FResources + 0x24`) | `4` | `uint32` | `BulkDataFlags` (`0x40000000` = `FOwnedBulkDataPtr` indirection) | `0x017EC0BD`, `0x03487A92` |
+
+Pointer resolution rule (`resolve_byte_bulk_data`, matching `0x017EC0BD..0x017EC0DF`):
+- When `(BulkDataFlags & 0x4000_0000) == 0`: `[+0x00]` is a direct CPU `uint8*` pointer.
+- When `(BulkDataFlags & 0x4000_0000) != 0`: `[+0x00]` is a `FOwnedBulkDataPtr*` (`sizeof = 0x18`, verified @ `0x017EBC46`):
+  - `[owned + 0x00]` = `AllocatedData` (`void*`) — used immediately when non-null (`0x017EC0C6`).
+  - `[owned + 0x08]` = `MappedHandle` (`IMappedFileHandle*`, `0x017EBC33`).
+  - `[owned + 0x10]` = `MappedRegion` (`IMappedFileRegion*`, `0x017EC0D3`) -> `[region + 0x08]` = `MappedPtr` (`const uint8*`, `0x017EC0DC`).
+
+### 5.2 Binary-Verified `Nanite::GStreamingManager` (`exe_base + 0x0DAB3490`)
+
+Verified in `InstallReadyPages` (`0x0349F250..0x034A11FB`), its caller (`0x0349EF22`: `lea rcx, [14DAB3490h]`), and `0x0349CC80`:
+
+| Offset | Size | Type | Field | Binary Evidence |
+| --- | --- | --- | --- | --- |
+| `+0x0010` | `0x10` | `TArray` (stride `0x30` = 48 B) | `RegisteredResources` (`+0x10 FResources*`, `+0x18 RuntimeResourceID`, `+0x1C VirtualPageRangeStart`, `+0x28 Flags` bit 0 = evicted) | `0x0349F886..0x0349F8E6` |
+| `+0x028C` | `4` | `uint32` | `MaxStreamingPages` | `0x0349F808`, `0x0349E223` |
+| `+0x029C` | `4` | `uint32` | `MaxPendingPages` | `0x0349F2A9`, `0x0349F815` |
+| `+0x02A8` | `4` | `uint32` | `NextPendingPageIndex` | `0x0349F2B7` |
+| `+0x02AC` | `4` | `uint32` | `NumPendingPages` | `0x0349F2B1` |
+| `+0x0560` | `0x10` | `TArray<FRegisteredPage>` (stride `0x0C`) | `RegisteredPages` (`RuntimeResourceID`, `PageIndex`, `MaxHierarchyDepth`) | `0x0349CC8C`, `0x0349F836` |
+| `+0x0570` | `0x10` | `TArray<FFixupChunk*>` | `RegisteredPageFixupChunks` | `0x0349F936` |
+| `+0x0580` | `0x10` | `TArray<uint16>` | `RegisteredVirtualPages` (`0xFFFF` = not installed) | `0x0349F8FD`, `0x0349FAE9` |
+| `+0x05B0` | `0x10` | `TArray<FPendingPage>` (stride `0x28` = 40 B) | `PendingPages` (`+0x00 MemoryHandle* -> [0x00]` raw `0x464E` page buffer, `+0x10 GPUPageIndex`, `+0x14 RuntimeResourceID`, `+0x18 PageIndex`) | `0x0349F822..0x0349F8DF` |
+| `+0x062C` | `4` | `uint32` | `NumPendingPagesReady` | `0x0349F27D` |
+
+### 5.3 Multi-Page Non-Overlapping Selection & `cache_mesh.rs` Integration
+
+- `decode_static_mesh_nanite_ex(reader, exe_base, mesh_ptr, target_lod_error)` decodes resident `RootData` pages (`0..NumRootPages`), CPU-resident `StreamablePages` bulk pages (`NumRootPages..PageStreamingStates.Num`), and any CPU-staged leaf pages in `GStreamingManager::PendingPages`.
+- `select_multipage_cluster_keys` traverses `HierarchyNodes` (when local/root-offset page indices resolve) and enforces strict parent/child non-duplication: when streaming leaf pages are loaded at `target_lod_error <= 0.0`, `FULL_LEAF` and `STREAMING_LEAF` clusters supersede coarse `ROOT_LEAF`-only parent clusters; when streaming pages are absent, `ROOT_LEAF | FULL_LEAF` root clusters cover the surface with zero holes; when `target_lod_error > 0.0`, a single coarsest LOD-error tier `<= threshold` is chosen.
+- `crates/ark-renderer-host/src/live/cache_mesh.rs` wires `resolve_static_mesh_lods` into `LiveState::ensure_static_mesh`:
+  - Probes `read_static_mesh_nanite_header` first and runs `decode_static_mesh_nanite_ex` when `has_nanite_data()` is true (unless `ASA_NANITE_DECODE=0` disables it, or `ASA_NANITE_DECODE=1`/`force` forces Nanite).
+  - Prefers decoded Nanite geometry whenever valid and richer (`tri_count > fallback_tri_count`, no fallback LOD exists, or streaming leaf pages decoded), preserving exact per-slot `MeshSection`s and local bounds.
+  - Decodes a clean coarser Nanite cut (`target_lod_error = 3.0`) for distant `> 95 m` instances and skips destructive spatial vertex-clustering (`decimate_mesh_far_lod`) on Nanite meshes, palm crowns, trees, foliage, rocks, and cliffs.
+  - Records lock-free atomic counters (`nanite_decode_stats()` -> `nanite_meshes_decoded`, `nanite_clusters_decoded`, `nanite_tris_decoded`, `nanite_fallback_count`).
+  - Exposes `LiveState::ensure_landscape_weightmap_and_clutter` (backed by `extract_landscape_weightmap_and_clutter`) ready for `live/mod.rs` post-Track-6.
+- `crates/ark-renderer-host/src/live/cull_ism.rs` & `cull_static.rs` apply Track 3's `recommended_clutter_proj_ratio_sq` and enforce a `45 m` (`4_500 cm`) near-field protection radius so beach pebbles, twigs, driftwood, grass tufts, and shoreline stones are never culled prematurely at `11 m` while keeping far-field AVX2+FMA culling zero-alloc.

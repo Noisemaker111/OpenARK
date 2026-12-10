@@ -9,7 +9,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use crate::extract::{is_valid_user_range, MemoryReader, MAX_SAFE_ARRAY_ELEMENTS};
@@ -154,6 +154,96 @@ pub mod offsets {
     pub const MAX_SAFE_PAGE_BYTES: usize = 16 * 1024 * 1024;
     /// Safety cap on `RootData` total buffer size (128 MiB).
     pub const MAX_SAFE_ROOT_DATA_BYTES: usize = 128 * 1024 * 1024;
+    /// Safety cap on `StreamablePages` total bulk buffer size (512 MiB).
+    pub const MAX_SAFE_STREAMABLE_BULK_BYTES: u64 = 512 * 1024 * 1024;
+
+    // --- FByteBulkData (FBulkDataBase, sizeof = 0x28 at Nanite::FResources + 0x10) ---
+    // Verified against ArkAscended.exe (TS=0x8B49AECB) in FBulkData::Copy (0x017EC050),
+    // FBulkData::Unlock (0x017EC460), FBulkData::RemoveBulkData (0x017EC4B0),
+    // FOwnedBulkDataPtr::~FOwnedBulkDataPtr (0x017EBC00), and FResources::~FResources (0x03487A92).
+
+    /// `FByteBulkData::Data` (`void*` direct when `(Flags & 0x4000_0000) == 0`, else `FOwnedBulkDataPtr*`).
+    pub const FBULKDATA_DATA_PTR: u64 = 0x0000;
+    /// `FByteBulkData::BulkDataSize` (5-byte little-endian 40-bit unsigned byte count).
+    /// Verified @ `0x017EC06F..0x017EC0AC`.
+    pub const FBULKDATA_SIZE_5B: u64 = 0x0008;
+    /// `FByteBulkData::BulkDataOffset` (5-byte little-endian 40-bit offset in `.ubulk`).
+    /// Verified @ `0x017EBD28..0x017EBD6F`.
+    pub const FBULKDATA_OFFSET_5B: u64 = 0x000D;
+    /// `FByteBulkData::LockStatus` (`u8`). Verified @ `0x017EC466`.
+    pub const FBULKDATA_LOCK_STATUS: u64 = 0x0013;
+    /// `FByteBulkData::BulkDataFlags` (`u32`). Verified @ `0x017EC0BD`, `0x03487A92`.
+    pub const FBULKDATA_FLAGS: u64 = 0x0014;
+    /// `BULKDATA_MemoryMapped` / `FOwnedBulkDataPtr` indirection bit (`bit 30` = `0x4000_0000`).
+    /// Verified @ `0x017EC0BD`, `0x017EC477`, `0x017EC4C7`, `0x03487A92`.
+    pub const FBULKDATA_FLAG_OWNED_PTR: u32 = 0x4000_0000;
+
+    /// `sizeof(FOwnedBulkDataPtr)` = `0x18` (24 bytes). Verified @ `0x017EBC46` (`mov edx, 18h`).
+    pub const FOWNED_BULK_DATA_SIZEOF: usize = 0x0018;
+    /// `FOwnedBulkDataPtr::AllocatedData` (`void*`). Verified @ `0x017EC0C6`, `0x017EBC09`.
+    pub const FOWNED_BULK_DATA_ALLOCATED_PTR: u64 = 0x0000;
+    /// `FOwnedBulkDataPtr::MappedHandle` (`IMappedFileHandle*`). Verified @ `0x017EBC33`.
+    pub const FOWNED_BULK_DATA_MAPPED_HANDLE: u64 = 0x0008;
+    /// `FOwnedBulkDataPtr::MappedRegion` (`IMappedFileRegion*`). Verified @ `0x017EC0D3`, `0x017EBC18`.
+    pub const FOWNED_BULK_DATA_MAPPED_REGION: u64 = 0x0010;
+    /// `IMappedFileRegion::MappedPtr` (`const uint8*`). Verified @ `0x017EC0DC` (`mov rbx, [rbx+8]`).
+    pub const IMAPPED_FILE_REGION_MAPPED_PTR: u64 = 0x0008;
+
+    // --- Nanite::FStreamingManager (GStreamingManager singleton @ exe_base + 0x0DAB3490) ---
+    // Verified in InstallReadyPages (0x0349F250..0x034A11FB), caller 0x0349EF22, and 0x0349CC80.
+
+    /// Global singleton `Nanite::GStreamingManager` RVA in `ArkAscended.exe` (`TS=0x8B49AECB`).
+    /// Verified @ `0x0349EF22`: `lea rcx, [14DAB3490h]; call InstallReadyPages`.
+    pub const GSTREAMING_MANAGER_RVA: u64 = 0x0DAB_3490;
+    /// `FStreamingManager::RegisteredResources.Data` (`TArray` slot stride `0x30` = 48 B).
+    /// Verified @ `0x0349F894..0x0349F8D5`.
+    pub const FSM_REGISTERED_RESOURCES_DATA: u64 = 0x0010;
+    /// `FStreamingManager::RegisteredResources.Num` (`u32`). Verified @ `0x0349F88B`.
+    pub const FSM_REGISTERED_RESOURCES_NUM: u64 = 0x0018;
+    /// Stride of each `RegisteredResources` entry (`6 * 8 = 0x30` bytes). Verified @ `0x0349F898..0x0349F89C`.
+    pub const FSM_REGISTERED_RESOURCE_STRIDE: usize = 0x0030;
+    /// `RegisteredResources[slot] + 0x10`: `Nanite::FResources*`. Verified @ `0x0349F8D5`.
+    pub const FSM_REGISTERED_RESOURCE_PTR: u64 = 0x0010;
+    /// `RegisteredResources[slot] + 0x18`: `RuntimeResourceID` (`u32`). Verified @ `0x0349F89F`.
+    pub const FSM_REGISTERED_RESOURCE_ID: u64 = 0x0018;
+    /// `RegisteredResources[slot] + 0x1C`: `VirtualPageRangeStart` (`u32`). Verified @ `0x0349F8E6`.
+    pub const FSM_REGISTERED_RESOURCE_VPAGE_START: u64 = 0x001C;
+    /// `RegisteredResources[slot] + 0x28`: `Flags` (`u32`, bit 0 = invalid/evicted). Verified @ `0x0349F8AA..0x0349F8AF`.
+    pub const FSM_REGISTERED_RESOURCE_FLAGS: u64 = 0x0028;
+    /// Slot index mask for `RuntimeResourceID` (`0x1FFFF`). Verified @ `0x0349F886`.
+    pub const FSM_RESOURCE_ID_INDEX_MASK: u32 = 0x0001_FFFF;
+    /// `FStreamingManager::MaxStreamingPages` (`u32`). Verified @ `0x0349F808`, `0x0349E223`.
+    pub const FSM_MAX_STREAMING_PAGES: u64 = 0x028C;
+    /// `FStreamingManager::MaxPendingPages` (`u32`). Verified @ `0x0349F2A9`, `0x0349F815`.
+    pub const FSM_MAX_PENDING_PAGES: u64 = 0x029C;
+    /// `FStreamingManager::NextPendingPageIndex` (`u32`). Verified @ `0x0349F2B7`.
+    pub const FSM_NEXT_PENDING_PAGE_INDEX: u64 = 0x02A8;
+    /// `FStreamingManager::NumPendingPages` (`u32`). Verified @ `0x0349F2B1`.
+    pub const FSM_NUM_PENDING_PAGES: u64 = 0x02AC;
+    /// `FStreamingManager::RegisteredPages` (`TArray<FRegisteredPage>`, stride `0x0C`). Verified @ `0x0349CC8C`, `0x0349F836`.
+    pub const FSM_REGISTERED_PAGES: u64 = 0x0560;
+    /// `sizeof(FRegisteredPage)` = `12` bytes (`RuntimeResourceID`, `PageIndex`, `MaxHierarchyDepth`). Verified @ `0x0349CC99..0x0349CCA1`.
+    pub const FSM_REGISTERED_PAGE_STRIDE: usize = 0x000C;
+    /// `FStreamingManager::RegisteredPageFixupChunks` (`TArray<FFixupChunk*>`). Verified @ `0x0349F936`.
+    pub const FSM_REGISTERED_PAGE_FIXUPS: u64 = 0x0570;
+    /// `FStreamingManager::RegisteredVirtualPages` (`TArray<uint16>`, `0xFFFF` = not installed). Verified @ `0x0349F8FD`, `0x0349FAE9`.
+    pub const FSM_REGISTERED_VIRTUAL_PAGES: u64 = 0x0580;
+    /// `FStreamingManager::PendingPages` (`TArray<FPendingPage>`, stride `0x28` = 40 B). Verified @ `0x0349F826`.
+    pub const FSM_PENDING_PAGES: u64 = 0x05B0;
+    /// `sizeof(FPendingPage)` = `0x28` (40 bytes). Verified @ `0x0349F822..0x0349F832` (`[rax + (idx*5)*8]`).
+    pub const FSM_PENDING_PAGE_STRIDE: usize = 0x0028;
+    /// `FPendingPage::Memory` handle (`uint8**` -> raw page buffer starting with `0x464E`). Verified @ `0x0349F8B8..0x0349F8CF`.
+    pub const FSM_PENDING_PAGE_MEM_HANDLE: u64 = 0x0000;
+    /// `FPendingPage::GPUPageIndex` (`u32`). Verified @ `0x0349F82D`.
+    pub const FSM_PENDING_PAGE_GPU_INDEX: u64 = 0x0010;
+    /// `FPendingPage::InstallKey.RuntimeResourceID` (`u32`). Verified @ `0x0349F870`.
+    pub const FSM_PENDING_PAGE_RESOURCE_ID: u64 = 0x0014;
+    /// `FPendingPage::InstallKey.PageIndex` (`u32`). Verified @ `0x0349F8DE`.
+    pub const FSM_PENDING_PAGE_INDEX: u64 = 0x0018;
+    /// `FStreamingManager::NumPendingPagesReady` (`u32`). Verified @ `0x0349F27D`.
+    pub const FSM_NUM_PENDING_PAGES_READY: u64 = 0x062C;
+    /// Minimum readable span of `Nanite::FStreamingManager`.
+    pub const FSM_MIN_SIZEOF: usize = 0x0640;
 }
 
 /// Fail-closed error type returned by Nanite header and bitstream decoders.
@@ -272,6 +362,8 @@ pub struct NaniteResourcesMeta {
     pub root_data_ptr: u64,
     pub root_data_len: u32,
     pub streamable_pages_ptr: u64,
+    pub streamable_pages_data_ptr: u64,
+    pub streamable_pages_size: u64,
     pub streamable_pages_flags: u32,
     pub hierarchy_nodes_ptr: u64,
     pub hierarchy_nodes_num: u32,
@@ -319,6 +411,21 @@ impl NaniteResourcesMeta {
         self.has_nanite_data()
             && (self.root_data_len as usize) <= offsets::MAX_SAFE_ROOT_DATA_BYTES
             && is_valid_user_range(self.root_data_ptr, self.root_data_len as usize)
+    }
+
+    /// True if CPU-resident `StreamablePages` (`FByteBulkData` direct or `FOwnedBulkDataPtr`)
+    /// holds readable streaming pages (`page_streaming_states_num > num_root_pages`).
+    #[inline]
+    pub fn has_resident_streamable_pages(&self) -> bool {
+        self.has_nanite_data()
+            && self.page_streaming_states_num > self.num_root_pages
+            && self.streamable_pages_data_ptr != 0
+            && self.streamable_pages_size > 0
+            && self.streamable_pages_size <= offsets::MAX_SAFE_STREAMABLE_BULK_BYTES
+            && is_valid_user_range(
+                self.streamable_pages_data_ptr,
+                (self.streamable_pages_size as usize).min(offsets::MAX_SAFE_PAGE_BYTES),
+            )
     }
 
     /// True if `NANITE_RESOURCE_FLAG_STREAMING_DATA_IN_DDC` (bit 0) is set.
@@ -601,9 +708,8 @@ pub fn read_nanite_resources_at(
         return None;
     }
     let root_data = read_byte_tarray_header(reader, res_ptr + offsets::FRESOURCES_ROOT_DATA)?;
-    let streamable_pages_ptr = reader.read_u64(res_ptr + offsets::FRESOURCES_STREAMABLE_PAGES)?;
-    let streamable_pages_flags =
-        mem_read_u32(reader, res_ptr + offsets::FRESOURCES_STREAMABLE_PAGES_FLAGS)?;
+    let (streamable_pages_ptr, streamable_pages_data_ptr, streamable_pages_size, streamable_pages_flags) =
+        resolve_byte_bulk_data(reader, res_ptr + offsets::FRESOURCES_STREAMABLE_PAGES)?;
     let hierarchy_nodes = reader.read_tarray_header(res_ptr + offsets::FRESOURCES_HIERARCHY_NODES)?;
     let hierarchy_roots =
         reader.read_tarray_header(res_ptr + offsets::FRESOURCES_HIERARCHY_ROOT_OFFSETS)?;
@@ -665,6 +771,8 @@ pub fn read_nanite_resources_at(
         root_data_ptr: root_data.0,
         root_data_len: root_data.1,
         streamable_pages_ptr,
+        streamable_pages_data_ptr,
+        streamable_pages_size,
         streamable_pages_flags,
         hierarchy_nodes_ptr: hierarchy_nodes.data,
         hierarchy_nodes_num: hierarchy_nodes.num,
@@ -698,6 +806,62 @@ pub fn read_nanite_resources_at(
         num_resident_clusters,
         persistent_hash,
     })
+}
+
+/// Reads and resolves UE 5.8.3 `FByteBulkData` (`FBulkDataBase`, `0x28` bytes),
+/// returning `(raw_ptr_field, resolved_cpu_data_ptr, bulk_size_bytes, bulk_flags)`.
+///
+/// Mirrors `FBulkData::Copy` (`0x017EC050..0x017EC0E0`):
+/// - `BulkDataSize` is a 5-byte little-endian 40-bit unsigned integer at `+0x08..+0x0D`.
+/// - When `(BulkDataFlags & 0x4000_0000) == 0`, `[+0x00]` is a direct `uint8*` pointer.
+/// - When `(BulkDataFlags & 0x4000_0000) != 0`, `[+0x00]` is a `FOwnedBulkDataPtr*`:
+///   use `[owned + 0x00]` (`AllocatedData`) if non-null, else `[owned + 0x10]` (`MappedRegion`) -> `[region + 0x08]` (`MappedPtr`).
+pub fn resolve_byte_bulk_data(
+    reader: &impl MemoryReader,
+    bulk_addr: u64,
+) -> Option<(u64, u64, u64, u32)> {
+    if !is_valid_user_range(bulk_addr, 0x28) {
+        return None;
+    }
+    let raw_ptr = reader.read_u64(bulk_addr + offsets::FBULKDATA_DATA_PTR)?;
+    let mut size_bytes = [0u8; 5];
+    if !reader.read_bytes(bulk_addr + offsets::FBULKDATA_SIZE_5B, &mut size_bytes) {
+        return None;
+    }
+    let bulk_size = u64::from(size_bytes[0])
+        | (u64::from(size_bytes[1]) << 8)
+        | (u64::from(size_bytes[2]) << 16)
+        | (u64::from(size_bytes[3]) << 24)
+        | (u64::from(size_bytes[4]) << 32);
+    let flags = mem_read_u32(reader, bulk_addr + offsets::FBULKDATA_FLAGS)?;
+
+    let resolved_data_ptr = if raw_ptr == 0 {
+        0
+    } else if (flags & offsets::FBULKDATA_FLAG_OWNED_PTR) == 0 {
+        raw_ptr
+    } else if is_valid_user_range(raw_ptr, offsets::FOWNED_BULK_DATA_SIZEOF) {
+        let alloc_ptr = reader
+            .read_u64(raw_ptr + offsets::FOWNED_BULK_DATA_ALLOCATED_PTR)
+            .unwrap_or(0);
+        if alloc_ptr != 0 {
+            alloc_ptr
+        } else {
+            let mapped_region = reader
+                .read_u64(raw_ptr + offsets::FOWNED_BULK_DATA_MAPPED_REGION)
+                .unwrap_or(0);
+            if mapped_region != 0 && is_valid_user_range(mapped_region, 0x10) {
+                reader
+                    .read_u64(mapped_region + offsets::IMAPPED_FILE_REGION_MAPPED_PTR)
+                    .unwrap_or(0)
+            } else {
+                0
+            }
+        }
+    } else {
+        0
+    };
+
+    Some((raw_ptr, resolved_data_ptr, bulk_size, flags))
 }
 
 /// Reads a `TArray<u8>` header allowing up to `MAX_SAFE_ROOT_DATA_BYTES` (larger than
@@ -797,6 +961,227 @@ pub fn read_nanite_root_page_bytes(
     }
     let mut buf = vec![0u8; bulk_size];
     reader.read_bytes(addr, &mut buf).then_some(buf)
+}
+
+/// Safely reads `Nanite::FResources::HierarchyRootOffsets` (`TArray<uint32>` at `+0x48`).
+pub fn read_nanite_hierarchy_root_offsets(
+    reader: &impl MemoryReader,
+    meta: &NaniteResourcesMeta,
+) -> Option<Vec<u32>> {
+    let count = meta.hierarchy_root_offsets_num as usize;
+    if count == 0 || count > MAX_SAFE_ARRAY_ELEMENTS {
+        return Some(Vec::new());
+    }
+    let byte_len = count.checked_mul(4)?;
+    if !is_valid_user_range(meta.hierarchy_root_offsets_ptr, byte_len) {
+        return None;
+    }
+    let mut raw = vec![0u8; byte_len];
+    if !reader.read_bytes(meta.hierarchy_root_offsets_ptr, &mut raw) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for chunk in raw.chunks_exact(4) {
+        out.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    }
+    Some(out)
+}
+
+/// Safely copies one CPU-resident streaming page (`page_index >= meta.num_root_pages`) from
+/// `Nanite::FResources::StreamablePages` (`FByteBulkData` at `+0x10`, supporting both direct
+/// bulk pointers and `FOwnedBulkDataPtr` -> `AllocatedData` / `MappedRegion->MappedPtr`).
+pub fn read_nanite_streamable_page_bytes(
+    reader: &impl MemoryReader,
+    meta: &NaniteResourcesMeta,
+    states: &[PageStreamingState],
+    page_index: u32,
+) -> Option<Vec<u8>> {
+    if !meta.has_resident_streamable_pages() || page_index < meta.num_root_pages {
+        return None;
+    }
+    let st = states.get(page_index as usize)?;
+    let bulk_off = u64::from(st.bulk_offset);
+    let bulk_size = st.bulk_size as usize;
+    if bulk_size == 0 || bulk_size > offsets::MAX_SAFE_PAGE_BYTES {
+        return None;
+    }
+    let end = bulk_off.checked_add(bulk_size as u64)?;
+    if end > meta.streamable_pages_size {
+        return None;
+    }
+    let addr = meta.streamable_pages_data_ptr.checked_add(bulk_off)?;
+    if !is_valid_user_range(addr, bulk_size) {
+        return None;
+    }
+    let mut buf = vec![0u8; bulk_size];
+    reader.read_bytes(addr, &mut buf).then_some(buf)
+}
+
+/// Scans `Nanite::GStreamingManager::PendingPages` (`exe_base + 0x0DAB3490 + 0x5B0`, stride `0x28`)
+/// for CPU-staged leaf pages matching `meta.runtime_resource_id` whose staging buffer begins with
+/// `NANITE_FIXUP_MAGIC` (`0x464E`), verified against `InstallReadyPages` (`0x0349F826..0x0349F8DF`).
+pub fn read_streaming_manager_staged_pages(
+    reader: &impl MemoryReader,
+    exe_base: u64,
+    meta: &NaniteResourcesMeta,
+    states: &[PageStreamingState],
+) -> BTreeMap<u32, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    if exe_base == 0
+        || !meta.is_registered_in_streaming_manager()
+        || states.len() <= meta.num_root_pages as usize
+    {
+        return out;
+    }
+    let Some(sm_ptr) = exe_base.checked_add(offsets::GSTREAMING_MANAGER_RVA) else {
+        return out;
+    };
+    if !is_valid_user_range(sm_ptr, offsets::FSM_MIN_SIZEOF) {
+        return out;
+    }
+    let Some(pending_hdr) = reader.read_tarray_header(sm_ptr + offsets::FSM_PENDING_PAGES) else {
+        return out;
+    };
+    let count = (pending_hdr.num as usize).min(4_096);
+    if count == 0 {
+        return out;
+    }
+    let Some(byte_len) = count.checked_mul(offsets::FSM_PENDING_PAGE_STRIDE) else {
+        return out;
+    };
+    if !is_valid_user_range(pending_hdr.data, byte_len) {
+        return out;
+    }
+    let mut raw = vec![0u8; byte_len];
+    if !reader.read_bytes(pending_hdr.data, &mut raw) {
+        return out;
+    }
+
+    for entry in raw.chunks_exact(offsets::FSM_PENDING_PAGE_STRIDE) {
+        let Some(res_id) = rd_u32(entry, offsets::FSM_PENDING_PAGE_RESOURCE_ID as usize) else {
+            continue;
+        };
+        if res_id != meta.runtime_resource_id {
+            continue;
+        }
+        let Some(page_idx) = rd_u32(entry, offsets::FSM_PENDING_PAGE_INDEX as usize) else {
+            continue;
+        };
+        if page_idx < meta.num_root_pages || (page_idx as usize) >= states.len() {
+            continue;
+        }
+        if out.contains_key(&page_idx) {
+            continue;
+        }
+        let mem_handle = u64::from_le_bytes(entry[0..8].try_into().unwrap());
+        if !is_valid_user_range(mem_handle, 8) {
+            continue;
+        }
+        let Some(page_buf_ptr) = reader.read_u64(mem_handle) else {
+            continue;
+        };
+        let st = &states[page_idx as usize];
+        let bulk_size = st.bulk_size as usize;
+        if bulk_size < offsets::FFIXUP_CHUNK_HEADER_SIZE
+            || bulk_size > offsets::MAX_SAFE_PAGE_BYTES
+            || !is_valid_user_range(page_buf_ptr, bulk_size)
+        {
+            continue;
+        }
+        if mem_read_u16(reader, page_buf_ptr) != Some(offsets::NANITE_FIXUP_MAGIC) {
+            continue;
+        }
+        let mut buf = vec![0u8; bulk_size];
+        if reader.read_bytes(page_buf_ptr, &mut buf) {
+            out.insert(page_idx, buf);
+        }
+    }
+    out
+}
+
+/// Inspects `Nanite::GStreamingManager::RegisteredResources` (`+0x10`) and
+/// `RegisteredVirtualPages` (`+0x580`, `TArray<uint16>`) to list all streaming page indices
+/// (`>= num_root_pages`) currently installed on the GPU (`GPUPageIndex != 0xFFFF`).
+pub fn read_streaming_manager_resident_virtual_pages(
+    reader: &impl MemoryReader,
+    exe_base: u64,
+    meta: &NaniteResourcesMeta,
+    states: &[PageStreamingState],
+) -> Vec<u32> {
+    let mut resident = Vec::new();
+    if exe_base == 0
+        || !meta.is_registered_in_streaming_manager()
+        || states.len() <= meta.num_root_pages as usize
+    {
+        return resident;
+    }
+    let Some(sm_ptr) = exe_base.checked_add(offsets::GSTREAMING_MANAGER_RVA) else {
+        return resident;
+    };
+    if !is_valid_user_range(sm_ptr, offsets::FSM_MIN_SIZEOF) {
+        return resident;
+    }
+    let Some(res_data) = reader.read_u64(sm_ptr + offsets::FSM_REGISTERED_RESOURCES_DATA) else {
+        return resident;
+    };
+    let Some(res_num) = mem_read_u32(reader, sm_ptr + offsets::FSM_REGISTERED_RESOURCES_NUM) else {
+        return resident;
+    };
+    let slot_idx = meta.runtime_resource_id & offsets::FSM_RESOURCE_ID_INDEX_MASK;
+    if slot_idx >= res_num {
+        return resident;
+    }
+    let Some(slot_addr) = res_data.checked_add(
+        u64::from(slot_idx).saturating_mul(offsets::FSM_REGISTERED_RESOURCE_STRIDE as u64),
+    ) else {
+        return resident;
+    };
+    if !is_valid_user_range(slot_addr, offsets::FSM_REGISTERED_RESOURCE_STRIDE) {
+        return resident;
+    }
+    if mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_ID)
+        != Some(meta.runtime_resource_id)
+    {
+        return resident;
+    }
+    if mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_FLAGS).unwrap_or(1) & 1 != 0
+    {
+        return resident;
+    }
+    let Some(vpage_start) =
+        mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_VPAGE_START)
+    else {
+        return resident;
+    };
+    let Some(vpages_hdr) =
+        reader.read_tarray_header(sm_ptr + offsets::FSM_REGISTERED_VIRTUAL_PAGES)
+    else {
+        return resident;
+    };
+    let num_vpages = vpages_hdr.num as usize;
+    let first_idx = vpage_start as usize + meta.num_root_pages as usize;
+    let count = states.len() - meta.num_root_pages as usize;
+    if first_idx.saturating_add(count) > num_vpages {
+        return resident;
+    }
+    let Some(read_addr) = vpages_hdr.data.checked_add((first_idx as u64).saturating_mul(2)) else {
+        return resident;
+    };
+    let byte_len = count * 2;
+    if !is_valid_user_range(read_addr, byte_len) {
+        return resident;
+    }
+    let mut raw = vec![0u8; byte_len];
+    if !reader.read_bytes(read_addr, &mut raw) {
+        return resident;
+    }
+    for (i, chunk) in raw.chunks_exact(2).enumerate() {
+        let gpu_page = u16::from_le_bytes([chunk[0], chunk[1]]);
+        if gpu_page != u16::MAX {
+            resident.push(meta.num_root_pages + i as u32);
+        }
+    }
+    resident
 }
 
 // ---------------------------------------------------------------------------
@@ -1609,6 +1994,8 @@ pub struct DecodedNaniteMesh {
     pub sections: Vec<MeshSection>,
     pub source_cluster_count: usize,
     pub selected_cluster_count: usize,
+    pub root_pages_decoded: usize,
+    pub streamable_pages_decoded: usize,
     pub min_lod_error: f32,
     pub max_lod_error: f32,
 }
@@ -1961,13 +2348,29 @@ fn decode_single_cluster(
         }
     }
 
-    // Fallback to smooth face-weighted normals when attribute normals were omitted or zero-precision.
-    if normals.len() != positions.len() || hdr.normal_precision == 0 {
+    // Fallback to smooth face-weighted normals when attribute normals were omitted, zero-precision,
+    // or any decoded normal was degenerate/non-finite.
+    let normals_valid = normals.len() == positions.len()
+        && hdr.normal_precision > 0
+        && normals.iter().all(|n| {
+            let len_sq = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
+            len_sq.is_finite() && len_sq > 0.25
+        });
+    if !normals_valid {
         normals = compute_smooth_normals(&positions, &indices);
         tangents = normals.iter().map(|&n| orthonormal_tangent(n)).collect();
     }
     if uv0.len() != positions.len() {
         uv0 = positions.iter().map(|p| [p[0] * 0.005, p[1] * 0.005]).collect();
+    } else {
+        for uv in &mut uv0 {
+            if !uv[0].is_finite() {
+                uv[0] = 0.0;
+            }
+            if !uv[1].is_finite() {
+                uv[1] = 0.0;
+            }
+        }
     }
 
     // 5. Decode material ranges (fast-path inline or slow-path table).
@@ -2107,49 +2510,478 @@ pub fn merge_clusters_to_mesh(clusters: &[DecodedNaniteCluster]) -> DecodedNanit
         sections,
         source_cluster_count: clusters.len(),
         selected_cluster_count: clusters.len(),
+        root_pages_decoded: 0,
+        streamable_pages_decoded: 0,
         min_lod_error,
         max_lod_error,
+    }
+}
+
+/// Parsed page headers ready for multi-page hierarchy & LOD cluster selection without decoding
+/// unselected clusters.
+struct ParsedNanitePage {
+    disk_offset: usize,
+    raw_bytes: Vec<u8>,
+    page_hdr: PageDiskHeader,
+    disk_headers: Vec<ClusterDiskHeader>,
+    packed_clusters: Vec<PackedClusterHeader>,
+}
+
+fn parse_nanite_page_headers(
+    page_bytes: Vec<u8>,
+    position_precision: i32,
+    normal_precision: i32,
+) -> Result<ParsedNanitePage, NaniteDecodeError> {
+    let (fixup_opt, disk) = strip_fixup_chunk(&page_bytes)?;
+    let disk_offset = page_bytes.len() - disk.len();
+    let page_hdr = PageDiskHeader::parse(disk)?;
+
+    if let Some(fixup) = fixup_opt {
+        if fixup.num_clusters != 0 && u32::from(fixup.num_clusters) != page_hdr.num_clusters {
+            return Err(NaniteDecodeError::InvalidClusterCount(page_hdr.num_clusters));
+        }
+    }
+
+    let num_clusters = page_hdr.num_clusters as usize;
+    let cluster_hdrs_off = offsets::FPAGE_DISK_HEADER_SIZE;
+    let cluster_hdrs_end = cluster_hdrs_off
+        .checked_add(num_clusters.checked_mul(offsets::FCLUSTER_DISK_HEADER_SIZE).ok_or(
+            NaniteDecodeError::InvalidClusterCount(page_hdr.num_clusters),
+        )?)
+        .ok_or(NaniteDecodeError::TruncatedHeader("FClusterDiskHeader[]"))?;
+    if cluster_hdrs_end > disk.len() {
+        return Err(NaniteDecodeError::TruncatedHeader("FClusterDiskHeader[]"));
+    }
+
+    let mut disk_headers = Vec::with_capacity(num_clusters);
+    for c in 0..num_clusters {
+        let off = cluster_hdrs_off + c * offsets::FCLUSTER_DISK_HEADER_SIZE;
+        disk_headers.push(ClusterDiskHeader::parse(&disk[off..])?);
+    }
+
+    let raw_float4_base = cluster_hdrs_end;
+    let required_cluster_bytes = num_clusters.saturating_mul(offsets::FPACKED_CLUSTER_SIZE);
+    let raw_float4_end = raw_float4_base
+        .checked_add(required_cluster_bytes)
+        .ok_or(NaniteDecodeError::TruncatedHeader("FPackedCluster[]"))?;
+    if raw_float4_end > disk.len() {
+        return Err(NaniteDecodeError::TruncatedHeader("FPackedCluster[]"));
+    }
+
+    let mut packed_clusters = Vec::with_capacity(num_clusters);
+    for c in 0..num_clusters {
+        let mut words = [0u32; 16];
+        for stripe in 0..4 {
+            let base = raw_float4_base + (stripe * num_clusters + c) * 16;
+            for lane in 0..4 {
+                words[stripe * 4 + lane] = rd_u32(disk, base + lane * 4)
+                    .ok_or(NaniteDecodeError::TruncatedHeader("FPackedCluster"))?;
+            }
+        }
+        packed_clusters.push(PackedClusterHeader::unpack_from_words(
+            words,
+            position_precision,
+            normal_precision,
+        ));
+    }
+
+    Ok(ParsedNanitePage {
+        disk_offset,
+        raw_bytes: page_bytes,
+        page_hdr,
+        disk_headers,
+        packed_clusters,
+    })
+}
+
+/// Resolves a hierarchy leaf's `page_index` to a local resource page in `pages` (supporting both
+/// un-fixed local page indices and root-offset GPU page indices).
+#[inline]
+fn resolve_leaf_page_index(
+    raw_page_index: u32,
+    root_page_index: i32,
+    pages: &BTreeMap<u32, ParsedNanitePage>,
+) -> Option<u32> {
+    if pages.contains_key(&raw_page_index) {
+        return Some(raw_page_index);
+    }
+    if root_page_index > 0 {
+        let base = root_page_index as u32;
+        if let Some(local) = raw_page_index.checked_sub(base) {
+            if pages.contains_key(&local) {
+                return Some(local);
+            }
+        }
+    }
+    None
+}
+
+/// Selects a non-overlapping set of `(page_index, cluster_index)` across all CPU-available
+/// root and streamable pages, using `HierarchyNodes` when resident and never double-drawing
+/// parent + child clusters of the same surface.
+fn select_multipage_cluster_keys(
+    pages: &BTreeMap<u32, ParsedNanitePage>,
+    nodes: &[PackedHierarchyNode],
+    root_offsets: &[u32],
+    num_root_pages: u32,
+    total_pages: usize,
+    root_page_index: i32,
+    target_lod_error: f32,
+) -> Vec<(u32, usize)> {
+    if pages.is_empty() {
+        return Vec::new();
+    }
+    let threshold = target_lod_error.max(0.0);
+
+    // 1. Collect candidate (page_index, cluster_index) keys.
+    //    If HierarchyNodes resolve to available pages, traverse the BVH first so only reachable
+    //    cluster groups satisfying `max_parent_lod_error > threshold` are considered.
+    let mut candidates: Vec<(u32, usize)> = Vec::new();
+    let mut seen: BTreeSet<(u32, usize)> = BTreeSet::new();
+
+    if !nodes.is_empty() {
+        let roots: Vec<usize> = if root_offsets.is_empty() {
+            vec![0]
+        } else {
+            root_offsets
+                .iter()
+                .map(|&r| r as usize)
+                .filter(|&r| r < nodes.len())
+                .collect()
+        };
+        let mut stack = Vec::with_capacity(64);
+        let mut visited_nodes: BTreeSet<usize> = BTreeSet::new();
+        for r in roots {
+            stack.push(r);
+        }
+        let max_visits = nodes.len().min(65_536);
+
+        while let Some(node_idx) = stack.pop() {
+            if visited_nodes.len() >= max_visits || !visited_nodes.insert(node_idx) {
+                continue;
+            }
+            let Some(node) = nodes.get(node_idx) else {
+                continue;
+            };
+            for child in &node.children {
+                if !child.is_enabled() {
+                    continue;
+                }
+                if child.is_leaf() {
+                    let parent_too_coarse = threshold <= 0.0
+                        || child.max_parent_lod_error > threshold
+                        || child.max_parent_lod_error <= 0.0;
+                    if !parent_too_coarse {
+                        continue;
+                    }
+                    let (raw_page, first_cluster) = child.leaf_page_and_cluster();
+                    let Some(page_idx) = resolve_leaf_page_index(raw_page, root_page_index, pages)
+                    else {
+                        continue;
+                    };
+                    let page = &pages[&page_idx];
+                    let start = first_cluster as usize;
+                    let end = start
+                        .saturating_add(child.leaf_cluster_count() as usize)
+                        .min(page.packed_clusters.len());
+                    for c in start..end {
+                        if seen.insert((page_idx, c)) {
+                            candidates.push((page_idx, c));
+                        }
+                    }
+                } else {
+                    let next_idx = child.child_start_reference as usize;
+                    if next_idx < nodes.len()
+                        && (threshold <= 0.0 || child.max_parent_lod_error > threshold)
+                    {
+                        stack.push(next_idx);
+                    }
+                }
+            }
+        }
+    }
+
+    // Also include any available streaming/root pages not referenced by un-fixed HierarchyNodes
+    // (e.g., when UE5 only patched GPU hierarchy copies or synthetic meshes omit HierarchyNodes).
+    let hierarchy_hit_streaming = candidates.iter().any(|&(p, _)| p >= num_root_pages);
+    let available_has_streaming = pages.keys().any(|&p| p >= num_root_pages);
+    if candidates.is_empty() || (available_has_streaming && !hierarchy_hit_streaming) {
+        candidates.clear();
+        seen.clear();
+        for (&page_idx, page) in pages {
+            for c in 0..page.packed_clusters.len() {
+                if seen.insert((page_idx, c)) {
+                    candidates.push((page_idx, c));
+                }
+            }
+        }
+    }
+
+    // 2. Enforce strict parent/child non-duplication across root & streaming pages.
+    let has_streaming = candidates.iter().any(|&(p, _)| p >= num_root_pages);
+    let all_streaming_loaded = total_pages > num_root_pages as usize
+        && (num_root_pages..total_pages as u32).all(|p| pages.contains_key(&p));
+
+    if threshold <= 0.0 {
+        if has_streaming {
+            // Streaming leaf pages are available: prefer FULL_LEAF clusters everywhere (both root
+            // FULL_LEAF clusters that have no finer children and streaming FULL_LEAF clusters),
+            // NEVER double-drawing coarse ROOT_LEAF-only parents whose children are resident!
+            let full_leaves: Vec<(u32, usize)> = candidates
+                .iter()
+                .copied()
+                .filter(|&(p, c)| {
+                    (pages[&p].packed_clusters[c].flags & offsets::NANITE_CLUSTER_FLAG_FULL_LEAF)
+                        != 0
+                })
+                .collect();
+            let streaming_leaves: Vec<(u32, usize)> = candidates
+                .iter()
+                .copied()
+                .filter(|&(p, c)| {
+                    p >= num_root_pages
+                        && (pages[&p].packed_clusters[c].flags
+                            & (offsets::NANITE_CLUSTER_FLAG_FULL_LEAF
+                                | offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF))
+                            != 0
+                })
+                .collect();
+
+            if all_streaming_loaded && !full_leaves.is_empty() {
+                return full_leaves;
+            }
+            if !full_leaves.is_empty() || !streaming_leaves.is_empty() {
+                // Partial streaming: keep all FULL_LEAF + STREAMING_LEAF clusters, plus any
+                // ROOT_LEAF-only cluster whose group_index is NOT superseded by a loaded streaming cluster.
+                let streaming_groups: BTreeSet<u32> = candidates
+                    .iter()
+                    .filter(|&&(p, _)| p >= num_root_pages)
+                    .map(|&(p, c)| pages[&p].packed_clusters[c].group_index)
+                    .collect();
+                let mut out = Vec::with_capacity(candidates.len());
+                for &(p, c) in &candidates {
+                    let hdr = &pages[&p].packed_clusters[c];
+                    let is_full_leaf = (hdr.flags & offsets::NANITE_CLUSTER_FLAG_FULL_LEAF) != 0;
+                    let is_stream_leaf =
+                        p >= num_root_pages && (hdr.flags & offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF) != 0;
+                    let is_root_leaf =
+                        p < num_root_pages && (hdr.flags & offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF) != 0;
+                    if is_full_leaf
+                        || is_stream_leaf
+                        || (is_root_leaf && !streaming_groups.contains(&hdr.group_index))
+                    {
+                        out.push((p, c));
+                    }
+                }
+                if !out.is_empty() {
+                    return out;
+                }
+            }
+        } else {
+            // Root-pages-only: keep FULL_LEAF | ROOT_LEAF clusters, excluding coarse internal parents.
+            let leaves: Vec<(u32, usize)> = candidates
+                .iter()
+                .copied()
+                .filter(|&(p, c)| {
+                    (pages[&p].packed_clusters[c].flags
+                        & (offsets::NANITE_CLUSTER_FLAG_FULL_LEAF
+                            | offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF))
+                        != 0
+                })
+                .collect();
+            if !leaves.is_empty() {
+                return leaves;
+            }
+        }
+
+        // Fallback when leaf flags are unset: select only the finest LOD-error tier.
+        let min_err = candidates
+            .iter()
+            .map(|&(p, c)| pages[&p].packed_clusters[c].lod_error.max(0.0))
+            .fold(f32::INFINITY, f32::min);
+        let tol = (min_err * 0.05).max(1e-4);
+        let finest: Vec<(u32, usize)> = candidates
+            .iter()
+            .copied()
+            .filter(|&(p, c)| pages[&p].packed_clusters[c].lod_error.max(0.0) <= min_err + tol)
+            .collect();
+        return if finest.is_empty() { candidates } else { finest };
+    }
+
+    // Distance/budget selection (`target_lod_error > 0.0`): pick the single coarsest LOD-error tier
+    // whose error <= threshold across all candidate clusters (never mixing parent + child tiers).
+    let mut best_tier_err: Option<f32> = None;
+    for &(p, c) in &candidates {
+        let e = pages[&p].packed_clusters[c].lod_error.max(0.0);
+        if e <= threshold {
+            best_tier_err = Some(match best_tier_err {
+                Some(prev) => prev.max(e),
+                None => e,
+            });
+        }
+    }
+    let chosen_err = best_tier_err.unwrap_or_else(|| {
+        candidates
+            .iter()
+            .map(|&(p, c)| pages[&p].packed_clusters[c].lod_error.max(0.0))
+            .fold(f32::INFINITY, f32::min)
+    });
+    let tol = (chosen_err * 0.05).max(1e-4);
+    let selected: Vec<(u32, usize)> = candidates
+        .iter()
+        .copied()
+        .filter(|&(p, c)| (pages[&p].packed_clusters[c].lod_error.max(0.0) - chosen_err).abs() <= tol)
+        .collect();
+    if selected.is_empty() {
+        candidates
+    } else {
+        selected
+    }
+}
+
+/// End-to-end live-memory Nanite decoder reading BOTH CPU-resident `RootData` pages
+/// (`0..NumRootPages`) AND any CPU-resident leaf pages from `StreamablePages` (`FByteBulkData` at
+/// `+0x10`, direct or `FOwnedBulkDataPtr`) or `Nanite::GStreamingManager::PendingPages`
+/// (`exe_base + 0x0DAB3490 + 0x5B0`), using `HierarchyNodes` and leaf flags to select the finest
+/// available LOD cut without double-drawing parent + child clusters.
+pub fn decode_static_mesh_nanite_ex(
+    reader: &impl MemoryReader,
+    exe_base: u64,
+    static_mesh_ptr: u64,
+    target_lod_error: f32,
+) -> Option<DecodedNaniteMesh> {
+    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)?;
+    if !meta.has_resident_root_data() && !meta.has_resident_streamable_pages() {
+        return None;
+    }
+    let states = read_nanite_page_streaming_states(reader, &meta)?;
+    if states.is_empty() {
+        return None;
+    }
+
+    let mut parsed_pages: BTreeMap<u32, ParsedNanitePage> = BTreeMap::new();
+    let mut root_pages_decoded = 0usize;
+    let mut streamable_pages_decoded = 0usize;
+
+    // 1. Always decode CPU-resident RootData pages (0..NumRootPages).
+    let root_count = meta.num_root_pages.min(states.len() as u32);
+    for root_idx in 0..root_count {
+        let Some(page_bytes) = read_nanite_root_page_bytes(reader, &meta, &states, root_idx) else {
+            continue;
+        };
+        if let Ok(parsed) = parse_nanite_page_headers(
+            page_bytes,
+            meta.position_precision,
+            meta.normal_precision,
+        ) {
+            parsed_pages.insert(root_idx, parsed);
+            root_pages_decoded += 1;
+        }
+    }
+
+    // 2. Decode any CPU-resident streaming leaf pages from StreamablePages (FByteBulkData +0x10).
+    if meta.has_resident_streamable_pages() {
+        for page_idx in root_count..(states.len() as u32) {
+            let Some(page_bytes) =
+                read_nanite_streamable_page_bytes(reader, &meta, &states, page_idx)
+            else {
+                continue;
+            };
+            if let Ok(parsed) = parse_nanite_page_headers(
+                page_bytes,
+                meta.position_precision,
+                meta.normal_precision,
+            ) {
+                parsed_pages.insert(page_idx, parsed);
+                streamable_pages_decoded += 1;
+            }
+        }
+    }
+
+    // 3. Opportunistically pick up any CPU-staged leaf pages currently queued in GStreamingManager::PendingPages.
+    if exe_base != 0
+        && meta.is_registered_in_streaming_manager()
+        && (states.len() as u32) > root_count
+    {
+        let staged = read_streaming_manager_staged_pages(reader, exe_base, &meta, &states);
+        for (page_idx, page_bytes) in staged {
+            if parsed_pages.contains_key(&page_idx) {
+                continue;
+            }
+            if let Ok(parsed) = parse_nanite_page_headers(
+                page_bytes,
+                meta.position_precision,
+                meta.normal_precision,
+            ) {
+                parsed_pages.insert(page_idx, parsed);
+                streamable_pages_decoded += 1;
+            }
+        }
+    }
+
+    if parsed_pages.is_empty() {
+        return None;
+    }
+
+    let nodes = read_nanite_hierarchy_nodes(reader, &meta).unwrap_or_default();
+    let root_offsets = read_nanite_hierarchy_root_offsets(reader, &meta).unwrap_or_default();
+    let total_source_clusters: usize = parsed_pages
+        .values()
+        .map(|p| p.packed_clusters.len())
+        .sum();
+
+    let selected_keys = select_multipage_cluster_keys(
+        &parsed_pages,
+        &nodes,
+        &root_offsets,
+        meta.num_root_pages,
+        states.len(),
+        meta.root_page_index,
+        target_lod_error,
+    );
+
+    let mut all_clusters = Vec::with_capacity(selected_keys.len());
+    for (page_idx, cluster_idx) in selected_keys {
+        let Some(page) = parsed_pages.get(&page_idx) else {
+            continue;
+        };
+        let disk = &page.raw_bytes[page.disk_offset..];
+        if let Ok(cluster) = decode_single_cluster(
+            cluster_idx,
+            disk,
+            &page.page_hdr,
+            &page.disk_headers[cluster_idx],
+            &page.packed_clusters[cluster_idx],
+        ) {
+            all_clusters.push(cluster);
+        }
+    }
+    if all_clusters.is_empty() {
+        return None;
+    }
+    let mut mesh = merge_clusters_to_mesh(&all_clusters);
+    mesh.source_cluster_count = total_source_clusters;
+    mesh.selected_cluster_count = all_clusters.len();
+    mesh.root_pages_decoded = root_pages_decoded;
+    mesh.streamable_pages_decoded = streamable_pages_decoded;
+    if mesh.positions.is_empty() || mesh.indices.is_empty() {
+        None
+    } else {
+        Some(mesh)
     }
 }
 
 /// End-to-end live-memory convenience entry point for `ark-renderer-host/src/live/cache_mesh.rs`.
 ///
 /// Inspects `UStaticMesh` -> `RenderData` (`+0xF0`) -> `NaniteResourcesPtr` (`+0x40`).
-/// If the mesh has valid resident Nanite root pages, decodes and merges them at `target_lod_error`.
+/// Decodes resident `RootData` and `StreamablePages` at `target_lod_error`.
 /// Returns `None` cleanly for classic non-Nanite static meshes or if decoding fails closed.
 pub fn decode_static_mesh_nanite(
     reader: &impl MemoryReader,
     static_mesh_ptr: u64,
     target_lod_error: f32,
 ) -> Option<DecodedNaniteMesh> {
-    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)?;
-    if !meta.has_resident_root_data() {
-        return None;
-    }
-    let states = read_nanite_page_streaming_states(reader, &meta)?;
-    let mut all_clusters = Vec::new();
-    for root_idx in 0..meta.num_root_pages {
-        let Some(page_bytes) = read_nanite_root_page_bytes(reader, &meta, &states, root_idx) else {
-            continue;
-        };
-        if let Ok(mut clusters) = decode_nanite_page(
-            &page_bytes,
-            meta.position_precision,
-            meta.normal_precision,
-            target_lod_error,
-        ) {
-            all_clusters.append(&mut clusters);
-        }
-    }
-    if all_clusters.is_empty() {
-        return None;
-    }
-    let mesh = merge_clusters_to_mesh(&all_clusters);
-    if mesh.positions.is_empty() || mesh.indices.is_empty() {
-        None
-    } else {
-        Some(mesh)
-    }
+    decode_static_mesh_nanite_ex(reader, 0, static_mesh_ptr, target_lod_error)
 }
 
 // ===========================================================================
@@ -2943,6 +3775,14 @@ mod tests {
             ("NANITE_ROOT_PAGE_GPU_SIZE_BITS = 15 (32 KiB)", 0x0349_E2C7, &[0x41, 0xC1, 0xE1, 0x0F]),
             ("NANITE_STREAMING_PAGE_GPU_SIZE_BITS = 17 (128 KiB)", 0x0349_DC76, &[0x41, 0xC1, 0xE4, 0x11]),
             ("PageDependencies TArray<u16> (+0x68) in InstallReadyPages", 0x0349_FAB5, &[0x49, 0x8B, 0x47, 0x68]),
+            ("FByteBulkData 5B BulkDataSize (+0x08..+0x0C) in FBulkData::Copy", 0x017E_C06F, &[0x0F, 0xB6, 0x41, 0x0B]),
+            ("FByteBulkData BULKDATA_FLAG_OWNED_PTR (0x40000000) check", 0x017E_C0BD, &[0xF7, 0x41, 0x14, 0x00, 0x00, 0x00, 0x40]),
+            ("FOwnedBulkDataPtr::MappedRegion (+0x10) -> MappedPtr (+0x08)", 0x017E_C0D3, &[0x48, 0x8B, 0x5B, 0x10, 0x48, 0x85, 0xDB, 0x74, 0x04, 0x48, 0x8B, 0x5B, 0x08]),
+            ("GStreamingManager global RVA (0x0DAB3490) -> InstallReadyPages", 0x0349_EF22, &[0x48, 0x8D, 0x0D, 0x67, 0x45, 0x61, 0x0A]),
+            ("FStreamingManager::PendingPages (+0x5B0) in InstallReadyPages", 0x0349_F826, &[0x48, 0x8B, 0x87, 0xB0, 0x05, 0x00, 0x00]),
+            ("FStreamingManager::RegisteredVirtualPages (+0x580) in InstallReadyPages", 0x0349_F8FD, &[0x48, 0x8B, 0x8F, 0x80, 0x05, 0x00, 0x00]),
+            ("FPendingPage::InstallKey.PageIndex (+0x18) in InstallReadyPages", 0x0349_F8DE, &[0x48, 0x63, 0x4E, 0x18]),
+            ("FPendingPage::Memory handle double-deref in InstallReadyPages", 0x0349_F8B8, &[0x48, 0x8B, 0x06, 0x4C, 0x8B, 0x30]),
         ];
 
         for &(label, rva, expected) in anchors {
@@ -3206,5 +4046,346 @@ mod tests {
         assert_eq!(mesh.sections[1].material_index, 3);
         // Page 1 vertex 0 at PosStart.x = 40, prec = 2 -> 40 / 4 = 10.0
         assert!((mesh.positions[3][0] - 10.0).abs() < 1e-5);
+        assert_eq!(mesh.root_pages_decoded, 2);
+        assert_eq!(mesh.streamable_pages_decoded, 0);
+    }
+
+    #[test]
+    fn streamable_pages_leaf_decode_prevents_parent_child_duplication_and_preserves_material_slots() {
+        const BASE: u64 = 0x30_0000;
+        const MESH: u64 = BASE;
+        const RENDER_DATA: u64 = BASE + 0x100;
+        const NANITE_RES: u64 = BASE + 0x200;
+        const PAGE_STATES: u64 = BASE + 0x500;
+        const OWNED_BULK: u64 = BASE + 0x600;
+        const MAPPED_REGION: u64 = BASE + 0x640;
+        const ROOT_DATA: u64 = BASE + 0x800;
+        const STREAM_DATA: u64 = BASE + 0x2000;
+
+        let make_uv = || UvRange {
+            min: [0, 0],
+            gap_start: [999, 999],
+            gap_length: [0, 0],
+            precision: 8,
+            num_bits: [8, 8],
+        };
+
+        // Page 0 (RootData):
+        //   - Cluster 0: coarse ROOT_LEAF parent (NOT FULL_LEAF, lod_error = 2.5, 1 tri, slot 0 bark)
+        //   - Cluster 1: fine ROOT_LEAF | FULL_LEAF detail that stays in root (lod_error = 0.0, 1 tri, slot 0 bark)
+        let root_page = build_synthetic_nanite_page(
+            true,
+            &[
+                SynthClusterSpec {
+                    pos_start: [0, 0, 0],
+                    pos_bits: [8, 8, 8],
+                    pos_precision: 2,
+                    q_positions: vec![[0, 0, 0], [40, 0, 0], [0, 40, 0]],
+                    normals: vec![[0.0, 0.0, 1.0]; 3],
+                    normal_bits: 8,
+                    tangent_angles: None,
+                    tangent_bits: 0,
+                    uv0_range: make_uv(),
+                    q_uv0: vec![[0, 0], [255, 0], [0, 255]],
+                    uv1_range: None,
+                    q_uv1: None,
+                    triangles: vec![[0, 1, 2]],
+                    use_strip: false,
+                    bits_per_index: 4,
+                    lod_error: 2.5,
+                    edge_length: 8.0,
+                    flags: offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF, // parent replaced by streaming leaf!
+                    material_encoding: 0,
+                    material_table_entries: Vec::new(),
+                },
+                SynthClusterSpec {
+                    pos_start: [100, 0, 0],
+                    pos_bits: [8, 8, 8],
+                    pos_precision: 2,
+                    q_positions: vec![[0, 0, 0], [16, 0, 0], [0, 16, 0]],
+                    normals: vec![[0.0, 0.0, 1.0]; 3],
+                    normal_bits: 8,
+                    tangent_angles: None,
+                    tangent_bits: 0,
+                    uv0_range: make_uv(),
+                    q_uv0: vec![[0, 0], [128, 0], [0, 128]],
+                    uv1_range: None,
+                    q_uv1: None,
+                    triangles: vec![[0, 1, 2]],
+                    use_strip: false,
+                    bits_per_index: 4,
+                    lod_error: 0.0,
+                    edge_length: 1.0,
+                    flags: offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF | offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
+                    material_encoding: 0, // bark slot 0
+                    material_table_entries: Vec::new(),
+                },
+            ],
+        );
+
+        // Page 1 (StreamablePages): fine STREAMING_LEAF | FULL_LEAF child replacing Page 0 Cluster 0!
+        // Has 2 material slots: bark trunk (slot 0, 2 tris) + palm leaf fronds (slot 1, 2 tris).
+        let stream_page = build_synthetic_nanite_page(
+            true,
+            &[SynthClusterSpec {
+                pos_start: [0, 0, 0],
+                pos_bits: [8, 8, 8],
+                pos_precision: 2,
+                q_positions: vec![
+                    [0, 0, 0],
+                    [20, 0, 0],
+                    [40, 0, 0],
+                    [0, 20, 0],
+                    [20, 20, 12],
+                    [0, 40, 8],
+                ],
+                normals: vec![[0.0, 0.0, 1.0]; 6],
+                normal_bits: 8,
+                tangent_angles: None,
+                tangent_bits: 0,
+                uv0_range: make_uv(),
+                q_uv0: vec![[0, 0], [128, 0], [255, 0], [0, 128], [128, 128], [0, 255]],
+                uv1_range: None,
+                q_uv1: None,
+                triangles: vec![[0, 1, 3], [1, 4, 3], [1, 2, 4], [3, 4, 5]],
+                use_strip: false,
+                bits_per_index: 4,
+                lod_error: 0.0,
+                edge_length: 1.0,
+                flags: offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF | offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
+                // Fast-path: mat0=0 (len 2, bark), mat1=1 (len 2, fronds)
+                material_encoding: (1u32 << 6) | (2u32 << 18) | (2u32 << 25),
+                material_table_entries: Vec::new(),
+            }],
+        );
+
+        let mut buf = vec![0u8; 0x4000];
+        let write_at = |b: &mut [u8], addr: u64, data: &[u8]| {
+            let off = (addr - BASE) as usize;
+            b[off..off + data.len()].copy_from_slice(data);
+        };
+
+        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write_at(
+            &mut buf,
+            RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
+        write_at(&mut buf, ROOT_DATA, &root_page);
+        write_at(&mut buf, STREAM_DATA, &stream_page);
+
+        // RootData TArray<u8>
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8, &(root_page.len() as u32).to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12, &(root_page.len() as u32).to_le_bytes());
+
+        // StreamablePages (FByteBulkData at +0x10) using FOwnedBulkDataPtr -> MappedRegion -> MappedPtr!
+        write_at(&mut buf, OWNED_BULK + offsets::FOWNED_BULK_DATA_ALLOCATED_PTR, &0u64.to_le_bytes());
+        write_at(&mut buf, OWNED_BULK + offsets::FOWNED_BULK_DATA_MAPPED_REGION, &MAPPED_REGION.to_le_bytes());
+        write_at(&mut buf, MAPPED_REGION + offsets::IMAPPED_FILE_REGION_MAPPED_PTR, &STREAM_DATA.to_le_bytes());
+
+        let bulk_base = NANITE_RES + offsets::FRESOURCES_STREAMABLE_PAGES;
+        write_at(&mut buf, bulk_base + offsets::FBULKDATA_DATA_PTR, &OWNED_BULK.to_le_bytes());
+        let stream_sz_bytes = (stream_page.len() as u64).to_le_bytes();
+        write_at(&mut buf, bulk_base + offsets::FBULKDATA_SIZE_5B, &stream_sz_bytes[..5]);
+        write_at(
+            &mut buf,
+            bulk_base + offsets::FBULKDATA_FLAGS,
+            &offsets::FBULKDATA_FLAG_OWNED_PTR.to_le_bytes(),
+        );
+
+        // PageStreamingStates (2 pages: page 0 = root, page 1 = streamable)
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
+        // State 0
+        write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
+        write_at(&mut buf, PAGE_STATES + 4, &(root_page.len() as u32).to_le_bytes());
+        write_at(&mut buf, PAGE_STATES + 8, &((root_page.len() - 52) as u32).to_le_bytes());
+        // State 1
+        let s1 = PAGE_STATES + offsets::FPAGE_STREAMING_STATE_STRIDE as u64;
+        write_at(&mut buf, s1, &0u32.to_le_bytes());
+        write_at(&mut buf, s1 + 4, &(stream_page.len() as u32).to_le_bytes());
+        write_at(&mut buf, s1 + 8, &((stream_page.len() - 52) as u32).to_le_bytes());
+
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &8i32.to_le_bytes());
+
+        let mem = SliceMemory::new(BASE, &buf);
+        let meta = read_static_mesh_nanite_header(&mem, MESH).unwrap();
+        assert!(meta.has_resident_root_data());
+        assert!(meta.has_resident_streamable_pages());
+        assert_eq!(meta.streamable_pages_data_ptr, STREAM_DATA);
+        assert_eq!(meta.streamable_pages_size, stream_page.len() as u64);
+
+        // Near camera (target_lod_error = 0.0): MUST select ONLY FULL_LEAF clusters:
+        // Page 0 Cluster 1 (1 tri, slot 0) + Page 1 Cluster 0 (2 tris slot 0 + 2 tris slot 1) = 5 tris!
+        // Coarse parent Page 0 Cluster 0 (1 tri) MUST NOT be double-drawn!
+        let near = decode_static_mesh_nanite(&mem, MESH, 0.0).unwrap();
+        assert_eq!(near.root_pages_decoded, 1);
+        assert_eq!(near.streamable_pages_decoded, 1);
+        assert_eq!(near.selected_cluster_count, 2);
+        assert_eq!(near.indices.len() / 3, 5);
+        assert_eq!(near.sections.len(), 2);
+        assert_eq!(near.sections[0].material_index, 0);
+        assert_eq!(near.sections[0].num_triangles, 3); // 1 root leaf + 2 streaming bark tris
+        assert_eq!(near.sections[1].material_index, 1);
+        assert_eq!(near.sections[1].num_triangles, 2); // 2 streaming frond tris
+
+        // Far camera (target_lod_error = 3.0): selects ONLY the coarse parent tier (lod_error = 2.5 -> 1 tri).
+        let far = decode_static_mesh_nanite(&mem, MESH, 3.0).unwrap();
+        assert_eq!(far.selected_cluster_count, 1);
+        assert_eq!(far.indices.len() / 3, 1);
+
+        // Now clear StreamablePages pointer (simulate unstreamed bulk data): MUST fall back cleanly
+        // to RootData pages including Page 0 Cluster 0 (ROOT_LEAF) + Cluster 1 (FULL_LEAF) = 2 tris!
+        write_at(&mut buf, bulk_base + offsets::FBULKDATA_DATA_PTR, &0u64.to_le_bytes());
+        let root_only_mem = SliceMemory::new(BASE, &buf);
+        let root_only = decode_static_mesh_nanite(&root_only_mem, MESH, 0.0).unwrap();
+        assert_eq!(root_only.root_pages_decoded, 1);
+        assert_eq!(root_only.streamable_pages_decoded, 0);
+        assert_eq!(root_only.selected_cluster_count, 2);
+        assert_eq!(root_only.indices.len() / 3, 2);
+    }
+
+    #[test]
+    fn streaming_manager_pending_pages_and_virtual_pages_extract_staged_leaf_page() {
+        const BASE: u64 = 0x1_0000_0000;
+        const EXE_BASE: u64 = BASE;
+        const SM_ADDR: u64 = EXE_BASE + offsets::GSTREAMING_MANAGER_RVA;
+        // Allocate compact SliceMemory around GStreamingManager using a synthetic EXE_BASE offset
+        // where all pointers live inside a single contiguous buffer.
+        const BUF_BASE: u64 = 0x40_0000;
+        let _ = (EXE_BASE, SM_ADDR);
+        // Set exe_base such that exe_base + GSTREAMING_MANAGER_RVA == BUF_BASE + 0x1000!
+        // Use a high virtual base (>= GSTREAMING_MANAGER_RVA + 0x10_0000) so checked_add stays in range.
+        const HIGH_EXE: u64 = 0x0001_0000_0000;
+        const HIGH_SM: u64 = HIGH_EXE + offsets::GSTREAMING_MANAGER_RVA;
+        const MESH: u64 = HIGH_SM + 0x1000;
+        const RENDER_DATA: u64 = HIGH_SM + 0x1200;
+        const NANITE_RES: u64 = HIGH_SM + 0x1400;
+        const PAGE_STATES: u64 = HIGH_SM + 0x1700;
+        const ROOT_DATA: u64 = HIGH_SM + 0x1800;
+        const PENDING_ARR: u64 = HIGH_SM + 0x2400;
+        const MEM_HANDLE: u64 = HIGH_SM + 0x2500;
+        const STAGED_PAGE: u64 = HIGH_SM + 0x2600;
+        const REG_RES: u64 = HIGH_SM + 0x3400;
+        const VPAGES_ARR: u64 = HIGH_SM + 0x3600;
+        let _ = BUF_BASE;
+
+        let make_page = |tris: Vec<[u32; 3]>, flags: u32, lod_err: f32| {
+            build_synthetic_nanite_page(
+                true,
+                &[SynthClusterSpec {
+                    pos_start: [0, 0, 0],
+                    pos_bits: [8, 8, 8],
+                    pos_precision: 2,
+                    q_positions: vec![[0, 0, 0], [16, 0, 0], [16, 16, 0], [0, 16, 0]],
+                    normals: vec![[0.0, 0.0, 1.0]; 4],
+                    normal_bits: 8,
+                    tangent_angles: None,
+                    tangent_bits: 0,
+                    uv0_range: UvRange {
+                        min: [0, 0],
+                        gap_start: [999, 999],
+                        gap_length: [0, 0],
+                        precision: 8,
+                        num_bits: [8, 8],
+                    },
+                    q_uv0: vec![[0, 0], [255, 0], [255, 255], [0, 255]],
+                    uv1_range: None,
+                    q_uv1: None,
+                    triangles: tris,
+                    use_strip: false,
+                    bits_per_index: 4,
+                    lod_error: lod_err,
+                    edge_length: 1.0,
+                    flags,
+                    material_encoding: 0,
+                    material_table_entries: Vec::new(),
+                }],
+            )
+        };
+
+        let root_page = make_page(vec![[0, 1, 2]], offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF, 2.0);
+        let staged_leaf = make_page(
+            vec![[0, 1, 2], [0, 2, 3]],
+            offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF | offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
+            0.0,
+        );
+
+        let mut buf = vec![0u8; 0x4000];
+        let write_at = |b: &mut [u8], addr: u64, data: &[u8]| {
+            let off = (addr - HIGH_SM) as usize;
+            b[off..off + data.len()].copy_from_slice(data);
+        };
+
+        // Wire UStaticMesh -> FStaticMeshRenderData -> Nanite::FResources (StreamablePages = null!)
+        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write_at(&mut buf, RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR, &NANITE_RES.to_le_bytes());
+        write_at(&mut buf, ROOT_DATA, &root_page);
+        write_at(&mut buf, STAGED_PAGE, &staged_leaf);
+
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8, &(root_page.len() as u32).to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12, &(root_page.len() as u32).to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &8i32.to_le_bytes());
+        let res_id = 5u32;
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID, &res_id.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_PAGE_INDEX, &0i32.to_le_bytes());
+
+        // PageStreamingStates[0] = root, [1] = streaming leaf
+        write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
+        write_at(&mut buf, PAGE_STATES + 4, &(root_page.len() as u32).to_le_bytes());
+        write_at(&mut buf, PAGE_STATES + 8, &((root_page.len() - 52) as u32).to_le_bytes());
+        let s1 = PAGE_STATES + offsets::FPAGE_STREAMING_STATE_STRIDE as u64;
+        write_at(&mut buf, s1, &0u32.to_le_bytes());
+        write_at(&mut buf, s1 + 4, &(staged_leaf.len() as u32).to_le_bytes());
+        write_at(&mut buf, s1 + 8, &((staged_leaf.len() - 52) as u32).to_le_bytes());
+
+        // Populate GStreamingManager::PendingPages (+0x5B0) with 1 staged leaf entry for (res_id=5, page=1)
+        write_at(&mut buf, MEM_HANDLE, &STAGED_PAGE.to_le_bytes());
+        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_MEM_HANDLE, &MEM_HANDLE.to_le_bytes());
+        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_GPU_INDEX, &12u32.to_le_bytes());
+        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_RESOURCE_ID, &res_id.to_le_bytes());
+        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_INDEX, &1u32.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES, &PENDING_ARR.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES + 8, &1u32.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES + 12, &1u32.to_le_bytes());
+
+        // Populate GStreamingManager::RegisteredResources (+0x10) & RegisteredVirtualPages (+0x580)
+        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_RESOURCES_DATA, &REG_RES.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_RESOURCES_NUM, &8u32.to_le_bytes());
+        let slot_addr = REG_RES + u64::from(res_id) * offsets::FSM_REGISTERED_RESOURCE_STRIDE as u64;
+        write_at(&mut buf, slot_addr + offsets::FSM_REGISTERED_RESOURCE_PTR, &NANITE_RES.to_le_bytes());
+        write_at(&mut buf, slot_addr + offsets::FSM_REGISTERED_RESOURCE_ID, &res_id.to_le_bytes());
+        write_at(&mut buf, slot_addr + offsets::FSM_REGISTERED_RESOURCE_VPAGE_START, &0u32.to_le_bytes());
+        write_at(&mut buf, slot_addr + offsets::FSM_REGISTERED_RESOURCE_FLAGS, &0u32.to_le_bytes());
+
+        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES, &VPAGES_ARR.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES + 8, &4u32.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES + 12, &4u32.to_le_bytes());
+        write_at(&mut buf, VPAGES_ARR, &0xFFFFu16.to_le_bytes()); // page 0 (root)
+        write_at(&mut buf, VPAGES_ARR + 2, &12u16.to_le_bytes()); // page 1 installed at GPU slot 12!
+
+        let mem = SliceMemory::new(HIGH_SM, &buf);
+        let meta = read_static_mesh_nanite_header(&mem, MESH).unwrap();
+        let states = read_nanite_page_streaming_states(&mem, &meta).unwrap();
+
+        let vpages = read_streaming_manager_resident_virtual_pages(&mem, HIGH_EXE, &meta, &states);
+        assert_eq!(vpages, vec![1]);
+
+        let mesh = decode_static_mesh_nanite_ex(&mem, HIGH_EXE, MESH, 0.0).unwrap();
+        assert_eq!(mesh.root_pages_decoded, 1);
+        assert_eq!(mesh.streamable_pages_decoded, 1);
+        // Must pick ONLY the 2-tri FULL_LEAF from GStreamingManager::PendingPages, NOT the 1-tri root parent!
+        assert_eq!(mesh.selected_cluster_count, 1);
+        assert_eq!(mesh.indices.len() / 3, 2);
     }
 }
