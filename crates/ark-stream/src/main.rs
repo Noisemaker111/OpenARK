@@ -15,7 +15,9 @@ use ark_stream::chunker::{chunk_ranges, compress_chunk, CasStore, ChunkMode, DEF
 use ark_stream::http_serve::{HttpServeConfig, HttpServeHandle};
 use ark_stream::maps::lint_ark_root;
 use ark_stream::origin::{OriginIndex, OriginServerHandle, WireCodec};
+use ark_stream::pack::{pack_origin, PackConfig};
 use ark_stream::server::{AssetServerHandle, NetProfile};
+use ark_stream::texwire_codec::TexWirePackMode;
 use ark_stream::vfs::VirtualPlatformFile;
 use ark_stream::{hex_hash, StageMetric};
 use sha2::{Digest, Sha256};
@@ -597,6 +599,54 @@ fn run_serve(ark_root: &Path, o: ServeOpts) {
     }
 }
 
+fn run_pack_origin(cfg: PackConfig, json_out: bool) {
+    match pack_origin(&cfg) {
+        Ok(r) => {
+            if json_out {
+                println!("{}", serde_json::to_string_pretty(&r).unwrap_or_default());
+            } else {
+                println!(
+                    "=== ark-stream pack-origin COMPLETE ({:.1} ms, {:.1} MB/s) ===",
+                    r.elapsed_ms, r.throughput_mb_s
+                );
+                println!(
+                    "  Root: {} -> Out: {} (fp={})",
+                    r.ark_root, r.out_dir, r.catalog_fingerprint
+                );
+                println!(
+                    "  Files: {} | Blocks: {} total -> {} unique ({:.2}% dedup) | Shards: {}",
+                    r.files, r.total_blocks, r.unique_blocks, r.dedup_saved_pct, r.shards
+                );
+                println!(
+                    "  Raw: {:.2} MiB -> Wire: {:.2} MiB ({:.2}x, codec={}) | Index: {:.2} KiB",
+                    r.raw_bytes as f64 / 1_048_576.0,
+                    r.wire_bytes as f64 / 1_048_576.0,
+                    r.wire_ratio,
+                    r.codec,
+                    r.index_bytes as f64 / 1024.0,
+                );
+                if r.texwire_envelopes > 0 {
+                    println!(
+                        "  TexWire ({}): {} envelopes | {:.2} MiB raw -> {:.2} MiB wire ({:.2}x)",
+                        r.texwire_mode,
+                        r.texwire_envelopes,
+                        r.texwire_raw_bytes as f64 / 1_048_576.0,
+                        r.texwire_wire_bytes as f64 / 1_048_576.0,
+                        r.texwire_raw_bytes as f64 / r.texwire_wire_bytes.max(1) as f64,
+                    );
+                }
+                for st in &r.stages {
+                    println!("  STAGE {}", st.to_jsonl());
+                }
+            }
+        }
+        Err(e) => {
+            eprintln!("ark-stream pack-origin: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn run_bench_http(cfg: BenchConfig, json_out: bool) {
     match bench_http::run(&cfg) {
         Ok(r) => {
@@ -729,6 +779,11 @@ fn main() {
     let mut http = HttpServeConfig::default();
     let mut bench = BenchConfig::default();
     let mut bench_in_process = false;
+    let mut pack_out: Option<PathBuf> = None;
+    let mut pack_texwire = TexWirePackMode::Off;
+    let mut pack_threads: Option<usize> = None;
+    let mut pack_dedup = true;
+    let mut pack_codec = WireCodec::Zstd;
 
     let mut i = 2;
     while i < args.len() {
@@ -752,6 +807,36 @@ fn main() {
             ("--envelope-dir", Some(v)) => {
                 http.envelope_dir = Some(PathBuf::from(v));
                 i += 2;
+                continue;
+            }
+            ("--pack-dir", Some(v)) => {
+                http.pack_dir = Some(PathBuf::from(v));
+                i += 2;
+                continue;
+            }
+            ("--out", Some(v)) => {
+                pack_out = Some(PathBuf::from(v));
+                i += 2;
+                continue;
+            }
+            ("--texwire", Some(v)) => {
+                pack_texwire = TexWirePackMode::from_str_tag(v).unwrap_or(TexWirePackMode::Rdo);
+                i += 2;
+                continue;
+            }
+            ("--threads", Some(v)) => {
+                pack_threads = v.parse().ok();
+                i += 2;
+                continue;
+            }
+            ("--no-dedup", _) => {
+                pack_dedup = false;
+                i += 1;
+                continue;
+            }
+            ("--prepack", _) => {
+                bench.prepack = true;
+                i += 1;
                 continue;
             }
             ("--http-codec", Some(v)) => {
@@ -827,6 +912,7 @@ fn main() {
                     "raw" => WireCodec::Raw,
                     _ => WireCodec::Lz4,
                 };
+                pack_codec = codec;
                 i += 2;
             }
             "--include-sm4" => {
@@ -846,6 +932,25 @@ fn main() {
     }
 
     match cmd {
+        "pack-origin" => {
+            let Some(out_dir) = pack_out else {
+                eprintln!("ark-stream pack-origin: --out <DIR> is required");
+                std::process::exit(2);
+            };
+            let mut pcfg = PackConfig {
+                ark_root,
+                out_dir,
+                codec: pack_codec,
+                texwire_mode: pack_texwire,
+                skip_sm4,
+                dedup_blocks: pack_dedup,
+                ..PackConfig::default()
+            };
+            if let Some(t) = pack_threads {
+                pcfg.threads = t.max(1);
+            }
+            run_pack_origin(pcfg, json_out);
+        }
         "serve" => run_serve(
             &ark_root,
             ServeOpts { bind, http_bind, skip_sm4, server_cache_mb, codec, http },
@@ -862,7 +967,7 @@ fn main() {
         "bench" => run_bench(&ark_root, max_mib, cache_mib),
         _ => {
             eprintln!(
-                "Usage: ark-stream <serve|bench-http|lint|lint-maps|bench|dedup> [--ark-root|--root PATH] [--json]\n  serve: [--bind 127.0.0.1:17780|none] [--http-bind 0.0.0.0:8792] [--server-cache-mb 128] [--max-conns 512] [--idle-timeout-s 30] [--envelope-dir DIR] [--http-codec zstd|lz4] [--static-mirror] [--codec lz4|zstd|raw] [--skip-sm4|--include-sm4]\n  bench-http: [--corpus-mib 512] [--workers 16] [--requests 250] [--bench-cache-mb 256] [--in-process] [--keep] [--json]\n  bench: [--max-mib 160] [--cache-mib 24]   dedup: [--mb-per-group 128]"
+                "Usage: ark-stream <pack-origin|serve|bench-http|lint|lint-maps|bench|dedup> [--ark-root|--root PATH] [--json]\n  pack-origin: --root PATH --out DIR [--codec zstd|lz4|raw] [--texwire off|lossless|rdo] [--threads N] [--no-dedup] [--skip-sm4|--include-sm4]\n  serve: [--bind 127.0.0.1:17780|none] [--http-bind 0.0.0.0:8792] [--pack-dir DIR] [--server-cache-mb 128] [--max-conns 512] [--idle-timeout-s 30] [--envelope-dir DIR] [--http-codec zstd|lz4] [--static-mirror] [--codec lz4|zstd|raw] [--skip-sm4|--include-sm4]\n  bench-http: [--corpus-mib 512] [--workers 16] [--requests 250] [--bench-cache-mb 256] [--prepack] [--in-process] [--keep] [--json]\n  bench: [--max-mib 160] [--cache-mib 24]   dedup: [--mb-per-group 128]"
             );
             std::process::exit(2);
         }

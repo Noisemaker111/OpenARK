@@ -1814,9 +1814,10 @@ fn fetch_http_blocks_v1(
     }
     if resp.is_chunk_envelope {
         let env = ChunkEnvelope::decode(&resp.body)?;
+        let start_bidx = if env.raw_len as u64 == meta.size { 0 } else { first_blk };
         return Ok(vec![WireBlock {
             file_id: meta.file_id,
-            block_idx: first_blk,
+            block_idx: start_bidx,
             raw_len: env.raw_len,
             codec: env.codec,
             texwire: env.texwire.or(resp.texwire_header),
@@ -1915,9 +1916,10 @@ fn fetch_http_block_run(
             && resp.codec_header.is_some())
     {
         let env = ChunkEnvelope::decode(&resp.body)?;
+        let start_bidx = if env.raw_len as u64 == meta.size { 0 } else { first_blk };
         return Ok(vec![WireBlock {
             file_id: meta.file_id,
-            block_idx: first_blk,
+            block_idx: start_bidx,
             raw_len: env.raw_len,
             codec: env.codec,
             texwire: env.texwire.or(resp.texwire_header),
@@ -2137,6 +2139,11 @@ impl OriginClient {
 
         let prefetch_q = Arc::new((Mutex::new((VecDeque::with_capacity(64), false)), Condvar::new()));
         let mut worker_handle = None;
+        let effective_decoder: Option<Arc<dyn TexWireDecoder>> = Some(
+            cfg.texwire_decoder
+                .clone()
+                .unwrap_or_else(|| Arc::new(crate::texwire_codec::BuiltinTexWireDecoder)),
+        );
         if cfg.enable_bg_prefetch {
             let bg_t = if let Some(addr) = bg_kind {
                 OriginRpcConn::connect(addr, cfg.retry_policy, Arc::clone(&shutdown_flag))
@@ -2161,7 +2168,7 @@ impl OriginClient {
             if let Some(bg_transport) = bg_t {
                 let q = Arc::clone(&prefetch_q);
                 let c = Arc::clone(&cache);
-                let dec = cfg.texwire_decoder.clone();
+                let dec = effective_decoder.clone();
                 let http_cnt = Arc::clone(&http_range_requests);
                 let tw_cnt = Arc::clone(&texwire_decoded_blocks);
                 let bg_rc = Arc::clone(&bg_tcp_reconnects);
@@ -2184,7 +2191,7 @@ impl OriginClient {
             catalog_wire_bytes,
             read_ahead_blocks: cfg.read_ahead_blocks,
             transport,
-            texwire_decoder: cfg.texwire_decoder,
+            texwire_decoder: effective_decoder,
             shutdown_flag,
             cache,
             latencies: Mutex::new(LatencyReservoir::new(16_384)),
@@ -2509,11 +2516,13 @@ impl OriginClient {
             if wb.codec.is_texwire() && raw.len() > ORIGIN_BLOCK_SIZE {
                 let mut off = 0usize;
                 let mut bidx = wb.block_idx;
+                let mut first_wire = Some(wb.wire_bytes);
                 while off < raw.len() {
                     let take = ORIGIN_BLOCK_SIZE.min(raw.len() - off);
                     let slice = raw[off..off + take].to_vec();
                     let is_ra = bidx >= end_blk;
-                    decoded.push((wb.file_id, bidx, Arc::new(slice), Vec::new(), wb.codec, is_ra));
+                    let wire_attr = first_wire.take().unwrap_or_default();
+                    decoded.push((wb.file_id, bidx, Arc::new(slice), wire_attr, wb.codec, is_ra));
                     off += take;
                     bidx += 1;
                 }
@@ -2718,7 +2727,21 @@ fn bg_prefetch_loop(
                 if wb.codec.is_texwire() {
                     texwire_decoded_blocks.fetch_add(1, Ordering::Relaxed);
                 }
-                decoded.push((key, Arc::new(raw), wb.wire_bytes, wb.codec));
+                if wb.codec.is_texwire() && raw.len() > ORIGIN_BLOCK_SIZE {
+                    let mut off = 0usize;
+                    let mut bidx = wb.block_idx;
+                    let mut first_wire = Some(wb.wire_bytes);
+                    while off < raw.len() {
+                        let take = ORIGIN_BLOCK_SIZE.min(raw.len() - off);
+                        let slice = raw[off..off + take].to_vec();
+                        let wire_attr = first_wire.take().unwrap_or_default();
+                        decoded.push((block_key(wb.file_id, bidx), Arc::new(slice), wire_attr, wb.codec));
+                        off += take;
+                        bidx += 1;
+                    }
+                } else {
+                    decoded.push((key, Arc::new(raw), wb.wire_bytes, wb.codec));
+                }
             }
         }
         if !decoded.is_empty() {

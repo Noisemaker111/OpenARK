@@ -12,9 +12,11 @@ pub mod http_origin;
 pub mod http_serve;
 pub mod maps;
 pub mod origin;
+pub mod pack;
 pub mod prefetch;
 pub mod protocol;
 pub mod server;
+pub mod texwire_codec;
 pub mod texwire_meta;
 pub mod vfs;
 

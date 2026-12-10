@@ -35,6 +35,7 @@ use crate::origin::{
     block_key, catalog_fingerprint, encode_file_table, OriginIndex, ServerBlockCache, ServerCachedBlock,
     ORIGIN_BLOCK_SIZE,
 };
+use crate::pack::OriginPack;
 use crate::prefetch::{parse_prefetch_query, PrefetchIndex};
 use crate::texwire_meta::{compress_block_with, ChunkEnvelope, TexWireMeta, WireCodec};
 
@@ -181,6 +182,8 @@ pub struct HttpServeConfig {
     pub zstd_whole_max_bytes: u64,
     /// Directory of pre-encoded `ark-texwire` objects: `<dir>/<rel_path>.arkc` overrides `<rel_path>`.
     pub envelope_dir: Option<PathBuf>,
+    /// Pre-compressed origin pack built by `ark-stream pack-origin` (zero-CPU `/v1/blocks` serving).
+    pub pack_dir: Option<PathBuf>,
 }
 
 impl Default for HttpServeConfig {
@@ -194,6 +197,7 @@ impl Default for HttpServeConfig {
             max_blocks_per_request: 64,
             zstd_whole_max_bytes: 8 * 1024 * 1024,
             envelope_dir: None,
+            pack_dir: None,
         }
     }
 }
@@ -230,6 +234,8 @@ pub struct HttpServeStats {
     pub blocks_served: AtomicU64,
     pub block_cache_hits: AtomicU64,
     pub block_cache_misses: AtomicU64,
+    pub pack_hits: AtomicU64,
+    pub pack_bytes: AtomicU64,
     pub blocks_raw_bytes: AtomicU64,
     pub blocks_wire_bytes: AtomicU64,
     pub zstd_responses: AtomicU64,
@@ -283,6 +289,7 @@ struct Shared {
     by_lower: HashMap<String, u32>,
     bucket_of: Vec<u8>,
     envelopes: HashMap<u32, EnvelopeSrc>,
+    pack: Option<Arc<OriginPack>>,
     prefetch: PrefetchIndex,
     catalog_zstd: Vec<u8>,
     catalog_raw_len: usize,
@@ -379,7 +386,15 @@ impl HttpServeHandle {
             by_lower.insert(f.lower_path.clone(), f.file_id);
             bucket_of.push(bucket_of_path(&f.lower_path));
         }
-        let mut env_map = match &cfg.envelope_dir {
+        let pack = match &cfg.pack_dir {
+            Some(d) => Some(Arc::new(OriginPack::open(d, catalog_fp)?)),
+            None => None,
+        };
+        let effective_env_dir = cfg
+            .envelope_dir
+            .clone()
+            .or_else(|| pack.as_ref().and_then(|p| p.envelopes_dir.clone()));
+        let mut env_map = match &effective_env_dir {
             Some(d) => scan_envelope_dir(d, &by_lower)?,
             None => HashMap::new(),
         };
@@ -401,6 +416,7 @@ impl HttpServeHandle {
             by_lower,
             bucket_of,
             envelopes: env_map,
+            pack,
             prefetch,
             catalog_raw_len: table_raw.len(),
             catalog_zstd,
@@ -1063,6 +1079,42 @@ impl Conn<'_> {
         }
         let mut frame = Vec::with_capacity(ORIGIN_BLOCK_SIZE + 64);
         let mut wire_total = 0u64;
+        if let Some(ref pack) = sh.pack {
+            let mut pack_scratch = std::mem::take(&mut self.buf);
+            let spans_res = pack.read_run_into(fid, first, last, &mut pack_scratch);
+            let spans = match spans_res {
+                Ok(s) => s,
+                Err(e) => {
+                    self.buf = pack_scratch;
+                    return Err(e);
+                }
+            };
+            let n_blocks = spans.len() as u64;
+            let mut pack_wire = 0u64;
+            let write_res = (|| -> io::Result<()> {
+                for (e, s, end) in spans {
+                    let wire_slice = &pack_scratch[s..end];
+                    frame.clear();
+                    ChunkEnvelope::encode_parts_into(&mut frame, e.codec, e.raw_len, None, wire_slice);
+                    write!(self.w, "{:x}\r\n", frame.len())?;
+                    self.w.write_all(&frame)?;
+                    self.w.write_all(b"\r\n")?;
+                    wire_total += frame.len() as u64;
+                    pack_wire += wire_slice.len() as u64;
+                    sh.stats.blocks_served.fetch_add(1, Ordering::Relaxed);
+                    sh.stats.blocks_raw_bytes.fetch_add(e.raw_len as u64, Ordering::Relaxed);
+                    sh.stats.blocks_wire_bytes.fetch_add(wire_slice.len() as u64, Ordering::Relaxed);
+                }
+                self.w.write_all(b"0\r\n\r\n")
+            })();
+            self.buf = pack_scratch;
+            write_res?;
+            sh.stats.pack_hits.fetch_add(n_blocks, Ordering::Relaxed);
+            sh.stats.pack_bytes.fetch_add(pack_wire, Ordering::Relaxed);
+            sh.stats.bytes_sent.fetch_add(wire_total, Ordering::Relaxed);
+            sh.stats.add_bucket(bucket, wire_total);
+            return Ok(true);
+        }
         for b in first..=last {
             let blk = self.load_block(fid, b, meta.size)?;
             frame.clear();
@@ -1111,6 +1163,15 @@ fn ratio(raw: u64, wire: u64) -> f64 {
 }
 
 fn health_value(sh: &Shared) -> serde_json::Value {
+    let mut codecs: Vec<&str> = Vec::with_capacity(2);
+    if !sh.envelopes.is_empty() {
+        codecs.push("texwire");
+    }
+    codecs.push(
+        sh.pack
+            .as_ref()
+            .map_or(sh.cfg.block_codec.as_str(), |p| p.default_codec.as_str()),
+    );
     serde_json::json!({
         "ok": !sh.shutdown.load(Ordering::Acquire),
         "server": SERVER_NAME,
@@ -1122,8 +1183,10 @@ fn health_value(sh: &Shared) -> serde_json::Value {
         "catalog_fingerprint": format!("{:016x}", sh.catalog_fp),
         "catalog_wire_bytes": sh.catalog_zstd.len(),
         "blocks": if sh.cfg.advertise_blocks { Some("v1") } else { None },
+        "prepacked": sh.pack.is_some(),
+        "codecs": codecs,
         "block_size": ORIGIN_BLOCK_SIZE,
-        "block_codec": sh.cfg.block_codec.as_str(),
+        "block_codec": sh.pack.as_ref().map_or(sh.cfg.block_codec.as_str(), |p| p.default_codec.as_str()),
         "max_blocks": sh.cfg.max_blocks_per_request,
         "prefetch_plan": true,
         "envelopes": sh.envelopes.len(),
@@ -1182,6 +1245,13 @@ fn metrics_value(sh: &Shared) -> serde_json::Value {
             "bytes": cache_bytes,
             "blocks": cache_blocks,
             "cap_bytes": sh.cfg.block_cache_bytes,
+        },
+        "pack": {
+            "enabled": sh.pack.is_some(),
+            "hits": ld(&s.pack_hits),
+            "wire_bytes": ld(&s.pack_bytes),
+            "total_blocks": sh.pack.as_ref().map_or(0, |p| p.total_blocks),
+            "stored_wire_bytes": sh.pack.as_ref().map_or(0, |p| p.wire_total_bytes),
         },
         "blocks": {
             "served": ld(&s.blocks_served),

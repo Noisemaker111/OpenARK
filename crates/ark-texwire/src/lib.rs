@@ -4,5 +4,6 @@
 pub mod bcn;
 pub mod budget;
 pub mod codecs;
+pub mod envelope;
 pub mod metrics;
 pub mod uasset;

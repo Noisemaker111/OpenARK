@@ -72,6 +72,9 @@ pub const SAMPLER_STOP: &str = "sampler.stop";
 pub const SAMPLER_TXT: &str = "sampler.txt";
 pub const ANALYTICS_PROBE: &str = "analytics-probe";
 pub const WANTED_PAYLOAD_TXT: &str = "wanted-payload.txt";
+pub const STREAM_ORIGIN_KV: &str = "stream-origin.kv";
+pub const STREAM_ORIGIN_JSON: &str = "stream-origin.json";
+pub const GLOBAL_STREAM_ORIGIN_KV: &str = "/srv/ark/client/stream-origin.kv";
 
 pub const RCON_EXEC_READY: &str = "rcon-exec.ready";
 pub const MODHARNESS_READY: &str = "modharness.ready";
