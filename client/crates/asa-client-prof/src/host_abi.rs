@@ -68,3 +68,161 @@ pub struct ClientHostApi {
     pub vucas_open_handle_count: extern "C" fn() -> usize,
     pub vucas_hooked_slots: extern "C" fn() -> usize,
 }
+
+// =============================================================================
+// Dynamic `ark_renderer_host.dll` C-ABI v3 contract & compile-time layout proofs
+// =============================================================================
+
+pub use ark_ue_bridge::host_abi::{
+    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+    CUTOVER_SLATE_MODE_MISSING, HOST_ABI_VERSION as RENDERER_HOST_ABI_VERSION, LiveCutoverAuditPod,
+    LiveSceneLightingPod, LiveWorldSubmission,
+};
+
+/// C-ABI interop descriptor matching `ark_renderer_host::cabi::ArkHostInteropDescC`.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ArkHostInteropDescC {
+    pub magic: u32,
+    pub abi_version: u32,
+    pub d3d_adapter_luid: u64,
+    pub resize_epoch: u64,
+    pub width: u32,
+    pub height: u32,
+    pub backbuffer_count: u32,
+    pub backbuffer_dxgi_format: u32,
+    pub slate_handle: u64,
+    pub slate_dxgi_format: u32,
+    pub slate_blend_mode: u32,
+    pub timeline_fence_handle: u64,
+    pub timeline_initial_value: u64,
+    pub backbuffer_handles: [u64; 4],
+}
+
+// Compile-time ABI-3 byte-layout invariants matching `crates/ark-ue-bridge/src/host_abi.rs`
+// and `crates/ark-renderer-host/src/cabi.rs` (`ArkWorldSubmissionC` / `LiveWorldSubmission`).
+const _: () = {
+    assert!(RENDERER_HOST_ABI_VERSION == 3);
+
+    assert!(core::mem::size_of::<LiveSceneLightingPod>() == 192);
+    assert!(core::mem::align_of::<LiveSceneLightingPod>() == 4);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, present_flags) == 0);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sun_dir) == 8);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sun_intensity) == 20);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sun_color) == 24);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sky_intensity) == 40);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sky_color) == 44);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, sky_lower_hemisphere_color) == 56);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_density) == 104);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_height_falloff) == 108);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_start_distance) == 116);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_color) == 120);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, cloud_bottom_km) == 136);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, cloud_height_km) == 140);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, exposure_ev100) == 152);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, water_level_z) == 168);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, bloom_intensity) == 172);
+
+    assert!(core::mem::size_of::<LiveCutoverAuditPod>() == 160);
+    assert!(core::mem::align_of::<LiveCutoverAuditPod>() == 4);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, abi_version) == 0);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, slate_rt_mode) == 4);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, slate_dxgi_format) == 8);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, redirect_hits) == 12);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, interop_errors) == 16);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, fallback_reason_len) == 20);
+    assert!(core::mem::offset_of!(LiveCutoverAuditPod, fallback_reason_utf8) == 24);
+
+    assert!(core::mem::size_of::<ArkHostInteropDescC>() == 104);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, magic) == 0);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, abi_version) == 4);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, d3d_adapter_luid) == 8);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, slate_handle) == 40);
+    assert!(core::mem::offset_of!(ArkHostInteropDescC, backbuffer_handles) == 72);
+
+    #[cfg(target_pointer_width = "64")]
+    {
+        assert!(core::mem::size_of::<LiveWorldSubmission>() == 648);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, abi_version) == 0);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, world) == 8);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, camera) == 72);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, statics) == 352);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, ism) == 368);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, skeletal) == 384);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, lights) == 400);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, landscapes) == 416);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, exe_base) == 432);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, water_level_z) == 440);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, has_water_level) == 448);
+        assert!(core::mem::offset_of!(LiveWorldSubmission, scene_lighting) == 456);
+    }
+};
+
+/// Returns the non-empty `ARK_PARITY_AUDIT_OUT` path when live parity auditing is enabled.
+#[inline]
+pub fn parity_audit_out_path() -> Option<String> {
+    std::env::var("ARK_PARITY_AUDIT_OUT")
+        .ok()
+        .filter(|s| !s.is_empty())
+}
+
+/// Builds a wire-ready ABI-3 [`LiveCutoverAuditPod`] from live `cutover.rs` telemetry.
+pub fn build_cutover_audit_pod(
+    slate_rt_mode: u32,
+    slate_dxgi_format: u32,
+    redirect_hits: u64,
+    interop_errors: u32,
+    fallback_reason: Option<&str>,
+) -> LiveCutoverAuditPod {
+    let mut pod = LiveCutoverAuditPod {
+        abi_version: RENDERER_HOST_ABI_VERSION,
+        slate_rt_mode,
+        slate_dxgi_format,
+        redirect_hits: redirect_hits.min(u64::from(u32::MAX)) as u32,
+        interop_errors,
+        ..Default::default()
+    };
+    pod.set_fallback_reason(fallback_reason);
+    pod
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renderer_host_abi_v3_layout_and_cutover_audit_pod_roundtrip() {
+        assert_eq!(RENDERER_HOST_ABI_VERSION, 3);
+        assert_eq!(core::mem::size_of::<LiveSceneLightingPod>(), 192);
+        assert_eq!(core::mem::size_of::<LiveCutoverAuditPod>(), 160);
+        assert_eq!(core::mem::size_of::<ArkHostInteropDescC>(), 104);
+
+        let ok_pod = build_cutover_audit_pod(
+            CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+            28, // DXGI_FORMAT_R8G8B8A8_UNORM
+            128,
+            0,
+            None,
+        );
+        assert_eq!(ok_pod.abi_version, 3);
+        assert_eq!(ok_pod.slate_rt_mode, CUTOVER_SLATE_MODE_DEDICATED_RGBA8);
+        assert_eq!(ok_pod.slate_dxgi_format, 28);
+        assert_eq!(ok_pod.redirect_hits, 128);
+        assert_eq!(ok_pod.interop_errors, 0);
+        assert_eq!(ok_pod.fallback_reason(), None);
+
+        let long_reason = "fallback: ".to_string() + &"x".repeat(200);
+        let fb_pod = build_cutover_audit_pod(
+            CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK,
+            24, // DXGI_FORMAT_R10G10B10A2_UNORM
+            0,
+            2,
+            Some(&long_reason),
+        );
+        assert_eq!(fb_pod.slate_rt_mode, CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK);
+        assert_eq!(fb_pod.interop_errors, 2);
+        let stored = fb_pod.fallback_reason().expect("fallback reason stored");
+        assert_eq!(stored.len(), 128);
+        assert!(stored.starts_with("fallback: "));
+    }
+}

@@ -26,8 +26,11 @@ use ark_simd::aligned::has_avx2_fma;
 use ark_simd::frustum::FrustumPlanes6;
 use ark_swapchain_interop::InteropFormat;
 use ark_ue_bridge::host_abi::{
-    CameraSnapshot, HostTelemetry, LiveSceneLightingPod, SCENE_LIGHTING_HAS_SUN,
-    SCENE_LIGHTING_HAS_WATER_LEVEL,
+    CameraSnapshot, HostTelemetry, LiveCutoverAuditPod, LiveSceneLightingPod,
+    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+    CUTOVER_SLATE_MODE_MISSING, SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS,
+    SCENE_LIGHTING_HAS_SKY_ATMOSPHERE, SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN,
+    SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
 };
 use ark_ue_bridge::live_mesh::landscape::{
     generate_landscape_clutter, read_landscape_grass_varieties, read_landscape_tile_mesh,
@@ -46,9 +49,9 @@ use ark_ue_bridge::{
 };
 use ark_vk_renderer::live::clouds::{DEFAULT_CLOUD_BOTTOM_M, DEFAULT_CLOUD_TOP_M};
 use ark_vk_renderer::live::{
-    build_sun_ortho_zup, mat4_inverse, LiveBackend, LiveBoneMatrix, LiveFramePacket, LiveInstance,
-    LiveLandscapeDraw, LiveLight, LiveMeshDraw, LiveSkinnedDraw, LiveSkinnedInstance, LiveVertex,
-    SwapchainInteropConfig,
+    build_sun_ortho_zup, mat4_inverse, LiveBackend, LiveBoneMatrix, LiveFramePacket,
+    LiveFrameParams, LiveInstance, LiveLandscapeDraw, LiveLight, LiveMeshDraw, LiveSkinnedDraw,
+    LiveSkinnedInstance, LiveVertex, ResolvedFrameParams, SwapchainInteropConfig,
 };
 use ark_vk_renderer::math::{mat4_mul, Mat4};
 
@@ -192,21 +195,173 @@ struct LandscapeTileAuditMeta {
     ue_foliage_instances: u32,
 }
 
-/// Active Vulkan shader/pass lighting constants matching `ark-vk-renderer/src/live/passes.rs`
-/// and `clouds.rs` so `parity-audit.json` reports the honest values actually bound on GPU.
-fn default_vulkan_lighting_state() -> LightingState {
-    LightingState {
-        sun_dir: [0.42, -0.32, 0.85],
-        sun_intensity: 4.2,
-        sun_color: [1.0, 0.94, 0.82],
-        sky_intensity: 0.60,
-        fog_density: 0.000_003_2,
-        fog_height_falloff: 0.08,
-        cloud_bottom_km: DEFAULT_CLOUD_BOTTOM_M / 1000.0,
-        cloud_height_km: (DEFAULT_CLOUD_TOP_M - DEFAULT_CLOUD_BOTTOM_M) / 1000.0,
-        exposure_ev100: 1.08_f32.log2(),
-        water_level_z: 0.0,
+/// Normalizes a finite non-zero 3D vector, returning `None` for zero/non-finite inputs.
+#[inline]
+fn normalize_finite_dir(v: [f32; 3]) -> Option<[f32; 3]> {
+    if !v.iter().all(|c| c.is_finite()) {
+        return None;
     }
+    let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if len > 1e-4 && len.is_finite() {
+        Some([v[0] / len, v[1] / len, v[2] / len])
+    } else {
+        None
+    }
+}
+
+#[inline]
+fn valid_positive_rgb(c: [f32; 3]) -> bool {
+    c.iter().all(|v| v.is_finite() && *v >= 0.0) && (c[0] + c[1] + c[2]) > 1e-5
+}
+
+/// Converts a live UE 5.8.3 [`LiveSceneLightingPod`] into [`LiveFrameParams`] consumed by
+/// `LiveBackend::set_frame_params` (and `LiveFrameUniform` / `VolumetricCloudUniforms`).
+///
+/// Unset components (missing `SCENE_LIGHTING_HAS_*` flags) or non-finite values remain `0.0` so
+/// [`LiveFrameParams::resolve`] fills them with calibrated physical `TheIsland_WP` defaults.
+#[must_use]
+pub fn live_frame_params_from_scene_lighting(pod: &LiveSceneLightingPod) -> LiveFrameParams {
+    let mut params = LiveFrameParams::default();
+
+    if pod.has_flag(SCENE_LIGHTING_HAS_SUN) {
+        if pod.sun_intensity.is_finite() && pod.sun_intensity > 0.0 {
+            params.sun_intensity = pod.sun_intensity;
+        }
+        if valid_positive_rgb(pod.sun_color) {
+            params.sun_color_rgb = pod.sun_color;
+        }
+    }
+
+    let atmo_factor = if pod.has_flag(SCENE_LIGHTING_HAS_SKY_ATMOSPHERE)
+        && valid_positive_rgb(pod.sky_luminance_factor)
+    {
+        Some(pod.sky_luminance_factor)
+    } else {
+        None
+    };
+
+    if pod.has_flag(SCENE_LIGHTING_HAS_SKY_LIGHT) {
+        if pod.sky_intensity.is_finite() && pod.sky_intensity > 0.0 {
+            params.sky_intensity = pod.sky_intensity;
+        }
+        if valid_positive_rgb(pod.sky_color) {
+            let f = atmo_factor.unwrap_or([1.0, 1.0, 1.0]);
+            params.sky_zenith_rgb = [
+                pod.sky_color[0] * f[0],
+                pod.sky_color[1] * f[1],
+                pod.sky_color[2] * f[2],
+            ];
+        }
+        if valid_positive_rgb(pod.sky_lower_hemisphere_color) {
+            params.lower_hemisphere_rgb = pod.sky_lower_hemisphere_color;
+        }
+    } else if let Some(f) = atmo_factor {
+        params.sky_zenith_rgb = [
+            LiveFrameParams::DEFAULT_SKY_ZENITH_RGB[0] * f[0],
+            LiveFrameParams::DEFAULT_SKY_ZENITH_RGB[1] * f[1],
+            LiveFrameParams::DEFAULT_SKY_ZENITH_RGB[2] * f[2],
+        ];
+    }
+
+    if pod.has_flag(SCENE_LIGHTING_HAS_HEIGHT_FOG) {
+        if pod.fog_density.is_finite() && pod.fog_density > 0.0 {
+            params.fog_density = pod.fog_density;
+        }
+        if pod.fog_height_falloff.is_finite() && pod.fog_height_falloff > 0.0 {
+            params.fog_height_falloff = pod.fog_height_falloff;
+        }
+        if valid_positive_rgb(pod.fog_color) {
+            params.fog_inscattering_rgb = pod.fog_color;
+            let f = atmo_factor.unwrap_or([1.0, 1.0, 1.0]);
+            params.sky_horizon_rgb = [
+                pod.fog_color[0] * f[0],
+                pod.fog_color[1] * f[1],
+                pod.fog_color[2] * f[2],
+            ];
+        }
+        if pod.fog_start_distance.is_finite() && pod.fog_start_distance > 0.0 {
+            params.fog_start_distance = pod.fog_start_distance;
+        }
+    }
+
+    if !valid_positive_rgb(params.sky_horizon_rgb) {
+        if pod.has_flag(SCENE_LIGHTING_HAS_SKY_LIGHT) && valid_positive_rgb(pod.sky_color) {
+            let f = atmo_factor.unwrap_or([1.0, 1.0, 1.0]);
+            params.sky_horizon_rgb = [
+                (pod.sky_color[0] * 0.6 + LiveFrameParams::DEFAULT_SKY_HORIZON_RGB[0] * 0.4) * f[0],
+                (pod.sky_color[1] * 0.6 + LiveFrameParams::DEFAULT_SKY_HORIZON_RGB[1] * 0.4) * f[1],
+                (pod.sky_color[2] * 0.6 + LiveFrameParams::DEFAULT_SKY_HORIZON_RGB[2] * 0.4) * f[2],
+            ];
+        } else if let Some(f) = atmo_factor {
+            params.sky_horizon_rgb = [
+                LiveFrameParams::DEFAULT_SKY_HORIZON_RGB[0] * f[0],
+                LiveFrameParams::DEFAULT_SKY_HORIZON_RGB[1] * f[1],
+                LiveFrameParams::DEFAULT_SKY_HORIZON_RGB[2] * f[2],
+            ];
+        }
+    }
+
+    if pod.has_flag(SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD) {
+        if pod.cloud_bottom_km.is_finite() && pod.cloud_bottom_km > 0.0 {
+            params.cloud_bottom_km = pod.cloud_bottom_km;
+        }
+        if pod.cloud_height_km.is_finite() && pod.cloud_height_km > 0.0 {
+            params.cloud_height_km = pod.cloud_height_km;
+        }
+    }
+
+    if pod.has_flag(SCENE_LIGHTING_HAS_POST_PROCESS) {
+        if pod.exposure_ev100.is_finite() {
+            params.exposure_ev100 = pod.exposure_ev100;
+        }
+        if pod.bloom_intensity.is_finite() && pod.bloom_intensity > 0.0 {
+            params.bloom_intensity = pod.bloom_intensity;
+        }
+    }
+
+    // AO intensity defaults cleanly via LiveFrameParams::resolve() (1.0).
+    params.ao_intensity = LiveFrameParams::DEFAULT_AO_INTENSITY;
+    params
+}
+
+/// Converts resolved active Vulkan [`ResolvedFrameParams`] + directional sun + water plane Z into
+/// `ark-render-lint`'s [`LightingState`] so `parity-audit.json` reflects the exact uniforms bound on GPU.
+#[must_use]
+fn lighting_state_from_resolved(
+    resolved: &ResolvedFrameParams,
+    sun_dir: [f32; 3],
+    water_level_z: f32,
+) -> LightingState {
+    LightingState {
+        sun_dir: normalize_finite_dir(sun_dir).unwrap_or([0.42, -0.32, 0.85]),
+        sun_intensity: resolved.sun_intensity,
+        sun_color: resolved.sun_color_rgb,
+        sky_intensity: resolved.sky_intensity,
+        fog_density: resolved.fog_density,
+        fog_height_falloff: resolved.fog_height_falloff,
+        cloud_bottom_km: resolved.cloud_bottom_km,
+        cloud_height_km: resolved.cloud_height_km,
+        exposure_ev100: resolved.exposure_ev100,
+        water_level_z: if water_level_z.is_finite() {
+            water_level_z
+        } else {
+            0.0
+        },
+    }
+}
+
+/// Active Vulkan shader/pass lighting constants matching `LiveFrameParams::default()`
+/// so `parity-audit.json` reports the honest values actually bound on GPU.
+fn default_vulkan_lighting_state() -> LightingState {
+    let resolved = LiveFrameParams::default().resolve(
+        LiveFrameParams::DEFAULT_SUN_COLOR_RGB,
+        LiveFrameParams::DEFAULT_SUN_INTENSITY,
+    );
+    let mut state = lighting_state_from_resolved(&resolved, [0.42, -0.32, 0.85], 0.0);
+    // Keep explicit reference to cloud shell constants to guarantee cloud default alignment.
+    state.cloud_bottom_km = DEFAULT_CLOUD_BOTTOM_M / 1000.0;
+    state.cloud_height_km = (DEFAULT_CLOUD_TOP_M - DEFAULT_CLOUD_BOTTOM_M) / 1000.0;
+    state
 }
 
 pub struct LiveState {
@@ -232,8 +387,10 @@ pub struct LiveState {
     pub landscapes: Vec<LandscapeTilePod>,
     pub backend: Option<LiveBackend>,
 
-    // Parity audit live telemetry state (zero hot-path overhead)
+    // Parity audit & active Vulkan lighting state (zero hot-path overhead)
+    active_frame_params: LiveFrameParams,
     last_vulkan_lighting: LightingState,
+    client_cutover_audit: Option<LiveCutoverAuditPod>,
     landscape_audit_meta: HashMap<u64, LandscapeTileAuditMeta>,
     last_clutter_tile_stats: HashMap<u64, (u32, u32)>,
     interop_configured: bool,
@@ -312,7 +469,9 @@ impl LiveState {
             skeletal: Vec::new(),
             landscapes: Vec::new(),
             backend: None,
+            active_frame_params: LiveFrameParams::default(),
             last_vulkan_lighting: default_vulkan_lighting_state(),
+            client_cutover_audit: None,
             landscape_audit_meta: HashMap::new(),
             last_clutter_tile_stats: HashMap::new(),
             interop_configured: false,
@@ -364,6 +523,71 @@ impl LiveState {
             snapshot_saved: false,
             land_diag_count: 0,
         }
+    }
+
+    /// Applies a newly arrived live UE 5.8.3 [`LiveSceneLightingPod`] into `active_frame_params`,
+    /// pushes it immediately to [`LiveBackend::set_frame_params`] when the Vulkan backend is live,
+    /// and synchronizes `last_vulkan_lighting` so `build_parity_audit` reflects the exact GPU state.
+    pub fn apply_scene_lighting(&mut self, pod: LiveSceneLightingPod) {
+        self.scene_lighting = pod;
+        if pod.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL) && pod.water_level_z.is_finite() {
+            self.water_level_z = f64::from(pod.water_level_z);
+            self.has_water_level = true;
+        }
+        let params = live_frame_params_from_scene_lighting(&pod);
+        self.active_frame_params = params;
+        if let Some(backend) = self.backend.as_mut() {
+            backend.set_frame_params(params);
+        }
+
+        let sun_dir = if pod.has_flag(SCENE_LIGHTING_HAS_SUN) {
+            normalize_finite_dir(pod.sun_dir).unwrap_or(self.last_vulkan_lighting.sun_dir)
+        } else {
+            self.last_vulkan_lighting.sun_dir
+        };
+        let fallback_sun_color = if pod.has_flag(SCENE_LIGHTING_HAS_SUN)
+            && valid_positive_rgb(pod.sun_color)
+        {
+            pod.sun_color
+        } else {
+            self.last_vulkan_lighting.sun_color
+        };
+        let fallback_sun_intensity = if pod.has_flag(SCENE_LIGHTING_HAS_SUN)
+            && pod.sun_intensity.is_finite()
+            && pod.sun_intensity > 0.0
+        {
+            pod.sun_intensity
+        } else {
+            self.last_vulkan_lighting.sun_intensity
+        };
+        let water_z = if pod.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
+            && pod.water_level_z.is_finite()
+        {
+            pod.water_level_z
+        } else if self.has_water_level && self.water_level_z.is_finite() {
+            self.water_level_z as f32
+        } else {
+            self.last_vulkan_lighting.water_level_z
+        };
+        let resolved = params.resolve(fallback_sun_color, fallback_sun_intensity);
+        self.last_vulkan_lighting = lighting_state_from_resolved(&resolved, sun_dir, water_z);
+    }
+
+    /// Returns the active [`LiveFrameParams`] pushed to Vulkan (preferring the live backend's
+    /// bound state when initialized).
+    #[inline]
+    #[must_use]
+    pub fn active_frame_params(&self) -> LiveFrameParams {
+        self.backend
+            .as_ref()
+            .map(|b| b.frame_params())
+            .unwrap_or(self.active_frame_params)
+    }
+
+    /// Records real live Slate cutover telemetry pushed from `asa-client-prof/src/cutover.rs`.
+    #[inline]
+    pub fn set_cutover_audit(&mut self, audit: LiveCutoverAuditPod) {
+        self.client_cutover_audit = Some(audit);
     }
 
     pub fn evict_world_caches(&mut self) {
@@ -463,6 +687,7 @@ impl LiveState {
             if std::env::var_os("ASA_RENDERER_DUMP_SCENE").is_some() {
                 backend.enable_snapshot_capture();
             }
+            backend.set_frame_params(self.active_frame_params);
             eprintln!("ark_renderer_host live Vulkan 2D adapter {}", backend.adapter);
             self.backend = Some(backend);
         }
@@ -506,7 +731,11 @@ impl LiveState {
         }
         let ism_input_instances = self.sync_ism_index(&mem, exe_base);
         self.sync_static_index(&mem, exe_base);
-        let init_water_z = if self.has_water_level {
+        let init_water_z = if self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
+            && self.scene_lighting.water_level_z.is_finite()
+        {
+            Some(f64::from(self.scene_lighting.water_level_z))
+        } else if self.has_water_level {
             Some(self.water_level_z)
         } else {
             self.static_index.water_plane_z
@@ -521,13 +750,19 @@ impl LiveState {
         // 2. Extract live Directional Sun + Local Lights BEFORE culling so we can cull behind-camera shadow casters!
         let cull_start = Instant::now();
         let (sun_dir, sun_color, sun_intensity, local_lights) =
-            extract_sun_and_lights(&self.lights, camera.origin);
+            resolve_live_sun_and_lights(&self.scene_lighting, &self.lights, camera.origin);
         let sun_vp = build_sun_ortho_zup(sun_dir, SHADOW_HALF_EXTENT_CM, 22_000.0);
         let sun_frustum = frustum_from_col_major(&sun_vp);
 
         self.bucket_pool.reset_frame();
 
-        let water_plane_z: Option<f64> = if self.has_water_level {
+        let water_plane_z: Option<f64> = if self
+            .scene_lighting
+            .has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
+            && self.scene_lighting.water_level_z.is_finite()
+        {
+            Some(f64::from(self.scene_lighting.water_level_z))
+        } else if self.has_water_level {
             Some(self.water_level_z)
         } else {
             self.static_index.water_plane_z
@@ -801,7 +1036,9 @@ impl LiveState {
         self.telemetry.gpu_enabled = 1;
         self.telemetry.gpu_discrete = 1;
         let mat_hash = self.material_table.table_hash();
+        let active_params = self.active_frame_params;
         let backend = self.backend.as_mut().unwrap();
+        backend.set_frame_params(active_params);
         if mat_hash != self.last_uploaded_material_hash && !self.material_table.is_empty() {
             let mat_bytes = self.material_table.to_gpu_bytes();
             backend.upload_material_table(&mat_bytes, mat_hash);
@@ -968,6 +1205,7 @@ impl LiveState {
             if std::env::var_os("ASA_RENDERER_DUMP_SCENE").is_some() {
                 backend.enable_snapshot_capture();
             }
+            backend.set_frame_params(self.active_frame_params);
             eprintln!(
                 "ark_renderer_host live Vulkan 2E interop adapter {} ({})",
                 backend.adapter,
@@ -1096,7 +1334,11 @@ impl LiveState {
             }
             let ism_count = self.sync_ism_index(&mem, exe_base);
             self.sync_static_index(&mem, exe_base);
-            let init_water_z = if self.has_water_level {
+            let init_water_z = if self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
+                && self.scene_lighting.water_level_z.is_finite()
+            {
+                Some(f64::from(self.scene_lighting.water_level_z))
+            } else if self.has_water_level {
                 Some(self.water_level_z)
             } else {
                 self.static_index.water_plane_z
@@ -1116,13 +1358,19 @@ impl LiveState {
 
         let cull_start = Instant::now();
         let (sun_dir, sun_color, sun_intensity, local_lights) =
-            extract_sun_and_lights(&self.lights, camera.origin);
+            resolve_live_sun_and_lights(&self.scene_lighting, &self.lights, camera.origin);
         let sun_vp = build_sun_ortho_zup(sun_dir, SHADOW_HALF_EXTENT_CM, 22_000.0);
         let sun_frustum = frustum_from_col_major(&sun_vp);
 
         self.bucket_pool.reset_frame();
 
-        let water_plane_z: Option<f64> = if self.has_water_level {
+        let water_plane_z: Option<f64> = if self
+            .scene_lighting
+            .has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
+            && self.scene_lighting.water_level_z.is_finite()
+        {
+            Some(f64::from(self.scene_lighting.water_level_z))
+        } else if self.has_water_level {
             Some(self.water_level_z)
         } else {
             self.static_index.water_plane_z
@@ -1345,7 +1593,9 @@ impl LiveState {
         self.telemetry.gpu_discrete = 1;
         let blend_mode = self.slate_blend_mode;
         let mat_hash = self.material_table.table_hash();
+        let active_params = self.active_frame_params;
         let backend = self.backend.as_mut().unwrap();
+        backend.set_frame_params(active_params);
         if mat_hash != self.last_uploaded_material_hash && !self.material_table.is_empty() {
             let mat_bytes = self.material_table.to_gpu_bytes();
             backend.upload_material_table(&mat_bytes, mat_hash);
@@ -1705,18 +1955,10 @@ impl LiveState {
         sun_intensity: f32,
         water_world_z: f32,
     ) {
-        self.last_vulkan_lighting = LightingState {
-            sun_dir,
-            sun_intensity,
-            sun_color,
-            sky_intensity: 0.60,
-            fog_density: 0.000_003_2,
-            fog_height_falloff: 0.08,
-            cloud_bottom_km: DEFAULT_CLOUD_BOTTOM_M / 1000.0,
-            cloud_height_km: (DEFAULT_CLOUD_TOP_M - DEFAULT_CLOUD_BOTTOM_M) / 1000.0,
-            exposure_ev100: 1.08_f32.log2(),
-            water_level_z: water_world_z,
-        };
+        let active_params = self.active_frame_params();
+        let resolved = active_params.resolve(sun_color, sun_intensity);
+        self.last_vulkan_lighting =
+            lighting_state_from_resolved(&resolved, sun_dir, water_world_z);
         let mut total_skel = 0u32;
         let mut unskinned_skel = 0u32;
         for pod in &self.skeletal {
@@ -2215,10 +2457,40 @@ impl LiveState {
         }
         let vulkan_uniforms = self.last_vulkan_lighting.clone();
 
-        // 6. Slate cutover audit.
-        let (slate_format, slate_rt_mode, slate_draws_redirected, cutover_fallback_reason) =
-            if self.interop_configured {
-                match self.interop_slate_format {
+        // 6. Slate cutover audit (prefer real live `cutover.rs` telemetry when pushed via C-ABI).
+        let (slate_format, slate_rt_mode, slate_draws_redirected, cutover_fallback_reason, total_interop_errors) =
+            if let Some(ca) = self.client_cutover_audit {
+                let fmt_enum = InteropFormat::from_dxgi(ca.slate_dxgi_format)
+                    .or(self.interop_slate_format);
+                let fmt_str = match fmt_enum {
+                    Some(InteropFormat::R8G8B8A8Unorm) => "R8G8B8A8_UNORM".to_string(),
+                    Some(InteropFormat::B8G8R8A8Unorm) => "B8G8R8A8_UNORM".to_string(),
+                    Some(InteropFormat::R10G10B10A2Unorm) => "R10G10B10A2_UNORM".to_string(),
+                    Some(other) => format!("{other:?}"),
+                    None if ca.slate_dxgi_format != 0 => format!("DXGI_{}", ca.slate_dxgi_format),
+                    None => "NONE".to_string(),
+                };
+                let mode = match ca.slate_rt_mode {
+                    CUTOVER_SLATE_MODE_DEDICATED_RGBA8 => SlateRtMode::DedicatedRgba8Redirect,
+                    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK => SlateRtMode::BackbufferCopyFallback,
+                    CUTOVER_SLATE_MODE_MISSING | _ => SlateRtMode::Missing,
+                };
+                let fallback = ca.fallback_reason().map(str::to_string).or_else(|| {
+                    if mode == SlateRtMode::DedicatedRgba8Redirect {
+                        None
+                    } else {
+                        Some(format!("Client cutover reported {mode:?} ({fmt_str})"))
+                    }
+                });
+                (
+                    fmt_str,
+                    mode,
+                    ca.redirect_hits,
+                    fallback,
+                    self.interop_errors.saturating_add(ca.interop_errors),
+                )
+            } else if self.interop_configured {
+                let (f, m, d, r) = match self.interop_slate_format {
                     Some(InteropFormat::R8G8B8A8Unorm) => (
                         "R8G8B8A8_UNORM".to_string(),
                         SlateRtMode::DedicatedRgba8Redirect,
@@ -2249,13 +2521,15 @@ impl LiveState {
                         0,
                         Some("Interop active without Slate format metadata".to_string()),
                     ),
-                }
+                };
+                (f, m, d, r, self.interop_errors)
             } else {
                 (
                     "NONE".to_string(),
                     SlateRtMode::Missing,
                     0,
                     Some("Direct D3D12<->Vulkan swapchain interop not active (2D readback mode)".to_string()),
+                    self.interop_errors,
                 )
             };
 
@@ -2264,7 +2538,7 @@ impl LiveState {
             slate_rt_mode,
             slate_draws_redirected,
             fallback_reason: cutover_fallback_reason,
-            interop_errors: self.interop_errors,
+            interop_errors: total_interop_errors,
         };
 
         // 7. Shader & numeric hygiene invariants.
@@ -2703,6 +2977,30 @@ fn submit_clutter_batches_into_pool<'a>(
             .0
         })
         .sum()
+}
+
+/// Resolves directional sun parameters preferring live UE 5.8.3 [`LiveSceneLightingPod`]
+/// truth (`SCENE_LIGHTING_HAS_SUN`) over legacy clamped `LightPod` heuristics, while still
+/// extracting all local point/spot lights from `lights`.
+fn resolve_live_sun_and_lights(
+    scene_lighting: &LiveSceneLightingPod,
+    lights: &[LightPod],
+    camera_origin: [f64; 3],
+) -> ([f32; 3], [f32; 3], f32, Vec<LiveLight>) {
+    let (mut sun_dir, mut sun_color, mut sun_intensity, local_lights) =
+        extract_sun_and_lights(lights, camera_origin);
+    if scene_lighting.has_flag(SCENE_LIGHTING_HAS_SUN) {
+        if let Some(dir) = normalize_finite_dir(scene_lighting.sun_dir) {
+            sun_dir = dir;
+        }
+        if valid_positive_rgb(scene_lighting.sun_color) {
+            sun_color = scene_lighting.sun_color;
+        }
+        if scene_lighting.sun_intensity.is_finite() && scene_lighting.sun_intensity > 0.0 {
+            sun_intensity = scene_lighting.sun_intensity;
+        }
+    }
+    (sun_dir, sun_color, sun_intensity, local_lights)
 }
 
 fn extract_sun_and_lights(
@@ -3274,5 +3572,157 @@ mod track8_landscape_clutter_tests {
         let on_disk = RenderParityAudit::from_file(&tmp).expect("from_file");
         assert_eq!(on_disk.frame_index, 42);
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn live_scene_lighting_pod_updates_frame_params_and_clears_e006_drift() {
+        use ark_render_lint::rules::lint_audit;
+        use ark_ue_bridge::host_abi::{
+            LiveCutoverAuditPod, CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK,
+            CUTOVER_SLATE_MODE_DEDICATED_RGBA8, HOST_ABI_VERSION,
+        };
+        use ark_ue_bridge::SliceMemory;
+        use ark_vk_renderer::live::build_live_frame_uniform;
+
+        let mut state = LiveState::new(
+            1920,
+            1080,
+            false,
+            HostTelemetry {
+                frame_index: 99,
+                ..Default::default()
+            },
+        );
+        let pod = LiveSceneLightingPod {
+            present_flags: SCENE_LIGHTING_HAS_SUN
+                | SCENE_LIGHTING_HAS_SKY_LIGHT
+                | SCENE_LIGHTING_HAS_SKY_ATMOSPHERE
+                | SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD
+                | SCENE_LIGHTING_HAS_HEIGHT_FOG
+                | SCENE_LIGHTING_HAS_POST_PROCESS
+                | SCENE_LIGHTING_HAS_WATER_LEVEL,
+            sun_dir: [0.412, -0.585, 0.699],
+            sun_intensity: 11.4,
+            sun_color: [1.0, 0.94, 0.84],
+            sky_intensity: 1.35,
+            sky_color: [0.22, 0.52, 0.78],
+            sky_lower_hemisphere_color: [0.42, 0.31, 0.19],
+            sky_luminance_factor: [1.0, 1.0, 1.0],
+            fog_density: 0.018,
+            fog_height_falloff: 0.22,
+            fog_start_distance: 4200.0,
+            fog_color: [0.64, 0.76, 0.84],
+            cloud_bottom_km: 1.6,
+            cloud_height_km: 4.5,
+            exposure_ev100: 0.45,
+            bloom_intensity: 0.18,
+            water_level_z: -14455.2,
+            ..Default::default()
+        };
+
+        state.apply_scene_lighting(pod);
+
+        // 1. Verify LiveFrameParams fields updated accurately from LiveSceneLightingPod.
+        let fp = state.active_frame_params();
+        assert!((fp.sun_intensity - 11.4).abs() < 1e-4);
+        assert_eq!(fp.sun_color_rgb, [1.0, 0.94, 0.84]);
+        assert!((fp.sky_intensity - 1.35).abs() < 1e-4);
+        assert_eq!(fp.sky_zenith_rgb, [0.22, 0.52, 0.78]);
+        assert_eq!(fp.sky_horizon_rgb, [0.64, 0.76, 0.84]);
+        assert_eq!(fp.lower_hemisphere_rgb, [0.42, 0.31, 0.19]);
+        assert!((fp.fog_density - 0.018).abs() < 1e-6);
+        assert!((fp.fog_height_falloff - 0.22).abs() < 1e-5);
+        assert_eq!(fp.fog_inscattering_rgb, [0.64, 0.76, 0.84]);
+        assert!((fp.fog_start_distance - 4200.0).abs() < 1e-3);
+        assert!((fp.cloud_bottom_km - 1.6).abs() < 1e-4);
+        assert!((fp.cloud_height_km - 4.5).abs() < 1e-4);
+        assert!((fp.exposure_ev100 - 0.45).abs() < 1e-4);
+        assert!((fp.bloom_intensity - 0.18).abs() < 1e-4);
+        assert!((fp.ao_intensity - LiveFrameParams::DEFAULT_AO_INTENSITY).abs() < 1e-4);
+        assert!(state.has_water_level);
+        assert!((state.water_level_z - (-14455.2)).abs() < 0.05);
+
+        // 2. Verify LiveFrameUniform resolves identically with zero NaN/Inf.
+        let resolved = fp.resolve(pod.sun_color, pod.sun_intensity);
+        let ident: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let pkt = LiveFramePacket {
+            view_projection: ident,
+            inv_view_projection: ident,
+            camera_world_z: -14000.0,
+            water_level_rel_z: -455.2,
+            water_enabled: true,
+            time_seconds: 12.0,
+            sun_direction: pod.sun_dir,
+            sun_color: pod.sun_color,
+            sun_intensity: pod.sun_intensity,
+            instances: Vec::new(),
+            skinned_instances: Vec::new(),
+            bone_matrices: Vec::new(),
+            lights: Vec::new(),
+            draws: Vec::new(),
+            skinned_draws: Vec::new(),
+            landscape_draws: Vec::new(),
+        };
+        let uniform = build_live_frame_uniform(
+            &pkt, &resolved, pod.sun_dir, ident, ident, 1920, 1080, 3, true,
+        );
+        assert!((uniform.sun_dir_intensity[3] - 11.4).abs() < 1e-4);
+        assert!((uniform.sky_horizon_fog[3] - 0.018).abs() < 1e-6);
+        assert!((uniform.sky_lower_hemi_intensity[3] - 1.35).abs() < 1e-4);
+        assert!((uniform.fog_inscatter_falloff[3] - 0.22).abs() < 1e-5);
+        assert!((uniform.fog_start_cloud_bounds[0] - 4200.0).abs() < 1e-2);
+        assert!((uniform.fog_start_cloud_bounds[1] - 1600.0).abs() < 1e-2);
+        assert!((uniform.fog_start_cloud_bounds[2] - 6100.0).abs() < 1e-2);
+        assert!((uniform.post_params[0] - 0.45).abs() < 1e-4);
+        assert!((uniform.post_params[1] - 0.18).abs() < 1e-4);
+
+        // 3. Push live cutover telemetry (DedicatedRgba8Redirect) and verify 0 E006 & 0 E007 errors!
+        state.set_cutover_audit(LiveCutoverAuditPod {
+            abi_version: HOST_ABI_VERSION,
+            slate_rt_mode: CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+            slate_dxgi_format: ark_swapchain_interop::dxgi_format::R8G8B8A8_UNORM,
+            redirect_hits: 48,
+            interop_errors: 0,
+            ..Default::default()
+        });
+        let empty_mem = SliceMemory::new(0, &[]);
+        let audit = state.build_parity_audit_with_reader(&empty_mem);
+        let lint = lint_audit(&audit);
+        let e006_count = lint.diagnostics.iter().filter(|d| d.code == "E006").count();
+        let w005_count = lint.diagnostics.iter().filter(|d| d.code == "W005").count();
+        let e007_count = lint.diagnostics.iter().filter(|d| d.code == "E007").count();
+        assert_eq!(
+            e006_count, 0,
+            "expected 0 E006 lighting/atmosphere/cloud/fog drift errors, got: {:?}",
+            lint.diagnostics
+        );
+        assert_eq!(w005_count, 0, "expected 0 W005 minor lighting drift warnings");
+        assert_eq!(e007_count, 0, "expected 0 E007 errors with live DedicatedRgba8Redirect");
+        assert_eq!(audit.cutover.slate_draws_redirected, 48);
+
+        // 4. Verify client fallback reason propagates verbatim into E007.
+        let mut fb = LiveCutoverAuditPod {
+            abi_version: HOST_ABI_VERSION,
+            slate_rt_mode: CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK,
+            slate_dxgi_format: ark_swapchain_interop::dxgi_format::R10G10B10A2_UNORM,
+            redirect_hits: 0,
+            interop_errors: 1,
+            ..Default::default()
+        };
+        fb.set_fallback_reason(Some("0 redirect hits across 4 active Slate frames"));
+        state.set_cutover_audit(fb);
+        let audit_fb = state.build_parity_audit_with_reader(&empty_mem);
+        assert_eq!(
+            audit_fb.cutover.fallback_reason.as_deref(),
+            Some("0 redirect hits across 4 active Slate frames")
+        );
+        assert_eq!(audit_fb.cutover.interop_errors, 1);
+        let lint_fb = lint_audit(&audit_fb);
+        assert!(lint_fb.diagnostics.iter().any(|d| d.code == "E007"));
     }
 }

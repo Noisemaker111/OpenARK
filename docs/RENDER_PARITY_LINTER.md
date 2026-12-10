@@ -92,7 +92,7 @@ let audit = build_render_parity_audit(&frame_snapshot, &vk_stats, &cutover_state
 std::fs::write(out_dir.join("render-parity-audit.json"), serde_json::to_string_pretty(&audit)?)?;
 ```
 
-2. **In `tools/prove-renderer.ts` (post-capture parity gate):** run `ark-render-lint check` automatically so any silent fallback fails the proof run with exact offending asset names instead of requiring visual inspection:
+2. **In `client/crates/asa-client-prof/prove-renderer.ts` (post-capture parity gate):** run `ark-render-lint check` automatically so any silent fallback fails the proof run with exact offending asset names instead of requiring visual inspection:
 
 ```ts
 const lintProc = Bun.spawnSync([
