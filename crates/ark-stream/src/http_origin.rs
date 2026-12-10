@@ -10,16 +10,15 @@
 //!   `winhttp.dll` TLS 1.3 for `https://` R2 URLs while keeping `ark-stream` 100% safe pure Rust.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::io::{self, BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
+use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread::{self, JoinHandle};
+use std::thread;
 use std::time::Duration;
 
-use crate::chunker::{zstd_compress_bytes, DEFAULT_ZSTD_LEVEL};
-use crate::origin::{encode_file_table, OriginIndex};
+use crate::http_serve::{HttpServeConfig, HttpServeHandle};
+use crate::origin::OriginIndex;
 use crate::texwire_meta::{ChunkEnvelope, TexWireMeta, WireCodec};
 
 /// Parsed `http://` or `https://` origin base URL.
@@ -333,7 +332,7 @@ impl Http1KeepAliveTransport {
     }
 }
 
-fn read_chunked_body(r: &mut impl BufRead) -> io::Result<Vec<u8>> {
+pub(crate) fn read_chunked_body(r: &mut impl BufRead) -> io::Result<Vec<u8>> {
     let mut out = Vec::new();
     loop {
         let mut sz_line = String::new();
@@ -443,25 +442,19 @@ impl HttpRangeTransport for Http1KeepAliveTransport {
 }
 
 // ===========================================================================
-// Read-only HTTP/1.1 206 Range Origin Server (for LAN mirrors & R2 parity proofs)
+// Static R2-parity HTTP origin (thin wrapper over the production `http_serve` server)
 // ===========================================================================
 
-#[derive(Default)]
-pub struct HttpOriginServerStats {
-    pub requests: AtomicU64,
-    pub range_206_requests: AtomicU64,
-    pub catalog_requests: AtomicU64,
-    pub bytes_sent: AtomicU64,
-}
+pub use crate::http_serve::HttpServeStats as HttpOriginServerStats;
 
-/// Static HTTP/1.1 `206 Partial Content` Range server backed by a read-only `OriginIndex`
-/// plus optional pre-packed `ark-texwire` `ChunkEnvelope` overrides.
+/// Static HTTP/1.1 `206 Partial Content` Range server that behaves like a plain object store
+/// (Cloudflare R2): files, Range, catalog and health only, no `/v1/blocks`. Production origins use
+/// `crate::http_serve::HttpServeHandle` with `HttpServeConfig::default()`.
 pub struct HttpOriginServerHandle {
     pub addr: SocketAddr,
     pub url: String,
     pub stats: Arc<HttpOriginServerStats>,
-    shutdown: Arc<AtomicBool>,
-    join: Option<JoinHandle<()>>,
+    inner: HttpServeHandle,
 }
 
 impl HttpOriginServerHandle {
@@ -469,284 +462,25 @@ impl HttpOriginServerHandle {
         Self::start_with_envelopes(index, bind_addr, HashMap::new())
     }
 
-    /// Starts an HTTP Range server with optional `ChunkEnvelope` responses keyed by lowercase
+    /// Starts a static mirror with optional `ChunkEnvelope` responses keyed by lowercase
     /// `rel_path` (e.g. simulating pre-encoded `ark-texwire` AV1/Hybrid-VL texture objects on R2).
     pub fn start_with_envelopes(
         index: Arc<OriginIndex>,
         bind_addr: &str,
         envelopes: HashMap<String, ChunkEnvelope>,
     ) -> io::Result<Self> {
-        let listener = TcpListener::bind(bind_addr)?;
-        let addr = listener.local_addr()?;
-        listener.set_nonblocking(true)?;
-
-        let table_raw = encode_file_table(&index.files)?;
-        let table_zstd = Arc::new(zstd_compress_bytes(&table_raw, DEFAULT_ZSTD_LEVEL)?);
-
-        let mut by_lower: HashMap<String, usize> = HashMap::with_capacity(index.files.len());
-        for (i, f) in index.files.iter().enumerate() {
-            by_lower.insert(f.lower_path.clone(), i);
-        }
-        let by_lower = Arc::new(by_lower);
-        let envelopes = Arc::new(envelopes);
-        let shutdown = Arc::new(AtomicBool::new(false));
-        let stats = Arc::new(HttpOriginServerStats::default());
-
-        let sh = Arc::clone(&shutdown);
-        let st = Arc::clone(&stats);
-        let idx = Arc::clone(&index);
-        let tbl = Arc::clone(&table_zstd);
-        let map = Arc::clone(&by_lower);
-        let env_map = Arc::clone(&envelopes);
-
-        let join = thread::Builder::new()
-            .name("ark-http-origin-accept".into())
-            .spawn(move || {
-                let mut workers: Vec<JoinHandle<()>> = Vec::new();
-                while !sh.load(Ordering::Acquire) {
-                    match listener.accept() {
-                        Ok((stream, _)) => {
-                            let _ = stream.set_nodelay(true);
-                            let _ = stream.set_nonblocking(false);
-                            let _ = stream.set_read_timeout(Some(Duration::from_millis(50)));
-                            let idx_c = Arc::clone(&idx);
-                            let tbl_c = Arc::clone(&tbl);
-                            let map_c = Arc::clone(&map);
-                            let env_c = Arc::clone(&env_map);
-                            let st_c = Arc::clone(&st);
-                            let sh_c = Arc::clone(&sh);
-                            if let Ok(w) = thread::Builder::new()
-                                .name("ark-http-origin-worker".into())
-                                .spawn(move || {
-                                    let _ = handle_http_client(
-                                        stream, &idx_c, &tbl_c, &map_c, &env_c, &st_c, &sh_c,
-                                    );
-                                })
-                            {
-                                workers.push(w);
-                            }
-                        }
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                            thread::sleep(Duration::from_millis(1));
-                        }
-                        Err(_) => break,
-                    }
-                }
-                for w in workers {
-                    let _ = w.join();
-                }
-            })?;
-
+        let inner = HttpServeHandle::start_with_envelopes(index, bind_addr, HttpServeConfig::static_mirror(), envelopes)?;
         Ok(Self {
-            addr,
-            url: format!("http://{addr}"),
-            stats,
-            shutdown,
-            join: Some(join),
+            addr: inner.addr,
+            url: inner.url.clone(),
+            stats: Arc::clone(&inner.stats),
+            inner,
         })
     }
 
     pub fn stop(&mut self) {
-        self.shutdown.store(true, Ordering::Release);
-        let _ = TcpStream::connect(self.addr);
-        if let Some(j) = self.join.take() {
-            let _ = j.join();
-        }
+        self.inner.stop();
     }
-}
-
-impl Drop for HttpOriginServerHandle {
-    fn drop(&mut self) {
-        self.stop();
-    }
-}
-
-fn percent_decode(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(hex_str) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
-                if let Ok(v) = u8::from_str_radix(hex_str, 16) {
-                    out.push(v);
-                    i += 3;
-                    continue;
-                }
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-fn parse_byte_range(header: &str, total: u64) -> Option<(u64, u64)> {
-    let spec = header.trim().strip_prefix("bytes=")?;
-    let (s_raw, e_raw) = spec.split_once('-')?;
-    let start = s_raw.trim().parse::<u64>().ok()?;
-    if start >= total {
-        return None;
-    }
-    let end = if e_raw.trim().is_empty() {
-        total.saturating_sub(1)
-    } else {
-        e_raw.trim().parse::<u64>().ok()?.min(total.saturating_sub(1))
-    };
-    (start <= end).then_some((start, end))
-}
-
-fn handle_http_client(
-    stream: TcpStream,
-    index: &OriginIndex,
-    table_zstd: &[u8],
-    by_lower: &HashMap<String, usize>,
-    envelopes: &HashMap<String, ChunkEnvelope>,
-    stats: &HttpOriginServerStats,
-    shutdown: &AtomicBool,
-) -> io::Result<()> {
-    let read_s = stream.try_clone()?;
-    let mut reader = BufReader::with_capacity(64 * 1024, read_s);
-    let mut writer = BufWriter::with_capacity(512 * 1024, stream);
-
-    loop {
-        if shutdown.load(Ordering::Acquire) {
-            break;
-        }
-        let mut req_line = String::new();
-        match reader.read_line(&mut req_line) {
-            Ok(0) => break,
-            Ok(_) => {}
-            Err(e)
-                if e.kind() == io::ErrorKind::WouldBlock
-                    || e.kind() == io::ErrorKind::TimedOut =>
-            {
-                continue;
-            }
-            Err(e) => return Err(e),
-        }
-        let mut parts = req_line.split_whitespace();
-        let method = parts.next().unwrap_or("");
-        let target = parts.next().unwrap_or("");
-        if method != "GET" {
-            writer.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?;
-            writer.flush()?;
-            break;
-        }
-
-        let mut range_hdr: Option<String> = None;
-        let mut close_conn = false;
-        loop {
-            let mut hline = String::new();
-            let got = reader.read_line(&mut hline)?;
-            if got == 0 {
-                return Ok(());
-            }
-            let t = hline.trim_end_matches(['\r', '\n']);
-            if t.is_empty() {
-                break;
-            }
-            if let Some((k, v)) = t.split_once(':') {
-                if k.trim().eq_ignore_ascii_case("range") {
-                    range_hdr = Some(v.trim().to_string());
-                } else if k.trim().eq_ignore_ascii_case("connection")
-                    && v.to_ascii_lowercase().contains("close")
-                {
-                    close_conn = true;
-                }
-            }
-        }
-
-        stats.requests.fetch_add(1, Ordering::Relaxed);
-        let decoded_path = percent_decode(target.split('?').next().unwrap_or(target));
-        let rel = decoded_path.trim_start_matches('/');
-        let lower = rel.to_ascii_lowercase();
-
-        if lower == "catalog.bin.zst" {
-            stats.catalog_requests.fetch_add(1, Ordering::Relaxed);
-            write!(
-                writer,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n",
-                table_zstd.len(),
-                if close_conn { "close" } else { "keep-alive" }
-            )?;
-            writer.write_all(table_zstd)?;
-            writer.flush()?;
-            stats.bytes_sent.fetch_add(table_zstd.len() as u64, Ordering::Relaxed);
-        } else if let Some(env) = envelopes.get(&lower) {
-            let body = env.encode();
-            let mut extra_hdrs = format!(
-                "X-Ark-Chunk-Envelope: 1\r\nX-Ark-Codec: {}\r\n",
-                env.codec.as_str()
-            );
-            if let Some(tw) = &env.texwire {
-                extra_hdrs.push_str(&format!("X-Ark-Texwire: {}\r\n", tw.to_header_value()));
-            }
-            write!(
-                writer,
-                "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n{extra_hdrs}Content-Length: {}\r\nConnection: {}\r\n\r\n",
-                body.len(),
-                if close_conn { "close" } else { "keep-alive" }
-            )?;
-            writer.write_all(&body)?;
-            writer.flush()?;
-            stats.bytes_sent.fetch_add(body.len() as u64, Ordering::Relaxed);
-        } else if let Some(&file_idx) = by_lower.get(&lower) {
-            let meta = &index.files[file_idx];
-            let disk_path = index.ark_root.join(&meta.rel_path);
-            let mut f = File::open(&disk_path)?;
-            if let Some(rh) = range_hdr {
-                if let Some((start, end)) = parse_byte_range(&rh, meta.size) {
-                    let len = (end - start + 1) as usize;
-                    let mut buf = vec![0u8; len];
-                    f.seek(SeekFrom::Start(start))?;
-                    f.read_exact(&mut buf)?;
-                    stats.range_206_requests.fetch_add(1, Ordering::Relaxed);
-                    write!(
-                        writer,
-                        "HTTP/1.1 206 Partial Content\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{end}/{}\r\nContent-Length: {len}\r\nConnection: {}\r\n\r\n",
-                        meta.size,
-                        if close_conn { "close" } else { "keep-alive" }
-                    )?;
-                    writer.write_all(&buf)?;
-                    writer.flush()?;
-                    stats.bytes_sent.fetch_add(len as u64, Ordering::Relaxed);
-                } else {
-                    write!(
-                        writer,
-                        "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: {}\r\n\r\n",
-                        meta.size,
-                        if close_conn { "close" } else { "keep-alive" }
-                    )?;
-                    writer.flush()?;
-                }
-            } else {
-                let mut buf = vec![0u8; meta.size as usize];
-                f.read_exact(&mut buf)?;
-                write!(
-                    writer,
-                    "HTTP/1.1 200 OK\r\nAccept-Ranges: bytes\r\nContent-Length: {}\r\nConnection: {}\r\n\r\n",
-                    buf.len(),
-                    if close_conn { "close" } else { "keep-alive" }
-                )?;
-                writer.write_all(&buf)?;
-                writer.flush()?;
-                stats.bytes_sent.fetch_add(buf.len() as u64, Ordering::Relaxed);
-            }
-        } else {
-            write!(
-                writer,
-                "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: {}\r\n\r\n",
-                if close_conn { "close" } else { "keep-alive" }
-            )?;
-            writer.flush()?;
-        }
-
-        if close_conn {
-            break;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

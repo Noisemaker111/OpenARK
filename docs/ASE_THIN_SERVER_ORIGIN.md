@@ -45,7 +45,7 @@ All numbers below come directly from read-only audits of Jon's `338.54 GB` Steam
 ### 3.1 R2 Bucket Layout
 ```text
 r2://ark-ase-origin/
-  catalog.zst                         # 3.95 MiB Zstd file table (138,225 SM5 entries, synced once in ~500 ms)
+  catalog.bin.zst                     # 3.95 MiB Zstd file table (138,225 SM5 entries, synced once in ~500 ms)
   files/<rel-path>                    # Option A1: Direct SM5 files (~289.7 GB raw) or Zstd/ChunkEnvelope objects (~115 GB)
   texwire/<sha256>/mip0..mipN         # Option A2: >40x ark-texwire Per-Role AV1 Hybrid + Mip-0 residual blobs (<15 GB)
 ```
@@ -69,44 +69,87 @@ Live read-only audit of `147.135.6.166` (`dev-box`, Intel Xeon E3-1270 v6 @ 3.80
 - **Disk:** `/dev/md4` has **`227 GiB` free** (`395 GiB` total, `148 GiB` used). Hosting the compressed 6-map cluster asset set (`~65–80 GB` Zstd, or `<15 GB` with `ark-texwire`) leaves **`>140 GiB`** free for world saves, backups, and builds.
 - **Network:** **`22 ms` Detroit RTT** (`4.9×` lower than Contabo EU).
 
-### 4.1 Build & Launch `ark-stream serve` on `147.135.6.166`
+### 4.1 Production HTTP Origin (`ark-stream serve --http-bind`, port `8792`)
+
+One read-only process, HTTP/1.1 only on the bare-metal box (`--bind none` turns the binary TCP RPC off; add `--bind 0.0.0.0:17780` to run both). Code: [`http_serve.rs`](../crates/ark-stream/src/http_serve.rs), [`prefetch.rs`](../crates/ark-stream/src/prefetch.rs), [`bench_http.rs`](../crates/ark-stream/src/bench_http.rs); CLI: [`tools/vps/stream-origin.ts`](../tools/vps/stream-origin.ts).
+
+| Route | What it does |
+| --- | --- |
+| `GET/HEAD /<rel-path>` | Keep-alive, `Accept-Ranges: bytes`, single `Range` (`a-b`, `a-`, `-n`) → `206`, `416` when unsatisfiable, strong `ETag` (`size-mtime`) + `If-None-Match` → `304`, `If-Range`; whole objects ≤ 8 MiB get `Content-Encoding: zstd` when the client sends `Accept-Encoding: zstd`. Bodies stream through a fixed 128 KiB buffer (never a whole-file allocation). |
+| `GET /catalog.bin.zst` | Zstd file table; `ETag` = its SHA-256, which every response also carries as `X-Ark-Catalog-Sha256`. |
+| `GET /v1/blocks/<fp>/<file_id>/<first>-<last>` | Chunked stream of `ChunkEnvelope`s, one per 64 KiB block (≤ 64 per request), compressed once and kept in the bounded block cache (`--server-cache-mb`). `409` if the catalog fingerprint changed. |
+| `GET /v1/prefetch-plan?path=&map=&x=&y=&vx=&vy=&horizon_ms=&max=&budget_mb=` | JSON lookahead plan: the anchor's companions (`.uasset`↔`.ubulk`, exact stem), then XYGrid tiles of the same map ranked by distance to the point predicted `horizon_ms` ahead, each followed by its companions, clipped to the byte budget (`partial: true` = leading blocks only). |
+| `GET /healthz`, `GET /metrics` | JSON: active/peak/rejected connections, request counts by status, bytes served, p50/p95/p99 service latency (fixed-memory histogram), block-cache hits/misses/bytes, Zstd + texwire envelope ratios, per-map requests/bytes for all 13 maps + PrimalEarth/mods/shared/engine. |
+
+Client side (`OriginClient`, used by `ark_payload.dll`): after fetching the catalog it reads `/healthz` once. If the origin says `"blocks":"v1"` with the same catalog fingerprint, block runs come from `/v1/blocks` (Zstd on the wire); otherwise (R2 and any static mirror) it keeps plain `206` Range GETs. Any `/v1/blocks` error falls back to Range for that run. `ark-texwire` objects plug in with `--envelope-dir DIR` (`DIR/<rel_path>.arkc` overrides `<rel_path>`, headers indexed at startup, payloads streamed from disk) and show up under `metrics.texwire`.
+
+Bounded memory: `--max-conns` (default 512, extra connections get `503`), 256 KiB worker stacks, ≤ 8 KiB request lines, ≤ 64 headers, 10 s header deadline, 30 s keep-alive idle timeout, block cache cap.
+
+### 4.2 Measured Loopback Benchmark (bare-metal Xeon, 2026-12-09)
+
+`bun tools/vps.ts stream-origin smoke` → release build, then `ark-stream bench-http` spawns `serve --http-bind 127.0.0.1:0` as a separate process against a 498 MiB deterministic synthetic ARK-shaped corpus (641 files: 68 grid tiles on TheIsland + Ragnarok with `.ubulk` companions, 262 PrimalEarth `.uasset`/`.ubulk` pairs, a 128 MiB SeekFree container, engine assets; pages mixed structured / low-entropy / random). 8 keep-alive clients share the 8 cores with the server, at `nice 5`, so live maps keep priority. Client-side latency, loopback (add your RTT for WAN):
+
+| Phase | Requests | Req/s | MB/s | p50 | p95 | p99 | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Mixed (55% Range 4 KiB–1 MiB, 25% `/v1/blocks`, 15% small GET, 5% prefetch-plan) | 2,000 | 5,267 | 355 | 0.08 ms | 8.81 ms | 21.91 ms | 0 |
+| 1 MiB Range reads (128 MiB container) | 496 | 5,782 | 6,063 | 1.23 ms | 1.95 ms | 3.63 ms | 0 |
+| `/v1/blocks` cold (8-block runs, compress on miss) | 256 | 1,564 | 167 | 0.51 ms | 17.92 ms | 18.99 ms | 0 |
+| `/v1/blocks` warm (same runs, 100% cache hits) | 256 | 41,308 | 4,419 | 0.10 ms | 0.41 ms | 0.76 ms | 0 |
+
+- **Parity:** 212/212 checks: `206` bytes and `Content-Range` vs disk, suffix and open ranges, `416`, `HEAD`, `304` on file and catalog, `If-Range`, Zstd `Content-Encoding` round trip, `/v1/blocks` decode vs disk, `409` stale fingerprint, `404`, `405`, prefetch plan.
+- **Server process:** 116.5 MiB RSS, 116.6 MiB peak (63 MiB of it is the block cache), 3 threads at rest, 0 crashes, 0 `5xx`. Startup on the synthetic tree took 6 ms. Server-side service latency was p50 95 µs, p95 9.2 ms, p99 20.5 ms.
+- **Wire:** `/v1/blocks` Zstd ratio 1.59× on the synthetic corpus. Real SM5 assets measured 2.56× Zstd (§1), so expect more on real data.
+
+**Where the tail comes from (measured, not fixed here):** every p95/p99 above 2 ms is a cold `/v1/blocks` miss, because pure-Rust `ruzstd` compresses at about 18 MB/s per core. On the same binary and corpus, `--http-codec lz4` measured 1.55× ratio, cold 18,459 req/s / 2,028 MB/s, and mixed p95 0.91 ms / p99 1.79 ms (vs 8.81 / 21.91 ms with Zstd), at 70.6 MiB RSS. Zstd stays the default because real ASE data shows a much wider gap (§1: ~1.64× LZ4 vs ~2.75× Zstd) and the block cache pays the cold cost once per block for every friend. The fix that removes both costs is pre-packing Zstd blocks offline and serving them like warm hits. Until then, `--http-codec lz4` is the low-latency choice.
+
+### 4.3 Deploy (`ark-stream-origin.service`, systemd user unit, port `8792`)
+
+`8792` clears the 6 ASE map game/query/RCON ports, ASA `:7877`/`:8790`, `ark-panel` `:8080`, and the TCP RPC `:17780` (`stream-origin plan` checks offline; `status` checks the live listener table).
+
 ```bash
-# Build release Linux binary on bare-metal dev-box (via ssh ark)
-cargo build --release --manifest-path /srv/ark/src/crates/ark-stream/Cargo.toml
-
-# Option B1: Fast binary TCP RPC origin (LZ4 or Zstd on-the-fly, 4 GiB hot block RAM cache, --skip-sm4)
-/srv/ark/bin/ark-stream serve \
-  --ark-root /srv/ark/thin-origin \
-  --bind 0.0.0.0:17780 \
-  --codec zstd \
-  --skip-sm4 \
-  --server-cache-mb 4096
-
-# Expected startup output (~1.0 s scan):
-# READY 0.0.0.0:17780 files=138225 raw_gb=289.71 catalog_kb=4045.0 scan_ms=1050 skip_sm4=true codec=Zstd
+bun tools/vps.ts stream-origin plan            # prints the unit + exact install commands, installs nothing
+bun tools/vps.ts stream-origin status          # read-only: unit state, port owner, /healthz + /metrics, RSS
+bun tools/vps.ts stream-origin smoke [--json]  # release build + loopback parity/load bench above
 ```
 
-### 4.2 Persistent Systemd Service Template (`/etc/systemd/system/ark-stream-origin.service`)
+The unit `plan` prints (`~/.config/systemd/user/ark-stream-origin.service`):
 ```ini
 [Unit]
-Description=ASE Thin-Client Read-Only Asset Origin (ark-stream)
+Description=ASE thin-client read-only asset origin (ark-stream HTTP :8792)
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 Type=simple
-User=ark
-WorkingDirectory=/srv/ark
-ExecStart=/srv/ark/bin/ark-stream serve --ark-root /srv/ark/thin-origin --bind 0.0.0.0:17780 --codec zstd --skip-sm4 --server-cache-mb 4096
+ExecStart=/srv/ark/bin/ark-stream serve --root /srv/ark/thin-origin --bind none --http-bind 0.0.0.0:8792 --server-cache-mb 1024 --max-conns 512 --skip-sm4
 Restart=on-failure
 RestartSec=3
-MemoryMax=6G
-CPUQuota=150%
+Nice=5
+MemoryHigh=1728M
+MemoryMax=2304M
+TasksMax=576
+LimitNOFILE=16384
+NoNewPrivileges=yes
 
 [Install]
-WantedBy=multi-user.target
+WantedBy=default.target
 ```
-*(Open TCP port `17780` on firewall when activating; binary TCP RPC uses persistent connections with automatic exponential-backoff reconnect on the client.)*
+
+Install, when Jon approves (it publishes game assets on a public port):
+```bash
+bun tools/vps.ts build ark-stream --release
+ssh ark 'install -Dm755 /srv/ark/dev-build/target/release/ark-stream /srv/ark/bin/ark-stream && test -d /srv/ark/thin-origin'
+bun tools/vps.ts stream-origin plan --json | bun -e "process.stdout.write(JSON.parse(await Bun.stdin.text()).unit)" | ssh ark 'mkdir -p ~/.config/systemd/user && cat > ~/.config/systemd/user/ark-stream-origin.service'
+ssh ark 'systemctl --user daemon-reload && systemctl --user enable --now ark-stream-origin.service'
+bun tools/vps.ts stream-origin status
+```
+Clients then use `-arkstream=http://<box public IP>:8792`. `/srv/ark/thin-origin` (the read-only asset tree) does not exist yet. Populating it is a separate step.
+
+### 4.4 Binary TCP RPC origin (`:17780`, unchanged)
+```bash
+/srv/ark/bin/ark-stream serve --root /srv/ark/thin-origin --bind 0.0.0.0:17780 --codec zstd --skip-sm4 --server-cache-mb 4096
+# READY tcp=0.0.0.0:17780 http=off files=138225 raw_gb=289.71 scan_ms=1050 skip_sm4=true codec=Zstd
+```
 
 ---
 
