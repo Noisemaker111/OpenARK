@@ -341,11 +341,7 @@ impl LiveBackend {
                 let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                     continue;
                 };
-                let tex_bg = self
-                    .textures
-                    .get(&draw.texture_key)
-                    .map(|t| &t.bind_group)
-                    .unwrap_or(&self.fallback_texture_bg);
+                let tex_bg = self.resolve_texture_bg(draw.texture_key);
                 pass.set_bind_group(1, tex_bg, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -423,11 +419,7 @@ impl LiveBackend {
                 let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                     continue;
                 };
-                let tex_bg = self
-                    .textures
-                    .get(&draw.texture_key)
-                    .map(|t| &t.bind_group)
-                    .unwrap_or(&self.fallback_texture_bg);
+                let tex_bg = self.resolve_texture_bg(draw.texture_key);
                 pass.set_bind_group(1, tex_bg, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -515,11 +507,7 @@ impl LiveBackend {
             let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                 continue;
             };
-            let tex_bg = self
-                .textures
-                .get(&draw.texture_key)
-                .map(|t| &t.bind_group)
-                .unwrap_or(&self.fallback_texture_bg);
+            let tex_bg = self.resolve_texture_bg(draw.texture_key);
             pass.set_bind_group(1, tex_bg, &[]);
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -535,11 +523,7 @@ impl LiveBackend {
             let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                 continue;
             };
-            let tex_bg = self
-                .textures
-                .get(&draw.texture_key)
-                .map(|t| &t.bind_group)
-                .unwrap_or(&self.fallback_texture_bg);
+            let tex_bg = self.resolve_texture_bg(draw.texture_key);
             pass.set_bind_group(1, tex_bg, &[]);
             pass.set_vertex_buffer(0, mesh.vertices.slice(..));
             pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
@@ -559,11 +543,7 @@ impl LiveBackend {
                 let Some(mesh) = self.skinned_meshes.get(&draw.mesh_key) else {
                     continue;
                 };
-                let tex_bg = self
-                    .textures
-                    .get(&draw.texture_key)
-                    .map(|t| &t.bind_group)
-                    .unwrap_or(&self.fallback_texture_bg);
+                let tex_bg = self.resolve_texture_bg(draw.texture_key);
                 pass.set_bind_group(1, tex_bg, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);

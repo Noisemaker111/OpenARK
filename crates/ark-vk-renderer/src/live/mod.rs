@@ -13,6 +13,7 @@ pub mod resources;
 
 use std::{collections::HashMap, ops::Range, path::Path};
 
+pub use ark_material_bridge::UniversalMaterialGpu;
 use ark_swapchain_interop::AdapterLuid;
 use bytemuck::{Pod, Zeroable};
 
@@ -26,9 +27,9 @@ use pipelines::{
 };
 pub use resources::SwapchainInteropConfig;
 use resources::{
-    create_device_and_targets, create_dynamic_buffers, create_fallback_texture_bg,
-    create_water_resources, CachedGpuMesh, CachedGpuTexture, SnapshotRecorder,
-    SwapchainInteropTargets,
+    create_device_and_targets, create_dynamic_buffers, create_fallback_pbr_resources,
+    create_water_resources, CachedGpuMesh, CachedGpuTexture, CachedMaterialBindGroup,
+    FallbackPbrTextures, SnapshotRecorder, SwapchainInteropTargets,
 };
 
 /// Vertex format for persistent cached static, skeletal, and landscape GPU meshes (32 bytes).
@@ -117,11 +118,29 @@ struct LiveFrameUniform {
 pub enum LiveTextureFormat {
     Bgra8Srgb,
     Rgba8Srgb,
+    Rgba8Unorm,
     Bc1Srgb,
     Bc2Srgb,
     Bc3Srgb,
     Bc7Srgb,
     R8Unorm,
+}
+
+/// Per-material GPU texture & `UniversalMaterialGpu` storage-buffer binding descriptor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LiveMaterialBinding {
+    /// Index into the uploaded `UniversalMaterialGpu` storage buffer (`0` = legacy/neutral fallback).
+    pub material_slot: u32,
+    /// Uniform mirror of `UniversalMaterialGpu::flags_and_swizzle[0]` for WGSL uniform branching.
+    pub feature_flags: u32,
+    /// Cached GPU albedo texture key (`0` = fallback 1x1 white).
+    pub albedo_tex_key: u64,
+    /// Cached GPU unpacked tangent-space normal key (`0` = fallback 1x1 flat `[128,128,255,255]`).
+    pub normal_tex_key: u64,
+    /// Cached GPU linear packed ORM/ORD/MRAO/RMO key (`0` = fallback 1x1 default ORM).
+    pub orm_tex_key: u64,
+    /// Cached GPU emissive texture key (`0` = fallback 1x1 black `[0,0,0,255]`).
+    pub emissive_tex_key: u64,
 }
 
 pub struct LiveTextureUpload<'a> {
@@ -217,6 +236,8 @@ pub struct LiveBackend {
     meshes: HashMap<u64, CachedGpuMesh>,
     skinned_meshes: HashMap<u64, CachedGpuMesh>,
     textures: HashMap<u64, CachedGpuTexture>,
+    material_bgs: HashMap<u64, CachedMaterialBindGroup>,
+    fallback_pbr: FallbackPbrTextures,
     fallback_texture_bg: wgpu::BindGroup,
     linear_sampler: wgpu::Sampler,
     clamp_sampler: wgpu::Sampler,
@@ -239,6 +260,9 @@ pub struct LiveBackend {
     bone_bind_group: wgpu::BindGroup,
     lights_buffer: wgpu::Buffer,
     lights_capacity: usize,
+    material_buffer: wgpu::Buffer,
+    material_capacity: usize,
+    material_table_hash: u64,
     frame_bind_group: wgpu::BindGroup,
     shadow_frame_bind_group: wgpu::BindGroup,
 
@@ -322,7 +346,7 @@ impl LiveBackend {
         let (bgls, pipeline_layouts) =
             create_bind_group_and_pipeline_layouts(&dev_targets.device);
         let pipes = build_live_pipelines(&dev_targets.device, &pipeline_layouts, wgsl_source)?;
-        let fallback_texture_bg = create_fallback_texture_bg(
+        let (fallback_pbr, fallback_texture_bg) = create_fallback_pbr_resources(
             &dev_targets.device,
             &dev_targets.queue,
             &bgls.texture_bgl,
@@ -335,6 +359,7 @@ impl LiveBackend {
         );
         let dyn_bufs = create_dynamic_buffers(
             &dev_targets.device,
+            &dev_targets.queue,
             &bgls,
             &dev_targets.hdr_view,
             &dev_targets.clamp_sampler,
@@ -356,6 +381,8 @@ impl LiveBackend {
             meshes: HashMap::new(),
             skinned_meshes: HashMap::new(),
             textures: HashMap::new(),
+            material_bgs: HashMap::new(),
+            fallback_pbr,
             fallback_texture_bg,
             linear_sampler: dev_targets.linear_sampler,
             clamp_sampler: dev_targets.clamp_sampler,
@@ -376,6 +403,9 @@ impl LiveBackend {
             bone_bind_group: dyn_bufs.bone_bind_group,
             lights_buffer: dyn_bufs.lights_buffer,
             lights_capacity: dyn_bufs.lights_capacity,
+            material_buffer: dyn_bufs.material_buffer,
+            material_capacity: dyn_bufs.material_capacity,
+            material_table_hash: 0,
             frame_bind_group: dyn_bufs.frame_bind_group,
             shadow_frame_bind_group: dyn_bufs.shadow_frame_bind_group,
             water_vb: water_res.water_vb,
@@ -1026,5 +1056,469 @@ mod tests {
             handles_before,
             "leaked Win32 NT handle"
         );
+    }
+
+    #[test]
+    fn live_backend_universal_material_normal_orm_emissive_triplanar_and_wind_wpo() {
+        use ark_material_bridge::{
+            translate_material, MaterialFeatureFlags, MaterialTableBuilder, OrmChannelSwizzle,
+            RawUeMaterialSnapshot, TextureCompression, TexturePixelFormat, TextureSlot,
+            UeBlendMode, UeShadingModel,
+        };
+
+        let Ok(mut backend) = LiveBackend::new(128, 128) else {
+            return; // Skip on headless CI without discrete Vulkan adapter.
+        };
+
+        // Large front-facing quad covering center pixel (64, 64), UV in [0,1], Z in [0..400 cm] for WPO.
+        let quad_verts = [
+            LiveVertex {
+                pos: [-120.0, 200.0, -40.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 0.0],
+            },
+            LiveVertex {
+                pos: [120.0, 200.0, -40.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 0.0],
+            },
+            LiveVertex {
+                pos: [120.0, 200.0, 220.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 1.0],
+            },
+            LiveVertex {
+                pos: [-120.0, 200.0, 220.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 1.0],
+            },
+        ];
+        backend.upload_mesh(100, &quad_verts, &[0, 1, 2, 0, 2, 3]);
+
+        // Upload Albedo (mid-gray), Tilted Normal (linear Rgba8Unorm), Linear ORM, and Cyan Emissive.
+        let albedo_px = [160u8, 160, 160, 255].repeat(16);
+        let tilted_normal_px = [245u8, 128, 170, 255].repeat(16); // strongly tilted +X tangent normal
+        let orm_px = [40u8, 235, 255, 255].repeat(16); // R=0.16, G=0.92, B=1.0 (dramatically different under ORM vs RMO!)
+        let emissive_px = [40u8, 200, 255, 255].repeat(16); // glowing Tek cyan
+
+        assert!(backend.upload_texture(
+            200,
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Srgb,
+                bytes: &albedo_px,
+            }
+        ));
+        assert!(backend.upload_texture(
+            201,
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Unorm,
+                bytes: &tilted_normal_px,
+            }
+        ));
+        assert!(backend.upload_texture(
+            202,
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Unorm,
+                bytes: &orm_px,
+            }
+        ));
+        assert!(backend.upload_texture(
+            203,
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Srgb,
+                bytes: &emissive_px,
+            }
+        ));
+
+        // Build MaterialTableBuilder with slot 0 reserved as neutral sentinel.
+        let mut table = MaterialTableBuilder::new();
+        let _sentinel = table.insert(0, UniversalMaterialGpu::default());
+
+        // Material A: Flat neutral normal (no normal map)
+        let snap_flat = RawUeMaterialSnapshot::new("MI_Test_Flat")
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_Rock_D",
+                200,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ));
+        let tr_flat = translate_material(&snap_flat);
+        let slot_flat = table.insert(1, tr_flat.gpu);
+
+        // Material B: Same albedo + strongly tilted tangent-space normal map
+        let snap_normal = RawUeMaterialSnapshot::new("MI_Test_Normal")
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_Rock_D",
+                200,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ))
+            .with_texture(
+                TextureSlot::new(
+                    "Normal",
+                    "T_Rock_N",
+                    201,
+                    TexturePixelFormat::Bc5,
+                    Some(false),
+                    4,
+                    4,
+                )
+                .with_compression(TextureCompression::Normalmap),
+            );
+        let tr_normal = translate_material(&snap_normal);
+        assert!(tr_normal
+            .feature_flags
+            .contains(MaterialFeatureFlags::HAS_NORMAL_TEX));
+        let slot_normal = table.insert(2, tr_normal.gpu);
+
+        // Material C: ORM swizzle (R=AO=0.16, G=Rough=0.92, B=Metal=1.0 -> dark AO metallic)
+        let snap_orm = RawUeMaterialSnapshot::new("MI_Test_Orm")
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_Metal_D",
+                200,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ))
+            .with_texture(
+                TextureSlot::new(
+                    "ORM",
+                    "T_Metal_ORM",
+                    202,
+                    TexturePixelFormat::Rgba8,
+                    Some(false),
+                    4,
+                    4,
+                )
+                .with_compression(TextureCompression::Masks),
+            );
+        let tr_orm = translate_material(&snap_orm);
+        assert_eq!(tr_orm.orm_swizzle, OrmChannelSwizzle::Orm);
+        let slot_orm = table.insert(3, tr_orm.gpu);
+
+        // Material D: RMO swizzle on the EXACT same texture (R=Rough=0.16, G=Metal=0.92, B=AO=1.0 -> bright AO glossy!)
+        let snap_rmo = RawUeMaterialSnapshot::new("MI_Test_Rmo")
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_Metal_D",
+                200,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ))
+            .with_texture(
+                TextureSlot::new(
+                    "RoughMetalAO_Map",
+                    "T_Mod_RMO",
+                    202,
+                    TexturePixelFormat::Rgba8,
+                    Some(false),
+                    4,
+                    4,
+                )
+                .with_compression(TextureCompression::Masks),
+            );
+        let tr_rmo = translate_material(&snap_rmo);
+        assert_eq!(tr_rmo.orm_swizzle, OrmChannelSwizzle::Rmo);
+        let slot_rmo = table.insert(4, tr_rmo.gpu);
+
+        // Material E: Glowing Emissive Obelisk/Tek runes (HDR boost = 4.0)
+        let snap_emissive = RawUeMaterialSnapshot::new("MI_Tek_Obelisk_Glow")
+            .with_scalar("EmissiveIntensity", 4.0)
+            .with_vector("EmissiveColor", [0.4, 0.9, 1.0, 1.0])
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_Tek_D",
+                200,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ))
+            .with_texture(TextureSlot::new(
+                "Emissive",
+                "T_Tek_E",
+                203,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ));
+        let tr_emissive = translate_material(&snap_emissive);
+        assert!(tr_emissive
+            .feature_flags
+            .contains(MaterialFeatureFlags::HAS_EMISSIVE_TEX));
+        let slot_emissive = table.insert(5, tr_emissive.gpu);
+
+        // Material F: Two-sided foliage with backlit SSS + Wind WPO + Triplanar cliff rock
+        let snap_foliage = RawUeMaterialSnapshot::new("MI_Island_PalmFrond_01")
+            .with_blend_mode(UeBlendMode::Masked)
+            .with_shading_model(UeShadingModel::TwoSidedFoliage)
+            .with_two_sided(true)
+            .with_scalar("WindStrength", 0.30)
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_Palm_D",
+                200,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ));
+        let tr_foliage = translate_material(&snap_foliage);
+        assert!(tr_foliage
+            .feature_flags
+            .contains(MaterialFeatureFlags::WIND_WPO));
+        assert!(tr_foliage
+            .feature_flags
+            .contains(MaterialFeatureFlags::TWO_SIDED_FOLIAGE));
+        let slot_foliage = table.insert(6, tr_foliage.gpu);
+
+        let snap_triplanar = RawUeMaterialSnapshot::new("MI_WorldAligned_Cliff")
+            .with_scalar("WorldScale_CM", 250.0)
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_Cliff_D",
+                200,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ))
+            .with_texture(
+                TextureSlot::new(
+                    "Normal",
+                    "T_Cliff_N",
+                    201,
+                    TexturePixelFormat::Bc5,
+                    Some(false),
+                    4,
+                    4,
+                )
+                .with_compression(TextureCompression::Normalmap),
+            );
+        let tr_triplanar = translate_material(&snap_triplanar);
+        assert!(tr_triplanar
+            .feature_flags
+            .contains(MaterialFeatureFlags::TRIPLANAR_WORLD_ALIGNED));
+        let slot_triplanar = table.insert(7, tr_triplanar.gpu);
+
+        let table_bytes = table.to_gpu_bytes();
+        let table_hash = table.table_hash();
+        backend.upload_material_table(&table_bytes, table_hash);
+        // Repeating with identical hash is a zero-upload steady-state no-op.
+        backend.upload_material_table(&table_bytes, table_hash);
+
+        const K_FLAT: u64 = 1001;
+        const K_NORMAL: u64 = 1002;
+        const K_ORM: u64 = 1003;
+        const K_RMO: u64 = 1004;
+        const K_EMISSIVE: u64 = 1005;
+        const K_FOLIAGE: u64 = 1006;
+        const K_TRIPLANAR: u64 = 1007;
+
+        backend.register_material_binding(
+            K_FLAT,
+            LiveMaterialBinding {
+                material_slot: slot_flat.0,
+                feature_flags: tr_flat.feature_flags.bits(),
+                albedo_tex_key: 200,
+                normal_tex_key: 0,
+                orm_tex_key: 0,
+                emissive_tex_key: 0,
+            },
+        );
+        backend.register_material_binding(
+            K_NORMAL,
+            LiveMaterialBinding {
+                material_slot: slot_normal.0,
+                feature_flags: tr_normal.feature_flags.bits(),
+                albedo_tex_key: 200,
+                normal_tex_key: 201,
+                orm_tex_key: 0,
+                emissive_tex_key: 0,
+            },
+        );
+        backend.register_material_binding(
+            K_ORM,
+            LiveMaterialBinding {
+                material_slot: slot_orm.0,
+                feature_flags: tr_orm.feature_flags.bits(),
+                albedo_tex_key: 200,
+                normal_tex_key: 0,
+                orm_tex_key: 202,
+                emissive_tex_key: 0,
+            },
+        );
+        backend.register_material_binding(
+            K_RMO,
+            LiveMaterialBinding {
+                material_slot: slot_rmo.0,
+                feature_flags: tr_rmo.feature_flags.bits(),
+                albedo_tex_key: 200,
+                normal_tex_key: 0,
+                orm_tex_key: 202,
+                emissive_tex_key: 0,
+            },
+        );
+        backend.register_material_binding(
+            K_EMISSIVE,
+            LiveMaterialBinding {
+                material_slot: slot_emissive.0,
+                feature_flags: tr_emissive.feature_flags.bits(),
+                albedo_tex_key: 200,
+                normal_tex_key: 0,
+                orm_tex_key: 0,
+                emissive_tex_key: 203,
+            },
+        );
+        backend.register_material_binding(
+            K_FOLIAGE,
+            LiveMaterialBinding {
+                material_slot: slot_foliage.0,
+                feature_flags: tr_foliage.feature_flags.bits(),
+                albedo_tex_key: 200,
+                normal_tex_key: 0,
+                orm_tex_key: 0,
+                emissive_tex_key: 0,
+            },
+        );
+        backend.register_material_binding(
+            K_TRIPLANAR,
+            LiveMaterialBinding {
+                material_slot: slot_triplanar.0,
+                feature_flags: tr_triplanar.feature_flags.bits(),
+                albedo_tex_key: 200,
+                normal_tex_key: 201,
+                orm_tex_key: 0,
+                emissive_tex_key: 0,
+            },
+        );
+        assert!(backend.has_material_binding(K_NORMAL));
+        assert_eq!(backend.cached_material_binding_count(), 7);
+
+        let vp: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let inv_vp = mat4_inverse(&vp).unwrap();
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let render_mat = |backend: &mut LiveBackend,
+                          mat_key: u64,
+                          sun_dir: [f32; 3],
+                          sun_intensity: f32,
+                          time_seconds: f32| {
+            let pkt = LiveFramePacket {
+                view_projection: vp,
+                inv_view_projection: inv_vp,
+                camera_world_z: 150.0,
+                water_level_rel_z: -500.0,
+                water_enabled: false,
+                time_seconds,
+                sun_direction: sun_dir,
+                sun_color: [1.0, 0.96, 0.90],
+                sun_intensity,
+                instances: vec![LiveInstance {
+                    rows: ident,
+                    tint: [1.0, 1.0, 1.0, 0.33],
+                    material_params: [0.8, 0.0, 0.0, 0.0],
+                }],
+                skinned_instances: Vec::new(),
+                bone_matrices: Vec::new(),
+                lights: Vec::new(),
+                draws: vec![LiveMeshDraw {
+                    mesh_key: 100,
+                    texture_key: mat_key,
+                    indices: 0..6,
+                    instances: 0..1,
+                    alpha_masked: false,
+                    two_sided: true,
+                    cast_shadow: false,
+                    near_shadow: false,
+                    shadow_only: false,
+                }],
+                skinned_draws: Vec::new(),
+                landscape_draws: Vec::new(),
+            };
+            backend.render(&pkt).expect("render bridged material").rgba
+        };
+
+        let center_px = |rgba: &[u8]| -> [u8; 3] {
+            let idx = (64 * 128 + 64) * 4;
+            [rgba[idx], rgba[idx + 1], rgba[idx + 2]]
+        };
+
+        // 1. Tangent-space normal map with grazing +X sun visibly shifts lighting vs flat normal!
+        let flat_rgba = render_mat(&mut backend, K_FLAT, [0.85, -0.30, 0.42], 3.8, 0.0);
+        let normal_rgba = render_mat(&mut backend, K_NORMAL, [0.85, -0.30, 0.42], 3.8, 0.0);
+        let flat_c = center_px(&flat_rgba);
+        let norm_c = center_px(&normal_rgba);
+        let norm_diff: i32 = (0..3)
+            .map(|c| (i32::from(norm_c[c]) - i32::from(flat_c[c])).abs())
+            .sum();
+        assert!(
+            norm_diff >= 20,
+            "tilted normal map must perturb GPU lighting (flat={flat_c:?}, normal={norm_c:?})"
+        );
+
+        // 2. ORM vs RMO swizzle on identical packed texture produces distinct AO/roughness/metallic!
+        let orm_rgba = render_mat(&mut backend, K_ORM, [0.0, -0.92, 0.38], 3.8, 0.0);
+        let rmo_rgba = render_mat(&mut backend, K_RMO, [0.0, -0.92, 0.38], 3.8, 0.0);
+        let orm_c = center_px(&orm_rgba);
+        let rmo_c = center_px(&rmo_rgba);
+        assert_ne!(
+            orm_c, rmo_c,
+            "ORM vs RMO swizzle must unpack distinct PBR channels on GPU (orm={orm_c:?}, rmo={rmo_c:?})"
+        );
+
+        // 3. Emissive HDR boost glows bright cyan even with sun_intensity = 0!
+        let dark_flat = render_mat(&mut backend, K_FLAT, [0.0, -0.9, 0.4], 0.0, 0.0);
+        let glow_emissive = render_mat(&mut backend, K_EMISSIVE, [0.0, -0.9, 0.4], 0.0, 0.0);
+        let dark_c = center_px(&dark_flat);
+        let glow_c = center_px(&glow_emissive);
+        assert!(
+            glow_c[2] > dark_c[2].saturating_add(80) && glow_c[2] >= 180,
+            "emissive HDR glow must brighten blue/cyan channel in darkness (dark={dark_c:?}, glow={glow_c:?})"
+        );
+
+        // 4. Two-sided foliage Wind WPO displaces silhouette over time, and Triplanar renders cleanly!
+        let fol_t0 = render_mat(&mut backend, K_FOLIAGE, [0.4, -0.3, 0.85], 3.5, 0.0);
+        let fol_t1 = render_mat(&mut backend, K_FOLIAGE, [0.4, -0.3, 0.85], 3.5, 1.4);
+        assert_ne!(
+            fol_t0, fol_t1,
+            "WIND_WPO must animate foliage vertices across frame time"
+        );
+        let tri_rgba = render_mat(&mut backend, K_TRIPLANAR, [0.4, -0.3, 0.85], 3.5, 0.0);
+        let tri_c = center_px(&tri_rgba);
+        assert!(
+            tri_c[0] > 20 || tri_c[1] > 20 || tri_c[2] > 20,
+            "triplanar rock must render lit surface: {tri_c:?}"
+        );
+
+        backend.clear_caches();
+        assert_eq!(backend.cached_material_binding_count(), 0);
     }
 }

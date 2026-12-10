@@ -21,8 +21,8 @@ use crate::snapshot::{SavedMesh, SavedSkinnedMesh, SavedTexture};
 use super::pipelines::{build_post_composite_pipeline, LiveBindGroupLayouts};
 use super::{
     build_water_grid, LiveBackend, LiveBoneMatrix, LiveFramePacket, LiveFrameUniform,
-    LiveInstance, LiveLight, LiveSkinnedInstance, LiveSkinnedVertex, LiveTextureFormat,
-    LiveTextureUpload, LiveVertex,
+    LiveInstance, LiveLight, LiveMaterialBinding, LiveSkinnedInstance, LiveSkinnedVertex,
+    LiveTextureFormat, LiveTextureUpload, LiveVertex, UniversalMaterialGpu,
 };
 
 /// Configuration handed from `asa-client-prof` / `ark-renderer-host` to import a D3D12
@@ -99,8 +99,27 @@ pub(super) struct CachedGpuMesh {
 
 pub(super) struct CachedGpuTexture {
     pub(super) _texture: wgpu::Texture,
-    pub(super) _view: wgpu::TextureView,
+    pub(super) view: wgpu::TextureView,
     pub(super) bind_group: wgpu::BindGroup,
+}
+
+pub(super) struct CachedMaterialBindGroup {
+    pub(super) _draw_mat_buf: wgpu::Buffer,
+    pub(super) bind_group: wgpu::BindGroup,
+}
+
+/// Persistent 1x1 neutral fallback PBR textures & default uniform buffer used whenever a
+/// material omits Albedo, Normal, ORM, or Emissive channels (zero per-frame uploads).
+pub(super) struct FallbackPbrTextures {
+    pub(super) _white_tex: wgpu::Texture,
+    pub(super) white_view: wgpu::TextureView,
+    pub(super) _flat_normal_tex: wgpu::Texture,
+    pub(super) flat_normal_view: wgpu::TextureView,
+    pub(super) _default_orm_tex: wgpu::Texture,
+    pub(super) default_orm_view: wgpu::TextureView,
+    pub(super) _black_emissive_tex: wgpu::Texture,
+    pub(super) black_emissive_view: wgpu::TextureView,
+    pub(super) default_draw_mat_buf: wgpu::Buffer,
 }
 
 #[derive(Default)]
@@ -154,6 +173,8 @@ pub(super) struct DynamicFrameBuffers {
     pub(super) bone_bind_group: wgpu::BindGroup,
     pub(super) lights_buffer: wgpu::Buffer,
     pub(super) lights_capacity: usize,
+    pub(super) material_buffer: wgpu::Buffer,
+    pub(super) material_capacity: usize,
     pub(super) frame_bind_group: wgpu::BindGroup,
     pub(super) shadow_frame_bind_group: wgpu::BindGroup,
     pub(super) post_bg: wgpu::BindGroup,
@@ -411,44 +432,88 @@ pub(super) fn create_device_and_targets(
     })
 }
 
-pub(super) fn create_fallback_texture_bg(
+fn create_1x1_texture(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    texture_bgl: &wgpu::BindGroupLayout,
-    linear_sampler: &wgpu::Sampler,
-) -> wgpu::BindGroup {
-    // Persistent 1x1 white fallback texture for untextured materials
-    let white_tex = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("fallback white"),
-        size: wgpu::Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
+    label: &str,
+    format: wgpu::TextureFormat,
+    rgba: [u8; 4],
+) -> (wgpu::Texture, wgpu::TextureView) {
+    let size = wgpu::Extent3d {
+        width: 1,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size,
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba8UnormSrgb,
+        format,
         usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
     queue.write_texture(
-        white_tex.as_image_copy(),
-        &[255u8, 255, 255, 255],
+        tex.as_image_copy(),
+        &rgba,
         wgpu::TexelCopyBufferLayout {
             offset: 0,
             bytes_per_row: Some(4),
             rows_per_image: Some(1),
         },
-        wgpu::Extent3d {
-            width: 1,
-            height: 1,
-            depth_or_array_layers: 1,
-        },
+        size,
     );
-    let white_view = white_tex.create_view(&Default::default());
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
-        label: Some("fallback white bg"),
+    let view = tex.create_view(&Default::default());
+    (tex, view)
+}
+
+pub(super) fn create_fallback_pbr_resources(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture_bgl: &wgpu::BindGroupLayout,
+    linear_sampler: &wgpu::Sampler,
+) -> (FallbackPbrTextures, wgpu::BindGroup) {
+    // Persistent 1x1 neutral fallback PBR textures:
+    // - White albedo (1,1,1,1)
+    // - Flat tangent-space normal (128,128,255,255 -> [0,0,1])
+    // - Default linear ORM (255,209,0,255 -> AO=1.0, Roughness=0.82, Metallic=0.0)
+    // - Black emissive (0,0,0,255)
+    let (white_tex, white_view) = create_1x1_texture(
+        device,
+        queue,
+        "fallback white albedo",
+        wgpu::TextureFormat::Rgba8UnormSrgb,
+        [255, 255, 255, 255],
+    );
+    let (flat_normal_tex, flat_normal_view) = create_1x1_texture(
+        device,
+        queue,
+        "fallback flat normal",
+        wgpu::TextureFormat::Rgba8Unorm,
+        [128, 128, 255, 255],
+    );
+    let (default_orm_tex, default_orm_view) = create_1x1_texture(
+        device,
+        queue,
+        "fallback default orm",
+        wgpu::TextureFormat::Rgba8Unorm,
+        [255, 209, 0, 255],
+    );
+    let (black_emissive_tex, black_emissive_view) = create_1x1_texture(
+        device,
+        queue,
+        "fallback black emissive",
+        wgpu::TextureFormat::Rgba8Unorm,
+        [0, 0, 0, 255],
+    );
+    let default_draw_mat_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("fallback draw material ref"),
+        contents: bytemuck::cast_slice(&[0u32; 4]),
+        usage: wgpu::BufferUsages::UNIFORM,
+    });
+    let fallback_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("fallback pbr texture bg"),
         layout: texture_bgl,
         entries: &[
             wgpu::BindGroupEntry {
@@ -459,8 +524,36 @@ pub(super) fn create_fallback_texture_bg(
                 binding: 1,
                 resource: wgpu::BindingResource::Sampler(linear_sampler),
             },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(&flat_normal_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(&default_orm_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::TextureView(&black_emissive_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: default_draw_mat_buf.as_entire_binding(),
+            },
         ],
-    })
+    });
+    let fb = FallbackPbrTextures {
+        _white_tex: white_tex,
+        white_view,
+        _flat_normal_tex: flat_normal_tex,
+        flat_normal_view,
+        _default_orm_tex: default_orm_tex,
+        default_orm_view,
+        _black_emissive_tex: black_emissive_tex,
+        black_emissive_view,
+        default_draw_mat_buf,
+    };
+    (fb, fallback_bg)
 }
 
 pub(super) fn create_water_resources(
@@ -498,6 +591,7 @@ pub(super) fn create_water_resources(
 
 pub(super) fn create_dynamic_buffers(
     device: &wgpu::Device,
+    queue: &wgpu::Queue,
     bgls: &LiveBindGroupLayouts,
     hdr_view: &wgpu::TextureView,
     clamp_sampler: &wgpu::Sampler,
@@ -505,11 +599,12 @@ pub(super) fn create_dynamic_buffers(
     shadow_near_view: &wgpu::TextureView,
     shadow_sampler: &wgpu::Sampler,
 ) -> DynamicFrameBuffers {
-    // Pre-allocate persistent dynamic buffers (16k static instances, 256 skinned, 4096 bones, 64 lights)
+    // Pre-allocate persistent dynamic buffers (16k static instances, 256 skinned, 4096 bones, 64 lights, 256 materials)
     let instance_capacity = 16_384;
     let skinned_instance_capacity = 256;
     let bone_capacity = 4_096;
     let lights_capacity = 64;
+    let material_capacity = 256;
     let frame_uniform = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("live frame uniform"),
         size: std::mem::size_of::<LiveFrameUniform>() as u64,
@@ -541,6 +636,13 @@ pub(super) fn create_dynamic_buffers(
         usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
+    let material_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("live universal materials"),
+        size: (material_capacity * UniversalMaterialGpu::SIZE_BYTES) as u64,
+        usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    queue.write_buffer(&material_buffer, 0, &UniversalMaterialGpu::default().to_le_bytes());
     let frame_bind_group = make_frame_bg(
         device,
         &bgls.frame_bgl,
@@ -549,6 +651,7 @@ pub(super) fn create_dynamic_buffers(
         shadow_view,
         shadow_near_view,
         shadow_sampler,
+        &material_buffer,
     );
     let shadow_frame_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("live shadow frame bg"),
@@ -588,12 +691,15 @@ pub(super) fn create_dynamic_buffers(
         bone_bind_group,
         lights_buffer,
         lights_capacity,
+        material_buffer,
+        material_capacity,
         frame_bind_group,
         shadow_frame_bind_group,
         post_bg,
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn make_frame_bg(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -602,6 +708,7 @@ pub(super) fn make_frame_bg(
     shadow_view: &wgpu::TextureView,
     shadow_near_view: &wgpu::TextureView,
     shadow_sampler: &wgpu::Sampler,
+    material_buffer: &wgpu::Buffer,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("live frame bg"),
@@ -626,6 +733,10 @@ pub(super) fn make_frame_bg(
             wgpu::BindGroupEntry {
                 binding: 4,
                 resource: wgpu::BindingResource::TextureView(shadow_near_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 5,
+                resource: material_buffer.as_entire_binding(),
             },
         ],
     })
@@ -733,10 +844,152 @@ impl LiveBackend {
                 &self.shadow_view,
                 &self.shadow_near_view,
                 &self.shadow_sampler,
+                &self.material_buffer,
             );
         }
         self.queue
             .write_buffer(&self.lights_buffer, 0, bytemuck::cast_slice(lights_slice));
+    }
+
+    /// Uploads a serialized `UniversalMaterialGpu` storage buffer (`144 B` per slot) when
+    /// `table_hash` changes (zero GPU upload in steady state).
+    pub fn upload_material_table(&mut self, gpu_bytes: &[u8], table_hash: u64) {
+        if table_hash != 0 && table_hash == self.material_table_hash {
+            return;
+        }
+        let default_bytes = UniversalMaterialGpu::default().to_le_bytes();
+        let bytes = if gpu_bytes.len() < UniversalMaterialGpu::SIZE_BYTES
+            || !gpu_bytes.len().is_multiple_of(UniversalMaterialGpu::SIZE_BYTES)
+        {
+            &default_bytes[..]
+        } else {
+            gpu_bytes
+        };
+        let needed_slots = (bytes.len() / UniversalMaterialGpu::SIZE_BYTES).max(1);
+        if needed_slots > self.material_capacity {
+            self.material_capacity = needed_slots.next_power_of_two();
+            self.material_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("live universal materials"),
+                size: (self.material_capacity * UniversalMaterialGpu::SIZE_BYTES) as u64,
+                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            self.frame_bind_group = make_frame_bg(
+                &self.device,
+                &self.frame_bgl,
+                &self.frame_uniform,
+                &self.lights_buffer,
+                &self.shadow_view,
+                &self.shadow_near_view,
+                &self.shadow_sampler,
+                &self.material_buffer,
+            );
+        }
+        self.queue.write_buffer(&self.material_buffer, 0, bytes);
+        self.material_table_hash = table_hash;
+    }
+
+    /// Uploads a slice of `UniversalMaterialGpu` descriptors when `table_hash` changes.
+    pub fn upload_materials(&mut self, descriptors: &[UniversalMaterialGpu], table_hash: u64) {
+        if table_hash != 0 && table_hash == self.material_table_hash {
+            return;
+        }
+        let mut bytes = Vec::with_capacity(descriptors.len() * UniversalMaterialGpu::SIZE_BYTES);
+        for d in descriptors {
+            bytes.extend_from_slice(&d.to_le_bytes());
+        }
+        self.upload_material_table(&bytes, table_hash);
+    }
+
+    /// Registers a persistent per-material bind group combining Albedo + Normal + ORM + Emissive
+    /// texture views (automatically falling back to neutral 1x1 textures when a channel is absent)
+    /// and a uniform `draw_material` descriptor (`[material_slot, feature_flags, 0, 0]`).
+    pub fn register_material_binding(&mut self, key: u64, binding: LiveMaterialBinding) {
+        let albedo_view = self
+            .textures
+            .get(&binding.albedo_tex_key)
+            .map(|t| &t.view)
+            .unwrap_or(&self.fallback_pbr.white_view);
+        let normal_view = self
+            .textures
+            .get(&binding.normal_tex_key)
+            .map(|t| &t.view)
+            .unwrap_or(&self.fallback_pbr.flat_normal_view);
+        let orm_view = self
+            .textures
+            .get(&binding.orm_tex_key)
+            .map(|t| &t.view)
+            .unwrap_or(&self.fallback_pbr.default_orm_view);
+        let emissive_view = self
+            .textures
+            .get(&binding.emissive_tex_key)
+            .map(|t| &t.view)
+            .unwrap_or(&self.fallback_pbr.black_emissive_view);
+
+        let draw_mat_words = [binding.material_slot, binding.feature_flags, 0u32, 0u32];
+        let draw_mat_buf = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("live draw material ref"),
+                contents: bytemuck::cast_slice(&draw_mat_words),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cached UE pbr material bg"),
+            layout: &self.texture_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(albedo_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.linear_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(orm_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(emissive_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: draw_mat_buf.as_entire_binding(),
+                },
+            ],
+        });
+        self.material_bgs.insert(
+            key,
+            CachedMaterialBindGroup {
+                _draw_mat_buf: draw_mat_buf,
+                bind_group,
+            },
+        );
+    }
+
+    pub fn has_material_binding(&self, key: u64) -> bool {
+        self.material_bgs.contains_key(&key)
+    }
+
+    pub fn cached_material_binding_count(&self) -> usize {
+        self.material_bgs.len()
+    }
+
+    #[inline]
+    pub(super) fn resolve_texture_bg(&self, key: u64) -> &wgpu::BindGroup {
+        if let Some(mbg) = self.material_bgs.get(&key) {
+            return &mbg.bind_group;
+        }
+        self.textures
+            .get(&key)
+            .map(|t| &t.bind_group)
+            .unwrap_or(&self.fallback_texture_bg)
     }
 
     /// Evict all cached GPU meshes and textures on world teardown.
@@ -745,6 +998,13 @@ impl LiveBackend {
         self.meshes.clear();
         self.skinned_meshes.clear();
         self.textures.clear();
+        self.material_bgs.clear();
+        self.material_table_hash = 0;
+        self.queue.write_buffer(
+            &self.material_buffer,
+            0,
+            &UniversalMaterialGpu::default().to_le_bytes(),
+        );
         if let Some(rec) = self.recorder.as_mut() {
             rec.meshes.clear();
             rec.skinned_meshes.clear();
@@ -871,6 +1131,11 @@ impl LiveBackend {
                 upload.width * 4,
                 upload.height,
             ),
+            LiveTextureFormat::Rgba8Unorm => (
+                wgpu::TextureFormat::Rgba8Unorm,
+                upload.width * 4,
+                upload.height,
+            ),
             LiveTextureFormat::R8Unorm => (
                 wgpu::TextureFormat::R8Unorm,
                 upload.width,
@@ -959,6 +1224,24 @@ impl LiveBackend {
                     binding: 1,
                     resource: wgpu::BindingResource::Sampler(&self.linear_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.fallback_pbr.flat_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&self.fallback_pbr.default_orm_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(
+                        &self.fallback_pbr.black_emissive_view,
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: self.fallback_pbr.default_draw_mat_buf.as_entire_binding(),
+                },
             ],
         });
         if let Some(rec) = self.recorder.as_mut() {
@@ -977,7 +1260,7 @@ impl LiveBackend {
             key,
             CachedGpuTexture {
                 _texture: texture,
-                _view: view,
+                view,
                 bind_group,
             },
         );
