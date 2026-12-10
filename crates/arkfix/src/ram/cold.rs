@@ -67,6 +67,55 @@ const GC_CYCLE_MARGIN_S: u64 = 10;
 /// `UWorld::TimeSinceLastPendingKillPurge` (`UWorld::Tick` adds DeltaSeconds at `0x270083a`, zeroes it after GC).
 pub(crate) const WORLD_SINCE_PURGE: usize = 0xa90;
 
+/// The scheduled GC path in `UWorld::Tick`, after its eligibility check and before it loads the
+/// delta, selects the idle or busy interval, and compares the timer. A join handled by this
+/// frame's network dispatch can make GC due here before the next GameMode observation.
+const GC_GATE_SITE: usize = 0x2700832;
+const GC_GATE_BYTES: [u8; 8] = [0xf3, 0x0f, 0x10, 0x85, 0x50, 0xff, 0xff, 0xff];
+const GC_GATE_RESUME: usize = GC_GATE_SITE + GC_GATE_BYTES.len();
+static GC_GATE_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+// r12 is UWorld (saved from rdi at 0x26fedd2). The replaced movss follows a System V call and
+// its branch, so the stack is call-aligned and caller-saved registers are dead. Replay the delta
+// load after the observer; the native branch still decides whether to collect.
+std::arch::global_asm!(
+    ".global arkfix_gc_gate_stub",
+    ".hidden arkfix_gc_gate_stub",
+    "arkfix_gc_gate_stub:",
+    "mov rdi, r12",
+    "call {observe}@PLT",
+    "movss xmm0, dword ptr [rbp - 0xb0]",
+    "jmp qword ptr [rip + 3f]",
+    ".p2align 3",
+    "3:",
+    ".quad {resume}",
+    observe = sym observe_gc_gate,
+    resume = const GC_GATE_RESUME,
+);
+
+unsafe extern "C" {
+    fn arkfix_gc_gate_stub();
+}
+
+pub(super) fn install_gc_gate() -> Result<(), String> {
+    unsafe { crate::hotswap::attach_hook_replace(GC_GATE_SITE, &GC_GATE_BYTES, arkfix_gc_gate_stub as *const () as usize) }?;
+    GC_GATE_ACTIVE.store(true, Ordering::Release);
+    Ok(())
+}
+
+extern "C" fn observe_gc_gate(world: usize) {
+    if crate::active(crate::BIT_RAM_OPT) {
+        note_engine_gc_state(world);
+    }
+}
+
+pub(super) fn observe_gc_without_gate() {
+    // Continue learning and reclaiming if the host's binary check refuses the gate.
+    if !GC_GATE_ACTIVE.load(Ordering::Acquire) {
+        note_engine_gc_state(ark_server_abi::world::game_world());
+    }
+}
+
 static ENGINE_CLIENTS: AtomicU64 = AtomicU64::new(0);
 static ENGINE_GC_INTERVAL_BITS: AtomicU64 = AtomicU64::new(0);
 /// Engine GC passes seen by `note_engine_gc_state` (purge timer went backwards between samples).
@@ -78,8 +127,8 @@ pub(crate) fn gc_pass_seen(prev_since_purge: f32, now_since_purge: f32) -> bool 
     prev_since_purge.is_finite() && now_since_purge.is_finite() && now_since_purge + 1e-4 < prev_since_purge
 }
 
-/// Game thread (`ram::on_tick`): publishes connected clients, the engine GC interval and GC passes.
-pub fn note_engine_gc_state(world: usize) {
+/// Publishes connected clients, the engine GC interval and completed GC passes on the game thread.
+fn note_engine_gc_state(world: usize) {
     if world < 0x10000 {
         return;
     }
@@ -270,6 +319,20 @@ pub fn join_gc_defer(since_purge: f32, gc_interval_s: f32, busy_pages: u64) -> O
 pub fn subtract_sorted_pages(a: &[usize], b: &[usize]) -> Vec<usize> {
     let mut cur = 0;
     a.iter().copied().filter(|&p| !is_page_in_sorted(b, &mut cur, p)).collect()
+}
+
+/// An empty reclaim can evict GC pages that the busy learning pass left resident (for example,
+/// pages made dirty by that pass's GC). Add the pages this reclaim actually moved to swap, so a
+/// later join can restore the prior working set. Already-swapped holes inside the advice ranges
+/// are outside that working set.
+fn remember_idle_evictions(
+    busy: &[usize],
+    swapped_before: &[usize],
+    swapped_after: &[usize],
+    advised: &[(usize, usize)],
+) -> Vec<usize> {
+    let new_swaps = subtract_sorted_pages(&pages_in_ranges(swapped_after, advised), swapped_before);
+    merge_sorted_pages(busy, &new_swaps)
 }
 
 /// Learned sets shared by the worker, the join prefault and the hot-swap hand-off.
@@ -1172,12 +1235,28 @@ fn worker_loop() {
             let base = merge_sorted_pages(&merge_sorted_pages(&s.hot_ws, &swapped_at_clear), &s.idle);
             if clients_now > 0 { merge_sorted_pages(&base, &s.busy) } else { base }
         };
-        drop(swapped_at_clear);
         let st = reclaim_cold_pages_internal(batch_limit, true, is_boot, &skip_pages);
         drop(skip_pages);
         if STOP_REQUESTED.load(Ordering::Acquire) {
             return;
         }
+        if !is_boot && clients_now == 0 && st.paged_out_bytes > 0 && BUSY_PAGES.load(Ordering::Relaxed) > 0 {
+            let after = snapshot_swapped_anon_pages();
+            let ranges = LAST_PAGED_RANGES.lock().unwrap_or_else(|e| e.into_inner());
+            let mut s = sets();
+            let before = s.busy.len();
+            let busy = remember_idle_evictions(&s.busy, &swapped_at_clear, &after, &ranges);
+            let added = busy.len() - before;
+            if added > 0 {
+                set_busy(&mut s, busy);
+                eprintln!(
+                    "arkfix: ram/cold recorded {:.1} MB evicted while empty for the next join (busy {:.1} MB)",
+                    (added * PAGE_SIZE) as f64 / 1_048_576.0,
+                    ColdSets::mb(&s.busy)
+                );
+            }
+        }
+        drop(swapped_at_clear);
         let rss_after = read_self_rss_bytes().unwrap_or(0);
         if job.reason == ReclaimReason::SaveWorld {
             SAVE_RECLAIM_RUNS.fetch_add(1, Ordering::Relaxed);
@@ -1487,6 +1566,32 @@ mod tests {
         // The lowered timer must not read as a GC pass on the next tick (tracked via LAST_SINCE_PURGE).
         let t = join_gc_defer(900.0, 120.0, 1).unwrap();
         assert!(!gc_pass_seen(t, t + 0.008));
+    }
+
+    #[test]
+    fn overdue_join_changes_the_timer_before_the_native_comparison() {
+        let interval = 120.0;
+        let due = 149.0;
+        let delta = 1.0 / 120.0;
+        let learned = 86_016; // 336 MiB, the isolated TheIsland hand-off.
+        // With the old order, the engine had already collected by the time the join saw zero.
+        assert!(due + delta > interval);
+        assert_eq!(join_gc_defer(0.0, interval, learned), None);
+        let timer_at_gc_gate = join_gc_defer(due, interval, learned).unwrap();
+        assert!(timer_at_gc_gate + delta < interval);
+        assert!(!gc_pass_seen(timer_at_gc_gate, timer_at_gc_gate + delta));
+        assert!(gc_pass_seen(interval + delta, 0.0));
+    }
+
+    #[test]
+    fn empty_reclaim_remembers_new_swaps_alongside_the_gc_set() {
+        let gc_pages = [0x1000, 0x5000];
+        let before = [0x2000, 0x6000];
+        let after = [0x1000, 0x2000, 0x3000, 0x6000, 0x8000];
+        // 0x3000 was resident but missing from the trained set. Keep it for the next join.
+        // Ignore 0x2000 and 0x6000 (already swapped), and 0x8000 (outside the pass).
+        let advised = [(0x1000, 0x7000)];
+        assert_eq!(remember_idle_evictions(&gc_pages, &before, &after, &advised), [0x1000, 0x3000, 0x5000]);
     }
 
     #[test]

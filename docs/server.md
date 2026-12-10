@@ -351,6 +351,27 @@ Use these directly only when debugging, rolling back, or shipping a single artif
    and `ark promote ... --testmap <name>`. Legacy-start maps without `ARKFIX_PROD=1` upgrade
    once on `ark restart <map>` while empty.
 
+## Measuring UDP modes on an isolated testmap
+
+Provision the copy with `ark testmap up <alias> --map TheIsland --lan --offpc-client`
+for `arkswarm`. The game log should say `Running raw sockets and new net code` before
+launching the bots. The LAN setting selects the protocol the synthetic clients speak.
+Use the testmap's allocated game port over loopback.
+
+`bun tools/vps.ts testmap-udp <alias> mmsg <VPS-libarkfix.so>` hot-swaps the candidate
+and reports the generation, game socket inode, kernel socket drops, and io_uring FDs
+before and after. The command also accepts `uring-gso` and `off`. Use `--inspect` to
+capture a second snapshot after traffic has activated the transport. It uses the
+testmap's `state/fast-udp.mode` activation override. The server logs packet and syscall
+totals per adopted socket plus both GOT restore results when unloading a mode.
+
+Measure each mode under the same swarm with
+`bun tools/vps.ts bench-testmap --map TheIsland --testmap <alias> --cpu --ram --perf --dwell 25 --json`.
+With libarkbench and `stats 1` enabled, the collector also reports game-thread CPU per
+tick, the median of the per-second world-tick p99 values, and maximum world-tick work
+over complete sample seconds in the dwell. The server telemetry p99 measures
+start-to-start time and includes frame pacing.
+
 ## Hosting with it
 
 The owner's server runs on the VPS through the web panel ([panel.md](panel.md)).

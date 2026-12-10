@@ -45,6 +45,7 @@ import {
   benchTestmapRemotePath,
   buildBenchTestmapUploadCommand,
   encodeBenchTestmapConfig,
+  summarizeArkbenchWindow,
   waitDwellWindow,
   WATCH_RUN_SSH_MAX_CMD_BYTES,
 } from "./vps/bench-testmap.ts";
@@ -1183,6 +1184,19 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
 });
 
 describe("bench-testmap CLI, watch-run command generation, and metric parsing", () => {
+  test("GT CPU and world-tick tail use complete seconds inside the current dwell", () => {
+    const raw = [
+      "100 1 9000 9000 9000 0 0 0 120 9000",
+      "101 1 8000 8000 8000 0 0 0 120 8000",
+      "102 100 800 1100 1500 0 0 0 120 200",
+      "103 120 900 1600 2100 0 0 0 120 310",
+      "104 1 7000 7000 7000 0 0 0 120 7000",
+    ].join("\n");
+    expect(summarizeArkbenchWindow(raw, 100_200, 104_900)).toEqual({
+      samples: 2, frames: 220, gt_cpu_ms: 0.26, work_p99_median_ms: 1.35, work_max_ms: 2.1,
+    });
+    expect(summarizeArkbenchWindow(raw, 200_000, 225_000)).toBeNull();
+  });
   test("parseBenchTestmapArgs validates flags, defaults dwell=15 and cpu+ram, and derives stage alias", () => {
     const def = parseBenchTestmapArgs(["--map", "TheIsland"]);
     expect(def).toEqual({

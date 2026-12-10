@@ -128,6 +128,40 @@ export interface BenchTestmapResult {
   cpu: BenchTestmapCpu | null;
   tick: BenchTestmapTick | null;
   perf: PerfCounters | null;
+  arkbench?: ArkbenchWindow | null;
+}
+
+interface ArkbenchWindow {
+  samples: number;
+  frames: number;
+  gt_cpu_ms: number;
+  work_p99_median_ms: number;
+  work_max_ms: number;
+}
+
+/** Reduce complete per-second libarkbench rows. The file may also contain earlier runs. */
+export function summarizeArkbenchWindow(raw: string, startMs: number, endMs: number): ArkbenchWindow | null {
+  const first = Math.ceil(startMs / 1000) + 1;
+  const last = Math.floor(endMs / 1000) - 1;
+  let frames = 0;
+  let cpuUs = 0;
+  let maxUs = 0;
+  const p99Us: number[] = [];
+  for (const line of raw.trim().split("\n")) {
+    const fields = line.trim().split(/\s+/).map(Number);
+    if (fields.length !== 10 || !fields.every(Number.isFinite)) continue;
+    const [second, ticks, , p99, max, , , , , cpu] = fields;
+    if (second < first || second > last || ticks <= 0) continue;
+    frames += ticks;
+    cpuUs += cpu * ticks;
+    maxUs = Math.max(maxUs, max);
+    p99Us.push(p99);
+  }
+  if (!frames) return null;
+  p99Us.sort((a, b) => a - b);
+  const mid = Math.floor(p99Us.length / 2);
+  const median = p99Us.length % 2 ? p99Us[mid] : (p99Us[mid - 1] + p99Us[mid]) / 2;
+  return { samples: p99Us.length, frames, gt_cpu_ms: cpuUs / frames / 1000, work_p99_median_ms: median / 1000, work_max_ms: maxUs / 1000 };
 }
 
 export function benchTestmapUsage(): string {
@@ -415,6 +449,7 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const r3 = (n) => Math.round(n * 1000) / 1000;
 const readText = (p) => { try { return fs.readFileSync(p, "utf8"); } catch { return ""; } };
 const readJson = (p) => { try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; } };
+const summarizeArkbenchWindow = ${summarizeArkbenchWindow.toString()};
 const parseSmaps = (txt) => {
   const m = new Map();
   for (const line of txt.split(/\\r?\\n/)) {
@@ -565,6 +600,7 @@ const telemPath = path.join(stateDir, "telemetry-latest.json");
 const diagStartSize = fs.existsSync(diagPath) ? fs.statSync(diagPath).size : 0;
 
 const t0 = performance.now();
+const wallStart = Date.now();
 const stat0 = parseStat(readText("/proc/" + pid + "/stat"));
 const smaps0 = cfg.ram ? parseSmaps(readText("/proc/" + pid + "/smaps_rollup")) : null;
 const ctxt0 = cfg.perf ? parseStatusCtxt(readText("/proc/" + pid + "/status")) : null;
@@ -608,6 +644,7 @@ if (cfg.perf) {
   if (watcher) { try { watcher.close(); } catch {} }
 
   const actualS = Math.max(0.05, (performance.now() - t0) / 1000);
+  const wallEnd = Date.now();
   const stat1 = parseStat(readText("/proc/" + pid + "/stat"));
   const smaps1 = cfg.ram ? parseSmaps(readText("/proc/" + pid + "/smaps_rollup")) : null;
   const ctxt1 = cfg.perf ? parseStatusCtxt(readText("/proc/" + pid + "/status")) : null;
@@ -723,6 +760,7 @@ if (cfg.perf) {
     cpu: cpuOut,
     tick: tickOut,
     perf: perfOut,
+    arkbench: summarizeArkbenchWindow(readText("/srv/ark/bench/test-" + cfg.testmap + ".stats"), wallStart, wallEnd),
   }, 0);
 })();`;
 }
