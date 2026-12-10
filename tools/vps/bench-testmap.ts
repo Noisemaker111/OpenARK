@@ -1,7 +1,8 @@
 // Remote testmap benchmark runner (`vps.ts bench-testmap`) over `watch-run ssh` capturing RSS/PSS/swap/CPU/tickrate/perf counters.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { stageTestmapName } from "../lib/env.ts";
-import { ARK_BIN, shQuote, SSH_HOST } from "../lib/ssh.ts";
+import { ARK_BIN, shQuote, SSH_HOST, sshExec } from "../lib/ssh.ts";
 
 export const BENCH_TESTMAP_MARKER = "___BENCH_TESTMAP_JSON___";
 export const DEFAULT_DWELL_SECS = 15;
@@ -329,12 +330,31 @@ export function parsePerfStatCsv(text: string): PerfCounters {
 }
 
 /**
- * Generates the self-contained remote Bun script executed on the VPS over `watch-run ssh`.
- * Strictly read-only against managed testmaps (`ark testmap status <alias> --json` + `/proc/<pid>`);
- * never touches live cluster maps and uses no shell `sleep` loops.
+ * Transport limits that broke bench-testmap (it exited in ~0.13 s with
+ * "bash: -c: line 39: unexpected EOF while looking for matching \`''"):
+ *   - Windows OpenSSH truncates the remote command at ~8 KiB, and `watch-run ssh` wraps it in its own
+ *     ~38-line supervisor, so only ~6.1 KiB of command survives. The old 13.4 KiB inline `bun -e '…'`
+ *     collector was cut mid-quote and bash died before any dwell.
+ *   - `watch-run ssh` does not forward stdin, so the script cannot be piped through it either.
+ * So the collector is a STATIC script uploaded once per content hash over plain `ssh` stdin (no quoting
+ * layer ever sees its text), and the per-run config travels as one base64 argv word (shell-safe alphabet).
  */
-export function buildBenchTestmapRemoteScript(opts: BenchTestmapOptions, arkBin = ARK_BIN): string {
-  const cfg = JSON.stringify({
+export const WATCH_RUN_SSH_MAX_CMD_BYTES = 6000;
+export const BENCH_TESTMAP_REMOTE_DIR = "/tmp/ark-bench-testmap";
+
+export interface BenchTestmapConfig {
+  arkBin: string;
+  map: string;
+  testmap: string;
+  cpu: boolean;
+  ram: boolean;
+  perf: boolean;
+  dwell: number;
+  marker: string;
+}
+
+export function benchTestmapConfig(opts: BenchTestmapOptions, arkBin = ARK_BIN): BenchTestmapConfig {
+  return {
     arkBin,
     map: opts.map,
     testmap: opts.testmap,
@@ -343,13 +363,49 @@ export function buildBenchTestmapRemoteScript(opts: BenchTestmapOptions, arkBin 
     perf: opts.perf,
     dwell: opts.dwell,
     marker: BENCH_TESTMAP_MARKER,
-  });
+  };
+}
 
+/** Base64 (A-Za-z0-9+/=) is inert in every shell layer: PowerShell, CreateProcess, watch-run, remote bash. */
+export function encodeBenchTestmapConfig(cfg: BenchTestmapConfig): string {
+  return Buffer.from(JSON.stringify(cfg), "utf8").toString("base64");
+}
+
+/** Content-addressed remote path, so a changed collector can never run stale code. */
+export function benchTestmapRemotePath(script = buildBenchTestmapRemoteScript()): string {
+  const sha = createHash("sha256").update(script).digest("hex").slice(0, 16);
+  return `${BENCH_TESTMAP_REMOTE_DIR}/collector-${sha}.js`;
+}
+
+/** Plain-ssh upload command; the script body arrives on stdin and is renamed into place atomically. */
+export function buildBenchTestmapUploadCommand(remotePath: string): string {
+  const dir = remotePath.slice(0, remotePath.lastIndexOf("/"));
+  return `mkdir -p ${shQuote(dir)} && cat > ${shQuote(remotePath + ".tmp")} && mv -f ${shQuote(remotePath + ".tmp")} ${shQuote(remotePath)}`;
+}
+
+/**
+ * The measurement window always lasts the full dwell. `perf stat --timeout` normally ends with it, but when
+ * perf is missing or denied it exits at once; the old race (`perf.then(clearTimeout)`) then cut the window
+ * to ~0.05 s. Injected verbatim into the collector via `toString()`, so the tested code is the shipped code.
+ */
+export async function waitDwellWindow(dwellMs: number, perf: Promise<unknown> | null): Promise<void> {
+  await Promise.all([
+    new Promise((done) => setTimeout(done, dwellMs)), // watch-run: ok (explicit --dwell measurement window)
+    perf,
+  ]);
+}
+
+/**
+ * The static remote Bun collector executed on the VPS over `watch-run ssh` (config = base64 argv[2]).
+ * Strictly read-only against managed testmaps (`ark testmap status <alias> --json` + `/proc/<pid>`);
+ * never touches live cluster maps and uses no shell `sleep` loops.
+ */
+export function buildBenchTestmapRemoteScript(): string {
   // Note: kept compact & pure-Bun (zero shell sleep loops). Uses fs.watch on state_dir + one dwell timer.
   return `const fs = require("node:fs");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
-const cfg = ${cfg};
+const cfg = JSON.parse(Buffer.from(process.argv[2] || "", "base64").toString("utf8"));
 const emit = (obj, code = 0) => {
   console.log(cfg.marker);
   console.log(JSON.stringify(obj));
@@ -448,6 +504,7 @@ const parsePerf = (txt) => {
     cache_miss_pct: cr && cr > 0 && cm !== null ? r2((cm * 100) / cr) : null,
   };
 };
+const waitDwellWindow = ${waitDwellWindow.toString()};
 const resolvePerfBin = () => {
   try {
     const dirs = fs.readdirSync("/usr/lib/linux-tools").sort().reverse();
@@ -547,10 +604,7 @@ if (cfg.perf) {
       });
     } catch {}
   }
-  await new Promise((done) => {
-    const timer = setTimeout(done, dwellMs); // watch-run: ok (explicit --dwell measurement window)
-    if (perfPromise) perfPromise.then(() => { clearTimeout(timer); done(); });
-  });
+  await waitDwellWindow(dwellMs, perfPromise);
   if (watcher) { try { watcher.close(); } catch {} }
 
   const actualS = Math.max(0.05, (performance.now() - t0) / 1000);
@@ -679,7 +733,10 @@ export function buildBenchTestmapWatchRunArgs(
   sshHost = SSH_HOST,
   arkBin = ARK_BIN,
 ): string[] {
-  const remoteScript = buildBenchTestmapRemoteScript(opts, arkBin);
+  const remoteCmd = `bun ${shQuote(benchTestmapRemotePath())} ${encodeBenchTestmapConfig(benchTestmapConfig(opts, arkBin))}`;
+  if (Buffer.byteLength(remoteCmd) > WATCH_RUN_SSH_MAX_CMD_BYTES) {
+    throw new Error(`bench-testmap remote command is ${Buffer.byteLength(remoteCmd)} B, over the ${WATCH_RUN_SSH_MAX_CMD_BYTES} B watch-run ssh budget`);
+  }
   const stallSec = Math.max(30, Math.ceil(opts.dwell) + 30);
   const timeoutSec = Math.ceil(opts.dwell) + 90;
   return [
@@ -694,7 +751,7 @@ export function buildBenchTestmapWatchRunArgs(
     "BatchMode=yes",
     sshHost,
     "--",
-    `bun -e ${shQuote(remoteScript)}`,
+    remoteCmd,
   ];
 }
 
@@ -803,9 +860,17 @@ export async function cmdBenchTestmap(args: string[]): Promise<void> {
       console.log(JSON.stringify({ dry_run: true, options: opts, command: ["watch-run", ...watchRunArgs] }, null, 2));
     } else {
       console.log(`[bench-testmap] dry-run: testmap=${opts.testmap} map=${opts.map} dwell=${opts.dwell}s sections=${JSON.stringify({ cpu: opts.cpu, ram: opts.ram, perf: opts.perf })}`);
-      console.log(`watch-run ${watchRunArgs.slice(0, -1).join(" ")} <bun-collector-script>`);
+      console.log(`watch-run ${watchRunArgs.join(" ")}`);
     }
     process.exit(0);
+  }
+
+  const script = buildBenchTestmapRemoteScript();
+  const remotePath = benchTestmapRemotePath(script);
+  const up = sshExec(buildBenchTestmapUploadCommand(remotePath), { input: script, capture: true });
+  if (up.status !== 0) {
+    console.error(`[bench-testmap] collector upload to ${SSH_HOST}:${remotePath} failed (exit ${up.status}): ${String(up.stderr).trim()}`);
+    process.exit(1);
   }
 
   const res = spawnSync("watch-run", watchRunArgs, {
