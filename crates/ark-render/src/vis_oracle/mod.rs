@@ -271,11 +271,154 @@ pub fn latest_snapshot() -> VisibilitySnapshot {
     SNAPSHOT.read()
 }
 
+/// Live per-domain enable mask backed by Layer-4 `opt_registry::is_enabled(...)` so `O(log N)`
+/// bisection isolates each of the 5 `vis_oracle.*` domains independently.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VisOracleDomains {
+    pub animations: bool,
+    pub position: bool,
+    pub computations: bool,
+    pub graphics: bool,
+    pub data: bool,
+}
+
+impl VisOracleDomains {
+    #[inline]
+    pub fn from_registry() -> Self {
+        use crate::opt_registry::{ids, is_enabled};
+        Self {
+            animations: is_enabled(ids::VIS_ORACLE_ANIMATIONS),
+            position: is_enabled(ids::VIS_ORACLE_POSITION),
+            computations: is_enabled(ids::VIS_ORACLE_COMPUTATIONS),
+            graphics: is_enabled(ids::VIS_ORACLE_GRAPHICS),
+            data: is_enabled(ids::VIS_ORACLE_DATA),
+        }
+    }
+}
+
+/// Per-window Game Thread tracker for Layer-2 `VISIBLE_SIM_FROZEN` (`invariants::VisibleSimProbe`).
+/// Tracks directly-visible simulation components (particles, skeletal meshes) across a 60-frame
+/// active-world window with zero locks and zero hot-path atomics.
+pub struct VisibleSimAudit {
+    last_world_time: f64,
+    world_motion_active: bool,
+    observed_frames: u64,
+    ticked_visible: HashSet<usize>,
+    frozen_visible: HashSet<usize>,
+}
+
+impl VisibleSimAudit {
+    pub fn new() -> Self {
+        Self {
+            last_world_time: 0.0,
+            world_motion_active: false,
+            observed_frames: 0,
+            ticked_visible: HashSet::with_capacity(64),
+            frozen_visible: HashSet::new(),
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.last_world_time = 0.0;
+        self.world_motion_active = false;
+        self.observed_frames = 0;
+        self.ticked_visible.clear();
+        self.frozen_visible.clear();
+    }
+
+    /// Advances the observation window by one Game Thread frame, returning a completed
+    /// `VisibleSimProbe` every 60 active frames (well above `VISIBLE_SIM_MIN_FRAMES = 30`).
+    pub fn on_frame(
+        &mut self,
+        in_world: bool,
+        snap: &VisibilitySnapshot,
+    ) -> Option<crate::invariants::VisibleSimProbe> {
+        if !in_world || !snap.valid || snap.camera_cut || snap.world_time <= 0.0 {
+            self.reset();
+            return None;
+        }
+        if self.last_world_time > 0.0 {
+            if snap.world_time < self.last_world_time {
+                self.reset();
+                self.last_world_time = snap.world_time;
+                return None;
+            }
+            if snap.world_time > self.last_world_time + 1e-6 {
+                self.world_motion_active = true;
+                self.observed_frames += 1;
+            }
+        }
+        self.last_world_time = snap.world_time;
+
+        if self.observed_frames >= 60 {
+            let probe = self.finish_window();
+            return Some(probe);
+        }
+        None
+    }
+
+    #[inline]
+    pub fn record_visible_tick(&mut self, comp: usize) {
+        self.frozen_visible.remove(&comp);
+        if self.ticked_visible.len() < 256 {
+            self.ticked_visible.insert(comp);
+        }
+    }
+
+    #[inline]
+    pub fn record_visible_skipped(&mut self, comp: usize) {
+        if !self.ticked_visible.contains(&comp) && self.frozen_visible.len() < 256 {
+            self.frozen_visible.insert(comp);
+        }
+    }
+
+    pub fn finish_window(&mut self) -> crate::invariants::VisibleSimProbe {
+        let sims_with_zero_ticks = self.frozen_visible.len() as u64;
+        let primary_visible_sims = self.ticked_visible.len() as u64 + sims_with_zero_ticks;
+        let probe = crate::invariants::VisibleSimProbe {
+            world_motion_active: self.world_motion_active,
+            observed_frames: self.observed_frames,
+            primary_visible_sims,
+            sims_with_zero_ticks,
+        };
+        self.world_motion_active = false;
+        self.observed_frames = 0;
+        self.ticked_visible.clear();
+        self.frozen_visible.clear();
+        probe
+    }
+}
+
+/// Pure Layer-2 wake-order check for `USkinnedMeshComponent::SendRenderDynamicData_Concurrent`:
+/// returns `true` iff a previously skipped component entered `VisibleDirect` and reached render
+/// dynamic-data upload without its bone refresh running (`!force_mesh_update`).
+#[inline]
+pub fn is_bone_wake_miss(was_skipped: bool, vis: VisState, force_mesh_update: bool) -> bool {
+    was_skipped && matches!(vis, VisState::VisibleDirect { .. }) && !force_mesh_update
+}
+
+/// Pure Layer-2 wake-order check for `UCharacterMovementComponent::TickComponent`:
+/// returns `true` iff a `VisibleDirect` actor was skipped or woke with stale `lost_dt > 0` without
+/// forcing an immediate transform refresh (`force_next`).
+#[inline]
+pub fn is_transform_wake_miss(vis: VisState, decision: MovementDecision, lost_dt: f32) -> bool {
+    if !matches!(vis, VisState::VisibleDirect { .. }) {
+        return false;
+    }
+    match decision {
+        MovementDecision::Skip { .. } => true,
+        MovementDecision::Run { force_next, .. } => {
+            matches!(vis, VisState::VisibleDirect { just_woke: true }) && lost_dt > 0.0 && !force_next
+        }
+    }
+}
+
 /// Per-frame Game Thread cache of the snapshot + local-player exemption pointers so we read the
 /// seqlock and local-player chain ONCE per Game Thread frame rather than per component.
 pub(crate) struct GtFrameCache {
     pub frame: u32,
     pub snap: VisibilitySnapshot,
+    pub domains: VisOracleDomains,
     pub world: usize,
     pub local_pc: usize,
     pub local_pawn: usize,
@@ -285,6 +428,9 @@ pub(crate) struct GtFrameCache {
     /// Components currently skipped as `Unseen` — removed immediately on frame 0 when visible
     /// to trigger instant 0-frame pose/transform/render-data wake!
     pub skipped_comps: HashSet<usize>,
+    /// Per-window Layer-2 `VISIBLE_SIM_FROZEN` audit state (Game Thread only, 0 locks).
+    pub visible_sim_audit: VisibleSimAudit,
+    pub frames_since_wake_pub: u32,
 }
 
 impl GtFrameCache {
@@ -292,6 +438,7 @@ impl GtFrameCache {
         Self {
             frame: u32::MAX,
             snap: VisibilitySnapshot::EMPTY,
+            domains: VisOracleDomains::from_registry(),
             world: 0,
             local_pc: 0,
             local_pawn: 0,
@@ -299,6 +446,8 @@ impl GtFrameCache {
             spec_pawn: 0,
             mounted_dino: 0,
             skipped_comps: HashSet::with_capacity(512),
+            visible_sim_audit: VisibleSimAudit::new(),
+            frames_since_wake_pub: 0,
         }
     }
 
@@ -521,6 +670,12 @@ pub fn publish_camera_view(
     camera_cut: bool,
     using_null_rhi: bool,
 ) {
+    if !crate::opt_registry::is_enabled(crate::opt_registry::ids::VIS_ORACLE_GRAPHICS) {
+        if SNAPSHOT.read().valid {
+            SNAPSHOT.write_with(|s| *s = VisibilitySnapshot::EMPTY);
+        }
+        return;
+    }
     if groups.is_empty() {
         return;
     }
@@ -540,6 +695,9 @@ pub fn publish_camera_view(
 
 /// Publishes the active shadow `CasterFrustum`s captured by `hook_gather_shadow_primitives`.
 pub fn publish_shadow_frustums(frustums: &[ShadowFrustum]) {
+    if !crate::opt_registry::is_enabled(crate::opt_registry::ids::VIS_ORACLE_GRAPHICS) {
+        return;
+    }
     let n = frustums.len().min(MAX_SHADOW_FRUSTUMS);
     STATS.shadow_frustums_pub.fetch_add(n as u64, Ordering::Relaxed);
     SNAPSHOT.write_with(|s| {
@@ -576,6 +734,8 @@ pub(crate) struct OracleStats {
     pub stencil_skip: AtomicU64,
     pub dino_hud_skip: AtomicU64,
     pub tex_mip_clamped: AtomicU64,
+    pub wake_bone_miss: AtomicU64,
+    pub wake_transform_miss: AtomicU64,
 }
 
 impl OracleStats {
@@ -599,11 +759,30 @@ impl OracleStats {
             stencil_skip: AtomicU64::new(0),
             dino_hud_skip: AtomicU64::new(0),
             tex_mip_clamped: AtomicU64::new(0),
+            wake_bone_miss: AtomicU64::new(0),
+            wake_transform_miss: AtomicU64::new(0),
         }
     }
 }
 
 pub(crate) static STATS: OracleStats = OracleStats::new();
+
+/// Snapshot of live `VIS_ORACLE_WAKE_MISS` counters from lock-free atomics.
+pub fn current_wake_probe() -> crate::invariants::VisOracleWakeProbe {
+    let wake_transitions = STATS.skel_wake.load(Ordering::Relaxed)
+        + STATS.move_wake.load(Ordering::Relaxed)
+        + STATS.particle_wake.load(Ordering::Relaxed);
+    crate::invariants::VisOracleWakeProbe {
+        wake_transitions,
+        rendered_before_bone_refresh: STATS.wake_bone_miss.load(Ordering::Relaxed),
+        rendered_before_transform_refresh: STATS.wake_transform_miss.load(Ordering::Relaxed),
+    }
+}
+
+/// Publishes the current `VIS_ORACLE_WAKE_MISS` atomic counters to Layer-2 `invariants`.
+pub fn publish_wake_probe() {
+    crate::invariants::publish_vis_wake(current_wake_probe());
+}
 
 pub fn stats_summary() -> String {
     if !INSTALLED.load(Ordering::Relaxed) {
@@ -648,6 +827,8 @@ pub fn install() {
 }
 
 pub fn on_deactivate() {
+    publish_wake_probe();
+    INSTALLED.store(false, Ordering::Release);
     SNAPSHOT.write_with(|s| *s = VisibilitySnapshot::EMPTY);
     hooks::clear_thread_local();
 }
@@ -891,5 +1072,153 @@ mod tests {
             let sca = frustum_intersect_sphere_box_scalar(&snap.view_groups[..snap.num_view_groups], origin, radius, extent);
             assert_eq!(sse, sca, "mismatch at origin={origin:?} radius={radius} extent={extent:?}");
         }
+    }
+
+    #[test]
+    fn per_domain_opt_registry_toggles_gate_all_five_domains_and_graphics_publisher() {
+        use crate::opt_registry::{self, ids};
+
+        struct OptRestore(&'static str);
+        impl Drop for OptRestore {
+            fn drop(&mut self) {
+                opt_registry::set_enabled_live(self.0, true);
+            }
+        }
+
+        let _lock = opt_registry::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _r = [
+            OptRestore(ids::VIS_ORACLE),
+            OptRestore(ids::VIS_ORACLE_ANIMATIONS),
+            OptRestore(ids::VIS_ORACLE_POSITION),
+            OptRestore(ids::VIS_ORACLE_COMPUTATIONS),
+            OptRestore(ids::VIS_ORACLE_GRAPHICS),
+            OptRestore(ids::VIS_ORACLE_DATA),
+        ];
+
+        // Default: every domain is enabled.
+        let all = VisOracleDomains::from_registry();
+        assert_eq!(
+            all,
+            VisOracleDomains { animations: true, position: true, computations: true, graphics: true, data: true }
+        );
+
+        // Disabling each leaf toggles ONLY that domain.
+        for &(id, check) in &[
+            (ids::VIS_ORACLE_ANIMATIONS, (false, true, true, true, true)),
+            (ids::VIS_ORACLE_POSITION, (true, false, true, true, true)),
+            (ids::VIS_ORACLE_COMPUTATIONS, (true, true, false, true, true)),
+            (ids::VIS_ORACLE_GRAPHICS, (true, true, true, false, true)),
+            (ids::VIS_ORACLE_DATA, (true, true, true, true, false)),
+        ] {
+            assert!(opt_registry::set_enabled_live(id, false));
+            let d = VisOracleDomains::from_registry();
+            assert_eq!((d.animations, d.position, d.computations, d.graphics, d.data), check, "failed for {id}");
+            assert!(opt_registry::set_enabled_live(id, true));
+        }
+
+        // Disabling vis_oracle.graphics prevents camera/shadow snapshot publishing and clears live snapshot.
+        let snap = make_forward_x_snapshot(12.0, false);
+        publish_camera_view(snap.view_origin, &snap.view_groups[..snap.num_view_groups], 12.0, false, false);
+        assert!(read_snapshot().valid);
+        assert!(opt_registry::set_enabled_live(ids::VIS_ORACLE_GRAPHICS, false));
+        publish_camera_view(snap.view_origin, &snap.view_groups[..snap.num_view_groups], 13.0, false, false);
+        assert!(!read_snapshot().valid, "disabled vis_oracle.graphics must clear/block snapshot publishing");
+        assert!(opt_registry::set_enabled_live(ids::VIS_ORACLE_GRAPHICS, true));
+
+        // Disabling parent vis_oracle closes over all 5 leaves.
+        assert!(opt_registry::set_enabled_live(ids::VIS_ORACLE, false));
+        let off = VisOracleDomains::from_registry();
+        assert_eq!(
+            off,
+            VisOracleDomains { animations: false, position: false, computations: false, graphics: false, data: false }
+        );
+        SNAPSHOT.write_with(|s| *s = VisibilitySnapshot::EMPTY);
+    }
+
+    #[test]
+    fn visible_sim_audit_and_wake_order_feed_layer2_invariants_without_false_positives() {
+        use crate::invariants::{InvariantCode, UniversalConservationProbes, evaluate_invariants};
+
+        // 1. Healthy 60-frame window with ticking visible sims -> 0 traps.
+        let mut audit = VisibleSimAudit::new();
+        let mut last_probe = None;
+        for f in 0..65u64 {
+            let snap = make_forward_x_snapshot(10.0 + f as f64 * (1.0 / 60.0), false);
+            audit.record_visible_tick(0x1000);
+            audit.record_visible_tick(0x2000);
+            if let Some(p) = audit.on_frame(true, &snap) {
+                last_probe = Some(p);
+            }
+        }
+        let healthy_sim = last_probe.expect("60 active frames must emit a VisibleSimProbe");
+        assert!(healthy_sim.world_motion_active);
+        assert_eq!(healthy_sim.primary_visible_sims, 2);
+        assert_eq!(healthy_sim.sims_with_zero_ticks, 0);
+        let mut probes = UniversalConservationProbes::EMPTY;
+        probes.visible_sim = healthy_sim;
+        assert!(evaluate_invariants(&probes).is_empty(), "healthy visible sims must emit 0 traps");
+
+        // 2. Frozen visible sim across 60 active frames -> trips VISIBLE_SIM_FROZEN.
+        let mut frozen_probe = None;
+        for f in 65..130u64 {
+            let snap = make_forward_x_snapshot(10.0 + f as f64 * (1.0 / 60.0), false);
+            audit.record_visible_tick(0x1000);
+            audit.record_visible_skipped(0x3000);
+            if let Some(p) = audit.on_frame(true, &snap) {
+                frozen_probe = Some(p);
+            }
+        }
+        let fp = frozen_probe.expect("frozen window must emit a VisibleSimProbe");
+        assert_eq!(fp.sims_with_zero_ticks, 1);
+        probes.visible_sim = fp;
+        let codes: Vec<InvariantCode> = evaluate_invariants(&probes).into_iter().map(|f| f.code).collect();
+        assert_eq!(codes, vec![InvariantCode::VisibleSimFrozen]);
+
+        // 3. Clean 0-frame wake vs stale bone/transform wake misses.
+        assert!(!is_bone_wake_miss(false, VisState::VisibleDirect { just_woke: false }, false));
+        assert!(!is_bone_wake_miss(true, VisState::VisibleDirect { just_woke: true }, true));
+        assert!(!is_bone_wake_miss(true, VisState::Unseen, false));
+        assert!(is_bone_wake_miss(true, VisState::VisibleDirect { just_woke: true }, false));
+
+        assert!(!is_transform_wake_miss(
+            VisState::VisibleDirect { just_woke: true },
+            MovementDecision::Run { effective_dt: 0.016, force_next: true, single_substep: false },
+            0.08,
+        ));
+        assert!(is_transform_wake_miss(
+            VisState::VisibleDirect { just_woke: true },
+            MovementDecision::Skip { new_lost_dt: 0.096 },
+            0.08,
+        ));
+        assert!(is_transform_wake_miss(
+            VisState::VisibleDirect { just_woke: true },
+            MovementDecision::Run { effective_dt: 0.016, force_next: false, single_substep: false },
+            0.08,
+        ));
+
+        // 4. Live publish_wake_probe round-trip through invariants::LIVE (serialized).
+        let _inv_lock = crate::invariants::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::invariants::on_activate();
+        STATS.skel_wake.store(0, Ordering::Relaxed);
+        STATS.move_wake.store(0, Ordering::Relaxed);
+        STATS.particle_wake.store(0, Ordering::Relaxed);
+        STATS.wake_bone_miss.store(0, Ordering::Relaxed);
+        STATS.wake_transform_miss.store(0, Ordering::Relaxed);
+
+        STATS.skel_wake.fetch_add(4, Ordering::Relaxed);
+        publish_wake_probe();
+        assert!(evaluate_invariants(&crate::invariants::snapshot()).is_empty());
+
+        STATS.wake_bone_miss.fetch_add(1, Ordering::Relaxed);
+        publish_wake_probe();
+        let wake_codes: Vec<InvariantCode> = evaluate_invariants(&crate::invariants::snapshot())
+            .into_iter()
+            .map(|f| f.code)
+            .collect();
+        assert_eq!(wake_codes, vec![InvariantCode::VisOracleWakeMiss]);
+
+        STATS.skel_wake.store(0, Ordering::Relaxed);
+        STATS.wake_bone_miss.store(0, Ordering::Relaxed);
+        crate::invariants::on_activate();
     }
 }

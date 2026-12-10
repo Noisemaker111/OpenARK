@@ -15,9 +15,10 @@ use crate::vis_oracle::{
     SYM_PARTICLE_SEND_DYN, SYM_PARTICLE_TICK, SYM_PRE_CLOTH_EXEC, SYM_PRE_CLOTH_VT,
     SYM_PRIMAL_CHAR_CLASS, SYM_PRIMAL_CHAR_VT, SYM_PRIMAL_DINO_VT, SYM_SHOOTER_CHAR_VT,
     SYM_SKEL_TICK, SYM_SKINNED_SEND_DYN, SYM_STATIC_TEX_WANTED_MIPS, SYM_UPDATE_IK_CHAR,
-    SYM_UPDATE_IK_DINO, SYM_UPDATE_STENCIL, SYM_WEAK_PTR_GET, SYM_WEAK_PTR_IS_VALID, VisState,
-    clamp_unseen_static_texture_mips, classify_visibility, decide_movement_tick,
-    publish_shadow_frustums, read_snapshot,
+    SYM_UPDATE_IK_DINO, SYM_UPDATE_STENCIL, SYM_WEAK_PTR_GET, SYM_WEAK_PTR_IS_VALID,
+    VisOracleDomains, VisState, clamp_unseen_static_texture_mips, classify_visibility,
+    decide_movement_tick, is_bone_wake_miss, is_transform_wake_miss, publish_shadow_frustums,
+    publish_wake_probe, read_snapshot,
 };
 
 // ---------------------------------------------------------------------------
@@ -128,6 +129,8 @@ pub(crate) fn clear_thread_local() {
         let mut st = c.borrow_mut();
         st.frame = u32::MAX;
         st.skipped_comps.clear();
+        st.visible_sim_audit.reset();
+        st.frames_since_wake_pub = 0;
     });
 }
 
@@ -188,15 +191,19 @@ unsafe fn weak_ptr_is_valid(weak_addr: usize) -> bool {
     unsafe { f(weak_addr, 0, 0) != 0 }
 }
 
-/// Refreshes the Game Thread per-frame cache (snapshot + local player/mount pointers) once per frame.
+/// Refreshes the Game Thread per-frame cache (snapshot + per-domain opt flags + local player/mount
+/// pointers + Layer-2 `VisibleSimAudit` / `WakeAudit` periodic publishers) once per frame.
 #[inline]
 fn with_gt_cache<R>(f: impl FnOnce(&mut GtFrameCache) -> R) -> R {
     let cur_frame = crate::ue::gframe_counter();
-    GT_CACHE.with(|cell| {
+    let (res, sim_probe, pub_wake) = GT_CACHE.with(|cell| {
         let mut st = cell.borrow_mut();
+        let mut sim_probe = None;
+        let mut pub_wake = false;
         if st.frame != cur_frame {
             st.frame = cur_frame;
             st.snap = read_snapshot();
+            st.domains = VisOracleDomains::from_registry();
             st.local_pc = 0;
             st.local_pawn = 0;
             st.ack_pawn = 0;
@@ -208,6 +215,7 @@ fn with_gt_cache<R>(f: impl FnOnce(&mut GtFrameCache) -> R) -> R {
                 if world != st.world {
                     st.world = world;
                     st.skipped_comps.clear();
+                    st.visible_sim_audit.reset();
                 }
                 if world >= 0x10000 {
                     let gi = unsafe { *((world + WORLD_OWNING_GI_OFF) as *const usize) };
@@ -232,9 +240,24 @@ fn with_gt_cache<R>(f: impl FnOnce(&mut GtFrameCache) -> R) -> R {
                     }
                 }
             }
+            let (in_world, _) = crate::diag::world_frame_state();
+            let snap = st.snap;
+            sim_probe = st.visible_sim_audit.on_frame(in_world, &snap);
+            st.frames_since_wake_pub = st.frames_since_wake_pub.saturating_add(1);
+            if st.frames_since_wake_pub >= 60 {
+                st.frames_since_wake_pub = 0;
+                pub_wake = true;
+            }
         }
-        f(&mut st)
-    })
+        (f(&mut st), sim_probe, pub_wake)
+    });
+    if let Some(p) = sim_probe {
+        crate::invariants::publish_visible_sim(p);
+    }
+    if pub_wake {
+        publish_wake_probe();
+    }
+    res
 }
 
 /// Checks all hard correctness exemptions for an actor: local player pawn/PC/spectator,
@@ -396,7 +419,17 @@ unsafe extern "system" fn hook_skeletal_tick(
     }
 
     let owner = unsafe { component_cached_owner(comp) };
-    let vis = with_gt_cache(|st| unsafe { classify_primitive_component(st, comp, owner, Some(comp)) });
+    let vis = with_gt_cache(|st| unsafe {
+        if !st.domains.animations {
+            st.take_was_skipped(comp);
+            return VisState::Exempt;
+        }
+        let v = classify_primitive_component(st, comp, owner, Some(comp));
+        if v.is_direct_or_exempt() {
+            st.visible_sim_audit.record_visible_tick(comp);
+        }
+        v
+    });
     match vis {
         VisState::Unseen => {
             STATS.skel_skip.fetch_add(1, Ordering::Relaxed);
@@ -439,7 +472,23 @@ unsafe extern "system" fn hook_skinned_send_dynamic(comp: usize) {
     let force_upd = (unsafe { *((comp + SKINNED_FLAGS_758_OFF) as *const u32) } & 1) != 0;
     if initialized_once && !force_upd {
         let owner = unsafe { component_cached_owner(comp) };
-        let vis = with_gt_cache(|st| unsafe { classify_primitive_component(st, comp, owner, None) });
+        let (vis, bone_wake_miss) = with_gt_cache(|st| unsafe {
+            if !st.domains.animations {
+                return (VisState::Exempt, false);
+            }
+            let was_skipped = st.skipped_comps.contains(&comp);
+            let v = classify_primitive_component(st, comp, owner, None);
+            let miss = is_bone_wake_miss(was_skipped, v, force_upd);
+            if miss {
+                st.take_was_skipped(comp);
+            }
+            (v, miss)
+        });
+        if bone_wake_miss {
+            STATS.skel_wake.fetch_add(1, Ordering::Relaxed);
+            STATS.wake_bone_miss.fetch_add(1, Ordering::Relaxed);
+            publish_wake_probe();
+        }
         if vis.is_unseen() {
             STATS.skin_dyn_skip.fetch_add(1, Ordering::Relaxed);
             // Clear `bRenderDynamicDataDirty` (+0xA8 bit 3) so UE4 doesn't re-queue every frame.
@@ -469,7 +518,12 @@ unsafe extern "system" fn hook_pre_cloth_exec(
             let blend_physics = (unsafe { *((comp + SKEL_FLAGS_A1C_OFF) as *const u32) } & 1) != 0;
             if !blend_physics {
                 let owner = unsafe { component_cached_owner(comp) };
-                let vis = with_gt_cache(|st| unsafe { classify_primitive_component(st, comp, owner, None) });
+                let vis = with_gt_cache(|st| unsafe {
+                    if !st.domains.animations {
+                        return VisState::Exempt;
+                    }
+                    classify_primitive_component(st, comp, owner, None)
+                });
                 if vis.is_unseen() {
                     STATS.cloth_skip.fetch_add(1, Ordering::Relaxed);
                     return;
@@ -485,7 +539,12 @@ unsafe extern "system" fn hook_update_ik_char(actor: usize) {
     let orig: unsafe extern "system" fn(usize) =
         unsafe { core::mem::transmute(ORIG_UPDATE_IK_CHAR.load(Ordering::Relaxed)) };
     if actor >= 0x10000 {
-        let vis = with_gt_cache(|st| unsafe { classify_actor_only(st, actor, false) });
+        let vis = with_gt_cache(|st| unsafe {
+            if !st.domains.animations {
+                return VisState::Exempt;
+            }
+            classify_actor_only(st, actor, false)
+        });
         if !vis.is_direct_or_exempt() {
             STATS.ik_skip.fetch_add(1, Ordering::Relaxed);
             return;
@@ -499,7 +558,12 @@ unsafe extern "system" fn hook_update_ik_dino(actor: usize) {
     let orig: unsafe extern "system" fn(usize) =
         unsafe { core::mem::transmute(ORIG_UPDATE_IK_DINO.load(Ordering::Relaxed)) };
     if actor >= 0x10000 {
-        let vis = with_gt_cache(|st| unsafe { classify_actor_only(st, actor, false) });
+        let vis = with_gt_cache(|st| unsafe {
+            if !st.domains.animations {
+                return VisState::Exempt;
+            }
+            classify_actor_only(st, actor, false)
+        });
         if !vis.is_direct_or_exempt() {
             STATS.ik_skip.fetch_add(1, Ordering::Relaxed);
             return;
@@ -537,7 +601,13 @@ unsafe extern "system" fn hook_char_move_tick(
     // GPU occlusion (`LastRenderTimeIgnoreShadow`) for dinos behind solid walls/mountains!
     let mesh = unsafe { *((owner + CHAR_MESH_OFF) as *const usize) };
     let vis_comp = if mesh >= 0x10000 { mesh } else { updated };
-    let vis = with_gt_cache(|st| unsafe { classify_primitive_component(st, vis_comp, owner, Some(comp)) });
+    let vis = with_gt_cache(|st| unsafe {
+        if !st.domains.position {
+            st.take_was_skipped(comp);
+            return VisState::Exempt;
+        }
+        classify_primitive_component(st, vis_comp, owner, Some(comp))
+    });
     let role = unsafe { *((owner + ACTOR_ROLE_OFF) as *const u8) };
     let movement_mode = unsafe { *((comp + MOVE_MODE_OFF) as *const u8) };
     let vel = unsafe { *((comp + MOVE_VELOCITY_OFF) as *const [f32; 3]) };
@@ -564,7 +634,13 @@ unsafe extern "system" fn hook_char_move_tick(
         dt,
     };
 
-    match decide_movement_tick(vis, inp) {
+    let decision = decide_movement_tick(vis, inp);
+    if is_transform_wake_miss(vis, decision, lost_dt) {
+        STATS.move_wake.fetch_add(1, Ordering::Relaxed);
+        STATS.wake_transform_miss.fetch_add(1, Ordering::Relaxed);
+        publish_wake_probe();
+    }
+    match decision {
         MovementDecision::Skip { new_lost_dt } => {
             unsafe { *((comp + MOVE_LOST_DT_OFF) as *mut f32) = new_lost_dt };
             if role == 1 {
@@ -636,7 +712,17 @@ unsafe extern "system" fn hook_particle_tick(
     }
 
     let owner = unsafe { component_cached_owner(comp) };
-    let vis = with_gt_cache(|st| unsafe { classify_primitive_component(st, comp, owner, Some(comp)) });
+    let vis = with_gt_cache(|st| unsafe {
+        if !st.domains.computations {
+            st.take_was_skipped(comp);
+            return VisState::Exempt;
+        }
+        let v = classify_primitive_component(st, comp, owner, Some(comp));
+        if v.is_direct_or_exempt() {
+            st.visible_sim_audit.record_visible_tick(comp);
+        }
+        v
+    });
     match vis {
         VisState::Unseen => {
             STATS.particle_skip.fetch_add(1, Ordering::Relaxed);
@@ -663,7 +749,12 @@ unsafe extern "system" fn hook_particle_send_dynamic(comp: usize) {
         let async_pending = unsafe { *((comp + PTCL_ASYNC_TASK_OFF) as *const usize) } != 0;
         if !async_pending {
             let owner = unsafe { component_cached_owner(comp) };
-            let vis = with_gt_cache(|st| unsafe { classify_primitive_component(st, comp, owner, None) });
+            let vis = with_gt_cache(|st| unsafe {
+                if !st.domains.computations {
+                    return VisState::Exempt;
+                }
+                classify_primitive_component(st, comp, owner, None)
+            });
             if vis.is_unseen() {
                 STATS.particle_dyn_skip.fetch_add(1, Ordering::Relaxed);
                 unsafe {
@@ -682,7 +773,12 @@ unsafe extern "system" fn hook_update_stencil(actor: usize) {
     let orig: unsafe extern "system" fn(usize) =
         unsafe { core::mem::transmute(ORIG_UPDATE_STENCIL.load(Ordering::Relaxed)) };
     if actor >= 0x10000 {
-        let vis = with_gt_cache(|st| unsafe { classify_actor_only(st, actor, false) });
+        let vis = with_gt_cache(|st| unsafe {
+            if !st.domains.computations {
+                return VisState::Exempt;
+            }
+            classify_actor_only(st, actor, false)
+        });
         if !vis.is_direct_or_exempt() {
             STATS.stencil_skip.fetch_add(1, Ordering::Relaxed);
             return;
@@ -699,7 +795,7 @@ unsafe extern "system" fn hook_draw_dino_hud(actor: usize, hud: usize, b_draw: u
         unsafe { core::mem::transmute(ORIG_DRAW_DINO_HUD.load(Ordering::Relaxed)) };
     if actor >= 0x10000 {
         let skip = with_gt_cache(|st| unsafe {
-            if !st.snap.valid || is_actor_exempt(st, actor) {
+            if !st.domains.computations || !st.snap.valid || is_actor_exempt(st, actor) {
                 return false;
             }
             let root = *((actor + ACTOR_ROOT_COMP_OFF) as *const usize);
@@ -788,13 +884,15 @@ unsafe extern "C" fn hook_gather_shadow_primitives(
     whole_scene_shadows: *const u8,
     b_static_only: u8,
 ) {
-    let mut buf = [ShadowFrustum::EMPTY; MAX_SHADOW_FRUSTUMS];
-    let mut count = 0usize;
-    unsafe {
-        collect_shadow_array(whole_scene_shadows, &mut buf, &mut count);
-        collect_shadow_array(pre_shadows, &mut buf, &mut count);
+    if crate::opt_registry::is_enabled(crate::opt_registry::ids::VIS_ORACLE_GRAPHICS) {
+        let mut buf = [ShadowFrustum::EMPTY; MAX_SHADOW_FRUSTUMS];
+        let mut count = 0usize;
+        unsafe {
+            collect_shadow_array(whole_scene_shadows, &mut buf, &mut count);
+            collect_shadow_array(pre_shadows, &mut buf, &mut count);
+        }
+        publish_shadow_frustums(&buf[..count]);
     }
-    publish_shadow_frustums(&buf[..count]);
 
     let orig: unsafe extern "C" fn(*mut u8, *const u8, *const u8, u8) =
         unsafe { core::mem::transmute(ORIG_GATHER_SHADOW_PRIMS.load(Ordering::Relaxed)) };
@@ -818,7 +916,10 @@ unsafe extern "system" fn hook_static_tex_wanted_mips(
     let orig: unsafe extern "system" fn(*mut u8, *mut f32, *mut u8, *mut u8, *mut f32) -> *mut f32 =
         unsafe { core::mem::transmute(ORIG_STATIC_TEX_WANTED_MIPS.load(Ordering::Relaxed)) };
     let res = unsafe { orig(this, out_mip, mgr, tex, out_dist) };
-    if !tex.is_null() && !out_mip.is_null() {
+    if !tex.is_null()
+        && !out_mip.is_null()
+        && crate::opt_registry::is_enabled(crate::opt_registry::ids::VIS_ORACLE_DATA)
+    {
         let snap = read_snapshot();
         if snap.valid && snap.world_time > 0.0 {
             let flags = unsafe { *(tex.add(STREAM_TEX_FLAGS_OFF) as *const u32) };
@@ -870,20 +971,25 @@ pub(crate) fn install_all() {
         WEAK_PTR_GET_FN.store(a, Ordering::Relaxed);
     }
 
+    let dom = VisOracleDomains::from_registry();
     let mut ok = 0usize;
 
-    let detours: [(&str, &str, &[u8], usize, &AtomicUsize); 8] = [
-        ("USkeletalMeshComponent::TickComponent", SYM_SKEL_TICK, PROLOGUE_SKEL_TICK, hook_skeletal_tick as *const () as usize, &ORIG_SKEL_TICK),
-        ("USkinnedMeshComponent::SendRenderDynamicData_Concurrent", SYM_SKINNED_SEND_DYN, PROLOGUE_SKINNED_SEND_DYN, hook_skinned_send_dynamic as *const () as usize, &ORIG_SKINNED_SEND_DYN),
-        ("UCharacterMovementComponent::TickComponent", SYM_CHAR_MOVE_TICK, PROLOGUE_CHAR_MOVE_TICK, hook_char_move_tick as *const () as usize, &ORIG_CHAR_MOVE_TICK),
-        ("UParticleSystemComponent::TickComponent", SYM_PARTICLE_TICK, PROLOGUE_PARTICLE_TICK, hook_particle_tick as *const () as usize, &ORIG_PARTICLE_TICK),
-        ("UParticleSystemComponent::SendRenderDynamicData_Concurrent", SYM_PARTICLE_SEND_DYN, PROLOGUE_PARTICLE_SEND_DYN, hook_particle_send_dynamic as *const () as usize, &ORIG_PARTICLE_SEND_DYN),
-        ("APrimalDinoCharacter::DrawDinoFloatingHUD", SYM_DRAW_DINO_HUD, PROLOGUE_DRAW_DINO_HUD, hook_draw_dino_hud as *const () as usize, &ORIG_DRAW_DINO_HUD),
-        ("FSceneRenderer::GatherShadowPrimitives", SYM_GATHER_SHADOW_PRIMS, PROLOGUE_GATHER_SHADOW_PRIMS, hook_gather_shadow_primitives as *const () as usize, &ORIG_GATHER_SHADOW_PRIMS),
-        ("FStreamingHandlerTextureStatic::GetWantedMips", SYM_STATIC_TEX_WANTED_MIPS, PROLOGUE_STATIC_TEX_WANTED_MIPS, hook_static_tex_wanted_mips as *const () as usize, &ORIG_STATIC_TEX_WANTED_MIPS),
+    let detours: [(bool, &str, &str, &[u8], usize, &AtomicUsize); 8] = [
+        (dom.animations, "USkeletalMeshComponent::TickComponent", SYM_SKEL_TICK, PROLOGUE_SKEL_TICK, hook_skeletal_tick as *const () as usize, &ORIG_SKEL_TICK),
+        (dom.animations, "USkinnedMeshComponent::SendRenderDynamicData_Concurrent", SYM_SKINNED_SEND_DYN, PROLOGUE_SKINNED_SEND_DYN, hook_skinned_send_dynamic as *const () as usize, &ORIG_SKINNED_SEND_DYN),
+        (dom.position, "UCharacterMovementComponent::TickComponent", SYM_CHAR_MOVE_TICK, PROLOGUE_CHAR_MOVE_TICK, hook_char_move_tick as *const () as usize, &ORIG_CHAR_MOVE_TICK),
+        (dom.computations, "UParticleSystemComponent::TickComponent", SYM_PARTICLE_TICK, PROLOGUE_PARTICLE_TICK, hook_particle_tick as *const () as usize, &ORIG_PARTICLE_TICK),
+        (dom.computations, "UParticleSystemComponent::SendRenderDynamicData_Concurrent", SYM_PARTICLE_SEND_DYN, PROLOGUE_PARTICLE_SEND_DYN, hook_particle_send_dynamic as *const () as usize, &ORIG_PARTICLE_SEND_DYN),
+        (dom.computations, "APrimalDinoCharacter::DrawDinoFloatingHUD", SYM_DRAW_DINO_HUD, PROLOGUE_DRAW_DINO_HUD, hook_draw_dino_hud as *const () as usize, &ORIG_DRAW_DINO_HUD),
+        (dom.graphics, "FSceneRenderer::GatherShadowPrimitives", SYM_GATHER_SHADOW_PRIMS, PROLOGUE_GATHER_SHADOW_PRIMS, hook_gather_shadow_primitives as *const () as usize, &ORIG_GATHER_SHADOW_PRIMS),
+        (dom.data, "FStreamingHandlerTextureStatic::GetWantedMips", SYM_STATIC_TEX_WANTED_MIPS, PROLOGUE_STATIC_TEX_WANTED_MIPS, hook_static_tex_wanted_mips as *const () as usize, &ORIG_STATIC_TEX_WANTED_MIPS),
     ];
 
-    for (label, sym, prologue, hook, orig_slot) in detours {
+    for (enabled, label, sym, prologue, hook, orig_slot) in detours {
+        if !enabled {
+            crate::log(&format!("vis_oracle: {label} skipped (domain disabled in opt_registry)"));
+            continue;
+        }
         let Some(addr) = at(sym) else {
             crate::log(&format!("vis_oracle: {label} missing from PDB"));
             continue;
@@ -898,80 +1004,87 @@ pub(crate) fn install_all() {
     }
 
     // RIP-relocated detour for APrimalCharacter::UpdateStencilValues (disp32 at 15..19, end 19).
-    if let Some(addr) = at(SYM_UPDATE_STENCIL) {
-        match unsafe {
-            crate::host::hook_detour_rip(
-                addr,
-                PROLOGUE_UPDATE_STENCIL,
-                15,
-                19,
-                hook_update_stencil as *const () as usize,
-                &ORIG_UPDATE_STENCIL,
-            )
-        } {
-            Ok(_) => {
-                ok += 1;
-                crate::log("vis_oracle: hooked APrimalCharacter::UpdateStencilValues");
+    if dom.computations {
+        if let Some(addr) = at(SYM_UPDATE_STENCIL) {
+            match unsafe {
+                crate::host::hook_detour_rip(
+                    addr,
+                    PROLOGUE_UPDATE_STENCIL,
+                    15,
+                    19,
+                    hook_update_stencil as *const () as usize,
+                    &ORIG_UPDATE_STENCIL,
+                )
+            } {
+                Ok(_) => {
+                    ok += 1;
+                    crate::log("vis_oracle: hooked APrimalCharacter::UpdateStencilValues");
+                }
+                Err(e) => crate::log(&format!("vis_oracle: skipped UpdateStencilValues ({e})")),
             }
-            Err(e) => crate::log(&format!("vis_oracle: skipped UpdateStencilValues ({e})")),
         }
     }
 
     // Vtable hook for FSkeletalMeshComponentPreClothTickFunction::ExecuteTick (slot 1).
-    if let (Some(vt), Some(orig_fn)) = (at(SYM_PRE_CLOTH_VT), at(SYM_PRE_CLOTH_EXEC)) {
-        if unsafe {
-            crate::host::hook_vtable(
-                vt,
-                16,
-                orig_fn,
-                hook_pre_cloth_exec as *const () as usize,
-                &ORIG_PRE_CLOTH_EXEC,
-            )
-        }
-        .is_ok()
-        {
-            ok += 1;
-            crate::log("vis_oracle: hooked FSkeletalMeshComponentPreClothTickFunction::ExecuteTick");
-        }
-    }
-
-    // Vtable hooks for UpdateIK (slot 589) on APrimalCharacter, AShooterCharacter, APrimalDinoCharacter.
-    if let Some(orig_char_ik) = at(SYM_UPDATE_IK_CHAR) {
-        for vt_sym in [SYM_PRIMAL_CHAR_VT, SYM_SHOOTER_CHAR_VT] {
-            if let Some(vt) = at(vt_sym) {
-                if unsafe {
-                    crate::host::hook_vtable(
-                        vt,
-                        650,
-                        orig_char_ik,
-                        hook_update_ik_char as *const () as usize,
-                        &ORIG_UPDATE_IK_CHAR,
-                    )
-                }
-                .is_ok()
-                {
-                    ok += 1;
-                }
+    if dom.animations {
+        if let (Some(vt), Some(orig_fn)) = (at(SYM_PRE_CLOTH_VT), at(SYM_PRE_CLOTH_EXEC)) {
+            if unsafe {
+                crate::host::hook_vtable(
+                    vt,
+                    16,
+                    orig_fn,
+                    hook_pre_cloth_exec as *const () as usize,
+                    &ORIG_PRE_CLOTH_EXEC,
+                )
+            }
+            .is_ok()
+            {
+                ok += 1;
+                crate::log("vis_oracle: hooked FSkeletalMeshComponentPreClothTickFunction::ExecuteTick");
             }
         }
-        crate::log("vis_oracle: hooked APrimalCharacter/AShooterCharacter::UpdateIK");
-    }
-    if let (Some(vt), Some(orig_dino_ik)) = (at(SYM_PRIMAL_DINO_VT), at(SYM_UPDATE_IK_DINO)) {
-        if unsafe {
-            crate::host::hook_vtable(
-                vt,
-                650,
-                orig_dino_ik,
-                hook_update_ik_dino as *const () as usize,
-                &ORIG_UPDATE_IK_DINO,
-            )
+
+        // Vtable hooks for UpdateIK (slot 589) on APrimalCharacter, AShooterCharacter, APrimalDinoCharacter.
+        if let Some(orig_char_ik) = at(SYM_UPDATE_IK_CHAR) {
+            for vt_sym in [SYM_PRIMAL_CHAR_VT, SYM_SHOOTER_CHAR_VT] {
+                if let Some(vt) = at(vt_sym) {
+                    if unsafe {
+                        crate::host::hook_vtable(
+                            vt,
+                            650,
+                            orig_char_ik,
+                            hook_update_ik_char as *const () as usize,
+                            &ORIG_UPDATE_IK_CHAR,
+                        )
+                    }
+                    .is_ok()
+                    {
+                        ok += 1;
+                    }
+                }
+            }
+            crate::log("vis_oracle: hooked APrimalCharacter/AShooterCharacter::UpdateIK");
         }
-        .is_ok()
-        {
-            ok += 1;
-            crate::log("vis_oracle: hooked APrimalDinoCharacter::UpdateIK");
+        if let (Some(vt), Some(orig_dino_ik)) = (at(SYM_PRIMAL_DINO_VT), at(SYM_UPDATE_IK_DINO)) {
+            if unsafe {
+                crate::host::hook_vtable(
+                    vt,
+                    650,
+                    orig_dino_ik,
+                    hook_update_ik_dino as *const () as usize,
+                    &ORIG_UPDATE_IK_DINO,
+                )
+            }
+            .is_ok()
+            {
+                ok += 1;
+                crate::log("vis_oracle: hooked APrimalDinoCharacter::UpdateIK");
+            }
         }
     }
 
-    crate::log(&format!("vis_oracle: unified 5-domain visibility engine active ({ok} hooks)"));
+    crate::log(&format!(
+        "vis_oracle: unified 5-domain visibility engine active ({ok} hooks, anim={} pos={} comp={} gfx={} data={})",
+        dom.animations, dom.position, dom.computations, dom.graphics, dom.data
+    ));
 }

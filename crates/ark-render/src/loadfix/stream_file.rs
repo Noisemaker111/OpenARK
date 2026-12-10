@@ -9,6 +9,7 @@
 //! a bounded L1 RAM + L2 Zstd sparse disk LRU cache and `[!CanSee]`-prioritized predictive
 //! spatial prefetch fed from `crate::vis_oracle`.
 
+use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -17,7 +18,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use ark_stream::http_origin::{HttpOriginUrl, HttpRangeResponse, HttpRangeTransport};
 use ark_stream::origin::{
     resolve_l2_disk_mb_from, DirChild, OriginClient, OriginClientConfig, OriginClientMetrics,
-    OriginFileHandle,
+    OriginFileHandle, ORIGIN_BLOCK_SIZE,
 };
 use ark_stream::texwire_meta::{TexWireMeta, WireCodec};
 
@@ -71,17 +72,36 @@ static LIVE_STREAM_HANDLES: AtomicUsize = AtomicUsize::new(0);
 pub(crate) struct FStreamFileHandle {
     vtable: *const IFileHandleVtable,
     inner: Option<OriginFileHandle>,
+    file_hash: u64,
+    last_tracked_blk: u32,
     counted: bool,
 }
 
 const _: () = assert!(core::mem::offset_of!(FStreamFileHandle, vtable) == 0);
 
+#[inline]
+fn fnv1a_path_hash(path: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in path.as_bytes() {
+        h ^= b.to_ascii_lowercase() as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
 impl FStreamFileHandle {
+    #[cfg(test)]
     pub(crate) fn into_raw(handle: OriginFileHandle) -> *mut c_void {
+        Self::into_raw_with_hash(handle, 0)
+    }
+
+    pub(crate) fn into_raw_with_hash(handle: OriginFileHandle, file_hash: u64) -> *mut c_void {
         LIVE_STREAM_HANDLES.fetch_add(1, Ordering::Relaxed);
         let boxed = Box::new(Self {
             vtable: &STREAM_FILE_VTABLE,
             inner: Some(handle),
+            file_hash,
+            last_tracked_blk: u32::MAX,
             counted: true,
         });
         Box::into_raw(boxed).cast::<c_void>()
@@ -161,7 +181,46 @@ unsafe extern "system" fn stream_file_read(
         return false;
     }
     let slice = unsafe { std::slice::from_raw_parts_mut(dst, bytes_to_read as usize) };
-    unsafe { (*this).inner.as_mut().is_some_and(|h| h.read(slice)) }
+    let file_hash = unsafe { (*this).file_hash };
+    let prev_tracked_blk = unsafe { (*this).last_tracked_blk };
+    let (in_bounds, ok, block_idx) = unsafe {
+        match (*this).inner.as_mut() {
+            Some(h) => {
+                let pos = h.tell();
+                let size = h.size();
+                let in_bounds = pos >= 0
+                    && size >= 0
+                    && (pos as u64).saturating_add(bytes_to_read as u64) <= size as u64;
+                let blk = (pos.max(0) as u64 / ORIGIN_BLOCK_SIZE as u64) as u32;
+                let ok = h.read(slice);
+                (in_bounds, ok, blk)
+            }
+            None => (false, false, u32::MAX),
+        }
+    };
+    if in_bounds && !ok {
+        let (in_world, world_frames) = crate::diag::world_frame_state();
+        record_stream_read_outcome(in_bounds, ok, in_world, world_frames);
+    } else if ok && block_idx != prev_tracked_blk {
+        unsafe { (*this).last_tracked_blk = block_idx };
+        if EVICTION_GEN.load(Ordering::Relaxed) > 0 {
+            if let Some(c) = client() {
+                let net_misses = c.metrics().net_misses;
+                if let Some(tracker) = THRASH_TRACKER.get() {
+                    if let Ok(mut g) = tracker.try_lock() {
+                        g.record_chunk_fetch(
+                            crate::diag::elapsed_ms(),
+                            file_hash,
+                            block_idx,
+                            ORIGIN_BLOCK_SIZE as u32,
+                            net_misses,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    ok
 }
 
 unsafe extern "system" fn stream_file_write(
@@ -196,6 +255,143 @@ struct SpatialTracker {
 
 static SPATIAL_TRACKER: OnceLock<Mutex<SpatialTracker>> = OnceLock::new();
 static SPATIAL_HINTS_SENT: AtomicU64 = AtomicU64::new(0);
+static FAILED_INDEXED_READS: AtomicU64 = AtomicU64::new(0);
+static EVICTION_GEN: AtomicU64 = AtomicU64::new(0);
+static THRASH_TRACKER: OnceLock<Mutex<StreamThrashTracker>> = OnceLock::new();
+
+const THRASH_WINDOW_MS: u64 = 10_000;
+const MAX_TRACKED_FETCHES: usize = 256;
+
+/// Rolling 10-second window tracking per-chunk network refetches vs camera travel (meters)
+/// for Layer-2 `STREAM_THRASH_OSCILLATION`. Only counts fetches backed by real `net_misses`
+/// increments (L1/L2 cache hits never count as refetches).
+#[derive(Debug, Default)]
+pub struct StreamThrashTracker {
+    window_start_ms: u64,
+    anchor_pos: Option<[f32; 3]>,
+    max_travel_m: f32,
+    last_net_misses: u64,
+    /// `(ts_ms, chunk_key, chunk_offset, chunk_len)`
+    fetches: VecDeque<(u64, u64, u64, u32)>,
+}
+
+impl StreamThrashTracker {
+    pub fn reset(&mut self) {
+        self.window_start_ms = 0;
+        self.anchor_pos = None;
+        self.max_travel_m = 0.0;
+        self.fetches.clear();
+    }
+
+    fn prune(&mut self, now_ms: u64) {
+        let cutoff = now_ms.saturating_sub(THRASH_WINDOW_MS);
+        while self.fetches.front().is_some_and(|&(ts, _, _, _)| ts < cutoff) {
+            self.fetches.pop_front();
+        }
+    }
+
+    pub fn on_camera_sample(&mut self, now_ms: u64, pos: [f32; 3]) {
+        self.prune(now_ms);
+        if self.anchor_pos.is_none() || now_ms.saturating_sub(self.window_start_ms) > THRASH_WINDOW_MS {
+            self.window_start_ms = now_ms;
+            self.anchor_pos = Some(pos);
+            self.max_travel_m = 0.0;
+            return;
+        }
+        if let Some(anchor) = self.anchor_pos {
+            let dx = pos[0] - anchor[0];
+            let dy = pos[1] - anchor[1];
+            let dz = pos[2] - anchor[2];
+            let dist_m = (dx * dx + dy * dy + dz * dz).sqrt() / 100.0;
+            if dist_m.is_finite() {
+                self.max_travel_m = self.max_travel_m.max(dist_m);
+            }
+        }
+    }
+
+    pub fn record_chunk_fetch(
+        &mut self,
+        now_ms: u64,
+        file_hash: u64,
+        block_idx: u32,
+        block_len: u32,
+        cur_net_misses: u64,
+    ) {
+        if cur_net_misses <= self.last_net_misses {
+            return;
+        }
+        self.last_net_misses = cur_net_misses;
+        self.prune(now_ms);
+        if self.fetches.len() >= MAX_TRACKED_FETCHES {
+            self.fetches.pop_front();
+        }
+        let key = file_hash ^ ((block_idx as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        let offset = (block_idx as u64).saturating_mul(ORIGIN_BLOCK_SIZE as u64);
+        self.fetches.push_back((now_ms, key, offset, block_len));
+    }
+
+    pub fn build_probe(&self, active: bool, now_ms: u64) -> crate::invariants::StreamThrashProbe {
+        if !active {
+            return crate::invariants::StreamThrashProbe::default();
+        }
+        let cutoff = now_ms.saturating_sub(THRASH_WINDOW_MS);
+        let mut counts: HashMap<u64, (u64, u64, u64, u64, u32)> = HashMap::new();
+        for &(ts, key, off, len) in &self.fetches {
+            if ts < cutoff {
+                continue;
+            }
+            let e = counts.entry(key).or_insert((0, ts, ts, off, len));
+            e.0 += 1;
+            e.1 = e.1.min(ts);
+            e.2 = e.2.max(ts);
+        }
+        let mut best = (0u64, 0u64, 0u64, 0u64, 0u32);
+        for &v in counts.values() {
+            if v.0 > best.0 {
+                best = v;
+            }
+        }
+        let window_secs = if best.0 >= 2 {
+            ((best.2.saturating_sub(best.1)) as f32 / 1000.0).max(0.001)
+        } else {
+            (now_ms.saturating_sub(self.window_start_ms) as f32 / 1000.0).max(0.0)
+        };
+        crate::invariants::StreamThrashProbe {
+            active: true,
+            window_secs,
+            camera_travel_m: self.max_travel_m,
+            max_chunk_refetches: best.0,
+            hot_chunk_offset: best.3,
+            hot_chunk_len: best.4,
+        }
+    }
+}
+
+/// Records an in-bounds `FStreamFileHandle::read` failure into Layer-2 `ASSET_FALLBACK_BOUND`
+/// once in-world past `WORLD_MIN_FRAMES`. Returns `true` iff forwarded to `invariants`.
+pub(crate) fn record_stream_read_outcome(
+    in_bounds: bool,
+    ok: bool,
+    in_world: bool,
+    world_frames: u64,
+) -> bool {
+    if !in_bounds || ok {
+        return false;
+    }
+    FAILED_INDEXED_READS.fetch_add(1, Ordering::Relaxed);
+    if in_world && world_frames >= crate::invariants::WORLD_MIN_FRAMES {
+        crate::invariants::add_asset_fallbacks(in_world, world_frames, 0, 0, 0, 1);
+        return true;
+    }
+    false
+}
+
+/// Whether `loadfix.stream_file` is enabled in Layer-4 `opt_registry` (including transitive
+/// `loadfix` dependency).
+#[inline]
+pub(crate) fn opt_enabled() -> bool {
+    crate::opt_registry::is_enabled(crate::opt_registry::ids::LOADFIX_STREAM_FILE)
+}
 
 #[inline]
 pub fn is_active() -> bool {
@@ -489,6 +685,9 @@ impl HttpRangeTransport for WinHttpRangeTransport {
 /// Connects to the opt-in `ark-stream` origin server if `-arkstream=<url>` or `ARK_STREAM_URL` is set.
 /// Returns immediately with zero allocations and zero network I/O when disabled.
 pub(super) fn install() {
+    if !opt_enabled() {
+        return;
+    }
     let Some(server_url) = resolve_stream_url() else {
         return;
     };
@@ -604,7 +803,7 @@ pub(crate) fn open_read(norm_path: &str) -> *mut c_void {
         return std::ptr::null_mut();
     };
     match c.open_read(norm_path) {
-        Some(fh) => FStreamFileHandle::into_raw(fh),
+        Some(fh) => FStreamFileHandle::into_raw_with_hash(fh, fnv1a_path_hash(norm_path)),
         None => std::ptr::null_mut(),
     }
 }
@@ -703,6 +902,11 @@ pub fn on_game_context(map: &str, loading: bool, has_pawn: bool) {
                     t.last_ms = 0;
                 }
             }
+            if let Some(thrash) = THRASH_TRACKER.get() {
+                if let Ok(mut t) = thrash.lock() {
+                    t.reset();
+                }
+            }
         }
     }
     if !loading && map.eq_ignore_ascii_case("MainMenu") {
@@ -743,7 +947,12 @@ pub fn tick_spatial_prefetch(player_pos: Option<[f32; 3]>, active_map: &str) {
     if active_map.is_empty() || active_map.eq_ignore_ascii_case("MainMenu") {
         return;
     }
-    let snap = crate::vis_oracle::latest_snapshot();
+    let vis_data_on = crate::opt_registry::is_enabled(crate::opt_registry::ids::VIS_ORACLE_DATA);
+    let snap = if vis_data_on {
+        crate::vis_oracle::latest_snapshot()
+    } else {
+        VisibilitySnapshot::EMPTY
+    };
     let pos = if snap.valid {
         snap.view_origin
     } else if let Some(p) = player_pos {
@@ -779,6 +988,20 @@ pub fn tick_spatial_prefetch(player_pos: Option<[f32; 3]>, active_map: &str) {
         t.last_ms = now_ms;
         vel
     };
+
+    // Feed Layer-2 `STREAM_THRASH_OSCILLATION` on the 2-second cadence (zero hot-path locks).
+    let m = c.metrics();
+    EVICTION_GEN.store(m.l1_evictions.saturating_add(m.l2_evictions), Ordering::Relaxed);
+    let thrash_probe = {
+        let tt = THRASH_TRACKER.get_or_init(|| Mutex::new(StreamThrashTracker::default()));
+        tt.lock().ok().map(|mut g| {
+            g.on_camera_sample(now_ms, pos);
+            g.build_probe(true, now_ms)
+        })
+    };
+    if let Some(p) = thrash_probe {
+        crate::invariants::publish_stream_thrash(p);
+    }
 
     // Rank active map sublevels using `vis_oracle` camera frustum (`[!CanSee]` deprioritization)
     // + 3-second velocity lookahead, resolving all 13 official map package aliases (`Gen2` ->
@@ -843,6 +1066,14 @@ pub(super) fn on_deactivate() {
         .and_then(|m| m.lock().ok().map(|s| s.clone()))
         .unwrap_or_default();
     log_milestone("final", &map);
+    if let Some(tt) = THRASH_TRACKER.get() {
+        if let Ok(mut g) = tt.lock() {
+            let probe = g.build_probe(true, crate::diag::elapsed_ms());
+            crate::invariants::publish_stream_thrash(probe);
+            g.reset();
+        }
+    }
+    EVICTION_GEN.store(0, Ordering::Relaxed);
     let live = live_handle_count();
     if live > 0 {
         crate::log(&format!("ark-stream: {live} live FStreamFileHandle(s) still held by UE4 across deactivate"));
@@ -861,6 +1092,10 @@ mod tests {
     use crate::vis_oracle::math::PlaneGroup;
     use sha2::{Digest, Sha256};
 
+    /// Serializes tests that construct `FStreamFileHandle` and assert exact `LIVE_STREAM_HANDLES`
+    /// transitions so parallel `cargo test` runs never race on the process-wide handle counter.
+    static HANDLE_TEST_LOCK: Mutex<()> = Mutex::new(());
+
     unsafe fn vtable_of(raw: *mut c_void) -> &'static IFileHandleVtable {
         let h = raw.cast::<FStreamFileHandle>();
         unsafe { &*(*h).vtable }
@@ -868,6 +1103,7 @@ mod tests {
 
     #[test]
     fn stream_file_handle_vtable_matches_ue4_ifilehandle_abi_and_sha256_parity() {
+        let _handle_guard = HANDLE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("ark-render-stream-vtable-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("ARK");
@@ -1010,6 +1246,7 @@ mod tests {
 
     #[test]
     fn all_13_maps_and_workshop_mods_stream_via_ifilehandle_vtable_and_spatial_prefetch() {
+        let _handle_guard = HANDLE_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let base = std::env::temp_dir().join(format!("ark-render-stream-all13-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let root = base.join("ARK");
@@ -1097,5 +1334,78 @@ mod tests {
         cli.shutdown();
         srv.stop();
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn stream_file_opt_registry_gating_and_layer2_traps_work_without_false_positives() {
+        use crate::invariants::{InvariantCode, UniversalConservationProbes, evaluate_invariants};
+        use crate::opt_registry::{self, OptOverrideConfig, OPT_REGISTRY, ids};
+
+        // 1. Per-domain opt_registry gating for loadfix.stream_file (BootOnly leaf under loadfix).
+        assert!(opt_enabled(), "loadfix.stream_file must default to enabled");
+        let idx_of = |id: &str| OPT_REGISTRY.iter().position(|d| d.id == id).unwrap();
+        let disable_leaf = OptOverrideConfig::from_env_fn(|k| {
+            (k == "ARK_OPT_DISABLE").then(|| ids::LOADFIX_STREAM_FILE.to_string())
+        });
+        let s_leaf = opt_registry::evaluate_opt_states(&OPT_REGISTRY, &disable_leaf);
+        assert!(s_leaf[idx_of(ids::LOADFIX)], "disabling leaf must keep parent loadfix on");
+        assert!(!s_leaf[idx_of(ids::LOADFIX_STREAM_FILE)]);
+
+        let disable_parent = OptOverrideConfig::from_env_fn(|k| {
+            (k == "ARK_OPT_DISABLE").then(|| ids::LOADFIX.to_string())
+        });
+        let s_parent = opt_registry::evaluate_opt_states(&OPT_REGISTRY, &disable_parent);
+        assert!(!s_parent[idx_of(ids::LOADFIX)] && !s_parent[idx_of(ids::LOADFIX_STREAM_FILE)]);
+
+        // 2. ASSET_FALLBACK_BOUND feed: EOF/partial/pre-world failures emit 0 traps; real in-world
+        //    in-bounds failure trips ASSET_FALLBACK_BOUND.
+        {
+            let _inv_lock = crate::invariants::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            crate::invariants::on_activate();
+            assert!(!record_stream_read_outcome(false, false, true, 500), "EOF/partial read is not a failure");
+            assert!(!record_stream_read_outcome(true, true, true, 500), "successful read is not a failure");
+            assert!(!record_stream_read_outcome(true, false, false, 0), "menu/load read must not trip");
+            assert!(!record_stream_read_outcome(true, false, true, 50), "early frames (<100) must not trip");
+            assert!(evaluate_invariants(&crate::invariants::snapshot()).is_empty());
+
+            assert!(record_stream_read_outcome(true, false, true, 150));
+            let codes: Vec<InvariantCode> = evaluate_invariants(&crate::invariants::snapshot())
+                .into_iter()
+                .map(|f| f.code)
+                .collect();
+            assert_eq!(codes, vec![InvariantCode::AssetFallbackBound]);
+            crate::invariants::on_activate();
+        }
+
+        // 3. STREAM_THRASH_OSCILLATION tracker: L1/L2 hits & fast flight emit 0 traps; 3+ net
+        //    refetches of the same chunk within 10 s while camera moves < 50 m trips the trap.
+        let mut tt = StreamThrashTracker::default();
+        let file_h = fnv1a_path_hash("shootergame/content/test.uasset");
+        tt.on_camera_sample(1_000, [0.0, 0.0, 0.0]);
+        // Repeated reads with unchanged net_misses (L1/L2 hits) -> 0 refetches.
+        tt.record_chunk_fetch(1_500, file_h, 4, ORIGIN_BLOCK_SIZE as u32, 0);
+        tt.record_chunk_fetch(2_000, file_h, 4, ORIGIN_BLOCK_SIZE as u32, 0);
+        tt.record_chunk_fetch(2_500, file_h, 4, ORIGIN_BLOCK_SIZE as u32, 0);
+        let mut probes = UniversalConservationProbes::EMPTY;
+        probes.stream_thrash = tt.build_probe(true, 2_500);
+        assert_eq!(probes.stream_thrash.max_chunk_refetches, 0);
+        assert!(evaluate_invariants(&probes).is_empty());
+
+        // 3 confirmed network refetches of block 4 within 4 s while camera moves only 10 m (1000 UU) -> TRIPS!
+        tt.on_camera_sample(4_000, [1000.0, 0.0, 0.0]);
+        tt.record_chunk_fetch(3_000, file_h, 4, ORIGIN_BLOCK_SIZE as u32, 1);
+        tt.record_chunk_fetch(4_500, file_h, 4, ORIGIN_BLOCK_SIZE as u32, 2);
+        tt.record_chunk_fetch(6_000, file_h, 4, ORIGIN_BLOCK_SIZE as u32, 3);
+        probes.stream_thrash = tt.build_probe(true, 6_000);
+        assert_eq!(probes.stream_thrash.max_chunk_refetches, 3);
+        assert_eq!(probes.stream_thrash.hot_chunk_offset, 4 * ORIGIN_BLOCK_SIZE as u64);
+        let codes: Vec<InvariantCode> = evaluate_invariants(&probes).into_iter().map(|f| f.code).collect();
+        assert_eq!(codes, vec![InvariantCode::StreamThrashOscillation]);
+
+        // Fast camera flight (> 50 m = > 5000 UU) in the same window excludes thrash -> 0 traps.
+        tt.on_camera_sample(6_500, [10_000.0, 0.0, 0.0]);
+        probes.stream_thrash = tt.build_probe(true, 6_500);
+        assert!(probes.stream_thrash.camera_travel_m >= 50.0);
+        assert!(evaluate_invariants(&probes).is_empty(), "fast flight must not false-positive");
     }
 }

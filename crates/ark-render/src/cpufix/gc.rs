@@ -75,8 +75,17 @@ const PATCHES: &[BytePatch] = &[
     },
 ];
 
+#[inline]
+pub(super) fn should_install_with(no_gc_switch: bool, opt_enabled: bool) -> bool {
+    !no_gc_switch && opt_enabled
+}
+
 pub(super) fn install(at: &dyn Fn(&str) -> Option<usize>) {
-    if crate::has_switch("-noarkgcfix") {
+    if !should_install_with(
+        crate::has_switch("-noarkgcfix"),
+        crate::opt_registry::is_enabled(crate::opt_registry::ids::CPUFIX_GC_INCREMENTAL_PURGE),
+    ) {
+        crate::log("cpufix/gc: skipped (disabled by -noarkgcfix or opt_registry cpufix.gc_incremental_purge)");
         return;
     }
     let mut applied = 0usize;

@@ -193,6 +193,38 @@ static GFRAME_COUNTER_ADDR: AtomicUsize = AtomicUsize::new(0);
 
 static GUOBJECT_ARRAY_ADDR: AtomicUsize = AtomicUsize::new(0);
 static INSTALLED: AtomicBool = AtomicBool::new(false);
+static TIMER_TICKS: AtomicU64 = AtomicU64::new(0);
+static TIMER_BAD_DELTAS: AtomicU64 = AtomicU64::new(0);
+
+/// Whether `cpufix.gc_incremental_purge` is active (respects both `-noarkgcfix` and Layer-4
+/// `opt_registry::is_enabled`, including transitive `cpufix` / `hooks.root` dependencies).
+#[inline]
+pub fn is_gc_incremental_purge_enabled() -> bool {
+    gc::should_install_with(
+        crate::has_switch("-noarkgcfix"),
+        crate::opt_registry::is_enabled(crate::opt_registry::ids::CPUFIX_GC_INCREMENTAL_PURGE),
+    )
+}
+
+/// Zero-overhead `FTimerManager::Tick(delta)` conservation observer. Healthy finite `delta >= 0`
+/// takes a single relaxed atomic increment; corrupted negative/non-finite deltas publish a
+/// Layer-2 `WORLD_CLOCK_OR_SAVE_DRIFT` probe immediately.
+#[inline]
+pub(crate) fn observe_timer_tick(delta: f32) -> bool {
+    TIMER_TICKS.fetch_add(1, Ordering::Relaxed);
+    if delta.is_finite() && delta >= 0.0 {
+        return true;
+    }
+    TIMER_BAD_DELTAS.fetch_add(1, Ordering::Relaxed);
+    crate::invariants::publish_clock_save(crate::invariants::WorldClockSaveProbe {
+        active: true,
+        paused_or_loading: false,
+        sample_window_secs: crate::invariants::WORLD_CLOCK_MIN_WINDOW_SECS,
+        clock_rate: 0.0,
+        ..Default::default()
+    });
+    false
+}
 
 #[inline]
 fn gframe_counter() -> u64 { crate::ue::gframe_counter() as u64 }
@@ -273,7 +305,11 @@ pub fn install() {
         }
     }
 
-    gc::install(&at);
+    if is_gc_incremental_purge_enabled() {
+        gc::install(&at);
+    } else {
+        crate::log("cpufix: cpufix.gc_incremental_purge disabled (skipping incremental GC byte patches)");
+    }
 
     let extra_specs: [(&str, &str, &[u8], usize, &AtomicUsize); 5] = [
         ("Tick_SearchForPOIs movement gate", SYM_TICK_SEARCH_POIS, PROLOGUE_TICK_SEARCH_POIS, tick_search_for_pois as *const () as usize, &TICK_POI_ORIG),
@@ -470,6 +506,60 @@ pub fn install() {
                 crate::log(&format!("cpufix: FTimerManager prologue mismatch (set={set_ok}, tick={tick_ok})"));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::invariants::{InvariantCode, evaluate_invariants};
+    use crate::opt_registry::{self, ids};
+
+    struct OptRestore {
+        id: &'static str,
+    }
+    impl Drop for OptRestore {
+        fn drop(&mut self) {
+            opt_registry::set_enabled_live(self.id, true);
+        }
+    }
+
+    #[test]
+    fn gc_incremental_purge_respects_leaf_and_parent_opt_registry_toggles() {
+        let _lock = opt_registry::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _r1 = OptRestore { id: ids::CPUFIX_GC_INCREMENTAL_PURGE };
+        let _r2 = OptRestore { id: ids::CPUFIX };
+
+        assert!(gc::should_install_with(false, opt_registry::is_enabled(ids::CPUFIX_GC_INCREMENTAL_PURGE)));
+        assert!(!gc::should_install_with(true, opt_registry::is_enabled(ids::CPUFIX_GC_INCREMENTAL_PURGE)));
+
+        assert!(opt_registry::set_enabled_live(ids::CPUFIX_GC_INCREMENTAL_PURGE, false));
+        assert!(!gc::should_install_with(false, opt_registry::is_enabled(ids::CPUFIX_GC_INCREMENTAL_PURGE)));
+        assert!(opt_registry::is_enabled(ids::CPUFIX), "disabling leaf must leave parent cpufix enabled");
+
+        assert!(opt_registry::set_enabled_live(ids::CPUFIX_GC_INCREMENTAL_PURGE, true));
+        assert!(opt_registry::set_enabled_live(ids::CPUFIX, false));
+        assert!(
+            !gc::should_install_with(false, opt_registry::is_enabled(ids::CPUFIX_GC_INCREMENTAL_PURGE)),
+            "disabling parent cpufix must transitively disable cpufix.gc_incremental_purge"
+        );
+    }
+
+    #[test]
+    fn observe_timer_tick_ignores_healthy_deltas_and_traps_corrupted_delta() {
+        let _lock = crate::invariants::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::invariants::on_activate();
+        assert!(observe_timer_tick(0.016));
+        assert!(observe_timer_tick(0.0));
+        assert!(evaluate_invariants(&crate::invariants::snapshot()).is_empty());
+
+        assert!(!observe_timer_tick(-0.05));
+        let codes: Vec<InvariantCode> = evaluate_invariants(&crate::invariants::snapshot())
+            .into_iter()
+            .map(|f| f.code)
+            .collect();
+        assert_eq!(codes, vec![InvariantCode::WorldClockOrSaveDrift]);
+        crate::invariants::on_activate();
     }
 }
 
