@@ -1,17 +1,103 @@
-# ASA Dedicated Server — Wave 11 RAM (cave/water dino hibernation): measured, NOT shipped default
+# ASA dedicated server Wave 11 proof
 
 Goal: hibernate the ~2,200 always-live `bDirectlyLinkDinoCount` cave/water dinos through ARK's own
 `AHibernationManager` so an empty server drops below 1.00 GB private RAM, with all wild dinos intact.
 
-Result: the RAM cut is real (**1.21 → 0.92–0.93 GB private**, **1.26 → 0.98–0.99 GB WS**), but
-every route tried changes how many wild dinos the rest of the map spawns. Wave 11 therefore ships
-**opt-in only** (`ASA_WAVE11=1`). Unset is zero hooks and zero patches, so the default server is
-byte-for-byte the Wave 10 server. Code: `crates/asa-payload/src/wave11_ram.rs`; targets in
-`crates/asa-abi/src/lib.rs` (`hooks::SPAWN_ENTRY_DIRECT_LINK_GATE`, `HIBER_ADD_SPAWNED_DINO`,
-`HIBER_AWAKEN_SPAWN_DATA`, `PRIMAL_DINO_STASIS`, `RESYNC_ZONE_VOLUMES_HIBER`, `DINO_DB_FIND_ENTRY_FN`,
-`SOFT_OBJECT_PATH_SET_PATH_FN`, `FMEMORY_FREE_FN`), `91/91` matched by `asatool verify server`.
+Wave 11 stays opt-in with `ASA_WAVE11=1`. Unset leaves the Wave 10 path active. Explicit
+`ASA_WAVE11=0` keeps the wake accounting and native hibernation serialization available for saves
+already written with Wave 11.
 
-## Live A/B (local Ryzen 9 3900X, `TheIsland_WP`, 0 players, BuildID 27074209, cold boot, hidden console)
+## Final cold A/B
+
+Both 90 s runs used the same server build, zero players and native hibernation serialization.
+The saved populations and spawner counts were read from SQLite after each clean shutdown.
+
+| Metric | Wave 11 off | Fixed Wave 11 on |
+| --- | ---: | ---: |
+| Private / working set | 1.230 / 1.287 GiB | 1.024 / 1.083 GiB |
+| CPU as a percent of one core | 2.22% | 1.74% |
+| SaveWorld log / RCON | 17.6 / 78.9 ms | 12.1 / 48.5 ms |
+| Saved wild dinos | 14,140 | 15,428 |
+| Regular ocean | 5,403 | 6,461 |
+| Regular land | 6,482 | 6,901 |
+| Live/stasised wild dinos | 2,179 | 0 |
+| Direct-link hibernated | 0 | 1,999 |
+| Populated sectors | 16/16 | 16/16 |
+| SQLite integrity of save and backup | ok / ok | ok / ok |
+
+The control fell below its prior stock band. The fixed ocean population also matched the
+independent diagnostics that measured 6,289 and 6,322 ocean dinos with Wave 11 off. A prior
+90 s pair with the original save cache still enabled recorded 15,266 saved dinos off and
+15,056 on, both across 16/16 sectors. Fixed cold private RAM measured 1.012 GiB in that
+pair and 1.024 GiB here. The final cold run synchronously loaded 32 selected direct-link
+classes with zero misses. The warm run needed no synchronous direct-link class loads before
+sampling and came in at 0.914 GiB private. The cold RAM gate is still unmet.
+
+## Ocean-spawner root cause
+
+The failure starts before `SpawnEntry` (`0x05A26610`). The direct-link gate at `0x05A27537` routes
+the selected dino to `AddSpawnedDinoToHibernation` instead of the actor path at `0x05A25850`.
+The actor path resolves at `0x05A258B0`, retains an already loaded class at `0x05A25945`, and
+loads an unresolved class at `0x05A2595F`. The hibernation route originally did none of those.
+
+`IsNPCSpawnEntryAllowed` resolves each candidate via non-loading `TSoftObjectPtr::Get`
+(`0x015FBE10`, called at `0x05A22E5F`). Null branches from `0x05A22E6A` to the reject block
+at `0x05A22FD0`. When no entry survives that filter, `0x05A24D6A` exits before tracing a spawn
+location. The parent increments `NumSpawnFailures` at `0x05A1D7D5`.
+
+Paired breakpoint counts at the first 15 s game-thread checkpoint, with branches replayed
+unchanged, isolated the failure to regular water managers (`bOnlySpawnInWater=1`,
+`bDirectlyLinkDinoCount=0`):
+
+| Path | Wave 11 off | Original Wave 11 on |
+| --- | ---: | ---: |
+| No spawn candidate allowed, `0x05A24D6A` | 804 / 16,466 | 19,066 / 21,551 |
+| Candidate reached the soft-path equality check, `0x05A22F27` | 303,672 | 0 |
+| Reached `SpawnEntry`, `0x05A2668E` | 65,284 | 6,683 |
+| Entered native hibernation, `0x05A27572` | 6,171 | 2,737 |
+
+Loading every missing class from the filter overshot the control, reaching 23,119 wild dinos.
+The fix preserves native class resolution only for the direct-link class already selected for
+hibernation. It uses the same asset manager and keeps the native species and location checks.
+The targeted run loaded 31 classes and missed none. A separate diagnostic pair recovered regular
+ocean from the broken run's 2,527 to 6,461, with 6,322 in the control. The targeted diagnostic
+run had 15,192 wild dinos and 1,987 direct-link hibernated records.
+
+## Warm save and hot reload
+
+- The existing hibernation cache replays the serialized body through `FArchive::Serialize`
+  (`FPrimalSaveArchive` vtable slot `+0x178`) on a repeat save. Native serialization walks the
+  FName table at `0x05A194E8 → 0x014CEFB0` and registers those names in the new save header.
+  The replay lost 21 names in one 15,056-record save. The engine kept all records on load, but
+  15,056 records could no longer resolve their spawner names. Explicit Wave 11 on and off
+  use native serialization through the existing `ASA_NO_HIBER_CACHE` install option. The option
+  is restored to its incoming value immediately after initialization.
+- With native serialization, the engine restored the saved direct-link count of 2,066. The
+  previous resync hook added 1,641.4 again, reporting 3,707.4. Resync now refreshes the manager
+  index without changing the saved count. The wake hook subtracts the CDO weight used by the
+  actor-spawn increment at `0x05A25E52`, rather than the separate DinoDB volume weight.
+- The clean warm run kept 15,415 / 15,415 records from 120 classes with zero drops. Before and
+  after warm start and both hot reloads, sorted raw hibernation records had the same SHA-256
+  `a910afe70cacbc07340129dfd44986794636d7be0246d6b474596bd8bd4afe32`. Population was 6,529
+  ocean, 6,753 land and 2,066 direct-link. Private / WS was 0.91 / 0.96 GiB. SaveWorld logged
+  15.5 ms and took 51.3 ms over RCON. SQLite returned `ok` for the save and both backups.
+- Same-PID hot reload into explicit opt-out and back to opt-in took 460 ms and 602 ms,
+  measured through a successful RCON response. The loader reported 46 detaches for each transition.
+  The outgoing on generation restored the stock gate with `rc=0`, the off generation left it
+  closed, and the final on generation opened it and restored it at shutdown. The run ended
+  with no crash log, server process, `VERSION.dll` or shadow payloads.
+- The Wave 11 census now runs only in the game-thread stats callback. The historical
+  `WRITE 0x24` crashes were logged before `asa_payload_shutdown`, so the exit callback cannot
+  account for those incidents. The census-enabled opt-out diagnostic runs in this investigation
+  exited cleanly. The original heap write remains unattributed.
+
+The final offline gate passes 75 Rust tests and 94 binary targets. All new live runs used
+`AltSaveDirectoryName=AsaWave11Test`, the local hidden dedicated server and the isolated
+`target/wave11-srv` build directory.
+
+## Original Wave 11 measurements
+
+### Live A/B (local Ryzen 9 3900X, `TheIsland_WP`, 0 players, BuildID 27074209)
 
 | Run | Mode | Private / WS (peak) | CPU 1 core | SaveWorld log / RCON | Save | Live census (regular hibernated + cave) |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -25,7 +111,7 @@ Stock baseline with Wave 9's boot fast-forward disabled (`ASA_NO_FAST_ADVERTISE=
 Every run: `post no stray ArkAscendedServer.exe or VERSION.dll remains` except the two exit crashes
 noted under Open items.
 
-## What breaks parity (per-spawner census, `ASA_WAVE11_CENSUS=<file>`)
+### Original parity failure (per-spawner census, `ASA_WAVE11_CENSUS=<file>`)
 
 The census walks `AHibernationManager::Entities` and every `ANPCZoneManager`, and dumps hibernated
 entities per manager and per species plus each spawner's `cur / desired / spawned / fails`.
@@ -38,12 +124,12 @@ entities per manager and per species plus each spawner's `cur / desired / spawne
    species (Manta −952, Coel −593, Trilobite −481, Salmon −439, Megalodon −201), not cave species.
    Ruled out by live runs: the zone-volume charge (fixed, see below; only helped caves), the octree
    density weight (`[rec+0x20]`, zeroed: no change), and Wave 9's boot fast-forward (disabled: same
-   loss). Root cause of the ocean spawn failures is not yet found.
+   loss). The class-residency failure is documented above.
 2. **Stasis route (gate closed, live cave spawns re-hibernated on `Stasis()`), much closer.** Ocean is
    intact (−56), but regular land is ~−490 and only 1,538 of ~2,250 cave dinos come back as
    hibernated actors; total 14,201 vs 15,474.
 
-## Bugs fixed in the WIP (all kept, all unit-tested)
+### Bugs fixed in the original Wave 11 implementation
 
 | Bug | Effect | Fix |
 | --- | --- | --- |
@@ -54,21 +140,14 @@ entities per manager and per species plus each spawner's `cur / desired / spawne
 | Opting out on a Wave 11 save | Double-count / overspawn | `ASA_WAVE11=0` keeps wake + resync accounting |
 | Stasis re-hibernation unproven | Actor-hibernation path untested with players | Opt-in `ASA_WAVE11_STASIS=1` |
 
-## Open items
+### Open items from the original implementation
 
-- **Ocean spawn failures under the spawn route.** Next step: find what `ANPCZoneManager::SpawnEntry`'s
-  failure path checks for ocean entries (spawn-location validity vs. hibernation state) by diffing
-  failure reasons per attempt, not per spawner.
 - **Stasis route census gap** (land −490, cave −700): check whether actor-hibernated cave entities are
   dropped or merged, and why land spawners lose dinos at all.
-- **Exit-time crash, 2 of 6 `ASA_WAVE11=0` runs, 0 of 9 `=1` runs, 0 of 2 default runs** (VEH log:
-  `AccessViolation WRITE 0x24` in ntdll heap on a worker thread after the final exit `SaveWorld`, before
-  `asa_payload_shutdown`). Both crash runs had the census diagnostic on; Wave 11 only read memory in
-  `=0`. Not attributed; the default build installs nothing from this module.
-- Warm-boot resync and live hot-reload of an opted-in server were not re-proven after the fixes
-  above (the cold A/B already disqualified default-on).
+- **Exit-time crash, 2 of 6 `ASA_WAVE11=0` runs, 0 of 9 `=1` runs, 0 of 2 default runs.**
+  Both exceptions occurred after the final exit `SaveWorld` with the census enabled.
 
-## Default build regression proof
+### Original default build regression proof
 
 Final build, `ASA_WAVE11` unset, two back-to-back cold 90 s runs. Both log
 `wave11_ram off (default; ASA_WAVE11=1 opts in) gate_was_open=false`.
@@ -85,11 +164,13 @@ saves were overwritten by later runs, so no integrity check was taken on a Wave 
 ## Reproduce
 
 ```
-CARGO_TARGET_DIR=target/wave11-srv compute --here cargo test -p asa-abi -p asa-payload    # 74 tests, 0 warnings
-CARGO_TARGET_DIR=target/wave11-srv compute --here cargo build --release -p asa-loader -p asa-payload -p asatool
-target/release/asatool.exe verify server                                                  # 91/91
-bun tools/bench.ts --map TheIsland_WP --sample-sec 90 --cold --loader --env ASA_WAVE11=0
-bun tools/bench.ts --map TheIsland_WP --sample-sec 90 --cold --loader --env ASA_WAVE11=1
-# per-spawner census (diagnostic, ~30% of a core while on):
-bun tools/bench.ts --map TheIsland_WP --sample-sec 30 --cold --loader --env ASA_WAVE11=1 --env ASA_WAVE11_CENSUS=C:\path\census-1.json
+$env:CARGO_TARGET_DIR = 'target/wave11-srv'
+compute --here cargo test -p asa-abi -p asa-payload
+compute --here cargo build --release -p asa-loader -p asa-payload -p asatool
+target/wave11-srv/release/asatool.exe verify server
+bun tools/inspect-save.ts <isolated-save.ark>
 ```
+
+The proof harness reused `tools/bench.ts` with the isolated save directory and prebuilt
+artifacts above. Set `ASA_WAVE11_CENSUS` to an absolute JSON filename for the extra
+per-manager and species counts. Leave it unset for CPU and RAM measurements.

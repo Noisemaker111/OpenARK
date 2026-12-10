@@ -79,7 +79,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
     let enable_fixes = build_match && std::env::var("ASA_NO_FIXES").ok().as_deref() != Some("1");
     if enable_fixes {
         boot_fixes::install(h);
-        save_fixes::install(h);
+        wave11_ram::install_save_fixes(h);
         world_pop::install(h);
         perf_fixes::install(h);
         visibility::install(h);
@@ -142,7 +142,6 @@ pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     world_pop::flush_stats();
     visibility::flush_stats();
     mem_fixes::flush_stats(false);
-    wave11_ram::flush_stats();
     local_mp::flush_stats();
     idle_tick::flush_stats();
     telemetry::flush();

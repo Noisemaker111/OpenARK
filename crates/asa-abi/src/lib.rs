@@ -1016,6 +1016,34 @@ pub mod hooks {
         expected_bytes: &[0x80, 0xBF, 0xEC, 0x05, 0x00, 0x00, 0x00, 0x75, 0x34],
     };
 
+    /// Soft class resolver from the live SpawnEntry route at `0x05A258B0`.
+    pub const SPAWN_GET_CLASS_FN: TargetSpec = TargetSpec {
+        name: "SpawnEntry::GetLoadedDinoClass",
+        rva: 0x051D_70C0,
+        expected_bytes: &[
+            0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x45, 0x4D, 0x42, 0xFC, 0x48, 0x8B, 0xD8,
+        ],
+    };
+
+    /// Retain the resolved class using the stock live-spawn asset manager at `0x05A25945`.
+    pub const SPAWN_RETAIN_CLASS_FN: TargetSpec = TargetSpec {
+        name: "SpawnAssetManager::RetainClass",
+        rva: 0x0525_9130,
+        expected_bytes: &[
+            0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x83, 0xEC, 0x48, 0x4C, 0x8D, 0x91, 0x70, 0x01,
+            0x00, 0x00,
+        ],
+    };
+
+    /// ARK asset manager synchronous resolve used by the live SpawnEntry route at `0x05A2595F`.
+    pub const SPAWN_LOAD_CLASS_FN: TargetSpec = TargetSpec {
+        name: "SpawnAssetManager::LoadSynchronous",
+        rva: 0x0525_9260,
+        expected_bytes: &[
+            0x40, 0x53, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x78, 0x0F, 0x29, 0x74, 0x24, 0x60,
+        ],
+    };
+
     /// `AHibernationManager::AddSpawnedDinoToHibernation(this, spawnData, zoneMgr, zoneInfo)` (`0x05A15A50`).
     /// 17 RIP-independent bytes: mov [rsp+20h],r9; push rbp,rbx,rsi,rdi,r12,r13,r14,r15.
     pub const HIBER_ADD_SPAWNED_DINO: TargetSpec = TargetSpec {
@@ -1176,6 +1204,9 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::UPDATE_TIME_GET_MAX_TICK_RATE_CALL,
     hooks::UPDATE_TIME_WAIT_AND_REREAD,
     hooks::SPAWN_ENTRY_DIRECT_LINK_GATE,
+    hooks::SPAWN_GET_CLASS_FN,
+    hooks::SPAWN_RETAIN_CLASS_FN,
+    hooks::SPAWN_LOAD_CLASS_FN,
     hooks::HIBER_ADD_SPAWNED_DINO,
     hooks::HIBER_AWAKEN_SPAWN_DATA,
     hooks::PRIMAL_DINO_STASIS,
