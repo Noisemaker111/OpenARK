@@ -1,11 +1,10 @@
 // wave11_ram.rs — Wave 11 (EXPERIMENTAL, opt-in `ASA_WAVE11=1`): hibernate the ~2,200 always-live
-//   `bDirectlyLinkDinoCount` cave/water dinos through native `AHibernationManager` to cut ~0.28 GB RAM,
+//   `bDirectlyLinkDinoCount` cave/water dinos through native `AHibernationManager` to reduce RAM,
 //   keeping `DirectLinkDinoCount` exact across spawn (`0x05A27537` gate + `0x05A15A50`), wake
 //   (`0x05A11FA0`), stasis (`0x05AB63A0`, `ASA_WAVE11_STASIS=1`) and warm resync (`0x05539620`).
-//   NOT default: live A/B breaks wild-dino parity (spawn route: ocean -3.7k; stasis route
-//   `ASA_WAVE11_GATE=0 ASA_WAVE11_STASIS=1`: land -0.5k, cave -0.7k). Evidence + next steps:
-//   `docs/SERVER_WAVE11_RAM_PROOF.md`. Unset = zero hooks/patches. `ASA_WAVE11_CENSUS=<file>` dumps a
-//   per-spawner/per-species census (diagnostic; ~30% of a core while on).
+//   Preserve the stock direct-link dino class loads needed by IsNPCSpawnEntryAllowed.
+//   See `docs/SERVER_WAVE11_RAM_PROOF.md` for the parity and memory measurements.
+//   Unset = zero hooks/patches. `ASA_WAVE11_CENSUS=<file>` dumps a per-spawner/per-species census.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -52,8 +51,6 @@ const USTRUCT_SUPER_OFF: usize = 0x40;
 const UCLASS_CDO_OFF: usize = 0x118;
 /// Native `NPCCountWeight` float on dino CDO (`0x05A25E52`, `0x05A1D9F2`).
 const CDO_NPC_COUNT_WEIGHT_OFF: usize = 0x69C;
-/// Loaded `UClass*` inside `FNPCZoneSpawnData` (`0x05A2750E`: `[rbp+3C0h]` where `spawn_data = [rbp+320h]`).
-const SPAWN_DATA_CLASS_OFF: usize = 0xA0;
 /// `AHibernationManager::Entities` `TArray<FHibernationEntity*>` (`0x05A12143`, `perf_fixes.rs`).
 const HIBER_ENTITIES_DATA_OFF: usize = 0x538;
 const HIBER_ENTITIES_NUM_OFF: usize = 0x540;
@@ -74,10 +71,12 @@ const HIBER_NAME_TABLE_NUM_OFF: usize = 0x7A8;
 const ENTITY_SPAWN_BYTES_DATA_OFF: usize = 0x28;
 const ENTITY_SPAWN_BYTES_NUM_OFF: usize = 0x30;
 const ENTITY_ACTOR_BYTES_NUM_OFF: usize = 0x40;
-/// `GEngine -> PrimalGlobals (+0x378) -> DinoDB (+0x428)` & `FDinoDBEntry::Weight (+0x58)` (`0x05A2A39D..0x05A2A3B0`).
+/// `GEngine -> PrimalGlobals` at `0x05A2589E`.
 const ENGINE_PRIMAL_GLOBALS_OFF: usize = 0x378;
-const PRIMAL_GLOBALS_DINO_DB_OFF: usize = 0x428;
-const DINO_DB_ENTRY_WEIGHT_OFF: usize = 0x58;
+/// Live spawn path `0x05A25897..0x05A258A5` reads this asset manager from PrimalGlobals.
+const PRIMAL_GLOBALS_SPAWN_ASSET_MANAGER_OFF: usize = 0x80;
+/// `FNPCZoneSpawnData::DinoClass` passed to the live resolver at `0x05A258AC`.
+const SPAWN_DATA_SOFT_CLASS_OFF: usize = 8;
 
 const RF_CLASS_DEFAULT_OBJECT: u32 = 0x0000_0010;
 const RF_ARCHETYPE_OBJECT: u32 = 0x0000_0020;
@@ -106,15 +105,14 @@ static ORIG_ADD_SPAWNED_DINO: AtomicUsize = AtomicUsize::new(0);
 static ORIG_AWAKEN_SPAWN_DATA: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PRIMAL_DINO_STASIS: AtomicUsize = AtomicUsize::new(0);
 static ORIG_RESYNC_ZONE_VOLUMES: AtomicUsize = AtomicUsize::new(0);
+static STAT_DIRECT_CLASSES_LOADED: AtomicU64 = AtomicU64::new(0);
+static STAT_DIRECT_CLASSES_MISSING: AtomicU64 = AtomicU64::new(0);
 
 static STAT_DIRECT_HIBER_SPAWNED: AtomicU64 = AtomicU64::new(0);
 static STAT_DIRECT_HIBER_AWAKENED: AtomicU64 = AtomicU64::new(0);
 static STAT_DIRECT_HIBER_STASIS: AtomicU64 = AtomicU64::new(0);
 static STAT_DIRECT_HIBER_STASIS_SKIP: AtomicU64 = AtomicU64::new(0);
 static STAT_RESYNC_RUNS: AtomicU64 = AtomicU64::new(0);
-static STAT_RESYNC_MATCHED: AtomicU64 = AtomicU64::new(0);
-static STAT_RESYNC_UNMATCHED: AtomicU64 = AtomicU64::new(0);
-static STAT_RESYNC_ZMS_RESTORED: AtomicU64 = AtomicU64::new(0);
 
 #[inline]
 fn valid_ptr(p: usize) -> bool {
@@ -125,9 +123,7 @@ fn valid_ptr(p: usize) -> bool {
 // Pure, offline-testable Wave 11 policies, parsers & conservation invariants
 // ---------------------------------------------------------------------------
 
-/// Pure policy deciding whether Wave 11 direct-link hibernation should activate. Opt-in only
-/// (`ASA_WAVE11=1`): live A/B showed both hibernation routes break wild-dino parity
-/// (`docs/SERVER_WAVE11_RAM_PROOF.md`).
+/// Pure policy deciding whether opt-in Wave 11 direct-link hibernation should activate.
 pub fn should_enable_wave11(
     env_wave11: Option<&str>,
     env_no_hibernation: Option<&str>,
@@ -146,6 +142,25 @@ pub fn should_enable_wave11(
 /// save-compat accounting for a world that an opted-in run wrote. Unset = zero-touch default.
 pub fn should_install_wave11_hooks(env_wave11: Option<&str>) -> bool {
     matches!(env_wave11, Some("1") | Some("0"))
+}
+
+pub(crate) fn install_save_fixes(h: &HostApi) {
+    if !should_install_wave11_hooks(std::env::var("ASA_WAVE11").ok().as_deref()) {
+        crate::save_fixes::install(h);
+        return;
+    }
+
+    // The cached body replays bytes without registering the referenced FNames
+    // in the new SaveHeader. Use native serialization for Wave 11 saves,
+    // including an explicit opt-out that can still load and save their dinos.
+    // save_fixes reads this option once during installation.
+    let previous = std::env::var_os("ASA_NO_HIBER_CACHE");
+    std::env::set_var("ASA_NO_HIBER_CACHE", "1");
+    crate::save_fixes::install(h);
+    match previous {
+        Some(value) => std::env::set_var("ASA_NO_HIBER_CACHE", value),
+        None => std::env::remove_var("ASA_NO_HIBER_CACHE"),
+    }
 }
 
 /// Build the 9-byte replacement for `ANPCZoneManager::SpawnEntry_DirectLinkGate` (`0x05A27537`).
@@ -479,28 +494,12 @@ struct TSoftClassPtrRaw {
 }
 
 type FnSoftObjectPathSetPath = unsafe extern "C" fn(out_path: *mut FSoftObjectPathRaw, view: *const FStringViewW);
-type FnDinoDbFindEntry = unsafe extern "C" fn(dinodb: usize, soft_cls: *const TSoftClassPtrRaw) -> usize;
 type FnFMemoryFree = unsafe extern "C" fn(ptr: usize);
 
-/// Lookup exact `NPCCountWeight` (`[entry + 0x58]`) from in-memory `FDinoDB` without loading the blueprint.
-unsafe fn lookup_dinodb_weight(exe_base: usize, class_path: &str) -> Option<f32> {
-    if exe_base == 0 || class_path.is_empty() {
-        return None;
-    }
-    let gengine_slot = exe_base + globals::GENGINE as usize;
-    if !is_range_readable(gengine_slot, 8) {
-        return None;
-    }
-    let engine = unsafe { *(gengine_slot as *const usize) };
-    if !valid_ptr(engine) || !is_range_readable(engine + ENGINE_PRIMAL_GLOBALS_OFF, 8) {
-        return None;
-    }
-    let globals_obj = unsafe { *((engine + ENGINE_PRIMAL_GLOBALS_OFF) as *const usize) };
-    if !valid_ptr(globals_obj) {
-        return None;
-    }
-    let dinodb = globals_obj + PRIMAL_GLOBALS_DINO_DB_OFF;
-    if !is_range_readable(dinodb, 0x40) {
+/// Use the same CDO weight as the live spawn. DinoDB's separate zone-volume
+/// weight is different for some classes and cannot balance the live addition.
+unsafe fn direct_spawn_weight_by_path(exe_base: usize, class_path: &str) -> Option<f32> {
+    if class_path.is_empty() {
         return None;
     }
 
@@ -525,21 +524,15 @@ unsafe fn lookup_dinodb_weight(exe_base: usize, class_path: &str) -> Option<f32>
     };
     let set_path: FnSoftObjectPathSetPath =
         unsafe { std::mem::transmute(exe_base + funcs::SOFT_OBJECT_PATH_SET_PATH as usize) };
-    let find_entry: FnDinoDbFindEntry =
-        unsafe { std::mem::transmute(exe_base + funcs::DINO_DB_FIND_ENTRY as usize) };
     let fmem_free: FnFMemoryFree =
         unsafe { std::mem::transmute(exe_base + funcs::FMEMORY_FREE as usize) };
 
     unsafe { set_path(&mut soft_cls.soft_path, &view) };
-    let entry = unsafe { find_entry(dinodb, &soft_cls) };
+    let class = unsafe { prepare_direct_spawn_class(exe_base, &soft_cls) };
     if soft_cls.soft_path.sub_path_data != 0 {
         unsafe { fmem_free(soft_cls.soft_path.sub_path_data) };
     }
-    if !valid_ptr(entry) || !is_range_readable(entry + DINO_DB_ENTRY_WEIGHT_OFF, 4) {
-        return None;
-    }
-    let w = unsafe { *((entry + DINO_DB_ENTRY_WEIGHT_OFF) as *const f32) };
-    Some(sanitize_dino_weight(w))
+    unsafe { read_cdo_weight_from_uclass(class) }
 }
 
 unsafe fn read_cdo_weight_from_uclass(uclass: usize) -> Option<f32> {
@@ -719,21 +712,25 @@ unsafe extern "C" fn hook_add_spawned_dino_to_hibernation(
         unsafe { orig(hiber_mgr, spawn_data, zm, zone_info) };
         return;
     }
+    let exe_base = EXE_BASE.load(Ordering::Acquire);
+    let class = unsafe {
+        prepare_direct_spawn_class(
+            exe_base,
+            (spawn_data + SPAWN_DATA_SOFT_CLASS_OFF) as *const TSoftClassPtrRaw,
+        )
+    };
     // A live direct-linked dino is never charged to the shared `NPCZoneVolume` density counts; the
     // engine's hibernation path charges every `LinkedZoneVolumes` entry (`0x05A15A7C` loop ->
     // `0x05A28E90`). Hide the list for this call so a hibernated cave dino stays off the surface budget.
     // Second, spatial charge: the engine also inserts a location record into the hibernation
     // octree (`hiber+0x588`, `0x05A0DAC0`) whose density weight `[rec+0x20]` is
     // `World[+0x1AF8] * zone_info[+0x68]` (`0x05A15BB9..0x05A15BCD`, the only read of `+0x68`).
-    // Ocean/land spawners count that weight around their spawn points, so a weighted cave dino
-    // starved them (live census: ocean -3,820 at a uniform ~31%). Zeroing it for this call makes the
-    // record density-neutral, exactly like a live direct-linked dino.
+    // Zeroing it keeps the record density-neutral, like a live direct-linked dino.
     unsafe {
         with_linked_volumes_hidden(zm, || {
             with_density_weight_zeroed(zone_info, || orig(hiber_mgr, spawn_data, zm, zone_info))
         })
     };
-    let exe_base = EXE_BASE.load(Ordering::Acquire);
     if exe_base != 0 {
         if let Ok(mut guard) = ZM_INDEX.lock() {
             // First use in this generation (cold boot or right after a hot reload): one full scan so
@@ -744,12 +741,7 @@ unsafe extern "C" fn hook_add_spawned_dino_to_hibernation(
             }
         }
     }
-    let weight =if valid_ptr(spawn_data) && is_range_readable(spawn_data + SPAWN_DATA_CLASS_OFF, 8) {
-        let uclass = unsafe { *((spawn_data + SPAWN_DATA_CLASS_OFF) as *const usize) };
-        unsafe { read_cdo_weight_from_uclass(uclass) }.unwrap_or(1.0)
-    } else {
-        1.0
-    };
+    let weight = unsafe { read_cdo_weight_from_uclass(class) }.unwrap_or(1.0);
     let cur = unsafe { NPCZoneManager::direct_link_dino_count(zm as *const u8) }.unwrap_or(0.0);
     unsafe { NPCZoneManager::set_direct_link_dino_count(zm as *mut u8, cur + weight) };
     STAT_DIRECT_HIBER_SPAWNED.fetch_add(1, Ordering::Relaxed);
@@ -767,7 +759,7 @@ unsafe extern "C" fn hook_awaken_spawn_data(hiber_mgr: usize, entity: usize) -> 
             unsafe { decode_spawn_data_entity_names(exe_base, hiber_mgr, entity) }
         {
             if let Some(zm) = unsafe { resolve_zm_cached(exe_base, &zm_name) } {
-                let weight = unsafe { lookup_dinodb_weight(exe_base, &cls_name) }.unwrap_or(1.0);
+                let weight = unsafe { direct_spawn_weight_by_path(exe_base, &cls_name) }.unwrap_or(1.0);
                 let cur = unsafe { NPCZoneManager::direct_link_dino_count(zm as *const u8) }
                     .unwrap_or(0.0);
                 let next = (cur - weight).max(0.0);
@@ -898,9 +890,8 @@ unsafe extern "C" fn hook_primal_dino_stasis(dino: usize) {
 }
 
 /// Hook 4: `AShooterGameMode::ResyncZoneVolumesWithHibernationManager` (`0x05539620`).
-/// On warm reboot after `LoadFromFile` populates `AHibernationManager`, reconstructs exact
-/// `zm->DirectLinkDinoCount` for all `bDirectlyLinkDinoCount` cave/water zone managers from the
-/// hibernated spawn-data entities so spawners never duplicate or starve across warm reboots.
+/// Refresh manager identities after load. `DirectLinkDinoCount` is in the saved
+/// zone manager, so adding hibernated records here charges them a second time.
 unsafe extern "C" fn hook_resync_zone_volumes_hiber(game_mode: usize, world: usize) {
     let orig: FnResyncZoneVolumes =
         unsafe { std::mem::transmute(ORIG_RESYNC_ZONE_VOLUMES.load(Ordering::Acquire)) };
@@ -916,82 +907,15 @@ unsafe extern "C" fn hook_resync_zone_volumes_hiber(game_mode: usize, world: usi
     }
     let hiber_mgr = unsafe { ShooterGameMode::hibernation_manager(game_mode as *const u8) }
         .map_or(0, |p| p as usize);
-    if !valid_ptr(hiber_mgr)
-        || !is_range_readable(hiber_mgr + HIBER_ENTITIES_DATA_OFF, 16)
-        || !is_range_readable(hiber_mgr + HIBER_NAME_TABLE_DATA_OFF, 16)
-    {
-        return;
-    }
-
-    let ent_data = unsafe { *((hiber_mgr + HIBER_ENTITIES_DATA_OFF) as *const usize) };
-    let ent_num = unsafe { *((hiber_mgr + HIBER_ENTITIES_NUM_OFF) as *const i32) };
-    if !valid_ptr(ent_data) || ent_num <= 0 || ent_num > 2_000_000 {
-        return;
-    }
-    let ent_num_u = ent_num as usize;
-    if !is_range_readable(ent_data, hiber_entity_slot_offset(ent_num_u)) {
-        return;
-    }
-
-    // Fresh world: rebuild the manager index once and keep it for every later wake.
+    LAST_HIBER_MGR.store(hiber_mgr, Ordering::Release);
     let index = unsafe { scan_direct_link_zone_managers(exe_base) };
-    let direct_zms = index.len();
     if let Ok(mut guard) = ZM_INDEX.lock() {
-        *guard = Some(index.clone());
+        *guard = Some(index);
     }
-    if direct_zms == 0 {
-        return;
-    }
-
-    let mut weight_cache: HashMap<String, f32> = HashMap::with_capacity(128);
-    let mut zm_hiber_weights: HashMap<usize, f32> = HashMap::with_capacity(direct_zms);
-    let mut matched = 0u64;
-    let mut unmatched_samples: Vec<String> = Vec::new();
-    let mut unmatched_direct_like = 0u64;
-
-    for i in 0..ent_num_u {
-        let ent = unsafe { *((ent_data + hiber_entity_slot_offset(i)) as *const usize) };
-        if !valid_ptr(ent) {
-            continue;
-        }
-        let Some((zm_name, cls_name)) =
-            (unsafe { decode_spawn_data_entity_names(exe_base, hiber_mgr, ent) })
-        else {
-            continue;
-        };
-        if let Some(zm_ptr) = index.lookup(&zm_name) {
-            let w = *weight_cache.entry(cls_name.clone()).or_insert_with(|| {
-                unsafe { lookup_dinodb_weight(exe_base, &cls_name) }.unwrap_or(1.0)
-            });
-            *zm_hiber_weights.entry(zm_ptr).or_insert(0.0) += w;
-            matched += 1;
-        } else if zm_name.to_ascii_lowercase().contains("cave") {
-            unmatched_direct_like += 1;
-            if unmatched_samples.len() < 4 {
-                unmatched_samples.push(zm_name);
-            }
-        }
-    }
-
-    let mut restored_zms = 0u64;
-    for (zm_ptr, add_w) in &zm_hiber_weights {
-        if is_range_readable(*zm_ptr, NPCZoneManager::DIRECT_LINK_DINO_COUNT + 4) {
-            let cur = unsafe { NPCZoneManager::direct_link_dino_count(*zm_ptr as *const u8) }
-                .unwrap_or(0.0);
-            unsafe {
-                NPCZoneManager::set_direct_link_dino_count(*zm_ptr as *mut u8, cur + *add_w);
-            }
-            restored_zms += 1;
-        }
-    }
-
     STAT_RESYNC_RUNS.fetch_add(1, Ordering::Relaxed);
-    STAT_RESYNC_MATCHED.fetch_add(matched, Ordering::Relaxed);
-    STAT_RESYNC_UNMATCHED.fetch_add(unmatched_direct_like, Ordering::Relaxed);
-    STAT_RESYNC_ZMS_RESTORED.store(restored_zms, Ordering::Relaxed);
+    let (direct_zms, direct_count) = direct_link_count_total();
     log(&format!(
-        "WAVE11_RESYNC entities={ent_num} direct_zms={direct_zms} restored_zms={restored_zms} matched_dinos={matched} unmatched_cave={unmatched_direct_like} samples=[{}]",
-        unmatched_samples.join(", ")
+        "WAVE11_RESYNC direct_zms={direct_zms} saved_direct_link_count={direct_count:.1}"
     ));
 }
 
@@ -1017,6 +941,58 @@ pub fn plan_install(policy_enabled: bool, add_ok: bool, wake_ok: bool, resync_ok
 /// `ASA_WAVE11_STASIS=1`; without it a woken cave dino simply stays live/stasised, exactly as stock.
 pub fn should_enable_stasis_rehibernation(policy_enabled: bool, env_stasis: Option<&str>) -> bool {
     policy_enabled && env_stasis == Some("1")
+}
+
+/// Mirror the class-residency side effect of the actor spawn at `0x05A258B0`,
+/// `0x05A25945` and `0x05A2595F` for the selected direct-link dino. The later
+/// `IsNPCSpawnEntryAllowed` checks only already-loaded classes (`0x05A22E5F`).
+unsafe fn prepare_direct_spawn_class(base: usize, soft_class: *const TSoftClassPtrRaw) -> usize {
+    type Get = unsafe extern "win64" fn(*const TSoftClassPtrRaw) -> usize;
+    type Retain = unsafe extern "win64" fn(usize, usize);
+    type Load = unsafe extern "win64" fn(usize, *const FSoftObjectPathRaw) -> usize;
+
+    let path = unsafe { &(*soft_class).soft_path };
+    if path.pkg_name == 0 {
+        return 0;
+    }
+    let engine = unsafe { *((base + globals::GENGINE as usize) as *const usize) };
+    let primal_globals = unsafe { *((engine + ENGINE_PRIMAL_GLOBALS_OFF) as *const usize) };
+    let manager = unsafe { *((primal_globals + PRIMAL_GLOBALS_SPAWN_ASSET_MANAGER_OFF) as *const usize) };
+    let get: Get = unsafe { std::mem::transmute(base + hooks::SPAWN_GET_CLASS_FN.rva as usize) };
+    let retain: Retain = unsafe { std::mem::transmute(base + hooks::SPAWN_RETAIN_CLASS_FN.rva as usize) };
+    let load: Load = unsafe { std::mem::transmute(base + hooks::SPAWN_LOAD_CLASS_FN.rva as usize) };
+    prepare_spawn_class(
+        unsafe { get(soft_class) },
+        |class| unsafe { retain(manager, class) },
+        || {
+            let class = unsafe { load(manager, path) };
+            let counter = if class == 0 { &STAT_DIRECT_CLASSES_MISSING } else { &STAT_DIRECT_CLASSES_LOADED };
+            counter.fetch_add(1, Ordering::Relaxed);
+            class
+        },
+    )
+}
+
+fn prepare_spawn_class(
+    resident_class: usize,
+    retain: impl FnOnce(usize),
+    load: impl FnOnce() -> usize,
+) -> usize {
+    if resident_class != 0 {
+        retain(resident_class);
+        resident_class
+    } else {
+        load()
+    }
+}
+
+#[test]
+fn direct_hibernation_preserves_the_live_spawn_class_residency() {
+    let mut retained = 0;
+    assert_eq!(prepare_spawn_class(42, |class| retained = class, || panic!("already resident")), 42);
+    assert_eq!(retained, 42);
+    assert_eq!(prepare_spawn_class(0, |_| panic!("unloaded"), || 42), 42);
+    assert_eq!(prepare_spawn_class(0, |_| panic!("missing"), || 0), 0);
 }
 
 unsafe fn set_gate(h: &HostApi, open: bool) -> i32 {
@@ -1268,17 +1244,22 @@ fn dump_zm_census(out: &str) {
 }
 
 pub fn flush_stats() {
+    // This is called by CheckIncreaseNPC on the game thread, while engine
+    // objects and hibernation storage are still live.
+    #[cfg(windows)]
+    if host().is_some_and(|h| unsafe { GetCurrentThreadId() } == h.main_tid) {
+        if let Ok(out) = std::env::var("ASA_WAVE11_CENSUS") {
+            if !out.is_empty() {
+                dump_zm_census(&out);
+            }
+        }
+    }
     if host().is_none() {
         return;
     }
-    if let Ok(out) = std::env::var("ASA_WAVE11_CENSUS") {
-        if !out.is_empty() {
-            dump_zm_census(&out);
-        }
-    }
     let (zms, dl_total) = direct_link_count_total();
     log(&format!(
-        "WAVE11_STATS enabled={} accounting={} gate_open={} direct_spawned={} direct_awakened={} stasis_hiber={} stasis_skip={} resync_runs={} resync_zms={} resync_matched={} resync_unmatched={} zm_index_builds={} indexed_zms={zms} direct_link_count_total={dl_total:.1} volume_charges_skipped={} density_zeroed={} stasis_rehiber={}",
+        "WAVE11_STATS enabled={} accounting={} gate_open={} direct_spawned={} direct_awakened={} stasis_hiber={} stasis_skip={} resync_runs={} zm_index_builds={} indexed_zms={zms} direct_link_count_total={dl_total:.1} volume_charges_skipped={} density_zeroed={} stasis_rehiber={} direct_classes_loaded={} direct_classes_missing={}",
         WAVE11_ENABLED.load(Ordering::Relaxed),
         ACCOUNTING_ACTIVE.load(Ordering::Relaxed),
         GATE_PATCHED.load(Ordering::Relaxed),
@@ -1287,14 +1268,19 @@ pub fn flush_stats() {
         STAT_DIRECT_HIBER_STASIS.load(Ordering::Relaxed),
         STAT_DIRECT_HIBER_STASIS_SKIP.load(Ordering::Relaxed),
         STAT_RESYNC_RUNS.load(Ordering::Relaxed),
-        STAT_RESYNC_ZMS_RESTORED.load(Ordering::Relaxed),
-        STAT_RESYNC_MATCHED.load(Ordering::Relaxed),
-        STAT_RESYNC_UNMATCHED.load(Ordering::Relaxed),
         STAT_ZM_INDEX_BUILDS.load(Ordering::Relaxed),
         STAT_VOLUME_CHARGES_SKIPPED.load(Ordering::Relaxed),
         STAT_DENSITY_ZEROED.load(Ordering::Relaxed),
         STASIS_ENABLED.load(Ordering::Relaxed),
+        STAT_DIRECT_CLASSES_LOADED.load(Ordering::Relaxed),
+        STAT_DIRECT_CLASSES_MISSING.load(Ordering::Relaxed),
     ));
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetCurrentThreadId() -> u32;
 }
 
 // ---------------------------------------------------------------------------
@@ -1793,14 +1779,13 @@ mod tests {
     #[test]
     fn opt_out_on_wave11_save_keeps_counts_exact_via_resync_and_wake_accounting() {
         // Wave 11 save: 50 spiders (w=0.4) hibernated as spawn data. Reboot with ASA_WAVE11=0:
-        // resync accounting restores 20.0 (spawner stays satisfied, no overspawn) and each wake
-        // nets 0, exactly as with Wave 11 on.
-        let mut m = DirectLinkCountModel::default();
-        for _ in 0..50 {
-            m.hibernated_spawn_data += 1;
-            m.direct_link_count += 0.4; // resync restore
-        }
-        assert!((m.direct_link_count - 20.0).abs() < 1e-4);
+        // The engine has already restored the saved count. Each wake trades
+        // one hibernated dino for a live dino with the same CDO weight.
+        let mut m = DirectLinkCountModel {
+            hibernated_spawn_data: 50,
+            direct_link_count: 20.0,
+            ..Default::default()
+        };
         for _ in 0..50 {
             m.on_awaken_spawn_data(0.4, true);
         }
