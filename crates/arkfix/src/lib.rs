@@ -744,6 +744,7 @@ pub unsafe extern "C" fn arkfix_activate_v1(host_ptr: *const ArkfixHostV1, out_h
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn arkfix_deactivate_v1() {
+    bootprof::deactivate_runtime();
     stasis_timers::flush_parked_timers();
     save::deactivate();
     loadfix::deactivate();

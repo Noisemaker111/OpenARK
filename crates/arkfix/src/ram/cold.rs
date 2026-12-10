@@ -52,6 +52,152 @@ pub const ZSWAP_POOL_CEILING_PCT: u64 = 85;
 /// Re-check `/proc/meminfo` every 16 MiB of `MADV_PAGEOUT` calls during a pass.
 const SWAP_CHECK_STRIDE_BYTES: usize = 16 * 1024 * 1024;
 
+/// `UEngine::TimeBetweenPurgingPendingKillObjects` (f32 s; `UWorld::Tick` `0x2700862`). With clients
+/// connected the engine runs `CollectGarbage` every interval (120 s here), ×10 with none.
+pub(crate) const ENGINE_GC_INTERVAL: usize = 0x5d4;
+/// `UWorld::NetDriver` and `UNetDriver::ClientConnections.Num` (`UWorld::Tick` `0x270084e`/`0x270086a`).
+pub(crate) const WORLD_NET_DRIVER: usize = 0x108;
+pub(crate) const NET_DRIVER_CLIENTS_NUM: usize = 0x88;
+/// Longest engine GC interval the observe window is stretched to cover.
+const GC_CYCLE_MAX_S: f32 = 600.0;
+/// Margin after one GC interval so the pass itself lands inside the window.
+const GC_CYCLE_MARGIN_S: u64 = 10;
+
+/// `UWorld::TimeSinceLastPendingKillPurge` (`UWorld::Tick` adds DeltaSeconds at `0x270083a`, zeroes it after GC).
+pub(crate) const WORLD_SINCE_PURGE: usize = 0xa90;
+
+static ENGINE_CLIENTS: AtomicU64 = AtomicU64::new(0);
+static ENGINE_GC_INTERVAL_BITS: AtomicU64 = AtomicU64::new(0);
+/// Engine GC passes seen by `note_engine_gc_state` (purge timer went backwards between samples).
+static ENGINE_GC_PASSES: AtomicU64 = AtomicU64::new(0);
+static LAST_SINCE_PURGE_BITS: AtomicU64 = AtomicU64::new(f32::NAN.to_bits() as u64);
+
+/// True when the purge timer went backwards since the previous sample, i.e. a GC pass ran.
+pub(crate) fn gc_pass_seen(prev_since_purge: f32, now_since_purge: f32) -> bool {
+    prev_since_purge.is_finite() && now_since_purge.is_finite() && now_since_purge + 1e-4 < prev_since_purge
+}
+
+/// Game thread (`ram::on_tick`): publishes connected clients, the engine GC interval and GC passes.
+pub fn note_engine_gc_state(world: usize) {
+    if world < 0x10000 {
+        return;
+    }
+    let since = unsafe { *((world + WORLD_SINCE_PURGE) as *const f32) };
+    let prev = f32::from_bits(LAST_SINCE_PURGE_BITS.swap(since.to_bits() as u64, Ordering::Relaxed) as u32);
+    if gc_pass_seen(prev, since) {
+        ENGINE_GC_PASSES.fetch_add(1, Ordering::Relaxed);
+    }
+    let engine = unsafe { *(ark_server_abi::offsets::GENGINE as *const usize) };
+    if engine >= 0x10000 {
+        let interval = unsafe { *((engine + ENGINE_GC_INTERVAL) as *const f32) };
+        ENGINE_GC_INTERVAL_BITS.store(interval.to_bits() as u64, Ordering::Relaxed);
+    }
+    let nd = unsafe { *((world + WORLD_NET_DRIVER) as *const usize) };
+    let clients = if nd >= 0x10000 { unsafe { *((nd + NET_DRIVER_CLIENTS_NUM) as *const i32) }.max(0) as u64 } else { 0 };
+    ENGINE_CLIENTS.store(clients, Ordering::Relaxed);
+}
+
+/// Live-reclaim observe window. Pages the engine GC touches are written once per GC interval
+/// (`MarkObjectsAsUnreachable` flags every UObject), so an 8–15 s window saw them as cold, paged
+/// ~440 MB out, and the next GC faulted all of it back on the game thread (TheIsland, 40 clients:
+/// 111,915 major faults, one 1,215 ms tick every 120 s). With clients connected the window spans one
+/// full GC cycle so that working set stays resident; empty maps (GC every 1,200 s) keep the short window.
+pub fn observe_window_secs(base_secs: u64, reason: ReclaimReason, clients: u64, gc_interval_s: f32) -> u64 {
+    if reason == ReclaimReason::PostBoot || clients == 0 || !gc_interval_s.is_finite() || gc_interval_s <= 0.0 || gc_interval_s > GC_CYCLE_MAX_S {
+        return base_secs;
+    }
+    base_secs.max(gc_interval_s.ceil() as u64 + GC_CYCLE_MARGIN_S)
+}
+
+/// Sorted union of two ascending page lists (the read-hot set and pages faulted back in during a window).
+pub fn merge_sorted_pages(a: &[usize], b: &[usize]) -> Vec<usize> {
+    let mut out = Vec::with_capacity(a.len() + b.len());
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() || j < b.len() {
+        let next = match (a.get(i), b.get(j)) {
+            (Some(&x), Some(&y)) if x <= y => {
+                i += 1;
+                if x == y {
+                    j += 1;
+                }
+                x
+            }
+            (Some(_), Some(&y)) => {
+                j += 1;
+                y
+            }
+            (Some(&x), None) => {
+                i += 1;
+                x
+            }
+            (None, Some(&y)) => {
+                j += 1;
+                y
+            }
+            (None, None) => break,
+        };
+        out.push(next);
+    }
+    out
+}
+
+/// Ascending `[start, end)` ranges the last reclaim pass `MADV_PAGEOUT`ed.
+static LAST_PAGED_RANGES: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+/// Pages of `sorted_pages` that fall inside any of the ascending `ranges`: resident pages we paged out
+/// last pass were faulted back in by live ticks, so they are hot on some period longer than the
+/// observe window (the engine GC reads ~440 MB of UObjects every 120 s and writes few of them, so
+/// soft-dirty alone cannot see it). The kernel's own workingset code uses the same refault signal.
+pub fn pages_in_ranges(sorted_pages: &[usize], ranges: &[(usize, usize)]) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut r = 0;
+    for &p in sorted_pages {
+        while r < ranges.len() && ranges[r].1 <= p {
+            r += 1;
+        }
+        if r == ranges.len() {
+            break;
+        }
+        if p >= ranges[r].0 {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// Refault learn window on an empty map: pages faulted back within a minute of being paged out are
+/// idle-hot (empty maps GC only every 1,200 s, and windows containing a GC pass are not learned).
+const IDLE_REFAULT_WINDOW_S: u64 = 60;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefaultSet {
+    /// Learned with clients connected: the engine GC set, kept resident only while clients are on.
+    Busy,
+    /// Learned on an empty map with no GC pass in the window: kept resident always.
+    Idle,
+}
+
+/// How long after a pass its paged-out pages are watched for refaults.
+pub fn refault_window_secs(clients: u64, gc_interval_s: f32) -> u64 {
+    if clients > 0 && gc_interval_s.is_finite() && gc_interval_s > 0.0 && gc_interval_s <= GC_CYCLE_MAX_S {
+        gc_interval_s.ceil() as u64 + GC_CYCLE_MARGIN_S
+    } else {
+        IDLE_REFAULT_WINDOW_S
+    }
+}
+
+/// Which set a window's refaults join; `None` for an empty map whose window held a GC pass (a
+/// 20-minute GC must not pin its working set on a map nobody is on).
+pub fn refault_target(clients_at_pass: u64, gc_passes_in_window: u64) -> Option<RefaultSet> {
+    if clients_at_pass > 0 {
+        Some(RefaultSet::Busy)
+    } else if gc_passes_in_window == 0 {
+        Some(RefaultSet::Idle)
+    } else {
+        None
+    }
+}
+
 static RECLAIM_RUNNING: AtomicBool = AtomicBool::new(false);
 static STOP_REQUESTED: AtomicBool = AtomicBool::new(false);
 static LAST_PAGED_OUT_BYTES: AtomicU64 = AtomicU64::new(0);
@@ -347,6 +493,16 @@ pub fn is_page_in_sorted(sorted: &[usize], cursor: &mut usize, paddr: usize) -> 
 /// Taken at steady state after `PostBoot` reclaim so subsequent `SaveWorld` re-reclaims preserve
 /// 100% of read-hot (non-dirty) working-set pages without causing game-thread major-fault storms.
 pub fn snapshot_resident_anon_pages() -> Vec<usize> {
+    snapshot_anon_pages_where(|e| (e & PM_PRESENT) != 0 && (e & PM_SWAPPED) == 0)
+}
+
+/// Anonymous pages currently in swap/zswap: any of them found resident after an observe window was
+/// faulted back in by live ticks, i.e. hot within that window even if only read.
+pub fn snapshot_swapped_anon_pages() -> Vec<usize> {
+    snapshot_anon_pages_where(|e| (e & PM_SWAPPED) != 0)
+}
+
+fn snapshot_anon_pages_where(want: impl Fn(u64) -> bool) -> Vec<usize> {
     let Ok(maps_raw) = std::fs::read_to_string("/proc/self/maps") else {
         return Vec::new();
     };
@@ -372,7 +528,7 @@ pub fn snapshot_resident_anon_pages() -> Vec<usize> {
             }
             for pi in 0..batch_pages {
                 let entry = u64::from_le_bytes(pm_buf[pi * 8..(pi + 1) * 8].try_into().unwrap());
-                if (entry & PM_PRESENT) != 0 && (entry & PM_SWAPPED) == 0 {
+                if want(entry) {
                     pages.push(addr + pi * PAGE_SIZE);
                 }
             }
@@ -477,6 +633,7 @@ fn reclaim_cold_pages_once(batch_limit: usize, paced: bool, skip_pages: &[usize]
                 }
                 let cold_bytes = cold_p * PAGE_SIZE;
                 st.paged_out_bytes += cold_bytes as u64;
+                LAST_PAGED_RANGES.lock().unwrap_or_else(|e| e.into_inner()).push((rs, re));
                 true
             };
 
@@ -545,6 +702,7 @@ fn reclaim_cold_pages_internal(
     if RECLAIM_RUNNING.swap(true, Ordering::AcqRel) {
         return ColdReclaimStats::default();
     }
+    LAST_PAGED_RANGES.lock().unwrap_or_else(|e| e.into_inner()).clear();
     let mut st = reclaim_cold_pages_once(batch_limit, paced, skip_pages);
     let rss_after_p1 = read_self_rss_bytes().unwrap_or(0);
     if allow_second_pass
@@ -662,6 +820,11 @@ fn worker_loop() {
     let w = worker();
     // Steady-state read-hot working set (sorted page VAs) preserved across SaveWorld re-reclaims.
     let mut hot_ws: Vec<usize> = Vec::new();
+    // Pages a pass paged out that live ticks faulted back within the learn window (sorted page VAs):
+    // learned with clients connected (the engine GC set; kept only while clients are on) or on an
+    // empty map with no GC pass in the window (idle-hot; always kept).
+    let mut refault_busy: Vec<usize> = Vec::new();
+    let mut refault_idle: Vec<usize> = Vec::new();
     // If this worker started in a hot-swapped gen 2+ where gen 1 already completed PostBoot reclaim,
     // immediately snapshot the resident working set and seed baseline RSS.
     if let Some(rss0) = read_self_rss_bytes()
@@ -769,13 +932,18 @@ fn worker_loop() {
             continue;
         }
 
+        let is_boot = job.reason == ReclaimReason::PostBoot;
+        let swapped_at_clear = if is_boot { Vec::new() } else { snapshot_swapped_anon_pages() };
         if !clear_soft_dirty() {
             eprintln!("arkfix: ram/cold clear_refs failed ({}); skipping pass", job.reason.as_str());
             continue;
         }
 
-        // Observe live server ticks for `observe_secs`; abort early if shutting down or superseded by a newer event.
-        let observe_until = Instant::now() + Duration::from_secs(job.observe_secs);
+        // Observe live server ticks; abort early if shutting down or superseded by a newer event.
+        let clients = ENGINE_CLIENTS.load(Ordering::Relaxed);
+        let gc_interval_s = f32::from_bits(ENGINE_GC_INTERVAL_BITS.load(Ordering::Relaxed) as u32);
+        let observe_secs = observe_window_secs(job.observe_secs, job.reason, clients, gc_interval_s);
+        let observe_until = Instant::now() + Duration::from_secs(observe_secs);
         let superseded = {
             let mut g = w.state.lock().unwrap_or_else(|e| e.into_inner());
             loop {
@@ -801,10 +969,21 @@ fn worker_loop() {
         }
 
         let rss_before = read_self_rss_bytes().unwrap_or(0);
-        let is_boot = job.reason == ReclaimReason::PostBoot;
         let batch_limit = if is_boot { BATCH_MAX_BYTES_BOOT } else { BATCH_MAX_BYTES_LIVE };
-        let skip_slice: &[usize] = if is_boot { &[] } else { &hot_ws };
-        let st = reclaim_cold_pages_internal(batch_limit, true, is_boot, skip_slice);
+        // Read-hot set, every page live ticks faulted back in during the window (still-swapped
+        // entries are ignored by the scan, which only pages out resident pages), pages learned hot on
+        // an empty map, and, while clients keep the engine on its 120 s GC cycle, the busy refault set.
+        // Empty maps (GC every 1,200 s) let the busy set go back to zswap.
+        let clients_now = ENGINE_CLIENTS.load(Ordering::Relaxed);
+        let skip_pages = if is_boot {
+            Vec::new()
+        } else {
+            let base = merge_sorted_pages(&merge_sorted_pages(&hot_ws, &swapped_at_clear), &refault_idle);
+            if clients_now > 0 { merge_sorted_pages(&base, &refault_busy) } else { base }
+        };
+        drop(swapped_at_clear);
+        let st = reclaim_cold_pages_internal(batch_limit, true, is_boot, &skip_pages);
+        drop(skip_pages);
         if STOP_REQUESTED.load(Ordering::Acquire) {
             return;
         }
@@ -827,7 +1006,7 @@ fn worker_loop() {
             }
         }
         eprintln!(
-            "arkfix: ram/cold {} reclaim: rss {:.1}->{:.1} MB paged_out={:.1} MB hot_dirty={:.1} MB hot_ws_kept={:.1} MB already_swapped={:.1} MB ({} madvise calls, {} errs={}, swap_stopped={}, {:.0} ms)",
+            "arkfix: ram/cold {} reclaim (observe {observe_secs} s, clients={clients}): rss {:.1}->{:.1} MB paged_out={:.1} MB hot_dirty={:.1} MB hot_ws_kept={:.1} MB already_swapped={:.1} MB ({} madvise calls, {} errs={}, swap_stopped={}, {:.0} ms)",
             job.reason.as_str(),
             rss_before as f64 / 1_048_576.0,
             rss_after as f64 / 1_048_576.0,
@@ -841,6 +1020,47 @@ fn worker_loop() {
             st.stopped_swap_pressure,
             st.elapsed_ms,
         );
+        // Refault learning: wait one window after the pass, then every page it paged out that live
+        // ticks already faulted back in is hot on a period longer than the observe window.
+        if !is_boot && !st.stopped_swap_pressure && st.paged_out_bytes > 0 {
+            let gc_before = ENGINE_GC_PASSES.load(Ordering::Relaxed);
+            let learn_at = Instant::now() + Duration::from_secs(refault_window_secs(clients_now, gc_interval_s));
+            let interrupted = {
+                let mut g = w.state.lock().unwrap_or_else(|e| e.into_inner());
+                loop {
+                    if g.stop {
+                        return;
+                    }
+                    if g.event_seq != job.seq {
+                        break true;
+                    }
+                    let now = Instant::now();
+                    if now >= learn_at {
+                        break false;
+                    }
+                    let (ng, _) = w.cv.wait_timeout(g, learn_at.saturating_duration_since(now)).unwrap_or_else(|e| e.into_inner());
+                    g = ng;
+                }
+            };
+            let mut ranges = std::mem::take(&mut *LAST_PAGED_RANGES.lock().unwrap_or_else(|e| e.into_inner()));
+            if !interrupted && !ranges.is_empty() {
+                ranges.sort_unstable();
+                let gc_passes = ENGINE_GC_PASSES.load(Ordering::Relaxed).wrapping_sub(gc_before);
+                let target = refault_target(clients_now, gc_passes);
+                if let Some(set) = target {
+                    let refaulted = pages_in_ranges(&snapshot_resident_anon_pages(), &ranges);
+                    let ws = if set == RefaultSet::Busy { &mut refault_busy } else { &mut refault_idle };
+                    *ws = merge_sorted_pages(ws, &refaulted);
+                    eprintln!(
+                        "arkfix: ram/cold learned {:.1} MB refaulted within the window into the {} set (busy {:.1} MB, idle {:.1} MB)",
+                        (refaulted.len() * PAGE_SIZE) as f64 / 1_048_576.0,
+                        if set == RefaultSet::Busy { "busy" } else { "idle" },
+                        (refault_busy.len() * PAGE_SIZE) as f64 / 1_048_576.0,
+                        (refault_idle.len() * PAGE_SIZE) as f64 / 1_048_576.0,
+                    );
+                }
+            }
+        }
         // After PostBoot reclaim, wait 8 s for the live game thread to fault back its true
         // read-hot working set, then snapshot those resident pages so SaveWorld re-reclaims
         // never evict read-hot pages or cause game-thread major-fault spikes.
@@ -960,6 +1180,59 @@ pub fn swap_pressure_skips() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observe_window_spans_one_gc_cycle_only_with_clients() {
+        // Measured bug shape: 40 clients, 120 s GC, 8 s drift window evicted the GC working set.
+        assert_eq!(observe_window_secs(8, ReclaimReason::RssDrift, 40, 120.0), 130);
+        assert_eq!(observe_window_secs(5, ReclaimReason::SaveWorld, 1, 120.0), 130);
+        assert_eq!(observe_window_secs(5, ReclaimReason::LivemodsReload, 1, 60.5), 71);
+        // Empty map (GC every 1,200 s), boot pass, unknown/insane intervals keep the short window.
+        assert_eq!(observe_window_secs(8, ReclaimReason::RssDrift, 0, 120.0), 8);
+        assert_eq!(observe_window_secs(15, ReclaimReason::PostBoot, 40, 120.0), 15);
+        assert_eq!(observe_window_secs(8, ReclaimReason::RssDrift, 40, f32::NAN), 8);
+        assert_eq!(observe_window_secs(8, ReclaimReason::RssDrift, 40, 0.0), 8);
+        assert_eq!(observe_window_secs(8, ReclaimReason::RssDrift, 40, 3600.0), 8);
+        // Never shortens a longer base window.
+        assert_eq!(observe_window_secs(300, ReclaimReason::RssDrift, 40, 120.0), 300);
+    }
+
+    #[test]
+    fn refault_learning_splits_busy_and_idle_sets() {
+        assert_eq!(refault_window_secs(40, 120.0), 130);
+        assert_eq!(refault_window_secs(0, 120.0), IDLE_REFAULT_WINDOW_S);
+        assert_eq!(refault_window_secs(40, f32::NAN), IDLE_REFAULT_WINDOW_S);
+        assert_eq!(refault_target(40, 1), Some(RefaultSet::Busy));
+        assert_eq!(refault_target(0, 0), Some(RefaultSet::Idle));
+        // Empty map, window held the 1,200 s GC: its refaults are not idle-hot.
+        assert_eq!(refault_target(0, 1), None);
+        assert!(gc_pass_seen(119.9, 0.01));
+        assert!(!gc_pass_seen(f32::NAN, 0.0));
+    }
+
+    #[test]
+    fn pages_in_ranges_finds_refaulted_pages() {
+        let ranges = [(0x10000, 0x13000), (0x20000, 0x21000)];
+        let resident = [0x0f000, 0x10000, 0x12000, 0x13000, 0x1f000, 0x20000, 0x30000];
+        assert_eq!(pages_in_ranges(&resident, &ranges), vec![0x10000, 0x12000, 0x20000]);
+        assert!(pages_in_ranges(&resident, &[]).is_empty());
+        assert!(pages_in_ranges(&[], &ranges).is_empty());
+    }
+
+    #[test]
+    fn merge_sorted_pages_is_an_ascending_union() {
+        assert_eq!(merge_sorted_pages(&[0x1000, 0x3000, 0x5000], &[0x2000, 0x3000, 0x6000]), vec![0x1000, 0x2000, 0x3000, 0x5000, 0x6000]);
+        assert_eq!(merge_sorted_pages(&[], &[0x2000]), vec![0x2000]);
+        assert_eq!(merge_sorted_pages(&[0x1000], &[]), vec![0x1000]);
+        assert!(merge_sorted_pages(&[], &[]).is_empty());
+        // The scan's cursor lookup must still find every page of the union.
+        let u = merge_sorted_pages(&[0x1000, 0x9000], &[0x4000]);
+        let mut cur = 0;
+        assert!(is_page_in_sorted(&u, &mut cur, 0x1000));
+        assert!(is_page_in_sorted(&u, &mut cur, 0x4000));
+        assert!(!is_page_in_sorted(&u, &mut cur, 0x5000));
+        assert!(is_page_in_sorted(&u, &mut cur, 0x9000));
+    }
 
     #[test]
     fn parses_only_private_anon_rw_vmas_excluding_cas_and_stack() {

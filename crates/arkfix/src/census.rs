@@ -170,6 +170,7 @@ impl CensusState {
     }
 
     pub fn on_frame_end(&mut self, world: usize) {
+        crate::bootprof::runtime_frame_end(world);
         if self.wake_warmup > 0 {
             unsafe { keep_actors_awake(&self.wake_actors) };
             self.wake_warmup -= 1;
@@ -224,6 +225,7 @@ impl CensusState {
         if !should_check {
             return;
         }
+        crate::bootprof::poll_runtime_request(&dir);
         let req = dir.join(TICK_CENSUS_REQ);
         let Ok(body) = std::fs::read_to_string(&req) else { return };
         let _ = std::fs::remove_file(&req);
