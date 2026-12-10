@@ -8,17 +8,85 @@ use rayon::prelude::*;
 use ark_simd::aligned::{has_avx2_fma, AlignedBuf};
 use ark_simd::frustum::{mask_word_count, AabbSoa, CullFilterParams, FrustumPlanes6};
 use ark_ue_bridge::host_abi::CameraSnapshot;
+use ark_ue_bridge::live_mesh::landscape::recommended_clutter_proj_ratio_sq;
 use ark_ue_bridge::live_mesh::{read_ism_batch, read_ism_cull_distances, read_override_materials};
 use ark_ue_bridge::RawProcessMemory;
 use ark_vk_renderer::live::LiveInstance;
 
-use super::cache_mesh::build_cached_ism_batch;
+use super::cache_mesh::{build_cached_ism_batch, is_ground_clutter_name};
 use super::{
     rotation_scale_3x3, shift_frustum, Affine, LiveState, PrecomputedBucketRef, FAR_LOD_KEY_BIT,
     ISM_MIN_PROJ_RATIO_SQ, ISM_PROJ_MIN_DIST_SQ, NEAR_LOD_DIST_SQ, NEAR_SHADOW_DIST_SQ,
     NUM_ISM_SHARDS, SHADOW_BEHIND_NEAR_DIST_SQ, SHADOW_CASCADE_DIST_SQ, SHADOW_CASTER_MIN_RAD_SQ,
     SMALL_ISM_DEFAULT_CULL_CM,
 };
+
+/// Near-field protection radius (`45 m`) inside which small ground clutter (beach pebbles,
+/// twigs, driftwood, grass tufts, shoreline stones) is NEVER dropped by projected-radius culling.
+pub(super) const CLUTTER_NEAR_PROTECT_DIST_CM: f32 = 4_500.0;
+pub(super) const CLUTTER_NEAR_PROTECT_DIST_SQ: f32 =
+    CLUTTER_NEAR_PROTECT_DIST_CM * CLUTTER_NEAR_PROTECT_DIST_CM;
+/// Default end-cull distance (`48 m`) for small beach/ground clutter with no UE5 cull distance.
+const CLUTTER_DEFAULT_END_CULL_CM: f32 = 4_800.0;
+/// Mesh radius threshold (`< 45 cm`) matching Track 3's `recommended_clutter_proj_ratio_sq`.
+const CLUTTER_SMALL_RADIUS_CM: f32 = 45.0;
+/// Maximum radius (`120 cm`) for named beach/ground clutter props (driftwood, small rocks, tufts).
+const CLUTTER_NAMED_MAX_RADIUS_CM: f32 = 120.0;
+
+/// Computes per-batch `(effective_cull_dist_cm, proj_min_dist_sq, min_proj_ratio_sq)` using
+/// Track 3's `recommended_clutter_proj_ratio_sq` while guaranteeing `< 45 m` near-field ground
+/// clutter is never culled prematurely and far-field culling stays fast and zero-alloc.
+#[inline]
+pub(super) fn compute_ism_batch_cull_policy(
+    meta_radius_cm: f32,
+    max_inst_rad_cm: f32,
+    end_cull_distance_cm: f32,
+    is_underwater_prop: bool,
+    is_ground_clutter: bool,
+) -> (f32, f32, f32) {
+    let min_rad = meta_radius_cm.min(max_inst_rad_cm);
+    let is_small_clutter = !is_underwater_prop
+        && ((min_rad > 0.0 && min_rad < CLUTTER_SMALL_RADIUS_CM)
+            || (is_ground_clutter && meta_radius_cm <= CLUTTER_NAMED_MAX_RADIUS_CM));
+
+    let effective_cull_dist = if is_underwater_prop {
+        if end_cull_distance_cm > 100.0 {
+            end_cull_distance_cm
+        } else {
+            3_500.0
+        }
+    } else if is_small_clutter {
+        if end_cull_distance_cm > 100.0 {
+            end_cull_distance_cm.max(CLUTTER_NEAR_PROTECT_DIST_CM)
+        } else {
+            CLUTTER_DEFAULT_END_CULL_CM
+        }
+    } else if end_cull_distance_cm > 100.0 {
+        end_cull_distance_cm
+    } else if meta_radius_cm < 220.0 {
+        SMALL_ISM_DEFAULT_CULL_CM
+    } else {
+        0.0
+    };
+
+    if is_small_clutter {
+        // Track 3's recommended_clutter_proj_ratio_sq requires radius < 45 cm to activate the
+        // clutter curve; clamp named driftwood/tufts to 44 cm so they also receive gentle far falloff.
+        let clutter_rad = if min_rad > 0.0 && min_rad.is_finite() {
+            min_rad.min(44.0)
+        } else {
+            12.0
+        };
+        let ratio_sq = recommended_clutter_proj_ratio_sq(clutter_rad, effective_cull_dist);
+        (effective_cull_dist, CLUTTER_NEAR_PROTECT_DIST_SQ, ratio_sq)
+    } else {
+        (
+            effective_cull_dist,
+            ISM_PROJ_MIN_DIST_SQ,
+            ISM_MIN_PROJ_RATIO_SQ,
+        )
+    }
+}
 
 /// Fingerprint of an ISM batch slot in `self.ism` for `<0.03 ms` steady-state dirty detection.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -56,6 +124,8 @@ pub(super) struct IsmSceneIndex {
     pub(super) batch_aabbs: AabbSoa,
     pub(super) batch_eff_cull_sq: Vec<f32>,
     pub(super) batch_max_rad_sq: Vec<f32>,
+    pub(super) batch_proj_min_dist_sq: Vec<f32>,
+    pub(super) batch_min_proj_ratio_sq: Vec<f32>,
     pub(super) batch_flags: Vec<u8>, // bit 0 = is_underwater_prop
     /// All instances from all valid ISM batches packed contiguously in `table_origin` space!
     pub(super) all_aabbs: AabbSoa,
@@ -76,6 +146,8 @@ impl Default for IsmSceneIndex {
             batch_aabbs: AabbSoa::zeroed(0),
             batch_eff_cull_sq: Vec::new(),
             batch_max_rad_sq: Vec::new(),
+            batch_proj_min_dist_sq: Vec::new(),
+            batch_min_proj_ratio_sq: Vec::new(),
             batch_flags: Vec::new(),
             all_aabbs: AabbSoa::zeroed(0),
             all_rad_sq: AlignedBuf::zeroed(0),
@@ -164,6 +236,8 @@ impl LiveState {
         self.ism_index.entries.reserve(self.ism.len());
         self.ism_index.batch_eff_cull_sq.clear();
         self.ism_index.batch_max_rad_sq.clear();
+        self.ism_index.batch_proj_min_dist_sq.clear();
+        self.ism_index.batch_min_proj_ratio_sq.clear();
         self.ism_index.batch_flags.clear();
 
         let mut table_origin = [0.0f64; 3];
@@ -173,6 +247,8 @@ impl LiveState {
             batch_idx: usize,
             eff_cull_sq: f32,
             max_rad_sq: f32,
+            proj_min_dist_sq: f32,
+            min_proj_ratio_sq: f32,
             flags: u8,
             inst_len: usize,
             n_chunks: usize,
@@ -210,6 +286,7 @@ impl LiveState {
             let local_extent = meta.extent;
             let meta_radius = meta.radius;
             let is_underwater_prop = meta.is_underwater_prop;
+            let is_ground_clutter = is_ground_clutter_name(&meta.mesh_name.to_ascii_lowercase());
 
             let parent_rs = rotation_scale_3x3(batch.transform);
             let existing_idx = self.ism_batch_map.get(&batch.component_ptr).copied();
@@ -267,15 +344,14 @@ impl LiveState {
                 table_origin = cached.origin;
                 has_origin = true;
             }
-            let effective_cull_dist = if cached.end_cull_distance > 100.0 {
-                cached.end_cull_distance
-            } else if is_underwater_prop {
-                3_500.0
-            } else if meta_radius < 220.0 {
-                SMALL_ISM_DEFAULT_CULL_CM
-            } else {
-                0.0
-            };
+            let (effective_cull_dist, proj_min_dist_sq, min_proj_ratio_sq) =
+                compute_ism_batch_cull_policy(
+                    meta_radius,
+                    cached.max_rad_sq.sqrt(),
+                    cached.end_cull_distance,
+                    is_underwater_prop,
+                    is_ground_clutter,
+                );
 
             let Some(Some(meta)) = self.static_meshes.get(&batch.static_mesh_ptr) else {
                 continue;
@@ -388,6 +464,8 @@ impl LiveState {
                 batch_idx,
                 eff_cull_sq: effective_cull_dist * effective_cull_dist,
                 max_rad_sq: cached.max_rad_sq,
+                proj_min_dist_sq,
+                min_proj_ratio_sq,
                 flags: u8::from(is_underwater_prop),
                 inst_len,
                 n_chunks,
@@ -437,6 +515,12 @@ impl LiveState {
             total_packed_chunks += p.n_chunks;
             self.ism_index.batch_eff_cull_sq.push(p.eff_cull_sq);
             self.ism_index.batch_max_rad_sq.push(p.max_rad_sq);
+            self.ism_index
+                .batch_proj_min_dist_sq
+                .push(p.proj_min_dist_sq);
+            self.ism_index
+                .batch_min_proj_ratio_sq
+                .push(p.min_proj_ratio_sq);
             self.ism_index.batch_flags.push(p.flags);
             pending_batch_indices.push(p.batch_idx);
             self.ism_index.entries.push(IsmIndexEntry {
@@ -596,13 +680,15 @@ pub(super) fn cull_ism_scene(
                     let min_dist_sq = qx * qx + qy * qy + qz * qz;
                     let eff_cull_sq = ism_index.batch_eff_cull_sq[bidx];
                     let max_rad_sq = ism_index.batch_max_rad_sq[bidx];
+                    let proj_min_dist_sq = ism_index.batch_proj_min_dist_sq[bidx];
+                    let min_proj_ratio_sq = ism_index.batch_min_proj_ratio_sq[bidx];
                     let is_underwater = (ism_index.batch_flags[bidx] & 1) != 0;
 
                     let mut need_cam = (cam_w & (1u64 << bit)) != 0;
                     if need_cam {
                         if (eff_cull_sq > 0.0 && min_dist_sq > eff_cull_sq)
-                            || (min_dist_sq > ISM_PROJ_MIN_DIST_SQ
-                                && max_rad_sq < min_dist_sq * ISM_MIN_PROJ_RATIO_SQ)
+                            || (min_dist_sq > proj_min_dist_sq
+                                && max_rad_sq < min_dist_sq * min_proj_ratio_sq)
                         {
                             need_cam = false;
                         }
@@ -648,8 +734,8 @@ pub(super) fn cull_ism_scene(
                             } else {
                                 f32::INFINITY
                             },
-                            proj_min_dist_sq: ISM_PROJ_MIN_DIST_SQ,
-                            min_proj_ratio_sq: ISM_MIN_PROJ_RATIO_SQ,
+                            proj_min_dist_sq,
+                            min_proj_ratio_sq,
                             min_top_z: if is_underwater {
                                 underwater_prop_z
                             } else {
@@ -1068,4 +1154,108 @@ fn eval_filtered_slice(
         filter,
         out_masks,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::live::{frustum_from_col_major, SHADOW_HALF_EXTENT_CM};
+    use ark_vk_renderer::live::build_sun_ortho_zup;
+    use ark_vk_renderer::math::Mat4;
+
+    #[test]
+    fn beach_pebbles_and_twigs_retained_within_45m_and_culled_far() {
+        // 8 cm beach pebble ISM batch with instances at 12 m, 25 m, 44 m, and 65 m in front of camera.
+        let (eff_cull, proj_min_d2, min_proj_r2) =
+            compute_ism_batch_cull_policy(8.0, 8.0, 0.0, false, true);
+        assert!(eff_cull >= 4_500.0);
+        assert_eq!(proj_min_d2, CLUTTER_NEAR_PROTECT_DIST_SQ);
+        assert!(min_proj_r2 < ISM_MIN_PROJ_RATIO_SQ);
+
+        let distances_cm = [1_200.0f32, 2_500.0, 4_400.0, 6_500.0];
+        let n = distances_cm.len();
+        let mut all_aabbs = AabbSoa::zeroed(n);
+        let mut all_rad_sq = AlignedBuf::zeroed(n);
+        let mut all_rel_rows = Vec::with_capacity(n);
+        for (i, &x) in distances_cm.iter().enumerate() {
+            all_aabbs.cx[i] = x;
+            all_aabbs.cy[i] = 0.0;
+            all_aabbs.cz[i] = 0.0;
+            all_aabbs.ex[i] = 5.0;
+            all_aabbs.ey[i] = 5.0;
+            all_aabbs.ez[i] = 5.0;
+            all_rad_sq[i] = 8.0 * 8.0;
+            all_rel_rows.push([
+                [1.0, 0.0, 0.0, x],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ]);
+        }
+
+        let mut batch_aabbs = AabbSoa::zeroed(1);
+        batch_aabbs.cx[0] = 3_850.0;
+        batch_aabbs.ex[0] = 2_700.0;
+        batch_aabbs.ey[0] = 50.0;
+        batch_aabbs.ez[0] = 50.0;
+
+        let bref = PrecomputedBucketRef {
+            bucket_idx: 0,
+            tint: [1.0; 4],
+            mat_params: [0.0; 4],
+        };
+        let index = IsmSceneIndex {
+            source_keys: Vec::new(),
+            table_origin: [0.0; 3],
+            shard_ranges: vec![(0, 1)],
+            batch_aabbs,
+            batch_eff_cull_sq: vec![eff_cull * eff_cull],
+            batch_max_rad_sq: vec![8.0 * 8.0],
+            batch_proj_min_dist_sq: vec![proj_min_d2],
+            batch_min_proj_ratio_sq: vec![min_proj_r2],
+            batch_flags: vec![0],
+            all_aabbs,
+            all_rad_sq,
+            all_rel_rows,
+            chunk_aabbs: AabbSoa::zeroed(0),
+            chunk_max_rad_sq: Vec::new(),
+            entries: vec![IsmIndexEntry {
+                inst_start: 0,
+                inst_end: n,
+                chunk_start: 0,
+                chunk_end: 0,
+                has_far_lod: false,
+                close_shadow_buckets: vec![bref],
+                near_shadow_buckets: vec![bref],
+                far_shadow_buckets: Vec::new(),
+                far_noshadow_buckets: vec![bref],
+                shadow_only_near_buckets: Vec::new(),
+                shadow_only_far_buckets: Vec::new(),
+            }],
+        };
+
+        let vp: Mat4 = [
+            [0.0, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.777, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let cam_frustum = frustum_from_col_major(&vp);
+        let sun_vp = build_sun_ortho_zup([0.4, -0.3, 0.85], SHADOW_HALF_EXTENT_CM, 22_000.0);
+        let sun_frustum = frustum_from_col_major(&sun_vp);
+        let cam = CameraSnapshot {
+            origin: [0.0; 3],
+            projection: [0.0; 16],
+            view: [0.0; 16],
+        };
+        let mut shards = vec![IsmShardScratch::default()];
+        let (drawn, _, _) =
+            cull_ism_scene(&index, &mut shards, 1, cam, &cam_frustum, &sun_frustum, None);
+        // Instances at 12 m, 25 m, and 44 m MUST all survive; 65 m instance MUST be culled!
+        assert_eq!(drawn, 3);
+        let xs: Vec<f32> = shards[0].bucket_vecs[0]
+            .iter()
+            .map(|inst| inst.rows[0][3])
+            .collect();
+        assert_eq!(xs, vec![1_200.0, 2_500.0, 4_400.0]);
+    }
 }
