@@ -156,7 +156,7 @@ impl Game {
     pub fn module_title(self, module: PatchModule) -> &'static str {
         match (self, module) {
             (Game::Asa, PatchModule::Perf) => "Performance & Bug Fixes",
-            (Game::Asa, PatchModule::Stream) => "Tiny Install (25 GB vs 212 GB)",
+            (Game::Asa, PatchModule::Stream) => "Tiny Install (<1 GB vs 212 GB)",
             (Game::Ase, PatchModule::Perf) => "Performance & Bug Fixes",
             (Game::Ase, PatchModule::Stream) => "Tiny Install (<1 GB vs 338 GB)",
         }
@@ -166,10 +166,10 @@ impl Game {
     pub fn stream_disk_summary(self) -> &'static str {
         match self {
             Game::Asa => {
-                "Fresh copy in a separate folder — saves ~187 GB without touching your Steam files."
+                "Separate ~0.64 GB copy — saves ~211 GB without touching your Steam files."
             }
             Game::Ase => {
-                "Fresh copy in a separate folder — saves ~335 GB without touching your Steam files."
+                "Separate ~0.37 GB copy — saves ~338 GB without touching your Steam files."
             }
         }
     }

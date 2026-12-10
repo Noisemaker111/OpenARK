@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { exec, Failure, main, step, verify } from "../lib/run";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -503,7 +503,62 @@ export function writeReleaseZip(sourceDir: string, zipOutPath: string): {
   return { bytes: zipBuf.length, entries: rels };
 }
 
-/** Extract the generated ZIP into a temp folder with native `tar -xf` and verify every file hash + zero copyrighted game files. */
+/** Pure-TS standard ZIP extractor (reads EOCD -> Central Directory -> Local File Headers + CRC-32 check). */
+function extractZipPortable(zipOutPath: string, destDir: string): void {
+  const buf = readFileSync(zipOutPath);
+  // Locate End of Central Directory (0x06054b50)
+  let eocdOff = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 65557); i--) {
+    if (buf.readUInt32LE(i) === 0x06054b50) {
+      eocdOff = i;
+      break;
+    }
+  }
+  if (eocdOff < 0) throw new Failure(`Invalid ZIP (missing EOCD): ${zipOutPath}`, 1);
+
+  const entryCount = buf.readUInt16LE(eocdOff + 10);
+  let cdOff = buf.readUInt32LE(eocdOff + 16);
+
+  for (let i = 0; i < entryCount; i++) {
+    if (buf.readUInt32LE(cdOff) !== 0x02014b50) {
+      throw new Failure(`Invalid ZIP central directory header at ${cdOff}`, 1);
+    }
+    const method = buf.readUInt16LE(cdOff + 10);
+    const expectedCrc = buf.readUInt32LE(cdOff + 16);
+    const compSize = buf.readUInt32LE(cdOff + 20);
+    const uncompSize = buf.readUInt32LE(cdOff + 24);
+    const nameLen = buf.readUInt16LE(cdOff + 28);
+    const extraLen = buf.readUInt16LE(cdOff + 30);
+    const commentLen = buf.readUInt16LE(cdOff + 32);
+    const localOff = buf.readUInt32LE(cdOff + 42);
+    const relName = buf.subarray(cdOff + 46, cdOff + 46 + nameLen).toString("utf8");
+    cdOff += 46 + nameLen + extraLen + commentLen;
+
+    if (buf.readUInt32LE(localOff) !== 0x04034b50) {
+      throw new Failure(`Invalid ZIP local header for ${relName}`, 1);
+    }
+    const lNameLen = buf.readUInt16LE(localOff + 26);
+    const lExtraLen = buf.readUInt16LE(localOff + 28);
+    const dataStart = localOff + 30 + lNameLen + lExtraLen;
+    const compData = buf.subarray(dataStart, dataStart + compSize);
+    const rawData =
+      method === 0
+        ? compData
+        : method === 8
+          ? inflateRawSync(compData)
+          : (() => {
+              throw new Failure(`Unsupported ZIP compression method ${method} for ${relName}`, 1);
+            })();
+    if (rawData.length !== uncompSize || crc32(rawData) !== expectedCrc) {
+      throw new Failure(`ZIP CRC/size mismatch for ${relName}`, 1);
+    }
+    const outPath = path.join(destDir, relName);
+    mkdirSync(path.dirname(outPath), { recursive: true });
+    writeFileSync(outPath, rawData);
+  }
+}
+
+/** Extract the generated ZIP into a temp folder via portable CRC-32-verified PKZIP reader and verify every file hash + zero copyrighted game files. */
 async function verifyReleaseZip(
   zipOutPath: string,
   expectedFiles: PackagedFileInfo[],
@@ -511,7 +566,7 @@ async function verifyReleaseZip(
 ): Promise<void> {
   const tmp = mkdtempSync(path.join(tmpdir(), "ark-patcher-zip-verify-"));
   try {
-    await exec(["tar", "-xf", zipOutPath, "-C", tmp], { quiet: true });
+    extractZipPortable(zipOutPath, tmp);
 
     const extractedRels = walkFilesSorted(tmp);
     const expectedAll = [
@@ -552,10 +607,11 @@ function generateReadme(includedRels: string[], missingOptional: string[]): stri
     "4. Choose either or both:",
     "   - Performance & Bug Fixes: patches your existing Steam install cleanly",
     "     (restart Steam once if it was open, then launch ARK normally from Steam).",
-    "   - Tiny Install (Streaming): installs fresh into its own separate folder",
-    "     (ARK Survival Ascended (Stream) or ARK (Stream)) — never modifies or",
-    "     deletes your existing Steam game files. Safe to uninstall your full",
-    "     Steam copy after joining a streamed server.",
+    "   - Tiny Install (Streaming): hydrates ONLY the minimal runnable core",
+    "     (~0.64 GB ASA / ~0.37 GB ASE) into its own separate folder",
+    "     (ARK Survival Ascended (Stream) or ARK (Stream)) — never modifies,",
+    "     shrinks, or deletes your existing Steam game files. Safe to uninstall",
+    "     your full Steam copy after joining a streamed server.",
     "5. Click Remove anytime to revert cleanly (Tiny Install removes only its",
     "   managed separate folder and never touches your full Steam install or saves).",
     "",
@@ -591,14 +647,78 @@ async function provePackagedBinary(
     const asaStreamDir = path.join(steamRoot, "steamapps", "common", "ARK Survival Ascended (Stream)");
     const aseStreamDir = path.join(steamRoot, "steamapps", "common", "ARK (Stream)");
 
-    mkdirSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64"), { recursive: true });
+    // Populate realistic minimal core + virtualized .ucas/.pak + excluded bloat in isolated temp Steam trees
+    mkdirSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "RedpointEOS"), { recursive: true });
+    mkdirSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "BattlEye"), { recursive: true });
+    mkdirSync(path.join(asaDir, "ShooterGame", "Config"), { recursive: true });
     mkdirSync(path.join(asaDir, "ShooterGame", "Content", "Paks"), { recursive: true });
-    mkdirSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64"), { recursive: true });
-    mkdirSync(path.join(aseDir, "ShooterGame", "Content", "Paks"), { recursive: true });
+    mkdirSync(path.join(asaDir, "ShooterGame", "Saved", "Cache", "Movies"), { recursive: true });
+    mkdirSync(path.join(asaDir, "Engine", "Plugins", "Runtime", "Nvidia", "DLSS"), { recursive: true });
+    mkdirSync(path.join(asaDir, "Engine", "Binaries", "Win64"), { recursive: true });
     writeFileSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ArkAscended.exe"), "DUMMY-ASA");
-    writeFileSync(path.join(asaDir, "ShooterGame", "Content", "Paks", "pakchunk0-Windows.pak"), "DUMMY-PAK");
+    writeFileSync(
+      path.join(asaDir, "ShooterGame", "Binaries", "Win64", "RedpointEOS", "EOSSDK-Win64-Shipping.dll"),
+      "DUMMY-EOS-DLL",
+    );
+    writeFileSync(
+      path.join(asaDir, "ShooterGame", "Binaries", "Win64", "BattlEye", "BEService_x64.exe"),
+      "DUMMY-BE-EXCLUDED",
+    );
+    writeFileSync(
+      path.join(asaDir, "Engine", "Plugins", "Runtime", "Nvidia", "DLSS", "nvngx_dlss.dll"),
+      "DUMMY-DLSS-DLL",
+    );
+    writeFileSync(
+      path.join(asaDir, "Engine", "Binaries", "Win64", "CrashReportClient.exe"),
+      "DUMMY-CRASH-EXCLUDED",
+    );
+    writeFileSync(path.join(asaDir, "ShooterGame", "Config", "DefaultEngine.ini"), "[Core.System]\n");
+    writeFileSync(path.join(asaDir, "Manifest_UFSFiles_Win64.txt"), "DUMMY-MANIFEST-EXCLUDED");
+    writeFileSync(
+      path.join(asaDir, "ShooterGame", "Saved", "Cache", "Movies", "ModSpot99.bk2"),
+      "DUMMY-MOVIE-EXCLUDED",
+    );
+    const asaPaks = path.join(asaDir, "ShooterGame", "Content", "Paks");
+    writeFileSync(path.join(asaPaks, "global.ucas"), "DUMMY-GLOBAL-UCAS");
+    writeFileSync(path.join(asaPaks, "global.utoc"), "DUMMY-GLOBAL-UTOC");
+    writeFileSync(path.join(asaPaks, "pakchunk0-Windows.utoc"), "DUMMY-PAK0-UTOC");
+    writeFileSync(path.join(asaPaks, "pakchunk99-Windows.utoc"), "DUMMY-PAK99-UTOC");
+    const sidecarBin = Buffer.from("DUMMY-PAK0-HEADER-BLOCK");
+    const sidecarSha = createHash("sha256").update(sidecarBin).digest("hex");
+    writeFileSync(path.join(asaPaks, "pakchunk0-Windows.header-blocks.bin"), sidecarBin);
+    writeFileSync(
+      path.join(asaPaks, "pakchunk0-Windows.header-blocks.json"),
+      JSON.stringify({
+        version: 1,
+        container: "pakchunk0-Windows",
+        entries: [{ blockIdx: 0, offset: 0, compressedSize: sidecarBin.length, binOffset: 0, sha256: sidecarSha }],
+      }),
+    );
+    writeFileSync(path.join(asaPaks, "pakchunk0-Windows.ucas"), "DUMMY-PAK0-UCAS-23GB");
+    writeFileSync(path.join(asaPaks, "pakchunk99-Windows.ucas"), "DUMMY-PAK99-UCAS-55GB");
+    writeFileSync(path.join(asaPaks, "pakchunk0-Windows.pak"), "DUMMY-PAK0-1509MB");
+
+    mkdirSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64", "BattlEye"), { recursive: true });
+    mkdirSync(path.join(aseDir, "ShooterGame", "Config"), { recursive: true });
+    mkdirSync(path.join(aseDir, "ShooterGame", "Content", "Paks"), { recursive: true });
+    mkdirSync(path.join(aseDir, "ShooterGame", "Content", "Splash"), { recursive: true });
+    mkdirSync(path.join(aseDir, "ShooterGame", "SeekFreeContent", "Maps"), { recursive: true });
+    mkdirSync(path.join(aseDir, "Engine", "Config"), { recursive: true });
     writeFileSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64", "ShooterGame.exe"), "DUMMY-ASE");
+    writeFileSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64", "steam_api64.dll"), "DUMMY-STEAM-DLL");
+    writeFileSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64", "ShooterGame.pdb"), "DUMMY-PDB-336MB");
+    writeFileSync(
+      path.join(aseDir, "ShooterGame", "Binaries", "Win64", "BattlEye", "BEService_x64.exe"),
+      "DUMMY-BE-EXCLUDED",
+    );
+    writeFileSync(path.join(aseDir, "Engine", "Config", "BaseEngine.ini"), "[Engine.Engine]\n");
+    writeFileSync(path.join(aseDir, "ShooterGame", "Config", "DefaultEngine.ini"), "[ShooterGame]\n");
+    writeFileSync(path.join(aseDir, "PackageInfo.bin"), "DUMMY-PKG-INFO");
+    writeFileSync(path.join(aseDir, "ShooterGame", "Content", "Cookinfo.bin"), "DUMMY-COOKINFO");
+    writeFileSync(path.join(aseDir, "ShooterGame", "Content", "Splash", "Splash.bmp"), "DUMMY-SPLASH");
     writeFileSync(path.join(aseDir, "ShooterGame", "Content", "Paks", "ShooterGame.pak"), "DUMMY-ASE-PAK");
+    writeFileSync(path.join(aseDir, "ShooterGame", "SeekFreeContent", "Maps", "TheIsland.umap"), "DUMMY-MAP-STREAMED");
+    writeFileSync(path.join(aseDir, "ShooterGame", "SeekFreeContent", "Maps", "TheIsland.sm4"), "DUMMY-SM4-EXCLUDED");
 
     mkdirSync(path.join(steamRoot, "steamapps"), { recursive: true });
     writeFileSync(
@@ -645,26 +765,92 @@ async function provePackagedBinary(
     ].join("\n");
     writeFileSync(vdfPath, origVdf);
 
-    const runJson = async (args: string[]) => {
-      const res = await exec(
-        [exePath, ...args, "--steam-root", steamRoot, "--simulate-steam-stopped", "--json"],
-        { quiet: true },
-      );
+    const runJson = async (args: string[], extraPayloadDir?: string) => {
+      const fullArgs = [
+        exePath,
+        ...args,
+        "--steam-root",
+        steamRoot,
+        "--simulate-steam-stopped",
+        "--json",
+      ];
+      if (extraPayloadDir) {
+        fullArgs.push("--payload-dir", extraPayloadDir);
+      }
+      const res = await exec(fullArgs, { quiet: true });
       return JSON.parse(res.out) as Record<string, unknown>;
     };
 
-    if (hasAsaPayloads) {
+    // When real Windows payloads aren't built in `outDir` (e.g. Linux cloud CI), stage isolated
+    // synthetic payloads strictly inside `tmp/offline-payloads` (never in `outDir`) so the real
+    // compiled `ark-patcher` binary ALWAYS proves full ASA + ASE hydration, readiness, & uninstall.
+    let asaPayloadOverride: string | undefined;
+    if (!hasAsaPayloads) {
+      const off = path.join(tmp, "offline-payloads");
+      mkdirSync(path.join(off, "asa"), { recursive: true });
+      writeFileSync(path.join(off, "asa", "VERSION.dll"), "OFFLINE-TEST-ASA-LOADER");
+      writeFileSync(path.join(off, "asa", "asa_client_prof.dll"), "OFFLINE-TEST-ASA-PROF");
+      writeFileSync(path.join(off, "asa", "asa-client-stream.exe"), "OFFLINE-TEST-ASA-STREAM");
+      asaPayloadOverride = off;
+    }
+
+    let asePayloadOverride: string | undefined;
+    let proveAseSigned = hasAseSignedPayload;
+    if (!hasAsePayloads) {
+      const off = path.join(tmp, "offline-payloads");
+      mkdirSync(path.join(off, "ase", "ark-payload"), { recursive: true });
+      writeFileSync(path.join(off, "ase", "d3d11.dll"), "OFFLINE-TEST-ASE-LOADER");
+      writeFileSync(path.join(off, "ase", "ark_symbols.bin"), "OFFLINE-TEST-ARKSYMV1");
+      const dllBytes = Buffer.from("OFFLINE-TEST-ASE-SIGNED-V1");
+      const dllSha = createHash("sha256").update(dllBytes).digest("hex");
+      writeFileSync(path.join(off, "ase", "ark-payload", "payload-v1.dll"), dllBytes);
+      writeFileSync(
+        path.join(off, "ase", "ark-payload", "payload-v1.manifest.json"),
+        JSON.stringify({
+          version: 1,
+          sha256: dllSha,
+          size: dllBytes.length,
+          abi: 1,
+          min_loader: 1,
+          sig: "ab".repeat(64),
+        }) + "\n",
+      );
+      writeFileSync(
+        path.join(off, "ase", "ark-payload", "state.json"),
+        '{"highest_version":1,"active_version":1,"prev_version":0,"pending_probe":0,"failed_versions":[]}\n',
+      );
+      asePayloadOverride = off;
+      proveAseSigned = true;
+    }
+
+    {
       const asaBefore = JSON.stringify(snapshotTree(asaDir));
 
-      // 1. Install Tiny Install (Stream) -> separate folder ONLY; existing full ASA Steam copy + VDF byte-for-byte UNTOUCHED!
-      const s1 = await runJson(["install", "--game", "asa", "--stream"]);
-      await verify("ASA Tiny Install installs into separate folder", () =>
+      // 1. Install Tiny Install (Stream) -> hydrates minimal core into separate folder ONLY; existing full ASA Steam copy + VDF byte-for-byte UNTOUCHED!
+      const s1 = await runJson(["install", "--game", "asa", "--stream"], asaPayloadOverride);
+      const s1Readiness = s1.stream_readiness as Record<string, unknown> | undefined;
+      const asaStreamWin64 = path.join(asaStreamDir, "ShooterGame", "Binaries", "Win64");
+      const asaStreamPaks = path.join(asaStreamDir, "ShooterGame", "Content", "Paks");
+      await verify("ASA Tiny Install hydrates runnable core into separate folder (no .pak/.ucas leakage)", () =>
         s1.perf_installed === false &&
         s1.stream_installed === true &&
+        s1Readiness?.runnable_ready === true &&
+        s1Readiness?.core_hydrated === true &&
         existsSync(path.join(asaStreamDir, "Launch ARK (Stream).cmd")) &&
         existsSync(path.join(asaStreamDir, ".ark-patcher-stream.json")) &&
-        existsSync(path.join(asaStreamDir, "ShooterGame", "Binaries", "Win64", "asa-client-stream.exe")) &&
-        existsSync(path.join(asaStreamDir, "ShooterGame", "Binaries", "Win64", "ark-stream.json")),
+        existsSync(path.join(asaStreamWin64, "ArkAscended.exe")) &&
+        existsSync(path.join(asaStreamWin64, "VERSION.dll")) &&
+        existsSync(path.join(asaStreamWin64, "asa-client-stream.exe")) &&
+        existsSync(path.join(asaStreamWin64, "ark-stream.json")) &&
+        existsSync(path.join(asaStreamWin64, "ark-stream-manifest.json")) &&
+        existsSync(path.join(asaStreamPaks, "global.ucas")) &&
+        existsSync(path.join(asaStreamPaks, "pakchunk0-Windows.utoc")) &&
+        existsSync(path.join(asaStreamPaks, "pakchunk0-Windows.header-blocks.json")) &&
+        !existsSync(path.join(asaStreamPaks, "pakchunk0-Windows.ucas")) &&
+        !existsSync(path.join(asaStreamPaks, "pakchunk99-Windows.ucas")) &&
+        !existsSync(path.join(asaStreamPaks, "pakchunk0-Windows.pak")) &&
+        !existsSync(path.join(asaStreamDir, "Manifest_UFSFiles_Win64.txt")) &&
+        !existsSync(path.join(asaStreamWin64, "BattlEye")),
       );
       await verify(
         "ASA full Steam install byte-for-byte UNTOUCHED by Tiny Install",
@@ -672,7 +858,7 @@ async function provePackagedBinary(
       );
 
       // 2. Install Performance & Bug Fixes on existing Steam install -> coexists cleanly with Tiny Install
-      const r2 = await runJson(["install", "--game", "asa", "--perf"]);
+      const r2 = await runJson(["install", "--game", "asa", "--perf"], asaPayloadOverride);
       await verify("ASA perf+stream coexistence", () => r2.perf_installed === true && r2.stream_installed === true);
       await verify(
         "ASA perf files live in Steam Win64 without streaming flags",
@@ -682,7 +868,7 @@ async function provePackagedBinary(
       );
 
       // 3. Remove Tiny Install -> deletes ONLY separate stream folder (0 leftovers); Perf + full Steam untouched!
-      const r3 = await runJson(["uninstall", "--game", "asa", "--stream"]);
+      const r3 = await runJson(["uninstall", "--game", "asa", "--stream"], asaPayloadOverride);
       await verify("ASA Tiny Install remove deletes separate dir cleanly", () =>
         r3.perf_installed === true &&
         r3.stream_installed === false &&
@@ -691,7 +877,7 @@ async function provePackagedBinary(
       );
 
       // 4. Remove Perf -> full Steam install matches exact original snapshot & VDF restored!
-      const r4 = await runJson(["uninstall", "--game", "asa", "--perf"]);
+      const r4 = await runJson(["uninstall", "--game", "asa", "--perf"], asaPayloadOverride);
       await verify("ASA perf uninstall restores exact original Steam tree & VDF", () =>
         r4.perf_installed === false &&
         r4.stream_installed === false &&
@@ -700,28 +886,37 @@ async function provePackagedBinary(
       );
     }
 
-    if (hasAsePayloads) {
+    {
       const aseBefore = JSON.stringify(snapshotTree(aseDir));
       const vdfBeforeAse = readFileSync(vdfPath, "utf8");
       const aseStreamWin64 = path.join(aseStreamDir, "ShooterGame", "Binaries", "Win64");
       const aseStreamJsonPath = path.join(aseStreamWin64, "ark-stream.json");
       const aseStreamPayloadDir = path.join(aseStreamWin64, "ark-payload");
 
-      // 1. Tiny Install (Stream) -> separate ARK (Stream) dir; existing full ASE Steam install byte-for-byte UNTOUCHED!
-      const e1 = await runJson(["install", "--game", "ase", "--stream"]);
-      await verify("ASE Tiny Install installs into separate folder", () =>
+      // 1. Tiny Install (Stream) -> hydrates minimal core into separate ARK (Stream) dir; existing full ASE Steam install byte-for-byte UNTOUCHED!
+      const e1 = await runJson(["install", "--game", "ase", "--stream"], asePayloadOverride);
+      const e1Readiness = e1.stream_readiness as Record<string, unknown> | undefined;
+      await verify("ASE Tiny Install hydrates runnable core into separate folder (no .pdb/.sm4/SeekFreeContent)", () =>
         e1.perf_installed === false &&
         e1.stream_installed === true &&
+        e1Readiness?.runnable_ready === true &&
+        e1Readiness?.core_hydrated === true &&
         existsSync(path.join(aseStreamDir, "Launch ARK (Stream).cmd")) &&
+        existsSync(path.join(aseStreamWin64, "ShooterGame.exe")) &&
         existsSync(path.join(aseStreamWin64, "d3d11.dll")) &&
         existsSync(path.join(aseStreamWin64, "ark_symbols.bin")) &&
-        !existsSync(path.join(aseStreamWin64, "ark_payload.dll")),
+        existsSync(path.join(aseStreamWin64, "ark-stream-manifest.json")) &&
+        existsSync(path.join(aseStreamDir, "PackageInfo.bin")) &&
+        !existsSync(path.join(aseStreamWin64, "ark_payload.dll")) &&
+        !existsSync(path.join(aseStreamWin64, "ShooterGame.pdb")) &&
+        !existsSync(path.join(aseStreamDir, "ShooterGame", "SeekFreeContent")) &&
+        !existsSync(path.join(aseStreamDir, "ShooterGame", "Content", "Paks")),
       );
       await verify(
         "ASE full Steam install byte-for-byte UNTOUCHED by Tiny Install",
         () => JSON.stringify(snapshotTree(aseDir)) === aseBefore && readFileSync(vdfPath, "utf8") === vdfBeforeAse,
       );
-      if (hasAseSignedPayload) {
+      if (proveAseSigned) {
         await verify(
           "ASE signed ark-payload/ staged inside separate stream folder",
           () =>
@@ -742,11 +937,11 @@ async function provePackagedBinary(
       );
 
       // 2. Add Perf on full ASE Steam install -> both coexist cleanly
-      const e2 = await runJson(["install", "--game", "ase", "--perf"]);
+      const e2 = await runJson(["install", "--game", "ase", "--perf"], asePayloadOverride);
       await verify("ASE perf+stream coexistence", () => e2.perf_installed === true && e2.stream_installed === true);
 
       // 3. Remove Perf -> full ASE Steam tree restored byte-for-byte; separate stream folder untouched!
-      const e3 = await runJson(["uninstall", "--game", "ase", "--perf"]);
+      const e3 = await runJson(["uninstall", "--game", "ase", "--perf"], asePayloadOverride);
       await verify("ASE perf uninstall leaves separate Tiny Install intact", () =>
         e3.perf_installed === false &&
         e3.stream_installed === true &&
@@ -755,7 +950,7 @@ async function provePackagedBinary(
       );
 
       // 4. Remove Stream -> separate ARK (Stream) folder deleted with 0 leftovers, full ASE Steam still untouched!
-      const e4 = await runJson(["uninstall", "--game", "ase", "--stream"]);
+      const e4 = await runJson(["uninstall", "--game", "ase", "--stream"], asePayloadOverride);
       await verify("ASE Tiny Install remove deletes separate dir with 0 leftovers", () =>
         e4.perf_installed === false &&
         e4.stream_installed === false &&

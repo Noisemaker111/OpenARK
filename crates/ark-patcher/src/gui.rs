@@ -2,6 +2,7 @@
 
 #![cfg(windows)]
 
+use crate::bootstrap::format_compact_size;
 use crate::cli::GuiLaunchArgs;
 use crate::game::{Game, PatchModule};
 use crate::patcher::{GameStatus, PatcherConfig, inspect_status, install_modules, uninstall_modules};
@@ -141,6 +142,7 @@ struct AppState {
     steam_running_override: Option<bool>,
     status: GameStatus,
     needs_steam_restart: [bool; 2],
+    busy_message: Option<String>,
     error_message: Option<String>,
     hovered: Option<ControlId>,
     pressed: Option<ControlId>,
@@ -170,6 +172,7 @@ impl AppState {
             steam_running_override: args.steam_running_override,
             status: inspect_status(&PatcherConfig::default(), args.initial_game),
             needs_steam_restart: [false, false],
+            busy_message: None,
             error_message: None,
             hovered: None,
             pressed: None,
@@ -250,6 +253,9 @@ impl AppState {
     }
 
     fn footer_state(&self) -> (FooterKind, String) {
+        if let Some(busy) = &self.busy_message {
+            return (FooterKind::Stock, busy.clone());
+        }
         if let Some(err) = &self.error_message {
             return (FooterKind::Error, err.clone());
         }
@@ -267,10 +273,25 @@ impl AppState {
             );
         }
         if self.status.stream_installed {
+            if let Some(r) = &self.status.stream_readiness {
+                if r.runnable_ready {
+                    return (
+                        FooterKind::Installed,
+                        format!(
+                            "Ready ({}) — full Steam copy untouched.",
+                            format_compact_size(r.total_bytes)
+                        ),
+                    );
+                }
+                return (
+                    FooterKind::Stock,
+                    "Runtime staged — locate Steam copy to hydrate game files. Steam untouched."
+                        .to_string(),
+                );
+            }
             (
                 FooterKind::Installed,
-                "Stream install ready in separate folder — safe to uninstall full copy after joining."
-                    .to_string(),
+                "Stream install ready — full Steam copy untouched.".to_string(),
             )
         } else if self.status.perf_installed {
             (
@@ -316,6 +337,18 @@ impl AppState {
                 .map(|n| n.to_string_lossy().into_owned())
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or_else(|| self.game.default_stream_folder_name().to_string());
+            if self.status.stream_installed {
+                if let Some(r) = &self.status.stream_readiness {
+                    if r.runnable_ready {
+                        return (
+                            format!("Ready ({}) \u{00B7} {folder_name}", format_compact_size(r.total_bytes)),
+                            "Change",
+                            true,
+                        );
+                    }
+                    return (format!("Staged \u{00B7} {folder_name}"), "Change", true);
+                }
+            }
             (format!("Folder: {folder_name}"), "Change", true)
         } else {
             ("Pick a separate stream folder".to_string(), "Choose", false)
@@ -1436,11 +1469,30 @@ unsafe extern "system" fn wnd_proc(
                             s.toggle_module(PatchModule::Perf);
                         }
                     }),
-                    ControlId::StreamAction => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut() {
-                            s.toggle_module(PatchModule::Stream);
+                    ControlId::StreamAction => {
+                        let installing = STATE.with(|c| {
+                            if let Some(s) = c.borrow_mut().as_mut() {
+                                if !s.status.stream_installed {
+                                    s.busy_message = Some(
+                                        "Copying core files — full Steam copy untouched..."
+                                            .to_string(),
+                                    );
+                                    return true;
+                                }
+                            }
+                            false
+                        });
+                        if installing {
+                            InvalidateRect(hwnd, std::ptr::null(), 0);
+                            UpdateWindow(hwnd);
                         }
-                    }),
+                        STATE.with(|c| {
+                            if let Some(s) = c.borrow_mut().as_mut() {
+                                s.toggle_module(PatchModule::Stream);
+                                s.busy_message = None;
+                            }
+                        });
+                    }
                     ControlId::RemoveAll => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             s.remove_all();
