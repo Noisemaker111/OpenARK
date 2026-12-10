@@ -12,19 +12,21 @@ const BUN_TEST_CANDIDATES = [
   "tools/ship.test.ts",
   "tools/grind.test.ts",
   "tools/pack-live.test.ts",
-  "tools/install-thin.test.ts",
   "tools/vps-asa.test.ts",
   "gcp-node/deploy.test.ts",
   "gcp-node/asa-server.test.ts",
   "client/tools/depot-filter.test.ts",
   "client-seed/seed.test.ts",
   "client-seed/launch-mp-thin.test.ts",
-  "client-seed/on-demand-cdn.test.ts",
 ];
 
-// Run headless-Chrome CDP WebSocket tests in their own Bun process so Bun 1.4.3 Windows
-// post-WebSocket GC finalizers cannot segfault subsequent test files (e.g. depot-filter.test.ts).
-const BUN_ISOLATED_TEST_CANDIDATES = ["tools/issues.test.ts"];
+// Run FFI, live HTTP server, and headless-Chrome CDP WebSocket tests in their own Bun process
+// so Bun 1.4.3 Windows post-FFI/socket GC finalizers cannot segfault subsequent test files.
+const BUN_ISOLATED_TEST_CANDIDATES = [
+  "tools/issues.test.ts",
+  "tools/install-thin.test.ts",
+  "client-seed/on-demand-cdn.test.ts",
+];
 
 function parseArgs(args: string[]) {
   let allowRunning = false;
