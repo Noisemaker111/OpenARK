@@ -1,16 +1,16 @@
-// wave11_ram.rs — Wave 11 Tier-0 equivalence-preserving server RAM cuts:
-//   Enables native `AHibernationManager` hibernation for `bDirectlyLinkDinoCount` cave & water
-//   `ANPCZoneManager`s (all 78 cave/water direct-link spawners on `TheIsland_WP`, ~2,207 wild dinos
-//   = ~400 MB RAM) while maintaining exact `DirectLinkDinoCount` conservation across:
-//     1. Cold spawn-into-hibernation (`ANPCZoneManager::SpawnEntry` `0x05A27537` + `0x05A15A50`)
-//     2. Instant player-proximity wake (`AHibernationManager::AwakenSpawnData` `0x05A11FA0`)
-//     3. Post-visit / legacy-save stasis re-hibernation (`APrimalDinoCharacter::Stasis` `0x05AB63A0`)
-//     4. Warm-reboot resync (`AShooterGameMode::ResyncZoneVolumesWithHibernationManager` `0x05539620`)
-//   Default ON (`ASA_WAVE11=1`); opt-out via `ASA_WAVE11=0`, `-preventhibernation`, or `ASA_NO_HIBERNATION=1`.
+// wave11_ram.rs — Wave 11 (EXPERIMENTAL, opt-in `ASA_WAVE11=1`): hibernate the ~2,200 always-live
+//   `bDirectlyLinkDinoCount` cave/water dinos through native `AHibernationManager` to cut ~0.28 GB RAM,
+//   keeping `DirectLinkDinoCount` exact across spawn (`0x05A27537` gate + `0x05A15A50`), wake
+//   (`0x05A11FA0`), stasis (`0x05AB63A0`, `ASA_WAVE11_STASIS=1`) and warm resync (`0x05539620`).
+//   NOT default: live A/B breaks wild-dino parity (spawn route: ocean -3.7k; stasis route
+//   `ASA_WAVE11_GATE=0 ASA_WAVE11_STASIS=1`: land -0.5k, cave -0.7k). Evidence + next steps:
+//   `docs/SERVER_WAVE11_RAM_PROOF.md`. Unset = zero hooks/patches. `ASA_WAVE11_CENSUS=<file>` dumps a
+//   per-spawner/per-species census (diagnostic; ~30% of a core while on).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use asa_abi::{funcs, globals, hooks, json_escape, HostApi};
 use asa_sdk::classes::{NPCZoneManager, PrimalDinoCharacter, ShooterGameMode};
@@ -57,6 +57,16 @@ const SPAWN_DATA_CLASS_OFF: usize = 0xA0;
 /// `AHibernationManager::Entities` `TArray<FHibernationEntity*>` (`0x05A12143`, `perf_fixes.rs`).
 const HIBER_ENTITIES_DATA_OFF: usize = 0x538;
 const HIBER_ENTITIES_NUM_OFF: usize = 0x540;
+/// `Entities` is a `TSet<FHibernationEntity*>`: its `TSparseArray` slots are 16 bytes
+/// (`entity*` + `HashNextId`/`HashIndex`, same layout `save_fixes.rs` hashes). Free slots hold
+/// free-list ints in the pointer word, which `valid_ptr` + header parsing reject.
+const HIBER_ENTITY_SLOT_STRIDE: usize = 16;
+
+/// Byte offset of sparse slot `i` in `AHibernationManager::Entities`.
+#[inline]
+pub fn hiber_entity_slot_offset(i: usize) -> usize {
+    i * HIBER_ENTITY_SLOT_STRIDE
+}
 /// `AHibernationManager::NameTable` `TArray<FName>` (`0x05A1204C`, `0x05A1ACF5`).
 const HIBER_NAME_TABLE_DATA_OFF: usize = 0x7A0;
 const HIBER_NAME_TABLE_NUM_OFF: usize = 0x7A8;
@@ -74,7 +84,24 @@ const RF_ARCHETYPE_OBJECT: u32 = 0x0000_0020;
 const WILD_TEAM_THRESHOLD: i32 = 50_000;
 
 static EXE_BASE: AtomicUsize = AtomicUsize::new(0);
+/// Spawn-into-hibernation gate + stasis re-hibernation policy (`ASA_WAVE11`).
 static WAVE11_ENABLED: AtomicBool = AtomicBool::new(false);
+/// Wake/resync count accounting. Stays on with `ASA_WAVE11=0` so a save written by Wave 11
+/// (hibernated direct-link spawn data) never double-counts or overspawns after opting out.
+static ACCOUNTING_ACTIVE: AtomicBool = AtomicBool::new(false);
+/// This generation patched `SpawnEntry_DirectLinkGate`; `shutdown()` restores the stock bytes so a
+/// hot reload into `ASA_WAVE11=0` (or a failed install) never leaves the gate open without accounting.
+static GATE_PATCHED: AtomicBool = AtomicBool::new(false);
+static ZM_INDEX: Mutex<Option<ZmNameIndex>> = Mutex::new(None);
+static STAT_ZM_INDEX_BUILDS: AtomicU64 = AtomicU64::new(0);
+/// Opt-in `Stasis()` re-hibernation of woken cave dinos (`ASA_WAVE11_STASIS=1`).
+static STASIS_ENABLED: AtomicBool = AtomicBool::new(false);
+/// Last `AHibernationManager*` seen by a hook (opt-in census only).
+static LAST_HIBER_MGR: AtomicUsize = AtomicUsize::new(0);
+/// Zone-volume density charges kept off the shared surface budget (spawn + wake).
+static STAT_VOLUME_CHARGES_SKIPPED: AtomicU64 = AtomicU64::new(0);
+/// Hibernated direct-link records inserted with zero octree density weight.
+static STAT_DENSITY_ZEROED: AtomicU64 = AtomicU64::new(0);
 static ORIG_ADD_SPAWNED_DINO: AtomicUsize = AtomicUsize::new(0);
 static ORIG_AWAKEN_SPAWN_DATA: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PRIMAL_DINO_STASIS: AtomicUsize = AtomicUsize::new(0);
@@ -98,19 +125,27 @@ fn valid_ptr(p: usize) -> bool {
 // Pure, offline-testable Wave 11 policies, parsers & conservation invariants
 // ---------------------------------------------------------------------------
 
-/// Pure policy deciding whether Wave 11 direct-link hibernation should activate.
+/// Pure policy deciding whether Wave 11 direct-link hibernation should activate. Opt-in only
+/// (`ASA_WAVE11=1`): live A/B showed both hibernation routes break wild-dino parity
+/// (`docs/SERVER_WAVE11_RAM_PROOF.md`).
 pub fn should_enable_wave11(
     env_wave11: Option<&str>,
     env_no_hibernation: Option<&str>,
     cmdline: &str,
 ) -> bool {
-    if env_wave11 == Some("0") {
+    if env_wave11 != Some("1") {
         return false;
     }
     if env_no_hibernation == Some("1") {
         return false;
     }
     !cmdline.to_ascii_lowercase().contains("preventhibernation")
+}
+
+/// Hooks are installed only when `ASA_WAVE11` is set at all: `=1` opts in, `=0` keeps just the
+/// save-compat accounting for a world that an opted-in run wrote. Unset = zero-touch default.
+pub fn should_install_wave11_hooks(env_wave11: Option<&str>) -> bool {
+    matches!(env_wave11, Some("1") | Some("0"))
 }
 
 /// Build the 9-byte replacement for `ANPCZoneManager::SpawnEntry_DirectLinkGate` (`0x05A27537`).
@@ -237,6 +272,76 @@ pub fn parse_spawn_data_header(bytes: &[u8]) -> Option<SpawnDataHeader> {
         cls_table_idx,
         cls_number,
     })
+}
+
+/// Pure name -> `ANPCZoneManager*` index for eligible direct-link managers. Hibernated spawn-data
+/// entities name their manager by FName (full path or leaf); a leaf shared by two managers is
+/// ambiguous and never matches. Built once per world (resync / first wake) and extended by every
+/// `AddSpawnedDinoToHibernation` call, so a wake never walks `GUObjectArray`.
+#[derive(Debug, Default, Clone)]
+pub struct ZmNameIndex {
+    by_path: HashMap<String, usize>,
+    by_leaf: HashMap<String, usize>,
+    dup_leaf: HashSet<String>,
+    known: HashSet<usize>,
+}
+
+impl ZmNameIndex {
+    pub fn insert(&mut self, path: Option<&str>, leaf: Option<&str>, ptr: usize) {
+        self.known.insert(ptr);
+        if let Some(p) = path {
+            self.by_path.insert(p.to_ascii_lowercase(), ptr);
+        }
+        if let Some(l) = leaf {
+            let key = l.to_ascii_lowercase();
+            if self.dup_leaf.contains(&key) {
+                return;
+            }
+            match self.by_leaf.get(&key) {
+                Some(&prev) if prev != ptr => {
+                    self.by_leaf.remove(&key);
+                    self.dup_leaf.insert(key);
+                }
+                Some(_) => {}
+                None => {
+                    self.by_leaf.insert(key, ptr);
+                }
+            }
+        }
+    }
+
+    pub fn contains_ptr(&self, ptr: usize) -> bool {
+        self.known.contains(&ptr)
+    }
+
+    pub fn len(&self) -> usize {
+        self.known.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.known.is_empty()
+    }
+
+    pub fn ptrs(&self) -> impl Iterator<Item = usize> + '_ {
+        self.known.iter().copied()
+    }
+
+    pub fn lookup(&self, raw_name: &str) -> Option<usize> {
+        let lower = raw_name.to_ascii_lowercase();
+        if let Some(&ptr) = self.by_path.get(&lower) {
+            return Some(ptr);
+        }
+        let leaf = lower.rsplit(['.', ':', '/']).next()?;
+        self.by_leaf.get(leaf).copied()
+    }
+}
+
+/// Lowercased leaf of a UE object path (`/Game/X.X:PersistentLevel.Foo_C_3` -> `foo_c_3`).
+pub fn ue_path_leaf(name: &str) -> String {
+    name.rsplit(['.', ':', '/'])
+        .next()
+        .unwrap_or(name)
+        .to_ascii_lowercase()
 }
 
 /// Pure conservation model for `ANPCZoneManager::DirectLinkDinoCount` across spawn/wake/stasis/kill/resync.
@@ -461,40 +566,31 @@ unsafe fn check_zm_eligible(zm: usize) -> bool {
     is_direct_link_zm_eligible(dl, pat, fph, psav)
 }
 
-/// Collect all eligible `bDirectlyLinkDinoCount` `ANPCZoneManager`s mapped by full UE path (and unique leaf).
-unsafe fn collect_direct_link_zone_managers(
-    exe_base: usize,
-) -> (HashMap<String, usize>, HashMap<String, usize>, Vec<usize>) {
-    let mut by_path: HashMap<String, usize> = HashMap::new();
-    let mut by_leaf: HashMap<String, usize> = HashMap::new();
-    let mut dup_leaf: HashMap<String, bool> = HashMap::new();
-    let mut all_zms: Vec<usize> = Vec::new();
-
+/// Call `f` for every live (non-CDO, non-archetype) `ANPCZoneManager` subclass instance in `GUObjectArray`.
+unsafe fn for_each_zone_manager(exe_base: usize, mut f: impl FnMut(usize)) {
     let zm_cls_addr = exe_base + globals::CLASS_NPC_ZONE_MANAGER as usize;
     if !is_range_readable(zm_cls_addr, 8) {
-        return (by_path, by_leaf, all_zms);
+        return;
     }
     let zm_cls = unsafe { *(zm_cls_addr as *const usize) };
     if !valid_ptr(zm_cls) {
-        return (by_path, by_leaf, all_zms);
+        return;
     }
-
     let arr = exe_base + globals::GUOBJECT_ARRAY as usize;
     if !is_range_readable(arr, 0x20) {
-        return (by_path, by_leaf, all_zms);
+        return;
     }
     let chunks_ptr = unsafe { *(arr as *const usize) };
     let num_elements = unsafe { *((arr + 0x08) as *const i32) };
     let num_chunks = unsafe { *((arr + 0x10) as *const i32) };
     if !valid_ptr(chunks_ptr) || num_elements <= 0 || num_chunks <= 0 || num_chunks > 1024 {
-        return (by_path, by_leaf, all_zms);
+        return;
     }
     let num_chunks = num_chunks as usize;
     let total_elems = (num_elements as usize).min(num_chunks * ITEMS_PER_CHUNK);
     if !is_range_readable(chunks_ptr, num_chunks * 8) {
-        return (by_path, by_leaf, all_zms);
+        return;
     }
-
     let mut cls_cache: HashMap<usize, bool> = HashMap::with_capacity(512);
     for c in 0..num_chunks {
         let base_idx = c * ITEMS_PER_CHUNK;
@@ -519,47 +615,58 @@ unsafe fn collect_direct_link_zone_managers(
             if !valid_ptr(cls) {
                 continue;
             }
-            let is_zm = *cls_cache
-                .entry(cls)
-                .or_insert_with(|| unsafe { is_subclass(cls, zm_cls) });
-            if !is_zm || !unsafe { check_zm_eligible(obj) } {
-                continue;
-            }
-            all_zms.push(obj);
-            if let Some(full) = unsafe { read_obj_path(exe_base, obj) } {
-                by_path.insert(full.to_ascii_lowercase(), obj);
-            }
-            if let Some(leaf) = unsafe { read_obj_fname(exe_base, obj) } {
-                let key = leaf.to_ascii_lowercase();
-                if by_leaf.contains_key(&key) {
-                    dup_leaf.insert(key, true);
-                } else {
-                    by_leaf.insert(key, obj);
-                }
+            if *cls_cache.entry(cls).or_insert_with(|| unsafe { is_subclass(cls, zm_cls) }) {
+                f(obj);
             }
         }
     }
-    for (k, _) in dup_leaf {
-        by_leaf.remove(&k);
-    }
-    (by_path, by_leaf, all_zms)
 }
 
-fn match_zm_by_name(
-    raw_name: &str,
-    by_path: &HashMap<String, usize>,
-    by_leaf: &HashMap<String, usize>,
-) -> Option<usize> {
-    let lower = raw_name.to_ascii_lowercase();
-    if let Some(&ptr) = by_path.get(&lower) {
-        return Some(ptr);
+/// Walk `GUObjectArray` once and index every eligible `bDirectlyLinkDinoCount` `ANPCZoneManager`
+/// by full UE path and unique leaf name.
+unsafe fn scan_direct_link_zone_managers(exe_base: usize) -> ZmNameIndex {
+    let mut index = ZmNameIndex::default();
+    unsafe {
+        for_each_zone_manager(exe_base, |obj| {
+            if check_zm_eligible(obj) {
+                index_zm(exe_base, &mut index, obj);
+            }
+        })
+    };
+    STAT_ZM_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
+    index
+}
+
+unsafe fn index_zm(exe_base: usize, index: &mut ZmNameIndex, zm: usize) {
+    let path = unsafe { read_obj_path(exe_base, zm) };
+    let leaf = unsafe { read_obj_fname(exe_base, zm) };
+    index.insert(path.as_deref(), leaf.as_deref(), zm);
+}
+
+/// A cached manager pointer is trusted only while it is still an eligible direct-link manager whose
+/// own FName leaf matches the name we looked up (guards against a destroyed/reused manager slot).
+unsafe fn zm_still_matches(exe_base: usize, zm: usize, wanted_leaf: &str) -> bool {
+    let eligible = unsafe { check_zm_eligible(zm) };
+    eligible
+        && unsafe { read_obj_fname(exe_base, zm) }
+            .is_some_and(|l| l.eq_ignore_ascii_case(wanted_leaf))
+}
+
+/// Resolve a hibernated entity's manager name through the cached index (one `GUObjectArray` walk per
+/// world, not per wake). A stale hit triggers one rebuild; a plain miss is a non-direct-link manager.
+unsafe fn resolve_zm_cached(exe_base: usize, zm_name: &str) -> Option<usize> {
+    let wanted_leaf = ue_path_leaf(zm_name);
+    let mut guard = ZM_INDEX.lock().ok()?;
+    if guard.is_none() {
+        *guard = Some(unsafe { scan_direct_link_zone_managers(exe_base) });
     }
-    if let Some(leaf) = lower.rsplit(['.', ':', '/']).next() {
-        if let Some(&ptr) = by_leaf.get(leaf) {
-            return Some(ptr);
-        }
+    let hit = guard.as_ref()?.lookup(zm_name)?;
+    if unsafe { zm_still_matches(exe_base, hit, &wanted_leaf) } {
+        return Some(hit);
     }
-    None
+    *guard = Some(unsafe { scan_direct_link_zone_managers(exe_base) });
+    let hit = guard.as_ref()?.lookup(zm_name)?;
+    unsafe { zm_still_matches(exe_base, hit, &wanted_leaf) }.then_some(hit)
 }
 
 /// Decode `(zm_name, cls_name)` from a spawn-data `FHibernationEntity*` (`[entity+0x30] >= 13 && [entity+0x40] == 0`).
@@ -604,12 +711,40 @@ unsafe extern "C" fn hook_add_spawned_dino_to_hibernation(
 ) {
     let orig: FnAddSpawnedDino =
         unsafe { std::mem::transmute(ORIG_ADD_SPAWNED_DINO.load(Ordering::Acquire)) };
-    unsafe { orig(hiber_mgr, spawn_data, zm, zone_info) };
+    LAST_HIBER_MGR.store(hiber_mgr, Ordering::Release);
 
-    if !WAVE11_ENABLED.load(Ordering::Relaxed) || !unsafe { check_zm_eligible(zm) } {
+    // Vanilla never routes a direct-link manager here (the gate skips it), so any eligible manager
+    // seen here was opened by Wave 11 and must be counted, whatever this generation's policy is.
+    if !ACCOUNTING_ACTIVE.load(Ordering::Relaxed) || !unsafe { check_zm_eligible(zm) } {
+        unsafe { orig(hiber_mgr, spawn_data, zm, zone_info) };
         return;
     }
-    let weight = if valid_ptr(spawn_data) && is_range_readable(spawn_data + SPAWN_DATA_CLASS_OFF, 8) {
+    // A live direct-linked dino is never charged to the shared `NPCZoneVolume` density counts; the
+    // engine's hibernation path charges every `LinkedZoneVolumes` entry (`0x05A15A7C` loop ->
+    // `0x05A28E90`). Hide the list for this call so a hibernated cave dino stays off the surface budget.
+    // Second, spatial charge: the engine also inserts a location record into the hibernation
+    // octree (`hiber+0x588`, `0x05A0DAC0`) whose density weight `[rec+0x20]` is
+    // `World[+0x1AF8] * zone_info[+0x68]` (`0x05A15BB9..0x05A15BCD`, the only read of `+0x68`).
+    // Ocean/land spawners count that weight around their spawn points, so a weighted cave dino
+    // starved them (live census: ocean -3,820 at a uniform ~31%). Zeroing it for this call makes the
+    // record density-neutral, exactly like a live direct-linked dino.
+    unsafe {
+        with_linked_volumes_hidden(zm, || {
+            with_density_weight_zeroed(zone_info, || orig(hiber_mgr, spawn_data, zm, zone_info))
+        })
+    };
+    let exe_base = EXE_BASE.load(Ordering::Acquire);
+    if exe_base != 0 {
+        if let Ok(mut guard) = ZM_INDEX.lock() {
+            // First use in this generation (cold boot or right after a hot reload): one full scan so
+            // managers whose entities were hibernated by an earlier generation stay resolvable.
+            let index = guard.get_or_insert_with(|| unsafe { scan_direct_link_zone_managers(exe_base) });
+            if !index.contains_ptr(zm) {
+                unsafe { index_zm(exe_base, index, zm) };
+            }
+        }
+    }
+    let weight =if valid_ptr(spawn_data) && is_range_readable(spawn_data + SPAWN_DATA_CLASS_OFF, 8) {
         let uclass = unsafe { *((spawn_data + SPAWN_DATA_CLASS_OFF) as *const usize) };
         unsafe { read_cdo_weight_from_uclass(uclass) }.unwrap_or(1.0)
     } else {
@@ -624,25 +759,62 @@ unsafe extern "C" fn hook_add_spawned_dino_to_hibernation(
 /// Pre-subtracts `weight` from `zm->DirectLinkDinoCount` before `orig` calls `0x05A25850` (which
 /// spawns the live cave dino and re-adds `+weight`, keeping net delta 0 on success and `-weight` on failure).
 unsafe extern "C" fn hook_awaken_spawn_data(hiber_mgr: usize, entity: usize) -> u8 {
+    let orig: FnAwakenSpawnData =
+        unsafe { std::mem::transmute(ORIG_AWAKEN_SPAWN_DATA.load(Ordering::Acquire)) };
     let exe_base = EXE_BASE.load(Ordering::Acquire);
-    if WAVE11_ENABLED.load(Ordering::Relaxed) && exe_base != 0 {
+    if ACCOUNTING_ACTIVE.load(Ordering::Relaxed) && exe_base != 0 {
         if let Some((zm_name, cls_name)) =
             unsafe { decode_spawn_data_entity_names(exe_base, hiber_mgr, entity) }
         {
-            let (by_path, by_leaf, _) = unsafe { collect_direct_link_zone_managers(exe_base) };
-            if let Some(zm) = match_zm_by_name(&zm_name, &by_path, &by_leaf) {
+            if let Some(zm) = unsafe { resolve_zm_cached(exe_base, &zm_name) } {
                 let weight = unsafe { lookup_dinodb_weight(exe_base, &cls_name) }.unwrap_or(1.0);
                 let cur = unsafe { NPCZoneManager::direct_link_dino_count(zm as *const u8) }
                     .unwrap_or(0.0);
                 let next = (cur - weight).max(0.0);
                 unsafe { NPCZoneManager::set_direct_link_dino_count(zm as *mut u8, next) };
                 STAT_DIRECT_HIBER_AWAKENED.fetch_add(1, Ordering::Relaxed);
+                // Mirror of the spawn hook: the wake path un-charges every linked volume
+                // (`0x05A12071` loop -> `0x05A28E90(.., false)`) before the live respawn
+                // (`0x05A25850`, which never reads `LinkedZoneVolumes`). Nothing was charged, so
+                // hide the list here too.
+                return unsafe { with_linked_volumes_hidden(zm, || orig(hiber_mgr, entity)) };
             }
         }
     }
-    let orig: FnAwakenSpawnData =
-        unsafe { std::mem::transmute(ORIG_AWAKEN_SPAWN_DATA.load(Ordering::Acquire)) };
     unsafe { orig(hiber_mgr, entity) }
+}
+
+/// `zone_info + 0x68`: per-entry density factor multiplied into the hibernation record weight.
+const ZONE_INFO_DENSITY_WEIGHT_OFF: usize = 0x68;
+
+/// Run `f` with `[zone_info + 0x68]` temporarily `0.0` (GameThread only).
+unsafe fn with_density_weight_zeroed<R>(zone_info: usize, f: impl FnOnce() -> R) -> R {
+    let addr = zone_info + ZONE_INFO_DENSITY_WEIGHT_OFF;
+    if !valid_ptr(zone_info) || !is_range_readable(addr, 4) {
+        return f();
+    }
+    let p = addr as *mut f32;
+    let saved = unsafe { p.read() };
+    unsafe { p.write(0.0) };
+    let r = f();
+    unsafe { p.write(saved) };
+    STAT_DENSITY_ZEROED.fetch_add(1, Ordering::Relaxed);
+    r
+}
+
+/// Run `f` with `zm->LinkedZoneVolumes.Num` temporarily 0 (GameThread only; data/max untouched).
+unsafe fn with_linked_volumes_hidden<R>(zm: usize, f: impl FnOnce() -> R) -> R {
+    let num_addr = zm + NPCZoneManager::LINKED_ZONE_VOLUMES + 8;
+    if !valid_ptr(zm) || !is_range_readable(num_addr, 4) {
+        return f();
+    }
+    let num = num_addr as *mut i32;
+    let saved = unsafe { num.read() };
+    unsafe { num.write(0) };
+    let r = f();
+    unsafe { num.write(saved) };
+    STAT_VOLUME_CHARGES_SKIPPED.fetch_add(saved.max(0) as u64, Ordering::Relaxed);
+    r
 }
 
 /// Hook 3: `APrimalDinoCharacter::Stasis` (`0x05AB63A0`).
@@ -652,7 +824,8 @@ unsafe extern "C" fn hook_primal_dino_stasis(dino: usize) {
     let orig: FnPrimalDinoStasis =
         unsafe { std::mem::transmute(ORIG_PRIMAL_DINO_STASIS.load(Ordering::Acquire)) };
     let exe_base = EXE_BASE.load(Ordering::Acquire);
-    if !WAVE11_ENABLED.load(Ordering::Relaxed)
+    if !STASIS_ENABLED.load(Ordering::Relaxed)
+        || !WAVE11_ENABLED.load(Ordering::Relaxed)
         || exe_base == 0
         || !valid_ptr(dino)
         || !is_range_readable(dino, PrimalDinoCharacter::B_IS_OCEAN_MANAGER_DINO + 1)
@@ -734,7 +907,7 @@ unsafe extern "C" fn hook_resync_zone_volumes_hiber(game_mode: usize, world: usi
     unsafe { orig(game_mode, world) };
 
     let exe_base = EXE_BASE.load(Ordering::Acquire);
-    if !WAVE11_ENABLED.load(Ordering::Relaxed)
+    if !ACCOUNTING_ACTIVE.load(Ordering::Relaxed)
         || exe_base == 0
         || !valid_ptr(game_mode)
         || !is_range_readable(game_mode + ShooterGameMode::HIBERNATION_MANAGER, 8)
@@ -756,23 +929,28 @@ unsafe extern "C" fn hook_resync_zone_volumes_hiber(game_mode: usize, world: usi
         return;
     }
     let ent_num_u = ent_num as usize;
-    if !is_range_readable(ent_data, ent_num_u * 8) {
+    if !is_range_readable(ent_data, hiber_entity_slot_offset(ent_num_u)) {
         return;
     }
 
-    let (by_path, by_leaf, all_zms) = unsafe { collect_direct_link_zone_managers(exe_base) };
-    if all_zms.is_empty() {
+    // Fresh world: rebuild the manager index once and keep it for every later wake.
+    let index = unsafe { scan_direct_link_zone_managers(exe_base) };
+    let direct_zms = index.len();
+    if let Ok(mut guard) = ZM_INDEX.lock() {
+        *guard = Some(index.clone());
+    }
+    if direct_zms == 0 {
         return;
     }
 
     let mut weight_cache: HashMap<String, f32> = HashMap::with_capacity(128);
-    let mut zm_hiber_weights: HashMap<usize, f32> = HashMap::with_capacity(all_zms.len());
+    let mut zm_hiber_weights: HashMap<usize, f32> = HashMap::with_capacity(direct_zms);
     let mut matched = 0u64;
     let mut unmatched_samples: Vec<String> = Vec::new();
     let mut unmatched_direct_like = 0u64;
 
     for i in 0..ent_num_u {
-        let ent = unsafe { *((ent_data + i * 8) as *const usize) };
+        let ent = unsafe { *((ent_data + hiber_entity_slot_offset(i)) as *const usize) };
         if !valid_ptr(ent) {
             continue;
         }
@@ -781,7 +959,7 @@ unsafe extern "C" fn hook_resync_zone_volumes_hiber(game_mode: usize, world: usi
         else {
             continue;
         };
-        if let Some(zm_ptr) = match_zm_by_name(&zm_name, &by_path, &by_leaf) {
+        if let Some(zm_ptr) = index.lookup(&zm_name) {
             let w = *weight_cache.entry(cls_name.clone()).or_insert_with(|| {
                 unsafe { lookup_dinodb_weight(exe_base, &cls_name) }.unwrap_or(1.0)
             });
@@ -812,31 +990,40 @@ unsafe extern "C" fn hook_resync_zone_volumes_hiber(game_mode: usize, world: usi
     STAT_RESYNC_UNMATCHED.fetch_add(unmatched_direct_like, Ordering::Relaxed);
     STAT_RESYNC_ZMS_RESTORED.store(restored_zms, Ordering::Relaxed);
     log(&format!(
-        "WAVE11_RESYNC entities={ent_num} direct_zms={} restored_zms={restored_zms} matched_dinos={matched} unmatched_cave={unmatched_direct_like} samples=[{}]",
-        all_zms.len(),
+        "WAVE11_RESYNC entities={ent_num} direct_zms={direct_zms} restored_zms={restored_zms} matched_dinos={matched} unmatched_cave={unmatched_direct_like} samples=[{}]",
         unmatched_samples.join(", ")
     ));
 }
 
-pub fn install(h: &HostApi) {
-    EXE_BASE.store(h.exe_base, Ordering::Release);
-    let env_w11 = std::env::var("ASA_WAVE11").ok();
-    let env_no_hib = std::env::var("ASA_NO_HIBERNATION").ok();
-    let cmdline: String = std::env::args().collect::<Vec<_>>().join(" ");
-    let enabled = should_enable_wave11(env_w11.as_deref(), env_no_hib.as_deref(), &cmdline);
-    WAVE11_ENABLED.store(enabled, Ordering::Release);
+/// Pure install decision. Accounting (spawn/wake/resync) needs all three of its detours; the spawn
+/// gate opens only when the policy is on AND accounting is live, so the gate can never be open while
+/// a spawn into hibernation goes uncounted. The stasis re-hibernation path is independent and opt-in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstallPlan {
+    pub accounting: bool,
+    pub open_gate: bool,
+}
 
-    if !enabled {
-        log(&format!(
-            "wave11_ram disabled (ASA_WAVE11={:?}, ASA_NO_HIBERNATION={:?})",
-            env_w11, env_no_hib
-        ));
-        return;
+pub fn plan_install(policy_enabled: bool, add_ok: bool, wake_ok: bool, resync_ok: bool) -> InstallPlan {
+    let accounting = add_ok && wake_ok && resync_ok;
+    InstallPlan {
+        accounting,
+        open_gate: policy_enabled && accounting,
     }
+}
 
+/// Re-hibernating a woken cave dino on `Stasis()` goes through the actor-hibernation path, whose
+/// zone-volume charging is not yet proven (needs a connected client to exercise). Off unless
+/// `ASA_WAVE11_STASIS=1`; without it a woken cave dino simply stays live/stasised, exactly as stock.
+pub fn should_enable_stasis_rehibernation(policy_enabled: bool, env_stasis: Option<&str>) -> bool {
+    policy_enabled && env_stasis == Some("1")
+}
+
+unsafe fn set_gate(h: &HostApi, open: bool) -> i32 {
     let gate = hooks::SPAWN_ENTRY_DIRECT_LINK_GATE;
-    let repl = direct_link_gate_patch_bytes();
-    let rc_gate = unsafe {
+    let open_bytes = direct_link_gate_patch_bytes();
+    let repl: &[u8] = if open { &open_bytes } else { gate.expected_bytes };
+    unsafe {
         (h.patch_bytes_once)(
             h.exe_base + gate.rva as usize,
             gate.expected_bytes.as_ptr(),
@@ -844,69 +1031,257 @@ pub fn install(h: &HostApi) {
             repl.as_ptr(),
             repl.len(),
         )
-    };
+    }
+}
 
-    let s_add = hooks::HIBER_ADD_SPAWNED_DINO;
+unsafe fn detour(h: &HostApi, spec: asa_abi::TargetSpec, replacement: usize, orig: &AtomicUsize) -> i32 {
+    unsafe {
+        (h.hook_detour)(
+            h.exe_base + spec.rva as usize,
+            spec.expected_bytes.as_ptr(),
+            spec.expected_bytes.len(),
+            replacement,
+            orig,
+        )
+    }
+}
+
+pub fn install(h: &HostApi) {
+    EXE_BASE.store(h.exe_base, Ordering::Release);
+    // A new generation (cold boot or hot reload) rebuilds its manager index on first use.
+    if let Ok(mut guard) = ZM_INDEX.lock() {
+        *guard = None;
+    }
+    let env_w11 = std::env::var("ASA_WAVE11").ok();
+    let env_no_hib = std::env::var("ASA_NO_HIBERNATION").ok();
+    let cmdline: String = std::env::args().collect::<Vec<_>>().join(" ");
+    let policy = should_enable_wave11(env_w11.as_deref(), env_no_hib.as_deref(), &cmdline);
+
+    if !should_install_wave11_hooks(env_w11.as_deref()) {
+        // Default: zero hooks, zero patches. A hot reload from an opted-in generation has already
+        // closed the gate in its `shutdown()`; re-close here too if the bytes still read open.
+        let gate = hooks::SPAWN_ENTRY_DIRECT_LINK_GATE;
+        let open = direct_link_gate_patch_bytes();
+        let addr = h.exe_base + gate.rva as usize;
+        let reopened = is_range_readable(addr, open.len())
+            && unsafe { std::slice::from_raw_parts(addr as *const u8, open.len()) } == open;
+        let rc = if reopened { unsafe { set_gate(h, false) } } else { 0 };
+        log(&format!("wave11_ram off (default; ASA_WAVE11=1 opts in) gate_was_open={reopened} rc={rc}"));
+        return;
+    }
+
+    // Accounting detours first; they are no-ops until a direct-link entity exists.
     let rc_add = unsafe {
-        (h.hook_detour)(
-            h.exe_base + s_add.rva as usize,
-            s_add.expected_bytes.as_ptr(),
-            s_add.expected_bytes.len(),
-            hook_add_spawned_dino_to_hibernation as *const () as usize,
-            &ORIG_ADD_SPAWNED_DINO,
-        )
+        detour(h, hooks::HIBER_ADD_SPAWNED_DINO, hook_add_spawned_dino_to_hibernation as *const () as usize, &ORIG_ADD_SPAWNED_DINO)
     };
-
-    let s_wake = hooks::HIBER_AWAKEN_SPAWN_DATA;
     let rc_wake = unsafe {
-        (h.hook_detour)(
-            h.exe_base + s_wake.rva as usize,
-            s_wake.expected_bytes.as_ptr(),
-            s_wake.expected_bytes.len(),
-            hook_awaken_spawn_data as *const () as usize,
-            &ORIG_AWAKEN_SPAWN_DATA,
-        )
+        detour(h, hooks::HIBER_AWAKEN_SPAWN_DATA, hook_awaken_spawn_data as *const () as usize, &ORIG_AWAKEN_SPAWN_DATA)
     };
-
-    let s_stasis = hooks::PRIMAL_DINO_STASIS;
-    let rc_stasis = unsafe {
-        (h.hook_detour)(
-            h.exe_base + s_stasis.rva as usize,
-            s_stasis.expected_bytes.as_ptr(),
-            s_stasis.expected_bytes.len(),
-            hook_primal_dino_stasis as *const () as usize,
-            &ORIG_PRIMAL_DINO_STASIS,
-        )
-    };
-
-    let s_resync = hooks::RESYNC_ZONE_VOLUMES_HIBER;
     let rc_resync = unsafe {
-        (h.hook_detour)(
-            h.exe_base + s_resync.rva as usize,
-            s_resync.expected_bytes.as_ptr(),
-            s_resync.expected_bytes.len(),
-            hook_resync_zone_volumes_hiber as *const () as usize,
-            &ORIG_RESYNC_ZONE_VOLUMES,
-        )
+        detour(h, hooks::RESYNC_ZONE_VOLUMES_HIBER, hook_resync_zone_volumes_hiber as *const () as usize, &ORIG_RESYNC_ZONE_VOLUMES)
     };
+    let env_stasis = std::env::var("ASA_WAVE11_STASIS").ok();
+    let plan = plan_install(policy, rc_add == 0, rc_wake == 0, rc_resync == 0);
+    ACCOUNTING_ACTIVE.store(plan.accounting, Ordering::Release);
+    WAVE11_ENABLED.store(plan.open_gate, Ordering::Release);
 
-    if rc_gate != 0 || rc_add != 0 || rc_wake != 0 || rc_stasis != 0 || rc_resync != 0 {
+    let rc_stasis = if plan.open_gate && should_enable_stasis_rehibernation(policy, env_stasis.as_deref()) {
+        unsafe {
+            detour(h, hooks::PRIMAL_DINO_STASIS, hook_primal_dino_stasis as *const () as usize, &ORIG_PRIMAL_DINO_STASIS)
+        }
+    } else {
+        -1
+    };
+    STASIS_ENABLED.store(rc_stasis == 0, Ordering::Release);
+
+    // Experiment switch: `ASA_WAVE11_GATE=0` keeps cold-boot cave spawns live (stock initial fill)
+    // and relies on the stasis route alone.
+    let want_gate = plan.open_gate && std::env::var("ASA_WAVE11_GATE").ok().as_deref() != Some("0");
+    // Gate last: open only once every hook it depends on is live; otherwise force stock bytes back
+    // (covers a hot reload into `ASA_WAVE11=0` after a generation that had opened it).
+    let rc_gate = unsafe { set_gate(h, want_gate) };
+    let gate_open = want_gate && rc_gate == 0;
+    GATE_PATCHED.store(gate_open, Ordering::Release);
+    if want_gate && !gate_open {
         WAVE11_ENABLED.store(false, Ordering::Release);
     }
 
     log(&format!(
-        "wave11_ram installed: enabled={} DirectLinkGate={rc_gate} AddSpawned={rc_add} AwakenSpawn={rc_wake} StasisHiber={rc_stasis} Resync={rc_resync}",
+        "wave11_ram installed: enabled={} accounting={} gate_open={gate_open} policy={policy} (ASA_WAVE11={env_w11:?} ASA_NO_HIBERNATION={env_no_hib:?}) DirectLinkGate={rc_gate} AddSpawned={rc_add} AwakenSpawn={rc_wake} StasisHiber={rc_stasis} Resync={rc_resync}",
         WAVE11_ENABLED.load(Ordering::Acquire),
+        plan.accounting,
     ));
+}
+
+/// Hot-reload / unload: close the spawn gate so no direct-link spawn can enter hibernation while
+/// this generation's accounting detours are detached. The next generation re-opens it if enabled.
+pub fn shutdown() {
+    WAVE11_ENABLED.store(false, Ordering::Release);
+    STASIS_ENABLED.store(false, Ordering::Release);
+    if !GATE_PATCHED.swap(false, Ordering::AcqRel) {
+        return;
+    }
+    if let Some(h) = host() {
+        let rc = unsafe { set_gate(h, false) };
+        log(&format!("wave11_ram shutdown: SpawnEntry_DirectLinkGate restored rc={rc}"));
+    }
+}
+
+/// Sum of `DirectLinkDinoCount` over indexed direct-link managers (live + hibernated weight).
+fn direct_link_count_total() -> (usize, f64) {
+    let Ok(guard) = ZM_INDEX.lock() else {
+        return (0, 0.0);
+    };
+    let Some(index) = guard.as_ref() else {
+        return (0, 0.0);
+    };
+    let mut total = 0.0f64;
+    for zm in index.ptrs() {
+        if is_range_readable(zm, NPCZoneManager::DIRECT_LINK_DINO_COUNT + 4) {
+            total += unsafe { NPCZoneManager::direct_link_dino_count(zm as *const u8) }.unwrap_or(0.0) as f64;
+        }
+    }
+    (index.len(), total)
+}
+
+/// Census-only: why an entity did not decode (`spawn_num`/`actor_num` shape, header bytes, name slots).
+unsafe fn undecoded_reason(hiber_mgr: usize, entity: usize) -> (String, Option<String>) {
+    if !valid_ptr(entity) || !is_range_readable(entity, 0x48) {
+        return ("bad_ptr".into(), None);
+    }
+    let spawn_num = unsafe { *((entity + ENTITY_SPAWN_BYTES_NUM_OFF) as *const i32) };
+    let actor_num = unsafe { *((entity + ENTITY_ACTOR_BYTES_NUM_OFF) as *const i32) };
+    let shape = format!("sn{}_an{}", spawn_num.clamp(-1, 13), if actor_num > 0 { "+" } else { "0" });
+    let data = unsafe { *((entity + ENTITY_SPAWN_BYTES_DATA_OFF) as *const usize) };
+    if spawn_num < 13 || !valid_ptr(data) || !is_range_readable(data, 13) {
+        return (shape, None);
+    }
+    let b = unsafe { std::slice::from_raw_parts(data as *const u8, 13) };
+    let Some(h) = parse_spawn_data_header(b) else {
+        return (format!("{shape}_flags{:02X}", b[0]), None);
+    };
+    let num = if is_range_readable(hiber_mgr + HIBER_NAME_TABLE_NUM_OFF, 4) {
+        unsafe { *((hiber_mgr + HIBER_NAME_TABLE_NUM_OFF) as *const i32) }
+    } else {
+        -1
+    };
+    let slot = |idx: i16| if idx < 0 { "neg" } else if (idx as i32) < num { "in" } else { "out" };
+    (
+        format!("{shape}_hdr{:02X}_zm_{}_cls_{}_tbl{num}", h.flags, slot(h.zm_table_idx), slot(h.cls_table_idx)),
+        Some(b.iter().map(|x| format!("{x:02X}")).collect::<String>()),
+    )
+}
+
+/// Opt-in (`ASA_WAVE11_CENSUS=<file>`): hibernated spawn-data entities per zone manager, so an A/B
+/// can show exactly which spawners gained or lost dinos.
+fn dump_zm_census(out: &str) {
+    let exe_base = EXE_BASE.load(Ordering::Acquire);
+    let hiber_mgr = LAST_HIBER_MGR.load(Ordering::Acquire);
+    if exe_base == 0
+        || !valid_ptr(hiber_mgr)
+        || !is_range_readable(hiber_mgr + HIBER_ENTITIES_DATA_OFF, 16)
+    {
+        return;
+    }
+    let ent_data = unsafe { *((hiber_mgr + HIBER_ENTITIES_DATA_OFF) as *const usize) };
+    let ent_num = unsafe { *((hiber_mgr + HIBER_ENTITIES_NUM_OFF) as *const i32) };
+    if !valid_ptr(ent_data) || ent_num <= 0 || ent_num > 2_000_000 || !is_range_readable(ent_data, hiber_entity_slot_offset(ent_num as usize)) {
+        return;
+    }
+    let mut by_zm: HashMap<String, u32> = HashMap::new();
+    let mut undecoded = 0u32;
+    let mut reasons: HashMap<String, u32> = HashMap::new();
+    let mut samples: Vec<String> = Vec::new();
+    let mut by_cls: HashMap<String, u32> = HashMap::new();
+    for i in 0..ent_num as usize {
+        let ent = unsafe { *((ent_data + hiber_entity_slot_offset(i)) as *const usize) };
+        match unsafe { decode_spawn_data_entity_names(exe_base, hiber_mgr, ent) } {
+            Some((zm, cls)) => {
+                *by_zm.entry(zm).or_insert(0) += 1;
+                *by_cls.entry(cls).or_insert(0) += 1;
+            }
+            None => {
+                undecoded += 1;
+                let (why, sample) = unsafe { undecoded_reason(hiber_mgr, ent) };
+                if let Some(smp) = sample {
+                    if samples.len() < 8 {
+                        samples.push(format!("{why}:{smp}"));
+                    }
+                }
+                *reasons.entry(why).or_insert(0) += 1;
+            }
+        }
+    }
+    let mut rs: Vec<(String, u32)> = reasons.into_iter().collect();
+    rs.sort_unstable_by(|a, b| b.1.cmp(&a.1));
+    rs.truncate(40);
+    let reasons_json = rs
+        .iter()
+        .map(|(k, v)| format!("\"{}\": {v}", json_escape(k)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut rows: Vec<(String, u32)> = by_zm.into_iter().collect();
+    rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let samples_json = samples.iter().map(|x| format!("\"{}\"", json_escape(x))).collect::<Vec<_>>().join(", ");
+    let mut j = format!("{{\"entities\": {ent_num}, \"undecoded\": {undecoded}, \"reasons\": {{{reasons_json}}}, \"samples\": [{samples_json}], \"by_zm\": {{");
+    for (i, (k, v)) in rows.iter().enumerate() {
+        if i > 0 {
+            j.push_str(", ");
+        }
+        j.push_str(&format!("\"{}\": {v}", json_escape(k)));
+    }
+    // Per-spawner state: [name, enabled, cur(GetCurrentNumNPC), desired, spawned, consecutive fails].
+    j.push_str("}, \"spawners\": [");
+    let get_cur: unsafe extern "C" fn(usize) -> i32 =
+        unsafe { std::mem::transmute(exe_base + funcs::GET_CURRENT_NUM_NPC as usize) };
+    let mut first = true;
+    unsafe {
+        for_each_zone_manager(exe_base, |zm| {
+            if !is_range_readable(zm, NPCZoneManager::B_IS_PATROL_MANAGER + 1) {
+                return;
+            }
+            let zp = zm as *const u8;
+            let name = read_obj_fname(exe_base, zm).unwrap_or_else(|| "?".into());
+            let en = NPCZoneManager::b_enabled(zp).unwrap_or(false);
+            let cur = if en { get_cur(zm) } else { -1 };
+            let desired = NPCZoneManager::use_desired_number_of_npc(zp).unwrap_or(-1);
+            let spawned = asa_sdk::read_field::<i32>(zp, NPCZoneManager::NUM_NPC_SPAWNED).unwrap_or(-1);
+            let fails = asa_sdk::read_field::<i32>(zp, NPCZoneManager::NUM_SPAWN_FAILURES).unwrap_or(-1);
+            if !first {
+                j.push_str(", ");
+            }
+            first = false;
+            j.push_str(&format!("[\"{}\", {}, {cur}, {desired}, {spawned}, {fails}]", json_escape(&name), en as u8));
+        })
+    };
+    j.push_str("], \"by_cls\": {");
+    let mut crow: Vec<(String, u32)> = by_cls.into_iter().collect();
+    crow.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    for (i, (k, v)) in crow.iter().enumerate() {
+        if i > 0 {
+            j.push_str(", ");
+        }
+        j.push_str(&format!("\"{}\": {v}", json_escape(k)));
+    }
+    j.push_str("}}\n");
+    let _ = std::fs::write(out, j);
 }
 
 pub fn flush_stats() {
     if host().is_none() {
         return;
     }
+    if let Ok(out) = std::env::var("ASA_WAVE11_CENSUS") {
+        if !out.is_empty() {
+            dump_zm_census(&out);
+        }
+    }
+    let (zms, dl_total) = direct_link_count_total();
     log(&format!(
-        "WAVE11_STATS enabled={} direct_spawned={} direct_awakened={} stasis_hiber={} stasis_skip={} resync_runs={} resync_zms={} resync_matched={} resync_unmatched={}",
+        "WAVE11_STATS enabled={} accounting={} gate_open={} direct_spawned={} direct_awakened={} stasis_hiber={} stasis_skip={} resync_runs={} resync_zms={} resync_matched={} resync_unmatched={} zm_index_builds={} indexed_zms={zms} direct_link_count_total={dl_total:.1} volume_charges_skipped={} density_zeroed={} stasis_rehiber={}",
         WAVE11_ENABLED.load(Ordering::Relaxed),
+        ACCOUNTING_ACTIVE.load(Ordering::Relaxed),
+        GATE_PATCHED.load(Ordering::Relaxed),
         STAT_DIRECT_HIBER_SPAWNED.load(Ordering::Relaxed),
         STAT_DIRECT_HIBER_AWAKENED.load(Ordering::Relaxed),
         STAT_DIRECT_HIBER_STASIS.load(Ordering::Relaxed),
@@ -915,6 +1290,10 @@ pub fn flush_stats() {
         STAT_RESYNC_ZMS_RESTORED.load(Ordering::Relaxed),
         STAT_RESYNC_MATCHED.load(Ordering::Relaxed),
         STAT_RESYNC_UNMATCHED.load(Ordering::Relaxed),
+        STAT_ZM_INDEX_BUILDS.load(Ordering::Relaxed),
+        STAT_VOLUME_CHARGES_SKIPPED.load(Ordering::Relaxed),
+        STAT_DENSITY_ZEROED.load(Ordering::Relaxed),
+        STASIS_ENABLED.load(Ordering::Relaxed),
     ));
 }
 
@@ -1194,8 +1573,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn wave11_policy_defaults_on_and_honors_all_opt_outs() {
-        assert!(should_enable_wave11(None, None, "ArkAscendedServer.exe TheIsland_WP"));
+    fn wave11_policy_is_opt_in_and_honors_all_opt_outs() {
+        // Default off: unset installs nothing at all.
+        assert!(!should_enable_wave11(None, None, "ArkAscendedServer.exe TheIsland_WP"));
+        assert!(!should_install_wave11_hooks(None));
+        assert!(should_install_wave11_hooks(Some("1")));
+        assert!(should_install_wave11_hooks(Some("0")));
+        assert!(!should_install_wave11_hooks(Some("yes")));
         assert!(should_enable_wave11(Some("1"), None, "ArkAscendedServer.exe TheIsland_WP"));
         assert!(!should_enable_wave11(Some("0"), None, "ArkAscendedServer.exe TheIsland_WP"));
         assert!(!should_enable_wave11(None, Some("1"), "ArkAscendedServer.exe TheIsland_WP"));
@@ -1353,6 +1737,84 @@ mod tests {
         assert_eq!(m.live_count, 7);
         assert_eq!(m.hibernated_actor, 0);
         assert!((m.direct_link_count - 26.4).abs() < 1e-4);
+    }
+
+    #[test]
+    fn install_plan_never_opens_gate_without_accounting() {
+        // Default-on, all hooks live -> gate open with accounting.
+        assert_eq!(
+            plan_install(true, true, true, true),
+            InstallPlan { accounting: true, open_gate: true }
+        );
+        // ASA_WAVE11=0 keeps save-compat accounting but closes the gate.
+        assert_eq!(
+            plan_install(false, true, true, true),
+            InstallPlan { accounting: true, open_gate: false }
+        );
+        // Any accounting detour failing keeps the gate shut, whatever the policy.
+        for (a, w, r) in [(false, true, true), (true, false, true), (true, true, false)] {
+            let p = plan_install(true, a, w, r);
+            assert!(!p.accounting && !p.open_gate, "{a} {w} {r}");
+        }
+        // Stasis re-hibernation is opt-in and never without the policy.
+        assert!(!should_enable_stasis_rehibernation(true, None));
+        assert!(!should_enable_stasis_rehibernation(true, Some("0")));
+        assert!(should_enable_stasis_rehibernation(true, Some("1")));
+        assert!(!should_enable_stasis_rehibernation(false, Some("1")));
+    }
+
+    #[test]
+    fn zm_index_resolves_path_and_unique_leaf_and_rejects_ambiguous_leaf() {
+        let mut ix = ZmNameIndex::default();
+        let p1 = "/Game/Maps/TheIsland_WP.TheIsland_WP:PersistentLevel.NPCZoneManagerBlueprint_Cave_C_12";
+        ix.insert(Some(p1), Some("NPCZoneManagerBlueprint_Cave_C_12"), 0x1000);
+        ix.insert(None, Some("Water_ZM_C_3"), 0x2000);
+        // Same leaf in two different levels -> leaf ambiguous, path still exact.
+        let pa = "/Game/A.A:PersistentLevel.Dup_ZM_C_1";
+        let pb = "/Game/B.B:PersistentLevel.Dup_ZM_C_1";
+        ix.insert(Some(pa), Some("Dup_ZM_C_1"), 0x3000);
+        ix.insert(Some(pb), Some("Dup_ZM_C_1"), 0x4000);
+        // Re-inserting the same ptr is idempotent and does not mark its leaf ambiguous.
+        ix.insert(Some(p1), Some("NPCZoneManagerBlueprint_Cave_C_12"), 0x1000);
+
+        assert_eq!(ix.len(), 4);
+        assert!(ix.contains_ptr(0x2000) && !ix.contains_ptr(0x5000));
+        assert_eq!(ix.lookup(&p1.to_ascii_uppercase()), Some(0x1000));
+        assert_eq!(ix.lookup("NPCZoneManagerBlueprint_Cave_C_12"), Some(0x1000));
+        assert_eq!(ix.lookup("/Other/Level.L:PersistentLevel.water_zm_c_3"), Some(0x2000));
+        assert_eq!(ix.lookup(pa), Some(0x3000));
+        assert_eq!(ix.lookup(pb), Some(0x4000));
+        assert_eq!(ix.lookup("Dup_ZM_C_1"), None);
+        assert_eq!(ix.lookup("NPCZoneManagerBlueprint_Grassland_C_0"), None);
+        assert_eq!(ue_path_leaf(p1), "npczonemanagerblueprint_cave_c_12");
+        assert_eq!(ue_path_leaf("Leaf_C_0"), "leaf_c_0");
+    }
+
+    #[test]
+    fn opt_out_on_wave11_save_keeps_counts_exact_via_resync_and_wake_accounting() {
+        // Wave 11 save: 50 spiders (w=0.4) hibernated as spawn data. Reboot with ASA_WAVE11=0:
+        // resync accounting restores 20.0 (spawner stays satisfied, no overspawn) and each wake
+        // nets 0, exactly as with Wave 11 on.
+        let mut m = DirectLinkCountModel::default();
+        for _ in 0..50 {
+            m.hibernated_spawn_data += 1;
+            m.direct_link_count += 0.4; // resync restore
+        }
+        assert!((m.direct_link_count - 20.0).abs() < 1e-4);
+        for _ in 0..50 {
+            m.on_awaken_spawn_data(0.4, true);
+        }
+        assert_eq!((m.hibernated_spawn_data, m.live_count), (0, 50));
+        assert!((m.direct_link_count - 20.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn hibernation_entities_use_16_byte_tset_slots() {
+        // Live census before the fix: exactly half of 13,111 slots read as "bad_ptr" because an
+        // 8-byte stride lands on every slot's HashNextId/HashIndex word and stops at the midpoint.
+        assert_eq!(hiber_entity_slot_offset(0), 0);
+        assert_eq!(hiber_entity_slot_offset(1), 16);
+        assert_eq!(hiber_entity_slot_offset(13_111), 13_111 * 16);
     }
 
     #[test]
