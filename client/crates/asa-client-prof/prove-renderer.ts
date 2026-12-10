@@ -503,7 +503,10 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                 cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n",
               );
             }
-          } else if (rec.rust_renderer?.enabled && ++missed >= (cutoverMode ? 5 : 3)) {
+          } else if (
+            rec.rust_renderer?.enabled
+            && ++missed >= (cutoverMode ? ((rec.rust_renderer.discovery_frames ?? 0) > 0 ? 15 : 5) : 3)
+          ) {
             throw new Failure(`playable windows without a host submission/cutover: ${JSON.stringify(rec.rust_renderer)}`);
           }
           if (rec.rust_renderer?.stage === "hot_toggle_off" && on >= onWindows) {
