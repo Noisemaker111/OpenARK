@@ -36,6 +36,7 @@ import {
   parseGrindArgs,
   parseRemoteProofRecords,
   PAYLOAD_RELOAD_TRIGGER_FILENAME,
+  resolveHiddenExecCommand,
   scanSqliteLockFiles,
   triggerClientHotReload,
   validateGrindRecord,
@@ -786,7 +787,7 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(plan.phases[1].env.ASA_ALL_OPTS).toBe("1");
     expect(plan.probePhase.env.ASA_GPU_PASS_PROBE).toBe("1");
     expect(plan.probePhase.env.ASA_GPU_PASS_PROBE_OUT).toBe(plan.probeOutPath);
-    expect(plan.optRegistryCount).toBe(17);
+    expect(plan.optRegistryCount).toBe(18);
     expect(plan.bisectMaxSteps).toBeLessThanOrEqual(5);
     expect(plan.biomeScenarios).toHaveLength(6);
 
@@ -805,7 +806,7 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(out.biomesEnabled).toBe(true);
     expect(out.bisectEnabled).toBe(true);
     expect(out.biomeScenarioCount).toBe(6);
-    expect(out.optRegistryCount).toBe(17);
+    expect(out.optRegistryCount).toBe(18);
     expect(out.atlasSource).toContain("world-atlas.json");
     expect(out.atlasExtremeRegimes).toHaveLength(6);
     expect(out.preLaunchLockCheck).toBeDefined();
@@ -876,5 +877,34 @@ describe("A/B segment steadiness gate", () => {
     expect(isGpuSteady(w([34.4, 34.9, 34.1, 28.8, 23.3]))).toBe(false); // still recovering
     expect(isGpuSteady(w([22.8, 22.7, 22.3]))).toBe(true);
     expect(isGpuSteady(w([22.7, 22.3]))).toBe(false); // not enough evidence
+  });
+});
+
+describe("hidden-desktop default wiring in grind.ts", () => {
+  test("parseGrindArgs defaults to hidden ArkHiddenBench desktop unless --visible is passed", () => {
+    const def = parseGrindArgs(["--ab", "--dry-run"]);
+    expect(def.visibility.hidden).toBe(true);
+    expect(def.visibility.desktopName).toBe("ArkHiddenBench");
+
+    const vis = parseGrindArgs(["--ab", "--visible", "--dry-run"]);
+    expect(vis.visibility.hidden).toBe(false);
+    expect(vis.visibility.reason).toBe("cli-flag");
+
+    const hid = parseGrindArgs(["client", "--tier", "idle", "--hidden", "--dry-run"]);
+    expect(hid.visibility.hidden).toBe(true);
+    expect(hid.visibility.reason).toBe("cli-hidden");
+  });
+
+  test("resolveHiddenExecCommand unwraps .cmd batch shims for Win32 CreateProcessW and classifies console apps", () => {
+    const bat = resolveHiddenExecCommand(["foo.cmd", "--bar"], "win32");
+    expect(bat.argv).toEqual(["cmd.exe", "/c", "foo.cmd", "--bar"]);
+    expect(bat.consoleApp).toBe(true);
+
+    const game = resolveHiddenExecCommand(["C:\\Steam\\ArkAscended.exe", "-NoBattlEye", "-Windowed"], "win32");
+    expect(game.argv[0]).toBe("C:\\Steam\\ArkAscended.exe");
+    expect(game.consoleApp).toBe(false);
+
+    const srv = resolveHiddenExecCommand(["C:\\asa\\ArkAscendedServer.exe", "TheIsland_WP"], "win32");
+    expect(srv.consoleApp).toBe(true);
   });
 });

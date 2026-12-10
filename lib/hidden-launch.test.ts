@@ -104,6 +104,7 @@ describe("lib/hidden-launch.ts", () => {
       path.join(REPO_ROOT, "client-seed", "verify-launch.ts"),
       path.join(REPO_ROOT, "client-seed", "prove-join-and-bench.ts"),
       path.join(REPO_ROOT, "tools", "bench.ts"),
+      path.join(REPO_ROOT, "tools", "grind.ts"),
     ];
     const playFile = path.join(REPO_ROOT, "tools", "play.ts");
     const filesToCheck = existsSync(playFile) ? [...wiredFiles, playFile] : wiredFiles;

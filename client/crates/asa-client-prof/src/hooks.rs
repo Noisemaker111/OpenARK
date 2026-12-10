@@ -88,6 +88,8 @@ pub mod helpers {
     /// `FFXFrameInterpolation` smoothed displayed FPS (`0x0DF59C10`, `f32`) & ms (`0x0DF59C14`, `f32`, verified at `0x04C18DB0`).
     pub const FFX_FI_AVG_FPS_RVA: u32 = 0x0DF5_9C10;
     pub const FFX_FI_AVG_MS_RVA: u32 = 0x0DF5_9C14;
+    /// Active D3D12 barrier implementation written by `D3D12Adapter.cpp` at `0x049339B6` (`0 = Legacy`, `1 = Enhanced`).
+    pub const D3D12_ACTIVE_BARRIER_MODE_RVA: u32 = 0x0D9F_AF98;
 }
 
 /// Verified x64 inline detour specification checked offline (against `ArkAscended.exe`) and at runtime before patching.
@@ -744,7 +746,7 @@ pub const TIER0_CVAR_TABLE: &[Tier0CvarEntry] = &[
         DomainTag::Graphics,
         crate::opt_registry::ids::CVAR_TIER0_HZB,
         asa_sdk::cvars::client::R_SCENE_DEPTH_HZB_ASYNC_COMPUTE,
-        1,
+        0,
     ),
     Tier0CvarEntry::int(
         DomainTag::Graphics,
@@ -823,15 +825,15 @@ pub const TIER1_BOUNDED_CVAR_TABLE: &[Tier1BoundedCvarEntry] = &[
         DomainTag::Data,
         crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
         asa_sdk::cvars::client::R_STREAMING_HIDDEN_PRIMITIVE_SCALE,
-        0.75,
-        "keep hidden mips >=0.5 (stock 0.5, 0.75 avoids camera-turn pop-in)",
+        0.5,
+        "keep stock 0.5 hidden-primitive mip scale (avoids +50% off-screen VRAM inflation)",
     ),
     Tier1BoundedCvarEntry::int(
         DomainTag::Data,
         crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
         asa_sdk::cvars::client::R_STREAMING_POOL_SIZE,
-        3200,
-        "healthy >=2600 MB texture streaming pool for dense bases & multi-biome sweeps",
+        2600,
+        "healthy >=2600 MB texture streaming pool (+870 MB headroom above ~1.73 GB live alloc)",
     ),
     Tier1BoundedCvarEntry::int(
         DomainTag::Data,
@@ -1308,6 +1310,7 @@ pub struct HookTelemetrySnapshot {
     pub live_dlss_support_enum: u8,
     pub live_dlss_mode_enum: u8,
     pub grhi_vendor_id: u32,
+    pub d3d12_enhanced_barriers: u32,
     pub ngx_proton_flag: u8,
     pub dlss_d3d12_setting: u8,
     pub ngx_init_calls: u32,
@@ -1370,6 +1373,7 @@ static SNAP_POOL_VRAM_PCT: AtomicU32 = AtomicU32::new(u32::MAX);
 static SNAP_DLSS_SUPPORT_ENUM: AtomicU32 = AtomicU32::new(0xFF);
 static SNAP_DLSS_MODE_ENUM: AtomicU32 = AtomicU32::new(0xFF);
 static SNAP_GRHI_VENDOR_ID: AtomicU32 = AtomicU32::new(0);
+static SNAP_D3D12_ENHANCED_BARRIERS: AtomicU32 = AtomicU32::new(0);
 static SNAP_NGX_PROTON_FLAG: AtomicU32 = AtomicU32::new(0xFF);
 static SNAP_DLSS_D3D12_SETTING: AtomicU32 = AtomicU32::new(0xFF);
 static SNAP_NGX_INIT_CALLS: AtomicU32 = AtomicU32::new(0);
@@ -1442,6 +1446,7 @@ pub fn read_telemetry_snapshot() -> HookTelemetrySnapshot {
         live_dlss_support_enum: SNAP_DLSS_SUPPORT_ENUM.load(Ordering::Acquire) as u8,
         live_dlss_mode_enum: SNAP_DLSS_MODE_ENUM.load(Ordering::Acquire) as u8,
         grhi_vendor_id: SNAP_GRHI_VENDOR_ID.load(Ordering::Acquire),
+        d3d12_enhanced_barriers: SNAP_D3D12_ENHANCED_BARRIERS.load(Ordering::Acquire),
         ngx_proton_flag: SNAP_NGX_PROTON_FLAG.load(Ordering::Acquire) as u8,
         dlss_d3d12_setting: SNAP_DLSS_D3D12_SETTING.load(Ordering::Acquire) as u8,
         ngx_init_calls: SNAP_NGX_INIT_CALLS.load(Ordering::Acquire),
@@ -2213,10 +2218,13 @@ mod win_hooks {
             let sup_enum = std::ptr::read_volatile((base + helpers::DLSS_SUPPORT_ENUM_RVA as usize) as *const u8);
             let mode_enum = std::ptr::read_volatile((base + helpers::DLSS_MODE_ENUM_RVA as usize) as *const u8);
             let vendor = std::ptr::read_volatile((base + helpers::GRHI_VENDOR_ID_RVA as usize) as *const u32);
+            let barrier_mode =
+                std::ptr::read_volatile((base + helpers::D3D12_ACTIVE_BARRIER_MODE_RVA as usize) as *const u32);
             let proton = std::ptr::read_volatile((base + helpers::NGX_PROTON_FLAG_RVA as usize) as *const u8);
             SNAP_DLSS_SUPPORT_ENUM.store(sup_enum as u32, Ordering::Release);
             SNAP_DLSS_MODE_ENUM.store(mode_enum as u32, Ordering::Release);
             SNAP_GRHI_VENDOR_ID.store(vendor, Ordering::Release);
+            SNAP_D3D12_ENHANCED_BARRIERS.store(barrier_mode, Ordering::Release);
             SNAP_NGX_PROTON_FLAG.store(proton as u32, Ordering::Release);
             SNAP_NVNGX_CORE_LOADED.store(is_module_loaded("_nvngx.dll"), Ordering::Release);
             SNAP_NVNGX_LOADED.store(is_module_loaded("nvngx_dlss.dll"), Ordering::Release);
@@ -2544,41 +2552,37 @@ mod win_hooks {
         /// +27 ms RT) and `r.RDG.AsyncComputeTransientAliasing=0` (+2.9 / -2.3 ms: noise, more VRAM).
         const PROBE_STEPS: &[ProbeStep] = &[
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "StochLight_Async_2", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(2) },
+            ProbeStep { label: "Cloud_Async_0", cvar: "r.VolumetricRenderTarget.PreferAsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "Lumen_Async_0", cvar: "r.Lumen.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "Lumen_DiffAsync_0", cvar: "r.Lumen.DiffuseIndirect.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "Lumen_ReflAsync_0", cvar: "r.Lumen.Reflections.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "DFShadow_Async_1", cvar: "r.DFShadowAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "HZB_Occ_0", cvar: "r.HZBOcclusion", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "SkinCache_Async_1", cvar: "r.SkinCache.AsyncCompute", val: ProbeVal::Int(1) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "StochLight_Async_2", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(2) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "HZB_Async_0", cvar: "r.SceneDepthHZBAsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "VSM_DynHZB_1", cvar: "r.Shadow.Virtual.DynamicHZB", val: ProbeVal::Int(1) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "DFShadow_Async_1", cvar: "r.DFShadowAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "Cloud_Async_0", cvar: "r.VolumetricRenderTarget.PreferAsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "SkinCache_Async_1", cvar: "r.SkinCache.AsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "Lumen_Async_0", cvar: "r.Lumen.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "StochLight_Async_2", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(2) },
+            ProbeStep { label: "Lumen_DiffAsync_0", cvar: "r.Lumen.DiffuseIndirect.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "LightGrid_Async_1", cvar: "r.Forward.LightGridAsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "Lumen_ReflAsync_0", cvar: "r.Lumen.Reflections.AsyncCompute", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "HZB_Occ_0", cvar: "r.HZBOcclusion", val: ProbeVal::Int(0) },
+            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "HZB_Async_0", cvar: "r.SceneDepthHZBAsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
             ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "RDG_Async_0", cvar: "r.RDG.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "DFShadow_Async_1", cvar: "r.DFShadowAsyncCompute", val: ProbeVal::Int(1) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "SkinCache_Async_1", cvar: "r.SkinCache.AsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "VSM_DynHZB_1", cvar: "r.Shadow.Virtual.DynamicHZB", val: ProbeVal::Int(1) },
             ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
         ];
 

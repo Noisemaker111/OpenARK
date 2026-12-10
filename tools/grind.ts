@@ -23,7 +23,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { exec, Failure, fresh, main, need, onCleanup, spawn, step, verify, waitFor } from "../lib/run";
+import { exec, Failure, fresh, main, need, onCleanup, step, verify, waitFor } from "../lib/run";
+import {
+  countWindowsForPidOnDesktop,
+  DEFAULT_HIDDEN_DESKTOP,
+  resolveLaunchVisibility,
+  spawnHidden,
+  VISIBLE_DEFAULT_DESKTOP,
+  type HiddenProcess,
+  type LaunchVisibility,
+} from "../lib/hidden-launch";
 import {
   DEFAULT_LIVE_LOG,
   DEFAULT_PROOF_DIR,
@@ -3581,7 +3590,9 @@ async function executeServerGrind(opts: {
   tag?: string;
   ledgerPath: string;
   dryRun: boolean;
+  visibility?: LaunchVisibility;
 }): Promise<void> {
+  const visibility = opts.visibility ?? resolveLaunchVisibility([], process.env);
   const tiers = expandTiers(opts.tierArg);
   const plans = tiers.map((tier) =>
     buildServerTierPlan({
@@ -3681,10 +3692,13 @@ async function executeServerGrind(opts: {
       rmSync(ueLogPath, { force: true });
     } catch {}
 
-    const proc = spawn([plan.serverExe, ...plan.launchArgs], {
-      log: path.join(outDir, "stdout.log"),
+    const proc = spawnHidden([plan.serverExe, ...plan.launchArgs], {
+      logFile: path.join(outDir, "stdout.log"),
       cwd: plan.win64Dir,
       env: plan.env,
+      hidden: visibility.hidden,
+      desktopName: visibility.desktopName ?? DEFAULT_HIDDEN_DESKTOP,
+      consoleApp: true,
     });
     let activePid = proc.pid;
 
@@ -3700,7 +3714,7 @@ async function executeServerGrind(opts: {
           });
         } catch {}
         try {
-          proc.kill();
+          await proc.kill();
         } catch {}
         activePid = 0;
       }
@@ -3900,10 +3914,142 @@ function killClientProcesses(wrapperPid?: number): void {
   }
 }
 
-function sendClientWindowClick(rx: number, ry: number): boolean {
+/**
+ * Unwrap `.cmd`/`.bat` shims (notably `compute.cmd` -> `node compute.mjs`) before passing to Win32
+ * `CreateProcessW` inside `spawnHidden()`, which cannot execute batch files directly (`ERROR_BAD_EXE_FORMAT`).
+ */
+export function resolveHiddenExecCommand(
+  argv: readonly string[],
+  platform: NodeJS.Platform = process.platform,
+): { argv: string[]; consoleApp: boolean } {
+  if (argv.length === 0) return { argv: [], consoleApp: false };
+  const first = argv[0];
+  const base = path.basename(first).toLowerCase();
+  const isBatch = platform === "win32" && (base.endsWith(".cmd") || base.endsWith(".bat"));
+  if (isBatch) {
+    if (base === "compute.cmd") {
+      const cmdPath = first.includes("\\") || first.includes("/") ? first : Bun.which(first);
+      if (cmdPath && existsSync(cmdPath)) {
+        try {
+          const content = readFileSync(cmdPath, "utf8");
+          const m = /node\s+"([^"]+compute\.mjs)"/i.exec(content);
+          if (m && existsSync(m[1])) {
+            return { argv: ["node", m[1], ...argv.slice(1)], consoleApp: true };
+          }
+        } catch {}
+      }
+    }
+    return { argv: ["cmd.exe", "/c", ...argv], consoleApp: true };
+  }
+  const isConsole =
+    base === "compute" ||
+    base === "node" ||
+    base === "node.exe" ||
+    base === "bun" ||
+    base === "bun.exe" ||
+    base === "cmd.exe" ||
+    base === "pwsh.exe" ||
+    base === "powershell.exe" ||
+    base === "arkascendedserver.exe" ||
+    base === "asa-client-stream.exe";
+  return { argv: [...argv], consoleApp: isConsole };
+}
+
+/** Verify that a hidden ArkAscended.exe process has ZERO windows on Jon's visible desktop (`WinSta0\Default`). */
+export function verifyHiddenClientIsolation(
+  visibility: LaunchVisibility,
+  clientPid: number | null,
+): { checked: boolean; defaultDesktopWindows: number } {
+  if (!visibility.hidden || !clientPid || process.platform !== "win32") {
+    return { checked: false, defaultDesktopWindows: 0 };
+  }
+  const count = countWindowsForPidOnDesktop(clientPid, VISIBLE_DEFAULT_DESKTOP);
+  if (count > 0) {
+    throw new Failure(
+      `HIDDEN DESKTOP VIOLATION: ArkAscended.exe (PID ${clientPid}) created ${count} window(s) on WinSta0\\Default!`,
+      3,
+    );
+  }
+  return { checked: true, defaultDesktopWindows: count };
+}
+
+async function runPwshHelper(
+  ps: string,
+  opts: { hidden?: boolean; desktopName?: string | null; sta?: boolean; timeoutMs?: number } = {},
+): Promise<number> {
+  const argv = ["pwsh", "-NoProfile", ...(opts.sta ? ["-STA"] : []), "-Command", ps];
+  if (opts.hidden && process.platform === "win32") {
+    const helper = spawnHidden(argv, {
+      hidden: true,
+      desktopName: opts.desktopName ?? DEFAULT_HIDDEN_DESKTOP,
+      consoleApp: true,
+    });
+    try {
+      return await helper.waitExit(opts.timeoutMs ?? 15_000);
+    } catch {
+      await helper.kill();
+      return 1;
+    } finally {
+      helper.dispose();
+    }
+  }
+  const r = Bun.spawnSync(argv);
+  return r.exitCode;
+}
+
+async function sendClientWindowClick(rx: number, ry: number, visibility?: LaunchVisibility): Promise<boolean> {
   const clientPid = findClientPid();
   if (!clientPid) return false;
-  const ps = `
+  const hidden = visibility?.hidden ?? true;
+  const ps = hidden
+    ? `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class AsaClickHidden {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  public static IntPtr FindMainWindow(uint targetPid) {
+    IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows((h, l) => {
+      uint p = 0; GetWindowThreadProcessId(h, out p);
+      if (p == targetPid && IsWindowVisible(h)) {
+        RECT r; if (GetWindowRect(h, out r)) {
+          long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+          if (area > bestArea) { bestArea = area; best = h; }
+        }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
+}
+"@
+$hwnd = [AsaClickHidden]::FindMainWindow(${clientPid})
+if ($hwnd -eq [IntPtr]::Zero) { exit 1 }
+$crect = New-Object AsaClickHidden+RECT
+[AsaClickHidden]::GetClientRect($hwnd, [ref]$crect) | Out-Null
+$w = [Math]::Max(1, $crect.Right - $crect.Left)
+$h = [Math]::Max(1, $crect.Bottom - $crect.Top)
+$cx = [int]($w * ${rx})
+$cy = [int]($h * ${ry})
+$lp = [IntPtr]((($cy -band 0xFFFF) -shl 16) -bor ($cx -band 0xFFFF))
+[AsaClickHidden]::PostMessage($hwnd, 0x0006, [IntPtr]1, [IntPtr]::Zero) | Out-Null
+Start-Sleep -Milliseconds 40
+[AsaClickHidden]::PostMessage($hwnd, 0x0200, [IntPtr]::Zero, $lp) | Out-Null
+Start-Sleep -Milliseconds 60
+[AsaClickHidden]::PostMessage($hwnd, 0x0201, [IntPtr]1, $lp) | Out-Null
+Start-Sleep -Milliseconds 70
+[AsaClickHidden]::PostMessage($hwnd, 0x0202, [IntPtr]::Zero, $lp) | Out-Null
+exit 0
+`
+    : `
 Add-Type @"
 using System;
 using System.Runtime.InteropServices;
@@ -3971,16 +4117,20 @@ Start-Sleep -Milliseconds 50
 exit 0
 `;
   try {
-    const r = Bun.spawnSync(["pwsh", "-NoProfile", "-Command", ps]);
-    return r.exitCode === 0;
+    const code = await runPwshHelper(ps, { hidden, desktopName: visibility?.desktopName });
+    return code === 0;
   } catch {
     return false;
   }
 }
 
-function captureClientScreenshot(outPng: string): boolean {
+async function captureClientScreenshot(outPng: string, visibility?: LaunchVisibility): Promise<boolean> {
   const clientPid = findClientPid();
   if (!clientPid) return false;
+  const hidden = visibility?.hidden ?? true;
+  const fallbackCopy = hidden
+    ? ""
+    : "if (-not $ok) { $gfx.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size($w, $h))) }";
   const ps = `
 Add-Type -AssemblyName System.Drawing
 Add-Type @"
@@ -4021,14 +4171,94 @@ $gfx = [System.Drawing.Graphics]::FromImage($bmp)
 $hdc = $gfx.GetHdc()
 $ok = [AsaShot]::PrintWindow($hwnd, $hdc, 2)
 $gfx.ReleaseHdc($hdc)
-if (-not $ok) { $gfx.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size($w, $h))) }
+${fallbackCopy}
 $bmp.Save('${outPng.replace(/'/g, "''")}', [System.Drawing.Imaging.ImageFormat]::Png)
 $gfx.Dispose(); $bmp.Dispose()
 exit 0
 `;
   try {
-    const r = Bun.spawnSync(["pwsh", "-NoProfile", "-Command", ps]);
-    return r.exitCode === 0 && existsSync(outPng) && statSync(outPng).size > 2000;
+    const code = await runPwshHelper(ps, { hidden, desktopName: visibility?.desktopName });
+    return code === 0 && existsSync(outPng) && statSync(outPng).size > 2000;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Capture a true ~10-frame (`delayMs` apart, default 250 ms) screenshot pair in ONE PowerShell invocation
+ * so `Add-Type` startup overhead (~1.4 s) does not stretch `T0 -> T10` into a 2-second drift window.
+ */
+async function captureClientScreenshotPair(
+  outPng0: string,
+  outPng10: string,
+  delayMs = 250,
+  visibility?: LaunchVisibility,
+): Promise<boolean> {
+  const clientPid = findClientPid();
+  if (!clientPid) return false;
+  const hidden = visibility?.hidden ?? true;
+  const fallbackCopy = hidden
+    ? ""
+    : "if (-not $ok) { $gfx.CopyFromScreen($rect.Left, $rect.Top, 0, 0, (New-Object System.Drawing.Size($w, $h))) }";
+  const ps = `
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class AsaShotPair {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint nFlags);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  public static IntPtr FindMainWindow(uint targetPid) {
+    IntPtr best = IntPtr.Zero; long bestArea = 0;
+    EnumWindows((h, l) => {
+      uint p = 0; GetWindowThreadProcessId(h, out p);
+      if (p == targetPid && IsWindowVisible(h)) {
+        RECT r; if (GetWindowRect(h, out r)) {
+          long area = (long)(r.Right - r.Left) * (r.Bottom - r.Top);
+          if (area > bestArea) { bestArea = area; best = h; }
+        }
+      }
+      return true;
+    }, IntPtr.Zero);
+    return best;
+  }
+}
+"@
+$hwnd = [AsaShotPair]::FindMainWindow(${clientPid})
+if ($hwnd -eq [IntPtr]::Zero) { exit 1 }
+$rect = New-Object AsaShotPair+RECT
+[AsaShotPair]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
+$w = [Math]::Max(1, $rect.Right - $rect.Left)
+$h = [Math]::Max(1, $rect.Bottom - $rect.Top)
+function Save-Shot([string]$outPath) {
+  $bmp = New-Object System.Drawing.Bitmap($w, $h)
+  $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+  $hdc = $gfx.GetHdc()
+  $ok = [AsaShotPair]::PrintWindow($hwnd, $hdc, 2)
+  $gfx.ReleaseHdc($hdc)
+  ${fallbackCopy}
+  $bmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
+  $gfx.Dispose(); $bmp.Dispose()
+}
+Save-Shot '${outPng0.replace(/'/g, "''")}'
+Start-Sleep -Milliseconds ${Math.max(50, Math.round(delayMs))}
+Save-Shot '${outPng10.replace(/'/g, "''")}'
+exit 0
+`;
+  try {
+    const code = await runPwshHelper(ps, { hidden, desktopName: visibility?.desktopName, timeoutMs: 20_000 });
+    return (
+      code === 0 &&
+      existsSync(outPng0) &&
+      statSync(outPng0).size > 2000 &&
+      existsSync(outPng10) &&
+      statSync(outPng10).size > 2000
+    );
   } catch {
     return false;
   }
@@ -4059,10 +4289,13 @@ export function needsVirtualUcas(explicit: boolean | undefined, dryRun: boolean,
 }
 
 /** Boot the local streaming origin + proxy (torn down on exit via `onCleanup`). */
-async function bootStreamingStack(label: string): Promise<{ virtualUcasSize: number | undefined; stop: () => void }> {
+async function bootStreamingStack(
+  label: string,
+  visibility: LaunchVisibility = resolveLaunchVisibility([], process.env),
+): Promise<{ virtualUcasSize: number | undefined; stop: () => void }> {
   let virtualUcasSize: number | undefined;
-  let originProc: ReturnType<typeof spawn> | null = null;
-  let proxyProc: ReturnType<typeof spawn> | null = null;
+  let originProc: HiddenProcess | null = null;
+  let proxyProc: HiddenProcess | null = null;
   const stop = () => {
     for (const p of [proxyProc, originProc]) {
       if (!p) continue;
@@ -4070,7 +4303,10 @@ async function bootStreamingStack(label: string): Promise<{ virtualUcasSize: num
         Bun.spawnSync(["taskkill", "/PID", String(p.pid), "/T", "/F"]);
       } catch {}
       try {
-        p.kill();
+        void p.kill();
+      } catch {}
+      try {
+        p.dispose();
       } catch {}
     }
     proxyProc = null;
@@ -4080,9 +4316,15 @@ async function bootStreamingStack(label: string): Promise<{ virtualUcasSize: num
   const streamLogDir = path.join(REPO_ROOT, ".runs", "grind");
   mkdirSync(streamLogDir, { recursive: true });
   await step(`boot-streaming-proxy (${label})`, async () => {
-    originProc = spawn(
+    originProc = spawnHidden(
       ["bun", DEFAULT_ORIGIN_SCRIPT, "--host", "127.0.0.1", "--port", "8089", "--pak99-utoc", DEFAULT_PAK99_UTOC],
-      { log: path.join(streamLogDir, "origin.log"), cwd: REPO_ROOT },
+      {
+        logFile: path.join(streamLogDir, "origin.log"),
+        cwd: REPO_ROOT,
+        hidden: visibility.hidden,
+        desktopName: visibility.desktopName ?? DEFAULT_HIDDEN_DESKTOP,
+        consoleApp: true,
+      },
     );
     await waitFor({ http: "http://127.0.0.1:8089/health", pid: originProc.pid, stall: 60 });
     try {
@@ -4092,7 +4334,7 @@ async function bootStreamingStack(label: string): Promise<{ virtualUcasSize: num
       const c99 = health.containers?.find((c) => c.name === "pakchunk99-Windows");
       if (c99?.virtualUcasSize && c99.virtualUcasSize > 0) virtualUcasSize = c99.virtualUcasSize;
     } catch {}
-    proxyProc = spawn(
+    proxyProc = spawnHidden(
       [
         DEFAULT_STREAM_EXE,
         "proxy",
@@ -4110,7 +4352,13 @@ async function bootStreamingStack(label: string): Promise<{ virtualUcasSize: num
         "127.0.0.1:8088",
         "--force-origin",
       ],
-      { log: path.join(streamLogDir, "proxy.log"), cwd: REPO_ROOT },
+      {
+        logFile: path.join(streamLogDir, "proxy.log"),
+        cwd: REPO_ROOT,
+        hidden: visibility.hidden,
+        desktopName: visibility.desktopName ?? DEFAULT_HIDDEN_DESKTOP,
+        consoleApp: true,
+      },
     );
     await waitFor({ http: "http://127.0.0.1:8088/health", pid: proxyProc.pid, stall: 30 });
   });
@@ -4126,18 +4374,21 @@ class CharacterCreationClicker {
   private clickedCreate = false;
   private clickedSpawn = false;
 
-  constructor(private readonly tag = "grind") {}
+  constructor(
+    private readonly tag = "grind",
+    private readonly visibility?: LaunchVisibility,
+  ) {}
 
-  tick(windows: WindowEventWithPasses[], elapsedSec: number): void {
+  async tick(windows: WindowEventWithPasses[], elapsedSec: number): Promise<void> {
     if (this.firstWinAt === null && windows.some((w) => w.frames >= 10)) this.firstWinAt = elapsedSec;
     if (this.firstWinAt === null || windows.some(isInWorldWindow)) return;
     if (!this.clickedCreate && elapsedSec >= this.firstWinAt + 2.5) {
       this.clickedCreate = true;
-      const ok = sendClientWindowClick(0.87, 0.89);
+      const ok = await sendClientWindowClick(0.87, 0.89, this.visibility);
       process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] clicked CREATE (ok=${ok})\n`);
     } else if (this.clickedCreate && !this.clickedSpawn && elapsedSec >= this.firstWinAt + 9.5) {
       this.clickedSpawn = true;
-      const ok = sendClientWindowClick(0.87, 0.9);
+      const ok = await sendClientWindowClick(0.87, 0.9, this.visibility);
       process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] clicked SPAWN (ok=${ok})\n`);
     }
   }
@@ -4152,17 +4403,58 @@ function gpuProbeExpectedSteps(hooksRs = path.join(REPO_ROOT, "client", "crates"
   return (src.slice(start, end).match(/ProbeStep \{ label:/g) ?? []).length;
 }
 
-function sendClientConsoleCommands(commands: string[]): boolean {
+async function sendClientConsoleCommands(commands: string[], visibility?: LaunchVisibility): Promise<boolean> {
   if (commands.length === 0) return true;
   const clientPid = findClientPid();
   if (!clientPid) return false;
+  const hidden = visibility?.hidden ?? true;
   // Batch console commands cleanly using UE5's `|` command separator (<=8 cmds per submit to stay under input buffer limits).
   const chunks: string[] = [];
   for (let i = 0; i < commands.length; i += 8) {
     chunks.push(commands.slice(i, i + 8).join(" | "));
   }
   const encoded = Buffer.from(JSON.stringify(chunks), "utf8").toString("base64");
-  const ps = `
+  const ps = hidden
+    ? `
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class AsaConsoleHidden {
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  public static IntPtr FindMainWindow(uint targetPid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      uint p = 0;
+      GetWindowThreadProcessId(h, out p);
+      if (p == targetPid && IsWindowVisible(h)) { found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+"@
+$hwnd = [AsaConsoleHidden]::FindMainWindow(${clientPid})
+if ($hwnd -eq [IntPtr]::Zero) { exit 1 }
+$chunks = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')) | ConvertFrom-Json
+foreach ($cmd in $chunks) {
+  [AsaConsoleHidden]::PostMessage($hwnd, 0x0100, [IntPtr]0xC0, [IntPtr]::Zero) | Out-Null
+  [AsaConsoleHidden]::PostMessage($hwnd, 0x0101, [IntPtr]0xC0, [IntPtr]::Zero) | Out-Null
+  Start-Sleep -Milliseconds 120
+  foreach ($ch in ([string]$cmd).ToCharArray()) {
+    [AsaConsoleHidden]::PostMessage($hwnd, 0x0102, [IntPtr][int]$ch, [IntPtr]::Zero) | Out-Null
+  }
+  Start-Sleep -Milliseconds 60
+  [AsaConsoleHidden]::PostMessage($hwnd, 0x0100, [IntPtr]0x0D, [IntPtr]::Zero) | Out-Null
+  [AsaConsoleHidden]::PostMessage($hwnd, 0x0101, [IntPtr]0x0D, [IntPtr]::Zero) | Out-Null
+  Start-Sleep -Milliseconds 350
+}
+exit 0
+`
+    : `
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @"
 using System;
@@ -4208,8 +4500,8 @@ foreach ($cmd in $chunks) {
 exit 0
 `;
   try {
-    const r = Bun.spawnSync(["pwsh", "-NoProfile", "-STA", "-Command", ps]);
-    return r.exitCode === 0;
+    const code = await runPwshHelper(ps, { hidden, desktopName: visibility?.desktopName, sta: !hidden });
+    return code === 0;
   } catch {
     return false;
   }
@@ -4225,7 +4517,9 @@ async function executeClientGrind(opts: {
   ledgerPath: string;
   dryRun: boolean;
   brokerUrl: string;
+  visibility?: LaunchVisibility;
 }): Promise<void> {
+  const visibility = opts.visibility ?? resolveLaunchVisibility([], process.env);
   const tiers = expandTiers(opts.tierArg);
 
   const brokerStatus = await step("query RTX 3070 GPU broker (read-only)", () =>
@@ -4318,7 +4612,7 @@ async function executeClientGrind(opts: {
   const commit = getHeadCommitShort();
   const recorded: GrindRecord[] = [];
   const needStreamingStack = plans.some((p) => p.virtualUcas);
-  const stream = needStreamingStack ? await bootStreamingStack("shared across tiers") : null;
+  const stream = needStreamingStack ? await bootStreamingStack("shared across tiers", visibility) : null;
   const virtualUcasSize = stream?.virtualUcasSize;
 
   try {
@@ -4375,10 +4669,14 @@ async function executeClientGrind(opts: {
 
       let recordedSteadyFloorSec = 0;
       await step(`run-client-${plan.tier} (${plan.gpuAccess.strategy})`, async () => {
-        const proc = spawn(plan.execCommand, {
-          log: path.join(outDir, `client-${plan.tier}.log`),
+        const launch = resolveHiddenExecCommand(plan.execCommand);
+        const proc = spawnHidden(launch.argv, {
+          logFile: path.join(outDir, `client-${plan.tier}.log`),
           cwd: plan.win64Dir,
           env: plan.env,
+          hidden: visibility.hidden,
+          desktopName: visibility.desktopName ?? DEFAULT_HIDDEN_DESKTOP,
+          consoleApp: launch.consoleApp,
         });
         let exited = false;
         proc.exited.then(() => {
@@ -4388,7 +4686,7 @@ async function executeClientGrind(opts: {
         const targetWins = Math.max(2, Math.round(plan.sampleSec / 5));
         const maxWallSec = 180;
         const t0 = performance.now();
-        const clicker = new CharacterCreationClicker(`grind:${plan.tier}`);
+        const clicker = new CharacterCreationClicker(`grind:${plan.tier}`, visibility);
         let inWorldAt: number | null = null;
         let scriptSent = plan.consoleScript.length === 0;
         let steadyFloorSec = 45;
@@ -4398,6 +4696,7 @@ async function executeClientGrind(opts: {
         try {
           while (!exited && (performance.now() - t0) / 1000 < maxWallSec) {
             await Bun.sleep(2500);
+            verifyHiddenClientIsolation(visibility, findClientPid());
             const elapsedSec = (performance.now() - t0) / 1000;
             const telemetryPath = existsSync(plan.profOutPath) ? plan.profOutPath : null;
             if (!telemetryPath) continue;
@@ -4413,11 +4712,11 @@ async function executeClientGrind(opts: {
             }
 
             // If still on Character Creation (no in-world windows yet), click CREATE -> SPAWN automatically.
-            if (inWorldAt === null) clicker.tick(windows, elapsedSec);
+            if (inWorldAt === null) await clicker.tick(windows, elapsedSec);
 
             if (inWorldAt !== null && !scriptSent && worldWins.length >= 2) {
               scriptSent = true;
-              const ok = sendClientConsoleCommands(plan.consoleScript);
+              const ok = await sendClientConsoleCommands(plan.consoleScript, visibility);
               const lastT = windows.at(-1)?.t_sec ?? elapsedSec;
               steadyFloorSec = lastT + (plan.tier === "heavy" ? 15 : 10);
               process.stderr.write(
@@ -4437,7 +4736,7 @@ async function executeClientGrind(opts: {
               );
             }
             if (!shotTaken && readyWins.length >= 1) {
-              shotTaken = captureClientScreenshot(shotPath);
+              shotTaken = await captureClientScreenshot(shotPath, visibility);
             }
             if (inWorldAt !== null && scriptSent && readyWins.length >= targetWins) {
               recordedSteadyFloorSec = steadyFloorSec;
@@ -4445,11 +4744,13 @@ async function executeClientGrind(opts: {
             }
           }
           if (!shotTaken && !exited) {
-            captureClientScreenshot(shotPath);
+            await captureClientScreenshot(shotPath, visibility);
           }
         } finally {
+          await proc.kill().catch(() => {});
           killClientProcesses(proc.pid);
           await Promise.race([proc.exited, Bun.sleep(5000)]);
+          proc.dispose();
           // Retry DLL removal briefly while OS releases image handles.
           for (let i = 0; i < 10; i++) {
             cleanClientLoaderArtifacts(plan.win64Dir);
@@ -4527,7 +4828,9 @@ async function executeBiomesGrind(opts: {
   tag?: string;
   dryRun: boolean;
   brokerUrl: string;
+  visibility?: LaunchVisibility;
 }): Promise<void> {
+  const visibility = opts.visibility ?? resolveLaunchVisibility([], process.env);
   const brokerStatus = await step("query RTX 3070 GPU broker (read-only)", () =>
     queryGpuBrokerStatus(opts.brokerUrl),
   );
@@ -4660,10 +4963,14 @@ async function executeBiomesGrind(opts: {
 
     let crashed = false;
     await step(`run-biome-${s.id}`, async () => {
-      const proc = spawn(s.execCommand, {
-        log: path.join(path.dirname(s.profOutPath), `${s.map}-${s.id}.log`),
+      const launch = resolveHiddenExecCommand(s.execCommand);
+      const proc = spawnHidden(launch.argv, {
+        logFile: path.join(path.dirname(s.profOutPath), `${s.map}-${s.id}.log`),
         cwd: plan.win64Dir,
         env: s.env,
+        hidden: visibility.hidden,
+        desktopName: visibility.desktopName ?? DEFAULT_HIDDEN_DESKTOP,
+        consoleApp: launch.consoleApp,
       });
       let exited = false;
       let exitCode: number | null = null;
@@ -4682,6 +4989,7 @@ async function executeBiomesGrind(opts: {
       try {
         while (!exited && (performance.now() - t0) / 1000 < maxWallSec) {
           await Bun.sleep(2500);
+          verifyHiddenClientIsolation(visibility, findClientPid());
           if (!existsSync(s.profOutPath)) continue;
           const text = readFileSync(s.profOutPath, "utf8");
           const { windows } = parseTelemetryJsonl(text) as { windows: WindowEventWithPasses[] };
@@ -4692,13 +5000,13 @@ async function executeBiomesGrind(opts: {
           }
           if (inWorldAt !== null && !scriptSent && worldWins.length >= 2) {
             scriptSent = true;
-            sendClientConsoleCommands(s.consoleScript);
+            await sendClientConsoleCommands(s.consoleScript, visibility);
             const lastT = windows.at(-1)?.t_sec ?? (performance.now() - t0) / 1000;
             steadyFloorSec = lastT + 12;
           }
           const readyWins = worldWins.filter((w) => w.t_sec >= steadyFloorSec);
           if (inWorldAt !== null && scriptSent && readyWins.length >= targetWins) {
-            captureClientScreenshot(s.screenshotPath);
+            await captureClientScreenshot(s.screenshotPath, visibility);
             break;
           }
         }
@@ -4706,8 +5014,10 @@ async function executeBiomesGrind(opts: {
           crashed = true;
         }
       } finally {
+        await proc.kill().catch(() => {});
         killClientProcesses(proc.pid);
         await Promise.race([proc.exited, Bun.sleep(5000)]);
+        proc.dispose();
         for (let i = 0; i < 10; i++) {
           cleanClientLoaderArtifacts(plan.win64Dir);
           if (!existsSync(path.join(plan.win64Dir, "VERSION.dll"))) break;
@@ -4822,7 +5132,9 @@ async function executeAbGrind(opts: {
   rconPort?: number;
   rconPassword?: string;
   atlasPath?: string;
+  visibility?: LaunchVisibility;
 }): Promise<void> {
+  const visibility = opts.visibility ?? resolveLaunchVisibility([], process.env);
   const brokerStatus = await step("query RTX 3070 GPU broker (read-only)", () =>
     queryGpuBrokerStatus(opts.brokerUrl),
   );
@@ -4852,7 +5164,7 @@ async function executeAbGrind(opts: {
       rconPassword: opts.rconPassword,
       playerId: plan.lockCheckTargets.playerId,
       kickStalePlayers: !opts.dryRun,
-      allowStrayServer: isMultiplayerMode(plan.mode),
+      allowStrayServer: true,
       dryRun: opts.dryRun,
     }),
   );
@@ -4949,20 +5261,38 @@ async function executeAbGrind(opts: {
   });
 
   if (plan.virtualUcas) {
-    const stream = await bootStreamingStack("pakchunk99 streamed: slim install");
+    const stream = await bootStreamingStack("pakchunk99 streamed: slim install", visibility);
     if (stream.virtualUcasSize) plan.baseEnv.ASA_VIRTUAL_UCAS_SIZE = String(stream.virtualUcasSize);
   }
 
   const commit = getHeadCommitShort();
-  const proc = spawn(plan.execCommand, {
-    log: path.join(plan.artifactsDir, `ab-${plan.map}.log`),
+  const launch = resolveHiddenExecCommand(plan.execCommand);
+  const proc = spawnHidden(launch.argv, {
+    logFile: path.join(plan.artifactsDir, `ab-${plan.map}.log`),
     cwd: plan.win64Dir,
     env: plan.baseEnv,
+    hidden: visibility.hidden,
+    desktopName: visibility.desktopName ?? DEFAULT_HIDDEN_DESKTOP,
+    consoleApp: launch.consoleApp,
   });
   let exited = false;
   proc.exited.then(() => {
     exited = true;
   });
+  let hiddenIsolationChecks = 0;
+  let maxDefaultDesktopWindows = 0;
+  let observedClientPid: number | null = null;
+  const checkHiddenDesktop = () => {
+    const pid = findClientPid();
+    if (pid) observedClientPid = pid;
+    const res = verifyHiddenClientIsolation(visibility, pid);
+    if (res.checked) {
+      hiddenIsolationChecks++;
+      if (res.defaultDesktopWindows > maxDefaultDesktopWindows) {
+        maxDefaultDesktopWindows = res.defaultDesktopWindows;
+      }
+    }
+  };
 
   const shot = (name: string) => path.join(plan.artifactsDir, `${name}.png`);
   const readProf = () => (existsSync(plan.profOutPath) ? readFileSync(plan.profOutPath, "utf8") : "");
@@ -4981,15 +5311,12 @@ async function executeAbGrind(opts: {
       await Bun.sleep(200);
     }
     if (exited) throw new Failure(`ArkAscended.exe exited during hot-reload to ${label}`, 3);
+    checkHiddenDesktop();
     await Bun.sleep(SETTLE_AFTER_ATTACH_MS);
     return round((performance.now() - t0) / 1000, 2);
   };
-  const shotPair = async (name: string) => {
-    const ok0 = captureClientScreenshot(shot(`${name}T0`));
-    await Bun.sleep(600);
-    const ok10 = captureClientScreenshot(shot(`${name}T10`));
-    return ok0 && ok10;
-  };
+  const shotPair = async (name: string) =>
+    captureClientScreenshotPair(shot(`${name}T0`), shot(`${name}T10`), 250, visibility);
 
   let abResult: AbPairedResult | null = null;
   let aba: AbaParityResult | null = null;
@@ -5001,15 +5328,16 @@ async function executeAbGrind(opts: {
     const targetWins = Math.max(2, Math.round(plan.sampleSec / 5));
 
     await step("enter 3D world (click through character creation)", async () => {
-      const clicker = new CharacterCreationClicker();
+      const clicker = new CharacterCreationClicker("grind:ab", visibility);
       const t0 = performance.now();
       while (!exited) {
         const elapsed = (performance.now() - t0) / 1000;
         if (elapsed > 240) throw new Failure("never reached the 3D world within 240 s", 3);
+        checkHiddenDesktop();
         const { windows } = parseTelemetryJsonl(readProf()) as { windows: WindowEventWithPasses[] };
         const inWorld = windows.filter(isInWorldWindow);
         if (inWorld.length >= 2) return { enteredAtSec: round(elapsed, 1), inWorldWindows: inWorld.length };
-        clicker.tick(windows, elapsed);
+        await clicker.tick(windows, elapsed);
         await Bun.sleep(1500);
       }
       throw new Failure("ArkAscended.exe exited before entering the world", 3);
@@ -5028,6 +5356,7 @@ async function executeAbGrind(opts: {
     const runSegment = async (id: "A1" | "B1" | "A2" | "B2") => {
       const env = id.startsWith("A") ? plan.phases[0].env : plan.phases[1].env;
       if (id !== "A1") reloadSec[id] = await hotReloadTo(id, env);
+      checkHiddenDesktop();
       const settled = await step(`segment ${id}: wait for steady GPU time`, () =>
         waitUntilGpuSteady({ readProf, exited: () => exited, timeoutSec: 180 }),
       );
@@ -5042,10 +5371,11 @@ async function executeAbGrind(opts: {
         }),
       );
       segmentWindows[id] = slice.windows;
+      checkHiddenDesktop();
       // Post-settle frames; A1 -> B1 -> A2 are equally spaced for the ABA floor.
       if (id === "A1") await shotPair("stock");
       if (id === "B1") await shotPair("patched");
-      if (id === "A2") captureClientScreenshot(shot("stock2T0"));
+      if (id === "A2") await captureClientScreenshot(shot("stock2T0"), visibility);
     };
     for (const id of ["A1", "B1", "A2", "B2"] as const) await runSegment(id);
     const stockSlice = { windows: [...segmentWindows.A1, ...segmentWindows.A2] };
@@ -5170,8 +5500,10 @@ async function executeAbGrind(opts: {
       process.stderr.write(`[grind:ab] ledger +${res.added} (${res.total} total)\n`);
     }
   } finally {
+    await proc.kill().catch(() => {});
     killClientProcesses(proc.pid);
     await Promise.race([proc.exited, Bun.sleep(5000)]);
+    proc.dispose();
     for (let i = 0; i < 10; i++) {
       cleanClientLoaderArtifacts(plan.win64Dir);
       if (!existsSync(path.join(plan.win64Dir, "VERSION.dll"))) break;
@@ -5179,13 +5511,22 @@ async function executeAbGrind(opts: {
     }
   }
 
-  const strays = listStrayAsaProcesses();
+  const allStrays = listStrayAsaProcesses();
+  const strays = allStrays.filter((p) => !/ArkAscendedServer/i.test(p));
   const loaderLeft = existsSync(path.join(plan.win64Dir, "VERSION.dll"));
   console.log(
     JSON.stringify(
       {
         event: "grind_ab_result",
         map: plan.map,
+        hiddenLaunch: {
+          hidden: visibility.hidden,
+          mode: proc.mode,
+          desktopName: proc.desktopName ?? VISIBLE_DEFAULT_DESKTOP,
+          clientPid: observedClientPid,
+          isolationChecks: hiddenIsolationChecks,
+          defaultDesktopWindows: maxDefaultDesktopWindows,
+        },
         reloadSec,
         segments: segmentSummary,
         noiseFloor: aba?.noiseFloor ?? null,
@@ -5246,6 +5587,7 @@ export interface ParsedGrindCli {
   rconPort: number;
   rconPassword: string;
   atlasPath: string;
+  visibility: LaunchVisibility;
 }
 
 export function parseGrindArgs(argv: string[]): ParsedGrindCli {
@@ -5354,7 +5696,9 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     else if (a === "--no-virtual-ucas") virtualUcas = false;
     else if (a === "--tag") tag = next();
     else if (a === "--broker-url") brokerUrl = next();
-    else if (a === "--help" || a === "-h") {
+    else if (a === "--visible" || a === "--hidden") {
+      // Handled by resolveLaunchVisibility(argv, process.env)
+    } else if (a === "--help" || a === "-h") {
       command = "help";
     } else {
       throw new Failure(`unknown flag '${a}'`, 2);
@@ -5386,6 +5730,7 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     rconPort,
     rconPassword,
     atlasPath,
+    visibility: resolveLaunchVisibility(argv, process.env),
   };
 }
 
@@ -5449,6 +5794,7 @@ if (import.meta.main) {
         tag: parsed.tag,
         ledgerPath: parsed.ledgerPath,
         dryRun: parsed.dryRun,
+        visibility: parsed.visibility,
       });
     });
   } else if (parsed.command === "client") {
@@ -5463,6 +5809,7 @@ if (import.meta.main) {
         ledgerPath: parsed.ledgerPath,
         dryRun: parsed.dryRun,
         brokerUrl: parsed.brokerUrl,
+        visibility: parsed.visibility,
       });
     });
   } else if (parsed.command === "biomes") {
@@ -5477,6 +5824,7 @@ if (import.meta.main) {
         tag: parsed.tag,
         dryRun: parsed.dryRun,
         brokerUrl: parsed.brokerUrl,
+        visibility: parsed.visibility,
       });
     });
   } else if (parsed.command === "ab") {
@@ -5499,6 +5847,7 @@ if (import.meta.main) {
         rconPort: parsed.rconPort,
         rconPassword: parsed.rconPassword,
         atlasPath: parsed.atlasPath,
+        visibility: parsed.visibility,
       });
     });
   }

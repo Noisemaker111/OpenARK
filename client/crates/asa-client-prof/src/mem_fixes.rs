@@ -21,6 +21,7 @@ pub struct ClientBytePatch {
     pub dlss_only: bool,
     pub shader_preload_only: bool,
     pub frame_gen_only: bool,
+    pub enhanced_barriers_only: bool,
 }
 
 /// 1. `FWindowsPlatformMemory::SetupMemoryPools` (`BackupOOMMemoryPool` `64 MB -> 1 MB`, `-63 MB` Private).
@@ -34,6 +35,7 @@ pub const PATCH_BACKUP_OOM_POOL: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 2a. `TCachedOSPageAllocator` site 1 (`64 MB -> 8 MB` ceiling — stops hoarding boot slabs in Private/WS).
@@ -47,6 +49,7 @@ pub const PATCH_CACHED_OS_PAGE_1: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 2b. `TCachedOSPageAllocator` site 2 (`64 MB -> 8 MB` ceiling).
@@ -60,6 +63,7 @@ pub const PATCH_CACHED_OS_PAGE_2: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 3a. `LowLevelTasks::FScheduler` standby worker scale `.data` float (`2.0f -> 1.0f`, `-20.7 MB` Private).
@@ -73,6 +77,7 @@ pub const PATCH_LOWLEVEL_TASKS_SCALE: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 3b. `LowLevelTasks::FScheduler::StartWorkers` NOP `addss xmm4, xmm4` (removes 2× standby multiplier).
@@ -86,6 +91,7 @@ pub const PATCH_LOWLEVEL_TASKS_DOUBLE: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 4. `NNERuntimeORT` startup skip (dead ONNX/DirectML/WARP/D3D11 DLL chain never used by gameplay, `-42.3 MB` image + private).
@@ -99,6 +105,7 @@ pub const PATCH_SKIP_NNE_RUNTIME_ORT: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 5a/b. `FFFXBackendModule::StartupModule` skip preloading unused AMD FidelityFX DX12 payload DLLs on NVIDIA RTX
@@ -115,6 +122,7 @@ pub const PATCH_SKIP_AMD_FFX_UPSCALER: ClientBytePatch = ClientBytePatch {
     dlss_only: true,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 pub const PATCH_SKIP_AMD_FFX_FRAMEGEN: ClientBytePatch = ClientBytePatch {
@@ -126,6 +134,7 @@ pub const PATCH_SKIP_AMD_FFX_FRAMEGEN: ClientBytePatch = ClientBytePatch {
     dlss_only: true,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 6. `r.ShaderCodeLibrary.PreloadShaderMaps` `.data` default (`1 -> 0`).
@@ -141,6 +150,7 @@ pub const PATCH_SHADER_PRELOAD_OFF: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: true,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 7. `r.DiscardUnusedQuality` ctor default (`0 -> 1`).
@@ -155,6 +165,7 @@ pub const PATCH_DISCARD_UNUSED_QUALITY: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 8a. `RHI.TransientAllocator.MinimumHeapSize` `.data` default (`128 MB -> 32 MB`).
@@ -168,6 +179,7 @@ pub const PATCH_RHI_TRANSIENT_MIN_HEAP: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 8b. `RHI.TransientAllocator.GarbageCollectLatency` `.data` default (`16 -> 4` frames).
@@ -181,6 +193,7 @@ pub const PATCH_RHI_TRANSIENT_GC_LATENCY: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 9a. `d3d12.UploadHeap.BigBlock.PoolSize` `.data` default (`32 MB -> 8 MB`).
@@ -194,6 +207,7 @@ pub const PATCH_D3D12_UPLOAD_BIG_POOL: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 9b. `d3d12.UploadHeap.SmallBlock.PoolSize` `.data` default (`4 MB -> 2 MB`).
@@ -206,6 +220,7 @@ pub const PATCH_D3D12_UPLOAD_SMALL_POOL: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 9c. `d3d12.FastAllocator.MinPagesToRetain` `.data` default (`5 -> 1`).
@@ -218,6 +233,7 @@ pub const PATCH_D3D12_FASTALLOC_MIN_PAGES: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 /// 10. Opt-in (`ASA_FRAME_GEN=1` ONLY, default OFF!) `EGFGSRManager` boot gate (`0x04C34BB5`):
@@ -234,6 +250,46 @@ pub const PATCH_FORCE_FSR_FG_BOOT: ClientBytePatch = ClientBytePatch {
     dlss_only: false,
     shader_preload_only: false,
     frame_gen_only: true,
+    enhanced_barriers_only: false,
+};
+
+/// 11a. Wave 9 Tier 0: `r.D3D12.PreferredBarrierImplementation` `.data` default (`1` Legacy -> `0` Auto/Enhanced Barriers).
+pub const PATCH_D3D12_ENHANCED_BARRIERS: ClientBytePatch = ClientBytePatch {
+    name: "D3D12_PreferredBarrierImplementation_Legacy_to_AutoEnhanced",
+    rva: 0x0D9F_AF94,
+    expected: &[0x01, 0x00, 0x00, 0x00],
+    replacement: &[0x00, 0x00, 0x00, 0x00],
+    est_saved_mb: 0.0,
+    dlss_only: false,
+    shader_preload_only: false,
+    frame_gen_only: false,
+    enhanced_barriers_only: true,
+};
+
+/// 11b. Wave 9 Tier 0: `D3D12.Bindless.GarbageCollectLatency` `.data` default (`600 -> 60` update cycles).
+pub const PATCH_D3D12_BINDLESS_GC_LATENCY: ClientBytePatch = ClientBytePatch {
+    name: "D3D12_Bindless_GCLatency_600_to_60",
+    rva: 0x0D9F_AF30,
+    expected: &[0x58, 0x02, 0x00, 0x00],
+    replacement: &[0x3C, 0x00, 0x00, 0x00],
+    est_saved_mb: 24.0,
+    dlss_only: false,
+    shader_preload_only: false,
+    frame_gen_only: false,
+    enhanced_barriers_only: false,
+};
+
+/// 11c. Wave 9 Tier 0: `d3d12.ReservedResourceHeapSizeMB` ctor default (`16 MB -> 4 MB`).
+pub const PATCH_D3D12_RESERVED_HEAP_SIZE: ClientBytePatch = ClientBytePatch {
+    name: "D3D12_ReservedResourceHeapSizeMB_16_to_4",
+    rva: 0x0122_4F1B,
+    expected: &[0xC7, 0x44, 0x24, 0x40, 0x10, 0x00, 0x00, 0x00],
+    replacement: &[0xC7, 0x44, 0x24, 0x40, 0x04, 0x00, 0x00, 0x00],
+    est_saved_mb: 32.0,
+    dlss_only: false,
+    shader_preload_only: false,
+    frame_gen_only: false,
+    enhanced_barriers_only: false,
 };
 
 pub const ALL_CLIENT_BYTE_PATCHES: &[ClientBytePatch] = &[
@@ -253,6 +309,9 @@ pub const ALL_CLIENT_BYTE_PATCHES: &[ClientBytePatch] = &[
     PATCH_D3D12_UPLOAD_SMALL_POOL,
     PATCH_D3D12_FASTALLOC_MIN_PAGES,
     PATCH_FORCE_FSR_FG_BOOT,
+    PATCH_D3D12_ENHANCED_BARRIERS,
+    PATCH_D3D12_BINDLESS_GC_LATENCY,
+    PATCH_D3D12_RESERVED_HEAP_SIZE,
 ];
 
 /// `dtNavMesh::init(dtNavMesh* this, const dtNavMeshParams* params)` (`0x04CEE1C0`, 19 RIP-free prologue bytes).
@@ -292,6 +351,7 @@ pub struct MemFixConfig {
     pub skip_amd_ffx: bool,
     pub disable_shader_preload: bool,
     pub force_fsr_fg_boot: bool,
+    pub enhanced_barriers: bool,
 }
 
 impl MemFixConfig {
@@ -311,11 +371,13 @@ impl MemFixConfig {
         let skip_amd_ffx = mem_on && dlss_on && !frame_gen_on && parse_bool("ASA_SKIP_AMD_FFX", true);
         // Shader preload disabled by default when mem fixes active; set `ASA_SHADER_PRELOAD=1` to keep stock preload.
         let disable_shader_preload = mem_on && !parse_bool("ASA_SHADER_PRELOAD", false);
+        let enhanced_barriers = mem_on && parse_bool("ASA_D3D12_ENHANCED_BARRIERS", false);
         Self {
             enabled: mem_on,
             skip_amd_ffx,
             disable_shader_preload,
             force_fsr_fg_boot: frame_gen_on,
+            enhanced_barriers,
         }
     }
 
@@ -450,6 +512,9 @@ mod win_mem_fixes {
                 continue;
             }
             if spec.frame_gen_only && !cfg.force_fsr_fg_boot {
+                continue;
+            }
+            if spec.enhanced_barriers_only && !cfg.enhanced_barriers {
                 continue;
             }
             if unsafe { apply_byte_patch(base, spec) } {
