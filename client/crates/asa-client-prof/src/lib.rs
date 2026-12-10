@@ -18,6 +18,7 @@ pub mod opt_registry;
 mod renderer;
 pub mod runtime;
 pub mod sampler;
+pub mod sdk_client_dump;
 pub mod version_proxy;
 pub mod virtual_ucas;
 pub mod visibility;
@@ -151,6 +152,7 @@ mod win_entry {
         if check_gate_in_process() == GateDecision::Allowed {
             crate::renderer::attach(host);
             crate::runtime::ensure_started();
+            crate::sdk_client_dump::ensure_started_if_requested();
         }
         0
     }
@@ -161,6 +163,7 @@ mod win_entry {
     #[unsafe(no_mangle)]
     pub unsafe extern "C" fn asa_payload_detach() -> i32 {
         ACTIVE.store(false, Ordering::Release);
+        crate::sdk_client_dump::shutdown();
         crate::runtime::stop_and_join();
         crate::renderer::detach();
         let _summary = crate::hooks::detach_hooks_and_restore_cvars();
