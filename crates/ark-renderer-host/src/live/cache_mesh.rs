@@ -1,14 +1,26 @@
 //! Persistent CPU & GPU static mesh, skeletal mesh, far-LOD, and landscape tile caches.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
+
 use ark_simd::aligned::AlignedBuf;
 use ark_simd::frustum::AabbSoa;
+use ark_ue_bridge::live_mesh::landscape::{
+    default_beach_clutter_rules, generate_landscape_clutter, read_landscape_grass_varieties,
+    read_landscape_weightmap_tile, synthesize_elevation_slope_weightmap, ClutterKind,
+    ClutterScatterRule, ClutterWeightMask, LandscapeClutterBatch, LandscapeLayerKind,
+    LandscapeWeightmapTile,
+};
+use ark_ue_bridge::live_mesh::nanite::{
+    decode_static_mesh_nanite_ex, read_static_mesh_nanite_header,
+};
 use ark_ue_bridge::live_mesh::{
     decimate_mesh_far_lod, diagnose_chaos_heightfield, diagnose_texture2d,
     read_chaos_heightfield_mesh_step, read_landscape_tile_mesh, read_object_name,
-    read_static_mesh_materials, skeletal_mesh_skinned_data, static_mesh_lod_pair, MeshSection,
-    MeshTriangles,
+    read_static_mesh_materials, skeletal_mesh_skinned_data, static_mesh_lod_pair,
+    LandscapeMeshData, MeshSection, MeshTriangles,
 };
-use ark_ue_bridge::{InstancedStaticMeshBatchPod, LandscapeTilePod, RawProcessMemory};
+use ark_ue_bridge::{InstancedStaticMeshBatchPod, LandscapeTilePod, MemoryReader, RawProcessMemory};
 use ark_vk_renderer::live::{LiveSkinnedVertex, LiveVertex};
 
 use super::cache_tex::{is_foliage_keyword, is_volume_or_sky_name};
@@ -16,6 +28,358 @@ use super::{
     compose_ism, world_aabb, Affine, LiveState, FAR_LOD_KEY_BIT, LANDSCAPE_KEY_BIT,
     SKELETAL_KEY_BIT,
 };
+
+/// Nanite far-LOD target error used when decoding a secondary distant (`> 95 m`) Nanite cut.
+const NANITE_FAR_LOD_TARGET_ERROR: f32 = 3.0;
+
+/// Minimum triangle count for accepting a coarser Nanite or UE far LOD so distant silhouettes
+/// never collapse into PS2 blobs.
+const MIN_CLEAN_FAR_LOD_TRIS: usize = 64;
+
+/// Minimum triangle count on non-hero/non-foliage/non-rock classic meshes before spatial
+/// vertex-clustering decimation is even considered.
+const DESTRUCTIVE_DECIMATE_MIN_TRIS: usize = 20_000;
+
+/// Runtime mode controlling Nanite cluster decoding (`ASA_NANITE_DECODE` env override).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NaniteDecodeMode {
+    /// Disabled via `ASA_NANITE_DECODE=0` (always use classic `LODResources` fallback).
+    Disabled,
+    /// Default: prefer decoded Nanite clusters whenever they yield richer valid geometry
+    /// (`tri_count > fallback_tri_count`, no fallback LOD exists, or leaf streaming pages decoded).
+    PreferRicher,
+    /// Forced via `ASA_NANITE_DECODE=1` / `force`: always use valid decoded Nanite clusters.
+    Force,
+}
+
+/// Snapshot of Nanite cluster decode & fallback telemetry counters.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct NaniteDecodeStats {
+    pub nanite_meshes_decoded: u64,
+    pub nanite_clusters_decoded: u64,
+    pub nanite_tris_decoded: u64,
+    pub nanite_fallback_count: u64,
+}
+
+/// Lock-free atomic counters backing [`NaniteDecodeStats`].
+#[derive(Default)]
+pub(crate) struct NaniteDecodeCounters {
+    pub nanite_meshes_decoded: AtomicU64,
+    pub nanite_clusters_decoded: AtomicU64,
+    pub nanite_tris_decoded: AtomicU64,
+    pub nanite_fallback_count: AtomicU64,
+}
+
+impl NaniteDecodeCounters {
+    #[inline]
+    pub(crate) fn snapshot(&self) -> NaniteDecodeStats {
+        NaniteDecodeStats {
+            nanite_meshes_decoded: self.nanite_meshes_decoded.load(Ordering::Relaxed),
+            nanite_clusters_decoded: self.nanite_clusters_decoded.load(Ordering::Relaxed),
+            nanite_tris_decoded: self.nanite_tris_decoded.load(Ordering::Relaxed),
+            nanite_fallback_count: self.nanite_fallback_count.load(Ordering::Relaxed),
+        }
+    }
+}
+
+static NANITE_DECODE_COUNTERS: NaniteDecodeCounters = NaniteDecodeCounters {
+    nanite_meshes_decoded: AtomicU64::new(0),
+    nanite_clusters_decoded: AtomicU64::new(0),
+    nanite_tris_decoded: AtomicU64::new(0),
+    nanite_fallback_count: AtomicU64::new(0),
+};
+
+/// Returns process-wide Nanite decode telemetry counters (`nanite_meshes_decoded`,
+/// `nanite_clusters_decoded`, `nanite_tris_decoded`, `nanite_fallback_count`).
+#[allow(dead_code)]
+pub fn nanite_decode_stats() -> NaniteDecodeStats {
+    NANITE_DECODE_COUNTERS.snapshot()
+}
+
+fn nanite_decode_mode() -> NaniteDecodeMode {
+    static MODE: OnceLock<NaniteDecodeMode> = OnceLock::new();
+    *MODE.get_or_init(|| match std::env::var("ASA_NANITE_DECODE").ok().as_deref() {
+        Some(v)
+            if v.eq_ignore_ascii_case("0")
+                || v.eq_ignore_ascii_case("false")
+                || v.eq_ignore_ascii_case("off") =>
+        {
+            NaniteDecodeMode::Disabled
+        }
+        Some(v)
+            if v.eq_ignore_ascii_case("1")
+                || v.eq_ignore_ascii_case("force")
+                || v.eq_ignore_ascii_case("true") =>
+        {
+            NaniteDecodeMode::Force
+        }
+        _ => NaniteDecodeMode::PreferRicher,
+    })
+}
+
+/// Output of resolving a `UStaticMesh`'s near + optional far LOD geometry (Nanite-first with
+/// fail-closed `LODResources` fallback).
+pub(crate) struct ResolvedStaticMeshLods {
+    pub near_mesh: MeshTriangles,
+    pub far_mesh: Option<MeshTriangles>,
+    #[allow(dead_code)]
+    pub used_nanite: bool,
+    #[allow(dead_code)]
+    pub nanite_clusters_decoded: usize,
+    #[allow(dead_code)]
+    pub nanite_tris_decoded: usize,
+}
+
+/// Returns `true` if destructive spatial vertex-clustering decimation (`decimate_mesh_far_lod`)
+/// MUST be skipped so palm crowns, trees, cliffs, boulders, and Nanite meshes never collapse
+/// into PS2 blobs past 90 m.
+#[inline]
+pub(crate) fn should_avoid_destructive_far_lod(
+    mesh_name: &str,
+    used_nanite: bool,
+    near_tris: usize,
+) -> bool {
+    if used_nanite || near_tris < DESTRUCTIVE_DECIMATE_MIN_TRIS {
+        return true;
+    }
+    let lower = mesh_name.to_ascii_lowercase();
+    is_foliage_keyword(&lower)
+        || lower.contains("palm")
+        || lower.contains("tree")
+        || lower.contains("crown")
+        || lower.contains("frond")
+        || lower.contains("trunk")
+        || lower.contains("bark")
+        || lower.contains("cliff")
+        || lower.contains("rock")
+        || lower.contains("boulder")
+        || lower.contains("stone")
+        || lower.contains("crag")
+}
+
+/// Returns `true` if a lowercased mesh name matches small beach/ground clutter props
+/// (pebbles, twigs, driftwood, grass tufts, shells, ferns, small shoreline stones).
+#[inline]
+pub(super) fn is_ground_clutter_name(lower: &str) -> bool {
+    lower.contains("pebble")
+        || lower.contains("gravel")
+        || lower.contains("twig")
+        || lower.contains("stick")
+        || lower.contains("driftwood")
+        || lower.contains("debris")
+        || lower.contains("shell")
+        || lower.contains("clam")
+        || lower.contains("grass")
+        || lower.contains("tuft")
+        || lower.contains("fern")
+        || lower.contains("reed")
+        || lower.contains("weed")
+        || lower.contains("clump")
+        || lower.contains("smallrock")
+        || lower.contains("small_rock")
+        || lower.contains("rock_small")
+        || lower.contains("rock_s_")
+        || lower.contains("stone_small")
+        || lower.contains("groundcover")
+        || lower.contains("ground_cover")
+}
+
+/// Resolves near and optional far `MeshTriangles` for `mesh_ptr`:
+/// 1. When `has_nanite_data()` (`NumRootPages > 0`) and `mode != Disabled`, attempts
+///    `decode_static_mesh_nanite_ex` FIRST (reading `RootData`, resident `StreamablePages`, and
+///    any `GStreamingManager::PendingPages`).
+/// 2. Prefers decoded Nanite geometry whenever it is valid and richer than the fallback LOD
+///    (or `mode == Force`, or no fallback LOD exists, or streaming leaf pages decoded).
+/// 3. Preserves exact `material_slot` `MeshSection` grouping and local bounds, and avoids
+///    destructive vertex-clustered far LODs that turn palm crowns/cliffs into PS2 blobs.
+/// 4. Fails closed to classic `LODResources` for non-Nanite meshes or unreadable pages.
+pub(crate) fn resolve_static_mesh_lods<R: MemoryReader>(
+    mem: &R,
+    exe_base: u64,
+    mesh_ptr: u64,
+    mesh_name: &str,
+    mode: NaniteDecodeMode,
+    counters: &NaniteDecodeCounters,
+) -> Option<ResolvedStaticMeshLods> {
+    let nanite_meta = read_static_mesh_nanite_header(mem, mesh_ptr);
+    let has_nanite = nanite_meta.as_ref().is_some_and(|m| m.has_nanite_data());
+
+    if has_nanite {
+        if mode == NaniteDecodeMode::Disabled {
+            counters
+                .nanite_fallback_count
+                .fetch_add(1, Ordering::Relaxed);
+        } else if let Some(nanite_near) = decode_static_mesh_nanite_ex(mem, exe_base, mesh_ptr, 0.0)
+        {
+            let nanite_tris = nanite_near.indices.len() / 3;
+            let fallback_pair = static_mesh_lod_pair(mem, mesh_ptr);
+            let fallback_tris = fallback_pair
+                .as_ref()
+                .map(|(near, _)| near.indices.len() / 3)
+                .unwrap_or(0);
+
+            let prefer_nanite = nanite_tris > 0
+                && (mode == NaniteDecodeMode::Force
+                    || fallback_pair.is_none()
+                    || nanite_tris > fallback_tris
+                    || nanite_near.streamable_pages_decoded > 0);
+
+            if prefer_nanite {
+                let clusters_decoded = nanite_near.selected_cluster_count;
+                let render_data_ptr = nanite_meta.map(|m| m.render_data_ptr).unwrap_or(0);
+                let near_mesh = nanite_near.into_mesh_triangles(render_data_ptr, 0);
+
+                // Prefer a real coarser Nanite LOD cut for distant (> 95 m) instances; never
+                // run destructive spatial vertex-clustering on Nanite geometry.
+                let nanite_far = decode_static_mesh_nanite_ex(
+                    mem,
+                    exe_base,
+                    mesh_ptr,
+                    NANITE_FAR_LOD_TARGET_ERROR,
+                )
+                .filter(|far| {
+                    let far_tris = far.indices.len() / 3;
+                    far_tris > 0
+                        && far_tris < nanite_tris
+                        && (far_tris >= MIN_CLEAN_FAR_LOD_TRIS || far_tris * 4 >= nanite_tris)
+                })
+                .map(|far| far.into_mesh_triangles(render_data_ptr, 1));
+
+                let far_mesh = nanite_far.or_else(|| {
+                    fallback_pair.and_then(|(_, ue_far)| {
+                        ue_far.filter(|f| {
+                            let ft = f.indices.len() / 3;
+                            ft >= MIN_CLEAN_FAR_LOD_TRIS && ft < nanite_tris && ft * 5 >= nanite_tris
+                        })
+                    })
+                });
+
+                counters
+                    .nanite_meshes_decoded
+                    .fetch_add(1, Ordering::Relaxed);
+                counters
+                    .nanite_clusters_decoded
+                    .fetch_add(clusters_decoded as u64, Ordering::Relaxed);
+                counters
+                    .nanite_tris_decoded
+                    .fetch_add(nanite_tris as u64, Ordering::Relaxed);
+
+                return Some(ResolvedStaticMeshLods {
+                    near_mesh,
+                    far_mesh,
+                    used_nanite: true,
+                    nanite_clusters_decoded: clusters_decoded,
+                    nanite_tris_decoded: nanite_tris,
+                });
+            }
+
+            // Fallback LOD had strictly more triangles than root-only Nanite decode -> keep richer fallback.
+            counters
+                .nanite_fallback_count
+                .fetch_add(1, Ordering::Relaxed);
+            if let Some((near_mesh, ue_far_mesh)) = fallback_pair {
+                let near_tris = near_mesh.indices.len() / 3;
+                let far_mesh = ue_far_mesh.or_else(|| {
+                    if should_avoid_destructive_far_lod(mesh_name, false, near_tris) {
+                        None
+                    } else {
+                        decimate_mesh_far_lod(&near_mesh)
+                    }
+                });
+                return Some(ResolvedStaticMeshLods {
+                    near_mesh,
+                    far_mesh,
+                    used_nanite: false,
+                    nanite_clusters_decoded: 0,
+                    nanite_tris_decoded: 0,
+                });
+            }
+        } else {
+            counters
+                .nanite_fallback_count
+                .fetch_add(1, Ordering::Relaxed);
+        }
+    }
+
+    let (near_mesh, ue_far_mesh) = static_mesh_lod_pair(mem, mesh_ptr)?;
+    let near_tris = near_mesh.indices.len() / 3;
+    // Use real UE far LOD whenever present; skip destructive 13x13x13 vertex clustering on palm
+    // crowns, foliage, rocks, and cliffs so distant silhouettes never become PS2 blobs!
+    let far_mesh = ue_far_mesh.or_else(|| {
+        if should_avoid_destructive_far_lod(mesh_name, false, near_tris) {
+            None
+        } else {
+            decimate_mesh_far_lod(&near_mesh)
+        }
+    });
+    Some(ResolvedStaticMeshLods {
+        near_mesh,
+        far_mesh,
+        used_nanite: false,
+        nanite_clusters_decoded: 0,
+        nanite_tris_decoded: 0,
+    })
+}
+
+/// Cached multi-layer landscape weightmap splat maps + deterministic heightfield-seated beach
+/// clutter batch for one landscape tile (ready for `live/mod.rs` upload & bucket emission).
+#[allow(dead_code)]
+pub(super) struct LandscapeWeightmapAndClutter {
+    pub(super) weightmap: LandscapeWeightmapTile,
+    pub(super) clutter: Option<LandscapeClutterBatch>,
+}
+
+/// Maps a `ClutterKind` to its primary semantic `LandscapeLayerKind` mask when a live UE5
+/// `FGrassVariety` does not explicitly specify a layer name.
+#[inline]
+fn default_weight_mask_for_clutter(kind: ClutterKind) -> ClutterWeightMask {
+    match kind {
+        ClutterKind::BeachPebble | ClutterKind::Driftwood | ClutterKind::Shell => {
+            ClutterWeightMask::Kind(LandscapeLayerKind::DrySand)
+        }
+        ClutterKind::ShorelineRock => ClutterWeightMask::Kind(LandscapeLayerKind::WetSand),
+        ClutterKind::Twig => ClutterWeightMask::Kind(LandscapeLayerKind::Dirt),
+        ClutterKind::GrassTuft | ClutterKind::Fern | ClutterKind::Custom => {
+            ClutterWeightMask::Kind(LandscapeLayerKind::Grass)
+        }
+    }
+}
+
+/// Pure, self-contained helper extracting real UE 5.8.3 landscape weightmaps (with elevation/slope
+/// fallback) and deterministic beach/ground clutter scatter instances for one landscape tile.
+pub(super) fn extract_landscape_weightmap_and_clutter<R: MemoryReader>(
+    mem: &R,
+    exe_base: u64,
+    tile: &LandscapeTilePod,
+    lmesh: &LandscapeMeshData,
+    water_level_z: f64,
+) -> Option<LandscapeWeightmapAndClutter> {
+    let weightmap = read_landscape_weightmap_tile(mem, exe_base, tile)
+        .or_else(|| synthesize_elevation_slope_weightmap(tile, lmesh, water_level_z))?;
+
+    let live_varieties = read_landscape_grass_varieties(mem, exe_base, tile);
+    let rules: Vec<ClutterScatterRule> = if !live_varieties.is_empty() {
+        live_varieties
+            .iter()
+            .filter(|v| v.grass_density > 0.0)
+            .map(|v| {
+                let mask = if v.layer_id >= 0 && (v.layer_id as usize) < weightmap.layers.len() {
+                    ClutterWeightMask::LayerIndex(v.layer_id as usize)
+                } else {
+                    default_weight_mask_for_clutter(v.clutter_kind)
+                };
+                ClutterScatterRule::from_grass_variety(v, mask)
+            })
+            .collect()
+    } else {
+        default_beach_clutter_rules()
+    };
+
+    let seed = tile.component_ptr ^ 0xA5A5_5A5A_1234_5678;
+    let clutter =
+        generate_landscape_clutter(tile, lmesh, &weightmap, &rules, water_level_z, seed);
+    Some(LandscapeWeightmapAndClutter { weightmap, clutter })
+}
 
 pub(super) struct CachedMeshMeta {
     pub(super) center: [f32; 3],
@@ -48,6 +412,8 @@ pub(super) struct CachedLandscapeTile {
     pub(super) has_far_mesh: bool,
     pub(super) local_center: [f32; 3],
     pub(super) local_extent: [f32; 3],
+    #[allow(dead_code)]
+    pub(super) weightmap_and_clutter: Option<LandscapeWeightmapAndClutter>,
 }
 
 pub(super) struct CachedIsmBatch {
@@ -79,13 +445,20 @@ impl LiveState {
         if self.static_meshes.contains_key(&mesh_ptr) {
             return;
         }
-        let Some((near_mesh, ue_far_mesh)) = static_mesh_lod_pair(mem, mesh_ptr) else {
+        let mesh_name = read_object_name(mem, exe_base, mesh_ptr).unwrap_or_default();
+        let Some(resolved) = resolve_static_mesh_lods(
+            mem,
+            exe_base,
+            mesh_ptr,
+            &mesh_name,
+            nanite_decode_mode(),
+            &NANITE_DECODE_COUNTERS,
+        ) else {
             self.static_meshes.insert(mesh_ptr, None);
             return;
         };
-        let mesh_name = read_object_name(mem, exe_base, mesh_ptr).unwrap_or_default();
-        // Use real UE far LOD or section-safe UV-preserving decimated LOD for distant (>115 m) geometry!
-        let far_mesh = ue_far_mesh.or_else(|| decimate_mesh_far_lod(&near_mesh));
+        let near_mesh = resolved.near_mesh;
+        let far_mesh = resolved.far_mesh;
         let material_ptrs = read_static_mesh_materials(mem, mesh_ptr);
         for &mat_ptr in &material_ptrs {
             if mat_ptr != 0 {
@@ -239,6 +612,13 @@ impl LiveState {
         }
         let center = std::array::from_fn(|k| 0.5 * (lmesh.min_local[k] + lmesh.max_local[k]));
         let extent = std::array::from_fn(|k| 0.5 * (lmesh.max_local[k] - lmesh.min_local[k]));
+        let water_z = if self.has_water_level {
+            self.water_level_z
+        } else {
+            self.static_index.water_plane_z.unwrap_or(0.0)
+        };
+        let weightmap_and_clutter =
+            extract_landscape_weightmap_and_clutter(mem, exe_base, tile, &lmesh, water_z);
         self.landscape_tiles.insert(
             tile.component_ptr,
             Some(CachedLandscapeTile {
@@ -247,8 +627,26 @@ impl LiveState {
                 has_far_mesh,
                 local_center: center,
                 local_extent: extent,
+                weightmap_and_clutter,
             }),
         );
+    }
+
+    /// Ensures a landscape tile's multi-layer weightmap splats and deterministic beach/ground
+    /// clutter scatter batch are extracted and cached (ready for `live/mod.rs` to bind after Track 6).
+    #[allow(dead_code)]
+    pub(super) fn ensure_landscape_weightmap_and_clutter(
+        &mut self,
+        mem: &RawProcessMemory,
+        exe_base: u64,
+        tile: &LandscapeTilePod,
+    ) -> Option<&LandscapeWeightmapAndClutter> {
+        self.ensure_landscape_tile(mem, exe_base, tile);
+        self.landscape_tiles
+            .get(&tile.component_ptr)?
+            .as_ref()?
+            .weightmap_and_clutter
+            .as_ref()
     }
 }
 
@@ -444,5 +842,407 @@ pub(super) fn build_cached_ism_batch(
         chunk_aabbs,
         chunk_max_rad_sq,
         override_mat0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_ue_bridge::live_mesh::nanite::{offsets as noff, zigzag_encode, UvRange};
+    use ark_ue_bridge::{SliceMemory, TransformPod};
+
+    struct TestBitWriter {
+        bytes: Vec<u8>,
+        bit_pos: usize,
+    }
+
+    impl TestBitWriter {
+        fn new() -> Self {
+            Self {
+                bytes: Vec::new(),
+                bit_pos: 0,
+            }
+        }
+
+        fn write_bits(&mut self, val: u32, count: u32) {
+            for b in 0..count {
+                let byte_idx = self.bit_pos >> 3;
+                let bit_idx = self.bit_pos & 7;
+                if byte_idx >= self.bytes.len() {
+                    self.bytes.push(0);
+                }
+                if ((val >> b) & 1) != 0 {
+                    self.bytes[byte_idx] |= 1u8 << bit_idx;
+                }
+                self.bit_pos += 1;
+            }
+        }
+
+        fn write_zigzag(&mut self, val: i32, count: u32) {
+            self.write_bits(zigzag_encode(val), count);
+        }
+
+        fn finish_aligned4(mut self) -> Vec<u8> {
+            while self.bytes.len() % 4 != 0 {
+                self.bytes.push(0);
+            }
+            self.bytes
+        }
+    }
+
+    fn f32_to_f16(v: f32) -> u16 {
+        let bits = v.to_bits();
+        let sign = ((bits >> 16) & 0x8000) as u16;
+        let exp = ((bits >> 23) & 0xFF) as i32;
+        let mant = bits & 0x007F_FFFF;
+        if exp == 0 {
+            return sign;
+        }
+        let new_exp = exp - 127 + 15;
+        if new_exp <= 0 {
+            return sign;
+        }
+        if new_exp >= 31 {
+            return sign | 0x7C00;
+        }
+        sign | ((new_exp as u16) << 10) | ((mant >> 13) as u16)
+    }
+
+    /// Builds a minimal valid UE 5.8.3 Nanite page (with `FFixupChunk` header) for cache_mesh tests.
+    fn build_test_nanite_page(
+        clusters: &[(Vec<[u32; 3]>, Vec<[u32; 3]>, u32, f32, u32)],
+    ) -> Vec<u8> {
+        let n = clusters.len();
+        let cluster_hdrs_off = noff::FPAGE_DISK_HEADER_SIZE;
+        let raw_f4_off = cluster_hdrs_off + n * noff::FCLUSTER_DISK_HEADER_SIZE;
+        let decode_info_off = raw_f4_off + n * noff::FPACKED_CLUSTER_SIZE;
+        let decode_info_len = n * noff::FUV_RANGE_SIZE;
+        let strip_off = decode_info_off + decode_info_len;
+        let streams_start = strip_off + n * 16;
+
+        let mut disk = vec![0u8; streams_start];
+        let uv_r = UvRange {
+            min: [0, 0],
+            gap_start: [999, 999],
+            gap_length: [0, 0],
+            precision: 8,
+            num_bits: [8, 8],
+        };
+        for c in 0..n {
+            let off = decode_info_off + c * noff::FUV_RANGE_SIZE;
+            disk[off + 8..off + 12].copy_from_slice(&uv_r.gap_start[0].to_le_bytes());
+            disk[off + 12..off + 16].copy_from_slice(&uv_r.gap_start[1].to_le_bytes());
+            disk[off + 24..off + 28].copy_from_slice(&uv_r.precision.to_le_bytes());
+            let pb = u32::from(uv_r.num_bits[0]) | (u32::from(uv_r.num_bits[1]) << 8);
+            disk[off + 28..off + 32].copy_from_slice(&pb.to_le_bytes());
+        }
+
+        for (c, (qpos, tris, mat_enc, lod_err, flags)) in clusters.iter().enumerate() {
+            let pos_off = disk.len() as u32;
+            let mut pw = TestBitWriter::new();
+            for q in qpos {
+                pw.write_bits(q[0], 8);
+                pw.write_bits(q[1], 8);
+                pw.write_bits(q[2], 8);
+            }
+            disk.extend_from_slice(&pw.finish_aligned4());
+
+            let idx_off = disk.len() as u32;
+            let mut iw = TestBitWriter::new();
+            for t in tris {
+                iw.write_bits(t[0], 5);
+                iw.write_zigzag(t[1] as i32 - t[0] as i32, 5);
+                iw.write_zigzag(t[2] as i32 - t[0] as i32, 5);
+            }
+            disk.extend_from_slice(&iw.finish_aligned4());
+
+            let attr_off = disk.len() as u32;
+            let mut aw = TestBitWriter::new();
+            for _ in 0..qpos.len() {
+                aw.write_bits(128, 8);
+                aw.write_bits(128, 8);
+            }
+            disk.extend_from_slice(&aw.finish_aligned4());
+
+            let ch = cluster_hdrs_off + c * noff::FCLUSTER_DISK_HEADER_SIZE;
+            disk[ch..ch + 4].copy_from_slice(&idx_off.to_le_bytes());
+            disk[ch + 0x18..ch + 0x1C].copy_from_slice(&pos_off.to_le_bytes());
+            disk[ch + 0x1C..ch + 0x20].copy_from_slice(&attr_off.to_le_bytes());
+
+            let pos_prec_field = (2 - noff::NANITE_MIN_POSITION_PRECISION + 1) as u32;
+            let w7 = (4 & 0x7)
+                | ((pos_prec_field & 0x3F) << 3)
+                | (8 << 9)
+                | (8 << 14)
+                | (8 << 19);
+            let w12 = u32::from(f32_to_f16(*lod_err)) | (u32::from(f32_to_f16(1.0)) << 16);
+            let w13 = (*flags & 0xFFFF) | (1 << 18);
+            let words: [u32; 16] = [
+                qpos.len() as u32,
+                tris.len() as u32,
+                0,
+                (c as u32) << 16,
+                0,
+                0,
+                0,
+                w7,
+                0,
+                0,
+                0,
+                100.0f32.to_bits(),
+                w12,
+                w13,
+                0,
+                *mat_enc,
+            ];
+            for stripe in 0..4 {
+                let base = raw_f4_off + (stripe * n + c) * 16;
+                for lane in 0..4 {
+                    disk[base + lane * 4..base + lane * 4 + 4]
+                        .copy_from_slice(&words[stripe * 4 + lane].to_le_bytes());
+                }
+            }
+        }
+
+        disk[0..4].copy_from_slice(&(n as u32).to_le_bytes());
+        disk[4..8].copy_from_slice(&((n * 4) as u32).to_le_bytes());
+        disk[8..12].copy_from_slice(&1u32.to_le_bytes());
+        disk[16..20].copy_from_slice(&(decode_info_off as u32).to_le_bytes());
+        disk[20..24].copy_from_slice(&(strip_off as u32).to_le_bytes());
+        disk[24..28].copy_from_slice(&(streams_start as u32).to_le_bytes());
+
+        let mut out = vec![0u8; 24];
+        out[0..2].copy_from_slice(&noff::NANITE_FIXUP_MAGIC.to_le_bytes());
+        out[6..8].copy_from_slice(&(n as u16).to_le_bytes());
+        out.extend_from_slice(&disk);
+        out
+    }
+
+    /// Writes a minimal 1-triangle classic fallback `FStaticMeshLODResources` into `buf` at `lod_addr`.
+    fn write_fallback_lod(
+        buf: &mut [u8],
+        base: u64,
+        render_data: u64,
+        lod_slot_arr: u64,
+        lod: u64,
+        pos_storage: u64,
+        pos_data: u64,
+        idx_data: u64,
+    ) {
+        let mut write = |addr: u64, data: &[u8]| {
+            let off = (addr - base) as usize;
+            buf[off..off + data.len()].copy_from_slice(data);
+        };
+        // FStaticMeshRenderData::LODResources TArray at +0x00 (1 LOD)
+        write(render_data, &lod_slot_arr.to_le_bytes());
+        write(render_data + 8, &1i32.to_le_bytes());
+        write(render_data + 12, &1i32.to_le_bytes());
+        write(lod_slot_arr, &lod.to_le_bytes());
+
+        // 3 vertices (1 fallback triangle)
+        let verts: [[f32; 3]; 3] = [[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 10.0, 0.0]];
+        for (i, v) in verts.iter().enumerate() {
+            for k in 0..3 {
+                write(pos_data + (i * 12 + k * 4) as u64, &v[k].to_le_bytes());
+            }
+        }
+        let idxs: [u16; 3] = [0, 1, 2];
+        for (i, &ix) in idxs.iter().enumerate() {
+            write(idx_data + (i * 2) as u64, &ix.to_le_bytes());
+        }
+
+        // TStaticMeshVertexData storage (+0x10 = data ptr, +0x18 = count)
+        write(pos_storage + 0x10, &pos_data.to_le_bytes());
+        write(pos_storage + 0x18, &3i32.to_le_bytes());
+
+        // FStaticMeshLODResources fields
+        write(lod + 0x178, &pos_storage.to_le_bytes());
+        write(lod + 0x180, &pos_data.to_le_bytes());
+        write(lod + 0x188, &12i32.to_le_bytes());
+        write(lod + 0x18C, &3i32.to_le_bytes());
+        write(lod + 0x1F8, &idx_data.to_le_bytes());
+        write(lod + 0x200, &6i32.to_le_bytes());
+        write(lod + 0x214, &[0u8]); // 16-bit indices
+    }
+
+    #[test]
+    fn nanite_over_fallback_selection_preserves_material_slots_and_respects_opt_out() {
+        const BASE: u64 = 0x50_0000;
+        const MESH: u64 = BASE;
+        const RENDER_DATA: u64 = BASE + 0x200;
+        const LOD_ARR: u64 = BASE + 0x280;
+        const LOD0: u64 = BASE + 0x300;
+        const POS_STOR: u64 = BASE + 0x600;
+        const POS_DATA: u64 = BASE + 0x640;
+        const IDX_DATA: u64 = BASE + 0x6A0;
+        const NANITE_RES: u64 = BASE + 0x800;
+        const PAGE_STATES: u64 = BASE + 0xA00;
+        const ROOT_DATA: u64 = BASE + 0xC00;
+
+        let mut buf = vec![0u8; 0x4000];
+        write_fallback_lod(
+            &mut buf,
+            BASE,
+            RENDER_DATA,
+            LOD_ARR,
+            LOD0,
+            POS_STOR,
+            POS_DATA,
+            IDX_DATA,
+        );
+        let mut write = |addr: u64, data: &[u8]| {
+            let off = (addr - BASE) as usize;
+            buf[off..off + data.len()].copy_from_slice(data);
+        };
+
+        write(MESH + noff::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write(
+            RENDER_DATA + noff::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
+
+        // Multi-material Nanite palm tree (4 fine leaf tris across slot 0 bark + slot 1 fronds,
+        // plus 2 coarse tris at lod_error=2.5 for far LOD).
+        let mat_bark_and_fronds = (1u32 << 6) | (2u32 << 18) | (2u32 << 25);
+        let page = build_test_nanite_page(&[
+            (
+                vec![
+                    [0, 0, 0],
+                    [20, 0, 0],
+                    [40, 0, 0],
+                    [0, 20, 20],
+                    [20, 20, 40],
+                    [0, 40, 60],
+                ],
+                vec![[0, 1, 3], [1, 4, 3], [1, 2, 4], [3, 4, 5]],
+                mat_bark_and_fronds,
+                0.0,
+                noff::NANITE_CLUSTER_FLAG_FULL_LEAF,
+            ),
+            (
+                vec![[0, 0, 0], [40, 0, 0], [20, 20, 40], [0, 40, 60]],
+                vec![[0, 1, 2], [0, 2, 3]],
+                0,
+                2.5,
+                0,
+            ),
+        ]);
+        let page_len = page.len() as u32;
+        write(ROOT_DATA, &page);
+        write(NANITE_RES + noff::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_ROOT_DATA + 8, &page_len.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_ROOT_DATA + 12, &page_len.to_le_bytes());
+        write(
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 8, &1u32.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 12, &1u32.to_le_bytes());
+        write(PAGE_STATES, &0u32.to_le_bytes());
+        write(PAGE_STATES + 4, &page_len.to_le_bytes());
+        write(PAGE_STATES + 8, &(page_len - 24).to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_NORMAL_PRECISION, &0i32.to_le_bytes());
+
+        let mem = SliceMemory::new(BASE, &buf);
+        let counters = NaniteDecodeCounters::default();
+
+        // 1. Default mode prefers richer 4-tri Nanite mesh over 1-tri fallback LOD and preserves both material slots!
+        let res = resolve_static_mesh_lods(
+            &mem,
+            0,
+            MESH,
+            "SM_PalmTree_01",
+            NaniteDecodeMode::PreferRicher,
+            &counters,
+        )
+        .unwrap();
+        assert!(res.used_nanite);
+        assert_eq!(res.near_mesh.indices.len() / 3, 4);
+        assert_eq!(res.near_mesh.sections.len(), 2);
+        assert_eq!(res.near_mesh.sections[0].material_index, 0);
+        assert_eq!(res.near_mesh.sections[0].num_triangles, 2);
+        assert_eq!(res.near_mesh.sections[1].material_index, 1);
+        assert_eq!(res.near_mesh.sections[1].num_triangles, 2);
+        // Coarser 2-tri Nanite LOD (2/4 = 50% >= 25%) accepted cleanly as far_mesh!
+        assert_eq!(res.far_mesh.as_ref().unwrap().indices.len() / 3, 2);
+        let snap = counters.snapshot();
+        assert_eq!(snap.nanite_meshes_decoded, 1);
+        assert_eq!(snap.nanite_clusters_decoded, 1);
+        assert_eq!(snap.nanite_tris_decoded, 4);
+        assert_eq!(snap.nanite_fallback_count, 0);
+
+        // 2. ASA_NANITE_DECODE=0 opt-out falls back cleanly to 1-tri LODResources and increments fallback counter.
+        let opt_out = resolve_static_mesh_lods(
+            &mem,
+            0,
+            MESH,
+            "SM_PalmTree_01",
+            NaniteDecodeMode::Disabled,
+            &counters,
+        )
+        .unwrap();
+        assert!(!opt_out.used_nanite);
+        assert_eq!(opt_out.near_mesh.indices.len() / 3, 1);
+        assert_eq!(counters.snapshot().nanite_fallback_count, 1);
+    }
+
+    #[test]
+    fn avoids_destructive_far_lod_on_palms_cliffs_and_nanite_meshes() {
+        assert!(should_avoid_destructive_far_lod("SM_PalmTree_Tall", false, 35_000));
+        assert!(should_avoid_destructive_far_lod("SM_Beach_Cliff_A", false, 40_000));
+        assert!(should_avoid_destructive_far_lod("SM_Boulder_Large", false, 25_000));
+        assert!(should_avoid_destructive_far_lod("SM_GenericProp", true, 50_000));
+        assert!(should_avoid_destructive_far_lod("SM_GenericProp", false, 8_000));
+        assert!(!should_avoid_destructive_far_lod("SM_MetalWall_Giant", false, 30_000));
+    }
+
+    #[test]
+    fn extract_landscape_weightmap_and_clutter_generates_beach_pebbles_fallback() {
+        let mut positions = Vec::with_capacity(25);
+        let mut normals = Vec::with_capacity(25);
+        let mut uvs = Vec::with_capacity(25);
+        for y in 0..5 {
+            for x in 0..5 {
+                positions.push([x as f32 * 500.0, y as f32 * 500.0, 200.0]);
+                normals.push([0.0, 0.0, 1.0]);
+                uvs.push([x as f32 / 4.0, y as f32 / 4.0]);
+            }
+        }
+        let lmesh = LandscapeMeshData {
+            positions,
+            normals,
+            uvs,
+            indices: vec![0, 1, 5, 1, 6, 5],
+            min_local: [0.0, 0.0, 200.0],
+            max_local: [2000.0, 2000.0, 200.0],
+        };
+        let tile = LandscapeTilePod {
+            component_ptr: 0x10_0000,
+            heightmap_texture_ptr: 0,
+            transform: TransformPod {
+                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                translation_xyz: [0.0, 0.0, 0.0],
+                scale_xyz: [1.0, 1.0, 1.0],
+            },
+            weightmap_scale_bias: [1.0, 1.0, 0.0, 0.0],
+            heightmap_scale_bias: [1.0, 1.0, 0.0, 0.0],
+            section_base_x: 0,
+            section_base_y: 0,
+            component_size_quads: 4,
+            subsection_size_quads: 4,
+            num_subsections: 1,
+            _pad0: 1,
+        };
+        let empty_mem = SliceMemory::new(0x1000, &[0u8; 64]);
+        let res = extract_landscape_weightmap_and_clutter(&empty_mem, 0, &tile, &lmesh, 0.0)
+            .expect("fallback elevation/slope weightmap + clutter");
+        assert!(res.weightmap.used_fallback_weights);
+        let clutter = res.clutter.expect("clutter batch generated on dry sand beach");
+        assert!(
+            !clutter.instances.is_empty(),
+            "flat 200 cm dry-sand beach tile must generate deterministic beach clutter"
+        );
     }
 }

@@ -7,6 +7,7 @@ use ark_simd::frustum::{
     frustum_cull_aabb_filtered_soa, mask_word_count, AabbSoa, CullFilterParams, FrustumPlanes6,
 };
 use ark_ue_bridge::host_abi::CameraSnapshot;
+use ark_ue_bridge::live_mesh::landscape::recommended_clutter_proj_ratio_sq;
 use ark_ue_bridge::live_mesh::read_override_materials;
 use ark_ue_bridge::RawProcessMemory;
 use ark_vk_renderer::live::LiveInstance;
@@ -17,6 +18,12 @@ use super::{
     SHADOW_BEHIND_NEAR_DIST_SQ, SHADOW_CASCADE_DIST_SQ, SHADOW_CASTER_MIN_RAD_SQ,
     STATIC_MIN_PROJ_RATIO_SQ,
 };
+
+/// Near-field protection radius (`45 m`) inside which small static ground props (beach pebbles,
+/// twigs, driftwood, shoreline stones) are NEVER dropped by projected-radius culling.
+const STATIC_NEAR_CLUTTER_PROTECT_DIST_CM: f32 = 4_500.0;
+const STATIC_NEAR_CLUTTER_PROTECT_DIST_SQ: f32 =
+    STATIC_NEAR_CLUTTER_PROTECT_DIST_CM * STATIC_NEAR_CLUTTER_PROTECT_DIST_CM;
 
 /// Fingerprint of a static mesh slot in `self.statics` for `<0.02 ms` steady-state dirty detection.
 #[derive(Clone, Copy, PartialEq)]
@@ -367,11 +374,14 @@ pub(super) fn cull_static_scene(
         let local_cam = shift_frustum(frustum, [sx, sy, sz]);
         let local_sun = shift_frustum(sun_frustum, [sx, sy, sz]);
 
+        let far_static_proj_ratio_sq =
+            recommended_clutter_proj_ratio_sq(10.0, STATIC_NEAR_CLUTTER_PROTECT_DIST_CM)
+                .min(STATIC_MIN_PROJ_RATIO_SQ);
         let cam_filter = CullFilterParams {
             cam_offset: [sx, sy, sz],
             max_dist_sq: f32::INFINITY,
-            proj_min_dist_sq: 250_000.0,
-            min_proj_ratio_sq: STATIC_MIN_PROJ_RATIO_SQ,
+            proj_min_dist_sq: STATIC_NEAR_CLUTTER_PROTECT_DIST_SQ,
+            min_proj_ratio_sq: far_static_proj_ratio_sq,
             min_top_z: cull_underwater_rel_z
                 .map(|uz| uz - sz)
                 .unwrap_or(f32::NEG_INFINITY),
@@ -508,4 +518,111 @@ pub(super) fn cull_static_scene(
         behind_shadow_drawn,
         t_static.elapsed().as_secs_f64() * 1e6,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::live::{frustum_from_col_major, DrawBucketKey, SHADOW_HALF_EXTENT_CM};
+    use ark_vk_renderer::live::build_sun_ortho_zup;
+    use ark_vk_renderer::math::Mat4;
+
+    #[test]
+    fn static_beach_pebbles_and_twigs_retained_within_45m_and_culled_far() {
+        // 6 cm static beach pebbles at 12 m, 30 m, 44 m (MUST stay visible) and 200 m (MUST cull).
+        let distances_cm = [1_200.0f32, 3_000.0, 4_400.0, 20_000.0];
+        let n = distances_cm.len();
+        let mut aabbs = AabbSoa::zeroed(n);
+        let mut rad_sq = AlignedBuf::zeroed(n);
+        let mut pool = FlatBucketPool::default();
+        let bidx = pool.intern(DrawBucketKey {
+            alpha_masked: false,
+            cast_shadow: true,
+            near_shadow: true,
+            shadow_only: false,
+            mesh_key: 0x1000,
+            section_first_index: 0,
+            section_index_count: 12,
+            texture_key: 0,
+            two_sided: false,
+        });
+        let bref = PrecomputedBucketRef {
+            bucket_idx: bidx,
+            tint: [1.0; 4],
+            mat_params: [0.0; 4],
+        };
+        let mut entries = Vec::with_capacity(n);
+        for (i, &x) in distances_cm.iter().enumerate() {
+            aabbs.cx[i] = x;
+            aabbs.cy[i] = 0.0;
+            aabbs.cz[i] = 0.0;
+            aabbs.ex[i] = 4.0;
+            aabbs.ey[i] = 4.0;
+            aabbs.ez[i] = 4.0;
+            rad_sq[i] = 6.0 * 6.0;
+            entries.push(StaticIndexEntry {
+                source_idx: i,
+                local_center: [0.0; 3],
+                local_extent: [4.0; 3],
+                rel_rows: [
+                    [1.0, 0.0, 0.0, x],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                ],
+                is_underwater_prop: false,
+                is_hlod: false,
+                is_giant_dome: false,
+                close_shadow_buckets: vec![bref],
+                near_shadow_buckets: vec![bref],
+                near_noshadow_buckets: vec![bref],
+                far_shadow_buckets: Vec::new(),
+                far_noshadow_buckets: Vec::new(),
+                shadow_only_near_buckets: Vec::new(),
+                shadow_only_far_buckets: Vec::new(),
+            });
+        }
+
+        let static_index = StaticSceneIndex {
+            source_keys: Vec::new(),
+            table_origin: [0.0; 3],
+            aabbs,
+            rad_sq,
+            entries,
+            water_plane_z: None,
+            visible_input_count: n as u32,
+        };
+        let vp: Mat4 = [
+            [0.0, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.777, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let cam_frustum = frustum_from_col_major(&vp);
+        let sun_vp = build_sun_ortho_zup([0.4, -0.3, 0.85], SHADOW_HALF_EXTENT_CM, 22_000.0);
+        let sun_frustum = frustum_from_col_major(&sun_vp);
+        let cam = CameraSnapshot {
+            origin: [0.0; 3],
+            projection: [0.0; 16],
+            view: [0.0; 16],
+        };
+        let mut cmask = Vec::new();
+        let mut smask = Vec::new();
+        let (drawn, _, _) = cull_static_scene(
+            &static_index,
+            cam,
+            &cam_frustum,
+            &sun_frustum,
+            None,
+            &mut cmask,
+            &mut smask,
+            &mut pool,
+        );
+        // 12 m, 30 m, 44 m pebbles MUST all survive; 200 m pebble MUST be culled by far ratio!
+        assert_eq!(drawn, 3);
+        let xs: Vec<f32> = pool.vecs[bidx as usize]
+            .iter()
+            .map(|inst| inst.rows[0][3])
+            .collect();
+        assert_eq!(xs, vec![1_200.0, 3_000.0, 4_400.0]);
+    }
 }
