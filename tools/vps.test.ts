@@ -21,22 +21,32 @@ import { pingPcWarmClient, waitPcWarmReady } from "./lib/bench-ipc.ts";
 import { parseVpsEnvJson, resolvePdbscanPath, stageTestmapName, STAGING_ARKFIX_SO } from "./lib/env.ts";
 import { BUN_DELTA_UNPACK, packDeltaFiles } from "./lib/ssh.ts";
 import {
+  BENCH_TESTMAP_MARKER,
+  buildBenchTestmapRemoteScript,
+  buildBenchTestmapWatchRunArgs,
   buildWineTestRunnerSnippet,
   cargoEnv,
+  DEFAULT_DWELL_SECS,
   defaultTestTargets,
   devWorkspace,
   dllMembers,
   ensureWebNodeModules,
+  formatBenchTestmapSummary,
   formatTestSummary,
   formatTimings,
   hasTscBin,
   isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
+  parseBenchTestmapArgs,
+  parseBenchTestmapOutput,
+  parsePerfStatCsv,
   parsePreflightSnapshot,
   parsePrepareJson,
+  parseProcStat,
   parsePromotePlan,
   parseReleaseStatusJson,
+  parseSmapsRollup,
   payloadGitSha,
   planShip,
   remoteArtifactPath,
@@ -1127,5 +1137,255 @@ describe("atomic release challenge-sign, preflight parser, and ship dry-run", ()
     );
     expect(rRb.status).toBe(0);
     expect(rRb.stdout).toContain("release rollback --to 6608b05");
+  });
+});
+
+describe("bench-testmap CLI, watch-run command generation, and metric parsing", () => {
+  test("parseBenchTestmapArgs validates flags, defaults dwell=15 and cpu+ram, and derives stage alias", () => {
+    const def = parseBenchTestmapArgs(["--map", "TheIsland"]);
+    expect(def).toEqual({
+      map: "TheIsland",
+      testmap: "stage-theisland",
+      cpu: true,
+      ram: true,
+      perf: false,
+      dwell: DEFAULT_DWELL_SECS,
+      json: false,
+      dryRun: false,
+    });
+
+    const explicit = parseBenchTestmapArgs([
+      "--map=Gen2",
+      "--testmap=wave9-ram",
+      "--ram",
+      "--perf",
+      "--dwell=30",
+      "--json",
+      "--dry-run",
+    ]);
+    expect(explicit).toEqual({
+      map: "Gen2",
+      testmap: "wave9-ram",
+      cpu: false,
+      ram: true,
+      perf: true,
+      dwell: 30,
+      json: true,
+      dryRun: true,
+    });
+
+    const onlyTestmap = parseBenchTestmapArgs(["--testmap", "stage-aberrationp", "--cpu", "--dwell", "5"]);
+    expect(onlyTestmap.testmap).toBe("stage-aberrationp");
+    expect(onlyTestmap.cpu).toBe(true);
+    expect(onlyTestmap.ram).toBe(false);
+    expect(onlyTestmap.perf).toBe(false);
+    expect(onlyTestmap.dwell).toBe(5);
+
+    expect(() => parseBenchTestmapArgs([])).toThrow(/requires --map/);
+    expect(() => parseBenchTestmapArgs(["--map", "TheIsland", "--dwell", "0"])).toThrow(/--dwell/);
+    expect(() => parseBenchTestmapArgs(["--map", "TheIsland", "--dwell", "999"])).toThrow(/--dwell/);
+    expect(() => parseBenchTestmapArgs(["--map", "TheIsland", "--testmap", "bad;rm"])).toThrow(/Invalid testmap/);
+    expect(() => parseBenchTestmapArgs(["--map", "TheIsland", "--bogus"])).toThrow(/Unknown bench-testmap option/);
+  });
+
+  test("buildBenchTestmapWatchRunArgs wraps remote Bun collector in watch-run ssh with zero shell sleeps", () => {
+    const opts = parseBenchTestmapArgs(["--map", "TheIsland", "--testmap", "stage-theisland", "--cpu", "--ram", "--perf", "--dwell", "20"]);
+    const argv = buildBenchTestmapWatchRunArgs(opts, "ark", "/srv/ark/bin/ark");
+    expect(argv[0]).toBe("ssh");
+    expect(argv).toContain("--stall");
+    expect(argv[argv.indexOf("--stall") + 1]).toBe("50s");
+    expect(argv).toContain("--timeout");
+    expect(argv[argv.indexOf("--timeout") + 1]).toBe("110s");
+    expect(argv).toContain("--kill-after");
+    expect(argv).toContain("BatchMode=yes");
+    expect(argv).toContain("ark");
+    const remoteCmd = argv[argv.length - 1];
+    expect(remoteCmd.startsWith("bun -e ")).toBe(true);
+    // Read-only testmap inspection only; never touches live map units or runs shell sleep loops.
+    const script = buildBenchTestmapRemoteScript(opts, "/srv/ark/bin/ark");
+    expect(script).toContain('"testmap", "status"');
+    expect(script).toContain("smaps_rollup");
+    expect(script).toContain("telemetry-latest.json");
+    expect(script).toContain("server-diag.jsonl");
+    expect(script).toContain("--timeout");
+    expect(script).not.toMatch(/\bsleep\s+\d/);
+  });
+
+  test("parseSmapsRollup, parseProcStat, and parsePerfStatCsv parse real Linux kernel formats", () => {
+    const smaps = parseSmapsRollup([
+      "00400000-7fffffff ---p 00000000 00:00 0 [rollup]",
+      "Rss:              253850 kB",
+      "Pss:              203264 kB",
+      "Pss_Anon:         190000 kB",
+      "Shared_Clean:       4684 kB",
+      "Shared_Dirty:          0 kB",
+      "Private_Clean:     12000 kB",
+      "Private_Dirty:     12700 kB",
+      "Swap:            1307955 kB",
+      "SwapPss:         1200000 kB",
+    ].join("\n"));
+    expect(smaps.rss_mb).toBe(247.9);
+    expect(smaps.pss_mb).toBe(198.5);
+    expect(smaps.swap_mb).toBe(1277.3);
+    expect(smaps.private_dirty_mb).toBe(12.4);
+    expect(smaps.shared_clean_mb).toBe(4.57);
+
+    // Process comm containing spaces & parentheses must not shift field offsets.
+    const stat = parseProcStat(
+      "28337 (ShooterGame (Server)) S 1 28337 28337 0 -1 4194304 12345 0 678 0 4200 1350 0 0 20 0 21 0 999999",
+    );
+    expect(stat).toEqual({
+      pid: 28337,
+      comm: "ShooterGame (Server)",
+      state: "S",
+      minflt: 12345,
+      majflt: 678,
+      utime_ticks: 4200,
+      stime_ticks: 1350,
+      threads: 21,
+    });
+
+    const perfOk = parsePerfStatCsv([
+      "1502.34,msec,task-clock:u,1502340000,100.00,0.100,CPUs utilized",
+      "412,,context-switches:u,1502340000,100.00,0.274,K/sec",
+      "18,,cpu-migrations:u,1502340000,100.00,0.012,K/sec",
+      "95,,page-faults:u,1502340000,100.00,0.063,K/sec",
+      "5000000000,,cycles:u,1502340000,100.00,3.328,GHz",
+      "6500000000,,instructions:u,1502340000,100.00,1.30,insn per cycle",
+      "1000000000,,branches:u,1502340000,100.00,665.62,M/sec",
+      "15000000,,branch-misses:u,1502340000,100.00,1.50,of all branches",
+      "200000000,,cache-references:u,1502340000,100.00,133.12,M/sec",
+      "8000000,,cache-misses:u,1502340000,100.00,4.00,of all cache refs",
+    ].join("\n"));
+    expect(perfOk.available).toBe(true);
+    expect(perfOk.ipc).toBe(1.3);
+    expect(perfOk.branch_miss_pct).toBe(1.5);
+    expect(perfOk.cache_miss_pct).toBe(4);
+    expect(perfOk.context_switches).toBe(412);
+
+    const perfDenied = parsePerfStatCsv(
+      "WARNING: perf not found for kernel 6.8.0-151\n<not supported>,,cycles\n",
+    );
+    expect(perfDenied.available).toBe(false);
+    expect(perfDenied.note).toContain("perf not found");
+  });
+
+  test("parseBenchTestmapOutput and formatBenchTestmapSummary handle live metrics, perf fallback, and inactive errors", () => {
+    const payload = {
+      ok: true,
+      testmap: "stage-theisland",
+      map: "TheIsland",
+      state: "online",
+      unit: "ark-test-stage-theisland.service",
+      pid: 711829,
+      dwell_requested_s: 15,
+      dwell_actual_s: 15.02,
+      sections: { cpu: true, ram: true, perf: true },
+      ram: {
+        rss_mb: 247.9,
+        pss_mb: 198.5,
+        swap_mb: 1277.3,
+        swap_pss_mb: 1200.0,
+        private_dirty_mb: 12.4,
+        shared_clean_mb: 4.57,
+        total_rss_plus_swap_mb: 1525.2,
+        rss_delta_mb: -1.2,
+        pss_delta_mb: -0.8,
+        swap_delta_mb: 0,
+        peak_rss_mb: 250.1,
+      },
+      cpu: {
+        user_pct: 1.45,
+        sys_pct: 0.35,
+        total_pct: 1.8,
+        threads: 21,
+        minor_faults_per_sec: 120.5,
+        major_faults_per_sec: 0,
+      },
+      tick: {
+        target_hz: 120,
+        tick_hz: 3.0,
+        mean_ms: 0.68,
+        p50_ms: 0.62,
+        p95_ms: 1.15,
+        p99_ms: 2.1,
+        max_ms: 4.3,
+        hitches_100ms: 0,
+        hitches_500ms: 0,
+        world_clock_rate: 1.0,
+        hottest_phase: "PrePhysics",
+        diag_hitches_during_dwell: 0,
+        online_players: 0,
+        wild_dinos: 27235,
+        tamed_dinos: 8,
+        total_actors: 52667,
+        uobject_count: 1618176,
+      },
+      perf: {
+        available: false,
+        note: "perf_event_paranoid=4",
+        task_clock_ms: null,
+        context_switches: null,
+        cpu_migrations: null,
+        page_faults: null,
+        cycles: null,
+        instructions: null,
+        ipc: null,
+        branches: null,
+        branch_misses: null,
+        branch_miss_pct: null,
+        cache_references: null,
+        cache_misses: null,
+        cache_miss_pct: null,
+        sched_run_ms: 270.4,
+        sched_wait_ms: 3.2,
+        voluntary_ctxt_switches: 48,
+        nonvoluntary_ctxt_switches: 12,
+      },
+    };
+    const parsed = parseBenchTestmapOutput(`some ssh banner\n${BENCH_TESTMAP_MARKER}\n${JSON.stringify(payload)}\n`);
+    expect(parsed.ok).toBe(true);
+    expect(parsed.pid).toBe(711829);
+
+    const summary = formatBenchTestmapSummary(parsed);
+    expect(summary).toContain("bench-testmap stage-theisland (TheIsland, state=online, pid=711829");
+    expect(summary).toContain("RSS 247.9 MiB (-1.2 MiB)");
+    expect(summary).toContain("PSS 198.5 MiB");
+    expect(summary).toContain("total 1.80%");
+    expect(summary).toContain("3.00 Hz (target 120 Hz)");
+    expect(summary).toContain("proc fallback: sched-run=270.4ms");
+
+    const errSummary = formatBenchTestmapSummary({
+      ok: false,
+      error: "testmap 'stage-theisland' is inactive",
+      testmap: "stage-theisland",
+      map: "TheIsland",
+      state: "inactive",
+      pid: null,
+      dwell_requested_s: 15,
+      dwell_actual_s: 0,
+      sections: { cpu: true, ram: true, perf: false },
+      ram: null,
+      cpu: null,
+      tick: null,
+      perf: null,
+    });
+    expect(errSummary).toContain("ERROR — testmap 'stage-theisland' is inactive");
+  });
+
+  test("CLI bench-testmap --dry-run --json prints valid watch-run ssh plan without touching VPS", () => {
+    const r = spawnSync(
+      process.execPath,
+      [join(import.meta.dir, "vps.ts"), "bench-testmap", "--map", "TheIsland", "--perf", "--dwell", "5", "--dry-run", "--json"],
+      { encoding: "utf8" },
+    );
+    expect(r.status).toBe(0);
+    const out = JSON.parse(r.stdout);
+    expect(out.dry_run).toBe(true);
+    expect(out.options.testmap).toBe("stage-theisland");
+    expect(out.options.dwell).toBe(5);
+    expect(out.options.perf).toBe(true);
+    expect(out.command[0]).toBe("watch-run");
+    expect(out.command[1]).toBe("ssh");
   });
 });

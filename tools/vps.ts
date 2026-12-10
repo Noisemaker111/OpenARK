@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|ship|info|client|deploy|cmd|exec|mux>`.
+// Thin CLI dispatcher for `bun tools/vps.ts <build|check|test|sh|sync|pull|prune|web|context|stage|staging|release|warm|prove|bench-testmap|ship|info|client|deploy|cmd|exec|mux>`.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { cmdInfo, resolvePdbscanPath, stageTestmapName } from "./lib/env.ts";
@@ -55,13 +55,30 @@ import {
   isNonRetryableClientFailure,
   shouldRetryClientLaunch,
 } from "./vps/stage.ts";
+import {
+  BENCH_TESTMAP_MARKER,
+  buildBenchTestmapRemoteScript,
+  buildBenchTestmapWatchRunArgs,
+  cmdBenchTestmap,
+  DEFAULT_DWELL_SECS,
+  formatBenchTestmapSummary,
+  parseBenchTestmapArgs,
+  parseBenchTestmapOutput,
+  parsePerfStatCsv,
+  parseProcStat,
+  parseSmapsRollup,
+} from "./vps/bench-testmap.ts";
 import { cmdWarm, cmdProve } from "./vps/warm.ts";
 import { cmdContext, cmdWeb, ensureWebNodeModules, hasTscBin, suggestVerifyCommands } from "./vps/web.ts";
 
 export {
+  BENCH_TESTMAP_MARKER,
+  buildBenchTestmapRemoteScript,
+  buildBenchTestmapWatchRunArgs,
   buildWineTestRunnerSnippet,
   cargoEnv,
   CLIENT_PATHS,
+  DEFAULT_DWELL_SECS,
   DEFAULT_TEST_TARGETS,
   DETERMINISTIC_FAILURE_RE,
   MAIN_WORKSPACE,
@@ -73,6 +90,7 @@ export {
   discoverWorkspace,
   dllMembers,
   ensureWebNodeModules,
+  formatBenchTestmapSummary,
   formatTestSummary,
   formatTimings,
   hasTscBin,
@@ -80,10 +98,15 @@ export {
   isNonRetryableClientFailure,
   isProgressLine,
   linuxMembers,
+  parseBenchTestmapArgs,
+  parseBenchTestmapOutput,
+  parsePerfStatCsv,
   parsePreflightSnapshot,
   parsePrepareJson,
+  parseProcStat,
   parsePromotePlan,
   parseReleaseStatusJson,
+  parseSmapsRollup,
   payloadGitSha,
   planShip,
   remoteArtifactPath,
@@ -126,6 +149,7 @@ function usage(): never {
   bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] | all --map <Map> [--testmap <name>] [--no-client] [--pc-client] [--client-extra "<switches>"]
   bun tools/vps.ts warm <up|status|down> --map <Map> [--pc] [--testmap <name>] [--arkfix <so>] [--livemods <so>] [--extra "<switches>"]
   bun tools/vps.ts prove <livemods|arkfix|mod> [artifact-or-dir] --map <Map> [--testmap <name>] [--fast|--release] [--soak <secs>]
+  bun tools/vps.ts bench-testmap --map <name> [--testmap <alias>] [--cpu] [--ram] [--perf] [--dwell <sec>] [--json] [--dry-run]
   bun tools/vps.ts mux <start|status|stop>
   bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra "<switches>"]
   bun tools/vps.ts client-sync
@@ -233,6 +257,9 @@ if (import.meta.main) {
       break;
     case "prove":
       await cmdProve(rest);
+      break;
+    case "bench-testmap":
+      await cmdBenchTestmap(rest);
       break;
     case "client":
       await cmdClient(rest);
