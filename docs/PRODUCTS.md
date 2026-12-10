@@ -2,7 +2,7 @@
 
 All ARK work across **ARK: Survival Evolved (ASE, UE 4.5, this repo)** and **ARK: Survival Ascended (ASA, UE 5.8.3, `../asa-render`)** is structured as **5 cleanly separated, independently runnable & testable products** sharing one unified platform & developer toolchain.
 
-> **Canonical Cross-Repo Spec:** See [`asa-render/docs/PRODUCTS.md`](../../asa-render/docs/PRODUCTS.md) for the full ASE + ASA architecture, Product 5 (`ark-live`: standalone `ark-hotreload` + `ark-modsync`), Layer 1–3 zero-memory-digging SDK roadmap (`ark-sdk-gen` / `asa-sdk`), and shared-crate extraction plan.
+> **Canonical Cross-Repo Spec:** See `../asa-render/docs/PRODUCTS.md` (the sibling `asa-render` checkout, local-only; a relative link breaks in every worktree) for the full ASE + ASA architecture, Product 5 (`ark-live`: standalone `ark-hotreload` + `ark-modsync`), Layer 1–3 zero-memory-digging SDK roadmap (`ark-sdk-gen` / `asa-sdk`), and shared-crate extraction plan.
 
 ---
 
