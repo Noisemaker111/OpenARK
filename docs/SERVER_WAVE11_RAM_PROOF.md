@@ -1,13 +1,65 @@
 # ASA dedicated server Wave 11 proof
 
-Goal: hibernate the ~2,200 always-live `bDirectlyLinkDinoCount` cave/water dinos through ARK's own
-`AHibernationManager` so an empty server drops below 1.00 GB private RAM, with all wild dinos intact.
+Goal: hibernate the ~2,000 always-live `bDirectlyLinkDinoCount` cave/water dinos through ARK's own
+`AHibernationManager` so an empty server stays below 1.00 GiB private RAM on both cold and warm boot,
+with all wild dinos intact.
 
-Wave 11 stays opt-in with `ASA_WAVE11=1`. Unset leaves the Wave 10 path active. Explicit
-`ASA_WAVE11=0` keeps the wake accounting and native hibernation serialization available for saves
-already written with Wave 11.
+Wave 11 is now **default ON** (`ASA_WAVE11` unset or `=1`). Explicit `ASA_WAVE11=0` closes the
+direct-link spawn gate while keeping wake/resync accounting and native hibernation serialization
+active so saves already written with Wave 11 never double-count or lose spawner names. `ASA_NO_HIBERNATION=1`
+or `-PreventHibernation` disables Wave 11 completely.
 
-## Final cold A/B
+## Cold-vs-warm 110 MiB root cause & sub-1 GiB fix
+
+Paired `ASA_MEM_AUDIT=1` + `uobject_census` diff on `TheIsland_WP` (`AltSaveDirectoryName=AsaWave11Sub1G`)
+between cold Wave 11 (`1.004–1.024 GiB` Private) and warm Wave 11 (`0.914–0.920 GiB` Private) isolated
+the entire gap (`+92.60 MiB` tracked `FMallocBinned2` commit, `+16,933` live `UObject`s, `+2,880`
+`UPackage`s, `+503` `BlueprintGeneratedClass`es, `+91` `AnimBlueprintGeneratedClass`es, `+833`
+`AnimSequence`s, `+586` `AnimMontage`s, `+785` `SkeletalBodySetup`s, `+750` `PhysicsConstraintTemplate`s,
+`+1,562` `SkeletalMeshSocket`s):
+
+- `UPrimalAssets::LoadSynchronous` (`0x05259260`, called by `prepare_direct_spawn_class` for the ~32
+  selected direct-link dino classes so `IsNPCSpawnEntryAllowed` sees them during cold population) calls
+  `FStreamableManager::LoadSynchronous(..., bManageActiveHandle=false)` (`0x030D3370`) and then
+  permanently stamps `EInternalObjectFlags::RootSet` (`0x4000_0000`) on each loaded `UClass` via
+  `FUObjectItem::ThisThreadAtomicallySetFlags` (`0x0157AA60` at `0x052593BC`).
+- Because `UPrimalAssets` never clears `RootSet`, the engine's own post-spawn `Attempted GC & Defrag`
+  (`0x054DEEF0` → `0x0329DAD0`) right before `"Server has completed startup and is now advertising for join"`
+  could not collect any of the 32 temporary cold-boot dino classes or their transitive closures.
+
+Fix (`crates/asa-abi/src/lib.rs`, `crates/asa-payload/src/boot_fixes.rs`, `crates/asa-payload/src/wave11_ram.rs`):
+1. Track only the `UClass*` pointers that Wave 11 itself synchronously loaded during cold hibernation
+   spawns (`resident_class == 0 -> load()`); skip `UPrimalAssets::RetainClass` (`0x05259130`) for those
+   already-tracked classes so `UPrimalAssets::RetainedObjects` (`+0x170`) never pins them across GC.
+   Any class later woken by `AwakenSpawnData` is removed from the release set and retained normally.
+2. As `boot_fixes::hook_gamemode_tick` settles `StartupAdvertiseDelayFrames -> 0` (right before the
+   engine's own Frame-35 `Attempted GC & Defrag`), clear `RootSet` (`0x4000_0000`) on each tracked
+   `UClass*` via verified `FUObjectItem::ThisThreadAtomicallyClearedFlags` (`0x01562C70`) after checking
+   exact `GUObjectArray` slot pointer identity (`[item + 0x08] == cls`). UE5's own Frame-35 GC then
+   collects `15,407` of `16,933` extra `UObject`s (`91%`) and `2,700` packages with zero extra GC pass
+   (`cold_purge_gcs=0`). Any straggler cold-loaded class arriving after advertise is handled by a single
+   idle-only `UEngine::CollectGarbageAndTrim` (`0x0329DAD0`) fallback when `client_connections == 0`
+   and `direct_awakened == 0` (`ASA_WAVE11_NO_PURGE=1` opts out for diagnostics).
+
+## Final default-on proof (`AsaWave11Sub1G`, `TheIsland_WP`, 0 players)
+
+| Run | Mode | Boot wall | Private / WS (peak WS) | CPU (1 core) | SaveWorld log / RCON | Saved wild dinos (ocean / land / direct-link) | Sectors | SQLite `.ark` / `.arkrbf` |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Prior Wave 11 off | `ASA_WAVE11=0` | — | `1.230 / 1.287 GiB` | `2.22%` | `17.6 / 78.9 ms` | `14,140` (`5,403` / `6,482` / `0`, `2,179` live) | `16/16` | `ok / ok` |
+| Prior Wave 11 on (no unroot) | `ASA_WAVE11=1` | — | `1.024 / 1.083 GiB` | `1.74%` | `12.1 / 48.5 ms` | `15,428` (`6,461` / `6,901` / `1,999`, `0` live) | `16/16` | `ok / ok` |
+| Cold 90 s (opt-in verify) | `ASA_WAVE11=1` | `19.66 s` | **`0.982 / 1.043 (1.087) GiB`** | `1.22%` | **`12.8 / 54.4 ms`** | **`15,296`** (`6,553` / `6,748` / `1,995`, `0` live) | `16/16` | `ok / ok (2)` |
+| Warm 30 s + 2× hot-reload | `ASA_WAVE11=1` | `11.88 s` | **`0.918 / 0.978 (0.989) GiB`** | `2.45%` | `15.3 / 49.4 ms` | **`15,296`** bit-exact SHA-256 (`0` drops) | `16/16` | `ok / ok (4)` |
+| **Cold 90 s (default ON)** | **unset** | **`18.90 s`** | **`0.986 / 1.047 (1.094) GiB`** | **`1.34%`** | **`15.1–15.4 / 49.8 ms`** | **`15,258`** (`6,512` / `6,730` / `2,016`, `0` live) | `16/16` | `ok / ok (2)` |
+| **Warm 30 s + 2× hot-reload (default ON)** | **unset** | **`11.02 s`** | **`0.911 / 0.971 (0.980) GiB`** | **`1.35%`** | **`14.0 / 49.2 ms`** | **`15,258`** bit-exact SHA-256 (`0` drops) | `16/16` | `ok / ok (4)` |
+| Warm 15 s (explicit opt-out on Wave 11 save) | `ASA_WAVE11=0` | `10.41 s` | **`0.911 / 0.971 (0.980) GiB`** | `3.75%` | **`12.1 / 45.5 ms`** | **`15,258`** bit-exact SHA-256 (`0` drops) | `16/16` | `ok / ok (4)` |
+
+- **Bit-exact SHA-256 across cold → warm + 2× same-PID hot-reload → `ASA_WAVE11=0` warm:**
+  `6ca6d079c5b727d7b202263a94ef5d5e5f1b519d6a74b69ef5b604a9baba13c9` (`15,258 / 15,258` records, `120` species, `0` unresolved spawner names, `0` drops).
+- **Same-PID hot-reloads (default ON):** `414.2 ms` (gen 2) and `567.8 ms` (gen 3) through RCON `ListPlayers` ok (`46` detaches per transition, `SpawnEntry_DirectLinkGate restored rc=0` and re-opened cleanly).
+- **Offline gate:** `77` Rust unit tests (`2` `asa-abi` + `75` `asa-payload`) and `96/96` `asatool verify server` binary targets matched.
+- **Process/file hygiene:** `0` crashes (`asa-crash.log` absent), `0` stray `ArkAscendedServer.exe`, `0` stray `VERSION.dll` or shadow payloads across all runs.
+
+## Prior cold A/B (before RootSet unroot fix)
 
 Both 90 s runs used the same server build, zero players and native hibernation serialization.
 The saved populations and spawner counts were read from SQLite after each clean shutdown.
