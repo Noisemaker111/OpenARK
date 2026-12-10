@@ -19,6 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering}
 use crate::hooks::ClientDetourSpec;
 
 /// Render pass stage bucket matching `gpu_passes` JSONL schema.
+/// Preserves all 8 Wave 2–7 top-level keys (`base_nanite_ms`, `shadows_ms`, `lumen_gi_ms`, `lumen_refl_ms`,
+/// `clouds_ms`, `fog_water_ms`, `dlss_post_ms`, `other_ms`) and adds 8 Wave 8 granular sub-buckets cracking
+/// open the former `7.6 ms` `other_ms` black box.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GpuStage {
@@ -30,9 +33,18 @@ pub enum GpuStage {
     Clouds = 5,
     FogWater = 6,
     DlssPost = 7,
+    DeferredLight = 8,
+    StochasticLight = 9,
+    VirtualTexture = 10,
+    GlobalSdf = 11,
+    SkyAtmo = 12,
+    Translucency = 13,
+    HairStrands = 14,
+    FxNiagara = 15,
+    RdgSyncClear = 16,
 }
 
-pub const GPU_STAGE_COUNT: usize = 8;
+pub const GPU_STAGE_COUNT: usize = 17;
 
 impl GpuStage {
     #[inline]
@@ -45,6 +57,15 @@ impl GpuStage {
             5 => Self::Clouds,
             6 => Self::FogWater,
             7 => Self::DlssPost,
+            8 => Self::DeferredLight,
+            9 => Self::StochasticLight,
+            10 => Self::VirtualTexture,
+            11 => Self::GlobalSdf,
+            12 => Self::SkyAtmo,
+            13 => Self::Translucency,
+            14 => Self::HairStrands,
+            15 => Self::FxNiagara,
+            16 => Self::RdgSyncClear,
             _ => Self::Other,
         }
     }
@@ -52,6 +73,23 @@ impl GpuStage {
     #[inline]
     pub const fn as_idx(self) -> usize {
         self as usize
+    }
+}
+
+/// Fallback RDG pass classifier by verified `FRDGPass::vtable[1]` (`TRDGLambdaPass::Execute`) RVA when a pass
+/// was queued outside a tracked `Deferred::Render` scope (e.g., `FRDGBuilder::Compile` auxiliary passes).
+#[inline]
+pub const fn classify_unscoped_pass_stage(exec_rva: u32) -> GpuStage {
+    match exec_rva {
+        // `FRDGBuilder` Copy/Clear + AsyncCompute cross-queue fence sync (`0x038CCA49` / `0x038DE190` / `0x038DE7B0`)
+        0x0373_6A30 | 0x038E_B1F0 => GpuStage::RdgSyncClear,
+        // `Nanite.StreamingRequestReadback` (`0x031D4D83`)
+        0x0321_A060 => GpuStage::BaseNanite,
+        // `ShadowDepth` auxiliary pass lambda
+        0x0409_ED90 => GpuStage::Shadows,
+        // `FInjectTranslucentLightArrayParameters` (`0x041A4380`)
+        0x041A_A980 => GpuStage::Translucency,
+        _ => GpuStage::Other,
     }
 }
 
@@ -213,9 +251,9 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
         },
     },
     StageHookSpec {
-        stage: GpuStage::Shadows,
+        stage: GpuStage::DeferredLight,
         detour: ClientDetourSpec {
-            name: "RenderLights_ShadowProj",
+            name: "RenderLights_Deferred",
             rva: 0x03C5_5960,
             expected_bytes: &[
                 0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
@@ -408,7 +446,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
         },
     },
     StageHookSpec {
-        stage: GpuStage::FogWater,
+        stage: GpuStage::Translucency,
         detour: ClientDetourSpec {
             name: "RenderTranslucency",
             rva: 0x03AE_DE90,
@@ -568,7 +606,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
     },
     // 10. Additional Atmosphere / Fog / Cloud RT Prepare passes
     StageHookSpec {
-        stage: GpuStage::FogWater,
+        stage: GpuStage::SkyAtmo,
         detour: ClientDetourSpec {
             name: "RenderSkyAtmosphere",
             rva: 0x0414_1980,
@@ -615,6 +653,373 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             rip_rel: None,
         },
     },
+    // 11. Wave 8 Granular Sub-Buckets (cracking open the former 7.6 ms `other_ms` black box!)
+    // 11a. StochasticLighting (Depth/Normal History Downsample + Lumen/MegaLights Tile Classification)
+    StageHookSpec {
+        stage: GpuStage::StochasticLight,
+        detour: ClientDetourSpec {
+            name: "StochasticLighting_Run",
+            rva: 0x0415_1C60,
+            expected_bytes: &[
+                0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+                0x41, 0x57,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::StochasticLight,
+        detour: ClientDetourSpec {
+            name: "StochasticLighting_Begin",
+            rva: 0x0415_2EB0,
+            expected_bytes: &[
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x40, 0xFF, 0xFF,
+                0xFF,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::StochasticLight,
+        detour: ClientDetourSpec {
+            name: "StochasticLighting_Finish",
+            rva: 0x0415_3470,
+            expected_bytes: &[
+                0x40, 0x55, 0x53, 0x41, 0x54, 0x48, 0x8D, 0xAC, 0x24, 0x50, 0xFF, 0xFF, 0xFF, 0x48,
+                0x81, 0xEC, 0xB0, 0x01, 0x00, 0x00,
+            ],
+            rip_rel: None,
+        },
+    },
+    // 11b. Additional Lumen GI / ScreenProbeGather / ShortRangeAO / SurfaceCacheFeedback passes
+    StageHookSpec {
+        stage: GpuStage::LumenGi,
+        detour: ClientDetourSpec {
+            name: "LumenScreenProbeGather",
+            rva: 0x03D3_CFC0,
+            expected_bytes: &[
+                0x4C, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x41, 0x57, 0x48,
+                0x83, 0xEC, 0x48,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::LumenGi,
+        detour: ClientDetourSpec {
+            name: "LumenShortRangeAO",
+            rva: 0x03D4_8920,
+            expected_bytes: &[
+                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+                0x41, 0x57,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::LumenGi,
+        detour: ClientDetourSpec {
+            name: "LumenDiffuseIndirect_Composite",
+            rva: 0x03C1_D7F0,
+            expected_bytes: &[
+                0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
+                0x08, 0xFB, 0xFF, 0xFF,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::LumenGi,
+        detour: ClientDetourSpec {
+            name: "LumenSurfaceCache_Feedback",
+            rva: 0x03D5_0090,
+            expected_bytes: &[
+                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x4C,
+                0x8B, 0x91, 0x38, 0x0E, 0x00, 0x00,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::LumenRefl,
+        detour: ClientDetourSpec {
+            name: "LumenReflections_FrontLayer",
+            rva: 0x03AE_F370,
+            expected_bytes: &[
+                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0xE8, 0x03,
+                0x00, 0x00,
+            ],
+            rip_rel: None,
+        },
+    },
+    // 11c. Additional VSM OnePassProjection & Nanite Main Cull/Raster
+    StageHookSpec {
+        stage: GpuStage::Shadows,
+        detour: ClientDetourSpec {
+            name: "VSM_OnePassProjection",
+            rva: 0x0420_6430,
+            expected_bytes: &[
+                0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
+                0x41, 0x56, 0x41, 0x57,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::BaseNanite,
+        detour: ClientDetourSpec {
+            name: "Nanite_CullRasterize",
+            rva: 0x03E2_3AE0,
+            expected_bytes: &[
+                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+                0x41, 0x57,
+            ],
+            rip_rel: None,
+        },
+    },
+    // 11d. Virtual Texture System Update & RVT Page Rendering
+    StageHookSpec {
+        stage: GpuStage::VirtualTexture,
+        detour: ClientDetourSpec {
+            name: "VirtualTexture_Update",
+            rva: 0x0427_C280,
+            expected_bytes: &[
+                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+                0x41, 0x57,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::VirtualTexture,
+        detour: ClientDetourSpec {
+            name: "VirtualTexture_RenderRVTPage",
+            rva: 0x0425_32D0,
+            expected_bytes: &[
+                0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
+                0x41, 0x56, 0x41, 0x57,
+            ],
+            rip_rel: None,
+        },
+    },
+    // 11e. Global Distance Field & Mesh Distance Field Updates
+    StageHookSpec {
+        stage: GpuStage::GlobalSdf,
+        detour: ClientDetourSpec {
+            name: "UpdateGlobalDistanceField",
+            rva: 0x03AA_77F0,
+            expected_bytes: &[
+                0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x60, 0xF8,
+                0xFF, 0xFF,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::GlobalSdf,
+        detour: ClientDetourSpec {
+            name: "DistanceField_SceneUpdate",
+            rva: 0x03B3_8A80,
+            expected_bytes: &[
+                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x20, 0x49, 0x8B, 0x18,
+            ],
+            rip_rel: None,
+        },
+    },
+    // 11f. Deferred Lighting / LightGrid Injection / LightingChannels
+    StageHookSpec {
+        stage: GpuStage::DeferredLight,
+        detour: ClientDetourSpec {
+            name: "LightGrid_Injection",
+            rva: 0x03C3_9660,
+            expected_bytes: &[
+                0x40, 0x55, 0x56, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0xC0,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::DeferredLight,
+        detour: ClientDetourSpec {
+            name: "LightGrid_Prepare",
+            rva: 0x03C3_1A80,
+            expected_bytes: &[
+                0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28, 0x4D, 0x8B, 0xF0, 0x0F,
+                0xB7, 0xFA,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::DeferredLight,
+        detour: ClientDetourSpec {
+            name: "LightGrid_Cull",
+            rva: 0x03C2_EAF0,
+            expected_bytes: &[
+                0x4C, 0x8B, 0xDC, 0x55, 0x56, 0x41, 0x55, 0x41, 0x56, 0x49, 0x8D, 0xAB, 0x98, 0xFD,
+                0xFF, 0xFF,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::DeferredLight,
+        detour: ClientDetourSpec {
+            name: "LightingChannels_Setup",
+            rva: 0x03C5_CE70,
+            expected_bytes: &[
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC,
+                0x24, 0x60, 0xFF, 0xFF, 0xFF,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::DeferredLight,
+        detour: ClientDetourSpec {
+            name: "DeferredLight_Setup",
+            rva: 0x03C6_61E0,
+            expected_bytes: &[
+                0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
+                0xC8, 0xFD, 0xFF, 0xFF,
+            ],
+            rip_rel: None,
+        },
+    },
+    // 11g. Translucent Lighting Volume & Translucency Depth
+    StageHookSpec {
+        stage: GpuStage::Translucency,
+        detour: ClientDetourSpec {
+            name: "TranslucentLightVol_Clear",
+            rva: 0x0419_DAD0,
+            expected_bytes: &[
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0x88, 0x48, 0x81, 0xEC, 0x78,
+                0x01, 0x00, 0x00,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::Translucency,
+        detour: ClientDetourSpec {
+            name: "TranslucentLightVol_Inject",
+            rva: 0x0419_EA90,
+            expected_bytes: &[
+                0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x50,
+                0x10,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::Translucency,
+        detour: ClientDetourSpec {
+            name: "TranslucentLightVol_Filter",
+            rva: 0x041A_0130,
+            expected_bytes: &[
+                0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x48, 0x08, 0x56, 0x41, 0x56,
+                0x48, 0x81, 0xEC, 0xF8, 0x00, 0x00, 0x00,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::Translucency,
+        detour: ClientDetourSpec {
+            name: "Translucency_Depth",
+            rva: 0x041B_9580,
+            expected_bytes: &[
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
+                0x8D, 0xAC, 0x24, 0x18, 0xFF, 0xFF, 0xFF,
+            ],
+            rip_rel: None,
+        },
+    },
+    // 11h. HairStrands / RenderCurve / Substrate
+    StageHookSpec {
+        stage: GpuStage::HairStrands,
+        detour: ClientDetourSpec {
+            name: "HairStrands_LUT",
+            rva: 0x0405_8170,
+            expected_bytes: &[
+                0x48, 0x89, 0x5C, 0x24, 0x08, 0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24,
+                0x18,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::HairStrands,
+        detour: ClientDetourSpec {
+            name: "HairStrands_RenderCurve",
+            rva: 0x03B5_C9C0,
+            expected_bytes: &[
+                0x4C, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4C, 0x24,
+                0x08,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::HairStrands,
+        detour: ClientDetourSpec {
+            name: "Substrate_Render",
+            rva: 0x0417_1FF0,
+            expected_bytes: &[
+                0x40, 0x55, 0x53, 0x56, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0xC8, 0xFE, 0xFF, 0xFF,
+            ],
+            rip_rel: None,
+        },
+    },
+    // 11i. FXSystem / Niagara GPU Sim & Post-Present FFX/Temporal
+    StageHookSpec {
+        stage: GpuStage::FxNiagara,
+        detour: ClientDetourSpec {
+            name: "FXSystem_Render",
+            rva: 0x02F5_5440,
+            expected_bytes: &[
+                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
+                0x83, 0xEC, 0x58,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::FxNiagara,
+        detour: ClientDetourSpec {
+            name: "Niagara_GpuSim",
+            rva: 0x0530_D650,
+            expected_bytes: &[
+                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+                0x41, 0x57,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::DlssPost,
+        detour: ClientDetourSpec {
+            name: "Velocity_Temporal_Setup",
+            rva: 0x03F4_D060,
+            expected_bytes: &[
+                0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x8B, 0xD9, 0x8B,
+                0x48, 0x48,
+            ],
+            rip_rel: None,
+        },
+    },
+    StageHookSpec {
+        stage: GpuStage::DlssPost,
+        detour: ClientDetourSpec {
+            name: "FFX_SwapChain_Pass",
+            rva: 0x07AB_7810,
+            expected_bytes: &[
+                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
+                0x41, 0x57,
+            ],
+            rip_rel: None,
+        },
+    },
 ];
 
 /// Fixed-layout state shared between the Rust profiler and the generated x64 stage entry/exit thunks.
@@ -629,7 +1034,7 @@ pub struct StageTrackerState {
     pub exit_thunk_addr: usize,      // +0x18: address of shared x64 exit thunk
     pub ret_stack: [usize; 16],      // +0x20: saved original return addresses
     pub prev_stage_stack: [u32; 16], // +0xA0: saved previous stage IDs
-    pub events: [u32; 256],          // +0xE0: packed `(stage_id << 24) | (pass_num & 0x00FF_FFFF)`
+    pub events: [u32; 1024],         // +0xE0: packed `(stage_id << 24) | (pass_num & 0x00FF_FFFF)`
 }
 
 impl StageTrackerState {
@@ -643,7 +1048,7 @@ impl StageTrackerState {
             exit_thunk_addr: 0,
             ret_stack: [0; 16],
             prev_stage_stack: [0; 16],
-            events: [0; 256],
+            events: [0; 1024],
         }
     }
 }
@@ -697,8 +1102,8 @@ pub fn build_stage_exit_thunk(state_addr: usize, passes_num_off: u32) -> Vec<u8>
     b.extend_from_slice(&[0x45, 0x09, 0xD0]);
     // mov r10d, [r11 + 0x08] (event_count)
     b.extend_from_slice(&[0x45, 0x8B, 0x53, 0x08]);
-    // cmp r10d, 256
-    b.extend_from_slice(&[0x41, 0x81, 0xFA, 0x00, 0x01, 0x00, 0x00]);
+    // cmp r10d, 1024
+    b.extend_from_slice(&[0x41, 0x81, 0xFA, 0x00, 0x04, 0x00, 0x00]);
     // jae .ret_now
     b.extend_from_slice(&[0x0F, 0x83, 0, 0, 0, 0]);
     let jae_patch = b.len() - 4;
@@ -759,8 +1164,8 @@ pub fn build_stage_entry_thunk(
     // mov dword ptr [r11 + 0x0C], stage_u32
     b.extend_from_slice(&[0x41, 0xC7, 0x43, 0x0C]);
     b.extend_from_slice(&stage_u32.to_le_bytes());
-    // mov eax, [r11 + 0x08] (event_count); cmp eax, 256; jae .skip
-    b.extend_from_slice(&[0x41, 0x8B, 0x43, 0x08, 0x3D, 0x00, 0x01, 0x00, 0x00, 0x0F, 0x83, 0, 0, 0, 0]);
+    // mov eax, [r11 + 0x08] (event_count); cmp eax, 1024; jae .skip
+    b.extend_from_slice(&[0x41, 0x8B, 0x43, 0x08, 0x3D, 0x00, 0x04, 0x00, 0x00, 0x0F, 0x83, 0, 0, 0, 0]);
     skip_patches.push(b.len() - 4);
     // mov r10, [r11 + 0x00] (active_builder)
     b.extend_from_slice(&[0x4D, 0x8B, 0x13]);
@@ -818,7 +1223,20 @@ pub struct GpuSpanRecord {
     pub pipeline: u8, // 1 = Graphics, 2 = AsyncCompute
     pub begin_slot: u16,
     pub end_slot: u16,
+    /// Exact `ArkAscended.exe` RVA of `FRDGPass::vtable[1]` (`TRDGLambdaPass::Execute`), `0` if outside exe.
+    pub exec_rva: u32,
 }
+
+/// Top unexplained `GpuStage::Other` RDG pass lambda attribution entry (sorted by `ms` descending).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct TopOtherPass {
+    pub exec_rva: u32,
+    pub pipeline: u8,
+    pub ms: f64,
+    pub calls_per_frame: f64,
+}
+
+pub const TOP_OTHER_CAP: usize = 16;
 
 /// Per-stage GPU milliseconds snapshot emitted every 5-second telemetry window in `asa_client_prof.jsonl`.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
@@ -827,6 +1245,8 @@ pub struct GpuPassesSnapshot {
     pub hooks_installed: u32,
     pub frames_measured: u32,
     pub spans_per_frame: f64,
+    pub ev_count: u32,
+    pub rdg_passes: u32,
     pub base_nanite_ms: f64,
     pub shadows_ms: f64,
     pub lumen_gi_ms: f64,
@@ -834,20 +1254,46 @@ pub struct GpuPassesSnapshot {
     pub clouds_ms: f64,
     pub fog_water_ms: f64,
     pub dlss_post_ms: f64,
+    pub deferred_light_ms: f64,
+    pub stochastic_light_ms: f64,
+    pub vt_update_ms: f64,
+    pub global_sdf_ms: f64,
+    pub sky_atmo_ms: f64,
+    pub translucency_ms: f64,
+    pub hair_ms: f64,
+    pub fx_niagara_ms: f64,
+    pub rdg_sync_clear_ms: f64,
     pub other_ms: f64,
+    pub other_gfx_ms: f64,
+    pub other_async_ms: f64,
     pub async_ms: f64,
     pub sum_gfx_ms: f64,
     pub wall_ms: f64,
+    pub top_other_len: usize,
+    pub top_other: [TopOtherPass; TOP_OTHER_CAP],
 }
 
 impl GpuPassesSnapshot {
     pub fn to_json(&self) -> String {
+        let mut top_s = String::with_capacity(self.top_other_len * 64);
+        for (i, t) in self.top_other[..self.top_other_len].iter().enumerate() {
+            if i > 0 {
+                top_s.push(',');
+            }
+            let pipe = if t.pipeline == 2 { "async" } else { "gfx" };
+            top_s.push_str(&format!(
+                "{{\"rva\":\"0x{:08x}\",\"pipe\":\"{}\",\"ms\":{:.3},\"n\":{:.1}}}",
+                t.exec_rva, pipe, t.ms, t.calls_per_frame
+            ));
+        }
         format!(
-            "{{\"active\":{},\"hooks\":{},\"frames\":{},\"spans_fr\":{:.1},\"base_nanite_ms\":{:.3},\"shadows_ms\":{:.3},\"lumen_gi_ms\":{:.3},\"lumen_refl_ms\":{:.3},\"clouds_ms\":{:.3},\"fog_water_ms\":{:.3},\"dlss_post_ms\":{:.3},\"other_ms\":{:.3},\"async_ms\":{:.3},\"sum_gfx_ms\":{:.3},\"wall_ms\":{:.3}}}",
+            "{{\"active\":{},\"hooks\":{},\"frames\":{},\"spans_fr\":{:.1},\"ev_cnt\":{},\"rdg_passes\":{},\"base_nanite_ms\":{:.3},\"shadows_ms\":{:.3},\"lumen_gi_ms\":{:.3},\"lumen_refl_ms\":{:.3},\"clouds_ms\":{:.3},\"fog_water_ms\":{:.3},\"dlss_post_ms\":{:.3},\"deferred_light_ms\":{:.3},\"stochastic_light_ms\":{:.3},\"vt_update_ms\":{:.3},\"global_sdf_ms\":{:.3},\"sky_atmo_ms\":{:.3},\"translucency_ms\":{:.3},\"hair_ms\":{:.3},\"fx_niagara_ms\":{:.3},\"rdg_sync_clear_ms\":{:.3},\"other_ms\":{:.3},\"other_gfx_ms\":{:.3},\"other_async_ms\":{:.3},\"async_ms\":{:.3},\"sum_gfx_ms\":{:.3},\"wall_ms\":{:.3},\"top_other\":[{}]}}",
             self.active,
             self.hooks_installed,
             self.frames_measured,
             self.spans_per_frame,
+            self.ev_count,
+            self.rdg_passes,
             self.base_nanite_ms,
             self.shadows_ms,
             self.lumen_gi_ms,
@@ -855,25 +1301,102 @@ impl GpuPassesSnapshot {
             self.clouds_ms,
             self.fog_water_ms,
             self.dlss_post_ms,
+            self.deferred_light_ms,
+            self.stochastic_light_ms,
+            self.vt_update_ms,
+            self.global_sdf_ms,
+            self.sky_atmo_ms,
+            self.translucency_ms,
+            self.hair_ms,
+            self.fx_niagara_ms,
+            self.rdg_sync_clear_ms,
             self.other_ms,
+            self.other_gfx_ms,
+            self.other_async_ms,
             self.async_ms,
             self.sum_gfx_ms,
             self.wall_ms,
+            top_s,
         )
     }
 }
 
+/// Fixed-capacity open-addressed accumulator for attributing `GpuStage::Other` spans by `(exec_rva, pipeline)`.
+const OTHER_RVA_TABLE_CAP: usize = 256;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct OtherRvaEntry {
+    exec_rva: u32,
+    pipeline: u8,
+    used: bool,
+    total_us: u64,
+    calls: u64,
+}
+
 /// Pure accumulator for harvesting completed frames from the timestamp ring buffer into a 5 s window.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct GpuPassWindowAccum {
     pub frames: u32,
     pub spans_total: u64,
     pub wall_us_total: u64,
+    pub last_ev_count: u32,
+    pub last_rdg_passes: u32,
     pub stage_us_gfx: [u64; GPU_STAGE_COUNT],
     pub stage_us_async: [u64; GPU_STAGE_COUNT],
+    other_rvas: [OtherRvaEntry; OTHER_RVA_TABLE_CAP],
+}
+
+impl Default for GpuPassWindowAccum {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl GpuPassWindowAccum {
+    pub const fn new() -> Self {
+        Self {
+            frames: 0,
+            spans_total: 0,
+            wall_us_total: 0,
+            last_ev_count: 0,
+            last_rdg_passes: 0,
+            stage_us_gfx: [0; GPU_STAGE_COUNT],
+            stage_us_async: [0; GPU_STAGE_COUNT],
+            other_rvas: [OtherRvaEntry {
+                exec_rva: 0,
+                pipeline: 0,
+                used: false,
+                total_us: 0,
+                calls: 0,
+            }; OTHER_RVA_TABLE_CAP],
+        }
+    }
+
+    #[inline]
+    fn record_other_rva(&mut self, exec_rva: u32, pipeline: u8, dt_us: u64) {
+        if exec_rva == 0 {
+            return;
+        }
+        let hash = ((exec_rva.wrapping_mul(0x9E37_79B1) ^ (pipeline as u32)) as usize)
+            & (OTHER_RVA_TABLE_CAP - 1);
+        for probe in 0..OTHER_RVA_TABLE_CAP {
+            let slot = (hash + probe) & (OTHER_RVA_TABLE_CAP - 1);
+            let e = &mut self.other_rvas[slot];
+            if !e.used {
+                e.exec_rva = exec_rva;
+                e.pipeline = pipeline;
+                e.used = true;
+                e.total_us = dt_us;
+                e.calls = 1;
+                return;
+            }
+            if e.exec_rva == exec_rva && e.pipeline == pipeline {
+                e.total_us = e.total_us.saturating_add(dt_us);
+                e.calls = e.calls.saturating_add(1);
+                return;
+            }
+        }
+    }
     /// Harvest one completed frame's spans against its resolved microsecond timestamp buffer.
     /// Rejects unresolved (`0`) or implausible (`> 250 ms`) spans cleanly. Computes exact merged-interval
     /// wall-clock GPU union (`wall_us_total`) across Graphics + AsyncCompute queues.
@@ -904,6 +1427,9 @@ impl GpuPassWindowAccum {
                 frame_async[idx] = frame_async[idx].saturating_add(dt);
             } else {
                 frame_gfx[idx] = frame_gfx[idx].saturating_add(dt);
+            }
+            if idx == GpuStage::Other.as_idx() {
+                self.record_other_rva(sp.exec_rva, sp.pipeline, dt);
             }
             intervals.push((t0, t1));
             valid_spans += 1;
@@ -959,6 +1485,24 @@ impl GpuPassWindowAccum {
             gfx_ms[i] = g + a;
         }
 
+        let mut top_entries: Vec<OtherRvaEntry> = self
+            .other_rvas
+            .iter()
+            .copied()
+            .filter(|e| e.used && e.total_us > 0)
+            .collect();
+        top_entries.sort_unstable_by(|a, b| b.total_us.cmp(&a.total_us));
+        let mut top_other = [TopOtherPass::default(); TOP_OTHER_CAP];
+        let top_other_len = top_entries.len().min(TOP_OTHER_CAP);
+        for (i, e) in top_entries.iter().take(top_other_len).enumerate() {
+            top_other[i] = TopOtherPass {
+                exec_rva: e.exec_rva,
+                pipeline: e.pipeline,
+                ms: to_ms(e.total_us),
+                calls_per_frame: (e.calls as f64) / nf,
+            };
+        }
+
         let snap = GpuPassesSnapshot {
             active,
             hooks_installed,
@@ -968,6 +1512,8 @@ impl GpuPassWindowAccum {
             } else {
                 0.0
             },
+            ev_count: self.last_ev_count,
+            rdg_passes: self.last_rdg_passes,
             base_nanite_ms: gfx_ms[GpuStage::BaseNanite.as_idx()],
             shadows_ms: gfx_ms[GpuStage::Shadows.as_idx()],
             lumen_gi_ms: gfx_ms[GpuStage::LumenGi.as_idx()],
@@ -975,10 +1521,23 @@ impl GpuPassWindowAccum {
             clouds_ms: gfx_ms[GpuStage::Clouds.as_idx()],
             fog_water_ms: gfx_ms[GpuStage::FogWater.as_idx()],
             dlss_post_ms: gfx_ms[GpuStage::DlssPost.as_idx()],
+            deferred_light_ms: gfx_ms[GpuStage::DeferredLight.as_idx()],
+            stochastic_light_ms: gfx_ms[GpuStage::StochasticLight.as_idx()],
+            vt_update_ms: gfx_ms[GpuStage::VirtualTexture.as_idx()],
+            global_sdf_ms: gfx_ms[GpuStage::GlobalSdf.as_idx()],
+            sky_atmo_ms: gfx_ms[GpuStage::SkyAtmo.as_idx()],
+            translucency_ms: gfx_ms[GpuStage::Translucency.as_idx()],
+            hair_ms: gfx_ms[GpuStage::HairStrands.as_idx()],
+            fx_niagara_ms: gfx_ms[GpuStage::FxNiagara.as_idx()],
+            rdg_sync_clear_ms: gfx_ms[GpuStage::RdgSyncClear.as_idx()],
             other_ms: gfx_ms[GpuStage::Other.as_idx()],
+            other_gfx_ms: to_ms(self.stage_us_gfx[GpuStage::Other.as_idx()]),
+            other_async_ms: to_ms(self.stage_us_async[GpuStage::Other.as_idx()]),
             async_ms: async_sum,
             sum_gfx_ms: gfx_sum,
             wall_ms: to_ms(self.wall_us_total),
+            top_other_len,
+            top_other,
         };
 
         self.frames = 0;
@@ -986,6 +1545,11 @@ impl GpuPassWindowAccum {
         self.wall_us_total = 0;
         self.stage_us_gfx = [0; GPU_STAGE_COUNT];
         self.stage_us_async = [0; GPU_STAGE_COUNT];
+        for e in &mut self.other_rvas {
+            e.used = false;
+            e.total_us = 0;
+            e.calls = 0;
+        }
         snap
     }
 }
@@ -1035,11 +1599,11 @@ mod win_gpu_prof {
     /// ~14-20 complete, zero-double-counted frames per 5 s window across all ~500-700 RDG passes!
     const SAMPLE_STRIDE: u32 = 16;
     const RING_FRAMES: usize = 8;
-    const SLOTS_PER_FRAME: usize = 1536;
+    const SLOTS_PER_FRAME: usize = 2048;
     const RING_TOTAL_U64S: usize = RING_FRAMES * SLOTS_PER_FRAME;
     const RING_BYTES: usize = RING_TOTAL_U64S * std::mem::size_of::<u64>();
     const MAX_PASSES_PER_FRAME: usize = 2048;
-    const MAX_SPANS_PER_FRAME: usize = 768;
+    const MAX_SPANS_PER_FRAME: usize = 1024;
 
     #[repr(C)]
     struct MemoryBasicInformation {
@@ -1144,6 +1708,7 @@ mod win_gpu_prof {
                     pipeline: 1,
                     begin_slot: 0,
                     end_slot: 0,
+                    exec_rva: 0,
                 }; MAX_SPANS_PER_FRAME],
             }
         }
@@ -1176,19 +1741,13 @@ mod win_gpu_prof {
     static ORIG_DEFERRED_RENDER: AtomicUsize = AtomicUsize::new(0);
     static ORIG_RDG_EXECUTE: AtomicUsize = AtomicUsize::new(0);
     static ORIG_RDG_EXECUTE_PASS: AtomicUsize = AtomicUsize::new(0);
-    static STAGE_ORIG_SLOTS: [AtomicUsize; 48] = [const { AtomicUsize::new(0) }; 48];
+    static STAGE_ORIG_SLOTS: [AtomicUsize; 96] = [const { AtomicUsize::new(0) }; 96];
 
     static FRAMES_META: Mutex<[FrameMetadata; RING_FRAMES]> =
         Mutex::new([const { FrameMetadata::new() }; RING_FRAMES]);
     static mut ACTIVE_SPANS_BUF: [[GpuSpanRecord; MAX_SPANS_PER_FRAME]; RING_FRAMES] =
-        [[GpuSpanRecord { stage: 0, pipeline: 1, begin_slot: 0, end_slot: 0 }; MAX_SPANS_PER_FRAME]; RING_FRAMES];
-    static WINDOW_ACCUM: Mutex<GpuPassWindowAccum> = Mutex::new(GpuPassWindowAccum {
-        frames: 0,
-        spans_total: 0,
-        wall_us_total: 0,
-        stage_us_gfx: [0; GPU_STAGE_COUNT],
-        stage_us_async: [0; GPU_STAGE_COUNT],
-    });
+        [[GpuSpanRecord { stage: 0, pipeline: 1, begin_slot: 0, end_slot: 0, exec_rva: 0 }; MAX_SPANS_PER_FRAME]; RING_FRAMES];
+    static WINDOW_ACCUM: Mutex<GpuPassWindowAccum> = Mutex::new(GpuPassWindowAccum::new());
     static STANDALONE_PATCHES: Mutex<Vec<StandalonePatch>> = Mutex::new(Vec::new());
 
     struct DetourGuard;
@@ -1463,9 +2022,9 @@ mod win_gpu_prof {
             *((b_addr + abi::RDG_BUILDER_PASSES_NUM_OFF) as *const u32)
         } as usize;
         let clamped_passes = num_passes.min(MAX_PASSES_PER_FRAME);
-        unsafe {
+        let ev_n_recorded = unsafe {
             let st = std::ptr::addr_of!(STAGE_TRACKER);
-            let ev_n = ((*st).event_count.load(Ordering::Acquire) as usize).min(256);
+            let ev_n = ((*st).event_count.load(Ordering::Acquire) as usize).min(1024);
             let ev_slice = std::slice::from_raw_parts((*st).events.as_ptr(), ev_n);
             let map_slice = std::slice::from_raw_parts_mut(
                 std::ptr::addr_of_mut!(PASS_STAGE_MAP) as *mut u8,
@@ -1473,6 +2032,11 @@ mod win_gpu_prof {
             );
             replay_stage_events(ev_slice, map_slice);
             PASS_STAGE_LEN.store(clamped_passes as u32, Ordering::Release);
+            ev_n as u32
+        };
+        if let Ok(mut acc) = WINDOW_ACCUM.lock() {
+            acc.last_ev_count = ev_n_recorded;
+            acc.last_rdg_passes = num_passes as u32;
         }
 
         // 2. Harvest the completed sampled frame from 2 sample slots ago (>=16 frames / ~250ms old -> 100% resolved!).
@@ -1590,13 +2154,29 @@ mod win_gpu_prof {
         unsafe { orig(cmd_list, pass) };
         unsafe { enqueue_timestamp(cmd_list, end_ptr, pipe_norm) };
 
+        let mut exec_rva = 0u32;
+        let img_end = base.saturating_add(crate::hooks::CLIENT_EXPECTED_IMAGE_SIZE as usize);
+        let vtbl = unsafe { *(pass as *const usize) };
+        if vtbl >= base && vtbl < img_end {
+            let exec_fn = unsafe { *((vtbl + 8) as *const usize) };
+            if exec_fn >= base && exec_fn < img_end {
+                exec_rva = (exec_fn - base) as u32;
+            }
+        }
+        let final_stage = if stage == GpuStage::Other as u8 {
+            classify_unscoped_pass_stage(exec_rva) as u8
+        } else {
+            stage
+        };
+
         unsafe {
             let dst = std::ptr::addr_of_mut!(ACTIVE_SPANS_BUF) as *mut [GpuSpanRecord; MAX_SPANS_PER_FRAME];
             (*dst.add(frame_idx))[span_idx] = GpuSpanRecord {
-                stage,
+                stage: final_stage,
                 pipeline: pipe_norm,
                 begin_slot,
                 end_slot,
+                exec_rva,
             };
         }
     }
@@ -1765,8 +2345,8 @@ mod win_gpu_prof {
         EXE_BASE.store(base, Ordering::Release);
         DETACHING.store(false, Ordering::Release);
 
-        // Allocate one 8 KiB executable page for the shared exit thunk + all 24 stage entry thunks.
-        let Some(thunk_page) = alloc_exec_any(8192) else {
+        // Allocate one 32 KiB executable page for the shared exit thunk + up to 96 stage entry thunks.
+        let Some(thunk_page) = alloc_exec_any(32768) else {
             INSTALLED.store(false, Ordering::Release);
             return 0;
         };
@@ -1824,7 +2404,7 @@ mod win_gpu_prof {
                 sh.stage,
                 abi::RDG_BUILDER_PASSES_NUM_OFF as u32,
             );
-            if cursor + entry_code.len() > 8192 {
+            if cursor + entry_code.len() > 32768 {
                 break;
             }
             let entry_ptr = unsafe { thunk_page.add(cursor) };
@@ -2019,13 +2599,13 @@ mod tests {
             0,            // 8: unresolved (must be ignored)
         ];
         let spans = [
-            GpuSpanRecord { stage: GpuStage::BaseNanite as u8, pipeline: 1, begin_slot: 0, end_slot: 1 },
-            GpuSpanRecord { stage: GpuStage::Shadows as u8, pipeline: 1, begin_slot: 1, end_slot: 2 },
-            GpuSpanRecord { stage: GpuStage::Clouds as u8, pipeline: 1, begin_slot: 2, end_slot: 3 },
-            GpuSpanRecord { stage: GpuStage::DlssPost as u8, pipeline: 1, begin_slot: 3, end_slot: 4 },
-            GpuSpanRecord { stage: GpuStage::Other as u8, pipeline: 1, begin_slot: 4, end_slot: 5 },
-            GpuSpanRecord { stage: GpuStage::LumenGi as u8, pipeline: 2, begin_slot: 6, end_slot: 7 },
-            GpuSpanRecord { stage: GpuStage::FogWater as u8, pipeline: 1, begin_slot: 7, end_slot: 8 },
+            GpuSpanRecord { stage: GpuStage::BaseNanite as u8, pipeline: 1, begin_slot: 0, end_slot: 1, exec_rva: 0x1000 },
+            GpuSpanRecord { stage: GpuStage::Shadows as u8, pipeline: 1, begin_slot: 1, end_slot: 2, exec_rva: 0x2000 },
+            GpuSpanRecord { stage: GpuStage::Clouds as u8, pipeline: 1, begin_slot: 2, end_slot: 3, exec_rva: 0x3000 },
+            GpuSpanRecord { stage: GpuStage::DlssPost as u8, pipeline: 1, begin_slot: 3, end_slot: 4, exec_rva: 0x4000 },
+            GpuSpanRecord { stage: GpuStage::Other as u8, pipeline: 1, begin_slot: 4, end_slot: 5, exec_rva: 0x03AA_1234 },
+            GpuSpanRecord { stage: GpuStage::LumenGi as u8, pipeline: 2, begin_slot: 6, end_slot: 7, exec_rva: 0x5000 },
+            GpuSpanRecord { stage: GpuStage::FogWater as u8, pipeline: 1, begin_slot: 7, end_slot: 8, exec_rva: 0x6000 },
         ];
         assert!(acc.harvest_frame(&spans, &ts1));
         let snap = acc.drain_snapshot(true, 28);
@@ -2036,6 +2616,11 @@ mod tests {
         assert!((snap.clouds_ms - 3.4).abs() < 1e-6);
         assert!((snap.dlss_post_ms - 1.2).abs() < 1e-6);
         assert!((snap.other_ms - 0.6).abs() < 1e-6);
+        assert!((snap.other_gfx_ms - 0.6).abs() < 1e-6);
+        assert!((snap.other_async_ms - 0.0).abs() < 1e-6);
+        assert_eq!(snap.top_other_len, 1);
+        assert_eq!(snap.top_other[0].exec_rva, 0x03AA_1234);
+        assert!((snap.top_other[0].ms - 0.6).abs() < 1e-6);
         assert!((snap.async_ms - 2.1).abs() < 1e-6);
         // Non-overlapping wall-clock union: [1_000_000..1_012_900] (12.9ms) + [2_000_000..2_002_100] (2.1ms) = 15.0ms
         assert!((snap.wall_ms - 15.0).abs() < 1e-6);
@@ -2048,8 +2633,8 @@ mod tests {
             1_014_000,    // 3: Async ends 4.0ms after Gfx -> total async 11.0ms, wall union 14.0ms!
         ];
         let spans2 = [
-            GpuSpanRecord { stage: GpuStage::BaseNanite as u8, pipeline: 1, begin_slot: 0, end_slot: 1 },
-            GpuSpanRecord { stage: GpuStage::LumenGi as u8, pipeline: 2, begin_slot: 2, end_slot: 3 },
+            GpuSpanRecord { stage: GpuStage::BaseNanite as u8, pipeline: 1, begin_slot: 0, end_slot: 1, exec_rva: 0x1000 },
+            GpuSpanRecord { stage: GpuStage::LumenGi as u8, pipeline: 2, begin_slot: 2, end_slot: 3, exec_rva: 0x5000 },
         ];
         assert!(acc.harvest_frame(&spans2, &ts2));
         let snap2 = acc.drain_snapshot(true, 40);
@@ -2060,6 +2645,16 @@ mod tests {
         let j = snap.to_json();
         assert!(j.contains("\"clouds_ms\":3.400"));
         assert!(j.contains("\"shadows_ms\":3.200"));
+    }
+
+    #[test]
+    fn unscoped_pass_classifier_routes_verified_rdg_sync_and_readback_rvas() {
+        assert_eq!(classify_unscoped_pass_stage(0x0373_6A30), GpuStage::RdgSyncClear);
+        assert_eq!(classify_unscoped_pass_stage(0x038E_B1F0), GpuStage::RdgSyncClear);
+        assert_eq!(classify_unscoped_pass_stage(0x0321_A060), GpuStage::BaseNanite);
+        assert_eq!(classify_unscoped_pass_stage(0x0409_ED90), GpuStage::Shadows);
+        assert_eq!(classify_unscoped_pass_stage(0x041A_A980), GpuStage::Translucency);
+        assert_eq!(classify_unscoped_pass_stage(0x02E5_1F10), GpuStage::Other);
     }
 
     #[test]

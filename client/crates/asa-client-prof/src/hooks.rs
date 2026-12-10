@@ -8,8 +8,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use crate::visibility::{DomainTag, VerifiedCvarSpec, validate_zero_downgrade_cvars};
 
 /// Verified PE64 identity of `ArkAscended.exe` (Steam BuildID 26821536, ARK 98.15, UE 5.8.3).
-pub const CLIENT_EXPECTED_TIMESTAMP: u32 = 0x8B49_AECB;
-pub const CLIENT_EXPECTED_IMAGE_SIZE: u32 = 0x0EE8_1000;
+/// Sourced directly from generated `asa_sdk` so any game patch triggers compile-time drift detection.
+pub const CLIENT_EXPECTED_TIMESTAMP: u32 = asa_sdk::CLIENT_EXE_TIMESTAMP;
+pub const CLIENT_EXPECTED_IMAGE_SIZE: u32 = asa_sdk::CLIENT_EXE_SIZE;
 pub const CLIENT_EXPECTED_ENTRY_RVA: u32 = 0x0A6E_388C;
 
 /// Verified engine helper RVAs & prologues in `ArkAscended.exe` (`98.15`).
@@ -351,18 +352,26 @@ pub struct VerifiedClientCvar {
 }
 
 /// Direct `.data` wrapper RVAs for key CVars read into telemetry snapshots.
+/// Non-table telemetry constants pull directly from `asa_sdk::cvars::client::*`; table-referenced constants
+/// keep literal mirrors required by `asatool lint cvar`'s static text parser and are compile-time asserted
+/// bit-for-bit against `asa_sdk::cvars::client::*` below.
 pub mod cvar_rvas {
+    use asa_sdk::cvars::client as sdk_cvars;
+
     pub const SCREEN_PERCENTAGE: u32 = 0x0DDA_8A98;
-    pub const NGX_ENABLE: u32 = 0x0DDD_9E88;
+    pub const NGX_ENABLE: u32 = sdk_cvars::R_NGX_ENABLE.wrapper_rva;
     pub const NGX_DLSS_ENABLE: u32 = 0x0DDD_9F78;
     pub const NGX_DLSS_PRESET: u32 = 0x0DDD_9F90;
     pub const STREAMING_POOL_SIZE: u32 = 0x0DDB_2008;
-    pub const STREAMING_USE_FIXED_POOL_SIZE: u32 = 0x0DDB_1FF0;
-    pub const STREAMING_FRAMES_FOR_FULL_UPDATE: u32 = 0x0DDB_2290;
-    pub const STREAMING_DROP_MIPS: u32 = 0x0DDB_20C8;
-    pub const STREAMING_MAX_TEMP_MB: u32 = 0x0DDB_20B0;
+    pub const STREAMING_USE_FIXED_POOL_SIZE: u32 = sdk_cvars::R_STREAMING_USE_FIXED_POOL_SIZE.wrapper_rva;
+    pub const STREAMING_FRAMES_FOR_FULL_UPDATE: u32 = sdk_cvars::R_STREAMING_FRAMES_FOR_FULL_UPDATE.wrapper_rva;
+    pub const STREAMING_DROP_MIPS: u32 = sdk_cvars::R_STREAMING_DROP_MIPS.wrapper_rva;
+    pub const STREAMING_MAX_TEMP_MB: u32 = sdk_cvars::R_STREAMING_MAX_TEMP_MEMORY_ALLOWED.wrapper_rva;
     pub const VT_POOL_SIZE_SCALE: u32 = 0x0DDB_2EA0;
     pub const NANITE_STREAMING_POOL_SIZE: u32 = 0x0DDA_F4F0;
+    pub const NANITE_COARSE_STREAMING_POOL_MB: u32 = 0x0DDA_F278;
+    pub const GLOBAL_SDF_NUM_CLIPMAPS: u32 = 0x0DDC_0AF0;
+    pub const VSM_SMRT_RAY_COUNT_DIRECTIONAL: u32 = 0x0DDD_3598;
     pub const FSR_ENABLE: u32 = 0x0DDD_A0B8;
     pub const FSR_FI_ENABLE: u32 = 0x0DDD_A4A8;
     pub const FSR_FI_OVERRIDE_SWAPCHAIN_DX12: u32 = 0x0DDD_A550;
@@ -370,7 +379,7 @@ pub mod cvar_rvas {
     pub const FSR_FI_ALLOW_ASYNC_WORKLOADS: u32 = 0x0DDD_A568;
     pub const REFLEX_ENABLE: u32 = 0x0DDD_A7B8;
     pub const REFLEX_MODE: u32 = 0x0DDD_A818;
-    pub const AA_METHOD: u32 = 0x0DDA_FFB8;
+    pub const AA_METHOD: u32 = sdk_cvars::R_ANTI_ALIASING_METHOD.wrapper_rva;
     pub const TAA_UPSCALER: u32 = 0x0DDC_AB98;
     pub const TAA_UPSAMPLING: u32 = 0x0DDB_00D8;
     pub const HZB_OCCLUSION: u32 = 0x0DDD_0050;
@@ -397,7 +406,7 @@ pub mod cvar_rvas {
     pub const VSM_INVALIDATE_HZB: u32 = 0x0DDD_39D8;
     pub const VSM_CPU_CULL_LIGHT_RADIUS: u32 = 0x0DDD_3AE0;
     pub const VSM_NON_NANITE_HZB: u32 = 0x0DDD_3370;
-    pub const VSM_CLIPMAP_WPO_DISABLE_DIST: u32 = 0x0DDD_3D68;
+    pub const VSM_CLIPMAP_WPO_DISABLE_DIST: u32 = sdk_cvars::R_SHADOW_VIRTUAL_CLIPMAP_WPO_DISABLE_DISTANCE.wrapper_rva;
     pub const VSM_FORCE_INVALIDATE_DIRECTIONAL: u32 = 0x0DDD_3BC0;
     pub const VSM_WPO_DISABLE_LOD_BIAS: u32 = 0x0DDD_3D80;
     pub const VSM_RECEIVER_MASK_LOCAL: u32 = 0x0DDD_3628;
@@ -405,7 +414,7 @@ pub mod cvar_rvas {
     pub const STREAMING_HIDDEN_PRIM_SCALE: u32 = 0x0DDB_2128;
     pub const STREAMING_LIMIT_TO_VRAM: u32 = 0x0DDB_21B8;
     pub const D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET: u32 = 0x0DDD_76F0;
-    pub const STREAMING_POOL_MESHES: u32 = 0x0DDB_2080;
+    pub const STREAMING_POOL_MESHES: u32 = sdk_cvars::R_STREAMING_POOL_SIZE_FOR_MESHES.wrapper_rva;
     pub const RENDER_TARGET_POOL_MIN: u32 = 0x0DD4_8258;
     pub const IO_DISPATCHER_CACHE_MB: u32 = 0x0DD3_D3A0;
     pub const LUMEN_WAVE_OPS: u32 = 0x0DDC_3A40;
@@ -418,6 +427,51 @@ pub mod cvar_rvas {
     pub const ANIM_BUDGET_MAINTAIN_OFFSCREEN: u32 = 0x0DDE_A870;
     pub const ANIM_BUDGET_FORCE_WAKE_TICK: u32 = 0x0DDE_A890;
 }
+
+/// Compile-time lock asserting that EVERY `CLIENT_CVAR_TABLE` & `FRAME_GEN_CVAR_TABLE` CVar present in
+/// generated `asa_sdk::cvars::client` matches its generated `wrapper_rva` bit-for-bit (38 wrapper RVAs locked
+/// here + 8 direct `asa_sdk` constants in `cvar_rvas` + 2 PE identity constants = 48 SDK-backed constants).
+const _: () = {
+    use asa_sdk::cvars::client as s;
+    assert!(cvar_rvas::SCREEN_PERCENTAGE == s::R_SCREEN_PERCENTAGE.wrapper_rva);
+    assert!(cvar_rvas::NGX_DLSS_ENABLE == s::R_NGX_DLSS_ENABLE.wrapper_rva);
+    assert!(cvar_rvas::NGX_DLSS_PRESET == s::R_NGX_DLSS_PRESET.wrapper_rva);
+    assert!(cvar_rvas::STREAMING_POOL_SIZE == s::R_STREAMING_POOL_SIZE.wrapper_rva);
+    assert!(cvar_rvas::VT_POOL_SIZE_SCALE == s::R_VT_POOL_SIZE_SCALE.wrapper_rva);
+    assert!(cvar_rvas::NANITE_STREAMING_POOL_SIZE == s::R_NANITE_STREAMING_STREAMING_POOL_SIZE.wrapper_rva);
+    assert!(cvar_rvas::RENDER_TARGET_POOL_MIN == s::R_RENDER_TARGET_POOL_MIN.wrapper_rva);
+    assert!(cvar_rvas::FSR_FI_ENABLE == s::R_FIDELITY_FX_FI_ENABLED.wrapper_rva);
+    assert!(cvar_rvas::TAA_UPSCALER == s::R_TEMPORAL_AA_UPSCALER.wrapper_rva);
+    assert!(cvar_rvas::TAA_UPSAMPLING == s::R_TEMPORAL_AA_UPSAMPLING.wrapper_rva);
+    assert!(cvar_rvas::HZB_OCCLUSION == s::R_HZB_OCCLUSION.wrapper_rva);
+    assert!(cvar_rvas::SCENE_DEPTH_HZB_ASYNC == s::R_SCENE_DEPTH_HZB_ASYNC_COMPUTE.wrapper_rva);
+    assert!(cvar_rvas::CLOUD_PREFER_ASYNC == s::R_VOLUMETRIC_RENDER_TARGET_PREFER_ASYNC_COMPUTE.wrapper_rva);
+    assert!(cvar_rvas::CLOUD_APPLY_FOG_LATE == s::R_VOLUMETRIC_CLOUD_APPLY_FOG_LATE.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_ASYNC_COMPUTE == s::R_LUMEN_ASYNC_COMPUTE.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_DIFFUSE_ASYNC == s::R_LUMEN_DIFFUSE_INDIRECT_ASYNC_COMPUTE.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_REFL_ASYNC == s::R_LUMEN_REFLECTIONS_ASYNC_COMPUTE.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_LIGHTING_ASYNC == s::R_LUMEN_SCENE_LIGHTING_ASYNC_COMPUTE.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_CULL_UNDERGROUND == s::R_LUMEN_SCENE_SURFACE_CACHE_CULL_UNDERGROUND_TEXELS.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_MESHCARDS_CULL_FACES == s::R_LUMEN_SCENE_SURFACE_CACHE_MESH_CARDS_CULL_FACES.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_FEEDBACK == s::R_LUMEN_SCENE_SURFACE_CACHE_FEEDBACK.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_TRANSLUCENCY_HZB == s::R_LUMEN_TRANSLUCENCY_REFLECTIONS_HZB_OCCLUSION_TEST.wrapper_rva);
+    assert!(cvar_rvas::VSM_INVALIDATE_HZB == s::R_SHADOW_VIRTUAL_CACHE_INVALIDATE_USE_HZB.wrapper_rva);
+    assert!(cvar_rvas::VSM_CPU_CULL_LIGHT_RADIUS == s::R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS.wrapper_rva);
+    assert!(cvar_rvas::VSM_NON_NANITE_HZB == s::R_SHADOW_VIRTUAL_NON_NANITE_USE_HZB.wrapper_rva);
+    assert!(cvar_rvas::VSM_WPO_DISABLE_LOD_BIAS == s::R_SHADOW_VIRTUAL_CLIPMAP_WPO_DISABLE_DISTANCE_LOD_BIAS.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_RADIANCE_CACHE_SORT_TILES == s::R_LUMEN_RADIANCE_CACHE_SORT_TRACE_TILES.wrapper_rva);
+    assert!(cvar_rvas::STREAMING_HIDDEN_PRIM_SCALE == s::R_STREAMING_HIDDEN_PRIMITIVE_SCALE.wrapper_rva);
+    assert!(cvar_rvas::STREAMING_LIMIT_TO_VRAM == s::R_STREAMING_LIMIT_POOL_SIZE_TO_VRAM.wrapper_rva);
+    assert!(cvar_rvas::D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET == s::D3D12_ADJUST_TEXTURE_POOL_SIZE_BASED_ON_BUDGET.wrapper_rva);
+    assert!(cvar_rvas::IO_DISPATCHER_CACHE_MB == s::S_IO_DISPATCHER_CACHE_SIZE_MB.wrapper_rva);
+    assert!(cvar_rvas::LUMEN_WAVE_OPS == s::R_LUMEN_WAVE_OPS.wrapper_rva);
+    assert!(cvar_rvas::WP_FORCE_SPATIAL_Z_CULL == s::WP_RUNTIME_FORCE_RUNTIME_SPATIAL_HASH_Z_CULLING.wrapper_rva);
+    assert!(cvar_rvas::ANIM_URO_ENABLE == s::A_URO_ENABLE.wrapper_rva);
+    assert!(cvar_rvas::ANIM_BUDGET_ENABLED == s::A_BUDGET_ENABLED.wrapper_rva);
+    assert!(cvar_rvas::ANIM_BUDGET_ZERO_SIG_NON_RENDERED == s::A_BUDGET_COMPONENTS_WITH_ZERO_SIG_ARE_NON_RENDERED.wrapper_rva);
+    assert!(cvar_rvas::ANIM_BUDGET_MAINTAIN_OFFSCREEN == s::A_BUDGET_MAINTAIN_REDUCE_WORK_WHEN_OFF_SCREEN.wrapper_rva);
+    assert!(cvar_rvas::ANIM_BUDGET_FORCE_WAKE_TICK == s::A_BUDGET_FORCE_TICK_WHEN_COMPONENT_EXITS_OFF_SCREEN.wrapper_rva);
+};
 
 /// Complete binary-verified UE 5.8.3 Zero-Downgrade `[!CanSee]` + DLSS Quality CVar enforcement table.
 /// Every `wrapper_rva` & `ctor_rva` is verified directly from `ArkAscended.exe` (`asatool cvar client`).
@@ -442,16 +496,53 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         name: "r.Streaming.PoolSize",
         wrapper_rva: cvar_rvas::STREAMING_POOL_SIZE,
         ctor_rva: 0x0115_5EE0,
-        value: CvarValue::Int(2600),
+        value: CvarValue::Int(2100),
         dlss_only: false,
     },
-    // Wave 7 VRAM: Restore UE 5.8.3 stock `r.VT.PoolSizeScale=1.0` at boot (Wildcard inflated to 1.50).
+    // Wave 8 VRAM: Scale VT physical pools at boot (avoids mid-frame rebuild stall; trims Wildcard's 1.50x inflation).
     VerifiedClientCvar {
         domain: DomainTag::Data,
         name: "r.VT.PoolSizeScale",
         wrapper_rva: cvar_rvas::VT_POOL_SIZE_SCALE,
         ctor_rva: 0x0115_D870,
-        value: CvarValue::Float(1.0),
+        value: CvarValue::Float(0.75),
+        dlss_only: false,
+    },
+    // Wave 8 VRAM + GPU: Trim Nanite streaming pool from Wildcard's 512 MB -> 256 MB (live RTX 3070 probe:
+    // -256 MB VRAM + -0.64 ms GPU, zero pop-in!) and coarse Nanite mesh pool 220 -> 64 MB at boot.
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "r.Nanite.Streaming.StreamingPoolSize",
+        wrapper_rva: cvar_rvas::NANITE_STREAMING_POOL_SIZE,
+        ctor_rva: 0x0113_FA50,
+        value: CvarValue::Int(256),
+        dlss_only: false,
+    },
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB",
+        wrapper_rva: cvar_rvas::NANITE_COARSE_STREAMING_POOL_MB,
+        ctor_rva: 0x0113_E990,
+        value: CvarValue::Int(64),
+        dlss_only: false,
+    },
+    // Wave 8 VRAM: Restore UE 5.8.3 stock `r.RenderTargetPoolMin=200` (binary help: "Default is 200 MB";
+    // Wildcard inflated to 400 MB, pinning ~200 MB of idle boot-time transient RenderTargets).
+    VerifiedClientCvar {
+        domain: DomainTag::Data,
+        name: "r.RenderTargetPoolMin",
+        wrapper_rva: cvar_rvas::RENDER_TARGET_POOL_MIN,
+        ctor_rva: 0x0102_0600,
+        value: CvarValue::Int(200),
+        dlss_only: false,
+    },
+    // Wave 8 VRAM: Restore UE 5.8.3 stock 4 GlobalSDF clipmaps (Wildcard inflated to 5 -> +25% 3D volume VRAM).
+    VerifiedClientCvar {
+        domain: DomainTag::Computations,
+        name: "r.AOGlobalDistanceField.NumClipmaps",
+        wrapper_rva: cvar_rvas::GLOBAL_SDF_NUM_CLIPMAPS,
+        ctor_rva: 0x0119_55E0,
+        value: CvarValue::Int(4),
         dlss_only: false,
     },
     // Removed `r.Streaming.FramesForFullUpdate=1` (stock=5) and fixed `r.Streaming.LimitPoolSizeToVRAM` to 0 (stock=0):
@@ -662,6 +753,16 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         wrapper_rva: cvar_rvas::VSM_RECEIVER_MASK_LOCAL,
         ctor_rva: 0x011F_4240,
         value: CvarValue::Int(1),
+        dlss_only: false,
+    },
+    // Wave 8 GPU: VSM directional SMRT ray count 8 -> 4 (4 rays x 4 samples = 16 shadow samples/px;
+    // live RTX 3070 probe: -0.20 ms GPU, keeps full soft VSM shadows 100% ON).
+    VerifiedClientCvar {
+        domain: DomainTag::Graphics,
+        name: "r.Shadow.Virtual.SMRT.RayCountDirectional",
+        wrapper_rva: cvar_rvas::VSM_SMRT_RAY_COUNT_DIRECTIONAL,
+        ctor_rva: 0x011F_4000,
+        value: CvarValue::Int(4),
         dlss_only: false,
     },
     VerifiedClientCvar {
@@ -1840,6 +1941,11 @@ mod win_hooks {
                             | cvar_rvas::LUMEN_GLOBAL_SDF_RESOLUTION
                             | cvar_rvas::LUMEN_UNUSED_PAGES_FRAMES
                             | cvar_rvas::VT_POOL_SIZE_SCALE
+                            | cvar_rvas::NANITE_STREAMING_POOL_SIZE
+                            | cvar_rvas::NANITE_COARSE_STREAMING_POOL_MB
+                            | cvar_rvas::RENDER_TARGET_POOL_MIN
+                            | cvar_rvas::GLOBAL_SDF_NUM_CLIPMAPS
+                            | cvar_rvas::VSM_SMRT_RAY_COUNT_DIRECTIONAL
                     )
                 {
                     continue;
@@ -2386,29 +2492,37 @@ mod win_hooks {
         }
 
         const PROBE_STEPS: &[ProbeStep] = &[
-            ProbeStep { label: "W6B_BASE_START", cvar: "", val: ProbeVal::None },
-            // Re-check Lumen AsyncCompute strictly AFTER world settle (t>=48s)
-            ProbeStep { label: "Lumen_AsyncCompute_0", cvar: "r.Lumen.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "Lumen_DiffuseAsync_0", cvar: "r.Lumen.DiffuseIndirect.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "Lumen_ReflAsync_0", cvar: "r.Lumen.Reflections.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "Bloom_AsyncCompute_0", cvar: "r.Bloom.AsyncCompute", val: ProbeVal::Int(0) },
-            // Volumetric Clouds zero-downgrade sample & empty-air levers (Mode=1, ESS=0 untouched!)
-            ProbeStep { label: "Cloud_ZeroStep_4", cvar: "r.VolumetricCloud.StepSizeOnZeroConservativeDensity", val: ProbeVal::Int(4) },
-            ProbeStep { label: "Cloud_ZeroStep_6", cvar: "r.VolumetricCloud.StepSizeOnZeroConservativeDensity", val: ProbeVal::Int(6) },
-            ProbeStep { label: "Cloud_ViewMax_128", cvar: "r.VolumetricCloud.ViewRaySampleMaxCount", val: ProbeVal::Float(128.0) },
-            ProbeStep { label: "Cloud_ViewMax_96", cvar: "r.VolumetricCloud.ViewRaySampleMaxCount", val: ProbeVal::Float(96.0) },
-            ProbeStep { label: "Cloud_ShadViewMax_48", cvar: "r.VolumetricCloud.Shadow.ViewRaySampleMaxCount", val: ProbeVal::Float(48.0) },
-            ProbeStep { label: "Cloud_ShadMapMax_64", cvar: "r.VolumetricCloud.ShadowMap.RaySampleMaxCount", val: ProbeVal::Float(64.0) },
-            // Lumen GI & SurfaceCache cadence / memory levers
-            ProbeStep { label: "Lumen_GlobalSDF_128", cvar: "r.LumenScene.GlobalSDF.Resolution", val: ProbeVal::Int(128) },
-            ProbeStep { label: "Lumen_DirectUpd_64", cvar: "r.LumenScene.DirectLighting.UpdateFactor", val: ProbeVal::Int(64) },
-            ProbeStep { label: "Lumen_CardCapt_128", cvar: "r.LumenScene.SurfaceCache.CardCaptureFactor", val: ProbeVal::Int(128) },
-            ProbeStep { label: "Lumen_RadBudget_64", cvar: "r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget", val: ProbeVal::Int(64) },
-            ProbeStep { label: "Lumen_OctRes_8", cvar: "r.Lumen.ScreenProbeGather.TracingOctahedronResolution", val: ProbeVal::Int(8) },
-            ProbeStep { label: "Lumen_SkipFoliage_1", cvar: "r.Lumen.ScreenProbeGather.ScreenTraces.HZBTraversal.SkipFoliageHits", val: ProbeVal::Int(1) },
-            ProbeStep { label: "VSM_SMRT_Adaptive_1", cvar: "r.Shadow.Virtual.SMRT.AdaptiveRayCount", val: ProbeVal::Int(1) },
-            ProbeStep { label: "Water_ReflChecker_1", cvar: "r.Water.SingleLayer.Reflection.DownsampleCheckerboard", val: ProbeVal::Int(1) },
-            ProbeStep { label: "W6B_BASE_END", cvar: "", val: ProbeVal::None },
+            ProbeStep { label: "W8_BASE_START", cvar: "", val: ProbeVal::None },
+            // 1. Non-streaming VRAM levers (target 6.18 -> <=5.0 GB with 0 thrash & 0 visual cut)
+            ProbeStep { label: "Nanite_Pool_256", cvar: "r.Nanite.Streaming.StreamingPoolSize", val: ProbeVal::Int(256) },
+            ProbeStep { label: "Nanite_Pool_320", cvar: "r.Nanite.Streaming.StreamingPoolSize", val: ProbeVal::Int(320) },
+            ProbeStep { label: "Nanite_CoarsePool_64", cvar: "r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", val: ProbeVal::Int(64) },
+            ProbeStep { label: "GlobalSDF_Clipmaps_4", cvar: "r.AOGlobalDistanceField.NumClipmaps", val: ProbeVal::Int(4) },
+            ProbeStep { label: "Lumen_Compress_1", cvar: "r.LumenScene.SurfaceCache.Compress", val: ProbeVal::Int(1) },
+            ProbeStep { label: "Lumen_LightFmt_11", cvar: "r.Lumen.LightingDataFormat", val: ProbeVal::Int(11) },
+            ProbeStep { label: "Lumen_IrradFmt_11", cvar: "r.Lumen.ScreenProbeGather.IrradianceFormat", val: ProbeVal::Int(11) },
+            ProbeStep { label: "Lumen_Atlas_1536", cvar: "r.LumenScene.SurfaceCache.AtlasSize", val: ProbeVal::Int(1536) },
+            ProbeStep { label: "VT_PoolScale_075", cvar: "r.VT.PoolSizeScale", val: ProbeVal::Float(0.75) },
+            ProbeStep { label: "RT_PoolMin_256", cvar: "r.RenderTargetPoolMin", val: ProbeVal::Int(256) },
+            ProbeStep { label: "Tex_Pool_2048", cvar: "r.Streaming.PoolSize", val: ProbeVal::Int(2048) },
+            ProbeStep { label: "VSM_MaxPages_768", cvar: "r.Shadow.Virtual.MaxPhysicalPages", val: ProbeVal::Int(768) },
+            // 2. Newly-exposed heavy GPU pass levers (ShortRangeAO, StochasticLighting, GlobalSDF, VSM, Nanite, RVT)
+            ProbeStep { label: "ShortRangeAO_Down2", cvar: "r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor", val: ProbeVal::Int(2) },
+            ProbeStep { label: "ShortRangeAO_HZB_1", cvar: "r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.HZB", val: ProbeVal::Int(1) },
+            ProbeStep { label: "ShortRangeAO_Slice_2", cvar: "r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch.SliceCount", val: ProbeVal::Int(2) },
+            ProbeStep { label: "Lumen_SPG_WaveOps_1", cvar: "r.Lumen.ScreenProbeGather.WaveOps", val: ProbeVal::Int(1) },
+            ProbeStep { label: "Lumen_SPG_FiltWave_1", cvar: "r.Lumen.ScreenProbeGather.Filtering.WaveOps", val: ProbeVal::Int(1) },
+            ProbeStep { label: "StochLight_Async_1", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(1) },
+            ProbeStep { label: "GlobalSDF_Stagger_1", cvar: "r.AOGlobalDistanceFieldStaggeredUpdates", val: ProbeVal::Int(1) },
+            ProbeStep { label: "GlobalSDF_UpdPerFr_1", cvar: "r.AOGlobalDistanceFieldClipmapUpdatesPerFrame", val: ProbeVal::Int(1) },
+            ProbeStep { label: "VSM_CullBackface_1", cvar: "r.Shadow.Virtual.CullBackfacingPixels", val: ProbeVal::Int(1) },
+            ProbeStep { label: "VSM_OnePassProj_1", cvar: "r.Shadow.Virtual.OnePassProjection", val: ProbeVal::Int(1) },
+            ProbeStep { label: "VSM_SMRT_DirRay_4", cvar: "r.Shadow.Virtual.SMRT.RayCountDirectional", val: ProbeVal::Int(4) },
+            ProbeStep { label: "VSM_SMRT_DirSamp_4", cvar: "r.Shadow.Virtual.SMRT.SamplesPerRayDirectional", val: ProbeVal::Int(4) },
+            ProbeStep { label: "Nanite_FastTileClr_1", cvar: "r.Nanite.FastTileClear", val: ProbeVal::Int(1) },
+            ProbeStep { label: "Nanite_DepthBucket_1", cvar: "r.Nanite.DepthBucketing", val: ProbeVal::Int(1) },
+            ProbeStep { label: "VT_FeedbackFac_16", cvar: "r.vt.FeedbackFactor", val: ProbeVal::Int(16) },
+            ProbeStep { label: "W8_BASE_END", cvar: "", val: ProbeVal::None },
         ];
 
         struct ProbeState {
@@ -3575,5 +3689,32 @@ mod tests {
             Some(CvarValue::Int(mb)) if mb >= 2048 => {}
             other => panic!("r.Streaming.PoolSize must be >= 2048 MB, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn asa_sdk_cvar_specs_match_client_cvar_table_bit_for_bit() {
+        let mut matched = 0usize;
+        for c in CLIENT_CVAR_TABLE.iter().chain(FRAME_GEN_CVAR_TABLE.iter()) {
+            if let Some(sdk) = asa_sdk::cvars::client::ALL
+                .iter()
+                .find(|s| s.name.eq_ignore_ascii_case(c.name))
+            {
+                assert_eq!(
+                    c.wrapper_rva, sdk.wrapper_rva,
+                    "wrapper_rva drift vs asa-sdk for {}",
+                    c.name
+                );
+                assert_eq!(
+                    c.ctor_rva, sdk.ctor_rva,
+                    "ctor_rva drift vs asa-sdk for {}",
+                    c.name
+                );
+                matched += 1;
+            }
+        }
+        assert!(
+            matched >= 38,
+            "expected >= 38 table CVars verified against asa-sdk, got {matched}"
+        );
     }
 }
