@@ -2392,9 +2392,10 @@ pub fn generate_landscape_clutter(
             continue;
         }
         // UE5 density is instances per 100 m^2 = 1000 cm x 1000 cm.
-        let cell_cm = (1_000.0 / f64::from(rule.density_per_100m2).sqrt()).clamp(15.0, 5_000.0);
-        let cells_x = ((span_x_cm / cell_cm).ceil() as usize).clamp(1, 512);
-        let cells_y = ((span_y_cm / cell_cm).ceil() as usize).clamp(1, 512);
+        // Cap per-rule grid dims to 128x128 (16,384 cells) so multi-variety tiles scatter in <1 ms instead of 60+ s.
+        let cell_cm = (1_000.0 / f64::from(rule.density_per_100m2).sqrt()).clamp(25.0, 5_000.0);
+        let cells_x = ((span_x_cm / cell_cm).ceil() as usize).clamp(1, 128);
+        let cells_y = ((span_y_cm / cell_cm).ceil() as usize).clamp(1, 128);
         let min_cos_slope = rule.max_slope_deg.clamp(0.0, 90.0).to_radians().cos();
         let jitter = rule.placement_jitter.clamp(0.0, 1.0) as f64;
         let min_w = rule.allowed_weight_range[0].clamp(0.0, 1.0);

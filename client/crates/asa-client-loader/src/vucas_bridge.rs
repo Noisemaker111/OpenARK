@@ -58,6 +58,7 @@ const INVALID_HANDLE_VALUE: *mut c_void = usize::MAX as *mut c_void;
 const INVALID_SET_FILE_POINTER: u32 = 0xFFFF_FFFF;
 const VIRTUAL_FILETIME_LOW: u32 = 0x22A6_0000;
 const VIRTUAL_FILETIME_HIGH: u32 = 0x01DC_7B0C;
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Encode `(target_idx, offset)` into a `u64` for `VucasReadAtFn` while keeping `target_idx == 0` bit-identical to `offset`.

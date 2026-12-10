@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 use ark_simd::aligned::AlignedBuf;
 use ark_simd::frustum::AabbSoa;
+#[cfg(test)]
 use ark_ue_bridge::live_mesh::landscape::{
     default_beach_clutter_rules, generate_landscape_clutter, read_landscape_grass_varieties,
     read_landscape_weightmap_tile, synthesize_elevation_slope_weightmap, ClutterKind,
@@ -14,11 +15,13 @@ use ark_ue_bridge::live_mesh::landscape::{
 use ark_ue_bridge::live_mesh::nanite::{
     decode_static_mesh_nanite_ex, read_static_mesh_nanite_header,
 };
+#[cfg(test)]
+use ark_ue_bridge::live_mesh::LandscapeMeshData;
 use ark_ue_bridge::live_mesh::{
     decimate_mesh_far_lod, diagnose_chaos_heightfield, diagnose_texture2d,
     read_chaos_heightfield_mesh_step, read_landscape_tile_mesh, read_object_name,
-    read_static_mesh_materials, skeletal_mesh_skinned_data, static_mesh_lod_pair,
-    LandscapeMeshData, MeshSection, MeshTriangles,
+    read_static_mesh_materials, skeletal_mesh_skinned_data, static_mesh_lod_pair, MeshSection,
+    MeshTriangles,
 };
 use ark_ue_bridge::{InstancedStaticMeshBatchPod, LandscapeTilePod, MemoryReader, RawProcessMemory};
 use ark_vk_renderer::live::{LiveSkinnedVertex, LiveVertex};
@@ -59,6 +62,8 @@ pub struct NaniteDecodeStats {
     pub nanite_clusters_decoded: u64,
     pub nanite_tris_decoded: u64,
     pub nanite_fallback_count: u64,
+    pub nanite_root_pages_decoded: u64,
+    pub nanite_streamable_pages_decoded: u64,
 }
 
 /// Lock-free atomic counters backing [`NaniteDecodeStats`].
@@ -68,6 +73,8 @@ pub(crate) struct NaniteDecodeCounters {
     pub nanite_clusters_decoded: AtomicU64,
     pub nanite_tris_decoded: AtomicU64,
     pub nanite_fallback_count: AtomicU64,
+    pub nanite_root_pages_decoded: AtomicU64,
+    pub nanite_streamable_pages_decoded: AtomicU64,
 }
 
 impl NaniteDecodeCounters {
@@ -78,6 +85,10 @@ impl NaniteDecodeCounters {
             nanite_clusters_decoded: self.nanite_clusters_decoded.load(Ordering::Relaxed),
             nanite_tris_decoded: self.nanite_tris_decoded.load(Ordering::Relaxed),
             nanite_fallback_count: self.nanite_fallback_count.load(Ordering::Relaxed),
+            nanite_root_pages_decoded: self.nanite_root_pages_decoded.load(Ordering::Relaxed),
+            nanite_streamable_pages_decoded: self
+                .nanite_streamable_pages_decoded
+                .load(Ordering::Relaxed),
         }
     }
 }
@@ -87,11 +98,13 @@ static NANITE_DECODE_COUNTERS: NaniteDecodeCounters = NaniteDecodeCounters {
     nanite_clusters_decoded: AtomicU64::new(0),
     nanite_tris_decoded: AtomicU64::new(0),
     nanite_fallback_count: AtomicU64::new(0),
+    nanite_root_pages_decoded: AtomicU64::new(0),
+    nanite_streamable_pages_decoded: AtomicU64::new(0),
 };
 
 /// Returns process-wide Nanite decode telemetry counters (`nanite_meshes_decoded`,
-/// `nanite_clusters_decoded`, `nanite_tris_decoded`, `nanite_fallback_count`).
-#[allow(dead_code)]
+/// `nanite_clusters_decoded`, `nanite_tris_decoded`, `nanite_fallback_count`,
+/// `nanite_root_pages_decoded`, `nanite_streamable_pages_decoded`).
 pub fn nanite_decode_stats() -> NaniteDecodeStats {
     NANITE_DECODE_COUNTERS.snapshot()
 }
@@ -226,6 +239,8 @@ pub(crate) fn resolve_static_mesh_lods<R: MemoryReader>(
 
             if prefer_nanite {
                 let clusters_decoded = nanite_near.selected_cluster_count;
+                let root_pages = nanite_near.root_pages_decoded;
+                let streamable_pages = nanite_near.streamable_pages_decoded;
                 let render_data_ptr = nanite_meta.map(|m| m.render_data_ptr).unwrap_or(0);
                 let near_mesh = nanite_near.into_mesh_triangles(render_data_ptr, 0);
 
@@ -263,6 +278,12 @@ pub(crate) fn resolve_static_mesh_lods<R: MemoryReader>(
                 counters
                     .nanite_tris_decoded
                     .fetch_add(nanite_tris as u64, Ordering::Relaxed);
+                counters
+                    .nanite_root_pages_decoded
+                    .fetch_add(root_pages as u64, Ordering::Relaxed);
+                counters
+                    .nanite_streamable_pages_decoded
+                    .fetch_add(streamable_pages as u64, Ordering::Relaxed);
 
                 return Some(ResolvedStaticMeshLods {
                     near_mesh,
@@ -322,8 +343,8 @@ pub(crate) fn resolve_static_mesh_lods<R: MemoryReader>(
 }
 
 /// Cached multi-layer landscape weightmap splat maps + deterministic heightfield-seated beach
-/// clutter batch for one landscape tile (ready for `live/mod.rs` upload & bucket emission).
-#[allow(dead_code)]
+/// clutter batch for one landscape tile.
+#[cfg(test)]
 pub(super) struct LandscapeWeightmapAndClutter {
     pub(super) weightmap: LandscapeWeightmapTile,
     pub(super) clutter: Option<LandscapeClutterBatch>,
@@ -331,6 +352,7 @@ pub(super) struct LandscapeWeightmapAndClutter {
 
 /// Maps a `ClutterKind` to its primary semantic `LandscapeLayerKind` mask when a live UE5
 /// `FGrassVariety` does not explicitly specify a layer name.
+#[cfg(test)]
 #[inline]
 fn default_weight_mask_for_clutter(kind: ClutterKind) -> ClutterWeightMask {
     match kind {
@@ -347,6 +369,7 @@ fn default_weight_mask_for_clutter(kind: ClutterKind) -> ClutterWeightMask {
 
 /// Pure, self-contained helper extracting real UE 5.8.3 landscape weightmaps (with elevation/slope
 /// fallback) and deterministic beach/ground clutter scatter instances for one landscape tile.
+#[cfg(test)]
 pub(super) fn extract_landscape_weightmap_and_clutter<R: MemoryReader>(
     mem: &R,
     exe_base: u64,
@@ -412,8 +435,6 @@ pub(super) struct CachedLandscapeTile {
     pub(super) has_far_mesh: bool,
     pub(super) local_center: [f32; 3],
     pub(super) local_extent: [f32; 3],
-    #[allow(dead_code)]
-    pub(super) weightmap_and_clutter: Option<LandscapeWeightmapAndClutter>,
 }
 
 pub(super) struct CachedIsmBatch {
@@ -612,13 +633,6 @@ impl LiveState {
         }
         let center = std::array::from_fn(|k| 0.5 * (lmesh.min_local[k] + lmesh.max_local[k]));
         let extent = std::array::from_fn(|k| 0.5 * (lmesh.max_local[k] - lmesh.min_local[k]));
-        let water_z = if self.has_water_level {
-            self.water_level_z
-        } else {
-            self.static_index.water_plane_z.unwrap_or(0.0)
-        };
-        let weightmap_and_clutter =
-            extract_landscape_weightmap_and_clutter(mem, exe_base, tile, &lmesh, water_z);
         self.landscape_tiles.insert(
             tile.component_ptr,
             Some(CachedLandscapeTile {
@@ -627,26 +641,8 @@ impl LiveState {
                 has_far_mesh,
                 local_center: center,
                 local_extent: extent,
-                weightmap_and_clutter,
             }),
         );
-    }
-
-    /// Ensures a landscape tile's multi-layer weightmap splats and deterministic beach/ground
-    /// clutter scatter batch are extracted and cached (ready for `live/mod.rs` to bind after Track 6).
-    #[allow(dead_code)]
-    pub(super) fn ensure_landscape_weightmap_and_clutter(
-        &mut self,
-        mem: &RawProcessMemory,
-        exe_base: u64,
-        tile: &LandscapeTilePod,
-    ) -> Option<&LandscapeWeightmapAndClutter> {
-        self.ensure_landscape_tile(mem, exe_base, tile);
-        self.landscape_tiles
-            .get(&tile.component_ptr)?
-            .as_ref()?
-            .weightmap_and_clutter
-            .as_ref()
     }
 }
 

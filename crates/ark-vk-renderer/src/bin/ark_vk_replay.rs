@@ -139,6 +139,7 @@ fn main() {
     let wgsl_path = arg_val(&args, "--wgsl").map(PathBuf::from);
     let out_path = arg_val(&args, "--out").map(PathBuf::from);
     let ref_path = arg_val(&args, "--ref").map(PathBuf::from);
+    let pair_path = arg_val(&args, "--pair").map(PathBuf::from);
     let compare_path = arg_val(&args, "--compare").map(PathBuf::from);
     let diff_out = arg_val(&args, "--diff-out").map(PathBuf::from);
     let diff_scale: u32 = arg_val(&args, "--diff-scale")
@@ -155,6 +156,63 @@ fn main() {
         .and_then(|s| s.parse().ok())
         .unwrap_or(3)
         .max(2);
+
+    // Direct PNG-to-PNG parity & 3-panel ΔE contact sheet mode (`--ref <ue5.png> --pair <rust.png>`).
+    if let Some(cand_path) = pair_path {
+        let Some(rp) = ref_path else {
+            eprintln!("ERROR: --pair requires --ref <baseline.png>");
+            std::process::exit(2);
+        };
+        let t0 = Instant::now();
+        let (ref_res, cand_res) = rayon::join(
+            || read_png_rgba(&rp),
+            || read_png_rgba(&cand_path),
+        );
+        let (rw, rh, ref_rgba) = ref_res.unwrap_or_else(|e| {
+            eprintln!("ERROR reading ref: {e}");
+            std::process::exit(1);
+        });
+        let (cw, ch, cand_rgba) = cand_res.unwrap_or_else(|e| {
+            eprintln!("ERROR reading pair candidate: {e}");
+            std::process::exit(1);
+        });
+        if rw != cw || rh != ch {
+            eprintln!("ERROR size mismatch: ref {}x{} != pair {}x{}", rw, rh, cw, ch);
+            std::process::exit(1);
+        }
+        let cache = RefParityCache::from_rgba(rw, rh, ref_rgba);
+        let report = analyze_parity_cached(&cache, &cand_rgba, ISLAND_REGIONS);
+        let mut diff_written_path: Option<String> = None;
+        if let Some(dp) = &diff_out {
+            let (sw, sh, sheet) = build_parity_diff_contact_sheet(&cache, &cand_rgba, &report, diff_scale);
+            write_png(dp, sw, sh, &sheet).unwrap_or_else(|e| {
+                eprintln!("ERROR writing diff sheet: {e}");
+                std::process::exit(1);
+            });
+            diff_written_path = Some(dp.display().to_string());
+        }
+        let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let json = report.to_json_with_meta(0.0, Some(total_ms), diff_written_path.as_deref());
+        if let Some(jp) = &json_out {
+            if let Some(parent) = jp.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Err(e) = std::fs::write(jp, &json) {
+                eprintln!("ERROR writing json {}: {e}", jp.display());
+                std::process::exit(1);
+            }
+        }
+        if json_stdout {
+            println!("{json}");
+        } else {
+            println!("byte_parity ({total_ms:.1}ms, direct PNG pair {}x{}):", rw, rh);
+            print!("{}", report.format_table());
+            if let Some(dp) = diff_written_path {
+                println!("diff_contact_sheet: {dp}");
+            }
+        }
+        return;
+    }
 
     let t0 = Instant::now();
     let (snap_res, ref_res) = rayon::join(

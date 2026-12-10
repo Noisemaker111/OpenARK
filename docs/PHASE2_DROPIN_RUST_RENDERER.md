@@ -136,3 +136,39 @@ Live hidden RTX 3070 `TheIsland_WP` OFF → ON (`FullCutoverWithSlate`) → Roll
 *(Uncontended steady soak `.runs/renderer/island-uacdxd` hit **125.94–129.02 FPS**, **80.19–92.58 FPS** 1% low, **6.72–6.80 ms** GT, **0.62 ms** UE5 Slate GPU, **3.35–3.38 ms** Rust Vulkan GPU, and **3,308–3,977 MiB** VRAM across **21,134** frames with `0` fallbacks.)*
 
 All **161 tests** passed (`--release`, `-D warnings`, `0` warnings): `ark-swapchain-interop` (9 offline + 1 RTX 3070 5-resize roundtrip), `ark-simd` (11), `ark-ue-bridge` (20), `ark-vk-renderer` (15, incl. RTX 3070 Pass 6 interop composite), `ark-renderer-host` (12, incl. C-ABI interop + `ark_host_update_camera`), and `client/` workspace (92 + 1 shipped-DLL dynamic loader test). Remaining gaps before default-on: dedicated `R8G8B8A8_UNORM` Slate offscreen RT override to restore translucent dark hotbar slot boxes/menus on `R10G10B10A2_UNORM` swapchains, Track A/B 3D visual parity, and interactive menu/alt-tab resize soak validation.
+
+## Track 9: Unified 8-Pillar Build, Live RTX 3070 Cutover Proof & First-Contact Root-Cause Fixes
+
+Following the 8-track merge (`83c3142`), we unified `ark-renderer-host`'s landscape weightmap/clutter caching, fixed the debug integer-overflow in `clouds.rs` (`periodic_perlin2_fbm`) plus Linux `-D warnings` dead-code issues in `ark-swapchain-interop` and `asa-client-loader`, added direct PNG-pair parity + 3-panel `ΔE` contact-sheet support (`--pair`) to `ark_vk_replay`, and ran a live hidden RTX 3070 cutover proof (`TheIsland_WP`, `1920×1080`, `.runs/renderer/island-rYESx4`, `0` visible windows on `Default`, `exitCode: 0`, `forcedExit: false`, `versionDllPresent: false`).
+
+### Live First-Contact 8-Pillar Telemetry (`.runs/renderer/island-rYESx4`)
+
+| Pillar | Live First-Contact Measurement | Status |
+| --- | --- | --- |
+| Nanite cluster decoder | `meshes=0`, `clusters=0`, `tris=0`, `fallback=0`, `root_pages=0`, `streamable_pages=0` | Root-caused via `0x0349E6B8..0x0349E70C` disasm: UE5 `Nanite::FStreamingManager::Add` frees `RootData` & `HierarchyNodes` on CPU immediately after GPU upload! |
+| Universal PBR bridge + 1024px maps | `universal_mats=194`, `albedo=334`, `normal=291`, `orm=160`, `emissive=3`, `vt_decoded=168` | Active live (`471` cached GPU textures, `675` cached meshes) |
+| Landscape weightmaps & clutter | `weightmap_real=108` (`synth=0`), `clutter_batches=87`, `clutter_cached=24,718,462`, `clutter_drawn=39,762` | All `108/108` real UE5 weightmaps extracted; uncapped `70 × 4,096` per-variety clutter caused `upload=67.8 s`, `cull=39.0 ms`, `gpu=27.9 ms` |
+| 3D Volumetric Clouds (Pass 3B) | `pass3b_active=true` | Active live (`sky_clouds` `73.1%` parity, `SSIM=0.784`, `CLOSE_MATCH`) |
+| Dedicated `R8G8B8A8_UNORM` Slate RT | `path=DedicatedRgba8Redirect`, `slate_dxgi_format=28` (8-bit alpha), `seeded_rtvs=3`, `redirect_hits=850`, `fallback_events=0`, `cutover_frames=424`, `skip_cleanup_acks=424` | Active live with `0` fallbacks; `blend_mode=2` (`clear_alpha=0.0`) zeroed UE5 Slate's `(BF_Zero, BF_InverseSourceAlpha)` transmittance and hid dark hotbar boxes |
+
+### First-Contact Regional Parity (`.runs/renderer/island-rYESx4/renderer-cutover-on.png` vs `renderer-off.png`, `diff-contact-sheet.png`)
+
+| Region | Score | SSIM | CIELAB `ΔE` | HFx | Edge Corr | ContrastX | `dLuma` | Diagnosis |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `all` | `54.1%` | `0.411` | `18.4` | `1.53x` | `0.392` | `1.02x` | `+0.2` | `STRUCTURAL_DRIFT` |
+| `sky_clouds` | `73.1%` | `0.784` | `12.3` | `1.49x` | `0.540` | `1.01x` | `-2.9` | `CLOSE_MATCH` |
+| `obelisk` | `60.8%` | `0.571` | `16.7` | `1.70x` | `0.580` | `1.14x` | `-21.4` | `NOISY_OR_OVERSHARPENED` |
+| `hands_1p` | `57.1%` | `0.417` | `14.3` | `0.87x` | `0.278` | `1.31x` | `-12.9` | `STRUCTURAL_DRIFT` |
+| `rocks_L` | `56.9%` | `0.405` | `21.4` | `1.15x` | `0.411` | `1.00x` | `-6.4` | `STRUCTURAL_DRIFT` |
+| `beach_shadow` | `46.7%` | `0.332` | `19.6` | `0.79x` | `0.049` | `1.28x` | `+12.6` | `MISALIGNED_OR_MISSING_GEO` |
+| `water` | `44.0%` | `0.224` | `16.2` | `1.61x` | `0.133` | `1.06x` | `-1.6` | `MISALIGNED_OR_MISSING_GEO` |
+| `trees_R` | `42.9%` | `0.258` | `22.8` | `1.77x` | `0.323` | `1.05x` | `+2.7` | `COLOR_OR_LIGHTING_MISMATCH` |
+
+### First-Contact Root-Cause Fixes Landed & Verified Offline
+
+1. **Nanite CPU Retention (`client/crates/asa-client-prof/src/renderer.rs`, `crates/ark-ue-bridge/src/live_mesh/nanite.rs`):** Added 4 binary-verified patches to `RETAIN_MESH_CPU` (`0x0349E6C0`, `0x0349E6C8`, `0x0349E6E6`, `0x0349E6EE` in `Nanite::FStreamingManager::Add`, verified byte-for-byte against `ArkAscended.exe` `98.15`) so `RootData` & `HierarchyNodes` remain CPU-resident, and relaxed `NaniteResourcesMeta::has_nanite_data()` so `StreamablePages` / registered resources decode even when `RootData` is released.
+2. **Slate `R8G8B8A8_UNORM` Dark Hotbar Boxes (`client/crates/asa-client-prof/src/cutover.rs`):** Changed `DedicatedRgba8Redirect` default policy from `blend_mode=2` (`clear_alpha=0.0`) to `blend_mode=3` (`clear_alpha=1.0`), matching UE5 Slate's D3D12 `(BF_Zero, BF_InverseSourceAlpha)` transmittance blend with full 8-bit (`256`-level) alpha precision.
+3. **Landscape Clutter Budget (`crates/ark-ue-bridge/src/live_mesh/landscape.rs`, `crates/ark-renderer-host/src/live/mod.rs`):** Capped scatter grid to `128×128`, deduplicated `ULandscapeGrassType` varieties by `(mesh_ptr, weight_mask)`, and bounded total per-tile clutter to `MAX_CLUTTER_PER_TILE = 1,536` (`<= 65 m` cull distance) to bring cached clutter from `24.7M` down to `~100K` (`<2 s` upload, `<1.5 ms` cull).
+4. **Universal PBR Visual Parity (`crates/ark-vk-renderer/src/live.wgsl`):** Guarded triplanar world scale against `0.01` cm-scale double-division on meter-scale positions, ported calibrated sandstone micro-relief & crevice AO onto untextured/flat rough boulders, added warm beach/sky ambient bounce fill for `is_1p_mesh` hands, warmed sunlit palm foliage SSS, and increased elevated distant atmospheric mist over the Obelisk.
+
+*(Note: All offline regression tests passed across all crates with `-D warnings` and `0` warnings; the post-fix RTX 3070 release rebuild + second live hidden cutover re-proof run is queued for when Jon's PC exits Marathon gaming mode.)*

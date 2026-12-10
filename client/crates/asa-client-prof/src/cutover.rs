@@ -268,7 +268,10 @@ pub fn select_slate_redirect_policy(
     failed_closed: bool,
 ) -> SlateRedirectPolicy {
     if redirect_enabled && hooks_ready && !failed_closed {
-        let blend_mode = env_blend_mode.filter(|&m| m <= 3).unwrap_or(2);
+        // UE5 Slate writes to the target RT with D3D12 transmittance alpha blend (BF_Zero, BF_InverseSourceAlpha),
+        // so clearing to [0, 0, 0, 1] (`blend_mode = 3`) records exact 8-bit transmittance for dark translucent
+        // hotbar boxes (256 levels on R8G8B8A8_UNORM vs 4 levels on R10G10B10A2_UNORM!).
+        let blend_mode = env_blend_mode.filter(|&m| m <= 3).unwrap_or(3);
         let clear_alpha = if blend_mode == 3 { 1.0 } else { 0.0 };
         SlateRedirectPolicy {
             path: SlateCapturePath::DedicatedRgba8Redirect,
@@ -803,11 +806,8 @@ pub struct CutoverWindowTelemetry {
     pub last_fallback_reason: u32,
     pub resize_epoch: u64,
     pub slate_draws: u64,
-    #[allow(dead_code)]
     pub slate_rgba8_redirect: bool,
-    #[allow(dead_code)]
     pub slate_redirect_hits: u64,
-    #[allow(dead_code)]
     pub slate_dxgi_format: u32,
     pub direct_swapchain_share: bool,
     pub gpu_ms: f64,
@@ -2442,7 +2442,8 @@ mod tests {
 
     #[test]
     fn slate_redirect_policy_upgrades_2bit_r10g10b10a2_to_8bit_rgba8_and_falls_back_cleanly() {
-        // Primary defect fix: R10G10B10A2_UNORM swapchain (2-bit alpha) gets dedicated R8G8B8A8_UNORM (8-bit alpha) cleared to (0,0,0,0)!
+        // Primary defect fix: R10G10B10A2_UNORM swapchain (2-bit alpha) gets dedicated R8G8B8A8_UNORM (8-bit alpha)
+        // cleared to (0,0,0,1) (`blend_mode = 3`, matching UE5 Slate's BF_Zero/BF_InverseSourceAlpha transmittance)!
         let pol = select_slate_redirect_policy(
             InteropFormat::R10G10B10A2Unorm,
             true,
@@ -2454,21 +2455,21 @@ mod tests {
         assert_eq!(pol.slate_format, InteropFormat::R8G8B8A8Unorm);
         assert_eq!(pol.slate_format.as_dxgi(), 28);
         assert_eq!(pol.alpha_bits, 8);
-        assert_eq!(pol.clear_rgba, [0.0, 0.0, 0.0, 0.0]);
-        assert_eq!(pol.blend_mode, 2);
+        assert_eq!(pol.clear_rgba, [0.0, 0.0, 0.0, 1.0]);
+        assert_eq!(pol.blend_mode, 3);
 
-        // Explicit blend mode override (e.g. mode 3 transmittance) clears alpha to 1.0 while keeping R8G8B8A8_UNORM.
-        let pol_m3 = select_slate_redirect_policy(
+        // Explicit blend mode override (e.g. mode 2 premultiplied) clears alpha to 0.0 while keeping R8G8B8A8_UNORM.
+        let pol_m2 = select_slate_redirect_policy(
             InteropFormat::R10G10B10A2Unorm,
             true,
             true,
-            Some(3),
+            Some(2),
             false,
         );
-        assert_eq!(pol_m3.path, SlateCapturePath::DedicatedRgba8Redirect);
-        assert_eq!(pol_m3.slate_format, InteropFormat::R8G8B8A8Unorm);
-        assert_eq!(pol_m3.clear_rgba, [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(pol_m3.blend_mode, 3);
+        assert_eq!(pol_m2.path, SlateCapturePath::DedicatedRgba8Redirect);
+        assert_eq!(pol_m2.slate_format, InteropFormat::R8G8B8A8Unorm);
+        assert_eq!(pol_m2.clear_rgba, [0.0, 0.0, 0.0, 0.0]);
+        assert_eq!(pol_m2.blend_mode, 2);
 
         // Disabled via ASA_SLATE_RGBA8_REDIRECT=0 -> BackbufferCopyFallback.
         let pol_off = select_slate_redirect_policy(
