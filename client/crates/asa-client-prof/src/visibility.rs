@@ -510,8 +510,9 @@ pub const FORBIDDEN_FEATURE_CUT_CVARS: &[&str] = &[
     "r.ReflectionMethod",
 ];
 
-/// CVars that MUST NEVER be overridden in any profile because they are UE5 EXPERIMENTAL or
-/// confirmed to cause live visual bugs in ASA (blue 4x4 cloud blocks, frozen Niagara foliage/fluid).
+/// CVars that MUST NEVER be overridden in any profile because they are UE5 EXPERIMENTAL,
+/// confirmed to cause live visual bugs in ASA (blue 4x4 cloud blocks, frozen Niagara foliage/fluid),
+/// or break vertical biomes (caves, deep ocean, Gen2 Space).
 pub const FORBIDDEN_EXPERIMENTAL_OR_BUGGY_CVARS: &[&str] = &[
     "r.VolumetricCloud.EmptySpaceSkipping",
     "r.VolumetricRenderTarget.Mode",
@@ -519,6 +520,7 @@ pub const FORBIDDEN_EXPERIMENTAL_OR_BUGGY_CVARS: &[&str] = &[
     "fx.Niagara.Scalability.VisibilityCulling",
     "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
     "r.Streaming.DropMips",
+    "wp.Runtime.ForceRuntimeSpatialHashZCulling",
 ];
 
 /// Validate a CVar list against the Zero-Downgrade Alignment Rule and experimental/buggy CVar ban.
@@ -560,13 +562,8 @@ pub const UE583_ZERO_DOWNGRADE_CVARS: &[VerifiedCvarSpec] = &[
         target_value: "1.0",
         reason: "Keep off-camera textures resident in VRAM so turning around never triggers blurry texture pop-in or proxy re-read thrashing.",
     },
-    VerifiedCvarSpec {
-        domain: DomainTag::Data,
-        name: "wp.Runtime.ForceRuntimeSpatialHashZCulling",
-        stock_ue583_default: "0",
-        target_value: "1",
-        reason: "Cull underground/overhead WorldPartition cells outside vertical visibility range.",
-    },
+    // Note: `wp.Runtime.ForceRuntimeSpatialHashZCulling` is banned because vertical Z-culling
+    // risks unloading Aberration cave ceilings, deep ocean trenches, and Gen2 Space strata.
     // Domain 3: COMPUTATIONS
     VerifiedCvarSpec {
         domain: DomainTag::Computations,

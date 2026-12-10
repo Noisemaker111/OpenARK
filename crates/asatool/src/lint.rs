@@ -1017,6 +1017,25 @@ pub fn lint_cvar_row(
         });
     }
 
+    // Rule 4d: CVAR_QUALITY_OR_BIOME_CUT — hard-fail on any CVar that cuts stock UE5 sampling/atlas/ray/pool
+    // quality OR risks breaking non-beach ARK biomes (Gen2 Space, Aberration caves, deep ocean, dense Tek bases,
+    // fast Wyvern/Tek-suit flight).
+    if let Some(reason) = detect_quality_or_biome_cut(row, meta, ini_defaults) {
+        diags.push(LintDiagnostic {
+            code: "CVAR_QUALITY_OR_BIOME_CUT",
+            severity: "error",
+            target: row.name.clone(),
+            location: loc.clone(),
+            message: format!(
+                "CVar '{}'={} violates quality/biome-safety contract: {}",
+                row.name,
+                row.value.display_str(),
+                reason
+            ),
+            detail: "Remove quality/pool/biome-risk cuts; keep stock fidelity across caves, deep ocean, skybox/space, and dense bases.".into(),
+        });
+    }
+
     // Rule 3: CVAR_VISUAL_DOWNGRADE
     if let Some(reason) = detect_visual_downgrade(row, meta, ini_defaults) {
         diags.push(LintDiagnostic {
@@ -1039,6 +1058,120 @@ pub fn lint_cvar_row(
     }
 
     diags
+}
+
+/// Detect stock quality/sampling/pool cuts or biome-breaking CVar overrides (Gen2 Space, Aberration caves,
+/// deep ocean, fast flight through clouds, dense Tek megabases).
+fn detect_quality_or_biome_cut(
+    row: &ParsedCvarRow,
+    meta: &BinaryCvarMeta,
+    ini_defaults: &HashMap<String, String>,
+) -> Option<String> {
+    let lower = row.name.to_ascii_lowercase();
+    let v = row.value.as_f64();
+
+    // 1) Lumen SurfaceCache AtlasSize < 4096 (stock = 4096 -> smaller atlas causes black GI bounce in dense Tek bases / Aberration caves)
+    if lower == "r.lumenscene.surfacecache.atlassize" && v < 4096.0 {
+        return Some(format!(
+            "cuts Lumen SurfaceCache AtlasSize to {v} (< stock 4096; risks black GI bounce in dense Tek bases & caves)"
+        ));
+    }
+
+    // 2) VSM SMRT RayCount* below stock (directional & local stock = 7 -> noisy/banded shadow penumbras in redwoods/dusk/space)
+    if lower == "r.shadow.virtual.smrt.raycountdirectional" && v < 7.0 {
+        return Some(format!(
+            "cuts VSM directional SMRT ray count to {v} (< stock 7; causes noisy/banded shadow penumbras in redwoods/dusk/space)"
+        ));
+    }
+    if lower.starts_with("r.shadow.virtual.smrt.raycount") {
+        let stock_min = ini_defaults
+            .get(&lower)
+            .and_then(|s| parse_ini_number(s))
+            .or_else(|| meta.default_as_f64())
+            .unwrap_or(7.0);
+        if v < stock_min {
+            return Some(format!(
+                "cuts '{}' to {v} (< stock {stock_min}; degrades VSM soft shadow quality)",
+                row.name
+            ));
+        }
+    }
+
+    // 3) VolumetricCloud ray-march precision / step-skipping cuts (slices/bands clouds when flying THROUGH clouds or from high altitude/space)
+    if lower == "r.volumetriccloud.viewraysamplemaxcount" && v < 512.0 {
+        return Some(format!(
+            "cuts VolumetricCloud.ViewRaySampleMaxCount to {v} (< 512, binary stock 768; slices/bands clouds during flight or from space)"
+        ));
+    }
+    if lower == "r.volumetriccloud.stepsizeonzeroconservativedensity" && v > 1.0 {
+        return Some(format!(
+            "raises VolumetricCloud.StepSizeOnZeroConservativeDensity to {v} (> stock 1; causes cloud banding/slicing during cloud flight & space views)"
+        ));
+    }
+
+    // 4) Virtual Texture pool scale < 1.0 (blurry landscape tiles on fast Wyvern / Tek-suit flight)
+    if lower == "r.vt.poolsizescale" && v < 1.0 {
+        return Some(format!(
+            "shrinks Virtual Texture physical pool scale to {v} (< stock 1.0; causes blurry landscape tiles on fast flight)"
+        ));
+    }
+
+    // 5) Nanite streaming & coarse mesh pools (causes geometry/coarse-mesh pop in dense bases, Aberration, Gen2)
+    if lower == "r.nanite.streaming.streamingpoolsize" && v > 0.0 && v < 512.0 {
+        return Some(format!(
+            "shrinks Nanite StreamingPoolSize to {v} MB (< stock 512 MB; risks Nanite mesh pop in dense bases/Aberration/Gen2)"
+        ));
+    }
+    if lower == "r.nanite.coarsestreamingmeshmemorypoolsizeinmb" && v > 0.0 && v < 128.0 {
+        return Some(format!(
+            "shrinks Nanite CoarseStreamingMeshMemoryPoolSizeInMB to {v} MB (< 128 MB, binary stock 220 MB; risks coarse-mesh pop in dense bases/biomes)"
+        ));
+    }
+
+    // 6) WorldPartition vertical Z-culling (unloads cave ceilings, deep underwater trenches, or Gen2 Space strata!)
+    if lower == "wp.runtime.forceruntimespatialhashzculling" && v >= 1.0 {
+        return Some(
+            "forces WorldPartition vertical Z-culling ON (=1 vs stock -1; breaks Aberration caves, deep ocean trenches, and Gen2 Space strata)".into(),
+        );
+    }
+
+    // 7) RenderTargetPoolMin < 300 MB (binary stock = 400 MB)
+    if lower == "r.rendertargetpoolmin" && v < 300.0 {
+        return Some(format!(
+            "lowers RenderTargetPoolMin to {v} MB (< 300 MB floor, binary stock 400 MB; causes transient RT reallocation churn)"
+        ));
+    }
+
+    // 8) Texture Streaming PoolSize < 2600 MB when explicitly set (> 0)
+    if lower == "r.streaming.poolsize" && v > 0.0 && v < 2600.0 {
+        return Some(format!(
+            "caps r.Streaming.PoolSize at {v} MB (< 2600 MB minimum; starves dense bases & multi-biome texture residency)"
+        ));
+    }
+
+    // 9) Additional binary-verified Lumen/GlobalSDF/VSM precision & eviction cuts
+    if lower == "r.lumenscene.globalsdf.resolution" && v > 0.0 && v < 252.0 {
+        return Some(format!(
+            "lowers Lumen GlobalSDF.Resolution to {v} (< binary stock 252; causes GI light leaks in caves & Tek bases)"
+        ));
+    }
+    if lower == "r.aoglobaldistancefield.numclipmaps" && v < 5.0 {
+        return Some(format!(
+            "clamps GlobalSDF NumClipmaps to {v} (< Wildcard 5; halves distant Lumen GI range in open/skybox/space biomes)"
+        ));
+    }
+    if lower == "r.lumenscene.surfacecache.numframestokeepunusedpages" && v > 0.0 && v < 256.0 {
+        return Some(format!(
+            "lowers Lumen SurfaceCache.NumFramesToKeepUnusedPages to {v} (< binary stock 256; accelerates GI eviction/flashing on camera turns & caves)"
+        ));
+    }
+    if lower == "r.shadow.virtual.clipmap.wpodisabledistance.lodbias" && v < 2.0 {
+        return Some(format!(
+            "lowers VSM WPODisableDistance.LodBias to {v} (< 2, binary stock 3; breaks distant animated foliage shadows at low sun angles/dusk)"
+        ));
+    }
+
+    None
 }
 
 /// Detect visual/quality/resolution downgrades against Wildcard stock & UE5 help semantics.
@@ -1213,7 +1346,7 @@ pub fn run_lint_cvar(
             elapsed_ms
         );
         if all_diags.is_empty() {
-            println!("  PASS: all {inspected} CVar entries satisfy binary ABI, type, non-experimental, Niagara, and zero-downgrade contracts.");
+            println!("  PASS: all {inspected} CVar entries satisfy binary ABI, type, non-experimental, Niagara, quality/biome-safety, and zero-downgrade contracts.");
         } else {
             for d in &all_diags {
                 println!(
@@ -2271,6 +2404,89 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         for (row, meta) in &clean_rows {
             let d = lint_cvar_row("hooks.rs", row, meta, &empty_ini);
             assert!(d.is_empty(), "unexpected diagnostics for {}: {:?}", row.name, d);
+        }
+    }
+
+    #[test]
+    fn lint_catches_all_quality_and_biome_cut_cvars_and_allows_safe_floors() {
+        let empty_ini = HashMap::new();
+
+        // Every quality/pool/biome-risk CVar cut must emit CVAR_QUALITY_OR_BIOME_CUT.
+        let bad_cases: Vec<(&str, TableCvarValue, BinaryCvarType, Option<i32>, Option<f32>)> = vec![
+            ("r.LumenScene.SurfaceCache.AtlasSize", TableCvarValue::Int(2048), BinaryCvarType::Int, Some(4096), None),
+            ("r.Shadow.Virtual.SMRT.RayCountDirectional", TableCvarValue::Int(4), BinaryCvarType::Int, Some(7), None),
+            ("r.Shadow.Virtual.SMRT.RayCountLocal", TableCvarValue::Int(4), BinaryCvarType::Int, Some(7), None),
+            ("r.VolumetricCloud.ViewRaySampleMaxCount", TableCvarValue::Float(128.0), BinaryCvarType::Float, None, Some(768.0)),
+            ("r.VolumetricCloud.StepSizeOnZeroConservativeDensity", TableCvarValue::Int(4), BinaryCvarType::Int, Some(1), None),
+            ("r.VT.PoolSizeScale", TableCvarValue::Float(0.75), BinaryCvarType::Float, None, Some(1.0)),
+            ("r.Nanite.Streaming.StreamingPoolSize", TableCvarValue::Int(256), BinaryCvarType::Int, Some(512), None),
+            ("r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", TableCvarValue::Int(64), BinaryCvarType::Int, Some(220), None),
+            ("wp.Runtime.ForceRuntimeSpatialHashZCulling", TableCvarValue::Int(1), BinaryCvarType::Int, Some(-1), None),
+            ("r.RenderTargetPoolMin", TableCvarValue::Int(200), BinaryCvarType::Int, Some(400), None),
+            ("r.Streaming.PoolSize", TableCvarValue::Int(2100), BinaryCvarType::Int, Some(-1), None),
+            ("r.LumenScene.GlobalSDF.Resolution", TableCvarValue::Int(128), BinaryCvarType::Int, Some(252), None),
+            ("r.AOGlobalDistanceField.NumClipmaps", TableCvarValue::Int(4), BinaryCvarType::Int, Some(4), None),
+            ("r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages", TableCvarValue::Int(64), BinaryCvarType::Int, Some(256), None),
+            ("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias", TableCvarValue::Int(0), BinaryCvarType::Int, Some(3), None),
+        ];
+
+        for (i, (name, val, ty, def_i, def_f)) in bad_cases.into_iter().enumerate() {
+            let row = ParsedCvarRow {
+                line: 500 + i,
+                domain: "DomainTag::Graphics".into(),
+                name: name.into(),
+                wrapper_rva: 0x0DD0_0000 + (i as u32) * 0x10,
+                ctor_rva: 0x0110_0000 + (i as u32) * 0x10,
+                value: val,
+                dlss_only: false,
+            };
+            let meta = make_meta(name, row.ctor_rva, row.wrapper_rva, ty, def_i, def_f, "test cvar");
+            let diags = lint_cvar_row("hooks.rs", &row, &meta, &empty_ini);
+            assert!(
+                diags.iter().any(|d| d.code == "CVAR_QUALITY_OR_BIOME_CUT"),
+                "expected CVAR_QUALITY_OR_BIOME_CUT for {}={:?}, got {:?}",
+                name,
+                val,
+                diags
+            );
+        }
+
+        // Safe stock/headroom values must pass with 0 diagnostics.
+        let safe_cases: Vec<(&str, TableCvarValue, BinaryCvarType, Option<i32>, Option<f32>)> = vec![
+            ("r.LumenScene.SurfaceCache.AtlasSize", TableCvarValue::Int(4096), BinaryCvarType::Int, Some(4096), None),
+            ("r.Shadow.Virtual.SMRT.RayCountDirectional", TableCvarValue::Int(7), BinaryCvarType::Int, Some(7), None),
+            ("r.VolumetricCloud.ViewRaySampleMaxCount", TableCvarValue::Float(768.0), BinaryCvarType::Float, None, Some(768.0)),
+            ("r.VolumetricCloud.StepSizeOnZeroConservativeDensity", TableCvarValue::Int(1), BinaryCvarType::Int, Some(1), None),
+            ("r.VT.PoolSizeScale", TableCvarValue::Float(1.0), BinaryCvarType::Float, None, Some(1.0)),
+            ("r.Nanite.Streaming.StreamingPoolSize", TableCvarValue::Int(512), BinaryCvarType::Int, Some(512), None),
+            ("r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", TableCvarValue::Int(220), BinaryCvarType::Int, Some(220), None),
+            ("wp.Runtime.ForceRuntimeSpatialHashZCulling", TableCvarValue::Int(0), BinaryCvarType::Int, Some(-1), None),
+            ("r.RenderTargetPoolMin", TableCvarValue::Int(400), BinaryCvarType::Int, Some(400), None),
+            ("r.Streaming.PoolSize", TableCvarValue::Int(3200), BinaryCvarType::Int, Some(-1), None),
+            ("r.LumenScene.GlobalSDF.Resolution", TableCvarValue::Int(252), BinaryCvarType::Int, Some(252), None),
+            ("r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages", TableCvarValue::Int(256), BinaryCvarType::Int, Some(256), None),
+            ("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias", TableCvarValue::Int(3), BinaryCvarType::Int, Some(3), None),
+        ];
+
+        for (i, (name, val, ty, def_i, def_f)) in safe_cases.into_iter().enumerate() {
+            let row = ParsedCvarRow {
+                line: 700 + i,
+                domain: "DomainTag::Graphics".into(),
+                name: name.into(),
+                wrapper_rva: 0x0DD1_0000 + (i as u32) * 0x10,
+                ctor_rva: 0x0111_0000 + (i as u32) * 0x10,
+                value: val,
+                dlss_only: false,
+            };
+            let meta = make_meta(name, row.ctor_rva, row.wrapper_rva, ty, def_i, def_f, "test cvar");
+            let diags = lint_cvar_row("hooks.rs", &row, &meta, &empty_ini);
+            assert!(
+                diags.is_empty(),
+                "expected 0 diagnostics for safe {}={:?}, got {:?}",
+                name,
+                val,
+                diags
+            );
         }
     }
 

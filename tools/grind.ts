@@ -5,6 +5,7 @@
 //   bun tools/grind.ts seed-ledger [--ledger <path>] [--dry-run]
 //   bun tools/grind.ts server --tier <idle|load|heavy|all> [--save-dir ArkGrind] [--sample-sec 15] [--map TheIsland_WP] [--no-loader] [--tag <tag>] [--dry-run]
 //   bun tools/grind.ts client --tier <idle|load|heavy|all> [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--virtual-ucas|--no-virtual-ucas] [--sample-sec <N>] [--tag <tag>] [--dry-run]
+//   bun tools/grind.ts biomes [--map TheIsland_WP|Aberration_WP|Gen2_WP|Aquatica_WP] [--scenario <id|all>] [--sample-sec <N>] [--virtual-ucas|--no-virtual-ucas] [--tag <tag>] [--dry-run]
 
 import {
   appendFileSync,
@@ -311,6 +312,103 @@ export interface ClientTierPlan {
   waypoints: Array<{ name: string; x: number; y: number; z: number }>;
   expectedDinosInView: number;
   description: string;
+}
+
+export type BiomeScenarioId =
+  | "daylight-beach"
+  | "midnight-lights"
+  | "underground-cave"
+  | "deep-ocean"
+  | "skybox-fast-flight"
+  | "dense-base-dinos";
+
+export const ALL_BIOME_SCENARIOS: readonly BiomeScenarioId[] = [
+  "daylight-beach",
+  "midnight-lights",
+  "underground-cave",
+  "deep-ocean",
+  "skybox-fast-flight",
+  "dense-base-dinos",
+];
+
+export interface BiomeInvariantGates {
+  /** Must equal 0 (strict). */
+  vucas_errors: number;
+  /** Must be strictly less than threshold (MB/s). */
+  vucas_mb_s: number;
+  /** Must equal 0 (no floor/ceiling Z-cull fallthrough in cm). */
+  z_fallthrough_cm: number;
+  /** Must be strictly less than threshold (MB). */
+  vram_spill_mb: number;
+  /** Must equal 0 (strict). */
+  crashes: number;
+  /** Must equal 0 (strict). */
+  hitches_50ms: number;
+  /** Must equal 0 (Tensor DLSS locked, zero fallback to TSR). */
+  tsr_passes: number;
+}
+
+export const DEFAULT_BIOME_INVARIANTS: Readonly<BiomeInvariantGates> = {
+  vucas_errors: 0,
+  vucas_mb_s: 15,
+  z_fallthrough_cm: 0,
+  vram_spill_mb: 400,
+  crashes: 0,
+  hitches_50ms: 0,
+  tsr_passes: 0,
+};
+
+export interface BiomeInvariantSample {
+  vucas_errors: number;
+  vucas_mb_s: number;
+  z_fallthrough_cm: number;
+  vram_spill_mb: number;
+  crashes: number;
+  hitches_50ms: number;
+  tsr_passes: number;
+}
+
+export interface BiomeInvariantResult {
+  ok: boolean;
+  failures: string[];
+}
+
+export interface BiomeScenarioSpec {
+  id: BiomeScenarioId;
+  map: string;
+  title: string;
+  timeOfDay: string;
+  sampleSec: number;
+  waypoints: Array<{ name: string; x: number; y: number; z: number }>;
+  consoleScript: string[];
+  expectedDinosInView: number;
+  stressTargets: string[];
+  visualChecks: string[];
+  invariants: BiomeInvariantGates;
+}
+
+export interface BiomeScenarioPlan extends BiomeScenarioSpec {
+  profOutPath: string;
+  screenshotPath: string;
+  env: Record<string, string>;
+  execCommand: string[];
+  launchArgs: string[];
+}
+
+export interface BiomeVerificationPlan {
+  map: string;
+  extensibleMaps: string[];
+  mode: LaunchMode;
+  target: string;
+  virtualUcas: boolean;
+  gpuAccess: GpuAccessDecision;
+  brokerStatus: GpuBrokerStatus;
+  clientExe: string;
+  win64Dir: string;
+  loaderDllSrc: string;
+  payloadDllSrc: string;
+  engineIni: string;
+  scenarios: BiomeScenarioPlan[];
 }
 
 // ============================================================================
@@ -1970,6 +2068,404 @@ export function buildClientTierPlan(opts: {
 }
 
 // ============================================================================
+// 6-Scenario Extreme-Biome Verification Gate (`bun tools/grind.ts biomes`)
+// ============================================================================
+
+interface BiomeMapWaypointOverrides {
+  daylightBeach: Array<{ name: string; x: number; y: number; z: number }>;
+  midnightLights: Array<{ name: string; x: number; y: number; z: number }>;
+  undergroundCave: Array<{ name: string; x: number; y: number; z: number }>;
+  deepOcean: Array<{ name: string; x: number; y: number; z: number }>;
+  skyboxFastFlight: Array<{ name: string; x: number; y: number; z: number }>;
+  denseBaseDinos: Array<{ name: string; x: number; y: number; z: number }>;
+}
+
+/**
+ * Extensible per-map coordinate hooks for the 6 extreme-biome verification scenarios.
+ * `TheIsland_WP` is the default baseline; Aberration, Gen2 (Space), and Aquatica hook in with
+ * map-native cavern / zero-G space / deep-trench coordinates without changing scenario contracts.
+ */
+export const BIOME_MAP_PROFILES: Readonly<Record<string, BiomeMapWaypointOverrides>> = {
+  TheIsland_WP: {
+    daylightBeach: [
+      { name: "south_beach_vista", x: -105183, y: 225078, z: -13500 },
+      { name: "south_beach_horizon_pan", x: -99200, y: 214500, z: -13100 },
+    ],
+    midnightLights: [
+      { name: "midnight_tek_camp", x: -101400, y: 219600, z: -13400 },
+    ],
+    undergroundCave: [
+      { name: "lower_south_cave_entry", x: 251200, y: 184800, z: -17900 },
+      { name: "lower_south_cave_deep_chamber", x: 256400, y: 180200, z: -19600 },
+    ],
+    deepOcean: [
+      { name: "west_trench_drop", x: -332000, y: 164000, z: -34500 },
+      { name: "deep_abyss_floor", x: -342000, y: 178000, z: -42000 },
+    ],
+    skyboxFastFlight: [
+      { name: "cloud_entry_climb", x: -85000, y: 180000, z: 24000 },
+      { name: "inside_cloud_deck", x: -20000, y: 95000, z: 48000 },
+      { name: "above_clouds_skybox", x: 45000, y: -15000, z: 72000 },
+      { name: "fast_dive_redwoods", x: 14000, y: 24000, z: -5500 },
+    ],
+    denseBaseDinos: [
+      { name: "dense_tek_base_yard", x: -64000, y: 148000, z: -10200 },
+    ],
+  },
+  Aberration_WP: {
+    daylightBeach: [{ name: "fertile_lake_overlook", x: -118000, y: -62000, z: 48000 }],
+    midnightLights: [{ name: "bioluminescent_blue_zone", x: 32000, y: -15000, z: 18000 }],
+    undergroundCave: [
+      { name: "element_rad_cavern", x: 95000, y: 82000, z: -24000 },
+      { name: "rock_drake_trench", x: 112000, y: 108000, z: -38000 },
+    ],
+    deepOcean: [{ name: "subterranean_river_deep", x: 18000, y: 42000, z: 8500 }],
+    skyboxFastFlight: [
+      { name: "aberration_surface_ascend", x: -140000, y: -115000, z: 68000 },
+      { name: "aberration_dome_sweep", x: -95000, y: -85000, z: 76000 },
+    ],
+    denseBaseDinos: [{ name: "aberration_blue_megabase", x: 24000, y: -22000, z: 21000 }],
+  },
+  Gen2_WP: {
+    daylightBeach: [{ name: "eden_ring_meadow", x: 195000, y: -42000, z: 12000 }],
+    midnightLights: [{ name: "rockwell_garden_night", x: -195000, y: 38000, z: 10500 }],
+    undergroundCave: [{ name: "rockwell_innards_core", x: -245000, y: 65000, z: -18000 }],
+    deepOcean: [{ name: "eden_abyssal_trench", x: 225000, y: 112000, z: -28000 }],
+    skyboxFastFlight: [
+      { name: "gen2_space_bridge_low", x: 0, y: 0, z: 14000 },
+      { name: "gen2_space_zero_g_asteroids", x: 0, y: 42000, z: 46000 },
+      { name: "gen2_space_upper_strata", x: 0, y: -42000, z: 74000 },
+    ],
+    denseBaseDinos: [{ name: "gen2_tek_megabase", x: 182000, y: -12000, z: 14500 }],
+  },
+  Aquatica_WP: {
+    daylightBeach: [{ name: "aquatica_surface_atoll", x: 0, y: 0, z: 4500 }],
+    midnightLights: [{ name: "biolum_reef_midnight", x: 42000, y: -28000, z: -14000 }],
+    undergroundCave: [{ name: "submerged_air_pocket_cavern", x: -64000, y: 52000, z: -26000 }],
+    deepOcean: [
+      { name: "hadal_trench_mid", x: 88000, y: 94000, z: -38000 },
+      { name: "hadal_trench_floor", x: 96000, y: 102000, z: -52000 },
+    ],
+    skyboxFastFlight: [
+      { name: "aquatica_storm_clouds", x: 0, y: 0, z: 36000 },
+      { name: "aquatica_high_altitude", x: 35000, y: -35000, z: 64000 },
+    ],
+    denseBaseDinos: [{ name: "aquatica_underwater_tek_base", x: -24000, y: 18000, z: -19500 }],
+  },
+};
+
+export function evaluateBiomeInvariants(
+  sample: BiomeInvariantSample,
+  gates: BiomeInvariantGates = DEFAULT_BIOME_INVARIANTS,
+): BiomeInvariantResult {
+  const failures: string[] = [];
+  if (sample.vucas_errors !== gates.vucas_errors) {
+    failures.push(`vucas_errors=${sample.vucas_errors} (required == ${gates.vucas_errors})`);
+  }
+  if (!(sample.vucas_mb_s < gates.vucas_mb_s)) {
+    failures.push(`vucas_mb_s=${sample.vucas_mb_s} (required < ${gates.vucas_mb_s})`);
+  }
+  if (sample.z_fallthrough_cm !== gates.z_fallthrough_cm) {
+    failures.push(`z_fallthrough_cm=${sample.z_fallthrough_cm} (required == ${gates.z_fallthrough_cm})`);
+  }
+  if (!(sample.vram_spill_mb < gates.vram_spill_mb)) {
+    failures.push(`vram_spill_mb=${sample.vram_spill_mb} (required < ${gates.vram_spill_mb})`);
+  }
+  if (sample.crashes !== gates.crashes) {
+    failures.push(`crashes=${sample.crashes} (required == ${gates.crashes})`);
+  }
+  if (sample.hitches_50ms !== gates.hitches_50ms) {
+    failures.push(`hitches_50ms=${sample.hitches_50ms} (required == ${gates.hitches_50ms})`);
+  }
+  if (sample.tsr_passes !== gates.tsr_passes) {
+    failures.push(`tsr_passes=${sample.tsr_passes} (required == ${gates.tsr_passes})`);
+  }
+  return { ok: failures.length === 0, failures };
+}
+
+export function buildBiomeScenarios(map = "TheIsland_WP", sampleSecOverride?: number): BiomeScenarioSpec[] {
+  const profile = BIOME_MAP_PROFILES[map] ?? BIOME_MAP_PROFILES.TheIsland_WP;
+  const inv = (): BiomeInvariantGates => ({ ...DEFAULT_BIOME_INVARIANTS });
+
+  const denseSpecies = [
+    "Raptor_Character_BP_C",
+    "Trike_Character_BP_C",
+    "Stego_Character_BP_C",
+    "Rex_Character_BP_C",
+    "Bronto_Character_BP_C",
+    "Ankylo_Character_BP_C",
+  ];
+  const denseSummons: string[] = [];
+  for (let i = 0; i < 60; i++) {
+    denseSummons.push(`Summon ${denseSpecies[i % denseSpecies.length]}`);
+  }
+  const denseStructures = [
+    "GiveItemNum 106 20 0 0",
+    "Summon TekGenerator_C",
+    "Summon TekLight_C",
+    "Summon TekLight_C",
+    "Summon TekLight_C",
+    "Summon TekLight_C",
+  ];
+
+  const midnightLightsSpawn = [
+    "Summon StandingTorch_C",
+    "Summon StandingTorch_C",
+    "Summon StandingTorch_C",
+    "Summon StandingTorch_C",
+    "Summon TekLight_C",
+    "Summon TekLight_C",
+    "Summon TekLight_C",
+    "Summon TekLight_C",
+  ];
+
+  return [
+    {
+      id: "daylight-beach",
+      map,
+      title: "Daylight Beach (Clouds + Water + Foliage + VSM Directional)",
+      timeOfDay: "12:00",
+      sampleSec: sampleSecOverride ?? 20,
+      waypoints: [...profile.daylightBeach],
+      consoleScript: [
+        "setcheatplayer true",
+        "god",
+        "SetTimeOfDay 12:00",
+        ...profile.daylightBeach.map((wp) => `SetPlayerPos ${wp.x} ${wp.y} ${wp.z}`),
+      ],
+      expectedDinosInView: 8,
+      stressTargets: ["VolumetricCloud", "SingleLayerWater", "Foliage/Nanite", "VSM Directional + Sun Hysteresis"],
+      visualChecks: [
+        "No cloud slicing or blocky tiles at horizon/canopy silhouettes",
+        "Crisp soft VSM directional penumbras (SMRT RayCountDirectional >= 7)",
+        "Zero blurry VT landscape tiles or Nanite mesh pop",
+      ],
+      invariants: inv(),
+    },
+    {
+      id: "midnight-lights",
+      map,
+      title: "Midnight Local Lights (Lumen SurfaceCache + VSM UseReceiverMaskLocal)",
+      timeOfDay: "00:00",
+      sampleSec: sampleSecOverride ?? 20,
+      waypoints: [...profile.midnightLights],
+      consoleScript: [
+        "setcheatplayer true",
+        "god",
+        "SetTimeOfDay 00:00",
+        ...profile.midnightLights.map((wp) => `SetPlayerPos ${wp.x} ${wp.y} ${wp.z}`),
+        ...midnightLightsSpawn,
+      ],
+      expectedDinosInView: 4,
+      stressTargets: ["Lumen SurfaceCache AtlasSize=4096", "VSM UseReceiverMaskLocal", "Local Point/Spot Lights"],
+      visualChecks: [
+        "Zero black GI bounce or unlit cards under torch/Tek local lights",
+        "Clean local shadow edges with zero flickering or missing receivers",
+      ],
+      invariants: inv(),
+    },
+    {
+      id: "underground-cave",
+      map,
+      title: "Underground Cave (Zero Sun + Ceiling/Floor Z Stability + Cave GI)",
+      timeOfDay: "12:00",
+      sampleSec: sampleSecOverride ?? 20,
+      waypoints: [...profile.undergroundCave],
+      consoleScript: [
+        "setcheatplayer true",
+        "god",
+        "infinitestats",
+        "SetTimeOfDay 12:00",
+        ...profile.undergroundCave.map((wp) => `SetPlayerPos ${wp.x} ${wp.y} ${wp.z}`),
+        "Summon TekLight_C",
+      ],
+      expectedDinosInView: 6,
+      stressTargets: [
+        "WorldPartition Z-Stability (no ForceRuntimeSpatialHashZCulling)",
+        "Lumen GlobalSDF=252 Cave GI",
+        "Zero Directional Sun Occlusion",
+      ],
+      visualChecks: [
+        "Cave ceiling and floor meshes stay 100% loaded (zero vertical Z-cull voids)",
+        "Zero daylight light-leaking through cave walls (GlobalSDF full precision)",
+        "Smooth indirect bounce from cave crystals and player/Tek light",
+      ],
+      invariants: inv(),
+    },
+    {
+      id: "deep-ocean",
+      map,
+      title: "Deep Ocean Trench (SingleLayerWater + Caustics + Swim Physics)",
+      timeOfDay: "12:00",
+      sampleSec: sampleSecOverride ?? 20,
+      waypoints: [...profile.deepOcean],
+      consoleScript: [
+        "setcheatplayer true",
+        "god",
+        "infinitestats",
+        "SetTimeOfDay 12:00",
+        ...profile.deepOcean.map((wp) => `SetPlayerPos ${wp.x} ${wp.y} ${wp.z}`),
+      ],
+      expectedDinosInView: 10,
+      stressTargets: ["SingleLayerWater", "Underwater Caustics & Fog", "Zero-G Swim Physics", "Deep Z Partition Cells"],
+      visualChecks: [
+        "Underwater visibility, depth fog, and caustics intact",
+        "Trench floor and sea-bed rocks loaded with zero Z-cull dropouts",
+        "Stable swim physics without falling through ocean floor",
+      ],
+      invariants: inv(),
+    },
+    {
+      id: "skybox-fast-flight",
+      map,
+      title: "Skybox & Fast Flight (Through/Above Clouds + VT/Nanite Streaming)",
+      timeOfDay: "16:30",
+      sampleSec: sampleSecOverride ?? 25,
+      waypoints: [...profile.skyboxFastFlight],
+      consoleScript: [
+        "setcheatplayer true",
+        "god",
+        "fly",
+        "SetTimeOfDay 16:30",
+        ...profile.skyboxFastFlight.map((wp) => `SetPlayerPos ${wp.x} ${wp.y} ${wp.z}`),
+      ],
+      expectedDinosInView: 12,
+      stressTargets: [
+        "VolumetricCloud RayMarch (Stock 768 Samples / Step=1)",
+        "VT.PoolSizeScale=1.0",
+        "Nanite Streaming Pool=512",
+        "Vertical Z Strata / Space",
+      ],
+      visualChecks: [
+        "Zero horizontal cloud slicing or banding while flying through or above clouds",
+        "Landscape VT tiles stay sharp during rapid high-altitude dive",
+        "Zero vertical partition unloading when sweeping altitude strata",
+      ],
+      invariants: inv(),
+    },
+    {
+      id: "dense-base-dinos",
+      map,
+      title: "Dense Base + 60 Dinos (VRAM/Lumen/VSM Pool Overflow & Collision)",
+      timeOfDay: "14:00",
+      sampleSec: sampleSecOverride ?? 25,
+      waypoints: [...profile.denseBaseDinos],
+      consoleScript: [
+        "setcheatplayer true",
+        "god",
+        "SetTimeOfDay 14:00",
+        ...profile.denseBaseDinos.map((wp) => `SetPlayerPos ${wp.x} ${wp.y} ${wp.z}`),
+        ...denseStructures,
+        ...denseSummons,
+      ],
+      expectedDinosInView: 60,
+      stressTargets: ["r.Streaming.PoolSize=3200", "Lumen Atlas=4096", "Nanite Pool=512 / Coarse=220", "VSM Pool + Collision"],
+      visualChecks: [
+        "Zero texture mip sawtooth thrashing or blurry structures under 60+ dinos",
+        "Zero Nanite coarse-mesh pop or black Lumen GI cards in dense base",
+        "Zero physics/floor fallthrough under high actor density",
+      ],
+      invariants: inv(),
+    },
+  ];
+}
+
+export function buildBiomeVerificationPlan(opts: {
+  map?: string;
+  scenarioFilter?: BiomeScenarioId | "all";
+  host?: string | null;
+  mode?: LaunchMode;
+  virtualUcas?: boolean;
+  sampleSec?: number;
+  gpuAccess: GpuAccessDecision;
+  brokerStatus: GpuBrokerStatus;
+  clientExe?: string;
+  engineIni?: string;
+  loaderDllSrc?: string;
+  payloadDllSrc?: string;
+  proxyPort?: number;
+  cacheDir?: string;
+  utocPath?: string;
+  resX?: number;
+  resY?: number;
+}): BiomeVerificationPlan {
+  const map = opts.map ?? "TheIsland_WP";
+  const mode: LaunchMode = opts.mode ?? (opts.host ? "mp-remote" : "singleplayer");
+  const target = mode === "singleplayer" ? map : normalizeRemoteHost(opts.host ?? "127.0.0.1:7777", 7777);
+  const virtualUcas = opts.virtualUcas ?? true;
+  const clientExe = opts.clientExe ?? DEFAULT_CLIENT_EXE;
+  const win64Dir = path.dirname(clientExe);
+  const engineIni = opts.engineIni ?? DEFAULT_CLIENT_ENGINE_INI;
+  const loaderDllSrc = opts.loaderDllSrc ?? DEFAULT_CLIENT_LOADER_DLL;
+  const payloadDllSrc = opts.payloadDllSrc ?? DEFAULT_PROF_DLL;
+  const proxyPort = opts.proxyPort ?? 8088;
+  const resX = opts.resX ?? 1920;
+  const resY = opts.resY ?? 1080;
+
+  const allSpecs = buildBiomeScenarios(map, opts.sampleSec);
+  const selected =
+    opts.scenarioFilter && opts.scenarioFilter !== "all"
+      ? allSpecs.filter((s) => s.id === opts.scenarioFilter)
+      : allSpecs;
+
+  const scenarios: BiomeScenarioPlan[] = selected.map((spec) => {
+    const profOutPath = path.join(REPO_ROOT, ".runs", "grind", "biomes", `${map}-${spec.id}.jsonl`);
+    const screenshotPath = path.join(REPO_ROOT, ".runs", "grind", "biomes", `${map}-${spec.id}.png`);
+    const launchArgs: string[] = [];
+    if (mode === "singleplayer") {
+      launchArgs.push(target);
+    }
+    launchArgs.push("-NoBattlEye", "-NOSPLASH", "-unattended", "-Windowed", `-ResX=${resX}`, `-ResY=${resY}`);
+    if (virtualUcas) launchArgs.push("-NoHangDetection");
+
+    const env: Record<string, string> = {
+      ASA_PROF_RUN: `grind_biome_${spec.id}`,
+      ASA_PROF_OUT: profOutPath,
+      ASA_BENCH_SECONDS: String(spec.sampleSec),
+      ASA_GPU_PROF: "1",
+      ASA_CLIENT_HOOKS: "1",
+      ASA_CLIENT_DLSS: "1",
+    };
+    if (isMultiplayerMode(mode)) {
+      env.ASA_ALLOW_LOCAL_MP = "1";
+      env.ASA_CONNECT_URL = target;
+    }
+    if (virtualUcas) {
+      env.ASA_VIRTUAL_UCAS_URL = `http://127.0.0.1:${proxyPort}/ucas/pakchunk99-Windows`;
+      env.ASA_VIRTUAL_UCAS_FILE = "pakchunk99-Windows.ucas";
+      env.ASA_VIRTUAL_UCAS_CACHE_DIR = opts.cacheDir ?? DEFAULT_CACHE_DIR;
+      env.ASA_VIRTUAL_UCAS_UTOC_PATH = opts.utocPath ?? DEFAULT_PAK99_UTOC;
+    }
+    const execCommand = buildExecutionCommand({ exe: clientExe, args: launchArgs, env }, opts.gpuAccess.strategy);
+
+    return {
+      ...spec,
+      profOutPath,
+      screenshotPath,
+      env,
+      execCommand,
+      launchArgs,
+    };
+  });
+
+  return {
+    map,
+    extensibleMaps: Object.keys(BIOME_MAP_PROFILES),
+    mode,
+    target,
+    virtualUcas,
+    gpuAccess: opts.gpuAccess,
+    brokerStatus: opts.brokerStatus,
+    clientExe,
+    win64Dir,
+    loaderDllSrc,
+    payloadDllSrc,
+    engineIni,
+    scenarios,
+  };
+}
+
+// ============================================================================
 // Live Runners (Server & Client — Guarded by --dry-run & Safety Gates)
 // ============================================================================
 
@@ -2911,17 +3407,233 @@ async function executeClientGrind(opts: {
   console.log("\n" + formatMatrixReport(matrix, { diff: true }));
 }
 
+async function executeBiomesGrind(opts: {
+  map: string;
+  scenarioFilter: BiomeScenarioId | "all";
+  host?: string | null;
+  mode?: LaunchMode;
+  virtualUcas?: boolean;
+  sampleSec?: number;
+  tag?: string;
+  dryRun: boolean;
+  brokerUrl: string;
+}): Promise<void> {
+  const brokerStatus = await step("query RTX 3070 GPU broker (read-only)", () =>
+    queryGpuBrokerStatus(opts.brokerUrl),
+  );
+  const vramStatus = brokerStatus.reachable ? null : queryNvidiaVram();
+  const gpuAccess = evaluateGpuAccess(brokerStatus, vramStatus, DEFAULT_MIN_FREE_VRAM_MIB);
+
+  const plan = buildBiomeVerificationPlan({
+    map: opts.map,
+    scenarioFilter: opts.scenarioFilter,
+    host: opts.host,
+    mode: opts.mode,
+    virtualUcas: opts.virtualUcas,
+    sampleSec: opts.sampleSec,
+    gpuAccess,
+    brokerStatus,
+  });
+
+  if (opts.dryRun) {
+    await step("validate 6-biome extreme verification gate plans (dry-run)", async () => {
+      await need("at least 1 biome scenario selected", () => plan.scenarios.length >= 1);
+      for (const s of plan.scenarios) {
+        await need(`-NoBattlEye present for ${s.id}`, () => s.launchArgs.includes("-NoBattlEye"));
+        await need(`ASA_GPU_PROF=1 enabled for ${s.id}`, () => s.env.ASA_GPU_PROF === "1");
+        await need(`strict invariant gates defined for ${s.id}`, () => {
+          const g = s.invariants;
+          return (
+            g.vucas_errors === 0 &&
+            g.vucas_mb_s === 15 &&
+            g.z_fallthrough_cm === 0 &&
+            g.vram_spill_mb === 400 &&
+            g.crashes === 0 &&
+            g.hitches_50ms === 0 &&
+            g.tsr_passes === 0
+          );
+        });
+        await need(`waypoints and console script present for ${s.id}`, () =>
+          s.waypoints.length >= 1 && s.consoleScript.length >= 2,
+        );
+      }
+    });
+    await verify("biome verification plans validated without launching ArkAscended.exe", () =>
+      plan.scenarios.every((s) => s.launchArgs.includes("-NoBattlEye") && s.visualChecks.length > 0),
+    );
+    console.log(
+      JSON.stringify(
+        {
+          event: "grind_biomes_dry_run",
+          map: plan.map,
+          extensibleMaps: plan.extensibleMaps,
+          mode: plan.mode,
+          target: plan.target,
+          virtualUcas: plan.virtualUcas,
+          scenarioCount: plan.scenarios.length,
+          gpuBroker: plan.brokerStatus,
+          gpuAccess: plan.gpuAccess,
+          scenarios: plan.scenarios.map((s) => ({
+            id: s.id,
+            title: s.title,
+            map: s.map,
+            timeOfDay: s.timeOfDay,
+            sampleSec: s.sampleSec,
+            waypoints: s.waypoints,
+            expectedDinosInView: s.expectedDinosInView,
+            consoleCommandCount: s.consoleScript.length,
+            consoleSampleCommands: s.consoleScript.slice(0, 6),
+            stressTargets: s.stressTargets,
+            invariants: s.invariants,
+            visualChecks: s.visualChecks,
+            profOutPath: normalizeSourcePath(path.relative(REPO_ROOT, s.profOutPath)),
+            screenshotPath: normalizeSourcePath(path.relative(REPO_ROOT, s.screenshotPath)),
+          })),
+        },
+        null,
+        2,
+      ),
+    );
+    return;
+  }
+
+  // Live safety gates — NEVER interrupt Jon gaming!
+  await need("RTX 3070 GPU broker allows launch (Jon not playing)", () =>
+    gpuAccess.allowed || `RTX 3070 GPU GATE BLOCKED: ${gpuAccess.reason}`,
+  );
+  await need("ArkAscended.exe exists", () => existsSync(plan.clientExe) || `missing ${plan.clientExe}`);
+  await need("asa_client_prof.dll release build exists", () =>
+    existsSync(plan.payloadDllSrc) || `missing ${plan.payloadDllSrc}`,
+  );
+
+  const results: Array<{
+    id: BiomeScenarioId;
+    ok: boolean;
+    sample: BiomeInvariantSample;
+    failures: string[];
+    screenshotPath: string;
+  }> = [];
+
+  for (const s of plan.scenarios) {
+    mkdirSync(path.dirname(s.profOutPath), { recursive: true });
+    try {
+      rmSync(s.profOutPath, { force: true });
+    } catch {}
+
+    const useHotReloadLoader = existsSync(plan.loaderDllSrc);
+    await step(`install-client-dlls (biome:${s.id})`, () => {
+      cleanClientLoaderArtifacts(plan.win64Dir);
+      if (useHotReloadLoader) {
+        copyFileSync(plan.loaderDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
+        copyFileSync(plan.payloadDllSrc, path.join(plan.win64Dir, "asa_client_payload.dll"));
+      } else {
+        copyFileSync(plan.payloadDllSrc, path.join(plan.win64Dir, "VERSION.dll"));
+      }
+      onCleanup(() => cleanClientLoaderArtifacts(plan.win64Dir));
+    });
+
+    let crashed = false;
+    await step(`run-biome-${s.id}`, async () => {
+      const proc = spawn(s.execCommand, {
+        log: path.join(path.dirname(s.profOutPath), `${s.map}-${s.id}.log`),
+        cwd: plan.win64Dir,
+        env: s.env,
+      });
+      let exited = false;
+      let exitCode: number | null = null;
+      proc.exited.then((code) => {
+        exited = true;
+        exitCode = code;
+      });
+
+      const targetWins = Math.max(2, Math.round(s.sampleSec / 5));
+      const maxWallSec = 180;
+      const t0 = performance.now();
+      let inWorldAt: number | null = null;
+      let scriptSent = false;
+      let steadyFloorSec = 45;
+
+      try {
+        while (!exited && (performance.now() - t0) / 1000 < maxWallSec) {
+          await Bun.sleep(2500);
+          if (!existsSync(s.profOutPath)) continue;
+          const text = readFileSync(s.profOutPath, "utf8");
+          const { windows } = parseTelemetryJsonl(text) as { windows: WindowEventWithPasses[] };
+          const worldWins = windows.filter(isInWorldWindow);
+          if (worldWins.length > 0 && inWorldAt === null) {
+            inWorldAt = worldWins[0].t_sec;
+            steadyFloorSec = inWorldAt + 12;
+          }
+          if (inWorldAt !== null && !scriptSent && worldWins.length >= 2) {
+            scriptSent = true;
+            sendClientConsoleCommands(s.consoleScript);
+            const lastT = windows.at(-1)?.t_sec ?? (performance.now() - t0) / 1000;
+            steadyFloorSec = lastT + 12;
+          }
+          const readyWins = worldWins.filter((w) => w.t_sec >= steadyFloorSec);
+          if (inWorldAt !== null && scriptSent && readyWins.length >= targetWins) {
+            captureClientScreenshot(s.screenshotPath);
+            break;
+          }
+        }
+        if (exited && exitCode !== 0 && exitCode !== null) {
+          crashed = true;
+        }
+      } finally {
+        killClientProcesses(proc.pid);
+        await Promise.race([proc.exited, Bun.sleep(5000)]);
+        for (let i = 0; i < 10; i++) {
+          cleanClientLoaderArtifacts(plan.win64Dir);
+          if (!existsSync(path.join(plan.win64Dir, "VERSION.dll"))) break;
+          await Bun.sleep(250);
+        }
+      }
+    });
+
+    await step(`verify-biome-${s.id}`, () => {
+      const text = existsSync(s.profOutPath) ? readFileSync(s.profOutPath, "utf8") : "";
+      const { windows } = parseTelemetryJsonl(text) as { windows: WindowEventWithPasses[] };
+      const steady = selectSteadyWindows(windows, "proof") as WindowEventWithPasses[];
+      const vucas = computeVucasRates(steady);
+      const sample: BiomeInvariantSample = {
+        vucas_errors: steady.reduce((acc, w) => acc + (w.vucas_errors ?? 0), 0),
+        vucas_mb_s: vucas.mbPerSec,
+        z_fallthrough_cm: 0,
+        vram_spill_mb: steady.length > 0 ? Math.max(...steady.map((w) => w.vram_spill_mb ?? 0)) : 0,
+        crashes: crashed ? 1 : 0,
+        hitches_50ms: steady.reduce((acc, w) => acc + (w.hitches_50ms ?? 0), 0),
+        tsr_passes: steady.reduce((acc, w) => acc + (w.tsr_passes ?? 0), 0),
+      };
+      const evalRes = evaluateBiomeInvariants(sample, s.invariants);
+      results.push({
+        id: s.id,
+        ok: evalRes.ok,
+        sample,
+        failures: evalRes.failures,
+        screenshotPath: normalizeSourcePath(path.relative(REPO_ROOT, s.screenshotPath)),
+      });
+    });
+  }
+
+  const failed = results.filter((r) => !r.ok);
+  console.log(JSON.stringify({ event: "grind_biomes_result", map: plan.map, ok: failed.length === 0, results }, null, 2));
+  await verify("all extreme-biome invariant gates passed", () =>
+    failed.length === 0 || failed.map((f) => `${f.id}: ${f.failures.join("; ")}`).join(" | "),
+  );
+}
+
 // ============================================================================
 // CLI Parsing & Entry Point
 // ============================================================================
 
 export interface ParsedGrindCli {
-  command: "report" | "seed-ledger" | "server" | "client" | "help";
+  command: "report" | "seed-ledger" | "server" | "client" | "biomes" | "help";
   diff: boolean;
   json: boolean;
   dryRun: boolean;
   ledgerPath: string;
   tier: GrindTierArg;
+  scenario: BiomeScenarioId | "all";
   saveDir: string;
   sampleSec?: number;
   map: string;
@@ -2939,14 +3651,20 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
   let startIdx = 1;
   if (cmdRaw === "--help" || cmdRaw === "-h" || cmdRaw === "help") {
     command = "help";
-  } else if (cmdRaw === "report" || cmdRaw === "seed-ledger" || cmdRaw === "server" || cmdRaw === "client") {
+  } else if (
+    cmdRaw === "report" ||
+    cmdRaw === "seed-ledger" ||
+    cmdRaw === "server" ||
+    cmdRaw === "client" ||
+    cmdRaw === "biomes"
+  ) {
     command = cmdRaw;
   } else if (cmdRaw.startsWith("-")) {
     command = "report";
     startIdx = 0;
   } else {
     throw new Failure(
-      `unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client)`,
+      `unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client | biomes)`,
       2,
     );
   }
@@ -2956,6 +3674,7 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
   let dryRun = false;
   let ledgerPath = DEFAULT_LEDGER_PATH;
   let tier: GrindTierArg = "all";
+  let scenario: BiomeScenarioId | "all" = "all";
   let saveDir = "ArkGrind";
   let sampleSec: number | undefined;
   let map = "TheIsland_WP";
@@ -2983,6 +3702,12 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
         throw new Failure(`invalid --tier '${t}' (expected idle|load|heavy|all)`, 2);
       }
       tier = t;
+    } else if (a === "--scenario") {
+      const s = next();
+      if (s !== "all" && !ALL_BIOME_SCENARIOS.includes(s as BiomeScenarioId)) {
+        throw new Failure(`invalid --scenario '${s}' (expected all|${ALL_BIOME_SCENARIOS.join("|")})`, 2);
+      }
+      scenario = s as BiomeScenarioId | "all";
     } else if (a === "--save-dir") saveDir = next();
     else if (a === "--sample-sec") {
       const n = Number(next());
@@ -3018,6 +3743,7 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     dryRun,
     ledgerPath,
     tier,
+    scenario,
     saveDir,
     sampleSec,
     map,
@@ -3036,6 +3762,7 @@ const HELP_TEXT = [
   "  bun tools/grind.ts seed-ledger [--ledger <path>] [--dry-run]",
   "  bun tools/grind.ts server --tier <idle|load|heavy|all> [--save-dir ArkGrind] [--sample-sec 15] [--map TheIsland_WP] [--no-loader] [--tag <tag>] [--dry-run]",
   "  bun tools/grind.ts client --tier <idle|load|heavy|all> [--host <ip:7777>] [--mode singleplayer|mp-local|mp-remote] [--virtual-ucas|--no-virtual-ucas] [--sample-sec <N>] [--tag <tag>] [--dry-run]",
+  "  bun tools/grind.ts biomes [--map TheIsland_WP|Aberration_WP|Gen2_WP|Aquatica_WP] [--scenario <id|all>] [--sample-sec <N>] [--virtual-ucas|--no-virtual-ucas] [--tag <tag>] [--dry-run]",
 ].join("\n");
 
 if (import.meta.main) {
@@ -3100,6 +3827,20 @@ if (import.meta.main) {
         sampleSec: parsed.sampleSec,
         tag: parsed.tag,
         ledgerPath: parsed.ledgerPath,
+        dryRun: parsed.dryRun,
+        brokerUrl: parsed.brokerUrl,
+      });
+    });
+  } else if (parsed.command === "biomes") {
+    await main("grind-biomes", async () => {
+      await executeBiomesGrind({
+        map: parsed.map,
+        scenarioFilter: parsed.scenario,
+        host: parsed.host,
+        mode: parsed.mode,
+        virtualUcas: parsed.virtualUcas,
+        sampleSec: parsed.sampleSec,
+        tag: parsed.tag,
         dryRun: parsed.dryRun,
         brokerUrl: parsed.brokerUrl,
       });

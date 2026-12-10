@@ -5,7 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import {
   aggregateGpuPasses,
+  ALL_BIOME_SCENARIOS,
   appendLedgerRecords,
+  BIOME_MAP_PROFILES,
+  buildBiomeScenarios,
+  buildBiomeVerificationPlan,
   buildClientRecordFromJsonl,
   buildClientTierPlan,
   buildMatrixReport,
@@ -14,6 +18,8 @@ import {
   buildServerTierPlan,
   computeRecordDiff,
   countServerTickStallsFromLog,
+  DEFAULT_BIOME_INVARIANTS,
+  evaluateBiomeInvariants,
   evaluateCellGaps,
   expandTiers,
   formatMatrixReport,
@@ -506,5 +512,106 @@ describe("CLI end-to-end offline & dry-run verification", () => {
     expect(parsed.event).toBe("grind_client_dry_run");
     expect(parsed.tiers).toHaveLength(3);
     expect(parsed.tiers.map((t: { tier: string }) => t.tier)).toEqual(["idle", "load", "heavy"]);
+  });
+
+  test("bun tools/grind.ts biomes --dry-run validates all 6 extreme biome scenarios & invariant gates", () => {
+    const res = Bun.spawnSync(["bun", "tools/grind.ts", "biomes", "--dry-run"], {
+      cwd: REPO_ROOT,
+      env: { ...process.env, ASA_NO_ISSUE_LOG: "1" },
+    });
+    expect(res.exitCode).toBe(0);
+    const parsed = JSON.parse(res.stdout.toString());
+    expect(parsed.event).toBe("grind_biomes_dry_run");
+    expect(parsed.map).toBe("TheIsland_WP");
+    expect(parsed.scenarioCount).toBe(6);
+    expect(parsed.extensibleMaps).toEqual(
+      expect.arrayContaining(["TheIsland_WP", "Aberration_WP", "Gen2_WP", "Aquatica_WP"]),
+    );
+    expect(parsed.scenarios.map((s: { id: string }) => s.id)).toEqual([
+      "daylight-beach",
+      "midnight-lights",
+      "underground-cave",
+      "deep-ocean",
+      "skybox-fast-flight",
+      "dense-base-dinos",
+    ]);
+    for (const s of parsed.scenarios) {
+      expect(s.invariants).toEqual(DEFAULT_BIOME_INVARIANTS);
+      expect(s.visualChecks.length).toBeGreaterThanOrEqual(2);
+      expect(s.waypoints.length).toBeGreaterThanOrEqual(1);
+    }
+  });
+});
+
+describe("6-scenario extreme-biome verification gate", () => {
+  test("builds 6 deterministic biome scenarios on TheIsland_WP and supports Aberration/Gen2/Aquatica map hooks", () => {
+    const island = buildBiomeScenarios("TheIsland_WP");
+    expect(island.map((s) => s.id)).toEqual([...ALL_BIOME_SCENARIOS]);
+    expect(island.find((s) => s.id === "midnight-lights")?.consoleScript).toContain("SetTimeOfDay 00:00");
+    expect(island.find((s) => s.id === "skybox-fast-flight")?.consoleScript).toContain("fly");
+    expect(island.find((s) => s.id === "dense-base-dinos")?.expectedDinosInView).toBe(60);
+
+    expect(Object.keys(BIOME_MAP_PROFILES)).toEqual(
+      expect.arrayContaining(["TheIsland_WP", "Aberration_WP", "Gen2_WP", "Aquatica_WP"]),
+    );
+    const gen2 = buildBiomeScenarios("Gen2_WP");
+    expect(gen2).toHaveLength(6);
+    expect(gen2.find((s) => s.id === "skybox-fast-flight")?.waypoints.some((w) => w.name.includes("space"))).toBe(true);
+
+    const freeBroker: GpuBrokerStatus = {
+      reachable: true,
+      url: "http://127.0.0.1:3778",
+      holder: null,
+      jonGame: null,
+      tenants: [],
+    };
+    const plan = buildBiomeVerificationPlan({
+      map: "Aberration_WP",
+      scenarioFilter: "underground-cave",
+      gpuAccess: evaluateGpuAccess(freeBroker, null),
+      brokerStatus: freeBroker,
+    });
+    expect(plan.map).toBe("Aberration_WP");
+    expect(plan.scenarios).toHaveLength(1);
+    expect(plan.scenarios[0].id).toBe("underground-cave");
+    expect(plan.scenarios[0].launchArgs).toContain("-NoBattlEye");
+    expect(plan.scenarios[0].env.ASA_GPU_PROF).toBe("1");
+  });
+
+  test("evaluateBiomeInvariants passes healthy telemetry and rejects every single invariant violation", () => {
+    const clean = {
+      vucas_errors: 0,
+      vucas_mb_s: 4.2,
+      z_fallthrough_cm: 0,
+      vram_spill_mb: 180,
+      crashes: 0,
+      hitches_50ms: 0,
+      tsr_passes: 0,
+    };
+    expect(evaluateBiomeInvariants(clean)).toEqual({ ok: true, failures: [] });
+
+    const violations: Array<[string, Partial<typeof clean>]> = [
+      ["vucas_errors", { vucas_errors: 1 }],
+      ["vucas_mb_s", { vucas_mb_s: 15.0 }],
+      ["z_fallthrough_cm", { z_fallthrough_cm: 25 }],
+      ["vram_spill_mb", { vram_spill_mb: 400 }],
+      ["crashes", { crashes: 1 }],
+      ["hitches_50ms", { hitches_50ms: 2 }],
+      ["tsr_passes", { tsr_passes: 10 }],
+    ];
+    for (const [label, patch] of violations) {
+      const res = evaluateBiomeInvariants({ ...clean, ...patch });
+      expect(res.ok).toBe(false);
+      expect(res.failures.some((f) => f.includes(label))).toBe(true);
+    }
+  });
+
+  test("parseGrindArgs parses biomes subcommand and rejects invalid --scenario", () => {
+    const b = parseGrindArgs(["biomes", "--map", "Gen2_WP", "--scenario", "skybox-fast-flight", "--dry-run"]);
+    expect(b.command).toBe("biomes");
+    expect(b.map).toBe("Gen2_WP");
+    expect(b.scenario).toBe("skybox-fast-flight");
+    expect(b.dryRun).toBe(true);
+    expect(() => parseGrindArgs(["biomes", "--scenario", "volcano-bogus"])).toThrow();
   });
 });
