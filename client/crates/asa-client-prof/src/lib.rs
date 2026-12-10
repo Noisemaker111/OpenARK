@@ -139,6 +139,10 @@ mod win_entry {
         if let Some(h) = host {
             crate::virtual_ucas::attach_hosted(h);
         }
+        if check_gate_in_process() == GateDecision::Allowed {
+            // Apply any payload-only byte patches (e.g. opt-in `ASA_FRAME_GEN=1` boot gate); loader-applied patches are idempotently skipped.
+            crate::mem_fixes::ensure_installed_in_dllmain();
+        }
         crate::hooks::attach_with_host(host);
         if check_gate_in_process() == GateDecision::Allowed {
             crate::runtime::ensure_started();
