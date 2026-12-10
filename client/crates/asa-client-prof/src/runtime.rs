@@ -10,14 +10,89 @@ pub(crate) const fn prof_out_should_truncate(first_generation_in_process: bool) 
     first_generation_in_process
 }
 
+#[cfg(any(windows, test))]
+fn publish_prof_record(path: &std::path::Path, record: std::fmt::Arguments<'_>) -> std::io::Result<()> {
+    use std::io::{Seek, SeekFrom, Write};
+
+    // There is one worker per process. The previous generation joins it before attaching.
+    // Use a write handle so FlushFileBuffers has write access, and close it after each
+    // record so NTFS publishes the new directory-entry size to watchers.
+    let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
+    file.seek(SeekFrom::End(0))?;
+    file.write_all(format!("{record}\n").as_bytes())?;
+    file.sync_all()
+}
+
 #[cfg(test)]
 mod prof_out_tests {
-    use super::prof_out_should_truncate;
+    use super::{prof_out_should_truncate, publish_prof_record};
+    use std::io::{BufRead, BufReader};
 
     #[test]
     fn hot_reloaded_generations_append_instead_of_wiping_the_session_log() {
         assert!(prof_out_should_truncate(true), "fresh process starts a clean log");
         assert!(!prof_out_should_truncate(false), "gen 2+ must append (old behaviour wiped phase A)");
+    }
+
+    #[test]
+    fn every_window_is_visible_through_a_separate_open_handle() {
+        let path = std::env::temp_dir().join(format!("asa-prof-windows-{}.jsonl", std::process::id()));
+        std::fs::File::create(&path).unwrap();
+        let mut reader = BufReader::new(std::fs::File::open(&path).unwrap());
+        let mut observed = Vec::new();
+        let mut expected = Vec::new();
+        let mut expected_len = 0;
+        for win in 1..=4 {
+            let line = format!(r#"{{"event":"window","win":{win}}}"#);
+            publish_prof_record(&path, format_args!("{line}")).unwrap();
+            expected_len += line.len() as u64 + 1;
+            let mut read = String::new();
+            observed.push((
+                reader.read_line(&mut read).unwrap(),
+                read,
+                path.metadata().unwrap().len(),
+            ));
+            expected.push((line.len() + 1, format!("{line}\n"), expected_len));
+        }
+        drop(reader);
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(observed, expected);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn each_window_signals_the_directory_size_watcher() {
+        use std::{ffi::c_void, os::windows::ffi::OsStrExt, time::Instant};
+
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn FindFirstChangeNotificationW(dir: *const u16, subtree: i32, filter: u32) -> *mut c_void;
+            fn FindNextChangeNotification(handle: *mut c_void) -> i32;
+            fn FindCloseChangeNotification(handle: *mut c_void) -> i32;
+            fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+        }
+
+        let dir = std::env::temp_dir().join(format!("asa-prof-watch-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("asa_client_prof.jsonl");
+        std::fs::File::create(&path).unwrap();
+        let wide: Vec<_> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+        const FILE_NOTIFY_CHANGE_SIZE: u32 = 0x8;
+        let handle = unsafe { FindFirstChangeNotificationW(wide.as_ptr(), 0, FILE_NOTIFY_CHANGE_SIZE) };
+        assert_ne!(handle as usize, usize::MAX);
+        let mut results = Vec::new();
+        for win in 1..=4 {
+            let start = Instant::now();
+            publish_prof_record(&path, format_args!(r#"{{"event":"window","win":{win}}}"#)).unwrap();
+            let wait = unsafe { WaitForSingleObject(handle, 1000) };
+            results.push(wait);
+            eprintln!("window {win}: write, sync, and watcher signal in {:?}", start.elapsed());
+            assert_ne!(unsafe { FindNextChangeNotification(handle) }, 0);
+        }
+        unsafe { FindCloseChangeNotification(handle) };
+        std::fs::remove_file(path).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+        assert_eq!(results, [0; 4]);
     }
 }
 
@@ -25,14 +100,13 @@ mod prof_out_tests {
 mod win_runtime {
     use std::ffi::c_void;
     use std::fs::{OpenOptions, create_dir_all};
-    use std::io::Write;
     use std::path::PathBuf;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
-    use super::{PROF_OUT_OPENED_ENV, prof_out_should_truncate};
+    use super::{PROF_OUT_OPENED_ENV, prof_out_should_truncate, publish_prof_record};
     use crate::hooks::{read_telemetry_snapshot, refresh_readonly_cvar_snapshot, take_cvar_drifts};
     use crate::invariants::{InvariantCheckInput, check_and_emit_global};
     use crate::mem_audit::{
@@ -330,10 +404,9 @@ mod win_runtime {
         } else {
             opts.append(true);
         }
-        let mut log_file = match opts.open(&out_path) {
-            Ok(f) => f,
-            Err(_) => return,
-        };
+        if opts.open(&out_path).is_err() {
+            return;
+        }
         if first_gen {
             unsafe { std::env::set_var(PROF_OUT_OPENED_ENV, "1") };
         }
@@ -341,8 +414,9 @@ mod win_runtime {
         let init_snap = read_telemetry_snapshot();
         let init_vucas = read_vucas_stats();
         let logical_cpus = logical_cpu_count();
-        let _ = writeln!(
-            log_file,
+        let _ = publish_prof_record(
+            &out_path,
+            format_args!(
             "{{\"event\":\"prof_init\",\"run\":\"{}\",\"exe_base\":\"0x{:x}\",\"main_tid\":{},\"logical_cpus\":{},\"mem_iat\":{},\"mem_patches\":{},\"hooks_installed\":{},\"dlss_lock\":{},\"vucas_active\":{},\"vucas_hooks\":{}}}",
             json_escape(&run_id),
             exe_base,
@@ -354,8 +428,8 @@ mod win_runtime {
             init_snap.dlss_lock_active,
             init_vucas.active,
             hooked_slot_count()
+            ),
         );
-        let _ = log_file.flush();
 
         unsafe { timeBeginPeriod(1) };
 
@@ -618,8 +692,9 @@ mod win_runtime {
                     });
                     let gpu_passes_json = crate::gpu_prof::drain_window_snapshot().to_json();
                     let gpu_opts_json = crate::gpu_opts::gpu_opts_snapshot().to_json();
-                    let _ = writeln!(
-                        log_file,
+                    let _ = publish_prof_record(
+                        &out_path,
+                        format_args!(
                         "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"avg_fps_engine\":{:.2},\"avg_ms_engine\":{:.3},\"ffx_fi_fps\":{:.2},\"ffx_fi_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"gpu_passes\":{},\"gpu_opts\":{},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vram_hyst\":{{\"active\":{},\"pool_mb\":{},\"pressure_pct\":{:.1},\"shrinks\":{},\"grows\":{}}},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"sl_reflex_loaded\":{},\"amd_ffx_fg_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"d3d12_enhanced_barriers\":{},\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_mb_s\":{:.2},\"vucas_reads_s\":{:.1},\"vucas_unique_offs\":{},\"top_hot_offsets\":[{}],\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"fg_active\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"fsr_fi_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"reflex_en\":{},\"reflex_mode\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{},\"drop_mips\":{},\"hidden_prim_scale\":{:.2},\"io_cache_mb\":{},\"limit_to_vram\":{},\"d3d12_adj_pool\":{},\"frames_full_upd\":{},\"fixed_pool\":{},\"vt_pool_scale\":{:.2},\"nanite_pool_mb\":{},\"eff_tex_pool_mb\":{},\"alloc_tex_pool_mb\":{},\"pool_vram_pct\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]}}",
                         win_idx,
                         elapsed_s,
@@ -735,12 +810,13 @@ mod win_runtime {
                         leaf_json,
                         rt_leaf_json,
                         rhi_leaf_json,
+                        ),
                     );
-                    let _ = log_file.flush();
                 } else {
                     let vsnap = read_vucas_stats();
-                    let _ = writeln!(
-                        log_file,
+                    let _ = publish_prof_record(
+                        &out_path,
+                        format_args!(
                         "{{\"event\":\"heartbeat\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frame_counter\":{},\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{}}}",
                         win_idx,
                         elapsed_s,
@@ -759,8 +835,8 @@ mod win_runtime {
                         vsnap.p50_us,
                         vsnap.p95_us,
                         vsnap.errors,
+                        ),
                     );
-                    let _ = log_file.flush();
                 }
 
                 window.clear();
