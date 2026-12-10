@@ -480,9 +480,8 @@ describe("CLI end-to-end offline & dry-run verification", () => {
     expect(res.exitCode).toBe(0);
     const parsed = JSON.parse(res.stdout.toString());
     expect(parsed.cells).toHaveLength(6);
-    expect(parsed.measuredCells).toBeGreaterThanOrEqual(4);
-    expect(parsed.pendingCells).toContain("client:heavy");
-    expect(parsed.pendingCells).toContain("server:heavy");
+    expect(parsed.measuredCells).toBe(6);
+    expect(parsed.pendingCells).toEqual([]);
   });
 
   test("bun tools/grind.ts server --tier all --dry-run succeeds without launching server", () => {
