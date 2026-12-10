@@ -1,12 +1,14 @@
-//! Persistent-cache 5-pass HDR Vulkan live renderer for captured ASA UE5 worlds:
+//! Persistent-cache 5/6-pass HDR Vulkan live renderer for captured ASA UE5 worlds:
 //! - Persistent GPU mesh cache (positions + normals + UVs + indices, zero steady-state mesh upload)
 //! - Persistent GPU texture cache (native BC1/BC2/BC3/BC7 + BGRA8/RGBA8 + G8, zero steady-state upload)
 //! - Pass 1: 2048x2048 2-cascade directional sun shadow map (opaque + alpha-tested foliage cutout + landscape)
-//! - Pass 2: HDR Cook-Torrance GGX PBR (textured opaque/masked meshes + live ALandscape terrain + PCF shadows)
-//! - Pass 3: Depth-gated atmospheric Rayleigh/Mie sky dome + sunlit cumulus clouds (zero cost on occluded pixels)
+//! - Pass 2: HDR Cook-Torrance GGX PBR (textured opaque/masked meshes + weightmap-blended ALandscape terrain + PCF + cloud shadows)
+//! - Pass 3A: Depth-gated atmospheric Rayleigh/Mie sky dome (zero cost on occluded pixels)
+//! - Pass 3B: Real 3D raymarched volumetric cumulus clouds (spherical planet shell + Reversed-Z depth wrap + Beer-Powder + dual-lobe HG)
 //! - Pass 4: Depth-aware physically-based water surface (Beer-Lambert shoreline transparency, Fresnel sky/sun reflection, foam)
-//! - Pass 5: ACES filmic tonemapping to sRGB output
+//! - Pass 5/6: ACES filmic tonemapping (+ native UE5 Slate HUD composite in Phase 2E interop)
 
+pub mod clouds;
 pub mod passes;
 pub mod pipelines;
 pub mod resources;
@@ -22,13 +24,15 @@ use crate::{
     snapshot::{SavedMesh, SavedSkinnedMesh, SavedTexture, SceneSnapshot},
 };
 
+use clouds::{CloudGpuResources, VolumetricCloudAssets};
 use pipelines::{
     build_live_pipelines, create_bind_group_and_pipeline_layouts, LivePipelineLayouts,
 };
 pub use resources::SwapchainInteropConfig;
 use resources::{
-    create_device_and_targets, create_dynamic_buffers, create_fallback_pbr_resources,
-    create_water_resources, CachedGpuMesh, CachedGpuTexture, CachedMaterialBindGroup,
+    create_device_and_targets, create_dynamic_buffers, create_fallback_landscape_weightmap,
+    create_fallback_pbr_resources, create_water_resources, CachedGpuMesh, CachedGpuTexture,
+    CachedLandscapeWeightmap, CachedMaterialBindGroup, FallbackLandscapeWeightmap,
     FallbackPbrTextures, SnapshotRecorder, SwapchainInteropTargets,
 };
 
@@ -90,6 +94,16 @@ pub struct LiveLight {
     pub position_radius: [f32; 4],
     pub direction_intensity: [f32; 4],
     pub color: [f32; 4],
+}
+
+/// Per-tile GPU metadata uniform for `@group(1) @binding(2)` in `vs_terrain` / `fs_terrain` (32 bytes).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Pod, Zeroable)]
+pub(super) struct LandscapeWeightmapMeta {
+    /// `[scale_x, scale_y, bias_x, bias_y]` mapping component-local `v.pos.xy` -> `[0, 1]` splat UV.
+    pub(super) uv_scale_bias: [f32; 4],
+    /// `[has_weightmap (0.0 or 1.0), tex_width, tex_height, 0.0]`.
+    pub(super) flags: [f32; 4],
 }
 
 /// GPU frame uniform shared by shadow, PBR, terrain, sky, and water passes.
@@ -237,17 +251,24 @@ pub struct LiveBackend {
     skinned_meshes: HashMap<u64, CachedGpuMesh>,
     textures: HashMap<u64, CachedGpuTexture>,
     material_bgs: HashMap<u64, CachedMaterialBindGroup>,
+    landscape_weightmaps: HashMap<u64, CachedLandscapeWeightmap>,
     fallback_pbr: FallbackPbrTextures,
     fallback_texture_bg: wgpu::BindGroup,
+    fallback_landscape_weightmap: FallbackLandscapeWeightmap,
     linear_sampler: wgpu::Sampler,
     clamp_sampler: wgpu::Sampler,
     shadow_sampler: wgpu::Sampler,
     texture_bgl: wgpu::BindGroupLayout,
+    landscape_weightmap_bgl: wgpu::BindGroupLayout,
     frame_bgl: wgpu::BindGroupLayout,
     bone_bgl: wgpu::BindGroupLayout,
     water_depth_bgl: wgpu::BindGroupLayout,
     post_bgl: wgpu::BindGroupLayout,
     post_composite_bgl: wgpu::BindGroupLayout,
+
+    // Persistent 3D volumetric cloud LUTs & bind group (uploaded ONCE at backend creation!)
+    cloud_gpu: CloudGpuResources,
+    cloud_bg: wgpu::BindGroup,
 
     // Persistent growing dynamic per-frame buffers (zero steady-state buffer creation)
     frame_uniform: wgpu::Buffer,
@@ -285,6 +306,7 @@ pub struct LiveBackend {
     mesh_skinned_pipeline: wgpu::RenderPipeline,
     terrain_pipeline: wgpu::RenderPipeline,
     sky_pipeline: wgpu::RenderPipeline,
+    cloud_pipeline: wgpu::RenderPipeline,
     water_pipeline: wgpu::RenderPipeline,
     post_pipeline: wgpu::RenderPipeline,
     post_bg: wgpu::BindGroup,
@@ -343,14 +365,28 @@ impl LiveBackend {
         expected_luid: Option<AdapterLuid>,
     ) -> Result<Self, String> {
         let dev_targets = create_device_and_targets(width, height, expected_luid)?;
-        let (bgls, pipeline_layouts) =
-            create_bind_group_and_pipeline_layouts(&dev_targets.device);
+        // Generate/reuse deterministic 3D volumetric cloud LUTs ONCE at startup (zero per-frame allocs).
+        let cloud_assets = VolumetricCloudAssets::shared();
+        let cloud_gpu =
+            CloudGpuResources::upload(&dev_targets.device, &dev_targets.queue, cloud_assets);
+        let cloud_bg =
+            cloud_gpu.create_bind_group(&dev_targets.device, &dev_targets.depth_copy_view);
+        let (bgls, pipeline_layouts) = create_bind_group_and_pipeline_layouts(
+            &dev_targets.device,
+            &cloud_gpu.bind_group_layout,
+        );
         let pipes = build_live_pipelines(&dev_targets.device, &pipeline_layouts, wgsl_source)?;
         let (fallback_pbr, fallback_texture_bg) = create_fallback_pbr_resources(
             &dev_targets.device,
             &dev_targets.queue,
             &bgls.texture_bgl,
             &dev_targets.linear_sampler,
+        );
+        let fallback_landscape_weightmap = create_fallback_landscape_weightmap(
+            &dev_targets.device,
+            &dev_targets.queue,
+            &bgls.landscape_weightmap_bgl,
+            &dev_targets.clamp_sampler,
         );
         let water_res = create_water_resources(
             &dev_targets.device,
@@ -366,6 +402,8 @@ impl LiveBackend {
             &dev_targets.shadow_view,
             &dev_targets.shadow_near_view,
             &dev_targets.shadow_sampler,
+            &cloud_gpu.weather_view,
+            &cloud_gpu.linear_repeat_sampler,
         );
 
         Ok(Self {
@@ -382,17 +420,22 @@ impl LiveBackend {
             skinned_meshes: HashMap::new(),
             textures: HashMap::new(),
             material_bgs: HashMap::new(),
+            landscape_weightmaps: HashMap::new(),
             fallback_pbr,
             fallback_texture_bg,
+            fallback_landscape_weightmap,
             linear_sampler: dev_targets.linear_sampler,
             clamp_sampler: dev_targets.clamp_sampler,
             shadow_sampler: dev_targets.shadow_sampler,
             texture_bgl: bgls.texture_bgl,
+            landscape_weightmap_bgl: bgls.landscape_weightmap_bgl,
             frame_bgl: bgls.frame_bgl,
             bone_bgl: bgls.bone_bgl,
             water_depth_bgl: bgls.water_depth_bgl,
             post_bgl: bgls.post_bgl,
             post_composite_bgl: bgls.post_composite_bgl,
+            cloud_gpu,
+            cloud_bg,
             frame_uniform: dyn_bufs.frame_uniform,
             instance_buffer: dyn_bufs.instance_buffer,
             instance_capacity: dyn_bufs.instance_capacity,
@@ -424,6 +467,7 @@ impl LiveBackend {
             mesh_skinned_pipeline: pipes.mesh_skinned_pipeline,
             terrain_pipeline: pipes.terrain_pipeline,
             sky_pipeline: pipes.sky_pipeline,
+            cloud_pipeline: pipes.cloud_pipeline,
             water_pipeline: pipes.water_pipeline,
             post_pipeline: pipes.post_pipeline,
             post_bg: dyn_bufs.post_bg,
@@ -1520,5 +1564,279 @@ mod tests {
 
         backend.clear_caches();
         assert_eq!(backend.cached_material_binding_count(), 0);
+    }
+
+    #[test]
+    fn live_backend_3d_volumetric_clouds_render_and_depth_occlude() {
+        let Ok(mut backend) = LiveBackend::new(256, 256) else {
+            return; // Skip on headless CI without discrete Vulkan adapter.
+        };
+
+        // Tall dark-red foreground pillar (like a close Obelisk/cliff) centered horizontally
+        // at Y = 220 cm, spanning X = [-45..45], Z = [-50..180] — strictly in front of clouds (1200..4200 m).
+        let pillar_verts = [
+            LiveVertex {
+                pos: [-45.0, 220.0, -50.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 0.0],
+            },
+            LiveVertex {
+                pos: [45.0, 220.0, -50.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 0.0],
+            },
+            LiveVertex {
+                pos: [45.0, 220.0, 180.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 1.0],
+            },
+            LiveVertex {
+                pos: [-45.0, 220.0, 180.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 1.0],
+            },
+        ];
+        backend.upload_mesh(701, &pillar_verts, &[0, 1, 2, 0, 2, 3]);
+
+        // Reversed-Z camera looking along +Y, +X right, +Z up (slightly pitched up so upper 65% is open sky).
+        // Column-major: clip = (0.75*x, 0.75*(z - 0.18*y), 10.0, y)
+        let vp: Mat4 = [
+            [0.75, 0.0, 0.0, 0.0],
+            [0.0, -0.18 * 0.75, 0.0, 1.0],
+            [0.0, 0.75, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let inv_vp = mat4_inverse(&vp).unwrap();
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let packet = LiveFramePacket {
+            view_projection: vp,
+            inv_view_projection: inv_vp,
+            camera_world_z: 150.0,
+            water_level_rel_z: -500.0,
+            water_enabled: false,
+            time_seconds: 12.0,
+            sun_direction: [0.45, 0.45, 0.77],
+            sun_color: [1.0, 0.95, 0.86],
+            sun_intensity: 3.4,
+            instances: vec![LiveInstance {
+                rows: ident,
+                tint: [0.55, 0.08, 0.06, 0.0], // distinct crimson pillar
+                material_params: [0.85, 0.0, 0.0, 0.0],
+            }],
+            skinned_instances: Vec::new(),
+            bone_matrices: Vec::new(),
+            lights: Vec::new(),
+            draws: vec![LiveMeshDraw {
+                mesh_key: 701,
+                texture_key: 0,
+                indices: 0..6,
+                instances: 0..1,
+                alpha_masked: false,
+                two_sided: true,
+                cast_shadow: false,
+                near_shadow: false,
+                shadow_only: false,
+            }],
+            skinned_draws: Vec::new(),
+            landscape_draws: Vec::new(),
+        };
+
+        let img = backend.render(&packet).expect("3D volumetric cloud render");
+        assert_eq!(img.rgba.len(), 256 * 256 * 4);
+
+        // 1. Foreground pillar center (x=128, y=100) must remain warm crimson (R >> B), proving
+        // Reversed-Z depth bounding prevents clouds from bleeding over foreground geometry!
+        let p_idx = (100 * 256 + 128) * 4;
+        let pillar_px = [img.rgba[p_idx], img.rgba[p_idx + 1], img.rgba[p_idx + 2]];
+        assert!(
+            pillar_px[0] > pillar_px[2].saturating_add(35),
+            "foreground pillar must occlude 3D volumetric clouds (got {pillar_px:?})"
+        );
+
+        // 2. Open sky left & right of pillar (rows 12..100, cols 8..80 and 176..248) must show
+        // genuine 3D raymarched cumulus cloud luminance modulation (not flat uniform sky!).
+        let mut min_luma = 255.0f32;
+        let mut max_luma = 0.0f32;
+        let mut sum_luma = 0.0f64;
+        let mut sum_luma2 = 0.0f64;
+        let mut count = 0usize;
+        for y in 12..100usize {
+            for x in (8..80usize).chain(176..248usize) {
+                let idx = (y * 256 + x) * 4;
+                let luma = 0.299 * f32::from(img.rgba[idx])
+                    + 0.587 * f32::from(img.rgba[idx + 1])
+                    + 0.114 * f32::from(img.rgba[idx + 2]);
+                min_luma = min_luma.min(luma);
+                max_luma = max_luma.max(luma);
+                sum_luma += f64::from(luma);
+                sum_luma2 += f64::from(luma) * f64::from(luma);
+                count += 1;
+            }
+        }
+        let mean = sum_luma / count as f64;
+        let std_dev = (sum_luma2 / count as f64 - mean * mean).max(0.0).sqrt();
+        assert!(
+            max_luma - min_luma >= 18.0 && std_dev >= 3.0,
+            "3D volumetric cloud pass must produce non-flat cloud luminance (range={min_luma:.1}..{max_luma:.1}, std={std_dev:.2})"
+        );
+    }
+
+    #[test]
+    fn live_backend_landscape_weightmap_blends_all_four_semantic_layers() {
+        let Ok(mut backend) = LiveBackend::new(128, 128) else {
+            return; // Skip on headless CI without discrete Vulkan adapter.
+        };
+
+        // Flat horizontal landscape tile in local XY [0..1000] x [0..1000] at Z = 0.
+        // We view it top-down/tilted so all 4 quadrants map directly onto the viewport!
+        let tile_verts = [
+            LiveVertex {
+                pos: [0.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0, 0.0],
+            },
+            LiveVertex {
+                pos: [1000.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [25.0, 0.0],
+            },
+            LiveVertex {
+                pos: [1000.0, 1000.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [25.0, 25.0],
+            },
+            LiveVertex {
+                pos: [0.0, 1000.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0, 25.0],
+            },
+        ];
+        const TILE_KEY: u64 = (1u64 << 63) | 0x4200;
+        backend.upload_mesh(TILE_KEY, &tile_verts, &[0, 1, 2, 0, 2, 3]);
+
+        // 16x16 4-quadrant semantic splat texture:
+        //   (u<0.5, v<0.5) -> R=255 (DrySand)
+        //   (u>=0.5, v<0.5) -> G=255 (WetSand)
+        //   (u<0.5, v>=0.5) -> B=255 (Grass/Dirt)
+        //   (u>=0.5, v>=0.5) -> A=255 (Triplanar Cliff Rock)
+        let mut splat = vec![0u8; 16 * 16 * 4];
+        for y in 0..16usize {
+            for x in 0..16usize {
+                let off = (y * 16 + x) * 4;
+                match (x >= 8, y >= 8) {
+                    (false, false) => splat[off..off + 4].copy_from_slice(&[255, 0, 0, 0]),
+                    (true, false) => splat[off..off + 4].copy_from_slice(&[0, 255, 0, 0]),
+                    (false, true) => splat[off..off + 4].copy_from_slice(&[0, 0, 255, 0]),
+                    (true, true) => splat[off..off + 4].copy_from_slice(&[0, 0, 0, 255]),
+                }
+            }
+        }
+        assert!(backend.upload_landscape_weightmap(TILE_KEY, 16, 16, &splat));
+        assert!(backend.has_landscape_weightmap(TILE_KEY));
+        assert_eq!(backend.cached_landscape_weightmap_count(), 1);
+
+        // Orthographic-like top-down Reversed-Z view centered over the tile:
+        // Tile shifted to world X in [-500..500], Y in [-500..500], Z = -600 (camera 600 cm above).
+        // clip = (x / 500, -y / 500, 0.5, 1.0) so:
+        //   top-left     (x=-250, y=-250 -> u=0.25, v=0.25 -> DrySand)
+        //   top-right    (x=+250, y=-250 -> u=0.75, v=0.25 -> WetSand)
+        //   bottom-left  (x=-250, y=+250 -> u=0.25, v=0.75 -> Grass)
+        //   bottom-right (x=+250, y=+250 -> u=0.75, v=0.75 -> Rock)
+        let vp: Mat4 = [
+            [1.0 / 500.0, 0.0, 0.0, 0.0],
+            [0.0, -1.0 / 500.0, 0.0, 0.0],
+            [0.0, 0.0, -1.0 / 2000.0, 0.0],
+            [0.0, 0.0, 0.2, 1.0],
+        ];
+        let inv_vp = mat4_inverse(&vp).unwrap();
+        let tile_rows = [
+            [1.0, 0.0, 0.0, -500.0],
+            [0.0, 1.0, 0.0, -500.0],
+            [0.0, 0.0, 1.0, -600.0],
+        ];
+        let packet = LiveFramePacket {
+            view_projection: vp,
+            inv_view_projection: inv_vp,
+            camera_world_z: 620.0,
+            water_level_rel_z: -620.0,
+            water_enabled: true,
+            time_seconds: 1.0,
+            sun_direction: [0.55, 0.55, 0.62],
+            sun_color: [1.0, 0.95, 0.85],
+            sun_intensity: 3.4,
+            instances: vec![LiveInstance {
+                rows: tile_rows,
+                tint: [1.0, 1.0, 1.0, 0.0],
+                material_params: [0.85, 0.0, 0.0, 0.0],
+            }],
+            skinned_instances: Vec::new(),
+            bone_matrices: Vec::new(),
+            lights: Vec::new(),
+            draws: Vec::new(),
+            skinned_draws: Vec::new(),
+            landscape_draws: vec![LiveLandscapeDraw {
+                mesh_key: TILE_KEY,
+                instances: 0..1,
+            }],
+        };
+
+        let img = backend
+            .render(&packet)
+            .expect("weightmap-blended landscape render");
+
+        let avg_quad = |x0: usize, y0: usize| -> [f32; 3] {
+            let mut acc = [0.0f32; 3];
+            let mut n = 0.0f32;
+            for y in y0..(y0 + 24) {
+                for x in x0..(x0 + 24) {
+                    let idx = (y * 128 + x) * 4;
+                    acc[0] += f32::from(img.rgba[idx]);
+                    acc[1] += f32::from(img.rgba[idx + 1]);
+                    acc[2] += f32::from(img.rgba[idx + 2]);
+                    n += 1.0;
+                }
+            }
+            [acc[0] / n, acc[1] / n, acc[2] / n]
+        };
+
+        let dry = avg_quad(20, 20);
+        let wet = avg_quad(84, 20);
+        let grass = avg_quad(20, 84);
+        let rock = avg_quad(84, 84);
+
+        let luma = |c: [f32; 3]| 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2];
+        // 1. Dry sand must be warm golden tan (R > G > B) and brighter than wet sand!
+        assert!(
+            dry[0] > dry[1] && dry[1] > dry[2],
+            "dry sand must be warm tan (got {dry:?})"
+        );
+        assert!(
+            luma(dry) > luma(wet) + 25.0,
+            "wet sand must be darker than dry sand (dry={dry:?}, wet={wet:?})"
+        );
+        // 2. Tropical grass must have clearly stronger green dominance (G >= R) than sand or rock!
+        assert!(
+            grass[1] > grass[0] && (grass[1] / grass[0].max(1.0)) > (dry[1] / dry[0].max(1.0)) + 0.18,
+            "grass layer must exhibit tropical green dominance (grass={grass:?}, dry={dry:?})"
+        );
+        // 3. Cliff rock must be warm ochre/stone (R > B) and clearly distinct from grass!
+        assert!(
+            rock[0] > rock[2] + 15.0 && (rock[0] - grass[0]).abs() + (rock[1] - grass[1]).abs() > 18.0,
+            "cliff rock layer must be distinct warm sandstone (rock={rock:?}, grass={grass:?})"
+        );
+
+        // Verify clear_caches evicts uploaded landscape weightmaps and fallback still renders cleanly!
+        backend.clear_caches();
+        assert_eq!(backend.cached_landscape_weightmap_count(), 0);
+        assert!(!backend.has_landscape_weightmap(TILE_KEY));
+        backend.upload_mesh(TILE_KEY, &tile_verts, &[0, 1, 2, 0, 2, 3]);
+        let fallback_img = backend
+            .render(&packet)
+            .expect("v1 fallback landscape render without weightmap");
+        assert_eq!(fallback_img.rgba.len(), 128 * 128 * 4);
     }
 }

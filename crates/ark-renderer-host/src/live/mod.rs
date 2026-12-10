@@ -19,6 +19,12 @@ use ark_material_bridge::MaterialTableBuilder;
 use ark_simd::aligned::has_avx2_fma;
 use ark_simd::frustum::FrustumPlanes6;
 use ark_ue_bridge::host_abi::{CameraSnapshot, HostTelemetry};
+use ark_ue_bridge::live_mesh::landscape::{
+    generate_landscape_clutter, read_landscape_grass_varieties, read_landscape_tile_mesh,
+    read_landscape_weightmap_tile, recommended_clutter_proj_ratio_sq,
+    synthesize_elevation_slope_weightmap, ClutterInstance, ClutterKind, ClutterScatterRule,
+    ClutterWeightMask, LandscapeGrassVarietyDesc, LandscapeLayerKind,
+};
 use ark_ue_bridge::live_mesh::material_vt::OrmChannelSummary;
 use ark_ue_bridge::live_mesh::{read_object_name, MeshSection};
 use ark_ue_bridge::{
@@ -81,6 +87,23 @@ struct PrecomputedBucketRef {
     bucket_idx: u32,
     tint: [f32; 4],
     mat_params: [f32; 4],
+}
+
+/// Pre-grouped deterministic landscape clutter mesh batch (from `ULandscapeGrassType` + weightmaps).
+struct CachedClutterGroup {
+    mesh_radius_cm: f32,
+    proj_ratio_sq: f32,
+    buckets: Vec<PrecomputedBucketRef>,
+    instances: Vec<ClutterInstance>,
+}
+
+/// Per-tile cached landscape clutter ready for zero-HashMap per-frame submission into `FlatBucketPool`.
+struct CachedLandscapeClutter {
+    tile_origin: [f64; 3],
+    local_center: [f32; 3],
+    local_extent: [f32; 3],
+    max_end_cull_cm: f32,
+    groups: Vec<CachedClutterGroup>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -178,6 +201,8 @@ pub struct LiveState {
     ism_index: IsmSceneIndex,
     static_index: StaticSceneIndex,
     landscape_tiles: HashMap<u64, Option<CachedLandscapeTile>>,
+    landscape_weightmap_synced: HashMap<u64, u64>,
+    landscape_clutter_batches: HashMap<u64, CachedLandscapeClutter>,
     static_override_mat0: HashMap<u64, u64>,
     skel_override_mat0: HashMap<u64, u64>,
     leader_pose_cache: HashMap<u64, Option<(u64, Vec<i32>)>>,
@@ -238,6 +263,8 @@ impl LiveState {
             ism_index: IsmSceneIndex::default(),
             static_index: StaticSceneIndex::default(),
             landscape_tiles: HashMap::new(),
+            landscape_weightmap_synced: HashMap::new(),
+            landscape_clutter_batches: HashMap::new(),
             static_override_mat0: HashMap::new(),
             skel_override_mat0: HashMap::new(),
             leader_pose_cache: HashMap::new(),
@@ -279,6 +306,8 @@ impl LiveState {
         self.scene_dirty = true;
         self.cached_ism_input_instances = 0;
         self.landscape_tiles.clear();
+        self.landscape_weightmap_synced.clear();
+        self.landscape_clutter_batches.clear();
         self.static_override_mat0.clear();
         self.skel_override_mat0.clear();
         self.leader_pose_cache.clear();
@@ -394,6 +423,16 @@ impl LiveState {
         }
         let ism_input_instances = self.sync_ism_index(&mem, exe_base);
         self.sync_static_index(&mem, exe_base);
+        let init_water_z = if self.has_water_level {
+            Some(self.water_level_z)
+        } else {
+            self.static_index.water_plane_z
+        };
+        self.sync_landscape_weightmaps_and_clutter(
+            &mem,
+            exe_base,
+            init_water_z.unwrap_or(camera.origin[2] - 250.0),
+        );
         let cache_upload_ms = upload_prep_start.elapsed().as_secs_f64() * 1000.0;
 
         // 2. Extract live Directional Sun + Local Lights BEFORE culling so we can cull behind-camera shadow casters!
@@ -457,6 +496,8 @@ impl LiveState {
             },
         );
         let mut behind_shadow_drawn = static_behind_drawn + ism_behind_drawn;
+        let clutter_drawn =
+            self.submit_landscape_clutter(camera, &frustum, cull_underwater_rel_z);
 
         // 2C. GPU-Skinned Skeletal Meshes (animated wild dinos + first-person arms!).
         let t_skel = Instant::now();
@@ -624,7 +665,11 @@ impl LiveState {
         };
         let water_level_rel_z = (water_world_z - camera.origin[2]) as f32;
 
-        let total_drawn = static_drawn + ism_drawn + skeletal_drawn + landscape_draws.len() as u32;
+        let total_drawn = static_drawn
+            + ism_drawn
+            + clutter_drawn
+            + skeletal_drawn
+            + landscape_draws.len() as u32;
         self.telemetry.visible_static_instances = static_drawn;
         self.telemetry.bvh_visible_actors = ism_drawn;
         self.telemetry.visible_skeletal_instances = skeletal_drawn;
@@ -958,6 +1003,16 @@ impl LiveState {
             }
             let ism_count = self.sync_ism_index(&mem, exe_base);
             self.sync_static_index(&mem, exe_base);
+            let init_water_z = if self.has_water_level {
+                Some(self.water_level_z)
+            } else {
+                self.static_index.water_plane_z
+            };
+            self.sync_landscape_weightmaps_and_clutter(
+                &mem,
+                exe_base,
+                init_water_z.unwrap_or(camera.origin[2] - 250.0),
+            );
             self.cached_ism_input_instances = ism_count;
             self.scene_dirty = false;
             ism_count
@@ -1020,6 +1075,8 @@ impl LiveState {
                 )
             },
         );
+        let clutter_drawn =
+            self.submit_landscape_clutter(camera, &frustum, cull_underwater_rel_z);
 
         let mut skinned_instances = std::mem::take(&mut self.skinned_instances_buf);
         skinned_instances.clear();
@@ -1135,7 +1192,11 @@ impl LiveState {
         };
         let water_level_rel_z = (water_world_z - camera.origin[2]) as f32;
 
-        let total_drawn = static_drawn + ism_drawn + skeletal_drawn + landscape_draws.len() as u32;
+        let total_drawn = static_drawn
+            + ism_drawn
+            + clutter_drawn
+            + skeletal_drawn
+            + landscape_draws.len() as u32;
         self.telemetry.visible_static_instances = static_drawn;
         self.telemetry.bvh_visible_actors = ism_drawn;
         self.telemetry.visible_skeletal_instances = skeletal_drawn;
@@ -1259,6 +1320,303 @@ impl LiveState {
         self.telemetry.gpu_enabled = 0;
         self.telemetry.gpu_discrete = 0;
     }
+
+    /// Extracts real UE5 multi-layer weightmaps (falling back cleanly to elevation/slope synthesis
+    /// when raw weightmap mips are absent/CPU-stripped), uploads `semantic_splat_rgba8` per tile to
+    /// `LiveBackend`, and caches deterministic `ULandscapeGrassType` beach/ground clutter batches.
+    /// Runs at most once per unique `(component_ptr, heightmap_texture_ptr)` — zero steady-state cost!
+    fn sync_landscape_weightmaps_and_clutter(
+        &mut self,
+        mem: &RawProcessMemory,
+        exe_base: u64,
+        water_level_z: f64,
+    ) {
+        if self.landscapes.is_empty() {
+            return;
+        }
+        for i in 0..self.landscapes.len() {
+            let tile = self.landscapes[i];
+            if tile.heightmap_texture_ptr == 0 {
+                continue;
+            }
+            if self.landscape_weightmap_synced.get(&tile.component_ptr)
+                == Some(&tile.heightmap_texture_ptr)
+            {
+                continue;
+            }
+            let Some(Some(cached_tile)) = self.landscape_tiles.get(&tile.component_ptr) else {
+                continue;
+            };
+            let local_center = cached_tile.local_center;
+            let local_extent = cached_tile.local_extent;
+            self.landscape_weightmap_synced
+                .insert(tile.component_ptr, tile.heightmap_texture_ptr);
+
+            // 1. Try real UE 5.8.3 ULandscapeComponent weightmap textures first.
+            let mut lmesh_opt = None;
+            let real_wm = read_landscape_weightmap_tile(mem, exe_base, &tile)
+                .filter(|wm| wm.readable_texture_count > 0 && !wm.semantic_splat_rgba8.is_empty());
+            let wm_opt = match real_wm {
+                Some(wm) => Some(wm),
+                None => {
+                    lmesh_opt = read_landscape_tile_mesh(mem, exe_base, &tile);
+                    lmesh_opt.as_ref().and_then(|lm| {
+                        synthesize_elevation_slope_weightmap(&tile, lm, water_level_z)
+                    })
+                }
+            };
+            let Some(wm) = wm_opt else {
+                continue;
+            };
+
+            // 2. Upload 4-channel semantic splat texture (R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Cliff).
+            let tile_key = tile.component_ptr | LANDSCAPE_KEY_BIT;
+            if let Some(backend) = self.backend.as_mut() {
+                backend.upload_landscape_weightmap(
+                    tile_key,
+                    wm.width,
+                    wm.height,
+                    &wm.semantic_splat_rgba8,
+                );
+            }
+
+            // 3. Extract ULandscapeGrassType varieties -> deterministic clutter scatter batches.
+            let varieties = read_landscape_grass_varieties(mem, exe_base, &tile);
+            let rules = build_clutter_rules_from_varieties(&varieties);
+            if rules.is_empty() {
+                continue;
+            }
+            // Ensure every referenced clutter UStaticMesh + material is uploaded to GPU once.
+            for rule in &rules {
+                if rule.mesh_ptr != 0 {
+                    self.ensure_static_mesh(mem, exe_base, rule.mesh_ptr);
+                }
+            }
+            if lmesh_opt.is_none() {
+                lmesh_opt = read_landscape_tile_mesh(mem, exe_base, &tile);
+            }
+            let Some(lmesh) = lmesh_opt.as_ref() else {
+                continue;
+            };
+            let seed = tile.component_ptr ^ 0xA5A5_5A5A_1337_BEEFu64;
+            let Some(batch) =
+                generate_landscape_clutter(&tile, lmesh, &wm, &rules, water_level_z, seed)
+            else {
+                continue;
+            };
+            if batch.instances.is_empty() {
+                continue;
+            }
+
+            // Group clutter instances by mesh_ptr and pre-intern into FlatBucketPool for zero-HashMap per-frame submit.
+            let mut by_mesh: HashMap<u64, Vec<ClutterInstance>> = HashMap::new();
+            let mut max_end_cull_cm = 0.0f32;
+            for inst in batch.instances {
+                if inst.mesh_ptr == 0 {
+                    continue;
+                }
+                max_end_cull_cm = max_end_cull_cm.max(inst.end_cull_cm);
+                by_mesh.entry(inst.mesh_ptr).or_default().push(inst);
+            }
+            let mut groups = Vec::with_capacity(by_mesh.len());
+            for (mesh_ptr, insts) in by_mesh {
+                let Some(Some(meta)) = self.static_meshes.get(&mesh_ptr) else {
+                    continue;
+                };
+                if meta.skip_as_volume || meta.is_water_plane || meta.near_sections.is_empty() {
+                    continue;
+                }
+                let cast_shadow = varieties.iter().any(|v| {
+                    v.grass_mesh_ptr == mesh_ptr && v.cast_dynamic_shadow
+                });
+                let buckets = Self::precompute_buckets(
+                    &mut self.bucket_pool,
+                    &self.materials,
+                    meta,
+                    mesh_ptr,
+                    &meta.near_sections,
+                    0,
+                    cast_shadow,
+                    false,
+                    false,
+                );
+                if buckets.is_empty() {
+                    continue;
+                }
+                let group_end_cull = insts
+                    .iter()
+                    .map(|i| i.end_cull_cm)
+                    .fold(0.0f32, f32::max);
+                let proj_ratio_sq =
+                    recommended_clutter_proj_ratio_sq(meta.radius, group_end_cull);
+                groups.push(CachedClutterGroup {
+                    mesh_radius_cm: meta.radius.max(4.0),
+                    proj_ratio_sq,
+                    buckets,
+                    instances: insts,
+                });
+            }
+            if !groups.is_empty() {
+                self.landscape_clutter_batches.insert(
+                    tile.component_ptr,
+                    CachedLandscapeClutter {
+                        tile_origin: batch.tile_origin,
+                        local_center,
+                        local_extent,
+                        max_end_cull_cm: max_end_cull_cm.max(3_500.0),
+                        groups,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Submits visible cached landscape ground clutter instances into `self.bucket_pool` using
+    /// per-instance `end_cull_cm`, frustum culling, and `recommended_clutter_proj_ratio_sq`.
+    fn submit_landscape_clutter(
+        &mut self,
+        camera: CameraSnapshot,
+        frustum: &FrustumPlanes6,
+        cull_underwater_rel_z: Option<f32>,
+    ) -> u32 {
+        if self.landscape_clutter_batches.is_empty() {
+            return 0;
+        }
+        submit_clutter_batches_into_pool(
+            self.landscape_clutter_batches.values(),
+            camera.origin,
+            frustum,
+            cull_underwater_rel_z,
+            &mut self.bucket_pool,
+        )
+    }
+}
+
+fn clutter_weight_mask_for_variety(variety: &LandscapeGrassVarietyDesc) -> ClutterWeightMask {
+    let lower_gt = variety.grass_type_name.to_ascii_lowercase();
+    if lower_gt.contains("wetsand") || lower_gt.contains("wet_sand") || lower_gt.contains("shore")
+    {
+        return ClutterWeightMask::Kind(LandscapeLayerKind::WetSand);
+    }
+    if lower_gt.contains("pebble") || lower_gt.contains("sand") || lower_gt.contains("beach") {
+        return ClutterWeightMask::Kind(LandscapeLayerKind::DrySand);
+    }
+    if lower_gt.contains("dirt") || lower_gt.contains("mud") || lower_gt.contains("forest") {
+        return ClutterWeightMask::Kind(LandscapeLayerKind::Dirt);
+    }
+    if lower_gt.contains("rock") || lower_gt.contains("cliff") {
+        return ClutterWeightMask::Kind(LandscapeLayerKind::Rock);
+    }
+    if lower_gt.contains("grass") || lower_gt.contains("fern") || lower_gt.contains("meadow") {
+        return ClutterWeightMask::Kind(LandscapeLayerKind::Grass);
+    }
+    match variety.clutter_kind {
+        ClutterKind::BeachPebble | ClutterKind::Driftwood | ClutterKind::Shell => {
+            ClutterWeightMask::Kind(LandscapeLayerKind::DrySand)
+        }
+        ClutterKind::ShorelineRock => ClutterWeightMask::Kind(LandscapeLayerKind::WetSand),
+        ClutterKind::Twig => ClutterWeightMask::Kind(LandscapeLayerKind::Dirt),
+        ClutterKind::GrassTuft | ClutterKind::Fern | ClutterKind::Custom => {
+            ClutterWeightMask::Kind(LandscapeLayerKind::Grass)
+        }
+    }
+}
+
+fn build_clutter_rules_from_varieties(
+    varieties: &[LandscapeGrassVarietyDesc],
+) -> Vec<ClutterScatterRule> {
+    let mut rules = Vec::new();
+    for variety in varieties {
+        if variety.grass_mesh_ptr == 0 || !variety.grass_density.is_finite() || variety.grass_density <= 0.0 {
+            continue;
+        }
+        let mask = clutter_weight_mask_for_variety(variety);
+        rules.push(ClutterScatterRule::from_grass_variety(variety, mask));
+    }
+    rules
+}
+
+fn submit_clutter_batches_into_pool<'a>(
+    batches: impl Iterator<Item = &'a CachedLandscapeClutter>,
+    camera_origin: [f64; 3],
+    frustum: &FrustumPlanes6,
+    cull_underwater_rel_z: Option<f32>,
+    bucket_pool: &mut FlatBucketPool,
+) -> u32 {
+    let mut drawn = 0u32;
+    for batch in batches {
+        let ox = (batch.tile_origin[0] - camera_origin[0]) as f32;
+        let oy = (batch.tile_origin[1] - camera_origin[1]) as f32;
+        let oz = (batch.tile_origin[2] - camera_origin[2]) as f32;
+        let cx = ox + batch.local_center[0];
+        let cy = oy + batch.local_center[1];
+        let cz = oz + batch.local_center[2];
+        let ex = batch.local_extent[0] + 100.0;
+        let ey = batch.local_extent[1] + 100.0;
+        let ez = batch.local_extent[2] + 200.0;
+        if !frustum.intersects_aabb_ce(cx, cy, cz, ex, ey, ez) {
+            continue;
+        }
+        let qx = (cx.abs() - ex).max(0.0);
+        let qy = (cy.abs() - ey).max(0.0);
+        let qz = (cz.abs() - ez).max(0.0);
+        let min_tile_d2 = qx * qx + qy * qy + qz * qz;
+        if min_tile_d2 > batch.max_end_cull_cm * batch.max_end_cull_cm {
+            continue;
+        }
+
+        for group in &batch.groups {
+            for inst in &group.instances {
+                let mut rows = inst.tile_relative_rows;
+                rows[0][3] += ox;
+                rows[1][3] += oy;
+                rows[2][3] += oz;
+                let tx = rows[0][3];
+                let ty = rows[1][3];
+                let tz = rows[2][3];
+                let max_scale = inst
+                    .scale_xyz[0]
+                    .abs()
+                    .max(inst.scale_xyz[1].abs())
+                    .max(inst.scale_xyz[2].abs())
+                    .max(0.1);
+                let rad = group.mesh_radius_cm * max_scale;
+                if let Some(min_z) = cull_underwater_rel_z {
+                    if tz + rad < min_z {
+                        continue;
+                    }
+                }
+                let d2 = tx * tx + ty * ty + tz * tz;
+                let end_cull = if inst.end_cull_cm > 100.0 {
+                    inst.end_cull_cm
+                } else {
+                    4_200.0
+                };
+                if d2 > end_cull * end_cull {
+                    continue;
+                }
+                let rad_sq = rad * rad;
+                if d2 > 640_000.0 && rad_sq < d2 * group.proj_ratio_sq {
+                    continue;
+                }
+                if !frustum.intersects_aabb_ce(tx, ty, tz, rad, rad, rad) {
+                    continue;
+                }
+                for bref in &group.buckets {
+                    bucket_pool.push_indexed(
+                        bref.bucket_idx,
+                        LiveInstance {
+                            rows,
+                            tint: bref.tint,
+                            material_params: bref.mat_params,
+                        },
+                    );
+                }
+                drawn += 1;
+            }
+        }
+    }
+    drawn
 }
 
 fn extract_sun_and_lights(
@@ -1434,4 +1792,226 @@ fn compose_ism(parent: Affine, bytes: &[u8]) -> Affine {
                 + if c == 3 { parent[r][3] } else { 0.0 }
         })
     })
+}
+
+#[cfg(test)]
+mod track8_landscape_clutter_tests {
+    use super::*;
+    use ark_ue_bridge::live_mesh::landscape::{
+        GrassScalingMode, GrassSurfaceFilter, LandscapeGrassVarietyDesc,
+    };
+    use ark_ue_bridge::live_mesh::LandscapeMeshData;
+
+    fn make_flat_beach_tile(z_cm: f64) -> (LandscapeTilePod, LandscapeMeshData) {
+        let tile = LandscapeTilePod {
+            component_ptr: 0x1000_2000,
+            heightmap_texture_ptr: 0x2000_3000,
+            transform: TransformPod {
+                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                translation_xyz: [0.0, 0.0, z_cm],
+                scale_xyz: [100.0, 100.0, 100.0],
+            },
+            heightmap_scale_bias: [1.0, 1.0, 0.0, 0.0],
+            weightmap_scale_bias: [1.0, 1.0, 0.0, 0.0],
+            section_base_x: 0,
+            section_base_y: 0,
+            component_size_quads: 8,
+            subsection_size_quads: 8,
+            num_subsections: 1,
+            _pad0: 1, // Chaos unit-scale local coordinates in cm
+        };
+        let mut positions = Vec::with_capacity(81);
+        let mut normals = Vec::with_capacity(81);
+        let mut uvs = Vec::with_capacity(81);
+        for iy in 0..9 {
+            for ix in 0..9 {
+                let x = ix as f32 * 250.0; // 0..2000 cm
+                let y = iy as f32 * 250.0; // 0..2000 cm
+                // Gentle slope up from shoreline (z=0) to grass hill (z=700 cm)
+                let z = iy as f32 * 90.0;
+                positions.push([x, y, z]);
+                normals.push([0.0, -0.1, 0.995]);
+                uvs.push([ix as f32 * 0.25, iy as f32 * 0.25]);
+            }
+        }
+        let mut indices = Vec::new();
+        for iy in 0..8 {
+            for ix in 0..8 {
+                let i00 = (iy * 9 + ix) as u32;
+                let i10 = i00 + 1;
+                let i01 = i00 + 9;
+                let i11 = i01 + 1;
+                indices.extend_from_slice(&[i00, i01, i10, i10, i01, i11]);
+            }
+        }
+        let mesh = LandscapeMeshData {
+            positions,
+            normals,
+            uvs,
+            indices,
+            min_local: [0.0, 0.0, 0.0],
+            max_local: [2000.0, 2000.0, 720.0],
+        };
+        (tile, mesh)
+    }
+
+    #[test]
+    fn grass_varieties_map_to_clutter_rules_and_submit_into_flat_buckets() {
+        let varieties = vec![
+            LandscapeGrassVarietyDesc {
+                grass_type_ptr: 0xAA01,
+                grass_type_name: "GT_Island_BeachPebbles".into(),
+                variety_index: 0,
+                layer_id: 0,
+                grass_mesh_ptr: 0xBB01,
+                grass_mesh_name: "SM_BeachPebble_01".into(),
+                grass_density: 32.0,
+                use_grid: true,
+                placement_jitter: 0.85,
+                min_draw_distance: 0,
+                start_cull_distance: 2500,
+                end_cull_distance: 4500,
+                allowed_density_range: [0.15, 1.0],
+                scaling: GrassScalingMode::Uniform,
+                scale_x: [0.8, 1.4],
+                scale_y: [0.8, 1.4],
+                scale_z: [0.7, 1.2],
+                weight_attenuates_max_scale: false,
+                max_scale_weight_attenuation: 1.0,
+                random_rotation: true,
+                align_to_surface: true,
+                align_to_triangle_normals: false,
+                cast_dynamic_shadow: false,
+                surface_filter: GrassSurfaceFilter::UpFacing,
+                clutter_kind: ClutterKind::BeachPebble,
+            },
+            LandscapeGrassVarietyDesc {
+                grass_type_ptr: 0xAA02,
+                grass_type_name: "GT_Empty_ZeroMesh".into(),
+                variety_index: 1,
+                layer_id: 1,
+                grass_mesh_ptr: 0,
+                grass_mesh_name: String::new(),
+                grass_density: 25.0,
+                use_grid: true,
+                placement_jitter: 0.9,
+                min_draw_distance: 0,
+                start_cull_distance: 2000,
+                end_cull_distance: 4000,
+                allowed_density_range: [0.1, 1.0],
+                scaling: GrassScalingMode::Uniform,
+                scale_x: [1.0, 1.0],
+                scale_y: [1.0, 1.0],
+                scale_z: [1.0, 1.0],
+                weight_attenuates_max_scale: false,
+                max_scale_weight_attenuation: 1.0,
+                random_rotation: true,
+                align_to_surface: true,
+                align_to_triangle_normals: false,
+                cast_dynamic_shadow: false,
+                surface_filter: GrassSurfaceFilter::UpFacing,
+                clutter_kind: ClutterKind::GrassTuft,
+            },
+        ];
+
+        let rules = build_clutter_rules_from_varieties(&varieties);
+        assert_eq!(rules.len(), 1, "zero-mesh variety must be filtered out");
+        assert_eq!(rules[0].mesh_ptr, 0xBB01);
+        assert_eq!(
+            rules[0].weight_mask,
+            ClutterWeightMask::Kind(LandscapeLayerKind::DrySand)
+        );
+
+        // Synthesize fallback elevation/slope weightmap and scatter deterministic clutter!
+        let (tile, mesh) = make_flat_beach_tile(0.0);
+        let wm = synthesize_elevation_slope_weightmap(&tile, &mesh, -30.0)
+            .expect("synthesized weightmap");
+        assert_eq!(wm.semantic_splat_rgba8.len(), 81 * 4);
+        let batch = generate_landscape_clutter(&tile, &mesh, &wm, &rules, -30.0, 42)
+            .expect("clutter batch");
+        assert!(
+            !batch.instances.is_empty(),
+            "beach pebbles must scatter onto dry sand band"
+        );
+
+        let mut pool = FlatBucketPool::default();
+        let bidx = pool.intern(DrawBucketKey {
+            alpha_masked: false,
+            cast_shadow: false,
+            near_shadow: false,
+            shadow_only: false,
+            mesh_key: 0xBB01,
+            section_first_index: 0,
+            section_index_count: 36,
+            texture_key: 0,
+            two_sided: false,
+        });
+        let cached = CachedLandscapeClutter {
+            tile_origin: batch.tile_origin,
+            local_center: [1000.0, 1000.0, 360.0],
+            local_extent: [1000.0, 1000.0, 400.0],
+            max_end_cull_cm: 4500.0,
+            groups: vec![CachedClutterGroup {
+                mesh_radius_cm: 10.0, // small 10 cm pebble!
+                proj_ratio_sq: recommended_clutter_proj_ratio_sq(10.0, 4500.0),
+                buckets: vec![PrecomputedBucketRef {
+                    bucket_idx: bidx,
+                    tint: [1.0, 1.0, 1.0, 0.0],
+                    mat_params: [0.85, 0.0, 0.0, 0.0],
+                }],
+                instances: batch.instances,
+            }],
+        };
+
+        // Camera at (1000, -400, 180) looking +Y into the beach tile.
+        let vp: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let frustum = frustum_from_col_major(&vp);
+        let drawn = submit_clutter_batches_into_pool(
+            std::iter::once(&cached),
+            [1000.0, -400.0, 180.0],
+            &frustum,
+            None,
+            &mut pool,
+        );
+        assert!(
+            drawn > 0,
+            "visible 10 cm beach pebbles must survive frustum & recommended_clutter_proj_ratio_sq culling"
+        );
+        assert_eq!(pool.vecs[bidx as usize].len(), drawn as usize);
+
+        // Moving camera 200 m away must cull all clutter beyond end_cull_cm!
+        pool.reset_frame();
+        let far_drawn = submit_clutter_batches_into_pool(
+            std::iter::once(&cached),
+            [1000.0, -20_000.0, 180.0],
+            &frustum,
+            None,
+            &mut pool,
+        );
+        assert_eq!(far_drawn, 0, "clutter beyond end_cull_cm must be culled");
+    }
+
+    #[test]
+    fn evict_world_caches_clears_weightmap_and_clutter_caches() {
+        let mut state = LiveState::new(128, 128, false, HostTelemetry::default());
+        state.landscape_weightmap_synced.insert(1, 2);
+        state.landscape_clutter_batches.insert(
+            1,
+            CachedLandscapeClutter {
+                tile_origin: [0.0; 3],
+                local_center: [0.0; 3],
+                local_extent: [100.0; 3],
+                max_end_cull_cm: 3500.0,
+                groups: Vec::new(),
+            },
+        );
+        state.evict_world_caches();
+        assert!(state.landscape_weightmap_synced.is_empty());
+        assert!(state.landscape_clutter_batches.is_empty());
+    }
 }
