@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use ark_stream::chunker::{chunk_ranges, compress_chunk, CasStore, ChunkMode, DEFAULT_ZSTD_LEVEL};
+use ark_stream::maps::lint_ark_root;
 use ark_stream::origin::{OriginIndex, OriginServerHandle, WireCodec};
 use ark_stream::server::{AssetServerHandle, NetProfile};
 use ark_stream::vfs::VirtualPlatformFile;
@@ -541,6 +542,103 @@ fn run_serve(ark_root: &Path, bind: &str, skip_sm4: bool, server_cache_mb: usize
     }
 }
 
+fn run_lint(ark_root: &Path, json_out: bool) {
+    let report = match lint_ark_root(ark_root) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("ark-stream lint: failed to scan {}: {e}", ark_root.display());
+            std::process::exit(1);
+        }
+    };
+    if json_out {
+        println!("{}", serde_json::to_string_pretty(&report).unwrap_or_default());
+    } else {
+        println!(
+            "=== ark-stream All-Maps Static Linter (READ-ONLY: {} | {:.0} ms) ===",
+            report.ark_root, report.scan_ms
+        );
+        println!(
+            "{:<22} {:>7} {:>8} {:>9} {:>9} {:>8} {:>6} {:>7} {}",
+            "Bucket", "DLC ID", "Files", "SM5 GB", "Est Zstd", ".SM4 GB", "Umaps", "XYGrid", "Status"
+        );
+        println!("{}", "-".repeat(98));
+        for m in &report.maps {
+            let dlc = m.steam_dlc_appid.map_or_else(|| "base".to_string(), |id| id.to_string());
+            let status = if m.has_main_umap {
+                "installed"
+            } else if m.active_files > 0 {
+                "shared-only"
+            } else {
+                "not-installed"
+            };
+            println!(
+                "{:<22} {:>7} {:>8} {:>9.2} {:>9.2} {:>8.2} {:>6} {:>7} {}",
+                m.display_name,
+                dlc,
+                m.active_files,
+                m.active_raw_bytes as f64 / 1e9,
+                m.est_zstd_wire_bytes as f64 / 1e9,
+                m.sm4_bytes as f64 / 1e9,
+                m.umap_count,
+                m.spatial_umap_count,
+                status,
+            );
+        }
+        println!("{}", "-".repeat(98));
+        for b in [&report.primal_earth, &report.shared_content, &report.engine_assets] {
+            println!(
+                "{:<22} {:>7} {:>8} {:>9.2} {:>9.2} {:>8.2} {:>6} {:>7} {}",
+                b.display_name.chars().take(22).collect::<String>(),
+                "-",
+                b.active_files,
+                b.active_raw_bytes as f64 / 1e9,
+                b.est_zstd_wire_bytes as f64 / 1e9,
+                b.sm4_bytes as f64 / 1e9,
+                b.umap_count,
+                "-",
+                "ok",
+            );
+        }
+        let mod_files: u64 = report.workshop_mods.iter().map(|m| m.active_files).sum();
+        let mod_bytes: u64 = report.workshop_mods.iter().map(|m| m.active_raw_bytes).sum();
+        let mod_sm4: u64 = report.workshop_mods.iter().map(|m| m.sm4_bytes).sum();
+        let mod_descs = report.workshop_mods.iter().filter(|m| m.has_mod_descriptor).count();
+        println!(
+            "{:<22} {:>7} {:>8} {:>9.2} {:>9.2} {:>8.2} {:>6} {:>7} {} mods ({} .mod)",
+            "Workshop Mods",
+            "-",
+            mod_files,
+            mod_bytes as f64 / 1e9,
+            (mod_bytes as f64 / ark_stream::maps::ASE_MEASURED_ZSTD_RATIO) / 1e9,
+            mod_sm4 as f64 / 1e9,
+            "-",
+            "-",
+            report.workshop_mods.len(),
+            mod_descs,
+        );
+        println!("{}", "=".repeat(98));
+        println!(
+            "TOTAL STREAMABLE       {:>7} {:>8} {:>9.2} {:>9.2} {:>8.2}  dirs={}  unmapped={}  broken_norm={}",
+            "13 maps",
+            report.total_active_files,
+            report.total_active_raw_bytes as f64 / 1e9,
+            report.total_est_zstd_wire_bytes as f64 / 1e9,
+            report.total_sm4_bytes as f64 / 1e9,
+            report.unique_dirs,
+            report.unmapped_paths.len(),
+            report.broken_norm_paths.len(),
+        );
+    }
+    if !report.unmapped_paths.is_empty() || !report.broken_norm_paths.is_empty() {
+        eprintln!(
+            "LINT FAILED: {} unmapped paths, {} broken norm paths",
+            report.unmapped_paths.len(),
+            report.broken_norm_paths.len()
+        );
+        std::process::exit(1);
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let cmd = args.get(1).map(String::as_str).unwrap_or("bench");
@@ -552,13 +650,18 @@ fn main() {
     let mut skip_sm4 = true;
     let mut server_cache_mb = 128usize;
     let mut codec = WireCodec::Lz4;
+    let mut json_out = false;
 
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
-            "--ark-root" if i + 1 < args.len() => {
+            "--ark-root" | "--root" if i + 1 < args.len() => {
                 ark_root = PathBuf::from(&args[i + 1]);
                 i += 2;
+            }
+            "--json" => {
+                json_out = true;
+                i += 1;
             }
             "--max-mib" if i + 1 < args.len() => {
                 max_mib = args[i + 1].parse().unwrap_or(max_mib);
@@ -602,10 +705,11 @@ fn main() {
 
     match cmd {
         "serve" => run_serve(&ark_root, &bind, skip_sm4, server_cache_mb, codec),
+        "lint" | "lint-maps" => run_lint(&ark_root, json_out),
         "dedup" => run_dedup(&ark_root, mb_per_group),
         "bench" => run_bench(&ark_root, max_mib, cache_mib),
         _ => {
-            eprintln!("Usage: ark-stream <serve|bench|dedup> [--ark-root PATH] [--bind 127.0.0.1:17780] [--skip-sm4|--include-sm4] [--max-mib 160] [--cache-mib 24] [--mb-per-group 128]");
+            eprintln!("Usage: ark-stream <serve|lint|lint-maps|bench|dedup> [--ark-root|--root PATH] [--json] [--bind 127.0.0.1:17780] [--skip-sm4|--include-sm4] [--max-mib 160] [--cache-mib 24] [--mb-per-group 128]");
             std::process::exit(2);
         }
     }
