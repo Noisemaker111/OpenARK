@@ -12,6 +12,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   statSync,
   watch,
@@ -23,6 +24,7 @@ const REPO = resolve(import.meta.dir, "../../..");
 const RUNS_DIR = join(REPO, ".runs/renderer");
 const DEFAULT_SCENE = join(RUNS_DIR, "island-scene.bin");
 const DEFAULT_REF = join(RUNS_DIR, "island-ref.png");
+const DEFAULT_DIFF_PNG = join(RUNS_DIR, "parity-diff.png");
 const DEFAULT_REPORT = join(RUNS_DIR, "parity-report.json");
 const DEFAULT_BASELINE = join(RUNS_DIR, "parity-baseline.json");
 const PERF_JSONL = join(RUNS_DIR, "devloop-perf.jsonl");
@@ -47,6 +49,8 @@ interface ParityJson {
   width: number;
   height: number;
   gpu_ms: number;
+  replay_ms?: number;
+  diff_png?: string;
   regions: RegionMetric[];
   worst_tiles: Array<{
     x: number;
@@ -134,13 +138,35 @@ function newestMtime(paths: string[]): number {
   return latest;
 }
 
+function resolveRefPng(explicitRef?: string): string | undefined {
+  if (explicitRef && existsSync(explicitRef)) return explicitRef;
+  if (existsSync(DEFAULT_REF)) return DEFAULT_REF;
+  if (!existsSync(RUNS_DIR)) return undefined;
+  let bestPath: string | undefined;
+  let bestMtime = 0;
+  for (const entry of readdirSync(RUNS_DIR, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith("island-")) continue;
+    const candidate = join(RUNS_DIR, entry.name, "renderer-on.png");
+    if (!existsSync(candidate)) continue;
+    const mt = statSync(candidate).mtimeMs;
+    if (mt > bestMtime) {
+      bestMtime = mt;
+      bestPath = candidate;
+    }
+  }
+  return bestPath;
+}
+
 function needsReplayBuild(): boolean {
   if (!existsSync(FAST_REPLAY_BIN)) return true;
   const binTime = statSync(FAST_REPLAY_BIN).mtimeMs;
   const srcTime = newestMtime([
     join(REPO, "crates/ark-vk-renderer/Cargo.toml"),
     join(REPO, "crates/ark-vk-renderer/src/lib.rs"),
-    join(REPO, "crates/ark-vk-renderer/src/live.rs"),
+    join(REPO, "crates/ark-vk-renderer/src/live/mod.rs"),
+    join(REPO, "crates/ark-vk-renderer/src/live/passes.rs"),
+    join(REPO, "crates/ark-vk-renderer/src/live/pipelines.rs"),
+    join(REPO, "crates/ark-vk-renderer/src/live/resources.rs"),
     join(REPO, "crates/ark-vk-renderer/src/parity.rs"),
     join(REPO, "crates/ark-vk-renderer/src/snapshot.rs"),
     join(REPO, "crates/ark-vk-renderer/src/bin/ark_vk_replay.rs"),
@@ -197,13 +223,18 @@ function printBaselineDelta(cur: ParityJson, base: ParityJson) {
 function cmdReplay(args: string[]): number {
   const wgsl = args.includes("--wgsl") ? args[args.indexOf("--wgsl") + 1] : DEFAULT_WGSL;
   const scene = args.includes("--scene") ? args[args.indexOf("--scene") + 1] : DEFAULT_SCENE;
+  const explicitRef = args.includes("--ref") ? args[args.indexOf("--ref") + 1] : undefined;
+  const diffOut = args.includes("--diff-out") ? args[args.indexOf("--diff-out") + 1] : DEFAULT_DIFF_PNG;
+  const noDiff = args.includes("--no-diff");
   const saveBaseline = args.includes("--save-baseline");
   const gate = args.includes("--gate");
   const benchHot = args.includes("--bench-hot");
   const writePng = args.includes("--png");
+  const jsonOnly = args.includes("--json");
   if (!existsSync(scene)) {
     fail(`missing scene snapshot ${scene} — run 'bun client/crates/asa-client-prof/render-dev.ts live' once`);
   }
+  const refPng = resolveRefPng(explicitRef);
   ensureReplayBuilt();
   mkdirSync(dirname(DEFAULT_REPORT), { recursive: true });
   const cmd = [
@@ -217,24 +248,26 @@ function cmdReplay(args: string[]): number {
     "--json-out",
     DEFAULT_REPORT,
   ];
+  if (jsonOnly) cmd.push("--json");
   if (writePng) cmd.push("--out", join(RUNS_DIR, "replay.png"));
-  if (existsSync(DEFAULT_REF)) {
-    cmd.push("--ref", DEFAULT_REF);
+  if (refPng) {
+    cmd.push("--ref", refPng);
+    if (!noDiff) cmd.push("--diff-out", diffOut);
     if (writePng) cmd.push("--compare", join(RUNS_DIR, "compare.png"));
   }
   if (gate) cmd.push("--max-gpu-ms", "6.5");
   if (benchHot) cmd.push("--bench-hot");
 
-  log(`-> byte-parity replay ${scene}`);
+  if (!jsonOnly) log(`-> byte-parity replay ${scene}${refPng ? ` vs ${refPng}` : ""}`);
   const t0 = performance.now();
   const res = runSync(cmd);
   const ms = performance.now() - t0;
-  recordPerf("replay", ms, 1, { gate, benchHot });
+  recordPerf("replay", ms, 1, { gate, benchHot, diff: !noDiff && Boolean(refPng) });
   if (res.code !== 0) {
     console.error(`${stamp()} FAIL ark_vk_replay exited ${res.code}`);
     return res.code;
   }
-  if (existsSync(DEFAULT_REPORT)) {
+  if (!jsonOnly && existsSync(DEFAULT_REPORT)) {
     const cur = JSON.parse(readFileSync(DEFAULT_REPORT, "utf8")) as ParityJson;
     if (existsSync(DEFAULT_BASELINE) && !saveBaseline) {
       const base = JSON.parse(readFileSync(DEFAULT_BASELINE, "utf8")) as ParityJson;
@@ -245,14 +278,22 @@ function cmdReplay(args: string[]): number {
       log(`ok saved byte-parity baseline -> ${DEFAULT_BASELINE}`);
     }
   }
-  log(`ok byte-parity replay done (${(ms / 1000).toFixed(2)}s)`);
+  if (!jsonOnly) {
+    log(
+      `ok byte-parity replay done (${(ms / 1000).toFixed(2)}s)${!noDiff && refPng ? ` | contact sheet -> ${diffOut}` : ""}`,
+    );
+  }
   return 0;
 }
 
 function cmdWatch(args: string[]) {
   const wgsl = args.includes("--wgsl") ? args[args.indexOf("--wgsl") + 1] : DEFAULT_WGSL;
   const scene = args.includes("--scene") ? args[args.indexOf("--scene") + 1] : DEFAULT_SCENE;
+  const explicitRef = args.includes("--ref") ? args[args.indexOf("--ref") + 1] : undefined;
+  const diffOut = args.includes("--diff-out") ? args[args.indexOf("--diff-out") + 1] : DEFAULT_DIFF_PNG;
+  const noDiff = args.includes("--no-diff");
   if (!existsSync(scene)) fail(`missing scene snapshot ${scene}`);
+  const refPng = resolveRefPng(explicitRef);
   ensureReplayBuilt();
   const cmd = [
     FAST_REPLAY_BIN,
@@ -266,7 +307,10 @@ function cmdWatch(args: string[]) {
     "--json-out",
     DEFAULT_REPORT,
   ];
-  if (existsSync(DEFAULT_REF)) cmd.push("--ref", DEFAULT_REF);
+  if (refPng) {
+    cmd.push("--ref", refPng);
+    if (!noDiff) cmd.push("--diff-out", diffOut);
+  }
   log(`-> starting persistent warm GPU daemon (${wgsl}, OS fs.watch -> stdin, zero polling)`);
   const child = Bun.spawn(cmd, {
     cwd: REPO,
@@ -479,7 +523,7 @@ switch (sub) {
     break;
   default:
     console.error(
-      "Usage: bun client/crates/asa-client-prof/render-dev.ts <replay|watch|check|live> [--all] [--gate] [--bench-hot] [--save-baseline] [--png]",
+      "Usage: bun client/crates/asa-client-prof/render-dev.ts <replay|watch|check|live> [--all] [--gate] [--bench-hot] [--save-baseline] [--png] [--ref <png>] [--diff-out <png>] [--no-diff] [--json]",
     );
     process.exit(2);
 }

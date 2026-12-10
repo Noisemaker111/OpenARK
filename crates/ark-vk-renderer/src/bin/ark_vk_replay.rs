@@ -1,11 +1,13 @@
-//! Sub-100ms hot-reloading RTX 3070 scene replay + deterministic byte-level visual parity verifier.
-//! Loads a captured live `TheIsland_WP` `SceneSnapshot`, precomputes `RefParityCache` (with raw `.rgba`
-//! sidecar so cold reference load takes ~2 ms instead of 350 ms zlib inflate!), and evaluates full
-//! 1080p Rayon-parallel `SSIM`, `CIELAB ΔE`, `Laplacian HF`, `Sobel` edge correlation, contrast/luma,
-//! and worst-64×64 tile diagnosis in ~15 ms.
+//! Sub-1s hot-reloading RTX 3070 scene replay + deterministic byte-level visual parity verifier.
+//! Loads a captured live `TheIsland_WP` `SceneSnapshot` (v1 `ARKVKSP1` or v2 `ARKVKSP2` with rich
+//! PBR materials, Nanite decoded meshes, Landscape weightmaps, clutter batches & Slate overlays),
+//! precomputes `RefParityCache` (with raw `.rgba` sidecar so cold reference load takes ~2 ms),
+//! evaluates full 1080p Rayon-parallel `SSIM`, `CIELAB ΔE`, `Laplacian HF`, `Sobel` edge
+//! correlation, contrast/luma, and worst-64×64 tile diagnosis in ~15 ms, and emits a 3-panel
+//! side-by-side + amplified ΔE heatmap contact sheet PNG (`--diff-out`).
 //!
 //! Modes:
-//! - One-shot (`--wgsl <path> --ref <png>`): cold load + GPU render + Rayon byte parity (~0.45 s)
+//! - One-shot (`--wgsl <path> --ref <png> --diff-out <png>`): cold load + GPU render + parity + diff sheet (<1 s)
 //! - Warm hot-bench (`--bench-hot`): proves zero-teardown WGSL hot-reload + render + parity (~70 ms!)
 //! - Event-driven stdin daemon (`--stdin --wgsl <path>`): keeps VRAM + `RefParityCache` resident and
 //!   blocks on stdin lines (driven by OS `fs.watch` in `render-dev.ts watch` — zero polling, zero sleep!).
@@ -18,9 +20,11 @@ use std::{
 };
 
 use ark_vk_renderer::{
-    live::{LiveBackend, LiveTextureUpload},
-    parity::{analyze_parity_cached, RefParityCache, ISLAND_REGIONS},
-    snapshot::SceneSnapshot,
+    live::{LiveBackend, LiveFramePacket, LiveTextureUpload},
+    parity::{
+        analyze_parity_cached, build_parity_diff_contact_sheet, RefParityCache, ISLAND_REGIONS,
+    },
+    snapshot::SceneSnapshotV2,
 };
 
 const RAW_RGBA_MAGIC: &[u8; 8] = b"ARKRGBA1";
@@ -105,13 +109,13 @@ fn load_ref_rgba_fast(png_path: &Path) -> Result<(u32, u32, Vec<u8>, bool), Stri
 
 fn render_steady(
     backend: &mut LiveBackend,
-    snap: &SceneSnapshot,
+    packet: &LiveFramePacket,
     frames: usize,
 ) -> Result<(f64, f64, f64, Vec<u8>), String> {
     let mut gpu_times = Vec::with_capacity(frames);
     let mut last_rgba = Vec::new();
     for _ in 0..frames {
-        let img = backend.render(&snap.packet)?;
+        let img = backend.render(packet)?;
         gpu_times.push(img.gpu_ms);
         last_rgba = img.rgba;
     }
@@ -136,6 +140,11 @@ fn main() {
     let out_path = arg_val(&args, "--out").map(PathBuf::from);
     let ref_path = arg_val(&args, "--ref").map(PathBuf::from);
     let compare_path = arg_val(&args, "--compare").map(PathBuf::from);
+    let diff_out = arg_val(&args, "--diff-out").map(PathBuf::from);
+    let diff_scale: u32 = arg_val(&args, "--diff-scale")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2)
+        .max(1);
     let json_out = arg_val(&args, "--json-out").map(PathBuf::from);
     let json_stdout = args.iter().any(|a| a == "--json");
     let bench_hot = args.iter().any(|a| a == "--bench-hot");
@@ -149,7 +158,7 @@ fn main() {
 
     let t0 = Instant::now();
     let (snap_res, ref_res) = rayon::join(
-        || SceneSnapshot::load_from_file(&scene_path),
+        || SceneSnapshotV2::load_from_file(&scene_path),
         || {
             ref_path.as_ref().map(|rp| {
                 let tr = Instant::now();
@@ -162,10 +171,17 @@ fn main() {
             })
         },
     );
-    let snap = snap_res.unwrap_or_else(|e| {
+    let snap_v2 = snap_res.unwrap_or_else(|e| {
         eprintln!("ERROR: {e}");
         std::process::exit(1);
     });
+    let snap = &snap_v2.base;
+    let replay_packet = if snap_v2.clutter_batches.is_empty() {
+        None
+    } else {
+        Some(snap_v2.build_replay_packet())
+    };
+    let packet = replay_packet.as_ref().unwrap_or(&snap.packet);
     let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
     let (ref_cache, ref_load_ms, ref_cache_ms, ref_from_raw) = match ref_res {
@@ -206,6 +222,9 @@ fn main() {
     for m in &snap.meshes {
         backend.upload_mesh(m.key, &m.vertices, &m.indices);
     }
+    for nm in &snap_v2.nanite_meshes {
+        backend.upload_mesh(nm.key, &nm.vertices, &nm.indices);
+    }
     for m in &snap.skinned_meshes {
         backend.upload_skinned_mesh(m.key, &m.vertices, &m.indices);
     }
@@ -224,7 +243,7 @@ fn main() {
 
     let tr = Instant::now();
     let (med_gpu_ms, min_gpu_ms, max_gpu_ms_obs, rgba) =
-        render_steady(&mut backend, &snap, frames).unwrap_or_else(|e| {
+        render_steady(&mut backend, packet, frames).unwrap_or_else(|e| {
             eprintln!("ERROR rendering frame: {e}");
             std::process::exit(1);
         });
@@ -246,16 +265,30 @@ fn main() {
     }
 
     if !json_stdout {
+        let v2_tag = if snap_v2.version >= 2 {
+            format!(
+                " v2(mat={} nanite={} land_wt={} clutter={} slate={})",
+                snap_v2.materials.len(),
+                snap_v2.nanite_meshes.len(),
+                snap_v2.landscape_weightmaps.len(),
+                snap_v2.clutter_batches.len(),
+                u8::from(snap_v2.slate_overlay.is_some()),
+            )
+        } else {
+            String::new()
+        };
         println!(
-            "ark_vk_replay ok: adapter=\"{}\" {}x{} meshes={} skel={} tex={} draws={} inst={} load={:.0}ms(ref={:.0}ms/{},pre={:.0}ms) init={:.0}ms render={:.0}ms gpu_ms={:.3} (min={:.3} max={:.3})",
+            "ark_vk_replay ok: adapter=\"{}\" v{} {}x{} meshes={} skel={} tex={} draws={} inst={}{} load={:.0}ms(ref={:.0}ms/{},pre={:.0}ms) init={:.0}ms render={:.0}ms gpu_ms={:.3} (min={:.3} max={:.3})",
             backend.adapter,
+            snap_v2.version,
             snap.width,
             snap.height,
-            snap.meshes.len(),
+            snap.meshes.len() + snap_v2.nanite_meshes.len(),
             snap.skinned_meshes.len(),
             snap.textures.len(),
-            snap.packet.draws.len() + snap.packet.skinned_draws.len() + snap.packet.landscape_draws.len(),
-            snap.packet.instances.len() + snap.packet.skinned_instances.len(),
+            packet.draws.len() + packet.skinned_draws.len() + packet.landscape_draws.len(),
+            packet.instances.len() + packet.skinned_instances.len(),
+            v2_tag,
             load_ms,
             ref_load_ms,
             if ref_from_raw { "raw" } else { "png" },
@@ -273,8 +306,27 @@ fn main() {
         let t_par = Instant::now();
         let report = analyze_parity_cached(cache, &rgba, ISLAND_REGIONS);
         let par_ms = t_par.elapsed().as_secs_f64() * 1000.0;
-        let json = report.to_json(med_gpu_ms);
         prev_score = report.overall().map(|r| r.score_100).unwrap_or(0.0);
+
+        let mut diff_written_path: Option<String> = None;
+        let mut diff_ms = 0.0f64;
+        if let Some(dp) = &diff_out {
+            let td = Instant::now();
+            let (sw, sh, sheet) = build_parity_diff_contact_sheet(cache, &rgba, &report, diff_scale);
+            if let Err(e) = write_png(dp, sw, sh, &sheet) {
+                eprintln!("WARN diff contact sheet write failed: {e}");
+            } else {
+                diff_ms = td.elapsed().as_secs_f64() * 1000.0;
+                diff_written_path = Some(dp.display().to_string());
+            }
+        }
+
+        let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+        let json = report.to_json_with_meta(
+            med_gpu_ms,
+            Some(total_ms),
+            diff_written_path.as_deref(),
+        );
 
         if let Some(jp) = &json_out {
             if let Some(parent) = jp.parent() {
@@ -291,6 +343,11 @@ fn main() {
         } else {
             println!("byte_parity ({par_ms:.1}ms, rayon):");
             print!("{}", report.format_table());
+            if let Some(ref dp) = diff_written_path {
+                println!(
+                    "diff_contact_sheet: {dp} ({diff_ms:.1}ms, 1/{diff_scale}x [UE5 ref | Rust render | ΔE heatmap + worst-5 tiles]) total={total_ms:.0}ms"
+                );
+            }
         }
 
         if let (Some(floor), Some(all)) = (min_score, report.overall()) {
@@ -323,7 +380,7 @@ fn main() {
             });
             let tr2 = Instant::now();
             let (hot_gpu_ms, _, _, hot_rgba) =
-                render_steady(&mut backend, &snap, 2).unwrap_or_else(|e| {
+                render_steady(&mut backend, packet, 2).unwrap_or_else(|e| {
                     eprintln!("HOT RENDER ERROR: {e}");
                     std::process::exit(1);
                 });
@@ -371,12 +428,24 @@ fn main() {
             };
             let th = Instant::now();
             match backend.reload_wgsl(&src) {
-                Ok(reload_ms) => match render_steady(&mut backend, &snap, 2) {
+                Ok(reload_ms) => match render_steady(&mut backend, packet, 2) {
                     Ok((g_med, _, _, frame_rgba)) => {
                         if let Some(ref cache) = ref_cache {
                             let tp = Instant::now();
                             let rep = analyze_parity_cached(cache, &frame_rgba, ISLAND_REGIONS);
                             let par_ms = tp.elapsed().as_secs_f64() * 1000.0;
+                            let mut diff_written: Option<String> = None;
+                            if let Some(dp) = &diff_out {
+                                let (sw, sh, sheet) = build_parity_diff_contact_sheet(
+                                    cache,
+                                    &frame_rgba,
+                                    &rep,
+                                    diff_scale,
+                                );
+                                if write_png(dp, sw, sh, &sheet).is_ok() {
+                                    diff_written = Some(dp.display().to_string());
+                                }
+                            }
                             let tot_ms = th.elapsed().as_secs_f64() * 1000.0;
                             let cur_score = rep.overall().map(|r| r.score_100).unwrap_or(0.0);
                             let delta = cur_score - prev_score;
@@ -387,7 +456,14 @@ fn main() {
                             );
                             print!("{}", rep.format_table());
                             if let Some(jp) = &json_out {
-                                let _ = std::fs::write(jp, rep.to_json(g_med));
+                                let _ = std::fs::write(
+                                    jp,
+                                    rep.to_json_with_meta(
+                                        g_med,
+                                        Some(tot_ms),
+                                        diff_written.as_deref(),
+                                    ),
+                                );
                             }
                         } else {
                             let tot_ms = th.elapsed().as_secs_f64() * 1000.0;

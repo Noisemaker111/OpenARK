@@ -641,12 +641,29 @@ impl ParityReport {
     }
 
     pub fn to_json(&self, gpu_ms: f64) -> String {
+        self.to_json_with_meta(gpu_ms, None, None)
+    }
+
+    pub fn to_json_with_meta(
+        &self,
+        gpu_ms: f64,
+        replay_ms: Option<f64>,
+        diff_png: Option<&str>,
+    ) -> String {
         let mut s = String::new();
         let _ = write!(
             s,
-            "{{\"width\":{},\"height\":{},\"gpu_ms\":{:.3},\"regions\":[",
+            "{{\"width\":{},\"height\":{},\"gpu_ms\":{:.3}",
             self.width, self.height, gpu_ms
         );
+        if let Some(rms) = replay_ms {
+            let _ = write!(s, ",\"replay_ms\":{rms:.1}");
+        }
+        if let Some(dp) = diff_png {
+            let escaped = dp.replace('\\', "\\\\").replace('"', "\\\"");
+            let _ = write!(s, ",\"diff_png\":\"{escaped}\"");
+        }
+        s.push_str(",\"regions\":[");
         for (i, r) in self.regions.iter().enumerate() {
             if i > 0 {
                 s.push(',');
@@ -681,6 +698,206 @@ impl ParityReport {
         s.push_str("]}");
         s
     }
+}
+
+/// Maps perceptual CIELAB `ΔE` (`0.0..=50.0+`) into an amplified Turbo-inspired error heatmap RGB:
+/// - `ΔE =  0`: deep navy `[8, 12, 24]` (exact match)
+/// - `ΔE = 10`: cyan-teal `[24, 185, 210]` (minor drift)
+/// - `ΔE = 22`: warm yellow `[250, 225, 45]` (noticeable color/lighting delta)
+/// - `ΔE = 36`: hot orange-red `[245, 85, 25]` (strong mismatch)
+/// - `ΔE >= 50`: magenta-white `[255, 40, 185]` (severe missing geometry / error)
+#[inline]
+pub fn delta_e_heatmap_rgb(delta_e: f32) -> [u8; 3] {
+    let t = (delta_e / 50.0).clamp(0.0, 1.0);
+    const STOPS: [(f32, [f32; 3]); 5] = [
+        (0.00, [8.0, 12.0, 24.0]),
+        (0.20, [24.0, 185.0, 210.0]),
+        (0.45, [250.0, 225.0, 45.0]),
+        (0.75, [245.0, 85.0, 25.0]),
+        (1.00, [255.0, 40.0, 185.0]),
+    ];
+    for w in STOPS.windows(2) {
+        let (t0, c0) = w[0];
+        let (t1, c1) = w[1];
+        if t <= t1 {
+            let f = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
+            return [
+                (c0[0] + (c1[0] - c0[0]) * f).round() as u8,
+                (c0[1] + (c1[1] - c0[1]) * f).round() as u8,
+                (c0[2] + (c1[2] - c0[2]) * f).round() as u8,
+            ];
+        }
+    }
+    [255, 40, 185]
+}
+
+fn draw_rect_outline(
+    rgba: &mut [u8],
+    sheet_w: usize,
+    sheet_h: usize,
+    x0: usize,
+    y0: usize,
+    x1: usize,
+    y1: usize,
+    color: [u8; 3],
+) {
+    let x0 = x0.min(sheet_w.saturating_sub(1));
+    let x1 = x1.min(sheet_w.saturating_sub(1));
+    let y0 = y0.min(sheet_h.saturating_sub(1));
+    let y1 = y1.min(sheet_h.saturating_sub(1));
+    if x1 <= x0 || y1 <= y0 {
+        return;
+    }
+    let mut put = |x: usize, y: usize| {
+        let bi = (y * sheet_w + x) * 4;
+        rgba[bi] = color[0];
+        rgba[bi + 1] = color[1];
+        rgba[bi + 2] = color[2];
+        rgba[bi + 3] = 255;
+    };
+    for x in x0..=x1 {
+        put(x, y0);
+        put(x, y1);
+        if y0 + 1 <= y1 {
+            put(x, y0 + 1);
+        }
+        if y1 > 0 {
+            put(x, y1 - 1);
+        }
+    }
+    for y in y0..=y1 {
+        put(x0, y);
+        put(x1, y);
+        if x0 + 1 <= x1 {
+            put(x0 + 1, y);
+        }
+        if x1 > 0 {
+            put(x1 - 1, y);
+        }
+    }
+}
+
+/// Builds a Rayon-parallel 3-panel side-by-side visual diff contact sheet RGBA buffer:
+/// `[ UE5 Reference | Rust Vulkan Render | Amplified CIELAB ΔE Error Heatmap ]`
+/// with 4 px dividers and bright highlight boxes on the top-5 worst 64×64 tiles.
+/// `downscale = 2` turns 1920×1080 into a crisp 2888×540 sheet in ~4 ms!
+pub fn build_parity_diff_contact_sheet(
+    ref_cache: &RefParityCache,
+    got_rgba: &[u8],
+    report: &ParityReport,
+    downscale: u32,
+) -> (u32, u32, Vec<u8>) {
+    let scale = downscale.max(1) as usize;
+    let src_w = ref_cache.width as usize;
+    let src_h = ref_cache.height as usize;
+    assert!(got_rgba.len() >= src_w * src_h * 4);
+
+    let panel_w = (src_w / scale).max(1);
+    let panel_h = (src_h / scale).max(1);
+    let sep = 4usize;
+    let sheet_w = panel_w * 3 + sep * 2;
+    let sheet_h = panel_h;
+    let mut out = vec![0u8; sheet_w * sheet_h * 4];
+
+    let ref_rgba = &ref_cache.rgba;
+    let ref_lab = &ref_cache.lab;
+    let lut = &ref_cache.lut;
+
+    out.par_chunks_mut(sheet_w * 4)
+        .enumerate()
+        .for_each(|(py, row)| {
+            let sy = (py * scale).min(src_h - 1);
+            let src_row = sy * src_w;
+            for px in 0..panel_w {
+                let sx = (px * scale).min(src_w - 1);
+                let idx = src_row + sx;
+                let sbi = idx * 4;
+
+                let rr = ref_rgba[sbi];
+                let rg = ref_rgba[sbi + 1];
+                let rb = ref_rgba[sbi + 2];
+                let gr = got_rgba[sbi];
+                let gg = got_rgba[sbi + 1];
+                let gb = got_rgba[sbi + 2];
+
+                // Panel 0: UE5 Reference
+                let d0 = px * 4;
+                row[d0] = rr;
+                row[d0 + 1] = rg;
+                row[d0 + 2] = rb;
+                row[d0 + 3] = 255;
+
+                // Panel 1: Rust Render
+                let d1 = (panel_w + sep + px) * 4;
+                row[d1] = gr;
+                row[d1 + 1] = gg;
+                row[d1 + 2] = gb;
+                row[d1 + 3] = 255;
+
+                // Panel 2: Amplified CIELAB ΔE Error Heatmap
+                let [l1, a1, b1] = rgb_to_lab_f32(gr, gg, gb, lut);
+                let [l2, a2, b2] = ref_lab[idx];
+                let dl = l1 - l2;
+                let da = a1 - a2;
+                let db = b1 - b2;
+                let de = (dl * dl + da * da + db * db).sqrt();
+                let hm = delta_e_heatmap_rgb(de);
+                let d2 = (panel_w * 2 + sep * 2 + px) * 4;
+                row[d2] = hm[0];
+                row[d2 + 1] = hm[1];
+                row[d2 + 2] = hm[2];
+                row[d2 + 3] = 255;
+            }
+            // Crisp dark-slate separator bars between panels
+            for sx in 0..sep {
+                for base_x in [panel_w + sx, panel_w * 2 + sep + sx] {
+                    let di = base_x * 4;
+                    row[di] = 24;
+                    row[di + 1] = 28;
+                    row[di + 2] = 36;
+                    row[di + 3] = 255;
+                }
+            }
+        });
+
+    // Highlight top-5 worst 64×64 tiles on Panel 1 (Rust render) and Panel 2 (ΔE heatmap)
+    let tile_sz = 64usize;
+    let panel1_x = panel_w + sep;
+    let panel2_x = panel_w * 2 + sep * 2;
+    for (rank, tile) in report.worst_tiles.iter().enumerate() {
+        let tx0 = (tile.x as usize) / scale;
+        let ty0 = (tile.y as usize) / scale;
+        let tx1 = ((tile.x as usize + tile_sz) / scale).min(panel_w - 1);
+        let ty1 = ((tile.y as usize + tile_sz) / scale).min(panel_h - 1);
+        // Rank #1 in bright white, #2-#5 in bright cyan so worst hotspot pops instantly
+        let color = if rank == 0 {
+            [255, 255, 255]
+        } else {
+            [0, 255, 235]
+        };
+        draw_rect_outline(
+            &mut out,
+            sheet_w,
+            sheet_h,
+            panel1_x + tx0,
+            ty0,
+            panel1_x + tx1,
+            ty1,
+            color,
+        );
+        draw_rect_outline(
+            &mut out,
+            sheet_w,
+            sheet_h,
+            panel2_x + tx0,
+            ty0,
+            panel2_x + tx1,
+            ty1,
+            color,
+        );
+    }
+
+    (sheet_w as u32, sheet_h as u32, out)
 }
 
 #[cfg(test)]
@@ -742,5 +959,31 @@ mod tests {
         let all = rep.overall().unwrap();
         assert!(all.delta_e > 22.0, "expected high delta_e, got {}", all.delta_e);
         assert_eq!(all.diagnosis, "COLOR_OR_LIGHTING_MISMATCH");
+    }
+
+    #[test]
+    fn diff_contact_sheet_builds_three_panels_and_amplifies_delta_e() {
+        let ref_img = make_textured_image(64, 64, 0, false, 0);
+        let tinted_img = make_textured_image(64, 64, 0, false, 70);
+        let cache = RefParityCache::from_rgba(64, 64, ref_img.clone());
+
+        // Identical -> dark navy heatmap on panel 2
+        let rep_same = analyze_parity_cached(&cache, &ref_img, &ISLAND_REGIONS[..1]);
+        let (sw, sh, sheet_same) = build_parity_diff_contact_sheet(&cache, &ref_img, &rep_same, 2);
+        assert_eq!(sw, 32 * 3 + 8);
+        assert_eq!(sh, 32);
+        assert_eq!(sheet_same.len(), (sw * sh * 4) as usize);
+        let hm_same = &sheet_same[((16 * sw + 32 * 2 + 8 + 16) * 4) as usize..][..3];
+        assert_eq!(hm_same, &[8, 12, 24]);
+
+        // Strongly shifted -> warm/hot heatmap on panel 2
+        let rep_diff = analyze_parity_cached(&cache, &tinted_img, &ISLAND_REGIONS[..1]);
+        let (_, _, sheet_diff) = build_parity_diff_contact_sheet(&cache, &tinted_img, &rep_diff, 2);
+        let hm_diff = &sheet_diff[((16 * sw + 32 * 2 + 8 + 16) * 4) as usize..][..3];
+        assert!(
+            hm_diff[0] > 150,
+            "expected hot ΔE heatmap pixel on shifted image, got {:?}",
+            hm_diff
+        );
     }
 }
