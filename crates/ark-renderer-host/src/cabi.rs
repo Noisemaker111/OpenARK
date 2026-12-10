@@ -21,6 +21,7 @@ use ark_vk_renderer::scene_abi::{
     EngineFlavor, PipelineBucket, SceneFrameHeader, SlateCompositeDesc,
 };
 
+use crate::live::LiveState;
 use crate::pipeline::{HostConfig, HostError, HostTelemetry, RendererHost, WorldSubmission};
 use crate::{HOST_ABI_MAGIC, HOST_ABI_VERSION};
 
@@ -41,7 +42,7 @@ pub struct ArkHostHandle {
 
 enum HostState {
     Standalone(Box<RendererHost>),
-    Live(HostTelemetry),
+    Live(Box<LiveState>),
 }
 
 unsafe fn live_slice<T>(raw: &LiveSlice<T>) -> Option<&[T]> {
@@ -57,7 +58,8 @@ unsafe fn live_slice<T>(raw: &LiveSlice<T>) -> Option<&[T]> {
     Some(unsafe { core::slice::from_raw_parts(raw.data, raw.len) })
 }
 
-unsafe fn submit_live(tel: &mut HostTelemetry, world: &LiveWorldSubmission) -> i32 {
+unsafe fn submit_live(live: &mut LiveState, world: &LiveWorldSubmission) -> i32 {
+    let tel = &mut live.telemetry;
     if world.abi_version != HOST_ABI_VERSION {
         return ARK_HOST_ERR_ABI_MISMATCH;
     }
@@ -99,6 +101,17 @@ unsafe fn submit_live(tel: &mut HostTelemetry, world: &LiveWorldSubmission) -> i
     tel.input_ism_instances = instance_count;
     tel.input_skeletal_instances = skeletal.len() as u32;
     tel.active_lights = lights.len() as u32;
+    if live.gpu_requested {
+        live.camera = Some(world.camera);
+        live.statics.clear();
+        live.statics.extend_from_slice(statics);
+        live.ism.clear();
+        live.ism.extend_from_slice(ism);
+        live.skeletal.clear();
+        live.skeletal.extend_from_slice(skeletal);
+        live.lights.clear();
+        live.lights.extend_from_slice(lights);
+    }
     tel.cpu_prep_total_us = start.elapsed().as_secs_f64() * 1e6;
     ARK_HOST_OK
 }
@@ -202,16 +215,34 @@ pub unsafe extern "C" fn ark_host_create(
             return ARK_HOST_ERR_INVALID_ARG;
         };
         if cfg.mode == HOST_LIVE_INGRESS {
-            if flavor != EngineFlavor::AsaUe58 || cfg.enable_gpu != 0 {
+            if flavor != EngineFlavor::AsaUe58 {
                 return HOST_ERR_PRESENT_UNAVAILABLE;
             }
+            if cfg.enable_gpu != 0
+                && (!(1..=8192).contains(&cfg.width) || !(1..=8192).contains(&cfg.height))
+            {
+                return ARK_HOST_ERR_INVALID_ARG;
+            }
             *out_handle = Box::into_raw(Box::new(ArkHostHandle {
-                state: HostState::Live(HostTelemetry {
-                    abi_version: HOST_ABI_VERSION,
-                    engine_flavor: cfg.engine_flavor,
-                    active_subsystem_mask: cfg.initial_subsystem_mask,
-                    ..Default::default()
-                }),
+                state: HostState::Live(Box::new(LiveState {
+                    telemetry: HostTelemetry {
+                        abi_version: HOST_ABI_VERSION,
+                        engine_flavor: cfg.engine_flavor,
+                        active_subsystem_mask: cfg.initial_subsystem_mask,
+                        viewport_width: cfg.width,
+                        viewport_height: cfg.height,
+                        ..Default::default()
+                    },
+                    width: cfg.width,
+                    height: cfg.height,
+                    gpu_requested: cfg.enable_gpu != 0,
+                    camera: None,
+                    statics: Vec::new(),
+                    ism: Vec::new(),
+                    skeletal: Vec::new(),
+                    lights: Vec::new(),
+                    backend: None,
+                })),
             }));
             return ARK_HOST_OK;
         }
@@ -281,7 +312,9 @@ pub unsafe extern "C" fn ark_host_submit_world(
             return ARK_HOST_ERR_NULL_PTR;
         }
         let host = match &mut (*handle).state {
-            HostState::Live(tel) => return submit_live(tel, &*world.cast::<LiveWorldSubmission>()),
+            HostState::Live(live) => {
+                return submit_live(live, &*world.cast::<LiveWorldSubmission>())
+            }
             HostState::Standalone(host) => host,
         };
         let w = &*world;
@@ -400,15 +433,27 @@ pub unsafe extern "C" fn ark_host_render_frame(
             return ARK_HOST_ERR_NULL_PTR;
         }
         let host = match &mut (*handle).state {
-            HostState::Live(tel) => {
+            HostState::Live(live) => {
+                let rc =
+                    if live.telemetry.active_subsystem_mask & SubsystemId::Renderer3D.bit() == 0 {
+                        ARK_HOST_OK
+                    } else if live.gpu_requested {
+                        live.telemetry.gpu_render_ms = 0.0;
+                        live.telemetry.total_frame_ms = 0.0;
+                        match live.render() {
+                            Ok(()) => ARK_HOST_OK,
+                            Err(reason) => {
+                                eprintln!("ark_renderer_host live render: {reason}");
+                                ARK_HOST_ERR_GPU_RENDER
+                            }
+                        }
+                    } else {
+                        HOST_ERR_PRESENT_UNAVAILABLE
+                    };
                 if !out_telemetry.is_null() {
-                    *out_telemetry = *tel;
+                    *out_telemetry = live.telemetry;
                 }
-                return if tel.active_subsystem_mask & SubsystemId::Renderer3D.bit() != 0 {
-                    HOST_ERR_PRESENT_UNAVAILABLE
-                } else {
-                    ARK_HOST_OK
-                };
+                return rc;
             }
             HostState::Standalone(host) => host,
         };
@@ -443,11 +488,14 @@ pub unsafe extern "C" fn ark_host_toggle_subsystem(
             return ARK_HOST_ERR_INVALID_ARG;
         };
         match &mut (*handle).state {
-            HostState::Live(tel) => {
+            HostState::Live(live) => {
                 if enabled != 0 {
-                    tel.active_subsystem_mask |= id.bit();
+                    live.telemetry.active_subsystem_mask |= id.bit();
                 } else {
-                    tel.active_subsystem_mask &= !id.bit();
+                    live.telemetry.active_subsystem_mask &= !id.bit();
+                    if id == SubsystemId::Renderer3D {
+                        live.reset();
+                    }
                 }
             }
             HostState::Standalone(host) => host.toggle_subsystem(id, enabled != 0),
@@ -472,7 +520,7 @@ pub unsafe extern "C" fn ark_host_get_telemetry(
             return ARK_HOST_ERR_NULL_PTR;
         }
         *out_telemetry = match &(*handle).state {
-            HostState::Live(tel) => *tel,
+            HostState::Live(live) => live.telemetry,
             HostState::Standalone(host) => host.telemetry(),
         };
         ARK_HOST_OK
@@ -507,16 +555,13 @@ mod tests {
     use ark_ue_bridge::InstancedStaticMeshBatchPod;
 
     #[test]
-    fn live_ingress_rejects_gpu_cutover_and_hot_toggle_stops_submission() {
+    fn live_ingress_hot_toggle_stops_submission() {
         let mut config = ArkHostConfigC::new(EngineFlavor::AsaUe58, 1920, 1080, true);
         config.mode = HOST_LIVE_INGRESS;
         let mut raw = core::ptr::null_mut();
         unsafe {
-            assert_eq!(
-                ark_host_create(&config, &mut raw),
-                HOST_ERR_PRESENT_UNAVAILABLE
-            );
-            assert!(raw.is_null());
+            assert_eq!(ark_host_create(&config, &mut raw), ARK_HOST_OK);
+            assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
             config.enable_gpu = 0;
             assert_eq!(ark_host_create(&config, &mut raw), ARK_HOST_OK);
             let renderer_id = SubsystemId::Renderer3D as u8;

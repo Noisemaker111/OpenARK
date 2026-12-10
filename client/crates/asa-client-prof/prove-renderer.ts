@@ -16,7 +16,14 @@ import {
 
 type Window = Parameters<typeof isInWorldWindow>[0] & {
   event: "window";
-  rust_renderer?: { stage: string; reason?: string; enabled: boolean; published_unix_us?: number };
+  rust_renderer?: {
+    stage: string;
+    reason?: string;
+    enabled: boolean;
+    render_frame?: number;
+    render_ms?: number | null;
+    published_unix_us?: number;
+  };
 };
 
 function cloneInstall(output: string): string {
@@ -219,6 +226,9 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   }
 } else if (import.meta.main) await main("renderer-phase2", async () => {
   const onlyPlan = process.argv.includes("--plan");
+  const smoke = process.argv.includes("--smoke");
+  const offWindows = smoke ? 1 : 3;
+  const onWindows = smoke ? 1 : 3;
   const hostDll = path.join(REPO_ROOT, "crates/ark-renderer-host/target/release/ark_renderer_host.dll");
   for (const file of [hostDll, DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL]) {
     await need(`built ${path.basename(file)}`, () => existsSync(file));
@@ -247,6 +257,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     "-AltSaveDirectoryName=AsaBenchRenderer", "-NoHangDetection"];
   const env: Record<string, string> = {
     ASA_RUST_RENDERER: "1", ASA_RENDERER_HOST_PATH: hostDll, ASA_OPT_OVERRIDE_FILE: sidecar,
+    ASA_RENDERER_FRAME_DIR: output, ASA_RENDERER_RETAIN_MESH_CPU: "1",
     ASA_PROF_OUT: telemetry, ASA_PROF_RUN: "renderer_phase2", ASA_CLIENT_HOOKS: "1",
     ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
   };
@@ -261,6 +272,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   };
   let client: HiddenProcess | undefined;
   let forcedExit = false;
+  let completed = false;
   try {
     if (!existsSync(DEFAULT_PAK99_UCAS)) {
       await step("start isolated loopback streaming ports", async () => {
@@ -308,7 +320,8 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     let read = 0;
     let windowChecks = 0;
     let count = 0;
-    let world = 0;
+    let off = 0;
+    let on = 0;
     let missed = 0;
     const watcherLatencyMs: number[] = [];
     const matched: Window[] = [];
@@ -335,10 +348,9 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             if (hwnd && rec.frames >= 10 && ++count % 2 === 0) await windowOp(active.pid, count % 4 === 0 ? "spawn" : "create");
             continue;
           }
-          world++;
-          if (world <= 3 && rec.rust_renderer?.stage === "hot_toggle_off") {
+          if (off < offWindows && rec.rust_renderer?.stage === "hot_toggle_off") {
             matched.push(rec);
-            if (world === 3) {
+            if (++off === offWindows) {
               await windowOp(active.pid, "screenshot", path.join(output, "renderer-off.png"));
               writeFileSync(sidecar, "ASA_RUST_RENDERER=1\n");
             }
@@ -346,15 +358,23 @@ if (import.meta.main && process.argv[2] === "--close-run") {
           if (rec.rust_renderer?.stage === "world_submitted") {
             missed = 0;
             matched.push(rec);
-            if (matched.filter((w) => w.rust_renderer?.stage === "world_submitted").length === 3) {
+            if (++on === onWindows) {
               await windowOp(active.pid, "screenshot", path.join(output, "renderer-on.png"));
               writeFileSync(sidecar, "ASA_RUST_RENDERER=0\n");
             }
           } else if (rec.rust_renderer?.enabled && ++missed >= 3) {
             throw new Failure(`three playable windows without a host submission: ${rec.rust_renderer.stage}`);
           }
-          if (rec.rust_renderer?.stage === "hot_toggle_off" && world > 3 && matched.length >= 6) {
-            writeFileSync(path.join(output, "result.json"), JSON.stringify({ windowChecks, watcherLatencyMs, matched, rollback: rec }, null, 2));
+          if (rec.rust_renderer?.stage === "hot_toggle_off" && on >= onWindows) {
+            const rustPngs = matched.flatMap((window) => {
+              const renderer = window.rust_renderer;
+              if (!renderer?.render_ms || renderer.render_frame === undefined) return [];
+              const file = path.join(output, `renderer-rust-${renderer.render_frame}.png`);
+              return existsSync(file) ? [file] : [];
+            });
+            writeFileSync(path.join(output, "result.json"), JSON.stringify({ windowChecks, watcherLatencyMs, matched, rollback: rec, rustPngs }, null, 2));
+            completed = true;
+            if (rustPngs.length === 0) throw new Failure("the live host produced no timed Vulkan frame or PNG");
             return;
           }
         }
@@ -391,8 +411,10 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     }
     if (client) {
       console.log(JSON.stringify({ exitCode: client.exitCode, forcedExit, versionDllPresent: existsSync(artifact), output }));
-      await verify("ArkAscended exited cleanly and test VERSION.dll was removed", () =>
-        !forcedExit && client?.exitCode === 0 && !existsSync(artifact));
+      if (completed) {
+        await verify("ArkAscended exited cleanly and test VERSION.dll was removed", () =>
+          !forcedExit && client?.exitCode === 0 && !existsSync(artifact));
+      }
     }
   }
 });

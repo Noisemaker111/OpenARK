@@ -5,6 +5,7 @@ pub mod hooks;
 pub mod host_abi;
 pub mod layout;
 pub mod live_scene;
+pub mod live_mesh;
 pub mod pe_verify;
 
 use std::sync::atomic::{AtomicBool, Ordering};
