@@ -27,6 +27,8 @@ fn usage() {
          \x20 --server-index <path>   Path to ArkAscendedServer-*.asaindex\n\
          \x20 --client-exe <path>     Optional ArkAscended.exe for PE ctor type verification\n\
          \x20 --server-exe <path>     Optional ArkAscendedServer.exe for PE ctor type verification\n\
+         \x20 --client-pak <path>     Optional pakchunk0-Windows.pak for shipped INI provenance\n\
+         \x20 --server-pak <path>     Optional pakchunk0-WindowsServer.pak for shipped INI provenance\n\
          \x20 --out <dir>             Output directory (default: crates/asa-sdk/src/generated)\n\
          \x20 --classes <A,B,C>       Comma-separated UClass names to emit (default: 17 core classes)\n\
          \x20 --check                 Verify generated files on disk match byte-for-byte (no writes)\n"
@@ -77,6 +79,18 @@ fn main() -> ExitCode {
                 i += 1;
                 if let Some(v) = args.get(i) {
                     cfg.server_exe_path = Some(PathBuf::from(v));
+                }
+            }
+            "--client-pak" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    cfg.client_pak_path = Some(PathBuf::from(v));
+                }
+            }
+            "--server-pak" => {
+                i += 1;
+                if let Some(v) = args.get(i) {
+                    cfg.server_pak_path = Some(PathBuf::from(v));
                 }
             }
             "--out" => {

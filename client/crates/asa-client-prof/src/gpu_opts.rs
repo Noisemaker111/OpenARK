@@ -253,6 +253,7 @@ static ORIG_VSM_CLIPMAP_CTOR: AtomicUsize = AtomicUsize::new(0);
 #[inline]
 pub fn is_gpu_opts_enabled_runtime() -> bool {
     GPU_OPTS_ACTIVE.load(Ordering::Acquire)
+        && crate::opt_registry::is_enabled(crate::opt_registry::ids::HOOK_VSM_SUN_SNAP)
 }
 
 pub fn gpu_opts_snapshot() -> GpuOptsSnapshot {

@@ -1,10 +1,12 @@
 // main.rs — asatool CLI: persistent PE64 index (functions, strings, xrefs, call graph, CVars, crash triage, abi-match),
 // recon, global finder, x64 disassembler/verify, and live Win32 memory/thread profiler for ARK: Survival Ascended.
+mod atlas;
 mod disasm;
 mod globals;
 mod index;
 mod lint;
 mod mmap;
+mod pak;
 mod pe;
 mod prof;
 mod query;
@@ -36,9 +38,10 @@ fn usage() -> ! {
     eprintln!("    asatool class <server|client|path> <pattern> [--limit N]");
     eprintln!("    asatool field <server|client|path> <Class::Field|pattern> [--limit N]");
     eprintln!("    asatool ufunc <server|client|path> <Class::Func|pattern> [--limit N]");
-    eprintln!("  Static Contract Linter (<200 ms):");
+    eprintln!("  Static Contract Linter & Offline Atlas (<200 ms - <2 s):");
     eprintln!("    asatool lint cvar [client|server|<exe>] [--table <hooks.rs>] [--ini-dir <dir>] [--json]");
     eprintln!("    asatool lint stream [--pak0 <utoc>] [--pak99 <utoc>] [--orig-pak0 <utoc>] [--overlay <json>] [--cold-blocks <jsonl[.gz]>] [--json]");
+    eprintln!("    asatool atlas <server|client|paks-dir> [--out target/asatool-index/world-atlas.json]");
     eprintln!("  Direct / live:");
     eprintln!("    asatool recon <target>");
     eprintln!("    asatool globals <target>");
@@ -351,6 +354,24 @@ fn main() {
                 }
                 _ => usage(),
             }
+        }
+        "atlas" => {
+            if args.len() < 2 {
+                usage();
+            }
+            let target = args[1].as_str();
+            let mut out_path = PathBuf::from(atlas::DEFAULT_ATLAS_OUT_PATH);
+            let mut i = 2;
+            while i < args.len() {
+                if args[i] == "--out" {
+                    i += 1;
+                    out_path = PathBuf::from(args.get(i).unwrap_or_else(|| usage()));
+                } else {
+                    usage();
+                }
+                i += 1;
+            }
+            atlas::run_atlas(target, &out_path)
         }
         "recon" => {
             let path = args.get(1).map(|s| resolve_target(s)).unwrap_or_else(|| usage());

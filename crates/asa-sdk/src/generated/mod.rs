@@ -29,5 +29,5 @@ pub const GENERATED_CLASS_COUNT: usize = 17;
 pub const GENERATED_FIELD_COUNT: usize = 6975;
 pub const GENERATED_TYPED_ACCESSOR_COUNT: usize = 6304;
 pub const GENERATED_UFUNC_COUNT: usize = 2760;
-pub const GENERATED_CLIENT_CVAR_COUNT: usize = 49;
+pub const GENERATED_CLIENT_CVAR_COUNT: usize = 71;
 pub const GENERATED_SERVER_CVAR_COUNT: usize = 16;
