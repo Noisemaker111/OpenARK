@@ -55,6 +55,15 @@ static SPAWN_ACTIVITY_GEN: AtomicU64 = AtomicU64::new(0);
 static SPAWNER_TICK_COUNT: AtomicU64 = AtomicU64::new(0);
 static GM_TICK_TOTAL: AtomicU64 = AtomicU64::new(0);
 
+/// Set once `AShooterGameMode + 0x4338` (`StartupAdvertiseDelayFrames`) reads `<= 0`: boot-time wild-dino
+/// population is done and the server registered/advertised. Wave 10 empty-idle ticking waits on it.
+static STARTUP_SETTLED: AtomicBool = AtomicBool::new(false);
+
+#[inline]
+pub fn startup_settled() -> bool {
+    STARTUP_SETTLED.load(Ordering::Acquire)
+}
+
 #[inline]
 pub fn gm_tick_total() -> u64 {
     GM_TICK_TOTAL.load(Ordering::Relaxed)
@@ -181,6 +190,9 @@ unsafe extern "C" fn hook_gamemode_tick(this: usize, delta_seconds: f32) {
         let delay_addr = this + GAMEMODE_STARTUP_DELAY_FRAMES_OFF;
         if is_range_readable(delay_addr, 4) {
             let delay_frames = unsafe { *(delay_addr as *const i32) };
+            if delay_frames <= 0 && !STARTUP_SETTLED.load(Ordering::Relaxed) {
+                STARTUP_SETTLED.store(true, Ordering::Release);
+            }
             if delay_frames > 0 {
                 let spawn_gen = SPAWN_ACTIVITY_GEN.load(Ordering::Relaxed);
                 let spawner_ticks = SPAWNER_TICK_COUNT.load(Ordering::Relaxed);

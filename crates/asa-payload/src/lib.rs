@@ -10,6 +10,7 @@ const _: () = assert!(EXPECTED_TIMESTAMP == asa_sdk::SERVER_EXE_TIMESTAMP);
 const _: () = assert!(EXPECTED_IMAGE_SIZE == asa_sdk::SERVER_EXE_SIZE);
 
 pub mod boot_fixes;
+pub mod idle_tick;
 pub mod local_mp;
 pub mod mem_audit;
 pub mod mem_fixes;
@@ -78,6 +79,7 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
         visibility::install(h);
         mem_fixes::install(h);
         local_mp::install(h);
+        idle_tick::install(h);
     }
 
     if build_match && std::env::var("ASA_TELEMETRY").ok().as_deref() == Some("1") {
@@ -121,6 +123,8 @@ pub unsafe extern "C" fn asa_payload_init(host_ptr: *const HostApi) -> i32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     log("asa_payload_shutdown");
+    // First: wake any in-flight Wave 10 idle wait so the GameThread leaves payload code before FreeLibrary.
+    idle_tick::shutdown();
     world_pop::save_persistent_state();
     local_mp::save_persistent_state();
     boot_fixes::flush_stats();
@@ -130,6 +134,7 @@ pub unsafe extern "C" fn asa_payload_shutdown() -> i32 {
     visibility::flush_stats();
     mem_fixes::flush_stats(false);
     local_mp::flush_stats();
+    idle_tick::flush_stats();
     telemetry::flush();
     profiler::stop_profiler();
     sdk_dump::shutdown();

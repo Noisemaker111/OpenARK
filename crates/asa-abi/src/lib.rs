@@ -82,6 +82,39 @@ pub mod funcs {
     pub const SAVE_PFOR4_UNCHANGED_NEXT: u32 = 0x0537_6E9A;
     pub const NAMETABLE_COPY_ASSIGN: u32 = 0x018D_DDE0;
     pub const SQLITE3_EXEC: u32 = 0x04BF_0A80;
+    /// `UGameEngine::GetMaxTickRate(float DeltaTime, bool bAllowFrameRateSmoothing)` (`0x02A4A860`):
+    /// walks `WorldList` (`+0x1298`/`+0x12A0`), returns `clamp(World->NetDriver->NetServerMaxTickRate, 1, 1000)`
+    /// for `NM_DedicatedServer`, unless `UEngine::GetMaxTickRate` (`0x0328BC90`, `t.MaxFPS`) is non-zero.
+    pub const GAME_ENGINE_GET_MAX_TICK_RATE: u32 = 0x02A4_A860;
+}
+
+/// Verified vtable entry RVAs (the 8-byte slot itself, not the vtable base).
+pub mod vtables {
+    /// `UGameEngine` vtable slot `+0x338` holding `GetMaxTickRate` (`asatool ptr-xref server 0x02A4A860`).
+    pub const GAME_ENGINE_GET_MAX_TICK_RATE_ENTRY: u32 = 0x0970_0F88;
+    /// `UShooterGameEngine` vtable slot `+0x338` holding the inherited `GetMaxTickRate` (same ptr-xref).
+    pub const SHOOTER_ENGINE_GET_MAX_TICK_RATE_ENTRY: u32 = 0x0A5A_4C58;
+    /// Byte offset of `GetMaxTickRate` inside both vtables (`call [rax+338h]` at `0x0329E02F` & `0x02A4225C`).
+    pub const GET_MAX_TICK_RATE_SLOT_OFFSET: u32 = 0x338;
+}
+
+/// Reflected UE 5.8.3 layouts not generated into `asa-sdk` (`asatool field server <Class::Field>`),
+/// cross-checked against disassembly where noted.
+pub mod layout {
+    /// `UWorld::NetDriver` (`+0x308`; also read by `GetMaxTickRate` at `0x02A4A8D4`).
+    pub const WORLD_NET_DRIVER: usize = 0x308;
+    /// `UWorld::AuthorityGameMode` (`+0x478`).
+    pub const WORLD_AUTHORITY_GAME_MODE: usize = 0x478;
+    /// `UWorld::GameState` (`+0x480`).
+    pub const WORLD_GAME_STATE: usize = 0x480;
+    /// `UWorld::PersistentLevel` (`+0x300`).
+    pub const WORLD_PERSISTENT_LEVEL: usize = 0x300;
+    /// `ULevel::WorldSettings` (`+0x398`).
+    pub const LEVEL_WORLD_SETTINGS: usize = 0x398;
+    /// `UNetDriver::ClientConnections` `TArray<UNetConnection*>` (`+0x108`).
+    pub const NET_DRIVER_CLIENT_CONNECTIONS: usize = 0x108;
+    /// `UNetDriver::NetServerMaxTickRate` (`+0xB0`; also read by `GetMaxTickRate` at `0x02A4A903`).
+    pub const NET_DRIVER_NET_SERVER_MAX_TICK_RATE: usize = 0xB0;
 }
 
 /// A verified hook/patch target checked offline by `asatool verify` and at runtime before patching.
@@ -911,6 +944,44 @@ pub mod hooks {
             0x75, 0x0B, 0x48, 0x8B, 0x0F, 0x48, 0x8B, 0x01, 0xFF, 0x50, 0x10,
         ],
     };
+
+    /// `UGameEngine::GetMaxTickRate` (`0x02A4A860`) prologue (19 RIP-independent bytes):
+    /// `sub rsp,58h; mov r9d,[rcx+12A0h]; movaps [rsp+40h],xmm6; xorps xmm6,xmm6`.
+    /// Wave 10 hooks its two vtable slots (not this code); the bytes pin the function identity.
+    pub const GAME_ENGINE_GET_MAX_TICK_RATE: TargetSpec = TargetSpec {
+        name: "UGameEngine::GetMaxTickRate",
+        rva: 0x02A4_A860,
+        expected_bytes: &[
+            0x48, 0x83, 0xEC, 0x58, 0x44, 0x8B, 0x89, 0xA0, 0x12, 0x00, 0x00, 0x0F, 0x29, 0x74,
+            0x24, 0x40, 0x0F, 0x57, 0xF6,
+        ],
+    };
+
+    /// `UEngine::UpdateTimeAndHandleMaxTickRate` call site (`0x0329E022`, 19B):
+    /// `mov rax,[rdi]; mov r8b,1; movaps xmm1,xmm10; mov rcx,rdi; call [rax+338h]` —
+    /// `GetMaxTickRate(DeltaTime, bAllowFrameRateSmoothing=true)` right before `WaitTime = max(1/Rate - DeltaTime, 0)`.
+    /// Wave 10 only idles inside calls with `bAllowFrameRateSmoothing == true` (this site).
+    pub const UPDATE_TIME_GET_MAX_TICK_RATE_CALL: TargetSpec = TargetSpec {
+        name: "UEngine::UpdateTimeAndHandleMaxTickRate_GetMaxTickRateCall",
+        rva: 0x0329_E022,
+        expected_bytes: &[
+            0x48, 0x8B, 0x07, 0x41, 0xB0, 0x01, 0x41, 0x0F, 0x28, 0xCA, 0x48, 0x8B, 0xCF, 0xFF,
+            0x90, 0x38, 0x03, 0x00, 0x00,
+        ],
+    };
+
+    /// `UEngine::UpdateTimeAndHandleMaxTickRate` wait + clock re-read (`0x0329E18A`, 19B):
+    /// `movaps xmm0,xmm8; call FPlatformProcess::SleepNoStats(WaitTime); lea rcx,[rbp+50h]; call [QueryPerformanceCounter]`.
+    /// Proves the engine re-reads the clock after any `WaitTime > 0` wait, so `DeltaSeconds` includes
+    /// time spent in the Wave 10 idle wait (world clock rate stays exactly `1.0`).
+    pub const UPDATE_TIME_WAIT_AND_REREAD: TargetSpec = TargetSpec {
+        name: "UEngine::UpdateTimeAndHandleMaxTickRate_WaitReread",
+        rva: 0x0329_E18A,
+        expected_bytes: &[
+            0x41, 0x0F, 0x28, 0xC0, 0xE8, 0x0D, 0xA9, 0x1C, 0xFE, 0x48, 0x8D, 0x4D, 0x50, 0xFF,
+            0x15, 0xEB, 0x88, 0xDA, 0x05,
+        ],
+    };
 }
 
 /// All active binary targets verified by `asatool verify`.
@@ -995,6 +1066,9 @@ pub const VERIFIED_TARGETS: &[TargetSpec] = &[
     hooks::SHOOTER_GAMEMODE_POSTLOGIN,
     hooks::EOS_IP_CONN_SKIP_CLOSE,
     hooks::EOS_AUTH_SKIP_MISSING_UID,
+    hooks::GAME_ENGINE_GET_MAX_TICK_RATE,
+    hooks::UPDATE_TIME_GET_MAX_TICK_RATE_CALL,
+    hooks::UPDATE_TIME_WAIT_AND_REREAD,
 ];
 
 /// Runtime `.pdata` function range returned by `HostApi::resolve_rva_fn`.
