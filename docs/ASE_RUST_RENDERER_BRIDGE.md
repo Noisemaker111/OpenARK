@@ -1,7 +1,7 @@
 # ASE (UE 4.5) Rust Vulkan Renderer Bridge (`ark_renderer_host.dll` + `'ARKI'` Interop)
 
 Connects ARK: Survival Evolved (`ShooterGame.exe`, UE 4.5, `ark_payload.dll`) directly to the
-shared dual-game Rust Vulkan renderer (`ark_renderer_host.dll`, `'ARKH'` ABI 2, `EngineFlavor::AseUe45 = 2`)
+shared dual-game Rust Vulkan renderer (`ark_renderer_host.dll`, `'ARKH'` ABI 3, `EngineFlavor::AseUe45 = 2`)
 and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'ARKI'` ABI 1) with
 **zero hand-coded hex offsets** and **zero overhead when disabled**.
 
@@ -10,8 +10,8 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
 1. **Build-Time PDB Binding Generation (`crates/arkpdb/src/bindings.rs` + `crates/ark-render/build.rs`):**
    - `arkpdb::bindings::generate_renderer_bridge(&types, &mut pdb)` reads `ShooterGame.pdb`
      at compile time and generates `OUT_DIR/renderer_bridge.rs`:
-     - `size::<Class>` — 59 UE 4.5 world, scene, component, mesh, material, texture, Slate, and D3D11 class sizes (including `TD3D11Texture2D<FD3D11BaseTexture2D>`).
-     - `field::<Class>_<Field>` (+ `_MASK` for bitfields) — 280 scene-extraction, geometry,
+     - `size::<Class>` — 61 UE 4.5 world, scene, component, lighting, fog, mesh, material, texture, Slate, and D3D11 class sizes (including `USkyLightComponent`, `UExponentialHeightFogComponent`, and `TD3D11Texture2D<FD3D11BaseTexture2D>`).
+     - `field::<Class>_<Field>` (+ `_MASK` for bitfields) — 296 scene-extraction, UE 4.5 scene lighting/fog (`UDirectionalLightComponent::{Intensity, LightColor, ComponentToWorld, bAffectsWorld, LightSourceAngle, bUsedAsAtmosphereSunLight}`, `USkyLightComponent::{Intensity, LightColor, bAffectsWorld, bLowerHemisphereIsBlack}`, `UExponentialHeightFogComponent::{Priority, FogDensity, FogInscatteringColor, FogHeightFalloff, FogMaxOpacity, StartDistance}`), geometry,
        camera, Slate, and D3D11 backbuffer field offsets (direct and multiple-inheritance inherited,
        including `TD3D11Texture2D<FD3D11BaseTexture2D>::Resource` at `+0xA8` = secondary base
        `FD3D11TextureBase` `+0x70` + `Resource` `+0x38`).
@@ -19,10 +19,11 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
        `FSceneRenderer::Render`, `USceneComponent::IsVisible`, `UPrimitiveComponent::CreateSceneProxy`,
        `ULightComponent::GetLightType`, `UMaterialInterface::GetBlendMode_Internal`,
        `UMaterialInterface::IsTwoSided_Internal`, `UMaterialInterface::GetOpacityMaskClipValue_Internal`).
-     - `rva::<Symbol>` and `sym::<Symbol>` — 31 exact public symbol RVAs and mangled names
+     - `rva::<Symbol>` and `sym::<Symbol>` — 33 exact public symbol RVAs and mangled names
        covering 3D render entry points, Slate UI draw points, D3D11 present/backbuffer handoff,
        engine globals (`GWorld`, `GEngine`, `GDynamicRHI`), vtables, and `UClass` `StaticClass` /
-       `Z_Construct_UClass_*` getters.
+       `Z_Construct_UClass_*` getters (including `USkyLightComponent::StaticClass` and
+       `UExponentialHeightFogComponent::StaticClass`).
    - Because every constant is emitted from `ShooterGame.pdb`, any future game patch regenerates
      all offsets and RVAs cleanly without hand-editing hex constants.
 
@@ -37,22 +38,28 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
        wires `d3d11.dll` / `ark-loader`'s `on_device` proxy callback into `on_d3d11_device_created()`,
        and attaches `IDXGISwapChain::Present` (slot `8`) & `ResizeBuffers` (slot `13`) via
        `LoaderHostV1::hook_vtable_slot`.
-   - **`abi.rs` — `'ARKH'` ABI-2 & `'ARKI'` ABI-1 Wire Contracts + Dynamic Loaders:**
-     - Byte-exact parity with `ark_renderer_host.dll` (`HOST_ABI_MAGIC = "ARKH"`, `HOST_ABI_VERSION = 2`,
-       `EngineFlavor::AseUe45 = 2`, all 12 POD structs) via `HostLibrary` / `HostSession`.
+   - **`abi.rs` — `'ARKH'` ABI-3 & `'ARKI'` ABI-1 Wire Contracts + Dynamic Loaders:**
+     - Byte-exact parity with `ark_renderer_host.dll` (`HOST_ABI_MAGIC = "ARKH"`, `HOST_ABI_VERSION = 3`,
+       `EngineFlavor::AseUe45 = 2`, 192-byte 16B-size-aligned `LiveSceneLightingPod`, 648-byte `LiveWorldSubmission`,
+       208-byte `HostTelemetry`, 832-byte `ArkWorldSubmissionC`, and all remaining POD structs) via
+       `HostLibrary` / `HostSession`, including optional `ark_host_dump_parity_audit` symbol lookup and
+       `SceneFrameHeader::apply_scene_lighting` propagation for `StandaloneGpu` mode.
      - Byte-exact parity with `ark_swapchain_interop.dll` (`INTEROP_ABI_MAGIC = "ARKI"`,
        `INTEROP_ABI_VERSION = 1`, 56-byte `SlateCompositeHandoff`, 48-byte `ArkInteropConfigC`,
        24-byte `ArkPresentDecisionC`, 96-byte `ArkInteropStatsC`, 8-byte `AdapterLuid`, all 16
        `ark_interop_*` C-ABI exports) via `InteropLibrary` / `InteropSession` (`ARK_SWAPCHAIN_INTEROP_DLL`
        or `<exe_dir>/ark_swapchain_interop.dll`).
      - Both loaders fail closed on missing DLLs, missing exports, or ABI mismatch, preserving stock D3D11.
-   - **`extract.rs` — PDB-Driven Incremental UE 4.5 Scene Extraction:**
+   - **`extract.rs` — PDB-Driven Incremental UE 4.5 Scene & Lighting Extraction:**
      - Guarded `ReadProcessMemory` (`ProcessMemory`) live and `SliceMemory` offline.
      - Promotes UE 4.5 single-precision `f32` engine math (`FTransform`, `FViewMatrices`,
-       `FVector4`) into ABI-2 LWC `f64` PODs across all 5 contiguous streams (`statics`, `ism`,
+       `FVector4`) into ABI-3 LWC `f64` PODs across all 5 contiguous streams (`statics`, `ism`,
        `skeletal`, `lights`, `landscapes`) plus PDB-driven LOD0 static-mesh and `UTexture2D`
        mip0 bulk-data readers.
-     - Bounded per-frame actor discovery with steady-state skeletal + dirty-static refresh.
+     - Extracts live UE 4.5 sun (`UDirectionalLightComponent`), sky (`USkyLightComponent`), and
+       exponential height fog (`UExponentialHeightFogComponent`) truth into `LiveSceneLightingPod`
+       every frame (`<1 us`) using strictly PDB-generated offsets and `StaticClass` RTTI.
+     - Bounded per-frame actor discovery with steady-state skeletal + dirty-static + live-lighting refresh.
    - **`d3d11_interop.rs` — D3D11 Shared-Handle Slate Export & `Present`/`ResizeBuffers` State Machine:**
      - Reads `FD3D11DynamicRHI` (`Direct3DDevice`, `DrawingViewport`, `Viewports`) and
        `FD3D11Viewport` (`SwapChain`, `BackBuffer`, `SizeX`, `SizeY`, `PixelFormat`) purely via PDB offsets.
@@ -67,7 +74,8 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
        and fails closed to `CutoverMode::StockUe` on any resize error, LUID mismatch,
        `DXGI_ERROR_DEVICE_REMOVED`/`DXGI_ERROR_DEVICE_RESET`, host render error, or ABI mismatch.
    - **`snapshot.rs` — Offline Binary World Snapshot Capture & Replay (`ARK_RENDERER_SNAPSHOT_OUT`):**
-     - Self-describing little-endian `'ARKW'` v1 format with FNV-1a 64-bit payload integrity checksum.
+     - Self-describing little-endian `'ARKW'` v2 format (backwards-compatible with v1 reads) carrying
+       ABI-3 `LiveSceneLightingPod` with FNV-1a 64-bit payload integrity checksum.
      - When `ARK_RENDERER_SNAPSHOT_OUT=<path>` is set, `SnapshotCaptureLatch` dumps one complete
        captured live ASE UE 4.5 world snapshot atomically (`<path>.arkw.tmp` -> rename) once
        incremental discovery completes, then disarms (`0` overhead on subsequent frames).
@@ -77,13 +85,15 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
 ## Verification
 
 - **Offline PDB verification (`arkpdb`):** `verify_ase_renderer_bridge_against_shootergame_pdb`
-  opens `ShooterGame.pdb` and asserts all 59 classes, 280 fields, 8 virtual slots, and 31
+  opens `ShooterGame.pdb` and asserts all 61 classes, 296 fields, 8 virtual slots, and 33
   symbol RVAs resolve with `0` missing entries.
-- **Offline ABI-2, `'ARKI'` interop, extractor, & snapshot tests (`ark-render` via VPS Wine):**
+- **Offline ABI-3, `'ARKI'` interop, extractor, & snapshot tests (`ark-render` via VPS Wine):**
   `bun tools/vps.ts test dll` verifies:
-  - Byte-exact `size_of`, `align_of`, and `offset_of!` parity for all 12 `'ARKH'` ABI-2 structs
-    and all 5 `'ARKI'` swapchain-interop structs (`SlateCompositeHandoff` 56 B, `ArkInteropConfigC`
-    48 B, `ArkPresentDecisionC` 24 B, `ArkInteropStatsC` 96 B, `AdapterLuid` 8 B).
+  - Byte-exact `size_of`, `align_of`, and `offset_of!` parity for all `'ARKH'` ABI-3 structs
+    (`LiveSceneLightingPod` 192 B, `LiveWorldSubmission` 648 B, `HostTelemetry` 208 B,
+    `ArkWorldSubmissionC` 832 B) and all 5 `'ARKI'` swapchain-interop structs (`SlateCompositeHandoff` 56 B, `ArkInteropConfigC`
+    48 B, `ArkPresentDecisionC` 24 B, `ArkInteropStatsC` 96 B, `AdapterLuid` 8 B), plus optional
+    `ark_host_dump_parity_audit` lookup and `SceneFrameHeader::apply_scene_lighting`.
   - Keyed-mutex `0 -> 1 -> 0` state machine, 5 resize cycles across 2/3/4 backbuffers with `0`
     Win32 handle leaks, fail-closed fallback (LUID mismatch, resize failure, `DXGI_ERROR_DEVICE_REMOVED`,
     ABI/host error), concurrent lock-free `Present`/`ResizeBuffers`/`HotToggle` stress, and mock

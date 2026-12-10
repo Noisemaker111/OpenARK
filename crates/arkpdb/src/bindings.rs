@@ -488,6 +488,8 @@ pub const RENDERER_SIZES: &[&str] = &[
     "UPointLightComponent",
     "USpotLightComponent",
     "UDirectionalLightComponent",
+    "USkyLightComponent",
+    "UExponentialHeightFogComponent",
     "UStaticMesh",
     "FStaticMeshRenderData",
     "FStaticMeshLODResources",
@@ -656,10 +658,26 @@ pub const RENDERER_FIELDS: &[(&str, &str)] = &[
     ("USpotLightComponent", "AttenuationRadius"),
     ("USpotLightComponent", "InnerConeAngle"),
     ("USpotLightComponent", "OuterConeAngle"),
+    ("UDirectionalLightComponent", "Intensity"),
+    ("UDirectionalLightComponent", "LightColor"),
+    ("UDirectionalLightComponent", "ComponentToWorld"),
+    ("UDirectionalLightComponent", "bAffectsWorld"),
     ("UDirectionalLightComponent", "DynamicShadowDistanceMovableLight"),
     ("UDirectionalLightComponent", "DynamicShadowCascades"),
     ("UDirectionalLightComponent", "LightSourceAngle"),
     ("UDirectionalLightComponent", "bUsedAsAtmosphereSunLight"),
+    ("USkyLightComponent", "Intensity"),
+    ("USkyLightComponent", "LightColor"),
+    ("USkyLightComponent", "bAffectsWorld"),
+    ("USkyLightComponent", "bLowerHemisphereIsBlack"),
+    ("USkyLightComponent", "TrueSkyBrightness"),
+    ("USkyLightComponent", "TrueSkyColorMultiplier"),
+    ("UExponentialHeightFogComponent", "Priority"),
+    ("UExponentialHeightFogComponent", "FogDensity"),
+    ("UExponentialHeightFogComponent", "FogInscatteringColor"),
+    ("UExponentialHeightFogComponent", "FogHeightFalloff"),
+    ("UExponentialHeightFogComponent", "FogMaxOpacity"),
+    ("UExponentialHeightFogComponent", "StartDistance"),
     // --- Static Mesh Geometry & Vertex/Index Buffers ---
     ("UStaticMesh", "RenderData"),
     ("UStaticMesh", "Materials"),
@@ -900,6 +918,14 @@ pub const RENDERER_SYMBOLS: &[(&str, &str)] = &[
     (
         "UDirectionalLightComponent_StaticClass",
         "?StaticClass@UDirectionalLightComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "USkyLightComponent_StaticClass",
+        "?StaticClass@USkyLightComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "UExponentialHeightFogComponent_StaticClass",
+        "?StaticClass@UExponentialHeightFogComponent@@SAPEAVUClass@@XZ",
     ),
     (
         "USpotLightComponent_StaticClass",
@@ -1601,6 +1627,8 @@ mod tests {
             "ULandscapeComponent",
             "ULightComponent",
             "UDirectionalLightComponent",
+            "USkyLightComponent",
+            "UExponentialHeightFogComponent",
             "UStaticMesh",
             "FStaticMeshLODResources",
             "FPositionVertexBuffer",
@@ -1691,5 +1719,16 @@ mod tests {
         assert!(generated.contains("pub const FD3D11Viewport_Present: u32 = "));
         assert!(generated.contains("pub const FSlateRHIRenderer_FViewportInfo_ViewportRHI: usize = "));
         assert!(generated.contains("pub const TD3D11Texture2D_FD3D11BaseTexture2D__Resource: usize = "));
+        assert!(generated.contains("pub const UDirectionalLightComponent_Intensity: usize = "));
+        assert!(generated.contains("pub const UDirectionalLightComponent_LightColor: usize = "));
+        assert!(generated.contains("pub const UDirectionalLightComponent_ComponentToWorld: usize = "));
+        assert!(generated.contains("pub const USkyLightComponent_Intensity: usize = "));
+        assert!(generated.contains("pub const USkyLightComponent_LightColor: usize = "));
+        assert!(generated.contains("pub const UExponentialHeightFogComponent_FogDensity: usize = "));
+        assert!(generated.contains("pub const UExponentialHeightFogComponent_FogHeightFalloff: usize = "));
+        assert!(generated.contains("pub const UExponentialHeightFogComponent_FogInscatteringColor: usize = "));
+        assert!(generated.contains("pub const UExponentialHeightFogComponent_StartDistance: usize = "));
+        assert!(generated.contains("pub const USkyLightComponent_StaticClass: u32 = "));
+        assert!(generated.contains("pub const UExponentialHeightFogComponent_StaticClass: u32 = "));
     }
 }

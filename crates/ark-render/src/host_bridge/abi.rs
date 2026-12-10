@@ -1,4 +1,4 @@
-//! C-ABI wire contracts and dynamic loaders for `ark_renderer_host.dll` (`'ARKH'` ABI 2)
+//! C-ABI wire contracts and dynamic loaders for `ark_renderer_host.dll` (`'ARKH'` ABI 3)
 //! and `ark_swapchain_interop.dll` (`'ARKI'` ABI 1).
 //!
 //! Every struct layout, alignment, constant, and status code maintains byte-for-byte parity
@@ -12,15 +12,25 @@ use windows_sys::Win32::Foundation::{FreeLibrary, HMODULE};
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 
 // ---------------------------------------------------------------------------
-// 1. `'ARKH'` ABI-2 wire constants & POD structs (ark_renderer_host.dll)
+// 1. `'ARKH'` ABI-3 wire constants & POD structs (ark_renderer_host.dll)
 // ---------------------------------------------------------------------------
 
 pub const HOST_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKH");
-pub const HOST_ABI_VERSION: u32 = 2;
+pub const HOST_ABI_VERSION: u32 = 3;
 pub const HOST_STANDALONE_MODE: u32 = 0;
 pub const HOST_LIVE_INGRESS: u32 = 1;
 pub const ASA_ENGINE_FLAVOR: u32 = 1;
 pub const ASE_ENGINE_FLAVOR: u32 = 2;
+
+/// Bitflags in [`LiveSceneLightingPod::present_flags`] indicating which live world
+/// lighting/atmosphere/cloud/fog/post-process/water components were observed in `UWorld`.
+pub const SCENE_LIGHTING_HAS_SUN: u32 = 1 << 0;
+pub const SCENE_LIGHTING_HAS_SKY_LIGHT: u32 = 1 << 1;
+pub const SCENE_LIGHTING_HAS_SKY_ATMOSPHERE: u32 = 1 << 2;
+pub const SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD: u32 = 1 << 3;
+pub const SCENE_LIGHTING_HAS_HEIGHT_FOG: u32 = 1 << 4;
+pub const SCENE_LIGHTING_HAS_POST_PROCESS: u32 = 1 << 5;
+pub const SCENE_LIGHTING_HAS_WATER_LEVEL: u32 = 1 << 6;
 pub const SCENE_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKR");
 pub const SCENE_ABI_VERSION: u32 = 1;
 pub const DEFAULT_STANDALONE_MAX_STATICS: u32 = 65_536;
@@ -296,6 +306,94 @@ pub struct LandscapeTilePod {
     pub weightmap_scale_bias: [f64; 4],
 }
 
+/// Byte-exact 192-byte (16-byte size-aligned) mirror of `ark_ue_bridge::host_abi::LiveSceneLightingPod`
+/// carrying live scene lighting, sky, atmosphere, fog, cloud, exposure, and water ground truth
+/// across the `'ARKH'` ABI-3 boundary.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LiveSceneLightingPod {
+    /// Bitmask of `SCENE_LIGHTING_HAS_*` flags denoting live-extracted scene components.
+    pub present_flags: u32,
+    /// Directional sun atmosphere index (`0` = primary sun, `1` = moon).
+    pub sun_atmosphere_index: i32,
+    /// Unit vector pointing toward the active directional sun (`-ComponentToWorld.XAxis`).
+    pub sun_dir: [f32; 3],
+    /// Effective directional sun intensity.
+    pub sun_intensity: f32,
+    /// Linear RGB sun color.
+    pub sun_color: [f32; 3],
+    /// `UDirectionalLightComponent::LightSourceAngle` (degrees).
+    pub sun_source_angle_deg: f32,
+
+    /// `USkyLightComponent` effective intensity.
+    pub sky_intensity: f32,
+    /// `USkyLightComponent` linear RGB sky tint color.
+    pub sky_color: [f32; 3],
+    /// `USkyLightComponent` lower hemisphere linear RGB color.
+    pub sky_lower_hemisphere_color: [f32; 3],
+    /// Atmosphere planet bottom radius (km).
+    pub atmosphere_bottom_radius_km: f32,
+    /// Atmosphere height (km).
+    pub atmosphere_height_km: f32,
+    /// Rayleigh scattering scale.
+    pub rayleigh_scattering_scale: f32,
+    /// Mie scattering scale.
+    pub mie_scattering_scale: f32,
+    /// Mie phase anisotropy `g in [-1, 1]`.
+    pub mie_anisotropy: f32,
+    /// Sky luminance factor (linear RGB).
+    pub sky_luminance_factor: [f32; 3],
+    /// Aerial perspective view distance scale.
+    pub aerial_perspective_scale: f32,
+
+    /// `UExponentialHeightFogComponent::FogDensity`.
+    pub fog_density: f32,
+    /// `UExponentialHeightFogComponent::FogHeightFalloff`.
+    pub fog_height_falloff: f32,
+    /// `UExponentialHeightFogComponent::FogMaxOpacity`.
+    pub fog_max_opacity: f32,
+    /// `UExponentialHeightFogComponent::StartDistance` (cm).
+    pub fog_start_distance: f32,
+    /// `UExponentialHeightFogComponent::FogInscatteringColor` (linear RGB).
+    pub fog_color: [f32; 3],
+    /// Volumetric fog enabled flag (`0 | 1`).
+    pub volumetric_fog_enabled: u32,
+
+    /// Volumetric cloud bottom altitude (km).
+    pub cloud_bottom_km: f32,
+    /// Volumetric cloud layer height (km).
+    pub cloud_height_km: f32,
+    /// Volumetric cloud tracing max distance (km).
+    pub cloud_tracing_max_dist_km: f32,
+    /// Volumetric cloud planet radius (km).
+    pub cloud_planet_radius_km: f32,
+
+    /// Effective EV100 exposure bias.
+    pub exposure_ev100: f32,
+    /// Auto exposure min brightness.
+    pub exposure_min_brightness: f32,
+    /// Auto exposure max brightness.
+    pub exposure_max_brightness: f32,
+    /// Active post-process volume priority.
+    pub post_process_priority: f32,
+
+    /// World-space water surface elevation in cm.
+    pub water_level_z: f32,
+    /// Post-process bloom intensity.
+    pub bloom_intensity: f32,
+    /// Filmic tonemapper slope.
+    pub film_slope: f32,
+    /// Explicit padding to keep struct size a multiple of 16 bytes (192 bytes).
+    pub _pad: [u32; 3],
+}
+
+impl LiveSceneLightingPod {
+    #[inline]
+    pub const fn has_flag(&self, flag: u32) -> bool {
+        (self.present_flags & flag) != 0
+    }
+}
+
 #[repr(C)]
 pub struct LiveWorldSubmission {
     pub abi_version: u32,
@@ -311,6 +409,7 @@ pub struct LiveWorldSubmission {
     pub water_level_z: f64,
     pub has_water_level: u32,
     pub _pad2: u32,
+    pub scene_lighting: LiveSceneLightingPod,
 }
 
 /// Byte-exact parity with `ark_vk_renderer::scene_abi::SceneFrameHeader` (560 bytes).
@@ -414,6 +513,64 @@ impl SceneFrameHeader {
             water_params: [-1.5, 0.18, 0.65, 0.4],
             gravity_zero_g: [0.0, 0.0, -980.0, 0.0],
             jitter_prev_jitter: [0.0; 4],
+        }
+    }
+
+    /// Applies live-extracted ABI-3 [`LiveSceneLightingPod`] values onto this standalone
+    /// [`SceneFrameHeader`] so both `LiveIngress` and `StandaloneGpu` receive live sun/sky/fog truth.
+    pub fn apply_scene_lighting(&mut self, lighting: &LiveSceneLightingPod) {
+        if lighting.has_flag(SCENE_LIGHTING_HAS_SUN) {
+            let angular_rad = if lighting.sun_source_angle_deg.is_finite() && lighting.sun_source_angle_deg > 0.0 {
+                lighting.sun_source_angle_deg.to_radians()
+            } else {
+                self.sun_direction[3]
+            };
+            self.sun_direction = [
+                lighting.sun_dir[0],
+                lighting.sun_dir[1],
+                lighting.sun_dir[2],
+                angular_rad,
+            ];
+            self.sun_color_intensity = [
+                lighting.sun_color[0],
+                lighting.sun_color[1],
+                lighting.sun_color[2],
+                lighting.sun_intensity,
+            ];
+        }
+        if lighting.has_flag(SCENE_LIGHTING_HAS_SKY_LIGHT) {
+            self.sky_horizon_color = [
+                lighting.sky_color[0],
+                lighting.sky_color[1],
+                lighting.sky_color[2],
+                lighting.sky_intensity,
+            ];
+            self.sky_zenith_color = [
+                lighting.sky_color[0] * 0.35,
+                lighting.sky_color[1] * 0.55,
+                lighting.sky_color[2] * 0.85,
+                lighting.sky_intensity.max(0.01),
+            ];
+        }
+        if lighting.has_flag(SCENE_LIGHTING_HAS_HEIGHT_FOG) {
+            self.fog_params = [
+                lighting.fog_density,
+                lighting.fog_height_falloff,
+                lighting.fog_start_distance,
+                lighting.fog_max_opacity,
+            ];
+            self.fog_color = [
+                lighting.fog_color[0],
+                lighting.fog_color[1],
+                lighting.fog_color[2],
+                self.fog_color[3],
+            ];
+        }
+        if lighting.has_flag(SCENE_LIGHTING_HAS_POST_PROCESS) && lighting.exposure_ev100.is_finite() {
+            self.exposure = 2.0_f32.powf(lighting.exposure_ev100.clamp(-8.0, 8.0));
+        }
+        if lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL) && lighting.water_level_z.is_finite() {
+            self.water_params[0] = lighting.water_level_z;
         }
     }
 }
@@ -528,10 +685,12 @@ pub struct HostTelemetry {
     pub drawn_landscape_components: u32,
     pub total_input_instances: u32,
     pub total_drawn_instances: u32,
+    pub vt_textures_decoded: u32,
+    pub skinned_skeletal_draws: u32,
 }
 
 // ---------------------------------------------------------------------------
-// 2. Dynamic loader for `ark_renderer_host.dll` (fail-closed ABI 2 handshake)
+// 2. Dynamic loader for `ark_renderer_host.dll` (fail-closed ABI 3 handshake)
 // ---------------------------------------------------------------------------
 
 pub type FnAbiVersion = unsafe extern "C" fn() -> u32;
@@ -541,6 +700,7 @@ pub type FnRenderFrame = unsafe extern "C" fn(*mut ArkHostHandle, *mut HostTelem
 pub type FnToggleSubsystem = unsafe extern "C" fn(*mut ArkHostHandle, u8, u8) -> i32;
 pub type FnGetTelemetry = unsafe extern "C" fn(*const ArkHostHandle, *mut HostTelemetry) -> i32;
 pub type FnDestroy = unsafe extern "C" fn(*mut ArkHostHandle) -> i32;
+pub type FnDumpParityAudit = unsafe extern "C" fn(*mut ArkHostHandle, *const u8, usize) -> i32;
 
 /// Function-pointer dispatch table for `ark_renderer_host.dll`.
 #[derive(Clone, Copy)]
@@ -552,6 +712,8 @@ pub struct HostVtable {
     pub toggle_subsystem: FnToggleSubsystem,
     pub get_telemetry: FnGetTelemetry,
     pub destroy: FnDestroy,
+    /// Optional ABI-3 parity audit exporter (`ark_host_dump_parity_audit`).
+    pub dump_parity_audit: Option<FnDumpParityAudit>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -678,6 +840,8 @@ impl HostLibrary {
                     c"ark_host_destroy",
                     "ark_host_destroy",
                 )?),
+                dump_parity_audit: GetProcAddress(module, c"ark_host_dump_parity_audit".as_ptr().cast::<u8>())
+                    .map(|f| core::mem::transmute::<usize, FnDumpParityAudit>(f as usize)),
             })
         }
     }
@@ -871,12 +1035,13 @@ impl HostSession {
                 let static_count = submission.statics.len.min(max_statics) as u32;
                 let skel_count = submission.skeletal.len.min(max_skeletal) as u32;
                 let light_count = submission.lights.len.min(max_lights) as u32;
-                let frame_header = SceneFrameHeader::from_ase_camera(
+                let mut frame_header = SceneFrameHeader::from_ase_camera(
                     &submission.camera,
                     submission.world.time_seconds,
                     width,
                     height,
                 );
+                frame_header.apply_scene_lighting(&submission.scene_lighting);
                 let sub_c = ArkWorldSubmissionC {
                     abi_version: HOST_ABI_VERSION,
                     _pad0: 0,
@@ -936,6 +1101,25 @@ impl HostSession {
         let mut tel = HostTelemetry::default();
         let rc = unsafe { (self.vtable.get_telemetry)(self.handle, &mut tel) };
         (rc, tel)
+    }
+
+    #[inline]
+    pub const fn has_parity_audit_export(&self) -> bool {
+        self.vtable.dump_parity_audit.is_some()
+    }
+
+    /// Invokes optional ABI-3 `ark_host_dump_parity_audit` if exported by `ark_renderer_host.dll`.
+    /// Returns `None` when the loaded host does not export `ark_host_dump_parity_audit`.
+    pub fn dump_parity_audit(&mut self, out_path: Option<&Path>) -> Option<i32> {
+        let f = self.vtable.dump_parity_audit?;
+        let rc = match out_path {
+            Some(p) => {
+                let s = p.to_string_lossy();
+                unsafe { f(self.handle, s.as_ptr(), s.len()) }
+            }
+            None => unsafe { f(self.handle, core::ptr::null(), 0) },
+        };
+        Some(rc)
     }
 }
 
@@ -1606,9 +1790,9 @@ mod tests {
     use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 
     #[test]
-    fn abi2_struct_sizes_alignments_and_field_offsets_match_asa_host_byte_for_byte() {
+    fn abi_struct_sizes_alignments_and_field_offsets_match_asa_host_byte_for_byte() {
         assert_eq!(HOST_ABI_MAGIC, u32::from_le_bytes(*b"ARKH"));
-        assert_eq!(HOST_ABI_VERSION, 2);
+        assert_eq!(HOST_ABI_VERSION, 3);
         assert_eq!(HOST_LIVE_INGRESS, 1);
         assert_eq!(EngineFlavor::AsaUe58 as u32, 1);
         assert_eq!(EngineFlavor::AseUe45 as u32, 2);
@@ -1711,7 +1895,45 @@ mod tests {
         assert_eq!(offset_of!(LandscapeTilePod, heightmap_scale_bias), 120);
         assert_eq!(offset_of!(LandscapeTilePod, weightmap_scale_bias), 152);
 
-        assert_eq!((size_of::<LiveWorldSubmission>(), align_of::<LiveWorldSubmission>()), (456, 8));
+        // LiveSceneLightingPod (192 B, align 4, size multiple of 16 B) — byte-exact parity with ASA ABI 3
+        assert_eq!((size_of::<LiveSceneLightingPod>(), align_of::<LiveSceneLightingPod>()), (192, 4));
+        assert_eq!(size_of::<LiveSceneLightingPod>() % 16, 0);
+        assert_eq!(offset_of!(LiveSceneLightingPod, present_flags), 0);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sun_atmosphere_index), 4);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sun_dir), 8);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sun_intensity), 20);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sun_color), 24);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sun_source_angle_deg), 36);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sky_intensity), 40);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sky_color), 44);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sky_lower_hemisphere_color), 56);
+        assert_eq!(offset_of!(LiveSceneLightingPod, atmosphere_bottom_radius_km), 68);
+        assert_eq!(offset_of!(LiveSceneLightingPod, atmosphere_height_km), 72);
+        assert_eq!(offset_of!(LiveSceneLightingPod, rayleigh_scattering_scale), 76);
+        assert_eq!(offset_of!(LiveSceneLightingPod, mie_scattering_scale), 80);
+        assert_eq!(offset_of!(LiveSceneLightingPod, mie_anisotropy), 84);
+        assert_eq!(offset_of!(LiveSceneLightingPod, sky_luminance_factor), 88);
+        assert_eq!(offset_of!(LiveSceneLightingPod, aerial_perspective_scale), 100);
+        assert_eq!(offset_of!(LiveSceneLightingPod, fog_density), 104);
+        assert_eq!(offset_of!(LiveSceneLightingPod, fog_height_falloff), 108);
+        assert_eq!(offset_of!(LiveSceneLightingPod, fog_max_opacity), 112);
+        assert_eq!(offset_of!(LiveSceneLightingPod, fog_start_distance), 116);
+        assert_eq!(offset_of!(LiveSceneLightingPod, fog_color), 120);
+        assert_eq!(offset_of!(LiveSceneLightingPod, volumetric_fog_enabled), 132);
+        assert_eq!(offset_of!(LiveSceneLightingPod, cloud_bottom_km), 136);
+        assert_eq!(offset_of!(LiveSceneLightingPod, cloud_height_km), 140);
+        assert_eq!(offset_of!(LiveSceneLightingPod, cloud_tracing_max_dist_km), 144);
+        assert_eq!(offset_of!(LiveSceneLightingPod, cloud_planet_radius_km), 148);
+        assert_eq!(offset_of!(LiveSceneLightingPod, exposure_ev100), 152);
+        assert_eq!(offset_of!(LiveSceneLightingPod, exposure_min_brightness), 156);
+        assert_eq!(offset_of!(LiveSceneLightingPod, exposure_max_brightness), 160);
+        assert_eq!(offset_of!(LiveSceneLightingPod, post_process_priority), 164);
+        assert_eq!(offset_of!(LiveSceneLightingPod, water_level_z), 168);
+        assert_eq!(offset_of!(LiveSceneLightingPod, bloom_intensity), 172);
+        assert_eq!(offset_of!(LiveSceneLightingPod, film_slope), 176);
+        assert_eq!(offset_of!(LiveSceneLightingPod, _pad), 180);
+
+        assert_eq!((size_of::<LiveWorldSubmission>(), align_of::<LiveWorldSubmission>()), (648, 8));
         assert_eq!(offset_of!(LiveWorldSubmission, abi_version), 0);
         assert_eq!(offset_of!(LiveWorldSubmission, world), 8);
         assert_eq!(offset_of!(LiveWorldSubmission, camera), 72);
@@ -1723,8 +1945,10 @@ mod tests {
         assert_eq!(offset_of!(LiveWorldSubmission, exe_base), 432);
         assert_eq!(offset_of!(LiveWorldSubmission, water_level_z), 440);
         assert_eq!(offset_of!(LiveWorldSubmission, has_water_level), 448);
+        assert_eq!(offset_of!(LiveWorldSubmission, _pad2), 452);
+        assert_eq!(offset_of!(LiveWorldSubmission, scene_lighting), 456);
 
-        assert_eq!((size_of::<HostTelemetry>(), align_of::<HostTelemetry>()), (200, 8));
+        assert_eq!((size_of::<HostTelemetry>(), align_of::<HostTelemetry>()), (208, 8));
         assert_eq!(offset_of!(HostTelemetry, abi_version), 0);
         assert_eq!(offset_of!(HostTelemetry, engine_flavor), 4);
         assert_eq!(offset_of!(HostTelemetry, frame_index), 8);
@@ -1733,6 +1957,12 @@ mod tests {
         assert_eq!(offset_of!(HostTelemetry, extract_us), 80);
         assert_eq!(offset_of!(HostTelemetry, pixel_hash_fnv1a), 144);
         assert_eq!(offset_of!(HostTelemetry, viewport_width), 152);
+        assert_eq!(offset_of!(HostTelemetry, input_ism_batches), 160);
+        assert_eq!(offset_of!(HostTelemetry, upload_ms), 168);
+        assert_eq!(offset_of!(HostTelemetry, cached_meshes), 176);
+        assert_eq!(offset_of!(HostTelemetry, total_drawn_instances), 196);
+        assert_eq!(offset_of!(HostTelemetry, vt_textures_decoded), 200);
+        assert_eq!(offset_of!(HostTelemetry, skinned_skeletal_draws), 204);
 
         assert_eq!((size_of::<SceneFrameHeader>(), align_of::<SceneFrameHeader>()), (560, 8));
         assert_eq!(offset_of!(SceneFrameHeader, magic), 0);
@@ -1748,18 +1978,31 @@ mod tests {
 
         assert_eq!((size_of::<ArkWorldSubmissionC>(), align_of::<ArkWorldSubmissionC>()), (832, 8));
         assert_eq!(offset_of!(ArkWorldSubmissionC, abi_version), 0);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, _pad0), 4);
         assert_eq!(offset_of!(ArkWorldSubmissionC, world_header), 8);
         assert_eq!(offset_of!(ArkWorldSubmissionC, frame_header), 72);
         assert_eq!(offset_of!(ArkWorldSubmissionC, camera_origin_lwc), 632);
         assert_eq!(offset_of!(ArkWorldSubmissionC, static_instances), 656);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, static_instance_count), 664);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, _pad1), 668);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, static_mesh_handles), 672);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, static_material_handles), 680);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, static_half_extents), 688);
         assert_eq!(offset_of!(ArkWorldSubmissionC, skeletal_instances), 696);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, skeletal_instance_count), 704);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, skeletal_mesh_handle), 708);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, skeletal_material_handles), 712);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, skeletal_half_extents), 720);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, delta_time_sec), 732);
         assert_eq!(offset_of!(ArkWorldSubmissionC, lights), 736);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, light_count), 744);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, use_anim_time_override), 748);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, anim_time_override), 752);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, has_slate_desc), 756);
         assert_eq!(offset_of!(ArkWorldSubmissionC, slate_desc), 760);
         assert_eq!(offset_of!(ArkWorldSubmissionC, slate_rgba), 816);
-        assert_eq!(offset_of!(HostTelemetry, input_ism_batches), 160);
-        assert_eq!(offset_of!(HostTelemetry, upload_ms), 168);
-        assert_eq!(offset_of!(HostTelemetry, cached_meshes), 176);
-        assert_eq!(offset_of!(HostTelemetry, total_drawn_instances), 196);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, slate_rgba_len), 824);
+        assert_eq!(offset_of!(ArkWorldSubmissionC, _pad2), 828);
     }
 
     #[test]
@@ -1842,7 +2085,7 @@ mod tests {
         assert_eq!(ierr, InteropLoadError::DllNotFound(missing_interop));
 
         unsafe extern "C" fn bad_abi_version() -> u32 {
-            1
+            2
         }
         unsafe extern "C" fn dummy_create(_: *const ArkHostConfigC, _: *mut *mut ArkHostHandle) -> i32 {
             ARK_HOST_OK
@@ -1870,12 +2113,13 @@ mod tests {
             toggle_subsystem: dummy_toggle,
             get_telemetry: dummy_tel,
             destroy: dummy_destroy,
+            dump_parity_audit: None,
         };
         let cfg = ArkHostConfigC::new_ase_live(1920, 1080, true, SubsystemId::Renderer3D.bit());
         let err = HostSession::from_vtable(bad_vt, None, cfg)
             .err()
             .expect("ABI mismatch must fail closed");
-        assert_eq!(err, HostLoadError::AbiMismatch { expected: 2, found: 1 });
+        assert_eq!(err, HostLoadError::AbiMismatch { expected: 3, found: 2 });
     }
 
     #[test]
@@ -1955,6 +2199,14 @@ mod tests {
             ARK_HOST_OK
         }
 
+        static AUDIT_PATH_LEN: AtomicU32 = AtomicU32::new(0);
+        unsafe extern "C" fn mock_dump_audit(_h: *mut ArkHostHandle, path: *const u8, len: usize) -> i32 {
+            if !path.is_null() && len > 0 {
+                AUDIT_PATH_LEN.store(len as u32, Ordering::SeqCst);
+            }
+            ARK_HOST_OK
+        }
+
         let vt = HostVtable {
             abi_version: mock_abi,
             create: mock_create,
@@ -1963,11 +2215,13 @@ mod tests {
             toggle_subsystem: mock_toggle,
             get_telemetry: mock_tel,
             destroy: mock_destroy,
+            dump_parity_audit: Some(mock_dump_audit),
         };
         let before_destroys = DESTROY_COUNT.load(Ordering::SeqCst);
         {
             let cfg = ArkHostConfigC::new_ase_live(1920, 1080, false, SubsystemId::SceneExtraction.bit());
             let mut session = HostSession::from_vtable(vt, None, cfg).expect("create session");
+            assert!(session.has_parity_audit_export());
             assert_eq!(CREATED_FLAVOR.load(Ordering::SeqCst), ASE_ENGINE_FLAVOR);
             assert_eq!(session.toggle_subsystem(SubsystemId::Renderer3D, true), ARK_HOST_OK);
             let statics = [StaticMeshInstancePod {
@@ -1994,8 +2248,25 @@ mod tests {
                 water_level_z: -145.0,
                 has_water_level: 1,
                 _pad2: 0,
+                scene_lighting: LiveSceneLightingPod {
+                    present_flags: SCENE_LIGHTING_HAS_SUN | SCENE_LIGHTING_HAS_SKY_LIGHT | SCENE_LIGHTING_HAS_HEIGHT_FOG,
+                    sun_dir: [0.4, -0.5, 0.768],
+                    sun_intensity: 5.5,
+                    sun_color: [1.0, 0.92, 0.80],
+                    sky_intensity: 1.25,
+                    sky_color: [0.6, 0.75, 1.0],
+                    fog_density: 0.02,
+                    fog_height_falloff: 0.2,
+                    fog_color: [0.45, 0.64, 0.95],
+                    ..Default::default()
+                },
             };
             assert_eq!(session.submit_live_world(&sub), ARK_HOST_OK);
+            assert_eq!(
+                session.dump_parity_audit(Some(Path::new("parity-audit.json"))),
+                Some(ARK_HOST_OK)
+            );
+            assert_eq!(AUDIT_PATH_LEN.load(Ordering::SeqCst), "parity-audit.json".len() as u32);
             let (rc, tel) = session.render_frame();
             assert_eq!(rc, ARK_HOST_OK);
             assert_eq!(tel.engine_flavor, ASE_ENGINE_FLAVOR);
@@ -2089,6 +2360,7 @@ mod tests {
             toggle_subsystem: mock_toggle,
             get_telemetry: mock_tel,
             destroy: mock_destroy,
+            dump_parity_audit: None,
         };
 
         // Direct live-ingress create fails with -6 (the exact live bug observed against ark_renderer_host.dll).
@@ -2109,6 +2381,8 @@ mod tests {
         )
         .expect("negotiated fallback should succeed");
         assert!(fell_back);
+        assert!(!sess.has_parity_audit_export());
+        assert_eq!(sess.dump_parity_audit(None), None);
         assert!(matches!(sess.mode(), HostSessionMode::StandaloneGpu { .. }));
         assert!(LIVE_REJECTS.load(Ordering::SeqCst) >= 2);
         assert_eq!(STANDALONE_CREATES.load(Ordering::SeqCst), 1);
@@ -2137,10 +2411,30 @@ mod tests {
             water_level_z: 0.0,
             has_water_level: 0,
             _pad2: 0,
+            scene_lighting: LiveSceneLightingPod {
+                present_flags: SCENE_LIGHTING_HAS_SUN | SCENE_LIGHTING_HAS_HEIGHT_FOG,
+                sun_dir: [0.0, 0.0, 1.0],
+                sun_intensity: 8.5,
+                sun_color: [1.0, 0.95, 0.88],
+                sun_source_angle_deg: 0.5357,
+                fog_density: 0.025,
+                fog_height_falloff: 0.15,
+                fog_max_opacity: 0.9,
+                fog_start_distance: 250.0,
+                fog_color: [0.5, 0.7, 0.9],
+                ..Default::default()
+            },
         };
         assert_eq!(sess.submit_ase_world(&sub, 1920, 1080), ARK_HOST_OK);
         assert_eq!(STANDALONE_MAGIC.load(Ordering::SeqCst), SCENE_ABI_MAGIC);
         assert_eq!(STANDALONE_STATICS.load(Ordering::SeqCst), 3);
+
+        let mut hdr = SceneFrameHeader::from_ase_camera(&sub.camera, 12.5, 1920, 1080);
+        hdr.apply_scene_lighting(&sub.scene_lighting);
+        assert_eq!(hdr.sun_color_intensity, [1.0, 0.95, 0.88, 8.5]);
+        assert_eq!(hdr.fog_params, [0.025, 0.15, 250.0, 0.9]);
+        assert_eq!([hdr.fog_color[0], hdr.fog_color[1], hdr.fog_color[2]], [0.5, 0.7, 0.9]);
+
         let (rc, tel) = sess.render_frame();
         assert_eq!(rc, ARK_HOST_OK);
         assert_eq!(tel.engine_flavor, ASE_ENGINE_FLAVOR);

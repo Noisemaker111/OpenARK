@@ -9,8 +9,9 @@ use std::path::{Path, PathBuf};
 
 use super::abi::{
     ASE_ENGINE_FLAVOR, CameraSnapshot, HOST_ABI_VERSION, InstancedStaticMeshBatchPod,
-    LandscapeTilePod, LightPod, LiveWorldSubmission, SkeletalMeshPod, StaticMeshInstancePod,
-    TransformPod, WorldSnapshotHeader,
+    LandscapeTilePod, LightPod, LiveSceneLightingPod, LiveWorldSubmission,
+    SCENE_LIGHTING_HAS_WATER_LEVEL, SkeletalMeshPod, StaticMeshInstancePod, TransformPod,
+    WorldSnapshotHeader,
 };
 use super::extract::AseLiveSceneCache;
 
@@ -18,8 +19,8 @@ use super::extract::AseLiveSceneCache;
 pub const SNAPSHOT_OUT_ENV: &str = "ARK_RENDERER_SNAPSHOT_OUT";
 /// FourCC magic `'ARKW'` identifying a binary ASE/ASA world snapshot file.
 pub const SNAPSHOT_MAGIC: [u8; 4] = *b"ARKW";
-/// Binary snapshot format version.
-pub const SNAPSHOT_VERSION: u32 = 1;
+/// Binary snapshot format version (`2` adds ABI-3 `LiveSceneLightingPod`; `1` remains readable).
+pub const SNAPSHOT_VERSION: u32 = 2;
 /// Safety cap on any single POD array count loaded from disk.
 pub const MAX_SNAPSHOT_ITEMS_PER_STREAM: usize = 1 << 20;
 
@@ -75,7 +76,7 @@ pub fn snapshot_out_path() -> Option<PathBuf> {
 }
 
 /// Owned, self-contained ASE UE 4.5 world snapshot that round-trips byte-for-byte on disk
-/// and borrows straight into an ABI-2 [`LiveWorldSubmission`] for offline Vulkan replay.
+/// and borrows straight into an ABI-3 [`LiveWorldSubmission`] for offline Vulkan replay.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CapturedWorldSnapshot {
     pub engine_flavor: u32,
@@ -84,6 +85,7 @@ pub struct CapturedWorldSnapshot {
     pub exe_base: u64,
     pub water_level_z: f64,
     pub has_water_level: bool,
+    pub scene_lighting: LiveSceneLightingPod,
     pub statics: Vec<StaticMeshInstancePod>,
     pub ism: Vec<InstancedStaticMeshBatchPod>,
     pub skeletal: Vec<SkeletalMeshPod>,
@@ -100,6 +102,13 @@ impl CapturedWorldSnapshot {
         exe_base: u64,
         water_level_z: Option<f64>,
     ) -> Self {
+        let mut scene_lighting = cache.scene_lighting;
+        if let Some(wz) = water_level_z {
+            if wz.is_finite() {
+                scene_lighting.present_flags |= SCENE_LIGHTING_HAS_WATER_LEVEL;
+                scene_lighting.water_level_z = wz as f32;
+            }
+        }
         Self {
             engine_flavor: ASE_ENGINE_FLAVOR,
             world,
@@ -107,6 +116,7 @@ impl CapturedWorldSnapshot {
             exe_base,
             water_level_z: water_level_z.unwrap_or(0.0),
             has_water_level: water_level_z.is_some(),
+            scene_lighting,
             statics: cache.statics.clone(),
             ism: cache.ism.clone(),
             skeletal: cache.skeletal.clone(),
@@ -115,7 +125,7 @@ impl CapturedWorldSnapshot {
         }
     }
 
-    /// Borrows this owned snapshot into a zero-copy ABI-2 [`LiveWorldSubmission`] ready for
+    /// Borrows this owned snapshot into a zero-copy ABI-3 [`LiveWorldSubmission`] ready for
     /// `HostSession::submit_live_world`.
     pub fn as_submission(&self) -> LiveWorldSubmission {
         LiveWorldSubmission {
@@ -132,6 +142,7 @@ impl CapturedWorldSnapshot {
             water_level_z: self.water_level_z,
             has_water_level: u32::from(self.has_water_level),
             _pad2: 0,
+            scene_lighting: self.scene_lighting,
         }
     }
 
@@ -171,6 +182,7 @@ impl CapturedWorldSnapshot {
         for t in &self.landscapes {
             write_landscape(&mut payload, t);
         }
+        write_scene_lighting(&mut payload, &self.scene_lighting);
 
         let checksum = fnv1a_64(&payload);
         let mut out = Vec::with_capacity(HEADER_PREFIX_LEN + payload.len());
@@ -193,7 +205,7 @@ impl CapturedWorldSnapshot {
             return Err(SnapshotError::BadMagic(magic));
         }
         let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
-        if version != SNAPSHOT_VERSION {
+        if version != 1 && version != SNAPSHOT_VERSION {
             return Err(SnapshotError::UnsupportedVersion(version));
         }
         let engine_flavor = u32::from_le_bytes(bytes[8..12].try_into().unwrap());
@@ -239,6 +251,16 @@ impl CapturedWorldSnapshot {
         for _ in 0..n_landscapes {
             landscapes.push(read_landscape(&mut cur)?);
         }
+        let scene_lighting = if version >= 2 {
+            read_scene_lighting(&mut cur)?
+        } else {
+            let mut sl = LiveSceneLightingPod::default();
+            if has_water_level && water_level_z.is_finite() {
+                sl.present_flags |= SCENE_LIGHTING_HAS_WATER_LEVEL;
+                sl.water_level_z = water_level_z as f32;
+            }
+            sl
+        };
 
         if !cur.is_empty() {
             return Err(SnapshotError::TrailingBytes(cur.remaining()));
@@ -251,6 +273,7 @@ impl CapturedWorldSnapshot {
             exe_base,
             water_level_z,
             has_water_level,
+            scene_lighting,
             statics,
             ism,
             skeletal,
@@ -559,6 +582,54 @@ fn write_landscape(out: &mut Vec<u8>, t: &LandscapeTilePod) {
     }
 }
 
+fn write_scene_lighting(out: &mut Vec<u8>, sl: &LiveSceneLightingPod) {
+    write_u32(out, sl.present_flags);
+    write_i32(out, sl.sun_atmosphere_index);
+    for &v in &sl.sun_dir {
+        write_f32(out, v);
+    }
+    write_f32(out, sl.sun_intensity);
+    for &v in &sl.sun_color {
+        write_f32(out, v);
+    }
+    write_f32(out, sl.sun_source_angle_deg);
+    write_f32(out, sl.sky_intensity);
+    for &v in &sl.sky_color {
+        write_f32(out, v);
+    }
+    for &v in &sl.sky_lower_hemisphere_color {
+        write_f32(out, v);
+    }
+    write_f32(out, sl.atmosphere_bottom_radius_km);
+    write_f32(out, sl.atmosphere_height_km);
+    write_f32(out, sl.rayleigh_scattering_scale);
+    write_f32(out, sl.mie_scattering_scale);
+    write_f32(out, sl.mie_anisotropy);
+    for &v in &sl.sky_luminance_factor {
+        write_f32(out, v);
+    }
+    write_f32(out, sl.aerial_perspective_scale);
+    write_f32(out, sl.fog_density);
+    write_f32(out, sl.fog_height_falloff);
+    write_f32(out, sl.fog_max_opacity);
+    write_f32(out, sl.fog_start_distance);
+    for &v in &sl.fog_color {
+        write_f32(out, v);
+    }
+    write_u32(out, sl.volumetric_fog_enabled);
+    write_f32(out, sl.cloud_bottom_km);
+    write_f32(out, sl.cloud_height_km);
+    write_f32(out, sl.cloud_tracing_max_dist_km);
+    write_f32(out, sl.cloud_planet_radius_km);
+    write_f32(out, sl.exposure_ev100);
+    write_f32(out, sl.exposure_min_brightness);
+    write_f32(out, sl.exposure_max_brightness);
+    write_f32(out, sl.post_process_priority);
+    write_f32(out, sl.water_level_z);
+    write_f32(out, sl.bloom_intensity);
+    write_f32(out, sl.film_slope);
+}
+
 struct Cursor<'a> {
     buf: &'a [u8],
     pos: usize,
@@ -723,6 +794,45 @@ fn read_landscape(cur: &mut Cursor<'_>) -> Result<LandscapeTilePod, SnapshotErro
     })
 }
 
+fn read_scene_lighting(cur: &mut Cursor<'_>) -> Result<LiveSceneLightingPod, SnapshotError> {
+    Ok(LiveSceneLightingPod {
+        present_flags: cur.read_u32()?,
+        sun_atmosphere_index: cur.read_i32()?,
+        sun_dir: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        sun_intensity: cur.read_f32()?,
+        sun_color: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        sun_source_angle_deg: cur.read_f32()?,
+        sky_intensity: cur.read_f32()?,
+        sky_color: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        sky_lower_hemisphere_color: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        atmosphere_bottom_radius_km: cur.read_f32()?,
+        atmosphere_height_km: cur.read_f32()?,
+        rayleigh_scattering_scale: cur.read_f32()?,
+        mie_scattering_scale: cur.read_f32()?,
+        mie_anisotropy: cur.read_f32()?,
+        sky_luminance_factor: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        aerial_perspective_scale: cur.read_f32()?,
+        fog_density: cur.read_f32()?,
+        fog_height_falloff: cur.read_f32()?,
+        fog_max_opacity: cur.read_f32()?,
+        fog_start_distance: cur.read_f32()?,
+        fog_color: [cur.read_f32()?, cur.read_f32()?, cur.read_f32()?],
+        volumetric_fog_enabled: cur.read_u32()?,
+        cloud_bottom_km: cur.read_f32()?,
+        cloud_height_km: cur.read_f32()?,
+        cloud_tracing_max_dist_km: cur.read_f32()?,
+        cloud_planet_radius_km: cur.read_f32()?,
+        exposure_ev100: cur.read_f32()?,
+        exposure_min_brightness: cur.read_f32()?,
+        exposure_max_brightness: cur.read_f32()?,
+        post_process_priority: cur.read_f32()?,
+        water_level_z: cur.read_f32()?,
+        bloom_intensity: cur.read_f32()?,
+        film_slope: cur.read_f32()?,
+        _pad: [0; 3],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,6 +868,25 @@ mod tests {
             exe_base: 0x0000_7FF6_1000_0000,
             water_level_z: -145.0,
             has_water_level: true,
+            scene_lighting: LiveSceneLightingPod {
+                present_flags: super::super::abi::SCENE_LIGHTING_HAS_SUN
+                    | super::super::abi::SCENE_LIGHTING_HAS_SKY_LIGHT
+                    | super::super::abi::SCENE_LIGHTING_HAS_HEIGHT_FOG
+                    | SCENE_LIGHTING_HAS_WATER_LEVEL,
+                sun_dir: [0.4, -0.5, 0.768],
+                sun_intensity: 4.5,
+                sun_color: [1.0, 0.94, 0.85],
+                sun_source_angle_deg: 0.5357,
+                sky_intensity: 1.2,
+                sky_color: [0.65, 0.8, 1.0],
+                fog_density: 0.02,
+                fog_height_falloff: 0.2,
+                fog_max_opacity: 0.95,
+                fog_start_distance: 150.0,
+                fog_color: [0.45, 0.64, 0.95],
+                water_level_z: -145.0,
+                ..Default::default()
+            },
             statics: vec![StaticMeshInstancePod {
                 component_ptr: 0x2000_0100,
                 static_mesh_ptr: 0x3000_0100,
@@ -858,6 +987,7 @@ mod tests {
         assert_eq!(sub.landscapes.len, 1);
         assert_eq!(sub.has_water_level, 1);
         assert_eq!(sub.water_level_z, -145.0);
+        assert_eq!(sub.scene_lighting, orig.scene_lighting);
     }
 
     #[test]
