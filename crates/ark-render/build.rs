@@ -19,4 +19,7 @@ fn main() {
     std::fs::write(out.join("rhi.rs"), src).unwrap();
     let game = arkpdb::bindings::generate_game(&types).expect("generate game bindings");
     std::fs::write(out.join("game.rs"), game).unwrap();
+    let bridge = arkpdb::bindings::generate_renderer_bridge(&types, &mut pdb)
+        .expect("generate ASE renderer bridge bindings");
+    std::fs::write(out.join("renderer_bridge.rs"), bridge).unwrap();
 }
