@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex, RwLock};
 use std::thread::{self, JoinHandle};
@@ -13,7 +13,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::http::{parse_byte_range, read_http_request, write_simple_response};
-use crate::manifest::{dir_metadata_fingerprint, scan_mods_dir, ModManifest};
+use crate::manifest::{dir_metadata_fingerprint, scan_mods_dir, sign_manifest, ModManifest};
+use ark_hotreload::{hex_encode, public_key_from_secret};
 
 #[derive(Debug, Clone)]
 pub struct ServerConfig {
@@ -53,6 +54,42 @@ pub struct RescanResponse {
     pub mod_count: usize,
 }
 
+/// Dotfile in the mods dir (skipped by the scanner) holding the last published generation.
+pub const SERVER_GENERATION_FILE: &str = ".ark-modsync-generation.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct PersistedGeneration {
+    generation: u64,
+    manifest_sha256: String,
+}
+
+fn load_persisted_generation(mods_dir: &Path) -> Option<PersistedGeneration> {
+    let raw = std::fs::read(mods_dir.join(SERVER_GENERATION_FILE)).ok()?;
+    serde_json::from_slice(&raw).ok()
+}
+
+/// Stamp the final generation, sign (if keyed), and persist the generation for the next restart.
+fn finalize_manifest(
+    m: &mut ModManifest,
+    generation: u64,
+    signing_key: Option<&[u8; 32]>,
+    mods_dir: &Path,
+) {
+    m.generation = generation;
+    if let Some(sk) = signing_key {
+        sign_manifest(m, sk);
+    }
+    let rec = PersistedGeneration {
+        generation,
+        manifest_sha256: m.manifest_sha256.clone(),
+    };
+    let path = mods_dir.join(SERVER_GENERATION_FILE);
+    let tmp = mods_dir.join(format!("{SERVER_GENERATION_FILE}.tmp"));
+    if std::fs::write(&tmp, serde_json::to_vec(&rec).unwrap_or_default()).is_ok() {
+        let _ = std::fs::rename(&tmp, &path);
+    }
+}
+
 struct ServerState {
     config: ServerConfig,
     manifest: RwLock<ModManifest>,
@@ -85,7 +122,7 @@ impl ServerState {
             &self.config.mods_dir,
             &self.config.game,
             current_gen + 1,
-            self.config.signing_key.as_ref(),
+            None,
         )
         .map_err(|e| e.to_string())?;
 
@@ -104,7 +141,12 @@ impl ServerState {
             });
         }
 
-        next_manifest.generation = current_gen + 1;
+        finalize_manifest(
+            &mut next_manifest,
+            current_gen + 1,
+            self.config.signing_key.as_ref(),
+            &self.config.mods_dir,
+        );
         let ev = ManifestUpdatedEvent {
             generation: next_manifest.generation,
             manifest_sha256: next_manifest.manifest_sha256.clone(),
@@ -150,13 +192,21 @@ pub struct RunningServer {
 impl RunningServer {
     /// Starts the mod sync server on `config.bind` (supports `127.0.0.1:0` ephemeral port).
     pub fn start(config: ServerConfig) -> io::Result<Self> {
-        let (initial_manifest, initial_blobs) = scan_mods_dir(
-            &config.mods_dir,
-            &config.game,
-            1,
+        let (mut initial_manifest, initial_blobs) =
+            scan_mods_dir(&config.mods_dir, &config.game, 1, None)
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+        // Generations only ever go up, across restarts too (clients reject signed downgrades).
+        let generation = match load_persisted_generation(&config.mods_dir) {
+            Some(p) if p.manifest_sha256 == initial_manifest.manifest_sha256 => p.generation.max(1),
+            Some(p) => p.generation + 1,
+            None => 1,
+        };
+        finalize_manifest(
+            &mut initial_manifest,
+            generation,
             config.signing_key.as_ref(),
-        )
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+            &config.mods_dir,
+        );
 
         let initial_fp = dir_metadata_fingerprint(&config.mods_dir)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
@@ -283,9 +333,13 @@ fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
             let body = serde_json::json!({
                 "ok": true,
                 "game": m.game,
+                "schema_version": m.schema_version,
                 "generation": m.generation,
                 "manifest_sha256": m.manifest_sha256,
+                "updated_unix_ms": m.updated_unix_ms,
                 "mods": m.mods.len(),
+                "signed": m.signature.is_some(),
+                "public_key": state.config.signing_key.as_ref().map(|sk| hex_encode(&public_key_from_secret(sk))),
             })
             .to_string();
             let _ = write_simple_response(

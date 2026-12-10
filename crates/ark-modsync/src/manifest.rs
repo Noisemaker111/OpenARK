@@ -10,8 +10,10 @@ use ark_hotreload::{hex_decode, hex_encode, sha256_file, sha256_hex};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 
-pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
-pub const MANIFEST_SIG_DOMAIN: &[u8] = b"ark-modsync-manifest-v1:";
+/// v2: per-mod SHA-256 and an Ed25519 signature over the whole canonical manifest JSON (generation and
+/// timestamps included, so an old signed manifest cannot be replayed as new). v1 (unsigned) still syncs.
+pub const MANIFEST_SCHEMA_VERSION: u32 = 2;
+pub const MANIFEST_SIG_DOMAIN: &[u8] = b"ark-modsync-manifest-v2:";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManifestError {
@@ -23,6 +25,8 @@ pub enum ManifestError {
     SignatureRejected,
     InvalidPublicKey(String),
     DigestMismatch { expected: String, actual: String },
+    ModDigestMismatch { mod_id: String, expected: String, actual: String },
+    UnsupportedSignedSchema(u32),
 }
 
 impl fmt::Display for ManifestError {
@@ -40,6 +44,18 @@ impl fmt::Display for ManifestError {
             ManifestError::DigestMismatch { expected, actual } => {
                 write!(f, "manifest digest mismatch: expected {expected}, got {actual}")
             }
+            ManifestError::ModDigestMismatch {
+                mod_id,
+                expected,
+                actual,
+            } => write!(
+                f,
+                "mod '{mod_id}' sha256 mismatch: manifest says {actual}, files hash to {expected}"
+            ),
+            ManifestError::UnsupportedSignedSchema(v) => write!(
+                f,
+                "signed sync requires manifest schema {MANIFEST_SCHEMA_VERSION}, server sent {v} (upgrade the server)"
+            ),
         }
     }
 }
@@ -62,8 +78,11 @@ pub struct ModFileEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModEntry {
     pub id: String,
-    /// Deterministic content fingerprint (first 12 chars of SHA-256 over sorted file entries).
+    /// Deterministic content fingerprint (first 12 chars of `sha256`).
     pub version: String,
+    /// SHA-256 over the mod's sorted `path:sha256` lines (empty only in schema-v1 manifests).
+    #[serde(default)]
+    pub sha256: String,
     pub total_bytes: u64,
     pub files: Vec<ModFileEntry>,
 }
@@ -153,16 +172,27 @@ pub fn compute_manifest_digest(game: &str, mods: &[ModEntry]) -> String {
     sha256_hex(canonical.as_bytes())
 }
 
-/// Signs `manifest.manifest_sha256` with a 32-byte Ed25519 secret key seed.
-pub fn sign_manifest_digest(secret_key: &[u8; 32], manifest_sha256: &str) -> String {
-    let sk = SigningKey::from_bytes(secret_key);
-    let mut msg = Vec::with_capacity(MANIFEST_SIG_DOMAIN.len() + 64);
-    msg.extend_from_slice(MANIFEST_SIG_DOMAIN);
-    msg.extend_from_slice(manifest_sha256.as_bytes());
-    hex_encode(&sk.sign(&msg).to_bytes())
+/// Canonical bytes a manifest signature covers: the manifest's own JSON with `signature` removed.
+/// Struct fields serialize in declaration order and mods/files are sorted by the scanner, so a client
+/// re-serializing the parsed manifest reproduces exactly what the server signed.
+pub fn canonical_manifest_bytes(manifest: &ModManifest) -> Vec<u8> {
+    let mut unsigned = manifest.clone();
+    unsigned.signature = None;
+    let mut msg = MANIFEST_SIG_DOMAIN.to_vec();
+    msg.extend_from_slice(&serde_json::to_vec(&unsigned).unwrap_or_default());
+    msg
 }
 
-/// Verifies the manifest's canonical digest AND (if `public_key` is provided) its Ed25519 signature.
+/// Signs the canonical manifest JSON (every field, generation included) with an Ed25519 key seed.
+pub fn sign_manifest(manifest: &mut ModManifest, secret_key: &[u8; 32]) {
+    manifest.schema_version = MANIFEST_SCHEMA_VERSION;
+    let sk = SigningKey::from_bytes(secret_key);
+    let sig = sk.sign(&canonical_manifest_bytes(manifest));
+    manifest.signature = Some(hex_encode(&sig.to_bytes()));
+}
+
+/// Verifies paths, every per-mod SHA-256, the manifest digest, AND (if `public_key` is provided) the
+/// Ed25519 signature over the canonical manifest JSON. Fails closed on any mismatch.
 pub fn verify_manifest(
     manifest: &ModManifest,
     public_key: Option<&[u8; 32]>,
@@ -171,6 +201,16 @@ pub fn verify_manifest(
         validate_mod_id(&m.id)?;
         for f in &m.files {
             validate_safe_rel_path(&f.path)?;
+        }
+        if !m.sha256.is_empty() || public_key.is_some() {
+            let actual = compute_mod_sha256(&m.files);
+            if m.sha256 != actual {
+                return Err(ManifestError::ModDigestMismatch {
+                    mod_id: m.id.clone(),
+                    expected: actual,
+                    actual: m.sha256.clone(),
+                });
+            }
         }
     }
 
@@ -183,6 +223,9 @@ pub fn verify_manifest(
     }
 
     if let Some(pk_bytes) = public_key {
+        if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
+            return Err(ManifestError::UnsupportedSignedSchema(manifest.schema_version));
+        }
         let sig_hex = manifest
             .signature
             .as_deref()
@@ -200,10 +243,7 @@ pub fn verify_manifest(
         let vk = VerifyingKey::from_bytes(pk_bytes)
             .map_err(|e| ManifestError::InvalidPublicKey(e.to_string()))?;
         let sig = Signature::from_bytes(&arr);
-        let mut msg = Vec::with_capacity(MANIFEST_SIG_DOMAIN.len() + 64);
-        msg.extend_from_slice(MANIFEST_SIG_DOMAIN);
-        msg.extend_from_slice(manifest.manifest_sha256.as_bytes());
-        vk.verify(&msg, &sig)
+        vk.verify(&canonical_manifest_bytes(manifest), &sig)
             .map_err(|_| ManifestError::SignatureRejected)?;
     }
 
@@ -295,14 +335,7 @@ pub fn scan_mods_dir(
             if files.is_empty() {
                 continue;
             }
-            let total_bytes: u64 = files.iter().map(|f| f.size).sum();
-            let version = compute_mod_version(&files);
-            mods.push(ModEntry {
-                id: mod_id,
-                version,
-                total_bytes,
-                files,
-            });
+            mods.push(mod_entry(mod_id, files));
         } else if path.is_file() {
             let file_name = path
                 .file_name()
@@ -324,36 +357,30 @@ pub fn scan_mods_dir(
                 size: meta.len(),
                 sha256: sha,
             };
-            let version = compute_mod_version(std::slice::from_ref(&entry));
-            mods.push(ModEntry {
-                id: stem,
-                version,
-                total_bytes: entry.size,
-                files: vec![entry],
-            });
+            mods.push(mod_entry(stem, vec![entry]));
         }
     }
 
     mods.sort_by(|a, b| a.id.cmp(&b.id));
     let manifest_sha256 = compute_manifest_digest(game, &mods);
-    let signature = signing_key.map(|sk| sign_manifest_digest(sk, &manifest_sha256));
     let updated_unix_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
 
-    Ok((
-        ModManifest {
-            schema_version: MANIFEST_SCHEMA_VERSION,
-            game: game.to_string(),
-            generation,
-            updated_unix_ms,
-            manifest_sha256,
-            signature,
-            mods,
-        },
-        blobs,
-    ))
+    let mut manifest = ModManifest {
+        schema_version: MANIFEST_SCHEMA_VERSION,
+        game: game.to_string(),
+        generation,
+        updated_unix_ms,
+        manifest_sha256,
+        signature: None,
+        mods,
+    };
+    if let Some(sk) = signing_key {
+        sign_manifest(&mut manifest, sk);
+    }
+    Ok((manifest, blobs))
 }
 
 fn collect_mod_files(
@@ -394,7 +421,8 @@ fn collect_mod_files(
     Ok(())
 }
 
-fn compute_mod_version(files: &[ModFileEntry]) -> String {
+/// Per-mod SHA-256 over its files' `path:sha256` lines (in manifest order, which the scanner sorts).
+pub fn compute_mod_sha256(files: &[ModFileEntry]) -> String {
     let mut buf = String::new();
     for f in files {
         buf.push_str(&f.path);
@@ -402,5 +430,17 @@ fn compute_mod_version(files: &[ModFileEntry]) -> String {
         buf.push_str(&f.sha256);
         buf.push('\n');
     }
-    sha256_hex(buf.as_bytes())[..12].to_string()
+    sha256_hex(buf.as_bytes())
+}
+
+/// Builds a [`ModEntry`] with its per-mod SHA-256 and short version from sorted files.
+pub fn mod_entry(id: String, files: Vec<ModFileEntry>) -> ModEntry {
+    let sha256 = compute_mod_sha256(&files);
+    ModEntry {
+        id,
+        version: sha256[..12].to_string(),
+        sha256,
+        total_bytes: files.iter().map(|f| f.size).sum(),
+        files,
+    }
 }
