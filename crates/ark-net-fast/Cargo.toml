@@ -1,0 +1,23 @@
+# Standalone high-throughput Linux UDP networking engine (baseline, recvmmsg/sendmmsg + GSO/GRO, io_uring)
+[workspace]
+
+[package]
+name = "ark-net-fast"
+version = "0.1.0"
+edition = "2024"
+description = "High-throughput Linux UDP engine (recvfrom/sendto baseline, recvmmsg/sendmmsg + UDP_SEGMENT GSO / UDP_GRO, direct io_uring fixed-buffer ring) for ARK dedicated server, arkswarm, and WebTransport relay"
+publish = false
+
+[lib]
+name = "ark_net_fast"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ark-net-bench"
+path = "src/bin/ark-net-bench.rs"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
