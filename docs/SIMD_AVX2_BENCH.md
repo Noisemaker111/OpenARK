@@ -107,7 +107,7 @@ All C-ABI symbols are exported with `#[no_mangle] pub unsafe extern "C"` and per
   ```
   (Or call `ark_simd::bones::bones_eval_hierarchy_soa(&skeleton.parents, &local, &mut world, visible_dinos)` directly in Rust.)
 
-### C. `asa-payload` (`crates/asa-payload/src/visibility.rs`) & `arkfix` (`crates/arkfix/src/stasis.rs`, `unstasis.rs`)
+### C. `asa-payload` (`crates/asa-payload/src/visibility.rs`) & `arkfix` (`../ark-render/crates/arkfix/src/stasis.rs`, `unstasis.rs`)
 - **Server Relevancy / Unstasis Gating (`[!CanSee] -> Zero Work`):** Maintain 32-byte aligned SoA dino coordinates `(x, y, z)` and invoke `ark_simd_relevancy_sweep_any` once per tick (`0.336 ms` for `50,000 dinos × 64 players`!) to emit the exact compact `u32` list of dinos relevant to any connected player, or `ark_simd_relevancy_sweep_per_player` for per-connection `UNetDriver::ServerReplicateActors` lists:
   ```rust
   extern "C" {

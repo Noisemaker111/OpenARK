@@ -812,7 +812,7 @@ async function sendRconCommand(
     sock.on("error", (err) => finish(err));
     sock.on("connect", () => sendPkt(1, 3, password));
     sock.on("data", (chunk) => {
-      buf = Buffer.concat([buf, chunk]);
+      buf = Buffer.concat([buf, chunk as Buffer]);
       while (buf.length >= 4) {
         const len = buf.readInt32LE(0);
         if (len < 10 || len > 1024 * 1024) {
@@ -1189,7 +1189,7 @@ async function runCli(argv: string[]): Promise<void> {
 
       await waitFor({
         log: serverSpec.logPath,
-        until: /Server has completed startup and is now advertising for join/,
+        until: "Server has completed startup and is now advertising for join",
         pid: srvProc.pid,
         stall: 120,
       });

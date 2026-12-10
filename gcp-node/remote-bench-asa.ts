@@ -50,7 +50,7 @@ class RconClient {
       });
       this.sock.on("connect", () => this.sendPkt(1, 3, password));
       this.sock.on("data", (chunk) => {
-        this.buf = Buffer.concat([this.buf, chunk]);
+        this.buf = Buffer.concat([this.buf, chunk as Buffer]);
         while (this.buf.length >= 4) {
           const len = this.buf.readInt32LE(0);
           if (len < 10 || len > 1024 * 1024) {

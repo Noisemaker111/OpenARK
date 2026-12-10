@@ -771,7 +771,7 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(sqliteBlock.blockers[0]).toContain("ga.sqlite3");
 
     // Stale RCON player session blocks if un-kicked, passes once kicked
-    const ghost = { index: 0, name: "Jon", id: DEFAULT_JON_PLAYER_ID };
+    const ghost = { index: 0, name: "Jon", playerId: DEFAULT_JON_PLAYER_ID };
     const ghostBlock = evaluatePreLaunchLocks({
       strayProcesses: [],
       sqliteLocks: [],

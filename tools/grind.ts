@@ -23,7 +23,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { exec, Failure, fresh, main, need, onCleanup, step, verify, waitFor } from "../lib/run";
+import { Aborted, exec, Failure, fresh, main, need, onCleanup, step, verify, waitFor } from "../lib/run";
 import {
   countWindowsForPidOnDesktop,
   DEFAULT_HIDDEN_DESKTOP,
@@ -3226,13 +3226,13 @@ export function evaluatePreLaunchLocks(input: {
   const targetId = (input.playerId ?? DEFAULT_JON_PLAYER_ID).toLowerCase();
   const targetName = (input.playerName ?? DEFAULT_JON_PLAYER_NAME).toLowerCase();
   const matchedGhosts = (input.playersOnline ?? []).filter(
-    (p) => p.id.toLowerCase() === targetId || p.name.toLowerCase() === targetName,
+    (p) => p.playerId.toLowerCase() === targetId || p.name.toLowerCase() === targetName,
   );
-  const kickedIds = new Set((input.kickedPlayers ?? []).map((p) => p.id.toLowerCase()));
-  const unKickedGhosts = matchedGhosts.filter((p) => !kickedIds.has(p.id.toLowerCase()));
+  const kickedIds = new Set((input.kickedPlayers ?? []).map((p) => p.playerId.toLowerCase()));
+  const unKickedGhosts = matchedGhosts.filter((p) => !kickedIds.has(p.playerId.toLowerCase()));
   if (unKickedGhosts.length > 0) {
     blockers.push(
-      `stale RCON player session still logged in (would hit 'PlayerId is already logged in'): ${unKickedGhosts.map((p) => `${p.name} (${p.id})`).join(", ")}`,
+      `stale RCON player session still logged in (would hit 'PlayerId is already logged in'): ${unKickedGhosts.map((p) => `${p.name} (${p.playerId})`).join(", ")}`,
     );
   }
 
@@ -3310,11 +3310,11 @@ export async function runPreLaunchLockCheck(opts: {
         command: "ListPlayers",
         timeoutMs: 5000,
       });
-      playersOnline = parseListPlayersOutput(listRes.response);
+      playersOnline = parseListPlayersOutput(listRes.reply);
       const targetId = (opts.playerId ?? DEFAULT_JON_PLAYER_ID).toLowerCase();
       const targetName = (opts.playerName ?? DEFAULT_JON_PLAYER_NAME).toLowerCase();
       const ghosts = playersOnline.filter(
-        (p) => p.id.toLowerCase() === targetId || p.name.toLowerCase() === targetName,
+        (p) => p.playerId.toLowerCase() === targetId || p.name.toLowerCase() === targetName,
       );
       if (opts.kickStalePlayers !== false) {
         for (const ghost of ghosts) {
@@ -3323,7 +3323,7 @@ export async function runPreLaunchLockCheck(opts: {
               host,
               port: rconPort,
               password: rconPassword,
-              command: `KickPlayer ${ghost.id}`,
+              command: `KickPlayer ${ghost.playerId}`,
               timeoutMs: 5000,
             });
             kickedPlayers.push(ghost);
@@ -4618,6 +4618,8 @@ class CharacterCreationClicker {
   private clickedCreate = false;
   private clickedSpawn = false;
   private lastRetryAt = 0;
+  /** Window count when a retry clicked CREATE; SPAWN follows once a later window proves the UI rendered since. */
+  private retryCreateWins: number | null = null;
 
   constructor(
     private readonly tag = "grind",
@@ -4637,13 +4639,67 @@ class CharacterCreationClicker {
       this.lastRetryAt = elapsedSec;
       const ok = await sendClientWindowClick(0.87, 0.9, this.visibility);
       process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] clicked SPAWN (ok=${ok})\n`);
-    } else if (this.clickedSpawn && elapsedSec >= this.lastRetryAt + 18) {
+    } else if (this.retryCreateWins !== null && windows.length > this.retryCreateWins) {
+      this.retryCreateWins = null;
+      const ok = await sendClientWindowClick(0.87, 0.9, this.visibility);
+      process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] retried SPAWN (ok=${ok})\n`);
+    } else if (this.clickedSpawn && this.retryCreateWins === null && elapsedSec >= this.lastRetryAt + 18) {
       this.lastRetryAt = elapsedSec;
-      const ok1 = await sendClientWindowClick(0.87, 0.89, this.visibility);
-      await Bun.sleep(600);
-      const ok2 = await sendClientWindowClick(0.87, 0.9, this.visibility);
-      process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] retried CREATE+SPAWN (ok=${ok1}/${ok2})\n`);
+      this.retryCreateWins = windows.length;
+      const ok = await sendClientWindowClick(0.87, 0.89, this.visibility);
+      process.stderr.write(`[${this.tag} @ ${elapsedSec.toFixed(1)}s] retried CREATE (ok=${ok}); SPAWN on the next telemetry window\n`);
     }
+  }
+}
+
+type TelemetryWake = "line" | "exited" | "deadline";
+
+/**
+ * Blocks until `file` (a payload JSONL) gains a line, process `pid` ends, or `deadlineAt` (a `performance.now()` ms value)
+ * passes. Rides watch-run's OS file watcher plus its liveness pump (the payload holds its log open, so NTFS reports
+ * appends lazily and watch-run re-reads on its own tick) and its crash-dialog detection. Callers re-check their condition
+ * on the whole file after every wake, so a line written just before the watch armed costs one telemetry tick, never a
+ * wrong answer.
+ */
+async function nextTelemetryLine(file: string, proc: HiddenProcess, deadlineAt: number): Promise<TelemetryWake> {
+  const left = Math.ceil(deadlineAt - performance.now());
+  if (left <= 0) return "deadline";
+  try {
+    const r = await waitFor({
+      log: file,
+      until: "\\S",
+      fromEnd: true,
+      pid: proc.pid,
+      stall: 0,
+      ok: [0, 126],
+      signal: AbortSignal.timeout(left),
+    });
+    if (r.code !== 126) return "line";
+    // The process is gone: let the launcher's own exit promise settle so callers' `exited`/exit-code reads are current.
+    await proc.exited;
+    return "exited";
+  } catch (e) {
+    if (e instanceof Aborted) return "deadline";
+    throw e;
+  }
+}
+
+/**
+ * Teardown for every live client run: kill the launched tree, wait on the kernel exit event of every ArkAscended.exe
+ * (watch-run --proc; the loader DLL image stays mapped until then), then remove the loader artifacts once.
+ */
+async function stopClientAndCleanLoader(proc: HiddenProcess, win64Dir: string): Promise<void> {
+  await proc.kill().catch(() => {}); // returns once the launched process has exited
+  killClientProcesses(proc.pid);
+  try {
+    await waitFor({ proc: "ArkAscended.exe", stall: 30 });
+  } catch (e) {
+    process.stderr.write(`[grind] WARN ArkAscended.exe still running after taskkill: ${e instanceof Error ? e.message : e}\n`);
+  }
+  proc.dispose();
+  cleanClientLoaderArtifacts(win64Dir);
+  if (existsSync(path.join(win64Dir, "VERSION.dll"))) {
+    process.stderr.write(`[grind] WARN ${path.join(win64Dir, "VERSION.dll")} is still held; the next install step replaces it\n`);
   }
 }
 
@@ -4947,8 +5003,9 @@ async function executeClientGrind(opts: {
         const shotPath = path.join(outDir, `client-${plan.tier}-${opts.tag ?? "grind"}.png`);
 
         try {
-          while (!exited && (performance.now() - t0) / 1000 < maxWallSec) {
-            await Bun.sleep(2500);
+          const deadlineAt = t0 + maxWallSec * 1000;
+          while (!exited) {
+            if ((await nextTelemetryLine(plan.profOutPath, proc, deadlineAt)) !== "line") break;
             verifyHiddenClientIsolation(visibility, findClientPid());
             const elapsedSec = (performance.now() - t0) / 1000;
             const telemetryPath = existsSync(plan.profOutPath) ? plan.profOutPath : null;
@@ -5000,16 +5057,7 @@ async function executeClientGrind(opts: {
             await captureClientScreenshot(shotPath, visibility);
           }
         } finally {
-          await proc.kill().catch(() => {});
-          killClientProcesses(proc.pid);
-          await Promise.race([proc.exited, Bun.sleep(5000)]);
-          proc.dispose();
-          // Retry DLL removal briefly while OS releases image handles.
-          for (let i = 0; i < 10; i++) {
-            cleanClientLoaderArtifacts(plan.win64Dir);
-            if (!existsSync(path.join(plan.win64Dir, "VERSION.dll"))) break;
-            await Bun.sleep(250);
-          }
+          await stopClientAndCleanLoader(proc, plan.win64Dir);
           if (isMultiplayerMode(plan.mode)) {
             restoreMpLocalIniFile(plan.engineIni);
           }
@@ -5028,11 +5076,12 @@ async function executeClientGrind(opts: {
           const t = line.trim();
           if (!t) continue;
           try {
-            const obj = JSON.parse(t) as WindowEventWithPasses & { event?: string };
-            if (obj.event === "prof_init") {
+            const obj = JSON.parse(t) as WindowEventWithPasses;
+            const ev: string | undefined = (obj as { event?: string }).event;
+            if (ev === "prof_init") {
               filteredLines.push(t);
             } else if (
-              obj.event === "window" &&
+              ev === "window" &&
               isInWorldWindow(obj) &&
               (recordedSteadyFloorSec <= 0 || obj.t_sec >= recordedSteadyFloorSec)
             ) {
@@ -5240,8 +5289,9 @@ async function executeBiomesGrind(opts: {
       let steadyFloorSec = 45;
 
       try {
-        while (!exited && (performance.now() - t0) / 1000 < maxWallSec) {
-          await Bun.sleep(2500);
+        const deadlineAt = t0 + maxWallSec * 1000;
+        while (!exited) {
+          if ((await nextTelemetryLine(s.profOutPath, proc, deadlineAt)) !== "line") break;
           verifyHiddenClientIsolation(visibility, findClientPid());
           if (!existsSync(s.profOutPath)) continue;
           const text = readFileSync(s.profOutPath, "utf8");
@@ -5267,15 +5317,7 @@ async function executeBiomesGrind(opts: {
           crashed = true;
         }
       } finally {
-        await proc.kill().catch(() => {});
-        killClientProcesses(proc.pid);
-        await Promise.race([proc.exited, Bun.sleep(5000)]);
-        proc.dispose();
-        for (let i = 0; i < 10; i++) {
-          cleanClientLoaderArtifacts(plan.win64Dir);
-          if (!existsSync(path.join(plan.win64Dir, "VERSION.dll"))) break;
-          await Bun.sleep(250);
-        }
+        await stopClientAndCleanLoader(proc, plan.win64Dir);
       }
     });
 
@@ -5322,36 +5364,40 @@ export function isGpuSteady(windows: Array<{ gpu_ms: number }>, n = 3, tolPct = 
 
 /** Wait (on telemetry windows, not a wall clock) until GPU time is steady after a reload/spawn. */
 async function waitUntilGpuSteady(opts: {
+  profOutPath: string;
+  proc: HiddenProcess;
   readProf: () => string;
   exited: () => boolean;
   timeoutSec: number;
 }): Promise<{ waitedSec: number; steady: boolean; windows: number }> {
   const start = parseTelemetryJsonl(opts.readProf()).windows.length;
   const t0 = performance.now();
+  const deadlineAt = t0 + opts.timeoutSec * 1000;
   while (!opts.exited()) {
     const all = parseTelemetryJsonl(opts.readProf()).windows as WindowEventWithPasses[];
     const fresh = all.slice(start).filter(isInWorldWindow);
     const waitedSec = round((performance.now() - t0) / 1000, 1);
     if (isGpuSteady(fresh)) return { waitedSec, steady: true, windows: fresh.length };
-    if (waitedSec > opts.timeoutSec) {
+    if (performance.now() >= deadlineAt) {
       process.stderr.write(`[grind:ab] GPU never steadied within ${opts.timeoutSec} s; sampling anyway (flagged)\n`);
       return { waitedSec, steady: false, windows: fresh.length };
     }
-    await Bun.sleep(1500);
+    await nextTelemetryLine(opts.profOutPath, opts.proc, deadlineAt);
   }
   throw new Failure("ArkAscended.exe exited while waiting for steady GPU time", 3);
 }
 
 async function waitForSteadyAbWindowSlice(opts: {
   profOutPath: string;
+  proc: HiddenProcess;
   prevWinCount: number;
   targetWins: number;
   timeoutSec: number;
   exited: () => boolean;
 }): Promise<{ windows: WindowEventWithPasses[]; rawLines: string[] }> {
-  const t0 = performance.now();
-  while (!opts.exited() && (performance.now() - t0) / 1000 < opts.timeoutSec) {
-    await Bun.sleep(1500);
+  const deadlineAt = performance.now() + opts.timeoutSec * 1000;
+  while (!opts.exited()) {
+    if ((await nextTelemetryLine(opts.profOutPath, opts.proc, deadlineAt)) !== "line") break;
     if (!existsSync(opts.profOutPath)) continue;
     const rawText = readFileSync(opts.profOutPath, "utf8");
     const lines = rawText.split(/\r?\n/).filter((l) => l.trim().length > 0);
@@ -5591,21 +5637,31 @@ async function executeAbGrind(opts: {
   const countAttaches = () => (readProf().match(/"event":"prof_init"/g) ?? []).length;
   const countWindows = () => parseTelemetryJsonl(readProf()).windows.length;
 
-  // Hot-reload to `env`, then wait for the payload's own `prof_init` line (the re-attach event), then let
-  // temporal effects (DLSS history, Lumen accumulation) converge before capturing anything.
-  const SETTLE_AFTER_ATTACH_MS = 2500;
+  // Hot-reload to `env`, wait for the payload's own `prof_init` line (the re-attach event), then for its first full
+  // telemetry window (frames rendered under the new env) so temporal effects (DLSS history, Lumen accumulation)
+  // converge before anything is captured. Returns trigger -> re-attach seconds.
   const hotReloadTo = async (label: string, env: Record<string, string>) => {
     const before = countAttaches();
     triggerClientHotReload(plan.win64Dir, env);
     const t0 = performance.now();
+    const attachDeadline = t0 + 30_000;
     while (!exited && countAttaches() <= before) {
-      if (performance.now() - t0 > 30_000) throw new Failure(`hot-reload to ${label}: no prof_init within 30 s`, 3);
-      await Bun.sleep(200);
+      if ((await nextTelemetryLine(plan.profOutPath, proc, attachDeadline)) === "deadline") {
+        throw new Failure(`hot-reload to ${label}: no prof_init within 30 s`, 3);
+      }
     }
     if (exited) throw new Failure(`ArkAscended.exe exited during hot-reload to ${label}`, 3);
+    const attachSec = round((performance.now() - t0) / 1000, 2);
     checkHiddenDesktop();
-    await Bun.sleep(SETTLE_AFTER_ATTACH_MS);
-    return round((performance.now() - t0) / 1000, 2);
+    const winsAtAttach = countWindows();
+    const settleDeadline = performance.now() + 30_000;
+    while (!exited && countWindows() <= winsAtAttach) {
+      if ((await nextTelemetryLine(plan.profOutPath, proc, settleDeadline)) === "deadline") {
+        throw new Failure(`hot-reload to ${label}: no telemetry window within 30 s of prof_init`, 3);
+      }
+    }
+    if (exited) throw new Failure(`ArkAscended.exe exited while settling after hot-reload to ${label}`, 3);
+    return attachSec;
   };
   const shotPair = async (name: string) =>
     captureClientScreenshotPair(shot(`${name}T0`), shot(`${name}T10`), 250, visibility);
@@ -5623,15 +5679,16 @@ async function executeAbGrind(opts: {
     await step("enter 3D world (click through character creation)", async () => {
       const clicker = new CharacterCreationClicker("grind:ab", visibility);
       const t0 = performance.now();
+      const deadlineAt = t0 + 240_000;
       while (!exited) {
         const elapsed = (performance.now() - t0) / 1000;
-        if (elapsed > 240) throw new Failure("never reached the 3D world within 240 s", 3);
+        if (performance.now() >= deadlineAt) throw new Failure("never reached the 3D world within 240 s", 3);
         checkHiddenDesktop();
         const { windows } = parseTelemetryJsonl(readProf()) as { windows: WindowEventWithPasses[] };
         const inWorld = windows.filter(isInWorldWindow);
         if (inWorld.length >= 2) return { enteredAtSec: round(elapsed, 1), inWorldWindows: inWorld.length };
         await clicker.tick(windows, elapsed);
-        await Bun.sleep(1500);
+        await nextTelemetryLine(plan.profOutPath, proc, deadlineAt);
       }
       throw new Failure("ArkAscended.exe exited before entering the world", 3);
     });
@@ -5651,12 +5708,13 @@ async function executeAbGrind(opts: {
       if (id !== "A1") reloadSec[id] = await hotReloadTo(id, env);
       checkHiddenDesktop();
       const settled = await step(`segment ${id}: wait for steady GPU time`, () =>
-        waitUntilGpuSteady({ readProf, exited: () => exited, timeoutSec: 180 }),
+        waitUntilGpuSteady({ profOutPath: plan.profOutPath, proc, readProf, exited: () => exited, timeoutSec: 180 }),
       );
       settleSec[id] = settled.waitedSec;
       const slice = await step(`segment ${id}: sample ${targetWins} windows`, () =>
         waitForSteadyAbWindowSlice({
           profOutPath: plan.profOutPath,
+          proc,
           prevWinCount: countWindows(),
           targetWins,
           timeoutSec: Math.max(60, plan.sampleSec * 4),
@@ -5703,11 +5761,12 @@ async function executeAbGrind(opts: {
           const done = text.includes('"label":"BASE"') && count >= expectedSteps;
           if (done) return analyzeGpuProbe(text);
           // Liveness, not a wall clock: each step writes a line every ~3.6 s; 20 s of silence = stalled.
-          if (performance.now() - lastChange > 20_000) {
+          if (performance.now() - lastChange >= 20_000) {
             throw new Failure(`probe stalled at ${count}/${expectedSteps} steps`, 3);
           }
-          if (performance.now() - t0 > 600_000) throw new Failure("probe sweep exceeded 10 min", 3);
-          await Bun.sleep(1000);
+          if (performance.now() - t0 >= 600_000) throw new Failure("probe sweep exceeded 10 min", 3);
+          // Each probe line is its own open-append-close, so the OS watcher wakes on every step.
+          await nextTelemetryLine(plan.probeOutPath, proc, Math.min(lastChange + 20_000, t0 + 600_000));
         }
         throw new Failure("ArkAscended.exe exited during the probe sweep", 3);
       });
@@ -5794,15 +5853,7 @@ async function executeAbGrind(opts: {
       process.stderr.write(`[grind:ab] ledger +${res.added} (${res.total} total)\n`);
     }
   } finally {
-    await proc.kill().catch(() => {});
-    killClientProcesses(proc.pid);
-    await Promise.race([proc.exited, Bun.sleep(5000)]);
-    proc.dispose();
-    for (let i = 0; i < 10; i++) {
-      cleanClientLoaderArtifacts(plan.win64Dir);
-      if (!existsSync(path.join(plan.win64Dir, "VERSION.dll"))) break;
-      await Bun.sleep(250);
-    }
+    await stopClientAndCleanLoader(proc, plan.win64Dir);
   }
 
   const allStrays = listStrayAsaProcesses();

@@ -1,5 +1,5 @@
 // issues.test.ts — Offline + zero-image headless DOM proofs for tools/issues.ts, lib/run.ts auto-logging, and tools/pulse.ts Issues line.
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -298,6 +298,14 @@ describe("scan-logs crash & error scanner", () => {
 });
 
 describe("check-html zero-image DOM/layout UI verifier", () => {
+  // This suite asserts issues get logged, so an ambient ASA_NO_ISSUE_LOG=1 (set by callers to keep runs quiet) must not leak in.
+  const prevOptOut = process.env.ASA_NO_ISSUE_LOG;
+  beforeAll(() => {
+    delete process.env.ASA_NO_ISSUE_LOG;
+  });
+  afterAll(() => {
+    if (prevOptOut !== undefined) process.env.ASA_NO_ISSUE_LOG = prevOptOut;
+  });
   test("passes clean Voltage HTML and catches blank UI, 390px overflow, ellipsis truncation, and console.error with ZERO PNGs", async () => {
     const htmlDir = path.join(tmpRoot, "html-proof");
     mkdirSync(htmlDir, { recursive: true });

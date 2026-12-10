@@ -188,7 +188,7 @@ class RconClient {
       });
       this.sock.on("connect", () => this.sendPkt(1, 3, password));
       this.sock.on("data", (chunk) => {
-        this.buf = Buffer.concat([this.buf, chunk]);
+        this.buf = Buffer.concat([this.buf, chunk as Buffer]);
         while (this.buf.length >= 4) {
           const len = this.buf.readInt32LE(0);
           if (len < 10 || len > 1024 * 1024) { this.sock.destroy(); return; }
@@ -1063,7 +1063,7 @@ async function runVirtualUcasProof(sampleSec: number, originPort = 8089, proxyPo
       if (firstWinAt === null && wins.some((w) => w.mean_fps >= 10)) {
         firstWinAt = elapsedNum;
       }
-      if (extraEnv.ASA_BOOT_ONLY === "1" && wins.length >= 1) {
+      if (process.argv.includes("--boot-only") && wins.length >= 1) {
         break;
       }
       if (!clickedCreate && firstWinAt !== null && elapsedNum >= firstWinAt + 2) {

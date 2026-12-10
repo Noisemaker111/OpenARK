@@ -104,7 +104,7 @@ class RconClient {
       });
 
       this.sock.on("data", (chunk) => {
-        this.buf = Buffer.concat([this.buf, chunk]);
+        this.buf = Buffer.concat([this.buf, chunk as Buffer]);
         while (this.buf.length >= 4) {
           const len = this.buf.readInt32LE(0);
           if (len < 10 || len > 1024 * 1024) {
@@ -513,24 +513,33 @@ main("bench", async (args) => {
 
     // While asatool samples CPU/RAM/threads, send spaced RCON probes that execute on the GameThread
     // and log a frame-stamped line (`ServerChat` writes a timestamped + frame-numbered entry to ShooterGame.log!).
-    const probeTask = (async () => {
-      if (!rconConnected) return;
-      const tEnd = performance.now() + (opts.sampleSec - 1) * 1000;
+    // A 1 Hz sampling clock (not a wait): probes run until the profiler itself finishes, or the first RCON failure.
+    const probeTask = new Promise<void>((resolve) => {
+      if (!rconConnected) return resolve();
       let n = 0;
-      while (performance.now() < tEnd) {
+      let inflight: Promise<void> | null = null;
+      let stopped = false;
+      const probe = () => {
+        if (inflight || stopped) return;
         n++;
-        try {
-          // ServerChat logs to ServerGameLog with UE frame counter without touching world state
-          const r = await rcon.cmd(`ServerChat bench_probe_${n}`, 10_000);
-          rconRtts.push(r.ms);
-        } catch {
-          break;
-        }
-        // Wait until next 1s boundary via AbortSignal-friendly timer tied to profiler duration
-        const nextWait = Math.min(1000, Math.max(0, tEnd - performance.now()));
-        if (nextWait > 50) await Bun.sleep(nextWait);
-      }
-    })();
+        // ServerChat logs to ServerGameLog with UE frame counter without touching world state
+        inflight = rcon
+          .cmd(`ServerChat bench_probe_${n}`, 10_000)
+          .then((r) => void rconRtts.push(r.ms), () => stop())
+          .finally(() => {
+            inflight = null;
+          });
+      };
+      const timer = setInterval(probe, 1000);
+      // Resolve only once no probe is in flight, so the next RCON command (SaveWorld) never overlaps one.
+      const stop = () => {
+        stopped = true;
+        clearInterval(timer);
+        (inflight ?? Promise.resolve()).then(() => resolve());
+      };
+      profPromise.then(stop, stop);
+      probe();
+    });
 
     await Promise.all([profPromise, probeTask]);
     if (opts.profileStacks) {

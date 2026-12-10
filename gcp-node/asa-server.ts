@@ -1144,7 +1144,7 @@ export async function sendRconCommand(
     sock.on("error", (err) => finish(err));
     sock.on("connect", () => sendPkt(1, 3, password));
     sock.on("data", (chunk) => {
-      buf = Buffer.concat([buf, chunk]);
+      buf = Buffer.concat([buf, chunk as Buffer]);
       while (buf.length >= 4) {
         const len = buf.readInt32LE(0);
         if (len < 10 || len > 1024 * 1024) {
@@ -1938,7 +1938,7 @@ async function cmdUp(opts: AsaServerOpts) {
       },
     );
     vmCreateSec = Number(((performance.now() - tCreate) / 1000).toFixed(2));
-    if (!vm?.ip) vm = await describeVm(project, opts.zone, vmName);
+    if (!(vm as typeof initialVm)?.ip) vm = await describeVm(project, opts.zone, vmName);
     recordPromise = recordLifecycle("up", opts);
   } else {
     await step(`ensure-${fwName}-firewall`, () => ensureFirewall(project, cidrs, fwName));

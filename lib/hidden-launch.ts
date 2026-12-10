@@ -256,7 +256,7 @@ interface Win32Bindings {
         lpSecurityAttributes: number,
         dwCreationDisposition: number,
         dwFlagsAndAttributes: number,
-        hTemplateFile: number,
+        hTemplateFile: bigint,
       ) => bigint;
     };
   };
