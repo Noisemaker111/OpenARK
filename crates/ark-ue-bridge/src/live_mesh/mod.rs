@@ -5,6 +5,7 @@
 pub mod ism;
 pub mod landscape;
 pub mod material_vt;
+pub mod nanite;
 pub mod skeletal;
 pub mod static_mesh;
 #[cfg(test)]
