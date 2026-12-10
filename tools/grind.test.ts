@@ -26,6 +26,7 @@ import {
   evaluateBiomeInvariants,
   evaluateCellGaps,
   evaluatePreLaunchLocks,
+  evaluateAbSafetyGates,
   expandTiers,
   formatMatrixReport,
   formatOptOverrideEnv,
@@ -984,6 +985,40 @@ describe("hidden-desktop default wiring in grind.ts", () => {
 
     const srv = resolveHiddenExecCommand(["C:\\asa\\ArkAscendedServer.exe", "TheIsland_WP"], "win32");
     expect(srv.consoleApp).toBe(true);
+  });
+
+  test("evaluateAbSafetyGates fails visible launches, default-desktop windows and the Wave 9 93.7% VRAM cliff", () => {
+    const ok = evaluateAbSafetyGates({
+      hidden: true,
+      isolationChecks: 12,
+      defaultDesktopWindows: 0,
+      patchedWindows: [
+        { vram_local_mb: 5700, vram_budget_mb: 6913 },
+        { vram_local_mb: 5950, vram_budget_mb: 6913 },
+      ],
+    });
+    expect(ok.ok).toBe(true);
+    expect(ok.maxPatchedVramPct).toBe(86.1);
+
+    // Wave 9 Run 3 B2: 6,478 / 6,913 MB = 93.7% -> WDDM paging cliff.
+    const cliff = evaluateAbSafetyGates({
+      hidden: true,
+      isolationChecks: 12,
+      defaultDesktopWindows: 0,
+      patchedWindows: [{ vram_local_mb: 6478, vram_budget_mb: 6913 }],
+    });
+    expect(cliff.ok).toBe(false);
+    expect(cliff.failures.join(" ")).toContain("93.7%");
+
+    const popup = evaluateAbSafetyGates({
+      hidden: true,
+      isolationChecks: 3,
+      defaultDesktopWindows: 1,
+      patchedWindows: [{ vram_local_mb: 5000, vram_budget_mb: 6913 }],
+    });
+    expect(popup.ok).toBe(false);
+    expect(evaluateAbSafetyGates({ hidden: false, isolationChecks: 0, defaultDesktopWindows: 0, patchedWindows: [{ vram_local_mb: 5000, vram_budget_mb: 6913 }] }).ok).toBe(false);
+    expect(evaluateAbSafetyGates({ hidden: true, isolationChecks: 2, defaultDesktopWindows: 0, patchedWindows: [] }).ok).toBe(false);
   });
 
   test("isInWorldWindow rejects loading transitions and Character Creation portrait while accepting open world & caves", () => {

@@ -5367,6 +5367,45 @@ async function waitForSteadyAbWindowSlice(opts: {
   return { windows: windows.slice(opts.prevWinCount).filter(isInWorldWindow), rawLines: lines };
 }
 
+/** Max local VRAM / DXGI budget allowed in Patched windows: WDDM starts paging near ~90-93% (Wave 9 cliff: 93.7%). */
+export const AB_MAX_PATCHED_VRAM_PCT = 88;
+
+export interface AbSafetyGateResult {
+  ok: boolean;
+  maxPatchedVramPct: number | null;
+  failures: string[];
+}
+
+/**
+ * Pure post-run gates for a live `--ab` session: a hidden launch must have been checked at least once
+ * and shown 0 windows on Jon's `WinSta0\Default`, and every Patched window must keep local VRAM
+ * <= `AB_MAX_PATCHED_VRAM_PCT` of the DXGI budget.
+ */
+export function evaluateAbSafetyGates(input: {
+  hidden: boolean;
+  isolationChecks: number;
+  defaultDesktopWindows: number;
+  patchedWindows: ReadonlyArray<{ vram_local_mb: number; vram_budget_mb?: number }>;
+  maxVramPct?: number;
+}): AbSafetyGateResult {
+  const maxPct = input.maxVramPct ?? AB_MAX_PATCHED_VRAM_PCT;
+  const failures: string[] = [];
+  if (!input.hidden) failures.push("launch was not hidden (ArkHiddenBench required)");
+  else if (input.isolationChecks === 0) failures.push("hidden desktop isolation was never checked");
+  if (input.defaultDesktopWindows !== 0) {
+    failures.push(`${input.defaultDesktopWindows} ArkAscended window(s) appeared on the default desktop`);
+  }
+  const pcts = input.patchedWindows
+    .filter((w) => (w.vram_budget_mb ?? 0) > 0 && Number.isFinite(w.vram_local_mb))
+    .map((w) => (w.vram_local_mb / (w.vram_budget_mb as number)) * 100);
+  const maxPatchedVramPct = pcts.length > 0 ? round(Math.max(...pcts), 1) : null;
+  if (maxPatchedVramPct === null) failures.push("no Patched window reported a DXGI VRAM budget");
+  else if (maxPatchedVramPct > maxPct) {
+    failures.push(`Patched local VRAM peaked at ${maxPatchedVramPct}% of DXGI budget (> ${maxPct}%)`);
+  }
+  return { ok: failures.length === 0, maxPatchedVramPct, failures };
+}
+
 async function executeAbGrind(opts: {
   map: string;
   host?: string | null;
@@ -5577,6 +5616,7 @@ async function executeAbGrind(opts: {
   const reloadSec: Record<string, number> = {};
   let worldEntryOffset = 0;
   let segmentSummary: Record<string, { settleSec: number; fps: number; gpuMs: number; vramMb: number }> = {};
+  let patchedWindowsForGates: WindowEventWithPasses[] = [];
   try {
     const targetWins = Math.max(2, Math.round(plan.sampleSec / 5));
 
@@ -5633,6 +5673,7 @@ async function executeAbGrind(opts: {
     for (const id of ["A1", "B1", "A2", "B2"] as const) await runSegment(id);
     const stockSlice = { windows: [...segmentWindows.A1, ...segmentWindows.A2] };
     const patchedSlice = { windows: [...segmentWindows.B1, ...segmentWindows.B2] };
+    patchedWindowsForGates = patchedSlice.windows;
     segmentSummary = Object.fromEntries(
       Object.entries(segmentWindows).map(([id, ws]) => [
         id,
@@ -5767,10 +5808,17 @@ async function executeAbGrind(opts: {
   const allStrays = listStrayAsaProcesses();
   const strays = allStrays.filter((p) => !/ArkAscendedServer/i.test(p));
   const loaderLeft = existsSync(path.join(plan.win64Dir, "VERSION.dll"));
+  const safety = evaluateAbSafetyGates({
+    hidden: visibility.hidden,
+    isolationChecks: hiddenIsolationChecks,
+    defaultDesktopWindows: maxDefaultDesktopWindows,
+    patchedWindows: patchedWindowsForGates,
+  });
   console.log(
     JSON.stringify(
       {
         event: "grind_ab_result",
+        safety,
         map: plan.map,
         hiddenLaunch: {
           hidden: visibility.hidden,
@@ -5805,6 +5853,9 @@ async function executeAbGrind(opts: {
   );
   await verify("0 stray ArkAscended processes and VERSION.dll removed", () =>
     (strays.length === 0 && !loaderLeft) || `strays=[${strays.join(", ")}] versionDllLeft=${loaderLeft}`,
+  );
+  await verify(`hidden on ArkHiddenBench (0 default-desktop windows) and Patched VRAM <= ${AB_MAX_PATCHED_VRAM_PCT}%`, () =>
+    safety.ok || safety.failures.join(" | "),
   );
   await verify("Layer-3 A/B parity gate passed", () =>
     Boolean(abResult?.ok) || (abResult?.parity.failures.join(" | ") ?? "A/B result missing"),
