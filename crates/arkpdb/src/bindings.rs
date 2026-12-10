@@ -85,6 +85,11 @@ fn ident(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' }).collect()
 }
 
+/// Sanitizes a C++ class or scoped type name (`A::B`) into a clean Rust identifier (`A_B`).
+fn rust_ident(name: &str) -> String {
+    ident(&name.replace("::", "_"))
+}
+
 /// Virtual methods resolved from `ShooterGame.pdb` into `slot::Class_Method`.
 /// Field offsets for server builds are still read at runtime from `ShooterGameServer.pdb`,
 /// because the client DLL isn't compiled against the server PDB.
@@ -446,6 +451,488 @@ pub const GAME_FIELDS: &[(&str, &str)] = &[
     ("UNetConnection", "QueuedBytes"),
 ];
 
+/// Virtual methods resolved from `ShooterGame.pdb` for the ASE Rust Vulkan renderer bridge.
+pub const RENDERER_VIRTUALS: &[(&str, &str)] = &[
+    ("IRendererModule", "BeginRenderingViewFamily"),
+    ("FSceneRenderer", "Render"),
+    ("USceneComponent", "IsVisible"),
+    ("UPrimitiveComponent", "CreateSceneProxy"),
+    ("ULightComponent", "GetLightType"),
+    ("UMaterialInterface", "GetBlendMode_Internal"),
+    ("UMaterialInterface", "IsTwoSided_Internal"),
+    ("UMaterialInterface", "GetOpacityMaskClipValue_Internal"),
+];
+
+/// ASE UE 4.5 renderer, world, mesh, landscape, material, texture, Slate, and D3D11 class sizes
+/// generated from `ShooterGame.pdb` into `renderer_bridge::size::<Class>`.
+pub const RENDERER_SIZES: &[&str] = &[
+    "UObjectBase",
+    "UStruct",
+    "UWorldProxy",
+    "UWorld",
+    "ULevelBase",
+    "ULevel",
+    "AActor",
+    "UActorComponent",
+    "USceneComponent",
+    "UPrimitiveComponent",
+    "UMeshComponent",
+    "UStaticMeshComponent",
+    "UInstancedStaticMeshComponent",
+    "FInstancedStaticMeshInstanceData",
+    "USkinnedMeshComponent",
+    "USkeletalMeshComponent",
+    "ULandscapeComponent",
+    "ULightComponentBase",
+    "ULightComponent",
+    "UPointLightComponent",
+    "USpotLightComponent",
+    "UDirectionalLightComponent",
+    "UStaticMesh",
+    "FStaticMeshRenderData",
+    "FStaticMeshLODResources",
+    "FStaticMeshSection",
+    "FPositionVertexBuffer",
+    "FPositionVertex",
+    "FStaticMeshVertexBuffer",
+    "FRawStaticIndexBuffer",
+    "FResourceArrayInterface",
+    "UMaterialInterface",
+    "UMaterial",
+    "UMaterialInstance",
+    "FMaterialInstanceBasePropertyOverrides",
+    "UTexture",
+    "UTexture2D",
+    "FTexturePlatformData",
+    "FTexture2DMipMap",
+    "FUntypedBulkData",
+    "FSceneViewFamily",
+    "FSceneView",
+    "FViewMatrices",
+    "FTransform",
+    "FBoxSphereBounds",
+    "FScene",
+    "FSceneRenderer",
+    "FDeferredShadingSceneRenderer",
+    "FSlateRHIRenderer",
+    "FSlateRHIRenderer::FViewportInfo",
+    "FSlateDrawBuffer",
+    "FD3D11Viewport",
+    "FD3D11TextureBase",
+    "FD3D11DynamicRHI",
+    "FColor",
+    "FLinearColor",
+    "FVector4",
+    "FMatrix",
+];
+
+/// ASE UE 4.5 renderer & scene-extraction fields resolved from `ShooterGame.pdb` at build time
+/// into `renderer_bridge::field::<Class>_<Field>` (plus `_MASK` for bitfields). Zero hand-coded offsets.
+pub const RENDERER_FIELDS: &[(&str, &str)] = &[
+    // --- UObject / UStruct RTTI ---
+    ("UObjectBase", "ObjectFlags"),
+    ("UObjectBase", "InternalIndex"),
+    ("UObjectBase", "Class"),
+    ("UObjectBase", "Name"),
+    ("UObjectBase", "Outer"),
+    ("UStruct", "SuperStruct"),
+    ("UStruct", "PropertiesSize"),
+    // --- UWorld / ULevel / AActor ---
+    ("UWorldProxy", "World"),
+    ("UWorld", "PersistentLevel"),
+    ("UWorld", "NetDriver"),
+    ("UWorld", "Levels"),
+    ("UWorld", "OwningGameInstance"),
+    ("UWorld", "FrameCounter"),
+    ("UWorld", "Scene"),
+    ("UWorld", "PhysicsScene"),
+    ("UWorld", "ComponentsThatNeedEndOfFrameUpdate"),
+    ("UWorld", "ComponentsThatNeedEndOfFrameUpdate_OnGameThread"),
+    ("UWorld", "TimeSeconds"),
+    ("UWorld", "RealTimeSeconds"),
+    ("UWorld", "DeltaTimeSeconds"),
+    ("ULevelBase", "Actors"),
+    ("ULevel", "Actors"),
+    ("ULevel", "OwningWorld"),
+    ("ULevel", "bAreComponentsCurrentlyRegistered"),
+    ("ULevel", "bIsVisible"),
+    ("AActor", "bHidden"),
+    ("AActor", "Owner"),
+    ("AActor", "RootComponent"),
+    ("AActor", "OwnedComponents"),
+    // --- Component hierarchy ---
+    ("UActorComponent", "bRegistered"),
+    ("UActorComponent", "bRenderStateDirty"),
+    ("UActorComponent", "bRenderTransformDirty"),
+    ("UActorComponent", "bRenderDynamicDataDirty"),
+    ("USceneComponent", "ComponentToWorld"),
+    ("USceneComponent", "bVisible"),
+    ("USceneComponent", "bHiddenInGame"),
+    ("USceneComponent", "Mobility"),
+    ("USceneComponent", "Bounds"),
+    ("USceneComponent", "AttachParent"),
+    ("USceneComponent", "AttachChildren"),
+    ("USceneComponent", "RelativeLocation"),
+    ("USceneComponent", "RelativeRotation"),
+    ("USceneComponent", "RelativeScale3D"),
+    ("UPrimitiveComponent", "MinDrawDistance"),
+    ("UPrimitiveComponent", "LDMaxDrawDistance"),
+    ("UPrimitiveComponent", "CachedMaxDrawDistance"),
+    ("UPrimitiveComponent", "bRenderInMainPass"),
+    ("UPrimitiveComponent", "bOwnerNoSee"),
+    ("UPrimitiveComponent", "bOnlyOwnerSee"),
+    ("UPrimitiveComponent", "CastShadow"),
+    ("UPrimitiveComponent", "VisibilityId"),
+    ("UPrimitiveComponent", "ComponentId"),
+    ("UPrimitiveComponent", "BoundsScale"),
+    ("UPrimitiveComponent", "SceneProxy"),
+    ("UMeshComponent", "Materials"),
+    // --- Static & Instanced Static Mesh ---
+    ("UStaticMeshComponent", "ForcedLodModel"),
+    ("UStaticMeshComponent", "PreviousLODLevel"),
+    ("UStaticMeshComponent", "StaticMesh"),
+    ("UStaticMeshComponent", "LODData"),
+    ("UInstancedStaticMeshComponent", "PerInstanceSMData"),
+    ("UInstancedStaticMeshComponent", "InstanceStartCullDistance"),
+    ("UInstancedStaticMeshComponent", "InstanceEndCullDistance"),
+    ("UInstancedStaticMeshComponent", "InstanceReorderTable"),
+    ("UInstancedStaticMeshComponent", "RemovedInstances"),
+    ("UInstancedStaticMeshComponent", "InstancesVisibility"),
+    ("FInstancedStaticMeshInstanceData", "Transform"),
+    ("FInstancedStaticMeshInstanceData", "LightmapUVBias"),
+    ("FInstancedStaticMeshInstanceData", "ShadowmapUVBias"),
+    // --- Skeletal Mesh ---
+    ("USkinnedMeshComponent", "SkeletalMesh"),
+    ("USkinnedMeshComponent", "SpaceBases"),
+    ("USkinnedMeshComponent", "ForcedLodModel"),
+    ("USkinnedMeshComponent", "PredictedLODLevel"),
+    ("USkinnedMeshComponent", "MeshComponentUpdateFlag"),
+    ("USkinnedMeshComponent", "bRecentlyRendered"),
+    ("USkinnedMeshComponent", "MeshObject"),
+    ("USkinnedMeshComponent", "CachedLocalBounds"),
+    ("USkeletalMeshComponent", "SkeletalMesh"),
+    ("USkeletalMeshComponent", "SpaceBases"),
+    ("USkeletalMeshComponent", "MeshComponentUpdateFlag"),
+    ("USkeletalMeshComponent", "AnimationMode"),
+    ("USkeletalMeshComponent", "AnimScriptInstance"),
+    ("USkeletalMeshComponent", "CachedSpaceBases"),
+    ("USkeletalMeshComponent", "GlobalAnimRateScale"),
+    // --- Landscape ---
+    ("ULandscapeComponent", "SectionBaseX"),
+    ("ULandscapeComponent", "SectionBaseY"),
+    ("ULandscapeComponent", "ComponentSizeQuads"),
+    ("ULandscapeComponent", "SubsectionSizeQuads"),
+    ("ULandscapeComponent", "NumSubsections"),
+    ("ULandscapeComponent", "OverrideMaterial"),
+    ("ULandscapeComponent", "MaterialInstance"),
+    ("ULandscapeComponent", "WeightmapTextures"),
+    ("ULandscapeComponent", "WeightmapScaleBias"),
+    ("ULandscapeComponent", "HeightmapScaleBias"),
+    ("ULandscapeComponent", "HeightmapTexture"),
+    ("ULandscapeComponent", "CachedLocalBox"),
+    // --- Lights ---
+    ("ULightComponentBase", "Intensity"),
+    ("ULightComponentBase", "LightColor"),
+    ("ULightComponentBase", "bAffectsWorld"),
+    ("ULightComponentBase", "CastShadows"),
+    ("ULightComponentBase", "CastStaticShadows"),
+    ("ULightComponentBase", "CastDynamicShadows"),
+    ("ULightComponentBase", "IndirectLightingIntensity"),
+    ("ULightComponent", "Intensity"),
+    ("ULightComponent", "LightColor"),
+    ("ULightComponent", "CastShadows"),
+    ("ULightComponent", "ShadowMapChannel"),
+    ("ULightComponent", "MinRoughness"),
+    ("ULightComponent", "ShadowBias"),
+    ("ULightComponent", "LightFunctionMaterial"),
+    ("ULightComponent", "SceneProxy"),
+    ("UPointLightComponent", "AttenuationRadius"),
+    ("UPointLightComponent", "MaxDrawDistance"),
+    ("UPointLightComponent", "bUseInverseSquaredFalloff"),
+    ("UPointLightComponent", "LightFalloffExponent"),
+    ("UPointLightComponent", "SourceRadius"),
+    ("UPointLightComponent", "SourceLength"),
+    ("USpotLightComponent", "AttenuationRadius"),
+    ("USpotLightComponent", "InnerConeAngle"),
+    ("USpotLightComponent", "OuterConeAngle"),
+    ("UDirectionalLightComponent", "DynamicShadowDistanceMovableLight"),
+    ("UDirectionalLightComponent", "DynamicShadowCascades"),
+    ("UDirectionalLightComponent", "LightSourceAngle"),
+    ("UDirectionalLightComponent", "bUsedAsAtmosphereSunLight"),
+    // --- Static Mesh Geometry & Vertex/Index Buffers ---
+    ("UStaticMesh", "RenderData"),
+    ("UStaticMesh", "Materials"),
+    ("UStaticMesh", "bRequiresCPUAccess"),
+    ("UStaticMesh", "BodySetup"),
+    ("FStaticMeshRenderData", "LODResources"),
+    ("FStaticMeshRenderData", "ScreenSize"),
+    ("FStaticMeshRenderData", "Bounds"),
+    ("FStaticMeshLODResources", "VertexBuffer"),
+    ("FStaticMeshLODResources", "PositionVertexBuffer"),
+    ("FStaticMeshLODResources", "ColorVertexBuffer"),
+    ("FStaticMeshLODResources", "IndexBuffer"),
+    ("FStaticMeshLODResources", "DepthOnlyIndexBuffer"),
+    ("FStaticMeshLODResources", "Sections"),
+    ("FStaticMeshLODResources", "MaxDeviation"),
+    ("FStaticMeshSection", "MaterialIndex"),
+    ("FStaticMeshSection", "FirstIndex"),
+    ("FStaticMeshSection", "NumTriangles"),
+    ("FStaticMeshSection", "MinVertexIndex"),
+    ("FStaticMeshSection", "MaxVertexIndex"),
+    ("FStaticMeshSection", "bEnableCollision"),
+    ("FStaticMeshSection", "bCastShadow"),
+    ("FPositionVertexBuffer", "VertexData"),
+    ("FPositionVertexBuffer", "Data"),
+    ("FPositionVertexBuffer", "Stride"),
+    ("FPositionVertexBuffer", "NumVertices"),
+    ("FPositionVertex", "Position"),
+    ("FStaticMeshVertexBuffer", "VertexData"),
+    ("FStaticMeshVertexBuffer", "NumTexCoords"),
+    ("FStaticMeshVertexBuffer", "Data"),
+    ("FStaticMeshVertexBuffer", "Stride"),
+    ("FStaticMeshVertexBuffer", "NumVertices"),
+    ("FStaticMeshVertexBuffer", "bUseFullPrecisionUVs"),
+    ("FRawStaticIndexBuffer", "IndexStorage"),
+    ("FRawStaticIndexBuffer", "b32Bit"),
+    // --- Materials & Textures ---
+    ("UMaterialInterface", "SubsurfaceProfile"),
+    ("UMaterialInterface", "FeatureLevelsToForceCompile"),
+    ("UMaterial", "MaterialDomain"),
+    ("UMaterial", "BlendMode"),
+    ("UMaterial", "ShadingModel"),
+    ("UMaterial", "OpacityMaskClipValue"),
+    ("UMaterial", "TwoSided"),
+    ("UMaterialInstance", "Parent"),
+    ("UMaterialInstance", "ScalarParameterValues"),
+    ("UMaterialInstance", "TextureParameterValues"),
+    ("UMaterialInstance", "VectorParameterValues"),
+    ("UMaterialInstance", "bOverrideBaseProperties"),
+    ("UMaterialInstance", "BasePropertyOverrides"),
+    ("FMaterialInstanceBasePropertyOverrides", "OpacityMaskClipValue"),
+    ("FMaterialInstanceBasePropertyOverrides", "BlendMode"),
+    ("FMaterialInstanceBasePropertyOverrides", "ShadingModel"),
+    ("FMaterialInstanceBasePropertyOverrides", "TwoSided"),
+    ("UTexture", "SRGB"),
+    ("UTexture", "CompressionSettings"),
+    ("UTexture", "Filter"),
+    ("UTexture", "LODGroup"),
+    ("UTexture", "Resource"),
+    ("UTexture2D", "RequestedMips"),
+    ("UTexture2D", "ResidentMips"),
+    ("UTexture2D", "ImportedSize"),
+    ("UTexture2D", "PlatformData"),
+    ("UTexture2D", "ResourceMem"),
+    ("FTexturePlatformData", "SizeX"),
+    ("FTexturePlatformData", "SizeY"),
+    ("FTexturePlatformData", "NumSlices"),
+    ("FTexturePlatformData", "PixelFormat"),
+    ("FTexturePlatformData", "Mips"),
+    ("FTexture2DMipMap", "SizeX"),
+    ("FTexture2DMipMap", "SizeY"),
+    ("FTexture2DMipMap", "BulkData"),
+    ("FUntypedBulkData", "BulkDataFlags"),
+    ("FUntypedBulkData", "ElementCount"),
+    ("FUntypedBulkData", "BulkDataSizeOnDisk"),
+    ("FUntypedBulkData", "BulkData"),
+    // --- View / Camera / Scene / Math ---
+    ("FSceneViewFamily", "Views"),
+    ("FSceneViewFamily", "FamilySizeX"),
+    ("FSceneViewFamily", "FamilySizeY"),
+    ("FSceneViewFamily", "RenderTarget"),
+    ("FSceneViewFamily", "Scene"),
+    ("FSceneViewFamily", "CurrentWorldTime"),
+    ("FSceneViewFamily", "DeltaWorldTime"),
+    ("FSceneViewFamily", "CurrentRealTime"),
+    ("FSceneViewFamily", "bResolveScene"),
+    ("FSceneView", "Family"),
+    ("FSceneView", "ViewRect"),
+    ("FSceneView", "FrameNumber"),
+    ("FSceneView", "ViewMatrices"),
+    ("FSceneView", "ViewLocation"),
+    ("FSceneView", "ViewRotation"),
+    ("FSceneView", "ViewProjectionMatrix"),
+    ("FSceneView", "InvViewMatrix"),
+    ("FSceneView", "bIsGameView"),
+    ("FSceneView", "bIsSceneCapture"),
+    ("FViewMatrices", "ProjMatrix"),
+    ("FViewMatrices", "ViewMatrix"),
+    ("FViewMatrices", "TranslatedViewProjectionMatrix"),
+    ("FViewMatrices", "InvTranslatedViewProjectionMatrix"),
+    ("FViewMatrices", "PreViewTranslation"),
+    ("FViewMatrices", "ViewOrigin"),
+    ("FTransform", "Rotation"),
+    ("FTransform", "Translation"),
+    ("FTransform", "Scale3D"),
+    ("FBoxSphereBounds", "Origin"),
+    ("FBoxSphereBounds", "BoxExtent"),
+    ("FBoxSphereBounds", "SphereRadius"),
+    ("FScene", "World"),
+    ("FScene", "bReleased"),
+    ("FScene", "bHasSkyLight"),
+    ("FScene", "FeatureLevel"),
+    ("FSceneRenderer", "Scene"),
+    ("FSceneRenderer", "ViewFamily"),
+    ("FSceneRenderer", "Views"),
+    ("FSceneRenderer", "FrameNumber"),
+    ("FSceneRenderer", "FeatureLevel"),
+    // --- Slate & D3D11 SwapChain / Shared-Handle Handoff ---
+    ("FSlateRHIRenderer", "WindowToViewportInfo"),
+    ("FSlateRHIRenderer", "ViewMatrix"),
+    ("FSlateRHIRenderer", "EnqueuedWindowDrawBuffer"),
+    ("FSlateRHIRenderer", "DrawBuffers"),
+    ("FSlateRHIRenderer::FViewportInfo", "ViewportRHI"),
+    ("FSlateRHIRenderer::FViewportInfo", "DepthStencil"),
+    ("FSlateRHIRenderer::FViewportInfo", "RenderTargetTexture"),
+    ("FSlateRHIRenderer::FViewportInfo", "OSWindow"),
+    ("FSlateRHIRenderer::FViewportInfo", "Width"),
+    ("FSlateRHIRenderer::FViewportInfo", "Height"),
+    ("FSlateRHIRenderer::FViewportInfo", "bFullscreen"),
+    ("FSlateDrawBuffer", "WindowElementLists"),
+    ("FSlateDrawBuffer", "Locked"),
+    ("FD3D11Viewport", "D3DRHI"),
+    ("FD3D11Viewport", "WindowHandle"),
+    ("FD3D11Viewport", "SizeX"),
+    ("FD3D11Viewport", "SizeY"),
+    ("FD3D11Viewport", "bIsFullscreen"),
+    ("FD3D11Viewport", "PixelFormat"),
+    ("FD3D11Viewport", "SwapChain"),
+    ("FD3D11Viewport", "BackBuffer"),
+    ("FD3D11Viewport", "CustomPresent"),
+    ("FD3D11TextureBase", "D3DRHI"),
+    ("FD3D11TextureBase", "Resource"),
+    ("FD3D11TextureBase", "ShaderResourceView"),
+    ("FD3D11TextureBase", "RenderTargetViews"),
+    ("FD3D11DynamicRHI", "Direct3DDeviceIMContext"),
+    ("FD3D11DynamicRHI", "Direct3DDevice"),
+    ("FD3D11DynamicRHI", "Viewports"),
+    ("FD3D11DynamicRHI", "DrawingViewport"),
+    ("FColor", "B"),
+    ("FColor", "G"),
+    ("FColor", "R"),
+    ("FColor", "A"),
+    ("FLinearColor", "R"),
+    ("FLinearColor", "G"),
+    ("FLinearColor", "B"),
+    ("FLinearColor", "A"),
+    ("FVector4", "X"),
+    ("FVector4", "Y"),
+    ("FVector4", "Z"),
+    ("FVector4", "W"),
+    ("FMatrix", "M"),
+];
+
+/// ASE UE 4.5 render, Slate, D3D11 present, global, and `UClass` public symbol RVAs resolved
+/// from `ShooterGame.pdb` at build time into `renderer_bridge::rva::<NAME>` and `sym::<NAME>`.
+pub const RENDERER_SYMBOLS: &[(&str, &str)] = &[
+    // --- 3D Render & ViewFamily entry points ---
+    (
+        "FRendererModule_BeginRenderingViewFamily",
+        "?BeginRenderingViewFamily@FRendererModule@@UEAAXPEAVFCanvas@@PEBVFSceneViewFamily@@@Z",
+    ),
+    (
+        "FDeferredShadingSceneRenderer_Render",
+        "?Render@FDeferredShadingSceneRenderer@@UEAAXAEAVFRHICommandListImmediate@@@Z",
+    ),
+    (
+        "UGameViewportClient_Draw",
+        "?Draw@UGameViewportClient@@UEAAXPEAVFViewport@@PEAVFCanvas@@@Z",
+    ),
+    // --- Slate UI & D3D11 Present / Backbuffer Handoff ---
+    (
+        "FSlateRHIRenderer_DrawWindows",
+        "?DrawWindows@FSlateRHIRenderer@@UEAAXAEAVFSlateDrawBuffer@@@Z",
+    ),
+    (
+        "FSlateRHIRenderer_DrawWindows_NoArg",
+        "?DrawWindows@FSlateRHIRenderer@@UEAAXXZ",
+    ),
+    (
+        "FSlateRHIRenderer_DrawWindows_Private",
+        "?DrawWindows_Private@FSlateRHIRenderer@@AEAAXAEAVFSlateDrawBuffer@@@Z",
+    ),
+    (
+        "FD3D11Viewport_Present",
+        "?Present@FD3D11Viewport@@QEAA_N_N@Z",
+    ),
+    (
+        "FD3D11Viewport_PresentChecked",
+        "?PresentChecked@FD3D11Viewport@@AEAA_NH@Z",
+    ),
+    (
+        "FD3D11DynamicRHI_RHIEndDrawingViewport",
+        "?RHIEndDrawingViewport@FD3D11DynamicRHI@@UEAAXPEAVFRHIViewport@@_N1@Z",
+    ),
+    // --- Globals & VTables ---
+    ("GetRendererModule", "?GetRendererModule@@YAAEAVIRendererModule@@XZ"),
+    ("GWorld", "?GWorld@@3VUWorldProxy@@A"),
+    ("GEngine", "?GEngine@@3PEAVUEngine@@EA"),
+    ("GDynamicRHI", "?GDynamicRHI@@3PEAVFDynamicRHI@@EA"),
+    ("FRendererModule_VTable", "??_7FRendererModule@@6B@"),
+    ("FSlateRHIRenderer_VTable", "??_7FSlateRHIRenderer@@6B@"),
+    ("FD3D11Viewport_VTable", "??_7FD3D11Viewport@@6B@"),
+    // --- UClass StaticClass / Z_Construct_UClass getters for zero-guess component classification ---
+    (
+        "USceneComponent_StaticClass",
+        "?StaticClass@USceneComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "UPrimitiveComponent_StaticClass",
+        "?StaticClass@UPrimitiveComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "UStaticMeshComponent_StaticClass",
+        "?StaticClass@UStaticMeshComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "UInstancedStaticMeshComponent_StaticClass",
+        "?StaticClass@UInstancedStaticMeshComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "USkeletalMeshComponent_StaticClass",
+        "?StaticClass@USkeletalMeshComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "ULightComponent_StaticClass",
+        "?StaticClass@ULightComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "UDirectionalLightComponent_StaticClass",
+        "?StaticClass@UDirectionalLightComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "USpotLightComponent_StaticClass",
+        "?StaticClass@USpotLightComponent@@SAPEAVUClass@@XZ",
+    ),
+    (
+        "UPointLightComponent_ZConstructClass",
+        "?Z_Construct_UClass_UPointLightComponent@@YAPEAVUClass@@XZ",
+    ),
+    (
+        "ULandscapeComponent_ZConstructClass",
+        "?Z_Construct_UClass_ULandscapeComponent@@YAPEAVUClass@@XZ",
+    ),
+    (
+        "UStaticMesh_ZConstructClass",
+        "?Z_Construct_UClass_UStaticMesh@@YAPEAVUClass@@XZ",
+    ),
+    (
+        "UMaterialInterface_ZConstructClass",
+        "?Z_Construct_UClass_UMaterialInterface@@YAPEAVUClass@@XZ",
+    ),
+    (
+        "UMaterial_ZConstructClass",
+        "?Z_Construct_UClass_UMaterial@@YAPEAVUClass@@XZ",
+    ),
+    (
+        "UMaterialInstance_ZConstructClass",
+        "?Z_Construct_UClass_UMaterialInstance@@YAPEAVUClass@@XZ",
+    ),
+    (
+        "UTexture2D_ZConstructClass",
+        "?Z_Construct_UClass_UTexture2D@@YAPEAVUClass@@XZ",
+    ),
+];
+
 /// Field descriptor used by [`generate_game_with`] so multi-error diagnostics and fuzzy
 /// suggestions can be tested offline without loading a 400 MB PDB.
 #[derive(Clone, Debug)]
@@ -570,7 +1057,8 @@ pub fn generate_game_with<C: GameTypeCatalog>(
             .collect();
         match matched.as_slice() {
             [slot] => {
-                writeln!(o, "    pub const {class}_{name}: usize = {slot};").unwrap();
+                let c_id = rust_ident(class);
+                writeln!(o, "    pub const {c_id}_{name}: usize = {slot};").unwrap();
             }
             [] => {
                 let sugg = crate::filter::suggest_similar(
@@ -604,7 +1092,10 @@ pub fn generate_game_with<C: GameTypeCatalog>(
             continue;
         }
         match catalog.class_size(class) {
-            Some(sz) => writeln!(o, "    pub const {class}: usize = {sz};").unwrap(),
+            Some(sz) => {
+                let c_id = rust_ident(class);
+                writeln!(o, "    pub const {c_id}: usize = {sz};").unwrap();
+            }
             None => errors.push(format!("size {class}: class {class} has no size in PDB")),
         }
     }
@@ -653,10 +1144,11 @@ pub fn generate_game_with<C: GameTypeCatalog>(
             errors.push(format!("field {class}::{name}: not found{hint}"));
             continue;
         };
-        writeln!(o, "    pub const {class}_{name}: usize = {offset};").unwrap();
+        let c_id = rust_ident(class);
+        writeln!(o, "    pub const {c_id}_{name}: usize = {offset};").unwrap();
         // A bitfield also gets its mask within the 32-bit word at that offset.
         if let Some((position, length)) = bitfield {
-            writeln!(o, "    pub const {class}_{name}_MASK: u32 = {:#x};", ((1u64 << length) - 1) << position).unwrap();
+            writeln!(o, "    pub const {c_id}_{name}_MASK: u32 = {:#x};", ((1u64 << length) - 1) << position).unwrap();
         }
     }
     o += "}\n";
@@ -664,6 +1156,112 @@ pub fn generate_game_with<C: GameTypeCatalog>(
     if !errors.is_empty() {
         let mut msg = format!("generate_game failed with {} error(s):\n", errors.len());
         for (idx, err) in errors.iter().enumerate() {
+            writeln!(msg, "  {}. {err}", idx + 1).unwrap();
+        }
+        return Err(msg);
+    }
+    Ok(o)
+}
+
+/// Minimal public symbol RVA lookup interface backing [`generate_renderer_bridge_with`].
+pub trait SymbolRvaCatalog {
+    fn symbol_rva(&self, mangled_name: &str) -> Option<u32>;
+}
+
+impl SymbolRvaCatalog for std::collections::HashMap<String, u32> {
+    fn symbol_rva(&self, mangled_name: &str) -> Option<u32> {
+        self.get(mangled_name).copied()
+    }
+}
+
+/// Scans `pdb`'s global public symbol stream once and collects RVAs for only the requested
+/// mangled names, stopping early as soon as every requested symbol is resolved.
+pub fn extract_selected_symbol_rvas<'s, S: pdb::Source<'s> + 's>(
+    pdb: &mut pdb::PDB<'s, S>,
+    wanted: &[(&str, &str)],
+) -> Result<std::collections::HashMap<String, u32>, String> {
+    use pdb::FallibleIterator;
+    let map = pdb.address_map().map_err(|e| format!("pdb address_map: {e}"))?;
+    let syms = pdb.global_symbols().map_err(|e| format!("pdb global_symbols: {e}"))?;
+    let mut need: std::collections::HashSet<&str> = wanted.iter().map(|&(_, s)| s).collect();
+    let mut found = std::collections::HashMap::with_capacity(need.len());
+    let mut it = syms.iter();
+    while let Some(sym) = it.next().map_err(|e| format!("pdb symbol iter: {e}"))? {
+        if need.is_empty() {
+            break;
+        }
+        if let Ok(pdb::SymbolData::Public(p)) = sym.parse() {
+            let name = p.name.to_string();
+            if need.contains(name.as_ref()) {
+                if let Some(rva) = p.offset.to_rva(&map) {
+                    need.remove(name.as_ref());
+                    found.insert(name.into_owned(), rva.0);
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// Generates `renderer_bridge.rs` containing every ASE UE 4.5 renderer/scene class size,
+/// field offset (+ bitfield masks), virtual slot, and public function/global RVA directly
+/// from `ShooterGame.pdb`. Zero hand-coded offsets or magic numbers.
+pub fn generate_renderer_bridge<'s, S: pdb::Source<'s> + 's>(
+    types: &Types<'_>,
+    pdb: &mut pdb::PDB<'s, S>,
+) -> Result<String, String> {
+    let rvas = extract_selected_symbol_rvas(pdb, RENDERER_SYMBOLS)?;
+    generate_renderer_bridge_with(
+        types,
+        &rvas,
+        RENDERER_VIRTUALS,
+        RENDERER_SIZES,
+        RENDERER_FIELDS,
+        RENDERER_SYMBOLS,
+    )
+}
+
+/// Parameterized core of [`generate_renderer_bridge`] for both build-time PDB generation
+/// and millisecond offline unit tests.
+pub fn generate_renderer_bridge_with<C: GameTypeCatalog, S: SymbolRvaCatalog>(
+    catalog: &C,
+    symbols: &S,
+    virtuals: &[(&str, &str)],
+    sizes: &[&str],
+    fields: &[(&str, &str)],
+    symbol_rvas: &[(&str, &str)],
+) -> Result<String, String> {
+    let mut o = generate_game_with(catalog, virtuals, sizes, fields)?;
+    let mut sym_errors: Vec<String> = Vec::new();
+    let mut seen_syms = std::collections::HashSet::new();
+
+    writeln!(o, "pub const GENERATED_VIRTUAL_COUNT: usize = {};", virtuals.len()).unwrap();
+    writeln!(o, "pub const GENERATED_CLASS_COUNT: usize = {};", sizes.len()).unwrap();
+    writeln!(o, "pub const GENERATED_FIELD_COUNT: usize = {};", fields.len()).unwrap();
+    writeln!(o, "pub const GENERATED_SYMBOL_RVA_COUNT: usize = {};", symbol_rvas.len()).unwrap();
+
+    o += "#[allow(non_upper_case_globals)]\npub mod rva {\n";
+    let mut sym_mod = String::from("#[allow(non_upper_case_globals)]\npub mod sym {\n");
+    for &(const_name, mangled) in symbol_rvas {
+        if !seen_syms.insert(const_name) {
+            continue;
+        }
+        match symbols.symbol_rva(mangled) {
+            Some(rva) if rva != 0 => {
+                writeln!(o, "    pub const {const_name}: u32 = {rva:#010x};").unwrap();
+                writeln!(sym_mod, "    pub const {const_name}: &str = {mangled:?};").unwrap();
+            }
+            Some(_) => sym_errors.push(format!("symbol {const_name} ({mangled}): resolved to RVA 0")),
+            None => sym_errors.push(format!("symbol {const_name} ({mangled}): not found in PDB")),
+        }
+    }
+    o += "}\n";
+    sym_mod += "}\n";
+    o += &sym_mod;
+
+    if !sym_errors.is_empty() {
+        let mut msg = format!("generate_renderer_bridge failed with {} symbol error(s):\n", sym_errors.len());
+        for (idx, err) in sym_errors.iter().enumerate() {
             writeln!(msg, "  {}. {err}", idx + 1).unwrap();
         }
         return Err(msg);
@@ -959,5 +1557,136 @@ mod tests {
         assert!(out.contains("pub const UPrimalItem_bEquippedItem: usize = 384;"));
         assert!(out.contains("pub const UPrimalItem_bEquippedItem_MASK: u32 = 0x4;"));
         assert!(out.contains("pub const AShooterHUD_Canvas: usize = 512;"));
+    }
+
+    #[test]
+    fn renderer_bridge_tables_have_no_duplicates_and_required_classes() {
+        let mut fields = HashSet::new();
+        for &(class, field) in RENDERER_FIELDS {
+            assert!(
+                fields.insert((class, field)),
+                "duplicate RENDERER_FIELDS entry: {class}::{field}"
+            );
+            assert!(!class.is_empty());
+            assert!(!field.is_empty() && field.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+        }
+        let mut virtuals = HashSet::new();
+        for &(class, method) in RENDERER_VIRTUALS {
+            assert!(
+                virtuals.insert((class, method)),
+                "duplicate RENDERER_VIRTUALS entry: {class}::{method}"
+            );
+        }
+        let mut sizes = HashSet::new();
+        for &class in RENDERER_SIZES {
+            assert!(sizes.insert(class), "duplicate RENDERER_SIZES entry: {class}");
+        }
+        let mut syms = HashSet::new();
+        for &(const_name, mangled) in RENDERER_SYMBOLS {
+            assert!(syms.insert(const_name), "duplicate RENDERER_SYMBOLS entry: {const_name}");
+            assert!(!const_name.is_empty() && const_name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'));
+            assert!(mangled.starts_with('?'), "expected MSVC mangled symbol for {const_name}: {mangled}");
+        }
+        for required in [
+            "UWorld",
+            "ULevel",
+            "AActor",
+            "USceneComponent",
+            "UPrimitiveComponent",
+            "UStaticMeshComponent",
+            "UInstancedStaticMeshComponent",
+            "USkeletalMeshComponent",
+            "ULandscapeComponent",
+            "ULightComponent",
+            "UDirectionalLightComponent",
+            "UStaticMesh",
+            "FStaticMeshLODResources",
+            "FPositionVertexBuffer",
+            "FStaticMeshVertexBuffer",
+            "FRawStaticIndexBuffer",
+            "UMaterialInterface",
+            "UTexture2D",
+            "FSceneViewFamily",
+            "FSceneView",
+            "FViewMatrices",
+            "FSlateRHIRenderer",
+            "FD3D11Viewport",
+            "FD3D11TextureBase",
+        ] {
+            assert!(sizes.contains(required), "missing RENDERER_SIZES entry for {required}");
+            assert!(
+                RENDERER_FIELDS.iter().any(|&(c, _)| c == required),
+                "missing RENDERER_FIELDS entry for {required}"
+            );
+        }
+    }
+
+    #[test]
+    fn generate_renderer_bridge_emits_rvas_and_reports_missing_symbols() {
+        let cat = mock_catalog();
+        let mut syms = std::collections::HashMap::new();
+        syms.insert("?BeginRenderingViewFamily@FRendererModule@@UEAAXXZ".into(), 0x0391_2710);
+        let ok = generate_renderer_bridge_with(
+            &cat,
+            &syms,
+            &[("AShooterHUD", "DrawHUD")],
+            &["UPrimalItem"],
+            &[("UPrimalItem", "bEquippedItem")],
+            &[("BeginRendering", "?BeginRenderingViewFamily@FRendererModule@@UEAAXXZ")],
+        )
+        .expect("should emit bridge");
+        assert!(ok.contains("pub const GENERATED_SYMBOL_RVA_COUNT: usize = 1;"));
+        assert!(ok.contains("pub const BeginRendering: u32 = 0x03912710;"));
+        assert!(ok.contains("pub const BeginRendering: &str = \"?BeginRenderingViewFamily@FRendererModule@@UEAAXXZ\";"));
+
+        let err = generate_renderer_bridge_with(
+            &cat,
+            &syms,
+            &[("AShooterHUD", "DrawHUD")],
+            &["UPrimalItem"],
+            &[("UPrimalItem", "bEquippedItem")],
+            &[("MissingHook", "?Missing@Foo@@UEAAXXZ")],
+        )
+        .expect_err("missing symbol must fail closed");
+        assert!(err.contains("symbol MissingHook"), "err:\n{err}");
+    }
+
+    #[test]
+    fn verify_ase_renderer_bridge_against_shootergame_pdb() {
+        let candidates = [
+            std::env::var("ARK_DIR").ok(),
+            Some("/srv/ark/winclient/game".to_string()),
+            Some(r"C:\Program Files (x86)\Steam\steamapps\common\ARK".to_string()),
+        ];
+        let pdb_path = candidates
+            .into_iter()
+            .flatten()
+            .map(|root| {
+                std::path::PathBuf::from(root)
+                    .join("ShooterGame")
+                    .join("Binaries")
+                    .join("Win64")
+                    .join("ShooterGame.pdb")
+            })
+            .find(|p| p.is_file());
+        let Some(pdb_path) = pdb_path else {
+            eprintln!("skipping ShooterGame.pdb verification: PDB not present in this environment");
+            return;
+        };
+        let file = std::fs::File::open(&pdb_path).expect("open ShooterGame.pdb");
+        let mut pdb = pdb::PDB::open(file).expect("parse ShooterGame.pdb");
+        let info = pdb.type_information().expect("type stream");
+        let types = Types::new(&info).expect("build Types");
+        let generated = generate_renderer_bridge(&types, &mut pdb)
+            .expect("every ASE renderer class, field, virtual slot, and symbol RVA must resolve");
+        assert!(generated.contains(&format!("pub const GENERATED_CLASS_COUNT: usize = {};", RENDERER_SIZES.len())));
+        assert!(generated.contains(&format!("pub const GENERATED_FIELD_COUNT: usize = {};", RENDERER_FIELDS.len())));
+        assert!(generated.contains(&format!("pub const GENERATED_VIRTUAL_COUNT: usize = {};", RENDERER_VIRTUALS.len())));
+        assert!(generated.contains(&format!("pub const GENERATED_SYMBOL_RVA_COUNT: usize = {};", RENDERER_SYMBOLS.len())));
+        assert!(generated.contains("pub const FRendererModule_BeginRenderingViewFamily: u32 = "));
+        assert!(generated.contains("pub const FDeferredShadingSceneRenderer_Render: u32 = "));
+        assert!(generated.contains("pub const FSlateRHIRenderer_DrawWindows_Private: u32 = "));
+        assert!(generated.contains("pub const FD3D11Viewport_Present: u32 = "));
+        assert!(generated.contains("pub const FSlateRHIRenderer_FViewportInfo_ViewportRHI: usize = "));
     }
 }
