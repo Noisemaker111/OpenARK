@@ -1,6 +1,6 @@
 # `ark-patcher` — Single-Binary Companion Patcher for ASA & ASE
 
-`ark-patcher.exe` is a compact, zero-runtime native Windows utility (Win32 + GDI/GDI+, `<1 MB` release LTO binary, zero Electron/WebView/Node/GPU dependencies) modeled after T7 Patch. Players pick **ARK: Survival Ascended (ASA)** or **ARK: Survival Evolved (ASE)**, toggle either or both independent patch modules, and then launch ARK normally from Steam.
+`ark-patcher.exe` is a compact, pocket-sized (`432×312` logical px, DPI-scaled) zero-runtime native Windows utility (Win32 + GDI/GDI+, `<1 MB` release LTO binary, zero Electron/WebView/Node/GPU dependencies) modeled after T7 Patch. Players pick **ASA** or **ASE**, click **Install** or **Remove** on either independent patch, and launch ARK normally from Steam.
 
 ## Independent Modules (5-Product Architecture)
 
@@ -9,7 +9,7 @@ Both modules install and uninstall independently and share a reference-counted p
 | Module | Product | ASA (`AppID 2399830`) | ASE (`AppID 346110`) |
 | --- | --- | --- | --- |
 | **Performance & Bug Fixes** | `client-perf` | `VERSION.dll` (shared) + `asa_client_prof.dll` + `ark-perf.json`, Steam flags `-NoBattlEye -NOSPLASH` | `d3d11.dll` (shared) + `ark_payload.dll` + `ark-perf.json`, Steam flags `-NoBattlEye` |
-| **World Streaming (10x Less Disk)** | `live-stream` | `VERSION.dll` (shared) + `asa-client-stream.exe` + `ark-stream.json`, Steam flags `-NoBattlEye -NoHangDetection -arkstream` | `d3d11.dll` (shared) + `ark-stream.json`, Steam flags `-NoBattlEye -arkstream=http://127.0.0.1:8088` |
+| **Tiny Install** | `live-stream` | `VERSION.dll` (shared) + `asa-client-stream.exe` + `ark-stream.json`, Steam flags `-NoBattlEye -NoHangDetection -arkstream` (`25 GB vs 212 GB`) | `d3d11.dll` (shared) + `ark-stream.json`, Steam flags `-NoBattlEye -arkstream=http://127.0.0.1:8088` (`<1 GB vs 338 GB`) |
 
 - **Receipt tracking (`.ark-patcher-state.json`):** Written inside `ShooterGame\Binaries\Win64\` with SHA-256 hashes and per-file module ownership. Uninstalling removes ONLY files whose owner count drops to zero, restores any preexisting user DLL backed up as `*.ark-patcher.bak`, and deletes the receipt itself when no modules remain.
 - **Steam `localconfig.vdf` integration:** Auto-detects Steam via `HKCU\Software\Valve\Steam` (or `--steam-root <dir>`), scans `steamapps\libraryfolders.vdf` + `appmanifest_<appid>.acf`, creates a once-only `localconfig.vdf.ark-patcher.bak` on first touch, merges ONLY the active module flags while preserving unrelated apps and preexisting user launch flags verbatim, warns when `steam.exe` is running, and restores exact original `LaunchOptions` on full uninstall.

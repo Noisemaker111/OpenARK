@@ -1,4 +1,4 @@
-// gui.rs — Native Win32 + GDI/GDI+ DPI-aware single-window UI for `ark-patcher` (Crisp White #ffffff + Signal Orange #d9480f, zero GPU/WebView/Electron overhead).
+// gui.rs — Compact T7-Patch-scale native Win32 + GDI/GDI+ DPI-aware UI for `ark-patcher` (Crisp White #ffffff + Signal Orange #d9480f, zero WebView/Electron/GPU overhead).
 
 #![cfg(windows)]
 
@@ -10,21 +10,24 @@ use std::ffi::c_void;
 use std::fs::File;
 use std::io::BufWriter;
 use std::path::{Path, PathBuf};
-use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CLEARTYPE_QUALITY,
-    CreateCompatibleDC, CreateDIBSection, CreateFontW, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT,
-    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint,
-    FW_NORMAL, FW_SEMIBOLD, HBITMAP, HDC, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SRCCOPY,
-    SelectObject, SetBkMode, SetTextColor, TRANSPARENT, UpdateWindow,
+    CreateCompatibleDC, CreateDIBSection, CreateFontW, DIB_RGB_COLORS, DT_CALCRECT,
+    DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC,
+    DeleteObject, DrawTextW, EndPaint, FW_NORMAL, FW_SEMIBOLD, HBITMAP, HDC, HFONT, HGDIOBJ,
+    InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    UpdateWindow,
 };
 use windows_sys::Win32::Graphics::GdiPlus::{
     GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1,
     GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen,
-    GdipDrawLine, GdipDrawPath, GdipFillPath, GdipSetSmoothingMode, GdiplusShutdown,
-    GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpPath, GpPen, SmoothingModeAntiAlias,
-    UnitPixel,
+    GdipDrawLine, GdipDrawPath, GdipFillEllipse, GdipFillPath, GdipFillRectangle,
+    GdipSetPenEndCap, GdipSetPenLineJoin, GdipSetPenStartCap, GdipSetPixelOffsetMode,
+    GdipSetSmoothingMode, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush,
+    GpGraphics, GpPath, GpPen, LineCapRound, LineJoinRound, PixelOffsetModeHighQuality,
+    SmoothingModeHighQuality, UnitPixel,
 };
 use windows_sys::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
@@ -34,6 +37,9 @@ use windows_sys::Win32::UI::HiDpi::{
     AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
     SetProcessDpiAwarenessContext,
 };
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows_sys::Win32::UI::Shell::{
     BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW,
     SHGetPathFromIDListW,
@@ -41,40 +47,54 @@ use windows_sys::Win32::UI::Shell::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
     GetMessageW, IDC_ARROW, IDC_HAND, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW, SW_SHOW,
-    SW_SHOWNOACTIVATE, SetCursor, ShowWindow, TranslateMessage, WM_CREATE, WM_DESTROY,
-    WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW,
-    WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
+    SW_SHOWNOACTIVATE, SetCursor, SetWindowPos, ShowWindow, TranslateMessage, WM_CREATE,
+    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
+    WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
 };
 
-// Base logical dimensions (at 96 DPI)
-const BASE_W: i32 = 600;
-const BASE_H: i32 = 488;
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
-// Color palette — Crisp White + Signal Orange (strictly aligned with ui-review)
+// Compact pocket-sized logical dimensions (at 96 DPI)
+pub const BASE_W: i32 = 432;
+pub const BASE_H: i32 = 312;
+
+// Vertical section heights (logical px at 96 DPI)
+const HEADER_H: i32 = 72;
+const ROW_H: i32 = 96;
+const FOOTER_H: i32 = BASE_H - HEADER_H - ROW_H * 2; // 48 px
+
+// Color palette — Crisp White + Signal Orange (aligned with ui-review)
 const BG_WHITE: u32 = 0xFFFF_FFFF;
-const BG_SURFACE: u32 = 0xFFF5_F6F8;
-const BG_ROW_ACTIVE: u32 = 0xFFFF_FAF7;
-const BG_WARN: u32 = 0xFFFF_F7ED;
-const BORDER_SUBTLE: u32 = 0xFFE1_E4EB;
-const BORDER_STRONG: u32 = 0xFFD0_D5DD;
-const BORDER_ORANGE_SOFT: u32 = 0xFFF3_B9A0;
-const BORDER_WARN: u32 = 0xFFFD_BA74;
-const BORDER_DANGER: u32 = 0xFFE8_B4B0;
+const BG_SURFACE: u32 = 0xFFF2_F4F7;
+const BG_FOOTER: u32 = 0xFFF9_FAFB;
+const BG_ROW_ACTIVE: u32 = 0xFFF4_FBF6;
+const BG_WARN: u32 = 0xFFFF_FBEB;
+const BG_ERROR: u32 = 0xFFFE_F2F2;
+const BG_DISABLED: u32 = 0xFFF2_F4F7;
+
+const DIVIDER: u32 = 0xFFE4_E7EC;
+const BORDER_BTN: u32 = 0xFFD0_D5DD;
+const BORDER_DANGER_HOVER: u32 = 0xFFF0_B4B0;
+const BORDER_DANGER_PRESSED: u32 = 0xFFE6_9690;
 
 const ORANGE_PRIMARY: u32 = 0xFFD9_480F;
 const ORANGE_HOVER: u32 = 0xFFC2_3E0C;
 const ORANGE_PRESSED: u32 = 0xFFA6_340A;
 
-const INK_PRIMARY: u32 = 0xFF14_161A;
-const INK_HOVER: u32 = 0xFF28_2C34;
-const INK_SECONDARY: u32 = 0xFF5C_6370;
-const INK_MUTED: u32 = 0xFF8A_92A0;
-const INK_SUCCESS: u32 = 0xFF15_803D;
+const GREEN_CHECK: u32 = 0xFF16_A34A;
+
+const INK_PRIMARY: u32 = 0xFF10_1828;
+const INK_BODY: u32 = 0xFF47_5467;
+const INK_BTN_OUTLINE: u32 = 0xFF34_4054;
+const INK_MUTED: u32 = 0xFF66_7085;
+const INK_FAINT: u32 = 0xFF98_A2B3;
+const INK_WARN: u32 = 0xFFB4_5309;
 const INK_DANGER: u32 = 0xFFB4_2318;
-const INK_WARN: u32 = 0xFF9A_3412;
+const INK_DANGER_PRESSED: u32 = 0xFF91_2018;
+
+const BG_NEUTRAL_HOVER: u32 = 0xFFE4_E7EC;
 const BG_DANGER_HOVER: u32 = 0xFFFE_F2F2;
-const BG_NEUTRAL_HOVER: u32 = 0xFFEC_EEF2;
-const BG_DISABLED: u32 = 0xFFF2_F4F7;
+const BG_DANGER_PRESSED: u32 = 0xFFFE_E4E2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlId {
@@ -83,7 +103,6 @@ enum ControlId {
     BrowseFolder,
     PerfAction,
     StreamAction,
-    InstallBoth,
     RemoveAll,
 }
 
@@ -103,6 +122,14 @@ impl HitRect {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FooterKind {
+    Stock,
+    Installed,
+    SteamRestart,
+    Error,
+}
+
 struct AppState {
     game: Game,
     steam_root_override: Option<PathBuf>,
@@ -111,10 +138,11 @@ struct AppState {
     stream_origin_url: Option<String>,
     steam_running_override: Option<bool>,
     status: GameStatus,
-    message: String,
-    message_is_error: bool,
+    needs_steam_restart: [bool; 2],
+    error_message: Option<String>,
     hovered: Option<ControlId>,
     pressed: Option<ControlId>,
+    tracking_mouse_leave: bool,
     hit_rects: Vec<HitRect>,
     screenshot_path: Option<PathBuf>,
     screenshot_saved: bool,
@@ -134,16 +162,16 @@ impl AppState {
             stream_origin_url: args.stream_origin_url,
             steam_running_override: args.steam_running_override,
             status: inspect_status(&PatcherConfig::default(), args.initial_game),
-            message: "Launch ARK normally from Steam after patching.".to_string(),
-            message_is_error: false,
+            needs_steam_restart: [false, false],
+            error_message: None,
             hovered: None,
             pressed: None,
+            tracking_mouse_leave: false,
             hit_rects: Vec::new(),
             screenshot_path: args.screenshot_path,
             screenshot_saved: false,
         };
         state.refresh();
-        state.message = default_status_message(&state.status);
         state
     }
 
@@ -167,9 +195,8 @@ impl AppState {
     fn switch_game(&mut self, game: Game) {
         if self.game != game {
             self.game = game;
-            self.message_is_error = false;
+            self.error_message = None;
             self.refresh();
-            self.message = default_status_message(&self.status);
         }
     }
 
@@ -184,52 +211,15 @@ impl AppState {
         } else {
             install_modules(&cfg, self.game, &[module])
         };
+        let idx = game_idx(self.game);
         match res {
             Ok(rep) => {
-                self.message_is_error = false;
-                if installed {
-                    self.message = format!("Removed {}.", module.title());
-                } else if rep.steam_running_warning {
-                    self.message = format!(
-                        "Installed {}. Restart Steam before clicking Play.",
-                        module.title()
-                    );
-                } else {
-                    self.message = format!(
-                        "Installed {}. Launch {} normally from Steam.",
-                        module.title(),
-                        self.game.short_label()
-                    );
-                }
+                self.error_message = None;
+                self.needs_steam_restart[idx] = rep.steam_running_warning;
                 self.refresh();
             }
             Err(e) => {
-                self.message_is_error = true;
-                self.message = e;
-                self.refresh();
-            }
-        }
-    }
-
-    fn install_both(&mut self) {
-        let cfg = self.current_config();
-        match install_modules(&cfg, self.game, &[PatchModule::Perf, PatchModule::Stream]) {
-            Ok(rep) => {
-                self.message_is_error = false;
-                if rep.steam_running_warning {
-                    self.message =
-                        "Installed both patches. Restart Steam before clicking Play.".to_string();
-                } else {
-                    self.message = format!(
-                        "Installed both patches. Launch {} normally from Steam.",
-                        self.game.short_label()
-                    );
-                }
-                self.refresh();
-            }
-            Err(e) => {
-                self.message_is_error = true;
-                self.message = e;
+                self.error_message = Some(humanize_error(&e));
                 self.refresh();
             }
         }
@@ -237,37 +227,76 @@ impl AppState {
 
     fn remove_all(&mut self) {
         let cfg = self.current_config();
+        let idx = game_idx(self.game);
         match uninstall_modules(&cfg, self.game, &[PatchModule::Perf, PatchModule::Stream]) {
             Ok(rep) => {
-                self.message_is_error = false;
-                if rep.steam_running_warning {
-                    self.message =
-                        "Removed all patches and restored launch options. Restart Steam."
-                            .to_string();
-                } else {
-                    self.message =
-                        "Removed all patches and restored stock Steam launch options.".to_string();
-                }
+                self.error_message = None;
+                self.needs_steam_restart[idx] = rep.steam_running_warning;
                 self.refresh();
             }
             Err(e) => {
-                self.message_is_error = true;
-                self.message = e;
+                self.error_message = Some(humanize_error(&e));
                 self.refresh();
             }
         }
     }
+
+    fn footer_state(&self) -> (FooterKind, String) {
+        if let Some(err) = &self.error_message {
+            return (FooterKind::Error, err.clone());
+        }
+        if !self.status.game_dir_valid {
+            return (
+                FooterKind::Error,
+                "Locate your ARK folder above to install patches.".to_string(),
+            );
+        }
+        let idx = game_idx(self.game);
+        if self.needs_steam_restart[idx] {
+            return (
+                FooterKind::SteamRestart,
+                "Restart Steam once, then launch ARK normally.".to_string(),
+            );
+        }
+        if self.status.perf_installed || self.status.stream_installed {
+            (
+                FooterKind::Installed,
+                "Launch ARK normally from Steam.".to_string(),
+            )
+        } else {
+            (
+                FooterKind::Stock,
+                "Pick a patch to install — safe to remove anytime.".to_string(),
+            )
+        }
+    }
+
+    fn steam_folder_label(&self) -> (String, &'static str, bool) {
+        if self.status.game_dir_valid {
+            let folder_name = self
+                .status
+                .game_dir
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| self.game.default_install_folder_name().to_string());
+            (format!("Steam: {folder_name}"), "Change", true)
+        } else {
+            ("Steam folder not found".to_string(), "Locate", false)
+        }
+    }
 }
 
-fn default_status_message(st: &GameStatus) -> String {
-    if !st.game_dir_valid {
-        return "Select a valid ARK install folder to enable patching.".to_string();
-    }
-    match (st.perf_installed, st.stream_installed) {
-        (false, false) => "Stock install — no patches active.".to_string(),
-        (true, false) => "Performance patch active — click Play in Steam normally.".to_string(),
-        (false, true) => "World Streaming active — click Play in Steam normally.".to_string(),
-        (true, true) => "Both patches active — click Play in Steam normally.".to_string(),
+fn humanize_error(raw: &str) -> String {
+    if raw.contains("Missing required") || raw.contains("payload") {
+        "Patch files missing — re-extract the full ARK Patcher folder.".to_string()
+    } else if raw.contains("checksum mismatch") {
+        "Patch file check failed — re-download ARK Patcher.".to_string()
+    } else if raw.contains("does not exist") || raw.contains("Could not find") {
+        "Selected folder doesn't contain this ARK game.".to_string()
+    } else {
+        raw.lines().next().unwrap_or("Something went wrong.").to_string()
     }
 }
 
@@ -299,8 +328,8 @@ fn sc(px: i32, dpi: u32) -> i32 {
     ((px as i64 * dpi as i64) + 48) as i32 / 96
 }
 
-fn create_font(dpi: u32, pt: i32, semibold: bool) -> HFONT {
-    let height = -((pt * dpi as i32 + 36) / 72);
+fn create_font_px(dpi: u32, logical_px: i32, semibold: bool) -> HFONT {
+    let height = -sc(logical_px, dpi).max(1);
     let face = wide("Segoe UI");
     let weight = if semibold { FW_SEMIBOLD } else { FW_NORMAL };
     unsafe {
@@ -321,6 +350,26 @@ fn create_font(dpi: u32, pt: i32, semibold: bool) -> HFONT {
             face.as_ptr(),
         )
     }
+}
+
+unsafe fn measure_text_width(hdc: HDC, font: HFONT, text: &str) -> i32 {
+    let old = SelectObject(hdc, font as HGDIOBJ);
+    let mut r = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    let wtext: Vec<u16> = text.encode_utf16().collect();
+    DrawTextW(
+        hdc,
+        wtext.as_ptr(),
+        wtext.len() as i32,
+        &mut r,
+        DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT,
+    );
+    SelectObject(hdc, old);
+    r.right - r.left
 }
 
 unsafe fn draw_text_line(
@@ -352,6 +401,43 @@ unsafe fn draw_text_line(
     let wtext: Vec<u16> = text.encode_utf16().collect();
     DrawTextW(hdc, wtext.as_ptr(), wtext.len() as i32, &mut r, flags);
     SelectObject(hdc, old);
+}
+
+unsafe fn draw_text_wrapped(
+    hdc: HDC,
+    font: HFONT,
+    color_argb: u32,
+    text: &str,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+) {
+    let old = SelectObject(hdc, font as HGDIOBJ);
+    SetBkMode(hdc, TRANSPARENT as i32);
+    SetTextColor(hdc, argb_to_colorref(color_argb));
+    let mut r = RECT {
+        left: x,
+        top: y,
+        right: x + w,
+        bottom: y + h,
+    };
+    let wtext: Vec<u16> = text.encode_utf16().collect();
+    DrawTextW(
+        hdc,
+        wtext.as_ptr(),
+        wtext.len() as i32,
+        &mut r,
+        DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
+    );
+    SelectObject(hdc, old);
+}
+
+unsafe fn fill_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, fill: u32) {
+    let mut brush: *mut GpBrush = std::ptr::null_mut();
+    GdipCreateSolidFill(fill, &mut brush as *mut _ as *mut _);
+    GdipFillRectangle(g, brush, x as f32, y as f32, w as f32, h as f32);
+    GdipDeleteBrush(brush);
 }
 
 unsafe fn make_round_rect_path(x: f32, y: f32, w: f32, h: f32, radius: f32) -> *mut GpPath {
@@ -408,21 +494,32 @@ unsafe fn draw_hline(g: *mut GpGraphics, x1: i32, x2: i32, y: i32, color: u32, w
     GdipDeletePen(pen);
 }
 
-unsafe fn draw_checkmark(g: *mut GpGraphics, x: i32, y: i32, size: i32, color: u32, stroke_w: f32) {
-    let mut pen: *mut GpPen = std::ptr::null_mut();
-    GdipCreatePen1(color, stroke_w, UnitPixel, &mut pen);
+unsafe fn draw_check_badge(g: *mut GpGraphics, x: i32, y: i32, size: i32, dpi: u32) {
     let s = size as f32;
-    let x1 = x as f32 + s * 0.24;
+    let mut brush: *mut GpBrush = std::ptr::null_mut();
+    GdipCreateSolidFill(GREEN_CHECK, &mut brush as *mut _ as *mut _);
+    GdipFillEllipse(g, brush, x as f32, y as f32, s, s);
+    GdipDeleteBrush(brush);
+
+    let stroke_w = (1.75 * dpi as f32 / 96.0).max(1.5);
+    let mut pen: *mut GpPen = std::ptr::null_mut();
+    GdipCreatePen1(BG_WHITE, stroke_w, UnitPixel, &mut pen);
+    GdipSetPenStartCap(pen, LineCapRound);
+    GdipSetPenEndCap(pen, LineCapRound);
+    GdipSetPenLineJoin(pen, LineJoinRound);
+
+    let x1 = x as f32 + s * 0.27;
     let y1 = y as f32 + s * 0.52;
-    let x2 = x as f32 + s * 0.43;
-    let y2 = y as f32 + s * 0.71;
-    let x3 = x as f32 + s * 0.77;
-    let y3 = y as f32 + s * 0.31;
+    let x2 = x as f32 + s * 0.44;
+    let y2 = y as f32 + s * 0.69;
+    let x3 = x as f32 + s * 0.74;
+    let y3 = y as f32 + s * 0.34;
     GdipDrawLine(g, pen, x1, y1, x2, y2);
     GdipDrawLine(g, pen, x2, y2, x3, y3);
     GdipDeletePen(pen);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn draw_button(
     g: *mut GpGraphics,
     hdc: HDC,
@@ -436,7 +533,9 @@ fn draw_button(
     dpi: u32,
 ) {
     unsafe {
-        fill_round_rect(g, rect.x, rect.y, rect.w, rect.h, radius, fill);
+        if fill != 0 {
+            fill_round_rect(g, rect.x, rect.y, rect.w, rect.h, radius, fill);
+        }
         if let Some(b) = border {
             stroke_round_rect(
                 g,
@@ -496,13 +595,9 @@ fn render_window_into_dib(
         }
         let old_bmp = SelectObject(mem_dc, dib as HGDIOBJ);
 
-        // Paint everything cleanly onto mem_dc
         paint_ui(mem_dc, width, height, dpi, state);
-
-        // Blit to live window DC
         BitBlt(hdc_target, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);
 
-        // Optionally copy RGBA pixels for PNG screenshot verification
         let captured = if state.screenshot_path.is_some() && !state.screenshot_saved {
             let total_pixels = (width as usize) * (height as usize);
             let bgra = std::slice::from_raw_parts(bits as *const u8, total_pixels * 4);
@@ -529,50 +624,56 @@ fn render_window_into_dib(
 fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
     let s = |v: i32| sc(v, dpi);
     let sf = |v: f32| v * (dpi as f32 / 96.0);
-    let pad = s(24);
+    let pad = s(20);
     let content_w = w - pad * 2;
     let stroke_1 = sf(1.0).max(1.0);
 
     state.hit_rects.clear();
 
-    let f_title = create_font(dpi, 16, true);
-    let f_sub = create_font(dpi, 9, false);
-    let f_h2 = create_font(dpi, 11, true);
-    let f_body = create_font(dpi, 9, false);
-    let f_btn = create_font(dpi, 9, true);
-    let f_small = create_font(dpi, 8, false);
+    // Pixel-exact ClearType Segoe UI fonts scaled cleanly across 100% / 125% / 150% DPI
+    let f_app_title = create_font_px(dpi, 18, true);
+    let f_row_title = create_font_px(dpi, 14, true);
+    let f_body = create_font_px(dpi, 12, false);
+    let f_btn = create_font_px(dpi, 12, true);
+    let f_meta = create_font_px(dpi, 12, false);
+    let f_meta_bold = create_font_px(dpi, 12, true);
 
     unsafe {
         let mut g: *mut GpGraphics = std::ptr::null_mut();
         GdipCreateFromHDC(hdc, &mut g);
-        GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
+        GdipSetSmoothingMode(g, SmoothingModeHighQuality);
+        GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
 
-        // Full white canvas
-        fill_round_rect(g, -2, -2, w + 4, h + 4, 0.0, BG_WHITE);
+        // Clean Crisp White base
+        fill_rect(g, 0, 0, w, h, BG_WHITE);
 
-        // --- Header ---
-        draw_text_line(hdc, f_title, INK_PRIMARY, "ARK Patcher", pad, s(14), s(260), s(26), false);
+        // =====================================================================
+        // 1. Header + One-Line Steam Sub-bar (0 .. HEADER_H)
+        // =====================================================================
+        let header_h = s(HEADER_H);
+
+        // Title left
         draw_text_line(
             hdc,
-            f_sub,
-            INK_SECONDARY,
-            "Patch Steam installs and launch ARK normally",
+            f_app_title,
+            INK_PRIMARY,
+            "ARK Patcher",
             pad,
-            s(40),
-            s(360),
-            s(18),
+            s(14),
+            s(220),
+            s(26),
             false,
         );
 
-        // Segmented game selector (ASA | ASE)
-        let seg_w = s(148);
-        let seg_h = s(34);
+        // Compact segmented selector (ASA | ASE) right
+        let seg_w = s(108);
+        let seg_h = s(28);
         let seg_x = w - pad - seg_w;
-        let seg_y = s(18);
-        fill_round_rect(g, seg_x, seg_y, seg_w, seg_h, sf(7.0), BG_SURFACE);
-        stroke_round_rect(g, seg_x, seg_y, seg_w, seg_h, sf(7.0), BORDER_SUBTLE, stroke_1);
+        let seg_y = s(14);
+        fill_round_rect(g, seg_x, seg_y, seg_w, seg_h, sf(6.0), BG_SURFACE);
+        stroke_round_rect(g, seg_x, seg_y, seg_w, seg_h, sf(6.0), DIVIDER, stroke_1);
 
-        let seg_pad = s(3);
+        let seg_pad = s(2);
         let half_w = (seg_w - seg_pad * 2) / 2;
         let tab_asa = HitRect {
             id: ControlId::TabAsa,
@@ -601,258 +702,165 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             } else if hovered {
                 BG_NEUTRAL_HOVER
             } else {
-                0x0000_0000
+                0
             };
             if fill != 0 {
-                fill_round_rect(g, tab.x, tab.y, tab.w, tab.h, sf(5.0), fill);
+                fill_round_rect(g, tab.x, tab.y, tab.w, tab.h, sf(4.5), fill);
             }
-            let txt_col = if active { BG_WHITE } else { INK_SECONDARY };
+            let txt_col = if active { BG_WHITE } else { INK_BODY };
             draw_text_line(hdc, f_btn, txt_col, label, tab.x, tab.y, tab.w, tab.h, true);
         }
 
-        draw_hline(g, 0, w, s(70), BORDER_SUBTLE, stroke_1);
+        // One-line muted Steam folder link: "Steam: ARK Survival Ascended · Change"
+        let sub_y = s(44);
+        let sub_h = s(18);
+        let (folder_label, action_label, is_valid) = state.steam_folder_label();
+        let sep_text = " \u{00B7} ";
+        let sep_w = measure_text_width(hdc, f_meta, sep_text);
+        let act_font = if is_valid { f_meta } else { f_meta_bold };
+        let act_w = measure_text_width(hdc, act_font, action_label);
+        let max_folder_w = (content_w - sep_w - act_w - s(4)).max(s(80));
+        let raw_folder_w = measure_text_width(hdc, f_meta, &folder_label);
+        let folder_w = raw_folder_w.min(max_folder_w);
 
-        // --- Game Install Folder & Launch Options ---
-        let mut y = s(84);
-        let browse_w = s(88);
-        let browse_h = s(32);
-        let browse_rect = HitRect {
-            id: ControlId::BrowseFolder,
-            x: w - pad - browse_w,
-            y: y + s(4),
-            w: browse_w,
-            h: browse_h,
-            enabled: true,
-        };
-        state.hit_rects.push(browse_rect);
+        let folder_col = if is_valid { INK_MUTED } else { INK_DANGER };
+        draw_text_line(hdc, f_meta, folder_col, &folder_label, pad, sub_y, folder_w, sub_h, false);
 
-        draw_text_line(
-            hdc,
-            f_h2,
-            INK_PRIMARY,
-            state.game.display_name(),
-            pad,
-            y,
-            content_w - browse_w - s(12),
-            s(20),
-            false,
-        );
+        let sep_x = pad + folder_w;
+        draw_text_line(hdc, f_meta, INK_FAINT, sep_text, sep_x, sub_y, sep_w, sub_h, false);
 
-        let path_text = match &state.status.game_dir {
-            Some(p) if state.status.game_dir_valid => p.display().to_string(),
-            Some(p) => format!("Invalid folder: {}", p.display()),
-            None => "Game folder not detected — click Browse to locate it".to_string(),
-        };
-        let path_color = if state.status.game_dir_valid {
-            INK_SECONDARY
-        } else {
-            INK_DANGER
-        };
-        draw_text_line(
-            hdc,
-            f_small,
-            path_color,
-            &path_text,
-            pad,
-            y + s(21),
-            content_w - browse_w - s(12),
-            s(18),
-            false,
-        );
-
-        let browse_fill = if state.hovered == Some(ControlId::BrowseFolder) {
-            BG_NEUTRAL_HOVER
-        } else {
-            BG_WHITE
-        };
-        draw_button(
-            g,
-            hdc,
-            f_btn,
-            browse_rect,
-            "Browse...",
-            browse_fill,
-            Some(BORDER_STRONG),
-            INK_PRIMARY,
-            sf(6.0),
-            dpi,
-        );
-
-        y += s(46);
-
-        // Launch Options Strip (shows exact live Steam localconfig.vdf LaunchOptions)
-        let launch_h = s(30);
-        fill_round_rect(g, pad, y, content_w, launch_h, sf(6.0), BG_SURFACE);
-        stroke_round_rect(g, pad, y, content_w, launch_h, sf(6.0), BORDER_SUBTLE, stroke_1);
-        let launch_summary = if let Some(first_user) = state.status.steam_users.first() {
-            if first_user.launch_options.trim().is_empty() {
-                "Steam launch options: stock (none)".to_string()
+        let act_x = sep_x + sep_w;
+        let browse_hover = state.hovered == Some(ControlId::BrowseFolder);
+        let browse_press = state.pressed == Some(ControlId::BrowseFolder);
+        let act_col = if !is_valid {
+            if browse_press {
+                ORANGE_PRESSED
+            } else if browse_hover {
+                ORANGE_HOVER
             } else {
-                format!("Steam launch options: {}", first_user.launch_options)
+                ORANGE_PRIMARY
             }
+        } else if browse_press {
+            ORANGE_PRESSED
+        } else if browse_hover {
+            ORANGE_PRIMARY
         } else {
-            "Steam launch options: Steam user config not found".to_string()
+            INK_BODY
         };
         draw_text_line(
             hdc,
-            f_small,
-            INK_SECONDARY,
-            &launch_summary,
-            pad + s(10),
-            y,
-            content_w - s(20),
-            launch_h,
+            act_font,
+            act_col,
+            action_label,
+            act_x,
+            sub_y,
+            act_w + s(2),
+            sub_h,
             false,
         );
+        let ul_col = if browse_hover || browse_press || !is_valid {
+            act_col
+        } else {
+            BORDER_BTN
+        };
+        draw_hline(g, act_x, act_x + act_w, sub_y + sub_h - s(2), ul_col, stroke_1);
+        state.hit_rects.push(HitRect {
+            id: ControlId::BrowseFolder,
+            x: act_x - s(4),
+            y: sub_y - s(3),
+            w: act_w + s(8),
+            h: sub_h + s(6),
+            enabled: true,
+        });
 
-        y += launch_h + s(12);
+        draw_hline(g, 0, w, header_h, DIVIDER, stroke_1);
 
-        // Conditional Steam Running Warning Banner (shown ONLY when steam.exe is detected running)
-        if state.status.steam_running {
-            let warn_h = s(32);
-            fill_round_rect(g, pad, y, content_w, warn_h, sf(6.0), BG_WARN);
-            stroke_round_rect(g, pad, y, content_w, warn_h, sf(6.0), BORDER_WARN, stroke_1);
-            draw_text_line(
-                hdc,
-                f_small,
-                INK_WARN,
-                "Steam is running — restart Steam after patching so launch options apply.",
-                pad + s(10),
-                y,
-                content_w - s(20),
-                warn_h,
-                false,
-            );
-            y += warn_h + s(12);
-        }
+        // =====================================================================
+        // 2. Two Clean Feature Rows (Zero Checkboxes, Zero Nested Cards)
+        // =====================================================================
+        let row_h = s(ROW_H);
+        let btn_w = s(80);
+        let btn_h = s(32);
+        let check_sz = s(15);
+        let gap_to_btn = s(16);
 
-        // --- Two Independent Patch Modules ---
-        let row_h = s(104);
-        let btn_w = s(96);
-        let btn_h = s(34);
-        let modules_ui = [
+        let rows = [
             (
-                PatchModule::Perf,
                 ControlId::PerfAction,
                 state.status.perf_installed,
+                state.game.module_title(PatchModule::Perf),
                 state.game.perf_summary(),
-                format!(
-                    "Files: {}, {}",
-                    state.game.loader_dll_name(),
-                    state.game.perf_payload_dll_name()
-                ),
             ),
             (
-                PatchModule::Stream,
                 ControlId::StreamAction,
                 state.status.stream_installed,
+                state.game.module_title(PatchModule::Stream),
                 state.game.stream_disk_summary(),
-                match state.game.stream_sidecar_exe_name() {
-                    Some(sidecar) => {
-                        format!("Files: {}, {}, ark-stream.json", state.game.loader_dll_name(), sidecar)
-                    }
-                    None => format!("Files: {}, ark-stream.json", state.game.loader_dll_name()),
-                },
             ),
         ];
 
-        for (module, ctrl_id, installed, desc, files_line) in modules_ui {
-            let row_fill = if installed { BG_ROW_ACTIVE } else { BG_WHITE };
-            let row_border = if installed {
-                BORDER_ORANGE_SOFT
-            } else {
-                BORDER_SUBTLE
-            };
-            fill_round_rect(g, pad, y, content_w, row_h, sf(8.0), row_fill);
-            stroke_round_rect(g, pad, y, content_w, row_h, sf(8.0), row_border, stroke_1);
+        for (i, (ctrl_id, installed, title, desc)) in rows.into_iter().enumerate() {
+            let row_y = header_h + (i as i32) * row_h + s(1);
+            let band_h = row_h - s(1);
 
-            // Clean status check indicator on the left (also directly clickable to toggle)
-            let chk_sz = s(20);
-            let chk_x = pad + s(16);
-            let chk_y = y + s(18);
-            state.hit_rects.push(HitRect {
-                id: ctrl_id,
-                x: chk_x - s(4),
-                y: chk_y - s(4),
-                w: chk_sz + s(8),
-                h: chk_sz + s(8),
-                enabled: state.status.game_dir_valid,
-            });
+            // Subtle calm tint when installed; crisp white when stock
             if installed {
-                fill_round_rect(g, chk_x, chk_y, chk_sz, chk_sz, sf(5.0), ORANGE_PRIMARY);
-                draw_checkmark(g, chk_x, chk_y, chk_sz, BG_WHITE, sf(2.0));
+                fill_rect(g, 0, row_y, w, band_h, BG_ROW_ACTIVE);
+            }
+
+            let btn_x = w - pad - btn_w;
+            let btn_y = row_y + (band_h - btn_h) / 2;
+            let text_max_w = btn_x - pad - gap_to_btn;
+
+            // Title row (green check circle inline left of title when active)
+            let title_y = row_y + s(19);
+            let title_h = s(20);
+            if installed {
+                draw_check_badge(g, pad, title_y + (title_h - check_sz) / 2 + s(1), check_sz, dpi);
+                let title_x = pad + check_sz + s(7);
+                draw_text_line(
+                    hdc,
+                    f_row_title,
+                    INK_PRIMARY,
+                    title,
+                    title_x,
+                    title_y,
+                    text_max_w - check_sz - s(7),
+                    title_h,
+                    false,
+                );
             } else {
-                fill_round_rect(g, chk_x, chk_y, chk_sz, chk_sz, sf(5.0), BG_WHITE);
-                stroke_round_rect(
-                    g,
-                    chk_x,
-                    chk_y,
-                    chk_sz,
-                    chk_sz,
-                    sf(5.0),
-                    BORDER_STRONG,
-                    sf(1.5),
+                draw_text_line(
+                    hdc,
+                    f_row_title,
+                    INK_PRIMARY,
+                    title,
+                    pad,
+                    title_y,
+                    text_max_w,
+                    title_h,
+                    false,
                 );
             }
 
-            let text_x = chk_x + chk_sz + s(12);
-            let text_w = content_w - (text_x - pad) - btn_w - s(24);
-
-            draw_text_line(
-                hdc,
-                f_h2,
-                INK_PRIMARY,
-                module.title(),
-                text_x,
-                y + s(15),
-                text_w,
-                s(22),
-                false,
-            );
-            draw_text_line(
+            // Plain 1-sentence player-benefit description (clean 2-line wrap)
+            draw_text_wrapped(
                 hdc,
                 f_body,
-                INK_SECONDARY,
+                INK_BODY,
                 desc,
-                text_x,
-                y + s(40),
-                text_w,
-                s(20),
-                false,
-            );
-            draw_text_line(
-                hdc,
-                f_small,
-                INK_MUTED,
-                &files_line,
-                text_x,
-                y + s(64),
-                text_w,
-                s(18),
-                false,
+                pad,
+                row_y + s(43),
+                text_max_w,
+                s(40),
             );
 
-            // Right side: concise plain state text + direct Install/Remove button
-            let act_x = pad + content_w - btn_w - s(16);
-            let status_txt = if installed { "Installed" } else { "Not installed" };
-            let status_col = if installed { INK_SUCCESS } else { INK_MUTED };
-            draw_text_line(
-                hdc,
-                f_small,
-                status_col,
-                status_txt,
-                act_x,
-                y + s(16),
-                btn_w,
-                s(18),
-                true,
-            );
-
+            // Single unmistakable right-aligned action button
             let enabled = state.status.game_dir_valid;
             let btn_rect = HitRect {
                 id: ctrl_id,
-                x: act_x,
-                y: y + s(42),
+                x: btn_x,
+                y: btn_y,
                 w: btn_w,
                 h: btn_h,
                 enabled,
@@ -861,13 +869,16 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
 
             let is_hover = state.hovered == Some(ctrl_id);
             let is_press = state.pressed == Some(ctrl_id);
+
             if installed {
-                let fill = if !enabled {
-                    BG_DISABLED
-                } else if is_press || is_hover {
-                    BG_DANGER_HOVER
+                let (fill, border, text_col) = if !enabled {
+                    (BG_DISABLED, DIVIDER, INK_FAINT)
+                } else if is_press {
+                    (BG_DANGER_PRESSED, BORDER_DANGER_PRESSED, INK_DANGER_PRESSED)
+                } else if is_hover {
+                    (BG_DANGER_HOVER, BORDER_DANGER_HOVER, INK_DANGER)
                 } else {
-                    BG_WHITE
+                    (BG_WHITE, BORDER_BTN, INK_BTN_OUTLINE)
                 };
                 draw_button(
                     g,
@@ -876,20 +887,20 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                     btn_rect,
                     "Remove",
                     fill,
-                    Some(if enabled { BORDER_DANGER } else { BORDER_SUBTLE }),
-                    if enabled { INK_DANGER } else { INK_MUTED },
+                    Some(border),
+                    text_col,
                     sf(6.0),
                     dpi,
                 );
             } else {
-                let fill = if !enabled {
-                    BG_DISABLED
+                let (fill, border, text_col) = if !enabled {
+                    (BG_DISABLED, Some(DIVIDER), INK_FAINT)
                 } else if is_press {
-                    ORANGE_PRESSED
+                    (ORANGE_PRESSED, None, BG_WHITE)
                 } else if is_hover {
-                    ORANGE_HOVER
+                    (ORANGE_HOVER, None, BG_WHITE)
                 } else {
-                    ORANGE_PRIMARY
+                    (ORANGE_PRIMARY, None, BG_WHITE)
                 };
                 draw_button(
                     g,
@@ -898,128 +909,102 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                     btn_rect,
                     "Install",
                     fill,
-                    if enabled { None } else { Some(BORDER_SUBTLE) },
-                    if enabled { BG_WHITE } else { INK_MUTED },
+                    border,
+                    text_col,
                     sf(6.0),
                     dpi,
                 );
             }
 
-            y += row_h + s(12);
+            draw_hline(g, 0, w, header_h + ((i as i32) + 1) * row_h, DIVIDER, stroke_1);
         }
 
-        // --- Footer Bar ---
-        let footer_y = h - s(64);
-        draw_hline(g, 0, w, footer_y, BORDER_SUBTLE, stroke_1);
+        // =====================================================================
+        // 3. One-Line Footer + Subtle "Remove all" (ONLY when both installed)
+        // =====================================================================
+        let footer_y = header_h + row_h * 2 + s(1);
+        let footer_h = (h - footer_y).max(s(FOOTER_H - 1));
+        let (footer_kind, footer_msg) = state.footer_state();
 
-        let remove_all_w = s(106);
-        let install_both_w = s(108);
-        let f_btn_h = s(34);
-        let f_btn_y = footer_y + s(15);
+        let footer_bg = match footer_kind {
+            FooterKind::SteamRestart => BG_WARN,
+            FooterKind::Error => BG_ERROR,
+            FooterKind::Stock | FooterKind::Installed => BG_FOOTER,
+        };
+        fill_rect(g, 0, footer_y, w, footer_h, footer_bg);
 
         let both_installed = state.status.perf_installed && state.status.stream_installed;
-        let any_installed = state.status.perf_installed || state.status.stream_installed;
+        let show_remove_all = both_installed && state.status.game_dir_valid;
 
-        let remove_all_rect = HitRect {
-            id: ControlId::RemoveAll,
-            x: w - pad - remove_all_w,
-            y: f_btn_y,
-            w: remove_all_w,
-            h: f_btn_h,
-            enabled: state.status.game_dir_valid && any_installed,
-        };
-        let install_both_rect = HitRect {
-            id: ControlId::InstallBoth,
-            x: remove_all_rect.x - s(8) - install_both_w,
-            y: f_btn_y,
-            w: install_both_w,
-            h: f_btn_h,
-            enabled: state.status.game_dir_valid && !both_installed,
-        };
-        state.hit_rects.push(install_both_rect);
-        state.hit_rects.push(remove_all_rect);
+        let mut msg_w = content_w;
+        if show_remove_all {
+            let ra_label = "Remove all";
+            let ra_text_w = measure_text_width(hdc, f_meta_bold, ra_label);
+            let ra_pad_x = s(6);
+            let ra_h = s(24);
+            let ra_y = footer_y + (footer_h - ra_h) / 2;
+            let ra_text_x = w - pad - ra_text_w;
+            let ra_rect = HitRect {
+                id: ControlId::RemoveAll,
+                x: ra_text_x - ra_pad_x,
+                y: ra_y,
+                w: ra_text_w + ra_pad_x * 2,
+                h: ra_h,
+                enabled: true,
+            };
+            state.hit_rects.push(ra_rect);
 
-        let ib_fill = if !install_both_rect.enabled {
-            BG_DISABLED
-        } else if state.hovered == Some(ControlId::InstallBoth) {
-            INK_HOVER
-        } else {
-            INK_PRIMARY
-        };
-        draw_button(
-            g,
-            hdc,
-            f_btn,
-            install_both_rect,
-            "Install Both",
-            ib_fill,
-            if install_both_rect.enabled {
-                None
+            let is_hover = state.hovered == Some(ControlId::RemoveAll);
+            let is_press = state.pressed == Some(ControlId::RemoveAll);
+            let (fill, txt_col) = if is_press {
+                (BG_DANGER_PRESSED, INK_DANGER_PRESSED)
+            } else if is_hover {
+                (BG_DANGER_HOVER, INK_DANGER)
             } else {
-                Some(BORDER_SUBTLE)
-            },
-            if install_both_rect.enabled {
-                BG_WHITE
-            } else {
-                INK_MUTED
-            },
-            sf(6.0),
-            dpi,
-        );
+                (0, INK_MUTED)
+            };
+            if fill != 0 {
+                fill_round_rect(g, ra_rect.x, ra_rect.y, ra_rect.w, ra_rect.h, sf(5.0), fill);
+            }
+            draw_text_line(
+                hdc,
+                f_meta_bold,
+                txt_col,
+                ra_label,
+                ra_text_x,
+                ra_y,
+                ra_text_w + s(2),
+                ra_h,
+                false,
+            );
+            msg_w = ra_rect.x - pad - s(8);
+        }
 
-        let ra_fill = if !remove_all_rect.enabled {
-            BG_DISABLED
-        } else if state.hovered == Some(ControlId::RemoveAll) {
-            BG_DANGER_HOVER
-        } else {
-            BG_WHITE
-        };
-        draw_button(
-            g,
-            hdc,
-            f_btn,
-            remove_all_rect,
-            "Remove All",
-            ra_fill,
-            Some(if remove_all_rect.enabled {
-                BORDER_DANGER
-            } else {
-                BORDER_SUBTLE
-            }),
-            if remove_all_rect.enabled {
-                INK_DANGER
-            } else {
-                INK_MUTED
-            },
-            sf(6.0),
-            dpi,
-        );
-
-        let msg_max_w = install_both_rect.x - pad - s(12);
-        let msg_color = if state.message_is_error {
-            INK_DANGER
-        } else {
-            INK_SECONDARY
+        let (msg_font, msg_col) = match footer_kind {
+            FooterKind::Stock => (f_meta, INK_MUTED),
+            FooterKind::Installed => (f_meta, INK_BTN_OUTLINE),
+            FooterKind::SteamRestart => (f_meta_bold, INK_WARN),
+            FooterKind::Error => (f_meta_bold, INK_DANGER),
         };
         draw_text_line(
             hdc,
-            f_small,
-            msg_color,
-            &state.message,
+            msg_font,
+            msg_col,
+            &footer_msg,
             pad,
-            footer_y + s(16),
-            msg_max_w,
-            s(32),
+            footer_y,
+            msg_w,
+            footer_h,
             false,
         );
 
         GdipDeleteGraphics(g);
-        DeleteObject(f_title as HGDIOBJ);
-        DeleteObject(f_sub as HGDIOBJ);
-        DeleteObject(f_h2 as HGDIOBJ);
+        DeleteObject(f_app_title as HGDIOBJ);
+        DeleteObject(f_row_title as HGDIOBJ);
         DeleteObject(f_body as HGDIOBJ);
         DeleteObject(f_btn as HGDIOBJ);
-        DeleteObject(f_small as HGDIOBJ);
+        DeleteObject(f_meta as HGDIOBJ);
+        DeleteObject(f_meta_bold as HGDIOBJ);
     }
 }
 
@@ -1106,11 +1091,44 @@ unsafe extern "system" fn wnd_proc(
                 &white_cap as *const u32 as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
+            let dark_text: u32 = 0x0028_1810; // COLORREF BGR for #101828
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                36, // DWMWA_TEXT_COLOR
+                &dark_text as *const u32 as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
             0
         }
         WM_ERASEBKGND => 1,
+        WM_DPICHANGED => {
+            let new_dpi = (wparam & 0xFFFF) as u32;
+            let suggested = lparam as *const RECT;
+            if !suggested.is_null() && new_dpi > 0 {
+                let style = WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+                let mut r = RECT {
+                    left: 0,
+                    top: 0,
+                    right: sc(BASE_W, new_dpi),
+                    bottom: sc(BASE_H, new_dpi),
+                };
+                AdjustWindowRectExForDpi(&mut r, style, 0, 0, new_dpi);
+                SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    (*suggested).left,
+                    (*suggested).top,
+                    r.right - r.left,
+                    r.bottom - r.top,
+                    0x0004 | 0x0010, // SWP_NOZORDER | SWP_NOACTIVATE
+                );
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
         WM_SETCURSOR => {
-            let over_btn = STATE.with(|cell| cell.borrow().as_ref().and_then(|s| s.hovered).is_some());
+            let over_btn =
+                STATE.with(|cell| cell.borrow().as_ref().and_then(|s| s.hovered).is_some());
             if (lparam & 0xFFFF) == 1 {
                 let cur = LoadCursorW(
                     std::ptr::null_mut(),
@@ -1123,9 +1141,14 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_MOUSEMOVE => {
             let (x, y) = lparam_xy(lparam);
+            let mut need_track = false;
             let changed = STATE.with(|cell| {
                 let mut b = cell.borrow_mut();
                 let Some(st) = b.as_mut() else { return false };
+                if !st.tracking_mouse_leave {
+                    st.tracking_mouse_leave = true;
+                    need_track = true;
+                }
                 let hit = hit_test(st, x, y);
                 if st.hovered != hit {
                     st.hovered = hit;
@@ -1133,6 +1156,28 @@ unsafe extern "system" fn wnd_proc(
                 } else {
                     false
                 }
+            });
+            if need_track {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                TrackMouseEvent(&mut tme);
+            }
+            if changed {
+                InvalidateRect(hwnd, std::ptr::null(), 0);
+            }
+            0
+        }
+        WM_MOUSELEAVE => {
+            let changed = STATE.with(|cell| {
+                let mut b = cell.borrow_mut();
+                let Some(st) = b.as_mut() else { return false };
+                st.tracking_mouse_leave = false;
+                let had = st.hovered.take().is_some() || st.pressed.take().is_some();
+                had
             });
             if changed {
                 InvalidateRect(hwnd, std::ptr::null(), 0);
@@ -1187,11 +1232,9 @@ unsafe extern "system" fn wnd_proc(
                                     s.game_dir_overrides[game_idx(s.game)] = Some(chosen);
                                     s.refresh();
                                     if s.status.game_dir_valid {
-                                        s.message_is_error = false;
-                                        s.message = "Game folder updated.".to_string();
+                                        s.error_message = None;
                                     } else if let Some(err) = s.status.game_dir_error.clone() {
-                                        s.message_is_error = true;
-                                        s.message = err;
+                                        s.error_message = Some(humanize_error(&err));
                                     }
                                 }
                             });
@@ -1205,11 +1248,6 @@ unsafe extern "system" fn wnd_proc(
                     ControlId::StreamAction => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             s.toggle_module(PatchModule::Stream);
-                        }
-                    }),
-                    ControlId::InstallBoth => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut() {
-                            s.install_both();
                         }
                     }),
                     ControlId::RemoveAll => STATE.with(|c| {
@@ -1261,7 +1299,7 @@ unsafe extern "system" fn wnd_proc(
     }
 }
 
-/// Launch the native Win32 GUI window.
+/// Launch the compact native Win32 GUI window.
 pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
     unsafe {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1278,14 +1316,6 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
         }
 
         let is_screenshot = args.screenshot_path.is_some();
-        let initial_steam_warn = args
-            .steam_running_override
-            .unwrap_or_else(crate::steam::is_steam_running);
-        let logical_h = if initial_steam_warn {
-            BASE_H + 44
-        } else {
-            BASE_H
-        };
 
         STATE.with(|cell| {
             *cell.borrow_mut() = Some(AppState::new(args));
@@ -1317,7 +1347,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
             left: 0,
             top: 0,
             right: BASE_W,
-            bottom: logical_h,
+            bottom: BASE_H,
         };
         AdjustWindowRectExForDpi(&mut rect, style, 0, 0, 96);
 
@@ -1351,10 +1381,10 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
                 left: 0,
                 top: 0,
                 right: sc(BASE_W, actual_dpi),
-                bottom: sc(logical_h, actual_dpi),
+                bottom: sc(BASE_H, actual_dpi),
             };
             AdjustWindowRectExForDpi(&mut dpi_rect, style, 0, 0, actual_dpi);
-            windows_sys::Win32::UI::WindowsAndMessaging::SetWindowPos(
+            SetWindowPos(
                 hwnd,
                 std::ptr::null_mut(),
                 0,
@@ -1375,7 +1405,58 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
         }
 
         GdiplusShutdown(gdiplus_token);
-        let _ = POINT { x: 0, y: 0 };
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gui_dimensions_and_copy_have_zero_dev_jargon() {
+        assert!((420..=440).contains(&BASE_W), "width {BASE_W} outside compact 420-440px range");
+        assert!((310..=350).contains(&BASE_H), "height {BASE_H} outside compact 310-350px range");
+        assert_eq!(HEADER_H + ROW_H * 2 + FOOTER_H, BASE_H);
+
+        let forbidden = [
+            "VERSION.dll",
+            "d3d11.dll",
+            "asa_client_prof.dll",
+            "ark_payload.dll",
+            "ark-stream.json",
+            "-NoBattlEye",
+            "-NOSPLASH",
+            "-arkstream",
+            "-d3d12",
+            "Install Both",
+        ];
+
+        for g in Game::ALL {
+            for m in PatchModule::ALL {
+                let title = g.module_title(m);
+                let desc = match m {
+                    PatchModule::Perf => g.perf_summary(),
+                    PatchModule::Stream => g.stream_disk_summary(),
+                };
+                for bad in forbidden {
+                    assert!(!title.contains(bad), "title leaked jargon '{bad}': {title}");
+                    assert!(!desc.contains(bad), "desc leaked jargon '{bad}': {desc}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn dpi_scaling_preserves_compact_proportions() {
+        for dpi in [96u32, 120, 144] {
+            let w = sc(BASE_W, dpi);
+            let h = sc(BASE_H, dpi);
+            let header = sc(HEADER_H, dpi);
+            let row = sc(ROW_H, dpi);
+            let footer = h - header - row * 2;
+            assert!(w > 0 && h > 0);
+            assert!(footer >= sc(44, dpi), "footer cramped at {dpi} DPI: {footer}");
+        }
     }
 }

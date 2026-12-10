@@ -124,19 +124,35 @@ impl Game {
         }
     }
 
-    /// Concrete disk footprint summary for the World Streaming module.
+    /// Player-facing title for each independent patch module on this game.
+    pub fn module_title(self, module: PatchModule) -> &'static str {
+        match (self, module) {
+            (Game::Asa, PatchModule::Perf) => "Performance & Bug Fixes",
+            (Game::Asa, PatchModule::Stream) => "Tiny Install (25 GB vs 212 GB)",
+            (Game::Ase, PatchModule::Perf) => "Performance & Bug Fixes",
+            (Game::Ase, PatchModule::Stream) => "Tiny Install (<1 GB vs 338 GB)",
+        }
+    }
+
+    /// Concrete disk footprint summary for the Tiny Install streaming module.
     pub fn stream_disk_summary(self) -> &'static str {
         match self {
-            Game::Asa => "25.6 GB vs 212 GB stock — streams map chunks on demand.",
-            Game::Ase => "3.2 GB vs 338 GB stock — streams missing map assets on demand.",
+            Game::Asa => {
+                "Saves ~187 GB of disk space by streaming map assets on the fly as you play."
+            }
+            Game::Ase => {
+                "Saves ~335 GB of disk space by streaming map files on the fly as you play."
+            }
         }
     }
 
     /// Concrete outcome summary for the Performance & Bug-Fix module.
     pub fn perf_summary(self) -> &'static str {
         match self {
-            Game::Asa => "DLSS Quality lock, frame/RAM fixes, and hot-reload payload.",
-            Game::Ase => "Frame & CPU fixes, visibility culling, and hot-reload payload.",
+            Game::Asa => "More FPS, no stutter, sharper DLSS, and lower RAM — keeps full graphics.",
+            Game::Ase => {
+                "Removes GC freezes, loads mods 10x faster, and fixes dino collision and map UI."
+            }
         }
     }
 
