@@ -100,10 +100,16 @@ impl TempFixture {
         .unwrap();
         fs::write(payload_dir.join("ase").join("d3d11.dll"), b"ASE-LOADER-BYTES-V1").unwrap();
         fs::write(
-            payload_dir.join("ase").join("ark_payload.dll"),
-            b"ASE-PERF-PAYLOAD-V1",
+            payload_dir.join("ase").join("ark_symbols.bin"),
+            b"ARKSYMV1-TEST-COMPACT-SYMBOLS",
         )
         .unwrap();
+        write_test_signed_ase_payload(
+            &payload_dir.join("ase").join("ark-payload"),
+            1,
+            b"ASE-SIGNED-PAYLOAD-V1",
+            true,
+        );
 
         Self {
             root,
@@ -136,6 +142,38 @@ impl TempFixture {
 impl Drop for TempFixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn write_test_signed_ase_payload(dir: &Path, version: u64, dll_bytes: &[u8], with_state: bool) {
+    fs::create_dir_all(dir).unwrap();
+    let sha = sha256_bytes(dll_bytes);
+    let sig = "ab".repeat(64);
+    let manifest = serde_json::json!({
+        "version": version,
+        "sha256": sha,
+        "size": dll_bytes.len() as u64,
+        "abi": 1,
+        "min_loader": 1,
+        "built_at": 1796900000u64,
+        "note": format!("test-signed-v{version}"),
+        "sig": sig,
+        "url": format!("/api/client/payload/v/{version}/dll"),
+    });
+    fs::write(dir.join(format!("payload-v{version}.dll")), dll_bytes).unwrap();
+    fs::write(
+        dir.join(format!("payload-v{version}.manifest.json")),
+        format!("{}\n", serde_json::to_string(&manifest).unwrap()),
+    )
+    .unwrap();
+    if with_state {
+        fs::write(
+            dir.join("state.json"),
+            format!(
+                "{{\"highest_version\":{version},\"active_version\":{version},\"prev_version\":0,\"pending_probe\":0,\"failed_versions\":[]}}\n"
+            ),
+        )
+        .unwrap();
     }
 }
 
@@ -349,13 +387,33 @@ fn ase_stream_standalone_then_perf_then_selective_uninstall() {
     cfg.stream_origin_url = Some("http://10.0.0.5:8088".into());
     let win64 = Game::Ase.win64_dir(&fx.ase_dir);
 
-    // 1. Install Stream standalone on ASE (no Perf!)
+    // 1. Install Stream standalone on ASE (no Perf!) -> stages d3d11.dll + signed ark-payload/ + ark_symbols.bin + ark-stream.json (perf_hooks_enabled: false)
     let r1 = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
     assert!(!r1.perf_installed);
     assert!(r1.stream_installed);
     assert!(win64.join("d3d11.dll").exists());
+    assert!(win64.join("ark_symbols.bin").exists());
+    assert!(win64.join("ark-payload").join("payload-v1.dll").exists());
+    assert!(win64.join("ark-payload").join("payload-v1.manifest.json").exists());
+    assert!(win64.join("ark-payload").join("state.json").exists());
     assert!(win64.join(STREAM_CONFIG_FILENAME).exists());
-    assert!(!win64.join("ark_payload.dll").exists());
+    assert!(
+        !win64.join("ark_payload.dll").exists(),
+        "ASE must never stage a bare unsigned Win64/ark_payload.dll"
+    );
+    assert!(!win64.join(PERF_CONFIG_FILENAME).exists());
+
+    let sc1: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(STREAM_CONFIG_FILENAME)).unwrap())
+            .unwrap();
+    assert_eq!(sc1["schema_version"], 1);
+    assert_eq!(sc1["product"], "live-stream");
+    assert_eq!(sc1["game"], "ase");
+    assert_eq!(sc1["managed_by"], "ark-patcher");
+    assert_eq!(sc1["stream_enabled"], true);
+    assert_eq!(sc1["perf_hooks_enabled"], false);
+    assert_eq!(sc1["origin_url"], "http://10.0.0.5:8088");
+    assert_eq!(sc1["virtual_container"], "vfs-stream");
 
     let v1 = fx.read_vdf();
     assert_eq!(
@@ -363,30 +421,210 @@ fn ase_stream_standalone_then_perf_then_selective_uninstall() {
         Some("-NoBattlEye -arkstream=http://10.0.0.5:8088")
     );
 
-    // 2. Add Perf
+    // 2. Add Perf -> ark-stream.json flips perf_hooks_enabled: true; ark-payload/ ref-counted across both
     let r2 = install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     assert!(r2.perf_installed);
     assert!(r2.stream_installed);
-    assert!(win64.join("ark_payload.dll").exists());
+    assert!(!win64.join("ark_payload.dll").exists());
+    assert!(win64.join("ark-payload").join("payload-v1.dll").exists());
     assert!(win64.join(PERF_CONFIG_FILENAME).exists());
+    let sc2: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(STREAM_CONFIG_FILENAME)).unwrap())
+            .unwrap();
+    assert_eq!(sc2["perf_hooks_enabled"], true);
 
-    // 3. Remove Stream -> Perf & d3d11.dll remain, -arkstream removed, -NoBattlEye remains
+    // 3. Remove Stream -> Perf, d3d11.dll & signed ark-payload/ remain; ark-stream.json & ark_symbols.bin removed (PerfOnly zero streaming overhead!)
     let r3 = uninstall_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
     assert!(r3.perf_installed);
     assert!(!r3.stream_installed);
     assert!(win64.join("d3d11.dll").exists());
-    assert!(win64.join("ark_payload.dll").exists());
-    assert!(!win64.join(STREAM_CONFIG_FILENAME).exists());
+    assert!(win64.join("ark-payload").join("payload-v1.dll").exists());
+    assert!(win64.join("ark-payload").join("payload-v1.manifest.json").exists());
+    assert!(win64.join("ark-payload").join("state.json").exists());
+    assert!(win64.join(PERF_CONFIG_FILENAME).exists());
+    assert!(
+        !win64.join(STREAM_CONFIG_FILENAME).exists(),
+        "PerfOnly must remove ark-stream.json for zero streaming overhead"
+    );
+    assert!(
+        !win64.join("ark_symbols.bin").exists(),
+        "ark_symbols.bin should be removed when Stream is removed"
+    );
     let v3 = fx.read_vdf();
     assert_eq!(v3.get_launch_options("346110"), Some("-NoBattlEye"));
 
-    // 4. Remove Perf -> 0 leftovers, LaunchOptions key cleanly removed (was originally absent)
+    // 4. Remove Perf -> 0 leftovers including empty ark-payload/, LaunchOptions key cleanly removed
     let r4 = uninstall_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     assert!(!r4.perf_installed);
     assert!(!r4.stream_installed);
+    assert!(
+        !win64.join("ark-payload").exists(),
+        "empty ark-payload/ dir must be removed on full uninstall"
+    );
     assert_eq!(list_win64_files(&win64), vec!["ShooterGame.exe"]);
     let v4 = fx.read_vdf();
     assert_eq!(v4.get_launch_options("346110"), None);
+}
+
+#[test]
+fn ase_stream_only_add_perf_remove_perf_preserves_symbols_then_remove_stream_zero_leftovers() {
+    let fx = TempFixture::new("ase-stream-perf-roundtrip", None, Some("-nomansky -ResX=1920"));
+    let mut cfg = fx.cfg();
+    cfg.cache_mb = Some(4096);
+    cfg.ram_mb = Some(1024);
+    let win64 = Game::Ase.win64_dir(&fx.ase_dir);
+
+    // 1. StreamOnly: perf_hooks_enabled == false, ark_symbols.bin & signed ark-payload/ staged
+    let r1 = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    assert!(!r1.perf_installed);
+    assert!(r1.stream_installed);
+    assert!(win64.join("d3d11.dll").exists());
+    assert!(win64.join("ark_symbols.bin").exists());
+    assert!(win64.join("ark-payload").join("payload-v1.dll").exists());
+    assert!(win64.join("ark-payload").join("payload-v1.manifest.json").exists());
+    assert!(win64.join("ark-payload").join("state.json").exists());
+    assert!(!win64.join("ark_payload.dll").exists());
+
+    let sc1: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(STREAM_CONFIG_FILENAME)).unwrap())
+            .unwrap();
+    assert_eq!(sc1["schema_version"], 1);
+    assert_eq!(sc1["product"], "live-stream");
+    assert_eq!(sc1["game"], "ase");
+    assert_eq!(sc1["managed_by"], "ark-patcher");
+    assert_eq!(sc1["stream_enabled"], true);
+    assert_eq!(sc1["perf_hooks_enabled"], false);
+    assert_eq!(sc1["origin_url"], "http://127.0.0.1:8088");
+    assert_eq!(sc1["cache_mb"], 4096);
+    assert_eq!(sc1["ram_mb"], 1024);
+    assert_eq!(sc1["virtual_container"], "vfs-stream");
+
+    // 2. Add Perf (with default cache/ram config to prove custom Stream budgets are preserved) -> perf_hooks_enabled == true
+    let default_cfg = fx.cfg();
+    let r2 = install_modules(&default_cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
+    assert!(r2.perf_installed);
+    assert!(r2.stream_installed);
+    assert!(win64.join(PERF_CONFIG_FILENAME).exists());
+    let sc2: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(STREAM_CONFIG_FILENAME)).unwrap())
+            .unwrap();
+    assert_eq!(sc2["perf_hooks_enabled"], true);
+    assert_eq!(sc2["cache_mb"], 4096);
+    assert_eq!(sc2["ram_mb"], 1024);
+
+    // Verify receipt ref-counting: d3d11.dll + ark-payload/* owned by both; ark_symbols.bin owned by Stream
+    let rec_both = PatcherReceipt::load(Game::Ase, &fx.ase_dir).unwrap().unwrap();
+    for shared in [
+        "d3d11.dll",
+        "ark-payload/payload-v1.dll",
+        "ark-payload/payload-v1.manifest.json",
+        "ark-payload/state.json",
+    ] {
+        let entry = rec_both.files.get(shared).unwrap_or_else(|| panic!("missing receipt entry {shared}"));
+        assert!(entry.owners.contains(&PatchModule::Perf), "{shared} missing Perf owner");
+        assert!(entry.owners.contains(&PatchModule::Stream), "{shared} missing Stream owner");
+    }
+
+    // 3. Remove Perf -> perf_hooks_enabled flips back to false, ark_symbols.bin & signed ark-payload/ preserved
+    let r3 = uninstall_modules(&default_cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
+    assert!(!r3.perf_installed);
+    assert!(r3.stream_installed);
+    assert!(!win64.join(PERF_CONFIG_FILENAME).exists());
+    assert!(win64.join("d3d11.dll").exists());
+    assert!(win64.join("ark_symbols.bin").exists(), "ark_symbols.bin must be preserved after removing Perf");
+    assert!(win64.join("ark-payload").join("payload-v1.dll").exists());
+    assert!(win64.join("ark-payload").join("payload-v1.manifest.json").exists());
+    assert!(win64.join("ark-payload").join("state.json").exists());
+    let sc3: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(STREAM_CONFIG_FILENAME)).unwrap())
+            .unwrap();
+    assert_eq!(sc3["stream_enabled"], true);
+    assert_eq!(sc3["perf_hooks_enabled"], false);
+    assert_eq!(sc3["cache_mb"], 4096);
+    assert_eq!(sc3["ram_mb"], 1024);
+
+    let v3 = fx.read_vdf();
+    assert_eq!(
+        v3.get_launch_options("346110"),
+        Some("-nomansky -ResX=1920 -NoBattlEye -arkstream=http://127.0.0.1:8088")
+    );
+
+    // 4. Remove Stream -> 0 leftover files, empty ark-payload/ removed, exact original VDF restored
+    let r4 = uninstall_modules(&default_cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    assert!(!r4.perf_installed);
+    assert!(!r4.stream_installed);
+    assert!(!win64.join("ark-payload").exists());
+    assert_eq!(list_win64_files(&win64), vec!["ShooterGame.exe"]);
+    let v4 = fx.read_vdf();
+    assert_eq!(v4.get_launch_options("346110"), Some("-nomansky -ResX=1920"));
+}
+
+#[test]
+fn ase_signed_payload_fail_closed_and_missing_symbols_and_state_generation() {
+    let fx = TempFixture::new("ase-contracts", None, None);
+    let cfg = fx.cfg();
+    let win64 = Game::Ase.win64_dir(&fx.ase_dir);
+    let ase_payloads = fx.payload_dir.join("ase");
+
+    // 1. Missing ark_symbols.bin -> Stream fails closed, zero files written
+    let sym_bak = ase_payloads.join("ark_symbols.bin.off");
+    fs::rename(ase_payloads.join("ark_symbols.bin"), &sym_bak).unwrap();
+    let st_missing_sym = inspect_status(&cfg, Game::Ase);
+    assert!(st_missing_sym.payloads.perf_ready);
+    assert!(!st_missing_sym.payloads.stream_ready);
+    assert!(st_missing_sym
+        .payloads
+        .missing_stream
+        .iter()
+        .any(|m| m == "ark_symbols.bin"));
+    let err_sym = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap_err();
+    assert!(err_sym.contains("ark_symbols.bin"));
+    assert_eq!(list_win64_files(&win64), vec!["ShooterGame.exe"]);
+    fs::rename(&sym_bak, ase_payloads.join("ark_symbols.bin")).unwrap();
+
+    // 2. Tampered signed payload DLL (doesn't match manifest sha256) -> fails closed
+    fs::write(
+        ase_payloads.join("ark-payload").join("payload-v1.dll"),
+        b"TAMPERED-PAYLOAD-BYTES!",
+    )
+    .unwrap();
+    let err_tamper = install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap_err();
+    assert!(
+        err_tamper.contains("mismatch"),
+        "expected manifest size/sha256 mismatch error, got: {err_tamper}"
+    );
+    assert_eq!(list_win64_files(&win64), vec!["ShooterGame.exe"]);
+
+    // 3. Valid signed payload pair WITHOUT source state.json -> patcher auto-generates ark-payload/state.json and removes cleanly
+    fs::remove_dir_all(ase_payloads.join("ark-payload")).unwrap();
+    write_test_signed_ase_payload(
+        &ase_payloads.join("ark-payload"),
+        3,
+        b"ASE-SIGNED-PAYLOAD-V3",
+        false,
+    );
+    install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    assert!(win64.join("ark-payload").join("payload-v3.dll").exists());
+    assert!(win64.join("ark-payload").join("payload-v3.manifest.json").exists());
+    let gen_state: serde_json::Value = serde_json::from_str(
+        &fs::read_to_string(win64.join("ark-payload").join("state.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(gen_state["highest_version"], 3);
+    assert_eq!(gen_state["active_version"], 3);
+    uninstall_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+    assert_eq!(list_win64_files(&win64), vec!["ShooterGame.exe"]);
+
+    // 4. Online-loader fallback (no local ark-payload/ dir; d3d11.dll fetches signed payload via HTTPS)
+    fs::remove_dir_all(ase_payloads.join("ark-payload")).unwrap();
+    let r_online = install_modules(&cfg, Game::Ase, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
+    assert!(r_online.perf_installed && r_online.stream_installed);
+    assert!(win64.join("d3d11.dll").exists());
+    assert!(win64.join("ark_symbols.bin").exists());
+    assert!(!win64.join("ark-payload").exists());
+    assert!(!win64.join("ark_payload.dll").exists());
+    uninstall_modules(&cfg, Game::Ase, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
+    assert_eq!(list_win64_files(&win64), vec!["ShooterGame.exe"]);
 }
 
 #[test]

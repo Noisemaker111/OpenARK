@@ -7,7 +7,8 @@ use crate::manifest::{
     ManagedFileRecord, ModuleState, PatcherReceipt, SteamUserVdfState, sha256_bytes, sha256_file,
 };
 use crate::payloads::{
-    PayloadAvailability, probe_payload_availability, resolve_module_payloads,
+    PayloadAvailability, parse_signed_payload_version, probe_payload_availability,
+    resolve_module_payloads,
 };
 use crate::steam::{
     SteamUserConfig, detect_game_install, discover_localconfig_vdfs, is_steam_running,
@@ -274,6 +275,28 @@ fn install_managed_bytes(
     Ok(needs_write)
 }
 
+fn generate_ase_loader_state_json(version: u64) -> Vec<u8> {
+    format!(
+        "{{\"highest_version\":{version},\"active_version\":{version},\"prev_version\":0,\"pending_probe\":0,\"failed_versions\":[]}}\n"
+    )
+    .into_bytes()
+}
+
+/// Remove empty subdirectories inside `win64` left behind after removing nested managed files (e.g. `ark-payload/`).
+/// Uses `fs::remove_dir` which only removes strictly empty directories — never deletes non-empty user dirs.
+fn prune_empty_parent_dirs(win64: &Path, removed_file: &Path) {
+    let mut cur = removed_file.parent();
+    while let Some(dir) = cur {
+        if dir == win64 || !dir.starts_with(win64) {
+            break;
+        }
+        if fs::remove_dir(dir).is_err() {
+            break;
+        }
+        cur = dir.parent();
+    }
+}
+
 fn generate_perf_config_json(game: Game) -> Vec<u8> {
     let doc = serde_json::json!({
         "schema_version": 1,
@@ -432,12 +455,36 @@ pub fn install_modules(
     let now = unix_secs_now();
 
     for (module, payloads) in resolved_per_module {
+        let mut staged_ase_payload_ver: Option<u64> = None;
+        let mut staged_ase_state_json = false;
+
         for p in payloads {
+            if game == Game::Ase {
+                if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
+                    if let Some(v) = parse_signed_payload_version(fname, ".dll") {
+                        staged_ase_payload_ver = Some(v);
+                    } else if fname.eq_ignore_ascii_case("state.json") {
+                        staged_ase_state_json = true;
+                    }
+                }
+            }
             let bytes = fs::read(&p.source_path).map_err(|e| {
                 format!("Failed reading payload {}: {e}", p.source_path.display())
             })?;
             if install_managed_bytes(&mut receipt, &win64, &p.dest_filename, &bytes, module)? {
                 files_written.push(p.dest_filename);
+            }
+        }
+
+        // Ensure `ark-payload/state.json` points `ark-loader` at the staged signed payload version
+        // when the source `ark-payload/` directory only supplied `payload-v<N>.{dll,manifest.json}`.
+        if game == Game::Ase && !staged_ase_state_json {
+            if let Some(ver) = staged_ase_payload_ver {
+                let state_rel = "ark-payload/state.json";
+                let state_bytes = generate_ase_loader_state_json(ver);
+                if install_managed_bytes(&mut receipt, &win64, state_rel, &state_bytes, module)? {
+                    files_written.push(state_rel.to_string());
+                }
             }
         }
 
@@ -459,6 +506,8 @@ pub fn install_modules(
                     version: PATCHER_VERSION.to_string(),
                     launch_flags: flags,
                     stream_origin_url: None,
+                    stream_cache_mb: None,
+                    stream_ram_mb: None,
                 });
             }
             PatchModule::Stream => {
@@ -467,6 +516,8 @@ pub fn install_modules(
                     version: PATCHER_VERSION.to_string(),
                     launch_flags: flags,
                     stream_origin_url: Some(origin_url.clone()),
+                    stream_cache_mb: Some(cache_mb),
+                    stream_ram_mb: Some(ram_mb),
                 });
             }
         }
@@ -478,11 +529,19 @@ pub fn install_modules(
             .stream_origin_url
             .as_deref()
             .unwrap_or(DEFAULT_STREAM_ORIGIN_URL);
+        let eff_cache_mb = cfg
+            .cache_mb
+            .or(st.stream_cache_mb)
+            .unwrap_or(DEFAULT_STREAM_CACHE_MB);
+        let eff_ram_mb = cfg
+            .ram_mb
+            .or(st.stream_ram_mb)
+            .unwrap_or(DEFAULT_STREAM_RAM_MB);
         let cfg_bytes = generate_stream_config_json(
             game,
             stream_origin,
-            cache_mb,
-            ram_mb,
+            eff_cache_mb,
+            eff_ram_mb,
             receipt.perf.is_some(),
         );
         if install_managed_bytes(
@@ -585,6 +644,7 @@ pub fn uninstall_modules(
                     .map_err(|e| format!("Failed removing {}: {e}", full.display()))?;
                 files_removed.push(rec.rel_path.clone());
             }
+            let mut restored_here = false;
             if let Some(bak_name) = &rec.preexisting_backup {
                 let bak_path = win64.join(bak_name);
                 if bak_path.exists() {
@@ -596,7 +656,11 @@ pub fn uninstall_modules(
                         )
                     })?;
                     files_restored.push(rec.rel_path.clone());
+                    restored_here = true;
                 }
+            }
+            if !restored_here {
+                prune_empty_parent_dirs(&win64, &full);
             }
             empty_keys.push(key.clone());
         }
@@ -612,11 +676,19 @@ pub fn uninstall_modules(
             .stream_origin_url
             .as_deref()
             .unwrap_or(DEFAULT_STREAM_ORIGIN_URL);
+        let eff_cache_mb = cfg
+            .cache_mb
+            .or(st.stream_cache_mb)
+            .unwrap_or(DEFAULT_STREAM_CACHE_MB);
+        let eff_ram_mb = cfg
+            .ram_mb
+            .or(st.stream_ram_mb)
+            .unwrap_or(DEFAULT_STREAM_RAM_MB);
         let cfg_bytes = generate_stream_config_json(
             game,
             origin,
-            cfg.cache_mb.unwrap_or(DEFAULT_STREAM_CACHE_MB),
-            cfg.ram_mb.unwrap_or(DEFAULT_STREAM_RAM_MB),
+            eff_cache_mb,
+            eff_ram_mb,
             receipt.perf.is_some(),
         );
         if install_managed_bytes(

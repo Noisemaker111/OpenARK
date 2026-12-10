@@ -1,19 +1,19 @@
-// payloads.rs — Resolves signed loader, performance payload, and streaming sidecar artifacts from bundle or dev workspace with optional SHA-256 verification.
+// payloads.rs — Resolves signed loader, performance payload, ASE Ed25519-signed `ark-payload/` bundle, compact `ark_symbols.bin`, and streaming sidecar artifacts with fail-closed SHA-256 verification.
 
 use crate::game::{Game, PatchModule};
 use crate::manifest::sha256_file;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ResolvedPayloadFile {
-    /// Target filename inside `<game_dir>\ShooterGame\Binaries\Win64\`.
+    /// Target path relative to `<game_dir>\ShooterGame\Binaries\Win64\` (forward slashes, e.g. `d3d11.dll` or `ark-payload/payload-v1.dll`).
     pub dest_filename: String,
     /// Absolute path to the source artifact on disk.
     pub source_path: PathBuf,
-    /// True if shared across `Perf` and `Stream` (ref-counted loader DLL).
+    /// True if shared across `Perf` and `Stream` (ref-counted loader DLL or signed ASE payload bundle).
     pub shared_loader: bool,
 }
 
@@ -25,6 +25,42 @@ pub struct PayloadAvailability {
     pub missing_stream: Vec<String>,
     pub search_roots: Vec<PathBuf>,
 }
+
+/// Verified Ed25519-signed ASE payload pair (`payload-v<N>.dll` + `payload-v<N>.manifest.json` + optional `state.json`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedAsePayloadBundle {
+    pub version: u64,
+    pub dll_rel_dest: String,
+    pub dll_source: PathBuf,
+    pub manifest_rel_dest: String,
+    pub manifest_source: PathBuf,
+    pub state_source: Option<PathBuf>,
+}
+
+#[derive(Debug, Deserialize)]
+struct SignedAseManifestJson {
+    version: u64,
+    sha256: String,
+    size: u64,
+    abi: u32,
+    #[serde(default = "default_min_loader")]
+    min_loader: u32,
+    sig: String,
+}
+
+fn default_min_loader() -> u32 {
+    1
+}
+
+/// Candidate relative directories containing Ed25519-signed ASE `payload-v<N>.{dll,manifest.json}` pairs.
+const ASE_SIGNED_PAYLOAD_DIRS: &[&str] = &[
+    "ase/ark-payload",
+    "ark-payload",
+    "../ark-render/target/vps/ark-payload",
+    "../ark-render/target/x86_64-pc-windows-msvc/release/ark-payload",
+    "../ark-render/target/release/ark-payload",
+    "../ark-render/dist/ark-payload",
+];
 
 /// Candidate relative search paths inside a payload bundle (`payloads/`) or dev workspace.
 fn candidate_rel_paths(game: Game, dest_filename: &str) -> Vec<&'static str> {
@@ -51,14 +87,20 @@ fn candidate_rel_paths(game: Game, dest_filename: &str) -> Vec<&'static str> {
         (Game::Ase, "d3d11.dll") => vec![
             "ase/d3d11.dll",
             "d3d11.dll",
+            "../ark-render/target/vps/d3d11.dll",
+            "../ark-render/target/x86_64-pc-windows-msvc/release/d3d11.dll",
+            "target/vps/d3d11.dll",
             "target/release/d3d11.dll",
             "../ark-render/target/release/d3d11.dll",
         ],
-        (Game::Ase, "ark_payload.dll") => vec![
-            "ase/ark_payload.dll",
-            "ark_payload.dll",
-            "target/release/ark_payload.dll",
-            "../ark-render/target/release/ark_payload.dll",
+        (Game::Ase, "ark_symbols.bin") => vec![
+            "ase/ark_symbols.bin",
+            "ark_symbols.bin",
+            "../ark-render/target/vps/ark_symbols.bin",
+            "../ark-render/target/release/ark_symbols.bin",
+            "../ark-render/target/x86_64-pc-windows-msvc/release/ark_symbols.bin",
+            "../ark-render/dist/ark_symbols.bin",
+            "target/release/ark_symbols.bin",
         ],
         (Game::Ase, "ark-stream.exe") => vec![
             "ase/ark-stream.exe",
@@ -201,8 +243,154 @@ fn find_artifact(
     Ok(None)
 }
 
+/// Parses `payload-v<N>.dll` or `payload-v<N>.manifest.json` -> `Some(N)` for `N >= 1`.
+pub fn parse_signed_payload_version(filename: &str, suffix: &str) -> Option<u64> {
+    let stem = filename
+        .strip_prefix("payload-v")?
+        .strip_suffix(suffix)?;
+    if stem.is_empty() || !stem.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let ver = stem.parse::<u64>().ok()?;
+    (ver >= 1).then_some(ver)
+}
+
+/// Strict fail-closed validation of an ASE signed payload manifest + DLL pair before staging.
+fn verify_signed_ase_pair(
+    version: u64,
+    dll_path: &Path,
+    manifest_path: &Path,
+) -> Result<(), String> {
+    let raw = fs::read_to_string(manifest_path)
+        .map_err(|e| format!("Failed reading ASE manifest {}: {e}", manifest_path.display()))?;
+    let m: SignedAseManifestJson = serde_json::from_str(&raw)
+        .map_err(|e| format!("Invalid ASE manifest JSON {}: {e}", manifest_path.display()))?;
+
+    if m.version != version {
+        return Err(format!(
+            "ASE manifest version mismatch in {}: manifest says v{}, filename says v{version}",
+            manifest_path.display(),
+            m.version
+        ));
+    }
+    if m.abi == 0 || m.min_loader == 0 {
+        return Err(format!(
+            "Invalid ASE manifest ABI/min_loader in {}",
+            manifest_path.display()
+        ));
+    }
+    let sig_trim = m.sig.trim();
+    if sig_trim.len() != 128 || !sig_trim.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "ASE manifest {} is missing a valid 64-byte Ed25519 signature hex",
+            manifest_path.display()
+        ));
+    }
+    let expected_sha = m.sha256.trim().to_ascii_lowercase();
+    if expected_sha.len() != 64 || !expected_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!(
+            "ASE manifest {} has invalid sha256 field",
+            manifest_path.display()
+        ));
+    }
+    let (actual_sha, actual_len) = sha256_file(dll_path)?;
+    if actual_len != m.size {
+        return Err(format!(
+            "ASE signed payload size mismatch for {} (manifest {} B, file {} B)",
+            dll_path.display(),
+            m.size,
+            actual_len
+        ));
+    }
+    if actual_sha != expected_sha {
+        return Err(format!(
+            "ASE signed payload SHA-256 mismatch for {} (manifest {}, file {})",
+            dll_path.display(),
+            expected_sha,
+            actual_sha
+        ));
+    }
+    Ok(())
+}
+
+/// Discovers and verifies the highest-version Ed25519-signed ASE `ark-payload/` bundle in `roots`.
+/// Returns `Ok(None)` if no `ark-payload/` directory exists (`d3d11.dll` can still fetch over HTTPS).
+/// Fails closed (`Err`) if an `ark-payload/` directory exists with incomplete, corrupt, or tampered files.
+pub fn find_signed_ase_payload_bundle(
+    roots: &[PathBuf],
+) -> Result<Option<SignedAsePayloadBundle>, String> {
+    for root in roots {
+        for rel_dir in ASE_SIGNED_PAYLOAD_DIRS {
+            let dir = root.join(rel_dir);
+            if !dir.is_dir() {
+                continue;
+            }
+            let entries = fs::read_dir(&dir)
+                .map_err(|e| format!("Failed reading {}: {e}", dir.display()))?;
+            let mut dlls: BTreeMap<u64, PathBuf> = BTreeMap::new();
+            let mut manifests: BTreeMap<u64, PathBuf> = BTreeMap::new();
+            for ent in entries.flatten() {
+                let path = ent.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let name = ent.file_name().to_string_lossy().into_owned();
+                if let Some(v) = parse_signed_payload_version(&name, ".dll") {
+                    dlls.insert(v, path);
+                } else if let Some(v) = parse_signed_payload_version(&name, ".manifest.json") {
+                    manifests.insert(v, path);
+                }
+            }
+
+            let highest_pair = dlls
+                .iter()
+                .rev()
+                .find_map(|(&v, dpath)| manifests.get(&v).map(|mpath| (v, dpath.clone(), mpath.clone())));
+
+            match highest_pair {
+                Some((version, dll_source, manifest_source)) => {
+                    verify_against_bundle_checksums(root, &dll_source)?;
+                    verify_against_bundle_checksums(root, &manifest_source)?;
+                    verify_signed_ase_pair(version, &dll_source, &manifest_source)?;
+
+                    let state_candidate = dir.join("state.json");
+                    let state_source = if state_candidate.is_file() {
+                        verify_against_bundle_checksums(root, &state_candidate)?;
+                        let raw_state = fs::read_to_string(&state_candidate).map_err(|e| {
+                            format!("Failed reading {}: {e}", state_candidate.display())
+                        })?;
+                        let _: serde_json::Value = serde_json::from_str(&raw_state).map_err(|e| {
+                            format!("Invalid JSON in {}: {e}", state_candidate.display())
+                        })?;
+                        Some(state_candidate)
+                    } else {
+                        None
+                    };
+
+                    return Ok(Some(SignedAsePayloadBundle {
+                        version,
+                        dll_rel_dest: format!("ark-payload/payload-v{version}.dll"),
+                        dll_source,
+                        manifest_rel_dest: format!("ark-payload/payload-v{version}.manifest.json"),
+                        manifest_source,
+                        state_source,
+                    }));
+                }
+                None if !dlls.is_empty() || !manifests.is_empty() => {
+                    return Err(format!(
+                        "Incomplete ASE signed payload in {}: expected matching payload-v<N>.dll and payload-v<N>.manifest.json",
+                        dir.display()
+                    ));
+                }
+                None => {}
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// Resolve all required binary artifacts for a single module (`Perf` or `Stream`).
-/// Fails closed if any required binary is missing or fails checksum verification.
+/// Fails closed if any required binary is missing or fails checksum/manifest verification.
 pub fn resolve_module_payloads(
     game: Game,
     module: PatchModule,
@@ -223,16 +411,42 @@ pub fn resolve_module_payloads(
         None => missing.push(loader_name.to_string()),
     }
 
+    // ASE: both `Perf` and `Stream` run inside the Ed25519-signed `ark-payload/payload-vN.{dll,manifest.json}`
+    // verified by `d3d11.dll` (`ark-loader`), gated by `ark-stream.json` (`perf_hooks_enabled` / `stream_enabled`).
+    // Never stage a bare unsigned `Win64/ark_payload.dll`.
+    if game == Game::Ase {
+        if let Some(signed) = find_signed_ase_payload_bundle(&roots)? {
+            out.push(ResolvedPayloadFile {
+                dest_filename: signed.dll_rel_dest,
+                source_path: signed.dll_source,
+                shared_loader: true,
+            });
+            out.push(ResolvedPayloadFile {
+                dest_filename: signed.manifest_rel_dest,
+                source_path: signed.manifest_source,
+                shared_loader: true,
+            });
+            if let Some(state_src) = signed.state_source {
+                out.push(ResolvedPayloadFile {
+                    dest_filename: "ark-payload/state.json".to_string(),
+                    source_path: state_src,
+                    shared_loader: true,
+                });
+            }
+        }
+    }
+
     match module {
         PatchModule::Perf => {
-            let payload_name = game.perf_payload_dll_name();
-            match find_artifact(&roots, game, payload_name)? {
-                Some(src) => out.push(ResolvedPayloadFile {
-                    dest_filename: payload_name.to_string(),
-                    source_path: src,
-                    shared_loader: false,
-                }),
-                None => missing.push(payload_name.to_string()),
+            if let Some(payload_name) = game.perf_payload_dll_name() {
+                match find_artifact(&roots, game, payload_name)? {
+                    Some(src) => out.push(ResolvedPayloadFile {
+                        dest_filename: payload_name.to_string(),
+                        source_path: src,
+                        shared_loader: false,
+                    }),
+                    None => missing.push(payload_name.to_string()),
+                }
             }
         }
         PatchModule::Stream => {
@@ -252,6 +466,17 @@ pub fn resolve_module_payloads(
                     source_path: src,
                     shared_loader: false,
                 });
+            }
+
+            if let Some(sym_bin) = game.stream_symbols_bin_name() {
+                match find_artifact(&roots, game, sym_bin)? {
+                    Some(src) => out.push(ResolvedPayloadFile {
+                        dest_filename: sym_bin.to_string(),
+                        source_path: src,
+                        shared_loader: false,
+                    }),
+                    None => missing.push(sym_bin.to_string()),
+                }
             }
         }
     }
@@ -288,16 +513,25 @@ pub fn probe_payload_availability(game: Game, override_dir: Option<&Path>) -> Pa
         missing_perf.push(game.loader_dll_name().to_string());
         missing_stream.push(game.loader_dll_name().to_string());
     }
-    if find_artifact(&roots, game, game.perf_payload_dll_name())
-        .ok()
-        .flatten()
-        .is_none()
-    {
-        missing_perf.push(game.perf_payload_dll_name().to_string());
+    if game == Game::Ase {
+        if let Err(err) = find_signed_ase_payload_bundle(&roots) {
+            missing_perf.push(err.clone());
+            missing_stream.push(err);
+        }
+    }
+    if let Some(perf_dll) = game.perf_payload_dll_name() {
+        if find_artifact(&roots, game, perf_dll).ok().flatten().is_none() {
+            missing_perf.push(perf_dll.to_string());
+        }
     }
     if let Some(sidecar) = game.stream_sidecar_exe_name() {
         if find_artifact(&roots, game, sidecar).ok().flatten().is_none() {
             missing_stream.push(sidecar.to_string());
+        }
+    }
+    if let Some(sym_bin) = game.stream_symbols_bin_name() {
+        if find_artifact(&roots, game, sym_bin).ok().flatten().is_none() {
+            missing_stream.push(sym_bin.to_string());
         }
     }
 
