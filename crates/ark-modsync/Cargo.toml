@@ -1,0 +1,12 @@
+[package]
+name = "ark-modsync"
+version = "0.1.0"
+edition = "2021"
+description = "Standalone live mod server, SSE push broadcaster, resumable CAS auto-downloader, and hot-reload trigger CLI for ASE & ASA"
+
+[dependencies]
+ark-hotreload = { path = "../ark-hotreload" }
+ed25519-dalek = { version = "2", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
