@@ -211,6 +211,92 @@ Measured 2026-12-07 on Contabo VPS (`warm-island` copy of The Island save + Wine
 | Every `arkfix` change must restart the server and force the client to reload the map (15–20 min) | **Choice** | Replaced `arkhook` direct-jump stubs with atomic indirect-jump registry + single-binary `LD_PRELOAD` host / `dlopen(RTLD_LOCAL)` payload (`hotswap.rs`); swaps all 32 hooks + 8 taps between frames in `153–187 ms` with 0 restarts and 0 client drops |
 | Staging gate must soak blindly for 120 s on a freshly booted server/client pair | **Choice** | Warm pair (`Step::Serve` + `arkfix-loaded.json` + `arkfix-ping.req`/`res`) proves exact SHA-256 loaded, 15–30+ real server ticks advanced, same PID, 0 fatals, and live client `connected=true, in_body=true` in `1.46–3.46 s` |
 
+## Wave 10 empty-to-busy GC and UDP proof
+
+Dec 10, 2026. The isolated `wave10-proof-215a5be` LAN testmap used a copy of the
+staged TheIsland save and its six mods. Linux server PID `1126063` and its game socket
+stayed the same across the measured hot-swaps. Load was 40 loopback `arkswarm` clients
+with a 120 Hz target. These clients exercise login, connection traffic, and replication
+without spawning playable pawns. See [server.md](server.md#measuring-udp-modes-on-an-isolated-testmap)
+for the commands.
+
+### First GC after a learned map empties and takes clients again
+
+| Build on the same map | World-tick work at first busy GC | Process major faults in that sample |
+| --- | ---: | ---: |
+| Original hand-off with 336 MiB learned | 2,072 ms | 112,994 |
+| Observe the join before the scheduled GC check | 697 ms | 29,421 |
+| Also remember the working set reclaimed while empty | 143.387 ms | 180 |
+
+ARK checks the busy GC interval after network dispatch in the same frame. The GameMode
+observer in the original candidate saw the join after that collection. The new hook
+sits at the verified scheduled GC path in `UWorld::Tick`, before the game loads its
+purge timer. It gives the worker 15 seconds when the timer is already close to due.
+Forced collection still follows the engine's existing path.
+
+The original 336 MiB learned set missed pages that had stayed resident during busy
+reclaim. An empty reclaim recorded 179.1 MiB of newly swapped pages inside the actual
+page-out ranges and handed a 515.1 MiB busy set to the next generation by memfd. A
+second empty pass added 15.6 MiB. The worker prefaulted 530.7 MiB in **2,091 ms**, with
+zero skipped ranges, and RSS moved from 206.0 to 739.1 MiB during that work. The idle
+reclaim took 6,046 ms on the worker and dropped RSS from 699.6 to 190.6 MiB. The settled
+empty measurement was 194.75 MiB. The first scheduled GC still caused a 143 ms hitch,
+with zero 500 ms stalls in the corrected join window. An untrained first join earlier
+in this run recorded 1,883 ms, so this proof applies to a process with learned pages.
+A later empty cycle grew the busy set to 615.6 MiB and released RSS from 756.9 to
+160.9 MiB. The idle observer recorded a 539 ms tick with zero major faults after the
+final UDP teardown and after the bots had left. Its cause was unverified.
+
+### Same-swarm fast UDP A/B on the corrected build
+
+Each row used a 25 s dwell with the same 40 clients connected. GT CPU is per world
+tick from libarkbench. Tick p99 includes frame pacing. CPU is the entire server
+process as a percentage of one core. RSS is the end-of-window measurement.
+
+| UDP mode, in run order | Actual dwell | Tick rate | GT CPU/tick | Tick p99 | Process CPU | RSS | io_uring FDs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `uring-gso` | 25.06 s | 118.15 Hz | 0.622 ms | 11.36 ms | 9.58% | 739.57 MiB | 2 |
+| `off` A | 25.09 s | 118.16 Hz | 0.493 ms | 10.51 ms | 6.86% | 739.64 MiB | 0 |
+| `mmsg` | 25.08 s | 118.71 Hz | 0.473 ms | 9.27 ms | 7.17% | 751.54 MiB | 0 |
+| `off` B | 25.07 s | 118.84 Hz | 0.426 ms | 8.78 ms | 6.47% | 762.55 MiB | 0 |
+
+Both fast modes used more process CPU than either stock window. RSS also rose across the
+stock repeat, so the row-to-row RSS difference does not isolate the cost of the UDP mode.
+The first comparison, before the GC fixes, showed the same process CPU ordering
+(`off` 6.19% and 6.07%, `mmsg` 6.71%, `uring-gso` 7.58%).
+
+| Mode | Game RX datagrams / syscalls | Game TX datagrams / syscalls | RX prefetch hits | TX GSO bursts |
+| --- | ---: | ---: | ---: | ---: |
+| `mmsg` | 6,140 / 5,833 | 6,100 / 1,464 | 3,939 | 0 |
+| `uring-gso` | 14,109 / 14,134 | 14,030 / 3,615 | 8,479 | 0 |
+
+These are per-generation teardown counters covering the full time each transport was
+active. The VPS denied `perf`, so the stock syscall count is unavailable. The
+`uring-gso` generation also issued 17,008 receive syscalls on the auxiliary UDP socket
+with zero datagrams received there. Unloading it restored both GOT slots in 106.19 ms,
+closed both rings, preserved the game socket inode, and kept the 40 clients in-world.
+Both fast-mode teardowns logged zero flush errors and zero datagrams left in RX
+prefetch. The game socket drop counter stayed at 9 through all measured windows.
+
+Fresh joins and sustained sessions were 40/40 in each mode. The final 181.28 s swarm
+that joined under `uring-gso` and stayed connected through the A/B swaps reported
+0% packet loss in both directions, as did the fresh `mmsg` run. The earlier stock
+warm-up recorded 0.00775% outgoing loss and zero incoming loss across the untrained
+GC passes. Swarm reports had zero failed or early-closed clients in all measured runs.
+
+Wave 10's learned-set fix is ready for a canary with stock UDP. The 143 ms hitch and
+the untrained first-join case remain, and this proof covers TheIsland only. Keep
+`ARKFIX_FAST_UDP` off on the six-map rollout. Both fast modes completed the LAN test
+but neither gave a reproducible CPU win. Steam-authenticated gameplay and combat load
+were outside this LAN proof.
+
+The offline checks passed with 114 `arkfix` tests, 7 `ark-net-fast` tests, and all
+16 tool checks. An earlier `ark-net-fast` run timed out in multi-peer receive
+verification. The focused test and the final full suite passed. The timeout now
+reports its transport and received datagram count if it recurs.
+Cleanup verified that the testmap process, swarm, observer, testmap state and save,
+and proof build workspace were removed.
+
 ## 4. Experiment Ledger
 
 | # | Target | Hypothesis | Predicted | Measured | Quality Check | Status | Commit |
