@@ -7,6 +7,14 @@ use std::sync::Mutex;
 use std::time::Instant;
 
 use asa_abi::{globals, hooks, HostApi};
+use asa_sdk::classes::NPCZoneManager;
+
+// Compile-time parity checks against verified UE 5.8.3 disassembly.
+const _: () = assert!(NPCZoneManager::LINKED_ZONE_SPAWN_VOLUME_ENTRIES == 0x04A8);
+const _: () = assert!(NPCZoneManager::B_ENABLED == 0x0520);
+const _: () = assert!(NPCZoneManager::USE_DESIRED_NUMBER_OF_NPC == 0x0610);
+const _: () = assert!(NPCZoneManager::NUM_NPC_SPAWNED == 0x0620);
+const _: () = assert!(NPCZoneManager::NUM_SPAWN_FAILURES == 0x0624);
 
 use crate::uobject_census::resolve_fname;
 use crate::{host, log};
@@ -291,14 +299,17 @@ unsafe extern "C" fn hook_check_increase_npc(this: usize) -> u8 {
             // Only lock on slow (>200us) or sampled calls to keep overhead near zero
             if us >= 200 {
                 let (_, obj_name) = read_uobject_class_and_name(h.exe_base, this);
-                let enabled = unsafe { *((this + 0x520) as *const u8) };
-                let desired = unsafe { *((this + 0x610) as *const i32) };
-                let cur = unsafe { *((this + 0x620) as *const i32) };
-                let fails = unsafe { *((this + 0x624) as *const i32) };
+                let spawner_ptr = this as *const u8;
+                let enabled = u8::from(unsafe { NPCZoneManager::b_enabled(spawner_ptr) }.unwrap_or(false));
+                let desired = unsafe { NPCZoneManager::use_desired_number_of_npc(spawner_ptr) }.unwrap_or(0);
+                let cur = unsafe { NPCZoneManager::num_npc_spawned(spawner_ptr) }.unwrap_or(0);
+                let fails = unsafe { NPCZoneManager::num_spawn_failures(spawner_ptr) }.unwrap_or(0);
 
-                // Inspect NPCSpawnLocations ([this+0x4A8], num at +0x4B0, stride 0x50, IgnoreActors TArray at +0x18)
-                let locs_ptr = unsafe { *((this + 0x4A8) as *const usize) };
-                let locs_num = unsafe { *((this + 0x4B0) as *const i32) }.clamp(0, 64);
+                // Inspect LinkedZoneSpawnVolumeEntries (`TArrayRaw`, stride 0x50, IgnoreActors TArray at +0x18)
+                let locs = unsafe { NPCZoneManager::linked_zone_spawn_volume_entries(spawner_ptr) }
+                    .unwrap_or_default();
+                let locs_ptr = locs.data as usize;
+                let locs_num = locs.count.clamp(0, 64);
                 let mut max_ign = 0i32;
                 let mut sample_ign_actor = 0usize;
                 if valid_ptr(locs_ptr) {

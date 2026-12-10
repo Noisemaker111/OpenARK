@@ -4,7 +4,9 @@ import { describe, expect, test } from "bun:test";
 import {
   DEFAULT_ISLAND_FILTER,
   buildSelectiveFilelist,
+  categorizePath,
   parseDepotManifest,
+  shouldDownloadEntry,
 } from "./depot-filter";
 
 const SAMPLE_MANIFEST = `
@@ -36,5 +38,23 @@ describe("depot-filter", () => {
     expect(summary.filelistLines).not.toContain("ShooterGame/Content/Movies/Intro_4K.bk2");
     expect(summary.filelistLines).not.toContain("ShooterGame/Content/Localization/Game/zh-Hans/Game.locres");
     expect(summary.skippedBytes).toBe(12_000_000_000 + 4_500_000_000 + 120_000_000 + 80_000_000);
+  });
+
+  test("categorizes paths and enforces custom FilterConfig toggles accurately", () => {
+    expect(categorizePath("ShooterGame/Content/Paks/pakchunk0-Windows.ucas")).toBe("pakchunk0");
+    expect(categorizePath("ShooterGame/Content/Paks/global.utoc")).toBe("paks-global");
+    expect(categorizePath("ShooterGame/Content/Movies/Logo.mp4")).toBe("movies");
+    expect(categorizePath("ShooterGame/Binaries/Win64/ArkAscended.pdb")).toBe("debug-crash");
+    expect(categorizePath("ShooterGame/Binaries/Win64/BattlEye/BEService.exe")).toBe("battleye");
+
+    const entry = {
+      size: 1024,
+      chunks: 1,
+      sha1: "0".repeat(40),
+      flags: 0,
+      path: "ShooterGame/Content/Paks/pakchunk7-Windows.ucas",
+    };
+    expect(shouldDownloadEntry(entry, DEFAULT_ISLAND_FILTER).keep).toBe(false);
+    expect(shouldDownloadEntry(entry, { ...DEFAULT_ISLAND_FILTER, keepPakchunks: [0, 7] }).keep).toBe(true);
   });
 });

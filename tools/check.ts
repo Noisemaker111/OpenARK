@@ -5,12 +5,13 @@ import { exec, fresh, main, step, verify } from "../lib/run";
 
 const BUN_TEST_CANDIDATES = [
   "tools/pulse.test.ts",
-  "tools/issues.test.ts",
   "tools/rcon.test.ts",
   "tools/play.test.ts",
   "tools/manifest.test.ts",
   "tools/perf.test.ts",
   "tools/ship.test.ts",
+  "tools/grind.test.ts",
+  "tools/pack-live.test.ts",
   "gcp-node/deploy.test.ts",
   "gcp-node/asa-server.test.ts",
   "client/tools/depot-filter.test.ts",
@@ -18,6 +19,10 @@ const BUN_TEST_CANDIDATES = [
   "client-seed/launch-mp-thin.test.ts",
   "client-seed/on-demand-cdn.test.ts",
 ];
+
+// Run headless-Chrome CDP WebSocket tests in their own Bun process so Bun 1.4.3 Windows
+// post-WebSocket GC finalizers cannot segfault subsequent test files (e.g. depot-filter.test.ts).
+const BUN_ISOLATED_TEST_CANDIDATES = ["tools/issues.test.ts"];
 
 function parseArgs(args: string[]) {
   let allowRunning = false;
@@ -113,12 +118,18 @@ main("check", async (args) => {
 
   await step("bun-unit-tests", async () => {
     const existing = BUN_TEST_CANDIDATES.filter((p) => existsSync(path.resolve(p)));
-    if (existing.length === 0) {
+    const isolated = BUN_ISOLATED_TEST_CANDIDATES.filter((p) => existsSync(path.resolve(p)));
+    if (existing.length === 0 && isolated.length === 0) {
       console.log("  no Bun unit test files found");
       bunOk = true;
       return;
     }
-    await exec(["bun", "test", ...existing]);
+    if (existing.length > 0) {
+      await exec(["bun", "test", ...existing]);
+    }
+    for (const testFile of isolated) {
+      await exec(["bun", "test", testFile]);
+    }
     bunOk = true;
   });
 

@@ -5,6 +5,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use asa_abi::{HostApi, ABI_VERSION, EXPECTED_IMAGE_SIZE, EXPECTED_TIMESTAMP};
 
+// Compile-time check that `asa-abi` and generated `asa-sdk` target the exact same server binary.
+const _: () = assert!(EXPECTED_TIMESTAMP == asa_sdk::SERVER_EXE_TIMESTAMP);
+const _: () = assert!(EXPECTED_IMAGE_SIZE == asa_sdk::SERVER_EXE_SIZE);
+
 pub mod boot_fixes;
 pub mod local_mp;
 pub mod mem_audit;

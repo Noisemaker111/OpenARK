@@ -8,6 +8,14 @@
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 
 use asa_abi::{funcs, hooks, HostApi};
+use asa_sdk::classes::{PrimitiveComponent, ShooterCharacter, ShooterPlayerController};
+use asa_sdk::FVector;
+
+// Compile-time parity checks against verified UE 5.8.3 disassembly.
+const _: () = assert!(ShooterPlayerController::PAWN == 0x04D8);
+const _: () = assert!(ShooterCharacter::ROOT_COMPONENT == 0x03A8);
+const _: () = assert!(PrimitiveComponent::RELATIVE_LOCATION == 0x0180);
+const _: () = assert!(std::mem::size_of::<FVector>() == 24);
 
 use crate::mem_fixes::is_range_readable;
 use crate::{host, log};
@@ -310,25 +318,28 @@ pub fn install(h: &HostApi) {
     ));
 }
 
-/// Safely read live player Pawn world position `(X, Y, Z)` in cm via verified SDK offsets:
-/// `AController::Pawn (+0x04D8)` -> `AActor::RootComponent (+0x03A8)` -> `USceneComponent::RelativeLocation (+0x0180)`.
+/// Safely read live player Pawn world position `(X, Y, Z)` in cm via compile-checked `asa-sdk` accessors:
+/// `ShooterPlayerController::pawn` -> `ShooterCharacter::root_component` -> `PrimitiveComponent::relative_location`.
 unsafe fn read_player_pos(pc: usize) -> Option<(usize, f64, f64, f64)> {
-    if !valid_ptr(pc) || !is_range_readable(pc + 0x04D8, 8) {
+    if !valid_ptr(pc) || !is_range_readable(pc + ShooterPlayerController::PAWN, 8) {
         return None;
     }
-    let pawn = unsafe { *((pc + 0x04D8) as *const usize) };
-    if !valid_ptr(pawn) || !is_range_readable(pawn + 0x03A8, 8) {
+    let pawn = unsafe { ShooterPlayerController::pawn(pc as *const u8)? } as usize;
+    if !valid_ptr(pawn) || !is_range_readable(pawn + ShooterCharacter::ROOT_COMPONENT, 8) {
         return None;
     }
-    let root = unsafe { *((pawn + 0x03A8) as *const usize) };
-    if !valid_ptr(root) || !is_range_readable(root + 0x0180, 24) {
+    let root = unsafe { ShooterCharacter::root_component(pawn as *const u8)? } as usize;
+    if !valid_ptr(root)
+        || !is_range_readable(
+            root + PrimitiveComponent::RELATIVE_LOCATION,
+            std::mem::size_of::<FVector>(),
+        )
+    {
         return None;
     }
-    let x = unsafe { *((root + 0x0180) as *const f64) };
-    let y = unsafe { *((root + 0x0188) as *const f64) };
-    let z = unsafe { *((root + 0x0190) as *const f64) };
-    if x.is_finite() && y.is_finite() && z.is_finite() {
-        Some((pawn, x, y, z))
+    let loc = unsafe { PrimitiveComponent::relative_location(root as *const u8)? };
+    if loc.x.is_finite() && loc.y.is_finite() && loc.z.is_finite() {
+        Some((pawn, loc.x, loc.y, loc.z))
     } else {
         None
     }
@@ -440,5 +451,28 @@ mod tests {
         assert_eq!(nmt_message_name(6), "NMT_Failure");
         assert_eq!(nmt_message_name(9), "NMT_Join");
         assert_eq!(nmt_message_name(255), "NMT_Unknown");
+    }
+
+    #[test]
+    fn read_player_pos_reads_sdk_pawn_root_and_fvector_roundtrip() {
+        let mut root_buf = vec![0u64; (PrimitiveComponent::SIZE + 7) / 8];
+        let mut pawn_buf = vec![0u64; (ShooterCharacter::SIZE + 7) / 8];
+        let mut pc_buf = vec![0u64; (ShooterPlayerController::SIZE + 7) / 8];
+        let root_ptr = root_buf.as_mut_ptr() as *mut u8;
+        let pawn_ptr = pawn_buf.as_mut_ptr() as *mut u8;
+        let pc_ptr = pc_buf.as_mut_ptr() as *mut u8;
+
+        let expected = FVector {
+            x: -12_345.5,
+            y: 67_890.25,
+            z: 420.0,
+        };
+        unsafe {
+            assert!(PrimitiveComponent::set_relative_location(root_ptr, expected));
+            assert!(ShooterCharacter::set_root_component(pawn_ptr, root_ptr));
+            assert!(ShooterPlayerController::set_pawn(pc_ptr, pawn_ptr));
+            let got = read_player_pos(pc_ptr as usize);
+            assert_eq!(got, Some((pawn_ptr as usize, expected.x, expected.y, expected.z)));
+        }
     }
 }
