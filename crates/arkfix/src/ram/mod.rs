@@ -898,6 +898,7 @@ pub(crate) fn on_tick(gm: usize) {
     // On the first tick after SaveWorld returns, schedule a debounced, zero-hitch re-reclaim pass
     // (+3 s settle, +8 s live-tick observe, 2 MiB micro-batched MADV_PAGEOUT -> done ~14–16 s post-save).
     if active(BIT_RAM_OPT) && gm >= 0x10000 {
+        cold::note_engine_gc_state(ark_server_abi::world::game_world());
         let save_t = unsafe { *((gm + GAMEMODE_LAST_SAVE_TIME) as *const f64) };
         let bits = save_t.to_bits();
         let slot = shared_last_save_time_slot();
