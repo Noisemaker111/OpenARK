@@ -1,7 +1,8 @@
 //! Opt-in live asset-streaming `IFileHandle` (`FStreamFileHandle`) backed by `ark_stream::origin`.
 //!
-//! Activated ONLY when `-arkstream=<host:port>` or `ARK_STREAM_URL=<host:port>` is set, so
-//! standard local installs pay a single predicted-not-taken `AtomicBool::load(Relaxed)` (0 overhead).
+//! Activated ONLY when configured via sibling `ark-stream.json`, `-arkstream[=<url>]`, or
+//! `ARK_STREAM_URL=<url>` (`crate::stream_config`), so standard local/perf-only installs pay a
+//! single predicted-not-taken `AtomicBool::load(Relaxed)` (0 overhead).
 //!
 //! When active, any asset missing from the local thin install (under `ShooterGame/Content`,
 //! `ShooterGame/SeekFreeContent`, `Engine/Content`, etc.) is served transparently via the
@@ -11,14 +12,13 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::ffi::c_void;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use ark_stream::http_origin::{HttpOriginUrl, HttpRangeResponse, HttpRangeTransport};
 use ark_stream::origin::{
-    resolve_l2_disk_mb_from, DirChild, OriginClient, OriginClientConfig, OriginClientMetrics,
-    OriginFileHandle, ORIGIN_BLOCK_SIZE,
+    DirChild, OriginClient, OriginClientConfig, OriginClientMetrics, OriginFileHandle,
+    ORIGIN_BLOCK_SIZE,
 };
 use ark_stream::texwire_meta::{TexWireMeta, WireCodec};
 
@@ -398,6 +398,7 @@ pub fn is_active() -> bool {
     STREAM_ACTIVE.load(Ordering::Relaxed)
 }
 
+#[cfg(test)]
 fn resolve_stream_url_from(cmd_switch: Option<String>, env_val: Option<String>) -> Option<String> {
     for candidate in [cmd_switch, env_val].into_iter().flatten() {
         let t = candidate.trim();
@@ -406,30 +407,6 @@ fn resolve_stream_url_from(cmd_switch: Option<String>, env_val: Option<String>) 
         }
     }
     None
-}
-
-fn resolve_stream_url() -> Option<String> {
-    if crate::has_switch("-noarkstream") {
-        return None;
-    }
-    resolve_stream_url_from(
-        crate::ue::switch_value("-arkstream="),
-        std::env::var("ARK_STREAM_URL").ok(),
-    )
-}
-
-fn parse_mb_opt(switch_prefix: &str, env_key: &str, default_mb: usize) -> usize {
-    if let Some(v) = crate::ue::switch_value(switch_prefix) {
-        if let Ok(n) = v.trim().parse::<usize>() {
-            return n;
-        }
-    }
-    if let Ok(v) = std::env::var(env_key) {
-        if let Ok(n) = v.trim().parse::<usize>() {
-            return n;
-        }
-    }
-    default_mb
 }
 
 // ---------------------------------------------------------------------------
@@ -682,32 +659,21 @@ impl HttpRangeTransport for WinHttpRangeTransport {
     }
 }
 
-/// Connects to the opt-in `ark-stream` origin server if `-arkstream=<url>` or `ARK_STREAM_URL` is set.
-/// Returns immediately with zero allocations and zero network I/O when disabled.
-pub(super) fn install() {
+/// Connects to the opt-in `ark-stream` origin server using resolved settings from
+/// `crate::stream_config` (`ark-stream.json` / env / CLI). Returns immediately when disabled.
+pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStreamSettings) {
     if !opt_enabled() {
         return;
     }
-    let Some(server_url) = resolve_stream_url() else {
-        return;
-    };
     if STREAM_CLIENT.get().is_some() {
         STREAM_ACTIVE.store(true, Ordering::Release);
         return;
     }
 
-    let cache_dir = crate::ue::switch_value("-arkstreamcache=")
-        .or_else(|| std::env::var("ARK_STREAM_CACHE_DIR").ok())
-        .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| crate::exe_dir().join("ark-stream-cache"));
-
-    let max_disk_mb = resolve_l2_disk_mb_from(
-        crate::ue::switch_value("-arkstreamcachemb=").as_deref(),
-        std::env::var("ARK_STREAM_L2_MB").ok().as_deref(),
-        std::env::var("ARK_STREAM_CACHE_MB").ok().as_deref(),
-    );
-    let max_ram_mb = parse_mb_opt("-arkstreamrammb=", "ARK_STREAM_RAM_MB", 256);
+    let server_url = settings.origin_url.clone();
+    let cache_dir = settings.cache_dir.clone();
+    let max_disk_mb = settings.max_disk_mb;
+    let max_ram_mb = settings.max_ram_mb;
     let base_dir = crate::exe_dir().to_string_lossy().replace('/', "\\");
     let http_transport: Option<Arc<dyn HttpRangeTransport>> =
         if server_url.trim().starts_with("https://") {
@@ -1087,7 +1053,9 @@ pub(super) fn on_deactivate() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ark_stream::origin::{OriginIndex, OriginServerHandle, DEFAULT_L2_DISK_MB};
+    use ark_stream::origin::{
+        resolve_l2_disk_mb_from, OriginIndex, OriginServerHandle, DEFAULT_L2_DISK_MB,
+    };
     use ark_stream::server::NetProfile;
     use crate::vis_oracle::math::PlaneGroup;
     use sha2::{Digest, Sha256};

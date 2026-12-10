@@ -21,24 +21,35 @@ const SYM_CREATE_EXPORT: &str = "?CreateExport@ULinkerLoad@@AEAAPEAVUObject@@H@Z
 const SYM_OBJ_LOADED: &str = "?GObjLoaded@@3V?$TArray@PEAVUObject@@V?$TSizedDefaultAllocator@$0CA@@@@@A";
 const SYM_STRISTR: &str = "?Stristr@?$TCString@_W@@SAPEB_WPEB_W0@Z";
 
-pub fn install() {
+pub fn install(
+    plan: &crate::stream_config::ActivationPlan,
+    stream_settings: Option<&crate::stream_config::ResolvedStreamSettings>,
+) {
     if crate::has_switch("-noarkloadfix") {
         return;
     }
-    mod_cache::init_symbols();
-    if !crate::has_switch("-noarkstristrfix") {
-        install_stristr();
+    if plan.install_loadfix_perf_hooks {
+        mod_cache::init_symbols();
+        if !crate::has_switch("-noarkstristrfix") {
+            install_stristr();
+        }
     }
     if !crate::has_switch("-noarkfileindex") {
-        if stream_file::opt_enabled() {
-            stream_file::install();
-        } else {
+        if plan.install_stream_vfs {
+            if let Some(cfg) = stream_settings {
+                stream_file::install_with_settings(cfg);
+            }
+        } else if stream_settings.is_some() && !stream_file::opt_enabled() {
             crate::log("loadfix: stream_file disabled by opt_registry (loadfix.stream_file)");
         }
-        file_index::install();
+        if plan.install_loadfix_perf_hooks || stream_file::is_active() {
+            file_index::install(plan.install_file_index_prewarm);
+        }
     }
-    fast_paths::install();
-    install_create_export();
+    if plan.install_loadfix_perf_hooks {
+        fast_paths::install();
+        install_create_export();
+    }
 }
 
 /// Cleans up background pre-reader threads, RAM cache, mod cache, streaming client, and fast-path state on hot-swap.
