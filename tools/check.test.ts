@@ -17,5 +17,8 @@ test("summaries read bun test and repo-check output", () => {
   expect(summarizeRepoCheck('{"errors":[],"warnings":[],"dumbWaits":0,"docsBroken":0}')).toBe("0 code findings, 0 dumb waits, 0 broken doc refs");
   const j = JSON.stringify({ errors: ["stale worktree: /tmp/wt", "doc drift: a.md:1 -> x"], warnings: ["unmerged branch: b", "no LF line endings: x"] });
   expect(repoCheckFindings(j)).toEqual({ code: ["doc drift: a.md:1 -> x", "no LF line endings: x"], hygiene: ["stale worktree: /tmp/wt"] });
+  expect(summarizeRepoCheck('{"errors":[],"warnings":[],"dumbWaits":0,"docsBroken":0}\n(node:1) [MODULE_TYPELESS_PACKAGE_JSON] Warning\n')).toBe(
+    "0 code findings, 0 dumb waits, 0 broken doc refs",
+  );
   expect(summarizeRepoCheck("garbage")).toBe("unparsed output");
 });

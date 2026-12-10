@@ -196,6 +196,9 @@ static SELF_CHECK_NEEDS_HOOKS: AtomicBool = AtomicBool::new(true);
 unsafe extern "C" fn on_device() {
     static SWAPPED: OnceLock<()> = OnceLock::new();
     static DEVICE_LOCK: Mutex<()> = Mutex::new(());
+    if host_bridge::is_installed() && in_shootergame() {
+        host_bridge::on_d3d11_device_created();
+    }
     if SWAPPED.get().is_some() || VULKAN.get().is_some() || !in_shootergame() || !rhi_hooks_requested() {
         return;
     }
