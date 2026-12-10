@@ -238,6 +238,14 @@ pub mod globals {
     pub const PARALLEL_ANIM_UPDATE_CVAR_RVA: u32 = 0x0DDA_6028;
     /// `net.ReportGameTickFlushTime` `bool` flag checked at top of `UNetDriver::TickFlush` (`0x031F4BC3`).
     pub const NET_REPORT_TICK_FLUSH_CVAR_RVA: u32 = 0x0DEE_5F29;
+    /// `FNamePool` (`GNamePool`) global singleton (`0x01728E19`).
+    pub const GNAME_POOL_RVA: u32 = 0x0DE0_01C0;
+    /// `GPixelFormats` table (`FPixelFormatInfo[PF_MAX]`, stride `0x30`, `0x036BEF04`).
+    pub const GPIXEL_FORMATS_RVA: u32 = 0x0D9E_3980;
+    /// `UMaterial::StaticClass` cached pointer (`0x031571AF`).
+    pub const CLASS_MATERIAL_RVA: u32 = 0x0DEE_2820;
+    /// `UMaterialInstance::StaticClass` cached pointer (`0x0317812F`).
+    pub const CLASS_MATERIAL_INSTANCE_RVA: u32 = 0x0DEE_3358;
 }
 
 pub use extract::{

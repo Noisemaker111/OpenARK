@@ -26,28 +26,43 @@ use crate::opt_registry::{self, ids::RENDERER_3D};
 
 const RENDERER_FLAG: &str = "ASA_RUST_RENDERER";
 const GGAME_THREAD_ID: u64 = 0x0DEA_910C;
-// The hidden proof can retain native mesh arrays as UE serializes them. Each
-// edit supplies true to a verified bNeedsCPUAccess argument or its local.
-// Both inline and streamed static LODs have separate serialization paths.
+// The hidden proof can retain native mesh vertex/index arrays and inline texture mips as UE
+// serializes them. Each edit supplies bNeedsCPUAccess=true (or bDiscardInternalCopy=false for
+// UTexture2D inline mips) at verified ArkAscended.exe 98.15 sites.
 const RETAIN_MESH_CPU: &[(u32, &[u8], &[u8])] = &[
+    // Inline static LOD: FPositionVertexBuffer::Serialize (bNeedsCPUAccess = 1)
     (
         0x0364_331A,
         &[0x45, 0x0F, 0xB6, 0xC6],
         &[0x41, 0xB0, 0x01, 0x90],
     ),
+    // Inline static LOD: FStaticMeshVertexBuffer::Serialize (normals + UVs, bNeedsCPUAccess = 1)
+    (
+        0x0364_3326,
+        &[0x45, 0x0F, 0xB6, 0xC6],
+        &[0x41, 0xB0, 0x01, 0x90],
+    ),
+    // Inline static LOD: FRawStaticIndexBuffer::Serialize (bNeedsCPUAccess = 1)
     (
         0x0364_3353,
         &[0x45, 0x0F, 0xB6, 0xC6],
         &[0x41, 0xB0, 0x01, 0x90],
     ),
+    // Streamed static LOD: FPositionVertexBuffer::AllocateData (bNeedsCPUAccess = 1)
     (0x0364_743F, &[0x33, 0xD2], &[0xB2, 0x01]),
+    // Streamed static LOD: FStaticMeshVertexBuffer::AllocateData (normals + UVs, bNeedsCPUAccess = 1)
+    (0x0364_75D3, &[0x33, 0xD2], &[0xB2, 0x01]),
+    // Streamed static LOD: FRawStaticIndexBuffer::Serialize (bNeedsCPUAccess = 1)
     (0x0364_766A, &[0x45, 0x33, 0xC0], &[0x41, 0xB0, 0x01]),
+    // Skeletal LOD: bNeedsCPUAccess = 1
     (0x0357_9CF1, &[0x45, 0x32, 0xED], &[0x41, 0xB5, 0x01]),
     (
         0x0357_9CFB,
         &[0x44, 0x0F, 0xB6, 0xE8],
         &[0x41, 0xB5, 0x01, 0x90],
     ),
+    // UTexture2D inline mips (HeightmapTexture + albedo tail mips): FBulkData::GetCopy bDiscardInternalCopy = 0
+    (0x036C_5C89, &[0x41, 0xB0, 0x01], &[0x41, 0xB0, 0x00]),
 ];
 
 type Handle = *mut c_void;
@@ -580,7 +595,7 @@ pub fn window_json() -> Option<String> {
                 "null".to_owned()
             };
             Some(format!(
-                r#"{{"stage":"{}","enabled":{},"stock_present":true,"static":{},"ism":{},"ism_instances":{},"skeletal":{},"lights":{},"extract_ms":{:.3},"steady_frames":{},"steady_mean_ms":{:.3},"steady_max_ms":{:.3},"discovery_frames":{},"discovery_max_ms":{:.3},"warmup_ms":{:.3},"discovery_cpu_ms":{:.3},"submit_ms":{:.3},"render_ms":{},"render_readback_ms":{:.3},"render_rc":{},"render_frame":{},"drawn_static":{},"drawn_ism":{},"drawn_skeletal":{},"draws":{},"published_unix_us":{}}}"#,
+                r#"{{"stage":"{}","enabled":{},"stock_present":true,"static":{},"ism":{},"ism_instances":{},"skeletal":{},"lights":{},"landscapes":{},"drawn_landscapes":{},"extract_ms":{:.3},"cull_ms":{:.3},"upload_ms":{:.3},"steady_frames":{},"steady_mean_ms":{:.3},"steady_max_ms":{:.3},"discovery_frames":{},"discovery_max_ms":{:.3},"warmup_ms":{:.3},"discovery_cpu_ms":{:.3},"submit_ms":{:.3},"render_ms":{},"render_readback_ms":{:.3},"render_rc":{},"render_frame":{},"drawn_static":{},"drawn_ism":{},"drawn_skeletal":{},"total_instances":{},"drawn_instances":{},"cached_meshes":{},"cached_textures":{},"draws":{},"published_unix_us":{}}}"#,
                 last.stage,
                 enabled,
                 t.input_static_instances,
@@ -588,7 +603,11 @@ pub fn window_json() -> Option<String> {
                 t.input_ism_instances,
                 t.input_skeletal_instances,
                 t.active_lights,
+                t.landscape_components,
+                t.drawn_landscape_components,
                 last.extract_ms,
+                t.avx2_cull_and_bvh_us / 1000.0,
+                t.upload_ms,
                 timings.steady_frames,
                 timings.steady_sum_ms / f64::from(timings.steady_frames.max(1)),
                 timings.steady_max_ms,
@@ -604,6 +623,10 @@ pub fn window_json() -> Option<String> {
                 t.visible_static_instances,
                 t.bvh_visible_actors,
                 t.visible_skeletal_instances,
+                t.total_input_instances,
+                t.total_drawn_instances,
+                t.cached_meshes,
+                t.cached_textures,
                 t.indirect_draws,
                 published_unix_us,
             ))
