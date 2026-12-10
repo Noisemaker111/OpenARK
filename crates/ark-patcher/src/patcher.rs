@@ -1,23 +1,27 @@
-// patcher.rs — Core transactional installer/uninstaller shared by GUI and CLI: atomic Win64 file install, ref-counted shared loaders, and surgical Steam localconfig.vdf LaunchOptions management.
+// patcher.rs — Core transactional installer/uninstaller shared by GUI and CLI:
+// - Performance & Bug Fixes (`client-perf`): additive Win64 patch + surgical Steam localconfig.vdf on existing Steam install.
+// - Tiny Install (`live-stream`): fresh install in its OWN separate directory (NEVER mutates/deletes existing Steam game files or VDF).
 
 use crate::game::{
     DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL, DEFAULT_STREAM_RAM_MB, Game, PatchModule,
+    STREAM_LAUNCHER_FILENAME,
 };
 use crate::manifest::{
-    ManagedFileRecord, ModuleState, PatcherReceipt, SteamUserVdfState, sha256_bytes, sha256_file,
+    ManagedFileRecord, ModuleState, PatcherReceipt, STREAM_RECEIPT_FILENAME, SteamUserVdfState,
+    StreamInstallReceipt, StreamManagedFile, sha256_bytes, sha256_file,
 };
 use crate::payloads::{
     PayloadAvailability, parse_signed_payload_version, probe_payload_availability,
     resolve_module_payloads,
 };
 use crate::steam::{
-    SteamUserConfig, detect_game_install, discover_localconfig_vdfs, is_steam_running,
-    resolve_steam_root,
+    SteamUserConfig, detect_game_install, discover_library_folders, discover_localconfig_vdfs,
+    is_steam_running, resolve_steam_root,
 };
 use crate::vdf::{VdfDoc, reconcile_launch_options, split_launch_tokens};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PERF_CONFIG_FILENAME: &str = "ark-perf.json";
@@ -28,6 +32,9 @@ pub const PATCHER_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub struct PatcherConfig {
     pub steam_root_override: Option<PathBuf>,
     pub game_dir_override: Option<PathBuf>,
+    /// Optional explicit destination folder for Tiny Install (`live-stream`).
+    /// When `None`, defaults to `<SteamLibrary>\steamapps\common\<Game> (Stream)`.
+    pub stream_dir_override: Option<PathBuf>,
     pub payload_dir_override: Option<PathBuf>,
     pub stream_origin_url: Option<String>,
     pub cache_mb: Option<u32>,
@@ -53,11 +60,16 @@ pub struct GameStatus {
     pub game_dir: Option<PathBuf>,
     pub game_dir_valid: bool,
     pub game_dir_error: Option<String>,
+    pub stream_dir: Option<PathBuf>,
+    pub stream_dir_valid: bool,
+    pub stream_dir_error: Option<String>,
+    pub stream_launcher_path: Option<PathBuf>,
     pub size_on_disk_bytes: Option<u64>,
     pub steam_running: bool,
     pub perf_installed: bool,
     pub stream_installed: bool,
     pub managed_files: Vec<String>,
+    pub stream_managed_files: Vec<String>,
     pub integrity_warnings: Vec<String>,
     pub steam_users: Vec<SteamLaunchPreview>,
     pub payloads: PayloadAvailability,
@@ -75,6 +87,8 @@ pub struct PatchActionReport {
     pub steam_running_warning: bool,
     pub perf_installed: bool,
     pub stream_installed: bool,
+    pub stream_dir: Option<PathBuf>,
+    pub stream_launcher_path: Option<PathBuf>,
     pub current_launch_options: Vec<SteamLaunchPreview>,
 }
 
@@ -95,6 +109,238 @@ fn resolve_game_dir(cfg: &PatcherConfig, game: Game) -> (Option<PathBuf>, Option
         }
     }
     (None, None)
+}
+
+/// Resolve the separate Tiny Install folder for `game`.
+/// Defaults to sibling `<SteamLibrary>\steamapps\common\ARK Survival Ascended (Stream)` or `ARK (Stream)`
+/// so an existing full Steam install is NEVER modified or deleted.
+pub fn resolve_stream_dir(
+    cfg: &PatcherConfig,
+    game: Game,
+    steam_root: Option<&Path>,
+    full_game_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    if let Some(dir) = &cfg.stream_dir_override {
+        return Some(dir.clone());
+    }
+    let folder_name = game.default_stream_folder_name();
+    if let Some(gdir) = full_game_dir {
+        if let Some(parent) = gdir.parent() {
+            return Some(parent.join(folder_name));
+        }
+    }
+    if let Some(root) = steam_root {
+        let libs = discover_library_folders(root);
+        // If user already uninstalled their full Steam copy from a secondary library, still discover
+        // any previously installed Tiny Install in any Steam library before falling back to primary.
+        for lib in &libs {
+            let cand = lib.join("steamapps").join("common").join(folder_name);
+            if StreamInstallReceipt::path_in_stream_dir(&cand).is_file() {
+                return Some(cand);
+            }
+        }
+        return Some(root.join("steamapps").join("common").join(folder_name));
+    }
+    None
+}
+
+/// Normalize a path into comparable path components (strips Windows `\\?\` verbatim prefix,
+/// resolves `.`/`..`, and lowercases on Windows) so path-overlap checks never misfire.
+fn normalized_path_components(path: &Path) -> Vec<String> {
+    let resolved = if path.exists() {
+        fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    };
+
+    let raw_str = resolved.to_string_lossy();
+    let stripped = raw_str
+        .strip_prefix(r"\\?\UNC\")
+        .map(|rest| format!(r"\\{rest}"))
+        .or_else(|| raw_str.strip_prefix(r"\\?\").map(ToString::to_string))
+        .unwrap_or_else(|| raw_str.into_owned());
+    let clean_path = PathBuf::from(stripped);
+
+    let mut comps: Vec<String> = Vec::new();
+    for c in clean_path.components() {
+        match c {
+            Component::Prefix(pre) => {
+                let s = pre.as_os_str().to_string_lossy().into_owned();
+                comps.push(if cfg!(windows) {
+                    s.to_ascii_lowercase()
+                } else {
+                    s
+                });
+            }
+            Component::RootDir => {}
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if comps.len() > 1 {
+                    comps.pop();
+                }
+            }
+            Component::Normal(part) => {
+                let s = part.to_string_lossy().into_owned();
+                comps.push(if cfg!(windows) {
+                    s.to_ascii_lowercase()
+                } else {
+                    s
+                });
+            }
+        }
+    }
+    comps
+}
+
+fn paths_overlap(a: &Path, b: &Path) -> bool {
+    let ca = normalized_path_components(a);
+    let cb = normalized_path_components(b);
+    if ca.is_empty() || cb.is_empty() {
+        return false;
+    }
+    ca.starts_with(&cb) || cb.starts_with(&ca)
+}
+
+fn paths_equal(a: &Path, b: &Path) -> bool {
+    let ca = normalized_path_components(a);
+    let cb = normalized_path_components(b);
+    !ca.is_empty() && ca == cb
+}
+
+fn dir_has_full_game_paks(dir: &Path) -> bool {
+    let paks = dir.join("ShooterGame").join("Content").join("Paks");
+    let Ok(rd) = fs::read_dir(&paks) else {
+        return false;
+    };
+    for ent in rd.flatten() {
+        if !ent.path().is_file() {
+            continue;
+        }
+        if let Some(ext) = ent.path().extension().and_then(|e| e.to_str()) {
+            if ext.eq_ignore_ascii_case("pak")
+                || ext.eq_ignore_ascii_case("ucas")
+                || ext.eq_ignore_ascii_case("utoc")
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Fail-closed validation that `stream_dir` is a safe, separate directory that can NEVER overlap
+/// or mutate an existing full Steam ARK installation or parent Steam library directory.
+pub fn validate_stream_dir(
+    game: Game,
+    stream_dir: &Path,
+    steam_root: Option<&Path>,
+    full_game_dir: Option<&Path>,
+) -> Result<(), String> {
+    if stream_dir.as_os_str().is_empty() {
+        return Err("Tiny Install folder path cannot be empty.".into());
+    }
+    let comps = normalized_path_components(stream_dir);
+    if stream_dir.parent().is_none() || comps.len() <= 1 {
+        return Err(format!(
+            "Refusing to use root directory {} for Tiny Install. Pick a dedicated subfolder.",
+            stream_dir.display()
+        ));
+    }
+    if stream_dir.exists() && !stream_dir.is_dir() {
+        return Err(format!(
+            "Tiny Install path is a file, not a folder: {}",
+            stream_dir.display()
+        ));
+    }
+    if let Some(root) = steam_root {
+        for lib in discover_library_folders(root) {
+            let steamapps = lib.join("steamapps");
+            let common = steamapps.join("common");
+            if paths_equal(stream_dir, &lib)
+                || paths_equal(stream_dir, &steamapps)
+                || paths_equal(stream_dir, &common)
+            {
+                return Err(format!(
+                    "Refusing to use Steam library folder {} for Tiny Install. Pick a dedicated subfolder.",
+                    stream_dir.display()
+                ));
+            }
+        }
+    }
+    if let Some(gdir) = full_game_dir {
+        if paths_overlap(stream_dir, gdir) {
+            return Err(format!(
+                "Tiny Install must use its own separate folder — refusing to modify existing full ARK folder {}.",
+                gdir.display()
+            ));
+        }
+    }
+    // Check if an existing Steam install for either ARK title lives at this path (even when --game-dir wasn't passed).
+    let has_our_receipt = StreamInstallReceipt::path_in_stream_dir(stream_dir).is_file();
+    if !has_our_receipt {
+        for g in Game::ALL {
+            if g.exe_path(stream_dir).exists() {
+                return Err(format!(
+                    "Folder {} already contains a full {} installation. Pick a separate folder for Tiny Install.",
+                    stream_dir.display(),
+                    g.display_name()
+                ));
+            }
+        }
+        if dir_has_full_game_paks(stream_dir) {
+            return Err(format!(
+                "Folder {} already contains full ARK game files. Pick a separate folder for Tiny Install.",
+                stream_dir.display()
+            ));
+        }
+    } else {
+        // Verify existing stream receipt belongs to this game and is valid JSON.
+        let _ = StreamInstallReceipt::load(game, stream_dir)?;
+    }
+
+    Ok(())
+}
+
+fn validate_stream_origin_url(raw: Option<&str>) -> Result<String, String> {
+    let url = raw
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(DEFAULT_STREAM_ORIGIN_URL);
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(format!(
+            "Stream origin URL must start with http:// or https:// (got '{url}')"
+        ));
+    }
+    let bad_chars = ['&', '|', '<', '>', '^', '%', '"', '\'', '\r', '\n', ';'];
+    if url.chars().any(|c| c.is_whitespace() || bad_chars.contains(&c)) {
+        return Err(format!("Stream origin URL contains invalid characters: '{url}'"));
+    }
+    Ok(url.to_string())
+}
+
+/// Ensure a manifest relative path stays strictly inside its root directory (never escapes via `..` or absolute paths).
+fn validate_safe_rel_path(rel_path: &str) -> Result<PathBuf, String> {
+    let p = Path::new(rel_path);
+    let mut clean = PathBuf::new();
+    for comp in p.components() {
+        match comp {
+            Component::Normal(part) => clean.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(format!(
+                    "Refusing unsafe manifest path outside install root: {rel_path}"
+                ));
+            }
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        return Err("Refusing empty manifest relative path".into());
+    }
+    Ok(clean)
 }
 
 fn read_launch_previews(steam_root: Option<&Path>, game: Game) -> Vec<SteamLaunchPreview> {
@@ -122,6 +368,7 @@ fn read_launch_previews(steam_root: Option<&Path>, game: Game) -> Vec<SteamLaunc
 pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
     let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
     let (game_dir, size_on_disk_bytes) = resolve_game_dir(cfg, game);
+    let stream_dir = resolve_stream_dir(cfg, game, steam_root.as_deref(), game_dir.as_deref());
     let steam_running = cfg.steam_running_override.unwrap_or_else(is_steam_running);
     let payloads = probe_payload_availability(game, cfg.payload_dir_override.as_deref());
     let steam_users = read_launch_previews(steam_root.as_deref(), game);
@@ -140,9 +387,22 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
         ),
     };
 
+    let (stream_dir_valid, stream_dir_error) = match &stream_dir {
+        Some(dir) => match validate_stream_dir(game, dir, steam_root.as_deref(), game_dir.as_deref()) {
+            Ok(()) => (true, None),
+            Err(e) => (false, Some(e)),
+        },
+        None => (
+            false,
+            Some("Pick a separate folder for Tiny Install.".to_string()),
+        ),
+    };
+
     let mut perf_installed = false;
     let mut stream_installed = false;
     let mut managed_files = Vec::new();
+    let mut stream_managed_files = Vec::new();
+    let mut stream_launcher_path = None;
     let mut integrity_warnings = Vec::new();
 
     if let Some(dir) = &game_dir {
@@ -150,13 +410,13 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
             match PatcherReceipt::load(game, dir) {
                 Ok(Some(receipt)) => {
                     perf_installed = receipt.perf.is_some();
-                    stream_installed = receipt.stream.is_some();
                     let win64 = game.win64_dir(dir);
                     for rec in receipt.files.values() {
                         managed_files.push(rec.rel_path.clone());
                         let full = win64.join(&rec.rel_path);
                         if !full.exists() {
-                            integrity_warnings.push(format!("Missing managed file: {}", rec.rel_path));
+                            integrity_warnings
+                                .push(format!("Missing managed file: {}", rec.rel_path));
                         } else if let Ok((actual, _)) = sha256_file(&full) {
                             if actual != rec.sha256 {
                                 integrity_warnings.push(format!(
@@ -173,6 +433,35 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
         }
     }
 
+    if let Some(sdir) = &stream_dir {
+        match StreamInstallReceipt::load(game, sdir) {
+            Ok(Some(receipt)) => {
+                stream_installed = true;
+                let launcher = sdir.join(&receipt.launcher_rel_path);
+                if launcher.exists() {
+                    stream_launcher_path = Some(launcher);
+                }
+                for rec in receipt.files.values() {
+                    stream_managed_files.push(rec.rel_path.clone());
+                    let full = sdir.join(&rec.rel_path);
+                    if !full.exists() {
+                        integrity_warnings
+                            .push(format!("Missing stream file: {}", rec.rel_path));
+                    } else if let Ok((actual, _)) = sha256_file(&full) {
+                        if actual != rec.sha256 {
+                            integrity_warnings.push(format!(
+                                "Modified stream file on disk: {}",
+                                rec.rel_path
+                            ));
+                        }
+                    }
+                }
+            }
+            Ok(None) => {}
+            Err(e) => integrity_warnings.push(e),
+        }
+    }
+
     GameStatus {
         game,
         display_name: game.display_name().to_string(),
@@ -181,18 +470,23 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
         game_dir,
         game_dir_valid,
         game_dir_error,
+        stream_dir,
+        stream_dir_valid,
+        stream_dir_error,
+        stream_launcher_path,
         size_on_disk_bytes,
         steam_running,
         perf_installed,
         stream_installed,
         managed_files,
+        stream_managed_files,
         integrity_warnings,
         steam_users,
         payloads,
     }
 }
 
-/// Write a file atomically in `dir` via sibling `.tmp` + rename.
+/// Write a file atomically in `dir` via sibling `.arktmp` + rename.
 fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)
@@ -204,7 +498,6 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     ));
     fs::write(&tmp, bytes).map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
     if dest.exists() {
-        // On Windows `fs::rename` fails if target exists; remove or overwrite safely.
         let _ = fs::remove_file(dest);
     }
     fs::rename(&tmp, dest).map_err(|e| {
@@ -231,7 +524,6 @@ fn install_managed_bytes(
         .get(&key)
         .and_then(|r| r.preexisting_backup.clone());
 
-    // If this file is NOT yet managed by us, and a real file already exists on disk, back it up once!
     if !receipt.files.contains_key(&key) && dest.exists() {
         let bak_name = format!("{rel_path}.ark-patcher.bak");
         let bak_path = win64.join(&bak_name);
@@ -275,6 +567,39 @@ fn install_managed_bytes(
     Ok(needs_write)
 }
 
+/// Install or update a managed file inside a separate `stream_root` directory.
+fn install_stream_bytes(
+    receipt: &mut StreamInstallReceipt,
+    stream_root: &Path,
+    rel_path: &str,
+    bytes: &[u8],
+) -> Result<bool, String> {
+    let safe_rel = validate_safe_rel_path(rel_path)?;
+    let normalized_rel = rel_path.replace('\\', "/");
+    let key = StreamInstallReceipt::file_key(&normalized_rel);
+    let dest = stream_root.join(&safe_rel);
+    let new_hash = sha256_bytes(bytes);
+    let new_len = bytes.len() as u64;
+
+    let needs_write = match sha256_file(&dest) {
+        Ok((cur_hash, _)) => cur_hash != new_hash,
+        Err(_) => true,
+    };
+    if needs_write {
+        write_atomic(&dest, bytes)?;
+    }
+
+    receipt.files.insert(
+        key,
+        StreamManagedFile {
+            rel_path: normalized_rel,
+            sha256: new_hash,
+            bytes: new_len,
+        },
+    );
+    Ok(needs_write)
+}
+
 fn generate_ase_loader_state_json(version: u64) -> Vec<u8> {
     format!(
         "{{\"highest_version\":{version},\"active_version\":{version},\"prev_version\":0,\"pending_probe\":0,\"failed_versions\":[]}}\n"
@@ -282,12 +607,12 @@ fn generate_ase_loader_state_json(version: u64) -> Vec<u8> {
     .into_bytes()
 }
 
-/// Remove empty subdirectories inside `win64` left behind after removing nested managed files (e.g. `ark-payload/`).
+/// Remove empty subdirectories inside `boundary_root` left behind after removing nested managed files.
 /// Uses `fs::remove_dir` which only removes strictly empty directories — never deletes non-empty user dirs.
-fn prune_empty_parent_dirs(win64: &Path, removed_file: &Path) {
+fn prune_empty_parent_dirs(boundary_root: &Path, removed_file: &Path) {
     let mut cur = removed_file.parent();
     while let Some(dir) = cur {
-        if dir == win64 || !dir.starts_with(win64) {
+        if dir == boundary_root || !dir.starts_with(boundary_root) {
             break;
         }
         if fs::remove_dir(dir).is_err() {
@@ -315,7 +640,6 @@ fn generate_stream_config_json(
     origin_url: &str,
     cache_mb: u32,
     ram_mb: u32,
-    perf_installed: bool,
 ) -> Vec<u8> {
     let doc = serde_json::json!({
         "schema_version": 1,
@@ -323,14 +647,63 @@ fn generate_stream_config_json(
         "game": game.short_id(),
         "managed_by": "ark-patcher",
         "version": PATCHER_VERSION,
+        "install_mode": "separate",
+        "separate_install": true,
         "stream_enabled": true,
-        "perf_hooks_enabled": perf_installed,
+        "perf_hooks_enabled": false,
         "origin_url": origin_url,
         "cache_mb": cache_mb,
         "ram_mb": ram_mb,
         "virtual_container": if game == Game::Asa { "pakchunk99-Windows.ucas" } else { "vfs-stream" },
     });
     format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes()
+}
+
+fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
+    let body = match game {
+        Game::Asa => format!(
+            "@echo off\r\n\
+             setlocal\r\n\
+             cd /d \"%~dp0\"\r\n\
+             set \"WIN64=%~dp0ShooterGame\\Binaries\\Win64\"\r\n\
+             set \"CFG=%WIN64%\\{STREAM_CONFIG_FILENAME}\"\r\n\
+             \r\n\
+             if not exist \"%WIN64%\\asa-client-stream.exe\" (\r\n\
+             \techo ARK: Survival Ascended ^(Stream^) runtime is missing. Re-install Tiny Install in ARK Patcher.\r\n\
+             \tpause\r\n\
+             \texit /b 1\r\n\
+             )\r\n\
+             \r\n\
+             start \"\" /B \"%WIN64%\\asa-client-stream.exe\" daemon --from-config \"%CFG%\"\r\n\
+             \r\n\
+             if exist \"%WIN64%\\ArkAscended.exe\" (\r\n\
+             \t\"%WIN64%\\ArkAscended.exe\" -NoBattlEye -NoHangDetection -arkstream %*\r\n\
+             ) else (\r\n\
+             \techo ARK: Survival Ascended ^(Stream^) proxy started from \"%~dp0\".\r\n\
+             \techo Existing Steam game files are untouched — safe to uninstall the full copy after joining.\r\n\
+             \tpause\r\n\
+             )\r\n"
+        ),
+        Game::Ase => format!(
+            "@echo off\r\n\
+             setlocal\r\n\
+             cd /d \"%~dp0\"\r\n\
+             set \"WIN64=%~dp0ShooterGame\\Binaries\\Win64\"\r\n\
+             \r\n\
+             if exist \"%WIN64%\\ark-stream.exe\" (\r\n\
+             \tstart \"\" /B \"%WIN64%\\ark-stream.exe\"\r\n\
+             )\r\n\
+             \r\n\
+             if exist \"%WIN64%\\ShooterGame.exe\" (\r\n\
+             \t\"%WIN64%\\ShooterGame.exe\" -NoBattlEye -arkstream={origin_url} %*\r\n\
+             ) else (\r\n\
+             \techo ARK: Survival Evolved ^(Stream^) runtime is ready in \"%~dp0\".\r\n\
+             \techo Existing Steam game files are untouched — safe to uninstall the full copy after joining.\r\n\
+             \tpause\r\n\
+             )\r\n"
+        ),
+    };
+    body.into_bytes()
 }
 
 /// Sync all discovered Steam `localconfig.vdf` files with `receipt.desired_launch_flags()`.
@@ -361,7 +734,6 @@ fn sync_steam_vdfs(
                 managed_flags_applied: Vec::new(),
             });
 
-        // Create first-touch backup before modifying this localconfig.vdf.
         if !user.backup_path.exists() {
             fs::copy(&user.vdf_path, &user.backup_path).map_err(|e| {
                 format!(
@@ -376,7 +748,6 @@ fn sync_steam_vdfs(
             reconcile_launch_options(current_str, &state.managed_flags_applied, &desired);
 
         if desired.is_empty() {
-            // Uninstalling all modules: restore exact original LaunchOptions if user didn't add extra tokens.
             let orig_tokens = state
                 .original_launch_options
                 .as_deref()
@@ -415,6 +786,9 @@ fn sync_steam_vdfs(
 }
 
 /// Install one or both independent patch modules (`Perf`, `Stream`) for `game`.
+/// - `Perf` patches the user's existing Steam install cleanly (+ reversible VDF flags).
+/// - `Stream` (Tiny Install) installs fresh into its OWN separate directory — NEVER touching
+///   the user's existing Steam install or Steam `localconfig.vdf`!
 pub fn install_modules(
     cfg: &PatcherConfig,
     game: Game,
@@ -423,38 +797,69 @@ pub fn install_modules(
     if modules.is_empty() {
         return Err("Select at least one patch module to install.".into());
     }
+
+    let wants_perf = modules.contains(&PatchModule::Perf);
+    let wants_stream = modules.contains(&PatchModule::Stream);
+
     let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
     let (game_dir_opt, _) = resolve_game_dir(cfg, game);
-    let game_dir = game_dir_opt.ok_or_else(|| {
-        format!(
-            "{} install folder not found. Select the game folder first.",
-            game.display_name()
-        )
-    })?;
-    game.validate_install_dir(&game_dir)?;
+    let stream_dir_opt = resolve_stream_dir(cfg, game, steam_root.as_deref(), game_dir_opt.as_deref());
 
-    // Fail-closed preflight: resolve & checksum-verify every required binary BEFORE touching game files or VDF.
-    let mut resolved_per_module = Vec::new();
-    for &m in modules {
-        let files = resolve_module_payloads(game, m, cfg.payload_dir_override.as_deref())?;
-        resolved_per_module.push((m, files));
-    }
+    // Fail-closed preflight: validate paths, safety boundaries, URLs, and checksum-verify ALL payloads
+    // BEFORE modifying a single file on disk.
+    let perf_game_dir = if wants_perf {
+        let dir = game_dir_opt.clone().ok_or_else(|| {
+            format!(
+                "{} install folder not found. Select the game folder first.",
+                game.display_name()
+            )
+        })?;
+        game.validate_install_dir(&dir)?;
+        Some(dir)
+    } else {
+        None
+    };
 
-    let win64 = game.win64_dir(&game_dir);
-    let mut receipt = PatcherReceipt::load(game, &game_dir)?.unwrap_or_else(|| PatcherReceipt::new(game));
+    let (stream_dir, origin_url) = if wants_stream {
+        let sdir = stream_dir_opt.clone().ok_or_else(|| {
+            "No separate Tiny Install folder available. Pick a folder first.".to_string()
+        })?;
+        validate_stream_dir(game, &sdir, steam_root.as_deref(), game_dir_opt.as_deref())?;
+        let url = validate_stream_origin_url(cfg.stream_origin_url.as_deref())?;
+        (Some(sdir), url)
+    } else {
+        (stream_dir_opt.clone(), DEFAULT_STREAM_ORIGIN_URL.to_string())
+    };
+
+    let perf_payloads = if wants_perf {
+        Some(resolve_module_payloads(
+            game,
+            PatchModule::Perf,
+            cfg.payload_dir_override.as_deref(),
+        )?)
+    } else {
+        None
+    };
+    let stream_payloads = if wants_stream {
+        Some(resolve_module_payloads(
+            game,
+            PatchModule::Stream,
+            cfg.payload_dir_override.as_deref(),
+        )?)
+    } else {
+        None
+    };
+
     let mut files_written = Vec::new();
-    let origin_url = cfg
-        .stream_origin_url
-        .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or(DEFAULT_STREAM_ORIGIN_URL)
-        .to_string();
-    let cache_mb = cfg.cache_mb.unwrap_or(DEFAULT_STREAM_CACHE_MB);
-    let ram_mb = cfg.ram_mb.unwrap_or(DEFAULT_STREAM_RAM_MB);
+    let mut vdfs_updated = Vec::new();
     let now = unix_secs_now();
 
-    for (module, payloads) in resolved_per_module {
+    // 1. Performance & Bug Fixes (`client-perf`) on existing Steam install
+    if let (Some(game_dir), Some(payloads)) = (perf_game_dir.as_ref(), perf_payloads) {
+        let win64 = game.win64_dir(game_dir);
+        let mut receipt =
+            PatcherReceipt::load(game, game_dir)?.unwrap_or_else(|| PatcherReceipt::new(game));
+
         let mut staged_ase_payload_ver: Option<u64> = None;
         let mut staged_ase_state_json = false;
 
@@ -468,99 +873,145 @@ pub fn install_modules(
                     }
                 }
             }
-            let bytes = fs::read(&p.source_path).map_err(|e| {
-                format!("Failed reading payload {}: {e}", p.source_path.display())
-            })?;
-            if install_managed_bytes(&mut receipt, &win64, &p.dest_filename, &bytes, module)? {
+            let bytes = fs::read(&p.source_path)
+                .map_err(|e| format!("Failed reading payload {}: {e}", p.source_path.display()))?;
+            if install_managed_bytes(
+                &mut receipt,
+                &win64,
+                &p.dest_filename,
+                &bytes,
+                PatchModule::Perf,
+            )? {
                 files_written.push(p.dest_filename);
             }
         }
 
-        // Ensure `ark-payload/state.json` points `ark-loader` at the staged signed payload version
-        // when the source `ark-payload/` directory only supplied `payload-v<N>.{dll,manifest.json}`.
         if game == Game::Ase && !staged_ase_state_json {
             if let Some(ver) = staged_ase_payload_ver {
                 let state_rel = "ark-payload/state.json";
                 let state_bytes = generate_ase_loader_state_json(ver);
-                if install_managed_bytes(&mut receipt, &win64, state_rel, &state_bytes, module)? {
+                if install_managed_bytes(
+                    &mut receipt,
+                    &win64,
+                    state_rel,
+                    &state_bytes,
+                    PatchModule::Perf,
+                )? {
                     files_written.push(state_rel.to_string());
                 }
             }
         }
 
-        let flags = game.launch_flags_for(module, Some(&origin_url));
-        match module {
-            PatchModule::Perf => {
-                let cfg_bytes = generate_perf_config_json(game);
-                if install_managed_bytes(
-                    &mut receipt,
-                    &win64,
-                    PERF_CONFIG_FILENAME,
-                    &cfg_bytes,
-                    PatchModule::Perf,
-                )? {
-                    files_written.push(PERF_CONFIG_FILENAME.to_string());
-                }
-                receipt.perf = Some(ModuleState {
-                    installed_unix_secs: now,
-                    version: PATCHER_VERSION.to_string(),
-                    launch_flags: flags,
-                    stream_origin_url: None,
-                    stream_cache_mb: None,
-                    stream_ram_mb: None,
-                });
-            }
-            PatchModule::Stream => {
-                receipt.stream = Some(ModuleState {
-                    installed_unix_secs: now,
-                    version: PATCHER_VERSION.to_string(),
-                    launch_flags: flags,
-                    stream_origin_url: Some(origin_url.clone()),
-                    stream_cache_mb: Some(cache_mb),
-                    stream_ram_mb: Some(ram_mb),
-                });
-            }
-        }
-    }
-
-    // Keep `ark-stream.json` accurately reflecting whether `perf` is also active.
-    if let Some(st) = receipt.stream.clone() {
-        let stream_origin = st
-            .stream_origin_url
-            .as_deref()
-            .unwrap_or(DEFAULT_STREAM_ORIGIN_URL);
-        let eff_cache_mb = cfg
-            .cache_mb
-            .or(st.stream_cache_mb)
-            .unwrap_or(DEFAULT_STREAM_CACHE_MB);
-        let eff_ram_mb = cfg
-            .ram_mb
-            .or(st.stream_ram_mb)
-            .unwrap_or(DEFAULT_STREAM_RAM_MB);
-        let cfg_bytes = generate_stream_config_json(
-            game,
-            stream_origin,
-            eff_cache_mb,
-            eff_ram_mb,
-            receipt.perf.is_some(),
-        );
+        let cfg_bytes = generate_perf_config_json(game);
         if install_managed_bytes(
             &mut receipt,
             &win64,
-            STREAM_CONFIG_FILENAME,
+            PERF_CONFIG_FILENAME,
             &cfg_bytes,
-            PatchModule::Stream,
+            PatchModule::Perf,
         )? {
-            files_written.push(STREAM_CONFIG_FILENAME.to_string());
+            files_written.push(PERF_CONFIG_FILENAME.to_string());
         }
+
+        receipt.perf = Some(ModuleState {
+            installed_unix_secs: now,
+            version: PATCHER_VERSION.to_string(),
+            launch_flags: game.launch_flags_for(PatchModule::Perf, None),
+            stream_origin_url: None,
+            stream_cache_mb: None,
+            stream_ram_mb: None,
+        });
+
+        let steam_users = steam_root
+            .as_deref()
+            .map(discover_localconfig_vdfs)
+            .unwrap_or_default();
+        vdfs_updated = sync_steam_vdfs(&steam_users, game, &mut receipt)?;
+        receipt.save(game_dir)?;
     }
 
-    let steam_users = steam_root
+    // 2. Tiny Install / Streaming (`live-stream`) in its OWN separate directory
+    if let (Some(sdir), Some(payloads)) = (stream_dir.as_ref(), stream_payloads) {
+        let cache_mb = cfg.cache_mb.unwrap_or(DEFAULT_STREAM_CACHE_MB);
+        let ram_mb = cfg.ram_mb.unwrap_or(DEFAULT_STREAM_RAM_MB);
+
+        let mut s_receipt = StreamInstallReceipt::load(game, sdir)?.unwrap_or_else(|| {
+            StreamInstallReceipt::new(
+                game,
+                now,
+                PATCHER_VERSION.to_string(),
+                origin_url.clone(),
+                cache_mb,
+                ram_mb,
+                STREAM_LAUNCHER_FILENAME.to_string(),
+            )
+        });
+        s_receipt.installed_unix_secs = now;
+        s_receipt.version = PATCHER_VERSION.to_string();
+        s_receipt.stream_origin_url = origin_url.clone();
+        s_receipt.stream_cache_mb = cache_mb;
+        s_receipt.stream_ram_mb = ram_mb;
+        s_receipt.launcher_rel_path = STREAM_LAUNCHER_FILENAME.to_string();
+
+        let win64_prefix = "ShooterGame/Binaries/Win64";
+        let mut staged_ase_payload_ver: Option<u64> = None;
+        let mut staged_ase_state_json = false;
+
+        for p in payloads {
+            if game == Game::Ase {
+                if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
+                    if let Some(v) = parse_signed_payload_version(fname, ".dll") {
+                        staged_ase_payload_ver = Some(v);
+                    } else if fname.eq_ignore_ascii_case("state.json") {
+                        staged_ase_state_json = true;
+                    }
+                }
+            }
+            let bytes = fs::read(&p.source_path)
+                .map_err(|e| format!("Failed reading payload {}: {e}", p.source_path.display()))?;
+            let rel_in_stream = format!("{win64_prefix}/{}", p.dest_filename);
+            if install_stream_bytes(&mut s_receipt, sdir, &rel_in_stream, &bytes)? {
+                files_written.push(rel_in_stream);
+            }
+        }
+
+        if game == Game::Ase && !staged_ase_state_json {
+            if let Some(ver) = staged_ase_payload_ver {
+                let state_rel = format!("{win64_prefix}/ark-payload/state.json");
+                let state_bytes = generate_ase_loader_state_json(ver);
+                if install_stream_bytes(&mut s_receipt, sdir, &state_rel, &state_bytes)? {
+                    files_written.push(state_rel);
+                }
+            }
+        }
+
+        let cfg_rel = format!("{win64_prefix}/{STREAM_CONFIG_FILENAME}");
+        let cfg_bytes = generate_stream_config_json(game, &origin_url, cache_mb, ram_mb);
+        if install_stream_bytes(&mut s_receipt, sdir, &cfg_rel, &cfg_bytes)? {
+            files_written.push(cfg_rel);
+        }
+
+        let launcher_bytes = generate_stream_launcher_cmd(game, &origin_url);
+        if install_stream_bytes(&mut s_receipt, sdir, STREAM_LAUNCHER_FILENAME, &launcher_bytes)? {
+            files_written.push(STREAM_LAUNCHER_FILENAME.to_string());
+        }
+
+        s_receipt.save(sdir)?;
+    }
+
+    let final_perf = game_dir_opt
         .as_deref()
-        .map(discover_localconfig_vdfs)
-        .unwrap_or_default();
-    let vdfs_updated = sync_steam_vdfs(&steam_users, game, &mut receipt)?;
-    receipt.save(&game_dir)?;
+        .and_then(|d| PatcherReceipt::load(game, d).ok().flatten())
+        .map(|r| r.perf.is_some())
+        .unwrap_or(false);
+    let final_stream_receipt = stream_dir
+        .as_deref()
+        .and_then(|d| StreamInstallReceipt::load(game, d).ok().flatten());
+    let final_stream = final_stream_receipt.is_some();
+    let stream_launcher_path = match (&stream_dir, &final_stream_receipt) {
+        (Some(d), Some(r)) => Some(d.join(&r.launcher_rel_path)),
+        _ => None,
+    };
 
     let steam_running = cfg.steam_running_override.unwrap_or_else(is_steam_running);
     let steam_running_warning = steam_running && !vdfs_updated.is_empty();
@@ -575,14 +1026,19 @@ pub fn install_modules(
         files_restored: Vec::new(),
         vdfs_updated,
         steam_running_warning,
-        perf_installed: receipt.perf.is_some(),
-        stream_installed: receipt.stream.is_some(),
+        perf_installed: final_perf,
+        stream_installed: final_stream,
+        stream_dir,
+        stream_launcher_path,
         current_launch_options,
     })
 }
 
-/// Uninstall one or both patch modules (`Perf`, `Stream`), removing ONLY files whose refcount drops to 0
-/// and cleanly updating or restoring Steam `localconfig.vdf` `LaunchOptions`.
+/// Uninstall one or both patch modules (`Perf`, `Stream`):
+/// - Removing `Perf` reverts ONLY the Steam Win64 perf files & restores Steam `localconfig.vdf`.
+/// - Removing `Stream` deletes ONLY our manifest-tracked files inside the separate stream directory
+///   and deletes the stream directory itself if empty (NEVER touching the full Steam install or
+///   any saves/files outside our manifest).
 pub fn uninstall_modules(
     cfg: &PatcherConfig,
     game: Game,
@@ -591,142 +1047,149 @@ pub fn uninstall_modules(
     if modules.is_empty() {
         return Err("Select at least one patch module to uninstall.".into());
     }
+
+    let remove_perf = modules.contains(&PatchModule::Perf);
+    let remove_stream = modules.contains(&PatchModule::Stream);
+
     let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
     let (game_dir_opt, _) = resolve_game_dir(cfg, game);
-    let game_dir = game_dir_opt.ok_or_else(|| {
-        format!(
-            "{} install folder not found. Select the game folder first.",
-            game.display_name()
-        )
-    })?;
-    game.validate_install_dir(&game_dir)?;
+    let stream_dir_opt = resolve_stream_dir(cfg, game, steam_root.as_deref(), game_dir_opt.as_deref());
 
-    let Some(mut receipt) = PatcherReceipt::load(game, &game_dir)? else {
-        let current_launch_options = read_launch_previews(steam_root.as_deref(), game);
-        return Ok(PatchActionReport {
-            game,
-            action: "uninstall".to_string(),
-            modules_changed: Vec::new(),
-            files_written: Vec::new(),
-            files_removed: Vec::new(),
-            files_restored: Vec::new(),
-            vdfs_updated: Vec::new(),
-            steam_running_warning: false,
-            perf_installed: false,
-            stream_installed: false,
-            current_launch_options,
-        });
-    };
-
-    let win64 = game.win64_dir(&game_dir);
     let mut actually_removed_modules = Vec::new();
-    for &m in modules {
-        let was_installed = match m {
-            PatchModule::Perf => receipt.perf.take().is_some(),
-            PatchModule::Stream => receipt.stream.take().is_some(),
-        };
-        if was_installed {
-            actually_removed_modules.push(m);
-        }
-    }
-
-    // Release file ownership for removed modules and delete/restore files with 0 remaining owners.
     let mut files_removed = Vec::new();
     let mut files_restored = Vec::new();
-    let mut empty_keys = Vec::new();
+    let mut vdfs_updated = Vec::new();
 
-    for (key, rec) in receipt.files.iter_mut() {
-        rec.owners.retain(|o| !modules.contains(o));
-        if rec.owners.is_empty() {
-            let full = win64.join(&rec.rel_path);
-            if full.exists() {
-                fs::remove_file(&full)
-                    .map_err(|e| format!("Failed removing {}: {e}", full.display()))?;
-                files_removed.push(rec.rel_path.clone());
+    // 1. Uninstall Performance & Bug Fixes (`client-perf`) from existing Steam install
+    if remove_perf {
+        let valid_game_dir = match &game_dir_opt {
+            Some(dir) if game.validate_install_dir(dir).is_ok() => Some(dir.clone()),
+            Some(dir) if !remove_stream => {
+                game.validate_install_dir(dir)?;
+                None
             }
-            let mut restored_here = false;
-            if let Some(bak_name) = &rec.preexisting_backup {
-                let bak_path = win64.join(bak_name);
-                if bak_path.exists() {
-                    fs::rename(&bak_path, &full).map_err(|e| {
-                        format!(
-                            "Failed restoring preexisting {} from {}: {e}",
-                            full.display(),
-                            bak_path.display()
-                        )
-                    })?;
-                    files_restored.push(rec.rel_path.clone());
-                    restored_here = true;
+            None if !remove_stream => {
+                return Err(format!(
+                    "{} install folder not found. Select the game folder first.",
+                    game.display_name()
+                ));
+            }
+            _ => None,
+        };
+
+        if let Some(game_dir) = valid_game_dir {
+            if let Some(mut receipt) = PatcherReceipt::load(game, &game_dir)? {
+                let win64 = game.win64_dir(&game_dir);
+                if receipt.perf.take().is_some() {
+                    actually_removed_modules.push(PatchModule::Perf);
+                }
+
+                let mut empty_keys = Vec::new();
+                for (key, rec) in receipt.files.iter_mut() {
+                    rec.owners.retain(|o| *o != PatchModule::Perf);
+                    if rec.owners.is_empty() {
+                        let full = win64.join(&rec.rel_path);
+                        if full.exists() {
+                            fs::remove_file(&full)
+                                .map_err(|e| format!("Failed removing {}: {e}", full.display()))?;
+                            files_removed.push(rec.rel_path.clone());
+                        }
+                        let mut restored_here = false;
+                        if let Some(bak_name) = &rec.preexisting_backup {
+                            let bak_path = win64.join(bak_name);
+                            if bak_path.exists() {
+                                fs::rename(&bak_path, &full).map_err(|e| {
+                                    format!(
+                                        "Failed restoring preexisting {} from {}: {e}",
+                                        full.display(),
+                                        bak_path.display()
+                                    )
+                                })?;
+                                files_restored.push(rec.rel_path.clone());
+                                restored_here = true;
+                            }
+                        }
+                        if !restored_here {
+                            prune_empty_parent_dirs(&win64, &full);
+                        }
+                        empty_keys.push(key.clone());
+                    }
+                }
+                for k in empty_keys {
+                    receipt.files.remove(&k);
+                }
+
+                let mut steam_users = steam_root
+                    .as_deref()
+                    .map(discover_localconfig_vdfs)
+                    .unwrap_or_default();
+                for recorded in receipt.steam_users.values() {
+                    let p = PathBuf::from(&recorded.vdf_path);
+                    if p.is_file() && !steam_users.iter().any(|u| u.account_id == recorded.account_id)
+                    {
+                        steam_users.push(SteamUserConfig {
+                            account_id: recorded.account_id.clone(),
+                            vdf_path: p,
+                            backup_path: PathBuf::from(&recorded.backup_path),
+                        });
+                    }
+                }
+                vdfs_updated = sync_steam_vdfs(&steam_users, game, &mut receipt)?;
+
+                if receipt.any_installed() {
+                    receipt.save(&game_dir)?;
+                } else {
+                    PatcherReceipt::remove_from_disk(game, &game_dir)?;
+                    files_removed.push(crate::manifest::RECEIPT_FILENAME.to_string());
                 }
             }
-            if !restored_here {
-                prune_empty_parent_dirs(&win64, &full);
+        }
+    }
+
+    // 2. Uninstall Tiny Install (`live-stream`) from its separate managed directory ONLY
+    if remove_stream {
+        if let Some(sdir) = &stream_dir_opt {
+            if let Some(s_receipt) = StreamInstallReceipt::load(game, sdir)? {
+                // Re-verify safety guard before deleting any file: never touch full Steam install or parent dirs.
+                validate_stream_dir(game, sdir, steam_root.as_deref(), game_dir_opt.as_deref())?;
+                actually_removed_modules.push(PatchModule::Stream);
+
+                for rec in s_receipt.files.values() {
+                    let safe_rel = validate_safe_rel_path(&rec.rel_path)?;
+                    let full = sdir.join(&safe_rel);
+                    if full.exists() {
+                        fs::remove_file(&full)
+                            .map_err(|e| format!("Failed removing {}: {e}", full.display()))?;
+                        files_removed.push(rec.rel_path.clone());
+                    }
+                    prune_empty_parent_dirs(sdir, &full);
+                }
+
+                StreamInstallReceipt::remove_from_disk(sdir)?;
+                files_removed.push(STREAM_RECEIPT_FILENAME.to_string());
+
+                // Delete the separate stream root ONLY if it is now strictly empty —
+                // preserves any user saves or personal files outside our manifest!
+                let _ = fs::remove_dir(sdir);
             }
-            empty_keys.push(key.clone());
-        }
-    }
-    for k in empty_keys {
-        receipt.files.remove(&k);
-    }
-
-    // If Stream remains installed after Perf was removed, refresh `ark-stream.json` (`perf_hooks_enabled: false`).
-    let mut files_written = Vec::new();
-    if let Some(st) = receipt.stream.clone() {
-        let origin = st
-            .stream_origin_url
-            .as_deref()
-            .unwrap_or(DEFAULT_STREAM_ORIGIN_URL);
-        let eff_cache_mb = cfg
-            .cache_mb
-            .or(st.stream_cache_mb)
-            .unwrap_or(DEFAULT_STREAM_CACHE_MB);
-        let eff_ram_mb = cfg
-            .ram_mb
-            .or(st.stream_ram_mb)
-            .unwrap_or(DEFAULT_STREAM_RAM_MB);
-        let cfg_bytes = generate_stream_config_json(
-            game,
-            origin,
-            eff_cache_mb,
-            eff_ram_mb,
-            receipt.perf.is_some(),
-        );
-        if install_managed_bytes(
-            &mut receipt,
-            &win64,
-            STREAM_CONFIG_FILENAME,
-            &cfg_bytes,
-            PatchModule::Stream,
-        )? {
-            files_written.push(STREAM_CONFIG_FILENAME.to_string());
+        } else if !remove_perf {
+            return Err("No separate Tiny Install folder found to remove.".into());
         }
     }
 
-    // Sync Steam localconfig.vdf files (uses both discovered users and any previously-recorded user VDFs).
-    let mut steam_users = steam_root
+    let final_perf = game_dir_opt
         .as_deref()
-        .map(discover_localconfig_vdfs)
-        .unwrap_or_default();
-    for recorded in receipt.steam_users.values() {
-        let p = PathBuf::from(&recorded.vdf_path);
-        if p.is_file() && !steam_users.iter().any(|u| u.account_id == recorded.account_id) {
-            steam_users.push(SteamUserConfig {
-                account_id: recorded.account_id.clone(),
-                vdf_path: p,
-                backup_path: PathBuf::from(&recorded.backup_path),
-            });
-        }
-    }
-    let vdfs_updated = sync_steam_vdfs(&steam_users, game, &mut receipt)?;
-
-    let perf_installed = receipt.perf.is_some();
-    let stream_installed = receipt.stream.is_some();
-    if receipt.any_installed() {
-        receipt.save(&game_dir)?;
-    } else {
-        PatcherReceipt::remove_from_disk(game, &game_dir)?;
-        files_removed.push(crate::manifest::RECEIPT_FILENAME.to_string());
-    }
+        .and_then(|d| PatcherReceipt::load(game, d).ok().flatten())
+        .map(|r| r.perf.is_some())
+        .unwrap_or(false);
+    let final_stream_receipt = stream_dir_opt
+        .as_deref()
+        .and_then(|d| StreamInstallReceipt::load(game, d).ok().flatten());
+    let final_stream = final_stream_receipt.is_some();
+    let stream_launcher_path = match (&stream_dir_opt, &final_stream_receipt) {
+        (Some(d), Some(r)) => Some(d.join(&r.launcher_rel_path)),
+        _ => None,
+    };
 
     let steam_running = cfg.steam_running_override.unwrap_or_else(is_steam_running);
     let steam_running_warning = steam_running && !vdfs_updated.is_empty();
@@ -736,13 +1199,15 @@ pub fn uninstall_modules(
         game,
         action: "uninstall".to_string(),
         modules_changed: actually_removed_modules,
-        files_written,
+        files_written: Vec::new(),
         files_removed,
         files_restored,
         vdfs_updated,
         steam_running_warning,
-        perf_installed,
-        stream_installed,
+        perf_installed: final_perf,
+        stream_installed: final_stream,
+        stream_dir: stream_dir_opt,
+        stream_launcher_path,
         current_launch_options,
     })
 }

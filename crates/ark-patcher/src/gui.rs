@@ -101,6 +101,7 @@ enum ControlId {
     TabAsa,
     TabAse,
     BrowseFolder,
+    BrowseStreamFolder,
     PerfAction,
     StreamAction,
     RemoveAll,
@@ -134,6 +135,7 @@ struct AppState {
     game: Game,
     steam_root_override: Option<PathBuf>,
     game_dir_overrides: [Option<PathBuf>; 2],
+    stream_dir_overrides: [Option<PathBuf>; 2],
     payload_dir_override: Option<PathBuf>,
     stream_origin_url: Option<String>,
     steam_running_override: Option<bool>,
@@ -154,10 +156,15 @@ impl AppState {
         if let Some(dir) = args.game_dir {
             overrides[game_idx(args.initial_game)] = Some(dir);
         }
+        let mut stream_overrides = [None, None];
+        if let Some(dir) = args.stream_dir {
+            stream_overrides[game_idx(args.initial_game)] = Some(dir);
+        }
         let mut state = Self {
             game: args.initial_game,
             steam_root_override: args.steam_root,
             game_dir_overrides: overrides,
+            stream_dir_overrides: stream_overrides,
             payload_dir_override: args.payload_dir,
             stream_origin_url: args.stream_origin_url,
             steam_running_override: args.steam_running_override,
@@ -179,6 +186,7 @@ impl AppState {
         PatcherConfig {
             steam_root_override: self.steam_root_override.clone(),
             game_dir_override: self.game_dir_overrides[game_idx(self.game)].clone(),
+            stream_dir_override: self.stream_dir_overrides[game_idx(self.game)].clone(),
             payload_dir_override: self.payload_dir_override.clone(),
             stream_origin_url: self.stream_origin_url.clone(),
             cache_mb: None,
@@ -245,7 +253,7 @@ impl AppState {
         if let Some(err) = &self.error_message {
             return (FooterKind::Error, err.clone());
         }
-        if !self.status.game_dir_valid {
+        if !self.status.game_dir_valid && !self.status.stream_dir_valid {
             return (
                 FooterKind::Error,
                 "Locate your ARK folder above to install patches.".to_string(),
@@ -258,10 +266,21 @@ impl AppState {
                 "Restart Steam once, then launch ARK normally.".to_string(),
             );
         }
-        if self.status.perf_installed || self.status.stream_installed {
+        if self.status.stream_installed {
+            (
+                FooterKind::Installed,
+                "Stream install ready in separate folder — safe to uninstall full copy after joining."
+                    .to_string(),
+            )
+        } else if self.status.perf_installed {
             (
                 FooterKind::Installed,
                 "Launch ARK normally from Steam.".to_string(),
+            )
+        } else if !self.status.game_dir_valid && self.status.stream_dir_valid {
+            (
+                FooterKind::Stock,
+                "Tiny Install is ready — or locate Steam folder for Performance fixes.".to_string(),
             )
         } else {
             (
@@ -286,10 +305,30 @@ impl AppState {
             ("Steam folder not found".to_string(), "Locate", false)
         }
     }
+
+    fn stream_folder_label(&self) -> (String, &'static str, bool) {
+        if self.status.stream_dir_valid {
+            let folder_name = self
+                .status
+                .stream_dir
+                .as_ref()
+                .and_then(|p| p.file_name())
+                .map(|n| n.to_string_lossy().into_owned())
+                .filter(|s| !s.trim().is_empty())
+                .unwrap_or_else(|| self.game.default_stream_folder_name().to_string());
+            (format!("Folder: {folder_name}"), "Change", true)
+        } else {
+            ("Pick a separate stream folder".to_string(), "Choose", false)
+        }
+    }
 }
 
 fn humanize_error(raw: &str) -> String {
-    if raw.contains("Missing required") || raw.contains("payload") {
+    if raw.contains("separate folder") || raw.contains("already contains a full") || raw.contains("already contains full ARK") {
+        "Pick a separate folder — Tiny Install never modifies your Steam copy.".to_string()
+    } else if raw.contains("already belongs to") {
+        "That folder already holds the other ARK game's stream install.".to_string()
+    } else if raw.contains("Missing required") || raw.contains("payload") {
         "Patch files missing — re-extract the full ARK Patcher folder.".to_string()
     } else if raw.contains("checksum mismatch") {
         "Patch file check failed — re-download ARK Patcher.".to_string()
@@ -423,6 +462,51 @@ unsafe fn draw_text_wrapped(
         bottom: y + h,
     };
     let wtext: Vec<u16> = text.encode_utf16().collect();
+    DrawTextW(
+        hdc,
+        wtext.as_ptr(),
+        wtext.len() as i32,
+        &mut r,
+        DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
+    );
+    SelectObject(hdc, old);
+}
+
+unsafe fn draw_text_wrapped_vcenter(
+    hdc: HDC,
+    font: HFONT,
+    color_argb: u32,
+    text: &str,
+    x: i32,
+    y: i32,
+    w: i32,
+    h: i32,
+) {
+    let old = SelectObject(hdc, font as HGDIOBJ);
+    SetBkMode(hdc, TRANSPARENT as i32);
+    SetTextColor(hdc, argb_to_colorref(color_argb));
+    let wtext: Vec<u16> = text.encode_utf16().collect();
+    let mut calc = RECT {
+        left: 0,
+        top: 0,
+        right: w,
+        bottom: 0,
+    };
+    DrawTextW(
+        hdc,
+        wtext.as_ptr(),
+        wtext.len() as i32,
+        &mut calc,
+        DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_CALCRECT,
+    );
+    let text_h = (calc.bottom - calc.top).min(h);
+    let top_y = y + ((h - text_h) / 2).max(0);
+    let mut r = RECT {
+        left: x,
+        top: top_y,
+        right: x + w,
+        bottom: y + h,
+    };
     DrawTextW(
         hdc,
         wtext.as_ptr(),
@@ -637,6 +721,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
     let f_btn = create_font_px(dpi, 12, true);
     let f_meta = create_font_px(dpi, 12, false);
     let f_meta_bold = create_font_px(dpi, 12, true);
+    let f_micro = create_font_px(dpi, 11, false);
+    let f_micro_bold = create_font_px(dpi, 11, true);
 
     unsafe {
         let mut g: *mut GpGraphics = std::ptr::null_mut();
@@ -788,18 +874,24 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             (
                 ControlId::PerfAction,
                 state.status.perf_installed,
+                state.status.game_dir_valid,
                 state.game.module_title(PatchModule::Perf),
                 state.game.perf_summary(),
+                false,
             ),
             (
                 ControlId::StreamAction,
                 state.status.stream_installed,
+                state.status.stream_dir_valid,
                 state.game.module_title(PatchModule::Stream),
                 state.game.stream_disk_summary(),
+                true,
             ),
         ];
 
-        for (i, (ctrl_id, installed, title, desc)) in rows.into_iter().enumerate() {
+        for (i, (ctrl_id, installed, enabled, title, desc, show_stream_folder)) in
+            rows.into_iter().enumerate()
+        {
             let row_y = header_h + (i as i32) * row_h + s(1);
             let band_h = row_h - s(1);
 
@@ -813,7 +905,11 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             let text_max_w = btn_x - pad - gap_to_btn;
 
             // Title row (green check circle inline left of title when active)
-            let title_y = row_y + s(19);
+            let title_y = if show_stream_folder {
+                row_y + s(11)
+            } else {
+                row_y + s(19)
+            };
             let title_h = s(20);
             if installed {
                 draw_check_badge(g, pad, title_y + (title_h - check_sz) / 2 + s(1), check_sz, dpi);
@@ -844,19 +940,86 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             }
 
             // Plain 1-sentence player-benefit description (clean 2-line wrap)
+            let desc_y = if show_stream_folder {
+                row_y + s(34)
+            } else {
+                row_y + s(43)
+            };
             draw_text_wrapped(
                 hdc,
                 f_body,
                 INK_BODY,
                 desc,
                 pad,
-                row_y + s(43),
+                desc_y,
                 text_max_w,
-                s(40),
+                s(34),
             );
 
+            // Subtle one-line separate folder selector inside Tiny Install row
+            if show_stream_folder {
+                let sf_y = row_y + s(71);
+                let sf_h = s(16);
+                let (sf_label, sf_act, sf_valid) = state.stream_folder_label();
+                let sf_sep = " \u{00B7} ";
+                let sf_sep_w = measure_text_width(hdc, f_micro, sf_sep);
+                let sf_act_font = if sf_valid { f_micro } else { f_micro_bold };
+                let sf_act_w = measure_text_width(hdc, sf_act_font, sf_act);
+                let sf_max_w = (text_max_w - sf_sep_w - sf_act_w - s(4)).max(s(60));
+                let sf_w = measure_text_width(hdc, f_micro, &sf_label).min(sf_max_w);
+
+                let sf_col = if sf_valid { INK_MUTED } else { INK_DANGER };
+                draw_text_line(hdc, f_micro, sf_col, &sf_label, pad, sf_y, sf_w, sf_h, false);
+
+                let sf_sep_x = pad + sf_w;
+                draw_text_line(hdc, f_micro, INK_FAINT, sf_sep, sf_sep_x, sf_y, sf_sep_w, sf_h, false);
+
+                let sf_act_x = sf_sep_x + sf_sep_w;
+                let sf_hover = state.hovered == Some(ControlId::BrowseStreamFolder);
+                let sf_press = state.pressed == Some(ControlId::BrowseStreamFolder);
+                let sf_act_col = if !sf_valid {
+                    if sf_press {
+                        ORANGE_PRESSED
+                    } else if sf_hover {
+                        ORANGE_HOVER
+                    } else {
+                        ORANGE_PRIMARY
+                    }
+                } else if sf_press {
+                    ORANGE_PRESSED
+                } else if sf_hover {
+                    ORANGE_PRIMARY
+                } else {
+                    INK_BODY
+                };
+                draw_text_line(
+                    hdc,
+                    sf_act_font,
+                    sf_act_col,
+                    sf_act,
+                    sf_act_x,
+                    sf_y,
+                    sf_act_w + s(2),
+                    sf_h,
+                    false,
+                );
+                let sf_ul_col = if sf_hover || sf_press || !sf_valid {
+                    sf_act_col
+                } else {
+                    BORDER_BTN
+                };
+                draw_hline(g, sf_act_x, sf_act_x + sf_act_w, sf_y + sf_h - s(1), sf_ul_col, stroke_1);
+                state.hit_rects.push(HitRect {
+                    id: ControlId::BrowseStreamFolder,
+                    x: sf_act_x - s(4),
+                    y: sf_y - s(2),
+                    w: sf_act_w + s(8),
+                    h: sf_h + s(4),
+                    enabled: true,
+                });
+            }
+
             // Single unmistakable right-aligned action button
-            let enabled = state.status.game_dir_valid;
             let btn_rect = HitRect {
                 id: ctrl_id,
                 x: btn_x,
@@ -934,7 +1097,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
         fill_rect(g, 0, footer_y, w, footer_h, footer_bg);
 
         let both_installed = state.status.perf_installed && state.status.stream_installed;
-        let show_remove_all = both_installed && state.status.game_dir_valid;
+        let show_remove_all =
+            both_installed && state.status.game_dir_valid && state.status.stream_dir_valid;
 
         let mut msg_w = content_w;
         if show_remove_all {
@@ -982,11 +1146,11 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
 
         let (msg_font, msg_col) = match footer_kind {
             FooterKind::Stock => (f_meta, INK_MUTED),
-            FooterKind::Installed => (f_meta, INK_BTN_OUTLINE),
+            FooterKind::Installed => (f_micro, INK_BTN_OUTLINE),
             FooterKind::SteamRestart => (f_meta_bold, INK_WARN),
             FooterKind::Error => (f_meta_bold, INK_DANGER),
         };
-        draw_text_line(
+        draw_text_wrapped_vcenter(
             hdc,
             msg_font,
             msg_col,
@@ -995,7 +1159,6 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             footer_y,
             msg_w,
             footer_h,
-            false,
         );
 
         GdipDeleteGraphics(g);
@@ -1005,6 +1168,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
         DeleteObject(f_btn as HGDIOBJ);
         DeleteObject(f_meta as HGDIOBJ);
         DeleteObject(f_meta_bold as HGDIOBJ);
+        DeleteObject(f_micro as HGDIOBJ);
+        DeleteObject(f_micro_bold as HGDIOBJ);
     }
 }
 
@@ -1240,6 +1405,32 @@ unsafe extern "system" fn wnd_proc(
                             });
                         }
                     }
+                    ControlId::BrowseStreamFolder => {
+                        let title = STATE.with(|c| {
+                            c.borrow()
+                                .as_ref()
+                                .map(|s| {
+                                    format!(
+                                        "Pick separate folder for {} (Stream)",
+                                        s.game.display_name()
+                                    )
+                                })
+                                .unwrap_or_else(|| "Pick separate folder for ARK (Stream)".into())
+                        });
+                        if let Some(chosen) = pick_folder_dialog(hwnd, &title) {
+                            STATE.with(|c| {
+                                if let Some(s) = c.borrow_mut().as_mut() {
+                                    s.stream_dir_overrides[game_idx(s.game)] = Some(chosen);
+                                    s.refresh();
+                                    if s.status.stream_dir_valid {
+                                        s.error_message = None;
+                                    } else if let Some(err) = s.status.stream_dir_error.clone() {
+                                        s.error_message = Some(humanize_error(&err));
+                                    }
+                                }
+                            });
+                        }
+                    }
                     ControlId::PerfAction => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             s.toggle_module(PatchModule::Perf);
@@ -1444,6 +1635,11 @@ mod tests {
                     assert!(!desc.contains(bad), "desc leaked jargon '{bad}': {desc}");
                 }
             }
+        }
+        let stream_footer =
+            "Stream install ready in separate folder — safe to uninstall full copy after joining.";
+        for bad in forbidden {
+            assert!(!stream_footer.contains(bad), "footer leaked jargon '{bad}'");
         }
     }
 

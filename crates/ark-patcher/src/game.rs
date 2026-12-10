@@ -26,6 +26,8 @@ pub enum PatchModule {
 pub const DEFAULT_STREAM_ORIGIN_URL: &str = "http://127.0.0.1:8088";
 pub const DEFAULT_STREAM_CACHE_MB: u32 = 3072;
 pub const DEFAULT_STREAM_RAM_MB: u32 = 512;
+/// Windows launcher script placed in the root of a separate Tiny Install folder.
+pub const STREAM_LAUNCHER_FILENAME: &str = "Launch ARK (Stream).cmd";
 
 impl Game {
     pub const ALL: [Game; 2] = [Game::Asa, Game::Ase];
@@ -77,6 +79,15 @@ impl Game {
         match self {
             Game::Asa => "ARK Survival Ascended",
             Game::Ase => "ARK",
+        }
+    }
+
+    /// Default folder name for a fresh, separate Tiny Install (streaming) directory.
+    /// Always distinct from `default_install_folder_name()` so existing Steam files are never touched.
+    pub fn default_stream_folder_name(self) -> &'static str {
+        match self {
+            Game::Asa => "ARK Survival Ascended (Stream)",
+            Game::Ase => "ARK (Stream)",
         }
     }
 
@@ -155,10 +166,10 @@ impl Game {
     pub fn stream_disk_summary(self) -> &'static str {
         match self {
             Game::Asa => {
-                "Saves ~187 GB of disk space by streaming map assets on the fly as you play."
+                "Fresh copy in a separate folder — saves ~187 GB without touching your Steam files."
             }
             Game::Ase => {
-                "Saves ~335 GB of disk space by streaming map files on the fly as you play."
+                "Fresh copy in a separate folder — saves ~335 GB without touching your Steam files."
             }
         }
     }

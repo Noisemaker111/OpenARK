@@ -17,6 +17,7 @@ pub struct GuiLaunchArgs {
     pub initial_game: Game,
     pub steam_root: Option<PathBuf>,
     pub game_dir: Option<PathBuf>,
+    pub stream_dir: Option<PathBuf>,
     pub payload_dir: Option<PathBuf>,
     pub stream_origin_url: Option<String>,
     pub screenshot_path: Option<PathBuf>,
@@ -37,6 +38,7 @@ pub struct CliCommand {
     pub json: bool,
     pub steam_root: Option<PathBuf>,
     pub game_dir: Option<PathBuf>,
+    pub stream_dir: Option<PathBuf>,
     pub payload_dir: Option<PathBuf>,
     pub stream_origin_url: Option<String>,
     pub steam_running_override: Option<bool>,
@@ -46,12 +48,12 @@ pub const USAGE: &str = "\
 ark-patcher — Single-binary patcher for ARK: Survival Ascended (ASA) & ARK: Survival Evolved (ASE)
 
 GUI MODE (default when launched with no subcommand):
-  ark-patcher.exe [--game asa|ase] [--steam-root <dir>] [--game-dir <dir>] [--payload-dir <dir>] [--screenshot <png>]
+  ark-patcher.exe [--game asa|ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--screenshot <png>]
 
 CLI MODE:
-  ark-patcher.exe [--cli] status    --game asa|ase [--steam-root <dir>] [--game-dir <dir>] [--payload-dir <dir>] [--json]
-  ark-patcher.exe [--cli] install   --game asa|ase (--perf | --stream | --all) [--stream-url <url>] [--steam-root <dir>] [--game-dir <dir>] [--payload-dir <dir>] [--json]
-  ark-patcher.exe [--cli] uninstall --game asa|ase (--perf | --stream | --all) [--steam-root <dir>] [--game-dir <dir>] [--json]
+  ark-patcher.exe [--cli] status    --game asa|ase [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--json]
+  ark-patcher.exe [--cli] install   --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--stream-url <url>] [--steam-root <dir>] [--game-dir <dir>] [--payload-dir <dir>] [--json]
+  ark-patcher.exe [--cli] uninstall --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--steam-root <dir>] [--game-dir <dir>] [--json]
 ";
 
 pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
@@ -64,6 +66,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
     let mut json = false;
     let mut steam_root: Option<PathBuf> = None;
     let mut game_dir: Option<PathBuf> = None;
+    let mut stream_dir: Option<PathBuf> = None;
     let mut payload_dir: Option<PathBuf> = None;
     let mut stream_origin_url: Option<String> = None;
     let mut screenshot_path: Option<PathBuf> = None;
@@ -101,6 +104,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             "--json" => json = true,
             "--steam-root" => steam_root = Some(PathBuf::from(next_val(&mut i, "--steam-root")?)),
             "--game-dir" => game_dir = Some(PathBuf::from(next_val(&mut i, "--game-dir")?)),
+            "--stream-dir" => stream_dir = Some(PathBuf::from(next_val(&mut i, "--stream-dir")?)),
             "--payload-dir" => {
                 payload_dir = Some(PathBuf::from(next_val(&mut i, "--payload-dir")?))
             }
@@ -120,6 +124,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             initial_game: game,
             steam_root,
             game_dir,
+            stream_dir,
             payload_dir,
             stream_origin_url,
             screenshot_path,
@@ -159,6 +164,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
         json,
         steam_root,
         game_dir,
+        stream_dir,
         payload_dir,
         stream_origin_url,
         steam_running_override,
@@ -169,6 +175,7 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
     let cfg = PatcherConfig {
         steam_root_override: cmd.steam_root.clone(),
         game_dir_override: cmd.game_dir.clone(),
+        stream_dir_override: cmd.stream_dir.clone(),
         payload_dir_override: cmd.payload_dir.clone(),
         stream_origin_url: cmd.stream_origin_url.clone(),
         cache_mb: None,
@@ -192,12 +199,19 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                             .unwrap_or_else(|| "not found".into())
                     ),
                     format!(
+                        "  Stream dir:  {}",
+                        st.stream_dir
+                            .as_ref()
+                            .map(|p| p.display().to_string())
+                            .unwrap_or_else(|| "not configured".into())
+                    ),
+                    format!(
                         "  Performance: {}",
                         if st.perf_installed { "installed" } else { "not installed" }
                     ),
                     format!(
                         "  Streaming:   {}",
-                        if st.stream_installed { "installed" } else { "not installed" }
+                        if st.stream_installed { "installed (separate folder)" } else { "not installed" }
                     ),
                     format!(
                         "  Steam:       {}",
@@ -219,6 +233,12 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                 if !st.managed_files.is_empty() {
                     lines.push(format!("  Managed:     {}", st.managed_files.join(", ")));
                 }
+                if let Some(launcher) = &st.stream_launcher_path {
+                    lines.push(format!("  Launcher:    {}", launcher.display()));
+                }
+                if !st.stream_managed_files.is_empty() {
+                    lines.push(format!("  Stream files: {}", st.stream_managed_files.join(", ")));
+                }
                 for w in &st.integrity_warnings {
                     lines.push(format!("  Warning:     {w}"));
                 }
@@ -239,6 +259,14 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                 let mut out = format!("Installed {} for {}", mods, cmd.game.display_name());
                 if !report.files_written.is_empty() {
                     out.push_str(&format!("\n  Files written: {}", report.files_written.join(", ")));
+                }
+                if report.stream_installed {
+                    if let Some(sdir) = &report.stream_dir {
+                        out.push_str(&format!("\n  Stream dir:    {}", sdir.display()));
+                    }
+                    if let Some(launcher) = &report.stream_launcher_path {
+                        out.push_str(&format!("\n  Launcher:      {}", launcher.display()));
+                    }
                 }
                 if !report.vdfs_updated.is_empty() {
                     out.push_str(&format!(

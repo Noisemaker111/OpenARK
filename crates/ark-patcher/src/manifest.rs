@@ -1,4 +1,4 @@
-// manifest.rs — Per-install receipt (`.ark-patcher-state.json`), SHA-256 tracking, shared-file refcounting, and clean backups.
+// manifest.rs — Per-install receipts (`.ark-patcher-state.json` for Steam perf & `.ark-patcher-stream.json` for separate Tiny Install), SHA-256 tracking, shared-file refcounting, and clean backups.
 
 use crate::game::{Game, PatchModule};
 use serde::{Deserialize, Serialize};
@@ -8,6 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub const RECEIPT_FILENAME: &str = ".ark-patcher-state.json";
+pub const STREAM_RECEIPT_FILENAME: &str = ".ark-patcher-stream.json";
 pub const RECEIPT_SCHEMA_VERSION: u32 = 1;
 
 /// Record of a single file managed by `ark-patcher` inside `ShooterGame\Binaries\Win64\`.
@@ -110,6 +111,9 @@ impl PatcherReceipt {
         let tmp = p.with_extension("json.tmp");
         fs::write(&tmp, format!("{json}\n"))
             .map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
+        if p.exists() {
+            let _ = fs::remove_file(&p);
+        }
         fs::rename(&tmp, &p).map_err(|e| {
             let _ = fs::remove_file(&tmp);
             format!("Failed committing receipt {}: {e}", p.display())
@@ -159,6 +163,113 @@ impl PatcherReceipt {
             }
         }
         flags
+    }
+
+    pub fn file_key(rel_path: &str) -> String {
+        rel_path.replace('\\', "/").to_ascii_lowercase()
+    }
+}
+
+/// Record of a single file managed by `ark-patcher` inside a separate Tiny Install folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamManagedFile {
+    /// Path relative to the separate stream install root (forward slashes, e.g.
+    /// `Launch ARK (Stream).cmd` or `ShooterGame/Binaries/Win64/VERSION.dll`).
+    pub rel_path: String,
+    pub sha256: String,
+    pub bytes: u64,
+}
+
+/// Receipt saved to `<stream_dir>\.ark-patcher-stream.json` for a separate-directory Tiny Install.
+/// Guarantees that uninstalling Tiny Install deletes ONLY files explicitly staged by `ark-patcher`
+/// inside this separate folder and never touches an existing Steam install or user saves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StreamInstallReceipt {
+    pub schema_version: u32,
+    pub game: Game,
+    pub installed_unix_secs: u64,
+    pub version: String,
+    pub stream_origin_url: String,
+    pub stream_cache_mb: u32,
+    pub stream_ram_mb: u32,
+    pub launcher_rel_path: String,
+    /// Keyed by lowercase forward-slash `rel_path` for deterministic serialization.
+    pub files: BTreeMap<String, StreamManagedFile>,
+}
+
+impl StreamInstallReceipt {
+    pub fn new(
+        game: Game,
+        installed_unix_secs: u64,
+        version: String,
+        stream_origin_url: String,
+        stream_cache_mb: u32,
+        stream_ram_mb: u32,
+        launcher_rel_path: String,
+    ) -> Self {
+        Self {
+            schema_version: RECEIPT_SCHEMA_VERSION,
+            game,
+            installed_unix_secs,
+            version,
+            stream_origin_url,
+            stream_cache_mb,
+            stream_ram_mb,
+            launcher_rel_path,
+            files: BTreeMap::new(),
+        }
+    }
+
+    pub fn path_in_stream_dir(stream_root: &Path) -> PathBuf {
+        stream_root.join(STREAM_RECEIPT_FILENAME)
+    }
+
+    pub fn load(game: Game, stream_root: &Path) -> Result<Option<Self>, String> {
+        let p = Self::path_in_stream_dir(stream_root);
+        if !p.exists() {
+            return Ok(None);
+        }
+        let raw = fs::read_to_string(&p)
+            .map_err(|e| format!("Failed reading stream receipt {}: {e}", p.display()))?;
+        let receipt: Self = serde_json::from_str(&raw)
+            .map_err(|e| format!("Corrupted stream receipt {}: {e}", p.display()))?;
+        if receipt.game != game {
+            return Err(format!(
+                "Stream folder {} already belongs to {} (expected {}). Pick a different folder.",
+                stream_root.display(),
+                receipt.game.short_label(),
+                game.short_label()
+            ));
+        }
+        Ok(Some(receipt))
+    }
+
+    pub fn save(&self, stream_root: &Path) -> Result<PathBuf, String> {
+        fs::create_dir_all(stream_root)
+            .map_err(|e| format!("Failed creating {}: {e}", stream_root.display()))?;
+        let p = Self::path_in_stream_dir(stream_root);
+        let json = serde_json::to_string_pretty(self)
+            .map_err(|e| format!("Failed serializing stream receipt: {e}"))?;
+        let tmp = p.with_extension("json.tmp");
+        fs::write(&tmp, format!("{json}\n"))
+            .map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
+        if p.exists() {
+            let _ = fs::remove_file(&p);
+        }
+        fs::rename(&tmp, &p).map_err(|e| {
+            let _ = fs::remove_file(&tmp);
+            format!("Failed committing stream receipt {}: {e}", p.display())
+        })?;
+        Ok(p)
+    }
+
+    pub fn remove_from_disk(stream_root: &Path) -> Result<(), String> {
+        let p = Self::path_in_stream_dir(stream_root);
+        if p.exists() {
+            fs::remove_file(&p)
+                .map_err(|e| format!("Failed removing stream receipt {}: {e}", p.display()))?;
+        }
+        Ok(())
     }
 
     pub fn file_key(rel_path: &str) -> String {
