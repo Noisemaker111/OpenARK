@@ -22,11 +22,7 @@ pub mod cabi;
 pub mod pipeline;
 pub mod synthetic;
 
-/// FourCC magic `'ARKH'` validating `ArkHostConfigC` across the C-ABI boundary.
-pub const HOST_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKH");
-
-/// Monotonic C-ABI version bumped on any layout or contract change.
-pub const HOST_ABI_VERSION: u32 = 1;
+pub use ark_ue_bridge::host_abi::{HOST_ABI_MAGIC, HOST_ABI_VERSION};
 
 pub use ark_ue_bridge::SubsystemId;
 pub use ark_vk_renderer::scene_abi::{EngineFlavor, ScenePacketAbi, ScenePacketView};

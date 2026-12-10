@@ -14,6 +14,8 @@ pub mod mem_audit;
 pub mod mem_fixes;
 pub mod metrics;
 pub mod opt_registry;
+#[cfg(windows)]
+mod renderer;
 pub mod runtime;
 pub mod sampler;
 pub mod version_proxy;
@@ -147,6 +149,7 @@ mod win_entry {
         crate::opt_registry::init_from_env();
         crate::hooks::attach_with_host(host);
         if check_gate_in_process() == GateDecision::Allowed {
+            crate::renderer::attach(host);
             crate::runtime::ensure_started();
         }
         0
@@ -159,6 +162,7 @@ mod win_entry {
     pub unsafe extern "C" fn asa_payload_detach() -> i32 {
         ACTIVE.store(false, Ordering::Release);
         crate::runtime::stop_and_join();
+        crate::renderer::detach();
         let _summary = crate::hooks::detach_hooks_and_restore_cvars();
         let host_ptr = ATTACHED_HOST_PTR.swap(0, Ordering::AcqRel);
         let host = if host_ptr == 0 {
