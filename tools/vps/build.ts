@@ -223,6 +223,7 @@ export const WORKSPACE_TOML = [
   "[workspace]",
   'resolver = "3"',
   "members = [@MEMBERS@]",
+  "exclude = [@EXCLUDE@]",
   "",
   "[profile.release]",
   'debug = "line-tables-only"',
@@ -284,11 +285,15 @@ cd "$WS"
 touch .last-used
 bun -e ${shQuote(BUN_DELTA_UNPACK)} -- workspace "$WS" ${shQuote(label)}
 MEMBERS=""
+EXCLUDE=""
 for m in ${members.join(" ")}; do
-  if [ -f "$m/Cargo.toml" ]; then MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
+  [ -f "$m/Cargo.toml" ] || continue
+  # A path dependency with its own [workspace] (e.g. crates/ark-net-fast under arkfix) must be excluded, not a member.
+  if grep -q '^\\[workspace\\]' "$m/Cargo.toml"; then EXCLUDE="$EXCLUDE\${EXCLUDE:+, }\\"$m\\""; else MEMBERS="$MEMBERS\${MEMBERS:+, }\\"$m\\""; fi
 done
 NEW_TOML=${shQuote(WORKSPACE_TOML)}
 NEW_TOML="\${NEW_TOML/@MEMBERS@/$MEMBERS}"
+NEW_TOML="\${NEW_TOML/@EXCLUDE@/$EXCLUDE}"
 if [ ! -f Cargo.toml ] || [ "$(cat Cargo.toml)" != "$NEW_TOML" ]; then
   printf '%s' "$NEW_TOML" > Cargo.toml
 fi

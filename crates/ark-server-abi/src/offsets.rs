@@ -27,6 +27,14 @@ pub const EXIT_SAVE_PENDING: usize = 0x5938b27;
 pub const REQUESTING_EXIT: usize = 0x5938b26;
 pub const SYSCALL_PLT: usize = 0x6471f0;
 pub const SYSCALL_GOT: usize = 0x5824780;
+/// `R_X86_64_JUMP_SLOT` GOT entries of the exe's own libc imports used by `FSocketBSD::RecvFrom` /
+/// `SendTo` (`readelf -r ShooterGameServer`; lazy binding, no RELRO, so the slots are writable).
+pub const RECVFROM_GOT: usize = 0x5824c18;
+pub const SENDTO_GOT: usize = 0x5824960;
+/// `UNetDriver::TickFlush(float)` (pdbscan MAP EXACT via `UIpNetDriver` vtable[82]): every connection's
+/// `LowLevelSend` for the frame happens inside it.
+pub const NET_DRIVER_TICK_FLUSH: usize = 0x2733500;
+pub const NET_DRIVER_TICK_FLUSH_PROLOGUE: &[u8] = &[0x55, 0x48, 0x89, 0xe5, 0x41, 0x57, 0x41, 0x56, 0x53];
 
 pub const GPHYSX_SCENE_MAP_DATA: usize = 0x59a6480;
 pub const GPHYSX_SCENE_MAP_INLINE_HASH: usize = 0x59a64b8;

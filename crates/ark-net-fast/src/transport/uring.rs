@@ -12,6 +12,7 @@ use crate::sys::{
     MAP_SHARED, MSG_DONTWAIT, MsgHdr, PROT_READ, PROT_WRITE, SockAddrIn, UDP_GRO,
     UDP_MAX_GSO_BYTES, UDP_MAX_SEGMENTS, UDP_SEGMENT, close, cmsg_align, cmsg_len, cmsg_space,
     create_udp_socket, io_uring_enter, io_uring_register, io_uring_setup, mmap, munmap,
+    socket_gro_enabled, socket_local_addr,
 };
 
 const URING_GRO_SLOTS: usize = 8;
@@ -438,9 +439,13 @@ impl Drop for RawIoUring {
 /// and optional `UDP_SEGMENT` (GSO) + `UDP_GRO` super-datagram coalescing.
 pub struct IoUringTransport {
     fd: c_int,
+    /// False for an adopted socket (see `adopt`): drop leaves it open.
+    owns_fd: bool,
     local: PeerAddrV4,
     sqpoll: bool,
     use_gso_gro: bool,
+    /// Receive through the GRO path: own sockets with GSO/GRO, or adopted ones whose owner enabled GRO.
+    gro_rx: bool,
     max_batch: usize,
     ring: RawIoUring,
     /// Pre-registered fixed buffer slab pinned in kernel memory via `IORING_REGISTER_BUFFERS`.
@@ -467,7 +472,6 @@ unsafe impl Send for IoUringTransport {}
 
 impl IoUringTransport {
     pub fn bind(cfg: TransportConfig, sqpoll: bool, use_gso_gro: bool) -> io::Result<Self> {
-        let max_batch = cfg.max_batch.max(1);
         let (fd, port) = create_udp_socket(
             cfg.bind_addr.ip_host_order,
             cfg.bind_addr.port,
@@ -475,27 +479,29 @@ impl IoUringTransport {
             use_gso_gro,
             cfg.socket_buf_bytes as c_int,
         )?;
+        let local = PeerAddrV4 { ip_host_order: cfg.bind_addr.ip_host_order, port, _pad: 0 };
+        Self::on_fd(fd, local, cfg, sqpoll, use_gso_gro, true).inspect_err(|_| unsafe {
+            close(fd);
+        })
+    }
 
+    /// Runs on an existing non-blocking UDP socket the caller keeps owning: no socket option changes,
+    /// and drop tears down only the ring (the registered-file reference goes with it), never the socket.
+    pub fn adopt(fd: c_int, cfg: TransportConfig, use_gso_gro: bool) -> io::Result<Self> {
+        let local = socket_local_addr(fd)?;
+        Self::on_fd(fd, local, cfg, false, use_gso_gro, false)
+    }
+
+    fn on_fd(fd: c_int, local: PeerAddrV4, cfg: TransportConfig, sqpoll: bool, use_gso_gro: bool, owns_fd: bool) -> io::Result<Self> {
+        let max_batch = cfg.max_batch.max(1);
         let ring_entries = (max_batch as u32 * 2).next_power_of_two().max(128);
-        let mut ring = match RawIoUring::new(ring_entries, sqpoll) {
-            Ok(r) => r,
-            Err(e) => {
-                unsafe { close(fd) };
-                return Err(e);
-            }
-        };
+        let mut ring = RawIoUring::new(ring_entries, sqpoll)?;
 
         // Pre-allocate and kernel-register a contiguous page-aligned fixed buffer slab.
         let fixed_slab = PacketSlab::new(max_batch * 2, cfg.max_packet_size);
         let reg_iov = [fixed_slab.as_iovec()];
-        if let Err(e) = ring.register_buffers(&reg_iov) {
-            unsafe { close(fd) };
-            return Err(e);
-        }
-        if let Err(e) = ring.register_files(&[fd]) {
-            unsafe { close(fd) };
-            return Err(e);
-        }
+        ring.register_buffers(&reg_iov)?;
+        ring.register_files(&[fd])?;
 
         let (gro_slab, rx_spill_slab, rx_spill_meta) = if use_gso_gro {
             let spill_cap = max_batch.max(UDP_MAX_SEGMENTS * URING_GRO_SLOTS);
@@ -510,13 +516,11 @@ impl IoUringTransport {
 
         Ok(Self {
             fd,
-            local: PeerAddrV4 {
-                ip_host_order: cfg.bind_addr.ip_host_order,
-                port,
-                _pad: 0,
-            },
+            owns_fd,
+            local,
             sqpoll,
             use_gso_gro,
+            gro_rx: use_gso_gro && (owns_fd || socket_gro_enabled(fd)),
             max_batch,
             ring,
             fixed_slab,
@@ -787,7 +791,7 @@ impl IoUringTransport {
 
 impl Drop for IoUringTransport {
     fn drop(&mut self) {
-        if self.fd >= 0 {
+        if self.owns_fd && self.fd >= 0 {
             unsafe { close(self.fd) };
             self.fd = -1;
         }
@@ -885,7 +889,7 @@ impl UdpTransport for IoUringTransport {
     }
 
     fn recv_batch(&mut self, batch: &mut PacketBatch, max_packets: usize) -> io::Result<usize> {
-        if self.use_gso_gro {
+        if self.gro_rx {
             return self.recv_batch_gro(batch, max_packets);
         }
         batch.clear();

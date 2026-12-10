@@ -67,6 +67,36 @@ impl ArkNetEngine {
         })
     }
 
+    /// Engine over an existing socket the caller keeps owning (see `transport::adopt_transport`).
+    #[cfg(target_os = "linux")]
+    pub fn adopt(kind: TransportKind, fd: c_int, cfg: TransportConfig) -> std::io::Result<Self> {
+        let cap = cfg.max_batch.max(1);
+        let transport = crate::transport::adopt_transport(kind, fd, cfg)?;
+        Ok(Self {
+            transport,
+            rx_batch: PacketBatch::new(cap, cfg.max_packet_size),
+            rx_cursor: 0,
+            tx_batch: PacketBatch::new(cap, cfg.max_packet_size),
+            tx_flush_watermark: cap,
+            rx_prefetch_hits: 0,
+            tx_batched_flushes: 0,
+        })
+    }
+
+    /// Datagrams already received from the kernel and not yet handed out by `rx_pop_one`.
+    pub fn rx_queued(&self) -> usize {
+        self.rx_batch.len().saturating_sub(self.rx_cursor)
+    }
+
+    /// Datagrams queued by `tx_push_one` and not yet flushed.
+    pub fn tx_queued(&self) -> usize {
+        self.tx_batch.len()
+    }
+
+    pub fn kind(&self) -> TransportKind {
+        self.transport.kind()
+    }
+
     pub fn local_addr(&self) -> PeerAddrV4 {
         self.transport.local_addr()
     }

@@ -20,6 +20,7 @@ mod handover;
 use arkhook as hook;
 mod hotswap;
 mod loadfix;
+mod netfast;
 mod physx;
 mod platform;
 mod ram;
@@ -720,6 +721,7 @@ pub(crate) fn activate_with_host(host_ptr: *const ArkfixHostV1) -> (u32, u32) {
     hooks_ok += save::install();
     hooks_ok += loadfix::install();
     hooks_ok += ram::activate();
+    hooks_ok += netfast::install();
     match unsafe { platform::install_ansi_threadsafe() } {
         Ok(()) => eprintln!("arkfix: FMallocAnsi marked thread-safe (skips global FMallocThreadSafeProxy mutex)"),
         Err(e) => eprintln!("arkfix: skipped FMallocAnsi thread-safe patch: {e}"),
@@ -744,6 +746,8 @@ pub unsafe extern "C" fn arkfix_activate_v1(host_ptr: *const ArkfixHostV1, out_h
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn arkfix_deactivate_v1() {
+    // First: the exe's recvfrom/sendto GOT slots must stop pointing into this generation.
+    netfast::deactivate();
     bootprof::deactivate_runtime();
     stasis_timers::flush_parked_timers();
     save::deactivate();
