@@ -1,10 +1,11 @@
-// grind.ts — Durable 6-cell performance matrix runner, real-data ledger seeder, and diff/gap reporter for ASE Client (RTX 3070) & Dedicated Server (Contabo VPS).
+// grind.ts — Durable 6-cell performance matrix runner, real-data ledger seeder, Layer-1/3 extreme-regime covering set planner, and diff/gap reporter for ASE Client & Dedicated Server.
 // Shares the exact `GrindRecord` schema & matrix diff format with `../asa-render/tools/grind.ts` across idle / load / heavy tiers in `history/grind-ledger.jsonl`.
 // Usage:
 //   bun tools/grind.ts report [--diff] [--json] [--ledger <path>]
 //   bun tools/grind.ts seed-ledger [--ledger <path>] [--dry-run]
 //   bun tools/grind.ts server --tier <idle|load|heavy|all> [--map TheIsland|Gen2] [--save-dir ArkBench] [--sample-sec 15] [--tag <tag>] [--dry-run]
 //   bun tools/grind.ts client --tier <idle|load|heavy|all> [--renderer d3d11|vulkan|headless] [--arkstream <url>] [--sample-sec <N>] [--tag <tag>] [--dry-run]
+//   bun tools/grind.ts regimes [--atlas <path>] [--map <Map>] [--regime <id|all>] [--json] [--dry-run]
 
 import {
   appendFileSync,
@@ -16,6 +17,7 @@ import path from "node:path";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
 export const DEFAULT_LEDGER_PATH = path.join(REPO_ROOT, "history", "grind-ledger.jsonl");
+export const DEFAULT_ATLAS_PATH = path.join(REPO_ROOT, "target", "pdbscan-index", "ase-world-atlas.json");
 
 export type GrindSide = "client" | "server";
 export type GrindTier = "idle" | "load" | "heavy";
@@ -1204,15 +1206,349 @@ export function buildAseClientTierPlan(opts: {
 }
 
 // ============================================================================
+// Layer-1 / Layer-3 Extreme-Regime Covering Set (`bun tools/grind.ts regimes`)
+// ============================================================================
+
+export const LAYER2_CONSERVATION_TRAPS = [
+  "ASSET_FALLBACK_BOUND",
+  "VISIBLE_SIM_FROZEN",
+  "STREAM_THRASH_OSCILLATION",
+  "VIS_ORACLE_WAKE_MISS",
+  "SPAWNER_STARVED",
+  "WORLD_CLOCK_OR_SAVE_DRIFT",
+] as const;
+
+export const LAYER3_ORACLE_GATES = [
+  "worst_8x8_tile_perceptual_diff",
+  "temporal_motion_delta_parity",
+  "logical_entity_save_physx_equality",
+  "zero_layer2_conservation_traps",
+] as const;
+
+export interface AseWorldAtlasMap {
+  map_name: string;
+  installed: boolean;
+  source_dir: string;
+  root_umap: string | null;
+  world_settings_override: string | null;
+  submap_count: number;
+  detected_grids: string[];
+  grid_counts: Record<string, number>;
+  xy_cells?: string[];
+  regimes: string[];
+  regime_evidence?: Record<string, string[]>;
+  submaps?: string[];
+}
+
+export interface AseWorldAtlasSummary {
+  maps_total: number;
+  maps_installed: number;
+  maps_uninstalled_declared: number;
+  maps_dir_umaps: number;
+  dlc_mods_umaps: number;
+  utility_umaps: number;
+  workshop_mod_umaps: number;
+  total_official_umaps: number;
+  world_settings_overrides: number;
+  regimes_covered: number;
+}
+
+export interface AseWorldAtlasRegimeCoverage {
+  regime: string;
+  title: string;
+  recommended_map: string;
+  installed_maps: string[];
+  evidence_submaps: string[];
+}
+
+export interface AseWorldAtlas {
+  schema: number;
+  game: string;
+  ark_root: string;
+  elapsed_ms: number;
+  summary: AseWorldAtlasSummary;
+  world_settings_overrides: Array<{ map_name: string; file: string; bytes: number }>;
+  utility_umaps?: string[];
+  regime_covering_set?: AseWorldAtlasRegimeCoverage[];
+  maps: AseWorldAtlasMap[];
+}
+
+export interface AseRegimeProbeSpec {
+  regime: string;
+  title: string;
+  recommendedMap: string | null;
+  installedMaps: string[];
+  detectedGrids: string[];
+  evidenceSubmaps: string[];
+  worldSettingsOverride: string | null;
+  layer2Traps: readonly string[];
+  layer3OracleGates: readonly string[];
+}
+
+export interface AseRegimeCoveringSetPlan {
+  event: "ase_grind_regimes_dry_run";
+  schema: 1;
+  atlasSource: "atlas" | "fallback_schema";
+  atlasPath: string;
+  warning: string | null;
+  mapsInstalled: number;
+  mapsTotal: number;
+  totalOfficialUmaps: number;
+  worldSettingsOverrides: number;
+  regimesCount: number;
+  coveringMaps: string[];
+  probes: AseRegimeProbeSpec[];
+}
+
+const REGIME_TITLES: Record<string, string> = {
+  zero_g_space: "Zero-G Space / Low-Gravity Lunar",
+  underground_rad_cave: "Underground / Radiation Cave & Trench",
+  deep_ocean: "Deep Ocean / Underwater Trench",
+  clouds_sky: "Clouds / Skybox / High-Altitude Overworld",
+  dense_foliage_base: "Dense Foliage / Canopy & Base Streaming",
+  urban_megastructure: "Urban Sanctuary / Tek Megastructure",
+  extreme_heat_volcanic: "Volcanic / Magma / Desert Dome",
+  boss_arena_instance: "Boss Arena / Ascension Instance",
+};
+
+const CANONICAL_REGIME_ORDER = Object.keys(REGIME_TITLES);
+
+export function validateWorldAtlas(
+  raw: unknown,
+): { ok: true; atlas: AseWorldAtlas } | { ok: false; error: string } {
+  if (!raw || typeof raw !== "object") {
+    return { ok: false, error: "world atlas root must be a JSON object" };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.schema !== 1) {
+    return { ok: false, error: `unsupported world atlas schema '${String(obj.schema)}' (expected 1)` };
+  }
+  if (typeof obj.game !== "string" || obj.game.toUpperCase() !== "ASE") {
+    return { ok: false, error: `world atlas game must be 'ASE' (got '${String(obj.game)}')` };
+  }
+  if (!obj.summary || typeof obj.summary !== "object") {
+    return { ok: false, error: "world atlas missing summary object" };
+  }
+  if (!Array.isArray(obj.maps)) {
+    return { ok: false, error: "world atlas missing maps array" };
+  }
+  for (let i = 0; i < obj.maps.length; i++) {
+    const m = obj.maps[i] as Record<string, unknown>;
+    if (!m || typeof m !== "object" || typeof m.map_name !== "string" || typeof m.installed !== "boolean") {
+      return { ok: false, error: `invalid map entry at index ${i}` };
+    }
+    if (!Array.isArray(m.detected_grids) || !Array.isArray(m.regimes)) {
+      return { ok: false, error: `map '${m.map_name}' missing detected_grids or regimes arrays` };
+    }
+  }
+  return { ok: true, atlas: raw as AseWorldAtlas };
+}
+
+export function buildFallbackWorldAtlas(atlasPath = DEFAULT_ATLAS_PATH): AseWorldAtlas {
+  return {
+    schema: 1,
+    game: "ASE",
+    ark_root: "",
+    elapsed_ms: 0,
+    summary: {
+      maps_total: 0,
+      maps_installed: 0,
+      maps_uninstalled_declared: 0,
+      maps_dir_umaps: 0,
+      dlc_mods_umaps: 0,
+      utility_umaps: 0,
+      workshop_mod_umaps: 0,
+      total_official_umaps: 0,
+      world_settings_overrides: 0,
+      regimes_covered: 0,
+    },
+    world_settings_overrides: [],
+    regime_covering_set: CANONICAL_REGIME_ORDER.slice(0, 5).map((r) => ({
+      regime: r,
+      title: REGIME_TITLES[r],
+      recommended_map: "",
+      installed_maps: [],
+      evidence_submaps: [],
+    })),
+    maps: [],
+  };
+}
+
+export function loadAseWorldAtlas(atlasPath = DEFAULT_ATLAS_PATH): {
+  source: "atlas" | "fallback_schema";
+  atlasPath: string;
+  atlas: AseWorldAtlas;
+  warning: string | null;
+} {
+  if (!existsSync(atlasPath)) {
+    return {
+      source: "fallback_schema",
+      atlasPath,
+      atlas: buildFallbackWorldAtlas(atlasPath),
+      warning: `Atlas file not found at ${normalizeSourcePath(atlasPath)}; using fallback schema (run \`target/release/pdbscan.exe atlas\` to populate from Steam ASE).`,
+    };
+  }
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(atlasPath, "utf8"));
+  } catch (err) {
+    throw new Error(
+      `failed to parse world atlas JSON at ${atlasPath}: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+  const check = validateWorldAtlas(parsed);
+  if (!check.ok) {
+    throw new Error(`invalid world atlas at ${atlasPath}: ${check.error}`);
+  }
+  return {
+    source: "atlas",
+    atlasPath,
+    atlas: check.atlas,
+    warning: null,
+  };
+}
+
+function scoreMapForRegime(map: AseWorldAtlasMap, regime: string): number {
+  const gc = map.grid_counts ?? {};
+  const evLen = map.regime_evidence?.[regime]?.length ?? 0;
+  switch (regime) {
+    case "zero_g_space":
+      return (gc.space ?? 0) * 3 + (gc.lunar ?? 0) * 2 + evLen;
+    case "underground_rad_cave":
+      return (gc.underworld ?? 0) * 2 + (gc.cave ?? 0) + evLen;
+    case "deep_ocean":
+      return (gc.ocean ?? 0) * 2 + (gc.underworld ?? 0) + evLen;
+    case "clouds_sky":
+      return (gc.sky_lighting ?? 0) * 2 + (gc.far ?? 0) + evLen;
+    case "dense_foliage_base":
+      return (gc.foliage ?? 0) * 3 + (gc.near ?? 0) + evLen;
+    case "boss_arena_instance":
+      return (gc.boss ?? 0) * 2 + evLen;
+    default:
+      return evLen * 10 + (map.submap_count ?? 0);
+  }
+}
+
+export function buildAseRegimeCoveringSet(
+  atlas: AseWorldAtlas,
+  opts: {
+    mapFilter?: string;
+    regimeFilter?: string;
+    atlasSource?: "atlas" | "fallback_schema";
+    atlasPath?: string;
+    warning?: string | null;
+  } = {},
+): AseRegimeCoveringSetPlan {
+  const mapFilterLower = opts.mapFilter?.trim().toLowerCase();
+  const regimeFilterLower =
+    opts.regimeFilter && opts.regimeFilter !== "all" ? opts.regimeFilter.trim().toLowerCase() : undefined;
+
+  const installedMaps = atlas.maps.filter((m) => {
+    if (!m.installed) return false;
+    if (mapFilterLower && m.map_name.toLowerCase() !== mapFilterLower) return false;
+    return true;
+  });
+
+  // Collect all regimes present in the atlas (ordered canonically, plus any unseen future regimes).
+  const regimeSet = new Set<string>();
+  for (const r of CANONICAL_REGIME_ORDER) {
+    if (
+      installedMaps.some((m) => m.regimes.includes(r)) ||
+      (installedMaps.length === 0 && opts.atlasSource === "fallback_schema" && CANONICAL_REGIME_ORDER.indexOf(r) < 5)
+    ) {
+      regimeSet.add(r);
+    }
+  }
+  for (const m of installedMaps) {
+    for (const r of m.regimes) regimeSet.add(r);
+  }
+
+  const probes: AseRegimeProbeSpec[] = [];
+  const coveringSet = new Set<string>();
+
+  for (const regime of regimeSet) {
+    if (regimeFilterLower && regime.toLowerCase() !== regimeFilterLower) continue;
+
+    const matching = installedMaps
+      .filter((m) => m.regimes.includes(regime))
+      .sort((a, b) => {
+        const diff = scoreMapForRegime(b, regime) - scoreMapForRegime(a, regime);
+        if (diff !== 0) return diff;
+        if (b.submap_count !== a.submap_count) return b.submap_count - a.submap_count;
+        return a.map_name.localeCompare(b.map_name);
+      });
+
+    const best = matching[0] ?? null;
+    if (best) coveringSet.add(best.map_name);
+
+    probes.push({
+      regime,
+      title: REGIME_TITLES[regime] ?? regime,
+      recommendedMap: best ? best.map_name : null,
+      installedMaps: matching.map((m) => m.map_name),
+      detectedGrids: best ? [...best.detected_grids] : [],
+      evidenceSubmaps: best?.regime_evidence?.[regime] ? [...best.regime_evidence[regime]] : [],
+      worldSettingsOverride: best ? best.world_settings_override : null,
+      layer2Traps: LAYER2_CONSERVATION_TRAPS,
+      layer3OracleGates: LAYER3_ORACLE_GATES,
+    });
+  }
+
+  return {
+    event: "ase_grind_regimes_dry_run",
+    schema: 1,
+    atlasSource: opts.atlasSource ?? "atlas",
+    atlasPath: normalizeSourcePath(opts.atlasPath ?? DEFAULT_ATLAS_PATH),
+    warning: opts.warning ?? null,
+    mapsInstalled: atlas.summary.maps_installed,
+    mapsTotal: atlas.summary.maps_total,
+    totalOfficialUmaps: atlas.summary.total_official_umaps,
+    worldSettingsOverrides: atlas.summary.world_settings_overrides,
+    regimesCount: probes.length,
+    coveringMaps: [...coveringSet].sort(),
+    probes,
+  };
+}
+
+export function formatRegimeCoveringSet(plan: AseRegimeCoveringSetPlan): string {
+  const lines: string[] = [];
+  lines.push(
+    `ASE Extreme-Regime Covering Set (${plan.regimesCount} regimes | ${plan.mapsInstalled}/${plan.mapsTotal} maps installed | ${plan.totalOfficialUmaps} official .umaps | ${plan.worldSettingsOverrides} WorldSettingsOverrides)`,
+  );
+  lines.push(`Atlas: ${plan.atlasPath} [${plan.atlasSource}]`);
+  if (plan.warning) {
+    lines.push(`WARN: ${plan.warning}`);
+  }
+  lines.push(
+    `Covering Maps (${plan.coveringMaps.length}): ${plan.coveringMaps.length > 0 ? plan.coveringMaps.join(", ") : "(none installed)"}`,
+  );
+  lines.push("");
+  for (const p of plan.probes) {
+    const rec = p.recommendedMap ?? "(fallback-unscanned)";
+    const others = p.installedMaps.length > 0 ? p.installedMaps.join(", ") : "none";
+    const ev = p.evidenceSubmaps.length > 0 ? p.evidenceSubmaps.slice(0, 3).join(", ") : "n/a";
+    lines.push(
+      `  ${p.regime.padEnd(23)} -> ${rec.padEnd(12)} | grids=[${p.detectedGrids.join(",")}] | maps=[${others}] | evidence=[${ev}]`,
+    );
+  }
+  lines.push("");
+  lines.push(`Layer-2 Conservation Traps (${LAYER2_CONSERVATION_TRAPS.length}): ${LAYER2_CONSERVATION_TRAPS.join(", ")}`);
+  lines.push(`Layer-3 Differential Gates (${LAYER3_ORACLE_GATES.length}): ${LAYER3_ORACLE_GATES.join(", ")}`);
+  return lines.join("\n");
+}
+
+// ============================================================================
 // CLI Parsing & Entry Point
 // ============================================================================
 
 export interface ParsedGrindCli {
-  command: "report" | "seed-ledger" | "server" | "client" | "help";
+  command: "report" | "seed-ledger" | "server" | "client" | "regimes" | "help";
   diff: boolean;
   json: boolean;
   dryRun: boolean;
   ledgerPath: string;
+  atlasPath: string;
+  regime?: string;
   tier: GrindTierArg;
   saveDir: string;
   sampleSec?: number;
@@ -1228,19 +1564,27 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
   let startIdx = 1;
   if (cmdRaw === "--help" || cmdRaw === "-h" || cmdRaw === "help") {
     command = "help";
-  } else if (cmdRaw === "report" || cmdRaw === "seed-ledger" || cmdRaw === "server" || cmdRaw === "client") {
+  } else if (
+    cmdRaw === "report" ||
+    cmdRaw === "seed-ledger" ||
+    cmdRaw === "server" ||
+    cmdRaw === "client" ||
+    cmdRaw === "regimes"
+  ) {
     command = cmdRaw;
   } else if (cmdRaw.startsWith("-")) {
     command = "report";
     startIdx = 0;
   } else {
-    throw new Error(`unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client)`);
+    throw new Error(`unknown subcommand '${cmdRaw}' (expected: report | seed-ledger | server | client | regimes)`);
   }
 
   let diff = false;
   let json = false;
   let dryRun = false;
   let ledgerPath = DEFAULT_LEDGER_PATH;
+  let atlasPath = DEFAULT_ATLAS_PATH;
+  let regime: string | undefined;
   let tier: GrindTierArg = "all";
   let saveDir = "ArkBench";
   let sampleSec: number | undefined;
@@ -1260,6 +1604,8 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     else if (a === "--json") json = true;
     else if (a === "--dry-run") dryRun = true;
     else if (a === "--ledger") ledgerPath = path.resolve(next());
+    else if (a === "--atlas") atlasPath = path.resolve(next());
+    else if (a === "--regime") regime = next();
     else if (a === "--tier") {
       const t = next();
       if (t !== "idle" && t !== "load" && t !== "heavy" && t !== "all") {
@@ -1292,6 +1638,8 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
     json,
     dryRun,
     ledgerPath,
+    atlasPath,
+    regime,
     tier,
     saveDir,
     sampleSec,
@@ -1308,6 +1656,7 @@ const HELP_TEXT = [
   "  bun tools/grind.ts seed-ledger [--ledger <path>] [--dry-run]",
   "  bun tools/grind.ts server --tier <idle|load|heavy|all> [--map TheIsland|Gen2] [--save-dir ArkBench] [--sample-sec 15] [--tag <tag>] [--dry-run]",
   "  bun tools/grind.ts client --tier <idle|load|heavy|all> [--renderer d3d11|vulkan|headless] [--arkstream <url>] [--sample-sec <N>] [--tag <tag>] [--dry-run]",
+  "  bun tools/grind.ts regimes [--atlas <path>] [--map <Map>] [--regime <id|all>] [--json] [--dry-run]",
 ].join("\n");
 
 if (import.meta.main) {
@@ -1397,6 +1746,29 @@ if (import.meta.main) {
           2,
         ),
       );
+      process.exit(0);
+    }
+
+    if (parsed.command === "regimes") {
+      const loaded = loadAseWorldAtlas(parsed.atlasPath);
+      const plan = buildAseRegimeCoveringSet(loaded.atlas, {
+        mapFilter: parsed.map,
+        regimeFilter: parsed.regime,
+        atlasSource: loaded.source,
+        atlasPath: loaded.atlasPath,
+        warning: loaded.warning,
+      });
+      if (!parsed.dryRun) {
+        console.error(
+          "Live ASE extreme-regime differential probes must run through `bun tools/bench/run.ts` while no game is running; pass --dry-run to inspect the covering set.",
+        );
+        process.exit(2);
+      }
+      if (parsed.json) {
+        console.log(JSON.stringify(plan, null, 2));
+      } else {
+        console.log(formatRegimeCoveringSet(plan));
+      }
       process.exit(0);
     }
   } catch (err) {
