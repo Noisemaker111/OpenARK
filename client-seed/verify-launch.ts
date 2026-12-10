@@ -2,6 +2,7 @@
 // Watches ShooterGame.log for IoStore mount + MainMenu/Startup + fatal errors, verifies VERSION.dll loaded, then shuts down cleanly.
 import { copyFileSync, existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import path from "node:path";
+import { countWindowsForPidOnDesktop, resolveLaunchVisibility, spawnHidden } from "../lib/hidden-launch";
 
 const INSTALL_DIR = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\ARK Survival Ascended";
 const WIN64_DIR = path.join(INSTALL_DIR, "ShooterGame", "Binaries", "Win64");
@@ -10,9 +11,12 @@ const VERSION_DLL_DEST = path.join(WIN64_DIR, "VERSION.dll");
 const PROF_DLL_SRC = "C:\\Users\\Jk101\\Projects\\asa-render\\client\\target\\release\\asa_client_prof.dll";
 const LOG_PATH = path.join(INSTALL_DIR, "ShooterGame", "Saved", "Logs", "ShooterGame.log");
 
-const maxWaitSec = Number(process.argv[2] ?? "90");
-const soakIdx = process.argv.indexOf("--soak-sec");
-const soakSec = soakIdx >= 0 ? Number(process.argv[soakIdx + 1] ?? "48") : 4;
+const rawArgs = process.argv.slice(2);
+const visibility = resolveLaunchVisibility(rawArgs, process.env);
+const soakIdx = rawArgs.indexOf("--soak-sec");
+const soakSec = soakIdx >= 0 ? Number(rawArgs[soakIdx + 1] ?? "48") : 4;
+const positionalNums = rawArgs.filter((a, i) => !a.startsWith("--") && i !== soakIdx + 1 && !Number.isNaN(Number(a)));
+const maxWaitSec = positionalNums.length > 0 ? Number(positionalNums[0]) : 90;
 const CRASH_DIR = path.join(INSTALL_DIR, "ShooterGame", "Saved", "Crashes");
 const LOGS_DIR = path.join(INSTALL_DIR, "ShooterGame", "Saved", "Logs");
 
@@ -33,7 +37,7 @@ const initialCrashCount = countCrashFiles();
 // Remove stale log so we read only this boot
 rmSync(LOG_PATH, { force: true });
 
-// 2. Launch ArkAscended.exe -NoBattlEye cleanly
+// 2. Launch ArkAscended.exe -NoBattlEye hidden by default (pass --visible or ARK_VISIBLE_LAUNCH=1 to show)
 const launchArgs = [
   EXE_PATH,
   "-NoBattlEye",
@@ -43,11 +47,11 @@ const launchArgs = [
   "-NOSPLASH",
   "-unattended",
 ];
-console.log("[launch]", launchArgs.join(" "));
+console.log(`[launch] visibility=${visibility.hidden ? "hidden" : "visible"} (${visibility.reason})`, launchArgs.join(" "));
 const t0 = performance.now();
-const proc = Bun.spawn(launchArgs, { cwd: WIN64_DIR, stdout: "ignore", stderr: "ignore" });
+const proc = spawnHidden(launchArgs, { cwd: WIN64_DIR, hidden: visibility.hidden, consoleApp: false });
 const pid = proc.pid;
-console.log(`[launch] PID=${pid} (soak target=${soakSec}s, maxWait=${maxWaitSec}s)`);
+console.log(`[launch] PID=${pid} mode=${proc.mode} desktop=${proc.desktopName ?? "Default"} (soak target=${soakSec}s, maxWait=${maxWaitSec}s)`);
 
 let exitedEarly = false;
 let exitCode: number | null = null;
@@ -100,7 +104,9 @@ try {
       if (txt.includes("HAS_VERSION=True")) versionLoaded = true;
       if (txt.includes("HAS_BE=True")) beLoaded = true;
       if (!checkedMods) checkedMods = true;
-      if (title.length > 0 && wsMb >= 1400 && mainMenuAtSec === null) {
+      const hasHiddenWindow =
+        proc.desktopName !== null && countWindowsForPidOnDesktop(pid, proc.desktopName) > 0;
+      if ((title.length > 0 || hasHiddenWindow) && wsMb >= 1400 && mainMenuAtSec === null) {
         // Shipping build suppresses ShooterGame.log; main window + >=1.4 GB WS means MainMenu is rendered.
         sawMainMenu = true;
         sawStartup = true;
@@ -141,8 +147,9 @@ try {
 } finally {
   if (!exitedEarly) {
     console.log(`[cleanup] Stopping ArkAscended.exe PID=${pid}...`);
-    Bun.spawnSync(["taskkill", "/PID", String(pid), "/T", "/F"]);
-    await proc.exited;
+    await proc.kill();
+  } else {
+    proc.dispose();
   }
   // Ensure zero stray ArkAscended.exe or CrashReportClient processes
   Bun.spawnSync(["taskkill", "/IM", "ArkAscended.exe", "/F"]);
@@ -167,6 +174,8 @@ if (existsSync(LOG_PATH)) {
 
 console.log("\n=== LAUNCH PROOF SUMMARY ===");
 console.log(JSON.stringify({
+  launchMode: proc.mode,
+  desktop: proc.desktopName ?? "Default",
   elapsedSec: Number(totalSec),
   mainMenuAtSec: mainMenuAtSec !== null ? Number(mainMenuAtSec.toFixed(1)) : null,
   mainMenuAliveSec: Number(mainMenuAliveSec.toFixed(1)),

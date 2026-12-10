@@ -6,6 +6,9 @@
 import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
+import { resolveLaunchVisibility, spawnHidden, type HiddenProcess } from "../lib/hidden-launch";
+
+const VISIBILITY = resolveLaunchVisibility(process.argv.slice(2), process.env);
 
 const REPO = "C:\\Users\\Jk101\\Projects\\asa-render";
 const SERVER_DIR = "C:\\Users\\Jk101\\asa-server\\server";
@@ -488,9 +491,9 @@ async function runJoinProof(connectMode: string, holdSec: number) {
     "-NoHangDetection",
     "-noundermeshchecking",
   ];
-  console.log("[server] Launching Wave 7 ArkAscendedServer.exe...");
+  console.log(`[server] Launching Wave 7 ArkAscendedServer.exe (visibility=${VISIBILITY.hidden ? "hidden" : "visible"}, ${VISIBILITY.reason})...`);
   const tSrv0 = performance.now();
-  const srvProc = Bun.spawn(srvArgs, { cwd: SERVER_WIN64, stdout: "ignore", stderr: "ignore" });
+  const srvProc = spawnHidden(srvArgs, { cwd: SERVER_WIN64, hidden: VISIBILITY.hidden, consoleApp: true });
   const rcon = new RconClient();
 
   // Install client profiler DLL & enable ConsoleAccess in GameUserSettings.ini for console open
@@ -507,7 +510,7 @@ async function runJoinProof(connectMode: string, holdSec: number) {
   const profOut = path.join(RUNS_DIR, `join-${connectMode}.jsonl`);
   rmSync(profOut, { force: true });
 
-  let cliProc: ReturnType<typeof Bun.spawn> | null = null;
+  let cliProc: HiddenProcess | null = null;
   const initCrashes = countCrashstacks();
 
   try {
@@ -557,13 +560,13 @@ async function runJoinProof(connectMode: string, holdSec: number) {
     }
     cliArgs.push("-NoBattlEye", "-Windowed", "-ResX=1920", "-ResY=1080", "-NOSPLASH", "-unattended");
 
-    console.log("[client] Launching:", cliArgs.join(" "));
+    console.log(`[client] Launching (${VISIBILITY.hidden ? "hidden" : "visible"} desktop=${VISIBILITY.desktopName ?? "Default"}):`, cliArgs.join(" "));
     const tCli0 = performance.now();
-    cliProc = Bun.spawn(cliArgs, {
+    cliProc = spawnHidden(cliArgs, {
       cwd: CLIENT_WIN64,
-      stdout: "ignore",
-      stderr: "ignore",
-      env: { ...process.env, ASA_PROF_OUT: profOut, ASA_PROF_RUN: `join_${connectMode}` },
+      hidden: VISIBILITY.hidden,
+      consoleApp: false,
+      env: { ASA_PROF_OUT: profOut, ASA_PROF_RUN: `join_${connectMode}` },
     });
 
     let cliExited = false;
@@ -650,11 +653,12 @@ async function runJoinProof(connectMode: string, holdSec: number) {
     }
   } finally {
     if (cliProc) {
-      Bun.spawnSync(["taskkill", "/PID", String(cliProc.pid), "/T", "/F"]);
+      await cliProc.kill();
     }
     try { await rcon.cmd("DoExit", 5000); } catch {}
     rcon.close();
     await Bun.sleep(2000);
+    await srvProc.kill();
     killAllAsa();
     cleanupServerArtifacts();
     if (gusOrig !== null) writeFileSync(gusPath, gusOrig, "utf8");
@@ -720,13 +724,13 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
     "-NOSPLASH",
     "-unattended",
   ];
-  console.log(`[bench:${mode}] Launching (target=${target}, sample=${sampleSec}s, env=${JSON.stringify({ ...hooksEnv, ...extraEnv })}):`, cliArgs.join(" "));
+  console.log(`[bench:${mode}] Launching (visibility=${VISIBILITY.hidden ? "hidden" : "visible"}, target=${target}, sample=${sampleSec}s, env=${JSON.stringify({ ...hooksEnv, ...extraEnv })}):`, cliArgs.join(" "));
   const t0 = performance.now();
-  const proc = Bun.spawn(cliArgs, {
+  const proc = spawnHidden(cliArgs, {
     cwd: CLIENT_WIN64,
-    stdout: "ignore",
-    stderr: "ignore",
-    env: { ...process.env, ASA_PROF_OUT: profOut, ASA_PROF_RUN: `bench_${mode}`, ...hooksEnv, ...extraEnv },
+    hidden: VISIBILITY.hidden,
+    consoleApp: false,
+    env: { ASA_PROF_OUT: profOut, ASA_PROF_RUN: `bench_${mode}`, ...hooksEnv, ...extraEnv },
   });
   let exited = false;
   proc.exited.then(() => { exited = true; });
@@ -795,7 +799,7 @@ async function runBench(mode: BenchMode, target: string, sampleSec: number, extr
     }
     (proc as any).__steadyStartSec = steadyStartSec ?? (spawnDoneAt !== null ? spawnDoneAt + 18 : 45);
   } finally {
-    Bun.spawnSync(["taskkill", "/PID", String(proc.pid), "/T", "/F"]);
+    await proc.kill();
     killClientOnly();
     await Bun.sleep(500);
     for (let i = 0; i < 6; i++) {
@@ -942,12 +946,12 @@ async function runVirtualUcasProof(sampleSec: number, originPort = 8089, proxyPo
   const vucasUrl = `${proxyUrl}/ucas/pakchunk99-Windows`;
 
   console.log(`[vucas] Starting on-demand-cdn.ts on :${originPort}...`);
-  const originProc = Bun.spawn(
+  const originProc = spawnHidden(
     ["bun", ORIGIN_SCRIPT, "--host", "127.0.0.1", "--port", String(originPort), "--pak99-utoc", PAK99_UTOC],
-    { cwd: REPO, stdout: "ignore", stderr: "ignore" },
+    { cwd: REPO, hidden: VISIBILITY.hidden, consoleApp: true },
   );
-  let proxyProc: ReturnType<typeof Bun.spawn> | null = null;
-  let cliProc: ReturnType<typeof Bun.spawn> | null = null;
+  let proxyProc: HiddenProcess | null = null;
+  let cliProc: HiddenProcess | null = null;
   // Raise gc.MaxTimeForFinishDestroyGC from 10s -> 120s so cold WAN SteamPipe CDN bursts
   // during LoadMap's "Attempted GC & Defrag" never trip UE 5.8.3's 10s IncrementalPurgeGarbage timeout.
   const restoreInis = writeHighScalabilityAndCvars({
@@ -972,7 +976,7 @@ async function runVirtualUcasProof(sampleSec: number, originPort = 8089, proxyPo
 
     // Start asa-client-stream.exe proxy
     console.log(`[vucas] Starting asa-client-stream.exe proxy on :${proxyPort}...`);
-    proxyProc = Bun.spawn(
+    proxyProc = spawnHidden(
       [
         STREAM_EXE,
         "proxy",
@@ -984,7 +988,7 @@ async function runVirtualUcasProof(sampleSec: number, originPort = 8089, proxyPo
         "--bind", `127.0.0.1:${proxyPort}`,
         "--force-origin",
       ],
-      { cwd: REPO, stdout: "ignore", stderr: "ignore" },
+      { cwd: REPO, hidden: VISIBILITY.hidden, consoleApp: true },
     );
     const proxyDeadline = Date.now() + 30_000;
     let proxyReady = false;
@@ -1016,14 +1020,13 @@ async function runVirtualUcasProof(sampleSec: number, originPort = 8089, proxyPo
       "-NOSPLASH",
       "-unattended",
     ];
-    console.log(`[vucas] Launching ArkAscended.exe with ASA_VIRTUAL_UCAS_URL=${vucasUrl} SIZE=${VIRTUAL_UCAS_SIZE}`);
+    console.log(`[vucas] Launching ArkAscended.exe (visibility=${VISIBILITY.hidden ? "hidden" : "visible"}) with ASA_VIRTUAL_UCAS_URL=${vucasUrl} SIZE=${VIRTUAL_UCAS_SIZE}`);
     const t0 = performance.now();
-    cliProc = Bun.spawn(cliArgs, {
+    cliProc = spawnHidden(cliArgs, {
       cwd: CLIENT_WIN64,
-      stdout: "ignore",
-      stderr: "ignore",
+      hidden: VISIBILITY.hidden,
+      consoleApp: false,
       env: {
-        ...process.env,
         ASA_PROF_OUT: profOut,
         ASA_PROF_RUN: "live_virtual_ucas",
         ASA_CLIENT_HOOKS: "1",
@@ -1112,10 +1115,10 @@ async function runVirtualUcasProof(sampleSec: number, originPort = 8089, proxyPo
     console.log("\n=== VIRTUAL UCAS LIVE PROOF SUMMARY ===");
     console.log(JSON.stringify(summary, null, 2));
   } finally {
-    if (cliProc) Bun.spawnSync(["taskkill", "/PID", String(cliProc.pid), "/T", "/F"]);
+    if (cliProc) await cliProc.kill();
     killClientOnly();
-    if (proxyProc) Bun.spawnSync(["taskkill", "/PID", String(proxyProc.pid), "/T", "/F"]);
-    Bun.spawnSync(["taskkill", "/PID", String(originProc.pid), "/T", "/F"]);
+    if (proxyProc) await proxyProc.kill();
+    await originProc.kill();
     restoreInis();
     console.log("[vucas] Cleanly stopped client, proxy, origin & restored INIs");
   }

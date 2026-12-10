@@ -2,7 +2,8 @@
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import path from "node:path";
-import { exec, fresh, main, need, onCleanup, spawn, step, verify, waitFor } from "../lib/run";
+import { exec, fresh, main, need, onCleanup, step, verify, waitFor } from "../lib/run";
+import { resolveLaunchVisibility, spawnHidden, type LaunchVisibility } from "../lib/hidden-launch";
 
 interface BenchOpts {
   serverDir: string;
@@ -18,6 +19,7 @@ interface BenchOpts {
   useLoader: boolean;
   profileStacks: boolean;
   extraEnv: Record<string, string>;
+  visibility: LaunchVisibility;
 }
 
 function parseArgs(args: string[]): BenchOpts {
@@ -36,6 +38,7 @@ function parseArgs(args: string[]): BenchOpts {
     useLoader: false,
     profileStacks: false,
     extraEnv: {},
+    visibility: resolveLaunchVisibility(args, process.env),
   };
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -52,9 +55,11 @@ function parseArgs(args: string[]): BenchOpts {
       const eq = kv.indexOf("=");
       if (eq > 0) opts.extraEnv[kv.slice(0, eq)] = kv.slice(eq + 1);
     } else if (a === "--extra" && args[i + 1]) opts.extraArgs.push(args[++i]);
-    else if (a === "--help" || a === "-h") {
+    else if (a === "--visible" || a === "--hidden") {
+      // Handled by resolveLaunchVisibility(args, process.env)
+    } else if (a === "--help" || a === "-h") {
       console.log(
-        "Usage: bun tools/bench.ts [--map TheIsland_WP] [--sample-sec 30] [--cold|--warm] [--loader] [--profile-stacks] [--env K=V] [--extra <arg>]",
+        "Usage: bun tools/bench.ts [--map TheIsland_WP] [--sample-sec 30] [--cold|--warm] [--loader] [--profile-stacks] [--visible|--hidden] [--env K=V] [--extra <arg>]",
       );
       process.exit(0);
     }
@@ -415,8 +420,17 @@ main("bench", async (args) => {
   }
 
   const tBoot0 = performance.now();
-  const proc = spawn(launchArgs, { log: stdoutLog, cwd: win64Dir, env: spawnEnv });
+  const proc = spawnHidden(launchArgs, {
+    logFile: stdoutLog,
+    cwd: win64Dir,
+    env: spawnEnv,
+    hidden: opts.visibility.hidden,
+    consoleApp: true,
+  });
   serverPid = proc.pid;
+  console.log(
+    `[bench] Launched ArkAscendedServer.exe PID=${serverPid} mode=${proc.mode} desktop=${proc.desktopName ?? "Default"} (${opts.visibility.reason})`,
+  );
 
   onCleanup(async () => {
     rcon.close();
@@ -428,16 +442,12 @@ main("bench", async (args) => {
         c.close();
       } catch {}
       try {
-        await exec(
-          [
-            "powershell",
-            "-NoProfile",
-            "-Command",
-            `$p = Get-Process -Id ${serverPid} -ErrorAction SilentlyContinue; if ($p) { if (-not $p.WaitForExit(8000)) { Stop-Process -Id ${serverPid} -Force } }`,
-          ],
-          { quiet: true, ok: [0, 1] },
-        );
-      } catch {}
+        await proc.waitExit(8000);
+      } catch {
+        await proc.kill();
+      }
+    } else {
+      proc.dispose();
     }
     cleanupLoaderFiles();
   });
@@ -573,15 +583,11 @@ main("bench", async (args) => {
         await rcon.cmd("DoExit", 15_000);
       } catch {}
       rcon.close();
-      await exec(
-        [
-          "powershell",
-          "-NoProfile",
-          "-Command",
-          `$p = Get-Process -Id ${serverPid} -ErrorAction SilentlyContinue; if ($p) { if (-not $p.WaitForExit(15000)) { Stop-Process -Id ${serverPid} -Force; $p.WaitForExit(5000) | Out-Null } }`,
-        ],
-        { quiet: true, ok: [0] },
-      );
+      try {
+        await proc.waitExit(15_000);
+      } catch {
+        await proc.kill();
+      }
       serverPid = 0;
       cleanupLoaderFiles();
     });
