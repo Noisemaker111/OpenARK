@@ -1,6 +1,12 @@
-use asa_client_stream::bench::run_full_benchmark;
+use asa_client_stream::bench::{emit_stage, run_full_benchmark};
 use asa_client_stream::cache::PersistentDiskLru;
 use asa_client_stream::origin::HttpOriginClient;
+use asa_client_stream::readahead::{replay_offline, ContainerLayout, ReadaheadConfig};
+use asa_client_stream::readahead_bench::{
+    load_lru_trace_windows, run_trace_bench, windows_to_block_reads, TraceBenchConfig, LINK_BYTES_PER_S,
+    STEAM_CDN_STREAM_BYTES_PER_S,
+};
+use asa_client_stream::{DEFAULT_PAK99_UTOC, DEFAULT_STREAM_LRU_INDEX};
 use asa_client_stream::server::{LiveIoStoreServer, ProxyBackend, StreamHttpClient, WireCompression};
 use asa_client_stream::utoc::{load_paks_dir, IoStoreContainer};
 use std::env;
@@ -251,6 +257,52 @@ fn run_prove_cdn(args: &[String]) -> io::Result<()> {
     Ok(())
 }
 
+/// `bench-readahead [--utoc <pakchunk99.utoc>] [--trace <lru_index.json>] [--rtt-ms 25] [--segments 4]
+/// [--segment-reads 60]`: replay a real session's demand trace (stratified segments) through the proxy
+/// against a simulated SteamPipe origin, readahead off vs on, and print both reports as JSON.
+fn run_bench_readahead(args: &[String]) -> io::Result<()> {
+    let utoc = arg_val(args, "--utoc").unwrap_or_else(|| DEFAULT_PAK99_UTOC.to_string());
+    let trace = arg_val(args, "--trace").unwrap_or_else(|| DEFAULT_STREAM_LRU_INDEX.to_string());
+    let rtt_ms: u64 = arg_val(args, "--rtt-ms").and_then(|s| s.parse().ok()).unwrap_or(25);
+    let segs: usize = arg_val(args, "--segments").and_then(|s| s.parse().ok()).unwrap_or(4);
+    let seg: usize = arg_val(args, "--segment-reads").and_then(|s| s.parse().ok()).unwrap_or(60);
+    let container = IoStoreContainer::open(&utoc)?;
+    let windows = load_lru_trace_windows(std::path::Path::new(&trace), &container)?;
+    let stride = (windows.len() / segs.max(1)).max(seg);
+    let in_sample = |i: usize| (i % stride) < seg && i / stride < segs;
+    let sample: Vec<u64> = windows.iter().enumerate().filter(|(i, _)| in_sample(*i)).map(|(_, w)| *w).collect();
+    let train: Vec<u64> = windows.iter().enumerate().filter(|(i, _)| !in_sample(*i)).map(|(_, w)| *w).collect();
+    let hazard = replay_offline(
+        &ContainerLayout::build(&container),
+        &windows_to_block_reads(&container, &train),
+        ReadaheadConfig::default(),
+    )
+    .hazard;
+    let containers = Arc::new(vec![container]);
+    let base = TraceBenchConfig {
+        rtt: Duration::from_millis(rtt_ms),
+        stream_bytes_per_s: STEAM_CDN_STREAM_BYTES_PER_S,
+        link_bytes_per_s: LINK_BYTES_PER_S,
+        consume: Duration::from_micros(250),
+        cache_cap_bytes: 1024 * 1024 * 1024,
+        readahead: None,
+    };
+    let cold = run_trace_bench(containers.clone(), &sample, &base)?;
+    let warm = run_trace_bench(
+        containers,
+        &sample,
+        &TraceBenchConfig {
+            readahead: Some(ReadaheadConfig { hazard_seed: Some(hazard), ..Default::default() }),
+            ..base
+        },
+    )?;
+    for (label, r) in [("cold", &cold), ("readahead", &warm)] {
+        emit_stage("readahead-trace", &format!("{label}_rtt{rtt_ms}"), r.wall_ms, r.origin_bytes, r.demand_bytes, r.reads as u64);
+    }
+    println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "cold": cold, "readahead": warm })).unwrap());
+    Ok(())
+}
+
 fn main() -> io::Result<()> {
     let args: Vec<String> = env::args().collect();
     let cmd = args.get(1).map(|s| s.as_str()).unwrap_or("bench");
@@ -295,6 +347,7 @@ fn main() -> io::Result<()> {
             let ram_mb: u64 = arg_val(&args, "--ram-mb").and_then(|s| s.parse().ok()).unwrap_or(128);
             let bind = arg_val(&args, "--bind").unwrap_or_else(|| "127.0.0.1:8088".to_string());
             let force_origin = has_flag(&args, "--force-origin");
+            let readahead = !has_flag(&args, "--no-readahead");
 
             let containers = if let Some(u) = utoc_opt {
                 Arc::new(vec![IoStoreContainer::open(u)?])
@@ -308,31 +361,47 @@ fn main() -> io::Result<()> {
             let lru = PersistentDiskLru::open(&cache_dir, cache_mb * 1024 * 1024, ram_mb * 1024 * 1024)?;
             let restored = lru.metrics.restored_from_disk;
             let origin_client = HttpOriginClient::new(&origin_url)?;
-            let proxy = Arc::new(ProxyBackend::new(origin_client, lru, force_origin));
+            let proxy = if readahead {
+                ProxyBackend::with_readahead(
+                    origin_client,
+                    lru,
+                    force_origin,
+                    containers.clone(),
+                    ReadaheadConfig::default(),
+                )
+            } else {
+                Arc::new(ProxyBackend::new(origin_client, lru, force_origin))
+            };
             let srv = LiveIoStoreServer::start_with_proxy(
                 containers.clone(),
                 &bind,
                 WireCompression::Passthrough,
                 0,
-                Some(proxy),
+                Some(proxy.clone()),
             )?;
             println!(
-                "Live UE 5.8.3 IoStore CDN-Proxy listening on http://{} -> origin {} ({} containers, cap={} MiB, restored={} blocks)",
+                "Live UE 5.8.3 IoStore CDN-Proxy listening on http://{} -> origin {} ({} containers, cap={} MiB, restored={} blocks, readahead={})",
                 srv.addr,
                 origin_url,
                 containers.len(),
                 cache_mb,
-                restored
+                restored,
+                if readahead { "on" } else { "off" }
             );
+            let cache_dir = PathBuf::from(&cache_dir);
             loop {
                 thread::sleep(Duration::from_secs(60));
+                let _ = proxy.save_hazard(&cache_dir);
             }
         }
         "prove-cdn" => {
             run_prove_cdn(&args)?;
         }
+        "bench-readahead" => {
+            run_bench_readahead(&args)?;
+        }
         _ => {
-            eprintln!("Usage: asa-client-stream <bench|serve|proxy|prove-cdn> [options]");
+            eprintln!("Usage: asa-client-stream <bench|serve|proxy|prove-cdn|bench-readahead> [options]");
             std::process::exit(1);
         }
     }

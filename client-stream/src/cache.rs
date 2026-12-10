@@ -12,6 +12,9 @@ pub const CAS_BIN_MAGIC: &[u8; 8] = b"ASACAS01";
 pub const CAS_BIN_VERSION: u32 = 1;
 pub const CAS_BIN_INDEX_FILENAME: &str = "lru_index.bin";
 pub const DEFAULT_CAS_DATA_FILENAME: &str = "blocks.cas";
+/// Cadence of the in-process reader's `lru_index.bin` and the restart `lru_index.json` rewrites.
+pub const BIN_INDEX_FLUSH_EVERY: Duration = Duration::from_millis(250);
+pub const JSON_INDEX_FLUSH_EVERY: Duration = Duration::from_secs(5);
 
 static TMP_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -308,6 +311,7 @@ pub struct PersistentDiskLru {
     dirty_ops: u64,
     dirty_bin_ops: u64,
     last_bin_flush: Instant,
+    last_json_flush: Instant,
     entries: HashMap<PersistentBlockKey, DiskEntry>,
     ram_hot: HashMap<PersistentBlockKey, Vec<u8>>,
     ram_order: VecDeque<PersistentBlockKey>,
@@ -432,6 +436,7 @@ impl PersistentDiskLru {
             dirty_ops: 0,
             dirty_bin_ops: 0,
             last_bin_flush: Instant::now(),
+            last_json_flush: Instant::now(),
             entries,
             ram_hot: HashMap::new(),
             ram_order: VecDeque::new(),
@@ -565,13 +570,20 @@ impl PersistentDiskLru {
 
         self.dirty_ops += 1;
         self.dirty_bin_ops += 1;
-        if self.dirty_ops >= 64 {
+        // Index rewrites are O(all entries) and run under the cache lock every reader waits on, so they
+        // go by time, not by insert count (a 3 GiB cache's JSON index is ~19 MB; per-64-insert flushing
+        // rewrote it ~10x/s during cold streaming). A reader that misses a not-yet-indexed block falls back
+        // to HTTP, and Drop / `flush_index` persist everything on shutdown.
+        if self.last_json_flush.elapsed() >= JSON_INDEX_FLUSH_EVERY {
             self.flush_index()?;
-        } else if self.dirty_bin_ops >= 16 || self.last_bin_flush.elapsed() >= Duration::from_secs(1)
-        {
+        } else if self.last_bin_flush.elapsed() >= BIN_INDEX_FLUSH_EVERY {
             self.flush_bin_index()?;
         }
         Ok(())
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
     }
 
     pub fn active_cas_filename(&self) -> &str {
@@ -669,6 +681,7 @@ impl PersistentDiskLru {
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
         atomic_write_file(&self.dir, &self.index_path, &json)?;
         self.dirty_ops = 0;
+        self.last_json_flush = Instant::now();
         Ok(())
     }
 
