@@ -52,7 +52,7 @@ use crate::pass_router::{
 };
 use crate::pso_map::{
     compact_graphics_shaders, default_compute_pso, default_graphics_pso, format_bytes_per_pixel,
-    TranslatedComputePso, TranslatedGraphicsPso,
+    format_has_depth, format_has_stencil, TranslatedComputePso, TranslatedGraphicsPso,
 };
 
 pub use crate::abi::{
@@ -622,6 +622,13 @@ struct ImportedResourceEntry {
     format: vk::Format,
     aspect: vk::ImageAspectFlags,
     extent: vk::Extent3D,
+    /// Vulkan sample count the image was created/imported with. `vkCmdCopyImage`
+    /// requires src/dst sample counts to match; anything else kills the driver.
+    samples: vk::SampleCountFlags,
+    /// Vulkan usage flags the image was created/imported with (transfer preflight).
+    usage: vk::ImageUsageFlags,
+    /// Array layers of the image (base layer 0 must exist for mip-0 copies).
+    array_layers: u32,
     size_bytes: u64,
     current_layout: vk::ImageLayout,
 }
@@ -703,10 +710,27 @@ struct LivePipelineState {
     shadow_png_count: u64,
 }
 
+/// Copy-relevant metadata for one resolved attachment (format/samples/usage/
+/// extent/layers), captured at resolve time so `copy_image_mip0` can fail
+/// closed BEFORE `vkQueueSubmit` instead of killing the driver.
+#[derive(Clone, Copy, Debug)]
+struct AttachmentCopyMeta {
+    format: vk::Format,
+    aspect: vk::ImageAspectFlags,
+    extent: vk::Extent3D,
+    samples: vk::SampleCountFlags,
+    usage: vk::ImageUsageFlags,
+    array_layers: u32,
+}
+
 struct ResolvedPassBindings {
     descriptors: Vec<ResourceBinding>,
     color_attachments: Vec<ExternalAttachment>,
+    /// Per-color-attachment copy metadata, parallel to `color_attachments`.
+    color_copy_meta: Vec<AttachmentCopyMeta>,
     depth_attachment: Option<ExternalAttachment>,
+    /// Copy metadata for `depth_attachment` (parallel, `None` when absent).
+    depth_copy_meta: Option<AttachmentCopyMeta>,
     vertex_buffers: Vec<RawBufferBinding>,
     index_buffer: Option<RawIndexBufferBinding>,
     /// Maximum safe `(width, height)` clamped to all imported attachment extents.
@@ -1028,7 +1052,8 @@ fn resolve_attachment_binding(
     imported_resources: &HashMap<u64, ImportedResourceEntry>,
     expected_format: vk::Format,
     is_depth: bool,
-) -> Result<(ExternalAttachment, Option<(u32, u32)>, Option<u64>), String> {
+) -> Result<(ExternalAttachment, Option<(u32, u32)>, Option<u64>, AttachmentCopyMeta), String>
+{
     if r.vk_handle == 0 {
         return Err("attachment has null VkHandle / resource_id".to_owned());
     }
@@ -1071,7 +1096,15 @@ fn resolve_attachment_binding(
             final_layout: vk::ImageLayout::GENERAL,
             load_op,
         };
-        Ok((att, Some((extent.width, extent.height)), Some(r.vk_handle)))
+        let meta = AttachmentCopyMeta {
+            format: fmt,
+            aspect,
+            extent,
+            samples: entry.samples,
+            usage: entry.usage,
+            array_layers: entry.array_layers,
+        };
+        Ok((att, Some((extent.width, extent.height)), Some(r.vk_handle), meta))
     } else {
         let att = ExternalAttachment {
             image: vk::Image::null(),
@@ -1094,7 +1127,17 @@ fn resolve_attachment_binding(
             },
             load_op,
         };
-        Ok((att, None, None))
+        // Raw (non-imported) attachments carry no trustworthy copy metadata:
+        // zero extent + empty usage make any mip-0 copy preflight fail closed.
+        let meta = AttachmentCopyMeta {
+            format: expected_format,
+            aspect: att.aspect,
+            extent: vk::Extent3D { width: 0, height: 0, depth: 1 },
+            samples: vk::SampleCountFlags::TYPE_1,
+            usage: vk::ImageUsageFlags::empty(),
+            array_layers: 1,
+        };
+        Ok((att, None, None, meta))
     }
 }
 
@@ -1298,7 +1341,9 @@ fn validate_real_pass_bindings_inner(
     }
 
     let mut color_attachments = Vec::new();
+    let mut color_copy_meta = Vec::new();
     let mut depth_attachment = None;
+    let mut depth_copy_meta = None;
     let mut vertex_buffers = Vec::new();
     let mut index_buffer = None;
     let mut attachment_max_extent: Option<(u32, u32)> = None;
@@ -1323,13 +1368,14 @@ fn validate_real_pass_bindings_inner(
                     "missing real imported render target attachment for RT[{rt_idx}]"
                 ));
             };
-            let (att, ext, tex_id) =
+            let (att, ext, tex_id, meta) =
                 resolve_attachment_binding(found_rt, imported_resources, expected_fmt, false)?;
             clamp_extent(ext);
             if let Some(id) = tex_id {
                 transitioned_texture_ids.push(id);
             }
             color_attachments.push(att);
+            color_copy_meta.push(meta);
         }
 
         if pso.depth_attachment_format != vk::Format::UNDEFINED {
@@ -1338,7 +1384,7 @@ fn validate_real_pass_bindings_inner(
             }) else {
                 return Err("missing real imported depth-stencil target attachment".to_owned());
             };
-            let (att, ext, tex_id) = resolve_attachment_binding(
+            let (att, ext, tex_id, meta) = resolve_attachment_binding(
                 found_dsv,
                 imported_resources,
                 pso.depth_attachment_format,
@@ -1349,6 +1395,7 @@ fn validate_real_pass_bindings_inner(
                 transitioned_texture_ids.push(id);
             }
             depth_attachment = Some(att);
+            depth_copy_meta = Some(meta);
         }
 
         if !pso.vertex_bindings.is_empty() {
@@ -1398,7 +1445,9 @@ fn validate_real_pass_bindings_inner(
     Ok(ResolvedPassBindings {
         descriptors,
         color_attachments,
+        color_copy_meta,
         depth_attachment,
+        depth_copy_meta,
         vertex_buffers,
         index_buffer,
         attachment_max_extent,
@@ -1408,18 +1457,181 @@ fn validate_real_pass_bindings_inner(
     })
 }
 
-/// Copies `w`×`h` of mip 0 from `src_image` (restored to `src_layout` afterwards) into
-/// `dst_image` (left in `GENERAL`). Used to seed ShadowVerify offscreen attachments with
-/// the imported RT/DSV contents for `LOAD` passes without ever writing the live RT.
+/// Full preflight description of one mip-0 attachment seed copy.
+#[derive(Clone, Copy, Debug)]
+struct CopyImageMip0Desc {
+    src: AttachmentCopyMeta,
+    dst: AttachmentCopyMeta,
+    src_layout: vk::ImageLayout,
+    width: u32,
+    height: u32,
+}
+
+/// Marker returned by [`plan_copy_image_mip0`] on success: the only legal
+/// seed transfer is a plain `vkCmdCopyImage` between equal-sample-count
+/// images (see the planner for why resolve is never submitted).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CopyImageMip0Plan {
+    Copy,
+}
+
+/// Canonical aspect a format carries (mirrors `device::create_image`).
+fn canonical_format_aspect(fmt: vk::Format) -> vk::ImageAspectFlags {
+    if format_has_depth(fmt) {
+        let mut a = vk::ImageAspectFlags::DEPTH;
+        if format_has_stencil(fmt) {
+            a |= vk::ImageAspectFlags::STENCIL;
+        }
+        a
+    } else {
+        vk::ImageAspectFlags::COLOR
+    }
+}
+
+/// Block-compressed texel block extent, or `None` for uncompressed formats.
+fn bc_block_extent(fmt: vk::Format) -> Option<(u32, u32)> {
+    use vk::Format as F;
+    match fmt {
+        F::BC1_RGB_UNORM_BLOCK
+        | F::BC1_RGB_SRGB_BLOCK
+        | F::BC1_RGBA_UNORM_BLOCK
+        | F::BC1_RGBA_SRGB_BLOCK
+        | F::BC2_UNORM_BLOCK
+        | F::BC2_SRGB_BLOCK
+        | F::BC3_UNORM_BLOCK
+        | F::BC3_SRGB_BLOCK
+        | F::BC4_UNORM_BLOCK
+        | F::BC4_SNORM_BLOCK
+        | F::BC5_UNORM_BLOCK
+        | F::BC5_SNORM_BLOCK
+        | F::BC6H_UFLOAT_BLOCK
+        | F::BC6H_SFLOAT_BLOCK
+        | F::BC7_UNORM_BLOCK
+        | F::BC7_SRGB_BLOCK => Some((4, 4)),
+        _ => None,
+    }
+}
+
+/// Pure `vkCmdCopyImage`/`vkCmdResolveImage` validity preflight. Every rule
+/// here is a hard Vulkan validity requirement on real NVIDIA-class drivers:
+/// submitting a violation returns `ERROR_DEVICE_LOST` and wedges the context,
+/// so a mismatch MUST fail closed BEFORE any submit (native D3D12 fallback
+/// keeps correct pixels; the shadow pass is simply not executed).
+fn plan_copy_image_mip0(desc: &CopyImageMip0Desc) -> Result<CopyImageMip0Plan, String> {
+    let (s, d) = (&desc.src, &desc.dst);
+    if desc.width == 0 || desc.height == 0 {
+        return Err(format!(
+            "copy_image_mip0 preflight: zero extent {}x{}",
+            desc.width, desc.height
+        ));
+    }
+    if s.format == vk::Format::UNDEFINED || d.format == vk::Format::UNDEFINED {
+        return Err(format!(
+            "copy_image_mip0 preflight: UNDEFINED format (src={:?} dst={:?})",
+            s.format, d.format
+        ));
+    }
+    if s.format != d.format {
+        return Err(format!(
+            "copy_image_mip0 preflight: format mismatch src={:?} dst={:?}",
+            s.format, d.format
+        ));
+    }
+    let canonical = canonical_format_aspect(s.format);
+    if s.aspect != canonical || d.aspect != canonical {
+        return Err(format!(
+            "copy_image_mip0 preflight: aspect mismatch for {:?} (src={:?} dst={:?}, canonical={canonical:?})",
+            s.format, s.aspect, d.aspect
+        ));
+    }
+    if desc.src_layout == vk::ImageLayout::UNDEFINED {
+        return Err("copy_image_mip0 preflight: src layout is UNDEFINED".to_owned());
+    }
+    if !s.usage.contains(vk::ImageUsageFlags::TRANSFER_SRC) {
+        return Err(format!(
+            "copy_image_mip0 preflight: src usage {:?} lacks TRANSFER_SRC",
+            s.usage
+        ));
+    }
+    if !d.usage.contains(vk::ImageUsageFlags::TRANSFER_DST) {
+        return Err(format!(
+            "copy_image_mip0 preflight: dst usage {:?} lacks TRANSFER_DST",
+            d.usage
+        ));
+    }
+    if s.array_layers == 0 || d.array_layers == 0 {
+        return Err(format!(
+            "copy_image_mip0 preflight: zero array layers (src={} dst={})",
+            s.array_layers, d.array_layers
+        ));
+    }
+    if s.extent.depth == 0 || d.extent.depth == 0 {
+        return Err(format!(
+            "copy_image_mip0 preflight: zero extent depth (src={:?} dst={:?})",
+            s.extent, d.extent
+        ));
+    }
+    if desc.width > s.extent.width
+        || desc.height > s.extent.height
+        || desc.width > d.extent.width
+        || desc.height > d.extent.height
+    {
+        return Err(format!(
+            "copy_image_mip0 preflight: copy {}x{} exceeds src {:?} or dst {:?}",
+            desc.width, desc.height, s.extent, d.extent
+        ));
+    }
+    if let Some((bw, bh)) = bc_block_extent(s.format) {
+        if desc.width % bw != 0 || desc.height % bh != 0 {
+            return Err(format!(
+                "copy_image_mip0 preflight: BC extent {}x{} not block-aligned to {bw}x{bh} for {:?}",
+                desc.width, desc.height, s.format
+            ));
+        }
+    }
+    let (ss, ds) = (s.samples.as_raw(), d.samples.as_raw());
+    if ss == ds {
+        return Ok(CopyImageMip0Plan::Copy);
+    }
+    // Any sample-count mismatch fails closed BEFORE submit. A plain copy
+    // across different sample counts is invalid Vulkan (the driver returns
+    // ERROR_DEVICE_LOST), and `vkCmdResolveImage` from a D3D12-imported MSAA
+    // image deadlocks the NVIDIA driver in the fence wait (live rung
+    // seq=0..20 froze at the first MSAA LOAD attachment, 2026-12-11). The
+    // shadow executor degrades to a CLEAR-seeded offscreen attachment.
+    Err(format!(
+        "copy_image_mip0 preflight: sample count mismatch src={ss} dst={ds} for {:?} (fail closed before submit)",
+        s.format
+    ))
+}
+
+/// Copies `width`×`height` of mip 0 from `src_image` (restored to
+/// `desc.src_layout` afterwards) into `dst_image` (left in `GENERAL`). Used to
+/// seed ShadowVerify offscreen attachments with the imported RT/DSV contents
+/// for `LOAD` passes without ever writing the live RT. Runs the pure
+/// preflight plus a device format-feature gate BEFORE submitting.
 fn copy_image_mip0(
     ctx: &VkDeviceContext,
     src_image: vk::Image,
-    src_layout: vk::ImageLayout,
-    aspect: vk::ImageAspectFlags,
     dst_image: vk::Image,
-    width: u32,
-    height: u32,
+    desc: &CopyImageMip0Desc,
 ) -> Result<(), String> {
+    let plan = plan_copy_image_mip0(desc)?;
+    let (aspect, width, height, src_layout) =
+        (desc.src.aspect, desc.width, desc.height, desc.src_layout);
+    let props = unsafe {
+        ctx.instance
+            .get_physical_device_format_properties(ctx.physical_device, desc.src.format)
+    };
+    let feats = props.optimal_tiling_features;
+    if !feats.contains(vk::FormatFeatureFlags::TRANSFER_SRC)
+        || !feats.contains(vk::FormatFeatureFlags::TRANSFER_DST)
+    {
+        return Err(format!(
+            "copy_image_mip0 preflight: format {:?} lacks TRANSFER_SRC/TRANSFER_DST optimal features ({feats:?})",
+            desc.src.format
+        ));
+    }
     let src_range = vk::ImageSubresourceRange {
         aspect_mask: aspect,
         base_mip_level: 0,
@@ -1452,22 +1664,22 @@ fn copy_image_mip0(
             vk::PipelineStageFlags::TOP_OF_PIPE,
             vk::PipelineStageFlags::TRANSFER,
         );
+        let subresource = vk::ImageSubresourceLayers {
+            aspect_mask: aspect,
+            mip_level: 0,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        let extent = vk::Extent3D { width, height, depth: 1 };
+        // `plan` is always `Copy` here: preflight rejected every mismatch
+        // (including MSAA resolve) before this submit exists.
+        let _ = plan;
         let region = vk::ImageCopy {
-            src_subresource: vk::ImageSubresourceLayers {
-                aspect_mask: aspect,
-                mip_level: 0,
-                base_array_layer: 0,
-                layer_count: 1,
-            },
+            src_subresource: subresource,
             src_offset: vk::Offset3D::default(),
-            dst_subresource: vk::ImageSubresourceLayers {
-                aspect_mask: aspect,
-                mip_level: 0,
-                base_array_layer: 0,
-                layer_count: 1,
-            },
+            dst_subresource: subresource,
             dst_offset: vk::Offset3D::default(),
-            extent: vk::Extent3D { width, height, depth: 1 },
+            extent,
         };
         unsafe {
             ctx.device.cmd_copy_image(
@@ -1530,31 +1742,34 @@ fn execute_shadow_graphics_offscreen(
     shadow_png_count: &mut u64,
 ) -> Result<PassTiming, String> {
     let ctx = Arc::clone(exec.device_ctx());
-    let create_offscreen = |format: vk::Format, is_depth: bool| -> Result<GpuImage, String> {
-        let usage = if is_depth {
-            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-                | vk::ImageUsageFlags::TRANSFER_SRC
-                | vk::ImageUsageFlags::TRANSFER_DST
-        } else {
-            vk::ImageUsageFlags::COLOR_ATTACHMENT
-                | vk::ImageUsageFlags::TRANSFER_SRC
-                | vk::ImageUsageFlags::TRANSFER_DST
+    let create_offscreen =
+        |format: vk::Format, is_depth: bool| -> Result<(GpuImage, vk::ImageUsageFlags), String> {
+            let usage = if is_depth {
+                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+                    | vk::ImageUsageFlags::TRANSFER_SRC
+                    | vk::ImageUsageFlags::TRANSFER_DST
+            } else {
+                vk::ImageUsageFlags::COLOR_ATTACHMENT
+                    | vk::ImageUsageFlags::TRANSFER_SRC
+                    | vk::ImageUsageFlags::TRANSFER_DST
+            };
+            let img = ctx
+                .create_image(&ImageCreateDesc {
+                    image_type: vk::ImageType::TYPE_2D,
+                    view_type: vk::ImageViewType::TYPE_2D,
+                    format,
+                    extent: vk::Extent3D { width, height, depth: 1 },
+                    mip_levels: 1,
+                    array_layers: 1,
+                    samples: pso.sample_count,
+                    usage,
+                })
+                .map_err(|e| format!("shadow offscreen image alloc ({format:?}) failed: {e}"))?;
+            Ok((img, usage))
         };
-        ctx.create_image(&ImageCreateDesc {
-            image_type: vk::ImageType::TYPE_2D,
-            view_type: vk::ImageViewType::TYPE_2D,
-            format,
-            extent: vk::Extent3D { width, height, depth: 1 },
-            mip_levels: 1,
-            array_layers: 1,
-            samples: pso.sample_count,
-            usage,
-        })
-        .map_err(|e| format!("shadow offscreen image alloc ({format:?}) failed: {e}"))
-    };
 
-    let mut color_imgs: Vec<GpuImage> = Vec::new();
-    let mut depth_img: Option<GpuImage> = None;
+    let mut color_imgs: Vec<(GpuImage, vk::ImageUsageFlags)> = Vec::new();
+    let mut depth_img: Option<(GpuImage, vk::ImageUsageFlags)> = None;
     let run = (|| -> Result<PassTiming, String> {
         for &fmt in &pso.color_attachment_formats {
             color_imgs.push(create_offscreen(fmt, false)?);
@@ -1564,13 +1779,42 @@ fn execute_shadow_graphics_offscreen(
         }
 
         let mut color_atts: Vec<ExternalAttachment> = Vec::with_capacity(color_imgs.len());
-        for (idx, img) in color_imgs.iter().enumerate() {
+        for (idx, (img, dst_usage)) in color_imgs.iter().enumerate() {
             let src = &resolved.color_attachments[idx];
-            let copied = src.load_op == vk::AttachmentLoadOp::LOAD
+            let mut copied = src.load_op == vk::AttachmentLoadOp::LOAD
                 && src.image != vk::Image::null()
                 && src.initial_layout != vk::ImageLayout::UNDEFINED;
             if copied {
-                copy_image_mip0(&ctx, src.image, src.initial_layout, src.aspect, img.image, width, height)?;
+                // Fail closed BEFORE submit: any copy-invalid attachment
+                // (sample mismatch, missing TRANSFER_SRC, ...) degrades to a
+                // CLEAR-seeded offscreen copy instead of submitting an
+                // invalid transfer (ERROR_DEVICE_LOST / driver deadlock).
+                let seed = (|| -> Result<(), String> {
+                    let src_meta = resolved.color_copy_meta.get(idx).copied().ok_or_else(|| {
+                        format!("shadow color[{idx}] copy metadata missing (fail closed before submit)")
+                    })?;
+                    let desc = CopyImageMip0Desc {
+                        src: src_meta,
+                        dst: AttachmentCopyMeta {
+                            format: img.format,
+                            aspect: img.aspect,
+                            extent: img.extent,
+                            samples: pso.sample_count,
+                            usage: *dst_usage,
+                            array_layers: img.array_layers,
+                        },
+                        src_layout: src.initial_layout,
+                        width,
+                        height,
+                    };
+                    copy_image_mip0(&ctx, src.image, img.image, &desc)
+                })();
+                if let Err(e) = seed {
+                    eprintln!(
+                        "ark_vk_pipeline: shadow color[{idx}] seed skipped ({e}); CLEAR offscreen"
+                    );
+                    copied = false;
+                }
             }
             color_atts.push(ExternalAttachment {
                 image: img.image,
@@ -1583,15 +1827,43 @@ fn execute_shadow_graphics_offscreen(
             });
         }
         let depth_att = match (&depth_img, &resolved.depth_attachment) {
-            (Some(img), src_opt) => {
-                let copied = src_opt.as_ref().is_some_and(|s| {
+            (Some((img, dst_usage)), src_opt) => {
+                let mut copied = src_opt.as_ref().is_some_and(|s| {
                     s.load_op == vk::AttachmentLoadOp::LOAD
                         && s.image != vk::Image::null()
                         && s.initial_layout != vk::ImageLayout::UNDEFINED
                 });
                 if copied {
                     let s = src_opt.as_ref().expect("copied source present");
-                    copy_image_mip0(&ctx, s.image, s.initial_layout, s.aspect, img.image, width, height)?;
+                    // Same fail-closed degradation as color: invalid seed
+                    // copies become CLEAR-seeded offscreen depth, never an
+                    // invalid Vulkan transfer.
+                    let seed = (|| -> Result<(), String> {
+                        let src_meta = resolved.depth_copy_meta.ok_or_else(|| {
+                            "shadow depth copy metadata missing (fail closed before submit)".to_owned()
+                        })?;
+                        let desc = CopyImageMip0Desc {
+                            src: src_meta,
+                            dst: AttachmentCopyMeta {
+                                format: img.format,
+                                aspect: img.aspect,
+                                extent: img.extent,
+                                samples: pso.sample_count,
+                                usage: *dst_usage,
+                                array_layers: img.array_layers,
+                            },
+                            src_layout: s.initial_layout,
+                            width,
+                            height,
+                        };
+                        copy_image_mip0(&ctx, s.image, img.image, &desc)
+                    })();
+                    if let Err(e) = seed {
+                        eprintln!(
+                            "ark_vk_pipeline: shadow depth seed skipped ({e}); CLEAR offscreen"
+                        );
+                        copied = false;
+                    }
                 }
                 Some(ExternalAttachment {
                     image: img.image,
@@ -1629,7 +1901,7 @@ fn execute_shadow_graphics_offscreen(
             )
             .map_err(|e| e.to_string())?;
 
-        if let (Some(dir), Some(img0), Some(&fmt0)) = (shadow_out, color_imgs.first(), pso.color_attachment_formats.first()) {
+        if let (Some(dir), Some((img0, _)), Some(&fmt0)) = (shadow_out, color_imgs.first(), pso.color_attachment_formats.first()) {
             if *shadow_png_count < MAX_SHADOW_PNGS {
                 let readback = ctx.read_image_bytes(img0.image, fmt0, width, height, vk::ImageLayout::GENERAL);
                 if let Ok(raw) = readback {
@@ -1664,10 +1936,10 @@ fn execute_shadow_graphics_offscreen(
         }
         Ok(timing)
     })();
-    for img in color_imgs {
+    for (img, _) in color_imgs {
         ctx.destroy_image(img);
     }
-    if let Some(img) = depth_img {
+    if let Some((img, _)) = depth_img {
         ctx.destroy_image(img);
     }
     run
@@ -3089,6 +3361,9 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                         format: vk::Format::UNDEFINED,
                         aspect: vk::ImageAspectFlags::empty(),
                         extent: vk::Extent3D::default(),
+                        samples: vk::SampleCountFlags::TYPE_1,
+                        usage: vk::ImageUsageFlags::empty(),
+                        array_layers: 1,
                         size_bytes: 0,
                         current_layout: vk::ImageLayout::UNDEFINED,
                     }
@@ -3124,6 +3399,9 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                             format: vk::Format::UNDEFINED,
                             aspect: vk::ImageAspectFlags::empty(),
                             extent: vk::Extent3D::default(),
+                            samples: vk::SampleCountFlags::TYPE_1,
+                            usage: vk::ImageUsageFlags::empty(),
+                            array_layers: 1,
                             current_layout: vk::ImageLayout::UNDEFINED,
                         }
                     } else {
@@ -3161,6 +3439,9 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                             format: vk::Format::UNDEFINED,
                             aspect: vk::ImageAspectFlags::empty(),
                             extent: vk::Extent3D::default(),
+                            samples: vk::SampleCountFlags::TYPE_1,
+                            usage: vk::ImageUsageFlags::empty(),
+                            array_layers: 1,
                             current_layout: vk::ImageLayout::UNDEFINED,
                         }
                     }
@@ -3200,6 +3481,11 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                             format: vk_fmt,
                             aspect,
                             extent,
+                            samples: tex_desc
+                                .vk_sample_count()
+                                .map_err(|_| ARK_VK_ERR_INVALID_ARG)?,
+                            usage: tex_desc.vk_image_usage(),
+                            array_layers: tex_desc.vk_array_layers(),
                             size_bytes: tex_desc.estimated_byte_size(),
                             // D3D12 COMMON interop resources map to Vulkan GENERAL.
                             current_layout: vk::ImageLayout::GENERAL,
@@ -3241,6 +3527,10 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                                 format: vk_fmt,
                                 aspect,
                                 extent,
+                                // `create_texture_with_mips` always uses TYPE_1.
+                                samples: vk::SampleCountFlags::TYPE_1,
+                                usage: vk_usage,
+                                array_layers: tex_desc.vk_array_layers(),
                                 size_bytes: tex_desc.estimated_byte_size(),
                                 current_layout: final_layout,
                             }
@@ -3265,6 +3555,9 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                                 format: vk_fmt,
                                 aspect,
                                 extent,
+                                samples,
+                                usage: vk_usage,
+                                array_layers: tex_desc.vk_array_layers(),
                                 size_bytes: tex_desc.estimated_byte_size(),
                                 current_layout: vk::ImageLayout::UNDEFINED,
                             }
@@ -3275,18 +3568,39 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
             }
         } else {
             // Routing-only mode (`enable_gpu == 0`): validate descriptor and retain metadata.
-            let (fmt, ext, sz) = match d.import_kind {
+            let (fmt, ext, sz, samples, usage, array_layers) = match d.import_kind {
                 ARK_VK_IMPORT_KIND_BUFFER => {
                     let b = build_shared_buffer_desc(d)?;
-                    (vk::Format::UNDEFINED, vk::Extent3D::default(), b.size_bytes)
+                    (
+                        vk::Format::UNDEFINED,
+                        vk::Extent3D::default(),
+                        b.size_bytes,
+                        vk::SampleCountFlags::TYPE_1,
+                        vk::ImageUsageFlags::empty(),
+                        1,
+                    )
                 }
                 ARK_VK_IMPORT_KIND_TEXTURE_2D
                 | ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY
                 | ARK_VK_IMPORT_KIND_TEXTURE_3D => {
                     let t = build_shared_texture_desc(d)?;
-                    (t.format.as_vk(), t.vk_extent(), t.estimated_byte_size())
+                    (
+                        t.format.as_vk(),
+                        t.vk_extent(),
+                        t.estimated_byte_size(),
+                        t.vk_sample_count().unwrap_or(vk::SampleCountFlags::TYPE_1),
+                        t.vk_image_usage(),
+                        t.vk_array_layers(),
+                    )
                 }
-                ARK_VK_IMPORT_KIND_SAMPLER => (vk::Format::UNDEFINED, vk::Extent3D::default(), 0),
+                ARK_VK_IMPORT_KIND_SAMPLER => (
+                    vk::Format::UNDEFINED,
+                    vk::Extent3D::default(),
+                    0,
+                    vk::SampleCountFlags::TYPE_1,
+                    vk::ImageUsageFlags::empty(),
+                    1,
+                ),
                 _ => return Err(ARK_VK_ERR_INVALID_ARG),
             };
             ImportedResourceEntry {
@@ -3295,6 +3609,9 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                 format: fmt,
                 aspect: vk::ImageAspectFlags::empty(),
                 extent: ext,
+                samples,
+                usage,
+                array_layers,
                 size_bytes: sz,
                 current_layout: vk::ImageLayout::UNDEFINED,
             }
@@ -3904,6 +4221,237 @@ mod tests {
             shadow_out_from_env_fn(|k| (k == ENV_REAL_SHADER_SHADOW_OUT).then(|| "C:/runs/passes".into())),
             Some(PathBuf::from("C:/runs/passes"))
         );
+    }
+
+    fn copy_meta(
+        format: vk::Format,
+        aspect: vk::ImageAspectFlags,
+        samples: vk::SampleCountFlags,
+        usage: vk::ImageUsageFlags,
+    ) -> AttachmentCopyMeta {
+        AttachmentCopyMeta {
+            format,
+            aspect,
+            extent: vk::Extent3D { width: 64, height: 64, depth: 1 },
+            samples,
+            usage,
+            array_layers: 1,
+        }
+    }
+
+    fn copy_desc(src: AttachmentCopyMeta, dst: AttachmentCopyMeta) -> CopyImageMip0Desc {
+        CopyImageMip0Desc {
+            src,
+            dst,
+            src_layout: vk::ImageLayout::GENERAL,
+            width: 32,
+            height: 32,
+        }
+    }
+
+    const XFER_SRC: vk::ImageUsageFlags = vk::ImageUsageFlags::TRANSFER_SRC;
+    const XFER_DST: vk::ImageUsageFlags = vk::ImageUsageFlags::TRANSFER_DST;
+
+    #[test]
+    fn copy_image_mip0_preflight_accepts_valid_rgba_hdr_and_depth() {
+        // Plain RGBA8 1x -> 1x.
+        let rgba = copy_meta(
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_SRC,
+        );
+        let rgba_dst = copy_meta(
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        assert_eq!(
+            plan_copy_image_mip0(&copy_desc(rgba, rgba_dst)),
+            Ok(CopyImageMip0Plan::Copy)
+        );
+        // HDR float RT (the live ASA scene target class).
+        let hdr = copy_meta(
+            vk::Format::R16G16B16A16_SFLOAT,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_SRC,
+        );
+        let hdr_dst = copy_meta(
+            vk::Format::R16G16B16A16_SFLOAT,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        assert_eq!(
+            plan_copy_image_mip0(&copy_desc(hdr, hdr_dst)),
+            Ok(CopyImageMip0Plan::Copy)
+        );
+        // Depth-only and depth+stencil with canonical aspects.
+        let d32 = copy_meta(
+            vk::Format::D32_SFLOAT,
+            vk::ImageAspectFlags::DEPTH,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_SRC,
+        );
+        let d32_dst = copy_meta(
+            vk::Format::D32_SFLOAT,
+            vk::ImageAspectFlags::DEPTH,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        assert_eq!(
+            plan_copy_image_mip0(&copy_desc(d32, d32_dst)),
+            Ok(CopyImageMip0Plan::Copy)
+        );
+        let ds = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
+        let d24 = copy_meta(vk::Format::D24_UNORM_S8_UINT, ds, vk::SampleCountFlags::TYPE_1, XFER_SRC);
+        let d24_dst = copy_meta(vk::Format::D24_UNORM_S8_UINT, ds, vk::SampleCountFlags::TYPE_1, XFER_DST);
+        assert_eq!(
+            plan_copy_image_mip0(&copy_desc(d24, d24_dst)),
+            Ok(CopyImageMip0Plan::Copy)
+        );
+        // Equal MSAA counts copy legally.
+        let ms4 = copy_meta(
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_4,
+            XFER_SRC,
+        );
+        let ms4_dst = copy_meta(
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_4,
+            XFER_DST,
+        );
+        assert_eq!(
+            plan_copy_image_mip0(&copy_desc(ms4, ms4_dst)),
+            Ok(CopyImageMip0Plan::Copy)
+        );
+    }
+
+    #[test]
+    fn copy_image_mip0_preflight_rejects_msaa_resolve_from_imported_image() {
+        // Live evidence (rung seq=0..20, 2026-12-11): `vkCmdResolveImage`
+        // from a D3D12-imported MSAA image froze the NVIDIA fence wait at the
+        // first MSAA LOAD attachment. Mismatch must fail closed pre-submit so
+        // the shadow executor degrades to a CLEAR-seeded offscreen copy.
+        let src = copy_meta(
+            vk::Format::B10G11R11_UFLOAT_PACK32,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_4,
+            XFER_SRC,
+        );
+        let dst = copy_meta(
+            vk::Format::B10G11R11_UFLOAT_PACK32,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        let err = plan_copy_image_mip0(&copy_desc(src, dst)).unwrap_err();
+        assert!(err.contains("sample count mismatch"), "{err}");
+    }
+
+    #[test]
+    fn copy_image_mip0_preflight_rejects_every_driver_killing_mismatch() {
+        let base_src = copy_meta(
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_SRC,
+        );
+        let base_dst = copy_meta(
+            vk::Format::R8G8B8A8_UNORM,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        // 1x -> MSAA: no legal copy/resolve form; must fail closed pre-submit.
+        let msaa_dst = AttachmentCopyMeta { samples: vk::SampleCountFlags::TYPE_4, ..base_dst };
+        let err = plan_copy_image_mip0(&copy_desc(base_src, msaa_dst)).unwrap_err();
+        assert!(err.contains("sample count mismatch"), "{err}");
+        // Zero extent.
+        let mut d = copy_desc(base_src, base_dst);
+        d.width = 0;
+        assert!(plan_copy_image_mip0(&d).unwrap_err().contains("zero extent"));
+        // Format-class mismatch (RGBA8 src vs HDR dst).
+        let hdr_dst = copy_meta(
+            vk::Format::R16G16B16A16_SFLOAT,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        assert!(plan_copy_image_mip0(&copy_desc(base_src, hdr_dst))
+            .unwrap_err()
+            .contains("format mismatch"));
+        // Aspect mismatch (depth format carrying COLOR aspect).
+        let bad_depth = copy_meta(
+            vk::Format::D32_SFLOAT,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_SRC,
+        );
+        let bad_depth_dst = copy_meta(
+            vk::Format::D32_SFLOAT,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        assert!(plan_copy_image_mip0(&copy_desc(bad_depth, bad_depth_dst))
+            .unwrap_err()
+            .contains("aspect mismatch"));
+        // Missing transfer usage on either side.
+        let no_xfer_src = AttachmentCopyMeta { usage: vk::ImageUsageFlags::SAMPLED, ..base_src };
+        assert!(plan_copy_image_mip0(&copy_desc(no_xfer_src, base_dst))
+            .unwrap_err()
+            .contains("TRANSFER_SRC"));
+        let no_xfer_dst = AttachmentCopyMeta { usage: vk::ImageUsageFlags::COLOR_ATTACHMENT, ..base_dst };
+        assert!(plan_copy_image_mip0(&copy_desc(base_src, no_xfer_dst))
+            .unwrap_err()
+            .contains("TRANSFER_DST"));
+        // Extent beyond the source image.
+        let mut d = copy_desc(base_src, base_dst);
+        d.width = 128;
+        assert!(plan_copy_image_mip0(&d).unwrap_err().contains("exceeds"));
+        // UNDEFINED source layout.
+        let mut d = copy_desc(base_src, base_dst);
+        d.src_layout = vk::ImageLayout::UNDEFINED;
+        assert!(plan_copy_image_mip0(&d).unwrap_err().contains("UNDEFINED"));
+        // MSAA depth -> 1x must fail closed like every other mismatch.
+        let msaa_depth = copy_meta(
+            vk::Format::D32_SFLOAT,
+            vk::ImageAspectFlags::DEPTH,
+            vk::SampleCountFlags::TYPE_4,
+            XFER_SRC,
+        );
+        let depth_dst = copy_meta(
+            vk::Format::D32_SFLOAT,
+            vk::ImageAspectFlags::DEPTH,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        assert!(plan_copy_image_mip0(&copy_desc(msaa_depth, depth_dst))
+            .unwrap_err()
+            .contains("sample count mismatch"));
+        // BC format with non-block-aligned extent.
+        let bc_src = copy_meta(
+            vk::Format::BC7_UNORM_BLOCK,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_SRC,
+        );
+        let bc_dst = copy_meta(
+            vk::Format::BC7_UNORM_BLOCK,
+            vk::ImageAspectFlags::COLOR,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
+        let mut d = copy_desc(bc_src, bc_dst);
+        d.width = 30;
+        assert!(plan_copy_image_mip0(&d).unwrap_err().contains("block-aligned"));
+        d.width = 32;
+        assert_eq!(plan_copy_image_mip0(&d), Ok(CopyImageMip0Plan::Copy));
     }
 
     #[test]
