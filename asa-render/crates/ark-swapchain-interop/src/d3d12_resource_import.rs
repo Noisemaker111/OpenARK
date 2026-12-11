@@ -10,9 +10,11 @@
 use std::collections::BTreeMap;
 use std::ops::{BitAnd, BitOr, BitOrAssign};
 
+#[cfg(feature = "vulkan")]
 use ash::vk;
 
 use crate::d3d12_export::D3d12ExportSet;
+#[cfg(feature = "vulkan")]
 use crate::vk_import::VkImportedImageMeta;
 use crate::{
     dxgi_format, AdapterLuid, InteropError, InteropFormat, InteropResult, OwnedWin32Handle,
@@ -39,6 +41,7 @@ macro_rules! define_d3d12_formats {
             }
             #[inline]
             pub const fn as_dxgi(self) -> u32 { self as u32 }
+            #[cfg(feature = "vulkan")]
             #[inline]
             pub const fn as_vk(self) -> vk::Format { match self { $(Self::$variant => $vk,)* } }
             #[inline]
@@ -104,6 +107,7 @@ define_d3d12_formats! {
 }
 
 impl D3d12ResourceFormat {
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn vk_aspect_mask(self) -> vk::ImageAspectFlags {
         if self.has_stencil() {
@@ -114,6 +118,7 @@ impl D3d12ResourceFormat {
             vk::ImageAspectFlags::COLOR
         }
     }
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn vk_view_aspect_mask(self) -> vk::ImageAspectFlags {
         if self.is_depth() { vk::ImageAspectFlags::DEPTH } else { vk::ImageAspectFlags::COLOR }
@@ -139,6 +144,7 @@ impl From<InteropFormat> for D3d12ResourceFormat {
 }
 
 /// Maps a raw `DXGI_FORMAT` integer directly to its Vulkan `vk::Format` (fails closed if unknown).
+#[cfg(feature = "vulkan")]
 #[inline]
 pub fn dxgi_format_to_vk(dxgi: u32) -> InteropResult<vk::Format> {
     D3d12ResourceFormat::from_dxgi(dxgi).map(D3d12ResourceFormat::as_vk).ok_or(InteropError::UnsupportedFormat(dxgi))
@@ -165,10 +171,12 @@ macro_rules! impl_bitflags_ops {
 pub enum TextureDimension { Tex2D = 1, Tex2DArray = 2, Tex3D = 3 }
 
 impl TextureDimension {
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn as_vk_image_type(self) -> vk::ImageType {
         match self { Self::Tex2D | Self::Tex2DArray => vk::ImageType::TYPE_2D, Self::Tex3D => vk::ImageType::TYPE_3D }
     }
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn as_vk_view_type(self) -> vk::ImageViewType {
         match self { Self::Tex2D => vk::ImageViewType::TYPE_2D, Self::Tex2DArray => vk::ImageViewType::TYPE_2D_ARRAY, Self::Tex3D => vk::ImageViewType::TYPE_3D }
@@ -198,6 +206,7 @@ impl TextureUsageFlags {
         else { Self(base | Self::COLOR_ATTACHMENT.0 | Self::STORAGE.0) }
     }
 
+    #[cfg(feature = "vulkan")]
     pub const fn to_vk_image_usage(self, format: D3d12ResourceFormat) -> vk::ImageUsageFlags {
         let mut raw = 0u32;
         if self.contains(Self::SAMPLED) { raw |= vk::ImageUsageFlags::SAMPLED.as_raw(); }
@@ -245,6 +254,7 @@ impl SharedD3d12TextureDesc {
     pub const fn new_2d_array(w: u32, h: u32, layers: u32, mips: u32, fmt: D3d12ResourceFormat) -> Self { Self::base(TextureDimension::Tex2DArray, w, h, layers, mips, fmt) }
     pub const fn new_3d(w: u32, h: u32, depth: u32, mips: u32, fmt: D3d12ResourceFormat) -> Self { Self::base(TextureDimension::Tex3D, w, h, depth, mips, fmt) }
 
+    #[cfg(feature = "vulkan")]
     pub const fn from_interop_image_meta(meta: VkImportedImageMeta) -> Self {
         let fmt = match meta.format {
             InteropFormat::R8G8B8A8Unorm => D3d12ResourceFormat::R8G8B8A8Unorm,
@@ -285,11 +295,20 @@ impl SharedD3d12TextureDesc {
         if self.mip_levels == 0 || self.mip_levels > max_mip_levels(self.width, self.height, d_mips) {
             return Err(InteropError::InvalidResourceDesc("mip_levels out of bounds"));
         }
+        #[cfg(feature = "vulkan")]
         let _ = self.vk_sample_count()?;
+        #[cfg(not(feature = "vulkan"))]
+        if !matches!(self.sample_count, 1 | 2 | 4 | 8) {
+            return Err(InteropError::InvalidResourceDesc("sample_count must be 1, 2, 4, or 8"));
+        }
         if self.sample_count > 1 && (self.dimension == TextureDimension::Tex3D || self.mip_levels > 1 || self.format.is_block_compressed()) {
             return Err(InteropError::InvalidResourceDesc("MSAA requires non-3D, non-BC, single-mip texture"));
         }
-        if self.handle_kind.as_vk_memory_handle_type().is_none() {
+        #[cfg(feature = "vulkan")]
+        let handle_ok = self.handle_kind.as_vk_memory_handle_type().is_some();
+        #[cfg(not(feature = "vulkan"))]
+        let handle_ok = !matches!(self.handle_kind, SharedHandleKind::D3d12Fence);
+        if !handle_ok {
             return Err(InteropError::InvalidResourceDesc("texture requires memory-backed Win32 handle kind"));
         }
         if self.format.is_depth() && self.usage.contains(TextureUsageFlags::COLOR_ATTACHMENT) {
@@ -301,12 +320,23 @@ impl SharedD3d12TextureDesc {
         if self.format.is_block_compressed() && (self.usage.contains(TextureUsageFlags::COLOR_ATTACHMENT) || self.usage.contains(TextureUsageFlags::STORAGE)) {
             return Err(InteropError::InvalidResourceDesc("BC format cannot use COLOR_ATTACHMENT or STORAGE"));
         }
-        if self.vk_image_usage().is_empty() {
+        #[cfg(feature = "vulkan")]
+        let usage_empty = self.vk_image_usage().is_empty();
+        #[cfg(not(feature = "vulkan"))]
+        let usage_empty = !(self.usage.contains(TextureUsageFlags::SAMPLED)
+            || self.usage.contains(TextureUsageFlags::TRANSFER_SRC)
+            || self.usage.contains(TextureUsageFlags::TRANSFER_DST)
+            || (self.format.is_depth() && self.usage.contains(TextureUsageFlags::DEPTH_STENCIL_ATTACHMENT))
+            || (!self.format.is_depth() && !self.format.is_block_compressed()
+                && (self.usage.contains(TextureUsageFlags::COLOR_ATTACHMENT)
+                    || (self.usage.contains(TextureUsageFlags::STORAGE) && !self.format.is_srgb()))));
+        if usage_empty {
             return Err(InteropError::InvalidResourceDesc("texture must enable at least one Vulkan usage flag"));
         }
         Ok(())
     }
 
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn vk_extent(&self) -> vk::Extent3D {
         vk::Extent3D { width: self.width, height: self.height, depth: if matches!(self.dimension, TextureDimension::Tex3D) { self.depth_or_array_layers } else { 1 } }
@@ -315,8 +345,10 @@ impl SharedD3d12TextureDesc {
     pub const fn vk_array_layers(&self) -> u32 {
         if matches!(self.dimension, TextureDimension::Tex2DArray) { self.depth_or_array_layers } else { 1 }
     }
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn vk_image_usage(&self) -> vk::ImageUsageFlags { self.usage.to_vk_image_usage(self.format) }
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn vk_sample_count(&self) -> InteropResult<vk::SampleCountFlags> {
         match self.sample_count {
@@ -359,6 +391,7 @@ impl BufferUsageFlags {
     pub const SHADER_DEVICE_ADDRESS: Self = Self(1 << 7);
     pub const ALL_GPU_PASS: Self = Self(Self::VERTEX.0 | Self::INDEX.0 | Self::UNIFORM.0 | Self::STORAGE.0 | Self::INDIRECT.0 | Self::TRANSFER_SRC.0 | Self::TRANSFER_DST.0);
 
+    #[cfg(feature = "vulkan")]
     pub const fn to_vk_buffer_usage(self) -> vk::BufferUsageFlags {
         let mut raw = 0u32;
         if self.contains(Self::VERTEX) { raw |= vk::BufferUsageFlags::VERTEX_BUFFER.as_raw(); }
@@ -391,6 +424,7 @@ impl SharedD3d12BufferDesc {
     #[inline] pub const fn storage(size_bytes: u64, stride_bytes: u32) -> Self { Self::new(size_bytes, stride_bytes, BufferUsageFlags(BufferUsageFlags::STORAGE.0 | Self::XFER_RW)) }
     #[inline] pub const fn indirect(size_bytes: u64, stride_bytes: u32) -> Self { Self::new(size_bytes, stride_bytes, BufferUsageFlags(BufferUsageFlags::INDIRECT.0 | BufferUsageFlags::STORAGE.0 | Self::XFER_RW)) }
     #[inline] pub const fn with_device_address(mut self) -> Self { self.usage.0 |= BufferUsageFlags::SHADER_DEVICE_ADDRESS.0; self }
+    #[cfg(feature = "vulkan")]
     #[inline] pub const fn vk_buffer_usage(&self) -> vk::BufferUsageFlags { self.usage.to_vk_buffer_usage() }
 
     pub fn validate(&self) -> InteropResult<()> {
@@ -575,6 +609,14 @@ impl<V> ImportedResourceTable<V> {
     }
 }
 
+/// Stage-mask type carried by [`PassSyncToken`]: `vk::PipelineStageFlags` with the
+/// `vulkan` feature, raw `VkPipelineStageFlags` bits without it (so D3D12-only
+/// consumers can build and test sync tokens without compiling `ash`).
+#[cfg(feature = "vulkan")]
+pub type PipelineStageMask = vk::PipelineStageFlags;
+#[cfg(not(feature = "vulkan"))]
+pub type PipelineStageMask = u32;
+
 /// Direction of cross-API GPU execution for a [`PassSyncToken`].
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -588,12 +630,12 @@ pub struct PassSyncToken {
     pub adapter_luid: AdapterLuid,
     pub acquire_value: u64,
     pub signal_value: u64,
-    pub wait_stage_mask: vk::PipelineStageFlags,
+    pub wait_stage_mask: PipelineStageMask,
     pub direction: PassSyncDirection,
 }
 
 impl PassSyncToken {
-    pub fn new(frame_index: u64, pass_id: u64, adapter_luid: AdapterLuid, acquire_value: u64, signal_value: u64, wait_stage_mask: vk::PipelineStageFlags, direction: PassSyncDirection) -> InteropResult<Self> {
+    pub fn new(frame_index: u64, pass_id: u64, adapter_luid: AdapterLuid, acquire_value: u64, signal_value: u64, wait_stage_mask: PipelineStageMask, direction: PassSyncDirection) -> InteropResult<Self> {
         let tok = Self { frame_index, pass_id, adapter_luid, acquire_value, signal_value, wait_stage_mask, direction };
         tok.validate()?;
         Ok(tok)
@@ -605,7 +647,11 @@ impl PassSyncToken {
         if self.signal_value <= self.acquire_value {
             return Err(InteropError::NonMonotonicTimeline { previous: self.acquire_value, attempted: self.signal_value });
         }
-        if self.wait_stage_mask.is_empty() {
+        #[cfg(feature = "vulkan")]
+        let mask_empty = self.wait_stage_mask.is_empty();
+        #[cfg(not(feature = "vulkan"))]
+        let mask_empty = self.wait_stage_mask == 0;
+        if mask_empty {
             return Err(InteropError::InvalidResourceDesc("PassSyncToken wait_stage_mask must be non-empty"));
         }
         Ok(())
@@ -642,7 +688,7 @@ impl PassTimelineClock {
     #[inline] pub const fn completed_d3d12_value(&self) -> u64 { self.completed_d3d12_value }
     #[inline] pub const fn completed_vulkan_value(&self) -> u64 { self.completed_vulkan_value }
 
-    pub fn issue_pass_token(&mut self, frame_index: u64, pass_id: u64, wait_stage_mask: vk::PipelineStageFlags, direction: PassSyncDirection) -> InteropResult<PassSyncToken> {
+    pub fn issue_pass_token(&mut self, frame_index: u64, pass_id: u64, wait_stage_mask: PipelineStageMask, direction: PassSyncDirection) -> InteropResult<PassSyncToken> {
         let acquire_value = self.last_issued_value.checked_add(1).ok_or(InteropError::NonMonotonicTimeline { previous: self.last_issued_value, attempted: u64::MAX })?;
         let signal_value = acquire_value.checked_add(1).ok_or(InteropError::NonMonotonicTimeline { previous: acquire_value, attempted: u64::MAX })?;
         let tok = PassSyncToken::new(frame_index, pass_id, self.adapter_luid, acquire_value, signal_value, wait_stage_mask, direction)?;
@@ -871,6 +917,7 @@ pub mod win32 {
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
+    #[cfg(feature = "vulkan")]
     use ash::vk;
     use super::*;
     use crate::live_win32_handle_count;
@@ -879,6 +926,7 @@ mod tests {
     const GPU_LUID_PRIMARY: AdapterLuid = AdapterLuid::from_parts(0x0001_C9FD, 0);
     const GPU_LUID_OTHER: AdapterLuid = AdapterLuid::from_parts(0x0000_77AA, 1);
 
+    #[cfg(feature = "vulkan")]
     #[test]
     fn dxgi_to_vk_format_covers_all_hdr_depth_integer_and_bc_formats() {
         use dxgi_format as df;
@@ -936,6 +984,7 @@ mod tests {
         assert_eq!(dxgi_format_to_vk(999), Err(InteropError::UnsupportedFormat(999)));
     }
 
+    #[cfg(feature = "vulkan")]
     #[test]
     fn texture_and_buffer_descriptor_validation_and_usage_mapping() {
         let hdr_2d = SharedD3d12TextureDesc::new_2d(1920, 1080, 5, D3d12ResourceFormat::R11G11B10Float);
@@ -1044,6 +1093,7 @@ mod tests {
         assert_eq!(live_win32_handle_count(), 0);
     }
 
+    #[cfg(feature = "vulkan")]
     #[test]
     fn pass_sync_token_monotonic_timeline_ordering_and_clock() {
         assert_eq!(PassTimelineClock::new(AdapterLuid::ZERO, 0).unwrap_err(), InteropError::ZeroLuid);
@@ -1084,6 +1134,7 @@ mod tests {
         );
     }
 
+    #[cfg(feature = "vulkan")]
     #[test]
     fn interop_meta_bridge_byte_footprint_and_handle_validation() {
         let _guard = HANDLE_COUNTER_LOCK.lock().unwrap();
