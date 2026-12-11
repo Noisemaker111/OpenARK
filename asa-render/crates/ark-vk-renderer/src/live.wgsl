@@ -1235,14 +1235,8 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let world_xy_m = in.uv * 4.0;
     let world_p_m = vec3f(world_xy_m, in.world.z * 0.01);
     let macro_n = vnoise_t(world_xy_m * 0.09);
-    let mid_n = vnoise_t(world_xy_m * 0.75);
-    // Ultra-fine quartz sand grain + pebble micro-detail
-    let fine_grain = vnoise_t(world_xy_m * 78.0);
-    let micro_grit = vnoise_t(world_xy_m * 195.0 + vec2f(3.7, -5.1));
-    let pebble_cell = worley_inv(world_xy_m * 12.5 + vec2f(-2.1, 4.3));
-    let pebble_mask = smoothstep(0.62, 0.88, pebble_cell) * smoothstep(0.32, 0.76, mid_n);
 
-    // Resolve 4-channel semantic weights: R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Cliff.
+    // Resolve 4-channel semantic weights FIRST so dead layers skip expensive procedural noise/Worley/triplanar ALU!
     var w_dry = 0.0;
     var w_wet = 0.0;
     var w_grass = 0.0;
@@ -1276,45 +1270,86 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let near_fade = 1.0 - smoothstep(1400.0, 9000.0, dist);
     let far_relief_fade = 1.0 - smoothstep(14000.0, 38000.0, dist);
 
-    // Layer R: Dry Beach Sand + Organic Tidal Swirl Ripples & Quartz Grain Micro-Relief
+    // Shared sand/dirt micro-detail (only evaluated when sand or grass layers are active)
+    var mid_n = 0.5;
+    var fine_grain = 0.5;
+    var micro_grit = 0.5;
+    if (w_dry + w_wet + w_grass > 0.005) {
+        mid_n = vnoise_t(world_xy_m * 0.75);
+    }
+    if (w_dry + w_wet > 0.005) {
+        fine_grain = vnoise_t(world_xy_m * 78.0);
+        if (near_fade > 0.01) {
+            micro_grit = vnoise_t(world_xy_m * 195.0 + vec2f(3.7, -5.1));
+        }
+    }
     let sand_hf = (fine_grain - 0.5) * 0.24 + (micro_grit - 0.5) * 0.42;
     let grain = clamp(1.0 + (mid_n - 0.5) * 0.14 + sand_hf * mix(0.20, 0.72, near_fade), 0.74, 1.18);
-    let swirl_warp = vnoise_t(world_xy_m * 0.55 + vec2f(2.1, -1.7)) * 3.2;
-    let sand_ripple = sin(world_xy_m.x * 2.4 + world_xy_m.y * 1.15 + swirl_warp) * 0.5 + 0.5;
-    let damp_streak = smoothstep(0.30, 0.78, vnoise_t(vec2f(world_xy_m.x * 0.35 + swirl_warp * 0.18, world_xy_m.y * 0.90)));
-    let sand_h = mid_n * 0.16 + fine_grain * 0.34 + micro_grit * 0.24 + sand_ripple * 0.22 + pebble_mask * 0.18;
-    // Stage 3H: authentic warm coastal taupe-tan sand with subtle organic damp streaks (matches REF q3/q4).
-    let pebble_col = vec3f(0.23, 0.180, 0.135) * (0.85 + 0.30 * fine_grain);
-    let dry_sand_base = vec3f(0.325, 0.238, 0.172) * (0.86 + 0.16 * macro_n + 0.12 * damp_streak) * grain;
-    let dry_sand_col = mix(dry_sand_base, pebble_col, pebble_mask * 0.38 * near_fade);
-    let dry_sand_rough = mix(0.76, 0.62, pebble_mask * 0.5);
+
+    // Layer R: Dry Beach Sand + Organic Tidal Swirl Ripples & Quartz Grain Micro-Relief
+    var dry_sand_col = vec3f(0.0);
+    var dry_sand_rough = 0.76;
+    var sand_h = 0.0;
+    if (w_dry > 0.005) {
+        var pebble_mask = 0.0;
+        if (near_fade > 0.01) {
+            let pebble_cell = worley_inv(world_xy_m * 12.5 + vec2f(-2.1, 4.3));
+            pebble_mask = smoothstep(0.62, 0.88, pebble_cell) * smoothstep(0.32, 0.76, mid_n);
+        }
+        let swirl_warp = vnoise_t(world_xy_m * 0.55 + vec2f(2.1, -1.7)) * 3.2;
+        let sand_ripple = sin(world_xy_m.x * 2.4 + world_xy_m.y * 1.15 + swirl_warp) * 0.5 + 0.5;
+        let damp_streak = smoothstep(0.30, 0.78, vnoise_t(vec2f(world_xy_m.x * 0.35 + swirl_warp * 0.18, world_xy_m.y * 0.90)));
+        sand_h = mid_n * 0.16 + fine_grain * 0.34 + micro_grit * 0.24 + sand_ripple * 0.22 + pebble_mask * 0.18;
+        let pebble_col = vec3f(0.23, 0.180, 0.135) * (0.85 + 0.30 * fine_grain);
+        let dry_sand_base = vec3f(0.325, 0.238, 0.172) * (0.86 + 0.16 * macro_n + 0.12 * damp_streak) * grain;
+        dry_sand_col = mix(dry_sand_base, pebble_col, pebble_mask * 0.38 * near_fade);
+        dry_sand_rough = mix(0.76, 0.62, pebble_mask * 0.5);
+    }
 
     // Layer G: Wet Shoreline Sand (darker moisture-soaked albedo, glossy damp specular sheen near water_level_z)
-    let above_sea = smoothstep(-55.0, 10.0, h_above_water);
-    let seabed_col = vec3f(0.095, 0.068, 0.044) * grain;
-    let wet_shore_col = vec3f(0.155, 0.112, 0.074) * grain;
-    let wet_sand_col = mix(seabed_col, wet_shore_col, above_sea);
-    let shore_sheen = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(22.0, 75.0, h_above_water));
-    let wet_sand_rough = mix(0.48, 0.14, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
-    let wet_h = mid_n * 0.10 + fine_grain * 0.24 + micro_grit * 0.16;
+    var wet_sand_col = vec3f(0.0);
+    var wet_sand_rough = 0.48;
+    var wet_h = 0.0;
+    if (w_wet > 0.005) {
+        let above_sea = smoothstep(-55.0, 10.0, h_above_water);
+        let seabed_col = vec3f(0.095, 0.068, 0.044) * grain;
+        let wet_shore_col = vec3f(0.155, 0.112, 0.074) * grain;
+        wet_sand_col = mix(seabed_col, wet_shore_col, above_sea);
+        let shore_sheen = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(22.0, 75.0, h_above_water));
+        wet_sand_rough = mix(0.48, 0.14, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
+        wet_h = mid_n * 0.10 + fine_grain * 0.24 + micro_grit * 0.16;
+    }
 
-    // Layer B: Lush Tropical Island Grass & Warm Jungle Loam/Dirt
-    let grass_patch = vnoise_t(world_xy_m * 1.65 + vec2f(7.3, -4.2));
-    let grass_blades = vnoise_t(world_xy_m * 42.0) * 0.55 + vnoise_t(world_xy_m * 115.0) * 0.45;
-    let lush_green = mix(vec3f(0.095, 0.155, 0.036), vec3f(0.175, 0.225, 0.055), clamp(macro_n * 0.6 + grass_patch * 0.4, 0.0, 1.0));
-    let jungle_dirt = vec3f(0.18, 0.125, 0.060) * (0.85 + 0.30 * mid_n);
-    let dirt_mix = smoothstep(0.22, 0.58, (1.0 - macro_n) * 0.65 + (1.0 - geom_n.z) * 0.55);
-    let grass_col = mix(lush_green, jungle_dirt, dirt_mix * 0.36) * (0.86 + 0.28 * grass_blades);
-    let grass_rough = mix(0.86, 0.92, dirt_mix);
-    let grass_h = grass_patch * 0.28 + grass_blades * 0.72;
+    // Layer B: Lush Tropical Island Grass & Warm Jungle Loam/Dirt (skipped on pure beach sand!)
+    var grass_col = vec3f(0.0);
+    var grass_rough = 0.86;
+    var grass_h = 0.0;
+    if (w_grass > 0.005) {
+        let grass_patch = vnoise_t(world_xy_m * 1.65 + vec2f(7.3, -4.2));
+        let grass_blades = select(
+            0.5,
+            vnoise_t(world_xy_m * 42.0) * 0.55 + vnoise_t(world_xy_m * 115.0) * 0.45,
+            far_relief_fade > 0.01,
+        );
+        let lush_green = mix(vec3f(0.095, 0.155, 0.036), vec3f(0.175, 0.225, 0.055), clamp(macro_n * 0.6 + grass_patch * 0.4, 0.0, 1.0));
+        let jungle_dirt = vec3f(0.18, 0.125, 0.060) * (0.85 + 0.30 * mid_n);
+        let dirt_mix = smoothstep(0.22, 0.58, (1.0 - macro_n) * 0.65 + (1.0 - geom_n.z) * 0.55);
+        grass_col = mix(lush_green, jungle_dirt, dirt_mix * 0.36) * (0.86 + 0.28 * grass_blades);
+        grass_rough = mix(0.86, 0.92, dirt_mix);
+        grass_h = grass_patch * 0.28 + grass_blades * 0.72;
+    }
 
-    // Layer A: Triplanar Layered Sandstone / Cliff Rock with Crisp Slope Micro-Normals
-    let rock_tri = triplanar_rock_strata(world_p_m, geom_n);
-    // Stage 3C.2: vibrant warm ochre-amber cliff calibration (R strong, B reduced; was olive-grey).
-    let cliff_ochre = mix(vec3f(0.32, 0.20, 0.068), vec3f(0.66, 0.42, 0.155), rock_tri.x);
-    let cliff_col = cliff_ochre * (0.90 + 0.36 * rock_tri.y);
-    let cliff_rough = clamp(0.76 + 0.16 * (1.0 - rock_tri.y), 0.60, 0.94);
-    let rock_h = rock_tri.x * 0.52 + rock_tri.y * 0.48;
+    // Layer A: Triplanar Layered Sandstone / Cliff Rock (9-tap triplanar noise skipped on flat sand/grass!)
+    var cliff_col = vec3f(0.0);
+    var cliff_rough = 0.82;
+    var rock_h = 0.0;
+    if (w_rock > 0.005) {
+        let rock_tri = triplanar_rock_strata(world_p_m, geom_n);
+        let cliff_ochre = mix(vec3f(0.32, 0.20, 0.068), vec3f(0.66, 0.42, 0.155), rock_tri.x);
+        cliff_col = cliff_ochre * (0.90 + 0.36 * rock_tri.y);
+        cliff_rough = clamp(0.76 + 0.16 * (1.0 - rock_tri.y), 0.60, 0.94);
+        rock_h = rock_tri.x * 0.52 + rock_tri.y * 0.48;
+    }
 
     // Combine all 4 semantic layers smoothly
     var albedo = dry_sand_col * w_dry + wet_sand_col * w_wet + grass_col * w_grass + cliff_col * w_rock;
