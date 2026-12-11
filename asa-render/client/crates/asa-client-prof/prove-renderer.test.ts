@@ -4,8 +4,10 @@ import os from "node:os";
 import path from "node:path";
 import {
   assertCameraPoseDriftPassed,
+  assertPassLadderPassed,
   buildCrashBreadcrumbDiagnosis,
   DEFAULT_MIN_VRAM_MB,
+  DEFAULT_PASS_LADDER_SPEC,
   formatCrashBreadcrumbDiagnosis,
   parseCrashBreadcrumb,
   readCrashBreadcrumb,
@@ -26,6 +28,8 @@ import {
   MAX_CAMERA_TRANSLATION_DRIFT_CM,
   parseCliArgs,
   parseDxilVkBatchSummary,
+  parsePassLadderSpec,
+  runPassLadder,
   parseRealShaderReceiptsFile,
   readCameraPoseFromMemory,
   findShadowPassPairs,
@@ -1137,5 +1141,139 @@ describe("prove-renderer crash breadcrumb, VRAM guard & pass allowlist wiring", 
     expect(summary.crashBreadcrumb?.phase).toBe("submit_pass");
     expect(summary.crashBreadcrumbDiagnosis).toContain("phase=submit_pass");
     expect(summary.fallbackReasons).toEqual({ pass_allowlist_filtered: 1 });
+  });
+});
+
+describe("prove-renderer --pass-ladder progressive ShadowVerify rungs", () => {
+  const ladderBreadcrumb = [
+    "phase=vk_submit",
+    "phase_id=5",
+    "pass_seq=7",
+    "pso_hash_prefix=0xab12cd34ef567890",
+    "binding_count=3",
+    "free_vram_mb=4096",
+    "submits_so_far=8",
+    "exception_code=0xc0000005",
+    "exception_rip=0x00007ff612345678",
+    "",
+  ].join("\n");
+
+  test("parses default and custom ladder specs into seq=0..N rungs ending in all", () => {
+    expect(DEFAULT_PASS_LADDER_SPEC).toBe("1,5,20,all");
+    expect(parsePassLadderSpec()).toEqual([
+      { label: "seq=0..1", maxSeq: 1, allowlist: "seq=0..1", fps: 60 },
+      { label: "seq=0..5", maxSeq: 5, allowlist: "seq=0..5", fps: 60 },
+      { label: "seq=0..20", maxSeq: 20, allowlist: "seq=0..20", fps: 60 },
+      { label: "all", maxSeq: null, allowlist: undefined, fps: 60 },
+    ]);
+    expect(parsePassLadderSpec("2,all").map((r) => r.label)).toEqual(["seq=0..2", "all"]);
+    expect(parsePassLadderSpec("3").map((r) => r.label)).toEqual(["seq=0..3"]);
+    expect(parsePassLadderSpec("all")[0]!.maxSeq).toBeNull();
+
+    // Non-increasing, misplaced `all`, junk, and malformed tokens all fail closed.
+    for (const bad of ["5,1", "1,1", "all,5", "1,all,5", "abc", "1,,5", "-1", "1.5", "seq=0..5"]) {
+      expect(() => parsePassLadderSpec(bad)).toThrow(/--pass-ladder/);
+    }
+  });
+
+  test("CLI parses bare and valued --pass-ladder (space + = forms), implies ShadowVerify, and wires --out", () => {
+    const bare = parseCliArgs(["--pass-ladder"], {});
+    expect(bare.passLadder?.map((r) => r.label)).toEqual(["seq=0..1", "seq=0..5", "seq=0..20", "all"]);
+    expect(bare.shadowVerify).toBe(true);
+    expect(bare.realShaderCutover).toBe(true);
+    expect(bare.passLadderSpec).toBe("");
+
+    const valued = parseCliArgs(["--shadow-verify", "--pass-ladder", "2,all", "--out", "C:/runs/ladder.json"], {});
+    expect(valued.passLadder?.map((r) => r.label)).toEqual(["seq=0..2", "all"]);
+    expect(valued.outPath).toBe("C:/runs/ladder.json");
+
+    const eqForm = parseCliArgs(["--pass-ladder=10,all", "--out=C:/runs/l2.json"], {});
+    expect(eqForm.passLadder?.map((r) => r.label)).toEqual(["seq=0..10", "all"]);
+    expect(eqForm.outPath).toBe("C:/runs/l2.json");
+
+    // Ladder conflicts: capture mode, plan mode, and explicit allowlist override.
+    expect(() => parseCliArgs(["--capture-d3d12", "--pass-ladder"], {})).toThrow(/--pass-ladder/);
+    expect(() => parseCliArgs(["--plan", "--pass-ladder"], {})).toThrow(/--plan/);
+    expect(() => parseCliArgs(["--pass-ladder", "--pass-allowlist", "seq=9"], {})).toThrow(/--pass-allowlist/);
+    expect(() => parseCliArgs(["--pass-ladder=abc"], {})).toThrow(/--pass-ladder/);
+    expect(() => parseCliArgs(["--pass-ladder="], {})).toThrow(/--pass-ladder/);
+  });
+
+  test("runPassLadder runs rungs in order at -FPS=60 and writes the ladder.json receipt", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-ladder-"));
+    try {
+      const outPath = path.join(tmp, "ladder.json");
+      const seen: string[] = [];
+      const receipt = runPassLadder({
+        rungs: parsePassLadderSpec("1,5,all"),
+        outPath,
+        runRung: (rung) => {
+          expect(rung.fps).toBe(60);
+          seen.push(rung.label);
+          return { passed: true, exitCode: 0 };
+        },
+      });
+      expect(seen).toEqual(["seq=0..1", "seq=0..5", "all"]);
+      expect(receipt).toMatchObject({
+        schema_version: 1,
+        mode: "pass-ladder",
+        fps: 60,
+        passed: true,
+        failedRung: null,
+        totalRungs: 3,
+        completedRungs: 3,
+      });
+      expect(receipt.rungs[0]?.allowlist).toBe("seq=0..1");
+      expect(receipt.rungs.at(-1)?.allowlist).toBeUndefined();
+      const onDisk = JSON.parse(require("node:fs").readFileSync(outPath, "utf8"));
+      expect(onDisk.passed).toBe(true);
+      expect(onDisk.rungs).toHaveLength(3);
+      expect(() => assertPassLadderPassed(receipt)).not.toThrow();
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("runPassLadder stops on the first failing rung with the 1-line breadcrumb diagnosis", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-ladder-fail-"));
+    try {
+      const outPath = path.join(tmp, "nested", "ladder.json");
+      const seen: string[] = [];
+      const receipt = runPassLadder({
+        rungs: parsePassLadderSpec("1,5,20,all"),
+        outPath,
+        runRung: (rung) => {
+          seen.push(rung.label);
+          if (rung.label === "seq=0..5") {
+            return { passed: false, exitCode: 3, crashBreadcrumb: ladderBreadcrumb };
+          }
+          return { passed: true, exitCode: 0 };
+        },
+      });
+      expect(seen).toEqual(["seq=0..1", "seq=0..5"]);
+      expect(receipt.passed).toBe(false);
+      expect(receipt.failedRung).toBe("seq=0..5");
+      expect(receipt.completedRungs).toBe(2);
+      const diagnosis = receipt.rungs[1]!.diagnosis;
+      expect(diagnosis.split("\n")).toHaveLength(1);
+      expect(diagnosis).toContain("crash breadcrumb:");
+      expect(diagnosis).toContain("phase=vk_submit");
+      expect(diagnosis).toContain("pass_seq=7");
+      expect(diagnosis).toContain("exit=3");
+      expect(() => assertPassLadderPassed(receipt)).toThrow(/seq=0\.\.5/);
+      expect(() => assertPassLadderPassed(receipt, true)).not.toThrow();
+      const onDisk = JSON.parse(require("node:fs").readFileSync(outPath, "utf8"));
+      expect(onDisk.failedRung).toBe("seq=0..5");
+
+      // A throwing executor fails that rung in place instead of aborting the receipt.
+      const threw = runPassLadder({
+        rungs: parsePassLadderSpec("all"),
+        runRung: () => { throw new Error("spawn failed\nboom"); },
+      });
+      expect(threw.passed).toBe(false);
+      expect(threw.rungs[0]!.diagnosis).toBe("spawn failed boom");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
