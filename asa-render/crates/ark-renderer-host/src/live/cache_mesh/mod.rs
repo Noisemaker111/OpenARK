@@ -4,6 +4,7 @@ mod budget;
 mod decode;
 mod iostore;
 mod lod;
+mod parallel;
 
 #[cfg(test)]
 mod tests_budget;
@@ -52,6 +53,8 @@ pub(super) use decode::*;
 pub(super) use iostore::oodle_iostore;
 #[allow(unused_imports)]
 pub(super) use lod::*;
+#[allow(unused_imports)]
+pub(super) use parallel::{parallel_extract, parallel_extract_threads, PhaseTiming};
 
 pub(super) struct CachedMeshMeta {
     pub(super) center: [f32; 3],
@@ -119,142 +122,30 @@ impl LiveState {
             global_nanite_vram_budget().reset();
             clear_nanite_mesh_audit_meta();
         }
-        let mesh_name = read_object_name(mem, exe_base, mesh_ptr).unwrap_or_default();
-        let Some(resolved) = resolve_static_mesh_lods(
-            mem,
-            exe_base,
-            mesh_ptr,
-            &mesh_name,
-            nanite_decode_mode(),
-            &NANITE_DECODE_COUNTERS,
-        ) else {
-            self.static_meshes.insert(mesh_ptr, None);
-            return;
-        };
-        let used_nanite = resolved.used_nanite;
-        record_nanite_mesh_audit_meta(
-            mesh_ptr,
-            NaniteMeshAuditMeta {
-                used_nanite,
-                root_pages_decoded: resolved.nanite_root_pages_decoded,
-                streamable_pages_decoded: resolved.nanite_streamable_pages_decoded,
-                clusters_decoded: resolved.nanite_clusters_decoded,
-                tris_decoded: resolved.nanite_tris_decoded,
-                fallback_reason: resolved.nanite_fallback_reason.clone(),
-            },
-        );
-        let near_mesh = resolved.near_mesh;
-        let mid_mesh = resolved.mid_mesh;
-        let far_mesh = resolved.far_mesh;
-        let material_ptrs = read_static_mesh_materials(mem, mesh_ptr);
-        for &mat_ptr in &material_ptrs {
-            if mat_ptr != 0 {
-                self.ensure_material(mem, exe_base, mat_ptr);
+        match parallel::extract_static_mesh(mem, exe_base, mesh_ptr) {
+            Some(ex) => self.commit_static_mesh(mem, exe_base, ex),
+            None => {
+                self.static_meshes.insert(mesh_ptr, None);
             }
         }
-        self.inherit_sibling_wood_pbr_channels(mem, exe_base, &material_ptrs);
-        let mut uploaded_far = false;
-        let mut uploaded_mid = false;
-        let mut meta = build_mesh_meta(&near_mesh, None, mesh_name, material_ptrs);
-        if !meta.skip_as_volume && !meta.is_water_plane {
-            let near_verts = pack_vertices(&near_mesh);
-            let near_bytes = mesh_gpu_vram_bytes(near_verts.len(), near_mesh.indices.len());
-            if let Some(backend) = self.backend.as_mut() {
-                let budget = global_nanite_vram_budget();
-                let near_allowed = !used_nanite || budget.try_reserve(near_bytes);
-                if near_allowed {
-                    if backend.upload_mesh(mesh_ptr, &near_verts, &near_mesh.indices) {
-                        if let Some(mid) = &mid_mesh {
-                            let mid_verts = pack_vertices(mid);
-                            let mid_bytes = mesh_gpu_vram_bytes(mid_verts.len(), mid.indices.len());
-                            let mid_allowed = !used_nanite || budget.try_reserve(mid_bytes);
-                            if mid_allowed {
-                                if backend.upload_mesh(mesh_ptr | MID_LOD_KEY_BIT, &mid_verts, &mid.indices) {
-                                    uploaded_mid = true;
-                                } else if used_nanite {
-                                    budget.release(mid_bytes);
-                                }
-                            }
-                        }
-                        if let Some(far) = &far_mesh {
-                            let far_verts = pack_vertices(far);
-                            let far_bytes = mesh_gpu_vram_bytes(far_verts.len(), far.indices.len());
-                            let far_allowed = !used_nanite || (budget.allow_far_lod() && budget.try_reserve(far_bytes));
-                            if far_allowed {
-                                if backend.upload_mesh(mesh_ptr | FAR_LOD_KEY_BIT, &far_verts, &far.indices) {
-                                    uploaded_far = true;
-                                } else if used_nanite {
-                                    budget.release(far_bytes);
-                                }
-                            }
-                        }
-                    } else if used_nanite {
-                        budget.release(near_bytes);
-                    }
-                }
-            }
-        }
-        if uploaded_mid {
-            meta.mid_sections = mid_mesh.map(|m| m.sections);
-        }
-        if uploaded_far {
-            meta.far_sections = far_mesh.map(|m| m.sections);
-        }
-        self.static_meshes.insert(mesh_ptr, Some(meta));
     }
 
+    // Retained as the single-mesh sequential entry (tests/diagnostics); the hot
+    // first-sync path uses nsure_skeletal_meshes.
+    #[allow(dead_code)]
     pub(super) fn ensure_skeletal_mesh(&mut self, mem: &RawProcessMemory, exe_base: u64, mesh_ptr: u64) {
         if self.skeletal_meshes.contains_key(&mesh_ptr) {
             return;
         }
-        let Some(skel) = skeletal_mesh_skinned_data(mem, mesh_ptr) else {
-            self.skeletal_meshes.insert(mesh_ptr, None);
-            return;
-        };
-        let mesh_name = read_object_name(mem, exe_base, mesh_ptr).unwrap_or_default();
-        for &mat_ptr in &skel.material_ptrs {
-            if mat_ptr != 0 {
-                self.ensure_material(mem, exe_base, mat_ptr);
+        match parallel::extract_skeletal_mesh(mem, exe_base, mesh_ptr) {
+            Some(ex) => self.commit_skeletal_mesh(mem, exe_base, ex),
+            None => {
+                self.skeletal_meshes.insert(mesh_ptr, None);
             }
         }
-        let meta = build_mesh_meta(&skel.triangles, None, mesh_name, skel.material_ptrs);
-        let skel_tangents = resolve_mesh_tangents(&skel.triangles);
-        let skinned_verts: Vec<LiveSkinnedVertex> = skel
-            .triangles
-            .positions
-            .iter()
-            .zip(&skel.triangles.normals)
-            .zip(&skel.triangles.uvs)
-            .zip(skel_tangents.iter())
-            .zip(&skel.joints)
-            .zip(&skel.weights)
-            .map(
-                |(((((&pos, &normal), &uv), &tangent), &j), &weights)| LiveSkinnedVertex {
-                    pos,
-                    normal,
-                    uv,
-                    tangent,
-                    joints: [u32::from(j[0]), u32::from(j[1]), u32::from(j[2]), u32::from(j[3])],
-                    weights,
-                },
-            )
-            .collect();
-        if let Some(backend) = self.backend.as_mut() {
-            backend.upload_skinned_mesh(mesh_ptr | SKELETAL_KEY_BIT, &skinned_verts, &skel.triangles.indices);
-        }
-        let ln = meta.mesh_name.to_ascii_lowercase();
-        let is_fpv_arms = ln.contains("fpv") || ln.contains("arms") || ln.contains("1p") || ln.contains("hands");
-        self.skeletal_meshes.insert(
-            mesh_ptr,
-            Some(CachedSkeletalMeta {
-                meta,
-                inv_bind_matrices: skel.inv_bind_matrices,
-                has_skin_weights: skel.has_skin_weights,
-                is_fpv_arms,
-            }),
-        );
     }
 
+    #[allow(dead_code)]
     pub(super) fn ensure_landscape_tile(&mut self, mem: &RawProcessMemory, exe_base: u64, tile: &LandscapeTilePod) {
         if let Some(existing) = self.landscape_tiles.get(&tile.component_ptr) {
             if existing
@@ -264,87 +155,8 @@ impl LiveState {
                 return;
             }
         }
-        let Some(lmesh) = read_landscape_tile_mesh(mem, exe_base, tile) else {
-            if self.land_diag_count < 4 {
-                self.land_diag_count += 1;
-                if tile._pad0 == 1 {
-                    eprintln!(
-                        "  landscape-diag[chaos]: comp={:#x} pos={:?} {}",
-                        tile.component_ptr,
-                        tile.transform.translation_xyz,
-                        diagnose_chaos_heightfield(mem, tile.heightmap_texture_ptr)
-                    );
-                } else {
-                    eprintln!(
-                        "  landscape-diag[tex]: comp={:#x} quads={} tex={}",
-                        tile.component_ptr,
-                        tile.component_size_quads,
-                        diagnose_texture2d(mem, exe_base, tile.heightmap_texture_ptr)
-                    );
-                }
-            }
-            self.landscape_tiles.insert(tile.component_ptr, None);
-            return;
-        };
-        let near_tangents = compute_mikkt_tangents(&lmesh.positions, &lmesh.normals, &lmesh.uvs, &lmesh.indices);
-        let verts: Vec<LiveVertex> = lmesh
-            .positions
-            .iter()
-            .zip(&lmesh.normals)
-            .zip(&lmesh.uvs)
-            .zip(&near_tangents)
-            .map(|(((&pos, &normal), &uv), &tangent)| LiveVertex {
-                pos,
-                normal,
-                uv,
-                tangent,
-            })
-            .collect();
-        let mut has_far_mesh = false;
-        if let Some(backend) = self.backend.as_mut() {
-            backend.upload_mesh(tile.component_ptr | LANDSCAPE_KEY_BIT, &verts, &lmesh.indices);
-            if tile._pad0 == 1 {
-                if let Some(far_lmesh) = read_chaos_heightfield_mesh_step(mem, tile, 8) {
-                    let far_tangents = compute_mikkt_tangents(
-                        &far_lmesh.positions,
-                        &far_lmesh.normals,
-                        &far_lmesh.uvs,
-                        &far_lmesh.indices,
-                    );
-                    let far_verts: Vec<LiveVertex> = far_lmesh
-                        .positions
-                        .iter()
-                        .zip(&far_lmesh.normals)
-                        .zip(&far_lmesh.uvs)
-                        .zip(&far_tangents)
-                        .map(|(((&pos, &normal), &uv), &tangent)| LiveVertex {
-                            pos,
-                            normal,
-                            uv,
-                            tangent,
-                        })
-                        .collect();
-                    backend.upload_mesh(
-                        tile.component_ptr | LANDSCAPE_KEY_BIT | FAR_LOD_KEY_BIT,
-                        &far_verts,
-                        &far_lmesh.indices,
-                    );
-                    has_far_mesh = true;
-                }
-            }
-        }
-        let center = std::array::from_fn(|k| 0.5 * (lmesh.min_local[k] + lmesh.max_local[k]));
-        let extent = std::array::from_fn(|k| 0.5 * (lmesh.max_local[k] - lmesh.min_local[k]));
-        self.landscape_tiles.insert(
-            tile.component_ptr,
-            Some(CachedLandscapeTile {
-                heightmap_texture_ptr: tile.heightmap_texture_ptr,
-                is_chaos_heightfield: tile._pad0 == 1,
-                has_far_mesh,
-                local_center: center,
-                local_extent: extent,
-            }),
-        );
+        let ex = parallel::extract_landscape_tile(mem, exe_base, tile);
+        self.commit_landscape_tile(mem, exe_base, ex);
     }
 }
 
