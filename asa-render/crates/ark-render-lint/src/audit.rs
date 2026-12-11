@@ -1,6 +1,6 @@
 //! Structured per-capture telemetry contract (`RenderParityAudit` v1 + `StrictParityAudit` v2).
 //!
-//! Emitted by `ark-renderer-host` / `prove-renderer.ts` on every capture so `ark-render-lint`
+//! Emitted by `prove-renderer.ts` on every capture so `ark-render-lint`
 //! can catch every silent fallback, degraded Nanite cluster, low-res VT mip, unmapped material
 //! channel, synthetic weightmap, dropped clutter batch, hardcoded lighting parameter, post-shader
 //! lighting clamp, Slate RT alpha fallback, missing evidence (`E009`), and shader/geometry

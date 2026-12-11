@@ -14,7 +14,7 @@ Local references: [products map](docs/PRODUCTS.md), [exact-parity architecture](
   - `crates/ark-swapchain-interop` + `DirectBackbufferBeforeSlate` — zero-copy GPU resource import with unmodified native Slate drawn on top.
   - `client/crates/asa-client-prof` — live client hooks (`d3d12_capture` + `real_shader_cutover`).
   - `crates/ark-render-lint` — strict pixel / 8×8 worst-tile differential gate (`E001`–`E010`).
-- **Frozen legacy crates (do not invest):** `crates/ark-renderer-host/`, `crates/ark-vk-renderer/`, and `crates/ark-ue-bridge/`'s game-thread `live.wgsl` path are frozen for deletion in `Phase 2 · Track 5`. Do not add features, shader hacks, or audit plumbing to them.
+- **Deleted legacy renderer:** The former `live.wgsl` / `wgpu` simulator crates were removed in `Phase 2 · Track 5`; the real-shader Vulkan path above is the only renderer. Do not reintroduce hand-written scene simulators.
 - **Shared core & contracts:** Keep shared renderer, streaming, companion-app (`crates/ark-patcher`), and C-ABI/contract definitions in one place here — never copy-paste structs or hook tables. Colocate cohesive domain code cleanly and never enforce arbitrary line-count caps or churn files to satisfy a line limit.
 
 ## Binary, SDK & Engine Truth
