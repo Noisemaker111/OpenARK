@@ -1,0 +1,344 @@
+// Staging gate, HEAD-only deploy, off-PC Wine client runs, and client-sync orchestration.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
+import { DETERMINISTIC_FAILURE_RE } from "../bench/winclient.ts";
+import { queryVpsWarmStatus } from "../lib/bench-ipc.ts";
+import { resolveArkDir, resolveVpsIp, stageTestmapName, WINCLIENT, WINCLIENT_TS } from "../lib/env.ts";
+import { ARK_BIN, holdTestmap, REPO, shQuote, SSH_HOST, sshRun } from "../lib/ssh.ts";
+import { runUsersSeeCheck } from "../check-users-see.ts";
+import { runBuild } from "./build.ts";
+
+export { DETERMINISTIC_FAILURE_RE };
+
+/** True when a client exit code or output indicates a preflight or deterministic failure that must never be retried. */
+export function isNonRetryableClientFailure(exitCode: number | null, output = ""): boolean {
+  if (exitCode === 2) return true;
+  return (
+    /PREFLIGHT_FAIL:|DETERMINISTIC_FAIL:|bounced back to MainMenu/i.test(output) ||
+    DETERMINISTIC_FAILURE_RE.test(output)
+  );
+}
+
+/** Whether a dropped client in a staging loop should be relaunched (never on preflight/deterministic failure or fast crash). */
+export function shouldRetryClientLaunch(params: { exitCode: number | null; elapsedMs: number; output?: string }): boolean {
+  if (isNonRetryableClientFailure(params.exitCode, params.output ?? "")) return false;
+  if (params.elapsedMs < 30_000) return false;
+  return true;
+}
+
+/** Syncs `tools/bench/winclient.ts` (and the 2-line `winclient.sh` shim) onto the VPS. */
+export async function syncWinclient(): Promise<number> {
+  const clean = readFileSync(join(REPO, "tools", "bench", "winclient.ts"), "utf8").replace(/\r\n/g, "\n");
+  const shim = '#!/usr/bin/env bash\n# Compatibility shim forwarding to the typed Bun runtime (tools/bench/winclient.ts).\nexec bun "$(dirname "$0")/winclient.ts" "$@"\n';
+  const r = await sshRun(
+    [
+      `cat > ${WINCLIENT}/winclient.ts.new`,
+      `chmod +x ${WINCLIENT}/winclient.ts.new`,
+      `mv ${WINCLIENT}/winclient.ts.new ${WINCLIENT_TS}`,
+      `printf '%s' ${shQuote(shim)} > ${WINCLIENT}/winclient.sh.new`,
+      `chmod +x ${WINCLIENT}/winclient.sh.new`,
+      `mv ${WINCLIENT}/winclient.sh.new ${WINCLIENT}/winclient.sh`,
+    ].join(" && "),
+    { input: clean },
+  );
+  return r.status ?? 1;
+}
+
+/** Runs the "Users see:" check over what a deploy would push; true when it passes. */
+export function usersSeeCheck(): boolean {
+  const arkTip = spawnSync("git", ["rev-parse", "--verify", "refs/remotes/ark/rust-renderer"], { cwd: REPO, encoding: "utf8" });
+  const tip = arkTip.status === 0 ? arkTip.stdout.trim() : "";
+  // In-process, one `git log` for the whole range (no cold `bun` subprocess).
+  return runUsersSeeCheck(tip ? { range: `${tip}..HEAD` } : { commit: "HEAD" }, REPO);
+}
+
+export function cmdDeploy(args: string[]) {
+  const dryRun = args.includes("--dry-run");
+  const t0 = performance.now();
+
+  const git = (gargs: string[]) => spawnSync("git", gargs, { cwd: REPO, encoding: "utf8" });
+  const branch = git(["rev-parse", "--abbrev-ref", "HEAD"]).stdout.trim();
+  const sha = git(["rev-parse", "--short", "HEAD"]).stdout.trim();
+  const subject = git(["log", "-1", "--pretty=%s", "HEAD"]).stdout.trim();
+  const status = git(["status", "--porcelain"]).stdout.trim();
+
+  console.log(`[deploy] branch=${branch} committed HEAD=${sha} ("${subject}")`);
+  if (status) {
+    const dirtyLines = status.split("\n").filter(Boolean);
+    console.error(`[deploy] REFUSED: working tree has ${dirtyLines.length} uncommitted/untracked file(s):`);
+    for (const l of dirtyLines.slice(0, 12)) console.error(`  ${l}`);
+    if (dirtyLines.length > 12) console.error(`  ... and ${dirtyLines.length - 12} more`);
+    console.error(
+      "[deploy] Deploys must run from a clean committed checkout, never a dirty shared working tree.\n" +
+        "         Commit/clean your tree or deploy from a clean worktree: git worktree add --detach ../ark-deploy HEAD",
+    );
+    process.exit(1);
+  }
+
+  if (!usersSeeCheck()) {
+    console.error("[deploy] REFUSED: user-visible change check failed.");
+    process.exit(1);
+  }
+
+  console.log("[deploy] deploying committed HEAD only (git push ark HEAD:rust-renderer)");
+  if (dryRun) {
+    console.log("[deploy] --dry-run: clean tree + Users-see check passed; skipped push");
+    return;
+  }
+
+  const push = spawnSync("git", ["push", "ark", "HEAD:rust-renderer"], { cwd: REPO, stdio: "inherit" });
+  const ms = Math.round(performance.now() - t0);
+  console.log(`[deploy] finished in ${(ms / 1000).toFixed(2)}s (exit ${push.status})`);
+  process.exit(push.status ?? 1);
+}
+
+/**
+ * Full staging gate from the PC: ensures a staging testmap cloned from `--map <Map>`'s save
+ * is up, connects a real GPU-free headless client to it (unless `--no-client`), runs
+ * `ark stage ... --wait-client` on the VPS, and tears down the headless client cleanly.
+ */
+export async function runStage(args: string[]): Promise<number> {
+  const noClient = args.includes("--no-client");
+  const pcClient = args.includes("--pc-client");
+  const ceIdx = args.indexOf("--client-extra");
+  const clientExtra = ceIdx >= 0 ? (args[ceIdx + 1] || "").split(/\s+/).filter(Boolean) : [];
+  const rest = args.filter((a, i) => a !== "--no-client" && a !== "--pc-client" && (ceIdx < 0 || (i !== ceIdx && i !== ceIdx + 1)));
+
+  const firstOpt = rest.findIndex((a) => a.startsWith("--"));
+  const positional = firstOpt < 0 ? rest : rest.slice(0, firstOpt);
+  const forwardArgs = firstOpt < 0 ? [] : rest.slice(firstOpt);
+
+  const changes: [string, string | null][] = [];
+  if (positional.length === 1 && positional[0] === "all") changes.push(["all", null]);
+  else {
+    if (positional.length < 2 || positional.length % 2) {
+      console.error("Usage: bun tools/vps.ts stage <kind> <artifact> [<kind> <artifact>...] | all --map <Map>");
+      return 1;
+    }
+    for (let i = 0; i < positional.length; i += 2) changes.push([positional[i], positional[i + 1]]);
+    // arkfix last because it may restart the server.
+    changes.sort((a, b) => Number(a[0] === "arkfix") - Number(b[0] === "arkfix"));
+  }
+
+  const mapIdx = forwardArgs.indexOf("--map");
+  if (mapIdx < 0 || !forwardArgs[mapIdx + 1]) {
+    console.error("missing --map <Map> for 'bun tools/vps.ts stage'");
+    return 1;
+  }
+  const mapArg = forwardArgs[mapIdx + 1];
+  const tmIdx = forwardArgs.indexOf("--testmap");
+  const tmName = tmIdx >= 0 && forwardArgs[tmIdx + 1] ? forwardArgs[tmIdx + 1] : stageTestmapName(mapArg);
+
+  let warmReused = false;
+  if (!noClient && !pcClient) {
+    const w = await queryVpsWarmStatus(tmName);
+    if (w.active && w.status?.serving && w.status?.in_body) {
+      warmReused = true;
+      console.log(`[stage] reusing warm client on '${tmName}' (in_body=true on ${w.status.map}, tick ${w.status.ticks})`);
+    }
+  }
+
+  let held: { release: () => Promise<void> } | null = null;
+  let winclientSynced = false;
+  if (!noClient && !pcClient && !warmReused) {
+    const sc = await syncWinclient();
+    if (sc !== 0) return sc;
+    winclientSynced = true;
+    const pf = await sshRun(`bun ${shQuote(WINCLIENT_TS)} preflight ${shQuote(mapArg)} ${shQuote(tmName)}`);
+    if (pf.status !== 0) return pf.status ?? 2;
+  }
+  if (!warmReused) {
+    console.log(`[stage] holding staging copy '${tmName}' of ${mapArg}'s save...`);
+    try {
+      held = await holdTestmap(tmName, ["--from-save", mapArg, "--offpc-client"]);
+    } catch (e) {
+      console.error(String(e));
+      return 1;
+    }
+  }
+  const st = await sshRun([ARK_BIN, "testmap", "status", tmName, "--json"].map(shQuote).join(" "), { capture: true });
+  const info = JSON.parse(String(st.stdout || "{}").trim());
+
+  const clientScript = ["spawn", "wait 1800", "quit", ""].join("\n");
+  let launch: () => ReturnType<typeof spawn> = () => spawn("true");
+  let cleanup: () => void = () => {};
+  const needClient = !noClient && !warmReused;
+  if (needClient && pcClient) {
+    const script = join(REPO, "target", `stage-client-${tmName}.txt`);
+    mkdirSync(join(REPO, "target"), { recursive: true });
+    writeFileSync(script, clientScript);
+    const host = resolveVpsIp();
+    const connect = `${host}:${info.game_port}?Password=${info.server_password}`;
+    console.log(`[stage] connecting the PC's headless client to testmap:${tmName} (${host}:${info.game_port})...`);
+    launch = () =>
+      spawn(
+        "bun",
+        [join(REPO, "tools", "bench", "run.ts"), script, "--renderer", "headless", "--no-build", "--connect", connect, "--query-port", String(info.query_port), "--wait"],
+        { cwd: REPO, stdio: "inherit" },
+      );
+    cleanup = () => spawnSync("bun", [join(REPO, "tools", "bench", "run.ts"), "--cleanup"], { cwd: REPO, stdio: "ignore" });
+  } else if (needClient) {
+    if (!winclientSynced) {
+      const sc = await syncWinclient();
+      if (sc !== 0) return sc;
+    }
+    const script = `${WINCLIENT}/scripts/stage-client.txt`;
+    await sshRun(`mkdir -p ${WINCLIENT}/scripts && cat > ${script}`, { input: clientScript });
+    console.log(`[stage] connecting the VPS's headless client to testmap:${tmName}...`);
+    // -tt: when this side goes, the remote run() is hung up and stops its own client.
+    launch = () =>
+      spawn("ssh", ["-tt", "-o", "BatchMode=yes", SSH_HOST, ["bun", WINCLIENT_TS, "run", script, tmName, ...clientExtra].map(shQuote).join(" ")], {
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+  }
+
+  let staging = true;
+  let clientProc: ReturnType<typeof spawn> | null = null;
+  const stopClient = () => {
+    staging = false;
+    if (clientProc && clientProc.exitCode === null) clientProc.kill();
+    cleanup();
+  };
+  const onSigInt = () => {
+    stopClient();
+    process.exit(130);
+  };
+  process.on("SIGINT", onSigInt);
+
+  if (needClient) {
+    (async () => {
+      while (staging) {
+        const started = Date.now();
+        let tailOutput = "";
+        clientProc = launch();
+        const proc = clientProc;
+        const tee = (src: NodeJS.ReadableStream | null, dst: NodeJS.WriteStream) => {
+          src?.on("data", (d: Buffer) => {
+            dst.write(d);
+            tailOutput = (tailOutput + d.toString("utf8")).slice(-8192);
+          });
+        };
+        tee(proc.stdout, process.stdout);
+        tee(proc.stderr, process.stderr);
+        const exitCode = await new Promise<number | null>((res) => proc.on("exit", (c) => res(c)));
+        if (!staging) break;
+        if (!shouldRetryClientLaunch({ exitCode, elapsedMs: Date.now() - started, output: tailOutput })) {
+          const why = isNonRetryableClientFailure(exitCode, tailOutput)
+            ? "non-retryable/deterministic failure"
+            : "stopped within 30 s of starting";
+          console.error(`[stage] client exited (${exitCode}, ${why}); not starting it again`);
+          break;
+        }
+        console.log("[stage] the client was dropped (server restart or lost connection); joining again...");
+      }
+    })();
+  }
+
+  let code: number | null = 0;
+  try {
+    for (const [kind, artifact] of changes) {
+      const stageCmd = [ARK_BIN, "stage", kind, ...(artifact === null ? [] : [artifact]), ...forwardArgs, "--testmap", tmName];
+      if (needClient && !forwardArgs.includes("--wait-client")) stageCmd.push("--wait-client");
+      console.log(`[stage] ${kind} ${artifact ?? "(staged libraries)"} on ${tmName}`);
+      const stage = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, stageCmd.map(shQuote).join(" ")], { stdio: "inherit" });
+      code = await new Promise<number | null>((res) => stage.on("exit", res));
+      if (code !== 0) break;
+    }
+  } finally {
+    process.off("SIGINT", onSigInt);
+    if (needClient) stopClient();
+    if (held) await held.release();
+  }
+  return code ?? 1;
+}
+
+export async function cmdStage(args: string[]) {
+  process.exit(await runStage(args));
+}
+
+export async function cmdClient(args: string[]) {
+  const valued = ["--testmap", "--map", "--extra"];
+  const opt = (n: string) => (args.indexOf(n) >= 0 ? args[args.indexOf(n) + 1] : undefined);
+  const scriptArg = args.find((a, i) => !a.startsWith("--") && !valued.includes(args[i - 1]));
+  if (!scriptArg) {
+    console.error("Usage: bun tools/vps.ts client <script> [--map <Map>] [--testmap <name>] [--keep] [--no-build] [--extra \"<switches>\"]");
+    process.exit(1);
+  }
+  const scriptPath = existsSync(scriptArg) ? resolve(scriptArg) : join(REPO, "tools", "bench", `${scriptArg}.txt`);
+  if (!existsSync(scriptPath)) {
+    console.error(`no script ${scriptArg} (looked for ${scriptPath})`);
+    process.exit(1);
+  }
+  const name = scriptPath.replace(/\\/g, "/").split("/").pop()!.replace(/\.txt$/, "");
+  const mapArg = opt("--map") ?? "TheIsland";
+  const tm = opt("--testmap") ?? "offpc";
+
+  if (!args.includes("--no-build")) {
+    const b = await runBuild(["dll"]);
+    if (b) process.exit(b);
+  }
+  const sc = await syncWinclient();
+  if (sc) process.exit(sc);
+  const up = await sshRun(`mkdir -p ${WINCLIENT}/scripts && cat > ${WINCLIENT}/scripts/${shQuote(`${name}.txt`)}`, { input: readFileSync(scriptPath) });
+  if (up.status) process.exit(up.status ?? 1);
+
+  const ark = (...a: string[]) => [ARK_BIN, ...a].map(shQuote).join(" ");
+  let held: { release: () => Promise<void> } | null = null;
+  if (!opt("--testmap")) {
+    const pf = await sshRun(`bun ${shQuote(WINCLIENT_TS)} preflight ${shQuote(mapArg)} ${shQuote(tm)}`);
+    if (pf.status !== 0) process.exit(pf.status ?? 2);
+    const upArgs = ["--owner", "offpc-client", "--map", mapArg, "--mods", "", "--offpc-client"];
+    if (args.includes("--keep")) {
+      const r = await sshRun(ark("testmap", "status", tm, "--json"), { capture: true });
+      const online = r.status === 0 && String(r.stdout).includes('"online"');
+      if (!online && (await sshRun(ark("testmap", "up", tm, ...upArgs, "--wait"))).status) process.exit(1);
+    } else {
+      console.log(`[client] holding testmap ${tm} (${mapArg}, no mods, lets the off-PC client in)`);
+      held = await holdTestmap(tm, upArgs).catch((e) => {
+        console.error(String(e));
+        process.exit(1);
+      });
+    }
+  }
+  const extra = (opt("--extra") ?? "").split(/\s+/).filter(Boolean);
+  const run = await sshRun(["bun", WINCLIENT_TS, "run", `${WINCLIENT}/scripts/${name}.txt`, tm, ...extra].map(shQuote).join(" "));
+  await held?.release();
+
+  const stamp = new Date().toISOString().replace(/[:T]/g, "-").slice(0, 17).replace(/-(\d\d)-(\d\d)$/, "-$1$2");
+  const local = join(REPO, "target", "bench", `${stamp}-${name}`, "offpc");
+  mkdirSync(local, { recursive: true });
+  const tar = await sshRun(`cd "$(ls -d ${WINCLIENT}/runs/*/ | tail -1)" && tar -c .`, { capture: true, binary: true });
+  if (tar.status === 0) {
+    spawnSync("tar", ["-x", "-C", local], { input: tar.stdout as Buffer });
+    console.log(`[client] results copied to ${relative(REPO, local)}`);
+  }
+  process.exit(run.status ?? 1);
+}
+
+export async function cmdClientSync() {
+  const game = resolveArkDir();
+  const bin = join("ShooterGame", "Binaries", "Win64");
+  const tree = [
+    "Engine/Content",
+    "Engine/Config",
+    "Engine/Plugins",
+    "Engine/GlobalShaderCache-PCD3D_SM4.bin",
+    "Engine/GlobalShaderCache-PCD3D_SM5.bin",
+    "ShooterGame/Config",
+    "ShooterGame/AssetRegistry.bin",
+    "ShooterGame/ShooterGame.uproject",
+  ];
+  const send = (dir: string, paths: string[], dest: string) => {
+    const t = spawn("tar", ["-c", "-C", dir, ...paths], { stdio: ["ignore", "pipe", "inherit"] });
+    const s = spawn("ssh", ["-o", "BatchMode=yes", SSH_HOST, `mkdir -p ${shQuote(dest)} && tar -x -C ${shQuote(dest)}`], { stdio: ["pipe", "inherit", "inherit"] });
+    t.stdout.pipe(s.stdin);
+    return new Promise<number>((done) => s.on("exit", (c) => done(c ?? 1)));
+  };
+  if (await send(join(game, bin), ["ShooterGame.exe", "ShooterGame.pdb"], `${WINCLIENT}/upload`)) process.exit(1);
+  if (await send(game, tree, `${WINCLIENT}/upload/tree`)) process.exit(1);
+  const sc = await syncWinclient();
+  if (sc) process.exit(sc);
+  const r = await sshRun(`bun ${shQuote(WINCLIENT_TS)} setup`);
+  process.exit(r.status ?? 1);
+}

@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Compresses cold load-time-only pages of idle ARK maps into in-RAM zswap (zstd, ~3.1x)
+# once per map boot after startup settles, skipping any map with players online so active
+# gameplay never suffers major page-fault stalls.
+set -uo pipefail
+
+ARK_MAPS_DIR="${ARK_MAPS_DIR:-/srv/ark/maps}"
+
+has_online_players() {
+  local map_dir="$1"
+  local tel="$map_dir/telemetry-latest.json"
+  local lm="$map_dir/live-mods.json"
+  if [ -r "$tel" ] && grep -Eq '"online_players"[[:space:]]*:[[:space:]]*[1-9][0-9]*' "$tel" 2>/dev/null; then
+    return 0
+  fi
+  if [ -r "$lm" ] && grep -Eq '"players"[[:space:]]*:[[:space:]]*\[[[:space:]]*\{' "$lm" 2>/dev/null; then
+    return 0
+  fi
+  return 1
+}
+
+if [ "${1:-}" = "--has-players" ]; then
+  has_online_players "${2:?map_dir}"
+  exit $?
+fi
+
+now=$(awk '{print int($1)}' /proc/uptime)
+for unit in $(systemctl list-units 'ark-map@*' --state=active --plain --no-legend | awk '{print $1}'); do
+  started_us=$(systemctl show -p ActiveEnterTimestampMonotonic --value "$unit")
+  age=$(( now - started_us / 1000000 ))
+  [ "$age" -ge 240 ] || continue
+
+  map="${unit#ark-map@}"
+  map="${map%.service}"
+  map_dir="$ARK_MAPS_DIR/$map"
+  # Never reclaim memory on a map while players are actively online.
+  if has_online_players "$map_dir"; then
+    continue
+  fi
+
+  cg="/sys/fs/cgroup$(systemctl show -p ControlGroup --value "$unit")"
+  [ -w "$cg/memory.reclaim" ] || continue
+  swap=$(cat "$cg/memory.swap.current" 2>/dev/null || echo 0)
+  anon=$(awk '$1 == "anon" { print $2 }' "$cg/memory.stat" 2>/dev/null || echo 0)
+  # Only reclaim once per boot when a map has >2 GiB anon and <512 MiB already compressed.
+  # Two gentle passes clear file page cache first and then compress cold load-time anon pages.
+  if [ "$anon" -gt 2147483648 ] && [ "$swap" -lt 536870912 ]; then
+    target=$(( anon * 60 / 100 ))
+    timeout 45 sh -c "echo $target > '$cg/memory.reclaim'" 2>/dev/null || true
+    # Re-check before pass 2 in case a player joined during pass 1.
+    if has_online_players "$map_dir"; then
+      continue
+    fi
+    anon2=$(awk '$1 == "anon" { print $2 }' "$cg/memory.stat" 2>/dev/null || echo 0)
+    if [ "$anon2" -gt 2147483648 ]; then
+      timeout 45 sh -c "echo $(( anon2 * 50 / 100 )) > '$cg/memory.reclaim'" 2>/dev/null || true
+    fi
+  fi
+done

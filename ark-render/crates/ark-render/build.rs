@@ -1,0 +1,25 @@
+//! Generates the renderer interface (both GDynamicRHI tables) from the installed game's
+//! ShooterGame.pdb, so the Rust side always matches the exe it loads into.
+use std::path::PathBuf;
+
+const DEFAULT_GAME: &str = r"C:\Program Files (x86)\Steam\steamapps\common\ARK";
+
+fn main() {
+    println!("cargo:rerun-if-env-changed=ARK_DIR");
+    let game = std::env::var("ARK_DIR").unwrap_or_else(|_| DEFAULT_GAME.into());
+    let pdb_path = PathBuf::from(&game).join("ShooterGame").join("Binaries").join("Win64").join("ShooterGame.pdb");
+    println!("cargo:rerun-if-changed={}", pdb_path.display());
+    let file = std::fs::File::open(&pdb_path)
+        .unwrap_or_else(|e| panic!("{}: {e}. Set ARK_DIR to the game folder.", pdb_path.display()));
+    let mut pdb = pdb::PDB::open(file).expect("read pdb");
+    let info = pdb.type_information().expect("type stream");
+    let types = arkpdb::types::Types::new(&info).expect("types");
+    let src = arkpdb::bindings::generate(&types).expect("generate bindings");
+    let out = PathBuf::from(std::env::var("OUT_DIR").unwrap());
+    std::fs::write(out.join("rhi.rs"), src).unwrap();
+    let game = arkpdb::bindings::generate_game(&types).expect("generate game bindings");
+    std::fs::write(out.join("game.rs"), game).unwrap();
+    let bridge = arkpdb::bindings::generate_renderer_bridge(&types, &mut pdb)
+        .expect("generate ASE renderer bridge bindings");
+    std::fs::write(out.join("renderer_bridge.rs"), bridge).unwrap();
+}

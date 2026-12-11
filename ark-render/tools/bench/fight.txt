@@ -1,0 +1,31 @@
+# Hit registration in a real fight, as players hunt, in under 60 s: three wild Raptors that
+# run at the player and bite, shot at their heads up close (20 s); three wild Parasaurs that
+# graze, then flee once hit, shot from 15-40 m (25 s). Every arrow the client saw strike its
+# target is logged with the body part and distance and whether the server applied it
+# (`result name=fight ... struck_applied=`). Runs on the warm client (tools/bench/warm-exec.ts)
+# or with the runner line of attack-melee.txt, on a testmap.
+spawn
+cmd EnableCheats {admin-password}
+cmd cheat SetGodMode true
+cmd cheat SetTimeOfDay 12:00
+# Quality 100: a plain bow wears out in about 45 shots and the fight goes on with fists.
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponBow.PrimalItem_WeaponBow'" 1 100 0
+cmd cheat GiveItem "Blueprint'/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemAmmo_ArrowStone.PrimalItemAmmo_ArrowStone'" 100 0 0
+equip Bow
+# Inland ground (its `where`): from the beach of spawn-point.txt the chase ran into the sea,
+# where the player swims and arrows fall short.
+cmd cheat SetPlayerPos -40000 160000 -14300
+wait 1
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP.Raptor_Character_BP'" 1200 0 0 30
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP.Raptor_Character_BP'" 1200 600 0 30
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Raptor/Raptor_Character_BP.Raptor_Character_BP'" 1200 -600 0 30
+wait 1
+# Fire held 0.6 s: a bow shoots on release, after drawing.
+fight 20 1500 0.6 Raptor head
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Para/Para_Character_BP.Para_Character_BP'" 3000 0 0 30
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Para/Para_Character_BP.Para_Character_BP'" 3000 1000 0 30
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Para/Para_Character_BP.Para_Character_BP'" 3000 -1000 0 30
+wait 1
+# A full draw for the far shots: a part-drawn arrow drops short of 30 m.
+fight 25 4000 1.0 Para_ from=1500
+quit

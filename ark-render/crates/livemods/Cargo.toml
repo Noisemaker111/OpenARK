@@ -1,0 +1,17 @@
+[package]
+name = "livemods"
+version = "0.1.0"
+edition = "2024"
+description = "Adds Workshop mods to a running Linux ARK map; loaded and hot-swapped by arkfix"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ark-contracts = { path = "../ark-contracts" }
+ark-metrics = { path = "../ark-metrics" }
+ark-server-abi = { path = "../ark-server-abi" }
+serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

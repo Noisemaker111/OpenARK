@@ -1,0 +1,13 @@
+[package]
+name = "offpc"
+version = "0.1.0"
+edition = "2024"
+description = "Loaded only into testmaps made with --offpc-client: lets the VPS's Wine test client stay connected"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+libc = "0.2"
+arkhook = { path = "../arkhook" }
+ark-server-abi = { path = "../ark-server-abi" }

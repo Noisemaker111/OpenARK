@@ -1,0 +1,328 @@
+//! The benchmark script format, one step per line (`#` starts a comment):
+//!
+//! ```text
+//! wait-world             until a map is loaded and ticking (client and server)
+//! wait-menu              until back on MainMenu, not loading (client)
+//! open-browser           open the in-game server list via UUI_MainMenu (client)
+//! find-server <needle>   wait until a server whose name contains needle is listed (client)
+//! scroll-list 200        keep scrolling the open server list to its end, as a player
+//!                        dragging the scrollbar, until 200 rows are on it (client)
+//! wait-controller        until the local player controller exists (client)
+//! wait-pawn              until it controls a pawn, i.e. the player is in the world (client)
+//! spawn                  like wait-pawn, but with no character yet (a fresh save stops
+//!                        at character creation) presses the creation screen's Spawn:
+//!                        a default character in the first spawn region (client)
+//! join 127.0.0.1:7777?Password=x   connect to a server from the main menu, as typing
+//!                        `open <address>` in the console does, and wait until in its game
+//!                        (again every 30 s until then); later steps use that game's player
+//! wait 10                seconds of real time
+//! wait-event livemods_mounted livemods_failed
+//!                        until the DLL reports the first event kind; any later kind
+//!                        reported first fails the script (what a step waits on, not a clock)
+//! cmd cheat SetTimeOfDay 12:00   a console command: typed by the local player on the
+//!                        client, sent over the server's own RCON on the dedicated server
+//! look -10 90            camera pitch and yaw in degrees (client)
+//! where                  log the player's position and view, to copy into a script (client)
+//! ping                   trigger a middle-mouse ping once the server channel is ready (client)
+//! use-slot 0             use hotbar slot 0..9, as pressing 1..0 does: equips a weapon (client)
+//! equip Bow              use the first inventory item whose name holds `Bow`, as double-clicking
+//!                        it does, until the weapon in hand is named for it too (`item:weapon`
+//!                        matches item and spawned weapon separately); `equip Fists` puts away
+//!                        whatever is in hand (client)
+//! attach-ammo ArrowTranq WeaponCrossbow
+//!                        drag the first inventory item matching `ArrowTranq` onto `WeaponCrossbow`
+//!                        via `ServerRequestInventoryUseItemWithItem` (client)
+//! attack 20 60 [1.0] [Trike]
+//!                        20 times: stand 60 cm from the nearest wild creature's capsule (named
+//!                        with `Trike`, if given), face it, fire once (a melee swing or a shot;
+//!                        fire held 1.0 s, default 0.15, so a bow is drawn), then read its health as the
+//!                        server replicated it; logs how many attacks the server applied (client)
+//! drop-all               drop all items from the player's inventory so weight never accumulates (client)
+//! reload                 press Reload on the local pawn (`AShooterCharacter::OnReload`) (client)
+//! weapon-state           log the held weapon's clip, reserve ammo, state and reload flags (client)
+//! shoot-reload 50 400 0.08 0.05 [Trike] [kite]
+//!                        50 rapid shoot+reload cycles against the nearest wild creature at 400 cm
+//!                        (hold fire 0.08 s, press reload 0.05 s after release, or <0 for auto-reload;
+//!                        optional `kite` sprints briefly and stops before each shot, as players do
+//!                        while taming), measuring stuck episodes (>=1 s clip=0, reload refused) (client)
+//! fight 60 110 [0.15] [Raptor] [head] [from=2000]
+//!                        a real fight for 60 s: face the nearest wild creature (named with
+//!                        `Raptor`, if given; its head with `head`) every frame and fire whenever
+//!                        it is within 110 cm of the player's centre as the client sees it (and
+//!                        at least 2000 cm with `from=`, stepping back when it comes closer);
+//!                        each arrow the client saw strike it is logged with the body part and
+//!                        distance and whether the server applied it (client)
+//! viewers 20             keep the world awake around 20 fake players, spread over the
+//!                        places wild creatures are, every tick (0 stops them)
+//! measure base-500 60    record 60 s under this name; same as `begin`, `wait`, `end`
+//! begin save             start recording; steps until `end` run inside it
+//! end                    stop recording and append the results
+//! serve                  stay alive in the world, publish `ark-bench-status.json`, and
+//!                        run mini-scripts written to `ark-bench-req.txt` (warm client)
+//! quit                   close the game or server
+//! ```
+//!
+//! Kept free of the rest of the crate so offline checks can parse the shipped scripts.
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    WaitWorld,
+    WaitMenu,
+    OpenBrowser,
+    FindServer(String),
+    ScrollList(usize),
+    WaitController,
+    WaitPawn,
+    Spawn,
+    Join(String),
+    Wait(f64),
+    /// Until an event of kind `ok` is reported; one of `fail` fails the script.
+    WaitEvent { ok: String, fail: Vec<String> },
+    Cmd(String),
+    Look { pitch: f32, yaw: f32 },
+    Where,
+    Ping,
+    UseSlot(u8),
+    Equip(String),
+    AttachAmmo { ammo: String, weapon: String },
+    DropAll,
+    Attack { count: u32, range_cm: f32, hold_s: f32, target: String },
+    Reload,
+    WeaponState,
+    ShootReload { count: u32, range_cm: f32, hold_s: f32, reload_delay_s: f32, target: String, kite: bool },
+    Fight { secs: f64, reach_cm: f32, hold_s: f32, target: String, head: bool, from_cm: f32 },
+    Viewers(u32),
+    Begin(String),
+    End,
+    Serve,
+    Quit,
+}
+
+impl Step {
+    /// Steps that act through a local player, which a dedicated server doesn't have.
+    pub fn needs_local_player(&self) -> bool {
+        matches!(
+            self,
+            Step::WaitMenu | Step::OpenBrowser | Step::FindServer(_) | Step::ScrollList(_) | Step::WaitController | Step::WaitPawn | Step::Spawn | Step::Join(_) | Step::Look { .. } | Step::Where | Step::Ping | Step::UseSlot(_) | Step::Equip(_) | Step::AttachAmmo { .. } | Step::DropAll | Step::Attack { .. } | Step::Reload | Step::WeaponState | Step::ShootReload { .. } | Step::Fight { .. }
+        )
+    }
+}
+
+pub fn parse(text: &str) -> Result<Vec<Step>, String> {
+    let mut steps = vec![];
+    let mut open: Option<usize> = None;
+    for (i, raw) in text.lines().enumerate() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.is_empty() {
+            continue;
+        }
+        let (word, rest) = line.split_once(char::is_whitespace).map(|(w, r)| (w, r.trim())).unwrap_or((line, ""));
+        let err = |what: &str| format!("line {}: {what}: {raw}", i + 1);
+        let num = |s: &str| s.parse::<f64>().map_err(|_| err("expected a number"));
+        let begin = |name: &str, open: &mut Option<usize>, steps: &mut Vec<Step>| {
+            if open.is_some() {
+                return Err(err("already recording; `end` first"));
+            }
+            if name.is_empty() {
+                return Err(err("needs a name"));
+            }
+            *open = Some(i);
+            steps.push(Step::Begin(name.to_string()));
+            Ok(())
+        };
+        match word {
+            "wait-world" => steps.push(Step::WaitWorld),
+            "wait-menu" => steps.push(Step::WaitMenu),
+            "open-browser" => steps.push(Step::OpenBrowser),
+            "find-server" if !rest.is_empty() => steps.push(Step::FindServer(rest.to_string())),
+            "scroll-list" => steps.push(Step::ScrollList(rest.parse().map_err(|_| err("scroll-list takes a row count"))?)),
+            "wait-controller" => steps.push(Step::WaitController),
+            "wait-pawn" => steps.push(Step::WaitPawn),
+            "spawn" => steps.push(Step::Spawn),
+            "join" if !rest.is_empty() => steps.push(Step::Join(rest.to_string())),
+            "wait" => steps.push(Step::Wait(num(rest)?)),
+            "wait-event" if !rest.is_empty() => {
+                let mut kinds = rest.split_whitespace().map(str::to_string);
+                let ok = kinds.next().unwrap_or_default();
+                steps.push(Step::WaitEvent { ok, fail: kinds.collect() });
+            }
+            "cmd" if !rest.is_empty() => steps.push(Step::Cmd(rest.to_string())),
+            "look" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let [p, y] = v[..] else { return Err(err("look takes pitch and yaw")) };
+                steps.push(Step::Look { pitch: num(p)? as f32, yaw: num(y)? as f32 });
+            }
+            "where" => steps.push(Step::Where),
+            "ping" => steps.push(Step::Ping),
+            "use-slot" => match rest.parse::<u8>() {
+                Ok(i) if i < 10 => steps.push(Step::UseSlot(i)),
+                _ => return Err(err("use-slot takes a hotbar slot 0..9")),
+            },
+            "equip" if !rest.is_empty() => steps.push(Step::Equip(rest.to_string())),
+            "attach-ammo" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let [ammo, weapon] = v[..] else { return Err(err("attach-ammo takes an ammo name and a weapon name")) };
+                steps.push(Step::AttachAmmo { ammo: ammo.to_string(), weapon: weapon.to_string() });
+            }
+            "attack" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let (n, range, hold, target) = match v[..] {
+                    [n, range] => (n, range, "0.15", ""),
+                    [n, range, hold] => (n, range, hold, ""),
+                    [n, range, hold, target] => (n, range, hold, target),
+                    _ => return Err(err("attack takes a count, a range in cm, and optionally seconds to hold fire and a target name")),
+                };
+                let count = n.parse::<u32>().map_err(|_| err("attack count must be a whole number"))?;
+                steps.push(Step::Attack { count, range_cm: num(range)? as f32, hold_s: num(hold)? as f32, target: target.to_string() });
+            }
+            "drop-all" => steps.push(Step::DropAll),
+            "reload" => steps.push(Step::Reload),
+            "weapon-state" => steps.push(Step::WeaponState),
+            "shoot-reload" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let (n, range, hold, delay, target, kite) = match v[..] {
+                    [n, range] => (n, range, "0.08", "0.05", "", false),
+                    [n, range, hold] => (n, range, hold, "0.05", "", false),
+                    [n, range, hold, delay] => (n, range, hold, delay, "", false),
+                    [n, range, hold, delay, target] if target.eq_ignore_ascii_case("kite") => (n, range, hold, delay, "", true),
+                    [n, range, hold, delay, target] => (n, range, hold, delay, target, false),
+                    [n, range, hold, delay, target, mode] if mode.eq_ignore_ascii_case("kite") => (n, range, hold, delay, target, true),
+                    _ => return Err(err("shoot-reload takes count, range_cm, optional hold_s, reload_delay_s (<0 = auto-reload), target name, and optional 'kite'")),
+                };
+                let count = n.parse::<u32>().map_err(|_| err("shoot-reload count must be a whole number"))?;
+                steps.push(Step::ShootReload {
+                    count,
+                    range_cm: num(range)? as f32,
+                    hold_s: num(hold)? as f32,
+                    reload_delay_s: num(delay)? as f32,
+                    target: target.to_string(),
+                    kite,
+                });
+            }
+            "fight" => {
+                let v: Vec<&str> = rest.split_whitespace().collect();
+                let [secs, reach, more @ ..] = &v[..] else {
+                    return Err(err("fight takes seconds, a reach in cm, then optionally seconds to hold fire, a target name, `head` and `from=<cm>`"));
+                };
+                let (mut hold_s, mut target, mut head, mut from_cm) = (0.15, String::new(), false, 0.0);
+                for t in more {
+                    if *t == "head" {
+                        head = true;
+                    } else if let Some(cm) = t.strip_prefix("from=") {
+                        from_cm = num(cm)? as f32;
+                    } else if let Ok(h) = t.parse::<f64>() {
+                        hold_s = h as f32;
+                    } else {
+                        target = t.to_string();
+                    }
+                }
+                steps.push(Step::Fight { secs: num(secs)?, reach_cm: num(reach)? as f32, hold_s, target, head, from_cm });
+            }
+            "viewers" => steps.push(Step::Viewers(rest.parse().map_err(|_| err("viewers takes a count"))?)),
+            "measure" => {
+                let (name, secs) = rest.rsplit_once(char::is_whitespace).ok_or_else(|| err("measure takes a name and seconds"))?;
+                let secs = num(secs.trim())?;
+                begin(name.trim(), &mut open, &mut steps)?;
+                steps.push(Step::Wait(secs));
+                steps.push(Step::End);
+                open = None;
+            }
+            "begin" => begin(rest, &mut open, &mut steps)?,
+            "end" => {
+                if open.take().is_none() {
+                    return Err(err("`end` without `begin`"));
+                }
+                steps.push(Step::End);
+            }
+            "serve" => steps.push(Step::Serve),
+            "quit" => steps.push(Step::Quit),
+            _ => return Err(err("unknown step")),
+        }
+    }
+    if let Some(line) = open {
+        return Err(format!("line {}: `begin` never ended", line + 1));
+    }
+    if steps.is_empty() {
+        return Err("script has no steps".into());
+    }
+    Ok(steps)
+}
+
+impl Step {
+    /// Conservative scripted time estimate in seconds for live ETA reporting in `ark-bench-status.json`.
+    pub fn est_secs(&self) -> f64 {
+        match *self {
+            Step::Wait(s) => s.max(0.0),
+            Step::Fight { secs, .. } => secs.max(0.0),
+            Step::Attack { count, hold_s, .. } => count as f64 * (hold_s.max(0.0) as f64 + 0.65),
+            Step::ShootReload { count, hold_s, reload_delay_s, .. } => {
+                count as f64 * (hold_s.max(0.0) as f64 + reload_delay_s.max(0.0) as f64 + 0.55)
+            }
+            _ => 0.0,
+        }
+    }
+
+    pub fn short_label(&self) -> &'static str {
+        match self {
+            Step::WaitWorld => "wait-world",
+            Step::WaitMenu => "wait-menu",
+            Step::OpenBrowser => "open-browser",
+            Step::FindServer(_) => "find-server",
+            Step::ScrollList(_) => "scroll-list",
+            Step::WaitController => "wait-controller",
+            Step::WaitPawn => "wait-pawn",
+            Step::Spawn => "spawn",
+            Step::Join(_) => "join",
+            Step::Wait(_) => "wait",
+            Step::WaitEvent { .. } => "wait-event",
+            Step::Cmd(_) => "cmd",
+            Step::Look { .. } => "look",
+            Step::Where => "where",
+            Step::Ping => "ping",
+            Step::UseSlot(_) => "use-slot",
+            Step::Equip(_) => "equip",
+            Step::AttachAmmo { .. } => "attach-ammo",
+            Step::DropAll => "drop-all",
+            Step::Attack { .. } => "attack",
+            Step::Reload => "reload",
+            Step::WeaponState => "weapon-state",
+            Step::ShootReload { .. } => "shoot-reload",
+            Step::Fight { .. } => "fight",
+            Step::Viewers(_) => "viewers",
+            Step::Begin(_) => "begin",
+            Step::End => "end",
+            Step::Serve => "serve",
+            Step::Quit => "quit",
+        }
+    }
+}
+
+/// Remaining scripted seconds from `cur` until `Step::Serve` (or end of script),
+/// subtracting `cur_elapsed_s` already spent in `steps[cur]`.
+pub fn remaining_est_secs(steps: &[Step], cur: usize, cur_elapsed_s: f64) -> f64 {
+    if cur >= steps.len() {
+        return 0.0;
+    }
+    let end = steps[cur..].iter().position(|s| matches!(s, Step::Serve)).map_or(steps.len(), |i| cur + i);
+    if cur >= end {
+        return 0.0;
+    }
+    let first = (steps[cur].est_secs() - cur_elapsed_s.max(0.0)).max(0.0);
+    let rest: f64 = steps[cur + 1..end].iter().map(Step::est_secs).sum();
+    first + rest
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn remaining_eta_includes_hidden_waits_and_stops_at_serve() {
+        let mut steps = parse("wait 12\nfight 20 900 0.6 Raptor\nwait 3\nfight 25 2200 0.6 Para_\n").unwrap();
+        steps.push(Step::Serve);
+        assert!((remaining_est_secs(&steps, 0, 0.0) - 60.0).abs() < 1e-6);
+        assert!((remaining_est_secs(&steps, 0, 5.0) - 55.0).abs() < 1e-6);
+        assert!((remaining_est_secs(&steps, 1, 10.0) - 38.0).abs() < 1e-6);
+        assert!((remaining_est_secs(&steps, 4, 0.0) - 0.0).abs() < 1e-6);
+    }
+}

@@ -1,0 +1,184 @@
+//! Engine network/travel/PreExit failure hooks and bench INT3 exit-stack probe.
+use std::ffi::c_void;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering::Relaxed};
+use crate::ue::{FString, function_name, read_fstring, redact_secrets};
+use super::event;
+
+static LAST_FAILURE: Mutex<Option<String>> = Mutex::new(None);
+static EXIT_AT: AtomicUsize = AtomicUsize::new(0);
+static EXIT_BYTE: AtomicU8 = AtomicU8::new(0);
+pub(super) static ERROR_HIST: AtomicUsize = AtomicUsize::new(0);
+pub(super) static ERROR_DESC: AtomicUsize = AtomicUsize::new(0);
+
+pub fn take_last_failure() -> Option<String> {
+    LAST_FAILURE.lock().ok().and_then(|mut g| g.take())
+}
+
+pub(super) type NetFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const FString);
+pub(super) type TravelFailFn = unsafe extern "system" fn(*mut c_void, *mut c_void, i32, *const FString);
+pub(super) type PreExitFn = unsafe extern "system" fn(*mut c_void);
+
+pub(super) static ORIG_NET_FAIL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(super) static ORIG_TRAVEL_FAIL: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub(super) static ORIG_PRE_EXIT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+const NET_FAIL_NAMES: [&str; 14] = [
+    "NetDriverAlreadyExists", "NetDriverCreateFailure", "NetDriverListenFailure", "ConnectionLost",
+    "ConnectionTimeout", "FailureReceived", "BuildIdMismatch", "OutdatedClient", "OutdatedServer",
+    "PendingConnectionFailure", "TotalConversionIDMismatch", "ModMisMatch", "ModDLCNotInstalled",
+    "PGTerrainMismatch",
+];
+const TRAVEL_FAIL_NAMES: [&str; 12] = [
+    "NoLevel", "LoadMapFailure", "InvalidURL", "PackageMissing", "PackageVersion", "NoDownload",
+    "TravelFailure", "CheatCommands", "PendingNetGameCreateFailure", "CloudSaveFailure",
+    "ServerTravelFailure", "ClientTravelFailure",
+];
+
+fn record_failure(event_kind: &str, code: i32, kname: &str, error: *const FString) {
+    let summary = redact_secrets(&format!("{kname}: {}", read_fstring(error)));
+    crate::log(&format!("diag: {} {summary}", event_kind.to_ascii_uppercase()));
+    crate::report::record_error(&format!("{event_kind}: {summary}"));
+    crate::join_overlay::on_join_failed(&summary);
+    event(event_kind, &summary, &format!("\"code\":{code},\"type\":\"{kname}\""));
+    if let Ok(mut g) = LAST_FAILURE.lock() {
+        g.get_or_insert(summary);
+    }
+}
+
+pub(super) unsafe extern "system" fn diag_net_failure(
+    this: *mut c_void,
+    world: *mut c_void,
+    driver: *mut c_void,
+    kind: i32,
+    error: *const FString,
+) {
+    let kname = NET_FAIL_NAMES.get(kind as usize).copied().unwrap_or("UnknownNetFailure");
+    record_failure("net_failure", kind, kname, error);
+    let orig = ORIG_NET_FAIL.load(std::sync::atomic::Ordering::Acquire);
+    if orig != 0 {
+        let f: NetFailFn = unsafe { std::mem::transmute(orig) };
+        unsafe { f(this, world, driver, kind, error) };
+    }
+}
+
+pub(super) unsafe extern "system" fn diag_travel_failure(
+    this: *mut c_void,
+    world: *mut c_void,
+    kind: i32,
+    error: *const FString,
+) {
+    let kname = TRAVEL_FAIL_NAMES.get(kind as usize).copied().unwrap_or("UnknownTravelFailure");
+    record_failure("travel_failure", kind, kname, error);
+    let orig = ORIG_TRAVEL_FAIL.load(std::sync::atomic::Ordering::Acquire);
+    if orig != 0 {
+        let f: TravelFailFn = unsafe { std::mem::transmute(orig) };
+        unsafe { f(this, world, kind, error) };
+    }
+}
+
+pub(super) unsafe extern "system" fn diag_pre_exit(this: *mut c_void) {
+    // Stop any live profiler threads cleanly before ExitProcess/D3D11 shutdown.
+    super::on_deactivate();
+    crate::report::finalize("clean");
+    let orig = ORIG_PRE_EXIT.load(std::sync::atomic::Ordering::Acquire);
+    if orig != 0 {
+        let f: PreExitFn = unsafe { std::mem::transmute(orig) };
+        unsafe { f(this) };
+    }
+}
+
+/// Stops the live PDB sampling profiler threads when this payload generation deactivates
+/// for a between-frames hot-swap so old generations never keep suspending game/render threads.
+
+pub(super) fn engine_text(at: usize) -> String {
+    if at == 0 {
+        return String::new();
+    }
+    let p = at as *const u16;
+    let len = (0..4096).take_while(|&i| unsafe { *p.add(i) } != 0).count();
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(p, len) }).trim().chars().take(600).collect()
+}
+
+pub(super) fn exit_probe(f: usize) {
+    use windows_sys::Win32::System::Diagnostics::Debug::AddVectoredExceptionHandler;
+    use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
+    let mut old = 0;
+    if unsafe { VirtualProtect(f as *const c_void, 1, PAGE_EXECUTE_READWRITE, &mut old) } == 0 {
+        return;
+    }
+    EXIT_BYTE.store(unsafe { *(f as *const u8) }, Relaxed);
+    EXIT_AT.store(f, Relaxed);
+    if unsafe { AddVectoredExceptionHandler(1, Some(on_exit_breakpoint)) }.is_null() {
+        return;
+    }
+    unsafe { (f as *mut u8).write_volatile(0xcc) };
+}
+
+unsafe extern "system" fn on_exit_breakpoint(info: *mut windows_sys::Win32::System::Diagnostics::Debug::EXCEPTION_POINTERS) -> i32 {
+    const EXCEPTION_BREAKPOINT: i32 = 0x8000_0003u32 as i32;
+    let at = EXIT_AT.load(Relaxed);
+    let (rec, ctx) = unsafe { (&*(*info).ExceptionRecord, &mut *(*info).ContextRecord) };
+    // 1 is the engine's own fatal error (`FPlatformMisc::RaiseException(1)` after a
+    // fatal log line or failed check).
+    if (rec.ExceptionCode as u32 >= 0xC000_0000 && rec.ExceptionCode as u32 != 0xE06D_7363) || rec.ExceptionCode == 1 {
+        // A crash ends the game through its own handler, which in a shipping build logs
+        // nothing and then asks to quit from WinMain; so the fault itself is reported
+        // here, first chance, where it happens (the first few only: some are handled).
+        static SEEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if SEEN.fetch_add(1, Relaxed) < 3 {
+            let msg = format!("exception {:#x} in {}", rec.ExceptionCode as u32, stack_of(ctx));
+            event("exception", &msg, "");
+        }
+        return 0;
+    }
+    if at == 0 || rec.ExceptionCode != EXCEPTION_BREAKPOINT || rec.ExceptionAddress as usize != at {
+        return 0; // EXCEPTION_CONTINUE_SEARCH
+    }
+    unsafe { (at as *mut u8).write_volatile(EXIT_BYTE.load(Relaxed)) };
+    ctx.Rip = at as u64;
+    let ret = unsafe { *(ctx.Rsp as *const u64) } as usize;
+    let base = crate::exe_base();
+    let caller = ret.checked_sub(base).map_or_else(|| format!("{ret:#x}"), |r| function_name(r as u32));
+    let force = ctx.Rcx & 0xff != 0;
+    let (hist, desc) = (engine_text(ERROR_HIST.load(Relaxed)), engine_text(ERROR_DESC.load(Relaxed)));
+    let why = if hist.is_empty() && desc.is_empty() { String::new() } else { format!("; engine error: {desc} {hist}") };
+    event("exit_requested", &format!("the game asked to quit (force={force}) from {caller}{why}"), "");
+    -1 // EXCEPTION_CONTINUE_EXECUTION
+}
+
+/// The exe's functions on the stack of `ctx`, innermost first (up to 16), unwound with
+/// the exe's own tables on a copy of the context.
+fn stack_of(ctx: &windows_sys::Win32::System::Diagnostics::Debug::CONTEXT) -> String {
+    use windows_sys::Win32::System::Diagnostics::Debug::{RtlLookupFunctionEntry, RtlVirtualUnwind, UNW_FLAG_NHANDLER};
+    #[repr(C, align(16))]
+    struct Aligned(windows_sys::Win32::System::Diagnostics::Debug::CONTEXT);
+    let mut c = Aligned(unsafe { std::ptr::read(ctx) });
+    let base = crate::exe_base();
+    let mut out = vec![];
+    for _ in 0..64 {
+        let pc = c.0.Rip;
+        if pc == 0 || out.len() == 16 {
+            break;
+        }
+        if let Some(r) = (pc as usize).checked_sub(base).filter(|&r| r < 0x1000_0000) {
+            out.push(function_name(r as u32));
+        } else if out.is_empty() {
+            out.push(format!("{pc:#x}"));
+        }
+        let mut image = 0u64;
+        let f = unsafe { RtlLookupFunctionEntry(pc, &mut image, std::ptr::null_mut()) };
+        let rsp = c.0.Rsp;
+        if f.is_null() {
+            c.0.Rip = unsafe { *(c.0.Rsp as *const u64) };
+            c.0.Rsp += 8;
+        } else {
+            let (mut data, mut frame) = (std::ptr::null_mut(), 0u64);
+            unsafe { RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, pc, f, &mut c.0, &mut data, &mut frame, std::ptr::null_mut()) };
+        }
+        if c.0.Rsp <= rsp {
+            break;
+        }
+    }
+    out.join(" < ")
+}

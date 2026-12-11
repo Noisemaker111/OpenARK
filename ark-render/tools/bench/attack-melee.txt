@@ -1,0 +1,18 @@
+# Hit registration on a server: punch the nearest wild creature 20 times and count how many
+# punches the server applied (its replicated health dropped). Run against a test map:
+#   bun tools/bench/run.ts attack-melee --renderer headless --while-gaming --connect "<host>:<port>?Password=<pw>" --query-port <q>
+#     --admin-password <the server's admin password>
+spawn
+# Cheats once in a body: the server's controller is ours by then.
+cmd EnableCheats {admin-password}
+# God mode set, not toggled: the character (and its god mode) persists between runs.
+cmd cheat SetGodMode true
+cmd cheat SetTimeOfDay 12:00
+# Creatures ignore the player, so the target stands still instead of charging.
+cmd cheat LeaveMeAlone
+equip Fists
+# A level-30 Triceratops 8 m ahead: wild, and it doesn't run off when hit.
+cmd cheat SpawnDino "Blueprint'/Game/PrimalEarth/Dinos/Trike/Trike_Character_BP.Trike_Character_BP'" 800 0 0 30
+wait 3
+attack 20 40 0.15 Trike
+quit
