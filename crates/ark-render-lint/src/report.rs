@@ -41,8 +41,13 @@ pub fn format_human_report(result: &LintResult) -> String {
         );
         let _ = writeln!(out, "  --> rule: {}", diag.slug);
 
+        let max_shown = if diag.code == "E010" {
+            8
+        } else {
+            MAX_OFFENDERS_SHOWN
+        };
         let total_offenders = diag.offenders.len();
-        for (idx, item) in diag.offenders.iter().take(MAX_OFFENDERS_SHOWN).enumerate() {
+        for (idx, item) in diag.offenders.iter().take(max_shown).enumerate() {
             let _ = writeln!(
                 out,
                 "   | #{:<2} {} -- {}",
@@ -51,11 +56,11 @@ pub fn format_human_report(result: &LintResult) -> String {
                 item.detail
             );
         }
-        if total_offenders > MAX_OFFENDERS_SHOWN {
+        if total_offenders > max_shown {
             let _ = writeln!(
                 out,
                 "   | ... and {} more offending item(s) (use --json for full list)",
-                total_offenders - MAX_OFFENDERS_SHOWN
+                total_offenders - max_shown
             );
         }
 
@@ -64,6 +69,45 @@ pub fn format_human_report(result: &LintResult) -> String {
         }
         for help in &diag.help {
             let _ = writeln!(out, "   = help: {help}");
+        }
+        let _ = writeln!(out);
+    }
+
+    if let Some(pd) = &result.pixel_diff {
+        let wf = &pd.whole_frame;
+        let _ = writeln!(out, "=== Visual Pixel Diff Summary (E010, {}x{}, {}x{} grid) ===", pd.width, pd.height, pd.grid[0], pd.grid[1]);
+        let _ = writeln!(
+            out,
+            "  whole_frame: deltaE(mean={:.2}, p95={:.2}, max={:.2}) | ssim={:.4} | luma_jsd={:.4} | chroma_jsd={:.4} | HFx={:.3}x | luma_delta={:+.2} | clip_delta={:+.2}pp (nat={:.2}%, vk={:.2}%)",
+            wf.delta_e_mean,
+            wf.delta_e_p95,
+            wf.delta_e_max,
+            wf.ssim,
+            wf.luma_hist_jsd,
+            wf.chroma_hist_jsd,
+            wf.hf_ratio,
+            wf.luma_mean_delta,
+            wf.highlight_clip_delta_pct,
+            wf.highlight_clip_native_pct,
+            wf.highlight_clip_vulkan_pct
+        );
+        let _ = writeln!(
+            out,
+            "  tiles: {}/{} failed",
+            pd.failing_tile_count,
+            pd.grid[0] * pd.grid[1]
+        );
+        if let Some(base) = &pd.baseline {
+            let _ = writeln!(
+                out,
+                "  baseline ({}): deltaE_mean={:+.2}, ssim={:+.4}, luma_jsd={:+.4}, chroma_jsd={:+.4}, regressions={}",
+                base.baseline_path,
+                base.delta_e_mean_change,
+                base.ssim_change,
+                base.luma_hist_jsd_change,
+                base.chroma_hist_jsd_change,
+                base.regressions.len()
+            );
         }
         let _ = writeln!(out);
     }
@@ -156,7 +200,7 @@ pub fn format_sdk_verification(report: &SdkVerificationReport) -> String {
     );
     let _ = writeln!(
         out,
-        "  classes: {}/{} verified | reflected fields: {}/{} verified | non-reflected documented: {}",
+        "  classes: {}/{} verified | reflected fields: {}/{} verified | non-reflected (NOT SDK-verified, manually documented): {}",
         report.classes_passed,
         report.classes_checked,
         report.fields_passed,
@@ -165,7 +209,11 @@ pub fn format_sdk_verification(report: &SdkVerificationReport) -> String {
     );
 
     if report.mismatches.is_empty() {
-        let _ = writeln!(out, "PASS: all UE 5.8.3 client scene-truth offsets match 100%.");
+        let _ = writeln!(
+            out,
+            "PASS: all {} reflected UE 5.8.3 client scene-truth offsets match 100% ({} non-reflected private field(s) are NOT verified by sdk-client.json).",
+            report.fields_checked, report.non_reflected_documented
+        );
     } else {
         let _ = writeln!(out, "FAIL: {} offset mismatch(es):", report.mismatches.len());
         for m in &report.mismatches {
