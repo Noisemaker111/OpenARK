@@ -75,15 +75,63 @@ describe("real stage2-1-proof schema parsing", () => {
 
 describe("per-pass pass_gpu_ms accounting", () => {
   test("sums passes, attributes the rest, and warns only when unaccounted > 0.3 ms", () => {
+    // Stage 3F.3: lighting 0.8 <= opaque 1.2 is Pass 2A (subset), so it is NOT
+    // added on top of opaque: pass_sum = 0.4+1.2+0.2+0.3+0.1+0.1 = 2.3.
     const ok = computeGpuBreakdown(3.2, { raw: { shadow_ms: 0.4, opaque_ms: 1.2, sky_ms: 0.2, clouds_ms: 0.3, water_ms: 0.1, lighting_ms: 0.8, post_slate_ms: 0.1 }, source: "window" });
     expect(ok.uninstrumented).toBe(false);
-    expect(ok.unaccounted_gpu_ms).toBe(0.1);
-    expect(ok.unaccounted_warning).toBe(false);
+    expect(ok.z_prepass_ms).toBe(0.8);
+    expect(ok.opaque_shade_ms).toBe(0.4);
+    expect(ok.pass_sum_ms).toBe(2.3);
+    expect(ok.unaccounted_gpu_ms).toBe(0.9);
+    expect(ok.unaccounted_warning).toBe(true);
+    expect(ok.top_pass).toBe("z_prepass");
 
     const bad = computeGpuBreakdown(3.2, { raw: { shadow_ms: 0.4, opaque_ms: 1.0 }, source: "window" });
     expect(bad.unaccounted_gpu_ms).toBe(1.8);
     expect(bad.unaccounted_warning).toBe(true);
     expect(bad.passes_ms.sky).toBeNull();
+    expect(bad.z_prepass_ms).toBeNull();
+    expect(bad.opaque_shade_ms).toBe(1.0);
+  });
+
+  test("legacy lighting_ms=0: no split, pass_sum identical to pre-3F.3 accounting", () => {
+    const g = computeGpuBreakdown(3.1, { raw: { shadow_ms: 0.4, opaque_ms: 1.2, sky_ms: 0.2, clouds_ms: 0.3, water_ms: 0.1, lighting_ms: 0, post_slate_ms: 0.1 }, source: "window" });
+    expect(g.z_prepass_ms).toBeNull();
+    expect(g.opaque_shade_ms).toBe(1.2);
+    expect(g.pass_sum_ms).toBe(2.3);
+    expect(g.unaccounted_gpu_ms).toBe(0.8);
+  });
+
+  test("lighting > opaque is not a subset: no split, still counted (over-accounting alarms)", () => {
+    const g = computeGpuBreakdown(3.0, { raw: { shadow_ms: 0.4, opaque_ms: 1.0, lighting_ms: 2.0 }, source: "window" });
+    expect(g.z_prepass_ms).toBeNull();
+    expect(g.opaque_shade_ms).toBe(1.0);
+    expect(g.pass_sum_ms).toBe(3.4);
+    expect(g.unaccounted_gpu_ms).toBe(-0.4);
+    expect(g.unaccounted_warning).toBe(true);
+    expect(g.top_pass).toBe("lighting");
+  });
+
+  test("explicit z_prepass_ms wins and a duplicate lighting slot is not double-counted", () => {
+    const g = computeGpuBreakdown(12.0, { raw: { shadow_ms: 1.0, opaque_ms: 10.0, z_prepass_ms: 2.5, lighting_ms: 2.5, post_slate_ms: 1.0 }, source: "window" });
+    expect(g.z_prepass_ms).toBe(2.5);
+    expect(g.opaque_shade_ms).toBe(7.5);
+    expect(g.pass_sum_ms).toBe(12.0);
+    expect(g.unaccounted_gpu_ms).toBe(0);
+    expect(g.top_pass).toBe("opaque_shade");
+  });
+
+  test("island-1k9O8L window 22 (real 3F.3 numbers): Pass 2A/2B split, no double-count", () => {
+    // sky_clouds=0.403 arrives as sky_ms here (clouds absent in the fixture).
+    const g = computeGpuBreakdown(26.242, { raw: { shadow_ms: 3.088, opaque_ms: 22.302, sky_ms: 0.403, water_ms: 0.008, lighting_ms: 2.435, post_slate_ms: 0.331 }, source: "window" });
+    expect(g.z_prepass_ms).toBeCloseTo(2.435, 1); // rounds to 2.44 at 2dp
+    expect(g.opaque_shade_ms).toBeCloseTo(19.867, 1); // 22.30 - 2.44 = 19.86 at 2dp
+    expect((g.z_prepass_ms as number) + (g.opaque_shade_ms as number)).toBeCloseTo(g.passes_ms.opaque as number, 2);
+    expect(g.pass_sum_ms).toBeCloseTo(26.13, 2); // NOT 28.57 (old double-counted sum)
+    expect(g.unaccounted_gpu_ms).not.toBeNull();
+    expect(g.unaccounted_gpu_ms as number).toBeGreaterThanOrEqual(0);
+    expect(g.top_pass).toBe("opaque_shade");
+    expect(g.top_pass_ms).toBeCloseTo(19.867, 1);
   });
 
   test("pass_gpu_ms in result.json flows through buildFrameProfile", () => {
@@ -92,9 +140,28 @@ describe("per-pass pass_gpu_ms accounting", () => {
     const p = buildFrameProfile({ runDir: "fixture", result });
     expect(p.gpu.uninstrumented).toBe(false);
     expect(p.gpu.passes_ms.shadow).toBe(15);
-    expect(p.gpu.unaccounted_gpu_ms).toBe(0);
+    // lighting 0.05 <= opaque 0.4 is Pass 2A (subset): pass_sum excludes it.
+    expect(p.gpu.z_prepass_ms).toBe(0.05);
+    expect(p.gpu.opaque_shade_ms).toBe(0.35);
+    expect(p.gpu.pass_sum_ms).toBe(15.59);
+    expect(p.gpu.unaccounted_gpu_ms).toBe(0.05);
     expect(p.gpu.unaccounted_warning).toBe(false);
     expect(p.sources.pass_gpu_source).toBe("window");
+  });
+
+  test("island window 22 flows through buildFrameProfile + formatted summary", () => {
+    const result = realResult();
+    result.matched[1].rust_renderer.render_ms = 26.242;
+    (result.matched[1] as Record<string, unknown>).pass_gpu_ms = { shadow_ms: 3.088, opaque_ms: 22.302, sky_ms: 0.403, water_ms: 0.008, lighting_ms: 2.435, post_slate_ms: 0.331 };
+    const p = buildFrameProfile({ runDir: "fixture", result });
+    expect(p.gpu.z_prepass_ms).toBeCloseTo(2.435, 1);
+    expect(p.gpu.opaque_shade_ms).toBeCloseTo(19.867, 1);
+    expect(p.gpu.unaccounted_gpu_ms as number).toBeGreaterThanOrEqual(0);
+    expect(p.gpu.top_pass).toBe("opaque_shade");
+    const text = formatFrameProfile(p);
+    expect(text).toContain("z_prepass=");
+    expect(text).toContain("opaque_shade=");
+    expect(text).toContain("top_pass=opaque_shade");
   });
 });
 
@@ -138,7 +205,7 @@ describe("200 FPS (5.0 ms) & 3.7 GB budget math", () => {
   test("under-budget GPU (3.2 ms / 3.6 GB) is on-track: negative gaps", () => {
     const b = computeBudget(
       { extract_ms: 0.2, cull_ms: 0.3, upload_ms: 0.1, submit_ms: 0.1, steady_mean_ms: 0.7, steady_max_ms: 1, engine_gpu_ms: 1.5, total_cpu_ms: 0.7 },
-      { total_gpu_ms: 3.2, passes_ms: {} as never, uninstrumented: true, unaccounted_gpu_ms: 3.2, unaccounted_warning: true },
+      { total_gpu_ms: 3.2, passes_ms: {} as never, z_prepass_ms: null, opaque_shade_ms: null, pass_sum_ms: null, top_pass: null, top_pass_ms: null, uninstrumented: true, unaccounted_gpu_ms: 3.2, unaccounted_warning: true },
       4.0, 3686.4, 0,
     );
     expect(b.bottleneck).toBe("gpu");

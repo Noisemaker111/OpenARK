@@ -3,6 +3,7 @@
 // (passes summing MORE than total) must alarm just like a positive gap,
 // percentages stay in [0,100], top-N sorted & capped, and a 0/missing GPU or
 // VRAM reading must never silently pass the 200 FPS / 3.7 GB budgets.
+// Stage 3J.3: Pass 2A/2B split invariants (z+shade==opaque, no double-count).
 
 import { describe, expect, test } from "bun:test";
 import { propTest } from "@anomaly/tear/pbt/bun";
@@ -67,9 +68,45 @@ describe("frame-profiler property invariants", () => {
         }
         expect(finiteOrNull(gpu.unaccounted_gpu_ms)).toBe(true);
 
+        // Stage 3F.3 split (mirror of implementation, on the rounded passes it emits):
+        // lighting is Pass 2A iff 0 < lighting <= opaque; then it is excluded from the sum.
+        const r2 = (v: number): number => Math.round(v * 100) / 100;
+        const saneR = (name: string): number | null => { const s = sanePass(raw[`${name}_ms`] as number); return s === null ? null : r2(s); };
+        const opaqueR = saneR("opaque");
+        const lightingR = saneR("lighting");
+        const isSubset = lightingR !== null && lightingR > 0 && opaqueR !== null && lightingR <= opaqueR;
+        const sum = PASS_NAMES.reduce((s, n) => (n === "lighting" && isSubset ? s : s + (saneR(n) ?? 0)), 0);
+
+        expect(nonNegOrNull(gpu.z_prepass_ms), `z opaque=${opaqueR} lighting=${lightingR}`).toBe(true);
+        expect(nonNegOrNull(gpu.opaque_shade_ms), `shade opaque=${opaqueR}`).toBe(true);
+        expect(nonNegOrNull(gpu.pass_sum_ms), `pass_sum sum=${sum}`).toBe(true);
+        expect(nonNegOrNull(gpu.top_pass_ms), "top_pass_ms").toBe(true);
+        if (opaqueR === null) {
+          expect(gpu.z_prepass_ms).toBeNull();
+          expect(gpu.opaque_shade_ms).toBeNull();
+        } else if (isSubset) {
+          expect(gpu.z_prepass_ms).toBe(lightingR);
+          expect(gpu.opaque_shade_ms).not.toBeNull();
+          // z_prepass + opaque_shade == opaque (never double-counted, never lost).
+          expect(Math.abs(((gpu.z_prepass_ms as number) + (gpu.opaque_shade_ms as number)) - opaqueR)).toBeLessThanOrEqual(0.01);
+        } else {
+          expect(gpu.z_prepass_ms).toBeNull();
+          expect(gpu.opaque_shade_ms).toBe(opaqueR);
+        }
+        if (gpu.pass_sum_ms !== null) {
+          expect(Math.abs(gpu.pass_sum_ms - sum), `pass_sum=${gpu.pass_sum_ms} sum=${sum}`).toBeLessThanOrEqual(0.05);
+        }
+        const splitCandidates = [saneR("shadow"), gpu.opaque_shade_ms, isSubset ? gpu.z_prepass_ms : null, saneR("sky"), saneR("clouds"), saneR("water"), isSubset ? null : lightingR, saneR("post_slate")].filter((v): v is number => v !== null && v > 0);
+        if (splitCandidates.length === 0) {
+          expect(gpu.top_pass).toBeNull();
+          expect(gpu.top_pass_ms).toBeNull();
+        } else {
+          expect(gpu.top_pass).not.toBeNull();
+          expect(gpu.top_pass_ms).toBe(Math.max(...splitCandidates));
+        }
+
         const t = saneTotal(total);
         if (t !== null) {
-          const sum = PASS_NAMES.reduce((s, n) => s + (sanePass(raw[`${n}_ms`] as number) ?? 0), 0);
           const expectedUnaccounted = t - sum;
           expect(gpu.unaccounted_gpu_ms, `unaccounted total=${t} sum=${sum}`).not.toBeNull();
           expect(Math.abs((gpu.unaccounted_gpu_ms as number) - expectedUnaccounted)).toBeLessThanOrEqual(0.05);
@@ -83,6 +120,41 @@ describe("frame-profiler property invariants", () => {
         } else {
           expect(gpu.unaccounted_gpu_ms).toBeNull();
           expect(gpu.unaccounted_warning).toBe(false);
+        }
+      }),
+  );
+
+  propTest(
+    "pass2 split: explicit z_prepass_ms never double-counted, z+shade==opaque",
+    { maxRuns: 250 },
+    property(messyNum, messyNum, messyNum, messyNum,
+      (total, opaque, zRaw, lighting) => {
+        const gpu = computeGpuBreakdown(total, { raw: { opaque_ms: opaque, z_prepass_ms: zRaw, lighting_ms: lighting }, source: "window" });
+        const r2 = (v: number): number => Math.round(v * 100) / 100;
+        const saneR = (v: number): number | null => { const s = sanePass(v); return s === null ? null : r2(s); };
+        const opaqueR = saneR(opaque);
+        const zR = saneR(zRaw);
+        const lightingR = saneR(lighting);
+        const fallbackSubset = zR === null && lightingR !== null && lightingR > 0 && opaqueR !== null && lightingR <= opaqueR;
+        const zEff = zR !== null ? (opaqueR === null ? zR : Math.min(zR, opaqueR)) : fallbackSubset ? lightingR : null;
+        const lightingIsZ = zR !== null ? lightingR !== null && Math.abs(lightingR - zR) <= 0.01 : fallbackSubset;
+        const shade = opaqueR === null ? null : zEff === null ? opaqueR : r2(Math.max(0, opaqueR - zEff));
+        const sum = (opaqueR ?? 0) + (lightingR !== null && !lightingIsZ ? lightingR : 0);
+
+        expect(gpu.z_prepass_ms).toBe(zEff);
+        expect(gpu.opaque_shade_ms).toBe(shade);
+        if (opaqueR !== null && zEff !== null) {
+          expect(Math.abs(((gpu.z_prepass_ms as number) + (gpu.opaque_shade_ms as number)) - opaqueR)).toBeLessThanOrEqual(0.01);
+        }
+        if (gpu.pass_sum_ms !== null) {
+          expect(Math.abs(gpu.pass_sum_ms - sum), `pass_sum=${gpu.pass_sum_ms} sum=${sum}`).toBeLessThanOrEqual(0.05);
+        } else {
+          expect(opaqueR).toBeNull();
+          expect(lightingR).toBeNull();
+        }
+        const t = saneTotal(total);
+        if (t !== null && gpu.unaccounted_gpu_ms !== null) {
+          expect(Math.abs(gpu.unaccounted_gpu_ms - (t - sum))).toBeLessThanOrEqual(0.05);
         }
       }),
   );
@@ -224,6 +296,13 @@ describe("frame-profiler property invariants", () => {
         expect(nonNegOrNull(profile.budget.vram_gb)).toBe(true);
         expect(nonNegOrNull(profile.gpu.total_gpu_ms)).toBe(true);
         for (const name of PASS_NAMES) expect(nonNegOrNull(profile.gpu.passes_ms[name])).toBe(true);
+        expect(nonNegOrNull(profile.gpu.z_prepass_ms)).toBe(true);
+        expect(nonNegOrNull(profile.gpu.opaque_shade_ms)).toBe(true);
+        expect(nonNegOrNull(profile.gpu.pass_sum_ms)).toBe(true);
+        expect(nonNegOrNull(profile.gpu.top_pass_ms)).toBe(true);
+        if (profile.gpu.passes_ms.opaque !== null && profile.gpu.z_prepass_ms !== null) {
+          expect(Math.abs((profile.gpu.z_prepass_ms + (profile.gpu.opaque_shade_ms ?? 0)) - profile.gpu.passes_ms.opaque)).toBeLessThanOrEqual(0.01);
+        }
         const formatted = formatFrameProfile(profile);
         expect(formatted).not.toContain("NaN");
         expect(formatted).not.toContain("Infinity");
