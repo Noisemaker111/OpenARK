@@ -139,6 +139,34 @@ fn has_any_token(tokens: &[String], targets: &[&str]) -> bool {
     tokens.iter().any(|t| targets.iter().any(|w| t == w))
 }
 
+/// Matches a word against token prefixes/suffixes so single-token compound UE parameter
+/// names (`rockcolor`, `colortint`, `tint01`, `glowtint`) resolve like their CamelCase forms.
+fn token_affix_match(tokens: &[String], word: &str) -> bool {
+    tokens
+        .iter()
+        .any(|t| t == word || t.starts_with(word) || t.ends_with(word))
+}
+
+fn has_any_affix(tokens: &[String], targets: &[&str]) -> bool {
+    targets.iter().any(|w| token_affix_match(tokens, w))
+}
+
+/// [`token_affix_match`] plus adjacent-token concatenation, so split-camel names such as
+/// `SeaWeedTint` (`sea` + `weed`) still match the `seaweed` semantic word.
+fn tok_word_match(tokens: &[String], word: &str) -> bool {
+    if token_affix_match(tokens, word) {
+        return true;
+    }
+    tokens.windows(2).any(|pair| {
+        let joined = format!("{}{}", pair[0], pair[1]);
+        joined == word || joined.starts_with(word)
+    })
+}
+
+fn has_any_word_match(tokens: &[String], targets: &[&str]) -> bool {
+    targets.iter().any(|w| tok_word_match(tokens, w))
+}
+
 fn has_prefix_token(tokens: &[String], prefixes: &[&str]) -> bool {
     tokens
         .iter()
@@ -785,8 +813,9 @@ fn apply_switch_gate(gates: &mut SwitchGates, name: &str, value: bool) {
         gates.use_subsurface = Some(value);
     }
     if gates.use_color_tint.is_none()
-        && has_any_token(&toks, &["tint", "basetint", "colortint", "foliagetint"])
-        && !has_any_token(&toks, &["emissive", "glow", "sss", "subsurface"])
+        && toks.iter().any(|t| t.ends_with("tint"))
+        && !has_any_affix(&toks, &["emissive", "glow"])
+        && !has_any_token(&toks, &["sss", "subsurface"])
     {
         gates.use_color_tint = Some(value);
     }
@@ -829,63 +858,83 @@ fn classify_vector_param(name: &str) -> Option<(VectorRole, i32)> {
         return None;
     }
 
+    let has_tint_or_color = has_any_affix(&toks, &["tint", "color"]);
+
     if has_any_token(
         &toks,
         &["subsurface", "sss", "backlight", "translucency", "transmission"],
-    ) {
+    ) || has_any_affix(&toks, &["subsurface", "backlight", "translucency", "transmission"])
+    {
         let mut s = 100;
-        if has_any_token(&toks, &["color", "tint"]) {
+        if has_tint_or_color {
             s += 35;
         }
-        if has_any_token(&toks, &["foliage", "leaf", "frond"]) {
+        if has_any_word_match(&toks, &["foliage", "leaf", "frond"]) {
             s += 25;
         }
         return Some((VectorRole::SubsurfaceColor, s));
     }
 
-    if has_any_token(
-        &toks,
-        &["emissive", "emission", "glow", "neon", "selfillum", "beam", "core"],
-    ) && !has_any_token(&toks, &["uv", "scale", "offset", "speed"])
+    if (has_any_affix(&toks, &["emissive", "emission", "glow", "neon", "selfillum"])
+        || has_any_token(&toks, &["beam", "core"]))
+        && !has_any_token(&toks, &["uv", "scale", "offset", "speed"])
     {
         let mut s = 100;
-        if has_any_token(&toks, &["color", "tint"]) {
+        if has_tint_or_color {
             s += 35;
         }
         return Some((VectorRole::EmissiveColor, s));
     }
 
-    // Reject auxiliary non-albedo vector parameters.
+    // Hard-reject auxiliary channels that must never become the albedo tint.
     const AUX_REJECT: &[&str] = &[
-        "shadow", "fresnel", "specular", "fog", "snow", "wet", "puddle", "water", "foam",
-        "outline", "rim", "wound", "blood", "burn", "debug", "highlight", "uv", "tiling",
-        "scale", "offset", "wind", "mask", "channel", "noise", "dirt", "dust", "layer2",
-        "layer3", "detail",
+        "shadow", "fresnel", "specular", "fog", "water", "foam", "outline", "rim", "wound",
+        "blood", "burn", "debug", "highlight", "uv", "tiling", "wind", "mask", "channel",
+        "noise", "layer2", "layer3", "detail",
     ];
     if has_any_token(&toks, AUX_REJECT) {
         return None;
     }
 
-    if has_any_token(
-        &toks,
-        &["foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "plant", "fern", "bush"],
-    ) && has_any_token(&toks, &["tint", "color", "albedo", "diffuse"])
+    // Layer-style tints (wet/snow/moss/dirt) are secondary unless a strong albedo signal
+    // (explicit albedo word, or a tint/color word bound to a surface substrate) is present.
+    const SOFT_REJECT: &[&str] = &[
+        "snow", "wet", "puddle", "rain", "scale", "offset", "dirt", "dust", "moss",
+    ];
+    const SUBSTRATE_KW: &[&str] = &[
+        "rock", "sand", "stone", "cliff", "terrain", "ground", "soil", "wood", "bark",
+        "concrete", "marble", "crystal", "coral", "reef", "metal", "foliage", "leaf",
+        "leaves", "frond", "canopy", "palm", "grass", "fern", "bush", "plant", "vine",
+        "shrub", "hedge", "tree", "pine", "kelp", "seaweed", "algae",
+    ];
+    let strong_albedo_signal = has_any_affix(&toks, &["basecolor", "albedo", "diffuse"])
+        || (has_tint_or_color && has_any_word_match(&toks, SUBSTRATE_KW));
+    if has_any_token(&toks, SOFT_REJECT) && !strong_albedo_signal {
+        return None;
+    }
+
+    const FOLIAGE_KW: &[&str] = &[
+        "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "plant", "fern",
+        "bush", "seaweed", "algae", "kelp", "moss", "vine", "shrub", "hedge", "tree", "pine",
+    ];
+    if has_any_word_match(&toks, FOLIAGE_KW)
+        && (has_tint_or_color || has_any_affix(&toks, &["albedo", "diffuse"]))
     {
         let mut s = 125;
-        if has_token(&toks, "tint") {
+        if token_affix_match(&toks, "tint") {
             s += 25;
         }
         return Some((VectorRole::FoliageTint, s));
     }
 
-    if has_any_token(&toks, &["basecolor", "albedo", "diffuse", "tint", "color"]) {
+    if has_any_affix(&toks, &["basecolor", "albedo", "diffuse", "tint", "color"]) {
         let mut s = 65;
-        if has_any_token(&toks, &["basecolor", "albedo", "diffuse"])
+        if has_any_affix(&toks, &["basecolor", "albedo", "diffuse"])
             || (has_token(&toks, "base") && has_token(&toks, "color"))
         {
             s += 55;
         }
-        if has_token(&toks, "tint") {
+        if token_affix_match(&toks, "tint") {
             s += 25;
         }
         return Some((VectorRole::BaseColorTint, s));
@@ -1038,7 +1087,9 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // Roughness (direct or min/max)
-    if has_any_token(&toks, &["rough", "roughness"]) && !has_any_token(&toks, &["layer2", "layer3"]) {
+    if (has_token(&toks, "rough") || token_affix_match(&toks, "roughness"))
+        && !has_any_token(&toks, &["layer2", "layer3"])
+    {
         if has_token(&toks, "min") {
             if out.roughness_min.is_none() && (0.0..=1.0).contains(&raw_val) {
                 out.roughness_min = Some(sanitize_f32(raw_val, 0.04, 1.0, 0.2));
@@ -1057,7 +1108,9 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // Metallic
-    if has_any_token(&toks, &["metal", "metallic", "metalness"])
+    if (has_token(&toks, "metal")
+        || token_affix_match(&toks, "metallic")
+        || token_affix_match(&toks, "metalness"))
         && !has_any_token(&toks, &["layer2", "layer3"])
     {
         if out.metallic.is_none() && (0.0..=1.0).contains(&raw_val) {
@@ -1067,7 +1120,9 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // AO
-    if has_any_token(&toks, &["ao", "occlusion"]) && !has_any_token(&toks, &["layer2", "layer3"]) {
+    if (has_token(&toks, "ao") || token_affix_match(&toks, "occlusion"))
+        && !has_any_token(&toks, &["layer2", "layer3"])
+    {
         if out.ao.is_none() && (0.0..=1.0).contains(&raw_val) {
             out.ao = Some(sanitize_f32(raw_val, 0.0, 1.0, 1.0));
         }
@@ -1098,8 +1153,13 @@ fn has_foliage_semantics(name_tokens: &[String], snapshot: &RawUeMaterialSnapsho
             name_tokens,
             &[
                 "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "fern", "bush",
-                "vine", "shrub", "hedge", "tree", "pine", "kelp",
+                "vine", "shrub", "hedge", "tree", "pine", "kelp", "seaweed", "algae", "moss",
             ],
+        )
+        // Split-camel names (`MI_SeaWeed07` -> `sea` + `weed07`) and compound tokens.
+        || has_any_word_match(
+            name_tokens,
+            &["foliage", "canopy", "seaweed", "leaves", "algae", "shrub", "hedge"],
         )
 }
 
@@ -1177,10 +1237,16 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     struct ScoredCandidate<'a> {
         slot_idx: usize,
         slot: &'a TextureSlot,
+        /// Informational total (raw + depth bonus) recorded on the resolved binding.
         score: i32,
+        raw_score: i32,
+        chain_depth: u8,
         swizzle: OrmChannelSwizzle,
     }
 
+    // UE parent-chain semantics are depth-dominant: a child texture binding for a role
+    // always beats a parent binding for the same role, however the parameters are named.
+    // Name strength only breaks ties within the same chain depth.
     fn consider_candidate<'a>(
         target: &mut Option<ScoredCandidate<'a>>,
         slot_idx: usize,
@@ -1190,16 +1256,20 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
         swizzle: OrmChannelSwizzle,
     ) {
         if raw_score > 0 {
-            let total = raw_score + depth_bonus;
             let replace = match target {
                 None => true,
-                Some(prev) => total > prev.score,
+                Some(prev) => {
+                    slot.chain_depth < prev.chain_depth
+                        || (slot.chain_depth == prev.chain_depth && raw_score > prev.raw_score)
+                }
             };
             if replace {
                 *target = Some(ScoredCandidate {
                     slot_idx,
                     slot,
-                    score: total,
+                    score: raw_score + depth_bonus,
+                    raw_score,
+                    chain_depth: slot.chain_depth,
                     swizzle,
                 });
             }
@@ -1262,7 +1332,9 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     // Prevent the exact same texture slot from claiming both primary Normal and DetailNormal.
     if let (Some(n), Some(d)) = (&best_normal, &best_detail_normal) {
         if n.slot_idx == d.slot_idx {
-            if d.score >= n.score {
+            let detail_wins = d.chain_depth < n.chain_depth
+                || (d.chain_depth == n.chain_depth && d.raw_score >= n.raw_score);
+            if detail_wins {
                 best_normal = None;
             } else {
                 best_detail_normal = None;
@@ -1272,16 +1344,18 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
 
     // Prevent the same texture slot from double-claiming two mutually exclusive roles
     // (e.g., an unlabeled texture with ambiguous tokens). Keep the highest-scoring role.
-    let mut claimed_slots: HashMap<usize, (&'static str, i32)> = HashMap::new();
-    let mut register_claim = |cand: &mut Option<ScoredCandidate<'_>>, role: &'static str| {
+    let mut claimed_slots: HashMap<usize, (u8, i32)> = HashMap::new();
+    let mut register_claim = |cand: &mut Option<ScoredCandidate<'_>>, _role: &'static str| {
         if let Some(c) = cand {
-            if let Some(&(_, prev_score)) = claimed_slots.get(&c.slot_idx) {
-                if c.score <= prev_score {
+            if let Some(&(prev_depth, prev_raw)) = claimed_slots.get(&c.slot_idx) {
+                if c.chain_depth > prev_depth
+                    || (c.chain_depth == prev_depth && c.raw_score <= prev_raw)
+                {
                     *cand = None;
                     return;
                 }
             }
-            claimed_slots.insert(c.slot_idx, (role, c.score));
+            claimed_slots.insert(c.slot_idx, (c.chain_depth, c.raw_score));
         }
     };
     register_claim(&mut best_albedo, "albedo");
@@ -1406,10 +1480,14 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     });
 
     let mut seen_vecs: HashSet<String> = HashSet::new();
-    let mut foliage_tint: Option<([f32; 3], i32)> = None;
-    let mut color_tint: Option<([f32; 3], i32)> = None;
-    let mut subsurface_color: Option<([f32; 3], i32)> = None;
-    let mut emissive_color: Option<([f32; 3], i32)> = None;
+    // `(rgb, name_score, chain_depth)` per role. Resolution is depth-dominant like the
+    // texture/scalar paths: the closest MI in the parent chain that binds a tint for a
+    // role wins, even when a deeper ancestor's parameter has a stronger name. Name
+    // strength only breaks ties at equal depth.
+    let mut foliage_tint: Option<([f32; 3], i32, u8)> = None;
+    let mut color_tint: Option<([f32; 3], i32, u8)> = None;
+    let mut subsurface_color: Option<([f32; 3], i32, u8)> = None;
+    let mut emissive_color: Option<([f32; 3], i32, u8)> = None;
 
     for v in &vecs {
         let key = v.name.to_ascii_lowercase();
@@ -1434,16 +1512,21 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
         if (rgb[0] + rgb[1] + rgb[2]) <= 0.01 {
             continue;
         }
-        let depth_bonus = (16i32 - i32::from(v.chain_depth.min(16))) * 6;
-        let total = base_score + depth_bonus;
         let slot = match role {
             VectorRole::FoliageTint => &mut foliage_tint,
             VectorRole::BaseColorTint => &mut color_tint,
             VectorRole::SubsurfaceColor => &mut subsurface_color,
             VectorRole::EmissiveColor => &mut emissive_color,
         };
-        if slot.is_none_or(|(_, prev)| total > prev) {
-            *slot = Some((rgb, total));
+        let better = match slot.as_ref() {
+            None => true,
+            Some((_, prev_score, prev_depth)) => {
+                v.chain_depth < *prev_depth
+                    || (v.chain_depth == *prev_depth && base_score > *prev_score)
+            }
+        };
+        if better {
+            *slot = Some((rgb, base_score, v.chain_depth));
         }
     }
 
@@ -1573,14 +1656,24 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
         flags.insert(MaterialFeatureFlags::WETNESS_RESPONSE);
     }
 
-    // Final sanitized colors & PBR scalars.
+    // Final sanitized colors & PBR scalars. The foliage/base role winner is chosen by
+    // parent-chain depth first (then name score), so a child base tint authored on a
+    // rock MI beats a deeper foliage-role default inherited from a shared master.
     let base_tint = if gates.use_color_tint == Some(false) {
         [1.0, 1.0, 1.0]
     } else {
-        foliage_tint
-            .or(color_tint)
-            .map(|(rgb, _)| rgb)
-            .unwrap_or([1.0, 1.0, 1.0])
+        match (&foliage_tint, &color_tint) {
+            (Some((frgb, fscore, fdepth)), Some((crgb, cscore, cdepth))) => {
+                if *cdepth < *fdepth || (*cdepth == *fdepth && *cscore > *fscore) {
+                    *crgb
+                } else {
+                    *frgb
+                }
+            }
+            (Some((frgb, _, _)), None) => *frgb,
+            (None, Some((crgb, _, _))) => *crgb,
+            (None, None) => [1.0, 1.0, 1.0],
+        }
     };
 
     let opacity_clip = sanitize_f32(
@@ -1622,7 +1715,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     let (emissive_rgb, emissive_intensity) = if gates.use_emissive == Some(false) {
         ([0.0, 0.0, 0.0], 0.0)
     } else {
-        let rgb = emissive_color.map(|(c, _)| c).unwrap_or(if channels.emissive.is_some() {
+        let rgb = emissive_color.map(|(c, _, _)| c).unwrap_or(if channels.emissive.is_some() {
             [1.0, 1.0, 1.0]
         } else {
             [0.0, 0.0, 0.0]
@@ -1641,7 +1734,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     let (sss_rgb, sss_strength) = if !flags.contains(MaterialFeatureFlags::HAS_SUBSURFACE) {
         ([0.0, 0.0, 0.0], 0.0)
     } else {
-        let rgb = subsurface_color.map(|(c, _)| c).unwrap_or(if is_foliage {
+        let rgb = subsurface_color.map(|(c, _, _)| c).unwrap_or(if is_foliage {
             [0.42, 0.62, 0.16]
         } else {
             [0.85, 0.35, 0.25]
@@ -1836,5 +1929,186 @@ mod tests {
         assert_eq!(t.channels.albedo.as_ref().map(|c| c.texture_id), Some(50));
         assert_eq!(t.channels.emissive.as_ref().map(|c| c.texture_id), Some(51));
         assert!(t.feature_flags.contains(MaterialFeatureFlags::HAS_EMISSIVE_TEX));
+    }
+
+    const WARM_SANDSTONE: [f32; 4] = [0.92, 0.58, 0.30, 1.0];
+    const WARM_RGB: [f32; 3] = [0.92, 0.58, 0.30];
+    const GREY_DEFAULT: [f32; 4] = [0.85, 0.85, 0.85, 1.0];
+
+    fn base_tint_of(snap: &RawUeMaterialSnapshot) -> [f32; 3] {
+        let t = translate_material(snap);
+        [
+            t.gpu.base_color_alpha_clip[0],
+            t.gpu.base_color_alpha_clip[1],
+            t.gpu.base_color_alpha_clip[2],
+        ]
+    }
+
+    #[test]
+    fn mi_shared_rocks_child_rockcolor_beats_parent_basecolortint_default() {
+        // Child MI authors its warm sandstone tint under `RockColor`; the parent master
+        // carries a neutral-grey default under the stronger-named `BaseColorTint`.
+        // UE semantics: the child override must win regardless of parameter-name strength.
+        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
+            .with_parent_chain(["MI_Rocks_Base", "M_Rock_WorldAligned_Master"])
+            .with_vector_at_depth("RockColor", WARM_SANDSTONE, 0)
+            .with_vector_at_depth("BaseColorTint", GREY_DEFAULT, 1);
+        assert_eq!(base_tint_of(&snap), WARM_RGB);
+    }
+
+    #[test]
+    fn mi_shared_rocks_parent_tint_inherited_when_child_silent() {
+        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
+            .with_parent_chain(["MI_Rocks_Base", "M_Rock_WorldAligned_Master"])
+            .with_vector_at_depth("RockTint", WARM_SANDSTONE, 1);
+        assert_eq!(base_tint_of(&snap), WARM_RGB);
+
+        // Same-name child override still shadows the parent (dedup path).
+        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
+            .with_vector_at_depth("RockColor", WARM_SANDSTONE, 0)
+            .with_vector_at_depth("RockColor", GREY_DEFAULT, 1);
+        assert_eq!(base_tint_of(&snap), WARM_RGB);
+
+        // DoubleVector parent tint inherited through the unified vector path.
+        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
+            .with_double_vector("RockColor", [0.92, 0.58, 0.30, 1.0]);
+        // `with_double_vector` records depth 0; move it to the parent layer manually.
+        let mut snap = snap;
+        snap.double_vector_params[0].chain_depth = 1;
+        assert_eq!(base_tint_of(&snap), WARM_RGB);
+    }
+
+    #[test]
+    fn child_base_tint_beats_parent_foliage_tint_across_roles() {
+        // Cross-role depth dominance: a child rock tint must beat a deeper parent
+        // foliage-role tint instead of losing to unconditional foliage priority.
+        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
+            .with_vector_at_depth("RockColor", WARM_SANDSTONE, 0)
+            .with_vector_at_depth("FoliageTint", [0.4, 0.8, 0.3, 1.0], 2);
+        assert_eq!(base_tint_of(&snap), WARM_RGB);
+    }
+
+    #[test]
+    fn tint_aliases_bind_as_base_tint() {
+        for name in [
+            "Tint",
+            "Color",
+            "ColorTint",
+            "TintColor",
+            "Tint01",
+            "Color01",
+            "Tint_01",
+            "RockColor",
+            "RockTint",
+            "RockTint01",
+            "SandColor",
+            "SandTint",
+            "StoneColor",
+            "CliffTint",
+            "AlbedoTint",
+            "AlbedoColor",
+            "DiffuseColor",
+            "DiffuseTint",
+            "BaseColor",
+            "BaseColorTint",
+            "TopLayerTint",
+            "LayerColor",
+            "MainColor",
+            "PrimaryTint",
+            "rockcolor",
+            "colortint",
+            "albedotint",
+            "sandtint",
+            "diffusecolor",
+        ] {
+            let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks").with_vector(name, WARM_SANDSTONE);
+            assert_eq!(base_tint_of(&snap), WARM_RGB, "alias `{name}` must bind as base tint");
+        }
+    }
+
+    #[test]
+    fn auxiliary_tint_aliases_stay_rejected() {
+        for name in [
+            "ShadowTint",
+            "SpecularColor",
+            "DetailTint",
+            "WetTint",
+            "SnowTint",
+            "MossTint",
+            "FogColor",
+            "FresnelTint",
+        ] {
+            let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks").with_vector(name, WARM_SANDSTONE);
+            assert_eq!(
+                base_tint_of(&snap),
+                [1.0, 1.0, 1.0],
+                "auxiliary alias `{name}` must not become the base tint"
+            );
+        }
+    }
+
+    #[test]
+    fn wet_sand_and_snow_albedo_strong_signals_override_soft_reject() {
+        for name in ["WetSandTint", "SnowAlbedo", "WetLeafTint"] {
+            let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks").with_vector(name, WARM_SANDSTONE);
+            assert_eq!(
+                base_tint_of(&snap),
+                WARM_RGB,
+                "strong-signal alias `{name}` must override the soft reject"
+            );
+        }
+    }
+
+    #[test]
+    fn foliage_tint_aliases_bind_for_cut_surface_and_seaweed() {
+        let snap = RawUeMaterialSnapshot::new("MI_cut_surface_FoliageInteraction")
+            .with_vector_at_depth("LeafColor", [0.35, 0.72, 0.22, 1.0], 0)
+            .with_vector_at_depth("BaseColorTint", GREY_DEFAULT, 1);
+        assert_eq!(base_tint_of(&snap), [0.35, 0.72, 0.22]);
+
+        let snap = RawUeMaterialSnapshot::new("MI_SeaWeed07").with_vector("SeaweedTint", [0.30, 0.68, 0.40, 1.0]);
+        let t = translate_material(&snap);
+        assert_eq!(
+            [t.gpu.base_color_alpha_clip[0], t.gpu.base_color_alpha_clip[1], t.gpu.base_color_alpha_clip[2]],
+            [0.30, 0.68, 0.40]
+        );
+        assert!(
+            t.feature_flags.contains(MaterialFeatureFlags::TWO_SIDED_FOLIAGE),
+            "MI_SeaWeed07 must resolve foliage semantics from its name"
+        );
+    }
+
+    #[test]
+    fn parent_chain_scalar_child_roughness_wins_over_parent() {
+        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
+            .with_scalar_at_depth("RockRoughness", 0.35, 0)
+            .with_scalar_at_depth("Roughness", 0.95, 1);
+        let t = translate_material(&snap);
+        assert!((t.gpu.pbr_scalars[0] - 0.35).abs() < 1e-5);
+
+        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
+            .with_scalar_at_depth("SandRoughness", 0.62, 0)
+            .with_scalar_at_depth("Roughness", 0.95, 1);
+        let t = translate_material(&snap);
+        assert!((t.gpu.pbr_scalars[0] - 0.62).abs() < 1e-5);
+    }
+
+    #[test]
+    fn child_texture_binding_same_role_beats_parent_regardless_of_param_name_strength() {
+        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
+            .with_texture(
+                TextureSlot::new("Tex0", "T_Rock_01_Albedo", 7001, TexturePixelFormat::Bc7, Some(true), 1024, 1024)
+                    .with_depth(0),
+            )
+            .with_texture(
+                TextureSlot::new("BaseColor", "T_GreyRock_D", 7002, TexturePixelFormat::Bc7, Some(true), 1024, 1024)
+                    .with_depth(2),
+            );
+        let t = translate_material(&snap);
+        assert_eq!(
+            t.channels.albedo.as_ref().map(|c| c.texture_id),
+            Some(7001),
+            "child albedo binding must beat the stronger-named parent binding"
+        );
     }
 }
