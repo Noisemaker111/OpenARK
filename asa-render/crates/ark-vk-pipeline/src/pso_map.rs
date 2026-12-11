@@ -31,6 +31,10 @@ pub const DEFAULT_BINDLESS_ARRAY_CAPACITY: u32 = 1024;
 /// NVIDIA NvAPI `u0, space999` or AMD AGS `u0, space2147420894`) from inflating Vulkan
 /// `setLayoutCount` past `VkPhysicalDeviceLimits::maxBoundDescriptorSets` (32 on RTX 3070).
 pub const MAX_RTS0_FOLDED_DESCRIPTOR_SETS: u32 = 32;
+/// Hard cap on physical Vulkan descriptor sets in a pipeline layout: the
+/// Vulkan-guaranteed `maxBoundDescriptorSets` minimum (see
+/// `ark_dxil_vk::set_remap::DEFAULT_MAX_DESCRIPTOR_SETS`).
+pub const MAX_VULKAN_DESCRIPTOR_SETS: u32 = ark_dxil_vk::set_remap::DEFAULT_MAX_DESCRIPTOR_SETS;
 
 #[derive(Debug, Error)]
 pub enum PsoMapError {
@@ -487,6 +491,14 @@ pub struct PipelineLayoutSpec {
     pub push_constant_ranges: Vec<vk::PushConstantRange>,
     pub static_samplers: Vec<ParsedStaticSampler>,
     pub uses_bindless_heaps: bool,
+    /// Logical (pre-compaction, stage-offset included) -> physical Vulkan
+    /// descriptor set table. Identity when every logical set is already
+    /// `< MAX_VULKAN_DESCRIPTOR_SETS`; otherwise sparse sets (HLSL
+    /// `space1000`/`space1001`) are dense-ranked to `0..count`. Callers
+    /// creating shader modules from `TranslatedShader::spirv` must apply
+    /// this same table to the SPIR-V (`set_remap::apply_set_map_to_shader`)
+    /// so decorations match the physical layout sets.
+    pub set_remap: BTreeMap<u32, u32>,
 }
 
 pub fn shader_stage_to_vk(stage: ShaderStage) -> vk::ShaderStageFlags {
@@ -740,11 +752,38 @@ pub fn build_pipeline_layout_spec(
         max_push_words = max_push_words.max(rs_push_words);
     }
 
+    // Sparse-set compaction: logical sets (shader bindings + RTS0 folds,
+    // already unified here across VS+PS) at or above the Vulkan-guaranteed
+    // limit — e.g. HLSL `space1000`/`space1001` — are dense-ranked to
+    // physical sets `0..count` instead of allocating 1000+ placeholder set
+    // layouts. Below the limit the map is identity (zero-op, preserving the
+    // VS set-0 / PS set-1 offset convention). `set_remap` in the returned
+    // spec records the logical -> physical table for SPIR-V rewriting.
+    let raw_sets: BTreeSet<u32> = set_map.keys().copied().collect();
+    let sparse = raw_sets
+        .iter()
+        .next_back()
+        .is_some_and(|&max_raw| max_raw >= MAX_VULKAN_DESCRIPTOR_SETS);
+    let set_remap: BTreeMap<u32, u32> = if sparse {
+        raw_sets
+            .iter()
+            .enumerate()
+            .map(|(rank, &raw)| (raw, rank as u32))
+            .collect()
+    } else {
+        raw_sets.iter().map(|&raw| (raw, raw)).collect()
+    };
+    let mut physical_map: BTreeMap<u32, BTreeMap<u32, DescriptorBindingSpec>> = BTreeMap::new();
+    for (raw_set, bindings) in set_map {
+        let physical_set = set_remap[&raw_set];
+        physical_map.insert(physical_set, bindings);
+    }
+
     // Vulkan requires contiguous descriptor set indices 0..=max_set in VkPipelineLayoutCreateInfo.
-    let sets = if let Some(&max_set) = set_map.keys().next_back() {
+    let sets = if let Some(&max_set) = physical_map.keys().next_back() {
         (0..=max_set)
             .map(|idx| {
-                let bindings = set_map
+                let bindings = physical_map
                     .remove(&idx)
                     .map(|m| m.into_values().collect())
                     .unwrap_or_default();
@@ -775,6 +814,30 @@ pub fn build_pipeline_layout_spec(
         push_constant_ranges,
         static_samplers,
         uses_bindless_heaps,
+        set_remap,
+    }
+}
+
+/// Jointly compact VS(+PS) sparse descriptor sets in-place (SPIR-V words and
+/// reflected `vk_set` values) under one shared logical -> physical map, so a
+/// `PipelineLayoutSpec` built afterwards is already dense (`sets.len() <= 8`
+/// for `space1000`/`space1001` shaders) and shader modules created from the
+/// compacted SPIR-V match the layout. Returns the applied map; identity
+/// (zero-op) when every set is already `< MAX_VULKAN_DESCRIPTOR_SETS`.
+/// Fail-closed: no shader is mutated if compaction/validation fails.
+pub fn compact_graphics_shaders(
+    vs: &mut TranslatedShader,
+    ps: Option<&mut TranslatedShader>,
+) -> Result<BTreeMap<u32, u32>, ark_dxil_vk::set_remap::SetRemapError> {
+    match ps {
+        Some(ps) => ark_dxil_vk::set_remap::compact_translated_shaders_joint(
+            &mut [&mut *vs, &mut *ps],
+            MAX_VULKAN_DESCRIPTOR_SETS,
+        ),
+        None => ark_dxil_vk::set_remap::compact_translated_shaders_joint(
+            &mut [&mut *vs],
+            MAX_VULKAN_DESCRIPTOR_SETS,
+        ),
     }
 }
 
@@ -1171,5 +1234,199 @@ pub fn default_compute_pso(
         depth_stencil: None,
         primitive_topology_type: None,
         sample_mask: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ark_dxil_vk::difftest::{FIXTURE_PS_MAT, FIXTURE_VS_MAT};
+    use ark_dxil_vk::set_remap::{compact_descriptor_sets_joint, descriptor_sets_in};
+    use ark_dxil_vk::translator::{
+        translate_dxil, TranslateOptions, VulkanDescriptorKind as Vdk,
+    };
+    use ark_dxil_vk::validate::validate_spirv;
+
+    /// Assign physical-simulated raw sets to a shader's non-push bindings:
+    /// first -> `pair[0]`, second -> `pair[1]`, rest rotate. Clones a binding
+    /// when the fixture has fewer than two, so the union always covers the pair.
+    fn force_binding_sets(shader: &mut TranslatedShader, pair: [u32; 2]) {
+        let mut seen = 0usize;
+        for b in &mut shader.bindings {
+            if b.vk_descriptor == Vdk::PushConstants {
+                continue;
+            }
+            b.vk_set = pair[seen % 2];
+            seen += 1;
+        }
+        if seen < 2 {
+            let proto = shader
+                .bindings
+                .iter()
+                .find(|b| b.vk_descriptor != Vdk::PushConstants)
+                .expect("fixture shader has a descriptor binding")
+                .clone();
+            for &set in &pair {
+                if !shader.bindings.iter().any(|b| b.vk_set == set) {
+                    let mut extra = proto.clone();
+                    extra.vk_set = set;
+                    extra.d3d_register += 100;
+                    shader.bindings.push(extra);
+                }
+            }
+        }
+    }
+
+    /// Rewrite `OpcodeDecorate DescriptorSet` literals in rotation, simulating
+    /// HLSL `space<raw>` allocation on a real translated fixture.
+    fn sparsify_spirv(spirv: &[u32], raws: &[u32]) -> Vec<u32> {
+        let mut out = spirv.to_vec();
+        let mut idx = 5usize;
+        let mut n = 0usize;
+        while idx < out.len() {
+            let count = (out[idx] >> 16) as usize;
+            if count == 0 || idx + count > out.len() {
+                break;
+            }
+            if (out[idx] & 0xFFFF) == 71 && count >= 4 && out[idx + 2] == 34 {
+                out[idx + 3] = raws[n % raws.len()];
+                n += 1;
+            }
+            idx += count;
+        }
+        out
+    }
+
+    fn sparse_pair() -> (TranslatedShader, TranslatedShader) {
+        let mut vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
+        let mut ps = translate_dxil(
+            FIXTURE_PS_MAT,
+            &TranslateOptions {
+                descriptor_set_offset: 1,
+                ..TranslateOptions::default()
+            },
+        )
+        .unwrap();
+        vs.spirv = sparsify_spirv(&vs.spirv, &[0, 1000]);
+        ps.spirv = sparsify_spirv(&ps.spirv, &[1, 1001]);
+        force_binding_sets(&mut vs, [0, 1000]);
+        force_binding_sets(&mut ps, [1, 1001]);
+        (vs, ps)
+    }
+
+    #[test]
+    fn space1000_space1001_layout_spec_compacts_to_at_most_8_sets() {
+        let (vs, ps) = sparse_pair();
+        let layout = build_pipeline_layout_spec(&[&vs, &ps], None, DEFAULT_BINDLESS_ARRAY_CAPACITY);
+        assert_eq!(
+            layout.set_remap,
+            BTreeMap::from([(0, 0), (1, 1), (1000, 2), (1001, 3)]),
+            "logical->physical remap table exposed on the spec"
+        );
+        assert_eq!(layout.sets.len(), 4, "dense sets, no 1000 placeholders");
+        assert!(
+            layout.sets.len() <= MAX_VULKAN_DESCRIPTOR_SETS as usize,
+            "set_layouts.len() <= 8 (was ARK_VK_ERR_PSO_MAP with 1002 sets)"
+        );
+        for (rank, set) in layout.sets.iter().enumerate() {
+            assert_eq!(set.set, rank as u32, "physical sets are dense 0..n-1");
+        }
+        let total_bindings: usize = layout.sets.iter().map(|s| s.bindings.len()).sum();
+        let expected = [&vs, &ps]
+            .iter()
+            .flat_map(|s| s.bindings.iter())
+            .filter(|b| descriptor_kind_to_vk(b.vk_descriptor).is_some())
+            .count();
+        assert_eq!(total_bindings, expected, "no binding lost in compaction");
+    }
+
+    #[test]
+    fn joint_compaction_then_layout_creates_valid_vk_pipeline_layout() {
+        let (mut vs, mut ps) = sparse_pair();
+        let applied =
+            compact_graphics_shaders(&mut vs, Some(&mut ps)).expect("joint VS+PS compaction");
+        assert_eq!(applied, BTreeMap::from([(0, 0), (1, 1), (1000, 2), (1001, 3)]));
+        assert!(validate_spirv(&vs.spirv, false).valid, "VS spirv-val clean");
+        assert!(validate_spirv(&ps.spirv, false).valid, "PS spirv-val clean");
+        let vs_sets = descriptor_sets_in(&vs.spirv).unwrap();
+        let ps_sets = descriptor_sets_in(&ps.spirv).unwrap();
+        assert!(vs_sets.iter().all(|&s| s < 8), "VS physical {vs_sets:?}");
+        assert!(ps_sets.iter().all(|&s| s < 8), "PS physical {ps_sets:?}");
+
+        // After joint compaction the layout spec is already dense/identity.
+        let layout = build_pipeline_layout_spec(&[&vs, &ps], None, DEFAULT_BINDLESS_ARRAY_CAPACITY);
+        assert!(layout.sets.len() <= 8, "set_layouts.len() = {}", layout.sets.len());
+        assert!(
+            layout.set_remap.iter().all(|(&raw, &phys)| raw == phys),
+            "post-compaction map is identity: {:?}",
+            layout.set_remap
+        );
+
+        // Word-level joint API agrees on one shared map for raw modules
+        // (all decorations forced sparse: VS 1000, PS 1001).
+        let words = compact_descriptor_sets_joint(
+            &[&sparsify_spirv(&vs.spirv, &[1000]), &sparsify_spirv(&ps.spirv, &[1001])],
+            MAX_VULKAN_DESCRIPTOR_SETS,
+        )
+        .expect("word-level joint compaction");
+        assert_eq!(words[0].set_map, words[1].set_map);
+        assert_eq!(words[0].set_map, BTreeMap::from([(1000, 0), (1001, 1)]));
+
+        // Real VkPipelineLayout creation on the test device (Lavapipe on CI;
+        // layout creation executes no shaders and submits nothing).
+        let ctx = crate::device::VkDeviceContext::new(None).expect("init Vulkan 1.3 device");
+        let mut dsls = Vec::new();
+        for set_spec in &layout.sets {
+            let vk_bindings: Vec<vk::DescriptorSetLayoutBinding<'_>> = set_spec
+                .bindings
+                .iter()
+                .map(|b| {
+                    vk::DescriptorSetLayoutBinding::default()
+                        .binding(b.binding)
+                        .descriptor_type(b.descriptor_type)
+                        .descriptor_count(b.descriptor_count)
+                        .stage_flags(b.stage_flags)
+                })
+                .collect();
+            let info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&vk_bindings);
+            let dsl = unsafe { ctx.device.create_descriptor_set_layout(&info, None) }
+                .expect("descriptor set layout from compacted spec");
+            dsls.push(dsl);
+        }
+        assert!(dsls.len() <= 8);
+        let pl_info = vk::PipelineLayoutCreateInfo::default()
+            .set_layouts(&dsls)
+            .push_constant_ranges(&layout.push_constant_ranges);
+        let pipeline_layout = unsafe { ctx.device.create_pipeline_layout(&pl_info, None) }
+            .expect("VkPipelineLayout with compacted sets");
+        unsafe {
+            ctx.device.destroy_pipeline_layout(pipeline_layout, None);
+            for dsl in dsls {
+                ctx.device.destroy_descriptor_set_layout(dsl, None);
+            }
+        }
+    }
+
+    #[test]
+    fn normal_small_sets_keep_identity_map_and_offsets() {
+        let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
+        let ps = translate_dxil(
+            FIXTURE_PS_MAT,
+            &TranslateOptions {
+                descriptor_set_offset: 1,
+                ..TranslateOptions::default()
+            },
+        )
+        .unwrap();
+        let layout = build_pipeline_layout_spec(&[&vs, &ps], None, DEFAULT_BINDLESS_ARRAY_CAPACITY);
+        assert!(
+            layout.set_remap.iter().all(|(&raw, &phys)| raw == phys),
+            "zero-op identity for sets < 8: {:?}",
+            layout.set_remap
+        );
+        assert!(layout.sets.len() <= 8);
+        for (rank, set) in layout.sets.iter().enumerate() {
+            assert_eq!(set.set, rank as u32, "contiguous from 0 as before");
+        }
     }
 }
