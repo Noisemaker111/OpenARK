@@ -46,6 +46,8 @@ pub enum ExecutorError {
     DescriptorSetOutOfRange { set: u32, set_count: usize },
     #[error("invalid external attachment configuration: {0}")]
     InvalidExternalAttachment(String),
+    #[error("async compute error: {0}")]
+    AsyncCompute(#[from] crate::async_compute::AsyncComputeError),
 }
 
 /// One concrete GPU resource bound to a Vulkan `(set, binding, array_element)` slot.
@@ -347,12 +349,31 @@ pub struct ComputePassResult {
 pub struct PassExecutor {
     ctx: Arc<VkDeviceContext>,
     cache: PipelineCacheManager,
+    /// Async compute scheduler (dedicated queue when available, graceful
+    /// single-queue fallback otherwise). `None` only when timeline-semaphore
+    /// creation failed; compute then stays on the graphics queue.
+    async_compute: Option<crate::async_compute::AsyncComputeScheduler>,
 }
 
 impl PassExecutor {
     pub fn new(ctx: Arc<VkDeviceContext>, cache_dir: &Path) -> Result<Self, ExecutorError> {
         let cache = PipelineCacheManager::open(Arc::clone(&ctx), cache_dir)?;
-        Ok(Self { ctx, cache })
+        let async_compute = crate::async_compute::AsyncComputeScheduler::new(Arc::clone(&ctx)).ok();
+        Ok(Self {
+            ctx,
+            cache,
+            async_compute,
+        })
+    }
+
+    /// Async compute scheduler, when constructed for this device.
+    pub fn async_compute(&self) -> Option<&crate::async_compute::AsyncComputeScheduler> {
+        self.async_compute.as_ref()
+    }
+
+    /// Async queue selection kind for telemetry/tests.
+    pub fn async_compute_kind(&self) -> Option<crate::async_compute::AsyncQueueKind> {
+        self.async_compute.as_ref().map(|s| s.kind())
     }
 
     pub fn device_ctx(&self) -> &Arc<VkDeviceContext> {
@@ -1297,11 +1318,33 @@ impl PassExecutor {
         cs: &ark_dxil_vk::translator::TranslatedShader,
         desc: &ComputePassDesc<'_>,
     ) -> Result<ComputePassResult, ExecutorError> {
+        self.execute_compute_pass_inner(pso, cs, desc, false)
+    }
+
+    /// Execute a compute pass on the async compute queue (dedicated family
+    /// when available, graceful single-queue fallback otherwise), signaling
+    /// the shared timeline semaphore so later graphics work can overlap.
+    pub fn execute_compute_pass_async(
+        &mut self,
+        pso: &TranslatedComputePso,
+        cs: &ark_dxil_vk::translator::TranslatedShader,
+        desc: &ComputePassDesc<'_>,
+    ) -> Result<ComputePassResult, ExecutorError> {
+        self.execute_compute_pass_inner(pso, cs, desc, true)
+    }
+
+    fn execute_compute_pass_inner(
+        &mut self,
+        pso: &TranslatedComputePso,
+        cs: &ark_dxil_vk::translator::TranslatedShader,
+        desc: &ComputePassDesc<'_>,
+        use_async: bool,
+    ) -> Result<ComputePassResult, ExecutorError> {
         let compiled = self.cache.get_or_create_compute_pipeline(pso, cs)?;
         let (desc_pool, desc_sets) = self.allocate_and_write_descriptors(&compiled, desc.bindings)?;
         let ts_pool = self.ctx.create_timestamp_pool(2)?;
 
-        let exec_res = self.ctx.submit_one_shot(|cmd| {
+        let record = |cmd: vk::CommandBuffer| -> Result<(), DeviceError> {
             unsafe {
                 self.ctx.device.cmd_reset_query_pool(cmd, ts_pool, 0, 2);
                 if self.ctx.identity.timestamps_supported {
@@ -1371,7 +1414,21 @@ impl PassExecutor {
                 }
             }
             Ok(())
-        });
+        };
+
+        let exec_res: Result<(), ExecutorError> = if use_async {
+            match self.async_compute.as_ref() {
+                Some(sched) => sched
+                    .submit_one_shot_and_wait(|cmd| {
+                        let _ = record(cmd);
+                    })
+                    .map(|_| ())
+                    .map_err(ExecutorError::from),
+                None => self.ctx.submit_one_shot(record).map_err(ExecutorError::from),
+            }
+        } else {
+            self.ctx.submit_one_shot(record).map_err(ExecutorError::from)
+        };
 
         let gpu_time_ns = if exec_res.is_ok() {
             self.ctx.read_timestamp_elapsed_ns(ts_pool).unwrap_or(0)

@@ -88,9 +88,38 @@ pub struct CacheStats {
     pub pipeline_mem_misses: u64,
     pub pipeline_disk_warm_hits: u64,
     pub pipeline_disk_cold_builds: u64,
+    /// Total per-PSO disk-cache lookups (`warm_hits + cold_builds`).
+    #[serde(default)]
+    pub pipeline_disk_lookups: u64,
+    /// `warm_hits / lookups` (0.0 when no lookups yet) — `1.0` with `0` cold
+    /// builds is the zero-stutter warm-restart proof.
+    #[serde(default)]
+    pub disk_hit_ratio: f64,
     pub master_cache_loaded_bytes: usize,
     pub master_cache_flushed_bytes: usize,
     pub corrupted_blobs_recovered: u64,
+}
+
+impl CacheStats {
+    /// Recomputes `disk_hit_ratio` from the live counters.
+    pub fn refresh_disk_hit_ratio(&mut self) {
+        let lookups = self.pipeline_disk_warm_hits.saturating_add(self.pipeline_disk_cold_builds);
+        // Keep the explicit counter authoritative when both are tracked.
+        self.pipeline_disk_lookups = self.pipeline_disk_lookups.max(lookups);
+        self.disk_hit_ratio = if self.pipeline_disk_lookups > 0 {
+            self.pipeline_disk_warm_hits as f64 / self.pipeline_disk_lookups as f64
+        } else {
+            0.0
+        };
+    }
+
+    /// `true` when at least one per-PSO disk lookup happened and every lookup
+    /// was a warm hit (zero cold pipeline compiles this startup).
+    pub fn is_fully_warm(&self) -> bool {
+        self.pipeline_disk_lookups > 0
+            && self.pipeline_disk_cold_builds == 0
+            && self.pipeline_disk_warm_hits == self.pipeline_disk_lookups
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -320,6 +349,7 @@ impl PipelineCacheManager {
         let spv_stats = self.spirv_cache.stats();
         s.spirv_hits = spv_stats.hits;
         s.spirv_misses = spv_stats.misses;
+        s.refresh_disk_hit_ratio();
         s
     }
 
@@ -557,6 +587,7 @@ impl PipelineCacheManager {
         &mut self,
         key: &PsoCacheKey,
     ) -> Result<(vk::PipelineCache, bool), CacheError> {
+        self.stats.pipeline_disk_lookups = self.stats.pipeline_disk_lookups.saturating_add(1);
         let pso_path = self.pso_cache_path(key);
         let (initial_data, warm_hit) = if pso_path.is_file() {
             match fs::read(&pso_path) {

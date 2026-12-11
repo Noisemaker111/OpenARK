@@ -94,6 +94,17 @@ pub struct VkDeviceContext {
     pub device: ash::Device,
     pub queue: vk::Queue,
     pub queue_family_index: u32,
+    /// Dedicated/shared async compute queue when the physical device exposes
+    /// one beyond the graphics queue (`None` = unified single-queue fallback).
+    pub async_compute_queue: Option<vk::Queue>,
+    pub async_compute_queue_family_index: Option<u32>,
+    pub async_compute_queue_index: u32,
+    /// `true` when the async queue lives in a separate compute-only family.
+    pub async_compute_is_dedicated: bool,
+    /// `true` when `timelineSemaphore` (Vulkan 1.2) is supported+enabled.
+    pub timeline_semaphore_supported: bool,
+    /// `true` when `synchronization2` (Vulkan 1.3) is supported+enabled.
+    pub synchronization2_supported: bool,
     pub cmd_pool: vk::CommandPool,
     pub mem_props: vk::PhysicalDeviceMemoryProperties,
     pub limits: vk::PhysicalDeviceLimits,
@@ -167,8 +178,14 @@ impl VkDeviceContext {
             }
         };
 
-        let mut chosen: Option<(u8, vk::PhysicalDevice, vk::PhysicalDeviceProperties, u32, u32)> =
-            None;
+        let mut chosen: Option<(
+            u8,
+            vk::PhysicalDevice,
+            vk::PhysicalDeviceProperties,
+            u32,
+            u32,
+            Vec<vk::QueueFamilyProperties>,
+        )> = None;
         for pd in phys_devices {
             let props = unsafe { instance.get_physical_device_properties(pd) };
             if props.api_version < vk::API_VERSION_1_3 {
@@ -181,13 +198,25 @@ impl VkDeviceContext {
             }) {
                 let rank = device_rank(props.device_type);
                 if chosen.as_ref().is_none_or(|c| rank < c.0) {
-                    chosen = Some((rank, pd, props, qf_idx as u32, qf.timestamp_valid_bits));
+                    chosen = Some((
+                        rank,
+                        pd,
+                        props,
+                        qf_idx as u32,
+                        qf.timestamp_valid_bits,
+                        qfs.clone(),
+                    ));
                 }
             }
         }
 
-        let (_, physical_device, props, queue_family_index, ts_valid_bits) =
+        let (_, physical_device, props, queue_family_index, ts_valid_bits, queue_families) =
             chosen.ok_or(DeviceError::NoSuitableDevice)?;
+
+        // Async compute discovery: dedicated compute-only family > second queue
+        // in the graphics family > unified single-queue fallback (Lavapipe).
+        let async_selection =
+            crate::async_compute::select_async_queue(queue_family_index, &queue_families);
 
         let mut vk11_props = vk::PhysicalDeviceVulkan11Properties::default();
         let mut id_props = vk::PhysicalDeviceIDProperties::default();
@@ -343,6 +372,8 @@ impl VkDeviceContext {
             .variable_pointers(var_ptr_ssbo && supported(sup_vk11.variable_pointers))
             .shader_draw_parameters(supported(sup_vk11.shader_draw_parameters));
 
+        let timeline_semaphore_supported = supported(sup_vk12.timeline_semaphore);
+        let synchronization2_supported = supported(sup_vk13.synchronization2);
         let vk_mem_model = supported(sup_vk12.vulkan_memory_model);
         let mut vk12_feats = vk::PhysicalDeviceVulkan12Features::default()
             .draw_indirect_count(supported(sup_vk12.draw_indirect_count))
@@ -474,12 +505,34 @@ impl VkDeviceContext {
             enabled_ext_ptrs.push(ash::khr::external_semaphore_win32::NAME.as_ptr());
         }
 
-        let priorities = [1.0f32];
-        let queue_info = vk::DeviceQueueCreateInfo::default()
-            .queue_family_index(queue_family_index)
-            .queue_priorities(&priorities);
+        // Create graphics + (when distinct) async compute queues. Families are
+        // de-duplicated; a shared family requests `queue_index + 1` queues.
+        let async_family = async_selection.family_index;
+        let async_queue_index = async_selection.queue_index;
+        let need_async_queue = async_selection.kind != crate::async_compute::AsyncQueueKind::GraphicsFallback;
+        let mut queue_families_needed: Vec<(u32, u32)> = vec![(queue_family_index, 1)]; // (family, count)
+        if need_async_queue {
+            if async_family == queue_family_index {
+                queue_families_needed[0].1 = async_queue_index + 1;
+            } else {
+                queue_families_needed.push((async_family, async_queue_index + 1));
+            }
+        }
+        let priorities: Vec<Vec<f32>> = queue_families_needed
+            .iter()
+            .map(|&(_, count)| vec![1.0f32; count as usize])
+            .collect();
+        let queue_infos: Vec<vk::DeviceQueueCreateInfo<'_>> = queue_families_needed
+            .iter()
+            .zip(priorities.iter())
+            .map(|(&(family, _), prio)| {
+                vk::DeviceQueueCreateInfo::default()
+                    .queue_family_index(family)
+                    .queue_priorities(prio)
+            })
+            .collect();
         let dev_info = vk::DeviceCreateInfo::default()
-            .queue_create_infos(std::slice::from_ref(&queue_info))
+            .queue_create_infos(&queue_infos)
             .enabled_extension_names(&enabled_ext_ptrs)
             .push_next(&mut feats2);
 
@@ -490,6 +543,11 @@ impl VkDeviceContext {
             },
         )?;
         let queue = unsafe { device.get_device_queue(queue_family_index, 0) };
+        let async_compute_queue = if need_async_queue {
+            Some(unsafe { device.get_device_queue(async_family, async_queue_index) })
+        } else {
+            None
+        };
 
         let pool_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(queue_family_index)
@@ -511,6 +569,12 @@ impl VkDeviceContext {
             device,
             queue,
             queue_family_index,
+            async_compute_queue,
+            async_compute_queue_family_index: need_async_queue.then_some(async_family),
+            async_compute_queue_index: if need_async_queue { async_queue_index } else { 0 },
+            async_compute_is_dedicated: async_selection.is_dedicated(),
+            timeline_semaphore_supported,
+            synchronization2_supported,
             cmd_pool,
             mem_props,
             limits: props.limits,

@@ -5,6 +5,7 @@
 //! per-pass GPU timestamps, RGBA8 PNG / RGBA32F readback, and `ark-render-lint E010` verification.
 
 pub mod abi;
+pub mod async_compute;
 pub mod cache;
 pub mod device;
 pub mod executor;
@@ -392,5 +393,56 @@ mod tests {
         assert!(report.warm_cache_stats.pipeline_disk_warm_hits >= 3);
 
         let _ = fs::remove_dir_all(&out_dir);
+    }
+
+    #[test]
+    fn persistent_pipeline_cache_warm_restart_zero_cold_compiles() {
+        use std::sync::Arc;
+
+        use crate::device::VkDeviceContext;
+        use crate::executor::PassExecutor;
+        use crate::selftest_compute::case_compute_alu_cbv_sbuf;
+
+        let cache_dir = PathBuf::from(std::env::temp_dir())
+            .join(format!("ark-vk-warm100-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&cache_dir);
+        fs::create_dir_all(&cache_dir).unwrap();
+
+        // Cold startup: compiles the compute pipeline and persists per-PSO +
+        // master VkPipelineCache artifacts to disk.
+        {
+            let ctx = Arc::new(VkDeviceContext::new(None).expect("init Vulkan 1.3 device"));
+            let mut exec = PassExecutor::new(Arc::clone(&ctx), &cache_dir).unwrap();
+            let report = case_compute_alu_cbv_sbuf(&mut exec).expect("cold compute case");
+            assert!(report.passed, "cold case failed: {}", report.detail);
+            exec.cache_mut().flush().expect("flush cold cache");
+            let stats = exec.cache().stats();
+            assert!(stats.pipeline_disk_lookups >= 1, "cold startup must record a disk lookup");
+            assert!(stats.pipeline_disk_cold_builds >= 1, "first startup is cold by definition");
+        }
+
+        // Warm restart (new device context + executor, same cache dir): every
+        // per-PSO lookup must be a disk warm hit — 100% hits, 0 cold compiles.
+        {
+            let ctx = Arc::new(VkDeviceContext::new(None).expect("init Vulkan 1.3 device (warm)"));
+            let mut exec = PassExecutor::new(Arc::clone(&ctx), &cache_dir).unwrap();
+            let report = case_compute_alu_cbv_sbuf(&mut exec).expect("warm compute case");
+            assert!(report.passed, "warm case failed: {}", report.detail);
+            let stats = exec.cache().stats();
+            assert!(
+                stats.master_cache_loaded_bytes >= 32,
+                "master VkPipelineCache must reload on warm restart, got {} bytes",
+                stats.master_cache_loaded_bytes
+            );
+            assert_eq!(
+                stats.pipeline_disk_cold_builds, 0,
+                "warm restart must perform 0 cold pipeline compiles (stats: {stats:?})"
+            );
+            assert!(stats.is_fully_warm(), "expected 100% disk hits on warm restart: {stats:?}");
+            assert_eq!(stats.disk_hit_ratio, 1.0);
+            assert!(stats.pipeline_disk_warm_hits >= 1);
+        }
+
+        let _ = fs::remove_dir_all(&cache_dir);
     }
 }

@@ -37,6 +37,13 @@ pub const ARK_VK_PSO_KIND_GRAPHICS: u32 = 1;
 pub const ARK_VK_PSO_KIND_COMPUTE: u32 = 2;
 pub const ARK_VK_PSO_KIND_MESH: u32 = 3;
 
+/// PSO registration flag: `vs_or_cs_dxil` / `ps_dxil` slots carry pre-translated
+/// raw SPIR-V binary (little-endian words, `0x07230203` magic) instead of DXIL
+/// containers. ASE's verified `dxbc -> SPIR-V` translator produces these; the
+/// pipeline validates them (`spirv-val` + `OpEntryPoint` extraction + descriptor
+/// reflection) and compiles them through the exact same router/cache path.
+pub const ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH: u32 = 1 << 0;
+
 /// Real imported Vulkan resource binding kinds passed in [`ArkVkBoundResourceC`].
 pub const ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER: u32 = 1;
 pub const ARK_VK_RESOURCE_KIND_STORAGE_BUFFER: u32 = 2;
@@ -232,7 +239,10 @@ pub struct ArkVkPsoRegistrationC {
     pub e010_delta_e_max: f64,
     pub e010_ssim: f64,
     pub e010_failing_tiles: u32,
-    pub _pad0: u32,
+    /// Registration flags (`ARK_VK_PSO_FLAG_*`); occupies the former `_pad0` word
+    /// at offset 92 so the ABI v2 layout (192 B) is byte-identical for all existing
+    /// callers that pass `0`.
+    pub flags: u32,
     pub pso_hash_utf8: *const u8,
     pub pso_hash_len: u64,
     pub pass_signature_utf8: *const u8,
@@ -264,7 +274,7 @@ impl Default for ArkVkPsoRegistrationC {
             e010_delta_e_max: 0.0,
             e010_ssim: 0.0,
             e010_failing_tiles: 0,
-            _pad0: 0,
+            flags: 0,
             pso_hash_utf8: null,
             pso_hash_len: 0,
             pass_signature_utf8: null,
@@ -278,6 +288,22 @@ impl Default for ArkVkPsoRegistrationC {
             root_sig_rts0: null,
             root_sig_rts0_len: 0,
         }
+    }
+}
+
+impl ArkVkPsoRegistrationC {
+    /// `true` when the shader slots carry pre-translated SPIR-V (see
+    /// [`ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH`]) instead of DXIL containers.
+    #[inline]
+    pub const fn is_spirv_passthrough(&self) -> bool {
+        (self.flags & ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH) != 0
+    }
+
+    /// Returns a copy with [`ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH`] set.
+    #[inline]
+    pub const fn with_spirv_passthrough(mut self) -> Self {
+        self.flags |= ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH;
+        self
     }
 }
 
@@ -564,6 +590,8 @@ const _: () = {
     assert!(offset_of!(ArkVkPsoRegistrationC, e010_delta_e_max) == 72);
     assert!(offset_of!(ArkVkPsoRegistrationC, e010_ssim) == 80);
     assert!(offset_of!(ArkVkPsoRegistrationC, e010_failing_tiles) == 88);
+    assert!(offset_of!(ArkVkPsoRegistrationC, flags) == 92);
+    assert!(ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH == 1 << 0);
     assert!(offset_of!(ArkVkPsoRegistrationC, pso_hash_utf8) == 96);
     assert!(offset_of!(ArkVkPsoRegistrationC, pass_signature_utf8) == 112);
     assert!(offset_of!(ArkVkPsoRegistrationC, e010_receipt_hash_utf8) == 128);
