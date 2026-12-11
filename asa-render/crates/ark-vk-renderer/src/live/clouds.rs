@@ -92,17 +92,19 @@ impl VolumetricCloudUniforms {
                 DEFAULT_PLANET_RADIUS_M,
             ],
             sun_dir_intensity: [sdir[0], sdir[1], sdir[2], sun_intensity],
-            sun_color_coverage: [sun_color[0], sun_color[1], sun_color[2], 0.44],
-            sky_zenith_bottom_m: [0.15, 0.44, 0.61, DEFAULT_CLOUD_BOTTOM_M],
-            sky_horizon_top_m: [0.84, 0.88, 0.80, DEFAULT_CLOUD_TOP_M],
+            sun_color_coverage: [sun_color[0], sun_color[1], sun_color[2], 0.50],
+            // Stage 3.2: brighter warm-pale zenith (was dark saturated cyan) + warmer horizon.
+            sky_zenith_bottom_m: [0.27, 0.48, 0.62, DEFAULT_CLOUD_BOTTOM_M],
+            sky_horizon_top_m: [0.88, 0.90, 0.80, DEFAULT_CLOUD_TOP_M],
             wind_offset_time: [wind_x, wind_y, 0.0, time_seconds],
             screen_res_frame_aerial: [
                 screen_width as f32,
                 screen_height as f32,
                 (frame_index & 63) as f32,
-                0.000_045,
+                0.000_070,
             ],
-            cloud_params: [0.68, 0.72, 1.0, 1.15],
+            // Stage 3.2: denser base (0.68->0.80), softer erosion (0.72->0.45), brighter silver/bounce.
+            cloud_params: [0.80, 0.45, 1.15, 1.30],
         }
     }
 
@@ -156,8 +158,8 @@ impl VolumetricCloudUniforms {
         ];
         let bot_m = params.cloud_bottom_km * 1000.0;
         let top_m = (params.cloud_bottom_km + params.cloud_height_km) * 1000.0;
-        // Scale UE5 ExponentialHeightFog density (0.018 default -> 0.000045 m^-1) cleanly for cloud aerial haze.
-        let aerial_density = (params.fog_density * 0.0025).clamp(0.000_008, 0.000_25);
+        // Stage 3.2: stronger aerial haze (0.0025->0.0038) so distant clouds/Obelisk veil into bright sky.
+        let aerial_density = (params.fog_density * 0.0038).clamp(0.000_012, 0.000_35);
         let ambient_bounce = (params.sky_intensity * 0.95).clamp(0.25, 3.0);
         let wind_x = safe_time * 9.5;
         let wind_y = safe_time * 5.2;
@@ -174,7 +176,7 @@ impl VolumetricCloudUniforms {
                 params.sun_color_rgb[0],
                 params.sun_color_rgb[1],
                 params.sun_color_rgb[2],
-                0.44,
+                0.50,
             ],
             sky_zenith_bottom_m: [
                 params.sky_zenith_rgb[0],
@@ -195,7 +197,8 @@ impl VolumetricCloudUniforms {
                 (frame_index & 63) as f32,
                 aerial_density,
             ],
-            cloud_params: [0.68, 0.72, 1.0, ambient_bounce],
+            // Stage 3.2: [density 0.80, soft erosion 0.45, silver 1.15, bounce].
+            cloud_params: [0.80, 0.45, 1.15, ambient_bounce],
         }
     }
 }

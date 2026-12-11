@@ -449,7 +449,8 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
 fn sky_gradient(ray_dir: vec3f) -> vec3f {
     // Live UE5 USkyAtmosphereComponent + USkyLightComponent zenith/horizon Rayleigh-Mie gradient.
     let sky_gain = clamp(frame.sky_lower_hemi_intensity.w / 1.20, 0.25, 2.5);
-    let sky_zenith = frame.sky_zenith_time.rgb * sky_gain;
+    // Stage 3.2: soften saturated dark-cyan zenith toward UE5 bright warm-pale coastal sky (blend to horizon + lift).
+    let sky_zenith = mix(frame.sky_zenith_time.rgb, frame.sky_horizon_fog.rgb, 0.30) * sky_gain * 1.14 + vec3f(0.012, 0.016, 0.008);
     let sky_horizon = frame.sky_horizon_fog.rgb * sky_gain;
     let sky_mid = mix(sky_horizon, sky_zenith, 0.42);
     let elev = clamp(ray_dir.z, 0.0, 1.0);
@@ -505,18 +506,19 @@ fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
     let dist_m = eff * 0.01;
     let h_end = max(world_pos.z - fog_ref_z, 0.0);
     let h_mid_m = 0.5 * (h0 + h_end) * 0.01;
-    let aerial_height_scale = exp(-h_mid_m / 2400.0);
-    let aerial_density_scale = clamp(raw_fog_density / 0.018, 0.45, 1.35);
-    let tau_aerial = min(dist_m * (0.00046 * aerial_height_scale * aerial_density_scale), 1.8);
+    // Stage 3.2: stronger warm aerial perspective so >300 m landmarks (Obelisk) veil into bright haze like UE5.
+    let aerial_height_scale = exp(-h_mid_m / 3600.0);
+    let aerial_density_scale = clamp(raw_fog_density / 0.018, 0.45, 1.60);
+    let tau_aerial = min(dist_m * (0.00080 * aerial_height_scale * aerial_density_scale), 2.6);
 
     let tau_total = max(tau_height + tau_aerial, 0.0);
-    let fog = clamp(1.0 - exp2(-tau_total), 0.0, 0.74);
+    let fog = clamp(1.0 - exp2(-tau_total), 0.0, 0.86);
 
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.14;
     let base_fog_col = min(frame.fog_inscatter_falloff.rgb, vec3f(1.05));
     let height_fog_col = base_fog_col
-        + frame.sun_color_exposure.rgb * vec3f(0.10, 0.09, 0.06) * (0.35 + sun_inscatter);
+        + frame.sun_color_exposure.rgb * vec3f(0.16, 0.11, 0.05) * (0.35 + sun_inscatter);
     let aerial_sky_col = sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.05)));
     let aerial_share = clamp(tau_aerial / max(tau_total, 1e-5), 0.25, 0.85);
     let fog_col = mix(height_fog_col, aerial_sky_col, aerial_share);
@@ -538,7 +540,8 @@ fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic:
     // Physical UE5 USkyLightComponent upper + lower hemisphere irradiance + Lumen ground bounce!
     let sky_intensity = clamp(frame.sky_lower_hemi_intensity.w, 0.10, 4.0);
     let sky_scale = sky_intensity / 1.20;
-    let sun_warm = frame.sun_color_exposure.rgb * vec3f(1.04, 0.96, 0.84);
+    // Stage 3.2: warmer sand-bounce lower hemisphere (golden bounce onto rocks/hands/canopy undersides).
+    let sun_warm = frame.sun_color_exposure.rgb * vec3f(1.14, 0.99, 0.78);
     let sky_upper = mix(frame.sky_horizon_fog.rgb, frame.sky_zenith_time.rgb, smoothstep(0.45, 1.0, up)) * sky_scale;
     let lower_hemi = frame.sky_lower_hemi_intensity.rgb * sun_warm * sky_scale;
     // Calibrated hemisphere diffuse irradiance (brighter upper sky + warm beach bounce for 1P hands & canopy).
@@ -746,7 +749,7 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
 
         var shade_n = surf.normal;
         if (is_foliage_mat && cam_dist > 150.0) {
-            shade_n = normalize(mix(shade_n, vec3f(0.0, 0.0, 1.0), 0.35));
+            shade_n = normalize(mix(shade_n, vec3f(0.0, 0.0, 1.0), 0.45));
         }
         var surf_lit = surf;
         surf_lit.normal = shade_n;
@@ -759,9 +762,10 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let surf_grad = abs(dpdx(surf_luma)) + abs(dpdy(surf_luma));
         let bump_fade_u = 1.0 - smoothstep(2200.0, 12000.0, cam_dist);
         let is_untextured_rock = !has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk;
+        // Stage 3.2: widen warm-sandstone capture to moderately detailed textured rocks (was cold grey rocks_L).
         let is_flat_rock = has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk
             && cam_dist > 160.0 && surf_lit.roughness > 0.65 && surf_lit.metallic < 0.12
-            && surf_grad < 0.012;
+            && surf_grad < 0.030;
         if (is_untextured_rock || is_flat_rock) {
             let p_m = in.world * 0.01;
             let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
@@ -771,17 +775,18 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             let bump_str = select(0.55, 0.28, has_normal_tex_u) * bump_fade_u;
             shade_n = perturb_normal_screen(in.world, shade_n, rock_h, bump_str);
             surf_lit.normal = shade_n;
-            let sandstone = mix(vec3f(0.26, 0.17, 0.088), vec3f(0.62, 0.40, 0.21), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
+            let sandstone = mix(vec3f(0.30, 0.19, 0.10), vec3f(0.69, 0.45, 0.24), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
             let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
-            let detail_blend = select(0.52, 0.78, is_untextured_rock);
+            let detail_blend = select(0.62, 0.84, is_untextured_rock);
             surf_lit.albedo = mix(surf_lit.albedo, sandstone * pore_mod, detail_blend);
             surf_lit.ao *= mix(0.52, 1.0, smoothstep(-0.20, 0.52, shade_n.z));
             surf_lit.roughness = clamp(0.74 + 0.18 * (1.0 - n_fine), 0.56, 0.94);
         } else if (is_foliage_mat) {
             // Preserve true UE5 BaseColor * FoliageTint (no artificial yellow-green double-tint!) and
             // clamp grazing leaf roughness so distant canopy cards don't sparkle with HFx > 1.5x.
-            surf_lit.roughness = clamp(surf_lit.roughness, 0.44, 0.92);
-            surf_lit.subsurface_strength = max(surf_lit.subsurface_strength, 0.58);
+            // Stage 3.2: clamp grazing specular sparkle (HFx) + lift two-sided SSS yellow-green transmission.
+            surf_lit.roughness = clamp(surf_lit.roughness, 0.60, 0.94);
+            surf_lit.subsurface_strength = max(surf_lit.subsurface_strength, 0.72);
         }
 
         var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
@@ -793,9 +798,13 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             // so shaded palms retain UE5 Lumen GI luminance instead of crushing to dLuma = -12.9.
             let rear_sun_block = smoothstep(0.24, 0.78, dot(v, sun_dir));
             shadow *= mix(1.0, 0.42, rear_sun_block);
-            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.065, 0.044, 0.032)) * vec3f(1.08, 0.98, 0.92);
-            surf_lit.roughness = clamp(surf_lit.roughness, 0.48, 0.80);
-            surf_lit.ao = max(surf_lit.ao, 0.76);
+            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.075, 0.052, 0.038)) * vec3f(1.10, 0.99, 0.93);
+            surf_lit.roughness = clamp(surf_lit.roughness, 0.52, 0.82);
+            surf_lit.ao = max(surf_lit.ao, 0.80);
+            // Stage 3.2: subtle skin micro-relief so 1P hands are not waxy-smooth.
+            let skin_luma_u = dot(surf_lit.albedo, vec3f(0.299, 0.587, 0.114));
+            shade_n = perturb_normal_screen(in.world, shade_n, skin_luma_u, 0.16);
+            surf_lit.normal = shade_n;
         }
         let eff_shadow = select(shadow, mix(0.36, 1.0, shadow), is_foliage_mat);
 
@@ -854,11 +863,11 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             if (is_1p_mesh) {
                 // Physical skin subsurface wrap + live hemisphere beach/sky Lumen GI bounce on 1P hands.
                 let wrap_skin = clamp((dot(shade_n, sun_dir) + 0.45) / 1.45, 0.0, 1.0);
-                color += (surf_lit.albedo / PI) * sun_rad * (0.24 * wrap_skin) * eff_shadow;
+                color += (surf_lit.albedo / PI) * sun_rad * (0.32 * wrap_skin) * eff_shadow;
                 let sky_s = clamp(frame.sky_lower_hemi_intensity.w / 1.20, 0.35, 2.5);
                 let hemi_skin = mix(frame.sky_lower_hemi_intensity.rgb, frame.sky_horizon_fog.rgb, 0.45) * sky_s;
                 let up_fill = 0.60 + 0.40 * max(shade_n.z, 0.0);
-                color += surf_lit.albedo * hemi_skin * (0.72 * up_fill);
+                color += surf_lit.albedo * hemi_skin * (0.85 * up_fill);
             }
             if (is_obelisk && dot(surf_lit.emissive, vec3f(1.0)) < 1e-3) {
                 let core_band = smoothstep(0.62, 0.94, abs(sin(in.world.z * 0.00055))) * (1.0 - abs(shade_n.z));
@@ -919,8 +928,8 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
         let height = n_med * 0.24 + n_fine * 0.38 + n_pore * 0.38;
         n = perturb_normal_screen(in.world, n, height, 0.60 * bump_fade);
-        let base_ochre = mix(vec3f(0.26, 0.17, 0.088), vec3f(0.60, 0.39, 0.21), n_med);
-        let base_rock = mix(albedo_raw, base_ochre, 0.80);
+        let base_ochre = mix(vec3f(0.30, 0.19, 0.10), vec3f(0.67, 0.44, 0.24), n_med);
+        let base_rock = mix(albedo_raw, base_ochre, 0.86);
         let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
         cavity_ao = mix(0.48, 1.0, smoothstep(-0.20, 0.52, n.z));
         albedo = base_rock * pore_mod;
@@ -936,14 +945,14 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let bump_fade = 1.0 - smoothstep(2200.0, 12000.0, dist);
         let p_m = in.world * 0.01;
         let is_pale_rock = dist > 160.0 && roughness > 0.72 && metallic < 0.1
-            && (sat < 0.55 || tex_grad < 0.012);
+            && (sat < 0.62 || tex_grad < 0.030);
         if (is_pale_rock) {
             let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
             let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
             let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
-            let sandstone = mix(vec3f(0.26, 0.17, 0.088), vec3f(0.60, 0.39, 0.21), clamp(luma * 0.55 + n_med * 0.45, 0.0, 1.0));
+            let sandstone = mix(vec3f(0.30, 0.19, 0.10), vec3f(0.67, 0.44, 0.24), clamp(luma * 0.55 + n_med * 0.45, 0.0, 1.0));
             let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
-            let detail_blend = select(0.80, 0.66, tex_grad > 0.006);
+            let detail_blend = select(0.86, 0.72, tex_grad > 0.010);
             albedo = mix(albedo_raw, sandstone * pore_mod, detail_blend);
             cavity_ao = mix(0.48, 1.0, smoothstep(-0.20, 0.52, n.z));
             let rock_h = luma * 0.22 + n_med * 0.20 + n_fine * 0.28 + n_pore * 0.30;
@@ -963,7 +972,7 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     let is_1p_mesh = cam_dist < 130.0 && !is_obelisk;
 
     // UE5 canopy normal transfer (smooths wild per-card foliage normals -> higher structural coherence!)
-    let shade_n = select(n, normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.42)), is_foliage_leaf);
+    let shade_n = select(n, normalize(mix(n, vec3f(0.0, 0.0, 1.0), 0.52)), is_foliage_leaf);
     var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
     if (!is_1p_mesh) {
         shadow *= sample_cloud_shadow_transmittance(in.world, sun_dir);
@@ -972,16 +981,17 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     var color = vec3f(0.0);
     if (is_foliage_leaf) {
         // UE5 Two-Sided Foliage: warm sunlit golden-lime canopy calibrated to UE5 trees_R luma & std!
-        let foliage_sss = max(subsurface, 0.54);
-        let canopy_shadow = mix(0.28, 1.0, shadow);
-        let leaf_tinted = mix(albedo, albedo * vec3f(1.12, 1.18, 0.66), 0.45);
-        let leaf_albedo = mix(vec3f(0.085, 0.105, 0.032), leaf_tinted, 0.82);
-        let wrap_n_dot_l = clamp((dot(shade_n, sun_dir) + 0.74) / 1.74, 0.0, 1.0);
-        let two_sided_trans = abs(dot(n, sun_dir)) * 0.20 + 0.14;
-        let sss_col = leaf_albedo * vec3f(1.18, 1.24, 0.60);
-        color = eval_pbr(leaf_albedo, clamp(roughness, 0.55, 0.92), 0.0, shade_n, v, sun_dir, sun_rad) * canopy_shadow;
-        color += sss_col * sun_rad * (foliage_sss * (0.16 * wrap_n_dot_l + 0.08 * two_sided_trans)) * canopy_shadow;
-        color += leaf_albedo * vec3f(0.055, 0.072, 0.028) * foliage_sss;
+        // Stage 3.2: brighter warm yellow-green sunlit fronds + stronger two-sided SSS transmission.
+        let foliage_sss = max(subsurface, 0.68);
+        let canopy_shadow = mix(0.34, 1.0, shadow);
+        let leaf_tinted = mix(albedo, albedo * vec3f(1.18, 1.24, 0.68), 0.52);
+        let leaf_albedo = mix(vec3f(0.105, 0.135, 0.042), leaf_tinted, 0.82);
+        let wrap_n_dot_l = clamp((dot(shade_n, sun_dir) + 0.80) / 1.80, 0.0, 1.0);
+        let two_sided_trans = abs(dot(n, sun_dir)) * 0.26 + 0.18;
+        let sss_col = leaf_albedo * vec3f(1.24, 1.30, 0.62);
+        color = eval_pbr(leaf_albedo, clamp(roughness, 0.62, 0.94), 0.0, shade_n, v, sun_dir, sun_rad) * canopy_shadow;
+        color += sss_col * sun_rad * (foliage_sss * (0.22 * wrap_n_dot_l + 0.12 * two_sided_trans)) * canopy_shadow;
+        color += leaf_albedo * vec3f(0.070, 0.090, 0.036) * foliage_sss;
     } else if (is_1p_mesh) {
         // First-person character hands: physical torso/head rear-sun self-occlusion + subtle skin relief + warm beach bounce!
         let skin_luma = dot(tex.rgb, vec3f(0.299, 0.587, 0.114));
@@ -989,11 +999,11 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let rear_sun_block = smoothstep(0.15, 0.65, dot(v, sun_dir));
         shadow *= mix(1.0, 0.08, rear_sun_block);
         let canopy_occ = mix(1.24, 1.0, shadow);
-        let skin_albedo = albedo * vec3f(1.06, 0.94, 0.86);
-        color = eval_pbr(skin_albedo, clamp(roughness, 0.56, 0.84), metallic, skin_n, v, sun_dir, sun_rad) * shadow;
+        let skin_albedo = albedo * vec3f(1.09, 0.97, 0.89);
+        color = eval_pbr(skin_albedo, clamp(roughness, 0.54, 0.82), metallic, skin_n, v, sun_dir, sun_rad) * shadow;
         if (subsurface > 0.01) {
-            let wrap_n_dot_l = clamp((dot(skin_n, sun_dir) + 0.30) / 1.30, 0.0, 1.0);
-            color += skin_albedo * sun_rad * (subsurface * 0.10 * wrap_n_dot_l) * shadow;
+            let wrap_n_dot_l = clamp((dot(skin_n, sun_dir) + 0.40) / 1.40, 0.0, 1.0);
+            color += skin_albedo * sun_rad * (subsurface * 0.16 * wrap_n_dot_l) * shadow;
         }
         cavity_ao *= canopy_occ;
         albedo = skin_albedo;
@@ -1108,8 +1118,8 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let grain = clamp(1.0 + (mid_n - 0.5) * 0.10 + sand_hf * mix(0.22, 0.80, near_fade), 0.74, 1.26);
     let sand_ripple = sin(world_xy_m.x * 3.0 + world_xy_m.y * 1.5 + mid_n * 2.5) * 0.5 + 0.5;
     let sand_h = mid_n * 0.14 + fine_grain * 0.40 + micro_grit * 0.30 + sand_ripple * 0.08 + pebble_mask * 0.18;
-    let pebble_col = vec3f(0.36, 0.27, 0.17) * (0.85 + 0.30 * fine_grain);
-    let dry_sand_base = vec3f(0.52, 0.338, 0.175) * (0.93 + 0.14 * macro_n) * grain;
+    let pebble_col = vec3f(0.40, 0.30, 0.19) * (0.85 + 0.30 * fine_grain);
+    let dry_sand_base = vec3f(0.58, 0.375, 0.19) * (0.93 + 0.14 * macro_n) * grain;
     let dry_sand_col = mix(dry_sand_base, pebble_col, pebble_mask * 0.34 * near_fade);
     let dry_sand_rough = mix(0.90, 0.76, pebble_mask * 0.5);
 
@@ -1119,7 +1129,7 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let wet_shore_col = vec3f(0.24, 0.158, 0.082) * grain;
     let wet_sand_col = mix(seabed_col, wet_shore_col, above_sea);
     let shore_sheen = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(14.0, 42.0, h_above_water));
-    let wet_sand_rough = mix(0.62, 0.32, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
+    let wet_sand_rough = mix(0.58, 0.22, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
     let wet_h = mid_n * 0.10 + fine_grain * 0.24 + micro_grit * 0.16;
 
     // Layer B: Lush Tropical Island Grass & Warm Jungle Loam/Dirt
@@ -1134,8 +1144,8 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
 
     // Layer A: Triplanar Layered Sandstone / Cliff Rock with Crisp Slope Micro-Normals
     let rock_tri = triplanar_rock_strata(world_p_m, geom_n);
-    let cliff_ochre = mix(vec3f(0.24, 0.155, 0.082), vec3f(0.50, 0.33, 0.175), rock_tri.x);
-    let cliff_col = cliff_ochre * (0.82 + 0.36 * rock_tri.y);
+    let cliff_ochre = mix(vec3f(0.28, 0.18, 0.095), vec3f(0.57, 0.375, 0.20), rock_tri.x);
+    let cliff_col = cliff_ochre * (0.90 + 0.36 * rock_tri.y);
     let cliff_rough = clamp(0.76 + 0.16 * (1.0 - rock_tri.y), 0.60, 0.94);
     let rock_h = rock_tri.x * 0.52 + rock_tri.y * 0.48;
 
@@ -1145,7 +1155,7 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     // Extra shoreline wet sheen band tightly along water_level_z when water is active
     if (frame.water_and_cam.y > 0.5) {
         let tidal_wet = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(14.0, 36.0, h_above_water)) * (1.0 - w_rock * 0.7);
-        roughness = mix(roughness, 0.36, tidal_wet * 0.55);
+        roughness = mix(roughness, 0.24, tidal_wet * 0.68);
     }
 
     let combined_h = sand_h * w_dry + wet_h * w_wet + grass_h * w_grass + rock_h * w_rock;
@@ -1347,7 +1357,8 @@ struct PostOut {
 
 fn post_sky_gradient(ray_dir: vec3f) -> vec3f {
     let sky_gain = clamp(post_frame.sky_lower_hemi_intensity.w / 1.20, 0.25, 2.5);
-    let sky_zenith = post_frame.sky_zenith_time.rgb * sky_gain;
+    // Stage 3.2: match sky_gradient zenith softening (bright warm-pale, not dark saturated cyan).
+    let sky_zenith = mix(post_frame.sky_zenith_time.rgb, post_frame.sky_horizon_fog.rgb, 0.30) * sky_gain * 1.14 + vec3f(0.012, 0.016, 0.008);
     let sky_horizon = post_frame.sky_horizon_fog.rgb * sky_gain;
     let sky_mid = mix(sky_horizon, sky_zenith, 0.42);
     let elev = clamp(ray_dir.z, 0.0, 1.0);

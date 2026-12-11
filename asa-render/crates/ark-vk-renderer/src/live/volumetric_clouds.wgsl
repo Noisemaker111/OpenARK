@@ -237,10 +237,11 @@ fn sample_cloud_volume_aa(p_rel_m: vec3f, detail_weight: f32) -> CloudSample {
         );
         let detail = textureSampleLevel(cloud_detail_tex, cloud_linear_sampler, detail_uvw, 0.0).rgb;
         let high_freq_fbm = detail.r * 0.625 + detail.g * 0.25 + detail.b * 0.125;
-        // Bottoms are wispy/billowy, tops are crisply sculpted cauliflower puffs.
+        // Stage 3.2: softer erosion (pinched 0.28->0.14, softened curve) kills speckled alpha-cutout edges (HFx=10x).
         let detail_mod = mix(high_freq_fbm, 1.0 - high_freq_fbm, clamp(h * 8.0, 0.0, 1.0));
         let erode_strength = cloud.cloud_params.y * detail_weight;
-        d = remap_sat(d, detail_mod * 0.28 * erode_strength, 1.0, 0.0, 1.0);
+        let eroded = remap_sat(d, detail_mod * 0.14 * erode_strength, 1.0, 0.0, 1.0);
+        d = eroded * eroded * (3.0 - 2.0 * eroded);
     }
 
     // Soft bottom feathering + configurable global density scale.
@@ -317,19 +318,18 @@ fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample:
         c_pow *= 0.55;
     }
 
-    // Sun energy calibrated to UE5 TheIsland_WP sky_clouds luma (~208 sRGB).
-    let sun_col = cloud.sun_color_coverage.rgb * cloud.sun_dir_intensity.w * 3.65;
+    // Stage 3.2: raise sun brightness toward UE5 bright billowing cumulus deck (was thin/dim).
+    let sun_col = cloud.sun_color_coverage.rgb * cloud.sun_dir_intensity.w * 4.35;
     let direct_lum = sun_col * direct_scatter * powder_mix;
 
-    // Luminous tropical sky-dome + sunlit ocean/beach bounce from below (ambient multi-scatter),
-    // driven dynamically from live UE5 zenith/horizon sky uniforms + sky_intensity bounce.
+    // Luminous tropical sky-dome + warm sunlit underside bounce (Stage 3.2: warmer + brighter undersides).
     let h = local_sample.height_frac;
-    let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(0.98, 1.00, 0.98), 0.38);
+    let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(1.02, 1.02, 0.99), 0.38);
     let warm_bottom = mix(cloud.sky_zenith_bottom_m.rgb, cloud.sky_horizon_top_m.rgb, 0.58)
-        * (0.88 * cloud.cloud_params.w);
+        * vec3f(1.06, 0.94, 0.80) * (1.02 * cloud.cloud_params.w);
     let ambient_tint = mix(warm_bottom, sky_top, smoothstep(0.05, 0.78, h));
-    let ambient_ao = mix(0.64, 1.0, smoothstep(0.0, 0.65, h)) * exp(-tau * 0.07);
-    let ambient_lum = ambient_tint * (0.76 * ambient_ao);
+    let ambient_ao = mix(0.72, 1.0, smoothstep(0.0, 0.65, h)) * exp(-tau * 0.05);
+    let ambient_lum = ambient_tint * (0.96 * ambient_ao);
 
     return direct_lum + ambient_lum;
 }
@@ -451,16 +451,16 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
         let dt = min(step_m, t_end - t);
         let coarse = sample_cloud_volume_aa(p_rel_m, 0.0);
         if (coarse.density > 0.002) {
-            // Nyquist band-limit 32^3 detail erosion against pixel footprint (crisp at 1080p, smooth at horizon/low-res).
+            // Nyquist band-limit 32^3 detail erosion (Stage 3.2: wider fade 14->72 m kills horizon speckle HFx=10x).
             let footprint_m = t * pixel_rad;
-            let detail_aa = 1.0 - smoothstep(18.0, 56.0, footprint_m);
+            let detail_aa = 1.0 - smoothstep(14.0, 72.0, footprint_m);
             var sample_c = coarse;
             if (detail_aa > 0.02) {
                 sample_c = sample_cloud_volume_aa(p_rel_m, detail_aa);
             }
             if (sample_c.density > 0.001) {
                 let light_rad = march_sun_light(p_rel_m, sun_dir, cos_theta, sample_c, jitter * jitter_aa);
-                let sigma_e = sample_c.density * mix(0.0085, 0.022, detail_aa);
+                let sigma_e = sample_c.density * mix(0.011, 0.024, detail_aa);
                 let step_trans = exp(-sigma_e * dt);
                 // Energy-conserving analytical step integration (Sebastian Hillaire, Frostbite / UE5).
                 let step_scatter = (light_rad - light_rad * step_trans) / max(sigma_e, 1e-5);
@@ -488,6 +488,7 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
     let final_rgb = mix(scattered, aerial_sky * opacity, aerial_factor);
 
     // Soft horizon extinction prevents hard edge pop at planetary grazing angles.
-    let horizon_soft = smoothstep(-0.005, 0.065, ray_dir.z);
+    // Stage 3.2: softer horizon extinction prevents hard/thin cloud-edge pop at grazing angles.
+    let horizon_soft = smoothstep(-0.01, 0.10, ray_dir.z);
     return vec4f(final_rgb * horizon_soft, opacity * horizon_soft);
 }
