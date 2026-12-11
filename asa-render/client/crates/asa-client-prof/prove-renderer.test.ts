@@ -364,14 +364,17 @@ describe("prove-renderer --capture-d3d12 CLI, env wiring & ark-dxil-vk summary",
         rtReadback: true,
         captureFrameIndex: 75,
       },
-      parentEnv: {},
+      parentEnv: { ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES: "180" },
     });
 
     expect(env.ASA_CAPTURE_D3D12_FRAME).toBe("1");
     expect(env.ASA_CAPTURE_D3D12_OUT).toBe(path.join(runDir, "d3d12-capture"));
-    expect(env.ASA_CAPTURE_D3D12_PASS_FILTER).toBe("BasePass");
-    expect(env.ASA_CAPTURE_D3D12_RT_READBACK).toBe("1");
+    expect(env.ASA_CAPTURE_PASS_FILTER).toBe("BasePass");
+    expect(env.ASA_CAPTURE_RT_READBACK).toBe("1");
+    expect(env.ASA_CAPTURE_D3D12_PASS_FILTER).toBeUndefined();
+    expect(env.ASA_CAPTURE_D3D12_RT_READBACK).toBeUndefined();
     expect(env.ASA_CAPTURE_D3D12_FRAME_INDEX).toBe("75");
+    expect(env.ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES).toBe("180");
     expect(env.ASA_RUST_RENDERER).toBe("0");
     expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
     expect(env.ASA_PROF_RUN).toBe("d3d12_capture");
@@ -414,11 +417,14 @@ describe("prove-renderer --capture-d3d12 CLI, env wiring & ark-dxil-vk summary",
     try {
       const captureDir = path.join(tmp, "d3d12-capture");
       const shadersDir = path.join(captureDir, "shaders");
+      const passesDir = path.join(captureDir, "passes");
       const spirvDir = path.join(tmp, "spirv");
       mkdirSync(shadersDir, { recursive: true });
+      mkdirSync(passesDir, { recursive: true });
       writeFileSync(path.join(shadersDir, "aa11.dxil"), Buffer.from("DXBC"));
       writeFileSync(path.join(shadersDir, "bb22.dxil"), Buffer.from("DXBC"));
       writeFileSync(path.join(captureDir, "rt_basepass.png"), Buffer.from("PNG"));
+      writeFileSync(path.join(passesDir, "0_rt_R16G16B16A16_FLOAT_1.png"), Buffer.from("PNG"));
 
       const manifest: D3d12CaptureManifest = {
         schema_version: 1,
@@ -483,7 +489,10 @@ console.log(json);
       expect(summary.matchedRdgPassCount).toBe(2);
       expect(summary.matchedPassNames).toEqual(["Scene/BasePass", "Scene/BasePassVelocity"]);
       expect(summary.matchedShaderCount).toBe(2);
-      expect(summary.rtReadbackFiles).toEqual([path.join(captureDir, "rt_basepass.png")]);
+      expect(summary.rtReadbackFiles).toEqual([
+        path.join(captureDir, "rt_basepass.png"),
+        path.join(passesDir, "0_rt_R16G16B16A16_FLOAT_1.png"),
+      ]);
       expect(summary.translation.total).toBe(2);
       expect(summary.translation.translated).toBe(2);
       expect(summary.translation.failed).toBe(0);
