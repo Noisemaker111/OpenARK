@@ -1,0 +1,35 @@
+name: Check
+# The fast gate every pull request into main must pass (about 2 minutes): the root offline check,
+# both engines' TypeScript, and nothing that needs the games, a GPU or live servers.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install engine tool dependencies
+        run: |
+          (cd asa-render && bun install --frozen-lockfile)
+          (cd ark-render && bun install --frozen-lockfile)
+      - name: Root offline check
+        run: bun run check
+      - name: Typecheck ASA tools
+        working-directory: asa-render
+        run: bunx tsc --noEmit -p .
+      - name: Typecheck ASE tools
+        working-directory: ark-render
+        run: bunx tsc --noEmit -p .
