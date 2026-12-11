@@ -114,6 +114,25 @@ const RECEIPT_FLUSH_FRAME_INTERVAL: u64 = 30;
 const DEFAULT_STALE_EVICT_FRAMES: u64 = 300;
 /// Maximum push constant bytes forwarded across `'ARKV'` C-ABI (from shared `abi.rs`).
 const MAX_PUSH_CONST_LEN: usize = ARK_VK_MAX_PUSH_CONST_LEN;
+/// Top of the copied-resource id space. Regular imported resources use the
+/// D3D12 resource pointer as `resource_id`; copied upload-heap CBV snapshots
+/// use `COPY_RESOURCE_ID_BASE + fnv1a(ptr, offset)` so they can never collide
+/// with a heap pointer, and are evicted (never kept) after one submit.
+const COPY_RESOURCE_ID_BASE: u64 = 0xC000_0000_0000_0000;
+/// Max bytes of one copied root-buffer range (one CBV register range is
+/// <= 64 KiB by D3D12 spec; mirrors the bridge `initial_data` gate).
+const MAX_COPIED_ROOT_BUFFER_BYTES: u64 = 64 * 1024;
+
+/// FNV-1a 64 over `(ptr, byte_offset)` — stable copied-snapshot resource id
+/// (offset included so distinct slices of one ring buffer stay distinct).
+pub fn copied_resource_id(ptr: usize, byte_offset: u64) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in (ptr as u64).to_le_bytes().into_iter().chain(byte_offset.to_le_bytes()) {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    COPY_RESOURCE_ID_BASE | (h & 0x3FFF_FFFF_FFFF_FFFF)
+}
 
 // Vulkan `VkPipelineStageFlags` raw bit values (`ash::vk::PipelineStageFlags` is `#[repr(transparent)] u32`).
 const VK_PIPELINE_STAGE_COMPUTE_SHADER: u32 = 0x0000_0800;
@@ -1067,6 +1086,12 @@ pub struct BoundRootBuffer {
     pub resource_ptr: usize,
     pub byte_offset: u64,
     pub range_bytes: u64,
+    /// CPU-mapped pointer to the live bytes at `byte_offset` when the buffer
+    /// sits in a CPU-visible (UPLOAD) heap and could be mapped at capture
+    /// time. `None` keeps today's fail-closed behavior for that binding
+    /// (the bridge still rejects any binding it cannot resolve to a real
+    /// imported/copied Vulkan resource before submit).
+    pub cpu_data_ptr: usize,
 }
 
 /// Active input-assembler vertex buffer slot captured from `IASetVertexBuffers`.
@@ -1395,6 +1420,9 @@ pub struct RealShaderPassCoordinator {
     registered_psos: HashMap<String, RegisteredClientPso>,
     skipped_mesh_psos: u64,
     unshared_resource_skips: u64,
+    /// Copied upload-heap CBV snapshots imported for the current submit and
+    /// evicted immediately after it (ring contents change per frame).
+    pending_copy_evictions: Vec<u64>,
     shadow_rejected_psos: HashSet<String>,
     policies: HashMap<(String, String), PassPolicySpec>,
     auto_shadow_policies: HashSet<(String, String)>,
@@ -1472,6 +1500,7 @@ impl RealShaderPassCoordinator {
             registered_psos: HashMap::new(),
             skipped_mesh_psos: 0,
             unshared_resource_skips: 0,
+            pending_copy_evictions: Vec::new(),
             shadow_rejected_psos: HashSet::new(),
             policies: HashMap::new(),
             auto_shadow_policies: HashSet::new(),
@@ -2032,6 +2061,15 @@ impl RealShaderPassCoordinator {
         drop(entries);
     }
 
+    /// Evicts copied-snapshot resource ids that never entered `resource_table`.
+    fn evict_entries_from_backend_ids(&mut self, ids: &[u64]) {
+        if let Some(backend) = self.backend.as_mut() {
+            for &id in ids {
+                let _ = backend.evict_resource(id);
+            }
+        }
+    }
+
     /// Invalidates a destroyed/recreated D3D12 resource and closes its Vulkan + Win32 handles immediately.
     pub fn invalidate_resource(&mut self, resource_ptr: usize) {
         self.tracked_resources.remove(&resource_ptr);
@@ -2457,6 +2495,24 @@ impl RealShaderPassCoordinator {
         byte_offset: u64,
         range_bytes: u64,
     ) {
+        self.on_cl_set_root_va_with_cpu(
+            cl_id, kind, root_param_index, resource_ptr, byte_offset, range_bytes, 0,
+        );
+    }
+
+    /// [`on_cl_set_root_va`] plus the live CPU pointer for CPU-visible
+    /// UPLOAD-heap buffers (snapshotted at submit time; see
+    /// `import_copied_root_buffer`).
+    pub fn on_cl_set_root_va_with_cpu(
+        &mut self,
+        cl_id: usize,
+        kind: RootBindKind,
+        root_param_index: u32,
+        resource_ptr: usize,
+        byte_offset: u64,
+        range_bytes: u64,
+        cpu_data_ptr: usize,
+    ) {
         if resource_ptr == 0 {
             return;
         }
@@ -2467,6 +2523,7 @@ impl RealShaderPassCoordinator {
             resource_ptr,
             byte_offset,
             range_bytes,
+            cpu_data_ptr,
         };
         if kind.is_compute() {
             state.comp_root_buffers.insert(root_param_index, rec);
@@ -3263,6 +3320,9 @@ impl RealShaderPassCoordinator {
             };
             backend.submit_pass(&submit, &mut receipt_c)
         };
+        // Copied upload-heap CBV snapshots were one-submit scratch: evict now
+        // (ring contents are rewritten per frame; never reuse stale bytes).
+        self.evict_pending_copy_imports();
 
         // Hardware GPU anti-TDR safety gate: passes without 100% real imported Vulkan resources
         // return `ARK_VK_ERR_UNBOUND_RESOURCE` BEFORE `vkQueueSubmit`. Record cleanly as
@@ -3515,20 +3575,80 @@ impl RealShaderPassCoordinator {
         Ok(exported_or_hit)
     }
 
+    /// Snapshots one CPU-visible root-buffer range into a real Vulkan buffer
+    /// (`win32_handle == 0` + `initial_data` = the live mapped bytes). Zero-TDR
+    /// by construction: the bridge only creates the host buffer when the
+    /// import carries real bytes, and still fails closed on any mismatch.
+    /// Returns the copied resource id on success; `None` keeps today's
+    /// fail-closed fallback for that binding.
+    fn import_copied_root_buffer(&mut self, rb: &BoundRootBuffer) -> Option<u64> {
+        if rb.resource_ptr == 0 || rb.cpu_data_ptr == 0 || rb.range_bytes == 0 {
+            return None;
+        }
+        let tracked = self.tracked_resources.get(&rb.resource_ptr)?;
+        let ImportedResourceKind::Buffer(buf) = &tracked.kind else {
+            return None;
+        };
+        let avail = buf.size_bytes.checked_sub(rb.byte_offset)?;
+        let range = rb.range_bytes.min(avail).min(MAX_COPIED_ROOT_BUFFER_BYTES);
+        if range == 0 {
+            return None;
+        }
+        let id = copied_resource_id(rb.resource_ptr, rb.byte_offset);
+        let Some(backend) = self.backend.as_mut() else {
+            return None;
+        };
+        let desc = ArkVkResourceImportC {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            resource_id: id,
+            generation: 1,
+            win32_handle: 0,
+            adapter_luid: 0,
+            import_kind: ARK_VK_IMPORT_KIND_BUFFER,
+            dxgi_format: 0,
+            width: 0,
+            height: 0,
+            depth_or_array_layers: 1,
+            mip_levels: 1,
+            sample_count: 1,
+            usage_flags: 0,
+            size_bytes: range,
+            initial_data: rb.cpu_data_ptr as *const u8,
+            initial_data_len: range,
+        };
+        if backend.import_resource(&desc) != ARK_VK_OK {
+            return None;
+        }
+        self.pending_copy_evictions.push(id);
+        Some(id)
+    }
+
+    /// Evicts every copied snapshot imported for the last submit.
+    fn evict_pending_copy_imports(&mut self) {
+        if self.pending_copy_evictions.is_empty() {
+            return;
+        }
+        let ids = std::mem::take(&mut self.pending_copy_evictions);
+        self.evict_entries_from_backend_ids(&ids);
+    }
+
     fn build_bound_resources_c(
-        &self,
+        &mut self,
         req: &PassSubmissionRequest,
         pso: &PsoRegistrationInput,
     ) -> Vec<ArkVkBoundResourceC> {
-        let Some(table) = self.resource_table.as_ref() else {
+        if self.resource_table.is_none() {
             return Vec::new();
-        };
-        let is_imported = |ptr: usize| -> Option<(u64, ImportedResourceKind)> {
+        }
+        // On-demand lookup (no retained borrow): the root-buffer loop may
+        // import copied snapshots (`&mut self`) while resolving bindings.
+        let is_imported = |this: &Self, ptr: usize| -> Option<(u64, ImportedResourceKind)> {
             if ptr == 0 {
                 return None;
             }
-            let entry = table.get(ptr as u64)?;
-            Some((entry.shared.resource_id, entry.shared.kind))
+            let entry = this.resource_table.as_ref()?.get(ptr as u64)?;
+            Some((entry.shared.resource_id, entry.shared.kind.clone()))
         };
 
         // Prefer the CL's active root signature (may be a superset of the
@@ -3600,7 +3720,7 @@ impl RealShaderPassCoordinator {
                     let Some((res_ptr, byte_off)) = self.resolve_table_slot(gpu_handle, entry_idx) else {
                         continue;
                     };
-                    let Some((res_id, res_kind)) = is_imported(res_ptr) else {
+                    let Some((res_id, res_kind)) = is_imported(self, res_ptr) else {
                         continue;
                     };
                     let binding = base_binding.saturating_add(range.shader_register).saturating_add(slot);
@@ -3641,8 +3761,34 @@ impl RealShaderPassCoordinator {
         let mut fallback_srv_reg = 0u32;
         let mut fallback_uav_reg = 0u32;
 
-        for rb in &req.root_buffers {
-            let Some((res_id, kind)) = is_imported(rb.resource_ptr) else {
+        for rb in req.root_buffers.iter() {
+            // CPU-visible UPLOAD root buffers (UE constant ring buffers) can
+            // never be SHARED/exported: snapshot the live mapped bytes into a
+            // real Vulkan buffer instead of dropping the binding (the
+            // bridge's `missing UniformBuffer` fallback on rt_939). The
+            // snapshot is evicted right after this submit.
+            // `cpu_data_ptr != 0` is itself proof of CPU visibility (the hook
+            // only Maps live UPLOAD-heap resources); tracked `heap_type` is
+            // frequently `None` for ObservedView-tracked UE ring buffers.
+            let copied_id = if is_imported(self, rb.resource_ptr).is_none()
+                && rb.cpu_data_ptr != 0
+            {
+                self.import_copied_root_buffer(rb)
+            } else {
+                None
+            };
+            let Some((res_id, kind)) = is_imported(self, rb.resource_ptr).or_else(|| {
+                copied_id.map(|id| {
+                    (
+                        id,
+                        ImportedResourceKind::Buffer(SharedD3d12BufferDesc::new(
+                            rb.range_bytes.min(MAX_COPIED_ROOT_BUFFER_BYTES),
+                            0,
+                            BufferUsageFlags::ALL_GPU_PASS,
+                        )),
+                    )
+                })
+            }) else {
                 continue;
             };
             // Root SRV/UAV textures (e.g. t64 space3): emit sampled/storage
@@ -3810,7 +3956,7 @@ impl RealShaderPassCoordinator {
         if pso.kind == PsoKind::Graphics {
             for vb in &req.vertex_buffers {
                 let Some((res_id, ImportedResourceKind::Buffer(buf_desc))) =
-                    is_imported(vb.resource_ptr)
+                    is_imported(self, vb.resource_ptr)
                 else {
                     continue;
                 };
@@ -3834,7 +3980,7 @@ impl RealShaderPassCoordinator {
             }
             if let Some(ib) = req.index_buffer {
                 if let Some((res_id, ImportedResourceKind::Buffer(buf_desc))) =
-                    is_imported(ib.resource_ptr)
+                    is_imported(self, ib.resource_ptr)
                 {
                     let avail = buf_desc.size_bytes.saturating_sub(ib.byte_offset);
                     let range = if ib.size_bytes > 0 {
@@ -3856,7 +4002,7 @@ impl RealShaderPassCoordinator {
                 }
             }
             for &(rt_idx, ptr) in &req.rtv_resource_ptrs {
-                if let Some((res_id, ImportedResourceKind::Texture(_))) = is_imported(ptr) {
+                if let Some((res_id, ImportedResourceKind::Texture(_))) = is_imported(self, ptr) {
                     // offset_or_layout=1: content persists across D3D12 draws,
                     // so the bridge seeds shadow offscreens with a LOAD copy.
                     out.push(ArkVkBoundResourceC::imported(
@@ -3871,7 +4017,7 @@ impl RealShaderPassCoordinator {
                 }
             }
             if let Some(dsv_ptr) = req.dsv_resource_ptr {
-                if let Some((res_id, ImportedResourceKind::Texture(_))) = is_imported(dsv_ptr) {
+                if let Some((res_id, ImportedResourceKind::Texture(_))) = is_imported(self, dsv_ptr) {
                     out.push(ArkVkBoundResourceC::imported(
                         ARK_VK_RESOURCE_KIND_DEPTH_TARGET,
                         0,
@@ -4982,6 +5128,7 @@ pub(crate) fn on_cl_set_root_descriptor_table(
 }
 
 #[cfg(windows)]
+#[allow(dead_code)]
 pub(crate) fn on_cl_set_root_va(
     cl_id: usize,
     kind: RootBindKind,
@@ -4990,18 +5137,34 @@ pub(crate) fn on_cl_set_root_va(
     byte_offset: u64,
     range_bytes: u64,
 ) {
+    on_cl_set_root_va_with_cpu(
+        cl_id, kind, root_param_index, resource_ptr, byte_offset, range_bytes, 0,
+    );
+}
+
+#[cfg(windows)]
+pub(crate) fn on_cl_set_root_va_with_cpu(
+    cl_id: usize,
+    kind: RootBindKind,
+    root_param_index: u32,
+    resource_ptr: usize,
+    byte_offset: u64,
+    range_bytes: u64,
+    cpu_data_ptr: usize,
+) {
     if !is_active() {
         return;
     }
     let mut g = lock_recover(&GLOBAL_COORDINATOR);
     if let Some(c) = g.as_mut() {
-        c.on_cl_set_root_va(
+        c.on_cl_set_root_va_with_cpu(
             cl_id,
             kind,
             root_param_index,
             resource_ptr,
             byte_offset,
             range_bytes,
+            cpu_data_ptr,
         );
     }
 }
@@ -7200,6 +7363,7 @@ mod tests {
                 resource_ptr: upload_ptr,
                 byte_offset: 0,
                 range_bytes: 4096,
+                cpu_data_ptr: 0,
             }],
             vertex_buffers: Vec::new(),
             index_buffer: None,
@@ -7220,6 +7384,136 @@ mod tests {
 
         coord.detach();
         assert_eq!(live_win32_handle_count(), handles_before);
+    }
+
+    #[test]
+    fn upload_heap_root_cbv_snapshot_binds_real_import_and_evicts_after_submit() {
+        let _lock = HANDLE_TEST_LOCK.lock().unwrap();
+        let handles_before = live_win32_handle_count();
+
+        let (backend, _, submits) = MockPipelineBackend::new();
+        let (exporter, export_calls) = MockResourceExporter::new(TEST_LUID);
+        let mut coord = RealShaderPassCoordinator::new(
+            enabled_cfg(None),
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+
+        let shared_bit = crate::d3d12_capture::resources::D3D12_HEAP_FLAG_SHARED_BIT;
+        let rt_ptr = 0x6000_0500usize;
+        let upload_ptr = 0x6000_0600usize;
+        coord.track_resource_desc(&ResourceDescRecord {
+            resource_id: 30,
+            ptr: rt_ptr,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension: ResourceDimension::Texture2D,
+            width: 1280,
+            height: 720,
+            depth_or_array_size: 1,
+            mip_levels: 1,
+            dxgi_format: dxgi_format::R8G8B8A8_UNORM,
+            sample_count: 1,
+            sample_quality: 0,
+            flags: 0x1,
+            heap_type: Some(1),
+            heap_flags: shared_bit,
+            gpu_va_start: None,
+            gpu_va_size: None,
+        });
+        coord.track_resource_desc(&ResourceDescRecord {
+            resource_id: 31,
+            ptr: upload_ptr,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension: ResourceDimension::Buffer,
+            width: 4_194_304,
+            height: 1,
+            depth_or_array_size: 1,
+            mip_levels: 1,
+            dxgi_format: 0,
+            sample_count: 1,
+            sample_quality: 0,
+            flags: 0x4,
+            heap_type: Some(2),
+            heap_flags: 0x1800,
+            gpu_va_start: Some(0x9100_0000),
+            gpu_va_size: Some(4_194_304),
+        });
+
+        coord.register_pso(sample_gfx_pso(0x9700, "pso_upload_cbv")).unwrap();
+        let sig = canonical_pass_signature(
+            "Scene/UploadCbv",
+            PsoKind::Graphics,
+            &[dxgi_format::R8G8B8A8_UNORM],
+            Some(dxgi_format::D32_FLOAT),
+            1,
+        );
+        coord
+            .configure_pass_policy(PassPolicySpec {
+                pass_signature: sig.clone(),
+                pso_hash: "pso_upload_cbv".into(),
+                desired_eligibility: PassEligibilityC::ShadowVerify,
+                e010_receipt: None,
+            })
+            .unwrap();
+
+        // Live mapped UPLOAD bytes (static so the pointer stays valid).
+        static CBV_BYTES: [u8; 4096] = [7u8; 4096];
+        let out = coord.submit_pass(PassSubmissionRequest {
+            frame_index: 1,
+            pass_name: "UploadCbv".into(),
+            pass_path: "Scene/UploadCbv".into(),
+            pass_signature_override: Some(sig.clone()),
+            pso_ptr: 0x9700,
+            pso_hash_override: None,
+            op: DrawOpKind::DrawInstanced,
+            width: 1280,
+            height: 720,
+            args: [3, 1, 0, 0],
+            push_constants: Vec::new(),
+            referenced_resource_ptrs: vec![rt_ptr, upload_ptr],
+            root_buffers: vec![BoundRootBuffer {
+                kind: RootBindKind::GraphicsCbv,
+                root_param_index: 0,
+                resource_ptr: upload_ptr,
+                byte_offset: 0,
+                range_bytes: 4096,
+                cpu_data_ptr: CBV_BYTES.as_ptr() as usize,
+            }],
+            vertex_buffers: Vec::new(),
+            index_buffer: None,
+            rtv_resource_ptrs: vec![(0, rt_ptr)],
+            dsv_resource_ptr: None,
+            root_tables: std::collections::BTreeMap::new(),
+            root_sig_rts0_cl: Vec::new(),
+        });
+        assert_eq!(out.decision, PassEligibilityC::ShadowVerify);
+        assert!(out.executed_on_vulkan, "upload CBV snapshot must execute");
+        assert_eq!(submits.load(Ordering::Acquire), 1);
+        // One shared RT export + one copied CBV import; copy evicted after.
+        assert_eq!(export_calls.load(Ordering::Acquire), 1);
+        assert!(
+            coord.pending_copy_evictions.is_empty(),
+            "copied snapshot must be evicted after submit"
+        );
+        let copy_id = copied_resource_id(upload_ptr, 0);
+        assert!(copy_id >= COPY_RESOURCE_ID_BASE);
+        {
+            let tel = coord.telemetry();
+            assert_eq!(tel.shadow_passes, 1);
+            assert_eq!(tel.last_error, None);
+        }
+
+        coord.detach();
+        assert_eq!(live_win32_handle_count(), handles_before);
+    }
+
+    #[test]
+    fn copied_resource_id_is_stable_and_offset_sensitive() {
+        let a = copied_resource_id(0x1234_0000, 0);
+        assert_eq!(a, copied_resource_id(0x1234_0000, 0));
+        assert_ne!(a, copied_resource_id(0x1234_0000, 4096));
+        assert_ne!(a, copied_resource_id(0x5678_0000, 0));
+        assert!(a >= COPY_RESOURCE_ID_BASE);
     }
 
     fn vis_req(frame: u64, name: &str, op: DrawOpKind, args: [u32; 4]) -> PassSubmissionRequest {

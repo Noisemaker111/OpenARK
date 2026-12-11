@@ -3405,8 +3405,19 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                             current_layout: vk::ImageLayout::UNDEFINED,
                         }
                     } else {
-                        // Zero-TDR invariant: hardware GPUs MUST NOT fabricate non-external buffers.
-                        if !state.is_cpu_device {
+                        // Zero-TDR invariant: hardware GPUs MUST NOT fabricate
+                        // zeroed buffers. A non-external buffer import is only
+                        // legal with real caller bytes (`initial_data`):
+                        // the client snapshots CPU-visible UPLOAD-heap CBV
+                        // ranges (live mapped ring bytes) into the Vulkan
+                        // buffer below. Empty/zeroed fabrication still fails
+                        // closed on hardware exactly as before.
+                        if !state.is_cpu_device && initial_data.is_empty() {
+                            return Err(ARK_VK_ERR_INVALID_ARG);
+                        }
+                        if !state.is_cpu_device
+                            && (initial_data.len() as u64) != buf_desc.size_bytes
+                        {
                             return Err(ARK_VK_ERR_INVALID_ARG);
                         }
                         // Texel buffer views require UNIFORM_TEXEL_BUFFER /
