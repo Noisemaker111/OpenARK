@@ -1,7 +1,7 @@
 // Hidden TheIsland_WP renderer ingress A/B proof on an isolated ASA install.
 import {
   copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync,
-  readFileSync, rmSync, symlinkSync, watch, writeFileSync,
+  readFileSync, renameSync, rmSync, symlinkSync, watch, writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -14,8 +14,22 @@ import {
   DEFAULT_PAK99_UCAS, DEFAULT_PAK99_UTOC, DEFAULT_PROF_DLL, DEFAULT_STREAM_EXE, REPO_ROOT,
 } from "../../../client-seed/launch-mp-thin";
 
+type TelemetryCameraRaw = {
+  x?: number;
+  y?: number;
+  z?: number;
+  pitch?: number;
+  yaw?: number;
+  roll?: number;
+  location?: [number, number, number];
+  rotation?: [number, number, number];
+  fov?: number;
+  spawned?: boolean;
+};
+
 type Window = Parameters<typeof isInWorldWindow>[0] & {
   event: "window";
+  camera?: TelemetryCameraRaw;
   rust_renderer?: {
     stage: string;
     reason?: string;
@@ -25,6 +39,7 @@ type Window = Parameters<typeof isInWorldWindow>[0] & {
     render_ms?: number | null;
     discovery_frames?: number;
     published_unix_us?: number;
+    camera?: TelemetryCameraRaw;
     cutover?: {
       desired: boolean;
       bound: boolean;
@@ -45,6 +60,11 @@ type Window = Parameters<typeof isInWorldWindow>[0] & {
     };
   };
 };
+
+type TelemetryRecord =
+  | Window
+  | { event: "prof_init"; exe_base?: string; rust_renderer?: Window["rust_renderer"] }
+  | { event: string; rust_renderer?: Window["rust_renderer"] };
 
 type ParityLintDiagnostic = {
   code: string;
@@ -111,7 +131,579 @@ export type ParityLintSummary = {
   pixelDiff?: ParityLintResult["pixel_diff"];
 };
 
+export type CameraPose = {
+  x: number; y: number; z: number;
+  pitch: number; yaw: number; roll: number;
+  fov?: number; spawned: boolean;
+  acknowledgedPawn?: string; viewTarget?: string;
+  source: "process_memory" | "telemetry";
+  window?: number; capturedAtUnixMs?: number;
+};
+
+export type CameraDriftLimits = { maxTranslationCm?: number; maxRotationDeg?: number };
+
+export type CameraDriftReport = {
+  passed: boolean;
+  translationCm: number | null; rotationDeg: number | null;
+  pitchDeg: number | null; yawDeg: number | null; rollDeg: number | null;
+  maxTranslationCm: number; maxRotationDeg: number; reason?: string;
+};
+
+export type CameraSettlementState = {
+  settled: boolean; stableWindows: number;
+  preSpawnSkipped: number; unsettledSkipped: number;
+  lastCamera: CameraPose | null; settledCamera: CameraPose | null; settledAtWindow: number | null;
+};
+
+export type CameraSettlementAction = "wait_in_world" | "wait_camera" | "wait_spawn" | "wait_settle" | "settled";
+export type CameraSettlementStepResult = {
+  state: CameraSettlementState;
+  action: CameraSettlementAction;
+  driftFromPrev?: { translationCm: number; rotationDeg: number };
+};
+export type MemoryReader = (address: bigint, size: number) => Buffer | undefined;
+
+/** Verified UE 5.8.3 (`ArkAscended.exe`, TS `0x8B49AECB`) pointer chain for local player spawn & camera POV. */
+export const CLIENT_CAMERA_OFFSETS = {
+  GENGINE_RVA: 0x0DEF5260n, ENGINE_WORLD_LIST: 0x12C0n,
+  WORLD_CONTEXT_TYPE: 0x0000n, WORLD_CONTEXT_CURRENT_WORLD: 0x02C0n,
+  WORLD_OWNING_GAME_INSTANCE: 0x04F8n, GAME_INSTANCE_LOCAL_PLAYERS: 0x0038n,
+  PLAYER_CONTROLLER: 0x0030n, PC_ACKNOWLEDGED_PAWN: 0x0550n, PC_PLAYER_CAMERA_MANAGER: 0x0568n,
+  PCM_VIEW_TARGET_TARGET: 0x0530n, PCM_VIEW_TARGET_POV: 0x0540n, PCM_CAMERA_CACHE_POV: 0x1A30n,
+  MINIMAL_VIEW_INFO_LOCATION: 0x00n, MINIMAL_VIEW_INFO_ROTATION: 0x18n, MINIMAL_VIEW_INFO_FOV: 0x30n,
+} as const;
+
+export const MAX_CAMERA_TRANSLATION_DRIFT_CM = 50.0;
+export const MAX_CAMERA_ROTATION_DRIFT_DEG = 1.0;
+export const DEFAULT_SETTLEMENT_STABLE_WINDOWS = 2;
+
+export type ProveRendererCliOptions = {
+  onlyPlan: boolean; smoke: boolean; allowLintFail: boolean; cutoverMode: boolean;
+  baselinePngPath?: string; captureD3d12: boolean; passFilter?: string;
+  rtReadback: boolean; captureFrameIndex?: number;
+  maxCameraDriftCm: number; maxCameraRotDeg: number;
+};
+
+export type D3d12CaptureManifest = {
+  schema_version: number; frame_index: number; world_active: boolean;
+  summary?: {
+    total_passes?: number; total_draws?: number; total_draw_instanced?: number;
+    total_draw_indexed_instanced?: number; total_dispatches?: number;
+    total_dispatch_mesh?: number; total_execute_indirect?: number;
+    unique_shaders?: number; unique_root_signatures?: number; unique_psos?: number;
+    shader_dedup_hits?: number; rootsig_dedup_hits?: number; pso_dedup_hits?: number;
+    unresolved_pso_binds?: number; events_truncated?: boolean;
+  };
+  shaders?: Array<{ sha256: string; path: string; format?: string; stage?: string; shader_model?: string; byte_size?: number }>;
+  root_signatures?: Array<{ sha256: string; path: string; byte_size?: number }>;
+  psos?: Array<{ pso_hash: string; kind?: string; root_signature_sha256?: string | null; shaders?: Record<string, string> }>;
+  passes?: Array<{
+    pass_index: number; name: string; path: string; depth: number;
+    draw_instanced?: number; draw_indexed_instanced?: number; dispatches?: number;
+    dispatch_mesh?: number; execute_indirect?: number;
+    pso_hashes?: string[]; root_signature_hashes?: string[];
+  }>;
+};
+
+export type DxilVkBatchSummary = {
+  backend: string; dxil_spirv_version: string; binding_model?: string;
+  validate_requested: boolean; total: number; translated: number;
+  failed: number; validated: number; validation_failed: number;
+  cache_hits?: number; cache_misses?: number;
+  by_stage: Record<string, number>; by_shader_model: Record<string, number>;
+  shaders?: Array<{
+    input_path: string; output_spv?: string | null; sha256?: string | null;
+    stage?: string | null; shader_model?: string | null; profile?: string | null;
+    status: string; validated?: boolean | null; validator?: string | null; error?: string | null;
+  }>;
+};
+
+export type D3d12CaptureSummary = {
+  captureDir: string; manifestPath: string; shadersDir: string; spirvOutDir: string;
+  summaryPath?: string; passFilter?: string; rtReadback: boolean;
+  frameIndex: number; worldActive: boolean;
+  rdgPassCount: number; matchedRdgPassCount: number;
+  matchedPassNames?: string[]; matchedShaderCount?: number;
+  uniqueShaders: number; uniqueRootSignatures: number; uniquePsos: number;
+  totalDraws: number; totalDispatches: number; totalDispatchMesh: number; totalExecuteIndirect: number;
+  rtReadbackFiles?: string[];
+  translation: {
+    command: string[]; exitCode: number; backend?: string; dxilSpirvVersion?: string;
+    validateRequested: boolean; total: number; translated: number; failed: number;
+    validated: number; validationFailed: number;
+    byStage: Record<string, number>; byShaderModel: Record<string, number>; error?: string;
+  };
+};
+
 const MIN_STEADY_CUTOVER_FRAMES = 20;
+
+export function parseCliArgs(
+  argv: string[],
+  env: Record<string, string | undefined> = process.env,
+): ProveRendererCliOptions {
+  let onlyPlan = false, smoke = false, allowLintFail = false, cutoverFlag = false;
+  let baselinePngPath = env.ASA_RENDERER_BASELINE_PNG;
+  let captureD3d12 = false, passFilter: string | undefined, rtReadback = false;
+  let captureFrameIndex: number | undefined;
+  let maxCameraDriftCm = MAX_CAMERA_TRANSLATION_DRIFT_CM;
+  let maxCameraRotDeg = MAX_CAMERA_ROTATION_DRIFT_DEG;
+
+  const takeValue = (flag: string, idx: number): string => {
+    const val = argv[idx + 1];
+    if (!val || val.startsWith("--")) throw new Failure(`${flag} requires a value`);
+    return val;
+  };
+
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i]!;
+    if (arg === "--plan") onlyPlan = true;
+    else if (arg === "--smoke") smoke = true;
+    else if (arg === "--allow-lint-fail") allowLintFail = true;
+    else if (arg === "--cutover") cutoverFlag = true;
+    else if (arg === "--capture-d3d12") captureD3d12 = true;
+    else if (arg === "--rt-readback") rtReadback = true;
+    else if (arg === "--baseline-png") { baselinePngPath = takeValue("--baseline-png", i); i++; }
+    else if (arg.startsWith("--baseline-png=")) baselinePngPath = arg.slice("--baseline-png=".length) || undefined;
+    else if (arg === "--pass-filter") { passFilter = takeValue("--pass-filter", i); i++; }
+    else if (arg.startsWith("--pass-filter=")) {
+      const v = arg.slice("--pass-filter=".length);
+      if (!v) throw new Failure("--pass-filter requires a non-empty substring");
+      passFilter = v;
+    } else if (arg === "--capture-frame-index") {
+      const raw = takeValue("--capture-frame-index", i);
+      const parsed = Number.parseInt(raw, 10);
+      if (!Number.isFinite(parsed) || parsed < 0) throw new Failure(`invalid --capture-frame-index: ${raw}`);
+      captureFrameIndex = parsed; i++;
+    } else if (arg === "--max-camera-drift-cm") {
+      const raw = takeValue("--max-camera-drift-cm", i);
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed < 0) throw new Failure(`invalid --max-camera-drift-cm: ${raw}`);
+      maxCameraDriftCm = parsed; i++;
+    } else if (arg === "--max-camera-rot-deg") {
+      const raw = takeValue("--max-camera-rot-deg", i);
+      const parsed = Number(raw);
+      if (!Number.isFinite(parsed) || parsed < 0) throw new Failure(`invalid --max-camera-rot-deg: ${raw}`);
+      maxCameraRotDeg = parsed; i++;
+    }
+  }
+
+  if (captureD3d12 && cutoverFlag) {
+    throw new Failure("--capture-d3d12 cannot be combined with --cutover (both hook FD3D12Viewport::PresentChecked)");
+  }
+  const cutoverMode = !captureD3d12 && (cutoverFlag || env.ASA_RUST_RENDERER_CUTOVER === "1");
+  return {
+    onlyPlan, smoke, allowLintFail, cutoverMode, baselinePngPath,
+    captureD3d12, passFilter, rtReadback, captureFrameIndex, maxCameraDriftCm, maxCameraRotDeg,
+  };
+}
+
+export function buildClientEnv(opts: {
+  outputDir: string; hostDll: string; sidecarPath: string;
+  telemetryPath: string; parityAuditPath: string;
+  cli: Pick<ProveRendererCliOptions, "cutoverMode" | "captureD3d12" | "passFilter" | "rtReadback" | "captureFrameIndex">;
+  parentEnv?: Record<string, string | undefined>;
+}): Record<string, string> {
+  const parentEnv = opts.parentEnv ?? process.env;
+  if (opts.cli.captureD3d12) {
+    return {
+      ASA_RUST_RENDERER: "0", ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+      ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: "d3d12_capture",
+      ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+      ASA_CAPTURE_D3D12_FRAME: "1", ASA_CAPTURE_D3D12_OUT: path.join(opts.outputDir, "d3d12-capture"),
+      ...(opts.cli.passFilter ? { ASA_CAPTURE_D3D12_PASS_FILTER: opts.cli.passFilter } : {}),
+      ...(opts.cli.rtReadback ? { ASA_CAPTURE_D3D12_RT_READBACK: "1" } : {}),
+      ...(opts.cli.captureFrameIndex !== undefined ? { ASA_CAPTURE_D3D12_FRAME_INDEX: String(opts.cli.captureFrameIndex) } : {}),
+    };
+  }
+  return {
+    ASA_RUST_RENDERER: "1", ASA_RENDERER_HOST_PATH: opts.hostDll, ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+    ASA_RENDERER_FRAME_DIR: opts.outputDir, ASA_RENDERER_RETAIN_MESH_CPU: "1",
+    ARK_PARITY_AUDIT_OUT: opts.parityAuditPath,
+    ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: opts.cli.cutoverMode ? "renderer_phase2e_cutover" : "renderer_phase2",
+    ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+    ...(opts.cli.cutoverMode ? { ASA_RUST_RENDERER_CUTOVER: "1" } : {}),
+    ...(parentEnv.ASA_SLATE_BLEND_MODE ? { ASA_SLATE_BLEND_MODE: parentEnv.ASA_SLATE_BLEND_MODE } : {}),
+    ...(parentEnv.ASA_RENDERER_DUMP_SCENE ? { ASA_RENDERER_DUMP_SCENE: parentEnv.ASA_RENDERER_DUMP_SCENE } : {}),
+  };
+}
+
+export function isValidCameraPose(pose: CameraPose | null | undefined): pose is CameraPose {
+  if (!pose) return false;
+  const nums = [pose.x, pose.y, pose.z, pose.pitch, pose.yaw, pose.roll];
+  return nums.every((n) => typeof n === "number" && Number.isFinite(n)) && Math.hypot(pose.x, pose.y, pose.z) > 1.0;
+}
+
+export function extractCameraPoseFromWindow(rec: Window): CameraPose | null {
+  const raw = rec.camera ?? rec.rust_renderer?.camera;
+  if (!raw) return null;
+  const x = raw.location?.[0] ?? raw.x, y = raw.location?.[1] ?? raw.y, z = raw.location?.[2] ?? raw.z;
+  const pitch = raw.rotation?.[0] ?? raw.pitch, yaw = raw.rotation?.[1] ?? raw.yaw, roll = raw.rotation?.[2] ?? raw.roll;
+  if (x === undefined || y === undefined || z === undefined || pitch === undefined || yaw === undefined || roll === undefined) {
+    return null;
+  }
+  const pose: CameraPose = {
+    x, y, z, pitch, yaw, roll, fov: raw.fov,
+    spawned: raw.spawned ?? true, source: "telemetry", window: rec.win, capturedAtUnixMs: Date.now(),
+  };
+  return isValidCameraPose(pose) ? pose : null;
+}
+
+export function readCameraPoseFromMemory(read: MemoryReader, exeBase: bigint, windowIndex?: number): CameraPose | null {
+  const readPtr = (addr: bigint): bigint => {
+    const b = read(addr, 8);
+    return b && b.length >= 8 ? b.readBigUInt64LE(0) : 0n;
+  };
+  const readTArray = (addr: bigint): { data: bigint; count: number } | undefined => {
+    const b = read(addr, 16);
+    if (!b || b.length < 16) return undefined;
+    const data = b.readBigUInt64LE(0), count = b.readUInt32LE(8), capacity = b.readUInt32LE(12);
+    return data >= 0x10000n && count > 0 && count <= capacity && capacity < 1_000_000 ? { data, count } : undefined;
+  };
+  const readPov = (povAddr: bigint) => {
+    const b = read(povAddr, 52);
+    if (!b || b.length < 52) return null;
+    const x = b.readDoubleLE(0), y = b.readDoubleLE(8), z = b.readDoubleLE(16);
+    const pitch = b.readDoubleLE(24), yaw = b.readDoubleLE(32), roll = b.readDoubleLE(40);
+    const fov = b.readFloatLE(48);
+    if (![x, y, z, pitch, yaw, roll, fov].every(Number.isFinite) || Math.hypot(x, y, z) <= 1.0) return null;
+    if (fov <= 0 || fov > 179) return null;
+    return { x, y, z, pitch, yaw, roll, fov };
+  };
+
+  const engine = readPtr(exeBase + CLIENT_CAMERA_OFFSETS.GENGINE_RVA);
+  if (engine < 0x10000n) return null;
+  const contexts = readTArray(engine + CLIENT_CAMERA_OFFSETS.ENGINE_WORLD_LIST);
+  if (!contexts) return null;
+  let gameWorld = 0n;
+  for (let i = 0; i < Math.min(contexts.count, 16); i++) {
+    const ctx = readPtr(contexts.data + BigInt(i * 8));
+    if (ctx < 0x10000n || read(ctx + CLIENT_CAMERA_OFFSETS.WORLD_CONTEXT_TYPE, 1)?.[0] !== 1) continue;
+    const world = readPtr(ctx + CLIENT_CAMERA_OFFSETS.WORLD_CONTEXT_CURRENT_WORLD);
+    if (world >= 0x10000n) { gameWorld = world; break; }
+  }
+  if (gameWorld < 0x10000n) return null;
+  const gameInstance = readPtr(gameWorld + CLIENT_CAMERA_OFFSETS.WORLD_OWNING_GAME_INSTANCE);
+  if (gameInstance < 0x10000n) return null;
+  const localPlayers = readTArray(gameInstance + CLIENT_CAMERA_OFFSETS.GAME_INSTANCE_LOCAL_PLAYERS);
+  const localPlayer = localPlayers ? readPtr(localPlayers.data) : 0n;
+  if (localPlayer < 0x10000n) return null;
+  const pc = readPtr(localPlayer + CLIENT_CAMERA_OFFSETS.PLAYER_CONTROLLER);
+  if (pc < 0x10000n) return null;
+  const acknowledgedPawn = readPtr(pc + CLIENT_CAMERA_OFFSETS.PC_ACKNOWLEDGED_PAWN);
+  const camMgr = readPtr(pc + CLIENT_CAMERA_OFFSETS.PC_PLAYER_CAMERA_MANAGER);
+  if (camMgr < 0x10000n) return null;
+  const viewTarget = readPtr(camMgr + CLIENT_CAMERA_OFFSETS.PCM_VIEW_TARGET_TARGET);
+  const pov =
+    readPov(camMgr + CLIENT_CAMERA_OFFSETS.PCM_CAMERA_CACHE_POV)
+    ?? readPov(camMgr + CLIENT_CAMERA_OFFSETS.PCM_VIEW_TARGET_POV);
+  if (!pov) return null;
+
+  return {
+    ...pov,
+    spawned: acknowledgedPawn >= 0x10000n,
+    acknowledgedPawn: `0x${acknowledgedPawn.toString(16)}`,
+    viewTarget: `0x${viewTarget.toString(16)}`,
+    source: "process_memory",
+    window: windowIndex,
+    capturedAtUnixMs: Date.now(),
+  };
+}
+
+function readLiveCameraPose(pid: number, exeBase: bigint, windowIndex?: number): CameraPose | null {
+  const k32 = dlopen("kernel32.dll", {
+    OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.u64 },
+    ReadProcessMemory: { args: [FFIType.u64, FFIType.u64, FFIType.ptr, FFIType.u64, FFIType.u64], returns: FFIType.i32 },
+    CloseHandle: { args: [FFIType.u64], returns: FFIType.i32 },
+  });
+  const handle = k32.symbols.OpenProcess(0x10, 0, pid);
+  if (!handle) { k32.close(); return null; }
+  try {
+    return readCameraPoseFromMemory((address, size) => {
+      const buf = Buffer.alloc(size);
+      return k32.symbols.ReadProcessMemory(handle, address, ptr(buf), BigInt(size), 0n) ? buf : undefined;
+    }, exeBase, windowIndex);
+  } finally {
+    k32.symbols.CloseHandle(handle);
+    k32.close();
+  }
+}
+
+export function shortestAngleDeltaDeg(a: number, b: number): number {
+  let d = (((b - a) % 360) + 540) % 360 - 180;
+  if (d < -180) d += 360;
+  return Math.abs(d);
+}
+
+export function computeCameraDrift(offCamera: CameraPose, onCamera: CameraPose) {
+  const translationCm = Math.hypot(onCamera.x - offCamera.x, onCamera.y - offCamera.y, onCamera.z - offCamera.z);
+  const pitchDeg = shortestAngleDeltaDeg(offCamera.pitch, onCamera.pitch);
+  const yawDeg = shortestAngleDeltaDeg(offCamera.yaw, onCamera.yaw);
+  const rollDeg = shortestAngleDeltaDeg(offCamera.roll, onCamera.roll);
+  return { translationCm, rotationDeg: Math.hypot(pitchDeg, yawDeg, rollDeg), pitchDeg, yawDeg, rollDeg };
+}
+
+export function validateCameraPoseDrift(
+  offCamera: CameraPose | null | undefined,
+  onCamera: CameraPose | null | undefined,
+  limits: CameraDriftLimits = {},
+): CameraDriftReport {
+  const maxTranslationCm = limits.maxTranslationCm ?? MAX_CAMERA_TRANSLATION_DRIFT_CM;
+  const maxRotationDeg = limits.maxRotationDeg ?? MAX_CAMERA_ROTATION_DRIFT_DEG;
+  if (!isValidCameraPose(offCamera) || !isValidCameraPose(onCamera)) {
+    return {
+      passed: false, translationCm: null, rotationDeg: null, pitchDeg: null, yawDeg: null, rollDeg: null,
+      maxTranslationCm, maxRotationDeg,
+      reason: !isValidCameraPose(offCamera)
+        ? "missing or invalid offCamera pose for renderer-off.png"
+        : "missing or invalid onCamera pose for renderer-cutover-on.png",
+    };
+  }
+  const d = computeCameraDrift(offCamera, onCamera);
+  if (!offCamera.spawned || !onCamera.spawned) {
+    return {
+      passed: false, ...d, maxTranslationCm, maxRotationDeg,
+      reason: !offCamera.spawned
+        ? "renderer-off.png was captured before player pawn spawned (pre-spawn camera)"
+        : "renderer-cutover-on.png was captured before player pawn spawned (pre-spawn camera)",
+    };
+  }
+  const reasons: string[] = [];
+  if (d.translationCm > maxTranslationCm) {
+    reasons.push(`translation drift ${d.translationCm.toFixed(2)} cm > ${maxTranslationCm.toFixed(2)} cm`);
+  }
+  if (d.rotationDeg > maxRotationDeg) {
+    reasons.push(
+      `rotation drift ${d.rotationDeg.toFixed(3)} deg (dP=${d.pitchDeg.toFixed(2)}, dY=${d.yawDeg.toFixed(2)}, dR=${d.rollDeg.toFixed(2)}) > ${maxRotationDeg.toFixed(2)} deg`,
+    );
+  }
+  return {
+    passed: reasons.length === 0, ...d, maxTranslationCm, maxRotationDeg,
+    reason: reasons.length > 0 ? `camera pose mismatch between renderer-off.png and renderer-cutover-on.png: ${reasons.join("; ")}` : undefined,
+  };
+}
+
+export function assertCameraPoseDriftPassed(report: CameraDriftReport): void {
+  if (!report.passed) throw new Failure(report.reason ?? "camera pose mismatch between renderer-off.png and renderer-cutover-on.png");
+}
+
+export function shouldRecaptureOffAfterRollback(
+  offCamera: CameraPose | null | undefined,
+  onCamera: CameraPose | null | undefined,
+  limits: CameraDriftLimits = {},
+): boolean {
+  return !validateCameraPoseDrift(offCamera, onCamera, limits).passed;
+}
+
+export function createCameraSettlementState(): CameraSettlementState {
+  return {
+    settled: false, stableWindows: 0, preSpawnSkipped: 0, unsettledSkipped: 0,
+    lastCamera: null, settledCamera: null, settledAtWindow: null,
+  };
+}
+
+export function stepCameraSettlement(
+  state: CameraSettlementState,
+  sample: { inWorld: boolean; camera: CameraPose | null; windowIndex?: number },
+  opts: { requiredStableWindows?: number; maxTranslationCm?: number; maxRotationDeg?: number } = {},
+): CameraSettlementStepResult {
+  const requiredStableWindows = Math.max(1, opts.requiredStableWindows ?? DEFAULT_SETTLEMENT_STABLE_WINDOWS);
+  const maxTranslationCm = opts.maxTranslationCm ?? MAX_CAMERA_TRANSLATION_DRIFT_CM;
+  const maxRotationDeg = opts.maxRotationDeg ?? MAX_CAMERA_ROTATION_DRIFT_DEG;
+  if (!sample.inWorld) {
+    return { state: { ...state, settled: false, stableWindows: 0, lastCamera: null }, action: "wait_in_world" };
+  }
+  if (!isValidCameraPose(sample.camera)) {
+    return {
+      state: { ...state, settled: false, stableWindows: 0, preSpawnSkipped: state.preSpawnSkipped + 1, lastCamera: null },
+      action: "wait_camera",
+    };
+  }
+  if (!sample.camera.spawned) {
+    return {
+      state: { ...state, settled: false, stableWindows: 0, preSpawnSkipped: state.preSpawnSkipped + 1, lastCamera: null },
+      action: "wait_spawn",
+    };
+  }
+  if (!state.lastCamera) {
+    const settled = requiredStableWindows <= 1;
+    return {
+      state: {
+        ...state, settled, stableWindows: 1, lastCamera: sample.camera,
+        settledCamera: settled ? sample.camera : state.settledCamera,
+        settledAtWindow: settled ? (sample.windowIndex ?? null) : state.settledAtWindow,
+      },
+      action: settled ? "settled" : "wait_settle",
+    };
+  }
+  const d = computeCameraDrift(state.lastCamera, sample.camera);
+  if (d.translationCm <= maxTranslationCm && d.rotationDeg <= maxRotationDeg) {
+    const stableWindows = state.stableWindows + 1;
+    const settled = stableWindows >= requiredStableWindows;
+    return {
+      state: {
+        ...state, settled, stableWindows, lastCamera: sample.camera,
+        settledCamera: settled ? sample.camera : state.settledCamera,
+        settledAtWindow: settled ? (sample.windowIndex ?? null) : state.settledAtWindow,
+      },
+      action: settled ? "settled" : "wait_settle",
+      driftFromPrev: { translationCm: d.translationCm, rotationDeg: d.rotationDeg },
+    };
+  }
+  return {
+    state: { ...state, settled: false, stableWindows: 1, unsettledSkipped: state.unsettledSkipped + 1, lastCamera: sample.camera },
+    action: "wait_settle",
+    driftFromPrev: { translationCm: d.translationCm, rotationDeg: d.rotationDeg },
+  };
+}
+
+export function resolveDxilVkCommand(repoRoot: string = REPO_ROOT): string[] {
+  for (const rel of [
+    ["crates", "ark-dxil-vk", "target", "release", "ark-dxil-vk.exe"],
+    ["crates", "ark-dxil-vk", "target", "debug", "ark-dxil-vk.exe"],
+    ["target", "release", "ark-dxil-vk.exe"],
+    ["target", "debug", "ark-dxil-vk.exe"],
+    ["crates", "ark-dxil-vk", "target", "release", "ark-dxil-vk"],
+    ["crates", "ark-dxil-vk", "target", "debug", "ark-dxil-vk"],
+    ["target", "release", "ark-dxil-vk"],
+    ["target", "debug", "ark-dxil-vk"],
+  ]) {
+    const bin = path.join(repoRoot, ...rel);
+    if (existsSync(bin)) return [bin];
+  }
+  return ["cargo", "run", "--quiet", "--manifest-path", path.join(repoRoot, "crates", "ark-dxil-vk", "Cargo.toml"), "--"];
+}
+
+/** `ark-dxil-vk translate` always emits JSON on stdout + `--summary-out` (never accepts `--json`). */
+export function buildDxilVkTranslateArgs(shadersDir: string, spirvOutDir: string, summaryPath?: string): string[] {
+  const args = ["translate", shadersDir, "--out", spirvOutDir, "--validate"];
+  if (summaryPath) args.push("--summary-out", summaryPath);
+  return args;
+}
+
+export function filterManifestPasses(manifest: D3d12CaptureManifest, passFilter?: string) {
+  const allPasses = manifest.passes ?? [];
+  const totalRdgPasses = manifest.summary?.total_passes ?? allPasses.length;
+  const needle = passFilter?.trim().toLowerCase();
+  const matchedPasses = needle
+    ? allPasses.filter((p) => p.path.toLowerCase().includes(needle) || p.name.toLowerCase().includes(needle))
+    : allPasses;
+  const psoByHash = new Map((manifest.psos ?? []).map((p) => [p.pso_hash, p]));
+  const shaderHashes = new Set<string>();
+  for (const pass of matchedPasses) {
+    for (const psoHash of pass.pso_hashes ?? []) {
+      const pso = psoByHash.get(psoHash);
+      if (pso?.shaders) for (const sh of Object.values(pso.shaders)) if (sh) shaderHashes.add(sh);
+    }
+  }
+  return { totalRdgPasses, matchedPasses, matchedShaderHashes: [...shaderHashes].sort() };
+}
+
+export function parseDxilVkBatchSummary(rawJson: string): DxilVkBatchSummary {
+  const trimmed = rawJson.trim();
+  const start = trimmed.indexOf("{");
+  if (start < 0) throw new Failure("ark-dxil-vk produced no JSON summary payload");
+  const parsed = JSON.parse(trimmed.slice(start)) as Partial<DxilVkBatchSummary>;
+  if (
+    typeof parsed.total !== "number" || typeof parsed.translated !== "number"
+    || typeof parsed.failed !== "number" || typeof parsed.validated !== "number"
+  ) {
+    throw new Failure("ark-dxil-vk summary JSON is missing required numeric counters");
+  }
+  return {
+    backend: parsed.backend ?? "vkd3d-proton/dxil-spirv-c",
+    dxil_spirv_version: parsed.dxil_spirv_version ?? "unknown",
+    binding_model: parsed.binding_model,
+    validate_requested: Boolean(parsed.validate_requested),
+    total: parsed.total, translated: parsed.translated, failed: parsed.failed,
+    validated: parsed.validated, validation_failed: parsed.validation_failed ?? 0,
+    cache_hits: parsed.cache_hits, cache_misses: parsed.cache_misses,
+    by_stage: parsed.by_stage ?? {}, by_shader_model: parsed.by_shader_model ?? {},
+    shaders: parsed.shaders,
+  };
+}
+
+export function buildD3d12CaptureSummary(opts: {
+  captureDir: string; manifestPath: string; shadersDir: string; spirvOutDir: string;
+  summaryPath?: string; passFilter?: string; rtReadback: boolean;
+  manifest: D3d12CaptureManifest; command: string[]; exitCode: number;
+  dxilVkSummary?: DxilVkBatchSummary; translationError?: string; rtReadbackFiles?: string[];
+}): D3d12CaptureSummary {
+  const filtered = filterManifestPasses(opts.manifest, opts.passFilter);
+  const sum = opts.manifest.summary;
+  return {
+    captureDir: opts.captureDir, manifestPath: opts.manifestPath,
+    shadersDir: opts.shadersDir, spirvOutDir: opts.spirvOutDir,
+    summaryPath: opts.summaryPath, passFilter: opts.passFilter, rtReadback: opts.rtReadback,
+    frameIndex: opts.manifest.frame_index, worldActive: opts.manifest.world_active,
+    rdgPassCount: filtered.totalRdgPasses, matchedRdgPassCount: filtered.matchedPasses.length,
+    matchedPassNames: opts.passFilter ? filtered.matchedPasses.map((p) => p.path) : undefined,
+    matchedShaderCount: opts.passFilter ? filtered.matchedShaderHashes.length : undefined,
+    uniqueShaders: sum?.unique_shaders ?? opts.manifest.shaders?.length ?? 0,
+    uniqueRootSignatures: sum?.unique_root_signatures ?? opts.manifest.root_signatures?.length ?? 0,
+    uniquePsos: sum?.unique_psos ?? opts.manifest.psos?.length ?? 0,
+    totalDraws: sum?.total_draws ?? 0, totalDispatches: sum?.total_dispatches ?? 0,
+    totalDispatchMesh: sum?.total_dispatch_mesh ?? 0, totalExecuteIndirect: sum?.total_execute_indirect ?? 0,
+    rtReadbackFiles: opts.rtReadbackFiles,
+    translation: {
+      command: opts.command, exitCode: opts.exitCode,
+      backend: opts.dxilVkSummary?.backend, dxilSpirvVersion: opts.dxilVkSummary?.dxil_spirv_version,
+      validateRequested: opts.dxilVkSummary?.validate_requested ?? true,
+      total: opts.dxilVkSummary?.total ?? 0, translated: opts.dxilVkSummary?.translated ?? 0,
+      failed: opts.dxilVkSummary?.failed ?? 0, validated: opts.dxilVkSummary?.validated ?? 0,
+      validationFailed: opts.dxilVkSummary?.validation_failed ?? 0,
+      byStage: opts.dxilVkSummary?.by_stage ?? {}, byShaderModel: opts.dxilVkSummary?.by_shader_model ?? {},
+      error: opts.translationError,
+    },
+  };
+}
+
+export function assertD3d12CapturePassed(summary: D3d12CaptureSummary, allowLintFail: boolean): void {
+  const t = summary.translation;
+  const reasons: string[] = [];
+  if (t.error) reasons.push(t.error);
+  if (t.total === 0) reasons.push(`0 captured .dxil shaders translated from ${summary.shadersDir}`);
+  if (t.failed > 0) reasons.push(`${t.failed}/${t.total} shaders failed DXIL->SPIR-V translation`);
+  if (t.validationFailed > 0) reasons.push(`${t.validationFailed}/${t.total} SPIR-V modules failed validation`);
+  if (t.exitCode !== 0 && reasons.length === 0) reasons.push(`ark-dxil-vk exited with code ${t.exitCode}`);
+  if (reasons.length === 0) return;
+  const message = `D3D12 shader capture/translation failed: ${reasons.join("; ")}`;
+  if (allowLintFail) { console.warn(`WARNING (--allow-lint-fail diagnostic override): ${message}`); return; }
+  throw new Failure(message);
+}
+
+export function runDxilVkBatchTranslate(opts: {
+  captureDir: string; spirvOutDir: string; passFilter?: string; rtReadback: boolean; command?: string[];
+}): D3d12CaptureSummary {
+  const manifestPath = path.join(opts.captureDir, "manifest.json");
+  const shadersDir = path.join(opts.captureDir, "shaders");
+  const summaryPath = path.join(opts.spirvOutDir, "summary.json");
+  if (!existsSync(manifestPath)) throw new Failure(`D3D12 capture manifest missing at ${manifestPath}`);
+  const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as D3d12CaptureManifest;
+  mkdirSync(opts.spirvOutDir, { recursive: true });
+  const rtReadbackFiles = opts.rtReadback
+    ? readdirSync(opts.captureDir).filter((f) => /\.(png|bin|raw|dds)$/i.test(f)).map((f) => path.join(opts.captureDir, f))
+    : undefined;
+  const fullCommand = [...(opts.command ?? resolveDxilVkCommand()), ...buildDxilVkTranslateArgs(shadersDir, opts.spirvOutDir, summaryPath)];
+  const res = Bun.spawnSync(fullCommand, { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" });
+  let dxilVkSummary: DxilVkBatchSummary | undefined;
+  let translationError: string | undefined;
+  if (res.exitCode !== 0 && res.exitCode !== 1) {
+    translationError = res.stderr.toString().trim() || `ark-dxil-vk exited with code ${res.exitCode}`;
+  } else {
+    try {
+      const rawJson = existsSync(summaryPath) ? readFileSync(summaryPath, "utf8") : res.stdout.toString();
+      dxilVkSummary = parseDxilVkBatchSummary(rawJson);
+    } catch (err) {
+      translationError = `failed to parse ark-dxil-vk summary: ${String(err)}`;
+    }
+  }
+  return buildD3d12CaptureSummary({
+    captureDir: opts.captureDir, manifestPath, shadersDir, spirvOutDir: opts.spirvOutDir,
+    summaryPath: existsSync(summaryPath) ? summaryPath : undefined,
+    passFilter: opts.passFilter, rtReadback: opts.rtReadback, manifest,
+    command: fullCommand, exitCode: res.exitCode, dxilVkSummary, translationError, rtReadbackFiles,
+  });
+}
 
 export function isCutoverTransitionWindow(rec: Window): boolean {
   return rec.rust_renderer?.stage === "cutover_active"
@@ -307,11 +899,17 @@ function cloneInstall(output: string): string {
   return win64;
 }
 
-const user32 = dlopen("user32.dll", {
-  GetClientRect: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
-  PostMessageW: { args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.u64], returns: FFIType.i32 },
-  PrintWindow: { args: [FFIType.u64, FFIType.u64, FFIType.u32], returns: FFIType.i32 },
-});
+let cachedUser32: ReturnType<typeof loadUser32> | undefined;
+function loadUser32() {
+  return dlopen("user32.dll", {
+    GetClientRect: { args: [FFIType.u64, FFIType.ptr], returns: FFIType.i32 },
+    PostMessageW: { args: [FFIType.u64, FFIType.u32, FFIType.u64, FFIType.u64], returns: FFIType.i32 },
+    PrintWindow: { args: [FFIType.u64, FFIType.u64, FFIType.u32], returns: FFIType.i32 },
+  });
+}
+function getUser32() {
+  return (cachedUser32 ??= loadUser32());
+}
 
 function hiddenClientWindow(pid: number): bigint | undefined {
   const visible = enumDesktopWindows("Default").filter((win) => win.pid === pid);
@@ -321,6 +919,7 @@ function hiddenClientWindow(pid: number): bigint | undefined {
 }
 
 function click(window: bigint, x: number, y: number) {
+  const user32 = getUser32();
   const rect = new Int32Array(4);
   if (!user32.symbols.GetClientRect(window, ptr(rect))) throw new Failure("GetClientRect failed");
   const pos = BigInt((Math.round(rect[3]! * y) << 16) | Math.round(rect[2]! * x));
@@ -331,6 +930,7 @@ function click(window: bigint, x: number, y: number) {
 }
 
 function screenshot(window: bigint, out: string) {
+  const user32 = getUser32();
   const rect = new Int32Array(4);
   if (!user32.symbols.GetClientRect(window, ptr(rect))) throw new Failure("GetClientRect failed");
   const width = rect[2]!;
@@ -476,22 +1076,26 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     case "create": click(hwnd, 0.87, 0.89); break;
     case "spawn": click(hwnd, 0.87, 0.9); break;
     case "screenshot": screenshot(hwnd, process.argv[5]!); break;
-    case "close": user32.symbols.PostMessageW(hwnd, 0x0010, 0n, 0n); break;
+    case "close": getUser32().symbols.PostMessageW(hwnd, 0x0010, 0n, 0n); break;
     default: throw new Failure("unknown window command");
   }
 } else if (import.meta.main) await main("renderer-phase2", async () => {
-  const onlyPlan = process.argv.includes("--plan");
-  const smoke = process.argv.includes("--smoke");
-  const allowLintFail = process.argv.includes("--allow-lint-fail");
-  const baselineFlagIdx = process.argv.indexOf("--baseline-png");
-  const baselinePngPath = baselineFlagIdx >= 0
-    ? process.argv[baselineFlagIdx + 1]
-    : process.env.ASA_RENDERER_BASELINE_PNG;
-  const cutoverMode = process.argv.includes("--cutover") || process.env.ASA_RUST_RENDERER_CUTOVER === "1";
+  const cli = parseCliArgs(process.argv.slice(2), process.env);
+  const {
+    onlyPlan, smoke, allowLintFail, baselinePngPath, cutoverMode,
+    captureD3d12, passFilter, rtReadback, maxCameraDriftCm, maxCameraRotDeg,
+  } = cli;
+  const driftLimits: CameraDriftLimits = {
+    maxTranslationCm: maxCameraDriftCm,
+    maxRotationDeg: maxCameraRotDeg,
+  };
   const offWindows = smoke ? 1 : 3;
   const onWindows = smoke ? 1 : (cutoverMode ? 4 : 3);
   const hostDll = path.join(REPO_ROOT, "crates/ark-renderer-host/target/release/ark_renderer_host.dll");
-  for (const file of [hostDll, DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL]) {
+  const requiredFiles = captureD3d12
+    ? [DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL]
+    : [hostDll, DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL];
+  for (const file of requiredFiles) {
     await need(`built ${path.basename(file)}`, () => existsSync(file));
   }
   await need("no existing ArkAscended.exe", () => {
@@ -514,19 +1118,24 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   const sidecar = path.join(output, "asa_opt_override.env");
   const telemetry = path.join(output, "asa_client_prof.jsonl");
   const parityAuditPath = path.join(output, "parity-audit.json");
+  const d3d12CaptureDir = path.join(output, "d3d12-capture");
+  const d3d12ManifestPath = path.join(d3d12CaptureDir, "manifest.json");
+  const spirvOutDir = path.join(output, "spirv");
+  if (captureD3d12) {
+    mkdirSync(d3d12CaptureDir, { recursive: true });
+  }
   const args = [path.join(win64, "ArkAscended.exe"), "TheIsland_WP?AltSaveDirectoryName=AsaBenchRenderer",
     "-NoBattlEye", "-NOSPLASH", "-unattended", "-Windowed", "-ResX=1920", "-ResY=1080",
     "-AltSaveDirectoryName=AsaBenchRenderer", "-NoHangDetection"];
-  const env: Record<string, string> = {
-    ASA_RUST_RENDERER: "1", ASA_RENDERER_HOST_PATH: hostDll, ASA_OPT_OVERRIDE_FILE: sidecar,
-    ASA_RENDERER_FRAME_DIR: output, ASA_RENDERER_RETAIN_MESH_CPU: "1",
-    ARK_PARITY_AUDIT_OUT: parityAuditPath,
-    ASA_PROF_OUT: telemetry, ASA_PROF_RUN: cutoverMode ? "renderer_phase2e_cutover" : "renderer_phase2",
-    ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
-    ...(cutoverMode ? { ASA_RUST_RENDERER_CUTOVER: "1" } : {}),
-    ...(process.env.ASA_SLATE_BLEND_MODE ? { ASA_SLATE_BLEND_MODE: process.env.ASA_SLATE_BLEND_MODE } : {}),
-    ...(process.env.ASA_RENDERER_DUMP_SCENE ? { ASA_RENDERER_DUMP_SCENE: process.env.ASA_RENDERER_DUMP_SCENE } : {}),
-  };
+  const env = buildClientEnv({
+    outputDir: output,
+    hostDll,
+    sidecarPath: sidecar,
+    telemetryPath: telemetry,
+    parityAuditPath,
+    cli,
+    parentEnv: process.env,
+  });
   const processes: HiddenProcess[] = [];
   const launch = (argv: string[], log: string, options: Parameters<typeof spawnHidden>[1] = {}) => {
     const proc = spawnHidden(argv, {
@@ -540,6 +1149,15 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   let forcedExit = false;
   let completed = false;
   let parityLintRan = false;
+  const closeClientCleanly = async () => {
+    if (!client?.isAlive()) return;
+    const hwnd = hiddenClientWindow(client.pid);
+    if (hwnd) {
+      await windowOp(client.pid, "close").catch(() => {});
+      await client.waitExit(12_000).catch(() => {});
+    }
+    forcedExit = client.isAlive();
+  };
   try {
     if (!existsSync(DEFAULT_PAK99_UCAS)) {
       await step("start isolated loopback streaming ports", async () => {
@@ -576,30 +1194,86 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     const pending = new Set<() => void>();
     let rescan = false;
     let signaledUnixMs = Date.now();
-    const watcher = watch(telemetry, () => {
+    const wake = () => {
       signaledUnixMs = Date.now();
       rescan = true;
       for (const notify of pending) notify();
-    });
+    };
+    const watcher = watch(telemetry, wake);
+    const captureWatcher = captureD3d12 ? watch(d3d12CaptureDir, wake) : undefined;
     const stop = AbortSignal.timeout(240_000);
     stop.addEventListener("abort", () => { for (const notify of pending) notify(); });
     void active.exited.then(() => { for (const notify of pending) notify(); });
     let read = 0;
+    let exeBase: bigint | undefined;
     let windowChecks = 0;
     let count = 0;
     let off = 0;
     let on = 0;
     let missed = 0;
+    let rollbackAttempts = 0;
+    let settlement = createCameraSettlementState();
+    let offCamera: CameraPose | null = null;
+    let initialOffCamera: CameraPose | null = null;
+    let onCamera: CameraPose | null = null;
+    let offRecapturedAfterRollback = false;
     const watcherLatencyMs: number[] = [];
     const matched: Window[] = [];
+    const sampleCamera = (rec: Window): CameraPose | null =>
+      extractCameraPoseFromWindow(rec) ?? (exeBase !== undefined ? readLiveCameraPose(active.pid, exeBase, rec.win) : null);
+
     try {
       while (!stop.aborted && active.isAlive()) {
+        if (captureD3d12 && existsSync(d3d12ManifestPath)) {
+          const captureCamera = exeBase !== undefined ? readLiveCameraPose(active.pid, exeBase) : null;
+          if (hiddenClientWindow(active.pid)) {
+            await windowOp(active.pid, "screenshot", path.join(output, "d3d12-capture-frame.png")).catch(() => {});
+          }
+          await closeClientCleanly();
+          const d3d12Capture = await step("batch-translate captured D3D12 DXIL shaders via ark-dxil-vk", () =>
+            runDxilVkBatchTranslate({
+              captureDir: d3d12CaptureDir,
+              spirvOutDir,
+              passFilter,
+              rtReadback,
+            }));
+          writeFileSync(
+            path.join(output, "result.json"),
+            JSON.stringify(
+              {
+                mode: "capture-d3d12",
+                windowChecks,
+                watcherLatencyMs,
+                captureCamera,
+                d3d12Capture,
+                allowLintFail,
+              },
+              null,
+              2,
+            ),
+          );
+          console.log(JSON.stringify({
+            rdgPasses: d3d12Capture.rdgPassCount,
+            matchedPasses: d3d12Capture.matchedRdgPassCount,
+            shaders: d3d12Capture.translation,
+          }));
+          completed = true;
+          assertD3d12CapturePassed(d3d12Capture, allowLintFail);
+          return;
+        }
         const log = readFileSync(telemetry, "utf8");
         const lastComplete = log.lastIndexOf("\n") + 1;
         for (const line of log.slice(read, lastComplete).trim().split("\n").filter(Boolean)) {
-          const rec = JSON.parse(line) as Window;
-          if (rec.rust_renderer?.stage === "rejected") throw new Failure(rec.rust_renderer.reason ?? "renderer rejected");
-          if (rec.event !== "window") continue;
+          const parsedRec = JSON.parse(line) as TelemetryRecord;
+          if (parsedRec.event === "prof_init" && "exe_base" in parsedRec && typeof parsedRec.exe_base === "string") {
+            exeBase = BigInt(parsedRec.exe_base);
+            continue;
+          }
+          if (parsedRec.rust_renderer?.stage === "rejected") {
+            throw new Failure(parsedRec.rust_renderer.reason ?? "renderer rejected");
+          }
+          if (parsedRec.event !== "window") continue;
+          const rec = parsedRec as Window;
           const published = rec.rust_renderer?.published_unix_us;
           if (published !== undefined) {
             const latency = signaledUnixMs - published / 1000;
@@ -607,20 +1281,60 @@ if (import.meta.main && process.argv[2] === "--close-run") {
           }
           const hwnd = hiddenClientWindow(active.pid);
           windowChecks++;
+          const camera = sampleCamera(rec);
           const cutoverTransition = cutoverMode && isCutoverTransitionWindow(rec);
           const cutoverActive = cutoverMode && isSteadyCutoverWindow(rec);
           const inWorld = isInWorldWindow(rec) || (off >= offWindows && cutoverTransition);
           console.log(JSON.stringify({
             window: rec.win, fps: rec.mean_fps, gpuMs: rec.gpu_ms,
-            vramMiB: rec.vram_local_mb, world: inWorld, renderer: rec.rust_renderer,
+            vramMiB: rec.vram_local_mb, world: inWorld,
+            camera: camera ? {
+              x: Math.round(camera.x), y: Math.round(camera.y), z: Math.round(camera.z),
+              pitch: Number(camera.pitch.toFixed(2)), yaw: Number(camera.yaw.toFixed(2)),
+              spawned: camera.spawned,
+            } : null,
+            renderer: rec.rust_renderer,
           }));
-          if (!inWorld) {
-            if (hwnd && rec.frames >= 10 && ++count % 2 === 0) await windowOp(active.pid, count % 4 === 0 ? "spawn" : "create");
+
+          if (captureD3d12) {
+            if ((!inWorld || !camera?.spawned) && hwnd && rec.frames >= 10 && ++count % 2 === 0) {
+              await windowOp(active.pid, count % 4 === 0 ? "spawn" : "create");
+            }
             continue;
           }
+
+          if (!settlement.settled) {
+            const stepped = stepCameraSettlement(
+              settlement,
+              { inWorld, camera, windowIndex: rec.win },
+              {
+                requiredStableWindows: smoke ? 1 : DEFAULT_SETTLEMENT_STABLE_WINDOWS,
+                maxTranslationCm: maxCameraDriftCm,
+                maxRotationDeg: maxCameraRotDeg,
+              },
+            );
+            settlement = stepped.state;
+            if (!settlement.settled) {
+              if (
+                stepped.action !== "wait_settle"
+                && !camera?.spawned
+                && hwnd
+                && rec.frames >= 10
+                && ++count % 2 === 0
+              ) {
+                await windowOp(active.pid, count % 4 === 0 ? "spawn" : "create");
+              }
+              continue;
+            }
+          } else if (!inWorld) {
+            continue;
+          }
+
           if (off < offWindows && rec.rust_renderer?.stage === "hot_toggle_off") {
             matched.push(rec);
             if (++off === offWindows) {
+              offCamera = sampleCamera(rec) ?? settlement.settledCamera;
+              initialOffCamera = offCamera;
               await windowOp(active.pid, "screenshot", path.join(output, "renderer-off.png"));
               writeFileSync(
                 sidecar,
@@ -636,6 +1350,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             missed = 0;
             matched.push(rec);
             if (++on === onWindows) {
+              onCamera = sampleCamera(rec);
               await windowOp(
                 active.pid,
                 "screenshot",
@@ -653,6 +1368,26 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             throw new Failure(`playable windows without a host submission/cutover: ${JSON.stringify(rec.rust_renderer)}`);
           }
           if (rec.rust_renderer?.stage === "hot_toggle_off" && on >= onWindows) {
+            const nativePngPath = path.join(output, "renderer-off.png");
+            if (shouldRecaptureOffAfterRollback(offCamera, onCamera, driftLimits)) {
+              if (rec.frames < 10 && rollbackAttempts < 2) {
+                rollbackAttempts++;
+                continue;
+              }
+              const postOffCamera = sampleCamera(rec);
+              const postDrift = validateCameraPoseDrift(postOffCamera, onCamera, driftLimits);
+              if (postDrift.passed && postOffCamera) {
+                const postOffPath = path.join(output, "renderer-off-post.png");
+                await windowOp(active.pid, "screenshot", postOffPath);
+                if (existsSync(nativePngPath)) {
+                  renameSync(nativePngPath, path.join(output, "renderer-off-pre.png"));
+                }
+                renameSync(postOffPath, nativePngPath);
+                offCamera = postOffCamera;
+                offRecapturedAfterRollback = true;
+              }
+            }
+            const cameraDrift = validateCameraPoseDrift(offCamera, onCamera, driftLimits);
             const rustPngs = cutoverMode
               ? [path.join(output, "renderer-cutover-on.png")].filter((f) => existsSync(f))
               : matched.flatMap((window) => {
@@ -661,7 +1396,6 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                   const file = path.join(output, `renderer-rust-${renderer.render_frame}.png`);
                   return existsSync(file) ? [file] : [];
                 });
-            const nativePngPath = path.join(output, "renderer-off.png");
             const vulkanPngPath = cutoverMode
               ? path.join(output, "renderer-cutover-on.png")
               : (rustPngs[0] ?? path.join(output, "renderer-on.png"));
@@ -674,13 +1408,33 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             writeFileSync(
               path.join(output, "result.json"),
               JSON.stringify(
-                { windowChecks, watcherLatencyMs, matched, rollback: rec, rustPngs, cutoverMode, allowLintFail, parityLint },
+                {
+                  windowChecks,
+                  watcherLatencyMs,
+                  offCamera,
+                  onCamera,
+                  ...(offRecapturedAfterRollback ? { initialOffCamera, offRecapturedAfterRollback } : {}),
+                  cameraDrift,
+                  cameraSettlement: {
+                    preSpawnSkipped: settlement.preSpawnSkipped,
+                    unsettledSkipped: settlement.unsettledSkipped,
+                    settledAtWindow: settlement.settledAtWindow,
+                    stableWindows: settlement.stableWindows,
+                  },
+                  matched,
+                  rollback: rec,
+                  rustPngs,
+                  cutoverMode,
+                  allowLintFail,
+                  parityLint,
+                },
                 null,
                 2,
               ),
             );
             completed = true;
             if (rustPngs.length === 0) throw new Failure("the live host produced no timed Vulkan frame or PNG");
+            assertCameraPoseDriftPassed(cameraDrift);
             assertParityLintPassed(parityLint, allowLintFail);
             return;
           }
@@ -694,19 +1448,28 @@ if (import.meta.main && process.argv[2] === "--close-run") {
         }
         rescan = false;
       }
-      throw new Failure(active.isAlive() ? "timed out waiting for TheIsland_WP A/B windows" : `client exited ${active.exitCode}`);
+      if (captureD3d12 && existsSync(d3d12ManifestPath)) {
+        const d3d12Capture = await step("batch-translate captured D3D12 DXIL shaders via ark-dxil-vk", () =>
+          runDxilVkBatchTranslate({ captureDir: d3d12CaptureDir, spirvOutDir, passFilter, rtReadback }));
+        writeFileSync(
+          path.join(output, "result.json"),
+          JSON.stringify({ mode: "capture-d3d12", windowChecks, watcherLatencyMs, captureCamera: null, d3d12Capture, allowLintFail }, null, 2),
+        );
+        completed = true;
+        assertD3d12CapturePassed(d3d12Capture, allowLintFail);
+        return;
+      }
+      throw new Failure(
+        active.isAlive()
+          ? (captureD3d12 ? "timed out waiting for D3D12 manifest.json capture flush" : "timed out waiting for TheIsland_WP A/B windows")
+          : `client exited ${active.exitCode}`,
+      );
     } finally {
       watcher.close();
+      captureWatcher?.close();
     }
   } finally {
-    if (client?.isAlive()) {
-      const hwnd = hiddenClientWindow(client.pid);
-      if (hwnd) {
-        await windowOp(client.pid, "close").catch(() => {});
-        await client.waitExit(12_000).catch(() => {});
-      }
-      forcedExit = client.isAlive();
-    }
+    await closeClientCleanly();
     for (const proc of processes.reverse()) {
       if (proc.isAlive()) await proc.kill();
       proc.dispose();
@@ -716,7 +1479,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     for (const file of readdirSync(win64)) {
       if (/^asa_client_payload\.active\.\d+\.\d+\.dll$/.test(file)) rmSync(path.join(win64, file));
     }
-    if (!parityLintRan && (existsSync(parityAuditPath) || existsSync(path.join(output, "renderer-off.png")))) {
+    if (!captureD3d12 && !parityLintRan && (existsSync(parityAuditPath) || existsSync(path.join(output, "renderer-off.png")))) {
       runParityLint(parityAuditPath, output, {
         nativePngPath: path.join(output, "renderer-off.png"),
         vulkanPngPath: path.join(output, cutoverMode ? "renderer-cutover-on.png" : "renderer-on.png"),
