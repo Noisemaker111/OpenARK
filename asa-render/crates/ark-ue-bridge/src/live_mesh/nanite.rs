@@ -172,6 +172,12 @@ pub mod offsets {
     pub const UE58_STRIP_BITMASK_STRIDE: usize = 48;
     /// Binary-verified UE 5.8.3 vertex-ref bitmask stride per cluster (`256 bits = 32` B).
     pub const UE58_VERTEX_REF_BITMASK_STRIDE: usize = 32;
+    /// UE 5.5+ `sizeof(FBrick)` (`20` bytes) in the page brick-data blob referenced by
+    /// `FPackedCluster::BrickDataOffset/BrickDataNum` (CUE4Parse `FBrick`, UE 5.8 layout).
+    pub const UE58_FBRICK_SIZE: usize = 20;
+    /// UE 5.5+ voxel brick grid is `4 x 4 x 4 = 64` cells (`ReverseBrickBits` is a `u64` occupancy mask).
+    pub const UE58_VOXEL_BRICK_DIM: u32 = 4;
+    pub const UE58_VOXEL_BRICK_CELLS: u32 = UE58_VOXEL_BRICK_DIM * UE58_VOXEL_BRICK_DIM * UE58_VOXEL_BRICK_DIM;
     /// UE 5.8.3 `NANITE_UV_FLOAT_NUM_EXPONENT_BITS` & `NANITE_UV_FLOAT_NUM_MANTISSA_BITS`.
     pub const UE58_UV_FLOAT_EXPONENT_BITS: u32 = 5;
     pub const UE58_UV_FLOAT_MANTISSA_BITS: u32 = 14;
@@ -2717,11 +2723,146 @@ impl Ue58ClusterDiskHeader {
 }
 
 /// Extra UE 5.8.3 `FPackedCluster` fields not stored in [`PackedClusterHeader`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+///
+/// Stripe 6 (`w[24..28]`, UE 5.5+; curve word UE 5.8+) is verified against CUE4Parse
+/// `FCluster` (FabianFG/CUE4Parse `master`, UE 5.8 branch), which mirrors
+/// `NaniteDefinitions.h`/`NaniteDataDecode.ush`:
+/// - `w[24]`: `ExtendedDataOffset` (22b @0) | `ExtendedDataNum` (10b @22)
+/// - `w[25]`: `BrickDataOffset` (22b @0) | `BrickDataNum` (10b @22); for curve clusters
+///   aliased as `CurveSkinningIndex` (low 16b) / `CurveFadingIndex` (`BrickDataNum`),
+///   since curve and voxel clusters are mutually exclusive.
+/// - `w[26]` (UE 5.8): `NumCurves` (8b @0) | `NumPointsPerCurve` (8b @8) |
+///   `CurveRadiusScale = Unpack10F` (10b @16) | `CurveRadiusBits` (4b @26) |
+///   `bHasCurveRadius` (1b @30, only when `NumCurves > 0`).
+/// - `w[27]`: `ParentLODError` (f16 low) | `ParentSphereBoundRadius` (f16 high).
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Ue58ClusterExtras {
     color_mode: u32,
     has_curve_radius: bool,
     curve_radius_bits: u32,
+    num_curves: u32,
+    num_points_per_curve: u32,
+    curve_radius_scale: f32,
+    extended_data_offset: u32,
+    extended_data_num: u32,
+    brick_data_offset: u32,
+    brick_data_num: u32,
+    parent_lod_error: f32,
+    parent_sphere_bound_radius: f32,
+}
+
+/// UE 5.8.3 `FPackedCluster` kind (CUE4Parse `FCluster`, UE 5.8: `bCurve = NumCurves > 0`,
+/// `bVoxel = NumTris == 0 && NumCurves == 0`; curve and voxel are mutually exclusive).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ue58ClusterKind {
+    /// Ordinary strip-triangle cluster (`NumTris > 0`, `NumCurves == 0`).
+    Triangle,
+    /// Nanite curve cluster (`NumCurves > 0`): vertices are curve control points,
+    /// tessellated into ribbons by UE's vertex shader — no strip triangles.
+    Curve,
+    /// Nanite foliage voxel cluster (`NumTris == 0 && NumCurves == 0`, UE 5.5+):
+    /// vertices are occupied cells of `4x4x4` [`Ue58Brick`]s, `PosBits == 0`.
+    Voxel,
+}
+
+/// Classifies a UE 5.8.3 cluster from its packed `NumTris` / `NumCurves` fields
+/// (CUE4Parse `FCluster` UE 5.8 semantics, see [`Ue58ClusterKind`]).
+#[inline]
+pub const fn ue58_cluster_kind(num_tris: u32, num_curves: u32) -> Ue58ClusterKind {
+    if num_curves > 0 {
+        Ue58ClusterKind::Curve
+    } else if num_tris == 0 {
+        Ue58ClusterKind::Voxel
+    } else {
+        Ue58ClusterKind::Triangle
+    }
+}
+
+/// UE `Unpack10F`: reinterprets a 10-bit value as the low bits of an `f16`
+/// (`(v << 5) & 0x7FE0`, CUE4Parse `NaniteUtils::Unpack10F`).
+#[inline]
+fn unpack10f(v: u32) -> f32 {
+    f16_to_f32(((v << 5) & 0x7FE0) as u16)
+}
+
+/// One UE 5.5+ Nanite voxel brick (`20` bytes, CUE4Parse `FBrick` layout):
+/// a `4x4x4` cell block whose occupied cells map to consecutive cluster vertices
+/// starting at `vert_offset`. `start_pos` components are raw unsigned 19-bit
+/// quantized coordinates (mirroring CUE4Parse, which does not sign-extend);
+/// UE's shader-side cell size/orientation is not yet verified against
+/// `NaniteDataDecode.ush`, so voxel tessellation stays fail-closed (vertex-only).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ue58Brick {
+    /// `u64` occupancy mask over the `4x4x4` grid (bit-reversed cell order).
+    pub reverse_brick_bits: u64,
+    /// Cells per axis (`1..=4` each): 2-bit fields at `z` bits 0/2/4, plus 1.
+    pub brick_max: [u32; 3],
+    /// Raw 19-bit quantized brick origin: x = `z` bits 6..25, y = `zw` bits 25..44,
+    /// z = `w` bits 12..31.
+    pub start_pos: [u32; 3],
+    /// First cluster vertex occupied by this brick (low 16b of last word).
+    pub vert_offset: u32,
+    /// Bone index for skinned voxel meshes (high 16b of last word).
+    pub bone_index: u32,
+}
+
+impl Ue58Brick {
+    /// Parses one `20`-byte `FBrick` (CUE4Parse `FBrick` field-for-field).
+    pub fn parse(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < offsets::UE58_FBRICK_SIZE {
+            return None;
+        }
+        let lo = rd_u32(bytes, 0x08)?;
+        let hi = rd_u32(bytes, 0x0C)?;
+        let zw = (u64::from(hi) << 32) | u64::from(lo);
+        let offset_index = rd_u32(bytes, 0x10)?;
+        Some(Self {
+            reverse_brick_bits: (u64::from(rd_u32(bytes, 0x04)?) << 32) | u64::from(rd_u32(bytes, 0x00)?),
+            brick_max: [
+                bfe_u32(lo, 2, 0) + 1,
+                bfe_u32(lo, 2, 2) + 1,
+                bfe_u32(lo, 2, 4) + 1,
+            ],
+            start_pos: [
+                bfe_u32(lo, 19, 6),
+                ((zw >> 25) & 0x7_FFFF) as u32,
+                bfe_u32(hi, 19, 12),
+            ],
+            vert_offset: offset_index & 0xFFFF,
+            bone_index: offset_index >> 16,
+        })
+    }
+
+    /// Number of occupied voxels in this brick (`popcount(ReverseBrickBits)`).
+    #[inline]
+    pub const fn occupied_count(&self) -> u32 {
+        self.reverse_brick_bits.count_ones()
+    }
+}
+
+/// Parses `brick_data_num` [`Ue58Brick`]s from a UE 5.8.3 disk page. `brick_data_offset`
+/// is a dword offset from the GPU page header (`FPageHeader` at
+/// `gpu_page_header_offset`), matching `MaterialTableOffset` semantics; each brick is
+/// [`offsets::UE58_FBRICK_SIZE`] bytes. Fail-closed: stops at the first out-of-bounds
+/// brick and caps the count to bytes actually present (never panics, never fabricates).
+pub fn parse_ue58_bricks(
+    disk: &[u8],
+    gpu_page_header_offset: usize,
+    brick_data_offset: u32,
+    brick_data_num: u32,
+) -> Vec<Ue58Brick> {
+    let base = gpu_page_header_offset.saturating_add((brick_data_offset as usize).saturating_mul(4));
+    let available = disk.len().saturating_sub(base) / offsets::UE58_FBRICK_SIZE;
+    let count = (brick_data_num as usize).min(available);
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let off = base + i * offsets::UE58_FBRICK_SIZE;
+        match Ue58Brick::parse(&disk[off..off + offsets::UE58_FBRICK_SIZE]) {
+            Some(brick) => out.push(brick),
+            None => break,
+        }
+    }
+    out
 }
 
 /// Detects whether `disk` (the payload immediately following `FFixupChunk`) uses the live
@@ -2857,9 +2998,18 @@ fn unpack_ue58_cluster(
     let color_mode = bfe_u32(w[21], 1, 27);
     let material_encoding = w[23];
 
+    // Stripe 6 (UE 5.5+ voxel/extended data; UE 5.8 curve word) — see `Ue58ClusterExtras`.
+    let extended_data_offset = bfe_u32(w[24], 22, 0);
+    let extended_data_num = bfe_u32(w[24], 10, 22);
+    let brick_data_offset = bfe_u32(w[25], 22, 0);
+    let brick_data_num = bfe_u32(w[25], 10, 22);
     let num_curves = bfe_u32(w[26], 8, 0);
+    let num_points_per_curve = bfe_u32(w[26], 8, 8);
+    let curve_radius_scale = unpack10f(bfe_u32(w[26], 10, 16));
     let curve_radius_bits = bfe_u32(w[26], 4, 26);
     let has_curve_radius = bfe_u32(w[26], 1, 30) != 0 && num_curves > 0;
+    let parent_lod_error = f16_to_f32((w[27] & 0xFFFF) as u16);
+    let parent_sphere_bound_radius = f16_to_f32(((w[27] >> 16) & 0xFFFF) as u16);
 
     let hdr = PackedClusterHeader {
         num_verts,
@@ -2887,7 +3037,20 @@ fn unpack_ue58_cluster(
         use_strip_indices: true,
         material_encoding,
     };
-    let extras = Ue58ClusterExtras { color_mode, has_curve_radius, curve_radius_bits };
+    let extras = Ue58ClusterExtras {
+        color_mode,
+        has_curve_radius,
+        curve_radius_bits,
+        num_curves,
+        num_points_per_curve,
+        curve_radius_scale,
+        extended_data_offset,
+        extended_data_num,
+        brick_data_offset,
+        brick_data_num,
+        parent_lod_error,
+        parent_sphere_bound_radius,
+    };
     (hdr, extras)
 }
 
@@ -3192,17 +3355,37 @@ fn decode_ue58_page_all_clusters(
         let ex = &extras[c];
         let num_verts = hdr.num_verts as usize;
         let num_tris = hdr.num_tris as usize;
-        // UE 5.8.3 curve clusters (ASA foliage: palm fronds, kapok canopy, seaweed) carry
-        // `NumTris == 0` — their vertices are curve control points, not strip triangles — and
-        // `NumVerts` legitimately exceeds `NANITE_MAX_CLUSTER_VERTICES` (256; the vertex-ref
-        // bitmask only covers the first 256 verts, `min(NumVerts, 256)` in transcode's
-        // `BuildRefTable`). The old gate rejected every such cluster (`None`), and because
-        // foliage root pages contain *only* curve clusters, whole meshes (BigPalm_SM,
-        // Kapok_SM, UmbrellaTree_SM, ...) collapsed to `Lod0Fallback`. Curve clusters now
-        // decode their vertices below and emit empty indices (`merge_clusters_to_mesh`
-        // skips index-less clusters), so they never poison triangle siblings in the page.
+        // UE 5.8.3 non-triangle clusters (ASA foliage: palm fronds, kapok canopy, seaweed)
+        // carry `NumTris == 0` and `NumVerts` legitimately exceeds
+        // `NANITE_MAX_CLUSTER_VERTICES` (256; the vertex-ref bitmask only covers the first
+        // 256 verts, `min(NumVerts, 256)` in transcode's `BuildRefTable`). The old gate
+        // rejected every such cluster (`None`), and because foliage root pages contain
+        // *only* non-triangle clusters, whole meshes (BigPalm_SM, Kapok_SM,
+        // UmbrellaTree_SM, ...) collapsed to `Lod0Fallback`. Per CUE4Parse `FCluster`
+        // (UE 5.8) these split into *curve* clusters (`NumCurves > 0`, vertices are curve
+        // control points) and *voxel* clusters (`NumTris == 0 && NumCurves == 0`, UE 5.5+
+        // Nanite foliage: vertices are occupied `4x4x4` brick cells, `PosBits == 0` — the
+        // BigPalm/Kapok root-page shape). Both decode their attributes below and emit
+        // empty indices (`merge_clusters_to_mesh` skips index-less clusters), so they
+        // never poison triangle siblings in the page. Voxel/curve *tessellation* (UE
+        // vertex-shader ribbon/quad generation) is not yet verified against
+        // `NaniteDataDecode.ush`, so it stays fail-closed: no fabricated geometry, and a
+        // voxel cluster whose brick blob is out of bounds is skipped outright below.
         // Triangle clusters keep the strict 256-vert / 128-tri bounds.
-        let non_triangle = num_tris == 0;
+        let kind = ue58_cluster_kind(hdr.num_tris, ex.num_curves);
+        let non_triangle = kind != Ue58ClusterKind::Triangle;
+        if kind == Ue58ClusterKind::Voxel && ex.brick_data_num > 0 {
+            let bricks = parse_ue58_bricks(
+                disk,
+                src_packed_cluster_offset,
+                ex.brick_data_offset,
+                ex.brick_data_num,
+            );
+            if bricks.len() != ex.brick_data_num as usize {
+                decoded.push(None);
+                continue;
+            }
+        }
         if num_verts == 0
             || num_verts > offsets::NANITE_MAX_CLUSTER_VERTICES * 32
             || (!non_triangle
@@ -7694,6 +7877,155 @@ mod tests {
         assert_eq!(decoded.len(), 1);
         assert_eq!(decoded[0].positions.len(), 300);
         assert!(decoded[0].indices.is_empty());
+    }
+
+    #[test]
+    fn ue58_cluster_kind_matches_cue4parse_curve_voxel_semantics() {
+        // CUE4Parse FCluster (UE 5.8): bCurve = NumCurves > 0;
+        // bVoxel = NumTris == 0 && NumCurves == 0 (curve/voxel mutually exclusive).
+        assert_eq!(ue58_cluster_kind(7, 0), Ue58ClusterKind::Triangle);
+        assert_eq!(ue58_cluster_kind(0, 3), Ue58ClusterKind::Curve);
+        assert_eq!(ue58_cluster_kind(0, 0), Ue58ClusterKind::Voxel);
+        // BigPalm/Kapok root-page shape: NumTris==0, NumCurves==0, PosBits==0 -> Voxel.
+        assert_eq!(ue58_cluster_kind(0, 0), Ue58ClusterKind::Voxel);
+    }
+
+    #[test]
+    fn ue58_packed_cluster_unpacks_stripe6_curve_and_voxel_words() {
+        let mut w = [0u32; 32];
+        w[24] = 0x123 | (7 << 22); // ExtendedDataOffset=0x123, Num=7
+        w[25] = 0x456 | (3 << 22); // BrickDataOffset=0x456, Num=3
+        // NumCurves=5, NumPointsPerCurve=4, CurveRadiusScale bits=480 (-> f16 1.0),
+        // CurveRadiusBits=9, bHasCurveRadius=1.
+        w[26] = 5 | (4 << 8) | (480 << 16) | (9 << 26) | (1 << 30);
+        w[27] = 0x3E00 | (0x67D0 << 16); // f16 1.5 | f16 2000.0
+        let (_hdr, ex) = unpack_ue58_cluster(w, 4, 8);
+        assert_eq!(ex.extended_data_offset, 0x123);
+        assert_eq!(ex.extended_data_num, 7);
+        assert_eq!(ex.brick_data_offset, 0x456);
+        assert_eq!(ex.brick_data_num, 3);
+        assert_eq!(ex.num_curves, 5);
+        assert_eq!(ex.num_points_per_curve, 4);
+        assert!((ex.curve_radius_scale - 1.0).abs() < 1e-6, "scale={}", ex.curve_radius_scale);
+        assert_eq!(ex.curve_radius_bits, 9);
+        assert!(ex.has_curve_radius);
+        assert!((ex.parent_lod_error - 1.5).abs() < 1e-3);
+        assert!((ex.parent_sphere_bound_radius - 2000.0).abs() < 1.0);
+
+        // Voxel word shape (BigPalm root): no curves -> no curve radius even if bit set.
+        let mut w2 = [0u32; 32];
+        w2[26] = 1 << 30;
+        let (_h2, ex2) = unpack_ue58_cluster(w2, 4, 8);
+        assert_eq!(ex2.num_curves, 0);
+        assert!(!ex2.has_curve_radius);
+    }
+
+    #[test]
+    fn ue58_brick_parse_matches_cue4parse_fbbrick_layout() {
+        // FBrick (20B): ReverseBrickBits u64 | z u32 | w u32 | VertOffset|BoneIndex u32.
+        let mut b = vec![0u8; 20];
+        b[0..8].copy_from_slice(&0b1011u64.to_le_bytes()); // 3 occupied cells
+        let z: u32 = 0 | (1 << 2) | (2 << 4) | (7 << 6) | (9 << 25); // max=(1,2,3), start=(7,9 unconstrained lo)
+        let w: u32 = 11 << 12; // start_z = 11
+        b[8..12].copy_from_slice(&z.to_le_bytes());
+        b[12..16].copy_from_slice(&w.to_le_bytes());
+        b[16..20].copy_from_slice(&(5u32 | (2 << 16)).to_le_bytes());
+        let brick = Ue58Brick::parse(&b).expect("20B brick must parse");
+        assert_eq!(brick.reverse_brick_bits, 0b1011);
+        assert_eq!(brick.occupied_count(), 3);
+        assert_eq!(brick.brick_max, [1, 2, 3]);
+        assert_eq!(brick.start_pos[0], 7);
+        assert_eq!(brick.start_pos[1], 9);
+        assert_eq!(brick.start_pos[2], 11);
+        assert_eq!(brick.vert_offset, 5);
+        assert_eq!(brick.bone_index, 2);
+        // Truncated brick fails closed.
+        assert!(Ue58Brick::parse(&b[..19]).is_none());
+        assert!(Ue58Brick::parse(&[]).is_none());
+    }
+
+    #[test]
+    fn ue58_voxel_page_decodes_vertex_only_and_bricks_parse_fail_closed() {
+        // Minimal UE58 page: 1 voxel cluster (NumTris=0, NumCurves=0, PosBits=0,
+        // NumVerts=3) + one appended 20B brick with 3 occupied cells.
+        // Layout mirrors `ue58_curve_clusters_do_not_reject...` builder.
+        let n = 1usize;
+        let raw_f4_off = offsets::UE58_PAGE_DISK_HEADER_SIZE + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+        let cl_base = raw_f4_off + offsets::UE58_PAGE_GPU_HEADER_SIZE;
+        let packed_end = cl_base + n * offsets::UE58_PACKED_CLUSTER_SIZE;
+        let brick_blob_off = packed_end; // immediately after FPackedCluster SOA
+        let brick_dword_off = ((brick_blob_off - raw_f4_off) / 4) as u32;
+        let mut disk = vec![0u8; packed_end];
+        disk[raw_f4_off..raw_f4_off + 4].copy_from_slice(&(n as u32).to_le_bytes());
+        // Brick blob: 3 occupied cells, vert_offset 0.
+        let mut brick = vec![0u8; 20];
+        brick[0..8].copy_from_slice(&0b111u64.to_le_bytes());
+        disk.extend_from_slice(&brick);
+        // DecodeInfo (8B) + index (16B) + strip bitmask (48B) + vref bitmask (32B).
+        let decode_info_off = disk.len() as u32;
+        disk.extend_from_slice(&8u32.to_le_bytes());
+        disk.extend_from_slice(&8u32.to_le_bytes());
+        let dh_index = disk.len() as u32;
+        disk.extend_from_slice(&[0u8; 16]);
+        let strip_off = disk.len() as u32;
+        disk.extend_from_slice(&vec![0u8; 48]);
+        let vref_bm_off = disk.len() as u32;
+        disk.extend_from_slice(&vec![0u8; 32]);
+        // LMH low: PosBits=0 -> 0 pos bytes; normal 2B + UV0 2B per vert (=4B x 3).
+        let dh_low = disk.len() as u32;
+        disk.extend_from_slice(&vec![0u8; 4 * 3]);
+        let raw_float4s = ((disk.len() - raw_f4_off) / 16) as u32;
+        for (i, v) in [n as u32, raw_float4s, 0, strip_off, vref_bm_off].iter().enumerate() {
+            disk[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let dh = [
+            decode_info_off, dh_index, vref_bm_off, vref_bm_off, dh_low, dh_low, dh_low, 0, 0, 0,
+        ];
+        let base = offsets::UE58_PAGE_DISK_HEADER_SIZE;
+        for (i, v) in dh.iter().enumerate() {
+            disk[base + i * 4..base + i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+        }
+        let mut w = [0u32; 32];
+        w[0] = 3; // NumVerts = 3 (occupied cells)
+        w[1] = 0; // NumTris = 0
+        w[7] = (24 << 3) | (8 << 24); // PosPrecision enc, PosBits all 0, NormalPrecision 8
+        w[19] = offsets::NANITE_CLUSTER_FLAG_FULL_LEAF;
+        w[21] = 1 << 24; // NumUVs=1
+        w[25] = brick_dword_off | (1 << 22); // BrickDataNum=1
+        for stripe in 0..8 {
+            let b = cl_base + (stripe * n) * 16;
+            for lane in 0..4 {
+                disk[b + lane * 4..b + lane * 4 + 4]
+                    .copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
+            }
+        }
+
+        // Bricks parse from the real dword offset; fail-closed on OOB/huge counts.
+        let bricks = parse_ue58_bricks(&disk, raw_f4_off, brick_dword_off, 1);
+        assert_eq!(bricks.len(), 1);
+        assert_eq!(bricks[0].occupied_count(), 3);
+        assert!(parse_ue58_bricks(&disk, raw_f4_off, 999_999, 1).is_empty());
+        // Huge declared count is capped to bricks actually present in the page bytes.
+        let present = (disk.len() - brick_blob_off) / offsets::UE58_FBRICK_SIZE;
+        assert_eq!(parse_ue58_bricks(&disk, raw_f4_off, brick_dword_off, 1_000_000).len(), present);
+
+        // Page decodes vertex-only (fail-closed tessellation): no indices, finite verts,
+        // and merge yields zero triangles rather than fabricated voxel quads.
+        let decoded = decode_nanite_page(&disk, 4, 8, 0.0).expect("voxel page must decode");
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].positions.len(), 3);
+        assert!(decoded[0].indices.is_empty());
+        assert!(decoded[0].positions.iter().all(|p| p.iter().all(|v| v.is_finite())));
+        let mesh = merge_clusters_to_mesh(&decoded);
+        assert!(mesh.indices.is_empty());
+
+        // Corrupt brick offset in the packed cluster -> cluster skipped fail-closed,
+        // no panic, no fabricated geometry (page still parses).
+        let mut bad = disk.clone();
+        let w25_off = cl_base + (6 * n) * 16 + 4; // stripe 6 lane 1 = w[25]
+        bad[w25_off..w25_off + 4].copy_from_slice(&(999_999u32 | (1 << 22)).to_le_bytes());
+        let decoded_bad = decode_nanite_page(&bad, 4, 8, 0.0).expect("bad-brick page must not panic");
+        assert!(decoded_bad.is_empty(), "OOB brick blob must skip the voxel cluster: {decoded_bad:?}");
     }
 
     #[test]
