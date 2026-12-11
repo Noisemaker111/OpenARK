@@ -46,7 +46,8 @@ use crate::device::DriverIdentity;
 use crate::live_bridge::{
     ark_vk_pipeline_create, ark_vk_pipeline_destroy, ark_vk_pipeline_import_resource,
     ark_vk_pipeline_register_pso, ark_vk_pipeline_submit_pass, pipeline_device_ctx,
-    pipeline_pso_validation_detail, pipeline_submit_count, ArkVkPipelineHandle,
+    pipeline_last_fallback_detail, pipeline_pso_validation_detail, pipeline_submit_count,
+    ArkVkPipelineHandle,
 };
 use crate::manifest::{parse_rts0_blob, CaptureManifest, ManifestPsoKind};
 use crate::pso_map::{default_graphics_pso, TranslatedGraphicsPso};
@@ -553,9 +554,11 @@ impl Win32Producer {
                     Count: 1,
                     Quality: 0,
                 },
-                Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
-                Flags: D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS
-                    | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+                // Buffers must use ROW_MAJOR layout (UNKNOWN is texture-only and
+                // NVIDIA rejects it with E_INVALIDARG); no SIMULTANEOUS_ACCESS —
+                // matches the proven `create_shared_d3d12_buffer` pattern.
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                Flags: D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
             },
             _ => {
                 let dimension = if desc.import_kind == ARK_VK_IMPORT_KIND_TEXTURE_3D {
@@ -642,6 +645,9 @@ struct Importer {
     next_id: u64,
     imported_ok: usize,
     imported_failed: usize,
+    /// Producer failure strings (previously masked as a bare `-3`, hiding the
+    /// real `CreateCommittedResource` HRESULT on hardware).
+    import_notes: Vec<String>,
     #[cfg(windows)]
     win32: Option<Win32Producer>,
 }
@@ -653,6 +659,7 @@ impl Importer {
             next_id: 1,
             imported_ok: 0,
             imported_failed: 0,
+            import_notes: Vec::new(),
             #[cfg(windows)]
             win32: None,
         }
@@ -684,7 +691,11 @@ impl Importer {
         #[cfg(windows)]
         if d.import_kind != ARK_VK_IMPORT_KIND_SAMPLER {
             if let Some(prod) = self.win32.as_mut() {
-                if prod.fill_handle(&mut d).is_err() {
+                if let Err(e) = prod.fill_handle(&mut d) {
+                    if self.import_notes.len() < 16 {
+                        self.import_notes
+                            .push(format!("win32 producer fill_handle failed key={key}: {e}"));
+                    }
                     self.imported_failed += 1;
                     return Err(ARK_VK_ERR_INVALID_ARG);
                 }
@@ -1340,8 +1351,10 @@ fn replay_with_handle(
                     push_note(
                         &mut notes,
                         format!(
-                            "pass {} PSO {} still UNBOUND with real resources",
-                            pass.pass_index, pso_hash
+                            "pass {} PSO {} still UNBOUND with real resources: {}",
+                            pass.pass_index,
+                            pso_hash,
+                            pipeline_last_fallback_detail(handle_ref).unwrap_or_default()
                         ),
                     );
                 }
@@ -1371,6 +1384,9 @@ fn replay_with_handle(
         pass_records.push(rec);
     }
 
+    for note in importer.import_notes.drain(..) {
+        push_note(&mut notes, note);
+    }
     let vk_submit_count = pipeline_submit_count(handle_ref);
     let validation_errors = validation_counter.load(Ordering::Relaxed);
     if let Some(m) = &messenger {
@@ -1461,19 +1477,42 @@ fn build_reflection(
         ManifestPsoKind::Compute => {
             let cs = translate_dxil(primary_bytes, &TranslateOptions::default());
             match cs {
-                Ok(cs) => {
+                Ok(mut cs) => {
                     let mut note = preflight_shader("CS", &cs).unwrap_or_default();
+                    // Mirror the bridge registration transforms exactly
+                    // (`compact_translated_shader` + layout set-remap apply):
+                    // bound resources must be addressed in the bridge's
+                    // physical sets (e.g. heap bindings at set=1 binding=128),
+                    // not the raw translator sets, or the submit stays UNBOUND.
+                    if note.is_empty() {
+                        if let Err(e) = ark_dxil_vk::set_remap::compact_translated_shader(
+                            &mut cs,
+                            crate::pso_map::MAX_VULKAN_DESCRIPTOR_SETS,
+                        ) {
+                            note = format!("CS descriptor-set compaction failed: {e}");
+                        }
+                    }
                     if note.is_empty() {
                         let rec = crate::pso_map::default_compute_pso(
                             &record.pso_hash,
                             &cs.reflection.sha256,
                         );
-                        if let Err(e) = crate::pso_map::TranslatedComputePso::from_manifest(
+                        match crate::pso_map::TranslatedComputePso::from_manifest(
                             &rec,
                             &cs,
                             decoded_rs.as_ref(),
                         ) {
-                            note = format!("CS PSO map failed: {e}");
+                            Ok(translated) => {
+                                if let Err(e) = ark_dxil_vk::set_remap::apply_set_map_to_shader(
+                                    &mut cs,
+                                    &translated.layout_spec.set_remap,
+                                ) {
+                                    note = format!(
+                                        "CS descriptor-set spec map apply failed: {e}"
+                                    );
+                                }
+                            }
+                            Err(e) => note = format!("CS PSO map failed: {e}"),
                         }
                     }
                     let mut image_component = HashMap::new();
@@ -1494,8 +1533,8 @@ fn build_reflection(
             }
         }
         ManifestPsoKind::Graphics => {
-            let vs = translate_dxil(primary_bytes, &TranslateOptions::default());
-            let ps = if ps_bytes.is_empty() {
+            let mut vs = translate_dxil(primary_bytes, &TranslateOptions::default());
+            let mut ps = if ps_bytes.is_empty() {
                 None
             } else {
                 translate_dxil(
@@ -1509,11 +1548,21 @@ fn build_reflection(
             };
             let (mut bindings, mut slots) = (Vec::new(), Vec::new());
             let mut note = String::new();
-            match &vs {
+            match &mut vs {
                 Ok(vs) => {
-                    bindings.extend(vs.bindings.iter().cloned());
                     if let Some(n) = preflight_shader("VS", vs) {
                         note = n;
+                    }
+                    // Mirror the bridge registration transforms exactly
+                    // (joint compaction + layout set-remap apply) so bound
+                    // resources use the bridge's physical descriptor sets.
+                    if note.is_empty() {
+                        if let Err(e) = crate::pso_map::compact_graphics_shaders(
+                            vs,
+                            ps.as_mut(),
+                        ) {
+                            note = format!("graphics descriptor-set compaction failed: {e}");
+                        }
                     }
                     let rt_dxgis: Vec<u32> = record.rt_formats.iter().map(|f| f.dxgi).collect();
                     let dsv = record.dsv_format.as_ref().map(|f| f.dxgi);
@@ -1540,6 +1589,26 @@ fn build_reflection(
                             uniq.sort_unstable();
                             uniq.dedup();
                             slots = uniq;
+                            if note.is_empty() {
+                                let apply = ark_dxil_vk::set_remap::apply_set_map_to_shader(
+                                    vs,
+                                    &translated.layout_spec.set_remap,
+                                )
+                                .and_then(|()| match ps.as_mut() {
+                                    Some(p) => {
+                                        ark_dxil_vk::set_remap::apply_set_map_to_shader(
+                                            p,
+                                            &translated.layout_spec.set_remap,
+                                        )
+                                    }
+                                    None => Ok(()),
+                                });
+                                if let Err(e) = apply {
+                                    note = format!(
+                                        "graphics descriptor-set spec map apply failed: {e}"
+                                    );
+                                }
+                            }
                         }
                         Err(e) => {
                             if note.is_empty() {
@@ -1547,6 +1616,7 @@ fn build_reflection(
                             }
                         }
                     }
+                    bindings.extend(vs.bindings.iter().cloned());
                 }
                 Err(e) => note = format!("VS translate failed: {e}"),
             }
