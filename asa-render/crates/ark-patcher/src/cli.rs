@@ -23,6 +23,8 @@ pub struct GuiLaunchArgs {
     pub stream_origin_url: Option<String>,
     pub screenshot_path: Option<PathBuf>,
     pub steam_running_override: Option<bool>,
+    /// ASA-only real-shader cutover opt-in (default safe mode off); no GUI toggle, CLI/config only.
+    pub real_shader_cutover: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +45,8 @@ pub struct CliCommand {
     pub payload_dir: Option<PathBuf>,
     pub stream_origin_url: Option<String>,
     pub steam_running_override: Option<bool>,
+    /// ASA-only real-shader cutover opt-in for `install --perf` (default safe mode off).
+    pub real_shader_cutover: bool,
 }
 
 pub const USAGE: &str = "\
@@ -55,6 +59,10 @@ CLI MODE:
   ark-patcher.exe [--cli] status    --game asa|ase [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--json]
   ark-patcher.exe [--cli] install   --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--stream-url <url>] [--steam-root <dir>] [--game-dir <dir>] [--payload-dir <dir>] [--json]
   ark-patcher.exe [--cli] uninstall --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--steam-root <dir>] [--game-dir <dir>] [--json]
+
+ASA REAL-SHADER CUTOVER (opt-in, off by default in safe mode):
+  install --game asa --perf --real-shader-cutover   (also: env ARK_PATCHER_REAL_SHADER_CUTOVER=1)
+  Records ASA_REAL_SHADER_CUTOVER=1 in ark-perf.json and requires the bundled ark_vk_pipeline.dll.
 ";
 
 pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
@@ -72,6 +80,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
     let mut stream_origin_url: Option<String> = None;
     let mut screenshot_path: Option<PathBuf> = None;
     let mut steam_running_override: Option<bool> = None;
+    let mut real_shader_cutover = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -113,6 +122,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             "--screenshot" => {
                 screenshot_path = Some(PathBuf::from(next_val(&mut i, "--screenshot")?))
             }
+            "--real-shader-cutover" => real_shader_cutover = true,
             "--simulate-steam-running" => steam_running_override = Some(true),
             "--simulate-steam-stopped" => steam_running_override = Some(false),
             other => return Err(format!("Unknown argument: {other}\n\n{USAGE}")),
@@ -130,6 +140,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             stream_origin_url,
             screenshot_path,
             steam_running_override,
+            real_shader_cutover,
         }));
     }
 
@@ -169,6 +180,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
         payload_dir,
         stream_origin_url,
         steam_running_override,
+        real_shader_cutover,
     }))
 }
 
@@ -182,6 +194,7 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
         cache_mb: None,
         ram_mb: None,
         steam_running_override: cmd.steam_running_override,
+        real_shader_cutover: cmd.real_shader_cutover,
     };
 
     match &cmd.action {
@@ -316,6 +329,11 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                 }
                 if report.steam_running_warning {
                     out.push_str("\n  Note: Steam is running — restart Steam so updated launch options apply.");
+                }
+                if report.real_shader_cutover {
+                    out.push_str(
+                        "\n  Real-shader Vulkan: cutover opt-in recorded in ark-perf.json (ASA_REAL_SHADER_CUTOVER=1). Safe mode stays the default without this opt-in.",
+                    );
                 }
                 Ok(out)
             }

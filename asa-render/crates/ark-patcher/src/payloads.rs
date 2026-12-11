@@ -23,6 +23,10 @@ pub struct PayloadAvailability {
     pub stream_ready: bool,
     pub missing_perf: Vec<String>,
     pub missing_stream: Vec<String>,
+    /// Informational only: the shared Vulkan pipeline DLL is present in the payload roots.
+    /// Safe-mode installs stage it when present but never require it; only the ASA
+    /// real-shader cutover opt-in fails closed without it.
+    pub vk_pipeline_ready: bool,
     pub search_roots: Vec<PathBuf>,
 }
 
@@ -101,6 +105,22 @@ fn candidate_rel_paths(game: Game, dest_filename: &str) -> Vec<&'static str> {
             "../ark-render/target/x86_64-pc-windows-msvc/release/ark_symbols.bin",
             "../ark-render/dist/ark_symbols.bin",
             "target/release/ark_symbols.bin",
+        ],
+        (Game::Asa, "ark_vk_pipeline.dll") => vec![
+            "asa/ark_vk_pipeline.dll",
+            "ark_vk_pipeline.dll",
+            "crates/ark-vk-pipeline/target/x86_64-pc-windows-msvc/release/ark_vk_pipeline.dll",
+            "crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
+            "../crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
+        ],
+        (Game::Ase, "ark_vk_pipeline.dll") => vec![
+            "ase/ark_vk_pipeline.dll",
+            "ark_vk_pipeline.dll",
+            "crates/ark-vk-pipeline/target/x86_64-pc-windows-msvc/release/ark_vk_pipeline.dll",
+            "crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
+            "../crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
+            "../ark-render/target/vps/ark_vk_pipeline.dll",
+            "../ark-render/target/release/ark_vk_pipeline.dll",
         ],
         (Game::Ase, "ark-stream.exe") => vec![
             "ase/ark-stream.exe",
@@ -396,6 +416,19 @@ pub fn resolve_module_payloads(
     module: PatchModule,
     override_dir: Option<&Path>,
 ) -> Result<Vec<ResolvedPayloadFile>, String> {
+    resolve_module_payloads_with_options(game, module, override_dir, false)
+}
+
+/// Like [`resolve_module_payloads`], with an explicit requirement on the shared Vulkan
+/// pipeline DLL. Only the ASA real-shader cutover opt-in passes `require_vk_pipeline = true`
+/// (fail closed when the bundled DLL is missing); every safe-mode install stages it only
+/// when present.
+pub fn resolve_module_payloads_with_options(
+    game: Game,
+    module: PatchModule,
+    override_dir: Option<&Path>,
+    require_vk_pipeline: bool,
+) -> Result<Vec<ResolvedPayloadFile>, String> {
     let roots = payload_search_roots(override_dir);
     let mut out = Vec::new();
     let mut missing = Vec::new();
@@ -433,6 +466,22 @@ pub fn resolve_module_payloads(
                     shared_loader: true,
                 });
             }
+        }
+    }
+
+    // Shared real-shader Vulkan pipeline DLL: staged reversibly whenever bundled for the
+    // modules that use it (see `Game::stages_vk_pipeline`). Safe mode never requires it;
+    // the ASA cutover opt-in fails closed without it.
+    if game.stages_vk_pipeline(module) {
+        let vk_name = game.vk_pipeline_dll_name();
+        match find_artifact(&roots, game, vk_name)? {
+            Some(src) => out.push(ResolvedPayloadFile {
+                dest_filename: vk_name.to_string(),
+                source_path: src,
+                shared_loader: true,
+            }),
+            None if require_vk_pipeline => missing.push(vk_name.to_string()),
+            None => {}
         }
     }
 
@@ -535,11 +584,17 @@ pub fn probe_payload_availability(game: Game, override_dir: Option<&Path>) -> Pa
         }
     }
 
+    let vk_pipeline_ready = find_artifact(&roots, game, game.vk_pipeline_dll_name())
+        .ok()
+        .flatten()
+        .is_some();
+
     PayloadAvailability {
         perf_ready: missing_perf.is_empty(),
         stream_ready: missing_stream.is_empty(),
         missing_perf,
         missing_stream,
+        vk_pipeline_ready,
         search_roots: roots,
     }
 }

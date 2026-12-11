@@ -172,6 +172,7 @@ fn is_patcher_owned_source_file(game: Game, lower: &str) -> bool {
                     lower,
                     "shootergame/binaries/win64/version.dll"
                         | "shootergame/binaries/win64/asa_client_prof.dll"
+                        | "shootergame/binaries/win64/ark_vk_pipeline.dll"
                         | "shootergame/binaries/win64/asa-client-stream.exe"
                         | "shootergame/binaries/win64/ark-perf.json"
                         | "shootergame/binaries/win64/ark-stream.json"
@@ -187,6 +188,7 @@ fn is_patcher_owned_source_file(game: Game, lower: &str) -> bool {
                             && (matches!(
                                 leaf,
                                 "d3d11.dll"
+                                    | "ark_vk_pipeline.dll"
                                     | "ark_payload.dll"
                                     | "ark_symbols.bin"
                                     | "ark-perf.json"
@@ -398,6 +400,7 @@ impl StreamBootstrap {
                 | "shootergame/binaries/win64/arkascended_be.exe"
                 | "shootergame/binaries/win64/version.dll"
                 | "shootergame/binaries/win64/asa_client_prof.dll"
+                | "shootergame/binaries/win64/ark_vk_pipeline.dll"
                 | "shootergame/binaries/win64/asa-client-stream.exe"
                 | "shootergame/binaries/win64/ark-perf.json"
                 | "shootergame/binaries/win64/ark-stream.json"
@@ -454,6 +457,7 @@ impl StreamBootstrap {
                     "shootergameserver.exe"
                         | "shootergame_be.exe"
                         | "d3d11.dll"
+                        | "ark_vk_pipeline.dll"
                         | "ark_payload.dll"
                         | "ark_symbols.bin"
                         | "ark-perf.json"

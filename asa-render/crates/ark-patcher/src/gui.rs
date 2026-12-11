@@ -140,6 +140,7 @@ struct AppState {
     payload_dir_override: Option<PathBuf>,
     stream_origin_url: Option<String>,
     steam_running_override: Option<bool>,
+    real_shader_cutover: bool,
     status: GameStatus,
     needs_steam_restart: [bool; 2],
     busy_message: Option<String>,
@@ -170,6 +171,7 @@ impl AppState {
             payload_dir_override: args.payload_dir,
             stream_origin_url: args.stream_origin_url,
             steam_running_override: args.steam_running_override,
+            real_shader_cutover: args.real_shader_cutover,
             status: inspect_status(&PatcherConfig::default(), args.initial_game),
             needs_steam_restart: [false, false],
             busy_message: None,
@@ -195,6 +197,7 @@ impl AppState {
             cache_mb: None,
             ram_mb: None,
             steam_running_override: self.steam_running_override,
+            real_shader_cutover: self.real_shader_cutover,
         }
     }
 
