@@ -154,6 +154,8 @@ export class BenchFailure extends Error {}
 
 const DEFAULT_MAP = "TheIsland_WP";
 const DEFAULT_REPEATS = 2;
+/** Upper bound so a hostile/huge --repeats can never force an unbounded plan build. */
+export const MAX_BENCH_REPEATS = 100;
 export const DEFAULT_BENCH_CACHE_DIR = path.join(
   process.env.TEMP ?? ".",
   "opencode",
@@ -170,11 +172,13 @@ export const OPENARK_OPTIMIZATIONS: string[] = [
 ];
 
 function round2(v: number): number {
-  return Math.round(v * 100) / 100;
+  const r = Math.round(v * 100) / 100;
+  return Number.isFinite(r) ? r : v;
 }
 
 function round4(v: number): number {
-  return Math.round(v * 10000) / 10000;
+  const r = Math.round(v * 10000) / 10000;
+  return Number.isFinite(r) ? r : v;
 }
 
 /** Median of the finite values; `null` for an empty set. 4-dp keeps E010 SSIM/ΔE fidelity. */
@@ -182,7 +186,8 @@ export function medianOf(values: number[]): number | null {
   const s = values.filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
   if (s.length === 0) return null;
   const mid = Math.floor(s.length / 2);
-  return s.length % 2 === 0 ? round4((s[mid - 1] + s[mid]) / 2) : round4(s[mid]);
+  // a/2 + b/2 (not (a+b)/2) so ±1e308-scale pairs cannot overflow to Infinity.
+  return s.length % 2 === 0 ? round4(s[mid - 1]! / 2 + s[mid]! / 2) : round4(s[mid]!);
 }
 
 function metricDelta(
@@ -193,33 +198,66 @@ function metricDelta(
 ): PairedMetricDelta {
   const nativeMedian = medianOf(nativeValues);
   const openarkMedian = medianOf(openarkValues);
-  const delta =
-    nativeMedian !== null && openarkMedian !== null ? round4(openarkMedian - nativeMedian) : null;
-  const pctChange =
+  const rawDelta =
+    nativeMedian !== null && openarkMedian !== null ? openarkMedian - nativeMedian : null;
+  // A difference of two finite extremes can still overflow (±1e308 ∓ ∓1e308);
+  // never leak NaN/Infinity — report the delta as unknown (null) instead.
+  const delta = rawDelta !== null && Number.isFinite(rawDelta) ? round4(rawDelta) : null;
+  const rawPct =
     delta !== null && nativeMedian !== null && nativeMedian !== 0
-      ? round2((delta / Math.abs(nativeMedian)) * 100)
+      ? (delta / Math.abs(nativeMedian)) * 100
       : null;
+  const pctChange = rawPct !== null && Number.isFinite(rawPct) ? round2(rawPct) : null;
   const improved =
     delta === null || delta === 0 ? null : direction === "higher" ? delta > 0 : delta < 0;
   return { key, direction, native_median: nativeMedian, openark_median: openarkMedian, delta, pct_change: pctChange, improved };
 }
 
+/** Metrics that must be strictly positive for a run to prove anything (FPS, frame times, VRAM/RAM). */
+const CORE_POSITIVE_METRICS: BenchMetricKey[] = [
+  "fps_avg", "fps_1pct_low", "frame_ms_p50", "frame_ms_p95", "frame_ms_p99", "peak_vram_mb", "peak_ram_mb",
+];
+
+function runMetricsValid(r: BenchRunResult): boolean {
+  if (!r.metrics) return false;
+  for (const key of BENCH_METRIC_KEYS) {
+    const v = r.metrics[key];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return false;
+  }
+  return CORE_POSITIVE_METRICS.every((key) => r.metrics![key] > 0);
+}
+
+function runE010DataValid(r: BenchRunResult): boolean {
+  if (!r.e010) return false;
+  const e = r.e010;
+  return (
+    Number.isFinite(e.failed_tiles) && e.failed_tiles === 0 &&
+    Number.isFinite(e.delta_e_mean) && e.delta_e_mean >= 0 &&
+    Number.isFinite(e.ssim)
+  );
+}
+
 /**
  * Pure paired-metrics aggregator. Medians exclude runs without metrics
  * (crashed/TDR runs). The hard parity gate requires every OpenARK run to
- * carry a passing E010, every reported E010 to pass, and zero crashes/TDRs.
+ * carry a passing E010 with valid metrics and zero failed tiles, every
+ * reported E010 on either side to pass, and zero crashes/TDRs/errors.
  */
 export function computePairedBenchSummary(
   nativeRuns: BenchRunResult[],
   openarkRuns: BenchRunResult[],
 ): PairedBenchSummary {
+  // Crashed/TDR runs never contribute to medians, even if they carry metrics.
+  const effective = (runs: BenchRunResult[]) => runs.filter((r) => r.crashed !== true && r.tdr !== true);
+  const nativeEff = effective(nativeRuns);
+  const openarkEff = effective(openarkRuns);
   const metrics = {} as Record<BenchMetricKey, PairedMetricDelta>;
   for (const key of BENCH_METRIC_KEYS) {
     metrics[key] = metricDelta(
       key,
       METRIC_DIRECTION[key],
-      nativeRuns.map((r) => r.metrics?.[key] ?? Number.NaN),
-      openarkRuns.map((r) => r.metrics?.[key] ?? Number.NaN),
+      nativeEff.map((r) => r.metrics?.[key] ?? Number.NaN),
+      openarkEff.map((r) => r.metrics?.[key] ?? Number.NaN),
     );
   }
 
@@ -237,10 +275,10 @@ export function computePairedBenchSummary(
     nativeReported.every((r) => r.e010?.passed === true) &&
     openarkReported.every((r) => r.e010?.passed === true);
   const e010: PairedE010Summary = {
-    delta_e_mean: metricDelta("delta_e_mean", "lower", e010Of(nativeRuns, "delta_e_mean"), e010Of(openarkRuns, "delta_e_mean")),
-    ssim: metricDelta("ssim", "higher", e010Of(nativeRuns, "ssim"), e010Of(openarkRuns, "ssim")),
-    failed_tiles: metricDelta("failed_tiles", "lower", e010Of(nativeRuns, "failed_tiles"), e010Of(openarkRuns, "failed_tiles")),
-    all_passed: openarkAllPassed && everyReportedPassed,
+    delta_e_mean: metricDelta("delta_e_mean", "lower", e010Of(nativeEff, "delta_e_mean"), e010Of(openarkEff, "delta_e_mean")),
+    ssim: metricDelta("ssim", "higher", e010Of(nativeEff, "ssim"), e010Of(openarkEff, "ssim")),
+    failed_tiles: metricDelta("failed_tiles", "lower", e010Of(nativeEff, "failed_tiles"), e010Of(openarkEff, "failed_tiles")),
+    all_passed: openarkAllPassed && everyReportedPassed && nativeRuns.length > 0 && nativeReported.length === nativeRuns.length,
     openark_all_passed: openarkAllPassed,
     native_passed: countPassed(nativeReported, true),
     native_total: nativeReported.length,
@@ -262,6 +300,20 @@ export function computePairedBenchSummary(
     );
   }
   if (!everyReportedPassed) gateReasons.push("a reported E010 verdict failed");
+  if (nativeReported.length < nativeRuns.length) {
+    gateReasons.push("native run(s) missing E010 verdict (unproven parity)");
+  }
+  const allRuns = [...nativeRuns, ...openarkRuns];
+  const badFailedTiles = allRuns.filter((r) => r.e010 !== undefined && r.e010.failed_tiles !== 0).length;
+  if (badFailedTiles > 0) gateReasons.push("E010 failed_tiles is non-zero or invalid on at least one run");
+  const invalidE010Data = allRuns.filter((r) => r.e010 !== undefined && !runE010DataValid(r)).length;
+  if (invalidE010Data > 0) gateReasons.push("run(s) with invalid E010 metrics (delta_e/ssim/failed_tiles)");
+  const invalidMetricRuns = allRuns.filter((r) => !runMetricsValid(r)).length;
+  if (invalidMetricRuns > 0) {
+    gateReasons.push("run(s) with missing/non-finite/negative metrics or non-positive FPS/VRAM");
+  }
+  const errorRuns = allRuns.filter((r) => typeof r.error === "string" && r.error.length > 0).length;
+  if (errorRuns > 0) gateReasons.push("run(s) reported an error");
   if (crashes > 0) gateReasons.push(`${crashes} crashed run(s)`);
   if (tdrs > 0) gateReasons.push(`${tdrs} TDR run(s)`);
 
@@ -288,8 +340,8 @@ export function buildPairedBenchPlan(opts: {
   vkPipelineCacheDir?: string;
 } = {}): BenchPlan {
   const repeats = opts.repeats ?? DEFAULT_REPEATS;
-  if (!Number.isInteger(repeats) || repeats < 1) {
-    throw new BenchFailure(`--repeats must be a positive integer (got ${repeats})`);
+  if (!Number.isInteger(repeats) || repeats < 1 || repeats > MAX_BENCH_REPEATS) {
+    throw new BenchFailure(`--repeats must be a positive integer <= ${MAX_BENCH_REPEATS} (got ${repeats})`);
   }
   const map = opts.map?.trim() || DEFAULT_MAP;
   const cacheDir = opts.vkPipelineCacheDir ?? DEFAULT_BENCH_CACHE_DIR;
@@ -355,12 +407,12 @@ export function parseCliArgs(argv: string[]): BenchCliOptions {
     else if (arg === "--repeats") {
       const raw = takeValue("--repeats", i); i++;
       const n = Number(raw);
-      if (!Number.isInteger(n) || n < 1) throw new BenchFailure(`--repeats must be a positive integer (got ${raw})`);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_BENCH_REPEATS) throw new BenchFailure(`--repeats must be a positive integer <= ${MAX_BENCH_REPEATS} (got ${raw})`);
       opts.repeats = n;
     } else if (arg.startsWith("--repeats=")) {
       const raw = arg.slice("--repeats=".length);
       const n = Number(raw);
-      if (!Number.isInteger(n) || n < 1) throw new BenchFailure(`--repeats must be a positive integer (got ${raw})`);
+      if (!Number.isInteger(n) || n < 1 || n > MAX_BENCH_REPEATS) throw new BenchFailure(`--repeats must be a positive integer <= ${MAX_BENCH_REPEATS} (got ${raw})`);
       opts.repeats = n;
     } else if (arg === "--map") opts.map = takeValue("--map", i), i++;
     else if (arg.startsWith("--map=")) opts.map = arg.slice("--map=".length) || DEFAULT_MAP;
