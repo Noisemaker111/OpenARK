@@ -743,6 +743,9 @@ pub struct LiveBackend {
     supports_win32_interop: bool,
     supports_bc: bool,
     wgsl_source: String,
+    /// Stage 3H.1: volumetric clouds WGSL source (`--clouds-wgsl` override, or the
+    /// embedded `VOLUMETRIC_CLOUDS_WGSL`); preserved across `reload_wgsl` calls.
+    clouds_wgsl_source: String,
     generation: u64,
     recorder: Option<SnapshotRecorder>,
 
@@ -872,10 +875,32 @@ impl LiveBackend {
         Self::new_with_wgsl_and_luid(width, height, wgsl_source, None)
     }
 
+    /// Stage 3H.1: like [`LiveBackend::new_with_wgsl`], plus an optional volumetric
+    /// clouds WGSL override (`--clouds-wgsl`). `None` embeds `VOLUMETRIC_CLOUDS_WGSL`
+    /// (100% backwards-compatible); `live.wgsl` handling is unchanged.
+    pub fn new_with_wgsl_and_clouds(
+        width: u32,
+        height: u32,
+        wgsl_source: &str,
+        clouds_wgsl_source: Option<&str>,
+    ) -> Result<Self, String> {
+        Self::new_with_wgsl_and_clouds_and_luid(width, height, wgsl_source, clouds_wgsl_source, None)
+    }
+
     pub fn new_with_wgsl_and_luid(
         width: u32,
         height: u32,
         wgsl_source: &str,
+        expected_luid: Option<AdapterLuid>,
+    ) -> Result<Self, String> {
+        Self::new_with_wgsl_and_clouds_and_luid(width, height, wgsl_source, None, expected_luid)
+    }
+
+    pub fn new_with_wgsl_and_clouds_and_luid(
+        width: u32,
+        height: u32,
+        wgsl_source: &str,
+        clouds_wgsl_source: Option<&str>,
         expected_luid: Option<AdapterLuid>,
     ) -> Result<Self, String> {
         let dev_targets = create_device_and_targets(width, height, expected_luid)?;
@@ -909,7 +934,8 @@ impl LiveBackend {
                 },
             ],
         });
-        let pipes = build_live_pipelines(&dev_targets.device, &pipeline_layouts, wgsl_source)?;
+        let clouds_wgsl_source = clouds_wgsl_source.unwrap_or(clouds::VOLUMETRIC_CLOUDS_WGSL);
+        let pipes = build_live_pipelines(&dev_targets.device, &pipeline_layouts, wgsl_source, clouds_wgsl_source)?;
         let (fallback_pbr, fallback_texture_bg) = create_fallback_pbr_resources(
             &dev_targets.device,
             &dev_targets.queue,
@@ -945,6 +971,7 @@ impl LiveBackend {
             supports_win32_interop: dev_targets.supports_win32_interop,
             supports_bc: dev_targets.supports_bc,
             wgsl_source: wgsl_source.to_owned(),
+            clouds_wgsl_source: clouds_wgsl_source.to_owned(),
             generation: 1,
             recorder: None,
             meshes: HashMap::new(),

@@ -567,6 +567,7 @@ pub(super) fn build_live_pipelines(
     device: &wgpu::Device,
     layouts: &LivePipelineLayouts,
     wgsl_source: &str,
+    clouds_wgsl_source: &str,
 ) -> Result<LivePipelines, String> {
     let hdr_format = wgpu::TextureFormat::Rgba16Float;
     let ldr_format = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -915,9 +916,13 @@ pub(super) fn build_live_pipelines(
         cache: None,
     });
 
+    // Stage 3H.1: clouds WGSL is hot-loadable (`--clouds-wgsl` / `reload_clouds_wgsl`);
+    // callers pass the embedded `VOLUMETRIC_CLOUDS_WGSL` when no override is given.
+    // Covered by the same push/pop error scope as `live.wgsl` below, so an invalid
+    // override fails construction/reload instead of silently rendering stale clouds.
     let cloud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ASA live 3D volumetric clouds shader"),
-        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(super::clouds::VOLUMETRIC_CLOUDS_WGSL)),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(clouds_wgsl_source)),
     });
     let cloud_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("live 3D volumetric clouds"),
@@ -1165,7 +1170,12 @@ impl LiveBackend {
     /// all uploaded meshes, skinned meshes, textures, and render targets resident in VRAM!
     pub fn reload_wgsl(&mut self, wgsl_source: &str) -> Result<f64, String> {
         let t0 = std::time::Instant::now();
-        let pipes = build_live_pipelines(&self.device, &self.pipeline_layouts, wgsl_source)?;
+        let pipes = build_live_pipelines(
+            &self.device,
+            &self.pipeline_layouts,
+            wgsl_source,
+            &self.clouds_wgsl_source,
+        )?;
         if let Some(interop) = self.swapchain_interop.as_mut() {
             interop.post_composite_pipeline = build_post_composite_pipeline(
                 &self.device,
@@ -1193,6 +1203,22 @@ impl LiveBackend {
         self.cloud_upsample_pipeline = pipes.cloud_upsample_pipeline;
         self.water_pipeline = pipes.water_pipeline;
         self.post_pipeline = pipes.post_pipeline;
+        Ok(t0.elapsed().as_secs_f64() * 1000.0)
+    }
+
+    /// Hot-swaps only the volumetric-clouds WGSL (Stage 3H.1, `--clouds-wgsl`) while
+    /// keeping all meshes/textures/render targets resident. Rebuilds the full pipeline
+    /// set through the same validated path as [`LiveBackend::reload_wgsl`] (so an
+    /// invalid override fails closed) but only adopts the cloud pipelines and the
+    /// new clouds source; `live.wgsl` pipelines are left untouched.
+    pub fn reload_clouds_wgsl(&mut self, clouds_wgsl_source: &str) -> Result<f64, String> {
+        let t0 = std::time::Instant::now();
+        let live_source = self.wgsl_source.clone();
+        let pipes = build_live_pipelines(&self.device, &self.pipeline_layouts, &live_source, clouds_wgsl_source)?;
+        self.clouds_wgsl_source = clouds_wgsl_source.to_owned();
+        self.cloud_pipeline = pipes.cloud_pipeline;
+        self.cloud_depth_downsample_pipeline = pipes.cloud_depth_downsample_pipeline;
+        self.cloud_upsample_pipeline = pipes.cloud_upsample_pipeline;
         Ok(t0.elapsed().as_secs_f64() * 1000.0)
     }
 }

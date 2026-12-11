@@ -270,6 +270,15 @@ fn dual_lobe_phase(cos_theta: f32, silver_boost: f32) -> f32 {
     return max(lobe + silver, 0.04);
 }
 
+/// Mirrors `live.wgsl`'s `effective_sun_intensity`: raw UE5 `sun_intensity` (8.0-11.4 in
+/// captured daylight) is soft-capped above 4.0 so it asymptotes to ~4.91 instead of
+/// scaling direct radiance linearly into clipped-white blowout (Stage 3H.1).
+fn effective_cloud_sun_intensity(raw_intensity: f32) -> f32 {
+    let r = max(raw_intensity, 0.0);
+    let excess = max(r - 4.0, 0.0);
+    return min(r, 4.0) + excess / (1.0 + excess * 1.10);
+}
+
 /// 3-step sun-direction optical-depth march with Beer-Powder multiple-scattering approximation
 /// (3-octave energy-conserving multi-scatter sum calibrated to UE5's luminous tropical `VolumetricCloud` look).
 fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample: CloudSample, jitter: f32) -> vec3f {
@@ -318,18 +327,29 @@ fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample:
         c_pow *= 0.55;
     }
 
-    // Stage 3.2: raise sun brightness toward UE5 bright billowing cumulus deck (was thin/dim).
-    let sun_col = cloud.sun_color_coverage.rgb * cloud.sun_dir_intensity.w * 4.35;
-    let direct_lum = sun_col * direct_scatter * powder_mix;
+    // Stage 3H.1: physical sun calibration. The previous raw 4.35x multiplier
+    // (raw 8.0 -> 34.8 HDR) blew every sunlit voxel to solid clipped white (+91pp).
+    // Soft-capped intensity (~4.74 at raw 8.0, ~4.81 at raw 11.4) times 0.62 keeps
+    // sunlit cumulus tops at HDR ~0.95-1.55 after phase/powder, with a soft knee so
+    // the forward-scatter silver-lining peak rolls off instead of hard-clipping.
+    let eff_sun = effective_cloud_sun_intensity(cloud.sun_dir_intensity.w);
+    let sun_col = cloud.sun_color_coverage.rgb * (eff_sun * 0.62);
+    let direct_raw = sun_col * direct_scatter * powder_mix;
+    let direct_lum = direct_raw / (1.0 + direct_raw * 0.18);
 
-    // Luminous tropical sky-dome + warm sunlit underside bounce (Stage 3.2: warmer + brighter undersides).
+    // Stage 3H.1: cool blue-gray bellies (HDR ~0.25-0.45) tinted by sky zenith/horizon
+    // instead of the previous warm 1.30x bounce that erased cumulus underside shading.
+    // `cloud_params.w` is host-bounded (<= 0.85) in clouds.rs; clamp again here so a
+    // legacy 1.30 host value can never reintroduce the over-brightened underside.
     let h = local_sample.height_frac;
-    let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(1.02, 1.02, 0.99), 0.38);
-    let warm_bottom = mix(cloud.sky_zenith_bottom_m.rgb, cloud.sky_horizon_top_m.rgb, 0.58)
-        * vec3f(1.06, 0.94, 0.80) * (1.02 * cloud.cloud_params.w);
-    let ambient_tint = mix(warm_bottom, sky_top, smoothstep(0.05, 0.78, h));
+    let bounce = clamp(cloud.cloud_params.w, 0.0, 0.90);
+    let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(0.96, 0.97, 0.95), 0.25)
+        * (0.62 + 0.30 * bounce);
+    let cool_bottom = mix(cloud.sky_zenith_bottom_m.rgb, cloud.sky_horizon_top_m.rgb, 0.38)
+        * vec3f(0.82, 0.91, 1.05) * (0.30 + 0.55 * bounce);
+    let ambient_tint = mix(cool_bottom, sky_top, smoothstep(0.05, 0.78, h));
     let ambient_ao = mix(0.72, 1.0, smoothstep(0.0, 0.65, h)) * exp(-tau * 0.05);
-    let ambient_lum = ambient_tint * (0.96 * ambient_ao);
+    let ambient_lum = ambient_tint * (0.80 * ambient_ao);
 
     return direct_lum + ambient_lum;
 }
