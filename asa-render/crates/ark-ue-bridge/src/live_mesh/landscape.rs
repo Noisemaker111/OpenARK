@@ -837,6 +837,20 @@ impl LandscapeWeightmapTile {
                 LandscapeLayerKind::DrySand => {
                     layer.layer_kind == LandscapeLayerKind::DrySand || layer.layer_kind == LandscapeLayerKind::Pebbles
                 }
+                // Stage 3H.2: The Island paints no `WetSand` layer at all (its
+                // shoreline is `Beach_Sands` + `Cliff_Talus_Gravel`/`Riverbed`
+                // + the `Data_Wetness` data layer), so an exact-kind WetSand
+                // sample is identically 0 on every coastal tile and every
+                // shoreline-rock rule zeroed (`zero_inst`). WetSand therefore
+                // samples the whole shoreline family: wet sand, gravel/riverbed
+                // pebbles, and the wetness data layer. The per-rule height
+                // gate still keeps spawns at/above the waterline band.
+                LandscapeLayerKind::WetSand => {
+                    layer.layer_kind == LandscapeLayerKind::WetSand
+                        || layer.layer_kind == LandscapeLayerKind::Pebbles
+                        || (layer.layer_kind == LandscapeLayerKind::Other
+                            && layer.layer_name.to_ascii_lowercase().contains("wetness"))
+                }
                 _ => layer.layer_kind == kind,
             };
             if matches {
@@ -2070,6 +2084,14 @@ pub enum ClutterWeightMask {
     LayerIndex(usize),
 }
 
+/// Minimum clutter visibility distance (cm): small beach pebbles, twigs, and
+/// driftwood stay visible to at least 60 m regardless of a tiny/absent UE5
+/// `EndCullDistance` (Stage 3H.2: live proof `clutter_drawn=0` with
+/// `inst_dist=786` — a 255 m tile's instances were all beyond a ~15-42 m cull
+/// radius from the spawn camera even though vanilla UE5 populates the beach
+/// foreground and the shoreline across the cove).
+pub const MIN_CLUTTER_END_CULL_CM: f32 = 6_000.0;
+
 /// Configuration rule for scattering one clutter variety across a landscape tile.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClutterScatterRule {
@@ -2131,13 +2153,18 @@ impl ClutterScatterRule {
                 [lo, hi]
             }
         };
-        let end_cull = if variety.end_cull_distance > 100 {
+        // Stage 3H.2: floor every variety's end-cull at 60 m (tiny cooked
+        // values like 1500 cm made the tile under the player's feet draw 0:
+        // `tile_dist` passed only 1 of 83 tiles and all 786 of its in-range
+        // instances failed `inst_dist`). Cap at 65 m like the host builder.
+        let raw_end_cull = if variety.end_cull_distance > 100 {
             variety.end_cull_distance as f32
         } else {
             5_500.0
         };
+        let end_cull = raw_end_cull.clamp(MIN_CLUTTER_END_CULL_CM, 6_500.0);
         let start_cull = if variety.start_cull_distance > 0 {
-            (variety.start_cull_distance as f32).min(end_cull)
+            (variety.start_cull_distance as f32).min(end_cull * 0.9)
         } else {
             end_cull * 0.75
         };
@@ -2183,10 +2210,10 @@ pub fn default_beach_clutter_rules() -> Vec<ClutterScatterRule> {
             placement_jitter: 0.9,
             allowed_weight_range: [0.20, 1.0],
             max_slope_deg: 32.0,
-            min_height_above_water_cm: 10.0,
+            min_height_above_water_cm: -15.0,
             max_height_above_water_cm: 2_500.0,
             start_cull_cm: 2_800.0,
-            end_cull_cm: 4_200.0,
+            end_cull_cm: 6_000.0,
             scaling: GrassScalingMode::Uniform,
             scale_x: [0.6, 1.5],
             scale_y: [0.6, 1.5],
@@ -2208,10 +2235,10 @@ pub fn default_beach_clutter_rules() -> Vec<ClutterScatterRule> {
             placement_jitter: 0.85,
             allowed_weight_range: [0.25, 1.0],
             max_slope_deg: 28.0,
-            min_height_above_water_cm: 2.0,
+            min_height_above_water_cm: -15.0,
             max_height_above_water_cm: 450.0,
             start_cull_cm: 3_200.0,
-            end_cull_cm: 4_800.0,
+            end_cull_cm: 6_000.0,
             scaling: GrassScalingMode::Uniform,
             scale_x: [0.7, 1.8],
             scale_y: [0.7, 1.8],
@@ -2261,7 +2288,7 @@ pub fn default_beach_clutter_rules() -> Vec<ClutterScatterRule> {
             min_height_above_water_cm: 25.0,
             max_height_above_water_cm: f32::INFINITY,
             start_cull_cm: 2_500.0,
-            end_cull_cm: 3_800.0,
+            end_cull_cm: 6_000.0,
             scaling: GrassScalingMode::Uniform,
             scale_x: [0.7, 1.4],
             scale_y: [0.7, 1.4],
@@ -2548,8 +2575,11 @@ pub fn generate_landscape_clutter(
                     scale_xyz,
                     surface_normal,
                     layer_weight: weight,
-                    start_cull_cm: rule.start_cull_cm,
-                    end_cull_cm: rule.end_cull_cm,
+                    start_cull_cm: rule.start_cull_cm.min(rule.end_cull_cm.max(MIN_CLUTTER_END_CULL_CM)),
+                    // Stage 3H.2: instance-level 60 m floor (see
+                    // `MIN_CLUTTER_END_CULL_CM`) so no rule source can stamp
+                    // a sub-60 m cull radius onto beach foreground clutter.
+                    end_cull_cm: rule.end_cull_cm.max(MIN_CLUTTER_END_CULL_CM),
                     tile_relative_rows,
                 });
                 spawned_for_rule += 1;
@@ -3734,6 +3764,198 @@ mod weightmap_tests {
             legacy.instances.len()
         );
         assert!(legacy.instances.iter().all(|i| i.mesh_ptr == 0xBEEF));
+    }
+
+    /// Stage 3H.2 regression on the real spawn geometry: a full 256 m Island
+    /// coastal tile (camera `(-105183, 225079, -14294)`, ocean
+    /// `water_level_z = -14460.235`, +166 cm above water) painted with the 8
+    /// real layers must scatter hundreds of beach instances — not `zero_inst`
+    /// — including WetSand-masked shoreline rocks (Island has no WetSand
+    /// paint layer; the shoreline family is gravel/riverbed/`Data_Wetness`)
+    /// and a variety cooking a tiny 15 m `EndCullDistance` (floored to 60 m).
+    #[test]
+    fn real_island_255m_beach_tile_scatters_hundreds_not_zero() {
+        let water_level_z = -14_460.235f64;
+        let n = 65usize; // 65x65 verts, 400 cm steps -> 25600x25600 cm tile
+        let mut positions = Vec::with_capacity(n * n);
+        let mut uvs = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            // Above-water elevation sweeps the shoreline: -300 cm (ocean floor)
+            // through the waterline at iy=12 to +1300 cm (upper beach) at iy=64.
+            let above = -300.0 + (iy as f32) * 25.0;
+            for ix in 0..n {
+                positions.push([ix as f32 * 400.0, iy as f32 * 400.0, above]);
+                uvs.push([ix as f32 / 64.0, iy as f32 / 64.0]);
+            }
+        }
+        let mut normals = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            let y0 = iy.saturating_sub(1);
+            let y1 = (iy + 1).min(n - 1);
+            for ix in 0..n {
+                let x0 = ix.saturating_sub(1);
+                let x1 = (ix + 1).min(n - 1);
+                let dz_dx = (positions[iy * n + x1][2] - positions[iy * n + x0][2]) / ((x1 - x0).max(1) as f32 * 400.0);
+                let dz_dy = (positions[y1 * n + ix][2] - positions[y0 * n + ix][2]) / ((y1 - y0).max(1) as f32 * 400.0);
+                normals.push(normalize3([-dz_dx, -dz_dy, 1.0]));
+            }
+        }
+        let mesh = LandscapeMeshData {
+            positions,
+            normals,
+            uvs,
+            indices: Vec::new(),
+            min_local: [0.0, 0.0, -300.0],
+            max_local: [25_600.0, 25_600.0, 1_300.0],
+        };
+
+        let layer_names = [
+            "Data_Wetness",
+            "Beach_Sands",
+            "Cliff_Talus_Gravel",
+            "Riverbed",
+            "Grass_and_UW_Grass",
+            "Jungle_and_Coral",
+            "Data_Rockiness",
+            "Data_Fertility",
+        ];
+        let layers: Vec<WeightmapLayerInfo> = layer_names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| WeightmapLayerInfo {
+                layer_name: (*name).to_string(),
+                layer_kind: LandscapeLayerKind::from_layer_name(name),
+                layer_info_ptr: 0,
+                phys_material_ptr: 0,
+                hardness: 0.5,
+                blend_method: 0,
+                texture_index: (i / 4) as u8,
+                channel: (i % 4) as u8,
+                source_readable: true,
+            })
+            .collect();
+        let mut splat0 = vec![0u8; n * n * 4];
+        for px in splat0.chunks_exact_mut(4) {
+            px.copy_from_slice(&[60, 120, 45, 30]);
+        }
+        let wm = LandscapeWeightmapTile {
+            landscape_component_ptr: 0x6000,
+            landscape_proxy_ptr: 0,
+            section_base_x: 0,
+            section_base_y: 0,
+            component_size_quads: 64,
+            subsection_size_quads: 64,
+            num_subsections: 1,
+            weightmap_scale_bias: [1.0 / 65.0, 1.0 / 65.0, 0.5 / 65.0, 0.5 / 65.0],
+            weightmap_subsection_offset: 1.0,
+            width: n as u32,
+            height: n as u32,
+            layers,
+            splat0_rgba8: splat0.clone(),
+            splat1_rgba8: vec![0u8; n * n * 4],
+            semantic_splat_rgba8: splat0,
+            referenced_texture_count: 2,
+            readable_texture_count: 2,
+            used_fallback_weights: false,
+        };
+        // WetSand family on Island = Data_Wetness(60) + gravel(45) + riverbed(30).
+        let wet_w = wm.sample_kind_weight(0.5, 0.5, LandscapeLayerKind::WetSand);
+        assert!(
+            wet_w > 0.5,
+            "WetSand shoreline family weight at beach = {wet_w} (Island has no WetSand paint layer)"
+        );
+
+        // Chaos-style tile (unit scale, positions already cm) positioned so the
+        // real spawn camera sits inside it at local (10000, 7200) cm, +150 cm
+        // above water on the beach band (camera ground is +166 cm).
+        let tile = LandscapeTilePod {
+            component_ptr: 0x6000,
+            transform: TransformPod {
+                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                translation_xyz: [-115_183.0, 217_879.0, water_level_z],
+                scale_xyz: [1.0, 1.0, 1.0],
+            },
+            component_size_quads: 64,
+            subsection_size_quads: 64,
+            num_subsections: 1,
+            _pad0: 1,
+            ..Default::default()
+        };
+
+        let mut rules = default_beach_clutter_rules();
+        // Shoreline-rock variety masked WetSand with a tiny cooked 15 m cull.
+        let shore_variety = LandscapeGrassVarietyDesc {
+            grass_type_ptr: 0xAA77,
+            grass_type_name: "GT_Island_ShoreRocks".into(),
+            variety_index: 9,
+            layer_id: 1,
+            grass_mesh_ptr: 0xBEEF,
+            grass_mesh_name: "SM_SmallRock_01".into(),
+            grass_density: 10.0,
+            use_grid: true,
+            placement_jitter: 0.85,
+            min_draw_distance: 0,
+            start_cull_distance: 900,
+            end_cull_distance: 1500,
+            allowed_density_range: [0.1, 1.0],
+            scaling: GrassScalingMode::Uniform,
+            scale_x: [0.7, 1.8],
+            scale_y: [0.7, 1.8],
+            scale_z: [0.5, 1.3],
+            weight_attenuates_max_scale: false,
+            max_scale_weight_attenuation: 1.0,
+            random_rotation: true,
+            align_to_surface: true,
+            align_to_triangle_normals: false,
+            cast_dynamic_shadow: false,
+            surface_filter: GrassSurfaceFilter::UpFacing,
+            clutter_kind: ClutterKind::ShorelineRock,
+        };
+        let shore_rule = ClutterScatterRule::from_grass_variety(
+            &shore_variety,
+            ClutterWeightMask::Kind(LandscapeLayerKind::WetSand),
+        );
+        assert_eq!(
+            shore_rule.end_cull_cm, MIN_CLUTTER_END_CULL_CM,
+            "tiny 1500 cm cooked EndCullDistance must floor to 60 m"
+        );
+        rules.push(shore_rule);
+
+        let batch = generate_landscape_clutter(&tile, &mesh, &wm, &rules, water_level_z, 42).expect("beach batch");
+        assert!(
+            batch.instances.len() > 200,
+            "256 m Island beach tile must scatter hundreds of instances, got {}",
+            batch.instances.len()
+        );
+        assert!(
+            batch.instances.iter().all(|i| i.end_cull_cm >= MIN_CLUTTER_END_CULL_CM),
+            "every instance must carry the 60 m end-cull floor"
+        );
+        assert!(
+            batch.instances.iter().any(|i| i.mesh_ptr == 0xBEEF),
+            "WetSand-masked shoreline rocks must scatter on gravel/riverbed/wetness shoreline"
+        );
+        // Instances exist in the camera's real foreground (spawn point inside
+        // the tile), not only on distant tile corners.
+        let near = batch
+            .instances
+            .iter()
+            .filter(|i| {
+                let dx = i.world_position[0] - (-105_183.0);
+                let dy = i.world_position[1] - 225_079.0;
+                dx * dx + dy * dy < 6_000.0 * 6_000.0
+            })
+            .count();
+        assert!(near > 0, "expected clutter within 60 m of the spawn camera, got {near}");
+        // No pebble spawned below the -15 cm shoreline band.
+        assert!(
+            batch
+                .instances
+                .iter()
+                .filter(|i| i.clutter_kind == ClutterKind::BeachPebble)
+                .all(|i| i.world_position[2] - water_level_z >= -15.1),
+            "beach pebbles must not scatter below the -15 cm waterline band"
+        );
     }
 
     #[test]
