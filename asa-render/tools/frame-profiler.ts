@@ -8,7 +8,10 @@
 //     total_cpu_ms = extract+cull+upload+submit.
 //   - GPU: total_gpu_ms (`rust_renderer.render_ms`, falling back to
 //     `cutover.gpu_ms`), per-pass Pass 1..6 from `pass_gpu_ms` when Agent 3.3
-//     instrumentation is present, else `uninstrumented: true`.
+//     instrumentation is present, else `uninstrumented: true`. Stage 3F.3
+//     reinterpreted slot 4 (`lighting_ms`) as Pass 2A alone (subset of opaque),
+//     so it is surfaced as `z_prepass_ms` with `opaque_shade_ms = opaque - z`
+//     (Pass 2B) and NEVER double-counted in `pass_sum_ms`.
 //     `unaccounted_gpu_ms` warns when > 0.3 ms so zero milliseconds hide.
 //   - 200+ FPS budget: bottleneck (gpu|cpu|engine), effective_fps,
 //     theoretical_fps_ceiling = 1000/bottleneck_ms,
@@ -62,9 +65,20 @@ export interface CpuBreakdown {
   extract_ms: number | null; cull_ms: number | null; upload_ms: number | null; submit_ms: number | null;
   steady_mean_ms: number | null; steady_max_ms: number | null; engine_gpu_ms: number | null; total_cpu_ms: number | null;
 }
+/** Per-pass bottleneck candidate: legacy passes plus the Pass 2 split. */
+export type PassSplitName = PassName | "z_prepass" | "opaque_shade";
 export interface GpuBreakdown {
   total_gpu_ms: number | null;
   passes_ms: Record<PassName, number | null>;
+  /** Pass 2A (Z-prepass): direct `z_prepass_ms`, else slot-4 `lighting_ms` when 0 < lighting <= opaque. */
+  z_prepass_ms: number | null;
+  /** Pass 2B (opaque shade): `opaque_ms - z_prepass_ms` when split, else `opaque_ms` itself. */
+  opaque_shade_ms: number | null;
+  /** Sum of accounted passes; excludes `z_prepass_ms` (already inside `opaque_ms`). Null when no pass is present. */
+  pass_sum_ms: number | null;
+  /** Largest single pass (split-aware); null when no positive pass is present. */
+  top_pass: PassSplitName | null;
+  top_pass_ms: number | null;
   uninstrumented: boolean;
   unaccounted_gpu_ms: number | null;
   unaccounted_warning: boolean;
@@ -126,18 +140,63 @@ export function parsePassGpuMs(raw: Rec | null, totalGpuMs: number | null): GpuB
   return { ...passes, uninstrumented: raw === null };
 }
 
+const Z_PREPASS_KEYS = ["z_prepass_ms", "zprepass_ms", "pass2a_ms", "pass_2a_ms"];
+
 export function computeGpuBreakdown(totalGpuMs: number | null, found: { raw: Rec; source: string } | null): GpuBreakdown {
   const total = nonNegNum(totalGpuMs);
   const parsed = parsePassGpuMs(found?.raw ?? null, total);
   const { uninstrumented, ...passes } = parsed;
   const present = PASS_NAMES.filter((n) => passes[n] !== null);
-  const sum = present.reduce((s, n) => s + (passes[n] as number), 0);
+  const opaque = passes.opaque;
+  const lighting = passes.lighting;
+
+  // Stage 3F.3: slot 4 (`lighting_ms`) is now Pass 2A (Z-prepass) alone — a
+  // subset of Pass 2 opaque, not a distinct pass. Prefer an explicit
+  // `z_prepass_ms`; otherwise derive from lighting when 0 < lighting <= opaque.
+  // Legacy runs (lighting == 0, or lighting > opaque i.e. not a subset) keep
+  // the old semantics exactly: no split, lighting still counted in the sum.
+  let directZ: number | null = null;
+  if (found) for (const k of Z_PREPASS_KEYS) { directZ = round2n(nonNegNum(found.raw[k])); if (directZ !== null) break; }
+  let zPrepass: number | null = null;
+  let lightingIsZPrepass = false;
+  if (directZ !== null) {
+    // Clamp to opaque so z_prepass + opaque_shade == opaque even on bad data.
+    zPrepass = opaque === null ? directZ : Math.min(directZ, opaque);
+    lightingIsZPrepass = lighting !== null && Math.abs(lighting - directZ) <= 0.01;
+  } else if (lighting !== null && lighting > 0 && opaque !== null && lighting <= opaque) {
+    zPrepass = lighting;
+    lightingIsZPrepass = true;
+  }
+  const opaqueShade = opaque === null ? null : zPrepass === null ? opaque : round2(Math.max(0, opaque - zPrepass));
+
+  // Never add z_prepass on top of opaque (double-count); when the lighting
+  // slot IS z_prepass it is excluded here too. Sky/clouds stay counted.
+  const sum = present.reduce((s, n) => (n === "lighting" && lightingIsZPrepass ? s : s + (passes[n] as number)), 0);
+  const passSum = present.length === 0 ? null : round2(sum);
+
+  const candidates: Array<{ name: PassSplitName; ms: number | null }> = [
+    { name: "shadow", ms: passes.shadow },
+    ...(zPrepass !== null && opaque !== null
+      ? [{ name: "z_prepass" as PassSplitName, ms: zPrepass }, { name: "opaque_shade" as PassSplitName, ms: opaqueShade }]
+      : [{ name: "opaque" as PassSplitName, ms: opaque }, ...(zPrepass !== null ? [{ name: "z_prepass" as PassSplitName, ms: zPrepass }] : [])]),
+    { name: "sky", ms: passes.sky },
+    { name: "clouds", ms: passes.clouds },
+    { name: "water", ms: passes.water },
+    ...(lightingIsZPrepass ? [] : [{ name: "lighting" as PassSplitName, ms: lighting }]),
+    { name: "post_slate", ms: passes.post_slate },
+  ];
+  const positive = candidates.filter((c) => c.ms !== null && c.ms > 0);
+  const top = positive.reduce((best, c) => ((c.ms as number) > (best.ms as number) ? c : best), positive[0] ?? { name: null as unknown as PassSplitName, ms: null });
+
   // Uninstrumented: nothing attributed, so the whole GPU time is unaccounted.
   // Over-accounting (sum > total, e.g. double-counted passes) is just as
   // alarming as a positive gap, so the warning fires on |unaccounted|.
   const unaccounted = total === null ? null : round2(total - sum);
   return {
-    total_gpu_ms: round2n(total), passes_ms: passes, uninstrumented,
+    total_gpu_ms: round2n(total), passes_ms: passes,
+    z_prepass_ms: zPrepass, opaque_shade_ms: opaqueShade, pass_sum_ms: passSum,
+    top_pass: positive.length ? top.name : null, top_pass_ms: positive.length ? (top.ms as number) : null,
+    uninstrumented,
     unaccounted_gpu_ms: unaccounted,
     unaccounted_warning: unaccounted !== null && Math.abs(unaccounted) > UNACCOUNTED_WARN_MS,
   };
@@ -307,7 +366,7 @@ const fmt = (v: number | null): string => (v === null ? "?" : v.toFixed(2));
 export function formatFrameProfile(p: FrameProfile): string {
   const passLine = p.gpu.uninstrumented
     ? "gpu passes: UNINSTRUMENTED (no pass_gpu_ms)"
-    : `gpu passes: shadow=${fmt(p.gpu.passes_ms.shadow)} opaque=${fmt(p.gpu.passes_ms.opaque)} sky=${fmt(p.gpu.passes_ms.sky)} clouds=${fmt(p.gpu.passes_ms.clouds)} water=${fmt(p.gpu.passes_ms.water)} lighting=${fmt(p.gpu.passes_ms.lighting)} post_slate=${fmt(p.gpu.passes_ms.post_slate)} unaccounted=${fmt(p.gpu.unaccounted_gpu_ms)}${p.gpu.unaccounted_warning ? " WARN>0.3ms" : ""}`;
+    : `gpu passes: shadow=${fmt(p.gpu.passes_ms.shadow)} opaque=${fmt(p.gpu.passes_ms.opaque)} z_prepass=${fmt(p.gpu.z_prepass_ms)} opaque_shade=${fmt(p.gpu.opaque_shade_ms)} sky=${fmt(p.gpu.passes_ms.sky)} clouds=${fmt(p.gpu.passes_ms.clouds)} water=${fmt(p.gpu.passes_ms.water)} lighting=${fmt(p.gpu.passes_ms.lighting)} post_slate=${fmt(p.gpu.passes_ms.post_slate)} pass_sum=${fmt(p.gpu.pass_sum_ms)} top_pass=${p.gpu.top_pass ?? "?"} unaccounted=${fmt(p.gpu.unaccounted_gpu_ms)}${p.gpu.unaccounted_warning ? " WARN>0.3ms" : ""}`;
   const lines = [
     `frame-profiler run=${p.run_dir} window=${p.representative_window ?? "?"} windows=${p.windows_analysed} mean_ms=${fmt(p.mean_ms)} effective_fps=${fmt(p.budget.effective_fps)}`,
     `cpu ms: extract=${fmt(p.cpu.extract_ms)} cull=${fmt(p.cpu.cull_ms)} upload=${fmt(p.cpu.upload_ms)} submit=${fmt(p.cpu.submit_ms)} steady_mean=${fmt(p.cpu.steady_mean_ms)} steady_max=${fmt(p.cpu.steady_max_ms)} total_cpu=${fmt(p.cpu.total_cpu_ms)}`,
