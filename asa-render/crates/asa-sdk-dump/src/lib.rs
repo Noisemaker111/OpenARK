@@ -800,7 +800,9 @@ pub fn write_sdk_json<W: Write>(sdk: &DumpedSdk, w: &mut W) -> std::io::Result<(
 }
 
 /// Resolve the output JSON path for a target config.
-/// Priority: explicit override -> `ASA_DUMP_SDK_OUT` env var -> repo `target/asatool-index/<default_output_filename>`.
+/// Priority: explicit override -> `ASA_DUMP_SDK_OUT` env var -> `ASATOOL_INDEX_DIR` ->
+/// `asa-render/target/asatool-index/<default_output_filename>` in the checkout this crate was built from
+/// (or `target/asatool-index/` under the cwd when that checkout is absent).
 pub fn resolve_output_path(cfg: &TargetDumpConfig, override_path: Option<&Path>) -> PathBuf {
     if let Some(p) = override_path {
         return p.to_path_buf();
@@ -815,16 +817,15 @@ pub fn resolve_output_path(cfg: &TargetDumpConfig, override_path: Option<&Path>)
             return PathBuf::from(dir).join(cfg.default_output_filename);
         }
     }
-    let repo_default = PathBuf::from(r"C:\Users\Jk101\Projects\asa-render\target\asatool-index")
-        .join(cfg.default_output_filename);
-    if repo_default
-        .parent()
-        .and_then(|p| p.parent())
-        .is_some_and(|t| t.is_dir())
-    {
-        return repo_default;
-    }
-    PathBuf::from("target")
+    // A payload built on another machine (e.g. a compute worker) runs in the game process
+    // where the build checkout does not exist; fall back to `target/` under the cwd.
+    let build_target = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    let target = if build_target.is_dir() {
+        build_target
+    } else {
+        PathBuf::from("target")
+    };
+    target
         .join("asatool-index")
         .join(cfg.default_output_filename)
 }

@@ -23,9 +23,29 @@ pub const CLIENT_EXE_SIZE: &str = "0x0EE81000";
 
 /// Default relative path to the dumped client reflection SDK inside `asa-render`.
 pub const DEFAULT_SDK_REL_PATH: &str = "target/asatool-index/sdk-client.json";
-/// Fallback absolute path on the primary dev checkout (read-only lookup from worktrees).
-pub const FALLBACK_ROOT_SDK_PATH: &str =
-    r"C:\Users\Jk101\Projects\asa-render\target\asatool-index\sdk-client.json";
+/// The SDK dump inside the `asa-render` workspace this crate was compiled from.
+pub const BUILD_CHECKOUT_SDK_PATH: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../target/asatool-index/sdk-client.json"
+);
+
+/// The primary OpenARK checkout's SDK dump, found through Git so a worktree can read it.
+fn primary_checkout_sdk_path() -> Option<PathBuf> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--path-format=absolute", "--git-common-dir"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let common_dir = PathBuf::from(String::from_utf8(out.stdout).ok()?.trim());
+    Some(
+        common_dir
+            .parent()?
+            .join("asa-render/target/asatool-index/sdk-client.json"),
+    )
+}
 
 /// Bitfield storage encoding matching `sdk-client.json`'s `bit` field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -2158,7 +2178,8 @@ impl SdkVerificationReport {
 }
 
 /// Resolves `sdk-client.json` from an explicit path, `ASA_SDK_CLIENT_PATH`, current repo
-/// `target/asatool-index/sdk-client.json`, or the read-only primary checkout fallback.
+/// `target/asatool-index/sdk-client.json`, the checkout this crate was built from, or the
+/// primary OpenARK checkout (read-only lookup from worktrees).
 #[must_use]
 pub fn discover_sdk_client_path(explicit: Option<&Path>) -> Option<PathBuf> {
     if let Some(p) = explicit {
@@ -2171,11 +2192,12 @@ pub fn discover_sdk_client_path(explicit: Option<&Path>) -> Option<PathBuf> {
         }
     }
     let candidates = [
-        PathBuf::from(DEFAULT_SDK_REL_PATH),
-        PathBuf::from("../../target/asatool-index/sdk-client.json"),
-        PathBuf::from(FALLBACK_ROOT_SDK_PATH),
+        Some(PathBuf::from(DEFAULT_SDK_REL_PATH)),
+        Some(PathBuf::from("../../target/asatool-index/sdk-client.json")),
+        Some(PathBuf::from(BUILD_CHECKOUT_SDK_PATH)),
+        primary_checkout_sdk_path(),
     ];
-    for candidate in candidates {
+    for candidate in candidates.into_iter().flatten() {
         if candidate.is_file() {
             return Some(candidate);
         }

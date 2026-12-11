@@ -104,10 +104,10 @@ Direct string/symbol scan of `C:\Users\Jk101\asa-server\server\ShooterGame\Binar
 
 ## 5. Working Rust Prototype Benchmarks (`client-stream/`)
 
-Reproduce everything offline/read-only against the real `10.98 GiB` UE 5.8.3 `.utoc`/`.ucas` archives in one command:
+Reproduce everything offline/read-only against the real `10.98 GiB` UE 5.8.3 `.utoc`/`.ucas` archives from the `asa-render` folder of the OpenARK checkout:
 ```powershell
-cargo test --manifest-path C:\Users\Jk101\Projects\asa-render\client-stream\Cargo.toml --release
-C:\Users\Jk101\Projects\asa-render\client-stream\target\release\asa-client-stream.exe bench C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks
+cargo test --manifest-path client-stream\Cargo.toml --release
+client-stream\target\release\asa-client-stream.exe bench C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks
 ```
 
 ### 5.1 Real UE 5.8.3 `.ucas`/`.utoc` Wire-Compression Benchmark (`zenzstd` Level 3)

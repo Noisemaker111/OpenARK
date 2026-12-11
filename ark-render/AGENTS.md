@@ -37,7 +37,7 @@ bun tools/vps.ts test [<crate|dll>...]                  # Linux crates or Window
 bun tools/vps.ts check dll | build dll [--release]      # Fast Windows DLL check / build on VPS
 bun tools/vps.ts web check                              # Worktree-safe panel web tsc + UI check
 bun tools/vps.ts bench-testmap --map <Map> [--cpu|--ram|--perf]
-bun tools/worktree-setup.ts [--check]                   # Worktree bootstrap
+bun tools/worktree-setup.ts [--check]                   # OpenARK worktree bootstrap (both engines; = openark setup-worktree)
 bun tools/vps.ts ship [--dry-run]                       # Unified build, stage, promote & client publish
 ```
 

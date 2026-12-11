@@ -4,11 +4,12 @@
  * Measures where every minute went across Claude Code and Antigravity/Neon transcripts
  * for ark-render, plus lists the longest individual waits/loops so bottlenecks are obvious.
  *
- *   bun tools/timeacct.ts [--since 2026-12-07T00:00:00Z] [--top 15] [--json] [files...]
+ *   bun tools/timeacct.ts [--since today|6h|24h|<ISO>] [--top 15] [--json] [files...]
  */
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { parseSince } from "../../asa-render/tools/usage.ts";
 
 interface Span {
   thread: string;
@@ -31,18 +32,25 @@ interface ThreadSummary {
 }
 
 function parseArgs(argv: string[]) {
-  let sinceIso = new Date(Date.now() - 18 * 3600_000).toISOString();
+  let sinceSpec = "18h";
   let top = 15;
   let asJson = false;
   const files: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "--since" && i + 1 < argv.length) sinceIso = argv[++i];
+    if (a === "--since" && i + 1 < argv.length) sinceSpec = argv[++i];
     else if (a === "--top" && i + 1 < argv.length) top = Number(argv[++i]) || 15;
     else if (a === "--json") asJson = true;
     else if (!a.startsWith("-")) files.push(a);
   }
-  return { since: Date.parse(sinceIso), sinceIso, top, asJson, files };
+  let since: number;
+  try {
+    since = parseSince(sinceSpec);
+  } catch (err) {
+    console.error(`timeacct: ${(err as Error).message}`);
+    process.exit(2);
+  }
+  return { since, sinceIso: new Date(since).toISOString(), top, asJson, files };
 }
 
 function catCommand(cmd: string, resultSnippet = ""): string {
@@ -85,11 +93,16 @@ function extractTitle(firstUserText: string, fallback: string): string {
   return cleaned ? cleaned.slice(0, 56) : fallback;
 }
 
+/** Transcript directories and payloads that belong to OpenARK or its two engine folders. */
+const OPENARK_PATH = /OpenARK|ark-render|asa-render/;
+
 function parseClaude(file: string, since: number): ThreadSummary | null {
   const raw = readFileSync(file, "utf8");
   const lines = raw.split("\n").filter(Boolean);
   const dirName = basename(join(file, ".."));
-  const shortDir = dirName.replace(/^C--Users-Jk101--t3-worktrees-ark-render-/, "wt:").replace(/^C--Users-Jk101-Projects-/, "");
+  const shortDir = dirName
+    .replace(/^C--Users-Jk101--t3-worktrees-(?:OpenARK|ark-render|asa-render)-/, "wt:")
+    .replace(/^C--Users-Jk101-Projects-/, "");
   const pending = new Map<string, { t: number; cat: string; detail: string; cmd: string }>();
   const totals: Record<string, number> = {};
   const spans: Span[] = [];
@@ -182,7 +195,7 @@ function parseClaude(file: string, since: number): ThreadSummary | null {
 
 function parseNeon(file: string, since: number): ThreadSummary | null {
   const raw = readFileSync(file, "utf8");
-  if (!raw.includes("ark-render") && !raw.includes("ShooterGame")) return null;
+  if (!OPENARK_PATH.test(raw) && !raw.includes("ShooterGame")) return null;
   const lines = raw.split("\n").filter(Boolean);
   const convId = basename(join(file, "..", "..", "..")).slice(0, 8);
   const totals: Record<string, number> = {};
@@ -299,7 +312,7 @@ function discoverFiles(since: number): { path: string; kind: "claude" | "neon" }
   const claudeRoot = join(home, ".claude", "projects");
   if (existsSync(claudeRoot)) {
     for (const d of readdirSync(claudeRoot)) {
-      if (!d.includes("ark-render")) continue;
+      if (!OPENARK_PATH.test(d)) continue;
       const fullDir = join(claudeRoot, d);
       try {
         if (!statSync(fullDir).isDirectory()) continue;

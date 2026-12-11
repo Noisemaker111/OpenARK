@@ -120,7 +120,7 @@ We verified `SteamRE/DepotDownloader` (GitHub README, `.NET 8`, MIT/GPL) and bui
 Run once with Jon's QR scan (`-qr`, `-loginid 777` so it never disconnects Steam):
 ```powershell
 DepotDownloader -app 2399830 -depot 2399831 -manifest-only -qr -loginid 777 -dir C:\Users\Jk101\asa-manifest
-bun C:\Users\Jk101\Projects\asa-render\client\tools\depot-filter.ts C:\Users\Jk101\asa-manifest\manifest_2399831_*.txt filelist.txt
+bun asa-render\client\tools\depot-filter.ts C:\Users\Jk101\asa-manifest\manifest_2399831_*.txt filelist.txt
 ```
 This immediately reveals the exact filename and byte size of **every single file** in Depot `2399831` before downloading a single game byte!
 

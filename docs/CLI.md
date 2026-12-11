@@ -8,6 +8,7 @@ remain responsible for their engine-specific operations.
 | I want to | Command |
 |---|---|
 | Resume Phase 2 · Track 2 | `openark handoff 2 2` |
+| Bootstrap a fresh worktree (both engines' `node_modules`, ASA SDK index, `pdbscan`) | `openark setup-worktree` |
 | Locate an engine crate, its public symbols and artifacts | `openark pack dxbc --engine=ase` |
 | Run the shared offline check | `openark check` from the root |
 | Run an edition's checks | `openark check --engine=asa` or `openark check --engine=ase` |
@@ -16,6 +17,7 @@ remain responsible for their engine-specific operations.
 | Check a saved parity audit with E010 | `openark parity audit.json --native-png native.png --vulkan-png vulkan.png --json` |
 | Preview a shipping invocation without running it | `openark ship --engine=ase --dry-run` |
 | See repeated agent tool use | `openark usage --since 6h` |
+| See where agent wall time went | `openark timeacct --since 24h` |
 
 ## Flags and targets
 
@@ -23,6 +25,7 @@ remain responsible for their engine-specific operations.
 - `--engine=asa|ase` selects an engine. With no selection, a delegated command uses the current engine directory when possible, then its first available implementation. An explicit unsupported selection fails. `--repo=asa|ark` remains a compatibility alias.
 - `--dry-run` previews the working directory and argument array for a delegated command without starting its process. For `verify` and `handoff`, it previews the test or checkpoint operation.
 - `--json` is supported by shared reports and dry-run plans. For a delegated run, JSON output depends on the engine tool.
+- `--since today|<N>h|<ISO>` is the one time-window dialect for transcript reports (`usage`, `timeacct`). A bad value fails with exit 2.
 - Use `--` to pass remaining arguments directly to an engine tool. It bypasses OpenARK's flag interpretation for those arguments. Use the engine tool's runbook for its flags and any native previews.
 
 Delegated commands run in the selected engine directory. Use absolute paths

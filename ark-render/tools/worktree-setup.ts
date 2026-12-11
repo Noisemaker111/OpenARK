@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// Fast (<1s) git worktree bootstrapper (`runOnWorktreeCreate`): links `target/release/pdbscan.exe`, junctions `target/pdbscan-index` & `crates/panel/web/node_modules`, and verifies `kache` Rust compile cache.
+// Fast (<1s) OpenARK worktree bootstrapper (`runOnWorktreeCreate`): links `target/release/pdbscan.exe`, junctions `target/pdbscan-index`, `crates/panel/web/node_modules`, both engines' `node_modules` and the ASA `asatool-index`, and verifies `kache` Rust compile cache.
 import { spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, statSync, symlinkSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
@@ -29,6 +29,7 @@ export interface WorktreeSetupReport {
   pdbscan: LinkActionResult;
   pdbscanIndex: LinkActionResult;
   webNodeModules: EnsureNodeModulesResult | LinkActionResult;
+  sharedDirs: LinkActionResult[];
   kache: KacheStatus;
   ok: boolean;
 }
@@ -93,14 +94,38 @@ export function linkPdbscan(repoDir: string, mainDir: string, opts?: { check?: b
 
 /** Junctions/symlinks `target/pdbscan-index` in a worktree to the main checkout's prebuilt index dir (0 ms, 0 disk). */
 export function linkPdbscanIndex(repoDir: string, mainDir: string, opts?: { check?: boolean }): LinkActionResult {
-  const wtIdx = join(repoDir, "target", "pdbscan-index");
-  const mainIdx = join(mainDir, "target", "pdbscan-index");
+  return linkSharedDir(repoDir, mainDir, ["target", "pdbscan-index"], {
+    check: opts?.check,
+    missingNote: "run: target/release/pdbscan.exe client index",
+  });
+}
+
+/**
+ * Shared, untracked OpenARK directories a worktree borrows from the main checkout:
+ * each engine's Bun dependencies and the ASA reflection SDK index (`asatool-index`).
+ * Paths are relative to the ASE engine directory (`ark-render`).
+ */
+export const SHARED_ENGINE_DIRS: readonly (readonly string[])[] = [
+  ["node_modules"],
+  ["..", "asa-render", "node_modules"],
+  ["..", "asa-render", "target", "asatool-index"],
+];
+
+/** Junctions/symlinks `<repoDir>/<rel>` in a worktree to the same directory in the main checkout. */
+export function linkSharedDir(
+  repoDir: string,
+  mainDir: string,
+  rel: readonly string[],
+  opts?: { check?: boolean; missingNote?: string },
+): LinkActionResult {
+  const wtIdx = resolve(repoDir, ...rel);
+  const mainIdx = resolve(mainDir, ...rel);
   const isWorktree = normPath(repoDir) !== normPath(mainDir);
 
   if (!isWorktree) {
     return existsSync(mainIdx)
       ? { action: "main-checkout", path: mainIdx }
-      : { action: "missing", path: mainIdx, note: "run: target/release/pdbscan.exe client index" };
+      : { action: "missing", path: mainIdx, note: opts?.missingNote };
   }
   if (pathExistsOrSymlink(wtIdx)) {
     return { action: "present", path: wtIdx, target: mainIdx };
@@ -112,7 +137,7 @@ export function linkPdbscanIndex(repoDir: string, mainDir: string, opts?: { chec
     return { action: "would-link", path: wtIdx, target: mainIdx };
   }
 
-  mkdirSync(join(repoDir, "target"), { recursive: true });
+  mkdirSync(resolve(wtIdx, ".."), { recursive: true });
   if (process.platform === "win32") {
     const r = spawnSync("cmd", ["/c", "mklink", "/J", wtIdx, mainIdx], {
       encoding: "utf8",
@@ -186,6 +211,7 @@ export function setupWorktree(
         target: join(absMain, "crates", "panel", "web", "node_modules"),
       }
     : ensureWebNodeModules(absRepo, absMain);
+  const sharedDirs = SHARED_ENGINE_DIRS.map((rel) => linkSharedDir(absRepo, absMain, rel, { check: opts?.check }));
   const kache = detectKache({ repoDir: absRepo, homeDir: opts?.homeDir });
 
   const pdbOk = pdbscan.action !== "missing";
@@ -199,6 +225,7 @@ export function setupWorktree(
     pdbscan,
     pdbscanIndex,
     webNodeModules,
+    sharedDirs,
     kache,
     ok: pdbOk && kacheOk,
   };
@@ -210,6 +237,7 @@ export function formatWorktreeSetupReport(r: WorktreeSetupReport): string {
     `  pdbscan:       ${r.pdbscan.action} (${r.pdbscan.path})`,
     `  pdbscan-index: ${r.pdbscanIndex.action} (${r.pdbscanIndex.path})`,
     `  web deps:      ${r.webNodeModules.action} (${r.webNodeModules.path})`,
+    ...r.sharedDirs.map((d) => `  shared:        ${d.action} (${d.path})${d.note ? ` — ${d.note}` : ""}`),
     `  kache:         ${r.kache.installed ? `ok (${r.kache.binary})` : "MISSING"} | rustc-wrapper=${r.kache.configured ? r.kache.source : "not configured (run: kache init)"}`,
   ];
   return lines.join("\n");
