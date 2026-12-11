@@ -2,7 +2,8 @@
 //! - Persistent GPU mesh cache (positions + normals + UVs + indices, zero steady-state mesh upload)
 //! - Persistent GPU texture cache (native BC1/BC2/BC3/BC7 + BGRA8/RGBA8 + G8, zero steady-state upload)
 //! - Pass 1: 2048x2048 2-cascade directional sun shadow map (opaque + alpha-tested foliage cutout + landscape)
-//! - Pass 2: HDR Cook-Torrance GGX PBR (textured opaque/masked meshes + weightmap-blended ALandscape terrain + PCF + cloud shadows)
+//! - Pass 2A: Vertex-only Early-Z opaque depth prepass (terrain + static/ISM, zero color targets) — kills fragment overdraw before shading
+//! - Pass 2B: HDR Cook-Torrance GGX PBR (textured opaque/masked meshes + weightmap-blended ALandscape terrain + PCF + cloud shadows; opaque threads Early-Z test `GreaterEqual` with no depth write)
 //! - Pass 3A: Depth-gated atmospheric Rayleigh/Mie sky dome (zero cost on occluded pixels)
 //! - Pass 3B: Real 3D raymarched volumetric cumulus clouds (spherical planet shell + Reversed-Z depth wrap + Beer-Powder + dual-lobe HG)
 //! - Pass 4: Depth-aware physically-based water surface (Beer-Lambert shoreline transparency, Fresnel sky/sun reflection, foam)
@@ -754,6 +755,8 @@ pub struct LiveBackend {
 
     // Pipelines (rebuilt in ~15 ms on live WGSL hot-reload without touching VRAM meshes/textures!)
     pipeline_layouts: LivePipelineLayouts,
+    depth_prepass_mesh_pipeline: wgpu::RenderPipeline,
+    depth_prepass_terrain_pipeline: wgpu::RenderPipeline,
     shadow_opaque_pipeline: wgpu::RenderPipeline,
     shadow_masked_pipeline: wgpu::RenderPipeline,
     shadow_skinned_pipeline: wgpu::RenderPipeline,
@@ -959,6 +962,8 @@ impl LiveBackend {
             water_index_count: water_res.water_index_count,
             water_depth_bg: water_res.water_depth_bg,
             pipeline_layouts,
+            depth_prepass_mesh_pipeline: pipes.depth_prepass_mesh_pipeline,
+            depth_prepass_terrain_pipeline: pipes.depth_prepass_terrain_pipeline,
             shadow_opaque_pipeline: pipes.shadow_opaque_pipeline,
             shadow_masked_pipeline: pipes.shadow_masked_pipeline,
             shadow_skinned_pipeline: pipes.shadow_skinned_pipeline,

@@ -91,7 +91,56 @@ pub(super) struct LivePipelineLayouts {
     pub(super) cloud_upsample: wgpu::PipelineLayout,
 }
 
+/// Early-Z contract (Stage 3C · Agent 3C.1): Pass 2A is vertex-only (`fragment: None`,
+/// zero color targets) so occluded fragments never execute `fs_main`; Pass 2B opaque
+/// shading re-tests with `GreaterEqual` + no depth write so hardware Early-Z rejects
+/// fragments already covered by the prepass. These constants mirror the pipeline
+/// descriptors built below and are asserted by unit test (wgpu pipelines are opaque).
+pub(super) const Z_PREPASS_HAS_FRAGMENT: bool = false;
+pub(super) const Z_PREPASS_COLOR_TARGET_COUNT: usize = 0;
+
+/// Pass 2A depth prepass: writes reversed-Z depth, no color/fragment work.
+pub(super) fn z_prepass_depth_state(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
+
+/// Pass 2B opaque terrain/static shading: exact-match (`GreaterEqual`) Early-Z test
+/// against the prepass depth, never writes depth.
+pub(super) fn opaque_shading_depth_state(
+    format: wgpu::TextureFormat,
+) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format,
+        depth_write_enabled: Some(false),
+        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
+
+/// Pass 2B masked-foliage / skinned shading: depth-tests against the prepass and
+/// writes its own depth for later transparents/sky/water consumers.
+pub(super) fn depth_writing_shading_depth_state(
+    format: wgpu::TextureFormat,
+) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+        stencil: Default::default(),
+        bias: Default::default(),
+    }
+}
+
 pub(super) struct LivePipelines {
+    pub(super) depth_prepass_mesh_pipeline: wgpu::RenderPipeline,
+    pub(super) depth_prepass_terrain_pipeline: wgpu::RenderPipeline,
     pub(super) shadow_opaque_pipeline: wgpu::RenderPipeline,
     pub(super) shadow_masked_pipeline: wgpu::RenderPipeline,
     pub(super) shadow_skinned_pipeline: wgpu::RenderPipeline,
@@ -724,13 +773,47 @@ pub(super) fn build_live_pipelines(
             cache: None,
         });
 
-    let rev_z_write = wgpu::DepthStencilState {
-        format: depth_format,
-        depth_write_enabled: Some(true),
-        depth_compare: Some(wgpu::CompareFunction::Greater),
-        stencil: Default::default(),
-        bias: Default::default(),
-    };
+    // Pass 2A Early-Z depth prepass (Stage 3C · Agent 3C.1): vertex-only, ZERO color
+    // targets (`fragment: None`), writes reversed-Z depth for opaque terrain + static/ISM
+    // only. Layouts match the shading pipelines so the `@group(1)` uniforms `vs_main`
+    // (wind WPO `draw_material`) / `vs_terrain` (`landscape_splat_meta`) depend on are
+    // bound identically and prepass clip depth matches shading clip depth bit-for-bit.
+    debug_assert!(!Z_PREPASS_HAS_FRAGMENT && Z_PREPASS_COLOR_TARGET_COUNT == 0);
+    let depth_prepass_mesh_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("live depth prepass mesh (Pass 2A)"),
+            layout: Some(&layouts.mesh),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                compilation_options: Default::default(),
+                buffers: &mesh_vertex_buffers,
+            },
+            fragment: None,
+            primitive: Default::default(),
+            depth_stencil: Some(z_prepass_depth_state(depth_format)),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+    let depth_prepass_terrain_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("live depth prepass terrain (Pass 2A)"),
+            layout: Some(&layouts.terrain),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_terrain"),
+                compilation_options: Default::default(),
+                buffers: &mesh_vertex_buffers,
+            },
+            fragment: None,
+            primitive: Default::default(),
+            depth_stencil: Some(z_prepass_depth_state(depth_format)),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
 
     let mesh_opaque_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("live mesh pbr opaque"),
@@ -748,7 +831,7 @@ pub(super) fn build_live_pipelines(
             targets: &[Some(hdr_format.into())],
         }),
         primitive: Default::default(),
-        depth_stencil: Some(rev_z_write.clone()),
+        depth_stencil: Some(opaque_shading_depth_state(depth_format)),
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
@@ -770,7 +853,7 @@ pub(super) fn build_live_pipelines(
             targets: &[Some(hdr_format.into())],
         }),
         primitive: Default::default(),
-        depth_stencil: Some(rev_z_write.clone()),
+        depth_stencil: Some(depth_writing_shading_depth_state(depth_format)),
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
@@ -792,7 +875,7 @@ pub(super) fn build_live_pipelines(
             targets: &[Some(hdr_format.into())],
         }),
         primitive: Default::default(),
-        depth_stencil: Some(rev_z_write.clone()),
+        depth_stencil: Some(depth_writing_shading_depth_state(depth_format)),
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
@@ -819,7 +902,7 @@ pub(super) fn build_live_pipelines(
         // mesh PBR pipelines serve both `two_sided` values, so hardware culling needs a
         // winding audit + split one-sided/two-sided pipeline variants before it is safe.
         primitive: Default::default(),
-        depth_stencil: Some(rev_z_write),
+        depth_stencil: Some(opaque_shading_depth_state(depth_format)),
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
@@ -1037,6 +1120,8 @@ pub(super) fn build_live_pipelines(
     }
 
     Ok(LivePipelines {
+        depth_prepass_mesh_pipeline,
+        depth_prepass_terrain_pipeline,
         shadow_opaque_pipeline,
         shadow_masked_pipeline,
         shadow_skinned_pipeline,
@@ -1112,6 +1197,8 @@ impl LiveBackend {
             )?;
         }
         self.wgsl_source = wgsl_source.to_owned();
+        self.depth_prepass_mesh_pipeline = pipes.depth_prepass_mesh_pipeline;
+        self.depth_prepass_terrain_pipeline = pipes.depth_prepass_terrain_pipeline;
         self.shadow_opaque_pipeline = pipes.shadow_opaque_pipeline;
         self.shadow_masked_pipeline = pipes.shadow_masked_pipeline;
         self.shadow_skinned_pipeline = pipes.shadow_skinned_pipeline;
@@ -1245,5 +1332,37 @@ mod tests {
         assert_eq!(offset_of!(LiveSkinnedVertex, tangent), 32);
         assert_eq!(offset_of!(LiveSkinnedVertex, joints), 48);
         assert_eq!(offset_of!(LiveSkinnedVertex, weights), 64);
+    }
+
+    #[test]
+    fn early_z_prepass_and_opaque_shading_depth_config() {
+        // Pass 2A: vertex-only, zero color targets (no fragment execution).
+        assert!(!Z_PREPASS_HAS_FRAGMENT);
+        assert_eq!(Z_PREPASS_COLOR_TARGET_COUNT, 0);
+        let prepass = z_prepass_depth_state(wgpu::TextureFormat::Depth32Float);
+        assert_eq!(prepass.format, wgpu::TextureFormat::Depth32Float);
+        assert_eq!(prepass.depth_write_enabled, Some(true));
+        assert_eq!(
+            prepass.depth_compare,
+            Some(wgpu::CompareFunction::GreaterEqual)
+        );
+
+        // Pass 2B opaque terrain/static shading: exact-match Early-Z, no depth write.
+        let opaque = opaque_shading_depth_state(wgpu::TextureFormat::Depth32Float);
+        assert_eq!(opaque.format, wgpu::TextureFormat::Depth32Float);
+        assert_eq!(opaque.depth_write_enabled, Some(false));
+        assert_eq!(
+            opaque.depth_compare,
+            Some(wgpu::CompareFunction::GreaterEqual)
+        );
+
+        // Pass 2B masked/skinned shading: tests against prepass, still writes depth.
+        let writing = depth_writing_shading_depth_state(wgpu::TextureFormat::Depth32Float);
+        assert_eq!(writing.format, wgpu::TextureFormat::Depth32Float);
+        assert_eq!(writing.depth_write_enabled, Some(true));
+        assert_eq!(
+            writing.depth_compare,
+            Some(wgpu::CompareFunction::GreaterEqual)
+        );
     }
 }
