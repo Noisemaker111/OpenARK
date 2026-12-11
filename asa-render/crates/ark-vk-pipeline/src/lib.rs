@@ -7,6 +7,7 @@
 pub mod abi;
 pub mod async_compute;
 pub mod cache;
+pub mod capture_replay;
 pub mod device;
 pub mod executor;
 pub mod live_bridge;
