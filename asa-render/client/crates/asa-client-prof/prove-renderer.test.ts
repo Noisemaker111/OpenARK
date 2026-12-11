@@ -1454,6 +1454,10 @@ describe("prove-renderer --native-baseline / --uncapped / --out bench receipt (P
   });
 
   test("defaults to -FPS=60 for cutover/baseline clarity proofs; --uncapped omits the cap; capture never capped", () => {
+    expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: false, nativeBaseline: false, cutoverMode: true, uncapped: false })).toEqual(["-FPS=60"]);
+    expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: false, nativeBaseline: false, cutoverMode: true, uncapped: true })).toEqual([]);
+    expect(resolveFpsCapArgs(parseCliArgs(["--cutover"], {}))).toEqual(["-FPS=60"]);
+    expect(resolveFpsCapArgs(parseCliArgs(["--cutover", "--uncapped"], {}))).toEqual([]);
     expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: true, nativeBaseline: false, uncapped: false })).toEqual(["-FPS=60"]);
     expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: true, nativeBaseline: false, uncapped: true })).toEqual([]);
     expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: false, nativeBaseline: true, uncapped: false })).toEqual(["-FPS=60"]);

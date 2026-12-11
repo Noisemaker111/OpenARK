@@ -909,7 +909,14 @@ mod tests {
             "USERPROFILE" => Some(r"C:\Users\Jon".into()),
             _ => None,
         });
-        assert_eq!(p2, PathBuf::from(r"C:\Users\Jon\.4thwall-issues.jsonl"));
+        // Build the expectation with `join` (the same operation production
+        // code uses) so the assertion holds on Linux cloud hosts too,
+        // where `\` is not a path separator; on Windows this is exactly
+        // `C:\Users\Jon\.4thwall-issues.jsonl`.
+        assert_eq!(
+            p2,
+            PathBuf::from(r"C:\Users\Jon").join(".4thwall-issues.jsonl")
+        );
 
         let p3 = resolve_issues_path_with(|_| None);
         assert_eq!(p3, PathBuf::from(".runs").join("runtime-invariants.jsonl"));

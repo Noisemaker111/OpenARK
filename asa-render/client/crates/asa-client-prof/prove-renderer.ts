@@ -1412,16 +1412,19 @@ export function assertPassLadderPassed(receipt: PassLadderReceipt, allowLintFail
 }
 
 /**
- * `-FPS` game-arg cap for a live run. Visual-clarity proofs (real-shader
- * cutover and native baseline) default to `-FPS=60` so they never monopolize
- * the GPU; `--uncapped` (Phase 3 · Track 4 speed benchmarks) omits the cap
- * entirely. D3D12 capture runs were never capped.
+ * `-FPS` game-arg cap for a live run. Visual-clarity proofs (legacy
+ * `--cutover`, real-shader cutover and native baseline) default to
+ * `-FPS=60` so they never monopolize the GPU (Jon's RTX 3070 stays quiet
+ * while per-pass `gpu_ms` timestamps are still measured); `--uncapped`
+ * (Phase 3 · Track 4 speed benchmarks) omits the cap entirely. D3D12
+ * capture runs were never capped.
  */
 export function resolveFpsCapArgs(
-  cli: Pick<ProveRendererCliOptions, "captureD3d12" | "realShaderCutover" | "nativeBaseline" | "uncapped">,
+  cli: Pick<ProveRendererCliOptions, "captureD3d12" | "realShaderCutover" | "nativeBaseline" | "uncapped">
+    & Partial<Pick<ProveRendererCliOptions, "cutoverMode">>,
 ): string[] {
   if (cli.uncapped || cli.captureD3d12) return [];
-  return cli.realShaderCutover || cli.nativeBaseline ? ["-FPS=60"] : [];
+  return cli.realShaderCutover || cli.nativeBaseline || cli.cutoverMode ? ["-FPS=60"] : [];
 }
 
 /**

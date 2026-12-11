@@ -45,14 +45,16 @@ From inside `asa-render/`, the same tools usually run as
 | North-star lint | `bun tools/openark.ts north-star-check` | `200+ FPS` contract still intact (workspace members + `render-dev.ts`). |
 | Live DLL build | `bun tools/openark.ts build-live-dlls --cutover` | Builds all cutover (or `--real-shader`) DLLs+exe in one command; fail-closed on missing outputs. Never pass `--target`. |
 | Watch loop | `bun asa-render/client/crates/asa-client-prof/render-dev.ts watch` | Persistent Vulkan daemon re-checks regional parity (~84 ms, zero respawn) on each shader edit. Modes: `replay\|watch\|check\|live`; flags `--gate --bench-hot --save-baseline --png --frames <N> --scene <bin> --wgsl <wgsl> --ref <png> --diff-out <png> --json-out <json> --no-diff --json`. |
-| Live proof | `bun asa-render/client/crates/asa-client-prof/prove-renderer.ts --cutover` | Renderer proof run: DXIL capture + pixel gate + receipts. Modes: `--real-shader-cutover`, `--capture-d3d12`, `--native-baseline`, `--cutover`. Useful flags: `--shadow-verify --pass-ladder --pass-allowlist <spec> --out <path> --dry-run`. |
+| Live proof | `bun asa-render/client/crates/asa-client-prof/prove-renderer.ts --cutover` | Renderer proof run: DXIL capture + pixel gate + receipts. Modes: `--real-shader-cutover`, `--capture-d3d12`, `--native-baseline`, `--cutover`. Useful flags: `--shadow-verify --pass-ladder --pass-allowlist <spec> --out <path> --dry-run --uncapped`. `--cutover` (like real-shader/baseline clarity runs) defaults to `-FPS=60` so Jon's GPU stays quiet while per-pass `gpu_ms` is still measured; pass `--uncapped` only for speed benchmarks. |
+| Frame profiler | `bun asa-render/tools/frame-profiler.ts --run-dir <run-dir> --out <profile.json>` | Zero-GPU whole-game profiler (pure JSON parsing of a preserved proof run dir; sub-0.1 ms per its header): CPU extract/cull/upload/submit, GPU Pass 1..6 (`uninstrumented` when absent), `200+ FPS` bottleneck math, top-10 triangle + VRAM offenders. Atomically writes the full profile to `--out`. |
 | Parity gate | `bun asa-render/tools/parity-gate.ts --lint-file <parity-lint.json> --regions-file <replay-regions.json> --out <scorecard.json>` | The scorecard every agent reads: E001–E010 status + 8-region parity + hard budget (`gpu_ms <= 5.0`, `vram_gb <= 3.7`, `fps >= 200`). `--pair <nativePng> <vulkanPng>` runs replay directly; `--dry-run` never spawns a binary. |
 | Visual-diff explorer | `bun asa-render/tools/visual-diff-explorer.ts --run-dir <proofDir> --out <action-map.json>` | Reads `parity-lint.json` + `replay-regions.json/.txt` + `parity-audit.json` and emits the prioritized Fix Plan: every diagnostic/region → owning files, fast test command, impact weight, plus disjoint `parallel_slots[]`. |
 | Lint (direct) | `ark-render-lint check ... --strict --out <lint.json>` (via `parity-gate.ts --lint-file` by default) | Strict pixel/8×8 worst-tile gate, `E001`–`E010` + `W001`–`W006`. `ark-render-lint explain <code>` prints a rule's contract. |
 
-There is **no** `frame-profiler.ts` in this tree (verified) — GPU timing comes
-from the proof run's `gpu_ms` / replay `gpu_ms`, fed to `parity-gate.ts` via
-`--gpu-ms`, and from the ≤5.0 ms budget verdict in its scorecard.
+GPU timing also comes from `asa-render/tools/frame-profiler.ts` (see Tool
+index): point it at a preserved proof run dir (`--run-dir`) to attribute
+CPU/GPU/engine cost per pass and against the ≤5.0 ms budget, then feed
+`gpu_ms` to `parity-gate.ts` via `--gpu-ms` for the scorecard verdict.
 
 ## Subsystem ownership map (who owns what)
 
