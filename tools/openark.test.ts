@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, utimesSync, w
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, type WorktreeEntry } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, LIVE_DLL_TARGETS, REGISTRY, buildLiveDllsPlan, compileSearch, computeNextReleaseTag, defaultDxilSpirvLibDir, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, mainCheckoutPath, openarkRoots, parseBuildLiveDllsArgs, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, planSeedCopies, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, type WorktreeEntry } from "./openark.ts";
 
 test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
@@ -425,6 +425,98 @@ describe("fast-check", () => {
     const help = run("prune-worktrees", "--help");
     expect(help.exitCode).toBe(0);
     expect(help.stdout.toString()).toContain("prune-worktrees");
+  });
+});
+
+describe("build-live-dlls", () => {
+  test("exactly the 4 prove binaries, exact cargo argv, never --target", () => {
+    expect(LIVE_DLL_TARGETS.map((t) => t.output)).toEqual([
+      "asa-render/client/target/release/asa_client_loader.dll",
+      "asa-render/client/target/release/asa_client_prof.dll",
+      "asa-render/crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
+      "asa-render/client-stream/target/release/asa-client-stream.exe",
+    ]);
+    const plan = buildLiveDllsPlan("/repo", { env: {}, homeDir: "/home/test" });
+    expect(plan.outputs).toHaveLength(4);
+    for (const t of plan.targets) {
+      expect(t.argv).not.toContain("--target");
+      expect(t.argv.join(" ")).not.toContain("--target");
+      expect(t.argv.slice(0, 3)).toEqual(["cargo", "build", "--release"]);
+      expect(t.outputAbs).toContain(`${path.sep}target${path.sep}release${path.sep}`);
+    }
+    expect(plan.targets[0]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-loader", "--lib", "--manifest-path", "asa-render/client/Cargo.toml"]);
+    expect(plan.targets[1]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-prof", "--lib", "--manifest-path", "asa-render/client/Cargo.toml"]);
+    expect(plan.targets[2]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-pipeline", "--lib", "--manifest-path", "asa-render/crates/ark-vk-pipeline/Cargo.toml"]);
+    expect(plan.targets[3]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-stream", "--manifest-path", "asa-render/client-stream/Cargo.toml"]);
+  });
+
+  test("ARK_DXIL_SPIRV_LIB_DIR defaults under $HOME/.cache/... and honors an existing value", () => {
+    expect(defaultDxilSpirvLibDir({}, "/home/test")).toBe(path.join("/home/test", ".cache", "openark", "dxil-spirv-win64-lib"));
+    expect(defaultDxilSpirvLibDir({ ARK_DXIL_SPIRV_LIB_DIR: "/custom/dxil" }, "/home/test")).toBe("/custom/dxil");
+    const plan = buildLiveDllsPlan("/repo", { env: {}, homeDir: "/home/test" });
+    expect(plan.targets[2]?.env).toEqual({ ARK_DXIL_SPIRV_LIB_DIR: path.join("/home/test", ".cache", "openark", "dxil-spirv-win64-lib") });
+    for (const t of [plan.targets[0], plan.targets[1], plan.targets[3]]) expect(t?.env).toEqual({});
+    const custom = buildLiveDllsPlan("/repo", { env: { ARK_DXIL_SPIRV_LIB_DIR: "/custom/dxil" } });
+    expect(custom.targets[2]?.env).toEqual({ ARK_DXIL_SPIRV_LIB_DIR: "/custom/dxil" });
+  });
+
+  test("parseBuildLiveDllsArgs: defaults, both --seed-from forms, malformed fails closed", () => {
+    expect(parseBuildLiveDllsArgs([])).toEqual({ dryRun: false, seedFrom: null, json: false });
+    expect(parseBuildLiveDllsArgs(["--dry-run", "--json"])).toEqual({ dryRun: true, seedFrom: null, json: true });
+    expect(parseBuildLiveDllsArgs(["--seed-from", "/main"])).toEqual({ dryRun: false, seedFrom: "/main", json: false });
+    expect(parseBuildLiveDllsArgs(["--seed-from=/main"])).toEqual({ dryRun: false, seedFrom: "/main", json: false });
+    expect(() => parseBuildLiveDllsArgs(["--seed-from"])).toThrow(/--seed-from requires/);
+    expect(() => parseBuildLiveDllsArgs(["--seed-from", "--dry-run"])).toThrow(/--seed-from requires/);
+    expect(() => parseBuildLiveDllsArgs(["--bogus"])).toThrow(/unexpected argument/);
+  });
+
+  test("seed copy plan: only loader+stream, only unchanged crates with present sources, never self/internal", () => {
+    const copies = planSeedCopies("/repo", "/main", { exists: () => true, hasDiff: () => false });
+    expect(copies.map((c) => c.id)).toEqual(["asa_client_loader", "asa_client_stream"]);
+    expect(copies[0]?.from).toBe(path.join(path.resolve("/main"), "asa-render/client/target/release/asa_client_loader.dll"));
+    expect(copies[0]?.to).toBe(path.join(path.resolve("/repo"), "asa-render/client/target/release/asa_client_loader.dll"));
+    // Changed crate is not seeded.
+    expect(planSeedCopies("/repo", "/main", { exists: () => true, hasDiff: (d) => d.includes("client-stream") }).map((c) => c.id)).toEqual(["asa_client_loader"]);
+    // Missing source binary is not seeded; unknown diff (default probe) seeds nothing.
+    expect(planSeedCopies("/repo", "/main", { exists: () => false, hasDiff: () => false })).toEqual([]);
+    expect(planSeedCopies("/repo", "/main")).toEqual([]);
+    // No seed root / seeding from itself never copies.
+    expect(planSeedCopies("/repo", null, { exists: () => true, hasDiff: () => false })).toEqual([]);
+    expect(planSeedCopies("/repo", "/repo", { exists: () => true, hasDiff: () => false })).toEqual([]);
+    // Plan marks seeded targets so the runner skips their builds.
+    const plan = buildLiveDllsPlan("/repo", { env: {}, seedFrom: "/main", exists: () => true, hasDiff: () => false });
+    expect(plan.targets.map((t) => t.seeded)).toEqual([true, false, false, true]);
+    expect(plan.seedCopies).toHaveLength(2);
+  });
+
+  test("mainCheckoutPath is the first worktree-list entry", () => {
+    const wts = parseWorktreeListPorcelain("worktree /main\nHEAD aaa\nbranch refs/heads/main\n\nworktree /wt\nHEAD bbb\nbranch refs/heads/t3/x\n");
+    expect(mainCheckoutPath(wts)).toBe("/main");
+    expect(mainCheckoutPath([])).toBeNull();
+  });
+
+  test("CLI --dry-run prints the exact 4 target paths and no --target, without building", () => {
+    const cwd = fileURLToPath(new URL("../", import.meta.url));
+    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
+    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
+    const dry = run("build-live-dlls", "--dry-run");
+    expect(dry.exitCode).toBe(0);
+    const out = dry.stdout.toString();
+    for (const name of ["asa_client_loader.dll", "asa_client_prof.dll", "ark_vk_pipeline.dll", "asa-client-stream.exe"]) {
+      expect(out).toContain(name);
+      expect(out).toContain(`${path.sep}target${path.sep}release${path.sep}${name}`);
+    }
+    expect(out).not.toContain("--target");
+    const json = run("build-live-dlls", "--dry-run", "--json", "--seed-from", cwd);
+    expect(json.exitCode).toBe(0);
+    const plan = JSON.parse(json.stdout.toString());
+    expect(plan.outputs).toHaveLength(4);
+    expect(plan.seedCopies).toEqual([]); // seeding from this checkout itself is a no-op
+    expect(plan.targets.flatMap((t: { argv: string[] }) => t.argv)).not.toContain("--target");
+    expect(plan.targets[2].env.ARK_DXIL_SPIRV_LIB_DIR).toContain(path.join(".cache", "openark", "dxil-spirv-win64-lib"));
+    const help = run("build-live-dlls", "--help");
+    expect(help.exitCode).toBe(0);
+    expect(help.stdout.toString()).toContain("build-live-dlls");
   });
 });
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // openark.ts — OpenARK's root CLI, engine selection, and command registry. See docs/CLI.md.
-import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cmdHandoff, handoffUsage } from "./openark-handoff";
@@ -478,6 +479,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
+  "build-live-dlls": { blurb: "build the 4 live approve/prove DLLs+exe (host MSVC, no --target); fail-closed on missing outputs", usage: "openark build-live-dlls [--dry-run] [--seed-from <mainRoot>] [--json]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -1178,6 +1180,210 @@ async function cmdFastCheck(args: string[]): Promise<number> {
   return allOk ? 0 : 1;
 }
 
+// ---------- build-live-dlls ----------
+
+export interface LiveDllTargetSpec {
+  id: string;
+  /** Manifest + crate dir, relative to the repo root. */
+  manifest: string;
+  crateDir: string;
+  /** Expected output, relative to the repo root (host-default `target/release/`, never a `--target` dir). */
+  output: string;
+  /** Cargo argv suffix after `cargo build --release` (manifest flag appended by the plan builder). */
+  cargoArgs: string[];
+  /** May be seeded (copied) from the main checkout when its crate has no diff vs `main`. */
+  seedable: boolean;
+}
+
+/** The exact 4 binaries `prove-renderer.ts` needs. NO `--target` anywhere: host MSVC default -> `target/release/`. */
+export const LIVE_DLL_TARGETS: LiveDllTargetSpec[] = [
+  { id: "asa_client_loader", manifest: "asa-render/client/Cargo.toml", crateDir: "asa-render/client/crates/asa-client-loader", output: "asa-render/client/target/release/asa_client_loader.dll", cargoArgs: ["-p", "asa-client-loader", "--lib"], seedable: true },
+  { id: "asa_client_prof", manifest: "asa-render/client/Cargo.toml", crateDir: "asa-render/client/crates/asa-client-prof", output: "asa-render/client/target/release/asa_client_prof.dll", cargoArgs: ["-p", "asa-client-prof", "--lib"], seedable: false },
+  { id: "ark_vk_pipeline", manifest: "asa-render/crates/ark-vk-pipeline/Cargo.toml", crateDir: "asa-render/crates/ark-vk-pipeline", output: "asa-render/crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll", cargoArgs: ["-p", "ark-vk-pipeline", "--lib"], seedable: false },
+  { id: "asa_client_stream", manifest: "asa-render/client-stream/Cargo.toml", crateDir: "asa-render/client-stream", output: "asa-render/client-stream/target/release/asa-client-stream.exe", cargoArgs: ["-p", "asa-client-stream"], seedable: true },
+];
+
+/** `ARK_DXIL_SPIRV_LIB_DIR`: honor an existing value, else default to the prebuilt dxil-spirv cache under the home dir. */
+export function defaultDxilSpirvLibDir(env: Record<string, string | undefined>, home: string = homedir()): string {
+  const existing = env.ARK_DXIL_SPIRV_LIB_DIR?.trim();
+  return existing || path.join(home, ".cache", "openark", "dxil-spirv-win64-lib");
+}
+
+export interface BuildLiveDllsArgs {
+  dryRun: boolean;
+  seedFrom: string | null;
+  json: boolean;
+}
+
+/** Parses `build-live-dlls` flags; throws on anything malformed so the caller can fail closed with exit 2. */
+export function parseBuildLiveDllsArgs(args: string[]): BuildLiveDllsArgs {
+  const out: BuildLiveDllsArgs = { dryRun: false, seedFrom: null, json: false };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--json") out.json = true;
+    else if (arg === "--dry-run") out.dryRun = true;
+    else if (arg === "--seed-from" || arg.startsWith("--seed-from=")) {
+      const value = arg === "--seed-from" ? args[++i] : arg.slice("--seed-from=".length);
+      if (!value || value.startsWith("--")) throw new Error("--seed-from requires a mainRoot path");
+      out.seedFrom = value;
+    } else throw new Error(`unexpected argument "${arg}"`);
+  }
+  return out;
+}
+
+export interface LiveDllSeedCopy { id: string; from: string; to: string }
+
+export interface LiveDllPlanTarget extends LiveDllTargetSpec {
+  argv: string[];
+  /** Absolute expected output path. */
+  outputAbs: string;
+  env: Record<string, string>;
+  seeded: boolean;
+}
+
+export interface BuildLiveDllsPlan {
+  root: string;
+  seedFrom: string | null;
+  targets: LiveDllPlanTarget[];
+  seedCopies: LiveDllSeedCopy[];
+  outputs: string[];
+}
+
+/**
+ * Seed copy plan: seedable targets only, whose source binary exists in `seedRoot`
+ * and whose crate has no diff vs `main` in this checkout. Seeding from the
+ * checkout itself is a no-op (never copy a file onto itself).
+ */
+export function planSeedCopies(root: string, seedRoot: string | null, opts: {
+  exists?: (p: string) => boolean;
+  hasDiff?: (crateDirRel: string) => boolean;
+} = {}): LiveDllSeedCopy[] {
+  if (!seedRoot) return [];
+  const seedAbs = path.resolve(seedRoot);
+  if (path.resolve(root) === seedAbs) return [];
+  const exists = opts.exists ?? existsSync;
+  const hasDiff = opts.hasDiff ?? (() => true); // unknown diff fails closed: no seeding
+  const copies: LiveDllSeedCopy[] = [];
+  for (const t of LIVE_DLL_TARGETS) {
+    if (!t.seedable) continue;
+    if (hasDiff(t.crateDir)) continue;
+    const from = path.join(seedAbs, t.output);
+    if (!exists(from)) continue;
+    copies.push({ id: t.id, from, to: path.join(path.resolve(root), t.output) });
+  }
+  return copies;
+}
+
+/**
+ * Full build-live-dlls plan: exact cargo argv per target (never `--target`),
+ * `ARK_DXIL_SPIRV_LIB_DIR` defaulted for the pipeline build, and the seed copy
+ * plan. Pure given `exists`/`hasDiff` probes (tests inject fakes).
+ */
+export function buildLiveDllsPlan(root: string, opts: {
+  env?: Record<string, string | undefined>;
+  homeDir?: string;
+  seedFrom?: string | null;
+  exists?: (p: string) => boolean;
+  hasDiff?: (crateDirRel: string) => boolean;
+} = {}): BuildLiveDllsPlan {
+  const rootAbs = path.resolve(root);
+  const env = opts.env ?? {};
+  const seedFrom = opts.seedFrom ? path.resolve(opts.seedFrom) : null;
+  const seedCopies = planSeedCopies(rootAbs, seedFrom, opts);
+  const seededIds = new Set(seedCopies.map((c) => c.id));
+  const pipelineEnv = { ARK_DXIL_SPIRV_LIB_DIR: defaultDxilSpirvLibDir(env, opts.homeDir) };
+  const targets: LiveDllPlanTarget[] = LIVE_DLL_TARGETS.map((t) => ({
+    ...t,
+    argv: ["cargo", "build", "--release", ...t.cargoArgs, "--manifest-path", t.manifest],
+    outputAbs: path.join(rootAbs, t.output),
+    env: t.id === "ark_vk_pipeline" ? pipelineEnv : {},
+    seeded: seededIds.has(t.id),
+  }));
+  return { root: rootAbs, seedFrom, targets, seedCopies, outputs: targets.map((t) => t.outputAbs) };
+}
+
+/** Main-checkout path from `git worktree list --porcelain` entries (first entry), or null when none. */
+export function mainCheckoutPath(worktrees: WorktreeEntry[]): string | null {
+  return worktrees.find((w) => !w.bare)?.path ?? null;
+}
+
+/** True when the crate differs from `main` (committed diff, staged, or dirty/untracked). Git failure fails closed as "differs". */
+export function crateHasDiffVsMain(root: string, crateDirRel: string): boolean {
+  const diff = gitCapture(["diff", "--quiet", "main", "--", crateDirRel], root);
+  if (diff.code !== 0) return true;
+  const status = gitCapture(["status", "--porcelain", "--", crateDirRel], root);
+  return status.code !== 0 || status.out.trim() !== "";
+}
+
+async function cmdBuildLiveDlls(args: string[]): Promise<number> {
+  const json = wantsJson(args);
+  let parsed: BuildLiveDllsArgs;
+  try {
+    parsed = parseBuildLiveDllsArgs(args);
+  } catch (e) {
+    return commandError(`build-live-dlls: ${(e as Error).message}`, json);
+  }
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  let seedFrom = parsed.seedFrom ? path.resolve(parsed.seedFrom) : null;
+  if (!seedFrom) {
+    const list = gitCapture(["worktree", "list", "--porcelain"], root);
+    if (list.code === 0) {
+      const mainPath = mainCheckoutPath(parseWorktreeListPorcelain(list.out));
+      if (mainPath && path.resolve(mainPath) !== path.resolve(root)) seedFrom = path.resolve(mainPath);
+    }
+  }
+  const plan = buildLiveDllsPlan(root, {
+    env: process.env,
+    seedFrom,
+    hasDiff: (rel) => crateHasDiffVsMain(root, rel),
+  });
+  if (parsed.dryRun) {
+    if (json) {
+      console.log(JSON.stringify({ dryRun: true, root: plan.root, seedFrom: plan.seedFrom, targets: plan.targets, seedCopies: plan.seedCopies, outputs: plan.outputs }, null, 1));
+    } else {
+      for (const c of plan.seedCopies) console.log(`seed cp ${c.from} -> ${c.to}`);
+      if (!plan.seedCopies.length && plan.seedFrom) console.log(`seed: none (no unchanged, present seedable binaries under ${plan.seedFrom})`);
+      for (const t of plan.targets) {
+        const envPrefix = Object.entries(t.env).map(([k, v]) => `${k}=${v} `).join("");
+        console.log(t.seeded ? `seeded (skip build): ${t.outputAbs}` : `$ ${envPrefix}${t.argv.join(" ")}`);
+        console.log(`  output: ${t.outputAbs}`);
+      }
+    }
+    return 0;
+  }
+  const failures: string[] = [];
+  for (const c of plan.seedCopies) {
+    try {
+      mkdirSync(path.dirname(c.to), { recursive: true });
+      copyFileSync(c.from, c.to);
+      console.log(`seeded ${c.id}: ${c.to}`);
+    } catch (e) {
+      failures.push(`seed copy for ${c.id} failed (${(e as Error).message})`);
+    }
+  }
+  if (!failures.length) {
+    for (const t of plan.targets) {
+      if (t.seeded) continue;
+      console.log(`$ ${Object.entries(t.env).map(([k, v]) => `${k}=${v} `).join("")}${t.argv.join(" ")}`);
+      const proc = Bun.spawn(t.argv, { cwd: root, stdout: "inherit", stderr: "inherit", stdin: "inherit", env: { ...process.env, ...t.env } });
+      const code = await proc.exited;
+      if (code !== 0) failures.push(`${t.id}: cargo exited ${code}`);
+    }
+  }
+  const missing = plan.outputs.filter((o) => !existsSync(o));
+  for (const m of missing) failures.push(`expected output missing after build: ${m}`);
+  if (json) {
+    console.log(JSON.stringify({ ok: failures.length === 0, root: plan.root, seedFrom: plan.seedFrom, targets: plan.targets, seedCopies: plan.seedCopies, outputs: plan.outputs, missing, failures }, null, 1));
+  } else if (failures.length) {
+    for (const f of failures) console.error(`openark: build-live-dlls: ${f}`);
+    console.log("BUILD-LIVE-DLLS FAIL");
+  } else {
+    for (const o of plan.outputs) console.log(`built: ${o}`);
+    console.log("BUILD-LIVE-DLLS PASS");
+  }
+  return failures.length ? 1 : 0;
+}
+
 // ---------- release ----------
 
 export type ReleaseBump = "patch" | "minor";
@@ -1371,6 +1577,7 @@ const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   release: ["--bump", "--rehearsal", "--dry-run"],
+  "build-live-dlls": ["--dry-run", "--seed-from"],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -1416,7 +1623,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release"].includes(cmd)) {
+  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release", "build-live-dlls"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
   if (cmd !== "handoff") {
@@ -1466,6 +1673,8 @@ export async function main(argv: string[]): Promise<number> {
       return cmdFastCheck(rest);
     case "release":
       return cmdRelease(rest);
+    case "build-live-dlls":
+      return cmdBuildLiveDlls(rest);
   }
   return commandError(`missing command handler for ${cmd}`, json);
 }
