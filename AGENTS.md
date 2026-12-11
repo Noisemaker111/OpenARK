@@ -8,12 +8,20 @@ this file before changing anything.
 
 ## 4 Independent Products (Aligned with `../asa-render`)
 
-All ASE and ASA work ships as 4 independently runnable & testable products (`docs/PRODUCTS.md`, canonical spec in `../asa-render/docs/PRODUCTS.md`):
+All ASE and ASA work ships as 4 independently runnable & testable products (`docs/PRODUCTS.md`, canonical spec in `../asa-render/docs/PRODUCTS.md`), delivered via the compact T7-style Win32 companion app `../asa-render/crates/ark-patcher` (`432×312` px, covers both ASA & ASE):
 
-1. **Client Performance (`client-perf`):** `crates/ark-loader` + `crates/ark-render` + `dxbc`/`vkrhi` — runs on a full Steam install with zero streaming (`-arkstream` unset = `0` overhead).
-2. **Thin-Client Live Streaming (`live-stream`):** `crates/ark-stream` + `crates/ark-texwire` + `ark_symbols.bin` (`338.5 -> 0.54–3.2 GB`, persistent L2 ring, TCP/HTTP/R2 origin) — runs standalone or layered onto Product 1.
+1. **Full Custom Rust Vulkan Renderer & Client Performance (`client-perf`):** `crates/ark-loader` + `crates/ark-render` + `crates/dxbc`/`vkrhi` + shared `ark_renderer_host.dll` — runs on a full Steam install with zero streaming (`-arkstream` unset = `0` overhead).
+2. **Thin-Client Live Streaming (`live-stream`):** `crates/ark-stream` + `crates/ark-texwire` + `ark_symbols.bin` (`338.5 -> 0.37–0.54 GB`, persistent L2 ring, TCP/HTTP/R2 origin) — runs standalone or layered onto Product 1. **Always installs fresh into a separate `<Game> (Stream)` directory — never mutates or deletes files in an existing Steam install.**
 3. **Dedicated Server (`dedicated-server`):** `crates/arkfix` + `crates/livemods` + `crates/ark-server-abi` + `crates/panel` — runs standalone on the 6-map VPS cluster for both stock and thin clients.
-4. **Shared Platform, SDK & Dev Tooling (`ark-platform`):** `crates/arkpdb` (`pdbscan`), `crates/ark-contracts`, `crates/ark-metrics`, `tools/vps.ts`, `tools/bench/run.ts` — pairs with ASA's `ark-sdk-gen`/`asa-sdk`/`asatool` (`manifest -> lint -> ship -> grind`) toward shared `ark-sdk-gen`, `ark-hotreload`, `ark-cas`, and `ark-telemetry` crates.
+4. **Shared Platform, SDK & Dev Tooling (`ark-platform`):** `crates/arkpdb` (`pdbscan`), `crates/ark-contracts`, `crates/ark-metrics`, `tools/vps.ts`, `tools/bench/run.ts` — pairs with ASA's `ark-sdk-gen`/`asa-sdk`/`asatool`/`ark-render-lint` (`manifest -> lint -> ship -> grind`).
+
+## Locked Renderer, Parity & Packaging Rules (Jon 2026-12-10 — Non-Negotiable)
+
+- **Full custom Vulkan renderer replacement (both ASE & ASA):** Build our own scalable custom Vulkan renderer executing the engine's **real compiled shader bytecode** (`DXBC -> SPIR-V` via `crates/dxbc` for ASE; `DXIL -> SPIR-V` via `ark-dxil-vk` for ASA) with real GPU buffers, mips, samplers, and unmodified native Slate rendered on top (`DirectD3d11BeforeSlate` / `DirectBackbufferBeforeSlate`). Cut over pass-by-pass only when pixel-exact against native (`../asa-render/docs/HACK_AUDIT_SOL.md`).
+- **Zero premature FPS/VRAM bragging:** Performance and VRAM savings ONLY count and ONLY get pitched once visuals match native UE4/UE5 1:1 with zero missing features or fallback look.
+- **Zero hacks, name-guessing, or fake-PASS lint:** Never guess materials from texture names, never pretend an observer-only present counter is a live cutover (emit explicit `ObserverOnly` vs `DirectD3d11BeforeSlate` frame receipts), and gate visual parity on strict same-frame pixel differentials.
+- **`ark-patcher` separate-dir Tiny Install rule:** Performance & Bug Fixes patches the existing Steam install reversibly; Tiny Install (Streaming) ALWAYS installs fresh into its own separate `<Game> (Stream)` directory — never shrink, mutate, or delete existing Steam files.
+- **Modular parallel file structure:** Keep renderer code split into small domain modules (`<1,200` lines each) with strict file boundaries so parallel worktree agents never collide.
 
 ## What the game is, and where facts come from
 

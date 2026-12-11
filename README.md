@@ -1,13 +1,11 @@
 # ark-render
 
-Makes ARK: Survival Evolved cheaper to run, on both sides:
+Full-replacement custom Rust Vulkan renderer, `0.37–0.54 GB` thin-client live streaming, and ultra-cheap Linux dedicated server for **ARK: Survival Evolved** (aligned with sibling **ARK: Survival Ascended** repo `../asa-render`):
 
-- **The game:** stop single-player and busy bases dropping to ~10 fps.
-- **The dedicated server:** use far less CPU and memory for the same world, so one
-  machine can host more and an empty server costs close to nothing.
-- **Running it:** one cluster of every map, managed from a website by the owner and
-  friends: start any map, travel between them, players, settings, backups, console
-  ([docs/panel.md](docs/panel.md)).
+- **Full Custom Rust Vulkan Renderer (ASE + ASA):** Replaces the game's renderer cleanly at the real shader-bytecode boundary (`crates/dxbc` DXBC -> SPIR-V for ASE, `ark-dxil-vk` DXIL -> SPIR-V for ASA) with synchronized 3D-before-Slate presentation and strict 1:1 native pixel gating — zero name-guessing hacks, zero visual downgrades, and zero premature FPS claims before 1:1 visual parity.
+- **Tiny T7-Style Companion App (`../asa-render/crates/ark-patcher`):** One compact `432×312` native Win32 app for both ASE & ASA with independent **Performance & Bug Fixes** (reversible patch on existing Steam install) and **Tiny Install (Streaming)** (fresh install into a separate `<Game> (Stream)` directory — never shrinks or deletes existing Steam files).
+- **The dedicated server:** use far less CPU and memory for the same world, so one machine can host all 6 live maps in ~1.4 GB physical RAM and an empty server costs close to nothing.
+- **Running it:** one cluster of every map, managed from a website by the owner and friends: start any map, travel between them, players, settings, backups, console ([docs/panel.md](docs/panel.md)).
 
 It is a mod for your own install, not a copy of the game. On Windows, players install a
 tiny one-time `d3d11.dll` loader (`crates/ark-loader`) next to `ShooterGame.exe` (or
