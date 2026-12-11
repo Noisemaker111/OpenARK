@@ -35,6 +35,12 @@ pub struct ModuleState {
     /// ASA-only opt-in real-shader Vulkan cutover recorded at install time (safe mode = `false`).
     #[serde(default)]
     pub real_shader_cutover: bool,
+    /// Alias of `real_shader_cutover` recorded for `--cutover` installs (older receipts default `false`).
+    #[serde(default)]
+    pub cutover: bool,
+    /// `ark_renderer_host.dll` when the Rust renderer host was staged for ASA Perf.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renderer_host_dll: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_origin_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

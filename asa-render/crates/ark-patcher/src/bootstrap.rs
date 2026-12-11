@@ -4,7 +4,7 @@
 //
 // Invariant: NEVER writes to, shrinks, moves, or deletes ANY file in the source Steam directory.
 
-use crate::game::{Game, STREAM_LAUNCHER_FILENAME};
+use crate::game::{Game, RENDERER_HOST_DLL_NAME, STREAM_LAUNCHER_FILENAME};
 use crate::manifest::{
     StreamFileOrigin, StreamInstallReceipt, StreamManagedFile, sha256_bytes, sha256_file,
 };
@@ -173,6 +173,7 @@ fn is_patcher_owned_source_file(game: Game, lower: &str) -> bool {
                     "shootergame/binaries/win64/version.dll"
                         | "shootergame/binaries/win64/asa_client_prof.dll"
                         | "shootergame/binaries/win64/ark_vk_pipeline.dll"
+                        | "shootergame/binaries/win64/ark_renderer_host.dll"
                         | "shootergame/binaries/win64/asa-client-stream.exe"
                         | "shootergame/binaries/win64/ark-perf.json"
                         | "shootergame/binaries/win64/ark-stream.json"
@@ -189,6 +190,7 @@ fn is_patcher_owned_source_file(game: Game, lower: &str) -> bool {
                                 leaf,
                                 "d3d11.dll"
                                     | "ark_vk_pipeline.dll"
+                                    | "ark_renderer_host.dll"
                                     | "ark_payload.dll"
                                     | "ark_symbols.bin"
                                     | "ark-perf.json"
@@ -401,6 +403,7 @@ impl StreamBootstrap {
                 | "shootergame/binaries/win64/version.dll"
                 | "shootergame/binaries/win64/asa_client_prof.dll"
                 | "shootergame/binaries/win64/ark_vk_pipeline.dll"
+                | "shootergame/binaries/win64/ark_renderer_host.dll"
                 | "shootergame/binaries/win64/asa-client-stream.exe"
                 | "shootergame/binaries/win64/ark-perf.json"
                 | "shootergame/binaries/win64/ark-stream.json"
@@ -458,6 +461,7 @@ impl StreamBootstrap {
                         | "shootergame_be.exe"
                         | "d3d11.dll"
                         | "ark_vk_pipeline.dll"
+                        | "ark_renderer_host.dll"
                         | "ark_payload.dll"
                         | "ark_symbols.bin"
                         | "ark-perf.json"
@@ -875,6 +879,13 @@ impl StreamBootstrap {
             &mut checked_items,
             &mut missing_items,
         );
+
+        // 2b. The ASA Perf renderer host must NEVER leak into a Tiny Install (perf hooks off).
+        if win64.join(RENDERER_HOST_DLL_NAME).exists() {
+            missing_items.push(format!(
+                "Unexpected renderer host inside Tiny Install: ShooterGame/Binaries/Win64/{RENDERER_HOST_DLL_NAME}"
+            ));
+        }
 
         // 3. Game-specific streaming runtime binaries & metadata
         let mut utoc_files = 0usize;

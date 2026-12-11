@@ -27,6 +27,10 @@ pub struct PayloadAvailability {
     /// Safe-mode installs stage it when present but never require it; only the ASA
     /// real-shader cutover opt-in fails closed without it.
     pub vk_pipeline_ready: bool,
+    /// Informational only for ASA: `ark_renderer_host.dll` is present in the payload roots.
+    /// ASA Perf stages it when present; only the `--cutover` opt-in fails closed without it.
+    /// Always `false` for ASE, which never uses the renderer host.
+    pub renderer_host_ready: bool,
     pub search_roots: Vec<PathBuf>,
 }
 
@@ -105,6 +109,16 @@ fn candidate_rel_paths(game: Game, dest_filename: &str) -> Vec<&'static str> {
             "../ark-render/target/x86_64-pc-windows-msvc/release/ark_symbols.bin",
             "../ark-render/dist/ark_symbols.bin",
             "target/release/ark_symbols.bin",
+        ],
+        (Game::Asa, "ark_renderer_host.dll") => vec![
+            "asa/ark_renderer_host.dll",
+            "ark_renderer_host.dll",
+            "target/release/ark_renderer_host.dll",
+            "target/x86_64-pc-windows-msvc/release/ark_renderer_host.dll",
+            "crates/ark-renderer-host/target/release/ark_renderer_host.dll",
+            "crates/ark-renderer-host/target/x86_64-pc-windows-msvc/release/ark_renderer_host.dll",
+            "../crates/ark-renderer-host/target/release/ark_renderer_host.dll",
+            "../target/release/ark_renderer_host.dll",
         ],
         (Game::Asa, "ark_vk_pipeline.dll") => vec![
             "asa/ark_vk_pipeline.dll",
@@ -419,16 +433,44 @@ pub fn resolve_module_payloads(
     resolve_module_payloads_with_options(game, module, override_dir, false)
 }
 
+/// Explicit requirements for [`resolve_module_payloads_with_cutover_options`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ModulePayloadOptions {
+    /// Fail closed when the shared Vulkan pipeline DLL is missing (cutover only).
+    pub require_vk_pipeline: bool,
+    /// Fail closed when the ASA renderer-host DLL is missing (cutover only).
+    pub require_renderer_host: bool,
+}
+
 /// Like [`resolve_module_payloads`], with an explicit requirement on the shared Vulkan
-/// pipeline DLL. Only the ASA real-shader cutover opt-in passes `require_vk_pipeline = true`
-/// (fail closed when the bundled DLL is missing); every safe-mode install stages it only
-/// when present.
+/// pipeline DLL and the ASA renderer-host DLL. Only the ASA cutover opt-in
+/// (`--cutover` / `--real-shader-cutover`) sets these (fail closed when a bundled DLL is
+/// missing); every safe-mode install stages each only when present.
 pub fn resolve_module_payloads_with_options(
     game: Game,
     module: PatchModule,
     override_dir: Option<&Path>,
     require_vk_pipeline: bool,
 ) -> Result<Vec<ResolvedPayloadFile>, String> {
+    resolve_module_payloads_with_cutover_options(
+        game,
+        module,
+        override_dir,
+        ModulePayloadOptions {
+            require_vk_pipeline,
+            require_renderer_host: require_vk_pipeline,
+        },
+    )
+}
+
+/// Resolve with explicit cutover requirements for the Vulkan pipeline and renderer-host DLLs.
+pub fn resolve_module_payloads_with_cutover_options(
+    game: Game,
+    module: PatchModule,
+    override_dir: Option<&Path>,
+    options: ModulePayloadOptions,
+) -> Result<Vec<ResolvedPayloadFile>, String> {
+    let require_vk_pipeline = options.require_vk_pipeline;
     let roots = payload_search_roots(override_dir);
     let mut out = Vec::new();
     let mut missing = Vec::new();
@@ -482,6 +524,25 @@ pub fn resolve_module_payloads_with_options(
             }),
             None if require_vk_pipeline => missing.push(vk_name.to_string()),
             None => {}
+        }
+    }
+
+    // ASA renderer-host DLL (`ark_renderer_host.dll`): staged reversibly for ASA Perf
+    // whenever bundled (see `Game::stages_renderer_host`); NEVER for ASA Stream (perf
+    // hooks off) or ASE. Safe mode never requires it; the `--cutover` opt-in fails
+    // closed without it. Ref-counted via the existing receipt (`shared_loader = true`
+    // so a later Stream/Perf owner change can never orphan it — uninstall removes it).
+    if game.stages_renderer_host(module) {
+        if let Some(host_name) = game.renderer_host_dll_name() {
+            match find_artifact(&roots, game, host_name)? {
+                Some(src) => out.push(ResolvedPayloadFile {
+                    dest_filename: host_name.to_string(),
+                    source_path: src,
+                    shared_loader: true,
+                }),
+                None if options.require_renderer_host => missing.push(host_name.to_string()),
+                None => {}
+            }
         }
     }
 
@@ -589,12 +650,21 @@ pub fn probe_payload_availability(game: Game, override_dir: Option<&Path>) -> Pa
         .flatten()
         .is_some();
 
+    let renderer_host_ready = match game.renderer_host_dll_name() {
+        Some(host_name) => find_artifact(&roots, game, host_name)
+            .ok()
+            .flatten()
+            .is_some(),
+        None => false,
+    };
+
     PayloadAvailability {
         perf_ready: missing_perf.is_empty(),
         stream_ready: missing_stream.is_empty(),
         missing_perf,
         missing_stream,
         vk_pipeline_ready,
+        renderer_host_ready,
         search_roots: roots,
     }
 }

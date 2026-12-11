@@ -7,17 +7,18 @@ use crate::bootstrap::{
     STREAM_MANIFEST_FILENAME, StreamBootstrap, StreamReadinessReport,
 };
 use crate::game::{
-    DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL, DEFAULT_STREAM_RAM_MB, Game, PatchModule,
-    STREAM_LAUNCHER_FILENAME,
+    CUTOVER_PATCHER_ENV_VAR, DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL,
+    DEFAULT_STREAM_RAM_MB, Game, PatchModule, RENDERER_HOST_DLL_NAME, RENDERER_ID,
+    RUST_RENDERER_CUTOVER_ENV_VAR, RUST_RENDERER_ENV_VAR, STREAM_LAUNCHER_FILENAME,
 };
 use crate::manifest::{
     ManagedFileRecord, ModuleState, PatcherReceipt, STREAM_RECEIPT_FILENAME, SteamUserVdfState,
     StreamFileOrigin, StreamInstallReceipt, StreamManagedFile, sha256_bytes, sha256_file,
 };
 use crate::payloads::{
-    PayloadAvailability, parse_signed_payload_version, payload_search_roots,
-    probe_payload_availability, resolve_module_payloads,
-    resolve_module_payloads_with_options,
+    ModulePayloadOptions, PayloadAvailability, parse_signed_payload_version,
+    payload_search_roots, probe_payload_availability, resolve_module_payloads,
+    resolve_module_payloads_with_cutover_options,
 };
 use crate::steam::{
     SteamUserConfig, detect_game_install, discover_library_folders, discover_localconfig_vdfs,
@@ -49,18 +50,33 @@ pub struct PatcherConfig {
     /// ASA-only opt-in real-shader Vulkan cutover (safe mode = `false`). When enabled, the
     /// bundled `ark_vk_pipeline.dll` is required and `ark-perf.json` records
     /// `ASA_REAL_SHADER_CUTOVER=1`; Steam launch flags are never touched for this.
+    /// Kept as a backwards-compatible alias of `cutover`.
     pub real_shader_cutover: bool,
+    /// ASA-only `--cutover` opt-in (`ASA_RUST_RENDERER=1` + `ASA_RUST_RENDERER_CUTOVER=1`):
+    /// requires the bundled `ark_vk_pipeline.dll` + `ark_renderer_host.dll` and records
+    /// `renderer: "ark-vk-renderer"`, `renderer_host_dll: "ark_renderer_host.dll"`,
+    /// `cutover: true` in `ark-perf.json`. Safe mode (the default) stages those DLLs
+    /// reversibly when bundled but never arms the cutover.
+    pub cutover: bool,
 }
 
 impl PatcherConfig {
-    /// True when the ASA real-shader cutover opt-in is set via `--real-shader-cutover`
-    /// or the `ARK_PATCHER_REAL_SHADER_CUTOVER=1` patcher env var. Default safe mode: off.
+    /// True when the ASA cutover opt-in is set via `--cutover`, the backwards-compatible
+    /// `--real-shader-cutover`, `ARK_PATCHER_CUTOVER=1` /
+    /// `ARK_PATCHER_REAL_SHADER_CUTOVER=1`, or `ASA_RUST_RENDERER=1` together with
+    /// `ASA_RUST_RENDERER_CUTOVER=1`. Default safe mode: off.
+    pub fn cutover_enabled(&self) -> bool {
+        let env_is_1 = |name: &str| std::env::var(name).ok().as_deref() == Some("1");
+        self.cutover
+            || self.real_shader_cutover
+            || env_is_1(crate::game::REAL_SHADER_CUTOVER_PATCHER_ENV_VAR)
+            || env_is_1(CUTOVER_PATCHER_ENV_VAR)
+            || (env_is_1(RUST_RENDERER_ENV_VAR) && env_is_1(RUST_RENDERER_CUTOVER_ENV_VAR))
+    }
+
+    /// Backwards-compatible alias of [`Self::cutover_enabled`].
     pub fn real_shader_cutover_enabled(&self) -> bool {
-        self.real_shader_cutover
-            || std::env::var(crate::game::REAL_SHADER_CUTOVER_PATCHER_ENV_VAR)
-                .ok()
-                .as_deref()
-                == Some("1")
+        self.cutover_enabled()
     }
 }
 
@@ -111,6 +127,11 @@ pub struct PatchActionReport {
     pub stream_installed: bool,
     /// True only for an ASA Performance & Bug Fixes install with the cutover opt-in recorded.
     pub real_shader_cutover: bool,
+    /// Alias of `real_shader_cutover` for `--cutover` installs.
+    pub cutover: bool,
+    /// `"ark_renderer_host.dll"` when the renderer host was staged for ASA Perf, else `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub renderer_host_dll: Option<String>,
     pub stream_dir: Option<PathBuf>,
     pub stream_launcher_path: Option<PathBuf>,
     pub stream_readiness: Option<StreamReadinessReport>,
@@ -666,9 +687,21 @@ fn generate_perf_config_json(
     game: Game,
     real_shader_cutover: bool,
     vk_pipeline_staged: bool,
+    renderer_host_staged: bool,
 ) -> Vec<u8> {
-    let cutover_env: Option<&str> = if real_shader_cutover {
+    let cutover = real_shader_cutover;
+    let cutover_env: Option<&str> = if cutover {
         Some("ASA_REAL_SHADER_CUTOVER=1")
+    } else {
+        None
+    };
+    let rust_renderer_env: Option<String> = if cutover {
+        Some(format!("{RUST_RENDERER_ENV_VAR}=1"))
+    } else {
+        None
+    };
+    let rust_renderer_cutover_env: Option<String> = if cutover {
+        Some(format!("{RUST_RENDERER_CUTOVER_ENV_VAR}=1"))
     } else {
         None
     };
@@ -676,6 +709,15 @@ fn generate_perf_config_json(
         Some(game.vk_pipeline_dll_name())
     } else {
         None
+    };
+    // Cutover installs record the clean-sheet Rust renderer identity exactly; safe mode
+    // keeps the historical renderer label so existing installs/tests stay compatible.
+    let (renderer, renderer_host_dll): (&str, Option<&str>) = if cutover {
+        (RENDERER_ID, Some(RENDERER_HOST_DLL_NAME))
+    } else if renderer_host_staged {
+        ("vulkan-1.3-real-shader", Some(RENDERER_HOST_DLL_NAME))
+    } else {
+        ("vulkan-1.3-real-shader", None)
     };
     let doc = serde_json::json!({
         "schema_version": 1,
@@ -685,9 +727,13 @@ fn generate_perf_config_json(
         "version": PATCHER_VERSION,
         "perf_hooks": true,
         "hot_reload": true,
-        "renderer": "vulkan-1.3-real-shader",
+        "renderer": renderer,
+        "renderer_host_dll": renderer_host_dll,
+        "cutover": cutover,
+        "rust_renderer_env": rust_renderer_env,
+        "rust_renderer_cutover_env": rust_renderer_cutover_env,
         "vk_pipeline_dll": vk_pipeline_dll,
-        "real_shader_cutover": real_shader_cutover,
+        "real_shader_cutover": cutover,
         "real_shader_cutover_env": cutover_env,
     });
     format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes()
@@ -910,15 +956,15 @@ pub fn install_modules(
 
     // Real-shader cutover opt-in is ASA Performance-only and off by default (safe mode).
     // Fail closed before writing anything when misused, so a stray toggle never no-ops silently.
-    let cutover_requested = cfg.real_shader_cutover_enabled();
+    let cutover_requested = cfg.cutover_enabled();
     if cutover_requested && !wants_perf {
         return Err(
-            "--real-shader-cutover requires --perf (Tiny Install keeps perf hooks off).".into(),
+            "--cutover requires --perf (Tiny Install keeps perf hooks off).".into(),
         );
     }
-    if cutover_requested && !game.supports_real_shader_cutover() {
+    if cutover_requested && !game.supports_cutover() {
         return Err(format!(
-            "--real-shader-cutover is only supported for ASA right now; {} stages the Vulkan pipeline DLL optionally without it.",
+            "--cutover is only supported for ASA right now; {} stages the Vulkan pipeline DLL optionally without it.",
             game.display_name()
         ));
     }
@@ -955,11 +1001,14 @@ pub fn install_modules(
     };
 
     let perf_payloads = if wants_perf {
-        Some(resolve_module_payloads_with_options(
+        Some(resolve_module_payloads_with_cutover_options(
             game,
             PatchModule::Perf,
             cfg.payload_dir_override.as_deref(),
-            real_shader_cutover,
+            ModulePayloadOptions {
+                require_vk_pipeline: real_shader_cutover,
+                require_renderer_host: real_shader_cutover,
+            },
         )?)
     } else {
         None
@@ -1000,10 +1049,14 @@ pub fn install_modules(
         let mut staged_ase_payload_ver: Option<u64> = None;
         let mut staged_ase_state_json = false;
         let mut staged_vk_pipeline = false;
+        let mut staged_renderer_host = false;
 
         for p in payloads {
             if p.dest_filename.eq_ignore_ascii_case(game.vk_pipeline_dll_name()) {
                 staged_vk_pipeline = true;
+            }
+            if p.dest_filename.eq_ignore_ascii_case(RENDERER_HOST_DLL_NAME) {
+                staged_renderer_host = true;
             }
             if game == Game::Ase {
                 if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
@@ -1043,7 +1096,12 @@ pub fn install_modules(
             }
         }
 
-        let cfg_bytes = generate_perf_config_json(game, real_shader_cutover, staged_vk_pipeline);
+        let cfg_bytes = generate_perf_config_json(
+            game,
+            real_shader_cutover,
+            staged_vk_pipeline,
+            staged_renderer_host,
+        );
         if install_managed_bytes(
             &mut receipt,
             &win64,
@@ -1059,6 +1117,8 @@ pub fn install_modules(
             version: PATCHER_VERSION.to_string(),
             launch_flags: game.launch_flags_for(PatchModule::Perf, None),
             real_shader_cutover,
+            cutover: real_shader_cutover,
+            renderer_host_dll: staged_renderer_host.then(|| RENDERER_HOST_DLL_NAME.to_string()),
             stream_origin_url: None,
             stream_cache_mb: None,
             stream_ram_mb: None,
@@ -1321,6 +1381,20 @@ pub fn install_modules(
         perf_installed: final_perf,
         stream_installed: final_stream,
         real_shader_cutover: real_shader_cutover && final_perf,
+        cutover: real_shader_cutover && final_perf,
+        renderer_host_dll: if final_perf
+            && game
+                .renderer_host_dll_name()
+                .is_some_and(|name| {
+                    game_dir_opt
+                        .as_deref()
+                        .is_some_and(|d| game.win64_dir(d).join(name).is_file())
+                })
+        {
+            Some(RENDERER_HOST_DLL_NAME.to_string())
+        } else {
+            None
+        },
         stream_dir,
         stream_launcher_path,
         stream_readiness,
@@ -1505,6 +1579,8 @@ pub fn uninstall_modules(
         perf_installed: final_perf,
         stream_installed: final_stream,
         real_shader_cutover: false,
+        cutover: false,
+        renderer_host_dll: None,
         stream_dir: stream_dir_opt,
         stream_launcher_path,
         stream_readiness,
