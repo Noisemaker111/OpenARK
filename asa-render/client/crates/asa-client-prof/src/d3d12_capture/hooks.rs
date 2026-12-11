@@ -17,7 +17,7 @@ use windows::Win32::Graphics::Direct3D12::{
     D3D12_COMMAND_LIST_TYPE_COMPUTE, D3D12_COMMAND_LIST_TYPE_DIRECT,
     D3D12_COMPUTE_PIPELINE_STATE_DESC, D3D12_CONSTANT_BUFFER_VIEW_DESC,
     D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_DEPTH_STENCIL_VIEW_DESC, D3D12_GPU_DESCRIPTOR_HANDLE,
-    D3D12_GRAPHICS_PIPELINE_STATE_DESC, D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES,
+    D3D12_GRAPHICS_PIPELINE_STATE_DESC, D3D12_HEAP_DESC, D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES,
     D3D12_INDEX_BUFFER_VIEW, D3D12_PIPELINE_STATE_STREAM_DESC, D3D12_RENDER_TARGET_VIEW_DESC,
     D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, D3D12_SAMPLER_DESC, D3D12_SHADER_BYTECODE,
     D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_UNORDERED_ACCESS_VIEW_DESC, D3D12_VERTEX_BUFFER_VIEW,
@@ -32,6 +32,9 @@ use super::dump::win_readback::{
     ReadbackQueueState, finish_rt_readbacks_with_fence, record_rt_readback,
 };
 use super::pso_stream::win_abi::{blend_from_win32, depth_stencil_from_win32, rasterizer_from_win32};
+use super::resources::{
+    ResourceDimension, promoted_shared_heap_flags, should_promote_shared_heap_desc,
+};
 use super::resources::win_res::{
     cbv_view_from_win32, dsv_view_from_win32, ensure_resource_tracked, query_buffer_gpu_va,
     query_heap_flags, resource_record_from_desc, rtv_view_from_win32, sampler_from_win32,
@@ -70,6 +73,10 @@ const MAX_PIX_EVENT_BYTES: usize = 4096;
 unsafe extern "system" {
     fn VirtualProtect(addr: *const c_void, sz: usize, new_prot: u32, old_prot: *mut u32) -> i32;
     fn VirtualQuery(addr: *const c_void, buf: *mut MemoryBasicInformation, len: usize) -> usize;
+    #[link_name = "LoadLibraryW"]
+    fn LoadLibraryWRaw(lp_file_name: *const u16) -> *mut c_void;
+    #[link_name = "GetProcAddress"]
+    fn GetProcAddressRaw(h_module: *mut c_void, lp_proc_name: *const u8) -> *const c_void;
 }
 
 /// Win32 `MEMORY_BASIC_INFORMATION` (x64 layout, 48 bytes) for vtable memory classification.
@@ -119,6 +126,8 @@ type CreateSrvFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *const D3
 type CreateUavFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void, *const D3D12_UNORDERED_ACCESS_VIEW_DESC, D3D12_CPU_DESCRIPTOR_HANDLE);
 type CreateSamplerFn = unsafe extern "system" fn(*mut c_void, *const D3D12_SAMPLER_DESC, D3D12_CPU_DESCRIPTOR_HANDLE);
 type CreateCommittedResFn = unsafe extern "system" fn(*mut c_void, *const D3D12_HEAP_PROPERTIES, D3D12_HEAP_FLAGS, *const D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, *const D3D12_CLEAR_VALUE, *const GUID, *mut *mut c_void) -> HRESULT;
+type CreateHeapFn = unsafe extern "system" fn(*mut c_void, *const D3D12_HEAP_DESC, *const GUID, *mut *mut c_void) -> HRESULT;
+type CreateDeviceFn = unsafe extern "system" fn(*mut c_void, i32, *const GUID, *mut *mut c_void) -> HRESULT;
 type CreatePlacedResFn = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, *const D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, *const D3D12_CLEAR_VALUE, *const GUID, *mut *mut c_void) -> HRESULT;
 type CreateCommandListFn = unsafe extern "system" fn(*mut c_void, u32, D3D12_COMMAND_LIST_TYPE, *mut c_void, *mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
 type CreateCommandList1Fn = unsafe extern "system" fn(*mut c_void, u32, D3D12_COMMAND_LIST_TYPE, D3D12_COMMAND_LIST_FLAGS, *const GUID, *mut *mut c_void) -> HRESULT;
@@ -184,7 +193,8 @@ decl_orig_statics!(
     singles: [
         ORIG_CREATE_ROOT_SIG, ORIG_CREATE_GRAPHICS_PSO, ORIG_CREATE_COMPUTE_PSO, ORIG_CREATE_PIPELINE_STATE,
         ORIG_CREATE_RTV, ORIG_CREATE_DSV, ORIG_CREATE_CBV, ORIG_CREATE_SRV, ORIG_CREATE_UAV,
-        ORIG_CREATE_SAMPLER, ORIG_CREATE_COMMITTED_RES, ORIG_CREATE_PLACED_RES,
+        ORIG_CREATE_SAMPLER, ORIG_CREATE_COMMITTED_RES, ORIG_CREATE_PLACED_RES, ORIG_CREATE_HEAP,
+        ORIG_CREATE_DEVICE,
         ORIG_CREATE_COMMAND_LIST, ORIG_CREATE_COMMAND_LIST1,
     ],
     tables: [
@@ -202,6 +212,11 @@ decl_orig_statics!(
 /// pre-hooked from the patched template). Fast gate for `ensure_cl_vtable_hooked_raw`; always
 /// paired with a live-slot check so freed-address reuse re-hooks instead of skipping.
 static SEEN_CL_VTABLES: SeenVtableSet = SeenVtableSet::new();
+
+/// Device vtable hooks installed (either early via `D3D12CreateDevice` or at first present).
+static DEVICE_VTABLES_HOOKED: AtomicBool = AtomicBool::new(false);
+/// `on_d3d12_device_ready` (exporter binding) already notified for the live device.
+static DEVICE_READY_NOTIFIED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Clone, Copy)]
 struct PatchedSlot {
@@ -565,6 +580,8 @@ pub fn attach(host: Option<&ClientHostApi>) -> bool {
         eprintln!("asa-client-prof d3d12_capture: hook_detour(PresentChecked) failed rc={rc}");
         return false;
     }
+    // Early device hook so shared-heap promotion covers UE pools created before frame 1.
+    let _ = try_install_create_device_hook(host_api);
 
     eprintln!(
         "asa-client-prof d3d12_capture: armed (capture={}, real_shader_cutover={}, frame_index={:?}, min_world_frames={}, out={}, pass_filter={:?}, rt_readback={})",
@@ -577,6 +594,8 @@ pub fn attach(host: Option<&ClientHostApi>) -> bool {
 pub fn detach() {
     CAPTURING_ACTIVE.store(false, Ordering::Release);
     HOOKS_INSTALLED.store(false, Ordering::Release);
+    DEVICE_VTABLES_HOOKED.store(false, Ordering::Release);
+    DEVICE_READY_NOTIFIED.store(false, Ordering::Release);
     if !ATTACHED.swap(false, Ordering::AcqRel) {
         return;
     }
@@ -617,29 +636,14 @@ fn is_world_active() -> bool {
     unsafe { get_world(engine) != 0 }
 }
 
-fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
-    if HOOKS_INSTALLED.load(Ordering::Acquire) {
-        return;
-    }
-    let r = RawProcessMemory;
-    let Some(adapter_ptr) = r.read_u64(viewport_addr + VIEWPORT_ADAPTER_OFF).filter(|&p| p >= 0x1_0000) else { return };
-    let Some(dev0_ptr) = r.read_u64(adapter_ptr + ADAPTER_DEVICE0_OFF).filter(|&p| p >= 0x1_0000) else { return };
-    let Some(queue_ptr) = r.read_u64(dev0_ptr + DEVICE_DIRECT_QUEUE_OFF).filter(|&p| p >= 0x1_0000) else { return };
-
-    let queue: ID3D12CommandQueue = unsafe {
-        let b = core::mem::ManuallyDrop::new(IUnknown::from_raw(queue_ptr as *mut c_void));
-        let Ok(q) = b.cast::<ID3D12CommandQueue>() else { return };
-        q
-    };
-    let mut dev_opt: Option<ID3D12Device> = None;
-    if unsafe { queue.GetDevice(&mut dev_opt) }.is_err() {
-        return;
-    }
-    let Some(device) = dev_opt else { return };
-
+/// Installs every `ID3D12Device`(+2/+4) detour on `device`'s current vtable (idempotent:
+/// `install_slot_once` skips slots already holding detours). Shared by the early
+/// `D3D12CreateDevice` path (catches UE pool `CreateHeap` calls made before first present)
+/// and the `PresentChecked` fallback. Returns `(dev_vt_addr, newly_installed_slots)`.
+fn install_device_vtable_hooks(rt: &mut CaptureRuntime, device: &ID3D12Device) -> (usize, usize) {
     let dev_vt = unsafe { *(device.as_raw() as *const *mut usize) };
     let mut dev_slots = 0usize;
-    let dev_hooks: [(usize, usize, &AtomicUsize); 12] = [
+    let dev_hooks: [(usize, usize, &AtomicUsize); 13] = [
         (vslot!(ID3D12Device_Vtbl, CreateRootSignature), detour_create_root_signature as *const () as usize, &ORIG_CREATE_ROOT_SIG),
         (vslot!(ID3D12Device_Vtbl, CreateGraphicsPipelineState), detour_create_graphics_pso as *const () as usize, &ORIG_CREATE_GRAPHICS_PSO),
         (vslot!(ID3D12Device_Vtbl, CreateComputePipelineState), detour_create_compute_pso as *const () as usize, &ORIG_CREATE_COMPUTE_PSO),
@@ -652,6 +656,7 @@ fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
         (vslot!(ID3D12Device_Vtbl, CreateSampler), detour_create_sampler as *const () as usize, &ORIG_CREATE_SAMPLER),
         (vslot!(ID3D12Device_Vtbl, CreateCommittedResource), detour_create_committed_resource as *const () as usize, &ORIG_CREATE_COMMITTED_RES),
         (vslot!(ID3D12Device_Vtbl, CreatePlacedResource), detour_create_placed_resource as *const () as usize, &ORIG_CREATE_PLACED_RES),
+        (vslot!(ID3D12Device_Vtbl, CreateHeap), detour_create_heap as *const () as usize, &ORIG_CREATE_HEAP),
     ];
     let dev_kind = vtable_memory_kind(dev_vt);
     for (slot, detour, orig) in dev_hooks {
@@ -685,6 +690,31 @@ fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
             dev_slots += 1;
         }
     }
+    DEVICE_VTABLES_HOOKED.store(true, Ordering::Release);
+    (dev_vt as usize, dev_slots)
+}
+
+fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
+    if HOOKS_INSTALLED.load(Ordering::Acquire) {
+        return;
+    }
+    let r = RawProcessMemory;
+    let Some(adapter_ptr) = r.read_u64(viewport_addr + VIEWPORT_ADAPTER_OFF).filter(|&p| p >= 0x1_0000) else { return };
+    let Some(dev0_ptr) = r.read_u64(adapter_ptr + ADAPTER_DEVICE0_OFF).filter(|&p| p >= 0x1_0000) else { return };
+    let Some(queue_ptr) = r.read_u64(dev0_ptr + DEVICE_DIRECT_QUEUE_OFF).filter(|&p| p >= 0x1_0000) else { return };
+
+    let queue: ID3D12CommandQueue = unsafe {
+        let b = core::mem::ManuallyDrop::new(IUnknown::from_raw(queue_ptr as *mut c_void));
+        let Ok(q) = b.cast::<ID3D12CommandQueue>() else { return };
+        q
+    };
+    let mut dev_opt: Option<ID3D12Device> = None;
+    if unsafe { queue.GetDevice(&mut dev_opt) }.is_err() {
+        return;
+    }
+    let Some(device) = dev_opt else { return };
+
+    let (dev_vt, dev_slots) = install_device_vtable_hooks(rt, &device);
 
     let queue_vt = unsafe { *(queue.as_raw() as *const *mut usize) };
     let queue_slots = usize::from(install_vtable_slot_once(
@@ -1001,13 +1031,162 @@ unsafe extern "system" fn detour_create_pipeline_state(
     hr
 }
 
+/// Early `d3d12.dll!D3D12CreateDevice` detour: installs the device vtable hooks the
+/// moment UE creates its device, so RDG transient-pool `CreateHeap` /
+/// `CreatePlacedResource` calls made before the first `PresentChecked` are already
+/// subject to shared-heap promotion. Fail-safe: any doubt falls through to `orig`.
+unsafe extern "system" fn detour_create_device(
+    adapter: *mut c_void, feature_level: i32, riid: *const GUID, pp_device: *mut *mut c_void,
+) -> HRESULT {
+    let orig: CreateDeviceFn = unsafe { std::mem::transmute(ORIG_CREATE_DEVICE.load(Ordering::Acquire)) };
+    let hr = unsafe { orig(adapter, feature_level, riid, pp_device) };
+    if hr.is_ok() && ATTACHED.load(Ordering::Acquire) && !pp_device.is_null() {
+        let raw = unsafe { *pp_device };
+        if !raw.is_null() {
+            let borrowed = ManuallyDrop::new(unsafe { IUnknown::from_raw(raw) });
+            if let Ok(device) = borrowed.cast::<ID3D12Device>() {
+                with_rt_lock(|rt| {
+                    let (dev_vt, added) = install_device_vtable_hooks(rt, &device);
+                    if rt.device.is_none() {
+                        rt.device = Some(device.clone());
+                    }
+                    if added > 0 {
+                        eprintln!(
+                            "asa-client-prof d3d12_capture: early-hooked ID3D12Device vtable 0x{dev_vt:x} via D3D12CreateDevice (+{added} slots)"
+                        );
+                    }
+                });
+                if !DEVICE_READY_NOTIFIED.swap(true, Ordering::AcqRel) {
+                    crate::real_shader_cutover::on_d3d12_device_ready(&device);
+                }
+            }
+        }
+    }
+    hr
+}
+
+/// Attempts the early `D3D12CreateDevice` detour at attach time (system `d3d12.dll` may
+/// need loading first). Returns `false` (keeping the `PresentChecked` path) on any
+/// mismatch: unknown prologue, unsupported prefix, or loader refusal.
+fn try_install_create_device_hook(host_api: &ClientHostApi) -> bool {
+    let wide: Vec<u16> = "d3d12.dll".encode_utf16().chain(std::iter::once(0)).collect();
+    let module = unsafe { LoadLibraryWRaw(wide.as_ptr()) };
+    if module.is_null() {
+        eprintln!("asa-client-prof d3d12_capture: LoadLibraryW(d3d12.dll) failed, early device hook skipped");
+        return false;
+    }
+    let fn_ptr = unsafe { GetProcAddressRaw(module, b"D3D12CreateDevice\0".as_ptr()) };
+    if fn_ptr.is_null() {
+        eprintln!("asa-client-prof d3d12_capture: D3D12CreateDevice export missing, early device hook skipped");
+        return false;
+    }
+    let mut bytes = [0u8; 32];
+    unsafe {
+        std::ptr::copy_nonoverlapping(fn_ptr.cast::<u8>(), bytes.as_mut_ptr(), bytes.len());
+    }
+    let Some(prefix) = super::d3d12_create_device_prologue_prefix(&bytes) else {
+        eprintln!("asa-client-prof d3d12_capture: D3D12CreateDevice prologue unsupported, early device hook skipped");
+        return false;
+    };
+    let expected = &bytes[..prefix.len];
+    let rc = if let (Some(disp_off), Some(insn_end)) = (prefix.rip_disp_off, prefix.rip_insn_end) {
+        unsafe {
+            (host_api.hook_detour_rip)(
+                fn_ptr as usize,
+                expected.as_ptr(),
+                expected.len(),
+                disp_off,
+                insn_end,
+                detour_create_device as *const () as usize,
+                &ORIG_CREATE_DEVICE as *const AtomicUsize,
+            )
+        }
+    } else {
+        unsafe {
+            (host_api.hook_detour)(
+                fn_ptr as usize,
+                expected.as_ptr(),
+                expected.len(),
+                detour_create_device as *const () as usize,
+                &ORIG_CREATE_DEVICE as *const AtomicUsize,
+            )
+        }
+    };
+    if rc != 0 {
+        eprintln!("asa-client-prof d3d12_capture: hook_detour(D3D12CreateDevice) failed rc={rc}, PresentChecked fallback kept");
+        return false;
+    }
+    eprintln!(
+        "asa-client-prof d3d12_capture: early-hooked D3D12CreateDevice@0x{:x} (prefix {} bytes)",
+        fn_ptr as usize, prefix.len
+    );
+    true
+}
+
+unsafe extern "system" fn detour_create_heap(
+    dev: *mut c_void, p_desc: *const D3D12_HEAP_DESC, riid: *const GUID, ppv: *mut *mut c_void,
+) -> HRESULT {
+    let orig: CreateHeapFn = unsafe { std::mem::transmute(ORIG_CREATE_HEAP.load(Ordering::Acquire)) };
+    // Opt-in shared promotion for DEFAULT heaps (placed resources inherit its flags via
+    // `query_heap_flags`). Fail-safe: any error retries with the original descriptor so
+    // heap creation can never fail solely because promotion was requested.
+    if crate::real_shader_cutover::is_shared_heap_promotion_active() && !p_desc.is_null() {
+        let desc = unsafe { &*p_desc };
+        let heap_type = desc.Properties.Type.0 as u32;
+        let heap_flags = desc.Flags.0 as u32;
+        if should_promote_shared_heap_desc(heap_type, heap_flags) {
+            let promoted = D3D12_HEAP_DESC { Flags: D3D12_HEAP_FLAGS((heap_flags | 0x1) as i32), ..*desc };
+            let hr = unsafe { orig(dev, &promoted, riid, ppv) };
+            if hr.is_ok() {
+                crate::real_shader_cutover::note_shared_heap_promotion(false);
+                return hr;
+            }
+            crate::real_shader_cutover::note_shared_heap_promotion(true);
+            return unsafe { orig(dev, p_desc, riid, ppv) };
+        }
+    }
+    unsafe { orig(dev, p_desc, riid, ppv) }
+}
+
 unsafe extern "system" fn detour_create_committed_resource(
     dev: *mut c_void, p_hp: *const D3D12_HEAP_PROPERTIES, hf: D3D12_HEAP_FLAGS,
     p_desc: *const D3D12_RESOURCE_DESC, st: D3D12_RESOURCE_STATES, p_clr: *const D3D12_CLEAR_VALUE,
     riid: *const GUID, ppv: *mut *mut c_void,
 ) -> HRESULT {
     let orig: CreateCommittedResFn = unsafe { std::mem::transmute(ORIG_CREATE_COMMITTED_RES.load(Ordering::Acquire)) };
-    let hr = unsafe { orig(dev, p_hp, hf, p_desc, st, p_clr, riid, ppv) };
+    // Opt-in `D3D12_HEAP_FLAG_SHARED` promotion (only while real-shader cutover is active
+    // AND `ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS=1`). Fail-safe retry with the original
+    // unmodified flags on any error, so 0 UE5 allocations can fail from promotion.
+    let mut effective_hf = hf;
+    let mut hr;
+    let promoted = if crate::real_shader_cutover::is_shared_heap_promotion_active()
+        && !p_hp.is_null()
+        && !p_desc.is_null()
+    {
+        let desc = unsafe { &*p_desc };
+        promoted_shared_heap_flags(
+            Some(unsafe { (*p_hp).Type.0 as u32 }),
+            hf.0 as u32,
+            ResourceDimension::from_d3d12(desc.Dimension.0),
+            desc.SampleDesc.Count,
+            desc.Flags.0 as u32,
+        )
+    } else {
+        None
+    };
+    if let Some(promoted_flags) = promoted {
+        let promoted_hf = D3D12_HEAP_FLAGS(promoted_flags as i32);
+        hr = unsafe { orig(dev, p_hp, promoted_hf, p_desc, st, p_clr, riid, ppv) };
+        if hr.is_ok() {
+            effective_hf = promoted_hf;
+            crate::real_shader_cutover::note_shared_heap_promotion(false);
+        } else {
+            crate::real_shader_cutover::note_shared_heap_promotion(true);
+            hr = unsafe { orig(dev, p_hp, hf, p_desc, st, p_clr, riid, ppv) };
+        }
+    } else {
+        hr = unsafe { orig(dev, p_hp, hf, p_desc, st, p_clr, riid, ppv) };
+    }
     if hr.is_ok() && ATTACHED.load(Ordering::Acquire) && !p_desc.is_null() && !ppv.is_null() {
         if let Some(_g) = ReentrancyGuard::try_enter() {
             let res_ptr = unsafe { *ppv };
@@ -1020,7 +1199,7 @@ unsafe extern "system" fn detour_create_committed_resource(
                     ResourceOrigin::Committed,
                     desc,
                     ht,
-                    hf.0 as u32,
+                    effective_hf.0 as u32,
                     gpu_va,
                 );
                 with_rt_trylock(|rt| {
@@ -1049,6 +1228,7 @@ unsafe extern "system" fn detour_create_placed_resource(
             if !res_ptr.is_null() {
                 let desc = unsafe { &*p_desc };
                 let heap_flags = unsafe { query_heap_flags(p_heap) };
+
                 let gpu_va = unsafe { query_buffer_gpu_va(res_ptr, desc) };
                 let mut rec = resource_record_from_desc(
                     res_ptr as usize,

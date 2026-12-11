@@ -31,6 +31,9 @@ export type RealShaderCutoverTelemetry = {
   active: boolean;
   registered_psos: number;
   skipped_mesh_psos?: number;
+  unshared_resource_skips?: number;
+  promoted_shared_heaps?: number;
+  shared_heap_fallbacks?: number;
   cutover_passes: number;
   shadow_passes: number;
   native_fallback_passes: number;
@@ -438,8 +441,20 @@ export function buildClientEnv(opts: {
       ASA_VK_PIPELINE_DLL: deployedDll,
       ASA_REAL_SHADER_RECEIPTS_OUT: receiptsOut,
       ...(shadowMode ? { ASA_REAL_SHADER_SHADOW_MODE: "1" } : {}),
+      // Opt-in shared-heap promotion + same-frame shadow PNG capture go hand in hand
+      // with `--shadow-verify` so promoted DEFAULT resources become Vulkan-importable.
+      ...(shadowMode || parentEnv.ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS === "1"
+        ? { ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS: "1" }
+        : {}),
+      ...(shadowMode
+        ? { ASA_REAL_SHADER_SHADOW_OUT: parentEnv.ASA_REAL_SHADER_SHADOW_OUT?.trim() ? parentEnv.ASA_REAL_SHADER_SHADOW_OUT : path.join(opts.outputDir, "passes") }
+        : {}),
       ...(maxShadow !== undefined && maxShadow !== "" ? { ASA_REAL_SHADER_MAX_SHADOW_PASSES: maxShadow } : {}),
-      ...(parentEnv.ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES ? { ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES: parentEnv.ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES } : {}),
+      // Delay first shadow attempts until well past the spawn streaming spike
+      // (menu presents at ~100fps burn the counter quickly; 1200 ≈ settled gameplay).
+      ...(parentEnv.ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES
+        ? { ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES: parentEnv.ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES }
+        : shadowMode ? { ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES: "1200" } : {}),
       ...(opts.cli.passFilter ? { ASA_REAL_SHADER_PASS_FILTER: opts.cli.passFilter } : {}),
       ...(parentEnv.ASA_VK_PIPELINE_CACHE_DIR ? { ASA_VK_PIPELINE_CACHE_DIR: parentEnv.ASA_VK_PIPELINE_CACHE_DIR } : {}),
       ...(parentEnv.ASA_VK_ICD_PATH ? { ASA_VK_ICD_PATH: parentEnv.ASA_VK_ICD_PATH } : {}),
@@ -1120,6 +1135,54 @@ export function runRealShaderPixelLint(
   };
 }
 
+export type ShadowPassPair = {
+  index: number;
+  nativePngPath: string;
+  vulkanPngPath: string;
+};
+
+/**
+ * Discovers same-frame ShadowVerify pass PNG pairs emitted under `<output>/passes`
+ * (and `<output>` itself): `shadow_<idx>_native.png` (D3D12 RTV0 readback) beside
+ * `shadow_<idx>_vulkan.png` (offscreen Vulkan copy readback from the same frame).
+ * Sorted by index; unpaired files are ignored.
+ */
+export function findShadowPassPairs(outputDir: string): ShadowPassPair[] {
+  const dirs = [path.join(outputDir, "passes"), outputDir];
+  const byIndex = new Map<number, { native?: string; vulkan?: string }>();
+  for (const dir of dirs) {
+    if (!existsSync(dir)) continue;
+    for (const file of readdirSync(dir)) {
+      const m = /^shadow_(\d+)_(native|vulkan)\.png$/i.exec(file);
+      if (!m) continue;
+      const idx = Number.parseInt(m[1]!, 10);
+      const entry = byIndex.get(idx) ?? {};
+      const full = path.join(dir, file);
+      if (m[2]!.toLowerCase() === "native") entry.native = entry.native ?? full;
+      else entry.vulkan = entry.vulkan ?? full;
+      byIndex.set(idx, entry);
+    }
+  }
+  return [...byIndex.entries()]
+    .filter(([, e]) => e.native && e.vulkan)
+    .sort(([a], [b]) => a - b)
+    .map(([index, e]) => ({ index, nativePngPath: e.native!, vulkanPngPath: e.vulkan! }));
+}
+
+/**
+ * Picks the PNG pair for the strict E010 lint: the first same-frame shadow pass pair
+ * when one was emitted, otherwise the whole-screen native/Vulkan captures.
+ */
+export function resolveRealShaderLintPngs(opts: {
+  outputDir: string;
+  nativePngPath: string;
+  vulkanPngPath: string;
+}): { nativePngPath: string; vulkanPngPath: string; shadowPair: ShadowPassPair | null } {
+  const pair = findShadowPassPairs(opts.outputDir)[0] ?? null;
+  if (pair) return { nativePngPath: pair.nativePngPath, vulkanPngPath: pair.vulkanPngPath, shadowPair: pair };
+  return { nativePngPath: opts.nativePngPath, vulkanPngPath: opts.vulkanPngPath, shadowPair: null };
+}
+
 export function isCutoverTransitionWindow(rec: Window): boolean {
   return rec.rust_renderer?.stage === "cutover_active"
     && (rec.rust_renderer.cutover?.cutover_frames ?? 0) > 0
@@ -1344,7 +1407,11 @@ function click(window: bigint, x: number, y: number) {
   user32.symbols.PostMessageW(window, 0x0202, 0n, pos);
 }
 
-function screenshot(window: bigint, out: string) {
+type ScreenshotCapture = { width: number; height: number; pixels: Uint8Array };
+
+/** Fast PrintWindow pixel grab only (no row conversion / PNG encode) so back-to-back
+ * same-moment captures stay within a few ms of each other. */
+function captureScreenshotPixels(window: bigint): ScreenshotCapture {
   const user32 = getUser32();
   const rect = new Int32Array(4);
   if (!user32.symbols.GetClientRect(window, ptr(rect))) throw new Failure("GetClientRect failed");
@@ -1370,7 +1437,20 @@ function screenshot(window: bigint, out: string) {
   const previous = gdi.symbols.SelectObject(dc, dib);
   try {
     if (!dc || !dib || !previous || !user32.symbols.PrintWindow(window, dc, 3)) throw new Failure("PrintWindow failed");
-    const pixels = new Uint8Array(toArrayBuffer(Number(address[0]!), 0, width * height * 4));
+    // Copy out before the DIB is released in `finally`.
+    const pixels = new Uint8Array(toArrayBuffer(Number(address[0]!), 0, width * height * 4)).slice();
+    return { width, height, pixels };
+  } finally {
+    gdi.symbols.SelectObject(dc, previous);
+    gdi.symbols.DeleteObject(dib);
+    gdi.symbols.DeleteDC(dc);
+    gdi.close();
+  }
+}
+
+function writeScreenshotPng(capture: ScreenshotCapture, out: string) {
+  const { width, height, pixels } = capture;
+  {
     const stride = width * 3 + 1;
     const rows = Buffer.alloc(stride * height);
     for (let y = 0; y < height; y++) {
@@ -1399,12 +1479,11 @@ function screenshot(window: bigint, out: string) {
     if (encoded.length < 4000) throw new Failure("hidden capture is blank");
     writeFileSync(out, Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"),
       chunk("IHDR", hdr), chunk("IDAT", encoded), chunk("IEND", Buffer.alloc(0))]));
-  } finally {
-    gdi.symbols.SelectObject(dc, previous);
-    gdi.symbols.DeleteObject(dib);
-    gdi.symbols.DeleteDC(dc);
-    gdi.close();
   }
+}
+
+function screenshot(window: bigint, out: string) {
+  writeScreenshotPng(captureScreenshotPixels(window), out);
 }
 
 type WindowCommand = "create" | "spawn" | "screenshot" | "close";
@@ -1547,7 +1626,10 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   }
   const args = [path.join(win64, "ArkAscended.exe"), "TheIsland_WP?AltSaveDirectoryName=AsaBenchRenderer",
     "-NoBattlEye", "-NOSPLASH", "-unattended", "-Windowed", "-ResX=1920", "-ResY=1080",
-    "-AltSaveDirectoryName=AsaBenchRenderer", "-NoHangDetection"];
+    "-AltSaveDirectoryName=AsaBenchRenderer", "-NoHangDetection",
+    // Visual-clarity proofs measure pixels, not speed: cap the frame rate so the
+    // proof never monopolizes the GPU (coexists quietly with other games).
+    ...(realShaderCutover ? ["-FPS=60"] : [])];
   const env = buildClientEnv({
     outputDir: output,
     hostDll,
@@ -1574,9 +1656,21 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   let parityLintRan = false;
   const closeClientCleanly = async () => {
     if (!client?.isAlive()) return;
-    const hwnd = hiddenClientWindow(client.pid);
-    if (hwnd) {
-      await windowOp(client.pid, "close").catch(() => {});
+    const postClose = async () => {
+      if (hiddenClientWindow(client!.pid)) {
+        await windowOp(client!.pid, "close").catch(() => {});
+      }
+    };
+    // Graceful WM_CLOSE first, re-posted while the client drains its save/quit path;
+    // a single 12 s wait raced UE5 shutdown and left `forcedExit` true on clean runs.
+    await postClose();
+    for (let attempt = 0; attempt < 4 && client.isAlive(); attempt++) {
+      await client.waitExit(6_000).catch(() => {});
+      if (client.isAlive()) await postClose();
+    }
+    if (client.isAlive()) {
+      // No `/F`: taskkill sends WM_CLOSE to GUI apps and waits for a clean exit (code 0).
+      Bun.spawnSync(["taskkill", "/PID", String(client.pid)]);
       await client.waitExit(12_000).catch(() => {});
     }
     forcedExit = client.isAlive();
@@ -1778,9 +1872,11 @@ if (import.meta.main && process.argv[2] === "--close-run") {
               continue;
             }
             matched.push(rec);
-            if (!baselinePngPath && matched.length === 1 && hwnd) {
+            if (matched.length === 1) {
+              // Pose anchor only: the native PNG is captured back-to-back with the
+              // Vulkan PNG below (same settled moment), never windows apart, so
+              // drifting cloud shadows cannot skew E010.
               offCamera = curCamera;
-              await windowOp(active.pid, "screenshot", realNativePng);
             }
             const waitingForShadow = shadowVerify
               && (rec.real_shader_cutover?.shadow_passes ?? 0) === 0
@@ -1790,8 +1886,35 @@ if (import.meta.main && process.argv[2] === "--close-run") {
               const cameraDrift = baselinePngPath
                 ? undefined
                 : validateCameraPoseDrift(offCamera, onCamera, driftLimits);
-              if (hwnd) {
-                await windowOp(active.pid, "screenshot", realVulkanPng);
+              // Same-frame pair first (native RTV0 readback + offscreen Vulkan PNG
+              // from one executed pass); otherwise capture both whole-screen PNGs
+              // back-to-back in-process (<200 ms apart on the settled camera).
+              const shadowPair = resolveRealShaderLintPngs({
+                outputDir: output,
+                nativePngPath: realNativePng,
+                vulkanPngPath: realVulkanPng,
+              }).shadowPair;
+              let backToBackCaptureMs: number | null = null;
+              if (!shadowPair && hwnd) {
+                const startedAt = Date.now();
+                let grabbedNative: ScreenshotCapture | undefined;
+                let grabbedVulkan: ScreenshotCapture | undefined;
+                try {
+                  if (!baselinePngPath) grabbedNative = captureScreenshotPixels(hwnd);
+                  grabbedVulkan = captureScreenshotPixels(hwnd);
+                } catch {
+                  grabbedNative = undefined;
+                  grabbedVulkan = undefined;
+                }
+                const grabbedAt = Date.now();
+                backToBackCaptureMs = grabbedAt - startedAt;
+                if (grabbedVulkan) {
+                  if (grabbedNative && !baselinePngPath) writeScreenshotPng(grabbedNative, realNativePng);
+                  writeScreenshotPng(grabbedVulkan, realVulkanPng);
+                } else {
+                  if (!baselinePngPath) await windowOp(active.pid, "screenshot", realNativePng);
+                  await windowOp(active.pid, "screenshot", realVulkanPng);
+                }
               }
               await closeClientCleanly();
               if (!existsSync(receiptsOutPath)) {
@@ -1805,11 +1928,16 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                 receiptsFile,
                 telemetryWindows: matched,
               });
-              const parityLint = runRealShaderPixelLint(output, {
-                receiptsPath: receiptsOutPath,
+              const lintPngs = resolveRealShaderLintPngs({
+                outputDir: output,
                 nativePngPath: realNativePng,
                 vulkanPngPath: realVulkanPng,
-                baselinePngPath,
+              });
+              const parityLint = runRealShaderPixelLint(output, {
+                receiptsPath: receiptsOutPath,
+                nativePngPath: lintPngs.nativePngPath,
+                vulkanPngPath: lintPngs.vulkanPngPath,
+                baselinePngPath: lintPngs.shadowPair ? undefined : baselinePngPath,
               });
               parityLintRan = true;
               writeFileSync(
@@ -1823,6 +1951,8 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                     offCamera,
                     onCamera,
                     ...(cameraDrift ? { cameraDrift } : {}),
+                    ...(lintPngs.shadowPair ? { shadowPair: lintPngs.shadowPair } : {}),
+                    ...(backToBackCaptureMs !== null ? { backToBackCaptureMs } : {}),
                     cameraSettlement: {
                       preSpawnSkipped: settlement.preSpawnSkipped,
                       unsettledSkipped: settlement.unsettledSkipped,
