@@ -25,6 +25,8 @@ Options:
   --pass-ladder [spec]      Progressive ShadowVerify rungs (default: ${DEFAULT_PASS_LADDER_SPEC})
   --pass-allowlist <spec>   ASA_REAL_SHADER_PASS_ALLOWLIST spec
   --uncapped                Omit the -FPS=60 clarity cap
+  --fresh-save              Ignore/refresh the cached AsaBenchRenderer beach
+                            seed save (recreate survivor, then re-harvest)
   --out <path>              Receipt/ladder JSON output path
   --save-snapshot [path]    Also persist the ARKVKSP2 scene snapshot to <path>
                             (default: ${DEFAULT_SNAPSHOT_PATH}) and copy
@@ -40,6 +42,19 @@ Other flags: --smoke --allow-lint-fail --max-shadow-passes <n> --pass-filter <s>
   --min-vram-mb <n> --crash-breadcrumb-path <path> --max-camera-drift-cm <n> --max-camera-rot-deg <n>`;
 
 export const BUILD_LIVE_DLLS_HINT = "run: bun tools/openark.ts build-live-dlls";
+
+/**
+ * Telemetry window cadence for legacy host proofs (`ASA_PROF_WINDOW_MS`).
+ * The prof DLL's 5 s default is a CHOICE other consumers rely on (bench
+ * receipts aggregate 5 s windows); prove-renderer reacts per window (spawn
+ * clicks, settlement, sidecar flips), so at 5 s a ~10-window proof pays
+ * ~50 s of pure cadence. 500 ms keeps the same window COUNT (same proof
+ * strength) at 1/10 the wall latency. The runner scales its missed-window
+ * failure thresholds by the same 10× to preserve the time-based grace.
+ */
+export const PROVE_TELEMETRY_WINDOW_MS = 500;
+/** Legacy-branch windows per old 5 s window (5000 / {@link PROVE_TELEMETRY_WINDOW_MS}). */
+export const PROVE_WINDOWS_PER_LEGACY_WINDOW = 10;
 
 /** Actionable missing-artifact message, e.g. for the stream exe pre-check. */
 export function missingArtifactMessage(file: string): string {
@@ -133,10 +148,13 @@ export function deriveMaxShadowPassesFromAllowlist(spec: string): number | undef
 }
 export const MIN_STEADY_CUTOVER_FRAMES = 20;
 
+/** CLI options plus the Stage P1.3 `--fresh-save` opt-out (kept out of the shared types module). */
+export type ProveRendererCliOptionsWithFreshSave = ProveRendererCliOptions & { freshSave: boolean };
+
 export function parseCliArgs(
   argv: string[],
   env: Record<string, string | undefined> = process.env,
-): ProveRendererCliOptions {
+): ProveRendererCliOptionsWithFreshSave {
   let onlyPlan = false, smoke = false, allowLintFail = false, cutoverFlag = false;
   let help = false, dryRun = false;
   let realShaderFlag = false, shadowVerifyFlag = false;
@@ -158,6 +176,7 @@ export function parseCliArgs(
   let saveSnapshotRequested = false;
   let nativeBaseline = false;
   let uncapped = false;
+  let freshSave = false;
 
   const takeValue = (flag: string, idx: number): string => {
     const val = argv[idx + 1];
@@ -228,6 +247,7 @@ export function parseCliArgs(
       passLadderRaw = v;
     } else if (arg === "--native-baseline") nativeBaseline = true;
     else if (arg === "--uncapped") uncapped = true;
+    else if (arg === "--fresh-save") freshSave = true;
     else if (arg === "--out") { outPath = takeValue("--out", i); i++; }
     else if (arg.startsWith("--out=")) {
       const v = arg.slice("--out=".length);
@@ -333,6 +353,7 @@ export function parseCliArgs(
     passLadderSpec: passLadderRequested ? passLadderRaw : undefined,
     outPath,
     saveSnapshot,
+    freshSave,
   };
 }
 
@@ -469,6 +490,10 @@ export function buildClientEnv(opts: {
   return {
     ASA_RUST_RENDERER: "1", ASA_REAL_SHADER_CUTOVER: "0", ASA_REAL_SHADER_VIS_CULL: "0",
     ASA_CAPTURE_D3D12_FRAME: "0",
+    // Fast telemetry cadence for this proof only (parent override wins): every
+    // runner reaction (menu clicks, settlement, sidecar flips, rollback) is
+    // per-window, so 5 s windows were ~50 s of the measured 172 s run.
+    ...(parentEnv.ASA_PROF_WINDOW_MS?.trim() ? {} : { ASA_PROF_WINDOW_MS: String(PROVE_TELEMETRY_WINDOW_MS) }),
     ASA_RENDERER_HOST_PATH: opts.hostDll, ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
     ASA_RENDERER_FRAME_DIR: opts.outputDir, ASA_RENDERER_RETAIN_MESH_CPU: "1",
     ARK_PARITY_AUDIT_OUT: opts.parityAuditPath,
@@ -552,6 +577,7 @@ export function buildLaunchPlan(
     nativeBaseline: cli.nativeBaseline,
     captureD3d12: cli.captureD3d12,
     uncapped: cli.uncapped,
+    freshSave: (cli as ProveRendererCliOptionsWithFreshSave).freshSave ?? false,
     fpsCapArgs: resolveFpsCapArgs(cli),
     passLadder: cli.passLadder?.map((r) => r.label) ?? null,
     passAllowlist: cli.passAllowlist ?? null,

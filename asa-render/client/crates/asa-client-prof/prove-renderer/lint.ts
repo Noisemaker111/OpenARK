@@ -108,6 +108,87 @@ export function assertParityLintPassed(summary: ParityLintSummary, allowLintFail
   throw new Failure(reason);
 }
 
+type LintDiagnosticWithFix = {
+  fix?: string;
+  how_to_do_that?: string;
+  how_to_do?: string;
+  remedy?: string;
+  action?: string;
+};
+
+/**
+ * Render the human lint view from the single `--json` report (no second
+ * `ark-render-lint` spawn): diagnostics first, then any
+ * `Fix these:` / `How to do that:` action items present in the JSON
+ * (top-level `action_plan`/`fix_these`/`how_to_do_that` or per-diagnostic
+ * `fix`/`how_to_do_that` fields), then `pixel_diff` and the pillar summary.
+ * A clean report renders `ALL GATES PASS` with no fix block.
+ */
+export function formatParityLintHuman(
+  parsed: ParityLintResult & { diagnostics: Array<ParityLintResult["diagnostics"][number] & LintDiagnosticWithFix> },
+): string {
+  const raw = parsed as unknown as Record<string, unknown>;
+  const lines: string[] = [];
+
+  const fixItems: string[] = [];
+  const howItems: string[] = [];
+  const asStrings = (value: unknown): string[] =>
+    Array.isArray(value) ? value.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
+  const pushActionPlan = (value: unknown) => {
+    if (typeof value === "string" && value.trim().length > 0) {
+      let section: string[] = fixItems;
+      for (const line of value.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        if (trimmed === "Fix these:") { section = fixItems; continue; }
+        if (trimmed === "How to do that:") { section = howItems; continue; }
+        section.push(trimmed.replace(/^\d+\.\s*/, ""));
+      }
+      return;
+    }
+    if (value && typeof value === "object") {
+      const obj = value as Record<string, unknown>;
+      fixItems.push(...asStrings(obj.fix_these), ...asStrings(obj.fixes), ...asStrings(obj.fix));
+      howItems.push(...asStrings(obj.how_to_do_that), ...asStrings(obj.how_to), ...asStrings(obj.steps));
+    }
+  };
+  pushActionPlan(raw.action_plan);
+  pushActionPlan(raw.actionPlan);
+  fixItems.push(...asStrings(raw.fix_these));
+  howItems.push(...asStrings(raw.how_to_do_that));
+  for (const d of parsed.diagnostics) {
+    const fix = d.fix ?? d.remedy ?? d.action;
+    if (fix) fixItems.push(`[${d.code}] ${d.title} — ${fix}`);
+    const how = d.how_to_do_that ?? d.how_to;
+    if (how) howItems.push(how);
+  }
+  if (fixItems.length > 0 || howItems.length > 0) {
+    if (fixItems.length > 0) {
+      lines.push("Fix these:", ...fixItems.map((item, i) => `${i + 1}. ${item}`), "");
+    }
+    if (howItems.length > 0) {
+      lines.push("How to do that:", ...howItems.map((item, i) => `${i + 1}. ${item}`), "");
+    }
+  }
+
+  for (const d of parsed.diagnostics) {
+    lines.push(`${d.severity === "Error" ? "error" : "warning"}[${d.code}]: ${d.title} (${d.pillar})`);
+  }
+  const wf = parsed.pixel_diff?.whole_frame;
+  if (wf) {
+    lines.push(
+      `pixel_diff: ${parsed.pixel_diff!.failing_tile_count} failing tile(s), dE mean ${wf.delta_e_mean.toFixed(2)} / p95 ${wf.delta_e_p95.toFixed(2)} / max ${wf.delta_e_max.toFixed(2)}, SSIM ${wf.ssim.toFixed(3)}`,
+    );
+  }
+  for (const p of parsed.pillar_summary) {
+    lines.push(`pillar ${p.pillar}: ${p.errors} error(s), ${p.warnings} warning(s) [${p.status}]`);
+  }
+  if (parsed.error_count === 0 && parsed.diagnostics.length === 0) {
+    lines.unshift("ALL GATES PASS");
+  }
+  return lines.filter((line, i) => line.length > 0 || (i > 0 && lines[i - 1]!.length > 0)).join("\n").trimEnd();
+}
+
 export function runParityLint(
   auditPath: string,
   outputDir: string,
@@ -182,13 +263,11 @@ export function runParityLint(
   const lintReportPath = path.join(outputDir, "parity-lint.json");
   writeFileSync(lintReportPath, JSON.stringify(parsed, null, 2));
 
-  // Print grouped rustc-style E001-E010 diagnostics + 8x8 pixel diff + pillar summary.
-  const humanRes = Bun.spawnSync([...cmd, ...buildParityLintArgs(auditPath, { ...lintOpts, json: false })], {
-    cwd: REPO_ROOT,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const humanText = humanRes.stdout.toString();
+  // Print the E001-E010 diagnostics + pixel diff + pillar summary rendered
+  // from the JSON we already have. The old code spawned ark-render-lint a
+  // SECOND time just for this human text (~0.5 s per proof, re-decoding both
+  // 1080p PNGs); one spawn now serves both the machine and human views.
+  const humanText = formatParityLintHuman(parsed);
   if (humanText.trim().length > 0) {
     console.log(humanText.trimEnd());
   }

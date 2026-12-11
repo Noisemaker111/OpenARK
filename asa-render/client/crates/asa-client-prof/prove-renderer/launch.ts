@@ -1,5 +1,9 @@
 // prove-renderer launch helpers: isolated install clone, hidden-window ops, screenshots (Stage U2.4 untangle).
-import { copyFileSync, linkSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync,
+  statSync, symlinkSync, writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { dlopen, FFIType, ptr, toArrayBuffer } from "bun:ffi";
@@ -34,6 +38,85 @@ export function cloneInstall(output: string): string {
     copyFileSync(path.join(fromGame, "Saved", "Config", "Windows", ini), path.join(config, ini));
   }
   return win64;
+}
+
+/** Files that make a cached `AsaBenchRenderer` save a usable beach-spawn seed. */
+export const BENCH_SAVE_SEED_FILES = ["TheIsland_WP.ark", "LocalPlayer.arkprofile"] as const;
+
+/** Default cache dir for the harvested beach seed save (`OPENARK_BENCH_SAVE_DIR` overrides). */
+export const DEFAULT_BENCH_SAVE_CACHE_DIR = path.join(
+  homedir(), ".cache", "openark", "bench-save-AsaBenchRenderer",
+);
+
+/** Resolve the bench-save cache dir: `OPENARK_BENCH_SAVE_DIR` wins, else the `~/.cache` default. */
+export function resolveBenchSaveCacheDir(
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const override = env.OPENARK_BENCH_SAVE_DIR?.trim();
+  return override ? path.resolve(override) : DEFAULT_BENCH_SAVE_CACHE_DIR;
+}
+
+/** `<gameDir>/ShooterGame/Saved/SavedArksLocal/AsaBenchRenderer` under an isolated install root. */
+export function benchSaveDir(gameDir: string): string {
+  return path.join(gameDir, "ShooterGame", "Saved", "SavedArksLocal", "AsaBenchRenderer");
+}
+
+function hasNonEmptyFile(dir: string, name: string): boolean {
+  try {
+    const file = path.join(dir, name);
+    return existsSync(file) && statSync(file).isFile() && statSync(file).size > 0;
+  } catch {
+    return false;
+  }
+}
+
+/** True when `dir` holds both non-empty seed files. */
+export function hasBenchSaveSeed(dir: string): boolean {
+  return BENCH_SAVE_SEED_FILES.every((name) => hasNonEmptyFile(dir, name));
+}
+
+function copyDirFiles(srcDir: string, dstDir: string): void {
+  mkdirSync(dstDir, { recursive: true });
+  for (const entry of readdirSync(srcDir, { withFileTypes: true })) {
+    const src = path.join(srcDir, entry.name);
+    const dst = path.join(dstDir, entry.name);
+    if (entry.isDirectory()) copyDirFiles(src, dst);
+    else if (entry.isFile()) copyFileSync(src, dst);
+  }
+}
+
+/**
+ * Seed the isolated install from the cached beach save: when `cacheDir`
+ * holds both seed files, copy everything into the game's
+ * `SavedArksLocal/AsaBenchRenderer/` so ASA boots straight into the spawned
+ * survivor (skipping character creation + wake-up). Returns whether seeded.
+ */
+export function seedBenchSave(gameDir: string, cacheDir: string): boolean {
+  if (!hasBenchSaveSeed(cacheDir)) return false;
+  copyDirFiles(cacheDir, benchSaveDir(gameDir));
+  return true;
+}
+
+/**
+ * Harvest a fresh beach save into `cacheDir` (atomically, via temp+rename in
+ * the same directory) once the live save holds both non-empty seed files.
+ * Returns whether harvested.
+ */
+export function harvestBenchSave(gameDir: string, cacheDir: string): boolean {
+  const srcDir = benchSaveDir(gameDir);
+  if (!hasBenchSaveSeed(srcDir)) return false;
+  mkdirSync(cacheDir, { recursive: true });
+  for (const name of BENCH_SAVE_SEED_FILES) {
+    const tmp = path.join(cacheDir, `.${name}.harvest-${process.pid}.tmp`);
+    try {
+      copyFileSync(path.join(srcDir, name), tmp);
+      renameSync(tmp, path.join(cacheDir, name));
+    } catch {
+      rmSync(tmp, { force: true });
+      throw new Failure(`failed to harvest bench save ${name} into ${cacheDir}`);
+    }
+  }
+  return true;
 }
 
 let cachedUser32: ReturnType<typeof loadUser32> | undefined;
@@ -134,7 +217,9 @@ export function writeScreenshotPng(capture: ScreenshotCapture, out: string) {
     hdr.writeUInt32BE(height, 4);
     hdr[8] = 8;
     hdr[9] = 2;
-    const encoded = deflateSync(rows);
+    // Level 1: ~8x faster 1080p encode, still valid lossless PNG (proof
+    // screenshots are compared pixel-exact, never re-compressed downstream).
+    const encoded = deflateSync(rows, { level: 1 });
     if (encoded.length < 4000) throw new Failure("hidden capture is blank");
     writeFileSync(out, Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"),
       chunk("IHDR", hdr), chunk("IDAT", encoded), chunk("IEND", Buffer.alloc(0))]));

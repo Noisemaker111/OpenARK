@@ -12,6 +12,28 @@ pub(crate) const fn prof_out_should_truncate(first_generation_in_process: bool) 
     first_generation_in_process
 }
 
+/// Default telemetry window cadence (5 s). This is a CHOICE, not a law: every
+/// downstream consumer that acts per window (prove-renderer spawn clicks,
+/// camera settlement, sidecar hot-toggle polling in `window_json`) inherits
+/// this period as its reaction latency, so a proof that needs ~10 windows
+/// pays ~50 s of pure cadence. `ASA_PROF_WINDOW_MS` (clamped 100..=5000)
+/// lets a proof opt into a shorter cadence; unset keeps 5 s for every other
+/// consumer (bench receipts, grind) byte-for-byte.
+#[cfg(any(windows, test))]
+pub(crate) const DEFAULT_PROF_WINDOW_MS: u64 = 5_000;
+
+#[cfg(any(windows, test))]
+pub(crate) fn prof_window_ms(raw: Option<&str>) -> u64 {
+    raw.and_then(|s| s.trim().parse::<u64>().ok())
+        .map(|ms| ms.clamp(100, DEFAULT_PROF_WINDOW_MS))
+        .unwrap_or(DEFAULT_PROF_WINDOW_MS)
+}
+
+#[cfg(windows)]
+fn configured_prof_window_ms() -> u64 {
+    prof_window_ms(std::env::var("ASA_PROF_WINDOW_MS").ok().as_deref())
+}
+
 #[cfg(any(windows, test))]
 fn publish_prof_record(path: &std::path::Path, record: std::fmt::Arguments<'_>) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom, Write};
@@ -62,6 +84,18 @@ mod prof_out_tests {
         drop(reader);
         std::fs::remove_file(path).unwrap();
         assert_eq!(observed, expected);
+    }
+
+    #[test]
+    fn prof_window_ms_defaults_to_5s_and_clamps_overrides() {
+        use super::{DEFAULT_PROF_WINDOW_MS, prof_window_ms};
+        assert_eq!(prof_window_ms(None), DEFAULT_PROF_WINDOW_MS);
+        assert_eq!(prof_window_ms(Some("")), DEFAULT_PROF_WINDOW_MS);
+        assert_eq!(prof_window_ms(Some("junk")), DEFAULT_PROF_WINDOW_MS);
+        assert_eq!(prof_window_ms(Some("500")), 500);
+        assert_eq!(prof_window_ms(Some(" 250 ")), 250);
+        assert_eq!(prof_window_ms(Some("1")), 100, "sub-100ms polls would spin the worker");
+        assert_eq!(prof_window_ms(Some("60000")), DEFAULT_PROF_WINDOW_MS);
     }
 
     #[test]
@@ -156,7 +190,7 @@ mod win_runtime {
     use std::thread::JoinHandle;
     use std::time::{Duration, Instant};
 
-    use super::{PROF_OUT_OPENED_ENV, prof_out_should_truncate, publish_prof_record};
+    use super::{PROF_OUT_OPENED_ENV, configured_prof_window_ms, prof_out_should_truncate, publish_prof_record};
     use crate::hooks::{read_telemetry_snapshot, refresh_readonly_cvar_snapshot, take_cvar_drifts};
     use crate::invariants::{InvariantCheckInput, check_and_emit_global};
     use crate::mem_audit::{
@@ -520,6 +554,7 @@ mod win_runtime {
         let mut prims_sum = 0u64;
         let mut win_idx = 0u64;
         let boot_t = Instant::now();
+        let window_interval = Duration::from_millis(configured_prof_window_ms());
 
         let mut stack_buf = [const { RvaFrame { module_base: 0, rva: 0 } }; 24];
 
@@ -602,8 +637,11 @@ mod win_runtime {
                 }
             }
 
-            // Emit 5-second telemetry window (FPS, p50/p95/p99, 1% low, GT/RT/RHI/GPU ms, RAM/CPU%, DXGI VRAM, DLSS/TSR calls, top .pdata RVAs).
-            if now.duration_since(window_start) >= Duration::from_secs(5) {
+            // Emit telemetry window (FPS, p50/p95/p99, 1% low, GT/RT/RHI/GPU ms, RAM/CPU%, DXGI VRAM, DLSS/TSR calls, top .pdata RVAs).
+            // Cadence defaults to 5 s; `ASA_PROF_WINDOW_MS` lets prove-renderer run at 500 ms
+            // so its per-window reactions (spawn clicks, settlement, hot-toggle flips) stop
+            // paying 5 s of latency per step.
+            if now.duration_since(window_start) >= window_interval {
                 win_idx += 1;
                 let elapsed_s = boot_t.elapsed().as_secs_f64();
                 let win_wall_s = now.duration_since(window_start).as_secs_f64();
