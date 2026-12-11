@@ -1605,6 +1605,89 @@ fn plan_copy_image_mip0(desc: &CopyImageMip0Desc) -> Result<CopyImageMip0Plan, S
     ))
 }
 
+/// Bounded fence wait for a mip-0 seed copy. The generic one-shot helper
+/// waits forever (`u64::MAX`); a cross-API-stalled transfer (imported D3D12
+/// image touched while D3D12 GPU work is still in flight) would wedge the
+/// recording thread until the driver watchdog kills the device
+/// (`ERROR_DEVICE_LOST`). 2 s is orders of magnitude beyond a real copy yet
+/// degrades to a CLEAR seed long before any driver timeout.
+const COPY_IMAGE_MIP0_WAIT_TIMEOUT_NS: u64 = 2_000_000_000;
+
+/// Maps a bounded fence-wait outcome: success passes, a timeout becomes a
+/// fail-closed seed error (caller degrades to CLEAR), any other Vulkan
+/// result surfaces verbatim.
+fn classify_copy_fence_wait(res: Result<(), vk::Result>) -> Result<(), String> {
+    match res {
+        Ok(()) => Ok(()),
+        Err(vk::Result::TIMEOUT) => Err(format!(
+            "copy_image_mip0 fence wait timed out after {} ms (cross-API sync hazard suspected; fail closed before submit-deadlock)",
+            COPY_IMAGE_MIP0_WAIT_TIMEOUT_NS / 1_000_000
+        )),
+        Err(e) => Err(format!("copy_image_mip0 fence wait failed: {e:?}")),
+    }
+}
+
+/// One-shot submit with a bounded fence wait (see
+/// [`COPY_IMAGE_MIP0_WAIT_TIMEOUT_NS`]). On timeout the command buffer and
+/// fence are intentionally leaked (destroying a still-pending fence is
+/// invalid Vulkan); the device is presumed lost and later submits fail
+/// closed natively instead of hanging the host thread.
+fn submit_copy_image_bounded<F>(ctx: &VkDeviceContext, record: F) -> Result<(), String>
+where
+    F: FnOnce(vk::CommandBuffer) -> Result<(), DeviceError>,
+{
+    let alloc = vk::CommandBufferAllocateInfo::default()
+        .command_pool(ctx.cmd_pool)
+        .level(vk::CommandBufferLevel::PRIMARY)
+        .command_buffer_count(1);
+    let cmd = unsafe { ctx.device.allocate_command_buffers(&alloc) }
+        .map_err(|e| format!("copy_image_mip0 allocate_command_buffers failed: {e:?}"))?[0];
+    let begin = vk::CommandBufferBeginInfo::default()
+        .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+    unsafe { ctx.device.begin_command_buffer(cmd, &begin) }
+        .map_err(|e| format!("copy_image_mip0 begin_command_buffer failed: {e:?}"))?;
+    if let Err(e) = record(cmd) {
+        unsafe {
+            let _ = ctx.device.end_command_buffer(cmd);
+            ctx.device.free_command_buffers(ctx.cmd_pool, &[cmd]);
+        }
+        return Err(format!("copy_image_mip0 record failed: {e}"));
+    }
+    unsafe { ctx.device.end_command_buffer(cmd) }
+        .map_err(|e| format!("copy_image_mip0 end_command_buffer failed: {e:?}"))?;
+    let fence = unsafe { ctx.device.create_fence(&vk::FenceCreateInfo::default(), None) }
+        .map_err(|e| format!("copy_image_mip0 create_fence failed: {e:?}"))?;
+    let submit = vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cmd));
+    if let Err(e) = unsafe { ctx.device.queue_submit(ctx.queue, &[submit], fence) } {
+        unsafe {
+            ctx.device.destroy_fence(fence, None);
+            ctx.device.free_command_buffers(ctx.cmd_pool, &[cmd]);
+        }
+        return Err(format!("copy_image_mip0 queue_submit failed: {e:?}"));
+    }
+    let waited = classify_copy_fence_wait(
+        unsafe {
+            ctx.device
+                .wait_for_fences(&[fence], true, COPY_IMAGE_MIP0_WAIT_TIMEOUT_NS)
+        },
+    );
+    match waited {
+        Ok(()) => {
+            unsafe {
+                ctx.device.destroy_fence(fence, None);
+                ctx.device.free_command_buffers(ctx.cmd_pool, &[cmd]);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!(
+                "ark_vk_pipeline: {e}; leaking pending copy cmd/fence (device presumed lost)"
+            );
+            Err(e)
+        }
+    }
+}
+
 /// Copies `width`×`height` of mip 0 from `src_image` (restored to
 /// `desc.src_layout` afterwards) into `dst_image` (left in `GENERAL`). Used to
 /// seed ShadowVerify offscreen attachments with the imported RT/DSV contents
@@ -1639,7 +1722,7 @@ fn copy_image_mip0(
         base_array_layer: 0,
         layer_count: 1,
     };
-    ctx.submit_one_shot(|cmd| {
+    submit_copy_image_bounded(ctx, |cmd| {
         cmd_transition_image(
             &ctx.device,
             cmd,
@@ -4262,6 +4345,22 @@ mod tests {
 
     const XFER_SRC: vk::ImageUsageFlags = vk::ImageUsageFlags::TRANSFER_SRC;
     const XFER_DST: vk::ImageUsageFlags = vk::ImageUsageFlags::TRANSFER_DST;
+
+    #[test]
+    fn copy_image_mip0_bounded_wait_classifies_timeout_as_fail_closed() {
+        // Bounded wait: finite, far beyond a real mip-0 copy, far below any
+        // driver watchdog that would turn a stalled cross-API transfer into
+        // ERROR_DEVICE_LOST on the host recording thread.
+        assert!(COPY_IMAGE_MIP0_WAIT_TIMEOUT_NS >= 100_000_000);
+        assert!(COPY_IMAGE_MIP0_WAIT_TIMEOUT_NS <= 10_000_000_000);
+        assert_eq!(classify_copy_fence_wait(Ok(())), Ok(()));
+        let timeout = classify_copy_fence_wait(Err(vk::Result::TIMEOUT)).unwrap_err();
+        assert!(timeout.contains("timed out"), "timeout msg: {timeout}");
+        assert!(timeout.contains("fail closed"), "timeout msg: {timeout}");
+        let lost =
+            classify_copy_fence_wait(Err(vk::Result::ERROR_DEVICE_LOST)).unwrap_err();
+        assert!(lost.contains("ERROR_DEVICE_LOST"), "lost msg: {lost}");
+    }
 
     #[test]
     fn copy_image_mip0_preflight_accepts_valid_rgba_hdr_and_depth() {
