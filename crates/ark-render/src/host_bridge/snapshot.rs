@@ -15,15 +15,20 @@ use super::abi::{
     LiveWorldParitySubmission, LiveWorldSubmission, SCENE_LIGHTING_HAS_WATER_LEVEL,
     SkeletalMeshPod, StaticMeshInstancePod, TransformPod, WorldSnapshotHeader,
 };
+use super::d3d11_interop::{
+    AcquiredBackbufferIdentity, AseFrameReceipt, AsePresentMode, FallbackReason, PresentOutcome,
+    VulkanCompletionStatus,
+};
 use super::extract::{AseLiveSceneCache, MAX_TOTAL_TEXTURE_BYTES};
 
 /// Environment variable naming the output file for a one-shot live world snapshot capture.
 pub const SNAPSHOT_OUT_ENV: &str = "ARK_RENDERER_SNAPSHOT_OUT";
 /// FourCC magic `'ARKW'` identifying a binary ASE/ASA world snapshot file.
 pub const SNAPSHOT_MAGIC: [u8; 4] = *b"ARKW";
-/// Binary snapshot format version (`3` adds ASE PBR materials, resident texture mips,
-/// landscape surfaces/layers, skeletal LOD0 & live bone matrices; `1` and `2` remain readable).
-pub const SNAPSHOT_VERSION: u32 = 3;
+/// Binary snapshot format version (`4` embeds explicit [`AsePresentMode`] and optional verified
+/// [`AseFrameReceipt`] so snapshots always report `ObserverOnly` vs `DirectD3d11BeforeSlate` vs
+/// `FailedClosed`; `1`, `2`, and `3` remain readable and decode as `ObserverOnly`).
+pub const SNAPSHOT_VERSION: u32 = 4;
 /// Safety cap on any single POD array count loaded from disk.
 pub const MAX_SNAPSHOT_ITEMS_PER_STREAM: usize = 1 << 20;
 /// Safety cap on resident texture mip bytes loaded from disk (`64 MiB`).
@@ -104,16 +109,44 @@ pub struct CapturedWorldSnapshot {
     pub skeletal_skins: Vec<AseSkeletalSkinningPod>,
     pub skeletal_bones: Vec<AseBoneMatrixPod>,
     pub skeletal_lods: Vec<AseSkeletalLod0Pod>,
+    /// Explicit ASE present mode active when this snapshot was captured (`ObserverOnly` by default
+    /// whenever synchronized 3D-before-Slate cutover is not armed or ready).
+    pub present_mode: AsePresentMode,
+    /// Optional verified per-frame receipt captured alongside this snapshot.
+    pub frame_receipt: Option<AseFrameReceipt>,
 }
 
 impl CapturedWorldSnapshot {
-    /// Captures an owned snapshot directly from a live [`AseLiveSceneCache`].
+    /// Captures an owned snapshot directly from a live [`AseLiveSceneCache`] in explicit
+    /// [`AsePresentMode::ObserverOnly`] mode.
     pub fn from_cache(
         cache: &AseLiveSceneCache,
         world: WorldSnapshotHeader,
         camera: CameraSnapshot,
         exe_base: u64,
         water_level_z: Option<f64>,
+    ) -> Self {
+        Self::from_cache_with_mode(
+            cache,
+            world,
+            camera,
+            exe_base,
+            water_level_z,
+            AsePresentMode::ObserverOnly,
+            None,
+        )
+    }
+
+    /// Captures an owned snapshot from a live [`AseLiveSceneCache`] tagged with the active
+    /// [`AsePresentMode`] and latest [`AseFrameReceipt`].
+    pub fn from_cache_with_mode(
+        cache: &AseLiveSceneCache,
+        world: WorldSnapshotHeader,
+        camera: CameraSnapshot,
+        exe_base: u64,
+        water_level_z: Option<f64>,
+        present_mode: AsePresentMode,
+        frame_receipt: Option<AseFrameReceipt>,
     ) -> Self {
         let mut scene_lighting = cache.scene_lighting;
         if let Some(wz) = water_level_z {
@@ -143,6 +176,8 @@ impl CapturedWorldSnapshot {
             skeletal_skins: cache.skeletal_skins.clone(),
             skeletal_bones: cache.skeletal_bones.clone(),
             skeletal_lods: cache.skeletal_lods.clone(),
+            present_mode,
+            frame_receipt,
         }
     }
 
@@ -262,6 +297,18 @@ impl CapturedWorldSnapshot {
         }
         for lod in &self.skeletal_lods {
             write_skeletal_lod0(&mut payload, lod);
+        }
+
+        // Version 4: explicit present mode & optional verified AseFrameReceipt.
+        write_u32(&mut payload, self.present_mode as u32);
+        match self.frame_receipt {
+            Some(r) => {
+                write_u8(&mut payload, 1);
+                write_frame_receipt(&mut payload, &r);
+            }
+            None => {
+                write_u8(&mut payload, 0);
+            }
         }
 
         let checksum = fnv1a_64(&payload);
@@ -426,6 +473,20 @@ impl CapturedWorldSnapshot {
             )
         };
 
+        let (present_mode, frame_receipt) = if version >= 4 {
+            let mode_raw = cur.read_u32()?;
+            let mode = AsePresentMode::from_u32(mode_raw).unwrap_or(AsePresentMode::ObserverOnly);
+            let has_receipt = cur.read_u8()? != 0;
+            let receipt = if has_receipt {
+                Some(read_frame_receipt(&mut cur)?)
+            } else {
+                None
+            };
+            (mode, receipt)
+        } else {
+            (AsePresentMode::ObserverOnly, None)
+        };
+
         if !cur.is_empty() {
             return Err(SnapshotError::TrailingBytes(cur.remaining()));
         }
@@ -451,6 +512,8 @@ impl CapturedWorldSnapshot {
             skeletal_skins,
             skeletal_bones,
             skeletal_lods,
+            present_mode,
+            frame_receipt,
         })
     }
 
@@ -527,6 +590,7 @@ impl SnapshotCaptureLatch {
 
     /// Live-runtime capture that skips empty transition worlds and upgrades the snapshot when a
     /// richer world (e.g. `TheIsland` after `Entry` / sublevel streaming) finishes discovery.
+    /// Always tags the snapshot with the explicit active [`AsePresentMode`] and [`AseFrameReceipt`].
     /// Bounded to at most 8 atomic rewrites so steady-state overhead is `0`.
     pub fn maybe_capture_live(
         &mut self,
@@ -535,6 +599,27 @@ impl SnapshotCaptureLatch {
         camera: CameraSnapshot,
         exe_base: u64,
         water_level_z: Option<f64>,
+    ) -> Option<Result<(PathBuf, usize), SnapshotError>> {
+        self.maybe_capture_live_with_mode(
+            cache,
+            world,
+            camera,
+            exe_base,
+            water_level_z,
+            AsePresentMode::ObserverOnly,
+            None,
+        )
+    }
+
+    pub fn maybe_capture_live_with_mode(
+        &mut self,
+        cache: &AseLiveSceneCache,
+        world: WorldSnapshotHeader,
+        camera: CameraSnapshot,
+        exe_base: u64,
+        water_level_z: Option<f64>,
+        present_mode: AsePresentMode,
+        frame_receipt: Option<AseFrameReceipt>,
     ) -> Option<Result<(PathBuf, usize), SnapshotError>> {
         let path = self.target_path.as_ref()?;
         if self.live_captures >= 8 {
@@ -563,7 +648,15 @@ impl SnapshotCaptureLatch {
                 return None;
             }
         }
-        let snap = CapturedWorldSnapshot::from_cache(cache, world, camera, exe_base, water_level_z);
+        let snap = CapturedWorldSnapshot::from_cache_with_mode(
+            cache,
+            world,
+            camera,
+            exe_base,
+            water_level_z,
+            present_mode,
+            frame_receipt,
+        );
         self.captured = true;
         self.last_captured_entities = total_entities;
         self.live_captures += 1;
@@ -1320,6 +1413,64 @@ fn read_skeletal_lod0(cur: &mut Cursor<'_>) -> Result<AseSkeletalLod0Pod, Snapsh
     })
 }
 
+fn write_frame_receipt(out: &mut Vec<u8>, r: &AseFrameReceipt) {
+    write_u64(out, r.frame_index);
+    write_u32(out, r.present_mode as u32);
+    write_u64(out, r.backbuffer.resource_ptr);
+    write_u64(out, r.backbuffer.generation);
+    write_u64(out, r.backbuffer.resize_epoch);
+    write_u32(out, r.backbuffer.width);
+    write_u32(out, r.backbuffer.height);
+    write_u32(out, r.backbuffer.dxgi_format);
+    write_u32(out, r.backbuffer.sample_count);
+    write_u32(out, r.vulkan_status as u32);
+    write_u8(out, u8::from(r.native_ue4_3d_skipped));
+    write_u8(out, u8::from(r.copy_before_slate_executed));
+    write_u8(out, u8::from(r.keyed_mutex_synced));
+    write_i32(out, r.present_outcome.to_cabi_code());
+    write_i32(out, r.present_hresult);
+    write_u32(out, r.fallback_reason as u32);
+}
+
+fn read_frame_receipt(cur: &mut Cursor<'_>) -> Result<AseFrameReceipt, SnapshotError> {
+    let frame_index = cur.read_u64()?;
+    let present_mode = AsePresentMode::from_u32(cur.read_u32()?).unwrap_or(AsePresentMode::ObserverOnly);
+    let backbuffer = AcquiredBackbufferIdentity {
+        resource_ptr: cur.read_u64()?,
+        generation: cur.read_u64()?,
+        resize_epoch: cur.read_u64()?,
+        width: cur.read_u32()?,
+        height: cur.read_u32()?,
+        dxgi_format: cur.read_u32()?,
+        sample_count: cur.read_u32()?,
+    };
+    let vulkan_status =
+        VulkanCompletionStatus::from_u32(cur.read_u32()?).unwrap_or(VulkanCompletionStatus::NotSubmitted);
+    let native_ue4_3d_skipped = cur.read_u8()? != 0;
+    let copy_before_slate_executed = cur.read_u8()? != 0;
+    let keyed_mutex_synced = cur.read_u8()? != 0;
+    let present_outcome = match cur.read_i32()? {
+        0 => PresentOutcome::Ok,
+        -1 => PresentOutcome::ImportFailed,
+        -3 => PresentOutcome::DeviceRemoved,
+        _ => PresentOutcome::HostRenderError,
+    };
+    let present_hresult = cur.read_i32()?;
+    let fallback_reason = FallbackReason::from_u32(cur.read_u32()?);
+    Ok(AseFrameReceipt {
+        frame_index,
+        present_mode,
+        backbuffer,
+        vulkan_status,
+        native_ue4_3d_skipped,
+        copy_before_slate_executed,
+        keyed_mutex_synced,
+        present_outcome,
+        present_hresult,
+        fallback_reason,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1559,6 +1710,8 @@ mod tests {
                 mesh_extension: [120.0, 120.0, 120.0],
                 _pad2: 0,
             }],
+            present_mode: AsePresentMode::ObserverOnly,
+            frame_receipt: None,
         }
     }
 
@@ -1744,9 +1897,9 @@ mod tests {
         orig.skeletal_lods.clear();
 
         // Build a canonical v2 payload (stops right after LiveSceneLightingPod).
-        let v3_bytes = orig.to_bytes();
-        // v3 appends 8 u32 zero counts (32 bytes) after scene_lighting when all parity streams are empty.
-        let v2_payload = &v3_bytes[HEADER_PREFIX_LEN..v3_bytes.len() - 32];
+        let v4_bytes = orig.to_bytes();
+        // v3 appends 8 u32 zero counts (32 bytes) and v4 appends present_mode (4 B) + has_receipt=0 (1 B).
+        let v2_payload = &v4_bytes[HEADER_PREFIX_LEN..v4_bytes.len() - 37];
         let mut v2_bytes = Vec::with_capacity(HEADER_PREFIX_LEN + v2_payload.len());
         v2_bytes.extend_from_slice(&SNAPSHOT_MAGIC);
         write_u32(&mut v2_bytes, 2);
@@ -1757,6 +1910,8 @@ mod tests {
 
         let decoded_v2 = CapturedWorldSnapshot::from_bytes(&v2_bytes).expect("v2 backwards-compat decode");
         assert_eq!(decoded_v2, orig);
+        assert_eq!(decoded_v2.present_mode, AsePresentMode::ObserverOnly);
+        assert_eq!(decoded_v2.frame_receipt, None);
 
         // Out-of-bounds texture_bytes slice must fail closed with Truncated.
         let mut bad = sample_snapshot();
@@ -1767,5 +1922,57 @@ mod tests {
             CapturedWorldSnapshot::from_bytes(&bad_bytes),
             Err(SnapshotError::Truncated)
         ));
+    }
+
+    #[test]
+    fn snapshot_v4_preserves_explicit_present_mode_and_frame_receipt() {
+        let mut snap = sample_snapshot();
+        assert_eq!(snap.present_mode, AsePresentMode::ObserverOnly);
+
+        let receipt = AseFrameReceipt {
+            frame_index: 42,
+            present_mode: AsePresentMode::DirectD3d11BeforeSlate,
+            backbuffer: AcquiredBackbufferIdentity {
+                resource_ptr: 0xDEAD_BEEF_1000,
+                generation: 3,
+                resize_epoch: 2,
+                width: 2560,
+                height: 1440,
+                dxgi_format: super::super::abi::dxgi_format::B8G8R8A8_UNORM,
+                sample_count: 1,
+            },
+            vulkan_status: VulkanCompletionStatus::Completed,
+            native_ue4_3d_skipped: true,
+            copy_before_slate_executed: true,
+            keyed_mutex_synced: true,
+            present_outcome: PresentOutcome::Ok,
+            present_hresult: 0,
+            fallback_reason: FallbackReason::None,
+        };
+        assert!(receipt.is_verified_cutover());
+        snap.present_mode = AsePresentMode::DirectD3d11BeforeSlate;
+        snap.frame_receipt = Some(receipt);
+
+        let bytes = snap.to_bytes();
+        let decoded = CapturedWorldSnapshot::from_bytes(&bytes).expect("decode v4 with receipt");
+        assert_eq!(decoded.present_mode, AsePresentMode::DirectD3d11BeforeSlate);
+        assert_eq!(decoded.frame_receipt, Some(receipt));
+        assert!(decoded.frame_receipt.unwrap().is_verified_cutover());
+
+        // Also verify FailedClosed snapshot roundtrip.
+        snap.present_mode = AsePresentMode::FailedClosed;
+        snap.frame_receipt = Some(AseFrameReceipt {
+            present_mode: AsePresentMode::FailedClosed,
+            vulkan_status: VulkanCompletionStatus::CapabilityMismatch,
+            native_ue4_3d_skipped: false,
+            copy_before_slate_executed: false,
+            keyed_mutex_synced: false,
+            present_outcome: PresentOutcome::HostRenderError,
+            fallback_reason: FallbackReason::AbiMismatch,
+            ..receipt
+        });
+        let fc_decoded = CapturedWorldSnapshot::from_bytes(&snap.to_bytes()).expect("decode failed closed");
+        assert_eq!(fc_decoded.present_mode, AsePresentMode::FailedClosed);
+        assert!(!fc_decoded.frame_receipt.unwrap().is_verified_cutover());
     }
 }

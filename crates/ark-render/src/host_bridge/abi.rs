@@ -966,6 +966,80 @@ pub struct HostVtable {
     pub submit_ase_parity: Option<FnSubmitAseParity>,
 }
 
+/// Explicit capability summary negotiated from a loaded `ark_renderer_host.dll`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AseHostCapabilities {
+    pub abi_version: u32,
+    pub engine_flavor: u32,
+    pub session_mode: HostSessionMode,
+    pub has_ase_parity_export: bool,
+    pub expected_parity_magic: u32,
+    pub expected_parity_version: u32,
+    pub has_parity_audit_export: bool,
+}
+
+/// Non-silent `'ARKP'` capability/contract error surfaced instead of silently downgrading to
+/// legacy `ark_host_submit_world`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArkpCapabilityError {
+    /// Loaded `ark_renderer_host.dll` does not export `ark_host_submit_ase_parity`.
+    MissingExport {
+        symbol: &'static str,
+        expected_magic: u32,
+        expected_version: u32,
+    },
+    /// Base `'ARKH'` submission header version mismatch.
+    BaseAbiMismatch {
+        expected: u32,
+        found: u32,
+    },
+    /// `'ARKP'` extension magic/version mismatch.
+    HeaderMismatch {
+        expected_magic: u32,
+        found_magic: u32,
+        expected_version: u32,
+        found_version: u32,
+    },
+    /// Host DLL rejected the `'ARKP'` submission with a non-zero C-ABI status code.
+    HostRejected {
+        status: i32,
+    },
+}
+
+impl fmt::Display for ArkpCapabilityError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::MissingExport {
+                symbol,
+                expected_magic,
+                expected_version,
+            } => write!(
+                f,
+                "ARKP capability mismatch: ark_renderer_host.dll missing required export `{symbol}` (expected magic={expected_magic:#010x} v{expected_version}); refusing silent downgrade"
+            ),
+            Self::BaseAbiMismatch { expected, found } => write!(
+                f,
+                "ARKP capability mismatch: base LiveWorldSubmission ABI version mismatch (expected {expected}, found {found})"
+            ),
+            Self::HeaderMismatch {
+                expected_magic,
+                found_magic,
+                expected_version,
+                found_version,
+            } => write!(
+                f,
+                "ARKP capability mismatch: header mismatch (expected magic={expected_magic:#010x} v{expected_version}, found magic={found_magic:#010x} v{found_version})"
+            ),
+            Self::HostRejected { status } => write!(
+                f,
+                "ARKP capability mismatch: ark_host_submit_ase_parity rejected payload with status {status}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ArkpCapabilityError {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostLoadError {
     DllNotFound(PathBuf),
@@ -1365,11 +1439,60 @@ impl HostSession {
         self.vtable.submit_ase_parity.is_some()
     }
 
-    /// Invokes optional ASE visual-parity stream ingress (`ark_host_submit_ase_parity`) when
-    /// exported by `ark_renderer_host.dll`. Returns `None` on ABI-3 hosts that do not export it.
-    pub fn submit_ase_parity(&mut self, parity: &LiveWorldParitySubmission) -> Option<i32> {
-        let f = self.vtable.submit_ase_parity?;
-        Some(unsafe { f(self.handle, core::ptr::from_ref(parity)) })
+    /// Returns the explicit capability profile negotiated for this host session.
+    #[inline]
+    pub const fn capabilities(&self) -> AseHostCapabilities {
+        AseHostCapabilities {
+            abi_version: HOST_ABI_VERSION,
+            engine_flavor: ASE_ENGINE_FLAVOR,
+            session_mode: self.mode,
+            has_ase_parity_export: self.vtable.submit_ase_parity.is_some(),
+            expected_parity_magic: ASE_PARITY_MAGIC,
+            expected_parity_version: ASE_PARITY_VERSION,
+            has_parity_audit_export: self.vtable.dump_parity_audit.is_some(),
+        }
+    }
+
+    /// Verifies that the loaded host exports `'ARKP'` (`ark_host_submit_ase_parity`) rather than
+    /// silently downgrading to legacy `ark_host_submit_world`.
+    pub fn require_ase_parity_capability(&self) -> Result<(), ArkpCapabilityError> {
+        if self.vtable.submit_ase_parity.is_none() {
+            return Err(ArkpCapabilityError::MissingExport {
+                symbol: "ark_host_submit_ase_parity",
+                expected_magic: ASE_PARITY_MAGIC,
+                expected_version: ASE_PARITY_VERSION,
+            });
+        }
+        Ok(())
+    }
+
+    /// Invokes ASE `'ARKP'` v1 stream ingress (`ark_host_submit_ase_parity`) with strict capability
+    /// and header validation. Never silently downgrades when the export is missing or rejected.
+    pub fn submit_ase_parity(&mut self, parity: &LiveWorldParitySubmission) -> Result<(), ArkpCapabilityError> {
+        let f = self.vtable.submit_ase_parity.ok_or(ArkpCapabilityError::MissingExport {
+            symbol: "ark_host_submit_ase_parity",
+            expected_magic: ASE_PARITY_MAGIC,
+            expected_version: ASE_PARITY_VERSION,
+        })?;
+        if parity.base.abi_version != HOST_ABI_VERSION {
+            return Err(ArkpCapabilityError::BaseAbiMismatch {
+                expected: HOST_ABI_VERSION,
+                found: parity.base.abi_version,
+            });
+        }
+        if parity.parity_magic != ASE_PARITY_MAGIC || parity.parity_version != ASE_PARITY_VERSION {
+            return Err(ArkpCapabilityError::HeaderMismatch {
+                expected_magic: ASE_PARITY_MAGIC,
+                found_magic: parity.parity_magic,
+                expected_version: ASE_PARITY_VERSION,
+                found_version: parity.parity_version,
+            });
+        }
+        let rc = unsafe { f(self.handle, core::ptr::from_ref(parity)) };
+        if rc != ARK_HOST_OK {
+            return Err(ArkpCapabilityError::HostRejected { status: rc });
+        }
+        Ok(())
     }
 
     /// Invokes optional ABI-3 `ark_host_dump_parity_audit` if exported by `ark_renderer_host.dll`.
@@ -2612,7 +2735,7 @@ mod tests {
                 skeletal_bones: (&[][..]).into(),
                 skeletal_lods: (&[][..]).into(),
             };
-            assert_eq!(session.submit_ase_parity(&parity), Some(ARK_HOST_OK));
+            assert_eq!(session.submit_ase_parity(&parity), Ok(()));
             assert_eq!(PARITY_MAT_COUNT.load(Ordering::SeqCst), 1);
             assert_eq!(
                 session.dump_parity_audit(Some(Path::new("parity-audit.json"))),
@@ -2793,5 +2916,146 @@ mod tests {
         assert_eq!(tel.engine_flavor, ASE_ENGINE_FLAVOR);
         assert_eq!(tel.gpu_enabled, 1);
         assert_eq!(tel.frame_index, 1);
+    }
+
+    #[test]
+    fn arkp_capability_mismatch_errors_loudly_without_silent_downgrade() {
+        unsafe extern "C" fn mock_abi() -> u32 {
+            HOST_ABI_VERSION
+        }
+        unsafe extern "C" fn mock_create(_cfg: *const ArkHostConfigC, out: *mut *mut ArkHostHandle) -> i32 {
+            unsafe { *out = Box::into_raw(Box::new(0u64)).cast() };
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_submit(_h: *mut ArkHostHandle, _w: *const c_void) -> i32 {
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_render(_h: *mut ArkHostHandle, _t: *mut HostTelemetry) -> i32 {
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_toggle(_h: *mut ArkHostHandle, _id: u8, _on: u8) -> i32 {
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_tel(_h: *const ArkHostHandle, _t: *mut HostTelemetry) -> i32 {
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_destroy(h: *mut ArkHostHandle) -> i32 {
+            if !h.is_null() {
+                drop(unsafe { Box::from_raw(h.cast::<u64>()) });
+            }
+            ARK_HOST_OK
+        }
+        unsafe extern "C" fn mock_reject_parity(
+            _h: *mut ArkHostHandle,
+            _p: *const LiveWorldParitySubmission,
+        ) -> i32 {
+            ARK_HOST_ERR_ABI_MISMATCH
+        }
+
+        let make_parity = |abi_ver: u32, magic: u32, version: u32| LiveWorldParitySubmission {
+            base: LiveWorldSubmission {
+                abi_version: abi_ver,
+                _pad: 0,
+                world: WorldSnapshotHeader::default(),
+                camera: CameraSnapshot::default(),
+                statics: (&[][..]).into(),
+                ism: (&[][..]).into(),
+                skeletal: (&[][..]).into(),
+                lights: (&[][..]).into(),
+                landscapes: (&[][..]).into(),
+                exe_base: 0,
+                water_level_z: 0.0,
+                has_water_level: 0,
+                _pad2: 0,
+                scene_lighting: LiveSceneLightingPod::default(),
+            },
+            parity_magic: magic,
+            parity_version: version,
+            materials: (&[][..]).into(),
+            textures: (&[][..]).into(),
+            texture_bytes: (&[][..]).into(),
+            landscape_surfaces: (&[][..]).into(),
+            landscape_layers: (&[][..]).into(),
+            skeletal_skins: (&[][..]).into(),
+            skeletal_bones: (&[][..]).into(),
+            skeletal_lods: (&[][..]).into(),
+        };
+
+        // Case 1: Host DLL omits `ark_host_submit_ase_parity` -> loud MissingExport error.
+        let vt_missing = HostVtable {
+            abi_version: mock_abi,
+            create: mock_create,
+            submit_world: mock_submit,
+            render_frame: mock_render,
+            toggle_subsystem: mock_toggle,
+            get_telemetry: mock_tel,
+            destroy: mock_destroy,
+            dump_parity_audit: None,
+            submit_ase_parity: None,
+        };
+        let cfg = ArkHostConfigC::new_ase_live(1920, 1080, false, SubsystemId::Renderer3D.bit());
+        let mut sess_missing = HostSession::from_vtable(vt_missing, None, cfg).unwrap();
+        let caps = sess_missing.capabilities();
+        assert!(!caps.has_ase_parity_export);
+        assert_eq!(caps.expected_parity_magic, ASE_PARITY_MAGIC);
+        assert_eq!(caps.expected_parity_version, ASE_PARITY_VERSION);
+        assert_eq!(
+            sess_missing.require_ase_parity_capability(),
+            Err(ArkpCapabilityError::MissingExport {
+                symbol: "ark_host_submit_ase_parity",
+                expected_magic: ASE_PARITY_MAGIC,
+                expected_version: ASE_PARITY_VERSION,
+            })
+        );
+        let valid_parity = make_parity(HOST_ABI_VERSION, ASE_PARITY_MAGIC, ASE_PARITY_VERSION);
+        let err = sess_missing.submit_ase_parity(&valid_parity).unwrap_err();
+        assert_eq!(
+            err,
+            ArkpCapabilityError::MissingExport {
+                symbol: "ark_host_submit_ase_parity",
+                expected_magic: ASE_PARITY_MAGIC,
+                expected_version: ASE_PARITY_VERSION,
+            }
+        );
+        assert!(err.to_string().contains("refusing silent downgrade"));
+
+        // Case 2: Host exports `ark_host_submit_ase_parity`, validate header/base ABI & host reject.
+        let vt_reject = HostVtable {
+            submit_ase_parity: Some(mock_reject_parity),
+            ..vt_missing
+        };
+        let mut sess_reject = HostSession::from_vtable(vt_reject, None, cfg).unwrap();
+        assert!(sess_reject.require_ase_parity_capability().is_ok());
+        assert_eq!(
+            sess_reject.submit_ase_parity(&make_parity(99, ASE_PARITY_MAGIC, ASE_PARITY_VERSION)),
+            Err(ArkpCapabilityError::BaseAbiMismatch {
+                expected: HOST_ABI_VERSION,
+                found: 99,
+            })
+        );
+        assert_eq!(
+            sess_reject.submit_ase_parity(&make_parity(HOST_ABI_VERSION, 0xDEAD_BEEF, ASE_PARITY_VERSION)),
+            Err(ArkpCapabilityError::HeaderMismatch {
+                expected_magic: ASE_PARITY_MAGIC,
+                found_magic: 0xDEAD_BEEF,
+                expected_version: ASE_PARITY_VERSION,
+                found_version: ASE_PARITY_VERSION,
+            })
+        );
+        assert_eq!(
+            sess_reject.submit_ase_parity(&make_parity(HOST_ABI_VERSION, ASE_PARITY_MAGIC, 9)),
+            Err(ArkpCapabilityError::HeaderMismatch {
+                expected_magic: ASE_PARITY_MAGIC,
+                found_magic: ASE_PARITY_MAGIC,
+                expected_version: ASE_PARITY_VERSION,
+                found_version: 9,
+            })
+        );
+        assert_eq!(
+            sess_reject.submit_ase_parity(&valid_parity),
+            Err(ArkpCapabilityError::HostRejected {
+                status: ARK_HOST_ERR_ABI_MISMATCH,
+            })
+        );
     }
 }
