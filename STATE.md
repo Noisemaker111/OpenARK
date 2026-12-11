@@ -15,12 +15,12 @@ One small Win32 app (`crates/ark-patcher`, `432×312` px) covering **both ASA an
 
 Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen legacy code (`ark-renderer-host` / `ark-vk-renderer` / `live.wgsl`).
 
-### Phase 1 · Real-Shader Vulkan Core (`4 / 5` Done)
+### Phase 1 · Real-Shader Vulkan Core (`5 / 5` Done — Complete!)
 - [x] **Phase 1 · Track 1 — Shader Translators:** ASA `crates/ark-dxil-vk` (`dxil-spirv 2.80.0`, `7/7` GPU `difftest` / `1,555` checks, `3.8 MB` Windows exe) + ASE `../ark-render/crates/dxbc` (`271,200` shaders, `82.2M` identical GPU values).
 - [x] **Phase 1 · Track 2 — Vulkan 1.3 Pass Runner & Zero-Copy Import:** `crates/ark-vk-pipeline` (`PassCutoverRouter`, `'ARKV'` C-ABI, `8/8` Lavapipe selftest, `E010` `ΔE=0.0000` / `SSIM=1.000000`) + `crates/ark-swapchain-interop` generic HDR/BC/depth texture & GPU buffer importer (`15/15` tests).
 - [x] **Phase 1 · Track 3 — Unmodified Native UI on Top:** `DirectBackbufferBeforeSlate` (ASA `653ce9c`) + synchronized `DirectD3d11BeforeSlate` handoff (ASE `ab53b72`).
 - [x] **Phase 1 · Track 4 — Strict Pixel-Diff Regression Gate:** `crates/ark-render-lint` (`E001`–`E010` 8×8 worst-tile `ΔE`/SSIM/JSD/HF gate) + same-camera settlement in `prove-renderer.ts`.
-- [ ] **Phase 1 · Track 5 — Live ASA Shader Capture (Next · needs idle GPU):** Run `prove-renderer.ts --capture-d3d12 --rt-readback` on `TheIsland_WP` and prove real live UE 5.8.3 DXIL shaders translate & validate cleanly to SPIR-V.
+- [x] **Phase 1 · Track 5 — Live ASA Shader Capture (`f581b00`, `island-M29Qkq`):** Live RTX 3070 `TheIsland_WP` capture (`exit 0`) captured **`6,766/6,766` (`100%`)** real UE 5.8.3 DXIL shaders (all translated & `spirv-val` valid, `0` errors), **`6,461`** PSOs, **`255`** root sigs, **`5,641`** GPU resources, **`61`** passes, and **`2`** HDR `R11G11B10_FLOAT` pass-boundary RT PNGs via open-CL & dynamic per-vtable hooks.
 
 ### Phase 2 · 1:1 Visual Parity — ASA First, Then ASE (`1 / 5` Done)
 - [x] **Phase 2 · Track 1 — Live ASA Pass-by-Pass Bridge (`fe6480f`):** Wired `ASA_REAL_SHADER_CUTOVER=1` (`real_shader_cutover.rs`, zero-copy `ImportedResourceTable`, single COM hook table, fail-closed native D3D12 fallback, `116/116` Wine MSVC tests).
