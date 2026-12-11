@@ -1983,27 +1983,31 @@ macro_rules! def_root_va_detour {
 /// on any cast/Map failure (fail closed: binding stays dropped).
 /// # Safety: `res_ptr` must be a live `ID3D12Resource` COM pointer.
 unsafe fn map_upload_root_buffer(res_ptr: *mut c_void, byte_off: u64, range: u64) -> usize {
-    if res_ptr.is_null() || range == 0 {
+    if res_ptr.is_null() {
         return 0;
     }
     let borrowed = ManuallyDrop::new(unsafe { IUnknown::from_raw(res_ptr) });
     let Ok(resource) = borrowed.cast::<ID3D12Resource>() else {
         return 0;
     };
-    // Definitive CPU-visibility probe (stored heap_type is often `None` for
-    // ObservedView-tracked UE ring buffers): only UPLOAD heaps may Map.
-    let mut heap_props = D3D12_HEAP_PROPERTIES::default();
-    if unsafe { resource.GetHeapProperties(Some(&mut heap_props), None) }.is_err()
-        || heap_props.Type.0 != 2
-    {
+    // CPU visibility is proven by Map itself (Phase 2 Track 3f): the previous
+    // `GetHeapProperties` Type==UPLOAD gate silently dropped ring buffers
+    // whose heap query failed or reported non-UPLOAD for ObservedView-tracked
+    // resources. Map on a non-CPU-visible heap fails cleanly with no state
+    // change, so attempting it is safe; success is the proof.
+    let desc = unsafe { resource.GetDesc() };
+    let size = if range == 0 || byte_off.saturating_add(range) > desc.Width {
+        desc.Width
+    } else {
+        byte_off.saturating_add(range)
+    };
+    if byte_off >= size {
         return 0;
     }
     let mut mapped: *mut c_void = std::ptr::null_mut();
     let read_range = D3D12_RANGE {
         Begin: byte_off as usize,
-        End: byte_off
-            .saturating_add(range)
-            .min(usize::MAX as u64) as usize,
+        End: size.min(usize::MAX as u64) as usize,
     };
     if unsafe { resource.Map(0, Some(&read_range), Some(&mut mapped)) }.is_err()
         || mapped.is_null()
