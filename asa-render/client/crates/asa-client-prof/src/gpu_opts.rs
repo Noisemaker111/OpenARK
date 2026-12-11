@@ -247,7 +247,9 @@ static VSM_SUN_HITS: AtomicU64 = AtomicU64::new(0);
 static VSM_SUN_UPDATES: AtomicU64 = AtomicU64::new(0);
 static VSM_CACHE_VALID: AtomicU64 = AtomicU64::new(0);
 static VSM_CACHE_INVALS: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "windows")]
 static VSM_SNAP_COS_BITS: AtomicU64 = AtomicU64::new(0);
+#[cfg(target_os = "windows")]
 static ORIG_VSM_CLIPMAP_CTOR: AtomicUsize = AtomicUsize::new(0);
 
 #[inline]

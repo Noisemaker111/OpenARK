@@ -22,12 +22,12 @@ Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen 
 - [x] **Phase 1 · Track 4 — Strict Pixel-Diff Regression Gate:** `crates/ark-render-lint` (`E001`–`E010` 8×8 worst-tile `ΔE`/SSIM/JSD/HF gate) + same-camera settlement in `prove-renderer.ts`.
 - [x] **Phase 1 · Track 5 — Live ASA Shader Capture (`f581b00`, `island-M29Qkq`):** Live RTX 3070 `TheIsland_WP` capture (`exit 0`) captured **`6,766/6,766` (`100%`)** real UE 5.8.3 DXIL shaders (all translated & `spirv-val` valid, `0` errors), **`6,461`** PSOs, **`255`** root sigs, **`5,641`** GPU resources, **`61`** passes, and **`2`** HDR `R11G11B10_FLOAT` pass-boundary RT PNGs via open-CL & dynamic per-vtable hooks.
 
-### Phase 2 · 1:1 Visual Parity — ASA First, Then ASE (`2 / 5` Done)
+### Phase 2 · 1:1 Visual Parity — ASA First, Then ASE (`3 / 5` Done)
 - [x] **Phase 2 · Track 1 — Live ASA Pass-by-Pass Bridge (`fe6480f`):** Wired `ASA_REAL_SHADER_CUTOVER=1` (`real_shader_cutover.rs`, zero-copy `ImportedResourceTable`, single COM hook table, fail-closed native D3D12 fallback, `116/116` Wine MSVC tests).
 - [ ] **Phase 2 · Track 2 — Build & First Live ASA Vulkan Passes (Next):** A test under Wine loaded and called the Windows Vulkan DLL (`d6a9ed5`). Launch ASA with `--real-shader-cutover`, compare OpenARK's post-process, lighting, and sky passes against the native game output, and save the E010 pixel-comparison receipt.
 - [ ] **Phase 2 · Track 3 — Full ASA 1:1 Parity:** Cut over remaining passes (water, shadows, terrain, Nanite, dinos, mods) pass-by-pass until `E010` holds across all biomes.
 - [x] **Phase 2 · Track 4 — Plug ASE into Shared Vulkan Pass Runner (`b5d888a`, passthrough live `1d43e6c`):** Connected ASE's D3D11/DXBC real-shader path to shared `'ARKV'` ABI v2 (`host_bridge/real_shader.rs`, Zero-TDR fail-closed gate, `DirectD3d11BeforeSlate`, `ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH` live with `ΔE=0.0 / SSIM=1.0`, `269/269` Wine DLL tests + `17/17` checks).
-- [ ] **Phase 2 · Track 5 — Delete Legacy Renderer:** Remove frozen `ark-renderer-host` / `ark-vk-renderer` / `live.wgsl` simulator so one clean renderer remains.
+- [x] **Phase 2 · Track 5 — Delete Legacy Renderer (`98a7177`):** Deleted frozen `ark-renderer-host`, `ark-vk-renderer` (`live.wgsl`, `wgpu`), legacy `cutover.rs`/`renderer.rs`, and `render-dev.ts` (**−50,181 lines**); one clean real-shader Vulkan 1.3 renderer remains.
 
 ### Phase 3 · Speed, VRAM & Stutter Optimization (Locked Behind 1:1 Parity)
 - [x] **Phase 3 · Track 1 — Zero-Stutter Pipeline Cache & Async Compute (`1d43e6c`):** Added persistent warm `VkPipelineCache` (`100%` disk hit / `0` cold compiles on restart), dedicated async compute queue + `vkQueueSubmit2` timeline-semaphore handoff (`async_compute.rs`), and `ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH` unlocking live ASE `DXBC -> SPIR-V` execution (`25/25` Lavapipe tests incl. `ΔE=0.0 / SSIM=1.0` passthrough E010, `12/12` ASE `real_shader`, Windows MSVC release clean).
