@@ -5,10 +5,8 @@ members = [
     "crates/ark-material-bridge",
     "crates/ark-modsync",
     "crates/ark-render-lint",
-    "crates/ark-renderer-host",
     "crates/ark-sdk-gen",
     "crates/ark-ue-bridge",
-    "crates/ark-vk-renderer",
     "crates/asa-abi",
     "crates/asa-client-sdk",
     "crates/asa-loader",
@@ -22,6 +20,12 @@ exclude = [
     "crates/ark-subsystems",
     "crates/ark-swapchain-interop",
 ]
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = 0
 
 [profile.release]
 opt-level = 3

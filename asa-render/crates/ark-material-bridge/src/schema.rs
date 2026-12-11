@@ -1,5 +1,5 @@
 //! Pure-data UE5 material snapshot schema aligned 1:1 with Track A (`ark-ue-bridge`'s
-//! `material_vt.rs` and `ark-renderer-host`'s `cache_tex.rs`).
+//! `material_vt.rs`).
 //!
 //! Zero pointers, zero unsafe memory access, zero hardcoded game-specific allowlists.
 //! Any UE5 `UMaterialInterface` / `UMaterialInstance` / `FMaterialResource` from base ASA,

@@ -9,7 +9,6 @@ import {
   assertRealShaderCutoverPassed,
   buildClientEnv,
   buildDxilVkTranslateArgs,
-  buildParityLintArgs,
   buildRealShaderCutoverSummary,
   buildRealShaderLintArgs,
   CLIENT_CAMERA_OFFSETS,
@@ -18,8 +17,6 @@ import {
   extractCameraPoseFromWindow,
   filterManifestPasses,
   getRequiredSettlementWindows,
-  isCutoverTransitionWindow,
-  isSteadyCutoverWindow,
   MAX_CAMERA_ROTATION_DRIFT_DEG,
   MAX_CAMERA_TRANSLATION_DRIFT_CM,
   parseCliArgs,
@@ -340,7 +337,6 @@ describe("prove-renderer --capture-d3d12 CLI, env wiring & ark-dxil-vk summary",
       { ASA_RUST_RENDERER_CUTOVER: "1" },
     );
     expect(parsed.captureD3d12).toBe(true);
-    expect(parsed.cutoverMode).toBe(false);
     expect(parsed.passFilter).toBe("BasePass");
     expect(parsed.rtReadback).toBe(true);
     expect(parsed.captureFrameIndex).toBe(120);
@@ -348,7 +344,8 @@ describe("prove-renderer --capture-d3d12 CLI, env wiring & ark-dxil-vk summary",
     const eqForm = parseCliArgs(["--capture-d3d12", "--pass-filter=LumenGI"], {});
     expect(eqForm.passFilter).toBe("LumenGI");
 
-    expect(() => parseCliArgs(["--capture-d3d12", "--cutover"], {})).toThrow(/PresentChecked/);
+    expect(() => parseCliArgs(["--capture-d3d12", "--cutover"], {})).toThrow(/legacy --cutover/);
+    expect(() => parseCliArgs([], {})).toThrow(/requires --capture-d3d12 or --real-shader-cutover/);
     expect(() => parseCliArgs(["--capture-d3d12", "--pass-filter"], {})).toThrow(/requires a value/);
   });
 
@@ -356,12 +353,9 @@ describe("prove-renderer --capture-d3d12 CLI, env wiring & ark-dxil-vk summary",
     const runDir = path.join("C:", "runs", "island-test");
     const env = buildClientEnv({
       outputDir: runDir,
-      hostDll: "C:/host.dll",
       sidecarPath: path.join(runDir, "asa_opt_override.env"),
       telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
-      parityAuditPath: path.join(runDir, "parity-audit.json"),
       cli: {
-        cutoverMode: false,
         captureD3d12: true,
         passFilter: "BasePass",
         rtReadback: true,
@@ -378,7 +372,7 @@ describe("prove-renderer --capture-d3d12 CLI, env wiring & ark-dxil-vk summary",
     expect(env.ASA_CAPTURE_D3D12_RT_READBACK).toBeUndefined();
     expect(env.ASA_CAPTURE_D3D12_FRAME_INDEX).toBe("75");
     expect(env.ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES).toBe("180");
-    expect(env.ASA_RUST_RENDERER).toBe("0");
+    expect(env.ASA_RUST_RENDERER).toBeUndefined();
     expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
     expect(env.ASA_PROF_RUN).toBe("d3d12_capture");
   });
@@ -537,28 +531,7 @@ console.log(json);
   });
 });
 
-describe("prove-renderer strict E009/E010 lint gate & cutover state assertions", () => {
-  test("builds --strict parity lint args with native/vulkan/baseline PNGs", () => {
-    const args = buildParityLintArgs("C:/run/parity-audit.json", {
-      nativePngPath: "C:/run/renderer-off.png",
-      vulkanPngPath: "C:/run/renderer-cutover-on.png",
-      baselinePngPath: "C:/baseline/renderer-cutover-on.png",
-      json: true,
-    });
-    expect(args).toEqual([
-      "check",
-      "C:/run/parity-audit.json",
-      "--strict",
-      "--native-png",
-      "C:/run/renderer-off.png",
-      "--vulkan-png",
-      "C:/run/renderer-cutover-on.png",
-      "--baseline-png",
-      "C:/baseline/renderer-cutover-on.png",
-      "--json",
-    ]);
-  });
-
+describe("prove-renderer strict E009/E010 lint gate assertions", () => {
   test("enforces E009 missing-evidence and E010 pixel diff strict failures unless --allow-lint-fail", () => {
     const passSummary: ParityLintSummary = {
       auditPath: "C:/run/parity-audit.json",
@@ -607,41 +580,6 @@ describe("prove-renderer strict E009/E010 lint gate & cutover state assertions",
     expect(() => assertParityLintPassed(e010Summary, true)).not.toThrow();
   });
 
-  test("distinguishes transition cutover window from steady Vulkan cutover window", () => {
-    const mkWin = (cutoverFrames: number, gpuMs: number) => ({
-      event: "window" as const,
-      win: 21,
-      frames: 100,
-      gpu_ms: gpuMs,
-      vram_local_mb: 5000,
-      rust_renderer: {
-        stage: "cutover_active",
-        enabled: true,
-        cutover: {
-          desired: true,
-          bound: true,
-          active_mode: 2,
-          cutover_frames: cutoverFrames,
-          skip_cleanup_acks: cutoverFrames,
-          fallback_events: 0,
-          last_fallback_reason: 0,
-          resize_epoch: 0,
-          slate_draws: 40,
-          direct_swapchain_share: true,
-          gpu_ms: gpuMs,
-          cull_ms: 0.2,
-          submit_ms: 0.1,
-          total_presents: 200,
-          stock_bypasses: 0,
-          last_error: null,
-        },
-      },
-    }) as Parameters<typeof isCutoverTransitionWindow>[0];
-
-    expect(isCutoverTransitionWindow(mkWin(1, 0))).toBe(true);
-    expect(isSteadyCutoverWindow(mkWin(1, 0))).toBe(false);
-    expect(isSteadyCutoverWindow(mkWin(25, 1.8))).toBe(true);
-  });
 });
 
 describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 lint", () => {
@@ -662,7 +600,6 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     expect(parsed.realShaderCutover).toBe(true);
     expect(parsed.shadowVerify).toBe(true);
     expect(parsed.maxShadowPasses).toBe(12);
-    expect(parsed.cutoverMode).toBe(false);
     expect(parsed.captureD3d12).toBe(false);
     expect(parsed.passFilter).toBe("rt_R11G11B10_FLOAT,compute_");
     expect(parsed.vkPipelineDllPath).toBe("C:/dlls/ark_vk_pipeline.dll");
@@ -681,7 +618,6 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     expect(fromEnv.realShaderCutover).toBe(true);
     expect(fromEnv.shadowVerify).toBe(true);
     expect(fromEnv.maxShadowPasses).toBe(4);
-    expect(fromEnv.cutoverMode).toBe(false);
 
     // Real-shader cutover always requires full 2-window camera settlement even with --smoke.
     expect(getRequiredSettlementWindows({ smoke: true, realShaderCutover: true })).toBe(2);
@@ -690,7 +626,7 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
 
     expect(() => parseCliArgs(["--real-shader-cutover", "--cutover"], {})).toThrow(/legacy --cutover/);
     expect(() => parseCliArgs(["--real-shader-cutover", "--capture-d3d12"], {})).toThrow(/--capture-d3d12/);
-    expect(() => parseCliArgs(["--shadow-verify", "--cutover"], {})).toThrow(/--shadow-verify requires/);
+    expect(() => parseCliArgs(["--shadow-verify", "--cutover"], {})).toThrow(/legacy --cutover/);
     expect(() => parseCliArgs(["--real-shader-cutover", "--max-shadow-passes", "-1"], {})).toThrow(/invalid --max-shadow-passes/);
   });
 
@@ -700,14 +636,11 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     const receiptsPath = path.join(runDir, "pass_receipts.json");
     const env = buildClientEnv({
       outputDir: runDir,
-      hostDll: "C:/legacy-host.dll",
       sidecarPath: path.join(runDir, "asa_opt_override.env"),
       telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
-      parityAuditPath: path.join(runDir, "parity-audit.json"),
       vkPipelineDll: deployedDll,
       receiptsOutPath: receiptsPath,
       cli: {
-        cutoverMode: false,
         captureD3d12: false,
         realShaderCutover: true,
         shadowVerify: true,
@@ -730,7 +663,7 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     expect(env.ASA_REAL_SHADER_RECEIPTS_OUT).toBe(receiptsPath);
     expect(env.ASA_REAL_SHADER_PASS_FILTER).toBe("rt_R11G11B10_FLOAT,compute_");
     expect(env.ASA_VK_PIPELINE_CACHE_DIR).toBe("C:/vk-cache");
-    expect(env.ASA_RUST_RENDERER).toBe("0");
+    expect(env.ASA_RUST_RENDERER).toBeUndefined();
     expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
     expect(env.ASA_RENDERER_HOST_PATH).toBeUndefined();
     expect(env.ASA_PROF_RUN).toBe("real_shader_cutover");
@@ -738,11 +671,9 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     // Without --shadow-verify there is no promotion/capture wiring.
     const plain = buildClientEnv({
       outputDir: runDir,
-      hostDll: "C:/legacy-host.dll",
       sidecarPath: path.join(runDir, "asa_opt_override.env"),
       telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
-      parityAuditPath: path.join(runDir, "parity-audit.json"),
-      cli: { cutoverMode: false, captureD3d12: false, realShaderCutover: true, shadowVerify: false, rtReadback: false },
+      cli: { captureD3d12: false, realShaderCutover: true, shadowVerify: false, rtReadback: false },
       parentEnv: {},
     });
     expect(plain.ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS).toBeUndefined();

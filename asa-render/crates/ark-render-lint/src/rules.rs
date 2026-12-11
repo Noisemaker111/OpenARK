@@ -174,7 +174,7 @@ pub fn lint_strict_audit(
 
 /// Validates live real-shader Vulkan 1.3 cutover evidence (`pass_receipts.json` via `E009`)
 /// alongside deterministic whole-frame & 8x8 worst-tile pixel differential checks (`E010`),
-/// without demanding the frozen legacy `ark-renderer-host` `parity-audit.json`.
+/// without demanding the deleted legacy renderer's `parity-audit.json`.
 #[must_use]
 pub fn lint_real_shader_receipts(
     receipts: &RealShaderReceiptsFile,
@@ -1791,7 +1791,7 @@ fn check_e006_lighting_drift(
             impact_weight: 40.0,
         });
         help_lines.push(
-            "Remove post-uniform lighting compression/clamps (e.g. effective_sun_intensity, fog density caps) in live.wgsl.".to_string(),
+            "Remove post-uniform lighting compression/clamps (e.g. effective_sun_intensity, fog density caps) in the post shader.".to_string(),
         );
     } else if enforce_provenance && sl.post_shader_clamps_verified_none != Some(true) {
         max_ratio = max_ratio.max(2.5);
@@ -1801,7 +1801,7 @@ fn check_e006_lighting_drift(
             impact_weight: 28.0,
         });
         help_lines.push(
-            "Verify zero post-uniform lighting clamps in live.wgsl and emit post_shader_clamps_verified_none=true.".to_string(),
+            "Verify zero post-uniform lighting clamps in the post shader and emit post_shader_clamps_verified_none=true.".to_string(),
         );
     }
 
@@ -2738,7 +2738,7 @@ pub const RULE_CATALOG: &[RuleExplanation] = &[
         fix_checklist: &[
             "Export LiveSceneLightingPod::present_flags covering Sun, SkyLight, VolumetricCloud, HeightFog, PostProcess, and WaterLevel.",
             "Never overwrite ue_truth with Vulkan defaults.",
-            "Remove post-uniform lighting compression/clamps in live.wgsl and emit post_shader_clamps_verified_none=true.",
+            "Remove post-uniform lighting compression/clamps in the post shader and emit post_shader_clamps_verified_none=true.",
         ],
     },
     RuleExplanation {
