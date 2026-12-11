@@ -2,11 +2,11 @@
 
 `client/crates/asa-client-prof/src/d3d12_capture/` captures `ArkAscended.exe`'s actual compiled DXBC/DXIL shader bytecode, serialized `RTS0` root signatures, graphics/compute/mesh Pipeline State Objects (PSOs), committed/placed resource & descriptor bindings, PIX/RDG pass hierarchy, and opt-in pass-boundary color render-target readbacks from a live frame so the Vulkan renderer (`ark-dxil-vk` + `ark-vk-pipeline`) and `ark-render-lint E010` can consume real engine shaders, real pass inputs, and native RT outputs (see `docs/HACK_AUDIT_SOL.md` P0 #1–#6).
 
-## Module Layout (Every Submodule Strictly `<1,200` Lines)
+## Module Layout
 
 | File | Responsibility |
 | --- | --- |
-| `d3d12_capture/mod.rs` | Opt-in config (`CaptureConfig`), `FrameTriggerMachine`, `CaptureStore`, `CapturedFrame`, `PassRecord`, `dxgi_format_name`, top-level `attach`/`detach`, and `<1,200`-line guard test. |
+| `d3d12_capture/mod.rs` | Opt-in config (`CaptureConfig`), `FrameTriggerMachine`, `CaptureStore`, `CapturedFrame`, `PassRecord`, `dxgi_format_name`, and top-level `attach`/`detach`. |
 | `d3d12_capture/container.rs` | Pure FIPS 180-4 SHA-256, bounds-checked DXBC/DXIL container parser, `RTS0` root-signature parser, and PIX/RDG event name decoder (ANSI / UTF-16LE / PIX3 binary blob). |
 | `d3d12_capture/pso_stream.rs` | Pure bounds-checked `D3D12_PIPELINE_STATE_STREAM_DESC` subobject decoder + Win64 compile-time `d3d12.h` size/alignment/discriminant proofs. |
 | `d3d12_capture/resources.rs` | Committed/placed texture & buffer registry (`ResourceRegistry` with O(log N) GPU VA resolution), sampler & view tracking (RTV/DSV/SRV/UAV/CBV), command-list root/IA bindings, and `PassFilter`. |
@@ -87,5 +87,4 @@ Offline verification runs on Windows MSVC (`RUSTFLAGS=-Dwarnings`) and Wine unit
 - PIX ANSI / UTF-16LE / PIX3 binary event decoding,
 - resource/descriptor/sampler/GPU-VA/IA/root-binding tracking and pass-filter gating,
 - RT row-pitch unpacking (BGRA8, R16G16B16A16F, R10G10B10A2, R11G11B10F, MSAA & unsupported-format fail-closed) and multi-block RGBA8 PNG encoding roundtrips,
-- SHA-256 deduplication and idempotent atomic `manifest.json` + `.dxil` + `.rts0` + `passes/*.{png,meta.json}` flush,
-- automated `<1,200`-line check across all 6 `d3d12_capture` submodules.
+- SHA-256 deduplication and idempotent atomic `manifest.json` + `.dxil` + `.rts0` + `passes/*.{png,meta.json}` flush.
