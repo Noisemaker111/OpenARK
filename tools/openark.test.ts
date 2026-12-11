@@ -25,7 +25,7 @@ test("handoff resumes in its own Git worktree and flags a checkpoint from anothe
     for (const file of ["openark.ts", "openark-handoff.ts"]) {
       copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
     }
-    writeFileSync(path.join(cliTools, "../../STATE.md"), [
+    writeFileSync(path.join(cliTools, "../STATE.md"), [
       "## Master Phase & Track Board",
       "### Phase 1 · Translators",
       "- [x] **Phase 1 · Track 1 — Translate shaders.**",
@@ -176,12 +176,36 @@ describe("REGISTRY", () => {
     }
   });
 
-  test("names are unique; internal names do not collide with delegations except verify", () => {
+  test("names are unique and internal names do not collide with delegations", () => {
     const names = REGISTRY.map((e) => e.name);
     expect(new Set(names).size).toBe(names.length);
     for (const internal of ["pack", "symbols", "files", "artifacts"]) {
       expect(names).not.toContain(internal);
     }
+  });
+
+  test("root dry runs select the requested engine and print the real invocation", () => {
+    const cwd = fileURLToPath(new URL("../", import.meta.url));
+    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
+    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
+    const preview = run("ship", "--repo=ark", "--dry-run", "--json");
+    expect(preview.exitCode).toBe(0);
+    expect(JSON.parse(preview.stdout.toString())).toMatchObject({
+      command: "ship",
+      engine: "ase",
+      cwd: path.join(cwd, "ark-render"),
+      argv: [process.execPath, path.join(cwd, "ark-render", "tools", "vps.ts"), "ship", "--json"],
+    });
+
+    const wrongEngine = run("prove", "--engine=ase", "--dry-run", "--json");
+    expect(wrongEngine.exitCode).toBe(2);
+    expect(JSON.parse(wrongEngine.stdout.toString()).error).toBe("no prove implementation for engine ase");
+
+    const verify = run("verify", "dxbc", "--engine=ase", "--local", "--dry-run", "--json");
+    expect(verify.exitCode).toBe(0);
+    expect(JSON.parse(verify.stdout.toString()).argv).toEqual([
+      ["cargo", "test", "--manifest-path", "ark-render/crates/dxbc/Cargo.toml"],
+    ]);
   });
 
   test("pickRepo prefers cwd repo, then flag, then first available", () => {
