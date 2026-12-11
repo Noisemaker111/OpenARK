@@ -20,13 +20,13 @@ import {
 import { assertD3d12CapturePassed, runDxilVkBatchTranslate } from "./capture";
 import {
   buildClientEnv, buildLaunchPlan, getRequiredSettlementWindows, missingArtifactMessage,
-  parseCliArgs, resolveFpsCapArgs, resolveRendererHostDll, resolveRequiredArtifacts,
-  resolveVkPipelineDll,
+  parseCliArgs, PROVE_WINDOWS_PER_LEGACY_WINDOW, resolveFpsCapArgs, resolveRendererHostDll,
+  resolveRequiredArtifacts, resolveVkPipelineDll,
 } from "./cli";
 import { assertPassLadderPassed, runPassLadder } from "./ladder";
 import {
-  captureScreenshotPixels, cloneInstall, hiddenClientWindow, screenshot, windowOp,
-  writeScreenshotPng, type ScreenshotCapture,
+  captureScreenshotPixels, click, cloneInstall, getUser32, harvestBenchSave, hiddenClientWindow,
+  resolveBenchSaveCacheDir, screenshot, seedBenchSave, writeScreenshotPng, type ScreenshotCapture,
 } from "./launch";
 import {
   assertParityLintPassed, findShadowPassPairs, isCutoverTransitionWindow, isSteadyCutoverWindow,
@@ -52,7 +52,7 @@ export async function runProveRendererMain(): Promise<void> {
     nativeBaseline, uncapped,
     vkPipelineDllPath, captureD3d12, passFilter, rtReadback, maxCameraDriftCm, maxCameraRotDeg,
     passAllowlist, minVramMb, crashBreadcrumbPath: cliCrashBreadcrumbPath,
-    passLadder, outPath: cliOutPath, saveSnapshot: cliSaveSnapshot,
+    passLadder, outPath: cliOutPath, saveSnapshot: cliSaveSnapshot, freshSave,
   } = cli;
   const driftLimits: CameraDriftLimits = {
     maxTranslationCm: maxCameraDriftCm,
@@ -60,6 +60,10 @@ export async function runProveRendererMain(): Promise<void> {
   };
   const offWindows = smoke ? 1 : 3;
   const onWindows = smoke ? (realShaderCutover ? 2 : 1) : (cutoverMode ? 4 : 3);
+  // Legacy host proofs run telemetry at PROVE_TELEMETRY_WINDOW_MS (500 ms vs
+  // the 5 s default), so window-count failure thresholds scale ×10 to keep
+  // the same time-based grace. Other modes keep 5 s windows (scale 1).
+  const missedScale = (!realShaderCutover && !captureD3d12 && !nativeBaseline) ? PROVE_WINDOWS_PER_LEGACY_WINDOW : 1;
   const requiredSettlementWindows = getRequiredSettlementWindows({ smoke, realShaderCutover });
   if (passLadder) {
     // Progressive ladder: one isolated child run per rung (own cwd isolates the
@@ -187,13 +191,51 @@ export async function runProveRendererMain(): Promise<void> {
   let forcedExit = false;
   let completed = false;
   let parityLintRan = false;
+  // Cached beach seed save (Stage P1.3): seeded before launch unless
+  // `--fresh-save`; harvested after a successful spawned run when the cache
+  // had no seed yet (or `--fresh-save` forced a recreate).
+  const benchSaveCacheDir = resolveBenchSaveCacheDir(process.env);
+  let saveAlreadyCached = false;
+  let spawnedRun = false;
+  const needsSeedHarvest = () => completed && spawnedRun && (!saveAlreadyCached || freshSave);
   const closeClientCleanly = async () => {
     if (!client?.isAlive()) return;
+    // In-process WM_CLOSE: the old `windowOp(.., "close")` spawned a fresh bun
+    // + hidden desktop per re-post (up to 5× during shutdown drain).
     const postClose = async () => {
-      if (hiddenClientWindow(client!.pid)) {
-        await windowOp(client!.pid, "close").catch(() => {});
+      const hwnd = hiddenClientWindow(client!.pid);
+      if (hwnd) {
+        try { getUser32().symbols.PostMessageW(hwnd, 0x0010, 0n, 0n); } catch { /* re-posted by caller loop */ }
       }
     };
+    const taskkillAndWait = async (waitMs: number) => {
+      // No `/F`: taskkill sends WM_CLOSE to GUI apps and waits for a clean exit (code 0).
+      Bun.spawnSync(["taskkill", "/PID", String(client!.pid)]);
+      await client!.waitExit(waitMs).catch(() => {});
+    };
+    if (completed && saveAlreadyCached && !freshSave) {
+      // Snappy post-rollback shutdown: screenshots, parity audit, snapshot and
+      // rollback are ALL already verified and no first-time seed harvest is
+      // pending, so the save flush is not load-bearing. WM_CLOSE + 2.5 s,
+      // then taskkill + 2.5 s (still clean; saves 15-25 s vs 4*6s + 12s).
+      await postClose();
+      await client.waitExit(2_500).catch(() => {});
+      if (client.isAlive()) await taskkillAndWait(2_500);
+      forcedExit = client.isAlive();
+      return;
+    }
+    if (completed) {
+      // Harvesting a new seed save: keep the graceful drain (re-posted
+      // WM_CLOSE, 3 * 5 s) so UE5 flushes `TheIsland_WP.ark` cleanly.
+      await postClose();
+      for (let attempt = 0; attempt < 3 && client.isAlive(); attempt++) {
+        await client.waitExit(5_000).catch(() => {});
+        if (client.isAlive()) await postClose();
+      }
+      if (client.isAlive()) await taskkillAndWait(5_000);
+      forcedExit = client.isAlive();
+      return;
+    }
     // Graceful WM_CLOSE first, re-posted while the client drains its save/quit path;
     // a single 12 s wait raced UE5 shutdown and left `forcedExit` true on clean runs.
     await postClose();
@@ -201,11 +243,7 @@ export async function runProveRendererMain(): Promise<void> {
       await client.waitExit(6_000).catch(() => {});
       if (client.isAlive()) await postClose();
     }
-    if (client.isAlive()) {
-      // No `/F`: taskkill sends WM_CLOSE to GUI apps and waits for a clean exit (code 0).
-      Bun.spawnSync(["taskkill", "/PID", String(client.pid)]);
-      await client.waitExit(12_000).catch(() => {});
-    }
+    if (client.isAlive()) await taskkillAndWait(12_000);
     forcedExit = client.isAlive();
   };
   try {
@@ -241,6 +279,12 @@ export async function runProveRendererMain(): Promise<void> {
     }
     writeFileSync(sidecar, cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n");
     writeFileSync(telemetry, "");
+    if (!freshSave) {
+      // Cached beach seed: ASA boots directly into the spawned survivor,
+      // skipping character creation + wake-up animation.
+      saveAlreadyCached = seedBenchSave(path.join(output, "game"), benchSaveCacheDir);
+      if (saveAlreadyCached) console.log(`[prove-renderer] seeded AsaBenchRenderer from ${benchSaveCacheDir}`);
+    }
     client = launch(args, "client.log", { cwd: win64, env });
     const active = client;
     console.log(`ArkAscended.exe PID ${active.pid} on ${active.desktopName}`);
@@ -260,7 +304,6 @@ export async function runProveRendererMain(): Promise<void> {
     let read = 0;
     let exeBase: bigint | undefined;
     let windowChecks = 0;
-    let count = 0;
     let off = 0;
     let on = 0;
     let missed = 0;
@@ -271,6 +314,44 @@ export async function runProveRendererMain(): Promise<void> {
     let initialOffCamera: CameraPose | null = null;
     let onCamera: CameraPose | null = null;
     let offRecapturedAfterRollback = false;
+    // Phased menu clicks (in-process). The old loop blindly alternated
+    // create/spawn every 2nd window via a bun subprocess per click
+    // (`windowOp`), burning ~10 windows at 5 s cadence before the survivor
+    // spawned. Phased: Create once, Spawn at the next window, then retry
+    // Spawn only every 4 windows until the sampled camera reports spawned.
+    let menuPhase: "none" | "create_clicked" | "spawn_clicked" = "none";
+    let menuClickWin = -1;
+    let menuSpawnAttempts = 0;
+    const clickMenuStep = (hwnd: bigint, win: number, spawned: boolean) => {
+      if (spawned) {
+        menuPhase = "none";
+        menuClickWin = -1;
+        menuSpawnAttempts = 0;
+        return;
+      }
+      if (menuPhase === "none") {
+        click(hwnd, 0.87, 0.89); // Create survivor
+        menuPhase = "create_clicked";
+        menuClickWin = win;
+        menuSpawnAttempts = 0;
+      } else if (menuPhase === "create_clicked" && win > menuClickWin) {
+        click(hwnd, 0.87, 0.9); // Spawn survivor (character card ready next window)
+        menuPhase = "spawn_clicked";
+        menuClickWin = win;
+        menuSpawnAttempts = 1;
+      } else if (menuPhase === "spawn_clicked" && win >= menuClickWin + 4) {
+        if (menuSpawnAttempts >= 6) {
+          // Spawn clicks keep missing — likely the Create click itself missed
+          // during loading, so we never left the main menu. Restart the phase.
+          menuPhase = "none";
+          menuSpawnAttempts = 0;
+          return;
+        }
+        click(hwnd, 0.87, 0.9);
+        menuClickWin = win;
+        menuSpawnAttempts++;
+      }
+    };
     const watcherLatencyMs: number[] = [];
     const matched: Window[] = [];
     const sampleCamera = (rec: Window): CameraPose | null =>
@@ -280,8 +361,9 @@ export async function runProveRendererMain(): Promise<void> {
       while (!stop.aborted && active.isAlive()) {
         if (captureD3d12 && existsSync(d3d12ManifestPath)) {
           const captureCamera = exeBase !== undefined ? readLiveCameraPose(active.pid, exeBase) : null;
-          if (hiddenClientWindow(active.pid)) {
-            await windowOp(active.pid, "screenshot", path.join(output, "d3d12-capture-frame.png")).catch(() => {});
+          const captureHwnd = hiddenClientWindow(active.pid);
+          if (captureHwnd) {
+            try { screenshot(captureHwnd, path.join(output, "d3d12-capture-frame.png")); } catch { /* diagnostic only */ }
           }
           await closeClientCleanly();
           const d3d12Capture = await step("batch-translate captured D3D12 DXIL shaders via ark-dxil-vk", () =>
@@ -336,6 +418,7 @@ export async function runProveRendererMain(): Promise<void> {
           const hwnd = hiddenClientWindow(active.pid);
           windowChecks++;
           const camera = sampleCamera(rec);
+          if (camera?.spawned) spawnedRun = true;
           const cutoverTransition = cutoverMode && isCutoverTransitionWindow(rec);
           const cutoverActive = cutoverMode && isSteadyCutoverWindow(rec);
           const inWorld = isInWorldWindow(rec) || (off >= offWindows && cutoverTransition);
@@ -352,8 +435,8 @@ export async function runProveRendererMain(): Promise<void> {
           }));
 
           if (captureD3d12) {
-            if ((!inWorld || !camera?.spawned) && hwnd && rec.frames >= 10 && ++count % 2 === 0) {
-              await windowOp(active.pid, count % 4 === 0 ? "spawn" : "create");
+            if ((!inWorld || !camera?.spawned) && hwnd) {
+              clickMenuStep(hwnd, rec.win, camera?.spawned ?? false);
             }
             continue;
           }
@@ -392,14 +475,14 @@ export async function runProveRendererMain(): Promise<void> {
             );
             settlement = stepped.state;
             if (!settlement.settled) {
-              if (
-                stepped.action !== "wait_settle"
-                && !camera?.spawned
-                && hwnd
-                && rec.frames >= 10
-                && ++count % 2 === 0
-              ) {
-                await windowOp(active.pid, count % 4 === 0 ? "spawn" : "create");
+              // No `frames >= 10` gate: at the 500 ms prove cadence that means
+              // ≥20 FPS sustained, and the main-menu island vista renders at
+              // ~5-10 FPS — the gate starved all menu clicks for 190 s in the
+              // first fast-cadence live run (then timed out). The window's
+              // existence (`hwnd`) is the real "menu is interactive" signal;
+              // clicks during loading simply miss.
+              if (stepped.action !== "wait_settle" && hwnd) {
+                clickMenuStep(hwnd, rec.win, camera?.spawned ?? false);
               }
               continue;
             }
@@ -469,8 +552,8 @@ export async function runProveRendererMain(): Promise<void> {
                   if (grabbedNative && !baselinePngPath) writeScreenshotPng(grabbedNative, realNativePng);
                   writeScreenshotPng(grabbedVulkan, realVulkanPng);
                 } else {
-                  if (!baselinePngPath) await windowOp(active.pid, "screenshot", realNativePng);
-                  await windowOp(active.pid, "screenshot", realVulkanPng);
+                  if (!baselinePngPath) screenshot(hwnd, realNativePng);
+                  screenshot(hwnd, realVulkanPng);
                 }
               }
               await closeClientCleanly();
@@ -615,7 +698,8 @@ export async function runProveRendererMain(): Promise<void> {
             if (++off === offWindows) {
               offCamera = sampleCamera(rec) ?? settlement.settledCamera;
               initialOffCamera = offCamera;
-              await windowOp(active.pid, "screenshot", path.join(output, "renderer-off.png"));
+              if (!hwnd) throw new Failure("no hidden ASA window for renderer-off.png");
+              screenshot(hwnd, path.join(output, "renderer-off.png"));
               writeFileSync(
                 sidecar,
                 cutoverMode ? "ASA_RUST_RENDERER=1\nASA_RUST_RENDERER_CUTOVER=1\n" : "ASA_RUST_RENDERER=1\n",
@@ -631,11 +715,8 @@ export async function runProveRendererMain(): Promise<void> {
             matched.push(rec);
             if (++on === onWindows) {
               onCamera = sampleCamera(rec);
-              await windowOp(
-                active.pid,
-                "screenshot",
-                path.join(output, cutoverMode ? "renderer-cutover-on.png" : "renderer-on.png"),
-              );
+              if (!hwnd) throw new Failure("no hidden ASA window for renderer-on.png");
+              screenshot(hwnd, path.join(output, cutoverMode ? "renderer-cutover-on.png" : "renderer-on.png"));
               writeFileSync(
                 sidecar,
                 cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n",
@@ -643,7 +724,7 @@ export async function runProveRendererMain(): Promise<void> {
             }
           } else if (
             rec.rust_renderer?.enabled
-            && ++missed >= (cutoverMode ? ((rec.rust_renderer.discovery_frames ?? 0) > 0 ? 15 : 5) : 3)
+            && ++missed >= missedScale * (cutoverMode ? ((rec.rust_renderer.discovery_frames ?? 0) > 0 ? 15 : 5) : 3)
           ) {
             throw new Failure(`playable windows without a host submission/cutover: ${JSON.stringify(rec.rust_renderer)}`);
           }
@@ -658,7 +739,8 @@ export async function runProveRendererMain(): Promise<void> {
               const postDrift = validateCameraPoseDrift(postOffCamera, onCamera, driftLimits);
               if (postDrift.passed && postOffCamera) {
                 const postOffPath = path.join(output, "renderer-off-post.png");
-                await windowOp(active.pid, "screenshot", postOffPath);
+                if (!hwnd) throw new Failure("no hidden ASA window for renderer-off-post.png");
+                screenshot(hwnd, postOffPath);
                 if (existsSync(nativePngPath)) {
                   renameSync(nativePngPath, path.join(output, "renderer-off-pre.png"));
                 }
@@ -759,6 +841,9 @@ export async function runProveRendererMain(): Promise<void> {
     }
   } finally {
     await closeClientCleanly();
+    if (needsSeedHarvest() && harvestBenchSave(path.join(output, "game"), benchSaveCacheDir)) {
+      console.log(`[prove-renderer] harvested AsaBenchRenderer seed save to ${benchSaveCacheDir}`);
+    }
     for (const proc of processes.reverse()) {
       if (proc.isAlive()) await proc.kill();
       proc.dispose();

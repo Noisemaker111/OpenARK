@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { parseProveRendererReceipt } from "../../../tools/bench-real-shader";
 import os from "node:os";
 import path from "node:path";
@@ -37,7 +37,13 @@ import {
   createCameraSettlementState,
   extractCameraPoseFromWindow,
   filterManifestPasses,
+  formatParityLintHuman,
   getRequiredSettlementWindows,
+  harvestBenchSave,
+  PROVE_TELEMETRY_WINDOW_MS,
+  PROVE_WINDOWS_PER_LEGACY_WINDOW,
+  resolveBenchSaveCacheDir,
+  seedBenchSave,
   isCutoverTransitionWindow,
   isSteadyCutoverWindow,
   MAX_CAMERA_ROTATION_DRIFT_DEG,
@@ -1822,5 +1828,145 @@ describe("prove-renderer --save-snapshot ARKVKSP2 dump wiring (Stage 3E.3)", () 
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("prove-renderer Stage P1.3 harness speed (500ms cadence, cached seed, single-spawn lint)", () => {
+  test("legacy/cutover host proofs set ASA_PROF_WINDOW_MS=500, parent override wins, other modes untouched", () => {
+    expect(PROVE_TELEMETRY_WINDOW_MS).toBe(500);
+    expect(PROVE_WINDOWS_PER_LEGACY_WINDOW).toBe(10);
+    const runDir = path.join("C:", "runs", "island-p13");
+    const legacy = buildClientEnv({
+      outputDir: runDir,
+      hostDll: "C:/host.dll",
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      parityAuditPath: path.join(runDir, "parity-audit.json"),
+      cli: { cutoverMode: true, captureD3d12: false, rtReadback: false },
+      parentEnv: {},
+    });
+    expect(legacy.ASA_PROF_WINDOW_MS).toBe("500");
+
+    const overridden = buildClientEnv({
+      outputDir: runDir,
+      hostDll: "C:/host.dll",
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      parityAuditPath: path.join(runDir, "parity-audit.json"),
+      cli: { cutoverMode: false, captureD3d12: false, rtReadback: false },
+      parentEnv: { ASA_PROF_WINDOW_MS: "250" },
+    });
+    // Parent env wins by omission: spawnHidden merges this map over
+    // process.env, so leaving the key unset lets the parent value flow.
+    expect(overridden.ASA_PROF_WINDOW_MS).toBeUndefined();
+
+    const realShader = buildClientEnv({
+      outputDir: runDir,
+      hostDll: "C:/host.dll",
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      parityAuditPath: path.join(runDir, "parity-audit.json"),
+      cli: { cutoverMode: false, captureD3d12: false, realShaderCutover: true, rtReadback: false },
+      parentEnv: {},
+    });
+    expect(realShader.ASA_PROF_WINDOW_MS).toBeUndefined();
+  });
+
+  test("parses --fresh-save (default false) and resolveBenchSaveCacheDir honours OPENARK_BENCH_SAVE_DIR", () => {
+    expect(parseCliArgs(["--cutover"], {}).freshSave).toBe(false);
+    expect(parseCliArgs(["--cutover", "--fresh-save"], {}).freshSave).toBe(true);
+    expect(PROVE_RENDERER_USAGE).toContain("--fresh-save");
+    const plan = buildLaunchPlan(parseCliArgs(["--cutover", "--fresh-save"], {}));
+    expect(plan.freshSave).toBe(true);
+    expect(resolveBenchSaveCacheDir({ OPENARK_BENCH_SAVE_DIR: "C:/cache/bench" })).toBe(path.resolve("C:/cache/bench"));
+    expect(resolveBenchSaveCacheDir({})).toContain(path.join(".cache", "openark", "bench-save-AsaBenchRenderer"));
+  });
+
+  test("seedBenchSave/harvestBenchSave round-trip in a temp dir (incl. negative cases)", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-bench-save-"));
+    try {
+      const gameDir = path.join(tmp, "game");
+      const cacheDir = path.join(tmp, "cache", "bench-save-AsaBenchRenderer");
+      const saveDir = path.join(gameDir, "ShooterGame", "Saved", "SavedArksLocal", "AsaBenchRenderer");
+
+      // No cache yet: seeding is a no-op and must not invent a save dir.
+      expect(seedBenchSave(gameDir, cacheDir)).toBe(false);
+      expect(existsSync(saveDir)).toBe(false);
+
+      // Empty seed file: not a usable seed.
+      mkdirSync(cacheDir, { recursive: true });
+      writeFileSync(path.join(cacheDir, "TheIsland_WP.ark"), Buffer.from("ARK"));
+      writeFileSync(path.join(cacheDir, "LocalPlayer.arkprofile"), Buffer.alloc(0));
+      expect(seedBenchSave(gameDir, cacheDir)).toBe(false);
+
+      // Populated cache seeds into the isolated install (all files copied).
+      writeFileSync(path.join(cacheDir, "LocalPlayer.arkprofile"), Buffer.from("PROFILE"));
+      writeFileSync(path.join(cacheDir, "extra.txt"), Buffer.from("EXTRA"));
+      expect(seedBenchSave(gameDir, cacheDir)).toBe(true);
+      expect(readFileSync(path.join(saveDir, "TheIsland_WP.ark"), "utf8")).toBe("ARK");
+      expect(readFileSync(path.join(saveDir, "LocalPlayer.arkprofile"), "utf8")).toBe("PROFILE");
+      expect(readFileSync(path.join(saveDir, "extra.txt"), "utf8")).toBe("EXTRA");
+
+      // Simulate a run updating the save, then harvest atomically into a fresh cache.
+      writeFileSync(path.join(saveDir, "TheIsland_WP.ark"), Buffer.from("ARK2"));
+      writeFileSync(path.join(saveDir, "LocalPlayer.arkprofile"), Buffer.from("PROFILE2"));
+      const freshCache = path.join(tmp, "cache2");
+      expect(harvestBenchSave(gameDir, freshCache)).toBe(true);
+      expect(readFileSync(path.join(freshCache, "TheIsland_WP.ark"), "utf8")).toBe("ARK2");
+      expect(readFileSync(path.join(freshCache, "LocalPlayer.arkprofile"), "utf8")).toBe("PROFILE2");
+      expect(readdirSync(freshCache).some((f) => f.includes(".harvest-"))).toBe(false);
+      expect(statSync(path.join(freshCache, "TheIsland_WP.ark")).size).toBe(4);
+
+      // Harvest from a game dir without a save: no-op.
+      expect(harvestBenchSave(path.join(tmp, "no-game"), path.join(tmp, "cache3"))).toBe(false);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("formatParityLintHuman renders Fix these / How to do that from JSON action items, pixel_diff and pillars", () => {
+    const text = formatParityLintHuman({
+      capture_id: "c1",
+      map_name: "TheIsland_WP",
+      engine_version: "UE 5.8.3",
+      frame_index: 9,
+      error_count: 1,
+      warning_count: 0,
+      diagnostics: [{
+        code: "E010", slug: "visual-pixel-diff", severity: "Error", pillar: "VisualPixelDiff",
+        impact_score: 100, title: "pixel diff exceeded",
+        fix: "fix exposure in fs_post", how_to_do_that: "edit eval_post_mapped and re-run prove-renderer",
+      }],
+      pillar_summary: [{ pillar: "VisualPixelDiff", errors: 1, warnings: 0, status: "FAIL" }],
+      pixel_diff: {
+        width: 1920, height: 1080, failing_tile_count: 12,
+        whole_frame: {
+          delta_e_mean: 8.5, delta_e_p95: 20.1, delta_e_max: 54, ssim: 0.72,
+          luma_hist_jsd: 0.08, chroma_hist_jsd: 0.05, hf_ratio: 1.1, luma_mean_delta: 2, highlight_clip_delta_pct: 0.5,
+        },
+      },
+    } as Parameters<typeof formatParityLintHuman>[0]);
+    expect(text).toContain("Fix these:");
+    expect(text).toContain("1. [E010] pixel diff exceeded — fix exposure in fs_post");
+    expect(text).toContain("How to do that:");
+    expect(text).toContain("1. edit eval_post_mapped and re-run prove-renderer");
+    expect(text).toContain("error[E010]: pixel diff exceeded (VisualPixelDiff)");
+    expect(text).toContain("pixel_diff: 12 failing tile(s), dE mean 8.50 / p95 20.10 / max 54.00, SSIM 0.720");
+    expect(text).toContain("pillar VisualPixelDiff: 1 error(s), 0 warning(s) [FAIL]");
+
+    const clean = formatParityLintHuman({
+      capture_id: "c2", map_name: "TheIsland_WP", engine_version: "UE 5.8.3", frame_index: 9,
+      error_count: 0, warning_count: 0, diagnostics: [],
+      pillar_summary: [{ pillar: "VisualPixelDiff", errors: 0, warnings: 0, status: "PASS" }],
+    });
+    expect(clean).toContain("ALL GATES PASS");
+    expect(clean).not.toContain("Fix these:");
+  });
+
+  test("runParityLint spawns ark-render-lint exactly once (single --json spawn in lint.ts)", () => {
+    const src = readFileSync(path.join(import.meta.dir, "prove-renderer", "lint.ts"), "utf8");
+    expect(src.match(/Bun\.spawnSync/g)).toHaveLength(1);
+    expect(src).toContain("formatParityLintHuman(parsed)");
+    expect(src).toContain("json: true");
   });
 });
