@@ -268,15 +268,9 @@ fn install_vtable_slot_once(
     if current == detour {
         return false;
     }
-    // Fail closed if the per-vtable table is full; always register BEFORE patching the vtable.
+    // Fail closed on invalid pointers; always register the original BEFORE patching the vtable.
+    // `VtableOrigTable` is unlimited (zero saturation), so every valid COM vtable is retained.
     if !orig_table.insert(vtable as usize, current) {
-        if (vtable as usize) > 1 && current != 0 && orig_table.take_saturation_warning_once() {
-            eprintln!(
-                "asa-client-prof d3d12_capture: WARNING VtableOrigTable saturated at {} entries (dropping vtable 0x{:x} slot {slot})",
-                super::MAX_VTABLE_ORIG_ENTRIES,
-                vtable as usize,
-            );
-        }
         return false;
     }
     if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour) } {
@@ -370,11 +364,14 @@ fn ensure_cl_vtable_hooked_raw(cl_raw: *mut c_void, source: &str) {
     with_rt_lock(|rt| {
         let (hooked_vt, added) = hook_command_list_vtable(rt, &cl);
         if added > 0 {
-            eprintln!(
-                "asa-client-prof d3d12_capture: dynamically hooked CL vtable 0x{hooked_vt:x} via {source} (+{added} slots, cl_vtables={}, total_slots={})",
-                ORIG_CL_RESET.len(),
-                rt.patched_slots.len(),
-            );
+            let cl_vtables = ORIG_CL_RESET.len();
+            if super::should_log_dynamic_cl_vtable(cl_vtables) {
+                eprintln!(
+                    "asa-client-prof d3d12_capture: dynamically hooked CL vtable 0x{hooked_vt:x} via {source} (+{added} slots, cl_vtables={cl_vtables}, uniform_orig={}, total_slots={})",
+                    ORIG_CL_RESET.is_uniform(),
+                    rt.patched_slots.len(),
+                );
+            }
         }
     });
 }

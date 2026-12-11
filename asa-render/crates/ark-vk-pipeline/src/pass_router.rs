@@ -73,6 +73,7 @@ pub enum NativeFallbackReason {
     PipelineCreationFailed = 9,
     ExecutionFailed = 10,
     ShaderHashMismatch = 11,
+    UnboundRealResource = 12,
 }
 
 impl NativeFallbackReason {
@@ -91,6 +92,7 @@ impl NativeFallbackReason {
             9 => Some(Self::PipelineCreationFailed),
             10 => Some(Self::ExecutionFailed),
             11 => Some(Self::ShaderHashMismatch),
+            12 => Some(Self::UnboundRealResource),
             _ => None,
         }
     }
@@ -110,6 +112,7 @@ impl NativeFallbackReason {
             Self::PipelineCreationFailed => "pipeline_creation_failed",
             Self::ExecutionFailed => "execution_failed",
             Self::ShaderHashMismatch => "shader_hash_mismatch",
+            Self::UnboundRealResource => "unbound_real_resource",
         }
     }
 }
@@ -160,6 +163,10 @@ const _: () = {
     assert!(
         NativeFallbackReason::ShaderHashMismatch as u32
             == NativeFallbackReasonC::ShaderHashMismatch as u32
+    );
+    assert!(
+        NativeFallbackReason::UnboundRealResource as u32
+            == NativeFallbackReasonC::UnboundRealResource as u32
     );
 };
 
@@ -587,7 +594,7 @@ pub struct PassRouteDecision {
 }
 
 impl PassRouteDecision {
-    fn native(
+    pub(crate) fn native(
         reason: NativeFallbackReason,
         shader_sha256: String,
         spirv_hash: String,
