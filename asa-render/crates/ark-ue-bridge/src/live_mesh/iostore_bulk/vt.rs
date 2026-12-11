@@ -80,7 +80,7 @@ impl fmt::Debug for DecodedVtMip {
 impl IoStoreBulkReader {
     /// Reads raw bytes of one `FVirtualTextureDataChunk` from `.utoc`/`.ucas` by
     /// `ChunkOffset` / `ChunkSize`, enforcing `EVirtualTextureCodec::RawGPU` (`4`) and LRU caching.
-    pub fn read_vt_chunk_bytes(&mut self, req: &VtChunkRequest) -> Result<Vec<u8>, IoStoreBulkError> {
+    pub fn read_vt_chunk_bytes(&self, req: &VtChunkRequest) -> Result<Vec<u8>, IoStoreBulkError> {
         if req.codec_type != format::VT_CODEC_RAW_GPU {
             return Err(IoStoreBulkError::VirtualTextureDecode(
                 "VT chunk codec is not RawGPU (4)",
@@ -96,7 +96,7 @@ impl IoStoreBulkReader {
     /// tiles for `(layout.v_level, layout.layer_index)` with exact gutter stripping into a
     /// contiguous GPU-ready [`TextureMipData`] (`BC1`/`BC3`/`BC4`/`BC5`/`BC7`/`RGBA8`/`BGRA8`).
     pub fn decode_vt_chunk_mip(
-        &mut self,
+        &self,
         req: &VtChunkRequest,
         layout: &VtMipLayout<'_>,
     ) -> Result<TextureMipData, IoStoreBulkError> {
@@ -109,7 +109,7 @@ impl IoStoreBulkReader {
     /// directly through [`material_vt`]'s BC1/BC3/BC4/BC5/BC7 CPU decoders (`decode_normal_mip_to_rgba8`
     /// for `BC5`, `decode_mip_to_rgba8` for all other formats).
     pub fn decode_vt_chunk_mip_rgba8(
-        &mut self,
+        &self,
         req: &VtChunkRequest,
         layout: &VtMipLayout<'_>,
     ) -> Result<DecodedVtMip, IoStoreBulkError> {
@@ -142,7 +142,7 @@ impl IoStoreBulkReader {
     /// directly from `.utoc`/`.ucas` via `BulkDataDescriptor` (`BulkChunkId`, `BulkDataOffset`,
     /// `BulkDataSize`) + bounded LRU cache — never stopping at coarse resident mip-tails!
     pub fn read_virtual_texture_layer_mip_with_iostore(
-        &mut self,
+        &self,
         reader: &impl MemoryReader,
         exe_base: u64,
         vt_ptr: u64,
@@ -323,7 +323,7 @@ impl IoStoreBulkReader {
     /// Convenience wrapper taking a `UTexture2D*`, chasing `PlatformData` (`+0x160`) -> `VTData`
     /// (`+0x28`), and decoding the highest crisp VT mip up to `max_dim` (`512`–`2048`) via IoStore.
     pub fn read_texture2d_vt_mip_with_iostore(
-        &mut self,
+        &self,
         reader: &impl MemoryReader,
         exe_base: u64,
         tex_ptr: u64,
