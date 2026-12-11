@@ -8,7 +8,7 @@ Both editions share one [roadmap](STATE.md) and [CLI](asa-render/docs/OPENARK_CL
 bun tools/openark.ts --help
 bun tools/openark.ts handoff 2 2
 bun tools/openark.ts verify ark-render-lint --dry-run
-bun run check
+bun tools/check.ts
 ```
 
 The next renderer milestone is the first live ASA pass-by-pass Vulkan proof, tracked in the roadmap.
