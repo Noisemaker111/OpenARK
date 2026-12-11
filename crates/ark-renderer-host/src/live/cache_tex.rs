@@ -14,11 +14,13 @@ use ark_ue_bridge::extract::is_valid_user_range;
 use ark_ue_bridge::live_mesh::iostore_bulk::IoStoreBulkReader;
 use ark_ue_bridge::live_mesh::material_vt::{
     decode_mip_to_rgba8, decode_normal_mip_to_rgba8, read_texture2d_mip_layer_ex,
-    read_texture2d_vt_info, resolve_material_pbr, resolve_pixel_format, summarize_emissive_mip,
-    summarize_orm_mip, OrmChannelLayout, OrmChannelSummary, ResolvedMaterialPbr, ShadingModelKind,
-    MAT_INSTANCE_DOUBLE_VECTOR_PARAMS, MAT_INSTANCE_NANITE_OVERRIDE, MAT_INSTANCE_PARENT,
+    read_texture2d_vt_info, resolve_material_pbr, resolve_pixel_format, summarize_albedo_mip,
+    summarize_emissive_mip, summarize_orm_mip, AlbedoMipSummary, OrmChannelLayout,
+    OrmChannelSummary, ResolvedMaterialPbr, ShadingModelKind, MAT_INSTANCE_DOUBLE_VECTOR_PARAMS,
+    MAT_INSTANCE_NANITE_OVERRIDE, MAT_INSTANCE_PARENT, MAT_INSTANCE_SCALAR_PARAMS,
     MAT_INSTANCE_TEXTURE_PARAMS, MAT_INSTANCE_VECTOR_PARAMS,
     MAT_INTERFACE_REFERENCED_DEFAULT_TEXTURES, MAT_NANITE_OVERRIDE, PLATFORM_DATA_VT_DATA,
+    SCALAR_PARAM_STRIDE,
 };
 use ark_ue_bridge::live_mesh::{
     read_fname, read_object_name, BlendModeKind, PixelFormatKind, TextureMipData,
@@ -46,14 +48,16 @@ const DOUBLE_VECTOR_PARAM_STRIDE: u64 = 0x40;
 const IOSTORE_UPGRADE_MIN_DIM: u32 = 256;
 
 /// Persisted upload metadata keyed by GPU texture key so sibling materials hitting
-/// `backend.has_texture(key)` retain exact decoded dimensions, pixel format, and VT flag
-/// (prevents `[0, 0]` -> `1x1` `MipDegraded` audit regression on shared maps like `T_Rock_01_Albedo`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `backend.has_texture(key)` retain exact decoded dimensions, pixel format, VT flag, and
+/// optional albedo summary (prevents `[0, 0]` -> `1x1` `MipDegraded` audit regression on shared
+/// maps like `T_Rock_01_Albedo`).
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct UploadedTexMeta {
     width: u32,
     height: u32,
     format: PixelFormatKind,
     is_vt: bool,
+    albedo_summary: Option<AlbedoMipSummary>,
 }
 
 static UPLOADED_TEX_META: OnceLock<Mutex<HashMap<u64, UploadedTexMeta>>> = OnceLock::new();
@@ -62,7 +66,24 @@ fn uploaded_tex_meta_map() -> &'static Mutex<HashMap<u64, UploadedTexMeta>> {
     UPLOADED_TEX_META.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-fn record_uploaded_tex_meta(key: u64, width: u32, height: u32, format: PixelFormatKind, is_vt: bool) {
+fn record_uploaded_tex_meta(
+    key: u64,
+    width: u32,
+    height: u32,
+    format: PixelFormatKind,
+    is_vt: bool,
+) {
+    record_uploaded_tex_meta_with_summary(key, width, height, format, is_vt, None);
+}
+
+fn record_uploaded_tex_meta_with_summary(
+    key: u64,
+    width: u32,
+    height: u32,
+    format: PixelFormatKind,
+    is_vt: bool,
+    albedo_summary: Option<AlbedoMipSummary>,
+) {
     if let Ok(mut map) = uploaded_tex_meta_map().lock() {
         map.insert(
             key,
@@ -71,6 +92,7 @@ fn record_uploaded_tex_meta(key: u64, width: u32, height: u32, format: PixelForm
                 height,
                 format,
                 is_vt,
+                albedo_summary,
             },
         );
     }
@@ -118,12 +140,17 @@ where
 }
 
 /// Returns `true` if a texture object name is a Runtime Virtual Texture placeholder
-/// (`T_RVT_Default`), Pivot Painter 2.0 wind data map (`*_PivotPos_*`, `*_TipPos_*`), or engine
-/// default utility texture that must never hijack PBR Albedo / Normal / ORM channels.
+/// (`T_RVT_Default`), Pivot Painter 2.0 wind data map (`*_PivotPos_*`, `*_TipPos_*`), landscape
+/// utility `Heightmap`/`Weightmap`, UltraDynamicSky weather `Ripple_Sheet`, `UTexture2DArray`
+/// (`TA_NewGrass_*`), or engine default utility texture that must never hijack PBR Albedo /
+/// Normal / ORM / Emissive channels or count as `E003` `1x1` failures.
 pub(super) fn is_non_pbr_placeholder_texture(tex_name: &str) -> bool {
     let t = tex_name.to_ascii_lowercase();
     if t.is_empty() {
         return false;
+    }
+    if t.starts_with("ta_") {
+        return true;
     }
     for bad in [
         "t_rvt_default",
@@ -149,6 +176,15 @@ pub(super) fn is_non_pbr_placeholder_texture(tex_name: &str) -> bool {
         "blacktexture",
         "rvt_",
         "_rvt",
+        "heightmap",
+        "weightmap",
+        "ripple_sheet",
+        "ripplesheet",
+        "rain_ripple",
+        "rainripple",
+        "texturearray",
+        "cloudnoise",
+        "cloud_noise",
     ] {
         if t.contains(bad) {
             return true;
@@ -179,6 +215,12 @@ fn is_non_pbr_placeholder_param(param_name: &str) -> bool {
         "caustic",
         "shadow",
         "lightmap",
+        "ripple",
+        "rain",
+        "puddle",
+        "heightmap",
+        "weightmap",
+        "texturearray",
     ] {
         if p.contains(bad) {
             return true;
@@ -357,6 +399,13 @@ fn score_recovery_orm(
         "sss",
         "displacement",
         "height",
+        "ripple",
+        "rain",
+        "puddle",
+        "foam",
+        "caustic",
+        "cloud",
+        "noise",
     ] {
         if p.contains(bad) || t.contains(bad) {
             return (-120, layout);
@@ -390,6 +439,7 @@ fn score_recovery_orm(
         "_comp",
         "mask",
         "spec",
+        "_material",
     ] {
         if p.contains(good) {
             score += 75;
@@ -407,6 +457,10 @@ fn score_recovery_orm(
         || t.ends_with("_m")
         || t.ends_with("_l")
         || t.ends_with("_s")
+        || t.ends_with("_ma")
+        || t.ends_with("_material")
+        || t.ends_with("_cho")
+        || t.ends_with("_ao")
         || t.ends_with("_vt_orm")
         || t.ends_with("_vt_ord")
         || t.ends_with("_vt_r")
@@ -460,18 +514,278 @@ fn score_recovery_albedo(param_name: &str, tex_name: &str, comp: u8, is_srgb: Op
     score
 }
 
+/// Additional parent-chain metadata extracted alongside PBR channel recovery so
+/// `ark-material-bridge` sees the full `UMaterialInstance` parent hierarchy, scalar tiling /
+/// world-aligned parameters, and rock triplanar semantics.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct RecoveredMaterialExtras {
+    pub(super) parent_names: Vec<String>,
+    pub(super) scalar_params: Vec<(String, f32, u8)>,
+    pub(super) force_triplanar: bool,
+}
+
+fn score_recovery_color_tint(param_name: &str) -> i32 {
+    let p = param_name.to_ascii_lowercase();
+    if p.is_empty() {
+        return -100;
+    }
+    for bad in [
+        "emissive",
+        "emission",
+        "glow",
+        "subsurface",
+        "sss",
+        "transluc",
+        "scatter",
+        "backlit",
+        "specular",
+        "fresnel",
+        "normal",
+        "rough",
+        "metal",
+        "mask",
+        "wind",
+        "uv",
+        "offset",
+        "scale",
+        "tiling",
+        "layer2",
+        "layer3",
+        "layer_2",
+        "layer_3",
+        "moss",
+        "snow",
+        "wet",
+        "puddle",
+        "detail",
+        "rim",
+        "fog",
+        "water",
+        "foam",
+        "shadow",
+        "ambient",
+        "ao",
+        "height",
+        "pivot",
+        "channel",
+    ] {
+        if p.contains(bad) {
+            return -100;
+        }
+    }
+    for high in [
+        "basecolor",
+        "base_color",
+        "albedotint",
+        "albedo_tint",
+        "colortint",
+        "color_tint",
+        "rockcolor",
+        "rock_color",
+        "rocktint",
+        "rock_tint",
+        "cliffcolor",
+        "stonecolor",
+        "primarycolor",
+        "maincolor",
+        "diffusetint",
+        "diffuse_tint",
+    ] {
+        if p.contains(high) {
+            return 100;
+        }
+    }
+    for med in [
+        "color_01",
+        "color01",
+        "color_1",
+        "color1",
+        "color_a",
+        "tint_01",
+        "tint01",
+        "tint_1",
+        "tint1",
+        "tint_a",
+        "albedo",
+        "diffuse",
+    ] {
+        if p.contains(med) {
+            return 75;
+        }
+    }
+    if p == "tint" || p == "color" || p.ends_with("_tint") || p.ends_with("_color") {
+        return 55;
+    }
+    0
+}
+
+fn is_achromatic_near_white(c: [f32; 4]) -> bool {
+    let max_c = c[0].max(c[1]).max(c[2]);
+    let min_c = c[0].min(c[1]).min(c[2]);
+    let sat = (max_c - min_c) / max_c.max(1e-4);
+    sat < 0.08 && min_c >= 0.85
+}
+
+/// Returns `true` for shared/tileable rock materials (`MI_Shared_Rocks`, `T_Rock_01_Albedo`,
+/// `WorldAligned` cliff masters) whose base texture is a repeating tileable surface intended
+/// for world-space triplanar mapping rather than stretched 1x cliff UVs.
+pub(super) fn is_tileable_world_aligned_rock_material(
+    mat_name: &str,
+    tex_name: &str,
+    parent_names: &[String],
+) -> bool {
+    let m = mat_name.to_ascii_lowercase();
+    let t = tex_name.to_ascii_lowercase();
+    let any_parent_triplanar = parent_names.iter().any(|p| {
+        let lp = p.to_ascii_lowercase();
+        lp.contains("worldaligned")
+            || lp.contains("world_aligned")
+            || lp.contains("triplanar")
+            || lp.contains("shared_rock")
+            || lp.contains("sharedrock")
+    });
+    if any_parent_triplanar
+        || m.contains("worldaligned")
+        || m.contains("world_aligned")
+        || m.contains("triplanar")
+        || m.contains("shared_rocks")
+        || m.contains("shared_beachrocks")
+        || m.contains("sharedrock")
+        || m.contains("inst_smallrocks")
+        || m.contains("riverrocks")
+    {
+        return true;
+    }
+    t.contains("t_rock_01_albedo")
+        || t.contains("t_rock_02_albedo")
+        || t.contains("t_rock_03_albedo")
+        || t.contains("t_tiledrock")
+}
+
+/// Returns `true` when a material represents warm sunlit Island cliffs/boulders/sandstone
+/// (excluding snow/ice/volcanic/obsidian/underwater/metal/crystal/coral/ruin surfaces).
+pub(super) fn is_warm_island_rock_material(
+    mat_name: &str,
+    tex_name: &str,
+    parent_names: &[String],
+) -> bool {
+    let mut combined = mat_name.to_ascii_lowercase();
+    combined.push(' ');
+    combined.push_str(&tex_name.to_ascii_lowercase());
+    for p in parent_names {
+        combined.push(' ');
+        combined.push_str(&p.to_ascii_lowercase());
+    }
+    for exclude in [
+        "snow",
+        "ice",
+        "glacier",
+        "frost",
+        "lava",
+        "magma",
+        "volcan",
+        "obsidian",
+        "basalt",
+        "ash",
+        "charcoal",
+        "cave",
+        "underwater",
+        "ocean",
+        "coral",
+        "metal",
+        "iron",
+        "crystal",
+        "element",
+        "tek",
+        "obelisk",
+        "boss",
+        "ruin",
+        "marble",
+        "concrete",
+        "brick",
+        "chalk",
+    ] {
+        if combined.contains(exclude) {
+            return false;
+        }
+    }
+    combined.contains("shared_rocks")
+        || combined.contains("beachrocks")
+        || combined.contains("smallrocks")
+        || combined.contains("riverrocks")
+        || combined.contains("t_rock_01_albedo")
+        || combined.contains("t_rock_02_albedo")
+        || combined.contains("t_rock_03_albedo")
+        || combined.contains("t_tiledrock")
+        || combined.contains("sandstone")
+        || combined.contains("cliff")
+        || combined.contains("boulder")
+}
+
+/// Calibrated linear warm sandstone tint for achromatic tileable Island rock bases
+/// (`T_Rock_01_Albedo` on `MI_Shared_Rocks`) when UE5's material graph computes its warm
+/// world-space blend in shader nodes rather than exposing a chromatic `FVectorParameterValue`.
+pub(super) const WARM_ISLAND_SANDSTONE_TINT: [f32; 4] = [1.0, 0.72, 0.42, 1.0];
+
+/// Applies [`WARM_ISLAND_SANDSTONE_TINT`] ONLY when:
+/// - the material is a warm Island rock surface (`MI_Shared_Rocks` / `T_Rock_01_Albedo`),
+/// - no chromatic UE5 vector tint was authored (either `None` or near-white `[1, 1, 1]`), and
+/// - the decoded albedo mip is achromatic grey (`saturation < 0.16`, `mean_luma >= 0.18`).
+///
+/// Explicitly preserves any chromatic tint authored in UE5 `VectorParameterValues` and never
+/// alters already-warm sandstone textures or non-rock materials.
+pub(super) fn maybe_calibrate_neutral_rock_tint(
+    resolved: &mut ResolvedMaterialPbr,
+    extras: &RecoveredMaterialExtras,
+    is_foliage: bool,
+    is_obelisk: bool,
+    albedo_summary: Option<AlbedoMipSummary>,
+) -> bool {
+    if is_foliage || is_obelisk {
+        return false;
+    }
+    if !is_warm_island_rock_material(
+        &resolved.base.material_name,
+        &resolved.base.texture_name,
+        &extras.parent_names,
+    ) {
+        return false;
+    }
+    let tint_is_neutral = resolved
+        .color_tint
+        .is_none_or(is_achromatic_near_white)
+        && resolved
+            .base
+            .base_color
+            .is_none_or(is_achromatic_near_white);
+    if !tint_is_neutral {
+        return false;
+    }
+    let albedo_is_neutral_grey = albedo_summary.is_some_and(|s| {
+        let luma = 0.299 * s.mean_rgb[0] + 0.587 * s.mean_rgb[1] + 0.114 * s.mean_rgb[2];
+        s.saturation < 0.16 && luma >= 0.18
+    });
+    if !albedo_is_neutral_grey {
+        return false;
+    }
+    resolved.color_tint = Some(WARM_ISLAND_SANDSTONE_TINT);
+    true
+}
+
 /// Sanitizes placeholder / non-PBR texture bindings (`T_RVT_Default`, Pivot Painter `PivotPos` /
-/// `TipPos` HDR float maps) and walks the full `UMaterialInstance` parent chain,
-/// `NaniteOverrideMaterial`, and `ReferencedDefaultTextures` to recover real Normal, ORM,
-/// Albedo, and Subsurface parameters for rock cliffs (`MI_Shared_Rocks`) and palms
+/// `TipPos` HDR float maps, `Heightmap`, `TA_NewGrass_*`, `Ripple_Sheet`) across ALL 5 channels
+/// and walks the full `UMaterialInstance` parent chain, `NaniteOverrideMaterial`, and
+/// `ReferencedDefaultTextures` to recover real Normal, ORM, Albedo, Subsurface, ColorTint,
+/// parent names, and scalar tiling parameters for rock cliffs (`MI_Shared_Rocks`) and palms
 /// (`MI_BigPalm_cut_surface`, `MI_BigPalm_Bark`, `MI_BigPalm_Leaves`).
 pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
     reader: &R,
     exe_base: u64,
     mat_ptr: u64,
     resolved: &mut ResolvedMaterialPbr,
-) {
-    // 1. Evict non-PBR placeholder / unreadable HDR float maps so they never block real maps.
+) -> RecoveredMaterialExtras {
+    // 1. Evict non-PBR placeholder / unreadable HDR float maps from ALL 5 channels so they
+    //    never hijack PBR bindings or register as E003 1x1 texture failures.
     if resolved.normal_texture_ptr != 0
         && (is_non_pbr_placeholder_texture(&resolved.normal_texture_name)
             || !texture_has_decodable_format(reader, exe_base, resolved.normal_texture_ptr))
@@ -487,10 +801,25 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
         resolved.orm_texture_name.clear();
     }
     if resolved.base.albedo_texture_ptr != 0
-        && is_non_pbr_placeholder_texture(&resolved.base.texture_name)
+        && (is_non_pbr_placeholder_texture(&resolved.base.texture_name)
+            || !texture_has_decodable_format(reader, exe_base, resolved.base.albedo_texture_ptr))
     {
         resolved.base.albedo_texture_ptr = 0;
         resolved.base.texture_name.clear();
+    }
+    if resolved.emissive_texture_ptr != 0
+        && (is_non_pbr_placeholder_texture(&resolved.emissive_texture_name)
+            || !texture_has_decodable_format(reader, exe_base, resolved.emissive_texture_ptr))
+    {
+        resolved.emissive_texture_ptr = 0;
+        resolved.emissive_texture_name.clear();
+    }
+    if resolved.subsurface_texture_ptr != 0
+        && (is_non_pbr_placeholder_texture(&resolved.subsurface_texture_name)
+            || !texture_has_decodable_format(reader, exe_base, resolved.subsurface_texture_ptr))
+    {
+        resolved.subsurface_texture_ptr = 0;
+        resolved.subsurface_texture_name.clear();
     }
 
     let need_albedo = resolved.base.albedo_texture_ptr == 0;
@@ -499,15 +828,15 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
     let need_orm = resolved.orm_texture_ptr == 0 && resolved.switch_use_orm != Some(false);
     let need_sss =
         resolved.subsurface_color.is_none() && resolved.switch_use_subsurface != Some(false);
+    let need_tint = resolved.color_tint.is_none_or(is_achromatic_near_white)
+        && resolved.switch_use_color_tint != Some(false);
 
-    if !need_albedo && !need_normal && !need_orm && !need_sss {
-        return;
-    }
-
+    let mut extras = RecoveredMaterialExtras::default();
     let mut best_albedo = (0i32, 0u64, String::new());
     let mut best_normal = (0i32, 0u64, String::new());
     let mut best_orm = (0i32, 0u64, String::new(), OrmChannelLayout::Orm);
     let mut best_sss: Option<(i32, [f32; 4])> = None;
+    let mut best_tint: Option<(i32, [f32; 4])> = None;
 
     let mut visited: HashSet<u64> = HashSet::new();
     let mut queue: Vec<(u64, u32)> = vec![(mat_ptr, 0)];
@@ -519,10 +848,37 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
         if !is_valid_user_range(cur, 0x1E8) || !visited.insert(cur) {
             continue;
         }
+        if depth > 0 {
+            if let Some(name) = read_object_name(reader, exe_base, cur).filter(|s| !s.is_empty()) {
+                extras.parent_names.push(name);
+            }
+        }
         let depth_bonus = (16 - depth as i32).max(0) * 6;
+        let chain_depth_u8 = depth.min(u8::MAX as u32) as u8;
+
+        // Collect ScalarParameterValues (+0x1F0, stride 0x24) for triplanar/world-scale/tiling.
+        if is_valid_user_range(cur, (MAT_INSTANCE_SCALAR_PARAMS + 0x10) as usize) {
+            if let Some(sc_arr) = reader.read_tarray_header(cur + MAT_INSTANCE_SCALAR_PARAMS) {
+                let count = (sc_arr.num as usize).min(128);
+                for i in 0..count {
+                    let elem = sc_arr.data + (i as u64) * SCALAR_PARAM_STRIDE;
+                    let param_idx = reader.read_i32(elem).unwrap_or(0) as u32;
+                    let Some(pname) = read_fname(reader, exe_base, param_idx) else {
+                        continue;
+                    };
+                    if let Some(val) = reader.read_f32(elem + 0x10) {
+                        if val.is_finite() && extras.scalar_params.len() < 96 {
+                            extras.scalar_params.push((pname, val, chain_depth_u8));
+                        }
+                    }
+                }
+            }
+        }
 
         // Inspect TextureParameterValues (+0x220) if present on this UMaterialInstance.
-        if is_valid_user_range(cur, (MAT_INSTANCE_TEXTURE_PARAMS + 0x10) as usize) {
+        if (need_albedo || need_normal || need_orm)
+            && is_valid_user_range(cur, (MAT_INSTANCE_TEXTURE_PARAMS + 0x10) as usize)
+        {
             if let Some(tex_arr) = reader.read_tarray_header(cur + MAT_INSTANCE_TEXTURE_PARAMS) {
                 let count = (tex_arr.num as usize).min(128);
                 for i in 0..count {
@@ -561,46 +917,80 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
         }
 
         // Inspect ReferencedDefaultTextures (+0xB8) on both UMaterialInstance and base UMaterial.
-        if let Some(ref_arr) =
-            reader.read_tarray_header(cur + MAT_INTERFACE_REFERENCED_DEFAULT_TEXTURES)
-        {
-            let count = (ref_arr.num as usize).min(64);
-            for i in 0..count {
-                let Some(tex_ptr) = reader.read_u64(ref_arr.data + (i as u64) * 8) else {
-                    continue;
-                };
-                if !texture_has_decodable_format(reader, exe_base, tex_ptr) {
-                    continue;
-                }
-                let tex_name = read_object_name(reader, exe_base, tex_ptr).unwrap_or_default();
-                let (is_srgb, comp) = read_tex_flags_local(reader, exe_base, tex_ptr);
-                // Slight tie-breaker below explicit TextureParameterValues at the same depth.
-                let ref_bonus = depth_bonus.saturating_sub(4);
+        if need_albedo || need_normal || need_orm {
+            if let Some(ref_arr) =
+                reader.read_tarray_header(cur + MAT_INTERFACE_REFERENCED_DEFAULT_TEXTURES)
+            {
+                let count = (ref_arr.num as usize).min(64);
+                for i in 0..count {
+                    let Some(tex_ptr) = reader.read_u64(ref_arr.data + (i as u64) * 8) else {
+                        continue;
+                    };
+                    if !texture_has_decodable_format(reader, exe_base, tex_ptr) {
+                        continue;
+                    }
+                    let tex_name = read_object_name(reader, exe_base, tex_ptr).unwrap_or_default();
+                    let (is_srgb, comp) = read_tex_flags_local(reader, exe_base, tex_ptr);
+                    // Slight tie-breaker below explicit TextureParameterValues at the same depth.
+                    let ref_bonus = depth_bonus.saturating_sub(4);
 
-                if need_albedo {
-                    let s = score_recovery_albedo("", &tex_name, comp, is_srgb);
-                    if s > 0 && s + ref_bonus > best_albedo.0 {
-                        best_albedo = (s + ref_bonus, tex_ptr, tex_name.clone());
+                    if need_albedo {
+                        let s = score_recovery_albedo("", &tex_name, comp, is_srgb);
+                        if s > 0 && s + ref_bonus > best_albedo.0 {
+                            best_albedo = (s + ref_bonus, tex_ptr, tex_name.clone());
+                        }
                     }
-                }
-                if need_normal {
-                    let s = score_recovery_normal("", &tex_name, comp, is_srgb);
-                    if s > 0 && s + ref_bonus > best_normal.0 {
-                        best_normal = (s + ref_bonus, tex_ptr, tex_name.clone());
+                    if need_normal {
+                        let s = score_recovery_normal("", &tex_name, comp, is_srgb);
+                        if s > 0 && s + ref_bonus > best_normal.0 {
+                            best_normal = (s + ref_bonus, tex_ptr, tex_name.clone());
+                        }
                     }
-                }
-                if need_orm {
-                    let (s, layout) = score_recovery_orm("", &tex_name, comp, is_srgb);
-                    if s > 0 && s + ref_bonus > best_orm.0 {
-                        best_orm = (s + ref_bonus, tex_ptr, tex_name, layout);
+                    if need_orm {
+                        let (s, layout) = score_recovery_orm("", &tex_name, comp, is_srgb);
+                        if s > 0 && s + ref_bonus > best_orm.0 {
+                            best_orm = (s + ref_bonus, tex_ptr, tex_name, layout);
+                        }
                     }
                 }
             }
         }
 
-        // Recover Subsurface / Backlit / Scatter vector color across parent chain & NaniteOverride.
-        if need_sss && is_valid_user_range(cur, (MAT_INSTANCE_DOUBLE_VECTOR_PARAMS + 0x10) as usize)
+        // Recover Subsurface & primary Albedo/Rock ColorTint vectors across parent chain & NaniteOverride.
+        if (need_sss || need_tint)
+            && is_valid_user_range(cur, (MAT_INSTANCE_DOUBLE_VECTOR_PARAMS + 0x10) as usize)
         {
+            let mut consider_vec = |pname: &str, c: [f32; 4]| {
+                if !c.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 4.0)
+                    || (c[0] + c[1] + c[2]) <= 0.02
+                {
+                    return;
+                }
+                let p = pname.to_ascii_lowercase();
+                if need_sss
+                    && (p.contains("subsurface")
+                        || p.contains("sss")
+                        || p.contains("transluc")
+                        || p.contains("transmission")
+                        || p.contains("scatter")
+                        || p.contains("backlit"))
+                {
+                    let s = 100 + depth_bonus;
+                    if best_sss.is_none_or(|(bs, _)| s > bs) {
+                        best_sss = Some((s, c));
+                    }
+                }
+                if need_tint {
+                    let base_score = score_recovery_color_tint(pname);
+                    if base_score > 0 && !is_achromatic_near_white(c) {
+                        let s = base_score + depth_bonus;
+                        if best_tint.is_none_or(|(bt, _)| s > bt) {
+                            best_tint = Some((s, c));
+                        }
+                    }
+                }
+            };
+
             if let Some(vec_arr) = reader.read_tarray_header(cur + MAT_INSTANCE_VECTOR_PARAMS) {
                 let count = (vec_arr.num as usize).min(128);
                 for i in 0..count {
@@ -609,16 +999,6 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
                     let Some(pname) = read_fname(reader, exe_base, param_idx) else {
                         continue;
                     };
-                    let p = pname.to_ascii_lowercase();
-                    if !(p.contains("subsurface")
-                        || p.contains("sss")
-                        || p.contains("transluc")
-                        || p.contains("transmission")
-                        || p.contains("scatter")
-                        || p.contains("backlit"))
-                    {
-                        continue;
-                    }
                     let mut raw = [0u8; 16];
                     if !reader.read_bytes(elem + 0x10, &mut raw) {
                         continue;
@@ -626,14 +1006,7 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
                     let c = std::array::from_fn(|k| {
                         f32::from_le_bytes(raw[k * 4..k * 4 + 4].try_into().unwrap())
                     });
-                    if c.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 4.0)
-                        && (c[0] + c[1] + c[2]) > 0.02
-                    {
-                        let s = 100 + depth_bonus;
-                        if best_sss.is_none_or(|(bs, _)| s > bs) {
-                            best_sss = Some((s, c));
-                        }
-                    }
+                    consider_vec(&pname, c);
                 }
             }
             if let Some(dvec_arr) =
@@ -646,16 +1019,6 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
                     let Some(pname) = read_fname(reader, exe_base, param_idx) else {
                         continue;
                     };
-                    let p = pname.to_ascii_lowercase();
-                    if !(p.contains("subsurface")
-                        || p.contains("sss")
-                        || p.contains("transluc")
-                        || p.contains("transmission")
-                        || p.contains("scatter")
-                        || p.contains("backlit"))
-                    {
-                        continue;
-                    }
                     let mut raw = [0u8; 32];
                     if !reader.read_bytes(elem + 0x10, &mut raw) {
                         continue;
@@ -663,14 +1026,7 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
                     let c = std::array::from_fn(|k| {
                         f64::from_le_bytes(raw[k * 8..k * 8 + 8].try_into().unwrap()) as f32
                     });
-                    if c.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= 4.0)
-                        && (c[0] + c[1] + c[2]) > 0.02
-                    {
-                        let s = 100 + depth_bonus;
-                        if best_sss.is_none_or(|(bs, _)| s > bs) {
-                            best_sss = Some((s, c));
-                        }
-                    }
+                    consider_vec(&pname, c);
                 }
             }
         }
@@ -715,6 +1071,18 @@ pub(super) fn recover_material_pbr_channels<R: MemoryReader>(
             resolved.subsurface_color = Some(c);
         }
     }
+    if need_tint {
+        if let Some((_, c)) = best_tint {
+            resolved.color_tint = Some(c);
+        }
+    }
+
+    extras.force_triplanar = is_tileable_world_aligned_rock_material(
+        &resolved.base.material_name,
+        &resolved.base.texture_name,
+        &extras.parent_names,
+    );
+    extras
 }
 
 /// Target maximum decoded dimension for high-res resident Virtual Textures & hero albedo maps
@@ -1050,7 +1418,7 @@ impl PbrChannelCache {
         }
 
         let mut resolved = resolve_material_pbr(reader, exe_base, mat_ptr);
-        recover_material_pbr_channels(reader, exe_base, mat_ptr, &mut resolved);
+        let extras = recover_material_pbr_channels(reader, exe_base, mat_ptr, &mut resolved);
         let (skip_material, is_foliage, is_obelisk) = classify_material_flags(&resolved);
         if is_foliage
             && resolved.subsurface_color.is_none()
@@ -1070,6 +1438,14 @@ impl PbrChannelCache {
         let mut albedo_is_vt = false;
         let mut albedo_vt_layers: Vec<PixelFormatKind> = Vec::new();
         let mut has_albedo = false;
+        let mut albedo_summary: Option<AlbedoMipSummary> = None;
+        let check_warm_rock = !is_foliage
+            && !is_obelisk
+            && is_warm_island_rock_material(
+                &resolved.base.material_name,
+                &resolved.base.texture_name,
+                &extras.parent_names,
+            );
 
         // Detect multi-layer VT channels (e.g. layer 1 = BC5 normal, layer 2 = ORM) when separate
         // normal/ORM UTexture2D params weren't bound explicitly.
@@ -1105,6 +1481,9 @@ impl PbrChannelCache {
                     albedo_format = Some(mip.format);
                     albedo_is_vt = is_vt;
                     has_albedo = true;
+                    if check_warm_rock {
+                        albedo_summary = summarize_albedo_mip(&mip);
+                    }
                     if is_vt {
                         self.vt_decoded = self.vt_decoded.saturating_add(1);
                     }
@@ -1278,11 +1657,20 @@ impl PbrChannelCache {
             }
         }
 
+        maybe_calibrate_neutral_rock_tint(
+            &mut resolved,
+            &extras,
+            is_foliage,
+            is_obelisk,
+            albedo_summary,
+        );
+
         let translated = translate_resolved_material(
             mat_ptr,
             &resolved,
             is_foliage,
             is_obelisk,
+            &extras,
             &MaterialBridgeChannels {
                 albedo_dims,
                 albedo_format,
@@ -1489,14 +1877,20 @@ pub(super) fn translate_resolved_material(
     resolved: &ResolvedMaterialPbr,
     is_foliage: bool,
     is_obelisk: bool,
+    extras: &RecoveredMaterialExtras,
     ch: &MaterialBridgeChannels,
 ) -> TranslatedMaterial {
     let mut snap = RawUeMaterialSnapshot::new(&resolved.base.material_name)
         .with_id(mat_ptr)
+        .with_parent_chain(&extras.parent_names)
         .with_blend_mode(map_blend_mode_to_bridge(resolved.base.blend_mode))
         .with_shading_model(map_shading_model_to_bridge(resolved.shading_model))
         .with_two_sided(resolved.base.two_sided || is_foliage)
         .with_opacity_mask_clip(resolved.base.opacity_mask_clip);
+
+    for (name, val, depth) in &extras.scalar_params {
+        snap = snap.with_scalar_at_depth(name, *val, *depth);
+    }
 
     if let Some(v) = resolved.switch_use_color_tint {
         snap = snap.with_switch("UseColorTint", v);
@@ -1603,9 +1997,27 @@ pub(super) fn translate_resolved_material(
 
     if ch.has_orm && ch.orm_ptr != 0 {
         let o_key = channel_tex_key(ch.orm_ptr, ORM_TEX_KEY_BIT, ch.orm_vt_layer.unwrap_or(0));
+        // For single-channel BC4/G8 roughness/AO maps, omit the synthetic "ORM" param tag so
+        // `detect_orm_swizzle` selects `SingleChannel*` (reading `.r`) instead of 3-channel ORM.
+        let orm_param_name = if matches!(
+            ch.orm_format,
+            Some(PixelFormatKind::Bc4 | PixelFormatKind::G8 | PixelFormatKind::G16)
+        ) {
+            ""
+        } else {
+            orm_param_name_for_layout(resolved.orm_layout)
+        };
+        let orm_comp = if matches!(
+            ch.orm_format,
+            Some(PixelFormatKind::Bc4 | PixelFormatKind::G8 | PixelFormatKind::G16)
+        ) {
+            TextureCompression::Grayscale
+        } else {
+            TextureCompression::Masks
+        };
         snap = snap.with_texture(
             TextureSlot::new(
-                orm_param_name_for_layout(resolved.orm_layout),
+                orm_param_name,
                 &resolved.orm_texture_name,
                 o_key,
                 map_pixel_format_to_bridge(ch.orm_format),
@@ -1613,7 +2025,7 @@ pub(super) fn translate_resolved_material(
                 ch.orm_dims[0],
                 ch.orm_dims[1],
             )
-            .with_compression(TextureCompression::Masks),
+            .with_compression(orm_comp),
         );
     }
 
@@ -1697,6 +2109,13 @@ pub(super) fn translate_resolved_material(
             translated.gpu.base_color_alpha_clip[0] = 0.58;
             translated.gpu.base_color_alpha_clip[1] = 0.65;
             translated.gpu.base_color_alpha_clip[2] = 0.72;
+        }
+    }
+
+    if extras.force_triplanar && !is_foliage && !is_obelisk {
+        flags.insert(MaterialFeatureFlags::TRIPLANAR_WORLD_ALIGNED);
+        if translated.gpu.detail_triplanar_wind[2] < 0.05 {
+            translated.gpu.detail_triplanar_wind[2] = 0.45;
         }
     }
 
@@ -1872,7 +2291,7 @@ impl LiveState {
             return;
         }
         let mut resolved: ResolvedMaterialPbr = resolve_material_pbr(mem, exe_base, mat_ptr);
-        recover_material_pbr_channels(mem, exe_base, mat_ptr, &mut resolved);
+        let extras = recover_material_pbr_channels(mem, exe_base, mat_ptr, &mut resolved);
         let (skip_material, is_foliage, is_obelisk) = classify_material_flags(&resolved);
         if is_foliage
             && resolved.subsurface_color.is_none()
@@ -1890,6 +2309,14 @@ impl LiveState {
         let mut albedo_format: Option<PixelFormatKind> = None;
         let mut albedo_is_vt = false;
         let mut albedo_vt_layers: Vec<PixelFormatKind> = Vec::new();
+        let mut albedo_summary: Option<AlbedoMipSummary> = None;
+        let check_warm_rock = !is_foliage
+            && !is_obelisk
+            && is_warm_island_rock_material(
+                &resolved.base.material_name,
+                &resolved.base.texture_name,
+                &extras.parent_names,
+            );
         let tex_ptr = resolved.base.albedo_texture_ptr;
         // Obelisk materials store RGB channel masks (not direct sRGB albedo); use clean metallic PBR on Obelisk!
         let allow_tex = !skip_material && tex_ptr != 0 && !is_obelisk;
@@ -1901,6 +2328,7 @@ impl LiveState {
                         albedo_dims = [meta.width, meta.height];
                         albedo_format = Some(meta.format);
                         albedo_is_vt = meta.is_vt;
+                        albedo_summary = meta.albedo_summary;
                     }
                 } else if self.texture_attempted.insert(tex_ptr) {
                     if let Some((mip, is_vt)) = resolve_texture_mip_with_fallback(
@@ -1916,7 +2344,12 @@ impl LiveState {
                         albedo_dims = [mip.width, mip.height];
                         albedo_format = Some(mip.format);
                         albedo_is_vt = is_vt;
-                        if let Some(live_fmt) = map_albedo_pixel_format(mip.format) {
+                        if check_warm_rock {
+                            albedo_summary = summarize_albedo_mip(&mip);
+                        }
+                        if let Some(live_fmt) =
+                            map_albedo_pixel_format_for_dims(mip.format, mip.width, mip.height)
+                        {
                             has_gpu_texture = backend.upload_texture(
                                 tex_ptr,
                                 LiveTextureUpload {
@@ -1926,24 +2359,28 @@ impl LiveState {
                                     bytes: &mip.bytes,
                                 },
                             );
-                        } else if let Some(rgba8) = decode_mip_to_rgba8(&mip) {
-                            has_gpu_texture = backend.upload_texture(
-                                tex_ptr,
-                                LiveTextureUpload {
-                                    width: mip.width,
-                                    height: mip.height,
-                                    format: LiveTextureFormat::Rgba8Srgb,
-                                    bytes: &rgba8,
-                                },
-                            );
+                        }
+                        if !has_gpu_texture {
+                            if let Some(rgba8) = decode_mip_to_rgba8(&mip) {
+                                has_gpu_texture = backend.upload_texture(
+                                    tex_ptr,
+                                    LiveTextureUpload {
+                                        width: mip.width,
+                                        height: mip.height,
+                                        format: LiveTextureFormat::Rgba8Srgb,
+                                        bytes: &rgba8,
+                                    },
+                                );
+                            }
                         }
                         if has_gpu_texture {
-                            record_uploaded_tex_meta(
+                            record_uploaded_tex_meta_with_summary(
                                 tex_ptr,
                                 mip.width,
                                 mip.height,
                                 mip.format,
                                 is_vt,
+                                albedo_summary,
                             );
                             if is_vt {
                                 self.vt_textures_decoded =
@@ -1977,6 +2414,7 @@ impl LiveState {
                             Some(
                                 PixelFormatKind::Bc1
                                 | PixelFormatKind::Bc3
+                                | PixelFormatKind::Bc4
                                 | PixelFormatKind::Bc7
                                 | PixelFormatKind::Rgba8
                                 | PixelFormatKind::Bgra8,
@@ -1991,7 +2429,9 @@ impl LiveState {
             }
         }
 
-        // Upload resident/IoStore 512–1024 px decoded Normal map (BC5/RGBA8 -> linear Rgba8Unorm tangent-space).
+        // Upload resident/IoStore 512–1024 px Normal map directly via hardware linear BC
+        // (`Bc5Unorm`/`Bc7Unorm`/`Bc3Unorm`/`Bc1Unorm`, 4x VRAM cut + zero CPU unpack),
+        // falling back cleanly to CPU-unpacked `Rgba8Unorm` if non-aligned or BC unsupported.
         let mut has_normal_texture = false;
         let mut normal_dims = [0u32; 2];
         let mut normal_format: Option<PixelFormatKind> = None;
@@ -2019,34 +2459,55 @@ impl LiveState {
                         },
                     ) {
                         normal_dims = [mip.width, mip.height];
-                        normal_format = Some(mip.format);
-                        if let Some(rgba8) = decode_normal_mip_to_rgba8(&mip) {
-                            if backend.upload_texture(
+                        let mut uploaded_fmt = mip.format;
+                        let mut uploaded = false;
+                        if let Some(live_fmt) =
+                            map_linear_normal_pixel_format(mip.format, mip.width, mip.height)
+                        {
+                            uploaded = backend.upload_texture(
                                 gpu_key,
                                 LiveTextureUpload {
                                     width: mip.width,
                                     height: mip.height,
-                                    format: LiveTextureFormat::Rgba8Unorm,
-                                    bytes: &rgba8,
+                                    format: live_fmt,
+                                    bytes: &mip.bytes,
                                 },
-                            ) {
-                                record_uploaded_tex_meta(
+                            );
+                        }
+                        if !uploaded {
+                            if let Some(rgba8) = decode_normal_mip_to_rgba8(&mip) {
+                                uploaded = backend.upload_texture(
                                     gpu_key,
-                                    mip.width,
-                                    mip.height,
-                                    mip.format,
-                                    is_vt,
+                                    LiveTextureUpload {
+                                        width: mip.width,
+                                        height: mip.height,
+                                        format: LiveTextureFormat::Rgba8Unorm,
+                                        bytes: &rgba8,
+                                    },
                                 );
-                                has_normal_texture = true;
-                                normal_gpu_key = gpu_key;
+                                uploaded_fmt = PixelFormatKind::Rgba8;
                             }
+                        }
+                        if uploaded {
+                            normal_format = Some(uploaded_fmt);
+                            record_uploaded_tex_meta(
+                                gpu_key,
+                                mip.width,
+                                mip.height,
+                                uploaded_fmt,
+                                is_vt,
+                            );
+                            has_normal_texture = true;
+                            normal_gpu_key = gpu_key;
                         }
                     }
                 }
             }
         }
 
-        // Upload resident/IoStore 512–1024 px decoded ORM/ORD/MRAO/RMO map (linear Rgba8Unorm) + mean scalars.
+        // Upload resident/IoStore 512–1024 px ORM/ORD/MRAO/RMO map directly via hardware linear BC
+        // (`Bc1Unorm`/`Bc3Unorm`/`Bc4Unorm`/`Bc5Unorm`/`Bc7Unorm`/`R8Unorm`, 4–8x VRAM cut),
+        // falling back cleanly to CPU-unpacked `Rgba8Unorm` when non-aligned or BC unsupported.
         let mut has_orm_texture = false;
         let mut orm_dims = [0u32; 2];
         let mut orm_format: Option<PixelFormatKind> = None;
@@ -2076,38 +2537,57 @@ impl LiveState {
                         },
                     ) {
                         orm_dims = [mip.width, mip.height];
-                        orm_format = Some(mip.format);
                         orm_summary = summarize_orm_mip(&mip, resolved.orm_layout);
                         if let Some(sum) = orm_summary {
                             self.orm_summaries.insert(gpu_key, sum);
                         }
-                        if let Some(rgba8) = decode_mip_to_rgba8(&mip) {
-                            if backend.upload_texture(
+                        let mut uploaded_fmt = mip.format;
+                        let mut uploaded = false;
+                        if let Some(live_fmt) =
+                            map_linear_orm_pixel_format(mip.format, mip.width, mip.height)
+                        {
+                            uploaded = backend.upload_texture(
                                 gpu_key,
                                 LiveTextureUpload {
                                     width: mip.width,
                                     height: mip.height,
-                                    format: LiveTextureFormat::Rgba8Unorm,
-                                    bytes: &rgba8,
+                                    format: live_fmt,
+                                    bytes: &mip.bytes,
                                 },
-                            ) {
-                                record_uploaded_tex_meta(
+                            );
+                        }
+                        if !uploaded {
+                            if let Some(rgba8) = decode_mip_to_rgba8(&mip) {
+                                uploaded = backend.upload_texture(
                                     gpu_key,
-                                    mip.width,
-                                    mip.height,
-                                    mip.format,
-                                    is_vt,
+                                    LiveTextureUpload {
+                                        width: mip.width,
+                                        height: mip.height,
+                                        format: LiveTextureFormat::Rgba8Unorm,
+                                        bytes: &rgba8,
+                                    },
                                 );
-                                has_orm_texture = true;
-                                orm_gpu_key = gpu_key;
+                                uploaded_fmt = PixelFormatKind::Rgba8;
                             }
+                        }
+                        if uploaded {
+                            orm_format = Some(uploaded_fmt);
+                            record_uploaded_tex_meta(
+                                gpu_key,
+                                mip.width,
+                                mip.height,
+                                uploaded_fmt,
+                                is_vt,
+                            );
+                            has_orm_texture = true;
+                            orm_gpu_key = gpu_key;
                         }
                     }
                 }
             }
         }
 
-        // Upload resident/IoStore 512–1024 px decoded Emissive map (sRGB Rgba8Srgb) + extract mean color.
+        // Upload resident/IoStore 512–1024 px Emissive map (hardware sRGB BC or Rgba8Srgb fallback).
         let mut has_emissive_texture = false;
         let mut emissive_dims = [0u32; 2];
         let mut emissive_format: Option<PixelFormatKind> = None;
@@ -2135,38 +2615,65 @@ impl LiveState {
                         },
                     ) {
                         emissive_dims = [mip.width, mip.height];
-                        emissive_format = Some(mip.format);
-                        if let Some(rgba8) = decode_mip_to_rgba8(&mip) {
-                            if emissive_color.is_none() {
-                                if let Some(mean_rgb) = summarize_emissive_mip(&mip) {
-                                    emissive_color =
-                                        Some([mean_rgb[0], mean_rgb[1], mean_rgb[2], 1.0]);
-                                }
+                        if emissive_color.is_none() {
+                            if let Some(mean_rgb) = summarize_emissive_mip(&mip) {
+                                emissive_color =
+                                    Some([mean_rgb[0], mean_rgb[1], mean_rgb[2], 1.0]);
                             }
-                            if backend.upload_texture(
+                        }
+                        let mut uploaded_fmt = mip.format;
+                        let mut uploaded = false;
+                        if let Some(live_fmt) =
+                            map_albedo_pixel_format_for_dims(mip.format, mip.width, mip.height)
+                        {
+                            uploaded = backend.upload_texture(
                                 gpu_key,
                                 LiveTextureUpload {
                                     width: mip.width,
                                     height: mip.height,
-                                    format: LiveTextureFormat::Rgba8Srgb,
-                                    bytes: &rgba8,
+                                    format: live_fmt,
+                                    bytes: &mip.bytes,
                                 },
-                            ) {
-                                record_uploaded_tex_meta(
+                            );
+                        }
+                        if !uploaded {
+                            if let Some(rgba8) = decode_mip_to_rgba8(&mip) {
+                                uploaded = backend.upload_texture(
                                     gpu_key,
-                                    mip.width,
-                                    mip.height,
-                                    mip.format,
-                                    is_vt,
+                                    LiveTextureUpload {
+                                        width: mip.width,
+                                        height: mip.height,
+                                        format: LiveTextureFormat::Rgba8Srgb,
+                                        bytes: &rgba8,
+                                    },
                                 );
-                                has_emissive_texture = true;
-                                emissive_gpu_key = gpu_key;
+                                uploaded_fmt = PixelFormatKind::Rgba8;
                             }
+                        }
+                        if uploaded {
+                            emissive_format = Some(uploaded_fmt);
+                            record_uploaded_tex_meta(
+                                gpu_key,
+                                mip.width,
+                                mip.height,
+                                uploaded_fmt,
+                                is_vt,
+                            );
+                            has_emissive_texture = true;
+                            emissive_gpu_key = gpu_key;
                         }
                     }
                 }
             }
         }
+
+        maybe_calibrate_neutral_rock_tint(
+            &mut resolved,
+            &extras,
+            is_foliage,
+            is_obelisk,
+            albedo_summary,
+        );
 
         // Run Universal Black-Box Material Bridge (`ark-material-bridge`) -> 144 B `UniversalMaterialGpu`
         // + register persistent per-material GPU texture binding (Albedo + Normal + ORM + Emissive).
@@ -2175,6 +2682,7 @@ impl LiveState {
             &resolved,
             is_foliage,
             is_obelisk,
+            &extras,
             &MaterialBridgeChannels {
                 albedo_dims,
                 albedo_format,
@@ -2242,6 +2750,191 @@ impl LiveState {
         );
         self.materials.insert(mat_ptr, info);
     }
+
+    /// Shares resident bark Normal + ORM maps from a sibling wood material on the same
+    /// `UStaticMesh` (e.g. `MI_BigPalm_Bark` -> `MI_BigPalm_cut_surface` / `MI_cut_surface`)
+    /// when a tree cut-surface cap material only authors an albedo texture (`0` extra VRAM).
+    pub(super) fn inherit_sibling_wood_pbr_channels(
+        &mut self,
+        mem: &RawProcessMemory,
+        exe_base: u64,
+        material_ptrs: &[u64],
+    ) {
+        if material_ptrs.len() < 2 {
+            return;
+        }
+        let mut named: Vec<(u64, String)> = Vec::with_capacity(material_ptrs.len());
+        for &ptr in material_ptrs {
+            if ptr == 0 || !self.materials.contains_key(&ptr) {
+                continue;
+            }
+            let name = read_object_name(mem, exe_base, ptr).unwrap_or_default();
+            named.push((ptr, name));
+        }
+        let updated = apply_sibling_wood_pbr_inheritance(
+            &named,
+            &mut self.materials,
+            &mut self.material_table,
+        );
+        if let Some(backend) = self.backend.as_mut() {
+            for (mat_ptr, binding) in updated {
+                let bind_key = material_bind_key(mat_ptr);
+                backend.register_material_binding(bind_key, binding);
+            }
+        }
+    }
+}
+
+pub(super) fn is_cut_surface_material_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.contains("cut_surface")
+        || lower.contains("cutsurface")
+        || lower.contains("stumpcap")
+        || lower.contains("stump_cap")
+        || lower.contains("trunk_cap")
+        || lower.contains("bark_cap")
+}
+
+/// Pure sibling bark Normal/ORM inheritance pass shared between live mesh loading and offline tests.
+/// Returns the `(mat_ptr, LiveMaterialBinding)` entries whose GPU binding needs re-registration.
+pub(super) fn apply_sibling_wood_pbr_inheritance(
+    named_materials: &[(u64, String)],
+    materials: &mut HashMap<u64, CachedMaterialInfo>,
+    material_table: &mut MaterialTableBuilder,
+) -> Vec<(u64, LiveMaterialBinding)> {
+    // Pick the best opaque wood/bark donor on this mesh that already has Normal and/or ORM.
+    let mut best_donor: Option<(i32, CachedMaterialInfo)> = None;
+    for (ptr, name) in named_materials {
+        let Some(info) = materials.get(ptr) else {
+            continue;
+        };
+        if info.skip_material || info.is_foliage || info.is_obelisk {
+            continue;
+        }
+        if !info.has_normal_texture && !info.has_orm_texture {
+            continue;
+        }
+        let lower = name.to_ascii_lowercase();
+        let mut score = 0i32;
+        if info.has_normal_texture {
+            score += 40;
+        }
+        if info.has_orm_texture {
+            score += 40;
+        }
+        if is_solid_wood_material_name(&lower) && !is_cut_surface_material_name(&lower) {
+            score += 50;
+        }
+        if lower.contains("bark") || lower.contains("trunk") {
+            score += 25;
+        }
+        if best_donor.as_ref().is_none_or(|(bs, _)| score > *bs) {
+            best_donor = Some((score, info.clone()));
+        }
+    }
+    let Some((_, donor)) = best_donor else {
+        return Vec::new();
+    };
+
+    let mut rebind = Vec::new();
+    for (ptr, name) in named_materials {
+        if !is_cut_surface_material_name(name) {
+            continue;
+        }
+        let Some(target) = materials.get_mut(ptr) else {
+            continue;
+        };
+        if target.skip_material || target.is_foliage || target.is_obelisk {
+            continue;
+        }
+        let mut changed = false;
+        let mut flags = MaterialFeatureFlags::from_bits_truncate(target.universal_flags);
+        if !target.has_normal_texture && donor.has_normal_texture && donor.normal_texture_ptr != 0 {
+            target.normal_texture_ptr = donor.normal_texture_ptr;
+            target.normal_vt_layer = donor.normal_vt_layer;
+            target.has_normal_texture = true;
+            flags.insert(MaterialFeatureFlags::HAS_NORMAL_TEX);
+            let donor_flags = MaterialFeatureFlags::from_bits_truncate(donor.universal_flags);
+            if donor_flags.contains(MaterialFeatureFlags::NORMAL_IS_BC5) {
+                flags.insert(MaterialFeatureFlags::NORMAL_IS_BC5);
+            } else {
+                flags.remove(MaterialFeatureFlags::NORMAL_IS_BC5);
+            }
+            changed = true;
+        }
+        if !target.has_orm_texture && donor.has_orm_texture && donor.orm_texture_ptr != 0 {
+            target.orm_texture_ptr = donor.orm_texture_ptr;
+            target.orm_vt_layer = donor.orm_vt_layer;
+            target.orm_layout = donor.orm_layout;
+            target.orm_swizzle = donor.orm_swizzle;
+            target.has_orm_texture = true;
+            target.roughness = donor.roughness;
+            target.ao = donor.ao;
+            flags.insert(MaterialFeatureFlags::HAS_ORM_TEX);
+            changed = true;
+        }
+        if !changed {
+            continue;
+        }
+
+        let mut gpu_desc = material_table
+            .lookup_key(*ptr)
+            .and_then(|s| material_table.get(s))
+            .copied()
+            .unwrap_or_default();
+        gpu_desc.flags_and_swizzle[0] = flags.bits();
+        gpu_desc.flags_and_swizzle[1] = target.orm_swizzle.pack_u32();
+        gpu_desc.pbr_scalars[0] = target.roughness;
+        gpu_desc.pbr_scalars[2] = target.ao;
+        let new_slot = material_table.insert(*ptr, gpu_desc);
+        target.universal_slot = new_slot.0;
+        target.universal_flags = flags.bits();
+
+        let normal_tex_key = if target.has_normal_texture && target.normal_texture_ptr != 0 {
+            channel_tex_key(
+                target.normal_texture_ptr,
+                NORMAL_TEX_KEY_BIT,
+                target.normal_vt_layer.unwrap_or(0),
+            )
+        } else {
+            0
+        };
+        let orm_tex_key = if target.has_orm_texture && target.orm_texture_ptr != 0 {
+            channel_tex_key(
+                target.orm_texture_ptr,
+                ORM_TEX_KEY_BIT,
+                target.orm_vt_layer.unwrap_or(0),
+            )
+        } else {
+            0
+        };
+        let emissive_tex_key = if target.has_emissive_texture && target.emissive_texture_ptr != 0 {
+            channel_tex_key(target.emissive_texture_ptr, EMISSIVE_TEX_KEY_BIT, 0)
+        } else {
+            0
+        };
+        rebind.push((
+            *ptr,
+            LiveMaterialBinding {
+                material_slot: new_slot.0,
+                feature_flags: flags.bits(),
+                albedo_tex_key: if target.has_gpu_texture {
+                    target.albedo_texture_ptr
+                } else {
+                    0
+                },
+                normal_tex_key,
+                orm_tex_key,
+                emissive_tex_key,
+            },
+        ));
+    }
+    rebind
+}
+
+#[inline]
+const fn is_bc_block_aligned(width: u32, height: u32) -> bool {
+    width >= 4 && height >= 4 && width % 4 == 0 && height % 4 == 0
 }
 
 pub(super) fn map_albedo_pixel_format(fmt: PixelFormatKind) -> Option<LiveTextureFormat> {
@@ -2256,6 +2949,89 @@ pub(super) fn map_albedo_pixel_format(fmt: PixelFormatKind) -> Option<LiveTextur
         | PixelFormatKind::G16
         | PixelFormatKind::Bc4
         | PixelFormatKind::Bc5 => None,
+    }
+}
+
+/// Dimension-checked sRGB Albedo / Emissive GPU upload format mapper (rejects unaligned BC mips
+/// so they fall back cleanly to CPU-unpacked `Rgba8Srgb`).
+pub(super) fn map_albedo_pixel_format_for_dims(
+    fmt: PixelFormatKind,
+    width: u32,
+    height: u32,
+) -> Option<LiveTextureFormat> {
+    match fmt {
+        PixelFormatKind::Bgra8 => Some(LiveTextureFormat::Bgra8Srgb),
+        PixelFormatKind::Rgba8 => Some(LiveTextureFormat::Rgba8Srgb),
+        PixelFormatKind::Bc1 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc1Srgb)
+        }
+        PixelFormatKind::Bc2 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc2Srgb)
+        }
+        PixelFormatKind::Bc3 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc3Srgb)
+        }
+        PixelFormatKind::Bc7 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc7Srgb)
+        }
+        _ => None,
+    }
+}
+
+/// Hardware linear GPU upload format mapper for tangent-space Normal maps (`Bc5Unorm` /
+/// `Bc7Unorm` / `Bc3Unorm` / `Bc1Unorm` when 4x4 block-aligned, or `Rgba8Unorm`).
+/// Avoids 4x larger CPU RGBA8 unpacking and feeds `universal_pbr.wgsl::decode_tangent_normal`
+/// directly.
+pub(super) fn map_linear_normal_pixel_format(
+    fmt: PixelFormatKind,
+    width: u32,
+    height: u32,
+) -> Option<LiveTextureFormat> {
+    match fmt {
+        PixelFormatKind::Rgba8 => Some(LiveTextureFormat::Rgba8Unorm),
+        PixelFormatKind::Bc5 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc5Unorm)
+        }
+        PixelFormatKind::Bc7 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc7Unorm)
+        }
+        PixelFormatKind::Bc3 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc3Unorm)
+        }
+        PixelFormatKind::Bc1 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc1Unorm)
+        }
+        _ => None,
+    }
+}
+
+/// Hardware linear GPU upload format mapper for ORM / ORD / MRAO / RMO / single-channel
+/// roughness maps (`Bc1Unorm` / `Bc3Unorm` / `Bc4Unorm` / `Bc5Unorm` / `Bc7Unorm` when
+/// 4x4 block-aligned, `R8Unorm` for `G8`, or `Rgba8Unorm`).
+pub(super) fn map_linear_orm_pixel_format(
+    fmt: PixelFormatKind,
+    width: u32,
+    height: u32,
+) -> Option<LiveTextureFormat> {
+    match fmt {
+        PixelFormatKind::Rgba8 => Some(LiveTextureFormat::Rgba8Unorm),
+        PixelFormatKind::G8 => Some(LiveTextureFormat::R8Unorm),
+        PixelFormatKind::Bc1 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc1Unorm)
+        }
+        PixelFormatKind::Bc3 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc3Unorm)
+        }
+        PixelFormatKind::Bc4 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc4Unorm)
+        }
+        PixelFormatKind::Bc5 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc5Unorm)
+        }
+        PixelFormatKind::Bc7 if is_bc_block_aligned(width, height) => {
+            Some(LiveTextureFormat::Bc7Unorm)
+        }
+        _ => None,
     }
 }
 
@@ -2906,6 +3682,7 @@ mod tests {
             &cliff,
             false,
             false,
+            &RecoveredMaterialExtras::default(),
             &MaterialBridgeChannels {
                 albedo_dims: [1024, 1024],
                 albedo_format: Some(PixelFormatKind::Bc7),
@@ -2958,6 +3735,7 @@ mod tests {
             &tek,
             false,
             true,
+            &RecoveredMaterialExtras::default(),
             &MaterialBridgeChannels {
                 albedo_dims: [0, 0],
                 albedo_format: None,
@@ -3391,5 +4169,363 @@ mod tests {
         record_uploaded_tex_meta(SHARED_KEY, 1024, 1024, PixelFormatKind::Bc7, false);
         let meta = lookup_uploaded_tex_meta(SHARED_KEY).expect("shared tex meta");
         assert_eq!((meta.width, meta.height, meta.format, meta.is_vt), (1024, 1024, PixelFormatKind::Bc7, false));
+    }
+
+    #[test]
+    fn hardware_linear_bc_format_mappers_cover_bc1_bc3_bc4_bc5_bc7_and_reject_unaligned() {
+        // Normal maps: hardware linear BC5/BC7/BC3/BC1 when 4x4 aligned; None when unaligned or BGRA8.
+        assert_eq!(
+            map_linear_normal_pixel_format(PixelFormatKind::Bc5, 1024, 1024),
+            Some(LiveTextureFormat::Bc5Unorm)
+        );
+        assert_eq!(
+            map_linear_normal_pixel_format(PixelFormatKind::Bc7, 512, 512),
+            Some(LiveTextureFormat::Bc7Unorm)
+        );
+        assert_eq!(
+            map_linear_normal_pixel_format(PixelFormatKind::Bc3, 256, 256),
+            Some(LiveTextureFormat::Bc3Unorm)
+        );
+        assert_eq!(
+            map_linear_normal_pixel_format(PixelFormatKind::Bc1, 128, 128),
+            Some(LiveTextureFormat::Bc1Unorm)
+        );
+        assert_eq!(
+            map_linear_normal_pixel_format(PixelFormatKind::Rgba8, 64, 64),
+            Some(LiveTextureFormat::Rgba8Unorm)
+        );
+        assert_eq!(
+            map_linear_normal_pixel_format(PixelFormatKind::Bgra8, 64, 64),
+            None,
+            "BGRA8 linear normals must fall back to CPU RGBA8 unpack"
+        );
+        assert_eq!(
+            map_linear_normal_pixel_format(PixelFormatKind::Bc5, 6, 6),
+            None,
+            "non-4x4-aligned BC5 mip must fall back cleanly"
+        );
+
+        // ORM maps: hardware linear BC1/BC3/BC4/BC5/BC7 + R8Unorm for G8.
+        assert_eq!(
+            map_linear_orm_pixel_format(PixelFormatKind::Bc1, 1024, 1024),
+            Some(LiveTextureFormat::Bc1Unorm)
+        );
+        assert_eq!(
+            map_linear_orm_pixel_format(PixelFormatKind::Bc3, 512, 512),
+            Some(LiveTextureFormat::Bc3Unorm)
+        );
+        assert_eq!(
+            map_linear_orm_pixel_format(PixelFormatKind::Bc4, 512, 512),
+            Some(LiveTextureFormat::Bc4Unorm)
+        );
+        assert_eq!(
+            map_linear_orm_pixel_format(PixelFormatKind::Bc5, 512, 512),
+            Some(LiveTextureFormat::Bc5Unorm)
+        );
+        assert_eq!(
+            map_linear_orm_pixel_format(PixelFormatKind::Bc7, 1024, 1024),
+            Some(LiveTextureFormat::Bc7Unorm)
+        );
+        assert_eq!(
+            map_linear_orm_pixel_format(PixelFormatKind::G8, 256, 256),
+            Some(LiveTextureFormat::R8Unorm)
+        );
+        assert_eq!(
+            map_linear_orm_pixel_format(PixelFormatKind::Bc7, 3, 3),
+            None
+        );
+
+        // Single-channel BC4 ORM translates to SingleChannelRoughness (reading `.r`, matching Bc4Unorm)
+        // and BC5 normal sets NORMAL_IS_BC5!
+        let mut rock = ResolvedMaterialPbr::default();
+        rock.base.material_name = "MI_TestRock".into();
+        rock.base.texture_name = "T_TestRock_D".into();
+        rock.base.albedo_texture_ptr = 0x1001;
+        rock.normal_texture_ptr = 0x1002;
+        rock.normal_texture_name = "T_TestRock_N".into();
+        rock.orm_texture_ptr = 0x1003;
+        rock.orm_texture_name = "T_TestRock_R".into();
+        let tr = translate_resolved_material(
+            0x2000,
+            &rock,
+            false,
+            false,
+            &RecoveredMaterialExtras::default(),
+            &MaterialBridgeChannels {
+                albedo_dims: [1024, 1024],
+                albedo_format: Some(PixelFormatKind::Bc7),
+                albedo_is_vt: false,
+                albedo_vt_layers: Vec::new(),
+                has_albedo: true,
+                normal_ptr: 0x1002,
+                normal_vt_layer: None,
+                normal_dims: [1024, 1024],
+                normal_format: Some(PixelFormatKind::Bc5),
+                has_normal: true,
+                orm_ptr: 0x1003,
+                orm_vt_layer: None,
+                orm_dims: [1024, 1024],
+                orm_format: Some(PixelFormatKind::Bc4),
+                has_orm: true,
+                orm_summary: None,
+                emissive_dims: [0, 0],
+                emissive_format: None,
+                has_emissive: false,
+                emissive_color: None,
+            },
+        );
+        assert!(tr.feature_flags.contains(MaterialFeatureFlags::NORMAL_IS_BC5));
+        assert_eq!(tr.orm_swizzle, OrmChannelSwizzle::SingleChannelRoughness);
+    }
+
+    #[test]
+    fn mi_shared_rocks_evicts_ripple_sheet_binds_rock_material_triplanar_and_warm_sandstone_tint() {
+        // 1. Weather/utility placeholders rejected from ORM and E003.
+        assert!(is_non_pbr_placeholder_texture("Ripple_Sheet"));
+        assert!(is_non_pbr_placeholder_texture("Heightmap"));
+        assert!(is_non_pbr_placeholder_texture("TA_NewGrass_BCR"));
+        assert!(is_non_pbr_placeholder_texture(
+            "SM_Coral_Table_E_RGB_PivotPos_A_ParentIndexInt_UV2"
+        ));
+        let (ripple_score, _) = score_recovery_orm("RainRipples", "Ripple_Sheet", 2, Some(false));
+        assert!(ripple_score < 0, "Ripple_Sheet must never score positive as ORM");
+
+        // 2. T_Rock_01_Material scores strongly as rock ORM.
+        let (rock_mat_score, _) = score_recovery_orm("", "T_Rock_01_Material", 2, Some(false));
+        assert!(
+            rock_mat_score >= 120,
+            "T_Rock_01_Material must score strongly as ORM (got {rock_mat_score})"
+        );
+
+        // 3. MI_Shared_Rocks with neutral-grey T_Rock_01_Albedo enables triplanar world-aligned
+        //    sampling AND warm Island sandstone calibration when no chromatic UE5 tint exists.
+        let mut rocks = ResolvedMaterialPbr::default();
+        rocks.base.material_name = "MI_Shared_Rocks".into();
+        rocks.base.texture_name = "T_Rock_01_Albedo".into();
+        rocks.base.albedo_texture_ptr = 0x5001;
+        rocks.normal_texture_ptr = 0x5002;
+        rocks.normal_texture_name = "T_Rock_01_Normal".into();
+        rocks.orm_texture_ptr = 0x5003;
+        rocks.orm_texture_name = "T_Rock_01_Material".into();
+        let mut extras = RecoveredMaterialExtras::default();
+        extras.force_triplanar = is_tileable_world_aligned_rock_material(
+            &rocks.base.material_name,
+            &rocks.base.texture_name,
+            &extras.parent_names,
+        );
+        assert!(extras.force_triplanar);
+
+        let neutral_grey = AlbedoMipSummary {
+            mean_rgb: [0.58, 0.57, 0.56],
+            mean_alpha: 1.0,
+            saturation: 0.03,
+            luma_stddev: 0.11,
+        };
+        assert!(maybe_calibrate_neutral_rock_tint(
+            &mut rocks,
+            &extras,
+            false,
+            false,
+            Some(neutral_grey),
+        ));
+        assert_eq!(rocks.color_tint, Some(WARM_ISLAND_SANDSTONE_TINT));
+
+        let tr = translate_resolved_material(
+            0x5000,
+            &rocks,
+            false,
+            false,
+            &extras,
+            &MaterialBridgeChannels {
+                albedo_dims: [1024, 1024],
+                albedo_format: Some(PixelFormatKind::Bc7),
+                albedo_is_vt: false,
+                albedo_vt_layers: Vec::new(),
+                has_albedo: true,
+                normal_ptr: 0x5002,
+                normal_vt_layer: None,
+                normal_dims: [1024, 1024],
+                normal_format: Some(PixelFormatKind::Bc5),
+                has_normal: true,
+                orm_ptr: 0x5003,
+                orm_vt_layer: None,
+                orm_dims: [1024, 1024],
+                orm_format: Some(PixelFormatKind::Bc7),
+                has_orm: true,
+                orm_summary: Some(OrmChannelSummary {
+                    mean_ao: 0.88,
+                    mean_roughness: 0.84,
+                    mean_metallic: 0.0,
+                }),
+                emissive_dims: [0, 0],
+                emissive_format: None,
+                has_emissive: false,
+                emissive_color: None,
+            },
+        );
+        assert!(tr.feature_flags.contains(MaterialFeatureFlags::TRIPLANAR_WORLD_ALIGNED));
+        assert!(tr.gpu.detail_triplanar_wind[2] >= 0.35);
+        assert!(tr.gpu.base_color_alpha_clip[0] > tr.gpu.base_color_alpha_clip[2] * 1.8);
+
+        // 4. Explicit chromatic UE5 vector tint is preserved untouched, and snow/obsidian rocks are skipped.
+        let mut custom_rock = rocks.clone();
+        custom_rock.color_tint = Some([0.35, 0.52, 0.28, 1.0]);
+        assert!(!maybe_calibrate_neutral_rock_tint(
+            &mut custom_rock,
+            &extras,
+            false,
+            false,
+            Some(neutral_grey),
+        ));
+        assert_eq!(custom_rock.color_tint, Some([0.35, 0.52, 0.28, 1.0]));
+
+        let mut snow_rock = ResolvedMaterialPbr::default();
+        snow_rock.base.material_name = "MI_Snow_Rocks".into();
+        snow_rock.base.texture_name = "T_Rock_01_Albedo".into();
+        assert!(!maybe_calibrate_neutral_rock_tint(
+            &mut snow_rock,
+            &RecoveredMaterialExtras::default(),
+            false,
+            false,
+            Some(neutral_grey),
+        ));
+        assert!(snow_rock.color_tint.is_none());
+    }
+
+    #[test]
+    fn non_pbr_utility_textures_evicted_from_all_channels_for_e003() {
+        let mem = SliceMemory::new(0x10_0000, &[0u8; 0x1000]);
+        let mut resolved = ResolvedMaterialPbr::default();
+        resolved.base.material_name = "MI_Coral_Table".into();
+        resolved.base.albedo_texture_ptr = 0x10_0100;
+        resolved.base.texture_name = "TA_NewGrass_BCR".into();
+        resolved.normal_texture_ptr = 0x10_0200;
+        resolved.normal_texture_name = "Heightmap".into();
+        resolved.orm_texture_ptr = 0x10_0300;
+        resolved.orm_texture_name = "Ripple_Sheet".into();
+        resolved.emissive_texture_ptr = 0x10_0400;
+        resolved.emissive_texture_name = "SM_Coral_Table_E_RGB_PivotPos_A_ParentIndexInt_UV2".into();
+        resolved.subsurface_texture_ptr = 0x10_0500;
+        resolved.subsurface_texture_name = "T_RVT_Default".into();
+
+        let _ = recover_material_pbr_channels(&mem, 0, 0, &mut resolved);
+        assert_eq!(resolved.base.albedo_texture_ptr, 0);
+        assert_eq!(resolved.normal_texture_ptr, 0);
+        assert_eq!(resolved.orm_texture_ptr, 0);
+        assert_eq!(resolved.emissive_texture_ptr, 0);
+        assert_eq!(resolved.subsurface_texture_ptr, 0);
+    }
+
+    #[test]
+    fn sibling_wood_pbr_inheritance_binds_bark_normal_and_orm_onto_bigpalm_cut_surface() {
+        const BARK_MAT: u64 = 0x0000_0100_0000_1000;
+        const CUT_MAT: u64 = 0x0000_0100_0000_2000;
+        const BARK_NRM_TEX: u64 = 0x0000_0200_0000_0010;
+        const BARK_ORM_TEX: u64 = 0x0000_0200_0000_0020;
+        const CUT_ALB_TEX: u64 = 0x0000_0200_0000_0030;
+
+        let mut table = new_material_table_with_sentinel();
+        let mut bark_gpu = UniversalMaterialGpu::default();
+        let bark_flags = MaterialFeatureFlags::HAS_ALBEDO_TEX
+            .union(MaterialFeatureFlags::HAS_NORMAL_TEX)
+            .union(MaterialFeatureFlags::NORMAL_IS_BC5)
+            .union(MaterialFeatureFlags::HAS_ORM_TEX);
+        bark_gpu.flags_and_swizzle[0] = bark_flags.bits();
+        bark_gpu.flags_and_swizzle[1] = OrmChannelSwizzle::Ord.pack_u32();
+        let bark_slot = table.insert(BARK_MAT, bark_gpu);
+
+        let mut cut_gpu = UniversalMaterialGpu::default();
+        cut_gpu.flags_and_swizzle[0] = MaterialFeatureFlags::HAS_ALBEDO_TEX.bits();
+        let cut_slot = table.insert(CUT_MAT, cut_gpu);
+
+        let mut bark_resolved = ResolvedMaterialPbr::default();
+        bark_resolved.base.material_name = "MI_BigPalm_Bark".into();
+        bark_resolved.base.albedo_texture_ptr = 0x0000_0200_0000_0001;
+        bark_resolved.orm_layout = OrmChannelLayout::Ord;
+        let bark_info = build_cached_material_info(
+            bark_resolved,
+            false,
+            false,
+            false,
+            true,
+            [1024, 1024],
+            false,
+            BARK_NRM_TEX,
+            None,
+            true,
+            BARK_ORM_TEX,
+            None,
+            true,
+            Some(OrmChannelSummary {
+                mean_ao: 0.82,
+                mean_roughness: 0.88,
+                mean_metallic: 0.0,
+            }),
+            false,
+            None,
+            bark_slot.0,
+            bark_flags.bits(),
+            OrmChannelSwizzle::Ord,
+            material_bind_key(BARK_MAT),
+        );
+
+        let mut cut_resolved = ResolvedMaterialPbr::default();
+        cut_resolved.base.material_name = "MI_BigPalm_cut_surface".into();
+        cut_resolved.base.albedo_texture_ptr = CUT_ALB_TEX;
+        let cut_info = build_cached_material_info(
+            cut_resolved,
+            false,
+            false,
+            false,
+            true,
+            [1024, 1024],
+            false,
+            0,
+            None,
+            false,
+            0,
+            None,
+            false,
+            None,
+            false,
+            None,
+            cut_slot.0,
+            MaterialFeatureFlags::HAS_ALBEDO_TEX.bits(),
+            OrmChannelSwizzle::Orm,
+            material_bind_key(CUT_MAT),
+        );
+
+        let mut materials = HashMap::new();
+        materials.insert(BARK_MAT, bark_info);
+        materials.insert(CUT_MAT, cut_info);
+
+        let named = vec![
+            (BARK_MAT, "MI_BigPalm_Bark".to_string()),
+            (CUT_MAT, "MI_BigPalm_cut_surface".to_string()),
+        ];
+        let rebinds = apply_sibling_wood_pbr_inheritance(&named, &mut materials, &mut table);
+        assert_eq!(rebinds.len(), 1);
+        let (rebound_ptr, binding) = rebinds[0];
+        assert_eq!(rebound_ptr, CUT_MAT);
+        assert_eq!(binding.albedo_tex_key, CUT_ALB_TEX);
+        assert_eq!(
+            binding.normal_tex_key,
+            channel_tex_key(BARK_NRM_TEX, NORMAL_TEX_KEY_BIT, 0)
+        );
+        assert_eq!(
+            binding.orm_tex_key,
+            channel_tex_key(BARK_ORM_TEX, ORM_TEX_KEY_BIT, 0)
+        );
+
+        let updated_cut = &materials[&CUT_MAT];
+        assert!(updated_cut.has_normal_texture);
+        assert!(updated_cut.has_orm_texture);
+        assert_eq!(updated_cut.normal_texture_ptr, BARK_NRM_TEX);
+        assert_eq!(updated_cut.orm_texture_ptr, BARK_ORM_TEX);
+        assert_eq!(updated_cut.orm_swizzle, OrmChannelSwizzle::Ord);
+        let flags = MaterialFeatureFlags::from_bits_truncate(updated_cut.universal_flags);
+        assert!(flags.contains(MaterialFeatureFlags::HAS_NORMAL_TEX));
+        assert!(flags.contains(MaterialFeatureFlags::NORMAL_IS_BC5));
+        assert!(flags.contains(MaterialFeatureFlags::HAS_ORM_TEX));
     }
 }

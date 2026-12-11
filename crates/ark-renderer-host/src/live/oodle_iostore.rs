@@ -7,7 +7,6 @@
 //! fallback on non-Windows test hosts and optional HTTP Range fallback to the local virtual
 //! streaming proxy (`asa-client-stream`, `GET /ucas/<stem>`) when a `.ucas` is streamed.
 
-use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -28,10 +27,7 @@ use ark_ue_bridge::live_mesh::material_vt::{
     VT_TILE_OFFSET_DATA_STRIDE, VT_TILE_OFFSET_IN_CHUNK, VT_TILE_OFFSET_OFFSETS,
 };
 use ark_ue_bridge::live_mesh::nanite::{
-    self, decode_nanite_page, merge_clusters_to_mesh, read_nanite_page_streaming_states,
-    read_nanite_root_page_bytes, read_nanite_streamable_page_bytes,
-    read_static_mesh_nanite_header, read_streaming_manager_staged_pages, DecodedNaniteCluster,
-    DecodedNaniteMesh,
+    self, decode_static_mesh_nanite_budgeted, read_static_mesh_nanite_header, DecodedNaniteMesh,
 };
 use ark_ue_bridge::live_mesh::{PixelFormatKind, TextureMipData};
 
@@ -884,7 +880,50 @@ pub(crate) fn iostore_stats() -> IoStoreCacheStats {
 // ---------------------------------------------------------------------------
 
 /// Decodes a `UStaticMesh`'s Nanite clusters via an explicit [`IoStoreBulkReader`] (and optional
-/// [`VirtualStreamProxy`] fallback for streamed `.ucas` containers).
+/// [`VirtualStreamProxy`] fallback for streamed `.ucas` containers), fetching ONLY the minimal
+/// coarse-to-fine streaming pages needed to satisfy `max_triangles` and `target_lod_error`
+/// without holes, parent/child overlap, or full-mesh leaf page blowup.
+pub(crate) fn decode_nanite_mesh_with_reader_budgeted<R: MemoryReader>(
+    iostore: &mut IoStoreBulkReader,
+    virtual_proxy: Option<&VirtualStreamProxy>,
+    reader: &R,
+    exe_base: u64,
+    static_mesh_ptr: u64,
+    target_lod_error: f32,
+    max_triangles: usize,
+) -> Option<DecodedNaniteMesh> {
+    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)
+        .filter(|m| m.has_nanite_data())?;
+    let streamable_desc = read_nanite_streamable_bulk_descriptor(reader, meta.resources_ptr)
+        .filter(BulkDataDescriptor::has_iostore_location);
+
+    decode_static_mesh_nanite_budgeted(
+        reader,
+        exe_base,
+        static_mesh_ptr,
+        target_lod_error,
+        max_triangles,
+        |_page_idx, state| {
+            let desc = streamable_desc.as_ref()?;
+            let bulk_size = state.bulk_size as usize;
+            if bulk_size == 0 || bulk_size > nanite::offsets::MAX_SAFE_PAGE_BYTES {
+                return None;
+            }
+            if let Ok(bytes) = iostore.read_nanite_streamable_page_bytes(desc, state) {
+                return Some(bytes);
+            }
+            virtual_proxy.and_then(|proxy| {
+                proxy
+                    .read_bulk_descriptor_slice(desc, u64::from(state.bulk_offset), bulk_size)
+                    .ok()
+            })
+        },
+    )
+}
+
+/// Decodes a `UStaticMesh`'s Nanite clusters via an explicit [`IoStoreBulkReader`] (unbounded).
+#[cfg(test)]
+#[allow(dead_code)]
 pub(crate) fn decode_nanite_mesh_with_reader<R: MemoryReader>(
     iostore: &mut IoStoreBulkReader,
     virtual_proxy: Option<&VirtualStreamProxy>,
@@ -893,169 +932,40 @@ pub(crate) fn decode_nanite_mesh_with_reader<R: MemoryReader>(
     static_mesh_ptr: u64,
     target_lod_error: f32,
 ) -> Option<DecodedNaniteMesh> {
-    let local = iostore
-        .decode_static_mesh_nanite_with_iostore(reader, exe_base, static_mesh_ptr, target_lod_error)
-        .ok();
-    if let Some(ref mesh) = local {
-        if mesh.streamable_pages_decoded > 0 || virtual_proxy.is_none() {
-            return local;
-        }
-    }
-    if let Some(proxy) = virtual_proxy {
-        if let Some(proxy_mesh) =
-            decode_nanite_mesh_via_proxy(proxy, reader, exe_base, static_mesh_ptr, target_lod_error)
-        {
-            let better = local.as_ref().is_none_or(|l| {
-                proxy_mesh.streamable_pages_decoded > l.streamable_pages_decoded
-                    || proxy_mesh.indices.len() > l.indices.len()
-            });
-            if better {
-                return Some(proxy_mesh);
-            }
-        }
-    }
-    local
+    decode_nanite_mesh_with_reader_budgeted(
+        iostore,
+        virtual_proxy,
+        reader,
+        exe_base,
+        static_mesh_ptr,
+        target_lod_error,
+        usize::MAX,
+    )
 }
 
-/// Process-wide Nanite IoStore fallback entry point used by `cache_mesh.rs`.
-pub(crate) fn try_decode_nanite_mesh_iostore<R: MemoryReader>(
+/// Process-wide Nanite IoStore fallback entry point used by `cache_mesh.rs`, enforcing strict
+/// per-mesh `max_triangles` so large Nanite assets never decompress all leaf pages or exhaust VRAM.
+pub(crate) fn try_decode_nanite_mesh_iostore_budgeted<R: MemoryReader>(
     reader: &R,
     exe_base: u64,
     static_mesh_ptr: u64,
     target_lod_error: f32,
+    max_triangles: usize,
 ) -> Option<DecodedNaniteMesh> {
     let mut guard = global_iostore().lock().ok()?;
     let proxy = global_virtual_proxy();
     if guard.container_count() == 0 && proxy.is_none() {
         return None;
     }
-    decode_nanite_mesh_with_reader(
+    decode_nanite_mesh_with_reader_budgeted(
         &mut guard,
         proxy,
         reader,
         exe_base,
         static_mesh_ptr,
         target_lod_error,
+        max_triangles,
     )
-}
-
-fn decode_nanite_mesh_via_proxy<R: MemoryReader>(
-    proxy: &VirtualStreamProxy,
-    reader: &R,
-    exe_base: u64,
-    static_mesh_ptr: u64,
-    target_lod_error: f32,
-) -> Option<DecodedNaniteMesh> {
-    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)
-        .filter(|m| m.has_nanite_data())?;
-    let states = read_nanite_page_streaming_states(reader, &meta).filter(|s| !s.is_empty())?;
-    let streamable_desc = read_nanite_streamable_bulk_descriptor(reader, meta.resources_ptr)?;
-    if !streamable_desc.has_iostore_location() {
-        return None;
-    }
-
-    let root_count = meta.num_root_pages.min(states.len() as u32);
-    let mut staged_pages = if exe_base != 0
-        && meta.is_registered_in_streaming_manager()
-        && (states.len() as u32) > root_count
-    {
-        read_streaming_manager_staged_pages(reader, exe_base, &meta, &states)
-    } else {
-        BTreeMap::new()
-    };
-
-    let mut streaming_clusters: Vec<DecodedNaniteCluster> = Vec::new();
-    let mut streaming_groups: BTreeSet<u32> = BTreeSet::new();
-    let mut streamable_pages_decoded = 0usize;
-    let total_streaming_pages = (states.len() as u32).saturating_sub(root_count) as usize;
-
-    for page_idx in root_count..(states.len() as u32) {
-        let state = &states[page_idx as usize];
-        let bulk_size = state.bulk_size as usize;
-        if bulk_size == 0 || bulk_size > nanite::offsets::MAX_SAFE_PAGE_BYTES {
-            continue;
-        }
-        let page_bytes = read_nanite_streamable_page_bytes(reader, &meta, &states, page_idx)
-            .or_else(|| staged_pages.remove(&page_idx))
-            .or_else(|| {
-                proxy
-                    .read_bulk_descriptor_slice(
-                        &streamable_desc,
-                        u64::from(state.bulk_offset),
-                        bulk_size,
-                    )
-                    .ok()
-            });
-        let Some(bytes) = page_bytes else {
-            continue;
-        };
-        if let Ok(decoded) = decode_nanite_page(
-            &bytes,
-            meta.position_precision,
-            meta.normal_precision,
-            target_lod_error,
-        ) {
-            if !decoded.is_empty() {
-                for c in &decoded {
-                    streaming_groups.insert(c.group_index);
-                }
-                streaming_clusters.extend(decoded);
-                streamable_pages_decoded += 1;
-            }
-        }
-    }
-
-    let mut root_clusters: Vec<DecodedNaniteCluster> = Vec::new();
-    let mut root_pages_decoded = 0usize;
-    if meta.has_resident_root_data() {
-        for root_idx in 0..root_count {
-            let Some(bytes) = read_nanite_root_page_bytes(reader, &meta, &states, root_idx) else {
-                continue;
-            };
-            if let Ok(decoded) = decode_nanite_page(
-                &bytes,
-                meta.position_precision,
-                meta.normal_precision,
-                target_lod_error,
-            ) {
-                if !decoded.is_empty() {
-                    root_clusters.extend(decoded);
-                    root_pages_decoded += 1;
-                }
-            }
-        }
-    }
-
-    let source_cluster_count = streaming_clusters.len() + root_clusters.len();
-    if source_cluster_count == 0 {
-        return None;
-    }
-    let selected: Vec<DecodedNaniteCluster> = if streamable_pages_decoded > 0 {
-        let all_streaming_loaded =
-            total_streaming_pages > 0 && streamable_pages_decoded == total_streaming_pages;
-        let mut combined = Vec::with_capacity(source_cluster_count);
-        combined.extend(streaming_clusters);
-        if target_lod_error <= 0.0 {
-            for c in root_clusters {
-                let is_full_leaf = (c.flags & nanite::offsets::NANITE_CLUSTER_FLAG_FULL_LEAF) != 0;
-                let superseded = streaming_groups.contains(&c.group_index);
-                if is_full_leaf || (!all_streaming_loaded && !superseded) {
-                    combined.push(c);
-                }
-            }
-        }
-        combined
-    } else {
-        root_clusters
-    };
-
-    let selected_cluster_count = selected.len();
-    let mut mesh = merge_clusters_to_mesh(&selected);
-    mesh.source_cluster_count = source_cluster_count;
-    mesh.selected_cluster_count = selected_cluster_count;
-    mesh.root_pages_decoded = root_pages_decoded;
-    mesh.streamable_pages_decoded = streamable_pages_decoded;
-    (!mesh.positions.is_empty() && !mesh.indices.is_empty()).then_some(mesh)
 }
 
 // ---------------------------------------------------------------------------
