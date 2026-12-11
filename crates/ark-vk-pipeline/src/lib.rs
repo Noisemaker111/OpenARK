@@ -4,6 +4,7 @@
 //! Vulkan 1.3 dynamic-rendering graphics and compute pipelines with persistent `VkPipelineCache`,
 //! per-pass GPU timestamps, RGBA8 PNG / RGBA32F readback, and `ark-render-lint E010` verification.
 
+pub mod abi;
 pub mod cache;
 pub mod device;
 pub mod executor;

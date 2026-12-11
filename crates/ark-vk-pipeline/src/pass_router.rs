@@ -17,11 +17,10 @@ use ark_dxil_vk::validate::validate_spirv;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::abi::{NativeFallbackReasonC, PassEligibilityC};
+pub use crate::abi::PASS_RECEIPT_SCHEMA_VERSION;
 use crate::manifest::ManifestPsoKind;
 use crate::readback::E010VerificationSummary;
-
-/// Schema version for JSON-serialized [`PassExecutionReceipt`] & [`FrameReceiptBatch`] files.
-pub const PASS_RECEIPT_SCHEMA_VERSION: u32 = 1;
 
 /// Shader features currently unsupported for direct Vulkan 1.3 cutover (fail closed to D3D12).
 pub const UNSUPPORTED_SHADER_FEATURES: &[&str] = &[
@@ -114,6 +113,55 @@ impl NativeFallbackReason {
         }
     }
 }
+
+// Compile-time guarantee that `pass_router` serde enums match the shared `'ARKV'` C-ABI discriminants 1:1.
+const _: () = {
+    assert!(PassEligibility::NativeOnly as u32 == PassEligibilityC::NativeOnly as u32);
+    assert!(PassEligibility::ShadowVerify as u32 == PassEligibilityC::ShadowVerify as u32);
+    assert!(PassEligibility::PixelExactCutover as u32 == PassEligibilityC::PixelExactCutover as u32);
+
+    assert!(NativeFallbackReason::None as u32 == NativeFallbackReasonC::None as u32);
+    assert!(NativeFallbackReason::UnknownPso as u32 == NativeFallbackReasonC::UnknownPso as u32);
+    assert!(
+        NativeFallbackReason::UnsupportedShaderFeature as u32
+            == NativeFallbackReasonC::UnsupportedShaderFeature as u32
+    );
+    assert!(
+        NativeFallbackReason::SpirvValidationFailed as u32
+            == NativeFallbackReasonC::SpirvValidationFailed as u32
+    );
+    assert!(
+        NativeFallbackReason::MissingE010Receipt as u32
+            == NativeFallbackReasonC::MissingE010Receipt as u32
+    );
+    assert!(
+        NativeFallbackReason::E010NotPixelExact as u32
+            == NativeFallbackReasonC::E010NotPixelExact as u32
+    );
+    assert!(
+        NativeFallbackReason::E010ReceiptHashMismatch as u32
+            == NativeFallbackReasonC::E010ReceiptHashMismatch as u32
+    );
+    assert!(
+        NativeFallbackReason::PassPolicyNativeOnly as u32
+            == NativeFallbackReasonC::PassPolicyNativeOnly as u32
+    );
+    assert!(
+        NativeFallbackReason::PsoTranslationFailed as u32
+            == NativeFallbackReasonC::PsoTranslationFailed as u32
+    );
+    assert!(
+        NativeFallbackReason::PipelineCreationFailed as u32
+            == NativeFallbackReasonC::PipelineCreationFailed as u32
+    );
+    assert!(
+        NativeFallbackReason::ExecutionFailed as u32 == NativeFallbackReasonC::ExecutionFailed as u32
+    );
+    assert!(
+        NativeFallbackReason::ShaderHashMismatch as u32
+            == NativeFallbackReasonC::ShaderHashMismatch as u32
+    );
+};
 
 /// Canonical RDG pass signature binding cutover policy & `E010` receipts to one exact pass.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
