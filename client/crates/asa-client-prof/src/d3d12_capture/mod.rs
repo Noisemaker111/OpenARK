@@ -2,7 +2,7 @@
 //! pass-boundary render-target readback frame capture (`ASA_CAPTURE_D3D12_FRAME=1`, default OFF
 //! with zero overhead).
 //!
-//! Modular layout (every submodule strictly `<1,200` lines):
+//! Module layout:
 //! - [`container`]: pure FIPS 180-4 SHA-256, DXBC/DXIL container & `RTS0` root-signature parsers,
 //!   and PIX/RDG event name decoder.
 //! - [`pso_stream`]: pure bounds-checked `D3D12_PIPELINE_STATE_STREAM_DESC` subobject decoder +
@@ -880,9 +880,6 @@ pub fn detach() {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::path::Path;
-
     use super::container::test_helpers::{build_dxbc_container, build_dxil_part};
     use super::*;
 
@@ -1042,30 +1039,6 @@ mod tests {
         assert!(frame.passes[1].matched_filter);
         assert_eq!(frame.passes[0].total_draws(), 1);
         assert_eq!(frame.passes[1].total_draws(), 1);
-    }
-
-    #[test]
-    fn every_d3d12_capture_submodule_is_strictly_under_1200_lines() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/d3d12_capture");
-        let expected = [
-            "mod.rs",
-            "container.rs",
-            "pso_stream.rs",
-            "resources.rs",
-            "dump.rs",
-            "hooks.rs",
-        ];
-        for file in expected {
-            let p = dir.join(file);
-            let content = fs::read_to_string(&p)
-                .unwrap_or_else(|e| panic!("failed reading {}: {e}", p.display()));
-            let lines = content.lines().count();
-            assert!(
-                lines < 1200,
-                "submodule {} has {lines} lines (must be strictly < 1200)",
-                p.display()
-            );
-        }
     }
 
     #[cfg(windows)]

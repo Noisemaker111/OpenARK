@@ -17,7 +17,7 @@ Every product must stay independently buildable, runnable, and verifiable withou
 - **Zero premature FPS/VRAM bragging:** Performance and VRAM savings ONLY count and ONLY get reported once visuals match native UE5/UE4 1:1 with zero missing features or fallback look.
 - **Zero hacks, name-guessing, or fake-PASS lint:** Never guess shader behavior from texture/material names, never build Island-only procedural terrain/water/clouds/clutter substitutes, and never pass metadata-only lint while pixels diverge (`ark-render-lint check --strict` with `E009` missing-evidence and `E010` pixel/8×8-tile differential).
 - **`ark-patcher` separate-dir Tiny Install rule:** Performance & Bug Fixes patches the existing Steam install reversibly; Tiny Install (Streaming) ALWAYS installs fresh into its own separate `<Game> (Stream)` directory — never shrink, mutate, or delete an existing Steam install.
-- **Modular parallel file structure:** Keep renderer crates split into focused domain modules (`<1,200` lines each) with strict ownership boundaries so multiple parallel worktree agents can land changes without conflicts.
+- **Cohesive colocation, zero bloat, DRY (no line-count caps):** Colocate cohesive domain logic with clear ownership boundaries so parallel worktree agents don't collide, cut repetition and dead bloat, and **never** enforce arbitrary line-count thresholds (no `<1,200`-line rules or file-splitting churn).
 
 ## Binary, SDK & Engine Truth
 
