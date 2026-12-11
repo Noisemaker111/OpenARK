@@ -41,3 +41,7 @@ windows = { version = "0.62.2", features = [
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# Explicit empty [lints]: clarifies intent not to inherit the client workspace's
+# [workspace.lints] when built as a path dep of asa-render/client (silences cargo::missing_lints_inheritance).
+[lints]

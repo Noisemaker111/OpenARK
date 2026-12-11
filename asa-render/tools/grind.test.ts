@@ -866,7 +866,7 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(plan.phases[1].env.ASA_ALL_OPTS).toBe("1");
     expect(plan.probePhase.env.ASA_GPU_PASS_PROBE).toBe("1");
     expect(plan.probePhase.env.ASA_GPU_PASS_PROBE_OUT).toBe(plan.probeOutPath);
-    expect(plan.optRegistryCount).toBe(19);
+    expect(plan.optRegistryCount).toBe(20);
     expect(plan.bisectMaxSteps).toBeLessThanOrEqual(5);
     expect(plan.biomeScenarios).toHaveLength(6);
 
@@ -885,7 +885,7 @@ describe("Layer 3+4 hot-reload --ab grind, pre-launch lock check, and world-atla
     expect(out.biomesEnabled).toBe(true);
     expect(out.bisectEnabled).toBe(true);
     expect(out.biomeScenarioCount).toBe(6);
-    expect(out.optRegistryCount).toBe(19);
+    expect(out.optRegistryCount).toBe(20);
     expect(out.atlasSource).toContain("world-atlas.json");
     expect(out.atlasExtremeRegimes).toHaveLength(6);
     expect(out.preLaunchLockCheck).toBeDefined();

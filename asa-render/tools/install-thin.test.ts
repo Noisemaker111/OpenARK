@@ -2,6 +2,7 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -90,6 +91,33 @@ async function startLoopbackModsyncServer(
   };
 }
 
+/** Real `ark-modsync.exe` release build (built by `tools/check.ts` when missing; see pack-live.test.ts precedent). */
+const MODSYNC_RELEASE_EXE = path.join(REPO_ROOT, "target", "release", "ark-modsync.exe");
+
+/**
+ * Hermetic pack source root: a fake repo root under `tmp` whose `RUNTIME_BINARIES` srcRel paths hold the
+ * real release binaries when present, otherwise synthetic stub bytes (pack/install treat binaries as opaque
+ * SHA-256-checked blobs, so stubs exercise identical logic in a fresh worktree with no `target/release`).
+ */
+function makePackRepoRoot(tmp: string): string {
+  const fakeRoot = path.join(tmp, "pack-repo");
+  for (const spec of RUNTIME_BINARIES) {
+    const dest = path.join(fakeRoot, spec.srcRel);
+    mkdirSync(path.dirname(dest), { recursive: true });
+    const realSrc = path.join(REPO_ROOT, spec.srcRel);
+    if (existsSync(realSrc)) copyFileSync(realSrc, dest);
+    else writeFileSync(dest, `SYNTHETIC_STUB_${spec.id}_`.repeat(64));
+  }
+  const slimDest = path.join(fakeRoot, "client-seed", "small-files.filelist.txt");
+  mkdirSync(path.dirname(slimDest), { recursive: true });
+  const slimSrc = path.join(REPO_ROOT, "client-seed", "small-files.filelist.txt");
+  writeFileSync(
+    slimDest,
+    existsSync(slimSrc) ? readFileSync(slimSrc) : "ShooterGame/Binaries/Win64/ArkAscended.exe\r\n",
+  );
+  return fakeRoot;
+}
+
 describe("tools/install-thin.ts", () => {
   test("parses pack and setup CLI arguments and defaults pack to bare-metal 147.135.6.166:7877", () => {
     const defPack = parseInstallThinArgs(["pack"], REPO_ROOT);
@@ -154,7 +182,7 @@ describe("tools/install-thin.ts", () => {
         proxyPort: 8088,
         dryRun: false,
         json: false,
-        repoRoot: REPO_ROOT,
+        repoRoot: makePackRepoRoot(tmp),
       });
 
       expect(res.dryRun).toBe(false);
@@ -286,8 +314,12 @@ describe("tools/install-thin.ts", () => {
     }
   });
 
-  test("END-TO-END: empty folder -> verified binaries -> live loopback ark-modsync.exe serve -> ready Play-Jon-ARK.cmd", async () => {
-    const modsyncReleaseExe = path.join(REPO_ROOT, "target", "release", "ark-modsync.exe");
+  // Real-binary loopback proof: skipped in a fresh worktree until `tools/check.ts` builds ark-modsync
+  // (same skipIf precedent as pack-live.test.ts); runs fully wherever the release exe exists.
+  test.skipIf(!existsSync(MODSYNC_RELEASE_EXE))(
+    "END-TO-END: empty folder -> verified binaries -> live loopback ark-modsync.exe serve -> ready Play-Jon-ARK.cmd",
+    async () => {
+    const modsyncReleaseExe = MODSYNC_RELEASE_EXE;
     expect(existsSync(modsyncReleaseExe)).toBe(true);
 
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ark-install-thin-e2e-"));
@@ -322,7 +354,7 @@ describe("tools/install-thin.ts", () => {
         proxyPort: 8088,
         dryRun: false,
         json: false,
-        repoRoot: REPO_ROOT,
+        repoRoot: makePackRepoRoot(tmp),
       });
       expect(packed.compliance.ok).toBe(true);
       expect(packed.missingBinaries).toEqual([]);
@@ -419,7 +451,8 @@ describe("tools/install-thin.ts", () => {
       await srv.stop();
       rmSync(tmp, { recursive: true, force: true });
     }
-  });
+    },
+  );
 
   test("FAIL-CLOSED: tampered binary or tampered SHA256SUMS.txt aborts setup with zero files installed", async () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ark-install-thin-tamper-"));
@@ -440,7 +473,7 @@ describe("tools/install-thin.ts", () => {
         proxyPort: 8088,
         dryRun: false,
         json: false,
-        repoRoot: REPO_ROOT,
+        repoRoot: makePackRepoRoot(tmp),
       });
 
       const preflightMock = {
@@ -509,8 +542,10 @@ describe("tools/install-thin.ts", () => {
     }
   });
 
-  test("CLI subprocess: setup --skip-steam --json succeeds end-to-end and fails closed on tampered SHA256SUMS.txt", async () => {
-    const modsyncReleaseExe = path.join(REPO_ROOT, "target", "release", "ark-modsync.exe");
+  test.skipIf(!existsSync(MODSYNC_RELEASE_EXE))(
+    "CLI subprocess: setup --skip-steam --json succeeds end-to-end and fails closed on tampered SHA256SUMS.txt",
+    async () => {
+    const modsyncReleaseExe = MODSYNC_RELEASE_EXE;
     const tmp = mkdtempSync(path.join(os.tmpdir(), "ark-install-thin-cli-"));
     const serverModsDir = path.join(tmp, "srv-mods");
     const bundleDir = path.join(tmp, "bundle");
@@ -534,7 +569,7 @@ describe("tools/install-thin.ts", () => {
         proxyPort: 8088,
         dryRun: false,
         json: false,
-        repoRoot: REPO_ROOT,
+        repoRoot: makePackRepoRoot(tmp),
       });
 
       // Validate generated .cmd files have no broken caret line-continuations
@@ -603,5 +638,6 @@ describe("tools/install-thin.ts", () => {
       await srv.stop();
       rmSync(tmp, { recursive: true, force: true });
     }
-  });
+    },
+  );
 });

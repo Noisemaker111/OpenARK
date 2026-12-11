@@ -55,6 +55,17 @@ async function listRunningAsaProcesses(): Promise<string[]> {
     .map((m) => `${m[1].replace(/\.exe$/i, "")} (PID ${m[2]})`);
 }
 
+/** Nearest ancestor (incl. self) containing `.git`; `repo-check` requires the git root itself, and this cwd is the asa-render subdir. */
+function gitRootDir(): string {
+  let dir = process.cwd();
+  for (;;) {
+    if (existsSync(path.join(dir, ".git"))) return dir;
+    const parent = path.dirname(dir);
+    if (parent === dir) return process.cwd();
+    dir = parent;
+  }
+}
+
 /** `repo-check` lives in the 4th Wall tools; its JSON mode is the one source for doc drift, dumb waits and LF endings. */
 function repoCheckArgv(): string[] | null {
   const mjs = path.join(os.homedir(), "4thwall", "tools", "repo-check.mjs");
@@ -84,7 +95,13 @@ main("check", async (args) => {
   }
 
   const lanes: Record<string, () => unknown> = {
-    "cargo-test-workspace": () => exec(["cargo", "test", "--workspace"], { quiet: true }),
+    // `asa-loader`'s Windows hot-reload integration test loads a pre-built `asa_payload.dll`
+    // (it does not depend on the `asa-payload` crate), so build it once before the workspace tests
+    // or a fresh worktree fails with "asa_payload.dll not built yet".
+    "cargo-test-workspace": async () => {
+      await step("build-asa-payload", () => exec(["cargo", "build", "-p", "asa-payload"], { quiet: true }));
+      await exec(["cargo", "test", "--workspace"], { quiet: true });
+    },
 
     asatool: async () => {
       if (fresh(asatool, "crates/asatool/src", "crates/asatool/Cargo.toml", "crates/asa-abi/src") !== true) {
@@ -114,7 +131,7 @@ main("check", async (args) => {
     "repo-check-gate": async () => {
       const argv = repoCheckArgv();
       if (!argv) return console.log("  skip: repo-check not installed (~/4thwall/tools/repo-check.mjs)");
-      const res = await exec([...argv, "--json", "--no-lost-work", "."], { quiet: true, ok: [0, 1] });
+      const res = await exec([...argv, "--json", "--no-lost-work", gitRootDir()], { quiet: true, ok: [0, 1] });
       const r = JSON.parse(res.out.slice(res.out.indexOf("{"))) as { errors: string[]; warnings: string[]; dumbWaits: number };
       const gated = r.warnings.filter((w) => w.startsWith("no LF line endings") || w.startsWith("dumb wait"));
       const bad = [...r.errors, ...gated];
@@ -126,7 +143,20 @@ main("check", async (args) => {
   const shared = BUN_TEST_CANDIDATES.filter((p) => existsSync(path.resolve(p)));
   if (shared.length > 0) lanes["bun-tests"] = () => exec(["bun", "test", ...shared], { quiet: true });
   for (const f of BUN_ISOLATED_TEST_CANDIDATES.filter((p) => existsSync(path.resolve(p)))) {
-    lanes[`bun-test ${path.basename(f)}`] = () => exec(["bun", "test", f], { quiet: true });
+    if (path.basename(f) === "install-thin.test.ts") {
+      // Its loopback E2E tests drive the real ark-modsync.exe (skipIf when absent, pack-live
+      // precedent); build the release exe once here so a fresh worktree exercises them under check.
+      lanes[`bun-test ${path.basename(f)}`] = async () => {
+        if (!existsSync(path.resolve("target/release/ark-modsync.exe"))) {
+          await step("build-ark-modsync-release", () =>
+            exec(["cargo", "build", "--release", "-p", "ark-modsync"], { quiet: true }),
+          );
+        }
+        await exec(["bun", "test", f], { quiet: true });
+      };
+    } else {
+      lanes[`bun-test ${path.basename(f)}`] = () => exec(["bun", "test", f], { quiet: true });
+    }
   }
 
   lanes["process-check"] = async () => {
