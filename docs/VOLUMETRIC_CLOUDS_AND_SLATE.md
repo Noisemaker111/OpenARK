@@ -118,3 +118,66 @@ COM vtable hooks installed on the live `ID3D12Device` / `CGraphicsCommandList` v
 4. **Fail-Closed Fallback**:
    - Opt-out via `ASA_SLATE_RGBA8_REDIRECT=0` or blend override via `ASA_SLATE_BLEND_MODE=0..3`.
    - Automatically falls back to `BackbufferCopyFallback` (matching swapchain format) if D3D12 vtable hooking fails, if `0` backbuffer RTV handles can be seeded, if `DedicatedSlateRt::new` fails, or if `>= 4` consecutive active Slate frames register `0` `OMSetRenderTargets` redirect hits.
+
+---
+
+## Part C — Root Cause of Missing Hotbar Boxes & 3D-Before-Slate Direct Backbuffer Compositing
+
+### 1. Binary-Verified Root Cause (`ArkAscended.exe`, `98.15`, BuildID `26821536`, TS `0x8B49AECB`)
+
+Live cutover captures (`.runs/renderer/island-bQY4z7` with `blend_mode=3` and `.runs/renderer/island-rYESx4` with `blend_mode=2`) revealed two distinct UE 5.8.3 blend-state facts that make offscreen Slate alpha re-compositing inherently non-1:1:
+
+1. **`r.PostProcessing.PropagateAlpha` (`0x011C_F4B0`, `.data` `0x0DDC_9FB8`) is unrelated to Slate/Canvas**: all 32 xrefs in `ArkAscended.exe` are 3D post-processing/TSR/DLSS passes (`0` xrefs from Slate or `FCanvas`).
+2. **Slate `DrawElements` writes coverage alpha `(BF_One, BF_InverseSourceAlpha)`, NOT transmittance `(BF_Zero, BF_InverseSourceAlpha)`**:
+   - `FSlateRHIRenderingPolicy::DrawElements` (`0x039E_1560`, blend selector `0x039E_2671..0x039E_2698`, execute `0x039F_BFF0`) binds static blend states:
+     - `0x0DA7_1D28` (default translucent, `InitRHI` `0x02BB_2A00`, bytes at `0x02BB_2AA8..0x02BB_2AB5`): Color `(BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha)`, **Alpha `(BO_Add, BF_One, BF_InverseSourceAlpha)`**, Mask `CW_RGBA (0x0F)`.
+     - `0x0DA7_1CF8` (`PreMultipliedAlpha`, `InitRHI` `0x02BB_2D00`, `0x02BB_2DA8..0x02BB_2DB5`): Color `(BO_Add, BF_One, BF_InverseSourceAlpha)`, **Alpha `(BO_Add, BF_One, BF_InverseSourceAlpha)`**, Mask `CW_RGBA (0x0F)`.
+     - `0x0DAC_1B10` (`BLEND_Modulate`, selector `0x039D_FA40`, `InitRHI` `0x039F_CE90`): Color `(BO_Add, BF_Zero, BF_SourceColor)`, Alpha `(BO_Add, BF_One, BF_Zero)`, Mask **`CW_RGB (0x07)`**.
+   - Verified via `TranslateBlendFactor` (`0x0491_8640`) & `FD3D12DynamicRHI::RHICreateBlendState` (`0x0497_9520`): clearing the dedicated RT to `[0, 0, 0, 1]` under `blend_mode=3` produces `out.a = src.a * 1 + 1.0 * (1 - src.a) == 1.0` identically, causing `fs_post_composite` to miss `sa < 0.996` and fall into the opaque `max_rgb > 0.001` fallback.
+3. **`FCanvas` / `AHUD::DrawHUD` SDR translucent draws (hotbar backing boxes + 6 right status icons) disable alpha writes completely (`CW_RGB`)**:
+   - `FBatchedElements::PrepareShaders` (`0x02B9_78C0`, jump table `0x02B9_7A64`) binds `0x0DA7_1CB0` (`InitRHI` `0x02BB_3180`, bytes at `0x02BB_3228..0x02BB_3235`) for `SE_BLEND_Translucent (2, 7, 8, 12)` whenever SDR (`0x0DDB_E92C == 0`): Color `(BO_Add, BF_SourceAlpha, BF_InverseSourceAlpha)`, **Alpha `(BO_Add, BF_Zero, BF_One)`**, Mask **`CW_RGB (0x07)`**.
+   - `FCanvasTileRendererItem::DrawTileMesh` (`0x03FA_1583`) likewise gates `0x0DAC_4018` (`CW_RGBA`, `BF_InverseDestAlpha / BF_One`) behind `IsHDREnabled() && r.HDR.UI.CompositeMode != 0`.
+   - Even with `[0, 0, 0, 0]` clear (`blend_mode=2`), any dark translucent `FCanvas` box (`rgb ≈ 0`, `CW_RGB` leaving `dst.a == 0.0`) leaves `[0, 0, 0, 0]` on an offscreen RT and vanishes completely!
+4. **D3D12 PSO creation path**: UE 5.8.3 loads PSOs via `ID3D12PipelineLibrary1::LoadPipeline` (`[rax+0x68]` at `0x049A_9E2E`) and `ID3D12Device2::CreatePipelineState` (`[rax+0x178]` slot 47 at `0x049A_9E4F` in `0x049A_97E0`), not `CreateGraphicsPipelineState`.
+
+### 2. Primary Architecture: 3D-Before-Slate Direct Backbuffer Compositing (`SlateCapturePath::DirectBackbufferBeforeSlate`)
+
+Instead of fighting offscreen alpha reconstruction, Phase 2E now renders our Rust Vulkan 3D scene **directly into the live DXGI swapchain backbuffer BEFORE UE5's unmodified Slate + `FCanvas` pass draws on top** (default ON when `ASA_RUST_RENDERER_CUTOVER=1`; opt-out via `ASA_SLATE_DIRECT_BACKBUFFER=0`).
+
+This guarantees **100% mathematically 1:1** compositing by construction for every UI primitive — dark translucent hotbar slot boxes, right-hand status icons, fonts, inventory, Escape menu, `SBackgroundBlur`, `BLEND_Modulate`, and Workshop mod UIs — with **zero per-frame Slate clears, zero Slate `CopyResource`, and zero Slate composite shader work**.
+
+### 3. Binary-Verified UE5 Threading, Clear Behavior & D3D12 Submission Timeline
+
+Verified in `ArkAscended.exe` (`98.15`, TS `0x8B49AECB`):
+
+| Site | RVA | Verified Bytes / Behavior |
+| --- | --- | --- |
+| `FSlateRHIRenderer::DrawWindows_Private` | `0x039D_A020` | GameThread entry; enqueues `SlateDrawWindowsCommand` to RenderThread |
+| `FSlateRHIRenderer::DrawWindow_RenderThread` | `0x039D_8B30` | `[rsp+64h]` (`bClear`, set at `0x039D_8CF3..0x039D_8D0B` / `0x039D_8E11`) drives `LoadAction` at `0x039D_9126..0x039D_9144`: `0 -> ELoad (1)` (normal 3D SDR viewport does not clear), `1 -> EClear (2)` (issues `ClearRenderTargetView`) |
+| `FD3D12DynamicRHI::ProcessSubmissionQueue` | `0x0497_EFF0` | Single dedicated D3D12 Submission Thread pops `FD3D12Payload`s in strict FIFO order, calls `SubmitCommandLists` (`0x0497_FAC0`), then calls `FD3D12Viewport::PresentChecked` (`0x0499_A9A0` at `0x0497_F848`) and advances `BackBufferIndex` (`+0x120`) |
+| `D3D12Submission::SubmitCommandLists` | `0x0498_01CE` | `FF 50 50` — `call qword ptr [rax+50h]` (`ID3D12CommandQueue::ExecuteCommandLists`, slot **10**) |
+| `FD3D12ResidencyManager::ExecuteCommandLists` | `0x0498_ED12` | `FF 50 50` — `call qword ptr [rax+50h]` (`ID3D12CommandQueue::ExecuteCommandLists`, slot **10**) |
+| `D3D12RHI` render-target clear sites | `0x0494_5BEF`, `0x0496_81CA` | `FF 90 80 01 00 00` — `call qword ptr [rax+180h]` (`ID3D12GraphicsCommandList::ClearRenderTargetView`, slot **48**) |
+
+### 4. Exact Per-Frame Synchronization (Zero GameThread/SubmissionThread Races)
+
+Because UE5's GameThread (`DrawWindows_Private`) can run up to 1 frame ahead of `Present` (`r.OneFrameThreadLag = 1`), injecting Vulkan 3D on the **D3D12 Submission Thread** inside `ID3D12CommandQueue::ExecuteCommandLists` (vtable slot **10**, filtered strictly to UE5's main Direct queue `dev0 + 0xB50` and guarded by thread-local `InternalQueueSubmitGuard`) eliminates all cross-thread swapchain index and command-queue races:
+
+1. **Epoch Setup (`build_and_configure_exports`)**:
+   - Allocates a matching `R8G8B8A8_UNORM` shared Slate texture, clears it **once** to `[0, 0, 0, 0]` in `D3D12_RESOURCE_STATE_COMMON`, and configures `ark_renderer_host` with `slate_blend_mode = 1` so Pass 6 `fs_post_composite` outputs `vec4f(scene_col, 1.0)` (100% pure 3D RGB) with zero shader/ABI changes.
+   - Seeds `TRACKED_BB_RESOURCES` and `TRACKED_BB_RTVS` from `FD3D12Viewport::BackBuffers[0..N]` and hooks `ID3D12CommandQueue::ExecuteCommandLists` (slot 10), `ID3D12Device::CreateRenderTargetView` (slot 20), and `ID3D12GraphicsCommandList::ClearRenderTargetView` (slot 48).
+2. **Post-`Present` of Frame N-1 (Submission Thread)**:
+   - Arms `DirectBackbufferPhase::WaitingForFirstSubmit`, `DIRECT_3D_BEFORE_SLATE_NEEDED = true`, `SUPPRESS_BACKBUFFER_CLEAR = true` (kept continuously armed across active cutover frames so RenderThread recording Frame N's command list cannot race with Frame N-1's `Present`), and `BACKBUFFER_CLEARED_FOR_SLATE = true`.
+3. **Frame N GameThread & RenderThread**:
+   - `BeginRenderingViewFamily` submits Frame N's live world snapshot and skips UE5's 3D pass via `PerFrameCleanupIfSkipRenderer`.
+   - `DrawWindows_Private` -> `DrawWindow_RenderThread` records UE5's unmodified Slate + `FCanvas` D3D12 command lists targeting the real swapchain backbuffer.
+   - `detour_cmdlist_clear_rtv` suppresses **only** UE5 `ClearRenderTargetView` calls targeting a tracked swapchain backbuffer RTV (`TRACKED_BB_RTVS`), leaving all intermediate/blur/widget RTVs untouched.
+4. **Frame N First Direct-Queue `ExecuteCommandLists` (Submission Thread)**:
+   - Atomically claims `DIRECT_3D_BEFORE_SLATE_NEEDED` (`true -> false`; all subsequent `ExecuteCommandLists` in Frame N pass straight through).
+   - Queries `bb_idx = SwapChain->GetCurrentBackBufferIndex()`, signals `shared_fence = d3d_to_vk` on `bound.queue`, invokes `host.render_interop_frame(bb_idx, d3d_to_vk, vk_to_d3d)`, then runs `copier.wait_and_copy_composite_to_backbuffer(&bound.queue, ..., vk_to_d3d, direct_share)` which GPU-waits on `vk_to_d3d` and leaves `bb_res` in `D3D12_RESOURCE_STATE_PRESENT` (`0` / `COMMON`).
+   - Forwards UE5's unmodified Slate + `FCanvas` command lists to `orig(ExecuteCommandLists)` on the exact same queue; strict D3D12 GPU FIFO order executes Vulkan 3D -> copyback -> UE5 Slate + `FCanvas` directly onto `bb_res` (`PRESENT -> RENDER_TARGET -> PRESENT`).
+5. **Frame N `IDXGISwapChain3::Present` (Submission Thread)**:
+   - Sees `DirectPrePresentAction::PresentSlateCompositedBackbuffer` and **does not overwrite the backbuffer** — records `ark_interop_begin_present` / `ark_interop_complete_present(OK)` and calls `orig(Present)` cleanly!
+   - If a frame had `0` UE5 direct-queue submits (`Render3dFallbackBeforePresent`), renders Vulkan 3D right before `orig(Present)` as a fail-safe.
+6. **Clean Rollback, Resize & Teardown**:
+   - `HotToggle -> StockUe` (`set_cutover_desired(false)`), `ResizeBuffers`, any interop/render error, or `detach()` immediately disarms `DIRECT_3D_BEFORE_SLATE_NEEDED` and `SUPPRESS_BACKBUFFER_CLEAR`, drains GPU queues under `InternalQueueSubmitGuard`, and restores every patched COM vtable slot (including `ID3D12CommandQueue::ExecuteCommandLists` slot 10) with zero leaks or residual side effects.
