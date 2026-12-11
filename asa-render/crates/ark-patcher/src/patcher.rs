@@ -154,15 +154,34 @@ pub fn resolve_stream_dir(
 
 /// Normalize a path into comparable path components (strips Windows `\\?\` verbatim prefix,
 /// resolves `.`/`..`, and lowercases on Windows) so path-overlap checks never misfire.
+///
+/// A path that does not exist yet is resolved through its nearest existing ancestor, so a Windows
+/// 8.3 short name (`C:\Users\RUNNER~1\...`) compares equal to its long form like an existing path does.
 fn normalized_path_components(path: &Path) -> Vec<String> {
-    let resolved = if path.exists() {
-        fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-    } else if path.is_absolute() {
+    let absolute = if path.is_absolute() {
         path.to_path_buf()
     } else {
         std::env::current_dir()
             .map(|cwd| cwd.join(path))
             .unwrap_or_else(|_| path.to_path_buf())
+    };
+    let mut existing = absolute.as_path();
+    let mut missing: Vec<&std::ffi::OsStr> = Vec::new();
+    let resolved = loop {
+        if existing.exists() {
+            let mut base = fs::canonicalize(existing).unwrap_or_else(|_| existing.to_path_buf());
+            for part in missing.iter().rev() {
+                base.push(part);
+            }
+            break base;
+        }
+        match (existing.parent(), existing.file_name()) {
+            (Some(parent), Some(name)) => {
+                missing.push(name);
+                existing = parent;
+            }
+            _ => break absolute.clone(),
+        }
     };
 
     let raw_str = resolved.to_string_lossy();
