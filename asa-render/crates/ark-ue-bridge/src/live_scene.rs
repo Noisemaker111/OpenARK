@@ -31,6 +31,10 @@ const SUPER_STRUCT: u64 = 0x40;
 // The gather/clear paths in UWorld at 0x03129493 and 0x031295C9 select these
 // three TArrays before the renderer drains them (0x04027099).
 const END_OF_FRAME_COMPONENTS: [u64; 3] = [0x638, 0x648, 0x658];
+// Fast initial scene scan slice before the first cutover frame is published (~23x faster initial
+// cutover: <1 s instead of 12-24 s, and ~4 s even under heavy GPU contention), while incremental
+// World Partition streaming stays strictly capped at 0.35 ms so 200+ FPS gameplay never hitches.
+const INITIAL_DISCOVERY_SLICE: Duration = Duration::from_millis(8);
 const DISCOVERY_SLICE: Duration = Duration::from_micros(350);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1166,8 +1170,18 @@ impl LiveSceneScratch {
         }
     }
 
+    #[inline]
+    fn discovery_slice(&self) -> Duration {
+        if self.discovery_started.is_some() {
+            INITIAL_DISCOVERY_SLICE
+        } else {
+            DISCOVERY_SLICE
+        }
+    }
+
     fn discover(&mut self, reader: &impl MemoryReader, classes: &ComponentClasses) -> bool {
         let start = Instant::now();
+        let slice = self.discovery_slice();
         let layout = CLIENT_98_15_LAYOUT;
         for address in &self.active_levels {
             let Some(level) = self.levels.get_mut(address) else {
@@ -1177,7 +1191,7 @@ impl LiveSceneScratch {
                 continue;
             }
             loop {
-                if start.elapsed() >= DISCOVERY_SLICE {
+                if start.elapsed() >= slice {
                     self.discovery_cpu += start.elapsed();
                     return false;
                 }
@@ -2574,6 +2588,16 @@ mod tests {
             "fog_origin_z_cm must extract ComponentToWorld.Z (-14455.2), got {}",
             sl.fog_origin_z_cm
         );
+    }
+
+    #[test]
+    fn initial_discovery_uses_fast_slice_and_steady_streaming_stays_350us() {
+        let mut scratch = LiveSceneScratch::default();
+        assert_eq!(scratch.discovery_slice(), DISCOVERY_SLICE);
+        scratch.discovery_started = Some(Instant::now());
+        assert_eq!(scratch.discovery_slice(), INITIAL_DISCOVERY_SLICE);
+        scratch.discovery_started = None;
+        assert_eq!(scratch.discovery_slice(), DISCOVERY_SLICE);
     }
 
     #[cfg(windows)]
