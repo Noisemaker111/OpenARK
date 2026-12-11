@@ -105,10 +105,17 @@ impl LiveState {
             // Allow 1P arms (`only_owner_see` OR precomputed `FPV`/`Arms`/`1P`/`Hands` mesh name) near camera!
             let is_fpv_arms = only_owner_see || skel_meta.is_fpv_arms;
             let near_bound = radius + 50.0;
-            if !is_fpv_arms
-                && dist_sq <= near_bound * near_bound
-                && contains_camera(rows, skel_meta.meta.center, skel_meta.meta.extent)
-            {
+            // Stage 3.1: the camera-inside-bounds skip exists only for the local
+            // player's own body (`bOwnerNoSee`). A wild dino standing next to the
+            // camera (e.g. the shoreline Ankylosaurus) has an AABB that easily
+            // contains the camera point and was wrongly skipped entirely.
+            if should_skip_enclosing_skeletal(
+                is_fpv_arms,
+                owner_no_see,
+                dist_sq,
+                near_bound,
+                contains_camera(rows, skel_meta.meta.center, skel_meta.meta.extent),
+            ) {
                 continue;
             }
             let in_cam = is_fpv_arms
@@ -376,6 +383,20 @@ pub fn append_skin_bone_palette(
     count as u32
 }
 
+/// Camera-inside-bounds skip predicate: only the local player's own body
+/// (`bOwnerNoSee`, never 1P arms) may be skipped for enclosing the camera.
+/// Wild dinos near the camera must always draw (Stage 3.1 shoreline Ankylosaurus).
+#[inline]
+pub(super) fn should_skip_enclosing_skeletal(
+    is_fpv_arms: bool,
+    owner_no_see: bool,
+    dist_sq: f32,
+    near_bound_cm: f32,
+    contains_cam: bool,
+) -> bool {
+    !is_fpv_arms && owner_no_see && dist_sq <= near_bound_cm * near_bound_cm && contains_cam
+}
+
 #[inline]
 pub fn mul_affine(a: Affine, b: Affine) -> Affine {
     std::array::from_fn(|r| {
@@ -386,4 +407,45 @@ pub fn mul_affine(a: Affine, b: Affine) -> Affine {
             a[r][0] * b[0][3] + a[r][1] * b[1][3] + a[r][2] * b[2][3] + a[r][3],
         ]
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_skip_enclosing_skeletal;
+
+    #[test]
+    fn enclosing_skip_applies_only_to_owner_body_not_wild_dinos() {
+        // Shoreline Ankylosaurus ~2 m from camera: center distance 200 cm inside the
+        // radius+50 bound (370 cm) and the camera inside its AABB — must NOT skip.
+        assert!(!should_skip_enclosing_skeletal(
+            false,
+            false,
+            200.0 * 200.0,
+            370.0,
+            true
+        ));
+        // Local player's own 3P body enclosing the camera still skips.
+        assert!(should_skip_enclosing_skeletal(
+            false,
+            true,
+            200.0 * 200.0,
+            370.0,
+            true
+        ));
+        // 1P arms never skip; distant dinos never skip.
+        assert!(!should_skip_enclosing_skeletal(
+            true,
+            true,
+            100.0 * 100.0,
+            370.0,
+            true
+        ));
+        assert!(!should_skip_enclosing_skeletal(
+            false,
+            false,
+            5_000.0 * 5_000.0,
+            370.0,
+            true
+        ));
+    }
 }

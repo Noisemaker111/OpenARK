@@ -1759,6 +1759,14 @@ pub fn recommended_clutter_proj_ratio_sq(mesh_radius_cm: f32, end_cull_cm: f32) 
         // Ensure a 6 cm pebble stays visible to ~25 m and a 15 cm grass tuft to ~45 m.
         let r = (mesh_radius_cm / end).clamp(0.0015, 0.0085);
         r * r
+    } else if mesh_radius_cm < 120.0 {
+        // Stage 3.1: named ground clutter at/above 45 cm (driftwood, shoreline rocks,
+        // grass tufts) previously fell back to the coarse `0.011^2` foliage ratio and
+        // was projected-size culled well before its UE5 `EndCullDistance` (e.g. a
+        // 60 cm driftwood stick vanished at ~55 m despite a 65 m end-cull). Calibrate
+        // the ratio to the same radius/end curve so culling lands at `end_cull_cm`.
+        let r = (mesh_radius_cm / end).clamp(0.0015, 0.0110);
+        r * r
     } else {
         0.0110 * 0.0110
     }
@@ -3443,6 +3451,22 @@ mod weightmap_tests {
         assert!(diag.drop_reasons.contains(&ClutterDropReason::TranslatedInstanceSpaceOriginOffset));
         assert!(diag.drop_reasons.contains(&ClutterDropReason::AggressiveProjectedRadiusCull));
         assert!(recommended_clutter_proj_ratio_sq(10.0, 4500.0) < 0.0110 * 0.0110);
+    }
+
+    #[test]
+    fn clutter_ratio_curve_covers_driftwood_sized_props_to_end_cull() {
+        // Stage 3.1: 45..120 cm ground clutter (driftwood, tufts, shoreline rocks)
+        // must use the calibrated radius/end curve so projected-size culling lands
+        // at EndCullDistance (65 m), not at the coarse 0.011^2 foliage ratio (~55 m).
+        let coarse = 0.0110 * 0.0110;
+        let driftwood = recommended_clutter_proj_ratio_sq(60.0, 6_500.0);
+        assert!(driftwood < coarse && driftwood > 0.0);
+        // 60 cm prop at 55 m survives: rad^2 >= d^2 * ratio  (3600 >= 30.25e6 * ratio).
+        assert!(60.0 * 60.0 >= 5_500.0 * 5_500.0 * driftwood);
+        let tuft = recommended_clutter_proj_ratio_sq(45.0, 4_500.0);
+        assert!(tuft < coarse && 45.0 * 45.0 >= 4_400.0 * 4_400.0 * tuft);
+        // Large props (>= 120 cm) keep the coarse foliage ratio.
+        assert_eq!(recommended_clutter_proj_ratio_sq(200.0, 6_500.0), coarse);
     }
 
     #[test]
