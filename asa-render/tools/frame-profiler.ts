@@ -50,6 +50,11 @@ const PASS_KEYS: Record<PassName, string[]> = {
 type Rec = Record<string, unknown>;
 const rec = (v: unknown): Rec => (v && typeof v === "object" && !Array.isArray(v) ? (v as Rec) : {});
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+/** A physical duration/count: finite and >= 0, else unknown. Negative/NaN/Inf readings are never real. */
+const nonNegNum = (v: unknown): number | null => {
+  const n = num(v);
+  return n !== null && n >= 0 ? n : null;
+};
 export const round2 = (v: number): number => Math.round(v * 100) / 100;
 const round2n = (v: number | null): number | null => (v === null ? null : round2(v));
 
@@ -111,48 +116,65 @@ export function findPassGpuMs(...objs: unknown[]): { raw: Rec; source: string } 
 }
 
 export function parsePassGpuMs(raw: Rec | null, totalGpuMs: number | null): GpuBreakdown["passes_ms"] & { uninstrumented: boolean } {
+  void totalGpuMs;
   const passes = {} as Record<PassName, number | null>;
   for (const name of PASS_NAMES) {
     let v: number | null = null;
-    if (raw) for (const k of PASS_KEYS[name]) { v = num(raw[k]); if (v !== null) break; }
+    if (raw) for (const k of PASS_KEYS[name]) { v = nonNegNum(raw[k]); if (v !== null) break; }
     passes[name] = round2n(v);
   }
-  void totalGpuMs;
   return { ...passes, uninstrumented: raw === null };
 }
 
 export function computeGpuBreakdown(totalGpuMs: number | null, found: { raw: Rec; source: string } | null): GpuBreakdown {
-  const parsed = parsePassGpuMs(found?.raw ?? null, totalGpuMs);
+  const total = nonNegNum(totalGpuMs);
+  const parsed = parsePassGpuMs(found?.raw ?? null, total);
   const { uninstrumented, ...passes } = parsed;
   const present = PASS_NAMES.filter((n) => passes[n] !== null);
   const sum = present.reduce((s, n) => s + (passes[n] as number), 0);
   // Uninstrumented: nothing attributed, so the whole GPU time is unaccounted.
-  const unaccounted = totalGpuMs === null ? null : round2(totalGpuMs - sum);
+  // Over-accounting (sum > total, e.g. double-counted passes) is just as
+  // alarming as a positive gap, so the warning fires on |unaccounted|.
+  const unaccounted = total === null ? null : round2(total - sum);
   return {
-    total_gpu_ms: round2n(totalGpuMs), passes_ms: passes, uninstrumented,
+    total_gpu_ms: round2n(total), passes_ms: passes, uninstrumented,
     unaccounted_gpu_ms: unaccounted,
-    unaccounted_warning: unaccounted !== null && unaccounted > UNACCOUNTED_WARN_MS,
+    unaccounted_warning: unaccounted !== null && Math.abs(unaccounted) > UNACCOUNTED_WARN_MS,
   };
 }
 
 export function computeBudget(cpu: CpuBreakdown, gpu: GpuBreakdown, meanMs: number | null, vramLocalMb: number | null, vramSpillMb: number | null): BudgetMath {
+  // A 0 / negative / NaN / Inf reading is "unknown", never a real 0 ms stage:
+  // it must not win the bottleneck race nor silently pass the 200 FPS floor.
+  const pos = (v: number | null): number | null => (v !== null && Number.isFinite(v) && v > 0 ? v : null);
+  const nonNeg = (v: number | null): number | null => (v !== null && Number.isFinite(v) && v >= 0 ? v : null);
   const candidates: Array<{ bottleneck: BudgetMath["bottleneck"]; ms: number | null }> = [
-    { bottleneck: "gpu", ms: gpu.total_gpu_ms },
-    { bottleneck: "cpu", ms: cpu.total_cpu_ms },
-    { bottleneck: "engine", ms: cpu.engine_gpu_ms },
+    { bottleneck: "gpu", ms: pos(gpu.total_gpu_ms) },
+    { bottleneck: "cpu", ms: pos(cpu.total_cpu_ms) },
+    { bottleneck: "engine", ms: pos(cpu.engine_gpu_ms) },
   ];
-  const bottleneck = candidates.reduce((best, c) => ((c.ms ?? -1) > (best.ms ?? -1) ? c : best), candidates[0]);
+  const known = candidates.filter((c) => c.ms !== null);
+  const bottleneck = known.reduce((best, c) => ((c.ms as number) > (best.ms as number) ? c : best), known[0] ?? candidates[0]!);
   const bms = bottleneck.ms;
-  const vramGb = vramLocalMb === null ? null : round2(vramLocalMb / 1024);
+  const vramMb = pos(vramLocalMb);
+  const vramGb = vramMb === null ? null : round2(vramMb / 1024);
+  const mean = pos(meanMs);
+  // 1000 / a subnormal duration overflows to Infinity — an unrepresentable
+  // reading is unknown (null), never Infinity.
+  const fpsOf = (ms: number | null): number | null => {
+    if (ms === null) return null;
+    const fps = round2(1000 / ms);
+    return Number.isFinite(fps) && fps > 0 ? fps : null;
+  };
   return {
     bottleneck: bottleneck.bottleneck,
     bottleneck_ms: bms,
-    effective_fps: meanMs !== null && meanMs > 0 ? round2(1000 / meanMs) : bms !== null && bms > 0 ? round2(1000 / bms) : null,
-    theoretical_fps_ceiling: bms !== null && bms > 0 ? round2(1000 / bms) : null,
+    effective_fps: mean !== null ? fpsOf(mean) : fpsOf(bms),
+    theoretical_fps_ceiling: fpsOf(bms),
     ms_over_200fps_floor: bms === null ? null : round2(bms - GPU_FLOOR_MS),
     vram_gb: vramGb,
     vram_over_ceiling_gb: vramGb === null ? null : round2(vramGb - VRAM_CEILING_GB),
-    vram_spill_mb: round2n(vramSpillMb),
+    vram_spill_mb: round2n(nonNeg(vramSpillMb)),
   };
 }
 
@@ -167,17 +189,22 @@ export function selectRepresentativeWindow(matched: unknown[]): Rec | null {
   return wins[wins.length - 1];
 }
 
+/** A count/dimension: finite and >= 0. NaN/Inf/negative readings collapse to 0. */
+const count = (v: unknown): number => nonNegNum(v) ?? 0;
+
 export function rankMeshOffenders(meshes: unknown[], topN = 10): { offenders: MeshOffender[]; totalTris: number } {
   const rows = meshes.map(rec).map((m) => {
-    const drawn = num(m.drawn_instances) ?? num(m.instance_count) ?? 0;
-    const tris = num(m.decoded_tris) ?? 0;
+    const drawn = count(m.drawn_instances) || count(m.instance_count);
+    const tris = count(m.decoded_tris);
     return { asset_name: String(m.asset_name ?? m.name ?? "?"), drawn_instances: drawn, decoded_tris: tris, total_tris: drawn * tris };
-  }).filter((r) => r.total_tris > 0).sort((a, b) => b.total_tris - a.total_tris || a.asset_name.localeCompare(b.asset_name));
+  }).filter((r) => Number.isFinite(r.total_tris) && r.total_tris > 0)
+    .sort((a, b) => b.total_tris - a.total_tris || a.asset_name.localeCompare(b.asset_name));
   const totalTris = rows.reduce((s, r) => s + r.total_tris, 0);
+  const safeTotal = Number.isFinite(totalTris) && totalTris > 0 ? totalTris : 0;
   return {
-    totalTris,
+    totalTris: safeTotal,
     offenders: rows.slice(0, topN).map((r, i) => ({
-      rank: i + 1, ...r, pct_of_scene_tris: totalTris > 0 ? round2((100 * r.total_tris) / totalTris) : 0,
+      rank: i + 1, ...r, pct_of_scene_tris: safeTotal > 0 ? Math.min(100, round2((100 * r.total_tris) / safeTotal)) : 0,
     })),
   };
 }
@@ -185,21 +212,22 @@ export function rankMeshOffenders(meshes: unknown[], topN = 10): { offenders: Me
 export function rankTextureOffenders(textures: unknown[], topN = 10): { offenders: TextureOffender[]; totalBytes: number } {
   const rows = textures.map(rec).map((t) => {
     const dim = Array.isArray(t.decoded_dim) ? t.decoded_dim : Array.isArray(t.source_dim) ? t.source_dim : [0, 0];
-    const w = num(dim[0]) ?? 0, h = num(dim[1]) ?? 0;
+    const w = count(dim[0]), h = count(dim[1]);
     const fmt = String(t.pixel_format ?? "?").toUpperCase();
     const bpp = TEXTURE_BPP[fmt] ?? DEFAULT_TEXTURE_BPP;
     return {
       texture_name: String(t.texture_name ?? t.name ?? "?"), pixel_format: fmt, width: w, height: h, bpp,
-      estimated_vram_bytes: w * h * bpp, usage_count: num(t.usage_count),
+      estimated_vram_bytes: w * h * bpp, usage_count: nonNegNum(t.usage_count),
     };
-  }).filter((r) => r.estimated_vram_bytes > 0)
+  }).filter((r) => Number.isFinite(r.estimated_vram_bytes) && r.estimated_vram_bytes > 0)
     .sort((a, b) => b.estimated_vram_bytes - a.estimated_vram_bytes || (b.usage_count ?? 0) - (a.usage_count ?? 0) || a.texture_name.localeCompare(b.texture_name));
   const totalBytes = rows.reduce((s, r) => s + r.estimated_vram_bytes, 0);
+  const safeTotal = Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : 0;
   return {
-    totalBytes,
+    totalBytes: safeTotal,
     offenders: rows.slice(0, topN).map((r, i) => ({
       rank: i + 1, ...r, estimated_vram_mb: round2(r.estimated_vram_bytes / 1048576),
-      pct_of_parsed_vram: totalBytes > 0 ? round2((100 * r.estimated_vram_bytes) / totalBytes) : 0,
+      pct_of_parsed_vram: safeTotal > 0 ? Math.min(100, round2((100 * r.estimated_vram_bytes) / safeTotal)) : 0,
     })),
   };
 }
@@ -220,19 +248,20 @@ export function buildFrameProfile(input: FrameProfileInputs): FrameProfile {
   const cutover = rec(rr.cutover);
   const rsc = rec(win.real_shader_cutover);
 
-  const extract = num(rr.extract_ms);
-  const cull = num(rr.cull_ms) || num(cutover.cull_ms);
-  const upload = num(rr.upload_ms);
-  const submit = num(rr.submit_ms);
-  const totalCpu = extract === null && cull === null && upload === null && submit === null
-    ? null : round2((extract ?? 0) + (cull ?? 0) + (upload ?? 0) + (submit ?? 0));
+  const extract = nonNegNum(rr.extract_ms);
+  const cull = nonNegNum(rr.cull_ms) ?? nonNegNum(cutover.cull_ms);
+  const upload = nonNegNum(rr.upload_ms);
+  const submit = nonNegNum(rr.submit_ms);
+  const totalCpuRaw = extract === null && cull === null && upload === null && submit === null
+    ? null : (extract ?? 0) + (cull ?? 0) + (upload ?? 0) + (submit ?? 0);
+  const totalCpu = totalCpuRaw !== null && Number.isFinite(totalCpuRaw) ? round2(totalCpuRaw) : null;
   const cpu: CpuBreakdown = {
     extract_ms: round2n(extract), cull_ms: round2n(cull), upload_ms: round2n(upload), submit_ms: round2n(submit),
-    steady_mean_ms: round2n(num(rr.steady_mean_ms)), steady_max_ms: round2n(num(rr.steady_max_ms)),
-    engine_gpu_ms: round2n(num(win.gpu_ms)), total_cpu_ms: totalCpu,
+    steady_mean_ms: round2n(nonNegNum(rr.steady_mean_ms)), steady_max_ms: round2n(nonNegNum(rr.steady_max_ms)),
+    engine_gpu_ms: round2n(nonNegNum(win.gpu_ms)), total_cpu_ms: totalCpu,
   };
 
-  const totalGpu = num(rr.render_ms) ?? num(cutover.gpu_ms) ?? (num(rsc.total_vulkan_gpu_ms) || null) ?? num(win.gpu_ms);
+  const totalGpu = nonNegNum(rr.render_ms) ?? nonNegNum(cutover.gpu_ms) ?? nonNegNum(rsc.total_vulkan_gpu_ms) ?? nonNegNum(win.gpu_ms);
   const found = findPassGpuMs(win, rr, cutover, rsc, input.stageScorecard, result) ??
     (input.stageScorecard ? findPassGpuMs(rec(input.stageScorecard).result, rec(input.stageScorecard).profile) : null);
   const gpu = computeGpuBreakdown(totalGpu, found);
@@ -248,9 +277,12 @@ export function buildFrameProfile(input: FrameProfileInputs): FrameProfile {
 
   const warnings: string[] = [];
   if (gpu.uninstrumented) warnings.push("pass_gpu_ms absent: per-pass GPU breakdown uninstrumented (Agent 3.3)");
-  if (gpu.unaccounted_warning) warnings.push(`unaccounted_gpu_ms=${gpu.unaccounted_gpu_ms} > ${UNACCOUNTED_WARN_MS} ms`);
-  if ((budget.ms_over_200fps_floor ?? 0) > 0) warnings.push(`bottleneck ${budget.bottleneck} ${budget.bottleneck_ms} ms is ${budget.ms_over_200fps_floor} ms over the 5.0 ms / 200 FPS floor`);
-  if ((budget.vram_over_ceiling_gb ?? 0) > 0) warnings.push(`vram ${budget.vram_gb} GB is ${budget.vram_over_ceiling_gb} GB over the ${VRAM_CEILING_GB} GB ceiling`);
+  if (gpu.unaccounted_warning) warnings.push(`unaccounted_gpu_ms=${gpu.unaccounted_gpu_ms} (abs > ${UNACCOUNTED_WARN_MS} ms: unaccounted gap or over-accounting)`);
+  if (budget.bottleneck_ms === null) warnings.push("bottleneck unknown: GPU/CPU/engine all missing, zero, or invalid (200 FPS floor cannot be proven)");
+  else if ((budget.ms_over_200fps_floor ?? 0) > 0) warnings.push(`bottleneck ${budget.bottleneck} ${budget.bottleneck_ms} ms is ${budget.ms_over_200fps_floor} ms over the 5.0 ms / 200 FPS floor`);
+  if (budget.vram_gb === null) warnings.push("vram unknown: vram_local_mb missing, zero, or invalid (3.7 GB ceiling cannot be proven)");
+  else if ((budget.vram_over_ceiling_gb ?? 0) > 0) warnings.push(`vram ${budget.vram_gb} GB is ${budget.vram_over_ceiling_gb} GB over the ${VRAM_CEILING_GB} GB ceiling`);
+  if (budget.effective_fps === null) warnings.push("effective_fps unknown: mean_ms and bottleneck_ms both missing, zero, or invalid");
 
   return {
     schema_version: 1, run_dir: input.runDir,
