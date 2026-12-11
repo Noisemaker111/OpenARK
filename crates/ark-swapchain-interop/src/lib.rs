@@ -6,6 +6,7 @@
 //!
 //! ## Modules
 //! - [`d3d12_export`]: D3D12 shared Slate overlay, backbuffer sharing, and shared timeline fence exporter.
+//! - [`d3d12_resource_import`]: Generic zero-copy D3D12 -> Vulkan 1.3 GPU texture/buffer descriptors, RAII handle & generation table, and bidirectional timeline sync tokens.
 //! - [`d3d11_export`]: D3D11 shared Slate texture (`IDXGIResource1::CreateSharedHandle`) and keyed-mutex exporter for ASE.
 //! - [`vk_import`]: Raw `ash` `VK_KHR_external_memory_win32` + `VK_KHR_external_semaphore_win32` importer with strict LUID matching.
 //! - [`present_hook`]: Lock-free, resize-safe `Present`/`ResizeBuffers` state machine, `HotToggle` bypass, fail-closed fallback, and `PerFrameCleanupIfSkipRenderer` coordination.
@@ -14,8 +15,16 @@
 pub mod cabi;
 pub mod d3d11_export;
 pub mod d3d12_export;
+pub mod d3d12_resource_import;
 pub mod present_hook;
 pub mod vk_import;
+
+pub use d3d12_resource_import::{
+    dxgi_format_to_vk, BufferUsageFlags, D3d12ResourceFormat, ImportedResourceEntry,
+    ImportedResourceKind, ImportedResourceTable, PassSyncDirection, PassSyncToken,
+    PassTimelineClock, ResourceTableStats, SharedD3d12BufferDesc, SharedD3d12ResourceHandle,
+    SharedD3d12TextureDesc, TextureDimension, TextureUsageFlags,
+};
 
 use std::fmt;
 use std::sync::atomic::{AtomicIsize, Ordering};
@@ -32,15 +41,91 @@ pub const INTEROP_ABI_VERSION: u32 = 1;
 pub const ENGINE_FLAVOR_ASA_UE58: u32 = 1;
 pub const ENGINE_FLAVOR_ASE_UE45: u32 = 2;
 
-/// DXGI format constants used across D3D12, D3D11, and `SlateCompositeHandoff`.
+/// DXGI format constants (`dxgiformat.h`) used across D3D12, D3D11, `SlateCompositeHandoff`,
+/// and generic RDG resource interop.
 pub mod dxgi_format {
     pub const UNKNOWN: u32 = 0;
+    pub const R32G32B32A32_TYPELESS: u32 = 1;
+    pub const R32G32B32A32_FLOAT: u32 = 2;
+    pub const R32G32B32A32_UINT: u32 = 3;
+    pub const R32G32B32A32_SINT: u32 = 4;
+    pub const R16G16B16A16_TYPELESS: u32 = 9;
     pub const R16G16B16A16_FLOAT: u32 = 10;
+    pub const R16G16B16A16_UNORM: u32 = 11;
+    pub const R16G16B16A16_UINT: u32 = 12;
+    pub const R16G16B16A16_SNORM: u32 = 13;
+    pub const R16G16B16A16_SINT: u32 = 14;
+    pub const R32G32_TYPELESS: u32 = 15;
+    pub const R32G32_FLOAT: u32 = 16;
+    pub const R32G32_UINT: u32 = 17;
+    pub const R32G32_SINT: u32 = 18;
+    pub const R32G8X24_TYPELESS: u32 = 19;
+    pub const D32_FLOAT_S8X24_UINT: u32 = 20;
+    pub const R10G10B10A2_TYPELESS: u32 = 23;
     pub const R10G10B10A2_UNORM: u32 = 24;
+    pub const R10G10B10A2_UINT: u32 = 25;
+    pub const R11G11B10_FLOAT: u32 = 26;
+    pub const R8G8B8A8_TYPELESS: u32 = 27;
     pub const R8G8B8A8_UNORM: u32 = 28;
     pub const R8G8B8A8_UNORM_SRGB: u32 = 29;
+    pub const R8G8B8A8_UINT: u32 = 30;
+    pub const R8G8B8A8_SNORM: u32 = 31;
+    pub const R8G8B8A8_SINT: u32 = 32;
+    pub const R16G16_TYPELESS: u32 = 33;
+    pub const R16G16_FLOAT: u32 = 34;
+    pub const R16G16_UNORM: u32 = 35;
+    pub const R16G16_UINT: u32 = 36;
+    pub const R16G16_SNORM: u32 = 37;
+    pub const R16G16_SINT: u32 = 38;
+    pub const R32_TYPELESS: u32 = 39;
+    pub const D32_FLOAT: u32 = 40;
+    pub const R32_FLOAT: u32 = 41;
+    pub const R32_UINT: u32 = 42;
+    pub const R32_SINT: u32 = 43;
+    pub const R24G8_TYPELESS: u32 = 44;
+    pub const D24_UNORM_S8_UINT: u32 = 45;
+    pub const R8G8_TYPELESS: u32 = 48;
+    pub const R8G8_UNORM: u32 = 49;
+    pub const R8G8_UINT: u32 = 50;
+    pub const R8G8_SNORM: u32 = 51;
+    pub const R8G8_SINT: u32 = 52;
+    pub const R16_TYPELESS: u32 = 53;
+    pub const R16_FLOAT: u32 = 54;
+    pub const D16_UNORM: u32 = 55;
+    pub const R16_UNORM: u32 = 56;
+    pub const R16_UINT: u32 = 57;
+    pub const R16_SNORM: u32 = 58;
+    pub const R16_SINT: u32 = 59;
+    pub const R8_TYPELESS: u32 = 60;
+    pub const R8_UNORM: u32 = 61;
+    pub const R8_UINT: u32 = 62;
+    pub const R8_SNORM: u32 = 63;
+    pub const R8_SINT: u32 = 64;
+    pub const R9G9B9E5_SHAREDEXP: u32 = 67;
+    pub const BC1_TYPELESS: u32 = 70;
+    pub const BC1_UNORM: u32 = 71;
+    pub const BC1_UNORM_SRGB: u32 = 72;
+    pub const BC2_TYPELESS: u32 = 73;
+    pub const BC2_UNORM: u32 = 74;
+    pub const BC2_UNORM_SRGB: u32 = 75;
+    pub const BC3_TYPELESS: u32 = 76;
+    pub const BC3_UNORM: u32 = 77;
+    pub const BC3_UNORM_SRGB: u32 = 78;
+    pub const BC4_TYPELESS: u32 = 79;
+    pub const BC4_UNORM: u32 = 80;
+    pub const BC4_SNORM: u32 = 81;
+    pub const BC5_TYPELESS: u32 = 82;
+    pub const BC5_UNORM: u32 = 83;
+    pub const BC5_SNORM: u32 = 84;
     pub const B8G8R8A8_UNORM: u32 = 87;
+    pub const B8G8R8A8_TYPELESS: u32 = 90;
     pub const B8G8R8A8_UNORM_SRGB: u32 = 91;
+    pub const BC6H_TYPELESS: u32 = 94;
+    pub const BC6H_UF16: u32 = 95;
+    pub const BC6H_SF16: u32 = 96;
+    pub const BC7_TYPELESS: u32 = 97;
+    pub const BC7_UNORM: u32 = 98;
+    pub const BC7_UNORM_SRGB: u32 = 99;
 }
 
 /// Global counter tracking currently open RAII [`OwnedWin32Handle`] instances.
@@ -205,6 +290,7 @@ impl SharedHandleKind {
 pub enum InteropError {
     InvalidDimensions { width: u32, height: u32 },
     InvalidBufferCount(u32),
+    InvalidResourceDesc(&'static str),
     UnsupportedFormat(u32),
     NullHandle,
     LuidMismatch { expected: AdapterLuid, actual: AdapterLuid },
@@ -212,6 +298,8 @@ pub enum InteropError {
     MissingVulkanExtension(&'static str),
     NoMatchingMemoryType,
     ResizeEpochStale { expected: u64, actual: u64 },
+    GenerationStale { resource_id: u64, expected: u64, actual: u64 },
+    NonMonotonicTimeline { previous: u64, attempted: u64 },
     DeviceRemoved,
     KeyedMutexTimeout { key: u64, timeout_ms: u32 },
     PlatformUnsupported(&'static str),
@@ -227,6 +315,9 @@ impl fmt::Display for InteropError {
             }
             Self::InvalidBufferCount(n) => {
                 write!(f, "invalid swapchain backbuffer count {n} (expected 2..=4)")
+            }
+            Self::InvalidResourceDesc(reason) => {
+                write!(f, "invalid shared D3D12 resource descriptor: {reason}")
             }
             Self::UnsupportedFormat(fmt_id) => {
                 write!(f, "unsupported DXGI_FORMAT {fmt_id}")
@@ -244,6 +335,25 @@ impl fmt::Display for InteropError {
             }
             Self::ResizeEpochStale { expected, actual } => {
                 write!(f, "stale resize epoch: expected {expected}, got {actual}")
+            }
+            Self::GenerationStale {
+                resource_id,
+                expected,
+                actual,
+            } => {
+                write!(
+                    f,
+                    "stale resource generation for id {resource_id:#x}: expected {expected}, got {actual}"
+                )
+            }
+            Self::NonMonotonicTimeline {
+                previous,
+                attempted,
+            } => {
+                write!(
+                    f,
+                    "non-monotonic timeline sync value: previous={previous}, attempted={attempted}"
+                )
             }
             Self::DeviceRemoved => write!(f, "DXGI/D3D device removed or reset"),
             Self::KeyedMutexTimeout { key, timeout_ms } => {
