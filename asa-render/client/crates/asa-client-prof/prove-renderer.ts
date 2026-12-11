@@ -422,6 +422,34 @@ export function assertRequiredArtifactsExist(
   }
 }
 
+/**
+ * Derives the per-frame ShadowVerify execution cap from a `seq=` allowlist
+ * clause (`seq=0..60` → 61, `seq=5` → 1, `seq=0..4,10..19` → 15), clamped to
+ * the Rust hard cap (64). Returns `undefined` when the spec carries no
+ * parseable `seq=` clause or a range is inverted, so callers fall back to
+ * the Rust default instead of guessing. Explicit `--max-shadow-passes` and
+ * `ASA_REAL_SHADER_MAX_SHADOW_PASSES` always win over this derivation.
+ */
+export function deriveMaxShadowPassesFromAllowlist(spec: string): number | undefined {
+  const match = spec.match(/(?:^|[,;]\s*)seq\s*=\s*([0-9]+(?:\.\.[0-9]+)?(?:\s*,\s*[0-9]+(?:\.\.[0-9]+)?)*)/i);
+  if (!match) return undefined;
+  let count = 0;
+  for (const tok of match[1]!.split(",")) {
+    const t = tok.trim();
+    const range = t.split("..");
+    if (range.length === 2) {
+      const lo = Number(range[0]), hi = Number(range[1]);
+      if (!Number.isSafeInteger(lo) || !Number.isSafeInteger(hi) || hi < lo) return undefined;
+      count += hi - lo + 1;
+    } else if (/^\d+$/.test(t)) {
+      count += 1;
+    } else {
+      return undefined;
+    }
+  }
+  return count > 0 ? Math.min(count, 64) : undefined;
+}
+
 export function parseCliArgs(
   argv: string[],
   env: Record<string, string | undefined> = process.env,
@@ -557,6 +585,12 @@ export function parseCliArgs(
   const shadowVerify = realShaderCutover && (shadowRequested || env.ASA_REAL_SHADER_SHADOW_MODE === "1");
   if (maxShadowPasses === undefined && realShaderCutover && env.ASA_REAL_SHADER_MAX_SHADOW_PASSES) {
     maxShadowPasses = parseNonNegInt("ASA_REAL_SHADER_MAX_SHADOW_PASSES", env.ASA_REAL_SHADER_MAX_SHADOW_PASSES);
+  }
+  // Scale the per-frame cap with the requested rung (Phase 2 · Track 3e):
+  // `seq=0..60` must not inherit the Rust default of 8 passes/frame.
+  // Explicit CLI/env values above always take precedence.
+  if (maxShadowPasses === undefined && realShaderCutover && passAllowlist) {
+    maxShadowPasses = deriveMaxShadowPassesFromAllowlist(passAllowlist);
   }
   if (minVramMb === undefined && env.ASA_REAL_SHADER_MIN_VRAM_MB?.trim()) {
     minVramMb = parseNonNegInt("ASA_REAL_SHADER_MIN_VRAM_MB", env.ASA_REAL_SHADER_MIN_VRAM_MB);
