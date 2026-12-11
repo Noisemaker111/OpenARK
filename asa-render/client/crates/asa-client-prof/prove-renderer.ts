@@ -603,7 +603,13 @@ export function extractCameraPoseFromWindow(rec: Window): CameraPose | null {
   return isValidCameraPose(pose) ? pose : null;
 }
 
-export function readCameraPoseFromMemory(read: MemoryReader, exeBase: bigint, windowIndex?: number): CameraPose | null {
+export function readCameraPoseFromMemory(
+  read: MemoryReader,
+  exeBase: bigint,
+  windowIndex?: number,
+  onStage?: (stage: string) => void,
+): CameraPose | null {
+  const stage = (s: string) => { try { onStage?.(s); } catch { /* diagnostic only */ } };
   const readPtr = (addr: bigint): bigint => {
     const b = read(addr, 8);
     return b && b.length >= 8 ? b.readBigUInt64LE(0) : 0n;
@@ -626,31 +632,47 @@ export function readCameraPoseFromMemory(read: MemoryReader, exeBase: bigint, wi
   };
 
   const engine = readPtr(exeBase + CLIENT_CAMERA_OFFSETS.GENGINE_RVA);
+  stage(`engine=${engine.toString(16)}`);
   if (engine < 0x10000n) return null;
   const contexts = readTArray(engine + CLIENT_CAMERA_OFFSETS.ENGINE_WORLD_LIST);
+  stage(`contexts=${contexts ? contexts.count : "none"}`);
   if (!contexts) return null;
   let gameWorld = 0n;
-  for (let i = 0; i < Math.min(contexts.count, 16); i++) {
-    const ctx = readPtr(contexts.data + BigInt(i * 8));
-    if (ctx < 0x10000n || read(ctx + CLIENT_CAMERA_OFFSETS.WORLD_CONTEXT_TYPE, 1)?.[0] !== 1) continue;
-    const world = readPtr(ctx + CLIENT_CAMERA_OFFSETS.WORLD_CONTEXT_CURRENT_WORLD);
-    if (world >= 0x10000n) { gameWorld = world; break; }
+  // Two-pass: prefer Game-type contexts (type byte == 1 at the verified
+  // offset), then fall back to any context whose chain resolves — the
+  // strict POV sanity checks below reject false positives. (The type byte
+  // gate alone silently rejected every context on this build.)
+  for (const requireGameType of [true, false]) {
+    for (let i = 0; i < Math.min(contexts.count, 16); i++) {
+      const ctx = readPtr(contexts.data + BigInt(i * 8));
+      if (ctx < 0x10000n) continue;
+      if (requireGameType && read(ctx + CLIENT_CAMERA_OFFSETS.WORLD_CONTEXT_TYPE, 1)?.[0] !== 1) continue;
+      const world = readPtr(ctx + CLIENT_CAMERA_OFFSETS.WORLD_CONTEXT_CURRENT_WORLD);
+      if (world >= 0x10000n) { gameWorld = world; break; }
+    }
+    if (gameWorld >= 0x10000n) break;
   }
+  stage(`world=${gameWorld.toString(16)}`);
   if (gameWorld < 0x10000n) return null;
   const gameInstance = readPtr(gameWorld + CLIENT_CAMERA_OFFSETS.WORLD_OWNING_GAME_INSTANCE);
+  stage(`gi=${gameInstance.toString(16)}`);
   if (gameInstance < 0x10000n) return null;
   const localPlayers = readTArray(gameInstance + CLIENT_CAMERA_OFFSETS.GAME_INSTANCE_LOCAL_PLAYERS);
   const localPlayer = localPlayers ? readPtr(localPlayers.data) : 0n;
+  stage(`localPlayer=${localPlayer.toString(16)}`);
   if (localPlayer < 0x10000n) return null;
   const pc = readPtr(localPlayer + CLIENT_CAMERA_OFFSETS.PLAYER_CONTROLLER);
+  stage(`pc=${pc.toString(16)}`);
   if (pc < 0x10000n) return null;
   const acknowledgedPawn = readPtr(pc + CLIENT_CAMERA_OFFSETS.PC_ACKNOWLEDGED_PAWN);
   const camMgr = readPtr(pc + CLIENT_CAMERA_OFFSETS.PC_PLAYER_CAMERA_MANAGER);
+  stage(`camMgr=${camMgr.toString(16)} pawn=${acknowledgedPawn.toString(16)}`);
   if (camMgr < 0x10000n) return null;
   const viewTarget = readPtr(camMgr + CLIENT_CAMERA_OFFSETS.PCM_VIEW_TARGET_TARGET);
   const pov =
     readPov(camMgr + CLIENT_CAMERA_OFFSETS.PCM_CAMERA_CACHE_POV)
     ?? readPov(camMgr + CLIENT_CAMERA_OFFSETS.PCM_VIEW_TARGET_POV);
+  stage(`pov=${pov ? "ok" : "none"}`);
   if (!pov) return null;
 
   return {
@@ -664,6 +686,8 @@ export function readCameraPoseFromMemory(read: MemoryReader, exeBase: bigint, wi
   };
 }
 
+let staticCamDiagCount = 0;
+
 function readLiveCameraPose(pid: number, exeBase: bigint, windowIndex?: number): CameraPose | null {
   const k32 = dlopen("kernel32.dll", {
     OpenProcess: { args: [FFIType.u32, FFIType.i32, FFIType.u32], returns: FFIType.u64 },
@@ -676,7 +700,10 @@ function readLiveCameraPose(pid: number, exeBase: bigint, windowIndex?: number):
     return readCameraPoseFromMemory((address, size) => {
       const buf = Buffer.alloc(size);
       return k32.symbols.ReadProcessMemory(handle, address, ptr(buf), BigInt(size), 0n) ? buf : undefined;
-    }, exeBase, windowIndex);
+    }, exeBase, windowIndex, (s) => {
+      staticCamDiagCount += 1;
+      if (staticCamDiagCount <= 60) console.log(`[prove-renderer] camera-chain win=${windowIndex} ${s}`);
+    });
   } finally {
     k32.symbols.CloseHandle(handle);
     k32.close();
@@ -1761,6 +1788,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
         const rungBreadcrumbPath = path.join(rungDir, "crash-breadcrumb.txt");
         const childArgs = ["--real-shader-cutover", "--shadow-verify"];
         if (smoke) childArgs.push("--smoke");
+        if (allowLintFail) childArgs.push("--allow-lint-fail");
         if (cli.maxShadowPasses !== undefined) childArgs.push(`--max-shadow-passes=${cli.maxShadowPasses}`);
         if (vkPipelineDllPath) childArgs.push(`--vk-pipeline-dll=${vkPipelineDllPath}`);
         if (baselinePngPath) childArgs.push(`--baseline-png=${baselinePngPath}`);
@@ -1776,6 +1804,9 @@ if (import.meta.main && process.argv[2] === "--close-run") {
           cwd: rungDir, stdout: "pipe", stderr: "pipe",
         });
         const combined = `${res.stdout.toString()}\n${res.stderr.toString()}`;
+        try {
+          writeFileSync(path.join(rungDir, "child.log"), combined);
+        } catch { /* diagnostic only */ }
         const diagnosisLine = combined.split(/\r?\n/).filter((l) => l.includes("crash breadcrumb:")).at(-1);
         return {
           passed: res.exitCode === 0,
@@ -1926,6 +1957,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     let windowChecks = 0;
     let count = 0;
     let settlement = createCameraSettlementState();
+    let shadowPairBypassed = false;
     let offCamera: CameraPose | null = null;
     let onCamera: CameraPose | null = null;
     const watcherLatencyMs: number[] = [];
@@ -2004,6 +2036,28 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             continue;
           }
 
+          // Same-frame ShadowVerify pairs (native RTV0 readback + offscreen
+          // Vulkan PNG from one executed pass) are camera-independent: when a
+          // pair exists and shadow passes executed in-world, settlement drift
+          // is meaningless, so proceed straight to the E010 lint. Whole-screen
+          // A/B captures still require full camera settlement below.
+          if (
+            !settlement.settled
+            && realShaderCutover
+            && shadowVerify
+            && (rec.real_shader_cutover?.shadow_passes ?? 0) > 0
+            && findShadowPassPairs(output).length > 0
+          ) {
+            settlement = {
+              ...settlement,
+              settled: true,
+              settledCamera: settlement.settledCamera ?? camera,
+              settledAtWindow: rec.win,
+            };
+            shadowPairBypassed = true;
+            console.log(`[prove-renderer] shadow-pair settlement bypass at window ${rec.win} (same-frame pair present)`);
+          }
+
           if (!settlement.settled) {
             const stepped = stepCameraSettlement(
               settlement,
@@ -2027,7 +2081,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
               }
               continue;
             }
-          } else if (!inWorld) {
+          } else if (!inWorld && !shadowPairBypassed) {
             continue;
           }
 
@@ -2063,9 +2117,6 @@ if (import.meta.main && process.argv[2] === "--close-run") {
               && matched.length < onWindows + 4;
             if (matched.length >= onWindows && !waitingForShadow) {
               onCamera = curCamera;
-              const cameraDrift = baselinePngPath
-                ? undefined
-                : validateCameraPoseDrift(offCamera, onCamera, driftLimits);
               // Same-frame pair first (native RTV0 readback + offscreen Vulkan PNG
               // from one executed pass); otherwise capture both whole-screen PNGs
               // back-to-back in-process (<200 ms apart on the settled camera).
@@ -2074,6 +2125,10 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                 nativePngPath: realNativePng,
                 vulkanPngPath: realVulkanPng,
               }).shadowPair;
+              // Same-frame pairs need no camera-drift gate (one frame by construction).
+              const cameraDrift = baselinePngPath || shadowPair
+                ? undefined
+                : validateCameraPoseDrift(offCamera, onCamera, driftLimits);
               let backToBackCaptureMs: number | null = null;
               if (!shadowPair && hwnd) {
                 const startedAt = Date.now();

@@ -148,7 +148,13 @@ pub fn decode_packed_to_rgba8(vk_format: vk::Format, bytes: &[u8], width: u32, h
             for px in bytes.chunks_exact(4) {
                 let bits = u32::from_le_bytes([px[0], px[1], px[2], px[3]]);
                 let conv = |v: u32, max: u32, bits_n: u32| -> u8 {
-                    let scaled = (v as u64 * 255) / (max as u64);
+                    // Rounded scaling matching the host D3D12 unpacker
+                    // (`dump.rs` `(v*255+511)/1023`) so shadow pairs are bit-exact.
+                    let scaled = if max == 1023 {
+                        (v as u64 * 255 + 511) / 1023
+                    } else {
+                        (v as u64 * 255) / (max as u64)
+                    };
                     let _ = bits_n;
                     scaled.min(255) as u8
                 };
