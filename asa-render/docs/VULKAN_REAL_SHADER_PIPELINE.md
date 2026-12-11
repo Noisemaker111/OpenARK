@@ -108,7 +108,7 @@ cargo xwin build --manifest-path crates/ark-vk-pipeline/Cargo.toml \
 - **Opt-In / Zero Overhead by Default:** Strictly gated on `ASA_REAL_SHADER_CUTOVER=1`. When unset or `"0"`, `asa-client-prof` loads zero Vulkan DLLs, installs zero D3D12 COM vtable hooks (unless `ASA_CAPTURE_D3D12_FRAME=1` is also enabled), and exports zero NT shared handles.
 - **Fail-Closed `'ARKV'` Dynamic Loader (`ArkVkPipelineDll`):**
   - Resolves `ark_vk_pipeline.dll` from `ASA_VK_PIPELINE_DLL` or as a sibling of `asa_client_prof.dll`.
-  - Verifies `ark_vk_pipeline_abi_version() == 1` before creating `ArkVkPipelineHandle`, with compile-time `size_of` / `offset_of!` layout proofs (`ArkVkPipelineConfigC = 48 B`, `ArkVkPsoRegistrationC = 192 B`, `ArkVkPassSubmitC = 144 B`, `ArkVkPassReceiptC = 312 B`).
+  - Verifies `ark_vk_pipeline_abi_version() == 2` before creating `ArkVkPipelineHandle`, with compile-time `size_of` / `offset_of!` layout proofs (`ArkVkPipelineConfigC = 56 B`, `ArkVkBoundResourceC = 40 B`, `ArkVkPsoRegistrationC = 192 B`, `ArkVkPassSubmitC = 160 B`, `ArkVkPassReceiptC = 312 B`).
   - Any missing DLL, ABI mismatch, unknown PSO, unsupported stage (e.g. Mesh), missing/imperfect `E010` receipt, adapter LUID mismatch, or runtime Vulkan error fails closed to native D3D12 (`NativeOnly`) without interfering with native UE5 rendering.
 - **Shared D3D12 COM Hook Reuse & Native Slate Protection:**
   - Reuses the single D3D12 COM vtable hook table in `d3d12_capture/hooks.rs` (zero duplicate hook tables) to forward `CreateGraphicsPipelineState` / `CreateComputePipelineState` / `CreatePipelineState`, resource/view tracking, and command-list `BeginEvent`/`EndEvent`/PSO/root/IA/draw/dispatch boundaries.

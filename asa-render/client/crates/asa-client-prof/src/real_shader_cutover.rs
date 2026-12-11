@@ -198,11 +198,12 @@ pub fn resolve_pipeline_dll_path(
 // =============================================================================
 
 pub use crate::arkv_abi::{
-    ArkVkOpaqueHandle, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC,
-    ArkVkPsoRegistrationC, ARK_VK_ERR_ABI_MISMATCH, ARK_VK_ERR_BUFFER_TOO_SMALL,
-    ARK_VK_ERR_EXECUTION, ARK_VK_ERR_GPU_INIT, ARK_VK_ERR_INVALID_ARG, ARK_VK_ERR_NO_RECEIPT,
-    ARK_VK_ERR_NULL_PTR, ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE,
-    ARK_VK_ERR_SPIRV_INVALID, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE,
+    ArkVkBoundResourceC, ArkVkOpaqueHandle, ArkVkPassReceiptC, ArkVkPassSubmitC,
+    ArkVkPipelineConfigC, ArkVkPsoRegistrationC, ARK_VK_ERR_ABI_MISMATCH,
+    ARK_VK_ERR_BUFFER_TOO_SMALL, ARK_VK_ERR_EXECUTION, ARK_VK_ERR_GPU_INIT,
+    ARK_VK_ERR_INVALID_ARG, ARK_VK_ERR_NO_RECEIPT, ARK_VK_ERR_NULL_PTR, ARK_VK_ERR_PANIC,
+    ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE, ARK_VK_ERR_SPIRV_INVALID,
+    ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE,
     ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH, ARK_VK_SYM_ABI_VERSION, ARK_VK_SYM_CREATE,
     ARK_VK_SYM_DESTROY, ARK_VK_SYM_LAST_RECEIPT, ARK_VK_SYM_LAST_RECEIPT_JSON,
     ARK_VK_SYM_REGISTER_PSO, ARK_VK_SYM_SUBMIT_PASS, NativeFallbackReasonC,
@@ -1648,6 +1649,9 @@ impl RealShaderPassCoordinator {
             shader_sha256_len: pso_entry.input.shader_sha256.len() as u64,
             push_constants: slice_ptr(&req.push_constants[..push_len]),
             push_constants_len: push_len as u64,
+            bound_resources: core::ptr::null(),
+            bound_resource_count: 0,
+            _pad0: 0,
         };
 
         let mut receipt_c = ArkVkPassReceiptC::default();
@@ -1663,6 +1667,37 @@ impl RealShaderPassCoordinator {
             };
             backend.submit_pass(&submit, &mut receipt_c)
         };
+
+        // Hardware GPU anti-TDR safety gate: passes without 100% real imported Vulkan resources
+        // return `ARK_VK_ERR_UNBOUND_RESOURCE` BEFORE `vkQueueSubmit`. Record cleanly as
+        // `NativeOnly(UnboundRealResource)` without setting `last_error` and without GPU execution.
+        if rc == ARK_VK_ERR_UNBOUND_RESOURCE {
+            let spv_hash = if receipt_c.magic == PIPELINE_ABI_MAGIC
+                && receipt_c.abi_version == PIPELINE_ABI_VERSION
+            {
+                c_str_from_fixed(&receipt_c.spirv_hash)
+            } else {
+                String::new()
+            };
+            self.native_fallback_passes += 1;
+            self.push_receipt(ClientPassReceipt {
+                frame_index: req.frame_index,
+                pass_name: req.pass_name,
+                pass_signature: pass_sig,
+                pso_hash,
+                spirv_hash: spv_hash,
+                e010_receipt_hash: None,
+                decision: PassEligibilityC::NativeOnly,
+                fallback_reason: NativeFallbackReasonC::UnboundRealResource,
+                executed_on_vulkan: false,
+                replaced_native: false,
+                vulkan_gpu_ms: 0.0,
+                acquire_fence_value: 0,
+                signal_fence_value: 0,
+                imported_resource_count: imported_count,
+            });
+            return PassCutoverOutcome::native(NativeFallbackReasonC::UnboundRealResource);
+        }
 
         if rc != ARK_VK_OK
             || receipt_c.magic != PIPELINE_ABI_MAGIC
@@ -2211,6 +2246,8 @@ mod win_live {
                 cache_dir_len: cache_str.len() as u64,
                 icd_path_utf8: slice_ptr(icd_str.as_bytes()),
                 icd_path_len: icd_str.len() as u64,
+                allow_cpu_scratch: 0,
+                _pad0: 0,
             };
 
             let mut handle: *mut ArkVkPipelineHandle = null_mut();
@@ -2749,6 +2786,7 @@ mod tests {
         force_shadow_promote_error: HashMap<String, i32>,
         force_submit_error: Option<i32>,
         force_bad_receipt_magic: bool,
+        require_real_resources: bool,
         gpu_ms_per_pass: f64,
         last_receipt: Option<ArkVkPassReceiptC>,
         shutdown_called: Arc<AtomicBool>,
@@ -2767,6 +2805,7 @@ mod tests {
                     force_shadow_promote_error: HashMap::new(),
                     force_submit_error: None,
                     force_bad_receipt_magic: false,
+                    require_real_resources: false,
                     gpu_ms_per_pass: 0.42,
                     last_receipt: None,
                     shutdown_called: Arc::clone(&shutdown),
@@ -2865,6 +2904,13 @@ mod tests {
 
             match self.policies.get(&(pass_sig, pso_hash)) {
                 Some(pol) if pol.eligibility == PassEligibilityC::ShadowVerify => {
+                    if self.require_real_resources && submit.bound_resource_count == 0 {
+                        rec.decision = PassEligibilityC::NativeOnly as u32;
+                        rec.fallback_reason = NativeFallbackReasonC::UnboundRealResource as u32;
+                        *out_receipt = rec;
+                        self.last_receipt = Some(rec);
+                        return ARK_VK_ERR_UNBOUND_RESOURCE;
+                    }
                     rec.decision = PassEligibilityC::ShadowVerify as u32;
                     rec.fallback_reason = NativeFallbackReasonC::None as u32;
                     rec.executed_on_vulkan = 1;
@@ -2873,6 +2919,13 @@ mod tests {
                     rec.timeline_fence_value = submit.signal_timeline_value.max(1);
                 }
                 Some(pol) if pol.eligibility == PassEligibilityC::PixelExactCutover => {
+                    if self.require_real_resources && submit.bound_resource_count == 0 {
+                        rec.decision = PassEligibilityC::NativeOnly as u32;
+                        rec.fallback_reason = NativeFallbackReasonC::UnboundRealResource as u32;
+                        *out_receipt = rec;
+                        self.last_receipt = Some(rec);
+                        return ARK_VK_ERR_UNBOUND_RESOURCE;
+                    }
                     rec.decision = PassEligibilityC::PixelExactCutover as u32;
                     rec.fallback_reason = NativeFallbackReasonC::None as u32;
                     rec.executed_on_vulkan = 1;
@@ -2992,11 +3045,20 @@ mod tests {
     #[test]
     fn arkv_cabi_struct_sizes_and_field_offsets_match_live_bridge_exactly() {
         assert_eq!(PIPELINE_ABI_MAGIC, 0x564B_5241);
-        assert_eq!(PIPELINE_ABI_VERSION, 1);
+        assert_eq!(PIPELINE_ABI_VERSION, 2);
+        assert_eq!(ARK_VK_ERR_UNBOUND_RESOURCE, -11);
+        assert_eq!(NativeFallbackReasonC::UnboundRealResource as u32, 12);
+        assert_eq!(NativeFallbackReasonC::UnboundRealResource.as_str(), "unbound_real_resource");
 
-        assert_eq!(size_of::<ArkVkPipelineConfigC>(), 48);
+        assert_eq!(size_of::<ArkVkPipelineConfigC>(), 56);
         assert_eq!(offset_of!(ArkVkPipelineConfigC, cache_dir_utf8), 16);
         assert_eq!(offset_of!(ArkVkPipelineConfigC, icd_path_utf8), 32);
+        assert_eq!(offset_of!(ArkVkPipelineConfigC, allow_cpu_scratch), 48);
+
+        assert_eq!(size_of::<ArkVkBoundResourceC>(), 40);
+        assert_eq!(offset_of!(ArkVkBoundResourceC, vk_handle), 16);
+        assert_eq!(offset_of!(ArkVkBoundResourceC, offset_or_layout), 24);
+        assert_eq!(offset_of!(ArkVkBoundResourceC, range_bytes), 32);
 
         assert_eq!(size_of::<ArkVkPsoRegistrationC>(), 192);
         assert_eq!(offset_of!(ArkVkPsoRegistrationC, rt_dxgi_formats), 16);
@@ -3006,12 +3068,14 @@ mod tests {
         assert_eq!(offset_of!(ArkVkPsoRegistrationC, vs_or_cs_dxil), 144);
         assert_eq!(offset_of!(ArkVkPsoRegistrationC, root_sig_rts0), 176);
 
-        assert_eq!(size_of::<ArkVkPassSubmitC>(), 144);
+        assert_eq!(size_of::<ArkVkPassSubmitC>(), 160);
         assert_eq!(offset_of!(ArkVkPassSubmitC, frame_index), 8);
         assert_eq!(offset_of!(ArkVkPassSubmitC, wait_timeline_value), 48);
         assert_eq!(offset_of!(ArkVkPassSubmitC, pass_name_utf8), 64);
         assert_eq!(offset_of!(ArkVkPassSubmitC, pso_hash_utf8), 96);
         assert_eq!(offset_of!(ArkVkPassSubmitC, push_constants), 128);
+        assert_eq!(offset_of!(ArkVkPassSubmitC, bound_resources), 144);
+        assert_eq!(offset_of!(ArkVkPassSubmitC, bound_resource_count), 152);
 
         assert_eq!(size_of::<ArkVkPassReceiptC>(), 312);
         assert_eq!(offset_of!(ArkVkPassReceiptC, decision), 16);
@@ -4046,5 +4110,54 @@ mod tests {
         assert!(flushed.contains("\"decision\":\"ShadowVerify\""), "{flushed}");
         assert!(flushed.contains(&shadow_spirv_hash), "{flushed}");
         let _ = fs::remove_file(&receipts_path);
+    }
+
+    #[test]
+    fn hardware_gpu_shadow_verify_records_unbound_real_resource_without_last_error() {
+        let cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MODE => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES => Some("1".into()),
+            _ => None,
+        });
+        let (mut backend, _, _) = MockPipelineBackend::new();
+        backend.require_real_resources = true;
+        let mut coord = RealShaderPassCoordinator::new(cfg, Some(Box::new(backend)), None);
+        assert!(coord.is_active());
+
+        let mut hdr_pso = sample_gfx_pso(0x6100, "hw_shadow_pso_01");
+        hdr_pso.rt_formats = vec![dxgi_format::R11G11B10_FLOAT];
+        coord.register_pso(hdr_pso).unwrap();
+        coord.track_view_handle_with_meta(
+            0xC001,
+            0x3000_0001,
+            Some(99),
+            dxgi_format::R11G11B10_FLOAT,
+            false,
+        );
+
+        coord.on_present_frame_with_world(1, true);
+        assert!(coord.is_shadow_ready());
+
+        coord.on_cl_reset(0x7, 0x6100);
+        coord.on_cl_om_set_render_targets(0x7, &[0xC001], None);
+        let out = coord.on_cl_draw_or_dispatch(0x7, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(out.fallback_reason, NativeFallbackReasonC::UnboundRealResource);
+        assert!(!out.executed_on_vulkan);
+        assert!(!out.replaced_native);
+        assert_eq!(out.timeline_fence_value, 0);
+
+        let tel = coord.telemetry();
+        assert!(tel.active);
+        assert_eq!(tel.last_error, None, "UnboundRealResource must NOT set fatal last_error");
+        assert_eq!(tel.shadow_passes, 0);
+        assert_eq!(tel.native_fallback_passes, 1);
+
+        let json = coord.serialize_receipts_json();
+        assert!(json.contains("\"fallback_reason\":\"unbound_real_resource\""), "{json}");
+        assert!(json.contains("\"last_error\":null"), "{json}");
+        assert!(json.contains("\"executed_on_vulkan\":false"), "{json}");
+        coord.detach();
     }
 }

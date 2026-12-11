@@ -10,8 +10,8 @@ use core::mem::{offset_of, size_of};
 
 /// Little-endian FourCC `'ARKV'` (`0x564B_5241`) identifying the `ark-vk-pipeline` live C-ABI.
 pub const PIPELINE_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKV");
-/// Current `'ARKV'` C-ABI version (`1`).
-pub const PIPELINE_ABI_VERSION: u32 = 1;
+/// Current `'ARKV'` C-ABI version (`2`: adds `allow_cpu_scratch` & real imported resource bindings).
+pub const PIPELINE_ABI_VERSION: u32 = 2;
 /// Schema version for JSON-serialized pass execution receipts (`pass_receipts.json`).
 pub const PASS_RECEIPT_SCHEMA_VERSION: u32 = 1;
 /// Maximum push constant payload bytes forwarded across the `'ARKV'` C-ABI.
@@ -29,12 +29,24 @@ pub const ARK_VK_ERR_PSO_MAP: i32 = -7;
 pub const ARK_VK_ERR_EXECUTION: i32 = -8;
 pub const ARK_VK_ERR_NO_RECEIPT: i32 = -9;
 pub const ARK_VK_ERR_BUFFER_TOO_SMALL: i32 = -10;
+pub const ARK_VK_ERR_UNBOUND_RESOURCE: i32 = -11;
 pub const ARK_VK_ERR_PANIC: i32 = -99;
 
 /// PSO kind discriminants across the `'ARKV'` C-ABI.
 pub const ARK_VK_PSO_KIND_GRAPHICS: u32 = 1;
 pub const ARK_VK_PSO_KIND_COMPUTE: u32 = 2;
 pub const ARK_VK_PSO_KIND_MESH: u32 = 3;
+
+/// Real imported Vulkan resource binding kinds passed in [`ArkVkBoundResourceC`].
+pub const ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER: u32 = 1;
+pub const ARK_VK_RESOURCE_KIND_STORAGE_BUFFER: u32 = 2;
+pub const ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE: u32 = 3;
+pub const ARK_VK_RESOURCE_KIND_STORAGE_IMAGE: u32 = 4;
+pub const ARK_VK_RESOURCE_KIND_SAMPLER: u32 = 5;
+pub const ARK_VK_RESOURCE_KIND_RENDER_TARGET: u32 = 6;
+pub const ARK_VK_RESOURCE_KIND_DEPTH_TARGET: u32 = 7;
+pub const ARK_VK_RESOURCE_KIND_VERTEX_BUFFER: u32 = 8;
+pub const ARK_VK_RESOURCE_KIND_INDEX_BUFFER: u32 = 9;
 
 /// Canonical exported C symbol names for `ark_vk_pipeline.dll`.
 pub const ARK_VK_SYM_ABI_VERSION: &CStr = c"ark_vk_pipeline_abi_version";
@@ -103,6 +115,7 @@ pub enum NativeFallbackReasonC {
     PipelineCreationFailed = 9,
     ExecutionFailed = 10,
     ShaderHashMismatch = 11,
+    UnboundRealResource = 12,
 }
 
 impl NativeFallbackReasonC {
@@ -121,6 +134,7 @@ impl NativeFallbackReasonC {
             9 => Some(Self::PipelineCreationFailed),
             10 => Some(Self::ExecutionFailed),
             11 => Some(Self::ShaderHashMismatch),
+            12 => Some(Self::UnboundRealResource),
             _ => None,
         }
     }
@@ -140,11 +154,12 @@ impl NativeFallbackReasonC {
             Self::PipelineCreationFailed => "pipeline_creation_failed",
             Self::ExecutionFailed => "execution_failed",
             Self::ShaderHashMismatch => "shader_hash_mismatch",
+            Self::UnboundRealResource => "unbound_real_resource",
         }
     }
 }
 
-/// Pipeline bridge initialization descriptor passed to `ark_vk_pipeline_create` (`48 B`).
+/// Pipeline bridge initialization descriptor passed to `ark_vk_pipeline_create` (`56 B`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ArkVkPipelineConfigC {
@@ -156,6 +171,10 @@ pub struct ArkVkPipelineConfigC {
     pub cache_dir_len: u64,
     pub icd_path_utf8: *const u8,
     pub icd_path_len: u64,
+    /// Explicit opt-in (`1`) to allocate dummy scratch resources on software CPU Vulkan devices
+    /// (Lavapipe offline testing ONLY). Always ignored and strictly forbidden on hardware GPUs.
+    pub allow_cpu_scratch: u32,
+    pub _pad0: u32,
 }
 
 impl Default for ArkVkPipelineConfigC {
@@ -169,6 +188,8 @@ impl Default for ArkVkPipelineConfigC {
             cache_dir_len: 0,
             icd_path_utf8: core::ptr::null(),
             icd_path_len: 0,
+            allow_cpu_scratch: 0,
+            _pad0: 0,
         }
     }
 }
@@ -239,7 +260,27 @@ impl Default for ArkVkPsoRegistrationC {
     }
 }
 
-/// Per-pass RDG submission descriptor passed to `ark_vk_pipeline_submit_pass` (`144 B`).
+/// One verified real imported Vulkan GPU resource binding passed across `'ARKV'` C-ABI (`40 B`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ArkVkBoundResourceC {
+    /// Resource kind (`ARK_VK_RESOURCE_KIND_*`).
+    pub kind: u32,
+    /// Vulkan descriptor set (or RT/VB slot index for render-target / vertex-buffer bindings).
+    pub set: u32,
+    /// Vulkan descriptor binding index.
+    pub binding: u32,
+    /// Descriptor array element index.
+    pub array_element: u32,
+    /// Non-zero imported raw Vulkan handle (`VkBuffer`, `VkImageView`, or `VkSampler` as `u64`).
+    pub vk_handle: u64,
+    /// Buffer byte offset (or `VkImageLayout` raw `i32` cast to `u64` for images).
+    pub offset_or_layout: u64,
+    /// Buffer byte range (`> 0` for buffer bindings; `0` for images/samplers).
+    pub range_bytes: u64,
+}
+
+/// Per-pass RDG submission descriptor passed to `ark_vk_pipeline_submit_pass` (`160 B`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct ArkVkPassSubmitC {
@@ -266,6 +307,11 @@ pub struct ArkVkPassSubmitC {
     pub shader_sha256_len: u64,
     pub push_constants: *const u8,
     pub push_constants_len: u64,
+    /// Array of `bound_resource_count` verified real imported Vulkan resources (`null` = none).
+    pub bound_resources: *const ArkVkBoundResourceC,
+    /// Count of real imported Vulkan resources supplied in `bound_resources`.
+    pub bound_resource_count: u32,
+    pub _pad0: u32,
 }
 
 impl Default for ArkVkPassSubmitC {
@@ -295,6 +341,9 @@ impl Default for ArkVkPassSubmitC {
             shader_sha256_len: 0,
             push_constants: null,
             push_constants_len: 0,
+            bound_resources: core::ptr::null(),
+            bound_resource_count: 0,
+            _pad0: 0,
         }
     }
 }
@@ -341,17 +390,17 @@ impl Default for ArkVkPassReceiptC {
     }
 }
 
-// Compile-time `'ARKV'` ABI-1 layout invariants guaranteeing byte-exact parity across Linux & Windows MSVC.
+// Compile-time `'ARKV'` ABI-2 layout invariants guaranteeing byte-exact parity across Linux & Windows MSVC.
 #[cfg(target_pointer_width = "64")]
 const _: () = {
     assert!(PIPELINE_ABI_MAGIC == 0x564B_5241);
-    assert!(PIPELINE_ABI_VERSION == 1);
+    assert!(PIPELINE_ABI_VERSION == 2);
     assert!(PASS_RECEIPT_SCHEMA_VERSION == 1);
 
     assert!(size_of::<PassEligibilityC>() == 4);
     assert!(size_of::<NativeFallbackReasonC>() == 4);
 
-    assert!(size_of::<ArkVkPipelineConfigC>() == 48);
+    assert!(size_of::<ArkVkPipelineConfigC>() == 56);
     assert!(offset_of!(ArkVkPipelineConfigC, magic) == 0);
     assert!(offset_of!(ArkVkPipelineConfigC, abi_version) == 4);
     assert!(offset_of!(ArkVkPipelineConfigC, enable_gpu) == 8);
@@ -360,6 +409,16 @@ const _: () = {
     assert!(offset_of!(ArkVkPipelineConfigC, cache_dir_len) == 24);
     assert!(offset_of!(ArkVkPipelineConfigC, icd_path_utf8) == 32);
     assert!(offset_of!(ArkVkPipelineConfigC, icd_path_len) == 40);
+    assert!(offset_of!(ArkVkPipelineConfigC, allow_cpu_scratch) == 48);
+
+    assert!(size_of::<ArkVkBoundResourceC>() == 40);
+    assert!(offset_of!(ArkVkBoundResourceC, kind) == 0);
+    assert!(offset_of!(ArkVkBoundResourceC, set) == 4);
+    assert!(offset_of!(ArkVkBoundResourceC, binding) == 8);
+    assert!(offset_of!(ArkVkBoundResourceC, array_element) == 12);
+    assert!(offset_of!(ArkVkBoundResourceC, vk_handle) == 16);
+    assert!(offset_of!(ArkVkBoundResourceC, offset_or_layout) == 24);
+    assert!(offset_of!(ArkVkBoundResourceC, range_bytes) == 32);
 
     assert!(size_of::<ArkVkPsoRegistrationC>() == 192);
     assert!(offset_of!(ArkVkPsoRegistrationC, magic) == 0);
@@ -382,7 +441,7 @@ const _: () = {
     assert!(offset_of!(ArkVkPsoRegistrationC, ps_dxil) == 160);
     assert!(offset_of!(ArkVkPsoRegistrationC, root_sig_rts0) == 176);
 
-    assert!(size_of::<ArkVkPassSubmitC>() == 144);
+    assert!(size_of::<ArkVkPassSubmitC>() == 160);
     assert!(offset_of!(ArkVkPassSubmitC, magic) == 0);
     assert!(offset_of!(ArkVkPassSubmitC, abi_version) == 4);
     assert!(offset_of!(ArkVkPassSubmitC, frame_index) == 8);
@@ -401,6 +460,8 @@ const _: () = {
     assert!(offset_of!(ArkVkPassSubmitC, pso_hash_utf8) == 96);
     assert!(offset_of!(ArkVkPassSubmitC, shader_sha256_utf8) == 112);
     assert!(offset_of!(ArkVkPassSubmitC, push_constants) == 128);
+    assert!(offset_of!(ArkVkPassSubmitC, bound_resources) == 144);
+    assert!(offset_of!(ArkVkPassSubmitC, bound_resource_count) == 152);
 
     assert!(size_of::<ArkVkPassReceiptC>() == 312);
     assert!(offset_of!(ArkVkPassReceiptC, magic) == 0);
