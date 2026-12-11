@@ -161,6 +161,110 @@ fn render_steady(
     Ok((med, min, max, last_rgba))
 }
 
+/// Stage 3J.2: per-pass GPU timestamp snapshot captured from `LiveBackend`
+/// after the timed frames render. Values are sanitized to finite, non-negative
+/// ms so the stdout line and `--json-out` field are always valid.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PassGpuSnapshot {
+    shadow_ms: f32,
+    opaque_total_ms: f32,
+    sky_clouds_ms: f32,
+    water_ms: f32,
+    z_prepass_ms: f32,
+    post_ms: f32,
+    opaque_shade_ms: f32,
+    state_changes_saved: u64,
+    far_shadow_skips: u64,
+    far_shadow_skipped: bool,
+}
+
+fn sanitize_pass_ms(v: f32) -> f32 {
+    if v.is_finite() {
+        v.max(0.0)
+    } else {
+        0.0
+    }
+}
+
+impl PassGpuSnapshot {
+    fn from_parts(
+        pass_gpu_ms: [f32; 6],
+        z_prepass_ms: f32,
+        opaque_shade_ms: f32,
+        state_changes_saved: u64,
+        far_shadow_skipped: bool,
+        far_shadow_skips: u64,
+    ) -> Self {
+        // `pass_gpu_ms` order: [shadow, opaque_total, sky_clouds, water, z_prepass, post].
+        Self {
+            shadow_ms: sanitize_pass_ms(pass_gpu_ms[0]),
+            opaque_total_ms: sanitize_pass_ms(pass_gpu_ms[1]),
+            sky_clouds_ms: sanitize_pass_ms(pass_gpu_ms[2]),
+            water_ms: sanitize_pass_ms(pass_gpu_ms[3]),
+            z_prepass_ms: sanitize_pass_ms(z_prepass_ms),
+            post_ms: sanitize_pass_ms(pass_gpu_ms[5]),
+            opaque_shade_ms: sanitize_pass_ms(opaque_shade_ms),
+            state_changes_saved,
+            far_shadow_skips,
+            far_shadow_skipped,
+        }
+    }
+
+    fn capture(backend: &LiveBackend) -> Self {
+        Self::from_parts(
+            backend.last_pass_gpu_ms(),
+            backend.last_z_prepass_ms(),
+            backend.last_opaque_shade_ms(),
+            backend.last_draw_state_changes_saved(),
+            backend.last_far_shadow_skipped(),
+            backend.far_shadow_skips(),
+        )
+    }
+
+    fn format_line(&self) -> String {
+        format!(
+            "passes_ms: shadow={:.2} z_prepass={:.2} opaque_shade={:.2} sky_clouds={:.2} water={:.2} post={:.2} | state_saved={} far_shadow_skips={}",
+            self.shadow_ms,
+            self.z_prepass_ms,
+            self.opaque_shade_ms,
+            self.sky_clouds_ms,
+            self.water_ms,
+            self.post_ms,
+            self.state_changes_saved,
+            self.far_shadow_skips,
+        )
+    }
+
+    fn to_json_field(&self) -> String {
+        format!(
+            "\"pass_gpu_ms\":{{\"shadow_ms\":{:.2},\"z_prepass_ms\":{:.2},\"opaque_shade_ms\":{:.2},\"opaque_total_ms\":{:.2},\"sky_clouds_ms\":{:.2},\"water_ms\":{:.2},\"post_ms\":{:.2},\"state_changes_saved\":{},\"far_shadow_skips\":{},\"far_shadow_skipped\":{}}}",
+            self.shadow_ms,
+            self.z_prepass_ms,
+            self.opaque_shade_ms,
+            self.opaque_total_ms,
+            self.sky_clouds_ms,
+            self.water_ms,
+            self.post_ms,
+            self.state_changes_saved,
+            self.far_shadow_skips,
+            self.far_shadow_skipped,
+        )
+    }
+}
+
+/// Append the additive `"pass_gpu_ms":{...}` field to an existing JSON object
+/// string (before its closing `}`), preserving a trailing newline if present.
+/// Existing fields are untouched.
+fn inject_pass_gpu_ms(json: &str, snap: &PassGpuSnapshot) -> String {
+    let had_newline = json.ends_with('\n');
+    let trimmed = json.trim_end();
+    let suffix = if had_newline { "\n" } else { "" };
+    match trimmed.strip_suffix('}') {
+        Some(body) => format!("{body},{}}}{suffix}", snap.to_json_field()),
+        None => format!("{trimmed},{}", snap.to_json_field()),
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let scene_path =
@@ -333,6 +437,8 @@ fn main() {
             std::process::exit(1);
         });
     let render_wall_ms = tr.elapsed().as_secs_f64() * 1000.0;
+    // Stage 3J.2: capture exact per-pass GPU timestamps from the timed frames.
+    let pass_gpu = PassGpuSnapshot::capture(&backend);
 
     if let Some(op) = &out_path {
         write_png(op, snap.width, snap.height, &rgba).unwrap_or_else(|e| {
@@ -387,6 +493,7 @@ fn main() {
             min_gpu_ms,
             max_gpu_ms_obs,
         );
+        println!("{}", pass_gpu.format_line());
     }
 
     let mut prev_score = 0.0f64;
@@ -410,7 +517,10 @@ fn main() {
         }
 
         let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let json = report.to_json_with_meta(med_gpu_ms, Some(total_ms), diff_written_path.as_deref());
+        let json = inject_pass_gpu_ms(
+            &report.to_json_with_meta(med_gpu_ms, Some(total_ms), diff_written_path.as_deref()),
+            &pass_gpu,
+        );
 
         if let Some(jp) = &json_out {
             if let Some(parent) = jp.parent() {
@@ -455,9 +565,12 @@ fn main() {
     } else if json_out.is_some() || json_stdout {
         let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let escaped_adapter = backend.adapter.replace('\\', "\\\\").replace('"', "\\\"");
-        let summary = format!(
-            "{{\"width\":{},\"height\":{},\"version\":{},\"adapter\":\"{}\",\"gpu_ms\":{:.3},\"replay_ms\":{:.1},\"regions\":[],\"worst_tiles\":[]}}\n",
-            snap.width, snap.height, snap_v2.version, escaped_adapter, med_gpu_ms, total_ms
+        let summary = inject_pass_gpu_ms(
+            &format!(
+                "{{\"width\":{},\"height\":{},\"version\":{},\"adapter\":\"{}\",\"gpu_ms\":{:.3},\"replay_ms\":{:.1},\"regions\":[],\"worst_tiles\":[]}}\n",
+                snap.width, snap.height, snap_v2.version, escaped_adapter, med_gpu_ms, total_ms
+            ),
+            &pass_gpu,
         );
         if let Some(jp) = &json_out {
             if let Some(parent) = jp.parent() {
@@ -509,6 +622,8 @@ fn main() {
             println!(
                 "hot_reload_bench: total={total_hot_ms:.1}ms (wgsl_compile={reload_ms:.1}ms render_2f={hot_render_ms:.1}ms byte_parity={hot_par_ms:.1}ms gpu_ms={hot_gpu_ms:.3} score={score:.1}%)"
             );
+            // Stage 3J.2: refresh per-pass breakdown from the hot-reload frames.
+            println!("{}", PassGpuSnapshot::capture(&backend).format_line());
         }
     }
 
@@ -834,5 +949,79 @@ mod tests {
         assert_eq!(replayed_img.rgba, expected_img.rgba);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pass_gpu_snapshot_formats_finite_line_and_valid_json_field() {
+        // pass_gpu_ms order: [shadow, opaque_total, sky_clouds, water, z_prepass, post].
+        let snap = PassGpuSnapshot::from_parts([1.234, 5.678, 0.5, 0.25, 2.0, 0.126], 2.0, 3.678, 42, true, 7);
+        for v in [
+            snap.shadow_ms,
+            snap.opaque_total_ms,
+            snap.sky_clouds_ms,
+            snap.water_ms,
+            snap.z_prepass_ms,
+            snap.post_ms,
+            snap.opaque_shade_ms,
+        ] {
+            assert!(v.is_finite() && v >= 0.0, "pass ms must be finite/non-negative: {v}");
+        }
+        assert_eq!(
+            snap.format_line(),
+            "passes_ms: shadow=1.23 z_prepass=2.00 opaque_shade=3.68 sky_clouds=0.50 water=0.25 post=0.13 | state_saved=42 far_shadow_skips=7"
+        );
+
+        let field = snap.to_json_field();
+        assert!(field.starts_with("\"pass_gpu_ms\":{"), "{field}");
+        assert!(field.ends_with('}'), "{field}");
+        for needle in [
+            "\"shadow_ms\":1.23",
+            "\"z_prepass_ms\":2.00",
+            "\"opaque_shade_ms\":3.68",
+            "\"opaque_total_ms\":5.68",
+            "\"sky_clouds_ms\":0.50",
+            "\"water_ms\":0.25",
+            "\"post_ms\":0.13",
+            "\"state_changes_saved\":42",
+            "\"far_shadow_skips\":7",
+            "\"far_shadow_skipped\":true",
+        ] {
+            assert!(field.contains(needle), "missing {needle} in {field}");
+        }
+        assert!(!field.contains("NaN") && !field.contains("inf"), "{field}");
+
+        // Injection into a parity-style JSON object keeps existing fields intact.
+        let json = inject_pass_gpu_ms("{\"gpu_ms\":1.234,\"regions\":[]}", &snap);
+        assert!(json.starts_with("{\"gpu_ms\":1.234,\"regions\":[]"), "{json}");
+        assert!(json.contains(",\"pass_gpu_ms\":{"), "{json}");
+        assert!(json.ends_with("}}"), "{json}");
+        assert_eq!(json.matches('{').count(), json.matches('}').count(), "{json}");
+
+        // Injection preserves the summary JSON's trailing newline.
+        let summary = inject_pass_gpu_ms("{\"width\":64}\n", &snap);
+        assert!(
+            summary.ends_with("}\n") && summary.contains("\"pass_gpu_ms\":"),
+            "{summary}"
+        );
+
+        // Non-finite / negative inputs sanitize to finite zeros (valid JSON).
+        let bad = PassGpuSnapshot::from_parts(
+            [f32::NAN, f32::INFINITY, -1.0, f32::NEG_INFINITY, f32::NAN, -0.5],
+            f32::NAN,
+            f32::INFINITY,
+            0,
+            false,
+            0,
+        );
+        assert_eq!(bad.shadow_ms, 0.0);
+        assert_eq!(bad.opaque_total_ms, 0.0);
+        assert_eq!(bad.sky_clouds_ms, 0.0);
+        assert_eq!(bad.water_ms, 0.0);
+        assert_eq!(bad.z_prepass_ms, 0.0);
+        assert_eq!(bad.post_ms, 0.0);
+        assert_eq!(bad.opaque_shade_ms, 0.0);
+        let bad_json = bad.to_json_field();
+        assert!(!bad_json.contains("NaN") && !bad_json.contains("inf"), "{bad_json}");
+        assert!(!bad.format_line().contains("NaN"), "{}", bad.format_line());
     }
 }
