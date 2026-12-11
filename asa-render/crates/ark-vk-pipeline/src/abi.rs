@@ -54,6 +54,12 @@ pub const ARK_VK_RESOURCE_KIND_RENDER_TARGET: u32 = 6;
 pub const ARK_VK_RESOURCE_KIND_DEPTH_TARGET: u32 = 7;
 pub const ARK_VK_RESOURCE_KIND_VERTEX_BUFFER: u32 = 8;
 pub const ARK_VK_RESOURCE_KIND_INDEX_BUFFER: u32 = 9;
+/// `VkBufferView` texel buffer (`VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER`). For texel kinds,
+/// `ArkVkBoundResourceC::offset_or_layout` packs the byte offset in the low 32 bits and the
+/// raw `VkFormat` (as `u32`) in the high 32 bits (`0` = bridge default `R32G32B32A32_SFLOAT`).
+pub const ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER: u32 = 10;
+/// `VkBufferView` texel buffer (`VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER`); packing as above.
+pub const ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER: u32 = 11;
 
 /// Flag OR'd into [`ArkVkBoundResourceC::kind`] to indicate `vk_handle` is a `resource_id`
 /// registered via `ark_vk_pipeline_import_resource` rather than a raw Vulkan handle.

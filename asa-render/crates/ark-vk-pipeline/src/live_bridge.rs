@@ -71,7 +71,8 @@ pub use crate::abi::{
     ARK_VK_RESOURCE_KIND_INDEX_BUFFER, ARK_VK_RESOURCE_KIND_MASK,
     ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
     ARK_VK_RESOURCE_KIND_SAMPLER, ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
-    ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+    ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER,
+    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER,
     ARK_VK_RESOURCE_KIND_VERTEX_BUFFER, PIPELINE_ABI_MAGIC, PIPELINE_ABI_VERSION,
 };
 
@@ -165,6 +166,9 @@ struct BridgeScratchResources {
     storage_img_2d_array: GpuImage,
     storage_img_3d: GpuImage,
     sampler: vk::Sampler,
+    /// Real `VkBufferView`s over the CBV/SSBO scratch buffers (CPU scratch path only).
+    uniform_texel_view: vk::BufferView,
+    storage_texel_view: vk::BufferView,
 }
 
 impl BridgeScratchResources {
@@ -264,11 +268,28 @@ impl BridgeScratchResources {
             vk::ImageLayout::GENERAL, &px8,
         )?;
         let sampler = ctx.create_sampler(&SamplerSpec::nearest_clamp())?;
+        let texel_view = |buf: vk::Buffer| -> Result<vk::BufferView, DeviceError> {
+            let info = vk::BufferViewCreateInfo::default()
+                .buffer(buf)
+                .format(vk::Format::R32G32B32A32_SFLOAT)
+                .offset(0)
+                .range(vk::WHOLE_SIZE);
+            unsafe { ctx.device.create_buffer_view(&info, None) }.map_err(|err| {
+                DeviceError::Vulkan {
+                    op: "create_buffer_view(scratch)",
+                    err,
+                }
+            })
+        };
+        let uniform_texel_view = texel_view(cbv_buf.buffer)?;
+        let storage_texel_view = texel_view(ssbo_buf.buffer)?;
         Ok(Self {
             cbv_buf, ssbo_buf, vertex_buf, index_buf,
             tex_2d, tex_2d_array, tex_3d,
             storage_img_2d, storage_img_2d_array, storage_img_3d,
             sampler,
+            uniform_texel_view,
+            storage_texel_view,
         })
     }
 
@@ -305,6 +326,18 @@ impl BridgeScratchResources {
                         }
                         VulkanDescriptorKind::Sampler => {
                             out.push(ResourceBinding::bindless_sampler(b.vk_set, 0, self.sampler));
+                        }
+                        VulkanDescriptorKind::UniformTexelBuffer => {
+                            out.push(ResourceBinding::TexelBuffer {
+                                set: b.vk_set, binding: 0, array_element: 0,
+                                view: self.uniform_texel_view, storage: false,
+                            });
+                        }
+                        VulkanDescriptorKind::StorageTexelBuffer => {
+                            out.push(ResourceBinding::TexelBuffer {
+                                set: b.vk_set, binding: 0, array_element: 0,
+                                view: self.storage_texel_view, storage: true,
+                            });
                         }
                         other => {
                             return Err(format!("unsupported bindless descriptor kind {other:?}"));
@@ -370,6 +403,18 @@ impl BridgeScratchResources {
                             set: b.vk_set, binding: b.vk_binding, array_element: elem,
                             sampler: self.sampler,
                         }),
+                        VulkanDescriptorKind::UniformTexelBuffer => {
+                            out.push(ResourceBinding::TexelBuffer {
+                                set: b.vk_set, binding: b.vk_binding, array_element: elem,
+                                view: self.uniform_texel_view, storage: false,
+                            });
+                        }
+                        VulkanDescriptorKind::StorageTexelBuffer => {
+                            out.push(ResourceBinding::TexelBuffer {
+                                set: b.vk_set, binding: b.vk_binding, array_element: elem,
+                                view: self.storage_texel_view, storage: true,
+                            });
+                        }
                         other => {
                             return Err(format!(
                                 "unsupported descriptor kind {other:?} at set={} binding={}",
@@ -384,7 +429,11 @@ impl BridgeScratchResources {
     }
 
     fn destroy(self, ctx: &VkDeviceContext) {
-        unsafe { ctx.device.destroy_sampler(self.sampler, None) };
+        unsafe {
+            ctx.device.destroy_buffer_view(self.uniform_texel_view, None);
+            ctx.device.destroy_buffer_view(self.storage_texel_view, None);
+            ctx.device.destroy_sampler(self.sampler, None);
+        }
         ctx.destroy_image(self.tex_2d);
         ctx.destroy_image(self.tex_2d_array);
         ctx.destroy_image(self.tex_3d);
@@ -505,6 +554,9 @@ struct ResolvedPassBindings {
     attachment_max_extent: Option<(u32, u32)>,
     /// Imported texture IDs whose layout transitions to `GENERAL` upon pass execution.
     transitioned_texture_ids: Vec<u64>,
+    /// `VkBufferView`s created for texel-buffer descriptors during this validation; the
+    /// submit path destroys them immediately after execution (0 leaks).
+    texel_views: Vec<vk::BufferView>,
 }
 
 fn expected_resource_kind(vk_desc: VulkanDescriptorKind) -> Option<u32> {
@@ -514,7 +566,104 @@ fn expected_resource_kind(vk_desc: VulkanDescriptorKind) -> Option<u32> {
         VulkanDescriptorKind::SampledImage => Some(ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE),
         VulkanDescriptorKind::StorageImage => Some(ARK_VK_RESOURCE_KIND_STORAGE_IMAGE),
         VulkanDescriptorKind::Sampler => Some(ARK_VK_RESOURCE_KIND_SAMPLER),
+        VulkanDescriptorKind::UniformTexelBuffer => {
+            Some(ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER)
+        }
+        VulkanDescriptorKind::StorageTexelBuffer => {
+            Some(ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER)
+        }
         _ => None,
+    }
+}
+
+/// Creates a real `VkBufferView` over a resolved buffer for one texel descriptor, honoring
+/// `minTexelBufferOffsetAlignment` / `maxTexelBufferElements` and the format's texel-buffer
+/// feature bit. Fails closed (Err) BEFORE any `vkQueueSubmit` on any mismatch.
+#[allow(clippy::too_many_arguments)]
+fn create_texel_buffer_view(
+    ctx: &VkDeviceContext,
+    r: &ArkVkBoundResourceC,
+    imported_resources: &HashMap<u64, ImportedResourceEntry>,
+    storage: bool,
+    texel_views: &mut Vec<vk::BufferView>,
+) -> Result<ResourceBinding, String> {
+    // offset_or_layout packs byte offset (low 32) | raw VkFormat (high 32, 0 = default vec4f).
+    let offset = (r.offset_or_layout & 0xFFFF_FFFF) as u64;
+    let format_raw = (r.offset_or_layout >> 32) as u32;
+    let format = if format_raw == 0 {
+        vk::Format::R32G32B32A32_SFLOAT
+    } else {
+        vk::Format::from_raw(format_raw as i32)
+    };
+    let texel_bytes = format_bytes_per_pixel(format).ok_or_else(|| {
+        format!("unsupported texel buffer format {format:?} at set={} binding={}", r.set, r.binding)
+    })? as u64;
+    if texel_bytes == 0 {
+        return Err(format!("zero-byte texel format {format:?}"));
+    }
+    let required_feature = if storage {
+        vk::FormatFeatureFlags::STORAGE_TEXEL_BUFFER
+    } else {
+        vk::FormatFeatureFlags::UNIFORM_TEXEL_BUFFER
+    };
+    let props = unsafe {
+        ctx.instance
+            .get_physical_device_format_properties(ctx.physical_device, format)
+    };
+    if !props.buffer_features.contains(required_feature) {
+        return Err(format!(
+            "format {format:?} lacks {:?} feature for set={} binding={}",
+            required_feature, r.set, r.binding
+        ));
+    }
+    // Resolve the backing buffer with the same imported-ID semantics as uniform/storage.
+    let probe = ArkVkBoundResourceC {
+        offset_or_layout: offset,
+        ..*r
+    };
+    let (buffer, buf_offset, total_range) = resolve_buffer_binding(&probe, imported_resources)?;
+    debug_assert_eq!(buf_offset, offset);
+    let align = ctx.limits.min_texel_buffer_offset_alignment.max(1);
+    if buf_offset % align != 0 {
+        return Err(format!(
+            "texel buffer offset {buf_offset} not multiple of minTexelBufferOffsetAlignment {align} (set={} binding={})",
+            r.set, r.binding
+        ));
+    }
+    let range = (total_range / texel_bytes) * texel_bytes;
+    if range == 0 {
+        return Err(format!(
+            "texel buffer range {total_range} smaller than one texel ({texel_bytes} B)"
+        ));
+    }
+    let elements = range / texel_bytes;
+    if elements > ctx.limits.max_texel_buffer_elements as u64 {
+        return Err(format!(
+            "texel buffer elements {elements} exceed maxTexelBufferElements {}",
+            ctx.limits.max_texel_buffer_elements
+        ));
+    }
+    let info = vk::BufferViewCreateInfo::default()
+        .buffer(buffer)
+        .format(format)
+        .offset(buf_offset)
+        .range(range);
+    let view = unsafe { ctx.device.create_buffer_view(&info, None) }.map_err(|e| {
+        format!("vkCreateBufferView failed {e:?} for set={} binding={}", r.set, r.binding)
+    })?;
+    texel_views.push(view);
+    Ok(ResourceBinding::TexelBuffer {
+        set: r.set,
+        binding: r.binding,
+        array_element: r.array_element,
+        view,
+        storage,
+    })
+}
+
+fn destroy_texel_buffer_views(ctx: &VkDeviceContext, views: Vec<vk::BufferView>) {
+    for view in views {
+        unsafe { ctx.device.destroy_buffer_view(view, None) };
     }
 }
 
@@ -575,6 +724,8 @@ fn resolve_buffer_binding(
 fn convert_bound_resource(
     r: &ArkVkBoundResourceC,
     imported_resources: &HashMap<u64, ImportedResourceEntry>,
+    ctx: Option<&VkDeviceContext>,
+    texel_views: &mut Vec<vk::BufferView>,
 ) -> Result<ResourceBinding, String> {
     if r.vk_handle == 0 {
         return Err(format!(
@@ -665,6 +816,19 @@ fn convert_bound_resource(
                     vk::ImageLayout::from_raw(r.offset_or_layout as i32)
                 },
             })
+        }
+        ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER => {
+            let ctx = ctx.ok_or_else(|| {
+                "texel buffer binding requires a live Vulkan device (no ctx)".to_owned()
+            })?;
+            // Bindless texel heaps land at binding 0; create_texel_buffer_view uses r.binding.
+            create_texel_buffer_view(ctx, r, imported_resources, false, texel_views)
+        }
+        ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER => {
+            let ctx = ctx.ok_or_else(|| {
+                "texel buffer binding requires a live Vulkan device (no ctx)".to_owned()
+            })?;
+            create_texel_buffer_view(ctx, r, imported_resources, true, texel_views)
         }
         ARK_VK_RESOURCE_KIND_SAMPLER => {
             let sampler = if is_imported_id {
@@ -774,6 +938,37 @@ fn validate_real_pass_bindings(
     compiled: &CompiledBridgePso,
     bound_resources: &[ArkVkBoundResourceC],
     imported_resources: &HashMap<u64, ImportedResourceEntry>,
+    ctx: Option<&VkDeviceContext>,
+) -> Result<ResolvedPassBindings, String> {
+    let mut texel_views: Vec<vk::BufferView> = Vec::new();
+    let result = validate_real_pass_bindings_inner(
+        compiled,
+        bound_resources,
+        imported_resources,
+        ctx,
+        &mut texel_views,
+    );
+    match result {
+        Ok(mut resolved) => {
+            resolved.texel_views = texel_views;
+            Ok(resolved)
+        }
+        Err(e) => {
+            // Fail-closed BEFORE vkQueueSubmit: destroy any views created so far (0 leaks).
+            if let Some(ctx) = ctx {
+                destroy_texel_buffer_views(ctx, texel_views);
+            }
+            Err(e)
+        }
+    }
+}
+
+fn validate_real_pass_bindings_inner(
+    compiled: &CompiledBridgePso,
+    bound_resources: &[ArkVkBoundResourceC],
+    imported_resources: &HashMap<u64, ImportedResourceEntry>,
+    ctx: Option<&VkDeviceContext>,
+    texel_views: &mut Vec<vk::BufferView>,
 ) -> Result<ResolvedPassBindings, String> {
     if bound_resources.is_empty() {
         return Err("ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned());
@@ -820,7 +1015,12 @@ fn validate_real_pass_bindings(
                     .iter()
                     .filter(|r| (r.kind & ARK_VK_RESOURCE_KIND_MASK) == exp_kind && r.set == b.vk_set)
                 {
-                    descriptors.push(convert_bound_resource(r, imported_resources)?);
+                    descriptors.push(convert_bound_resource(
+                        r,
+                        imported_resources,
+                        ctx,
+                        texel_views,
+                    )?);
                     matched += 1;
                 }
                 if matched == 0 {
@@ -853,7 +1053,12 @@ fn validate_real_pass_bindings(
                         b.vk_descriptor, b.vk_set, b.vk_binding, elem
                     ));
                 };
-                descriptors.push(convert_bound_resource(found, imported_resources)?);
+                descriptors.push(convert_bound_resource(
+                    found,
+                    imported_resources,
+                    ctx,
+                    texel_views,
+                )?);
             }
         }
     }
@@ -964,6 +1169,7 @@ fn validate_real_pass_bindings(
         index_buffer,
         attachment_max_extent,
         transitioned_texture_ids,
+        texel_views: Vec::new(),
     })
 }
 
@@ -2871,6 +3077,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                     ref mut executor,
                     ref scratch,
                     ref compiled_psos,
+                    ref ctx,
                     ref mut imported_resources,
                     ref mut vk_submit_count,
                     ref shadow_out,
@@ -2887,8 +3094,12 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                             compiled,
                             bound_resources,
                             imported_resources,
+                            ctx.as_deref(),
                         ) {
-                            Ok(resolved) => match compiled {
+                            Ok(mut resolved) => {
+                                let texel_views =
+                                    std::mem::take(&mut resolved.texel_views);
+                                let outcome_inner = match compiled {
                                 CompiledBridgePso::Compute { pso, cs } => {
                                     let needed_pc = pso
                                         .layout_spec
@@ -3013,7 +3224,12 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                         Err(e) => ExecutionOutcome::Failed(e),
                                     }
                                 }
-                            },
+                                };
+                                // Execution is complete (or failed): destroy this submit's
+                                // texel buffer views now — 0 leaks across submit/evict/destroy.
+                                destroy_texel_buffer_views(exec.device_ctx(), texel_views);
+                                outcome_inner
+                            }
                             Err(detail) => ExecutionOutcome::Unbound(detail),
                         },
                         None => ExecutionOutcome::Failed(format!(
@@ -3028,9 +3244,17 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                             compiled,
                             bound_resources,
                             imported_resources,
+                            ctx.as_deref(),
                         ) {
                             Err(msg) => msg,
-                            Ok(_) => "ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned(),
+                            Ok(resolved) => {
+                                // Probe path: never executes; destroy any views defensively.
+                                destroy_texel_buffer_views(
+                                    exec.device_ctx(),
+                                    resolved.texel_views,
+                                );
+                                "ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned()
+                            }
                         },
                         None => format!(
                             "no real imported resources supplied for PSO `{pso_hash}` on non-scratch device"
@@ -4933,5 +5157,191 @@ mod tests {
         assert!((e010.ssim - 1.0).abs() <= 1e-12, "ssim must be 1.0 within tolerance: {}", e010.ssim);
 
         let _ = std::fs::remove_dir_all(&work_dir);
+    }
+
+    /// Minimal hand-built compute SPIR-V declaring a uniform texel buffer (set 0,
+    /// binding 0) and a storage texel buffer (set 0, binding 1) as `OpTypeImage`
+    /// `Dim=Buffer` variables accessed via `OpImageTexelPointer` (the canonical
+    /// dxil-spirv shape). Exercises bridge reflection, layout, descriptor writes, and
+    /// Zero-TDR gating for texel kinds.
+    fn texel_compute_spirv() -> Vec<u32> {
+        fn inst(words: &mut Vec<u32>, opcode: u32, operands: &[u32]) {
+            words.push((((operands.len() + 1) as u32) << 16) | opcode);
+            words.extend_from_slice(operands);
+        }
+        // IDs: 1 void, 2 fn, 3 float, 4 int, 5 v4float, 6 img_u, 7 img_s,
+        // 8 ptr_u, 9 ptr_s, 10 var_u, 11 var_s, 12 c_i0,
+        // 13 main, 14 label, 15 img_u_load, 16 img_s_load, 17 fetch.
+        let mut w = vec![0x0723_0203, 0x0001_0000, 0, 22, 0];
+        inst(&mut w, 17, &[1]); // OpCapability Shader
+        inst(&mut w, 17, &[46]); // OpCapability SampledBuffer
+        inst(&mut w, 17, &[47]); // OpCapability ImageBuffer (storage texel)
+        inst(&mut w, 14, &[0, 1]); // OpMemoryModel Logical GLSL450
+        inst(&mut w, 15, &[5, 13, 0x6e69_616d, 0]); // OpEntryPoint GLCompute main "main\0"
+        inst(&mut w, 16, &[13, 17, 1, 1, 1]); // OpExecutionMode LocalSize 1,1,1
+        inst(&mut w, 71, &[10, 34, 0]); // OpDecorate var_u DescriptorSet 0
+        inst(&mut w, 71, &[10, 33, 0]); // OpDecorate var_u Binding 0
+        inst(&mut w, 71, &[11, 34, 0]); // OpDecorate var_s DescriptorSet 0
+        inst(&mut w, 71, &[11, 33, 1]); // OpDecorate var_s Binding 1
+        inst(&mut w, 19, &[1]); // OpTypeVoid
+        inst(&mut w, 33, &[2, 1]); // OpTypeFunction
+        inst(&mut w, 22, &[3, 32]); // OpTypeFloat 32
+        inst(&mut w, 21, &[4, 32, 1]); // OpTypeInt 32 signed
+        inst(&mut w, 23, &[5, 3, 4]); // OpTypeVector v4float
+        // OpTypeImage: sampled,float | Dim Buffer=5 | Depth 0 | Arrayed 0 | MS 0 | Sampled 1/2 | Unknown 0
+        inst(&mut w, 25, &[6, 3, 5, 0, 0, 0, 1, 0]);
+        inst(&mut w, 25, &[7, 3, 5, 0, 0, 0, 2, 0]);
+        inst(&mut w, 32, &[8, 0, 6]); // OpTypePointer UniformConstant img_u
+        inst(&mut w, 32, &[9, 0, 7]); // OpTypePointer UniformConstant img_s
+        inst(&mut w, 59, &[8, 10, 0]); // OpVariable var_u (uniform texel buffer)
+        inst(&mut w, 59, &[9, 11, 0]); // OpVariable var_s (storage texel buffer)
+        inst(&mut w, 43, &[4, 12, 0]); // OpConstant %int 0 (texel coordinate + sample)
+        inst(&mut w, 32, &[18, 0, 5]); // OpTypePointer UniformConstant v4float (texel ptr)
+        inst(&mut w, 54, &[1, 13, 0, 2]); // OpFunction
+        inst(&mut w, 248, &[14]); // OpLabel
+        inst(&mut w, 61, &[6, 15, 10]); // OpLoad img_u (result 15)
+        inst(&mut w, 61, &[7, 16, 11]); // OpLoad img_s (result 16)
+        // %pu = OpImageTexelPointer %pu_ptr img_u coord sample ; %val = OpLoad pu
+        inst(&mut w, 60, &[18, 19, 15, 12, 12]);
+        inst(&mut w, 61, &[5, 20, 19]);
+        inst(&mut w, 60, &[18, 21, 16, 12, 12]); // OpImageTexelPointer storage
+        inst(&mut w, 62, &[21, 20]); // OpStore texel_s[0] = val
+        inst(&mut w, 253, &[]); // OpReturn
+        inst(&mut w, 56, &[]); // OpFunctionEnd
+        w
+    }
+
+    #[test]
+    fn texel_buffers_execute_with_real_views_and_fail_closed_when_unbound() {
+        let spirv = texel_compute_spirv();
+        let report = validate_spirv(&spirv, false);
+        assert!(report.valid, "hand-built texel SPIR-V must be spirv-val clean: {:?}", report.message);
+        let reflected = translated_shader_from_spirv(
+            bytemuck::cast_slice(&spirv),
+            ark_dxil_vk::dxil_container::ShaderStage::Compute,
+        )
+        .expect("texel SPIR-V reflection");
+        assert!(
+            reflected
+                .bindings
+                .iter()
+                .any(|b| b.vk_descriptor == VulkanDescriptorKind::UniformTexelBuffer),
+            "must reflect a uniform texel buffer: {:?}",
+            reflected
+                .bindings
+                .iter()
+                .map(|b| b.vk_descriptor)
+                .collect::<Vec<_>>()
+        );
+        assert!(
+            reflected.bindings.iter().any(|b| b.vk_descriptor == VulkanDescriptorKind::StorageTexelBuffer),
+            "must reflect a storage texel buffer"
+        );
+
+        let mut handle = core::ptr::null_mut();
+        let cache_dir = std::env::temp_dir()
+            .join(format!("ark-vk-texel-test-{}", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
+        let cfg = ArkVkPipelineConfigC {
+            enable_gpu: 1,
+            validate_spirv: 1,
+            allow_cpu_scratch: 0,
+            cache_dir_utf8: cache_dir.as_ptr(),
+            cache_dir_len: cache_dir.len() as u64,
+            ..Default::default()
+        };
+        unsafe {
+            assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
+            let spirv_bytes: Vec<u8> = bytemuck::cast_slice(&spirv).to_vec();
+            let (pso_id, sig) = ("pso_texel_cs", "RDG/TexelBuffers#v1");
+            let reg = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+                desired_eligibility: PassEligibility::ShadowVerify as u32,
+                flags: ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH,
+                pso_hash_utf8: pso_id.as_ptr(),
+                pso_hash_len: pso_id.len() as u64,
+                pass_signature_utf8: sig.as_ptr(),
+                pass_signature_len: sig.len() as u64,
+                vs_or_cs_dxil: spirv_bytes.as_ptr(),
+                vs_or_cs_dxil_len: spirv_bytes.len() as u64,
+                ..Default::default()
+            };
+            let reg_code = ark_vk_pipeline_register_pso(handle, &reg);
+            assert_eq!(
+                reg_code,
+                ARK_VK_OK,
+                "texel PSO register failed code={reg_code} detail={:?}",
+                pipeline_pso_validation_detail(&*handle, pso_id)
+            );
+
+            // Real imported backing buffers (CPU-local proof path on Lavapipe).
+            for (res_id, usage) in [
+                (301u64, BufferUsageFlags::UNIFORM.0),
+                (302u64, BufferUsageFlags::STORAGE.0),
+            ] {
+                let imp = ArkVkResourceImportC {
+                    resource_id: res_id,
+                    generation: 1,
+                    import_kind: ARK_VK_IMPORT_KIND_BUFFER,
+                    usage_flags: usage,
+                    size_bytes: 4096,
+                    ..Default::default()
+                };
+                assert_eq!(ark_vk_pipeline_import_resource(handle, &imp), ARK_VK_OK);
+            }
+            let fmt_pack = (vk::Format::R32G32B32A32_SFLOAT.as_raw() as u32 as u64) << 32;
+            let binds = [
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER, 0, 0, 0, 301, fmt_pack, 0,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER, 0, 1, 0, 302, fmt_pack, 0,
+                ),
+            ];
+            let mk_sub = |count: u32| ArkVkPassSubmitC {
+                frame_index: 1,
+                pass_kind: ARK_VK_PSO_KIND_COMPUTE,
+                dispatch_x: 1,
+                pass_name_utf8: "TexelCompute".as_ptr(),
+                pass_name_len: 12,
+                pass_signature_utf8: sig.as_ptr(),
+                pass_signature_len: sig.len() as u64,
+                pso_hash_utf8: pso_id.as_ptr(),
+                pso_hash_len: pso_id.len() as u64,
+                bound_resources: binds.as_ptr(),
+                bound_resource_count: count,
+                ..Default::default()
+            };
+            let mut rec = ArkVkPassReceiptC::default();
+
+            // Missing storage texel buffer -> fail closed BEFORE submit (0 submits).
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &mk_sub(1), &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 0);
+
+            // Both texel buffers -> views created, pass executes, views destroyed.
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &mk_sub(2), &mut rec), ARK_VK_OK);
+            assert_eq!(rec.decision, PassEligibility::ShadowVerify as u32);
+            assert_eq!(rec.executed_on_vulkan, 1);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 1);
+            // Second submit re-creates/destroys views cleanly (no leaked view state).
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &mk_sub(2), &mut rec), ARK_VK_OK);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 2);
+
+            // Evict storage backing buffer -> Zero-TDR rejection, 0 additional submits.
+            assert_eq!(ark_vk_pipeline_evict_resource(handle, 302), ARK_VK_OK);
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &mk_sub(2), &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(rec.fallback_reason, NativeFallbackReason::UnboundRealResource as u32);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 2);
+
+            assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
+            let _ = std::fs::remove_dir_all(&cache_dir);
+        }
     }
 }

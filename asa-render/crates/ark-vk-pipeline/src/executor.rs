@@ -89,6 +89,16 @@ pub enum ResourceBinding {
         array_element: u32,
         sampler: vk::Sampler,
     },
+    /// `VkBufferView` texel buffer descriptor. The view handle is borrowed: the caller owns
+    /// it and MUST keep it alive until the pass completes (the bridge destroys the views it
+    /// creates immediately after execution returns).
+    TexelBuffer {
+        set: u32,
+        binding: u32,
+        array_element: u32,
+        view: vk::BufferView,
+        storage: bool,
+    },
 }
 
 impl ResourceBinding {
@@ -1513,6 +1523,7 @@ impl PassExecutor {
         enum WritePayload {
             Buffer(vk::DescriptorBufferInfo),
             Image(vk::DescriptorImageInfo),
+            Texel(vk::BufferView),
         }
 
         let mut payloads: Vec<(usize, u32, u32, vk::DescriptorType, WritePayload)> =
@@ -1604,6 +1615,23 @@ impl PassExecutor {
                     vk::DescriptorType::SAMPLER,
                     WritePayload::Image(vk::DescriptorImageInfo::default().sampler(sampler)),
                 ),
+                ResourceBinding::TexelBuffer {
+                    set,
+                    binding,
+                    array_element,
+                    view,
+                    storage,
+                } => (
+                    set,
+                    binding,
+                    array_element,
+                    if storage {
+                        vk::DescriptorType::STORAGE_TEXEL_BUFFER
+                    } else {
+                        vk::DescriptorType::UNIFORM_TEXEL_BUFFER
+                    },
+                    WritePayload::Texel(view),
+                ),
             };
             if (set as usize) >= set_count {
                 unsafe { self.ctx.device.destroy_descriptor_pool(pool, None) };
@@ -1623,6 +1651,7 @@ impl PassExecutor {
                 match payload {
                     WritePayload::Buffer(bi) => base.buffer_info(std::slice::from_ref(bi)),
                     WritePayload::Image(ii) => base.image_info(std::slice::from_ref(ii)),
+                    WritePayload::Texel(view) => base.texel_buffer_view(std::slice::from_ref(view)),
                 }
             })
             .collect();
