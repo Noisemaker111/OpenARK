@@ -385,6 +385,11 @@ export type PassLadderReceipt = {
 /** Default progressive ladder spec when `--pass-ladder` is given without a value. */
 export const DEFAULT_PASS_LADDER_SPEC = "1,5,20,all";
 
+/** Largest pass_seq a ladder rung may name; absurd seqs fail closed instead of minting a fake `all`-equivalent rung. */
+export const MAX_PASS_LADDER_SEQ = 1_000_000;
+/** Largest rung count a ladder spec may mint; unbounded lists fail closed instead of exploding the run. */
+export const MAX_PASS_LADDER_RUNGS = 64;
+
 export type D3d12CaptureManifest = {
   schema_version: number; frame_index: number; world_active: boolean;
   summary?: {
@@ -808,8 +813,21 @@ export function buildClientEnv(opts: {
       ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
       ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: "native_baseline",
       ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+      // spawnHidden merges this over process.env, so every arming var from a
+      // dirty parent must be explicitly disarmed/cleared here, not just omitted.
       ASA_REAL_SHADER_CUTOVER: "0",
       ASA_REAL_SHADER_VIS_CULL: "0",
+      ASA_RUST_RENDERER: "0",
+      ASA_RUST_RENDERER_CUTOVER: "0",
+      ASA_REAL_SHADER_SHADOW_MODE: "0",
+      ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS: "0",
+      ASA_CAPTURE_D3D12_FRAME: "0",
+      ASA_VK_PIPELINE_DLL: "",
+      ASA_REAL_SHADER_RECEIPTS_OUT: "",
+      ASA_REAL_SHADER_PASS_ALLOWLIST: "",
+      ASA_RENDERER_HOST_PATH: "",
+      ASA_REAL_SHADER_SHADOW_OUT: "",
+      ASA_CAPTURE_D3D12_OUT: "",
     };
   }
   if (opts.cli.realShaderCutover) {
@@ -821,7 +839,9 @@ export function buildClientEnv(opts: {
       ? String(opts.cli.maxShadowPasses)
       : parentEnv.ASA_REAL_SHADER_MAX_SHADOW_PASSES;
     return {
-      ASA_RUST_RENDERER: "0", ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+      ASA_RUST_RENDERER: "0", ASA_RUST_RENDERER_CUTOVER: "0", ASA_CAPTURE_D3D12_FRAME: "0",
+      ASA_RENDERER_HOST_PATH: "",
+      ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
       ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: "real_shader_cutover",
       ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
       ASA_REAL_SHADER_CUTOVER: "1",
@@ -864,9 +884,10 @@ export function buildClientEnv(opts: {
   }
   if (opts.cli.captureD3d12) {
     return {
-      ASA_RUST_RENDERER: "0", ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+      ASA_RUST_RENDERER: "0", ASA_RUST_RENDERER_CUTOVER: "0", ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
       ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: "d3d12_capture",
       ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+      ASA_REAL_SHADER_CUTOVER: "0", ASA_REAL_SHADER_VIS_CULL: "0", ASA_REAL_SHADER_SHADOW_MODE: "0",
       ASA_CAPTURE_D3D12_FRAME: "1", ASA_CAPTURE_D3D12_OUT: path.join(opts.outputDir, "d3d12-capture"),
       ...(opts.cli.passFilter ? { ASA_CAPTURE_PASS_FILTER: opts.cli.passFilter } : {}),
       ...(opts.cli.rtReadback ? { ASA_CAPTURE_RT_READBACK: "1" } : {}),
@@ -875,7 +896,9 @@ export function buildClientEnv(opts: {
     };
   }
   return {
-    ASA_RUST_RENDERER: "1", ASA_RENDERER_HOST_PATH: opts.hostDll, ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+    ASA_RUST_RENDERER: "1", ASA_REAL_SHADER_CUTOVER: "0", ASA_REAL_SHADER_VIS_CULL: "0",
+    ASA_CAPTURE_D3D12_FRAME: "0",
+    ASA_RENDERER_HOST_PATH: opts.hostDll, ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
     ASA_RENDERER_FRAME_DIR: opts.outputDir, ASA_RENDERER_RETAIN_MESH_CPU: "1",
     ARK_PARITY_AUDIT_OUT: opts.parityAuditPath,
     ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: opts.cli.cutoverMode ? "renderer_phase2e_cutover" : "renderer_phase2",
@@ -1384,10 +1407,16 @@ export function buildCrashBreadcrumbDiagnosis(
  * Numeric rungs must be strictly increasing; `all` may only appear last.
  */
 export function parsePassLadderSpec(spec?: string | null): PassLadderRung[] {
+  if (spec != null && typeof spec !== "string") {
+    throw new Failure(`invalid --pass-ladder: ${String(spec)}`);
+  }
   const raw = (spec ?? "").trim() || DEFAULT_PASS_LADDER_SPEC;
   const tokens = raw.split(",").map((t) => t.trim()).filter((t) => t.length > 0);
   if (tokens.length === 0 || tokens.some((t) => t !== t.trim()) || raw.split(",").some((t) => !t.trim())) {
     throw new Failure(`invalid --pass-ladder: ${spec ?? ""}`);
+  }
+  if (tokens.length > MAX_PASS_LADDER_RUNGS) {
+    throw new Failure(`invalid --pass-ladder: ${raw} (at most ${MAX_PASS_LADDER_RUNGS} rungs)`);
   }
   const rungs: PassLadderRung[] = [];
   let prevMaxSeq = -1;
@@ -1400,7 +1429,10 @@ export function parsePassLadderSpec(spec?: string | null): PassLadderRung[] {
     }
     if (!/^\d+$/.test(tok)) throw new Failure(`invalid --pass-ladder: ${raw}`);
     const maxSeq = Number.parseInt(tok, 10);
-    if (!Number.isSafeInteger(maxSeq) || maxSeq <= prevMaxSeq) {
+    if (!Number.isSafeInteger(maxSeq) || maxSeq > MAX_PASS_LADDER_SEQ) {
+      throw new Failure(`invalid --pass-ladder: ${raw} (seq exceeds maximum ${MAX_PASS_LADDER_SEQ})`);
+    }
+    if (maxSeq <= prevMaxSeq) {
       throw new Failure(`invalid --pass-ladder: ${raw} (rungs must strictly increase)`);
     }
     prevMaxSeq = maxSeq;
@@ -1510,7 +1542,10 @@ export function resolveFpsCapArgs(
   cli: Pick<ProveRendererCliOptions, "captureD3d12" | "realShaderCutover" | "nativeBaseline" | "uncapped">
     & Partial<Pick<ProveRendererCliOptions, "cutoverMode">>,
 ): string[] {
-  if (cli.uncapped || cli.captureD3d12) return [];
+  if (cli.uncapped) return [];
+  // Clarity modes win over capture: a combo naming a clarity mode is capped
+  // even if captureD3d12 is also set (parseCliArgs forbids most combos, but
+  // this pure resolver must never silently drop the cap).
   return cli.realShaderCutover || cli.nativeBaseline || cli.cutoverMode ? ["-FPS=60"] : [];
 }
 
@@ -1620,7 +1655,10 @@ export type BenchTelemetryWindow = {
 };
 
 function benchRound4(v: number): number {
-  return Math.round(v * 10000) / 10000;
+  const scaled = v * 10000;
+  // Huge finite magnitudes would overflow the scale-up; rounding to 4dp is
+  // meaningless there, so pass them through (callers reject non-finite means).
+  return Number.isFinite(scaled) ? Math.round(scaled) / 10000 : v;
 }
 
 /**
@@ -1643,7 +1681,46 @@ export function buildBenchReceipt(opts: {
   parityLint?: ParityLintSummary;
   vkPipelineCacheHitPct?: number;
 }): BenchReceipt {
+  if (opts.mode !== "native-baseline" && opts.mode !== "real-shader-cutover") {
+    throw new Failure(`bench receipt: unknown mode ${JSON.stringify(opts.mode)} (cannot fabricate benchmark metrics)`);
+  }
   const windows = opts.windows ?? [];
+  // Fail closed on any present-but-invalid telemetry: absent fields stay
+  // skippable (partial windows are legitimate), but NaN/±Inf/zero/negative
+  // readings, fractional counts, and non-object windows poison the receipt
+  // instead of being silently dropped or averaged into a fake pass.
+  const positiveFields = ["frames", "mean_fps", "low_1pct_fps", "p50_ms", "p95_ms", "p99_ms", "vram_local_mb", "peak_ws_mb"] as const;
+  const countFields = ["hitches_25ms"] as const;
+  for (let i = 0; i < windows.length; i++) {
+    const w = windows[i];
+    if (!w || typeof w !== "object") {
+      throw new Failure(`bench receipt: telemetry window ${i} is not an object`);
+    }
+    for (const label of positiveFields) {
+      const v = w[label];
+      if (v !== undefined && (typeof v !== "number" || !Number.isFinite(v) || v <= 0)) {
+        throw new Failure(`bench receipt: telemetry ${label} must be a finite positive number (got ${JSON.stringify(v)})`);
+      }
+    }
+    for (const label of countFields) {
+      const v = w[label];
+      if (v !== undefined && (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)) {
+        throw new Failure(`bench receipt: telemetry ${label} must be a non-negative integer count (got ${JSON.stringify(v)})`);
+      }
+    }
+    const tel = w.real_shader_cutover;
+    if (tel !== undefined) {
+      if (!tel || typeof tel !== "object") {
+        throw new Failure(`bench receipt: telemetry window ${i} real_shader_cutover is not an object`);
+      }
+      for (const label of ["vis_culled_passes", "vis_culled_draws"] as const) {
+        const v = tel[label];
+        if (v !== undefined && (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)) {
+          throw new Failure(`bench receipt: telemetry ${label} must be a non-negative integer count (got ${JSON.stringify(v)})`);
+        }
+      }
+    }
+  }
   const finiteValues = (pick: (w: BenchTelemetryWindow) => number | undefined): number[] =>
     windows.map(pick).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
   const weightedMean = (label: string, pick: (w: BenchTelemetryWindow) => number | undefined): number => {
@@ -1659,7 +1736,11 @@ export function buildBenchReceipt(opts: {
     if (weightTotal === 0) {
       throw new Failure(`bench receipt: no telemetry window reported ${label} (cannot fabricate benchmark metrics)`);
     }
-    return benchRound4(weightedSum / weightTotal);
+    const mean = weightedSum / weightTotal;
+    if (!Number.isFinite(mean)) {
+      throw new Failure(`bench receipt: aggregated ${label} is not finite (cannot fabricate benchmark metrics)`);
+    }
+    return benchRound4(mean);
   };
   const peak = (label: string, pick: (w: BenchTelemetryWindow) => number | undefined): number => {
     const values = finiteValues(pick);
@@ -1670,8 +1751,9 @@ export function buildBenchReceipt(opts: {
   };
 
   if (opts.vkPipelineCacheHitPct !== undefined
-    && (typeof opts.vkPipelineCacheHitPct !== "number" || !Number.isFinite(opts.vkPipelineCacheHitPct))) {
-    throw new Failure(`bench receipt: vkPipelineCacheHitPct must be a finite number (got ${JSON.stringify(opts.vkPipelineCacheHitPct)})`);
+    && (typeof opts.vkPipelineCacheHitPct !== "number" || !Number.isFinite(opts.vkPipelineCacheHitPct)
+      || opts.vkPipelineCacheHitPct < 0 || opts.vkPipelineCacheHitPct > 100)) {
+    throw new Failure(`bench receipt: vkPipelineCacheHitPct must be a finite percentage in [0, 100] (got ${JSON.stringify(opts.vkPipelineCacheHitPct)})`);
   }
 
   let visCulledPasses = 0;
@@ -1695,8 +1777,12 @@ export function buildBenchReceipt(opts: {
     const failedTiles = lint.pixelDiff?.failing_tile_count;
     const whole = lint.pixelDiff?.whole_frame;
     if (failedTiles === undefined || !whole
-      || !Number.isFinite(whole.delta_e_mean) || !Number.isFinite(whole.ssim)) {
-      throw new Failure("bench receipt: parity lint carries no pixel-diff E010 verdict (refusing to report speed without parity)");
+      || !Number.isSafeInteger(failedTiles) || failedTiles < 0
+      || !Number.isFinite(whole.delta_e_mean) || whole.delta_e_mean < 0
+      || !Number.isFinite(whole.ssim) || whole.ssim < 0 || whole.ssim > 1
+      || (lint.errorCount !== undefined && (!Number.isFinite(lint.errorCount) || lint.errorCount < 0))
+      || (lint.warningCount !== undefined && (!Number.isFinite(lint.warningCount) || lint.warningCount < 0))) {
+      throw new Failure("bench receipt: parity lint carries no valid pixel-diff E010 verdict (refusing to report speed without parity)");
     }
     const strictFailed = lint.strictFailed || lint.missing === true || lint.error !== undefined || (lint.errorCount ?? 0) > 0;
     e010 = {
@@ -1713,6 +1799,11 @@ export function buildBenchReceipt(opts: {
     throw new Failure("bench receipt: real-shader-cutover mode requires a parityLint E010 verdict (refusing to report speed without parity)");
   }
 
+  const hitchTotal = finiteValues((w) => w.hitches_25ms).reduce((s, v) => s + v, 0);
+  if (!Number.isFinite(hitchTotal)) {
+    throw new Failure("bench receipt: aggregated hitches_25ms is not finite (cannot fabricate benchmark metrics)");
+  }
+
   return {
     schema_version: 1,
     mode: opts.mode,
@@ -1723,7 +1814,7 @@ export function buildBenchReceipt(opts: {
       frame_ms_p50: weightedMean("p50_ms", (w) => w.p50_ms),
       frame_ms_p95: weightedMean("p95_ms", (w) => w.p95_ms),
       frame_ms_p99: weightedMean("p99_ms", (w) => w.p99_ms),
-      hitch_count_gt25ms: finiteValues((w) => w.hitches_25ms).reduce((s, v) => s + v, 0),
+      hitch_count_gt25ms: hitchTotal,
       peak_vram_mb: peak("vram_local_mb", (w) => w.vram_local_mb),
       peak_ram_mb: peak("peak_ws_mb", (w) => w.peak_ws_mb),
       vk_pipeline_cache_hit_pct: opts.vkPipelineCacheHitPct ?? 0,

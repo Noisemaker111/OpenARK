@@ -11,6 +11,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -411,14 +412,32 @@ async function ensureSignedAsePayload(
     .map((f) => `payloads/ase/ark-payload/${f}`);
 }
 
-function walkFilesSorted(root: string, dir: string = root): string[] {
+function walkFilesSorted(root: string, dir: string = root, visited: Set<string> = new Set()): string[] {
   if (!existsSync(dir)) return [];
+  // Follow symlinks (a linked `.pak` must be audited by its link name, not
+  // skipped) while refusing to recurse through a directory cycle.
+  try {
+    const real = realpathSync(dir);
+    if (visited.has(real)) return [];
+    visited.add(real);
+  } catch { /* dangling/unreadable dir: fall through to readdir failure below */ }
   const out: string[] = [];
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, ent.name);
-    if (ent.isDirectory()) {
-      out.push(...walkFilesSorted(root, full));
-    } else if (ent.isFile()) {
+    let isDir = ent.isDirectory();
+    let isFile = ent.isFile();
+    if (ent.isSymbolicLink()) {
+      try {
+        const st = statSync(full);
+        isDir = st.isDirectory();
+        isFile = st.isFile();
+      } catch {
+        continue; // dangling link: no file content to package or audit
+      }
+    }
+    if (isDir) {
+      out.push(...walkFilesSorted(root, full, visited));
+    } else if (isFile) {
       out.push(path.relative(root, full).replace(/\\/g, "/"));
     }
   }
@@ -442,10 +461,19 @@ export function auditZeroCopyrightedGameFiles(bundleDir: string): {
   const rels = walkFilesSorted(bundleDir);
   const violations: string[] = [];
   for (const rel of rels) {
-    const base = path.basename(rel).toLowerCase();
-    const ext = path.extname(rel).toLowerCase();
-    if (FORBIDDEN_GAME_EXTENSIONS.has(ext)) {
-      violations.push(`Forbidden game asset extension '${ext}': ${rel}`);
+    // Normalize the smuggling spellings Windows/extraction tolerate but a
+    // naive extname/basename check misses: both separators, NTFS ADS
+    // (`:stream`), trailing dots/spaces, and case. Any dot-suffix counts,
+    // so `.pak`, `evil.pak `, and `evil.pak.txt` are all game assets.
+    const segments = rel.split(/[\\/]+/).filter((s) => s.length > 0);
+    const base = (segments[segments.length - 1] ?? "").split(":")[0]!.replace(/[\s.]+$/, "").toLowerCase();
+    const parts = base.split(".");
+    for (let i = 1; i < parts.length; i++) {
+      const ext = `.${parts[i]}`;
+      if (FORBIDDEN_GAME_EXTENSIONS.has(ext)) {
+        violations.push(`Forbidden game asset extension '${ext}': ${rel}`);
+        break;
+      }
     }
     if (FORBIDDEN_GAME_FILENAMES.has(base)) {
       violations.push(`Forbidden copyrighted game binary '${base}': ${rel}`);

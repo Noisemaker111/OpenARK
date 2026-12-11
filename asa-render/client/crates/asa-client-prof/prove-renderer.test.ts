@@ -405,7 +405,7 @@ describe("prove-renderer --capture-d3d12 CLI, env wiring & ark-dxil-vk summary",
     expect(env.ASA_CAPTURE_D3D12_FRAME_INDEX).toBe("75");
     expect(env.ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES).toBe("180");
     expect(env.ASA_RUST_RENDERER).toBe("0");
-    expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
+    expect(env.ASA_RUST_RENDERER_CUTOVER).toBe("0");
     expect(env.ASA_PROF_RUN).toBe("d3d12_capture");
   });
 
@@ -784,8 +784,8 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     expect(env.ASA_REAL_SHADER_PASS_FILTER).toBe("rt_R11G11B10_FLOAT,compute_");
     expect(env.ASA_VK_PIPELINE_CACHE_DIR).toBe("C:/vk-cache");
     expect(env.ASA_RUST_RENDERER).toBe("0");
-    expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
-    expect(env.ASA_RENDERER_HOST_PATH).toBeUndefined();
+    expect(env.ASA_RUST_RENDERER_CUTOVER).toBe("0");
+    expect(env.ASA_RENDERER_HOST_PATH).toBe("");
     expect(env.ASA_PROF_RUN).toBe("real_shader_cutover");
 
     // Without --shadow-verify there is no promotion/capture wiring.
@@ -1489,10 +1489,10 @@ describe("prove-renderer --native-baseline / --uncapped / --out bench receipt (P
     expect(env.ASA_PROF_RUN).toBe("native_baseline");
     expect(env.ASA_CLIENT_HOOKS).toBe("1");
     expect(env.ASA_GPU_PROF).toBe("1");
-    expect(env.ASA_VK_PIPELINE_DLL).toBeUndefined();
-    expect(env.ASA_REAL_SHADER_RECEIPTS_OUT).toBeUndefined();
-    expect(env.ASA_REAL_SHADER_SHADOW_MODE).toBeUndefined();
-    expect(env.ASA_CAPTURE_D3D12_FRAME).toBeUndefined();
+    expect(env.ASA_VK_PIPELINE_DLL).toBe("");
+    expect(env.ASA_REAL_SHADER_RECEIPTS_OUT).toBe("");
+    expect(env.ASA_REAL_SHADER_SHADOW_MODE).toBe("0");
+    expect(env.ASA_CAPTURE_D3D12_FRAME).toBe("0");
   });
 
   test("builds the canonical receipt: frames-weighted FPS/frametimes, summed hitches, peak VRAM/RAM, latest vis-cull counters", () => {
