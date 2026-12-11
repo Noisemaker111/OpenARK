@@ -6,6 +6,7 @@
 #[path = "../../../../crates/ark-vk-pipeline/src/abi.rs"]
 pub mod arkv_abi;
 pub mod cold_store;
+pub mod crash_guard;
 pub mod d3d12_capture;
 pub mod gate;
 pub mod gpu_opts;
