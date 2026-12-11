@@ -1,0 +1,31 @@
+[package]
+name = "ark-loader"
+version = "0.1.0"
+edition = "2024"
+
+# Tiny, stable d3d11.dll installed once next to ShooterGame.exe.
+# Forwards all 51 D3D11 exports, owns the process-wide hook registry for hot-swapping,
+# and verifies Ed25519-signed payloads downloaded over HTTPS from gameservers.noisemakerjon.com.
+[lib]
+name = "d3d11"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ark-loader-abi = { path = "../ark-loader-abi" }
+ed25519-dalek = { version = "2", default-features = false }
+sha2 = "0.10"
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Environment",
+  "Win32_System_Kernel",
+  "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
+  "Win32_System_SystemInformation",
+  "Win32_System_SystemServices",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+object = { version = "0.36", default-features = false, features = ["read_core", "pe", "std"] }

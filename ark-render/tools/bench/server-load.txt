@@ -1,0 +1,23 @@
+# The server bench, in stages (about 6 minutes after the map loads):
+#   idle        nobody on
+#   players-10  10 fake players spread over the map, world awake around each
+#   players-40  40 fake players
+#   save        a world save, the longest freeze players feel
+# Fake players wake the world exactly the way a player's character does every tick
+# (AShooterPlayerController::TickStasisForCharacter at each spot). They don't add
+# network traffic; that is the next stage.
+wait-world
+wait 30
+measure idle 60
+viewers 10
+wait 20
+measure players-10 60
+viewers 40
+wait 20
+measure players-40 60
+viewers 0
+begin save
+cmd SaveWorld
+wait 15
+end
+quit

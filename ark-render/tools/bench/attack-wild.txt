@@ -1,0 +1,12 @@
+# Hit registration on creatures the map spawned itself (or loaded from its save), not ones a
+# cheat made: punch the nearest wild creature 20 times and count the punches the server
+# applied. Run it on a testmap made from a live map's save (`ark testmap up <name> --from-save
+# TheIsland`), same flags as attack-melee.
+spawn
+cmd EnableCheats {admin-password}
+cmd cheat SetGodMode true
+cmd cheat SetTimeOfDay 12:00
+cmd cheat LeaveMeAlone
+equip Fists
+attack 20 40 0.15
+quit

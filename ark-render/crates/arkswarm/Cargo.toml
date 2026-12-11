@@ -1,0 +1,19 @@
+[package]
+name = "arkswarm"
+version = "0.1.0"
+edition = "2024"
+description = "Lightweight real-protocol ARK:SE UE4.5 UDP client swarm for 1-1000 player server scaling benchmarks"
+
+[lib]
+name = "arkswarm"
+path = "src/lib.rs"
+
+[[bin]]
+name = "arkswarm"
+path = "src/main.rs"
+
+[dependencies]
+ark-metrics = { path = "../ark-metrics" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }

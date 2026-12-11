@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# Sets up the box for the ARK cluster, once, as a user with sudo. Safe to run again.
+#
+#   sudo bash install.sh <website name> <ssh public key file>
+#   e.g. sudo bash install.sh ark.77-216-152-253.sslip.io /tmp/ark.pub
+#
+# Result:
+#   ssh ark                      logs in as the ark user, home /srv/ark
+#   git push ark                 deploys (the repo's post-receive hook builds and restarts)
+#   ark                          the cluster at a glance; ark help for the rest
+#   systemctl status ark-panel   the website;  ark-map@<map> is one map's server
+#
+# /srv/ark holds everything: server/ (SteamCMD install), cluster/, backups/, maps/,
+# panel.json, audit.log, steamcmd/, src/ (checkout), repo.git, bin/ark.
+set -euo pipefail
+SITE="${1:?website name, e.g. ark.77-216-152-253.sslip.io}"
+PUBKEY="${2:?ssh public key file for logging in as ark}"
+A=/srv/ark
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+echo "== user and folders"
+id ark >/dev/null 2>&1 || useradd --system --home-dir "$A" --create-home --shell /bin/bash ark
+install -d -o ark -g ark -m 755 "$A" "$A/bin" "$A/.ssh"
+install -o ark -g ark -m 600 "$PUBKEY" "$A/.ssh/authorized_keys"
+
+[ -d "$A/steamcmd" ] || { mkdir -p "$A/steamcmd"; curl -sSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C "$A/steamcmd"; }
+chown -R ark:ark "$A"
+# Its own user services keep running without a login (systemd-run --user for long jobs).
+loginctl enable-linger ark
+
+echo "== deploy by git push"
+[ -d "$A/repo.git" ] || sudo -u ark git init -q --bare "$A/repo.git"
+install -o ark -g ark -m 755 "$HERE/post-receive" "$A/repo.git/hooks/post-receive"
+[ -f "$HERE/pre-receive" ] && install -o ark -g ark -m 755 "$HERE/pre-receive" "$A/repo.git/hooks/pre-receive"
+sudo -u ark bash -c 'command -v ~/.cargo/bin/cargo >/dev/null || curl -sSf https://sh.rustup.rs | sh -s -- -y -q --profile minimal >/dev/null'
+ln -sfn "$A/bin/ark" /usr/local/bin/ark
+
+echo "== services"
+cat > /etc/systemd/system/ark-map@.service <<EOF
+[Unit]
+Description=ARK cluster map %i
+After=network-online.target
+
+[Service]
+User=ark
+ExecStart=$A/maps/%i/start.sh
+Restart=on-failure
+RestartSec=15
+LimitNOFILE=100000
+TimeoutStopSec=300
+KillSignal=SIGINT
+EOF
+cat > /etc/systemd/system/ark-panel.service <<EOF
+[Unit]
+Description=ARK cluster website
+After=network-online.target
+
+[Service]
+User=ark
+Environment=ARK_CONFIG=$A/panel.json
+ExecStart=$A/bin/ark serve
+Restart=always
+RestartSec=3
+# A restart (deploy) waits for map jobs running in the website, e.g. a 6-minute handover.
+TimeoutStopSec=900
+
+[Install]
+WantedBy=multi-user.target
+EOF
+# The ark user may start, stop and restart its own services, and nothing else.
+cat > /etc/polkit-1/rules.d/50-ark.rules <<'EOF'
+polkit.addRule(function (action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" && subject.user == "ark") {
+    var unit = action.lookup("unit") || "";
+    if (unit.indexOf("ark-map@") == 0 || unit == "ark-panel.service") return polkit.Result.YES;
+  }
+});
+EOF
+systemctl daemon-reload
+systemctl enable ark-panel >/dev/null 2>&1
+[ -x "$A/bin/ark" ] && systemctl restart ark-panel
+
+echo "== https, firewall, shared memory"
+command -v caddy >/dev/null || { apt-get update -qq && apt-get install -y -qq caddy; }
+cat > /etc/caddy/Caddyfile <<EOF
+$SITE {
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+	handle /api/events {
+		reverse_proxy 127.0.0.1:8080 {
+			flush_interval -1
+		}
+	}
+	handle {
+		encode zstd gzip
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+EOF
+systemctl reload caddy || systemctl restart caddy
+ufw allow 80/tcp comment 'ark website (certificates)' >/dev/null
+ufw allow 443/tcp comment 'ark website' >/dev/null
+# Map number i uses game ports 7777+2i and 7778+2i and query port 27015+i: room for the
+# 12 official maps and 8 custom ones.
+ufw allow 7777:7816/udp comment 'ark cluster game' >/dev/null
+ufw allow 27015:27034/udp comment 'ark cluster query' >/dev/null
+# Same-page merging (KSM) is off: on 2026-12-07 ksmd took 37% of a core to save 117 MB
+# net across six maps (docs/server.md).
+printf '%s\n' \
+  'w /sys/kernel/mm/ksm/run - - - - 0' \
+  'w /sys/module/zswap/parameters/zpool - - - - zsmalloc' \
+  'w /sys/module/zswap/parameters/compressor - - - - zstd' \
+  'w /sys/module/zswap/parameters/max_pool_percent - - - - 35' \
+  'w /sys/module/zswap/parameters/same_filled_pages_enabled - - - - Y' \
+  'w /sys/module/zswap/parameters/enabled - - - - Y' \
+  > /etc/tmpfiles.d/ark-ksm.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/ark-ksm.conf
+printf 'vm.page-cluster = 0\nvm.swappiness = 100\n' > /etc/sysctl.d/99-ark.conf
+sysctl -q --system
+install -m 755 "$HERE/ark-reclaim-cold" /usr/local/sbin/ark-reclaim-cold
+if [ -d /etc/needrestart/conf.d ]; then
+  install -m 644 "$HERE/99-no-ark-restart.conf" /etc/needrestart/conf.d/99-no-ark-restart.conf
+fi
+cat > /etc/systemd/system/ark-reclaim.service <<'EOF'
+[Unit]
+Description=Compress cold load-time pages of loaded ARK maps into zswap
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ark-reclaim-cold
+EOF
+cat > /etc/systemd/system/ark-reclaim.timer <<'EOF'
+[Unit]
+Description=Periodically compress cold load-time pages of newly loaded ARK maps
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now ark-reclaim.timer >/dev/null 2>&1
+
+echo "== done: https://$SITE   (deploy with: git push ark)"

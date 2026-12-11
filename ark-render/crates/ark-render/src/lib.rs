@@ -1,0 +1,434 @@
+//! Signed, hot-swappable client payload (`ark_payload.dll`) loaded by `d3d11.dll` (`ark-loader`).
+//!
+//! All detours, vtable hooks, and `UGameEngine::Tick` register through `LoaderHostV1` so
+//! newer signed payloads swap in between frames without restarting ARK. Public function
+//! addresses are resolved from `ShooterGame.pdb` at load time.
+
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+use ark_loader_abi::shared::{classify_exe_path, has_switch_in};
+pub(crate) use ark_loader_abi::shared::Exe;
+use ark_loader_abi::{LOADER_ABI_V1, LoaderHostV1, PayloadInfoV1};
+use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
+
+use opt_registry::{ids, is_enabled as opt_on};
+
+mod bench;
+mod bench_script;
+mod browserfix;
+mod buildfix;
+mod call_sites;
+pub mod chunkmerge;
+mod cpufix;
+mod diag;
+mod dino_collision;
+mod focusfix;
+#[allow(dead_code, non_snake_case)]
+mod game {
+    include!(concat!(env!("OUT_DIR"), "/game.rs"));
+}
+mod graphics;
+mod headless;
+mod hitreg;
+mod hooks;
+pub(crate) mod host;
+pub mod host_bridge;
+mod hud;
+mod hud_toast;
+pub mod invariants;
+mod join_overlay;
+mod livemods;
+mod loadfix;
+mod mallocfix;
+mod map;
+mod mod_disable;
+mod modsync;
+pub mod opt_registry;
+mod pings;
+mod quietwindow;
+pub(crate) use diag::report;
+#[allow(dead_code, non_snake_case)]
+pub(crate) mod renderer_bridge {
+    include!(concat!(env!("OUT_DIR"), "/renderer_bridge.rs"));
+}
+#[allow(dead_code, non_snake_case, clippy::all)]
+mod rhi {
+    include!(concat!(env!("OUT_DIR"), "/rhi.rs"));
+}
+mod rhi_init;
+mod rhi_table;
+mod sampler;
+pub mod stream_config;
+mod symbols;
+mod tickfix;
+mod timeline;
+pub(crate) mod ue;
+pub mod vis_oracle;
+pub mod visfix;
+mod vulkan;
+
+/// Build-time tag embedded in this payload (defaults to `"standard"`, overridable via
+/// `ARK_PAYLOAD_TAG` at compile time for visible hot-swap proof).
+pub const PAYLOAD_TAG: &str = match option_env!("ARK_PAYLOAD_TAG") {
+    Some(t) => t,
+    None => "standard",
+};
+
+/// Whether D3D11 RHI vtable wrappers are requested on this launch. Normal play and
+/// `-arkjoin` leave `GDynamicRHI` untouched so zero per-draw wrapper overhead or table
+/// swaps sit in the D3D11 path.
+fn rhi_hooks_requested() -> bool {
+    !has_switch("-noarkrhihooks") && (bench::is_bench_mode() || has_switch("-arkdumpshaders") || has_switch("-arkprofile"))
+}
+
+pub(crate) fn exe_dir() -> PathBuf {
+    let mut buf = [0u16; 1024];
+    let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
+    PathBuf::from(String::from_utf16_lossy(&buf[..n as usize])).parent().unwrap().to_path_buf()
+}
+
+/// Each exe logs to its own file: routes through the loader's single writer when hosted.
+pub(crate) fn log(line: &str) {
+    if host::log(line) {
+        return;
+    }
+    let name = if exe() == Some(Exe::Server) { "ark-render-server.log" } else { "ark-render.log" };
+    let ms = diag::elapsed_ms();
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(exe_dir().join(name)) {
+        let _ = writeln!(f, "[+{ms:>7}ms] {line}");
+    }
+}
+
+pub(crate) fn exe_base() -> usize {
+    unsafe { GetModuleHandleW(std::ptr::null()) as usize }
+}
+
+pub(crate) fn command_line() -> String {
+    let cmd = unsafe { windows_sys::Win32::System::Environment::GetCommandLineW() };
+    if cmd.is_null() {
+        return String::new();
+    }
+    let len = (0..).take_while(|&i| unsafe { *cmd.add(i) } != 0).count();
+    String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(cmd, len) })
+}
+
+/// Whether the game was started with this launch option (case-insensitive, exact word).
+pub(crate) fn has_switch(name: &str) -> bool {
+    has_switch_in(&command_line(), name)
+}
+
+pub(crate) fn exe() -> Option<Exe> {
+    static E: std::sync::OnceLock<Option<Exe>> = std::sync::OnceLock::new();
+    *E.get_or_init(|| {
+        let mut buf = [0u16; 1024];
+        let n = unsafe { GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) };
+        classify_exe_path(&String::from_utf16_lossy(&buf[..n as usize]))
+    })
+}
+
+/// The renderer side is generated from ShooterGame.pdb, so it only goes into the client.
+pub(crate) fn in_shootergame() -> bool {
+    exe() == Some(Exe::Client)
+}
+
+/// The PDB that belongs to the exe we are in.
+pub(crate) fn pdb_path() -> Option<PathBuf> {
+    Some(exe_dir().join(match exe()? {
+        Exe::Client => "ShooterGame.pdb",
+        Exe::Server => "ShooterGameServer.pdb",
+    }))
+}
+
+/// Compact pre-extracted symbol table (`ark_symbols.bin`, ~20–50 KB) used when the
+/// 336 MB `ShooterGame.pdb` is absent in thin-client installs.
+pub(crate) fn compact_symbols_path() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("ARK_SYMBOLS_PATH") {
+        let t = p.trim();
+        if !t.is_empty() {
+            return Some(PathBuf::from(t));
+        }
+    }
+    Some(exe_dir().join(match exe()? {
+        Exe::Client => "ark_symbols.bin",
+        Exe::Server => "ark_symbols_server.bin",
+    }))
+}
+
+fn symbols() -> Option<&'static symbols::Symbols> {
+    static S: OnceLock<Option<symbols::Symbols>> = OnceLock::new();
+    S.get_or_init(|| {
+        let t = std::time::Instant::now();
+        let pdb = pdb_path();
+        let compact = compact_symbols_path();
+        let pe_id = unsafe { symbols::PeIdentity::from_module_base(exe_base()) };
+        match symbols::Symbols::load_with_fallback(pdb.as_deref(), compact.as_deref(), pe_id) {
+            Ok((s, symbols::SymbolSource::Pdb)) => {
+                log(&format!("pdb read in {:?}, {} publics", t.elapsed(), s.len()));
+                Some(s)
+            }
+            Ok((s, symbols::SymbolSource::CompactTable(pe))) => {
+                log(&format!(
+                    "compact ark_symbols.bin loaded in {:?}, {} publics (PE ts={:#010x} img={:#010x})",
+                    t.elapsed(),
+                    s.len(),
+                    pe.time_date_stamp,
+                    pe.size_of_image,
+                ));
+                Some(s)
+            }
+            Err(e) => {
+                log(&format!("symbols load failed: {e}"));
+                None
+            }
+        }
+    })
+    .as_ref()
+}
+
+static VULKAN: OnceLock<()> = OnceLock::new();
+static SELF_CHECK_NEEDS_HOOKS: AtomicBool = AtomicBool::new(true);
+
+/// Invoked by `d3d11.dll` inside `D3D11CreateDevice` / `D3D11CreateDeviceAndSwapChain`.
+/// Only swaps D3D11 RHI vtables when profiling, benchmarking, or shader dumping asked for them.
+unsafe extern "C" fn on_device() {
+    static SWAPPED: OnceLock<()> = OnceLock::new();
+    static DEVICE_LOCK: Mutex<()> = Mutex::new(());
+    if host_bridge::is_installed() && in_shootergame() {
+        host_bridge::on_d3d11_device_created();
+    }
+    if SWAPPED.get().is_some() || VULKAN.get().is_some() || !in_shootergame() || !rhi_hooks_requested() {
+        return;
+    }
+    let Ok(_guard) = DEVICE_LOCK.lock() else { return };
+    if SWAPPED.get().is_some() {
+        return;
+    }
+    let (Some(g), Some(dyn_vt), Some(ctx_vt)) = (
+        ue::sym("?GDynamicRHI@@3PEAVFDynamicRHI@@EA"),
+        ue::sym("??_7FD3D11DynamicRHI@@6BFDynamicRHI@@@"),
+        ue::sym("??_7FD3D11DynamicRHI@@6BIRHICommandContext@@@"),
+    ) else {
+        log("RHI symbols missing");
+        return;
+    };
+    let rhi = unsafe { *(g as *const usize) };
+    if rhi == 0 {
+        log("device created before GDynamicRHI was set (support check)");
+        return;
+    }
+    let fields = rhi as *mut usize;
+    if unsafe { *fields } != dyn_vt {
+        log(&format!("GDynamicRHI is not the D3D11 RHI (vtable {:#x})", unsafe { *fields }));
+        SWAPPED.set(()).ok();
+        return;
+    }
+    let ctx_field = unsafe { fields.byte_add(rhi::command_context::VPTR_OFFSET) };
+    if unsafe { *ctx_field } != ctx_vt {
+        log("IRHICommandContext vptr not where the PDB puts it; leaving the game's tables alone");
+        SWAPPED.set(()).ok();
+        return;
+    }
+    let (d, d_pub) = unsafe { rhi_table::prepare(fields.byte_add(rhi::dynamic_rhi::VPTR_OFFSET), rhi::dynamic_rhi::SLOTS) };
+    let (c, c_pub) = unsafe { rhi_table::prepare(ctx_field, rhi::command_context::SLOTS) };
+    hooks::install(d, c);
+    unsafe {
+        d_pub.publish();
+        c_pub.publish();
+    }
+    log(&format!(
+        "swapped RHI tables: FDynamicRHI {} slots, IRHICommandContext {} slots",
+        rhi::dynamic_rhi::SLOTS,
+        rhi::command_context::SLOTS
+    ));
+    SWAPPED.set(()).ok();
+}
+
+/// Entry point called by `d3d11.dll` (`ark-loader`) both at launch (before `WinMain`)
+/// and during a between-frames hot-swap (`is_hotswap == 1`).
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ark_payload_activate_v1(
+    host_ptr: *const LoaderHostV1,
+    is_hotswap: u32,
+    out_info: *mut PayloadInfoV1,
+) -> i32 {
+    if host_ptr.is_null() {
+        return -1;
+    }
+    let abi = unsafe { (*host_ptr).abi_version };
+    if abi != LOADER_ABI_V1 {
+        return -2;
+    }
+    let hotswap = is_hotswap != 0;
+    let res = std::panic::catch_unwind(|| {
+        host::set_host(host_ptr, hotswap);
+        let dir = exe_dir();
+        let cmd = command_line();
+        let runtime_cfg = stream_config::resolve_live(&dir, &cmd);
+        stream_config::set_active(&runtime_cfg);
+        if let Some(ref err) = runtime_cfg.config_error {
+            log(&format!("ark-stream: malformed ark-stream.json ({err}); failing closed -> stock mode"));
+        }
+        log(&runtime_cfg.summary_line());
+
+        let risky = has_switch("-arkriskyfixes");
+        let mut startup_skipped = 0u32;
+        // Layer 4: every activation (launch and hot-swap) re-reads env + `ark_opt_override.env`.
+        opt_registry::init(Some(&opt_registry::override_file_path(&dir)));
+        log(&opt_registry::summary_line());
+        invariants::on_activate();
+
+        let plan = stream_config::ActivationPlan::compute(
+            &runtime_cfg,
+            in_shootergame(),
+            exe().is_some(),
+            bench::requested(),
+            opt_on(ids::LOADFIX),
+            opt_on(ids::LOADFIX_STREAM_FILE),
+        );
+        SELF_CHECK_NEEDS_HOOKS.store(plan.require_nonzero_hooks_on_self_check, Ordering::Release);
+
+        if !hotswap {
+            if plan.install_rhi_device_hook {
+                host::register_on_device(Some(on_device));
+            }
+            if plan.install_boot_perf_hooks {
+                if in_shootergame() && risky && opt_on(ids::BOOT_MALLOCFIX) {
+                    mallocfix::install();
+                }
+                if headless::requested() {
+                    headless::install();
+                } else if vulkan::requested() && in_shootergame() {
+                    VULKAN.set(()).ok();
+                    vulkan::install();
+                } else if host_bridge::requested() && in_shootergame() {
+                    host_bridge::install();
+                }
+                if in_shootergame() && quietwindow::requested() {
+                    quietwindow::install();
+                }
+            }
+        } else if plan.install_boot_perf_hooks
+            && (headless::requested() || vulkan::requested() || host_bridge::requested() || quietwindow::requested() || risky)
+        {
+            startup_skipped += 1;
+            log("payload: hot-swap skipped process-start-only renderer/allocator init (applies on next launch)");
+        }
+
+        if plan.install_diag {
+            diag::install();
+        }
+        if plan.install_perf_hooks {
+            focusfix::record_game_thread();
+            if opt_on(ids::CPUFIX) {
+                cpufix::install();
+            }
+            if !hotswap && risky {
+                if opt_on(ids::BOOT_TICKFIX) {
+                    tickfix::install();
+                }
+                if opt_on(ids::BOOT_CHUNKMERGE) {
+                    chunkmerge::install();
+                }
+            }
+            if opt_on(ids::VISFIX) {
+                visfix::install();
+            }
+            if opt_on(ids::VIS_ORACLE) {
+                vis_oracle::install();
+            }
+            if opt_on(ids::GRAPHICS) {
+                graphics::install();
+            }
+            if opt_on(ids::BROWSERFIX) {
+                browserfix::install();
+            }
+            livemods::install();
+            hud::install();
+            pings::install();
+            map::install();
+            if opt_on(ids::HITREG) {
+                hitreg::install();
+            }
+            if opt_on(ids::BUILDFIX) {
+                buildfix::install();
+            }
+            if opt_on(ids::DINO_COLLISION) {
+                dino_collision::install();
+            }
+            join_overlay::install();
+        }
+        if plan.install_loadfix_perf_hooks || plan.install_stream_vfs {
+            loadfix::install(&plan, runtime_cfg.stream.as_ref());
+        }
+        if plan.install_bench_tick {
+            bench::install(plan.install_bench_steam_join_hooks);
+        }
+
+        if !out_info.is_null() {
+            let mut info = PayloadInfoV1 {
+                abi_version: LOADER_ABI_V1,
+                hooks_installed: host::hooks_installed(),
+                startup_only_skipped: startup_skipped,
+                _pad: 0,
+                tag: [0; 64],
+            };
+            let tb = PAYLOAD_TAG.as_bytes();
+            let n = tb.len().min(info.tag.len() - 1);
+            info.tag[..n].copy_from_slice(&tb[..n]);
+            unsafe { *out_info = info };
+        }
+        log(&format!(
+            "payload: v{} (tag={PAYLOAD_TAG}, mode={}, hotswap={hotswap}) activated with {} hooks",
+            host::payload_version(),
+            runtime_cfg.mode.as_str(),
+            host::hooks_installed()
+        ));
+        0
+    });
+    res.unwrap_or(-3)
+}
+
+/// Self-check called by `d3d11.dll` immediately after `ark_payload_activate_v1`.
+/// Returning non-zero triggers automatic rollback to the previous good payload.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ark_payload_self_check_v1(_host: *const LoaderHostV1) -> i32 {
+    let res = std::panic::catch_unwind(|| {
+        if has_switch("-arkfailpayloadselfcheck") {
+            log("payload: self-check forced failure via -arkfailpayloadselfcheck");
+            return -99;
+        }
+        if SELF_CHECK_NEEDS_HOOKS.load(Ordering::Acquire) && in_shootergame() && host::hooks_installed() == 0 {
+            log("payload: self-check failed (0 hooks installed in ShooterGame)");
+            return -10;
+        }
+        0
+    });
+    res.unwrap_or(-4)
+}
+
+/// Called by `d3d11.dll` strictly between frames before `detach_all()` and activating
+/// the replacement payload generation.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ark_payload_deactivate_v1() {
+    let _ = std::panic::catch_unwind(|| {
+        host::mark_deactivated();
+        host_bridge::on_deactivate();
+        join_overlay::on_deactivate();
+        loadfix::on_deactivate();
+        browserfix::on_deactivate();
+        mod_disable::forget();
+        timeline::on_deactivate();
+        map::on_deactivate();
+        pings::forget();
+        buildfix::forget();
+        dino_collision::on_deactivate();
+        vis_oracle::on_deactivate();
+        invariants::on_deactivate();
+        diag::on_deactivate();
+        bench::on_deactivate();
+        log(&format!("payload: v{} deactivated for hot-swap", host::payload_version()));
+    });
+}

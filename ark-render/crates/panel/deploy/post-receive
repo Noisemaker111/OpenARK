@@ -1,0 +1,175 @@
+#!/usr/bin/env bash
+# Runs on the box after `git push ark`:
+# 1. Exports ONLY committed HEAD into a brand-new temporary clean checkout (never a shared working tree).
+# 2. Builds ark-panel, arkfix, livemods and offpc (testmaps only; installed to bin/).
+# 3. Keeps the previous website binary ready at /srv/ark/releases/ark.prev for one-command rollback
+#    (`ark rollback web`), health-checks the restarted website, and auto-rolls back if unhealthy.
+# 4. Stages newly built liblivemods.so & libarkfix.so under /srv/ark/gate/staging/ — NEVER hot-swaps
+#    running production maps without `ark stage` + `ark promote`.
+set -euo pipefail
+export PATH="/usr/local/bin:$HOME/.local/bin:$PATH"
+A=/srv/ark
+NEW_REV=""
+NEW_REF=""
+
+while read -r _old new ref; do
+  NEW_REV="$new"
+  NEW_REF="$ref"
+done
+
+if [ -z "$NEW_REV" ]; then
+  echo "post-receive: no ref received"
+  exit 0
+fi
+
+# Ensure git push-options (`-o release=1` / `-o skip-deploy=1`) are accepted on future pushes.
+git --git-dir="$A/repo.git" config receive.advertisePushOptions true 2>/dev/null || true
+
+# Thin non-mutating fast path (<50 ms): never build or restart live ark-panel before staging passes
+# when invoked by `ark release` (via `ARK_SKIP_DEPLOY=1`, `-o release=1`, `-o skip-deploy=1`, or
+# `refs/releases/*`). Raw manual `git push ark` still runs the legacy build+restart path below.
+SKIP_DEPLOY="${ARK_SKIP_DEPLOY:-0}"
+case "$NEW_REF" in
+  refs/releases/*) SKIP_DEPLOY=1 ;;
+esac
+if [ "${GIT_PUSH_OPTION_COUNT:-0}" -gt 0 ]; then
+  idx=0
+  while [ "$idx" -lt "$GIT_PUSH_OPTION_COUNT" ]; do
+    opt_var="GIT_PUSH_OPTION_${idx}"
+    opt_val="${!opt_var:-}"
+    case "$opt_val" in
+      release=1|release=true|skip-deploy=1|skip-deploy=true|no-restart=1)
+        SKIP_DEPLOY=1
+        ;;
+    esac
+    idx=$((idx + 1))
+  done
+fi
+
+sha=$(git --git-dir="$A/repo.git" rev-parse --short "$NEW_REV")
+full_sha=$(git --git-dir="$A/repo.git" rev-parse "$NEW_REV")
+subj=$(git --git-dir="$A/repo.git" log -1 --pretty=%s "$NEW_REV")
+stamp=$(date -u +%Y%m%d-%H%M%S)
+
+if [ "$SKIP_DEPLOY" = "1" ]; then
+  echo "post-receive: thin push ${NEW_REF} (${sha}: ${subj}) — live ark-panel untouched (run \`ark release prepare --sha ${sha}\`)"
+  exit 0
+fi
+
+echo "deploying committed HEAD ${NEW_REF#refs/heads/} ($sha: $subj) in clean checkout"
+
+# Fresh build directory from git archive (impossible to inherit dirty working-tree files).
+# The path stays the same on every deploy: paths are compiled into the libraries, so a
+# random folder would give the same source a new hash and void its staging passes.
+exec 9>"$A/build.lock"
+flock 9
+BUILD="$A/build"
+rm -rf "$BUILD"
+mkdir -p "$BUILD"
+git --git-dir="$A/repo.git" archive "$NEW_REV" | tar -x -C "$BUILD"
+cd "$BUILD"
+
+# Keep both deploy hooks current.
+install -m 755 crates/panel/deploy/post-receive "$A/repo.git/hooks/post-receive"
+if [ -f crates/panel/deploy/pre-receive ]; then
+  install -m 755 crates/panel/deploy/pre-receive "$A/repo.git/hooks/pre-receive"
+fi
+
+# Reuse target dir for compilation speed while source is 100% clean from git archive.
+export CARGO_TARGET_DIR="$A/cargo-target"
+mkdir -p "$CARGO_TARGET_DIR" "$A/bin" "$A/releases" "$A/gate/staging/$sha"
+
+nice -n 10 ~/.cargo/bin/cargo build -q --release -p ark-panel
+RUSTFLAGS="-C force-frame-pointers=yes" nice -n 10 ~/.cargo/bin/cargo build -q --release -p arkfix -p livemods -p offpc
+
+# Archive new website binary and preserve previous build for one-command rollback.
+NEW_ARK="$A/releases/ark-${sha}-${stamp}"
+install -m 755 "$CARGO_TARGET_DIR/release/ark" "$NEW_ARK"
+ark_hash=$(sha256sum "$NEW_ARK" | awk '{print $1}')
+
+if [ -x "$A/bin/ark" ]; then
+  cp -f "$A/bin/ark" "$A/releases/ark.prev.tmp"
+  chmod 755 "$A/releases/ark.prev.tmp"
+  mv "$A/releases/ark.prev.tmp" "$A/releases/ark.prev"
+  if [ -f "$A/releases/current.json" ]; then
+    cp -f "$A/releases/current.json" "$A/releases/prev.json"
+  fi
+fi
+
+install -m 755 "$NEW_ARK" "$A/bin/ark.new"
+mv "$A/bin/ark.new" "$A/bin/ark"
+# liboffpc.so is loaded only by testmaps made with --offpc-client (crates/offpc), never by
+# a live map, so it goes in place like the ark tool.
+install -m 755 "$CARGO_TARGET_DIR/release/liboffpc.so" "$A/bin/liboffpc.so.new"
+mv "$A/bin/liboffpc.so.new" "$A/bin/liboffpc.so"
+
+# Stage newly built libraries ONLY — NEVER overwrite live maps' liblivemods.so or libarkfix.so!
+install -m 755 "$CARGO_TARGET_DIR/release/libarkfix.so" "$A/gate/staging/$sha/libarkfix.so"
+install -m 755 "$CARGO_TARGET_DIR/release/liblivemods.so" "$A/gate/staging/$sha/liblivemods.so"
+ln -sfn "$A/gate/staging/$sha/libarkfix.so" "$A/gate/staging/libarkfix.so"
+ln -sfn "$A/gate/staging/$sha/liblivemods.so" "$A/gate/staging/liblivemods.so"
+lm_hash=$(sha256sum "$A/gate/staging/$sha/liblivemods.so" | awk '{print $1}')
+af_hash=$(sha256sum "$A/gate/staging/$sha/libarkfix.so" | awk '{print $1}')
+
+# Seed baseline bin/*.so ONLY on a brand-new install where they do not exist yet.
+[ -f "$A/bin/libarkfix.so" ] || install -m 755 "$A/gate/staging/$sha/libarkfix.so" "$A/bin/libarkfix.so"
+[ -f "$A/bin/liblivemods.so" ] || install -m 755 "$A/gate/staging/$sha/liblivemods.so" "$A/bin/liblivemods.so"
+
+if [ ! -f "$A/panel.json" ]; then
+  umask 077
+  ARK_CONFIG="$A/panel.json" "$A/bin/ark" init "$A" "$(awk 'NR == 1 {print $1}' /etc/caddy/Caddyfile)" > "$A/first-passwords.txt"
+  echo "first deploy: passwords are in $A/first-passwords.txt"
+fi
+
+# Restart website and verify HTTP health; automatically roll back to ark.prev on failure.
+systemctl restart ark-panel
+healthy=0
+if watch-run wait --http http://127.0.0.1:8080/api/auth/info --stall 10 --quiet && systemctl is-active --quiet ark-panel; then
+  healthy=1
+fi
+
+if [ "$healthy" -ne 1 ]; then
+  echo "ERROR: new website ($sha) failed health check; rolling back to previous build!" >&2
+  journalctl -u ark-panel -n 20 --no-pager >&2 || true
+  if [ -x "$A/releases/ark.prev" ]; then
+    install -m 755 "$A/releases/ark.prev" "$A/bin/ark.rb"
+    mv "$A/bin/ark.rb" "$A/bin/ark"
+    systemctl restart ark-panel || true
+    echo "rolled back ark-panel to previous build" >&2
+  fi
+  exit 1
+fi
+
+bun -e '
+  const fs = require("node:fs");
+  const [path, sha, full_sha, subject, deployed_at, sha256] = process.argv.slice(1);
+  fs.writeFileSync(path + ".tmp", JSON.stringify({ sha, full_sha, subject, deployed_at, sha256 }, null, 2) + "\n");
+  fs.renameSync(path + ".tmp", path);
+' -- "$A/releases/current.json" "$sha" "$full_sha" "$subj" "$stamp" "$ark_hash"
+
+# Record deploy in live-changes.jsonl.
+bun -e '
+  const fs = require("node:fs");
+  const [path, ts, sha, subj, hash, lm_hash] = process.argv.slice(1);
+  const entry = {
+    ts,
+    ts_unix: Math.floor(Date.now() / 1000),
+    who: "git-deploy",
+    map: "web",
+    kind: "web_deploy",
+    what: `deploy ${sha}: ${subj}`,
+    hash,
+    result: "applied",
+    detail: `website healthy (rollback ready); staged liblivemods.so=${lm_hash.slice(0, 12)} (live maps untouched)`,
+  };
+  fs.appendFileSync(path, JSON.stringify(entry) + "\n");
+' -- "$A/gate/live-changes.jsonl" "$stamp" "$sha" "$subj" "$ark_hash" "$lm_hash"
+
+# Keep newest 5 timestamped website binaries in releases/.
+ls -1t "$A/releases"/ark-*-* 2>/dev/null | tail -n +6 | xargs -r rm -f || true
+
+echo "website restarted and healthy (rollback ready: ark rollback web)"
+echo "staged libraries (live maps UNTOUCHED):"
+echo "  liblivemods.so -> $A/gate/staging/liblivemods.so (sha256 ${lm_hash:0:12})"
+echo "  libarkfix.so   -> $A/gate/staging/libarkfix.so (sha256 ${af_hash:0:12})"
+echo "to roll out to live maps: ark stage all --map <Map> && ark promote all (or bun tools/vps.ts ship)"

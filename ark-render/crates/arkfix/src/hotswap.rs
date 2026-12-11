@@ -1,0 +1,801 @@
+//! Hot-swap host, inotify watcher, and gen-1 RPC original registry for `libarkfix.so` and `liblivemods.so`.
+use crate::hook;
+use ark_contracts::gate;
+use ark_contracts::kv::{atomic_write_logged, file_mtime, now_unix_s};
+use ark_contracts::paths::{
+    ARKFIX_LOADED_JSON, ARKFIX_PING_REQ, ARKFIX_PING_RES, LIVEMODS_LOADED_JSON, resolve_state_dir as contracts_state_dir,
+};
+use ark_contracts::receipts::{ArkfixLoadedReceipt, ArkfixPingResponse, LivemodsLoadedReceipt};
+use ark_contracts::sha256::{bytes_have_hotswap_symbols, sha256_file};
+use ark_server_abi::abi::{ArkfixHostV1, HOST_ABI_V1, Regs};
+use ark_server_abi::offsets::{END_FRAME_ADDR, END_FRAME_PROLOGUE, EXE_END, SYSCALL_GOT};
+use ark_server_abi::watch::DirWatch;
+use std::collections::HashMap;
+use std::ffi::{CStr, CString, c_char, c_void};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+static CURRENT_HOST: AtomicUsize = AtomicUsize::new(0);
+
+#[inline]
+pub fn host() -> &'static ArkfixHostV1 {
+    let p = CURRENT_HOST.load(Ordering::Acquire);
+    debug_assert!(p != 0, "arkfix host not initialized");
+    unsafe { &*(p as *const ArkfixHostV1) }
+}
+
+pub fn set_current_host(p: *const ArkfixHostV1) {
+    CURRENT_HOST.store(p as usize, Ordering::Release);
+}
+
+pub unsafe fn attach_hook(addr: usize, prologue: &hook::Prologue, replacement: usize, orig_slot: &AtomicUsize) -> Result<(), String> {
+    let rc = unsafe { (host().hook_fn)(addr, prologue.0.as_ptr(), prologue.0.len(), replacement, orig_slot as *const AtomicUsize) };
+    if rc == 0 { Ok(()) } else { Err(format!("host hook at {addr:#x} failed ({rc})")) }
+}
+
+pub unsafe fn attach_hook_rel32(
+    addr: usize,
+    prologue: &hook::Prologue,
+    rel_off: usize,
+    replacement: usize,
+    orig_slot: &AtomicUsize,
+) -> Result<(), String> {
+    let rc = unsafe {
+        (host().hook_rel32_fn)(addr, prologue.0.as_ptr(), prologue.0.len(), rel_off, replacement, orig_slot as *const AtomicUsize)
+    };
+    if rc == 0 { Ok(()) } else { Err(format!("host hook_rel32 at {addr:#x} failed ({rc})")) }
+}
+
+pub unsafe fn attach_hook_replace(addr: usize, expected: &[u8], replacement: usize) -> Result<(), String> {
+    let rc = unsafe { (host().hook_replace_fn)(addr, expected.as_ptr(), expected.len(), replacement) };
+    if rc == 0 { Ok(()) } else { Err(format!("host hook_replace at {addr:#x} failed ({rc})")) }
+}
+
+pub unsafe fn attach_hook_tap(addr: usize, prologue: &hook::Prologue, kind: u32, tap: extern "C" fn(*const Regs, u32)) -> Result<(), String> {
+    let rc = unsafe { (host().hook_tap_fn)(addr, prologue.0.as_ptr(), prologue.0.len(), kind, tap) };
+    if rc == 0 { Ok(()) } else { Err(format!("host hook_tap at {addr:#x} failed ({rc})")) }
+}
+
+// ---------------------------------------------------------------------------
+// Process-wide host state (lives only in gen 1, the LD_PRELOADed instance)
+// ---------------------------------------------------------------------------
+
+static HOST_SINGLETON: OnceLock<ArkfixHostV1> = OnceLock::new();
+static HOST_END_FRAME_ORIG: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_END_FRAME: AtomicUsize = AtomicUsize::new(0);
+static TICKS_TOTAL: AtomicU64 = AtomicU64::new(0);
+static HOST_LIVEMODS_CMD: AtomicUsize = AtomicUsize::new(0);
+static HOST_LIVEMODS_TAP: AtomicUsize = AtomicUsize::new(0);
+static HOST_LIVEMODS_TICK: AtomicUsize = AtomicUsize::new(0);
+static HOST_LIVEMODS_DIR_PTR: AtomicUsize = AtomicUsize::new(0);
+static HOST_LIVE_WS: AtomicUsize = AtomicUsize::new(0);
+
+/// Gen-1 thread-safe registry of original UFunction::Func pointers for `livemods` RPC hooks.
+/// Replaces `std::env::set_var` (UB in multi-threaded processes) while staying backwards-compatible
+/// with already-wrapped live maps via read-only lookup of legacy `LIVEMODS_<key>` env vars.
+static RPC_ORIGS: OnceLock<Mutex<HashMap<String, usize>>> = OnceLock::new();
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn arkfix_rpc_orig_v1(key: *const c_char, current: usize) -> usize {
+    if key.is_null() {
+        return 0;
+    }
+    let Ok(k) = unsafe { CStr::from_ptr(key) }.to_str() else { return 0 };
+    let map = RPC_ORIGS.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut g = map.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&orig) = g.get(k) {
+        return orig;
+    }
+    let env_name = format!("LIVEMODS_{k}");
+    if let Ok(s) = std::env::var(&env_name)
+        && let Ok(v) = usize::from_str_radix(s.trim_start_matches("0x"), 16)
+        && v >= 0x10000
+    {
+        g.insert(k.to_string(), v);
+        return v;
+    }
+    if current >= 0x10000 && current < EXE_END {
+        g.insert(k.to_string(), current);
+        return current;
+    }
+    0
+}
+
+#[derive(Clone, Copy)]
+struct LiveModsFns {
+    tick: unsafe extern "C" fn(*const c_char, usize),
+    command: unsafe extern "C" fn(usize, usize) -> bool,
+    deactivate: Option<unsafe extern "C" fn()>,
+    tap: usize,
+}
+
+type ActivateFn = unsafe extern "C" fn(*const ArkfixHostV1, *mut u32, *mut u32) -> i32;
+
+const WATCH_EVERY: Duration = Duration::from_millis(50);
+const PERIODIC_STAT_FALLBACK: Duration = Duration::from_millis(1000);
+
+struct HostRuntime {
+    watcher: DirWatch,
+    arkfix_path: Option<PathBuf>,
+    arkfix_mtime: (u64, u32),
+    arkfix_sha256: String,
+    arkfix_gen: u32,
+    arkfix_hooks: u32,
+    arkfix_taps: u32,
+    active_activate: Option<ActivateFn>,
+    active_deactivate: Option<unsafe extern "C" fn()>,
+    last_arkfix_poll: Instant,
+
+    livemods_mtime: (u64, u32),
+    livemods_sha256: String,
+    livemods_gen: u32,
+    livemods_fns: Option<LiveModsFns>,
+    livemods_dir_cstr: Option<CString>,
+    last_livemods_poll: Instant,
+
+    state_dir: Option<PathBuf>,
+    state_dir_init: bool,
+    boot_receipt_written: bool,
+    pending_arkfix_fs: bool,
+    pending_livemods_fs: bool,
+}
+
+static HOST_RT: OnceLock<Mutex<HostRuntime>> = OnceLock::new();
+
+fn host_rt() -> &'static Mutex<HostRuntime> {
+    HOST_RT.get_or_init(|| {
+        let now = Instant::now();
+        Mutex::new(HostRuntime {
+            watcher: DirWatch::empty(),
+            arkfix_path: None,
+            arkfix_mtime: (0, 0),
+            arkfix_sha256: String::new(),
+            arkfix_gen: 1,
+            arkfix_hooks: 0,
+            arkfix_taps: 0,
+            active_activate: None,
+            active_deactivate: None,
+            last_arkfix_poll: now,
+            livemods_mtime: (0, 0),
+            livemods_sha256: String::new(),
+            livemods_gen: 0,
+            livemods_fns: None,
+            livemods_dir_cstr: None,
+            last_livemods_poll: now,
+            state_dir: None,
+            state_dir_init: false,
+            boot_receipt_written: false,
+            pending_arkfix_fs: false,
+            pending_livemods_fs: false,
+        })
+    })
+}
+
+fn resolve_state_dir(rt: &mut HostRuntime) -> Option<PathBuf> {
+    if !rt.state_dir_init {
+        rt.state_dir_init = true;
+        rt.state_dir = contracts_state_dir();
+        if let Some(ref d) = rt.state_dir {
+            rt.watcher.watch_dir(d);
+        }
+    }
+    rt.state_dir.clone()
+}
+
+fn self_so_path() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("ARKFIX_SELF").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(p));
+    }
+    let mut info: libc::Dl_info = unsafe { std::mem::zeroed() };
+    if unsafe { libc::dladdr(arkfix_host_v1 as *const c_void, &mut info) } == 0 || info.dli_fname.is_null() {
+        return None;
+    }
+    let s = unsafe { CStr::from_ptr(info.dli_fname) }.to_str().ok()?;
+    Some(PathBuf::from(s))
+}
+
+fn hotswap_allowed() -> bool {
+    !std::env::var("ARKFIX_NO_HOTSWAP")
+        .ok()
+        .is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+}
+
+unsafe extern "C" fn host_hook_fn(
+    addr: usize,
+    p: *const u8,
+    plen: usize,
+    replacement: usize,
+    orig_slot: *const AtomicUsize,
+) -> i32 {
+    if addr == END_FRAME_ADDR {
+        let orig = HOST_END_FRAME_ORIG.load(Ordering::Acquire);
+        if orig == 0 {
+            return -2;
+        }
+        if !orig_slot.is_null() {
+            unsafe { (*orig_slot).store(orig, Ordering::Release) };
+        }
+        ACTIVE_END_FRAME.store(replacement, Ordering::Release);
+        return 0;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(p, plen) };
+    match unsafe { hook::hook_bytes_into(addr, slice, replacement, orig_slot) } {
+        Ok(_) => 0,
+        Err(e) => {
+            eprintln!("arkfix: hook {addr:#x}: {e}");
+            -1
+        }
+    }
+}
+
+unsafe extern "C" fn host_hook_rel32_fn(
+    addr: usize,
+    p: *const u8,
+    plen: usize,
+    rel_off: usize,
+    replacement: usize,
+    orig_slot: *const AtomicUsize,
+) -> i32 {
+    let slice = unsafe { std::slice::from_raw_parts(p, plen) };
+    match unsafe { hook::hook_rel32_bytes_into(addr, slice, rel_off, replacement, orig_slot) } {
+        Ok(_) => 0,
+        Err(e) => {
+            eprintln!("arkfix: hook_rel32 {addr:#x}: {e}");
+            -1
+        }
+    }
+}
+
+unsafe extern "C" fn host_hook_replace_fn(addr: usize, p: *const u8, plen: usize, replacement: usize) -> i32 {
+    let slice = unsafe { std::slice::from_raw_parts(p, plen) };
+    match unsafe { hook::hook_replace(addr, slice, replacement) } {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("arkfix: hook_replace {addr:#x}: {e}");
+            -1
+        }
+    }
+}
+
+unsafe extern "C" fn host_hook_tap_fn(
+    addr: usize,
+    p: *const u8,
+    plen: usize,
+    kind: u32,
+    tap: extern "C" fn(*const Regs, u32),
+) -> i32 {
+    let slice = unsafe { std::slice::from_raw_parts(p, plen) };
+    match unsafe { hook::hook_tap_bytes(addr, slice, kind, tap) } {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("arkfix: hook_tap {addr:#x}: {e}");
+            -1
+        }
+    }
+}
+
+/// Exported host marker. Gen 1 resolves `dlsym(RTLD_DEFAULT, "arkfix_host_v1")` to itself;
+/// gen 2+ (`dlopen(RTLD_LOCAL)`) resolves it to gen 1 and skips `.init_array`.
+#[unsafe(no_mangle)]
+pub extern "C" fn arkfix_host_v1() -> *const ArkfixHostV1 {
+    HOST_SINGLETON.get().map_or(std::ptr::null(), |h| h as *const ArkfixHostV1)
+}
+
+/// Called once by gen 1 at boot inside `.init_array`.
+pub fn init_host_and_activate() {
+    let real_syscall = unsafe { libc::dlsym(libc::RTLD_NEXT, c"syscall".as_ptr()) } as usize;
+    // Publish HOST_END_FRAME_ORIG before arming the jump so the first EndFrame call never sees 0.
+    if let Err(e) = unsafe {
+        hook::hook_bytes_into(END_FRAME_ADDR, END_FRAME_PROLOGUE, host_end_frame as *const () as usize, &HOST_END_FRAME_ORIG)
+    } {
+        eprintln!("arkfix: skipped host EndFrame wrapper: {e}");
+    }
+
+    let h = HOST_SINGLETON.get_or_init(|| ArkfixHostV1 {
+        abi_version: HOST_ABI_V1,
+        _pad: 0,
+        enabled: &crate::arkfix_enabled as *const AtomicBool,
+        mask: &crate::arkfix_mask as *const AtomicU64,
+        real_syscall,
+        livemods_command: &HOST_LIVEMODS_CMD as *const AtomicUsize,
+        livemods_tap: &HOST_LIVEMODS_TAP as *const AtomicUsize,
+        live_world_settings: &HOST_LIVE_WS as *const AtomicUsize,
+        hook_fn: host_hook_fn,
+        hook_rel32_fn: host_hook_rel32_fn,
+        hook_replace_fn: host_hook_replace_fn,
+        hook_tap_fn: host_hook_tap_fn,
+        tick_livemods_fn: host_tick_livemods,
+    });
+
+    let self_path = self_so_path();
+    let self_mtime = self_path.as_deref().and_then(file_mtime).unwrap_or((0, 0));
+    let self_hash = self_path.as_deref().and_then(|p| sha256_file(p).ok()).unwrap_or_default();
+
+    let (hooks_ok, taps_ok) = crate::activate_with_host(h as *const ArkfixHostV1);
+
+    let mut rt = host_rt().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(ref p) = self_path
+        && let Some(dir) = p.parent()
+    {
+        rt.watcher.watch_dir(dir);
+    }
+    if let Some(lm) = crate::livemods_path()
+        && let Some(dir) = lm.parent()
+    {
+        rt.watcher.watch_dir(dir);
+    }
+    rt.arkfix_path = self_path;
+    rt.arkfix_mtime = self_mtime;
+    rt.arkfix_sha256 = self_hash.clone();
+    rt.arkfix_gen = 1;
+    rt.arkfix_hooks = hooks_ok;
+    rt.arkfix_taps = taps_ok;
+    rt.active_activate = Some(crate::arkfix_activate_v1);
+    rt.active_deactivate = Some(crate::arkfix_deactivate_v1);
+
+    // Standbys must never overwrite the active server's `arkfix-loaded.json` while warming up;
+    // they write their receipt in `write_boot_receipt_now()` the instant handover takes over.
+    if !crate::handover::is_standby()
+        && let Some(dir) = resolve_state_dir(&mut rt)
+    {
+        write_arkfix_receipt(&dir, &self_hash, 1, hooks_ok, taps_ok, hotswap_allowed(), false, 0.0, 0, None);
+        rt.boot_receipt_written = true;
+    }
+}
+
+/// Immediately writes `arkfix-loaded.json` for this process (called when a standby takes over).
+pub fn write_boot_receipt_now() {
+    let Ok(mut rt) = host_rt().lock() else { return };
+    if let Some(dir) = resolve_state_dir(&mut rt) {
+        let (hash, generation, hooks, taps) = (rt.arkfix_sha256.clone(), rt.arkfix_gen, rt.arkfix_hooks, rt.arkfix_taps);
+        let ticks = TICKS_TOTAL.load(Ordering::Relaxed);
+        write_arkfix_receipt(&dir, &hash, generation, hooks, taps, hotswap_allowed(), false, 0.0, ticks, None);
+        rt.boot_receipt_written = true;
+    }
+}
+
+fn write_arkfix_receipt(
+    dir: &Path,
+    sha256: &str,
+    generation: u32,
+    hooks: u32,
+    taps: u32,
+    hot_swap: bool,
+    hot_swapped: bool,
+    swap_ms: f64,
+    ticks: u64,
+    error: Option<&str>,
+) {
+    let body = ArkfixLoadedReceipt {
+        sha256,
+        generation,
+        pid: std::process::id(),
+        hooks,
+        taps,
+        hot_swap,
+        hot_swapped,
+        swap_ms,
+        ticks,
+        at: now_unix_s(),
+        error,
+    }
+    .to_json();
+    atomic_write_logged("arkfix", &dir.join(ARKFIX_LOADED_JSON), &body);
+}
+
+fn write_livemods_receipt(dir: &Path, sha256: &str, generation: u32, ok: bool, load_ms: f64, ticks: u64, error: Option<&str>) {
+    let body = LivemodsLoadedReceipt {
+        sha256,
+        generation,
+        pid: std::process::id(),
+        ok,
+        load_ms,
+        ticks,
+        at: now_unix_s(),
+        error,
+    }
+    .to_json();
+    atomic_write_logged("arkfix", &dir.join(LIVEMODS_LOADED_JSON), &body);
+}
+
+extern "C" fn host_end_frame(mgr: usize) {
+    let cur = ACTIVE_END_FRAME.load(Ordering::Acquire);
+    if cur != 0 {
+        let f: extern "C" fn(usize) = unsafe { std::mem::transmute(cur) };
+        f(mgr);
+    } else {
+        let orig = HOST_END_FRAME_ORIG.load(Ordering::Acquire);
+        if orig != 0 {
+            let f: extern "C" fn(usize) = unsafe { std::mem::transmute(orig) };
+            f(mgr);
+        }
+    }
+    let ticks = TICKS_TOTAL.fetch_add(1, Ordering::Relaxed) + 1;
+    // Check host hot-swap / ping events every 4th tick (~30 Hz = <=33 ms response, 0 mutex on 3/4 ticks).
+    if (ticks & 3) == 0 {
+        poll_host_events(ticks);
+    }
+}
+
+/// Runs strictly between frames (after `EndFrame` returns) to answer pings and hot-swap `libarkfix.so`.
+fn poll_host_events(ticks: u64) {
+    let Ok(mut rt) = host_rt().try_lock() else { return };
+    if !rt.state_dir_init {
+        let _ = resolve_state_dir(&mut rt);
+    }
+
+    if !rt.boot_receipt_written
+        && let Some(ref d) = rt.state_dir
+    {
+        write_arkfix_receipt(
+            d,
+            &rt.arkfix_sha256,
+            rt.arkfix_gen,
+            rt.arkfix_hooks,
+            rt.arkfix_taps,
+            hotswap_allowed(),
+            false,
+            0.0,
+            ticks,
+            None,
+        );
+        rt.boot_receipt_written = true;
+    }
+
+    let now = Instant::now();
+    if rt.watcher.drain_any_throttled(now, WATCH_EVERY) {
+        rt.pending_arkfix_fs = true;
+        rt.pending_livemods_fs = true;
+    }
+    let got_fs_event = std::mem::take(&mut rt.pending_arkfix_fs);
+    let fallback_interval = if rt.watcher.needs_polling() { Duration::from_millis(500) } else { PERIODIC_STAT_FALLBACK };
+    let periodic = now.duration_since(rt.last_arkfix_poll) >= fallback_interval;
+    if !got_fs_event && !periodic {
+        return;
+    }
+    rt.last_arkfix_poll = now;
+    let dir = rt.state_dir.clone();
+
+    // 1. Check for `libarkfix.so` hot-swap first so a ping immediately after sees the new hash.
+    if hotswap_allowed()
+        && let Some(lib_path) = rt.arkfix_path.clone()
+        && let Some(mtime) = file_mtime(&lib_path)
+        && mtime != rt.arkfix_mtime
+    {
+        let t0 = Instant::now();
+        match gate::verify_arkfix_load(&lib_path, dir.as_deref()) {
+            Err(why) => {
+                eprintln!("arkfix: GATE REFUSED hot-swap {}: {why}", lib_path.display());
+                rt.arkfix_mtime = mtime;
+                if let Some(ref d) = dir {
+                    write_arkfix_receipt(
+                        d,
+                        &rt.arkfix_sha256,
+                        rt.arkfix_gen,
+                        rt.arkfix_hooks,
+                        rt.arkfix_taps,
+                        true,
+                        false,
+                        0.0,
+                        ticks,
+                        Some(&why),
+                    );
+                }
+            }
+            Ok(hash) => {
+                let plan = plan_arkfix_reload(&hash, &rt.arkfix_sha256, || {
+                    std::fs::read(&lib_path).is_ok_and(|b| bytes_have_hotswap_symbols(&b))
+                });
+                if plan == ArkfixReload::RefreshReceipt {
+                    rt.arkfix_mtime = mtime;
+                    if let Some(ref d) = dir {
+                        let (g, h, t) = (rt.arkfix_gen, rt.arkfix_hooks, rt.arkfix_taps);
+                        write_arkfix_receipt(d, &hash, g, h, t, true, false, 0.0, ticks, None);
+                    }
+                } else if plan == ArkfixReload::RefuseLegacy {
+                    // A pre-hotswap build would run `.init_array` on dlopen and re-hook the live server.
+                    rt.arkfix_mtime = mtime;
+                    let why = "libarkfix.so is a pre-hotswap build (no arkfix_activate_v1/arkfix_deactivate_v1); it loads only at a server restart";
+                    eprintln!("arkfix: refused hot-swap of {} ({}): {why}", lib_path.display(), &hash[..12]);
+                    if let Some(ref d) = dir {
+                        write_arkfix_receipt(d, &hash, rt.arkfix_gen, 0, 0, true, false, 0.0, ticks, Some(why));
+                    }
+                } else {
+                    let next_gen = rt.arkfix_gen + 1;
+                    let copy = std::env::temp_dir().join(format!("arkfix-hot-{}-{}-{}.so", std::process::id(), next_gen, mtime.0));
+                    let old_activate = rt.active_activate;
+                    let old_deactivate = rt.active_deactivate;
+                    let load_res: Result<(u32, u32, ActivateFn, unsafe extern "C" fn()), String> = (|| {
+                        std::fs::copy(&lib_path, &copy).map_err(|e| format!("copy: {e}"))?;
+                        let cpath = CString::new(copy.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
+                        let h = unsafe { libc::dlopen(cpath.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+                        let _ = std::fs::remove_file(&copy);
+                        if h.is_null() {
+                            let err = unsafe {
+                                let p = libc::dlerror();
+                                if p.is_null() { "dlopen failed".into() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
+                            };
+                            return Err(err);
+                        }
+                        let act_sym = unsafe { libc::dlsym(h, c"arkfix_activate_v1".as_ptr()) };
+                        let deact_sym = unsafe { libc::dlsym(h, c"arkfix_deactivate_v1".as_ptr()) };
+                        if act_sym.is_null() || deact_sym.is_null() {
+                            return Err("missing arkfix_activate_v1 / arkfix_deactivate_v1".into());
+                        }
+                        let activate: ActivateFn = unsafe { std::mem::transmute(act_sym) };
+                        let deactivate: unsafe extern "C" fn() = unsafe { std::mem::transmute(deact_sym) };
+
+                        if let Some(old_deact) = old_deactivate {
+                            unsafe { old_deact() };
+                        }
+                        ACTIVE_END_FRAME.store(0, Ordering::Release);
+                        let _ = hook::detach_all();
+                        let _ = unsafe {
+                            hook::hook_bytes_into(
+                                END_FRAME_ADDR,
+                                END_FRAME_PROLOGUE,
+                                host_end_frame as *const () as usize,
+                                &HOST_END_FRAME_ORIG,
+                            )
+                        };
+                        let host_ptr = HOST_SINGLETON.get().unwrap() as *const ArkfixHostV1;
+                        let real_sys = unsafe { (*host_ptr).real_syscall };
+                        if real_sys != 0 {
+                            unsafe { (*(SYSCALL_GOT as *const AtomicUsize)).store(real_sys, Ordering::Release) };
+                        }
+
+                        let mut hooks_ok = 0u32;
+                        let mut taps_ok = 0u32;
+                        let rc = unsafe { activate(host_ptr, &mut hooks_ok, &mut taps_ok) };
+                        if rc != 0 {
+                            // Restore previous generation instead of leaving all hooks detached.
+                            if let Some(prev_act) = old_activate {
+                                let mut rh = 0u32;
+                                let mut rtaps = 0u32;
+                                let _ = unsafe { prev_act(host_ptr, &mut rh, &mut rtaps) };
+                            }
+                            return Err(format!("arkfix_activate_v1 returned {rc}"));
+                        }
+                        Ok((hooks_ok, taps_ok, activate, deactivate))
+                    })();
+
+                    let swap_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                    rt.arkfix_mtime = mtime;
+                    match load_res {
+                        Ok((hooks_ok, taps_ok, activate, deactivate)) => {
+                            rt.arkfix_gen = next_gen;
+                            rt.arkfix_sha256 = hash.clone();
+                            rt.arkfix_hooks = hooks_ok;
+                            rt.arkfix_taps = taps_ok;
+                            rt.active_activate = Some(activate);
+                            rt.active_deactivate = Some(deactivate);
+                            eprintln!(
+                                "arkfix: hot-swapped {} -> gen {} (sha256 {}, {} hooks, {} taps) in {:.2} ms",
+                                lib_path.display(),
+                                next_gen,
+                                &hash[..12],
+                                hooks_ok,
+                                taps_ok,
+                                swap_ms
+                            );
+                            if let Some(ref d) = dir {
+                                write_arkfix_receipt(d, &hash, next_gen, hooks_ok, taps_ok, true, true, swap_ms, ticks, None);
+                            }
+                        }
+                        Err(err) => {
+                            eprintln!("arkfix: hot-swap FAILED for {} (sha256 {}): {err}", lib_path.display(), &hash[..12]);
+                            if let Some(ref d) = dir {
+                                write_arkfix_receipt(d, &hash, rt.arkfix_gen, 0, 0, true, false, swap_ms, ticks, Some(&err));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. Answer `<state_dir>/arkfix-ping.req` immediately on the game thread.
+    if let Some(ref d) = dir {
+        let req = d.join(ARKFIX_PING_REQ);
+        if req.exists() {
+            let _ = std::fs::remove_file(&req);
+            let res = ArkfixPingResponse {
+                ticks,
+                pid: std::process::id(),
+                arkfix_gen: rt.arkfix_gen,
+                arkfix_sha256: &rt.arkfix_sha256,
+                livemods_gen: rt.livemods_gen,
+                livemods_sha256: &rt.livemods_sha256,
+                at: now_unix_s(),
+            }
+            .to_json();
+            atomic_write_logged("arkfix", &d.join(ARKFIX_PING_RES), &res);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArkfixReload {
+    RefreshReceipt,
+    RefuseLegacy,
+    Swap,
+}
+
+pub fn plan_arkfix_reload(candidate_sha: &str, active_sha: &str, has_hotswap_symbols: impl FnOnce() -> bool) -> ArkfixReload {
+    if !active_sha.is_empty() && candidate_sha == active_sha {
+        ArkfixReload::RefreshReceipt
+    } else if !has_hotswap_symbols() {
+        ArkfixReload::RefuseLegacy
+    } else {
+        ArkfixReload::Swap
+    }
+}
+
+/// Host-owned `livemods` hot-reloader & ticker, called from `game_mode_tick` via `ArkfixHostV1`.
+unsafe extern "C" fn host_tick_livemods(gm: usize) {
+    // Steady-state zero-mutex fast path: 7 out of 8 ticks (~15 Hz hot-reload poll) dispatch directly
+    // to the loaded `livemods_tick_v2` without locking `HOST_RT` or calling `Instant::now()`.
+    let fast_tick = HOST_LIVEMODS_TICK.load(Ordering::Acquire);
+    let fast_dir = HOST_LIVEMODS_DIR_PTR.load(Ordering::Acquire);
+    if fast_tick != 0 && fast_dir != 0 && (TICKS_TOTAL.load(Ordering::Relaxed) & 7) != 0 {
+        let f: unsafe extern "C" fn(*const c_char, usize) = unsafe { std::mem::transmute(fast_tick) };
+        unsafe { f(fast_dir as *const c_char, gm) };
+        return;
+    }
+
+    let fns_opt: Option<LiveModsFns>;
+    let dir_ptr: *const c_char;
+    // Defer writing the success receipt until after the first `(fns.tick)` completes so callers
+    // waiting on `livemods-loaded.json` never start their next timeout while first-tick init
+    // (e.g. zswap-cold wild_levels CDO scan) is still blocking the game thread.
+    let mut deferred_receipt: Option<(PathBuf, String, u32, f64, u64)> = None;
+
+    {
+        let mut rt = host_rt().lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if rt.watcher.drain_any_throttled(now, WATCH_EVERY) {
+            rt.pending_arkfix_fs = true;
+            rt.pending_livemods_fs = true;
+        }
+        let got_event = std::mem::take(&mut rt.pending_livemods_fs);
+        let fallback_interval = if rt.watcher.needs_polling() { Duration::from_millis(500) } else { PERIODIC_STAT_FALLBACK };
+        let periodic = now.duration_since(rt.last_livemods_poll) >= fallback_interval || rt.livemods_gen == 0;
+        if got_event || periodic {
+            rt.last_livemods_poll = now;
+            if let Some(lib) = crate::livemods_path() {
+                if let Some(parent) = lib.parent() {
+                    rt.watcher.watch_dir(parent);
+                }
+                if let Some(mtime) = file_mtime(&lib)
+                    && mtime != rt.livemods_mtime
+                {
+                    let t0 = Instant::now();
+                    let state_dir = resolve_state_dir(&mut rt);
+                    let ticks = TICKS_TOTAL.load(Ordering::Relaxed);
+                    match gate::verify_livemods_load(&lib, state_dir.as_deref()) {
+                        Err(why) => {
+                            eprintln!("arkfix: GATE REFUSED {}: {why}", lib.display());
+                            rt.livemods_mtime = mtime;
+                            if let Some(ref d) = state_dir {
+                                write_livemods_receipt(d, &rt.livemods_sha256, rt.livemods_gen, false, 0.0, ticks, Some(&why));
+                            }
+                        }
+                        Ok(hash) => {
+                            let copy = std::env::temp_dir().join(format!(
+                                "arkfix-livemods-{}-{}-{}.so",
+                                std::process::id(),
+                                mtime.0,
+                                mtime.1
+                            ));
+                            let loaded: Result<LiveModsFns, String> = (|| {
+                                std::fs::copy(&lib, &copy).map_err(|e| format!("copy: {e}"))?;
+                                let path = CString::new(copy.as_os_str().as_encoded_bytes()).map_err(|e| e.to_string())?;
+                                let h = unsafe { libc::dlopen(path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+                                let _ = std::fs::remove_file(&copy);
+                                if h.is_null() {
+                                    let err = unsafe {
+                                        let p = libc::dlerror();
+                                        if p.is_null() { "dlopen failed".into() } else { CStr::from_ptr(p).to_string_lossy().into_owned() }
+                                    };
+                                    return Err(err);
+                                }
+                                let t = unsafe { libc::dlsym(h, c"livemods_tick_v2".as_ptr()) };
+                                let c = unsafe { libc::dlsym(h, c"livemods_command_v2".as_ptr()) };
+                                let d = unsafe { libc::dlsym(h, c"livemods_deactivate_v1".as_ptr()) };
+                                let tap = unsafe { libc::dlsym(h, c"livemods_tap_v1".as_ptr()) } as usize;
+                                if t.is_null() || c.is_null() {
+                                    return Err("missing livemods_tick_v2 or livemods_command_v2".into());
+                                }
+                                Ok(LiveModsFns {
+                                    tick: unsafe { std::mem::transmute(t) },
+                                    command: unsafe { std::mem::transmute(c) },
+                                    deactivate: (!d.is_null()).then(|| unsafe { std::mem::transmute(d) }),
+                                    tap,
+                                })
+                            })();
+                            let load_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                            rt.livemods_mtime = mtime;
+                            match loaded {
+                                Ok(fns) => {
+                                    if let Some(prev) = rt.livemods_fns.and_then(|f| f.deactivate) {
+                                        unsafe { prev() };
+                                    }
+                                    rt.livemods_gen += 1;
+                                    rt.livemods_sha256 = hash.clone();
+                                    rt.livemods_fns = Some(fns);
+                                    HOST_LIVEMODS_TICK.store(fns.tick as usize, Ordering::Release);
+                                    HOST_LIVEMODS_CMD.store(fns.command as usize, Ordering::Release);
+                                    HOST_LIVEMODS_TAP.store(fns.tap, Ordering::Release);
+                                    eprintln!(
+                                        "arkfix: live mods library {} (sha256 {}, gen {}) loaded in {:.2} ms",
+                                        lib.display(),
+                                        &hash[..12],
+                                        rt.livemods_gen,
+                                        load_ms
+                                    );
+                                    if let Some(d) = state_dir {
+                                        deferred_receipt = Some((d, hash, rt.livemods_gen, load_ms, ticks));
+                                    }
+                                }
+                                Err(err) => {
+                                    eprintln!("arkfix: live mods library {} (sha256 {}) failed to load: {err}", lib.display(), &hash[..12]);
+                                    if let Some(ref d) = state_dir {
+                                        write_livemods_receipt(d, &hash, rt.livemods_gen, false, load_ms, ticks, Some(&err));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if rt.livemods_dir_cstr.is_none()
+            && let Some(d) = resolve_state_dir(&mut rt)
+        {
+            rt.livemods_dir_cstr = CString::new(d.as_os_str().as_encoded_bytes()).ok();
+            if let Some(ref c) = rt.livemods_dir_cstr {
+                HOST_LIVEMODS_DIR_PTR.store(c.as_ptr() as usize, Ordering::Release);
+            }
+        }
+        fns_opt = rt.livemods_fns;
+        dir_ptr = rt.livemods_dir_cstr.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+    }
+
+    if let Some(fns) = fns_opt
+        && !dir_ptr.is_null()
+    {
+        unsafe { (fns.tick)(dir_ptr, gm) };
+    }
+    if let Some((d, hash, generation, load_ms, ticks)) = deferred_receipt {
+        write_livemods_receipt(&d, &hash, generation, true, load_ms, ticks, None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn same_build_refreshes_receipt_without_reading_the_file() {
+        let plan = plan_arkfix_reload("94240a161a18", "94240a161a18", || panic!("must not read the file"));
+        assert_eq!(plan, ArkfixReload::RefreshReceipt);
+    }
+
+    #[test]
+    fn legacy_build_is_refused_before_dlopen() {
+        let legacy: &[u8] = b"\x7fELF....\0arkfix_enabled\0arkfix_mask\0";
+        let plan = plan_arkfix_reload("new", "old", || bytes_have_hotswap_symbols(legacy));
+        assert_eq!(plan, ArkfixReload::RefuseLegacy);
+    }
+
+    #[test]
+    fn hotswap_build_with_new_hash_swaps() {
+        let image: &[u8] = b"\x7fELF\0arkfix_host_v1\0arkfix_activate_v1\0arkfix_deactivate_v1\0";
+        assert!(bytes_have_hotswap_symbols(image));
+        assert_eq!(plan_arkfix_reload("new", "old", || bytes_have_hotswap_symbols(image)), ArkfixReload::Swap);
+        assert!(!bytes_have_hotswap_symbols(b"\0arkfix_activate_v1\0"));
+        assert_eq!(plan_arkfix_reload("", "", || true), ArkfixReload::Swap);
+    }
+}
