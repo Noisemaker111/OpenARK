@@ -17,6 +17,7 @@ import {
   createCameraSettlementState,
   extractCameraPoseFromWindow,
   filterManifestPasses,
+  getRequiredSettlementWindows,
   isCutoverTransitionWindow,
   isSteadyCutoverWindow,
   MAX_CAMERA_ROTATION_DRIFT_DEG,
@@ -642,26 +643,56 @@ describe("prove-renderer strict E009/E010 lint gate & cutover state assertions",
 });
 
 describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 lint", () => {
-  test("parses --real-shader-cutover with --pass-filter and rejects legacy --cutover and --capture-d3d12", () => {
+  test("parses --real-shader-cutover with --shadow-verify, --max-shadow-passes and --pass-filter and rejects conflicts", () => {
     const parsed = parseCliArgs(
-      ["--real-shader-cutover", "--pass-filter", "PostProcess,Sky", "--vk-pipeline-dll", "C:/dlls/ark_vk_pipeline.dll"],
+      [
+        "--real-shader-cutover",
+        "--shadow-verify",
+        "--max-shadow-passes",
+        "12",
+        "--pass-filter",
+        "rt_R11G11B10_FLOAT,compute_",
+        "--vk-pipeline-dll",
+        "C:/dlls/ark_vk_pipeline.dll",
+      ],
       { ASA_RUST_RENDERER_CUTOVER: "1" },
     );
     expect(parsed.realShaderCutover).toBe(true);
+    expect(parsed.shadowVerify).toBe(true);
+    expect(parsed.maxShadowPasses).toBe(12);
     expect(parsed.cutoverMode).toBe(false);
     expect(parsed.captureD3d12).toBe(false);
-    expect(parsed.passFilter).toBe("PostProcess,Sky");
+    expect(parsed.passFilter).toBe("rt_R11G11B10_FLOAT,compute_");
     expect(parsed.vkPipelineDllPath).toBe("C:/dlls/ark_vk_pipeline.dll");
 
-    const fromEnv = parseCliArgs([], { ASA_REAL_SHADER_CUTOVER: "1" });
+    // --shadow-verify implies --real-shader-cutover and supports --max-shadow-passes=N syntax.
+    const implied = parseCliArgs(["--shadow-verify", "--max-shadow-passes=6"], {});
+    expect(implied.realShaderCutover).toBe(true);
+    expect(implied.shadowVerify).toBe(true);
+    expect(implied.maxShadowPasses).toBe(6);
+
+    const fromEnv = parseCliArgs([], {
+      ASA_REAL_SHADER_CUTOVER: "1",
+      ASA_REAL_SHADER_SHADOW_MODE: "1",
+      ASA_REAL_SHADER_MAX_SHADOW_PASSES: "4",
+    });
     expect(fromEnv.realShaderCutover).toBe(true);
+    expect(fromEnv.shadowVerify).toBe(true);
+    expect(fromEnv.maxShadowPasses).toBe(4);
     expect(fromEnv.cutoverMode).toBe(false);
+
+    // Real-shader cutover always requires full 2-window camera settlement even with --smoke.
+    expect(getRequiredSettlementWindows({ smoke: true, realShaderCutover: true })).toBe(2);
+    expect(getRequiredSettlementWindows({ smoke: false, realShaderCutover: true })).toBe(2);
+    expect(getRequiredSettlementWindows({ smoke: true, realShaderCutover: false })).toBe(1);
 
     expect(() => parseCliArgs(["--real-shader-cutover", "--cutover"], {})).toThrow(/legacy --cutover/);
     expect(() => parseCliArgs(["--real-shader-cutover", "--capture-d3d12"], {})).toThrow(/--capture-d3d12/);
+    expect(() => parseCliArgs(["--shadow-verify", "--cutover"], {})).toThrow(/--shadow-verify requires/);
+    expect(() => parseCliArgs(["--real-shader-cutover", "--max-shadow-passes", "-1"], {})).toThrow(/invalid --max-shadow-passes/);
   });
 
-  test("wires ASA_REAL_SHADER_CUTOVER=1, ASA_VK_PIPELINE_DLL, ASA_REAL_SHADER_RECEIPTS_OUT and --pass-filter cleanly", () => {
+  test("wires ASA_REAL_SHADER_CUTOVER=1, ASA_REAL_SHADER_SHADOW_MODE=1, ASA_REAL_SHADER_MAX_SHADOW_PASSES and --pass-filter cleanly", () => {
     const runDir = path.join("C:", "runs", "island-real-vk");
     const deployedDll = path.join(runDir, "game", "ShooterGame", "Binaries", "Win64", "ark_vk_pipeline.dll");
     const receiptsPath = path.join(runDir, "pass_receipts.json");
@@ -677,7 +708,9 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
         cutoverMode: false,
         captureD3d12: false,
         realShaderCutover: true,
-        passFilter: "PostProcess,Lighting",
+        shadowVerify: true,
+        maxShadowPasses: 8,
+        passFilter: "rt_R11G11B10_FLOAT,compute_",
         rtReadback: false,
       },
       parentEnv: {
@@ -686,9 +719,11 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     });
 
     expect(env.ASA_REAL_SHADER_CUTOVER).toBe("1");
+    expect(env.ASA_REAL_SHADER_SHADOW_MODE).toBe("1");
+    expect(env.ASA_REAL_SHADER_MAX_SHADOW_PASSES).toBe("8");
     expect(env.ASA_VK_PIPELINE_DLL).toBe(deployedDll);
     expect(env.ASA_REAL_SHADER_RECEIPTS_OUT).toBe(receiptsPath);
-    expect(env.ASA_REAL_SHADER_PASS_FILTER).toBe("PostProcess,Lighting");
+    expect(env.ASA_REAL_SHADER_PASS_FILTER).toBe("rt_R11G11B10_FLOAT,compute_");
     expect(env.ASA_VK_PIPELINE_CACHE_DIR).toBe("C:/vk-cache");
     expect(env.ASA_RUST_RENDERER).toBe("0");
     expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
@@ -711,6 +746,7 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
         telemetry: {
           active: true,
           registered_psos: 4,
+          skipped_mesh_psos: 80,
           cutover_passes: 1,
           shadow_passes: 2,
           native_fallback_passes: 1,
@@ -791,6 +827,7 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
 
       expect(summary.active).toBe(true);
       expect(summary.registeredPsos).toBe(4);
+      expect(summary.skippedMeshPsos).toBe(80);
       expect(summary.cutoverPasses).toBe(1);
       expect(summary.shadowPasses).toBe(2);
       expect(summary.nativeFallbackPasses).toBe(1);
@@ -801,16 +838,20 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
       expect(summary.fallbackReasons).toEqual({ pass_policy_native_only: 1 });
       expect(summary.uniquePassNames).toEqual(["SkyAtmosphere", "Slate::DrawWindows", "Tonemap"]);
       expect(summary.telemetryWindows).toBe(1);
-      expect(() => assertRealShaderCutoverPassed(summary, false)).not.toThrow();
+      expect(() => assertRealShaderCutoverPassed(summary, false, { shadowVerify: true })).not.toThrow();
 
       expect(() => assertRealShaderCutoverPassed({ ...summary, active: false }, false)).toThrow(/not active/);
       expect(() => assertRealShaderCutoverPassed({ ...summary, registeredPsos: 0 }, false)).toThrow(/0 real DXIL PSOs/);
       expect(() => assertRealShaderCutoverPassed({ ...summary, lastError: "ABI mismatch" }, false)).toThrow(/ABI mismatch/);
+      expect(() => assertRealShaderCutoverPassed({ ...summary, shadowPasses: 0 }, false, { shadowVerify: true })).toThrow(/0 ShadowVerify passes/);
       expect(() => assertRealShaderCutoverPassed({ ...summary, active: false }, true)).not.toThrow();
       expect(() => parseRealShaderReceiptsFile("not json")).toThrow(/no JSON object/);
 
-      // Verify strict E010 pixel lint args and runner (ignores legacy E009, enforces E010).
+      // Verify strict E009 + E010 real-shader lint args (--real-shader-receipts) and runner.
+      const receiptsPath = path.join(tmp, "pass_receipts.json");
+      writeFileSync(receiptsPath, JSON.stringify(receiptsPayload));
       const lintArgs = buildRealShaderLintArgs({
+        receiptsPath,
         nativePngPath: path.join(tmp, "native.png"),
         vulkanPngPath: path.join(tmp, "vulkan.png"),
         json: true,
@@ -818,6 +859,8 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
       expect(lintArgs).toEqual([
         "check",
         "--strict",
+        "--real-shader-receipts",
+        receiptsPath,
         "--native-png",
         path.join(tmp, "native.png"),
         "--vulkan-png",
@@ -833,18 +876,23 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
       const mockLintPass = path.join(tmp, "mock-lint-pass.ts");
       writeFileSync(
         mockLintPass,
-        `if (process.argv.includes("--json")) {
+        `if (!process.argv.includes("--real-shader-receipts")) process.exit(2);
+if (process.argv.includes("--json")) {
   console.log(JSON.stringify({
-    capture_id: "real-vk", map_name: "TheIsland_WP", engine_version: "UE 5.8.3", frame_index: 1,
-    error_count: 1, warning_count: 0,
-    diagnostics: [{ code: "E009", slug: "missing-audit", severity: "Error", pillar: "AuditEvidence", impact_score: 100, title: "legacy audit absent" }],
-    pillar_summary: [{ pillar: "VisualPixelDiff", errors: 0, warnings: 0, status: "PASS" }],
+    capture_id: "real-vk", map_name: "TheIsland_WP", engine_version: "UE 5.8.3", frame_index: 10,
+    error_count: 0, warning_count: 0,
+    diagnostics: [],
+    pillar_summary: [
+      { pillar: "AuditEvidence", errors: 0, warnings: 0, status: "PASS" },
+      { pillar: "VisualPixelDiff", errors: 0, warnings: 0, status: "PASS" }
+    ],
     pixel_diff: { width: 1920, height: 1080, failing_tile_count: 0, whole_frame: { delta_e_mean: 0, delta_e_p95: 0, delta_e_max: 0, ssim: 1, luma_hist_jsd: 0, chroma_hist_jsd: 0, hf_ratio: 1, luma_mean_delta: 0, highlight_clip_delta_pct: 0 } }
   }));
-  process.exit(1);
+  process.exit(0);
 }`,
       );
       const passLint = runRealShaderPixelLint(tmp, {
+        receiptsPath,
         nativePngPath: nativePng,
         vulkanPngPath: vulkanPng,
         command: [process.execPath, mockLintPass],
@@ -853,6 +901,31 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
       expect(passLint.errorCount).toBe(0);
       expect(passLint.pixelDiff?.failing_tile_count).toBe(0);
       expect(() => assertParityLintPassed(passLint, false)).not.toThrow();
+
+      // Real-shader E009 receipt failure must now fail strict lint (no longer silently ignored).
+      const mockLintE009Fail = path.join(tmp, "mock-lint-e009-fail.ts");
+      writeFileSync(
+        mockLintE009Fail,
+        `if (process.argv.includes("--json")) {
+  console.log(JSON.stringify({
+    capture_id: "real-vk", map_name: "TheIsland_WP", engine_version: "UE 5.8.3", frame_index: 10,
+    error_count: 1, warning_count: 0,
+    diagnostics: [{ code: "E009", slug: "missing-evidence", severity: "Error", pillar: "AuditEvidence", impact_score: 100, title: "pass_receipts.json last_error non-null" }],
+    pillar_summary: [{ pillar: "AuditEvidence", errors: 1, warnings: 0, status: "FAIL" }],
+    pixel_diff: { width: 1920, height: 1080, failing_tile_count: 0, whole_frame: { delta_e_mean: 0, delta_e_p95: 0, delta_e_max: 0, ssim: 1, luma_hist_jsd: 0, chroma_hist_jsd: 0, hf_ratio: 1, luma_mean_delta: 0, highlight_clip_delta_pct: 0 } }
+  }));
+  process.exit(1);
+}`,
+      );
+      const failE009 = runRealShaderPixelLint(tmp, {
+        receiptsPath,
+        nativePngPath: nativePng,
+        vulkanPngPath: vulkanPng,
+        command: [process.execPath, mockLintE009Fail],
+      });
+      expect(failE009.strictFailed).toBe(true);
+      expect(failE009.errorCodes).toContain("E009");
+      expect(() => assertParityLintPassed(failE009, false)).toThrow(/E009/);
 
       const mockLintFail = path.join(tmp, "mock-lint-fail.ts");
       writeFileSync(
@@ -869,6 +942,7 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
 }`,
       );
       const failLint = runRealShaderPixelLint(tmp, {
+        receiptsPath,
         nativePngPath: nativePng,
         vulkanPngPath: vulkanPng,
         command: [process.execPath, mockLintFail],

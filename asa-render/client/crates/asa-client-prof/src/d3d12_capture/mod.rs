@@ -736,7 +736,7 @@ struct CmdListTrackState {
     bindings: CmdListBindings,
 }
 
-fn format_dxgi_token(fmt: u32) -> String {
+pub fn format_dxgi_token(fmt: u32) -> String {
     if fmt == 0 {
         return "unknown".to_owned();
     }

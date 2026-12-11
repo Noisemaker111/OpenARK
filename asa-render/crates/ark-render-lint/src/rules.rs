@@ -4,11 +4,11 @@
 use crate::audit::{
     verify_wgsl_normal_y_code, ClutterReferenceSource, EvidenceStatus, LightingState,
     MapNameSource, MaterialBindingProvenance, MeshGeometrySource, NormalYConvention,
-    PresentOutcome, RenderParityAudit, ShaderCheckProvenance, SlateRtMode, StrictParityAudit,
-    TangentProvenance, TextureAuditStatus, TextureDimsProvenance, WeightmapSource,
-    REQUIRED_LIGHTING_PRESENT_FLAGS, SCENE_LIGHTING_HAS_HEIGHT_FOG,
-    SCENE_LIGHTING_HAS_POST_PROCESS, SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN,
-    SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
+    PresentOutcome, RealShaderReceiptsFile, RenderParityAudit, ShaderCheckProvenance, SlateRtMode,
+    StrictParityAudit, TangentProvenance, TextureAuditStatus, TextureDimsProvenance,
+    WeightmapSource, REAL_SHADER_RECEIPT_SCHEMA_VERSION, REQUIRED_LIGHTING_PRESENT_FLAGS,
+    SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS, SCENE_LIGHTING_HAS_SKY_LIGHT,
+    SCENE_LIGHTING_HAS_SUN, SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
 };
 use crate::pixel_diff::{evaluate_pixel_diff, PixelDiffInput, PixelDiffReport};
 use serde::{Deserialize, Serialize};
@@ -172,6 +172,303 @@ pub fn lint_strict_audit(
     lint_internal(audit, pixel_input, true)
 }
 
+/// Validates live real-shader Vulkan 1.3 cutover evidence (`pass_receipts.json` via `E009`)
+/// alongside deterministic whole-frame & 8x8 worst-tile pixel differential checks (`E010`),
+/// without demanding the frozen legacy `ark-renderer-host` `parity-audit.json`.
+#[must_use]
+pub fn lint_real_shader_receipts(
+    receipts: &RealShaderReceiptsFile,
+    capture_id: &str,
+    pixel_input: Option<&PixelDiffInput>,
+) -> LintResult {
+    let mut diagnostics = Vec::new();
+    let mut pixel_diff_report: Option<PixelDiffReport> = None;
+
+    if let Some(d) = check_e009_real_shader_receipts(receipts) {
+        diagnostics.push(d);
+    }
+    evaluate_pixel_diff_diagnostic(pixel_input, &mut diagnostics, &mut pixel_diff_report);
+
+    let frame_index = receipts
+        .receipts
+        .iter()
+        .map(|r| r.frame_index)
+        .max()
+        .unwrap_or(0);
+    finalize_real_shader_lint_result(capture_id, frame_index, pixel_input.is_some(), diagnostics, pixel_diff_report)
+}
+
+/// Reports a strict `E009` missing-evidence failure when `--real-shader-receipts` points to a
+/// missing `pass_receipts.json` file, while still evaluating `E010` pixel diff if PNGs were given.
+#[must_use]
+pub fn lint_missing_real_shader_receipts(
+    missing_path: &str,
+    capture_id: &str,
+    pixel_input: Option<&PixelDiffInput>,
+) -> LintResult {
+    let mut diagnostics = vec![Diagnostic {
+        code: "E009".to_string(),
+        slug: "missing-evidence".to_string(),
+        severity: Severity::Error,
+        pillar: Pillar::AuditEvidence,
+        impact_score: 100.0,
+        title: "Real-shader pass_receipts.json evidence file missing on disk".to_string(),
+        offenders: vec![OffenderItem {
+            name: "pass_receipts.json".to_string(),
+            detail: format!(
+                "real-shader receipts file missing at `{missing_path}` (cannot verify ark_vk_pipeline.dll cutover without pass receipts)"
+            ),
+            impact_weight: 100.0,
+        }],
+        notes: vec![
+            "Real-shader Vulkan 1.3 runs must emit pass_receipts.json via ASA_REAL_SHADER_RECEIPTS_OUT.".to_string(),
+        ],
+        help: vec![
+            "Verify ASA_REAL_SHADER_CUTOVER=1 and ASA_REAL_SHADER_RECEIPTS_OUT were set and ark_vk_pipeline.dll armed cleanly.".to_string(),
+        ],
+    }];
+    let mut pixel_diff_report: Option<PixelDiffReport> = None;
+    evaluate_pixel_diff_diagnostic(pixel_input, &mut diagnostics, &mut pixel_diff_report);
+    finalize_real_shader_lint_result(capture_id, 0, pixel_input.is_some(), diagnostics, pixel_diff_report)
+}
+
+fn evaluate_pixel_diff_diagnostic(
+    pixel_input: Option<&PixelDiffInput>,
+    diagnostics: &mut Vec<Diagnostic>,
+    pixel_diff_report: &mut Option<PixelDiffReport>,
+) {
+    if let Some(p_in) = pixel_input {
+        match evaluate_pixel_diff(p_in) {
+            Ok(report) => {
+                if let Some(d) = check_e010_visual_pixel_diff(&report) {
+                    diagnostics.push(d);
+                }
+                *pixel_diff_report = Some(report);
+            }
+            Err(err_msg) => {
+                diagnostics.push(Diagnostic {
+                    code: "E010".to_string(),
+                    slug: "visual-pixel-diff".to_string(),
+                    severity: Severity::Error,
+                    pillar: Pillar::VisualPixelDiff,
+                    impact_score: 100.0,
+                    title: format!("Visual pixel diff failed to evaluate: {err_msg}"),
+                    offenders: vec![OffenderItem {
+                        name: "pixel_diff_input".to_string(),
+                        detail: err_msg,
+                        impact_weight: 100.0,
+                    }],
+                    notes: vec![
+                        "Native and Vulkan PNG captures must be valid, non-empty, and identical in resolution.".to_string(),
+                    ],
+                    help: vec![
+                        "Verify --native-png, --vulkan-png, and --baseline-png paths and matching capture dimensions.".to_string(),
+                    ],
+                });
+            }
+        }
+    }
+}
+
+fn finalize_real_shader_lint_result(
+    capture_id: &str,
+    frame_index: u64,
+    has_pixel_input: bool,
+    mut diagnostics: Vec<Diagnostic>,
+    pixel_diff: Option<PixelDiffReport>,
+) -> LintResult {
+    diagnostics.sort_by(|a, b| {
+        a.severity
+            .cmp(&b.severity)
+            .then_with(|| {
+                b.impact_score
+                    .partial_cmp(&a.impact_score)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| a.code.cmp(&b.code))
+    });
+    let error_count = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Error)
+        .count();
+    let warning_count = diagnostics
+        .iter()
+        .filter(|d| d.severity == Severity::Warning)
+        .count();
+    let pillar_summary = [Pillar::AuditEvidence, Pillar::VisualPixelDiff]
+        .into_iter()
+        .map(|pillar| {
+            let errors = diagnostics
+                .iter()
+                .filter(|d| d.pillar == pillar && d.severity == Severity::Error)
+                .count();
+            let warnings = diagnostics
+                .iter()
+                .filter(|d| d.pillar == pillar && d.severity == Severity::Warning)
+                .count();
+            let status = if pillar == Pillar::VisualPixelDiff && !has_pixel_input {
+                "SKIP".to_string()
+            } else if errors > 0 {
+                "FAIL".to_string()
+            } else if warnings > 0 {
+                "WARN".to_string()
+            } else {
+                "PASS".to_string()
+            };
+            PillarSummary {
+                pillar,
+                errors,
+                warnings,
+                status,
+            }
+        })
+        .collect();
+
+    LintResult {
+        capture_id: capture_id.to_string(),
+        map_name: "TheIsland_WP".to_string(),
+        engine_version: "UE 5.8.3 (ARK 98.15 real-shader Vulkan 1.3)".to_string(),
+        frame_index,
+        error_count,
+        warning_count,
+        diagnostics,
+        pillar_summary,
+        pixel_diff,
+    }
+}
+
+fn check_e009_real_shader_receipts(receipts: &RealShaderReceiptsFile) -> Option<Diagnostic> {
+    let mut offenders = Vec::new();
+    let mut score = 0.0_f64;
+
+    if receipts.schema_version != REAL_SHADER_RECEIPT_SCHEMA_VERSION {
+        score += 45.0;
+        offenders.push(OffenderItem {
+            name: "schema_version".to_string(),
+            detail: format!(
+                "pass_receipts.json schema_version={} (expected {REAL_SHADER_RECEIPT_SCHEMA_VERSION})",
+                receipts.schema_version
+            ),
+            impact_weight: 50.0,
+        });
+    }
+
+    let t = &receipts.telemetry;
+    if !t.active {
+        score += 55.0;
+        offenders.push(OffenderItem {
+            name: "telemetry.active".to_string(),
+            detail: "real_shader_cutover.active=false (ark_vk_pipeline.dll did not arm cleanly)"
+                .to_string(),
+            impact_weight: 60.0,
+        });
+    }
+    if let Some(err) = t.last_error.as_deref().filter(|s| !s.trim().is_empty()) {
+        score += 50.0;
+        offenders.push(OffenderItem {
+            name: "telemetry.last_error".to_string(),
+            detail: format!("fatal real_shader_cutover error recorded: `{err}`"),
+            impact_weight: 55.0,
+        });
+    }
+    if t.registered_psos == 0 {
+        score += 40.0;
+        offenders.push(OffenderItem {
+            name: "telemetry.registered_psos".to_string(),
+            detail: "0 real DXIL PSOs registered with ark_vk_pipeline.dll".to_string(),
+            impact_weight: 45.0,
+        });
+    }
+    let total_routed = t
+        .cutover_passes
+        .saturating_add(t.shadow_passes)
+        .saturating_add(t.native_fallback_passes);
+    if total_routed == 0 || receipts.receipts.is_empty() {
+        score += 40.0;
+        offenders.push(OffenderItem {
+            name: "receipts".to_string(),
+            detail: format!(
+                "no pass execution receipts recorded (total_routed={total_routed}, receipts_len={})",
+                receipts.receipts.len()
+            ),
+            impact_weight: 45.0,
+        });
+    }
+
+    let mut invalid_vk_receipts = 0usize;
+    let mut unverified_cutover_receipts = 0usize;
+    for r in &receipts.receipts {
+        if r.executed_on_vulkan {
+            let valid_spv = r.spirv_hash.len() == 64
+                && r.spirv_hash.bytes().all(|b| b.is_ascii_hexdigit());
+            let valid_decision =
+                r.decision == "ShadowVerify" || r.decision == "PixelExactCutover";
+            let valid_ms = r.vulkan_gpu_ms.is_finite() && r.vulkan_gpu_ms >= 0.0;
+            if !valid_spv || !valid_decision || !valid_ms {
+                invalid_vk_receipts += 1;
+            }
+        }
+        if r.replaced_native {
+            let has_e010 = r
+                .e010_receipt_hash
+                .as_deref()
+                .is_some_and(|h| !h.trim().is_empty());
+            if r.decision != "PixelExactCutover" || !r.executed_on_vulkan || !has_e010 {
+                unverified_cutover_receipts += 1;
+            }
+        }
+    }
+    if invalid_vk_receipts > 0 {
+        score += 35.0;
+        offenders.push(OffenderItem {
+            name: "vulkan_executed_receipts".to_string(),
+            detail: format!(
+                "{invalid_vk_receipts} Vulkan-executed receipt(s) missing valid 64-hex spirv_hash, decision, or finite gpu_ms"
+            ),
+            impact_weight: 40.0,
+        });
+    }
+    if unverified_cutover_receipts > 0 {
+        score += 45.0;
+        offenders.push(OffenderItem {
+            name: "unverified_native_replacement".to_string(),
+            detail: format!(
+                "{unverified_cutover_receipts} receipt(s) set replaced_native=true without PixelExactCutover + bound e010_receipt_hash"
+            ),
+            impact_weight: 50.0,
+        });
+    }
+
+    if offenders.is_empty() {
+        return None;
+    }
+
+    offenders.sort_by(|a, b| {
+        b.impact_weight
+            .partial_cmp(&a.impact_weight)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.name.cmp(&b.name))
+    });
+    let count = offenders.len();
+    Some(Diagnostic {
+        code: "E009".to_string(),
+        slug: "missing-evidence".to_string(),
+        severity: Severity::Error,
+        pillar: Pillar::AuditEvidence,
+        impact_score: (55.0 + score * 0.45).min(100.0),
+        title: format!(
+            "{count} real-shader pass_receipts.json evidence check(s) failed"
+        ),
+        offenders,
+        notes: vec![
+            "Real-shader Vulkan 1.3 evidence requires active=true, last_error=null, registered_psos>0, non-empty pass receipts, and valid 64-hex spirv_hash on every Vulkan-executed pass.".to_string(),
+        ],
+        help: vec![
+            "Inspect pass_receipts.json telemetry and ensure ark_vk_pipeline.dll armed cleanly with zero fatal last_error.".to_string(),
+        ],
+    })
+}
+
 fn lint_internal(
     audit: &StrictParityAudit,
     pixel_input: Option<&PixelDiffInput>,
@@ -209,37 +506,7 @@ fn lint_internal(
     if let Some(d) = check_e008_shader_invariants(audit, enforce_provenance) {
         diagnostics.push(d);
     }
-    if let Some(p_in) = pixel_input {
-        match evaluate_pixel_diff(p_in) {
-            Ok(report) => {
-                if let Some(d) = check_e010_visual_pixel_diff(&report) {
-                    diagnostics.push(d);
-                }
-                pixel_diff_report = Some(report);
-            }
-            Err(err_msg) => {
-                diagnostics.push(Diagnostic {
-                    code: "E010".to_string(),
-                    slug: "visual-pixel-diff".to_string(),
-                    severity: Severity::Error,
-                    pillar: Pillar::VisualPixelDiff,
-                    impact_score: 100.0,
-                    title: format!("Visual pixel diff failed to evaluate: {err_msg}"),
-                    offenders: vec![OffenderItem {
-                        name: "pixel_diff_input".to_string(),
-                        detail: err_msg,
-                        impact_weight: 100.0,
-                    }],
-                    notes: vec![
-                        "Native and Vulkan PNG captures must be valid, non-empty, and identical in resolution.".to_string(),
-                    ],
-                    help: vec![
-                        "Verify --native-png, --vulkan-png, and --baseline-png paths and matching capture dimensions.".to_string(),
-                    ],
-                });
-            }
-        }
-    }
+    evaluate_pixel_diff_diagnostic(pixel_input, &mut diagnostics, &mut pixel_diff_report);
 
     // Warnings (W001-W006)
     if let Some(d) = check_w001_nanite_budget(audit) {

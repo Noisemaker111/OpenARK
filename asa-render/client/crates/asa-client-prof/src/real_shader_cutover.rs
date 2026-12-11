@@ -11,7 +11,9 @@
 //!   on reset and `detach()`.
 //! - Unmodified native UE5 Slate (`DirectBackbufferBeforeSlate`) is never intercepted or replaced.
 
-use std::collections::{BTreeSet, HashMap};
+#[cfg(windows)]
+use std::cell::Cell;
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::Write;
 use std::mem::size_of;
@@ -30,7 +32,7 @@ use crate::d3d12_capture::container::sha256_bytes;
 use crate::d3d12_capture::resources::{
     MAX_TRACKED_RESOURCES, PassFilter, ResourceDescRecord, ResourceDimension,
 };
-use crate::d3d12_capture::{DrawOpKind, PsoKind};
+use crate::d3d12_capture::{DrawOpKind, PsoKind, format_dxgi_token};
 use crate::metrics::json_escape;
 
 // =============================================================================
@@ -53,11 +55,29 @@ pub const ENV_REAL_SHADER_ENABLE_GPU: &str = "ASA_REAL_SHADER_ENABLE_GPU";
 pub const ENV_REAL_SHADER_VALIDATE_SPIRV: &str = "ASA_REAL_SHADER_VALIDATE_SPIRV";
 /// Optional comma-separated case-insensitive pass filter (`ASA_REAL_SHADER_PASS_FILTER`).
 pub const ENV_REAL_SHADER_PASS_FILTER: &str = "ASA_REAL_SHADER_PASS_FILTER";
+/// Opt-in flag enabling live Vulkan 1.3 `ShadowVerify` pass execution after world settles (default OFF).
+pub const ENV_REAL_SHADER_SHADOW_MODE: &str = "ASA_REAL_SHADER_SHADOW_MODE";
+/// Optional per-frame cap on `ShadowVerify` Vulkan pass executions (default `8`, max `64`).
+pub const ENV_REAL_SHADER_MAX_SHADOW_PASSES: &str = "ASA_REAL_SHADER_MAX_SHADOW_PASSES";
+/// Optional consecutive `world_active` Present frames required before auto-promoting shadow passes (default `30`).
+pub const ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES: &str = "ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES";
 
 /// Default sibling DLL file name loaded dynamically via `'ARKV'` C-ABI.
 pub const DEFAULT_VK_PIPELINE_DLL_NAME: &str = "ark_vk_pipeline.dll";
-/// Maximum retained receipts in memory per coordinator instance.
-const MAX_RETAINED_RECEIPTS: usize = 4096;
+/// Default per-frame cap on opt-in live `ShadowVerify` Vulkan executions.
+pub const DEFAULT_MAX_SHADOW_PASSES_PER_FRAME: u32 = 8;
+/// Hard safety upper bound on per-frame `ShadowVerify` executions.
+pub const MAX_SHADOW_PASSES_HARD_CAP: u32 = 64;
+/// Default consecutive `world_active` frames before live `ShadowVerify` auto-promotion begins.
+pub const DEFAULT_SHADOW_MIN_WORLD_FRAMES: u64 = 30;
+/// Maximum lazy Vulkan PSO compile attempts per frame during live `ShadowVerify`.
+const MAX_SHADOW_COMPILE_ATTEMPTS_PER_FRAME: u32 = 8;
+/// Maximum retained Vulkan-executed (`ShadowVerify` / `PixelExactCutover`) receipts in memory.
+const MAX_RETAINED_VULKAN_RECEIPTS: usize = 2048;
+/// Maximum retained `NativeOnly` receipts in memory (never evicts Vulkan receipts).
+const MAX_RETAINED_NATIVE_RECEIPTS: usize = 2048;
+/// Present-frame interval between periodic `pass_receipts.json` flushes (always flushes on first dirty frame & detach).
+const RECEIPT_FLUSH_FRAME_INTERVAL: u64 = 30;
 /// Idle frames before an imported D3D12 resource handle is lazily evicted.
 const DEFAULT_STALE_EVICT_FRAMES: u64 = 300;
 /// Maximum push constant bytes forwarded across `'ARKV'` C-ABI (from shared `abi.rs`).
@@ -80,6 +100,9 @@ pub struct RealShaderCutoverConfig {
     pub pass_filter: PassFilter,
     pub enable_gpu: bool,
     pub validate_spirv: bool,
+    pub shadow_mode: bool,
+    pub max_shadow_passes_per_frame: u32,
+    pub shadow_min_world_frames: u64,
 }
 
 impl Default for RealShaderCutoverConfig {
@@ -93,6 +116,9 @@ impl Default for RealShaderCutoverConfig {
             pass_filter: PassFilter::default(),
             enable_gpu: true,
             validate_spirv: true,
+            shadow_mode: false,
+            max_shadow_passes_per_frame: DEFAULT_MAX_SHADOW_PASSES_PER_FRAME,
+            shadow_min_world_frames: DEFAULT_SHADOW_MIN_WORLD_FRAMES,
         }
     }
 }
@@ -112,6 +138,14 @@ impl RealShaderCutoverConfig {
         let enable_gpu = get(ENV_REAL_SHADER_ENABLE_GPU).as_deref() != Some("0");
         let validate_spirv = get(ENV_REAL_SHADER_VALIDATE_SPIRV).as_deref() != Some("0");
         let pass_filter = PassFilter::new(get(ENV_REAL_SHADER_PASS_FILTER));
+        let shadow_mode = get(ENV_REAL_SHADER_SHADOW_MODE).as_deref() == Some("1");
+        let max_shadow_passes_per_frame = get(ENV_REAL_SHADER_MAX_SHADOW_PASSES)
+            .and_then(|s| s.trim().parse::<u32>().ok())
+            .map(|n| n.min(MAX_SHADOW_PASSES_HARD_CAP))
+            .unwrap_or(DEFAULT_MAX_SHADOW_PASSES_PER_FRAME);
+        let shadow_min_world_frames = get(ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES)
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(DEFAULT_SHADOW_MIN_WORLD_FRAMES);
         Self {
             enabled,
             dll_path: non_empty(ENV_VK_PIPELINE_DLL),
@@ -121,6 +155,9 @@ impl RealShaderCutoverConfig {
             pass_filter,
             enable_gpu,
             validate_spirv,
+            shadow_mode,
+            max_shadow_passes_per_frame,
+            shadow_min_world_frames,
         }
     }
 
@@ -486,6 +523,7 @@ pub struct ClientPassReceipt {
 pub struct RealShaderCutoverTelemetry {
     pub active: bool,
     pub registered_psos: usize,
+    pub skipped_mesh_psos: u64,
     pub cutover_passes: u64,
     pub shadow_passes: u64,
     pub native_fallback_passes: u64,
@@ -505,9 +543,10 @@ impl RealShaderCutoverTelemetry {
             None => "null".to_owned(),
         };
         format!(
-            r#"{{"active":{},"registered_psos":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
+            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
             self.active,
             self.registered_psos,
+            self.skipped_mesh_psos,
             self.cutover_passes,
             self.shadow_passes,
             self.native_fallback_passes,
@@ -525,8 +564,17 @@ struct RegisteredClientPso {
 
 #[derive(Debug, Clone)]
 struct TrackedD3d12Resource {
+    resource_id: u64,
+    dxgi_format: u32,
     kind: ImportedResourceKind,
     debug_name: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TrackedViewTarget {
+    resource_ptr: usize,
+    resource_id: Option<u64>,
+    dxgi_format: u32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -552,13 +600,21 @@ pub struct RealShaderPassCoordinator {
     resource_table: Option<ImportedResourceTable<()>>,
     timeline_clock: Option<PassTimelineClock>,
     tracked_resources: HashMap<usize, TrackedD3d12Resource>,
-    rtv_targets: HashMap<usize, usize>,
-    dsv_targets: HashMap<usize, usize>,
+    rtv_targets: HashMap<usize, TrackedViewTarget>,
+    dsv_targets: HashMap<usize, TrackedViewTarget>,
+    next_resource_id: u64,
     pso_ptr_to_hash: HashMap<usize, String>,
     registered_psos: HashMap<String, RegisteredClientPso>,
+    skipped_mesh_psos: u64,
+    shadow_rejected_psos: HashSet<String>,
     policies: HashMap<(String, String), PassPolicySpec>,
+    auto_shadow_policies: HashSet<(String, String)>,
     cmd_lists: HashMap<usize, ClPassState>,
     current_frame: u64,
+    world_active: bool,
+    world_active_frames: u64,
+    shadow_passes_this_frame: u32,
+    shadow_compile_attempts_this_frame: u32,
     next_pass_id: u64,
     cutover_passes: u64,
     shadow_passes: u64,
@@ -566,8 +622,11 @@ pub struct RealShaderPassCoordinator {
     total_vulkan_gpu_ms: f64,
     last_error: Option<String>,
     last_sync_token: Option<PassSyncToken>,
-    receipts: Vec<ClientPassReceipt>,
+    next_receipt_seq: u64,
+    vulkan_receipts: VecDeque<(u64, ClientPassReceipt)>,
+    native_receipts: VecDeque<(u64, ClientPassReceipt)>,
     receipts_dirty: bool,
+    ever_flushed_receipts: bool,
 }
 
 impl RealShaderPassCoordinator {
@@ -588,11 +647,19 @@ impl RealShaderPassCoordinator {
             tracked_resources: HashMap::new(),
             rtv_targets: HashMap::new(),
             dsv_targets: HashMap::new(),
+            next_resource_id: 1,
             pso_ptr_to_hash: HashMap::new(),
             registered_psos: HashMap::new(),
+            skipped_mesh_psos: 0,
+            shadow_rejected_psos: HashSet::new(),
             policies: HashMap::new(),
+            auto_shadow_policies: HashSet::new(),
             cmd_lists: HashMap::new(),
             current_frame: 0,
+            world_active: false,
+            world_active_frames: 0,
+            shadow_passes_this_frame: 0,
+            shadow_compile_attempts_this_frame: 0,
             next_pass_id: 1,
             cutover_passes: 0,
             shadow_passes: 0,
@@ -600,8 +667,11 @@ impl RealShaderPassCoordinator {
             total_vulkan_gpu_ms: 0.0,
             last_error: None,
             last_sync_token: None,
-            receipts: Vec::new(),
+            next_receipt_seq: 1,
+            vulkan_receipts: VecDeque::new(),
+            native_receipts: VecDeque::new(),
             receipts_dirty: false,
+            ever_flushed_receipts: false,
         };
 
         if !coord.config.enabled {
@@ -677,6 +747,7 @@ impl RealShaderPassCoordinator {
         RealShaderCutoverTelemetry {
             active: self.is_active(),
             registered_psos: accepted_psos,
+            skipped_mesh_psos: self.skipped_mesh_psos,
             cutover_passes: self.cutover_passes,
             shadow_passes: self.shadow_passes,
             native_fallback_passes: self.native_fallback_passes,
@@ -693,8 +764,18 @@ impl RealShaderPassCoordinator {
         self.last_sync_token
     }
 
-    pub fn receipts(&self) -> &[ClientPassReceipt] {
-        &self.receipts
+    /// Returns all retained pass receipts (Vulkan-executed + recent NativeOnly) in chronological order.
+    pub fn receipts(&self) -> Vec<ClientPassReceipt> {
+        let mut combined: Vec<(u64, &ClientPassReceipt)> =
+            Vec::with_capacity(self.vulkan_receipts.len() + self.native_receipts.len());
+        for (seq, r) in &self.vulkan_receipts {
+            combined.push((*seq, r));
+        }
+        for (seq, r) in &self.native_receipts {
+            combined.push((*seq, r));
+        }
+        combined.sort_unstable_by_key(|(seq, _)| *seq);
+        combined.into_iter().map(|(_, r)| r.clone()).collect()
     }
 
     /// Records D3D12 resource metadata WITHOUT exporting an NT shared handle (lazy export).
@@ -704,28 +785,93 @@ impl RealShaderPassCoordinator {
         kind: ImportedResourceKind,
         debug_name: Option<String>,
     ) {
+        let dxgi_format = match kind {
+            ImportedResourceKind::Texture(ref tex) => tex.format.as_dxgi(),
+            ImportedResourceKind::Buffer(_) => 0,
+        };
+        self.track_resource_with_meta(resource_ptr, 0, dxgi_format, kind, debug_name);
+    }
+
+    fn track_resource_with_meta(
+        &mut self,
+        resource_ptr: usize,
+        explicit_resource_id: u64,
+        dxgi_format: u32,
+        kind: ImportedResourceKind,
+        debug_name: Option<String>,
+    ) {
         if resource_ptr == 0 || self.tracked_resources.len() >= MAX_TRACKED_RESOURCES {
             return;
         }
-        self.tracked_resources
-            .insert(resource_ptr, TrackedD3d12Resource { kind, debug_name });
+        let resource_id = if explicit_resource_id != 0 {
+            self.next_resource_id = self.next_resource_id.max(explicit_resource_id.saturating_add(1));
+            explicit_resource_id
+        } else if let Some(existing) = self.tracked_resources.get(&resource_ptr) {
+            existing.resource_id
+        } else {
+            let id = self.next_resource_id;
+            self.next_resource_id = self.next_resource_id.saturating_add(1);
+            id
+        };
+        self.tracked_resources.insert(
+            resource_ptr,
+            TrackedD3d12Resource {
+                resource_id,
+                dxgi_format,
+                kind,
+                debug_name,
+            },
+        );
     }
 
     /// Records a captured `ResourceDescRecord` lazily (metadata only, zero handle export).
     pub fn track_resource_desc(&mut self, rec: &ResourceDescRecord) {
         if let Some(kind) = resource_desc_to_imported_kind(rec) {
-            self.track_resource(rec.ptr, kind, None);
+            self.track_resource_with_meta(rec.ptr, rec.resource_id, rec.dxgi_format, kind, None);
         }
     }
 
     /// Records an RTV/DSV CPU descriptor handle -> resource pointer mapping.
     pub fn track_view_handle(&mut self, cpu_handle: usize, resource_ptr: usize, is_dsv: bool) {
-        if cpu_handle == 0 || resource_ptr == 0 {
+        self.track_view_handle_with_meta(cpu_handle, resource_ptr, None, 0, is_dsv);
+    }
+
+    /// Records an RTV/DSV CPU descriptor handle along with its resolved `resource_id` and `dxgi_format`
+    /// so Shipping UE 5.8.3 synthetic pass naming matches `d3d12_capture` (`rt_<fmt>_<res_id>`).
+    pub fn track_view_handle_with_meta(
+        &mut self,
+        cpu_handle: usize,
+        resource_ptr: usize,
+        resource_id: Option<u64>,
+        dxgi_format: u32,
+        is_dsv: bool,
+    ) {
+        if cpu_handle == 0 || (resource_ptr == 0 && dxgi_format == 0) {
             return;
         }
+        let resolved_id = resource_id.or_else(|| {
+            self.tracked_resources
+                .get(&resource_ptr)
+                .map(|r| r.resource_id)
+        });
+        let resolved_fmt = if dxgi_format != 0 {
+            dxgi_format
+        } else {
+            self.tracked_resources
+                .get(&resource_ptr)
+                .map(|r| r.dxgi_format)
+                .unwrap_or(0)
+        };
         let map = if is_dsv { &mut self.dsv_targets } else { &mut self.rtv_targets };
-        if map.len() < MAX_TRACKED_RESOURCES {
-            map.insert(cpu_handle, resource_ptr);
+        if map.len() < MAX_TRACKED_RESOURCES || map.contains_key(&cpu_handle) {
+            map.insert(
+                cpu_handle,
+                TrackedViewTarget {
+                    resource_ptr,
+                    resource_id: resolved_id,
+                    dxgi_format: resolved_fmt,
+                },
+            );
         }
     }
 
@@ -742,6 +888,7 @@ impl RealShaderPassCoordinator {
     pub fn configure_pass_policy(&mut self, policy: PassPolicySpec) -> Result<(), String> {
         let key = (policy.pass_signature.clone(), policy.pso_hash.clone());
         let pso_hash = policy.pso_hash.clone();
+        self.auto_shadow_policies.remove(&key);
         self.policies.insert(key, policy.clone());
         if let Some(existing) = self.registered_psos.get(&pso_hash).map(|p| p.input.clone()) {
             return self.push_pso_to_backend(&existing, Some(&policy));
@@ -844,9 +991,188 @@ impl RealShaderPassCoordinator {
                 entry.backend_accepted = false;
             }
             let msg = format!("ark_vk_pipeline_register_pso({}) failed rc={rc}", input.pso_hash);
-            self.last_error = Some(msg.clone());
+            // Expected fail-closed rejection of unsupported Nanite Mesh PSOs (rc = ARK_VK_ERR_PSO_MAP):
+            // track separately in `skipped_mesh_psos` so healthy runs keep `last_error: null`.
+            if input.kind == PsoKind::Mesh && rc == ARK_VK_ERR_PSO_MAP {
+                self.skipped_mesh_psos = self.skipped_mesh_psos.saturating_add(1);
+            } else {
+                self.last_error = Some(msg.clone());
+            }
             Err(msg)
         }
+    }
+
+    /// Opt-in live `ShadowVerify` gate: active only after `world_active` has been true for
+    /// `shadow_min_world_frames` consecutive Present frames.
+    #[inline]
+    pub fn is_shadow_ready(&self) -> bool {
+        self.config.shadow_mode
+            && self.config.max_shadow_passes_per_frame > 0
+            && self.world_active
+            && self.world_active_frames >= self.config.shadow_min_world_frames
+    }
+
+    /// Lazily promotes an eligible Graphics/Compute PSO to `PassEligibilityC::ShadowVerify` on
+    /// `ark_vk_pipeline.dll` without ever setting fatal `last_error` on expected compile/mapping
+    /// failures. Returns `Ok(true)` if promoted, `Ok(false)` if deferred for this frame's compile
+    /// budget, or `Err(reason)` if permanently ineligible for shadow execution.
+    fn try_promote_for_shadow_verify(
+        &mut self,
+        input: &PsoRegistrationInput,
+        pass_sig: &str,
+    ) -> Result<bool, NativeFallbackReasonC> {
+        if self.shadow_rejected_psos.contains(&input.pso_hash) {
+            return Err(NativeFallbackReasonC::PipelineCreationFailed);
+        }
+        if self.shadow_compile_attempts_this_frame >= MAX_SHADOW_COMPILE_ATTEMPTS_PER_FRAME {
+            return Ok(false);
+        }
+        let Some(backend) = self.backend.as_mut() else {
+            return Err(NativeFallbackReasonC::ExecutionFailed);
+        };
+        if backend.abi_version() != PIPELINE_ABI_VERSION {
+            let msg = format!(
+                "ark_vk_pipeline ABI mismatch during shadow promote: got {}, expected {PIPELINE_ABI_VERSION}",
+                backend.abi_version()
+            );
+            self.last_error = Some(msg);
+            self.active = false;
+            return Err(NativeFallbackReasonC::ExecutionFailed);
+        }
+        self.shadow_compile_attempts_this_frame =
+            self.shadow_compile_attempts_this_frame.saturating_add(1);
+
+        let mut rt_fmts = [0u32; 8];
+        let rt_count = input.rt_formats.len().min(8);
+        rt_fmts[..rt_count].copy_from_slice(&input.rt_formats[..rt_count]);
+
+        let desc = ArkVkPsoRegistrationC {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            pso_kind: pso_kind_to_ark_vk(input.kind),
+            rt_count: rt_count as u32,
+            rt_dxgi_formats: rt_fmts,
+            dsv_dxgi_format: input.dsv_format.unwrap_or(0),
+            sample_count: input.sample_count.max(1),
+            desired_eligibility: PassEligibilityC::ShadowVerify as u32,
+            e010_pixel_exact: 0,
+            e010_delta_e_mean: 0.0,
+            e010_delta_e_max: 0.0,
+            e010_ssim: 0.0,
+            e010_failing_tiles: 0,
+            _pad0: 0,
+            pso_hash_utf8: slice_ptr(input.pso_hash.as_bytes()),
+            pso_hash_len: input.pso_hash.len() as u64,
+            pass_signature_utf8: slice_ptr(pass_sig.as_bytes()),
+            pass_signature_len: pass_sig.len() as u64,
+            e010_receipt_hash_utf8: core::ptr::null(),
+            e010_receipt_hash_len: 0,
+            vs_or_cs_dxil: slice_ptr(&input.vs_or_cs_dxil),
+            vs_or_cs_dxil_len: input.vs_or_cs_dxil.len() as u64,
+            ps_dxil: slice_ptr(&input.ps_dxil),
+            ps_dxil_len: input.ps_dxil.len() as u64,
+            root_sig_rts0: slice_ptr(&input.root_sig_rts0),
+            root_sig_rts0_len: input.root_sig_rts0.len() as u64,
+        };
+
+        let rc = backend.register_pso(&desc);
+        if rc == ARK_VK_OK {
+            let key = (pass_sig.to_owned(), input.pso_hash.clone());
+            self.policies.insert(
+                key.clone(),
+                PassPolicySpec {
+                    pass_signature: pass_sig.to_owned(),
+                    pso_hash: input.pso_hash.clone(),
+                    desired_eligibility: PassEligibilityC::ShadowVerify,
+                    e010_receipt: None,
+                },
+            );
+            self.auto_shadow_policies.insert(key);
+            Ok(true)
+        } else {
+            self.shadow_rejected_psos.insert(input.pso_hash.clone());
+            let reason = match rc {
+                ARK_VK_ERR_SPIRV_INVALID => NativeFallbackReasonC::SpirvValidationFailed,
+                ARK_VK_ERR_SHADER_TRANSLATE => NativeFallbackReasonC::PsoTranslationFailed,
+                ARK_VK_ERR_PSO_MAP => NativeFallbackReasonC::PipelineCreationFailed,
+                _ => NativeFallbackReasonC::ExecutionFailed,
+            };
+            Err(reason)
+        }
+    }
+
+    /// Deterministic Shipping UE 5.8.3 pass naming when PIX `BeginEvent`/`EndEvent` markers are
+    /// stripped, reusing `d3d12_capture::format_dxgi_token` (`rt_<fmt>_<res_id>`,
+    /// `dsv_<fmt>_<res_id>`, `compute_<pso_short>`, `gfx_<pso_short>`).
+    fn synthetic_pass_name(
+        &self,
+        op: DrawOpKind,
+        pso_ptr: usize,
+        rtvs: &[usize],
+        dsv: Option<usize>,
+    ) -> String {
+        let pso_hash = self.pso_ptr_to_hash.get(&pso_ptr).map(String::as_str);
+        let pso_input = pso_hash
+            .and_then(|h| self.registered_psos.get(h))
+            .map(|p| &p.input);
+
+        if op.is_compute() {
+            if let Some(h) = pso_hash.filter(|s| !s.is_empty()) {
+                return format!("compute_{}", &h[..h.len().min(8)]);
+            }
+            if pso_ptr != 0 {
+                return format!("compute_ptr_{pso_ptr:x}");
+            }
+            return "compute_unscoped".to_owned();
+        }
+        if let Some(rtv0) = rtvs.first().copied().filter(|&h| h != 0) {
+            let target = self.rtv_targets.get(&rtv0);
+            let tracked = target
+                .map(|t| t.resource_ptr)
+                .and_then(|ptr| self.tracked_resources.get(&ptr));
+            let fmt = target
+                .map(|t| t.dxgi_format)
+                .filter(|&f| f != 0)
+                .or_else(|| tracked.map(|r| r.dxgi_format).filter(|&f| f != 0))
+                .or_else(|| {
+                    pso_input
+                        .and_then(|p| p.rt_formats.first().copied())
+                        .filter(|&f| f != 0)
+                })
+                .unwrap_or(0);
+            let fmt_tok = format_dxgi_token(fmt);
+            let res_id = target
+                .and_then(|t| t.resource_id)
+                .or_else(|| tracked.map(|r| r.resource_id));
+            if let Some(id) = res_id {
+                return format!("rt_{fmt_tok}_{id}");
+            }
+            return format!("rt_{fmt_tok}_h{rtv0:x}");
+        }
+        if let Some(dsv_h) = dsv.filter(|&h| h != 0) {
+            let target = self.dsv_targets.get(&dsv_h);
+            let tracked = target
+                .map(|t| t.resource_ptr)
+                .and_then(|ptr| self.tracked_resources.get(&ptr));
+            let fmt = target
+                .map(|t| t.dxgi_format)
+                .filter(|&f| f != 0)
+                .or_else(|| tracked.map(|r| r.dxgi_format).filter(|&f| f != 0))
+                .or_else(|| pso_input.and_then(|p| p.dsv_format).filter(|&f| f != 0))
+                .unwrap_or(0);
+            let fmt_tok = format_dxgi_token(fmt);
+            let res_id = target
+                .and_then(|t| t.resource_id)
+                .or_else(|| tracked.map(|r| r.resource_id));
+            if let Some(id) = res_id {
+                return format!("dsv_{fmt_tok}_{id}");
+            }
+            return format!("dsv_{fmt_tok}_h{dsv_h:x}");
+        }
+        if let Some(h) = pso_hash.filter(|s| !s.is_empty()) {
+            return format!("gfx_{}", &h[..h.len().min(8)]);
+        }
+        "<unscoped>".to_owned()
     }
 
     // -------------------------------------------------------------------------
@@ -933,12 +1259,17 @@ impl RealShaderPassCoordinator {
         op: DrawOpKind,
         args: [u32; 4],
     ) -> PassCutoverOutcome {
-        let (pass_name, pass_path, pso_ptr, rtvs, dsv, mut res_ptrs, push_words) = {
+        let (explicit_name, explicit_path, pso_ptr, rtvs, dsv, mut res_ptrs, push_words) = {
             let Some(state) = self.cmd_lists.get(&cl_id) else {
+                let fallback_name = if op.is_compute() {
+                    "compute_unscoped".to_owned()
+                } else {
+                    "<unscoped>".to_owned()
+                };
                 return self.submit_pass(PassSubmissionRequest {
                     frame_index: self.current_frame,
-                    pass_name: "<unscoped>".into(),
-                    pass_path: "<unscoped>".into(),
+                    pass_name: fallback_name.clone(),
+                    pass_path: fallback_name,
                     pass_signature_override: None,
                     pso_ptr: 0,
                     pso_hash_override: None,
@@ -950,24 +1281,16 @@ impl RealShaderPassCoordinator {
                     referenced_resource_ptrs: Vec::new(),
                 });
             };
-            let pass_name = state
-                .pass_stack
-                .last()
-                .cloned()
-                .unwrap_or_else(|| "<unscoped>".into());
-            let pass_path = if state.pass_stack.is_empty() {
-                "<unscoped>".into()
-            } else {
-                state.pass_stack.join("/")
-            };
+            let explicit_name = state.pass_stack.last().cloned();
+            let explicit_path = (!state.pass_stack.is_empty()).then(|| state.pass_stack.join("/"));
             let push_words = if op.is_compute() {
                 state.comp_push_consts.clone()
             } else {
                 state.gfx_push_consts.clone()
             };
             (
-                pass_name,
-                pass_path,
+                explicit_name,
+                explicit_path,
                 state.bound_pso_ptr,
                 state.bound_rtvs.clone(),
                 state.bound_dsv,
@@ -976,28 +1299,40 @@ impl RealShaderPassCoordinator {
             )
         };
 
+        let (pass_name, pass_path) = match (explicit_name, explicit_path) {
+            (Some(name), Some(path)) => (name, path),
+            _ => {
+                let synth = self.synthetic_pass_name(op, pso_ptr, &rtvs, dsv);
+                (synth.clone(), synth)
+            }
+        };
+
         let mut width = 64u32;
         let mut height = 64u32;
         for &rtv in &rtvs {
-            if let Some(&res_ptr) = self.rtv_targets.get(&rtv) {
-                if !res_ptrs.contains(&res_ptr) {
-                    res_ptrs.push(res_ptr);
-                }
-                if width == 64 && height == 64 {
-                    if let Some(TrackedD3d12Resource {
-                        kind: ImportedResourceKind::Texture(tex),
-                        ..
-                    }) = self.tracked_resources.get(&res_ptr)
-                    {
-                        width = tex.width;
-                        height = tex.height;
+            if let Some(target) = self.rtv_targets.get(&rtv) {
+                let res_ptr = target.resource_ptr;
+                if res_ptr != 0 {
+                    if !res_ptrs.contains(&res_ptr) {
+                        res_ptrs.push(res_ptr);
+                    }
+                    if width == 64 && height == 64 {
+                        if let Some(TrackedD3d12Resource {
+                            kind: ImportedResourceKind::Texture(tex),
+                            ..
+                        }) = self.tracked_resources.get(&res_ptr)
+                        {
+                            width = tex.width;
+                            height = tex.height;
+                        }
                     }
                 }
             }
         }
         if let Some(dsv_h) = dsv {
-            if let Some(&res_ptr) = self.dsv_targets.get(&dsv_h) {
-                if !res_ptrs.contains(&res_ptr) {
+            if let Some(target) = self.dsv_targets.get(&dsv_h) {
+                let res_ptr = target.resource_ptr;
+                if res_ptr != 0 && !res_ptrs.contains(&res_ptr) {
                     res_ptrs.push(res_ptr);
                 }
             }
@@ -1113,12 +1448,61 @@ impl RealShaderPassCoordinator {
         }
 
         // 5. Look up pass policy; fail closed unless explicitly authorized for ShadowVerify or
-        //    verified PixelExactCutover (with valid E010 receipt).
-        let policy = self
+        //    verified PixelExactCutover (with valid E010 receipt), OR opt-in live ShadowVerify
+        //    mode (`ASA_REAL_SHADER_SHADOW_MODE=1`) is armed and world has settled.
+        let policy_key = (pass_sig.clone(), pso_hash.clone());
+        let mut is_auto_shadow = self.auto_shadow_policies.contains(&policy_key);
+        let mut policy = self
             .policies
-            .get(&(pass_sig.clone(), pso_hash.clone()))
+            .get(&policy_key)
             .or_else(|| self.policies.get(&(req.pass_path.clone(), pso_hash.clone())))
             .cloned();
+
+        if policy.is_none() && self.is_shadow_ready() {
+            let op_matches_pso = match pso_entry.input.kind {
+                PsoKind::Compute => req.op == DrawOpKind::Dispatch,
+                PsoKind::Graphics => matches!(
+                    req.op,
+                    DrawOpKind::DrawInstanced | DrawOpKind::DrawIndexedInstanced
+                ),
+                PsoKind::Mesh => false,
+            };
+            if !op_matches_pso || self.shadow_passes_this_frame >= self.config.max_shadow_passes_per_frame {
+                return self.record_native_fallback(
+                    req.frame_index,
+                    &req.pass_name,
+                    &pass_sig,
+                    &pso_hash,
+                    NativeFallbackReasonC::PassPolicyNativeOnly,
+                );
+            }
+            match self.try_promote_for_shadow_verify(&pso_entry.input, &pass_sig) {
+                Ok(true) => {
+                    policy = self.policies.get(&policy_key).cloned();
+                    is_auto_shadow = true;
+                }
+                Ok(false) => {
+                    // Deferred to a later frame once per-frame compile attempt budget resets.
+                    return self.record_native_fallback(
+                        req.frame_index,
+                        &req.pass_name,
+                        &pass_sig,
+                        &pso_hash,
+                        NativeFallbackReasonC::PassPolicyNativeOnly,
+                    );
+                }
+                Err(reason) => {
+                    return self.record_native_fallback(
+                        req.frame_index,
+                        &req.pass_name,
+                        &pass_sig,
+                        &pso_hash,
+                        reason,
+                    );
+                }
+            }
+        }
+
         let Some(policy) = policy else {
             return self.record_native_fallback(
                 req.frame_index,
@@ -1128,6 +1512,16 @@ impl RealShaderPassCoordinator {
                 NativeFallbackReasonC::MissingE010Receipt,
             );
         };
+
+        if is_auto_shadow && self.shadow_passes_this_frame >= self.config.max_shadow_passes_per_frame {
+            return self.record_native_fallback(
+                req.frame_index,
+                &req.pass_name,
+                &pass_sig,
+                &pso_hash,
+                NativeFallbackReasonC::PassPolicyNativeOnly,
+            );
+        }
 
         match policy.desired_eligibility {
             PassEligibilityC::NativeOnly => {
@@ -1162,21 +1556,25 @@ impl RealShaderPassCoordinator {
             PassEligibilityC::ShadowVerify => {}
         }
 
-        // 6. Lazily export ONLY resources referenced by this Vulkan-eligible pass.
-        let imported_count = match self.ensure_pass_resources_exported(
-            &req.referenced_resource_ptrs,
-            req.frame_index,
-        ) {
-            Ok(n) => n,
-            Err(err) => {
-                self.last_error = Some(err);
-                return self.record_native_fallback(
-                    req.frame_index,
-                    &req.pass_name,
-                    &pass_sig,
-                    &pso_hash,
-                    NativeFallbackReasonC::ExecutionFailed,
-                );
+        // 6. Lazily export ONLY resources referenced by explicitly-configured Vulkan passes.
+        //    Auto-promoted live ShadowVerify passes execute against isolated Vulkan scratch
+        //    resources while native D3D12 owns all live UE5 resources untouched (avoids calling
+        //    CreateSharedHandle on non-shared UE5 heaps or transient placed resources).
+        let imported_count = if is_auto_shadow {
+            0
+        } else {
+            match self.ensure_pass_resources_exported(&req.referenced_resource_ptrs, req.frame_index) {
+                Ok(n) => n,
+                Err(err) => {
+                    self.last_error = Some(err);
+                    return self.record_native_fallback(
+                        req.frame_index,
+                        &req.pass_name,
+                        &pass_sig,
+                        &pso_hash,
+                        NativeFallbackReasonC::ExecutionFailed,
+                    );
+                }
             }
         };
 
@@ -1271,10 +1669,20 @@ impl RealShaderPassCoordinator {
             || receipt_c.abi_version != PIPELINE_ABI_VERSION
         {
             self.demote_policy(&pass_sig, &pso_hash);
-            self.last_error = Some(format!(
-                "ark_vk_pipeline_submit_pass({}) failed rc={rc} (magic={:#x}, abi={})",
-                req.pass_name, receipt_c.magic, receipt_c.abi_version
-            ));
+            if is_auto_shadow {
+                self.shadow_rejected_psos.insert(pso_hash.clone());
+            }
+            let fatal_abi_or_panic = rc == ARK_VK_ERR_ABI_MISMATCH
+                || rc == ARK_VK_ERR_PANIC
+                || (rc == ARK_VK_OK
+                    && (receipt_c.magic != PIPELINE_ABI_MAGIC
+                        || receipt_c.abi_version != PIPELINE_ABI_VERSION));
+            if !is_auto_shadow || fatal_abi_or_panic {
+                self.last_error = Some(format!(
+                    "ark_vk_pipeline_submit_pass({}) failed rc={rc} (magic={:#x}, abi={})",
+                    req.pass_name, receipt_c.magic, receipt_c.abi_version
+                ));
+            }
             return self.record_native_fallback(
                 req.frame_index,
                 &req.pass_name,
@@ -1305,6 +1713,10 @@ impl RealShaderPassCoordinator {
             }
             PassEligibilityC::ShadowVerify if executed_on_vulkan => {
                 self.shadow_passes += 1;
+                if is_auto_shadow {
+                    self.shadow_passes_this_frame =
+                        self.shadow_passes_this_frame.saturating_add(1);
+                }
                 self.total_vulkan_gpu_ms += gpu_ms;
             }
             _ => {
@@ -1434,10 +1846,19 @@ impl RealShaderPassCoordinator {
     }
 
     fn push_receipt(&mut self, receipt: ClientPassReceipt) {
-        if self.receipts.len() >= MAX_RETAINED_RECEIPTS {
-            self.receipts.remove(0);
+        let seq = self.next_receipt_seq;
+        self.next_receipt_seq = self.next_receipt_seq.saturating_add(1);
+        if receipt.executed_on_vulkan {
+            if self.vulkan_receipts.len() >= MAX_RETAINED_VULKAN_RECEIPTS {
+                self.vulkan_receipts.pop_front();
+            }
+            self.vulkan_receipts.push_back((seq, receipt));
+        } else {
+            if self.native_receipts.len() >= MAX_RETAINED_NATIVE_RECEIPTS {
+                self.native_receipts.pop_front();
+            }
+            self.native_receipts.push_back((seq, receipt));
         }
-        self.receipts.push(receipt);
         self.receipts_dirty = true;
     }
 
@@ -1446,16 +1867,31 @@ impl RealShaderPassCoordinator {
     // -------------------------------------------------------------------------
 
     pub fn on_present_frame(&mut self, frame_index: u64) {
+        self.on_present_frame_with_world(frame_index, self.world_active);
+    }
+
+    pub fn on_present_frame_with_world(&mut self, frame_index: u64, world_active: bool) {
         self.current_frame = frame_index;
+        self.world_active = world_active;
+        if world_active {
+            self.world_active_frames = self.world_active_frames.saturating_add(1);
+        } else {
+            self.world_active_frames = 0;
+        }
+        self.shadow_passes_this_frame = 0;
+        self.shadow_compile_attempts_this_frame = 0;
         if let Some(table) = self.resource_table.as_mut() {
             if frame_index > 0 && frame_index % 60 == 0 {
                 let _ = table.evict_stale(frame_index, DEFAULT_STALE_EVICT_FRAMES);
             }
         }
-        if self.receipts_dirty {
+        let should_flush = self.receipts_dirty
+            && (!self.ever_flushed_receipts || frame_index % RECEIPT_FLUSH_FRAME_INTERVAL == 0);
+        if should_flush {
             if let Some(path) = self.config.receipts_out.clone() {
                 if self.flush_receipts_to_path(&path).is_ok() {
                     self.receipts_dirty = false;
+                    self.ever_flushed_receipts = true;
                 }
             }
         }
@@ -1468,7 +1904,8 @@ impl RealShaderPassCoordinator {
             .timeline_clock
             .as_ref()
             .map_or(0, PassTimelineClock::last_issued_value);
-        let mut out = String::with_capacity(512 + self.receipts.len() * 220);
+        let all_receipts = self.receipts();
+        let mut out = String::with_capacity(512 + all_receipts.len() * 220);
         out.push_str("{\n");
         out.push_str(&format!(
             "  \"schema_version\": {PASS_RECEIPT_SCHEMA_VERSION},\n"
@@ -1477,7 +1914,7 @@ impl RealShaderPassCoordinator {
         out.push_str(&format!("  \"imported_resources_active\": {active_imported},\n"));
         out.push_str(&format!("  \"timeline_fence\": {fence},\n"));
         out.push_str("  \"receipts\": [");
-        for (idx, r) in self.receipts.iter().enumerate() {
+        for (idx, r) in all_receipts.iter().enumerate() {
             if idx > 0 {
                 out.push(',');
             }
@@ -1508,7 +1945,7 @@ impl RealShaderPassCoordinator {
                 r.imported_resource_count,
             ));
         }
-        if !self.receipts.is_empty() {
+        if !all_receipts.is_empty() {
             out.push('\n');
         }
         out.push_str("  ]\n}\n");
@@ -1530,6 +1967,7 @@ impl RealShaderPassCoordinator {
             std::process::id()
         );
         let tmp_path = path.with_file_name(tmp_name);
+        let total_receipts = self.vulkan_receipts.len() + self.native_receipts.len();
         let json = self.serialize_receipts_json();
         {
             let mut file = fs::File::create(&tmp_path)?;
@@ -1538,7 +1976,7 @@ impl RealShaderPassCoordinator {
         }
         let _ = fs::remove_file(path);
         fs::rename(&tmp_path, path)?;
-        Ok(self.receipts.len())
+        Ok(total_receipts)
     }
 
     /// Evicts and closes every imported Win32 NT shared handle immediately (`0` leaks).
@@ -1975,6 +2413,34 @@ pub fn window_json() -> String {
     telemetry_snapshot().to_json()
 }
 
+#[cfg(windows)]
+thread_local! {
+    static IN_CUTOVER_CALL: Cell<u32> = const { Cell::new(0) };
+}
+
+#[cfg(windows)]
+struct CutoverReentrancyGuard;
+#[cfg(windows)]
+impl CutoverReentrancyGuard {
+    #[inline]
+    fn try_enter() -> Option<Self> {
+        IN_CUTOVER_CALL.with(|c| {
+            if c.get() > 0 {
+                None
+            } else {
+                c.set(1);
+                Some(Self)
+            }
+        })
+    }
+}
+#[cfg(windows)]
+impl Drop for CutoverReentrancyGuard {
+    fn drop(&mut self) {
+        IN_CUTOVER_CALL.with(|c| c.set(c.get().saturating_sub(1)));
+    }
+}
+
 /// Opt-in lifecycle attach invoked from `asa_payload_attach` (default OFF = zero-overhead no-op).
 #[cfg(windows)]
 pub fn attach(_host: Option<&crate::host_abi::ClientHostApi>) -> bool {
@@ -1982,6 +2448,9 @@ pub fn attach(_host: Option<&crate::host_abi::ClientHostApi>) -> bool {
     if !cfg.enabled {
         return false;
     }
+    let shadow_mode = cfg.shadow_mode;
+    let max_shadow = cfg.max_shadow_passes_per_frame;
+    let pass_filter = cfg.pass_filter.as_str().map(str::to_owned);
     CUTOVER_OPTED_IN.store(true, Ordering::Release);
     let self_dir = win_live::current_module_dir();
     let exe_dir = std::env::current_exe()
@@ -2006,7 +2475,7 @@ pub fn attach(_host: Option<&crate::host_abi::ClientHostApi>) -> bool {
             CUTOVER_ACTIVE.store(ok, Ordering::Release);
             if ok {
                 eprintln!(
-                    "asa-client-prof real_shader_cutover: armed ('ARKV' ABI v{PIPELINE_ABI_VERSION}, dll={})",
+                    "asa-client-prof real_shader_cutover: armed ('ARKV' ABI v{PIPELINE_ABI_VERSION}, dll={}, shadow_mode={shadow_mode}, max_shadow_passes={max_shadow}, pass_filter={pass_filter:?})",
                     dll_path.display()
                 );
             } else if let Some(msg) = err {
@@ -2079,6 +2548,9 @@ pub(crate) fn on_create_pso(input: PsoRegistrationInput) {
     if !is_active() {
         return;
     }
+    let Some(_guard) = CutoverReentrancyGuard::try_enter() else {
+        return;
+    };
     let mut g = lock_recover(&GLOBAL_COORDINATOR);
     if let Some(c) = g.as_mut() {
         let _ = c.register_pso(input);
@@ -2090,6 +2562,9 @@ pub(crate) fn on_track_resource(rec: &ResourceDescRecord) {
     if !is_active() {
         return;
     }
+    let Some(_guard) = CutoverReentrancyGuard::try_enter() else {
+        return;
+    };
     let mut g = lock_recover(&GLOBAL_COORDINATOR);
     if let Some(c) = g.as_mut() {
         c.track_resource_desc(rec);
@@ -2097,24 +2572,36 @@ pub(crate) fn on_track_resource(rec: &ResourceDescRecord) {
 }
 
 #[cfg(windows)]
-pub(crate) fn on_track_view_handle(cpu_handle: usize, resource_ptr: usize, is_dsv: bool) {
+pub(crate) fn on_track_view_handle_meta(
+    cpu_handle: usize,
+    resource_ptr: usize,
+    resource_id: Option<u64>,
+    dxgi_format: u32,
+    is_dsv: bool,
+) {
     if !is_active() {
         return;
     }
+    let Some(_guard) = CutoverReentrancyGuard::try_enter() else {
+        return;
+    };
     let mut g = lock_recover(&GLOBAL_COORDINATOR);
     if let Some(c) = g.as_mut() {
-        c.track_view_handle(cpu_handle, resource_ptr, is_dsv);
+        c.track_view_handle_with_meta(cpu_handle, resource_ptr, resource_id, dxgi_format, is_dsv);
     }
 }
 
 #[cfg(windows)]
-pub(crate) fn on_present_frame(frame_index: u64) {
+pub(crate) fn on_present_frame(frame_index: u64, world_active: bool) {
     if !is_active() {
         return;
     }
+    let Some(_guard) = CutoverReentrancyGuard::try_enter() else {
+        return;
+    };
     let mut g = lock_recover(&GLOBAL_COORDINATOR);
     if let Some(c) = g.as_mut() {
-        c.on_present_frame(frame_index);
+        c.on_present_frame_with_world(frame_index, world_active);
     }
 }
 
@@ -2212,6 +2699,9 @@ pub(crate) fn on_cl_draw_or_dispatch(cl_id: usize, op: DrawOpKind, args: [u32; 4
     if !is_active() {
         return false;
     }
+    let Some(_guard) = CutoverReentrancyGuard::try_enter() else {
+        return false;
+    };
     let mut g = lock_recover(&GLOBAL_COORDINATOR);
     g.as_mut()
         .is_some_and(|c| c.on_cl_draw_or_dispatch(cl_id, op, args).replaced_native)
@@ -2256,6 +2746,7 @@ mod tests {
         abi: u32,
         psos: HashMap<String, (u32, String)>,
         policies: HashMap<(String, String), MockPolicy>,
+        force_shadow_promote_error: HashMap<String, i32>,
         force_submit_error: Option<i32>,
         force_bad_receipt_magic: bool,
         gpu_ms_per_pass: f64,
@@ -2273,6 +2764,7 @@ mod tests {
                     abi: PIPELINE_ABI_VERSION,
                     psos: HashMap::new(),
                     policies: HashMap::new(),
+                    force_shadow_promote_error: HashMap::new(),
                     force_submit_error: None,
                     force_bad_receipt_magic: false,
                     gpu_ms_per_pass: 0.42,
@@ -2302,7 +2794,12 @@ mod tests {
             if pso_hash.is_empty() || desc.vs_or_cs_dxil.is_null() || desc.vs_or_cs_dxil_len == 0 {
                 return ARK_VK_ERR_INVALID_ARG;
             }
-            let spv_hash = format!("spv_{pso_hash}");
+            if desc.desired_eligibility == PassEligibilityC::ShadowVerify as u32 {
+                if let Some(&err_rc) = self.force_shadow_promote_error.get(&pso_hash) {
+                    return err_rc;
+                }
+            }
+            let spv_hash = format!("{:0<64}", format!("spv_{pso_hash}"));
             self.psos.insert(pso_hash.clone(), (desc.pso_kind, spv_hash));
             let pass_sig = read_c_slice(desc.pass_signature_utf8, desc.pass_signature_len);
             if !pass_sig.is_empty() {
@@ -2545,7 +3042,7 @@ mod tests {
         assert_eq!(coord.telemetry(), RealShaderCutoverTelemetry::default());
         assert_eq!(
             coord.telemetry().to_json(),
-            r#"{"active":false,"registered_psos":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
+            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
         );
 
         let on = RealShaderCutoverConfig::from_env_fn(|k| match k {
@@ -3100,6 +3597,212 @@ mod tests {
 
         coord.detach();
         assert_eq!(live_win32_handle_count(), handles_before);
+    }
+
+    #[test]
+    fn mesh_pso_rejection_increments_skipped_mesh_psos_without_polluting_last_error() {
+        let (backend, _, _) = MockPipelineBackend::new();
+        let mut coord = RealShaderPassCoordinator::new(
+            enabled_cfg(None),
+            Some(Box::new(backend)),
+            None,
+        );
+        assert!(coord.is_active());
+        coord.register_pso(sample_gfx_pso(0x1000, "pso_ok_gfx")).unwrap();
+        for idx in 0..3usize {
+            let mut mesh = sample_gfx_pso(0x2000 + idx, &format!("pso_nanite_mesh_{idx}"));
+            mesh.kind = PsoKind::Mesh;
+            assert!(coord.register_pso(mesh).is_err());
+        }
+        let tel = coord.telemetry();
+        assert_eq!(tel.registered_psos, 1);
+        assert_eq!(tel.skipped_mesh_psos, 3);
+        assert_eq!(
+            tel.last_error, None,
+            "expected Mesh-PSO rejections must NOT pollute fatal last_error"
+        );
+        let json = tel.to_json();
+        assert!(json.contains("\"skipped_mesh_psos\":3"), "{json}");
+        assert!(json.contains("\"last_error\":null"), "{json}");
+        coord.detach();
+    }
+
+    #[test]
+    fn shipping_ue5_synthetic_pass_naming_matches_d3d12_capture_and_supports_pass_filter() {
+        let cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+            ENV_REAL_SHADER_PASS_FILTER => Some("rt_R11G11B10_FLOAT,compute_".into()),
+            _ => None,
+        });
+        let (backend, _, _) = MockPipelineBackend::new();
+        let mut coord = RealShaderPassCoordinator::new(cfg, Some(Box::new(backend)), None);
+
+        // Register HDR R11G11B10_FLOAT RT (res_id=42), Depth D32_FLOAT (res_id=7), Graphics + Compute PSOs.
+        coord.track_resource_desc(&ResourceDescRecord {
+            resource_id: 42,
+            ptr: 0x1000_0042,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension: ResourceDimension::Texture2D,
+            width: 1920,
+            height: 1080,
+            depth_or_array_size: 1,
+            mip_levels: 1,
+            dxgi_format: dxgi_format::R11G11B10_FLOAT,
+            sample_count: 1,
+            sample_quality: 0,
+            flags: 0x1,
+            heap_type: Some(1),
+            gpu_va_start: None,
+            gpu_va_size: None,
+        });
+        coord.track_view_handle_with_meta(0xA042, 0x1000_0042, Some(42), dxgi_format::R11G11B10_FLOAT, false);
+        coord.track_view_handle_with_meta(0xD007, 0x1000_0007, Some(7), dxgi_format::D32_FLOAT, true);
+
+        let mut hdr_pso = sample_gfx_pso(0x3100, "abcdef1234567890");
+        hdr_pso.rt_formats = vec![dxgi_format::R11G11B10_FLOAT];
+        coord.register_pso(hdr_pso).unwrap();
+
+        let mut cs_pso = sample_gfx_pso(0x3200, "9988776655443322");
+        cs_pso.kind = PsoKind::Compute;
+        cs_pso.rt_formats.clear();
+        cs_pso.dsv_format = None;
+        cs_pso.ps_dxil.clear();
+        coord.register_pso(cs_pso).unwrap();
+
+        // No PIX BeginEvent/EndEvent (Shipping UE 5.8.3):
+        // 1. HDR color RT draw -> rt_R11G11B10_FLOAT_42 (matches filter -> MissingE010Receipt)
+        coord.on_cl_reset(0x1, 0x3100);
+        coord.on_cl_om_set_render_targets(0x1, &[0xA042], Some(0xD007));
+        let out_rt = coord.on_cl_draw_or_dispatch(0x1, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out_rt.fallback_reason, NativeFallbackReasonC::MissingE010Receipt);
+
+        // 2. Depth-only draw -> dsv_D32_FLOAT_7 (filtered out -> PassPolicyNativeOnly)
+        coord.on_cl_om_set_render_targets(0x1, &[], Some(0xD007));
+        let out_dsv = coord.on_cl_draw_or_dispatch(0x1, DrawOpKind::DrawIndexedInstanced, [36, 1, 0, 0]);
+        assert_eq!(out_dsv.fallback_reason, NativeFallbackReasonC::PassPolicyNativeOnly);
+
+        // 3. Graphics draw with no RTV/DSV -> gfx_abcdef12 (filtered out -> PassPolicyNativeOnly)
+        coord.on_cl_om_set_render_targets(0x1, &[], None);
+        let out_gfx = coord.on_cl_draw_or_dispatch(0x1, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out_gfx.fallback_reason, NativeFallbackReasonC::PassPolicyNativeOnly);
+
+        // 4. Compute dispatch -> compute_99887766 (matches filter -> MissingE010Receipt)
+        coord.on_cl_set_pipeline_state(0x1, 0x3200);
+        let out_cs = coord.on_cl_draw_or_dispatch(0x1, DrawOpKind::Dispatch, [8, 8, 1, 0]);
+        assert_eq!(out_cs.fallback_reason, NativeFallbackReasonC::MissingE010Receipt);
+
+        let names: Vec<String> = coord.receipts().into_iter().map(|r| r.pass_name).collect();
+        assert_eq!(
+            names,
+            vec![
+                "rt_R11G11B10_FLOAT_42",
+                "dsv_D32_FLOAT_7",
+                "gfx_abcdef12",
+                "compute_99887766",
+            ]
+        );
+        coord.detach();
+    }
+
+    #[test]
+    fn opt_in_shadow_mode_waits_for_world_settle_executes_vulkan_passes_caps_per_frame_and_isolates_compile_failures() {
+        let cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MODE => Some("1".into()),
+            ENV_REAL_SHADER_MAX_SHADOW_PASSES => Some("2".into()),
+            ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES => Some("3".into()),
+            ENV_REAL_SHADER_PASS_FILTER => Some("rt_R11G11B10_FLOAT,compute_".into()),
+            _ => None,
+        });
+        assert!(cfg.shadow_mode);
+        assert_eq!(cfg.max_shadow_passes_per_frame, 2);
+        assert_eq!(cfg.shadow_min_world_frames, 3);
+
+        let (mut backend, _, submit_calls) = MockPipelineBackend::new();
+        backend
+            .force_shadow_promote_error
+            .insert("pso_bad_lazy_compile".to_owned(), ARK_VK_ERR_PSO_MAP);
+        let mut coord = RealShaderPassCoordinator::new(cfg, Some(Box::new(backend)), None);
+
+        // Register 1 HDR graphics PSO, 1 compute PSO, and 1 failing graphics PSO.
+        let mut hdr_pso = sample_gfx_pso(0x4100, "11223344aabbccdd");
+        hdr_pso.rt_formats = vec![dxgi_format::R11G11B10_FLOAT];
+        coord.register_pso(hdr_pso).unwrap();
+
+        let mut bad_pso = sample_gfx_pso(0x4200, "pso_bad_lazy_compile");
+        bad_pso.rt_formats = vec![dxgi_format::R11G11B10_FLOAT];
+        coord.register_pso(bad_pso).unwrap();
+
+        let mut cs_pso = sample_gfx_pso(0x4300, "55667788eeff0011");
+        cs_pso.kind = PsoKind::Compute;
+        cs_pso.rt_formats.clear();
+        cs_pso.dsv_format = None;
+        cs_pso.ps_dxil.clear();
+        coord.register_pso(cs_pso).unwrap();
+
+        coord.track_view_handle_with_meta(0xB001, 0x2000_0001, Some(11), dxgi_format::R11G11B10_FLOAT, false);
+
+        // Before world_active settles (frames 1..2): shadow mode MUST stay NativeOnly (0 Vulkan submits).
+        for f in 1..=2 {
+            coord.on_present_frame_with_world(f, true);
+            assert!(!coord.is_shadow_ready());
+            coord.on_cl_reset(0x5, 0x4100);
+            coord.on_cl_om_set_render_targets(0x5, &[0xB001], None);
+            let out = coord.on_cl_draw_or_dispatch(0x5, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+            assert_eq!(out.decision, PassEligibilityC::NativeOnly);
+        }
+        assert_eq!(submit_calls.load(Ordering::Acquire), 0);
+
+        // Frame 3: world_active settled! Eligible passes auto-promote to ShadowVerify up to cap=2/frame.
+        coord.on_present_frame_with_world(3, true);
+        assert!(coord.is_shadow_ready());
+
+        // 1. Failing PSO during lazy shadow compile -> cleanly NativeOnly, last_error stays None!
+        coord.on_cl_reset(0x5, 0x4200);
+        coord.on_cl_om_set_render_targets(0x5, &[0xB001], None);
+        let out_bad = coord.on_cl_draw_or_dispatch(0x5, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out_bad.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(out_bad.fallback_reason, NativeFallbackReasonC::PipelineCreationFailed);
+        assert_eq!(coord.telemetry().last_error, None);
+
+        // 2. First good HDR graphics pass -> ShadowVerify executed on Vulkan (native untouched)!
+        coord.on_cl_set_pipeline_state(0x5, 0x4100);
+        let out_g1 = coord.on_cl_draw_or_dispatch(0x5, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out_g1.decision, PassEligibilityC::ShadowVerify);
+        assert!(out_g1.executed_on_vulkan);
+        assert!(!out_g1.replaced_native);
+        assert!(out_g1.vulkan_gpu_ms > 0.0);
+
+        // 3. Second good compute pass -> ShadowVerify executed on Vulkan (reaches per-frame cap=2)!
+        coord.on_cl_set_pipeline_state(0x5, 0x4300);
+        let out_c1 = coord.on_cl_draw_or_dispatch(0x5, DrawOpKind::Dispatch, [4, 4, 1, 0]);
+        assert_eq!(out_c1.decision, PassEligibilityC::ShadowVerify);
+        assert!(out_c1.executed_on_vulkan);
+        assert!(!out_c1.replaced_native);
+
+        // 4. Third pass in same frame exceeds cap=2 -> cleanly NativeOnly without hitting Vulkan!
+        let out_capped = coord.on_cl_draw_or_dispatch(0x5, DrawOpKind::Dispatch, [4, 4, 1, 0]);
+        assert_eq!(out_capped.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(out_capped.fallback_reason, NativeFallbackReasonC::PassPolicyNativeOnly);
+        assert_eq!(submit_calls.load(Ordering::Acquire), 2);
+
+        // 5. Even after flooding 2,500 NativeOnly passes, ShadowVerify receipts are NEVER evicted!
+        for _ in 0..2500 {
+            let _ = coord.on_cl_draw_or_dispatch(0x5, DrawOpKind::Dispatch, [1, 1, 1, 0]);
+        }
+        let tel = coord.telemetry();
+        assert_eq!(tel.shadow_passes, 2);
+        assert!(tel.total_vulkan_gpu_ms > 0.0);
+        assert_eq!(tel.last_error, None);
+        let vk_receipts: Vec<_> = coord
+            .receipts()
+            .into_iter()
+            .filter(|r| r.executed_on_vulkan)
+            .collect();
+        assert_eq!(vk_receipts.len(), 2);
+        assert!(vk_receipts.iter().all(|r| r.decision == PassEligibilityC::ShadowVerify));
+        assert!(vk_receipts.iter().all(|r| r.spirv_hash.len() == 64));
+        coord.detach();
     }
 
     #[cfg(windows)]

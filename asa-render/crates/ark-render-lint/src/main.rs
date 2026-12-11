@@ -8,7 +8,7 @@
 //! - `ark-render-lint verify-offsets [--sdk <path>] [--json]`
 //! - `ark-render-lint dump-fixture <phase2e|clean|phase2e-v1|clean-v1>`
 
-use ark_render_lint::audit::StrictParityAudit;
+use ark_render_lint::audit::{RealShaderReceiptsFile, StrictParityAudit};
 use ark_render_lint::fixtures::{
     clean_1to1_scene_fixture, clean_strict_1to1_scene_fixture, phase_2e_ps2_scene_fixture,
     phase_2e_ps2_strict_fixture,
@@ -17,7 +17,10 @@ use ark_render_lint::pixel_diff::PixelDiffInput;
 use ark_render_lint::report::{
     format_explanation, format_human_report, format_json_report, format_sdk_verification,
 };
-use ark_render_lint::rules::{explain_code, lint_strict_audit, RULE_CATALOG};
+use ark_render_lint::rules::{
+    explain_code, lint_missing_real_shader_receipts, lint_real_shader_receipts, lint_strict_audit,
+    RULE_CATALOG,
+};
 use ark_render_lint::ue5_scene_truth::{discover_sdk_client_path, verify_against_sdk_file};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -52,6 +55,7 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 
 fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
     let mut audit_path: Option<PathBuf> = None;
+    let mut real_shader_receipts_path: Option<PathBuf> = None;
     let mut native_png: Option<PathBuf> = None;
     let mut vulkan_png: Option<PathBuf> = None;
     let mut baseline_png: Option<PathBuf> = None;
@@ -63,6 +67,13 @@ fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
         match args[i].as_str() {
             "--strict" => strict = true,
             "--json" => json = true,
+            "--real-shader-receipts" => {
+                i += 1;
+                let Some(val) = args.get(i) else {
+                    return Err("--real-shader-receipts requires a pass_receipts.json path".to_string());
+                };
+                real_shader_receipts_path = Some(PathBuf::from(val));
+            }
             "--native-png" => {
                 i += 1;
                 let Some(val) = args.get(i) else {
@@ -85,7 +96,7 @@ fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
                 baseline_png = Some(PathBuf::from(val));
             }
             "-h" | "--help" => {
-                println!("Usage: ark-render-lint check [audit.json] [--strict] [--json] [--native-png <path> --vulkan-png <path> [--baseline-png <path>]]");
+                println!("Usage: ark-render-lint check [audit.json | --real-shader-receipts <pass_receipts.json>] [--strict] [--json] [--native-png <path> --vulkan-png <path> [--baseline-png <path>]]");
                 return Ok(ExitCode::SUCCESS);
             }
             flag if flag.starts_with('-') => {
@@ -101,6 +112,9 @@ fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
     }
 
+    if audit_path.is_some() && real_shader_receipts_path.is_some() {
+        return Err("cannot combine positional legacy [audit.json] with --real-shader-receipts".to_string());
+    }
     if native_png.is_some() != vulkan_png.is_some() {
         return Err("--native-png and --vulkan-png must be provided together".to_string());
     }
@@ -117,40 +131,54 @@ fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
         _ => None,
     };
 
-    let audit = match audit_path {
-        Some(ref path) if path.exists() => StrictParityAudit::from_file(path)?,
-        Some(ref path) if pixel_input.is_some() => {
-            let cap_id = path
-                .parent()
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or("missing-audit");
-            StrictParityAudit::missing_audit_file(path.display().to_string(), cap_id)
+    let result = if let Some(ref receipts_path) = real_shader_receipts_path {
+        let cap_id = receipts_path
+            .parent()
+            .and_then(|p| p.file_name())
+            .and_then(|n| n.to_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("real-shader-cutover");
+        if receipts_path.exists() {
+            let receipts = RealShaderReceiptsFile::from_file(receipts_path)?;
+            lint_real_shader_receipts(&receipts, cap_id, pixel_input.as_ref())
+        } else {
+            lint_missing_real_shader_receipts(&receipts_path.display().to_string(), cap_id, pixel_input.as_ref())
         }
-        Some(ref path) => {
-            return Err(format!(
-                "failed to read audit file `{}`: file not found",
-                path.display()
-            ));
-        }
-        None if pixel_input.is_some() => {
-            let cap_id = vulkan_png
-                .as_deref()
-                .and_then(|p| p.parent())
-                .and_then(|p| p.file_name())
-                .and_then(|n| n.to_str())
-                .unwrap_or("pixel-diff-only");
-            StrictParityAudit::missing_audit_file("<not provided>", cap_id)
-        }
-        None => {
-            return Err(
-                "missing <audit.json> path (or pass --native-png <path> --vulkan-png <path>)"
-                    .to_string(),
-            );
-        }
+    } else {
+        let audit = match audit_path {
+            Some(ref path) if path.exists() => StrictParityAudit::from_file(path)?,
+            Some(ref path) if pixel_input.is_some() => {
+                let cap_id = path
+                    .parent()
+                    .and_then(|p| p.file_name())
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("missing-audit");
+                StrictParityAudit::missing_audit_file(path.display().to_string(), cap_id)
+            }
+            Some(ref path) => {
+                return Err(format!(
+                    "failed to read audit file `{}`: file not found",
+                    path.display()
+                ));
+            }
+            None if pixel_input.is_some() => {
+                let cap_id = vulkan_png
+                    .as_deref()
+                    .and_then(|p| p.parent())
+                    .and_then(|p| p.file_name())
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("pixel-diff-only");
+                StrictParityAudit::missing_audit_file("<not provided>", cap_id)
+            }
+            None => {
+                return Err(
+                    "missing <audit.json> or --real-shader-receipts <pass_receipts.json> (or pass --native-png <path> --vulkan-png <path>)"
+                        .to_string(),
+                );
+            }
+        };
+        lint_strict_audit(&audit, pixel_input.as_ref())
     };
-
-    let result = lint_strict_audit(&audit, pixel_input.as_ref());
 
     if json {
         let out = format_json_report(&result)?;
@@ -265,7 +293,7 @@ fn print_usage() {
 ark-render-lint — Deterministic UE 5.8.3 -> Vulkan Render Parity Linter
 
 USAGE:
-    ark-render-lint check [audit.json] [--strict] [--json] [--native-png <path> --vulkan-png <path> [--baseline-png <path>]]
+    ark-render-lint check [audit.json | --real-shader-receipts <pass_receipts.json>] [--strict] [--json] [--native-png <path> --vulkan-png <path> [--baseline-png <path>]]
     ark-render-lint explain <E001..E010|W001..W006>
     ark-render-lint verify-offsets [--sdk <path>] [--json]
     ark-render-lint dump-fixture <phase2e|clean|phase2e-v1|clean-v1>
