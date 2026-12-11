@@ -4,6 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, utimesSync, w
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { formatHygieneActionPlan } from "./openark-hygiene.ts";
 import { CUTOVER_LIVE_DLL_TARGETS, DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, LIVE_DLL_TARGETS, NORTH_STAR_REQUIRED_MEMBERS, REAL_SHADER_LIVE_DLL_TARGETS, REGISTRY, buildLiveDllsPlan, checkHygiene, checkNorthStar, compileSearch, computeNextReleaseTag, defaultDxilSpirvLibDir, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, mainCheckoutPath, openarkRoots, parseBuildLiveDllsArgs, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, planSeedCopies, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
 
 test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
@@ -771,6 +772,33 @@ describe("hygiene-check", () => {
       const report = checkHygiene(root);
       expect(report.ok).toBe(false);
       expect(report.violations.join("\n")).toContain("asa-render/AGENTS.md");
+    });
+  });
+
+  test("failed report formats Fix these / How to do that with concrete steps; clean report is ALL GATES PASS", () => {
+    const big = Array.from({ length: HYGIENE_MAX_LINES + 1 }, () => "// x").join("\n");
+    withHygieneFixture((root) => {
+      writeRel(root, "docs/EXTRA.md", "# stray\n");
+      writeRel(root, "README.md", "pass-by-pass Vulkan proof\n");
+      writeRel(root, `${HYGIENE_ENFORCED_DIRS[0]}/big.rs`, big);
+    }, (root) => {
+      const report = checkHygiene(root);
+      expect(report.ok).toBe(false);
+      const plan = formatHygieneActionPlan(report);
+      expect(plan.startsWith("Fix these:\n1. ")).toBe(true);
+      expect(plan).toContain("[root-docs-only] stray markdown docs/EXTRA.md");
+      expect(plan).toContain("git rm docs/EXTRA.md");
+      expect(plan).toContain('Edit README.md -> remove banned phrase "pass-by-pass Vulkan proof"');
+      expect(plan).toContain(`Split ${HYGIENE_ENFORCED_DIRS[0]}/big.rs (${HYGIENE_MAX_LINES + 1} lines) into cohesive domain modules <= ${HYGIENE_MAX_LINES} lines`);
+      expect(plan).toContain("\nHow to do that:\n1. ");
+      const capped = formatHygieneActionPlan(report, 1);
+      expect(capped).not.toContain("2. [");
+      expect(capped).toContain("git rm docs/EXTRA.md");
+    });
+    withHygieneFixture(undefined, (root) => {
+      const plan = formatHygieneActionPlan(checkHygiene(root));
+      expect(plan).toContain("ALL GATES PASS");
+      expect(plan).not.toContain("Fix these:");
     });
   });
 

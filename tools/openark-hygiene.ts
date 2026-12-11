@@ -165,6 +165,74 @@ export function checkHygiene(root: string, opts: {
   return { ok: violations.length === 0, checks, violations };
 }
 
+/** One ranked `Fix these:` symptom plus its concrete `How to do that:` step. */
+export interface HygieneAction {
+  fix: string;
+  how: string;
+}
+
+/** Flatten failed hygiene checks into concrete, mechanical action steps (one per file/phrase). */
+export function hygieneActions(report: HygieneReport): HygieneAction[] {
+  const actions: HygieneAction[] = [];
+  for (const check of report.checks.filter((c) => !c.ok)) {
+    if (check.id === "root-docs-only") {
+      const files = check.detail.split(": ").at(-1)?.split(", ").map((f) => f.trim()).filter(Boolean) ?? [];
+      if (files.length > 0) {
+        for (const f of files) {
+          actions.push({
+            fix: `[root-docs-only] stray markdown ${f} (only README.md, AGENTS.md, STATE.md may exist)`,
+            how: `git rm ${f}  # keep only README.md, AGENTS.md, STATE.md at repo root`,
+          });
+        }
+        continue;
+      }
+    }
+    if (check.id.startsWith("doc-drift:")) {
+      const doc = check.id.slice("doc-drift:".length);
+      const phrases = check.detail.split("phrase(s): ").at(-1)?.split("; ").map((s) => s.trim()).filter(Boolean) ?? [];
+      if (phrases.length > 0) {
+        for (const phrase of phrases) {
+          actions.push({
+            fix: `[${check.id}] banned stale phrase "${phrase}" in ${doc}`,
+            how: `Edit ${doc} -> remove banned phrase "${phrase}"`,
+          });
+        }
+        continue;
+      }
+    }
+    const lineMatch = /^(.+?): (\d+) lines exceeds/.exec(check.detail);
+    if (check.id.startsWith("line-limit") && lineMatch) {
+      const file = lineMatch[1] ?? check.detail;
+      const lines = lineMatch[2] ?? "?";
+      actions.push({
+        fix: `[${check.id}] ${file} is ${lines} lines (limit ${HYGIENE_MAX_LINES})`,
+        how: `Split ${file} (${lines} lines) into cohesive domain modules <= ${HYGIENE_MAX_LINES} lines`,
+      });
+      continue;
+    }
+    actions.push({
+      fix: `${check.id}: ${check.detail}`,
+      how: `Edit the file named by ${check.id} -> fix: ${check.detail}`,
+    });
+  }
+  return actions;
+}
+
+/**
+ * Crisp numbered `Fix these:` / `How to do that:` plan for a failed hygiene report
+ * (capped at `maxItems`, default 5). Clean reports render `ALL GATES PASS`.
+ */
+export function formatHygieneActionPlan(report: HygieneReport, maxItems = 5): string {
+  if (report.ok) return "ALL GATES PASS: hygiene-check clean (0 violations)";
+  const actions = hygieneActions(report).slice(0, Math.max(0, maxItems));
+  if (actions.length === 0) return "ALL GATES PASS: hygiene-check clean (0 violations)";
+  const lines = ["Fix these:"];
+  actions.forEach((a, i) => lines.push(`${i + 1}. ${a.fix}`));
+  lines.push("", "How to do that:");
+  actions.forEach((a, i) => lines.push(`${i + 1}. ${a.how}`));
+  return lines.join("\n");
+}
+
 export async function cmdHygieneCheck(args: string[]): Promise<number> {
   const json = wantsJson(args);
   for (const arg of args) {
@@ -178,6 +246,8 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
     console.log("HYGIENE-CHECK PASS");
     for (const c of report.checks) console.log(`  ok ${c.id}: ${c.detail}`);
   } else {
+    console.log(formatHygieneActionPlan(report));
+    console.log("");
     for (const c of report.checks) console.log(`  ${c.ok ? "ok" : "VIOLATION"} ${c.id}: ${c.detail}`);
     console.log("HYGIENE-CHECK FAIL");
   }
