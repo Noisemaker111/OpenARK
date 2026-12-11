@@ -37,7 +37,7 @@ Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen 
 
 ### Phase 4 · Unified App & Live Rollout (Servers & Streaming Ready)
 - [x] **Phase 4 · Track 1 — Unified `ark-patcher` Packaging (`3aa4b46`):** Bundled `ark_vk_pipeline.dll` into ASA + ASE modules (`0.55 MB` release exe, `FORBIDDEN_LEGACY_FILENAMES` blocking `ark_renderer_host.dll`, separate-dir Tiny Install verified untouched, `26/26` Rust + `5/5` Bun + `14/14` isolated-Steam E2E green).
-- [ ] **Phase 4 · Track 2 — Clean Separate-Dir Steam E2E:** Verify install/play/remove with untouched Steam folders on both games.
+- [x] **Phase 4 · Track 2 — Clean Separate-Dir Steam E2E (`5b7ca98`):** Proven install/dry-launch/selective-remove on both ASA and ASE with **100% real compiled PE64 binaries** (`ark-patcher.exe`, `VERSION.dll`, `asa_client_prof.dll`, `ark_vk_pipeline.dll`, `asa-client-stream.exe`, ASE `d3d11.dll` + Ed25519-signed `ark_payload.dll`; `28/28` E2E checks + `12/12` Bun tests + `tsc` clean, zero synthetic fallback, original Steam trees & `localconfig.vdf` byte-identical).
 - [ ] **Phase 4 · Track 3 — Live Server & Origin Rollout (Needs Jon's Go):** Promote ASE Wave 10 + ASA Wave 11 to `147.135.6.166` and open `:8792`.
 - [ ] **Phase 4 · Track 4 — Push & Release (Needs Jon's Go):** Push branches and cut final release.
 
