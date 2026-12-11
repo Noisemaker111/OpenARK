@@ -617,6 +617,10 @@ impl LandscapeLayerKind {
             return Self::WetSand;
         }
         // Pebbles/gravel/shingle tested before generic rock/sand/beach.
+        // Stage 3E.2: The Island coastal paint layers include `Cliff_Talus_Gravel`
+        // and `Riverbed` — riverbed/talus gravel is exactly where UE5 places
+        // shoreline pebbles/stones, so it must classify as Pebbles (previously
+        // `Riverbed` fell through to Other and never matched any clutter kind).
         if lower.contains("pebble")
             || lower.contains("gravel")
             || lower.contains("shingle")
@@ -624,6 +628,8 @@ impl LandscapeLayerKind {
             || lower.contains("scree")
             || lower.contains("rubble")
             || lower.contains("shell")
+            || lower.contains("riverbed")
+            || lower.contains("talus")
         {
             return Self::Pebbles;
         }
@@ -816,11 +822,28 @@ impl LandscapeWeightmapTile {
     }
 
     /// Bilinearly samples the summed normalized weight of all layers matching `kind` at `(u, v) in [0, 1]`.
+    ///
+    /// Stage 3E.2: `DrySand` samples the whole dry-beach family — `DrySand` **and**
+    /// `Pebbles` — because both already share semantic splat channel `R`
+    /// (`semantic_rgba_channel`), and The Island's beach pebble/stone clutter lives
+    /// on the `Cliff_Talus_Gravel`/`Riverbed` (Pebbles) paint layers, not only on
+    /// `Beach_Sands` (DrySand). Exact-kind matching here previously made every
+    /// DrySand beach rule miss gravel/riverbed weight entirely (`zero_inst`).
     pub fn sample_kind_weight(&self, u: f32, v: f32, kind: LandscapeLayerKind) -> f32 {
         let w = self.sample_weights_bilinear(u, v);
         let mut sum = 0.0f32;
         for (i, layer) in self.layers.iter().enumerate() {
-            if i < MAX_WEIGHTMAP_LAYERS && layer.layer_kind == kind {
+            if i >= MAX_WEIGHTMAP_LAYERS {
+                continue;
+            }
+            let matches = match kind {
+                LandscapeLayerKind::DrySand => {
+                    layer.layer_kind == LandscapeLayerKind::DrySand
+                        || layer.layer_kind == LandscapeLayerKind::Pebbles
+                }
+                _ => layer.layer_kind == kind,
+            };
+            if matches {
                 sum += w[i];
             }
         }
@@ -2154,6 +2177,19 @@ impl ClutterScatterRule {
             ClutterKind::Driftwood | ClutterKind::Twig | ClutterKind::Shell => 5.0,
             ClutterKind::GrassTuft | ClutterKind::Fern | ClutterKind::Custom => 35.0,
         };
+        // Stage 3E.2: a degenerate `AllowedDensityRange` (e.g. the unset
+        // `FFloatInterval` `[0, 0]` cooked into legacy ARK varieties) would gate
+        // every sample to weight == 0 and scatter nothing. UE5 treats an unset
+        // interval as ungated, so sanitize it to the full `[0, 1]` range.
+        let allowed_weight_range = {
+            let lo = variety.allowed_density_range[0].clamp(0.0, 1.0);
+            let hi = variety.allowed_density_range[1].clamp(0.0, 1.0);
+            if hi <= lo {
+                [0.0, 1.0]
+            } else {
+                [lo, hi]
+            }
+        };
         let end_cull = if variety.end_cull_distance > 100 {
             variety.end_cull_distance as f32
         } else {
@@ -2171,7 +2207,7 @@ impl ClutterScatterRule {
             weight_mask,
             density_per_100m2: variety.grass_density.max(0.0),
             placement_jitter: variety.placement_jitter.clamp(0.0, 1.0),
-            allowed_weight_range: variety.allowed_density_range,
+            allowed_weight_range,
             max_slope_deg,
             min_height_above_water_cm,
             max_height_above_water_cm: f32::INFINITY,
@@ -2392,9 +2428,12 @@ pub fn generate_landscape_clutter(
     let mut instances = Vec::new();
 
     for rule in rules {
+        // Stage 3E.2: UE5 `EGrassSurfaceFilter::None` (0) means "no surface
+        // filtering" (same acceptance as `All`), NOT "reject everything".
+        // Legacy ARK beach varieties cook `None`; skipping them here zeroed
+        // every rule on coastal tiles (`zero_inst=26`, Stage 3C.5 proof).
         if !rule.density_per_100m2.is_finite()
             || rule.density_per_100m2 <= 0.0
-            || rule.surface_filter == GrassSurfaceFilter::None
             || rule.max_instances_per_tile == 0
         {
             continue;
@@ -2474,8 +2513,14 @@ pub fn generate_landscape_clutter(
                 }
 
                 // 4. Surface orientation filter + slope threshold.
+                // Stage 3E.2: `None` (UE5 "no filtering") accepts any orientation,
+                // exactly like `All` below; the per-kind slope gate still applies.
                 match rule.surface_filter {
-                    GrassSurfaceFilter::None => continue,
+                    GrassSurfaceFilter::None | GrassSurfaceFilter::All => {
+                        if surface_normal[2].abs() < min_cos_slope {
+                            continue;
+                        }
+                    }
                     GrassSurfaceFilter::UpFacing => {
                         if surface_normal[2] < min_cos_slope {
                             continue;
@@ -2483,11 +2528,6 @@ pub fn generate_landscape_clutter(
                     }
                     GrassSurfaceFilter::DownFacing => {
                         if -surface_normal[2] < min_cos_slope {
-                            continue;
-                        }
-                    }
-                    GrassSurfaceFilter::All => {
-                        if surface_normal[2].abs() < min_cos_slope {
                             continue;
                         }
                     }
@@ -3421,6 +3461,215 @@ mod weightmap_tests {
         }
         assert!(saw_pebble, "expected DrySand BeachPebble instances");
         assert!(saw_grass, "expected Grass GrassTuft instances");
+    }
+
+    /// Stage 3E.2 regression: the camera's real beach tile (Stage 3C.5 proof,
+    /// `zero_inst=26`) — Island paint layers
+    /// `["Data_Wetness","Beach_Sands","Cliff_Talus_Gravel","Riverbed",
+    /// "Grass_and_UW_Grass","Jungle_and_Coral","Data_Rockiness","Data_Fertility"]`,
+    /// sand-dominant splat, camera ground Z = -14293.64 cm with
+    /// `water_level_z = -14460.235 cm` (+166 cm above water) — must scatter
+    /// >50 above-water shoreline pebbles/driftwood instead of 0 instances.
+    #[test]
+    fn beach_sands_coastal_tile_scatters_shoreline_clutter_not_zero() {
+        // Real Island layer-name classification (root cause #2: gravel/riverbed).
+        assert_eq!(
+            LandscapeLayerKind::from_layer_name("Beach_Sands"),
+            LandscapeLayerKind::DrySand
+        );
+        assert_eq!(
+            LandscapeLayerKind::from_layer_name("Cliff_Talus_Gravel"),
+            LandscapeLayerKind::Pebbles
+        );
+        assert_eq!(
+            LandscapeLayerKind::from_layer_name("Riverbed"),
+            LandscapeLayerKind::Pebbles
+        );
+        assert_eq!(
+            LandscapeLayerKind::from_layer_name("Data_Wetness"),
+            LandscapeLayerKind::Other
+        );
+        assert_eq!(
+            LandscapeLayerKind::from_layer_name("Grass_and_UW_Grass"),
+            LandscapeLayerKind::Grass
+        );
+
+        let water_level_z = -14_460.235f64;
+        let n = 33usize; // 33x33 verts, 100 cm steps -> 3200x3200 cm coastal tile
+        let mut positions = Vec::with_capacity(n * n);
+        let mut uvs = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            // Local Z 166..422 cm == +166..+422 cm above water (camera beach +166 cm).
+            let z = 166.0 + (iy as f32) * 8.0;
+            for ix in 0..n {
+                positions.push([ix as f32 * 100.0, iy as f32 * 100.0, z]);
+                uvs.push([ix as f32 / 32.0, iy as f32 / 32.0]);
+            }
+        }
+        let mut normals = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            let y0 = iy.saturating_sub(1);
+            let y1 = (iy + 1).min(n - 1);
+            for ix in 0..n {
+                let x0 = ix.saturating_sub(1);
+                let x1 = (ix + 1).min(n - 1);
+                let dz_dx = (positions[iy * n + x1][2] - positions[iy * n + x0][2])
+                    / ((x1 - x0).max(1) as f32 * 100.0);
+                let dz_dy = (positions[y1 * n + ix][2] - positions[y0 * n + ix][2])
+                    / ((y1 - y0).max(1) as f32 * 100.0);
+                normals.push(normalize3([-dz_dx, -dz_dy, 1.0]));
+            }
+        }
+        let mesh = LandscapeMeshData {
+            positions,
+            normals,
+            uvs,
+            indices: Vec::new(),
+            min_local: [0.0, 0.0, 166.0],
+            max_local: [3200.0, 3200.0, 422.0],
+        };
+
+        // 8 real Island layers; splat0 = layers 0..4 = 85% Beach_Sands,
+        // 10% Cliff_Talus_Gravel, 5% Riverbed (217+25+13 = 255).
+        let layer_names = [
+            "Data_Wetness",
+            "Beach_Sands",
+            "Cliff_Talus_Gravel",
+            "Riverbed",
+            "Grass_and_UW_Grass",
+            "Jungle_and_Coral",
+            "Data_Rockiness",
+            "Data_Fertility",
+        ];
+        let layers: Vec<WeightmapLayerInfo> = layer_names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| WeightmapLayerInfo {
+                layer_name: (*name).to_string(),
+                layer_kind: LandscapeLayerKind::from_layer_name(name),
+                layer_info_ptr: 0,
+                phys_material_ptr: 0,
+                hardness: 0.5,
+                blend_method: 0,
+                texture_index: (i / 4) as u8,
+                channel: (i % 4) as u8,
+                source_readable: true,
+            })
+            .collect();
+        let mut splat0 = vec![0u8; n * n * 4];
+        for px in splat0.chunks_exact_mut(4) {
+            px.copy_from_slice(&[0, 217, 25, 13]);
+        }
+        let wm = LandscapeWeightmapTile {
+            landscape_component_ptr: 0x6000,
+            landscape_proxy_ptr: 0,
+            section_base_x: 0,
+            section_base_y: 0,
+            component_size_quads: 32,
+            subsection_size_quads: 32,
+            num_subsections: 1,
+            weightmap_scale_bias: [1.0 / 33.0, 1.0 / 33.0, 0.5 / 33.0, 0.5 / 33.0],
+            weightmap_subsection_offset: 1.0,
+            width: n as u32,
+            height: n as u32,
+            layers,
+            splat0_rgba8: splat0.clone(),
+            splat1_rgba8: vec![0u8; n * n * 4],
+            semantic_splat_rgba8: splat0,
+            referenced_texture_count: 2,
+            readable_texture_count: 2,
+            used_fallback_weights: false,
+        };
+        // DrySand family weight = Beach_Sands + gravel + riverbed = 1.0 (root cause #2).
+        let dry_w = wm.sample_kind_weight(0.5, 0.5, LandscapeLayerKind::DrySand);
+        assert!(dry_w > 0.99, "DrySand family weight at beach center = {dry_w}");
+        let pebble_w = wm.sample_kind_weight(0.5, 0.5, LandscapeLayerKind::Pebbles);
+        assert!(
+            (pebble_w - 38.0 / 255.0).abs() < 0.01,
+            "Pebbles weight = {pebble_w}"
+        );
+
+        let tile = LandscapeTilePod {
+            component_ptr: 0x6000,
+            transform: TransformPod {
+                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                translation_xyz: [10_000.0, 20_000.0, water_level_z],
+                scale_xyz: [1.0, 1.0, 1.0],
+            },
+            component_size_quads: 32,
+            subsection_size_quads: 32,
+            num_subsections: 1,
+            _pad0: 1,
+            ..Default::default()
+        };
+
+        let rules = default_beach_clutter_rules();
+        let batch =
+            generate_landscape_clutter(&tile, &mesh, &wm, &rules, water_level_z, 42)
+                .expect("beach clutter batch");
+        assert!(
+            batch.instances.len() > 50,
+            "sand-dominant beach tile must scatter >50 shoreline instances, got {}",
+            batch.instances.len()
+        );
+        let mut saw_pebble = false;
+        let mut saw_driftwood = false;
+        for inst in &batch.instances {
+            let above = inst.world_position[2] - water_level_z;
+            assert!(
+                above >= 160.0,
+                "instance below the +166 cm beach band at above_water={above}"
+            );
+            saw_pebble |= inst.clutter_kind == ClutterKind::BeachPebble;
+            saw_driftwood |= inst.clutter_kind == ClutterKind::Driftwood;
+        }
+        assert!(saw_pebble, "expected BeachPebble instances on Beach_Sands");
+        assert!(saw_driftwood, "expected Driftwood instances on Beach_Sands");
+
+        // Root causes #1+#3: a legacy variety cooking `SurfaceFilter=None` and a
+        // degenerate `[0, 0]` AllowedDensityRange must still scatter (UE5: None =
+        // no filtering; unset interval = ungated), not zero the whole tile.
+        let variety = LandscapeGrassVarietyDesc {
+            grass_type_ptr: 0xAA01,
+            grass_type_name: "GT_Island_Beach".into(),
+            variety_index: 0,
+            layer_id: 1,
+            grass_mesh_ptr: 0xBEEF,
+            grass_mesh_name: "SM_BeachPebble_01".into(),
+            grass_density: 18.0,
+            use_grid: true,
+            placement_jitter: 0.9,
+            min_draw_distance: 0,
+            start_cull_distance: 2800,
+            end_cull_distance: 4200,
+            allowed_density_range: [0.0, 0.0],
+            scaling: GrassScalingMode::Uniform,
+            scale_x: [0.6, 1.5],
+            scale_y: [0.6, 1.5],
+            scale_z: [0.5, 1.2],
+            weight_attenuates_max_scale: false,
+            max_scale_weight_attenuation: 1.0,
+            random_rotation: true,
+            align_to_surface: true,
+            align_to_triangle_normals: false,
+            cast_dynamic_shadow: false,
+            surface_filter: GrassSurfaceFilter::None,
+            clutter_kind: ClutterKind::BeachPebble,
+        };
+        let rule = ClutterScatterRule::from_grass_variety(
+            &variety,
+            ClutterWeightMask::Kind(LandscapeLayerKind::DrySand),
+        );
+        assert_eq!(rule.allowed_weight_range, [0.0, 1.0]);
+        let legacy =
+            generate_landscape_clutter(&tile, &mesh, &wm, &[rule], water_level_z, 7)
+                .expect("legacy-variety batch");
+        assert!(
+            legacy.instances.len() > 50,
+            "SurfaceFilter=None + degenerate range variety must scatter >50, got {}",
+            legacy.instances.len()
+        );
+        assert!(legacy.instances.iter().all(|i| i.mesh_ptr == 0xBEEF));
     }
 
     #[test]
