@@ -394,14 +394,20 @@ describe("Layer 2 trap parser & Layer 4 O(log N) OPT_REGISTRY bisection driver",
     expect(verdict.failures[0]).toContain("layer2-traps");
   });
 
-  test("loads all 19 OPT_REGISTRY entries from opt_registry.rs and isolates failing opt #11 in <= 5 steps", async () => {
+  test("loads all 20 OPT_REGISTRY entries from opt_registry.rs and isolates failing opt #11 in <= 5 steps", async () => {
     const registry = loadOptRegistryFromSource();
-    expect(registry).toHaveLength(19);
+    expect(registry).toHaveLength(20);
     expect(registry[11].id).toBe("hook.vsm_sun_snap");
     expect(registry[11].deps).toEqual(["hooks.root", "cvar.tier0.vsm_hzb_and_cache"]);
     expect(registry[18].id).toBe("hook.vram_budget_hysteresis");
     expect(registry[18].reloadScope).toBe("HotToggle");
     expect(registry[18].deps).toEqual(["hooks.root", "cvar.tier1.streaming_pool"]);
+    // 20th entry: `ids::RENDERER_3D` = `ark_ue_bridge::SubsystemId::Renderer3D.opt_id()`.
+    expect(registry[19].id).toBe("bridge.subsystem.renderer_3d");
+    expect(registry[19].tier).toBe("Tier2OptIn");
+    expect(registry[19].reloadScope).toBe("HotToggle");
+    expect(registry[19].deps).toEqual([]);
+    expect(registry[19].defaultEnabled).toBe(false);
 
     // Verify DAG closure in bisect env: testing slice [11, 12) keeps prerequisite dep #6 enabled!
     const slice11 = buildBisectEnvForSlice(registry, 11, 12);
@@ -424,7 +430,7 @@ describe("Layer 2 trap parser & Layer 4 O(log N) OPT_REGISTRY bisection driver",
     expect(res.steps).toBeLessThanOrEqual(5);
     expect(res.history.every((h) => h.env.ASA_OPT_BISECT_LO !== undefined && h.env.ASA_OPT_BISECT_HI !== undefined)).toBe(true);
 
-    // Exhaustively verify every single index 0..16 isolates accurately within ceil(log2 17) = 5 steps!
+    // Exhaustively verify every single index isolates accurately within ceil(log2 N) = 5 steps!
     for (let culpritIdx = 0; culpritIdx < DEFAULT_OPT_REGISTRY.length; culpritIdx++) {
       const id = registry[culpritIdx].id;
       const r = await bisectCulpritOpt(registry, ({ candidateIds }) => candidateIds.includes(id));

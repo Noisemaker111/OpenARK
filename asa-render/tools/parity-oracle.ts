@@ -1131,7 +1131,7 @@ export function parseLayer2Traps(
 // 4. OPT_REGISTRY Loader & O(log N) Automatic Culprit Bisection Driver
 // ============================================================================
 
-/** Canonical fallback mirror of `OPT_REGISTRY` (19 entries) synced with `opt_registry.rs`. */
+/** Canonical fallback mirror of `OPT_REGISTRY` (20 entries) synced with `opt_registry.rs`. */
 export const DEFAULT_OPT_REGISTRY: readonly OptRegistryEntry[] = [
   { index: 0, id: "hooks.root", tier: "Tier0", reloadScope: "HotToggle", subsystems: ["hooks"], deps: [], defaultEnabled: true },
   { index: 1, id: "cvar.tier0.io_cache", tier: "Tier0", reloadScope: "HotToggle", subsystems: ["data", "iostore"], deps: ["hooks.root"], defaultEnabled: true },
@@ -1152,6 +1152,7 @@ export const DEFAULT_OPT_REGISTRY: readonly OptRegistryEntry[] = [
   { index: 16, id: "boot.virtual_ucas", tier: "Tier0", reloadScope: "BootOnly", subsystems: ["data", "iostore"], deps: [], defaultEnabled: true },
   { index: 17, id: "hook.local_mp_compat", tier: "Tier2OptIn", reloadScope: "BootOnly", subsystems: ["net"], deps: [], defaultEnabled: false },
   { index: 18, id: "hook.vram_budget_hysteresis", tier: "Tier1", reloadScope: "HotToggle", subsystems: ["data", "vram"], deps: ["hooks.root", "cvar.tier1.streaming_pool"], defaultEnabled: true },
+  { index: 19, id: "bridge.subsystem.renderer_3d", tier: "Tier2OptIn", reloadScope: "HotToggle", subsystems: ["renderer"], deps: [], defaultEnabled: false },
 ];
 
 /**
@@ -1170,6 +1171,36 @@ export function loadOptRegistryFromSource(rustPath: string = DEFAULT_OPT_REGISTR
   let cm: RegExpExecArray | null;
   while ((cm = constRe.exec(src)) !== null) {
     idMap.set(cm[1], cm[2]);
+  }
+
+  // Non-literal ids: `pub const RENDERER_3D: &str = ark_ue_bridge::SubsystemId::Renderer3D.opt_id();`
+  // Resolve via the `SubsystemId::opt_id()` match arms in ark-ue-bridge (`Self::Variant => "bridge.subsystem.…"`).
+  const bridgeLibRs = path.resolve(
+    path.dirname(rustPath),
+    "..",
+    "..",
+    "..",
+    "..",
+    "crates",
+    "ark-ue-bridge",
+    "src",
+    "lib.rs",
+  );
+  if (existsSync(bridgeLibRs)) {
+    const bridgeOptIds = new Map<string, string>();
+    const armRe = /Self::(\w+)\s*=>\s*"(bridge\.subsystem\.[^"]+)"/g;
+    let am: RegExpExecArray | null;
+    const bridgeSrc = readFileSync(bridgeLibRs, "utf8");
+    while ((am = armRe.exec(bridgeSrc)) !== null) {
+      bridgeOptIds.set(am[1], am[2]);
+    }
+    const exprConstRe =
+      /pub\s+const\s+([A-Z0-9_]+)\s*:\s*&str\s*=\s*ark_ue_bridge::SubsystemId::(\w+)\.opt_id\(\)\s*;/g;
+    let em: RegExpExecArray | null;
+    while ((em = exprConstRe.exec(src)) !== null) {
+      const resolved = bridgeOptIds.get(em[2]);
+      if (resolved) idMap.set(em[1], resolved);
+    }
   }
 
   const resolveId = (raw: string): string => {
