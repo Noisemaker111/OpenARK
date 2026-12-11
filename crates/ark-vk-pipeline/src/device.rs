@@ -1,0 +1,925 @@
+//! Vulkan 1.3 device context and RAII GPU resources (buffers, mipmapped 2D/Array/3D images,
+//! per-slot samplers, and GPU timestamp query helpers).
+
+use std::ffi::{CStr, CString};
+use std::path::Path;
+
+use ash::vk;
+use bytemuck::Pod;
+use serde::{Deserialize, Serialize};
+use thiserror::Error;
+
+use crate::pso_map::{format_bytes_per_pixel, format_has_depth, format_has_stencil, DeviceOptionalFeatures};
+
+#[derive(Debug, Error)]
+pub enum DeviceError {
+    #[error("failed to load Vulkan loader: {0}")]
+    Loader(String),
+    #[error("no Vulkan 1.3 physical device with graphics+compute queue found")]
+    NoSuitableDevice,
+    #[error("required Vulkan 1.3 feature missing on `{device}`: {feature}")]
+    MissingRequiredFeature { device: String, feature: &'static str },
+    #[error("Vulkan call `{op}` failed: {err:?}")]
+    Vulkan { op: &'static str, err: vk::Result },
+    #[error("no compatible Vulkan memory type found (bits=0x{type_bits:x}, flags={flags:?})")]
+    NoMemoryType {
+        type_bits: u32,
+        flags: vk::MemoryPropertyFlags,
+    },
+    #[error("invalid texture upload specification: {0}")]
+    InvalidTexture(String),
+}
+
+/// Hardware / driver fingerprint used to key persistent `VkPipelineCache` artifacts on disk.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriverIdentity {
+    pub device_name: String,
+    pub api_version: String,
+    pub vendor_id: u32,
+    pub device_id: u32,
+    pub driver_version: u32,
+    pub pipeline_cache_uuid: [u8; 16],
+    pub pipeline_cache_uuid_hex: String,
+    pub driver_fingerprint: String,
+    pub subgroup_size: u32,
+    pub timestamp_period_ns: u64,
+    pub timestamps_supported: bool,
+}
+
+impl DriverIdentity {
+    pub fn from_vk_props(
+        props: &vk::PhysicalDeviceProperties,
+        subgroup_size: u32,
+        timestamp_valid_bits: u32,
+    ) -> Self {
+        let device_name = unsafe {
+            CStr::from_ptr(props.device_name.as_ptr())
+                .to_string_lossy()
+                .into_owned()
+        };
+        let api_version = format!(
+            "{}.{}.{}",
+            vk::api_version_major(props.api_version),
+            vk::api_version_minor(props.api_version),
+            vk::api_version_patch(props.api_version),
+        );
+        let uuid = props.pipeline_cache_uuid;
+        let uuid_hex: String = uuid.iter().map(|b| format!("{b:02x}")).collect();
+        let driver_fingerprint = format!(
+            "{:04x}_{:04x}_{:08x}_{}",
+            props.vendor_id, props.device_id, props.driver_version, uuid_hex
+        );
+        Self {
+            device_name,
+            api_version,
+            vendor_id: props.vendor_id,
+            device_id: props.device_id,
+            driver_version: props.driver_version,
+            pipeline_cache_uuid: uuid,
+            pipeline_cache_uuid_hex: uuid_hex,
+            driver_fingerprint,
+            subgroup_size: subgroup_size.max(1),
+            timestamp_period_ns: props.limits.timestamp_period.max(0.0).round() as u64,
+            timestamps_supported: timestamp_valid_bits > 0 && props.limits.timestamp_period > 0.0,
+        }
+    }
+}
+
+/// Vulkan 1.3 device context with dynamic rendering, descriptor indexing, scalar block layout,
+/// and GPU timestamp support.
+pub struct VkDeviceContext {
+    _entry: ash::Entry,
+    pub instance: ash::Instance,
+    pub physical_device: vk::PhysicalDevice,
+    pub device: ash::Device,
+    pub queue: vk::Queue,
+    pub queue_family_index: u32,
+    pub cmd_pool: vk::CommandPool,
+    pub mem_props: vk::PhysicalDeviceMemoryProperties,
+    pub timestamp_period_ns_f64: f64,
+    pub identity: DriverIdentity,
+    pub optional_features: DeviceOptionalFeatures,
+}
+
+impl VkDeviceContext {
+    /// Initialize a headless Vulkan 1.3 device (honoring `icd_override` or auto-selecting
+    /// Lavapipe `/usr/share/vulkan/icd.d/lvp_icd.json` when present on Linux and unset).
+    pub fn new(icd_override: Option<&Path>) -> Result<Self, DeviceError> {
+        if let Some(icd) = icd_override {
+            std::env::set_var("VK_ICD_FILENAMES", icd);
+        } else if std::env::var_os("VK_ICD_FILENAMES").is_none() {
+            let lvp = Path::new("/usr/share/vulkan/icd.d/lvp_icd.json");
+            if lvp.is_file() {
+                std::env::set_var("VK_ICD_FILENAMES", lvp);
+            }
+        }
+
+        let entry = unsafe { ash::Entry::load() }.map_err(|e| DeviceError::Loader(e.to_string()))?;
+
+        let app_name = CString::new("ark-vk-pipeline").expect("valid cstr");
+        let app_info = vk::ApplicationInfo::default()
+            .application_name(&app_name)
+            .application_version(vk::make_api_version(0, 0, 1, 0))
+            .engine_name(&app_name)
+            .engine_version(vk::make_api_version(0, 0, 1, 0))
+            .api_version(vk::API_VERSION_1_3);
+
+        let inst_info = vk::InstanceCreateInfo::default().application_info(&app_info);
+        let instance = unsafe { entry.create_instance(&inst_info, None) }.map_err(|err| {
+            DeviceError::Vulkan {
+                op: "create_instance",
+                err,
+            }
+        })?;
+
+        let phys_devices = unsafe { instance.enumerate_physical_devices() }.map_err(|err| {
+            DeviceError::Vulkan {
+                op: "enumerate_physical_devices",
+                err,
+            }
+        })?;
+
+        let mut chosen = None;
+        for pd in phys_devices {
+            let props = unsafe { instance.get_physical_device_properties(pd) };
+            if props.api_version < vk::API_VERSION_1_3 {
+                continue;
+            }
+            let qfs = unsafe { instance.get_physical_device_queue_family_properties(pd) };
+            if let Some((qf_idx, qf)) = qfs.iter().enumerate().find(|(_, q)| {
+                q.queue_flags
+                    .contains(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE)
+            }) {
+                chosen = Some((pd, props, qf_idx as u32, qf.timestamp_valid_bits));
+                break;
+            }
+        }
+
+        let (physical_device, props, queue_family_index, ts_valid_bits) =
+            chosen.ok_or(DeviceError::NoSuitableDevice)?;
+
+        let mut vk11_props = vk::PhysicalDeviceVulkan11Properties::default();
+        let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut vk11_props);
+        unsafe {
+            instance.get_physical_device_properties2(physical_device, &mut props2);
+        }
+        let identity =
+            DriverIdentity::from_vk_props(&props, vk11_props.subgroup_size, ts_valid_bits);
+
+        // Query supported core + Vulkan 1.2 + Vulkan 1.3 features before enabling them.
+        let mut sup_vk12 = vk::PhysicalDeviceVulkan12Features::default();
+        let mut sup_vk13 = vk::PhysicalDeviceVulkan13Features::default();
+        let sup_core = {
+            let mut sup_feats2 = vk::PhysicalDeviceFeatures2::default()
+                .push_next(&mut sup_vk12)
+                .push_next(&mut sup_vk13);
+            unsafe {
+                instance.get_physical_device_features2(physical_device, &mut sup_feats2);
+            }
+            sup_feats2.features
+        };
+
+        if sup_vk13.dynamic_rendering == vk::FALSE {
+            return Err(DeviceError::MissingRequiredFeature {
+                device: identity.device_name.clone(),
+                feature: "dynamicRendering (VK_KHR_dynamic_rendering / Vulkan 1.3)",
+            });
+        }
+        if sup_vk12.scalar_block_layout == vk::FALSE {
+            return Err(DeviceError::MissingRequiredFeature {
+                device: identity.device_name.clone(),
+                feature: "scalarBlockLayout",
+            });
+        }
+        if sup_vk12.descriptor_indexing == vk::FALSE {
+            return Err(DeviceError::MissingRequiredFeature {
+                device: identity.device_name.clone(),
+                feature: "descriptorIndexing (VK_EXT_descriptor_indexing / Vulkan 1.2)",
+            });
+        }
+
+        let optional_features = DeviceOptionalFeatures {
+            depth_clamp: sup_core.depth_clamp == vk::TRUE,
+            fill_mode_non_solid: sup_core.fill_mode_non_solid == vk::TRUE,
+            depth_bounds: sup_core.depth_bounds == vk::TRUE,
+            sampler_anisotropy: sup_core.sampler_anisotropy == vk::TRUE,
+            independent_blend: sup_core.independent_blend == vk::TRUE,
+        };
+
+        let core_feats = vk::PhysicalDeviceFeatures::default()
+            .shader_storage_image_read_without_format(
+                sup_core.shader_storage_image_read_without_format == vk::TRUE,
+            )
+            .depth_clamp(optional_features.depth_clamp)
+            .fill_mode_non_solid(optional_features.fill_mode_non_solid)
+            .depth_bounds(optional_features.depth_bounds)
+            .sampler_anisotropy(optional_features.sampler_anisotropy)
+            .independent_blend(optional_features.independent_blend);
+
+        let mut vk12_feats = vk::PhysicalDeviceVulkan12Features::default()
+            .scalar_block_layout(true)
+            .descriptor_indexing(true)
+            .runtime_descriptor_array(sup_vk12.runtime_descriptor_array == vk::TRUE)
+            .descriptor_binding_partially_bound(
+                sup_vk12.descriptor_binding_partially_bound == vk::TRUE,
+            )
+            .shader_sampled_image_array_non_uniform_indexing(
+                sup_vk12.shader_sampled_image_array_non_uniform_indexing == vk::TRUE,
+            )
+            .shader_storage_buffer_array_non_uniform_indexing(
+                sup_vk12.shader_storage_buffer_array_non_uniform_indexing == vk::TRUE,
+            )
+            .shader_uniform_buffer_array_non_uniform_indexing(
+                sup_vk12.shader_uniform_buffer_array_non_uniform_indexing == vk::TRUE,
+            )
+            .shader_storage_image_array_non_uniform_indexing(
+                sup_vk12.shader_storage_image_array_non_uniform_indexing == vk::TRUE,
+            );
+
+        let mut vk13_feats = vk::PhysicalDeviceVulkan13Features::default()
+            .dynamic_rendering(true)
+            .synchronization2(sup_vk13.synchronization2 == vk::TRUE)
+            .shader_demote_to_helper_invocation(
+                sup_vk13.shader_demote_to_helper_invocation == vk::TRUE,
+            );
+
+        let mut feats2 = vk::PhysicalDeviceFeatures2::default()
+            .features(core_feats)
+            .push_next(&mut vk12_feats)
+            .push_next(&mut vk13_feats);
+
+        let priorities = [1.0f32];
+        let queue_info = vk::DeviceQueueCreateInfo::default()
+            .queue_family_index(queue_family_index)
+            .queue_priorities(&priorities);
+        let dev_info = vk::DeviceCreateInfo::default()
+            .queue_create_infos(std::slice::from_ref(&queue_info))
+            .push_next(&mut feats2);
+
+        let device = unsafe { instance.create_device(physical_device, &dev_info, None) }.map_err(
+            |err| DeviceError::Vulkan {
+                op: "create_device",
+                err,
+            },
+        )?;
+        let queue = unsafe { device.get_device_queue(queue_family_index, 0) };
+
+        let pool_info = vk::CommandPoolCreateInfo::default()
+            .queue_family_index(queue_family_index)
+            .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
+        let cmd_pool = unsafe { device.create_command_pool(&pool_info, None) }.map_err(|err| {
+            DeviceError::Vulkan {
+                op: "create_command_pool",
+                err,
+            }
+        })?;
+
+        let mem_props = unsafe { instance.get_physical_device_memory_properties(physical_device) };
+
+        Ok(Self {
+            _entry: entry,
+            instance,
+            physical_device,
+            device,
+            queue,
+            queue_family_index,
+            cmd_pool,
+            mem_props,
+            timestamp_period_ns_f64: f64::from(props.limits.timestamp_period),
+            identity,
+            optional_features,
+        })
+    }
+
+    pub fn find_memory_type(
+        &self,
+        type_bits: u32,
+        required: vk::MemoryPropertyFlags,
+    ) -> Result<u32, DeviceError> {
+        for i in 0..self.mem_props.memory_type_count {
+            let mt = self.mem_props.memory_types[i as usize];
+            if (type_bits & (1 << i)) != 0 && mt.property_flags.contains(required) {
+                return Ok(i);
+            }
+        }
+        Err(DeviceError::NoMemoryType {
+            type_bits,
+            flags: required,
+        })
+    }
+
+    pub fn create_host_buffer(
+        &self,
+        size: vk::DeviceSize,
+        usage: vk::BufferUsageFlags,
+    ) -> Result<GpuBuffer, DeviceError> {
+        let alloc_size = size.max(16);
+        let info = vk::BufferCreateInfo::default()
+            .size(alloc_size)
+            .usage(usage)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE);
+        let buffer = unsafe { self.device.create_buffer(&info, None) }.map_err(|err| {
+            DeviceError::Vulkan {
+                op: "create_buffer",
+                err,
+            }
+        })?;
+        let req = unsafe { self.device.get_buffer_memory_requirements(buffer) };
+        let mem_type = self.find_memory_type(
+            req.memory_type_bits,
+            vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT,
+        )?;
+        let alloc = vk::MemoryAllocateInfo::default()
+            .allocation_size(req.size)
+            .memory_type_index(mem_type);
+        let memory = unsafe { self.device.allocate_memory(&alloc, None) }.map_err(|err| {
+            unsafe { self.device.destroy_buffer(buffer, None) };
+            DeviceError::Vulkan {
+                op: "allocate_memory(buffer)",
+                err,
+            }
+        })?;
+        if let Err(err) = unsafe { self.device.bind_buffer_memory(buffer, memory, 0) } {
+            unsafe {
+                self.device.destroy_buffer(buffer, None);
+                self.device.free_memory(memory, None);
+            }
+            return Err(DeviceError::Vulkan {
+                op: "bind_buffer_memory",
+                err,
+            });
+        }
+        Ok(GpuBuffer {
+            buffer,
+            memory,
+            size: alloc_size,
+        })
+    }
+
+    pub fn write_buffer_bytes(&self, buf: &GpuBuffer, bytes: &[u8]) -> Result<(), DeviceError> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        unsafe {
+            let ptr = self
+                .device
+                .map_memory(
+                    buf.memory,
+                    0,
+                    bytes.len() as vk::DeviceSize,
+                    vk::MemoryMapFlags::empty(),
+                )
+                .map_err(|err| DeviceError::Vulkan {
+                    op: "map_memory(write)",
+                    err,
+                })?;
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr as *mut u8, bytes.len());
+            self.device.unmap_memory(buf.memory);
+        }
+        Ok(())
+    }
+
+    pub fn write_buffer<T: Pod>(&self, buf: &GpuBuffer, data: &[T]) -> Result<(), DeviceError> {
+        self.write_buffer_bytes(buf, bytemuck::cast_slice(data))
+    }
+
+    pub fn read_buffer_bytes(&self, buf: &GpuBuffer, byte_len: usize) -> Result<Vec<u8>, DeviceError> {
+        let mut out = vec![0u8; byte_len];
+        if byte_len == 0 {
+            return Ok(out);
+        }
+        unsafe {
+            let ptr = self
+                .device
+                .map_memory(
+                    buf.memory,
+                    0,
+                    byte_len as vk::DeviceSize,
+                    vk::MemoryMapFlags::empty(),
+                )
+                .map_err(|err| DeviceError::Vulkan {
+                    op: "map_memory(read)",
+                    err,
+                })?;
+            std::ptr::copy_nonoverlapping(ptr as *const u8, out.as_mut_ptr(), byte_len);
+            self.device.unmap_memory(buf.memory);
+        }
+        Ok(out)
+    }
+
+    pub fn read_buffer<T: Pod>(&self, buf: &GpuBuffer, count: usize) -> Result<Vec<T>, DeviceError> {
+        let byte_len = count * std::mem::size_of::<T>();
+        let bytes = self.read_buffer_bytes(buf, byte_len)?;
+        let mut out = vec![T::zeroed(); count];
+        bytemuck::cast_slice_mut::<T, u8>(&mut out).copy_from_slice(&bytes);
+        Ok(out)
+    }
+
+    pub fn destroy_buffer(&self, buf: GpuBuffer) {
+        unsafe {
+            self.device.destroy_buffer(buf.buffer, None);
+            self.device.free_memory(buf.memory, None);
+        }
+    }
+
+    /// Execute a synchronous single-use command buffer and wait for completion via a fence.
+    pub fn submit_one_shot<F>(&self, record: F) -> Result<(), DeviceError>
+    where
+        F: FnOnce(vk::CommandBuffer) -> Result<(), DeviceError>,
+    {
+        let alloc = vk::CommandBufferAllocateInfo::default()
+            .command_pool(self.cmd_pool)
+            .level(vk::CommandBufferLevel::PRIMARY)
+            .command_buffer_count(1);
+        let cmd = unsafe { self.device.allocate_command_buffers(&alloc) }
+            .map_err(|err| DeviceError::Vulkan {
+                op: "allocate_command_buffers",
+                err,
+            })?[0];
+
+        let begin = vk::CommandBufferBeginInfo::default()
+            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        unsafe { self.device.begin_command_buffer(cmd, &begin) }.map_err(|err| {
+            DeviceError::Vulkan {
+                op: "begin_command_buffer",
+                err,
+            }
+        })?;
+
+        let rec_res = record(cmd);
+        if let Err(e) = rec_res {
+            unsafe {
+                let _ = self.device.end_command_buffer(cmd);
+                self.device.free_command_buffers(self.cmd_pool, &[cmd]);
+            }
+            return Err(e);
+        }
+
+        unsafe { self.device.end_command_buffer(cmd) }.map_err(|err| DeviceError::Vulkan {
+            op: "end_command_buffer",
+            err,
+        })?;
+
+        let fence = unsafe {
+            self.device
+                .create_fence(&vk::FenceCreateInfo::default(), None)
+        }
+        .map_err(|err| DeviceError::Vulkan {
+            op: "create_fence",
+            err,
+        })?;
+
+        let submit = vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cmd));
+        let submit_res = unsafe { self.device.queue_submit(self.queue, &[submit], fence) };
+        if let Err(err) = submit_res {
+            unsafe {
+                self.device.destroy_fence(fence, None);
+                self.device.free_command_buffers(self.cmd_pool, &[cmd]);
+            }
+            return Err(DeviceError::Vulkan {
+                op: "queue_submit",
+                err,
+            });
+        }
+
+        let wait_res = unsafe { self.device.wait_for_fences(&[fence], true, u64::MAX) };
+        unsafe {
+            self.device.destroy_fence(fence, None);
+            self.device.free_command_buffers(self.cmd_pool, &[cmd]);
+        }
+        wait_res.map_err(|err| DeviceError::Vulkan {
+            op: "wait_for_fences",
+            err,
+        })?;
+        Ok(())
+    }
+
+    /// Create an empty image (render target, depth buffer, or storage image).
+    pub fn create_image(&self, desc: &ImageCreateDesc) -> Result<GpuImage, DeviceError> {
+        let aspect = if format_has_depth(desc.format) {
+            let mut a = vk::ImageAspectFlags::DEPTH;
+            if format_has_stencil(desc.format) {
+                a |= vk::ImageAspectFlags::STENCIL;
+            }
+            a
+        } else {
+            vk::ImageAspectFlags::COLOR
+        };
+
+        let img_info = vk::ImageCreateInfo::default()
+            .image_type(desc.image_type)
+            .format(desc.format)
+            .extent(desc.extent)
+            .mip_levels(desc.mip_levels.max(1))
+            .array_layers(desc.array_layers.max(1))
+            .samples(desc.samples)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(desc.usage)
+            .sharing_mode(vk::SharingMode::EXCLUSIVE)
+            .initial_layout(vk::ImageLayout::UNDEFINED);
+
+        let image = unsafe { self.device.create_image(&img_info, None) }.map_err(|err| {
+            DeviceError::Vulkan {
+                op: "create_image",
+                err,
+            }
+        })?;
+
+        let req = unsafe { self.device.get_image_memory_requirements(image) };
+        let mem_type = self
+            .find_memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL)
+            .or_else(|_| self.find_memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::empty()))?;
+        let alloc = vk::MemoryAllocateInfo::default()
+            .allocation_size(req.size)
+            .memory_type_index(mem_type);
+        let memory = unsafe { self.device.allocate_memory(&alloc, None) }.map_err(|err| {
+            unsafe { self.device.destroy_image(image, None) };
+            DeviceError::Vulkan {
+                op: "allocate_memory(image)",
+                err,
+            }
+        })?;
+        if let Err(err) = unsafe { self.device.bind_image_memory(image, memory, 0) } {
+            unsafe {
+                self.device.destroy_image(image, None);
+                self.device.free_memory(memory, None);
+            }
+            return Err(DeviceError::Vulkan {
+                op: "bind_image_memory",
+                err,
+            });
+        }
+
+        let view_info = vk::ImageViewCreateInfo::default()
+            .image(image)
+            .view_type(desc.view_type)
+            .format(desc.format)
+            .subresource_range(vk::ImageSubresourceRange {
+                aspect_mask: aspect,
+                base_mip_level: 0,
+                level_count: desc.mip_levels.max(1),
+                base_array_layer: 0,
+                layer_count: desc.array_layers.max(1),
+            });
+        let view = unsafe { self.device.create_image_view(&view_info, None) }.map_err(|err| {
+            unsafe {
+                self.device.destroy_image(image, None);
+                self.device.free_memory(memory, None);
+            }
+            DeviceError::Vulkan {
+                op: "create_image_view",
+                err,
+            }
+        })?;
+
+        Ok(GpuImage {
+            image,
+            memory,
+            view,
+            format: desc.format,
+            extent: desc.extent,
+            mip_levels: desc.mip_levels.max(1),
+            array_layers: desc.array_layers.max(1),
+            aspect,
+        })
+    }
+
+    /// Create and upload a mipmapped 2D, 2D-Array, or 3D texture via staging buffer.
+    ///
+    /// `mips` contains one byte slice per mip level (`mip 0..mip_levels`), where each mip holds
+    /// all `array_layers` (for 2DArray) or all depth slices (`max(1, depth >> mip)` for 3D).
+    pub fn create_texture_with_mips(
+        &self,
+        spec: &TextureUploadSpec<'_>,
+    ) -> Result<GpuImage, DeviceError> {
+        if spec.mips.is_empty() {
+            return Err(DeviceError::InvalidTexture("texture must have at least 1 mip level".into()));
+        }
+        let bpp = format_bytes_per_pixel(spec.format).ok_or_else(|| {
+            DeviceError::InvalidTexture(format!("unsupported upload format {:?}", spec.format))
+        })?;
+        let mip_levels = spec.mips.len() as u32;
+        let array_layers = spec.array_layers.max(1);
+
+        let mut total_bytes = 0usize;
+        let mut regions = Vec::with_capacity(spec.mips.len());
+        for (mip, data) in spec.mips.iter().enumerate() {
+            let mw = (spec.extent.width >> mip).max(1);
+            let mh = (spec.extent.height >> mip).max(1);
+            let md = if spec.image_type == vk::ImageType::TYPE_3D {
+                (spec.extent.depth >> mip).max(1)
+            } else {
+                1
+            };
+            let expected = (mw as usize) * (mh as usize) * (md as usize) * (array_layers as usize) * bpp;
+            if data.len() != expected {
+                return Err(DeviceError::InvalidTexture(format!(
+                    "mip {mip} ({mw}x{mh}x{md}, layers={array_layers}, bpp={bpp}) expected {expected} bytes, got {}",
+                    data.len()
+                )));
+            }
+            regions.push(vk::BufferImageCopy {
+                buffer_offset: total_bytes as vk::DeviceSize,
+                buffer_row_length: 0,
+                buffer_image_height: 0,
+                image_subresource: vk::ImageSubresourceLayers {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: mip as u32,
+                    base_array_layer: 0,
+                    layer_count: array_layers,
+                },
+                image_offset: vk::Offset3D::default(),
+                image_extent: vk::Extent3D {
+                    width: mw,
+                    height: mh,
+                    depth: md,
+                },
+            });
+            total_bytes += data.len();
+        }
+
+        let img = self.create_image(&ImageCreateDesc {
+            image_type: spec.image_type,
+            view_type: spec.view_type,
+            format: spec.format,
+            extent: spec.extent,
+            mip_levels,
+            array_layers,
+            samples: vk::SampleCountFlags::TYPE_1,
+            usage: spec.usage | vk::ImageUsageFlags::TRANSFER_DST,
+        })?;
+
+        let staging = self.create_host_buffer(
+            total_bytes as vk::DeviceSize,
+            vk::BufferUsageFlags::TRANSFER_SRC,
+        )?;
+        let mut packed = Vec::with_capacity(total_bytes);
+        for mip in &spec.mips {
+            packed.extend_from_slice(mip);
+        }
+        self.write_buffer_bytes(&staging, &packed)?;
+
+        let upload_res = self.submit_one_shot(|cmd| {
+            let range = vk::ImageSubresourceRange {
+                aspect_mask: img.aspect,
+                base_mip_level: 0,
+                level_count: mip_levels,
+                base_array_layer: 0,
+                layer_count: array_layers,
+            };
+            cmd_transition_image(
+                &self.device,
+                cmd,
+                img.image,
+                range,
+                vk::ImageLayout::UNDEFINED,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                vk::AccessFlags::empty(),
+                vk::AccessFlags::TRANSFER_WRITE,
+                vk::PipelineStageFlags::TOP_OF_PIPE,
+                vk::PipelineStageFlags::TRANSFER,
+            );
+            unsafe {
+                self.device.cmd_copy_buffer_to_image(
+                    cmd,
+                    staging.buffer,
+                    img.image,
+                    vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                    &regions,
+                );
+            }
+            cmd_transition_image(
+                &self.device,
+                cmd,
+                img.image,
+                range,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                spec.final_layout,
+                vk::AccessFlags::TRANSFER_WRITE,
+                vk::AccessFlags::SHADER_READ,
+                vk::PipelineStageFlags::TRANSFER,
+                vk::PipelineStageFlags::ALL_COMMANDS,
+            );
+            Ok(())
+        });
+
+        self.destroy_buffer(staging);
+        if let Err(e) = upload_res {
+            self.destroy_image(img);
+            return Err(e);
+        }
+        Ok(img)
+    }
+
+    pub fn destroy_image(&self, img: GpuImage) {
+        unsafe {
+            self.device.destroy_image_view(img.view, None);
+            self.device.destroy_image(img.image, None);
+            self.device.free_memory(img.memory, None);
+        }
+    }
+
+    /// Create a real Vulkan `VkSampler` from a full per-slot `SamplerSpec`.
+    pub fn create_sampler(&self, spec: &SamplerSpec) -> Result<vk::Sampler, DeviceError> {
+        let aniso_enable =
+            spec.max_anisotropy > 1.0 && self.optional_features.sampler_anisotropy;
+        let info = vk::SamplerCreateInfo::default()
+            .mag_filter(spec.mag_filter)
+            .min_filter(spec.min_filter)
+            .mipmap_mode(spec.mipmap_mode)
+            .address_mode_u(spec.address_u)
+            .address_mode_v(spec.address_v)
+            .address_mode_w(spec.address_w)
+            .mip_lod_bias(spec.mip_lod_bias)
+            .anisotropy_enable(aniso_enable)
+            .max_anisotropy(if aniso_enable { spec.max_anisotropy } else { 1.0 })
+            .compare_enable(spec.compare_op.is_some())
+            .compare_op(spec.compare_op.unwrap_or(vk::CompareOp::ALWAYS))
+            .min_lod(spec.min_lod)
+            .max_lod(spec.max_lod)
+            .border_color(spec.border_color)
+            .unnormalized_coordinates(false);
+        unsafe { self.device.create_sampler(&info, None) }.map_err(|err| DeviceError::Vulkan {
+            op: "create_sampler",
+            err,
+        })
+    }
+
+    /// Create a 2-slot timestamp `VkQueryPool` for measuring one pass's GPU start/end ticks.
+    pub fn create_timestamp_pool(&self, count: u32) -> Result<vk::QueryPool, DeviceError> {
+        let info = vk::QueryPoolCreateInfo::default()
+            .query_type(vk::QueryType::TIMESTAMP)
+            .query_count(count.max(2));
+        unsafe { self.device.create_query_pool(&info, None) }.map_err(|err| DeviceError::Vulkan {
+            op: "create_query_pool(TIMESTAMP)",
+            err,
+        })
+    }
+
+    /// Read `(start_tick, end_tick)` and convert delta to nanoseconds using `timestamp_period`.
+    pub fn read_timestamp_elapsed_ns(&self, pool: vk::QueryPool) -> Result<u64, DeviceError> {
+        if !self.identity.timestamps_supported {
+            return Ok(0);
+        }
+        let mut results = [0u64; 2];
+        unsafe {
+            self.device.get_query_pool_results(
+                pool,
+                0,
+                &mut results,
+                vk::QueryResultFlags::TYPE_64 | vk::QueryResultFlags::WAIT,
+            )
+        }
+        .map_err(|err| DeviceError::Vulkan {
+            op: "get_query_pool_results",
+            err,
+        })?;
+        let delta_ticks = results[1].saturating_sub(results[0]);
+        Ok(((delta_ticks as f64) * self.timestamp_period_ns_f64).round() as u64)
+    }
+}
+
+impl Drop for VkDeviceContext {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.device.device_wait_idle();
+            self.device.destroy_command_pool(self.cmd_pool, None);
+            self.device.destroy_device(None);
+            self.instance.destroy_instance(None);
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct GpuBuffer {
+    pub buffer: vk::Buffer,
+    pub memory: vk::DeviceMemory,
+    pub size: vk::DeviceSize,
+}
+
+#[derive(Debug)]
+pub struct GpuImage {
+    pub image: vk::Image,
+    pub memory: vk::DeviceMemory,
+    pub view: vk::ImageView,
+    pub format: vk::Format,
+    pub extent: vk::Extent3D,
+    pub mip_levels: u32,
+    pub array_layers: u32,
+    pub aspect: vk::ImageAspectFlags,
+}
+
+#[derive(Debug, Clone)]
+pub struct ImageCreateDesc {
+    pub image_type: vk::ImageType,
+    pub view_type: vk::ImageViewType,
+    pub format: vk::Format,
+    pub extent: vk::Extent3D,
+    pub mip_levels: u32,
+    pub array_layers: u32,
+    pub samples: vk::SampleCountFlags,
+    pub usage: vk::ImageUsageFlags,
+}
+
+pub struct TextureUploadSpec<'a> {
+    pub image_type: vk::ImageType,
+    pub view_type: vk::ImageViewType,
+    pub format: vk::Format,
+    pub extent: vk::Extent3D,
+    pub array_layers: u32,
+    pub usage: vk::ImageUsageFlags,
+    pub final_layout: vk::ImageLayout,
+    pub mips: Vec<&'a [u8]>,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SamplerSpec {
+    pub mag_filter: vk::Filter,
+    pub min_filter: vk::Filter,
+    pub mipmap_mode: vk::SamplerMipmapMode,
+    pub address_u: vk::SamplerAddressMode,
+    pub address_v: vk::SamplerAddressMode,
+    pub address_w: vk::SamplerAddressMode,
+    pub mip_lod_bias: f32,
+    pub max_anisotropy: f32,
+    pub compare_op: Option<vk::CompareOp>,
+    pub min_lod: f32,
+    pub max_lod: f32,
+    pub border_color: vk::BorderColor,
+}
+
+impl SamplerSpec {
+    pub fn nearest_clamp() -> Self {
+        Self {
+            mag_filter: vk::Filter::NEAREST,
+            min_filter: vk::Filter::NEAREST,
+            mipmap_mode: vk::SamplerMipmapMode::NEAREST,
+            address_u: vk::SamplerAddressMode::CLAMP_TO_EDGE,
+            address_v: vk::SamplerAddressMode::CLAMP_TO_EDGE,
+            address_w: vk::SamplerAddressMode::CLAMP_TO_EDGE,
+            mip_lod_bias: 0.0,
+            max_anisotropy: 1.0,
+            compare_op: None,
+            min_lod: 0.0,
+            max_lod: vk::LOD_CLAMP_NONE,
+            border_color: vk::BorderColor::FLOAT_TRANSPARENT_BLACK,
+        }
+    }
+
+    pub fn linear_clamp() -> Self {
+        Self {
+            mag_filter: vk::Filter::LINEAR,
+            min_filter: vk::Filter::LINEAR,
+            mipmap_mode: vk::SamplerMipmapMode::LINEAR,
+            ..Self::nearest_clamp()
+        }
+    }
+
+    pub fn linear_wrap_aniso(max_anisotropy: f32) -> Self {
+        Self {
+            mag_filter: vk::Filter::LINEAR,
+            min_filter: vk::Filter::LINEAR,
+            mipmap_mode: vk::SamplerMipmapMode::LINEAR,
+            address_u: vk::SamplerAddressMode::REPEAT,
+            address_v: vk::SamplerAddressMode::REPEAT,
+            address_w: vk::SamplerAddressMode::REPEAT,
+            max_anisotropy,
+            ..Self::nearest_clamp()
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn cmd_transition_image(
+    device: &ash::Device,
+    cmd: vk::CommandBuffer,
+    image: vk::Image,
+    subresource_range: vk::ImageSubresourceRange,
+    old_layout: vk::ImageLayout,
+    new_layout: vk::ImageLayout,
+    src_access: vk::AccessFlags,
+    dst_access: vk::AccessFlags,
+    src_stage: vk::PipelineStageFlags,
+    dst_stage: vk::PipelineStageFlags,
+) {
+    let barrier = vk::ImageMemoryBarrier::default()
+        .old_layout(old_layout)
+        .new_layout(new_layout)
+        .src_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+        .dst_queue_family_index(vk::QUEUE_FAMILY_IGNORED)
+        .image(image)
+        .subresource_range(subresource_range)
+        .src_access_mask(src_access)
+        .dst_access_mask(dst_access);
+    unsafe {
+        device.cmd_pipeline_barrier(
+            cmd,
+            src_stage,
+            dst_stage,
+            vk::DependencyFlags::empty(),
+            &[],
+            &[],
+            &[barrier],
+        );
+    }
+}
