@@ -15,11 +15,11 @@ Archived history: [ASA](asa-render/docs/HISTORY.md) and [ASE](ark-render/docs/HI
 - [x] **Agent 1.3 (`Ember` · `worktree`, `85d9fdf`):** Re-wired `ark_renderer_host.dll` into `OpenARK.exe` (`ark-patcher` + `pack-patcher.ts`, reversible refcounted uninstall, `25/25` Rust + `5/5` Bun + isolated-Steam E2E PASS).
 - [x] **Agent 1.4 (`Ember` · `worktree`, `8eddb26`):** Added `openark north-star-check` + `openark build-live-dlls --cutover` (`46/46` `openark` tests + `72/72` `bun run check`).
 
-### Stage 2 · First Live RTX 3070 Proof of the Untested Track 9 Fixes (`1 / 2` Done — `2.1` Running!)
-- [ ] **Agent 2.1 (`Ember` · `RTX 3070`):** Build `ark_renderer_host.dll` + `asa_client_prof.dll` and run the **untested Track 9 post-fix live RTX 3070 cutover proof** (Nanite CPU retention `RETAIN_MESH_CPU`, Slate `R8G8B8A8` `blend_mode=3`, clutter cap `24.7M -> 100K`, PBR triplanar/foliage/mist fixes); capture real before/after PNGs, regional parity scores, live FPS, GPU ms, and VRAM!
+### Stage 2 · First Live RTX 3070 Proof of the Untested Track 9 Fixes (`2 / 2` Done — Complete!)
+- [x] **Agent 2.1 (`Ember` · `RTX 3070`, `island-rD4fDj`):** Ran live Track 9 cutover proof (`exitCode=0`, `0` TDRs, `0` fallbacks): Native `40.6 FPS / 20.4 ms` -> Cutover **`52.6 FPS / 15.64 ms`**, Nanite jumped **`0 -> 3,191,018` real tris**, Slate dark hotbar boxes crisp (`DedicatedRgba8Redirect`, `1,204` hits), clutter upload `67.8 s -> 0.41 ms` & cull `39 ms -> 0.95 ms`. Exposed exact Stage 3 targets: `E005` clutter drew `0/89,149`, `water_level_z` `-14460 vs -5000 cm`, cold grey `MI_Shared_Rocks` (`31.1%`), noisy clouds/foliage (`HFx 1.67x`), and `15.64 ms` GPU (needs per-pass timestamps + LOD/cloud optimization for `<= 5.0 ms` / `200+ FPS`).
 - [x] **Agent 2.2 (`Ember` · `worktree`, `18577a5`):** Built mandatory fast regional parity + `<= 5.0 ms` GPU / `<= 3.7 GiB` VRAM scorecard (`asa-render/tools/parity-gate.ts`, `19/19` Bun + `tsc` exit 0).
 
-### Stage 3 · Regional Visual Parity Lift (`84 ms` Loop) & `129 -> 200+ FPS` (`<= 5.0 ms` GPU) (`Waits for 2.1`)
+### Stage 3 · Parallel Visual Parity Lift & `15.64 ms -> <= 4.2 ms` (`200+ FPS`) (`4 Parallel Embers Running!`)
 - [ ] **Agent 3.1 (`Neon` diagnoses + `Ember` executes · `worktree + 84 ms replay`):** Fix top geometry/terrain/Nanite/shadow regional parity gaps from Stage 2.1's contact sheet.
 - [ ] **Agent 3.2 (`Neon` diagnoses + `Ember` executes · `worktree + 84 ms replay`):** Fix top water/foliage/lighting/Slate regional parity gaps from Stage 2.1's contact sheet.
 - [ ] **Agent 3.3 (`Neon` diagnoses + `Ember` executes · `worktree + RTX 3070`):** Drive live RTX 3070 frame time below `<= 5.0 ms` (`200+ FPS`, `<= 3.7 GiB` VRAM, `0` hitches) with paired ABBA proof + `OpenARK.exe` bundling `ark_renderer_host.dll` cleanly!
