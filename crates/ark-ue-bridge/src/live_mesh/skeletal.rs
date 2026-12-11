@@ -593,3 +593,110 @@ pub fn skeletal_mesh_skinned_data(
         has_skin_weights,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SliceMemory;
+
+    #[test]
+    fn skeletal_mesh_extracts_packed_tangents_and_falls_back_to_mikkt_uv_tangents() {
+        const BASE: u64 = 0x30_0000;
+        const MESH: u64 = BASE;
+        const RENDER_DATA: u64 = BASE + 0x600;
+        const LOD_ARR: u64 = BASE + 0x640;
+        const LOD: u64 = BASE + 0x700;
+        const IDX_BUF: u64 = BASE + 0x980;
+        const POS_STOR: u64 = BASE + 0xA00;
+        const POS_DATA: u64 = BASE + 0xA40;
+        const IDX_DATA: u64 = BASE + 0xAA0;
+        const TAN_STOR: u64 = BASE + 0xB00;
+        const TAN_DATA: u64 = BASE + 0xB40;
+        const UV_STOR: u64 = BASE + 0xC00;
+        const UV_DATA: u64 = BASE + 0xC40;
+
+        let build = |with_packed_tangents: bool| -> Vec<u8> {
+            let mut buf = vec![0u8; 0x1000];
+            let mut put = |addr: u64, bytes: &[u8]| {
+                let off = (addr - BASE) as usize;
+                buf[off..off + bytes.len()].copy_from_slice(bytes);
+            };
+            put(MESH + SKELETAL_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+            put(RENDER_DATA, &LOD_ARR.to_le_bytes());
+            put(RENDER_DATA + 8, &1i32.to_le_bytes());
+            put(RENDER_DATA + 12, &1i32.to_le_bytes());
+            put(LOD_ARR, &LOD.to_le_bytes());
+
+            let positions: [[f32; 3]; 3] = [[0.0, 0.0, 10.0], [10.0, 0.0, 10.0], [0.0, 0.0, 0.0]];
+            for (i, p) in positions.iter().enumerate() {
+                for k in 0..3 {
+                    put(POS_DATA + (i * 12 + k * 4) as u64, &p[k].to_le_bytes());
+                }
+            }
+            for (i, idx) in [0u16, 1, 2].iter().enumerate() {
+                put(IDX_DATA + (i * 2) as u64, &idx.to_le_bytes());
+            }
+            put(POS_STOR + 0x10, &POS_DATA.to_le_bytes());
+            put(POS_STOR + 0x18, &3i32.to_le_bytes());
+            put(LOD + SKELETAL_POSITIONS - 8, &POS_STOR.to_le_bytes());
+            put(LOD + SKELETAL_POSITIONS, &POS_DATA.to_le_bytes());
+            put(LOD + SKELETAL_POSITION_STRIDE, &12i32.to_le_bytes());
+            put(LOD + SKELETAL_POSITION_COUNT, &3i32.to_le_bytes());
+
+            put(LOD + SKELETAL_INDEX_STRIDE, &[2u8]);
+            put(LOD + SKELETAL_INDEX_BUFFER, &IDX_BUF.to_le_bytes());
+            put(IDX_BUF + SKELETAL_INDEX_DATA, &IDX_DATA.to_le_bytes());
+            put(IDX_BUF + SKELETAL_INDEX_COUNT, &3i32.to_le_bytes());
+            put(IDX_BUF + SKELETAL_INDEX_CPU_ACCESS, &[1u8]);
+
+            put(LOD + SKELETAL_SMVB_NUM_VERTICES, &3i32.to_le_bytes());
+            let uvs: [[f32; 2]; 3] = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+            for (i, uv) in uvs.iter().enumerate() {
+                put(UV_DATA + (i * 8) as u64, &uv[0].to_le_bytes());
+                put(UV_DATA + (i * 8 + 4) as u64, &uv[1].to_le_bytes());
+            }
+            put(UV_STOR + 0x10, &UV_DATA.to_le_bytes());
+            put(UV_STOR + 0x18, &3i32.to_le_bytes());
+            put(LOD + SKELETAL_SMVB_TEXCOORD_STORAGE, &UV_STOR.to_le_bytes());
+            put(LOD + SKELETAL_SMVB_TEXCOORD_PTR, &UV_DATA.to_le_bytes());
+            put(LOD + SKELETAL_SMVB_NUM_TEXCOORDS, &1i32.to_le_bytes());
+            put(LOD + SKELETAL_SMVB_FULL_PRECISION_UVS, &[1u8]);
+
+            if with_packed_tangents {
+                // TangentX = (+1, 0, 0), TangentZ = (0, -1, 0), TangentZ.w = -127 (-1.0 handedness)
+                let mut raw8 = Vec::new();
+                for _ in 0..3 {
+                    raw8.extend_from_slice(&[127u8, 0, 0, 0, 0, (-127i8) as u8, 0, (-127i8) as u8]);
+                }
+                put(TAN_DATA, &raw8);
+                put(TAN_STOR + 0x10, &TAN_DATA.to_le_bytes());
+                put(TAN_STOR + 0x18, &3i32.to_le_bytes());
+                put(LOD + SKELETAL_SMVB_TANGENTS_STORAGE, &TAN_STOR.to_le_bytes());
+                put(LOD + SKELETAL_SMVB_TANGENTS_PTR, &TAN_DATA.to_le_bytes());
+            }
+            buf
+        };
+
+        // 1. Packed UE5 TangentX + TangentZ.w path
+        let buf_packed = build(true);
+        let skel_packed = skeletal_mesh_skinned_data(&SliceMemory::new(BASE, &buf_packed), MESH)
+            .expect("skeletal packed tangents");
+        assert_eq!(skel_packed.triangles.tangents.len(), 3);
+        for t in &skel_packed.triangles.tangents {
+            assert!((t[0] - 1.0).abs() < 1e-4 && t[1].abs() < 1e-4 && t[2].abs() < 1e-4, "t={t:?}");
+            assert_eq!(t[3], -1.0);
+        }
+
+        // 2. Fallback MikkTSpace UV-aligned path when tangents_ptr == 0
+        let buf_fb = build(false);
+        let skel_fb = skeletal_mesh_skinned_data(&SliceMemory::new(BASE, &buf_fb), MESH)
+            .expect("skeletal fallback tangents");
+        assert_eq!(skel_fb.triangles.tangents.len(), 3);
+        for t in &skel_fb.triangles.tangents {
+            assert!((t[0] - 1.0).abs() < 1e-4 && t[1].abs() < 1e-4 && t[2].abs() < 1e-4, "t={t:?}");
+            let len_sq = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
+            assert!((len_sq - 1.0).abs() < 1e-4);
+            assert_eq!(t[3].abs(), 1.0);
+        }
+    }
+}

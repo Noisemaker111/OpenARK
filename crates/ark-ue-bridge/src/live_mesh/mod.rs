@@ -45,6 +45,7 @@ pub struct MeshSection {
 pub struct MeshTriangles {
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
+    pub tangents: Vec<[f32; 4]>,
     pub uvs: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
     pub sections: Vec<MeshSection>,
@@ -268,4 +269,151 @@ pub fn compute_smooth_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f
         }
     }
     normals
+}
+
+/// Constructs a deterministic unit tangent `[tx, ty, tz, +1.0]` orthogonal to `normal`.
+#[inline]
+pub fn orthonormal_tangent(normal: [f32; 3]) -> [f32; 4] {
+    let n_len_sq = normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2];
+    let n = if n_len_sq > 1e-12 && n_len_sq.is_finite() {
+        let inv = n_len_sq.sqrt().recip();
+        [normal[0] * inv, normal[1] * inv, normal[2] * inv]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let up = if n[2].abs() < 0.999 {
+        [0.0f32, 0.0, 1.0]
+    } else {
+        [1.0f32, 0.0, 0.0]
+    };
+    let tx = up[1] * n[2] - up[2] * n[1];
+    let ty = up[2] * n[0] - up[0] * n[2];
+    let tz = up[0] * n[1] - up[1] * n[0];
+    let len_sq = tx * tx + ty * ty + tz * tz;
+    if len_sq > 1e-12 && len_sq.is_finite() {
+        let inv = len_sq.sqrt().recip();
+        [tx * inv, ty * inv, tz * inv, 1.0]
+    } else {
+        [1.0, 0.0, 0.0, 1.0]
+    }
+}
+
+/// Deterministic area-weighted MikkTSpace-style triangle-UV tangent generation (`[tx, ty, tz, w]`)
+/// where `T = +dP/du`, `B = cross(N, T) * w` matches `+dP/dv` (DirectX / UE5 `-Y` normal map
+/// convention), and vertices with degenerate UVs fall back cleanly to [`orthonormal_tangent`].
+pub fn compute_mikkt_tangents(
+    positions: &[[f32; 3]],
+    normals: &[[f32; 3]],
+    uvs: &[[f32; 2]],
+    indices: &[u32],
+) -> Vec<[f32; 4]> {
+    let n_verts = positions.len();
+    let mut tan1 = vec![[0.0f32; 3]; n_verts];
+    let mut tan2 = vec![[0.0f32; 3]; n_verts];
+
+    for tri in indices.chunks_exact(3) {
+        let (i0, i1, i2) = (tri[0] as usize, tri[1] as usize, tri[2] as usize);
+        if i0 >= n_verts || i1 >= n_verts || i2 >= n_verts {
+            continue;
+        }
+        let (Some(&uv0), Some(&uv1), Some(&uv2)) = (uvs.get(i0), uvs.get(i1), uvs.get(i2)) else {
+            continue;
+        };
+        let p0 = positions[i0];
+        let p1 = positions[i1];
+        let p2 = positions[i2];
+        let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+        let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+
+        // Weight each triangle's normalized UV basis by 2x geometric area so stretched UV shells
+        // never overpower large clean triangles.
+        let cx = e1[1] * e2[2] - e1[2] * e2[1];
+        let cy = e1[2] * e2[0] - e1[0] * e2[2];
+        let cz = e1[0] * e2[1] - e1[1] * e2[0];
+        let area_weight = (cx * cx + cy * cy + cz * cz).sqrt();
+        if !area_weight.is_finite() || area_weight <= 1e-12 {
+            continue;
+        }
+
+        let du1 = uv1[0] - uv0[0];
+        let dv1 = uv1[1] - uv0[1];
+        let du2 = uv2[0] - uv0[0];
+        let dv2 = uv2[1] - uv0[1];
+        let det = du1 * dv2 - du2 * dv1;
+        if !det.is_finite() || det.abs() <= 1e-12 {
+            continue;
+        }
+        let inv_det = det.recip();
+        let t_raw = [
+            (e1[0] * dv2 - e2[0] * dv1) * inv_det,
+            (e1[1] * dv2 - e2[1] * dv1) * inv_det,
+            (e1[2] * dv2 - e2[2] * dv1) * inv_det,
+        ];
+        let b_raw = [
+            (e2[0] * du1 - e1[0] * du2) * inv_det,
+            (e2[1] * du1 - e1[1] * du2) * inv_det,
+            (e2[2] * du1 - e1[2] * du2) * inv_det,
+        ];
+        let t_len_sq = t_raw[0] * t_raw[0] + t_raw[1] * t_raw[1] + t_raw[2] * t_raw[2];
+        let b_len_sq = b_raw[0] * b_raw[0] + b_raw[1] * b_raw[1] + b_raw[2] * b_raw[2];
+        if !t_len_sq.is_finite() || !b_len_sq.is_finite() || t_len_sq <= 1e-12 {
+            continue;
+        }
+        let t_scale = area_weight * t_len_sq.sqrt().recip();
+        let t_w = [t_raw[0] * t_scale, t_raw[1] * t_scale, t_raw[2] * t_scale];
+        let b_w = if b_len_sq > 1e-12 {
+            let b_scale = area_weight * b_len_sq.sqrt().recip();
+            [b_raw[0] * b_scale, b_raw[1] * b_scale, b_raw[2] * b_scale]
+        } else {
+            [0.0; 3]
+        };
+
+        for idx in [i0, i1, i2] {
+            tan1[idx][0] += t_w[0];
+            tan1[idx][1] += t_w[1];
+            tan1[idx][2] += t_w[2];
+            tan2[idx][0] += b_w[0];
+            tan2[idx][1] += b_w[1];
+            tan2[idx][2] += b_w[2];
+        }
+    }
+
+    let mut out = Vec::with_capacity(n_verts);
+    for i in 0..n_verts {
+        let n_in = normals.get(i).copied().unwrap_or([0.0, 0.0, 1.0]);
+        let n_len_sq = n_in[0] * n_in[0] + n_in[1] * n_in[1] + n_in[2] * n_in[2];
+        let n = if n_len_sq > 1e-12 && n_len_sq.is_finite() {
+            let inv = n_len_sq.sqrt().recip();
+            [n_in[0] * inv, n_in[1] * inv, n_in[2] * inv]
+        } else {
+            [0.0, 0.0, 1.0]
+        };
+        let t = tan1[i];
+        let ndt = n[0] * t[0] + n[1] * t[1] + n[2] * t[2];
+        let ox = t[0] - n[0] * ndt;
+        let oy = t[1] - n[1] * ndt;
+        let oz = t[2] - n[2] * ndt;
+        let o_len_sq = ox * ox + oy * oy + oz * oz;
+        if o_len_sq > 1e-12 && o_len_sq.is_finite() {
+            let inv = o_len_sq.sqrt().recip();
+            let tx = ox * inv;
+            let ty = oy * inv;
+            let tz = oz * inv;
+            // B = cross(N, T) * w must align with accumulated +dP/dv (tan2).
+            let cx = n[1] * tz - n[2] * ty;
+            let cy = n[2] * tx - n[0] * tz;
+            let cz = n[0] * ty - n[1] * tx;
+            let b = tan2[i];
+            let handed = cx * b[0] + cy * b[1] + cz * b[2];
+            let sign_w = if handed.is_finite() && handed < 0.0 {
+                -1.0
+            } else {
+                1.0
+            };
+            out.push([tx, ty, tz, sign_w]);
+        } else {
+            out.push(orthonormal_tangent(n));
+        }
+    }
+    out
 }

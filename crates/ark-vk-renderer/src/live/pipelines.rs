@@ -454,17 +454,22 @@ pub(super) fn build_live_pipelines(
         Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<LiveVertex>() as u64,
             step_mode: wgpu::VertexStepMode::Vertex,
-            attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2],
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3,
+                1 => Float32x3,
+                2 => Float32x2,
+                3 => Float32x4
+            ],
         }),
         Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<LiveInstance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![
-                3 => Float32x4,
                 4 => Float32x4,
                 5 => Float32x4,
                 6 => Float32x4,
-                7 => Float32x4
+                7 => Float32x4,
+                8 => Float32x4
             ],
         }),
     ];
@@ -477,20 +482,21 @@ pub(super) fn build_live_pipelines(
                 0 => Float32x3,
                 1 => Float32x3,
                 2 => Float32x2,
-                3 => Uint32x4,
-                4 => Float32x4
+                3 => Float32x4,
+                4 => Uint32x4,
+                5 => Float32x4
             ],
         }),
         Some(wgpu::VertexBufferLayout {
             array_stride: std::mem::size_of::<LiveSkinnedInstance>() as u64,
             step_mode: wgpu::VertexStepMode::Instance,
             attributes: &wgpu::vertex_attr_array![
-                5 => Float32x4,
                 6 => Float32x4,
                 7 => Float32x4,
                 8 => Float32x4,
                 9 => Float32x4,
-                10 => Uint32x2
+                10 => Float32x4,
+                11 => Uint32x2
             ],
         }),
     ];
@@ -1028,5 +1034,13 @@ mod tests {
                 "FrameUniform offset mismatch for `{name}`"
             );
         }
+
+        // Verify vertex layouts carry real 16-byte tangents (48 B LiveVertex, 80 B LiveSkinnedVertex).
+        assert_eq!(std::mem::size_of::<LiveVertex>(), 48);
+        assert_eq!(offset_of!(LiveVertex, tangent), 32);
+        assert_eq!(std::mem::size_of::<LiveSkinnedVertex>(), 80);
+        assert_eq!(offset_of!(LiveSkinnedVertex, tangent), 32);
+        assert_eq!(offset_of!(LiveSkinnedVertex, joints), 48);
+        assert_eq!(offset_of!(LiveSkinnedVertex, weights), 64);
     }
 }
