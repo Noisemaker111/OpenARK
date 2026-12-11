@@ -245,9 +245,58 @@ export type ProveRendererCliOptions = {
   passAllowlist?: string;
   minVramMb?: number;
   crashBreadcrumbPath?: string;
+  /** Progressive ShadowVerify rungs (`--pass-ladder`); undefined = single-run mode. */
+  passLadder?: PassLadderRung[];
+  /** Raw `--pass-ladder` spec text (`""` = bare flag, default rungs). */
+  passLadderSpec?: string;
+  /** Ladder receipt path (`--out`); defaults under `.runs/renderer/` in ladder mode. */
+  outPath?: string;
 };
 
 export const DEFAULT_MIN_VRAM_MB = 512;
+
+/** One rung of the progressive live pass ladder (`--pass-ladder`). */
+export type PassLadderRung = {
+  /** Human label (`seq=0..5` or `all`), also used for the failing-rung report. */
+  label: string;
+  /** Inclusive max pass_seq for numeric rungs; `null` for the unbounded `all` rung. */
+  maxSeq: number | null;
+  /** `ASA_REAL_SHADER_PASS_ALLOWLIST` spec for this rung (`undefined` = allow all). */
+  allowlist?: string;
+  /** Live runs always cap at `-FPS=60` (existing real-shader behaviour). */
+  fps: 60;
+};
+
+export type PassLadderRungExecutorResult = {
+  passed: boolean;
+  exitCode?: number | null;
+  diagnosis?: string;
+  crashBreadcrumb?: CrashBreadcrumb | string | null;
+  summary?: RealShaderCutoverSummary | null;
+};
+
+export type PassLadderRungResult = PassLadderRung & {
+  passed: boolean;
+  exitCode: number | null;
+  /** Single-line diagnosis (breadcrumb-derived on failure). */
+  diagnosis: string;
+  crashBreadcrumb: CrashBreadcrumb | null;
+  summary?: RealShaderCutoverSummary | null;
+};
+
+export type PassLadderReceipt = {
+  schema_version: 1;
+  mode: "pass-ladder";
+  fps: 60;
+  passed: boolean;
+  failedRung: string | null;
+  totalRungs: number;
+  completedRungs: number;
+  rungs: PassLadderRungResult[];
+};
+
+/** Default progressive ladder spec when `--pass-ladder` is given without a value. */
+export const DEFAULT_PASS_LADDER_SPEC = "1,5,20,all";
 
 export type D3d12CaptureManifest = {
   schema_version: number; frame_index: number; world_active: boolean;
@@ -314,8 +363,12 @@ export function parseCliArgs(
   let maxCameraDriftCm = MAX_CAMERA_TRANSLATION_DRIFT_CM;
   let maxCameraRotDeg = MAX_CAMERA_ROTATION_DRIFT_DEG;
   let passAllowlist: string | undefined = env.ASA_REAL_SHADER_PASS_ALLOWLIST?.trim() || undefined;
+  let passAllowlistFromCli = false;
   let minVramMb: number | undefined;
   let crashBreadcrumbPath: string | undefined = env.ASA_CRASH_BREADCRUMB_PATH?.trim() || undefined;
+  let passLadderRequested = false;
+  let passLadderRaw = "";
+  let outPath: string | undefined;
 
   const takeValue = (flag: string, idx: number): string => {
     const val = argv[idx + 1];
@@ -362,25 +415,51 @@ export function parseCliArgs(
       const parsed = Number(raw);
       if (!Number.isFinite(parsed) || parsed < 0) throw new Failure(`invalid --max-camera-rot-deg: ${raw}`);
       maxCameraRotDeg = parsed; i++;
-    } else if (arg === "--pass-allowlist") { passAllowlist = takeValue("--pass-allowlist", i); i++; }
+    } else if (arg === "--pass-allowlist") { passAllowlist = takeValue("--pass-allowlist", i); passAllowlistFromCli = true; i++; }
     else if (arg.startsWith("--pass-allowlist=")) {
       const v = arg.slice("--pass-allowlist=".length);
       if (!v.trim()) throw new Failure("--pass-allowlist requires a non-empty spec");
       passAllowlist = v;
+      passAllowlistFromCli = true;
     } else if (arg === "--min-vram-mb") { minVramMb = parseNonNegInt("--min-vram-mb", takeValue("--min-vram-mb", i)); i++; }
     else if (arg.startsWith("--min-vram-mb=")) minVramMb = parseNonNegInt("--min-vram-mb", arg.slice("--min-vram-mb=".length));
     else if (arg === "--crash-breadcrumb-path") { crashBreadcrumbPath = takeValue("--crash-breadcrumb-path", i); i++; }
     else if (arg.startsWith("--crash-breadcrumb-path=")) crashBreadcrumbPath = arg.slice("--crash-breadcrumb-path=".length) || undefined;
+    else if (arg === "--pass-ladder") {
+      // Optional value: consume the next token only when it is not another flag.
+      passLadderRequested = true;
+      const next = argv[i + 1];
+      if (next && !next.startsWith("--")) { passLadderRaw = next; i++; }
+    } else if (arg.startsWith("--pass-ladder=")) {
+      const v = arg.slice("--pass-ladder=".length);
+      if (!v.trim()) throw new Failure("invalid --pass-ladder: (empty spec)");
+      passLadderRequested = true;
+      passLadderRaw = v;
+    } else if (arg === "--out") { outPath = takeValue("--out", i); i++; }
+    else if (arg.startsWith("--out=")) {
+      const v = arg.slice("--out=".length);
+      if (!v.trim()) throw new Failure("--out requires a non-empty path");
+      outPath = v;
+    }
   }
 
-  if (shadowVerifyFlag && captureD3d12) {
+  let passLadder: PassLadderRung[] | undefined;
+  if (passLadderRequested) {
+    if (captureD3d12) throw new Failure("--pass-ladder requires --shadow-verify (cannot combine with --capture-d3d12)");
+    if (onlyPlan) throw new Failure("--pass-ladder cannot be combined with --plan");
+    if (passAllowlistFromCli) throw new Failure("--pass-ladder cannot be combined with --pass-allowlist (ladder rungs own the allowlist)");
+    passLadder = parsePassLadderSpec(passLadderRaw || undefined);
+  }
+  const shadowRequested = shadowVerifyFlag || passLadderRequested;
+
+  if (shadowRequested && captureD3d12) {
     throw new Failure("--shadow-verify requires --real-shader-cutover (cannot combine with --capture-d3d12)");
   }
   if (realShaderFlag && captureD3d12) {
     throw new Failure("--real-shader-cutover cannot be combined with --capture-d3d12");
   }
-  const realShaderCutover = !captureD3d12 && (realShaderFlag || shadowVerifyFlag || env.ASA_REAL_SHADER_CUTOVER === "1");
-  const shadowVerify = realShaderCutover && (shadowVerifyFlag || env.ASA_REAL_SHADER_SHADOW_MODE === "1");
+  const realShaderCutover = !captureD3d12 && (realShaderFlag || shadowRequested || env.ASA_REAL_SHADER_CUTOVER === "1");
+  const shadowVerify = realShaderCutover && (shadowRequested || env.ASA_REAL_SHADER_SHADOW_MODE === "1");
   if (maxShadowPasses === undefined && realShaderCutover && env.ASA_REAL_SHADER_MAX_SHADOW_PASSES) {
     maxShadowPasses = parseNonNegInt("ASA_REAL_SHADER_MAX_SHADOW_PASSES", env.ASA_REAL_SHADER_MAX_SHADOW_PASSES);
   }
@@ -394,6 +473,9 @@ export function parseCliArgs(
     onlyPlan, smoke, allowLintFail, realShaderCutover, shadowVerify, maxShadowPasses,
     vkPipelineDllPath, baselinePngPath, captureD3d12, passFilter, rtReadback, captureFrameIndex,
     maxCameraDriftCm, maxCameraRotDeg, passAllowlist, minVramMb, crashBreadcrumbPath,
+    passLadder,
+    passLadderSpec: passLadderRequested ? passLadderRaw : undefined,
+    outPath,
   };
 }
 
@@ -955,6 +1037,114 @@ export function buildCrashBreadcrumbDiagnosis(
   exitCode?: number | null,
 ): string {
   return formatCrashBreadcrumbDiagnosis(breadcrumb, exitCode);
+}
+
+/**
+ * Parses a `--pass-ladder` spec (`1,5,20,all`) into progressive ShadowVerify rungs.
+ * A numeric rung `N` allows pass seqs `0..N` inclusive (`ASA_REAL_SHADER_PASS_ALLOWLIST=seq=0..N`);
+ * `all` is the unbounded final rung. Bare/empty spec = `DEFAULT_PASS_LADDER_SPEC`.
+ * Numeric rungs must be strictly increasing; `all` may only appear last.
+ */
+export function parsePassLadderSpec(spec?: string | null): PassLadderRung[] {
+  const raw = (spec ?? "").trim() || DEFAULT_PASS_LADDER_SPEC;
+  const tokens = raw.split(",").map((t) => t.trim()).filter((t) => t.length > 0);
+  if (tokens.length === 0 || tokens.some((t) => t !== t.trim()) || raw.split(",").some((t) => !t.trim())) {
+    throw new Failure(`invalid --pass-ladder: ${spec ?? ""}`);
+  }
+  const rungs: PassLadderRung[] = [];
+  let prevMaxSeq = -1;
+  for (let idx = 0; idx < tokens.length; idx++) {
+    const tok = tokens[idx]!;
+    if (tok.toLowerCase() === "all") {
+      if (idx !== tokens.length - 1) throw new Failure(`invalid --pass-ladder: ${raw} (all must be the final rung)`);
+      rungs.push({ label: "all", maxSeq: null, allowlist: undefined, fps: 60 });
+      continue;
+    }
+    if (!/^\d+$/.test(tok)) throw new Failure(`invalid --pass-ladder: ${raw}`);
+    const maxSeq = Number.parseInt(tok, 10);
+    if (!Number.isSafeInteger(maxSeq) || maxSeq <= prevMaxSeq) {
+      throw new Failure(`invalid --pass-ladder: ${raw} (rungs must strictly increase)`);
+    }
+    prevMaxSeq = maxSeq;
+    rungs.push({ label: `seq=0..${maxSeq}`, maxSeq, allowlist: `seq=0..${maxSeq}`, fps: 60 });
+  }
+  return rungs;
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\r?\n/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Runs pass-ladder rungs in order via the injected executor, stopping immediately
+ * on the first failing rung (executor throw counts as failure). Always writes the
+ * single structured receipt to `outPath` when given; never throws for a rung failure.
+ */
+export function runPassLadder(opts: {
+  rungs: PassLadderRung[];
+  runRung: (rung: PassLadderRung) => PassLadderRungExecutorResult;
+  outPath?: string;
+}): PassLadderReceipt {
+  const results: PassLadderRungResult[] = [];
+  let failedRung: string | null = null;
+  for (const rung of opts.rungs) {
+    let outcome: PassLadderRungExecutorResult;
+    try {
+      outcome = opts.runRung(rung);
+    } catch (err) {
+      outcome = { passed: false, diagnosis: oneLine(err instanceof Error ? err.message : String(err)) };
+    }
+    const crashBreadcrumb = typeof outcome.crashBreadcrumb === "string"
+      ? (outcome.crashBreadcrumb.trim() ? parseCrashBreadcrumb(outcome.crashBreadcrumb) : null)
+      : (outcome.crashBreadcrumb ?? null);
+    const exitCode = outcome.exitCode ?? null;
+    let diagnosis = oneLine(outcome.diagnosis ?? "");
+    if (!diagnosis) {
+      diagnosis = outcome.passed
+        ? `${rung.label}: passed`
+        : formatCrashBreadcrumbDiagnosis(crashBreadcrumb, exitCode);
+    }
+    diagnosis = oneLine(diagnosis);
+    results.push({
+      ...rung,
+      passed: outcome.passed,
+      exitCode,
+      diagnosis,
+      crashBreadcrumb,
+      ...(outcome.summary ? { summary: outcome.summary } : {}),
+    });
+    if (!outcome.passed) {
+      failedRung = rung.label;
+      break;
+    }
+  }
+  const receipt: PassLadderReceipt = {
+    schema_version: 1,
+    mode: "pass-ladder",
+    fps: 60,
+    passed: failedRung === null && results.length === opts.rungs.length,
+    failedRung,
+    totalRungs: opts.rungs.length,
+    completedRungs: results.length,
+    rungs: results,
+  };
+  if (opts.outPath) {
+    mkdirSync(path.dirname(path.resolve(opts.outPath)), { recursive: true });
+    writeFileSync(opts.outPath, `${JSON.stringify(receipt, null, 2)}\n`);
+  }
+  return receipt;
+}
+
+/** Throws (unless `allowLintFail`) with the 1-line breadcrumb diagnosis on ladder failure. */
+export function assertPassLadderPassed(receipt: PassLadderReceipt, allowLintFail = false): void {
+  if (receipt.passed) return;
+  const failed = receipt.rungs.find((r) => !r.passed);
+  const message = `pass-ladder failed at rung ${receipt.failedRung ?? "?"}: ${failed?.diagnosis ?? "no diagnosis"}`;
+  if (allowLintFail) {
+    console.warn(`WARNING (--allow-lint-fail diagnostic override): ${message}`);
+    return;
+  }
+  throw new Failure(message);
 }
 
 export function parseRealShaderReceiptsFile(rawJson: string): RealShaderPassReceiptsFile {
@@ -1544,6 +1734,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     onlyPlan, smoke, allowLintFail, baselinePngPath, realShaderCutover, shadowVerify,
     vkPipelineDllPath, captureD3d12, passFilter, rtReadback, maxCameraDriftCm, maxCameraRotDeg,
     passAllowlist, minVramMb, crashBreadcrumbPath: cliCrashBreadcrumbPath,
+    passLadder, outPath: cliOutPath,
   } = cli;
   const driftLimits: CameraDriftLimits = {
     maxTranslationCm: maxCameraDriftCm,
@@ -1551,6 +1742,54 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   };
   const onWindows = smoke ? 2 : 3;
   const requiredSettlementWindows = getRequiredSettlementWindows({ smoke, realShaderCutover });
+  if (passLadder) {
+    // Progressive ladder: one isolated child run per rung (own cwd isolates the
+    // run.ts pid lock, own crash-breadcrumb.txt per rung). Children run without
+    // --pass-ladder, so no recursion; each child caps frames at -FPS=60.
+    const ladderOutPath = cliOutPath
+      ? path.resolve(cliOutPath)
+      : path.join(REPO_ROOT, ".runs", "renderer", "pass-ladder.json");
+    const rungRoot = path.join(REPO_ROOT, ".runs", "renderer", "pass-ladder-rungs");
+    mkdirSync(rungRoot, { recursive: true });
+    const receipt = runPassLadder({
+      rungs: passLadder,
+      outPath: ladderOutPath,
+      runRung: (rung) => {
+        const slug = rung.label.replace(/[^a-z0-9]+/gi, "-").replace(/^-+|-+$/g, "") || "rung";
+        const rungDir = path.join(rungRoot, slug);
+        mkdirSync(rungDir, { recursive: true });
+        const rungBreadcrumbPath = path.join(rungDir, "crash-breadcrumb.txt");
+        const childArgs = ["--real-shader-cutover", "--shadow-verify"];
+        if (smoke) childArgs.push("--smoke");
+        if (cli.maxShadowPasses !== undefined) childArgs.push(`--max-shadow-passes=${cli.maxShadowPasses}`);
+        if (vkPipelineDllPath) childArgs.push(`--vk-pipeline-dll=${vkPipelineDllPath}`);
+        if (baselinePngPath) childArgs.push(`--baseline-png=${baselinePngPath}`);
+        if (passFilter) childArgs.push(`--pass-filter=${passFilter}`);
+        if (minVramMb !== undefined) childArgs.push(`--min-vram-mb=${minVramMb}`);
+        if (rung.allowlist) childArgs.push(`--pass-allowlist=${rung.allowlist}`);
+        childArgs.push(
+          `--crash-breadcrumb-path=${rungBreadcrumbPath}`,
+          `--max-camera-drift-cm=${maxCameraDriftCm}`,
+          `--max-camera-rot-deg=${maxCameraRotDeg}`,
+        );
+        const res = Bun.spawnSync([process.execPath, import.meta.path, ...childArgs], {
+          cwd: rungDir, stdout: "pipe", stderr: "pipe",
+        });
+        const combined = `${res.stdout.toString()}\n${res.stderr.toString()}`;
+        const diagnosisLine = combined.split(/\r?\n/).filter((l) => l.includes("crash breadcrumb:")).at(-1);
+        return {
+          passed: res.exitCode === 0,
+          exitCode: res.exitCode,
+          diagnosis: diagnosisLine,
+          crashBreadcrumb: readCrashBreadcrumb(rungBreadcrumbPath),
+        };
+      },
+    });
+    console.log(JSON.stringify({ mode: "pass-ladder", passed: receipt.passed, failedRung: receipt.failedRung, outPath: ladderOutPath }));
+    assertPassLadderPassed(receipt, allowLintFail);
+    await verify("pass-ladder receipt written and all rungs passed", () => receipt.passed);
+    return;
+  }
   const vkPipelineDll = resolveVkPipelineDll(REPO_ROOT, vkPipelineDllPath);
   const requiredFiles = realShaderCutover
     ? [DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL, vkPipelineDll]

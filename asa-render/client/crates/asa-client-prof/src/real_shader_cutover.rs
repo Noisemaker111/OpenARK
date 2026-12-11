@@ -25,6 +25,7 @@ use ark_swapchain_interop::d3d12_resource_import::{
     BufferUsageFlags, D3d12ResourceFormat, ImportedResourceEntry, ImportedResourceKind,
     ImportedResourceTable, PassSyncDirection, PassSyncToken, PassTimelineClock, ResourceTableStats,
     SharedD3d12BufferDesc, SharedD3d12TextureDesc, TextureDimension, TextureUsageFlags,
+    max_mip_levels,
 };
 use ark_swapchain_interop::{AdapterLuid, OwnedWin32Handle, SharedHandleKind};
 
@@ -728,6 +729,19 @@ pub fn is_native_slate_pass(pass_name: &str, pass_path: &str) -> bool {
 }
 
 /// Converts a captured `ResourceDescRecord` into a validated `ark-swapchain-interop` resource kind.
+///
+/// Dimension-class mapping (D3D12 resource level; shader-view classes such as
+/// `TextureCube`/`TextureCubeArray`/`Texture2DMS` are views over these resources):
+/// - `Buffer` (Typed/Raw/Structured SRV/UAV/CBV backing stores) -> `Buffer`
+/// - `Texture2D` with `depth_or_array_size == 1` -> `Tex2D` (incl. MSAA when
+///   `sample_count > 1`, propagated verbatim)
+/// - `Texture2D` with `depth_or_array_size > 1` -> `Tex2DArray` (a 6-layer cube
+///   texture is a `Texture2D` with `ArraySize == 6` in D3D12, so it lands here;
+///   cube vs array is decided by the SRV view at bind time downstream)
+/// - `Texture3D` -> `Tex3D` with `depth_or_array_layers == depth_or_array_size`
+/// - `Texture1D` / `Unknown` / unknown DXGI format / failed validation -> `None`
+///   (fail closed to native D3D12; never a guessed dimension)
+/// - `mip_levels == 0` (D3D12 "full mip chain") expands via `max_mip_levels`.
 pub fn resource_desc_to_imported_kind(rec: &ResourceDescRecord) -> Option<ImportedResourceKind> {
     const D3D12_FLAG_ALLOW_RT: u32 = 0x1;
     const D3D12_FLAG_ALLOW_DSV: u32 = 0x2;
@@ -772,12 +786,25 @@ pub fn resource_desc_to_imported_kind(rec: &ResourceDescRecord) -> Option<Import
             {
                 usage |= TextureUsageFlags::STORAGE;
             }
+            // `D3D12_RESOURCE_DESC.MipLevels == 0` means "all mip levels" (the full
+            // chain), NOT 1: expand it so the Vulkan image gets the real mip count
+            // instead of a silently truncated single-mip import.
+            let mip_levels = if rec.mip_levels == 0 {
+                let d_mips = if rec.dimension == ResourceDimension::Texture3D {
+                    u32::from(rec.depth_or_array_size.max(1))
+                } else {
+                    1
+                };
+                max_mip_levels(width, rec.height, d_mips).max(1)
+            } else {
+                u32::from(rec.mip_levels)
+            };
             let desc = SharedD3d12TextureDesc {
                 dimension,
                 width,
                 height: rec.height,
                 depth_or_array_layers: u32::from(rec.depth_or_array_size.max(1)),
-                mip_levels: u32::from(rec.mip_levels.max(1)),
+                mip_levels,
                 sample_count: rec.sample_count.max(1),
                 format,
                 usage,
@@ -5184,6 +5211,265 @@ mod tests {
         };
         let bkind = resource_desc_to_imported_kind(&buf_desc).expect("UAV buffer maps");
         assert!(bkind.is_buffer());
+    }
+
+    fn tex_rec(
+        dimension: ResourceDimension,
+        width: u64,
+        height: u32,
+        depth_or_array_size: u16,
+        mip_levels: u16,
+        dxgi_format: u32,
+        sample_count: u32,
+        flags: u32,
+    ) -> ResourceDescRecord {
+        ResourceDescRecord {
+            resource_id: 900,
+            ptr: 0x9000,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension,
+            width,
+            height,
+            depth_or_array_size,
+            mip_levels,
+            dxgi_format,
+            sample_count,
+            sample_quality: 0,
+            flags,
+            heap_type: Some(1),
+            heap_flags: 0,
+            gpu_va_start: None,
+            gpu_va_size: None,
+        }
+    }
+
+    fn import_c_for(rec: &ResourceDescRecord) -> ArkVkResourceImportC {
+        let kind = resource_desc_to_imported_kind(rec).expect("record maps to an imported kind");
+        build_resource_import_c(900, 1, 0xABCD, TEST_LUID, kind)
+    }
+
+    #[test]
+    fn resource_dims_single_2d_preserves_layers_mips_and_samples() {
+        let rec = tex_rec(
+            ResourceDimension::Texture2D,
+            1920,
+            1080,
+            1,
+            4,
+            dxgi_format::R16G16B16A16_FLOAT,
+            1,
+            0x1 | 0x4,
+        );
+        let imp = import_c_for(&rec);
+        assert_eq!(imp.import_kind, ARK_VK_IMPORT_KIND_TEXTURE_2D);
+        assert_eq!((imp.width, imp.height), (1920, 1080));
+        assert_eq!(imp.depth_or_array_layers, 1);
+        assert_eq!(imp.mip_levels, 4);
+        assert_eq!(imp.sample_count, 1);
+        assert_eq!(imp.dxgi_format, dxgi_format::R16G16B16A16_FLOAT);
+    }
+
+    #[test]
+    fn resource_dims_2d_array_and_cube_six_layers_map_to_tex_2d_array() {
+        // Generic multi-layer 2D array.
+        let arr = tex_rec(
+            ResourceDimension::Texture2D,
+            512,
+            512,
+            16,
+            3,
+            dxgi_format::R8G8B8A8_UNORM,
+            1,
+            0x1,
+        );
+        let imp = import_c_for(&arr);
+        assert_eq!(imp.import_kind, ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY);
+        assert_eq!(imp.depth_or_array_layers, 16);
+        assert_eq!(imp.mip_levels, 3);
+
+        // D3D12 cube textures are Texture2D resources with ArraySize == 6.
+        let cube = tex_rec(
+            ResourceDimension::Texture2D,
+            256,
+            256,
+            6,
+            1,
+            dxgi_format::R8G8B8A8_UNORM,
+            1,
+            0,
+        );
+        let imp = import_c_for(&cube);
+        assert_eq!(imp.import_kind, ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY);
+        assert_eq!(imp.depth_or_array_layers, 6);
+        assert_eq!(imp.mip_levels, 1);
+    }
+
+    #[test]
+    fn resource_dims_msaa_2d_propagates_sample_count() {
+        let rec = tex_rec(
+            ResourceDimension::Texture2D,
+            1920,
+            1080,
+            1,
+            1,
+            dxgi_format::R8G8B8A8_UNORM,
+            4,
+            0x1,
+        );
+        let imp = import_c_for(&rec);
+        assert_eq!(imp.import_kind, ARK_VK_IMPORT_KIND_TEXTURE_2D);
+        assert_eq!(imp.sample_count, 4);
+        assert_eq!(imp.depth_or_array_layers, 1);
+        assert_eq!(imp.mip_levels, 1);
+    }
+
+    #[test]
+    fn resource_dims_texture_3d_preserves_depth_and_mips() {
+        let rec = tex_rec(
+            ResourceDimension::Texture3D,
+            128,
+            128,
+            32,
+            3,
+            dxgi_format::R8G8B8A8_UNORM,
+            1,
+            0x4,
+        );
+        let imp = import_c_for(&rec);
+        assert_eq!(imp.import_kind, ARK_VK_IMPORT_KIND_TEXTURE_3D);
+        assert_eq!(imp.depth_or_array_layers, 32);
+        assert_eq!(imp.mip_levels, 3);
+        // Estimated import size must account for the full volume, not one slice.
+        let vol = resource_desc_to_imported_kind(&rec).expect("3D volume maps");
+        let flat = resource_desc_to_imported_kind(&tex_rec(
+            ResourceDimension::Texture3D,
+            128,
+            128,
+            1,
+            3,
+            dxgi_format::R8G8B8A8_UNORM,
+            1,
+            0x4,
+        ))
+        .expect("single-slice 3D maps");
+        assert!(vol.estimated_byte_size() > flat.estimated_byte_size() * 8);
+    }
+
+    #[test]
+    fn resource_dims_mip_levels_zero_expands_to_full_d3d12_chain() {
+        // D3D12 MipLevels==0 means "all mip levels": 256x128 -> 9 levels, 64^3 -> 7.
+        let rec2d = tex_rec(
+            ResourceDimension::Texture2D,
+            256,
+            128,
+            1,
+            0,
+            dxgi_format::R8G8B8A8_UNORM,
+            1,
+            0,
+        );
+        assert_eq!(import_c_for(&rec2d).mip_levels, 9);
+
+        let rec3d = tex_rec(
+            ResourceDimension::Texture3D,
+            64,
+            64,
+            64,
+            0,
+            dxgi_format::R8G8B8A8_UNORM,
+            1,
+            0,
+        );
+        let imp3d = import_c_for(&rec3d);
+        assert_eq!(imp3d.import_kind, ARK_VK_IMPORT_KIND_TEXTURE_3D);
+        assert_eq!(imp3d.depth_or_array_layers, 64);
+        assert_eq!(imp3d.mip_levels, 7);
+    }
+
+    #[test]
+    fn resource_dims_zero_array_size_clamps_to_single_layer() {
+        let rec = tex_rec(
+            ResourceDimension::Texture2D,
+            64,
+            64,
+            0,
+            1,
+            dxgi_format::R8G8B8A8_UNORM,
+            1,
+            0,
+        );
+        let imp = import_c_for(&rec);
+        assert_eq!(imp.import_kind, ARK_VK_IMPORT_KIND_TEXTURE_2D);
+        assert_eq!(imp.depth_or_array_layers, 1);
+    }
+
+    #[test]
+    fn resource_dims_unsupported_dimensions_and_formats_fail_closed() {
+        for dim in [ResourceDimension::Texture1D, ResourceDimension::Unknown] {
+            let rec = tex_rec(dim, 256, 1, 1, 1, dxgi_format::R8G8B8A8_UNORM, 1, 0);
+            assert_eq!(resource_desc_to_imported_kind(&rec), None, "{dim:?} must fail closed");
+        }
+        // DXGI_FORMAT_UNKNOWN (0) has no D3d12ResourceFormat mapping.
+        let rec = tex_rec(ResourceDimension::Texture2D, 256, 256, 1, 1, 0, 1, 0);
+        assert_eq!(resource_desc_to_imported_kind(&rec), None);
+    }
+
+    #[test]
+    fn resource_dims_buffer_maps_to_buffer_import_kind() {
+        // Typed/Raw/Structured buffers are all D3D12 Buffer-dimension resources.
+        let rec = tex_rec(ResourceDimension::Buffer, 4096, 1, 1, 1, 0, 1, 0x4);
+        let kind = resource_desc_to_imported_kind(&rec).expect("buffer maps");
+        assert!(kind.is_buffer());
+        let imp = build_resource_import_c(901, 1, 0xABCD, TEST_LUID, kind);
+        assert_eq!(imp.import_kind, ARK_VK_IMPORT_KIND_BUFFER);
+        assert_eq!(imp.depth_or_array_layers, 1);
+        assert_eq!(imp.mip_levels, 1);
+        assert_eq!(imp.size_bytes, 4096);
+    }
+
+    #[test]
+    fn resource_dims_block_compressed_texture_drops_rt_and_storage_usage() {
+        let rec = tex_rec(
+            ResourceDimension::Texture2D,
+            512,
+            512,
+            1,
+            2,
+            dxgi_format::BC7_UNORM,
+            1,
+            0x1 | 0x4,
+        );
+        match resource_desc_to_imported_kind(&rec).expect("BC7 texture maps") {
+            ImportedResourceKind::Texture(tex) => {
+                assert_eq!(tex.dimension, TextureDimension::Tex2D);
+                assert_eq!(tex.mip_levels, 2);
+                assert!(!tex.usage.contains(TextureUsageFlags::COLOR_ATTACHMENT));
+                assert!(!tex.usage.contains(TextureUsageFlags::STORAGE));
+                assert!(tex.usage.contains(TextureUsageFlags::SAMPLED));
+            }
+            other => panic!("expected texture kind, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn resource_dims_depth_texture_gets_depth_stencil_not_color_usage() {
+        let rec = tex_rec(
+            ResourceDimension::Texture2D,
+            1920,
+            1080,
+            1,
+            1,
+            dxgi_format::D32_FLOAT,
+            1,
+            0x1 | 0x2,
+        );
+        match resource_desc_to_imported_kind(&rec).expect("depth texture maps") {
+            ImportedResourceKind::Texture(tex) => {
+                assert!(tex.usage.contains(TextureUsageFlags::DEPTH_STENCIL_ATTACHMENT));
+                assert!(!tex.usage.contains(TextureUsageFlags::COLOR_ATTACHMENT));
+            }
+            other => panic!("expected texture kind, got {other:?}"),
+        }
     }
 
     #[test]
