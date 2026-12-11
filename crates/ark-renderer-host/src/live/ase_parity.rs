@@ -1434,6 +1434,7 @@ fn build_ase_landscape_heightmap_mesh(
                 pos: positions[iy * n + ix],
                 normal: nrm,
                 uv: uvs[iy * n + ix],
+                tangent: ark_ue_bridge::live_mesh::orthonormal_tangent(nrm),
             });
         }
     }
@@ -1624,6 +1625,7 @@ pub(crate) fn decode_ase_skeletal_lod0<R: MemoryReader>(
             pos,
             normal: nrm,
             uv,
+            tangent: ark_ue_bridge::live_mesh::orthonormal_tangent(nrm),
             joints,
             weights,
         });
@@ -1976,6 +1978,7 @@ impl LiveState {
                     is_rock_name: false,
                     is_bark_name: false,
                     is_obelisk_name: false,
+                    has_tangents: true,
                 };
                 self.skeletal_meshes.insert(
                     lod.skeletal_mesh_ptr,
