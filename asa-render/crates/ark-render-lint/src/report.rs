@@ -35,10 +35,10 @@ fn action_target(diag: &crate::rules::Diagnostic) -> String {
     };
     match diag.code.as_str() {
         "E001" => format!(
-            "`asa-render/crates/ark-ue-bridge/src/live_mesh/nanite/budgeted.rs :: decode_static_mesh_nanite_budgeted_diag` -> inspect exact `fallback_reason` on {ctx}; remove the rejecting page/budget gate (see `asa-render/crates/ark-ue-bridge/src/live_mesh/nanite/selection.rs :: select_best_error_tier_within_budget` and `asa-render/crates/ark-renderer-host/src/live/cache_mesh.rs :: decode_nanite_within_budget_diag`)"
+            "`asa-render/crates/ark-ue-bridge/src/live_mesh/nanite/budgeted.rs :: decode_static_mesh_nanite_budgeted_diag` -> inspect exact `fallback_reason` on {ctx}; remove the rejecting page/budget gate (see `asa-render/crates/ark-ue-bridge/src/live_mesh/nanite/selection.rs :: select_best_error_tier_within_budget` and `asa-render/crates/ark-renderer-host/src/live/cache_mesh/decode.rs :: decode_nanite_within_budget_diag`)"
         ),
         "W001" => format!(
-            "`asa-render/crates/ark-ue-bridge/src/live_mesh/nanite/selection.rs :: select_best_error_tier_within_budget` -> raise the error tier / tri budget for {ctx} so decoded tris reach the authored Nanite input (also check `asa-render/crates/ark-renderer-host/src/live/cache_mesh.rs :: decode_nanite_within_budget_diag`)"
+            "`asa-render/crates/ark-ue-bridge/src/live_mesh/nanite/selection.rs :: select_best_error_tier_within_budget` -> raise the error tier / tri budget for {ctx} so decoded tris reach the authored Nanite input (also check `asa-render/crates/ark-renderer-host/src/live/cache_mesh/decode.rs :: decode_nanite_within_budget_diag`)"
         ),
         "E002" => format!(
             "`asa-render/crates/ark-renderer-host/src/live/cache_tex/decode.rs :: ensure_material_with_fallback` -> bind the real SRV/shader resources for {ctx} instead of the fallback/neutral view, and record VerifiedDrawBindings provenance (channel mapping in `asa-render/crates/ark-renderer-host/src/live/cache_tex/shading.rs`)"
@@ -49,7 +49,7 @@ fn action_target(diag: &crate::rules::Diagnostic) -> String {
         "E003" => {
             if hay.contains("srgb") || hay.contains("bc5") || hay.contains("normal") {
                 format!(
-                    "`asa-render/crates/ark-ue-bridge/src/live_mesh/material_vt.rs :: score_normal_candidate` -> fix sRGB/BC5 handling for {ctx}: upload normal/ORM as linear (never sRGB) and read authored dims from the VT/UTexture2D header (see `asa-render/crates/ark-renderer-host/src/live/cache_tex/decode.rs :: uploaded_tex_meta_map`)"
+                    "`asa-render/crates/ark-ue-bridge/src/live_mesh/material_vt/scoring.rs :: score_normal_candidate` -> fix sRGB/BC5 handling for {ctx}: upload normal/ORM as linear (never sRGB) and read authored dims from the VT/UTexture2D header (see `asa-render/crates/ark-renderer-host/src/live/cache_tex/decode.rs :: uploaded_tex_meta_map`)"
                 )
             } else {
                 format!(
@@ -67,7 +67,7 @@ fn action_target(diag: &crate::rules::Diagnostic) -> String {
             "`asa-render/crates/ark-ue-bridge/src/live_mesh/landscape/weightmap.rs :: sample_kind_weight` -> fix the projection/cull sample for {ctx} so terrain layers are not culled or mis-projected at tile edges"
         ),
         "E005" => format!(
-            "`asa-render/crates/ark-ue-bridge/src/live_mesh/landscape/clutter.rs :: generate_landscape_clutter` -> inspect why spawn tile returns 0 instances for {ctx} and remove the rejecting height/weight gate (host upload: `asa-render/crates/ark-renderer-host/src/live/cache_mesh.rs :: extract_landscape_weightmap_and_clutter`)"
+            "`asa-render/crates/ark-ue-bridge/src/live_mesh/landscape/clutter.rs :: generate_landscape_clutter` -> inspect why spawn tile returns 0 instances for {ctx} and remove the rejecting height/weight gate (host upload: `asa-render/crates/ark-renderer-host/src/live/cache_mesh/decode.rs :: extract_landscape_weightmap_and_clutter`)"
         ),
         "E006" => format!(
             "`asa-render/crates/ark-ue-bridge/src/live_scene.rs :: classify` -> fix the missing/wrong lighting presence flag for {ctx} (sun/sky/fog/water level), then match vanilla in `asa-render/crates/ark-vk-renderer/src/live.wgsl :: eval_ibl_ambient`"
@@ -90,7 +90,7 @@ fn action_target(diag: &crate::rules::Diagnostic) -> String {
             }
         }
         "E009" => format!(
-            "`asa-render/crates/ark-renderer-host/src/live/mod.rs :: build_parity_audit_with_reader` -> emit the missing audit section for {ctx} in parity-audit.json, or mark it EvidenceStatus::ProvenAbsent with a non-empty reason (never an empty/omitted PASS)"
+            "`asa-render/crates/ark-renderer-host/src/live/audit.rs :: build_parity_audit_with_reader` -> emit the missing audit section for {ctx} in parity-audit.json, or mark it EvidenceStatus::ProvenAbsent with a non-empty reason (never an empty/omitted PASS)"
         ),
         "E010" => {
             let lower_detail = format!("{name} {detail}").to_lowercase();
