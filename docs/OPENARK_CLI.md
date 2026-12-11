@@ -26,6 +26,8 @@ stdout/stderr/exit code. Internal commands always print capped summaries.
 | `openark files <path>` | per-file line-count probes |
 | `openark artifacts <stem> [--all]` | directory-listing "where is the DLL" hunts (+ sha256, newest per kind) |
 | `openark verify <crate> [--xwin] [--local]` | hand-rolled `compute` invocations — remote cargo test, summary only |
+| `openark search <pattern> [path...]` | rg / grep / Select-String fragmentation (one capped dialect) |
+| `openark env [--remote]` | ssh/which/compute-status probe chains (local + GPU + dev-box facts) |
 
 ## Delegated commands (registry in `tools/openark.ts`, audited 2026-12-10)
 
@@ -36,7 +38,8 @@ Run & prove: `grind`, `bench`, `perf`, `parity`, `prove` (prove-renderer.ts),
 `rcon`, `save`, `setup-server`, `ram`, `issues`. Package: `thin`
 (install-thin / install-ase-thin), `patcher`, `live`, `publish-dll`, `seed`.
 Data: `assets`, `sdk`, `maps`, `panel-data`, binaries `pdb` (pdbscan),
-`tool` (asatool). Meta: `setup-worktree`, `timeacct`, `users-see`.
+`tool` (asatool). Meta: `setup-worktree`, `timeacct`, `users-see`, `usage`
+(transcript tool/command rankings — see below).
 
 Dual-repo commands (`check`, `grind`, `bench`, `parity`, `ship`, `thin`)
 resolve by cwd repo first; `--repo=` overrides.
@@ -52,3 +55,17 @@ resolve by cwd repo first; `--repo=` overrides.
 
 Retired: the old standalone dev tool (2026-12-10) — its commands live on as
 `pack` / `symbols` / `files` / `artifacts` / `verify` above.
+
+## What agents actually ran (ranked audit, 2026-12-10)
+
+`openark usage [--since today|6h|24h] [--all]` re-runs this analysis from the
+OpenCode + T3 transcript stores. Full-day ARK-only snapshot at build time:
+9,216 tool events, 599 failures (6.5%).
+
+- Reads are the #1 tool (~36% of all events; `mod.rs` read 24×, `pass_router.rs` 14×) → `pack` / `symbols`.
+- Shell commands fail 14–18%. The cargo-test family (~347 calls across local/remote/xwin forms) failed ~50% and burned ~3.4 hours of cumulative agent-wait → `verify` (baked-in compute syntax, remote by default).
+- Search ran in 4 dialects (rg 257×, Select-String 105×, grep tool 50×, file_search 54×) → `search`.
+- Environment probing (`ssh` chains, `compute status` 64×, `which` probes) → `env`. Note: there is no `dev-box` SSH alias on Jon's PC — those probes always DNS-failed; the real alias is `ark`.
+- Exact-duplicate waste: same Voltage page built 52×, `compute status --fast` 25×, `compute --help` 10×, one line-count probe 10×.
+- Presentation overhead: Voltage builds 87×, html renders 74×, previews 20×, thread-wait polls 73× (2,918s cumulative).
+- Already-covered by delegations, confirmed by volume: asatool ~416 calls (`tool`), pdbscan 41 (`pdb`), git read-only probes ~380 (`pack` covers status/log).

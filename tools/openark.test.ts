@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { REGISTRY, findArtifacts, openarkRoots, parseSymbols, pickRepo, summarizeCargoOutput, verifyCommands } from "./openark.ts";
+import { REGISTRY, compileSearch, findArtifacts, findMatchesInText, openarkRoots, parseSymbols, pickRepo, summarizeCargoOutput, verifyCommands } from "./openark.ts";
 
 describe("parseSymbols", () => {
   test("finds pub items, skips private and comments", () => {
@@ -86,6 +86,24 @@ describe("findArtifacts", () => {
     } finally {
       process.chdir(prevCwd);
     }
+  });
+});
+
+describe("search", () => {
+  test("regex hits with line numbers, capped", () => {
+    const text = "fn alpha() {}\nfn beta() {}\n// alpha again\nfn gamma() {}";
+    const hits = findMatchesInText("src/lib.rs", text, "alpha|beta", 2);
+    expect(hits.map((h) => h.line)).toEqual([1, 2]);
+    expect(hits[0]?.text).toContain("fn alpha");
+  });
+
+  test("invalid regex falls back to literal", () => {
+    expect(compileSearch("fn (unclosed").test("call fn (unclosed here")).toBe(true);
+    expect(findMatchesInText("a.rs", "fn (unclosed\nfn closed", "fn (unclosed", 5)).toHaveLength(1);
+  });
+
+  test("no match returns empty", () => {
+    expect(findMatchesInText("a.rs", "nothing here", "absent", 5)).toEqual([]);
   });
 });
 

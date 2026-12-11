@@ -264,6 +264,165 @@ async function runCapture(argv: string[], cwd: string): Promise<{ code: number; 
   return { code, out: `${so}\n${se}` };
 }
 
+async function runCaptureTimeout(argv: string[], timeoutMs: number): Promise<{ code: number; out: string }> {
+  const proc = Bun.spawn(argv, { stdout: "pipe", stderr: "pipe" });
+  const timer = setTimeout(() => {
+    try {
+      proc.kill();
+    } catch {
+      // already exited
+    }
+  }, timeoutMs);
+  try {
+    const [so, se, code] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
+    return { code, out: `${so}\n${se}` };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// ---------- search (replaces rg/Select-String/grep fragmentation: 466 calls on 2026-12-10) ----------
+
+export interface SearchHit {
+  file: string;
+  line: number;
+  text: string;
+}
+
+const SEARCH_EXTS = new Set([".rs", ".ts", ".mts", ".cts", ".js", ".mjs", ".toml", ".md", ".json", ".wgsl", ".c", ".h", ".cpp"]);
+const SEARCH_SKIP_DIRS = new Set(["target", "node_modules", ".git", "dist", ".runs", ".t3"]);
+
+export function compileSearch(pattern: string): RegExp {
+  try {
+    return new RegExp(pattern);
+  } catch {
+    return new RegExp(pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  }
+}
+
+export function findMatchesInText(file: string, text: string, pattern: string, max: number): SearchHit[] {
+  const re = compileSearch(pattern);
+  const hits: SearchHit[] = [];
+  const lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length && hits.length < max; i++) {
+    const line = lines[i] ?? "";
+    if (re.test(line)) hits.push({ file, line: i + 1, text: line.trim().slice(0, 180) });
+  }
+  return hits;
+}
+
+async function collectSearchFiles(targets: string[]): Promise<string[]> {
+  const out: string[] = [];
+  const walk = async (p: string): Promise<void> => {
+    let entries: import("node:fs").Dirent[];
+    try {
+      const { readdirSync } = await import("node:fs");
+      entries = readdirSync(p, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      const full = path.join(p, e.name);
+      if (e.isDirectory()) {
+        if (!SEARCH_SKIP_DIRS.has(e.name)) await walk(full);
+      } else if (SEARCH_EXTS.has(path.extname(e.name).toLowerCase())) {
+        out.push(full);
+      }
+    }
+  };
+  for (const t of targets) {
+    const abs = path.resolve(t);
+    if (!existsSync(abs)) continue;
+    if (abs.endsWith(path.sep) || !/\.[a-z0-9]+$/i.test(abs)) await walk(abs);
+    else out.push(abs);
+  }
+  out.sort();
+  return out;
+}
+
+export async function searchPaths(pattern: string, targets: string[], max: number): Promise<{ hits: SearchHit[]; files: number; truncated: boolean }> {
+  const files = await collectSearchFiles(targets);
+  const hits: SearchHit[] = [];
+  let truncated = false;
+  for (const f of files) {
+    let st: import("node:fs").Stats;
+    try {
+      const { statSync: ss } = await import("node:fs");
+      st = ss(f);
+    } catch {
+      continue;
+    }
+    if (st.size > 512 * 1024) continue;
+    const text = await Bun.file(f).text();
+    if (text.slice(0, 2048).includes("\0")) continue; // binary sniff
+    const rel = path.relative(process.cwd(), f).replace(/\\/g, "/");
+    for (const h of findMatchesInText(rel, text, pattern, max - hits.length)) {
+      hits.push(h);
+      if (hits.length >= max) {
+        truncated = true;
+        break;
+      }
+    }
+    if (truncated) break;
+  }
+  return { hits, files: files.length, truncated };
+}
+
+// ---------- env (replaces ssh/which/compute-status probe chains: 64+101+25 calls on 2026-12-10) ----------
+
+export interface EnvFacts {
+  platform: string;
+  arch: string;
+  bun: string | null;
+  cwd: string;
+  repos: Record<RepoId, string | null>;
+  which: Record<string, string | null>;
+  computeStatus: string[] | { error: string };
+  gpu: string | null;
+  remote?: string[] | { error: string };
+}
+
+export async function collectEnv(remote: boolean): Promise<EnvFacts> {
+  const roots = openarkRoots();
+  const which: Record<string, string | null> = {};
+  for (const name of ["bun", "cargo", "compute", "ssh", "rg", "git"]) {
+    which[name] = Bun.which(name);
+  }
+  let computeStatus: EnvFacts["computeStatus"] = { error: "compute not on PATH" };
+  if (which.compute) {
+    const r = await runCaptureTimeout([which.compute, "status", "--fast"], 20_000).catch((e) => ({ code: -1, out: String(e) }));
+    computeStatus = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 6);
+    if (!computeStatus.length) computeStatus = { error: `compute status exited ${r.code} with no output` };
+  }
+  let gpu: string | null = null;
+  if (which["nvidia-smi"] || Bun.which("nvidia-smi")) {
+    const r = await runCaptureTimeout(["nvidia-smi", "--query-gpu=name,utilization.gpu,memory.used,memory.total", "--format=csv,noheader"], 10_000).catch(() => null);
+    gpu = r ? (r.out.split(/\r?\n/).find(Boolean)?.trim() ?? null) : null;
+  }
+  let remoteFacts: EnvFacts["remote"];
+  if (remote) {
+    if (!which.ssh) remoteFacts = { error: "ssh not on PATH" };
+    else {
+      // NOTE: there is no `dev-box` ssh alias on this PC (probes to it always
+      // DNS-fail — a top repeated failure); the real alias is `ark`.
+      const r = await runCaptureTimeout([which.ssh, "ark", "hostname; which cargo cargo-xwin spirv-val; ls /usr/share/vulkan/icd.d/lvp_icd.json 2>/dev/null; echo ok"], 30_000).catch((e) => ({ code: -1, out: String(e) }));
+      const lines = r.out.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 8);
+      remoteFacts = lines.length ? lines : { error: `ssh ark exited ${r.code}: ${r.out.slice(0, 160)}` };
+    }
+  }
+  return {
+    platform: process.platform,
+    arch: process.arch,
+    bun: process.versions.bun ?? null,
+    cwd: process.cwd(),
+    repos: { asa: roots.asa ?? null, ark: roots.ark ?? null },
+    which,
+    computeStatus,
+    gpu,
+    ...(remoteFacts !== undefined ? { remote: remoteFacts } : {}),
+  };
+}
+
 // ---------- registry (delegations to existing tools) ----------
 
 export type RepoId = "asa" | "ark";
@@ -320,6 +479,7 @@ export const REGISTRY: Delegation[] = [
   { name: "setup-worktree", group: "meta", blurb: "worktree bootstrap (links, junctions, cache)", script: { ark: "tools/worktree-setup.ts" } },
   { name: "timeacct", group: "meta", blurb: "agent wall-time accounting from transcripts", script: { ark: "tools/timeacct.ts" } },
   { name: "users-see", group: "meta", blurb: "enforce 'Users see:' line on UI/gameplay changes", script: { ark: "tools/check-users-see.ts" } },
+  { name: "usage", group: "meta", blurb: "rank agent tool/command usage + failures from transcripts", script: { asa: "tools/usage.ts", ark: "tools/usage.ts" } },
 ];
 
 const INTERNAL: Record<string, { blurb: string; usage: string }> = {
@@ -328,6 +488,8 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   files: { blurb: ".rs files + line counts", usage: "openark files <path> [--json]" },
   artifacts: { blurb: "newest built dll/exe/rlib/pdb by stem (+sha256)", usage: "openark artifacts <stem> [--all] [--json]" },
   verify: { blurb: "remote cargo test (+xwin) for one crate, summary only", usage: "openark verify <crate|path> [--xwin] [--local] [--dry-run] [--json]" },
+  search: { blurb: "capped regex search over repo files (one dialect for rg/grep/Select-String)", usage: "openark search <pattern> [path...] [--max=N] [--files] [--json]" },
+  env: { blurb: "local + compute + GPU (+ optional dev-box) environment facts, one call", usage: "openark env [--remote] [--json]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -531,6 +693,53 @@ async function cmdVerify(args: string[]): Promise<number> {
   return allOk ? 0 : 1;
 }
 
+async function cmdSearch(args: string[]): Promise<number> {
+  const max = Number(args.find((a) => a.startsWith("--max="))?.slice(6) ?? 40);
+  const filesOnly = args.includes("--files");
+  const json = wantsJson(args);
+  const positional = args.filter((a) => !a.startsWith("--"));
+  const [pattern, ...paths] = positional;
+  if (!pattern) {
+    console.log(`usage: ${INTERNAL.search?.usage}`);
+    return 2;
+  }
+  const { hits, files, truncated } = await searchPaths(pattern, paths.length ? paths : ["."], Number.isFinite(max) && max > 0 ? max : 40);
+  if (filesOnly) {
+    const names = [...new Set(hits.map((h) => h.file))];
+    console.log(json ? JSON.stringify({ files: names, matches: hits.length, scanned: files, truncated }, null, 1) : names.join("\n") || "(no matches)");
+    return hits.length ? 0 : 1;
+  }
+  if (json) {
+    console.log(JSON.stringify({ matches: hits, scanned: files, truncated }, null, 1));
+    return hits.length ? 0 : 1;
+  }
+  for (const h of hits) console.log(`${h.file}:${h.line} ${h.text}`);
+  if (!hits.length) console.log("(no matches)");
+  console.log(`# ${hits.length} matches in ${files} files${truncated ? " (capped — raise --max)" : ""}`);
+  return hits.length ? 0 : 1;
+}
+
+async function cmdEnv(args: string[]): Promise<number> {
+  const facts = await collectEnv(args.includes("--remote"));
+  if (wantsJson(args)) {
+    console.log(JSON.stringify(facts, null, 1));
+    return 0;
+  }
+  console.log(`platform=${facts.platform}/${facts.arch} bun=${facts.bun ?? "?"} cwd=${facts.cwd}`);
+  console.log(`repos: asa=${facts.repos.asa ?? "-"} ark=${facts.repos.ark ?? "-"}`);
+  for (const [name, p] of Object.entries(facts.which)) console.log(`which ${name}: ${p ?? "NOT FOUND"}`);
+  console.log("compute status --fast:");
+  if (Array.isArray(facts.computeStatus)) for (const l of facts.computeStatus) console.log(`  ${l}`);
+  else console.log(`  unavailable: ${facts.computeStatus.error}`);
+  console.log(`gpu: ${facts.gpu ?? "none/unavailable"}`);
+  if (facts.remote !== undefined) {
+    console.log("ssh ark (dev-box):");
+    if (Array.isArray(facts.remote)) for (const l of facts.remote) console.log(`  ${l}`);
+    else console.log(`  unavailable: ${facts.remote.error}`);
+  }
+  return 0;
+}
+
 function gitOut(args: string[], cwd: string): string {
   try {
     const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
@@ -604,6 +813,10 @@ export async function main(argv: string[]): Promise<number> {
       return cmdArtifacts(rest);
     case "verify":
       return cmdVerify(rest);
+    case "search":
+      return cmdSearch(rest);
+    case "env":
+      return cmdEnv(rest);
   }
   const entry = REGISTRY.find((e) => e.name === cmd);
   if (entry) return delegate(entry, rest);
