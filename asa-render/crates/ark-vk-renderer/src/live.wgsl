@@ -484,7 +484,9 @@ fn rayleigh_sun_transmittance(sun_dir: vec3f) -> vec3f {
     return trans * vec3f(1.08, 1.00, 0.94);
 }
 
-fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
+// Stage 3C.2: aerial fog factor (0.0..0.86) extracted from apply_aerial_fog so emissive
+// (Obelisk beam / energy core) can be attenuated by the same haze before fog compositing.
+fn aerial_fog_factor(world_pos: vec3f) -> f32 {
     // Physical UE5 UExponentialHeightFogComponent analytical exp2 line integral relative to
     // camera-relative fog reference plane (`frame.post_params.w`, <= 0.0) + USkyAtmosphereComponent
     // Rayleigh/Mie aerial perspective. Never evaluates against world Z = 0 when camera is at -14400 cm!
@@ -493,7 +495,7 @@ fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
     let fog_start = max(frame.fog_start_cloud_bounds.x, 0.0);
     let eff = max(dist - fog_start, 0.0);
     if (eff <= 1.0) {
-        return color;
+        return 0.0;
     }
 
     let raw_fog_density = max(frame.sky_horizon_fog.w, 0.0);
@@ -525,7 +527,41 @@ fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
     let tau_aerial = min(dist_m * (0.00080 * aerial_height_scale * aerial_density_scale), 2.6);
 
     let tau_total = max(tau_height + tau_aerial, 0.0);
-    let fog = clamp(1.0 - exp2(-tau_total), 0.0, 0.86);
+    return clamp(1.0 - exp2(-tau_total), 0.0, 0.86);
+}
+
+fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
+    let fog = aerial_fog_factor(world_pos);
+    if (fog <= 0.0) {
+        return color;
+    }
+    let dist = length(world_pos);
+    let ray_dir = world_pos / max(dist, 1.0);
+    let raw_fog_density = max(frame.sky_horizon_fog.w, 0.0);
+
+    // Re-derive the aerial share for the fog inscatter color mix (must mirror aerial_fog_factor).
+    let fog_start = max(frame.fog_start_cloud_bounds.x, 0.0);
+    let eff = max(dist - fog_start, 0.0);
+    let fog_falloff = max(frame.fog_inscatter_falloff.w, 0.005);
+    let falloff_cm = fog_falloff * 0.001;
+    let fog_ref_z = min(frame.post_params.w, 0.0);
+    let start_z = ray_dir.z * min(dist, fog_start);
+    let h0 = max(start_z - fog_ref_z, 0.0);
+    let ray_dz = world_pos.z - start_z;
+    let x = clamp(falloff_cm * ray_dz, -12.0, 12.0);
+    let falloff_int = select((1.0 - exp2(-x)) / x, 0.6931472 - 0.2402265 * x, abs(x) < 0.01);
+    let eff_density = raw_fog_density / (1.0 + raw_fog_density * 28.0);
+    let tau_height = min(
+        (eff_density * 0.001) * eff * exp2(-clamp(falloff_cm * h0, 0.0, 12.0)) * falloff_int,
+        2.2,
+    );
+    let dist_m = eff * 0.01;
+    let h_end = max(world_pos.z - fog_ref_z, 0.0);
+    let h_mid_m = 0.5 * (h0 + h_end) * 0.01;
+    let aerial_height_scale = exp(-h_mid_m / 3600.0);
+    let aerial_density_scale = clamp(raw_fog_density / 0.018, 0.45, 1.60);
+    let tau_aerial = min(dist_m * (0.00080 * aerial_height_scale * aerial_density_scale), 2.6);
+    let tau_total = max(tau_height + tau_aerial, 1e-5);
 
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.14;
@@ -533,9 +569,19 @@ fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
     let height_fog_col = base_fog_col
         + frame.sun_color_exposure.rgb * vec3f(0.16, 0.11, 0.05) * (0.35 + sun_inscatter);
     let aerial_sky_col = sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.05)));
-    let aerial_share = clamp(tau_aerial / max(tau_total, 1e-5), 0.25, 0.85);
+    let aerial_share = clamp(tau_aerial / tau_total, 0.25, 0.85);
     let fog_col = mix(height_fog_col, aerial_sky_col, aerial_share);
     return mix(color, fog_col, fog);
+}
+
+// Stage 3C.2: distant emissive must veil into aerial haze like native UE5 (Obelisk beam was
+// neon white-purple through fog). Attenuate emissive by (1.0 - fog_factor * 0.85), gated to
+// >= 100 m so close-up emissives stay 100% vivid; apply BEFORE apply_aerial_fog composites.
+fn aerial_fog_attenuated_emissive(emissive_col: vec3f, world_pos: vec3f) -> vec3f {
+    let fog = aerial_fog_factor(world_pos);
+    let dist_gate = smoothstep(6000.0, 10000.0, length(world_pos));
+    let atten = mix(1.0, 1.0 - fog * 0.85, dist_gate);
+    return emissive_col * atten;
 }
 
 // UE4/UE5 Brian Karis analytical Environment BRDF split-sum approximation (energy-conserving IBL).
@@ -779,7 +825,12 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let is_flat_rock = has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk
             && cam_dist > 160.0 && surf_lit.roughness > 0.65 && surf_lit.metallic < 0.12
             && surf_grad < 0.030;
+        // Stage 3C.2: rocks/cliffs get +25% direct golden sun (below) and ~30% shadow-ambient cut.
+        var is_rock_surface = false;
+        var rock_sun_boost = 1.0;
         if (is_untextured_rock || is_flat_rock) {
+            is_rock_surface = true;
+            rock_sun_boost = 1.25;
             let p_m = in.world * 0.01;
             let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
             let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
@@ -788,7 +839,8 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             let bump_str = select(0.55, 0.28, has_normal_tex_u) * bump_fade_u;
             shade_n = perturb_normal_screen(in.world, shade_n, rock_h, bump_str);
             surf_lit.normal = shade_n;
-            let sandstone = mix(vec3f(0.30, 0.19, 0.10), vec3f(0.69, 0.45, 0.24), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
+            // Stage 3C.2: vibrant warm ochre-amber sandstone (R strong, G warm, B reduced; was olive-grey).
+            let sandstone = mix(vec3f(0.34, 0.205, 0.072), vec3f(0.74, 0.47, 0.18), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
             let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
             let detail_blend = select(0.62, 0.84, is_untextured_rock);
             surf_lit.albedo = mix(surf_lit.albedo, sandstone * pore_mod, detail_blend);
@@ -835,11 +887,12 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             uflags,
             v,
             sun_dir,
-            sun_rad * eff_shadow,
+            sun_rad * rock_sun_boost * eff_shadow,
             vec3<f32>(0.0),
             shore_wetness,
         );
 
+        var obelisk_core_col = vec3f(0.0);
         if ((uflags & MAT_FLAG_UNLIT) == 0u) {
             let wet = select(
                 0.0,
@@ -873,7 +926,9 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
                 }
             }
 
-            color += eval_ibl_ambient(shade_n, v, wet_albedo, wet_rough, surf_lit.metallic) * surf_lit.ao;
+            // Stage 3C.2: cut shadowed ambient/hemisphere fill ~30% on rocks (deep rich shadows).
+            let rock_ambient_scale = select(1.0, mix(0.68, 1.0, shadow), is_rock_surface);
+            color += eval_ibl_ambient(shade_n, v, wet_albedo, wet_rough, surf_lit.metallic) * surf_lit.ao * rock_ambient_scale;
             if (is_1p_mesh) {
                 // Physical skin subsurface wrap + live hemisphere beach/sky Lumen GI bounce on 1P hands.
                 // Stage 3B.1: stronger wrap + hemisphere fill + warm golden rim on knuckles/fingers.
@@ -889,10 +944,15 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             }
             if (is_obelisk && dot(surf_lit.emissive, vec3f(1.0)) < 1e-3) {
                 let core_band = smoothstep(0.62, 0.94, abs(sin(in.world.z * 0.00055))) * (1.0 - abs(shade_n.z));
-                color += vec3f(0.55, 0.14, 0.16) * core_band * 0.45;
+                obelisk_core_col = vec3f(0.55, 0.14, 0.16) * core_band * 0.45;
+                color += obelisk_core_col;
             }
         }
 
+        // Stage 3C.2: veil distant emissive (Obelisk beam) into aerial haze AFTER emissive is
+        // added, attenuating by (1.0 - fog_factor * 0.85) beyond 100 m; close-up stays vivid.
+        let emissive_total = surf_lit.emissive + obelisk_core_col;
+        color = color - emissive_total + aerial_fog_attenuated_emissive(emissive_total, in.world);
         color = apply_aerial_fog(color, in.world);
         return vec4f(color, 1.0);
     }
@@ -923,6 +983,9 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     let subsurface = in.mat_params.z;
     var cavity_ao = 1.0;
 
+    // Stage 3C.2: legacy rocks/cliffs get +25% direct sun (below) and ~30% shadow-ambient cut.
+    var is_rock_surface = false;
+    var rock_sun_boost = 1.0;
     if (is_obelisk) {
         // Crisp dark gunmetal-titanium Obelisk armor plating + glowing crimson energy core veins + micro panel seams
         let p_m = in.world * 0.01;
@@ -937,7 +1000,9 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         n = perturb_normal_screen(in.world, n, seam * 0.65 + micro_seam * 0.35, 0.38);
         roughness = mix(0.36, 0.16, seam);
     } else if (untextured && !alpha_masked) {
-        // Physically calibrated Island sandstone (linear RGB ratio 1.00 : 0.66 : 0.36 matching UE5 sunlit sandstone!)
+        is_rock_surface = true;
+        rock_sun_boost = 1.25;
+        // Stage 3C.2: vibrant warm ochre-amber sandstone (linear RGB ratio 1.00 : 0.64 : 0.25, was olive-grey)!
         let p_m = in.world * 0.01;
         let dist = length(in.world);
         let bump_fade = 1.0 - smoothstep(2200.0, 12000.0, dist);
@@ -946,7 +1011,7 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
         let height = n_med * 0.24 + n_fine * 0.38 + n_pore * 0.38;
         n = perturb_normal_screen(in.world, n, height, 0.60 * bump_fade);
-        let base_ochre = mix(vec3f(0.30, 0.19, 0.10), vec3f(0.67, 0.44, 0.24), n_med);
+        let base_ochre = mix(vec3f(0.34, 0.205, 0.072), vec3f(0.72, 0.46, 0.18), n_med);
         let base_rock = mix(albedo_raw, base_ochre, 0.86);
         let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
         cavity_ao = mix(0.48, 1.0, smoothstep(-0.20, 0.52, n.z));
@@ -965,10 +1030,12 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let is_pale_rock = dist > 160.0 && roughness > 0.72 && metallic < 0.1
             && (sat < 0.62 || tex_grad < 0.030);
         if (is_pale_rock) {
+            is_rock_surface = true;
+            rock_sun_boost = 1.25;
             let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
             let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
             let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
-            let sandstone = mix(vec3f(0.30, 0.19, 0.10), vec3f(0.67, 0.44, 0.24), clamp(luma * 0.55 + n_med * 0.45, 0.0, 1.0));
+            let sandstone = mix(vec3f(0.34, 0.205, 0.072), vec3f(0.72, 0.46, 0.18), clamp(luma * 0.55 + n_med * 0.45, 0.0, 1.0));
             let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
             let detail_blend = select(0.86, 0.72, tex_grad > 0.010);
             albedo = mix(albedo_raw, sandstone * pore_mod, detail_blend);
@@ -1034,10 +1101,10 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         cavity_ao *= canopy_occ;
         albedo = skin_albedo;
     } else {
-        color = eval_pbr(albedo, roughness, metallic, shade_n, v, sun_dir, sun_rad) * shadow;
+        color = eval_pbr(albedo, roughness, metallic, shade_n, v, sun_dir, sun_rad * rock_sun_boost) * shadow;
         if (subsurface > 0.01) {
             let wrap_n_dot_l = clamp((dot(shade_n, sun_dir) + 0.35) / 1.35, 0.0, 1.0);
-            color += albedo * sun_rad * (subsurface * 0.14 * wrap_n_dot_l) * shadow;
+            color += albedo * sun_rad * rock_sun_boost * (subsurface * 0.14 * wrap_n_dot_l) * shadow;
         }
     }
 
@@ -1057,12 +1124,18 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         }
     }
 
-    color += eval_ibl_ambient(shade_n, v, albedo, roughness, metallic) * cavity_ao;
+    // Stage 3C.2: cut shadowed ambient/hemisphere fill ~30% on rocks (deep rich shadows).
+    let rock_ambient_scale = select(1.0, mix(0.68, 1.0, shadow), is_rock_surface);
+    color += eval_ibl_ambient(shade_n, v, albedo, roughness, metallic) * cavity_ao * rock_ambient_scale;
+    var obelisk_core_col = vec3f(0.0);
     if (is_obelisk) {
         // Subtle crisp energy-core accent on vertical inner Obelisk facets
         let core_band = smoothstep(0.62, 0.94, abs(sin(in.world.z * 0.00055))) * (1.0 - abs(n.z));
-        color += vec3f(0.55, 0.14, 0.16) * core_band * 0.45;
+        obelisk_core_col = vec3f(0.55, 0.14, 0.16) * core_band * 0.45;
+        color += obelisk_core_col;
     }
+    // Stage 3C.2: veil distant emissive (Obelisk beam) into aerial haze beyond 100 m.
+    color = color - obelisk_core_col + aerial_fog_attenuated_emissive(obelisk_core_col, in.world);
     color = apply_aerial_fog(color, in.world);
     return vec4f(color, 1.0);
 }
@@ -1092,7 +1165,8 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let v = normalize(-in.world);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_tint = frame.sun_color_exposure.rgb * rayleigh_sun_transmittance(sun_dir);
-    let sun_rad = sun_tint * (effective_sun_intensity(frame.sun_dir_intensity.w) * 0.85);
+    // Stage 3C.2: +25% direct golden sun on terrain (0.85 -> 1.0625) for sunlit-vs-shadow contrast.
+    let sun_rad = sun_tint * (effective_sun_intensity(frame.sun_dir_intensity.w) * 1.0625);
 
     let h_above_water = in.world.z - frame.water_and_cam.x;
     let world_xy_m = in.uv * 4.0;
@@ -1172,7 +1246,8 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
 
     // Layer A: Triplanar Layered Sandstone / Cliff Rock with Crisp Slope Micro-Normals
     let rock_tri = triplanar_rock_strata(world_p_m, geom_n);
-    let cliff_ochre = mix(vec3f(0.28, 0.18, 0.095), vec3f(0.57, 0.375, 0.20), rock_tri.x);
+    // Stage 3C.2: vibrant warm ochre-amber cliff calibration (R strong, B reduced; was olive-grey).
+    let cliff_ochre = mix(vec3f(0.32, 0.20, 0.068), vec3f(0.66, 0.42, 0.155), rock_tri.x);
     let cliff_col = cliff_ochre * (0.90 + 0.36 * rock_tri.y);
     let cliff_rough = clamp(0.76 + 0.16 * (1.0 - rock_tri.y), 0.60, 0.94);
     let rock_h = rock_tri.x * 0.52 + rock_tri.y * 0.48;
@@ -1194,7 +1269,8 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let cavity_ao = mix(1.0, mix(0.68, 1.0, smoothstep(-0.15, 0.55, n.z)), w_rock);
     let shadow = sample_shadow(in.world, n, in.clip.xy) * sample_cloud_shadow_transmittance(in.world, sun_dir);
     var color = eval_pbr(albedo, clamp(roughness, 0.12, 0.96), 0.0, n, v, sun_dir, sun_rad) * shadow;
-    let shadow_occ = mix(0.88, 1.0, shadow) * cavity_ao;
+    // Stage 3C.2: cut shadowed ambient/hemisphere fill ~30% on terrain (0.88 -> 0.62 floor).
+    let shadow_occ = mix(0.62, 1.0, shadow) * cavity_ao;
     color += eval_ibl_ambient(n, v, albedo, clamp(roughness, 0.12, 0.96), 0.0) * shadow_occ;
     color = apply_aerial_fog(color, in.world);
     return vec4f(color, 1.0);
@@ -1608,10 +1684,10 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
 }
 
 fn aces_filmic(x_in: vec3f) -> vec3f {
-    // Stage 3B.1: tighter highlight shoulder above 0.80 — compresses HDR highlights before the
-    // ACES fit so sunlit sand rolls off instead of clipping (vk clip 10.31% -> target ~3.4% nat).
-    // Midtones (< 0.80) are untouched, so beach_shadow contrast is preserved.
-    let x = x_in / (1.0 + max(x_in - vec3f(0.80), vec3f(0.0)) * 0.28);
+    // Stage 3C.2: relax the 3B.1 ACES pre-shoulder — it compressed sunlit highlights too far
+    // (vk clip 0.50% vs nat 3.74%). Shoulder now starts only above 1.45 with gentle 0.10 roll-off,
+    // letting bright sunlight reach ~3.5% clip like native UE5. Midtones (< 1.45) untouched.
+    let x = x_in / (1.0 + max(x_in - vec3f(1.45), vec3f(0.0)) * 0.10);
     let a = 2.51;
     let b = 0.03;
     let c = 2.43;
