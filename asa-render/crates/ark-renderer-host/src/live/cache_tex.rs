@@ -2069,10 +2069,16 @@ fn is_solid_wood_material_name(lower: &str) -> bool {
     if !has_wood {
         return false;
     }
+    // UE5's `FoliageInteraction` (dino-walk bend) rides on wood/trunk masters
+    // (`MI_cut_surface_FoliageInteraction`); it is not leaf material, so strip
+    // it before the foliage rejection below.
+    let without_interaction = lower
+        .replace("foliageinteraction", "")
+        .replace("foliage_interaction", "");
     !(lower.contains("leaf")
         || lower.contains("leaves")
         || lower.contains("frond")
-        || lower.contains("foliage")
+        || without_interaction.contains("foliage")
         || lower.contains("needle")
         || lower.contains("canopy")
         || lower.contains("bush")
@@ -2088,9 +2094,14 @@ fn classify_material_flags(resolved: &ResolvedMaterialPbr) -> (bool, bool, bool)
         || is_volume_or_sky_name(&lower_tex);
     let solid_wood =
         is_solid_wood_material_name(&lower_mat) || (lower_mat.is_empty() && is_solid_wood_material_name(&lower_tex));
-    let is_foliage = resolved.shading_model == ShadingModelKind::TwoSidedFoliage
-        || resolved.base.blend_mode == BlendModeKind::Masked
-        || (!solid_wood && (is_foliage_keyword(&lower_mat) || is_foliage_keyword(&lower_tex)));
+    // Solid opaque wood (bark/cut-surface) never takes the foliage leaf tint
+    // or SSS, even when a foliage-interaction master lends it Masked blend or
+    // the TwoSidedFoliage shading model.
+    let is_foliage = !solid_wood
+        && (resolved.shading_model == ShadingModelKind::TwoSidedFoliage
+            || resolved.base.blend_mode == BlendModeKind::Masked
+            || is_foliage_keyword(&lower_mat)
+            || is_foliage_keyword(&lower_tex));
     let is_obelisk = lower_mat.contains("obelisk") || lower_tex.contains("obelisk");
     (skip_material, is_foliage, is_obelisk)
 }
@@ -3037,7 +3048,9 @@ pub(super) fn build_instance_shading(
     } else {
         0
     };
-    let is_foliage = mat.is_some_and(|m| m.is_foliage) || meta.is_foliage_name;
+    // The resolved material wins: a bark material on a foliage-named mesh
+    // (BigPalm_SM, Kapok_SM, ...) must not inherit the mesh's foliage tint.
+    let is_foliage = mat.map(|m| m.is_foliage).unwrap_or(meta.is_foliage_name);
     let is_obelisk = mat.is_some_and(|m| m.is_obelisk) || meta.is_obelisk_name;
     let alpha_masked = has_tex && (mat.is_some_and(|m| m.blend_mode == BlendModeKind::Masked) || is_foliage);
     let two_sided = mat.is_some_and(|m| m.two_sided) || is_foliage;
@@ -3499,6 +3512,113 @@ mod tests {
         // Untextured foliage fallback should also be warm sunlit lime-green (not dark olive)
         let (fallback, _, _, _) = build_instance_shading(ident, &meta, None, true);
         assert!(fallback.tint[1] >= 0.40 && fallback.tint[0] > fallback.tint[2] * 2.0);
+    }
+
+    /// Stage 3H.4 regression: palm trunks rendered bright green because
+    /// (a) `MI_cut_surface_FoliageInteraction` was rejected as solid wood by
+    /// its "foliage" substring, (b) Masked/TwoSidedFoliage forced bark to
+    /// foliage, and (c) `build_instance_shading` OR-ed the mesh's
+    /// `is_foliage_name` over the bark material's own classification.
+    #[test]
+    fn palm_bark_and_cut_surface_never_classify_as_foliage_even_on_foliage_meshes() {
+        // (a) FoliageInteraction is dino-walk bend on wood, not leaves.
+        assert!(is_solid_wood_material_name("mi_cut_surface_foliageinteraction"));
+        assert!(is_solid_wood_material_name("mi_cut_surface_foliage_interaction"));
+        assert!(is_solid_wood_material_name("mi_bigpalm_bark"));
+        assert!(!is_solid_wood_material_name("mi_bigpalm_leaves"));
+
+        // (b) Solid wood stays non-foliage even when Masked + TwoSidedFoliage.
+        for name in [
+            "MI_cut_surface_FoliageInteraction",
+            "MI_BigPalm_cut_surface",
+            "MI_BigPalm_Bark",
+        ] {
+            let mut resolved = ResolvedMaterialPbr::default();
+            resolved.base.material_name = name.into();
+            resolved.base.blend_mode = BlendModeKind::Masked;
+            resolved.shading_model = ShadingModelKind::TwoSidedFoliage;
+            let (_, is_foliage, _) = classify_material_flags(&resolved);
+            assert!(!is_foliage, "{name} is solid wood, not foliage");
+        }
+        // Real leaves still classify as foliage.
+        let mut leaves = ResolvedMaterialPbr::default();
+        leaves.base.material_name = "MI_BigPalm_Leaves".into();
+        leaves.base.blend_mode = BlendModeKind::Masked;
+        leaves.shading_model = ShadingModelKind::TwoSidedFoliage;
+        let (_, is_foliage_leaves, _) = classify_material_flags(&leaves);
+        assert!(is_foliage_leaves);
+
+        // (c) The resolved material wins over the mesh's foliage name.
+        let mut meta = make_meta(true);
+        meta.mesh_name = "BigPalm_SM".into();
+        assert!(meta.is_foliage_name);
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+        let bark = CachedMaterialInfo {
+            blend_mode: BlendModeKind::Opaque,
+            two_sided: false,
+            opacity_mask_clip: 0.333,
+            base_color: None,
+            albedo_texture_ptr: 0,
+            has_gpu_texture: false,
+            skip_material: false,
+            is_foliage: false,
+            is_obelisk: false,
+            shading_model: ShadingModelKind::DefaultLit,
+            normal_texture_ptr: 0,
+            normal_vt_layer: None,
+            orm_texture_ptr: 0,
+            orm_vt_layer: None,
+            orm_layout: OrmChannelLayout::Orm,
+            emissive_texture_ptr: 0,
+            subsurface_texture_ptr: 0,
+            has_normal_texture: false,
+            has_orm_texture: false,
+            has_emissive_texture: false,
+            albedo_dims: [0, 0],
+            albedo_is_vt: false,
+            color_tint: None,
+            foliage_tint: None,
+            subsurface_color: None,
+            emissive_color: None,
+            roughness: 0.84,
+            metallic: 0.0,
+            ao: 1.0,
+            subsurface: 0.0,
+            emissive_intensity: 0.0,
+            normal_strength: 1.0,
+            universal_slot: 0,
+            universal_flags: 0,
+            orm_swizzle: OrmChannelSwizzle::Orm,
+            gpu_material_bind_key: 0,
+        };
+        let (bark_inst, _, bark_two_sided, _) = build_instance_shading(ident, &meta, Some(&bark), true);
+        assert!(!bark_two_sided, "bark on BigPalm_SM must not become two-sided foliage");
+        assert_eq!(
+            bark_inst.material_params[2], 0.0,
+            "bark must not get foliage subsurface"
+        );
+        assert!(
+            bark_inst.tint[1] < bark_inst.tint[0],
+            "bark tint must be brown, not foliage lime-green: {:?}",
+            bark_inst.tint
+        );
+
+        // Leaves on the same mesh still shade as foliage.
+        let mut leaf_mat = bark.clone();
+        leaf_mat.is_foliage = true;
+        leaf_mat.subsurface = 0.62;
+        let (leaf_inst, _, leaf_two_sided, _) = build_instance_shading(ident, &meta, Some(&leaf_mat), true);
+        assert!(leaf_two_sided, "leaves on BigPalm_SM must stay two-sided foliage");
+        assert_eq!(leaf_inst.material_params[2], 0.62);
+
+        // No material at all: the mesh-name fallback still applies.
+        let (fallback, _, fallback_two_sided, _) = build_instance_shading(ident, &meta, None, true);
+        assert!(fallback_two_sided);
+        assert!(
+            fallback.tint[1] >= 0.40,
+            "foliage-name fallback tint: {:?}",
+            fallback.tint
+        );
     }
 
     #[test]

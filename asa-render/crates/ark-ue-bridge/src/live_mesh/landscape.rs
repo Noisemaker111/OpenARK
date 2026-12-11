@@ -593,12 +593,28 @@ pub enum LandscapeLayerKind {
     Other = 7,
 }
 
+/// Whether a landscape layer is a UE5 procedural/PCG data mask (`Data_*`,
+/// `Mask_*`, `PCG_*`, `bNoWeightBlend`) rather than visual paint. Data masks
+/// must stay readable via `splat0`/`splat1` (clutter rules sample e.g.
+/// `Data_Wetness`) but never contribute to the visual semantic splat.
+pub fn is_data_mask_layer_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.starts_with("data_") || lower.starts_with("mask_") || lower.starts_with("pcg_")
+}
+
 impl LandscapeLayerKind {
     /// Classifies an arbitrary UE5 landscape layer name into a canonical material channel.
     /// Specific material nouns (`wetsand`, `pebble`, `grass`, `dirt`, `rock`, `snow`, `sand`)
     /// take precedence over biome prefixes (`beach`, `shore`, `mountain`, `cliff`) so compound
     /// ARK names like `BeachGrass`, `BeachPebbles`, `CliffDirt`, and `MountainSnow` map cleanly.
     pub fn from_layer_name(name: &str) -> Self {
+        // Data masks (`Data_Sandiness`, `Data_Rockiness`, ...) are not visual
+        // paint: classify as Other so they never flood a semantic channel.
+        // `Data_Wetness` still matches WetSand sampling via the
+        // `Other && name.contains("wetness")` arm in `sample_kind_weight`.
+        if is_data_mask_layer_name(name) {
+            return Self::Other;
+        }
         let lower = name.to_ascii_lowercase();
         // Wet/tidal/submerged sand MUST be tested before dry sand.
         if lower.contains("wetsand")
@@ -1210,6 +1226,46 @@ fn read_weightmap_allocations(
     out
 }
 
+/// Folds normalized per-layer weights into the 4 semantic channels
+/// (`R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Snow/Other`).
+/// Procedural `Data_*` mask layers are excluded and the result renormalized
+/// over the visual paint layers whenever any visual weight exists, so e.g.
+/// `Data_Sandiness`/`Data_Rockiness` cannot drown out hillside grass; with no
+/// visual weight the data layers still fold in (fail-soft, texel sums to 1).
+fn semantic_splat_f32(
+    raw_w: &[f32; MAX_WEIGHTMAP_LAYERS],
+    layers: &[WeightmapLayerInfo],
+) -> [f32; MAX_WEIGHTMAP_LAYERS] {
+    let mut visual_sum = 0.0f32;
+    for (li, layer) in layers.iter().enumerate() {
+        if li >= MAX_WEIGHTMAP_LAYERS {
+            break;
+        }
+        if !is_data_mask_layer_name(&layer.layer_name) && raw_w[li] > 0.0 {
+            visual_sum += raw_w[li];
+        }
+    }
+    let include_data = visual_sum <= 1e-6;
+    let mut sem_f = [0.0f32; MAX_WEIGHTMAP_LAYERS];
+    let mut included_sum = 0.0f32;
+    for (li, layer) in layers.iter().enumerate() {
+        if li >= MAX_WEIGHTMAP_LAYERS {
+            break;
+        }
+        if !include_data && is_data_mask_layer_name(&layer.layer_name) {
+            continue;
+        }
+        sem_f[layer.layer_kind.semantic_rgba_channel()] += raw_w[li];
+        included_sum += raw_w[li];
+    }
+    if included_sum > 1e-6 {
+        for ch in sem_f.iter_mut().take(4) {
+            *ch /= included_sum;
+        }
+    }
+    sem_f
+}
+
 /// Extracts real UE 5.8.3 multi-layer weightmaps from a live `ULandscapeComponent` (or
 /// `ULandscapeHeightfieldCollisionComponent` via `RenderComponentRef` at `+0x0730`).
 ///
@@ -1377,12 +1433,10 @@ pub fn read_landscape_weightmap_component(
                 splat1_rgba8[off..off + 4].copy_from_slice(&q8[4..8]);
             }
 
-            // Fold active layers into the 4 semantic channels (R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Snow).
-            let mut sem_f = [0.0f32; MAX_WEIGHTMAP_LAYERS];
-            for (li, layer) in layers.iter().enumerate() {
-                let sc = layer.layer_kind.semantic_rgba_channel();
-                sem_f[sc] += raw_w[li];
-            }
+            // Fold visual paint layers into the 4 semantic channels
+            // (R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Snow);
+            // `Data_*` masks stay in splat0/splat1 only (see semantic_splat_f32).
+            let sem_f = semantic_splat_f32(&raw_w, &layers);
             let sem_q8 = quantize_normalized_weights_u8(&sem_f, 4);
             semantic_splat_rgba8[off..off + 4].copy_from_slice(&sem_q8[0..4]);
         }
@@ -3956,6 +4010,131 @@ mod weightmap_tests {
                 .all(|i| i.world_position[2] - water_level_z >= -15.1),
             "beach pebbles must not scatter below the -15 cm waterline band"
         );
+    }
+
+    /// Stage 3H.4 regression: UE5 `Data_*` procedural masks (`bNoWeightBlend`)
+    /// flooded the semantic splat — `Data_Sandiness=1.0` painted the jungle
+    /// hillside bare sand and `Data_Rockiness` added rock — even where the
+    /// visual paint is grass. Data masks must not classify as DrySand/Rock
+    /// nor contribute to `semantic_splat`, while staying readable in
+    /// `splat0`/`splat1` (3H.2 `Data_Wetness` shoreline sampling).
+    #[test]
+    fn data_mask_layers_do_not_drown_visual_grass_in_semantic_splat() {
+        // Classification: every Data_* layer is Other, never a visual kind.
+        for name in ["Data_Sandiness", "Data_Rockiness", "Data_Fertility", "Data_Wetness"] {
+            assert!(is_data_mask_layer_name(name), "{name} is a data mask");
+            assert_eq!(
+                LandscapeLayerKind::from_layer_name(name),
+                LandscapeLayerKind::Other,
+                "{name} must not classify as a visual layer"
+            );
+        }
+        assert!(is_data_mask_layer_name("Mask_Slope"));
+        assert!(is_data_mask_layer_name("PCG_Density"));
+        assert!(!is_data_mask_layer_name("Grass_and_UW_Grass"));
+        assert!(!is_data_mask_layer_name("Beach_Sands"));
+        assert_eq!(
+            LandscapeLayerKind::from_layer_name("Data_Sandiness"),
+            LandscapeLayerKind::Other
+        );
+        assert_eq!(
+            LandscapeLayerKind::from_layer_name("Grass_and_UW_Grass"),
+            LandscapeLayerKind::Grass
+        );
+
+        // Exact 8 Island layers, hillside paint drowned by data masks.
+        let layer_names = [
+            "Cliff_Talus_Gravel",
+            "Grass_and_UW_Grass",
+            "Data_Rockiness",
+            "Data_Fertility",
+            "Data_Sandiness",
+            "Jungle_and_Coral",
+            "Riverbed",
+            "Beach_Sands",
+        ];
+        let layers: Vec<WeightmapLayerInfo> = layer_names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| WeightmapLayerInfo {
+                layer_name: (*name).to_string(),
+                layer_kind: LandscapeLayerKind::from_layer_name(name),
+                layer_info_ptr: 0,
+                phys_material_ptr: 0,
+                hardness: 0.5,
+                blend_method: 0,
+                texture_index: (i / 4) as u8,
+                channel: (i % 4) as u8,
+                source_readable: true,
+            })
+            .collect();
+        // Grass_and_UW_Grass=0.35, Jungle_and_Coral=0.15 (both Grass),
+        // Data_Sandiness=Data_Fertility=Data_Rockiness=1.0.
+        let raw_w: [f32; MAX_WEIGHTMAP_LAYERS] = [0.0, 0.35, 1.0, 1.0, 1.0, 0.15, 0.0, 0.0];
+        let sem_f = semantic_splat_f32(&raw_w, &layers);
+        let sem_q8 = quantize_normalized_weights_u8(&sem_f, 4);
+        assert_eq!(
+            sem_q8[0..4],
+            [0, 0, 255, 0],
+            "hillside must be 100% Grass (B=255, R=0, A=0), got {:?}",
+            &sem_q8[0..4]
+        );
+
+        // No visual weight at all: data layers still fold in (Other -> A)
+        // instead of collapsing the texel to the quantizer's R=255 fallback.
+        let data_only: [f32; MAX_WEIGHTMAP_LAYERS] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0];
+        let sem_q8 = quantize_normalized_weights_u8(&semantic_splat_f32(&data_only, &layers), 4);
+        assert_eq!(sem_q8[0..4], [0, 0, 0, 255]);
+
+        // 3H.2 preserved: `Data_Wetness` stays readable via splat0 for
+        // WetSand shoreline sampling (kind Other + "wetness" name).
+        let wet_layers: Vec<WeightmapLayerInfo> = [
+            "Data_Wetness",
+            "Beach_Sands",
+            "Cliff_Talus_Gravel",
+            "Riverbed",
+            "Grass_and_UW_Grass",
+            "Jungle_and_Coral",
+            "Data_Rockiness",
+            "Data_Fertility",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(i, name)| WeightmapLayerInfo {
+            layer_name: (*name).to_string(),
+            layer_kind: LandscapeLayerKind::from_layer_name(name),
+            layer_info_ptr: 0,
+            phys_material_ptr: 0,
+            hardness: 0.5,
+            blend_method: 0,
+            texture_index: (i / 4) as u8,
+            channel: (i % 4) as u8,
+            source_readable: true,
+        })
+        .collect();
+        let wm = LandscapeWeightmapTile {
+            landscape_component_ptr: 0x6000,
+            landscape_proxy_ptr: 0,
+            section_base_x: 0,
+            section_base_y: 0,
+            component_size_quads: 0,
+            subsection_size_quads: 0,
+            num_subsections: 1,
+            weightmap_scale_bias: [0.0; 4],
+            weightmap_subsection_offset: 0.0,
+            width: 1,
+            height: 1,
+            layers: wet_layers,
+            splat0_rgba8: vec![60, 120, 45, 30],
+            splat1_rgba8: vec![0, 0, 0, 0],
+            semantic_splat_rgba8: vec![0, 0, 255, 0],
+            referenced_texture_count: 2,
+            readable_texture_count: 2,
+            used_fallback_weights: false,
+        };
+        // WetSand family = Data_Wetness(60) + gravel(45) + riverbed(30).
+        let wet_w = wm.sample_kind_weight(0.5, 0.5, LandscapeLayerKind::WetSand);
+        assert!(wet_w > 0.5, "Data_Wetness shoreline weight must survive: {wet_w}");
     }
 
     #[test]
