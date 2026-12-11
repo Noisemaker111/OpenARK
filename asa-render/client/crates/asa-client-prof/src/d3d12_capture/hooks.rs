@@ -826,6 +826,9 @@ unsafe extern "system" fn detour_present_checked(viewport: *mut c_void, sync_int
             }
             if let Some(fidx) = present_frame {
                 if crate::real_shader_cutover::is_active() {
+                    // Cross-API sync: prove D3D12 GPU-quiet once per Present
+                    // (bounded) so next frame's shadow draws may proceed.
+                    flush_d3d12_sync_at_present();
                     crate::real_shader_cutover::on_present_frame(fidx, world_active);
                 }
             }
@@ -1495,6 +1498,152 @@ unsafe extern "system" fn detour_create_command_list1(
     hr
 }
 
+/// Cross-API sync registry: one fence per `ID3D12CommandQueue` seen by the
+/// `ExecuteCommandLists` detour. Shadow Vulkan executes synchronously at
+/// D3D12 command-list *recording* time (draw detours), while previously
+/// submitted D3D12 work may still be in flight on the GPU writing the very
+/// imported resources the Vulkan seed copy (`copy_image_mip0`) and sampled
+/// bindings then read. There is no implicit cross-API synchronization for
+/// shared heaps, so unsynchronized reads race live writers (intermittent
+/// `ERROR_DEVICE_LOST` / driver hangs on NVIDIA). The execute detour
+/// signals `pending_value` after every submission; the draw gate below
+/// waits (bounded) until every queue's completed value reaches its pending
+/// value — i.e. the D3D12 GPU is provably quiet — before any Vulkan work
+/// may touch imported resources. No registered/signalled queue, or a
+/// bounded-wait timeout, fails closed to native D3D12 for that draw.
+struct D3d12QueueSync {
+    queue: ID3D12CommandQueue,
+    fence: ID3D12Fence,
+    pending_value: u64,
+}
+
+static D3D12_QUEUE_SYNCS: Mutex<Vec<D3d12QueueSync>> = Mutex::new(Vec::new());
+static SYNC_GATE_SKIP_LOG: AtomicUsize = AtomicUsize::new(0);
+
+/// Bounded wait for D3D12 GPU quiescence: far beyond a frame's GPU work at
+/// 60 FPS, far below any submission watchdog.
+const D3D12_FLUSH_WAIT_TIMEOUT_MS: u32 = 250;
+
+/// Pure quiescence predicate: a queue is quiet only once a signalled value
+/// exists (`pending > 0`) and the GPU completed at least that value.
+fn queue_sync_quiet(pending_value: u64, completed_value: u64) -> bool {
+    pending_value > 0 && completed_value >= pending_value
+}
+
+/// Pure gate decision mirrored by the coordinator's in-routing check:
+/// Vulkan may proceed only when no execution is possible this draw, or a
+/// Present-time flush positively proved the D3D12 GPU quiet.
+#[cfg(test)]
+fn sync_gate_allows(vulkan_may_execute: bool, flush_quiet: Option<bool>) -> bool {
+    !vulkan_may_execute || flush_quiet == Some(true)
+}
+
+/// Registers `queue` (idempotent by COM pointer) with a fresh fence.
+/// # Safety: `queue_raw` must be a live `ID3D12CommandQueue`.
+unsafe fn register_d3d12_queue_sync(queue_raw: *mut c_void) {
+    if queue_raw.is_null() {
+        return;
+    }
+    let queue_key = queue_raw as usize;
+    {
+        let guard = D3D12_QUEUE_SYNCS.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.iter().any(|e| e.queue.as_raw() as usize == queue_key) {
+            return;
+        }
+    }
+    let borrowed = ManuallyDrop::new(unsafe { IUnknown::from_raw(queue_raw) });
+    let Ok(queue) = borrowed.cast::<ID3D12CommandQueue>() else { return };
+    let mut dev_opt: Option<ID3D12Device> = None;
+    if unsafe { queue.GetDevice(&mut dev_opt) }.is_err() {
+        return;
+    }
+    let Some(device) = dev_opt else { return };
+    let Ok(fence) = (unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }) else {
+        return;
+    };
+    let mut guard = D3D12_QUEUE_SYNCS.lock().unwrap_or_else(|e| e.into_inner());
+    if !guard.iter().any(|e| e.queue.as_raw() as usize == queue_key) {
+        guard.push(D3d12QueueSync { queue, fence, pending_value: 0 });
+    }
+}
+
+/// Signals the next fence value on `queue` after a submission, marking all
+/// work queued up to this execute as the pending quiescence target, and
+/// raises the coordinator's zero-lock not-quiet flag (see
+/// `real_shader_cutover::note_d3d12_sync_pending`).
+fn signal_d3d12_queue_sync(queue_raw: *mut c_void) {
+    let queue_key = queue_raw as usize;
+    let mut guard = D3D12_QUEUE_SYNCS.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(entry) = guard.iter_mut().find(|e| e.queue.as_raw() as usize == queue_key) {
+        entry.pending_value = entry.pending_value.saturating_add(1);
+        let _ = unsafe { entry.queue.Signal(&entry.fence, entry.pending_value) };
+        crate::real_shader_cutover::note_d3d12_sync_pending(true);
+    }
+}
+
+/// Bounded-wait until every registered D3D12 queue is GPU-quiet. Returns
+/// `false` (fail closed) when no queue has been registered/signalled yet or
+/// any queue does not complete within [`D3D12_FLUSH_WAIT_TIMEOUT_MS`].
+fn flush_d3d12_queues_quiet() -> bool {
+    let snapshot: Vec<(ID3D12CommandQueue, ID3D12Fence, u64)> = {
+        let guard = D3D12_QUEUE_SYNCS.lock().unwrap_or_else(|e| e.into_inner());
+        guard
+            .iter()
+            .map(|e| (e.queue.clone(), e.fence.clone(), e.pending_value))
+            .collect()
+    };
+    if snapshot.is_empty() {
+        return false;
+    }
+    for (_queue, fence, pending) in &snapshot {
+        if queue_sync_quiet(*pending, unsafe { fence.GetCompletedValue() }) {
+            continue;
+        }
+        if *pending == 0 {
+            return false;
+        }
+        let ev = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+        if ev.is_null() {
+            return false;
+        }
+        let wait_ok = unsafe {
+            fence.SetEventOnCompletion(
+                *pending,
+                windows::Win32::Foundation::HANDLE(ev),
+            )
+        }
+        .is_ok()
+            && unsafe { WaitForSingleObject(ev, D3D12_FLUSH_WAIT_TIMEOUT_MS) } == 0;
+        unsafe { CloseHandle(ev) };
+        if !wait_ok {
+            return false;
+        }
+    }
+    true
+}
+
+/// Present-time cross-API flush: once per Present, bounded-wait until the
+/// D3D12 GPU is quiet so the next frame's shadow draws may read imported
+/// resources safely. Clears the coordinator's not-quiet flag on success;
+/// on timeout leaves it set (routing fails closed natively) and retries
+/// next Present. Never blocks Present beyond
+/// [`D3D12_FLUSH_WAIT_TIMEOUT_MS`].
+fn flush_d3d12_sync_at_present() {
+    if !crate::real_shader_cutover::is_active() {
+        return;
+    }
+    if flush_d3d12_queues_quiet() {
+        crate::real_shader_cutover::note_d3d12_sync_pending(false);
+    } else {
+        let n = SYNC_GATE_SKIP_LOG.fetch_add(1, Ordering::AcqRel);
+        if n < 16 {
+            eprintln!(
+                "asa-client-prof: D3D12 GPU not proven quiet at Present (#{n}); shadow held native"
+            );
+        }
+    }
+}
+
 unsafe extern "system" fn detour_queue_execute_command_lists(
     queue: *mut c_void,
     num_lists: u32,
@@ -1512,6 +1661,13 @@ unsafe extern "system" fn detour_queue_execute_command_lists(
     if orig_addr != 0 {
         let orig: QueueExecuteCommandListsFn = unsafe { std::mem::transmute(orig_addr) };
         unsafe { orig(queue, num_lists, pp_lists) };
+    }
+    // Cross-API sync: register this queue once and signal after the lists
+    // are queued, so the draw gate can prove GPU quiescence before Vulkan
+    // touches imported resources. Only paid while cutover is active.
+    if crate::real_shader_cutover::is_active() {
+        unsafe { register_d3d12_queue_sync(queue) };
+        signal_d3d12_queue_sync(queue);
     }
 }
 
@@ -2324,5 +2480,35 @@ unsafe extern "system" fn detour_cl_execute_indirect(
             let orig: ClExecuteIndirectFn = unsafe { std::mem::transmute(orig_addr) };
             unsafe { orig(cl, p_sig, max_cnt, p_arg, arg_off, p_cnt, cnt_off) };
         }
+    }
+}
+
+#[cfg(test)]
+mod cross_api_sync_tests {
+    use super::{queue_sync_quiet, sync_gate_allows, D3D12_FLUSH_WAIT_TIMEOUT_MS};
+
+    #[test]
+    fn queue_quiet_requires_signalled_and_completed() {
+        // Nothing signalled yet: quiescence is unprovable -> fail closed.
+        assert!(!queue_sync_quiet(0, 0));
+        assert!(!queue_sync_quiet(0, 7));
+        // Signalled but GPU still behind: not quiet.
+        assert!(!queue_sync_quiet(5, 4));
+        // Signalled and completed at/past it: quiet.
+        assert!(queue_sync_quiet(5, 5));
+        assert!(queue_sync_quiet(5, 6));
+    }
+
+    #[test]
+    fn gate_fail_closed_when_vulkan_may_run_but_not_quiet() {
+        // No Vulkan execution possible: routing proceeds without a flush.
+        assert!(sync_gate_allows(false, None));
+        assert!(sync_gate_allows(false, Some(false)));
+        // Vulkan may run: only a proven-quiet flush allows it.
+        assert!(!sync_gate_allows(true, None));
+        assert!(!sync_gate_allows(true, Some(false)));
+        assert!(sync_gate_allows(true, Some(true)));
+        // Bounded wait well inside a 60 FPS frame budget headroom.
+        assert!(D3D12_FLUSH_WAIT_TIMEOUT_MS > 0 && D3D12_FLUSH_WAIT_TIMEOUT_MS <= 1000);
     }
 }

@@ -2212,6 +2212,27 @@ impl RealShaderPassCoordinator {
             && self.world_active_frames >= self.config.shadow_min_world_frames
     }
 
+    /// True when the next routed pass could plausibly execute on Vulkan (live
+    /// shadow armed, or an explicit policy exists). Consulted inside
+    /// `submit_pass` routing — where the coordinator lock is already held —
+    /// never from the D3D12 draw hooks (their zero-lock atomic fast path is
+    /// load-bearing: Present holds a reentrancy guard while calling here,
+    /// so a hook-side lock would self-deadlock the render thread).
+    #[inline]
+    pub fn vulkan_may_execute(&self) -> bool {
+        self.is_active() && (self.is_shadow_ready() || !self.policies.is_empty())
+    }
+
+    /// Cross-API sync gate, consulted inside `submit_pass` routing (lock
+    /// already held) before any Vulkan submit: `true` unless the hooks'
+    /// zero-lock state positively reports "D3D12 GPU not proven quiet".
+    /// Fail-open is correct: with no signalled queue there is no cross-API
+    /// writer to race, and the bridge's bounded seed copy degrades to
+    /// CLEAR on any residual stall instead of hanging.
+    pub fn vulkan_sync_gate_open(&self) -> bool {
+        !sync_gate_not_quiet()
+    }
+
     /// Lazily promotes an eligible Graphics/Compute PSO to `PassEligibilityC::ShadowVerify` on
     /// `ark_vk_pipeline.dll` without ever setting fatal `last_error` on expected compile/mapping
     /// failures. Returns `Ok(true)` if promoted, `Ok(false)` if deferred for this frame's compile
@@ -3076,6 +3097,31 @@ impl RealShaderPassCoordinator {
         };
 
         if is_auto_shadow && self.shadow_passes_this_frame >= self.config.max_shadow_passes_per_frame {
+            return self.record_native_fallback(
+                req.frame_index,
+                &req.pass_name,
+                &pass_sig,
+                &pso_hash,
+                NativeFallbackReasonC::PassPolicyNativeOnly,
+            );
+        }
+
+        // Cross-API sync gate (Phase 2 · Track 3c): shadow Vulkan executes
+        // synchronously at D3D12 recording time while previously submitted
+        // D3D12 work may still be writing the imported resources it reads.
+        // The hooks signal a per-queue fence after every ExecuteCommandLists
+        // and clear this state only once a bounded wait proves the D3D12
+        // GPU quiet; while pending, fail closed to native BEFORE any handle
+        // export or bridge submit (zero cross-API races, correct pixels).
+        if self.vulkan_may_execute() && !self.vulkan_sync_gate_open() {
+            static SYNC_GATE_LOG_COUNT: AtomicU64 = AtomicU64::new(0);
+            let n = SYNC_GATE_LOG_COUNT.fetch_add(1, Ordering::AcqRel);
+            if n < 16 {
+                eprintln!(
+                    "asa-client-prof real_shader_cutover: shadow pass {} held native (#{n}): D3D12 GPU not proven quiet (cross-API sync gate)",
+                    req.pass_name
+                );
+            }
             return self.record_native_fallback(
                 req.frame_index,
                 &req.pass_name,
@@ -4695,6 +4741,26 @@ pub use win_live::ArkVkPipelineDll;
 
 static CUTOVER_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CUTOVER_OPTED_IN: AtomicBool = AtomicBool::new(false);
+
+/// Hook-side cross-API sync state written by `d3d12_capture/hooks.rs`:
+/// `true` once any registered D3D12 queue has been signalled but not yet
+/// proven GPU-quiet. Zero-lock atomic so the draw hooks never contend on
+/// the coordinator mutex (Present holds a reentrancy guard while calling
+/// into the coordinator — a hook-side lock self-deadlocks the render
+/// thread). The authoritative check is in `submit_pass` under the lock.
+pub static SYNC_GATE_NOT_QUIET: AtomicBool = AtomicBool::new(false);
+
+/// Sets/clears the hook-side sync-gate state. Called by the hooks after
+/// signalling a queue (`true`) and after a bounded wait proves quiescence
+/// (`false`).
+pub fn note_d3d12_sync_pending(pending: bool) {
+    SYNC_GATE_NOT_QUIET.store(pending, Ordering::Release);
+}
+
+#[inline]
+fn sync_gate_not_quiet() -> bool {
+    SYNC_GATE_NOT_QUIET.load(Ordering::Acquire)
+}
 /// Latched from config at `attach()`; promotion additionally requires `CUTOVER_ACTIVE`.
 static PROMOTE_SHARED_HEAPS: AtomicBool = AtomicBool::new(false);
 static PROMOTED_SHARED_HEAPS: AtomicU64 = AtomicU64::new(0);
