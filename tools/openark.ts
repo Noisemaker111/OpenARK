@@ -475,7 +475,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   verify: { blurb: "remote cargo test (+xwin) for one crate, summary only", usage: "openark verify <crate|path> [--engine=asa|ase] [--xwin] [--local] [--dry-run] [--json]" },
   search: { blurb: "capped regex search over repo files (one dialect for rg/grep/Select-String)", usage: "openark search <pattern> [path...] [--max=N] [--files] [--json]" },
   env: { blurb: "local + compute + GPU (+ optional dev-box) environment facts, one call", usage: "openark env [--remote] [--json]" },
-  "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--json]" },
+  "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--min-age-min <N>] [--branch <name>] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
 };
@@ -851,11 +851,108 @@ function normWorktreePath(p: string): string {
   return path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 }
 
+/** Default freshness guard for prune-worktrees: worktrees younger than this are never pruned implicitly. */
+export const DEFAULT_MIN_AGE_MIN = 30;
+
+/** Directories skipped when scanning a worktree for its newest file mtime (build/vendor trees dominate and say nothing about agent activity). */
+const AGE_SCAN_SKIP_DIRS = new Set([".git", "target", "node_modules", ".runs", ".t3", "dist"]);
+const AGE_SCAN_MAX_ENTRIES = 50_000;
+
+/**
+ * Newest activity timestamp (ms) in a worktree: the `.git` file/dir mtime plus
+ * the newest regular-file mtime outside build/vendor trees. A brand-new
+ * worktree has HEAD == main and a clean tree, so without this it looks exactly
+ * like a finished merged worktree. Returns null when nothing can be stat'ed
+ * (callers must fail closed on null).
+ */
+export function worktreeLastActivityMs(worktreePath: string): number | null {
+  let newest: number | null = null;
+  const consider = (ms: number) => {
+    if (Number.isFinite(ms) && (newest === null || ms > newest)) newest = ms;
+  };
+  try {
+    consider(lstatSync(path.join(worktreePath, ".git")).mtimeMs);
+  } catch {
+    // no .git entry — the file scan below may still find activity
+  }
+  const stack = [worktreePath];
+  let scanned = 0;
+  while (stack.length && scanned < AGE_SCAN_MAX_ENTRIES) {
+    const dir = stack.pop() as string;
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      if (++scanned >= AGE_SCAN_MAX_ENTRIES) break;
+      if (e.isDirectory() && AGE_SCAN_SKIP_DIRS.has(e.name)) continue;
+      const p = path.join(dir, e.name);
+      try {
+        const st = lstatSync(p);
+        if (st.isDirectory() && !st.isSymbolicLink()) stack.push(p);
+        else if (!st.isDirectory()) consider(st.mtimeMs);
+      } catch {
+        // vanished mid-scan — contributes nothing
+      }
+    }
+  }
+  return newest;
+}
+
+/** Age of a worktree in ms (`nowMs - lastActivity`), or null when unknown (fail closed). */
+export function worktreeAgeMs(worktreePath: string, nowMs: number = Date.now()): number | null {
+  const last = worktreeLastActivityMs(worktreePath);
+  return last === null ? null : Math.max(0, nowMs - last);
+}
+
+export interface PruneWorktreesArgs {
+  apply: boolean;
+  dryRun: boolean;
+  /** Single branch to target (bypasses the freshness guard for that branch only); null = no targeting. */
+  branchOnly: string | null;
+  minAgeMin: number;
+}
+
+/** Parses `prune-worktrees` flags; throws on anything malformed so the caller can fail closed with exit 2. */
+export function parsePruneWorktreesArgs(args: string[]): PruneWorktreesArgs {
+  const out: PruneWorktreesArgs = { apply: false, dryRun: false, branchOnly: null, minAgeMin: DEFAULT_MIN_AGE_MIN };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--json" || arg === "--dry-run") {
+      if (arg === "--dry-run") out.dryRun = true;
+    } else if (arg === "--apply") out.apply = true;
+    else if (arg === "--branch" || arg.startsWith("--branch=")) {
+      const value = arg === "--branch" ? args[++i] : arg.slice("--branch=".length);
+      if (!value || value.startsWith("--")) throw new Error("--branch requires a branch name");
+      out.branchOnly = value;
+    } else if (arg === "--min-age-min" || arg.startsWith("--min-age-min=")) {
+      const raw = arg === "--min-age-min" ? args[++i] : arg.slice("--min-age-min=".length);
+      const value = raw === undefined ? NaN : Number(raw);
+      if (!Number.isFinite(value) || value < 0) throw new Error(`--min-age-min requires a non-negative number (got "${raw ?? ""}")`);
+      out.minAgeMin = value;
+    } else throw new Error(`unexpected argument "${arg}"`);
+  }
+  if (out.apply && out.dryRun) throw new Error("--apply and --dry-run are mutually exclusive");
+  return out;
+}
+
 /**
  * Fail-closed selection: a worktree is prunable ONLY when it has a branch that
  * `git branch --merged main` reports (HEAD is an ancestor of `main`), its tree
  * is 100% clean, it is unlocked, and it is neither the main checkout (first
  * porcelain entry / `mainPath`) nor the currently running checkout.
+ *
+ * Freshness guard: when `minAgeMin`/`minAgeMs` is given, worktrees whose age
+ * (per `ageMsOf`, default {@link worktreeAgeMs}) is below the minimum — or
+ * whose age is unknown — are skipped as `too-fresh`. A brand-new worktree has
+ * HEAD == main and a clean tree before its first edit, so merged+clean alone
+ * cannot distinguish it from a finished worktree. The ONE exception: when
+ * `branchOnly` explicitly names a branch, that single (still merged+clean)
+ * worktree bypasses the freshness guard, and every other branch is skipped
+ * as `not targeted branch` — so a Lead can prune one just-merged worktree
+ * immediately without ever touching any other running worktree.
  */
 export function selectPrunableWorktrees(opts: {
   worktrees: WorktreeEntry[];
@@ -864,9 +961,20 @@ export function selectPrunableWorktrees(opts: {
   currentPath?: string | null;
   isClean: (p: string) => boolean;
   exists?: (p: string) => boolean;
+  /** Minimum worktree age in minutes; omit (with `minAgeMs`) to disable the freshness guard. */
+  minAgeMin?: number;
+  /** Minimum worktree age in ms; takes precedence over `minAgeMin`. */
+  minAgeMs?: number;
+  /** Age probe per worktree path; null (unknown) fails closed as `too-fresh`. Defaults to {@link worktreeAgeMs}. */
+  ageMsOf?: (p: string) => number | null;
+  /** Target exactly one branch (see above); null/omit considers every branch. */
+  branchOnly?: string | null;
 }): { prunable: WorktreeEntry[]; skipped: PruneSkip[] } {
   const merged = opts.mergedBranches instanceof Set ? opts.mergedBranches : new Set(opts.mergedBranches);
   const exists = opts.exists ?? (() => true);
+  const ageMsOf = opts.ageMsOf ?? ((p: string) => worktreeAgeMs(p));
+  const minAgeMs = opts.minAgeMs ?? (opts.minAgeMin === undefined ? undefined : opts.minAgeMin * 60_000);
+  const branchOnly = opts.branchOnly ?? null;
   const mainNorm = normWorktreePath(opts.mainPath ?? opts.worktrees[0]?.path ?? "");
   const currentNorm = opts.currentPath ? normWorktreePath(opts.currentPath) : null;
   const prunable: WorktreeEntry[] = [];
@@ -878,9 +986,14 @@ export function selectPrunableWorktrees(opts: {
     else if (!w.branch || w.detached) skip("detached (no branch)");
     else if (normWorktreePath(w.path) === mainNorm) skip("main checkout");
     else if (currentNorm && normWorktreePath(w.path) === currentNorm) skip("current checkout");
+    else if (branchOnly !== null && w.branch !== branchOnly) skip("not targeted branch");
     else if (!merged.has(w.branch)) skip("unmerged");
     else if (!exists(w.path)) skip("missing");
     else if (!opts.isClean(w.path)) skip("dirty");
+    else if (
+      minAgeMs !== undefined && minAgeMs > 0 && w.branch !== branchOnly &&
+      (() => { const age = ageMsOf(w.path); return age === null || age < minAgeMs; })()
+    ) skip("too-fresh");
     else prunable.push(w);
   }
   return { prunable, skipped };
@@ -922,8 +1035,15 @@ function gitCapture(args: string[], cwd: string): { code: number; out: string } 
 }
 
 async function cmdPruneWorktrees(args: string[]): Promise<number> {
-  const apply = args.includes("--apply");
   const json = wantsJson(args);
+  let parsed: PruneWorktreesArgs;
+  try {
+    parsed = parsePruneWorktreesArgs(args);
+  } catch (e) {
+    return commandError(`prune-worktrees: ${(e as Error).message}`, json);
+  }
+  const { apply, branchOnly, minAgeMin } = parsed;
+  const minAgeMs = minAgeMin * 60_000;
   const history = gitCapture(["rev-parse", "--show-toplevel"], process.cwd());
   if (history.code !== 0) return commandError("prune-worktrees: not inside a git checkout", json);
   const repoRoot = history.out.trim();
@@ -944,6 +1064,9 @@ async function cmdPruneWorktrees(args: string[]): Promise<number> {
       const s = statusOf(p);
       return s.code === 0 && s.out.trim() === "";
     },
+    minAgeMs,
+    ageMsOf: (p) => worktreeAgeMs(p),
+    branchOnly,
   });
   const candidates = prunable.map((w) => ({ path: w.path, branch: w.branch as string, sizeBytes: dirSizeBytes(w.path) }));
   const totalBytes = candidates.reduce((a, c) => a + c.sizeBytes, 0);
@@ -956,6 +1079,13 @@ async function cmdPruneWorktrees(args: string[]): Promise<number> {
       if (!existsSync(c.path) || s.code !== 0 || s.out.trim() !== "" || !mergedBranches.has(c.branch)) {
         failures.push(`${c.path}: no longer clean+merged at removal time, kept`);
         continue;
+      }
+      if (c.branch !== branchOnly && minAgeMs > 0) {
+        const age = worktreeAgeMs(c.path);
+        if (age === null || age < minAgeMs) {
+          failures.push(`${c.path}: too-fresh at removal time, kept`);
+          continue;
+        }
       }
       const rm = gitCapture(["worktree", "remove", c.path], repoRoot);
       if (rm.code !== 0) {
@@ -970,6 +1100,8 @@ async function cmdPruneWorktrees(args: string[]): Promise<number> {
     console.log(JSON.stringify({
       dryRun: !apply,
       apply,
+      branchOnly,
+      minAgeMin,
       count: candidates.length,
       totalBytes,
       totalMiB,
@@ -983,7 +1115,7 @@ async function cmdPruneWorktrees(args: string[]): Promise<number> {
     for (const f of failures) console.log(`kept: ${f}`);
     console.log(`prune-worktrees: ${candidates.length - failures.length}/${candidates.length} pruned, ${totalMiB} MiB reclaimed`);
   } else {
-    console.log(`prune-worktrees (dry-run): ${candidates.length} prunable worktree(s), ${totalMiB} MiB (${(totalBytes / (1024 * 1024 * 1024)).toFixed(2)} GiB) reclaimable — pass --apply to remove`);
+    console.log(`prune-worktrees (dry-run): ${candidates.length} prunable worktree(s), ${totalMiB} MiB (${(totalBytes / (1024 * 1024 * 1024)).toFixed(2)} GiB) reclaimable — pass --apply to remove (min-age ${minAgeMin}m${branchOnly ? `, branch ${branchOnly}` : ""})`);
     for (const c of candidates) console.log(`  ${c.path}  ${c.branch}  ${humanSize(c.sizeBytes)}`);
     const byReason = new Map<string, number>();
     for (const s of skipped) byReason.set(s.reason, (byReason.get(s.reason) ?? 0) + 1);
@@ -1237,7 +1369,7 @@ export function suiteHelp(): string {
 
 const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
-  search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run"], "fast-check": ["--remote", "--dry-run"],
+  search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   release: ["--bump", "--rehearsal", "--dry-run"],
 };
 

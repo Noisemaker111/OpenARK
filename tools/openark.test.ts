@@ -1,10 +1,10 @@
 // openark.test.ts — tests for tools/openark.ts (no network, no cargo).
 import { describe, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { FAST_CHECK_MANIFESTS, REGISTRY, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, parseMergedBranches, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, type WorktreeEntry } from "./openark.ts";
 
 test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
@@ -234,6 +234,157 @@ describe("prune-worktrees", () => {
       expect(dirSizeBytes(path.join(root, "missing"))).toBe(0);
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // A brand-new worktree has HEAD == main (hence "merged") and a clean tree
+  // before its first edit, so merged+clean alone would prune a live agent.
+  const wt = (p: string, branch: string | null): WorktreeEntry => ({
+    path: p, head: "a".repeat(40), branch, bare: false, detached: branch === null, locked: false, prunableByGit: false,
+  });
+  const freshFix = [
+    wt("/repo", "main"),
+    wt("/repo-wt-fresh", "t3/fresh"),
+    wt("/repo-wt-good", "t3/good"),
+    wt("/repo-wt-other", "t3/other"),
+  ];
+  const freshBase = {
+    worktrees: freshFix,
+    mergedBranches: new Set(["main", "t3/fresh", "t3/good", "t3/other"]),
+    mainPath: "/repo",
+    currentPath: "/repo",
+    isClean: () => true,
+  };
+  const ageOf = (agesMin: Record<string, number>) => (p: string): number | null => {
+    const mins = agesMin[p];
+    return mins === undefined ? null : mins * 60_000;
+  };
+
+  test("fresh clean worktree at HEAD==main is skipped as too-fresh; old clean merged one is pruned", () => {
+    const { prunable, skipped } = selectPrunableWorktrees({
+      ...freshBase,
+      minAgeMin: 30,
+      ageMsOf: ageOf({ "/repo-wt-fresh": 5, "/repo-wt-good": 61, "/repo-wt-other": 30 }),
+    });
+    // good (61m) and other (exactly at the 30m boundary) prune; fresh (5m) does not.
+    expect(prunable.map((w) => w.path).sort()).toEqual(["/repo-wt-good", "/repo-wt-other"]);
+    expect(skipped.find((s) => s.path === "/repo-wt-fresh")).toMatchObject({ branch: "t3/fresh", reason: "too-fresh" });
+  });
+
+  test("unknown age fails closed as too-fresh, and --min-age-min 0 disables the guard", () => {
+    const unknown = selectPrunableWorktrees({ ...freshBase, minAgeMin: 30, ageMsOf: () => null });
+    expect(unknown.prunable).toEqual([]);
+    expect(unknown.skipped.filter((s) => s.branch !== "main").map((s) => s.reason)).toEqual(["too-fresh", "too-fresh", "too-fresh"]);
+
+    const disabled = selectPrunableWorktrees({
+      ...freshBase, minAgeMin: 0, ageMsOf: ageOf({ "/repo-wt-fresh": 0, "/repo-wt-good": 0, "/repo-wt-other": 0 }),
+    });
+    expect(disabled.prunable.map((w) => w.branch).sort()).toEqual(["t3/fresh", "t3/good", "t3/other"]);
+  });
+
+  test("--branch targets ONLY that branch and bypasses freshness for it alone", () => {
+    const { prunable, skipped } = selectPrunableWorktrees({
+      ...freshBase,
+      minAgeMin: 30,
+      ageMsOf: ageOf({ "/repo-wt-fresh": 1, "/repo-wt-good": 61, "/repo-wt-other": 61 }),
+      branchOnly: "t3/fresh",
+    });
+    expect(prunable.map((w) => w.path)).toEqual(["/repo-wt-fresh"]);
+    const reasons = Object.fromEntries(skipped.map((s) => [s.path, s.reason]));
+    expect(reasons["/repo-wt-good"]).toBe("not targeted branch");
+    expect(reasons["/repo-wt-other"]).toBe("not targeted branch");
+
+    // Targeting does not forgive unmerged/dirty: the named branch must still qualify.
+    const unmerged = selectPrunableWorktrees({
+      ...freshBase, mergedBranches: new Set(["main", "t3/good"]), minAgeMin: 30,
+      ageMsOf: ageOf({ "/repo-wt-fresh": 1 }), branchOnly: "t3/fresh",
+    });
+    expect(unmerged.prunable).toEqual([]);
+    expect(unmerged.skipped.find((s) => s.path === "/repo-wt-fresh")?.reason).toBe("unmerged");
+  });
+
+  test("worktreeAgeMs reads .git/file mtimes from disk (fresh vs aged), null when missing", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-wt-age-"));
+    try {
+      const fresh = path.join(root, "fresh");
+      mkdirSync(path.join(fresh, "src"), { recursive: true });
+      writeFileSync(path.join(fresh, ".git"), "gitdir: elsewhere\n");
+      writeFileSync(path.join(fresh, "src", "a.ts"), "export const a = 1;\n");
+      const freshAge = worktreeAgeMs(fresh);
+      expect(freshAge).not.toBeNull();
+      expect(freshAge as number).toBeLessThan(30 * 60_000);
+
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
+      utimesSync(path.join(fresh, ".git"), twoHoursAgo, twoHoursAgo);
+      utimesSync(path.join(fresh, "src", "a.ts"), twoHoursAgo, twoHoursAgo);
+      const aged = worktreeAgeMs(fresh);
+      expect(aged).not.toBeNull();
+      expect(aged as number).toBeGreaterThanOrEqual(119 * 60_000);
+      expect(aged as number).toBeLessThan(121 * 60_000);
+
+      expect(worktreeAgeMs(path.join(root, "missing"))).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("parsePruneWorktreesArgs: defaults (30m), --branch/--min-age-min both forms, malformed fails closed", () => {
+    expect(DEFAULT_MIN_AGE_MIN).toBe(30);
+    expect(parsePruneWorktreesArgs([])).toEqual({ apply: false, dryRun: false, branchOnly: null, minAgeMin: 30 });
+    expect(parsePruneWorktreesArgs(["--apply", "--branch", "t3/x", "--min-age-min", "5"])).toEqual({ apply: true, dryRun: false, branchOnly: "t3/x", minAgeMin: 5 });
+    expect(parsePruneWorktreesArgs(["--branch=t3/x", "--min-age-min=0", "--json"])).toEqual({ apply: false, dryRun: false, branchOnly: "t3/x", minAgeMin: 0 });
+    expect(() => parsePruneWorktreesArgs(["--branch"])).toThrow(/--branch requires/);
+    expect(() => parsePruneWorktreesArgs(["--min-age-min", "-1"])).toThrow(/--min-age-min requires/);
+    expect(() => parsePruneWorktreesArgs(["--min-age-min=abc"])).toThrow(/--min-age-min requires/);
+    expect(() => parsePruneWorktreesArgs(["--apply", "--dry-run"])).toThrow(/mutually exclusive/);
+    expect(() => parsePruneWorktreesArgs(["bogus"])).toThrow(/unexpected argument/);
+  });
+
+  test("CLI on a real git repo: fresh HEAD==main worktree skipped by default, pruned only via --branch/--min-age-min 0", () => {
+    const temp = mkdtempSync(path.join(os.tmpdir(), "openark-prune-cli-"));
+    const repo = path.join(temp, "repo");
+    const freshWt = path.join(temp, "fresh-wt");
+    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
+    const git = (...a: string[]) => {
+      const r = Bun.spawnSync(["git", ...a], { cwd: repo });
+      if (r.exitCode !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr.toString()}`);
+    };
+    const prune = (...a: string[]) => {
+      const r = Bun.spawnSync([process.execPath, script, "prune-worktrees", ...a], { cwd: repo });
+      return { code: r.exitCode, out: JSON.parse(r.stdout.toString()), err: r.stderr.toString() };
+    };
+    try {
+      mkdirSync(repo);
+      git("init", "-q", "-b", "main");
+      writeFileSync(path.join(repo, "README.md"), "# t\n");
+      git("add", "README.md");
+      git("-c", "user.name=OpenARK test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base");
+      git("branch", "t3/fresh"); // HEAD == main: merged + clean, yet brand-new
+      git("worktree", "add", "-q", freshWt, "t3/fresh");
+
+      const byDefault = prune("--json");
+      expect(byDefault.code).toBe(0);
+      expect(byDefault.out).toMatchObject({ dryRun: true, branchOnly: null, minAgeMin: 30, count: 0 });
+      expect(byDefault.out.skipped).toContainEqual(expect.objectContaining({ branch: "t3/fresh", reason: "too-fresh" }));
+
+      const targeted = prune("--json", "--branch", "t3/fresh");
+      expect(targeted.code).toBe(0);
+      expect(targeted.out).toMatchObject({ branchOnly: "t3/fresh", count: 1 });
+      expect(targeted.out.prunable).toHaveLength(1);
+      expect(targeted.out.prunable[0].branch).toBe("t3/fresh");
+      expect(targeted.out.prunable[0].path.replace(/\\/g, "/")).toContain("fresh-wt");
+
+      const zeroAge = prune("--json", "--min-age-min", "0");
+      expect(zeroAge.out).toMatchObject({ minAgeMin: 0, count: 1 });
+
+      const wrongTarget = prune("--json", "--branch", "t3/nope");
+      expect(wrongTarget.out).toMatchObject({ branchOnly: "t3/nope", count: 0 });
+      expect(wrongTarget.out.skipped).toContainEqual(expect.objectContaining({ branch: "t3/fresh", reason: "not targeted branch" }));
+
+      // And the worktree is still on disk: dry-run never removes anything.
+      expect(existsSync(freshWt)).toBe(true);
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
     }
   });
 });
