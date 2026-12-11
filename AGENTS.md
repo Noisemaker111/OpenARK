@@ -44,7 +44,7 @@ Read [`STATE.md`](STATE.md) (the single canonical **Phase → Track** Master Boa
 
 ```bash
 bun tools/check.ts [--allow-running]                       # Full offline gate (~8 s): Rust tests, asatool verify/lint, bun tests, tsc, repo-check
-bun tools/dev.ts ctx|sym|files|art|verify <crate|path>    # ONE-call agent preflight/verify (symbol map + built artifacts + remote cargo test summary) — use FIRST, replaces read/grep/compute-discovery loops
+bun tools/openark.ts <command> ...                       # OpenARK CLI suite (pack/symbols/files/artifacts/verify/check/grind/vps/pdb/...) — use FIRST; map in docs/OPENARK_CLI.md
 bun tools/manifest.ts                                      # <1 s warm: refresh .asaindex, validate SDK dumps, lint CVar + stream closure
 cargo run --release -p ark-sdk-gen [-- --check]            # <0.4 s: regenerate/verify typed crates/asa-sdk
 bun tools/ship.ts [--client] [--server] [--dry-run]        # 2 s live hot-shipper (zero restart)
