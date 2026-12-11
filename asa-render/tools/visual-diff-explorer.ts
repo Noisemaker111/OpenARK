@@ -260,61 +260,78 @@ export interface AuditSummary {
   counts: { meshes: number; materials: number; textures: number; landscape: number };
 }
 
+const asRec = (v: unknown): Record<string, unknown> =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+
+/** Finite number or fallback: 1e999-parsed Infinity and NaN never leak into priorities. */
+const finiteNum = (v: unknown, fallback = 0): number =>
+  typeof v === "number" && Number.isFinite(v) ? v : fallback;
+/** A non-negative priority weight: negative readings collapse to 0. */
+const weightNum = (v: unknown): number => Math.max(0, finiteNum(v));
+
 export function parseLintReport(text: string): LintReport {
-  const j = JSON.parse(text) as Record<string, unknown>;
-  const diags = (Array.isArray(j.diagnostics) ? j.diagnostics : []) as Array<Record<string, unknown>>;
-  const diagnostics: LintDiagnostic[] = diags.map((d) => ({
-    code: String(d.code ?? "UNKNOWN"),
-    slug: String(d.slug ?? ""),
-    severity: String(d.severity ?? ""),
-    pillar: String(d.pillar ?? ""),
-    impact_score: typeof d.impact_score === "number" ? d.impact_score : 0,
-    title: String(d.title ?? ""),
-    offenders: (Array.isArray(d.offenders) ? d.offenders : []).map((o) => {
-      const off = o as Record<string, unknown>;
-      return {
-        name: String(off.name ?? ""),
-        detail: String(off.detail ?? ""),
-        impact_weight: typeof off.impact_weight === "number" ? off.impact_weight : 0,
-      };
-    }),
-  }));
+  const j = asRec(JSON.parse(text) as unknown);
+  const diags = Array.isArray(j.diagnostics) ? j.diagnostics : [];
+  const diagnostics: LintDiagnostic[] = diags.map((raw) => {
+    const d = asRec(raw);
+    return {
+      code: String(d.code ?? "UNKNOWN"),
+      slug: String(d.slug ?? ""),
+      severity: String(d.severity ?? ""),
+      pillar: String(d.pillar ?? ""),
+      impact_score: weightNum(d.impact_score),
+      title: String(d.title ?? ""),
+      offenders: (Array.isArray(d.offenders) ? d.offenders : []).map((rawOff) => {
+        const off = asRec(rawOff);
+        return {
+          name: String(off.name ?? ""),
+          detail: String(off.detail ?? ""),
+          impact_weight: weightNum(off.impact_weight),
+        };
+      }),
+    };
+  });
   const errors = diagnostics.filter((d) => /^E/i.test(d.code)).length;
   const warnings = diagnostics.filter((d) => /^W/i.test(d.code)).length;
   return {
     capture_id: typeof j.capture_id === "string" ? j.capture_id : null,
     map_name: typeof j.map_name === "string" ? j.map_name : null,
     engine_version: typeof j.engine_version === "string" ? j.engine_version : null,
-    frame_index: typeof j.frame_index === "number" ? j.frame_index : null,
-    error_count: typeof j.error_count === "number" ? j.error_count : errors,
-    warning_count: typeof j.warning_count === "number" ? j.warning_count : warnings,
+    frame_index: typeof j.frame_index === "number" && Number.isFinite(j.frame_index) ? j.frame_index : null,
+    error_count: typeof j.error_count === "number" && Number.isFinite(j.error_count) ? Math.max(0, j.error_count) : errors,
+    warning_count: typeof j.warning_count === "number" && Number.isFinite(j.warning_count) ? Math.max(0, j.warning_count) : warnings,
     diagnostics,
   };
 }
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+/** A region metric: finite, else unknown (null). */
+const metric = (v: unknown): number | null => num(v);
 
 /** Parse `replay-regions.json`: `{width,height,regions:[…],worst_tiles:[…]}` (also tolerates a bare array or keyed map). */
 export function parseRegionsJson(text: string): ReplayRegion[] {
   const j = JSON.parse(text) as unknown;
   let list: Array<Record<string, unknown>>;
-  if (Array.isArray(j)) list = j as Array<Record<string, unknown>>;
+  if (Array.isArray(j)) list = j;
   else if (j && typeof j === "object" && Array.isArray((j as Record<string, unknown>).regions)) {
     list = (j as Record<string, unknown>).regions as Array<Record<string, unknown>>;
   } else if (j && typeof j === "object") {
-    list = Object.entries(j as Record<string, unknown>).map(([name, v]) => ({ name, ...(v as Record<string, unknown>) }));
+    list = Object.entries(j as Record<string, unknown>).map(([name, v]) => ({ name, ...asRec(v) }));
   } else return [];
-  return list.map((r) => ({
-    name: String(r.name ?? r.region ?? ""),
-    score_100: num(r.score_100) ?? (num(r.score) !== null ? (num(r.score) as number) * 100 : null),
-    ssim: num(r.ssim),
-    delta_e: num(r.delta_e),
-    hf_ratio: num(r.hf_ratio),
-    edge_corr: num(r.edge_corr),
-    contrast_ratio: num(r.contrast_ratio) ?? num(r.contrast),
-    luma_delta: num(r.luma_delta) ?? num(r.d_luma),
-    diagnosis: String(r.diagnosis ?? "NO_DIAGNOSIS"),
-  })).filter((r) => r.name.length > 0);
+  return list.map((raw) => {
+    const r = asRec(raw);
+    return {
+      name: String(r.name ?? r.region ?? ""),
+      score_100: metric(r.score_100) ?? (metric(r.score) !== null ? metric((metric(r.score) as number) * 100) : null),
+      ssim: metric(r.ssim),
+      delta_e: metric(r.delta_e),
+      hf_ratio: metric(r.hf_ratio),
+      edge_corr: metric(r.edge_corr),
+      contrast_ratio: metric(r.contrast_ratio) ?? metric(r.contrast),
+      luma_delta: metric(r.luma_delta) ?? metric(r.d_luma),
+      diagnosis: String(r.diagnosis ?? "NO_DIAGNOSIS"),
+    };
+  }).filter((r) => r.name.length > 0);
 }
 
 /** Parse `replay-regions.txt` regional table (fallback when the JSON is absent). */
@@ -324,15 +341,16 @@ export function parseRegionsTxt(text: string): ReplayRegion[] {
     const m =
       /^(\S+)\s+([\d.]+)%\s+([-\d.]+)\s+([-\d.]+)\s+([\d.]+)x\s+([-\d.]+)\s+([\d.]+)x\s+([+-][\d.]+)\s+(\S+)\s*$/.exec(line.trim());
     if (!m) continue;
+    // "1.2.3" matches [\d.]+ but Number() yields NaN — unknown, never NaN.
     regions.push({
       name: m[1]!,
-      score_100: Number(m[2]),
-      ssim: Number(m[3]),
-      delta_e: Number(m[4]),
-      hf_ratio: Number(m[5]),
-      edge_corr: Number(m[6]),
-      contrast_ratio: Number(m[7]),
-      luma_delta: Number(m[8]),
+      score_100: metric(Number(m[2])),
+      ssim: metric(Number(m[3])),
+      delta_e: metric(Number(m[4])),
+      hf_ratio: metric(Number(m[5])),
+      edge_corr: metric(Number(m[6])),
+      contrast_ratio: metric(Number(m[7])),
+      luma_delta: metric(Number(m[8])),
       diagnosis: m[9]!,
     });
   }
@@ -340,7 +358,7 @@ export function parseRegionsTxt(text: string): ReplayRegion[] {
 }
 
 export function parseAuditSummary(text: string): AuditSummary {
-  const j = JSON.parse(text) as Record<string, unknown>;
+  const j = asRec(JSON.parse(text) as unknown);
   const len = (k: string) => (Array.isArray(j[k]) ? (j[k] as unknown[]).length : 0);
   return {
     capture_id: typeof j.capture_id === "string" ? j.capture_id : null,
@@ -446,77 +464,104 @@ function overlaps(a: string[], b: Set<string>): boolean {
  * first-claim order, so `Stage N.1 / N.2 / N.3` maps 1:1 onto the slots.
  */
 export function groupParallelSlots(actions: DiagnosticAction[]): ParallelSlot[] {
-  const slots: ParallelSlot[] = [];
-  const slotFiles: Set<string>[] = [];
-  const place = (slot: ParallelSlot, files: Set<string>, a: DiagnosticAction) => {
-    slot.codes.push(a.code);
-    for (const f of a.owned_files) if (!slot.owned_files.includes(f)) slot.owned_files.push(f);
-    for (const f of a.owned_files) files.add(f);
-    slot.total_impact_weight += a.total_impact_weight;
-    a.parallel_slot = slot.slot;
+  // Keep the members alongside each slot: relabeling must go through the
+  // actual action objects, never through code strings — duplicate codes
+  // (e.g. two E001s) would otherwise both resolve to the first slot.
+  interface SlotState { slot: ParallelSlot; files: Set<string>; members: DiagnosticAction[] }
+  const states: SlotState[] = [];
+  const place = (st: SlotState, a: DiagnosticAction) => {
+    st.slot.codes.push(a.code);
+    st.members.push(a);
+    for (const f of a.owned_files) if (!st.slot.owned_files.includes(f)) st.slot.owned_files.push(f);
+    for (const f of a.owned_files) st.files.add(f);
+    st.slot.total_impact_weight += a.total_impact_weight;
+    a.parallel_slot = st.slot.slot;
   };
   for (const a of actions) {
-    const hits = slotFiles
-      .map((files, i) => ({ i, hit: overlaps(a.owned_files, files) }))
+    const hits = states
+      .map((st, i) => ({ i, hit: overlaps(a.owned_files, st.files) }))
       .filter((h) => h.hit)
       .map((h) => h.i);
     if (hits.length === 0) {
-      const slot: ParallelSlot = { slot: `N.${slots.length + 1}`, codes: [], owned_files: [], total_impact_weight: 0 };
-      const files = new Set<string>();
-      slots.push(slot);
-      slotFiles.push(files);
-      place(slot, files, a);
+      const st: SlotState = { slot: { slot: `N.${states.length + 1}`, codes: [], owned_files: [], total_impact_weight: 0 }, files: new Set(), members: [] };
+      states.push(st);
+      place(st, a);
     } else {
       const [first, ...rest] = hits as [number, ...number[]];
-      const slot = slots[first]!;
-      const files = slotFiles[first]!;
+      const st = states[first]!;
       // Bridge merge: fold every other hit slot into the first (descending, splice-safe).
       for (const other of [...rest].sort((x, y) => y - x)) {
-        slot.codes.push(...slots[other]!.codes);
-        for (const f of slots[other]!.owned_files) {
-          if (!slot.owned_files.includes(f)) slot.owned_files.push(f);
-          files.add(f);
+        const os = states[other]!;
+        st.slot.codes.push(...os.slot.codes);
+        st.members.push(...os.members);
+        for (const f of os.slot.owned_files) {
+          if (!st.slot.owned_files.includes(f)) st.slot.owned_files.push(f);
+          st.files.add(f);
         }
-        slot.total_impact_weight += slots[other]!.total_impact_weight;
-        slots.splice(other, 1);
-        slotFiles.splice(other, 1);
+        st.slot.total_impact_weight += os.slot.total_impact_weight;
+        states.splice(other, 1);
       }
-      place(slot, files, a);
+      place(st, a);
     }
   }
-  slots.forEach((s, i) => { s.slot = `N.${i + 1}`; });
-  for (const a of actions) {
-    const owner = slots.find((s) => s.codes.includes(a.code));
-    if (owner) a.parallel_slot = owner.slot;
-  }
+  // Deterministic, impact-ranked order: slots sorted by their best
+  // diagnostic (impact desc, weight desc, code asc), then relabeled N.1…
+  // Members keep the sorted priority order from buildActionMap.
+  const rankOf = (st: SlotState): DiagnosticAction =>
+    st.members.reduce((best, m) => {
+      const c = (m.impact_score - best.impact_score) || (m.total_impact_weight - best.total_impact_weight) || best.code.localeCompare(m.code);
+      return c > 0 ? m : best;
+    }, st.members[0]!);
+  states.sort((x, y) => {
+    const a = rankOf(x), b = rankOf(y);
+    return (b.impact_score - a.impact_score) || (b.total_impact_weight - a.total_impact_weight) || a.code.localeCompare(b.code);
+  });
+  const slots = states.map((st, i) => {
+    st.slot.slot = `N.${i + 1}`;
+    for (const m of st.members) m.parallel_slot = st.slot.slot;
+    return st.slot;
+  });
   return slots;
 }
 
 export function buildActionMap(input: BuildActionMapInput): ActionMap {
-  const topN = input.topOffenders ?? 5;
-  const diagnostics: DiagnosticAction[] = input.lint.diagnostics.map((d) => {
-    const own = DIAGNOSTIC_OWNERSHIP[d.code.toUpperCase()];
-    const offenders = [...d.offenders].sort(
-      (x, y) => y.impact_weight - x.impact_weight || x.name.localeCompare(y.name),
-    );
+  const topN = Number.isFinite(input.topOffenders) && (input.topOffenders as number) >= 0 ? Math.floor(input.topOffenders as number) : 5;
+  const rawDiags = Array.isArray(input.lint?.diagnostics) ? input.lint.diagnostics : [];
+  const diagnostics: DiagnosticAction[] = rawDiags.map((raw) => {
+    // Runtime-tolerant: null / non-object entries become UNKNOWN diagnostics
+    // instead of crashing the whole plan (zero silently dropped).
+    const d = asRec(raw) as unknown as LintDiagnostic;
+    const code = typeof d.code === "string" && d.code !== undefined ? d.code : "UNKNOWN";
+    const offendersIn = Array.isArray(d.offenders) ? d.offenders : [];
+    const offenders = offendersIn.map((rawOff) => {
+      const off = asRec(rawOff);
+      return {
+        name: String(off.name ?? ""),
+        detail: String(off.detail ?? ""),
+        impact_weight: weightNum(off.impact_weight),
+      };
+    }).sort((x, y) => y.impact_weight - x.impact_weight || x.name.localeCompare(y.name));
+    const own = DIAGNOSTIC_OWNERSHIP[code.toUpperCase()];
     return {
       rank: 0,
-      code: d.code,
-      slug: d.slug,
-      severity: d.severity,
-      pillar: d.pillar,
-      subsystem: own?.subsystem ?? d.pillar ?? "Unknown",
-      title: d.title,
-      impact_score: d.impact_score,
-      offender_count: d.offenders.length,
-      total_impact_weight: d.offenders.reduce((s, o) => s + o.impact_weight, 0),
+      code,
+      slug: String(d.slug ?? ""),
+      severity: String(d.severity ?? ""),
+      pillar: String(d.pillar ?? ""),
+      subsystem: own?.subsystem ?? String(d.pillar ?? "Unknown"),
+      title: String(d.title ?? ""),
+      impact_score: weightNum(d.impact_score),
+      offender_count: offenders.length,
+      total_impact_weight: offenders.reduce((s, o) => s + o.impact_weight, 0),
       top_offenders: offenders.slice(0, topN),
       owned_files: own ? [...own.owned_files] : [],
       test_commands: own ? [...own.test_commands] : [],
       parallel_slot: null,
     };
   });
-  // Priority: impact_score desc, then total offender weight desc, then code asc (deterministic).
+  // Priority: impact_score desc, then total offender weight desc, then
+  // code asc (deterministic). Full ties (duplicate codes+scores) keep
+  // input order via the stable sort.
   diagnostics.sort(
     (a, b) =>
       b.impact_score - a.impact_score ||
@@ -534,24 +579,30 @@ export function buildActionMap(input: BuildActionMapInput): ActionMap {
       codeByFile.set(f, arr);
     }
   }
-  const regions: RegionAction[] = (input.regions ?? [])
-    .map((r) => {
-      const owned = regionOwnedFiles(r.name, r.diagnosis);
+  const rawRegions = Array.isArray(input.regions) ? input.regions : [];
+  const regions: RegionAction[] = rawRegions
+    .map((raw) => {
+      const r = asRec(raw) as unknown as ReplayRegion;
+      const name = typeof r.name === "string" ? r.name : "";
+      const diagnosis = typeof r.diagnosis === "string" ? r.diagnosis : "NO_DIAGNOSIS";
+      const score = metric(r.score_100);
+      const deltaE = metric(r.delta_e);
+      const owned = regionOwnedFiles(name, diagnosis);
       const related = new Set<string>();
       for (const f of owned) for (const c of codeByFile.get(f) ?? []) related.add(c);
+      const unw = score === null ? (deltaE !== null && deltaE > 0 ? deltaE : 0) : Math.round(((100 - score) + (deltaE !== null && deltaE > 0 ? deltaE : 0)) * 1000) / 1000;
       return {
         rank: 0,
-        name: r.name,
-        score_100: r.score_100,
-        ssim: r.ssim,
-        delta_e: r.delta_e,
-        hf_ratio: r.hf_ratio,
-        edge_corr: r.edge_corr,
-        contrast_ratio: r.contrast_ratio,
-        luma_delta: r.luma_delta,
-        diagnosis: r.diagnosis,
-        impact_weight:
-          r.score_100 === null ? (r.delta_e ?? 0) : Math.round(((100 - r.score_100) + (r.delta_e ?? 0)) * 1000) / 1000,
+        name,
+        score_100: score,
+        ssim: metric(r.ssim),
+        delta_e: deltaE,
+        hf_ratio: metric(r.hf_ratio),
+        edge_corr: metric(r.edge_corr),
+        contrast_ratio: metric(r.contrast_ratio),
+        luma_delta: metric(r.luma_delta),
+        diagnosis,
+        impact_weight: Math.max(0, Number.isFinite(unw) ? unw : 0),
         owned_files: owned,
         related_codes: [...related].sort(),
       };
@@ -564,6 +615,8 @@ export function buildActionMap(input: BuildActionMapInput): ActionMap {
   regions.forEach((r, i) => { r.rank = i + 1; });
 
   const worst = regions.find((r) => r.name !== "all") ?? regions[0] ?? null;
+  const lintE = typeof input.lint?.error_count === "number" && Number.isFinite(input.lint.error_count) ? Math.max(0, input.lint.error_count) : diagnostics.filter((d) => /^E/i.test(d.code)).length;
+  const lintW = typeof input.lint?.warning_count === "number" && Number.isFinite(input.lint.warning_count) ? Math.max(0, input.lint.warning_count) : diagnostics.filter((d) => /^W/i.test(d.code)).length;
   return {
     schema_version: 1,
     generated_from: {
@@ -575,8 +628,8 @@ export function buildActionMap(input: BuildActionMapInput): ActionMap {
       sources: input.sources ?? {},
     },
     summary: {
-      error_count: input.lint.error_count,
-      warning_count: input.lint.warning_count,
+      error_count: lintE,
+      warning_count: lintW,
       diagnostic_count: diagnostics.length,
       failing_codes: diagnostics.map((d) => d.code),
       offender_count: diagnostics.reduce((s, d) => s + d.offender_count, 0),
