@@ -177,7 +177,8 @@ export function rankedCounts(map: Map<string, number>, topN: number): Array<[str
 
 // ---------- sources ----------
 
-function parseSince(spec: string): number {
+/** Shared `--since` dialect for OpenARK transcript tools: `today`, `<N>h`, or an ISO time. */
+export function parseSince(spec: string): number {
   const hours = /^(\d+)h$/.exec(spec);
   if (hours) return Date.now() - Number(hours[1]) * 3600_000;
   if (spec === "today") {
