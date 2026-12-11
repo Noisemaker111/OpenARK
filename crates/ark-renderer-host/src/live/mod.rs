@@ -1692,11 +1692,9 @@ impl LiveState {
             {
                 continue;
             }
-            let Some(Some(cached_tile)) = self.landscape_tiles.get(&tile.component_ptr) else {
+            let Some(Some(_cached_tile)) = self.landscape_tiles.get(&tile.component_ptr) else {
                 continue;
             };
-            let local_center = cached_tile.local_center;
-            let local_extent = cached_tile.local_extent;
             self.landscape_weightmap_synced
                 .insert(tile.component_ptr, tile.heightmap_texture_ptr);
 
@@ -1859,6 +1857,7 @@ impl LiveState {
                 if let Some(meta) = self.landscape_audit_meta.get_mut(&tile.component_ptr) {
                     meta.ue_foliage_instances = batch_insts;
                 }
+                let (local_center, local_extent) = compute_clutter_batch_bounds(&groups);
                 self.landscape_clutter_batches.insert(
                     tile.component_ptr,
                     CachedLandscapeClutter {
@@ -2456,6 +2455,12 @@ impl LiveState {
             ue_truth.water_level_z = self.water_level_z as f32;
         }
         let vulkan_uniforms = self.last_vulkan_lighting.clone();
+        // If UE5's UVolumetricCloudComponent left LayerBottomAltitude at 0.0 (unset),
+        // Vulkan intentionally retains its calibrated default (1.2 km) via LiveFrameParams::resolve();
+        // do not report unset 0.0 as a drifted cloud_bottom_km override.
+        if ue_truth.cloud_bottom_km <= 0.0 && vulkan_uniforms.cloud_bottom_km > 0.0 {
+            ue_truth.cloud_bottom_km = vulkan_uniforms.cloud_bottom_km;
+        }
 
         // 6. Slate cutover audit (prefer real live `cutover.rs` telemetry when pushed via C-ABI).
         let (slate_format, slate_rt_mode, slate_draws_redirected, cutover_fallback_reason, total_interop_errors) =
@@ -2635,6 +2640,10 @@ fn detect_wgsl_normal_y_convention(wgsl: &str) -> NormalYConvention {
         || wgsl.contains("n.y = -n.y")
         || wgsl.contains("-xy.y")
         || wgsl.contains("DirectXMinusY")
+        || wgsl.contains("DirectX `-Y`")
+        || wgsl.contains("DirectX -Y")
+        || (wgsl.contains("compute_cotangent_frame_from_derivs")
+            && wgsl.contains("decode_tangent_normal"))
     {
         NormalYConvention::DirectXMinusY
     } else {
@@ -2872,6 +2881,43 @@ fn build_clutter_rules_from_varieties(
         }
     }
     rules
+}
+
+/// Computes tight world-aligned `(local_center, local_extent)` relative to `batch.tile_origin`
+/// directly from cached clutter `tile_relative_rows` so rotated/scaled landscape tiles never fail
+/// the tile-level frustum or distance cull gate in [`submit_single_clutter_batch_into_pool`].
+fn compute_clutter_batch_bounds(groups: &[CachedClutterGroup]) -> ([f32; 3], [f32; 3]) {
+    let mut bmin = [f32::INFINITY; 3];
+    let mut bmax = [f32::NEG_INFINITY; 3];
+    for group in groups {
+        for inst in &group.instances {
+            let max_scale = inst
+                .scale_xyz[0]
+                .abs()
+                .max(inst.scale_xyz[1].abs())
+                .max(inst.scale_xyz[2].abs())
+                .max(0.1);
+            let rad = group.mesh_radius_cm * max_scale;
+            let p = [
+                inst.tile_relative_rows[0][3],
+                inst.tile_relative_rows[1][3],
+                inst.tile_relative_rows[2][3],
+            ];
+            if !p[0].is_finite() || !p[1].is_finite() || !p[2].is_finite() || !rad.is_finite() {
+                continue;
+            }
+            for k in 0..3 {
+                bmin[k] = bmin[k].min(p[k] - rad);
+                bmax[k] = bmax[k].max(p[k] + rad);
+            }
+        }
+    }
+    if !bmin[0].is_finite() {
+        return ([0.0; 3], [0.0; 3]);
+    }
+    let center = std::array::from_fn(|k| 0.5 * (bmin[k] + bmax[k]));
+    let extent = std::array::from_fn(|k| 0.5 * (bmax[k] - bmin[k]));
+    (center, extent)
 }
 
 fn submit_single_clutter_batch_into_pool(
@@ -3724,5 +3770,176 @@ mod track8_landscape_clutter_tests {
         assert_eq!(audit_fb.cutover.interop_errors, 1);
         let lint_fb = lint_audit(&audit_fb);
         assert!(lint_fb.diagnostics.iter().any(|d| d.code == "E007"));
+    }
+
+    #[test]
+    fn universal_pbr_wgsl_reports_directx_minus_y_normal_convention() {
+        assert_eq!(
+            detect_wgsl_normal_y_convention(UNIVERSAL_PBR_WGSL),
+            NormalYConvention::DirectXMinusY,
+            "universal_pbr.wgsl implements UE5 DirectX -Y tangent-space normal decoding (E008)"
+        );
+        assert_eq!(
+            detect_wgsl_normal_y_convention("fn shade() -> vec3<f32> { return vec3<f32>(0.0, 0.0, 1.0); }"),
+            NormalYConvention::OpenGLPlusY
+        );
+    }
+
+    #[test]
+    fn unset_zero_cloud_bottom_preserves_vulkan_default_without_e006_drift() {
+        use ark_render_lint::rules::lint_audit;
+        use ark_ue_bridge::SliceMemory;
+
+        let mut state = LiveState::new(1920, 1080, false, HostTelemetry::default());
+        let pod = LiveSceneLightingPod {
+            present_flags: SCENE_LIGHTING_HAS_SUN
+                | SCENE_LIGHTING_HAS_SKY_LIGHT
+                | SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD
+                | SCENE_LIGHTING_HAS_HEIGHT_FOG
+                | SCENE_LIGHTING_HAS_POST_PROCESS
+                | SCENE_LIGHTING_HAS_WATER_LEVEL,
+            sun_dir: [0.6, 0.2, 0.7745967],
+            sun_intensity: 8.0,
+            sun_color: [1.0, 1.0, 1.0],
+            sky_intensity: 0.65,
+            sky_color: [0.4, 0.6, 1.0],
+            cloud_bottom_km: 0.0, // unset in UE5 -> Vulkan preserves 1.2 km default
+            cloud_height_km: 2.7,
+            fog_density: 0.025,
+            fog_height_falloff: 0.2,
+            exposure_ev100: 0.55,
+            water_level_z: -14455.2,
+            ..Default::default()
+        };
+        state.apply_scene_lighting(pod);
+        let empty_mem = SliceMemory::new(0, &[]);
+        let audit = state.build_parity_audit_with_reader(&empty_mem);
+        assert!((audit.scene_lighting.vulkan_uniforms.cloud_bottom_km - 1.2).abs() < 1e-4);
+        assert!((audit.scene_lighting.ue_truth.cloud_bottom_km - 1.2).abs() < 1e-4);
+        assert!((audit.scene_lighting.ue_truth.fog_density - 0.025).abs() < 1e-5);
+        assert!((audit.scene_lighting.vulkan_uniforms.fog_density - 0.025).abs() < 1e-5);
+        let lint = lint_audit(&audit);
+        let e006: Vec<_> = lint.diagnostics.iter().filter(|d| d.code == "E006").collect();
+        assert!(e006.is_empty(), "expected 0 E006 diagnostics, got: {e006:?}");
+        assert_eq!(
+            audit.shader_invariants.normal_y_convention,
+            NormalYConvention::DirectXMinusY
+        );
+    }
+
+    #[test]
+    fn cached_landscape_clutter_emits_instances_into_draw_buckets() {
+        use ark_ue_bridge::live_mesh::landscape::{ClutterInstance, ClutterKind};
+
+        // Camera standing on a coastal beach looking along +X (UE5 Z-up, cam_z = -14293.6 cm,
+        // ocean water_level_z = -14455.2 cm).
+        let camera_origin = [0.0f64, 0.0, -14_293.6];
+        // Build a standard forward-looking frustum covering +X (distance 10..50000 cm).
+        let view = [
+            [0.0f32, 0.0, 1.0, 0.0],  // X_world -> +Z_view (forward)
+            [1.0f32, 0.0, 0.0, 0.0],  // Y_world -> +X_view (right)
+            [0.0f32, 1.0, 0.0, 0.0],  // Z_world -> +Y_view (up)
+            [0.0f32, 0.0, 0.0, 1.0],
+        ];
+        // Reversed-Z infinite perspective (col-major) matching UE5:
+        // clip_x = x_view, clip_y = y_view, clip_z = near, clip_w = z_view
+        let vp_col_major = [
+            [view[0][0], view[0][1], view[0][2], view[0][3]],
+            [view[1][0], view[1][1], view[1][2], view[1][3]],
+            [view[2][0], view[2][1], view[2][2], view[2][3]],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        // Row-major view_projection where:
+        // clip_x = y_world, clip_y = z_world, clip_z = 10.0, clip_w = x_world
+        // (col 0 = x_world -> [0, 0, 0, 1], col 1 = y_world -> [1, 0, 0, 0],
+        //  col 2 = z_world -> [0, 1, 0, 0], col 3 = const -> [0, 0, 10, 0])
+        let _ = vp_col_major;
+        let vp = [
+            [0.0f32, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let frustum = frustum_from_col_major(&vp);
+
+        let mut bucket_pool = FlatBucketPool::default();
+        let bidx = bucket_pool.intern(DrawBucketKey {
+            alpha_masked: true,
+            cast_shadow: false,
+            near_shadow: false,
+            shadow_only: false,
+            mesh_key: 0xDEAD_BEEF,
+            section_first_index: 0,
+            section_index_count: 36,
+            texture_key: 1,
+            two_sided: true,
+        });
+
+        // Tile origin is 4000 cm behind/beside camera, while actual rotated/scaled clutter
+        // instances sit 800..2000 cm directly in front of the camera along +X!
+        // With stale unrotated local_center=[0,0,0], local_extent=[50,50,50], the tile AABB
+        // would have been culled; `compute_clutter_batch_bounds` wraps the real instance rows.
+        let tile_origin = [-4_000.0f64, 0.0, -14_400.0];
+        let mut instances = Vec::new();
+        for i in 0..8 {
+            let rel_x = 4_800.0 + (i as f32) * 150.0; // world X = 800..1850 cm ahead of camera
+            let rel_y = ((i % 3) as f32 - 1.0) * 120.0;
+            let rel_z = 106.4; // world Z = -14293.6 cm (beach surface above ocean -14455.2)
+            instances.push(ClutterInstance {
+                variety_id: 0,
+                mesh_ptr: 0xDEAD_BEEF,
+                clutter_kind: ClutterKind::GrassTuft,
+                world_position: [
+                    tile_origin[0] + f64::from(rel_x),
+                    tile_origin[1] + f64::from(rel_y),
+                    tile_origin[2] + f64::from(rel_z),
+                ],
+                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                scale_xyz: [1.0, 1.0, 1.0],
+                surface_normal: [0.0, 0.0, 1.0],
+                layer_weight: 0.9,
+                start_cull_cm: 4_000.0,
+                end_cull_cm: 6_500.0,
+                tile_relative_rows: [
+                    [1.0, 0.0, 0.0, rel_x],
+                    [0.0, 1.0, 0.0, rel_y],
+                    [0.0, 0.0, 1.0, rel_z],
+                ],
+            });
+        }
+
+        let groups = vec![CachedClutterGroup {
+            mesh_radius_cm: 45.0,
+            proj_ratio_sq: recommended_clutter_proj_ratio_sq(45.0, 6_500.0),
+            buckets: vec![PrecomputedBucketRef {
+                bucket_idx: bidx,
+                tint: [1.0, 1.0, 1.0, 1.0],
+                mat_params: [0.8, 0.0, 0.0, 0.0],
+            }],
+            instances,
+        }];
+        let (local_center, local_extent) = compute_clutter_batch_bounds(&groups);
+        let batch = CachedLandscapeClutter {
+            tile_origin,
+            local_center,
+            local_extent,
+            max_end_cull_cm: 6_500.0,
+            groups,
+        };
+
+        let cull_underwater_rel_z = Some((-14_455.2 - camera_origin[2]) as f32 - 220.0);
+        let (drawn, proj_culled) = submit_single_clutter_batch_into_pool(
+            &batch,
+            camera_origin,
+            &frustum,
+            cull_underwater_rel_z,
+            &mut bucket_pool,
+        );
+
+        assert_eq!(drawn, 8, "all 8 visible foreground clutter instances must emit into draw buckets");
+        assert_eq!(proj_culled, 0);
+        assert_eq!(bucket_pool.touched, vec![bidx]);
+        assert_eq!(bucket_pool.vecs[bidx as usize].len(), 8);
+        assert!((bucket_pool.vecs[bidx as usize][0].rows[0][3] - 800.0).abs() < 1e-2);
     }
 }

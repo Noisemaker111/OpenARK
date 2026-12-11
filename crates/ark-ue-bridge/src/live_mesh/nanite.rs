@@ -138,17 +138,37 @@ pub mod offsets {
     pub const NANITE_CLUSTER_FLAG_FULL_LEAF: u32 = 1 << 2;
     pub const NANITE_CLUSTER_FLAG_ROOT_GROUP: u32 = 1 << 3;
 
-    /// Material encoding slow-path sentinel (`MaterialEncoding >= 0xFC00_0000` -> table offset/len).
+    /// Material encoding slow-path sentinel (`MaterialEncoding >= 0xFC00_0000` in legacy synthetic;
+    /// `>= 0xFE00_0000` in UE 5.8.3 `NaniteDataDecode.ush`).
     pub const NANITE_MATERIAL_TABLE_SENTINEL: u32 = 0xFC00_0000;
+    pub const UE58_MATERIAL_TABLE_SENTINEL: u32 = 0xFE00_0000;
 
-    /// `sizeof(FPageDiskHeader)` (7 x `u32` = 28 bytes).
+    /// Legacy synthetic `sizeof(FPageDiskHeader)` (7 x `u32` = 28 bytes).
     pub const FPAGE_DISK_HEADER_SIZE: usize = 28;
-    /// `sizeof(FClusterDiskHeader)` (11 x `u32` = 44 bytes).
+    /// Legacy synthetic `sizeof(FClusterDiskHeader)` (11 x `u32` = 44 bytes).
     pub const FCLUSTER_DISK_HEADER_SIZE: usize = 44;
-    /// `sizeof(FPackedCluster)` (4 x `uint4` = 64 bytes).
+    /// Legacy synthetic `sizeof(FPackedCluster)` (4 x `uint4` = 64 bytes).
     pub const FPACKED_CLUSTER_SIZE: usize = 64;
-    /// `sizeof(FUVRange)` (8 x `u32` = 32 bytes).
+    /// Legacy synthetic `sizeof(FUVRange)` (8 x `u32` = 32 bytes).
     pub const FUV_RANGE_SIZE: usize = 32;
+
+    /// Binary-verified UE 5.8.3 (`NaniteTranscode.usf`) `sizeof(FPageDiskHeader)` (`5 x u32 = 20` B).
+    pub const UE58_PAGE_DISK_HEADER_SIZE: usize = 20;
+    /// Binary-verified UE 5.8.3 (`NaniteTranscode.usf`) `sizeof(FClusterDiskHeader)` (`10 x u32 = 40` B).
+    pub const UE58_CLUSTER_DISK_HEADER_SIZE: usize = 40;
+    /// Binary-verified UE 5.8.3 `sizeof(FPageHeader)` (`1 x uint4 = 16` B) preceding SOA `FPackedCluster`.
+    pub const UE58_PAGE_GPU_HEADER_SIZE: usize = 16;
+    /// Binary-verified UE 5.8.3 (`NaniteDataDecode.ush`) `sizeof(FPackedCluster)` (`8 x uint4 = 128` B).
+    pub const UE58_PACKED_CLUSTER_SIZE: usize = 128;
+    /// Binary-verified UE 5.8.3 `sizeof(FUVHeader)` (`2 x u32 = 8` B) in `DecodeInfo`.
+    pub const UE58_UV_HEADER_SIZE: usize = 8;
+    /// Binary-verified UE 5.8.3 strip bitmask stride per cluster (`4 groups x 3 dwords = 48` B).
+    pub const UE58_STRIP_BITMASK_STRIDE: usize = 48;
+    /// Binary-verified UE 5.8.3 vertex-ref bitmask stride per cluster (`256 bits = 32` B).
+    pub const UE58_VERTEX_REF_BITMASK_STRIDE: usize = 32;
+    /// UE 5.8.3 `NANITE_UV_FLOAT_NUM_EXPONENT_BITS` & `NANITE_UV_FLOAT_NUM_MANTISSA_BITS`.
+    pub const UE58_UV_FLOAT_EXPONENT_BITS: u32 = 5;
+    pub const UE58_UV_FLOAT_MANTISSA_BITS: u32 = 14;
 
     /// Safety cap on a single root/streamable Nanite page read (16 MiB).
     pub const MAX_SAFE_PAGE_BYTES: usize = 16 * 1024 * 1024;
@@ -988,6 +1008,30 @@ pub fn read_nanite_hierarchy_root_offsets(
     let mut out = Vec::with_capacity(count);
     for chunk in raw.chunks_exact(4) {
         out.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    }
+    Some(out)
+}
+
+/// Safely reads `Nanite::FResources::PageDependencies` (`TArray<uint16>` at `+0x68`).
+pub fn read_nanite_page_dependencies(
+    reader: &impl MemoryReader,
+    meta: &NaniteResourcesMeta,
+) -> Option<Vec<u16>> {
+    let count = meta.page_dependencies_num as usize;
+    if count == 0 || count > MAX_SAFE_ARRAY_ELEMENTS {
+        return Some(Vec::new());
+    }
+    let byte_len = count.checked_mul(2)?;
+    if !is_valid_user_range(meta.page_dependencies_ptr, byte_len) {
+        return None;
+    }
+    let mut raw = vec![0u8; byte_len];
+    if !reader.read_bytes(meta.page_dependencies_ptr, &mut raw) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for chunk in raw.chunks_exact(2) {
+        out.push(u16::from_le_bytes([chunk[0], chunk[1]]));
     }
     Some(out)
 }
@@ -2021,8 +2065,924 @@ impl DecodedNaniteMesh {
     }
 }
 
+/// Binary-verified UE 5.8.3 `FPageDiskHeader` (`20` bytes = `5 x u32`, `NaniteTranscode.usf`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ue58PageDiskHeader {
+    num_clusters: u32,
+    num_raw_float4s: u32,
+    num_vertex_refs: u32,
+    strip_bitmask_offset: u32,
+    vertex_ref_bitmask_offset: u32,
+}
+
+impl Ue58PageDiskHeader {
+    fn parse(bytes: &[u8]) -> Result<Self, NaniteDecodeError> {
+        if bytes.len() < offsets::UE58_PAGE_DISK_HEADER_SIZE {
+            return Err(NaniteDecodeError::TruncatedHeader("UE58 FPageDiskHeader"));
+        }
+        let num_clusters = rd_u32(bytes, 0x00).unwrap_or(0);
+        if num_clusters == 0 || (num_clusters as usize) > offsets::NANITE_MAX_CLUSTERS_PER_PAGE {
+            return Err(NaniteDecodeError::InvalidClusterCount(num_clusters));
+        }
+        Ok(Self {
+            num_clusters,
+            num_raw_float4s: rd_u32(bytes, 0x04).unwrap_or(0),
+            num_vertex_refs: rd_u32(bytes, 0x08).unwrap_or(0),
+            strip_bitmask_offset: rd_u32(bytes, 0x0C).unwrap_or(0),
+            vertex_ref_bitmask_offset: rd_u32(bytes, 0x10).unwrap_or(0),
+        })
+    }
+}
+
+/// Binary-verified UE 5.8.3 `FClusterDiskHeader` (`40` bytes = `10 x u32`, `NaniteTranscode.usf`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ue58ClusterDiskHeader {
+    decode_info_offset: u32,
+    index_data_offset: u32,
+    page_cluster_map_offset: u32,
+    vertex_ref_data_offset: u32,
+    low_bytes_data_offset: u32,
+    mid_bytes_data_offset: u32,
+    high_bytes_data_offset: u32,
+    num_vertex_refs: u32,
+    num_prev_ref_vertices_before_dwords: u32,
+    num_prev_new_vertices_before_dwords: u32,
+}
+
+impl Ue58ClusterDiskHeader {
+    fn parse(bytes: &[u8]) -> Result<Self, NaniteDecodeError> {
+        if bytes.len() < offsets::UE58_CLUSTER_DISK_HEADER_SIZE {
+            return Err(NaniteDecodeError::TruncatedHeader("UE58 FClusterDiskHeader"));
+        }
+        Ok(Self {
+            decode_info_offset: rd_u32(bytes, 0x00).unwrap_or(0),
+            index_data_offset: rd_u32(bytes, 0x04).unwrap_or(0),
+            page_cluster_map_offset: rd_u32(bytes, 0x08).unwrap_or(0),
+            vertex_ref_data_offset: rd_u32(bytes, 0x0C).unwrap_or(0),
+            low_bytes_data_offset: rd_u32(bytes, 0x10).unwrap_or(0),
+            mid_bytes_data_offset: rd_u32(bytes, 0x14).unwrap_or(0),
+            high_bytes_data_offset: rd_u32(bytes, 0x18).unwrap_or(0),
+            num_vertex_refs: rd_u32(bytes, 0x1C).unwrap_or(0),
+            num_prev_ref_vertices_before_dwords: rd_u32(bytes, 0x20).unwrap_or(0),
+            num_prev_new_vertices_before_dwords: rd_u32(bytes, 0x24).unwrap_or(0),
+        })
+    }
+}
+
+/// Extra UE 5.8.3 `FPackedCluster` fields not stored in [`PackedClusterHeader`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ue58ClusterExtras {
+    color_mode: u32,
+    has_curve_radius: bool,
+    curve_radius_bits: u32,
+    is_voxel: bool,
+}
+
+/// Detects whether `disk` (the payload immediately following `FFixupChunk`) uses the live
+/// UE 5.8.3 disk page format (`20 B FPageDiskHeader + N*40 B FClusterDiskHeader + 16 B FPageHeader
+/// + N*128 B SOA FPackedCluster`) vs the legacy 28 B / 44 B / 64 B synthetic test layout.
+fn is_ue58_disk_page(disk: &[u8]) -> bool {
+    if disk.len() < offsets::UE58_PAGE_DISK_HEADER_SIZE {
+        return false;
+    }
+    let Some(n_u32) = rd_u32(disk, 0) else {
+        return false;
+    };
+    let n = n_u32 as usize;
+    if n == 0 || n > offsets::NANITE_MAX_CLUSTERS_PER_PAGE {
+        return false;
+    }
+    let num_raw_f4 = rd_u32(disk, 4).unwrap_or(0) as usize;
+    if num_raw_f4 < 1 + 8 * n {
+        return false;
+    }
+    let Some(raw_f4_off) = offsets::UE58_PAGE_DISK_HEADER_SIZE
+        .checked_add(n.saturating_mul(offsets::UE58_CLUSTER_DISK_HEADER_SIZE))
+    else {
+        return false;
+    };
+    let Some(raw_f4_end) = raw_f4_off
+        .checked_add(offsets::UE58_PAGE_GPU_HEADER_SIZE)
+        .and_then(|v| v.checked_add(n.saturating_mul(offsets::UE58_PACKED_CLUSTER_SIZE)))
+    else {
+        return false;
+    };
+    if raw_f4_end > disk.len() {
+        return false;
+    }
+    if rd_u32(disk, raw_f4_off) != Some(n_u32) {
+        return false;
+    }
+    let strip_off = rd_u32(disk, 12).unwrap_or(0) as usize;
+    let vref_bm_off = rd_u32(disk, 16).unwrap_or(0) as usize;
+    strip_off.saturating_add(n * offsets::UE58_STRIP_BITMASK_STRIDE) <= disk.len()
+        && vref_bm_off.saturating_add(n * offsets::UE58_VERTEX_REF_BITMASK_STRIDE) <= disk.len()
+}
+
+#[inline]
+fn bfe_u32(data: u32, size: u32, offset: u32) -> u32 {
+    let s = size & 31;
+    let o = offset & 31;
+    (data >> o) & ((1u32 << s) - 1)
+}
+
+#[inline]
+fn bfe_i32(data: u32, size: u32, offset: u32) -> i32 {
+    let s = size & 31;
+    let o = offset & 31;
+    let shift = (32 - s) & 31;
+    let val = ((data >> o) & ((1u32 << s) - 1)) as i32;
+    (val << shift) >> shift
+}
+
+/// Unpacks one UE 5.8.3 `FPackedCluster` (`8 x uint4` = 32 dwords) matching `NaniteDataDecode.ush`.
+fn unpack_ue58_cluster(
+    w: [u32; 32],
+    default_pos_prec: i32,
+    default_norm_prec: i32,
+) -> (PackedClusterHeader, Ue58ClusterExtras) {
+    let num_verts = bfe_u32(w[0], 14, 0);
+    let position_offset = bfe_u32(w[0], 18, 14);
+    let num_tris = bfe_u32(w[1], 8, 0);
+    let index_offset = bfe_u32(w[1], 24, 8);
+
+    let color_min = w[2].to_le_bytes();
+    let color_bits = [
+        (w[3] & 0xF) as u8,
+        ((w[3] >> 4) & 0xF) as u8,
+        ((w[3] >> 8) & 0xF) as u8,
+        ((w[3] >> 12) & 0xF) as u8,
+    ];
+    let group_index = w[3] >> 16;
+
+    let pos_start = [w[4] as i32, w[5] as i32, w[6] as i32];
+    let bits_per_index = bfe_u32(w[7], 3, 0) + 1;
+    let pos_prec_encoded = bfe_u32(w[7], 6, 3) as i32;
+    let pos_precision = if w[7] == 0 {
+        default_pos_prec
+    } else {
+        pos_prec_encoded + offsets::NANITE_MIN_POSITION_PRECISION
+    };
+    let pos_bits = [
+        bfe_u32(w[7], 5, 9),
+        bfe_u32(w[7], 5, 14),
+        bfe_u32(w[7], 5, 19),
+    ];
+    let norm_raw = bfe_u32(w[7], 4, 24);
+    let normal_precision = if norm_raw == 0 {
+        default_norm_prec.clamp(0, offsets::NANITE_MAX_NORMAL_QUANTIZATION_BITS as i32) as u32
+    } else {
+        norm_raw.min(offsets::NANITE_MAX_NORMAL_QUANTIZATION_BITS)
+    };
+    let tangent_precision = bfe_u32(w[7], 4, 28).min(offsets::NANITE_MAX_TANGENT_QUANTIZATION_BITS);
+
+    let lod_bounds = [
+        f32::from_bits(w[8]),
+        f32::from_bits(w[9]),
+        f32::from_bits(w[10]),
+        f32::from_bits(w[11]),
+    ];
+    let box_center = [
+        f32::from_bits(w[12]),
+        f32::from_bits(w[13]),
+        f32::from_bits(w[14]),
+    ];
+    let lod_error = f16_to_f32((w[15] & 0xFFFF) as u16);
+    let edge_length = f16_to_f32(((w[15] >> 16) & 0xFFFF) as u16);
+    let box_extent = [
+        f32::from_bits(w[16]),
+        f32::from_bits(w[17]),
+        f32::from_bits(w[18]),
+    ];
+    let bounds_radius = if lod_bounds[3].is_finite() && lod_bounds[3] > 0.0 {
+        lod_bounds[3]
+    } else {
+        (box_extent[0] * box_extent[0]
+            + box_extent[1] * box_extent[1]
+            + box_extent[2] * box_extent[2])
+            .sqrt()
+    };
+    let flags = bfe_u32(w[19], 4, 0);
+
+    let attribute_offset = bfe_u32(w[20], 22, 0);
+    let bits_per_attribute = bfe_u32(w[20], 10, 22);
+    let has_tangents = bfe_u32(w[21], 1, 22) != 0;
+    let num_uvs = bfe_u32(w[21], 3, 24).min(offsets::NANITE_MAX_TEXCOORDS as u32);
+    let color_mode = bfe_u32(w[21], 1, 27);
+    let material_encoding = w[23];
+
+    let num_curves = bfe_u32(w[26], 8, 0);
+    let curve_radius_bits = bfe_u32(w[26], 4, 26);
+    let has_curve_radius = bfe_u32(w[26], 1, 30) != 0 && num_curves > 0;
+    let is_voxel = num_tris == 0 && num_curves == 0;
+
+    let hdr = PackedClusterHeader {
+        num_verts,
+        position_offset,
+        num_tris,
+        index_offset,
+        color_min,
+        color_bits,
+        group_index,
+        pos_start,
+        bits_per_index,
+        pos_precision,
+        pos_bits,
+        normal_precision,
+        tangent_precision,
+        bounds_center: box_center,
+        bounds_radius,
+        lod_error,
+        edge_length,
+        flags,
+        attribute_offset,
+        bits_per_attribute,
+        num_uvs,
+        has_tangents,
+        use_strip_indices: true,
+        material_encoding,
+    };
+    let extras = Ue58ClusterExtras {
+        color_mode,
+        has_curve_radius,
+        curve_radius_bits,
+        is_voxel,
+    };
+    (hdr, extras)
+}
+
+/// Decodes a UE 5.8.3 custom-float UV component (`NaniteAttributeDecode.ush::DecodeUVFloat`).
+#[inline]
+pub fn decode_ue58_uv_float(encoded: u32, mantissa_bits: u32) -> f32 {
+    let total_bits = offsets::UE58_UV_FLOAT_EXPONENT_BITS.saturating_add(mantissa_bits);
+    let mask = if total_bits >= 32 {
+        u32::MAX
+    } else {
+        (1u32 << total_bits) - 1
+    };
+    let neg = encoded <= mask;
+    let exp_mant = (if neg { !encoded } else { encoded }) & mask;
+    let shift = 23u32.saturating_sub(mantissa_bits);
+    let mut result = f32::from_bits(0x3F00_0000u32.wrapping_add(exp_mant << shift));
+    result = (result * 2.0 - 1.0).min(result);
+    let val = if neg { -result } else { result };
+    if val.is_finite() { val } else { 0.0 }
+}
+
+/// Reads an unaligned 32-bit word from `bytes` at `base + bit_offset` (supporting negative
+/// `bit_offset`, matching `NaniteTranscode.usf::ReadUnalignedDword`).
+#[inline]
+fn read_unaligned_dword_signed(bytes: &[u8], base: usize, bit_offset: i32) -> u32 {
+    let byte_addr = base as isize + ((bit_offset >> 3) as isize);
+    let aligned = byte_addr & !3isize;
+    let shift = ((((byte_addr & 3) as u32) << 3) | ((bit_offset & 7) as u32)) & 31;
+    let rd = |off: isize| -> u32 {
+        let mut tmp = [0u8; 4];
+        for i in 0..4isize {
+            let p = off + i;
+            if p >= 0 && (p as usize) < bytes.len() {
+                tmp[i as usize] = bytes[p as usize];
+            }
+        }
+        u32::from_le_bytes(tmp)
+    };
+    let lo = rd(aligned);
+    let hi = rd(aligned + 4);
+    if shift == 0 {
+        lo
+    } else {
+        (lo >> shift) | (hi << (32 - shift))
+    }
+}
+
+/// Exact UE 5.8.3 strip index decoder matching `NaniteTranscode.usf::UnpackStripIndices`.
+fn unpack_ue58_strip_indices(
+    disk: &[u8],
+    strip_bitmask_offset: usize,
+    index_data_offset: usize,
+    num_prev_ref_before: u32,
+    num_prev_new_before: u32,
+    cluster_idx: usize,
+    tri_idx: u32,
+) -> Result<[u32; 3], NaniteDecodeError> {
+    let dword_idx = tri_idx >> 5;
+    let bit_idx = tri_idx & 31;
+    let bm_off = strip_bitmask_offset
+        .saturating_add((cluster_idx * 4 + dword_idx as usize) * 12);
+    let s_mask = rd_u32(disk, bm_off).ok_or(NaniteDecodeError::InvalidOffset {
+        field: "StripBitmaskOffset",
+        offset: bm_off,
+        limit: disk.len(),
+    })?;
+    let l_mask = rd_u32(disk, bm_off + 4).unwrap_or(0);
+    let w_mask = rd_u32(disk, bm_off + 8).unwrap_or(0);
+    let sl_mask = s_mask & l_mask;
+    let head_ref_mask = (sl_mask | !s_mask) & w_mask;
+
+    let prev_bits_mask = (1u32 << bit_idx).wrapping_sub(1);
+    let prev_ref_before = if dword_idx != 0 {
+        bfe_u32(num_prev_ref_before, 10, dword_idx * 10 - 10)
+    } else {
+        0
+    };
+    let prev_new_before = if dword_idx != 0 {
+        bfe_u32(num_prev_new_before, 10, dword_idx * 10 - 10)
+    } else {
+        0
+    };
+
+    let cur_prev_ref = (((sl_mask & prev_bits_mask).count_ones() << 1)
+        + (w_mask & prev_bits_mask).count_ones()) as i32;
+    let cur_prev_new =
+        (((s_mask & prev_bits_mask).count_ones() << 1) + bit_idx) as i32 - cur_prev_ref;
+
+    let num_prev_ref = prev_ref_before as i32 + cur_prev_ref;
+    let num_prev_new = prev_new_before as i32 + cur_prev_new;
+
+    let is_start = bfe_i32(s_mask, 1, bit_idx); // -1 or 0
+    let is_left = bfe_i32(l_mask, 1, bit_idx);
+    let is_ref = bfe_i32(w_mask, 1, bit_idx);
+
+    let base_vertex = (num_prev_new as u32).wrapping_sub(1);
+    let mut index_data =
+        read_unaligned_dword_signed(disk, index_data_offset, (num_prev_ref + !is_start) * 5);
+
+    if is_start != 0 || bit_idx == 0 {
+        let minus_num_refs = (is_left << 1) + is_ref;
+        let mut next_v = num_prev_new as u32;
+        let mut out = [0u32; 3];
+        if minus_num_refs <= -1 {
+            out[0] = base_vertex.wrapping_sub(index_data & 31);
+            index_data >>= 5;
+        } else {
+            out[0] = next_v;
+            next_v = next_v.wrapping_add(1);
+        }
+        if minus_num_refs <= -2 {
+            out[1] = base_vertex.wrapping_sub(index_data & 31);
+            index_data >>= 5;
+        } else {
+            out[1] = next_v;
+            next_v = next_v.wrapping_add(1);
+        }
+        if minus_num_refs <= -3 {
+            out[2] = base_vertex.wrapping_sub(index_data & 31);
+        } else {
+            out[2] = next_v;
+        }
+        Ok(out)
+    } else {
+        let prev_bit_idx = bit_idx - 1;
+        let is_prev_start = bfe_i32(s_mask, 1, prev_bit_idx);
+        let is_prev_head_ref = bfe_i32(head_ref_mask, 1, prev_bit_idx);
+        let num_prev_new_in_tri = is_prev_start
+            & (3i32
+                - (((bfe_u32(l_mask, 1, prev_bit_idx) << 1)
+                    | bfe_u32(w_mask, 1, prev_bit_idx)) as i32));
+
+        let mut out = [0u32; 3];
+        out[1] = (base_vertex as i32
+            + (is_prev_head_ref & (num_prev_new_in_tri - (index_data & 31) as i32)))
+            as u32;
+        out[2] = (num_prev_new + (is_ref & (-1 - bfe_u32(index_data, 5, 5) as i32))) as u32;
+
+        let search_mask = s_mask | (l_mask ^ (is_left as u32));
+        let found_bits = search_mask & prev_bits_mask;
+        let found_bit_idx = if found_bits != 0 {
+            31 - found_bits.leading_zeros()
+        } else {
+            0
+        };
+        let is_found_s = bfe_i32(s_mask, 1, found_bit_idx);
+
+        let found_prev_mask = (1u32 << found_bit_idx).wrapping_sub(1);
+        let found_cur_ref = (((sl_mask & found_prev_mask).count_ones() << 1)
+            + (w_mask & found_prev_mask).count_ones()) as i32;
+        let found_cur_new = (((s_mask & found_prev_mask).count_ones() << 1) + found_bit_idx)
+            as i32
+            - found_cur_ref;
+
+        let found_num_prev_new = prev_new_before as i32 + found_cur_new;
+        let found_num_prev_ref = prev_ref_before as i32 + found_cur_ref;
+
+        let found_num_refs =
+            (bfe_u32(l_mask, 1, found_bit_idx) << 1) + bfe_u32(w_mask, 1, found_bit_idx);
+        let is_before_found_ref = if found_bit_idx > 0 {
+            bfe_u32(head_ref_mask, 1, found_bit_idx - 1)
+        } else {
+            0
+        };
+
+        let read_offset = if is_found_s != 0 { is_left } else { 1 };
+        let found_idx_data = read_unaligned_dword_signed(
+            disk,
+            index_data_offset,
+            (found_num_prev_ref - read_offset) * 5,
+        );
+        let found_index =
+            ((found_num_prev_new - 1) as u32).wrapping_sub(bfe_u32(found_idx_data, 5, 0));
+
+        let cond = if is_found_s != 0 {
+            (found_num_refs as i32) >= 1 - is_left
+        } else {
+            is_before_found_ref != 0
+        };
+        let found_new_v = found_num_prev_new
+            + if is_found_s != 0 {
+                is_left & i32::from(found_num_refs == 0)
+            } else {
+                -1
+            };
+        out[0] = if cond {
+            found_index
+        } else {
+            found_new_v as u32
+        };
+
+        if is_left != 0 {
+            out.swap(1, 2);
+        }
+        Ok(out)
+    }
+}
+
+/// Decodes UE 5.8.3 material ranges (`MaterialEncoding < 0xFE00_0000` fast path with `len0 + 1`,
+/// or slow-path table relative to `src_packed_cluster_offset`).
+fn decode_ue58_material_ranges(
+    material_encoding: u32,
+    num_tris: u32,
+    disk: &[u8],
+    src_packed_cluster_offset: usize,
+) -> Vec<NaniteMaterialRange> {
+    if num_tris == 0 {
+        return Vec::new();
+    }
+    if material_encoding < offsets::UE58_MATERIAL_TABLE_SENTINEL {
+        let mat0 = material_encoding & 0x3F;
+        let mat1 = (material_encoding >> 6) & 0x3F;
+        let mat2 = (material_encoding >> 12) & 0x3F;
+        let len0 = (((material_encoding >> 18) & 0x7F) + 1).min(num_tris);
+        let len1_raw = (material_encoding >> 25) & 0x7F;
+        let mut ranges = Vec::with_capacity(3);
+        ranges.push(NaniteMaterialRange {
+            tri_start: 0,
+            tri_length: len0,
+            material_slot: mat0,
+        });
+        let rem = num_tris.saturating_sub(len0);
+        if rem > 0 {
+            let len1 = if len1_raw == 0 {
+                rem
+            } else {
+                len1_raw.min(rem)
+            };
+            if len1 > 0 {
+                ranges.push(NaniteMaterialRange {
+                    tri_start: len0,
+                    tri_length: len1,
+                    material_slot: mat1,
+                });
+            }
+            let used = len0.saturating_add(len1);
+            if used < num_tris {
+                ranges.push(NaniteMaterialRange {
+                    tri_start: used,
+                    tri_length: num_tris - used,
+                    material_slot: mat2,
+                });
+            }
+        }
+        ranges
+    } else {
+        let dword_offset = (material_encoding & 0x0007_FFFF) as usize;
+        let table_len = (((material_encoding >> 19) & 0x3F) as usize) + 1;
+        let byte_offset = src_packed_cluster_offset.saturating_add(dword_offset.saturating_mul(4));
+        let mut ranges = Vec::with_capacity(table_len);
+        if byte_offset.saturating_add(table_len.saturating_mul(4)) <= disk.len() {
+            for i in 0..table_len {
+                let entry = rd_u32(disk, byte_offset + i * 4).unwrap_or(0);
+                let tri_start = entry & 0xFF;
+                let tri_length = (entry >> 8) & 0xFF;
+                let material_slot = (entry >> 16) & 0x3F;
+                if tri_length > 0 && tri_start.saturating_add(tri_length) <= num_tris {
+                    ranges.push(NaniteMaterialRange {
+                        tri_start,
+                        tri_length,
+                        material_slot,
+                    });
+                }
+            }
+        }
+        if ranges.is_empty() {
+            ranges.push(NaniteMaterialRange {
+                tri_start: 0,
+                tri_length: num_tris,
+                material_slot: 0,
+            });
+        }
+        ranges
+    }
+}
+
+/// Decodes all clusters of a live UE 5.8.3 disk page (pass 1: non-ref vertices + strip indices;
+/// pass 2: same-page & optional parent-page vertex refs), returning one `Option<DecodedNaniteCluster>`
+/// per cluster index in `0..num_clusters`.
+fn decode_ue58_page_all_clusters(
+    disk: &[u8],
+    page_hdr: &Ue58PageDiskHeader,
+    disk_headers: &[Ue58ClusterDiskHeader],
+    packed_clusters: &[PackedClusterHeader],
+    extras: &[Ue58ClusterExtras],
+    parent_resolver: Option<&dyn Fn(u32, usize, usize) -> Option<([f32; 3], [f32; 3], [f32; 4], [f32; 2], Option<[f32; 2]>)>>,
+) -> Vec<Option<DecodedNaniteCluster>> {
+    let n = packed_clusters.len();
+    let src_packed_cluster_offset =
+        offsets::UE58_PAGE_DISK_HEADER_SIZE + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+    let strip_off = page_hdr.strip_bitmask_offset as usize;
+    let vref_bm_off = page_hdr.vertex_ref_bitmask_offset as usize;
+    let page_vrefs = page_hdr.num_vertex_refs as usize;
+
+    let mut decoded: Vec<Option<DecodedNaniteCluster>> = Vec::with_capacity(n);
+
+    // Pass 1: decode non-ref vertices, attributes, strip indices, and material ranges.
+    for c in 0..n {
+        let dh = &disk_headers[c];
+        let hdr = &packed_clusters[c];
+        let ex = &extras[c];
+        let num_verts = hdr.num_verts as usize;
+        let num_tris = hdr.num_tris as usize;
+        if ex.is_voxel
+            || num_verts == 0
+            || num_verts > offsets::NANITE_MAX_CLUSTER_VERTICES
+            || num_tris == 0
+            || num_tris > offsets::NANITE_MAX_CLUSTER_TRIANGLES
+        {
+            decoded.push(None);
+            continue;
+        }
+        let num_vrefs = (dh.num_vertex_refs as usize).min(num_verts);
+        let num_non_ref = num_verts - num_vrefs;
+
+        let bm_base = vref_bm_off + c * offsets::UE58_VERTEX_REF_BITMASK_STRIDE;
+        if bm_base + offsets::UE58_VERTEX_REF_BITMASK_STRIDE > disk.len() {
+            decoded.push(None);
+            continue;
+        }
+        let mut non_ref_to_v = Vec::with_capacity(num_non_ref);
+        for v in 0..num_verts {
+            let word = rd_u32(disk, bm_base + (v >> 5) * 4).unwrap_or(0);
+            if ((word >> (v & 31)) & 1) == 0 {
+                non_ref_to_v.push(v);
+            }
+        }
+        if non_ref_to_v.len() != num_non_ref {
+            decoded.push(None);
+            continue;
+        }
+
+        let mut positions = vec![hdr.bounds_center; num_verts];
+        let mut normals = vec![[0.0f32, 0.0, 1.0]; num_verts];
+        let mut tangents = vec![[1.0f32, 0.0, 0.0, 1.0]; num_verts];
+        let mut uv0 = vec![[0.0f32; 2]; num_verts];
+        let mut uv1 = (hdr.num_uvs >= 2).then(|| vec![[0.0f32; 2]; num_verts]);
+
+        let mut lmh = [
+            dh.low_bytes_data_offset as usize,
+            dh.mid_bytes_data_offset as usize,
+            dh.high_bytes_data_offset as usize,
+        ];
+        let inc_lmh = |lmh: &mut [usize; 3], bpv: usize, count: usize| {
+            if bpv >= 1 {
+                lmh[0] = lmh[0].saturating_add(count);
+            }
+            if bpv >= 2 {
+                lmh[1] = lmh[1].saturating_add(count);
+            }
+            if bpv >= 3 {
+                lmh[2] = lmh[2].saturating_add(count);
+            }
+        };
+        let byte_at = |off: usize| -> u32 { disk.get(off).copied().map(u32::from).unwrap_or(0) };
+
+        // 1. Positions (`PrevPassPosition = (1 << PosBits) >> 1`, ZigZag + prefix sum)
+        let pos_bpv = ((hdr.pos_bits[0].max(hdr.pos_bits[1]).max(hdr.pos_bits[2]) + 7) / 8) as usize;
+        let mut acc_pos = [
+            if hdr.pos_bits[0] > 0 && hdr.pos_bits[0] < 31 {
+                (1i32 << hdr.pos_bits[0]) >> 1
+            } else {
+                0
+            },
+            if hdr.pos_bits[1] > 0 && hdr.pos_bits[1] < 31 {
+                (1i32 << hdr.pos_bits[1]) >> 1
+            } else {
+                0
+            },
+            if hdr.pos_bits[2] > 0 && hdr.pos_bits[2] < 31 {
+                (1i32 << hdr.pos_bits[2]) >> 1
+            } else {
+                0
+            },
+        ];
+        let pos_mask = [
+            if hdr.pos_bits[0] >= 31 {
+                i32::MAX
+            } else {
+                ((1u32 << hdr.pos_bits[0]) - 1) as i32
+            },
+            if hdr.pos_bits[1] >= 31 {
+                i32::MAX
+            } else {
+                ((1u32 << hdr.pos_bits[1]) - 1) as i32
+            },
+            if hdr.pos_bits[2] >= 31 {
+                i32::MAX
+            } else {
+                ((1u32 << hdr.pos_bits[2]) - 1) as i32
+            },
+        ];
+        for (idx, &v) in non_ref_to_v.iter().enumerate() {
+            let mut q = [0u32; 3];
+            for k in 0..3 {
+                let mut packed = 0u32;
+                if pos_bpv >= 1 {
+                    packed |= byte_at(lmh[0] + idx * 3 + k);
+                }
+                if pos_bpv >= 2 {
+                    packed |= byte_at(lmh[1] + idx * 3 + k) << 8;
+                }
+                if pos_bpv >= 3 {
+                    packed |= byte_at(lmh[2] + idx * 3 + k) << 16;
+                }
+                acc_pos[k] = acc_pos[k].wrapping_add(zigzag_decode(packed));
+                q[k] = (acc_pos[k] & pos_mask[k]) as u32;
+            }
+            let p = dequantize_position(hdr.pos_start, q, hdr.pos_precision);
+            if p[0].is_finite() && p[1].is_finite() && p[2].is_finite() {
+                positions[v] = p;
+            }
+        }
+        inc_lmh(&mut lmh, pos_bpv, 3 * num_non_ref);
+
+        // 2. Normals (`NormalBytesPerValue = (NormalPrecision + 7) / 8`, 2 components)
+        let norm_bpv = ((hdr.normal_precision + 7) / 8) as usize;
+        let norm_mask = if hdr.normal_precision > 0 && hdr.normal_precision < 31 {
+            ((1u32 << hdr.normal_precision) - 1) as i32
+        } else {
+            0
+        };
+        let mut acc_nrm = [0i32; 2];
+        for (idx, &v) in non_ref_to_v.iter().enumerate() {
+            for k in 0..2 {
+                let mut packed = 0u32;
+                if norm_bpv >= 1 {
+                    packed |= byte_at(lmh[0] + idx * 2 + k);
+                }
+                if norm_bpv >= 2 {
+                    packed |= byte_at(lmh[1] + idx * 2 + k) << 8;
+                }
+                acc_nrm[k] = acc_nrm[k].wrapping_add(zigzag_decode(packed));
+            }
+            let nrm = decode_octahedral_normal(
+                (acc_nrm[0] & norm_mask) as u32,
+                (acc_nrm[1] & norm_mask) as u32,
+                hdr.normal_precision,
+            );
+            normals[v] = nrm;
+            tangents[v] = orthonormal_tangent(nrm);
+        }
+        inc_lmh(&mut lmh, norm_bpv, 2 * num_non_ref);
+
+        // 3. Optional tangents
+        if hdr.has_tangents {
+            let num_tan_bits = hdr.tangent_precision + 1;
+            let tan_bpv = ((num_tan_bits + 7) / 8) as usize;
+            let tan_mask = if num_tan_bits < 31 {
+                ((1u32 << num_tan_bits) - 1) as i32
+            } else {
+                i32::MAX
+            };
+            let mut acc_tan = 0i32;
+            for (idx, &v) in non_ref_to_v.iter().enumerate() {
+                let mut packed = 0u32;
+                if tan_bpv >= 1 {
+                    packed |= byte_at(lmh[0] + idx);
+                }
+                if tan_bpv >= 2 {
+                    packed |= byte_at(lmh[1] + idx) << 8;
+                }
+                acc_tan = acc_tan.wrapping_add(zigzag_decode(packed));
+                let raw = (acc_tan & tan_mask) as u32;
+                let sign_neg = (raw & 1) != 0;
+                let angle_q = raw >> 1;
+                tangents[v] =
+                    decode_tangent_from_normal(normals[v], angle_q, hdr.tangent_precision, sign_neg);
+            }
+            inc_lmh(&mut lmh, tan_bpv, num_non_ref);
+        }
+
+        // 4. Optional curve radius
+        if ex.has_curve_radius {
+            let cr_bpv = ((ex.curve_radius_bits + 7) / 8) as usize;
+            inc_lmh(&mut lmh, cr_bpv, num_non_ref);
+        }
+
+        // 5. Optional variable vertex color (`NANITE_VERTEX_COLOR_MODE_VARIABLE == 1`)
+        if ex.color_mode == 1 {
+            inc_lmh(&mut lmh, 1, 4 * num_non_ref);
+        }
+
+        // 6. UVs (`0..hdr.num_uvs`, 8-byte `FUVHeader` per channel at `dh.decode_info_offset`)
+        let decode_info_off = dh.decode_info_offset as usize;
+        for uv_i in 0..(hdr.num_uvs as usize) {
+            let hdr_off = decode_info_off.saturating_add(uv_i * offsets::UE58_UV_HEADER_SIZE);
+            let d0 = rd_u32(disk, hdr_off).unwrap_or(0);
+            let d1 = rd_u32(disk, hdr_off + 4).unwrap_or(0);
+            let bits_x = d0 & 0x1F;
+            let min_x = d0 >> 5;
+            let bits_y = d1 & 0x1F;
+            let min_y = d1 >> 5;
+            let uv_bpv = ((bits_x.max(bits_y) + 7) / 8) as usize;
+            let mask_x = if bits_x >= 31 {
+                i32::MAX
+            } else {
+                ((1u32 << bits_x) - 1) as i32
+            };
+            let mask_y = if bits_y >= 31 {
+                i32::MAX
+            } else {
+                ((1u32 << bits_y) - 1) as i32
+            };
+            let mut acc_uv = [0i32; 2];
+            for (idx, &v) in non_ref_to_v.iter().enumerate() {
+                for k in 0..2 {
+                    let mut packed = 0u32;
+                    if uv_bpv >= 1 {
+                        packed |= byte_at(lmh[0] + idx * 2 + k);
+                    }
+                    if uv_bpv >= 2 {
+                        packed |= byte_at(lmh[1] + idx * 2 + k) << 8;
+                    }
+                    if uv_bpv >= 3 {
+                        packed |= byte_at(lmh[2] + idx * 2 + k) << 16;
+                    }
+                    acc_uv[k] = acc_uv[k].wrapping_add(zigzag_decode(packed));
+                }
+                if uv_i == 0 || uv_i == 1 {
+                    let u = decode_ue58_uv_float(
+                        min_x.wrapping_add((acc_uv[0] & mask_x) as u32),
+                        offsets::UE58_UV_FLOAT_MANTISSA_BITS,
+                    );
+                    let vv = decode_ue58_uv_float(
+                        min_y.wrapping_add((acc_uv[1] & mask_y) as u32),
+                        offsets::UE58_UV_FLOAT_MANTISSA_BITS,
+                    );
+                    if uv_i == 0 {
+                        uv0[v] = [u, vv];
+                    } else if let Some(ref mut uv1_vec) = uv1 {
+                        uv1_vec[v] = [u, vv];
+                    }
+                }
+            }
+            inc_lmh(&mut lmh, uv_bpv, 2 * num_non_ref);
+        }
+
+        // 7. Strip triangle indices
+        let idx_off = dh.index_data_offset as usize;
+        let mut indices = Vec::with_capacity(num_tris * 3);
+        let mut tri_ok = true;
+        for t in 0..num_tris as u32 {
+            match unpack_ue58_strip_indices(
+                disk,
+                strip_off,
+                idx_off,
+                dh.num_prev_ref_vertices_before_dwords,
+                dh.num_prev_new_vertices_before_dwords,
+                c,
+                t,
+            ) {
+                Ok(tri)
+                    if (tri[0] as usize) < num_verts
+                        && (tri[1] as usize) < num_verts
+                        && (tri[2] as usize) < num_verts =>
+                {
+                    indices.extend_from_slice(&tri);
+                }
+                _ => {
+                    tri_ok = false;
+                    break;
+                }
+            }
+        }
+        if !tri_ok || indices.is_empty() {
+            decoded.push(None);
+            continue;
+        }
+
+        let material_ranges = decode_ue58_material_ranges(
+            hdr.material_encoding,
+            num_tris as u32,
+            disk,
+            src_packed_cluster_offset,
+        );
+
+        decoded.push(Some(DecodedNaniteCluster {
+            positions,
+            normals,
+            tangents,
+            uv0,
+            uv1,
+            indices,
+            material_ranges,
+            lod_error: hdr.lod_error,
+            edge_length: hdr.edge_length,
+            bounds_center: hdr.bounds_center,
+            bounds_radius: hdr.bounds_radius,
+            flags: hdr.flags,
+            group_index: hdr.group_index,
+        }));
+    }
+
+    // Pass 2: resolve same-page (RefPageIndex == 0) and parent-page (RefPageIndex > 0) vertex refs.
+    // Clusters are ordered coarse -> fine in page order, so resolving 0..n handles chained same-page refs.
+    for c in 0..n {
+        let dh = &disk_headers[c];
+        let num_vrefs = dh.num_vertex_refs as usize;
+        if num_vrefs == 0 || decoded[c].is_none() {
+            continue;
+        }
+        let num_verts = decoded[c].as_ref().map(|cl| cl.positions.len()).unwrap_or(0);
+        let bm_base = vref_bm_off + c * offsets::UE58_VERTEX_REF_BITMASK_STRIDE;
+        let mut ref_to_v = Vec::with_capacity(num_vrefs);
+        for v in 0..num_verts {
+            let word = rd_u32(disk, bm_base + (v >> 5) * 4).unwrap_or(0);
+            if ((word >> (v & 31)) & 1) != 0 {
+                ref_to_v.push(v);
+            }
+        }
+        let pcm_off = dh.page_cluster_map_offset as usize;
+        let vref_off = dh.vertex_ref_data_offset as usize;
+        let mut acc_rv = 0i32;
+        let mut updates: Vec<(usize, [f32; 3], [f32; 3], [f32; 4], [f32; 2], Option<[f32; 2]>)> =
+            Vec::with_capacity(ref_to_v.len());
+
+        for (r, &dst_v) in ref_to_v.iter().enumerate() {
+            let pci = disk.get(vref_off.saturating_add(r)).copied().unwrap_or(0) as usize;
+            let pcd = rd_u32(disk, pcm_off.saturating_add(pci * 4)).unwrap_or(0);
+            let ref_page = pcd >> offsets::NANITE_MAX_CLUSTERS_PER_PAGE_BITS;
+            let ref_cl = (pcd & ((1u32 << offsets::NANITE_MAX_CLUSTERS_PER_PAGE_BITS) - 1)) as usize;
+            let rv_byte = disk
+                .get(vref_off.saturating_add(page_vrefs).saturating_add(r))
+                .copied()
+                .unwrap_or(0);
+            acc_rv = acc_rv.wrapping_add(zigzag_decode(u32::from(rv_byte)));
+            let ref_v = (acc_rv & 0xFF) as usize;
+
+            if ref_page == 0 {
+                if let Some(Some(src_cl)) = decoded.get(ref_cl) {
+                    if ref_v < src_cl.positions.len() {
+                        updates.push((
+                            dst_v,
+                            src_cl.positions[ref_v],
+                            src_cl.normals[ref_v],
+                            src_cl.tangents[ref_v],
+                            src_cl.uv0[ref_v],
+                            src_cl.uv1.as_ref().and_then(|u| u.get(ref_v).copied()),
+                        ));
+                    }
+                }
+            } else if let Some(resolver) = parent_resolver {
+                if let Some((p, nm, t, u0, u1)) = resolver(ref_page, ref_cl, ref_v) {
+                    updates.push((dst_v, p, nm, t, u0, u1));
+                }
+            }
+        }
+
+        if let Some(ref mut dst_cl) = decoded[c] {
+            for (dst_v, p, nm, t, u0, u1) in updates {
+                if dst_v < dst_cl.positions.len() {
+                    dst_cl.positions[dst_v] = p;
+                    dst_cl.normals[dst_v] = nm;
+                    dst_cl.tangents[dst_v] = t;
+                    dst_cl.uv0[dst_v] = u0;
+                    if let (Some(ref mut dst_uv1), Some(src_u1)) = (&mut dst_cl.uv1, u1) {
+                        if dst_v < dst_uv1.len() {
+                            dst_uv1[dst_v] = src_u1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    decoded
+}
+
 /// Decodes a UE 5.8.3 Nanite page (with or without leading `FFixupChunk`) into high-detail
 /// [`DecodedNaniteCluster`] geometry, selecting clusters cleanly according to `target_lod_error`.
+///
+/// Automatically detects live UE 5.8.3 disk pages (`20 B FPageDiskHeader`, `40 B FClusterDiskHeader`,
+/// `16 B FPageHeader`, `128 B` 8-stripe `FPackedCluster`, ZigZag-delta `Low/Mid/High` vertex streams,
+/// and 48 B strip bitmasks) as well as legacy 28 B / 44 B / 64 B synthetic test pages.
 ///
 /// - `target_lod_error <= 0.0`: near-camera full detail (prefers leaf / finest-error clusters,
 ///   avoiding overlapping parent + child LOD shells).
@@ -2035,6 +2995,56 @@ pub fn decode_nanite_page(
     target_lod_error: f32,
 ) -> Result<Vec<DecodedNaniteCluster>, NaniteDecodeError> {
     let (fixup_opt, disk) = strip_fixup_chunk(page_bytes)?;
+
+    if is_ue58_disk_page(disk) {
+        let page_hdr = Ue58PageDiskHeader::parse(disk)?;
+        if let Some(fixup) = fixup_opt {
+            if fixup.num_clusters != 0 && u32::from(fixup.num_clusters) != page_hdr.num_clusters {
+                return Err(NaniteDecodeError::InvalidClusterCount(page_hdr.num_clusters));
+            }
+        }
+        let n = page_hdr.num_clusters as usize;
+        let mut disk_headers = Vec::with_capacity(n);
+        for c in 0..n {
+            let off = offsets::UE58_PAGE_DISK_HEADER_SIZE + c * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+            disk_headers.push(Ue58ClusterDiskHeader::parse(&disk[off..])?);
+        }
+        let cl_base = offsets::UE58_PAGE_DISK_HEADER_SIZE
+            + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE
+            + offsets::UE58_PAGE_GPU_HEADER_SIZE;
+        let mut packed_clusters = Vec::with_capacity(n);
+        let mut extras = Vec::with_capacity(n);
+        for c in 0..n {
+            let mut words = [0u32; 32];
+            for stripe in 0..8 {
+                let base = cl_base + (stripe * n + c) * 16;
+                for lane in 0..4 {
+                    words[stripe * 4 + lane] = rd_u32(disk, base + lane * 4)
+                        .ok_or(NaniteDecodeError::TruncatedHeader("UE58 FPackedCluster"))?;
+                }
+            }
+            let (hdr, ex) = unpack_ue58_cluster(words, position_precision, normal_precision);
+            packed_clusters.push(hdr);
+            extras.push(ex);
+        }
+        let selected_indices = select_page_clusters(&packed_clusters, target_lod_error);
+        let mut all_decoded = decode_ue58_page_all_clusters(
+            disk,
+            &page_hdr,
+            &disk_headers,
+            &packed_clusters,
+            &extras,
+            None,
+        );
+        let mut out = Vec::with_capacity(selected_indices.len());
+        for c in selected_indices {
+            if let Some(cl) = all_decoded.get_mut(c).and_then(Option::take) {
+                out.push(cl);
+            }
+        }
+        return Ok(out);
+    }
+
     let page_hdr = PageDiskHeader::parse(disk)?;
 
     if let Some(fixup) = fixup_opt {
@@ -2522,13 +3532,25 @@ pub fn merge_clusters_to_mesh(clusters: &[DecodedNaniteCluster]) -> DecodedNanit
     }
 }
 
+/// Format-specific parsed page headers inside [`ParsedNanitePage`].
+enum ParsedPageFormat {
+    Legacy {
+        page_hdr: PageDiskHeader,
+        disk_headers: Vec<ClusterDiskHeader>,
+    },
+    Ue58 {
+        page_hdr: Ue58PageDiskHeader,
+        disk_headers: Vec<Ue58ClusterDiskHeader>,
+        extras: Vec<Ue58ClusterExtras>,
+    },
+}
+
 /// Parsed page headers ready for multi-page hierarchy & LOD cluster selection without decoding
 /// unselected clusters.
 struct ParsedNanitePage {
     disk_offset: usize,
     raw_bytes: Vec<u8>,
-    page_hdr: PageDiskHeader,
-    disk_headers: Vec<ClusterDiskHeader>,
+    format: ParsedPageFormat,
     packed_clusters: Vec<PackedClusterHeader>,
 }
 
@@ -2539,6 +3561,50 @@ fn parse_nanite_page_headers(
 ) -> Result<ParsedNanitePage, NaniteDecodeError> {
     let (fixup_opt, disk) = strip_fixup_chunk(&page_bytes)?;
     let disk_offset = page_bytes.len() - disk.len();
+
+    if is_ue58_disk_page(disk) {
+        let page_hdr = Ue58PageDiskHeader::parse(disk)?;
+        if let Some(fixup) = fixup_opt {
+            if fixup.num_clusters != 0 && u32::from(fixup.num_clusters) != page_hdr.num_clusters {
+                return Err(NaniteDecodeError::InvalidClusterCount(page_hdr.num_clusters));
+            }
+        }
+        let n = page_hdr.num_clusters as usize;
+        let mut disk_headers = Vec::with_capacity(n);
+        for c in 0..n {
+            let off = offsets::UE58_PAGE_DISK_HEADER_SIZE + c * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+            disk_headers.push(Ue58ClusterDiskHeader::parse(&disk[off..])?);
+        }
+        let cl_base = offsets::UE58_PAGE_DISK_HEADER_SIZE
+            + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE
+            + offsets::UE58_PAGE_GPU_HEADER_SIZE;
+        let mut packed_clusters = Vec::with_capacity(n);
+        let mut extras = Vec::with_capacity(n);
+        for c in 0..n {
+            let mut words = [0u32; 32];
+            for stripe in 0..8 {
+                let base = cl_base + (stripe * n + c) * 16;
+                for lane in 0..4 {
+                    words[stripe * 4 + lane] = rd_u32(disk, base + lane * 4)
+                        .ok_or(NaniteDecodeError::TruncatedHeader("UE58 FPackedCluster"))?;
+                }
+            }
+            let (hdr, ex) = unpack_ue58_cluster(words, position_precision, normal_precision);
+            packed_clusters.push(hdr);
+            extras.push(ex);
+        }
+        return Ok(ParsedNanitePage {
+            disk_offset,
+            raw_bytes: page_bytes,
+            format: ParsedPageFormat::Ue58 {
+                page_hdr,
+                disk_headers,
+                extras,
+            },
+            packed_clusters,
+        });
+    }
+
     let page_hdr = PageDiskHeader::parse(disk)?;
 
     if let Some(fixup) = fixup_opt {
@@ -2593,8 +3659,10 @@ fn parse_nanite_page_headers(
     Ok(ParsedNanitePage {
         disk_offset,
         raw_bytes: page_bytes,
-        page_hdr,
-        disk_headers,
+        format: ParsedPageFormat::Legacy {
+            page_hdr,
+            disk_headers,
+        },
         packed_clusters,
     })
 }
@@ -2930,6 +3998,7 @@ pub fn decode_static_mesh_nanite_ex(
 
     let nodes = read_nanite_hierarchy_nodes(reader, &meta).unwrap_or_default();
     let root_offsets = read_nanite_hierarchy_root_offsets(reader, &meta).unwrap_or_default();
+    let page_deps = read_nanite_page_dependencies(reader, &meta).unwrap_or_default();
     let total_source_clusters: usize = parsed_pages
         .values()
         .map(|p| p.packed_clusters.len())
@@ -2945,20 +4014,112 @@ pub fn decode_static_mesh_nanite_ex(
         target_lod_error,
     );
 
+    // Pre-decode any UE 5.8.3 pages (in ascending page_idx order so root/parent pages are ready
+    // before dependent streaming pages resolve `RefPageIndex > 0` via `PageDependencies`).
+    let mut ue58_needed_pages: BTreeSet<u32> = BTreeSet::new();
+    for &(page_idx, _) in &selected_keys {
+        if let Some(page) = parsed_pages.get(&page_idx) {
+            if matches!(page.format, ParsedPageFormat::Ue58 { .. }) {
+                ue58_needed_pages.insert(page_idx);
+                if let Some(st) = states.get(page_idx as usize) {
+                    let dep_start = st.dependencies_start as usize;
+                    let dep_end = dep_start.saturating_add(st.dependencies_num as usize);
+                    if dep_end <= page_deps.len() {
+                        for &raw_dep in &page_deps[dep_start..dep_end] {
+                            let dep_page = if (st.flags & offsets::NANITE_PAGE_FLAG_RELATIVE_ENCODING) != 0 {
+                                page_idx.wrapping_sub(u32::from(raw_dep))
+                            } else {
+                                u32::from(raw_dep)
+                            };
+                            if parsed_pages.contains_key(&dep_page) {
+                                ue58_needed_pages.insert(dep_page);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let mut ue58_decoded_pages: BTreeMap<u32, Vec<Option<DecodedNaniteCluster>>> = BTreeMap::new();
+    for page_idx in ue58_needed_pages {
+        let Some(page) = parsed_pages.get(&page_idx) else {
+            continue;
+        };
+        let ParsedPageFormat::Ue58 {
+            page_hdr,
+            disk_headers,
+            extras,
+        } = &page.format
+        else {
+            continue;
+        };
+        let disk = &page.raw_bytes[page.disk_offset..];
+        let st_opt = states.get(page_idx as usize);
+        let resolver = |ref_page_1based: u32, ref_cl: usize, ref_v: usize| {
+            let st = st_opt?;
+            let dep_slot = (st.dependencies_start as usize)
+                .checked_add((ref_page_1based as usize).checked_sub(1)?)?;
+            let raw_dep = *page_deps.get(dep_slot)?;
+            let dep_page = if (st.flags & offsets::NANITE_PAGE_FLAG_RELATIVE_ENCODING) != 0 {
+                page_idx.wrapping_sub(u32::from(raw_dep))
+            } else {
+                u32::from(raw_dep)
+            };
+            let parent_clusters = ue58_decoded_pages.get(&dep_page)?;
+            let src_cl = parent_clusters.get(ref_cl)?.as_ref()?;
+            if ref_v >= src_cl.positions.len() {
+                return None;
+            }
+            Some((
+                src_cl.positions[ref_v],
+                src_cl.normals[ref_v],
+                src_cl.tangents[ref_v],
+                src_cl.uv0[ref_v],
+                src_cl.uv1.as_ref().and_then(|u| u.get(ref_v).copied()),
+            ))
+        };
+        let decoded_page = decode_ue58_page_all_clusters(
+            disk,
+            page_hdr,
+            disk_headers,
+            &page.packed_clusters,
+            extras,
+            Some(&resolver),
+        );
+        ue58_decoded_pages.insert(page_idx, decoded_page);
+    }
+
     let mut all_clusters = Vec::with_capacity(selected_keys.len());
     for (page_idx, cluster_idx) in selected_keys {
         let Some(page) = parsed_pages.get(&page_idx) else {
             continue;
         };
-        let disk = &page.raw_bytes[page.disk_offset..];
-        if let Ok(cluster) = decode_single_cluster(
-            cluster_idx,
-            disk,
-            &page.page_hdr,
-            &page.disk_headers[cluster_idx],
-            &page.packed_clusters[cluster_idx],
-        ) {
-            all_clusters.push(cluster);
+        match &page.format {
+            ParsedPageFormat::Ue58 { .. } => {
+                if let Some(cl) = ue58_decoded_pages
+                    .get(&page_idx)
+                    .and_then(|v| v.get(cluster_idx))
+                    .and_then(|o| o.as_ref())
+                {
+                    all_clusters.push(cl.clone());
+                }
+            }
+            ParsedPageFormat::Legacy {
+                page_hdr,
+                disk_headers,
+            } => {
+                let disk = &page.raw_bytes[page.disk_offset..];
+                if let Ok(cluster) = decode_single_cluster(
+                    cluster_idx,
+                    disk,
+                    page_hdr,
+                    &disk_headers[cluster_idx],
+                    &page.packed_clusters[cluster_idx],
+                ) {
+                    all_clusters.push(cluster);
+                }
+            }
         }
     }
     if all_clusters.is_empty() {
@@ -4449,5 +5610,322 @@ mod tests {
             !meta.has_nanite_data(),
             "empty unregistered Nanite::FResources must return false"
         );
+    }
+
+    #[test]
+    fn ue583_live_disk_page_decodes_zigzag_positions_strip_indices_uvs_and_same_page_vrefs() {
+        // Builds a byte-accurate UE 5.8.3 disk page matching NaniteTranscode.usf:
+        // 20B FPageDiskHeader (NumVertexRefs=6 > 4, which previously triggered InvalidTexCoordCount),
+        // 40B FClusterDiskHeader[2], 16B FPageHeader, 128B 8-stripe SOA FPackedCluster[2],
+        // 48B StripBitmask[2], 32B VertexRefBitmask[2], 8B FUVHeader[2], ZigZag Low/Mid bytes,
+        // and same-page VertexRefData + PageClusterMap.
+        let n = 2usize;
+        let page_vrefs = 6u32; // > NANITE_MAX_TEXCOORDS (4) to regress E001!
+
+        let pos_bits = [13u32, 13, 13]; // 2 bytes/value (Low + Mid)
+        let pos_prec = 4i32; // 1/16 cm -> PosScale = 1/16
+        let pos_prec_enc = (pos_prec - offsets::NANITE_MIN_POSITION_PRECISION) as u32; // 24
+        let norm_prec = 8u32; // 1 byte/value (Low only)
+        let pos_start_c0 = [160i32, 320, 480]; // [10.0, 20.0, 30.0] cm
+        let pos_start_c1 = [0i32, 0, 0];
+
+        // Target quantized positions (all in 0..8192):
+        let qpos_c0 = [[16u32, 0, 0], [48, 0, 0], [32, 64, 16]];
+        // Expected world pos of c0.v2 = ([160+32, 320+64, 480+16]) / 16 = [12.0, 24.0, 31.0] cm
+        let qpos_c1_new = [[0u32, 0, 0], [160, 0, 0], [160, 160, 0]];
+
+        let encode_pos_deltas = |qs: &[[u32; 3]]| -> (Vec<u8>, Vec<u8>) {
+            let mut prev = [(1i32 << pos_bits[0]) >> 1; 3];
+            let mask = ((1u32 << pos_bits[0]) - 1) as i32;
+            let mut lo = Vec::new();
+            let mut mid = Vec::new();
+            for q in qs {
+                for k in 0..3 {
+                    let mut d = (q[k] as i32) - (prev[k] & mask);
+                    let half = 1i32 << (pos_bits[0] - 1);
+                    let modulus = 1i32 << pos_bits[0];
+                    if d >= half {
+                        d -= modulus;
+                    } else if d < -half {
+                        d += modulus;
+                    }
+                    let zz = zigzag_encode(d);
+                    lo.push((zz & 0xFF) as u8);
+                    mid.push(((zz >> 8) & 0xFF) as u8);
+                    prev[k] = prev[k].wrapping_add(d);
+                }
+            }
+            (lo, mid)
+        };
+
+        let encode_norm_deltas = |octs: &[[u32; 2]]| -> Vec<u8> {
+            let mut prev = [0i32; 2];
+            let mut lo = Vec::new();
+            for o in octs {
+                for k in 0..2 {
+                    let d = (o[k] as i32) - prev[k];
+                    lo.push((zigzag_encode(d) & 0xFF) as u8);
+                    prev[k] += d;
+                }
+            }
+            lo
+        };
+
+        let (c0_pos_lo, c0_pos_mid) = encode_pos_deltas(&qpos_c0);
+        let c0_nrm_lo = encode_norm_deltas(&[[128, 128], [128, 128], [128, 128]]);
+        let (c1_pos_lo, c1_pos_mid) = encode_pos_deltas(&qpos_c1_new);
+        let c1_nrm_lo = encode_norm_deltas(&[[128, 128], [128, 128], [128, 128]]);
+
+        let raw_f4_off =
+            offsets::UE58_PAGE_DISK_HEADER_SIZE + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+        let cl_base = raw_f4_off + offsets::UE58_PAGE_GPU_HEADER_SIZE;
+        let decode_info_off = cl_base + n * offsets::UE58_PACKED_CLUSTER_SIZE;
+
+        let mut disk = vec![0u8; decode_info_off];
+        disk[raw_f4_off..raw_f4_off + 4].copy_from_slice(&(n as u32).to_le_bytes());
+
+        // DecodeInfo: 1 FUVHeader (8 bytes) per cluster: bits=0, min=2^19 (decodes to 0.0)
+        let c0_decode_info = disk.len() as u32;
+        disk.extend_from_slice(&0x0100_0000u32.to_le_bytes());
+        disk.extend_from_slice(&0x0100_0000u32.to_le_bytes());
+        let c1_decode_info = disk.len() as u32;
+        disk.extend_from_slice(&0x0100_0000u32.to_le_bytes());
+        disk.extend_from_slice(&0x0100_0000u32.to_le_bytes());
+
+        let c0_idx_off = disk.len() as u32;
+        disk.extend_from_slice(&[0u8; 4]);
+        let c1_idx_off = disk.len() as u32;
+        disk.extend_from_slice(&[0u8; 4]);
+
+        // StripBitmask: 48 B/cluster
+        let strip_bm_off = disk.len() as u32;
+        let mut c0_strip = [0u8; 48];
+        c0_strip[0..4].copy_from_slice(&1u32.to_le_bytes());
+        disk.extend_from_slice(&c0_strip);
+        let mut c1_strip = [0u8; 48];
+        c1_strip[0..4].copy_from_slice(&1u32.to_le_bytes());
+        disk.extend_from_slice(&c1_strip);
+
+        // PageClusterMap: entry 0 = (page 0 << 8) | cluster 0
+        let pcm_off = disk.len() as u32;
+        disk.extend_from_slice(&0u32.to_le_bytes());
+
+        // VertexRefBitmask: 32 B/cluster
+        let vref_bm_off = disk.len() as u32;
+        disk.extend_from_slice(&[0u8; 32]);
+        let mut c1_vbm = [0u8; 32];
+        c1_vbm[0..4].copy_from_slice(&(1u32 << 3).to_le_bytes()); // vertex 3 is a ref
+        disk.extend_from_slice(&c1_vbm);
+
+        // VertexRefData: page_vrefs bytes of PageClusterIndex + page_vrefs bytes of ZigZag RefVertexIndex
+        let vref_data_off = disk.len() as u32;
+        let mut vref_buf = vec![0u8; (page_vrefs as usize) * 2];
+        vref_buf[0] = 0; // pci = 0 -> (page 0, cluster 0)
+        vref_buf[page_vrefs as usize] = zigzag_encode(2) as u8; // ref_v = 2 (c0.v2)
+        disk.extend_from_slice(&vref_buf);
+
+        let c0_lo_off = disk.len() as u32;
+        disk.extend_from_slice(&c0_pos_lo);
+        disk.extend_from_slice(&c0_nrm_lo);
+        let c1_lo_off = disk.len() as u32;
+        disk.extend_from_slice(&c1_pos_lo);
+        disk.extend_from_slice(&c1_nrm_lo);
+
+        let c0_mid_off = disk.len() as u32;
+        disk.extend_from_slice(&c0_pos_mid);
+        let c1_mid_off = disk.len() as u32;
+        disk.extend_from_slice(&c1_pos_mid);
+        let hi_off = disk.len() as u32;
+
+        let page_hdr_words = [
+            n as u32,
+            (1 + 8 * n) as u32,
+            page_vrefs,
+            strip_bm_off,
+            vref_bm_off,
+        ];
+        for (i, w) in page_hdr_words.iter().enumerate() {
+            disk[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+        }
+
+        let c0_dh = [
+            c0_decode_info, c0_idx_off, pcm_off, vref_data_off, c0_lo_off, c0_mid_off, hi_off, 0,
+            0, 0,
+        ];
+        let c1_dh = [
+            c1_decode_info, c1_idx_off, pcm_off, vref_data_off, c1_lo_off, c1_mid_off, hi_off, 1,
+            0, 0,
+        ];
+        for (ci, dh) in [c0_dh, c1_dh].iter().enumerate() {
+            let base =
+                offsets::UE58_PAGE_DISK_HEADER_SIZE + ci * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+            for (i, w) in dh.iter().enumerate() {
+                disk[base + i * 4..base + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+            }
+        }
+
+        let pack_cluster = |disk: &mut [u8],
+                            c: usize,
+                            num_verts: u32,
+                            num_tris: u32,
+                            pos_start: [i32; 3],
+                            flags: u32,
+                            mat_slot: u32| {
+            let mut w = [0u32; 32];
+            w[0] = num_verts;
+            w[1] = num_tris;
+            w[4] = pos_start[0] as u32;
+            w[5] = pos_start[1] as u32;
+            w[6] = pos_start[2] as u32;
+            w[7] = 7u32
+                | (pos_prec_enc << 3)
+                | (pos_bits[0] << 9)
+                | (pos_bits[1] << 14)
+                | (pos_bits[2] << 19)
+                | (norm_prec << 24);
+            w[11] = 100.0f32.to_bits();
+            w[16] = 50.0f32.to_bits();
+            w[17] = 50.0f32.to_bits();
+            w[18] = 50.0f32.to_bits();
+            w[19] = flags;
+            w[21] = 1u32 << 24; // NumUVs = 1
+            w[23] = (mat_slot & 0x3F) | (((num_tris - 1) & 0x7F) << 18);
+
+            for stripe in 0..8 {
+                let base = cl_base + (stripe * n + c) * 16;
+                for lane in 0..4 {
+                    disk[base + lane * 4..base + lane * 4 + 4]
+                        .copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
+                }
+            }
+        };
+        pack_cluster(
+            &mut disk,
+            0,
+            3,
+            1,
+            pos_start_c0,
+            offsets::NANITE_CLUSTER_FLAG_ROOT_GROUP,
+            0,
+        );
+        pack_cluster(
+            &mut disk,
+            1,
+            4,
+            2,
+            pos_start_c1,
+            offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF,
+            1,
+        );
+
+        let mut page = vec![0u8; offsets::FFIXUP_CHUNK_HEADER_SIZE];
+        page[0..2].copy_from_slice(&offsets::NANITE_FIXUP_MAGIC.to_le_bytes());
+        page[6..8].copy_from_slice(&(n as u16).to_le_bytes());
+        page.extend_from_slice(&disk);
+
+        // 1. Direct page decode must auto-detect UE 5.8.3 format, select ROOT_LEAF cluster 1,
+        //    and resolve vertex 3 via same-page vertex ref to c0.v2 = [12.0, 24.0, 31.0]!
+        let decoded = decode_nanite_page(&page, pos_prec, norm_prec as i32, 0.0)
+            .expect("UE 5.8.3 disk page must decode without InvalidTexCoordCount");
+        assert_eq!(decoded.len(), 1);
+        let c1 = &decoded[0];
+        assert_eq!(c1.positions.len(), 4);
+        assert_eq!(c1.indices, vec![0, 1, 2, 0, 2, 3]);
+        assert!((c1.positions[1][0] - 10.0).abs() < 1e-3);
+        assert!((c1.positions[2][1] - 10.0).abs() < 1e-3);
+        assert!((c1.positions[3][0] - 12.0).abs() < 1e-3, "got {:?}", c1.positions[3]);
+        assert!((c1.positions[3][1] - 24.0).abs() < 1e-3, "got {:?}", c1.positions[3]);
+        assert!((c1.positions[3][2] - 31.0).abs() < 1e-3, "got {:?}", c1.positions[3]);
+        assert_eq!(c1.material_ranges.len(), 1);
+        assert_eq!(c1.material_ranges[0].material_slot, 1);
+
+        // 2. End-to-end live-memory decode_static_mesh_nanite_ex must report root_pages_decoded == 1!
+        const BASE: u64 = 0x7FF0_0000;
+        const MESH: u64 = BASE;
+        const RENDER_DATA: u64 = BASE + 0x200;
+        const NANITE_RES: u64 = BASE + 0x400;
+        const PAGE_STATES: u64 = BASE + 0x600;
+        const ROOT_DATA: u64 = BASE + 0x800;
+        let mut buf = vec![0u8; 0x2000];
+        let write_at = |b: &mut [u8], addr: u64, data: &[u8]| {
+            let off = (addr - BASE) as usize;
+            b[off..off + data.len()].copy_from_slice(data);
+        };
+        write_at(
+            &mut buf,
+            MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
+        write_at(&mut buf, ROOT_DATA, &page);
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA,
+            &ROOT_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8,
+            &(page.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12,
+            &(page.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION,
+            &pos_prec.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION,
+            &(norm_prec as i32).to_le_bytes(),
+        );
+        write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
+        write_at(
+            &mut buf,
+            PAGE_STATES + 4,
+            &(page.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            PAGE_STATES + 8,
+            &(disk.len() as u32).to_le_bytes(),
+        );
+
+        let mem = SliceMemory::new(BASE, &buf);
+        let mesh = decode_static_mesh_nanite_ex(&mem, 0, MESH, 0.0)
+            .expect("decode_static_mesh_nanite_ex must decode UE 5.8.3 root page");
+        assert_eq!(mesh.root_pages_decoded, 1);
+        assert_eq!(mesh.selected_cluster_count, 1);
+        assert_eq!(mesh.indices.len(), 6);
+        assert_eq!(mesh.sections.len(), 1);
+        assert_eq!(mesh.sections[0].material_index, 1);
     }
 }
