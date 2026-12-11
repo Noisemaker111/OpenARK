@@ -79,7 +79,42 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
        releases cached NT handles before DXGI reallocates buffers, monotonically bumps `resize_epoch`,
        and fails closed to `CutoverMode::StockUe` on any resize error, LUID mismatch,
        `DXGI_ERROR_DEVICE_REMOVED`/`DXGI_ERROR_DEVICE_RESET`, host render error, or ABI mismatch.
-   - **`snapshot.rs` — Offline Binary World Snapshot Capture & Replay (`ARK_RENDERER_SNAPSHOT_OUT`):**
+   - **`real_shader.rs` — Opt-in Real-Shader Bridge to Shared `'ARKV'` ABI v2 (`ark_vk_pipeline.dll`):**
+      - **Default OFF (`0` overhead):** activated only by `ARK_REAL_SHADER_CUTOVER=1` or
+        `-arkrealshader` (plus `ARK_VK_PIPELINE_DLL`, `ARK_REAL_SHADER_RECEIPTS_OUT`,
+        `ARK_VK_PIPELINE_CACHE_DIR`, `ARK_VK_ICD_PATH`, `ARK_REAL_SHADER_ENABLE_GPU`,
+        `ARK_REAL_SHADER_VALIDATE_SPIRV`, `ARK_REAL_SHADER_ALLOW_CPU_SCRATCH` overrides).
+        Wired from `host_bridge::install()` alongside — never instead of — the existing
+        `DirectD3d11BeforeSlate` handoff, and torn down from `on_deactivate()`.
+      - **Zero duplicated wire structs:** `arkv_abi` is compiled directly from the single
+        source of truth `asa-render/crates/ark-vk-pipeline/src/abi.rs` via
+        `#[path = "../../../../../asa-render/crates/ark-vk-pipeline/src/abi.rs"]`, so ASE and
+        ASA share byte-exact `'ARKV'` v2 layout parity (sizes/offsets asserted at compile time
+        in that file and re-asserted in the ASE unit tests).
+      - **DXBC -> SPIR-V locally:** UE 4.5 D3D11 shader containers are translated with the
+        verified `dxbc` crate (`dxbc::spirv::translate`), stage- and SPIR-V-magic-checked,
+        then registered with the backend over `'ARKV'`. The backend is a mockable trait
+        (`VkPipelineBackend`): the live Windows loader (`ArkVkPipelineDll`) verifies
+        `ark_vk_pipeline_abi_version() == 2` fail-closed before `ark_vk_pipeline_create`.
+      - **Zero-TDR gate (client-side, pre-submit):** a pass submits only when 100% of its
+        bound resources are real imported D3D11 shared resources (non-zero NT handle +
+        non-zero adapter LUID, registered via `ark_vk_pipeline_import_resource` from
+        `D3d11SharedResourceRef` snapshots exported by `d3d11_interop`). Any unbound,
+        unshared, or missing binding returns `NativeOnly(UnboundRealResource)` with **zero**
+        backend submits; a backend `ARK_VK_ERR_UNBOUND_RESOURCE` is mapped the same way.
+        Slate/`DrawWindows` passes always fail closed to native D3D11 — unmodified native
+        Slate still draws on top via `DirectD3d11BeforeSlate`.
+      - **Receipts:** every routed pass records an `AseRealShaderReceipt` (decision, fallback
+        reason, SPIR-V hash, E010 hash, imported count) correlated with the latest
+        `AseFrameReceipt` (`ase_frame_receipt` JSON from `d3d11_interop`), flushed atomically
+        to `pass_receipts.json` (`schema_version: 1`). `detach()` evicts all imports, destroys
+        the pipeline handle before `FreeLibrary`, and leaks `0` handles.
+      - **Known upstream limitation (fail-closed):** today's `ark_vk_pipeline.dll` re-translates
+        the `vs_or_cs_dxil`/`ps_dxil` slots as DXIL containers (ASA-owned code). ASE forwards
+        its locally translated SPIR-V there, so live registration is rejected by the current
+        DLL (`backend_accepted = false`, passes route `NativeOnly`, `0` submits) until the
+        pipeline gains a SPIR-V passthrough — no ASE change is needed when that lands.
+    - **`snapshot.rs` — Offline Binary World Snapshot Capture & Replay (`ARK_RENDERER_SNAPSHOT_OUT`):**
      - Self-describing little-endian `'ARKW'` v3 format (backwards-compatible with v1 and v2 reads) carrying
        ABI-3 `LiveSceneLightingPod` plus all ASE visual-parity streams (PBR materials, resident texture mips +
        bounded `texture_bytes`, landscape heightmap/weightmap surfaces & layer allocations, skeletal LOD0
@@ -109,6 +144,13 @@ and Phase 2E D3D11↔Vulkan swapchain interop (`ark_swapchain_interop.dll`, `'AR
   - Binary `'ARKW'` world snapshot write/read byte-exact round-trip, corruption/truncation rejection,
     and one-shot `SnapshotCaptureLatch` gating.
   - Default-off `0` overhead (`is_installed() == false`, no-op `on_d3d11_device_created()`).
+  - ASE real-shader tests (`real_shader`, 12 tests): `'ARKV'` ABI v2 layout parity, default-off
+    gating (`ARK_REAL_SHADER_CUTOVER` / `-arkrealshader`), synthetic-DXBC -> SPIR-V registration
+    (graphics VS+PS and compute CS, stable content hash), ABI-mismatch and garbage/stage-mismatch
+    fail-closed paths, Zero-TDR `NativeOnly(UnboundRealResource)` gate with **0** backend submits
+    (plus backend `-11` mapping), imported-resource pixel-exact cutover, Slate guard, missing-E010
+    fail-closed, `pass_receipts.json` emission/flush correlated with `AseFrameReceipt`, and clean
+    detach with `0` Win32 handle leaks.
 
 ## Live Hidden ASE RTX 3070 Proof (Verified 2026-12-10)
 
