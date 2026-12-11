@@ -379,6 +379,19 @@ fn check_e009_real_shader_receipts(receipts: &RealShaderReceiptsFile) -> Option<
             impact_weight: 45.0,
         });
     }
+    // Cumulative GPU time was never validated: NaN/negative slips past JSON
+    // round-trips in-memory and must fail closed like per-receipt gpu_ms.
+    if !t.total_vulkan_gpu_ms.is_finite() || t.total_vulkan_gpu_ms < 0.0 {
+        score += 30.0;
+        offenders.push(OffenderItem {
+            name: "telemetry.total_vulkan_gpu_ms".to_string(),
+            detail: format!(
+                "total_vulkan_gpu_ms={} is non-finite or negative",
+                t.total_vulkan_gpu_ms
+            ),
+            impact_weight: 35.0,
+        });
+    }
     let total_routed = t
         .cutover_passes
         .saturating_add(t.shadow_passes)
@@ -930,8 +943,36 @@ fn check_e001_nanite(audit: &StrictParityAudit, enforce_provenance: bool) -> Opt
                     ));
                 }
 
+                // Impossible evidence must fail closed: more pages decoded than
+                // exist, or more tris decoded than the Nanite input contains,
+                // cannot certify leaf parity (counts are fabricated/misread).
+                let invalid_page_count = matches!(
+                    (
+                        mesh.nanite_streamable_pages_decoded,
+                        mesh.nanite_total_streamable_pages
+                    ),
+                    (Some(dec), Some(tot)) if dec > tot
+                );
+                if invalid_page_count {
+                    issues.push(format!(
+                        "invalid_page_count(decoded={:?} > total={:?})",
+                        mesh.nanite_streamable_pages_decoded, mesh.nanite_total_streamable_pages
+                    ));
+                }
+                let invalid_tri_count = mesh.nanite_input_tris > 0
+                    && mesh.decoded_tris > mesh.nanite_input_tris;
+                if invalid_tri_count {
+                    issues.push(format!(
+                        "invalid_tri_count(decoded={} > input={})",
+                        mesh.decoded_tris, mesh.nanite_input_tris
+                    ));
+                }
+
                 if single_page || explicit_cap || severe_ratio_cap {
                     capped_or_single_page_count += 1;
+                    is_degraded = true;
+                }
+                if invalid_page_count || invalid_tri_count {
                     is_degraded = true;
                 }
 
@@ -963,7 +1004,10 @@ fn check_e001_nanite(audit: &StrictParityAudit, enforce_provenance: bool) -> Opt
         } else {
             1.0
         };
-        let cov_boost = f64::from(mesh.screen_coverage_pct.unwrap_or(1.0).max(0.5));
+        // Severity-only weight, but sanitize anyway: an Inf coverage would
+        // poison total_impact/offender weights into non-finite JSON values.
+        let cov_raw = mesh.screen_coverage_pct.unwrap_or(1.0);
+        let cov_boost = f64::from(if cov_raw.is_finite() { cov_raw.max(0.5) } else { 1.0 });
         let weight = (inst as f64) * loss_ratio.max(0.25) * cov_boost;
         total_impact += weight;
 
@@ -1447,6 +1491,7 @@ fn check_e005_clutter_dropped(
     let mut offenders = Vec::new();
     let mut zero_clutter_with_grass = 0usize;
     let mut synthetic_ref_tiles = 0usize;
+    let mut overshoot_tiles = 0usize;
 
     for tile in &audit.landscape {
         total_ue = total_ue.saturating_add(u64::from(tile.ue_foliage_instances));
@@ -1496,9 +1541,23 @@ fn check_e005_clutter_dropped(
             synthetic_ref_tiles += 1;
         }
 
+        // Drawn > UE ground truth is impossible evidence (the producer draws
+        // only from the UE-published pool); `saturating_sub` above masked it
+        // as "0 dropped". Fail closed on fabricated/overshoot counts.
+        let overshoot = tile.ue_foliage_instances > 0
+            && tile.drawn_clutter_instances > tile.ue_foliage_instances;
+        if overshoot {
+            overshoot_tiles += 1;
+            ref_issues.push(format!(
+                "invalid_drawn_overshoot(drawn={} > ue={})",
+                tile.drawn_clutter_instances, tile.ue_foliage_instances
+            ));
+        }
+
         if tile_drop_ratio > 0.10 || zero_grass_tile || !ref_issues.is_empty() {
-            let base_weight = f64::from(dropped.max(tile.ue_grass_varieties * 50))
-                * tile_drop_ratio.max(0.5);
+            let base_weight = f64::from(
+                dropped.max(tile.ue_grass_varieties.saturating_mul(50)),
+            ) * tile_drop_ratio.max(0.5);
             let weight = base_weight + (ref_issues.len() as f64) * 250.0;
             let ref_str = if ref_issues.is_empty() {
                 String::new()
@@ -1529,7 +1588,8 @@ fn check_e005_clutter_dropped(
 
     let triggered = (total_ue > 0 && (total_drawn == 0 || overall_drop_ratio > 0.10))
         || zero_clutter_with_grass > 0
-        || synthetic_ref_tiles > 0;
+        || synthetic_ref_tiles > 0
+        || overshoot_tiles > 0;
     if !triggered {
         return None;
     }
@@ -1553,7 +1613,7 @@ fn check_e005_clutter_dropped(
         pillar: Pillar::FoliageClutter,
         impact_score,
         title: format!(
-            "Foliage & beach clutter failed parity: drew {total_drawn}/{total_ue} instances (-{:.1}%; {zero_clutter_with_grass} tile(s) drew 0 clutter, {synthetic_ref_tiles} tile(s) used synthetic/host-capped or unverified scatter reference)",
+            "Foliage & beach clutter failed parity: drew {total_drawn}/{total_ue} instances (-{:.1}%; {zero_clutter_with_grass} tile(s) drew 0 clutter, {synthetic_ref_tiles} tile(s) used synthetic/host-capped or unverified scatter reference, {overshoot_tiles} tile(s) with drawn > UE ground truth)",
             overall_drop_ratio * 100.0
         ),
         offenders,
@@ -1582,17 +1642,18 @@ struct LightingDriftEntry {
 fn compute_lighting_drifts(ue: &LightingState, vk: &LightingState) -> Vec<LightingDriftEntry> {
     let mut drifts = Vec::new();
 
+    // Always emit the sun_dir drift: a non-finite angle (NaN/Inf sun_dir
+    // component) must fail closed (ratio pinned to +Inf below), never be
+    // silently skipped as it was when guarded by `angle_deg.is_finite()`.
     let angle_deg = angle_between_deg(ue.sun_dir, vk.sun_dir);
-    if angle_deg.is_finite() {
-        drifts.push(LightingDriftEntry {
-            param: "sun_dir",
-            ue_str: fmt_vec3(ue.sun_dir),
-            vk_str: fmt_vec3(vk.sun_dir),
-            delta_str: format!("{angle_deg:.2} deg (limit 2.00 deg)"),
-            ratio_to_limit: angle_deg / 2.0,
-            offset_hint: "UDirectionalLightComponent (SceneComponent::ComponentToWorld +0x0230, AtmosphereSunLightIndex +0x04AC)",
-        });
-    }
+    drifts.push(LightingDriftEntry {
+        param: "sun_dir",
+        ue_str: fmt_vec3(ue.sun_dir),
+        vk_str: fmt_vec3(vk.sun_dir),
+        delta_str: format!("{angle_deg:.2} deg (limit 2.00 deg)"),
+        ratio_to_limit: if angle_deg.is_finite() { angle_deg / 2.0 } else { f64::INFINITY },
+        offset_hint: "UDirectionalLightComponent (SceneComponent::ComponentToWorld +0x0230, AtmosphereSunLightIndex +0x04AC)",
+    });
 
     let sun_int_rel = rel_diff(ue.sun_intensity, vk.sun_intensity);
     drifts.push(LightingDriftEntry {
@@ -1644,7 +1705,7 @@ fn compute_lighting_drifts(ue: &LightingState, vk: &LightingState) -> Vec<Lighti
         offset_hint: "UExponentialHeightFogComponent::FogHeightFalloff (+0x02A0)",
     });
 
-    let cloud_b_abs = f64::from((ue.cloud_bottom_km - vk.cloud_bottom_km).abs());
+    let cloud_b_abs = abs_diff_f64(ue.cloud_bottom_km, vk.cloud_bottom_km);
     drifts.push(LightingDriftEntry {
         param: "cloud_bottom_km",
         ue_str: format!("{:.2} km", ue.cloud_bottom_km),
@@ -1654,7 +1715,7 @@ fn compute_lighting_drifts(ue: &LightingState, vk: &LightingState) -> Vec<Lighti
         offset_hint: "UVolumetricCloudComponent::LayerBottomAltitude (+0x0298)",
     });
 
-    let cloud_h_abs = f64::from((ue.cloud_height_km - vk.cloud_height_km).abs());
+    let cloud_h_abs = abs_diff_f64(ue.cloud_height_km, vk.cloud_height_km);
     drifts.push(LightingDriftEntry {
         param: "cloud_height_km",
         ue_str: format!("{:.2} km", ue.cloud_height_km),
@@ -1664,7 +1725,7 @@ fn compute_lighting_drifts(ue: &LightingState, vk: &LightingState) -> Vec<Lighti
         offset_hint: "UVolumetricCloudComponent::LayerHeight (+0x029C)",
     });
 
-    let ev_abs = f64::from((ue.exposure_ev100 - vk.exposure_ev100).abs());
+    let ev_abs = abs_diff_f64(ue.exposure_ev100, vk.exposure_ev100);
     drifts.push(LightingDriftEntry {
         param: "exposure_ev100",
         ue_str: format!("{:+.2} EV", ue.exposure_ev100),
@@ -1674,7 +1735,7 @@ fn compute_lighting_drifts(ue: &LightingState, vk: &LightingState) -> Vec<Lighti
         offset_hint: "APostProcessVolume::Settings (+0x04F0) -> AutoExposureBias (+0x04BC) + GlobalExposureCompensationOffset (+0x1720)",
     });
 
-    let water_abs = f64::from((ue.water_level_z - vk.water_level_z).abs());
+    let water_abs = abs_diff_f64(ue.water_level_z, vk.water_level_z);
     drifts.push(LightingDriftEntry {
         param: "water_level_z",
         ue_str: format!("{:.1} cm", ue.water_level_z),
@@ -1715,7 +1776,9 @@ fn check_e006_lighting_drift(
     let mut max_ratio = 0.0_f64;
 
     for d in drifts {
-        if d.ratio_to_limit > 1.0 {
+        // Fail closed on non-finite ratio (NaN > 1.0 is false); clamp the
+        // offender weight so an `Inf` ratio never serializes as JSON null.
+        if !d.ratio_to_limit.is_finite() || d.ratio_to_limit > 1.0 {
             if d.ratio_to_limit > max_ratio {
                 max_ratio = d.ratio_to_limit;
             }
@@ -1725,7 +1788,7 @@ fn check_e006_lighting_drift(
                     "ue5={} vs vulkan={}, delta={}",
                     d.ue_str, d.vk_str, d.delta_str
                 ),
-                impact_weight: d.ratio_to_limit * 10.0,
+                impact_weight: d.ratio_to_limit.min(100.0) * 10.0,
             });
             help_lines.push(format!("Wire `{}` from {}.", d.param, d.offset_hint));
         }
@@ -2358,7 +2421,7 @@ fn check_w001_nanite_budget(audit: &StrictParityAudit) -> Option<Diagnostic> {
         if mesh.has_nanite_resources
             && mesh.source == MeshGeometrySource::NaniteLeafPages
             && mesh.nanite_input_tris >= 1_000
-            && mesh.decoded_tris * 2 < mesh.nanite_input_tris
+            && mesh.decoded_tris.saturating_mul(2) < mesh.nanite_input_tris
             && !is_e001_cap
         {
             let ratio = (mesh.decoded_tris as f64) / (mesh.nanite_input_tris as f64);
@@ -2514,16 +2577,23 @@ fn check_w003_texture_mild_mip_cap(audit: &StrictParityAudit) -> Option<Diagnost
 fn check_w004_landscape_proj_cull(audit: &StrictParityAudit) -> Option<Diagnostic> {
     let mut offenders = Vec::new();
     for tile in &audit.landscape {
-        if tile.culled_by_proj_ratio > 0.35 {
+        // Fail closed: NaN ratio (`NaN > 0.35` is false) or a ratio outside
+        // the producer's [0,1] range is malformed evidence, not a PASS.
+        let r = tile.culled_by_proj_ratio;
+        if !r.is_finite() || r > 0.35 || r < 0.0 {
             offenders.push(OffenderItem {
                 name: tile.tile_key.clone(),
                 detail: format!(
-                    "culled_by_proj_ratio={:.1}% (>35.0% threshold), drawn={}/{}",
-                    tile.culled_by_proj_ratio * 100.0,
+                    "culled_by_proj_ratio={:.1}% (>35.0% threshold or invalid), drawn={}/{}",
+                    r * 100.0,
                     tile.drawn_clutter_instances,
                     tile.ue_foliage_instances
                 ),
-                impact_weight: f64::from(tile.culled_by_proj_ratio) * 100.0,
+                impact_weight: if r.is_finite() {
+                    f64::from(r.max(0.0)) * 100.0
+                } else {
+                    100.0
+                },
             });
         }
     }
@@ -2870,6 +2940,11 @@ pub fn explain_code(code: &str) -> Option<&'static RuleExplanation> {
 fn angle_between_deg(a: [f32; 3], b: [f32; 3]) -> f64 {
     let la = (f64::from(a[0]).powi(2) + f64::from(a[1]).powi(2) + f64::from(a[2]).powi(2)).sqrt();
     let lb = (f64::from(b[0]).powi(2) + f64::from(b[1]).powi(2) + f64::from(b[2]).powi(2)).sqrt();
+    // Non-finite length (NaN/Inf component): `la <= 1e-6` is false for NaN and
+    // acos(NaN) is NaN, which callers must treat as maximal drift, not skip.
+    if !la.is_finite() || !lb.is_finite() {
+        return f64::INFINITY;
+    }
     if la <= 1e-6 || lb <= 1e-6 {
         return 180.0;
     }
@@ -2877,7 +2952,19 @@ fn angle_between_deg(a: [f32; 3], b: [f32; 3]) -> f64 {
         + f64::from(a[1]) * f64::from(b[1])
         + f64::from(a[2]) * f64::from(b[2]))
         / (la * lb);
-    dot.clamp(-1.0, 1.0).acos().to_degrees()
+    let deg = dot.clamp(-1.0, 1.0).acos().to_degrees();
+    if deg.is_finite() { deg } else { f64::INFINITY }
+}
+
+/// Absolute difference that fails closed: `+Inf` if either side is non-finite
+/// (a raw `(NaN - x).abs()` yields NaN, whose `ratio > 1.0` check is false).
+fn abs_diff_f64(a: f32, b: f32) -> f64 {
+    let (x, y) = (f64::from(a), f64::from(b));
+    if !x.is_finite() || !y.is_finite() {
+        f64::INFINITY
+    } else {
+        (x - y).abs()
+    }
 }
 
 fn rel_diff(ue: f32, vk: f32) -> f64 {
@@ -2894,6 +2981,11 @@ fn rel_diff(ue: f32, vk: f32) -> f64 {
 }
 
 fn max_vec3_diff(a: [f32; 3], b: [f32; 3]) -> f64 {
+    // `f64::max(NaN, x) == x`, so a NaN channel was silently masked by the
+    // other channels. Any non-finite component is maximal drift.
+    if a.iter().chain(b.iter()).any(|v| !v.is_finite()) {
+        return f64::INFINITY;
+    }
     let d0 = f64::from((a[0] - b[0]).abs());
     let d1 = f64::from((a[1] - b[1]).abs());
     let d2 = f64::from((a[2] - b[2]).abs());
