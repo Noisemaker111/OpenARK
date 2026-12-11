@@ -18,7 +18,8 @@ import {
   DEFAULT_GAME_PORT,
   DEFAULT_MODSYNC_PORT,
   DEFAULT_QUERY_PORT,
-  DEFAULT_RCON_PASSWORD,
+  liveRconPassword,
+  liveRconPasswordPath,
   DEFAULT_RCON_PORT,
   DEFAULT_SERVER_HOST,
   sendRconCommand,
@@ -136,7 +137,7 @@ export function parseVpsAsaArgs(
       gamePort: DEFAULT_GAME_PORT,
       queryPort: DEFAULT_QUERY_PORT,
       rconPort: DEFAULT_RCON_PORT,
-      rconPassword: env.ASA_RCON_PASSWORD ?? DEFAULT_RCON_PASSWORD,
+      rconPassword: liveRconPassword(env),
       modsyncPort: DEFAULT_MODSYNC_PORT,
       restartTarget: "server",
       logSource: "ue",
@@ -169,7 +170,7 @@ export function parseVpsAsaArgs(
     gamePort: DEFAULT_GAME_PORT,
     queryPort: DEFAULT_QUERY_PORT,
     rconPort: DEFAULT_RCON_PORT,
-    rconPassword: env.ASA_RCON_PASSWORD ?? DEFAULT_RCON_PASSWORD,
+    rconPassword: liveRconPassword(env),
     modsyncPort: DEFAULT_MODSYNC_PORT,
     restartTarget: "server",
     logSource: "ue",
@@ -1418,6 +1419,12 @@ if (import.meta.main) {
     }
 
     if (opts.cmd === "deploy") {
+      if (!opts.rconPassword && !opts.dryRun) {
+        throw new Failure(
+          `No live admin password: set ASA_RCON_PASSWORD or write it to ${liveRconPasswordPath()} before deploying.`,
+          2,
+        );
+      }
       const loaderDll = path.join(REPO_ROOT, "target", "release", "asa_loader.dll");
       const payloadDll = path.join(REPO_ROOT, "target", "release", "asa_payload.dll");
       if (!opts.dryRun && (!existsSync(loaderDll) || !existsSync(payloadDll))) {

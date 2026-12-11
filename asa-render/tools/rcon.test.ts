@@ -5,7 +5,8 @@ import os from "node:os";
 import path from "node:path";
 import {
   decodeRconPackets,
-  DEFAULT_RCON_PASSWORD,
+  liveRconPassword,
+  liveRconPasswordPath,
   DEFAULT_RCON_PORT,
   DEFAULT_SERVER_HOST,
   encodeRconPacket,
@@ -44,7 +45,7 @@ describe("tools/rcon.ts", () => {
     expect(def.host).toBe("147.135.6.166");
     expect(def.port).toBe(27120);
     expect(def.port).toBe(DEFAULT_RCON_PORT);
-    expect(def.password).toBe(DEFAULT_RCON_PASSWORD);
+    expect(def.password).toBe("");
     expect(def.hostSource).toBe("default:bare-metal");
     expect(def.command).toBe("ListPlayers");
 
@@ -148,6 +149,29 @@ describe("tools/rcon.ts", () => {
       ).rejects.toThrow(/authentication failed/i);
     } finally {
       server.stop(true);
+    }
+  });
+});
+
+describe("live RCON password stays out of Git", () => {
+  test("env wins, then the operator secret file, else empty; empty refuses to connect", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "openark-secrets-"));
+    try {
+      expect(liveRconPassword({ OPENARK_SECRETS_DIR: dir })).toBe("");
+      expect(liveRconPasswordPath({})).toBe("");
+      expect(liveRconPassword({})).toBe("");
+
+      writeFileSync(path.join(dir, "asa-rcon-password"), "  from-file-pw\n");
+      expect(liveRconPasswordPath({ OPENARK_SECRETS_DIR: dir })).toBe(path.join(dir, "asa-rcon-password"));
+      expect(liveRconPassword({ OPENARK_SECRETS_DIR: dir })).toBe("from-file-pw");
+      expect(liveRconPassword({ OPENARK_SECRETS_DIR: dir, ASA_RCON_PASSWORD: "env-pw" })).toBe("env-pw");
+      expect(parseRconArgs(["ListPlayers"], { env: { OPENARK_SECRETS_DIR: dir } }).password).toBe("from-file-pw");
+
+      await expect(
+        sendRconCommand({ host: "127.0.0.1", port: 1, password: "", command: "ListPlayers", timeoutMs: 200 }),
+      ).rejects.toThrow(/no RCON password/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

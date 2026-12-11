@@ -1522,9 +1522,9 @@ mod tests {
 
     #[test]
     fn parses_steam_plus_connect_and_password_args() {
-        let cmd = r#""C:\Program Files (x86)\Steam\steamapps\common\ARK\ShooterGame\Binaries\Win64\ShooterGame.exe" +connect 77.216.152.253:27015 +password 2y8sarc9"#;
+        let cmd = r#""C:\Program Files (x86)\Steam\steamapps\common\ARK\ShooterGame\Binaries\Win64\ShooterGame.exe" +connect 77.216.152.253:27015 +password joinpw12"#;
         assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(cmd, "+connect").as_deref(), Some("77.216.152.253:27015"));
-        assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(cmd, "+password").as_deref(), Some("2y8sarc9"));
+        assert_eq!(ark_loader_abi::shared::parse_plus_switch_in(cmd, "+password").as_deref(), Some("joinpw12"));
         assert_eq!(super::parse_host_qport("77.216.152.253:27015"), Some(("77.216.152.253".into(), 27015)));
         assert_eq!(super::parse_host_qport("play.ark.noisemakerjon.com"), Some(("play.ark.noisemakerjon.com".into(), 27015)));
         let quoted = r#"ShooterGame.exe +connect "77.216.152.253:27018" +password "my pass""#;

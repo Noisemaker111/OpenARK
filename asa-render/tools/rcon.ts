@@ -12,7 +12,25 @@ export const DEFAULT_QUERY_PORT = 27115;
 export const DEFAULT_RCON_PORT = 27120;
 export const DEFAULT_MODSYNC_PORT = 8790;
 export const DEFAULT_MODSYNC_URL = `http://${DEFAULT_SERVER_HOST}:${DEFAULT_MODSYNC_PORT}`;
-export const DEFAULT_RCON_PASSWORD = "asacloudplay";
+/** Where an operator keeps the live ASA admin/RCON password ("" when no home is known). It never goes in Git. */
+export function liveRconPasswordPath(env: Record<string, string | undefined> = process.env): string {
+  const home = env.USERPROFILE?.trim() || env.HOME?.trim();
+  const dir = env.OPENARK_SECRETS_DIR?.trim() || (home ? path.join(home, ".openark", "secrets") : "");
+  return dir ? path.join(dir, "asa-rcon-password") : "";
+}
+
+/** Live ASA admin/RCON password: `ASA_RCON_PASSWORD`, else the operator's secret file, else "". */
+export function liveRconPassword(env: Record<string, string | undefined> = process.env): string {
+  const fromEnv = env.ASA_RCON_PASSWORD?.trim();
+  if (fromEnv) return fromEnv;
+  const file = liveRconPasswordPath(env);
+  if (!file) return "";
+  try {
+    return readFileSync(file, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
 export const DEFAULT_VM_NAME = "ark-asa-server";
 export const DEFAULT_GCP_STATUS_PATH = path.join(os.homedir(), ".compute-fleet", "gcp-status.json");
 
@@ -157,6 +175,11 @@ export function sendRconCommand(opts: {
   command: string;
   timeoutMs?: number;
 }): Promise<{ reply: string; ms: number }> {
+  if (!opts.password) {
+    return Promise.reject(
+      new Error(`no RCON password: set ASA_RCON_PASSWORD or write it to ${liveRconPasswordPath()}`),
+    );
+  }
   const t0 = performance.now();
   const timeoutMs = opts.timeoutMs ?? 5_000;
   return new Promise((resolve, reject) => {
@@ -239,7 +262,7 @@ export function parseRconArgs(
   const env = deps?.env ?? process.env;
   let hostRaw: string | null = null;
   let portOverride: number | null = null;
-  let password = env.ASA_RCON_PASSWORD ?? DEFAULT_RCON_PASSWORD;
+  let password = liveRconPassword(env);
   let timeoutMs = 5_000;
   let json = false;
   let vmName: string | null = null;

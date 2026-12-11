@@ -235,7 +235,7 @@ describe("asa-server firewall, golden image & cost/lifecycle safety", () => {
 
 describe("asa-server systemd unit, ExecStop wrapper & fast deploy generation", () => {
   test("systemd unit wires GE-Proton, Wave 9 DLLs, and wrapper ExecStop with zero $HOME systemd bug", () => {
-    const opts = parseArgs(["up"]);
+    const opts = parseArgs(["up", "--rcon-password", "test-admin-pw"]);
     const unit = buildSystemdServiceUnit(opts, "Jk101");
     expect(unit).toContain("Environment=STEAM_COMPAT_DATA_PATH=/opt/asa-proton-compat/2430930");
     expect(unit).toContain("Environment=STEAM_COMPAT_APP_ID=2430930");
@@ -250,7 +250,7 @@ describe("asa-server systemd unit, ExecStop wrapper & fast deploy generation", (
     expect(unit).toContain("RCONEnabled=True?RCONPort=27020");
     expect(unit).toContain("AltSaveDirectoryName=ArkCloudIsland");
     // ServerAdminPassword must remain LAST in the map URL (ASA greedy URL parser)
-    expect(unit).toMatch(/SessionName=JonWave9Cloud\?ServerAdminPassword=asacloudplay"/);
+    expect(unit).toMatch(/SessionName=JonWave9Cloud\?ServerAdminPassword=test-admin-pw"/);
     // ExecStop & ExecStopPost use dedicated wrapper scripts with ZERO unescaped $HOME in systemd unit
     expect(unit).toContain("ExecStop=/opt/ark-asa-server/stop-server.sh");
     expect(unit).toContain("ExecStopPost=/opt/ark-asa-server/stop-post.sh");
