@@ -42,8 +42,20 @@ pub const IID_IDXGI_DEVICE: [u8; 16] = [
     0xFA, 0x77, 0xEC, 0x54, 0x77, 0x13, 0xE6, 0x44, 0x8C, 0x32, 0x88, 0xFD, 0x5F, 0x44, 0xC8, 0x4C,
 ];
 
-/// DXGI 1.2 shared NT handle access flag (`DXGI_SHARED_RESOURCE_READ`).
+/// `ID3D11Texture2D` COM IID: `{6F15AAF2-D208-4E89-9AB4-489535D34F9C}`.
+pub const IID_ID3D11_TEXTURE2D: [u8; 16] = [
+    0xF2, 0xAA, 0x15, 0x6F, 0x08, 0xD2, 0x89, 0x4E, 0x9A, 0xB4, 0x48, 0x95, 0x35, 0xD3, 0x4F, 0x9C,
+];
+
+/// DXGI 1.2 shared NT handle access flags.
 pub const DXGI_SHARED_RESOURCE_READ: u32 = 0x8000_0000;
+pub const DXGI_SHARED_RESOURCE_WRITE: u32 = 1;
+/// D3D11 resource creation flags for Vulkan <-> D3D11 shared keyed-mutex textures.
+pub const D3D11_USAGE_DEFAULT: u32 = 0;
+pub const D3D11_BIND_SHADER_RESOURCE: u32 = 8;
+pub const D3D11_BIND_RENDER_TARGET: u32 = 32;
+pub const D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX: u32 = 0x0100;
+pub const D3D11_RESOURCE_MISC_SHARED_NTHANDLE: u32 = 0x0800;
 /// `DXGI_ERROR_DEVICE_REMOVED` (`0x887A0005`).
 pub const DXGI_ERROR_DEVICE_REMOVED: i32 = 0x887A_0005u32 as i32;
 /// `DXGI_ERROR_DEVICE_RESET` (`0x887A0007`).
@@ -58,6 +70,14 @@ pub const IDXGISWAPCHAIN_SLOT_PRESENT: usize = 8;
 pub const IDXGISWAPCHAIN_SLOT_GET_BUFFER: usize = 9;
 pub const IDXGISWAPCHAIN_SLOT_GET_DESC: usize = 12;
 pub const IDXGISWAPCHAIN_SLOT_RESIZE_BUFFERS: usize = 13;
+
+/// COM vtable slot indices on `ID3D11Device`, `ID3D11Texture2D`, and `ID3D11DeviceContext`.
+pub const ID3D11DEVICE_SLOT_CREATE_TEXTURE2D: usize = 5;
+pub const ID3D11DEVICE_SLOT_GET_DEVICE_REMOVED_REASON: usize = 39;
+pub const ID3D11DEVICE_SLOT_GET_IMMEDIATE_CONTEXT: usize = 40;
+pub const ID3D11TEXTURE2D_SLOT_GET_DESC: usize = 10;
+pub const ID3D11DEVICECONTEXT_SLOT_COPY_RESOURCE: usize = 47;
+pub const ID3D11DEVICECONTEXT_SLOT_FLUSH: usize = 111;
 
 /// Returns `true` when a DXGI HRESULT indicates a lost/removed GPU device.
 #[inline]
@@ -119,6 +139,23 @@ pub struct DxgiSwapChainDesc {
     pub flags: u32,
 }
 
+/// Raw Win32 `D3D11_TEXTURE2D_DESC` layout (44 bytes on x64).
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct D3d11Texture2dDesc {
+    pub width: u32,
+    pub height: u32,
+    pub mip_levels: u32,
+    pub array_size: u32,
+    pub format: u32,
+    pub sample_count: u32,
+    pub sample_quality: u32,
+    pub usage: u32,
+    pub bind_flags: u32,
+    pub cpu_access_flags: u32,
+    pub misc_flags: u32,
+}
+
 // ---------------------------------------------------------------------------
 // 2. Interop errors, validation & RAII Win32 NT handle leak tracker
 // ---------------------------------------------------------------------------
@@ -134,6 +171,18 @@ pub enum InteropError {
     ResizeEpochStale { expected: u64, actual: u64 },
     DeviceRemoved,
     KeyedMutexTimeout { key: u64, timeout_ms: u32 },
+    BackbufferMismatch {
+        expected_width: u32,
+        expected_height: u32,
+        expected_format: u32,
+        expected_epoch: u64,
+        actual_width: u32,
+        actual_height: u32,
+        actual_format: u32,
+        actual_epoch: u64,
+    },
+    SharedSurfaceNotReady,
+    VulkanFrameNotReady,
     Win32Api { api: &'static str, code: i32 },
 }
 
@@ -155,6 +204,21 @@ impl fmt::Display for InteropError {
             Self::KeyedMutexTimeout { key, timeout_ms } => {
                 write!(f, "IDXGIKeyedMutex::AcquireSync timed out (key={key}, timeout={timeout_ms}ms)")
             }
+            Self::BackbufferMismatch {
+                expected_width,
+                expected_height,
+                expected_format,
+                expected_epoch,
+                actual_width,
+                actual_height,
+                actual_format,
+                actual_epoch,
+            } => write!(
+                f,
+                "shared interop surface ({expected_width}x{expected_height} fmt={expected_format} epoch={expected_epoch}) does not match real D3D11 backbuffer ({actual_width}x{actual_height} fmt={actual_format} epoch={actual_epoch})"
+            ),
+            Self::SharedSurfaceNotReady => write!(f, "shared D3D11<->Vulkan interop surface is not ready"),
+            Self::VulkanFrameNotReady => write!(f, "Vulkan 3D frame did not complete before Slate handoff"),
             Self::Win32Api { api, code } => write!(f, "Win32 API {api} failed (HRESULT={code:#010x})"),
         }
     }
@@ -1090,6 +1154,315 @@ impl PresentHookController {
 }
 
 // ---------------------------------------------------------------------------
+// 4B. Explicit ASE Present Mode, Real Backbuffer Identity & Frame Receipts
+// ---------------------------------------------------------------------------
+
+/// Explicit operational mode reported in ASE telemetry, snapshots, and per-frame receipts.
+/// Replaces the silent parallel-observer ambiguity flagged in Sol Audit P0 #8.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AsePresentMode {
+    /// Parallel scene observation/extraction only: cutover is not armed or not yet ready,
+    /// native UE4 3D + Slate render and present untouched.
+    ObserverOnly = 0,
+    /// Synchronized 3D-before-Slate handoff: completed Vulkan 3D scene was copied onto the
+    /// real acquired D3D11 swapchain backbuffer (`CopyResource` + `IDXGIKeyedMutex`) before
+    /// native UE4 Slate draws HUD/hotbar/menus on top; native UE4 3D was skipped.
+    DirectD3d11BeforeSlate = 1,
+    /// Fail-closed rollback to stock UE4 after resize failure, device loss, copy/mutex
+    /// failure, backbuffer mismatch, or `'ARKP'`/ABI capability error.
+    FailedClosed = 2,
+}
+
+impl AsePresentMode {
+    #[inline]
+    pub const fn from_u32(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(Self::ObserverOnly),
+            1 => Some(Self::DirectD3d11BeforeSlate),
+            2 => Some(Self::FailedClosed),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::ObserverOnly => "ObserverOnly",
+            Self::DirectD3d11BeforeSlate => "DirectD3d11BeforeSlate",
+            Self::FailedClosed => "FailedClosed",
+        }
+    }
+}
+
+impl fmt::Display for AsePresentMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
+/// Completion state of the Vulkan host frame associated with an [`AseFrameReceipt`].
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VulkanCompletionStatus {
+    NotSubmitted = 0,
+    Completed = 1,
+    HostError = 2,
+    SyncFailed = 3,
+    CapabilityMismatch = 4,
+}
+
+impl VulkanCompletionStatus {
+    #[inline]
+    pub const fn from_u32(v: u32) -> Option<Self> {
+        match v {
+            0 => Some(Self::NotSubmitted),
+            1 => Some(Self::Completed),
+            2 => Some(Self::HostError),
+            3 => Some(Self::SyncFailed),
+            4 => Some(Self::CapabilityMismatch),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::NotSubmitted => "NotSubmitted",
+            Self::Completed => "Completed",
+            Self::HostError => "HostError",
+            Self::SyncFailed => "SyncFailed",
+            Self::CapabilityMismatch => "CapabilityMismatch",
+        }
+    }
+}
+
+impl fmt::Display for VulkanCompletionStatus {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.label())
+    }
+}
+
+/// Real acquired D3D11 swapchain backbuffer identity read from
+/// `IDXGISwapChain::GetBuffer(0, IID_ID3D11Texture2D)` + `ID3D11Texture2D::GetDesc`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AcquiredBackbufferIdentity {
+    /// Live COM `ID3D11Texture2D*` address returned by `GetBuffer(0)`.
+    pub resource_ptr: u64,
+    /// Monotonic generation incremented whenever `resource_ptr`, dimensions, format, MSAA, or epoch changes.
+    pub generation: u64,
+    /// Swapchain resize epoch active when this backbuffer was queried.
+    pub resize_epoch: u64,
+    pub width: u32,
+    pub height: u32,
+    pub dxgi_format: u32,
+    pub sample_count: u32,
+}
+
+impl AcquiredBackbufferIdentity {
+    #[inline]
+    pub const fn is_valid(&self) -> bool {
+        self.resource_ptr != 0
+            && self.width > 0
+            && self.height > 0
+            && InteropFormat::from_dxgi(self.dxgi_format).is_some()
+    }
+
+    #[inline]
+    pub const fn format(&self) -> Option<InteropFormat> {
+        InteropFormat::from_dxgi(self.dxgi_format)
+    }
+}
+
+/// Tracks real acquired swapchain backbuffers across presents and resizes (zero synthetic index counters).
+#[derive(Clone, Debug, Default)]
+pub struct BackbufferIdentityTracker {
+    current: Option<AcquiredBackbufferIdentity>,
+    generation_seq: u64,
+    total_acquisitions: u64,
+    generation_changes: u64,
+}
+
+impl BackbufferIdentityTracker {
+    pub const fn new() -> Self {
+        Self {
+            current: None,
+            generation_seq: 0,
+            total_acquisitions: 0,
+            generation_changes: 0,
+        }
+    }
+
+    /// Records a real backbuffer queried via `IDXGISwapChain::GetBuffer(0, IID_ID3D11Texture2D)`.
+    /// Bumps the monotonic `generation` whenever the underlying resource pointer, dimensions,
+    /// DXGI format, sample count, or resize epoch changes.
+    pub fn observe(
+        &mut self,
+        resource_ptr: u64,
+        resize_epoch: u64,
+        desc: D3d11Texture2dDesc,
+    ) -> InteropResult<AcquiredBackbufferIdentity> {
+        if resource_ptr == 0 {
+            return Err(InteropError::NullHandle);
+        }
+        validate_surface_dims(desc.width, desc.height)?;
+        if InteropFormat::from_dxgi(desc.format).is_none() {
+            return Err(InteropError::UnsupportedFormat(desc.format));
+        }
+        let sample_count = desc.sample_count.max(1);
+        let changed = match self.current {
+            Some(prev) => {
+                prev.resource_ptr != resource_ptr
+                    || prev.resize_epoch != resize_epoch
+                    || prev.width != desc.width
+                    || prev.height != desc.height
+                    || prev.dxgi_format != desc.format
+                    || prev.sample_count != sample_count
+            }
+            None => true,
+        };
+        if changed {
+            self.generation_seq = self.generation_seq.saturating_add(1);
+            self.generation_changes = self.generation_changes.saturating_add(1);
+        }
+        self.total_acquisitions = self.total_acquisitions.saturating_add(1);
+        let id = AcquiredBackbufferIdentity {
+            resource_ptr,
+            generation: self.generation_seq,
+            resize_epoch,
+            width: desc.width,
+            height: desc.height,
+            dxgi_format: desc.format,
+            sample_count,
+        };
+        self.current = Some(id);
+        Ok(id)
+    }
+
+    /// Invalidates the currently tracked backbuffer on `ResizeBuffers`, device loss, or shutdown
+    /// while preserving `generation_seq` so post-resize backbuffers always get a strictly newer generation.
+    pub fn invalidate(&mut self) {
+        self.current = None;
+    }
+
+    #[inline]
+    pub const fn current(&self) -> Option<AcquiredBackbufferIdentity> {
+        self.current
+    }
+
+    #[inline]
+    pub const fn generation(&self) -> u64 {
+        self.generation_seq
+    }
+
+    #[inline]
+    pub const fn total_acquisitions(&self) -> u64 {
+        self.total_acquisitions
+    }
+
+    #[inline]
+    pub const fn generation_changes(&self) -> u64 {
+        self.generation_changes
+    }
+}
+
+/// RAII handle to the real `ID3D11Texture2D*` acquired via `IDXGISwapChain::GetBuffer(0, IID_ID3D11Texture2D)`.
+/// Automatically calls `IUnknown::Release()` on drop so every frame query/copy has zero COM leaks.
+pub struct AcquiredD3d11Backbuffer {
+    texture_ptr: *mut c_void,
+    identity: AcquiredBackbufferIdentity,
+    release_on_drop: bool,
+}
+
+impl AcquiredD3d11Backbuffer {
+    #[inline]
+    pub const fn identity(&self) -> AcquiredBackbufferIdentity {
+        self.identity
+    }
+
+    #[inline]
+    pub fn texture_ptr(&self) -> u64 {
+        self.texture_ptr as u64
+    }
+}
+
+impl Drop for AcquiredD3d11Backbuffer {
+    fn drop(&mut self) {
+        if self.release_on_drop && !self.texture_ptr.is_null() {
+            type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+            unsafe {
+                let vt = *(self.texture_ptr as *const *const usize);
+                let release: ReleaseFn = core::mem::transmute(*vt.add(2));
+                release(self.texture_ptr);
+            }
+            self.texture_ptr = core::ptr::null_mut();
+        }
+    }
+}
+
+/// Actionable per-present decision returned by [`AseSwapChainCoordinator::begin_present_observed`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AsePresentDecision {
+    pub mode: AsePresentMode,
+    pub controller_decision: PresentDecision,
+    pub backbuffer: Option<AcquiredBackbufferIdentity>,
+    pub fallback_reason: FallbackReason,
+}
+
+/// Immutable per-frame receipt proving what actually ran and presented on D3D11.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AseFrameReceipt {
+    pub frame_index: u64,
+    pub present_mode: AsePresentMode,
+    pub backbuffer: AcquiredBackbufferIdentity,
+    pub vulkan_status: VulkanCompletionStatus,
+    pub native_ue4_3d_skipped: bool,
+    pub copy_before_slate_executed: bool,
+    pub keyed_mutex_synced: bool,
+    pub present_outcome: PresentOutcome,
+    pub present_hresult: i32,
+    pub fallback_reason: FallbackReason,
+}
+
+impl AseFrameReceipt {
+    /// Returns `true` ONLY when a synchronized 3D-before-Slate cutover frame completed end-to-end
+    /// with a real acquired backbuffer, completed Vulkan render, keyed-mutex synchronized
+    /// `CopyResource`, skipped native UE4 3D, and `PresentOutcome::Ok`.
+    #[inline]
+    pub const fn is_verified_cutover(&self) -> bool {
+        matches!(self.present_mode, AsePresentMode::DirectD3d11BeforeSlate)
+            && self.backbuffer.is_valid()
+            && matches!(self.vulkan_status, VulkanCompletionStatus::Completed)
+            && self.native_ue4_3d_skipped
+            && self.copy_before_slate_executed
+            && self.keyed_mutex_synced
+            && matches!(self.present_outcome, PresentOutcome::Ok)
+            && self.present_hresult >= 0
+    }
+
+    pub fn summary_line(&self) -> String {
+        format!(
+            "receipt=#{} mode={} bb_ptr={:#x} bb_gen={} bb_epoch={} bb={}x{} fmt={} vk={} ue4_3d_skipped={} copy_before_slate={} km_sync={} outcome={:?} hr={:#010x} fallback={:?}",
+            self.frame_index,
+            self.present_mode,
+            self.backbuffer.resource_ptr,
+            self.backbuffer.generation,
+            self.backbuffer.resize_epoch,
+            self.backbuffer.width,
+            self.backbuffer.height,
+            self.backbuffer.dxgi_format,
+            self.vulkan_status,
+            self.native_ue4_3d_skipped,
+            self.copy_before_slate_executed,
+            self.keyed_mutex_synced,
+            self.present_outcome,
+            self.present_hresult,
+            self.fallback_reason,
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
 // 5. PDB-driven `FD3D11Viewport` / `FD3D11DynamicRHI` Readers & Live COM Export
 // ---------------------------------------------------------------------------
 
@@ -1108,21 +1481,25 @@ pub struct D3D11ViewportSnapshot {
     pub d3d11_texture_ptr: u64,
 }
 
-/// Snapshot of `FD3D11DynamicRHI` device & active viewport pointers read via PDB offsets.
+/// Snapshot of `FD3D11DynamicRHI` device, immediate context & active viewport pointers read via PDB offsets.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct D3D11RhiSnapshot {
     pub rhi_ptr: u64,
     pub d3d11_device_ptr: u64,
+    pub d3d11_im_context_ptr: u64,
     pub drawing_viewport_ptr: u64,
     pub first_viewport_ptr: u64,
 }
 
-/// Reads `FD3D11DynamicRHI` (`Direct3DDevice`, `DrawingViewport`, `Viewports[0]`) via PDB offsets.
+/// Reads `FD3D11DynamicRHI` (`Direct3DDevice`, `Direct3DDeviceIMContext`, `DrawingViewport`, `Viewports[0]`) via PDB offsets.
 pub fn read_d3d11_rhi_snapshot(reader: &impl MemoryReader, rhi_ptr: u64) -> Option<D3D11RhiSnapshot> {
     if rhi_ptr == 0 {
         return None;
     }
     let d3d11_device_ptr = reader.read_u64(rhi_ptr.checked_add(rf::FD3D11DynamicRHI_Direct3DDevice as u64)?)?;
+    let d3d11_im_context_ptr = reader
+        .read_u64(rhi_ptr.checked_add(rf::FD3D11DynamicRHI_Direct3DDeviceIMContext as u64)?)
+        .unwrap_or(0);
     let drawing_viewport_ptr = reader
         .read_u64(rhi_ptr.checked_add(rf::FD3D11DynamicRHI_DrawingViewport as u64)?)
         .unwrap_or(0);
@@ -1133,6 +1510,7 @@ pub fn read_d3d11_rhi_snapshot(reader: &impl MemoryReader, rhi_ptr: u64) -> Opti
     Some(D3D11RhiSnapshot {
         rhi_ptr,
         d3d11_device_ptr,
+        d3d11_im_context_ptr,
         drawing_viewport_ptr,
         first_viewport_ptr,
     })
@@ -1258,6 +1636,433 @@ pub unsafe fn query_swapchain_desc(swap_chain_ptr: u64) -> InteropResult<DxgiSwa
         });
     }
     Ok(desc)
+}
+
+/// Queries the real acquired D3D11 swapchain backbuffer via
+/// `IDXGISwapChain::GetBuffer(0, IID_ID3D11Texture2D)` (slot 9) and reads its exact dimensions
+/// and `DXGI_FORMAT` via `ID3D11Texture2D::GetDesc` (slot 10).
+///
+/// Returns an RAII [`AcquiredD3d11Backbuffer`] that releases the COM reference on drop.
+///
+/// # Safety
+/// `swap_chain_ptr` must be a valid COM `IDXGISwapChain*`.
+pub unsafe fn query_real_swapchain_backbuffer(
+    swap_chain_ptr: u64,
+    resize_epoch: u64,
+    tracker: &mut BackbufferIdentityTracker,
+) -> InteropResult<AcquiredD3d11Backbuffer> {
+    if swap_chain_ptr == 0 {
+        return Err(InteropError::NullHandle);
+    }
+    let mem = super::extract::ProcessMemory;
+    let Some(vt_addr) = mem.read_u64(swap_chain_ptr) else {
+        return Err(InteropError::NullHandle);
+    };
+    if vt_addr < 0x1_0000 {
+        return Err(InteropError::NullHandle);
+    }
+
+    type GetBufferFn = unsafe extern "system" fn(*mut c_void, u32, *const u8, *mut *mut c_void) -> i32;
+    type GetDescFn = unsafe extern "system" fn(*mut c_void, *mut D3d11Texture2dDesc);
+    type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+
+    let sc = swap_chain_ptr as *mut c_void;
+    let sc_vt = vt_addr as *const usize;
+    let get_buffer: GetBufferFn = unsafe { core::mem::transmute(*sc_vt.add(IDXGISWAPCHAIN_SLOT_GET_BUFFER)) };
+    let mut tex_ptr: *mut c_void = core::ptr::null_mut();
+    let hr = unsafe { get_buffer(sc, 0, IID_ID3D11_TEXTURE2D.as_ptr(), &mut tex_ptr) };
+    if is_device_removed_hresult(hr) {
+        return Err(InteropError::DeviceRemoved);
+    }
+    if hr < 0 || tex_ptr.is_null() {
+        return Err(InteropError::Win32Api {
+            api: "IDXGISwapChain::GetBuffer(0, ID3D11Texture2D)",
+            code: hr,
+        });
+    }
+
+    let tex_vt = unsafe { *(tex_ptr as *const *const usize) };
+    let get_desc: GetDescFn = unsafe { core::mem::transmute(*tex_vt.add(ID3D11TEXTURE2D_SLOT_GET_DESC)) };
+    let mut desc = D3d11Texture2dDesc::default();
+    unsafe { get_desc(tex_ptr, &mut desc) };
+
+    match tracker.observe(tex_ptr as u64, resize_epoch, desc) {
+        Ok(identity) => Ok(AcquiredD3d11Backbuffer {
+            texture_ptr: tex_ptr,
+            identity,
+            release_on_drop: true,
+        }),
+        Err(e) => {
+            let release: ReleaseFn = unsafe { core::mem::transmute(*tex_vt.add(2)) };
+            unsafe { release(tex_ptr) };
+            Err(e)
+        }
+    }
+}
+
+/// Dedicated D3D11 <-> Vulkan shared scene texture (`D3D11_RESOURCE_MISC_SHARED_NTHANDLE |
+/// D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX`) used to copy completed Vulkan 3D frames onto the real
+/// D3D11 backbuffer before native UE4 Slate draws on top.
+///
+/// Owns its COM `ID3D11Texture2D*`, COM `IDXGIKeyedMutex*`, and Win32 NT `HANDLE` via RAII so
+/// resize invalidation, fail-closed rollback, and shutdown leak `0` handles and `0` COM refs.
+pub struct SharedVulkanSceneSurface {
+    texture_ptr: *mut c_void,
+    keyed_mutex_ptr: *mut c_void,
+    handle: OwnedWin32Handle,
+    pub width: u32,
+    pub height: u32,
+    pub format: InteropFormat,
+    pub adapter_luid: AdapterLuid,
+    pub resize_epoch: u64,
+    pub protocol: KeyedMutexProtocol,
+    com_owned: bool,
+}
+
+unsafe impl Send for SharedVulkanSceneSurface {}
+
+impl SharedVulkanSceneSurface {
+    /// Allocates a live shared `ID3D11Texture2D` with `SHARED_NTHANDLE | SHARED_KEYEDMUTEX`,
+    /// exports its ReadWrite Win32 NT handle, and acquires its `IDXGIKeyedMutex` interface.
+    ///
+    /// # Safety
+    /// `d3d11_device_ptr` must be a valid COM `ID3D11Device*`.
+    pub unsafe fn create_live(
+        d3d11_device_ptr: u64,
+        width: u32,
+        height: u32,
+        format: InteropFormat,
+        adapter_luid: AdapterLuid,
+        resize_epoch: u64,
+    ) -> InteropResult<Self> {
+        validate_surface_dims(width, height)?;
+        if adapter_luid.is_zero() {
+            return Err(InteropError::ZeroLuid);
+        }
+        if d3d11_device_ptr == 0 {
+            return Err(InteropError::NullHandle);
+        }
+        let mem = super::extract::ProcessMemory;
+        let Some(dev_vt_addr) = mem.read_u64(d3d11_device_ptr) else {
+            return Err(InteropError::NullHandle);
+        };
+        if dev_vt_addr < 0x1_0000 {
+            return Err(InteropError::NullHandle);
+        }
+
+        type CreateTexture2dFn = unsafe extern "system" fn(
+            *mut c_void,
+            *const D3d11Texture2dDesc,
+            *const c_void,
+            *mut *mut c_void,
+        ) -> i32;
+        type QueryInterfaceFn = unsafe extern "system" fn(*mut c_void, *const u8, *mut *mut c_void) -> i32;
+        type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+        type CreateSharedHandleFn = unsafe extern "system" fn(
+            *mut c_void,
+            *const c_void,
+            u32,
+            *const u16,
+            *mut HANDLE,
+        ) -> i32;
+
+        let desc = D3d11Texture2dDesc {
+            width,
+            height,
+            mip_levels: 1,
+            array_size: 1,
+            format: format.as_dxgi(),
+            sample_count: 1,
+            sample_quality: 0,
+            usage: D3D11_USAGE_DEFAULT,
+            bind_flags: D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET,
+            cpu_access_flags: 0,
+            misc_flags: D3D11_RESOURCE_MISC_SHARED_NTHANDLE | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX,
+        };
+
+        let dev = d3d11_device_ptr as *mut c_void;
+        let dev_vt = dev_vt_addr as *const usize;
+        let create_tex: CreateTexture2dFn =
+            unsafe { core::mem::transmute(*dev_vt.add(ID3D11DEVICE_SLOT_CREATE_TEXTURE2D)) };
+        let mut tex_ptr: *mut c_void = core::ptr::null_mut();
+        let hr = unsafe { create_tex(dev, &desc, core::ptr::null(), &mut tex_ptr) };
+        if is_device_removed_hresult(hr) {
+            return Err(InteropError::DeviceRemoved);
+        }
+        if hr < 0 || tex_ptr.is_null() {
+            return Err(InteropError::Win32Api {
+                api: "ID3D11Device::CreateTexture2D(SHARED_NTHANDLE|KEYEDMUTEX)",
+                code: hr,
+            });
+        }
+
+        let release_com = |ptr: *mut c_void| {
+            if !ptr.is_null() {
+                unsafe {
+                    let vt = *(ptr as *const *const usize);
+                    let rel: ReleaseFn = core::mem::transmute(*vt.add(2));
+                    rel(ptr);
+                }
+            }
+        };
+
+        let tex_vt = unsafe { *(tex_ptr as *const *const usize) };
+        let qi: QueryInterfaceFn = unsafe { core::mem::transmute(*tex_vt.add(0)) };
+
+        // Export ReadWrite Win32 NT handle via IDXGIResource1::CreateSharedHandle.
+        let mut dxgi_res1: *mut c_void = core::ptr::null_mut();
+        let hr_res1 = unsafe { qi(tex_ptr, IID_IDXGI_RESOURCE1.as_ptr(), &mut dxgi_res1) };
+        if hr_res1 < 0 || dxgi_res1.is_null() {
+            release_com(tex_ptr);
+            return Err(InteropError::Win32Api {
+                api: "ID3D11Texture2D::QueryInterface<IDXGIResource1>",
+                code: hr_res1,
+            });
+        }
+        let res1_vt = unsafe { *(dxgi_res1 as *const *const usize) };
+        let create_shared: CreateSharedHandleFn = unsafe { core::mem::transmute(*res1_vt.add(13)) };
+        let mut nt_handle: HANDLE = core::ptr::null_mut();
+        let hr_sh = unsafe {
+            create_shared(
+                dxgi_res1,
+                core::ptr::null(),
+                DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE,
+                core::ptr::null(),
+                &mut nt_handle,
+            )
+        };
+        release_com(dxgi_res1);
+        if hr_sh < 0 || nt_handle.is_null() {
+            release_com(tex_ptr);
+            return Err(InteropError::Win32Api {
+                api: "IDXGIResource1::CreateSharedHandle(ReadWrite)",
+                code: hr_sh,
+            });
+        }
+
+        let owned = match unsafe { OwnedWin32Handle::from_raw_win32(nt_handle as isize, SharedHandleKind::D3d11Texture) } {
+            Ok(h) => h,
+            Err(e) => {
+                release_com(tex_ptr);
+                return Err(e);
+            }
+        };
+
+        // Mandatory IDXGIKeyedMutex for synchronized Vulkan -> D3D11 CopyResource handoff.
+        let mut km_ptr: *mut c_void = core::ptr::null_mut();
+        let hr_km = unsafe { qi(tex_ptr, IID_IDXGI_KEYED_MUTEX.as_ptr(), &mut km_ptr) };
+        if hr_km < 0 || km_ptr.is_null() {
+            drop(owned);
+            release_com(tex_ptr);
+            return Err(InteropError::Win32Api {
+                api: "ID3D11Texture2D::QueryInterface<IDXGIKeyedMutex>",
+                code: hr_km,
+            });
+        }
+
+        Ok(Self {
+            texture_ptr: tex_ptr,
+            keyed_mutex_ptr: km_ptr,
+            handle: owned,
+            width,
+            height,
+            format,
+            adapter_luid,
+            resize_epoch,
+            protocol: KeyedMutexProtocol::default(),
+            com_owned: true,
+        })
+    }
+
+    /// Creates a mock shared Vulkan scene surface for deterministic offline unit tests
+    /// (tracks `LIVE_WIN32_HANDLES` with `0`-leak verification without OS `CloseHandle`).
+    pub fn new_mock(
+        width: u32,
+        height: u32,
+        format: InteropFormat,
+        adapter_luid: AdapterLuid,
+        resize_epoch: u64,
+        texture_ptr: u64,
+        raw_handle: isize,
+    ) -> InteropResult<Self> {
+        validate_surface_dims(width, height)?;
+        if adapter_luid.is_zero() {
+            return Err(InteropError::ZeroLuid);
+        }
+        if texture_ptr == 0 {
+            return Err(InteropError::NullHandle);
+        }
+        let handle = OwnedWin32Handle::new_mock(raw_handle, SharedHandleKind::D3d11Texture)?;
+        Ok(Self {
+            texture_ptr: texture_ptr as *mut c_void,
+            keyed_mutex_ptr: core::ptr::null_mut(),
+            handle,
+            width,
+            height,
+            format,
+            adapter_luid,
+            resize_epoch,
+            protocol: KeyedMutexProtocol::default(),
+            com_owned: false,
+        })
+    }
+
+    #[inline]
+    pub fn texture_ptr(&self) -> u64 {
+        self.texture_ptr as u64
+    }
+
+    #[inline]
+    pub fn keyed_mutex_ptr(&self) -> *mut c_void {
+        self.keyed_mutex_ptr
+    }
+
+    #[inline]
+    pub const fn raw_handle_u64(&self) -> u64 {
+        self.handle.as_raw_u64()
+    }
+
+    #[inline]
+    pub const fn matches_backbuffer(&self, bb: &AcquiredBackbufferIdentity) -> bool {
+        bb.is_valid()
+            && self.width == bb.width
+            && self.height == bb.height
+            && self.format.as_dxgi() == bb.dxgi_format
+            && self.resize_epoch == bb.resize_epoch
+    }
+
+    pub fn as_slate_handoff(&self) -> SlateCompositeHandoff {
+        SlateCompositeHandoff::full_screen(
+            self.width,
+            self.height,
+            self.format,
+            self.handle.as_raw_u64(),
+            SlateCompositeHandoff::FLAG_D3D11_KEYED_MUTEX,
+        )
+    }
+}
+
+impl Drop for SharedVulkanSceneSurface {
+    fn drop(&mut self) {
+        if self.com_owned {
+            type ReleaseFn = unsafe extern "system" fn(*mut c_void) -> u32;
+            unsafe {
+                if !self.keyed_mutex_ptr.is_null() {
+                    let vt = *(self.keyed_mutex_ptr as *const *const usize);
+                    let release: ReleaseFn = core::mem::transmute(*vt.add(2));
+                    release(self.keyed_mutex_ptr);
+                    self.keyed_mutex_ptr = core::ptr::null_mut();
+                }
+                if !self.texture_ptr.is_null() {
+                    let vt = *(self.texture_ptr as *const *const usize);
+                    let release: ReleaseFn = core::mem::transmute(*vt.add(2));
+                    release(self.texture_ptr);
+                    self.texture_ptr = core::ptr::null_mut();
+                }
+            }
+        }
+    }
+}
+
+/// Abstraction over the live D3D11 keyed-mutex + `ID3D11DeviceContext::CopyResource` calls
+/// so live COM execution and deterministic offline fault-injection tests share one state machine.
+pub trait D3d11CopyOps {
+    fn acquire_keyed_mutex(
+        &mut self,
+        surface: &SharedVulkanSceneSurface,
+        key: u64,
+        timeout_ms: u32,
+    ) -> InteropResult<()>;
+    fn copy_resource(&mut self, dst_backbuffer_ptr: u64, src_shared_texture_ptr: u64) -> InteropResult<()>;
+    fn release_keyed_mutex(&mut self, surface: &SharedVulkanSceneSurface, key: u64) -> InteropResult<()>;
+}
+
+/// Live Win32/D3D11 implementation issuing `IDXGIKeyedMutex::AcquireSync` (slot 8) ->
+/// `ID3D11DeviceContext::CopyResource` (slot 47) -> `IDXGIKeyedMutex::ReleaseSync` (slot 9).
+pub struct LiveD3d11CopyOps {
+    pub device_context_ptr: u64,
+    pub device_ptr: u64,
+}
+
+impl D3d11CopyOps for LiveD3d11CopyOps {
+    fn acquire_keyed_mutex(
+        &mut self,
+        surface: &SharedVulkanSceneSurface,
+        key: u64,
+        timeout_ms: u32,
+    ) -> InteropResult<()> {
+        let km = surface.keyed_mutex_ptr();
+        if km.is_null() {
+            return Err(InteropError::NullHandle);
+        }
+        type AcquireSyncFn = unsafe extern "system" fn(*mut c_void, u64, u32) -> i32;
+        let hr = unsafe {
+            let vt = *(km as *const *const usize);
+            let acquire: AcquireSyncFn = core::mem::transmute(*vt.add(8));
+            acquire(km, key, timeout_ms)
+        };
+        if is_device_removed_hresult(hr) {
+            return Err(InteropError::DeviceRemoved);
+        }
+        if hr == DXGI_WAIT_TIMEOUT || hr == DXGI_WAIT_ABANDONED {
+            return Err(InteropError::KeyedMutexTimeout { key, timeout_ms });
+        }
+        if hr < 0 {
+            return Err(InteropError::Win32Api {
+                api: "IDXGIKeyedMutex::AcquireSync",
+                code: hr,
+            });
+        }
+        Ok(())
+    }
+
+    fn copy_resource(&mut self, dst_backbuffer_ptr: u64, src_shared_texture_ptr: u64) -> InteropResult<()> {
+        if self.device_context_ptr == 0 || dst_backbuffer_ptr == 0 || src_shared_texture_ptr == 0 {
+            return Err(InteropError::NullHandle);
+        }
+        type CopyResourceFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void);
+        type GetDeviceRemovedReasonFn = unsafe extern "system" fn(*mut c_void) -> i32;
+        unsafe {
+            let ctx = self.device_context_ptr as *mut c_void;
+            let ctx_vt = *(ctx as *const *const usize);
+            let copy: CopyResourceFn = core::mem::transmute(*ctx_vt.add(ID3D11DEVICECONTEXT_SLOT_COPY_RESOURCE));
+            copy(ctx, dst_backbuffer_ptr as *mut c_void, src_shared_texture_ptr as *mut c_void);
+            if self.device_ptr != 0 {
+                let dev = self.device_ptr as *mut c_void;
+                let dev_vt = *(dev as *const *const usize);
+                let removed_reason: GetDeviceRemovedReasonFn =
+                    core::mem::transmute(*dev_vt.add(ID3D11DEVICE_SLOT_GET_DEVICE_REMOVED_REASON));
+                let hr = removed_reason(dev);
+                if is_device_removed_hresult(hr) {
+                    return Err(InteropError::DeviceRemoved);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn release_keyed_mutex(&mut self, surface: &SharedVulkanSceneSurface, key: u64) -> InteropResult<()> {
+        let km = surface.keyed_mutex_ptr();
+        if km.is_null() {
+            return Err(InteropError::NullHandle);
+        }
+        type ReleaseSyncFn = unsafe extern "system" fn(*mut c_void, u64) -> i32;
+        let hr = unsafe {
+            let vt = *(km as *const *const usize);
+            let release: ReleaseSyncFn = core::mem::transmute(*vt.add(9));
+            release(km, key)
+        };
+        if is_device_removed_hresult(hr) {
+            return Err(InteropError::DeviceRemoved);
+        }
+        if hr < 0 {
+            return Err(InteropError::Win32Api {
+                api: "IDXGIKeyedMutex::ReleaseSync",
+                code: hr,
+            });
+        }
+        Ok(())
+    }
 }
 
 /// RAII lock guard for a live `IDXGIKeyedMutex` that calls `ReleaseSync(release_key)` on drop.
@@ -1516,17 +2321,49 @@ impl D3D11SlateExportScaffold {
 // 6. Unified ASE SwapChain Coordinator (in-process controller + optional `'ARKI'` DLL)
 // ---------------------------------------------------------------------------
 
-/// Coordinates ASE's D3D11 swapchain hooks (`Present` + `ResizeBuffers`), `D3D11SlateExportScaffold`,
-/// `KeyedMutexTracker`, and optional external `ark_swapchain_interop.dll` (`InteropSession`).
+#[derive(Clone, Copy, Debug)]
+struct PendingBeforeSlateCopy {
+    backbuffer: AcquiredBackbufferIdentity,
+    native_ue4_3d_skipped: bool,
+    keyed_mutex_synced: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PendingPresentState {
+    mode: AsePresentMode,
+    backbuffer: AcquiredBackbufferIdentity,
+    vulkan_status: VulkanCompletionStatus,
+    native_ue4_3d_skipped: bool,
+    copy_before_slate_executed: bool,
+    keyed_mutex_synced: bool,
+    fallback_reason: FallbackReason,
+}
+
+/// Coordinates ASE's D3D11 swapchain hooks (`Present` + `ResizeBuffers`), real backbuffer identity
+/// tracking (`IDXGISwapChain::GetBuffer(0, IID_ID3D11Texture2D)`), synchronized 3D-before-Slate
+/// `CopyResource` + `IDXGIKeyedMutex` handoff, per-frame [`AseFrameReceipt`]s, and optional
+/// external `ark_swapchain_interop.dll` (`InteropSession`).
 pub struct AseSwapChainCoordinator {
     pub controller: PresentHookController,
     pub interop_session: Option<InteropSession>,
     pub slate_export: D3D11SlateExportScaffold,
     pub mutex_tracker: KeyedMutexTracker,
+    pub backbuffers: BackbufferIdentityTracker,
+    pub shared_scene_surface: Option<SharedVulkanSceneSurface>,
     pub d3d_adapter_luid: AdapterLuid,
+    cutover_armed: bool,
+    present_mode: AsePresentMode,
+    last_fallback_reason: FallbackReason,
     pending_resize: Option<ResizeToken>,
     pending_dll_epoch: Option<u64>,
     last_slate_handoff: Option<SlateCompositeHandoff>,
+    pending_copy: Option<PendingBeforeSlateCopy>,
+    pending_present: Option<PendingPresentState>,
+    last_receipt: Option<AseFrameReceipt>,
+    receipt_frame_seq: u64,
+    observer_only_receipts: u64,
+    verified_cutover_receipts: u64,
+    failed_closed_receipts: u64,
 }
 
 impl AseSwapChainCoordinator {
@@ -1543,20 +2380,89 @@ impl AseSwapChainCoordinator {
             interop_session,
             slate_export: D3D11SlateExportScaffold::new(),
             mutex_tracker: KeyedMutexTracker::new(KeyedMutexProtocol::default()),
+            backbuffers: BackbufferIdentityTracker::new(),
+            shared_scene_surface: None,
             d3d_adapter_luid: AdapterLuid::ZERO,
+            cutover_armed: false,
+            present_mode: AsePresentMode::ObserverOnly,
+            last_fallback_reason: FallbackReason::None,
             pending_resize: None,
             pending_dll_epoch: None,
             last_slate_handoff: None,
+            pending_copy: None,
+            pending_present: None,
+            last_receipt: None,
+            receipt_frame_seq: 0,
+            observer_only_receipts: 0,
+            verified_cutover_receipts: 0,
+            failed_closed_receipts: 0,
         })
+    }
+
+    #[inline]
+    pub const fn is_cutover_armed(&self) -> bool {
+        self.cutover_armed
+    }
+
+    /// Arms or disarms opt-in `ARK_RUST_RENDERER_CUTOVER=1` synchronized 3D-before-Slate handoff.
+    /// Disarming returns to explicit [`AsePresentMode::ObserverOnly`] (unless device-removed).
+    pub fn set_cutover_armed(&mut self, armed: bool) {
+        self.cutover_armed = armed;
+        if !armed {
+            self.pending_copy = None;
+            if !self.controller.stats().device_removed && self.present_mode != AsePresentMode::FailedClosed {
+                self.present_mode = AsePresentMode::ObserverOnly;
+            }
+            let _ = self.set_mode(CutoverMode::StockUe);
+        }
+    }
+
+    #[inline]
+    pub const fn present_mode(&self) -> AsePresentMode {
+        self.present_mode
+    }
+
+    #[inline]
+    pub const fn last_fallback_reason(&self) -> FallbackReason {
+        self.last_fallback_reason
+    }
+
+    #[inline]
+    pub const fn last_receipt(&self) -> Option<AseFrameReceipt> {
+        self.last_receipt
+    }
+
+    /// Returns `(observer_only, verified_cutover, failed_closed)` receipt counts.
+    #[inline]
+    pub const fn receipt_counts(&self) -> (u64, u64, u64) {
+        (
+            self.observer_only_receipts,
+            self.verified_cutover_receipts,
+            self.failed_closed_receipts,
+        )
+    }
+
+    /// Returns `true` ONLY when opt-in cutover is armed, fail-closed is not latched, a valid
+    /// shared D3D11<->Vulkan scene surface is installed, and `PresentHookController` authorizes
+    /// skipping native UE4 3D.
+    #[inline]
+    pub fn can_cutover_direct_before_slate(&self) -> bool {
+        self.cutover_armed
+            && self.present_mode != AsePresentMode::FailedClosed
+            && self.shared_scene_surface.is_some()
+            && self.controller.should_skip_ue_3d()
     }
 
     pub fn verify_luid(&mut self, d3d_luid: AdapterLuid, vk_luid: AdapterLuid) -> InteropResult<()> {
         self.d3d_adapter_luid = d3d_luid;
-        self.controller.verify_adapter_luid(d3d_luid, vk_luid)?;
+        if let Err(e) = self.controller.verify_adapter_luid(d3d_luid, vk_luid) {
+            self.fail_closed(FallbackReason::LuidMismatch);
+            return Err(e);
+        }
         if let Some(ref mut sess) = self.interop_session {
             let rc = sess.verify_luid(d3d_luid, vk_luid);
             if rc != ARK_INTEROP_OK {
-                self.controller.latch_abi_mismatch();
+                self.fail_closed(FallbackReason::AbiMismatch);
                 return Err(InteropError::LuidMismatch {
                     expected: d3d_luid,
                     actual: vk_luid,
@@ -1571,7 +2477,7 @@ impl AseSwapChainCoordinator {
         if let Some(ref mut sess) = self.interop_session {
             let rc = sess.set_mode(mode as u32);
             if rc != ARK_INTEROP_OK {
-                self.controller.latch_abi_mismatch();
+                self.fail_closed(FallbackReason::AbiMismatch);
                 return Ok(CutoverMode::StockUe);
             }
         }
@@ -1585,7 +2491,7 @@ impl AseSwapChainCoordinator {
         if let Some(ref mut sess) = self.interop_session {
             let rc = sess.set_slate_handoff(&handoff);
             if rc != ARK_INTEROP_OK {
-                self.controller.latch_abi_mismatch();
+                self.fail_closed(FallbackReason::AbiMismatch);
                 return Err(InteropError::Win32Api {
                     api: "ark_interop_set_slate_handoff",
                     code: rc,
@@ -1597,47 +2503,440 @@ impl AseSwapChainCoordinator {
         Ok(())
     }
 
+    /// Installs a newly created [`SharedVulkanSceneSurface`] for the active resize epoch,
+    /// registering its NT handle + keyed-mutex flag with `PresentHookController` and `'ARKI'`.
+    pub fn install_shared_scene_surface(&mut self, surface: SharedVulkanSceneSurface) -> InteropResult<()> {
+        let cur_epoch = self.controller.resize_epoch();
+        if surface.resize_epoch != cur_epoch {
+            return Err(InteropError::ResizeEpochStale {
+                expected: cur_epoch,
+                actual: surface.resize_epoch,
+            });
+        }
+        let handoff = surface.as_slate_handoff();
+        self.register_slate_handoff(handoff)?;
+        self.shared_scene_surface = Some(surface);
+        self.mutex_tracker.reset();
+        Ok(())
+    }
+
+    /// Records the Vulkan producer half of the `KeyedMutexProtocol` (`acquire_vulkan -> release_vulkan`)
+    /// after a frame copy released key `vulkan_acquire_key` back to Vulkan.
+    pub fn mark_vulkan_frame_produced(&mut self) -> InteropResult<()> {
+        let proto = self.mutex_tracker.protocol();
+        if self.mutex_tracker.current_key() == proto.vulkan_acquire_key {
+            self.mutex_tracker.acquire_vulkan()?;
+            self.mutex_tracker.release_vulkan()?;
+        }
+        Ok(())
+    }
+
     pub fn last_slate_handoff(&self) -> Option<SlateCompositeHandoff> {
         self.last_slate_handoff
     }
 
-    pub fn on_present_begin(&mut self, backbuffer_index: u32) -> PresentDecision {
-        let local = self.controller.begin_present(backbuffer_index);
-        if let Some(ref mut sess) = self.interop_session {
-            let (rc, dec) = sess.begin_present(backbuffer_index);
-            if rc != ARK_INTEROP_OK {
+    /// Immediately rolls back to stock UE4 (`AsePresentMode::FailedClosed`), dropping all shared
+    /// interop handles & COM references with `0` leaks.
+    pub fn fail_closed(&mut self, reason: FallbackReason) {
+        self.shared_scene_surface = None;
+        self.slate_export.clear();
+        self.last_slate_handoff = None;
+        self.pending_copy = None;
+        self.backbuffers.invalidate();
+        self.mutex_tracker.reset();
+        self.present_mode = AsePresentMode::FailedClosed;
+        self.last_fallback_reason = reason;
+        self.controller.set_slate_ready(false);
+        match reason {
+            FallbackReason::DeviceRemoved => {
+                self.controller.trigger_device_removed();
+                if let Some(ref mut sess) = self.interop_session {
+                    let _ = sess.report_device_removed();
+                }
+            }
+            FallbackReason::AbiMismatch => {
                 self.controller.latch_abi_mismatch();
-                return PresentDecision::PassThroughStockUe {
+            }
+            FallbackReason::ImportFailed => {
+                self.controller.complete_present(PresentOutcome::ImportFailed);
+            }
+            FallbackReason::HostRenderError => {
+                self.controller.complete_present(PresentOutcome::HostRenderError);
+            }
+            _ => {
+                let _ = self.controller.set_hot_toggle(CutoverMode::StockUe);
+                self.controller.latch_abi_mismatch();
+            }
+        }
+    }
+
+    /// Executes the synchronized 3D-before-Slate D3D11 handoff:
+    /// validates the real acquired backbuffer against the shared Vulkan scene surface, acquires
+    /// `IDXGIKeyedMutex`, executes `ID3D11DeviceContext::CopyResource(real_backbuffer, shared_surface)`,
+    /// and unconditionally releases `IDXGIKeyedMutex` BEFORE native UE4 Slate draws HUD/menus on top.
+    ///
+    /// Returns `Ok(false)` in [`AsePresentMode::ObserverOnly`] or [`AsePresentMode::FailedClosed`]
+    /// (zero work). On any error while cutover is armed, fails closed immediately with `0` handle leaks.
+    pub fn on_before_slate_copy(
+        &mut self,
+        backbuffer: AcquiredBackbufferIdentity,
+        vulkan_status: VulkanCompletionStatus,
+        native_ue4_3d_skipped: bool,
+        ops: &mut impl D3d11CopyOps,
+    ) -> InteropResult<bool> {
+        self.pending_copy = None;
+        if !self.cutover_armed || self.present_mode == AsePresentMode::FailedClosed {
+            return Ok(false);
+        }
+        if vulkan_status != VulkanCompletionStatus::Completed {
+            let reason = match vulkan_status {
+                VulkanCompletionStatus::CapabilityMismatch => FallbackReason::AbiMismatch,
+                VulkanCompletionStatus::SyncFailed => FallbackReason::ImportFailed,
+                _ => FallbackReason::HostRenderError,
+            };
+            self.fail_closed(reason);
+            return Err(InteropError::VulkanFrameNotReady);
+        }
+        if !self.controller.should_skip_ue_3d() {
+            self.present_mode = AsePresentMode::ObserverOnly;
+            return Ok(false);
+        }
+        let Some(ref surface) = self.shared_scene_surface else {
+            self.fail_closed(FallbackReason::SlateNotReady);
+            return Err(InteropError::SharedSurfaceNotReady);
+        };
+        if !surface.matches_backbuffer(&backbuffer) {
+            let err = InteropError::BackbufferMismatch {
+                expected_width: surface.width,
+                expected_height: surface.height,
+                expected_format: surface.format.as_dxgi(),
+                expected_epoch: surface.resize_epoch,
+                actual_width: backbuffer.width,
+                actual_height: backbuffer.height,
+                actual_format: backbuffer.dxgi_format,
+                actual_epoch: backbuffer.resize_epoch,
+            };
+            self.fail_closed(FallbackReason::ImportFailed);
+            return Err(err);
+        }
+
+        let proto = surface.protocol;
+        let src_tex_ptr = surface.texture_ptr();
+        if let Err(e) = self.mutex_tracker.acquire_d3d11() {
+            self.fail_closed(FallbackReason::ImportFailed);
+            return Err(e);
+        }
+        if let Err(e) = ops.acquire_keyed_mutex(surface, proto.d3d11_acquire_key, proto.timeout_ms) {
+            let reason = if matches!(e, InteropError::DeviceRemoved) {
+                FallbackReason::DeviceRemoved
+            } else {
+                FallbackReason::ImportFailed
+            };
+            self.fail_closed(reason);
+            return Err(e);
+        }
+
+        let copy_res = ops.copy_resource(backbuffer.resource_ptr, src_tex_ptr);
+        let rel_res = ops.release_keyed_mutex(surface, proto.vulkan_acquire_key);
+        let track_rel_res = self.mutex_tracker.release_d3d11();
+
+        if let Err(e) = copy_res.and(rel_res).and(track_rel_res) {
+            let reason = if matches!(e, InteropError::DeviceRemoved) {
+                FallbackReason::DeviceRemoved
+            } else {
+                FallbackReason::ImportFailed
+            };
+            self.fail_closed(reason);
+            return Err(e);
+        }
+
+        self.present_mode = AsePresentMode::DirectD3d11BeforeSlate;
+        self.last_fallback_reason = FallbackReason::None;
+        self.pending_copy = Some(PendingBeforeSlateCopy {
+            backbuffer,
+            native_ue4_3d_skipped,
+            keyed_mutex_synced: true,
+        });
+        Ok(true)
+    }
+
+    /// Consumes the real acquired D3D11 backbuffer from `IDXGISwapChain::GetBuffer(0, IID_ID3D11Texture2D)`
+    /// and drives both `PresentHookController` and optional `'ARKI'` session (zero synthetic counters,
+    /// zero discarded decisions).
+    pub fn begin_present_observed(
+        &mut self,
+        backbuffer: InteropResult<AcquiredBackbufferIdentity>,
+        vulkan_status: VulkanCompletionStatus,
+        native_ue4_3d_skipped: bool,
+    ) -> AsePresentDecision {
+        // D3D11 DXGI swapchains always expose the active backbuffer at buffer index 0.
+        let mut ctrl_dec = self.controller.begin_present(0);
+        if let Some(ref mut sess) = self.interop_session {
+            let (rc, dec) = sess.begin_present(0);
+            if rc != ARK_INTEROP_OK {
+                self.fail_closed(FallbackReason::AbiMismatch);
+                ctrl_dec = PresentDecision::PassThroughStockUe {
                     reason: FallbackReason::AbiMismatch,
                     epoch: self.controller.resize_epoch(),
                 };
-            }
-            if dec.action == CutoverMode::StockUe as u32 {
-                return PresentDecision::PassThroughStockUe {
+            } else if dec.action == CutoverMode::StockUe as u32 {
+                ctrl_dec = PresentDecision::PassThroughStockUe {
                     reason: FallbackReason::from_u32(dec.fallback_reason),
                     epoch: dec.resize_epoch,
                 };
             }
         }
-        local
+
+        let pending_copy = self.pending_copy.take();
+        let bb = match backbuffer {
+            Ok(id) if id.is_valid() => id,
+            Ok(_) => {
+                self.fail_closed(FallbackReason::ImportFailed);
+                let reason = FallbackReason::ImportFailed;
+                self.pending_present = Some(PendingPresentState {
+                    mode: AsePresentMode::FailedClosed,
+                    backbuffer: AcquiredBackbufferIdentity::default(),
+                    vulkan_status: VulkanCompletionStatus::SyncFailed,
+                    native_ue4_3d_skipped: false,
+                    copy_before_slate_executed: false,
+                    keyed_mutex_synced: false,
+                    fallback_reason: reason,
+                });
+                return AsePresentDecision {
+                    mode: AsePresentMode::FailedClosed,
+                    controller_decision: PresentDecision::PassThroughStockUe {
+                        reason,
+                        epoch: self.controller.resize_epoch(),
+                    },
+                    backbuffer: None,
+                    fallback_reason: reason,
+                };
+            }
+            Err(e) => {
+                let reason = if matches!(e, InteropError::DeviceRemoved) {
+                    FallbackReason::DeviceRemoved
+                } else {
+                    FallbackReason::ImportFailed
+                };
+                self.fail_closed(reason);
+                self.pending_present = Some(PendingPresentState {
+                    mode: AsePresentMode::FailedClosed,
+                    backbuffer: AcquiredBackbufferIdentity::default(),
+                    vulkan_status: VulkanCompletionStatus::SyncFailed,
+                    native_ue4_3d_skipped: false,
+                    copy_before_slate_executed: false,
+                    keyed_mutex_synced: false,
+                    fallback_reason: reason,
+                });
+                return AsePresentDecision {
+                    mode: AsePresentMode::FailedClosed,
+                    controller_decision: PresentDecision::PassThroughStockUe {
+                        reason,
+                        epoch: self.controller.resize_epoch(),
+                    },
+                    backbuffer: None,
+                    fallback_reason: reason,
+                };
+            }
+        };
+
+        let (mode, copy_executed, km_synced, skipped_3d, fallback_reason) =
+            if self.present_mode == AsePresentMode::FailedClosed {
+                (
+                    AsePresentMode::FailedClosed,
+                    false,
+                    false,
+                    false,
+                    self.last_fallback_reason,
+                )
+            } else if !self.cutover_armed {
+                self.present_mode = AsePresentMode::ObserverOnly;
+                (
+                    AsePresentMode::ObserverOnly,
+                    false,
+                    false,
+                    false,
+                    FallbackReason::None,
+                )
+            } else if let (
+                PresentDecision::RunFullCutoverWithSlate { .. },
+                Some(copied),
+                VulkanCompletionStatus::Completed,
+            ) = (ctrl_dec, pending_copy, vulkan_status)
+            {
+                if copied.backbuffer.resource_ptr == bb.resource_ptr
+                    && copied.backbuffer.resize_epoch == bb.resize_epoch
+                    && copied.backbuffer.width == bb.width
+                    && copied.backbuffer.height == bb.height
+                    && copied.backbuffer.dxgi_format == bb.dxgi_format
+                    && copied.keyed_mutex_synced
+                {
+                    self.present_mode = AsePresentMode::DirectD3d11BeforeSlate;
+                    (
+                        AsePresentMode::DirectD3d11BeforeSlate,
+                        true,
+                        true,
+                        copied.native_ue4_3d_skipped || native_ue4_3d_skipped,
+                        FallbackReason::None,
+                    )
+                } else {
+                    self.fail_closed(FallbackReason::ImportFailed);
+                    (
+                        AsePresentMode::FailedClosed,
+                        false,
+                        false,
+                        false,
+                        FallbackReason::ImportFailed,
+                    )
+                }
+            } else if matches!(
+                vulkan_status,
+                VulkanCompletionStatus::HostError
+                    | VulkanCompletionStatus::SyncFailed
+                    | VulkanCompletionStatus::CapabilityMismatch
+            ) {
+                let reason = match vulkan_status {
+                    VulkanCompletionStatus::CapabilityMismatch => FallbackReason::AbiMismatch,
+                    VulkanCompletionStatus::SyncFailed => FallbackReason::ImportFailed,
+                    _ => FallbackReason::HostRenderError,
+                };
+                self.fail_closed(reason);
+                (AsePresentMode::FailedClosed, false, false, false, reason)
+            } else {
+                // Cutover armed, but benignly waiting (e.g. warmup frame / ResizeInProgress / SlateNotReady).
+                let reason = match ctrl_dec {
+                    PresentDecision::PassThroughStockUe { reason, .. } => reason,
+                    _ => FallbackReason::SlateNotReady,
+                };
+                self.present_mode = AsePresentMode::ObserverOnly;
+                (AsePresentMode::ObserverOnly, false, false, false, reason)
+            };
+
+        self.pending_present = Some(PendingPresentState {
+            mode,
+            backbuffer: bb,
+            vulkan_status,
+            native_ue4_3d_skipped: skipped_3d,
+            copy_before_slate_executed: copy_executed,
+            keyed_mutex_synced: km_synced,
+            fallback_reason,
+        });
+
+        AsePresentDecision {
+            mode,
+            controller_decision: ctrl_dec,
+            backbuffer: Some(bb),
+            fallback_reason,
+        }
     }
 
-    pub fn on_present_end(&mut self, hr: i32, host_ok: bool) {
+    /// Finalizes `IDXGISwapChain::Present` and records an immutable, verified [`AseFrameReceipt`].
+    pub fn complete_present_with_receipt(
+        &mut self,
+        hr: i32,
+        vulkan_status: VulkanCompletionStatus,
+    ) -> AseFrameReceipt {
+        let pending = self.pending_present.take().unwrap_or(PendingPresentState {
+            mode: self.present_mode,
+            backbuffer: self.backbuffers.current().unwrap_or_default(),
+            vulkan_status,
+            native_ue4_3d_skipped: false,
+            copy_before_slate_executed: false,
+            keyed_mutex_synced: false,
+            fallback_reason: self.last_fallback_reason,
+        });
+
+        let effective_vk = if matches!(
+            pending.vulkan_status,
+            VulkanCompletionStatus::SyncFailed | VulkanCompletionStatus::CapabilityMismatch
+        ) {
+            pending.vulkan_status
+        } else {
+            vulkan_status
+        };
+
         let outcome = if is_device_removed_hresult(hr) {
             PresentOutcome::DeviceRemoved
-        } else if !host_ok {
+        } else if hr < 0 {
+            PresentOutcome::ImportFailed
+        } else if matches!(
+            effective_vk,
+            VulkanCompletionStatus::HostError | VulkanCompletionStatus::CapabilityMismatch
+        ) {
             PresentOutcome::HostRenderError
+        } else if matches!(effective_vk, VulkanCompletionStatus::SyncFailed) {
+            PresentOutcome::ImportFailed
         } else {
             PresentOutcome::Ok
         };
+
         self.controller.complete_present(outcome);
         if let Some(ref mut sess) = self.interop_session {
             let _ = sess.complete_present(outcome.to_cabi_code());
         }
+
+        let (final_mode, final_fallback) = match outcome {
+            PresentOutcome::DeviceRemoved => {
+                self.fail_closed(FallbackReason::DeviceRemoved);
+                (AsePresentMode::FailedClosed, FallbackReason::DeviceRemoved)
+            }
+            PresentOutcome::ImportFailed => {
+                if self.cutover_armed || pending.mode == AsePresentMode::FailedClosed {
+                    self.fail_closed(FallbackReason::ImportFailed);
+                    (AsePresentMode::FailedClosed, FallbackReason::ImportFailed)
+                } else {
+                    (AsePresentMode::ObserverOnly, FallbackReason::ImportFailed)
+                }
+            }
+            PresentOutcome::HostRenderError => {
+                let reason = if matches!(effective_vk, VulkanCompletionStatus::CapabilityMismatch) {
+                    FallbackReason::AbiMismatch
+                } else {
+                    FallbackReason::HostRenderError
+                };
+                if self.cutover_armed || pending.mode == AsePresentMode::FailedClosed {
+                    self.fail_closed(reason);
+                    (AsePresentMode::FailedClosed, reason)
+                } else {
+                    (AsePresentMode::ObserverOnly, reason)
+                }
+            }
+            PresentOutcome::Ok => (pending.mode, pending.fallback_reason),
+        };
+
+        self.receipt_frame_seq = self.receipt_frame_seq.saturating_add(1);
+        let receipt = AseFrameReceipt {
+            frame_index: self.receipt_frame_seq,
+            present_mode: final_mode,
+            backbuffer: pending.backbuffer,
+            vulkan_status: effective_vk,
+            native_ue4_3d_skipped: pending.native_ue4_3d_skipped,
+            copy_before_slate_executed: pending.copy_before_slate_executed,
+            keyed_mutex_synced: pending.keyed_mutex_synced,
+            present_outcome: outcome,
+            present_hresult: hr,
+            fallback_reason: final_fallback,
+        };
+        match final_mode {
+            AsePresentMode::ObserverOnly => {
+                self.observer_only_receipts = self.observer_only_receipts.saturating_add(1);
+            }
+            AsePresentMode::DirectD3d11BeforeSlate => {
+                if receipt.is_verified_cutover() {
+                    self.verified_cutover_receipts = self.verified_cutover_receipts.saturating_add(1);
+                }
+            }
+            AsePresentMode::FailedClosed => {
+                self.failed_closed_receipts = self.failed_closed_receipts.saturating_add(1);
+            }
+        }
+        self.last_receipt = Some(receipt);
+        receipt
     }
 
-    /// Pre-`ResizeBuffers`: releases cached Slate handle (`CloseHandle`), clears keyed-mutex
-    /// state, bumps resize epoch, and drops active mode to `StockUe`.
+    /// Pre-`ResizeBuffers`: releases shared Vulkan scene surface + cached Slate handle (`CloseHandle`
+    /// + COM `Release` -> `0` leaks), invalidates backbuffer tracking, clears keyed-mutex state,
+    /// bumps resize epoch, and drops active mode out of cutover.
     pub fn on_resize_begin(
         &mut self,
         width: u32,
@@ -1645,14 +2944,34 @@ impl AseSwapChainCoordinator {
         buffer_count: u32,
         raw_dxgi_format: u32,
     ) -> InteropResult<ResizeToken> {
+        self.shared_scene_surface = None;
         self.slate_export.clear();
         self.last_slate_handoff = None;
+        self.pending_copy = None;
+        self.pending_present = None;
+        self.backbuffers.invalidate();
         self.mutex_tracker.reset();
+        if self.present_mode == AsePresentMode::DirectD3d11BeforeSlate {
+            self.present_mode = AsePresentMode::ObserverOnly;
+        }
 
-        let (w, h, bufs, fmt) =
-            self.controller
-                .resolve_dxgi_resize_args(width, height, buffer_count, raw_dxgi_format)?;
-        let tok = self.controller.begin_resize_buffers(w, h, bufs, fmt)?;
+        let (w, h, bufs, fmt) = match self
+            .controller
+            .resolve_dxgi_resize_args(width, height, buffer_count, raw_dxgi_format)
+        {
+            Ok(v) => v,
+            Err(e) => {
+                self.fail_closed(FallbackReason::ResizeFailed);
+                return Err(e);
+            }
+        };
+        let tok = match self.controller.begin_resize_buffers(w, h, bufs, fmt) {
+            Ok(t) => t,
+            Err(e) => {
+                self.fail_closed(FallbackReason::ResizeFailed);
+                return Err(e);
+            }
+        };
         self.pending_resize = Some(tok);
 
         if let Some(ref mut sess) = self.interop_session {
@@ -1660,23 +2979,21 @@ impl AseSwapChainCoordinator {
             if rc == ARK_INTEROP_OK {
                 self.pending_dll_epoch = Some(dll_epoch);
             } else {
-                self.controller.latch_abi_mismatch();
+                self.fail_closed(FallbackReason::AbiMismatch);
                 self.pending_dll_epoch = None;
             }
         }
         Ok(tok)
     }
 
-    /// Post-`ResizeBuffers`: completes the resize epoch or fails closed to `StockUe` on error.
+    /// Post-`ResizeBuffers`: completes the resize epoch or fails closed immediately on error.
     pub fn on_resize_end(&mut self, hr: i32, luid_ok: bool) -> InteropResult<SwapChainGeometry> {
         let succeeded = hr >= 0 && !is_device_removed_hresult(hr);
         if is_device_removed_hresult(hr) {
-            self.controller.trigger_device_removed();
-            if let Some(ref mut sess) = self.interop_session {
-                let _ = sess.report_device_removed();
-            }
+            self.fail_closed(FallbackReason::DeviceRemoved);
         }
         let Some(tok) = self.pending_resize.take() else {
+            self.fail_closed(FallbackReason::ResizeFailed);
             return Err(InteropError::ResizeEpochStale {
                 expected: self.controller.resize_epoch(),
                 actual: 0,
@@ -1685,18 +3002,35 @@ impl AseSwapChainCoordinator {
         if let (Some(sess), Some(dll_epoch)) = (self.interop_session.as_mut(), self.pending_dll_epoch.take()) {
             let rc = sess.complete_resize(dll_epoch, succeeded, luid_ok);
             if rc != ARK_INTEROP_OK && succeeded && luid_ok {
-                self.controller.latch_abi_mismatch();
+                self.fail_closed(FallbackReason::AbiMismatch);
             }
         }
-        self.controller.complete_resize_buffers(tok, succeeded, luid_ok)
+        match self.controller.complete_resize_buffers(tok, succeeded, luid_ok) {
+            Ok(geom) => Ok(geom),
+            Err(e) => {
+                let reason = if is_device_removed_hresult(hr) {
+                    FallbackReason::DeviceRemoved
+                } else if !luid_ok {
+                    FallbackReason::LuidMismatch
+                } else {
+                    FallbackReason::ResizeFailed
+                };
+                self.fail_closed(reason);
+                Err(e)
+            }
+        }
     }
 
     pub fn shutdown(&mut self) {
+        self.shared_scene_surface = None;
         self.slate_export.clear();
         self.last_slate_handoff = None;
         self.pending_resize = None;
         self.pending_dll_epoch = None;
+        self.pending_copy = None;
+        self.pending_present = None;
         self.interop_session = None;
+        self.backbuffers.invalidate();
         self.mutex_tracker.reset();
     }
 }
@@ -1734,6 +3068,7 @@ mod tests {
         let vp_off = 0x6000;
         let bb_off = 0x6400;
         put_u64(&mut mem, rhi_off + rf::FD3D11DynamicRHI_Direct3DDevice, BASE + 0x8000);
+        put_u64(&mut mem, rhi_off + rf::FD3D11DynamicRHI_Direct3DDeviceIMContext, BASE + 0x8080);
         put_u64(&mut mem, rhi_off + rf::FD3D11DynamicRHI_DrawingViewport, BASE + vp_off as u64);
         put_u64(&mut mem, rhi_off + rf::FD3D11DynamicRHI_Viewports, BASE + vp_arr_off as u64);
         put_u32(&mut mem, rhi_off + rf::FD3D11DynamicRHI_Viewports + 8, 1);
@@ -1761,6 +3096,7 @@ mod tests {
         let reader = SliceMemory::new(BASE, &mem);
         let rhi = read_d3d11_rhi_snapshot(&reader, BASE + rhi_off as u64).expect("valid rhi");
         assert_eq!(rhi.d3d11_device_ptr, BASE + 0x8000);
+        assert_eq!(rhi.d3d11_im_context_ptr, BASE + 0x8080);
         assert_eq!(rhi.drawing_viewport_ptr, BASE + vp_off as u64);
         assert_eq!(rhi.first_viewport_ptr, BASE + vp_off as u64);
 
@@ -2143,41 +3479,480 @@ mod tests {
             AseSwapChainCoordinator::new(1920, 1080, 2, InteropFormat::B8G8R8A8Unorm, Some(sess)).unwrap();
 
         coord.verify_luid(RTX_3070_MOCK_LUID, RTX_3070_MOCK_LUID).unwrap();
-        let slate = SlateCompositeHandoff::full_screen(
+        let surf = SharedVulkanSceneSurface::new_mock(
             1920,
             1080,
             InteropFormat::B8G8R8A8Unorm,
+            RTX_3070_MOCK_LUID,
+            1,
+            0x7000_0100,
             0x7777,
-            SlateCompositeHandoff::FLAG_D3D11_KEYED_MUTEX,
-        );
-        coord.register_slate_handoff(slate).unwrap();
-        assert_eq!(coord.last_slate_handoff(), Some(slate));
+        )
+        .unwrap();
+        let expected_slate = surf.as_slate_handoff();
+        coord.install_shared_scene_surface(surf).unwrap();
+        assert_eq!(coord.last_slate_handoff(), Some(expected_slate));
+        coord.set_cutover_armed(true);
         assert_eq!(
             coord.set_mode(CutoverMode::FullCutoverWithSlate).unwrap(),
             CutoverMode::FullCutoverWithSlate
         );
 
-        assert!(matches!(
-            coord.on_present_begin(0),
-            PresentDecision::RunFullCutoverWithSlate { epoch: 1, backbuffer_index: 0, .. }
-        ));
-        coord.on_present_end(0, true);
+        let bb = coord
+            .backbuffers
+            .observe(
+                0xBB00_0001,
+                1,
+                D3d11Texture2dDesc {
+                    width: 1920,
+                    height: 1080,
+                    format: dxgi_format::B8G8R8A8_UNORM,
+                    sample_count: 1,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let mut ops = RecordingCopyOps::default();
+        assert_eq!(
+            coord
+                .on_before_slate_copy(bb, VulkanCompletionStatus::Completed, true, &mut ops)
+                .unwrap(),
+            true
+        );
 
-        // Resize via coordinator propagates to both local controller and DLL session.
+        let dec = coord.begin_present_observed(Ok(bb), VulkanCompletionStatus::Completed, true);
+        assert_eq!(dec.mode, AsePresentMode::DirectD3d11BeforeSlate);
+        assert!(matches!(
+            dec.controller_decision,
+            PresentDecision::RunFullCutoverWithSlate {
+                epoch: 1,
+                backbuffer_index: 0,
+                ..
+            }
+        ));
+        let receipt = coord.complete_present_with_receipt(0, VulkanCompletionStatus::Completed);
+        assert!(receipt.is_verified_cutover());
+        assert_eq!(receipt.backbuffer, bb);
+
+        // Resize via coordinator propagates to both local controller and DLL session and releases surface.
         let tok = coord.on_resize_begin(2560, 1440, 3, dxgi_format::R8G8B8A8_UNORM).unwrap();
         assert_eq!(tok.epoch, 2);
         assert!(coord.last_slate_handoff().is_none());
+        assert!(coord.shared_scene_surface.is_none());
         let geom = coord.on_resize_end(0, true).unwrap();
         assert_eq!((geom.width, geom.height, geom.buffer_count), (2560, 1440, 3));
 
-        // DeviceRemoved HRESULT on Present end latches fail-closed StockUe.
-        coord.on_present_end(DXGI_ERROR_DEVICE_REMOVED, true);
+        // DeviceRemoved HRESULT on Present end latches fail-closed FailedClosed + StockUe.
+        let dev_loss_receipt =
+            coord.complete_present_with_receipt(DXGI_ERROR_DEVICE_REMOVED, VulkanCompletionStatus::Completed);
+        assert_eq!(dev_loss_receipt.present_mode, AsePresentMode::FailedClosed);
+        assert_eq!(dev_loss_receipt.present_outcome, PresentOutcome::DeviceRemoved);
+        assert_eq!(coord.present_mode(), AsePresentMode::FailedClosed);
         assert_eq!(coord.controller.active_mode(), CutoverMode::StockUe);
         let (rc, dll_stats) = coord.interop_session.as_ref().unwrap().stats();
         assert_eq!(rc, ARK_INTEROP_OK);
         assert_eq!(dll_stats.engine_flavor, ASE_ENGINE_FLAVOR);
         assert_ne!(dll_stats.flags & ArkInteropStatsC::FLAG_DEVICE_REMOVED, 0);
         coord.shutdown();
+    }
+
+    #[derive(Default)]
+    struct RecordingCopyOps {
+        events: Vec<String>,
+        fail_acquire: Option<InteropError>,
+        fail_copy: Option<InteropError>,
+        fail_release: Option<InteropError>,
+    }
+
+    impl D3d11CopyOps for RecordingCopyOps {
+        fn acquire_keyed_mutex(
+            &mut self,
+            _surface: &SharedVulkanSceneSurface,
+            key: u64,
+            timeout_ms: u32,
+        ) -> InteropResult<()> {
+            self.events.push(format!("acquire:{key}:{timeout_ms}"));
+            if let Some(ref e) = self.fail_acquire {
+                return Err(e.clone());
+            }
+            Ok(())
+        }
+
+        fn copy_resource(&mut self, dst_backbuffer_ptr: u64, src_shared_texture_ptr: u64) -> InteropResult<()> {
+            self.events.push(format!("copy:{dst_backbuffer_ptr:#x}<-{src_shared_texture_ptr:#x}"));
+            if let Some(ref e) = self.fail_copy {
+                return Err(e.clone());
+            }
+            Ok(())
+        }
+
+        fn release_keyed_mutex(&mut self, _surface: &SharedVulkanSceneSurface, key: u64) -> InteropResult<()> {
+            self.events.push(format!("release:{key}"));
+            if let Some(ref e) = self.fail_release {
+                return Err(e.clone());
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn real_backbuffer_get_buffer_com_vtable_and_identity_generation_tracking() {
+        #[repr(C)]
+        struct FakeTexture2D {
+            vtable: *const usize,
+            desc: D3d11Texture2dDesc,
+            refs: AtomicU32,
+        }
+
+        #[repr(C)]
+        struct FakeSwapChain {
+            vtable: *const usize,
+            active_tex: std::sync::atomic::AtomicPtr<FakeTexture2D>,
+            last_buffer_idx: AtomicU32,
+            iid_matched: AtomicBool,
+            return_hr: std::sync::atomic::AtomicI32,
+        }
+
+        unsafe extern "system" fn tex_release(this: *mut c_void) -> u32 {
+            let t = unsafe { &*(this as *const FakeTexture2D) };
+            t.refs.fetch_sub(1, Ordering::SeqCst).saturating_sub(1)
+        }
+        unsafe extern "system" fn tex_get_desc(this: *mut c_void, out: *mut D3d11Texture2dDesc) {
+            let t = unsafe { &*(this as *const FakeTexture2D) };
+            unsafe { *out = t.desc };
+        }
+        unsafe extern "system" fn sc_get_buffer(
+            this: *mut c_void,
+            buffer: u32,
+            riid: *const u8,
+            out_surface: *mut *mut c_void,
+        ) -> i32 {
+            let sc = unsafe { &*(this as *const FakeSwapChain) };
+            sc.last_buffer_idx.store(buffer, Ordering::SeqCst);
+            let iid = unsafe { core::slice::from_raw_parts(riid, 16) };
+            sc.iid_matched.store(iid == IID_ID3D11_TEXTURE2D, Ordering::SeqCst);
+            let hr = sc.return_hr.load(Ordering::SeqCst);
+            if hr < 0 {
+                unsafe { *out_surface = core::ptr::null_mut() };
+                return hr;
+            }
+            let active = sc.active_tex.load(Ordering::SeqCst);
+            let tex = unsafe { &*active };
+            tex.refs.fetch_add(1, Ordering::SeqCst);
+            unsafe { *out_surface = active as *mut c_void };
+            0
+        }
+
+        let mut tex_vt = [0usize; 12];
+        tex_vt[2] = tex_release as *const () as usize;
+        tex_vt[ID3D11TEXTURE2D_SLOT_GET_DESC] = tex_get_desc as *const () as usize;
+
+        let mut sc_vt = [0usize; 16];
+        sc_vt[IDXGISWAPCHAIN_SLOT_GET_BUFFER] = sc_get_buffer as *const () as usize;
+
+        let mut tex_a = FakeTexture2D {
+            vtable: tex_vt.as_ptr(),
+            desc: D3d11Texture2dDesc {
+                width: 1920,
+                height: 1080,
+                format: dxgi_format::B8G8R8A8_UNORM,
+                sample_count: 1,
+                ..Default::default()
+            },
+            refs: AtomicU32::new(1),
+        };
+        let mut tex_b = FakeTexture2D {
+            vtable: tex_vt.as_ptr(),
+            desc: D3d11Texture2dDesc {
+                width: 2560,
+                height: 1440,
+                format: dxgi_format::R10G10B10A2_UNORM,
+                sample_count: 1,
+                ..Default::default()
+            },
+            refs: AtomicU32::new(1),
+        };
+        let sc = FakeSwapChain {
+            vtable: sc_vt.as_ptr(),
+            active_tex: std::sync::atomic::AtomicPtr::new(&mut tex_a),
+            last_buffer_idx: AtomicU32::new(99),
+            iid_matched: AtomicBool::new(false),
+            return_hr: std::sync::atomic::AtomicI32::new(0),
+        };
+
+        let mut tracker = BackbufferIdentityTracker::new();
+        let sc_ptr = (&sc as *const FakeSwapChain) as u64;
+        let tex_a_ptr = (&tex_a as *const FakeTexture2D) as u64;
+        let tex_b_ptr = (&mut tex_b as *mut FakeTexture2D) as u64;
+
+        // First real GetBuffer(0, IID_ID3D11Texture2D) acquisition -> generation 1.
+        {
+            let bb1 = unsafe { query_real_swapchain_backbuffer(sc_ptr, 1, &mut tracker) }.unwrap();
+            assert_eq!(sc.last_buffer_idx.load(Ordering::SeqCst), 0);
+            assert!(sc.iid_matched.load(Ordering::SeqCst));
+            assert_eq!(tex_a.refs.load(Ordering::SeqCst), 2);
+            assert_eq!(bb1.texture_ptr(), tex_a_ptr);
+            assert_eq!(bb1.identity().generation, 1);
+            assert_eq!((bb1.identity().width, bb1.identity().height), (1920, 1080));
+            assert_eq!(bb1.identity().format(), Some(InteropFormat::B8G8R8A8Unorm));
+        }
+        // RAII drop MUST Release() COM ref back to 1 (zero COM leaks).
+        assert_eq!(tex_a.refs.load(Ordering::SeqCst), 1);
+
+        // Same resource/epoch/dims/format -> generation stays 1 (no synthetic increment!).
+        {
+            let bb2 = unsafe { query_real_swapchain_backbuffer(sc_ptr, 1, &mut tracker) }.unwrap();
+            assert_eq!(bb2.identity().generation, 1);
+            assert_eq!(tracker.total_acquisitions(), 2);
+            assert_eq!(tracker.generation_changes(), 1);
+        }
+        assert_eq!(tex_a.refs.load(Ordering::SeqCst), 1);
+
+        // New resize epoch + new backbuffer texture -> generation bumps to 2.
+        tracker.invalidate();
+        assert!(tracker.current().is_none());
+        sc.active_tex.store(&mut tex_b, Ordering::SeqCst);
+        {
+            let bb3 = unsafe { query_real_swapchain_backbuffer(sc_ptr, 2, &mut tracker) }.unwrap();
+            assert_eq!(bb3.identity().resource_ptr, tex_b_ptr);
+            assert_eq!(bb3.identity().generation, 2);
+            assert_eq!(bb3.identity().resize_epoch, 2);
+            assert_eq!((bb3.identity().width, bb3.identity().height), (2560, 1440));
+            assert_eq!(bb3.identity().format(), Some(InteropFormat::R10G10B10A2Unorm));
+        }
+        assert_eq!(tex_b.refs.load(Ordering::SeqCst), 1);
+
+        // Unsupported format -> Release() still runs and returns UnsupportedFormat.
+        tex_b.desc.format = 9999;
+        let bad_fmt = unsafe { query_real_swapchain_backbuffer(sc_ptr, 2, &mut tracker) };
+        assert_eq!(bad_fmt.err(), Some(InteropError::UnsupportedFormat(9999)));
+        assert_eq!(tex_b.refs.load(Ordering::SeqCst), 1);
+
+        // DeviceRemoved HRESULT from GetBuffer -> InteropError::DeviceRemoved.
+        sc.return_hr.store(DXGI_ERROR_DEVICE_REMOVED, Ordering::SeqCst);
+        let dev_rem = unsafe { query_real_swapchain_backbuffer(sc_ptr, 2, &mut tracker) };
+        assert_eq!(dev_rem.err(), Some(InteropError::DeviceRemoved));
+    }
+
+    #[test]
+    fn ase_present_mode_observer_only_direct_before_slate_and_frame_receipt_lifecycle() {
+        let baseline_handles = live_win32_handle_count();
+        let mut coord =
+            AseSwapChainCoordinator::new(1920, 1080, 2, InteropFormat::B8G8R8A8Unorm, None).unwrap();
+        coord.verify_luid(RTX_3070_MOCK_LUID, RTX_3070_MOCK_LUID).unwrap();
+
+        let bb = coord
+            .backbuffers
+            .observe(
+                0xABCD_1000,
+                1,
+                D3d11Texture2dDesc {
+                    width: 1920,
+                    height: 1080,
+                    format: dxgi_format::B8G8R8A8_UNORM,
+                    sample_count: 1,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+
+        // Default OFF cutover -> explicit ObserverOnly, zero CopyResource, native UE4 3D NOT skipped.
+        let mut ops = RecordingCopyOps::default();
+        assert!(!coord.is_cutover_armed());
+        assert_eq!(coord.present_mode(), AsePresentMode::ObserverOnly);
+        assert_eq!(
+            coord
+                .on_before_slate_copy(bb, VulkanCompletionStatus::Completed, false, &mut ops)
+                .unwrap(),
+            false
+        );
+        assert!(ops.events.is_empty());
+
+        let obs_dec = coord.begin_present_observed(Ok(bb), VulkanCompletionStatus::Completed, false);
+        assert_eq!(obs_dec.mode, AsePresentMode::ObserverOnly);
+        assert_eq!(obs_dec.backbuffer, Some(bb));
+        let obs_receipt = coord.complete_present_with_receipt(0, VulkanCompletionStatus::Completed);
+        assert_eq!(obs_receipt.frame_index, 1);
+        assert_eq!(obs_receipt.present_mode, AsePresentMode::ObserverOnly);
+        assert!(!obs_receipt.native_ue4_3d_skipped);
+        assert!(!obs_receipt.copy_before_slate_executed);
+        assert!(!obs_receipt.keyed_mutex_synced);
+        assert!(!obs_receipt.is_verified_cutover());
+        assert!(obs_receipt.summary_line().contains("mode=ObserverOnly"));
+
+        // Arm opt-in cutover + install shared keyed-mutex surface -> synchronized 3D-before-Slate!
+        let surf = SharedVulkanSceneSurface::new_mock(
+            1920,
+            1080,
+            InteropFormat::B8G8R8A8Unorm,
+            RTX_3070_MOCK_LUID,
+            1,
+            0x5555_0000,
+            0x9001,
+        )
+        .unwrap();
+        assert_eq!(live_win32_handle_count(), baseline_handles + 1);
+        coord.install_shared_scene_surface(surf).unwrap();
+        coord.set_cutover_armed(true);
+        coord.set_mode(CutoverMode::FullCutoverWithSlate).unwrap();
+        assert!(coord.can_cutover_direct_before_slate());
+
+        // Run 3 consecutive frames proving exact acquire(0) -> CopyResource -> release(1) + Vulkan ping-pong.
+        for expected_frame in 2..=4u64 {
+            ops.events.clear();
+            let copied = coord
+                .on_before_slate_copy(bb, VulkanCompletionStatus::Completed, true, &mut ops)
+                .unwrap();
+            assert!(copied);
+            assert_eq!(
+                ops.events,
+                vec![
+                    "acquire:0:100".to_string(),
+                    "copy:0xabcd1000<-0x55550000".to_string(),
+                    "release:1".to_string(),
+                ]
+            );
+            let dec = coord.begin_present_observed(Ok(bb), VulkanCompletionStatus::Completed, true);
+            assert_eq!(dec.mode, AsePresentMode::DirectD3d11BeforeSlate);
+            let r = coord.complete_present_with_receipt(0, VulkanCompletionStatus::Completed);
+            assert_eq!(r.frame_index, expected_frame);
+            assert!(r.is_verified_cutover());
+            assert_eq!(r.present_mode, AsePresentMode::DirectD3d11BeforeSlate);
+            assert!(r.native_ue4_3d_skipped);
+            assert!(r.copy_before_slate_executed);
+            assert!(r.keyed_mutex_synced);
+            assert_eq!(r.backbuffer.resource_ptr, 0xABCD_1000);
+            assert_eq!(r.backbuffer.generation, 1);
+            // Vulkan produces next frame, returning keyed-mutex ownership to D3D11 key 0.
+            coord.mark_vulkan_frame_produced().unwrap();
+        }
+
+        assert_eq!(coord.receipt_counts(), (1, 3, 0));
+        coord.shutdown();
+        assert_eq!(live_win32_handle_count(), baseline_handles);
+    }
+
+    #[test]
+    fn fail_closed_rollback_on_resize_device_loss_mutex_timeout_and_backbuffer_mismatch_zero_handle_leaks() {
+        let baseline_handles = live_win32_handle_count();
+
+        let make_armed = |handle_id: isize| {
+            let mut coord =
+                AseSwapChainCoordinator::new(1920, 1080, 2, InteropFormat::B8G8R8A8Unorm, None).unwrap();
+            coord.verify_luid(RTX_3070_MOCK_LUID, RTX_3070_MOCK_LUID).unwrap();
+            let surf = SharedVulkanSceneSurface::new_mock(
+                1920,
+                1080,
+                InteropFormat::B8G8R8A8Unorm,
+                RTX_3070_MOCK_LUID,
+                1,
+                0x6000_0000 + handle_id as u64,
+                handle_id,
+            )
+            .unwrap();
+            coord.install_shared_scene_surface(surf).unwrap();
+            coord.set_cutover_armed(true);
+            coord.set_mode(CutoverMode::FullCutoverWithSlate).unwrap();
+            coord
+        };
+
+        let bb_1080 = AcquiredBackbufferIdentity {
+            resource_ptr: 0xDEAD_1080,
+            generation: 1,
+            resize_epoch: 1,
+            width: 1920,
+            height: 1080,
+            dxgi_format: dxgi_format::B8G8R8A8_UNORM,
+            sample_count: 1,
+        };
+
+        // 1. Backbuffer dimension mismatch -> immediate FailedClosed + handle released.
+        {
+            let mut coord = make_armed(0xA101);
+            assert_eq!(live_win32_handle_count(), baseline_handles + 1);
+            let mismatched_bb = AcquiredBackbufferIdentity {
+                width: 2560,
+                height: 1440,
+                ..bb_1080
+            };
+            let mut ops = RecordingCopyOps::default();
+            let err = coord
+                .on_before_slate_copy(mismatched_bb, VulkanCompletionStatus::Completed, true, &mut ops)
+                .unwrap_err();
+            assert!(matches!(err, InteropError::BackbufferMismatch { .. }));
+            assert!(ops.events.is_empty());
+            assert_eq!(coord.present_mode(), AsePresentMode::FailedClosed);
+            assert!(coord.shared_scene_surface.is_none());
+            assert_eq!(live_win32_handle_count(), baseline_handles);
+        }
+
+        // 2. Keyed-mutex AcquireSync timeout -> immediate FailedClosed + zero CopyResource + zero leaks.
+        {
+            let mut coord = make_armed(0xA102);
+            let mut ops = RecordingCopyOps {
+                fail_acquire: Some(InteropError::KeyedMutexTimeout { key: 0, timeout_ms: 100 }),
+                ..Default::default()
+            };
+            let err = coord
+                .on_before_slate_copy(bb_1080, VulkanCompletionStatus::Completed, true, &mut ops)
+                .unwrap_err();
+            assert!(matches!(err, InteropError::KeyedMutexTimeout { .. }));
+            assert_eq!(ops.events, vec!["acquire:0:100".to_string()]);
+            assert_eq!(coord.present_mode(), AsePresentMode::FailedClosed);
+            assert_eq!(live_win32_handle_count(), baseline_handles);
+        }
+
+        // 3. CopyResource device-removed -> keyed mutex STILL released + FailedClosed + DeviceRemoved latched.
+        {
+            let mut coord = make_armed(0xA103);
+            let mut ops = RecordingCopyOps {
+                fail_copy: Some(InteropError::DeviceRemoved),
+                ..Default::default()
+            };
+            let err = coord
+                .on_before_slate_copy(bb_1080, VulkanCompletionStatus::Completed, true, &mut ops)
+                .unwrap_err();
+            assert_eq!(err, InteropError::DeviceRemoved);
+            // Verify ReleaseSync ran even though CopyResource failed!
+            assert_eq!(ops.events.last().map(String::as_str), Some("release:1"));
+            assert_eq!(coord.present_mode(), AsePresentMode::FailedClosed);
+            assert!(coord.controller.stats().device_removed);
+            assert_eq!(live_win32_handle_count(), baseline_handles);
+        }
+
+        // 4. ResizeBuffers error -> shared surface dropped BEFORE DXGI call, FailedClosed on error, 0 leaks.
+        {
+            let mut coord = make_armed(0xA104);
+            assert_eq!(live_win32_handle_count(), baseline_handles + 1);
+            let tok = coord.on_resize_begin(2560, 1440, 3, dxgi_format::B8G8R8A8_UNORM).unwrap();
+            assert_eq!(tok.epoch, 2);
+            // Surface MUST be closed before DXGI ResizeBuffers executes!
+            assert_eq!(live_win32_handle_count(), baseline_handles);
+            assert!(coord.on_resize_end(DXGI_ERROR_DEVICE_RESET, true).is_err());
+            assert_eq!(coord.present_mode(), AsePresentMode::FailedClosed);
+            assert!(coord.controller.stats().device_removed);
+            assert!(!coord.can_cutover_direct_before_slate());
+        }
+
+        // 5. Capability mismatch status -> FailedClosed receipt with FallbackReason::AbiMismatch.
+        {
+            let mut coord = make_armed(0xA105);
+            let dec = coord.begin_present_observed(
+                Ok(bb_1080),
+                VulkanCompletionStatus::CapabilityMismatch,
+                false,
+            );
+            assert_eq!(dec.mode, AsePresentMode::FailedClosed);
+            let receipt =
+                coord.complete_present_with_receipt(0, VulkanCompletionStatus::CapabilityMismatch);
+            assert_eq!(receipt.present_mode, AsePresentMode::FailedClosed);
+            assert_eq!(receipt.vulkan_status, VulkanCompletionStatus::CapabilityMismatch);
+            assert_eq!(receipt.fallback_reason, FallbackReason::AbiMismatch);
+            assert!(!receipt.is_verified_cutover());
+            assert_eq!(live_win32_handle_count(), baseline_handles);
+        }
+
+        assert_eq!(live_win32_handle_count(), baseline_handles);
     }
 
     #[test]
