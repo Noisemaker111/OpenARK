@@ -454,6 +454,8 @@ pub struct RegisteredPsoEntry {
     pub spirv_valid: bool,
     pub pso_translated: bool,
     pub pipeline_ready: bool,
+    #[serde(default)]
+    pub deferred: bool,
     pub unsupported_features: Vec<String>,
     pub validation_detail: Option<String>,
 }
@@ -508,8 +510,32 @@ impl RegisteredPsoEntry {
             spirv_valid: all_valid,
             pso_translated: unsupported_features.is_empty(),
             pipeline_ready: all_valid && unsupported_features.is_empty(),
+            deferred: false,
             unsupported_features,
             validation_detail: (!val_errors.is_empty()).then(|| val_errors.join("; ")),
+        }
+    }
+
+    /// Lightweight metadata-only registration for `NativeOnly` PSOs whose DXIL translation and
+    /// `VkPipeline` compilation are deferred until explicitly promoted to `ShadowVerify` or
+    /// `PixelExactCutover`.
+    #[must_use]
+    pub fn deferred_native(
+        pso_hash: impl Into<String>,
+        kind: ManifestPsoKind,
+        dxil_sha256: impl Into<String>,
+    ) -> Self {
+        Self {
+            pso_hash: pso_hash.into(),
+            kind,
+            dxil_sha256: dxil_sha256.into(),
+            spirv_sha256: String::new(),
+            spirv_valid: false,
+            pso_translated: false,
+            pipeline_ready: false,
+            deferred: true,
+            unsupported_features: Vec::new(),
+            validation_detail: Some("deferred native-only PSO (lazy Vulkan compile)".to_owned()),
         }
     }
 
@@ -531,6 +557,7 @@ impl RegisteredPsoEntry {
             spirv_valid,
             pso_translated,
             pipeline_ready: false,
+            deferred: false,
             unsupported_features,
             validation_detail: Some(detail.into()),
         }
@@ -666,6 +693,13 @@ impl PassCutoverRouter {
         self.psos.get(pso_hash)
     }
 
+    #[must_use]
+    pub fn policy_desired(&self, pass_signature: &str, pso_hash: &str) -> Option<PassEligibility> {
+        self.policies
+            .get(&(pass_signature.to_owned(), pso_hash.to_owned()))
+            .map(|p| p.desired)
+    }
+
     pub fn set_pipeline_ready(&mut self, pso_hash: &str, ready: bool, detail: Option<String>) {
         if let Some(entry) = self.psos.get_mut(pso_hash) {
             entry.pipeline_ready = ready;
@@ -789,6 +823,30 @@ impl PassCutoverRouter {
                     format!("shader SHA-256 mismatch for PSO `{pso_hash}`"),
                 );
             }
+        }
+        if pso.deferred && pso.unsupported_features.is_empty() && pso.kind != ManifestPsoKind::Mesh {
+            let Some(policy) = self.policies.get(&(pass_signature.to_owned(), pso_hash.to_owned())) else {
+                return PassRouteDecision::native(
+                    NativeFallbackReason::MissingE010Receipt,
+                    pso.dxil_sha256.clone(),
+                    String::new(),
+                    format!("deferred native-only PSO `{pso_hash}` has no cutover policy for `{pass_signature}`"),
+                );
+            };
+            return match policy.desired {
+                PassEligibility::NativeOnly => PassRouteDecision::native(
+                    NativeFallbackReason::PassPolicyNativeOnly,
+                    pso.dxil_sha256.clone(),
+                    String::new(),
+                    format!("pass `{pass_signature}` pinned to NativeOnly (lazy compile skipped)"),
+                ),
+                _ => PassRouteDecision::native(
+                    NativeFallbackReason::PipelineCreationFailed,
+                    pso.dxil_sha256.clone(),
+                    String::new(),
+                    format!("deferred PSO `{pso_hash}` was not yet compiled for Vulkan execution"),
+                ),
+            };
         }
         if let Err(reason) = Self::check_pso_runnable(pso) {
             return PassRouteDecision::native(

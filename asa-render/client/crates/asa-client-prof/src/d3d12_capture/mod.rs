@@ -23,7 +23,7 @@ pub mod resources;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 pub use container::{
     ContainerFormat, ContainerParseError, PIX_EVENT_ANSI_VERSION, PIX_EVENT_PIX3BLOB_VERSION,
@@ -75,7 +75,9 @@ pub const DEFAULT_MIN_WORLD_FRAMES: u64 = 120;
 pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
 
 /// Maximum distinct COM vtable pointers tracked per command-list hook slot.
-pub const MAX_VTABLE_ORIG_ENTRIES: usize = 16;
+/// NVIDIA's D3D12 driver allocates 14+ heap-backed dynamic CL vtables during UE 5.8.3 startup
+/// alone; 64 slots ensures heavy in-world frames never drop a vtable hook.
+pub const MAX_VTABLE_ORIG_ENTRIES: usize = 64;
 const VTABLE_CLAIMING_SENTINEL: usize = 1;
 
 const MAX_CAPTURE_EVENTS: usize = 65_536;
@@ -90,6 +92,7 @@ const MAX_CAPTURE_EVENTS: usize = 65_536;
 pub struct VtableOrigTable {
     vtables: [AtomicUsize; MAX_VTABLE_ORIG_ENTRIES],
     origs: [AtomicUsize; MAX_VTABLE_ORIG_ENTRIES],
+    saturated_logged: AtomicBool,
 }
 
 impl Default for VtableOrigTable {
@@ -103,7 +106,15 @@ impl VtableOrigTable {
         Self {
             vtables: [const { AtomicUsize::new(0) }; MAX_VTABLE_ORIG_ENTRIES],
             origs: [const { AtomicUsize::new(0) }; MAX_VTABLE_ORIG_ENTRIES],
+            saturated_logged: AtomicBool::new(false),
         }
+    }
+
+    /// Returns `true` the first time this table saturates so callers can emit a one-shot warning
+    /// without spamming stderr on every frame.
+    #[inline]
+    pub fn take_saturation_warning_once(&self) -> bool {
+        !self.saturated_logged.swap(true, Ordering::AcqRel)
     }
 
     /// Inserts `(vtable, orig_fn)` if `vtable` is not already present.
@@ -225,6 +236,7 @@ impl VtableOrigTable {
             self.vtables[i].store(0, Ordering::Release);
             self.origs[i].store(0, Ordering::Release);
         }
+        self.saturated_logged.store(false, Ordering::Release);
     }
 }
 
@@ -1414,16 +1426,21 @@ mod tests {
         assert!(!tbl.insert(1, 0x1234));
         assert!(!tbl.insert(0x3000, 0));
 
-        // Fill remaining capacity and confirm fail-closed on overflow.
+        // Fill remaining capacity (64+ entries for NVIDIA dynamic heap CL vtables) and confirm
+        // fail-closed on overflow plus one-shot saturation warning flag.
+        assert!(MAX_VTABLE_ORIG_ENTRIES >= 64);
         for i in 4..MAX_VTABLE_ORIG_ENTRIES {
             assert!(tbl.insert(0x7FF8_0010_0000 + i * 0x1000, 0x5000 + i));
         }
         assert_eq!(tbl.len(), MAX_VTABLE_ORIG_ENTRIES);
         assert!(!tbl.insert(0x7FF8_00FF_0000, 0x9999));
+        assert!(tbl.take_saturation_warning_once());
+        assert!(!tbl.take_saturation_warning_once());
 
         tbl.reset();
         assert!(tbl.is_empty());
         assert_eq!(tbl.lookup(direct_open_vt), 0);
+        assert!(tbl.take_saturation_warning_once());
     }
 
     #[test]
