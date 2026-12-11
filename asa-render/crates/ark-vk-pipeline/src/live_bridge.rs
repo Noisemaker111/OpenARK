@@ -28,10 +28,10 @@ use crate::executor::{
     ComputePassDesc, DrawCommand, GraphicsPassDesc, IndexBufferBinding, PassExecutor,
     ResourceBinding,
 };
-use crate::manifest::{parse_rts0_blob, ManifestPsoKind};
+use crate::manifest::{parse_rts0_blob, ManifestPsoKind, SampleDescManifest};
 use crate::pass_router::{
-    E010ReceiptRecord, NativeFallbackReason, PassCutoverRouter, PassEligibility,
-    PassExecutionReceipt, RegisteredPsoEntry,
+    combine_stage_hashes, E010ReceiptRecord, NativeFallbackReason, PassCutoverRouter,
+    PassEligibility, PassExecutionReceipt, RegisteredPsoEntry,
 };
 use crate::pso_map::{
     default_compute_pso, default_graphics_pso, TranslatedComputePso, TranslatedGraphicsPso,
@@ -60,6 +60,35 @@ enum CompiledBridgePso {
         pso: TranslatedComputePso,
         cs: TranslatedShader,
     },
+}
+
+/// Raw captured D3D12 PSO payload retained for O(1) `NativeOnly` registration and compiled lazily
+/// only if promoted to `ShadowVerify` or `PixelExactCutover`.
+#[derive(Clone)]
+struct LazyBridgePso {
+    pso_hash: String,
+    kind: ManifestPsoKind,
+    rt_dxgi_formats: Vec<u32>,
+    dsv_dxgi_format: Option<u32>,
+    sample_count: u32,
+    dxil_sha256: String,
+    vs_or_cs_dxil: Vec<u8>,
+    ps_dxil: Vec<u8>,
+    root_sig_rts0: Vec<u8>,
+}
+
+fn compute_raw_dxil_sha256(kind: ManifestPsoKind, vs_or_cs: &[u8], ps_bytes: &[u8]) -> String {
+    let primary = if vs_or_cs.is_empty() {
+        String::new()
+    } else {
+        sha256_hex(vs_or_cs)
+    };
+    if kind == ManifestPsoKind::Graphics && !primary.is_empty() && !ps_bytes.is_empty() {
+        let ps_sha = sha256_hex(ps_bytes);
+        combine_stage_hashes(&[("VS", &primary), ("PS", &ps_sha)])
+    } else {
+        primary
+    }
 }
 
 struct BridgeScratchResources {
@@ -228,6 +257,7 @@ impl BridgeScratchResources {
 struct LivePipelineState {
     validate_spirv: bool,
     router: PassCutoverRouter,
+    lazy_psos: HashMap<String, LazyBridgePso>,
     compiled_psos: HashMap<String, CompiledBridgePso>,
     scratch: Option<BridgeScratchResources>,
     executor: Option<PassExecutor>,
@@ -247,6 +277,194 @@ impl LivePipelineState {
         self.router.register_pso(RegisteredPsoEntry::failed(
             pso_hash, kind, sha, unsupported, false, false, detail,
         ));
+    }
+
+    fn compile_and_register_pso(
+        &mut self,
+        raw: &LazyBridgePso,
+    ) -> Result<(String, String, bool), i32> {
+        let decoded_rs = if raw.root_sig_rts0.is_empty() {
+            None
+        } else {
+            match parse_rts0_blob(&raw.root_sig_rts0) {
+                Ok(rs) => Some(rs),
+                Err(e) => {
+                    self.record_failed_pso(
+                        &raw.pso_hash,
+                        raw.kind,
+                        &raw.vs_or_cs_dxil,
+                        Vec::new(),
+                        format!("RTS0 decode failed: {e}"),
+                    );
+                    return Err(ARK_VK_ERR_PSO_MAP);
+                }
+            }
+        };
+
+        let validate = self.validate_spirv;
+        let (entry, compiled) = match raw.kind {
+            ManifestPsoKind::Graphics => {
+                let vs = match translate_stage_dxil(self.executor.as_ref(), &raw.vs_or_cs_dxil, 0) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        self.record_failed_pso(
+                            &raw.pso_hash,
+                            ManifestPsoKind::Graphics,
+                            &raw.vs_or_cs_dxil,
+                            Vec::new(),
+                            format!("VS translation failed: {err}"),
+                        );
+                        return Err(ARK_VK_ERR_SHADER_TRANSLATE);
+                    }
+                };
+                let ps = if raw.ps_dxil.is_empty() {
+                    None
+                } else {
+                    match translate_stage_dxil(self.executor.as_ref(), &raw.ps_dxil, 1) {
+                        Ok(s) => Some(s),
+                        Err(err) => {
+                            self.record_failed_pso(
+                                &raw.pso_hash,
+                                ManifestPsoKind::Graphics,
+                                &raw.ps_dxil,
+                                Vec::new(),
+                                format!("PS translation failed: {err}"),
+                            );
+                            return Err(ARK_VK_ERR_SHADER_TRANSLATE);
+                        }
+                    }
+                };
+                let mut stages: Vec<(&str, &TranslatedShader)> = vec![("VS", &vs)];
+                if let Some(ref p) = ps {
+                    stages.push(("PS", p));
+                }
+                let mut entry = RegisteredPsoEntry::from_translated_shaders(
+                    &raw.pso_hash,
+                    ManifestPsoKind::Graphics,
+                    &stages,
+                    validate,
+                );
+                if !entry.spirv_valid {
+                    self.router.register_pso(entry);
+                    return Err(ARK_VK_ERR_SPIRV_INVALID);
+                }
+                if !entry.unsupported_features.is_empty() {
+                    self.router.register_pso(entry);
+                    return Err(ARK_VK_ERR_PSO_MAP);
+                }
+                let mut pso_rec = default_graphics_pso(
+                    &raw.pso_hash,
+                    &vs.reflection.sha256,
+                    ps.as_ref().map(|p| p.reflection.sha256.as_str()).unwrap_or(""),
+                    &raw.rt_dxgi_formats,
+                    raw.dsv_dxgi_format,
+                );
+                pso_rec.sample_desc = Some(SampleDescManifest {
+                    count: raw.sample_count.max(1),
+                    quality: 0,
+                });
+                if ps.is_none() {
+                    pso_rec.shaders.remove("PS");
+                }
+                let translated = match TranslatedGraphicsPso::from_manifest(
+                    &pso_rec,
+                    &vs,
+                    ps.as_ref(),
+                    decoded_rs.as_ref(),
+                    None,
+                ) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        entry.pso_translated = false;
+                        entry.pipeline_ready = false;
+                        entry.validation_detail = Some(format!("graphics PSO map failed: {e}"));
+                        self.router.register_pso(entry);
+                        return Err(ARK_VK_ERR_PSO_MAP);
+                    }
+                };
+                if let Some(exec) = self.executor.as_mut() {
+                    if let Err(e) = exec
+                        .cache_mut()
+                        .get_or_create_graphics_pipeline(&translated, &vs, ps.as_ref())
+                    {
+                        entry.pipeline_ready = false;
+                        entry.validation_detail = Some(format!("VkPipeline compile failed: {e}"));
+                        self.router.register_pso(entry);
+                        return Err(ARK_VK_ERR_PSO_MAP);
+                    }
+                }
+                (entry, CompiledBridgePso::Graphics { pso: translated, vs, ps })
+            }
+            ManifestPsoKind::Compute => {
+                let cs = match translate_stage_dxil(self.executor.as_ref(), &raw.vs_or_cs_dxil, 0) {
+                    Ok(s) => s,
+                    Err(err) => {
+                        self.record_failed_pso(
+                            &raw.pso_hash,
+                            ManifestPsoKind::Compute,
+                            &raw.vs_or_cs_dxil,
+                            Vec::new(),
+                            format!("CS translation failed: {err}"),
+                        );
+                        return Err(ARK_VK_ERR_SHADER_TRANSLATE);
+                    }
+                };
+                let mut entry = RegisteredPsoEntry::from_translated_shaders(
+                    &raw.pso_hash,
+                    ManifestPsoKind::Compute,
+                    &[("CS", &cs)],
+                    validate,
+                );
+                if !entry.spirv_valid {
+                    self.router.register_pso(entry);
+                    return Err(ARK_VK_ERR_SPIRV_INVALID);
+                }
+                if !entry.unsupported_features.is_empty() {
+                    self.router.register_pso(entry);
+                    return Err(ARK_VK_ERR_PSO_MAP);
+                }
+                let pso_rec = default_compute_pso(&raw.pso_hash, &cs.reflection.sha256);
+                let translated =
+                    match TranslatedComputePso::from_manifest(&pso_rec, &cs, decoded_rs.as_ref()) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            entry.pso_translated = false;
+                            entry.pipeline_ready = false;
+                            entry.validation_detail = Some(format!("compute PSO map failed: {e}"));
+                            self.router.register_pso(entry);
+                            return Err(ARK_VK_ERR_PSO_MAP);
+                        }
+                    };
+                if let Some(exec) = self.executor.as_mut() {
+                    if let Err(e) = exec.cache_mut().get_or_create_compute_pipeline(&translated, &cs)
+                    {
+                        entry.pipeline_ready = false;
+                        entry.validation_detail = Some(format!("VkPipeline compile failed: {e}"));
+                        self.router.register_pso(entry);
+                        return Err(ARK_VK_ERR_PSO_MAP);
+                    }
+                }
+                (entry, CompiledBridgePso::Compute { pso: translated, cs })
+            }
+            ManifestPsoKind::Mesh => {
+                self.record_failed_pso(
+                    &raw.pso_hash,
+                    ManifestPsoKind::Mesh,
+                    &raw.vs_or_cs_dxil,
+                    vec!["mesh_shader_pipeline".to_owned()],
+                    "mesh shader pipeline unsupported for direct Vulkan cutover",
+                );
+                return Err(ARK_VK_ERR_PSO_MAP);
+            }
+        };
+
+        let dxil_sha = entry.dxil_sha256.clone();
+        let spv_sha = entry.spirv_sha256.clone();
+        let has_unsupported = !entry.unsupported_features.is_empty();
+        self.router.register_pso(entry);
+        self.lazy_psos.remove(&raw.pso_hash);
+        self.compiled_psos.insert(raw.pso_hash.clone(), compiled);
+        Ok((dxil_sha, spv_sha, has_unsupported))
     }
 }
 
@@ -398,6 +616,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_create(
                 state: Mutex::new(LivePipelineState {
                     validate_spirv: cfg.validate_spirv != 0,
                     router: PassCutoverRouter::new(),
+                    lazy_psos: HashMap::new(),
                     compiled_psos: HashMap::new(),
                     scratch,
                     executor,
@@ -442,130 +661,94 @@ pub unsafe extern "C" fn ark_vk_pipeline_register_pso(
         let desired_elig = PassEligibility::from_u32(d.desired_eligibility).ok_or(ARK_VK_ERR_INVALID_ARG)?;
 
         let mut state = lock_recover(&unsafe { &*handle }.state);
-        if d.pso_kind == ARK_VK_PSO_KIND_MESH {
-            state.record_failed_pso(
-                &pso_hash, ManifestPsoKind::Mesh, vs_or_cs,
-                vec!["mesh_shader_pipeline".to_owned()],
-                "mesh shader pipeline unsupported for direct Vulkan cutover",
-            );
-            return Err(ARK_VK_ERR_PSO_MAP);
-        }
-        if vs_or_cs.is_empty() {
-            return Err(ARK_VK_ERR_INVALID_ARG);
-        }
-        let decoded_rs = if rts0_bytes.is_empty() {
-            None
-        } else {
-            match parse_rts0_blob(rts0_bytes) {
-                Ok(rs) => Some(rs),
-                Err(e) => {
-                    let kind = if d.pso_kind == ARK_VK_PSO_KIND_GRAPHICS {
-                        ManifestPsoKind::Graphics
-                    } else {
-                        ManifestPsoKind::Compute
-                    };
-                    state.record_failed_pso(&pso_hash, kind, vs_or_cs, Vec::new(), format!("RTS0 decode failed: {e}"));
-                    return Err(ARK_VK_ERR_PSO_MAP);
-                }
-            }
-        };
-
-        let validate = state.validate_spirv;
-        let (entry, compiled) = match d.pso_kind {
-            ARK_VK_PSO_KIND_GRAPHICS => {
-                let vs = match translate_stage_dxil(state.executor.as_ref(), vs_or_cs, 0) {
-                    Ok(s) => s,
-                    Err(err) => {
-                        state.record_failed_pso(&pso_hash, ManifestPsoKind::Graphics, vs_or_cs, Vec::new(), format!("VS translation failed: {err}"));
-                        return Err(ARK_VK_ERR_SHADER_TRANSLATE);
-                    }
-                };
-                let ps = if ps_bytes.is_empty() {
-                    None
-                } else {
-                    match translate_stage_dxil(state.executor.as_ref(), ps_bytes, 1) {
-                        Ok(s) => Some(s),
-                        Err(err) => {
-                            state.record_failed_pso(&pso_hash, ManifestPsoKind::Graphics, ps_bytes, Vec::new(), format!("PS translation failed: {err}"));
-                            return Err(ARK_VK_ERR_SHADER_TRANSLATE);
-                        }
-                    }
-                };
-                let mut stages: Vec<(&str, &TranslatedShader)> = vec![("VS", &vs)];
-                if let Some(ref p) = ps { stages.push(("PS", p)); }
-                let mut entry = RegisteredPsoEntry::from_translated_shaders(&pso_hash, ManifestPsoKind::Graphics, &stages, validate);
-                if !entry.spirv_valid {
-                    state.router.register_pso(entry);
-                    return Err(ARK_VK_ERR_SPIRV_INVALID);
-                }
-                let rt_formats = &d.rt_dxgi_formats[..(d.rt_count as usize)];
-                let mut pso_rec = default_graphics_pso(
-                    &pso_hash, &vs.reflection.sha256,
-                    ps.as_ref().map(|p| p.reflection.sha256.as_str()).unwrap_or(""),
-                    rt_formats, (d.dsv_dxgi_format != 0).then_some(d.dsv_dxgi_format),
+        let kind = match d.pso_kind {
+            ARK_VK_PSO_KIND_GRAPHICS => ManifestPsoKind::Graphics,
+            ARK_VK_PSO_KIND_COMPUTE => ManifestPsoKind::Compute,
+            ARK_VK_PSO_KIND_MESH => {
+                state.record_failed_pso(
+                    &pso_hash,
+                    ManifestPsoKind::Mesh,
+                    vs_or_cs,
+                    vec!["mesh_shader_pipeline".to_owned()],
+                    "mesh shader pipeline unsupported for direct Vulkan cutover",
                 );
-                if ps.is_none() { pso_rec.shaders.remove("PS"); }
-                let translated = match TranslatedGraphicsPso::from_manifest(&pso_rec, &vs, ps.as_ref(), decoded_rs.as_ref(), None) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        entry.pso_translated = false;
-                        entry.pipeline_ready = false;
-                        entry.validation_detail = Some(format!("graphics PSO map failed: {e}"));
-                        state.router.register_pso(entry);
-                        return Err(ARK_VK_ERR_PSO_MAP);
-                    }
-                };
-                if let Some(exec) = state.executor.as_mut() {
-                    if let Err(e) = exec.cache_mut().get_or_create_graphics_pipeline(&translated, &vs, ps.as_ref()) {
-                        entry.pipeline_ready = false;
-                        entry.validation_detail = Some(format!("VkPipeline compile failed: {e}"));
-                        state.router.register_pso(entry);
-                        return Err(ARK_VK_ERR_PSO_MAP);
-                    }
-                }
-                (entry, CompiledBridgePso::Graphics { pso: translated, vs, ps })
-            }
-            ARK_VK_PSO_KIND_COMPUTE => {
-                let cs = match translate_stage_dxil(state.executor.as_ref(), vs_or_cs, 0) {
-                    Ok(s) => s,
-                    Err(err) => {
-                        state.record_failed_pso(&pso_hash, ManifestPsoKind::Compute, vs_or_cs, Vec::new(), format!("CS translation failed: {err}"));
-                        return Err(ARK_VK_ERR_SHADER_TRANSLATE);
-                    }
-                };
-                let mut entry = RegisteredPsoEntry::from_translated_shaders(&pso_hash, ManifestPsoKind::Compute, &[("CS", &cs)], validate);
-                if !entry.spirv_valid {
-                    state.router.register_pso(entry);
-                    return Err(ARK_VK_ERR_SPIRV_INVALID);
-                }
-                let pso_rec = default_compute_pso(&pso_hash, &cs.reflection.sha256);
-                let translated = match TranslatedComputePso::from_manifest(&pso_rec, &cs, decoded_rs.as_ref()) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        entry.pso_translated = false;
-                        entry.pipeline_ready = false;
-                        entry.validation_detail = Some(format!("compute PSO map failed: {e}"));
-                        state.router.register_pso(entry);
-                        return Err(ARK_VK_ERR_PSO_MAP);
-                    }
-                };
-                if let Some(exec) = state.executor.as_mut() {
-                    if let Err(e) = exec.cache_mut().get_or_create_compute_pipeline(&translated, &cs) {
-                        entry.pipeline_ready = false;
-                        entry.validation_detail = Some(format!("VkPipeline compile failed: {e}"));
-                        state.router.register_pso(entry);
-                        return Err(ARK_VK_ERR_PSO_MAP);
-                    }
-                }
-                (entry, CompiledBridgePso::Compute { pso: translated, cs })
+                return Err(ARK_VK_ERR_PSO_MAP);
             }
             _ => return Err(ARK_VK_ERR_INVALID_ARG),
         };
 
-        let (dxil_sha, spv_sha) = (entry.dxil_sha256.clone(), entry.spirv_sha256.clone());
-        let has_unsupported = !entry.unsupported_features.is_empty();
-        state.router.register_pso(entry);
-        state.compiled_psos.insert(pso_hash.clone(), compiled);
+        // O(1) lazy path for NativeOnly PSOs (the 6,400+ boot-time UE 5.8.3 PSOs): record
+        // lightweight metadata + retain raw DXIL/RTS0 descriptors without translating DXIL or
+        // invoking Vulkan pipeline creation until explicitly promoted to ShadowVerify/Cutover.
+        if desired_elig == PassEligibility::NativeOnly {
+            if vs_or_cs.is_empty() {
+                return Err(ARK_VK_ERR_INVALID_ARG);
+            }
+            let dxil_sha = compute_raw_dxil_sha256(kind, vs_or_cs, ps_bytes);
+            if !state.compiled_psos.contains_key(&pso_hash) {
+                let raw = LazyBridgePso {
+                    pso_hash: pso_hash.clone(),
+                    kind,
+                    rt_dxgi_formats: d.rt_dxgi_formats[..(d.rt_count as usize)].to_vec(),
+                    dsv_dxgi_format: (d.dsv_dxgi_format != 0).then_some(d.dsv_dxgi_format),
+                    sample_count: d.sample_count.max(1),
+                    dxil_sha256: dxil_sha.clone(),
+                    vs_or_cs_dxil: vs_or_cs.to_vec(),
+                    ps_dxil: ps_bytes.to_vec(),
+                    root_sig_rts0: rts0_bytes.to_vec(),
+                };
+                state.lazy_psos.insert(pso_hash.clone(), raw);
+                state.router.register_pso(RegisteredPsoEntry::deferred_native(
+                    &pso_hash, kind, &dxil_sha,
+                ));
+            }
+            if !pass_sig.is_empty() {
+                let _ = state.router.set_pass_policy(
+                    pass_sig,
+                    pso_hash,
+                    dxil_sha,
+                    PassEligibility::NativeOnly,
+                    None,
+                );
+            }
+            return Ok(ARK_VK_OK);
+        }
+
+        let raw = if !vs_or_cs.is_empty() {
+            let dxil_sha = compute_raw_dxil_sha256(kind, vs_or_cs, ps_bytes);
+            LazyBridgePso {
+                pso_hash: pso_hash.clone(),
+                kind,
+                rt_dxgi_formats: d.rt_dxgi_formats[..(d.rt_count as usize)].to_vec(),
+                dsv_dxgi_format: (d.dsv_dxgi_format != 0).then_some(d.dsv_dxgi_format),
+                sample_count: d.sample_count.max(1),
+                dxil_sha256: dxil_sha,
+                vs_or_cs_dxil: vs_or_cs.to_vec(),
+                ps_dxil: ps_bytes.to_vec(),
+                root_sig_rts0: rts0_bytes.to_vec(),
+            }
+        } else if let Some(cached_raw) = state.lazy_psos.get(&pso_hash).cloned() {
+            cached_raw
+        } else {
+            return Err(ARK_VK_ERR_INVALID_ARG);
+        };
+
+        let already_compiled = state.compiled_psos.contains_key(&pso_hash)
+            && state
+                .router
+                .get_pso(&pso_hash)
+                .is_some_and(|e| e.pipeline_ready && e.dxil_sha256 == raw.dxil_sha256);
+
+        let (dxil_sha, spv_sha, has_unsupported) = if already_compiled {
+            let e = state.router.get_pso(&pso_hash).expect("verified compiled");
+            (
+                e.dxil_sha256.clone(),
+                e.spirv_sha256.clone(),
+                !e.unsupported_features.is_empty(),
+            )
+        } else {
+            state.compile_and_register_pso(&raw)?
+        };
 
         if !pass_sig.is_empty() {
             let receipt = (!e010_hash.is_empty()).then(|| E010ReceiptRecord {
@@ -622,6 +805,17 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
         let push_bytes = unsafe { read_bytes(s.push_constants, s.push_constants_len, MAX_PUSH_CONST_LEN)? };
 
         let mut state = lock_recover(&unsafe { &*handle }.state);
+        // Lazily compile a deferred PSO only if its policy explicitly requests Vulkan execution.
+        if !state.compiled_psos.contains_key(&pso_hash)
+            && matches!(
+                state.router.policy_desired(&pass_sig, &pso_hash),
+                Some(PassEligibility::ShadowVerify | PassEligibility::PixelExactCutover)
+            )
+        {
+            if let Some(raw) = state.lazy_psos.get(&pso_hash).cloned() {
+                let _ = state.compile_and_register_pso(&raw);
+            }
+        }
         let decision = state.router.route_pass(&pass_sig, &pso_hash, shader_sha.as_deref());
         let explicit_fence = (s.signal_timeline_value != 0).then_some(s.signal_timeline_value);
 
@@ -962,5 +1156,226 @@ mod tests {
             assert_eq!(last.frame_index, 99);
             assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
         }
+    }
+
+    #[test]
+    fn native_only_registration_is_lazy_and_promotes_cleanly_to_shadow_verify() {
+        let mut handle = core::ptr::null_mut();
+        let cache_dir = std::env::temp_dir()
+            .join(format!("ark-vk-lazy-test-{}", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
+        let cfg = ArkVkPipelineConfigC {
+            enable_gpu: 1,
+            validate_spirv: 1,
+            cache_dir_utf8: cache_dir.as_ptr(),
+            cache_dir_len: cache_dir.len() as u64,
+            ..Default::default()
+        };
+        unsafe {
+            assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
+
+            // 1. Register a NativeOnly PSO with real DXIL: must NOT translate or compile VkPipeline.
+            let pso_id = "pso_lazy_cs";
+            let pass_sig = "RDG/LazyCompute#v1";
+            let reg_native = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+                desired_eligibility: PassEligibility::NativeOnly as u32,
+                pso_hash_utf8: pso_id.as_ptr(),
+                pso_hash_len: pso_id.len() as u64,
+                pass_signature_utf8: pass_sig.as_ptr(),
+                pass_signature_len: pass_sig.len() as u64,
+                vs_or_cs_dxil: FIXTURE_CS_ALU.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_CS_ALU.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_native), ARK_VK_OK);
+
+            // 2. Register a second NativeOnly PSO with opaque/non-DXIL bytes to prove zero eager
+            //    translation occurs during NativeOnly boot-time registration.
+            let fake_bytes = b"not-yet-translated-dxil-placeholder";
+            let fake_id = "pso_lazy_opaque_boot";
+            let reg_fake = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                rt_count: 1,
+                rt_dxgi_formats: [28, 0, 0, 0, 0, 0, 0, 0],
+                desired_eligibility: PassEligibility::NativeOnly as u32,
+                pso_hash_utf8: fake_id.as_ptr(),
+                pso_hash_len: fake_id.len() as u64,
+                vs_or_cs_dxil: fake_bytes.as_ptr(),
+                vs_or_cs_dxil_len: fake_bytes.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_fake), ARK_VK_OK);
+
+            {
+                let st = lock_recover(&(*handle).state);
+                assert_eq!(st.lazy_psos.len(), 2);
+                assert!(st.compiled_psos.is_empty());
+                let cstats = st.executor.as_ref().unwrap().cache().stats();
+                assert_eq!(cstats.pipeline_mem_misses, 0);
+                assert_eq!(cstats.spirv_misses, 0);
+            }
+
+            // 3. Submitting a NativeOnly pass must stay O(1) without triggering Vulkan compilation.
+            let sub = ArkVkPassSubmitC {
+                frame_index: 1,
+                pass_kind: ARK_VK_PSO_KIND_COMPUTE,
+                dispatch_x: 1,
+                pass_name_utf8: "LazyCompute".as_ptr(),
+                pass_name_len: 11,
+                pass_signature_utf8: pass_sig.as_ptr(),
+                pass_signature_len: pass_sig.len() as u64,
+                pso_hash_utf8: pso_id.as_ptr(),
+                pso_hash_len: pso_id.len() as u64,
+                ..Default::default()
+            };
+            let mut rec = ArkVkPassReceiptC::default();
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub, &mut rec), ARK_VK_OK);
+            assert_eq!(
+                (rec.decision, rec.fallback_reason, rec.executed_on_vulkan),
+                (
+                    PassEligibility::NativeOnly as u32,
+                    NativeFallbackReason::PassPolicyNativeOnly as u32,
+                    0
+                )
+            );
+            assert!(lock_recover(&(*handle).state).compiled_psos.is_empty());
+
+            // 4. Promote pso_lazy_cs to ShadowVerify (reusing retained lazy DXIL bytes): compiles
+            //    on demand and executes cleanly on Vulkan.
+            let promote = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+                desired_eligibility: PassEligibility::ShadowVerify as u32,
+                pso_hash_utf8: pso_id.as_ptr(),
+                pso_hash_len: pso_id.len() as u64,
+                pass_signature_utf8: pass_sig.as_ptr(),
+                pass_signature_len: pass_sig.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &promote), ARK_VK_OK);
+            {
+                let st = lock_recover(&(*handle).state);
+                assert!(st.compiled_psos.contains_key(pso_id));
+                assert!(!st.lazy_psos.contains_key(pso_id));
+            }
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub, &mut rec), ARK_VK_OK);
+            assert_eq!(
+                (rec.decision, rec.executed_on_vulkan, rec.replaced_native),
+                (PassEligibility::ShadowVerify as u32, 1, 0)
+            );
+
+            assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
+            let _ = std::fs::remove_dir_all(&cache_dir);
+        }
+    }
+
+    #[test]
+    fn layout_and_pipeline_guards_fail_closed_without_touching_driver() {
+        use crate::cache::{CacheError, PipelineCacheManager};
+        use crate::manifest::{DecodedRootSignature, ParsedRootParam};
+        use crate::pso_map::{build_pipeline_layout_spec, DescriptorSetSpec};
+
+        // Vendor-extension RootUav at space=999 (NVIDIA NvAPI / UE 5.8.3) + Mesh visibility (7)
+        // must NOT inflate setLayoutCount to 1000 or emit MESH_EXT stage flags.
+        let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
+        let rs_vendor = DecodedRootSignature {
+            version: 2,
+            flags: 818,
+            cbv_srv_uav_heap_directly_indexed: false,
+            sampler_heap_directly_indexed: false,
+            parameters: vec![
+                ParsedRootParam::RootUav {
+                    visibility: 0,
+                    shader_register: 0,
+                    register_space: 999,
+                    flags: 0,
+                },
+                ParsedRootParam::RootCbv {
+                    visibility: 7, // D3D12_SHADER_VISIBILITY_MESH
+                    shader_register: 0,
+                    register_space: 0,
+                    flags: 0,
+                },
+            ],
+            static_samplers: Vec::new(),
+        };
+        let layout = build_pipeline_layout_spec(&[&cs], Some(&rs_vendor), 1024);
+        assert!(
+            layout.sets.len() <= 8,
+            "space=999 vendor UAV must not inflate sets to 1000 (got {})",
+            layout.sets.len()
+        );
+        for s in &layout.sets {
+            for b in &s.bindings {
+                assert!(!b.stage_flags.intersects(vk::ShaderStageFlags::MESH_EXT | vk::ShaderStageFlags::TASK_EXT));
+            }
+        }
+
+        // Pre-driver guards in PipelineCacheManager must reject out-of-range descriptor sets,
+        // mismatched blend counts, UNDEFINED RT formats, and PATCH_LIST without tessellation.
+        let ctx = Arc::new(VkDeviceContext::new(None).expect("init Vulkan 1.3 device"));
+        let cache_dir = std::env::temp_dir().join(format!("ark-vk-guard-test-{}", std::process::id()));
+        let mut cache = PipelineCacheManager::open(Arc::clone(&ctx), &cache_dir).unwrap();
+
+        let mut bad_cs_pso = TranslatedComputePso::from_manifest(
+            &default_compute_pso("pso_too_many_sets", &cs.reflection.sha256),
+            &cs,
+            None,
+        )
+        .unwrap();
+        let over_limit = ctx.limits.max_bound_descriptor_sets as usize + 1;
+        bad_cs_pso.layout_spec.sets = (0..over_limit)
+            .map(|i| DescriptorSetSpec {
+                set: i as u32,
+                bindings: Vec::new(),
+            })
+            .collect();
+        assert!(matches!(
+            cache.get_or_create_compute_pipeline(&bad_cs_pso, &cs),
+            Err(CacheError::InvalidPipelineSpec(_))
+        ));
+
+        let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
+        let ps = translate_dxil(
+            FIXTURE_PS_MAT,
+            &TranslateOptions { descriptor_set_offset: 1, ..Default::default() },
+        )
+        .unwrap();
+        let base_gfx = TranslatedGraphicsPso::from_manifest(
+            &default_graphics_pso("pso_bad_gfx_1", &vs.reflection.sha256, &ps.reflection.sha256, &[28], None),
+            &vs,
+            Some(&ps),
+            None,
+            None,
+        )
+        .unwrap();
+
+        let mut bad_undef = base_gfx.clone();
+        bad_undef.pso_hash = "pso_bad_undef_rt".into();
+        bad_undef.color_attachment_formats[0] = vk::Format::UNDEFINED;
+        assert!(matches!(
+            cache.get_or_create_graphics_pipeline(&bad_undef, &vs, Some(&ps)),
+            Err(CacheError::InvalidPipelineSpec(_))
+        ));
+
+        let mut bad_blend = base_gfx.clone();
+        bad_blend.pso_hash = "pso_bad_blend_count".into();
+        bad_blend.color_blend_attachments.clear();
+        assert!(matches!(
+            cache.get_or_create_graphics_pipeline(&bad_blend, &vs, Some(&ps)),
+            Err(CacheError::InvalidPipelineSpec(_))
+        ));
+
+        let mut bad_patch = base_gfx;
+        bad_patch.pso_hash = "pso_bad_patch_list".into();
+        bad_patch.topology = vk::PrimitiveTopology::PATCH_LIST;
+        assert!(matches!(
+            cache.get_or_create_graphics_pipeline(&bad_patch, &vs, Some(&ps)),
+            Err(CacheError::InvalidPipelineSpec(_))
+        ));
+
+        drop(cache);
+        let _ = std::fs::remove_dir_all(&cache_dir);
     }
 }

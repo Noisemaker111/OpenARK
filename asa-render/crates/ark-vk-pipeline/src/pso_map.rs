@@ -26,6 +26,11 @@ use crate::manifest::{
 /// Default descriptor array capacity for SM 6.6 `ResourceDescriptorHeap` / `SamplerDescriptorHeap`
 /// (`VK_EXT_descriptor_indexing` partially-bound descriptor arrays).
 pub const DEFAULT_BINDLESS_ARRAY_CAPACITY: u32 = 1024;
+/// Upper bound on D3D12 `register_space` folded from standalone `RTS0` root parameters when not
+/// directly referenced by a translated shader. Prevents vendor-extension UAV slots (such as
+/// NVIDIA NvAPI `u0, space999` or AMD AGS `u0, space2147420894`) from inflating Vulkan
+/// `setLayoutCount` past `VkPhysicalDeviceLimits::maxBoundDescriptorSets` (32 on RTX 3070).
+pub const MAX_RTS0_FOLDED_DESCRIPTOR_SETS: u32 = 32;
 
 #[derive(Debug, Error)]
 pub enum PsoMapError {
@@ -505,8 +510,9 @@ fn d3d12_visibility_to_vk(vis: u32) -> vk::ShaderStageFlags {
         3 => vk::ShaderStageFlags::TESSELLATION_EVALUATION,
         4 => vk::ShaderStageFlags::GEOMETRY,
         5 => vk::ShaderStageFlags::FRAGMENT,
-        6 => vk::ShaderStageFlags::TASK_EXT,
-        7 => vk::ShaderStageFlags::MESH_EXT,
+        // Mesh/Amplification visibility requires VK_EXT_mesh_shader; emit empty stage flags so
+        // graphics/compute pipeline layouts never pass unsupported stage bits to Vulkan.
+        6 | 7 => vk::ShaderStageFlags::empty(),
         _ => vk::ShaderStageFlags::ALL,
     }
 }
@@ -614,15 +620,22 @@ pub fn build_pipeline_layout_spec(
                     num_32bit_values,
                     ..
                 } => {
-                    rs_push_words = rs_push_words.saturating_add(*num_32bit_values);
-                    push_stages |= d3d12_visibility_to_vk(*visibility);
+                    let stage = d3d12_visibility_to_vk(*visibility);
+                    if !stage.is_empty() {
+                        rs_push_words = rs_push_words.saturating_add(*num_32bit_values);
+                        push_stages |= stage;
+                    }
                 }
                 ParsedRootParam::RootCbv {
                     visibility,
                     shader_register,
                     register_space,
                     ..
-                } if !uses_bindless_heaps => {
+                } if !uses_bindless_heaps && *register_space < MAX_RTS0_FOLDED_DESCRIPTOR_SETS => {
+                    let stage = d3d12_visibility_to_vk(*visibility);
+                    if stage.is_empty() {
+                        continue;
+                    }
                     let bindings = set_map.entry(*register_space).or_default();
                     bindings
                         .entry(DIRECT_CBV_BINDING_BASE + *shader_register)
@@ -630,7 +643,7 @@ pub fn build_pipeline_layout_spec(
                             binding: DIRECT_CBV_BINDING_BASE + *shader_register,
                             descriptor_type: vk::DescriptorType::UNIFORM_BUFFER,
                             descriptor_count: 1,
-                            stage_flags: d3d12_visibility_to_vk(*visibility),
+                            stage_flags: stage,
                             partially_bound: false,
                             is_bindless_heap: false,
                         });
@@ -640,7 +653,11 @@ pub fn build_pipeline_layout_spec(
                     shader_register,
                     register_space,
                     ..
-                } if !uses_bindless_heaps => {
+                } if !uses_bindless_heaps && *register_space < MAX_RTS0_FOLDED_DESCRIPTOR_SETS => {
+                    let stage = d3d12_visibility_to_vk(*visibility);
+                    if stage.is_empty() {
+                        continue;
+                    }
                     let bindings = set_map.entry(*register_space).or_default();
                     bindings
                         .entry(DIRECT_SRV_BINDING_BASE + *shader_register)
@@ -648,7 +665,7 @@ pub fn build_pipeline_layout_spec(
                             binding: DIRECT_SRV_BINDING_BASE + *shader_register,
                             descriptor_type: vk::DescriptorType::STORAGE_BUFFER,
                             descriptor_count: 1,
-                            stage_flags: d3d12_visibility_to_vk(*visibility),
+                            stage_flags: stage,
                             partially_bound: false,
                             is_bindless_heap: false,
                         });
@@ -658,7 +675,11 @@ pub fn build_pipeline_layout_spec(
                     shader_register,
                     register_space,
                     ..
-                } if !uses_bindless_heaps => {
+                } if !uses_bindless_heaps && *register_space < MAX_RTS0_FOLDED_DESCRIPTOR_SETS => {
+                    let stage = d3d12_visibility_to_vk(*visibility);
+                    if stage.is_empty() {
+                        continue;
+                    }
                     let bindings = set_map.entry(*register_space).or_default();
                     bindings
                         .entry(DIRECT_UAV_BINDING_BASE + *shader_register)
@@ -666,14 +687,20 @@ pub fn build_pipeline_layout_spec(
                             binding: DIRECT_UAV_BINDING_BASE + *shader_register,
                             descriptor_type: vk::DescriptorType::STORAGE_BUFFER,
                             descriptor_count: 1,
-                            stage_flags: d3d12_visibility_to_vk(*visibility),
+                            stage_flags: stage,
                             partially_bound: false,
                             is_bindless_heap: false,
                         });
                 }
                 ParsedRootParam::DescriptorTable { visibility, ranges } if !uses_bindless_heaps => {
                     let stage = d3d12_visibility_to_vk(*visibility);
+                    if stage.is_empty() {
+                        continue;
+                    }
                     for r in ranges {
+                        if r.register_space >= MAX_RTS0_FOLDED_DESCRIPTOR_SETS {
+                            continue;
+                        }
                         let (base, desc_ty) = match r.range_type {
                             RootRangeType::Cbv => {
                                 (DIRECT_CBV_BINDING_BASE, vk::DescriptorType::UNIFORM_BUFFER)
@@ -841,7 +868,7 @@ pub struct TranslatedGraphicsPso {
     pub depth_stencil: vk::PipelineDepthStencilStateCreateInfo<'static>,
     pub sample_count: vk::SampleCountFlags,
     pub alpha_to_coverage: bool,
-    pub sample_mask: [vk::SampleMask; 1],
+    pub sample_mask: [vk::SampleMask; 2],
     pub color_blend_attachments: Vec<vk::PipelineColorBlendAttachmentState>,
     pub dynamic_states: Vec<vk::DynamicState>,
     pub layout_spec: PipelineLayoutSpec,
@@ -908,7 +935,8 @@ impl TranslatedGraphicsPso {
         let topology = d3d12_topology_type_to_vk(pso.primitive_topology_type.unwrap_or(3))?;
         let sample_count =
             d3d12_sample_count_to_vk(pso.sample_desc.unwrap_or_default().count)?;
-        let sample_mask = [pso.sample_mask.unwrap_or(u32::MAX)];
+        let mask_word = pso.sample_mask.unwrap_or(u32::MAX);
+        let sample_mask = [mask_word, mask_word];
 
         let vlayout = vertex_override.unwrap_or_else(|| infer_vertex_layout_from_vs(vs));
         let mut shaders: Vec<&TranslatedShader> = vec![vs];
@@ -971,15 +999,33 @@ impl TranslatedGraphicsPso {
         if !clamp_optional_features.depth_bounds {
             depth_stencil.depth_bounds_test_enable = vk::FALSE;
         }
+        if self.depth_attachment_format == vk::Format::UNDEFINED {
+            depth_stencil.depth_test_enable = vk::FALSE;
+            depth_stencil.depth_write_enable = vk::FALSE;
+            depth_stencil.depth_bounds_test_enable = vk::FALSE;
+        }
+        if self.stencil_attachment_format == vk::Format::UNDEFINED {
+            depth_stencil.stencil_test_enable = vk::FALSE;
+        }
 
+        let mask_len = if self.sample_count == vk::SampleCountFlags::TYPE_64 { 2 } else { 1 };
         let multisample = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(self.sample_count)
             .alpha_to_coverage_enable(self.alpha_to_coverage)
-            .sample_mask(&self.sample_mask);
+            .sample_mask(&self.sample_mask[..mask_len]);
+
+        let clamped_blend;
+        let blend_slice: &[vk::PipelineColorBlendAttachmentState] =
+            if !clamp_optional_features.independent_blend && self.color_blend_attachments.len() > 1 {
+                clamped_blend = vec![self.color_blend_attachments[0]; self.color_blend_attachments.len()];
+                &clamped_blend
+            } else {
+                &self.color_blend_attachments
+            };
 
         let color_blend = vk::PipelineColorBlendStateCreateInfo::default()
             .logic_op_enable(false)
-            .attachments(&self.color_blend_attachments);
+            .attachments(blend_slice);
 
         let dynamic_state =
             vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&self.dynamic_states);
@@ -1016,6 +1062,8 @@ pub struct DeviceOptionalFeatures {
     pub depth_bounds: bool,
     pub sampler_anisotropy: bool,
     pub independent_blend: bool,
+    pub dual_src_blend: bool,
+    pub descriptor_binding_partially_bound: bool,
 }
 
 /// Fully translated Vulkan 1.3 compute PSO state.

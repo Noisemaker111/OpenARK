@@ -3181,14 +3181,16 @@ mod tests {
         );
         assert_eq!(rec.executed_on_vulkan, 0);
         assert_eq!(rec.replaced_native, 0);
-        let cs_spv_hash = c_str_from_fixed(&rec.spirv_hash);
-        assert_eq!(cs_spv_hash.len(), 64, "expected real translated SPIR-V SHA-256");
+        // NativeOnly registration is lazy (zero eager DXIL->SPIR-V translation on boot).
+        assert!(
+            c_str_from_fixed(&rec.spirv_hash).is_empty(),
+            "NativeOnly PSO must defer DXIL->SPIR-V translation until promoted"
+        );
 
         // Verify last_receipt + last_receipt_json round-trip across the DLL boundary.
         let mut last = ArkVkPassReceiptC::default();
         assert_eq!(dll.last_receipt(&mut last), ARK_VK_OK);
         assert_eq!(c_str_from_fixed(&last.pso_hash), cs_pso);
-        assert_eq!(c_str_from_fixed(&last.spirv_hash), cs_spv_hash);
         let receipt_json = dll
             .last_receipt_json()
             .expect("ark_vk_pipeline_last_receipt_json must return JSON");
@@ -3197,9 +3199,9 @@ mod tests {
             receipt_json.contains("\"fallback_reason\":\"MissingE010Receipt\""),
             "{receipt_json}"
         );
-        assert!(receipt_json.contains(&cs_spv_hash), "{receipt_json}");
 
-        // Requesting PixelExactCutover without an E010 receipt must demote fail-closed to PassPolicyNativeOnly.
+        // Requesting PixelExactCutover without an E010 receipt triggers lazy DXIL->SPIR-V
+        // translation + validation, then demotes fail-closed to PassPolicyNativeOnly.
         let reg_cs_unverified_cutover = ArkVkPsoRegistrationC {
             desired_eligibility: PassEligibilityC::PixelExactCutover as u32,
             pass_signature_utf8: slice_ptr(cs_sig.as_bytes()),
@@ -3215,6 +3217,12 @@ mod tests {
         );
         assert_eq!(rec.executed_on_vulkan, 0);
         assert_eq!(rec.replaced_native, 0);
+        let cs_spv_hash = c_str_from_fixed(&rec.spirv_hash);
+        assert_eq!(cs_spv_hash.len(), 64, "expected real translated SPIR-V SHA-256 after promotion");
+        let promoted_json = dll
+            .last_receipt_json()
+            .expect("ark_vk_pipeline_last_receipt_json after promotion");
+        assert!(promoted_json.contains(&cs_spv_hash), "{promoted_json}");
 
         // Mesh shader PSO -> rejected & fail-closed UnsupportedShaderFeature.
         let mesh_pso = "pso_real_dll_mesh";
