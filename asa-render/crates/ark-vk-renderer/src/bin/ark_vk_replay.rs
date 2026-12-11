@@ -7,7 +7,7 @@
 //! side-by-side + amplified ΔE heatmap contact sheet PNG (`--diff-out`).
 //!
 //! Modes:
-//! - One-shot (`--wgsl <path> --ref <png> --diff-out <png>`): cold load + GPU render + parity + diff sheet (<1 s)
+//! - One-shot (`--wgsl <path> [--clouds-wgsl <path>] --ref <png> --diff-out <png>`): cold load + GPU render + parity + diff sheet (<1 s); `--clouds-wgsl` hot-loads a custom volumetric clouds shader (Stage 3H.1, embedded default when omitted)
 //! - Warm hot-bench (`--bench-hot`): proves zero-teardown WGSL hot-reload + render + parity (~70 ms!)
 //! - Event-driven stdin daemon (`--stdin --wgsl <path>`): keeps VRAM + `RefParityCache` resident and
 //!   blocks on stdin lines (driven by OS `fs.watch` in `render-dev.ts watch` — zero polling, zero sleep!).
@@ -166,6 +166,7 @@ fn main() {
     let scene_path =
         PathBuf::from(arg_val(&args, "--scene").unwrap_or_else(|| ".runs/renderer/island-scene.bin".into()));
     let wgsl_path = arg_val(&args, "--wgsl").map(PathBuf::from);
+    let clouds_wgsl_path = arg_val(&args, "--clouds-wgsl").map(PathBuf::from);
     let out_path = arg_val(&args, "--out").map(PathBuf::from);
     let ref_path = arg_val(&args, "--ref").map(PathBuf::from);
     let pair_path = arg_val(&args, "--pair").map(PathBuf::from);
@@ -292,16 +293,35 @@ fn main() {
             std::process::exit(1);
         })
     });
+    // Stage 3H.1: optional volumetric clouds WGSL hot-load, mirroring `--wgsl`
+    // (embedded `VOLUMETRIC_CLOUDS_WGSL` when omitted — backwards-compatible).
+    let clouds_wgsl_override = clouds_wgsl_path.as_ref().map(|p| {
+        std::fs::read_to_string(p).unwrap_or_else(|e| {
+            eprintln!("ERROR reading clouds WGSL {}: {e}", p.display());
+            std::process::exit(1);
+        })
+    });
 
     let t1 = Instant::now();
-    let mut backend = match &wgsl_override {
-        Some(src) => LiveBackend::new_with_wgsl(snap.width, snap.height, src),
-        None => LiveBackend::new(snap.width, snap.height),
+    let mut backend = match (&wgsl_override, &clouds_wgsl_override) {
+        (Some(src), Some(csrc)) => LiveBackend::new_with_wgsl_and_clouds(snap.width, snap.height, src, Some(csrc)),
+        (Some(src), None) => LiveBackend::new_with_wgsl(snap.width, snap.height, src),
+        // No `--wgsl`: `new` embeds live.wgsl; the clouds override is applied
+        // immediately after construction below via `reload_clouds_wgsl`.
+        (None, _) => LiveBackend::new(snap.width, snap.height),
     }
     .unwrap_or_else(|e| {
         eprintln!("ERROR creating Vulkan backend: {e}");
         std::process::exit(1);
     });
+    if wgsl_override.is_none() {
+        if let Some(csrc) = &clouds_wgsl_override {
+            backend.reload_clouds_wgsl(csrc).unwrap_or_else(|e| {
+                eprintln!("ERROR hot-loading clouds WGSL: {e}");
+                std::process::exit(1);
+            });
+        }
+    }
 
     apply_snapshot_v2(&mut backend, &snap_v2);
     let init_ms = t1.elapsed().as_secs_f64() * 1000.0;
@@ -457,6 +477,13 @@ fn main() {
     if bench_hot {
         if let Some(src) = &wgsl_override {
             let th = Instant::now();
+            // Stage 3H.1: also prove the `--clouds-wgsl` hot path when given.
+            if let Some(csrc) = &clouds_wgsl_override {
+                backend.reload_clouds_wgsl(csrc).unwrap_or_else(|e| {
+                    eprintln!("HOT CLOUDS RELOAD ERROR: {e}");
+                    std::process::exit(1);
+                });
+            }
             let reload_ms = backend.reload_wgsl(src).unwrap_or_else(|e| {
                 eprintln!("HOT RELOAD ERROR: {e}");
                 std::process::exit(1);
@@ -510,42 +537,57 @@ fn main() {
             };
             let th = Instant::now();
             match backend.reload_wgsl(&src) {
-                Ok(reload_ms) => match render_steady(&mut backend, packet, 2) {
-                    Ok((g_med, _, _, frame_rgba)) => {
-                        if let Some(ref cache) = ref_cache {
-                            let tp = Instant::now();
-                            let rep = analyze_parity_cached(cache, &frame_rgba, ISLAND_REGIONS);
-                            let par_ms = tp.elapsed().as_secs_f64() * 1000.0;
-                            let mut diff_written: Option<String> = None;
-                            if let Some(dp) = &diff_out {
-                                let (sw, sh, sheet) =
-                                    build_parity_diff_contact_sheet(cache, &frame_rgba, &rep, diff_scale);
-                                if write_png(dp, sw, sh, &sheet).is_ok() {
-                                    diff_written = Some(dp.display().to_string());
+                Ok(reload_ms) => {
+                    // Stage 3H.1: re-read + hot-reload the clouds WGSL alongside
+                    // live.wgsl when `--clouds-wgsl <path>` was given (failures are
+                    // logged, not fatal — the previous clouds shader stays live).
+                    if let Some(cp) = &clouds_wgsl_path {
+                        match std::fs::read_to_string(cp) {
+                            Ok(csrc) => {
+                                if let Err(e) = backend.reload_clouds_wgsl(&csrc) {
+                                    eprintln!("[HOT CLOUDS WGSL FAIL] {e}");
                                 }
                             }
-                            let tot_ms = th.elapsed().as_secs_f64() * 1000.0;
-                            let cur_score = rep.overall().map(|r| r.score_100).unwrap_or(0.0);
-                            let delta = cur_score - prev_score;
-                            prev_score = cur_score;
-                            println!(
-                                "\n[HOT {:.0}ms | wgsl={:.0}ms par={:.0}ms | gpu={:.3}ms | score={:.1}% ({:+.1}%)]",
-                                tot_ms, reload_ms, par_ms, g_med, cur_score, delta
-                            );
-                            print!("{}", rep.format_table());
-                            if let Some(jp) = &json_out {
-                                let _ = std::fs::write(
-                                    jp,
-                                    rep.to_json_with_meta(g_med, Some(tot_ms), diff_written.as_deref()),
-                                );
-                            }
-                        } else {
-                            let tot_ms = th.elapsed().as_secs_f64() * 1000.0;
-                            println!("[HOT {:.0}ms | wgsl={:.0}ms | gpu={:.3}ms]", tot_ms, reload_ms, g_med);
+                            Err(e) => eprintln!("[HOT CLOUDS READ FAIL] {e}"),
                         }
                     }
-                    Err(e) => eprintln!("[HOT RENDER FAIL] {e}"),
-                },
+                    match render_steady(&mut backend, packet, 2) {
+                        Ok((g_med, _, _, frame_rgba)) => {
+                            if let Some(ref cache) = ref_cache {
+                                let tp = Instant::now();
+                                let rep = analyze_parity_cached(cache, &frame_rgba, ISLAND_REGIONS);
+                                let par_ms = tp.elapsed().as_secs_f64() * 1000.0;
+                                let mut diff_written: Option<String> = None;
+                                if let Some(dp) = &diff_out {
+                                    let (sw, sh, sheet) =
+                                        build_parity_diff_contact_sheet(cache, &frame_rgba, &rep, diff_scale);
+                                    if write_png(dp, sw, sh, &sheet).is_ok() {
+                                        diff_written = Some(dp.display().to_string());
+                                    }
+                                }
+                                let tot_ms = th.elapsed().as_secs_f64() * 1000.0;
+                                let cur_score = rep.overall().map(|r| r.score_100).unwrap_or(0.0);
+                                let delta = cur_score - prev_score;
+                                prev_score = cur_score;
+                                println!(
+                                    "\n[HOT {:.0}ms | wgsl={:.0}ms par={:.0}ms | gpu={:.3}ms | score={:.1}% ({:+.1}%)]",
+                                    tot_ms, reload_ms, par_ms, g_med, cur_score, delta
+                                );
+                                print!("{}", rep.format_table());
+                                if let Some(jp) = &json_out {
+                                    let _ = std::fs::write(
+                                        jp,
+                                        rep.to_json_with_meta(g_med, Some(tot_ms), diff_written.as_deref()),
+                                    );
+                                }
+                            } else {
+                                let tot_ms = th.elapsed().as_secs_f64() * 1000.0;
+                                println!("[HOT {:.0}ms | wgsl={:.0}ms | gpu={:.3}ms]", tot_ms, reload_ms, g_med);
+                            }
+                        }
+                        Err(e) => eprintln!("[HOT RENDER FAIL] {e}"),
+                    }
+                }
                 Err(e) => eprintln!("[HOT WGSL FAIL] {e}"),
             }
             let _ = std::io::stdout().flush();

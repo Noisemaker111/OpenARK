@@ -22,6 +22,26 @@ use super::ResolvedFrameParams;
 /// Embedded WGSL source for the 3D raymarched volumetric clouds pass and cloud shadow helper.
 pub const VOLUMETRIC_CLOUDS_WGSL: &str = include_str!("volumetric_clouds.wgsl");
 
+/// Direct-sun radiance scale applied to the soft-capped effective intensity in
+/// `volumetric_clouds.wgsl` (`eff_sun * 0.62`).
+///
+/// Stage 3H.1: replaces the old raw `sun_intensity * 4.35` (raw `8.0` -> `34.8` HDR,
+/// +91pp clipped-white blowout in the cloud tiles). With the soft cap below, the
+/// product stays `~2.94–2.98` across the physical UE5 daylight range (`8.0–11.4`),
+/// keeping sunlit cumulus tops at HDR `~0.95–1.55` after phase/powder scattering.
+pub const CLOUD_SUN_DIRECT_SCALE: f32 = 0.62;
+
+/// Mirrors `effective_cloud_sun_intensity` in `volumetric_clouds.wgsl` (which in turn
+/// mirrors `live.wgsl`'s `effective_sun_intensity`): raw intensity passes through up
+/// to `4.0`, then soft-knees toward an asymptote of `4.0 + 1.0 / 1.10 ~= 4.909`.
+/// Physical daylight `8.0 -> ~4.74`, `11.4 -> ~4.81`.
+#[must_use]
+pub fn effective_cloud_sun_intensity(raw_intensity: f32) -> f32 {
+    let r = raw_intensity.max(0.0);
+    let excess = (r - 4.0).max(0.0);
+    r.min(4.0) + excess / (1.0 + excess * 1.10)
+}
+
 /// Edge dimension of the `64x64x64` RGBA8 tileable Perlin-Worley base shape 3D volume.
 pub const BASE_SHAPE_DIM: u32 = 64;
 /// Edge dimension of the `32x32x32` RGB8 tileable Worley detail erosion 3D volume.
@@ -103,8 +123,10 @@ impl VolumetricCloudUniforms {
                 (frame_index & 63) as f32,
                 0.000_070,
             ],
-            // Stage 3.2: denser base (0.68->0.80), softer erosion (0.72->0.45), brighter silver/bounce.
-            cloud_params: [0.80, 0.45, 1.15, 1.30],
+            // Stage 3H.1: slightly lighter base + firmer erosion separates fluffy
+            // cumulus billows from flat sheets; bounce 1.30 -> 0.72 keeps cool
+            // blue-gray bellies (was over-brightened warm undersides).
+            cloud_params: [0.74, 0.58, 1.15, 0.72],
         }
     }
 
@@ -163,7 +185,9 @@ impl VolumetricCloudUniforms {
         let top_m = (params.cloud_bottom_km + params.cloud_height_km) * 1000.0;
         // Stage 3.2: stronger aerial haze (0.0025->0.0038) so distant clouds/Obelisk veil into bright sky.
         let aerial_density = (params.fog_density * 0.0038).clamp(0.000_012, 0.000_35);
-        let ambient_bounce = (params.sky_intensity * 0.95).clamp(0.25, 3.0);
+        // Stage 3H.1: bounded ambient bounce (was `sky * 0.95` clamped to 3.0, which
+        // with the old warm-bottom tint washed out shadowed cumulus bellies).
+        let ambient_bounce = (params.sky_intensity * 0.62).clamp(0.30, 0.85);
         let wind_x = safe_time * 9.5;
         let wind_y = safe_time * 5.2;
         Self {
@@ -195,8 +219,8 @@ impl VolumetricCloudUniforms {
                 (frame_index & 63) as f32,
                 aerial_density,
             ],
-            // Stage 3.2: [density 0.80, soft erosion 0.45, silver 1.15, bounce].
-            cloud_params: [0.80, 0.45, 1.15, ambient_bounce],
+            // Stage 3H.1: [density 0.74, erosion 0.58, silver 1.15, bounded bounce].
+            cloud_params: [0.74, 0.58, 1.15, ambient_bounce],
         }
     }
 }
@@ -1483,5 +1507,96 @@ mod tests {
         } else {
             panic!("VolumetricCloudUniforms is not a struct");
         }
+    }
+
+    #[test]
+    fn cloud_sun_scaling_is_physically_bounded_no_raw_435x_blowout() {
+        // The pre-3H.1 shader multiplied raw UE5 sun_intensity by 4.35
+        // (8.0 -> 34.8 HDR), clipping 92.7% of cloud-tile pixels to solid white.
+        assert!(
+            !VOLUMETRIC_CLOUDS_WGSL.contains("* 4.35"),
+            "volumetric_clouds.wgsl must not reintroduce the raw 4.35x sun blowout"
+        );
+        assert!(
+            VOLUMETRIC_CLOUDS_WGSL.contains("effective_cloud_sun_intensity"),
+            "volumetric_clouds.wgsl must soft-cap sun intensity like live.wgsl"
+        );
+        assert!(
+            VOLUMETRIC_CLOUDS_WGSL.contains("eff_sun * 0.62"),
+            "volumetric_clouds.wgsl direct sun must use the bounded 0.62 scale"
+        );
+        assert!(
+            VOLUMETRIC_CLOUDS_WGSL.contains("clamp(cloud.cloud_params.w, 0.0, 0.90)"),
+            "volumetric_clouds.wgsl must clamp ambient bounce defensively"
+        );
+
+        // Soft-cap mirror: physical daylight 8.0-11.4 lands ~4.74-4.81, asymptote ~4.91.
+        let at_8 = effective_cloud_sun_intensity(8.0);
+        let at_114 = effective_cloud_sun_intensity(11.4);
+        assert!((at_8 - 4.740_741).abs() < 1e-4, "eff(8.0) = {at_8}");
+        assert!((at_114 - 4.809_629).abs() < 1e-4, "eff(11.4) = {at_114}");
+        assert!(
+            effective_cloud_sun_intensity(1_000.0) < 4.91,
+            "eff must asymptote below 4.91"
+        );
+        assert_eq!(effective_cloud_sun_intensity(-3.0), 0.0);
+        assert_eq!(effective_cloud_sun_intensity(3.2), 3.2);
+
+        // Direct radiance scale stays ~3 HDR (was 34.8 raw-multiplied, ~40-50 at 11.4).
+        for raw in [8.0_f32, 11.4] {
+            let sun_col = effective_cloud_sun_intensity(raw) * CLOUD_SUN_DIRECT_SCALE;
+            assert!(
+                sun_col > 2.8 && sun_col < 3.1,
+                "bounded sun_col for raw {raw} = {sun_col}, expected ~2.9 (never raw*4.35)"
+            );
+            // Even the forward-scatter peak (phase sum ~0.42, powder ~1.22) stays
+            // near HDR 1.5 pre-knee, far below the old clipped-white regime.
+            let peak_direct = sun_col * 0.42 * 1.22;
+            assert!(peak_direct < 1.6, "peak direct for raw {raw} = {peak_direct}");
+        }
+
+        // Host bounce defaults are bounded: island daylight fixed at 0.72, and the
+        // resolved-params path clamps any sky_intensity to <= 0.85 (was up to 3.0).
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let daylight = VolumetricCloudUniforms::island_daylight(
+            ident,
+            [0.0, 0.0, 15.0],
+            [0.45, -0.35, 0.82],
+            [1.0, 0.94, 0.84],
+            8.0,
+            5.0,
+            3,
+            1920,
+            1080,
+        );
+        assert_eq!(daylight.cloud_params[3], 0.72);
+        assert!(daylight.cloud_params[3] <= 0.85);
+
+        let params = super::super::LiveFrameParams {
+            sun_intensity: 11.4,
+            sky_intensity: 10.0,
+            ..Default::default()
+        }
+        .resolve([1.0, 1.0, 1.0], 3.0);
+        let u = VolumetricCloudUniforms::from_resolved_params(
+            ident,
+            [0.0, 0.0, 15.0],
+            [0.3, -0.4, 0.85],
+            &params,
+            5.0,
+            3,
+            1920,
+            1080,
+        );
+        assert!(
+            u.cloud_params[3] <= 0.85,
+            "resolved ambient bounce must stay <= 0.85, got {}",
+            u.cloud_params[3]
+        );
     }
 }
