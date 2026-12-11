@@ -427,13 +427,14 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
     }
 
     let t_start = shell_t.x;
-    let t_end = min(shell_t.y, max_scene_dist_m);
+    let t_end = min(shell_t.y, min(max_scene_dist_m, t_start + 24000.0));
     let march_len = t_end - t_start;
     if (march_len <= 1.0) {
         return vec4f(0.0, 0.0, 0.0, 0.0);
     }
 
-    // Subtle spatio-temporal blue-noise jitter breaks step banding without adding single-frame stipple grain.
+    // Full-step blue-noise jitter breaks low-horizon slice banding cleanly (half-res bilateral upsample
+    // smooths any micro-dither); capping march_len to 24 km halves grazing step length.
     let bn_dims = textureDimensions(cloud_blue_noise_tex);
     let bn_px = vec2i(
         i32(u32(max(in.clip.x, 0.0)) % max(bn_dims.x, 1u)),
@@ -450,12 +451,12 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
     let elev_abs = abs(ray_dir.z);
     let base_steps = i32(mix(28.0, 20.0, clamp(elev_abs * 2.5, 0.0, 1.0)));
     let step_m = march_len / f32(base_steps);
-    // Angular pixel footprint (rad/px) for exact Nyquist band-limiting of sub-pixel detail & dithering.
+    // Angular pixel footprint (rad/px) for exact Nyquist band-limiting of sub-pixel detail.
     let pixel_rad = 2.0 / max(cloud.screen_res_frame_aerial.y, 1.0);
     let start_footprint_m = t_start * pixel_rad;
     let jitter_aa = 1.0 - smoothstep(14.0, 36.0, start_footprint_m);
 
-    var t = t_start + step_m * (0.18 * jitter * jitter_aa);
+    var t = t_start + step_m * (0.85 * jitter);
     var transmittance = 1.0;
     var scattered = vec3f(0.0);
     var t_weight_sum = 0.0;
@@ -505,8 +506,7 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
     let aerial_sky = eval_cloud_aerial_sky(ray_dir, sun_dir);
     let final_rgb = mix(scattered, aerial_sky * opacity, aerial_factor);
 
-    // Soft horizon extinction prevents hard edge pop at planetary grazing angles.
-    // Stage 3.2: softer horizon extinction prevents hard/thin cloud-edge pop at grazing angles.
-    let horizon_soft = smoothstep(-0.01, 0.10, ray_dir.z);
+    // Soft horizon extinction prevents hard edge pop and grazing slice bands at low angles.
+    let horizon_soft = smoothstep(0.015, 0.145, ray_dir.z);
     return vec4f(final_rgb * horizon_soft, opacity * horizon_soft);
 }

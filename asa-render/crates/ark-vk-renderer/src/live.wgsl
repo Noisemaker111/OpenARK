@@ -449,10 +449,10 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
 fn sky_gradient(ray_dir: vec3f) -> vec3f {
     // Live UE5 USkyAtmosphereComponent + USkyLightComponent zenith/horizon Rayleigh-Mie gradient.
     let sky_gain = clamp(frame.sky_lower_hemi_intensity.w / 1.20, 0.25, 2.5);
-    // Stage 3.2: soften saturated dark-cyan zenith toward UE5 bright warm-pale coastal sky (blend to horizon + lift).
-    let sky_zenith = mix(frame.sky_zenith_time.rgb, frame.sky_horizon_fog.rgb, 0.30) * sky_gain * 1.14 + vec3f(0.012, 0.016, 0.008);
-    let sky_horizon = frame.sky_horizon_fog.rgb * sky_gain;
-    let sky_mid = mix(sky_horizon, sky_zenith, 0.42);
+    // Stage 3J: luminous tropical robin's-egg cyan-blue zenith matching vanilla Island sky (q1_tl_ref).
+    let sky_zenith = mix(frame.sky_zenith_time.rgb, frame.sky_horizon_fog.rgb, 0.36) * sky_gain * vec3f(1.16, 1.32, 1.38) + vec3f(0.020, 0.040, 0.048);
+    let sky_horizon = frame.sky_horizon_fog.rgb * sky_gain * vec3f(1.06, 1.12, 1.14);
+    let sky_mid = mix(sky_horizon, sky_zenith, 0.46);
     let elev = clamp(ray_dir.z, 0.0, 1.0);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_cos = max(dot(ray_dir, sun_dir), 0.0);
@@ -880,12 +880,15 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
                 }
             }
             if (!is_untextured_rock) {
-                // Stage 3H: rich warm ochre-amber sandstone matching REF rock_sun_L (199,157,103)
-                // and deep warm-brown crevices REF rock_dark_L (112,90,43).
+                // Stage 3H/3J: rich warm ochre-amber sandstone matching REF rock_sun_L (199,157,103)
+                // while preserving green coastal moss patches on top of boulders (no rust-red moss!).
+                let moss_keep = smoothstep(-0.005, 0.045, surf_lit.albedo.g - surf_lit.albedo.r);
                 let detail_mod = clamp(0.50 + surf_luma * 2.50, 0.36, 1.44);
                 let warm_sandstone = vec3f(0.62, 0.325, 0.112) * detail_mod;
                 let tinted = clamp(surf_lit.albedo * vec3f(2.45, 1.50, 0.72), vec3f(0.0), vec3f(0.95));
-                surf_lit.albedo = mix(tinted, warm_sandstone, 0.54);
+                let rock_col = mix(tinted, warm_sandstone, 0.54);
+                let moss_col = clamp(surf_lit.albedo * vec3f(0.95, 1.35, 0.65), vec3f(0.0), vec3f(0.85));
+                surf_lit.albedo = mix(rock_col, moss_col, moss_keep * 0.85);
                 surf_lit.metallic = min(surf_lit.metallic, 0.04);
                 surf_lit.roughness = clamp(surf_lit.roughness, 0.72, 0.94);
             }
@@ -1753,8 +1756,8 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
     let refr_sample = textureLoad(hdr_input, refr_px, 0);
     let seabed_hdr = select(bg_hdr, refr_sample.rgb, refr_sample.a < 0.5);
 
-    let absorb = exp(-water_depth_cm * vec3f(0.015, 0.0074, 0.0054));
-    let deep_scatter = vec3f(0.024, 0.098, 0.148);
+    let absorb = exp(-water_depth_cm * vec3f(0.017, 0.0076, 0.0052));
+    let deep_scatter = vec3f(0.015, 0.095, 0.152);
     let refr_col = seabed_hdr * absorb + deep_scatter * (vec3f(1.0) - absorb);
 
     let sun_dir = normalize(post_frame.sun_dir_intensity.xyz);
