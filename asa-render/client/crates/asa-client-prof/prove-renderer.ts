@@ -420,6 +420,28 @@ export function missingArtifactMessage(file: string): string {
   return `missing ${file} — ${BUILD_LIVE_DLLS_HINT}`;
 }
 
+/** `ark_renderer_host.dll` locations, workspace-root build first (where `openark build-live-dlls --cutover` lands it), crate-local build second. */
+export const RENDERER_HOST_DLL_RELATIVE_CANDIDATES = [
+  ["target", "release", "ark_renderer_host.dll"],
+  ["crates", "ark-renderer-host", "target", "release", "ark_renderer_host.dll"],
+] as const;
+
+/**
+ * Resolve `ark_renderer_host.dll`: explicit path wins, else the first existing
+ * candidate under `repoRoot` (`target/release/...` before
+ * `crates/ark-renderer-host/target/release/...`), else the workspace-root
+ * candidate so the missing-artifact hint names the `build-live-dlls` path.
+ */
+export function resolveRendererHostDll(
+  repoRoot: string = REPO_ROOT,
+  explicit?: string,
+  exists: (file: string) => boolean = existsSync,
+): string {
+  if (explicit && explicit.trim().length > 0) return path.resolve(explicit);
+  const candidates = RENDERER_HOST_DLL_RELATIVE_CANDIDATES.map((rel) => path.join(repoRoot, ...rel));
+  return candidates.find((candidate) => exists(candidate)) ?? candidates[0]!;
+}
+
 /**
  * Artifacts the pre-launch check must require. Always includes the loader,
  * prof payload, and `asa-client-stream.exe` (forgetting the stream exe used
@@ -434,6 +456,7 @@ export function resolveRequiredArtifacts(opts: {
   loaderDll?: string;
   profDll?: string;
   streamExe?: string;
+  repoRoot?: string;
 } = {}): string[] {
   const files = [
     opts.loaderDll ?? DEFAULT_CLIENT_LOADER_DLL,
@@ -441,7 +464,7 @@ export function resolveRequiredArtifacts(opts: {
     opts.streamExe ?? DEFAULT_STREAM_EXE,
   ];
   if (opts.realShaderCutover) files.push(opts.vkPipelineDll ?? resolveVkPipelineDll());
-  if (opts.cutoverMode) files.push(opts.hostDll ?? path.join(REPO_ROOT, "crates/ark-renderer-host/target/release/ark_renderer_host.dll"));
+  if (opts.cutoverMode) files.push(opts.hostDll ?? resolveRendererHostDll(opts.repoRoot));
   return files;
 }
 
@@ -2433,7 +2456,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     await verify("dry-run launch plan resolved", () => plan.dryRun === true && Array.isArray(plan.requiredArtifacts));
     return;
   }
-  const hostDll = path.join(REPO_ROOT, "crates/ark-renderer-host/target/release/ark_renderer_host.dll");
+  const hostDll = resolveRendererHostDll(REPO_ROOT);
   const requiredFiles = resolveRequiredArtifacts({ realShaderCutover, vkPipelineDll, cutoverMode, hostDll });
   for (const file of requiredFiles) {
     await need(`built ${path.basename(file)}`, () => existsSync(file) || missingArtifactMessage(file));

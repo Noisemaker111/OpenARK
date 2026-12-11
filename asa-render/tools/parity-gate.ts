@@ -1,7 +1,7 @@
 // parity-gate.ts — Stage 2 · Agent 2.2: Mandatory fast parity & <=5.0 ms GPU budget gate.
 //
 // The single scorecard every Stage 3 agent reads before/after a visual fix:
-//   1. Regional parity: runs `ark_vk_replay.exe --pair <nativePng> <vulkanPng>`
+//   1. Regional parity: runs `ark_vk_replay.exe --ref <nativePng> --pair <vulkanPng>`
 //      (stdout captured to an atomic temp file, then parsed — never parsed
 //      straight off a live pipe) OR parses a pre-captured replay file
 //      (`--regions-file`). Extracts all 8 regions (`all`, `sky_clouds`,
@@ -188,7 +188,7 @@ function regionFromObject(nameRaw: unknown, obj: Record<string, unknown>): Regio
   return {
     region,
     score: normalizeScore(
-      pickNum(obj, ["score", "pct", "percent", "parity", "score_pct", "scorePct"]),
+      pickNum(obj, ["score_100", "score", "pct", "percent", "parity", "score_pct", "scorePct"]),
     ),
     ssim: pickNum(obj, ["ssim", "SSIM"]),
     delta_e: pickNum(obj, ["delta_e", "deltaE", "deltaE_mean", "dE", "de", "ΔE"]),
@@ -321,7 +321,7 @@ function parseTextRegions(text: string): RegionalParityRegion[] {
     if (!region) continue;
     if (line.includes("=")) {
       const kv: Record<string, unknown> = { region };
-      for (const m of line.matchAll(/([A-Za-z_Δ]+)=([^\s]+)/g)) {
+      for (const m of line.matchAll(/([A-Za-z0-9_Δ]+)=([^\s]+)/g)) {
         const key = m[1].toLowerCase();
         if (key === "diagnosis" || key === "diag") kv.diagnosis = m[2];
         else kv[key] = m[2];
@@ -677,9 +677,19 @@ async function spawnCollect(cmd: string, args: string[]): Promise<{ stdout: stri
   return { stdout, stderr, exitCode };
 }
 
-/** Run `ark_vk_replay --pair`; stdout lands in an atomic temp file, then parsed from disk. */
+/**
+ * Exact `ark_vk_replay` argv for PNG-to-PNG regional parity: the native PNG is
+ * the `--ref` baseline and the Vulkan PNG is the `--pair` image under test
+ * (`ark_vk_replay --ref <native> --pair <vulkan>`). `--pair` alone is rejected
+ * by the binary ("--pair requires --ref <baseline.png>").
+ */
+export function buildReplayPairArgs(nativePng: string, vulkanPng: string): string[] {
+  return ["--ref", nativePng, "--pair", vulkanPng];
+}
+
+/** Run `ark_vk_replay --ref <native> --pair <vulkan>`; stdout lands in an atomic temp file, then parsed from disk. */
 export async function runReplayPair(exe: string, nativePng: string, vulkanPng: string): Promise<RegionalParityRegion[]> {
-  const { stdout, exitCode } = await spawnCollect(exe, ["--pair", nativePng, vulkanPng]);
+  const { stdout, exitCode } = await spawnCollect(exe, buildReplayPairArgs(nativePng, vulkanPng));
   const tmpDir = path.join(os.tmpdir(), "opencode");
   mkdirSync(tmpDir, { recursive: true });
   const tmpPath = path.join(tmpDir, `ark_vk_replay-${process.pid}-${randomUUID()}.txt`);
@@ -687,7 +697,7 @@ export async function runReplayPair(exe: string, nativePng: string, vulkanPng: s
     writeFileSync(tmpPath, stdout, "utf8");
     const captured = readFileSync(tmpPath, "utf8");
     if (exitCode !== 0 && captured.trim().length === 0) {
-      throw new Error(`ark_vk_replay --pair exited ${exitCode} with no output`);
+      throw new Error(`ark_vk_replay --ref <native> --pair <vulkan> exited ${exitCode} with no output`);
     }
     return parseRegionalParity(captured);
   } finally {
@@ -779,7 +789,7 @@ export async function runParityGate(
       throw new Error("parity-gate needs --pair <nativePng> <vulkanPng> (or --regions-file / --dry-run)");
     }
     regions = await runReplayPair(findReplayExe(opts.replayExe), opts.nativePng, opts.vulkanPng);
-    regionsSource = "ark_vk_replay --pair";
+    regionsSource = "ark_vk_replay --ref <native> --pair <vulkan>";
   }
 
   let lint: LintStatus | null = null;

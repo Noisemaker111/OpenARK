@@ -10,6 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node
 import * as os from "node:os";
 import path from "node:path";
 import {
+  buildReplayPairArgs,
   buildScorecard,
   evaluateGpuBudget,
   formatScorecard,
@@ -93,6 +94,42 @@ describe("regional parity parsing (Track 9 island-rYESx4 fixture)", () => {
     );
     expect(keyed.map((r) => r.region)).toEqual(["trees_R", "water"]);
     expect(keyed[0].score).toBe(0.429);
+  });
+
+  test("parses the exact ark_vk_replay JSON shape (score_100, contrast_ratio, luma_delta) instead of null scores", () => {
+    // Exact field names emitted by `ark_vk_replay` (crates/ark-vk-renderer parity.rs).
+    const regions = parseRegionalParity(
+      JSON.stringify({
+        regions: [
+          { name: "all", score_100: 54.1, ssim: 0.411, delta_e: 18.4, hf_ratio: 1.53, edge_corr: 0.392, contrast_ratio: 1.02, luma_delta: 0.2, diagnosis: "STRUCTURAL_DRIFT" },
+          { name: "trees_R", score_100: 42.9, ssim: 0.258, delta_e: 22.8, hf_ratio: 1.77, edge_corr: 0.323, contrast_ratio: 1.05, luma_delta: 2.7, diagnosis: "COLOR_OR_LIGHTING_MISMATCH" },
+        ],
+      }),
+    );
+    expect(regions).toHaveLength(2);
+    expect(regions[0]).toMatchObject({ region: "all", score: 0.541, contrast: 1.02, d_luma: 0.2 });
+    expect(regions[1]).toMatchObject({ region: "trees_R", score: 0.429, ssim: 0.258, delta_e: 22.8, hf_ratio: 1.77, edge_corr: 0.323, contrast: 1.05, d_luma: 2.7, diagnosis: "COLOR_OR_LIGHTING_MISMATCH" });
+
+    // Keyed map with score_100, plus score / score_pct aliases, all normalize to [0, 1].
+    const keyed = parseRegionalParity(
+      JSON.stringify({ regions: { water: { score_100: 44.0 }, sky_clouds: { score_pct: 73.1 }, obelisk: { score: 0.608 } } }),
+    );
+    expect(keyed.map((r) => [r.region, r.score])).toEqual([
+      ["water", 0.44],
+      ["sky_clouds", 0.731],
+      ["obelisk", 0.608],
+    ]);
+
+    // key=value text form carries score_100 through the same parser.
+    const kv = parseRegionalParity("trees_R score_100=42.9 ssim=0.258 diagnosis=COLOR_OR_LIGHTING_MISMATCH\n");
+    expect(kv[0]).toMatchObject({ region: "trees_R", score: 0.429, diagnosis: "COLOR_OR_LIGHTING_MISMATCH" });
+  });
+
+  test("buildReplayPairArgs passes the native PNG as --ref (ark_vk_replay rejects a bare --pair)", () => {
+    expect(buildReplayPairArgs("native.png", "vulkan.png")).toEqual(["--ref", "native.png", "--pair", "vulkan.png"]);
+    expect(buildReplayPairArgs("C:/run/renderer-off.png", "C:/run/renderer-cutover-on.png")).toEqual([
+      "--ref", "C:/run/renderer-off.png", "--pair", "C:/run/renderer-cutover-on.png",
+    ]);
   });
 
   test("parses key=value lines and noise-prefixed plaintext stdout", () => {
