@@ -19,6 +19,21 @@ use super::{
     STATIC_MIN_PROJ_RATIO_SQ,
 };
 
+/// Folds one water-plane surface elevation (cm) into `current`, keeping the LOWEST finite
+/// elevation. The ocean surface (`-14460.2 cm` on TheIsland_WP) must win over any higher
+/// inland/zone water plane (`-5000.0 cm` `AWaterZone` reference) regardless of statics
+/// iteration order; first-plane-wins previously poisoned landscape clutter generation
+/// (beach scatter floated ~95 m above the shoreline and was distance-culled to `0` drawn).
+#[inline]
+pub(super) fn consider_water_plane_z(current: &mut Option<f64>, z: f64) {
+    if z.is_finite() {
+        *current = Some(match *current {
+            Some(prev) => prev.min(z),
+            None => z,
+        });
+    }
+}
+
 /// Near-field protection radius (`45 m`) inside which small static ground props (beach pebbles,
 /// twigs, driftwood, shoreline stones) are NEVER dropped by projected-radius culling.
 const STATIC_NEAR_CLUTTER_PROTECT_DIST_CM: f32 = 4_500.0;
@@ -178,11 +193,12 @@ impl LiveState {
                 )
             };
             if is_water {
-                if self.static_index.water_plane_z.is_none()
-                    && pod.transform.translation_xyz[2].is_finite()
-                {
-                    self.static_index.water_plane_z = Some(pod.transform.translation_xyz[2]);
-                }
+                // Keep the LOWEST ocean surface across ALL water planes (zone plane at
+                // `-5000.0` iterated first must never shadow the ocean at `-14460.2`).
+                consider_water_plane_z(
+                    &mut self.static_index.water_plane_z,
+                    pod.transform.translation_xyz[2],
+                );
                 continue;
             }
             if skip_vol {
@@ -624,5 +640,23 @@ mod tests {
             .map(|inst| inst.rows[0][3])
             .collect();
         assert_eq!(xs, vec![1_200.0, 3_000.0, 4_400.0]);
+    }
+
+    #[test]
+    fn water_plane_z_keeps_lowest_ocean_surface_regardless_of_order() {
+        // Stage 3.1 regression: AWaterZone plane (-5000.0) iterated BEFORE the ocean
+        // plane (-14460.2) must not shadow it (first-plane-wins floated beach clutter
+        // ~95 m above the shoreline so every instance was distance-culled).
+        let mut wz: Option<f64> = None;
+        consider_water_plane_z(&mut wz, -5_000.0);
+        consider_water_plane_z(&mut wz, -14_460.2);
+        consider_water_plane_z(&mut wz, -13_000.0);
+        assert_eq!(wz, Some(-14_460.2));
+        // Reverse order resolves identically; non-finite values never poison the result.
+        let mut wz: Option<f64> = None;
+        consider_water_plane_z(&mut wz, -14_460.2);
+        consider_water_plane_z(&mut wz, f64::NAN);
+        consider_water_plane_z(&mut wz, -5_000.0);
+        assert_eq!(wz, Some(-14_460.2));
     }
 }

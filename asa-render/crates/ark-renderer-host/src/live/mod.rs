@@ -60,7 +60,7 @@ use cache_mesh::{
     nanite_decode_stats, CachedIsmBatch, CachedLandscapeTile, CachedMeshMeta, CachedSkeletalMeta,
 };
 use cache_tex::{build_instance_shading, new_material_table_with_sentinel, CachedMaterialInfo};
-use cull_ism::{cull_ism_scene, IsmSceneIndex, IsmShardScratch};
+use cull_ism::{cull_ism_scene, IsmSceneIndex, IsmShardScratch, CLUTTER_NEAR_PROTECT_DIST_SQ};
 use cull_static::{cull_static_scene, StaticSceneIndex};
 
 #[allow(unused_imports)]
@@ -2542,6 +2542,14 @@ impl LiveState {
         if !self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL) && self.has_water_level {
             ue_truth.water_level_z = self.water_level_z as f32;
         }
+        // Stage 3.1: the pod's `water_level_z` can be the `-5000.0 cm` AWaterZone mesh
+        // reference while the resolved ocean surface (lowest of pod / submitted / static
+        // ocean plane) is `-14460.2 cm` — the exact value bound on GPU. Report the
+        // resolved ocean elevation as UE truth so E006 compares like-for-like instead
+        // of flagging a phantom `9460.2 cm` drift.
+        if let Some(resolved_z) = self.resolve_water_plane_z() {
+            ue_truth.water_level_z = resolved_z as f32;
+        }
         let vulkan_uniforms = self.last_vulkan_lighting.clone();
         // If UE5's UVolumetricCloudComponent left LayerBottomAltitude at 0.0 (unset),
         // Vulkan intentionally retains its calibrated default (1.2 km) via LiveFrameParams::resolve();
@@ -3098,7 +3106,10 @@ fn submit_single_clutter_batch_into_pool(
                 continue;
             }
             let rad_sq = rad * rad;
-            if d2 > 640_000.0 && rad_sq < d2 * group.proj_ratio_sq {
+            // Stage 3.1: mirror the ISM/static near-field protection — ground clutter
+            // within 45 m is never projected-size culled (previously the gate engaged
+            // at 8 m, so coarse-ratio groups could vanish mid-shore).
+            if d2 > CLUTTER_NEAR_PROTECT_DIST_SQ && rad_sq < d2 * group.proj_ratio_sq {
                 proj_culled += 1;
                 continue;
             }
@@ -3736,6 +3747,117 @@ mod track8_landscape_clutter_tests {
         let on_disk = RenderParityAudit::from_file(&tmp).expect("from_file");
         assert_eq!(on_disk.frame_index, 42);
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn parity_audit_water_truth_uses_resolved_ocean_level() {
+        // Stage 3.1 regression: pod water = -5000.0 (AWaterZone reference) while the
+        // resolved ocean surface is -14460.2. UE truth must report the resolved
+        // ocean level (the value bound on GPU), not the zone reference.
+        use ark_ue_bridge::host_abi::SCENE_LIGHTING_HAS_WATER_LEVEL;
+        use ark_ue_bridge::SliceMemory;
+
+        let mut state = LiveState::new(128, 128, false, HostTelemetry::default());
+        state.scene_lighting = LiveSceneLightingPod {
+            present_flags: SCENE_LIGHTING_HAS_WATER_LEVEL,
+            water_level_z: -5_000.0,
+            ..Default::default()
+        };
+        state.static_index.water_plane_z = Some(-14_460.2);
+        state.last_vulkan_lighting.water_level_z = -14_460.2;
+
+        let audit = state.build_parity_audit_with_reader(&SliceMemory::new(0, &[]));
+        let sl = &audit.scene_lighting;
+        assert!(
+            (sl.ue_truth.water_level_z - (-14_460.2)).abs() < 0.1,
+            "UE truth water_level_z must be resolved ocean -14460.2, got {}",
+            sl.ue_truth.water_level_z
+        );
+        assert!(
+            (sl.ue_truth.water_level_z - sl.vulkan_uniforms.water_level_z).abs() <= 5.0,
+            "water_level_z drift must be <= 5.0 cm (ue={} vk={})",
+            sl.ue_truth.water_level_z,
+            sl.vulkan_uniforms.water_level_z
+        );
+    }
+
+    #[test]
+    fn landscape_driftwood_at_55m_survives_proj_cull_within_65m_end_cull() {
+        // Stage 3.1 regression: a 60 cm driftwood group with a 65 m UE end-cull was
+        // projected-size culled at ~55 m by the coarse 0.011^2 ratio. It must draw.
+        use ark_ue_bridge::live_mesh::landscape::{ClutterInstance, ClutterKind};
+
+        assert!(
+            recommended_clutter_proj_ratio_sq(60.0, 6_500.0) < 0.0110 * 0.0110,
+            "60 cm ground clutter must use the calibrated curve, not the coarse ratio"
+        );
+
+        let vp: Mat4 = [
+            [0.0f32, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let frustum = frustum_from_col_major(&vp);
+
+        let mut bucket_pool = FlatBucketPool::default();
+        let bidx = bucket_pool.intern(DrawBucketKey {
+            alpha_masked: false,
+            cast_shadow: false,
+            near_shadow: false,
+            shadow_only: false,
+            mesh_key: 0xD12F,
+            section_first_index: 0,
+            section_index_count: 36,
+            texture_key: 0,
+            two_sided: false,
+        });
+        let mk_inst = |x: f32| ClutterInstance {
+            variety_id: 0,
+            mesh_ptr: 0xD12F,
+            clutter_kind: ClutterKind::Driftwood,
+            world_position: [f64::from(x), 0.0, 0.0],
+            rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+            scale_xyz: [1.0, 1.0, 1.0],
+            surface_normal: [0.0, 0.0, 1.0],
+            layer_weight: 0.9,
+            start_cull_cm: 4_000.0,
+            end_cull_cm: 6_500.0,
+            tile_relative_rows: [
+                [1.0, 0.0, 0.0, x],
+                [0.0, 1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, 0.0],
+            ],
+        };
+        let groups = vec![CachedClutterGroup {
+            mesh_radius_cm: 60.0,
+            proj_ratio_sq: recommended_clutter_proj_ratio_sq(60.0, 6_500.0),
+            buckets: vec![PrecomputedBucketRef {
+                bucket_idx: bidx,
+                tint: [1.0; 4],
+                mat_params: [0.8, 0.0, 0.0, 0.0],
+            }],
+            instances: vec![mk_inst(3_000.0), mk_inst(5_500.0)],
+        }];
+        let (local_center, local_extent) = compute_clutter_batch_bounds(&groups);
+        let batch = CachedLandscapeClutter {
+            tile_origin: [0.0; 3],
+            local_center,
+            local_extent,
+            max_end_cull_cm: 6_500.0,
+            groups,
+        };
+
+        let (drawn, proj_culled) = submit_single_clutter_batch_into_pool(
+            &batch,
+            [0.0f64; 3],
+            &frustum,
+            None,
+            &mut bucket_pool,
+        );
+        assert_eq!(drawn, 2, "30 m and 55 m driftwood within 65 m end-cull must draw");
+        assert_eq!(proj_culled, 0);
+        assert_eq!(bucket_pool.vecs[bidx as usize].len(), 2);
     }
 
     #[test]

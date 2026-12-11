@@ -1315,7 +1315,20 @@ pub(super) fn build_mesh_meta(
         || lower.contains("water_plane")
         || lower.contains("ocean_plane")
         || lower.contains("waterbody")
-        || lower.contains("watermesh");
+        || lower.contains("watermesh")
+        // Stage 3.1: ASA ocean surface assets named e.g. `SM_Ocean` / `OceanSurface`
+        // match none of the substrings above; recognize a huge, near-flat ocean-named
+        // sheet geometrically so `static_index.water_plane_z` finds the true ocean
+        // (`-14460.2 cm`) instead of falling back to the `-5000.0 cm` zone plane.
+        || (lower.contains("ocean")
+            && lower.contains("surface")
+            && extent[0] > 100_000.0
+            && extent[1] > 100_000.0
+            && extent[2] < 1_000.0)
+        || (lower.contains("ocean")
+            && extent[0] > 100_000.0
+            && extent[1] > 100_000.0
+            && extent[2] < 100.0);
     let skip_as_volume = is_volume_or_sky_name(&lower);
     let is_hlod = lower.contains("hlod") || lower.contains("impostor");
     let is_underwater_prop = lower.contains("sponge")
@@ -2206,6 +2219,51 @@ mod tests {
             missing_tan.is_empty(),
             "normal-mapped mesh with real 48 B LiveVertex tangents must emit 0 E008 missing_vertex_tangents errors, got: {missing_tan:?}"
         );
+    }
+
+    #[test]
+    fn ocean_surface_sheet_classified_as_water_plane() {
+        // Stage 3.1: a huge near-flat ocean sheet whose name matches none of the legacy
+        // substrings must still classify as a water plane (so its `-14460.2 cm` surface
+        // feeds `resolve_water_plane_z`); small ocean-named rocks must not.
+        let sheet = MeshTriangles {
+            positions: vec![
+                [-200_000.0, -200_000.0, 0.0],
+                [200_000.0, -200_000.0, 0.0],
+                [200_000.0, 200_000.0, 10.0],
+                [-200_000.0, 200_000.0, 0.0],
+            ],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            tangents: vec![[1.0, 0.0, 0.0, 1.0]; 4],
+            uvs: vec![[0.0, 0.0]; 4],
+            indices: vec![0, 1, 2],
+            sections: vec![MeshSection {
+                material_index: 0,
+                first_index: 0,
+                num_triangles: 1,
+            }],
+            render_data_ptr: 0x1000,
+            lod_index: 0,
+        };
+        let meta = build_mesh_meta(&sheet, None, "SM_Ocean".into(), vec![0x9000]);
+        assert!(meta.is_water_plane, "huge flat SM_Ocean sheet must be a water plane");
+
+        let rock = MeshTriangles {
+            positions: vec![[0.0, 0.0, 0.0], [50.0, 0.0, 0.0], [0.0, 50.0, 40.0]],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            tangents: vec![[1.0, 0.0, 0.0, 1.0]; 3],
+            uvs: vec![[0.0, 0.0]; 3],
+            indices: vec![0, 1, 2],
+            sections: vec![MeshSection {
+                material_index: 0,
+                first_index: 0,
+                num_triangles: 1,
+            }],
+            render_data_ptr: 0x1000,
+            lod_index: 0,
+        };
+        let meta = build_mesh_meta(&rock, None, "SM_OceanRock_01".into(), vec![0x9000]);
+        assert!(!meta.is_water_plane, "small ocean-named rock must not be a water plane");
     }
 
     #[test]

@@ -626,6 +626,19 @@ fn is_achromatic_near_white(c: [f32; 4]) -> bool {
     sat < 0.08 && min_c >= 0.85
 }
 
+/// Saturation-only achromatic test (any brightness level). Stage 3.1: an authored
+/// mid-grey UE5 vector parameter such as `[0.8, 0.8, 0.8]` on `MI_Shared_Rocks` is
+/// still neutral — it must not block warm-sandstone calibration the way the
+/// near-white-only test did.
+fn is_achromatic(c: [f32; 4]) -> bool {
+    if !c[0].is_finite() || !c[1].is_finite() || !c[2].is_finite() {
+        return false;
+    }
+    let max_c = c[0].max(c[1]).max(c[2]);
+    let min_c = c[0].min(c[1]).min(c[2]);
+    (max_c - min_c) / max_c.max(1e-4) < 0.08
+}
+
 /// Returns `true` for shared/tileable rock materials (`MI_Shared_Rocks`, `T_Rock_01_Albedo`,
 /// `WorldAligned` cliff masters) whose base texture is a repeating tileable surface intended
 /// for world-space triplanar mapping rather than stretched 1x cliff UVs.
@@ -751,13 +764,8 @@ pub(super) fn maybe_calibrate_neutral_rock_tint(
     ) {
         return false;
     }
-    let tint_is_neutral = resolved
-        .color_tint
-        .is_none_or(is_achromatic_near_white)
-        && resolved
-            .base
-            .base_color
-            .is_none_or(is_achromatic_near_white);
+    let tint_is_neutral = resolved.color_tint.is_none_or(is_achromatic)
+        && resolved.base.base_color.is_none_or(is_achromatic);
     if !tint_is_neutral {
         return false;
     }
@@ -4390,6 +4398,30 @@ mod tests {
             Some(neutral_grey),
         ));
         assert!(snow_rock.color_tint.is_none());
+    }
+
+    #[test]
+    fn mi_shared_rocks_grey_vector_param_still_calibrates_warm_sandstone() {
+        // Stage 3.1: an authored mid-grey UE5 base-color vector parameter
+        // ([0.8, 0.8, 0.8]) is achromatic and must not block warm calibration.
+        let mut rocks = ResolvedMaterialPbr::default();
+        rocks.base.material_name = "MI_Shared_Rocks".into();
+        rocks.base.texture_name = "T_Rock_01_Albedo".into();
+        rocks.base.base_color = Some([0.8, 0.8, 0.8, 1.0]);
+        let neutral_grey = AlbedoMipSummary {
+            mean_rgb: [0.58, 0.57, 0.56],
+            mean_alpha: 1.0,
+            saturation: 0.03,
+            luma_stddev: 0.11,
+        };
+        assert!(maybe_calibrate_neutral_rock_tint(
+            &mut rocks,
+            &RecoveredMaterialExtras::default(),
+            false,
+            false,
+            Some(neutral_grey),
+        ));
+        assert_eq!(rocks.color_tint, Some(WARM_ISLAND_SANDSTONE_TINT));
     }
 
     #[test]
