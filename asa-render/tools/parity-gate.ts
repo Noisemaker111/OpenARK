@@ -147,9 +147,15 @@ export const TRACK9_REGIONS_TEXT = [
 // Regional parity parsing (JSON shapes + markdown/plain/key=value text tables)
 // ============================================================================
 
+const ANSI_ESCAPE_RE = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
+
+function stripAnsi(s: string): string {
+  return s.replace(ANSI_ESCAPE_RE, "");
+}
+
 function canonicalRegion(raw: unknown): RegionalName | null {
   if (typeof raw !== "string") return null;
-  const cleaned = raw.trim().replace(/`/g, "");
+  const cleaned = stripAnsi(raw).trim().replace(/`/g, "").trim();
   const hit = REGIONAL_NAMES.find((n) => n.toLowerCase() === cleaned.toLowerCase());
   return hit ?? null;
 }
@@ -158,9 +164,11 @@ function canonicalRegion(raw: unknown): RegionalName | null {
 export function parseMetricNumber(v: unknown): number | null {
   if (typeof v === "number") return Number.isFinite(v) ? v : null;
   if (typeof v === "string") {
-    const m = v.replace(/,/g, "").match(/[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?/);
+    // Anchored: the whole (trimmed) token must be a number with an optional
+    // `%`/`x` suffix. Junk like "NaN123" or "abc123" must NOT yield 123.
+    const m = stripAnsi(v).trim().replace(/`/g, "").replace(/,/g, "").match(/^([-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?)\s*[%xX]?$/);
     if (!m) return null;
-    const n = Number(m[0]);
+    const n = Number(m[1]);
     return Number.isFinite(n) ? n : null;
   }
   return null;
@@ -173,10 +181,11 @@ function pickNum(obj: Record<string, unknown>, keys: string[]): number | null {
   return null;
 }
 
-/** Scores arrive as percent (42.9) or fraction (0.429); normalize to [0, 1]. */
+/** Scores arrive as percent (42.9) or fraction (0.429); normalize to [0, 1]. Out-of-range scores are invalid -> null. */
 function normalizeScore(v: number | null): number | null {
-  if (v === null) return null;
-  return v > 1 ? round(v / 100, 6) : round(v, 6);
+  if (v === null || !Number.isFinite(v)) return null;
+  const scaled = v > 1 ? v / 100 : v;
+  return scaled >= 0 && scaled <= 1 ? round(scaled, 6) : null;
 }
 
 function round(v: number, digits = 4): number {
@@ -302,7 +311,7 @@ function parseTextRegions(text: string): RegionalParityRegion[] {
   };
 
   for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
+    const line = stripAnsi(rawLine).trim();
     if (!line) continue;
 
     // Markdown pipe row.
@@ -404,15 +413,24 @@ export function extractBudgetHints(input: unknown): GpuBudgetInput {
  * then region name, so the ranking is fully deterministic.
  */
 export function rankWorstRegions(regions: readonly RegionalParityRegion[], topN = 3): WorstRegion[] {
-  const n = Math.max(1, Math.floor(topN));
-  return regions
-    .filter((r) => r.region !== "all")
+  if (typeof topN !== "number" || Number.isNaN(topN) || topN <= 0) return [];
+  const n = Number.isFinite(topN) ? Math.floor(topN) : Number.MAX_SAFE_INTEGER;
+  const seen = new Set<string>();
+  const eligible: RegionalParityRegion[] = [];
+  for (const r of regions) {
+    if (r.region === "all") continue;
+    if (typeof r.score !== "number" || !Number.isFinite(r.score)) continue;
+    if (seen.has(r.region)) continue;
+    seen.add(r.region);
+    eligible.push(r);
+  }
+  return eligible
     .sort((a, b) => {
-      const sa = a.score ?? Number.POSITIVE_INFINITY;
-      const sb = b.score ?? Number.POSITIVE_INFINITY;
+      const sa = a.score as number;
+      const sb = b.score as number;
       if (sa !== sb) return sa - sb;
-      const da = a.delta_e ?? -1;
-      const db = b.delta_e ?? -1;
+      const da = typeof a.delta_e === "number" && Number.isFinite(a.delta_e) ? a.delta_e : -1;
+      const db = typeof b.delta_e === "number" && Number.isFinite(b.delta_e) ? b.delta_e : -1;
       if (da !== db) return db - da;
       return a.region.localeCompare(b.region);
     })
@@ -428,11 +446,19 @@ export function evaluateGpuBudget(input: GpuBudgetInput): GpuBudgetVerdict {
   const gpuMs = typeof input.gpu_ms === "number" && Number.isFinite(input.gpu_ms) ? input.gpu_ms : null;
   const vramGb = typeof input.vram_gb === "number" && Number.isFinite(input.vram_gb) ? input.vram_gb : null;
   const reportedFps = typeof input.fps === "number" && Number.isFinite(input.fps) ? input.fps : null;
-  const fps = reportedFps ?? (gpuMs !== null && gpuMs > 0 ? 1000 / gpuMs : null);
+  const derivedFps = gpuMs !== null && gpuMs > 0 ? 1000 / gpuMs : null;
+  const fps =
+    reportedFps !== null && Number.isFinite(reportedFps)
+      ? reportedFps
+      : derivedFps !== null && Number.isFinite(derivedFps)
+        ? derivedFps
+        : null;
 
   const failures: string[] = [];
   if (gpuMs === null) {
     failures.push(`gpu_ms missing: cannot prove the <= ${GPU_BUDGET_MS} ms (${FPS_FLOOR}+ FPS) budget — fail closed`);
+  } else if (gpuMs <= 0) {
+    failures.push(`gpu_ms=${gpuMs} <= 0 is not a real GPU frame time — dead/invalid timer, fail closed`);
   } else if (gpuMs > GPU_BUDGET_MS) {
     failures.push(
       `gpu_ms=${gpuMs} > ${GPU_BUDGET_MS} ms budget — DISQUALIFIED from ${FPS_FLOOR}+ FPS (200 FPS requires <= 5.0 ms total GPU frame time)`,
@@ -440,15 +466,20 @@ export function evaluateGpuBudget(input: GpuBudgetInput): GpuBudgetVerdict {
   }
   if (vramGb === null) {
     failures.push(`vram_gb missing: cannot prove the <= ${VRAM_BUDGET_GB} GiB VRAM budget — fail closed`);
+  } else if (vramGb <= 0) {
+    failures.push(`vram_gb=${vramGb} <= 0 is not a real VRAM reading — fail closed`);
   } else if (vramGb > VRAM_BUDGET_GB) {
     failures.push(`vram_gb=${vramGb} > ${VRAM_BUDGET_GB} GiB budget (RTX 3070 1080p cap)`);
+  }
+  if (reportedFps !== null && reportedFps <= 0) {
+    failures.push(`fps=${reportedFps} <= 0 is not a real frame rate — fail closed`);
   }
   if (reportedFps !== null && reportedFps < FPS_FLOOR && gpuMs !== null && gpuMs > GPU_BUDGET_MS) {
     failures.push(`fps=${reportedFps} < ${FPS_FLOOR} and gpu_ms=${gpuMs} > ${GPU_BUDGET_MS} ms — off the 200+ FPS trajectory`);
   }
 
   const trajectory: GpuBudgetVerdict["trajectory"] =
-    gpuMs === null ? "unknown" : gpuMs <= GPU_BUDGET_MS ? "on_track" : "off_track";
+    gpuMs === null || gpuMs <= 0 ? "unknown" : gpuMs <= GPU_BUDGET_MS ? "on_track" : "off_track";
 
   return {
     ok: failures.length === 0,
@@ -490,8 +521,9 @@ export function parseLintReport(input: unknown, source = "lint-report"): LintSta
           if (failed) { byCode[code].errors++; errors++; } else { byCode[code].warnings++; warnings++; }
         }
       }
+      const sawAnyCode = Object.values(byCode).some((s) => s.status !== "NO_EVIDENCE");
       return {
-        ok: errors === 0,
+        ok: sawAnyCode && errors === 0,
         error_count: errors,
         warning_count: warnings,
         failing_codes: LINT_CODES.filter((c) => byCode[c].status === "FAIL"),
@@ -503,28 +535,65 @@ export function parseLintReport(input: unknown, source = "lint-report"): LintSta
   } else if (input && typeof input === "object") {
     obj = input as Record<string, unknown>;
   }
-  if (obj === null) throw new Error(`unparseable lint report from ${source}`);
+  if (obj === null) {
+    const byCode: Record<string, LintCodeStatus> = {};
+    for (const code of LINT_CODES) byCode[code] = { code, status: "NO_EVIDENCE", errors: 0, warnings: 0 };
+    return {
+      ok: false,
+      error_count: 1,
+      warning_count: 0,
+      failing_codes: [],
+      by_code: byCode,
+      pillars: [],
+      source,
+    };
+  }
 
-  const diagnostics = Array.isArray(obj.diagnostics) ? (obj.diagnostics as Array<Record<string, unknown>>) : [];
+  const rawDiagnostics = Array.isArray(obj.diagnostics) ? obj.diagnostics : [];
+  const diagnostics: Array<Record<string, unknown>> = rawDiagnostics.filter(
+    (d): d is Record<string, unknown> => !!d && typeof d === "object",
+  );
+  const isErrorDiag = (d: Record<string, unknown>): boolean => {
+    const severity = String(d.severity ?? "").toLowerCase();
+    const code = String(d.code ?? "").trim().toUpperCase();
+    return /error|fatal|critical|fail/.test(severity) || /^E\d{3}$/.test(code);
+  };
   const byCode: Record<string, LintCodeStatus> = {};
   for (const code of LINT_CODES) byCode[code] = { code, status: "PASS", errors: 0, warnings: 0 };
   for (const d of diagnostics) {
     const code = String(d.code ?? "").toUpperCase();
     if (!(code in byCode)) continue;
-    const severity = String(d.severity ?? "").toLowerCase();
-    if (severity.includes("error") || code.startsWith("E")) {
+    if (isErrorDiag(d)) {
       byCode[code].status = "FAIL";
       byCode[code].errors++;
     } else {
       byCode[code].warnings++;
     }
   }
-  let errorCount = parseMetricNumber(obj.error_count) ?? diagnostics.filter((d) => String(d.code ?? "").startsWith("E")).length;
-  let warningCount = parseMetricNumber(obj.warning_count) ?? 0;
-  if (parseMetricNumber(obj.error_count) === null && diagnostics.length > 0) {
-    errorCount = Object.values(byCode).reduce((a, c) => a + c.errors, 0);
-    warningCount = Object.values(byCode).reduce((a, c) => a + c.warnings, 0);
+  const diagErrors = diagnostics.filter(isErrorDiag).length;
+  const diagWarnings = diagnostics.length - diagErrors;
+  const rawErrorCount = parseMetricNumber(obj.error_count);
+  const rawWarningCount = parseMetricNumber(obj.warning_count);
+  const errorCountMalformed =
+    "error_count" in obj &&
+    (rawErrorCount === null || (rawErrorCount !== null && rawErrorCount < 0) || !Number.isFinite(rawErrorCount));
+  const warningCountMalformed =
+    "warning_count" in obj && (rawWarningCount === null || (rawWarningCount !== null && rawWarningCount < 0));
+  let errorCount = rawErrorCount !== null && rawErrorCount >= 0 ? rawErrorCount : diagErrors;
+  if (errorCountMalformed) errorCount = Math.max(errorCount, 1);
+  errorCount = Math.max(errorCount, diagErrors);
+  let warningCount = rawWarningCount !== null && rawWarningCount >= 0 ? rawWarningCount : diagWarnings;
+  warningCount = Math.max(warningCount, diagWarnings);
+  if (warningCountMalformed) warningCount = Math.max(warningCount, 1);
+  if (diagnostics.length > 0 && errorCount === 0 && warningCount === 0) {
+    errorCount = diagErrors;
+    warningCount = diagWarnings;
   }
+  // An empty/malformed report is no evidence — never a PASS.
+  const malformedReport =
+    errorCountMalformed ||
+    warningCountMalformed ||
+    (!(("error_count" in obj) || ("diagnostics" in obj)) && diagnostics.length === 0);
   const pillars = Array.isArray(obj.pillar_summary)
     ? (obj.pillar_summary as Array<Record<string, unknown>>).map((p) => ({
         pillar: String(p.pillar ?? ""),
@@ -534,7 +603,7 @@ export function parseLintReport(input: unknown, source = "lint-report"): LintSta
       }))
     : [];
   return {
-    ok: errorCount === 0,
+    ok: errorCount === 0 && !malformedReport,
     error_count: errorCount,
     warning_count: warningCount,
     failing_codes: LINT_CODES.filter((c) => byCode[c].status === "FAIL"),
@@ -556,17 +625,46 @@ export interface ScorecardInput {
   meta?: Record<string, unknown>;
 }
 
+const METRIC_KEYS = ["score", "ssim", "delta_e", "hf_ratio", "edge_corr", "contrast", "d_luma"] as const;
+
+function regionHasInvalidMetric(r: RegionalParityRegion): boolean {
+  for (const key of METRIC_KEYS) {
+    const v = r[key];
+    if (v === null || v === undefined) continue;
+    if (typeof v !== "number" || !Number.isFinite(v)) return true;
+  }
+  if (typeof r.score === "number" && Number.isFinite(r.score) && (r.score < 0 || r.score > 1)) return true;
+  return false;
+}
+
 export function buildScorecard(input: ScorecardInput): ParityScorecard {
   const budget = evaluateGpuBudget(input.budget);
   const present = new Set(input.regions.map((r) => r.region));
   const missing = REGIONAL_NAMES.filter((n) => !present.has(n));
-  const allScore = input.regions.find((r) => r.region === "all")?.score ?? null;
-  const scored = input.regions.filter((r) => r.region !== "all" && r.score !== null);
+  const allRaw = input.regions.find((r) => r.region === "all")?.score ?? null;
+  const allScore = typeof allRaw === "number" && Number.isFinite(allRaw) && allRaw >= 0 && allRaw <= 1 ? allRaw : null;
+  const scored = input.regions.filter(
+    (r) => r.region !== "all" && typeof r.score === "number" && Number.isFinite(r.score) && r.score >= 0 && r.score <= 1,
+  );
   const meanExclAll = scored.length > 0 ? round(scored.reduce((a, r) => a + (r.score as number), 0) / scored.length, 4) : null;
   const worst = rankWorstRegions(input.regions, 1)[0] ?? null;
 
   const failures: string[] = [...budget.failures];
   if (missing.length > 0) failures.push(`missing regional parity rows: ${missing.join(", ")}`);
+  const counts = new Map<string, number>();
+  for (const r of input.regions) counts.set(r.region, (counts.get(r.region) ?? 0) + 1);
+  const dupes = [...counts.entries()].filter(([, n]) => n > 1).map(([name]) => name);
+  if (dupes.length > 0) failures.push(`duplicate regional parity rows: ${dupes.join(", ")}`);
+  const invalidRegions = input.regions.filter(regionHasInvalidMetric).map((r) => r.region);
+  if (invalidRegions.length > 0) {
+    failures.push(`invalid regional parity score/metric values (NaN, Infinity, or score outside [0,1]): ${[...new Set(invalidRegions)].join(", ")}`);
+  }
+  if (!input.regions.some((r) => r.region !== "all")) {
+    failures.push("no non-`all` regional parity rows — nothing to rank, fail closed");
+  }
+  if (allScore === null && present.has("all")) {
+    failures.push("`all` region score is missing or invalid (NaN/Infinity/outside [0,1])");
+  }
   if (input.lint === null) {
     failures.push("lint status missing (no ark-render-lint E001–E010 evidence) — fail closed, never PASS on no evidence");
   } else if (!input.lint.ok) {
@@ -589,7 +687,16 @@ export function buildScorecard(input: ScorecardInput): ParityScorecard {
       worst_score: worst?.score ?? null,
       worst_diagnosis: worst?.diagnosis ?? null,
     },
-    regions: [...input.regions],
+    regions: input.regions.map((r) => ({
+    ...r,
+    score: typeof r.score === "number" && Number.isFinite(r.score) && r.score >= 0 && r.score <= 1 ? r.score : null,
+    ssim: typeof r.ssim === "number" && Number.isFinite(r.ssim) ? r.ssim : null,
+    delta_e: typeof r.delta_e === "number" && Number.isFinite(r.delta_e) ? r.delta_e : null,
+    hf_ratio: typeof r.hf_ratio === "number" && Number.isFinite(r.hf_ratio) ? r.hf_ratio : null,
+    edge_corr: typeof r.edge_corr === "number" && Number.isFinite(r.edge_corr) ? r.edge_corr : null,
+    contrast: typeof r.contrast === "number" && Number.isFinite(r.contrast) ? r.contrast : null,
+    d_luma: typeof r.d_luma === "number" && Number.isFinite(r.d_luma) ? r.d_luma : null,
+  })),
     worst_regions: rankWorstRegions(input.regions, input.topN ?? 3),
     lint_status: input.lint,
     failures,
