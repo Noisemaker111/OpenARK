@@ -1790,6 +1790,15 @@ pub(crate) fn pipeline_pso_validation_detail(handle: &ArkVkPipelineHandle, pso_h
     lock_recover(&handle.state).router.get_pso(pso_hash).and_then(|e| e.validation_detail.clone())
 }
 
+/// Crate-internal diagnostic accessor: the most recent receipt's fallback detail
+/// (e.g. the exact missing binding from `validate_real_pass_bindings`), so offline
+/// replay can report *why* a real-resource submit stayed UNBOUND instead of a bare
+/// status code. Does not change the public `'ARKV'` ABI.
+#[must_use]
+pub(crate) fn pipeline_last_fallback_detail(handle: &ArkVkPipelineHandle) -> Option<String> {
+    lock_recover(&handle.state).router.last_receipt().and_then(|r| r.fallback_detail.clone())
+}
+
 /// Crate-internal proof accessor: clones the pipeline's Vulkan device context (if GPU-backed)
 /// so offline replay can attach a Khronos validation debug messenger to the *same* instance the
 /// `'ARKV'` bridge submitted through. Does not change the public `'ARKV'` ABI.
