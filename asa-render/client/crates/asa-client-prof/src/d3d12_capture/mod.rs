@@ -21,7 +21,7 @@ pub mod hooks;
 pub mod pso_stream;
 pub mod resources;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -323,6 +323,232 @@ impl VtableOrigTable {
         self.uniform_orig.store(0, Ordering::Release);
         self.first_orig.store(0, Ordering::Release);
         self.count.store(0, Ordering::Release);
+    }
+
+    /// Records a vtable whose slots ALREADY point at our detours (NVIDIA per-command-list heap
+    /// vtables copied from the already-patched template) under its known shared original.
+    /// Returns `true` only when this call newly recorded the vtable; `false` when it was already
+    /// present or either pointer is invalid. Never overwrites an existing exact original, so a
+    /// mixed-orig table is never poisoned with a guessed fallback mapping.
+    pub fn record_prehooked(&self, vtable: usize, known_orig: usize) -> bool {
+        if vtable <= VTABLE_MIXED_ORIG_SENTINEL || known_orig <= VTABLE_MIXED_ORIG_SENTINEL {
+            return false;
+        }
+        if self.lookup_exact(vtable).is_some() {
+            return false;
+        }
+        self.insert(vtable, known_orig) && self.lookup_exact(vtable) == Some(known_orig)
+    }
+}
+
+// =============================================================================
+// 0b. Heap-Vtable Seen Set, Memory Classification & Hook Planning (Pure)
+// =============================================================================
+
+/// Inline capacity of the lock-free fast path in [`SeenVtableSet`] before spillover.
+const SEEN_VTABLE_FAST_SLOTS: usize = 64;
+
+/// Lock-free-first set of command-list vtable pointers already fully hooked by this process.
+///
+/// NVIDIA's D3D12 driver allocates a fresh heap vtable per command list by copying the (already
+/// detour-patched) template, so `Reset` already points at our detour on a brand-new instance.
+/// Keying the "already hooked" decision only on the orig table therefore never records such a
+/// vtable and re-enters the slow path (QueryInterface + blocking runtime lock + `VirtualProtect`
+/// on transient heap memory) on EVERY `Reset`. This set is the fast gate: `contains` is atomic
+/// loads for the first [`SEEN_VTABLE_FAST_SLOTS`] vtables and a shared read lock thereafter, and
+/// callers additionally verify the live slots still hold our detours before skipping, so a freed
+/// heap address reused by a new command list is re-hooked instead of skipped forever.
+pub struct SeenVtableSet {
+    fast: [AtomicUsize; SEEN_VTABLE_FAST_SLOTS],
+    count: AtomicUsize,
+    spill: RwLock<Option<HashSet<usize>>>,
+}
+
+impl SeenVtableSet {
+    pub const fn new() -> Self {
+        Self {
+            fast: [const { AtomicUsize::new(0) }; SEEN_VTABLE_FAST_SLOTS],
+            count: AtomicUsize::new(0),
+            spill: RwLock::new(None),
+        }
+    }
+
+    #[inline]
+    pub fn contains(&self, vtable: usize) -> bool {
+        if vtable <= 1 {
+            return false;
+        }
+        for slot in &self.fast {
+            let cur = slot.load(Ordering::Acquire);
+            if cur == vtable {
+                return true;
+            }
+            if cur == 0 {
+                return false;
+            }
+        }
+        let guard = self.spill.read().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().is_some_and(|set| set.contains(&vtable))
+    }
+
+    /// Marks `vtable` seen. Returns `true` only when this call newly recorded it.
+    pub fn insert_new(&self, vtable: usize) -> bool {
+        if vtable <= 1 {
+            return false;
+        }
+        for slot in &self.fast {
+            let cur = slot.load(Ordering::Acquire);
+            if cur == vtable {
+                return false;
+            }
+            if cur == 0 {
+                // Claim the empty slot; a lost CAS race means another thread claimed a slot
+                // (possibly this same vtable), so rescan from the top.
+                match slot.compare_exchange(0, vtable, Ordering::AcqRel, Ordering::Acquire) {
+                    Ok(_) => {
+                        self.count.fetch_add(1, Ordering::AcqRel);
+                        return true;
+                    }
+                    Err(_) => return self.insert_new(vtable),
+                }
+            }
+        }
+        let mut guard = self.spill.write().unwrap_or_else(|e| e.into_inner());
+        let set = guard.get_or_insert_with(HashSet::new);
+        if set.insert(vtable) {
+            self.count.fetch_add(1, Ordering::AcqRel);
+            true
+        } else {
+            false
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.count.load(Ordering::Acquire)
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn reset(&self) {
+        let mut guard = self.spill.write().unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+        for slot in &self.fast {
+            slot.store(0, Ordering::Release);
+        }
+        self.count.store(0, Ordering::Release);
+    }
+}
+
+impl Default for SeenVtableSet {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Win32 `MEM_*` state/type constants (`VirtualQuery` `MEMORY_BASIC_INFORMATION`).
+pub const MEM_FREE_STATE: u32 = 0x1_0000;
+pub const MEM_COMMIT_STATE: u32 = 0x1000;
+pub const MEM_PRIVATE_TYPE: u32 = 0x2_0000;
+pub const MEM_MAPPED_TYPE: u32 = 0x4_0000;
+pub const MEM_IMAGE_TYPE: u32 = 0x100_0000;
+
+/// Win32 `PAGE_*` protection constants relevant to vtable classification.
+pub const PAGE_NOACCESS: u32 = 0x01;
+pub const PAGE_READWRITE: u32 = 0x04;
+pub const PAGE_WRITECOPY: u32 = 0x08;
+pub const PAGE_EXECUTE_READWRITE: u32 = 0x40;
+pub const PAGE_EXECUTE_WRITECOPY: u32 = 0x80;
+pub const PAGE_GUARD: u32 = 0x100;
+
+/// Where a COM vtable's memory lives, as reported by `VirtualQuery` at patch time.
+/// Per-instance heap vtables (MEM_PRIVATE/MAPPED, writable) must never be `VirtualProtect`ed
+/// (protection flips cause TLB shootdowns across all cores) and must never be written back to
+/// on `detach()` (the allocation may already be freed and reused). Only image-backed static
+/// vtables are both `VirtualProtect`-patched and restored on `detach()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VtableMemoryKind {
+    /// Committed memory in a loaded image (driver/game `.rdata`): patch via `VirtualProtect`,
+    /// restore on `detach()`.
+    ImageBacked,
+    /// Committed writable heap/mapped memory (per-instance command-list vtables): patch by
+    /// direct atomic write, never restore on `detach()`.
+    WritableHeap,
+    /// Not committed, guarded/inaccessible, or indeterminate (e.g. `VirtualQuery` failed):
+    /// patch via `VirtualProtect` (legacy path), never restore on `detach()`.
+    Other,
+}
+
+/// Classifies vtable memory from raw `VirtualQuery` fields (pure; Win32 wrapper in `hooks.rs`).
+#[inline]
+pub const fn classify_vtable_memory(protect: u32, ty: u32, state: u32) -> VtableMemoryKind {
+    if state != MEM_COMMIT_STATE {
+        return VtableMemoryKind::Other;
+    }
+    if ty == MEM_IMAGE_TYPE {
+        return VtableMemoryKind::ImageBacked;
+    }
+    if protect & PAGE_GUARD != 0 || protect & PAGE_NOACCESS != 0 {
+        return VtableMemoryKind::Other;
+    }
+    let writable = protect & (PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY);
+    if writable != 0 {
+        VtableMemoryKind::WritableHeap
+    } else {
+        VtableMemoryKind::Other
+    }
+}
+
+/// `true` when patching this vtable requires `VirtualProtect` (anything but writable heap).
+#[inline]
+pub const fn vtable_needs_virtual_protect(kind: VtableMemoryKind) -> bool {
+    !matches!(kind, VtableMemoryKind::WritableHeap)
+}
+
+/// `true` when this vtable's slots may be written back during `detach()`: image-backed only.
+/// Heap vtables may be freed/reused by detach time and must never be touched.
+#[inline]
+pub const fn vtable_should_restore_on_detach(kind: VtableMemoryKind) -> bool {
+    matches!(kind, VtableMemoryKind::ImageBacked)
+}
+
+/// `true` when every live slot already holds its detour (same-length, non-empty slices).
+#[inline]
+pub const fn vtable_slots_all_hooked(slots: &[usize], detours: &[usize]) -> bool {
+    if slots.len() != detours.len() || slots.is_empty() {
+        return false;
+    }
+    let mut i = 0;
+    while i < slots.len() {
+        if slots[i] != detours[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// Decision for the dynamic command-list hook slow path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClVtableHookPlan {
+    /// Vtable is recorded seen AND its live slots still all hold our detours: skip entirely
+    /// (no QueryInterface, no blocking lock, no `VirtualProtect`).
+    SkipAlreadyHooked,
+    /// Patch any remaining slots, then record the vtable seen (once).
+    HookRemaining,
+}
+
+/// Pure fast-path decision combining the seen set with the live-slot verification that guards
+/// against freed-heap address reuse.
+#[inline]
+pub const fn plan_cl_vtable_hook(seen: bool, fully_hooked: bool) -> ClVtableHookPlan {
+    if seen && fully_hooked {
+        ClVtableHookPlan::SkipAlreadyHooked
+    } else {
+        ClVtableHookPlan::HookRemaining
     }
 }
 
@@ -1830,6 +2056,130 @@ mod tests {
         assert!(frame.passes[1].matched_filter);
         assert_eq!(frame.passes[0].total_draws(), 1);
         assert_eq!(frame.passes[1].total_draws(), 1);
+    }
+
+    #[test]
+    fn heap_vtable_with_prehooked_reset_is_recorded_once_and_never_repatched() {
+        const ORIG: usize = 0xAAAA_0000;
+        const DETOUR: usize = 0xBBBB_0000;
+        const TEMPLATE_VT: usize = 0x7FFC_0000_1000;
+        const HEAP_VT: usize = 0x2D51_80A9_848;
+        const RESET_SLOT: usize = 7;
+
+        // Template vtable registered first: all instances share one original (uniform).
+        let table = VtableOrigTable::new();
+        assert!(table.insert(TEMPLATE_VT, ORIG));
+        assert!(table.is_uniform());
+        assert_eq!(table.lookup(HEAP_VT), ORIG);
+
+        let seen = SeenVtableSet::new();
+        // Heap copy copied from the patched template: Reset already detour, the rest original.
+        let detours = [DETOUR; 26];
+        let mut slots = [ORIG; 26];
+        slots[RESET_SLOT] = DETOUR;
+        assert!(!vtable_slots_all_hooked(&slots, &detours));
+        assert_eq!(
+            plan_cl_vtable_hook(seen.contains(HEAP_VT), vtable_slots_all_hooked(&slots, &detours)),
+            ClVtableHookPlan::HookRemaining
+        );
+
+        // First encounter: patch only the slots not already detour (Reset is NOT re-patched),
+        // record the vtable in the orig table (uniform original) and in the seen set, once.
+        let shared_orig = table.lookup(HEAP_VT);
+        let mut patches = 0usize;
+        for (slot, &detour) in slots.iter_mut().zip(&detours) {
+            if *slot != detour {
+                *slot = detour;
+                patches += 1;
+            }
+        }
+        assert_eq!(patches, 25);
+        assert!(table.record_prehooked(HEAP_VT, shared_orig));
+        assert!(seen.insert_new(HEAP_VT));
+        assert_eq!(table.lookup_exact(HEAP_VT), Some(ORIG));
+
+        // Every later Reset: seen + live slots still detours -> skip with ZERO patches (and, in
+        // hooks.rs, zero QueryInterface / blocking lock / VirtualProtect on this path).
+        let mut reentry_patches = 0usize;
+        for &slot in &slots {
+            if slot == DETOUR {
+                continue;
+            }
+            reentry_patches += 1;
+        }
+        assert_eq!(reentry_patches, 0);
+        assert_eq!(
+            plan_cl_vtable_hook(seen.contains(HEAP_VT), vtable_slots_all_hooked(&slots, &detours)),
+            ClVtableHookPlan::SkipAlreadyHooked
+        );
+        // Recording is once-only: second attempts report "already recorded".
+        assert!(!table.record_prehooked(HEAP_VT, shared_orig));
+        assert!(!seen.insert_new(HEAP_VT));
+        assert_eq!(table.len(), 2);
+        assert_eq!(seen.len(), 1);
+
+        // Freed-address reuse guard: a new command list reusing HEAP_VT with original slots
+        // (only Reset copied pre-hooked) must NOT skip, seen or not.
+        let mut reused = [ORIG; 26];
+        reused[RESET_SLOT] = DETOUR;
+        assert_eq!(
+            plan_cl_vtable_hook(seen.contains(HEAP_VT), vtable_slots_all_hooked(&reused, &detours)),
+            ClVtableHookPlan::HookRemaining
+        );
+        // Invalid pointers are never recorded.
+        assert!(!table.record_prehooked(0, ORIG));
+        assert!(!table.record_prehooked(HEAP_VT, 0));
+        assert!(!seen.insert_new(0));
+        assert!(!vtable_slots_all_hooked(&slots[..25], &detours));
+        assert!(!vtable_slots_all_hooked(&[], &[]));
+    }
+
+    #[test]
+    fn heap_and_freed_vtables_are_never_virtual_protected_or_restored_on_detach() {
+        // Image-backed static vtable (driver .rdata): VirtualProtect patch + detach restore.
+        let image = classify_vtable_memory(0x02 /* PAGE_READONLY */, MEM_IMAGE_TYPE, MEM_COMMIT_STATE);
+        assert_eq!(image, VtableMemoryKind::ImageBacked);
+        assert!(vtable_needs_virtual_protect(image));
+        assert!(vtable_should_restore_on_detach(image));
+
+        // Per-instance heap vtable (NVIDIA command lists): direct write, NO VirtualProtect
+        // (no TLB shootdowns), and NEVER written back on detach (may be freed/reused).
+        for ty in [MEM_PRIVATE_TYPE, MEM_MAPPED_TYPE] {
+            let heap = classify_vtable_memory(PAGE_READWRITE, ty, MEM_COMMIT_STATE);
+            assert_eq!(heap, VtableMemoryKind::WritableHeap);
+            assert!(!vtable_needs_virtual_protect(heap));
+            assert!(!vtable_should_restore_on_detach(heap));
+        }
+
+        // Freed memory (state MEM_FREE, as VirtualQuery reports after free): never touched.
+        let freed = classify_vtable_memory(0, 0, MEM_FREE_STATE);
+        assert_eq!(freed, VtableMemoryKind::Other);
+        assert!(!vtable_should_restore_on_detach(freed));
+        // Guarded / no-access committed heap pages are likewise never restored.
+        let guarded = classify_vtable_memory(PAGE_READWRITE | PAGE_GUARD, MEM_PRIVATE_TYPE, MEM_COMMIT_STATE);
+        assert_eq!(guarded, VtableMemoryKind::Other);
+        assert!(!vtable_should_restore_on_detach(guarded));
+        let noaccess = classify_vtable_memory(PAGE_NOACCESS, MEM_PRIVATE_TYPE, MEM_COMMIT_STATE);
+        assert_eq!(noaccess, VtableMemoryKind::Other);
+        assert!(!vtable_should_restore_on_detach(noaccess));
+    }
+
+    #[test]
+    fn seen_vtable_set_spills_beyond_fast_slots_and_resets() {
+        let seen = SeenVtableSet::new();
+        assert!(seen.is_empty());
+        for i in 0..(SEEN_VTABLE_FAST_SLOTS + 40) {
+            let vt = 0x1000usize + i * 0x100;
+            assert!(seen.insert_new(vt), "new vtable {vt:#x}");
+            assert!(seen.contains(vt));
+            assert!(!seen.insert_new(vt), "duplicate vtable {vt:#x}");
+        }
+        assert_eq!(seen.len(), SEEN_VTABLE_FAST_SLOTS + 40);
+        assert!(!seen.contains(0xDEAD_0000));
+        seen.reset();
+        assert!(seen.is_empty());
+        assert!(!seen.contains(0x1000));
+        assert!(seen.insert_new(0x1000));
     }
 
     #[cfg(windows)]

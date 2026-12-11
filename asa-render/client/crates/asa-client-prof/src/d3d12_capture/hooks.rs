@@ -38,9 +38,11 @@ use super::resources::win_res::{
     srv_view_from_win32, uav_view_from_win32,
 };
 use super::{
-    CaptureConfig, CaptureStore, CapturedFrame, DrawOpKind, FrameTriggerMachine, PsoKind,
-    PsoRecord, ResourceOrigin, RootBindKind, SampleDescSummary, TriggerTransition,
-    VtableOrigTable, decode_pipeline_state_stream, decode_pix_event_name, flush_capture_atomic,
+    CaptureConfig, CaptureStore, CapturedFrame, ClVtableHookPlan, DrawOpKind, FrameTriggerMachine,
+    PsoKind, PsoRecord, ResourceOrigin, RootBindKind, SampleDescSummary, SeenVtableSet,
+    TriggerTransition, VtableMemoryKind, VtableOrigTable, classify_vtable_memory,
+    decode_pipeline_state_stream, decode_pix_event_name, flush_capture_atomic, plan_cl_vtable_hook,
+    vtable_needs_virtual_protect, vtable_should_restore_on_detach, vtable_slots_all_hooked,
 };
 use crate::host_abi::ClientHostApi;
 
@@ -67,6 +69,41 @@ const MAX_PIX_EVENT_BYTES: usize = 4096;
 #[link(name = "kernel32")]
 unsafe extern "system" {
     fn VirtualProtect(addr: *const c_void, sz: usize, new_prot: u32, old_prot: *mut u32) -> i32;
+    fn VirtualQuery(addr: *const c_void, buf: *mut MemoryBasicInformation, len: usize) -> usize;
+}
+
+/// Win32 `MEMORY_BASIC_INFORMATION` (x64 layout, 48 bytes) for vtable memory classification.
+#[repr(C)]
+struct MemoryBasicInformation {
+    base_address: *mut c_void,
+    allocation_base: *mut c_void,
+    allocation_protect: u32,
+    partition_id: u16,
+    _pad0: u16,
+    region_size: usize,
+    state: u32,
+    protect: u32,
+    ty: u32,
+    _pad1: u32,
+}
+
+/// Classifies the memory backing `vtable` via `VirtualQuery` (`Other` when the query fails).
+fn vtable_memory_kind(vtable: *mut usize) -> VtableMemoryKind {
+    if vtable.is_null() {
+        return VtableMemoryKind::Other;
+    }
+    let mut mbi: MemoryBasicInformation = unsafe { std::mem::zeroed() };
+    let queried = unsafe {
+        VirtualQuery(
+            vtable.cast(),
+            &mut mbi,
+            size_of::<MemoryBasicInformation>(),
+        )
+    };
+    if queried == 0 {
+        return VtableMemoryKind::Other;
+    }
+    classify_vtable_memory(mbi.protect, mbi.ty, mbi.state)
 }
 
 type PresentCheckedFn = unsafe extern "system" fn(*mut c_void, i32) -> i32;
@@ -161,11 +198,18 @@ decl_orig_statics!(
     ],
 );
 
+/// Vtables already fully hooked (template + per-instance heap copies whose `Reset` was copied
+/// pre-hooked from the patched template). Fast gate for `ensure_cl_vtable_hooked_raw`; always
+/// paired with a live-slot check so freed-address reuse re-hooks instead of skipping.
+static SEEN_CL_VTABLES: SeenVtableSet = SeenVtableSet::new();
+
 #[derive(Clone, Copy)]
 struct PatchedSlot {
     vtable: usize,
     slot: usize,
     orig_fn: usize,
+    /// Memory backing the vtable at patch time; only `ImageBacked` slots are restored on detach.
+    kind: VtableMemoryKind,
 }
 
 struct CaptureRuntime {
@@ -212,11 +256,23 @@ unsafe fn read_com_vtable(obj: *mut c_void) -> usize {
     }
 }
 
-unsafe fn patch_vtable_slot(vtable: *mut usize, slot: usize, new_fn: usize) -> Option<usize> {
+unsafe fn patch_vtable_slot(
+    vtable: *mut usize,
+    slot: usize,
+    new_fn: usize,
+    kind: VtableMemoryKind,
+) -> Option<usize> {
     if vtable.is_null() || new_fn == 0 {
         return None;
     }
     let entry = unsafe { vtable.add(slot) };
+    if !vtable_needs_virtual_protect(kind) {
+        // Writable heap vtable: direct atomic write only. `VirtualProtect` here flips page
+        // protection on live heap pages and forces TLB shootdowns on every core — the churn
+        // that, repeated per `Reset`, stalled map load (see `SeenVtableSet` fast gate).
+        let prev = unsafe { &*(entry as *const AtomicUsize) }.swap(new_fn, Ordering::AcqRel);
+        return Some(prev);
+    }
     let mut old_prot = 0u32;
     if unsafe { VirtualProtect(entry.cast(), size_of::<usize>(), PAGE_READWRITE, &mut old_prot) } == 0 {
         return None;
@@ -233,6 +289,7 @@ fn install_slot_once(
     slot: usize,
     detour: usize,
     orig_atomic: &AtomicUsize,
+    kind: VtableMemoryKind,
 ) -> bool {
     if vtable.is_null() {
         return false;
@@ -243,11 +300,11 @@ fn install_slot_once(
     }
     // Publish original BEFORE patching so concurrent callers never observe 0.
     let _ = orig_atomic.compare_exchange(0, current, Ordering::AcqRel, Ordering::Acquire);
-    if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour) } {
+    if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour, kind) } {
         if prev != current {
             orig_atomic.store(prev, Ordering::Release);
         }
-        patched.push(PatchedSlot { vtable: vtable as usize, slot, orig_fn: prev });
+        patched.push(PatchedSlot { vtable: vtable as usize, slot, orig_fn: prev, kind });
         true
     } else {
         false
@@ -260,12 +317,21 @@ fn install_vtable_slot_once(
     slot: usize,
     detour: usize,
     orig_table: &VtableOrigTable,
+    kind: VtableMemoryKind,
 ) -> bool {
     if vtable.is_null() {
         return false;
     }
     let current = unsafe { *vtable.add(slot) };
     if current == detour {
+        // Per-instance heap copies inherit detours from the patched template. Record this
+        // vtable under the shared original (uniform tables only — never guess on mixed
+        // tables) so `lookup_exact` hits and the vtable is recorded exactly once instead of
+        // re-entering the slow path on every call.
+        if orig_table.is_uniform() {
+            let known = orig_table.lookup(vtable as usize);
+            let _ = orig_table.record_prehooked(vtable as usize, known);
+        }
         return false;
     }
     // Fail closed on invalid pointers; always register the original BEFORE patching the vtable.
@@ -273,11 +339,11 @@ fn install_vtable_slot_once(
     if !orig_table.insert(vtable as usize, current) {
         return false;
     }
-    if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour) } {
+    if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour, kind) } {
         if prev != current {
             let _ = orig_table.upsert(vtable as usize, prev);
         }
-        patched.push(PatchedSlot { vtable: vtable as usize, slot, orig_fn: prev });
+        patched.push(PatchedSlot { vtable: vtable as usize, slot, orig_fn: prev, kind });
         true
     } else {
         false
@@ -315,29 +381,60 @@ fn cl_vtable_hooks() -> [(usize, usize, &'static VtableOrigTable); 26] {
     ]
 }
 
+/// `true` when every base command-list slot of `vt` currently holds its detour. Pure reads of
+/// live vtable memory (the object is alive at every call site); this is what makes a recorded
+/// seen vtable safe to skip even if its heap address was freed and reused.
+fn cl_vtable_fully_hooked(vt: usize) -> bool {
+    if vt <= 1 {
+        return false;
+    }
+    let mut slots = [0usize; 26];
+    let mut detours = [0usize; 26];
+    for (i, (slot, detour, _)) in cl_vtable_hooks().iter().enumerate() {
+        slots[i] = unsafe { *(vt as *const usize).add(*slot) };
+        detours[i] = *detour;
+    }
+    vtable_slots_all_hooked(&slots, &detours)
+}
+
 /// Hooks all command-list slots (plus `ID3D12GraphicsCommandList6::DispatchMesh`) on `cl`'s
 /// current COM vtable. Returns `(cl_vt_addr, newly_patched_slots)`.
 fn hook_command_list_vtable(rt: &mut CaptureRuntime, cl: &ID3D12GraphicsCommandList) -> (usize, usize) {
     let cl_vt = unsafe { *(cl.as_raw() as *const *mut usize) };
+    let vt_addr = cl_vt as usize;
+    let seen = SEEN_CL_VTABLES.contains(vt_addr);
+    if plan_cl_vtable_hook(seen, seen && cl_vtable_fully_hooked(vt_addr))
+        == ClVtableHookPlan::SkipAlreadyHooked
+    {
+        return (vt_addr, 0);
+    }
+    let kind = vtable_memory_kind(cl_vt);
     let mut newly_patched = 0usize;
     for (slot, detour, orig_table) in cl_vtable_hooks() {
-        if install_vtable_slot_once(&mut rt.patched_slots, cl_vt, slot, detour, orig_table) {
+        if install_vtable_slot_once(&mut rt.patched_slots, cl_vt, slot, detour, orig_table, kind) {
             newly_patched += 1;
         }
     }
     if let Ok(cl6) = cl.cast::<ID3D12GraphicsCommandList6>() {
         let cl6_vt = unsafe { *(cl6.as_raw() as *const *mut usize) };
+        let cl6_kind = vtable_memory_kind(cl6_vt);
         if install_vtable_slot_once(
             &mut rt.patched_slots,
             cl6_vt,
             vslot!(ID3D12GraphicsCommandList6_Vtbl, DispatchMesh),
             detour_cl6_dispatch_mesh as *const () as usize,
             &ORIG_CL_DISPATCH_MESH,
+            cl6_kind,
         ) {
             newly_patched += 1;
         }
     }
-    (cl_vt as usize, newly_patched)
+    // Record seen ONLY once every base slot verifiably holds its detour, so a partially
+    // patched (or address-reused) vtable always re-enters the slow path.
+    if cl_vtable_fully_hooked(vt_addr) {
+        let _ = SEEN_CL_VTABLES.insert_new(vt_addr);
+    }
+    (vt_addr, newly_patched)
 }
 
 /// Fast lock-free check + slow-path dynamic hook for any distinct command-list vtable discovered
@@ -347,8 +444,24 @@ fn ensure_cl_vtable_hooked_raw(cl_raw: *mut c_void, source: &str) {
         return;
     }
     let vt = unsafe { read_com_vtable(cl_raw) };
-    if vt <= 1 || ORIG_CL_RESET.lookup_exact(vt).is_some() {
+    if vt <= 1 {
         return;
+    }
+    // Fast path: heap vtables copied from the patched template are recorded seen on first
+    // hook (even though their Reset already pointed at our detour), so repeat Reset/Close/
+    // ExecuteCommandLists calls skip QueryInterface, the blocking runtime lock, and any
+    // VirtualProtect. The live-slot check guards against freed-address reuse.
+    let seen = SEEN_CL_VTABLES.contains(vt);
+    if plan_cl_vtable_hook(seen, seen && cl_vtable_fully_hooked(vt))
+        == ClVtableHookPlan::SkipAlreadyHooked
+    {
+        return;
+    }
+    if ORIG_CL_RESET.lookup_exact(vt).is_some() {
+        let _ = SEEN_CL_VTABLES.insert_new(vt);
+        if cl_vtable_fully_hooked(vt) {
+            return;
+        }
     }
     let Some(_g) = ReentrancyGuard::try_enter() else {
         return;
@@ -358,10 +471,23 @@ fn ensure_cl_vtable_hooked_raw(cl_raw: *mut c_void, source: &str) {
         return;
     };
     let cl_vt = unsafe { *(cl.as_raw() as *const *mut usize) } as usize;
-    if cl_vt <= 1 || ORIG_CL_RESET.lookup_exact(cl_vt).is_some() {
+    if cl_vt <= 1 {
+        return;
+    }
+    let seen = SEEN_CL_VTABLES.contains(cl_vt);
+    if plan_cl_vtable_hook(seen, seen && cl_vtable_fully_hooked(cl_vt))
+        == ClVtableHookPlan::SkipAlreadyHooked
+    {
         return;
     }
     with_rt_lock(|rt| {
+        // Re-check under the lock: a concurrent thread may have hooked this vtable already.
+        let seen = SEEN_CL_VTABLES.contains(cl_vt);
+        if plan_cl_vtable_hook(seen, seen && cl_vtable_fully_hooked(cl_vt))
+            == ClVtableHookPlan::SkipAlreadyHooked
+        {
+            return;
+        }
         let (hooked_vt, added) = hook_command_list_vtable(rt, &cl);
         if added > 0 {
             let cl_vtables = ORIG_CL_RESET.len();
@@ -460,10 +586,17 @@ pub fn detach() {
             rt.device = None;
             rt.direct_queue = None;
             for p in rt.patched_slots.into_iter().rev() {
-                let _ = unsafe { patch_vtable_slot(p.vtable as *mut usize, p.slot, p.orig_fn) };
+                // Only image-backed static vtables are restored. Heap vtables may already be
+                // freed/reused by detach time and must never be written back to.
+                if vtable_should_restore_on_detach(p.kind) {
+                    let _ = unsafe {
+                        patch_vtable_slot(p.vtable as *mut usize, p.slot, p.orig_fn, p.kind)
+                    };
+                }
             }
         }
     }
+    SEEN_CL_VTABLES.reset();
     reset_all_orig_statics();
 }
 
@@ -520,8 +653,9 @@ fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
         (vslot!(ID3D12Device_Vtbl, CreateCommittedResource), detour_create_committed_resource as *const () as usize, &ORIG_CREATE_COMMITTED_RES),
         (vslot!(ID3D12Device_Vtbl, CreatePlacedResource), detour_create_placed_resource as *const () as usize, &ORIG_CREATE_PLACED_RES),
     ];
+    let dev_kind = vtable_memory_kind(dev_vt);
     for (slot, detour, orig) in dev_hooks {
-        if install_slot_once(&mut rt.patched_slots, dev_vt, slot, detour, orig) {
+        if install_slot_once(&mut rt.patched_slots, dev_vt, slot, detour, orig, dev_kind) {
             dev_slots += 1;
         }
     }
@@ -533,6 +667,7 @@ fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
             vslot!(ID3D12Device2_Vtbl, CreatePipelineState),
             detour_create_pipeline_state as *const () as usize,
             &ORIG_CREATE_PIPELINE_STATE,
+            vtable_memory_kind(dev2_vt),
         ) {
             dev_slots += 1;
         }
@@ -545,6 +680,7 @@ fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
             vslot!(ID3D12Device4_Vtbl, CreateCommandList1),
             detour_create_command_list1 as *const () as usize,
             &ORIG_CREATE_COMMAND_LIST1,
+            vtable_memory_kind(dev4_vt),
         ) {
             dev_slots += 1;
         }
@@ -557,6 +693,7 @@ fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
         vslot!(ID3D12CommandQueue_Vtbl, ExecuteCommandLists),
         detour_queue_execute_command_lists as *const () as usize,
         &ORIG_QUEUE_EXECUTE_CMD_LISTS,
+        vtable_memory_kind(queue_vt),
     ));
 
     let mut cl_diag: Vec<String> = Vec::new();
@@ -1297,7 +1434,11 @@ unsafe extern "system" fn detour_cl_ia_set_vertex_buffers(cl: *mut c_void, start
         }
         let mut vb_binds: [(u32, usize, u64, u64, u32); 32] = [(0, 0, 0, 0, 0); 32];
         let mut vb_n = 0usize;
-        with_rt_lock(|rt| {
+        // Hot per-draw path: never BLOCK on CAPTURE_STATE when not capturing a frame.
+        // Cutover-only resolution uses try_lock and silently skips on contention (the draw
+        // then falls back to native in cutover); blocking here serialized every RHI thread
+        // behind Present/PSO work during map load and starved the game thread (GC watchdog).
+        let apply = |rt: &mut CaptureRuntime| {
             let store = &rt.store;
             if cap {
                 rt.frame.on_ia_set_vertex_buffers(store, cl as usize, start_slot, &views[..count]);
@@ -1325,7 +1466,12 @@ unsafe extern "system" fn detour_cl_ia_set_vertex_buffers(cl: *mut c_void, start
                     }
                 }
             }
-        });
+        };
+        if cap {
+            with_rt_lock(apply);
+        } else {
+            with_rt_trylock(apply);
+        }
         for &(slot, ptr, off, sz, stride) in &vb_binds[..vb_n] {
             crate::real_shader_cutover::on_cl_set_vertex_buffer(
                 cl as usize,
@@ -1355,7 +1501,9 @@ unsafe extern "system" fn detour_cl_ia_set_index_buffer(cl: *mut c_void, p_view:
         });
         let mut ib_bind: Option<crate::real_shader_cutover::BoundIndexBuffer> = None;
         let mut ib_clear = false;
-        with_rt_lock(|rt| {
+        // Same non-blocking rule as IASetVertexBuffers: cutover-only index resolution must
+        // never block on CAPTURE_STATE during map load (try_lock; skip cleanly on contention).
+        let apply = |rt: &mut CaptureRuntime| {
             let store = &rt.store;
             if cap {
                 rt.frame.on_ia_set_index_buffer(store, cl as usize, view);
@@ -1384,7 +1532,12 @@ unsafe extern "system" fn detour_cl_ia_set_index_buffer(cl: *mut c_void, p_view:
                     }
                 }
             }
-        });
+        };
+        if cap {
+            with_rt_lock(apply);
+        } else {
+            with_rt_trylock(apply);
+        }
         if ib_clear || ib_bind.is_some() {
             crate::real_shader_cutover::on_cl_set_index_buffer(cl as usize, ib_bind);
         }
