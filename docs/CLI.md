@@ -51,3 +51,18 @@ links to committed work and proof.
 Keep common workflows here and engine-specific flags in their owning runbooks.
 New public commands should be discoverable in the registry. The
 [usage audit](research/2026-12-10-openark-usage.md) records what led to the suite.
+
+## Fast Cargo habits
+
+- Add `--lib` to crate test/check runs: it skips building the `cdylib` and bins
+  a second time (e.g. `cargo test --manifest-path asa-render/crates/ark-dxil-vk/Cargo.toml --lib`).
+- Use `--profile fast` for local dev DLLs (`opt-level = 2`, no LTO, 16 codegen
+  units, incremental) instead of the release profile; it is defined in
+  `ark-dxil-vk` and `ark-render`.
+- Never toggle `RUSTFLAGS="-D warnings"` between runs: it changes every
+  dependency's fingerprint and forces a full rebuild (measured 69x). Workspaces
+  that are warning-clean carry `warnings = "deny"` in `[lints.rust]` instead.
+- `ark-swapchain-interop`'s `ash` dependency sits behind the default `vulkan`
+  feature. D3D12-only consumers opt out with `default-features = false` and
+  skip compiling `ash` (~17s cold) entirely; Vulkan consumers keep the default
+  and see no API change.

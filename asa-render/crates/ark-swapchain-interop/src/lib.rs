@@ -17,18 +17,23 @@ pub mod d3d11_export;
 pub mod d3d12_export;
 pub mod d3d12_resource_import;
 pub mod present_hook;
+#[cfg(feature = "vulkan")]
 pub mod vk_import;
 
 pub use d3d12_resource_import::{
-    dxgi_format_to_vk, BufferUsageFlags, D3d12ResourceFormat, ImportedResourceEntry,
+    BufferUsageFlags, D3d12ResourceFormat, ImportedResourceEntry,
     ImportedResourceKind, ImportedResourceTable, PassSyncDirection, PassSyncToken,
     PassTimelineClock, ResourceTableStats, SharedD3d12BufferDesc, SharedD3d12ResourceHandle,
     SharedD3d12TextureDesc, TextureDimension, TextureUsageFlags,
 };
 
+#[cfg(feature = "vulkan")]
+pub use d3d12_resource_import::dxgi_format_to_vk;
+
 use std::fmt;
 use std::sync::atomic::{AtomicIsize, Ordering};
 
+#[cfg(feature = "vulkan")]
 use ash::vk;
 
 /// FourCC magic `'ARKI'` for `ark-swapchain-interop` C-ABI handshakes.
@@ -229,6 +234,7 @@ impl InteropFormat {
     }
 
     /// Returns the matching Vulkan `vk::Format`.
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn as_vk(self) -> vk::Format {
         match self {
@@ -266,6 +272,7 @@ pub enum SharedHandleKind {
 
 impl SharedHandleKind {
     /// Returns the matching `vk::ExternalMemoryHandleTypeFlags` for image handles.
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn as_vk_memory_handle_type(self) -> Option<vk::ExternalMemoryHandleTypeFlags> {
         match self {
@@ -276,6 +283,7 @@ impl SharedHandleKind {
     }
 
     /// Returns the matching `vk::ExternalSemaphoreHandleTypeFlags` for fence handles.
+    #[cfg(feature = "vulkan")]
     #[inline]
     pub const fn as_vk_semaphore_handle_type(self) -> Option<vk::ExternalSemaphoreHandleTypeFlags> {
         match self {
