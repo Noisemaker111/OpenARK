@@ -6,9 +6,12 @@ import {
   assertCameraPoseDriftPassed,
   assertD3d12CapturePassed,
   assertParityLintPassed,
+  assertRealShaderCutoverPassed,
   buildClientEnv,
   buildDxilVkTranslateArgs,
   buildParityLintArgs,
+  buildRealShaderCutoverSummary,
+  buildRealShaderLintArgs,
   CLIENT_CAMERA_OFFSETS,
   computeCameraDrift,
   createCameraSettlementState,
@@ -20,9 +23,12 @@ import {
   MAX_CAMERA_TRANSLATION_DRIFT_CM,
   parseCliArgs,
   parseDxilVkBatchSummary,
+  parseRealShaderReceiptsFile,
   readCameraPoseFromMemory,
   resolveDxilVkCommand,
+  resolveVkPipelineDll,
   runDxilVkBatchTranslate,
+  runRealShaderPixelLint,
   shortestAngleDeltaDeg,
   shouldRecaptureOffAfterRollback,
   stepCameraSettlement,
@@ -31,6 +37,7 @@ import {
   type D3d12CaptureManifest,
   type MemoryReader,
   type ParityLintSummary,
+  type RealShaderPassReceiptsFile,
 } from "./prove-renderer";
 
 function mkPose(overrides: Partial<CameraPose> = {}): CameraPose {
@@ -622,5 +629,246 @@ describe("prove-renderer strict E009/E010 lint gate & cutover state assertions",
     expect(isCutoverTransitionWindow(mkWin(1, 0))).toBe(true);
     expect(isSteadyCutoverWindow(mkWin(1, 0))).toBe(false);
     expect(isSteadyCutoverWindow(mkWin(25, 1.8))).toBe(true);
+  });
+});
+
+describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 lint", () => {
+  test("parses --real-shader-cutover with --pass-filter and rejects legacy --cutover and --capture-d3d12", () => {
+    const parsed = parseCliArgs(
+      ["--real-shader-cutover", "--pass-filter", "PostProcess,Sky", "--vk-pipeline-dll", "C:/dlls/ark_vk_pipeline.dll"],
+      { ASA_RUST_RENDERER_CUTOVER: "1" },
+    );
+    expect(parsed.realShaderCutover).toBe(true);
+    expect(parsed.cutoverMode).toBe(false);
+    expect(parsed.captureD3d12).toBe(false);
+    expect(parsed.passFilter).toBe("PostProcess,Sky");
+    expect(parsed.vkPipelineDllPath).toBe("C:/dlls/ark_vk_pipeline.dll");
+
+    const fromEnv = parseCliArgs([], { ASA_REAL_SHADER_CUTOVER: "1" });
+    expect(fromEnv.realShaderCutover).toBe(true);
+    expect(fromEnv.cutoverMode).toBe(false);
+
+    expect(() => parseCliArgs(["--real-shader-cutover", "--cutover"], {})).toThrow(/legacy --cutover/);
+    expect(() => parseCliArgs(["--real-shader-cutover", "--capture-d3d12"], {})).toThrow(/--capture-d3d12/);
+  });
+
+  test("wires ASA_REAL_SHADER_CUTOVER=1, ASA_VK_PIPELINE_DLL, ASA_REAL_SHADER_RECEIPTS_OUT and --pass-filter cleanly", () => {
+    const runDir = path.join("C:", "runs", "island-real-vk");
+    const deployedDll = path.join(runDir, "game", "ShooterGame", "Binaries", "Win64", "ark_vk_pipeline.dll");
+    const receiptsPath = path.join(runDir, "pass_receipts.json");
+    const env = buildClientEnv({
+      outputDir: runDir,
+      hostDll: "C:/legacy-host.dll",
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      parityAuditPath: path.join(runDir, "parity-audit.json"),
+      vkPipelineDll: deployedDll,
+      receiptsOutPath: receiptsPath,
+      cli: {
+        cutoverMode: false,
+        captureD3d12: false,
+        realShaderCutover: true,
+        passFilter: "PostProcess,Lighting",
+        rtReadback: false,
+      },
+      parentEnv: {
+        ASA_VK_PIPELINE_CACHE_DIR: "C:/vk-cache",
+      },
+    });
+
+    expect(env.ASA_REAL_SHADER_CUTOVER).toBe("1");
+    expect(env.ASA_VK_PIPELINE_DLL).toBe(deployedDll);
+    expect(env.ASA_REAL_SHADER_RECEIPTS_OUT).toBe(receiptsPath);
+    expect(env.ASA_REAL_SHADER_PASS_FILTER).toBe("PostProcess,Lighting");
+    expect(env.ASA_VK_PIPELINE_CACHE_DIR).toBe("C:/vk-cache");
+    expect(env.ASA_RUST_RENDERER).toBe("0");
+    expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
+    expect(env.ASA_RENDERER_HOST_PATH).toBeUndefined();
+    expect(env.ASA_PROF_RUN).toBe("real_shader_cutover");
+  });
+
+  test("resolves compiled ark_vk_pipeline.dll and validates pass_receipts.json + telemetry summary", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-real-vk-"));
+    try {
+      const fakeRepo = path.join(tmp, "repo");
+      const dllDir = path.join(fakeRepo, "crates", "ark-vk-pipeline", "target", "x86_64-pc-windows-msvc", "release");
+      mkdirSync(dllDir, { recursive: true });
+      const expectedDll = path.join(dllDir, "ark_vk_pipeline.dll");
+      writeFileSync(expectedDll, "MZ");
+      expect(resolveVkPipelineDll(fakeRepo)).toBe(expectedDll);
+
+      const receiptsPayload: RealShaderPassReceiptsFile = {
+        schema_version: 1,
+        telemetry: {
+          active: true,
+          registered_psos: 4,
+          cutover_passes: 1,
+          shadow_passes: 2,
+          native_fallback_passes: 1,
+          total_vulkan_gpu_ms: 1.75,
+          last_error: null,
+        },
+        imported_resources_active: 3,
+        timeline_fence: 6,
+        receipts: [
+          {
+            frame_index: 10,
+            pass_name: "Tonemap",
+            pass_signature: "PostProcess/Tonemap#aabbccdd11223344",
+            pso_hash: "pso_tonemap",
+            spirv_hash: "a".repeat(64),
+            e010_receipt_hash: "e010_hash_1",
+            decision: "PixelExactCutover",
+            fallback_reason: "none",
+            executed_on_vulkan: true,
+            replaced_native: true,
+            vulkan_gpu_ms: 0.75,
+            acquire_fence_value: 1,
+            signal_fence_value: 2,
+            imported_resource_count: 2,
+          },
+          {
+            frame_index: 10,
+            pass_name: "SkyAtmosphere",
+            pass_signature: "Scene/SkyAtmosphere#1122334455667788",
+            pso_hash: "pso_sky",
+            spirv_hash: "b".repeat(64),
+            e010_receipt_hash: null,
+            decision: "ShadowVerify",
+            fallback_reason: "none",
+            executed_on_vulkan: true,
+            replaced_native: false,
+            vulkan_gpu_ms: 0.5,
+            acquire_fence_value: 3,
+            signal_fence_value: 4,
+            imported_resource_count: 1,
+          },
+          {
+            frame_index: 10,
+            pass_name: "Slate::DrawWindows",
+            pass_signature: "Slate::DrawWindows",
+            pso_hash: "pso_slate",
+            spirv_hash: "",
+            e010_receipt_hash: null,
+            decision: "NativeOnly",
+            fallback_reason: "pass_policy_native_only",
+            executed_on_vulkan: false,
+            replaced_native: false,
+            vulkan_gpu_ms: 0,
+            acquire_fence_value: 0,
+            signal_fence_value: 0,
+            imported_resource_count: 0,
+          },
+        ],
+      };
+
+      const parsed = parseRealShaderReceiptsFile(JSON.stringify(receiptsPayload));
+      const summary = buildRealShaderCutoverSummary({
+        receiptsPath: path.join(tmp, "pass_receipts.json"),
+        pipelineDllPath: expectedDll,
+        passFilter: "Tonemap,Sky",
+        receiptsFile: parsed,
+        telemetryWindows: [
+          {
+            event: "window",
+            win: 15,
+            frames: 60,
+            gpu_ms: 8.2,
+            vram_local_mb: 4800,
+            real_shader_cutover: receiptsPayload.telemetry,
+          } as Parameters<typeof buildRealShaderCutoverSummary>[0]["telemetryWindows"] extends Array<infer T> | undefined ? T : never,
+        ],
+      });
+
+      expect(summary.active).toBe(true);
+      expect(summary.registeredPsos).toBe(4);
+      expect(summary.cutoverPasses).toBe(1);
+      expect(summary.shadowPasses).toBe(2);
+      expect(summary.nativeFallbackPasses).toBe(1);
+      expect(summary.totalReceipts).toBe(3);
+      expect(summary.matchedReceipts).toBe(2);
+      expect(summary.vulkanExecutedReceipts).toBe(2);
+      expect(summary.replacedNativeReceipts).toBe(1);
+      expect(summary.fallbackReasons).toEqual({ pass_policy_native_only: 1 });
+      expect(summary.uniquePassNames).toEqual(["SkyAtmosphere", "Slate::DrawWindows", "Tonemap"]);
+      expect(summary.telemetryWindows).toBe(1);
+      expect(() => assertRealShaderCutoverPassed(summary, false)).not.toThrow();
+
+      expect(() => assertRealShaderCutoverPassed({ ...summary, active: false }, false)).toThrow(/not active/);
+      expect(() => assertRealShaderCutoverPassed({ ...summary, registeredPsos: 0 }, false)).toThrow(/0 real DXIL PSOs/);
+      expect(() => assertRealShaderCutoverPassed({ ...summary, lastError: "ABI mismatch" }, false)).toThrow(/ABI mismatch/);
+      expect(() => assertRealShaderCutoverPassed({ ...summary, active: false }, true)).not.toThrow();
+      expect(() => parseRealShaderReceiptsFile("not json")).toThrow(/no JSON object/);
+
+      // Verify strict E010 pixel lint args and runner (ignores legacy E009, enforces E010).
+      const lintArgs = buildRealShaderLintArgs({
+        nativePngPath: path.join(tmp, "native.png"),
+        vulkanPngPath: path.join(tmp, "vulkan.png"),
+        json: true,
+      });
+      expect(lintArgs).toEqual([
+        "check",
+        "--strict",
+        "--native-png",
+        path.join(tmp, "native.png"),
+        "--vulkan-png",
+        path.join(tmp, "vulkan.png"),
+        "--json",
+      ]);
+
+      const nativePng = path.join(tmp, "native.png");
+      const vulkanPng = path.join(tmp, "vulkan.png");
+      writeFileSync(nativePng, Buffer.from("PNG"));
+      writeFileSync(vulkanPng, Buffer.from("PNG"));
+
+      const mockLintPass = path.join(tmp, "mock-lint-pass.ts");
+      writeFileSync(
+        mockLintPass,
+        `if (process.argv.includes("--json")) {
+  console.log(JSON.stringify({
+    capture_id: "real-vk", map_name: "TheIsland_WP", engine_version: "UE 5.8.3", frame_index: 1,
+    error_count: 1, warning_count: 0,
+    diagnostics: [{ code: "E009", slug: "missing-audit", severity: "Error", pillar: "AuditEvidence", impact_score: 100, title: "legacy audit absent" }],
+    pillar_summary: [{ pillar: "VisualPixelDiff", errors: 0, warnings: 0, status: "PASS" }],
+    pixel_diff: { width: 1920, height: 1080, failing_tile_count: 0, whole_frame: { delta_e_mean: 0, delta_e_p95: 0, delta_e_max: 0, ssim: 1, luma_hist_jsd: 0, chroma_hist_jsd: 0, hf_ratio: 1, luma_mean_delta: 0, highlight_clip_delta_pct: 0 } }
+  }));
+  process.exit(1);
+}`,
+      );
+      const passLint = runRealShaderPixelLint(tmp, {
+        nativePngPath: nativePng,
+        vulkanPngPath: vulkanPng,
+        command: [process.execPath, mockLintPass],
+      });
+      expect(passLint.strictFailed).toBe(false);
+      expect(passLint.errorCount).toBe(0);
+      expect(passLint.pixelDiff?.failing_tile_count).toBe(0);
+      expect(() => assertParityLintPassed(passLint, false)).not.toThrow();
+
+      const mockLintFail = path.join(tmp, "mock-lint-fail.ts");
+      writeFileSync(
+        mockLintFail,
+        `if (process.argv.includes("--json")) {
+  console.log(JSON.stringify({
+    capture_id: "real-vk", map_name: "TheIsland_WP", engine_version: "UE 5.8.3", frame_index: 1,
+    error_count: 1, warning_count: 0,
+    diagnostics: [{ code: "E010", slug: "visual-pixel-diff", severity: "Error", pillar: "VisualPixelDiff", impact_score: 100, title: "pixel diff exceeded" }],
+    pillar_summary: [{ pillar: "VisualPixelDiff", errors: 1, warnings: 0, status: "FAIL" }],
+    pixel_diff: { width: 1920, height: 1080, failing_tile_count: 12, whole_frame: { delta_e_mean: 8.5, delta_e_p95: 20.1, delta_e_max: 54.0, ssim: 0.72, luma_hist_jsd: 0.08, chroma_hist_jsd: 0.05, hf_ratio: 1.1, luma_mean_delta: 2.0, highlight_clip_delta_pct: 0.5 } }
+  }));
+  process.exit(1);
+}`,
+      );
+      const failLint = runRealShaderPixelLint(tmp, {
+        nativePngPath: nativePng,
+        vulkanPngPath: vulkanPng,
+        command: [process.execPath, mockLintFail],
+      });
+      expect(failLint.strictFailed).toBe(true);
+      expect(failLint.errorCodes).toContain("E010");
+      expect(() => assertParityLintPassed(failLint, false)).toThrow(/E010/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

@@ -1,0 +1,419 @@
+//! Single source of truth for the versioned `'ARKV'` C-ABI shared between
+//! `ark-vk-pipeline` (`ark_vk_pipeline.dll`) and live client loaders (`asa-client-prof`, ASE).
+//!
+//! Pure `core`-only definitions with zero external crate dependencies so any Rust crate
+//! (edition 2021 or 2024, Linux or Windows MSVC) can include or import this module directly
+//! without duplicating `#[repr(C)]` structs, status codes, enums, or layout invariants.
+
+use core::ffi::CStr;
+use core::mem::{offset_of, size_of};
+
+/// Little-endian FourCC `'ARKV'` (`0x564B_5241`) identifying the `ark-vk-pipeline` live C-ABI.
+pub const PIPELINE_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKV");
+/// Current `'ARKV'` C-ABI version (`1`).
+pub const PIPELINE_ABI_VERSION: u32 = 1;
+/// Schema version for JSON-serialized pass execution receipts (`pass_receipts.json`).
+pub const PASS_RECEIPT_SCHEMA_VERSION: u32 = 1;
+/// Maximum push constant payload bytes forwarded across the `'ARKV'` C-ABI.
+pub const ARK_VK_MAX_PUSH_CONST_LEN: usize = 256;
+
+/// C-ABI status codes (`0` = OK, `< 0` = error).
+pub const ARK_VK_OK: i32 = 0;
+pub const ARK_VK_ERR_NULL_PTR: i32 = -1;
+pub const ARK_VK_ERR_ABI_MISMATCH: i32 = -2;
+pub const ARK_VK_ERR_INVALID_ARG: i32 = -3;
+pub const ARK_VK_ERR_GPU_INIT: i32 = -4;
+pub const ARK_VK_ERR_SHADER_TRANSLATE: i32 = -5;
+pub const ARK_VK_ERR_SPIRV_INVALID: i32 = -6;
+pub const ARK_VK_ERR_PSO_MAP: i32 = -7;
+pub const ARK_VK_ERR_EXECUTION: i32 = -8;
+pub const ARK_VK_ERR_NO_RECEIPT: i32 = -9;
+pub const ARK_VK_ERR_BUFFER_TOO_SMALL: i32 = -10;
+pub const ARK_VK_ERR_PANIC: i32 = -99;
+
+/// PSO kind discriminants across the `'ARKV'` C-ABI.
+pub const ARK_VK_PSO_KIND_GRAPHICS: u32 = 1;
+pub const ARK_VK_PSO_KIND_COMPUTE: u32 = 2;
+pub const ARK_VK_PSO_KIND_MESH: u32 = 3;
+
+/// Canonical exported C symbol names for `ark_vk_pipeline.dll`.
+pub const ARK_VK_SYM_ABI_VERSION: &CStr = c"ark_vk_pipeline_abi_version";
+pub const ARK_VK_SYM_CREATE: &CStr = c"ark_vk_pipeline_create";
+pub const ARK_VK_SYM_REGISTER_PSO: &CStr = c"ark_vk_pipeline_register_pso";
+pub const ARK_VK_SYM_SUBMIT_PASS: &CStr = c"ark_vk_pipeline_submit_pass";
+pub const ARK_VK_SYM_LAST_RECEIPT: &CStr = c"ark_vk_pipeline_last_receipt";
+pub const ARK_VK_SYM_LAST_RECEIPT_JSON: &CStr = c"ark_vk_pipeline_last_receipt_json";
+pub const ARK_VK_SYM_DESTROY: &CStr = c"ark_vk_pipeline_destroy";
+
+/// Opaque handle type used by dynamic C-ABI callers (`LoadLibrary` / `GetProcAddress`).
+#[repr(C)]
+pub struct ArkVkOpaqueHandle {
+    _private: [u8; 0],
+}
+
+/// Per-RDG-pass execution eligibility state across the `'ARKV'` C-ABI.
+#[repr(u32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum PassEligibilityC {
+    /// Execute exclusively on native D3D12/D3D11 (fail-closed default).
+    #[default]
+    NativeOnly = 0,
+    /// Run real SPIR-V on Vulkan in parallel to prove `E010` parity; native owns output.
+    ShadowVerify = 1,
+    /// Proven pixel-exact (`E010` `deltaE == 0.0`, `ssim == 1.0`, bound receipt hash):
+    /// Vulkan 1.3 owns and replaces the native pass output.
+    PixelExactCutover = 2,
+}
+
+impl PassEligibilityC {
+    #[inline]
+    pub const fn from_u32(raw: u32) -> Option<Self> {
+        match raw {
+            0 => Some(Self::NativeOnly),
+            1 => Some(Self::ShadowVerify),
+            2 => Some(Self::PixelExactCutover),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::NativeOnly => "NativeOnly",
+            Self::ShadowVerify => "ShadowVerify",
+            Self::PixelExactCutover => "PixelExactCutover",
+        }
+    }
+}
+
+/// Explicit typed reason why a pass routed (or demoted) back to [`PassEligibilityC::NativeOnly`].
+#[repr(u32)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum NativeFallbackReasonC {
+    #[default]
+    None = 0,
+    UnknownPso = 1,
+    UnsupportedShaderFeature = 2,
+    SpirvValidationFailed = 3,
+    MissingE010Receipt = 4,
+    E010NotPixelExact = 5,
+    E010ReceiptHashMismatch = 6,
+    PassPolicyNativeOnly = 7,
+    PsoTranslationFailed = 8,
+    PipelineCreationFailed = 9,
+    ExecutionFailed = 10,
+    ShaderHashMismatch = 11,
+}
+
+impl NativeFallbackReasonC {
+    #[inline]
+    pub const fn from_u32(raw: u32) -> Option<Self> {
+        match raw {
+            0 => Some(Self::None),
+            1 => Some(Self::UnknownPso),
+            2 => Some(Self::UnsupportedShaderFeature),
+            3 => Some(Self::SpirvValidationFailed),
+            4 => Some(Self::MissingE010Receipt),
+            5 => Some(Self::E010NotPixelExact),
+            6 => Some(Self::E010ReceiptHashMismatch),
+            7 => Some(Self::PassPolicyNativeOnly),
+            8 => Some(Self::PsoTranslationFailed),
+            9 => Some(Self::PipelineCreationFailed),
+            10 => Some(Self::ExecutionFailed),
+            11 => Some(Self::ShaderHashMismatch),
+            _ => None,
+        }
+    }
+
+    #[inline]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::UnknownPso => "unknown_pso",
+            Self::UnsupportedShaderFeature => "unsupported_shader_feature",
+            Self::SpirvValidationFailed => "spirv_validation_failed",
+            Self::MissingE010Receipt => "missing_e010_receipt",
+            Self::E010NotPixelExact => "e010_not_pixel_exact",
+            Self::E010ReceiptHashMismatch => "e010_receipt_hash_mismatch",
+            Self::PassPolicyNativeOnly => "pass_policy_native_only",
+            Self::PsoTranslationFailed => "pso_translation_failed",
+            Self::PipelineCreationFailed => "pipeline_creation_failed",
+            Self::ExecutionFailed => "execution_failed",
+            Self::ShaderHashMismatch => "shader_hash_mismatch",
+        }
+    }
+}
+
+/// Pipeline bridge initialization descriptor passed to `ark_vk_pipeline_create` (`48 B`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ArkVkPipelineConfigC {
+    pub magic: u32,
+    pub abi_version: u32,
+    pub enable_gpu: u32,
+    pub validate_spirv: u32,
+    pub cache_dir_utf8: *const u8,
+    pub cache_dir_len: u64,
+    pub icd_path_utf8: *const u8,
+    pub icd_path_len: u64,
+}
+
+impl Default for ArkVkPipelineConfigC {
+    fn default() -> Self {
+        Self {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            enable_gpu: 1,
+            validate_spirv: 1,
+            cache_dir_utf8: core::ptr::null(),
+            cache_dir_len: 0,
+            icd_path_utf8: core::ptr::null(),
+            icd_path_len: 0,
+        }
+    }
+}
+
+/// D3D12 PSO + real DXIL bytecode registration descriptor passed to `ark_vk_pipeline_register_pso` (`192 B`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ArkVkPsoRegistrationC {
+    pub magic: u32,
+    pub abi_version: u32,
+    pub pso_kind: u32,
+    pub rt_count: u32,
+    pub rt_dxgi_formats: [u32; 8],
+    pub dsv_dxgi_format: u32,
+    pub sample_count: u32,
+    pub desired_eligibility: u32,
+    pub e010_pixel_exact: u32,
+    pub e010_delta_e_mean: f64,
+    pub e010_delta_e_max: f64,
+    pub e010_ssim: f64,
+    pub e010_failing_tiles: u32,
+    pub _pad0: u32,
+    pub pso_hash_utf8: *const u8,
+    pub pso_hash_len: u64,
+    pub pass_signature_utf8: *const u8,
+    pub pass_signature_len: u64,
+    pub e010_receipt_hash_utf8: *const u8,
+    pub e010_receipt_hash_len: u64,
+    pub vs_or_cs_dxil: *const u8,
+    pub vs_or_cs_dxil_len: u64,
+    pub ps_dxil: *const u8,
+    pub ps_dxil_len: u64,
+    pub root_sig_rts0: *const u8,
+    pub root_sig_rts0_len: u64,
+}
+
+impl Default for ArkVkPsoRegistrationC {
+    fn default() -> Self {
+        let null = core::ptr::null();
+        Self {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+            rt_count: 0,
+            rt_dxgi_formats: [0; 8],
+            dsv_dxgi_format: 0,
+            sample_count: 1,
+            desired_eligibility: 0,
+            e010_pixel_exact: 0,
+            e010_delta_e_mean: 0.0,
+            e010_delta_e_max: 0.0,
+            e010_ssim: 0.0,
+            e010_failing_tiles: 0,
+            _pad0: 0,
+            pso_hash_utf8: null,
+            pso_hash_len: 0,
+            pass_signature_utf8: null,
+            pass_signature_len: 0,
+            e010_receipt_hash_utf8: null,
+            e010_receipt_hash_len: 0,
+            vs_or_cs_dxil: null,
+            vs_or_cs_dxil_len: 0,
+            ps_dxil: null,
+            ps_dxil_len: 0,
+            root_sig_rts0: null,
+            root_sig_rts0_len: 0,
+        }
+    }
+}
+
+/// Per-pass RDG submission descriptor passed to `ark_vk_pipeline_submit_pass` (`144 B`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ArkVkPassSubmitC {
+    pub magic: u32,
+    pub abi_version: u32,
+    pub frame_index: u64,
+    pub pass_kind: u32,
+    pub width: u32,
+    pub height: u32,
+    pub dispatch_x: u32,
+    pub dispatch_y: u32,
+    pub dispatch_z: u32,
+    pub vertex_or_index_count: u32,
+    pub instance_count: u32,
+    pub wait_timeline_value: u64,
+    pub signal_timeline_value: u64,
+    pub pass_name_utf8: *const u8,
+    pub pass_name_len: u64,
+    pub pass_signature_utf8: *const u8,
+    pub pass_signature_len: u64,
+    pub pso_hash_utf8: *const u8,
+    pub pso_hash_len: u64,
+    pub shader_sha256_utf8: *const u8,
+    pub shader_sha256_len: u64,
+    pub push_constants: *const u8,
+    pub push_constants_len: u64,
+}
+
+impl Default for ArkVkPassSubmitC {
+    fn default() -> Self {
+        let null = core::ptr::null();
+        Self {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            frame_index: 0,
+            pass_kind: ARK_VK_PSO_KIND_COMPUTE,
+            width: 64,
+            height: 64,
+            dispatch_x: 1,
+            dispatch_y: 1,
+            dispatch_z: 1,
+            vertex_or_index_count: 6,
+            instance_count: 1,
+            wait_timeline_value: 0,
+            signal_timeline_value: 0,
+            pass_name_utf8: null,
+            pass_name_len: 0,
+            pass_signature_utf8: null,
+            pass_signature_len: 0,
+            pso_hash_utf8: null,
+            pso_hash_len: 0,
+            shader_sha256_utf8: null,
+            shader_sha256_len: 0,
+            push_constants: null,
+            push_constants_len: 0,
+        }
+    }
+}
+
+/// Fixed-layout C-ABI execution receipt written by `ark_vk_pipeline_submit_pass` and
+/// `ark_vk_pipeline_last_receipt` (`312 B`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ArkVkPassReceiptC {
+    pub magic: u32,
+    pub abi_version: u32,
+    pub frame_index: u64,
+    pub decision: u32,
+    pub fallback_reason: u32,
+    pub executed_on_vulkan: u32,
+    pub replaced_native: u32,
+    pub vulkan_gpu_ms: f64,
+    pub timeline_fence_value: u64,
+    pub pass_name: [u8; 64],
+    pub pso_hash: [u8; 65],
+    pub spirv_hash: [u8; 65],
+    pub e010_receipt_hash: [u8; 65],
+    pub _pad: [u8; 5],
+}
+
+impl Default for ArkVkPassReceiptC {
+    fn default() -> Self {
+        Self {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            frame_index: 0,
+            decision: 0,
+            fallback_reason: 0,
+            executed_on_vulkan: 0,
+            replaced_native: 0,
+            vulkan_gpu_ms: 0.0,
+            timeline_fence_value: 0,
+            pass_name: [0; 64],
+            pso_hash: [0; 65],
+            spirv_hash: [0; 65],
+            e010_receipt_hash: [0; 65],
+            _pad: [0; 5],
+        }
+    }
+}
+
+// Compile-time `'ARKV'` ABI-1 layout invariants guaranteeing byte-exact parity across Linux & Windows MSVC.
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(PIPELINE_ABI_MAGIC == 0x564B_5241);
+    assert!(PIPELINE_ABI_VERSION == 1);
+    assert!(PASS_RECEIPT_SCHEMA_VERSION == 1);
+
+    assert!(size_of::<PassEligibilityC>() == 4);
+    assert!(size_of::<NativeFallbackReasonC>() == 4);
+
+    assert!(size_of::<ArkVkPipelineConfigC>() == 48);
+    assert!(offset_of!(ArkVkPipelineConfigC, magic) == 0);
+    assert!(offset_of!(ArkVkPipelineConfigC, abi_version) == 4);
+    assert!(offset_of!(ArkVkPipelineConfigC, enable_gpu) == 8);
+    assert!(offset_of!(ArkVkPipelineConfigC, validate_spirv) == 12);
+    assert!(offset_of!(ArkVkPipelineConfigC, cache_dir_utf8) == 16);
+    assert!(offset_of!(ArkVkPipelineConfigC, cache_dir_len) == 24);
+    assert!(offset_of!(ArkVkPipelineConfigC, icd_path_utf8) == 32);
+    assert!(offset_of!(ArkVkPipelineConfigC, icd_path_len) == 40);
+
+    assert!(size_of::<ArkVkPsoRegistrationC>() == 192);
+    assert!(offset_of!(ArkVkPsoRegistrationC, magic) == 0);
+    assert!(offset_of!(ArkVkPsoRegistrationC, abi_version) == 4);
+    assert!(offset_of!(ArkVkPsoRegistrationC, pso_kind) == 8);
+    assert!(offset_of!(ArkVkPsoRegistrationC, rt_count) == 12);
+    assert!(offset_of!(ArkVkPsoRegistrationC, rt_dxgi_formats) == 16);
+    assert!(offset_of!(ArkVkPsoRegistrationC, dsv_dxgi_format) == 48);
+    assert!(offset_of!(ArkVkPsoRegistrationC, sample_count) == 52);
+    assert!(offset_of!(ArkVkPsoRegistrationC, desired_eligibility) == 56);
+    assert!(offset_of!(ArkVkPsoRegistrationC, e010_pixel_exact) == 60);
+    assert!(offset_of!(ArkVkPsoRegistrationC, e010_delta_e_mean) == 64);
+    assert!(offset_of!(ArkVkPsoRegistrationC, e010_delta_e_max) == 72);
+    assert!(offset_of!(ArkVkPsoRegistrationC, e010_ssim) == 80);
+    assert!(offset_of!(ArkVkPsoRegistrationC, e010_failing_tiles) == 88);
+    assert!(offset_of!(ArkVkPsoRegistrationC, pso_hash_utf8) == 96);
+    assert!(offset_of!(ArkVkPsoRegistrationC, pass_signature_utf8) == 112);
+    assert!(offset_of!(ArkVkPsoRegistrationC, e010_receipt_hash_utf8) == 128);
+    assert!(offset_of!(ArkVkPsoRegistrationC, vs_or_cs_dxil) == 144);
+    assert!(offset_of!(ArkVkPsoRegistrationC, ps_dxil) == 160);
+    assert!(offset_of!(ArkVkPsoRegistrationC, root_sig_rts0) == 176);
+
+    assert!(size_of::<ArkVkPassSubmitC>() == 144);
+    assert!(offset_of!(ArkVkPassSubmitC, magic) == 0);
+    assert!(offset_of!(ArkVkPassSubmitC, abi_version) == 4);
+    assert!(offset_of!(ArkVkPassSubmitC, frame_index) == 8);
+    assert!(offset_of!(ArkVkPassSubmitC, pass_kind) == 16);
+    assert!(offset_of!(ArkVkPassSubmitC, width) == 20);
+    assert!(offset_of!(ArkVkPassSubmitC, height) == 24);
+    assert!(offset_of!(ArkVkPassSubmitC, dispatch_x) == 28);
+    assert!(offset_of!(ArkVkPassSubmitC, dispatch_y) == 32);
+    assert!(offset_of!(ArkVkPassSubmitC, dispatch_z) == 36);
+    assert!(offset_of!(ArkVkPassSubmitC, vertex_or_index_count) == 40);
+    assert!(offset_of!(ArkVkPassSubmitC, instance_count) == 44);
+    assert!(offset_of!(ArkVkPassSubmitC, wait_timeline_value) == 48);
+    assert!(offset_of!(ArkVkPassSubmitC, signal_timeline_value) == 56);
+    assert!(offset_of!(ArkVkPassSubmitC, pass_name_utf8) == 64);
+    assert!(offset_of!(ArkVkPassSubmitC, pass_signature_utf8) == 80);
+    assert!(offset_of!(ArkVkPassSubmitC, pso_hash_utf8) == 96);
+    assert!(offset_of!(ArkVkPassSubmitC, shader_sha256_utf8) == 112);
+    assert!(offset_of!(ArkVkPassSubmitC, push_constants) == 128);
+
+    assert!(size_of::<ArkVkPassReceiptC>() == 312);
+    assert!(offset_of!(ArkVkPassReceiptC, magic) == 0);
+    assert!(offset_of!(ArkVkPassReceiptC, abi_version) == 4);
+    assert!(offset_of!(ArkVkPassReceiptC, frame_index) == 8);
+    assert!(offset_of!(ArkVkPassReceiptC, decision) == 16);
+    assert!(offset_of!(ArkVkPassReceiptC, fallback_reason) == 20);
+    assert!(offset_of!(ArkVkPassReceiptC, executed_on_vulkan) == 24);
+    assert!(offset_of!(ArkVkPassReceiptC, replaced_native) == 28);
+    assert!(offset_of!(ArkVkPassReceiptC, vulkan_gpu_ms) == 32);
+    assert!(offset_of!(ArkVkPassReceiptC, timeline_fence_value) == 40);
+    assert!(offset_of!(ArkVkPassReceiptC, pass_name) == 48);
+    assert!(offset_of!(ArkVkPassReceiptC, pso_hash) == 112);
+    assert!(offset_of!(ArkVkPassReceiptC, spirv_hash) == 177);
+    assert!(offset_of!(ArkVkPassReceiptC, e010_receipt_hash) == 242);
+};
