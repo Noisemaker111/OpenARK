@@ -6,6 +6,11 @@
 // - `watch`: single persistent Vulkan + RefParityCache process (~70 ms per WGSL edit, zero respawn!).
 // - `check`: `--profile fast` parallel test runner over dirty crates (`--all` runs full suite in parallel).
 // - `live`: builds production `--release` (LTO) DLLs, runs hidden TheIsland_WP proof, refreshes snapshot.
+// - `once`: 1-command offline loop — replays the durable ARKVKSP2 snapshot (default
+//   `%USERPROFILE%\.cache\openark\island-snapshot.arkvksp2`, written by
+//   `prove-renderer.ts --save-snapshot`) vs its `island-ref.png` neighbour into
+//   `<out-dir>/vulkan.png` + `diff-contact-sheet.png` + `parity.json` in ~84 ms
+//   (no 3-minute `ArkAscended.exe` relaunch).
 
 import {
   appendFileSync,
@@ -28,6 +33,12 @@ const REPO = resolve(import.meta.dir, "../../..");
 const RUNS_DIR = join(REPO, ".runs/renderer");
 const DEFAULT_SCENE = join(RUNS_DIR, "island-scene.bin");
 const DEFAULT_REF = join(RUNS_DIR, "island-ref.png");
+// Durable cache pair written by `prove-renderer.ts --save-snapshot` (bare flag):
+// the ARKVKSP2 scene snapshot plus its `island-ref.png` reference neighbour.
+// `once` resolves these first, then falls back to the `.runs/renderer` pair.
+const CACHE_DIR = join(homedir(), ".cache", "openark");
+const CACHE_SNAPSHOT = join(CACHE_DIR, "island-snapshot.arkvksp2");
+const CACHE_REF = join(CACHE_DIR, "island-ref.png");
 const DEFAULT_DIFF_PNG = join(RUNS_DIR, "parity-diff.png");
 const DEFAULT_PARITY_JSON = join(RUNS_DIR, "parity.json");
 const DEFAULT_REPORT = join(RUNS_DIR, "parity-report.json");
@@ -186,6 +197,7 @@ function resolveSceneBin(explicitScene?: string): string {
     }
     return abs;
   }
+  if (existsSync(CACHE_SNAPSHOT)) return CACHE_SNAPSHOT;
   if (existsSync(DEFAULT_SCENE)) return DEFAULT_SCENE;
   const mainRuns = resolveMainRepoRunsDir();
   if (mainRuns) {
@@ -217,6 +229,7 @@ function resolveRefPng(explicitRef?: string): string | undefined {
     const abs = resolve(REPO, explicitRef);
     if (existsSync(abs)) return abs;
   }
+  if (existsSync(CACHE_REF)) return CACHE_REF;
   if (existsSync(DEFAULT_REF)) return DEFAULT_REF;
   const localBest = findNewestIslandRef(RUNS_DIR);
   if (localBest) return localBest;
@@ -978,6 +991,61 @@ function cmdLive() {
   log(`ok live proof & snapshot capture complete (${mb} MiB)`);
 }
 
+/**
+ * `once` — the 1-command offline before/after loop. Replays the durable
+ * ARKVKSP2 snapshot (cache default, then `.runs/renderer/island-scene.bin`)
+ * through the prebuilt `ark_vk_replay` binary with the current WGSL on disk,
+ * diffing against the snapshot's `island-ref.png` neighbour. Produces
+ * `vulkan.png` (rendered frame), `diff-contact-sheet.png` (3-panel ΔE sheet)
+ * and `parity.json` under `--out-dir` (default `.runs/renderer`).
+ * Returns the replay exit code; never builds (a stale binary just replays).
+ */
+function cmdOnce(args: string[]): number {
+  const opt = (flag: string): string | undefined => {
+    const spaced = args.indexOf(flag);
+    if (spaced >= 0) return args[spaced + 1];
+    const eq = args.find((a) => a.startsWith(`${flag}=`));
+    return eq ? eq.slice(flag.length + 1) : undefined;
+  };
+  const outDir = resolve(REPO, opt("--out-dir") ?? join(RUNS_DIR, "once"));
+  const scene = resolveSceneBin(opt("--scene"));
+  const refPng = resolveRefPng(opt("--ref"));
+  const wgsl = resolve(REPO, opt("--wgsl") ?? DEFAULT_WGSL);
+  const framesRaw = opt("--frames");
+  const frames = framesRaw !== undefined && Number.isFinite(Number(framesRaw)) && Number(framesRaw) >= 2
+    ? Math.floor(Number(framesRaw))
+    : 2;
+  if (!existsSync(scene)) {
+    fail(`missing snapshot ${scene} — run 'bun client/crates/asa-client-prof/prove-renderer.ts --cutover --save-snapshot' once`);
+  }
+  if (!existsSync(FAST_REPLAY_BIN)) {
+    fail(`missing replay binary ${FAST_REPLAY_BIN} — build it first ('bun client/crates/asa-client-prof/render-dev.ts replay' or 'bun tools/openark.ts build-live-dlls')`);
+  }
+  mkdirSync(outDir, { recursive: true });
+  const vulkanPng = join(outDir, "vulkan.png");
+  const diffPng = join(outDir, "diff-contact-sheet.png");
+  const parityJson = join(outDir, "parity.json");
+  const cmd = [
+    FAST_REPLAY_BIN,
+    "--scene", scene,
+    "--wgsl", wgsl,
+    "--frames", String(frames),
+    "--json-out", parityJson,
+    "--out", vulkanPng,
+  ];
+  if (refPng) cmd.push("--ref", refPng, "--diff-out", diffPng);
+  const t0 = performance.now();
+  const res = runSync(cmd);
+  const ms = performance.now() - t0;
+  recordPerf("once", ms, 1, { frames, ref: Boolean(refPng) });
+  if (res.code !== 0) {
+    console.error(`${stamp()} FAIL ark_vk_replay (once) exited ${res.code}`);
+    return res.code;
+  }
+  log(`ok once in ${ms.toFixed(1)} ms | ${vulkanPng}${refPng ? ` | ${diffPng} | ${parityJson}` : ""}`);
+  return 0;
+}
+
 const sub = process.argv[2] ?? "replay";
 const rest = process.argv.slice(3);
 switch (sub) {
@@ -995,9 +1063,14 @@ switch (sub) {
   case "live":
     cmdLive();
     break;
+  case "once": {
+    const rc = cmdOnce(rest);
+    if (rc !== 0) process.exit(rc);
+    break;
+  }
   default:
     console.error(
-      "Usage: bun client/crates/asa-client-prof/render-dev.ts <replay|watch|check|live> [--cloud|--l4] [--all] [--gate] [--bench-hot] [--save-baseline] [--png] [--frames <N>] [--scene <bin>] [--wgsl <wgsl>] [--ref <png>] [--diff-out <png>] [--json-out <json>] [--no-diff] [--json]",
+      "Usage: bun client/crates/asa-client-prof/render-dev.ts <replay|watch|check|live|once> [--cloud|--l4] [--all] [--gate] [--bench-hot] [--save-baseline] [--png] [--frames <N>] [--scene <bin>] [--wgsl <wgsl>] [--ref <png>] [--diff-out <png>] [--json-out <json>] [--out-dir <dir>] [--no-diff] [--json]",
     );
     process.exit(2);
 }
