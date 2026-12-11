@@ -132,9 +132,15 @@ mod oodle_win32 {
                 return Some(f);
             }
         }
-        // Also check the host executable itself in case Oodle is re-exported.
+        // Also check the host executable itself in case Oodle is re-exported or statically linked
+        // (`ArkAscended.exe` 98.15, TS=0x8B49AECB, SizeOfImage=0x0EE81000: `oo2::OodleLZ_Decompress`
+        // at RVA 0x09EC8440, verified fail-closed via PE timestamp + SizeOfImage + 15B prologue).
         // SAFETY: NULL requests the current process executable module handle.
-        if let Some(f) = lookup_symbol(unsafe { GetModuleHandleW(std::ptr::null()) }) {
+        let exe_mod = unsafe { GetModuleHandleW(std::ptr::null()) };
+        if let Some(f) = lookup_symbol(exe_mod) {
+            return Some(f);
+        }
+        if let Some(f) = lookup_static_ark_oodle(exe_mod) {
             return Some(f);
         }
 
@@ -165,6 +171,45 @@ mod oodle_win32 {
             }
         }
         None
+    }
+
+    const ARK_98_15_TIMESTAMP: u32 = 0x8B49_AECB;
+    const ARK_98_15_SIZE_OF_IMAGE: u32 = 0x0EE8_1000;
+    const ARK_98_15_OODLE_DECOMPRESS_RVA: usize = 0x09EC_8440;
+    const ARK_98_15_OODLE_PROLOGUE: [u8; 15] = [
+        0x3E, 0x3E, 0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
+    ];
+
+    fn lookup_static_ark_oodle(hmod: *mut c_void) -> Option<OodleLzDecompressFn> {
+        if hmod.is_null() {
+            return None;
+        }
+        let base = hmod as *const u8;
+        // SAFETY: `hmod` is the current process main executable image base (`GetModuleHandleW(NULL)`),
+        // mapped for at least its PE header (1 page) and, once verified, `ARK_98_15_SIZE_OF_IMAGE`.
+        unsafe {
+            if *base != b'M' || *base.add(1) != b'Z' {
+                return None;
+            }
+            let e_lfanew = u32::from_le_bytes(std::slice::from_raw_parts(base.add(0x3C), 4).try_into().ok()?) as usize;
+            if e_lfanew > 0x1000 {
+                return None;
+            }
+            let pe = base.add(e_lfanew);
+            if std::slice::from_raw_parts(pe, 4) != b"PE\0\0" {
+                return None;
+            }
+            let timestamp = u32::from_le_bytes(std::slice::from_raw_parts(pe.add(8), 4).try_into().ok()?);
+            let size_of_image = u32::from_le_bytes(std::slice::from_raw_parts(pe.add(24 + 56), 4).try_into().ok()?);
+            if timestamp != ARK_98_15_TIMESTAMP || size_of_image != ARK_98_15_SIZE_OF_IMAGE {
+                return None;
+            }
+            let fn_ptr = base.add(ARK_98_15_OODLE_DECOMPRESS_RVA);
+            if std::slice::from_raw_parts(fn_ptr, ARK_98_15_OODLE_PROLOGUE.len()) != ARK_98_15_OODLE_PROLOGUE {
+                return None;
+            }
+            Some(std::mem::transmute::<*const u8, OodleLzDecompressFn>(fn_ptr))
+        }
     }
 
     fn try_load_dll(path: &Path) -> Option<OodleLzDecompressFn> {
