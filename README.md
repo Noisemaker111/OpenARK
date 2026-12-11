@@ -2,7 +2,7 @@
 
 One small Win32 app (`OpenARK.exe`, `432×312` px) covering **ARK: Survival Ascended (ASA, UE `5.8.3`)** and **ARK: Survival Evolved (ASE, UE `4.5`)** with:
 
-- **`200+ FPS` (`<= 5.0 ms` GPU, `<= 3.7 GiB` VRAM on RTX 3070 1080p)** custom 6-pass Rust Vulkan 3D renderer matching vanilla ARK visuals with unmodified native Slate HUD, menus, and mods composited on top (`DirectBackbufferBeforeSlate`). Any path executing UE5's 250–400 RDG passes has a 16–20 ms GPU floor and cannot reach `200+ FPS`.
+- **Vanilla-grade visuals first, then `200+ FPS` (`<= 5.0 ms` GPU, `<= 3.7 GiB` VRAM on RTX 3070 1080p):** Custom 6-pass Rust Vulkan 3D renderer with unmodified native Slate HUD, menus, and mods composited on top (`DirectBackbufferBeforeSlate`). Current active focus is matching vanilla ARK visuals 1:1 (current GPU time is already good enough for now — further FPS optimization waits until visuals look right). Any path executing UE5's 250–400 RDG passes has a 16–20 ms GPU floor and cannot reach `200+ FPS`.
 - **Optional `<0.65 GiB` Tiny Streaming** in a separate install folder (never modifies Steam installs; cleanly reversible).
 - **Low-RAM bare-metal dedicated servers** (`147.135.6.166`, 6 ASE maps + ASA server).
 
