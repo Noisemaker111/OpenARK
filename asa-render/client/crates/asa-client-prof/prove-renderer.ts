@@ -3,6 +3,7 @@ import {
   copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync,
   readFileSync, renameSync, rmSync, symlinkSync, watch, writeFileSync,
 } from "node:fs";
+import { homedir } from "node:os";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { dlopen, FFIType, ptr, toArrayBuffer } from "bun:ffi";
@@ -290,9 +291,53 @@ export type ProveRendererCliOptions = {
   passLadderSpec?: string;
   /** Ladder receipt path (`--out`); defaults under `.runs/renderer/` in ladder mode. */
   outPath?: string;
+  /**
+   * `--save-snapshot [path]`: after a successful legacy host (`--cutover` /
+   * phase-2) run, persist the durable `ARKVKSP2` scene snapshot to `path`
+   * and copy the native `renderer-off.png` beside it as `island-ref.png`.
+   * Bare flag = `DEFAULT_SNAPSHOT_PATH`. The Rust host writes the snapshot
+   * only when `ASA_RENDERER_DUMP_SCENE` is set (see `SNAPSHOT_DUMP_ENV`).
+   */
+  saveSnapshot?: string;
 };
 
 export const DEFAULT_MIN_VRAM_MB = 512;
+
+/**
+ * Env var the Rust host (`ark-renderer-host` `live/mod.rs`) checks for the
+ * ARKVKSP2 scene-snapshot dump: when set, its value is the snapshot output
+ * path. This is the ONLY snapshot env var the host honours (there is no
+ * `ASA_RENDERER_SNAPSHOT_OUT`); `render-dev.ts live` already uses it.
+ */
+export const SNAPSHOT_DUMP_ENV = "ASA_RENDERER_DUMP_SCENE";
+
+/** Default `--save-snapshot` path (`%USERPROFILE%\.cache\openark\island-snapshot.arkvksp2`). */
+export const DEFAULT_SNAPSHOT_PATH = path.join(homedir(), ".cache", "openark", "island-snapshot.arkvksp2");
+
+/** Reference PNG copied next to the snapshot (`island-ref.png`) for the offline `render-dev.ts once` loop. */
+export function snapshotRefPngPath(snapshotPath: string): string {
+  return path.join(path.dirname(path.resolve(snapshotPath)), "island-ref.png");
+}
+
+/**
+ * Copies the successful run's native `renderer-off.png` to `island-ref.png`
+ * beside `snapshotPath` (the reference the 84 ms `render-dev.ts once` loop
+ * diffs against). Returns the ref path, or `undefined` when no native PNG
+ * exists yet (e.g. a `--dry-run` plan). `copy` is injectable for tests.
+ */
+export function copyRendererOffToSnapshotRef(
+  outputDir: string,
+  snapshotPath: string,
+  copy: (src: string, dst: string) => void = copyFileSync,
+  exists: (file: string) => boolean = existsSync,
+): string | undefined {
+  const src = path.join(outputDir, "renderer-off.png");
+  if (!exists(src)) return undefined;
+  const dst = snapshotRefPngPath(snapshotPath);
+  mkdirSync(path.dirname(dst), { recursive: true });
+  copy(src, dst);
+  return dst;
+}
 
 /** One rung of the progressive live pass ladder (`--pass-ladder`). */
 export type PassLadderRung = {
@@ -405,6 +450,11 @@ Options:
   --pass-allowlist <spec>   ASA_REAL_SHADER_PASS_ALLOWLIST spec
   --uncapped                Omit the -FPS=60 clarity cap
   --out <path>              Receipt/ladder JSON output path
+  --save-snapshot [path]    Also persist the ARKVKSP2 scene snapshot to <path>
+                            (default: ${DEFAULT_SNAPSHOT_PATH}) and copy
+                            renderer-off.png beside it as island-ref.png;
+                            sets ASA_RENDERER_DUMP_SCENE for the Rust host.
+                            Legacy host mode only (--cutover / phase-2).
   --dry-run                 Print the resolved launch plan and exit 0 (no DLL pre-checks)
   --plan                    Alias for --dry-run
   --help, -h                Print this usage and exit 0
@@ -528,6 +578,8 @@ export function parseCliArgs(
   let passLadderRequested = false;
   let passLadderRaw = "";
   let outPath: string | undefined;
+  let saveSnapshot: string | undefined;
+  let saveSnapshotRequested = false;
   let nativeBaseline = false;
   let uncapped = false;
 
@@ -605,6 +657,16 @@ export function parseCliArgs(
       const v = arg.slice("--out=".length);
       if (!v.trim()) throw new Failure("--out requires a non-empty path");
       outPath = v;
+    } else if (arg === "--save-snapshot") {
+      // Optional value: consume the next token only when it is not another flag.
+      saveSnapshotRequested = true;
+      const next = argv[i + 1];
+      if (next && !next.startsWith("--")) { saveSnapshot = next; i++; }
+    } else if (arg.startsWith("--save-snapshot=")) {
+      const v = arg.slice("--save-snapshot=".length);
+      if (!v.trim()) throw new Failure("--save-snapshot requires a non-empty path");
+      saveSnapshotRequested = true;
+      saveSnapshot = v;
     }
   }
 
@@ -668,6 +730,22 @@ export function parseCliArgs(
     minVramMb = parseNonNegInt("ASA_REAL_SHADER_MIN_VRAM_MB", env.ASA_REAL_SHADER_MIN_VRAM_MB);
   }
   const cutoverMode = !captureD3d12 && !nativeBaseline && !realShaderCutover && (cutoverFlag || env.ASA_RUST_RENDERER_CUTOVER === "1");
+  if (saveSnapshotRequested) {
+    // The ARKVKSP2 dump is written by the legacy Rust host (phase-2/cutover);
+    // the real-shader pipeline and D3D12 capture never emit it, so fail closed
+    // instead of silently discarding the requested snapshot.
+    if (realShaderCutover) {
+      throw new Failure("--save-snapshot requires the legacy Rust host (--cutover or phase-2 run); the real-shader cutover path never dumps an ARKVKSP2 snapshot");
+    }
+    if (captureD3d12) {
+      throw new Failure("--save-snapshot cannot be combined with --capture-d3d12 (capture mode records no ARKVKSP2 scene snapshot)");
+    }
+    if (nativeBaseline) {
+      throw new Failure("--save-snapshot cannot be combined with --native-baseline (stock baseline run only)");
+    }
+    // Bare flag resolves to the durable cache default; an explicit path wins.
+    saveSnapshot = saveSnapshot ? path.resolve(saveSnapshot) : DEFAULT_SNAPSHOT_PATH;
+  }
   if (!captureD3d12 && !realShaderCutover && !cutoverMode && !nativeBaseline && !help && !onlyPlan && !dryRun) {
     throw new Failure("prove-renderer requires --capture-d3d12, --real-shader-cutover, --cutover, or --native-baseline (use --native-baseline for a stock baseline run)");
   }
@@ -678,6 +756,7 @@ export function parseCliArgs(
     passLadder,
     passLadderSpec: passLadderRequested ? passLadderRaw : undefined,
     outPath,
+    saveSnapshot,
   };
 }
 
@@ -707,7 +786,7 @@ export function resolveVkPipelineDll(repoRoot: string = REPO_ROOT, explicit?: st
 export function buildClientEnv(opts: {
   outputDir: string; hostDll: string; sidecarPath: string;
   telemetryPath: string; parityAuditPath: string;
-  vkPipelineDll?: string; receiptsOutPath?: string; crashBreadcrumbPath?: string;
+  vkPipelineDll?: string; receiptsOutPath?: string; crashBreadcrumbPath?: string; snapshotPath?: string;
   cli: Pick<ProveRendererCliOptions, "cutoverMode" | "captureD3d12" | "passFilter" | "rtReadback" | "captureFrameIndex"> & {
     realShaderCutover?: boolean;
     nativeBaseline?: boolean;
@@ -716,6 +795,7 @@ export function buildClientEnv(opts: {
     passAllowlist?: string;
     minVramMb?: number;
     crashBreadcrumbPath?: string;
+    saveSnapshot?: string;
   };
   parentEnv?: Record<string, string | undefined>;
 }): Record<string, string> {
@@ -802,7 +882,14 @@ export function buildClientEnv(opts: {
     ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
     ...(opts.cli.cutoverMode ? { ASA_RUST_RENDERER_CUTOVER: "1" } : {}),
     ...(parentEnv.ASA_SLATE_BLEND_MODE ? { ASA_SLATE_BLEND_MODE: parentEnv.ASA_SLATE_BLEND_MODE } : {}),
-    ...(parentEnv.ASA_RENDERER_DUMP_SCENE ? { ASA_RENDERER_DUMP_SCENE: parentEnv.ASA_RENDERER_DUMP_SCENE } : {}),
+    // `--save-snapshot` (explicit opts/cli path wins) is the durable ARKVKSP2
+    // dump the offline `render-dev.ts once` loop replays; a bare parent-env
+    // dump still passes through for `render-dev.ts live`.
+    ...((opts.snapshotPath ?? opts.cli.saveSnapshot)?.trim()
+      ? { [SNAPSHOT_DUMP_ENV]: (opts.snapshotPath ?? opts.cli.saveSnapshot)!.trim() }
+      : parentEnv[SNAPSHOT_DUMP_ENV]?.trim()
+        ? { [SNAPSHOT_DUMP_ENV]: parentEnv[SNAPSHOT_DUMP_ENV] }
+        : {}),
   };
 }
 
@@ -1464,6 +1551,8 @@ export function buildLaunchPlan(
     passFilter: cli.passFilter ?? null,
     minVramMb: cli.minVramMb ?? null,
     outPath: cli.outPath ?? null,
+    saveSnapshotPath: cli.saveSnapshot ?? null,
+    snapshotRefPngPath: cli.saveSnapshot ? snapshotRefPngPath(cli.saveSnapshot) : null,
     cutoverMode: cli.cutoverMode,
     requiredArtifacts: resolveRequiredArtifacts({
       realShaderCutover: cli.realShaderCutover,
@@ -2386,7 +2475,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     nativeBaseline, uncapped,
     vkPipelineDllPath, captureD3d12, passFilter, rtReadback, maxCameraDriftCm, maxCameraRotDeg,
     passAllowlist, minVramMb, crashBreadcrumbPath: cliCrashBreadcrumbPath,
-    passLadder, outPath: cliOutPath,
+    passLadder, outPath: cliOutPath, saveSnapshot: cliSaveSnapshot,
   } = cli;
   const driftLimits: CameraDriftLimits = {
     maxTranslationCm: maxCameraDriftCm,
@@ -2504,6 +2593,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     vkPipelineDll: deployedVkPipelineDll,
     receiptsOutPath,
     crashBreadcrumbPath,
+    snapshotPath: cliSaveSnapshot,
     cli,
     parentEnv: process.env,
   });
@@ -3049,6 +3139,15 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             if (rustPngs.length === 0) throw new Failure("the live host produced no timed Vulkan frame or PNG");
             assertCameraPoseDriftPassed(cameraDrift);
             assertParityLintPassed(parityLint, allowLintFail);
+            // `--save-snapshot`: pair the host-written ARKVKSP2 snapshot with
+            // this run's native reference so the offline loop can replay it.
+            if (cliSaveSnapshot) {
+              if (!existsSync(cliSaveSnapshot)) {
+                throw new Failure(`--save-snapshot requested but the Rust host wrote no snapshot at ${cliSaveSnapshot} (${SNAPSHOT_DUMP_ENV} not honoured by this run)`);
+              }
+              const refPath = copyRendererOffToSnapshotRef(output, cliSaveSnapshot);
+              console.log(JSON.stringify({ snapshot: cliSaveSnapshot, snapshotRef: refPath ?? null }));
+            }
             return;
           }
         }

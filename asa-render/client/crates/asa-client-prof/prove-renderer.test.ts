@@ -13,9 +13,13 @@ import {
   resolveRequiredArtifacts,
   summarizeChildLogForDiagnosis,
   buildBenchReceipt,
+  copyRendererOffToSnapshotRef,
   buildCrashBreadcrumbDiagnosis,
   DEFAULT_MIN_VRAM_MB,
   DEFAULT_PASS_LADDER_SPEC,
+  DEFAULT_SNAPSHOT_PATH,
+  SNAPSHOT_DUMP_ENV,
+  snapshotRefPngPath,
   formatCrashBreadcrumbDiagnosis,
   parseCrashBreadcrumb,
   readCrashBreadcrumb,
@@ -1719,5 +1723,104 @@ describe("prove-renderer pre-launch & ladder diagnostics potholes", () => {
     expect(plan.fpsCapArgs).toEqual(["-FPS=60"]);
     expect((plan.requiredArtifacts as string[]).some((f) => f.endsWith("asa-client-stream.exe"))).toBe(true);
     expect((plan.requiredArtifacts as string[])).toContain(missingVk);
+  });
+});
+
+describe("prove-renderer --save-snapshot ARKVKSP2 dump wiring (Stage 3E.3)", () => {
+  test("bare, spaced, and = forms resolve; bare = %USERPROFILE%\\.cache\\openark default", () => {
+    // The only env var the Rust host (`ark-renderer-host` live/mod.rs) honours
+    // for the ARKVKSP2 dump — no ASA_RENDERER_SNAPSHOT_OUT exists.
+    expect(SNAPSHOT_DUMP_ENV).toBe("ASA_RENDERER_DUMP_SCENE");
+    expect(DEFAULT_SNAPSHOT_PATH).toBe(path.join(os.homedir(), ".cache", "openark", "island-snapshot.arkvksp2"));
+    expect(snapshotRefPngPath(DEFAULT_SNAPSHOT_PATH))
+      .toBe(path.join(os.homedir(), ".cache", "openark", "island-ref.png"));
+
+    const bare = parseCliArgs(["--cutover", "--save-snapshot"], {});
+    expect(bare.saveSnapshot).toBe(DEFAULT_SNAPSHOT_PATH);
+    expect(bare.cutoverMode).toBe(true);
+
+    const spaced = parseCliArgs(["--cutover", "--save-snapshot", "C:/cache/custom.arkvksp2"], {});
+    expect(spaced.saveSnapshot).toBe(path.resolve("C:/cache/custom.arkvksp2"));
+
+    const eq = parseCliArgs(["--cutover", "--save-snapshot=C:/cache/eq.arkvksp2"], {});
+    expect(eq.saveSnapshot).toBe(path.resolve("C:/cache/eq.arkvksp2"));
+
+    // No flag -> no snapshot wiring at all.
+    expect(parseCliArgs(["--cutover"], {}).saveSnapshot).toBeUndefined();
+    expect(() => parseCliArgs(["--cutover", "--save-snapshot="], {})).toThrow(/--save-snapshot requires a non-empty path/);
+  });
+
+  test("rejects --save-snapshot in real-shader, capture, and native-baseline modes (fail closed)", () => {
+    expect(() => parseCliArgs(["--real-shader-cutover", "--save-snapshot"], {})).toThrow(/legacy Rust host/);
+    expect(() => parseCliArgs(["--capture-d3d12", "--save-snapshot"], {})).toThrow(/--capture-d3d12/);
+    expect(() => parseCliArgs(["--native-baseline", "--save-snapshot"], {})).toThrow(/--native-baseline/);
+    expect(() => parseCliArgs(["--pass-ladder", "--save-snapshot"], {})).toThrow(/legacy Rust host/);
+  });
+
+  test("wires ASA_RENDERER_DUMP_SCENE into the legacy host env; explicit path wins over parent env", () => {
+    const runDir = path.join("C:", "runs", "snapshot-test");
+    const base = {
+      outputDir: runDir,
+      hostDll: "C:/host.dll",
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      parityAuditPath: path.join(runDir, "parity-audit.json"),
+    };
+    const cliBase = { cutoverMode: true, captureD3d12: false, rtReadback: false };
+
+    const fromCli = buildClientEnv({
+      ...base,
+      cli: { ...cliBase, saveSnapshot: "C:/cache/island-snapshot.arkvksp2" },
+      parentEnv: {},
+    });
+    expect(fromCli[SNAPSHOT_DUMP_ENV]).toBe("C:/cache/island-snapshot.arkvksp2");
+    expect(fromCli.ASA_RUST_RENDERER).toBe("1");
+    expect(fromCli.ASA_RUST_RENDERER_CUTOVER).toBe("1");
+
+    const fromOpts = buildClientEnv({
+      ...base,
+      snapshotPath: "C:/cache/opts.arkvksp2",
+      cli: { ...cliBase, saveSnapshot: "C:/cache/cli.arkvksp2" },
+      parentEnv: { ASA_RENDERER_DUMP_SCENE: "C:/cache/parent.arkvksp2" },
+    });
+    expect(fromOpts[SNAPSHOT_DUMP_ENV]).toBe("C:/cache/opts.arkvksp2");
+
+    const fromParent = buildClientEnv({
+      ...base,
+      cli: cliBase,
+      parentEnv: { ASA_RENDERER_DUMP_SCENE: "C:/cache/parent.arkvksp2" },
+    });
+    expect(fromParent[SNAPSHOT_DUMP_ENV]).toBe("C:/cache/parent.arkvksp2");
+
+    const none = buildClientEnv({ ...base, cli: cliBase, parentEnv: {} });
+    expect(none[SNAPSHOT_DUMP_ENV]).toBeUndefined();
+    expect(none.ASA_RENDERER_SNAPSHOT_OUT).toBeUndefined();
+  });
+
+  test("--dry-run plan exposes saveSnapshotPath + snapshotRefPngPath; usage documents --save-snapshot", () => {
+    const plan = buildLaunchPlan(parseCliArgs(["--cutover", "--save-snapshot"], {}));
+    expect(plan.saveSnapshotPath).toBe(DEFAULT_SNAPSHOT_PATH);
+    expect(plan.snapshotRefPngPath).toBe(snapshotRefPngPath(DEFAULT_SNAPSHOT_PATH));
+    expect(PROVE_RENDERER_USAGE).toContain("--save-snapshot");
+    expect(PROVE_RENDERER_USAGE).toContain(SNAPSHOT_DUMP_ENV);
+  });
+
+  test("copyRendererOffToSnapshotRef copies renderer-off.png beside the snapshot; no-op without it", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-snapshot-ref-"));
+    try {
+      const outputDir = path.join(tmp, "island-run");
+      mkdirSync(outputDir, { recursive: true });
+      const snapshotPath = path.join(tmp, "cache", "island-snapshot.arkvksp2");
+      const dst = path.join(tmp, "cache", "island-ref.png");
+
+      // No renderer-off.png yet (dry-run / failed run): no copy, no throw.
+      expect(copyRendererOffToSnapshotRef(outputDir, snapshotPath)).toBeUndefined();
+
+      writeFileSync(path.join(outputDir, "renderer-off.png"), Buffer.from("NATIVE"));
+      expect(copyRendererOffToSnapshotRef(outputDir, snapshotPath)).toBe(dst);
+      expect(readFileSync(dst, "utf8")).toBe("NATIVE");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
