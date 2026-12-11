@@ -125,7 +125,7 @@ pub fn format_compact_size(bytes: u64) -> String {
 }
 
 mod classify;
-use classify::{has_dir_prefix, is_patcher_or_temp_artifact, is_patcher_owned_source_file, normalize_rel};
+use classify::{has_dir_prefix, is_patcher_owned_source_file, normalize_rel};
 
 fn validate_safe_rel(rel_path: &str) -> Result<PathBuf, String> {
     let mut clean = PathBuf::new();
