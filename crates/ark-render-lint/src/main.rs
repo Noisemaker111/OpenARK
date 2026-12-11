@@ -3,17 +3,21 @@
 //! CLI entry point for `ark-render-lint`.
 //!
 //! Subcommands:
-//! - `ark-render-lint check <audit.json> [--strict] [--json]`
-//! - `ark-render-lint explain <E001..E008|W001..W006>`
+//! - `ark-render-lint check [audit.json] [--strict] [--json] [--native-png <path> --vulkan-png <path> [--baseline-png <path>]]`
+//! - `ark-render-lint explain <E001..E010|W001..W006>`
 //! - `ark-render-lint verify-offsets [--sdk <path>] [--json]`
-//! - `ark-render-lint dump-fixture <phase2e|clean>`
+//! - `ark-render-lint dump-fixture <phase2e|clean|phase2e-v1|clean-v1>`
 
-use ark_render_lint::audit::RenderParityAudit;
-use ark_render_lint::fixtures::{clean_1to1_scene_fixture, phase_2e_ps2_scene_fixture};
+use ark_render_lint::audit::StrictParityAudit;
+use ark_render_lint::fixtures::{
+    clean_1to1_scene_fixture, clean_strict_1to1_scene_fixture, phase_2e_ps2_scene_fixture,
+    phase_2e_ps2_strict_fixture,
+};
+use ark_render_lint::pixel_diff::PixelDiffInput;
 use ark_render_lint::report::{
     format_explanation, format_human_report, format_json_report, format_sdk_verification,
 };
-use ark_render_lint::rules::{explain_code, lint_audit, RULE_CATALOG};
+use ark_render_lint::rules::{explain_code, lint_strict_audit, RULE_CATALOG};
 use ark_render_lint::ue5_scene_truth::{discover_sdk_client_path, verify_against_sdk_file};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -48,15 +52,40 @@ fn run(args: &[String]) -> Result<ExitCode, String> {
 
 fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
     let mut audit_path: Option<PathBuf> = None;
+    let mut native_png: Option<PathBuf> = None;
+    let mut vulkan_png: Option<PathBuf> = None;
+    let mut baseline_png: Option<PathBuf> = None;
     let mut strict = false;
     let mut json = false;
 
-    for arg in args {
-        match arg.as_str() {
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
             "--strict" => strict = true,
             "--json" => json = true,
+            "--native-png" => {
+                i += 1;
+                let Some(val) = args.get(i) else {
+                    return Err("--native-png requires a PNG path".to_string());
+                };
+                native_png = Some(PathBuf::from(val));
+            }
+            "--vulkan-png" => {
+                i += 1;
+                let Some(val) = args.get(i) else {
+                    return Err("--vulkan-png requires a PNG path".to_string());
+                };
+                vulkan_png = Some(PathBuf::from(val));
+            }
+            "--baseline-png" => {
+                i += 1;
+                let Some(val) = args.get(i) else {
+                    return Err("--baseline-png requires a PNG path".to_string());
+                };
+                baseline_png = Some(PathBuf::from(val));
+            }
             "-h" | "--help" => {
-                println!("Usage: ark-render-lint check <audit.json> [--strict] [--json]");
+                println!("Usage: ark-render-lint check [audit.json] [--strict] [--json] [--native-png <path> --vulkan-png <path> [--baseline-png <path>]]");
                 return Ok(ExitCode::SUCCESS);
             }
             flag if flag.starts_with('-') => {
@@ -69,15 +98,59 @@ fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
                 audit_path = Some(PathBuf::from(path));
             }
         }
+        i += 1;
     }
 
-    let path = audit_path.ok_or_else(|| {
-        "missing <audit.json> path (usage: ark-render-lint check <audit.json> [--strict] [--json])"
-            .to_string()
-    })?;
+    if native_png.is_some() != vulkan_png.is_some() {
+        return Err("--native-png and --vulkan-png must be provided together".to_string());
+    }
+    if baseline_png.is_some() && native_png.is_none() {
+        return Err("--baseline-png requires --native-png and --vulkan-png".to_string());
+    }
 
-    let audit = RenderParityAudit::from_file(&path)?;
-    let result = lint_audit(&audit);
+    let pixel_input = match (native_png.as_deref(), vulkan_png.as_deref()) {
+        (Some(nat), Some(vk)) => Some(PixelDiffInput::from_paths(
+            nat,
+            vk,
+            baseline_png.as_deref(),
+        )?),
+        _ => None,
+    };
+
+    let audit = match audit_path {
+        Some(ref path) if path.exists() => StrictParityAudit::from_file(path)?,
+        Some(ref path) if pixel_input.is_some() => {
+            let cap_id = path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .unwrap_or("missing-audit");
+            StrictParityAudit::missing_audit_file(path.display().to_string(), cap_id)
+        }
+        Some(ref path) => {
+            return Err(format!(
+                "failed to read audit file `{}`: file not found",
+                path.display()
+            ));
+        }
+        None if pixel_input.is_some() => {
+            let cap_id = vulkan_png
+                .as_deref()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.file_name())
+                .and_then(|n| n.to_str())
+                .unwrap_or("pixel-diff-only");
+            StrictParityAudit::missing_audit_file("<not provided>", cap_id)
+        }
+        None => {
+            return Err(
+                "missing <audit.json> path (or pass --native-png <path> --vulkan-png <path>)"
+                    .to_string(),
+            );
+        }
+    };
+
+    let result = lint_strict_audit(&audit, pixel_input.as_ref());
 
     if json {
         let out = format_json_report(&result)?;
@@ -103,7 +176,7 @@ fn cmd_explain(args: &[String]) -> Result<ExitCode, String> {
     };
 
     if code == "-h" || code == "--help" {
-        println!("Usage: ark-render-lint explain <E001..E008|W001..W006>");
+        println!("Usage: ark-render-lint explain <E001..E010|W001..W006>");
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -166,14 +239,22 @@ fn cmd_dump_fixture(args: &[String]) -> Result<ExitCode, String> {
     let which = args
         .first()
         .map(String::as_str)
-        .ok_or_else(|| "missing fixture name (`phase2e` or `clean`)".to_string())?;
-    let fixture = match which {
-        "phase2e" => phase_2e_ps2_scene_fixture(),
-        "clean" => clean_1to1_scene_fixture(),
-        other => return Err(format!("unknown fixture `{other}` (use `phase2e` or `clean`)")),
+        .ok_or_else(|| "missing fixture name (`phase2e`, `clean`, `phase2e-v1`, or `clean-v1`)".to_string())?;
+    let json = match which {
+        "phase2e" => serde_json::to_string_pretty(&phase_2e_ps2_strict_fixture())
+            .map_err(|e| format!("JSON serialization failed: {e}"))?,
+        "clean" => serde_json::to_string_pretty(&clean_strict_1to1_scene_fixture())
+            .map_err(|e| format!("JSON serialization failed: {e}"))?,
+        "phase2e-v1" => serde_json::to_string_pretty(&phase_2e_ps2_scene_fixture())
+            .map_err(|e| format!("JSON serialization failed: {e}"))?,
+        "clean-v1" => serde_json::to_string_pretty(&clean_1to1_scene_fixture())
+            .map_err(|e| format!("JSON serialization failed: {e}"))?,
+        other => {
+            return Err(format!(
+                "unknown fixture `{other}` (use `phase2e`, `clean`, `phase2e-v1`, or `clean-v1`)"
+            ));
+        }
     };
-    let json = serde_json::to_string_pretty(&fixture)
-        .map_err(|e| format!("JSON serialization failed: {e}"))?;
     println!("{json}");
     Ok(ExitCode::SUCCESS)
 }
@@ -184,20 +265,22 @@ fn print_usage() {
 ark-render-lint — Deterministic UE 5.8.3 -> Vulkan Render Parity Linter
 
 USAGE:
-    ark-render-lint check <audit.json> [--strict] [--json]
-    ark-render-lint explain <E001..E008|W001..W006>
+    ark-render-lint check [audit.json] [--strict] [--json] [--native-png <path> --vulkan-png <path> [--baseline-png <path>]]
+    ark-render-lint explain <E001..E010|W001..W006>
     ark-render-lint verify-offsets [--sdk <path>] [--json]
-    ark-render-lint dump-fixture <phase2e|clean>
+    ark-render-lint dump-fixture <phase2e|clean|phase2e-v1|clean-v1>
 
 RULES:
-    E001  Nanite fallback / RootData-only geometry degradation
-    E002  Material silent fallback / unmapped PBR channels
-    E003  Texture mip degradation (<256px) / VT miss / BC5/normal sRGB bug
-    E004  Landscape synthetic weightmap fallback or missing layer textures
-    E005  Foliage / beach clutter dropped (>10% loss or 0 clutter drawn)
-    E006  Live UE5 lighting / atmosphere / cloud / fog / exposure / water drift
-    E007  Slate R8G8B8A8_UNORM RT redirect fallback / 2-bit alpha loss
-    E008  Shader & geometry invariants (DX normal Y, tangents, sRGB, skinning, NaN/Inf)
+    E001  Nanite fallback, single-page leaf decode, or static triangle cap
+    E002  Material silent fallback, neutral-view spoof, or unverified draw provenance
+    E003  Unconditional texture mip degradation / VT miss / BC5 sRGB / dim provenance
+    E004  Landscape synthetic weightmap, fallback weight flags, or missing layer textures
+    E005  Foliage / beach clutter dropped or circular synthetic scatter reference
+    E006  Lighting/atmosphere drift, missing presence flags, or post-shader clamps
+    E007  Slate R8G8B8A8_UNORM fallback or missing same-frame composition receipt
+    E008  Shader/geometry invariants (executable WGSL normal Y, verified sRGB, tangents, NaN)
+    E009  Missing or unproven audit evidence without EvidenceStatus::ProvenAbsent
+    E010  Deterministic whole-frame & 8x8 tile visual pixel diff (CIELAB, SSIM, JSD, HFx, clip)
     W001..W006  Non-fatal parity warnings"
     );
 }
