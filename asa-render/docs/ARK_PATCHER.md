@@ -43,3 +43,21 @@ For GUI visual verification on an isolated Steam tree without touching real Stea
 ```bash
 ark-patcher.exe --game asa --steam-root <temp_steam> --payload-dir dist/ark-patcher/payloads --screenshot preview.png
 ```
+
+## Clean Separate-Dir Steam E2E (Real Compiled Binaries, ASA + ASE)
+
+`tools/e2e-steam-clean.ts` proves the full player lifecycle on **isolated mock Steam trees** (`%TEMP%\opencode\openark-steam-e2e-<id>`, never a real Steam folder) for **both games** using only **real compiled PE64 binaries** — there is no synthetic payload fallback; missing or non-PE64 artifacts fail closed with the exact build command. Every staged file is verified `MZ` + `PE\0\0` + machine `0x8664` + PE32+ magic + required exports (`ark_vk_pipeline_abi_version`, `D3D11CreateDevice`, `ark_payload_activate_v1`) and SHA-256-equal to the built artifact. The ASE payload is Ed25519-signed locally (`publish-client-dll.ts --sign-local`) into the staging payload root when the PC signing key is present.
+
+```bash
+# 1. Build real binaries (paths + exact commands are also in binaryCandidates() in the runner):
+#    ark-patcher.exe (crates/ark-patcher, release), asa_client_loader.dll (client, release),
+#    asa_client_prof.dll (client, --profile fast), ark_vk_pipeline.dll (crates/ark-vk-pipeline,
+#    release, ARK_DXIL_SPIRV_LIB_DIR=<dxil-spirv-win64-lib>), asa-client-stream.exe (client-stream, release),
+#    ASE d3d11.dll + ark_payload.dll (ark-render crates, release) + ark_symbols.bin via pdbscan.
+# 2. Run the proof (exit 0; structured JSON receipt path printed; temp tree removed unless --keep):
+bun asa-render/tools/e2e-steam-clean.ts [--keep] [--json] [--receipt <path>]
+bun test asa-render/tools/e2e-steam-clean.test.ts
+asa-render/node_modules/.bin/tsc.exe --noEmit -p asa-render
+```
+
+Per game the runner snapshots SHA-256 of every original file, then: **(1)** Tiny Install hydrates `<Game> (Stream)` only (real loader/stream binaries staged, `ark_renderer_host.dll` absent per `FORBIDDEN_LEGACY_FILENAMES`, no `.pak`/`pakchunk*.ucas` leakage, launcher `.cmd` dry-validated — every `%WIN64%` ref resolved, nothing executed) with the original Steam tree and `localconfig.vdf` byte-for-byte untouched; **(2)** Performance install — ASA with `--real-shader-cutover` (records `ASA_REAL_SHADER_CUTOVER=1` in `ark-perf.json`, stages real `ark_vk_pipeline.dll` + `asa_client_prof.dll`, records the `localconfig.vdf.ark-patcher.bak` backup), ASE normal perf (the cutover flag is ASA-only today and is proven to fail closed with zero files written first); **(3)** selective uninstall — perf removed while the stream dir stays intact, then stream removed: `<Game> (Stream)` gone, `0` OpenARK leftovers in the game dir, and every original file plus `localconfig.vdf` restored byte-for-byte. First green run (2026-12-11): `28` checks, `7` real PE64 binaries (`ark-patcher.exe` 575,488 B, `VERSION.dll` 496,128 B, `asa_client_prof.dll` 1,945,088 B, `ark_vk_pipeline.dll` 4,178,432 B, `asa-client-stream.exe` 1,954,304 B, ASE `d3d11.dll` 451,584 B, signed `payload-v1.dll` 5,496,320 B) + `ark_symbols.bin` 23,379 B; `bun test` `12/12` pass.
