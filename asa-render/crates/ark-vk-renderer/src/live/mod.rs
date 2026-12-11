@@ -563,9 +563,108 @@ pub struct LiveFramePacket {
     pub landscape_draws: Vec<LiveLandscapeDraw>,
 }
 
+/// Number of Vulkan timestamp queries written per frame: one begin/end pair per GPU pass
+/// segment (shadow, main opaque, sky, clouds, water, post) in the `ark-vk-renderer` graph.
+pub const TIMESTAMP_QUERY_COUNT: u32 = 12;
+/// Bytes of resolved `u64` timestamps read back per frame (`TIMESTAMP_QUERY_COUNT * 8`).
+pub const TIMESTAMP_READBACK_BYTES: u64 = TIMESTAMP_QUERY_COUNT as u64 * 8;
+/// Human-readable labels for [`LiveImage::pass_gpu_ms`] / [`LiveInteropFrameResult::pass_gpu_ms`]
+/// slots `0..6`. Slot 4 (`Lighting/AO`) has no discrete pass in this renderer — lighting + AO are
+/// fused into Pass 2 PBR (`fs_main` ORM AO) — so it always reports `0.0` until a separate
+/// lighting pass exists. Slot 2 (`Sky+Clouds`) sums Pass 3A sky + Pass 3B volumetric clouds.
+pub const PASS_GPU_LABELS: [&str; 6] = [
+    "Pass 1 Shadow",
+    "Pass 2 Opaque/Nanite",
+    "Pass 3 Sky+Clouds",
+    "Pass 4 Water",
+    "Pass 5 Lighting/AO (fused in Pass 2)",
+    "Pass 6 Post+Slate",
+];
+
+/// Half-resolution extent for the Pass 3B volumetric cloud raymarch target (`1/2 x 1/2` of the
+/// full frame = `4x` fewer raymarch pixels; clouds are low-frequency and bilinear-upsampled).
+/// Odd dimensions round up so the half target always covers the full frame; `0` clamps to `1`.
+#[inline]
+#[must_use]
+pub fn half_res_cloud_extent(width: u32, height: u32) -> (u32, u32) {
+    ((width.max(1) + 1) / 2, (height.max(1) + 1) / 2)
+}
+
+/// Aggregates resolved per-segment timestamps (`ts[0..12]`, begin/end pairs for shadow, main,
+/// sky, clouds, water, post) into the 6-slot `pass_gpu_ms` telemetry: Sky+Clouds sums its two
+/// segments, the fused Lighting/AO slot stays `0.0`, and any segment with `end <= begin`,
+/// non-finite conversion, or an implausible duration (`>= 10 s`) reports `0.0` (e.g. water
+/// disabled). Pure and allocation-free so it is unit-testable without a GPU.
+#[must_use]
+pub fn pass_gpu_ms_from_timestamps(ts: &[u64], period_ns: f32) -> [f32; 6] {
+    let seg_ms = |begin: usize, end: usize| -> f32 {
+        let (Some(&t0), Some(&t1)) = (ts.get(begin), ts.get(end)) else {
+            return 0.0;
+        };
+        if t1 <= t0 || !period_ns.is_finite() || period_ns <= 0.0 {
+            return 0.0;
+        }
+        let ms = (t1 - t0) as f64 * f64::from(period_ns) / 1e6;
+        if ms.is_finite() && ms > 0.0 && ms < 10_000.0 {
+            ms as f32
+        } else {
+            0.0
+        }
+    };
+    [
+        seg_ms(0, 1),                    // Pass 1: shadow cascades 1A+1B
+        seg_ms(2, 3),                    // Pass 2: main opaque/terrain/skinned PBR
+        seg_ms(4, 5) + seg_ms(6, 7),     // Pass 3: sky dome 3A + volumetric clouds 3B
+        seg_ms(8, 9),                    // Pass 4: water
+        0.0,                             // Pass 5: lighting/AO fused into Pass 2 (no discrete pass)
+        seg_ms(10, 11),                  // Pass 6: ACES post / post+Slate composite
+    ]
+}
+
+/// Total frame GPU time (shadow begin -> post end) in ms from resolved timestamps, `0.0` when
+/// unavailable or implausible. Matches the historical whole-frame `gpu_ms` semantics.
+#[must_use]
+pub fn total_gpu_ms_from_timestamps(ts: &[u64], period_ns: f32) -> f64 {
+    let (Some(&t0), Some(&t1)) = (ts.first(), ts.get(11)) else {
+        return 0.0;
+    };
+    if t1 <= t0 || !period_ns.is_finite() || period_ns <= 0.0 {
+        return 0.0;
+    }
+    let ms = (t1 - t0) as f64 * f64::from(period_ns) / 1e6;
+    if ms.is_finite() && ms < 10_000.0 {
+        ms
+    } else {
+        0.0
+    }
+}
+
+/// Conservative distance-based shadow culling predicate for one static instance (camera-relative
+/// cm): cull only when the caster is far beyond the inner cascade (`dist > 3/4` of the cascade
+/// half-extent) AND sub-texel from the shadow camera (`radius/dist < 1/map_size`, i.e. its
+/// angular radius is below half a shadow texel at the cascade edge). Near-camera and large
+/// casters are never culled; non-finite/degenerate inputs keep the caster. Units: cm.
+#[must_use]
+pub fn shadow_instance_culled(dist_cm: f32, radius_cm: f32, cascade_half_cm: f32, map_size: f32) -> bool {
+    if !dist_cm.is_finite()
+        || !radius_cm.is_finite()
+        || !cascade_half_cm.is_finite()
+        || !map_size.is_finite()
+        || dist_cm <= 0.0
+        || radius_cm < 0.0
+        || cascade_half_cm <= 0.0
+        || map_size <= 0.0
+    {
+        return false;
+    }
+    dist_cm > 0.75 * cascade_half_cm && radius_cm / dist_cm < 1.0 / map_size
+}
+
 pub struct LiveImage {
     pub rgba: Vec<u8>,
     pub gpu_ms: f64,
+    /// Per-pass GPU ms (`PASS_GPU_LABELS` order); previous-frame values on the interop path.
+    pub pass_gpu_ms: [f32; 6],
     pub upload_ms: f64,
     pub submit_and_readback_ms: f64,
 }
@@ -574,6 +673,9 @@ pub struct LiveImage {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct LiveInteropFrameResult {
     pub gpu_ms: f64,
+    /// Per-pass GPU ms harvested non-blockingly from the previous completed frame's
+    /// double-buffered timestamp ring (`PASS_GPU_LABELS` order; all-zero on the first frame).
+    pub pass_gpu_ms: [f32; 6],
     pub upload_ms: f64,
     pub submit_ms: f64,
 }
@@ -608,10 +710,21 @@ pub struct LiveBackend {
     water_depth_bgl: wgpu::BindGroupLayout,
     post_bgl: wgpu::BindGroupLayout,
     post_composite_bgl: wgpu::BindGroupLayout,
+    cloud_depth_bgl: wgpu::BindGroupLayout,
+    cloud_upsample_bgl: wgpu::BindGroupLayout,
 
     // Persistent 3D volumetric cloud LUTs & bind group (uploaded ONCE at backend creation!)
     cloud_gpu: CloudGpuResources,
-    cloud_bg: wgpu::BindGroup,
+    // Pass 3B half-resolution raymarch target + half-res depth + upsample/depth-downsample BGs.
+    _cloud_half_tex: wgpu::Texture,
+    cloud_half_view: wgpu::TextureView,
+    _cloud_half_depth_tex: wgpu::Texture,
+    cloud_half_depth_view: wgpu::TextureView,
+    cloud_half_bg: wgpu::BindGroup,
+    cloud_depth_downsample_bg: wgpu::BindGroup,
+    cloud_upsample_bg: wgpu::BindGroup,
+    /// Most recently harvested per-pass GPU ms (`PASS_GPU_LABELS` order, zeros until first readback).
+    last_pass_gpu_ms: [f32; 6],
 
     // Live UE5 lighting/atmosphere/fog/cloud/exposure overrides (unset/0.0 -> physical TheIsland defaults)
     frame_params: LiveFrameParams,
@@ -653,6 +766,8 @@ pub struct LiveBackend {
     terrain_pipeline: wgpu::RenderPipeline,
     sky_pipeline: wgpu::RenderPipeline,
     cloud_pipeline: wgpu::RenderPipeline,
+    cloud_depth_downsample_pipeline: wgpu::RenderPipeline,
+    cloud_upsample_pipeline: wgpu::RenderPipeline,
     water_pipeline: wgpu::RenderPipeline,
     post_pipeline: wgpu::RenderPipeline,
     post_bg: wgpu::BindGroup,
@@ -670,7 +785,9 @@ pub struct LiveBackend {
     shadow_near_view: wgpu::TextureView,
     target: wgpu::Texture,
     readback: wgpu::Buffer,
-    query: wgpu::QuerySet,
+    /// Per-pass timestamp query set; `None` gracefully disables all timestamp writes/readback
+    /// when the adapter lacks `TIMESTAMP_QUERY` (rendering is unaffected, timings report `0.0`).
+    query: Option<wgpu::QuerySet>,
     resolve: wgpu::Buffer,
     extent: wgpu::Extent3d,
     pitch: u32,
@@ -715,12 +832,42 @@ impl LiveBackend {
         let cloud_assets = VolumetricCloudAssets::shared();
         let cloud_gpu =
             CloudGpuResources::upload(&dev_targets.device, &dev_targets.queue, cloud_assets);
-        let cloud_bg =
-            cloud_gpu.create_bind_group(&dev_targets.device, &dev_targets.depth_copy_view);
+        // Half-res Pass 3B: same cloud layout, but bound to the downsampled half-res depth so the
+        // unmodified raymarch shader loads depth at half-res fragment coordinates.
+        let cloud_half_bg = cloud_gpu.create_bind_group(
+            &dev_targets.device,
+            &dev_targets.cloud_half_depth_view,
+        );
         let (bgls, pipeline_layouts) = create_bind_group_and_pipeline_layouts(
             &dev_targets.device,
             &cloud_gpu.bind_group_layout,
         );
+        let cloud_depth_downsample_bg =
+            dev_targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cloud half-res depth downsample bg"),
+                layout: &bgls.cloud_depth_bgl,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&dev_targets.depth_copy_view),
+                }],
+            });
+        let cloud_upsample_bg =
+            dev_targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cloud half-res upsample bg"),
+                layout: &bgls.cloud_upsample_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(
+                            &dev_targets.cloud_half_view,
+                        ),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&dev_targets.clamp_sampler),
+                    },
+                ],
+            });
         let pipes = build_live_pipelines(&dev_targets.device, &pipeline_layouts, wgsl_source)?;
         let (fallback_pbr, fallback_texture_bg) = create_fallback_pbr_resources(
             &dev_targets.device,
@@ -780,8 +927,17 @@ impl LiveBackend {
             water_depth_bgl: bgls.water_depth_bgl,
             post_bgl: bgls.post_bgl,
             post_composite_bgl: bgls.post_composite_bgl,
+            cloud_depth_bgl: bgls.cloud_depth_bgl,
+            cloud_upsample_bgl: bgls.cloud_upsample_bgl,
             cloud_gpu,
-            cloud_bg,
+            _cloud_half_tex: dev_targets.cloud_half_tex,
+            cloud_half_view: dev_targets.cloud_half_view.clone(),
+            _cloud_half_depth_tex: dev_targets.cloud_half_depth_tex,
+            cloud_half_depth_view: dev_targets.cloud_half_depth_view.clone(),
+            cloud_half_bg,
+            cloud_depth_downsample_bg,
+            cloud_upsample_bg,
+            last_pass_gpu_ms: [0.0; 6],
             frame_params: LiveFrameParams::default(),
             frame_uniform: dyn_bufs.frame_uniform,
             instance_buffer: dyn_bufs.instance_buffer,
@@ -815,6 +971,8 @@ impl LiveBackend {
             terrain_pipeline: pipes.terrain_pipeline,
             sky_pipeline: pipes.sky_pipeline,
             cloud_pipeline: pipes.cloud_pipeline,
+            cloud_depth_downsample_pipeline: pipes.cloud_depth_downsample_pipeline,
+            cloud_upsample_pipeline: pipes.cloud_upsample_pipeline,
             water_pipeline: pipes.water_pipeline,
             post_pipeline: pipes.post_pipeline,
             post_bg: dyn_bufs.post_bg,
@@ -847,6 +1005,21 @@ impl LiveBackend {
     #[must_use]
     pub fn frame_params(&self) -> LiveFrameParams {
         self.frame_params
+    }
+
+    /// Most recently harvested per-pass GPU ms in `PASS_GPU_LABELS` order (zeros until the first
+    /// timestamp readback completes, and always zero when `TIMESTAMP_QUERY` is unsupported).
+    #[inline]
+    #[must_use]
+    pub fn last_pass_gpu_ms(&self) -> [f32; 6] {
+        self.last_pass_gpu_ms
+    }
+
+    /// Whether per-pass Vulkan timestamp queries are active on this adapter.
+    #[inline]
+    #[must_use]
+    pub fn timestamp_query_supported(&self) -> bool {
+        self.query.is_some()
     }
 
     pub fn enable_snapshot_capture(&mut self) {
@@ -1091,6 +1264,65 @@ mod tests {
                 p
             );
         }
+    }
+
+    #[test]
+    fn half_res_cloud_extent_halves_and_clamps() {
+        assert_eq!(half_res_cloud_extent(1920, 1080), (960, 540));
+        assert_eq!(half_res_cloud_extent(1919, 1079), (960, 540));
+        assert_eq!(half_res_cloud_extent(128, 128), (64, 64));
+        assert_eq!(half_res_cloud_extent(1, 1), (1, 1));
+        assert_eq!(half_res_cloud_extent(0, 0), (1, 1));
+        // 4x fewer raymarch pixels at 1080p.
+        let (hw, hh) = half_res_cloud_extent(1920, 1080);
+        assert_eq!(hw * hh * 4, 1920 * 1080);
+    }
+
+    #[test]
+    fn pass_gpu_ms_aggregation_merges_sky_and_clouds_and_guards_garbage() {
+        // period = 1000 ns/tick => 1 tick = 0.001 ms; segments in ticks:
+        // shadow 2000, main 5000, sky 1000, clouds 3000, water 500, post 800.
+        let ts: [u64; 12] = [
+            0, 2000, // shadow begin/end
+            2000, 7000, // main
+            7000, 8000, // sky
+            8000, 11_000, // clouds
+            11_000, 11_500, // water
+            11_500, 12_300, // post
+        ];
+        let got = pass_gpu_ms_from_timestamps(&ts, 1000.0);
+        assert_eq!(got, [2.0, 5.0, 4.0, 0.5, 0.0, 0.8]);
+        assert_eq!(got.len(), PASS_GPU_LABELS.len());
+        assert!((total_gpu_ms_from_timestamps(&ts, 1000.0) - 12.3).abs() < 1e-9);
+
+        // Disabled water segment (end == begin) and unwritten/garbage segments report 0.0.
+        let mut ts2 = ts;
+        ts2[9] = ts2[8];
+        ts2[11] = ts2[10].saturating_add(u64::MAX / 2); // implausible post span
+        let got2 = pass_gpu_ms_from_timestamps(&ts2, 1000.0);
+        assert_eq!(got2[3], 0.0);
+        assert_eq!(got2[5], 0.0);
+        assert_eq!(total_gpu_ms_from_timestamps(&ts2, 1000.0), 0.0);
+
+        // Short slices and dead/NaN periods never panic and report zeros.
+        assert_eq!(pass_gpu_ms_from_timestamps(&ts[..4], 1000.0)[2], 0.0);
+        assert_eq!(pass_gpu_ms_from_timestamps(&ts, f32::NAN), [0.0; 6]);
+        assert_eq!(pass_gpu_ms_from_timestamps(&ts, 0.0), [0.0; 6]);
+        assert_eq!(TIMESTAMP_READBACK_BYTES, 96);
+    }
+
+    #[test]
+    fn shadow_instance_culling_is_conservative() {
+        // Far cascade: +-100 m (10_000 cm), 2048 texels.
+        assert!(shadow_instance_culled(9_000.0, 3.0, 10_000.0, 2048.0)); // tiny + distant
+        assert!(!shadow_instance_culled(500.0, 3.0, 10_000.0, 2048.0)); // tiny but near camera
+        assert!(!shadow_instance_culled(9_000.0, 500.0, 10_000.0, 2048.0)); // large distant
+        assert!(!shadow_instance_culled(9_000.0, 3.0, 10_000.0, 0.0)); // degenerate map size
+        assert!(!shadow_instance_culled(f32::NAN, 3.0, 10_000.0, 2048.0));
+        assert!(!shadow_instance_culled(9_000.0, f32::INFINITY, 10_000.0, 2048.0));
+        // Near cascade: +-28 m finer texels keep more casters.
+        assert!(!shadow_instance_culled(2_600.0, 3.0, 2_800.0, 2048.0));
+        assert!(shadow_instance_culled(2_600.0, 1.0, 2_800.0, 2048.0));
     }
 
     #[test]

@@ -20,6 +20,48 @@ pub(super) fn compose_live_wgsl(wgsl_source: &str) -> Cow<'_, str> {
     }
 }
 
+/// WGSL for the Pass 3B half-res depth downsample: writes the nearest (max reversed-Z) of each
+/// `2x2` full-res depth block into the half-res depth target via `@builtin(frag_depth)`, so the
+/// unmodified volumetric cloud shader (which loads depth at fragment `clip.xy`) occludes clouds
+/// correctly when raymarched at `1/2 x 1/2` resolution.
+pub(super) const CLOUD_DEPTH_DOWNSAMPLE_WGSL: &str = r#"
+@group(0) @binding(0) var scene_depth_tex: texture_depth_2d;
+struct VsOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
+@vertex fn vs_depth_downsample(@builtin(vertex_index) vid: u32) -> VsOut {
+    var pos = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    let p = pos[vid];
+    return VsOut(vec4f(p, 0.0, 1.0), p);
+}
+struct FsOut { @builtin(frag_depth) depth: f32 }
+@fragment fn fs_depth_downsample(in: VsOut) -> FsOut {
+    let dims = textureDimensions(scene_depth_tex);
+    let max_px = vec2i(i32(max(dims.x, 1u) - 1u), i32(max(dims.y, 1u) - 1u));
+    let base = clamp(vec2i(in.pos.xy) * 2, vec2i(0, 0), max_px);
+    var d = textureLoad(scene_depth_tex, base, 0);
+    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(1, 0), vec2i(0, 0), max_px), 0));
+    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(0, 1), vec2i(0, 0), max_px), 0));
+    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(1, 1), vec2i(0, 0), max_px), 0));
+    return FsOut(d);
+}
+"#;
+
+/// WGSL for the Pass 3B bilinear upsample composite: samples the half-res premultiplied cloud
+/// radiance/alpha with a linear clamp sampler and blends it over the full-res HDR sky.
+pub(super) const CLOUD_UPSAMPLE_WGSL: &str = r#"
+@group(0) @binding(0) var cloud_tex: texture_2d<f32>;
+@group(0) @binding(1) var cloud_sampler: sampler;
+struct VsOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
+@vertex fn vs_cloud_upsample(@builtin(vertex_index) vid: u32) -> VsOut {
+    var pos = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    let p = pos[vid];
+    return VsOut(vec4f(p, 0.0, 1.0), p);
+}
+@fragment fn fs_cloud_upsample(in: VsOut) -> @location(0) vec4f {
+    let uv = vec2f(in.ndc.x * 0.5 + 0.5, 0.5 - in.ndc.y * 0.5);
+    return textureSample(cloud_tex, cloud_sampler, uv);
+}
+"#;
+
 pub(super) struct LiveBindGroupLayouts {
     pub(super) shadow_frame_bgl: wgpu::BindGroupLayout,
     pub(super) frame_bgl: wgpu::BindGroupLayout,
@@ -29,6 +71,8 @@ pub(super) struct LiveBindGroupLayouts {
     pub(super) water_depth_bgl: wgpu::BindGroupLayout,
     pub(super) post_bgl: wgpu::BindGroupLayout,
     pub(super) post_composite_bgl: wgpu::BindGroupLayout,
+    pub(super) cloud_depth_bgl: wgpu::BindGroupLayout,
+    pub(super) cloud_upsample_bgl: wgpu::BindGroupLayout,
 }
 
 pub(super) struct LivePipelineLayouts {
@@ -43,6 +87,8 @@ pub(super) struct LivePipelineLayouts {
     pub(super) water: wgpu::PipelineLayout,
     pub(super) post: wgpu::PipelineLayout,
     pub(super) post_composite: wgpu::PipelineLayout,
+    pub(super) cloud_depth_downsample: wgpu::PipelineLayout,
+    pub(super) cloud_upsample: wgpu::PipelineLayout,
 }
 
 pub(super) struct LivePipelines {
@@ -58,6 +104,8 @@ pub(super) struct LivePipelines {
     pub(super) terrain_pipeline: wgpu::RenderPipeline,
     pub(super) sky_pipeline: wgpu::RenderPipeline,
     pub(super) cloud_pipeline: wgpu::RenderPipeline,
+    pub(super) cloud_depth_downsample_pipeline: wgpu::RenderPipeline,
+    pub(super) cloud_upsample_pipeline: wgpu::RenderPipeline,
     pub(super) water_pipeline: wgpu::RenderPipeline,
     pub(super) post_pipeline: wgpu::RenderPipeline,
 }
@@ -355,6 +403,42 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         ],
     });
 
+    let cloud_depth_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("cloud half-res depth downsample bgl"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }],
+    });
+
+    let cloud_upsample_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("cloud half-res upsample bgl"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    });
+
     let pipeline_layouts = LivePipelineLayouts {
         shadow_opaque: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow opaque layout"),
@@ -419,6 +503,16 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
             ],
             immediate_size: 0,
         }),
+        cloud_depth_downsample: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("cloud depth downsample layout"),
+            bind_group_layouts: &[Some(&cloud_depth_bgl)],
+            immediate_size: 0,
+        }),
+        cloud_upsample: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("cloud upsample layout"),
+            bind_group_layouts: &[Some(&cloud_upsample_bgl)],
+            immediate_size: 0,
+        }),
     };
 
     let bgls = LiveBindGroupLayouts {
@@ -430,6 +524,8 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         water_depth_bgl,
         post_bgl,
         post_composite_bgl,
+        cloud_depth_bgl,
+        cloud_upsample_bgl,
     };
     (bgls, pipeline_layouts)
 }
@@ -717,6 +813,11 @@ pub(super) fn build_live_pipelines(
             compilation_options: Default::default(),
             targets: &[Some(hdr_format.into())],
         }),
+        // Culling stays disabled here deliberately: captured UE landscape triangles are
+        // back-facing (wgpu CCW-front) when viewed from above (proven by the landscape
+        // weightmap test: `Face::Back` culling removes the visible terrain), and the shared
+        // mesh PBR pipelines serve both `two_sided` values, so hardware culling needs a
+        // winding audit + split one-sided/two-sided pipeline variants before it is safe.
         primitive: Default::default(),
         depth_stencil: Some(rev_z_write),
         multisample: Default::default(),
@@ -771,6 +872,10 @@ pub(super) fn build_live_pipelines(
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: hdr_format,
+                // Pass 3B now raymarches into the CLEARED half-res target (transparent black),
+                // not over the sky: premultiplied RGB accumulates over black, and the alpha
+                // channel stores cloud opacity (`srcA*1 + dstA*(1-srcA)` over dstA=0) so the
+                // bilinear upsample composite can blend with `OneMinusSrcAlpha` exactly.
                 blend: Some(wgpu::BlendState {
                     color: wgpu::BlendComponent {
                         src_factor: wgpu::BlendFactor::One,
@@ -778,8 +883,8 @@ pub(super) fn build_live_pipelines(
                         operation: wgpu::BlendOperation::Add,
                     },
                     alpha: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::Zero,
-                        dst_factor: wgpu::BlendFactor::One,
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
                         operation: wgpu::BlendOperation::Add,
                     },
                 }),
@@ -851,6 +956,82 @@ pub(super) fn build_live_pipelines(
         cache: None,
     });
 
+    // Pass 3B half-res helpers: full-res depth -> half-res depth (2x2 nearest max via frag_depth),
+    // and half-res premultiplied clouds -> full-res HDR bilinear upsample over the sky.
+    let depth_downsample_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("cloud half-res depth downsample shader"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(CLOUD_DEPTH_DOWNSAMPLE_WGSL)),
+    });
+    let cloud_depth_downsample_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("cloud half-res depth downsample"),
+            layout: Some(&layouts.cloud_depth_downsample),
+            vertex: wgpu::VertexState {
+                module: &depth_downsample_shader,
+                entry_point: Some("vs_depth_downsample"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &depth_downsample_shader,
+                entry_point: Some("fs_depth_downsample"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: Some(true),
+                depth_compare: Some(wgpu::CompareFunction::Always),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+    let cloud_upsample_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("cloud half-res upsample shader"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(CLOUD_UPSAMPLE_WGSL)),
+    });
+    let cloud_upsample_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("cloud half-res upsample composite"),
+        layout: Some(&layouts.cloud_upsample),
+        vertex: wgpu::VertexState {
+            module: &cloud_upsample_shader,
+            entry_point: Some("vs_cloud_upsample"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &cloud_upsample_shader,
+            entry_point: Some("fs_cloud_upsample"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: hdr_format,
+                blend: Some(wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
     if let Some(err) = pollster::block_on(error_scope.pop()) {
         return Err(format!("WGSL validation failed: {err}"));
     }
@@ -868,6 +1049,8 @@ pub(super) fn build_live_pipelines(
         terrain_pipeline,
         sky_pipeline,
         cloud_pipeline,
+        cloud_depth_downsample_pipeline,
+        cloud_upsample_pipeline,
         water_pipeline,
         post_pipeline,
     })
@@ -941,6 +1124,8 @@ impl LiveBackend {
         self.terrain_pipeline = pipes.terrain_pipeline;
         self.sky_pipeline = pipes.sky_pipeline;
         self.cloud_pipeline = pipes.cloud_pipeline;
+        self.cloud_depth_downsample_pipeline = pipes.cloud_depth_downsample_pipeline;
+        self.cloud_upsample_pipeline = pipes.cloud_upsample_pipeline;
         self.water_pipeline = pipes.water_pipeline;
         self.post_pipeline = pipes.post_pipeline;
         Ok(t0.elapsed().as_secs_f64() * 1000.0)
@@ -953,6 +1138,24 @@ mod tests {
 
     use super::*;
     use crate::live::LiveFrameUniform;
+
+    #[test]
+    fn cloud_half_res_wgsl_parses_and_validates_with_naga() {
+        for (label, src) in [
+            ("depth downsample", CLOUD_DEPTH_DOWNSAMPLE_WGSL),
+            ("upsample", CLOUD_UPSAMPLE_WGSL),
+        ] {
+            let module = wgpu::naga::front::wgsl::parse_str(src)
+                .unwrap_or_else(|e| panic!("{label} WGSL parse failed:\n{}", e.emit_to_string(src)));
+            let mut validator = wgpu::naga::valid::Validator::new(
+                wgpu::naga::valid::ValidationFlags::all(),
+                wgpu::naga::valid::Capabilities::all(),
+            );
+            validator
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{label} WGSL naga validation failed:\n{e:#?}"));
+        }
+    }
 
     #[test]
     fn live_wgsl_parses_validates_with_naga_all_flags_and_matches_frame_uniform_layout() {

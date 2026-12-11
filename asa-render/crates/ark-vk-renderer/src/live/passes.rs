@@ -14,13 +14,94 @@ use std::{
 use ash::vk;
 
 use super::clouds::VolumetricCloudUniforms;
-use super::resources::interop_format_needs_srgb_encode;
+use super::resources::{interop_format_needs_srgb_encode, CachedGpuMesh, SHADOW_MAP_SIZE};
 use super::{
-    build_live_frame_uniform, build_sun_ortho_zup, normalize3, LiveBackend, LiveFramePacket,
-    LiveFrameParams, LiveImage, LiveInteropFrameResult, ResolvedFrameParams,
+    build_live_frame_uniform, build_sun_ortho_zup, half_res_cloud_extent, normalize3,
+    pass_gpu_ms_from_timestamps, shadow_instance_culled, total_gpu_ms_from_timestamps, LiveBackend,
+    LiveFramePacket, LiveFrameParams, LiveImage, LiveInteropFrameResult, LiveMeshDraw,
+    ResolvedFrameParams, TIMESTAMP_QUERY_COUNT, TIMESTAMP_READBACK_BYTES,
 };
 
 impl LiveBackend {
+    /// Timestamp writes for one pass segment, or `None` when the adapter lacks
+    /// `TIMESTAMP_QUERY` (graceful disable: passes encode identically, timings report `0.0`).
+    fn ts_writes(
+        &self,
+        beginning: Option<u32>,
+        end: Option<u32>,
+    ) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        let query_set = self.query.as_ref()?;
+        if beginning.is_none() && end.is_none() {
+            return None;
+        }
+        Some(wgpu::RenderPassTimestampWrites {
+            query_set,
+            beginning_of_pass_write_index: beginning,
+            end_of_pass_write_index: end,
+        })
+    }
+
+    /// True only when EVERY instance of a static shadow draw is a tiny distant caster that is
+    /// sub-texel in the given cascade (see `shadow_instance_culled`). Zero-allocation CPU scan
+    /// over the draw's contiguous instance range; any kept instance keeps the whole draw.
+    /// Instances are camera-relative (cm), so instance translation length is distance to camera,
+    /// and world radius scales the mesh-local bounds radius by the instance's max axis scale.
+    fn shadow_draw_culled(
+        &self,
+        packet: &LiveFramePacket,
+        draw: &LiveMeshDraw,
+        mesh: &CachedGpuMesh,
+        cascade_half_cm: f32,
+    ) -> bool {
+        if draw.instances.is_empty() {
+            return false;
+        }
+        let b = mesh.local_bounds;
+        let center = [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
+        let local_radius =
+            0.5 * ((b[3] - b[0]).powi(2) + (b[4] - b[1]).powi(2) + (b[5] - b[2]).powi(2)).sqrt();
+        if !local_radius.is_finite() || local_radius <= 0.0 {
+            return false;
+        }
+        for idx in draw.instances.clone() {
+            let Some(inst) = packet.instances.get(idx as usize) else {
+                return false;
+            };
+            // rows[c][3] is the translation column (w of each row in mul_3x4_pos).
+            let t = [inst.rows[0][3], inst.rows[1][3], inst.rows[2][3]];
+            let scale = [0, 1, 2]
+                .map(|r| {
+                    let row = inst.rows[r];
+                    (row[0] * row[0] + row[1] * row[1] + row[2] * row[2]).sqrt()
+                })
+                .into_iter()
+                .fold(0.0f32, f32::max);
+            let world_center = [
+                inst.rows[0][0] * center[0]
+                    + inst.rows[0][1] * center[1]
+                    + inst.rows[0][2] * center[2]
+                    + t[0],
+                inst.rows[1][0] * center[0]
+                    + inst.rows[1][1] * center[1]
+                    + inst.rows[1][2] * center[2]
+                    + t[1],
+                inst.rows[2][0] * center[0]
+                    + inst.rows[2][1] * center[1]
+                    + inst.rows[2][2] * center[2]
+                    + t[2],
+            ];
+            let dist = (world_center[0] * world_center[0]
+                + world_center[1] * world_center[1]
+                + world_center[2] * world_center[2])
+                .sqrt();
+            let radius = local_radius * scale.max(0.0);
+            if !shadow_instance_culled(dist, radius, cascade_half_cm, SHADOW_MAP_SIZE as f32) {
+                return false;
+            }
+        }
+        true
+    }
+
     pub fn render(&mut self, packet: &LiveFramePacket) -> Result<LiveImage, String> {
         let params = self.frame_params;
         self.render_with_params(packet, &params)
@@ -79,6 +160,9 @@ impl LiveBackend {
         self.encode_volumetric_clouds_pass(&mut encoder);
         if packet.water_enabled {
             self.encode_water_pass(&mut encoder);
+        } else {
+            // Still write the water timestamp segment (empty pass) so slots 8/9 resolve cleanly.
+            self.encode_disabled_water_timestamp_pass(&mut encoder);
         }
         self.encode_post_pass(&mut encoder, &ldr_view);
 
@@ -165,35 +249,43 @@ impl LiveBackend {
         self.upload_cloud_uniforms(packet, sun_dir, &resolved);
         let upload_ms = upload_start.elapsed().as_secs_f64() * 1000.0;
 
-        // Harvest any completed 16-byte GPU timestamp slots non-blockingly so we report live
-        // RTX 3070 `gpu_ms` on every frame with ZERO GPU stalls and ZERO 2-slot deadlock!
+        // Harvest any completed per-pass timestamp slots non-blockingly (double-buffered ring)
+        // so we report live RTX 3070 `gpu_ms` + `pass_gpu_ms` with ZERO GPU stalls!
         let _ = self.device.poll(wgpu::PollType::Poll);
         let mut measured_gpu_ms = self
             .swapchain_interop
             .as_ref()
             .map(|i| i.last_gpu_ms)
             .unwrap_or(0.0);
+        let mut measured_pass_gpu_ms = self.last_pass_gpu_ms;
         if let Some(interop) = self.swapchain_interop.as_mut() {
             for slot in 0..2 {
                 if interop.ts_mapped[slot] && interop.ts_ready[slot].load(Ordering::Acquire) {
                     if let Ok(mapped) = interop.ts_readback[slot].slice(..).get_mapped_range() {
-                        let t0 = u64::from_le_bytes(mapped[..8].try_into().unwrap());
-                        let t1 = u64::from_le_bytes(mapped[8..16].try_into().unwrap());
-                        let ms = t1.saturating_sub(t0) as f64
-                            * f64::from(self.queue.get_timestamp_period())
-                            / 1e6;
-                        if ms.is_finite() && ms > 0.0 && ms < 1_000.0 {
-                            interop.last_gpu_ms = ms;
-                            measured_gpu_ms = ms;
+                        let mut ts = [0u64; 12];
+                        for (i, t) in ts.iter_mut().enumerate() {
+                            *t = u64::from_le_bytes(
+                                mapped[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]),
+                            );
                         }
                         drop(mapped);
                         interop.ts_readback[slot].unmap();
+                        let period = self.queue.get_timestamp_period();
+                        let total = total_gpu_ms_from_timestamps(&ts, period);
+                        if total > 0.0 {
+                            interop.last_gpu_ms = total;
+                            measured_gpu_ms = total;
+                            interop.last_pass_gpu_ms =
+                                pass_gpu_ms_from_timestamps(&ts, period);
+                            measured_pass_gpu_ms = interop.last_pass_gpu_ms;
+                        }
                     }
                     interop.ts_mapped[slot] = false;
                     interop.ts_ready[slot].store(false, Ordering::Release);
                 }
             }
         }
+        self.last_pass_gpu_ms = measured_pass_gpu_ms;
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
         self.encode_shadow_passes(&mut encoder, packet);
@@ -207,6 +299,9 @@ impl LiveBackend {
         self.encode_volumetric_clouds_pass(&mut encoder);
         if packet.water_enabled {
             self.encode_water_pass(&mut encoder);
+        } else {
+            // Still write the water timestamp segment (empty pass) so slots 8/9 resolve cleanly.
+            self.encode_disabled_water_timestamp_pass(&mut encoder);
         }
 
         // Pass 6: ACES Filmic Tonemap + Native UE5 Slate HUD Alpha Composite directly into the
@@ -226,11 +321,7 @@ impl LiveBackend {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
-                    query_set: &self.query,
-                    beginning_of_pass_write_index: None,
-                    end_of_pass_write_index: Some(1),
-                }),
+                timestamp_writes: self.ts_writes(Some(10), Some(11)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -246,9 +337,17 @@ impl LiveBackend {
             .as_ref()
             .and_then(|i| (0..2).find(|&s| !i.ts_mapped[s]));
         if let Some(slot) = write_ts_slot {
-            encoder.resolve_query_set(&self.query, 0..2, &self.resolve, 0);
-            let ts_dst = &self.swapchain_interop.as_ref().unwrap().ts_readback[slot];
-            encoder.copy_buffer_to_buffer(&self.resolve, 0, ts_dst, 0, 16);
+            if let Some(query) = &self.query {
+                encoder.resolve_query_set(query, 0..TIMESTAMP_QUERY_COUNT, &self.resolve, 0);
+                let ts_dst = &self.swapchain_interop.as_ref().unwrap().ts_readback[slot];
+                encoder.copy_buffer_to_buffer(
+                    &self.resolve,
+                    0,
+                    ts_dst,
+                    0,
+                    TIMESTAMP_READBACK_BYTES,
+                );
+            }
         }
 
         // Stage GPU-only external timeline semaphore wait (D3D12 -> Vulkan) and signal (Vulkan -> D3D12)
@@ -289,6 +388,7 @@ impl LiveBackend {
 
         Ok(LiveInteropFrameResult {
             gpu_ms: measured_gpu_ms,
+            pass_gpu_ms: measured_pass_gpu_ms,
             upload_ms,
             submit_ms: start.elapsed().as_secs_f64() * 1000.0,
         })
@@ -308,11 +408,7 @@ impl LiveBackend {
                         store: wgpu::StoreOp::Store,
                     }),
                 }),
-                timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
-                    query_set: &self.query,
-                    beginning_of_pass_write_index: Some(0),
-                    end_of_pass_write_index: None,
-                }),
+                timestamp_writes: self.ts_writes(Some(0), None),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -327,6 +423,9 @@ impl LiveBackend {
                 let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                     continue;
                 };
+                if self.shadow_draw_culled(packet, draw, mesh, 2_800.0) {
+                    continue;
+                }
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
@@ -340,6 +439,9 @@ impl LiveBackend {
                 let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                     continue;
                 };
+                if self.shadow_draw_culled(packet, draw, mesh, 2_800.0) {
+                    continue;
+                }
                 let tex_bg = self.resolve_texture_bg(draw.texture_key);
                 pass.set_bind_group(1, tex_bg, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -380,7 +482,7 @@ impl LiveBackend {
                         store: wgpu::StoreOp::Store,
                     }),
                 }),
-                timestamp_writes: None,
+                timestamp_writes: self.ts_writes(None, Some(1)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -396,6 +498,9 @@ impl LiveBackend {
                 let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                     continue;
                 };
+                if self.shadow_draw_culled(packet, draw, mesh, 10_000.0) {
+                    continue;
+                }
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
                 pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
@@ -418,6 +523,9 @@ impl LiveBackend {
                 let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                     continue;
                 };
+                if self.shadow_draw_culled(packet, draw, mesh, 10_000.0) {
+                    continue;
+                }
                 let tex_bg = self.resolve_texture_bg(draw.texture_key);
                 pass.set_bind_group(1, tex_bg, &[]);
                 pass.set_vertex_buffer(0, mesh.vertices.slice(..));
@@ -452,9 +560,11 @@ impl LiveBackend {
         encoder: &mut wgpu::CommandEncoder,
         packet: &LiveFramePacket,
     ) {
-        // --- Pass 2 + Pass 3: HDR Opaque/Masked PBR + Landscape + Depth-Gated Sky/Clouds ---
+        // --- Pass 2: HDR Opaque/Masked PBR + Landscape (sky split into its own pass below so
+        // Pass 2 and Pass 3A get separate GPU timestamp segments; depth/color load+store keeps
+        // the composite byte-identical to the former fused pass). ---
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Pass 2+3: HDR PBR + Terrain + Sky"),
+            label: Some("Pass 2: HDR PBR + Terrain"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.hdr_view,
                 depth_slice: None,
@@ -477,7 +587,7 @@ impl LiveBackend {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: self.ts_writes(Some(2), Some(3)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -552,9 +662,36 @@ impl LiveBackend {
             }
         }
 
-        // 3A: Depth-gated atmospheric Rayleigh/Mie sky dome (runs ONLY where depth == 0.0!)
-        pass.set_pipeline(&self.sky_pipeline);
-        pass.draw(0..3, 0..1);
+        // (Pass 2 ends here; Pass 3A sky is its own pass below for a separate timestamp segment.)
+        drop(pass);
+
+        // --- Pass 3A: Depth-gated atmospheric Rayleigh/Mie sky dome (runs ONLY where depth == 0.0!) ---
+        let mut sky_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Pass 3A: Atmospheric Sky Dome"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &self.hdr_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &self.depth_view,
+                stencil_ops: None,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+            }),
+            timestamp_writes: self.ts_writes(Some(4), Some(5)),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        sky_pass.set_pipeline(&self.sky_pipeline);
+        sky_pass.set_bind_group(0, &self.frame_bind_group, &[]);
+        sky_pass.draw(0..3, 0..1);
     }
 
     /// Uploads per-frame 3D volumetric cloud parameters into the persistent `CloudGpuResources`
@@ -576,6 +713,10 @@ impl LiveBackend {
             0.0
         };
         let frame_idx = (safe_time.rem_euclid(1024.0) * 60.0) as u32 & 63;
+        // Half-res raymarch: report the half-res height so the shader's pixel-footprint
+        // Nyquist terms (`pixel_rad = 2/height`) match the actual half-res fragment density.
+        let (cloud_half_w, cloud_half_h) =
+            half_res_cloud_extent(self.extent.width, self.extent.height);
         let cloud_u = VolumetricCloudUniforms::from_resolved_params(
             packet.inv_view_projection,
             [0.0, 0.0, cam_z_m],
@@ -583,8 +724,8 @@ impl LiveBackend {
             resolved,
             safe_time,
             frame_idx,
-            self.extent.width,
-            self.extent.height,
+            cloud_half_w,
+            cloud_half_h,
         );
         self.queue.write_buffer(
             &self.cloud_gpu.uniform_buffer,
@@ -597,25 +738,98 @@ impl LiveBackend {
     /// Pass 3A's atmospheric sky dome and depth-bounded against `depth_copy_tex` so clouds wrap
     /// naturally behind/around tall distant landmarks without cutting through foreground geometry.
     fn encode_volumetric_clouds_pass(&self, encoder: &mut wgpu::CommandEncoder) {
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Pass 3B: 3D Volumetric Clouds"),
+        // 3B-0: 2x2 nearest-max depth downsample (full-res depth_copy -> half-res depth) so the
+        // unmodified cloud shader loads occlusion depth at half-res fragment coordinates.
+        // Timestamp segment 6 begins here so downsample + raymarch + upsample time as one group.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Pass 3B-0: Half-Res Depth Downsample"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.cloud_half_depth_view,
+                    stencil_ops: None,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                }),
+                timestamp_writes: self.ts_writes(Some(6), None),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.cloud_depth_downsample_pipeline);
+            pass.set_bind_group(0, &self.cloud_depth_downsample_bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        // 3B-1: Raymarch at HALF resolution (1/4 the pixels) into the cleared half target.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Pass 3B-1: 3D Volumetric Clouds (half-res)"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.cloud_half_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.cloud_pipeline);
+            pass.set_bind_group(0, &self.cloud_half_bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
+
+        // 3B-2: Bilinear upsample + premultiplied composite over the full-res HDR sky.
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Pass 3B-2: Cloud Bilinear Upsample Composite"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &self.hdr_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: self.ts_writes(None, Some(7)),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.cloud_upsample_pipeline);
+            pass.set_bind_group(0, &self.cloud_upsample_bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
+    }
+
+    /// Empty pass that only brackets timestamp slots 8/9 when water is disabled, so the water
+    /// segment resolves to ~0 ms instead of reading unwritten queries.
+    fn encode_disabled_water_timestamp_pass(&self, encoder: &mut wgpu::CommandEncoder) {
+        let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("Pass 4: Water (disabled, timestamps only)"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.hdr_view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Load,
+                    // MUST be Store (not Discard): Discard may legally drop the HDR contents
+                    // the post pass still needs to sample.
                     store: wgpu::StoreOp::Store,
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: None,
+            timestamp_writes: self.ts_writes(Some(8), Some(9)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.cloud_pipeline);
-        pass.set_bind_group(0, &self.cloud_bg, &[]);
-        pass.draw(0..3, 0..1);
     }
 
     fn encode_water_pass(&self, encoder: &mut wgpu::CommandEncoder) {
@@ -639,7 +853,7 @@ impl LiveBackend {
                     store: wgpu::StoreOp::Discard,
                 }),
             }),
-            timestamp_writes: None,
+            timestamp_writes: self.ts_writes(Some(8), Some(9)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -665,11 +879,7 @@ impl LiveBackend {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: Some(wgpu::RenderPassTimestampWrites {
-                query_set: &self.query,
-                beginning_of_pass_write_index: None,
-                end_of_pass_write_index: Some(1),
-            }),
+            timestamp_writes: self.ts_writes(Some(10), Some(11)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -681,7 +891,7 @@ impl LiveBackend {
     }
 
     fn submit_and_readback(
-        &self,
+        &mut self,
         mut encoder: wgpu::CommandEncoder,
         start: Instant,
         upload_ms: f64,
@@ -699,8 +909,16 @@ impl LiveBackend {
             self.extent,
         );
         let image_bytes = u64::from(self.pitch) * u64::from(self.extent.height);
-        encoder.resolve_query_set(&self.query, 0..2, &self.resolve, 0);
-        encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.readback, image_bytes, 16);
+        if let Some(query) = &self.query {
+            encoder.resolve_query_set(query, 0..TIMESTAMP_QUERY_COUNT, &self.resolve, 0);
+            encoder.copy_buffer_to_buffer(
+                &self.resolve,
+                0,
+                &self.readback,
+                image_bytes,
+                TIMESTAMP_READBACK_BYTES,
+            );
+        }
 
         let index = self.queue.submit([encoder.finish()]);
         let (send, recv) = mpsc::sync_channel(1);
@@ -724,8 +942,16 @@ impl LiveBackend {
             .get_mapped_range()
             .map_err(|e| e.to_string())?;
         let (pixels, timestamps) = mapped.split_at(image_bytes as usize);
-        let t0 = u64::from_le_bytes(timestamps[..8].try_into().unwrap());
-        let t1 = u64::from_le_bytes(timestamps[8..].try_into().unwrap());
+        let mut ts = [0u64; 12];
+        if self.query.is_some() {
+            for (i, t) in ts.iter_mut().enumerate() {
+                *t = u64::from_le_bytes(timestamps[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]));
+            }
+        }
+        let period = self.queue.get_timestamp_period();
+        let pass_gpu_ms = pass_gpu_ms_from_timestamps(&ts, period);
+        let gpu_ms = total_gpu_ms_from_timestamps(&ts, period);
+        self.last_pass_gpu_ms = pass_gpu_ms;
         let rgba = pixels
             .chunks_exact(self.pitch as usize)
             .flat_map(|row| &row[..self.extent.width as usize * 4])
@@ -735,8 +961,8 @@ impl LiveBackend {
         self.readback.unmap();
         Ok(LiveImage {
             rgba,
-            gpu_ms: t1.saturating_sub(t0) as f64 * f64::from(self.queue.get_timestamp_period())
-                / 1e6,
+            gpu_ms,
+            pass_gpu_ms,
             upload_ms,
             submit_and_readback_ms: start.elapsed().as_secs_f64() * 1000.0,
         })

@@ -23,9 +23,10 @@ use crate::snapshot::{
 
 use super::pipelines::{build_post_composite_pipeline, LiveBindGroupLayouts};
 use super::{
-    build_water_grid, LandscapeWeightmapMeta, LiveBackend, LiveBoneMatrix, LiveFramePacket,
-    LiveFrameUniform, LiveInstance, LiveLight, LiveMaterialBinding, LiveSkinnedInstance,
-    LiveSkinnedVertex, LiveTextureFormat, LiveTextureUpload, LiveVertex, UniversalMaterialGpu,
+    build_water_grid, half_res_cloud_extent, LandscapeWeightmapMeta, LiveBackend, LiveBoneMatrix,
+    LiveFramePacket, LiveFrameUniform, LiveInstance, LiveLight, LiveMaterialBinding,
+    LiveSkinnedInstance, LiveSkinnedVertex, LiveTextureFormat, LiveTextureUpload, LiveVertex,
+    UniversalMaterialGpu, TIMESTAMP_QUERY_COUNT, TIMESTAMP_READBACK_BYTES,
 };
 
 /// Configuration handed from `asa-client-prof` / `ark-renderer-host` to import a D3D12
@@ -68,6 +69,7 @@ pub(super) struct SwapchainInteropTargets {
     pub(super) ts_mapped: [bool; 2],
     pub(super) ts_ready: [Arc<AtomicBool>; 2],
     pub(super) last_gpu_ms: f64,
+    pub(super) last_pass_gpu_ms: [f32; 6],
 }
 
 #[inline]
@@ -103,6 +105,9 @@ pub(super) struct CachedGpuMesh {
     pub(super) index_count: u32,
     /// `[min_x, min_y, max_x, max_y]` in mesh local space (used to map landscape `v.pos.xy -> [0, 1]` splat UV).
     pub(super) local_xy_bounds: [f32; 4],
+    /// `[min_x, min_y, min_z, max_x, max_y, max_z]` in mesh local space (cm), for conservative
+    /// distance-based shadow culling (`shadow_instance_culled`).
+    pub(super) local_bounds: [f32; 6],
 }
 
 /// Semantic PBR / environment role of a GPU texture, governing its mandatory linear vs sRGB
@@ -336,9 +341,13 @@ pub(super) struct DeviceAndTargets {
     pub(super) depth_copy_view: wgpu::TextureView,
     pub(super) shadow_view: wgpu::TextureView,
     pub(super) shadow_near_view: wgpu::TextureView,
+    pub(super) cloud_half_tex: wgpu::Texture,
+    pub(super) cloud_half_view: wgpu::TextureView,
+    pub(super) cloud_half_depth_tex: wgpu::Texture,
+    pub(super) cloud_half_depth_view: wgpu::TextureView,
     pub(super) target: wgpu::Texture,
     pub(super) readback: wgpu::Buffer,
-    pub(super) query: wgpu::QuerySet,
+    pub(super) query: Option<wgpu::QuerySet>,
     pub(super) resolve: wgpu::Buffer,
     pub(super) extent: wgpu::Extent3d,
     pub(super) pitch: u32,
@@ -453,7 +462,14 @@ pub(super) fn create_device_and_targets(
     let info = adapter.get_info();
     let adapter_features = adapter.features();
     let supports_bc = adapter_features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC);
-    let mut required_features = wgpu::Features::TIMESTAMP_QUERY;
+    // Timestamps are telemetry only: require the feature solely when the adapter exposes it so
+    // adapters without `TIMESTAMP_QUERY` still render (all timings gracefully report 0.0).
+    let timestamp_supported = adapter_features.contains(wgpu::Features::TIMESTAMP_QUERY);
+    let mut required_features = if timestamp_supported {
+        wgpu::Features::TIMESTAMP_QUERY
+    } else {
+        wgpu::Features::empty()
+    };
     if supports_bc {
         required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
     }
@@ -544,6 +560,28 @@ pub(super) fn create_device_and_targets(
         wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
     );
     let depth_copy_view = depth_copy_tex.create_view(&Default::default());
+    // Pass 3B half-res raymarch target + matching half-res depth (filled by the 2x2 max depth
+    // downsample pass each frame so the unmodified cloud shader occludes correctly at 1/2 res).
+    let (cloud_half_w, cloud_half_h) = half_res_cloud_extent(width, height);
+    let cloud_half_extent = wgpu::Extent3d {
+        width: cloud_half_w,
+        height: cloud_half_h,
+        depth_or_array_layers: 1,
+    };
+    let cloud_half_tex = make_tex(
+        "live volumetric clouds half-res",
+        cloud_half_extent,
+        hdr_format,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+    );
+    let cloud_half_view = cloud_half_tex.create_view(&Default::default());
+    let cloud_half_depth_tex = make_tex(
+        "live volumetric clouds half-res depth",
+        cloud_half_extent,
+        depth_format,
+        wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+    );
+    let cloud_half_depth_view = cloud_half_depth_tex.create_view(&Default::default());
     let shadow_tex = make_tex(
         "live sun shadow map far",
         wgpu::Extent3d {
@@ -595,20 +633,22 @@ pub(super) fn create_device_and_targets(
     let pitch = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
     let readback = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("live color and timestamps"),
-        size: u64::from(pitch) * u64::from(height) + 16,
+        size: u64::from(pitch) * u64::from(height) + TIMESTAMP_READBACK_BYTES,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
     let resolve = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("live timestamps"),
-        size: 16,
+        size: TIMESTAMP_READBACK_BYTES,
         usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
         mapped_at_creation: false,
     });
-    let query = device.create_query_set(&wgpu::QuerySetDescriptor {
-        label: Some("live render duration"),
-        ty: wgpu::QueryType::Timestamp,
-        count: 2,
+    let query = timestamp_supported.then(|| {
+        device.create_query_set(&wgpu::QuerySetDescriptor {
+            label: Some("live per-pass render durations"),
+            ty: wgpu::QueryType::Timestamp,
+            count: TIMESTAMP_QUERY_COUNT,
+        })
     });
 
     Ok(DeviceAndTargets {
@@ -627,6 +667,10 @@ pub(super) fn create_device_and_targets(
         depth_view,
         depth_copy_tex,
         depth_copy_view,
+        cloud_half_tex,
+        cloud_half_view,
+        cloud_half_depth_tex,
+        cloud_half_depth_view,
         shadow_view,
         shadow_near_view,
         target,
@@ -1598,15 +1642,20 @@ impl LiveBackend {
         }
         let mut min_x = f32::INFINITY;
         let mut min_y = f32::INFINITY;
+        let mut min_z = f32::INFINITY;
         let mut max_x = f32::NEG_INFINITY;
         let mut max_y = f32::NEG_INFINITY;
+        let mut max_z = f32::NEG_INFINITY;
         for v in vertices {
             min_x = min_x.min(v.pos[0]);
             min_y = min_y.min(v.pos[1]);
+            min_z = min_z.min(v.pos[2]);
             max_x = max_x.max(v.pos[0]);
             max_y = max_y.max(v.pos[1]);
+            max_z = max_z.max(v.pos[2]);
         }
         let local_xy_bounds = [min_x, min_y, max_x, max_y];
+        let local_bounds = [min_x, min_y, min_z, max_x, max_y, max_z];
         if let Some(wm) = self
             .landscape_weightmaps
             .get(&key)
@@ -1626,6 +1675,7 @@ impl LiveBackend {
                 indices: ib,
                 index_count: indices.len() as u32,
                 local_xy_bounds,
+                local_bounds,
             },
         );
         true
@@ -1672,6 +1722,13 @@ impl LiveBackend {
                 },
             );
         }
+        let mut sb = [f32::INFINITY, f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+        for v in vertices {
+            for a in 0..3 {
+                sb[a] = sb[a].min(v.pos[a]);
+                sb[a + 3] = sb[a + 3].max(v.pos[a]);
+            }
+        }
         self.skinned_meshes.insert(
             key,
             CachedGpuMesh {
@@ -1679,6 +1736,7 @@ impl LiveBackend {
                 indices: ib,
                 index_count: indices.len() as u32,
                 local_xy_bounds: [0.0, 0.0, 1.0, 1.0],
+                local_bounds: sb,
             },
         );
         true
@@ -1887,12 +1945,50 @@ impl LiveBackend {
             return;
         };
         let depth_copy_view = depth_copy_tex.create_view(&Default::default());
+        // Half-res cloud targets at the new size (same 1/2 x 1/2 sizing as backend creation).
+        let (half_w, half_h) = half_res_cloud_extent(width, height);
+        let half_extent = wgpu::Extent3d {
+            width: half_w,
+            height: half_h,
+            depth_or_array_layers: 1,
+        };
+        let make_half_tex = |label, format, usage| {
+            try_create_texture(
+                &self.device,
+                &wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: half_extent,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                },
+            )
+        };
+        let Ok(cloud_half_tex) = make_half_tex(
+            "live volumetric clouds half-res",
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        ) else {
+            return;
+        };
+        let cloud_half_view = cloud_half_tex.create_view(&Default::default());
+        let Ok(cloud_half_depth_tex) = make_half_tex(
+            "live volumetric clouds half-res depth",
+            wgpu::TextureFormat::Depth32Float,
+            wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+        ) else {
+            return;
+        };
+        let cloud_half_depth_view = cloud_half_depth_tex.create_view(&Default::default());
         let pitch = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let Ok(readback) = try_create_buffer(
             &self.device,
             &wgpu::BufferDescriptor {
                 label: Some("live color and timestamps"),
-                size: u64::from(pitch) * u64::from(height) + 16,
+                size: u64::from(pitch) * u64::from(height) + TIMESTAMP_READBACK_BYTES,
                 usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             },
@@ -1907,9 +2003,32 @@ impl LiveBackend {
                 resource: wgpu::BindingResource::TextureView(&depth_copy_view),
             }],
         });
-        self.cloud_bg = self
+        self.cloud_half_bg = self
             .cloud_gpu
-            .create_bind_group(&self.device, &depth_copy_view);
+            .create_bind_group(&self.device, &cloud_half_depth_view);
+        self.cloud_depth_downsample_bg =
+            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("cloud half-res depth downsample bg"),
+                layout: &self.cloud_depth_bgl,
+                entries: &[wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&depth_copy_view),
+                }],
+            });
+        self.cloud_upsample_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud half-res upsample bg"),
+            layout: &self.cloud_upsample_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&cloud_half_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.clamp_sampler),
+                },
+            ],
+        });
         self.post_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("live post bg"),
             layout: &self.post_bgl,
@@ -1933,6 +2052,10 @@ impl LiveBackend {
         self.depth_tex = depth_tex;
         self.depth_view = depth_view;
         self.depth_copy_tex = depth_copy_tex;
+        self._cloud_half_tex = cloud_half_tex;
+        self.cloud_half_view = cloud_half_view;
+        self._cloud_half_depth_tex = cloud_half_depth_tex;
+        self.cloud_half_depth_view = cloud_half_depth_view;
         self.target = target;
         self.readback = readback;
         self.extent = extent;
@@ -2170,7 +2293,7 @@ impl LiveBackend {
             let make_ts_buf = || {
                 self.device.create_buffer(&wgpu::BufferDescriptor {
                     label: Some("interop gpu timestamp readback"),
-                    size: 16,
+                    size: TIMESTAMP_READBACK_BYTES,
                     usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
                     mapped_at_creation: false,
                 })
@@ -2221,6 +2344,7 @@ impl LiveBackend {
                         Arc::new(AtomicBool::new(false)),
                     ],
                     last_gpu_ms: 0.0,
+                    last_pass_gpu_ms: [0.0; 6],
                 });
                 Ok(())
             }
