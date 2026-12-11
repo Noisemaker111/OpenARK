@@ -10,14 +10,26 @@ use ark_ue_bridge::live_mesh::read_override_materials;
 use ark_ue_bridge::RawProcessMemory;
 use ark_vk_renderer::live::LiveInstance;
 
-use super::cache_mesh::{
-    lod_tier_for_dist_sq, section_tri_count, LodTier, FAR_LOD_DIST_SQ, HIGH_TRI_LOD_MIN_TRIS, MID_LOD_DIST_SQ,
-};
+use super::cache_mesh::{lod_tier_for_dist_sq, section_tri_count, LodTier};
 use super::{
     shift_frustum, transform_rows, world_aabb, Affine, FlatBucketPool, LiveState, PrecomputedBucketRef,
-    FAR_LOD_KEY_BIT, MID_LOD_KEY_BIT, NEAR_SHADOW_DIST_SQ, SHADOW_BEHIND_NEAR_DIST_SQ, SHADOW_CASCADE_DIST_SQ,
-    SHADOW_CASTER_MIN_RAD_SQ, STATIC_MIN_PROJ_RATIO_SQ,
+    FAR_LOD_KEY_BIT, MID_LOD_KEY_BIT, NEAR_SHADOW_DIST_SQ, SHADOW_CASCADE_DIST_SQ, SHADOW_CASTER_MIN_RAD_SQ,
+    STATIC_MIN_PROJ_RATIO_SQ,
 };
+
+/// Coarsest available buckets for a `shadow_only` (behind-camera, shadow-map-only) draw
+/// (Stage U4.1): far if present, else mid, else near. Soft blurred shadows cannot
+/// distinguish full near detail, so coarse casters cut shadow vertex work at any distance.
+#[inline]
+fn shadow_only_coarse_buckets<'a>(entry: &'a StaticIndexEntry) -> &'a [PrecomputedBucketRef] {
+    if !entry.shadow_only_far_buckets.is_empty() {
+        &entry.shadow_only_far_buckets
+    } else if !entry.shadow_only_mid_buckets.is_empty() {
+        &entry.shadow_only_mid_buckets
+    } else {
+        &entry.shadow_only_near_buckets
+    }
+}
 
 /// Folds one water-plane surface elevation (cm) into `current`, keeping the LOWEST finite
 /// elevation. The ocean surface (`-14460.2 cm` on TheIsland_WP) must win over any higher
@@ -558,26 +570,13 @@ pub(super) fn cull_static_scene(
                     if entry.is_underwater_prop || entry.is_giant_dome || entry.is_hlod {
                         continue;
                     }
-                    let wcx = static_index.aabbs.cx[idx] + sx;
-                    let wcy = static_index.aabbs.cy[idx] + sy;
-                    let wcz = static_index.aabbs.cz[idx] + sz;
-                    let dist_sq = wcx * wcx + wcy * wcy + wcz * wcz;
                     let mut rows = entry.rel_rows;
                     rows[0][3] += sx;
                     rows[1][3] += sy;
                     rows[2][3] += sz;
-                    let buckets = if entry.has_mid_lod
-                        && (entry.near_tri_count as usize) > HIGH_TRI_LOD_MIN_TRIS
-                        && dist_sq >= MID_LOD_DIST_SQ
-                        && dist_sq < FAR_LOD_DIST_SQ
-                        && !entry.shadow_only_mid_buckets.is_empty()
-                    {
-                        &entry.shadow_only_mid_buckets
-                    } else if dist_sq >= SHADOW_BEHIND_NEAR_DIST_SQ && !entry.shadow_only_far_buckets.is_empty() {
-                        &entry.shadow_only_far_buckets
-                    } else {
-                        &entry.shadow_only_near_buckets
-                    };
+                    // Stage U4.1: shadow-only casters always use the coarsest tier
+                    // (far > mid > near), regardless of distance.
+                    let buckets = shadow_only_coarse_buckets(entry);
                     if !buckets.is_empty() {
                         for &bref in buckets {
                             bucket_pool.push_indexed(
@@ -808,6 +807,49 @@ mod tests {
         assert_eq!(pool.vecs[near_idx as usize][0].rows[0][3], 1_000.0);
         assert_eq!(pool.vecs[mid_idx as usize][0].rows[0][3], 6_000.0);
         assert_eq!(pool.vecs[far_idx as usize][0].rows[0][3], 13_000.0);
+    }
+
+    #[test]
+    fn shadow_only_selects_far_else_mid_else_near() {
+        // Stage U4.1: shadow-only draws use the coarsest present tier.
+        let mk_entry = |near: u32, mid: Vec<u32>, far: Vec<u32>| {
+            let bref = |bucket_idx| PrecomputedBucketRef {
+                bucket_idx,
+                tint: [1.0; 4],
+                mat_params: [0.0; 4],
+            };
+            let to_brefs = |idxs: Vec<u32>| idxs.into_iter().map(bref).collect::<Vec<_>>();
+            StaticIndexEntry {
+                source_idx: 0,
+                local_center: [0.0; 3],
+                local_extent: [1.0; 3],
+                rel_rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
+                is_underwater_prop: false,
+                is_hlod: false,
+                is_giant_dome: false,
+                has_mid_lod: false,
+                near_tri_count: 0,
+                close_shadow_buckets: Vec::new(),
+                near_shadow_buckets: Vec::new(),
+                near_noshadow_buckets: Vec::new(),
+                mid_shadow_buckets: Vec::new(),
+                mid_noshadow_buckets: Vec::new(),
+                far_shadow_buckets: Vec::new(),
+                far_noshadow_buckets: Vec::new(),
+                shadow_only_near_buckets: vec![bref(near)],
+                shadow_only_mid_buckets: to_brefs(mid),
+                shadow_only_far_buckets: to_brefs(far),
+            }
+        };
+        let idxs = |e: &StaticIndexEntry| {
+            shadow_only_coarse_buckets(e)
+                .iter()
+                .map(|b| b.bucket_idx)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(idxs(&mk_entry(1, vec![2], vec![3])), vec![3], "far wins");
+        assert_eq!(idxs(&mk_entry(1, vec![2], vec![])), vec![2], "mid when no far");
+        assert_eq!(idxs(&mk_entry(1, vec![], vec![])), vec![1], "near when neither");
     }
 
     #[test]
