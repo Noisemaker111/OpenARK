@@ -471,6 +471,19 @@ fn effective_sun_intensity(raw_intensity: f32) -> f32 {
     return min(r, 4.0) + excess / (1.0 + excess * 1.10);
 }
 
+// Stage 3B.1: UE5 SkyAtmosphere Rayleigh sun transmittance. UE5 sun_color is pure white,
+// but the atmosphere warms the direct sun before it lights the world. Anchored so
+// transmittance == vec3(1.0, 0.87, 0.70) at sun elevation z ~= 0.60 (this scene), shifting
+// warmer (bluer channels attenuated harder, lambda^-4) as elevation drops toward sunset.
+fn rayleigh_sun_transmittance(sun_dir: vec3f) -> vec3f {
+    let elev = clamp(normalize(sun_dir).z, 0.0, 1.0);
+    // Relative airmass: exactly 1.0 at elev = 0.60, capped so the horizon never goes black.
+    let airmass = clamp(0.75 / (elev + 0.15), 0.65, 2.75);
+    // Per-channel optical depths -ln(1.0), -ln(0.87), -ln(0.70) at unit airmass.
+    let trans = exp(-vec3f(0.0, 0.139262, 0.356675) * airmass);
+    return trans * vec3f(1.08, 1.00, 0.94);
+}
+
 fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
     // Physical UE5 UExponentialHeightFogComponent analytical exp2 line integral relative to
     // camera-relative fog reference plane (`frame.post_params.w`, <= 0.0) + USkyAtmosphereComponent
@@ -739,7 +752,7 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         }
 
         let sun_dir = normalize(frame.sun_dir_intensity.xyz);
-        let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
+        let sun_tint = frame.sun_color_exposure.rgb * rayleigh_sun_transmittance(sun_dir);
         let sun_rad = sun_tint * (effective_sun_intensity(frame.sun_dir_intensity.w) * 0.86);
         let cam_dist = length(in.world);
         let legacy_flags = u32(in.mat_params.w + 0.5);
@@ -798,7 +811,8 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             // so shaded palms retain UE5 Lumen GI luminance instead of crushing to dLuma = -12.9.
             let rear_sun_block = smoothstep(0.24, 0.78, dot(v, sun_dir));
             shadow *= mix(1.0, 0.42, rear_sun_block);
-            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.075, 0.052, 0.038)) * vec3f(1.10, 0.99, 0.93);
+            // Stage 3B.1: lift 1P hand diffuse floor (was too dark smooth brown, 51.4% -> 48.0%).
+            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.095, 0.066, 0.046)) * vec3f(1.14, 1.02, 0.94);
             surf_lit.roughness = clamp(surf_lit.roughness, 0.52, 0.82);
             surf_lit.ao = max(surf_lit.ao, 0.80);
             // Stage 3.2: subtle skin micro-relief so 1P hands are not waxy-smooth.
@@ -862,12 +876,16 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             color += eval_ibl_ambient(shade_n, v, wet_albedo, wet_rough, surf_lit.metallic) * surf_lit.ao;
             if (is_1p_mesh) {
                 // Physical skin subsurface wrap + live hemisphere beach/sky Lumen GI bounce on 1P hands.
+                // Stage 3B.1: stronger wrap + hemisphere fill + warm golden rim on knuckles/fingers.
                 let wrap_skin = clamp((dot(shade_n, sun_dir) + 0.45) / 1.45, 0.0, 1.0);
-                color += (surf_lit.albedo / PI) * sun_rad * (0.32 * wrap_skin) * eff_shadow;
+                color += (surf_lit.albedo / PI) * sun_rad * (0.46 * wrap_skin) * eff_shadow;
                 let sky_s = clamp(frame.sky_lower_hemi_intensity.w / 1.20, 0.35, 2.5);
                 let hemi_skin = mix(frame.sky_lower_hemi_intensity.rgb, frame.sky_horizon_fog.rgb, 0.45) * sky_s;
                 let up_fill = 0.60 + 0.40 * max(shade_n.z, 0.0);
-                color += surf_lit.albedo * hemi_skin * (0.85 * up_fill);
+                color += surf_lit.albedo * hemi_skin * (1.05 * up_fill);
+                let rim_skin = pow(clamp(1.0 - max(dot(shade_n, v), 0.0), 0.0, 1.0), 3.0)
+                    * clamp(dot(shade_n, sun_dir) * 0.5 + 0.5, 0.0, 1.0);
+                color += surf_lit.albedo * sun_rad * vec3f(1.25, 1.02, 0.72) * rim_skin * 0.38 * eff_shadow;
             }
             if (is_obelisk && dot(surf_lit.emissive, vec3f(1.0)) < 1e-3) {
                 let core_band = smoothstep(0.62, 0.94, abs(sin(in.world.z * 0.00055))) * (1.0 - abs(shade_n.z));
@@ -965,7 +983,7 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
 
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     // Warm golden tropical sunlight matching UE5 TheIsland_WP
-    let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
+    let sun_tint = frame.sun_color_exposure.rgb * rayleigh_sun_transmittance(sun_dir);
     let sun_rad = sun_tint * (effective_sun_intensity(frame.sun_dir_intensity.w) * 0.86);
     let cam_dist = length(in.world);
     let is_foliage_leaf = alpha_masked && cam_dist > 150.0;
@@ -999,12 +1017,20 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let rear_sun_block = smoothstep(0.15, 0.65, dot(v, sun_dir));
         shadow *= mix(1.0, 0.08, rear_sun_block);
         let canopy_occ = mix(1.24, 1.0, shadow);
-        let skin_albedo = albedo * vec3f(1.09, 0.97, 0.89);
+        // Stage 3B.1: lift 1P hand diffuse floor + warmer skin tint (was too dark smooth brown).
+        let skin_albedo = max(albedo, vec3f(0.085, 0.058, 0.041)) * vec3f(1.14, 1.00, 0.91);
         color = eval_pbr(skin_albedo, clamp(roughness, 0.54, 0.82), metallic, skin_n, v, sun_dir, sun_rad) * shadow;
         if (subsurface > 0.01) {
             let wrap_n_dot_l = clamp((dot(skin_n, sun_dir) + 0.40) / 1.40, 0.0, 1.0);
-            color += skin_albedo * sun_rad * (subsurface * 0.16 * wrap_n_dot_l) * shadow;
+            color += skin_albedo * sun_rad * (subsurface * 0.24 * wrap_n_dot_l) * shadow;
         }
+        // Stage 3B.1: warm golden rim on knuckles/fingers + unshadowed beach/sky bounce fill.
+        let rim_skin_l = pow(clamp(1.0 - max(dot(skin_n, v), 0.0), 0.0, 1.0), 3.0)
+            * clamp(dot(skin_n, sun_dir) * 0.5 + 0.5, 0.0, 1.0);
+        color += skin_albedo * sun_rad * vec3f(1.25, 1.02, 0.72) * rim_skin_l * 0.30 * shadow;
+        let hemi_skin_l = mix(frame.sky_lower_hemi_intensity.rgb, frame.sky_horizon_fog.rgb, 0.45);
+        let up_fill_l = 0.60 + 0.40 * max(skin_n.z, 0.0);
+        color += skin_albedo * hemi_skin_l * (0.30 * up_fill_l);
         cavity_ao *= canopy_occ;
         albedo = skin_albedo;
     } else {
@@ -1065,7 +1091,7 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     var n = geom_n;
     let v = normalize(-in.world);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
-    let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
+    let sun_tint = frame.sun_color_exposure.rgb * rayleigh_sun_transmittance(sun_dir);
     let sun_rad = sun_tint * (effective_sun_intensity(frame.sun_dir_intensity.w) * 0.85);
 
     let h_above_water = in.world.z - frame.water_and_cam.x;
@@ -1115,21 +1141,23 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
 
     // Layer R: Dry Beach Sand + Fine Quartz Grain & Scattered Pebble Micro-Normal Detail
     let sand_hf = (fine_grain - 0.5) * 0.28 + (micro_grit - 0.5) * 0.54;
-    let grain = clamp(1.0 + (mid_n - 0.5) * 0.10 + sand_hf * mix(0.22, 0.80, near_fade), 0.74, 1.26);
+    let grain = clamp(1.0 + (mid_n - 0.5) * 0.10 + sand_hf * mix(0.22, 0.80, near_fade), 0.72, 1.18);
     let sand_ripple = sin(world_xy_m.x * 3.0 + world_xy_m.y * 1.5 + mid_n * 2.5) * 0.5 + 0.5;
     let sand_h = mid_n * 0.14 + fine_grain * 0.40 + micro_grit * 0.30 + sand_ripple * 0.08 + pebble_mask * 0.18;
-    let pebble_col = vec3f(0.40, 0.30, 0.19) * (0.85 + 0.30 * fine_grain);
-    let dry_sand_base = vec3f(0.58, 0.375, 0.19) * (0.93 + 0.14 * macro_n) * grain;
+    // Stage 3B.1: deepen to warmer brown-tan dry sand (was pale beige, clipping at vk 10.31% vs nat 3.42%).
+    let pebble_col = vec3f(0.355, 0.258, 0.152) * (0.85 + 0.30 * fine_grain);
+    let dry_sand_base = vec3f(0.515, 0.322, 0.152) * (0.93 + 0.14 * macro_n) * grain;
     let dry_sand_col = mix(dry_sand_base, pebble_col, pebble_mask * 0.34 * near_fade);
     let dry_sand_rough = mix(0.90, 0.76, pebble_mask * 0.5);
 
     // Layer G: Wet Shoreline Sand (darker moisture-soaked albedo, glossy damp specular sheen near water_level_z)
     let above_sea = smoothstep(-55.0, 10.0, h_above_water);
-    let seabed_col = vec3f(0.15, 0.098, 0.052) * grain;
-    let wet_shore_col = vec3f(0.24, 0.158, 0.082) * grain;
+    // Stage 3B.1: darker wet shoreline band with glossier specular sheen near the waterline.
+    let seabed_col = vec3f(0.112, 0.072, 0.037) * grain;
+    let wet_shore_col = vec3f(0.183, 0.117, 0.057) * grain;
     let wet_sand_col = mix(seabed_col, wet_shore_col, above_sea);
     let shore_sheen = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(14.0, 42.0, h_above_water));
-    let wet_sand_rough = mix(0.58, 0.22, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
+    let wet_sand_rough = mix(0.52, 0.16, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
     let wet_h = mid_n * 0.10 + fine_grain * 0.24 + micro_grit * 0.16;
 
     // Layer B: Lush Tropical Island Grass & Warm Jungle Loam/Dirt
@@ -1155,7 +1183,7 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     // Extra shoreline wet sheen band tightly along water_level_z when water is active
     if (frame.water_and_cam.y > 0.5) {
         let tidal_wet = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(14.0, 36.0, h_above_water)) * (1.0 - w_rock * 0.7);
-        roughness = mix(roughness, 0.24, tidal_wet * 0.68);
+        roughness = mix(roughness, 0.17, tidal_wet * 0.78);
     }
 
     let combined_h = sand_h * w_dry + wet_h * w_wet + grass_h * w_grass + rock_h * w_rock;
@@ -1579,7 +1607,11 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
     return mix(bg_hdr, col, max(edge_alpha, shore_foam * 0.74));
 }
 
-fn aces_filmic(x: vec3f) -> vec3f {
+fn aces_filmic(x_in: vec3f) -> vec3f {
+    // Stage 3B.1: tighter highlight shoulder above 0.80 — compresses HDR highlights before the
+    // ACES fit so sunlit sand rolls off instead of clipping (vk clip 10.31% -> target ~3.4% nat).
+    // Midtones (< 0.80) are untouched, so beach_shadow contrast is preserved.
+    let x = x_in / (1.0 + max(x_in - vec3f(0.80), vec3f(0.0)) * 0.28);
     let a = 2.51;
     let b = 0.03;
     let c = 2.43;
