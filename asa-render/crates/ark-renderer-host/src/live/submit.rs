@@ -29,32 +29,64 @@ impl LiveState {
         let ism_input_instances = if self.is_ase_engine() {
             0
         } else {
+            // Batch first-sync: parallel extraction (reads/decode/pack + material/VT
+            // decode across up to 16 worker threads), sequential GPU commits in
+            // original order. Sequential per-mesh calls measured 35.1 s of
+            // game-thread stall on the first cutover frame.
+            let mut static_ptrs: Vec<u64> = Vec::new();
             for i in 0..self.statics.len() {
                 let pod = self.statics[i];
                 if pod.visible == 0 || pod.hidden_in_game != 0 {
                     continue;
                 }
-                self.ensure_static_mesh(&mem, exe_base, pod.static_mesh_ptr);
+                static_ptrs.push(pod.static_mesh_ptr);
             }
             for i in 0..self.ism.len() {
                 let batch = self.ism[i];
                 if batch.visible == 0 || batch.hidden_in_game != 0 {
                     continue;
                 }
-                self.ensure_static_mesh(&mem, exe_base, batch.static_mesh_ptr);
+                static_ptrs.push(batch.static_mesh_ptr);
             }
+            let statics_timing = self.ensure_static_meshes(&mem, exe_base, &static_ptrs);
+            let mut skeletal_ptrs: Vec<u64> = Vec::new();
             for i in 0..self.skeletal.len() {
                 let pod = self.skeletal[i];
                 if pod.visible == 0 || pod.hidden_in_game != 0 {
                     continue;
                 }
-                self.ensure_skeletal_mesh(&mem, exe_base, pod.skinned_asset_ptr);
+                skeletal_ptrs.push(pod.skinned_asset_ptr);
             }
+            let skel_timing = self.ensure_skeletal_meshes(&mem, exe_base, &skeletal_ptrs);
+            // Pre-warm override materials referenced by visible batches (ISM cached
+            // batches + static/skeletal override maps) in parallel.
+            let mut override_mats: Vec<u64> = Vec::new();
+            override_mats.extend(self.ism_batches_vec.iter().map(|b| b.override_mat0));
+            override_mats.extend(self.static_override_mat0.values().copied());
+            override_mats.extend(self.skel_override_mat0.values().copied());
+            let override_ms = self.ensure_materials(&mem, exe_base, &override_mats);
+            let mut land_tiles = Vec::new();
             for i in 0..self.landscapes.len() {
                 let tile = self.landscapes[i];
                 if tile.heightmap_texture_ptr != 0 {
-                    self.ensure_landscape_tile(&mem, exe_base, &tile);
+                    land_tiles.push(tile);
                 }
+            }
+            let land_timing = self.ensure_landscape_tiles(&mem, exe_base, &land_tiles);
+            if statics_timing.count >= 32 || land_timing.count >= 4 {
+                eprintln!(
+                    "ark_renderer_host first-sync: meshes={} (extract={:.0} mats={:.0} upload={:.0}) skel={} ({:.0}) landscape={} (extract={:.0} upload={:.0}) threads={}",
+                    statics_timing.count,
+                    statics_timing.extract_ms,
+                    statics_timing.mats_ms + skel_timing.mats_ms + override_ms,
+                    statics_timing.upload_ms,
+                    skel_timing.count,
+                    skel_timing.total_ms(),
+                    land_timing.count,
+                    land_timing.extract_ms,
+                    land_timing.upload_ms,
+                    statics_timing.threads.max(skel_timing.threads).max(land_timing.threads),
+                );
             }
             let ism_cnt = self.sync_ism_index(&mem, exe_base);
             self.sync_static_index(&mem, exe_base);
@@ -362,10 +394,12 @@ impl LiveState {
         ) {
             if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE").filter(|p| !p.is_empty()) {
                 self.snapshot_saved = true;
+                let snap_t0 = Instant::now();
                 match backend.save_snapshot(&packet, Path::new(&dump_path)) {
                     Ok(()) => eprintln!(
-                        "ark_renderer_host saved live scene snapshot -> {}",
-                        Path::new(&dump_path).display()
+                        "ark_renderer_host saved live scene snapshot -> {} snapshot_save={:.0}ms",
+                        Path::new(&dump_path).display(),
+                        snap_t0.elapsed().as_secs_f64() * 1000.0
                     ),
                     Err(e) => eprintln!("ark_renderer_host WARN snapshot save failed: {e}"),
                 }
@@ -541,13 +575,15 @@ impl LiveState {
                             || key.static_mesh_ptr != pod.static_mesh_ptr
                             || key.vis_flags != vis_flags
                     });
+            // Batch first-sync (parallel extract, sequential commit) - see render().
+            let mut static_ptrs: Vec<u64> = Vec::new();
             if statics_topo_dirty {
                 for i in 0..self.statics.len() {
                     let pod = self.statics[i];
                     if pod.visible == 0 || pod.hidden_in_game != 0 {
                         continue;
                     }
-                    self.ensure_static_mesh(&mem, exe_base, pod.static_mesh_ptr);
+                    static_ptrs.push(pod.static_mesh_ptr);
                 }
             }
             let ism_topo_dirty = self.ism_index.source_keys.len() != self.ism.len()
@@ -565,23 +601,49 @@ impl LiveState {
                     if batch.visible == 0 || batch.hidden_in_game != 0 {
                         continue;
                     }
-                    self.ensure_static_mesh(&mem, exe_base, batch.static_mesh_ptr);
+                    static_ptrs.push(batch.static_mesh_ptr);
                 }
             }
+            let statics_timing = self.ensure_static_meshes(&mem, exe_base, &static_ptrs);
+            let mut skeletal_ptrs: Vec<u64> = Vec::new();
             for i in 0..self.skeletal.len() {
                 let pod = self.skeletal[i];
                 if pod.visible == 0 || pod.hidden_in_game != 0 {
                     continue;
                 }
-                self.ensure_skeletal_mesh(&mem, exe_base, pod.skinned_asset_ptr);
+                skeletal_ptrs.push(pod.skinned_asset_ptr);
             }
+            let skel_timing = self.ensure_skeletal_meshes(&mem, exe_base, &skeletal_ptrs);
+            // Pre-warm override materials from visible batches if present.
+            let mut override_mats: Vec<u64> = Vec::new();
+            override_mats.extend(self.ism_batches_vec.iter().map(|b| b.override_mat0));
+            override_mats.extend(self.static_override_mat0.values().copied());
+            override_mats.extend(self.skel_override_mat0.values().copied());
+            let override_ms = self.ensure_materials(&mem, exe_base, &override_mats);
+            let mut land_tiles = Vec::new();
             if self.landscape_tiles.len() != self.landscapes.len() {
                 for i in 0..self.landscapes.len() {
                     let tile = self.landscapes[i];
                     if tile.heightmap_texture_ptr != 0 {
-                        self.ensure_landscape_tile(&mem, exe_base, &tile);
+                        land_tiles.push(tile);
                     }
                 }
+            }
+            let land_timing = self.ensure_landscape_tiles(&mem, exe_base, &land_tiles);
+            if statics_timing.count >= 32 || land_timing.count >= 4 {
+                eprintln!(
+                    "ark_renderer_host first-sync: meshes={} (extract={:.0} mats={:.0} upload={:.0}) skel={} ({:.0}) landscape={} (extract={:.0} upload={:.0}) threads={}",
+                    statics_timing.count,
+                    statics_timing.extract_ms,
+                    statics_timing.mats_ms + skel_timing.mats_ms + override_ms,
+                    statics_timing.upload_ms,
+                    skel_timing.count,
+                    skel_timing.total_ms(),
+                    land_timing.count,
+                    land_timing.extract_ms,
+                    land_timing.upload_ms,
+                    statics_timing.threads.max(skel_timing.threads).max(land_timing.threads),
+                );
             }
             let ism_count = self.sync_ism_index(&mem, exe_base);
             self.sync_static_index(&mem, exe_base);
@@ -846,10 +908,12 @@ impl LiveState {
         if should_save_scene_snapshot(self.snapshot_saved, self.telemetry.frame_index, next_interop_frame) {
             if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE").filter(|p| !p.is_empty()) {
                 self.snapshot_saved = true;
+                let snap_t0 = Instant::now();
                 match backend.save_snapshot(&packet, Path::new(&dump_path)) {
                     Ok(()) => eprintln!(
-                        "ark_renderer_host saved live cutover scene snapshot -> {}",
-                        Path::new(&dump_path).display()
+                        "ark_renderer_host saved live cutover scene snapshot -> {} snapshot_save={:.0}ms",
+                        Path::new(&dump_path).display(),
+                        snap_t0.elapsed().as_secs_f64() * 1000.0
                     ),
                     Err(e) => eprintln!("ark_renderer_host WARN cutover snapshot save failed: {e}"),
                 }

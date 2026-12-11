@@ -4,6 +4,7 @@
 mod classify;
 mod decode;
 mod live_state;
+mod parallel;
 mod recover;
 mod shading;
 
