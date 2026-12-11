@@ -4,6 +4,7 @@
 //   2. Hot-swappable payload mode when loaded by `asa-client-loader` (`VERSION.dll`) via `asa_payload_attach` / `asa_payload_detach`.
 
 pub mod cold_store;
+pub mod d3d12_capture;
 pub mod gate;
 pub mod gpu_opts;
 pub mod gpu_prof;
@@ -153,6 +154,7 @@ mod win_entry {
         crate::hooks::attach_with_host(host);
         if check_gate_in_process() == GateDecision::Allowed {
             crate::renderer::attach(host);
+            crate::d3d12_capture::attach(host);
             crate::runtime::ensure_started();
             crate::sdk_client_dump::ensure_started_if_requested();
         }
@@ -167,6 +169,7 @@ mod win_entry {
         ACTIVE.store(false, Ordering::Release);
         crate::sdk_client_dump::shutdown();
         crate::runtime::stop_and_join();
+        crate::d3d12_capture::detach();
         crate::renderer::detach();
         let _summary = crate::hooks::detach_hooks_and_restore_cvars();
         let host_ptr = ATTACHED_HOST_PTR.swap(0, Ordering::AcqRel);
