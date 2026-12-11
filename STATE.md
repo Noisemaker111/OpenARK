@@ -32,7 +32,7 @@ Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen 
 ### Phase 3 · Speed, VRAM & Stutter Optimization (Locked Behind 1:1 Parity)
 - [ ] **Phase 3 · Track 1 — Zero-Stutter Pipeline Cache & Async Compute:** Persistent Vulkan pipeline cache + async compute overlap.
 - [x] **Phase 3 · Track 2 — Unified `[!CanSee] -> Zero Work` (`0b33117`):** Added deterministic `GpuPassVisCuller` in `visibility.rs` + opt-in `ASA_REAL_SHADER_VIS_CULL=1` in `real_shader_cutover.rs` (culls zero-count draws/dispatches, proven `VisMask::NONE` off-frustum passes & duplicate noop compute; Slate/sky/post/water/Lumen/Nanite fail closed to `Keep`; `150/150` `asa-client-prof` tests, `0` warnings).
-- [ ] **Phase 3 · Track 3 — Hot Shader SPIR-V Optimization:** Optimize verified hot shaders (clouds, water, foliage) in SPIR-V while `E010` guarantees pixel-exact equivalence.
+- [x] **Phase 3 · Track 3 — Hot Shader SPIR-V Optimization (`e0f4630`):** Added fail-closed `spirv-opt` (`--scalar-block-layout` + pure-Rust fallback + mandatory `spirv-val`) in `ark-dxil-vk/src/spirv_opt.rs`; `7/7` optimized Lavapipe `difftest` value-exact (`1,555` checks, `11/11` tests, `xwin` clean) and `250/250` real UE 5.8.3 shaders **−8.7%** smaller with `0` validation failures.
 - [ ] **Phase 3 · Track 4 — Paired RTX 3070 Speed & VRAM Proof:** Before/after FPS, 1% low, VRAM, RAM, and hitches with `E010` green.
 
 ### Phase 4 · Unified App & Live Rollout (Servers & Streaming Ready)
