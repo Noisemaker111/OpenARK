@@ -12,9 +12,13 @@ use ark_ue_bridge::live_mesh::read_override_materials;
 use ark_ue_bridge::RawProcessMemory;
 use ark_vk_renderer::live::LiveInstance;
 
+use super::cache_mesh::{
+    lod_tier_for_dist_sq, section_tri_count, LodTier, FAR_LOD_DIST_SQ, HIGH_TRI_LOD_MIN_TRIS,
+    MID_LOD_DIST_SQ,
+};
 use super::{
     shift_frustum, transform_rows, world_aabb, Affine, FlatBucketPool, LiveState,
-    PrecomputedBucketRef, FAR_LOD_KEY_BIT, NEAR_LOD_DIST_SQ, NEAR_SHADOW_DIST_SQ,
+    PrecomputedBucketRef, FAR_LOD_KEY_BIT, MID_LOD_KEY_BIT, NEAR_SHADOW_DIST_SQ,
     SHADOW_BEHIND_NEAR_DIST_SQ, SHADOW_CASCADE_DIST_SQ, SHADOW_CASTER_MIN_RAD_SQ,
     STATIC_MIN_PROJ_RATIO_SQ,
 };
@@ -57,12 +61,17 @@ pub(super) struct StaticIndexEntry {
     pub(super) is_underwater_prop: bool,
     pub(super) is_hlod: bool,
     pub(super) is_giant_dome: bool,
+    pub(super) has_mid_lod: bool,
+    pub(super) near_tri_count: u32,
     pub(super) close_shadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) near_shadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) near_noshadow_buckets: Vec<PrecomputedBucketRef>,
+    pub(super) mid_shadow_buckets: Vec<PrecomputedBucketRef>,
+    pub(super) mid_noshadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) far_shadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) far_noshadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) shadow_only_near_buckets: Vec<PrecomputedBucketRef>,
+    pub(super) shadow_only_mid_buckets: Vec<PrecomputedBucketRef>,
     pub(super) shadow_only_far_buckets: Vec<PrecomputedBucketRef>,
 }
 
@@ -179,7 +188,7 @@ impl LiveState {
             self.static_index.visible_input_count =
                 self.static_index.visible_input_count.saturating_add(1);
 
-            let (is_water, skip_vol, is_hlod, is_underwater, local_center, local_extent) = {
+            let (is_water, skip_vol, is_hlod, is_underwater, local_center, local_extent, has_mid_lod, near_tri_count) = {
                 let Some(Some(meta)) = self.static_meshes.get(&pod.static_mesh_ptr) else {
                     continue;
                 };
@@ -190,6 +199,8 @@ impl LiveState {
                     meta.is_underwater_prop,
                     meta.center,
                     meta.extent,
+                    meta.mid_sections.is_some(),
+                    section_tri_count(&meta.near_sections) as u32,
                 )
             };
             if is_water {
@@ -276,6 +287,47 @@ impl LiveState {
                 true,
                 true,
             );
+            let (mid_shadow_buckets, mid_noshadow_buckets, shadow_only_mid_buckets) =
+                if let Some(mid_secs) = meta.mid_sections.as_deref() {
+                    let mid_key = pod.static_mesh_ptr | MID_LOD_KEY_BIT;
+                    (
+                        Self::precompute_buckets(
+                            &mut self.bucket_pool,
+                            &self.materials,
+                            meta,
+                            mid_key,
+                            mid_secs,
+                            override_mat0,
+                            true,
+                            false,
+                            false,
+                        ),
+                        Self::precompute_buckets(
+                            &mut self.bucket_pool,
+                            &self.materials,
+                            meta,
+                            mid_key,
+                            mid_secs,
+                            override_mat0,
+                            false,
+                            false,
+                            false,
+                        ),
+                        Self::precompute_buckets(
+                            &mut self.bucket_pool,
+                            &self.materials,
+                            meta,
+                            mid_key,
+                            mid_secs,
+                            override_mat0,
+                            true,
+                            false,
+                            true,
+                        ),
+                    )
+                } else {
+                    (Vec::new(), Vec::new(), Vec::new())
+                };
             let (far_shadow_buckets, far_noshadow_buckets, shadow_only_far_buckets) =
                 if let Some(far_secs) = meta.far_sections.as_deref() {
                     let far_key = pod.static_mesh_ptr | FAR_LOD_KEY_BIT;
@@ -333,12 +385,17 @@ impl LiveState {
                 is_underwater_prop: is_underwater,
                 is_hlod,
                 is_giant_dome: radius > 35_000.0,
+                has_mid_lod,
+                near_tri_count,
                 close_shadow_buckets,
                 near_shadow_buckets,
                 near_noshadow_buckets,
+                mid_shadow_buckets,
+                mid_noshadow_buckets,
                 far_shadow_buckets,
                 far_noshadow_buckets,
                 shadow_only_near_buckets,
+                shadow_only_mid_buckets,
                 shadow_only_far_buckets,
             });
         }
@@ -457,20 +514,46 @@ pub(super) fn cull_static_scene(
                     rows[0][3] += sx;
                     rows[1][3] += sy;
                     rows[2][3] += sz;
-                    let buckets = if dist_sq >= NEAR_LOD_DIST_SQ
-                        && !entry.far_noshadow_buckets.is_empty()
-                    {
-                        if dist_sq <= SHADOW_CASCADE_DIST_SQ {
-                            &entry.far_shadow_buckets
-                        } else {
-                            &entry.far_noshadow_buckets
+                    // Stage 3B distance tiers (near < 25 m, mid 25..65 m, far > 65 m for
+                    // high-tri meshes with both tiers; legacy 95 m far preserved otherwise).
+                    let tier = lod_tier_for_dist_sq(
+                        dist_sq,
+                        entry.near_tri_count as usize,
+                        entry.has_mid_lod,
+                        !entry.far_noshadow_buckets.is_empty(),
+                    );
+                    let buckets = match tier {
+                        LodTier::Far => {
+                            if dist_sq <= SHADOW_CASCADE_DIST_SQ
+                                && !entry.far_shadow_buckets.is_empty()
+                            {
+                                &entry.far_shadow_buckets
+                            } else {
+                                &entry.far_noshadow_buckets
+                            }
                         }
-                    } else if dist_sq <= NEAR_SHADOW_DIST_SQ {
-                        &entry.close_shadow_buckets
-                    } else if dist_sq <= SHADOW_CASCADE_DIST_SQ {
-                        &entry.near_shadow_buckets
-                    } else {
-                        &entry.near_noshadow_buckets
+                        LodTier::Mid => {
+                            if dist_sq <= SHADOW_CASCADE_DIST_SQ {
+                                if entry.mid_shadow_buckets.is_empty() {
+                                    &entry.near_shadow_buckets
+                                } else {
+                                    &entry.mid_shadow_buckets
+                                }
+                            } else if entry.mid_noshadow_buckets.is_empty() {
+                                &entry.near_noshadow_buckets
+                            } else {
+                                &entry.mid_noshadow_buckets
+                            }
+                        }
+                        LodTier::Near => {
+                            if dist_sq <= NEAR_SHADOW_DIST_SQ {
+                                &entry.close_shadow_buckets
+                            } else if dist_sq <= SHADOW_CASCADE_DIST_SQ {
+                                &entry.near_shadow_buckets
+                            } else {
+                                &entry.near_noshadow_buckets
+                            }
+                        }
                     };
                     if !buckets.is_empty() {
                         for &bref in buckets {
@@ -505,7 +588,14 @@ pub(super) fn cull_static_scene(
                     rows[0][3] += sx;
                     rows[1][3] += sy;
                     rows[2][3] += sz;
-                    let buckets = if dist_sq >= SHADOW_BEHIND_NEAR_DIST_SQ
+                    let buckets = if entry.has_mid_lod
+                        && (entry.near_tri_count as usize) > HIGH_TRI_LOD_MIN_TRIS
+                        && dist_sq >= MID_LOD_DIST_SQ
+                        && dist_sq < FAR_LOD_DIST_SQ
+                        && !entry.shadow_only_mid_buckets.is_empty()
+                    {
+                        &entry.shadow_only_mid_buckets
+                    } else if dist_sq >= SHADOW_BEHIND_NEAR_DIST_SQ
                         && !entry.shadow_only_far_buckets.is_empty()
                     {
                         &entry.shadow_only_far_buckets
@@ -588,12 +678,17 @@ mod tests {
                 is_underwater_prop: false,
                 is_hlod: false,
                 is_giant_dome: false,
+                has_mid_lod: false,
+                near_tri_count: 0,
                 close_shadow_buckets: vec![bref],
                 near_shadow_buckets: vec![bref],
                 near_noshadow_buckets: vec![bref],
+                mid_shadow_buckets: Vec::new(),
+                mid_noshadow_buckets: Vec::new(),
                 far_shadow_buckets: Vec::new(),
                 far_noshadow_buckets: Vec::new(),
                 shadow_only_near_buckets: Vec::new(),
+                shadow_only_mid_buckets: Vec::new(),
                 shadow_only_far_buckets: Vec::new(),
             });
         }
@@ -640,6 +735,114 @@ mod tests {
             .map(|inst| inst.rows[0][3])
             .collect();
         assert_eq!(xs, vec![1_200.0, 3_000.0, 4_400.0]);
+    }
+
+    #[test]
+    fn high_tri_rock_selects_near_mid_far_buckets_by_distance() {
+        // Stage 3B: a 15,374-tri rock static must emit near buckets at 10 m,
+        // mid buckets at 40 m, and far buckets at 100 m.
+        let distances_cm = [1_000.0f32, 4_000.0, 10_000.0];
+        let n = distances_cm.len();
+        let mut aabbs = AabbSoa::zeroed(n);
+        let mut rad_sq = AlignedBuf::zeroed(n);
+        let mut pool = FlatBucketPool::default();
+        let mk_bidx = |pool: &mut FlatBucketPool, key: u64| {
+            pool.intern(DrawBucketKey {
+                alpha_masked: false,
+                cast_shadow: true,
+                near_shadow: true,
+                shadow_only: false,
+                mesh_key: key,
+                section_first_index: 0,
+                section_index_count: 12,
+                texture_key: 0,
+                two_sided: false,
+            })
+        };
+        let near_idx = mk_bidx(&mut pool, 0x3000);
+        let mid_idx = mk_bidx(&mut pool, 0x3001);
+        let far_idx = mk_bidx(&mut pool, 0x3002);
+        let mk_bref = |bucket_idx| PrecomputedBucketRef {
+            bucket_idx,
+            tint: [1.0; 4],
+            mat_params: [0.0; 4],
+        };
+        let (near_b, mid_b, far_b) = (mk_bref(near_idx), mk_bref(mid_idx), mk_bref(far_idx));
+        let mut entries = Vec::with_capacity(n);
+        for (i, &x) in distances_cm.iter().enumerate() {
+            aabbs.cx[i] = x;
+            aabbs.ex[i] = 100.0;
+            aabbs.ey[i] = 100.0;
+            aabbs.ez[i] = 100.0;
+            rad_sq[i] = 300.0 * 300.0;
+            entries.push(StaticIndexEntry {
+                source_idx: i,
+                local_center: [0.0; 3],
+                local_extent: [100.0; 3],
+                rel_rows: [
+                    [1.0, 0.0, 0.0, x],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                ],
+                is_underwater_prop: false,
+                is_hlod: false,
+                is_giant_dome: false,
+                has_mid_lod: true,
+                near_tri_count: 15_374,
+                close_shadow_buckets: vec![near_b],
+                near_shadow_buckets: vec![near_b],
+                near_noshadow_buckets: vec![near_b],
+                mid_shadow_buckets: vec![mid_b],
+                mid_noshadow_buckets: vec![mid_b],
+                far_shadow_buckets: vec![far_b],
+                far_noshadow_buckets: vec![far_b],
+                shadow_only_near_buckets: Vec::new(),
+                shadow_only_mid_buckets: Vec::new(),
+                shadow_only_far_buckets: Vec::new(),
+            });
+        }
+        let static_index = StaticSceneIndex {
+            source_keys: Vec::new(),
+            table_origin: [0.0; 3],
+            aabbs,
+            rad_sq,
+            entries,
+            water_plane_z: None,
+            visible_input_count: n as u32,
+        };
+        let vp: Mat4 = [
+            [0.0, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.777, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let cam_frustum = frustum_from_col_major(&vp);
+        let sun_vp = build_sun_ortho_zup([0.4, -0.3, 0.85], SHADOW_HALF_EXTENT_CM, 22_000.0);
+        let sun_frustum = frustum_from_col_major(&sun_vp);
+        let cam = CameraSnapshot {
+            origin: [0.0; 3],
+            projection: [0.0; 16],
+            view: [0.0; 16],
+        };
+        let mut cmask = Vec::new();
+        let mut smask = Vec::new();
+        let (drawn, _, _) = cull_static_scene(
+            &static_index,
+            cam,
+            &cam_frustum,
+            &sun_frustum,
+            None,
+            &mut cmask,
+            &mut smask,
+            &mut pool,
+        );
+        assert_eq!(drawn, 3);
+        assert_eq!(pool.vecs[near_idx as usize].len(), 1, "10 m rock must use near LOD");
+        assert_eq!(pool.vecs[mid_idx as usize].len(), 1, "40 m rock must use mid LOD");
+        assert_eq!(pool.vecs[far_idx as usize].len(), 1, "100 m rock must use far LOD");
+        assert_eq!(pool.vecs[near_idx as usize][0].rows[0][3], 1_000.0);
+        assert_eq!(pool.vecs[mid_idx as usize][0].rows[0][3], 4_000.0);
+        assert_eq!(pool.vecs[far_idx as usize][0].rows[0][3], 10_000.0);
     }
 
     #[test]

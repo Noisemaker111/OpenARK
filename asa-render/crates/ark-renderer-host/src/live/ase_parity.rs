@@ -1967,6 +1967,7 @@ impl LiveState {
                         first_index: 0,
                         num_triangles: num_tris,
                     }],
+                    mid_sections: None,
                     far_sections: None,
                     material_ptrs: Vec::new(),
                     mesh_name: format!("ASE_SkelMesh_{:#x}", lod.skeletal_mesh_ptr),

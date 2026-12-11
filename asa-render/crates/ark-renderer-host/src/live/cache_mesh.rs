@@ -37,7 +37,7 @@ use ark_vk_renderer::live::{LiveSkinnedVertex, LiveVertex};
 use super::cache_tex::{is_foliage_keyword, is_volume_or_sky_name};
 use super::{
     compose_ism, world_aabb, Affine, LiveState, FAR_LOD_KEY_BIT, LANDSCAPE_KEY_BIT,
-    SKELETAL_KEY_BIT,
+    MID_LOD_KEY_BIT, NEAR_LOD_DIST_SQ, SKELETAL_KEY_BIT,
 };
 
 /// Strict per-mesh triangle budget for crisp near-camera Nanite cuts (<= 16_384 tris so all
@@ -78,6 +78,65 @@ const MIN_CLEAN_FAR_LOD_TRIS: usize = 64;
 /// Minimum triangle count on non-hero/non-foliage/non-rock classic meshes before spatial
 /// vertex-clustering decimation is even considered.
 const DESTRUCTIVE_DECIMATE_MIN_TRIS: usize = 20_000;
+
+/// Minimum near triangle count (`> 1,500`) for deterministic distance-LOD tiers to engage.
+/// Small props keep their single near LOD (or the legacy `> 95 m` far LOD) because their
+/// absolute GPU cost is negligible and extra uploads would only churn VRAM.
+pub(super) const HIGH_TRI_LOD_MIN_TRIS: usize = 1_500;
+/// Distance (`25 m`) where high-tri meshes switch near -> mid (`~20%` tris) sections.
+pub(super) const MID_LOD_DIST_CM: f32 = 2_500.0;
+pub(super) const MID_LOD_DIST_SQ: f32 = MID_LOD_DIST_CM * MID_LOD_DIST_CM;
+/// Distance (`65 m`) where high-tri meshes with both tiers switch mid -> far (`~4%` tris).
+pub(super) const FAR_LOD_DIST_CM: f32 = 6_500.0;
+pub(super) const FAR_LOD_DIST_SQ: f32 = FAR_LOD_DIST_CM * FAR_LOD_DIST_CM;
+
+/// Deterministic distance-LOD tier for one instance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LodTier {
+    Near,
+    Mid,
+    Far,
+}
+
+/// Selects the LOD tier for an instance at `dist_sq` (cm^2, camera-relative).
+/// High-tri (`> 1,500`) meshes: near `< 25 m`, mid `25..65 m` (when a mid tier exists),
+/// far `> 65 m` (only when BOTH tiers exist, so a legacy far-only cut keeps its proven
+/// `> 95 m` threshold and never pops in coarse at 65 m). Low-tri meshes keep legacy
+/// behaviour: far only at `> 95 m`.
+#[inline]
+pub(super) fn lod_tier_for_dist_sq(
+    dist_sq: f32,
+    near_tris: usize,
+    has_mid: bool,
+    has_far: bool,
+) -> LodTier {
+    if !dist_sq.is_finite() {
+        return LodTier::Near;
+    }
+    if near_tris > HIGH_TRI_LOD_MIN_TRIS {
+        if has_far && has_mid && dist_sq >= FAR_LOD_DIST_SQ {
+            return LodTier::Far;
+        }
+        if has_mid && dist_sq >= MID_LOD_DIST_SQ {
+            return LodTier::Mid;
+        }
+        if has_far && dist_sq >= NEAR_LOD_DIST_SQ {
+            return LodTier::Far;
+        }
+        return LodTier::Near;
+    }
+    if has_far && dist_sq >= NEAR_LOD_DIST_SQ {
+        LodTier::Far
+    } else {
+        LodTier::Near
+    }
+}
+
+/// Total triangle count across mesh sections.
+#[inline]
+pub(super) fn section_tri_count(sections: &[MeshSection]) -> usize {
+    sections.iter().map(|s| s.num_triangles as usize).sum()
+}
 
 /// Exact GPU vertex + index buffer byte footprint for one uploaded static/Nanite mesh.
 #[inline]
@@ -422,6 +481,8 @@ pub(crate) fn classify_nanite_mesh_audit_source(
 /// fail-closed `LODResources` fallback).
 pub(crate) struct ResolvedStaticMeshLods {
     pub near_mesh: MeshTriangles,
+    /// Stage 3B mid distance LOD (`25..65 m`, `~20%` tris) for high-tri meshes.
+    pub mid_mesh: Option<MeshTriangles>,
     pub far_mesh: Option<MeshTriangles>,
     pub used_nanite: bool,
     pub nanite_clusters_decoded: usize,
@@ -455,6 +516,209 @@ pub(crate) fn should_avoid_destructive_far_lod(
         || lower.contains("boulder")
         || lower.contains("stone")
         || lower.contains("crag")
+}
+
+/// Deterministic section-safe spatial vertex-clustering decimation at a fixed grid
+/// resolution (Stage 3B distance LODs). The representative vertex of each cell is its
+/// FIRST source vertex (an actual surface vertex), so silhouettes and UVs stay anchored
+/// to real geometry instead of shrinking toward cell centroids. Vertices are never merged
+/// across material sections. Returns `None` when the grid does not reduce the mesh.
+fn decimate_mesh_grid(src: &MeshTriangles, grid: f32) -> Option<MeshTriangles> {
+    let src_tris = src.indices.len() / 3;
+    if src_tris < 220 || src.positions.len() < 64 || !grid.is_finite() || grid <= 0.0 {
+        return None;
+    }
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for p in &src.positions {
+        for k in 0..3 {
+            min[k] = min[k].min(p[k]);
+            max[k] = max[k].max(p[k]);
+        }
+    }
+    let span: [f32; 3] = std::array::from_fn(|k| (max[k] - min[k]).max(1e-3));
+    let max_span = span[0].max(span[1]).max(span[2]);
+    let inv_cell = grid / max_span;
+
+    let mut vert_sec = vec![0u16; src.positions.len()];
+    for (si, sec) in src.sections.iter().enumerate() {
+        let first = sec.first_index as usize;
+        let end = first
+            .saturating_add(sec.num_triangles as usize * 3)
+            .min(src.indices.len());
+        let tag = (si as u16).min(u16::MAX - 1);
+        for &idx in &src.indices[first..end] {
+            if let Some(slot) = vert_sec.get_mut(idx as usize) {
+                *slot = tag;
+            }
+        }
+    }
+
+    let mut cell_to_vid: std::collections::BTreeMap<(u16, u32, u32, u32), u32> =
+        std::collections::BTreeMap::new();
+    let mut vert_remap = vec![0u32; src.positions.len()];
+    let mut positions: Vec<[f32; 3]> = Vec::new();
+    let mut normals: Vec<[f32; 3]> = Vec::new();
+    let mut uvs: Vec<[f32; 2]> = Vec::new();
+
+    for (vi, &p) in src.positions.iter().enumerate() {
+        let gx = ((p[0] - min[0]) * inv_cell).clamp(0.0, grid) as u32;
+        let gy = ((p[1] - min[1]) * inv_cell).clamp(0.0, grid) as u32;
+        let gz = ((p[2] - min[2]) * inv_cell).clamp(0.0, grid) as u32;
+        let key = (vert_sec[vi], gx, gy, gz);
+        let id = match cell_to_vid.get(&key) {
+            Some(&id) => id,
+            None => {
+                let id = positions.len() as u32;
+                cell_to_vid.insert(key, id);
+                positions.push(p);
+                normals.push(src.normals.get(vi).copied().unwrap_or([0.0, 0.0, 1.0]));
+                uvs.push(src.uvs.get(vi).copied().unwrap_or([0.0, 0.0]));
+                id
+            }
+        };
+        vert_remap[vi] = id;
+    }
+
+    let mut indices: Vec<u32> = Vec::new();
+    let mut sections: Vec<MeshSection> = Vec::new();
+    for sec in &src.sections {
+        let first_src = sec.first_index as usize;
+        let end_src = first_src
+            .saturating_add(sec.num_triangles as usize * 3)
+            .min(src.indices.len());
+        let new_first = indices.len() as u32;
+        let mut seen: std::collections::BTreeSet<(u32, u32, u32)> =
+            std::collections::BTreeSet::new();
+        for tri in src.indices[first_src..end_src].chunks_exact(3) {
+            let a = vert_remap[tri[0] as usize];
+            let b = vert_remap[tri[1] as usize];
+            let c = vert_remap[tri[2] as usize];
+            if a == b || b == c || a == c {
+                continue;
+            }
+            let key = if a < b && a < c {
+                (a, b, c)
+            } else if b < c {
+                (b, c, a)
+            } else {
+                (c, a, b)
+            };
+            if seen.insert(key) {
+                indices.push(a);
+                indices.push(b);
+                indices.push(c);
+            }
+        }
+        let emitted = (indices.len() as u32 - new_first) / 3;
+        if emitted > 0 {
+            sections.push(MeshSection {
+                material_index: sec.material_index,
+                first_index: new_first,
+                num_triangles: emitted,
+            });
+        }
+    }
+
+    let tris = indices.len() / 3;
+    if tris == 0 || tris >= src_tris {
+        return None;
+    }
+    let tangents = compute_mikkt_tangents(&positions, &normals, &uvs, &indices);
+    Some(MeshTriangles {
+        positions,
+        normals,
+        tangents,
+        uvs,
+        indices,
+        sections,
+        render_data_ptr: src.render_data_ptr,
+        lod_index: src.lod_index.saturating_add(1),
+    })
+}
+
+/// Walks a descending grid ladder (finest first) and returns the FIRST decimation whose
+/// triangle count is `<= max_ratio` of the source — i.e. the crispest tier that meets the
+/// ratio budget, deterministically, regardless of source density.
+fn decimate_to_ratio(src: &MeshTriangles, max_ratio: f32) -> Option<MeshTriangles> {
+    let src_tris = src.indices.len() / 3;
+    if src_tris == 0 {
+        return None;
+    }
+    const GRIDS: &[f32] = &[
+        28.0, 24.0, 20.0, 17.0, 14.0, 12.0, 10.0, 8.5, 7.0, 6.0, 5.0, 4.0, 3.2, 2.5,
+    ];
+    for &grid in GRIDS {
+        if let Some(cand) = decimate_mesh_grid(src, grid) {
+            let tris = cand.indices.len() / 3;
+            if tris > 0 && (tris as f32) <= (src_tris as f32) * max_ratio {
+                return Some(cand);
+            }
+        }
+    }
+    None
+}
+
+/// Builds deterministic `(mid, far)` distance-LOD tiers for high-tri (`> 1,500`) meshes
+/// (Stage 3B: rocks drew all ~15,374 tris at every distance because
+/// [`should_avoid_destructive_far_lod`] vetoed decimation for rock names and UE/Nanite
+/// far cuts were filtered out or never uploaded, leaving `has_far_lod == false`).
+/// An existing far cut at `<= 8%` of near tris is kept as far; at `8..=40%` it becomes
+/// the mid tier; otherwise mid (`<= 25%`) and far (`<= 8%`) are synthesized by adaptive
+/// vertex clustering. Thin foliage/fronds/trunks are never synthesized (clustering
+/// destroys them); closed solid props (rocks, boulders, cliffs, generic high-tri meshes)
+/// are silhouette-safe at `>= 25 m`.
+fn synthesize_distance_lods(
+    mesh_name: &str,
+    near: &MeshTriangles,
+    far: Option<MeshTriangles>,
+) -> (Option<MeshTriangles>, Option<MeshTriangles>) {
+    let near_tris = near.indices.len() / 3;
+    if near_tris <= HIGH_TRI_LOD_MIN_TRIS {
+        return (None, far);
+    }
+    let lower = mesh_name.to_ascii_lowercase();
+    let thin_foliage = is_foliage_keyword(&lower)
+        || lower.contains("palm")
+        || lower.contains("frond")
+        || lower.contains("crown")
+        || lower.contains("trunk")
+        || lower.contains("bark")
+        || lower.contains("branch")
+        || lower.contains("leaf")
+        || lower.contains("leaves");
+    if thin_foliage {
+        return (None, far);
+    }
+
+    let (mut mid, mut far_out): (Option<MeshTriangles>, Option<MeshTriangles>) = (None, None);
+    if let Some(f) = far {
+        let ft = f.indices.len() / 3;
+        let ratio = ft as f32 / near_tris.max(1) as f32;
+        if ft > 0 && ratio <= 0.08 {
+            far_out = Some(f);
+        } else if ft > 0 && ratio <= 0.40 {
+            mid = Some(f);
+        }
+        // Denser existing cuts (> 40%) are dropped as tiers: synthesized tiers are
+        // strictly smaller and the near LOD remains authoritative below 25 m.
+    }
+    if mid.is_none() {
+        mid = decimate_to_ratio(near, 0.25);
+    }
+    if far_out.is_none() {
+        far_out = decimate_to_ratio(near, 0.08).or_else(|| {
+            mid.as_ref().and_then(|m| decimate_to_ratio(m, 0.35))
+        });
+    }
+    if let (Some(m), Some(f)) = (&mid, &far_out) {
+        let mt = m.indices.len() / 3;
+        let ft = f.indices.len() / 3;
+        if ft >= mt {
+            far_out = decimate_to_ratio(m, 0.35);
+        }
+    }
+    (mid, far_out)
 }
 
 /// Returns `true` if a lowercased mesh name matches small beach/ground clutter props
@@ -850,8 +1114,13 @@ where
                         .nanite_streamable_pages_decoded
                         .fetch_add(streamable_pages as u64, Ordering::Relaxed);
 
+                    // Stage 3B: synthesize 25/65 m distance tiers for high-tri rocks whose
+                    // Nanite/UE far cut is missing, filtered out, or only mid-density.
+                    let (mid_mesh, far_mesh) =
+                        synthesize_distance_lods(mesh_name, &near_mesh, far_mesh);
                     return Some(ResolvedStaticMeshLods {
                         near_mesh,
+                        mid_mesh,
                         far_mesh,
                         used_nanite: true,
                         nanite_clusters_decoded: clusters_decoded,
@@ -874,8 +1143,11 @@ where
                             decimate_mesh_far_lod(&near_mesh)
                         }
                     });
+                    let (mid_mesh, far_mesh) =
+                        synthesize_distance_lods(mesh_name, &near_mesh, far_mesh);
                     return Some(ResolvedStaticMeshLods {
                         near_mesh,
+                        mid_mesh,
                         far_mesh,
                         used_nanite: false,
                         nanite_clusters_decoded: 0,
@@ -908,8 +1180,10 @@ where
             decimate_mesh_far_lod(&near_mesh)
         }
     });
+    let (mid_mesh, far_mesh) = synthesize_distance_lods(mesh_name, &near_mesh, far_mesh);
     Some(ResolvedStaticMeshLods {
         near_mesh,
+        mid_mesh,
         far_mesh,
         used_nanite: false,
         nanite_clusters_decoded: 0,
@@ -986,6 +1260,9 @@ pub(super) struct CachedMeshMeta {
     pub(super) extent: [f32; 3],
     pub(super) radius: f32,
     pub(super) near_sections: Vec<MeshSection>,
+    /// Stage 3B mid distance LOD sections (`25..65 m`, `~20%` tris), uploaded under
+    /// `MID_LOD_KEY_BIT` when present.
+    pub(super) mid_sections: Option<Vec<MeshSection>>,
     pub(super) far_sections: Option<Vec<MeshSection>>,
     pub(super) material_ptrs: Vec<u64>,
     pub(super) mesh_name: String,
@@ -1073,6 +1350,7 @@ impl LiveState {
             },
         );
         let near_mesh = resolved.near_mesh;
+        let mid_mesh = resolved.mid_mesh;
         let far_mesh = resolved.far_mesh;
         let material_ptrs = read_static_mesh_materials(mem, mesh_ptr);
         for &mat_ptr in &material_ptrs {
@@ -1082,6 +1360,7 @@ impl LiveState {
         }
         self.inherit_sibling_wood_pbr_channels(mem, exe_base, &material_ptrs);
         let mut uploaded_far = false;
+        let mut uploaded_mid = false;
         let mut meta = build_mesh_meta(&near_mesh, None, mesh_name, material_ptrs);
         if !meta.skip_as_volume && !meta.is_water_plane {
             let near_verts = pack_vertices(&near_mesh);
@@ -1091,6 +1370,22 @@ impl LiveState {
                 let near_allowed = !used_nanite || budget.try_reserve(near_bytes);
                 if near_allowed {
                     if backend.upload_mesh(mesh_ptr, &near_verts, &near_mesh.indices) {
+                        if let Some(mid) = &mid_mesh {
+                            let mid_verts = pack_vertices(mid);
+                            let mid_bytes = mesh_gpu_vram_bytes(mid_verts.len(), mid.indices.len());
+                            let mid_allowed = !used_nanite || budget.try_reserve(mid_bytes);
+                            if mid_allowed {
+                                if backend.upload_mesh(
+                                    mesh_ptr | MID_LOD_KEY_BIT,
+                                    &mid_verts,
+                                    &mid.indices,
+                                ) {
+                                    uploaded_mid = true;
+                                } else if used_nanite {
+                                    budget.release(mid_bytes);
+                                }
+                            }
+                        }
                         if let Some(far) = &far_mesh {
                             let far_verts = pack_vertices(far);
                             let far_bytes = mesh_gpu_vram_bytes(far_verts.len(), far.indices.len());
@@ -1113,6 +1408,9 @@ impl LiveState {
                     }
                 }
             }
+        }
+        if uploaded_mid {
+            meta.mid_sections = mid_mesh.map(|m| m.sections);
         }
         if uploaded_far {
             meta.far_sections = far_mesh.map(|m| m.sections);
@@ -1359,6 +1657,7 @@ pub(super) fn build_mesh_meta(
         extent,
         radius,
         near_sections: mesh.sections.clone(),
+        mid_sections: None,
         far_sections,
         material_ptrs,
         mesh_name,
@@ -1538,6 +1837,139 @@ pub(super) fn build_cached_ism_batch(
 mod tests {
     use super::*;
     use ark_ue_bridge::live_mesh::nanite::{offsets as noff, zigzag_encode, UvRange};
+
+    /// Stage 3B: a 15,374-tri rock must select near at 10 m, mid (~20%) at 40 m,
+    /// far (~4%) at 100 m.
+    #[test]
+    fn distance_lod_tiers_select_near_mid_far_for_high_tri_rock() {
+        let tris = 15_374usize;
+        let sq = |m: f32| (m * 100.0) * (m * 100.0);
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(10.0), tris, true, true),
+            LodTier::Near
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(24.0), tris, true, true),
+            LodTier::Near
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(25.0), tris, true, true),
+            LodTier::Mid
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(40.0), tris, true, true),
+            LodTier::Mid
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(64.0), tris, true, true),
+            LodTier::Mid
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(65.0), tris, true, true),
+            LodTier::Far
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(100.0), tris, true, true),
+            LodTier::Far
+        );
+        // Legacy far-only high-tri meshes keep the proven 95 m threshold.
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(40.0), tris, false, true),
+            LodTier::Near
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(100.0), tris, false, true),
+            LodTier::Far
+        );
+        // Mid-only high-tri meshes use mid beyond 25 m at every farther distance.
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(100.0), tris, true, false),
+            LodTier::Mid
+        );
+        // Low-tri meshes never engage mid tiers.
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(40.0), 800, true, true),
+            LodTier::Near
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(100.0), 800, true, true),
+            LodTier::Far
+        );
+    }
+
+    fn synthetic_grid_mesh(n: usize) -> MeshTriangles {
+        let mut positions = Vec::with_capacity(n * n);
+        let mut normals = Vec::with_capacity(n * n);
+        let mut uvs = Vec::with_capacity(n * n);
+        for iy in 0..n {
+            for ix in 0..n {
+                positions.push([ix as f32 * 10.0, iy as f32 * 10.0, 0.0]);
+                normals.push([0.0, 0.0, 1.0]);
+                uvs.push([ix as f32 / n as f32, iy as f32 / n as f32]);
+            }
+        }
+        let mut indices = Vec::new();
+        for iy in 0..n - 1 {
+            for ix in 0..n - 1 {
+                let a = (iy * n + ix) as u32;
+                let b = a + 1;
+                let c = a + n as u32;
+                let d = c + 1;
+                indices.extend_from_slice(&[a, b, c, b, d, c]);
+            }
+        }
+        let tris = (indices.len() / 3) as u32;
+        MeshTriangles {
+            positions,
+            normals,
+            tangents: vec![[1.0, 0.0, 0.0, 1.0]; n * n],
+            uvs,
+            indices,
+            sections: vec![MeshSection {
+                material_index: 0,
+                first_index: 0,
+                num_triangles: tris,
+            }],
+            render_data_ptr: 0,
+            lod_index: 0,
+        }
+    }
+
+    /// Stage 3B: synthesized distance LODs for a high-tri rock land in the target
+    /// triangle bands (mid <= 25%, far <= 8% of near) with valid sections/tangents.
+    #[test]
+    fn synthesize_distance_lods_for_rock_meet_triangle_bands() {
+        let near = synthetic_grid_mesh(60);
+        let near_tris = near.indices.len() / 3;
+        assert!(near_tris > HIGH_TRI_LOD_MIN_TRIS);
+        let (mid, far) = synthesize_distance_lods("SM_UltimateRock_06", &near, None);
+        let mid = mid.expect("high-tri rock must synthesize a mid tier");
+        let far = far.expect("high-tri rock must synthesize a far tier");
+        let mid_tris = mid.indices.len() / 3;
+        let far_tris = far.indices.len() / 3;
+        assert!(
+            mid_tris > 0 && (mid_tris as f32) <= (near_tris as f32) * 0.25,
+            "mid tris {mid_tris} must be <= 25% of near {near_tris}"
+        );
+        assert!(
+            far_tris > 0 && (far_tris as f32) <= (near_tris as f32) * 0.08,
+            "far tris {far_tris} must be <= 8% of near {near_tris}"
+        );
+        assert!(far_tris < mid_tris, "far tier must be strictly smaller than mid");
+        assert!(!mid.sections.is_empty() && !far.sections.is_empty());
+        assert_eq!(mid.tangents.len(), mid.positions.len());
+        assert_eq!(far.tangents.len(), far.positions.len());
+        // Effective drawn-triangle reduction at 100 m vs near.
+        let reduction_pct = 100.0 * (1.0 - far_tris as f32 / near_tris as f32);
+        assert!(reduction_pct >= 92.0, "far reduction {reduction_pct}%");
+        // Thin foliage is never synthesized.
+        let (m2, f2) = synthesize_distance_lods("SM_PalmTree_Fronds", &near, None);
+        assert!(m2.is_none() && f2.is_none(), "foliage must keep its single LOD");
+        // Low-tri meshes are untouched.
+        let small = synthetic_grid_mesh(10);
+        let (m3, f3) = synthesize_distance_lods("SM_UltimateRock_06", &small, None);
+        assert!(m3.is_none() && f3.is_none());
+    }
     use ark_ue_bridge::{SliceMemory, TransformPod};
 
     struct TestBitWriter {

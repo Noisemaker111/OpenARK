@@ -3319,6 +3319,7 @@ mod tests {
             extent: [100.0; 3],
             radius: 173.0,
             near_sections: Vec::new(),
+            mid_sections: None,
             far_sections: None,
             material_ptrs: Vec::new(),
             mesh_name: if foliage {
