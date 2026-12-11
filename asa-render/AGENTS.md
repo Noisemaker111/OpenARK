@@ -1,28 +1,21 @@
 # Working in asa-render
 
-The goal is one clean product covering **ARK: Survival Ascended (ASA)** and sibling **ARK: Survival Evolved (`../ark-render`)**: a full custom Rust Vulkan 1.3 renderer that matches native visuals 1:1 before chasing speed/VRAM, an optional `<0.65 GiB` separate-folder streaming install, and sub-1 GB dedicated servers — all delivered via `crates/ark-patcher`.
+`asa-render/` is the **ARK: Survival Ascended (ASA, UE `5.8.3`)** workspace and home of the shared OpenARK Vulkan 1.3 renderer core, pixel gate, and `ark-patcher` companion app.
 
-Read the [OpenARK roadmap](../STATE.md). [ASA history](docs/HISTORY.md) is maintained here.
+Root owns the [OpenARK roadmap](../STATE.md), [shared policies](../AGENTS.md), and [CLI guide](../docs/CLI.md). Read root `STATE.md` and `AGENTS.md` before acting, and run shared commands from the repository root via `bun tools/openark.ts <command> --engine=asa`.
 
-## Non-Negotiable Architecture & Focus Rules
+Local references: [products map](docs/PRODUCTS.md), [exact-parity architecture](docs/EXACT_PARITY_ARCHITECTURE.md), [hack audit](docs/HACK_AUDIT_SOL.md), [server hosting](docs/SERVER_HOSTING.md), [grind workflow](docs/GRIND_WORKFLOW.md), and [ASA history](docs/HISTORY.md).
 
-- **Single Active Renderer Path (Real Shaders Only):**
-  - Translators: `crates/ark-dxil-vk` (ASA `DXIL -> SPIR-V`) and `../ark-render/crates/dxbc` (ASE `DXBC -> SPIR-V`).
-  - Shared Vulkan 1.3 pass runner & router: `crates/ark-vk-pipeline` (`'ARKV'` C-ABI, fail-closed `PassCutoverRouter`).
-  - Zero-copy GPU resource import & native UI: `crates/ark-swapchain-interop` + `DirectBackbufferBeforeSlate` (unmodified native Slate drawn on top).
-  - Live client hooks: `client/crates/asa-client-prof` (`d3d12_capture` + `real_shader_cutover`).
-  - Verification: `crates/ark-render-lint` (`E001`–`E010` strict pixel/8×8-tile differential).
-- **FROZEN LEGACY — DO NOT INVEST:** `crates/ark-renderer-host/`, `crates/ark-vk-renderer/`, and `crates/ark-ue-bridge/`'s game-thread `live.wgsl` "Island simulator" are **frozen for deletion (`Phase 2 · Track 5`)**. Do not add features, shader hacks, or audit plumbing to them.
-- **1:1 Visuals First, Then Speed:** Cut over passes only when pixel-exact against native (`ark-render-lint check --strict`). Zero premature FPS/VRAM bragging until visuals match 1:1. Once 1:1 holds, optimize via fewer draws (`[!CanSee] -> Zero Work`), persistent pipeline caching, async compute, and SPIR-V shader optimization proven pixel-exact by `E010`.
-- **Single Source of Truth, Cohesive Colocation & DRY:** Build shared renderer, streaming, and patcher code once here and plug ASE into it via a thin adapter. Share C-ABI/contract definitions from one place — never copy-paste structs or hook tables. Colocate cohesive domain code cleanly, avoid bloat, and **never** enforce arbitrary line-count caps or churn files to satisfy a line limit.
-- **`ark-patcher` Separate-Dir Tiny Install:** Performance & Bug Fixes patches an existing Steam install reversibly; Tiny Install (Streaming) ALWAYS installs fresh into its own separate `<Game> (Stream)` directory — never shrink, mutate, or delete existing Steam files.
+## Engine Architecture & Ownership
 
-## 4 Independent Products (`docs/PRODUCTS.md`)
-
-1. **Custom Vulkan 1.3 Renderer & Client Perf (`client-perf`):** `ark-dxil-vk`, `ark-vk-pipeline`, `ark-swapchain-interop`, `asa-client-loader`, `asa-client-prof`, `ark-render-lint`. Runs on a normal full Steam install (`--no-virtual-ucas`).
-2. **Thin-Client Live Streaming (`live-stream`):** `client-stream/`, `asa-iostore`, `client-seed/on-demand-cdn.ts`, `asatool lint stream` (`212.5 -> 0.64 GiB` via separate-dir `StreamBootstrap`, `$0` SteamPipe CDN).
-3. **Dedicated Server (`dedicated-server`):** `crates/{asa-loader,asa-payload,asa-abi}`, `gcp-node/asa-server.ts` (`0.91–0.99 GiB` Private RAM, `1.35%` idle CPU, `10.7 s` warm boot, `14 ms` `SaveWorld`, `15.2k` wild dinos).
-4. **Shared Platform, SDK & Companion App (`ark-platform`):** `crates/ark-patcher` (`432×312` Win32 app for ASA + ASE), `ark-sdk-gen`, `asa-sdk`, `asa-client-sdk`, `asatool`, `tools/`.
+- **Active real-shader renderer path:**
+  - `crates/ark-dxil-vk` — ASA `DXIL -> SPIR-V` shader translator.
+  - `crates/ark-vk-pipeline` — shared Vulkan 1.3 pass runner & fail-closed `PassCutoverRouter` (`'ARKV'` C-ABI).
+  - `crates/ark-swapchain-interop` + `DirectBackbufferBeforeSlate` — zero-copy GPU resource import with unmodified native Slate drawn on top.
+  - `client/crates/asa-client-prof` — live client hooks (`d3d12_capture` + `real_shader_cutover`).
+  - `crates/ark-render-lint` — strict pixel / 8×8 worst-tile differential gate (`E001`–`E010`).
+- **Frozen legacy crates (do not invest):** `crates/ark-renderer-host/`, `crates/ark-vk-renderer/`, and `crates/ark-ue-bridge/`'s game-thread `live.wgsl` path are frozen for deletion in `Phase 2 · Track 5`. Do not add features, shader hacks, or audit plumbing to them.
+- **Shared core & contracts:** Keep shared renderer, streaming, companion-app (`crates/ark-patcher`), and C-ABI/contract definitions in one place here — never copy-paste structs or hook tables. Colocate cohesive domain code cleanly and never enforce arbitrary line-count caps or churn files to satisfy a line limit.
 
 ## Binary, SDK & Engine Truth
 
@@ -31,22 +24,22 @@ Read the [OpenARK roadmap](../STATE.md). [ASA history](docs/HISTORY.md) is maint
 - **Zero manual hex offsets:** Use generated `crates/asa-sdk` / `crates/asa-client-sdk` (`cargo run --release -p ark-sdk-gen`).
 - Proxy DLL loader hook: **`VERSION.dll`** (all 17 System32 exports preserved so `_nvngx.dll` Tensor DLSS loads cleanly).
 
-## Repo Rules
+## ASA Safety & Operational Guardrails
 
-- **Nothing from the game is committed:** no exes, DLLs, PDBs, `.pak`/`.ucas`/`.utoc` files, saves, or dumps. Check `git status` before committing.
 - **Keep ASA binaries local only (`C:\Users\Jk101\asa-server\`).** Do not put ASA game files on the VPS.
 - **Protect Jon's GPU & PC:** Route heavy builds/tests off Jon's PC via `compute --cloud`. Check `compute status --fast` / run via `compute run --here --need rtx3070` before launching `ArkAscended*.exe`; never run while a game is open, and always clean up `VERSION.dll` and processes on exit.
 - **Isolated saves only:** Benchmarks and grinds always use `AltSaveDirectoryName=AsaBench` or `ArkGrind` (`ServerAdminPassword=` LAST in URL).
-- **Prove in code first, zero visual downgrades:** Prove logic in offline `cargo test` / `bun test` first, verify live via `grind.ts` / `prove-renderer.ts`, and never disable Clouds, Lumen, VSM, or Nanite to fake FPS.
+- **Prove in code first, zero visual downgrades:** Prove logic in offline `cargo test` / `bun test` first, verify live via `grind.ts` / `prove-renderer.ts` (`ark-render-lint check --strict`), and never disable Clouds, Lumen, VSM, or Nanite to fake FPS.
 
-## Core Commands
+## CLI & Owner Runbooks
+
+Prefer the root CLI (`bun tools/openark.ts <command> --engine=asa`; see [CLI guide](../docs/CLI.md)). Direct ASA owner runbooks (run from `asa-render/`):
 
 ```bash
-bun tools/check.ts [--allow-running]                       # Full offline gate (~8 s): Rust tests, asatool verify/lint, bun tests, tsc, repo-check
-bun tools/openark.ts <command> ...                       # OpenARK CLI suite; use handoff <phase> <track> for briefs and resumes. Map in docs/OPENARK_CLI.md
-bun tools/manifest.ts                                      # <1 s warm: refresh .asaindex, validate SDK dumps, lint CVar + stream closure
-cargo run --release -p ark-sdk-gen [-- --check]            # <0.4 s: regenerate/verify typed crates/asa-sdk
-bun tools/ship.ts [--client] [--server] [--dry-run]        # 2 s live hot-shipper (zero restart)
+bun tools/check.ts [--allow-running]                       # Offline gate: Rust tests, asatool verify/lint, bun tests, tsc, repo-check
+bun tools/manifest.ts                                      # Refresh .asaindex, validate SDK dumps, lint CVar + stream closure
+cargo run --release -p ark-sdk-gen [-- --check]            # Regenerate/verify typed crates/asa-sdk
+bun tools/ship.ts [--client] [--server] [--dry-run]        # Live hot-shipper (zero restart)
 bun tools/grind.ts report|server|client [--diff]           # 6-cell perf matrix ledger & runner
 bun tools/pack-patcher.ts                                  # Build standalone ark-patcher Win64 release zip (0 game files)
 bun client/crates/asa-client-prof/prove-renderer.ts --capture-d3d12 --rt-readback # Capture live UE5 DXIL shaders & pass RTs

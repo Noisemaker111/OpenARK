@@ -1,33 +1,38 @@
 # asa-render
 
-Full-replacement custom Rust Vulkan 1.3 renderer, `<0.65 GiB` separate-folder live streaming, and sub-1 GB dedicated server for **ARK: Survival Ascended** — sharing one core and one companion app (`crates/ark-patcher`) with sibling **ARK: Survival Evolved** (`../ark-render`). Nothing from the game (exes, DLLs, `.pak`/`.ucas`/`.utoc`, saves, dumps) is ever committed here.
+ARK: Survival Ascended (UE `5.8.3`) workspace and shared Vulkan 1.3 renderer core, pixel gate, and companion app (`crates/ark-patcher`) inside [OpenARK](../README.md).
 
-## Direction & Non-Negotiable Rules
+Roadmap, shared policies, and the unified CLI live at the repository root: [OpenARK roadmap](../STATE.md), [shared instructions](../AGENTS.md), and [CLI guide](../docs/CLI.md). Agents working in this workspace should also read [AGENTS.md](AGENTS.md).
 
-1. **One Custom Rust Vulkan 1.3 Renderer (ASA + ASE):** Executes each game's **real compiled shaders** (`DXIL -> SPIR-V` via `crates/ark-dxil-vk` for ASA; `DXBC -> SPIR-V` via `../ark-render/crates/dxbc` for ASE) through our shared Vulkan 1.3 pass runner (`crates/ark-vk-pipeline`) and zero-copy GPU importer (`crates/ark-swapchain-interop`), with unmodified native Slate drawn on top (`DirectBackbufferBeforeSlate`).
-2. **1:1 Visuals First, Then Real Speed:** Every cutover pass is gated by `ark-render-lint check --strict` (`E001`–`E010` pixel / 8×8 worst-tile diff). Zero premature FPS/VRAM claims until visuals match native 1:1. Once visuals match, speed and VRAM gains come from skipping unseen work (`[!CanSee] -> Zero Work`), persistent pipeline caching, async compute, and SPIR-V shader optimization verified pixel-exact by `E010`.
-3. **Zero Hacks & Frozen Legacy:** Never guess shaders from texture names or hardcode Island-only procedural substitutes (`docs/HACK_AUDIT_SOL.md`). The legacy hand-written `live.wgsl` renderer (`ark-renderer-host` / `ark-vk-renderer`) is frozen for deletion in `Phase 2 · Track 5`.
-4. **One Companion App (`crates/ark-patcher`):** Compact native Win32 app (`432×312` px, `~0.5 MB`, covers both ASA & ASE) with two independent choices:
-   - **Performance & Bug Fixes:** Reversible patch on the user's existing Steam install.
-   - **Tiny Install (Streaming):** Fresh install into a **separate** `<Game> (Stream)` folder (`~0.64 GiB` ASA / `~0.37–0.54 GiB` ASE) — never shrinks, mutates, or deletes an existing Steam install.
+## Workspace Layout
 
-## 4 Independent Products (`docs/PRODUCTS.md`)
-
-| Product | Active Crates & Tools | Status |
+| Area | Crates & Paths | Role & Source Docs |
 | --- | --- | --- |
-| **1. Custom Vulkan 1.3 Renderer** | `ark-dxil-vk`, `ark-vk-pipeline`, `ark-swapchain-interop`, `asa-client-loader`, `asa-client-prof`, `ark-render-lint` | Phase 1 core built (`4/5`), Phase 2 Track 1 live pass-by-pass bridge merged (`fe6480f`); next: live UE5 shader capture & first live Vulkan passes. |
-| **2. Thin-Client Live Streaming** | `client-stream/`, `asa-iostore`, `client-seed/on-demand-cdn.ts`, `crates/ark-patcher` | Multi-container virtual `.ucas`/`.pak` (`212.5 -> 0.64 GiB`), `$0` SteamPipe CDN, separate-dir `StreamBootstrap` verified. |
-| **3. Dedicated Server** | `crates/{asa-loader,asa-payload,asa-abi}`, `gcp-node/asa-server.ts` | Wave 11 proven (`0.91–0.99 GiB` Private RAM, `1.35%` idle CPU, `10.7 s` warm boot, `14 ms` `SaveWorld`, `15.2k` wild dinos); live on `147.135.6.166:7877`. |
-| **4. Shared Platform, SDK & App** | `crates/ark-patcher`, `ark-sdk-gen`, `asa-sdk`, `asa-client-sdk`, `asatool`, `tools/` | Typed UE 5.8.3 server + client SDKs (`12,345` / `11,743` classes), `<1 s` binary/contract tooling, `manifest -> lint -> ship -> grind`. |
+| **Real-Shader Vulkan Core & ASA Client** | `crates/ark-dxil-vk`, `crates/ark-vk-pipeline`, `crates/ark-swapchain-interop`, `crates/ark-render-lint`, `client/crates/{asa-client-loader,asa-client-prof}` | ASA `DXIL -> SPIR-V` translator, shared Vulkan 1.3 pass runner (`'ARKV'`), zero-copy GPU import + `DirectBackbufferBeforeSlate`, `VERSION.dll` client loader/hooks, and strict `E001`–`E010` pixel gate ([docs/EXACT_PARITY_ARCHITECTURE.md](docs/EXACT_PARITY_ARCHITECTURE.md), [docs/HACK_AUDIT_SOL.md](docs/HACK_AUDIT_SOL.md)). Legacy `crates/ark-renderer-host` and `crates/ark-vk-renderer` are frozen for deletion (`Phase 2 · Track 5`). |
+| **Separate-Folder Streaming** | `client-stream/`, `client/crates/asa-iostore`, `client-seed/on-demand-cdn.ts` | On-demand IoStore/CAS streaming for separate-folder `<Game> (Stream)` installs ([docs/PRODUCTS.md](docs/PRODUCTS.md)). |
+| **Dedicated Server** | `crates/{asa-loader,asa-payload,asa-abi}`, `gcp-node/asa-server.ts` | ASA dedicated server loader, verified ABI specs, hot-swappable payload, and deployment tooling ([docs/SERVER_HOSTING.md](docs/SERVER_HOSTING.md)). |
+| **Shared Platform, SDK & Companion App** | `crates/ark-patcher`, `crates/{ark-sdk-gen,asa-sdk,asa-client-sdk,asatool}`, `crates/{ark-hotreload,ark-modsync}`, `tools/` | ASA + ASE Win32 companion patcher ([docs/ARK_PATCHER.md](docs/ARK_PATCHER.md)), generated UE `5.8.3` Rust SDKs, offline binary/CVar/stream verification, standalone hot-reload/modsync, and grind tooling ([docs/GRIND_WORKFLOW.md](docs/GRIND_WORKFLOW.md)). |
 
-## Quick Commands
+## Commands
+
+From the OpenARK root, use the shared CLI (`--engine=asa`; see [CLI guide](../docs/CLI.md)):
 
 ```bash
-bun tools/check.ts                         # Full offline gate (~8 s): Rust tests, asatool verify/lint, bun tests, tsc, repo-check
-bun tools/manifest.ts                      # Refresh .asaindex, validate SDK dumps, lint CVars & stream closure
-cargo run --release -p ark-sdk-gen         # Regenerate typed UE 5.8.3 Rust SDKs (<0.4 s)
-bun tools/pack-patcher.ts                  # Package standalone ark-patcher Win64 release zip (0 game files)
-bun tools/ship.ts [--client] [--server]    # 2 s live hot-shipper
+bun tools/openark.ts --help
+bun tools/openark.ts check --engine=asa
 ```
 
-See [OpenARK roadmap](../STATE.md), [AGENTS.md](AGENTS.md), [docs/PRODUCTS.md](docs/PRODUCTS.md), [docs/HACK_AUDIT_SOL.md](docs/HACK_AUDIT_SOL.md), and [docs/HISTORY.md](docs/HISTORY.md).
+Direct ASA owner runbooks (run from `asa-render/`):
+
+```bash
+bun tools/check.ts                         # Offline gate: Rust tests, asatool verify/lint, bun tests, tsc, repo-check
+bun tools/manifest.ts                      # Refresh .asaindex, validate SDK dumps, lint CVars & stream closure
+cargo run --release -p ark-sdk-gen         # Regenerate typed UE 5.8.3 Rust SDKs
+bun tools/pack-patcher.ts                  # Package standalone ark-patcher Win64 release zip (0 game files)
+bun tools/ship.ts [--client] [--server]    # Live hot-shipper
+```
+
+## References
+
+- [OpenARK roadmap](../STATE.md) · [CLI guide](../docs/CLI.md) · [AGENTS.md](AGENTS.md)
+- [docs/PRODUCTS.md](docs/PRODUCTS.md) · [docs/ARK_PATCHER.md](docs/ARK_PATCHER.md) · [docs/HACK_AUDIT_SOL.md](docs/HACK_AUDIT_SOL.md) · [docs/SERVER_HOSTING.md](docs/SERVER_HOSTING.md) · [docs/GRIND_WORKFLOW.md](docs/GRIND_WORKFLOW.md) · [docs/HISTORY.md](docs/HISTORY.md)
