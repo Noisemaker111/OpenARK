@@ -349,10 +349,12 @@ pub struct SceneSnapshotV2 {
     pub frame_params: Option<LiveFrameParams>,
 }
 
+mod borrowed;
 mod io;
 mod v2;
 
 #[cfg(test)]
 mod tests;
 
+pub use borrowed::{write_v2_snapshot_borrowed, BorrowedSnapshotV2};
 pub use io::{universal_material_from_le_bytes, universal_material_to_exact_le_bytes};
