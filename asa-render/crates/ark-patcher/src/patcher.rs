@@ -16,7 +16,7 @@ use crate::manifest::{
 };
 use crate::payloads::{
     PayloadAvailability, parse_signed_payload_version, payload_search_roots,
-    probe_payload_availability, resolve_module_payloads,
+    probe_payload_availability_with_pubkey, resolve_module_payloads_with_pubkey,
 };
 use crate::steam::{
     SteamUserConfig, detect_game_install, discover_library_folders, discover_localconfig_vdfs,
@@ -30,7 +30,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const PERF_CONFIG_FILENAME: &str = "ark-perf.json";
 pub const STREAM_CONFIG_FILENAME: &str = "ark-stream.json";
-pub const PATCHER_VERSION: &str = env!("CARGO_PKG_VERSION");
+pub const PATCHER_VERSION: &str = env!("OPENARK_STAMPED_VERSION");
 
 #[derive(Debug, Clone, Default)]
 pub struct PatcherConfig {
@@ -45,6 +45,8 @@ pub struct PatcherConfig {
     pub ram_mb: Option<u32>,
     /// Override for tests/screenshots so GUI/CLI can deterministically show or hide the Steam-running notice.
     pub steam_running_override: Option<bool>,
+    /// Test-only override for the ASE Ed25519 verifying key (`None` uses the baked release key).
+    pub ase_signing_pubkey_override: Option<[u8; 32]>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -376,7 +378,11 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
     let (game_dir, size_on_disk_bytes) = resolve_game_dir(cfg, game);
     let stream_dir = resolve_stream_dir(cfg, game, steam_root.as_deref(), game_dir.as_deref());
     let steam_running = cfg.steam_running_override.unwrap_or_else(is_steam_running);
-    let payloads = probe_payload_availability(game, cfg.payload_dir_override.as_deref());
+    let payloads = probe_payload_availability_with_pubkey(
+        game,
+        cfg.payload_dir_override.as_deref(),
+        cfg.ase_signing_pubkey_override.as_ref(),
+    );
     let steam_users = read_launch_previews(steam_root.as_deref(), game);
 
     let (game_dir_valid, game_dir_error) = match &game_dir {
@@ -723,12 +729,12 @@ fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
              set \"CFG=%WIN64%\\{STREAM_CONFIG_FILENAME}\"\r\n\
              \r\n\
              if not exist \"%WIN64%\\asa-client-stream.exe\" (\r\n\
-             \techo ARK: Survival Ascended ^(Stream^) runtime is missing. Re-install Tiny Install in ARK Patcher.\r\n\
+             \techo ARK: Survival Ascended ^(Stream^) runtime is missing. Re-install Tiny Install in OpenARK.\r\n\
              \tpause\r\n\
              \texit /b 1\r\n\
              )\r\n\
              if not exist \"%CFG%\" (\r\n\
-             \techo ARK: Survival Ascended ^(Stream^) config is missing. Re-install Tiny Install in ARK Patcher.\r\n\
+             \techo ARK: Survival Ascended ^(Stream^) config is missing. Re-install Tiny Install in OpenARK.\r\n\
              \tpause\r\n\
              \texit /b 1\r\n\
              )\r\n\
@@ -739,7 +745,7 @@ fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
              \t\"%WIN64%\\ArkAscended.exe\" -NoBattlEye -NoHangDetection -arkstream %*\r\n\
              ) else (\r\n\
              \techo ARK: Survival Ascended ^(Stream^) proxy started from \"%~dp0\".\r\n\
-             \techo Locate your Steam ASA folder in ARK Patcher and re-install Tiny Install to hydrate ArkAscended.exe.\r\n\
+             \techo Locate your Steam ASA folder in OpenARK and re-install Tiny Install to hydrate ArkAscended.exe.\r\n\
              \tpause\r\n\
              )\r\n"
         ),
@@ -750,12 +756,12 @@ fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
              set \"WIN64=%~dp0ShooterGame\\Binaries\\Win64\"\r\n\
              \r\n\
              if not exist \"%WIN64%\\d3d11.dll\" (\r\n\
-             \techo ARK: Survival Evolved ^(Stream^) loader is missing. Re-install Tiny Install in ARK Patcher.\r\n\
+             \techo ARK: Survival Evolved ^(Stream^) loader is missing. Re-install Tiny Install in OpenARK.\r\n\
              \tpause\r\n\
              \texit /b 1\r\n\
              )\r\n\
              if not exist \"%WIN64%\\ark_symbols.bin\" (\r\n\
-             \techo ARK: Survival Evolved ^(Stream^) symbol table is missing. Re-install Tiny Install in ARK Patcher.\r\n\
+             \techo ARK: Survival Evolved ^(Stream^) symbol table is missing. Re-install Tiny Install in OpenARK.\r\n\
              \tpause\r\n\
              \texit /b 1\r\n\
              )\r\n\
@@ -768,7 +774,7 @@ fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
              \t\"%WIN64%\\ShooterGame.exe\" -NoBattlEye -arkstream={origin_url} %*\r\n\
              ) else (\r\n\
              \techo ARK: Survival Evolved ^(Stream^) runtime is ready in \"%~dp0\".\r\n\
-             \techo Locate your Steam ASE folder in ARK Patcher and re-install Tiny Install to hydrate ShooterGame.exe.\r\n\
+             \techo Locate your Steam ASE folder in OpenARK and re-install Tiny Install to hydrate ShooterGame.exe.\r\n\
              \tpause\r\n\
              )\r\n"
         ),
@@ -902,19 +908,21 @@ pub fn install_modules(
     };
 
     let perf_payloads = if wants_perf {
-        Some(resolve_module_payloads(
+        Some(resolve_module_payloads_with_pubkey(
             game,
             PatchModule::Perf,
             cfg.payload_dir_override.as_deref(),
+            cfg.ase_signing_pubkey_override.as_ref(),
         )?)
     } else {
         None
     };
     let stream_payloads = if wants_stream {
-        Some(resolve_module_payloads(
+        Some(resolve_module_payloads_with_pubkey(
             game,
             PatchModule::Stream,
             cfg.payload_dir_override.as_deref(),
+            cfg.ase_signing_pubkey_override.as_ref(),
         )?)
     } else {
         None
@@ -956,8 +964,7 @@ pub fn install_modules(
                     }
                 }
             }
-            let bytes = fs::read(&p.source_path)
-                .map_err(|e| format!("Failed reading payload {}: {e}", p.source_path.display()))?;
+            let bytes = p.read_bytes()?;
             if install_managed_bytes(
                 &mut receipt,
                 &win64,
@@ -1090,9 +1097,7 @@ pub fn install_modules(
                         }
                     }
                 }
-                let bytes = fs::read(&p.source_path).map_err(|e| {
-                    format!("Failed reading payload {}: {e}", p.source_path.display())
-                })?;
+                let bytes = p.read_bytes()?;
                 let rel_in_stream = format!("{win64_prefix}/{}", p.dest_filename);
                 if install_stream_bytes(
                     &mut s_receipt,
@@ -1449,4 +1454,87 @@ pub fn uninstall_modules(
         stream_readiness,
         current_launch_options,
     })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PayloadRefreshItem {
+    pub game: Game,
+    pub module: PatchModule,
+    pub previous_version: String,
+    pub new_version: String,
+    pub files_written: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// Refreshes any already-installed ASA/ASE `Perf` or `Stream` modules whose recorded receipt version
+/// differs from `PATCHER_VERSION`. Never touches games or modules that are not currently installed.
+pub fn refresh_installed_payloads(cfg: &PatcherConfig) -> Vec<PayloadRefreshItem> {
+    let mut results = Vec::new();
+    let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
+
+    for game in Game::ALL {
+        let (game_dir, _) = resolve_game_dir(cfg, game);
+        if let Some(dir) = game_dir.as_deref() {
+            if game.validate_install_dir(dir).is_ok() {
+                if let Ok(Some(receipt)) = PatcherReceipt::load(game, dir) {
+                    if let Some(perf) = &receipt.perf {
+                        if perf.version != PATCHER_VERSION {
+                            match install_modules(cfg, game, &[PatchModule::Perf]) {
+                                Ok(rep) => results.push(PayloadRefreshItem {
+                                    game,
+                                    module: PatchModule::Perf,
+                                    previous_version: perf.version.clone(),
+                                    new_version: PATCHER_VERSION.to_string(),
+                                    files_written: rep.files_written,
+                                    error: None,
+                                }),
+                                Err(e) => results.push(PayloadRefreshItem {
+                                    game,
+                                    module: PatchModule::Perf,
+                                    previous_version: perf.version.clone(),
+                                    new_version: PATCHER_VERSION.to_string(),
+                                    files_written: Vec::new(),
+                                    error: Some(e),
+                                }),
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        let stream_dir = resolve_stream_dir(cfg, game, steam_root.as_deref(), game_dir.as_deref());
+        if let Some(sdir) = stream_dir.as_deref() {
+            if let Ok(Some(s_receipt)) = StreamInstallReceipt::load(game, sdir) {
+                if s_receipt.version != PATCHER_VERSION {
+                    let mut stream_cfg = cfg.clone();
+                    stream_cfg.stream_dir_override = Some(sdir.to_path_buf());
+                    stream_cfg.stream_origin_url = Some(s_receipt.stream_origin_url.clone());
+                    stream_cfg.cache_mb = Some(s_receipt.stream_cache_mb);
+                    stream_cfg.ram_mb = Some(s_receipt.stream_ram_mb);
+                    match install_modules(&stream_cfg, game, &[PatchModule::Stream]) {
+                        Ok(rep) => results.push(PayloadRefreshItem {
+                            game,
+                            module: PatchModule::Stream,
+                            previous_version: s_receipt.version.clone(),
+                            new_version: PATCHER_VERSION.to_string(),
+                            files_written: rep.files_written,
+                            error: None,
+                        }),
+                        Err(e) => results.push(PayloadRefreshItem {
+                            game,
+                            module: PatchModule::Stream,
+                            previous_version: s_receipt.version.clone(),
+                            new_version: PATCHER_VERSION.to_string(),
+                            files_written: Vec::new(),
+                            error: Some(e),
+                        }),
+                    }
+                }
+            }
+        }
+    }
+
+    results
 }

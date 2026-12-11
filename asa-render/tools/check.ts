@@ -14,6 +14,7 @@ const BUN_TEST_CANDIDATES = [
   "tools/parity-oracle.test.ts",
   "tools/grind.test.ts",
   "tools/pack-live.test.ts",
+  "tools/pack-patcher.test.ts",
   "tools/vps-asa.test.ts",
   "tools/usage.test.ts",
   "gcp-node/deploy.test.ts",

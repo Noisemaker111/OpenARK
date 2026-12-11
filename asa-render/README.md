@@ -28,7 +28,7 @@ Direct ASA owner runbooks (run from `asa-render/`):
 bun tools/check.ts                         # Offline gate: Rust tests, asatool verify/lint, bun tests, tsc, repo-check
 bun tools/manifest.ts                      # Refresh .asaindex, validate SDK dumps, lint CVars & stream closure
 cargo run --release -p ark-sdk-gen         # Regenerate typed UE 5.8.3 Rust SDKs
-bun tools/pack-patcher.ts                  # Package standalone ark-patcher Win64 release zip (0 game files)
+bun tools/pack-patcher.ts --build-payloads # Build self-contained OpenARK.exe + empty-folder E2E proof (0 game files)
 bun tools/ship.ts [--client] [--server]    # Live hot-shipper
 ```
 

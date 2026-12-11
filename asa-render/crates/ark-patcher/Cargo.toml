@@ -1,4 +1,4 @@
-# ark-patcher — Standalone single-binary Windows companion patcher for ASA & ASE (client-perf + live-stream).
+# ark-patcher — Self-contained single-binary Windows companion patcher (`OpenARK.exe`) for ASA & ASE (client-perf + live-stream).
 
 [workspace]
 
@@ -6,20 +6,29 @@
 name = "ark-patcher"
 version = "0.1.0"
 edition = "2021"
-description = "Single-binary T7-Patch-style companion patcher for ARK: Survival Ascended (ASA) and ARK: Survival Evolved (ASE)"
+description = "Self-contained single-binary companion app (OpenARK.exe) for ARK: Survival Ascended (ASA) and ARK: Survival Evolved (ASE)"
 
 [lib]
 name = "ark_patcher"
 path = "src/lib.rs"
 
 [[bin]]
-name = "ark-patcher"
+name = "OpenARK"
 path = "src/main.rs"
 
 [dependencies]
+ed25519-dalek = { version = "2", default-features = false }
+flate2 = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
+
+[build-dependencies]
+flate2 = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+ed25519-dalek = { version = "2", features = ["rand_core"] }
 
 [target.'cfg(windows)'.dependencies]
 png = "0.17"
@@ -28,6 +37,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Graphics_Dwm",
     "Win32_Graphics_Gdi",
     "Win32_Graphics_GdiPlus",
+    "Win32_Networking_WinHttp",
     "Win32_System_Com",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",

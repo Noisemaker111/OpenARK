@@ -23,6 +23,11 @@ dependencies = [
 [[package]]
 name = "ark-contracts"
 version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "ark-loader"
@@ -40,12 +45,27 @@ name = "ark-loader-abi"
 version = "0.1.0"
 
 [[package]]
+name = "ark-metrics"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "ark-net-fast"
+version = "0.1.0"
+
+[[package]]
 name = "ark-panel"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "ark-contracts",
+ "ark-metrics",
  "arkrcon",
  "axum",
+ "ed25519-dalek",
  "flate2",
  "futures-core",
  "libc",
@@ -59,15 +79,20 @@ dependencies = [
 name = "ark-render"
 version = "0.1.0"
 dependencies = [
- "ark-loader",
+ "ark-contracts",
  "ark-loader-abi",
+ "ark-stream",
  "arkpdb",
  "arkrcon",
  "dxbc",
+ "flate2",
  "msvc-demangler",
  "object",
  "pdb",
  "seq-macro",
+ "serde",
+ "serde_json",
+ "sha2",
  "windows-sys 0.59.0",
 ]
 
@@ -75,7 +100,19 @@ dependencies = [
 name = "ark-server-abi"
 version = "0.1.0"
 dependencies = [
+ "ark-contracts",
  "libc",
+]
+
+[[package]]
+name = "ark-stream"
+version = "0.1.0"
+dependencies = [
+ "lz4_flex",
+ "ruzstd",
+ "serde",
+ "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -83,6 +120,7 @@ name = "arkfix"
 version = "0.1.0"
 dependencies = [
  "ark-contracts",
+ "ark-net-fast",
  "ark-server-abi",
  "arkhook",
  "libc",
@@ -92,6 +130,7 @@ dependencies = [
 name = "arkhook"
 version = "0.1.0"
 dependencies = [
+ "ark-server-abi",
  "libc",
 ]
 
@@ -109,6 +148,16 @@ dependencies = [
 [[package]]
 name = "arkrcon"
 version = "0.1.0"
+
+[[package]]
+name = "arkswarm"
+version = "0.1.0"
+dependencies = [
+ "ark-metrics",
+ "serde",
+ "serde_json",
+ "tokio",
+]
 
 [[package]]
 name = "ash"
@@ -589,8 +638,10 @@ name = "livemods"
 version = "0.1.0"
 dependencies = [
  "ark-contracts",
+ "ark-metrics",
  "ark-server-abi",
  "libc",
+ "serde_json",
 ]
 
 [[package]]
@@ -598,6 +649,12 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "lz4_flex"
+version = "0.11.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13591d77a9b6d941f7e6fcade7f9dfd9e801308752bde50c0a9bb5852778c22c"
 
 [[package]]
 name = "matchit"
@@ -816,6 +873,15 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
+
+[[package]]
+name = "ruzstd"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "69e4ce4a039f42bf25920b95667e4d789e98749ab11bbb8d2c2936f788421bb5"
+dependencies = [
+ "twox-hash",
+]
 
 [[package]]
 name = "ryu"
@@ -1112,6 +1178,12 @@ checksum = "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a"
 dependencies = [
  "once_cell",
 ]
+
+[[package]]
+name = "twox-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "86a801b3cea342a06d468c8710662aa29e5e05e4f5c0d62f00bbb7f2ad7941c2"
 
 [[package]]
 name = "typenum"

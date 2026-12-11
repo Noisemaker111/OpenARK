@@ -195,6 +195,7 @@ impl AppState {
             cache_mb: None,
             ram_mb: None,
             steam_running_override: self.steam_running_override,
+            ase_signing_pubkey_override: None,
         }
     }
 
@@ -362,9 +363,9 @@ fn humanize_error(raw: &str) -> String {
     } else if raw.contains("already belongs to") {
         "That folder already holds the other ARK game's stream install.".to_string()
     } else if raw.contains("Missing required") || raw.contains("payload") {
-        "Patch files missing — re-extract the full ARK Patcher folder.".to_string()
-    } else if raw.contains("checksum mismatch") {
-        "Patch file check failed — re-download ARK Patcher.".to_string()
+        "Patch files missing — re-download OpenARK.exe.".to_string()
+    } else if raw.contains("checksum mismatch") || raw.contains("signature verification") {
+        "Patch file check failed — re-download OpenARK.exe.".to_string()
     } else if raw.contains("does not exist") || raw.contains("Could not find") {
         "Selected folder doesn't contain this ARK game.".to_string()
     } else {
@@ -776,7 +777,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             hdc,
             f_app_title,
             INK_PRIMARY,
-            "ARK Patcher",
+            "OpenARK",
             pad,
             s(14),
             s(220),
@@ -1594,7 +1595,7 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
         };
         AdjustWindowRectExForDpi(&mut rect, style, 0, 0, 96);
 
-        let title = wide("ARK Patcher");
+        let title = wide("OpenARK");
         let hwnd = CreateWindowExW(
             0,
             class_name.as_ptr(),
