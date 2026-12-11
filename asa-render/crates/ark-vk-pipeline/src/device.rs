@@ -153,7 +153,19 @@ impl VkDeviceContext {
             .engine_version(vk::make_api_version(0, 0, 1, 0))
             .api_version(vk::API_VERSION_1_3);
 
-        let inst_info = vk::InstanceCreateInfo::default().application_info(&app_info);
+        // Enable VK_EXT_debug_utils when advertised so offline replay can attach a Khronos
+        // validation messenger to this instance (the loader only exposes the messenger
+        // entry points when the extension is enabled at instance creation).
+        let instance_exts = unsafe { entry.enumerate_instance_extension_properties(None) }
+            .unwrap_or_default();
+        let has_debug_utils_ext = instance_exts.iter().any(|e| unsafe {
+            CStr::from_ptr(e.extension_name.as_ptr()) == ash::ext::debug_utils::NAME
+        });
+        let mut inst_info = vk::InstanceCreateInfo::default().application_info(&app_info);
+        let debug_utils_ext_name = [ash::ext::debug_utils::NAME.as_ptr()];
+        if has_debug_utils_ext {
+            inst_info = inst_info.enabled_extension_names(&debug_utils_ext_name);
+        }
         let instance = unsafe { entry.create_instance(&inst_info, None) }.map_err(|err| {
             DeviceError::Vulkan {
                 op: "create_instance",
@@ -248,6 +260,11 @@ impl VkDeviceContext {
                 .any(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) == needle })
         };
         let has_robustness2_ext = has_ext(ash::ext::robustness2::NAME);
+        // UE vertex shaders translated by dxil-spirv declare the
+        // ShaderViewportIndexLayerEXT capability (gl_Layer/gl_ViewportIndex outputs);
+        // without the extension enabled, Khronos validation fails every such pipeline
+        // creation (VUID-VkShaderModuleCreateInfo-pCode-08740) on Lavapipe and strict drivers.
+        let has_shader_viewport_index_layer = has_ext(ash::ext::shader_viewport_index_layer::NAME);
         let has_external_memory_win32 = has_ext(ash::khr::external_memory_win32::NAME);
         let has_external_semaphore_win32 = has_ext(ash::khr::external_semaphore_win32::NAME);
 
@@ -503,6 +520,9 @@ impl VkDeviceContext {
         }
         if has_external_semaphore_win32 {
             enabled_ext_ptrs.push(ash::khr::external_semaphore_win32::NAME.as_ptr());
+        }
+        if has_shader_viewport_index_layer {
+            enabled_ext_ptrs.push(ash::ext::shader_viewport_index_layer::NAME.as_ptr());
         }
 
         // Create graphics + (when distinct) async compute queues. Families are

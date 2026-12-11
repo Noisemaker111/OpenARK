@@ -1504,6 +1504,30 @@ pub struct ArkVkPipelineHandle {
     state: Mutex<LivePipelineState>,
 }
 
+/// Crate-internal proof accessor: exact number of Vulkan pass submissions dispatched to
+/// `PassExecutor` (`vkQueueSubmit`) so far. Lets offline replay tests verify the Zero-TDR
+/// invariant (`0` submits on unbound resources) without changing the public `'ARKV'` ABI.
+#[must_use]
+pub(crate) fn pipeline_submit_count(handle: &ArkVkPipelineHandle) -> u64 {
+    lock_recover(&handle.state).vk_submit_count
+}
+
+/// Crate-internal diagnostic accessor: the router's recorded validation detail for one PSO
+/// (e.g. the exact `VkPipeline` compile error), so offline replay can report *why* registration
+/// failed instead of a bare status code. Does not change the public `'ARKV'` ABI.
+#[must_use]
+pub(crate) fn pipeline_pso_validation_detail(handle: &ArkVkPipelineHandle, pso_hash: &str) -> Option<String> {
+    lock_recover(&handle.state).router.get_pso(pso_hash).and_then(|e| e.validation_detail.clone())
+}
+
+/// Crate-internal proof accessor: clones the pipeline's Vulkan device context (if GPU-backed)
+/// so offline replay can attach a Khronos validation debug messenger to the *same* instance the
+/// `'ARKV'` bridge submitted through. Does not change the public `'ARKV'` ABI.
+#[must_use]
+pub(crate) fn pipeline_device_ctx(handle: &ArkVkPipelineHandle) -> Option<Arc<VkDeviceContext>> {
+    lock_recover(&handle.state).ctx.clone()
+}
+
 /// Recovers a potentially poisoned `Mutex` guard so a transient panic never permanently bricks
 /// subsequent `'ARKV'` C-ABI calls with `ARK_VK_ERR_PANIC`.
 #[inline]
@@ -2140,6 +2164,7 @@ pub fn translated_shader_from_spirv(
         bindings,
         vertex_inputs,
         warnings: Vec::new(),
+        opt_metrics: None,
         spirv: words,
     })
 }
