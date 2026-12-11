@@ -56,6 +56,9 @@ export const FORBIDDEN_GAME_FILENAMES: ReadonlySet<string> = new Set([
   "tbbmalloc.dll",
 ]);
 
+/** Frozen legacy renderer artifacts that must never ship (replaced by the Vulkan 1.3 stack). */
+export const FORBIDDEN_LEGACY_FILENAMES: ReadonlySet<string> = new Set(["ark_renderer_host.dll"]);
+
 export interface PackPatcherOptions {
   outDir: string;
   zip: boolean;
@@ -220,6 +223,17 @@ export function defaultBundleEntries(
       required: false,
     },
     {
+      label: "ASA Vulkan 1.3 real-shader pipeline (ark_vk_pipeline.dll)",
+      srcPath: firstExistingPath([
+        path.join(repoRoot, "crates", "ark-vk-pipeline", "target", "x86_64-pc-windows-msvc", "release", "ark_vk_pipeline.dll"),
+        path.join(repoRoot, "crates", "ark-vk-pipeline", "target", "release", "ark_vk_pipeline.dll"),
+        path.join(repoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark_vk_pipeline.dll"),
+        path.join(repoRoot, "target", "release", "ark_vk_pipeline.dll"),
+      ]),
+      destRel: "payloads/asa/ark_vk_pipeline.dll",
+      required: false,
+    },
+    {
       label: "ASA thin-client world streaming proxy",
       srcPath: path.join(repoRoot, "client-stream", "target", "release", "asa-client-stream.exe"),
       destRel: "payloads/asa/asa-client-stream.exe",
@@ -229,6 +243,18 @@ export function defaultBundleEntries(
       label: "ASE d3d11.dll signed-update loader (ark-loader)",
       srcPath: aseLoaderPath,
       destRel: "payloads/ase/d3d11.dll",
+      required: false,
+    },
+    {
+      label: "ASE Vulkan 1.3 real-shader pipeline (ark_vk_pipeline.dll)",
+      srcPath: firstExistingPath([
+        path.join(repoRoot, "crates", "ark-vk-pipeline", "target", "x86_64-pc-windows-msvc", "release", "ark_vk_pipeline.dll"),
+        path.join(repoRoot, "crates", "ark-vk-pipeline", "target", "release", "ark_vk_pipeline.dll"),
+        path.join(aseRepoRoot, "target", "vps", "ark_vk_pipeline.dll"),
+        path.join(aseRepoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark_vk_pipeline.dll"),
+        path.join(aseRepoRoot, "target", "release", "ark_vk_pipeline.dll"),
+      ]),
+      destRel: "payloads/ase/ark_vk_pipeline.dll",
       required: false,
     },
     {
@@ -395,6 +421,9 @@ export function auditZeroCopyrightedGameFiles(bundleDir: string): {
     }
     if (FORBIDDEN_GAME_FILENAMES.has(base)) {
       violations.push(`Forbidden copyrighted game binary '${base}': ${rel}`);
+    }
+    if (FORBIDDEN_LEGACY_FILENAMES.has(base)) {
+      violations.push(`Forbidden frozen legacy renderer artifact '${base}': ${rel}`);
     }
   }
   return { ok: violations.length === 0 && rels.length > 0, checked: rels.length, violations };
@@ -607,6 +636,9 @@ function generateReadme(includedRels: string[], missingOptional: string[]): stri
     "4. Choose either or both:",
     "   - Performance & Bug Fixes: patches your existing Steam install cleanly",
     "     (restart Steam once if it was open, then launch ARK normally from Steam).",
+    "     The new Vulkan graphics path ships alongside but stays OFF by default",
+    "     (safe mode). Advanced ASA opt-in: install --game asa --perf",
+    "     --real-shader-cutover (records ASA_REAL_SHADER_CUTOVER=1 in ark-perf.json).",
     "   - Tiny Install (Streaming): hydrates ONLY the minimal runnable core",
     "     (~0.64 GB ASA / ~0.37 GB ASE) into its own separate folder",
     "     (ARK Survival Ascended (Stream) or ARK (Stream)) — never modifies,",
@@ -790,6 +822,7 @@ async function provePackagedBinary(
       mkdirSync(path.join(off, "asa"), { recursive: true });
       writeFileSync(path.join(off, "asa", "VERSION.dll"), "OFFLINE-TEST-ASA-LOADER");
       writeFileSync(path.join(off, "asa", "asa_client_prof.dll"), "OFFLINE-TEST-ASA-PROF");
+      writeFileSync(path.join(off, "asa", "ark_vk_pipeline.dll"), "OFFLINE-TEST-ASA-VK-PIPELINE");
       writeFileSync(path.join(off, "asa", "asa-client-stream.exe"), "OFFLINE-TEST-ASA-STREAM");
       asaPayloadOverride = off;
     }
@@ -800,6 +833,7 @@ async function provePackagedBinary(
       const off = path.join(tmp, "offline-payloads");
       mkdirSync(path.join(off, "ase", "ark-payload"), { recursive: true });
       writeFileSync(path.join(off, "ase", "d3d11.dll"), "OFFLINE-TEST-ASE-LOADER");
+      writeFileSync(path.join(off, "ase", "ark_vk_pipeline.dll"), "OFFLINE-TEST-ASE-VK-PIPELINE");
       writeFileSync(path.join(off, "ase", "ark_symbols.bin"), "OFFLINE-TEST-ARKSYMV1");
       const dllBytes = Buffer.from("OFFLINE-TEST-ASE-SIGNED-V1");
       const dllSha = createHash("sha256").update(dllBytes).digest("hex");
@@ -840,6 +874,8 @@ async function provePackagedBinary(
         existsSync(path.join(asaStreamDir, ".ark-patcher-stream.json")) &&
         existsSync(path.join(asaStreamWin64, "ArkAscended.exe")) &&
         existsSync(path.join(asaStreamWin64, "VERSION.dll")) &&
+        !existsSync(path.join(asaStreamWin64, "asa_client_prof.dll")) &&
+        !existsSync(path.join(asaStreamWin64, "ark_vk_pipeline.dll")) &&
         existsSync(path.join(asaStreamWin64, "asa-client-stream.exe")) &&
         existsSync(path.join(asaStreamWin64, "ark-stream.json")) &&
         existsSync(path.join(asaStreamWin64, "ark-stream-manifest.json")) &&
@@ -864,6 +900,7 @@ async function provePackagedBinary(
         "ASA perf files live in Steam Win64 without streaming flags",
         () =>
           existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa_client_prof.dll")) &&
+          existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ark_vk_pipeline.dll")) &&
           !existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa-client-stream.exe")),
       );
 
@@ -904,6 +941,7 @@ async function provePackagedBinary(
         existsSync(path.join(aseStreamDir, "Launch ARK (Stream).cmd")) &&
         existsSync(path.join(aseStreamWin64, "ShooterGame.exe")) &&
         existsSync(path.join(aseStreamWin64, "d3d11.dll")) &&
+        existsSync(path.join(aseStreamWin64, "ark_vk_pipeline.dll")) &&
         existsSync(path.join(aseStreamWin64, "ark_symbols.bin")) &&
         existsSync(path.join(aseStreamWin64, "ark-stream-manifest.json")) &&
         existsSync(path.join(aseStreamDir, "PackageInfo.bin")) &&
@@ -939,6 +977,10 @@ async function provePackagedBinary(
       // 2. Add Perf on full ASE Steam install -> both coexist cleanly
       const e2 = await runJson(["install", "--game", "ase", "--perf"], asePayloadOverride);
       await verify("ASE perf+stream coexistence", () => e2.perf_installed === true && e2.stream_installed === true);
+      await verify(
+        "ASE perf stages Vulkan pipeline DLL in Steam Win64",
+        () => existsSync(path.join(aseDir, "ShooterGame", "Binaries", "Win64", "ark_vk_pipeline.dll")),
+      );
 
       // 3. Remove Perf -> full ASE Steam tree restored byte-for-byte; separate stream folder untouched!
       const e3 = await runJson(["uninstall", "--game", "ase", "--perf"], asePayloadOverride);
@@ -1013,7 +1055,8 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
         files.every(
           (f) =>
             !FORBIDDEN_GAME_EXTENSIONS.has(path.extname(f.relPath).toLowerCase()) &&
-            !FORBIDDEN_GAME_FILENAMES.has(path.basename(f.relPath).toLowerCase()),
+            !FORBIDDEN_GAME_FILENAMES.has(path.basename(f.relPath).toLowerCase()) &&
+            !FORBIDDEN_LEGACY_FILENAMES.has(path.basename(f.relPath).toLowerCase()),
         ),
     );
     return {

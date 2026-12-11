@@ -28,6 +28,14 @@ pub const DEFAULT_STREAM_CACHE_MB: u32 = 3072;
 pub const DEFAULT_STREAM_RAM_MB: u32 = 512;
 /// Windows launcher script placed in the root of a separate Tiny Install folder.
 pub const STREAM_LAUNCHER_FILENAME: &str = "Launch ARK (Stream).cmd";
+/// Shared real-shader Vulkan 1.3 pipeline DLL staged next to the game loader payloads.
+/// Safe mode (default) only stages it; it stays inert until the ASA cutover opt-in below.
+pub const VK_PIPELINE_DLL_NAME: &str = "ark_vk_pipeline.dll";
+/// Environment switch read by `asa_client_prof.dll` to arm the live real-shader cutover.
+/// Recorded in `ark-perf.json` only when the player explicitly opts in; never set by default.
+pub const REAL_SHADER_CUTOVER_ENV_VAR: &str = "ASA_REAL_SHADER_CUTOVER";
+/// Patcher-side opt-in env var mirroring `REAL_SHADER_CUTOVER_ENV_VAR` for CLI installs.
+pub const REAL_SHADER_CUTOVER_PATCHER_ENV_VAR: &str = "ARK_PATCHER_REAL_SHADER_CUTOVER";
 
 impl Game {
     pub const ALL: [Game; 2] = [Game::Asa, Game::Ase];
@@ -141,6 +149,28 @@ impl Game {
         match self {
             Game::Asa => None,
             Game::Ase => Some("ark_symbols.bin"),
+        }
+    }
+
+    /// Shared Vulkan pipeline DLL staged reversibly next to the loader payloads.
+    pub fn vk_pipeline_dll_name(self) -> &'static str {
+        VK_PIPELINE_DLL_NAME
+    }
+
+    /// Only ASA exposes the opt-in real-shader Vulkan cutover toggle (Phase 2 parity pending);
+    /// ASE stages the pipeline DLL optionally for its signed payload.
+    pub fn supports_real_shader_cutover(self) -> bool {
+        matches!(self, Game::Asa)
+    }
+
+    /// Whether `module` stages the shared Vulkan pipeline DLL when bundled.
+    /// ASA Tiny Install never stages it (perf hooks off, so it would be dead weight);
+    /// ASA Performance & Bug Fixes and both ASE modules stage it when present.
+    pub fn stages_vk_pipeline(self, module: PatchModule) -> bool {
+        match (self, module) {
+            (Game::Asa, PatchModule::Perf) => true,
+            (Game::Asa, PatchModule::Stream) => false,
+            (Game::Ase, _) => true,
         }
     }
 

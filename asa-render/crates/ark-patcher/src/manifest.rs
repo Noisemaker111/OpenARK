@@ -32,6 +32,9 @@ pub struct ModuleState {
     pub installed_unix_secs: u64,
     pub version: String,
     pub launch_flags: Vec<String>,
+    /// ASA-only opt-in real-shader Vulkan cutover recorded at install time (safe mode = `false`).
+    #[serde(default)]
+    pub real_shader_cutover: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_origin_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

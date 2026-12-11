@@ -17,6 +17,7 @@ use crate::manifest::{
 use crate::payloads::{
     PayloadAvailability, parse_signed_payload_version, payload_search_roots,
     probe_payload_availability, resolve_module_payloads,
+    resolve_module_payloads_with_options,
 };
 use crate::steam::{
     SteamUserConfig, detect_game_install, discover_library_folders, discover_localconfig_vdfs,
@@ -45,6 +46,22 @@ pub struct PatcherConfig {
     pub ram_mb: Option<u32>,
     /// Override for tests/screenshots so GUI/CLI can deterministically show or hide the Steam-running notice.
     pub steam_running_override: Option<bool>,
+    /// ASA-only opt-in real-shader Vulkan cutover (safe mode = `false`). When enabled, the
+    /// bundled `ark_vk_pipeline.dll` is required and `ark-perf.json` records
+    /// `ASA_REAL_SHADER_CUTOVER=1`; Steam launch flags are never touched for this.
+    pub real_shader_cutover: bool,
+}
+
+impl PatcherConfig {
+    /// True when the ASA real-shader cutover opt-in is set via `--real-shader-cutover`
+    /// or the `ARK_PATCHER_REAL_SHADER_CUTOVER=1` patcher env var. Default safe mode: off.
+    pub fn real_shader_cutover_enabled(&self) -> bool {
+        self.real_shader_cutover
+            || std::env::var(crate::game::REAL_SHADER_CUTOVER_PATCHER_ENV_VAR)
+                .ok()
+                .as_deref()
+                == Some("1")
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -92,6 +109,8 @@ pub struct PatchActionReport {
     pub steam_running_warning: bool,
     pub perf_installed: bool,
     pub stream_installed: bool,
+    /// True only for an ASA Performance & Bug Fixes install with the cutover opt-in recorded.
+    pub real_shader_cutover: bool,
     pub stream_dir: Option<PathBuf>,
     pub stream_launcher_path: Option<PathBuf>,
     pub stream_readiness: Option<StreamReadinessReport>,
@@ -643,7 +662,21 @@ fn prune_empty_parent_dirs(boundary_root: &Path, removed_file: &Path) {
     }
 }
 
-fn generate_perf_config_json(game: Game) -> Vec<u8> {
+fn generate_perf_config_json(
+    game: Game,
+    real_shader_cutover: bool,
+    vk_pipeline_staged: bool,
+) -> Vec<u8> {
+    let cutover_env: Option<&str> = if real_shader_cutover {
+        Some("ASA_REAL_SHADER_CUTOVER=1")
+    } else {
+        None
+    };
+    let vk_pipeline_dll: Option<&str> = if vk_pipeline_staged {
+        Some(game.vk_pipeline_dll_name())
+    } else {
+        None
+    };
     let doc = serde_json::json!({
         "schema_version": 1,
         "product": "client-perf",
@@ -652,6 +685,10 @@ fn generate_perf_config_json(game: Game) -> Vec<u8> {
         "version": PATCHER_VERSION,
         "perf_hooks": true,
         "hot_reload": true,
+        "renderer": "vulkan-1.3-real-shader",
+        "vk_pipeline_dll": vk_pipeline_dll,
+        "real_shader_cutover": real_shader_cutover,
+        "real_shader_cutover_env": cutover_env,
     });
     format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes()
 }
@@ -871,6 +908,22 @@ pub fn install_modules(
     let wants_perf = modules.contains(&PatchModule::Perf);
     let wants_stream = modules.contains(&PatchModule::Stream);
 
+    // Real-shader cutover opt-in is ASA Performance-only and off by default (safe mode).
+    // Fail closed before writing anything when misused, so a stray toggle never no-ops silently.
+    let cutover_requested = cfg.real_shader_cutover_enabled();
+    if cutover_requested && !wants_perf {
+        return Err(
+            "--real-shader-cutover requires --perf (Tiny Install keeps perf hooks off).".into(),
+        );
+    }
+    if cutover_requested && !game.supports_real_shader_cutover() {
+        return Err(format!(
+            "--real-shader-cutover is only supported for ASA right now; {} stages the Vulkan pipeline DLL optionally without it.",
+            game.display_name()
+        ));
+    }
+    let real_shader_cutover = cutover_requested && wants_perf && game.supports_real_shader_cutover();
+
     let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
     let (game_dir_opt, _) = resolve_game_dir(cfg, game);
     let stream_dir_opt = resolve_stream_dir(cfg, game, steam_root.as_deref(), game_dir_opt.as_deref());
@@ -902,10 +955,11 @@ pub fn install_modules(
     };
 
     let perf_payloads = if wants_perf {
-        Some(resolve_module_payloads(
+        Some(resolve_module_payloads_with_options(
             game,
             PatchModule::Perf,
             cfg.payload_dir_override.as_deref(),
+            real_shader_cutover,
         )?)
     } else {
         None
@@ -945,8 +999,12 @@ pub fn install_modules(
 
         let mut staged_ase_payload_ver: Option<u64> = None;
         let mut staged_ase_state_json = false;
+        let mut staged_vk_pipeline = false;
 
         for p in payloads {
+            if p.dest_filename.eq_ignore_ascii_case(game.vk_pipeline_dll_name()) {
+                staged_vk_pipeline = true;
+            }
             if game == Game::Ase {
                 if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
                     if let Some(v) = parse_signed_payload_version(fname, ".dll") {
@@ -985,7 +1043,7 @@ pub fn install_modules(
             }
         }
 
-        let cfg_bytes = generate_perf_config_json(game);
+        let cfg_bytes = generate_perf_config_json(game, real_shader_cutover, staged_vk_pipeline);
         if install_managed_bytes(
             &mut receipt,
             &win64,
@@ -1000,6 +1058,7 @@ pub fn install_modules(
             installed_unix_secs: now,
             version: PATCHER_VERSION.to_string(),
             launch_flags: game.launch_flags_for(PatchModule::Perf, None),
+            real_shader_cutover,
             stream_origin_url: None,
             stream_cache_mb: None,
             stream_ram_mb: None,
@@ -1261,6 +1320,7 @@ pub fn install_modules(
         steam_running_warning,
         perf_installed: final_perf,
         stream_installed: final_stream,
+        real_shader_cutover: real_shader_cutover && final_perf,
         stream_dir,
         stream_launcher_path,
         stream_readiness,
@@ -1444,6 +1504,7 @@ pub fn uninstall_modules(
         steam_running_warning,
         perf_installed: final_perf,
         stream_installed: final_stream,
+        real_shader_cutover: false,
         stream_dir: stream_dir_opt,
         stream_launcher_path,
         stream_readiness,

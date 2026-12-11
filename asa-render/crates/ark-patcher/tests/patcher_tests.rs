@@ -337,7 +337,17 @@ impl TempFixture {
             b"ASA-STREAM-SIDECAR-V1",
         )
         .unwrap();
+        fs::write(
+            payload_dir.join("asa").join("ark_vk_pipeline.dll"),
+            b"ASA-VK-PIPELINE-V1",
+        )
+        .unwrap();
         fs::write(payload_dir.join("ase").join("d3d11.dll"), b"ASE-LOADER-BYTES-V1").unwrap();
+        fs::write(
+            payload_dir.join("ase").join("ark_vk_pipeline.dll"),
+            b"ASE-VK-PIPELINE-V1",
+        )
+        .unwrap();
         fs::write(
             payload_dir.join("ase").join("ark_symbols.bin"),
             b"ARKSYMV1-TEST-COMPACT-SYMBOLS",
@@ -373,6 +383,7 @@ impl TempFixture {
             cache_mb: None,
             ram_mb: None,
             steam_running_override: Some(false),
+            real_shader_cutover: false,
         }
     }
 
@@ -630,6 +641,14 @@ fn asa_tiny_install_uses_separate_dir_and_leaves_existing_steam_byte_for_byte_un
     assert_eq!(sc["stream_enabled"], true);
     assert_eq!(sc["perf_hooks_enabled"], false);
     assert_eq!(sc["virtual_container"], "pakchunk99-Windows.ucas");
+    assert!(
+        !swin64.join("asa_client_prof.dll").exists(),
+        "Tiny Install keeps perf hooks off (no prof payload in separate dir)"
+    );
+    assert!(
+        !swin64.join("ark_vk_pipeline.dll").exists(),
+        "ASA Tiny Install never stages the Vulkan pipeline DLL (perf hooks off)"
+    );
 
     // 2. Install Performance & Bug Fixes alongside Tiny Install -> clean coexistence!
     let r2 = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
@@ -638,7 +657,15 @@ fn asa_tiny_install_uses_separate_dir_and_leaves_existing_steam_byte_for_byte_un
     let win64 = Game::Asa.win64_dir(&fx.asa_dir);
     assert!(win64.join("VERSION.dll").exists());
     assert!(win64.join("asa_client_prof.dll").exists());
+    assert!(win64.join("ark_vk_pipeline.dll").exists());
     assert!(win64.join(PERF_CONFIG_FILENAME).exists());
+    let perf_cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(PERF_CONFIG_FILENAME)).unwrap())
+            .unwrap();
+    assert_eq!(perf_cfg["renderer"], "vulkan-1.3-real-shader");
+    assert_eq!(perf_cfg["vk_pipeline_dll"], "ark_vk_pipeline.dll");
+    assert_eq!(perf_cfg["real_shader_cutover"], false, "safe mode is the default");
+    assert!(perf_cfg["real_shader_cutover_env"].is_null());
     assert!(!win64.join("asa-client-stream.exe").exists());
     assert!(!win64.join(STREAM_CONFIG_FILENAME).exists());
     assert_eq!(
@@ -698,6 +725,7 @@ fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
     // Separate ASE stream folder contains loader + signed ark-payload/ + ark_symbols.bin + ark-stream.json + launcher
     let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
     assert!(swin64.join("d3d11.dll").exists());
+    assert!(swin64.join("ark_vk_pipeline.dll").exists());
     assert!(swin64.join("ark_symbols.bin").exists());
     assert!(swin64.join("ark-payload").join("payload-v1.dll").exists());
     assert!(swin64.join("ark-payload").join("payload-v1.manifest.json").exists());
@@ -725,6 +753,7 @@ fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
     assert!(r2.stream_installed);
     let win64 = Game::Ase.win64_dir(&fx.ase_dir);
     assert!(win64.join("d3d11.dll").exists());
+    assert!(win64.join("ark_vk_pipeline.dll").exists());
     assert!(win64.join("ark-payload").join("payload-v1.dll").exists());
     assert!(win64.join(PERF_CONFIG_FILENAME).exists());
     assert!(!win64.join(STREAM_CONFIG_FILENAME).exists());
@@ -1586,4 +1615,126 @@ fn readiness_check_fails_honestly_on_missing_runtime_corrupt_sidecar_or_no_steam
         .missing_items
         .iter()
         .any(|m| m.contains("Unexpected virtualized container")));
+}
+
+#[test]
+fn asa_real_shader_cutover_opt_in_records_config_and_fails_closed_without_vk_pipeline() {
+    let fx = TempFixture::new("asa-cutover-optin", Some("-d3d12 -ResX=1920"), None);
+    let win64 = Game::Asa.win64_dir(&fx.asa_dir);
+    let orig_snapshot = snapshot_tree(&fx.asa_dir);
+
+    // 1. Opt-in install: vk pipeline staged + recorded in ark-perf.json; launch flags untouched by env.
+    let mut cfg = fx.cfg();
+    cfg.real_shader_cutover = true;
+    let rep = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    assert!(rep.perf_installed);
+    assert!(rep.real_shader_cutover);
+    assert!(win64.join("ark_vk_pipeline.dll").exists());
+    let perf_cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(PERF_CONFIG_FILENAME)).unwrap())
+            .unwrap();
+    assert_eq!(perf_cfg["real_shader_cutover"], true);
+    assert_eq!(perf_cfg["real_shader_cutover_env"], "ASA_REAL_SHADER_CUTOVER=1");
+    assert_eq!(perf_cfg["vk_pipeline_dll"], "ark_vk_pipeline.dll");
+    assert_eq!(
+        fx.read_vdf().get_launch_options("2399830"),
+        Some("-d3d12 -ResX=1920 -NoBattlEye -NOSPLASH"),
+        "cutover opt-in must never leak env vars into Steam launch options"
+    );
+
+    // 2. Uninstall restores the exact original Steam tree (vk pipeline removed, 0 leftovers).
+    uninstall_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    assert_eq!(snapshot_tree(&fx.asa_dir), orig_snapshot);
+    assert!(!win64.join("ark_vk_pipeline.dll").exists());
+
+    // 3. Opt-in without the bundled vk pipeline DLL fails closed and writes nothing.
+    fs::remove_file(fx.payload_dir.join("asa").join("ark_vk_pipeline.dll")).unwrap();
+    let st = inspect_status(&cfg, Game::Asa);
+    assert!(!st.payloads.vk_pipeline_ready);
+    assert!(st.payloads.perf_ready, "safe-mode payloads are still complete");
+    let err = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap_err();
+    assert!(
+        err.contains("ark_vk_pipeline.dll"),
+        "expected fail-closed vk pipeline error, got: {err}"
+    );
+    assert_eq!(snapshot_tree(&fx.asa_dir), orig_snapshot);
+
+    // 4. Safe mode (default) still installs cleanly without the vk pipeline DLL.
+    let safe_cfg = fx.cfg();
+    assert!(!safe_cfg.real_shader_cutover_enabled());
+    let rep_safe = install_modules(&safe_cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    assert!(rep_safe.perf_installed);
+    assert!(!rep_safe.real_shader_cutover);
+    assert!(!win64.join("ark_vk_pipeline.dll").exists());
+    let safe_cfg_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(PERF_CONFIG_FILENAME)).unwrap())
+            .unwrap();
+    assert_eq!(safe_cfg_json["real_shader_cutover"], false);
+    assert!(safe_cfg_json["real_shader_cutover_env"].is_null());
+    assert!(safe_cfg_json["vk_pipeline_dll"].is_null());
+    uninstall_modules(&safe_cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    assert_eq!(snapshot_tree(&fx.asa_dir), orig_snapshot);
+
+    // 5. Misuse fails closed before any write: ASE games and Stream-only installs.
+    let mut ase_cfg = fx.cfg();
+    ase_cfg.real_shader_cutover = true;
+    let ase_win64 = Game::Ase.win64_dir(&fx.ase_dir);
+    let ase_before = list_win64_files(&ase_win64);
+    let err_ase = install_modules(&ase_cfg, Game::Ase, &[PatchModule::Perf]).unwrap_err();
+    assert!(err_ase.contains("only supported for ASA"), "got: {err_ase}");
+    assert_eq!(list_win64_files(&ase_win64), ase_before);
+
+    let err_stream = install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap_err();
+    assert!(err_stream.contains("requires --perf"), "got: {err_stream}");
+    assert!(!fx.asa_stream_dir.exists());
+}
+
+#[test]
+fn vk_pipeline_dll_is_never_hydrated_into_tiny_install() {
+    // A vk pipeline DLL already sitting in the Steam Win64 (e.g. after a Perf install)
+    // must be excluded from stream hydration for both games: ASA stream keeps perf hooks
+    // off, and ASE stream stages its own verified copy from the payload bundle instead.
+    assert_eq!(
+        StreamBootstrap::classify_file(
+            Game::Asa,
+            "ShooterGame/Binaries/Win64/ark_vk_pipeline.dll"
+        ),
+        StreamCoreDecision::SkipExcluded
+    );
+    assert_eq!(
+        StreamBootstrap::classify_file(
+            Game::Ase,
+            "ShooterGame/Binaries/Win64/ark_vk_pipeline.dll"
+        ),
+        StreamCoreDecision::SkipExcluded
+    );
+}
+
+#[test]
+fn cli_real_shader_cutover_flag_defaults_off_and_parses_on() {
+    let strs = |v: &[&str]| -> Vec<String> { v.iter().map(|s| (*s).to_string()).collect() };
+
+    let off = parse_args(&strs(&["install", "--game", "asa", "--perf", "--json"])).unwrap();
+    let LaunchMode::Cli(off_cmd) = off else {
+        panic!("expected CLI mode");
+    };
+    assert!(!off_cmd.real_shader_cutover);
+
+    let on = parse_args(&strs(&[
+        "install",
+        "--game",
+        "asa",
+        "--perf",
+        "--real-shader-cutover",
+        "--json",
+    ]))
+    .unwrap();
+    let LaunchMode::Cli(on_cmd) = on else {
+        panic!("expected CLI mode");
+    };
+    assert!(on_cmd.real_shader_cutover);
+
+    // GUI launch args carry the same opt-in (still no GUI toggle widget).
+    let gui = parse_args(&strs(&["--game", "asa", "--real-shader-cutover"])).unwrap();
+    assert!(matches!(gui, LaunchMode::Gui(g) if g.real_shader_cutover));
 }
