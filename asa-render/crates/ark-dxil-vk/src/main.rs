@@ -1,5 +1,5 @@
 //! `ark-dxil-vk` CLI:
-//! - `translate <input.dxil|dir> --out <dir> [--validate] [--cache-dir <dir>] [--bindless] [--summary-out <path>]`
+//! - `translate <input.dxil|dir> --out <dir> [--validate] [--optimize[=size|perf]] [--cache-dir <dir>] [--bindless] [--summary-out <path>]`
 //! - `difftest [--icd <path>] [--json]`
 
 use std::collections::BTreeMap;
@@ -11,10 +11,11 @@ use std::process::ExitCode;
 use serde::Serialize;
 
 use ark_dxil_vk::cache::SpirvDiskCache;
-use ark_dxil_vk::difftest::run_difftest;
+use ark_dxil_vk::difftest::{run_difftest, run_difftest_optimized};
 use ark_dxil_vk::translator::{
     dxil_spirv_version, translate_dxil, BindingModel, BoundResource, TranslateOptions,
 };
+use ark_dxil_vk::spirv_opt::{OptLevel, OptimizeMetrics};
 use ark_dxil_vk::validate::validate_spirv;
 
 #[derive(Debug, Serialize)]
@@ -34,6 +35,7 @@ struct ShaderTranslateEntry {
     validated: Option<bool>,
     validator: Option<String>,
     error: Option<String>,
+    opt_metrics: Option<OptimizeMetrics>,
 }
 
 #[derive(Debug, Serialize)]
@@ -49,6 +51,11 @@ struct BatchTranslateSummary {
     validation_failed: usize,
     cache_hits: usize,
     cache_misses: usize,
+    optimized_applied: usize,
+    total_raw_words: usize,
+    total_opt_words: usize,
+    total_raw_bytes: usize,
+    total_opt_bytes: usize,
     by_stage: BTreeMap<String, usize>,
     by_shader_model: BTreeMap<String, usize>,
     shaders: Vec<ShaderTranslateEntry>,
@@ -78,8 +85,8 @@ fn print_usage() {
         "ark-dxil-vk (VKD3D-Proton dxil-spirv {maj}.{min}.{pat})\n\
          \n\
          Usage:\n\
-           ark-dxil-vk translate <input.dxil|dir> --out <dir> [--validate] [--cache-dir <dir>] [--bindless] [--summary-out <path>]\n\
-           ark-dxil-vk difftest [--icd <path>] [--json]"
+           ark-dxil-vk translate <input.dxil|dir> --out <dir> [--validate] [--optimize[=size|perf]] [--cache-dir <dir>] [--bindless] [--summary-out <path>]\n\
+           ark-dxil-vk difftest [--icd <path>] [--json] [--optimize]"
     );
 }
 
@@ -91,6 +98,7 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
     let mut validate = false;
     let mut bindless = false;
     let mut texel_buffers = false;
+    let mut opt_level: Option<OptLevel> = None;
 
     let mut i = 0;
     while i < args.len() {
@@ -120,6 +128,30 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
                 summary_out = Some(PathBuf::from(&args[i]));
             }
             "--validate" => validate = true,
+            "--optimize" => opt_level = Some(OptLevel::Size),
+            flag if flag.starts_with("--optimize=") => {
+                match OptLevel::parse(&flag["--optimize=".len()..]) {
+                    Some(l) if l != OptLevel::None => opt_level = Some(l),
+                    _ => {
+                        eprintln!("--optimize expects =[size|perf]");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
+            "--opt-level" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("--opt-level requires size|perf");
+                    return ExitCode::from(2);
+                }
+                match OptLevel::parse(&args[i]) {
+                    Some(l) if l != OptLevel::None => opt_level = Some(l),
+                    _ => {
+                        eprintln!("--opt-level expects size|perf");
+                        return ExitCode::from(2);
+                    }
+                }
+            }
             "--bindless" => bindless = true,
             "--texel-buffers" => texel_buffers = true,
             flag if flag.starts_with('-') => {
@@ -167,6 +199,8 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
             BindingModel::Direct
         },
         ssbo_buffers: !texel_buffers,
+        optimize_spirv: opt_level.is_some(),
+        spirv_opt_level: opt_level.unwrap_or_default(),
         ..TranslateOptions::default()
     };
 
@@ -187,6 +221,9 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
     let mut validation_failed_cnt = 0usize;
     let mut cache_hits = 0usize;
     let mut cache_misses = 0usize;
+    let mut optimized_applied = 0usize;
+    let mut total_raw_words = 0usize;
+    let mut total_opt_words = 0usize;
     let mut by_stage: BTreeMap<String, usize> = BTreeMap::new();
     let mut by_shader_model: BTreeMap<String, usize> = BTreeMap::new();
     let mut entries = Vec::with_capacity(files.len());
@@ -224,6 +261,7 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
                     validated: None,
                     validator: None,
                     error: Some(e.to_string()),
+                    opt_metrics: None,
                 });
                 continue;
             }
@@ -244,6 +282,15 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
                     cache_hits += 1;
                 } else {
                     cache_misses += 1;
+                }
+
+                let entry_opt_metrics = shader.opt_metrics.clone();
+                if let Some(m) = &entry_opt_metrics {
+                    total_raw_words += m.raw_words;
+                    total_opt_words += m.opt_words;
+                    if m.applied {
+                        optimized_applied += 1;
+                    }
                 }
 
                 let stage_key = shader.stage.display_name().to_string();
@@ -276,6 +323,7 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
                         validated: None,
                         validator: None,
                         error: Some(e.to_string()),
+                        opt_metrics: entry_opt_metrics,
                     });
                     continue;
                 }
@@ -322,6 +370,7 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
                     validated: val_ok,
                     validator: val_name,
                     error: val_err,
+                    opt_metrics: entry_opt_metrics,
                 });
             }
             Err(err) => {
@@ -342,6 +391,7 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
                     validated: None,
                     validator: None,
                     error: Some(err),
+                    opt_metrics: None,
                 });
             }
         }
@@ -360,6 +410,11 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
         validation_failed: validation_failed_cnt,
         cache_hits,
         cache_misses,
+        optimized_applied,
+        total_raw_words,
+        total_opt_words,
+        total_raw_bytes: total_raw_words * 4,
+        total_opt_bytes: total_opt_words * 4,
         by_stage,
         by_shader_model,
         shaders: entries,
@@ -412,6 +467,7 @@ fn walk_shader_dir(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
 fn run_difftest_cmd(args: &[String]) -> ExitCode {
     let mut icd: Option<PathBuf> = None;
     let mut json_mode = false;
+    let mut optimized = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -425,6 +481,7 @@ fn run_difftest_cmd(args: &[String]) -> ExitCode {
                 icd = Some(PathBuf::from(&args[i]));
             }
             "--json" => json_mode = true,
+            "--optimize" => optimized = true,
             flag => {
                 eprintln!("unknown difftest flag `{flag}`");
                 return ExitCode::from(2);
@@ -433,7 +490,12 @@ fn run_difftest_cmd(args: &[String]) -> ExitCode {
         i += 1;
     }
 
-    match run_difftest(icd.as_deref()) {
+    let result = if optimized {
+        run_difftest_optimized(icd.as_deref())
+    } else {
+        run_difftest(icd.as_deref())
+    };
+    match result {
         Ok(report) => {
             if json_mode {
                 println!(

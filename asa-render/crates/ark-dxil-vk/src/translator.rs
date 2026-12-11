@@ -21,6 +21,7 @@ use crate::dxil_container::{
     ShaderStage,
 };
 use crate::ffi;
+use crate::spirv_opt::{optimize_spirv, OptLevel, OptimizeMetrics};
 
 /// Direct-binding slot offsets within a descriptor set (per D3D register space)
 /// so `b#`, `t#`, `u#`, and `s#` never collide in Vulkan.
@@ -86,6 +87,12 @@ pub struct TranslateOptions {
     pub subgroup_size_max: u32,
     /// Optional explicit entry point override.
     pub entry_point: Option<String>,
+    /// Opt-in verified SPIR-V optimization (default `false` for raw parity).
+    /// Optimized output is reused only after `spirv-val` validation succeeds;
+    /// otherwise translation fails closed back to the raw SPIR-V.
+    pub optimize_spirv: bool,
+    /// Optimization level used when `optimize_spirv` is true (`None` => Size).
+    pub spirv_opt_level: OptLevel,
 }
 
 impl Default for TranslateOptions {
@@ -101,11 +108,24 @@ impl Default for TranslateOptions {
             subgroup_size_min: 4,
             subgroup_size_max: 128,
             entry_point: None,
+            optimize_spirv: false,
+            spirv_opt_level: OptLevel::None,
         }
     }
 }
 
 impl TranslateOptions {
+    /// Effective optimization level: `None` upgrades to `Size` when optimizing.
+    pub fn effective_opt_level(&self) -> OptLevel {
+        if !self.optimize_spirv {
+            OptLevel::None
+        } else if self.spirv_opt_level == OptLevel::None {
+            OptLevel::Size
+        } else {
+            self.spirv_opt_level
+        }
+    }
+
     /// Deterministic cache-key fingerprint incorporating options + `dxil-spirv` ABI version.
     pub fn fingerprint(&self) -> String {
         let (maj, min, pat) = dxil_spirv_version();
@@ -121,6 +141,11 @@ impl TranslateOptions {
             self.subgroup_size_min,
             self.subgroup_size_max,
             self.entry_point.as_deref().unwrap_or("")
+        );
+        let raw = format!(
+            "{raw}|opt={}|lvl={}",
+            self.optimize_spirv,
+            self.effective_opt_level().as_str()
         );
         crate::dxil_container::sha256_hex(raw.as_bytes())
     }
@@ -233,6 +258,8 @@ pub struct TranslatedShader {
     pub bindings: Vec<BoundResource>,
     pub vertex_inputs: Vec<VertexInputBinding>,
     pub warnings: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opt_metrics: Option<OptimizeMetrics>,
     #[serde(skip)]
     pub spirv: Vec<u32>,
 }
@@ -949,6 +976,18 @@ pub fn translate_dxil(
         )
     });
 
+    // Opt-in verified SPIR-V optimization (fail-closed: outcome already falls
+    // back to raw SPIR-V unless the candidate passed validation).
+    let (spirv_words, opt_metrics) = {
+        let level = options.effective_opt_level();
+        if level == OptLevel::None {
+            (spirv_words, None)
+        } else {
+            let outcome = optimize_spirv(&spirv_words, level);
+            (outcome.spirv, Some(outcome.metrics.clone()))
+        }
+    };
+
     let stage = reflection.stage;
     let shader_model = reflection.shader_model;
     let vertex_inputs = std::mem::take(&mut state.vertex_inputs);
@@ -964,6 +1003,7 @@ pub fn translate_dxil(
         bindings,
         vertex_inputs,
         warnings,
+        opt_metrics,
         spirv: spirv_words,
     })
 }

@@ -132,3 +132,12 @@ cargo xwin build --manifest-path crates/ark-dxil-vk/Cargo.toml \
 - **Windows MSVC Cross-Build & Native Execution Proof (`cargo xwin build --target x86_64-pc-windows-msvc --bin ark-dxil-vk`):**
   - Built in `34.78 s` with `RUSTFLAGS="-Dwarnings"` -> `5.2 MiB` PE32+ x86-64 `ark-dxil-vk.exe` statically linked with all 9 `dxil-spirv-c-static.lib` archives.
   - Smoke-executed natively on Windows (`ark-dxil-vk.exe translate fixtures/dxil --out ...`): `8/8 translated`, `0 failed` (`dxil-spirv 2.80.0`, zero external runtime DLLs).
+
+## 6. Verified SPIR-V Optimization (Phase 3 · Track 3)
+
+Opt-in via `TranslateOptions::optimize_spirv` (`--optimize[=size|perf]`, default off for raw parity), `src/spirv_opt.rs`, metrics on `TranslatedShader::opt_metrics` and per-shader `opt_metrics` in batch summaries. Pipeline is fail-closed: system `spirv-opt` (`-Os`/`-O`, `vulkan1.3`, `--scalar-block-layout`) when available, else a pure-Rust debug/`OpNop` strip fallback; the candidate is reused only after `spirv-val` validation passes, otherwise the raw SPIR-V is returned unchanged.
+
+Measured 2026-12-11 (cloud, SPIR-V Tools `v2025.1`, `--optimize --validate`):
+
+- **Fixtures (8):** `5,271 → 4,649` words (**−11.8%**), `1,229 → 1,084` instructions; fallback-only (no `spirv-opt`): `5,271 → 5,078` words (−3.7%). Optimized difftest (`difftest --optimize`): **7/7 value-exact** on Lavapipe (same 1,555 assertions, integer cases bit-exact).
+- **Real captured UE 5.8.3 shaders (250):** `250/250` translated, `250/250` validated, `0` validation failures; `1,890,898 → 1,726,077` words (`7,563,592 → 6,904,308` bytes, **−8.7%**), all via `spirv-opt`. Note: `spirv-opt` requires `--scalar-block-layout` for scalar SSBO (stride-12 array) modules — without it 97/250 were rejected and correctly fell back.

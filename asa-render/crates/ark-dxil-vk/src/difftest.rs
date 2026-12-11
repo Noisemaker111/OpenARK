@@ -72,6 +72,26 @@ pub struct DifftestReport {
 
 /// Run the full Vulkan 1.3 difftest suite against Lavapipe or a hardware Vulkan 1.3 GPU.
 pub fn run_difftest(icd_override: Option<&Path>) -> Result<DifftestReport, DifftestError> {
+    run_difftest_with(icd_override, &TranslateOptions::default())
+}
+
+/// Run the difftest suite with verified SPIR-V optimization enabled — must match
+/// the raw analytical expectations exactly (value-exactness proof, Track 3).
+pub fn run_difftest_optimized(icd_override: Option<&Path>) -> Result<DifftestReport, DifftestError> {
+    run_difftest_with(
+        icd_override,
+        &TranslateOptions {
+            optimize_spirv: true,
+            spirv_opt_level: crate::spirv_opt::OptLevel::Size,
+            ..TranslateOptions::default()
+        },
+    )
+}
+
+fn run_difftest_with(
+    icd_override: Option<&Path>,
+    options: &TranslateOptions,
+) -> Result<DifftestReport, DifftestError> {
     if let Some(icd) = icd_override {
         std::env::set_var("VK_ICD_FILENAMES", icd);
     } else if std::env::var_os("VK_ICD_FILENAMES").is_none() {
@@ -84,13 +104,13 @@ pub fn run_difftest(icd_override: Option<&Path>) -> Result<DifftestReport, Difft
     let ctx = VkContext::new()?;
 
     let mut cases = Vec::new();
-    cases.push(run_case_alu_cbv_sbuf(&ctx)?);
-    cases.push(run_case_raw_rootconst(&ctx)?);
-    cases.push(run_case_wave_ops(&ctx)?);
-    cases.push(run_case_textures_2d_array_3d(&ctx)?);
-    cases.push(run_case_graphics_material_vs_ps(&ctx)?);
-    cases.push(run_case_sm66_bindless_heap(&ctx)?);
-    cases.push(run_case_sm65_mesh_shader(&ctx)?);
+    cases.push(run_case_alu_cbv_sbuf(&ctx, options)?);
+    cases.push(run_case_raw_rootconst(&ctx, options)?);
+    cases.push(run_case_wave_ops(&ctx, options)?);
+    cases.push(run_case_textures_2d_array_3d(&ctx, options)?);
+    cases.push(run_case_graphics_material_vs_ps(&ctx, options)?);
+    cases.push(run_case_sm66_bindless_heap(&ctx, options)?);
+    cases.push(run_case_sm65_mesh_shader(&ctx, options)?);
 
     let total_cases = cases.len();
     let passed_cases = cases.iter().filter(|c| c.passed).count();
@@ -727,10 +747,10 @@ struct AluOutput {
     branch_tag: u32,
 }
 
-fn run_case_alu_cbv_sbuf(ctx: &VkContext) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_alu_cbv_sbuf(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_0_alu_cbv_sbuf";
     let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_ALU, &TranslateOptions::default())?;
+        translate_and_validate(CASE, FIXTURE_CS_ALU, options)?;
 
     let count = 16usize;
     let params = AluParams {
@@ -938,10 +958,10 @@ fn run_case_alu_cbv_sbuf(ctx: &VkContext) -> Result<DifftestCaseReport, Difftest
 // Case 2: SM 6.2 Raw ByteAddressBuffer + RWByteAddressBuffer + RTS0 Root Constants
 // ============================================================================
 
-fn run_case_raw_rootconst(ctx: &VkContext) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_raw_rootconst(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_2_raw_rootconst";
     let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_RAW_RC, &TranslateOptions::default())?;
+        translate_and_validate(CASE, FIXTURE_CS_RAW_RC, options)?;
 
     if shader.push_constant_words < 4 {
         return Err(DifftestError::Assertion {
@@ -1081,10 +1101,10 @@ struct WaveResult {
     thread_id: u32,
 }
 
-fn run_case_wave_ops(ctx: &VkContext) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_wave_ops(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_0_wave_ops";
     let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_WAVE, &TranslateOptions::default())?;
+        translate_and_validate(CASE, FIXTURE_CS_WAVE, options)?;
 
     let count = 32usize;
     let values: Vec<u32> = (0..count).map(|i| ((i as u32 * 7 + 3) % 29) + 1).collect();
@@ -1217,10 +1237,10 @@ struct SampleResult {
     sample_3d: [f32; 4],
 }
 
-fn run_case_textures_2d_array_3d(ctx: &VkContext) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_textures_2d_array_3d(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_0_textures_2d_array_3d";
     let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_TEX, &TranslateOptions::default())?;
+        translate_and_validate(CASE, FIXTURE_CS_TEX, options)?;
 
     // 4x4 Texture2D: texel(x, y) = [x/3, y/3, (x+y)/6, 1.0]
     let mut tex2d_data = Vec::with_capacity(16);
@@ -1540,15 +1560,15 @@ struct MaterialParams {
     emissive_boost: [f32; 4],
 }
 
-fn run_case_graphics_material_vs_ps(ctx: &VkContext) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_graphics_material_vs_ps(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "gfx_6_0_material_vs_ps";
     let vs_opts = TranslateOptions {
         descriptor_set_offset: 0,
-        ..TranslateOptions::default()
+        ..options.clone()
     };
     let ps_opts = TranslateOptions {
         descriptor_set_offset: 1,
-        ..TranslateOptions::default()
+        ..options.clone()
     };
 
     let (vs, vs_val) = translate_and_validate("vs_6_0_material", FIXTURE_VS_MAT, &vs_opts)?;
@@ -2074,10 +2094,10 @@ struct BindlessPushConsts {
     pad1: u32,
 }
 
-fn run_case_sm66_bindless_heap(ctx: &VkContext) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_sm66_bindless_heap(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_6_bindless_heap";
     let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_BINDLESS, &TranslateOptions::default())?;
+        translate_and_validate(CASE, FIXTURE_CS_BINDLESS, options)?;
 
     let rs = shader
         .reflection
@@ -2370,10 +2390,10 @@ fn run_case_sm66_bindless_heap(ctx: &VkContext) -> Result<DifftestCaseReport, Di
 // Case 7: SM 6.5 Mesh Shader Translation + spirv-val + VkShaderModule Creation
 // ============================================================================
 
-fn run_case_sm65_mesh_shader(ctx: &VkContext) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_sm65_mesh_shader(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "ms_6_5_mesh_cluster";
     let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_MS_CLUSTER, &TranslateOptions::default())?;
+        translate_and_validate(CASE, FIXTURE_MS_CLUSTER, options)?;
 
     if shader.stage != ShaderStage::Mesh
         || shader.shader_model != (ShaderModel { major: 6, minor: 5 })
