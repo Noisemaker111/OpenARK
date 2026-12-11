@@ -171,7 +171,7 @@ impl AppState {
             payload_dir_override: args.payload_dir,
             stream_origin_url: args.stream_origin_url,
             steam_running_override: args.steam_running_override,
-            real_shader_cutover: args.real_shader_cutover,
+            real_shader_cutover: args.real_shader_cutover || args.cutover,
             status: inspect_status(&PatcherConfig::default(), args.initial_game),
             needs_steam_restart: [false, false],
             busy_message: None,
@@ -198,6 +198,7 @@ impl AppState {
             ram_mb: None,
             steam_running_override: self.steam_running_override,
             real_shader_cutover: self.real_shader_cutover,
+            cutover: self.real_shader_cutover,
         }
     }
 

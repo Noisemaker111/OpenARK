@@ -56,8 +56,17 @@ export const FORBIDDEN_GAME_FILENAMES: ReadonlySet<string> = new Set([
   "tbbmalloc.dll",
 ]);
 
-/** Frozen legacy renderer artifacts that must never ship (replaced by the Vulkan 1.3 stack). */
-export const FORBIDDEN_LEGACY_FILENAMES: ReadonlySet<string> = new Set(["ark_renderer_host.dll"]);
+/**
+ * Legacy filename audit kept for genuinely forbidden artifacts (copyrighted game files are
+ * covered by `FORBIDDEN_GAME_EXTENSIONS` / `FORBIDDEN_GAME_FILENAMES` above).
+ * `ark_renderer_host.dll` is NO LONGER forbidden: it is the first-class ASA Performance
+ * payload for the clean-sheet Rust Vulkan renderer (`--cutover`), staged reversibly and
+ * never into Tiny Install. The set stays empty by default so the mechanism remains auditable.
+ */
+export const FORBIDDEN_LEGACY_FILENAMES: ReadonlySet<string> = new Set([]);
+
+/** ASA renderer-host DLL bundled for ASA Performance (`--cutover`); never staged into Tiny Install. */
+export const RENDERER_HOST_DLL_NAME = "ark_renderer_host.dll";
 
 export interface PackPatcherOptions {
   outDir: string;
@@ -220,6 +229,25 @@ export function defaultBundleEntries(
       label: "ASA performance & bug-fix payload",
       srcPath: path.join(repoRoot, "client", "target", "release", "asa_client_prof.dll"),
       destRel: "payloads/asa/asa_client_prof.dll",
+      required: false,
+    },
+    {
+      label: "ASA Rust Vulkan renderer host (ark_renderer_host.dll)",
+      srcPath: firstExistingPath([
+        path.join(repoRoot, "target", "release", "ark_renderer_host.dll"),
+        path.join(repoRoot, "target", "x86_64-pc-windows-msvc", "release", "ark_renderer_host.dll"),
+        path.join(repoRoot, "crates", "ark-renderer-host", "target", "release", "ark_renderer_host.dll"),
+        path.join(
+          repoRoot,
+          "crates",
+          "ark-renderer-host",
+          "target",
+          "x86_64-pc-windows-msvc",
+          "release",
+          "ark_renderer_host.dll",
+        ),
+      ]),
+      destRel: "payloads/asa/ark_renderer_host.dll",
       required: false,
     },
     {
@@ -637,8 +665,9 @@ function generateReadme(includedRels: string[], missingOptional: string[]): stri
     "   - Performance & Bug Fixes: patches your existing Steam install cleanly",
     "     (restart Steam once if it was open, then launch ARK normally from Steam).",
     "     The new Vulkan graphics path ships alongside but stays OFF by default",
-    "     (safe mode). Advanced ASA opt-in: install --game asa --perf",
-    "     --real-shader-cutover (records ASA_REAL_SHADER_CUTOVER=1 in ark-perf.json).",
+    "     (safe mode). Advanced ASA opt-in: install --game asa --perf --cutover",
+    "     (alias --real-shader-cutover; records renderer=ark-vk-renderer,",
+    "     renderer_host_dll=ark_renderer_host.dll, cutover=true in ark-perf.json).",
     "   - Tiny Install (Streaming): hydrates ONLY the minimal runnable core",
     "     (~0.64 GB ASA / ~0.37 GB ASE) into its own separate folder",
     "     (ARK Survival Ascended (Stream) or ARK (Stream)) — never modifies,",
@@ -669,6 +698,7 @@ async function provePackagedBinary(
   hasAsaPayloads: boolean,
   hasAsePayloads: boolean,
   hasAseSignedPayload: boolean,
+  hasRendererHost: boolean = false,
 ): Promise<void> {
   const exePath = path.join(outDir, process.platform === "win32" ? "ark-patcher.exe" : "ark-patcher");
   const tmp = mkdtempSync(path.join(tmpdir(), "ark-patcher-pack-prove-"));
@@ -817,14 +847,17 @@ async function provePackagedBinary(
     // synthetic payloads strictly inside `tmp/offline-payloads` (never in `outDir`) so the real
     // compiled `ark-patcher` binary ALWAYS proves full ASA + ASE hydration, readiness, & uninstall.
     let asaPayloadOverride: string | undefined;
+    let proveRendererHost = hasRendererHost;
     if (!hasAsaPayloads) {
       const off = path.join(tmp, "offline-payloads");
       mkdirSync(path.join(off, "asa"), { recursive: true });
       writeFileSync(path.join(off, "asa", "VERSION.dll"), "OFFLINE-TEST-ASA-LOADER");
       writeFileSync(path.join(off, "asa", "asa_client_prof.dll"), "OFFLINE-TEST-ASA-PROF");
       writeFileSync(path.join(off, "asa", "ark_vk_pipeline.dll"), "OFFLINE-TEST-ASA-VK-PIPELINE");
+      writeFileSync(path.join(off, "asa", RENDERER_HOST_DLL_NAME), "OFFLINE-TEST-ASA-RENDERER-HOST");
       writeFileSync(path.join(off, "asa", "asa-client-stream.exe"), "OFFLINE-TEST-ASA-STREAM");
       asaPayloadOverride = off;
+      proveRendererHost = true;
     }
 
     let asePayloadOverride: string | undefined;
@@ -876,6 +909,7 @@ async function provePackagedBinary(
         existsSync(path.join(asaStreamWin64, "VERSION.dll")) &&
         !existsSync(path.join(asaStreamWin64, "asa_client_prof.dll")) &&
         !existsSync(path.join(asaStreamWin64, "ark_vk_pipeline.dll")) &&
+        !existsSync(path.join(asaStreamWin64, "ark_renderer_host.dll")) &&
         existsSync(path.join(asaStreamWin64, "asa-client-stream.exe")) &&
         existsSync(path.join(asaStreamWin64, "ark-stream.json")) &&
         existsSync(path.join(asaStreamWin64, "ark-stream-manifest.json")) &&
@@ -901,8 +935,32 @@ async function provePackagedBinary(
         () =>
           existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa_client_prof.dll")) &&
           existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ark_vk_pipeline.dll")) &&
+          (!proveRendererHost ||
+            existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ark_renderer_host.dll"))) &&
           !existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa-client-stream.exe")),
       );
+
+      // 2b. ASA Perf --cutover -> renderer host staged + ark-perf.json records the Rust renderer cutover.
+      if (proveRendererHost) {
+        const rCut = await runJson(
+          ["install", "--game", "asa", "--perf", "--cutover"],
+          asaPayloadOverride,
+        );
+        const perfCfg = JSON.parse(
+          readFileSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ark-perf.json"), "utf8"),
+        ) as Record<string, unknown>;
+        await verify(
+          "ASA perf --cutover stages ark_renderer_host.dll and records ark-vk-renderer cutover in ark-perf.json",
+          () =>
+            rCut.perf_installed === true &&
+            (rCut.cutover === true || rCut.real_shader_cutover === true) &&
+            existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ark_renderer_host.dll")) &&
+            perfCfg.renderer === "ark-vk-renderer" &&
+            perfCfg.renderer_host_dll === "ark_renderer_host.dll" &&
+            perfCfg.cutover === true &&
+            !existsSync(path.join(asaStreamWin64, "ark_renderer_host.dll")),
+        );
+      }
 
       // 3. Remove Tiny Install -> deletes ONLY separate stream folder (0 leftovers); Perf + full Steam untouched!
       const r3 = await runJson(["uninstall", "--game", "asa", "--stream"], asaPayloadOverride);
@@ -910,7 +968,9 @@ async function provePackagedBinary(
         r3.perf_installed === true &&
         r3.stream_installed === false &&
         !existsSync(asaStreamDir) &&
-        existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa_client_prof.dll")),
+        existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "asa_client_prof.dll")) &&
+        (!proveRendererHost ||
+          existsSync(path.join(asaDir, "ShooterGame", "Binaries", "Win64", "ark_renderer_host.dll"))),
       );
 
       // 4. Remove Perf -> full Steam install matches exact original snapshot & VDF restored!
@@ -1157,8 +1217,11 @@ export async function runPackPatcher(opts: PackPatcherOptions): Promise<PackPatc
     const hasAse =
       existsSync(path.join(opts.outDir, "payloads", "ase", "d3d11.dll")) &&
       existsSync(path.join(opts.outDir, "payloads", "ase", "ark_symbols.bin"));
+    const hasRendererHost = existsSync(
+      path.join(opts.outDir, "payloads", "asa", "ark_renderer_host.dll"),
+    );
     await step("prove-packaged-ark-patcher-e2e", () =>
-      provePackagedBinary(opts.outDir, hasAsa, hasAse, hasAseSignedPayload),
+      provePackagedBinary(opts.outDir, hasAsa, hasAse, hasAseSignedPayload, hasRendererHost),
     );
     e2eProved = true;
   }

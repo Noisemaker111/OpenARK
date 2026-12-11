@@ -36,6 +36,18 @@ pub const VK_PIPELINE_DLL_NAME: &str = "ark_vk_pipeline.dll";
 pub const REAL_SHADER_CUTOVER_ENV_VAR: &str = "ASA_REAL_SHADER_CUTOVER";
 /// Patcher-side opt-in env var mirroring `REAL_SHADER_CUTOVER_ENV_VAR` for CLI installs.
 pub const REAL_SHADER_CUTOVER_PATCHER_ENV_VAR: &str = "ARK_PATCHER_REAL_SHADER_CUTOVER";
+/// Custom Rust Vulkan 3D renderer host DLL staged reversibly for ASA Performance & Bug Fixes.
+/// This is the dress-rehearsal `3.20 ms` clean-sheet renderer (`ark-vk-renderer` + host),
+/// re-wired as a first-class payload after Phase 4 blocked it as a frozen legacy artifact.
+pub const RENDERER_HOST_DLL_NAME: &str = "ark_renderer_host.dll";
+/// Renderer identifier recorded in `ark-perf.json` when the cutover opt-in is enabled.
+pub const RENDERER_ID: &str = "ark-vk-renderer";
+/// Environment switch read by `asa_client_prof.dll` to arm the Rust Vulkan renderer host.
+pub const RUST_RENDERER_ENV_VAR: &str = "ASA_RUST_RENDERER";
+/// Environment switch read by `asa_client_prof.dll` to arm the Rust renderer cutover.
+pub const RUST_RENDERER_CUTOVER_ENV_VAR: &str = "ASA_RUST_RENDERER_CUTOVER";
+/// Patcher-side opt-in env var for `--cutover` CLI installs (alias of the real-shader flag).
+pub const CUTOVER_PATCHER_ENV_VAR: &str = "ARK_PATCHER_CUTOVER";
 
 impl Game {
     pub const ALL: [Game; 2] = [Game::Asa, Game::Ase];
@@ -172,6 +184,26 @@ impl Game {
             (Game::Asa, PatchModule::Stream) => false,
             (Game::Ase, _) => true,
         }
+    }
+
+    /// Custom Rust Vulkan renderer host DLL name for this game (ASA only).
+    pub fn renderer_host_dll_name(self) -> Option<&'static str> {
+        match self {
+            Game::Asa => Some(RENDERER_HOST_DLL_NAME),
+            Game::Ase => None,
+        }
+    }
+
+    /// Only ASA Perf exposes the Rust renderer-host cutover (ASE keeps its native path).
+    pub fn supports_cutover(self) -> bool {
+        self.supports_real_shader_cutover()
+    }
+
+    /// Whether `module` stages the renderer-host DLL when bundled.
+    /// ASA Performance stages it reversibly (required only on the `--cutover` opt-in);
+    /// ASA Tiny Install NEVER stages it (perf hooks off) and ASE never uses it.
+    pub fn stages_renderer_host(self, module: PatchModule) -> bool {
+        matches!((self, module), (Game::Asa, PatchModule::Perf))
     }
 
     /// Subdirectory under `ShooterGame\Binaries\Win64\` where Ed25519-signed payloads are staged.

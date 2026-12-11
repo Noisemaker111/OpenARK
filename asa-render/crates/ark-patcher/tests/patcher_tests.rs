@@ -342,6 +342,11 @@ impl TempFixture {
             b"ASA-VK-PIPELINE-V1",
         )
         .unwrap();
+        fs::write(
+            payload_dir.join("asa").join("ark_renderer_host.dll"),
+            b"ASA-RENDERER-HOST-V1",
+        )
+        .unwrap();
         fs::write(payload_dir.join("ase").join("d3d11.dll"), b"ASE-LOADER-BYTES-V1").unwrap();
         fs::write(
             payload_dir.join("ase").join("ark_vk_pipeline.dll"),
@@ -384,6 +389,7 @@ impl TempFixture {
             ram_mb: None,
             steam_running_override: Some(false),
             real_shader_cutover: false,
+            cutover: false,
         }
     }
 
@@ -649,6 +655,10 @@ fn asa_tiny_install_uses_separate_dir_and_leaves_existing_steam_byte_for_byte_un
         !swin64.join("ark_vk_pipeline.dll").exists(),
         "ASA Tiny Install never stages the Vulkan pipeline DLL (perf hooks off)"
     );
+    assert!(
+        !swin64.join("ark_renderer_host.dll").exists(),
+        "ASA Tiny Install never stages the renderer host DLL (perf hooks off)"
+    );
 
     // 2. Install Performance & Bug Fixes alongside Tiny Install -> clean coexistence!
     let r2 = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
@@ -658,12 +668,18 @@ fn asa_tiny_install_uses_separate_dir_and_leaves_existing_steam_byte_for_byte_un
     assert!(win64.join("VERSION.dll").exists());
     assert!(win64.join("asa_client_prof.dll").exists());
     assert!(win64.join("ark_vk_pipeline.dll").exists());
+    assert!(
+        win64.join("ark_renderer_host.dll").exists(),
+        "ASA Perf stages the bundled renderer host reversibly (inert in safe mode)"
+    );
     assert!(win64.join(PERF_CONFIG_FILENAME).exists());
     let perf_cfg: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(win64.join(PERF_CONFIG_FILENAME)).unwrap())
             .unwrap();
     assert_eq!(perf_cfg["renderer"], "vulkan-1.3-real-shader");
     assert_eq!(perf_cfg["vk_pipeline_dll"], "ark_vk_pipeline.dll");
+    assert_eq!(perf_cfg["renderer_host_dll"], "ark_renderer_host.dll");
+    assert_eq!(perf_cfg["cutover"], false, "safe mode is the default");
     assert_eq!(perf_cfg["real_shader_cutover"], false, "safe mode is the default");
     assert!(perf_cfg["real_shader_cutover_env"].is_null());
     assert!(!win64.join("asa-client-stream.exe").exists());
@@ -1336,6 +1352,7 @@ fn stream_bootstrap_classification_matches_sub1gb_asa_and_ase_core_contracts() {
         "Engine/Binaries/Win64/CrashReportClient.exe",
         "ShooterGame/Binaries/Win64/VERSION.dll",
         "ShooterGame/Binaries/Win64/asa_client_prof.dll",
+        "ShooterGame/Binaries/Win64/ark_renderer_host.dll",
         "ShooterGame/Binaries/Win64/ark-perf.json",
         "ShooterGame/Binaries/Win64/.ark-patcher-state.json",
     ] {
@@ -1629,10 +1646,19 @@ fn asa_real_shader_cutover_opt_in_records_config_and_fails_closed_without_vk_pip
     let rep = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
     assert!(rep.perf_installed);
     assert!(rep.real_shader_cutover);
+    assert!(rep.cutover);
+    assert_eq!(rep.renderer_host_dll.as_deref(), Some("ark_renderer_host.dll"));
     assert!(win64.join("ark_vk_pipeline.dll").exists());
+    assert!(win64.join("ark_renderer_host.dll").exists());
+    assert!(inspect_status(&fx.cfg(), Game::Asa).payloads.renderer_host_ready);
     let perf_cfg: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(win64.join(PERF_CONFIG_FILENAME)).unwrap())
             .unwrap();
+    assert_eq!(perf_cfg["renderer"], "ark-vk-renderer");
+    assert_eq!(perf_cfg["renderer_host_dll"], "ark_renderer_host.dll");
+    assert_eq!(perf_cfg["cutover"], true);
+    assert_eq!(perf_cfg["rust_renderer_env"], "ASA_RUST_RENDERER=1");
+    assert_eq!(perf_cfg["rust_renderer_cutover_env"], "ASA_RUST_RENDERER_CUTOVER=1");
     assert_eq!(perf_cfg["real_shader_cutover"], true);
     assert_eq!(perf_cfg["real_shader_cutover_env"], "ASA_REAL_SHADER_CUTOVER=1");
     assert_eq!(perf_cfg["vk_pipeline_dll"], "ark_vk_pipeline.dll");
@@ -1642,10 +1668,11 @@ fn asa_real_shader_cutover_opt_in_records_config_and_fails_closed_without_vk_pip
         "cutover opt-in must never leak env vars into Steam launch options"
     );
 
-    // 2. Uninstall restores the exact original Steam tree (vk pipeline removed, 0 leftovers).
+    // 2. Uninstall restores the exact original Steam tree (vk pipeline + renderer host removed, 0 leftovers).
     uninstall_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
     assert_eq!(snapshot_tree(&fx.asa_dir), orig_snapshot);
     assert!(!win64.join("ark_vk_pipeline.dll").exists());
+    assert!(!win64.join("ark_renderer_host.dll").exists());
 
     // 3. Opt-in without the bundled vk pipeline DLL fails closed and writes nothing.
     fs::remove_file(fx.payload_dir.join("asa").join("ark_vk_pipeline.dll")).unwrap();
@@ -1658,6 +1685,28 @@ fn asa_real_shader_cutover_opt_in_records_config_and_fails_closed_without_vk_pip
         "expected fail-closed vk pipeline error, got: {err}"
     );
     assert_eq!(snapshot_tree(&fx.asa_dir), orig_snapshot);
+
+    // 3b. Opt-in without the bundled renderer host DLL also fails closed and writes nothing.
+    fs::write(
+        fx.payload_dir.join("asa").join("ark_vk_pipeline.dll"),
+        b"ASA-VK-PIPELINE-V1",
+    )
+    .unwrap();
+    fs::remove_file(fx.payload_dir.join("asa").join("ark_renderer_host.dll")).unwrap();
+    let st_host = inspect_status(&cfg, Game::Asa);
+    assert!(!st_host.payloads.renderer_host_ready);
+    let err_host = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap_err();
+    assert!(
+        err_host.contains("ark_renderer_host.dll"),
+        "expected fail-closed renderer host error, got: {err_host}"
+    );
+    assert_eq!(snapshot_tree(&fx.asa_dir), orig_snapshot);
+    fs::write(
+        fx.payload_dir.join("asa").join("ark_renderer_host.dll"),
+        b"ASA-RENDERER-HOST-V1",
+    )
+    .unwrap();
+    fs::remove_file(fx.payload_dir.join("asa").join("ark_vk_pipeline.dll")).unwrap();
 
     // 4. Safe mode (default) still installs cleanly without the vk pipeline DLL.
     let safe_cfg = fx.cfg();
@@ -1719,7 +1768,9 @@ fn cli_real_shader_cutover_flag_defaults_off_and_parses_on() {
         panic!("expected CLI mode");
     };
     assert!(!off_cmd.real_shader_cutover);
+    assert!(!off_cmd.cutover);
 
+    // Backwards-compatible alias still parses and arms both flags.
     let on = parse_args(&strs(&[
         "install",
         "--game",
@@ -1733,8 +1784,55 @@ fn cli_real_shader_cutover_flag_defaults_off_and_parses_on() {
         panic!("expected CLI mode");
     };
     assert!(on_cmd.real_shader_cutover);
+    assert!(on_cmd.cutover);
+
+    // Primary `--cutover` flag parses identically.
+    let cut = parse_args(&strs(&["install", "--game", "asa", "--perf", "--cutover", "--json"])).unwrap();
+    let LaunchMode::Cli(cut_cmd) = cut else {
+        panic!("expected CLI mode");
+    };
+    assert!(cut_cmd.cutover);
+    assert!(cut_cmd.real_shader_cutover);
 
     // GUI launch args carry the same opt-in (still no GUI toggle widget).
     let gui = parse_args(&strs(&["--game", "asa", "--real-shader-cutover"])).unwrap();
-    assert!(matches!(gui, LaunchMode::Gui(g) if g.real_shader_cutover));
+    assert!(matches!(gui, LaunchMode::Gui(g) if g.real_shader_cutover && g.cutover));
+    let gui_cut = parse_args(&strs(&["--game", "asa", "--cutover"])).unwrap();
+    assert!(matches!(gui_cut, LaunchMode::Gui(g) if g.cutover));
+}
+
+#[test]
+fn renderer_host_is_never_hydrated_into_tiny_install() {
+    // Even when a Perf install has staged the renderer host in Steam Win64, Tiny Install
+    // hydration must classify it SkipExcluded and never copy it into `<Game> (Stream)`.
+    assert_eq!(
+        StreamBootstrap::classify_file(
+            Game::Asa,
+            "ShooterGame/Binaries/Win64/ark_renderer_host.dll"
+        ),
+        StreamCoreDecision::SkipExcluded
+    );
+    assert_eq!(
+        StreamBootstrap::classify_file(
+            Game::Ase,
+            "ShooterGame/Binaries/Win64/ark_renderer_host.dll"
+        ),
+        StreamCoreDecision::SkipExcluded
+    );
+
+    let fx = TempFixture::new("renderer-host-stream-excluded", None, None);
+    let cfg = fx.cfg();
+    // Stage renderer host into the Steam Win64 via a Perf install, then hydrate Tiny Install.
+    install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    let win64 = Game::Asa.win64_dir(&fx.asa_dir);
+    assert!(win64.join("ark_renderer_host.dll").exists());
+    install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap();
+    let swin64 = Game::Asa.win64_dir(&fx.asa_stream_dir);
+    assert!(
+        !swin64.join("ark_renderer_host.dll").exists(),
+        "ASA Tiny Install must never stage ark_renderer_host.dll"
+    );
+    uninstall_modules(&cfg, Game::Asa, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
+    assert!(!fx.asa_stream_dir.exists());
+    assert!(!win64.join("ark_renderer_host.dll").exists());
 }
