@@ -270,6 +270,13 @@ fn install_vtable_slot_once(
     }
     // Fail closed if the per-vtable table is full; always register BEFORE patching the vtable.
     if !orig_table.insert(vtable as usize, current) {
+        if (vtable as usize) > 1 && current != 0 && orig_table.take_saturation_warning_once() {
+            eprintln!(
+                "asa-client-prof d3d12_capture: WARNING VtableOrigTable saturated at {} entries (dropping vtable 0x{:x} slot {slot})",
+                super::MAX_VTABLE_ORIG_ENTRIES,
+                vtable as usize,
+            );
+        }
         return false;
     }
     if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour) } {
