@@ -2550,6 +2550,7 @@ mod tests {
             is_rock_name: !foliage,
             is_bark_name: false,
             is_obelisk_name: false,
+            has_tangents: true,
         }
     }
 

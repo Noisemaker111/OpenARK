@@ -140,7 +140,92 @@ pub const fn wgpu_format_for_live_texture(fmt: LiveTextureFormat) -> wgpu::Textu
         LiveTextureFormat::Bc2Srgb => wgpu::TextureFormat::Bc2RgbaUnormSrgb,
         LiveTextureFormat::Bc3Srgb => wgpu::TextureFormat::Bc3RgbaUnormSrgb,
         LiveTextureFormat::Bc7Srgb => wgpu::TextureFormat::Bc7RgbaUnormSrgb,
+        LiveTextureFormat::Bc1Unorm => wgpu::TextureFormat::Bc1RgbaUnorm,
+        LiveTextureFormat::Bc3Unorm => wgpu::TextureFormat::Bc3RgbaUnorm,
+        LiveTextureFormat::Bc4Unorm => wgpu::TextureFormat::Bc4RUnorm,
+        LiveTextureFormat::Bc5Unorm => wgpu::TextureFormat::Bc5RgUnorm,
+        LiveTextureFormat::Bc7Unorm => wgpu::TextureFormat::Bc7RgbaUnorm,
     }
+}
+
+/// Allocates a GPU buffer inside `OutOfMemory` + `Validation` error scopes so VRAM exhaustion
+/// returns `Err(msg)` cleanly instead of triggering wgpu's default panic and poisoning host locks.
+fn try_create_buffer(
+    device: &wgpu::Device,
+    desc: &wgpu::BufferDescriptor<'_>,
+) -> Result<wgpu::Buffer, String> {
+    let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let buf = device.create_buffer(desc);
+    let val_err = pollster::block_on(val_scope.pop());
+    let oom_err = pollster::block_on(oom_scope.pop());
+    if let Some(e) = oom_err {
+        return Err(format!(
+            "GPU OutOfMemory creating buffer {:?} ({} B): {e}",
+            desc.label, desc.size
+        ));
+    }
+    if let Some(e) = val_err {
+        return Err(format!(
+            "GPU validation error creating buffer {:?} ({} B): {e}",
+            desc.label, desc.size
+        ));
+    }
+    Ok(buf)
+}
+
+/// Allocates and initializes a GPU buffer inside `OutOfMemory` + `Validation` error scopes so
+/// VRAM exhaustion returns `Err(msg)` cleanly instead of panicking.
+fn try_create_buffer_init(
+    device: &wgpu::Device,
+    desc: &wgpu::util::BufferInitDescriptor<'_>,
+) -> Result<wgpu::Buffer, String> {
+    let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let buf = device.create_buffer_init(desc);
+    let val_err = pollster::block_on(val_scope.pop());
+    let oom_err = pollster::block_on(oom_scope.pop());
+    if let Some(e) = oom_err {
+        return Err(format!(
+            "GPU OutOfMemory creating buffer {:?} ({} B): {e}",
+            desc.label,
+            desc.contents.len()
+        ));
+    }
+    if let Some(e) = val_err {
+        return Err(format!(
+            "GPU validation error creating buffer {:?} ({} B): {e}",
+            desc.label,
+            desc.contents.len()
+        ));
+    }
+    Ok(buf)
+}
+
+/// Allocates a GPU texture inside `OutOfMemory` + `Validation` error scopes so VRAM exhaustion
+/// or out-of-range dimensions return `Err(msg)` cleanly instead of panicking.
+fn try_create_texture(
+    device: &wgpu::Device,
+    desc: &wgpu::TextureDescriptor<'_>,
+) -> Result<wgpu::Texture, String> {
+    let oom_scope = device.push_error_scope(wgpu::ErrorFilter::OutOfMemory);
+    let val_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let tex = device.create_texture(desc);
+    let val_err = pollster::block_on(val_scope.pop());
+    let oom_err = pollster::block_on(oom_scope.pop());
+    if let Some(e) = oom_err {
+        return Err(format!(
+            "GPU OutOfMemory creating texture {:?} ({}x{} {:?}): {e}",
+            desc.label, desc.size.width, desc.size.height, desc.format
+        ));
+    }
+    if let Some(e) = val_err {
+        return Err(format!(
+            "GPU validation error creating texture {:?} ({}x{} {:?}): {e}",
+            desc.label, desc.size.width, desc.size.height, desc.format
+        ));
+    }
+    Ok(tex)
 }
 
 /// Enforces the `E008` linear-vs-sRGB color-space invariant for a given [`TextureChannelRole`]:
@@ -961,39 +1046,52 @@ impl LiveBackend {
         // Grow persistent instance buffer only if needed (zero alloc in steady state)
         let needed_instances = packet.instances.len().max(1);
         if needed_instances > self.instance_capacity {
-            self.instance_capacity = needed_instances.next_power_of_two();
-            self.instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("live instances"),
-                size: (self.instance_capacity * std::mem::size_of::<LiveInstance>()) as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let next_cap = needed_instances.next_power_of_two();
+            if let Ok(buf) = try_create_buffer(
+                &self.device,
+                &wgpu::BufferDescriptor {
+                    label: Some("live instances"),
+                    size: (next_cap * std::mem::size_of::<LiveInstance>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            ) {
+                self.instance_capacity = next_cap;
+                self.instance_buffer = buf;
+            }
         }
-        if !packet.instances.is_empty() {
+        let upload_instances = packet.instances.len().min(self.instance_capacity);
+        if upload_instances > 0 {
             self.queue.write_buffer(
                 &self.instance_buffer,
                 0,
-                bytemuck::cast_slice(&packet.instances),
+                bytemuck::cast_slice(&packet.instances[..upload_instances]),
             );
         }
 
         // Grow persistent skinned instance & bone palette buffers only if needed
         let needed_skinned = packet.skinned_instances.len().max(1);
         if needed_skinned > self.skinned_instance_capacity {
-            self.skinned_instance_capacity = needed_skinned.next_power_of_two();
-            self.skinned_instance_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("live skinned instances"),
-                size: (self.skinned_instance_capacity * std::mem::size_of::<LiveSkinnedInstance>())
-                    as u64,
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
+            let next_cap = needed_skinned.next_power_of_two();
+            if let Ok(buf) = try_create_buffer(
+                &self.device,
+                &wgpu::BufferDescriptor {
+                    label: Some("live skinned instances"),
+                    size: (next_cap * std::mem::size_of::<LiveSkinnedInstance>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            ) {
+                self.skinned_instance_capacity = next_cap;
+                self.skinned_instance_buffer = buf;
+            }
         }
-        if !packet.skinned_instances.is_empty() {
+        let upload_skinned = packet.skinned_instances.len().min(self.skinned_instance_capacity);
+        if upload_skinned > 0 {
             self.queue.write_buffer(
                 &self.skinned_instance_buffer,
                 0,
-                bytemuck::cast_slice(&packet.skinned_instances),
+                bytemuck::cast_slice(&packet.skinned_instances[..upload_skinned]),
             );
         }
         let dummy_bone = [LiveBoneMatrix {
@@ -1007,17 +1105,30 @@ impl LiveBackend {
             &packet.bone_matrices[..]
         };
         if bone_slice.len() > self.bone_capacity {
-            self.bone_capacity = bone_slice.len().next_power_of_two();
-            self.bone_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("live bone matrices"),
-                size: (self.bone_capacity * std::mem::size_of::<LiveBoneMatrix>()) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.bone_bind_group = make_bone_bg(&self.device, &self.bone_bgl, &self.bone_buffer);
+            let next_cap = bone_slice.len().next_power_of_two();
+            if let Ok(buf) = try_create_buffer(
+                &self.device,
+                &wgpu::BufferDescriptor {
+                    label: Some("live bone matrices"),
+                    size: (next_cap * std::mem::size_of::<LiveBoneMatrix>()) as u64,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            ) {
+                self.bone_capacity = next_cap;
+                self.bone_buffer = buf;
+                self.bone_bind_group =
+                    make_bone_bg(&self.device, &self.bone_bgl, &self.bone_buffer);
+            }
         }
-        self.queue
-            .write_buffer(&self.bone_buffer, 0, bytemuck::cast_slice(bone_slice));
+        let upload_bones = bone_slice.len().min(self.bone_capacity);
+        if upload_bones > 0 {
+            self.queue.write_buffer(
+                &self.bone_buffer,
+                0,
+                bytemuck::cast_slice(&bone_slice[..upload_bones]),
+            );
+        }
 
         // Grow persistent lights buffer only if needed
         let dummy_light = [LiveLight::zeroed()];
@@ -1027,28 +1138,40 @@ impl LiveBackend {
             &packet.lights[..]
         };
         if lights_slice.len() > self.lights_capacity {
-            self.lights_capacity = lights_slice.len().next_power_of_two();
-            self.lights_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("live lights"),
-                size: (self.lights_capacity * std::mem::size_of::<LiveLight>()) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.frame_bind_group = make_frame_bg(
+            let next_cap = lights_slice.len().next_power_of_two();
+            if let Ok(buf) = try_create_buffer(
                 &self.device,
-                &self.frame_bgl,
-                &self.frame_uniform,
+                &wgpu::BufferDescriptor {
+                    label: Some("live lights"),
+                    size: (next_cap * std::mem::size_of::<LiveLight>()) as u64,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            ) {
+                self.lights_capacity = next_cap;
+                self.lights_buffer = buf;
+                self.frame_bind_group = make_frame_bg(
+                    &self.device,
+                    &self.frame_bgl,
+                    &self.frame_uniform,
+                    &self.lights_buffer,
+                    &self.shadow_view,
+                    &self.shadow_near_view,
+                    &self.shadow_sampler,
+                    &self.material_buffer,
+                    &self.cloud_gpu.weather_view,
+                    &self.cloud_gpu.linear_repeat_sampler,
+                );
+            }
+        }
+        let upload_lights = lights_slice.len().min(self.lights_capacity);
+        if upload_lights > 0 {
+            self.queue.write_buffer(
                 &self.lights_buffer,
-                &self.shadow_view,
-                &self.shadow_near_view,
-                &self.shadow_sampler,
-                &self.material_buffer,
-                &self.cloud_gpu.weather_view,
-                &self.cloud_gpu.linear_repeat_sampler,
+                0,
+                bytemuck::cast_slice(&lights_slice[..upload_lights]),
             );
         }
-        self.queue
-            .write_buffer(&self.lights_buffer, 0, bytemuck::cast_slice(lights_slice));
     }
 
     /// Uploads a serialized `UniversalMaterialGpu` storage buffer (`144 B` per slot) when
@@ -1085,27 +1208,36 @@ impl LiveBackend {
         }
         let needed_slots = (bytes.len() / UniversalMaterialGpu::SIZE_BYTES).max(1);
         if needed_slots > self.material_capacity {
-            self.material_capacity = needed_slots.next_power_of_two();
-            self.material_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("live universal materials"),
-                size: (self.material_capacity * UniversalMaterialGpu::SIZE_BYTES) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            });
-            self.frame_bind_group = make_frame_bg(
+            let next_cap = needed_slots.next_power_of_two();
+            if let Ok(buf) = try_create_buffer(
                 &self.device,
-                &self.frame_bgl,
-                &self.frame_uniform,
-                &self.lights_buffer,
-                &self.shadow_view,
-                &self.shadow_near_view,
-                &self.shadow_sampler,
-                &self.material_buffer,
-                &self.cloud_gpu.weather_view,
-                &self.cloud_gpu.linear_repeat_sampler,
-            );
+                &wgpu::BufferDescriptor {
+                    label: Some("live universal materials"),
+                    size: (next_cap * UniversalMaterialGpu::SIZE_BYTES) as u64,
+                    usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            ) {
+                self.material_capacity = next_cap;
+                self.material_buffer = buf;
+                self.frame_bind_group = make_frame_bg(
+                    &self.device,
+                    &self.frame_bgl,
+                    &self.frame_uniform,
+                    &self.lights_buffer,
+                    &self.shadow_view,
+                    &self.shadow_near_view,
+                    &self.shadow_sampler,
+                    &self.material_buffer,
+                    &self.cloud_gpu.weather_view,
+                    &self.cloud_gpu.linear_repeat_sampler,
+                );
+            }
         }
-        self.queue.write_buffer(&self.material_buffer, 0, bytes);
+        let max_bytes = self.material_capacity * UniversalMaterialGpu::SIZE_BYTES;
+        let write_len = bytes.len().min(max_bytes);
+        self.queue
+            .write_buffer(&self.material_buffer, 0, &bytes[..write_len]);
         self.material_table_hash = table_hash;
     }
 
@@ -1141,7 +1273,8 @@ impl LiveBackend {
     /// Registers a persistent per-material bind group combining Albedo + Normal + ORM + Emissive
     /// texture views (automatically falling back to neutral 1x1 textures when a channel is absent)
     /// and a uniform `draw_material` descriptor (`[material_slot, feature_flags, 0, 0]`).
-    pub fn register_material_binding(&mut self, key: u64, binding: LiveMaterialBinding) {
+    /// Returns `false` cleanly on GPU OutOfMemory instead of panicking.
+    pub fn register_material_binding(&mut self, key: u64, binding: LiveMaterialBinding) -> bool {
         let albedo_view = self
             .textures
             .get(&binding.albedo_tex_key)
@@ -1168,13 +1301,16 @@ impl LiveBackend {
             .unwrap_or(&self.fallback_pbr.black_emissive_view);
 
         let draw_mat_words = [binding.material_slot, binding.feature_flags, 0u32, 0u32];
-        let draw_mat_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let Ok(draw_mat_buf) = try_create_buffer_init(
+            &self.device,
+            &wgpu::util::BufferInitDescriptor {
                 label: Some("live draw material ref"),
                 contents: bytemuck::cast_slice(&draw_mat_words),
                 usage: wgpu::BufferUsages::UNIFORM,
-            });
+            },
+        ) else {
+            return false;
+        };
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cached UE pbr material bg"),
             layout: &self.texture_bgl,
@@ -1215,6 +1351,7 @@ impl LiveBackend {
                 bind_group,
             },
         );
+        true
     }
 
     pub fn has_material_binding(&self, key: u64) -> bool {
@@ -1257,16 +1394,21 @@ impl LiveBackend {
             height,
             depth_or_array_layers: 1,
         };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("cached landscape weightmap splat"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        let Ok(texture) = try_create_texture(
+            &self.device,
+            &wgpu::TextureDescriptor {
+                label: Some("cached landscape weightmap splat"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+        ) else {
+            return false;
+        };
         self.queue.write_texture(
             texture.as_image_copy(),
             &rgba8[..expected],
@@ -1288,13 +1430,16 @@ impl LiveBackend {
             uv_scale_bias,
             flags: [1.0, width as f32, height as f32, 0.0],
         };
-        let meta_buf = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let Ok(meta_buf) = try_create_buffer_init(
+            &self.device,
+            &wgpu::util::BufferInitDescriptor {
                 label: Some("cached landscape weightmap meta"),
                 contents: bytemuck::bytes_of(&meta),
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            });
+            },
+        ) else {
+            return false;
+        };
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cached landscape weightmap bg"),
             layout: &self.landscape_weightmap_bgl,
@@ -1416,24 +1561,31 @@ impl LiveBackend {
     }
 
     /// Upload a static or landscape mesh once into the persistent GPU mesh cache.
-    pub fn upload_mesh(&mut self, key: u64, vertices: &[LiveVertex], indices: &[u32]) {
+    /// Returns `false` cleanly on GPU OutOfMemory or empty/invalid input instead of panicking.
+    pub fn upload_mesh(&mut self, key: u64, vertices: &[LiveVertex], indices: &[u32]) -> bool {
         if vertices.is_empty() || indices.is_empty() {
-            return;
+            return false;
         }
-        let vb = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let Ok(vb) = try_create_buffer_init(
+            &self.device,
+            &wgpu::util::BufferInitDescriptor {
                 label: Some("cached UE mesh vb"),
                 contents: bytemuck::cast_slice(vertices),
                 usage: wgpu::BufferUsages::VERTEX,
-            });
-        let ib = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            },
+        ) else {
+            return false;
+        };
+        let Ok(ib) = try_create_buffer_init(
+            &self.device,
+            &wgpu::util::BufferInitDescriptor {
                 label: Some("cached UE mesh ib"),
                 contents: bytemuck::cast_slice(indices),
                 usage: wgpu::BufferUsages::INDEX,
-            });
+            },
+        ) else {
+            return false;
+        };
         if let Some(rec) = self.recorder.as_mut() {
             rec.meshes.insert(
                 key,
@@ -1476,32 +1628,40 @@ impl LiveBackend {
                 local_xy_bounds,
             },
         );
+        true
     }
 
     /// Upload a GPU-skinned skeletal mesh once into the persistent GPU mesh cache.
+    /// Returns `false` cleanly on GPU OutOfMemory or empty/invalid input instead of panicking.
     pub fn upload_skinned_mesh(
         &mut self,
         key: u64,
         vertices: &[LiveSkinnedVertex],
         indices: &[u32],
-    ) {
+    ) -> bool {
         if vertices.is_empty() || indices.is_empty() {
-            return;
+            return false;
         }
-        let vb = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let Ok(vb) = try_create_buffer_init(
+            &self.device,
+            &wgpu::util::BufferInitDescriptor {
                 label: Some("cached UE skinned mesh vb"),
                 contents: bytemuck::cast_slice(vertices),
                 usage: wgpu::BufferUsages::VERTEX,
-            });
-        let ib = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            },
+        ) else {
+            return false;
+        };
+        let Ok(ib) = try_create_buffer_init(
+            &self.device,
+            &wgpu::util::BufferInitDescriptor {
                 label: Some("cached UE skinned mesh ib"),
                 contents: bytemuck::cast_slice(indices),
                 usage: wgpu::BufferUsages::INDEX,
-            });
+            },
+        ) else {
+            return false;
+        };
         if let Some(rec) = self.recorder.as_mut() {
             rec.skinned_meshes.insert(
                 key,
@@ -1521,9 +1681,12 @@ impl LiveBackend {
                 local_xy_bounds: [0.0, 0.0, 1.0, 1.0],
             },
         );
+        true
     }
 
     /// Upload a resident UE `UTexture2D` mip once into the persistent GPU texture cache.
+    /// Supports hardware sRGB (`Bc1/2/3/7Srgb`) and linear (`Bc1/3/4/5/7Unorm`) block compression
+    /// (4-8x VRAM savings for Normal/ORM textures) and returns `false` cleanly on GPU OutOfMemory.
     pub fn upload_texture(&mut self, key: u64, upload: LiveTextureUpload<'_>) -> bool {
         if upload.width == 0 || upload.height == 0 || upload.bytes.is_empty() {
             return false;
@@ -1534,7 +1697,9 @@ impl LiveBackend {
             | LiveTextureFormat::Rgba8Srgb
             | LiveTextureFormat::Rgba8Unorm => (upload.width * 4, upload.height),
             LiveTextureFormat::R8Unorm => (upload.width, upload.height),
-            LiveTextureFormat::Bc1Srgb => {
+            LiveTextureFormat::Bc1Srgb
+            | LiveTextureFormat::Bc1Unorm
+            | LiveTextureFormat::Bc4Unorm => {
                 if !self.supports_bc || upload.width % 4 != 0 || upload.height % 4 != 0 {
                     return false;
                 }
@@ -1542,7 +1707,10 @@ impl LiveBackend {
             }
             LiveTextureFormat::Bc2Srgb
             | LiveTextureFormat::Bc3Srgb
-            | LiveTextureFormat::Bc7Srgb => {
+            | LiveTextureFormat::Bc7Srgb
+            | LiveTextureFormat::Bc3Unorm
+            | LiveTextureFormat::Bc5Unorm
+            | LiveTextureFormat::Bc7Unorm => {
                 if !self.supports_bc || upload.width % 4 != 0 || upload.height % 4 != 0 {
                     return false;
                 }
@@ -1558,16 +1726,21 @@ impl LiveBackend {
             height: upload.height,
             depth_or_array_layers: 1,
         };
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("cached UE texture"),
-            size,
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu_fmt,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
+        let Ok(texture) = try_create_texture(
+            &self.device,
+            &wgpu::TextureDescriptor {
+                label: Some("cached UE texture"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu_fmt,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+        ) else {
+            return false;
+        };
         self.queue.write_texture(
             texture.as_image_copy(),
             &upload.bytes[..expected],
@@ -1669,47 +1842,63 @@ impl LiveBackend {
             depth_or_array_layers: 1,
         };
         let make_tex = |label, format, usage| {
-            self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            })
+            try_create_texture(
+                &self.device,
+                &wgpu::TextureDescriptor {
+                    label: Some(label),
+                    size: extent,
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage,
+                    view_formats: &[],
+                },
+            )
         };
-        let hdr_color = make_tex(
+        let Ok(hdr_color) = make_tex(
             "live HDR color",
             wgpu::TextureFormat::Rgba16Float,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-        );
+        ) else {
+            return;
+        };
         let hdr_view = hdr_color.create_view(&Default::default());
-        let target = make_tex(
+        let Ok(target) = make_tex(
             "live sRGB target",
             wgpu::TextureFormat::Rgba8UnormSrgb,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        );
-        let depth_tex = make_tex(
+        ) else {
+            return;
+        };
+        let Ok(depth_tex) = make_tex(
             "live reversed Z",
             wgpu::TextureFormat::Depth32Float,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        );
+        ) else {
+            return;
+        };
         let depth_view = depth_tex.create_view(&Default::default());
-        let depth_copy_tex = make_tex(
+        let Ok(depth_copy_tex) = make_tex(
             "live depth copy for water",
             wgpu::TextureFormat::Depth32Float,
             wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-        );
+        ) else {
+            return;
+        };
         let depth_copy_view = depth_copy_tex.create_view(&Default::default());
         let pitch = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("live color and timestamps"),
-            size: u64::from(pitch) * u64::from(height) + 16,
-            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
+        let Ok(readback) = try_create_buffer(
+            &self.device,
+            &wgpu::BufferDescriptor {
+                label: Some("live color and timestamps"),
+                size: u64::from(pitch) * u64::from(height) + 16,
+                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            },
+        ) else {
+            return;
+        };
         self.water_depth_bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("water depth bg"),
             layout: &self.water_depth_bgl,
@@ -2130,8 +2319,17 @@ mod tests {
             );
         }
 
-        // 3. Normal, ORM, LandscapeWeightmap, and Cloud LUTs accept ONLY linear formats.
-        for lin_fmt in [LiveTextureFormat::Rgba8Unorm, LiveTextureFormat::R8Unorm] {
+        // 3. Normal, ORM, LandscapeWeightmap, and Cloud LUTs accept ONLY linear formats
+        // (including hardware linear BC1/BC3/BC4/BC5/BC7 for 4-8x VRAM savings!).
+        for lin_fmt in [
+            LiveTextureFormat::Rgba8Unorm,
+            LiveTextureFormat::R8Unorm,
+            LiveTextureFormat::Bc1Unorm,
+            LiveTextureFormat::Bc3Unorm,
+            LiveTextureFormat::Bc4Unorm,
+            LiveTextureFormat::Bc5Unorm,
+            LiveTextureFormat::Bc7Unorm,
+        ] {
             let wf = wgpu_format_for_live_texture(lin_fmt);
             assert!(is_wgpu_format_valid_for_role(TextureChannelRole::Normal, wf));
             assert!(is_wgpu_format_valid_for_role(TextureChannelRole::Orm, wf));
@@ -2160,5 +2358,79 @@ mod tests {
                 wf
             ));
         }
+    }
+
+    #[test]
+    fn linear_bc_textures_upload_and_oom_error_scopes_fail_closed_without_panicking() {
+        let Ok(mut backend) = LiveBackend::new(64, 64) else {
+            return; // Skip if no Vulkan adapter available.
+        };
+
+        // 1. Hardware linear BC1/BC3/BC4/BC5/BC7 upload cleanly with 4-8x smaller payloads than RGBA8.
+        let bc8_bytes = [0u8; 8 * 4]; // 8x8 -> 2x2 blocks * 8 B = 32 B (vs 256 B RGBA8 = 8x smaller)
+        let bc16_bytes = [0u8; 16 * 4]; // 8x8 -> 2x2 blocks * 16 B = 64 B (vs 256 B RGBA8 = 4x smaller)
+        if backend.supports_bc {
+            for (key, fmt, bytes) in [
+                (501u64, LiveTextureFormat::Bc1Unorm, &bc8_bytes[..]),
+                (502, LiveTextureFormat::Bc3Unorm, &bc16_bytes[..]),
+                (503, LiveTextureFormat::Bc4Unorm, &bc8_bytes[..]),
+                (504, LiveTextureFormat::Bc5Unorm, &bc16_bytes[..]),
+                (505, LiveTextureFormat::Bc7Unorm, &bc16_bytes[..]),
+            ] {
+                assert!(
+                    backend.upload_texture(
+                        key,
+                        LiveTextureUpload {
+                            width: 8,
+                            height: 8,
+                            format: fmt,
+                            bytes,
+                        },
+                    ),
+                    "linear hardware BC format {fmt:?} must upload cleanly on Vulkan"
+                );
+                assert!(backend.has_texture(key));
+            }
+            // Bind BC5 normal + BC7 ORM into a material bind group without panicking.
+            assert!(backend.register_material_binding(
+                777,
+                LiveMaterialBinding {
+                    material_slot: 0,
+                    feature_flags: 0,
+                    albedo_tex_key: 0,
+                    normal_tex_key: 504,
+                    orm_tex_key: 505,
+                    emissive_tex_key: 0,
+                },
+            ));
+            assert!(backend.has_material_binding(777));
+        }
+
+        // 2. Error-scoped allocation rejects impossible GPU texture dimensions cleanly without panicking!
+        let bad_tex = try_create_texture(
+            &backend.device,
+            &wgpu::TextureDescriptor {
+                label: Some("impossible oversized texture"),
+                size: wgpu::Extent3d {
+                    width: 65_536,
+                    height: 65_536,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+        );
+        assert!(
+            bad_tex.is_err(),
+            "oversized GPU texture allocation must return Err via error scope instead of panicking"
+        );
+        assert!(
+            !backend.upload_mesh(999, &[], &[]),
+            "empty mesh upload must return false"
+        );
     }
 }

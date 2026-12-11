@@ -281,6 +281,7 @@ use crate::{LandscapeTilePod, SliceMemory, TransformPod};
         let mesh = MeshTriangles {
             positions,
             normals,
+            tangents: Vec::new(),
             uvs,
             indices,
             sections: vec![
@@ -293,6 +294,7 @@ use crate::{LandscapeTilePod, SliceMemory, TransformPod};
         let far = decimate_mesh_far_lod(&mesh).expect("decimates 3200-tri mesh");
         assert!(far.indices.len() * 3 < mesh.indices.len());
         assert_eq!(far.sections.len(), 2);
+        assert_eq!(far.tangents.len(), far.positions.len());
         assert!(far.indices.iter().all(|&i| (i as usize) < far.positions.len()));
     }
 

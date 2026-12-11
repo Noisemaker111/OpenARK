@@ -64,25 +64,27 @@ struct MeshVertIn {
     @location(0) pos: vec3f,
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
-    @location(3) row0: vec4f,
-    @location(4) row1: vec4f,
-    @location(5) row2: vec4f,
-    @location(6) tint: vec4f,
-    @location(7) mat_params: vec4f,
+    @location(3) tangent: vec4f,
+    @location(4) row0: vec4f,
+    @location(5) row1: vec4f,
+    @location(6) row2: vec4f,
+    @location(7) tint: vec4f,
+    @location(8) mat_params: vec4f,
 };
 
 struct SkinnedVertIn {
     @location(0) pos: vec3f,
     @location(1) normal: vec3f,
     @location(2) uv: vec2f,
-    @location(3) joints: vec4u,
-    @location(4) weights: vec4f,
-    @location(5) row0: vec4f,
-    @location(6) row1: vec4f,
-    @location(7) row2: vec4f,
-    @location(8) tint: vec4f,
-    @location(9) mat_params: vec4f,
-    @location(10) bone_info: vec2u,
+    @location(3) tangent: vec4f,
+    @location(4) joints: vec4u,
+    @location(5) weights: vec4f,
+    @location(6) row0: vec4f,
+    @location(7) row1: vec4f,
+    @location(8) row2: vec4f,
+    @location(9) tint: vec4f,
+    @location(10) mat_params: vec4f,
+    @location(11) bone_info: vec2u,
 };
 
 struct MeshVertOut {
@@ -92,6 +94,7 @@ struct MeshVertOut {
     @location(2) uv: vec2f,
     @location(3) tint: vec4f,
     @location(4) mat_params: vec4f,
+    @location(5) tangent: vec4f,
 };
 
 struct TerrainVertOut {
@@ -119,44 +122,64 @@ fn mul_3x4_dir(r0: vec4f, r1: vec4f, r2: vec4f, d: vec3f) -> vec3f {
     return vec3f(dot(r0.xyz, d), dot(r1.xyz, d), dot(r2.xyz, d));
 }
 
-fn eval_skin_pos_nrm(v: SkinnedVertIn) -> array<vec3f, 2> {
+fn eval_skin_pos_nrm_tan(v: SkinnedVertIn) -> array<vec3f, 3> {
     let bcount = v.bone_info.y;
     if (bcount == 0u) {
-        return array<vec3f, 2>(v.pos, v.normal);
+        return array<vec3f, 3>(v.pos, v.normal, v.tangent.xyz);
     }
     let bbase = v.bone_info.x;
     let bmax = bcount - 1u;
     var spos = vec3f(0.0);
     var snrm = vec3f(0.0);
+    var stan = vec3f(0.0);
     var wsum = 0.0;
     if (v.weights.x > 0.0) {
         let bm = bone_matrices[bbase + min(v.joints.x, bmax)];
         spos += mul_3x4_pos(bm.row0, bm.row1, bm.row2, v.pos) * v.weights.x;
         snrm += mul_3x4_dir(bm.row0, bm.row1, bm.row2, v.normal) * v.weights.x;
+        stan += mul_3x4_dir(bm.row0, bm.row1, bm.row2, v.tangent.xyz) * v.weights.x;
         wsum += v.weights.x;
     }
     if (v.weights.y > 0.0) {
         let bm = bone_matrices[bbase + min(v.joints.y, bmax)];
         spos += mul_3x4_pos(bm.row0, bm.row1, bm.row2, v.pos) * v.weights.y;
         snrm += mul_3x4_dir(bm.row0, bm.row1, bm.row2, v.normal) * v.weights.y;
+        stan += mul_3x4_dir(bm.row0, bm.row1, bm.row2, v.tangent.xyz) * v.weights.y;
         wsum += v.weights.y;
     }
     if (v.weights.z > 0.0) {
         let bm = bone_matrices[bbase + min(v.joints.z, bmax)];
         spos += mul_3x4_pos(bm.row0, bm.row1, bm.row2, v.pos) * v.weights.z;
         snrm += mul_3x4_dir(bm.row0, bm.row1, bm.row2, v.normal) * v.weights.z;
+        stan += mul_3x4_dir(bm.row0, bm.row1, bm.row2, v.tangent.xyz) * v.weights.z;
         wsum += v.weights.z;
     }
     if (v.weights.w > 0.0) {
         let bm = bone_matrices[bbase + min(v.joints.w, bmax)];
         spos += mul_3x4_pos(bm.row0, bm.row1, bm.row2, v.pos) * v.weights.w;
         snrm += mul_3x4_dir(bm.row0, bm.row1, bm.row2, v.normal) * v.weights.w;
+        stan += mul_3x4_dir(bm.row0, bm.row1, bm.row2, v.tangent.xyz) * v.weights.w;
         wsum += v.weights.w;
     }
     if (wsum < 1e-4) {
-        return array<vec3f, 2>(v.pos, v.normal);
+        return array<vec3f, 3>(v.pos, v.normal, v.tangent.xyz);
     }
-    return array<vec3f, 2>(spos, snrm);
+    return array<vec3f, 3>(spos, snrm, stan);
+}
+
+fn transform_world_tangent(r0: vec4f, r1: vec4f, r2: vec4f, local_tan: vec3f, handed_w: f32) -> vec4f {
+    if (dot(local_tan, local_tan) <= 1e-6) {
+        return vec4f(0.0);
+    }
+    let wt = mul_3x4_dir(r0, r1, r2, local_tan);
+    let wt_len_sq = dot(wt, wt);
+    if (wt_len_sq <= 1e-6) {
+        return vec4f(0.0);
+    }
+    let det_m = dot(r0.xyz, cross(r1.xyz, r2.xyz));
+    let det_sign = select(-1.0, 1.0, det_m >= 0.0);
+    let sign_w = select(-1.0, 1.0, handed_w >= 0.0) * det_sign;
+    return vec4f(wt * inverseSqrt(wt_len_sq), sign_w);
 }
 
 // --- Pass 1: 2-Cascade Shadow Depth (Near +-22 m + Far +-105 m) ---
@@ -171,13 +194,13 @@ fn eval_skin_pos_nrm(v: SkinnedVertIn) -> array<vec3f, 2> {
 }
 
 @vertex fn vs_skinned_shadow(v: SkinnedVertIn) -> @builtin(position) vec4f {
-    let skinned = eval_skin_pos_nrm(v);
+    let skinned = eval_skin_pos_nrm_tan(v);
     let world = mul_3x4_pos(v.row0, v.row1, v.row2, skinned[0]);
     return frame.sun_view_proj * vec4f(world, 1.0);
 }
 
 @vertex fn vs_skinned_shadow_near(v: SkinnedVertIn) -> @builtin(position) vec4f {
-    let skinned = eval_skin_pos_nrm(v);
+    let skinned = eval_skin_pos_nrm_tan(v);
     let world = mul_3x4_pos(v.row0, v.row1, v.row2, skinned[0]);
     return frame.sun_view_proj_near * vec4f(world, 1.0);
 }
@@ -565,11 +588,12 @@ fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic:
     out.uv = v.uv;
     out.tint = v.tint;
     out.mat_params = v.mat_params;
+    out.tangent = transform_world_tangent(v.row0, v.row1, v.row2, v.tangent.xyz, v.tangent.w);
     return out;
 }
 
 @vertex fn vs_skinned_main(v: SkinnedVertIn) -> MeshVertOut {
-    let skinned = eval_skin_pos_nrm(v);
+    let skinned = eval_skin_pos_nrm_tan(v);
     var world = mul_3x4_pos(v.row0, v.row1, v.row2, skinned[0]);
     if (draw_material.x != 0u && (draw_material.y & MAT_FLAG_WIND_WPO) != 0u) {
         let mat = materials[draw_material.x];
@@ -592,6 +616,7 @@ fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic:
     out.uv = v.uv;
     out.tint = v.tint;
     out.mat_params = v.mat_params;
+    out.tangent = transform_world_tangent(v.row0, v.row1, v.row2, skinned[2], v.tangent.w);
     return out;
 }
 
@@ -619,11 +644,14 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let v = normalize(-in.world);
 
         var n_geom = normalize(in.normal);
+        var world_tangent = in.tangent;
         let two_sided_u = (uflags & (MAT_FLAG_TWO_SIDED | MAT_FLAG_TWO_SIDED_FOLIAGE)) != 0u;
         if (two_sided_u && dot(n_geom, v) < 0.0) {
             n_geom = -n_geom;
+            world_tangent.w = -world_tangent.w;
         } else if (!front_facing && !two_sided_u) {
             n_geom = -n_geom;
+            world_tangent.w = -world_tangent.w;
         }
 
         let uv_scale = max(mat.coat_wetness_uv.w, 1e-3);
@@ -664,8 +692,19 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
                     (uflags & MAT_FLAG_NORMAL_IS_BC5) != 0u,
                     mat.pbr_scalars.w,
                 );
-                // Explicit vertex tangents absent -> MikkTSpace screen-space cotangent frame via dpdx/dpdy.
-                world_normal = apply_tangent_normal(n_geom, vec4<f32>(0.0), in.world, scaled_uv, ts_n);
+                // Real per-vertex tangent TBN (B = cross(N, T) * tangent.w) whenever dot(T, T) > 0.25;
+                // falls back to screen-space cotangent derivatives only when vertex tangents are absent/collinear.
+                var safe_tangent = vec4f(0.0);
+                let tan_len_sq = dot(world_tangent.xyz, world_tangent.xyz);
+                if (tan_len_sq > 0.25) {
+                    let t_unit = world_tangent.xyz * inverseSqrt(tan_len_sq);
+                    let t_ortho = t_unit - n_geom * dot(n_geom, t_unit);
+                    let ortho_sq = dot(t_ortho, t_ortho);
+                    if (ortho_sq > 1e-4) {
+                        safe_tangent = vec4f(t_ortho * inverseSqrt(ortho_sq), world_tangent.w);
+                    }
+                }
+                world_normal = apply_tangent_normal(n_geom, safe_tangent, in.world, scaled_uv, ts_n);
             }
         }
 

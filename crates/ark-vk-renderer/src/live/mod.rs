@@ -39,22 +39,26 @@ use resources::{
     FallbackPbrTextures, SnapshotRecorder, SwapchainInteropTargets,
 };
 
-/// Vertex format for persistent cached static, skeletal, and landscape GPU meshes (32 bytes).
+/// Vertex format for persistent cached static, skeletal, and landscape GPU meshes (48 bytes).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct LiveVertex {
     pub pos: [f32; 3],
     pub normal: [f32; 3],
     pub uv: [f32; 2],
+    /// World/local tangent `TangentX` (`xyz`) + bitangent handedness sign `w` (`+1.0` or `-1.0`; `B = cross(N, T) * w`).
+    pub tangent: [f32; 4],
 }
 
-/// Vertex format for GPU-skinned skeletal meshes (64 bytes, 4 bone influences).
+/// Vertex format for GPU-skinned skeletal meshes (80 bytes, 4 bone influences + tangent basis).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Pod, Zeroable)]
 pub struct LiveSkinnedVertex {
     pub pos: [f32; 3],
     pub normal: [f32; 3],
     pub uv: [f32; 2],
+    /// Bind-pose tangent `TangentX` (`xyz`) + bitangent handedness sign `w` (`+1.0` or `-1.0`).
+    pub tangent: [f32; 4],
     pub joints: [u32; 4],
     pub weights: [f32; 4],
 }
@@ -463,6 +467,16 @@ pub enum LiveTextureFormat {
     Bc3Srgb,
     Bc7Srgb,
     R8Unorm,
+    /// Linear BC1 / DXT1 (8 B per 4x4 block; 8x VRAM savings vs RGBA8 for linear masks).
+    Bc1Unorm,
+    /// Linear BC3 / DXT5 (16 B per 4x4 block; 4x VRAM savings vs RGBA8 for ORM/masks).
+    Bc3Unorm,
+    /// Linear BC4 / ATI1 single-channel (8 B per 4x4 block; 8x VRAM savings for scalar masks).
+    Bc4Unorm,
+    /// Linear BC5 / ATI2 2-channel RG (16 B per 4x4 block; 4x VRAM savings for UE5 `TC_Normalmap`).
+    Bc5Unorm,
+    /// Linear BC7 (16 B per 4x4 block; 4x VRAM savings for high-precision linear ORM/masks).
+    Bc7Unorm,
 }
 
 /// Per-material GPU texture & `UniversalMaterialGpu` storage-buffer binding descriptor.
@@ -1217,16 +1231,19 @@ mod tests {
                 pos: [-50.0, 200.0, -20.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [50.0, 200.0, -20.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [0.0, 200.0, 80.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.5, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
         ];
         let mesh_indices = [0u32, 1, 2];
@@ -1238,21 +1255,25 @@ mod tests {
                 pos: [-500.0, 100.0, -40.0],
                 normal: [0.0, 0.0, 1.0],
                 uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [500.0, 100.0, -40.0],
                 normal: [0.0, 0.0, 1.0],
                 uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [500.0, 900.0, 40.0],
                 normal: [0.0, 0.0, 1.0],
                 uv: [1.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [-500.0, 900.0, 40.0],
                 normal: [0.0, 0.0, 1.0],
                 uv: [0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
         ];
         backend.upload_mesh(2, &land_verts, &[0, 1, 2, 0, 2, 3]);
@@ -1335,6 +1356,7 @@ mod tests {
                 pos: [-30.0, 150.0, -10.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
                 joints: [0, 0, 0, 0],
                 weights: [1.0, 0.0, 0.0, 0.0],
             },
@@ -1342,6 +1364,7 @@ mod tests {
                 pos: [30.0, 150.0, -10.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
                 joints: [0, 0, 0, 0],
                 weights: [1.0, 0.0, 0.0, 0.0],
             },
@@ -1349,6 +1372,7 @@ mod tests {
                 pos: [0.0, 150.0, 40.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.5, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
                 joints: [0, 0, 0, 0],
                 weights: [1.0, 0.0, 0.0, 0.0],
             },
@@ -1479,16 +1503,19 @@ mod tests {
                 pos: [-180.0, 200.0, -80.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [180.0, 200.0, -80.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [0.0, 200.0, 140.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.5, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
         ];
         backend.upload_mesh(1, &mesh_verts, &[0, 1, 2]);
@@ -1613,21 +1640,25 @@ mod tests {
                 pos: [-120.0, 200.0, -40.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [120.0, 200.0, -40.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [120.0, 200.0, 220.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [1.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [-120.0, 200.0, 220.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
         ];
         backend.upload_mesh(100, &quad_verts, &[0, 1, 2, 0, 2, 3]);
@@ -2072,21 +2103,25 @@ mod tests {
                 pos: [-45.0, 220.0, -50.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [45.0, 220.0, -50.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [45.0, 220.0, 180.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [1.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [-45.0, 220.0, 180.0],
                 normal: [0.0, -1.0, 0.0],
                 uv: [0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
         ];
         backend.upload_mesh(701, &pillar_verts, &[0, 1, 2, 0, 2, 3]);
@@ -2191,21 +2226,25 @@ mod tests {
                 pos: [0.0, 0.0, 0.0],
                 normal: [0.0, 0.0, 1.0],
                 uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [1000.0, 0.0, 0.0],
                 normal: [0.0, 0.0, 1.0],
                 uv: [25.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [1000.0, 1000.0, 0.0],
                 normal: [0.0, 0.0, 1.0],
                 uv: [25.0, 25.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
             LiveVertex {
                 pos: [0.0, 1000.0, 0.0],
                 normal: [0.0, 0.0, 1.0],
                 uv: [0.0, 25.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
             },
         ];
         const TILE_KEY: u64 = (1u64 << 63) | 0x4200;
@@ -2410,18 +2449,18 @@ mod tests {
 
         src.enable_snapshot_capture();
         let quad_verts = [
-            LiveVertex { pos: [-90.0, 220.0, -30.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0] },
-            LiveVertex { pos: [90.0, 220.0, -30.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0] },
-            LiveVertex { pos: [90.0, 220.0, 140.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 1.0] },
-            LiveVertex { pos: [-90.0, 220.0, 140.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 1.0] },
+            LiveVertex { pos: [-90.0, 220.0, -30.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [90.0, 220.0, -30.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [90.0, 220.0, 140.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [-90.0, 220.0, 140.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
         ];
         src.upload_mesh(100, &quad_verts, &[0, 1, 2, 0, 2, 3]);
         const TILE_KEY: u64 = (1u64 << 63) | 0x77;
         let land_verts = [
-            LiveVertex { pos: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0] },
-            LiveVertex { pos: [1000.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [10.0, 0.0] },
-            LiveVertex { pos: [1000.0, 1000.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [10.0, 10.0] },
-            LiveVertex { pos: [0.0, 1000.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 10.0] },
+            LiveVertex { pos: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [1000.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [10.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [1000.0, 1000.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [10.0, 10.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [0.0, 1000.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 10.0], tangent: [1.0, 0.0, 0.0, 1.0] },
         ];
         src.upload_mesh(TILE_KEY, &land_verts, &[0, 1, 2, 0, 2, 3]);
 
@@ -2559,5 +2598,203 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn live_backend_vertex_tangents_drive_directx_normal_tbn_on_static_and_skinned_meshes() {
+        use ark_material_bridge::{
+            translate_material, MaterialTableBuilder, RawUeMaterialSnapshot, TextureCompression,
+            TexturePixelFormat, TextureSlot,
+        };
+
+        let Ok(mut backend) = LiveBackend::new(128, 128) else {
+            return; // Skip if no Vulkan adapter available.
+        };
+
+        // Top-left-origin UE5 UV quad facing -Y:
+        //   +U goes +X (T = [1, 0, 0]), +V goes -Z (B = [0, 0, -1]).
+        //   cross(N, T) = cross((0, -1, 0), (1, 0, 0)) = (0, 0, +1) => w = -1.0 gives B = (0, 0, -1).
+        let make_quad = |tangent: [f32; 4]| -> [LiveVertex; 4] {
+            [
+                LiveVertex { pos: [-120.0, 200.0, 120.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent },
+                LiveVertex { pos: [120.0, 200.0, 120.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent },
+                LiveVertex { pos: [120.0, 200.0, -120.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 1.0], tangent },
+                LiveVertex { pos: [-120.0, 200.0, -120.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 1.0], tangent },
+            ]
+        };
+        let make_skinned_quad = |tangent: [f32; 4]| -> [LiveSkinnedVertex; 4] {
+            make_quad(tangent).map(|v| LiveSkinnedVertex {
+                pos: v.pos,
+                normal: v.normal,
+                uv: v.uv,
+                tangent: v.tangent,
+                joints: [0, 0, 0, 0],
+                weights: [1.0, 0.0, 0.0, 0.0],
+            })
+        };
+
+        const MESH_POS_UP: u64 = 901;
+        const MESH_FLIPPED: u64 = 902;
+        const MESH_FALLBACK: u64 = 903;
+        const SKEL_POS_UP: u64 = 904;
+        const SKEL_FLIPPED: u64 = 905;
+        let idx = [0u32, 1, 2, 0, 2, 3];
+        backend.upload_mesh(MESH_POS_UP, &make_quad([1.0, 0.0, 0.0, -1.0]), &idx);
+        backend.upload_mesh(MESH_FLIPPED, &make_quad([1.0, 0.0, 0.0, 1.0]), &idx);
+        backend.upload_mesh(MESH_FALLBACK, &make_quad([0.0, 0.0, 0.0, 0.0]), &idx);
+        backend.upload_skinned_mesh(SKEL_POS_UP, &make_skinned_quad([1.0, 0.0, 0.0, -1.0]), &idx);
+        backend.upload_skinned_mesh(SKEL_FLIPPED, &make_skinned_quad([1.0, 0.0, 0.0, 1.0]), &idx);
+
+        // Mid-gray albedo + DirectX -Y normal map with strong dark green (G = 20 -> ny_dx < 0 -> tilts -B = +Z UP!).
+        let albedo_px = [170u8, 170, 170, 255].repeat(16);
+        let dx_up_normal_px = [128u8, 20, 160, 255].repeat(16);
+        assert!(backend.upload_texture(
+            910,
+            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Srgb, bytes: &albedo_px }
+        ));
+        assert!(backend.upload_texture(
+            911,
+            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Unorm, bytes: &dx_up_normal_px }
+        ));
+
+        let mut table = MaterialTableBuilder::new();
+        let _ = table.insert(0, UniversalMaterialGpu::default());
+        let mat_snap = RawUeMaterialSnapshot::new("MI_Tangent_TBN_Test")
+            .with_texture(TextureSlot::new("BaseColor", "T_D", 910, TexturePixelFormat::Rgba8, Some(true), 4, 4))
+            .with_texture(
+                TextureSlot::new("Normal", "T_N", 911, TexturePixelFormat::Bc5, Some(false), 4, 4)
+                    .with_compression(TextureCompression::Normalmap),
+            );
+        let tr = translate_material(&mat_snap);
+        let slot = table.insert(920, tr.gpu);
+        backend.upload_universal_materials(table.as_slice(), table.table_hash());
+        backend.register_material_binding(
+            920,
+            LiveMaterialBinding {
+                material_slot: slot.0,
+                feature_flags: tr.feature_flags.bits(),
+                albedo_tex_key: 910,
+                normal_tex_key: 911,
+                orm_tex_key: 0,
+                emissive_tex_key: 0,
+            },
+        );
+
+        let vp: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let inv_vp = mat4_inverse(&vp).unwrap();
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        // Steep overhead sun (+Z) slightly in front (-Y): normal tilted UP (+Z) is brightly lit,
+        // normal tilted DOWN (-Z) is in deep shadow!
+        let overhead_sun = [0.0, -0.25, 0.968];
+
+        let render_static = |backend: &mut LiveBackend, mesh_key: u64| -> f32 {
+            let pkt = LiveFramePacket {
+                view_projection: vp,
+                inv_view_projection: inv_vp,
+                camera_world_z: 150.0,
+                water_level_rel_z: -500.0,
+                water_enabled: false,
+                time_seconds: 0.0,
+                sun_direction: overhead_sun,
+                sun_color: [1.0, 0.98, 0.94],
+                sun_intensity: 4.5,
+                instances: vec![LiveInstance {
+                    rows: ident,
+                    tint: [1.0, 1.0, 1.0, 0.0],
+                    material_params: [0.8, 0.0, 0.0, 0.0],
+                }],
+                skinned_instances: Vec::new(),
+                bone_matrices: Vec::new(),
+                lights: Vec::new(),
+                draws: vec![LiveMeshDraw {
+                    mesh_key,
+                    texture_key: 920,
+                    indices: 0..6,
+                    instances: 0..1,
+                    alpha_masked: false,
+                    two_sided: true,
+                    cast_shadow: false,
+                    near_shadow: false,
+                    shadow_only: false,
+                }],
+                skinned_draws: Vec::new(),
+                landscape_draws: Vec::new(),
+            };
+            let rgba = backend.render(&pkt).expect("render static tangent test").rgba;
+            let px = (64 * 128 + 64) * 4;
+            0.299 * f32::from(rgba[px]) + 0.587 * f32::from(rgba[px + 1]) + 0.114 * f32::from(rgba[px + 2])
+        };
+
+        let render_skinned = |backend: &mut LiveBackend, mesh_key: u64| -> f32 {
+            let pkt = LiveFramePacket {
+                view_projection: vp,
+                inv_view_projection: inv_vp,
+                camera_world_z: 150.0,
+                water_level_rel_z: -500.0,
+                water_enabled: false,
+                time_seconds: 0.0,
+                sun_direction: overhead_sun,
+                sun_color: [1.0, 0.98, 0.94],
+                sun_intensity: 4.5,
+                instances: Vec::new(),
+                skinned_instances: vec![LiveSkinnedInstance {
+                    rows: ident,
+                    tint: [1.0, 1.0, 1.0, 0.0],
+                    material_params: [0.8, 0.0, 0.0, 0.0],
+                    bone_base: 0,
+                    bone_count: 1,
+                    _pad: [0; 2],
+                }],
+                bone_matrices: vec![LiveBoneMatrix {
+                    row0: [1.0, 0.0, 0.0, 0.0],
+                    row1: [0.0, 1.0, 0.0, 0.0],
+                    row2: [0.0, 0.0, 1.0, 0.0],
+                }],
+                lights: Vec::new(),
+                draws: Vec::new(),
+                skinned_draws: vec![LiveSkinnedDraw {
+                    mesh_key,
+                    texture_key: 920,
+                    indices: 0..6,
+                    instances: 0..1,
+                    alpha_masked: false,
+                    two_sided: true,
+                    cast_shadow: false,
+                    shadow_only: false,
+                }],
+                landscape_draws: Vec::new(),
+            };
+            let rgba = backend.render(&pkt).expect("render skinned tangent test").rgba;
+            let px = (64 * 128 + 64) * 4;
+            0.299 * f32::from(rgba[px]) + 0.587 * f32::from(rgba[px + 1]) + 0.114 * f32::from(rgba[px + 2])
+        };
+
+        let luma_up = render_static(&mut backend, MESH_POS_UP);
+        let luma_flipped = render_static(&mut backend, MESH_FLIPPED);
+        let luma_fallback = render_static(&mut backend, MESH_FALLBACK);
+        assert!(
+            luma_up > luma_flipped + 25.0,
+            "real vertex tangent w=-1 (DirectX -Y bump UP toward +Z sun) must light far brighter than flipped w=+1 (up={luma_up:.1}, flipped={luma_flipped:.1})"
+        );
+        assert!(
+            (luma_up - luma_fallback).abs() < 6.0,
+            "explicit UV-aligned vertex tangent TBN must match screen-space cotangent fallback (explicit={luma_up:.1}, fallback={luma_fallback:.1})"
+        );
+
+        let skel_up = render_skinned(&mut backend, SKEL_POS_UP);
+        let skel_flipped = render_skinned(&mut backend, SKEL_FLIPPED);
+        assert!(
+            skel_up > skel_flipped + 25.0,
+            "skinned vertex tangent TBN in vs_skinned_main must light DirectX -Y bump UP brighter than flipped w=+1 (up={skel_up:.1}, flipped={skel_flipped:.1})"
+        );
     }
 }

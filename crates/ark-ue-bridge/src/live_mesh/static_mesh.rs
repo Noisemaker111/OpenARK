@@ -4,8 +4,8 @@ use crate::extract::{is_valid_user_range, MAX_SAFE_ARRAY_ELEMENTS};
 use crate::{MemoryReader, CLIENT_98_15_LAYOUT};
 
 use super::{
-    array_data, compute_smooth_normals, f16_to_f32, position_buffer, vertex_data_buffer,
-    MeshBuffers, MeshSection, MeshTriangles,
+    array_data, compute_mikkt_tangents, compute_smooth_normals, f16_to_f32, position_buffer,
+    vertex_data_buffer, MeshBuffers, MeshSection, MeshTriangles,
 };
 
 // FStaticMeshLODResources (verified via GetSectionFromStaticMesh 0x056B7A4E and Serialize 0x0364331A).
@@ -214,8 +214,11 @@ pub(super) fn read_triangles(
         return None;
     }
 
-    // Decode real UE5 vertex normals (TangentZ) if CPU-resident, else smooth computed normals.
+    // Decode real UE5 vertex normals (TangentZ.xyz) and tangents (TangentX.xyz + TangentZ.w
+    // bitangent handedness sign) if CPU-resident, else smooth computed normals + MikkTSpace tangents.
     let mut normals = Vec::new();
+    let mut tangents = Vec::new();
+    let mut has_degenerate_tangent = false;
     if tangents_ptr != 0 {
         let stride = if high_precision_tangents { 16 } else { 8 };
         let byte_len = vertex_count * stride;
@@ -223,30 +226,71 @@ pub(super) fn read_triangles(
             let mut raw = vec![0u8; byte_len];
             if reader.read_bytes(tangents_ptr, &mut raw) {
                 normals.reserve(vertex_count);
+                tangents.reserve(vertex_count);
                 if high_precision_tangents {
                     for chunk in raw.chunks_exact(16) {
-                        let x = i16::from_le_bytes([chunk[8], chunk[9]]) as f32 / 32767.0;
-                        let y = i16::from_le_bytes([chunk[10], chunk[11]]) as f32 / 32767.0;
-                        let z = i16::from_le_bytes([chunk[12], chunk[13]]) as f32 / 32767.0;
-                        let len_sq = x * x + y * y + z * z;
-                        if len_sq > 1e-6 && len_sq.is_finite() {
-                            let inv = len_sq.sqrt().recip();
-                            normals.push([x * inv, y * inv, z * inv]);
+                        let tx_raw = i16::from_le_bytes([chunk[0], chunk[1]]) as f32 / 32767.0;
+                        let ty_raw = i16::from_le_bytes([chunk[2], chunk[3]]) as f32 / 32767.0;
+                        let tz_raw = i16::from_le_bytes([chunk[4], chunk[5]]) as f32 / 32767.0;
+                        let nx = i16::from_le_bytes([chunk[8], chunk[9]]) as f32 / 32767.0;
+                        let ny = i16::from_le_bytes([chunk[10], chunk[11]]) as f32 / 32767.0;
+                        let nz = i16::from_le_bytes([chunk[12], chunk[13]]) as f32 / 32767.0;
+                        let w_raw = i16::from_le_bytes([chunk[14], chunk[15]]);
+                        let n = {
+                            let len_sq = nx * nx + ny * ny + nz * nz;
+                            if len_sq > 1e-6 && len_sq.is_finite() {
+                                let inv = len_sq.sqrt().recip();
+                                [nx * inv, ny * inv, nz * inv]
+                            } else {
+                                [0.0, 0.0, 1.0]
+                            }
+                        };
+                        normals.push(n);
+                        let ndt = n[0] * tx_raw + n[1] * ty_raw + n[2] * tz_raw;
+                        let ox = tx_raw - n[0] * ndt;
+                        let oy = ty_raw - n[1] * ndt;
+                        let oz = tz_raw - n[2] * ndt;
+                        let o_len_sq = ox * ox + oy * oy + oz * oz;
+                        if o_len_sq > 1e-6 && o_len_sq.is_finite() {
+                            let inv = o_len_sq.sqrt().recip();
+                            let sign_w = if w_raw < 0 { -1.0 } else { 1.0 };
+                            tangents.push([ox * inv, oy * inv, oz * inv, sign_w]);
                         } else {
-                            normals.push([0.0, 0.0, 1.0]);
+                            has_degenerate_tangent = true;
+                            tangents.push([0.0; 4]);
                         }
                     }
                 } else {
                     for chunk in raw.chunks_exact(8) {
-                        let x = (chunk[4] as i8) as f32 / 127.0;
-                        let y = (chunk[5] as i8) as f32 / 127.0;
-                        let z = (chunk[6] as i8) as f32 / 127.0;
-                        let len_sq = x * x + y * y + z * z;
-                        if len_sq > 1e-6 && len_sq.is_finite() {
-                            let inv = len_sq.sqrt().recip();
-                            normals.push([x * inv, y * inv, z * inv]);
+                        let tx_raw = (chunk[0] as i8) as f32 / 127.0;
+                        let ty_raw = (chunk[1] as i8) as f32 / 127.0;
+                        let tz_raw = (chunk[2] as i8) as f32 / 127.0;
+                        let nx = (chunk[4] as i8) as f32 / 127.0;
+                        let ny = (chunk[5] as i8) as f32 / 127.0;
+                        let nz = (chunk[6] as i8) as f32 / 127.0;
+                        let w_raw = chunk[7] as i8;
+                        let n = {
+                            let len_sq = nx * nx + ny * ny + nz * nz;
+                            if len_sq > 1e-6 && len_sq.is_finite() {
+                                let inv = len_sq.sqrt().recip();
+                                [nx * inv, ny * inv, nz * inv]
+                            } else {
+                                [0.0, 0.0, 1.0]
+                            }
+                        };
+                        normals.push(n);
+                        let ndt = n[0] * tx_raw + n[1] * ty_raw + n[2] * tz_raw;
+                        let ox = tx_raw - n[0] * ndt;
+                        let oy = ty_raw - n[1] * ndt;
+                        let oz = tz_raw - n[2] * ndt;
+                        let o_len_sq = ox * ox + oy * oy + oz * oz;
+                        if o_len_sq > 1e-6 && o_len_sq.is_finite() {
+                            let inv = o_len_sq.sqrt().recip();
+                            let sign_w = if w_raw < 0 { -1.0 } else { 1.0 };
+                            tangents.push([ox * inv, oy * inv, oz * inv, sign_w]);
                         } else {
-                            normals.push([0.0, 0.0, 1.0]);
+                            has_degenerate_tangent = true;
+                            tangents.push([0.0; 4]);
                         }
                     }
                 }
@@ -255,6 +299,7 @@ pub(super) fn read_triangles(
     }
     if normals.len() != positions.len() {
         normals = compute_smooth_normals(&positions, &indices);
+        tangents.clear();
     }
 
     // Decode real UE5 UV0 channel if CPU-resident, else planar box-projected UVs from positions.
@@ -293,6 +338,19 @@ pub(super) fn read_triangles(
             .collect();
     }
 
+    // Populate deterministic UV-aligned MikkTSpace tangents when the packed UE5 tangent stream is
+    // absent, or repair any individual vertex whose packed TangentX was zero/collinear with N.
+    if tangents.len() != positions.len() {
+        tangents = compute_mikkt_tangents(&positions, &normals, &uvs, &indices);
+    } else if has_degenerate_tangent {
+        let fallback = compute_mikkt_tangents(&positions, &normals, &uvs, &indices);
+        for (dst, src) in tangents.iter_mut().zip(fallback) {
+            if dst[0] * dst[0] + dst[1] * dst[1] + dst[2] * dst[2] <= 0.25 {
+                *dst = src;
+            }
+        }
+    }
+
     let mut sections = read_static_sections(reader, lod_ptr, indices.len() as u32);
     if sections.is_empty() {
         sections.push(MeshSection {
@@ -305,6 +363,7 @@ pub(super) fn read_triangles(
     Some(MeshTriangles {
         positions,
         normals,
+        tangents,
         uvs,
         indices,
         sections,
@@ -630,13 +689,155 @@ pub fn decimate_mesh_far_lod(src: &MeshTriangles) -> Option<MeshTriangles> {
     if indices.len() < 12 || indices.len() * 10 >= src.indices.len() * 8 {
         return None;
     }
+    let tangents = compute_mikkt_tangents(&positions, &normals, &rep_uv, &indices);
     Some(MeshTriangles {
         positions,
         normals,
+        tangents,
         uvs: rep_uv,
         indices,
         sections,
         render_data_ptr: src.render_data_ptr,
         lod_index: src.lod_index.saturating_add(1),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SliceMemory;
+
+    fn build_static_mesh_mem(
+        tangents_raw: Option<(&[u8], bool)>,
+        uvs_raw: Option<&[[f32; 2]]>,
+    ) -> (u64, u64, Vec<u8>) {
+        const BASE: u64 = 0x20_0000;
+        const MESH: u64 = BASE;
+        const RENDER_DATA: u64 = BASE + 0x200;
+        const LOD_ARR: u64 = BASE + 0x240;
+        const LOD: u64 = BASE + 0x300;
+        const POS_STOR: u64 = BASE + 0x600;
+        const POS_DATA: u64 = BASE + 0x640;
+        const IDX_DATA: u64 = BASE + 0x6A0;
+        const TAN_STOR: u64 = BASE + 0x700;
+        const TAN_DATA: u64 = BASE + 0x740;
+        const UV_STOR: u64 = BASE + 0x800;
+        const UV_DATA: u64 = BASE + 0x840;
+
+        let mut buf = vec![0u8; 0x1000];
+        let mut put = |addr: u64, bytes: &[u8]| {
+            let off = (addr - BASE) as usize;
+            buf[off..off + bytes.len()].copy_from_slice(bytes);
+        };
+
+        put(MESH + STATIC_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        put(RENDER_DATA, &LOD_ARR.to_le_bytes());
+        put(RENDER_DATA + 8, &1i32.to_le_bytes());
+        put(RENDER_DATA + 12, &1i32.to_le_bytes());
+        put(LOD_ARR, &LOD.to_le_bytes());
+
+        // UE5 Z-up wall facing -X: p0=(0,0,10), p1=(0,10,10), p2=(0,0,0), winding [0,2,1] -> N=(-1,0,0).
+        // With standard top-left UVs (0,0), (1,0), (0,1): T = +Y (0,1,0), B = -Z (0,0,-1).
+        let positions: [[f32; 3]; 3] = [[0.0, 0.0, 10.0], [0.0, 10.0, 10.0], [0.0, 0.0, 0.0]];
+        for (i, p) in positions.iter().enumerate() {
+            for k in 0..3 {
+                put(POS_DATA + (i * 12 + k * 4) as u64, &p[k].to_le_bytes());
+            }
+        }
+        for (i, idx) in [0u16, 2, 1].iter().enumerate() {
+            put(IDX_DATA + (i * 2) as u64, &idx.to_le_bytes());
+        }
+        put(POS_STOR + 0x10, &POS_DATA.to_le_bytes());
+        put(POS_STOR + 0x18, &3i32.to_le_bytes());
+        put(LOD + POSITION_STORAGE, &POS_STOR.to_le_bytes());
+        put(LOD + POSITION_DATA, &POS_DATA.to_le_bytes());
+        put(LOD + POSITION_STRIDE, &12i32.to_le_bytes());
+        put(LOD + POSITION_COUNT, &3i32.to_le_bytes());
+        put(LOD + INDEX_DATA, &IDX_DATA.to_le_bytes());
+        put(LOD + INDEX_BYTES, &6i32.to_le_bytes());
+        put(LOD + INDEX_WIDE, &[0u8]);
+        put(LOD + SMVB_NUM_VERTICES, &3i32.to_le_bytes());
+
+        if let Some((raw, high_prec)) = tangents_raw {
+            put(TAN_DATA, raw);
+            put(TAN_STOR + 0x10, &TAN_DATA.to_le_bytes());
+            put(TAN_STOR + 0x18, &3i32.to_le_bytes());
+            put(LOD + SMVB_TANGENTS_STORAGE, &TAN_STOR.to_le_bytes());
+            put(LOD + SMVB_TANGENTS_PTR, &TAN_DATA.to_le_bytes());
+            put(LOD + SMVB_HIGH_PRECISION_TANGENTS, &[u8::from(high_prec)]);
+        }
+
+        if let Some(uvs) = uvs_raw {
+            for (i, uv) in uvs.iter().enumerate() {
+                put(UV_DATA + (i * 8) as u64, &uv[0].to_le_bytes());
+                put(UV_DATA + (i * 8 + 4) as u64, &uv[1].to_le_bytes());
+            }
+            put(UV_STOR + 0x10, &UV_DATA.to_le_bytes());
+            put(UV_STOR + 0x18, &3i32.to_le_bytes());
+            put(LOD + SMVB_TEXCOORD_STORAGE, &UV_STOR.to_le_bytes());
+            put(LOD + SMVB_TEXCOORD_PTR, &UV_DATA.to_le_bytes());
+            put(LOD + SMVB_NUM_TEXCOORDS, &1i32.to_le_bytes());
+            put(LOD + SMVB_FULL_PRECISION_UVS, &[1u8]);
+        }
+
+        (BASE, MESH, buf)
+    }
+
+    #[test]
+    fn static_mesh_extracts_packed_8b_and_16b_tangent_x_and_handedness_w() {
+        // 8-byte FPackedNormal: TangentX = (0, +1, 0), TangentZ = (-1, 0, 0) with alternating w = +1 / -1.
+        let mut raw8 = Vec::new();
+        for &w in &[127i8, -127i8, 127i8] {
+            raw8.extend_from_slice(&[0u8, 127u8, 0u8, 0u8, (-127i8) as u8, 0u8, 0u8, w as u8]);
+        }
+        let (base8, mesh8, buf8) = build_static_mesh_mem(Some((&raw8, false)), None);
+        let tri8 = static_mesh_triangles(&SliceMemory::new(base8, &buf8), mesh8)
+            .expect("decode 8-byte packed tangents");
+        assert_eq!(tri8.tangents.len(), 3);
+        for (i, &exp_w) in [1.0f32, -1.0, 1.0].iter().enumerate() {
+            let t = tri8.tangents[i];
+            assert!(t[0].abs() < 1e-4 && (t[1] - 1.0).abs() < 1e-4 && t[2].abs() < 1e-4, "t[{i}]={t:?}");
+            assert_eq!(t[3], exp_w, "handedness sign mismatch at vertex {i}");
+        }
+
+        // 16-byte FPackedRGBA16N: TangentX = (0, 0, +1), TangentZ = (-1, 0, 0), w = -32767.
+        let mut raw16 = Vec::new();
+        for _ in 0..3 {
+            for v in [0i16, 0, 32767, 0, -32767, 0, 0, -32767] {
+                raw16.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let (base16, mesh16, buf16) = build_static_mesh_mem(Some((&raw16, true)), None);
+        let tri16 = static_mesh_triangles(&SliceMemory::new(base16, &buf16), mesh16)
+            .expect("decode 16-byte packed tangents");
+        assert_eq!(tri16.tangents.len(), 3);
+        for t in &tri16.tangents {
+            assert!(t[0].abs() < 1e-4 && t[1].abs() < 1e-4 && (t[2] - 1.0).abs() < 1e-4, "t={t:?}");
+            assert_eq!(t[3], -1.0);
+        }
+    }
+
+    #[test]
+    fn static_mesh_synthesizes_mikkt_uv_tangents_and_mirrored_handedness_when_unpacked() {
+        // Unmirrored UVs: +u -> +Y, +v -> -Z, N -> -X => T = (0, 1, 0), B = cross(N, T) * (+1) = (0, 0, -1).
+        let uvs_std = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        let (base, mesh, buf) = build_static_mesh_mem(None, Some(&uvs_std));
+        let tri = static_mesh_triangles(&SliceMemory::new(base, &buf), mesh)
+            .expect("synthesize MikkTSpace tangents");
+        assert_eq!(tri.tangents.len(), 3);
+        for t in &tri.tangents {
+            assert!(t[0].abs() < 1e-4 && (t[1] - 1.0).abs() < 1e-4 && t[2].abs() < 1e-4, "t={t:?}");
+            assert_eq!(t[3], 1.0);
+        }
+
+        // Mirrored UVs: +u -> -Y, +v -> -Z, N -> -X => T = (0, -1, 0), cross(N, T) = (0, 0, +1) => w = -1.0!
+        let uvs_mir = [[1.0, 0.0], [0.0, 0.0], [1.0, 1.0]];
+        let (base_m, mesh_m, buf_m) = build_static_mesh_mem(None, Some(&uvs_mir));
+        let tri_m = static_mesh_triangles(&SliceMemory::new(base_m, &buf_m), mesh_m)
+            .expect("synthesize mirrored MikkTSpace tangents");
+        for t in &tri_m.tangents {
+            assert!(t[0].abs() < 1e-4 && (t[1] + 1.0).abs() < 1e-4 && t[2].abs() < 1e-4, "t={t:?}");
+            assert_eq!(t[3], -1.0);
+        }
+    }
 }
