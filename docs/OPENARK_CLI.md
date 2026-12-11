@@ -22,6 +22,7 @@ stdout/stderr/exit code. Internal commands always print capped summaries.
 | Command | What it replaces |
 |---|---|
 | `openark pack <crate\|path>` | git status/log + pub symbol map + built artifacts in one screen (née `dev.ts ctx`) |
+| `openark handoff <phase> <track>` | Current scope from the master board and worktree checkpoint |
 | `openark symbols <path...>` | read/grep symbol hunts — `file:line pub kind name` lines |
 | `openark files <path>` | per-file line-count probes |
 | `openark artifacts <stem> [--all]` | directory-listing "where is the DLL" hunts (+ sha256, newest per kind) |
@@ -55,6 +56,25 @@ resolve by cwd repo first; `--repo=` overrides.
 
 Retired: the old standalone dev tool (2026-12-10) — its commands live on as
 `pack` / `symbols` / `files` / `artifacts` / `verify` above.
+
+## Start or resume a track
+
+Run `openark handoff 2 2` before briefing or resuming Phase 2 · Track 2.
+Use the current board entry and the relevant source pointers in the brief.
+Add `openark pack <crate>` when the worker needs a live code or artifact lookup.
+
+Before switching sessions, save a short Markdown checkpoint with
+`openark handoff 2 2 --save notes.md`. Include decisions with their owning
+files, verification with commit or receipt references, dead ends worth
+avoiding, and the next action. Use `--dry-run` to preview an update. A save
+replaces the previous checkpoint for that track. Keep secrets and game data
+out of notes.
+
+Run the same read command in the same worktree to resume. The checkpoint is
+local to that worktree and a change to the track row or HEAD is flagged on
+read. Across worktrees or machines, carry the brief with links to committed
+work and proof. Record durable decisions and evidence in the owning files
+or checks. See [the memory fact-check](research/2026-12-10-openark-memory.md).
 
 ## What agents actually ran (ranked audit, 2026-12-10)
 
@@ -90,7 +110,5 @@ classification of the longest blocks plus topic tagging:
   upgrading a frozen-legacy crate; plus transport/quote flailing and
   compute-queue contemplation.
 
-Root cause is memory: nothing persists findings across waves/sessions, so
-every subagent pays full tuition — re-reads, re-verifies, re-plans. `pack`
-is the first persistent findings surface; briefs should also carry an
-"already decided / already verified" section sourced from it.
+The audit observed repeated discovery and re-planning. `pack` reads current
+code and artifacts. `handoff` carries source and proof pointers between sessions.
