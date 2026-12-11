@@ -1119,3 +1119,87 @@ pub fn verify_wgsl_normal_y_code(wgsl: &str) -> NormalYConvention {
         NormalYConvention::OpenGLPlusY
     }
 }
+
+// =============================================================================
+// Real-Shader Vulkan 1.3 Pass Execution Receipts (`pass_receipts.json`)
+// =============================================================================
+
+/// Schema version for live `pass_receipts.json` emitted by `asa-client-prof` real-shader cutover.
+pub const REAL_SHADER_RECEIPT_SCHEMA_VERSION: u32 = 1;
+
+/// Cumulative telemetry block inside `pass_receipts.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RealShaderCutoverTelemetry {
+    pub active: bool,
+    pub registered_psos: usize,
+    #[serde(default)]
+    pub skipped_mesh_psos: u64,
+    pub cutover_passes: u64,
+    pub shadow_passes: u64,
+    pub native_fallback_passes: u64,
+    pub total_vulkan_gpu_ms: f64,
+    #[serde(default)]
+    pub last_error: Option<String>,
+}
+
+/// Per-pass execution receipt entry inside `pass_receipts.json`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RealShaderPassReceipt {
+    pub frame_index: u64,
+    pub pass_name: String,
+    pub pass_signature: String,
+    pub pso_hash: String,
+    #[serde(default)]
+    pub spirv_hash: String,
+    #[serde(default)]
+    pub e010_receipt_hash: Option<String>,
+    pub decision: String,
+    pub fallback_reason: String,
+    pub executed_on_vulkan: bool,
+    pub replaced_native: bool,
+    pub vulkan_gpu_ms: f64,
+    #[serde(default)]
+    pub acquire_fence_value: u64,
+    #[serde(default)]
+    pub signal_fence_value: u64,
+    #[serde(default)]
+    pub imported_resource_count: usize,
+}
+
+/// Complete real-shader Vulkan 1.3 pass receipts evidence file (`pass_receipts.json`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RealShaderReceiptsFile {
+    pub schema_version: u32,
+    pub telemetry: RealShaderCutoverTelemetry,
+    #[serde(default)]
+    pub imported_resources_active: usize,
+    #[serde(default)]
+    pub timeline_fence: u64,
+    pub receipts: Vec<RealShaderPassReceipt>,
+}
+
+impl RealShaderReceiptsFile {
+    /// Loads and validates a real-shader `pass_receipts.json` file from disk.
+    pub fn from_file(path: &Path) -> Result<Self, String> {
+        let raw = std::fs::read_to_string(path).map_err(|e| {
+            format!(
+                "failed to read real-shader receipts file `{}`: {e}",
+                path.display()
+            )
+        })?;
+        Self::from_json_str(&raw)
+    }
+
+    /// Parses a `pass_receipts.json` payload and validates its schema version.
+    pub fn from_json_str(raw: &str) -> Result<Self, String> {
+        let parsed: Self = serde_json::from_str(raw)
+            .map_err(|e| format!("failed to parse real-shader receipts JSON: {e}"))?;
+        if parsed.schema_version != REAL_SHADER_RECEIPT_SCHEMA_VERSION {
+            return Err(format!(
+                "unsupported pass_receipts.json schema_version {} (expected {})",
+                parsed.schema_version, REAL_SHADER_RECEIPT_SCHEMA_VERSION
+            ));
+        }
+        Ok(parsed)
+    }
+}

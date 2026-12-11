@@ -3,9 +3,10 @@
 use ark_render_lint::audit::{
     strip_wgsl_comments, verify_wgsl_normal_y_code, ChannelStatus, ClutterReferenceSource,
     EvidenceStatus, MapNameSource, MaterialBindingProvenance, MeshGeometrySource,
-    NormalYConvention, PresentOutcome, RenderParityAudit, ShaderCheckProvenance,
-    StrictParityAudit, TangentProvenance, TextureAuditStatus, TextureDimsProvenance,
-    TypedSlateFormat, WeightmapSource, SCENE_LIGHTING_HAS_SUN,
+    NormalYConvention, PresentOutcome, RealShaderCutoverTelemetry, RealShaderPassReceipt,
+    RealShaderReceiptsFile, RenderParityAudit, ShaderCheckProvenance, StrictParityAudit,
+    TangentProvenance, TextureAuditStatus, TextureDimsProvenance, TypedSlateFormat,
+    WeightmapSource, SCENE_LIGHTING_HAS_SUN,
 };
 use ark_render_lint::fixtures::{
     clean_1to1_scene_fixture, clean_strict_1to1_scene_fixture, phase_2e_ps2_scene_fixture,
@@ -16,7 +17,8 @@ use ark_render_lint::pixel_diff::{
 };
 use ark_render_lint::report::{format_human_report, format_json_report, format_sdk_verification};
 use ark_render_lint::rules::{
-    explain_code, lint_audit, lint_strict_audit, Pillar, Severity, RULE_CATALOG,
+    explain_code, lint_audit, lint_missing_real_shader_receipts, lint_real_shader_receipts,
+    lint_strict_audit, Pillar, Severity, RULE_CATALOG,
 };
 use ark_render_lint::ue5_scene_truth::{
     discover_sdk_client_path, verify_against_sdk_file, verify_against_sdk_json, ALL_CLASS_LAYOUTS,
@@ -778,6 +780,105 @@ fn cli_check_strict_pixel_diff_and_missing_audit_exit_codes() {
         assert_eq!(out_exp.status.code(), Some(0));
         assert!(String::from_utf8_lossy(&out_exp.stdout).contains("Fix Checklist:"));
     }
+
+    // 5. Real-shader receipts mode (--real-shader-receipts + identical PNGs) exits 0 under --strict!
+    let receipts_path = tmp.join("pass_receipts.json");
+    let valid_receipts = RealShaderReceiptsFile {
+        schema_version: 1,
+        telemetry: RealShaderCutoverTelemetry {
+            active: true,
+            registered_psos: 6773,
+            skipped_mesh_psos: 80,
+            cutover_passes: 0,
+            shadow_passes: 8,
+            native_fallback_passes: 516_451,
+            total_vulkan_gpu_ms: 1.42,
+            last_error: None,
+        },
+        imported_resources_active: 0,
+        timeline_fence: 16,
+        receipts: vec![
+            RealShaderPassReceipt {
+                frame_index: 300,
+                pass_name: "rt_R11G11B10_FLOAT_42".to_string(),
+                pass_signature: "rt_R11G11B10_FLOAT_42#0123456789abcdef".to_string(),
+                pso_hash: "pso_hdr_1".to_string(),
+                spirv_hash: "a".repeat(64),
+                e010_receipt_hash: None,
+                decision: "ShadowVerify".to_string(),
+                fallback_reason: "none".to_string(),
+                executed_on_vulkan: true,
+                replaced_native: false,
+                vulkan_gpu_ms: 0.25,
+                acquire_fence_value: 1,
+                signal_fence_value: 2,
+                imported_resource_count: 0,
+            },
+            RealShaderPassReceipt {
+                frame_index: 300,
+                pass_name: "dsv_D32_FLOAT_7".to_string(),
+                pass_signature: "dsv_D32_FLOAT_7#fedcba9876543210".to_string(),
+                pso_hash: "pso_dsv_1".to_string(),
+                spirv_hash: String::new(),
+                e010_receipt_hash: None,
+                decision: "NativeOnly".to_string(),
+                fallback_reason: "pass_policy_native_only".to_string(),
+                executed_on_vulkan: false,
+                replaced_native: false,
+                vulkan_gpu_ms: 0.0,
+                acquire_fence_value: 0,
+                signal_fence_value: 0,
+                imported_resource_count: 0,
+            },
+        ],
+    };
+    std::fs::write(
+        &receipts_path,
+        serde_json::to_string_pretty(&valid_receipts).unwrap(),
+    )
+    .unwrap();
+
+    let out_real_ok = Command::new(bin)
+        .args([
+            "check",
+            "--strict",
+            "--real-shader-receipts",
+            receipts_path.to_str().unwrap(),
+            "--native-png",
+            nat_png.to_str().unwrap(),
+            "--vulkan-png",
+            vk_png.to_str().unwrap(),
+            "--json",
+        ])
+        .output()
+        .expect("run cli check --real-shader-receipts");
+    assert_eq!(
+        out_real_ok.status.code(),
+        Some(0),
+        "expected exit 0 on clean real-shader receipts + identical PNGs, stderr={}",
+        String::from_utf8_lossy(&out_real_ok.stderr)
+    );
+    let parsed_real: serde_json::Value =
+        serde_json::from_slice(&out_real_ok.stdout).expect("valid JSON on real-shader check");
+    assert_eq!(parsed_real["error_count"], 0);
+    assert!(parsed_real["pixel_diff"].is_object());
+
+    // 6. Real-shader receipts with fatal last_error, invalid spirv_hash, or missing file must fail E009.
+    let mut bad_receipts = valid_receipts.clone();
+    bad_receipts.telemetry.last_error = Some("ABI mismatch".to_string());
+    let bad_res = lint_real_shader_receipts(&bad_receipts, "bad-real", None);
+    assert!(bad_res.has_errors());
+    assert_eq!(bad_res.diagnostics[0].code, "E009");
+
+    let mut fake_vk = valid_receipts;
+    fake_vk.receipts[0].spirv_hash = "short".to_string();
+    let fake_vk_res = lint_real_shader_receipts(&fake_vk, "fake-vk", None);
+    assert!(fake_vk_res.has_errors());
+    assert_eq!(fake_vk_res.diagnostics[0].code, "E009");
+
+    let missing_real_res = lint_missing_real_shader_receipts("C:/missing/pass_receipts.json", "miss", None);
+    assert!(missing_real_res.has_errors());
+    assert_eq!(missing_real_res.diagnostics[0].code, "E009");
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
