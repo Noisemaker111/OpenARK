@@ -41,6 +41,7 @@ ARK is a closed UE 4.x fork (4.5-era core + 4.1x/4.2x backports), and Wildcard s
 
 ```bash
 bun tools/check.ts [--json] [--list]                    # Parallel tools/ tests + tsc + repo-check (~2 s)
+bun tools/dev.ts ctx|sym|files|art|verify <crate|path>  # ONE-call agent preflight/verify (canonical impl in ../asa-render/tools/dev.ts) — use FIRST, replaces read/grep/compute-discovery loops
 bun tools/vps.ts test [<crate|dll>...]                  # Linux crates or Windows crates via Wine
 bun tools/vps.ts check dll | build dll [--release]      # Fast Windows DLL check / build on VPS
 bun tools/vps.ts web check                              # Worktree-safe panel web tsc + UI check
