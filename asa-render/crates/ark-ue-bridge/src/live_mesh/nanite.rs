@@ -123,7 +123,11 @@ pub mod offsets {
     /// Standard UE5 cluster limits (`NaniteDefinitions.h`).
     pub const NANITE_MAX_CLUSTER_TRIANGLES: usize = 128;
     pub const NANITE_MAX_CLUSTER_VERTICES: usize = 256;
-    pub const NANITE_MAX_TEXCOORDS: usize = 4;
+    /// UE static-mesh texcoord ceiling (`MAX_TEX_COORDS = 8`): foliage/tree source meshes legitimately
+    /// carry VT + lightmap + wind-pivot (`UV2`) + auxiliary sets beyond the old 4-set cap, and cluster
+    /// `NumUVs` is a 3-bit field (max 7 encoded). Rejecting pages above 4 sets dropped whole foliage
+    /// meshes to `Lod0Fallback` while single-UV rocks decoded fine.
+    pub const NANITE_MAX_TEXCOORDS: usize = 8;
     pub const NANITE_MIN_POSITION_PRECISION: i32 = -20;
     pub const NANITE_MAX_POSITION_PRECISION: i32 = 20;
     pub const NANITE_MAX_NORMAL_QUANTIZATION_BITS: u32 = 15;
@@ -1553,10 +1557,14 @@ impl PageDiskHeader {
         if num_clusters == 0 || (num_clusters as usize) > offsets::NANITE_MAX_CLUSTERS_PER_PAGE {
             return Err(NaniteDecodeError::InvalidClusterCount(num_clusters));
         }
-        let num_tex_coords = rd_u32(bytes, 0x08).unwrap_or(0);
-        if (num_tex_coords as usize) > offsets::NANITE_MAX_TEXCOORDS {
-            return Err(NaniteDecodeError::InvalidTexCoordCount(num_tex_coords));
-        }
+        // Never reject a whole page over its texcoord-set count: multi-UV foliage/tree meshes
+        // carry more sets than rocks (VT + lightmap + wind UV2 + ...). We only *consume* UV0/UV1
+        // and skip extras, and per-cluster range bounds are still checked in `decode_single_cluster`.
+        // Clamp the stored count to the UE 8-set ceiling so a corrupt/misdetected header cannot
+        // produce an absurd DecodeInfo stride; genuine counts (<= 8) pass through untouched.
+        let num_tex_coords = rd_u32(bytes, 0x08)
+            .unwrap_or(0)
+            .min(offsets::NANITE_MAX_TEXCOORDS as u32);
         Ok(Self {
             num_clusters,
             num_raw_float4s: rd_u32(bytes, 0x04).unwrap_or(0),
@@ -2076,29 +2084,31 @@ pub fn decode_material_ranges(
     } else {
         // Slow path: material table of `FMaterialRange` dwords inside `page_disk_bytes`.
         // bits 0..19: dword offset from page start; bits 19..25: (table_len - 1).
+        // Multi-material foliage/tree clusters (trunk + fronds + cut surface, >3 ranges) take
+        // this path while single-material rocks use the fast path above. A table offset/length
+        // misread must never drop the cluster's real geometry (the old `InvalidMaterialTable`
+        // error propagated out of `decode_single_cluster`, losing every such cluster and
+        // collapsing the mesh to `Lod0Fallback`); degrade to slot 0 like the UE 5.8.3 path.
+        let _ = cluster_index;
         let dword_offset = (material_encoding & 0x0007_FFFF) as usize;
         let table_len = (((material_encoding >> 19) & 0x3F) as usize) + 1;
         let byte_offset = dword_offset.saturating_mul(4);
         let byte_end = byte_offset.saturating_add(table_len.saturating_mul(4));
-        if byte_end > page_disk_bytes.len() {
-            return Err(NaniteDecodeError::InvalidMaterialTable {
-                cluster_index,
-                offset: byte_offset,
-                count: table_len,
-            });
-        }
         let mut ranges = Vec::with_capacity(table_len);
-        for i in 0..table_len {
-            let entry = rd_u32(page_disk_bytes, byte_offset + i * 4).unwrap_or(0);
-            let tri_start = entry & 0xFF;
-            let tri_length = (entry >> 8) & 0xFF;
-            let material_slot = (entry >> 16) & 0x3F;
-            if tri_length > 0 && tri_start.saturating_add(tri_length) <= num_tris {
-                ranges.push(NaniteMaterialRange {
-                    tri_start,
-                    tri_length,
-                    material_slot,
-                });
+        if byte_end <= page_disk_bytes.len() {
+            for i in 0..table_len {
+                let entry = rd_u32(page_disk_bytes, byte_offset + i * 4).unwrap_or(0);
+                let tri_start = entry & 0xFF;
+                let tri_length = (entry >> 8) & 0xFF;
+                let material_slot = (entry >> 16) & 0x3F;
+                // Clamp (don't drop) entries that overrun the cluster so no triangles vanish.
+                if tri_length > 0 && tri_start < num_tris {
+                    ranges.push(NaniteMaterialRange {
+                        tri_start,
+                        tri_length: tri_length.min(num_tris - tri_start),
+                        material_slot,
+                    });
+                }
             }
         }
         if ranges.is_empty() {
@@ -2787,10 +2797,11 @@ fn decode_ue58_material_ranges(
                 let tri_start = entry & 0xFF;
                 let tri_length = (entry >> 8) & 0xFF;
                 let material_slot = (entry >> 16) & 0x3F;
-                if tri_length > 0 && tri_start.saturating_add(tri_length) <= num_tris {
+                // Clamp (don't drop) entries that overrun the cluster so no triangles vanish.
+                if tri_length > 0 && tri_start < num_tris {
                     ranges.push(NaniteMaterialRange {
                         tri_start,
-                        tri_length,
+                        tri_length: tri_length.min(num_tris - tri_start),
                         material_slot,
                     });
                 }
@@ -3519,14 +3530,16 @@ fn decode_single_cluster(
         );
         for tc in 0..num_uvs {
             let off = cluster_uv_base.saturating_add(tc * offsets::FUV_RANGE_SIZE);
-            let range = disk
+            // UV-range metadata must never drop real geometry: multi-UV foliage clusters whose
+            // later channels fall outside the resident page slice previously hard-errored here,
+            // losing the whole cluster. Keep the ranges parsed so far; missing UV0 falls back to
+            // the synthetic position-derived UVs below and bad normals to smooth normals.
+            let Some(range) = disk
                 .get(off..off + offsets::FUV_RANGE_SIZE)
                 .and_then(UvRange::parse)
-                .ok_or(NaniteDecodeError::InvalidOffset {
-                    field: "DecodeInfoOffset",
-                    offset: off,
-                    limit: disk.len(),
-                })?;
+            else {
+                break;
+            };
             uv_ranges.push(range);
         }
     }
@@ -4819,11 +4832,9 @@ where
         .values()
         .map(|p| p.packed_clusters.len())
         .sum();
-    let streamable_pages_used: BTreeSet<u32> = selected_keys
-        .iter()
-        .map(|&(p, _)| p)
-        .filter(|&p| p >= root_count)
-        .collect();
+    // Provenance recount below: only streaming pages that yield at least one successfully
+    // decoded + selected cluster are counted, so `streamable_pages_decoded` never overclaims
+    // leaf pages whose clusters all failed to decode (the old selected-keys count did).
 
     // Pre-decode any UE 5.8.3 pages (transitively including all `PageDependencies` parent pages
     // in ascending `page_idx` order so cross-page `RefPageIndex > 0` vertex refs resolve cleanly).
@@ -4900,6 +4911,7 @@ where
     }
 
     let mut all_clusters = Vec::with_capacity(selected_keys.len());
+    let mut decoded_streamable_pages: BTreeSet<u32> = BTreeSet::new();
     for (page_idx, cluster_idx) in selected_keys {
         let Some(page) = parsed_pages.get(&page_idx) else {
             continue;
@@ -4912,6 +4924,9 @@ where
                     .and_then(|o| o.as_ref())
                 {
                     all_clusters.push(cl.clone());
+                    if page_idx >= root_count {
+                        decoded_streamable_pages.insert(page_idx);
+                    }
                 }
             }
             ParsedPageFormat::Legacy {
@@ -4927,6 +4942,9 @@ where
                     &page.packed_clusters[cluster_idx],
                 ) {
                     all_clusters.push(cluster);
+                    if page_idx >= root_count {
+                        decoded_streamable_pages.insert(page_idx);
+                    }
                 }
             }
         }
@@ -4938,7 +4956,7 @@ where
     mesh.source_cluster_count = total_source_clusters;
     mesh.selected_cluster_count = all_clusters.len();
     mesh.root_pages_decoded = root_pages_parsed;
-    mesh.streamable_pages_decoded = streamable_pages_used.len();
+    mesh.streamable_pages_decoded = decoded_streamable_pages.len();
     if mesh.positions.is_empty() || mesh.indices.is_empty() {
         None
     } else {
@@ -5094,13 +5112,19 @@ mod tests {
         flags: u32,
         material_encoding: u32,
         material_table_entries: Vec<u32>,
+        /// Extra UV channels beyond UV0/UV1 (foliage wind-pivot UV2, lightmap/VT auxiliaries).
+        extra_uv_channels: Vec<(UvRange, Vec<[u32; 2]>)>,
     }
 
     /// Builds a valid UE 5.8.3 binary Nanite page (with optional leading `FFixupChunk`)
     /// matching our verified `FFixupChunk` + `FPageDiskHeader` + `FClusterDiskHeader[]` + SOA `FPackedCluster[]` layout.
     fn build_synthetic_nanite_page(with_fixup: bool, specs: &[SynthClusterSpec]) -> Vec<u8> {
         let num_clusters = specs.len();
-        let num_tex_coords = if specs.iter().any(|s| s.uv1_range.is_some()) { 2u32 } else { 1u32 };
+        let num_tex_coords = specs
+            .iter()
+            .map(|s| 1 + u32::from(s.uv1_range.is_some()) + s.extra_uv_channels.len() as u32)
+            .max()
+            .unwrap_or(1);
 
         let mut disk = Vec::new();
         // Reserve FPageDiskHeader (28B) + FClusterDiskHeader[] (44B * N) + FPackedCluster SOA (64B * N)
@@ -5131,6 +5155,9 @@ mod tests {
             write_uv_range(0, &s.uv0_range);
             if let Some(ref r1) = s.uv1_range {
                 write_uv_range(1, r1);
+            }
+            for (ei, (er, _)) in s.extra_uv_channels.iter().enumerate() {
+                write_uv_range(2 + ei, er);
             }
         }
 
@@ -5211,6 +5238,11 @@ mod tests {
                     aw.write_bits(q1[0], u32::from(r1.num_bits[0]));
                     aw.write_bits(q1[1], u32::from(r1.num_bits[1]));
                 }
+                for (er, eqs) in &s.extra_uv_channels {
+                    let q = eqs[vi];
+                    aw.write_bits(q[0], u32::from(er.num_bits[0]));
+                    aw.write_bits(q[1], u32::from(er.num_bits[1]));
+                }
             }
             disk.extend_from_slice(&aw.finish_aligned4());
 
@@ -5246,7 +5278,8 @@ mod tests {
                 | ((s.normal_precision_bits() & 0xF) << 24)
                 | ((s.tangent_bits & 0xF) << 28);
             let w12 = u32::from(f32_to_f16(s.lod_error)) | (u32::from(f32_to_f16(s.edge_length)) << 16);
-            let uv_count = if s.uv1_range.is_some() { 2u32 } else { 1u32 };
+            let uv_count =
+                1 + u32::from(s.uv1_range.is_some()) + s.extra_uv_channels.len() as u32;
             let w13 = (s.flags & 0xFFFF)
                 | (u32::from(s.use_strip) << 16)
                 | (u32::from(s.tangent_angles.is_some()) << 17)
@@ -5438,6 +5471,7 @@ mod tests {
                 flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                 material_encoding: 2, // single material slot 2
                 material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
             }],
         );
         let page_len = synth_page.len() as u32;
@@ -5577,6 +5611,7 @@ mod tests {
                 (0u32) | (2u32 << 8) | (5u32 << 16),
                 (2u32) | (1u32 << 8) | (9u32 << 16),
             ],
+            extra_uv_channels: Vec::new(),
         };
 
         // Cluster 1: coarser LOD level (LOD error 3.5, non-leaf) with fast-path 2 materials (slot 5 + slot 9)
@@ -5608,6 +5643,7 @@ mod tests {
             // Fast-path: mat0=5 (len 1), mat1=9 (len 1)
             material_encoding: 5 | (9 << 6) | (1 << 18) | (1 << 25),
             material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
         };
 
         let page = build_synthetic_nanite_page(true, &[c_fine, c_coarse]);
@@ -5645,6 +5681,158 @@ mod tests {
         assert_eq!(merged.sections[1].num_triangles, 2); // 1 + 1
         assert_eq!(merged.indices.len(), 15);
         assert!(merged.uv1.is_some());
+    }
+
+    #[test]
+    fn foliage_page_with_six_uv_sets_and_slow_path_materials_decodes() {
+        // Stage 3.9 regression: palm/tree foliage source meshes carry VT + lightmap + wind-pivot
+        // (`UV2`) + auxiliary texcoord sets (here 6 total) and >3 material ranges per cluster
+        // (slow path). The old >4-texcoord page guard and slow-path `InvalidMaterialTable` error
+        // dropped every such cluster, collapsing 73 foliage meshes to coarse `Lod0Fallback`
+        // while single-UV/single-material rocks decoded as `NaniteLeafPages`.
+        let extra_range = UvRange {
+            min: [0, 0],
+            gap_start: [999, 999],
+            gap_length: [0, 0],
+            precision: 6,
+            num_bits: [6, 6],
+        };
+        let extra_q = vec![[0u32, 0], [32, 0], [32, 32], [0, 32], [16, 16]];
+        let make_extras = |n_extra: usize| -> Vec<(UvRange, Vec<[u32; 2]>)> {
+            (0..n_extra).map(|_| (extra_range, extra_q.clone())).collect()
+        };
+        let base_range = UvRange {
+            min: [0, 0],
+            gap_start: [999, 999],
+            gap_length: [0, 0],
+            precision: 7,
+            num_bits: [8, 8],
+        };
+        let fine = SynthClusterSpec {
+            pos_start: [0, 0, 0],
+            pos_bits: [8, 8, 8],
+            pos_precision: 2,
+            q_positions: vec![[0, 0, 0], [40, 0, 0], [40, 40, 0], [0, 40, 0], [20, 20, 20]],
+            normals: vec![[0.0, 0.0, 1.0]; 5],
+            normal_bits: 8,
+            tangent_angles: None,
+            tangent_bits: 0,
+            uv0_range: base_range,
+            q_uv0: vec![[0, 0], [128, 0], [128, 128], [0, 128], [64, 64]],
+            uv1_range: Some(UvRange {
+                min: [0, 0],
+                gap_start: [999, 999],
+                gap_length: [0, 0],
+                precision: 6,
+                num_bits: [7, 7],
+            }),
+            q_uv1: Some(vec![[0, 0], [64, 0], [64, 64], [0, 64], [32, 32]]),
+            triangles: vec![[0, 1, 2], [0, 2, 3], [0, 3, 4]],
+            use_strip: false,
+            bits_per_index: 4,
+            lod_error: 0.0,
+            edge_length: 2.0,
+            flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
+            material_encoding: 0,
+            // Slow-path table: tri 0..2 -> slot 5 (bark); tri 2..end -> slot 9 (fronds).
+            // Second entry deliberately overruns num_tris (200 > remaining 1): must clamp,
+            // never drop the cluster or its triangles.
+            material_table_entries: vec![(0u32) | (2u32 << 8) | (5u32 << 16), (2u32) | (200u32 << 8) | (9u32 << 16)],
+            extra_uv_channels: make_extras(4), // UV2 wind pivot + 3 auxiliaries = 6 sets total
+        };
+        let coarse = SynthClusterSpec {
+            pos_start: [0, 0, 0],
+            pos_bits: [8, 8, 8],
+            pos_precision: 2,
+            q_positions: vec![[0, 0, 0], [40, 0, 0], [40, 40, 0], [0, 40, 0]],
+            normals: vec![[0.0, 0.0, 1.0]; 4],
+            normal_bits: 8,
+            tangent_angles: None,
+            tangent_bits: 0,
+            uv0_range: base_range,
+            q_uv0: vec![[0, 0], [128, 0], [128, 128], [0, 128]],
+            uv1_range: Some(UvRange {
+                min: [0, 0],
+                gap_start: [999, 999],
+                gap_length: [0, 0],
+                precision: 6,
+                num_bits: [7, 7],
+            }),
+            q_uv1: Some(vec![[0, 0], [64, 0], [64, 64], [0, 64]]),
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+            use_strip: false,
+            bits_per_index: 4,
+            lod_error: 3.5,
+            edge_length: 8.0,
+            flags: 0,
+            material_encoding: 5 | (9 << 6) | (1 << 18) | (1 << 25),
+            material_table_entries: Vec::new(),
+            extra_uv_channels: make_extras(4),
+        };
+
+        let page = build_synthetic_nanite_page(true, &[fine, coarse]);
+
+        // Near: only the FULL_LEAF 6-UV slow-path cluster, fully decoded.
+        let near = decode_nanite_page(&page, 2, 8, 0.0)
+            .expect("6-texcoord slow-path foliage page must decode, not hard-error");
+        assert_eq!(near.len(), 1);
+        assert_eq!(near[0].positions.len(), 5);
+        assert_eq!(near[0].indices.len(), 9);
+        assert_eq!(near[0].material_ranges.len(), 2);
+        assert_eq!(near[0].material_ranges[0].material_slot, 5);
+        assert_eq!(near[0].material_ranges[0].tri_length, 2);
+        assert_eq!(near[0].material_ranges[1].material_slot, 9);
+        assert_eq!(near[0].material_ranges[1].tri_start, 2);
+        assert_eq!(near[0].material_ranges[1].tri_length, 1, "entry length must clamp to remaining tris");
+        // UV0/UV1 exact despite 4 skipped auxiliary channels in the attribute stream.
+        assert!((near[0].uv0[2][0] - 1.0).abs() < 1e-4 && (near[0].uv0[2][1] - 1.0).abs() < 1e-4);
+        let uv1 = near[0].uv1.as_ref().expect("UV1 (lightmap) must decode");
+        assert!((uv1[2][0] - 1.0).abs() < 1e-4 && (uv1[2][1] - 1.0).abs() < 1e-4);
+        assert_eq!(near[0].tangents.len(), 5);
+
+        // Far: coarse cluster at DecodeInfo stride 6*32 must still land on its own UV ranges.
+        let far = decode_nanite_page(&page, 2, 8, 4.0).unwrap();
+        assert_eq!(far.len(), 1);
+        assert_eq!(far[0].positions.len(), 4);
+        assert!((far[0].uv0[1][0] - 1.0).abs() < 1e-4, "cluster 1 UV0 stride wrong: {:?}", far[0].uv0[1]);
+
+        // Merge preserves every triangle across both material slots (zero holes).
+        let merged = merge_clusters_to_mesh(&near);
+        assert_eq!(merged.indices.len() / 3, 3);
+        let merged_tris: u32 = merged.sections.iter().map(|s| s.num_triangles).sum();
+        assert_eq!(merged_tris, 3);
+    }
+
+    #[test]
+    fn slow_path_material_table_out_of_bounds_falls_back_without_dropping_geometry() {
+        // Direct guard: a slow-path table offset far beyond the page must degrade to a single
+        // slot-0 range covering all triangles (Ok), never Err the whole cluster.
+        let disk = vec![0u8; 64];
+        let enc_oob = offsets::NANITE_MATERIAL_TABLE_SENTINEL | 10_000;
+        let ranges = decode_material_ranges(0, enc_oob, 7, &disk).unwrap();
+        assert_eq!(ranges, vec![NaniteMaterialRange { tri_start: 0, tri_length: 7, material_slot: 0 }]);
+
+        // Entry overrunning the cluster clamps its length instead of dropping triangles.
+        let mut disk = vec![0u8; 64];
+        let entry = 2u32 | (200u32 << 8) | (9u32 << 16);
+        disk[16..20].copy_from_slice(&entry.to_le_bytes());
+        let enc = offsets::NANITE_MATERIAL_TABLE_SENTINEL | 4; // dword offset 4, len-1 = 0
+        let ranges = decode_material_ranges(0, enc, 5, &disk).unwrap();
+        assert_eq!(ranges, vec![NaniteMaterialRange { tri_start: 2, tri_length: 3, material_slot: 9 }]);
+    }
+
+    #[test]
+    fn page_disk_header_accepts_six_and_eight_texcoord_sets() {
+        // Foliage/tree pages legitimately carry up to the UE 8-set ceiling; the old 4-set
+        // hard reject (`InvalidTexCoordCount`) failed the entire page before any cluster ran.
+        let mut raw = [0u8; offsets::FPAGE_DISK_HEADER_SIZE];
+        raw[0..4].copy_from_slice(&1u32.to_le_bytes());
+        for (sets, expected) in [(6u32, 6u32), (8, 8), (u32::MAX, 8)] {
+            raw[8..12].copy_from_slice(&sets.to_le_bytes());
+            let hdr = PageDiskHeader::parse(&raw)
+                .unwrap_or_else(|e| panic!("{sets} texcoord sets must parse, got {e}"));
+            assert_eq!(hdr.num_tex_coords, expected);
+        }
     }
 
     #[test]
@@ -5715,6 +5903,7 @@ mod tests {
                 flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                 material_encoding: 0,
                 material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
             }],
         );
         for cut in 0..valid.len() {
@@ -5871,6 +6060,7 @@ mod tests {
                 flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                 material_encoding: mat_enc,
                 material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
             }],
         );
         let clusters = decode_nanite_page(&page, 2, 0, 0.0).unwrap();
@@ -5999,6 +6189,7 @@ mod tests {
                     flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                     material_encoding: mat_slot,
                     material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
                 }],
             )
         };
@@ -6097,6 +6288,7 @@ mod tests {
                     flags: offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF, // parent replaced by streaming leaf!
                     material_encoding: 0,
                     material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
                 },
                 SynthClusterSpec {
                     pos_start: [100, 0, 0],
@@ -6119,6 +6311,7 @@ mod tests {
                     flags: offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF | offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                     material_encoding: 0, // bark slot 0
                     material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
                 },
             ],
         );
@@ -6156,6 +6349,7 @@ mod tests {
                 // Fast-path: mat0=0 (len 2, bark), mat1=1 (len 2, fronds)
                 material_encoding: (1u32 << 6) | (2u32 << 18) | (2u32 << 25),
                 material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
             }],
         );
 
@@ -6304,6 +6498,7 @@ mod tests {
                     flags,
                     material_encoding: 0,
                     material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
                 }],
             )
         };
@@ -6820,6 +7015,7 @@ mod tests {
                 flags,
                 material_encoding: 0,
                 material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
             }
         };
 
