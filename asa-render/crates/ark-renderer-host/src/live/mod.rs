@@ -34,8 +34,8 @@ use ark_ue_bridge::host_abi::{
     SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
 };
 use ark_ue_bridge::live_mesh::landscape::{
-    generate_landscape_clutter, read_landscape_grass_varieties, read_landscape_tile_mesh,
-    read_landscape_weightmap_tile, recommended_clutter_proj_ratio_sq,
+    default_beach_clutter_rules, generate_landscape_clutter, read_landscape_grass_varieties,
+    read_landscape_tile_mesh, read_landscape_weightmap_tile, recommended_clutter_proj_ratio_sq,
     synthesize_elevation_slope_weightmap, ClutterInstance, ClutterKind, ClutterScatterRule,
     ClutterWeightMask, LandscapeGrassVarietyDesc, LandscapeLayerKind,
 };
@@ -57,7 +57,8 @@ use ark_vk_renderer::live::{
 use ark_vk_renderer::math::{mat4_mul, Mat4};
 
 use cache_mesh::{
-    nanite_decode_stats, CachedIsmBatch, CachedLandscapeTile, CachedMeshMeta, CachedSkeletalMeta,
+    is_ground_clutter_name, nanite_decode_stats, CachedIsmBatch, CachedLandscapeTile,
+    CachedMeshMeta, CachedSkeletalMeta,
 };
 use cache_tex::{build_instance_shading, new_material_table_with_sentinel, CachedMaterialInfo};
 use cull_ism::{cull_ism_scene, IsmSceneIndex, IsmShardScratch, CLUTTER_NEAR_PROTECT_DIST_SQ};
@@ -69,7 +70,7 @@ pub use skinning::{append_skin_bone_palette, append_skin_bone_palette_remapped, 
 const LANDSCAPE_KEY_BIT: u64 = 1u64 << 63;
 const SKELETAL_KEY_BIT: u64 = 1u64 << 62;
 const FAR_LOD_KEY_BIT: u64 = 1u64 << 61;
-/// Stage 3B mid distance-LOD key (`25..65 m` tier for high-tri meshes).
+/// Stage 3B mid distance-LOD key (`55..120 m` tier for high-tri meshes).
 const MID_LOD_KEY_BIT: u64 = 1u64 << 60;
 const MAX_TEXTURE_DIM: u32 = 512;
 
@@ -143,6 +144,41 @@ impl ClutterRejectCounts {
         self.frustum = self.frustum.saturating_add(other.frustum);
     }
 }
+
+/// Per-stage landscape-clutter generation skip counts (`clutter_gen_skip(...)` in the
+/// 8-pillar log) so a `weightmap_real > clutter_batches` gap is attributable to one
+/// exact stage instead of guessed (Stage 3C.3: 27 of 108 tiles generated no batch;
+/// see `sync_landscape_weightmaps_and_clutter` for the retry/fallback wiring).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ClutterGenSkipCounts {
+    /// `read_landscape_grass_varieties` returned no `FGrassVariety` (and no cached
+    /// fallback clutter mesh was available).
+    no_var: u32,
+    /// Varieties existed but every one was filtered out of scatter rules
+    /// (`grass_mesh_ptr == 0` / non-finite or non-positive density).
+    no_rules: u32,
+    /// Landscape heightfield mesh unreadable, or `generate_landscape_clutter`
+    /// returned `None` (unusable grid dims / span).
+    no_mesh: u32,
+    /// Scatter ran but produced zero instances on this tile's surface/weightmap.
+    zero_inst: u32,
+    /// Instances were generated but every mesh group was filtered out (mesh not
+    /// cached, volume/water plane, empty sections, or empty buckets).
+    no_groups: u32,
+}
+
+/// Bounded retry state for a tile whose clutter generation was skipped transiently.
+struct ClutterRetryState {
+    heightmap_ptr: u64,
+    attempts: u32,
+    next_frame: u64,
+}
+
+/// Maximum clutter-generation attempts per tile before the tile is marked done
+/// (prevents per-frame rescans of tiles that legitimately scatter nothing).
+const CLUTTER_GEN_MAX_ATTEMPTS: u32 = 6;
+/// Base backoff between clutter-generation retries (doubled per attempt, in frames).
+const CLUTTER_GEN_RETRY_BASE_FRAMES: u64 = 30;
 
 /// Per-tile cached landscape clutter ready for zero-HashMap per-frame submission into `FlatBucketPool`.
 struct CachedLandscapeClutter {
@@ -466,6 +502,12 @@ pub struct LiveState {
     landscape_tiles: HashMap<u64, Option<CachedLandscapeTile>>,
     landscape_weightmap_synced: HashMap<u64, u64>,
     landscape_clutter_batches: HashMap<u64, CachedLandscapeClutter>,
+    /// Tiles whose clutter generation finished (batch cached or legitimately zero
+    /// instances) for the recorded heightmap ptr; transient skips stay retryable.
+    landscape_clutter_done: HashMap<u64, u64>,
+    /// Bounded backoff retry state for transiently skipped clutter generation.
+    clutter_retry: HashMap<u64, ClutterRetryState>,
+    clutter_gen_skip: ClutterGenSkipCounts,
     landscape_clutter_water_z: Option<f64>,
     weightmap_tiles_real: u32,
     weightmap_tiles_synthesized: u32,
@@ -549,6 +591,9 @@ impl LiveState {
             landscape_tiles: HashMap::new(),
             landscape_weightmap_synced: HashMap::new(),
             landscape_clutter_batches: HashMap::new(),
+            landscape_clutter_done: HashMap::new(),
+            clutter_retry: HashMap::new(),
+            clutter_gen_skip: ClutterGenSkipCounts::default(),
             landscape_clutter_water_z: None,
             weightmap_tiles_real: 0,
             weightmap_tiles_synthesized: 0,
@@ -663,6 +708,9 @@ impl LiveState {
         self.landscape_tiles.clear();
         self.landscape_weightmap_synced.clear();
         self.landscape_clutter_batches.clear();
+        self.landscape_clutter_done.clear();
+        self.clutter_retry.clear();
+        self.clutter_gen_skip = ClutterGenSkipCounts::default();
         self.landscape_clutter_water_z = None;
         self.landscape_audit_meta.clear();
         self.last_clutter_tile_stats.clear();
@@ -1806,6 +1854,74 @@ impl LiveState {
         Ok(true)
     }
 
+    /// Records a transient clutter-generation skip and schedules a bounded,
+    /// exponentially-backed-off retry (Stage 3C.3). Previously the tile was marked
+    /// weightmap-synced BEFORE clutter generation, so any first-pass skip (grass
+    /// varieties / heightfield mesh / clutter meshes not yet streamed in) was
+    /// permanent — 27 of 108 tiles never produced a batch. After
+    /// [`CLUTTER_GEN_MAX_ATTEMPTS`] tries the tile is marked done so legitimately
+    /// empty tiles never rescan every frame.
+    fn schedule_clutter_gen_retry(&mut self, component_ptr: u64, heightmap_ptr: u64) {
+        let frame = self.telemetry.frame_index;
+        let state = self
+            .clutter_retry
+            .entry(component_ptr)
+            .or_insert(ClutterRetryState {
+                heightmap_ptr,
+                attempts: 0,
+                next_frame: 0,
+            });
+        if state.heightmap_ptr != heightmap_ptr {
+            *state = ClutterRetryState {
+                heightmap_ptr,
+                attempts: 0,
+                next_frame: 0,
+            };
+        }
+        state.attempts = state.attempts.saturating_add(1);
+        if state.attempts >= CLUTTER_GEN_MAX_ATTEMPTS {
+            self.landscape_clutter_done.insert(component_ptr, heightmap_ptr);
+            self.clutter_retry.remove(&component_ptr);
+            return;
+        }
+        let backoff = CLUTTER_GEN_RETRY_BASE_FRAMES << state.attempts.min(5);
+        state.next_frame = frame.saturating_add(backoff);
+    }
+
+    /// Marks clutter generation finished for this tile (`heightmap_ptr`): removes any
+    /// pending retry so steady state stays at zero cost.
+    fn mark_clutter_gen_done(&mut self, component_ptr: u64, heightmap_ptr: u64) {
+        self.landscape_clutter_done
+            .insert(component_ptr, heightmap_ptr);
+        self.clutter_retry.remove(&component_ptr);
+    }
+
+    /// Stage 3C.3 fallback: when a tile yields no readable `FGrassVariety` rules
+    /// (evicted `NamedGrassTypes`, zero-mesh varieties), synthesize scatter rules
+    /// from ground-clutter meshes already cached from statics/ISM (pebbles,
+    /// driftwood, twigs, small shoreline rocks, grass tufts) using the curated
+    /// `default_beach_clutter_rules` densities/masks with real mesh pointers —
+    /// unlike the bare defaults (mesh_ptr=0), these instances actually draw.
+    fn fallback_clutter_rules_from_cache(&self) -> Vec<ClutterScatterRule> {
+        let mut candidates: Vec<(u64, ClutterKind)> = Vec::new();
+        for (&mesh_ptr, meta) in &self.static_meshes {
+            let Some(meta) = meta else { continue };
+            if meta.skip_as_volume || meta.is_water_plane || meta.near_sections.is_empty() {
+                continue;
+            }
+            let lower = meta.mesh_name.to_ascii_lowercase();
+            if !is_ground_clutter_name(&lower) {
+                continue;
+            }
+            if let Some(kind) = fallback_clutter_kind_for_mesh_name(&lower) {
+                candidates.push((mesh_ptr, kind));
+            }
+        }
+        candidates.sort_by_key(|(ptr, _)| *ptr);
+        candidates.dedup_by(|a, b| a.0 == b.0);
+        build_fallback_clutter_rules(&candidates)
+    }
+
     fn sync_landscape_weightmaps_and_clutter(
         &mut self,
         mem: &RawProcessMemory,
@@ -1821,6 +1937,9 @@ impl LiveState {
         {
             self.landscape_weightmap_synced.clear();
             self.landscape_clutter_batches.clear();
+            self.landscape_clutter_done.clear();
+            self.clutter_retry.clear();
+            self.clutter_gen_skip = ClutterGenSkipCounts::default();
             self.weightmap_tiles_real = 0;
             self.weightmap_tiles_synthesized = 0;
             self.clutter_batches_generated = 0;
@@ -1832,10 +1951,26 @@ impl LiveState {
             if tile.heightmap_texture_ptr == 0 {
                 continue;
             }
-            if self.landscape_weightmap_synced.get(&tile.component_ptr)
+            // Stage 3C.3: clutter completion is tracked separately from the weightmap
+            // upload. A tile whose first clutter attempt was skipped transiently
+            // (varieties/mesh/groups not yet available) retries with backoff instead
+            // of being permanently marked synced with no batch.
+            let weightmap_done = self.landscape_weightmap_synced.get(&tile.component_ptr)
+                == Some(&tile.heightmap_texture_ptr);
+            let first_weightmap_pass = !weightmap_done;
+            if self.landscape_clutter_done.get(&tile.component_ptr)
                 == Some(&tile.heightmap_texture_ptr)
             {
                 continue;
+            }
+            if weightmap_done {
+                if let Some(retry) = self.clutter_retry.get(&tile.component_ptr) {
+                    if retry.heightmap_ptr == tile.heightmap_texture_ptr
+                        && self.telemetry.frame_index < retry.next_frame
+                    {
+                        continue;
+                    }
+                }
             }
             let Some(Some(_cached_tile)) = self.landscape_tiles.get(&tile.component_ptr) else {
                 continue;
@@ -1875,11 +2010,12 @@ impl LiveState {
                         ue_foliage_instances: 0,
                     },
                 );
+                self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             };
-            if is_real_wm {
+            if first_weightmap_pass && is_real_wm {
                 self.weightmap_tiles_real = self.weightmap_tiles_real.saturating_add(1);
-            } else {
+            } else if first_weightmap_pass {
                 self.weightmap_tiles_synthesized =
                     self.weightmap_tiles_synthesized.saturating_add(1);
             }
@@ -1917,8 +2053,22 @@ impl LiveState {
             if let Some(meta) = self.landscape_audit_meta.get_mut(&tile.component_ptr) {
                 meta.ue_grass_varieties = varieties.len() as u32;
             }
-            let rules = build_clutter_rules_from_varieties(&varieties);
+            let mut rules = build_clutter_rules_from_varieties(&varieties);
             if rules.is_empty() {
+                // Stage 3C.3: no usable live varieties for this tile — fall back to
+                // scatter rules over beach clutter meshes already in the static
+                // cache so the camera's beach tile still draws pebbles/driftwood.
+                rules = self.fallback_clutter_rules_from_cache();
+            }
+            if rules.is_empty() {
+                if varieties.is_empty() {
+                    self.clutter_gen_skip.no_var =
+                        self.clutter_gen_skip.no_var.saturating_add(1);
+                } else {
+                    self.clutter_gen_skip.no_rules =
+                        self.clutter_gen_skip.no_rules.saturating_add(1);
+                }
+                self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             }
             // Ensure every referenced clutter UStaticMesh + material is uploaded to GPU once.
@@ -1931,15 +2081,26 @@ impl LiveState {
                 lmesh_opt = read_landscape_tile_mesh(mem, exe_base, &tile);
             }
             let Some(lmesh) = lmesh_opt.as_ref() else {
+                self.clutter_gen_skip.no_mesh =
+                    self.clutter_gen_skip.no_mesh.saturating_add(1);
+                self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             };
             let seed = tile.component_ptr ^ 0xA5A5_5A5A_1337_BEEFu64;
             let Some(batch) =
                 generate_landscape_clutter(&tile, lmesh, &wm, &rules, water_level_z, seed)
             else {
+                self.clutter_gen_skip.no_mesh =
+                    self.clutter_gen_skip.no_mesh.saturating_add(1);
+                self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             };
             if batch.instances.is_empty() {
+                // Legitimately empty surface (fully submerged / vertical cliff):
+                // mark done so steady state never rescans this tile.
+                self.clutter_gen_skip.zero_inst =
+                    self.clutter_gen_skip.zero_inst.saturating_add(1);
+                self.mark_clutter_gen_done(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             }
 
@@ -2013,6 +2174,11 @@ impl LiveState {
                         groups,
                     },
                 );
+                self.mark_clutter_gen_done(tile.component_ptr, tile.heightmap_texture_ptr);
+            } else {
+                self.clutter_gen_skip.no_groups =
+                    self.clutter_gen_skip.no_groups.saturating_add(1);
+                self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
             }
         }
     }
@@ -2042,7 +2208,7 @@ impl LiveState {
             .count();
         let pass3b_volumetric_clouds = self.backend.is_some();
         eprintln!(
-            "ark_renderer_host 8-pillar[{tag}]: nanite(meshes={} clusters={} tris={} fallback={} root_pages={} streamable_pages={}) pbr(universal_mats={} albedo={} normal={} orm={} emissive={} vt_decoded={}) landscape(weightmap_real={} weightmap_synth={} clutter_batches={} clutter_cached={} clutter_drawn={}) clutter_rej(tile_frustum={} tile_dist={} underwater={} inst_dist={} proj={} frustum={}) clouds(pass3b_active={})",
+            "ark_renderer_host 8-pillar[{tag}]: nanite(meshes={} clusters={} tris={} fallback={} root_pages={} streamable_pages={}) pbr(universal_mats={} albedo={} normal={} orm={} emissive={} vt_decoded={}) landscape(weightmap_real={} weightmap_synth={} clutter_batches={} clutter_cached={} clutter_drawn={}) clutter_rej(tile_frustum={} tile_dist={} underwater={} inst_dist={} proj={} frustum={}) clutter_gen_skip(no_var={} no_rules={} no_mesh={} zero_inst={} no_groups={}) clouds(pass3b_active={})",
             nanite.nanite_meshes_decoded,
             nanite.nanite_clusters_decoded,
             nanite.nanite_tris_decoded,
@@ -2066,6 +2232,11 @@ impl LiveState {
             self.last_clutter_reject_counts.inst_dist,
             self.last_clutter_reject_counts.proj,
             self.last_clutter_reject_counts.frustum,
+            self.clutter_gen_skip.no_var,
+            self.clutter_gen_skip.no_rules,
+            self.clutter_gen_skip.no_mesh,
+            self.clutter_gen_skip.zero_inst,
+            self.clutter_gen_skip.no_groups,
             pass3b_volumetric_clouds,
         );
     }
@@ -2994,6 +3165,85 @@ fn clutter_weight_mask_for_variety(variety: &LandscapeGrassVarietyDesc) -> Clutt
 /// so 108-tile WorldPartition maps stay under ~130k cached instances (<20 ms cold scatter, <0.2 ms cull!).
 const MAX_CLUTTER_PER_TILE: usize = 1_536;
 
+/// Maps a lowercased cached mesh name to the fallback clutter kind it can scatter
+/// as (Stage 3C.3). Order matters: `smallrock`/`rock_small` must classify as
+/// shoreline rock before the generic `rock` arm, shells/pebbles as beach pebbles.
+fn fallback_clutter_kind_for_mesh_name(lower: &str) -> Option<ClutterKind> {
+    if lower.contains("driftwood") {
+        Some(ClutterKind::Driftwood)
+    } else if lower.contains("twig") || lower.contains("stick") || lower.contains("debris") {
+        Some(ClutterKind::Twig)
+    } else if lower.contains("pebble")
+        || lower.contains("gravel")
+        || lower.contains("shell")
+        || lower.contains("clam")
+    {
+        Some(ClutterKind::BeachPebble)
+    } else if lower.contains("smallrock")
+        || lower.contains("small_rock")
+        || lower.contains("rock_small")
+        || lower.contains("rock_s_")
+        || lower.contains("stone_small")
+        || lower.contains("smallrocks")
+    {
+        Some(ClutterKind::ShorelineRock)
+    } else if lower.contains("grass")
+        || lower.contains("tuft")
+        || lower.contains("fern")
+        || lower.contains("reed")
+        || lower.contains("weed")
+        || lower.contains("clump")
+        || lower.contains("groundcover")
+        || lower.contains("ground_cover")
+    {
+        Some(ClutterKind::GrassTuft)
+    } else if lower.contains("rock") || lower.contains("stone") {
+        Some(ClutterKind::ShorelineRock)
+    } else {
+        None
+    }
+}
+
+/// Builds fallback scatter rules (Stage 3C.3): one rule per cached clutter mesh,
+/// cloned from the matching curated default beach rule but carrying the real
+/// cached `mesh_ptr` so generated instances survive grouping and draw. Capped at
+/// 16 rules / per-rule instance budget like live-variety rules.
+fn build_fallback_clutter_rules(
+    candidates: &[(u64, ClutterKind)],
+) -> Vec<ClutterScatterRule> {
+    let defaults = default_beach_clutter_rules();
+    let mut rules: Vec<ClutterScatterRule> = Vec::new();
+    for (mesh_ptr, kind) in candidates {
+        if *mesh_ptr == 0 {
+            continue;
+        }
+        // Shells scatter through the beach-pebble default rule; every other kind
+        // matches its own curated default by kind.
+        let template_kind = match kind {
+            ClutterKind::Shell => ClutterKind::BeachPebble,
+            other => *other,
+        };
+        let Some(template) = defaults.iter().find(|r| r.clutter_kind == template_kind) else {
+            continue;
+        };
+        let mut rule = template.clone();
+        rule.mesh_ptr = *mesh_ptr;
+        rule.variety_id = 0xF000_0000u32.wrapping_add(rules.len() as u32);
+        rules.push(rule);
+        if rules.len() >= 16 {
+            break;
+        }
+    }
+    if rules.is_empty() {
+        return rules;
+    }
+    let per_rule_cap = (MAX_CLUTTER_PER_TILE / rules.len()).clamp(32, 384);
+    for rule in &mut rules {
+        rule.max_instances_per_tile = rule.max_instances_per_tile.min(per_rule_cap);
+    }
+    rules
+}
+
 fn build_clutter_rules_from_varieties(
     varieties: &[LandscapeGrassVarietyDesc],
 ) -> Vec<ClutterScatterRule> {
@@ -3052,7 +3302,7 @@ fn build_clutter_rules_from_varieties(
 
 /// Computes tight world-aligned `(local_center, local_extent)` relative to `batch.tile_origin`
 /// directly from cached clutter `tile_relative_rows` so rotated/scaled landscape tiles never fail
-/// the tile-level frustum or distance cull gate in [`submit_single_clutter_batch_into_pool`].
+/// the tile-level frustum or distance cull gate in `submit_single_clutter_batch_into_pool_diag`.
 fn compute_clutter_batch_bounds(groups: &[CachedClutterGroup]) -> ([f32; 3], [f32; 3]) {
     let mut bmin = [f32::INFINITY; 3];
     let mut bmax = [f32::NEG_INFINITY; 3];
@@ -3087,6 +3337,9 @@ fn compute_clutter_batch_bounds(groups: &[CachedClutterGroup]) -> ([f32; 3], [f3
     (center, extent)
 }
 
+/// Test-only convenience wrapper over the diag submit (Stage 3C.3: gated so the
+/// production build carries no dead-code warning; prod submits via the diag fn).
+#[cfg(test)]
 fn submit_single_clutter_batch_into_pool(
     batch: &CachedLandscapeClutter,
     camera_origin: [f64; 3],
@@ -3491,6 +3744,92 @@ mod track8_landscape_clutter_tests {
             max_local: [2000.0, 2000.0, 720.0],
         };
         (tile, mesh)
+    }
+
+    /// Stage 3C.3: fallback rules built from cached clutter meshes must carry real
+    /// mesh pointers (unlike the bare defaults with mesh_ptr=0) and actually
+    /// scatter instances on a beach tile with no readable FGrassVariety.
+    #[test]
+    fn fallback_clutter_rules_from_cached_meshes_scatter_on_beach_tile() {
+        assert_eq!(
+            fallback_clutter_kind_for_mesh_name("sm_beachpebble_01"),
+            Some(ClutterKind::BeachPebble)
+        );
+        assert_eq!(
+            fallback_clutter_kind_for_mesh_name("sm_driftwood_01"),
+            Some(ClutterKind::Driftwood)
+        );
+        assert_eq!(
+            fallback_clutter_kind_for_mesh_name("sm_smallrock_s_02"),
+            Some(ClutterKind::ShorelineRock)
+        );
+        assert_eq!(
+            fallback_clutter_kind_for_mesh_name("sm_grasstuft_a"),
+            Some(ClutterKind::GrassTuft)
+        );
+        assert_eq!(
+            fallback_clutter_kind_for_mesh_name("sm_ultimaterock_06"),
+            Some(ClutterKind::ShorelineRock)
+        );
+        assert_eq!(fallback_clutter_kind_for_mesh_name("sm_palm_trunk"), None);
+
+        let candidates = vec![
+            (0xBB01u64, ClutterKind::BeachPebble),
+            (0xBB02u64, ClutterKind::Driftwood),
+        ];
+        let rules = build_fallback_clutter_rules(&candidates);
+        assert_eq!(rules.len(), 2);
+        assert!(rules.iter().all(|r| r.mesh_ptr != 0));
+        assert_eq!(rules[0].mesh_ptr, 0xBB01);
+        assert_eq!(rules[1].mesh_ptr, 0xBB02);
+
+        let (tile, mesh) = make_flat_beach_tile(0.0);
+        let wm = synthesize_elevation_slope_weightmap(&tile, &mesh, -30.0)
+            .expect("synthesized weightmap");
+        let batch = generate_landscape_clutter(&tile, &mesh, &wm, &rules, -30.0, 42)
+            .expect("fallback clutter batch");
+        assert!(
+            !batch.instances.is_empty(),
+            "fallback rules must scatter real instances on the beach tile"
+        );
+        assert!(
+            batch
+                .instances
+                .iter()
+                .all(|i| i.mesh_ptr == 0xBB01 || i.mesh_ptr == 0xBB02),
+            "every fallback instance must reference a real cached mesh"
+        );
+    }
+
+    /// Stage 3C.3: transient clutter skips retry with backoff but stay bounded —
+    /// after CLUTTER_GEN_MAX_ATTEMPTS the tile is marked done (no per-frame rescan),
+    /// and a success clears the retry state.
+    #[test]
+    fn clutter_gen_retry_is_bounded_and_marks_tile_done() {
+        let mut state = LiveState::new(128, 128, false, HostTelemetry::default());
+        for _ in 0..(CLUTTER_GEN_MAX_ATTEMPTS - 1) {
+            state.schedule_clutter_gen_retry(0x1000, 0x2000);
+            assert!(
+                state.landscape_clutter_done.get(&0x1000).is_none(),
+                "tile must stay retryable before the attempt cap"
+            );
+            let retry = state.clutter_retry.get(&0x1000).expect("retry scheduled");
+            assert!(retry.next_frame > state.telemetry.frame_index);
+        }
+        state.schedule_clutter_gen_retry(0x1000, 0x2000);
+        assert_eq!(
+            state.landscape_clutter_done.get(&0x1000),
+            Some(&0x2000),
+            "tile must be marked done at the attempt cap"
+        );
+        assert!(state.clutter_retry.get(&0x1000).is_none());
+
+        // Success path clears a pending retry and marks done immediately.
+        state.schedule_clutter_gen_retry(0x3000, 0x4000);
+        assert!(state.clutter_retry.contains_key(&0x3000));
+        state.mark_clutter_gen_done(0x3000, 0x4000);
+        assert_eq!(state.landscape_clutter_done.get(&0x3000), Some(&0x4000));
+        assert!(!state.clutter_retry.contains_key(&0x3000));
     }
 
     #[test]
