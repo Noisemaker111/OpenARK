@@ -116,11 +116,170 @@ enum CompiledBridgePso {
         pso: TranslatedGraphicsPso,
         vs: TranslatedShader,
         ps: Option<TranslatedShader>,
+        /// Logical (HLSL `register_space`) -> physical Vulkan set map from
+        /// Cov A descriptor-set compaction. Live hosts build
+        /// `ArkVkBoundResourceC.set` from the raw root-signature space, so
+        /// incoming sets must be remapped through this table before binding
+        /// validation (identity for already-dense sets).
+        set_remap: std::collections::BTreeMap<u32, u32>,
+        /// Static root-signature samplers as `(phys_set, binding, spec)`.
+        /// D3D12 static samplers need no heap descriptor natively; the bridge
+        /// creates real `VkSampler`s from these specs at validation time.
+        static_samplers: Vec<(u32, u32, SamplerSpec)>,
     },
     Compute {
         pso: TranslatedComputePso,
         cs: TranslatedShader,
+        /// Logical -> physical set map (see `Graphics::set_remap`).
+        set_remap: std::collections::BTreeMap<u32, u32>,
+        /// Static samplers (see `Graphics::static_samplers`).
+        static_samplers: Vec<(u32, u32, SamplerSpec)>,
     },
+}
+
+/// Maps a decoded D3D12 static sampler to a full Vulkan `SamplerSpec`.
+fn sampler_spec_from_static(s: &crate::manifest::ParsedStaticSampler) -> SamplerSpec {
+    fn filt(v: u32) -> vk::Filter {
+        if v == 0 {
+            vk::Filter::NEAREST
+        } else {
+            vk::Filter::LINEAR
+        }
+    }
+    // D3D12_FILTER low bits encode MIN/MAG/MIP point-vs-linear; bit 0x40 = anisotropic.
+    let aniso = (s.filter & 0x40) != 0;
+    let (mag, min, mip) = if aniso {
+        (vk::Filter::LINEAR, vk::Filter::LINEAR, vk::SamplerMipmapMode::LINEAR)
+    } else {
+        // Values: 0=N/N/N, 1=N/N/L, 2=N/L/N, 3=N/L/L, 4=L/N/N, 5=L/N/L, 6=L/L/N, 0x15=L/L/L approx.
+        match s.filter & 0x3F {
+            0 => (vk::Filter::NEAREST, vk::Filter::NEAREST, vk::SamplerMipmapMode::NEAREST),
+            1 => (vk::Filter::NEAREST, vk::Filter::NEAREST, vk::SamplerMipmapMode::LINEAR),
+            2 => (vk::Filter::LINEAR, vk::Filter::NEAREST, vk::SamplerMipmapMode::NEAREST),
+            3 => (vk::Filter::LINEAR, vk::Filter::NEAREST, vk::SamplerMipmapMode::LINEAR),
+            4 => (vk::Filter::NEAREST, vk::Filter::LINEAR, vk::SamplerMipmapMode::NEAREST),
+            5 => (vk::Filter::NEAREST, vk::Filter::LINEAR, vk::SamplerMipmapMode::LINEAR),
+            6 => (vk::Filter::LINEAR, vk::Filter::LINEAR, vk::SamplerMipmapMode::NEAREST),
+            _ => (vk::Filter::LINEAR, vk::Filter::LINEAR, vk::SamplerMipmapMode::LINEAR),
+        }
+    };
+    fn addr(v: u32) -> vk::SamplerAddressMode {
+        match v {
+            1 => vk::SamplerAddressMode::REPEAT,
+            2 => vk::SamplerAddressMode::MIRRORED_REPEAT,
+            4 => vk::SamplerAddressMode::CLAMP_TO_BORDER,
+            5 => vk::SamplerAddressMode::MIRROR_CLAMP_TO_EDGE,
+            _ => vk::SamplerAddressMode::CLAMP_TO_EDGE, // 3 = CLAMP
+        }
+    }
+    let compare_op = if s.filter >= 0x80 || s.comparison_func != 0 {
+        Some(match s.comparison_func {
+            0 => vk::CompareOp::NEVER,
+            1 => vk::CompareOp::LESS,
+            2 => vk::CompareOp::EQUAL,
+            3 => vk::CompareOp::LESS_OR_EQUAL,
+            4 => vk::CompareOp::GREATER,
+            5 => vk::CompareOp::NOT_EQUAL,
+            6 => vk::CompareOp::GREATER_OR_EQUAL,
+            _ => vk::CompareOp::ALWAYS,
+        })
+    } else {
+        None
+    };
+    let _ = filt;
+    SamplerSpec {
+        mag_filter: mag,
+        min_filter: min,
+        mipmap_mode: mip,
+        address_u: addr(s.address_u),
+        address_v: addr(s.address_v),
+        address_w: addr(s.address_w),
+        mip_lod_bias: s.mip_lod_bias,
+        max_anisotropy: if aniso && s.max_anisotropy > 0 {
+            s.max_anisotropy as f32
+        } else {
+            1.0
+        },
+        compare_op,
+        min_lod: s.min_lod,
+        max_lod: if s.max_lod == 0.0 { vk::LOD_CLAMP_NONE } else { s.max_lod },
+        border_color: vk::BorderColor::FLOAT_TRANSPARENT_BLACK,
+    }
+}
+
+/// Builds `(phys_set, binding, spec)` for every static sampler in a decoded
+/// root signature, applying the PSO's logical->physical set remap and the
+/// VS/PS visibility expansion used by live binding construction.
+fn static_sampler_bindings(
+    decoded_rs: Option<&crate::manifest::DecodedRootSignature>,
+    set_remap: &std::collections::BTreeMap<u32, u32>,
+) -> Vec<(u32, u32, SamplerSpec)> {
+    let mut out = Vec::new();
+    let Some(rs) = decoded_rs else { return out };
+    for s in &rs.static_samplers {
+        let logical_sets: &[u32] = match s.shader_visibility {
+            1 => &[s.register_space],
+            5 => &[s.register_space.saturating_add(1)],
+            _ => &[s.register_space, s.register_space.saturating_add(1)],
+        };
+        let spec = sampler_spec_from_static(s);
+        for &ls in logical_sets {
+            let phys = set_remap.get(&ls).copied().unwrap_or(ls);
+            out.push((
+                phys,
+                ARK_VK_DIRECT_SAMPLER_BINDING_BASE.saturating_add(s.shader_register),
+                spec,
+            ));
+        }
+    }
+    out
+}
+
+impl CompiledBridgePso {
+    fn set_remap(&self) -> &std::collections::BTreeMap<u32, u32> {
+        match self {
+            CompiledBridgePso::Graphics { set_remap, .. } => set_remap,
+            CompiledBridgePso::Compute { set_remap, .. } => set_remap,
+        }
+    }
+
+    fn static_samplers(&self) -> &[(u32, u32, SamplerSpec)] {
+        match self {
+            CompiledBridgePso::Graphics { static_samplers, .. } => static_samplers,
+            CompiledBridgePso::Compute { static_samplers, .. } => static_samplers,
+        }
+    }
+}
+
+/// Remaps incoming logical descriptor sets (`register_space`) to the compiled
+/// PSO's physical Vulkan sets. A set absent from the map passes through
+/// unchanged (identity fast-path for already-physical sets); attachment and
+/// vertex/index bindings (slot-indexed, not descriptor sets) are untouched.
+fn remap_bound_resource_sets(
+    bound_resources: &mut [ArkVkBoundResourceC],
+    set_remap: &std::collections::BTreeMap<u32, u32>,
+) {
+    if set_remap.is_empty() || set_remap.iter().all(|(&raw, &phys)| raw == phys) {
+        return;
+    }
+    for r in bound_resources.iter_mut() {
+        let base = r.kind & ARK_VK_RESOURCE_KIND_MASK;
+        let is_descriptor = matches!(
+            base,
+            ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER
+                | ARK_VK_RESOURCE_KIND_STORAGE_BUFFER
+                | ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE
+                | ARK_VK_RESOURCE_KIND_STORAGE_IMAGE
+                | ARK_VK_RESOURCE_KIND_SAMPLER
+                | ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER
+                | ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER
+        );
+        if is_descriptor {
+            if let Some(&phys) = set_remap.get(&r.set) {
+                r.set = phys;
+            }
+        }
+    }
 }
 
 /// Raw captured D3D12 PSO payload retained for O(1) `NativeOnly` registration and compiled lazily
@@ -557,6 +716,9 @@ struct ResolvedPassBindings {
     /// `VkBufferView`s created for texel-buffer descriptors during this validation; the
     /// submit path destroys them immediately after execution (0 leaks).
     texel_views: Vec<vk::BufferView>,
+    /// `VkSampler`s created for static-sampler bindings during this validation;
+    /// destroyed by the submit path after execution (0 leaks).
+    owned_samplers: Vec<vk::Sampler>,
 }
 
 fn expected_resource_kind(vk_desc: VulkanDescriptorKind) -> Option<u32> {
@@ -664,6 +826,12 @@ fn create_texel_buffer_view(
 fn destroy_texel_buffer_views(ctx: &VkDeviceContext, views: Vec<vk::BufferView>) {
     for view in views {
         unsafe { ctx.device.destroy_buffer_view(view, None) };
+    }
+}
+
+fn destroy_owned_samplers(ctx: &VkDeviceContext, samplers: Vec<vk::Sampler>) {
+    for sampler in samplers {
+        unsafe { ctx.device.destroy_sampler(sampler, None) };
     }
 }
 
@@ -941,22 +1109,26 @@ fn validate_real_pass_bindings(
     ctx: Option<&VkDeviceContext>,
 ) -> Result<ResolvedPassBindings, String> {
     let mut texel_views: Vec<vk::BufferView> = Vec::new();
+    let mut owned_samplers: Vec<vk::Sampler> = Vec::new();
     let result = validate_real_pass_bindings_inner(
         compiled,
         bound_resources,
         imported_resources,
         ctx,
         &mut texel_views,
+        &mut owned_samplers,
     );
     match result {
         Ok(mut resolved) => {
             resolved.texel_views = texel_views;
+            resolved.owned_samplers = owned_samplers;
             Ok(resolved)
         }
         Err(e) => {
             // Fail-closed BEFORE vkQueueSubmit: destroy any views created so far (0 leaks).
             if let Some(ctx) = ctx {
                 destroy_texel_buffer_views(ctx, texel_views);
+                destroy_owned_samplers(ctx, owned_samplers);
             }
             Err(e)
         }
@@ -969,6 +1141,7 @@ fn validate_real_pass_bindings_inner(
     imported_resources: &HashMap<u64, ImportedResourceEntry>,
     ctx: Option<&VkDeviceContext>,
     texel_views: &mut Vec<vk::BufferView>,
+    owned_samplers: &mut Vec<vk::Sampler>,
 ) -> Result<ResolvedPassBindings, String> {
     if bound_resources.is_empty() {
         return Err("ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned());
@@ -992,6 +1165,36 @@ fn validate_real_pass_bindings_inner(
             v
         }
     };
+
+    // Bounded diagnostic: first 2 validations dump expected bindings (live triage).
+    {
+        use std::sync::atomic::{AtomicU64, Ordering as AOrd};
+        static BINDING_DUMP: AtomicU64 = AtomicU64::new(0);
+        let n = BINDING_DUMP.fetch_add(1, AOrd::AcqRel);
+        if n < 2 {
+            for (si, shader) in shaders.iter().enumerate() {
+                for b in &shader.bindings {
+                    eprintln!(
+                        "ark_vk_pipeline expected_bindings shader#{si} kind={:?} set={} binding={} bindless={} range={} d3d_space={} d3d_reg={} class={:?}",
+                        b.vk_descriptor,
+                        b.vk_set,
+                        b.vk_binding,
+                        b.is_bindless_heap,
+                        b.range_size,
+                        b.d3d_space,
+                        b.d3d_register,
+                        b.class
+                    );
+                }
+            }
+            for (i, r) in bound_resources.iter().enumerate() {
+                eprintln!(
+                    "ark_vk_pipeline bound[{i}] kind={} set={} binding={} elem={} handle={:#x}",
+                    r.kind, r.set, r.binding, r.array_element, r.vk_handle
+                );
+            }
+        }
+    }
 
     let mut descriptors = Vec::new();
     let mut seen: HashSet<(u32, u32, u32)> = HashSet::new();
@@ -1048,6 +1251,37 @@ fn validate_real_pass_bindings_inner(
                         && r.binding == b.vk_binding
                         && r.array_element == elem
                 }) else {
+                    // Static root-signature samplers are not heap resources:
+                    // satisfy from the PSO's decoded static sampler spec by
+                    // creating a real VkSampler (destroyed after execution).
+                    if exp_kind == ARK_VK_RESOURCE_KIND_SAMPLER {
+                        if let Some(&(_, _, spec)) = compiled
+                            .static_samplers()
+                            .iter()
+                            .find(|(s, bind, _)| *s == b.vk_set && *bind == b.vk_binding)
+                        {
+                            let Some(c) = ctx else {
+                                return Err(format!(
+                                    "missing real imported {:?} at set={} binding={} elem={} (static sampler requires Vulkan context)",
+                                    b.vk_descriptor, b.vk_set, b.vk_binding, elem
+                                ));
+                            };
+                            let sampler = c.create_sampler(&spec).map_err(|e| {
+                                format!(
+                                    "static sampler create failed at set={} binding={}: {e}",
+                                    b.vk_set, b.vk_binding
+                                )
+                            })?;
+                            owned_samplers.push(sampler);
+                            descriptors.push(ResourceBinding::Sampler {
+                                set: b.vk_set,
+                                binding: b.vk_binding,
+                                array_element: elem,
+                                sampler,
+                            });
+                            continue;
+                        }
+                    }
                     return Err(format!(
                         "missing real imported {:?} at set={} binding={} elem={}",
                         b.vk_descriptor, b.vk_set, b.vk_binding, elem
@@ -1170,6 +1404,7 @@ fn validate_real_pass_bindings_inner(
         attachment_max_extent,
         transitioned_texture_ids,
         texel_views: Vec::new(),
+        owned_samplers: Vec::new(),
     })
 }
 
@@ -1410,6 +1645,22 @@ fn execute_shadow_graphics_offscreen(
                     eprintln!("ark_vk_pipeline: shadow PNG readback failed for {pass_name}");
                 }
             }
+            // Native pair PNG: read back the imported source RT (pre-draw
+            // D3D12 contents via the Vulkan import) so the E010 pair compares
+            // same-frame native vs shadow-Vulkan without host-side D3D12
+            // barrier transitions (which desync UE RDG state).
+            if let Some(src) = resolved.color_attachments.first() {
+                if src.image != vk::Image::null() && src.initial_layout != vk::ImageLayout::UNDEFINED {
+                    if let Ok(raw) = ctx.read_image_bytes(src.image, fmt0, width, height, src.initial_layout) {
+                        if let Some(rgba) = crate::readback::decode_packed_to_rgba8(fmt0, &raw, width, height) {
+                            let native_path = dir.join(format!("shadow_{shadow_seq}_native.png"));
+                            if crate::readback::write_rgba8_png(&native_path, width, height, &rgba).is_ok() {
+                                eprintln!("ark_vk_pipeline: native shadow PNG seq={shadow_seq} -> {}", native_path.display());
+                            }
+                        }
+                    }
+                }
+            }
         }
         Ok(timing)
     })();
@@ -1508,7 +1759,9 @@ impl LivePipelineState {
                 // (e.g. {0, 3, 999, 1000}) to physical Vulkan sets {0, 1, 2, 3}
                 // in-place (SPIR-V decorations + reflected vk_set) before any
                 // layout spec or shader module is built from these shaders.
-                if let Err(e) = compact_graphics_shaders(&mut vs, ps.as_mut()) {
+                let gfx_set_remap = match compact_graphics_shaders(&mut vs, ps.as_mut()) {
+                    Ok(m) => m,
+                    Err(e) => {
                     self.record_failed_pso(
                         &raw.pso_hash,
                         ManifestPsoKind::Graphics,
@@ -1517,7 +1770,8 @@ impl LivePipelineState {
                         format!("descriptor-set compaction failed: {e}"),
                     );
                     return Err(ARK_VK_ERR_PSO_MAP);
-                }
+                    }
+                };
                 let mut stages: Vec<(&str, &TranslatedShader)> = vec![("VS", &vs)];
                 if let Some(ref p) = ps {
                     stages.push(("PS", p));
@@ -1633,7 +1887,8 @@ impl LivePipelineState {
                         return Err(ARK_VK_ERR_PSO_MAP);
                     }
                 }
-                (entry, CompiledBridgePso::Graphics { pso: translated, vs, ps })
+                let gfx_static_samplers = static_sampler_bindings(decoded_rs.as_ref(), &gfx_set_remap);
+                (entry, CompiledBridgePso::Graphics { pso: translated, vs, ps, set_remap: gfx_set_remap, static_samplers: gfx_static_samplers })
             }
             ManifestPsoKind::Compute => {
                 let mut cs = match load_stage_shader(
@@ -1657,10 +1912,12 @@ impl LivePipelineState {
                 };
                 // Cov A: densely compact sparse bindless descriptor sets
                 // before any layout spec or shader module is built.
-                if let Err(e) = ark_dxil_vk::set_remap::compact_translated_shader(
+                let cs_set_remap = match ark_dxil_vk::set_remap::compact_translated_shader(
                     &mut cs,
                     crate::pso_map::MAX_VULKAN_DESCRIPTOR_SETS,
                 ) {
+                    Ok(m) => m,
+                    Err(e) => {
                     self.record_failed_pso(
                         &raw.pso_hash,
                         ManifestPsoKind::Compute,
@@ -1669,7 +1926,8 @@ impl LivePipelineState {
                         format!("descriptor-set compaction failed: {e}"),
                     );
                     return Err(ARK_VK_ERR_PSO_MAP);
-                }
+                    }
+                };
                 let mut entry = RegisteredPsoEntry::from_translated_shaders(
                     &raw.pso_hash,
                     ManifestPsoKind::Compute,
@@ -1731,7 +1989,8 @@ impl LivePipelineState {
                         return Err(ARK_VK_ERR_PSO_MAP);
                     }
                 }
-                (entry, CompiledBridgePso::Compute { pso: translated, cs })
+                let cs_static_samplers = static_sampler_bindings(decoded_rs.as_ref(), &cs_set_remap);
+                (entry, CompiledBridgePso::Compute { pso: translated, cs, set_remap: cs_set_remap, static_samplers: cs_static_samplers })
             }
             ManifestPsoKind::Mesh => {
                 self.record_failed_pso(
@@ -3124,6 +3383,17 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                 let _ = state.compile_and_register_pso(&raw);
             }
         }
+        // Remap logical `register_space` descriptor sets to the compiled
+        // PSO's physical Vulkan sets before any binding validation (the live
+        // host builds sets from raw root-signature spaces such as 999/1000).
+        let bound_resources = if let Some(compiled) = state.compiled_psos.get(&pso_hash) {
+            let set_remap = compiled.set_remap().clone();
+            let mut remapped: Vec<ArkVkBoundResourceC> = bound_resources.to_vec();
+            remap_bound_resource_sets(&mut remapped, &set_remap);
+            remapped
+        } else {
+            bound_resources.to_vec()
+        };
         let decision = state.router.route_pass(&pass_sig, &pso_hash, shader_sha.as_deref());
         let explicit_fence = (s.signal_timeline_value != 0).then_some(s.signal_timeline_value);
 
@@ -3171,15 +3441,17 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                     match compiled_psos.get(&pso_hash) {
                         Some(compiled) => match validate_real_pass_bindings(
                             compiled,
-                            bound_resources,
+                            &bound_resources,
                             imported_resources,
                             ctx.as_deref(),
                         ) {
                             Ok(mut resolved) => {
                                 let texel_views =
                                     std::mem::take(&mut resolved.texel_views);
+                                let owned_samplers =
+                                    std::mem::take(&mut resolved.owned_samplers);
                                 let outcome_inner = match compiled {
-                                CompiledBridgePso::Compute { pso, cs } => {
+                                CompiledBridgePso::Compute { pso, cs, .. } => {
                                     let needed_pc = pso
                                         .layout_spec
                                         .push_constant_ranges
@@ -3212,7 +3484,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                         Err(e) => ExecutionOutcome::Failed(e.to_string()),
                                     }
                                 }
-                                CompiledBridgePso::Graphics { pso, vs, ps } => {
+                                CompiledBridgePso::Graphics { pso, vs, ps, .. } => {
                                     let needed_pc = pso
                                         .layout_spec
                                         .push_constant_ranges
@@ -3307,6 +3579,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                 // Execution is complete (or failed): destroy this submit's
                                 // texel buffer views now — 0 leaks across submit/evict/destroy.
                                 destroy_texel_buffer_views(exec.device_ctx(), texel_views);
+                                destroy_owned_samplers(exec.device_ctx(), owned_samplers);
                                 outcome_inner
                             }
                             Err(detail) => ExecutionOutcome::Unbound(detail),
@@ -3321,7 +3594,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                     let detail = match compiled_psos.get(&pso_hash) {
                         Some(compiled) => match validate_real_pass_bindings(
                             compiled,
-                            bound_resources,
+                            &bound_resources,
                             imported_resources,
                             ctx.as_deref(),
                         ) {
@@ -3331,6 +3604,10 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                 destroy_texel_buffer_views(
                                     exec.device_ctx(),
                                     resolved.texel_views,
+                                );
+                                destroy_owned_samplers(
+                                    exec.device_ctx(),
+                                    resolved.owned_samplers,
                                 );
                                 "ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned()
                             }
@@ -3344,7 +3621,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                     // Software CPU device (Lavapipe) with explicit `allow_cpu_scratch=1` offline test path.
                     let scr = scratch.as_ref().expect("cpu scratch verified present");
                     match compiled_psos.get(&pso_hash) {
-                        Some(CompiledBridgePso::Compute { pso, cs }) => {
+                        Some(CompiledBridgePso::Compute { pso, cs, .. }) => {
                             match scr.bindings_for_shaders(&[cs]) {
                                 Ok(bindings) => {
                                     let needed_pc = pso
@@ -3382,7 +3659,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                 Err(e) => ExecutionOutcome::Failed(e),
                             }
                         }
-                        Some(CompiledBridgePso::Graphics { pso, vs, ps }) => {
+                        Some(CompiledBridgePso::Graphics { pso, vs, ps, .. }) => {
                             let mut shaders: Vec<&TranslatedShader> = vec![vs];
                             if let Some(p) = ps {
                                 shaders.push(p);
@@ -3456,8 +3733,13 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                         ExecutionOutcome::Unbound(_) => "UNBOUND",
                         ExecutionOutcome::Failed(_) => "FAILED",
                     };
+                    let detail_str = match &outcome {
+                        ExecutionOutcome::Executed(ms) => format!(" gpu_ms={ms:.3}"),
+                        ExecutionOutcome::Unbound(d) => format!(" unbound: {d}"),
+                        ExecutionOutcome::Failed(e) => format!(" failed: {e}"),
+                    };
                     eprintln!(
-                        "ark_vk_pipeline submit#{n} pass={pass_name} pso={pso_hash} bound={} shadow={is_shadow} -> {state_str}",
+                        "ark_vk_pipeline submit#{n} pass={pass_name} pso={pso_hash} bound={} shadow={is_shadow} -> {state_str}{detail_str}",
                         bound_resources.len()
                     );
                 }
@@ -3586,6 +3868,30 @@ mod tests {
 
     fn c_buf_to_str(buf: &[u8]) -> &str {
         CStr::from_bytes_until_nul(buf).unwrap().to_str().unwrap()
+    }
+
+    #[test]
+    fn remap_bound_resource_sets_maps_logical_spaces_and_skips_attachments() {
+        let map: std::collections::BTreeMap<u32, u32> =
+            [(0, 0), (3, 1), (999, 2), (1000, 3)].into_iter().collect();
+        let mut res = vec![
+            ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, 1000, 0, 0, 7, 0, 256),
+            ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE, 999, 0, 0, 8, 0, 0),
+            ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_RENDER_TARGET, 0, 0, 0, 9, 0, 0),
+            ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_VERTEX_BUFFER, 2, 0, 0, 10, 0, 128),
+            ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_STORAGE_BUFFER, 42, 0, 0, 11, 0, 64),
+        ];
+        remap_bound_resource_sets(&mut res, &map);
+        assert_eq!(res[0].set, 3, "space1000 -> phys 3");
+        assert_eq!(res[1].set, 2, "space999 -> phys 2");
+        assert_eq!(res[2].set, 0, "RT slot untouched");
+        assert_eq!(res[3].set, 2, "VB slot untouched");
+        assert_eq!(res[4].set, 42, "unmapped logical set passes through");
+        // Identity map is a no-op.
+        let id: std::collections::BTreeMap<u32, u32> = [(0, 0), (1, 1)].into_iter().collect();
+        let mut res2 = vec![ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, 1, 0, 0, 7, 0, 256)];
+        remap_bound_resource_sets(&mut res2, &id);
+        assert_eq!(res2[0].set, 1);
     }
 
     #[test]

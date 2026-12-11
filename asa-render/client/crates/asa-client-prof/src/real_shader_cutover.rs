@@ -878,34 +878,111 @@ struct Rts0RootDescBinding {
     register_space: u32,
 }
 
-/// Decodes root descriptor slots (`RootCbv`/`RootSrv`/`RootUav`) from a standalone or DXBC-wrapped
-/// `RTS0` root-signature blob so `Set*RootConstantBufferView`/`SRV`/`UAV(root_param_index, va)`
-/// maps accurately to Vulkan `(set, binding)`.
-fn parse_rts0_root_descriptors(data: &[u8]) -> Vec<Option<Rts0RootDescBinding>> {
+/// One range inside a `DescriptorTable` root parameter
+/// (`D3D12_DESCRIPTOR_RANGE`: RangeType, NumDescriptors, ShaderRegister,
+/// RegisterSpace, OffsetInDescriptorsFromTableStart).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rts0DescRange {
+    range_type: u32,
+    num_descriptors: u32,
+    shader_register: u32,
+    register_space: u32,
+    offset_in_table: u32,
+}
+
+/// Decoded `DescriptorTable` root parameter: ordered ranges plus the
+/// parameter visibility (1 = VS, 5 = PS, 0 = all stages).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rts0RootTableBinding {
+    visibility: u32,
+    ranges: [Option<Rts0DescRange>; 8],
+    range_count: u8,
+}
+
+fn rts0_payload<'a>(data: &'a [u8]) -> Option<&'a [u8]> {
     fn r_u32(b: &[u8], off: usize) -> Option<u32> {
         let s = b.get(off..off.checked_add(4)?)?;
         Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
     }
-    let payload = if data.len() >= 32 && &data[0..4] == b"DXBC" {
+    if data.len() >= 32 && &data[0..4] == b"DXBC" {
         let part_count = r_u32(data, 28).unwrap_or(0) as usize;
-        let mut found = None;
         for i in 0..part_count {
             let Some(off) = r_u32(data, 32 + i * 4).map(|v| v as usize) else {
                 break;
             };
             if data.get(off..off + 4) == Some(b"RTS0") {
-                if let Some(sz) = r_u32(data, off + 4).map(|v| v as usize) {
-                    found = data.get(off + 8..off + 8 + sz);
-                }
-                break;
+                let sz = r_u32(data, off + 4).map(|v| v as usize)?;
+                return data.get(off + 8..off + 8 + sz);
             }
         }
-        match found {
-            Some(p) => p,
-            None => return Vec::new(),
-        }
+        None
     } else {
-        data
+        Some(data)
+    }
+}
+
+fn parse_rts0_root_descriptors_inner(payload: &[u8]) -> Vec<Option<Rts0RootDescBinding>> {
+    fn r_u32(b: &[u8], off: usize) -> Option<u32> {
+        let s = b.get(off..off.checked_add(4)?)?;
+        Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    }
+    if payload.len() < 24 {
+        return Vec::new();
+    }
+    let version = r_u32(payload, 0).unwrap_or(0);
+    if version != 1 && version != 2 {
+        return Vec::new();
+    }
+    let num_params = (r_u32(payload, 4).unwrap_or(0) as usize).min(256);
+    let params_off = r_u32(payload, 8).unwrap_or(0) as usize;
+    let mut out = Vec::with_capacity(num_params);
+    for i in 0..num_params {
+        let entry = params_off.saturating_add(i * 12);
+        let Some(param_type) = r_u32(payload, entry) else {
+            break;
+        };
+        let Some(visibility) = r_u32(payload, entry + 4) else {
+            break;
+        };
+        let Some(data_off) = r_u32(payload, entry + 8).map(|v| v as usize) else {
+            break;
+        };
+        if matches!(param_type, 2 | 3 | 4) {
+            if let (Some(reg), Some(space)) = (r_u32(payload, data_off), r_u32(payload, data_off + 4))
+            {
+                out.push(Some(Rts0RootDescBinding {
+                    visibility,
+                    shader_register: reg,
+                    register_space: space,
+                }));
+                continue;
+            }
+        }
+        out.push(None);
+    }
+    out
+}
+
+/// Decodes root descriptor slots (`RootCbv`/`RootSrv`/`RootUav`) from a standalone or DXBC-wrapped
+/// `RTS0` root-signature blob so `Set*RootConstantBufferView`/`SRV`/`UAV(root_param_index, va)`
+/// maps accurately to Vulkan `(set, binding)`.
+fn parse_rts0_root_descriptors(data: &[u8]) -> Vec<Option<Rts0RootDescBinding>> {
+    match rts0_payload(data) {
+        Some(p) => parse_rts0_root_descriptors_inner(p),
+        None => Vec::new(),
+    }
+}
+
+/// Decodes `DescriptorTable` root parameters (`D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE` = 1)
+/// from the same `RTS0` blob so `Set*RootDescriptorTable` GPU handles resolve to
+/// `(space, register + slot)` Vulkan bindings at draw time.
+fn parse_rts0_root_tables(data: &[u8]) -> Vec<Option<Rts0RootTableBinding>> {
+    fn r_u32(b: &[u8], off: usize) -> Option<u32> {
+        let s = b.get(off..off.checked_add(4)?)?;
+        Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    }
+    let Some(payload) = rts0_payload(data) else {
+        return Vec::new();
     };
     if payload.len() < 24 {
         return Vec::new();
@@ -928,21 +1005,58 @@ fn parse_rts0_root_descriptors(data: &[u8]) -> Vec<Option<Rts0RootDescBinding>> 
         let Some(data_off) = r_u32(payload, entry + 8).map(|v| v as usize) else {
             break;
         };
-        // D3D12_ROOT_PARAMETER_TYPE_CBV (2), SRV (3), UAV (4)
-        if matches!(param_type, 2 | 3 | 4) {
-            if let (Some(reg), Some(space)) = (r_u32(payload, data_off), r_u32(payload, data_off + 4))
-            {
-                out.push(Some(Rts0RootDescBinding {
-                    visibility,
-                    shader_register: reg,
-                    register_space: space,
-                }));
-                continue;
-            }
+        // D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE = 0.
+        if param_type != 0 {
+            out.push(None);
+            continue;
         }
-        out.push(None);
+        // DescriptorTable union: { NumDescriptorRanges, pDescriptorRanges }.
+        let Some(num_ranges) = r_u32(payload, data_off).map(|v| v as usize) else {
+            out.push(None);
+            continue;
+        };
+        let Some(ranges_off) = r_u32(payload, data_off + 4).map(|v| v as usize) else {
+            out.push(None);
+            continue;
+        };
+        let mut ranges = [None; 8];
+        let mut count = 0u8;
+        for ri in 0..num_ranges.min(8) {
+            let ro = ranges_off.saturating_add(ri * 20);
+            let Some(rt) = r_u32(payload, ro) else { break };
+            let Some(nd) = r_u32(payload, ro + 4) else { break };
+            let Some(reg) = r_u32(payload, ro + 8) else { break };
+            let Some(space) = r_u32(payload, ro + 12) else { break };
+            let Some(off) = r_u32(payload, ro + 16) else { break };
+            ranges[ri] = Some(Rts0DescRange {
+                range_type: rt,
+                num_descriptors: nd,
+                shader_register: reg,
+                register_space: space,
+                offset_in_table: off,
+            });
+            count += 1;
+        }
+        out.push(Some(Rts0RootTableBinding {
+            visibility,
+            ranges,
+            range_count: count,
+        }));
     }
     out
+}
+
+
+
+/// One shadow-executed pass awaiting a post-draw native RT readback
+/// (`shadow_<seq>_native.png` beside the bridge's `shadow_<seq>_vulkan.png`).
+#[derive(Debug, Clone)]
+pub struct PendingNativeReadback {
+    pub seq: u64,
+    pub resource_ptr: usize,
+    pub width: u32,
+    pub height: u32,
+    pub dxgi_format: u32,
 }
 
 /// Active root CBV/SRV/UAV buffer binding captured from a D3D12 command list.
@@ -1050,6 +1164,12 @@ pub struct PassSubmissionRequest {
     pub index_buffer: Option<BoundIndexBuffer>,
     pub rtv_resource_ptrs: Vec<(u32, usize)>,
     pub dsv_resource_ptr: Option<usize>,
+    /// Root descriptor-table GPU handles by root_param_index, captured from
+    /// `Set*RootDescriptorTable` (resolved to resources at submit time).
+    pub root_tables: std::collections::BTreeMap<u32, usize>,
+    /// RTS0 blob of the CL's active root signature at draw time (may differ
+    /// from the PSO-embedded sig; empty = use PSO sig).
+    pub root_sig_rts0_cl: Vec<u8>,
 }
 
 /// Outcome returned for each routed/executed pass.
@@ -1198,6 +1318,9 @@ struct TrackedD3d12Resource {
     /// `D3D12_HEAP_TYPE_*` when known from creation (`1`=DEFAULT, `2`=UPLOAD, `3`=READBACK).
     heap_type: Option<u32>,
     debug_name: Option<String>,
+    /// GPU VA range from `ResourceDescRecord` (CBV sub-allocation lookup).
+    gpu_va_start: Option<u64>,
+    gpu_va_size: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1205,6 +1328,16 @@ struct TrackedViewTarget {
     resource_ptr: usize,
     resource_id: Option<u64>,
     dxgi_format: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct TrackedDescriptorHeap {
+    #[allow(dead_code)]
+    heap_ptr: usize,
+    /// GPU descriptor handle base (`GetGPUDescriptorHandleForHeapStart`).
+    gpu_start: usize,
+    increment: u32,
+    is_sampler: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -1216,6 +1349,12 @@ struct ClPassState {
     bound_resource_ptrs: BTreeSet<usize>,
     gfx_root_buffers: BTreeMap<u32, BoundRootBuffer>,
     comp_root_buffers: BTreeMap<u32, BoundRootBuffer>,
+    /// Root descriptor-table GPU handles by root_param_index (gfx/comp).
+    gfx_root_tables: BTreeMap<u32, usize>,
+    comp_root_tables: BTreeMap<u32, usize>,
+    /// Active root-signature pointers (gfx/comp) for draw-time RTS0 lookup.
+    gfx_root_sig_ptr: usize,
+    comp_root_sig_ptr: usize,
     vertex_buffers: BTreeMap<u32, BoundVertexBuffer>,
     index_buffer: Option<BoundIndexBuffer>,
     gfx_push_consts: Vec<u32>,
@@ -1236,6 +1375,21 @@ pub struct RealShaderPassCoordinator {
     tracked_resources: HashMap<usize, TrackedD3d12Resource>,
     rtv_targets: HashMap<usize, TrackedViewTarget>,
     dsv_targets: HashMap<usize, TrackedViewTarget>,
+    /// CBV/SRV/UAV CPU handle -> resource (descriptor-table resolution).
+    cbv_srv_uav_targets: HashMap<usize, TrackedViewTarget>,
+    /// CBV/SRV/UAV CPU handle -> (buffer VA, buffer size) for range checks.
+    cbv_srv_uav_ranges: HashMap<usize, (Option<u64>, Option<u32>)>,
+    /// Root-signature ptr -> serialized RTS0 blob (CL sig table parsing).
+    root_sig_blobs: HashMap<usize, Vec<u8>>,
+    /// Set when a Vulkan-executed receipt landed since the last flush;
+    /// forces a same-frame `pass_receipts.json` flush at next Present.
+    vulkan_receipt_since_flush: bool,
+    /// Mirror of the bridge's shadow submit counter (1-based PNG seq).
+    shadow_submit_seq: u64,
+    /// Shadow-executed passes awaiting post-draw native RT readbacks.
+    pending_native_readbacks: Vec<PendingNativeReadback>,
+    /// Descriptor heap CPU start -> heap meta (slot arithmetic).
+    descriptor_heaps: HashMap<usize, TrackedDescriptorHeap>,
     next_resource_id: u64,
     pso_ptr_to_hash: HashMap<usize, String>,
     registered_psos: HashMap<String, RegisteredClientPso>,
@@ -1256,9 +1410,15 @@ pub struct RealShaderPassCoordinator {
     vis_culled_passes: u64,
     vram_guard_skips: u64,
     pass_allowlist_filtered: u64,
-    /// Monotonic per-`submit_pass` sequence (first routed pass = seq 0) used by
-    /// `ASA_REAL_SHADER_PASS_ALLOWLIST` (`seq=...` clauses) and the breadcrumb.
+    /// Monotonic per-`submit_pass` sequence (first shadow-eligible routed pass
+    /// = seq 0) used by `ASA_REAL_SHADER_PASS_ALLOWLIST` (`seq=...` clauses)
+    /// and the breadcrumb. Counting starts only once live ShadowVerify is
+    /// ready (`is_shadow_ready()`), so progressive ladder rungs such as
+    /// `seq=0..1` are never spent on pre-settlement passes that cannot
+    /// execute; with an explicit policy (no shadow mode) counting starts at
+    /// the first routed pass. `current_pass_seq` stays 0 until armed.
     allowlist_next_seq: u64,
+    allowlist_seq_armed: bool,
     current_pass_seq: u64,
     entity_vis_masks: HashMap<u64, VisMask>,
     pass_entity: HashMap<String, u64>,
@@ -1300,6 +1460,13 @@ impl RealShaderPassCoordinator {
             tracked_resources: HashMap::new(),
             rtv_targets: HashMap::new(),
             dsv_targets: HashMap::new(),
+            cbv_srv_uav_targets: HashMap::new(),
+            cbv_srv_uav_ranges: HashMap::new(),
+            root_sig_blobs: HashMap::new(),
+            vulkan_receipt_since_flush: false,
+            shadow_submit_seq: 0,
+            pending_native_readbacks: Vec::new(),
+            descriptor_heaps: HashMap::new(),
             next_resource_id: 1,
             pso_ptr_to_hash: HashMap::new(),
             registered_psos: HashMap::new(),
@@ -1321,6 +1488,7 @@ impl RealShaderPassCoordinator {
             vram_guard_skips: 0,
             pass_allowlist_filtered: 0,
             allowlist_next_seq: 0,
+            allowlist_seq_armed: false,
             current_pass_seq: 0,
             entity_vis_masks: HashMap::new(),
             pass_entity: HashMap::new(),
@@ -1635,6 +1803,8 @@ impl RealShaderPassCoordinator {
                 is_shared,
                 heap_type,
                 debug_name,
+                gpu_va_start: None,
+                gpu_va_size: None,
             },
         );
     }
@@ -1651,7 +1821,161 @@ impl RealShaderPassCoordinator {
                 rec.heap_type,
                 None,
             );
+            if let Some(t) = self.tracked_resources.get_mut(&rec.ptr) {
+                t.gpu_va_start = rec.gpu_va_start;
+                t.gpu_va_size = rec.gpu_va_size;
+            }
         }
+    }
+
+    /// Finds a tracked buffer containing GPU VA (CBV sub-allocations).
+    /// Returns `(resource_ptr, byte_offset_within_buffer)`.
+    pub fn find_buffer_by_va(&self, va: u64) -> Option<(usize, u64)> {
+        for (ptr, t) in &self.tracked_resources {
+            if let (Some(start), Some(size)) = (t.gpu_va_start, t.gpu_va_size) {
+                if va >= start && va < start.saturating_add(size.max(1)) {
+                    return Some((*ptr, va - start));
+                }
+            }
+        }
+        None
+    }
+
+    /// Records a CBV/SRV/UAV CPU descriptor handle -> resource mapping (the
+    /// CBV/SRV/UAV heap used by descriptor-table root parameters). Mirrors
+    /// `track_view_handle_with_meta` for RTV/DSV so `Set*RootDescriptorTable`
+    /// GPU handles can be resolved to real resources at draw time.
+    pub fn track_cbv_srv_uav_handle(
+        &mut self,
+        cpu_handle: usize,
+        resource_ptr: usize,
+        resource_id: Option<u64>,
+        dxgi_format: u32,
+        buffer_gpu_va: Option<u64>,
+        buffer_size: Option<u32>,
+    ) {
+        if cpu_handle == 0 {
+            return;
+        }
+        let resolved_id = resource_id
+            .or_else(|| {
+                self.tracked_resources
+                    .get(&resource_ptr)
+                    .map(|r| r.resource_id)
+            })
+            .or_else(|| {
+                // Buffer VA -> resource resolution needs a VA index the
+                // coordinator does not keep; CBV root buffers arrive via
+                // Set*RootConstantBufferView instead. Fail closed (None).
+                let _ = buffer_gpu_va;
+                None
+            });
+        let resolved_fmt = if dxgi_format != 0 {
+            dxgi_format
+        } else {
+            self.tracked_resources
+                .get(&resource_ptr)
+                .map(|r| r.dxgi_format)
+                .unwrap_or(0)
+        };
+        if self.cbv_srv_uav_targets.len() < MAX_TRACKED_RESOURCES
+            || self.cbv_srv_uav_targets.contains_key(&cpu_handle)
+        {
+            self.cbv_srv_uav_targets.insert(
+                cpu_handle,
+                TrackedViewTarget {
+                    resource_ptr,
+                    resource_id: resolved_id,
+                    dxgi_format: resolved_fmt,
+                },
+            );
+        }
+        // Bounded live diagnostic (first 24): proves table-resource capture.
+        {
+            static TABLE_TRACK_LOG: AtomicU64 = AtomicU64::new(0);
+            let n = TABLE_TRACK_LOG.fetch_add(1, Ordering::AcqRel);
+            if n < 24 {
+                eprintln!(
+                    "asa-client-prof real_shader_cutover: track_cbv_srv_uav cpu={cpu_handle:#x} res={resource_ptr:#x} buf_va={buffer_gpu_va:?} targets={} heaps={}",
+                    self.cbv_srv_uav_targets.len(),
+                    self.descriptor_heaps.len()
+                );
+            }
+        }
+        if buffer_gpu_va.is_some() || buffer_size.is_some() {
+            self.cbv_srv_uav_ranges.insert(cpu_handle, (buffer_gpu_va, buffer_size));
+        }
+    }
+
+    /// Records a descriptor heap's CPU/GPU start handles and per-descriptor
+    /// increment so GPU descriptor-table handles resolve to heap slots.
+    /// GPU handles are NOT CPU-based: slot math uses the GPU base, then maps
+    /// back to the CPU handle for target lookup.
+    pub fn track_descriptor_heap(
+        &mut self,
+        heap_ptr: usize,
+        cpu_start: usize,
+        gpu_start: usize,
+        increment: u32,
+        is_sampler: bool,
+    ) {
+        if cpu_start == 0 || increment == 0 {
+            return;
+        }
+        self.descriptor_heaps.insert(
+            cpu_start,
+            TrackedDescriptorHeap {
+                heap_ptr,
+                gpu_start,
+                increment,
+                is_sampler,
+            },
+        );
+    }
+
+    /// Resolves a GPU descriptor handle to a tracked resource pointer.
+    /// Returns `None` for unknown heaps/slots (fail closed).
+    pub fn resolve_table_resource_ptr(&self, gpu_handle: usize) -> Option<usize> {
+        self.resolve_table_slot(gpu_handle, 0).map(|(p, _)| p)
+    }
+
+    /// Resolves table entry `entry_idx` (0-based from the table base GPU handle)
+    /// to `(resource_ptr, byte_offset)`. CBV entries resolve by buffer GPU VA
+    /// when no resource ptr was captured.
+    pub fn resolve_table_slot(&self, table_base_gpu: usize, entry_idx: u32) -> Option<(usize, u64)> {
+        for (cpu_base, heap) in &self.descriptor_heaps {
+            if heap.is_sampler {
+                continue;
+            }
+            let (gpu_lo, gpu_hi) = if heap.gpu_start != 0 {
+                (
+                    heap.gpu_start,
+                    heap.gpu_start.saturating_add(1_000_000 * heap.increment as usize),
+                )
+            } else {
+                (*cpu_base, cpu_base.saturating_add(1_000_000 * heap.increment as usize))
+            };
+            if table_base_gpu < gpu_lo || table_base_gpu >= gpu_hi {
+                continue;
+            }
+            let base_slot = (table_base_gpu - gpu_lo) / heap.increment as usize;
+            let slot = base_slot.saturating_add(entry_idx as usize);
+            if slot > 1_000_000 {
+                continue;
+            }
+            let cpu = cpu_base.saturating_add(slot * heap.increment as usize);
+            if let Some(t) = self.cbv_srv_uav_targets.get(&cpu) {
+                if t.resource_ptr != 0 {
+                    return Some((t.resource_ptr, 0));
+                }
+                if let Some(Some(va)) = self.cbv_srv_uav_ranges.get(&cpu).map(|r| r.0) {
+                    if let Some(found) = self.find_buffer_by_va(va) {
+                        return Some(found);
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Records an RTV/DSV CPU descriptor handle -> resource pointer mapping.
@@ -2084,12 +2408,43 @@ impl RealShaderPassCoordinator {
         dst[start..end].copy_from_slice(&values[..copy_n]);
     }
 
-    pub fn on_cl_set_root_signature(&mut self, cl_id: usize, is_compute: bool) {
+    /// Records a root-signature blob by pointer (`CreateRootSignature`).
+    pub fn track_root_signature(&mut self, rs_ptr: usize, blob: &[u8]) {
+        if rs_ptr == 0 || blob.is_empty() || blob.len() > 1_048_576 {
+            return;
+        }
+        self.root_sig_blobs.insert(rs_ptr, blob.to_vec());
+    }
+
+    pub fn on_cl_set_root_signature(&mut self, cl_id: usize, is_compute: bool, rs_ptr: usize) {
         let state = self.cmd_lists.entry(cl_id).or_default();
         if is_compute {
             state.comp_root_buffers.clear();
+            state.comp_root_tables.clear();
+            state.comp_root_sig_ptr = rs_ptr;
         } else {
             state.gfx_root_buffers.clear();
+            state.gfx_root_tables.clear();
+            state.gfx_root_sig_ptr = rs_ptr;
+        }
+    }
+
+    /// Records a `Set*RootDescriptorTable(root_param_index, gpu_handle)` call.
+    pub fn on_cl_set_root_descriptor_table(
+        &mut self,
+        cl_id: usize,
+        kind: RootBindKind,
+        root_param_index: u32,
+        gpu_handle: usize,
+    ) {
+        if gpu_handle == 0 {
+            return;
+        }
+        let state = self.cmd_lists.entry(cl_id).or_default();
+        if kind.is_compute() {
+            state.comp_root_tables.insert(root_param_index, gpu_handle);
+        } else {
+            state.gfx_root_tables.insert(root_param_index, gpu_handle);
         }
     }
 
@@ -2191,6 +2546,8 @@ impl RealShaderPassCoordinator {
             vertex_buffers,
             index_buffer,
             push_words,
+            root_tables,
+            root_sig_ptr,
         ) = {
             let Some(state) = self.cmd_lists.get(&cl_id) else {
                 let fallback_name = if op.is_compute() {
@@ -2216,6 +2573,8 @@ impl RealShaderPassCoordinator {
                     index_buffer: None,
                     rtv_resource_ptrs: Vec::new(),
                     dsv_resource_ptr: None,
+                    root_tables: std::collections::BTreeMap::new(),
+                    root_sig_rts0_cl: Vec::new(),
                 });
             };
             let explicit_name = state.pass_stack.last().cloned();
@@ -2240,6 +2599,16 @@ impl RealShaderPassCoordinator {
             } else {
                 state.index_buffer
             };
+            let root_tables: std::collections::BTreeMap<u32, usize> = if op.is_compute() {
+                state.comp_root_tables.clone()
+            } else {
+                state.gfx_root_tables.clone()
+            };
+            let root_sig_ptr = if op.is_compute() {
+                state.comp_root_sig_ptr
+            } else {
+                state.gfx_root_sig_ptr
+            };
             (
                 explicit_name,
                 explicit_path,
@@ -2251,6 +2620,8 @@ impl RealShaderPassCoordinator {
                 vertex_buffers,
                 index_buffer,
                 push_words,
+                root_tables,
+                root_sig_ptr,
             )
         };
 
@@ -2340,6 +2711,12 @@ impl RealShaderPassCoordinator {
             index_buffer,
             rtv_resource_ptrs,
             dsv_resource_ptr,
+            root_tables,
+            root_sig_rts0_cl: self
+                .root_sig_blobs
+                .get(&root_sig_ptr)
+                .cloned()
+                .unwrap_or_default(),
         })
     }
 
@@ -2347,9 +2724,26 @@ impl RealShaderPassCoordinator {
     // Core Fail-Closed Pass Routing, Lazy Resource Export & Timeline Sync
     // -------------------------------------------------------------------------
 
+    /// Drains shadow-executed passes awaiting post-draw native RT readbacks.
+    pub fn take_pending_native_readbacks(&mut self) -> Vec<PendingNativeReadback> {
+        std::mem::take(&mut self.pending_native_readbacks)
+    }
+
     pub fn submit_pass(&mut self, req: PassSubmissionRequest) -> PassCutoverOutcome {
-        self.current_pass_seq = self.allowlist_next_seq;
-        self.allowlist_next_seq = self.allowlist_next_seq.saturating_add(1);
+        // Arm seq counting at the first shadow-eligible routed pass. In live
+        // ShadowVerify mode passes routed before world settlement can never
+        // execute, so counting them would spend ladder rungs (`seq=0..N`) on
+        // passes that always fall back natively. With an explicit policy but
+        // no shadow mode, counting starts immediately (offline tests).
+        if !self.allowlist_seq_armed
+            && (!self.config.shadow_mode || self.is_shadow_ready() || !self.policies.is_empty())
+        {
+            self.allowlist_seq_armed = true;
+        }
+        if self.allowlist_seq_armed {
+            self.current_pass_seq = self.allowlist_next_seq;
+            self.allowlist_next_seq = self.allowlist_next_seq.saturating_add(1);
+        }
         let pso_hash = req
             .pso_hash_override
             .clone()
@@ -2461,13 +2855,18 @@ impl RealShaderPassCoordinator {
                 &req.pass_path,
                 gpu_op_kind(req.op),
             );
-            if !self.config.pass_allowlist.matches_request(
-                pass_seq,
-                &pso_hash,
-                pass_class_name(category),
-                &req.pass_name,
-                &req.pass_path,
-            ) {
+            // Unarmed (pre-settlement live shadow mode): never filter by seq —
+            // these passes cannot execute yet, and counting/filtering them
+            // would spend ladder rungs on guaranteed native fallbacks.
+            if self.allowlist_seq_armed
+                && !self.config.pass_allowlist.matches_request(
+                    pass_seq,
+                    &pso_hash,
+                    pass_class_name(category),
+                    &req.pass_name,
+                    &req.pass_path,
+                )
+            {
                 crash_guard::update_breadcrumb(&crash_guard::BreadcrumbUpdate {
                     phase: Some(CrashPhase::SubmitPass),
                     pass_seq: Some(pass_seq),
@@ -2692,6 +3091,24 @@ impl RealShaderPassCoordinator {
         if let Some(ptr) = req.dsv_resource_ptr {
             if ptr != 0 && !all_pass_ptrs.contains(&ptr) {
                 all_pass_ptrs.push(ptr);
+            }
+        }
+        // Descriptor-table resources resolve at submit time via heap slots.
+        for &gpu_handle in req.root_tables.values() {
+            if let Some(ptr) = self.resolve_table_resource_ptr(gpu_handle) {
+                if ptr != 0 && !all_pass_ptrs.contains(&ptr) {
+                    all_pass_ptrs.push(ptr);
+                }
+            }
+            // Also export every resolvable slot in this table (bounded).
+            for entry_idx in 0..64u32 {
+                if let Some((ptr, _off)) = self.resolve_table_slot(gpu_handle, entry_idx) {
+                    if ptr != 0 && !all_pass_ptrs.contains(&ptr) {
+                        all_pass_ptrs.push(ptr);
+                    }
+                } else {
+                    break;
+                }
             }
         }
         // CPU-visible UPLOAD/READBACK staging buffers (UE root-constant ring buffers)
@@ -2934,6 +3351,23 @@ impl RealShaderPassCoordinator {
                         self.shadow_passes_this_frame.saturating_add(1);
                 }
                 self.total_vulkan_gpu_ms += gpu_ms;
+                // Queue the post-draw native RT readback (same 1-based seq the
+                // bridge uses for `shadow_<seq>_vulkan.png`).
+                self.shadow_submit_seq = self.shadow_submit_seq.saturating_add(1);
+                if let Some(&(_, rt_ptr)) = req.rtv_resource_ptrs.first() {
+                    let fmt = self
+                        .tracked_resources
+                        .get(&rt_ptr)
+                        .map(|t| t.dxgi_format)
+                        .unwrap_or(0);
+                    self.pending_native_readbacks.push(PendingNativeReadback {
+                        seq: self.shadow_submit_seq,
+                        resource_ptr: rt_ptr,
+                        width: req.width,
+                        height: req.height,
+                        dxgi_format: fmt,
+                    });
+                }
             }
             _ => {
                 self.native_fallback_passes += 1;
@@ -3097,8 +3531,112 @@ impl RealShaderPassCoordinator {
             Some((entry.shared.resource_id, entry.shared.kind))
         };
 
-        let rts0_params = parse_rts0_root_descriptors(&pso.root_sig_rts0);
+        // Prefer the CL's active root signature (may be a superset of the
+        // PSO-embedded sig, e.g. bindless SRV tables); fall back to PSO sig.
+        let effective_rts0: &[u8] = if !req.root_sig_rts0_cl.is_empty() {
+            &req.root_sig_rts0_cl
+        } else {
+            &pso.root_sig_rts0
+        };
+        let rts0_params = parse_rts0_root_descriptors(effective_rts0);
+        let rts0_tables = parse_rts0_root_tables(effective_rts0);
         let mut out = Vec::new();
+
+        // Root descriptor tables (`Set*RootDescriptorTable`): expand each RTS0
+        // range slot via heap slot arithmetic to a real imported resource.
+        {
+            static TABLE_BUILD_LOG: AtomicU64 = AtomicU64::new(0);
+            let n = TABLE_BUILD_LOG.fetch_add(1, Ordering::AcqRel);
+            if n < 24 {
+                let rb_dbg: Vec<String> = req
+                    .root_buffers
+                    .iter()
+                    .map(|rb| format!("{:?}:p{}@{:#x}", rb.kind, rb.root_param_index, rb.resource_ptr))
+                    .collect();
+                eprintln!(
+                    "asa-client-prof real_shader_cutover: build_bound tables={:?} heaps={} targets={} pass={} cl_rts0={} pso_rts0={} root_bufs={:?}",
+                    req.root_tables,
+                    self.descriptor_heaps.len(),
+                    self.cbv_srv_uav_targets.len(),
+                    req.pass_name,
+                    req.root_sig_rts0_cl.len(),
+                    pso.root_sig_rts0.len(),
+                    rb_dbg
+                );
+
+            }
+        }
+        for (&param_idx, &gpu_handle) in &req.root_tables {
+            {
+                static TABLE_RANGE_LOG: AtomicU64 = AtomicU64::new(0);
+                let n = TABLE_RANGE_LOG.fetch_add(1, Ordering::AcqRel);
+                if n < 8 {
+                    let parsed = rts0_tables.get(param_idx as usize).copied().flatten();
+                    eprintln!(
+                        "asa-client-prof real_shader_cutover: table param={param_idx} gpu={gpu_handle:#x} parsed={parsed:?}"
+                    );
+                }
+            }
+            let Some(Some(table)) = rts0_tables.get(param_idx as usize) else {
+                continue;
+            };
+            for range_opt in table.ranges.iter().take(table.range_count as usize) {
+                let Some(range) = range_opt else { continue };
+                // D3D12_DESCRIPTOR_RANGE_TYPE: SRV=0, UAV=1, CBV=2, SAMPLER=3.
+                // SRV/UAV kind is refined per-resource below (texture vs buffer).
+                let base_binding = match range.range_type {
+                    0 => ARK_VK_DIRECT_SRV_BINDING_BASE,
+                    1 => ARK_VK_DIRECT_UAV_BINDING_BASE,
+                    2 => ARK_VK_DIRECT_CBV_BINDING_BASE,
+                    3 => ARK_VK_DIRECT_SAMPLER_BINDING_BASE,
+                    _ => continue,
+                };
+                let n = range.num_descriptors.min(64);
+                for slot in 0..n {
+                    // Slot handle = table base + (offset_in_table + slot) increments.
+                    // Heap increment is recovered from the tracked heap that
+                    // resolves the base handle; fall back to entry i.
+                    let entry_idx = range.offset_in_table.saturating_add(slot);
+                    let Some((res_ptr, byte_off)) = self.resolve_table_slot(gpu_handle, entry_idx) else {
+                        continue;
+                    };
+                    let Some((res_id, res_kind)) = is_imported(res_ptr) else {
+                        continue;
+                    };
+                    let binding = base_binding.saturating_add(range.shader_register).saturating_add(slot);
+                    let base_kind = match (range.range_type, &res_kind) {
+                        (0, ImportedResourceKind::Texture(_)) => ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
+                        (0, ImportedResourceKind::Buffer(_)) => ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
+                        (1, ImportedResourceKind::Texture(_)) => ARK_VK_RESOURCE_KIND_STORAGE_IMAGE,
+                        (1, ImportedResourceKind::Buffer(_)) => ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
+                        (2, _) => ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+                        (3, _) => ARK_VK_RESOURCE_KIND_SAMPLER,
+                        _ => continue,
+                    };
+                    let emit = |out: &mut Vec<ArkVkBoundResourceC>, set: u32| {
+                        let (off, len) = match &res_kind {
+                            ImportedResourceKind::Buffer(b) => (byte_off, b.size_bytes.saturating_sub(byte_off)),
+                            ImportedResourceKind::Texture(_) => (0, 0),
+                        };
+                        out.push(ArkVkBoundResourceC::imported(
+                            base_kind, set, binding, 0, res_id, off, len,
+                        ));
+                    };
+                    if pso.kind == PsoKind::Graphics {
+                        match table.visibility {
+                            1 => emit(&mut out, range.register_space),
+                            5 => emit(&mut out, range.register_space.saturating_add(1)),
+                            _ => {
+                                emit(&mut out, range.register_space);
+                                emit(&mut out, range.register_space.saturating_add(1));
+                            }
+                        }
+                    } else {
+                        emit(&mut out, range.register_space);
+                    }
+                }
+            }
+        }
         let mut fallback_cbv_reg = 0u32;
         let mut fallback_srv_reg = 0u32;
         let mut fallback_uav_reg = 0u32;
@@ -3107,6 +3645,71 @@ impl RealShaderPassCoordinator {
             let Some((res_id, kind)) = is_imported(rb.resource_ptr) else {
                 continue;
             };
+            // Root SRV/UAV textures (e.g. t64 space3): emit sampled/storage
+            // image bindings instead of dropping non-buffer resources.
+            if matches!(kind, ImportedResourceKind::Texture(_))
+                && matches!(
+                    rb.kind,
+                    RootBindKind::GraphicsSrv
+                        | RootBindKind::ComputeSrv
+                        | RootBindKind::GraphicsUav
+                        | RootBindKind::ComputeUav
+                )
+            {
+                let is_uav = matches!(
+                    rb.kind,
+                    RootBindKind::GraphicsUav | RootBindKind::ComputeUav
+                );
+                let (tex_kind, binding_base) = if is_uav {
+                    (
+                        ARK_VK_RESOURCE_KIND_STORAGE_IMAGE,
+                        ARK_VK_DIRECT_UAV_BINDING_BASE,
+                    )
+                } else {
+                    (
+                        ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
+                        ARK_VK_DIRECT_SRV_BINDING_BASE,
+                    )
+                };
+                if let Some(Some(rp)) = rts0_params.get(rb.root_param_index as usize) {
+                    let binding = binding_base.saturating_add(rp.shader_register);
+                    if pso.kind == PsoKind::Graphics {
+                        match rp.visibility {
+                            1 => out.push(ArkVkBoundResourceC::imported(
+                                tex_kind, rp.register_space, binding, 0, res_id, 0, 0,
+                            )),
+                            5 => out.push(ArkVkBoundResourceC::imported(
+                                tex_kind,
+                                rp.register_space.saturating_add(1),
+                                binding,
+                                0,
+                                res_id,
+                                0,
+                                0,
+                            )),
+                            _ => {
+                                out.push(ArkVkBoundResourceC::imported(
+                                    tex_kind, rp.register_space, binding, 0, res_id, 0, 0,
+                                ));
+                                out.push(ArkVkBoundResourceC::imported(
+                                    tex_kind,
+                                    rp.register_space.saturating_add(1),
+                                    binding,
+                                    0,
+                                    res_id,
+                                    0,
+                                    0,
+                                ));
+                            }
+                        }
+                    } else {
+                        out.push(ArkVkBoundResourceC::imported(
+                            tex_kind, rp.register_space, binding, 0, res_id, 0, 0,
+                        ));
+                    }
+                }
+                continue;
+            }
             let ImportedResourceKind::Buffer(buf_desc) = kind else {
                 continue;
             };
@@ -3254,13 +3857,15 @@ impl RealShaderPassCoordinator {
             }
             for &(rt_idx, ptr) in &req.rtv_resource_ptrs {
                 if let Some((res_id, ImportedResourceKind::Texture(_))) = is_imported(ptr) {
+                    // offset_or_layout=1: content persists across D3D12 draws,
+                    // so the bridge seeds shadow offscreens with a LOAD copy.
                     out.push(ArkVkBoundResourceC::imported(
                         ARK_VK_RESOURCE_KIND_RENDER_TARGET,
                         rt_idx,
                         0,
                         0,
                         res_id,
-                        0,
+                        1,
                         0,
                     ));
                 }
@@ -3273,7 +3878,7 @@ impl RealShaderPassCoordinator {
                         0,
                         0,
                         res_id,
-                        0,
+                        1,
                         0,
                     ));
                 }
@@ -3324,6 +3929,7 @@ impl RealShaderPassCoordinator {
         let seq = self.next_receipt_seq;
         self.next_receipt_seq = self.next_receipt_seq.saturating_add(1);
         if receipt.executed_on_vulkan {
+            self.vulkan_receipt_since_flush = true;
             if self.vulkan_receipts.len() >= MAX_RETAINED_VULKAN_RECEIPTS {
                 self.vulkan_receipts.pop_front();
             }
@@ -3368,13 +3974,19 @@ impl RealShaderPassCoordinator {
                 self.evict_entries_from_backend(stale);
             }
         }
+        // Flush same-frame when a Vulkan-executed receipt landed: the 2048-slot
+        // native ring evicts early receipts within a few frames at live rates,
+        // so a periodic-only flush loses the seq=0..N ladder evidence.
         let should_flush = self.receipts_dirty
-            && (!self.ever_flushed_receipts || frame_index % RECEIPT_FLUSH_FRAME_INTERVAL == 0);
+            && (self.vulkan_receipt_since_flush
+                || !self.ever_flushed_receipts
+                || frame_index % RECEIPT_FLUSH_FRAME_INTERVAL == 0);
         if should_flush {
             if let Some(path) = self.config.receipts_out.clone() {
                 if self.flush_receipts_to_path(&path).is_ok() {
                     self.receipts_dirty = false;
                     self.ever_flushed_receipts = true;
+                    self.vulkan_receipt_since_flush = false;
                 }
             }
         }
@@ -4281,13 +4893,91 @@ pub(crate) fn on_cl_set_root_32bit_constants(
 }
 
 #[cfg(windows)]
-pub(crate) fn on_cl_set_root_signature(cl_id: usize, is_compute: bool) {
+pub(crate) fn on_track_root_signature(rs_ptr: usize, blob: &[u8]) {
+    if !is_active() {
+        return;
+    }
+    let Some(_guard) = CutoverReentrancyGuard::try_enter() else {
+        return;
+    };
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    if let Some(c) = g.as_mut() {
+        c.track_root_signature(rs_ptr, blob);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn on_cl_set_root_signature(cl_id: usize, is_compute: bool, rs_ptr: usize) {
     if !is_active() {
         return;
     }
     let mut g = lock_recover(&GLOBAL_COORDINATOR);
     if let Some(c) = g.as_mut() {
-        c.on_cl_set_root_signature(cl_id, is_compute);
+        c.on_cl_set_root_signature(cl_id, is_compute, rs_ptr);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn on_track_cbv_srv_uav_handle(
+    cpu_handle: usize,
+    resource_ptr: usize,
+    resource_id: Option<u64>,
+    dxgi_format: u32,
+    buffer_gpu_va: Option<u64>,
+    buffer_size: Option<u32>,
+) {
+    if !is_active() {
+        return;
+    }
+    let Some(_guard) = CutoverReentrancyGuard::try_enter() else {
+        return;
+    };
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    if let Some(c) = g.as_mut() {
+        c.track_cbv_srv_uav_handle(
+            cpu_handle,
+            resource_ptr,
+            resource_id,
+            dxgi_format,
+            buffer_gpu_va,
+            buffer_size,
+        );
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn on_track_descriptor_heap(
+    heap_ptr: usize,
+    cpu_start: usize,
+    gpu_start: usize,
+    increment: u32,
+    is_sampler: bool,
+) {
+    if !is_active() {
+        return;
+    }
+    let Some(_guard) = CutoverReentrancyGuard::try_enter() else {
+        return;
+    };
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    if let Some(c) = g.as_mut() {
+        c.track_descriptor_heap(heap_ptr, cpu_start, gpu_start, increment, is_sampler);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn on_cl_set_root_descriptor_table(
+    cl_id: usize,
+    kind: RootBindKind,
+    root_param_index: u32,
+    gpu_handle: usize,
+) {
+    if !is_active() {
+        return;
+    }
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    if let Some(c) = g.as_mut() {
+        c.on_cl_set_root_descriptor_table(cl_id, kind, root_param_index, gpu_handle);
     }
 }
 
@@ -4361,6 +5051,18 @@ pub(crate) fn on_cl_bind_resource_ptr(cl_id: usize, resource_ptr: usize) {
     let mut g = lock_recover(&GLOBAL_COORDINATOR);
     if let Some(c) = g.as_mut() {
         c.on_cl_bind_resource_ptr(cl_id, resource_ptr);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn take_pending_native_readbacks() -> Vec<PendingNativeReadback> {
+    if !is_active() {
+        return Vec::new();
+    }
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    match g.as_mut() {
+        Some(c) => c.take_pending_native_readbacks(),
+        None => Vec::new(),
     }
 }
 
@@ -6503,6 +7205,8 @@ mod tests {
             index_buffer: None,
             rtv_resource_ptrs: vec![(0, rt_ptr)],
             dsv_resource_ptr: None,
+            root_tables: std::collections::BTreeMap::new(),
+            root_sig_rts0_cl: Vec::new(),
         });
         assert_eq!(out.decision, PassEligibilityC::ShadowVerify);
         assert!(out.executed_on_vulkan, "upload root buffer must not block shadow execution");
@@ -6537,6 +7241,8 @@ mod tests {
             index_buffer: None,
             rtv_resource_ptrs: Vec::new(),
             dsv_resource_ptr: None,
+            root_tables: std::collections::BTreeMap::new(),
+            root_sig_rts0_cl: Vec::new(),
         }
     }
 
@@ -6885,6 +7591,50 @@ mod tests {
             json.contains("\"fallback_reason\":\"pass_allowlist_filtered\""),
             "{json}"
         );
+        coord.detach();
+    }
+
+    #[test]
+    fn pass_allowlist_seq_counts_from_first_shadow_ready_pass() {
+        // Live prove-renderer ladder regression: seq counting used to start at
+        // process launch, so `seq=0..1` was spent on pre-settlement passes that
+        // could never execute (shadow promotion needs settled world frames).
+        // Counting must start at the first shadow-eligible routed pass.
+        let mut cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MODE => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES => Some("3".into()),
+            ENV_REAL_SHADER_PASS_ALLOWLIST => Some("seq=0..1".into()),
+            _ => None,
+        });
+        cfg.vram_free_mb_override = Some(4096);
+        let (backend, _, submits) = MockPipelineBackend::new();
+        let mut coord = RealShaderPassCoordinator::new(cfg, Some(Box::new(backend)), None);
+        coord.register_pso(sample_gfx_pso(0x6100, "ab12cd34ef567890")).unwrap();
+        coord.on_cl_reset(0x9, 0x6100);
+        // Pre-settlement pass: must NOT consume seq 0.
+        let pre = coord.on_cl_draw_or_dispatch(0x9, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(pre.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(pre.hardening_reason, None);
+        assert_eq!(submits.load(Ordering::Acquire), 0);
+        assert_eq!(coord.telemetry().pass_allowlist_filtered, 0);
+        for f in 1..=3 {
+            coord.on_present_frame_with_world(f, true);
+        }
+        assert!(coord.is_shadow_ready());
+        let first = coord.on_cl_draw_or_dispatch(0x9, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(first.decision, PassEligibilityC::ShadowVerify);
+        assert_eq!(first.hardening_reason, None);
+        assert_eq!(submits.load(Ordering::Acquire), 1);
+        let second = coord.on_cl_draw_or_dispatch(0x9, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(second.hardening_reason, None);
+        assert_eq!(submits.load(Ordering::Acquire), 2);
+        let third = coord.on_cl_draw_or_dispatch(0x9, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(third.hardening_reason, Some(HardeningFallbackReason::PassAllowlistFiltered));
+        assert_eq!(third.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(submits.load(Ordering::Acquire), 2);
+        assert_eq!(coord.telemetry().pass_allowlist_filtered, 1);
+        assert_eq!(coord.telemetry().shadow_passes, 2);
         coord.detach();
     }
 
