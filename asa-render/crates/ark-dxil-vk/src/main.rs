@@ -21,10 +21,8 @@ use serde::Serialize;
 
 use ark_dxil_vk::cache::SpirvDiskCache;
 use ark_dxil_vk::difftest::{run_difftest, run_difftest_optimized};
-use ark_dxil_vk::translator::{
-    dxil_spirv_version, translate_dxil, BindingModel, BoundResource, TranslateOptions,
-};
 use ark_dxil_vk::spirv_opt::{OptLevel, OptimizeMetrics};
+use ark_dxil_vk::translator::{dxil_spirv_version, translate_dxil, BindingModel, BoundResource, TranslateOptions};
 use ark_dxil_vk::validate::validate_spirv;
 
 #[derive(Debug, Serialize)]
@@ -173,15 +171,13 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
             }
             "--validate" => validate = true,
             "--optimize" => opt_level = Some(OptLevel::Size),
-            flag if flag.starts_with("--optimize=") => {
-                match OptLevel::parse(&flag["--optimize=".len()..]) {
-                    Some(l) if l != OptLevel::None => opt_level = Some(l),
-                    _ => {
-                        eprintln!("--optimize expects =[size|perf]");
-                        return ExitCode::from(2);
-                    }
+            flag if flag.starts_with("--optimize=") => match OptLevel::parse(&flag["--optimize=".len()..]) {
+                Some(l) if l != OptLevel::None => opt_level = Some(l),
+                _ => {
+                    eprintln!("--optimize expects =[size|perf]");
+                    return ExitCode::from(2);
                 }
-            }
+            },
             "--opt-level" => {
                 i += 1;
                 if i >= args.len() {
@@ -312,9 +308,7 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
         };
 
         let trans_res = match &cache {
-            Some(c) => c
-                .get_or_translate(&bytes, &options)
-                .map_err(|e| e.to_string()),
+            Some(c) => c.get_or_translate(&bytes, &options).map_err(|e| e.to_string()),
             None => translate_dxil(&bytes, &options)
                 .map(|s| (s, false))
                 .map_err(|e| e.to_string()),
@@ -491,9 +485,7 @@ fn collect_shader_inputs(root: &Path) -> std::io::Result<Vec<PathBuf>> {
 }
 
 fn walk_shader_dir(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
-    let mut entries: Vec<PathBuf> = fs::read_dir(dir)?
-        .filter_map(|e| e.ok().map(|de| de.path()))
-        .collect();
+    let mut entries: Vec<PathBuf> = fs::read_dir(dir)?.filter_map(|e| e.ok().map(|de| de.path())).collect();
     entries.sort();
     for path in entries {
         if path.is_dir() {
@@ -581,9 +573,7 @@ fn run_inspect_cmd(args: &[String]) -> ExitCode {
                 out_path = Some(PathBuf::from(value));
             }
             "-h" | "--help" => {
-                println!(
-                    "Usage: ark-dxil-vk inspect <input.dxil> [--out <path>] [--json-out <path>]"
-                );
+                println!("Usage: ark-dxil-vk inspect <input.dxil> [--out <path>] [--json-out <path>]");
                 return ExitCode::SUCCESS;
             }
             flag if flag.starts_with('-') => {
@@ -722,14 +712,10 @@ fn run_difftest_cmd(args: &[String]) -> ExitCode {
             // Write the machine-readable report to --out first, atomically,
             // so native stdout chatter can never corrupt or truncate it.
             let report_json = if json_mode || json_path.is_some() {
-                let json =
-                    serde_json::to_string_pretty(&report).expect("serialize DifftestReport");
+                let json = serde_json::to_string_pretty(&report).expect("serialize DifftestReport");
                 if let Some(path) = &json_path {
                     if let Err(e) = write_json_atomic(path, &json) {
-                        eprintln!(
-                            "failed to write difftest report {}: {e}",
-                            path.display()
-                        );
+                        eprintln!("failed to write difftest report {}: {e}", path.display());
                         return ExitCode::FAILURE;
                     }
                 }
@@ -744,10 +730,7 @@ fn run_difftest_cmd(args: &[String]) -> ExitCode {
             } else {
                 println!(
                     "ark-dxil-vk difftest: {} (Vulkan {}, subgroup_size={}, mesh_shader={})",
-                    report.device_name,
-                    report.vulkan_api_version,
-                    report.subgroup_size,
-                    report.mesh_shader_supported
+                    report.device_name, report.vulkan_api_version, report.subgroup_size, report.mesh_shader_supported
                 );
                 for c in &report.cases {
                     let tag = if c.passed { "PASS" } else { "FAIL" };
@@ -783,10 +766,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);
-        env::temp_dir().join(format!(
-            "ark-dxil-vk-atomic-test-{name}-{}-{nanos}",
-            std::process::id()
-        ))
+        env::temp_dir().join(format!("ark-dxil-vk-atomic-test-{name}-{}-{nanos}", std::process::id()))
     }
 
     #[test]

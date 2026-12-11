@@ -16,9 +16,9 @@
 //   foliage still rasterize every frame in the dynamic VSM layer, and direct lighting / speculars / clouds / sky remain
 //   100% continuous every frame.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(windows)]
 use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::hooks::ClientDetourSpec;
 
@@ -44,8 +44,7 @@ pub const HOOK_VSM_CLIPMAP_CTOR: ClientDetourSpec = ClientDetourSpec {
     name: "FVirtualShadowMapClipmap::ctor",
     rva: 0x0420_1710,
     expected_bytes: &[
-        0x4C, 0x8B, 0xDC, 0x55, 0x53, 0x56, 0x41, 0x56, 0x41, 0x57, 0x49, 0x8D, 0xAB, 0x98, 0xF7,
-        0xFF, 0xFF,
+        0x4C, 0x8B, 0xDC, 0x55, 0x53, 0x56, 0x41, 0x56, 0x41, 0x57, 0x49, 0x8D, 0xAB, 0x98, 0xF7, 0xFF, 0xFF,
     ],
     rip_rel: None,
 };
@@ -162,12 +161,7 @@ impl VsmSunSnapCache {
 
     /// Evaluate whether `cur_raw` is within `cos_threshold` of the last cached direction for `light_id`.
     /// Pure function with zero Win32 / pointer dependencies.
-    pub fn snap_or_update(
-        &mut self,
-        light_id: i32,
-        cur_raw: [f64; 3],
-        cos_threshold: f64,
-    ) -> SunSnapDecision {
+    pub fn snap_or_update(&mut self, light_id: i32, cur_raw: [f64; 3], cos_threshold: f64) -> SunSnapDecision {
         if !cur_raw[0].is_finite() || !cur_raw[1].is_finite() || !cur_raw[2].is_finite() {
             return SunSnapDecision::Refresh;
         }
@@ -176,18 +170,12 @@ impl VsmSunSnapCache {
             return SunSnapDecision::Refresh;
         }
         let inv_len = 1.0 / len_sq.sqrt();
-        let unit = [
-            cur_raw[0] * inv_len,
-            cur_raw[1] * inv_len,
-            cur_raw[2] * inv_len,
-        ];
+        let unit = [cur_raw[0] * inv_len, cur_raw[1] * inv_len, cur_raw[2] * inv_len];
 
         // 1. Existing slot for this directional light ID?
         for slot in &mut self.slots {
             if slot.valid && slot.light_id == light_id {
-                let dot = unit[0] * slot.unit_dir[0]
-                    + unit[1] * slot.unit_dir[1]
-                    + unit[2] * slot.unit_dir[2];
+                let dot = unit[0] * slot.unit_dir[0] + unit[1] * slot.unit_dir[1] + unit[2] * slot.unit_dir[2];
                 if dot >= cos_threshold {
                     return SunSnapDecision::SnapHit(slot.raw_dir);
                 } else {
@@ -199,15 +187,11 @@ impl VsmSunSnapCache {
         }
 
         // 2. First time seeing this light ID: store in first free slot (or round-robin evict).
-        let idx = self
-            .slots
-            .iter()
-            .position(|s| !s.valid)
-            .unwrap_or_else(|| {
-                let i = self.next_evict % self.slots.len();
-                self.next_evict = self.next_evict.wrapping_add(1);
-                i
-            });
+        let idx = self.slots.iter().position(|s| !s.valid).unwrap_or_else(|| {
+            let i = self.next_evict % self.slots.len();
+            self.next_evict = self.next_evict.wrapping_add(1);
+            i
+        });
         self.slots[idx] = VsmSunSlot {
             valid: true,
             light_id,
@@ -301,16 +285,7 @@ mod win {
         p >= 0x1_0000 && p < 0x0000_7FFF_FFFF_0000 && (p & 7) == 0
     }
 
-    type FnVsmClipmapCtor = unsafe extern "system" fn(
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-        usize,
-    ) -> usize;
+    type FnVsmClipmapCtor = unsafe extern "system" fn(usize, usize, usize, usize, usize, usize, usize, usize) -> usize;
 
     unsafe extern "system" fn detour_vsm_clipmap_ctor(
         this: usize,
@@ -332,15 +307,10 @@ mod win {
 
         if GPU_OPTS_ACTIVE.load(Ordering::Acquire) && valid_user_ptr(light_scene_info) {
             let proxy = unsafe {
-                std::ptr::read_volatile(
-                    (light_scene_info + abi::LIGHT_SCENE_INFO_PROXY_OFF) as *const usize,
-                )
+                std::ptr::read_volatile((light_scene_info + abi::LIGHT_SCENE_INFO_PROXY_OFF) as *const usize)
             };
-            let light_id = unsafe {
-                std::ptr::read_volatile(
-                    (light_scene_info + abi::LIGHT_SCENE_INFO_ID_OFF) as *const i32,
-                )
-            };
+            let light_id =
+                unsafe { std::ptr::read_volatile((light_scene_info + abi::LIGHT_SCENE_INFO_ID_OFF) as *const i32) };
             if valid_user_ptr(proxy) {
                 let px = (proxy + abi::LIGHT_PROXY_DIR_X_OFF) as *mut f64;
                 let py = (proxy + abi::LIGHT_PROXY_DIR_Y_OFF) as *mut f64;
@@ -378,11 +348,8 @@ mod win {
         let ret = unsafe { orig(this, vsm_array, light_scene_info, view, a5, a6, a7, a8) };
 
         if valid_user_ptr(this) {
-            let cache_entry = unsafe {
-                std::ptr::read_volatile(
-                    (this + abi::CLIPMAP_PER_LIGHT_CACHE_ENTRY_OFF) as *const usize,
-                )
-            };
+            let cache_entry =
+                unsafe { std::ptr::read_volatile((this + abi::CLIPMAP_PER_LIGHT_CACHE_ENTRY_OFF) as *const usize) };
             if valid_user_ptr(cache_entry) {
                 let rendered_frame = unsafe { std::ptr::read_volatile(cache_entry as *const u32) };
                 if rendered_frame == u32::MAX {
@@ -440,12 +407,7 @@ mod win {
                 false
             } else {
                 let tramp = unsafe {
-                    VirtualAlloc(
-                        std::ptr::null(),
-                        4096,
-                        MEM_COMMIT | MEM_RESERVE,
-                        PAGE_EXECUTE_READWRITE,
-                    ) as *mut u8
+                    VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) as *mut u8
                 };
                 if tramp.is_null() {
                     false
@@ -489,21 +451,11 @@ mod win {
                 if let Some((target, orig)) = g.take() {
                     unsafe {
                         let mut old = 0u32;
-                        if VirtualProtect(
-                            target as *const c_void,
-                            orig.len(),
-                            PAGE_EXECUTE_READWRITE,
-                            &mut old,
-                        ) != 0
-                        {
+                        if VirtualProtect(target as *const c_void, orig.len(), PAGE_EXECUTE_READWRITE, &mut old) != 0 {
                             std::ptr::copy_nonoverlapping(orig.as_ptr(), target as *mut u8, orig.len());
                             let mut _ign = 0u32;
                             VirtualProtect(target as *const c_void, orig.len(), old, &mut _ign);
-                            FlushInstructionCache(
-                                GetCurrentProcess(),
-                                target as *const c_void,
-                                orig.len(),
-                            );
+                            FlushInstructionCache(GetCurrentProcess(), target as *const c_void, orig.len());
                         }
                     }
                 }
@@ -513,11 +465,7 @@ mod win {
 }
 
 #[cfg(target_os = "windows")]
-pub unsafe fn install_gpu_opts(
-    base: usize,
-    cfg: GpuOptsConfig,
-    host: Option<&crate::host_abi::ClientHostApi>,
-) -> bool {
+pub unsafe fn install_gpu_opts(base: usize, cfg: GpuOptsConfig, host: Option<&crate::host_abi::ClientHostApi>) -> bool {
     unsafe { win::install(base, cfg, host) }
 }
 
@@ -571,7 +519,11 @@ mod tests {
 
         // Frame 100: rotated by 0.12 deg (> 0.08 deg) -> clean Refresh to new vector!
         let rad = 0.12_f64.to_radians();
-        let d_new = [d0[0] * rad.cos() - d0[1] * rad.sin(), d0[0] * rad.sin() + d0[1] * rad.cos(), d0[2]];
+        let d_new = [
+            d0[0] * rad.cos() - d0[1] * rad.sin(),
+            d0[0] * rad.sin() + d0[1] * rad.cos(),
+            d0[2],
+        ];
         assert!(matches!(
             cache.snap_or_update(42, d_new, cfg.vsm_sun_snap_cos),
             SunSnapDecision::Refresh
@@ -579,7 +531,11 @@ mod tests {
 
         // Immediately after refresh, tiny 0.001 deg tick snaps to d_new!
         let rad2 = 0.121_f64.to_radians();
-        let d_after = [d0[0] * rad2.cos() - d0[1] * rad2.sin(), d0[0] * rad2.sin() + d0[1] * rad2.cos(), d0[2]];
+        let d_after = [
+            d0[0] * rad2.cos() - d0[1] * rad2.sin(),
+            d0[0] * rad2.sin() + d0[1] * rad2.cos(),
+            d0[2],
+        ];
         match cache.snap_or_update(42, d_after, cfg.vsm_sun_snap_cos) {
             SunSnapDecision::SnapHit(snapped) => assert_eq!(snapped, d_new),
             SunSnapDecision::Refresh => panic!("expected SnapHit to d_new"),
@@ -626,8 +582,7 @@ mod tests {
         };
         let pe_off = u32::from_le_bytes(bytes[0x3c..0x40].try_into().unwrap()) as usize;
         let num_sec = u16::from_le_bytes(bytes[pe_off + 6..pe_off + 8].try_into().unwrap()) as usize;
-        let opt_size =
-            u16::from_le_bytes(bytes[pe_off + 20..pe_off + 22].try_into().unwrap()) as usize;
+        let opt_size = u16::from_le_bytes(bytes[pe_off + 20..pe_off + 22].try_into().unwrap()) as usize;
         let sec_off = pe_off + 24 + opt_size;
         let rva_to_off = |rva: u32| -> Option<usize> {
             for i in 0..num_sec {

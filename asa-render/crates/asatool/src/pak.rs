@@ -51,9 +51,7 @@ fn read_fstring_raw(buf: &[u8], off: &mut usize) -> Result<String, String> {
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         *off += n;
-        Ok(String::from_utf16_lossy(&u16s)
-            .trim_end_matches('\0')
-            .to_string())
+        Ok(String::from_utf16_lossy(&u16s).trim_end_matches('\0').to_string())
     }
 }
 
@@ -97,8 +95,7 @@ impl PakArchive {
         }
 
         let mut idx = vec![0u8; index_size as usize];
-        f.seek(SeekFrom::Start(index_off))
-            .map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(index_off)).map_err(|e| e.to_string())?;
         f.read_exact(&mut idx).map_err(|e| e.to_string())?;
 
         let mut o = 0usize;
@@ -205,8 +202,7 @@ impl PakArchive {
         if entry.encrypted {
             return Err(format!("entry {} is encrypted", entry.path));
         }
-        f.seek(SeekFrom::Start(entry.offset))
-            .map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(entry.offset)).map_err(|e| e.to_string())?;
         let mut hdr = [0u8; 48];
         f.read_exact(&mut hdr).map_err(|e| e.to_string())?;
         let comp_method = u32::from_le_bytes(hdr[24..28].try_into().unwrap());
@@ -263,10 +259,7 @@ impl PakArchive {
                 out.extend_from_slice(&dec);
                 remaining -= written;
             } else {
-                return Err(format!(
-                    "unsupported pak codec '{codec_name}' for {}",
-                    entry.path
-                ));
+                return Err(format!("unsupported pak codec '{codec_name}' for {}", entry.path));
             }
         }
         Ok(out)
@@ -360,9 +353,7 @@ impl PakAssetInventory {
                 inv.asset_registry_bytes = e.uncompressed_size;
             }
         }
-        if let Ok(Some(win_ini)) =
-            pak.read_text_by_suffix(&mut f, "ShooterGame/Config/Windows/WindowsEngine.ini")
-        {
+        if let Ok(Some(win_ini)) = pak.read_text_by_suffix(&mut f, "ShooterGame/Config/Windows/WindowsEngine.ini") {
             inv.mounted_dlcs = parse_mounted_dlcs(&win_ini);
         }
         Ok(inv)

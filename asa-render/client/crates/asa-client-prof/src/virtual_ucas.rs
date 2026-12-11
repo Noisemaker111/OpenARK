@@ -65,9 +65,7 @@ pub fn decode_probe_target_hint(hint: u64) -> u8 {
 }
 
 pub fn normalize_target_filename(raw: &str) -> Option<String> {
-    let trimmed = raw
-        .trim()
-        .trim_matches(|c: char| c == '"' || c == '\'' || c == '\0');
+    let trimmed = raw.trim().trim_matches(|c: char| c == '"' || c == '\'' || c == '\0');
     if trimmed.is_empty() {
         return None;
     }
@@ -176,19 +174,71 @@ pub mod io_callsites {
 
     /// Verified `FF 15 <disp32>` (`call qword ptr [rip + disp32]`) call sites targeting `KERNEL32.dll` IAT slots.
     pub const VERIFIED_CALLSITES: &[(&str, u32, u32)] = &[
-        ("FWindowsPlatformFile::OpenRead(buffered) -> CreateFileW", 0x0173_B4AA, super::iat_rvas::CREATE_FILE_W),
-        ("FWindowsPlatformFile::OpenRead(unbuffered) -> CreateFileW", 0x0173_B8EF, super::iat_rvas::CREATE_FILE_W),
-        ("FBufferedFileHandleWindows::ctor -> GetFileSizeEx", 0x0173_B529, super::iat_rvas::GET_FILE_SIZE_EX),
-        ("FFileHandleWindows::ctor -> GetFileSizeEx", 0x0173_7BC5, super::iat_rvas::GET_FILE_SIZE_EX),
-        ("FBufferedFileHandleWindows::StartRead -> ReadFile", 0x0173_75CC, super::iat_rvas::READ_FILE),
-        ("FFileHandleWindows::ReadAt(async) -> ReadFile", 0x0173_7A21, super::iat_rvas::READ_FILE),
-        ("FFileHandleWindows::Read -> ReadFile", 0x0173_7CC3, super::iat_rvas::READ_FILE),
-        ("FFileHandleWindows::ReadAt(sync) -> ReadFile", 0x0173_7E14, super::iat_rvas::READ_FILE),
-        ("FBufferedFileHandleWindows::WaitForRead -> GetOverlappedResult", 0x0173_7540, super::iat_rvas::GET_OVERLAPPED_RESULT),
-        ("FFileHandleWindows::ReadAt(async) -> GetOverlappedResult", 0x0173_7A4F, super::iat_rvas::GET_OVERLAPPED_RESULT),
-        ("FFileHandleWindows::Read -> GetOverlappedResult", 0x0173_7CF7, super::iat_rvas::GET_OVERLAPPED_RESULT),
-        ("FWindowsPlatformFile::GetStatData -> GetFileAttributesExW", 0x0173_8C9D, super::iat_rvas::GET_FILE_ATTRIBUTES_EX_W),
-        ("FWindowsPlatformFile::FileExists -> GetFileAttributesW", 0x0173_8A79, super::iat_rvas::GET_FILE_ATTRIBUTES_W),
+        (
+            "FWindowsPlatformFile::OpenRead(buffered) -> CreateFileW",
+            0x0173_B4AA,
+            super::iat_rvas::CREATE_FILE_W,
+        ),
+        (
+            "FWindowsPlatformFile::OpenRead(unbuffered) -> CreateFileW",
+            0x0173_B8EF,
+            super::iat_rvas::CREATE_FILE_W,
+        ),
+        (
+            "FBufferedFileHandleWindows::ctor -> GetFileSizeEx",
+            0x0173_B529,
+            super::iat_rvas::GET_FILE_SIZE_EX,
+        ),
+        (
+            "FFileHandleWindows::ctor -> GetFileSizeEx",
+            0x0173_7BC5,
+            super::iat_rvas::GET_FILE_SIZE_EX,
+        ),
+        (
+            "FBufferedFileHandleWindows::StartRead -> ReadFile",
+            0x0173_75CC,
+            super::iat_rvas::READ_FILE,
+        ),
+        (
+            "FFileHandleWindows::ReadAt(async) -> ReadFile",
+            0x0173_7A21,
+            super::iat_rvas::READ_FILE,
+        ),
+        (
+            "FFileHandleWindows::Read -> ReadFile",
+            0x0173_7CC3,
+            super::iat_rvas::READ_FILE,
+        ),
+        (
+            "FFileHandleWindows::ReadAt(sync) -> ReadFile",
+            0x0173_7E14,
+            super::iat_rvas::READ_FILE,
+        ),
+        (
+            "FBufferedFileHandleWindows::WaitForRead -> GetOverlappedResult",
+            0x0173_7540,
+            super::iat_rvas::GET_OVERLAPPED_RESULT,
+        ),
+        (
+            "FFileHandleWindows::ReadAt(async) -> GetOverlappedResult",
+            0x0173_7A4F,
+            super::iat_rvas::GET_OVERLAPPED_RESULT,
+        ),
+        (
+            "FFileHandleWindows::Read -> GetOverlappedResult",
+            0x0173_7CF7,
+            super::iat_rvas::GET_OVERLAPPED_RESULT,
+        ),
+        (
+            "FWindowsPlatformFile::GetStatData -> GetFileAttributesExW",
+            0x0173_8C9D,
+            super::iat_rvas::GET_FILE_ATTRIBUTES_EX_W,
+        ),
+        (
+            "FWindowsPlatformFile::FileExists -> GetFileAttributesW",
+            0x0173_8A79,
+            super::iat_rvas::GET_FILE_ATTRIBUTES_W,
+        ),
     ];
 }
 
@@ -334,11 +384,7 @@ impl JsonVal {
     }
 
     fn get(&self, key: &str) -> Option<&JsonVal> {
-        self.as_object()?
-            .iter()
-            .rev()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v)
+        self.as_object()?.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 }
 
@@ -439,13 +485,13 @@ impl<'a> JsonParser<'a> {
                                 .bytes
                                 .get(self.pos..self.pos + 4)
                                 .ok_or_else(|| "truncated \\u escape".to_string())?;
-                            let hex_str = std::str::from_utf8(hex)
-                                .map_err(|_| "invalid utf8 in \\u escape".to_string())?;
-                            let code = u32::from_str_radix(hex_str, 16)
-                                .map_err(|_| format!("invalid hex in \\u{hex_str}"))?;
+                            let hex_str =
+                                std::str::from_utf8(hex).map_err(|_| "invalid utf8 in \\u escape".to_string())?;
+                            let code =
+                                u32::from_str_radix(hex_str, 16).map_err(|_| format!("invalid hex in \\u{hex_str}"))?;
                             self.pos += 4;
-                            let ch = char::from_u32(code)
-                                .ok_or_else(|| format!("invalid unicode scalar 0x{code:04X}"))?;
+                            let ch =
+                                char::from_u32(code).ok_or_else(|| format!("invalid unicode scalar 0x{code:04X}"))?;
                             out.push(ch);
                         }
                         other => return Err(format!("invalid escape \\x{other:02X}")),
@@ -509,17 +555,12 @@ impl<'a> JsonParser<'a> {
                 return Err(format!("missing exponent digits at byte {}", self.pos));
             }
         }
-        let raw = std::str::from_utf8(&self.bytes[start..self.pos])
-            .map_err(|_| "invalid number utf8".to_string())?;
+        let raw = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "invalid number utf8".to_string())?;
         if is_float {
-            let f = raw
-                .parse::<f64>()
-                .map_err(|e| format!("invalid float '{raw}': {e}"))?;
+            let f = raw.parse::<f64>().map_err(|e| format!("invalid float '{raw}': {e}"))?;
             Ok(JsonVal::Float(f))
         } else {
-            let i = raw
-                .parse::<i64>()
-                .map_err(|e| format!("invalid int '{raw}': {e}"))?;
+            let i = raw.parse::<i64>().map_err(|e| format!("invalid int '{raw}': {e}"))?;
             Ok(JsonVal::Int(i))
         }
     }
@@ -686,10 +727,7 @@ pub fn parse_ark_stream_json(raw: &str, config_path: &Path) -> Result<ArkStreamC
     let origin_url = match root.get("origin_url") {
         Some(JsonVal::Str(s)) if is_valid_origin_url(s) => s.trim().to_string(),
         Some(JsonVal::Str(s)) => {
-            return Err(format!(
-                "malformed {}: invalid origin_url '{s}'",
-                config_path.display()
-            ));
+            return Err(format!("malformed {}: invalid origin_url '{s}'", config_path.display()));
         }
         Some(_) => {
             return Err(format!(
@@ -871,9 +909,7 @@ pub fn probe_daemon_health(addr: SocketAddr, timeout: Duration) -> Result<bool, 
     }
     if let Some(JsonVal::Str(svc)) = parsed.get("service") {
         if svc != "asa-client-stream" {
-            return Err(format!(
-                "/health on {addr} belongs to unexpected service '{svc}'"
-            ));
+            return Err(format!("/health on {addr} belongs to unexpected service '{svc}'"));
         }
     }
     Ok(true)
@@ -908,13 +944,9 @@ pub fn ensure_stream_daemon(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = cmd.spawn().map_err(|e| {
-        format!(
-            "failed to spawn {} {:?}: {e}",
-            cfg.daemon_exe.display(),
-            args
-        )
-    })?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to spawn {} {:?}: {e}", cfg.daemon_exe.display(), args))?;
     let child_pid = child.id();
 
     let deadline = Instant::now() + wait_timeout;
@@ -963,11 +995,7 @@ pub struct DaemonReadyGate {
 }
 
 impl DaemonReadyGate {
-    pub fn spawn_background(
-        cfg: DaemonAutoSpawnConfig,
-        current_pid: u32,
-        wait_timeout: Duration,
-    ) -> Arc<Self> {
+    pub fn spawn_background(cfg: DaemonAutoSpawnConfig, current_pid: u32, wait_timeout: Duration) -> Arc<Self> {
         let gate = Arc::new(Self {
             done: AtomicBool::new(false),
             state: (Mutex::new(DaemonGateState::Pending), Condvar::new()),
@@ -1101,8 +1129,7 @@ impl VirtualUcasConfig {
         let overlay_path = get("ASA_VIRTUAL_UCAS_OVERLAY_PATH")
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let overlay_offset = get("ASA_VIRTUAL_UCAS_OVERLAY_OFFSET")
-            .and_then(|s| s.trim().parse::<u64>().ok());
+        let overlay_offset = get("ASA_VIRTUAL_UCAS_OVERLAY_OFFSET").and_then(|s| s.trim().parse::<u64>().ok());
 
         let names: Vec<String> = if let Some(csv) = get("ASA_VIRTUAL_UCAS_FILES")
             .map(|s| s.trim().to_string())
@@ -1123,8 +1150,7 @@ impl VirtualUcasConfig {
             vec![DEFAULT_VIRTUAL_UCAS_FILE.to_string()]
         };
 
-        let preserve_legacy_path =
-            names.len() == 1 && !endpoint.path.is_empty() && endpoint.path != "/";
+        let preserve_legacy_path = names.len() == 1 && !endpoint.path.is_empty() && endpoint.path != "/";
         let targets: Vec<VirtualFileTargetSpec> = names
             .into_iter()
             .enumerate()
@@ -1181,8 +1207,8 @@ impl VirtualUcasConfig {
             return Ok(None);
         }
 
-        let raw = std::fs::read_to_string(&cfg_path)
-            .map_err(|e| format!("failed reading {}: {e}", cfg_path.display()))?;
+        let raw =
+            std::fs::read_to_string(&cfg_path).map_err(|e| format!("failed reading {}: {e}", cfg_path.display()))?;
         let sc = parse_ark_stream_json(&raw, &cfg_path)?;
 
         let names: Vec<String> = if let Some(csv) = get("ASA_VIRTUAL_UCAS_FILES")
@@ -1214,8 +1240,7 @@ impl VirtualUcasConfig {
         let overlay_path = get("ASA_VIRTUAL_UCAS_OVERLAY_PATH")
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty());
-        let overlay_offset = get("ASA_VIRTUAL_UCAS_OVERLAY_OFFSET")
-            .and_then(|s| s.trim().parse::<u64>().ok());
+        let overlay_offset = get("ASA_VIRTUAL_UCAS_OVERLAY_OFFSET").and_then(|s| s.trim().parse::<u64>().ok());
 
         let endpoint = parse_http_url(&format!("http://{}/", sc.listen_addr))?;
         let targets: Vec<VirtualFileTargetSpec> = names
@@ -1236,12 +1261,7 @@ impl VirtualUcasConfig {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                cfg_path
-                    .parent()
-                    .unwrap_or(exe_dir)
-                    .join(STREAM_DAEMON_EXE)
-            });
+            .unwrap_or_else(|| cfg_path.parent().unwrap_or(exe_dir).join(STREAM_DAEMON_EXE));
 
         Ok(Some(Self {
             endpoint,
@@ -1267,10 +1287,7 @@ pub fn matches_virtual_filename(path: &str, target_filename: &str) -> bool {
     if trimmed.is_empty() || target_filename.is_empty() {
         return false;
     }
-    let basename = trimmed
-        .rsplit(|c| c == '\\' || c == '/')
-        .next()
-        .unwrap_or(trimmed);
+    let basename = trimmed.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(trimmed);
     basename.eq_ignore_ascii_case(target_filename)
 }
 
@@ -1475,11 +1492,7 @@ impl VirtualUcasTelemetry {
     }
 
     pub fn snapshot(&self) -> VirtualUcasStats {
-        let (p50_us, p95_us) = self
-            .latencies
-            .lock()
-            .map(|r| r.percentiles())
-            .unwrap_or((0, 0));
+        let (p50_us, p95_us) = self.latencies.lock().map(|r| r.percentiles()).unwrap_or((0, 0));
         VirtualUcasStats {
             active: self.active.load(Ordering::Acquire),
             reads: self.reads.load(Ordering::Relaxed),
@@ -1668,9 +1681,7 @@ impl HttpRangeClient {
                 "HEAD {} HTTP/1.1\r\nHost: {}\r\nConnection: keep-alive\r\n\r\n",
                 path, self.endpoint.host_header
             );
-            if conn.reader.get_mut().write_all(req.as_bytes()).is_ok()
-                && conn.reader.get_mut().flush().is_ok()
-            {
+            if conn.reader.get_mut().write_all(req.as_bytes()).is_ok() && conn.reader.get_mut().flush().is_ok() {
                 if let Ok((status, cl, total, close_conn)) = Self::read_response_headers(&mut conn.reader) {
                     if !close_conn && (status == 200 || status == 206) {
                         self.return_conn(conn);
@@ -1965,11 +1976,7 @@ impl VirtualUcasEngine {
     pub fn start_daemon_async_if_needed(&self) {
         if let Some(ref cfg) = self.daemon_spawn {
             let _ = self.daemon_gate.get_or_init(|| {
-                DaemonReadyGate::spawn_background(
-                    cfg.clone(),
-                    std::process::id(),
-                    Duration::from_secs(5),
-                )
+                DaemonReadyGate::spawn_background(cfg.clone(), std::process::id(), Duration::from_secs(5))
             });
         }
     }
@@ -1985,11 +1992,7 @@ impl VirtualUcasEngine {
         }
         if let Some(ref cfg) = self.daemon_spawn {
             let gate = self.daemon_gate.get_or_init(|| {
-                DaemonReadyGate::spawn_background(
-                    cfg.clone(),
-                    std::process::id(),
-                    Duration::from_secs(5),
-                )
+                DaemonReadyGate::spawn_background(cfg.clone(), std::process::id(), Duration::from_secs(5))
             });
             return gate.wait_ready(Duration::from_secs(6)).map(|_| ());
         }
@@ -2005,9 +2008,7 @@ impl VirtualUcasEngine {
     }
 
     pub fn target_http_path(&self, target_idx: u8) -> Option<&str> {
-        self.targets
-            .get(target_idx as usize)
-            .map(|t| t.http_path.as_str())
+        self.targets.get(target_idx as usize).map(|t| t.http_path.as_str())
     }
 
     /// Lazily load optional synthetic overlay sidecar outside DllMain loader lock (once, cached in RAM).
@@ -2053,10 +2054,7 @@ impl VirtualUcasEngine {
             return Ok(existing);
         }
         self.wait_daemon_ready_if_configured()?;
-        let _guard = target
-            .size_probe_lock
-            .lock()
-            .map_err(|_| "size lock poisoned")?;
+        let _guard = target.size_probe_lock.lock().map_err(|_| "size lock poisoned")?;
         let recheck = target.cached_size.load(Ordering::Acquire);
         if recheck > 0 {
             return Ok(recheck);
@@ -2188,17 +2186,13 @@ impl VirtualUcasEngine {
                 slot.cursor.load(Ordering::Acquire) as i64
             }
             WIN32_FILE_END => {
-                let target_idx = self
-                    .handle_target_idx(handle)
-                    .ok_or(WIN32_ERROR_INVALID_HANDLE)?;
+                let target_idx = self.handle_target_idx(handle).ok_or(WIN32_ERROR_INVALID_HANDLE)?;
                 self.file_size_for_target(target_idx)
                     .map_err(|_| WIN32_ERROR_READ_FAULT)? as i64
             }
             _ => return Err(WIN32_ERROR_INVALID_PARAMETER),
         };
-        let target = base_pos
-            .checked_add(distance)
-            .ok_or(WIN32_ERROR_NEGATIVE_SEEK)?;
+        let target = base_pos.checked_add(distance).ok_or(WIN32_ERROR_NEGATIVE_SEEK)?;
         if target < 0 {
             return Err(WIN32_ERROR_NEGATIVE_SEEK);
         }
@@ -2298,10 +2292,7 @@ impl VirtualUcasEngine {
                 let mut filled = 0usize;
                 if offset < ov_start {
                     let pre_len = (ov_start - offset) as usize;
-                    match self
-                        .client
-                        .read_range_into_path(http_path, offset, &mut dst[..pre_len])
-                    {
+                    match self.client.read_range_into_path(http_path, offset, &mut dst[..pre_len]) {
                         Ok(n) => {
                             filled += n;
                             if n < pre_len {
@@ -2350,10 +2341,7 @@ impl VirtualUcasEngine {
             }
         }
 
-        match self
-            .client
-            .read_range_into_path(http_path, offset, &mut dst[..avail])
-        {
+        match self.client.read_range_into_path(http_path, offset, &mut dst[..avail]) {
             Ok(n) => {
                 let elapsed_us = t0.elapsed().as_micros() as u64;
                 self.telemetry.record_read_at(offset, n, elapsed_us);
@@ -2377,10 +2365,10 @@ mod win_hooks {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::{
-        OpenOutcome, ReadAtOutcome, VirtualUcasConfig, VirtualUcasEngine, VirtualUcasStats,
-        WIN32_ERROR_ACCESS_DENIED, WIN32_ERROR_HANDLE_EOF, WIN32_ERROR_INVALID_HANDLE,
-        WIN32_ERROR_INVALID_PARAMETER, WIN32_INVALID_FILE_ATTRIBUTES, WIN32_STATUS_END_OF_FILE,
-        WIN32_STATUS_UNSUCCESSFUL, Win32FileAttributeData, Win32Overlapped, is_virtual_handle,
+        OpenOutcome, ReadAtOutcome, VirtualUcasConfig, VirtualUcasEngine, VirtualUcasStats, WIN32_ERROR_ACCESS_DENIED,
+        WIN32_ERROR_HANDLE_EOF, WIN32_ERROR_INVALID_HANDLE, WIN32_ERROR_INVALID_PARAMETER,
+        WIN32_INVALID_FILE_ATTRIBUTES, WIN32_STATUS_END_OF_FILE, WIN32_STATUS_UNSUCCESSFUL, Win32FileAttributeData,
+        Win32Overlapped, is_virtual_handle,
     };
 
     const PAGE_READWRITE: u32 = 0x04;
@@ -2405,11 +2393,7 @@ mod win_hooks {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
-        fn GetModuleFileNameW(
-            h_module: *mut c_void,
-            lp_filename: *mut u16,
-            n_size: u32,
-        ) -> u32;
+        fn GetModuleFileNameW(h_module: *mut c_void, lp_filename: *mut u16, n_size: u32) -> u32;
         fn VirtualProtect(
             lp_address: *const c_void,
             dw_size: usize,
@@ -2491,15 +2475,8 @@ mod win_hooks {
                 }
             }
         }
-        let orig: unsafe extern "system" fn(
-            *const u16,
-            u32,
-            u32,
-            *mut c_void,
-            u32,
-            u32,
-            *mut c_void,
-        ) -> *mut c_void = unsafe { std::mem::transmute(ORIG_CREATE_FILE_W.load(Ordering::Acquire)) };
+        let orig: unsafe extern "system" fn(*const u16, u32, u32, *mut c_void, u32, u32, *mut c_void) -> *mut c_void =
+            unsafe { std::mem::transmute(ORIG_CREATE_FILE_W.load(Ordering::Acquire)) };
         unsafe {
             orig(
                 lp_file_name,
@@ -2591,13 +2568,8 @@ mod win_hooks {
             };
         }
 
-        let orig: unsafe extern "system" fn(
-            *mut c_void,
-            *mut c_void,
-            u32,
-            *mut u32,
-            *mut Win32Overlapped,
-        ) -> i32 = unsafe { std::mem::transmute(ORIG_READ_FILE.load(Ordering::Acquire)) };
+        let orig: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut u32, *mut Win32Overlapped) -> i32 =
+            unsafe { std::mem::transmute(ORIG_READ_FILE.load(Ordering::Acquire)) };
         unsafe {
             orig(
                 h_file,
@@ -2892,10 +2864,7 @@ mod win_hooks {
                         hook_set_file_pointer_ex as *const () as usize,
                         &ORIG_SET_FILE_POINTER_EX,
                     )),
-                    "SetFilePointer" => Some((
-                        hook_set_file_pointer as *const () as usize,
-                        &ORIG_SET_FILE_POINTER,
-                    )),
+                    "SetFilePointer" => Some((hook_set_file_pointer as *const () as usize, &ORIG_SET_FILE_POINTER)),
                     "CloseHandle" => Some((hook_close_handle as *const () as usize, &ORIG_CLOSE_HANDLE)),
                     _ => None,
                 };
@@ -2935,8 +2904,7 @@ mod win_hooks {
         HOOKED_SLOTS.store(count, Ordering::Release);
     }
 
-    static HOSTED_ENGINE: std::sync::RwLock<Option<Box<VirtualUcasEngine>>> =
-        std::sync::RwLock::new(None);
+    static HOSTED_ENGINE: std::sync::RwLock<Option<Box<VirtualUcasEngine>>> = std::sync::RwLock::new(None);
     static HOSTED_SLOT_COUNT: AtomicUsize = AtomicUsize::new(0);
 
     unsafe extern "C" fn hosted_read_at_cb(
@@ -3151,7 +3119,9 @@ mod tests {
     /// Deterministic byte generator for arbitrarily large virtual files (e.g. 60 GiB) without allocating 60 GiB RAM.
     #[inline]
     fn synthetic_byte_at(offset: u64) -> u8 {
-        let mut x = offset.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(0xBF58_476D_1CE4_E5B9);
+        let mut x = offset
+            .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            .wrapping_add(0xBF58_476D_1CE4_E5B9);
         x ^= x >> 30;
         x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x ^= x >> 27;
@@ -3366,10 +3336,7 @@ mod tests {
         assert!(attr.n_file_size_high >= 13, "must report >4 GiB high dword");
 
         // 2. Open + GetFileSizeEx + write-access rejection
-        assert_eq!(
-            engine.open(path, WIN32_GENERIC_WRITE, 0),
-            OpenOutcome::AccessDenied
-        );
+        assert_eq!(engine.open(path, WIN32_GENERIC_WRITE, 0), OpenOutcome::AccessDenied);
         let OpenOutcome::Opened(h) = engine.open(path, 0x8000_0000, 0x4000_0080) else {
             panic!("expected virtual handle");
         };
@@ -3394,7 +3361,10 @@ mod tests {
                 assert!(ov.offset_high > 0, "OffsetHigh must be non-zero for >4 GiB offset");
             }
             let mut buf = vec![0u8; 4096];
-            assert_eq!(engine.read_at(h, ov.byte_offset(), &mut buf), ReadAtOutcome::Bytes(4096));
+            assert_eq!(
+                engine.read_at(h, ov.byte_offset(), &mut buf),
+                ReadAtOutcome::Bytes(4096)
+            );
             assert_eq!(buf, expected_slice(off, 4096), "bit-exact mismatch at offset {off}");
         }
 
@@ -3418,10 +3388,7 @@ mod tests {
         );
 
         // 5. Partial EOF clamping & exact EOF
-        assert_eq!(
-            engine.seek(h, -100, WIN32_FILE_END).unwrap(),
-            virtual_size - 100
-        );
+        assert_eq!(engine.seek(h, -100, WIN32_FILE_END).unwrap(), virtual_size - 100);
         let mut tail = vec![0xAAu8; 512];
         assert_eq!(engine.read_sync(h, &mut tail).unwrap(), 100);
         assert_eq!(&tail[..100], expected_slice(virtual_size - 100, 100).as_slice());
@@ -3531,8 +3498,7 @@ mod tests {
         }
 
         fn read_at(f: &mut File, sections: &[(u32, u32, u32, u32)], rva: u32, len: usize) -> Vec<u8> {
-            let off = rva_to_file_offset(sections, rva)
-                .unwrap_or_else(|| panic!("RVA 0x{rva:08X} unmapped"));
+            let off = rva_to_file_offset(sections, rva).unwrap_or_else(|| panic!("RVA 0x{rva:08X} unmapped"));
             f.seek(SeekFrom::Start(off)).unwrap();
             let mut b = vec![0u8; len];
             f.read_exact(&mut b).unwrap();
@@ -3626,10 +3592,7 @@ mod tests {
         let virtual_size: u64 = 59_049_790_432;
         let overlay_offset: u64 = 59_049_073_296;
         let overlay_bytes: Vec<u8> = (0..1024usize).map(|i| ((i * 37 + 11) & 0xFF) as u8).collect();
-        let tmp_path = std::env::temp_dir().join(format!(
-            "asa_vucas_overlay_test_{}.hdr",
-            std::process::id()
-        ));
+        let tmp_path = std::env::temp_dir().join(format!("asa_vucas_overlay_test_{}.hdr", std::process::id()));
         std::fs::write(&tmp_path, &overlay_bytes).expect("write temp overlay");
 
         // Loopback server refuses requests at >= overlay_offset (simulating unmapped synthetic FIoContainerHeader in Depot 2399831).
@@ -3680,9 +3643,7 @@ mod tests {
                                 break;
                             }
                             let len = (e - s + 1) as usize;
-                            let body: Vec<u8> = (0..len)
-                                .map(|i| (((s + i as u64) * 13 + 7) & 0xFF) as u8)
-                                .collect();
+                            let body: Vec<u8> = (0..len).map(|i| (((s + i as u64) * 13 + 7) & 0xFF) as u8).collect();
                             let hdr = format!(
                                 "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {s}-{e}/{virtual_size}\r\nContent-Length: {len}\r\nConnection: keep-alive\r\n\r\n"
                             );
@@ -3762,7 +3723,9 @@ mod tests {
     fn retry_backoff_recovers_from_502_reset_and_proxy_hot_restart_with_zero_errors() {
         assert_eq!(RETRY_BACKOFF_MS, [50, 150, 400]);
         assert!(is_retryable_http_error("HTTP 502 for Range bytes=0-63"));
-        assert!(is_retryable_http_error("connect 127.0.0.1:8088 failed: connection refused"));
+        assert!(is_retryable_http_error(
+            "connect 127.0.0.1:8088 failed: connection refused"
+        ));
         assert!(is_retryable_http_error("unexpected EOF reading HTTP status line"));
         assert!(!is_retryable_http_error("HTTP 404 for Range bytes=0-63"));
         assert!(!is_retryable_http_error("HTTP 416 for Range bytes=0-63"));
@@ -3788,9 +3751,8 @@ mod tests {
                     line.clear();
                 }
                 if n == 1 {
-                    let _ = writer.write_all(
-                        b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                    );
+                    let _ =
+                        writer.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     let _ = writer.flush();
                 } else if n == 2 {
                     // Simulate abrupt connection drop / proxy kill mid-request
@@ -3818,9 +3780,7 @@ mod tests {
             daemon_spawn: None,
         };
         let eng = VirtualUcasEngine::new(cfg).unwrap();
-        let OpenOutcome::Opened(h) =
-            eng.open(r"C:\Game\pakchunk99-Windows.ucas", 0x8000_0000, 0x4000_0000)
-        else {
+        let OpenOutcome::Opened(h) = eng.open(r"C:\Game\pakchunk99-Windows.ucas", 0x8000_0000, 0x4000_0000) else {
             panic!("expected Opened");
         };
 
@@ -3835,7 +3795,10 @@ mod tests {
             "expected >=150ms backoff across 2 retries (50ms + 150ms), got {elapsed_ms}ms"
         );
         let snap = eng.telemetry.snapshot();
-        assert_eq!(snap.errors, 0, "transient proxy restart must recover with 0 vucas_errors");
+        assert_eq!(
+            snap.errors, 0,
+            "transient proxy restart must recover with 0 vucas_errors"
+        );
         assert_eq!(snap.reads, 1);
 
         let _ = srv.join();
@@ -3862,9 +3825,7 @@ mod tests {
                     }
                     line.clear();
                 }
-                let _ = writer.write_all(
-                    b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
-                );
+                let _ = writer.write_all(b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                 let _ = writer.flush();
             }
         });
@@ -3973,9 +3934,7 @@ mod tests {
                                         if k.trim().eq_ignore_ascii_case("range") {
                                             if let Some(spec) = v.trim().strip_prefix("bytes=") {
                                                 if let Some((s, e)) = spec.split_once('-') {
-                                                    if let (Ok(sv), Ok(ev)) =
-                                                        (s.parse::<u64>(), e.parse::<u64>())
-                                                    {
+                                                    if let (Ok(sv), Ok(ev)) = (s.parse::<u64>(), e.parse::<u64>()) {
                                                         range = Some((sv, ev));
                                                     }
                                                 }
@@ -4012,9 +3971,8 @@ mod tests {
                                     if let Some((s, e)) = range {
                                         if s <= e && e < sz {
                                             let len = (e - s + 1) as usize;
-                                            let body: Vec<u8> = (0..len)
-                                                .map(|i| tag ^ (((s + i as u64) & 0xFF) as u8))
-                                                .collect();
+                                            let body: Vec<u8> =
+                                                (0..len).map(|i| tag ^ (((s + i as u64) & 0xFF) as u8)).collect();
                                             let hdr = format!(
                                                 "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {s}-{e}/{sz}\r\nContent-Length: {len}\r\nConnection: keep-alive\r\n\r\n"
                                             );
@@ -4047,7 +4005,8 @@ mod tests {
         env.insert("ASA_VIRTUAL_UCAS_URL", format!("http://{addr}"));
         env.insert(
             "ASA_VIRTUAL_UCAS_FILES",
-            "pakchunk0-Windows.ucas, pakchunk98-Windows.ucas, pakchunk99-Windows.ucas, pakchunk0-Windows.pak".to_string(),
+            "pakchunk0-Windows.ucas, pakchunk98-Windows.ucas, pakchunk99-Windows.ucas, pakchunk0-Windows.pak"
+                .to_string(),
         );
         let cfg = VirtualUcasConfig::from_env_fn(|k| env.get(k).cloned()).unwrap();
         assert_eq!(cfg.targets.len(), 4);
@@ -4069,7 +4028,10 @@ mod tests {
         let OpenOutcome::Opened(hpak) = engine.open(r"C:\Paks\pakchunk0-Windows.pak", 0x8000_0000, 0) else {
             panic!("expected Opened hpak");
         };
-        assert_eq!(engine.open(r"C:\Paks\global.ucas", 0x8000_0000, 0), OpenOutcome::NotVirtual);
+        assert_eq!(
+            engine.open(r"C:\Paks\global.ucas", 0x8000_0000, 0),
+            OpenOutcome::NotVirtual
+        );
 
         // Verify per-handle target_idx isolation and HEAD size probes.
         assert_eq!(engine.handle_target_idx(h0), Some(0));
@@ -4111,10 +4073,7 @@ mod tests {
 
     #[test]
     fn sibling_ark_stream_json_discovery_fail_closed_and_background_daemon_autospawn() {
-        let dir = std::env::temp_dir().join(format!(
-            "asa_vucas_prof_stream_json_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("asa_vucas_prof_stream_json_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let no_env = |_: &str| -> Option<String> { None };

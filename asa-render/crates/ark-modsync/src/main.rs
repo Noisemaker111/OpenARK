@@ -7,12 +7,10 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use std::time::Duration;
 
-use ark_hotreload::{
-    generate_secret_key, hex_encode, parse_key32_arg, public_key_from_secret, sha256_file,
-};
+use ark_hotreload::{generate_secret_key, hex_encode, parse_key32_arg, public_key_from_secret, sha256_file};
 use ark_modsync::{
-    pull_mod, status, sync_once, sync_watch, ModManifest, PostVerifyHook, PullModOptions,
-    RunningServer, ServerConfig, SyncConfig,
+    pull_mod, status, sync_once, sync_watch, ModManifest, PostVerifyHook, PullModOptions, RunningServer, ServerConfig,
+    SyncConfig,
 };
 
 const KEY_FILE: &str = "ark-live.key";
@@ -184,9 +182,7 @@ fn cmd_sync(args: &[String]) -> Result<(), String> {
             "--server" => server = Some(next_arg(args, &mut i, "--server")?),
             "--out" => out = Some(PathBuf::from(next_arg(args, &mut i, "--out")?)),
             "--watch" => watch = true,
-            "--reload-trigger" => {
-                reload_trigger = Some(PathBuf::from(next_arg(args, &mut i, "--reload-trigger")?))
-            }
+            "--reload-trigger" => reload_trigger = Some(PathBuf::from(next_arg(args, &mut i, "--reload-trigger")?)),
             "--verify-pubkey" => {
                 let v = next_arg(args, &mut i, "--verify-pubkey")?;
                 public_key = Some(parse_key(&v, "--verify-pubkey")?);
@@ -281,9 +277,7 @@ fn cmd_pull_mod(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_hash(args: &[String]) -> Result<(), String> {
-    let path = args
-        .first()
-        .ok_or_else(|| "hash requires <file>".to_string())?;
+    let path = args.first().ok_or_else(|| "hash requires <file>".to_string())?;
     let sha = sha256_file(&PathBuf::from(path)).map_err(|e| format!("hash {path}: {e}"))?;
     println!("{sha}  {path}");
     Ok(())

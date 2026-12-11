@@ -76,10 +76,7 @@ impl<'a> Tokenizer<'a> {
                     break;
                 }
             }
-            if self.pos + 1 < self.bytes.len()
-                && self.bytes[self.pos] == b'/'
-                && self.bytes[self.pos + 1] == b'/'
-            {
+            if self.pos + 1 < self.bytes.len() && self.bytes[self.pos] == b'/' && self.bytes[self.pos + 1] == b'/' {
                 while let Some(b) = self.advance() {
                     if b == b'\n' {
                         break;
@@ -231,9 +228,7 @@ impl VdfDoc {
         }
         let mut current = &mut self.entries;
         for &seg in &path[..path.len() - 1] {
-            let idx = current
-                .iter()
-                .position(|(k, _)| k.eq_ignore_ascii_case(seg));
+            let idx = current.iter().position(|(k, _)| k.eq_ignore_ascii_case(seg));
             let next_idx = match idx {
                 Some(i) => i,
                 None => {
@@ -244,17 +239,12 @@ impl VdfDoc {
             match &mut current[next_idx].1 {
                 VdfValue::Map(map) => current = map,
                 VdfValue::Str(_) => {
-                    return Err(format!(
-                        "VDF key '{seg}' is a string leaf, expected a nested section"
-                    ));
+                    return Err(format!("VDF key '{seg}' is a string leaf, expected a nested section"));
                 }
             }
         }
         let leaf = path[path.len() - 1];
-        if let Some((_, v)) = current
-            .iter_mut()
-            .find(|(k, _)| k.eq_ignore_ascii_case(leaf))
-        {
+        if let Some((_, v)) = current.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(leaf)) {
             *v = VdfValue::Str(value);
         } else {
             current.push((leaf.to_string(), VdfValue::Str(value)));
@@ -269,10 +259,7 @@ impl VdfDoc {
         }
         let mut current = &mut self.entries;
         for &seg in &path[..path.len() - 1] {
-            let Some(pos) = current
-                .iter()
-                .position(|(k, _)| k.eq_ignore_ascii_case(seg))
-            else {
+            let Some(pos) = current.iter().position(|(k, _)| k.eq_ignore_ascii_case(seg)) else {
                 return false;
             };
             match &mut current[pos].1 {
@@ -281,10 +268,7 @@ impl VdfDoc {
             }
         }
         let leaf = path[path.len() - 1];
-        if let Some(pos) = current
-            .iter()
-            .position(|(k, _)| k.eq_ignore_ascii_case(leaf))
-        {
+        if let Some(pos) = current.iter().position(|(k, _)| k.eq_ignore_ascii_case(leaf)) {
             current.remove(pos);
             true
         } else {

@@ -1169,9 +1169,7 @@ pub const ALL_REFLECTED_FIELDS: &[FieldOffsetSpec] = &[
         1,
         "BoolProperty",
         None,
-        BoolStorage::Bitmask(
-            volumetric_cloud::B_USE_PER_SAMPLE_ATMOSPHERIC_LIGHT_TRANSMITTANCE_MASK
-        ),
+        BoolStorage::Bitmask(volumetric_cloud::B_USE_PER_SAMPLE_ATMOSPHERIC_LIGHT_TRANSMITTANCE_MASK),
         "Per-step atmosphere sun transmittance inside cloud raymarch"
     ),
     field_spec!(
@@ -2208,19 +2206,16 @@ pub fn discover_sdk_client_path(explicit: Option<&Path>) -> Option<PathBuf> {
 /// Verifies every constant in `ALL_CLASS_LAYOUTS` and `ALL_REFLECTED_FIELDS` against an
 /// `sdk-client.json` dump file.
 pub fn verify_against_sdk_file(path: &Path) -> Result<SdkVerificationReport, String> {
-    let raw = std::fs::read_to_string(path)
-        .map_err(|e| format!("failed to read SDK dump `{}`: {e}", path.display()))?;
+    let raw =
+        std::fs::read_to_string(path).map_err(|e| format!("failed to read SDK dump `{}`: {e}", path.display()))?;
     verify_against_sdk_json(&raw, &path.display().to_string())
 }
 
 /// Verifies every constant in `ALL_CLASS_LAYOUTS` and `ALL_REFLECTED_FIELDS` against an
 /// in-memory `sdk-client.json` JSON string.
-pub fn verify_against_sdk_json(
-    json_text: &str,
-    sdk_label: &str,
-) -> Result<SdkVerificationReport, String> {
-    let dump: SdkDumpFile = serde_json::from_str(json_text)
-        .map_err(|e| format!("failed to parse SDK JSON `{sdk_label}`: {e}"))?;
+pub fn verify_against_sdk_json(json_text: &str, sdk_label: &str) -> Result<SdkVerificationReport, String> {
+    let dump: SdkDumpFile =
+        serde_json::from_str(json_text).map_err(|e| format!("failed to parse SDK JSON `{sdk_label}`: {e}"))?;
 
     let mut by_name: HashMap<&str, &SdkTypeEntry> = HashMap::with_capacity(dump.types.len());
     for ty in &dump.types {

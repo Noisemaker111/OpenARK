@@ -21,10 +21,9 @@ pub mod present_hook;
 pub mod vk_import;
 
 pub use d3d12_resource_import::{
-    BufferUsageFlags, D3d12ResourceFormat, ImportedResourceEntry,
-    ImportedResourceKind, ImportedResourceTable, PassSyncDirection, PassSyncToken,
-    PassTimelineClock, ResourceTableStats, SharedD3d12BufferDesc, SharedD3d12ResourceHandle,
-    SharedD3d12TextureDesc, TextureDimension, TextureUsageFlags,
+    BufferUsageFlags, D3d12ResourceFormat, ImportedResourceEntry, ImportedResourceKind, ImportedResourceTable,
+    PassSyncDirection, PassSyncToken, PassTimelineClock, ResourceTableStats, SharedD3d12BufferDesc,
+    SharedD3d12ResourceHandle, SharedD3d12TextureDesc, TextureDimension, TextureUsageFlags,
 };
 
 #[cfg(feature = "vulkan")]
@@ -296,23 +295,48 @@ impl SharedHandleKind {
 /// Errors produced by the swapchain & Slate interop layer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum InteropError {
-    InvalidDimensions { width: u32, height: u32 },
+    InvalidDimensions {
+        width: u32,
+        height: u32,
+    },
     InvalidBufferCount(u32),
     InvalidResourceDesc(&'static str),
     UnsupportedFormat(u32),
     NullHandle,
-    LuidMismatch { expected: AdapterLuid, actual: AdapterLuid },
+    LuidMismatch {
+        expected: AdapterLuid,
+        actual: AdapterLuid,
+    },
     ZeroLuid,
     MissingVulkanExtension(&'static str),
     NoMatchingMemoryType,
-    ResizeEpochStale { expected: u64, actual: u64 },
-    GenerationStale { resource_id: u64, expected: u64, actual: u64 },
-    NonMonotonicTimeline { previous: u64, attempted: u64 },
+    ResizeEpochStale {
+        expected: u64,
+        actual: u64,
+    },
+    GenerationStale {
+        resource_id: u64,
+        expected: u64,
+        actual: u64,
+    },
+    NonMonotonicTimeline {
+        previous: u64,
+        attempted: u64,
+    },
     DeviceRemoved,
-    KeyedMutexTimeout { key: u64, timeout_ms: u32 },
+    KeyedMutexTimeout {
+        key: u64,
+        timeout_ms: u32,
+    },
     PlatformUnsupported(&'static str),
-    Win32Api { api: &'static str, code: i32 },
-    VulkanApi { api: &'static str, code: i32 },
+    Win32Api {
+        api: &'static str,
+        code: i32,
+    },
+    VulkanApi {
+        api: &'static str,
+        code: i32,
+    },
 }
 
 impl fmt::Display for InteropError {
@@ -354,10 +378,7 @@ impl fmt::Display for InteropError {
                     "stale resource generation for id {resource_id:#x}: expected {expected}, got {actual}"
                 )
             }
-            Self::NonMonotonicTimeline {
-                previous,
-                attempted,
-            } => {
+            Self::NonMonotonicTimeline { previous, attempted } => {
                 write!(
                     f,
                     "non-monotonic timeline sync value: previous={previous}, attempted={attempted}"
@@ -365,7 +386,10 @@ impl fmt::Display for InteropError {
             }
             Self::DeviceRemoved => write!(f, "DXGI/D3D device removed or reset"),
             Self::KeyedMutexTimeout { key, timeout_ms } => {
-                write!(f, "DXGI keyed mutex acquire timed out (key={key}, timeout={timeout_ms}ms)")
+                write!(
+                    f,
+                    "DXGI keyed mutex acquire timed out (key={key}, timeout={timeout_ms}ms)"
+                )
             }
             Self::PlatformUnsupported(msg) => write!(f, "platform unsupported: {msg}"),
             Self::Win32Api { api, code } => write!(f, "Win32 API {api} failed (HRESULT/err={code:#010x})"),

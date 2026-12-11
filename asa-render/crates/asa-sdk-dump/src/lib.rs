@@ -156,28 +156,23 @@ pub trait MemoryReader {
     }
     fn read_u16(&self, addr: usize) -> Option<u16> {
         let mut b = [0u8; 2];
-        self.read_bytes(addr, &mut b)
-            .then(|| u16::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| u16::from_le_bytes(b))
     }
     fn read_u32(&self, addr: usize) -> Option<u32> {
         let mut b = [0u8; 4];
-        self.read_bytes(addr, &mut b)
-            .then(|| u32::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| u32::from_le_bytes(b))
     }
     fn read_i32(&self, addr: usize) -> Option<i32> {
         let mut b = [0u8; 4];
-        self.read_bytes(addr, &mut b)
-            .then(|| i32::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| i32::from_le_bytes(b))
     }
     fn read_u64(&self, addr: usize) -> Option<u64> {
         let mut b = [0u8; 8];
-        self.read_bytes(addr, &mut b)
-            .then(|| u64::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| u64::from_le_bytes(b))
     }
     fn read_usize(&self, addr: usize) -> Option<usize> {
         let mut b = [0u8; std::mem::size_of::<usize>()];
-        self.read_bytes(addr, &mut b)
-            .then(|| usize::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| usize::from_le_bytes(b))
     }
 }
 
@@ -308,12 +303,7 @@ pub struct WalkConfig {
 }
 
 impl WalkConfig {
-    pub fn from_target(
-        exe_base: usize,
-        exe_size: u32,
-        exe_timestamp: u32,
-        cfg: TargetDumpConfig,
-    ) -> Self {
+    pub fn from_target(exe_base: usize, exe_size: u32, exe_timestamp: u32, cfg: TargetDumpConfig) -> Self {
         Self {
             exe_base,
             exe_size,
@@ -364,10 +354,7 @@ fn read_fname<R: MemoryReader>(
         if !mem.read_bytes(data_ptr, &mut raw) {
             return None;
         }
-        let u16s: Vec<u16> = raw
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
+        let u16s: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         String::from_utf16_lossy(&u16s)
     } else {
         let mut raw = vec![0u8; len];
@@ -418,7 +405,9 @@ fn classify_ustruct_object<R: MemoryReader>(
                     result = None;
                     break;
                 }
-                "Class" | "BlueprintGeneratedClass" | "WidgetBlueprintGeneratedClass"
+                "Class"
+                | "BlueprintGeneratedClass"
+                | "WidgetBlueprintGeneratedClass"
                 | "AnimBlueprintGeneratedClass" => {
                     result = Some("class");
                     break;
@@ -451,8 +440,8 @@ fn resolve_property_subtype<R: MemoryReader>(
                 .unwrap_or_default();
             (sub, -1)
         }
-        "ObjectProperty" | "ClassProperty" | "SoftObjectProperty" | "SoftClassProperty"
-        | "WeakObjectProperty" | "LazyObjectProperty" | "InterfaceProperty" => {
+        "ObjectProperty" | "ClassProperty" | "SoftObjectProperty" | "SoftClassProperty" | "WeakObjectProperty"
+        | "LazyObjectProperty" | "InterfaceProperty" => {
             let sub = mem
                 .read_usize(prop_ptr + offsets::FOBJECT_PROP_CLASS)
                 .and_then(|p| read_uobject_name(mem, cfg, p, cache))
@@ -465,24 +454,14 @@ fn resolve_property_subtype<R: MemoryReader>(
                 .and_then(|inner| {
                     let fcls = mem.read_usize(inner + offsets::FFIELD_CLASS_PRIVATE)?;
                     let cname_idx = mem.read_u32(fcls + offsets::FFIELD_CLASS_NAME)?;
-                    read_fname(
-                        mem,
-                        cfg.fname_pool_addr,
-                        cfg.fname_pool_init_addr,
-                        cname_idx,
-                        cache,
-                    )
+                    read_fname(mem, cfg.fname_pool_addr, cfg.fname_pool_init_addr, cname_idx, cache)
                 })
                 .unwrap_or_default();
             (sub, -1)
         }
         "BoolProperty" => {
-            let byte_off = mem
-                .read_u8(prop_ptr + offsets::FBOOL_PROP_BYTE_OFFSET)
-                .unwrap_or(0);
-            let field_mask = mem
-                .read_u8(prop_ptr + offsets::FBOOL_PROP_FIELD_MASK)
-                .unwrap_or(0xFF);
+            let byte_off = mem.read_u8(prop_ptr + offsets::FBOOL_PROP_BYTE_OFFSET).unwrap_or(0);
+            let field_mask = mem.read_u8(prop_ptr + offsets::FBOOL_PROP_FIELD_MASK).unwrap_or(0xFF);
             let mask_packed = ((byte_off as i32) << 8) | (field_mask as i32);
             (String::new(), mask_packed)
         }
@@ -546,9 +525,7 @@ pub fn walk_sdk<R: MemoryReader>(mem: &R, cfg: &WalkConfig) -> Result<DumpedSdk,
             let Some(cls_ptr) = mem.read_usize(obj + offsets::UOBJECT_CLASS_PRIVATE) else {
                 continue;
             };
-            let Some(kind) =
-                classify_ustruct_object(mem, cfg, cls_ptr, &mut fname_cache, &mut cls_kind_cache)
-            else {
+            let Some(kind) = classify_ustruct_object(mem, cfg, cls_ptr, &mut fname_cache, &mut cls_kind_cache) else {
                 continue;
             };
 
@@ -559,20 +536,14 @@ pub fn walk_sdk<R: MemoryReader>(mem: &R, cfg: &WalkConfig) -> Result<DumpedSdk,
                 continue;
             }
 
-            let super_ptr = mem
-                .read_usize(obj + offsets::USTRUCT_SUPER_STRUCT)
-                .unwrap_or(0);
+            let super_ptr = mem.read_usize(obj + offsets::USTRUCT_SUPER_STRUCT).unwrap_or(0);
             let super_name = if super_ptr != 0 {
                 read_uobject_name(mem, cfg, super_ptr, &mut fname_cache).unwrap_or_default()
             } else {
                 String::new()
             };
-            let props_size = mem
-                .read_i32(obj + offsets::USTRUCT_PROPERTIES_SIZE)
-                .unwrap_or(0);
-            let min_align = mem
-                .read_u16(obj + offsets::USTRUCT_MIN_ALIGNMENT)
-                .unwrap_or(1);
+            let props_size = mem.read_i32(obj + offsets::USTRUCT_PROPERTIES_SIZE).unwrap_or(0);
+            let min_align = mem.read_u16(obj + offsets::USTRUCT_MIN_ALIGNMENT).unwrap_or(1);
             let class_flags = if kind == "class" {
                 mem.read_u32(obj + offsets::UCLASS_CLASS_FLAGS).unwrap_or(0)
             } else {
@@ -581,16 +552,12 @@ pub fn walk_sdk<R: MemoryReader>(mem: &R, cfg: &WalkConfig) -> Result<DumpedSdk,
 
             // Walk UStruct::ChildProperties (FField linked list)
             let mut fields = Vec::new();
-            let mut prop = mem
-                .read_usize(obj + offsets::USTRUCT_CHILD_PROPERTIES)
-                .unwrap_or(0);
+            let mut prop = mem.read_usize(obj + offsets::USTRUCT_CHILD_PROPERTIES).unwrap_or(0);
             let mut seen_props = HashSet::new();
             while prop != 0 && fields.len() < MAX_FIELDS_PER_STRUCT && seen_props.insert(prop) {
                 let next_prop = mem.read_usize(prop + offsets::FFIELD_NEXT).unwrap_or(0);
                 if let Some(fcls) = mem.read_usize(prop + offsets::FFIELD_CLASS_PRIVATE) {
-                    let cast_flags = mem
-                        .read_u64(fcls + offsets::FFIELD_CLASS_CAST_FLAGS)
-                        .unwrap_or(0);
+                    let cast_flags = mem.read_u64(fcls + offsets::FFIELD_CLASS_CAST_FLAGS).unwrap_or(0);
                     if (cast_flags & offsets::CASTCLASS_FPROPERTY) != 0 {
                         let pname = mem
                             .read_u32(prop + offsets::FFIELD_NAME_PRIVATE)
@@ -617,23 +584,12 @@ pub fn walk_sdk<R: MemoryReader>(mem: &R, cfg: &WalkConfig) -> Result<DumpedSdk,
                                     )
                                 })
                                 .unwrap_or_else(|| "Property".into());
-                            let array_dim = mem
-                                .read_i32(prop + offsets::FPROPERTY_ARRAY_DIM)
-                                .unwrap_or(1);
-                            let elem_size = mem
-                                .read_i32(prop + offsets::FPROPERTY_ELEMENT_SIZE)
-                                .unwrap_or(0);
+                            let array_dim = mem.read_i32(prop + offsets::FPROPERTY_ARRAY_DIM).unwrap_or(1);
+                            let elem_size = mem.read_i32(prop + offsets::FPROPERTY_ELEMENT_SIZE).unwrap_or(0);
                             let pflags = mem.read_u64(prop + offsets::FPROPERTY_FLAGS).unwrap_or(0);
-                            let offset = mem
-                                .read_i32(prop + offsets::FPROPERTY_OFFSET_INTERNAL)
-                                .unwrap_or(0);
-                            let (sub_type, bool_mask) = resolve_property_subtype(
-                                mem,
-                                cfg,
-                                prop,
-                                &ptype,
-                                &mut fname_cache,
-                            );
+                            let offset = mem.read_i32(prop + offsets::FPROPERTY_OFFSET_INTERNAL).unwrap_or(0);
+                            let (sub_type, bool_mask) =
+                                resolve_property_subtype(mem, cfg, prop, &ptype, &mut fname_cache);
                             fields.push(DumpedField {
                                 name: pname,
                                 prop_type: ptype,
@@ -655,25 +611,18 @@ pub fn walk_sdk<R: MemoryReader>(mem: &R, cfg: &WalkConfig) -> Result<DumpedSdk,
             let mut funcs = Vec::new();
             let mut child = mem.read_usize(obj + offsets::USTRUCT_CHILDREN).unwrap_or(0);
             let mut seen_children = HashSet::new();
-            while child != 0
-                && funcs.len() < MAX_CHILDREN_PER_STRUCT
-                && seen_children.insert(child)
-            {
+            while child != 0 && funcs.len() < MAX_CHILDREN_PER_STRUCT && seen_children.insert(child) {
                 let next_child = mem.read_usize(child + offsets::UFIELD_NEXT).unwrap_or(0);
                 if let Some(c_cls) = mem.read_usize(child + offsets::UOBJECT_CLASS_PRIVATE) {
-                    let c_cls_name =
-                        read_uobject_name(mem, cfg, c_cls, &mut fname_cache).unwrap_or_default();
+                    let c_cls_name = read_uobject_name(mem, cfg, c_cls, &mut fname_cache).unwrap_or_default();
                     if c_cls_name == "Function"
                         || c_cls_name == "DelegateFunction"
                         || c_cls_name == "SparseDelegateFunction"
                     {
                         if let Some(fname) = read_uobject_name(mem, cfg, child, &mut fname_cache) {
                             let fflags = mem.read_u32(child + offsets::UFUNCTION_FLAGS).unwrap_or(0);
-                            let parms = mem
-                                .read_u16(child + offsets::UFUNCTION_PARMS_SIZE)
-                                .unwrap_or(0);
-                            let func_ptr =
-                                mem.read_usize(child + offsets::UFUNCTION_FUNC).unwrap_or(0);
+                            let parms = mem.read_u16(child + offsets::UFUNCTION_PARMS_SIZE).unwrap_or(0);
+                            let func_ptr = mem.read_usize(child + offsets::UFUNCTION_FUNC).unwrap_or(0);
                             let rva = if func_ptr >= cfg.exe_base
                                 && func_ptr < cfg.exe_base.saturating_add(cfg.exe_size as usize)
                             {
@@ -707,9 +656,7 @@ pub fn walk_sdk<R: MemoryReader>(mem: &R, cfg: &WalkConfig) -> Result<DumpedSdk,
 
             // Keep the richest definition if duplicate short names exist
             match types_by_name.get(&name) {
-                Some(prev)
-                    if prev.fields.len() + prev.funcs.len()
-                        >= entry.fields.len() + entry.funcs.len() => {}
+                Some(prev) if prev.fields.len() + prev.funcs.len() >= entry.fields.len() + entry.funcs.len() => {}
                 _ => {
                     types_by_name.insert(name, entry);
                 }
@@ -825,16 +772,13 @@ pub fn resolve_output_path(cfg: &TargetDumpConfig, override_path: Option<&Path>)
     } else {
         PathBuf::from("target")
     };
-    target
-        .join("asatool-index")
-        .join(cfg.default_output_filename)
+    target.join("asatool-index").join(cfg.default_output_filename)
 }
 
 /// Atomically write a `DumpedSdk` JSON file via temp-file + rename.
 pub fn write_atomic_sdk(sdk: &DumpedSdk, out_path: &Path) -> Result<u64, String> {
     if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("create_dir_all {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| format!("create_dir_all {}: {e}", parent.display()))?;
     }
     let tmp = out_path.with_extension(format!("json.tmp.{}", std::process::id()));
     let file = File::create(&tmp).map_err(|e| format!("create {}: {e}", tmp.display()))?;
@@ -1064,9 +1008,10 @@ pub fn shutdown_watcher(logger: Option<fn(&str)>) {
     if base != 0 && !DUMP_DONE.load(Ordering::Acquire) {
         let size = WATCH_EXE_SIZE.load(Ordering::Acquire) as u32;
         let ts = WATCH_EXE_TS.load(Ordering::Acquire) as u32;
-        let state = WATCH_STATE.lock().ok().and_then(|g| {
-            g.as_ref().map(|s| (s.config, s.output_path.clone()))
-        });
+        let state = WATCH_STATE
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|s| (s.config, s.output_path.clone())));
         if let Some((config, out_path)) = state {
             let _ = run_live_dump_once(base, size, ts, config, out_path.as_deref(), logger);
         }
@@ -1149,8 +1094,16 @@ mod tests {
     #[test]
     fn walks_synthetic_ue583_reflection_layout_end_to_end_for_client_and_server() {
         for (target_name, ts, size) in [
-            ("server", SERVER_98_28_CONFIG.expected_timestamp, SERVER_98_28_CONFIG.expected_image_size),
-            ("client", CLIENT_98_15_CONFIG.expected_timestamp, CLIENT_98_15_CONFIG.expected_image_size),
+            (
+                "server",
+                SERVER_98_28_CONFIG.expected_timestamp,
+                SERVER_98_28_CONFIG.expected_image_size,
+            ),
+            (
+                "client",
+                CLIENT_98_15_CONFIG.expected_timestamp,
+                CLIENT_98_15_CONFIG.expected_image_size,
+            ),
         ] {
             let base = 0x0001_4000_0000usize;
             let mut mem = MockMem::new(base, 0x0030_0000);
@@ -1226,7 +1179,10 @@ mod tests {
                 (fcls_struct, n_struct_prop),
             ] {
                 mem.w_u32(addr + offsets::FFIELD_CLASS_NAME, nm);
-                mem.w_u64(addr + offsets::FFIELD_CLASS_CAST_FLAGS, offsets::CASTCLASS_FPROPERTY | 1);
+                mem.w_u64(
+                    addr + offsets::FFIELD_CLASS_CAST_FLAGS,
+                    offsets::CASTCLASS_FPROPERTY | 1,
+                );
             }
 
             mem.w_usize(obj_fvector + offsets::UOBJECT_CLASS_PRIVATE, cls_script_struct);

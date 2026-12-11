@@ -163,8 +163,7 @@ mod win_dxgi {
         }
         unsafe {
             let vtbl = *(ptr as *const *const *const c_void);
-            let release: unsafe extern "system" fn(*mut c_void) -> u32 =
-                std::mem::transmute(*vtbl.add(2));
+            let release: unsafe extern "system" fn(*mut c_void) -> u32 = std::mem::transmute(*vtbl.add(2));
             release(ptr);
         }
     }
@@ -180,11 +179,8 @@ mod win_dxgi {
             // IDXGIFactory1::EnumAdapters1 is vtable slot 12
             // (IUnknown:0..2, IDXGIObject:3..6, IDXGIFactory:7..11, IDXGIFactory1:12=EnumAdapters1)
             let f_vtbl = *(factory as *const *const *const c_void);
-            let enum_adapters1: unsafe extern "system" fn(
-                *mut c_void,
-                u32,
-                *mut *mut c_void,
-            ) -> i32 = std::mem::transmute(*f_vtbl.add(12));
+            let enum_adapters1: unsafe extern "system" fn(*mut c_void, u32, *mut *mut c_void) -> i32 =
+                std::mem::transmute(*f_vtbl.add(12));
 
             let mut best: Option<VramSnapshot> = None;
             let mut best_vram = 0usize;
@@ -198,24 +194,17 @@ mod win_dxgi {
                 // IDXGIAdapter1::GetDesc1 is vtable slot 10
                 // (IUnknown:0..2, IDXGIObject:3..6, IDXGIAdapter:7=EnumOutputs,8=GetDesc,9=CheckInterfaceSupport, IDXGIAdapter1:10=GetDesc1)
                 let a1_vtbl = *(adapter1 as *const *const *const c_void);
-                let get_desc1: unsafe extern "system" fn(
-                    *mut c_void,
-                    *mut DxgiAdapterDesc1,
-                ) -> i32 = std::mem::transmute(*a1_vtbl.add(10));
+                let get_desc1: unsafe extern "system" fn(*mut c_void, *mut DxgiAdapterDesc1) -> i32 =
+                    std::mem::transmute(*a1_vtbl.add(10));
                 let mut desc: DxgiAdapterDesc1 = std::mem::zeroed();
                 if get_desc1(adapter1, &mut desc) >= 0 {
                     // Skip software WARP adapter (flag 2) if hardware GPU exists.
                     let is_software = (desc.flags & 2) != 0;
                     if !is_software && desc.dedicated_video_memory >= best_vram {
-                        let qi: unsafe extern "system" fn(
-                            *mut c_void,
-                            *const Guid,
-                            *mut *mut c_void,
-                        ) -> i32 = std::mem::transmute(*a1_vtbl.add(0));
+                        let qi: unsafe extern "system" fn(*mut c_void, *const Guid, *mut *mut c_void) -> i32 =
+                            std::mem::transmute(*a1_vtbl.add(0));
                         let mut adapter3: *mut c_void = std::ptr::null_mut();
-                        if qi(adapter1, &IID_IDXGIADAPTER3, &mut adapter3) >= 0
-                            && !adapter3.is_null()
-                        {
+                        if qi(adapter1, &IID_IDXGIADAPTER3, &mut adapter3) >= 0 && !adapter3.is_null() {
                             // IDXGIAdapter3::QueryVideoMemoryInfo is vtable slot 14
                             // (IDXGIAdapter1:10, IDXGIAdapter2:11=GetDesc2, IDXGIAdapter3:12=RegisterHardwareContentProtectionTeardownStatusEvent,
                             //  13=UnregisterHardwareContentProtectionTeardownStatus, 14=QueryVideoMemoryInfo)
@@ -228,22 +217,15 @@ mod win_dxgi {
                             ) -> i32 = std::mem::transmute(*a3_vtbl.add(14));
                             let mut local = DxgiQueryVideoMemoryInfo::default();
                             let mut nonlocal = DxgiQueryVideoMemoryInfo::default();
-                            let hr_l =
-                                query_info(adapter3, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local);
-                            let hr_nl = query_info(
-                                adapter3,
-                                0,
-                                DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,
-                                &mut nonlocal,
-                            );
+                            let hr_l = query_info(adapter3, 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut local);
+                            let hr_nl = query_info(adapter3, 0, DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL, &mut nonlocal);
                             if hr_l >= 0 && hr_nl >= 0 {
                                 let name_end = desc
                                     .description
                                     .iter()
                                     .position(|&c| c == 0)
                                     .unwrap_or(desc.description.len());
-                                let adapter_name =
-                                    String::from_utf16_lossy(&desc.description[..name_end]);
+                                let adapter_name = String::from_utf16_lossy(&desc.description[..name_end]);
                                 let to_mb = |b: u64| b as f64 / (1024.0 * 1024.0);
                                 best_vram = desc.dedicated_video_memory;
                                 best = Some(VramSnapshot {
@@ -251,9 +233,7 @@ mod win_dxgi {
                                     dedicated_video_mb: to_mb(desc.dedicated_video_memory as u64),
                                     local_budget_mb: to_mb(local.budget),
                                     local_usage_mb: to_mb(local.current_usage),
-                                    local_available_for_reservation_mb: to_mb(
-                                        local.available_for_reservation,
-                                    ),
+                                    local_available_for_reservation_mb: to_mb(local.available_for_reservation),
                                     nonlocal_budget_mb: to_mb(nonlocal.budget),
                                     nonlocal_usage_mb: to_mb(nonlocal.current_usage),
                                 });

@@ -9,21 +9,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use crate::win32::{
-    CloseHandle, CreateToolhelp32Snapshot, CreateWaitableTimerExW, GetCurrentProcessId,
-    GetModuleHandleA, GetProcAddress, GetThreadContext, LocalFree, OpenThread,
-    QueryThreadCycleTime, ResumeThread, RtlVirtualUnwind, SetWaitableTimer, SuspendThread,
-    Thread32First, Thread32Next, VirtualQuery, WaitForSingleObject, CONTEXT, CONTEXT_FULL,
-    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, HANDLE, INVALID_HANDLE_VALUE, MEMORY_BASIC_INFORMATION,
-    MEM_COMMIT, PVOID, PWSTR, RUNTIME_FUNCTION, TH32CS_SNAPTHREAD, THREADENTRY32,
-    THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME, TIMER_ALL_ACCESS,
-    UNW_FLAG_NHANDLER,
+    CloseHandle, CreateToolhelp32Snapshot, CreateWaitableTimerExW, GetCurrentProcessId, GetModuleHandleA,
+    GetProcAddress, GetThreadContext, LocalFree, OpenThread, QueryThreadCycleTime, ResumeThread, RtlVirtualUnwind,
+    SetWaitableTimer, SuspendThread, Thread32First, Thread32Next, VirtualQuery, WaitForSingleObject, CONTEXT,
+    CONTEXT_FULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, HANDLE, INVALID_HANDLE_VALUE, MEMORY_BASIC_INFORMATION,
+    MEM_COMMIT, PVOID, PWSTR, RUNTIME_FUNCTION, TH32CS_SNAPTHREAD, THREADENTRY32, THREAD_GET_CONTEXT,
+    THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME, TIMER_ALL_ACCESS, UNW_FLAG_NHANDLER,
 };
 
 const MAX_FRAMES: usize = 28;
 
 static STOP_FLAG: AtomicBool = AtomicBool::new(false);
-static SAMPLER_THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> =
-    std::sync::Mutex::new(None);
+static SAMPLER_THREAD: std::sync::Mutex<Option<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(None);
 
 pub struct ProfilerConfig {
     pub exe_base: usize,
@@ -79,10 +76,7 @@ impl PhaseBucket {
                     }
                 }
                 let key_len = frames.len().min(18);
-                *self
-                    .blocked_stack_counts
-                    .entry(frames[..key_len].to_vec())
-                    .or_insert(0) += 1;
+                *self.blocked_stack_counts.entry(frames[..key_len].to_vec()).or_insert(0) += 1;
             }
             return;
         }
@@ -104,10 +98,7 @@ impl PhaseBucket {
         }
         if !frames.is_empty() {
             let key_len = frames.len().min(22);
-            *self
-                .stack_counts
-                .entry(frames[..key_len].to_vec())
-                .or_insert(0) += 1;
+            *self.stack_counts.entry(frames[..key_len].to_vec()).or_insert(0) += 1;
         }
     }
 }
@@ -368,9 +359,7 @@ fn find_gamethread_tid(fallback_tid: u32) -> u32 {
                         while unsafe { *ptr.add(len) } != 0 && len < 64 {
                             len += 1;
                         }
-                        let s = String::from_utf16_lossy(unsafe {
-                            std::slice::from_raw_parts(ptr, len)
-                        });
+                        let s = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(ptr, len) });
                         unsafe { LocalFree(ptr as PVOID) };
                         if s == "GameThread" {
                             found = te.th32ThreadID;
@@ -654,14 +643,7 @@ fn run_sampler(cfg: ProfilerConfig) {
     while !STOP_FLAG.load(Ordering::Acquire) {
         if !timer.is_null() {
             unsafe {
-                SetWaitableTimer(
-                    timer,
-                    &due_100ns,
-                    0,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    0,
-                );
+                SetWaitableTimer(timer, &due_100ns, 0, std::ptr::null_mut(), std::ptr::null_mut(), 0);
                 WaitForSingleObject(timer, period_ms + 50);
             }
         } else {
@@ -719,12 +701,10 @@ fn run_sampler(cfg: ProfilerConfig) {
         let mut leaf_in_exe = false;
         let mut leaf_rip = 0u64;
         let is_active = delta_cycles >= 40_000; // ~10 µs on a 4 GHz core
-        let sample_blocked = !is_active
-            && matches!(phase, Phase::BootEarly | Phase::BootPhase3)
-            && {
-                boot_idle_tick = boot_idle_tick.wrapping_add(1);
-                (boot_idle_tick & 3) == 0
-            };
+        let sample_blocked = !is_active && matches!(phase, Phase::BootEarly | Phase::BootPhase3) && {
+            boot_idle_tick = boot_idle_tick.wrapping_add(1);
+            (boot_idle_tick & 3) == 0
+        };
 
         if is_active || sample_blocked {
             let susp = unsafe { SuspendThread(h_thread) };
@@ -805,9 +785,7 @@ fn run_sampler(cfg: ProfilerConfig) {
                         let audit_path = cfg.out_path.with_file_name("mem-audit.json");
                         crate::mem_audit::dump_report(&audit_path);
                     }
-                    if std::env::var("ASA_DINO_AUDIT").ok().as_deref() == Some("1")
-                        || crate::mem_audit::is_active()
-                    {
+                    if std::env::var("ASA_DINO_AUDIT").ok().as_deref() == Some("1") || crate::mem_audit::is_active() {
                         let dino_path = cfg.out_path.with_file_name("dino-audit.json");
                         crate::wave11_ram::dump_dino_audit(cfg.exe_base, &dino_path);
                     }

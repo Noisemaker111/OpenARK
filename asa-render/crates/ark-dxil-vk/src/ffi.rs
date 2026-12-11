@@ -395,29 +395,15 @@ extern "C" {
 
     pub fn dxil_spv_set_thread_log_callback(callback: dxil_spv_log_cb, userdata: *mut c_void);
 
-    pub fn dxil_spv_parse_dxil_blob(
-        data: *const c_void,
-        size: usize,
-        blob: *mut dxil_spv_parsed_blob,
-    ) -> c_int;
-    pub fn dxil_spv_parse_dxil(
-        data: *const c_void,
-        size: usize,
-        blob: *mut dxil_spv_parsed_blob,
-    ) -> c_int;
+    pub fn dxil_spv_parse_dxil_blob(data: *const c_void, size: usize, blob: *mut dxil_spv_parsed_blob) -> c_int;
+    pub fn dxil_spv_parse_dxil(data: *const c_void, size: usize, blob: *mut dxil_spv_parsed_blob) -> c_int;
     pub fn dxil_spv_parsed_blob_get_shader_stage(blob: dxil_spv_parsed_blob) -> dxil_spv_shader_stage;
     pub fn dxil_spv_parsed_blob_free(blob: dxil_spv_parsed_blob);
 
-    pub fn dxil_spv_create_converter(
-        blob: dxil_spv_parsed_blob,
-        converter: *mut dxil_spv_converter,
-    ) -> c_int;
+    pub fn dxil_spv_create_converter(blob: dxil_spv_parsed_blob, converter: *mut dxil_spv_converter) -> c_int;
     pub fn dxil_spv_converter_free(converter: dxil_spv_converter);
 
-    pub fn dxil_spv_converter_set_entry_point(
-        converter: dxil_spv_converter,
-        entry_point: *const c_char,
-    );
+    pub fn dxil_spv_converter_set_entry_point(converter: dxil_spv_converter, entry_point: *const c_char);
     pub fn dxil_spv_converter_set_vertex_input_remapper(
         converter: dxil_spv_converter,
         remapper: dxil_spv_vertex_input_remapper_cb,
@@ -443,18 +429,9 @@ extern "C" {
         remapper: dxil_spv_cbv_remapper_cb,
         userdata: *mut c_void,
     );
-    pub fn dxil_spv_converter_set_root_constant_word_count(
-        converter: dxil_spv_converter,
-        num_words: c_uint,
-    );
-    pub fn dxil_spv_converter_set_root_descriptor_count(
-        converter: dxil_spv_converter,
-        count: c_uint,
-    );
-    pub fn dxil_spv_converter_add_option(
-        converter: dxil_spv_converter,
-        option: *const dxil_spv_option_base,
-    ) -> c_int;
+    pub fn dxil_spv_converter_set_root_constant_word_count(converter: dxil_spv_converter, num_words: c_uint);
+    pub fn dxil_spv_converter_set_root_descriptor_count(converter: dxil_spv_converter, count: c_uint);
+    pub fn dxil_spv_converter_add_option(converter: dxil_spv_converter, option: *const dxil_spv_option_base) -> c_int;
     pub fn dxil_spv_converter_run(converter: dxil_spv_converter) -> c_int;
     pub fn dxil_spv_converter_get_compiled_spirv(
         converter: dxil_spv_converter,

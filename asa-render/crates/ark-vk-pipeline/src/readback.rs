@@ -330,8 +330,7 @@ pub fn verify_png_e010(
     reference_png: &Path,
     vulkan_png: &Path,
 ) -> Result<(E010VerificationSummary, PixelDiffReport), ReadbackError> {
-    let input = PixelDiffInput::from_paths(reference_png, vulkan_png, None)
-        .map_err(ReadbackError::PixelDiff)?;
+    let input = PixelDiffInput::from_paths(reference_png, vulkan_png, None).map_err(ReadbackError::PixelDiff)?;
     let report = evaluate_pixel_diff(&input).map_err(ReadbackError::PixelDiff)?;
 
     let pixel_exact = report.whole_frame.delta_e_mean == 0.0
@@ -388,7 +387,10 @@ mod tests {
             Some(vec![255, 0, 128, 255])
         );
         // Size mismatch and unsupported formats fail closed.
-        assert_eq!(decode_packed_to_rgba8(vk::Format::R8G8B8A8_UNORM, &[1, 2, 3], 1, 1), None);
+        assert_eq!(
+            decode_packed_to_rgba8(vk::Format::R8G8B8A8_UNORM, &[1, 2, 3], 1, 1),
+            None
+        );
         assert_eq!(decode_packed_to_rgba8(vk::Format::D32_SFLOAT, &[0; 4], 1, 1), None);
         assert_eq!(decode_packed_to_rgba8(vk::Format::UNDEFINED, &[], 0, 0), None);
     }

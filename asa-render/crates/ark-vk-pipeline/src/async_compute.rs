@@ -29,11 +29,7 @@ pub enum AsyncComputeError {
     #[error("Vulkan call `{op}` failed in async compute scheduler: {err:?}")]
     Vulkan { op: &'static str, err: vk::Result },
     #[error("timeline semaphore wait on value {value} timed out after {timeout_ns} ns (counter={counter})")]
-    TimelineTimeout {
-        value: u64,
-        counter: u64,
-        timeout_ns: u64,
-    },
+    TimelineTimeout { value: u64, counter: u64, timeout_ns: u64 },
     #[error("command buffer allocation failed in async compute scheduler")]
     NoCommandBuffer,
 }
@@ -79,10 +75,7 @@ impl AsyncQueueSelection {
 /// `graphics_family`. Prefers a dedicated compute-only family, then a second
 /// queue in the graphics family, then falls back to graphics queue 0.
 #[must_use]
-pub fn select_async_queue(
-    graphics_family: u32,
-    families: &[vk::QueueFamilyProperties],
-) -> AsyncQueueSelection {
+pub fn select_async_queue(graphics_family: u32, families: &[vk::QueueFamilyProperties]) -> AsyncQueueSelection {
     // 1. Dedicated compute-only family (most queues first, lowest index wins ties).
     let mut best_dedicated: Option<(u32, u32)> = None; // (queue_count, family_index)
     for (idx, fam) in families.iter().enumerate() {
@@ -90,8 +83,8 @@ pub fn select_async_queue(
         if idx == graphics_family || fam.queue_count == 0 {
             continue;
         }
-        let dedicated = fam.queue_flags.contains(vk::QueueFlags::COMPUTE)
-            && !fam.queue_flags.contains(vk::QueueFlags::GRAPHICS);
+        let dedicated =
+            fam.queue_flags.contains(vk::QueueFlags::COMPUTE) && !fam.queue_flags.contains(vk::QueueFlags::GRAPHICS);
         if dedicated && best_dedicated.is_none_or(|(count, _)| fam.queue_count > count) {
             best_dedicated = Some((fam.queue_count, idx));
         }
@@ -168,12 +161,7 @@ impl AsyncComputeScheduler {
                 },
                 q,
             ),
-            None => (
-                ctx.queue_family_index,
-                0,
-                AsyncQueueKind::GraphicsFallback,
-                ctx.queue,
-            ),
+            None => (ctx.queue_family_index, 0, AsyncQueueKind::GraphicsFallback, ctx.queue),
         };
 
         let semaphore = if ctx.timeline_semaphore_supported {
@@ -182,11 +170,9 @@ impl AsyncComputeScheduler {
                 .initial_value(0);
             let info = vk::SemaphoreCreateInfo::default().push_next(&mut type_info);
             Some(
-                unsafe { ctx.device.create_semaphore(&info, None) }.map_err(|err| {
-                    AsyncComputeError::Vulkan {
-                        op: "create_semaphore(timeline)",
-                        err,
-                    }
+                unsafe { ctx.device.create_semaphore(&info, None) }.map_err(|err| AsyncComputeError::Vulkan {
+                    op: "create_semaphore(timeline)",
+                    err,
                 })?,
             )
         } else {
@@ -312,32 +298,28 @@ impl AsyncComputeScheduler {
             .next()
             .ok_or(AsyncComputeError::NoCommandBuffer)?;
 
-        let begin = vk::CommandBufferBeginInfo::default()
-            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        unsafe { self.ctx.device.begin_command_buffer(cmd, &begin) }.map_err(|err| {
-            AsyncComputeError::Vulkan {
-                op: "begin_command_buffer(async)",
-                err,
-            }
+        let begin = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        unsafe { self.ctx.device.begin_command_buffer(cmd, &begin) }.map_err(|err| AsyncComputeError::Vulkan {
+            op: "begin_command_buffer(async)",
+            err,
         })?;
 
         record(cmd);
-        unsafe { self.ctx.device.end_command_buffer(cmd) }.map_err(|err| {
-            AsyncComputeError::Vulkan {
-                op: "end_command_buffer(async)",
-                err,
-            }
+        unsafe { self.ctx.device.end_command_buffer(cmd) }.map_err(|err| AsyncComputeError::Vulkan {
+            op: "end_command_buffer(async)",
+            err,
         })?;
 
         let signal = self.reserve_signal_value();
         // Fence-gated submit: the command buffer must stay alive until GPU
         // completion, so wait on a fence before freeing it (the timeline
         // signal is still published for graphics-queue ordering).
-        let fence = unsafe { self.ctx.device.create_fence(&vk::FenceCreateInfo::default(), None) }
-            .map_err(|err| AsyncComputeError::Vulkan {
+        let fence = unsafe { self.ctx.device.create_fence(&vk::FenceCreateInfo::default(), None) }.map_err(|err| {
+            AsyncComputeError::Vulkan {
                 op: "create_fence(async)",
                 err,
-            })?;
+            }
+        })?;
         let submit_res = unsafe { self.submit_cmd_on_queue(self.queue, cmd, None, Some(signal), fence) };
         let wait_res = if submit_res.is_ok() {
             unsafe { self.ctx.device.wait_for_fences(&[fence], true, u64::MAX) }.map_err(|err| {
@@ -380,9 +362,7 @@ impl AsyncComputeScheduler {
         const TIMEOUT_NS: u64 = 5_000_000_000;
         let sems = [sem];
         let values = [value];
-        let wait_info = vk::SemaphoreWaitInfo::default()
-            .semaphores(&sems)
-            .values(&values);
+        let wait_info = vk::SemaphoreWaitInfo::default().semaphores(&sems).values(&values);
         match unsafe { self.ctx.device.wait_semaphores(&wait_info, TIMEOUT_NS) } {
             Ok(()) => Ok(()),
             Err(_) => Err(AsyncComputeError::TimelineTimeout {
@@ -460,11 +440,9 @@ impl AsyncComputeScheduler {
             });
         }
         let submit = vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cmd));
-        unsafe { self.ctx.device.queue_submit(queue, &[submit], fence) }.map_err(|err| {
-            AsyncComputeError::Vulkan {
-                op: "queue_submit(graphics-handoff)",
-                err,
-            }
+        unsafe { self.ctx.device.queue_submit(queue, &[submit], fence) }.map_err(|err| AsyncComputeError::Vulkan {
+            op: "queue_submit(graphics-handoff)",
+            err,
         })
     }
 }
@@ -499,10 +477,7 @@ mod tests {
         let dedicated = vk::QueueFlags::COMPUTE | vk::QueueFlags::TRANSFER;
 
         // Dedicated compute-only family wins over graphics.
-        let sel = select_async_queue(
-            0,
-            &[fam(gfx, 1), fam(dedicated, 2), fam(vk::QueueFlags::TRANSFER, 1)],
-        );
+        let sel = select_async_queue(0, &[fam(gfx, 1), fam(dedicated, 2), fam(vk::QueueFlags::TRANSFER, 1)]);
         assert_eq!(sel.kind, AsyncQueueKind::Dedicated);
         assert_eq!((sel.family_index, sel.queue_index), (1, 0));
 
@@ -518,10 +493,7 @@ mod tests {
 
         // Graphics family itself must never be misread as "dedicated", and the
         // dedicated candidate with the most queues wins.
-        let sel = select_async_queue(
-            0,
-            &[fam(gfx, 8), fam(dedicated, 1), fam(dedicated, 4)],
-        );
+        let sel = select_async_queue(0, &[fam(gfx, 8), fam(dedicated, 1), fam(dedicated, 4)]);
         assert_eq!((sel.kind, sel.family_index), (AsyncQueueKind::Dedicated, 2));
     }
 
@@ -564,8 +536,7 @@ mod tests {
             branch_tag: u32,
         }
 
-        let cache_dir = std::env::temp_dir()
-            .join(format!("ark-vk-async-test-{}", std::process::id()));
+        let cache_dir = std::env::temp_dir().join(format!("ark-vk-async-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache_dir);
         let ctx = Arc::new(VkDeviceContext::new(None).expect("init Vulkan 1.3 device"));
         let mut exec = PassExecutor::new(Arc::clone(&ctx), &cache_dir).unwrap();

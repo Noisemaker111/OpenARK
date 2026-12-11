@@ -272,15 +272,10 @@ impl<B: PayloadBackend> HotReloadManager<B> {
         }
 
         let trigger_fired = self.check_trigger_fired();
-        let current_bytes =
-            fs::read(&self.config.source_path).map_err(|e| ReloadError::SourceIo(e.to_string()))?;
+        let current_bytes = fs::read(&self.config.source_path).map_err(|e| ReloadError::SourceIo(e.to_string()))?;
         let candidate_sha = crate::verify::sha256_hex(&current_bytes);
 
-        let same_hash = self
-            .active
-            .as_ref()
-            .map(|a| a.sha256 == candidate_sha)
-            .unwrap_or(false);
+        let same_hash = self.active.as_ref().map(|a| a.sha256 == candidate_sha).unwrap_or(false);
 
         if same_hash && !trigger_fired {
             return Ok(ReloadOutcome::Unchanged);
@@ -400,8 +395,7 @@ impl<B: PayloadBackend> HotReloadManager<B> {
     }
 
     fn read_and_verify_source(&self) -> Result<(Vec<u8>, String), ReloadError> {
-        let bytes =
-            fs::read(&self.config.source_path).map_err(|e| ReloadError::SourceIo(e.to_string()))?;
+        let bytes = fs::read(&self.config.source_path).map_err(|e| ReloadError::SourceIo(e.to_string()))?;
         let sig_bytes = if self.config.policy.ed25519_public_key.is_some() {
             let sig_path = self.config.resolved_sig_path();
             fs::read(&sig_path).ok()

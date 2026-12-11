@@ -16,14 +16,7 @@ fn is_readable_ptr(ptr: usize, bytes: usize) -> bool {
         return false;
     }
     let mut mbi: MEMORY_BASIC_INFORMATION = unsafe { zeroed() };
-    if unsafe {
-        VirtualQuery(
-            ptr as *const c_void,
-            &mut mbi,
-            size_of::<MEMORY_BASIC_INFORMATION>(),
-        )
-    } == 0
-    {
+    if unsafe { VirtualQuery(ptr as *const c_void, &mut mbi, size_of::<MEMORY_BASIC_INFORMATION>()) } == 0 {
         return false;
     }
     if mbi.State != MEM_COMMIT {
@@ -143,11 +136,7 @@ pub fn run_census(exe_base: usize) -> Option<CensusReport> {
     let max_elements = unsafe { *((arr + 0x0C) as *const i32) };
     let num_chunks = unsafe { *((arr + 0x10) as *const i32) };
     let max_chunks = unsafe { *((arr + 0x14) as *const i32) };
-    if chunks_ptr == 0
-        || num_elements <= 0
-        || num_chunks <= 0
-        || num_chunks > max_chunks.max(1024)
-        || num_chunks > 1024
+    if chunks_ptr == 0 || num_elements <= 0 || num_chunks <= 0 || num_chunks > max_chunks.max(1024) || num_chunks > 1024
     {
         return None;
     }
@@ -252,10 +241,8 @@ pub fn run_census(exe_base: usize) -> Option<CensusReport> {
         e.2 += shallow;
     }
 
-    let mut top_classes: Vec<(String, u64, u32, u64)> = by_name
-        .into_iter()
-        .map(|(n, (c, ps, sh))| (n, c, ps, sh))
-        .collect();
+    let mut top_classes: Vec<(String, u64, u32, u64)> =
+        by_name.into_iter().map(|(n, (c, ps, sh))| (n, c, ps, sh)).collect();
     top_classes.sort_unstable_by(|a, b| b.3.cmp(&a.3).then_with(|| b.1.cmp(&a.1)));
     top_classes.truncate(80);
 
@@ -289,7 +276,11 @@ pub fn format_census_json(c: &CensusReport) -> String {
     s.push_str(&format!("    \"total_shallow_bytes\": {},\n", c.total_shallow_bytes));
     s.push_str("    \"sample_static_mesh_actors\": [\n");
     for (i, nm) in c.sample_static_mesh_actors.iter().enumerate() {
-        let comma = if i + 1 < c.sample_static_mesh_actors.len() { "," } else { "" };
+        let comma = if i + 1 < c.sample_static_mesh_actors.len() {
+            ","
+        } else {
+            ""
+        };
         s.push_str(&format!("      \"{}\"{comma}\n", json_escape(nm)));
     }
     s.push_str("    ],\n");

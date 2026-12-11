@@ -86,13 +86,7 @@ pub fn status(out_dir: &Path, server: Option<&str>, deep: bool) -> StatusReport 
                             }
                             Ok(md) if md.len() != f.size => {
                                 active_ok = false;
-                                problems.push(format!(
-                                    "{}/{} is {} B, expected {}",
-                                    e.id,
-                                    f.path,
-                                    md.len(),
-                                    f.size
-                                ));
+                                problems.push(format!("{}/{} is {} B, expected {}", e.id, f.path, md.len(), f.size));
                             }
                             Ok(_) if deep => {
                                 if sha256_file(&p).ok().as_deref() != Some(f.sha256.as_str()) {
@@ -162,10 +156,7 @@ fn probe_server(url: &str, mounted_sha: Option<&str>) -> ServerStatus {
         Ok(v) => {
             s.reachable = true;
             s.generation = v.get("generation").and_then(|g| g.as_u64());
-            s.manifest_sha256 = v
-                .get("manifest_sha256")
-                .and_then(|g| g.as_str())
-                .map(str::to_string);
+            s.manifest_sha256 = v.get("manifest_sha256").and_then(|g| g.as_str()).map(str::to_string);
             s.signed = v.get("signed").and_then(|g| g.as_bool());
             s.in_sync = mounted_sha.is_some() && s.manifest_sha256.as_deref() == mounted_sha;
         }
@@ -186,8 +177,12 @@ fn get_health(base: &str) -> Result<serde_json::Value, String> {
         .next()
         .ok_or_else(|| format!("{} did not resolve", p.connect_addr))?;
     let mut stream = TcpStream::connect_timeout(&addr, SERVER_TIMEOUT).map_err(|e| e.to_string())?;
-    stream.set_read_timeout(Some(SERVER_TIMEOUT)).map_err(|e| e.to_string())?;
-    stream.set_write_timeout(Some(SERVER_TIMEOUT)).map_err(|e| e.to_string())?;
+    stream
+        .set_read_timeout(Some(SERVER_TIMEOUT))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(SERVER_TIMEOUT))
+        .map_err(|e| e.to_string())?;
     write!(
         stream,
         "GET {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: ark-modsync/0.1\r\nConnection: close\r\n\r\n",

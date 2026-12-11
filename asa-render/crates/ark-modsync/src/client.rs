@@ -268,14 +268,18 @@ where
     };
 
     if let Err(e) = verify_manifest(&manifest, config.public_key.as_ref()) {
-        return Err(reject(&mut state, &mut on_event, "verify_manifest", SyncError::Manifest(e.to_string())));
+        return Err(reject(
+            &mut state,
+            &mut on_event,
+            "verify_manifest",
+            SyncError::Manifest(e.to_string()),
+        ));
     }
     // Signed mode pins the generation order: a replayed older (validly signed) manifest is refused.
     if config.public_key.is_some() {
         if let Some(lg) = &state.last_good {
             let older = manifest.generation < lg.generation;
-            let forked =
-                manifest.generation == lg.generation && manifest.manifest_sha256 != lg.manifest_sha256;
+            let forked = manifest.generation == lg.generation && manifest.manifest_sha256 != lg.manifest_sha256;
             if older || forked {
                 let err = SyncError::Downgrade {
                     offered_generation: manifest.generation,
@@ -349,7 +353,12 @@ where
 
     // 4. Post-sync verification of what is now mounted; any failure rolls the whole generation back to
     //    last-known-good (from the CAS, no network) before the game is ever told to reload.
-    if let Err(reason) = post_verify(&manifest, &active_dir, &applied.changed_paths, config.post_verify.as_ref()) {
+    if let Err(reason) = post_verify(
+        &manifest,
+        &active_dir,
+        &applied.changed_paths,
+        config.post_verify.as_ref(),
+    ) {
         state.quarantine(&manifest, &reason);
         let restored = state
             .last_good
@@ -411,13 +420,8 @@ where
     let mut reload_triggered = false;
     if !changed_files.is_empty() {
         if let Some(trigger_path) = &config.reload_trigger {
-            write_reload_trigger(
-                trigger_path,
-                &manifest,
-                &changed_files,
-                hot_reloadable_changed,
-            )
-            .map_err(|e| SyncError::Io(e.to_string()))?;
+            write_reload_trigger(trigger_path, &manifest, &changed_files, hot_reloadable_changed)
+                .map_err(|e| SyncError::Io(e.to_string()))?;
             reload_triggered = true;
         }
     }
@@ -472,8 +476,7 @@ fn apply_manifest<F: FnMut(SyncEvent)>(
         fs::create_dir_all(&mod_active_dir).map_err(|e| SyncError::Io(e.to_string()))?;
         let mut mod_has_hot = false;
         for f in &m.files {
-            let rel =
-                validate_safe_rel_path(&f.path).map_err(|e| SyncError::Manifest(e.to_string()))?;
+            let rel = validate_safe_rel_path(&f.path).map_err(|e| SyncError::Manifest(e.to_string()))?;
             let dst = mod_active_dir.join(&rel);
             if let Some(parent) = dst.parent() {
                 fs::create_dir_all(parent).map_err(|e| SyncError::Io(e.to_string()))?;
@@ -484,8 +487,7 @@ fn apply_manifest<F: FnMut(SyncEvent)>(
                 && dst.metadata().map(|md| md.len() == f.size).unwrap_or(false)
                 && sha256_file(&dst).map(|h| h == f.sha256).unwrap_or(false);
             if !already_matches {
-                materialize_atomic(&cas_dir.join(&f.sha256), &dst)
-                    .map_err(|e| SyncError::Io(e.to_string()))?;
+                materialize_atomic(&cas_dir.join(&f.sha256), &dst).map_err(|e| SyncError::Io(e.to_string()))?;
                 out.changed_files.push(format!("{}/{}", m.id, f.path));
                 out.changed_paths.insert(dst);
                 out.hot_reloadable_changed |= f.hot_reloadable;
@@ -498,8 +500,7 @@ fn apply_manifest<F: FnMut(SyncEvent)>(
             hot_reloadable: mod_has_hot,
         });
     }
-    let pruned = prune_stale_active(active_dir, &expected_active_paths)
-        .map_err(|e| SyncError::Io(e.to_string()))?;
+    let pruned = prune_stale_active(active_dir, &expected_active_paths).map_err(|e| SyncError::Io(e.to_string()))?;
     out.changed_files.extend(pruned.into_iter().map(|p| format!("-{p}")));
     Ok(out)
 }
@@ -535,10 +536,7 @@ fn post_verify(
                     .and_then(|mut h| h.read(&mut head))
                     .map_err(|e| e.to_string())?;
                 if !is_native_payload_header(&head[..n]) {
-                    return Err(format!(
-                        "{}/{} is not a native PE/ELF/Mach-O image",
-                        m.id, f.path
-                    ));
+                    return Err(format!("{}/{} is not a native PE/ELF/Mach-O image", m.id, f.path));
                 }
             }
         }
@@ -564,10 +562,7 @@ where
     F: FnMut(SyncEvent),
 {
     let part_path = tmp_dir.join(format!("{expected_sha}.part"));
-    let existing_len = part_path
-        .metadata()
-        .map(|m| m.len())
-        .unwrap_or(0);
+    let existing_len = part_path.metadata().map(|m| m.len()).unwrap_or(0);
     let resume_from = if existing_len > 0 && existing_len < expected_size {
         existing_len
     } else {
@@ -586,19 +581,17 @@ where
     };
 
     let (head, mut reader) =
-        http_request_stream("GET", &blob_url, &headers, Some(Duration::from_secs(30))).map_err(
-            |e| {
-                let msg = e.to_string();
-                emit_event(
-                    on_event,
-                    SyncEvent::Error {
-                        stage: "download_blob".to_string(),
-                        message: msg.clone(),
-                    },
-                );
-                SyncError::Http(msg)
-            },
-        )?;
+        http_request_stream("GET", &blob_url, &headers, Some(Duration::from_secs(30))).map_err(|e| {
+            let msg = e.to_string();
+            emit_event(
+                on_event,
+                SyncEvent::Error {
+                    stage: "download_blob".to_string(),
+                    message: msg.clone(),
+                },
+            );
+            SyncError::Http(msg)
+        })?;
 
     let (mut file, actual_resume) = if head.status == 206 && resume_from > 0 {
         let f = OpenOptions::new()
@@ -622,22 +615,16 @@ where
         return Err(SyncError::Http(msg));
     };
 
-    let expected_wire_bytes = head
-        .headers
-        .get("content-length")
-        .and_then(|v| v.parse::<u64>().ok());
+    let expected_wire_bytes = head.headers.get("content-length").and_then(|v| v.parse::<u64>().ok());
 
     let mut wire_written = 0u64;
     let mut buf = [0u8; 64 * 1024];
     loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| SyncError::Http(e.to_string()))?;
+        let n = reader.read(&mut buf).map_err(|e| SyncError::Http(e.to_string()))?;
         if n == 0 {
             break;
         }
-        file.write_all(&buf[..n])
-            .map_err(|e| SyncError::Io(e.to_string()))?;
+        file.write_all(&buf[..n]).map_err(|e| SyncError::Io(e.to_string()))?;
         wire_written += n as u64;
         emit_event(
             on_event,
@@ -725,12 +712,7 @@ fn prune_stale_active(active_dir: &Path, keep: &HashSet<PathBuf>) -> io::Result<
     Ok(removed)
 }
 
-fn prune_walk(
-    root: &Path,
-    dir: &Path,
-    keep: &HashSet<PathBuf>,
-    removed: &mut Vec<String>,
-) -> io::Result<()> {
+fn prune_walk(root: &Path, dir: &Path, keep: &HashSet<PathBuf>, removed: &mut Vec<String>) -> io::Result<()> {
     if !dir.exists() {
         return Ok(());
     }
@@ -852,12 +834,7 @@ where
                                 current_event.clear();
                             }
                         }
-                        Err(e)
-                            if matches!(
-                                e.kind(),
-                                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                            ) =>
-                        {
+                        Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
                             // Normal read-timeout tick so we check `stop`.
                             continue;
                         }

@@ -60,8 +60,7 @@ impl ResourceFormat {
     #[inline]
     pub const fn bytes_per_element(self) -> usize {
         match self {
-            Self::D32Float | Self::R32Float | Self::Rgba8Unorm | Self::R11G11B10Float
-            | Self::Rg16Float => 4,
+            Self::D32Float | Self::R32Float | Self::Rgba8Unorm | Self::R11G11B10Float | Self::Rg16Float => 4,
             Self::Rgba16Float => 8,
             Self::StorageBuffer => 1,
         }
@@ -497,9 +496,7 @@ impl FrameGraphBuilder {
         }
 
         // Kahn topological sort over live passes (deterministic tie-breaking by declaration index).
-        let mut ready: Vec<usize> = (0..n)
-            .filter(|&i| live[i] && indegree[i] == 0)
-            .collect();
+        let mut ready: Vec<usize> = (0..n).filter(|&i| live[i] && indegree[i] == 0).collect();
         let mut order = Vec::with_capacity(n);
         while !ready.is_empty() {
             ready.sort_unstable();
@@ -670,9 +667,7 @@ mod tests {
             "critical path {:.2} ms exceeds 4.50 ms RTX 3070 200 FPS target",
             compiled.critical_path_budget_ms
         );
-        assert!(
-            compiled.aliased_transient_bytes <= compiled.unaliased_transient_bytes + 65_536 * 4
-        );
+        assert!(compiled.aliased_transient_bytes <= compiled.unaliased_transient_bytes + 65_536 * 4);
         // Every pass must have explicit barriers synthesized
         assert!(compiled.passes.iter().all(|p| !p.barriers_before.is_empty()));
     }
@@ -680,14 +675,7 @@ mod tests {
     #[test]
     fn dead_pass_culling_strips_unused_debug_pass() {
         let (mut builder, _res) = FrameGraphBuilder::build_ark_6pass(1280, 720, 1920, 1080);
-        let unused_rt = builder.create_texture(
-            "UnusedDebugHeatmap",
-            640,
-            360,
-            1,
-            ResourceFormat::Rgba8Unorm,
-            false,
-        );
+        let unused_rt = builder.create_texture("UnusedDebugHeatmap", 640, 360, 1, ResourceFormat::Rgba8Unorm, false);
         builder.add_pass(PassNode {
             kind: ArkPassKind::IndirectGiProbes,
             name: "DeadDebugPass",

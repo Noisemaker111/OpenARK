@@ -45,11 +45,7 @@ pub fn decompress_block(codec: Codec, src: &[u8], expected_uncomp: usize) -> Res
     match codec {
         Codec::None => {
             if src.len() != expected_uncomp {
-                return Err(format!(
-                    "raw block len {} != expected {}",
-                    src.len(),
-                    expected_uncomp
-                ));
+                return Err(format!("raw block len {} != expected {}", src.len(), expected_uncomp));
             }
             Ok(src.to_vec())
         }
@@ -60,9 +56,7 @@ pub fn decompress_block(codec: Codec, src: &[u8], expected_uncomp: usize) -> Res
                 .read_from_slice(src, &mut out)
                 .map_err(|e| format!("oodle decompress failed: {e:?}"))?;
             if written != expected_uncomp {
-                return Err(format!(
-                    "oodle decoded {written} bytes, expected {expected_uncomp}"
-                ));
+                return Err(format!("oodle decoded {written} bytes, expected {expected_uncomp}"));
             }
             Ok(out)
         }
@@ -72,26 +66,21 @@ pub fn decompress_block(codec: Codec, src: &[u8], expected_uncomp: usize) -> Res
             dec.read_to_end(&mut out)
                 .map_err(|e| format!("zlib decompress failed: {e}"))?;
             if out.len() != expected_uncomp {
-                return Err(format!(
-                    "zlib decoded {} bytes, expected {expected_uncomp}",
-                    out.len()
-                ));
+                return Err(format!("zlib decoded {} bytes, expected {expected_uncomp}", out.len()));
             }
             Ok(out)
         }
-        Codec::Lz4 => lz4_flex::block::decompress(src, expected_uncomp)
-            .map_err(|e| format!("lz4 decompress failed: {e}")),
+        Codec::Lz4 => {
+            lz4_flex::block::decompress(src, expected_uncomp).map_err(|e| format!("lz4 decompress failed: {e}"))
+        }
         Codec::Zstd => {
-            let mut dec = ruzstd::decoding::StreamingDecoder::new(src)
-                .map_err(|e| format!("zstd decoder init failed: {e}"))?;
+            let mut dec =
+                ruzstd::decoding::StreamingDecoder::new(src).map_err(|e| format!("zstd decoder init failed: {e}"))?;
             let mut out = Vec::with_capacity(expected_uncomp);
             dec.read_to_end(&mut out)
                 .map_err(|e| format!("zstd decompress failed: {e}"))?;
             if out.len() != expected_uncomp {
-                return Err(format!(
-                    "zstd decoded {} bytes, expected {expected_uncomp}",
-                    out.len()
-                ));
+                return Err(format!("zstd decoded {} bytes, expected {expected_uncomp}", out.len()));
             }
             Ok(out)
         }
@@ -104,14 +93,10 @@ pub fn compress_block(codec: Codec, src: &[u8], level: i32) -> Result<Vec<u8>, S
         Codec::Oodle => Err("Oodle encoding requires proprietary SDK; use Zstd/Zlib/LZ4/None".into()),
         Codec::Zlib => {
             let lvl = level.clamp(0, 9) as u32;
-            let mut enc = flate2::write::ZlibEncoder::new(
-                Vec::with_capacity(src.len()),
-                flate2::Compression::new(lvl),
-            );
+            let mut enc = flate2::write::ZlibEncoder::new(Vec::with_capacity(src.len()), flate2::Compression::new(lvl));
             enc.write_all(src)
                 .map_err(|e| format!("zlib compress write failed: {e}"))?;
-            enc.finish()
-                .map_err(|e| format!("zlib compress finish failed: {e}"))
+            enc.finish().map_err(|e| format!("zlib compress finish failed: {e}"))
         }
         Codec::Lz4 => Ok(lz4_flex::block::compress(src)),
         Codec::Zstd => {
@@ -140,12 +125,7 @@ mod tests {
     #[test]
     fn round_trip_all_writable_codecs() {
         let sample: Vec<u8> = (0..16384).map(|i| ((i * 7 + (i >> 5)) & 0xff) as u8).collect();
-        for (codec, level) in [
-            (Codec::None, 0),
-            (Codec::Lz4, 0),
-            (Codec::Zlib, 6),
-            (Codec::Zstd, 9),
-        ] {
+        for (codec, level) in [(Codec::None, 0), (Codec::Lz4, 0), (Codec::Zlib, 6), (Codec::Zstd, 9)] {
             let comp = compress_block(codec, &sample, level).expect("compress");
             let dec = decompress_block(codec, &comp, sample.len()).expect("decompress");
             assert_eq!(dec, sample, "mismatch for {codec:?}");

@@ -3,9 +3,7 @@
 //! Verifies that steady-state hot loops in all 4 subsystems perform **literally 0 heap allocations**
 //! (0 `malloc`/`VirtualAlloc` calls, 0 bytes allocated) per frame/tick.
 
-use ark_subsystems::anim::{
-    evaluate_batch_serial, AnimInstance, BlendMode, SkeletonDef, SoaPose, VisibilityLod,
-};
+use ark_subsystems::anim::{evaluate_batch_serial, AnimInstance, BlendMode, SkeletonDef, SoaPose, VisibilityLod};
 use ark_subsystems::arena::{FrameArena, SlabPool};
 use ark_subsystems::math::{Aabb, FastRng, Frustum, Quat, Ray, Transform, Vec3};
 use ark_subsystems::net_interp::{InterpConfig, NetEntityDelta, NetInterpolator, SnapshotRing};
@@ -97,7 +95,11 @@ fn prove_zero_heap_allocations_across_all_4_subsystems() {
         assert!(out[0].active);
     }
     let (calls, bytes) = read_alloc_counters();
-    assert_eq!((calls, bytes), (0, 0), "NetInterpolator allocated during steady 120Hz ticks!");
+    assert_eq!(
+        (calls, bytes),
+        (0, 0),
+        "NetInterpolator allocated during steady 120Hz ticks!"
+    );
 
     // ------------------------------------------------------------------
     // 2) FrameArena & SlabPool: steady-state alloc/reset/insert/get/remove -> 0 OS allocs
@@ -124,7 +126,11 @@ fn prove_zero_heap_allocations_across_all_4_subsystems() {
         assert!(slab.get(live_handles[idx]).is_some());
     }
     let (calls, bytes) = read_alloc_counters();
-    assert_eq!((calls, bytes), (0, 0), "FrameArena/SlabPool triggered OS heap allocation!");
+    assert_eq!(
+        (calls, bytes),
+        (0, 0),
+        "FrameArena/SlabPool triggered OS heap allocation!"
+    );
 
     // ------------------------------------------------------------------
     // 3) Skeletal Anim: steady-state frame evaluation -> 0 allocs
@@ -134,10 +140,18 @@ fn prove_zero_heap_allocations_across_all_4_subsystems() {
     let mut instances = Vec::with_capacity(64);
     for id in 0..64u32 {
         let pa: Vec<Transform> = (0..60)
-            .map(|_| Transform { translation: Vec3::new(1.0, 2.0, 3.0), rotation: rng.unit_quat(), scale: Vec3::ONE })
+            .map(|_| Transform {
+                translation: Vec3::new(1.0, 2.0, 3.0),
+                rotation: rng.unit_quat(),
+                scale: Vec3::ONE,
+            })
             .collect();
         let pb: Vec<Transform> = (0..60)
-            .map(|_| Transform { translation: Vec3::new(2.0, 1.0, 4.0), rotation: rng.unit_quat(), scale: Vec3::ONE })
+            .map(|_| Transform {
+                translation: Vec3::new(2.0, 1.0, 4.0),
+                rotation: rng.unit_quat(),
+                scale: Vec3::ONE,
+            })
             .collect();
         instances.push(AnimInstance::new(
             id,
@@ -155,14 +169,22 @@ fn prove_zero_heap_allocations_across_all_4_subsystems() {
         assert_eq!(stats.evaluated_bones, 64 * 60);
     }
     let (calls, bytes) = read_alloc_counters();
-    assert_eq!((calls, bytes), (0, 0), "Anim evaluation allocated during steady frames!");
+    assert_eq!(
+        (calls, bytes),
+        (0, 0),
+        "Anim evaluation allocated during steady frames!"
+    );
 
     // ------------------------------------------------------------------
     // 4) SpatialBvh: frustum, raycast, sphere, incremental batch moves -> 0 allocs
     // ------------------------------------------------------------------
     let mut aabbs = Vec::with_capacity(2_000);
     for _ in 0..2_000 {
-        let c = Vec3::new(rng.range_f32(-5000.0, 5000.0), rng.range_f32(-5000.0, 5000.0), rng.range_f32(-5000.0, 5000.0));
+        let c = Vec3::new(
+            rng.range_f32(-5000.0, 5000.0),
+            rng.range_f32(-5000.0, 5000.0),
+            rng.range_f32(-5000.0, 5000.0),
+        );
         aabbs.push(Aabb::from_center_extents(c, Vec3::new(50.0, 50.0, 50.0)));
     }
     let mut bvh = SpatialBvh::build(&aabbs, 40.0);
@@ -170,7 +192,13 @@ fn prove_zero_heap_allocations_across_all_4_subsystems() {
     let mut moves = Vec::with_capacity(128);
     for i in 0..128u32 {
         let b = aabbs[i as usize];
-        moves.push((i, Aabb::new(b.min.add(Vec3::new(60.0, -30.0, 45.0)), b.max.add(Vec3::new(60.0, -30.0, 45.0)))));
+        moves.push((
+            i,
+            Aabb::new(
+                b.min.add(Vec3::new(60.0, -30.0, 45.0)),
+                b.max.add(Vec3::new(60.0, -30.0, 45.0)),
+            ),
+        ));
     }
     let frustum = Frustum::from_camera(
         Vec3::ZERO,
@@ -189,5 +217,9 @@ fn prove_zero_heap_allocations_across_all_4_subsystems() {
     let _ = bvh.raycast_closest(&ray);
     bvh.query_sphere(Vec3::ZERO, 1500.0, &mut out_buf);
     let (calls, bytes) = read_alloc_counters();
-    assert_eq!((calls, bytes), (0, 0), "SpatialBvh allocated during steady queries/updates!");
+    assert_eq!(
+        (calls, bytes),
+        (0, 0),
+        "SpatialBvh allocated during steady queries/updates!"
+    );
 }

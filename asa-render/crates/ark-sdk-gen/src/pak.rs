@@ -56,9 +56,7 @@ fn read_fstring_raw(buf: &[u8], off: &mut usize) -> Result<String, String> {
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         *off += n;
-        Ok(String::from_utf16_lossy(&u16s)
-            .trim_end_matches('\0')
-            .to_string())
+        Ok(String::from_utf16_lossy(&u16s).trim_end_matches('\0').to_string())
     }
 }
 
@@ -102,8 +100,7 @@ impl PakArchive {
         }
 
         let mut idx = vec![0u8; index_size as usize];
-        f.seek(SeekFrom::Start(index_off))
-            .map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(index_off)).map_err(|e| e.to_string())?;
         f.read_exact(&mut idx).map_err(|e| e.to_string())?;
 
         let mut o = 0usize;
@@ -207,8 +204,7 @@ impl PakArchive {
         if entry.encrypted {
             return Err(format!("entry {} is encrypted", entry.path));
         }
-        f.seek(SeekFrom::Start(entry.offset))
-            .map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(entry.offset)).map_err(|e| e.to_string())?;
         let mut hdr = [0u8; 48];
         f.read_exact(&mut hdr).map_err(|e| e.to_string())?;
         let comp_method = u32::from_le_bytes(hdr[24..28].try_into().unwrap());
@@ -265,10 +261,7 @@ impl PakArchive {
                 out.extend_from_slice(&dec);
                 remaining -= written;
             } else {
-                return Err(format!(
-                    "unsupported pak codec '{codec_name}' for {}",
-                    entry.path
-                ));
+                return Err(format!("unsupported pak codec '{codec_name}' for {}", entry.path));
             }
         }
         Ok(out)
@@ -297,23 +290,13 @@ const WILDCARD_ENGINE_INI_SUFFIXES: &[&str] = &[
     "ShooterGame/Config/Windows/WindowsEngine.ini",
 ];
 
-const BASE_ENGINE_INI_SUFFIXES: &[&str] = &[
-    "Engine/Config/Windows/BaseWindowsEngine.ini",
-];
+const BASE_ENGINE_INI_SUFFIXES: &[&str] = &["Engine/Config/Windows/BaseWindowsEngine.ini"];
 
 /// Parse all `namespace.key=value` CVar lines from an INI text into `out` tagged with `source_name`.
-pub fn parse_ini_cvars_into(
-    text: &str,
-    source_name: &str,
-    out: &mut BTreeMap<String, BTreeSet<String>>,
-) {
+pub fn parse_ini_cvars_into(text: &str, source_name: &str, out: &mut BTreeMap<String, BTreeSet<String>>) {
     for raw in text.lines() {
         let line = raw.trim();
-        if line.is_empty()
-            || line.starts_with(';')
-            || line.starts_with('#')
-            || line.starts_with('[')
-        {
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') || line.starts_with('[') {
             continue;
         }
         let line = line.trim_start_matches('+').trim_start_matches('!');
@@ -337,8 +320,7 @@ fn is_plausible_cvar_key(key: &str) -> bool {
     if prefix.is_empty() || rest.is_empty() {
         return false;
     }
-    key.bytes()
-        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
+    key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_')
 }
 
 impl ShippedIniGroundTruth {

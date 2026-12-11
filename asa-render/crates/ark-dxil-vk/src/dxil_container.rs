@@ -386,12 +386,13 @@ pub fn parse_dxil_container(bytes: &[u8]) -> Result<DxilContainerReflection, Con
 
     let declared_size = read_u32(bytes, 24)? as usize;
     let chunk_count = read_u32(bytes, 28)?;
-    let table_end = 32usize
-        .checked_add((chunk_count as usize).saturating_mul(4))
-        .ok_or(ContainerError::TruncatedChunkTable {
-            declared: chunk_count,
-            size: bytes.len(),
-        })?;
+    let table_end =
+        32usize
+            .checked_add((chunk_count as usize).saturating_mul(4))
+            .ok_or(ContainerError::TruncatedChunkTable {
+                declared: chunk_count,
+                size: bytes.len(),
+            })?;
     if table_end > bytes.len() {
         return Err(ContainerError::TruncatedChunkTable {
             declared: chunk_count,
@@ -415,14 +416,15 @@ pub fn parse_dxil_container(bytes: &[u8]) -> Result<DxilContainerReflection, Con
         let fourcc = String::from_utf8_lossy(&fourcc_bytes).into_owned();
         let chunk_len = read_u32(bytes, offset + 4)? as usize;
         let payload_start = offset + 8;
-        let payload_end = payload_start.checked_add(chunk_len).ok_or_else(|| {
-            ContainerError::ChunkPayloadOutOfBounds {
-                fourcc: fourcc.clone(),
-                start: payload_start,
-                end: usize::MAX,
-                size: bytes.len(),
-            }
-        })?;
+        let payload_end =
+            payload_start
+                .checked_add(chunk_len)
+                .ok_or_else(|| ContainerError::ChunkPayloadOutOfBounds {
+                    fourcc: fourcc.clone(),
+                    start: payload_start,
+                    end: usize::MAX,
+                    size: bytes.len(),
+                })?;
         if payload_end > bytes.len() {
             return Err(ContainerError::ChunkPayloadOutOfBounds {
                 fourcc,
@@ -538,10 +540,7 @@ struct ParsedDxilHeader {
     bitcode_size: usize,
 }
 
-fn parse_dxil_program_header(
-    payload: &[u8],
-    chunk_name: &'static str,
-) -> Result<ParsedDxilHeader, ContainerError> {
+fn parse_dxil_program_header(payload: &[u8], chunk_name: &'static str) -> Result<ParsedDxilHeader, ContainerError> {
     // DxilProgramHeader: 6 u32 words (24 bytes):
     //   ProgramVersion, SizeInUint32, DxilMagic, DxilVersion, BitcodeOffset, BitcodeSize
     if payload.len() < 24 {
@@ -645,11 +644,9 @@ fn parse_signature_chunk(
             )
         };
 
-        let semantic_name = read_cstr(payload, name_off).ok_or_else(|| {
-            ContainerError::MalformedChunk {
-                chunk: chunk_name,
-                reason: format!("semantic string offset {name_off} out of bounds"),
-            }
+        let semantic_name = read_cstr(payload, name_off).ok_or_else(|| ContainerError::MalformedChunk {
+            chunk: chunk_name,
+            reason: format!("semantic string offset {name_off} out of bounds"),
         })?;
 
         out.push(SignatureElement {
@@ -839,7 +836,10 @@ fn parse_psv0_chunk(payload: &[u8]) -> Result<PsvInfo, ContainerError> {
     if after_info + 4 > payload.len() {
         return Err(ContainerError::MalformedChunk {
             chunk: "PSV0",
-            reason: format!("runtime_info_size {runtime_info_size} exceeds chunk len {}", payload.len()),
+            reason: format!(
+                "runtime_info_size {runtime_info_size} exceeds chunk len {}",
+                payload.len()
+            ),
         });
     }
 

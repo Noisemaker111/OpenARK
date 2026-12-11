@@ -6,10 +6,10 @@ use core::marker::PhantomData;
 pub mod generated;
 
 pub use generated::{
-    classes, cvars, ufuncs, CLIENT_EXE_SIZE, CLIENT_EXE_TIMESTAMP, GENERATED_CLASS_COUNT,
-    GENERATED_CLIENT_CVAR_COUNT, GENERATED_FIELD_COUNT, GENERATED_SERVER_CVAR_COUNT,
-    GENERATED_TYPED_ACCESSOR_COUNT, GENERATED_UFUNC_COUNT, SDK_CLASS_COUNT, SDK_PROP_COUNT,
-    SDK_STRUCT_COUNT, SDK_UFUNC_COUNT, SERVER_EXE_SIZE, SERVER_EXE_TIMESTAMP, UE_VERSION,
+    classes, cvars, ufuncs, CLIENT_EXE_SIZE, CLIENT_EXE_TIMESTAMP, GENERATED_CLASS_COUNT, GENERATED_CLIENT_CVAR_COUNT,
+    GENERATED_FIELD_COUNT, GENERATED_SERVER_CVAR_COUNT, GENERATED_TYPED_ACCESSOR_COUNT, GENERATED_UFUNC_COUNT,
+    SDK_CLASS_COUNT, SDK_PROP_COUNT, SDK_STRUCT_COUNT, SDK_UFUNC_COUNT, SERVER_EXE_SIZE, SERVER_EXE_TIMESTAMP,
+    UE_VERSION,
 };
 
 /// UE 5.8.3 `FName` (8 bytes: `ComparisonIndex` + `Number`).
@@ -114,11 +114,7 @@ pub unsafe fn read_bool_bit(base: *const u8, byte_offset: usize, mask: u8) -> Op
         return None;
     }
     let byte = *base.add(byte_offset);
-    Some(if mask == 0xFF {
-        byte != 0
-    } else {
-        (byte & mask) != 0
-    })
+    Some(if mask == 0xFF { byte != 0 } else { (byte & mask) != 0 })
 }
 
 /// Write a UE `BoolProperty` (preserving neighboring bits for packed bitfields).
@@ -462,10 +458,7 @@ mod tests {
             spec.name
         }
         assert_eq!(accept_tier0(cvars::r_hzb_occlusion()), "r.HZBOcclusion");
-        assert_eq!(
-            accept_tier0(cvars::r_lumen_async_compute()),
-            "r.Lumen.AsyncCompute"
-        );
+        assert_eq!(accept_tier0(cvars::r_lumen_async_compute()), "r.Lumen.AsyncCompute");
         for bad_name in [
             "r.VolumetricCloud.EmptySpaceSkipping",
             "r.VolumetricRenderTarget.Mode",
@@ -499,14 +492,8 @@ mod tests {
         // Null pointers always fail safely without dereferencing
         unsafe {
             assert_eq!(PrimalDinoCharacter::targeting_team(core::ptr::null()), None);
-            assert!(!PrimalDinoCharacter::set_targeting_team(
-                core::ptr::null_mut(),
-                42
-            ));
-            assert_eq!(
-                ShooterGameUserSettings::enable_dlss(core::ptr::null()),
-                None
-            );
+            assert!(!PrimalDinoCharacter::set_targeting_team(core::ptr::null_mut(), 42));
+            assert_eq!(ShooterGameUserSettings::enable_dlss(core::ptr::null()), None);
             assert!(PrimalDinoCharacter::from_ptr(core::ptr::null_mut()).is_none());
         }
 
@@ -525,9 +512,7 @@ mod tests {
         let gus_ptr = gus_buf.as_mut_ptr() as *mut u8;
         unsafe {
             assert!(ShooterGameUserSettings::set_enable_dlss(gus_ptr, 1));
-            assert!(ShooterGameUserSettings::set_super_resolution_quality_level(
-                gus_ptr, 2
-            ));
+            assert!(ShooterGameUserSettings::set_super_resolution_quality_level(gus_ptr, 2));
             assert_eq!(ShooterGameUserSettings::enable_dlss(gus_ptr), Some(1));
             assert_eq!(
                 ShooterGameUserSettings::super_resolution_quality_level(gus_ptr),
@@ -548,18 +533,14 @@ mod tests {
         );
         unsafe {
             assert!(WorldSettings::set_b_precompute_visibility(ws_ptr, true));
-            assert!(WorldSettings::set_b_place_cells_only_along_camera_tracks(
-                ws_ptr, false
-            ));
+            assert!(WorldSettings::set_b_place_cells_only_along_camera_tracks(ws_ptr, false));
             assert_eq!(WorldSettings::b_precompute_visibility(ws_ptr), Some(true));
             assert_eq!(
                 WorldSettings::b_place_cells_only_along_camera_tracks(ws_ptr),
                 Some(false)
             );
 
-            assert!(WorldSettings::set_b_place_cells_only_along_camera_tracks(
-                ws_ptr, true
-            ));
+            assert!(WorldSettings::set_b_place_cells_only_along_camera_tracks(ws_ptr, true));
             assert_eq!(WorldSettings::b_precompute_visibility(ws_ptr), Some(true));
             assert_eq!(
                 WorldSettings::b_place_cells_only_along_camera_tracks(ws_ptr),

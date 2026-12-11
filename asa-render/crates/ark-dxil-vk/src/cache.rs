@@ -114,12 +114,7 @@ impl SpirvDiskCache {
         Some(shader)
     }
 
-    fn store(
-        &self,
-        spv_path: &Path,
-        meta_path: &Path,
-        shader: &TranslatedShader,
-    ) -> Result<(), CacheError> {
+    fn store(&self, spv_path: &Path, meta_path: &Path, shader: &TranslatedShader) -> Result<(), CacheError> {
         let pid = std::process::id();
         let tmp_spv = spv_path.with_extension(format!("spv.tmp.{pid}"));
         let tmp_meta = meta_path.with_extension(format!("json.tmp.{pid}"));

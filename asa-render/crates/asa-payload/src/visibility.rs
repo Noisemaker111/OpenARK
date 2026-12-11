@@ -111,14 +111,12 @@ unsafe fn query_live_player_count(actor: usize) -> Option<i32> {
     if !valid_ptr(owner) {
         return None;
     }
-    let get_num: FnGetNumCustomActors =
-        unsafe { std::mem::transmute(base + funcs::GET_NUM_CUSTOM_ACTORS as usize) };
+    let get_num: FnGetNumCustomActors = unsafe { std::mem::transmute(base + funcs::GET_NUM_CUSTOM_ACTORS as usize) };
     Some(unsafe { get_num(owner, 8) })
 }
 
 unsafe extern "C" fn hook_update_player_heatmap_vis(this: usize) {
-    let orig: FnUpdatePlayerHeatMap =
-        unsafe { std::mem::transmute(ORIG_UPDATE_HEATMAP.load(Ordering::Acquire)) };
+    let orig: FnUpdatePlayerHeatMap = unsafe { std::mem::transmute(ORIG_UPDATE_HEATMAP.load(Ordering::Acquire)) };
     if !valid_ptr(this) {
         unsafe { orig(this) };
         return;
@@ -163,8 +161,7 @@ unsafe extern "C" fn hook_niagara_world_manager_tick_vis(
         STAT_NIAGARA_SKIPS.fetch_add(1, Ordering::Relaxed);
         return;
     }
-    let orig: FnNiagaraWorldManagerTick =
-        unsafe { std::mem::transmute(ORIG_NIAGARA_TICK.load(Ordering::Acquire)) };
+    let orig: FnNiagaraWorldManagerTick = unsafe { std::mem::transmute(ORIG_NIAGARA_TICK.load(Ordering::Acquire)) };
     unsafe { orig(world_mgr, tick_pass, tick_group, delta_seconds, completion_event) };
 }
 
@@ -172,8 +169,7 @@ pub fn install(h: &HostApi) {
     EXE_BASE.store(h.exe_base, Ordering::Release);
 
     let cmdline: String = std::env::args().collect::<Vec<_>>().join(" ");
-    let no_struct_hiber =
-        std::env::var("ASA_NO_STRUCTURE_HIBERNATION").ok().as_deref() == Some("1");
+    let no_struct_hiber = std::env::var("ASA_NO_STRUCTURE_HIBERNATION").ok().as_deref() == Some("1");
     let no_heatmap_skip = std::env::var("ASA_NO_HEATMAP_SKIP").ok().as_deref() == Some("1");
     let no_niagara_skip = std::env::var("ASA_NO_NIAGARA_SKIP").ok().as_deref() == Some("1");
 

@@ -17,15 +17,11 @@ pub const CLIENT_EXPECTED_ENTRY_RVA: u32 = 0x0A6E_388C;
 pub mod helpers {
     /// `IConsoleVariable::Set(float, const FConsoleVariableSetByFlags&)`
     pub const CVAR_SET_FLOAT_RVA: u32 = 0x018A_FA40;
-    pub const CVAR_SET_FLOAT_PROLOGUE: &[u8] = &[
-        0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x48,
-    ];
+    pub const CVAR_SET_FLOAT_PROLOGUE: &[u8] = &[0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x48];
 
     /// `IConsoleVariable::Set(int32, const FConsoleVariableSetByFlags&)`
     pub const CVAR_SET_INT_RVA: u32 = 0x019C_8080;
-    pub const CVAR_SET_INT_PROLOGUE: &[u8] = &[
-        0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x48,
-    ];
+    pub const CVAR_SET_INT_PROLOGUE: &[u8] = &[0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x48];
 
     /// `IConsoleVariable` vtable byte offsets (verified at `0x04C33990` & `0x034EFA1C`).
     pub const ICVAR_VTABLE_GET_INT_OFF: usize = 0xC8;
@@ -47,15 +43,13 @@ pub mod helpers {
     /// `UEngine::GetCurrentPlayWorld(UEngine* this) -> UWorld*` (iterates `WorldList` at `+0x12C0`).
     pub const ENGINE_GET_WORLD_RVA: u32 = 0x0386_FA40;
     pub const ENGINE_GET_WORLD_PROLOGUE: &[u8] = &[
-        0x48, 0x8B, 0x91, 0xC0, 0x12, 0x00, 0x00, 0x45, 0x33, 0xC0, 0x48, 0x63, 0x81, 0xC8, 0x12,
-        0x00, 0x00,
+        0x48, 0x8B, 0x91, 0xC0, 0x12, 0x00, 0x00, 0x45, 0x33, 0xC0, 0x48, 0x63, 0x81, 0xC8, 0x12, 0x00, 0x00,
     ];
 
     /// `FOutputDeviceRedirector::Get() -> FOutputDevice*` (`*GLog`, verified at `0x0639DCEC`).
     pub const GET_GLOG_RVA: u32 = 0x016D_90B0;
     pub const GET_GLOG_PROLOGUE: &[u8] = &[
-        0x48, 0x83, 0xEC, 0x28, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0xB9, 0x04,
-        0x01,
+        0x48, 0x83, 0xEC, 0x28, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0xB9, 0x04, 0x01,
     ];
 
     /// `UEngine::HandleOpenCommand(UEngine* this, const TCHAR* Cmd, FOutputDevice& Ar, UWorld* InWorld)`
@@ -108,8 +102,7 @@ pub const HOOK_APPLY_SETTINGS: ClientDetourSpec = ClientDetourSpec {
     name: "UShooterGameUserSettings::ApplySettings",
     rva: 0x0649_7AA0,
     expected_bytes: &[
-        0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41,
-        0x57,
+        0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
     ],
     rip_rel: None,
 };
@@ -131,8 +124,7 @@ pub const HOOK_ENABLE_DLSS: ClientDetourSpec = ClientDetourSpec {
     name: "UDLSSLibrary::EnableDLSS",
     rva: 0x04C1_3E50,
     expected_bytes: &[
-        0x48, 0x89, 0x7C, 0x24, 0x18, 0x55, 0x48, 0x8B, 0xEC, 0x48, 0x83, 0xEC, 0x60, 0x0F, 0xB6,
-        0xF9,
+        0x48, 0x89, 0x7C, 0x24, 0x18, 0x55, 0x48, 0x8B, 0xEC, 0x48, 0x83, 0xEC, 0x60, 0x0F, 0xB6, 0xF9,
     ],
     rip_rel: None,
 };
@@ -155,8 +147,7 @@ pub const HOOK_SET_FSR_FI_ENABLED: ClientDetourSpec = ClientDetourSpec {
     name: "SetFSRFIEnabled",
     rva: 0x04C3_5240,
     expected_bytes: &[
-        0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00,
-        0x0F, 0xB6, 0xD9,
+        0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00, 0x0F, 0xB6, 0xD9,
     ],
     rip_rel: None,
 };
@@ -194,8 +185,8 @@ pub const PROBE_TSR_ADD_PASSES: ClientDetourSpec = ClientDetourSpec {
     name: "AddTSRPasses",
     rva: 0x03F5_9D50,
     expected_bytes: &[
-        0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D,
-        0xAC, 0x24, 0x98, 0xD4, 0xFF, 0xFF,
+        0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x98,
+        0xD4, 0xFF, 0xFF,
     ],
     rip_rel: None,
 };
@@ -205,8 +196,8 @@ pub const PROBE_DLSS_IS_ACTIVE: ClientDetourSpec = ClientDetourSpec {
     name: "FDLSSUpscalerViewExtension::IsActiveThisFrame",
     rva: 0x04C0_C750,
     expected_bytes: &[
-        0x40, 0x53, 0x41, 0x54, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x65, 0x48, 0x8B, 0x04, 0x25,
-        0x58, 0x00, 0x00, 0x00,
+        0x40, 0x53, 0x41, 0x54, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00,
+        0x00,
     ],
     rip_rel: None,
 };
@@ -216,8 +207,7 @@ pub const PROBE_DLSS_BEGIN_VIEW: ClientDetourSpec = ClientDetourSpec {
     name: "FDLSSUpscalerViewExtension::BeginRenderViewFamily",
     rva: 0x04C0_C960,
     expected_bytes: &[
-        0x40, 0x53, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x05, 0x90, 0x4F, 0xDD,
-        0x08,
+        0x40, 0x53, 0x48, 0x81, 0xEC, 0xC0, 0x00, 0x00, 0x00, 0x48, 0x8B, 0x05, 0x90, 0x4F, 0xDD, 0x08,
     ],
     rip_rel: Some((12, 16)),
 };
@@ -265,8 +255,7 @@ pub const PATCH_IS_NETWORK_COMPATIBLE: ClientDetourSpec = ClientDetourSpec {
     name: "FNetworkVersion::IsNetworkCompatible",
     rva: 0x016D_7150,
     expected_bytes: &[
-        0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x3D, 0xCF, 0x44, 0x99,
-        0x0C, 0x00,
+        0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x83, 0x3D, 0xCF, 0x44, 0x99, 0x0C, 0x00,
     ],
     rip_rel: None,
 };
@@ -276,8 +265,8 @@ pub const HOOK_SHOOTER_BROWSE: ClientDetourSpec = ClientDetourSpec {
     name: "UShooterEngine::Browse",
     rva: 0x063A_91E0,
     expected_bytes: &[
-        0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48,
-        0x81, 0xEC, 0xB0, 0x00, 0x00, 0x00,
+        0x48, 0x89, 0x5C, 0x24, 0x10, 0x48, 0x89, 0x6C, 0x24, 0x18, 0x56, 0x57, 0x41, 0x56, 0x48, 0x81, 0xEC, 0xB0,
+        0x00, 0x00, 0x00,
     ],
     rip_rel: None,
 };
@@ -287,8 +276,8 @@ pub const HOOK_BROADCAST_TRAVEL_FAILURE: ClientDetourSpec = ClientDetourSpec {
     name: "UEngine::BroadcastTravelFailure",
     rva: 0x0379_D2E0,
     expected_bytes: &[
-        0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8D,
-        0xB9, 0x10, 0x10, 0x00, 0x00,
+        0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x38, 0x48, 0x8D, 0xB9, 0x10, 0x10,
+        0x00, 0x00,
     ],
     rip_rel: None,
 };
@@ -298,8 +287,8 @@ pub const HOOK_BROADCAST_NETWORK_FAILURE: ClientDetourSpec = ClientDetourSpec {
     name: "UEngine::BroadcastNetworkFailure",
     rva: 0x0386_75A0,
     expected_bytes: &[
-        0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x4C, 0x89, 0x64, 0x24, 0x58, 0x48, 0x8D,
-        0xB9, 0x28, 0x10, 0x00, 0x00,
+        0x40, 0x53, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x30, 0x4C, 0x89, 0x64, 0x24, 0x58, 0x48, 0x8D, 0xB9, 0x28, 0x10,
+        0x00, 0x00,
     ],
     rip_rel: None,
 };
@@ -309,8 +298,7 @@ pub const HOOK_NET_CLOSE_RESULT: ClientDetourSpec = ClientDetourSpec {
     name: "FNetCloseResult::ctor",
     rva: 0x02BA_A770,
     expected_bytes: &[
-        0x40, 0x53, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xD9, 0x8B, 0xEA, 0xB1,
-        0x01,
+        0x40, 0x53, 0x55, 0x56, 0x57, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x8B, 0xD9, 0x8B, 0xEA, 0xB1, 0x01,
     ],
     rip_rel: None,
 };
@@ -678,19 +666,30 @@ const _: () = {
     assert!(cvar_rvas::LUMEN_FEEDBACK == s::R_LUMEN_SCENE_SURFACE_CACHE_FEEDBACK.wrapper_rva);
     assert!(cvar_rvas::LUMEN_TRANSLUCENCY_HZB == s::R_LUMEN_TRANSLUCENCY_REFLECTIONS_HZB_OCCLUSION_TEST.wrapper_rva);
     assert!(cvar_rvas::VSM_INVALIDATE_HZB == s::R_SHADOW_VIRTUAL_CACHE_INVALIDATE_USE_HZB.wrapper_rva);
-    assert!(cvar_rvas::VSM_CPU_CULL_LIGHT_RADIUS == s::R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS.wrapper_rva);
+    assert!(
+        cvar_rvas::VSM_CPU_CULL_LIGHT_RADIUS
+            == s::R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS.wrapper_rva
+    );
     assert!(cvar_rvas::VSM_NON_NANITE_HZB == s::R_SHADOW_VIRTUAL_NON_NANITE_USE_HZB.wrapper_rva);
     assert!(cvar_rvas::LUMEN_RADIANCE_CACHE_SORT_TILES == s::R_LUMEN_RADIANCE_CACHE_SORT_TRACE_TILES.wrapper_rva);
     assert!(cvar_rvas::STREAMING_HIDDEN_PRIM_SCALE == s::R_STREAMING_HIDDEN_PRIMITIVE_SCALE.wrapper_rva);
     assert!(cvar_rvas::STREAMING_LIMIT_TO_VRAM == s::R_STREAMING_LIMIT_POOL_SIZE_TO_VRAM.wrapper_rva);
-    assert!(cvar_rvas::D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET == s::D3D12_ADJUST_TEXTURE_POOL_SIZE_BASED_ON_BUDGET.wrapper_rva);
+    assert!(
+        cvar_rvas::D3D12_ADJUST_POOL_SIZE_BASED_ON_BUDGET
+            == s::D3D12_ADJUST_TEXTURE_POOL_SIZE_BASED_ON_BUDGET.wrapper_rva
+    );
     assert!(cvar_rvas::IO_DISPATCHER_CACHE_MB == s::S_IO_DISPATCHER_CACHE_SIZE_MB.wrapper_rva);
     assert!(cvar_rvas::LUMEN_WAVE_OPS == s::R_LUMEN_WAVE_OPS.wrapper_rva);
     assert!(cvar_rvas::ANIM_URO_ENABLE == s::A_URO_ENABLE.wrapper_rva);
     assert!(cvar_rvas::ANIM_BUDGET_ENABLED == s::A_BUDGET_ENABLED.wrapper_rva);
-    assert!(cvar_rvas::ANIM_BUDGET_ZERO_SIG_NON_RENDERED == s::A_BUDGET_COMPONENTS_WITH_ZERO_SIG_ARE_NON_RENDERED.wrapper_rva);
+    assert!(
+        cvar_rvas::ANIM_BUDGET_ZERO_SIG_NON_RENDERED
+            == s::A_BUDGET_COMPONENTS_WITH_ZERO_SIG_ARE_NON_RENDERED.wrapper_rva
+    );
     assert!(cvar_rvas::ANIM_BUDGET_MAINTAIN_OFFSCREEN == s::A_BUDGET_MAINTAIN_REDUCE_WORK_WHEN_OFF_SCREEN.wrapper_rva);
-    assert!(cvar_rvas::ANIM_BUDGET_FORCE_WAKE_TICK == s::A_BUDGET_FORCE_TICK_WHEN_COMPONENT_EXITS_OFF_SCREEN.wrapper_rva);
+    assert!(
+        cvar_rvas::ANIM_BUDGET_FORCE_WAKE_TICK == s::A_BUDGET_FORCE_TICK_WHEN_COMPONENT_EXITS_OFF_SCREEN.wrapper_rva
+    );
 };
 
 /// Layer 1A Tier 0 (`Exact`) CVar table — COMPILE-TIME ENFORCED to accept ONLY
@@ -997,23 +996,14 @@ pub fn iter_default_cvar_entries() -> impl Iterator<Item = (VerifiedClientCvar, 
     TIER0_CVAR_TABLE
         .iter()
         .map(|e| (e.as_verified(), e.opt_id()))
-        .chain(
-            TIER1_BOUNDED_CVAR_TABLE
-                .iter()
-                .map(|e| (e.as_verified(), e.opt_id())),
-        )
-        .chain(
-            TIER2_OPT_IN_CVAR_TABLE
-                .iter()
-                .map(|e| (e.as_verified(), e.opt_id())),
-        )
+        .chain(TIER1_BOUNDED_CVAR_TABLE.iter().map(|e| (e.as_verified(), e.opt_id())))
+        .chain(TIER2_OPT_IN_CVAR_TABLE.iter().map(|e| (e.as_verified(), e.opt_id())))
 }
 
 /// Validate all compiled client CVar tables against Jon's Zero-Downgrade Alignment Rule.
 pub fn validate_client_cvar_table() -> Result<(), String> {
-    let mut specs = Vec::with_capacity(
-        TIER0_CVAR_TABLE.len() + TIER1_BOUNDED_CVAR_TABLE.len() + TIER2_OPT_IN_CVAR_TABLE.len(),
-    );
+    let mut specs =
+        Vec::with_capacity(TIER0_CVAR_TABLE.len() + TIER1_BOUNDED_CVAR_TABLE.len() + TIER2_OPT_IN_CVAR_TABLE.len());
     for (c, _opt_id) in iter_default_cvar_entries() {
         let val_str = match c.value {
             CvarValue::Int(0) => "0",
@@ -1362,8 +1352,7 @@ impl VramBudgetHysteresisController {
             };
             let step_mb = (excess_mb * 0.65).clamp(self.cfg.min_step_down_mb as f64, max_step as f64);
             let anchor = if alloc_tex_pool_mb > 0 {
-                let live_anchor =
-                    ((alloc_tex_pool_mb as f64) + self.cfg.non_stream_tex_allowance_mb).round() as i32;
+                let live_anchor = ((alloc_tex_pool_mb as f64) + self.cfg.non_stream_tex_allowance_mb).round() as i32;
                 cur.min(live_anchor)
             } else {
                 cur
@@ -1545,11 +1534,7 @@ impl HookConfig {
     /// is safe even before `[0x0DF59A31]` is cached.
     #[inline]
     pub fn effective_dlss_enable(&self, requested: bool) -> bool {
-        if self.dlss_quality_lock {
-            true
-        } else {
-            requested
-        }
+        if self.dlss_quality_lock { true } else { requested }
     }
 }
 
@@ -1872,11 +1857,7 @@ mod win_hooks {
             fl_new_protect: u32,
             lpfl_old_protect: *mut u32,
         ) -> i32;
-        fn FlushInstructionCache(
-            h_process: *mut c_void,
-            lp_base_address: *const c_void,
-            dw_size: usize,
-        ) -> i32;
+        fn FlushInstructionCache(h_process: *mut c_void, lp_base_address: *const c_void, dw_size: usize) -> i32;
         fn RtlCaptureStackBackTrace(
             frames_to_skip: u32,
             frames_to_capture: u32,
@@ -2006,22 +1987,16 @@ mod win_hooks {
             }
             let ep = std::ptr::read_unaligned((opt + 16) as *const u32);
             let img_sz = std::ptr::read_unaligned((opt + 56) as *const u32);
-            ts == CLIENT_EXPECTED_TIMESTAMP
-                && img_sz == CLIENT_EXPECTED_IMAGE_SIZE
-                && ep == CLIENT_EXPECTED_ENTRY_RVA
+            ts == CLIENT_EXPECTED_TIMESTAMP && img_sz == CLIENT_EXPECTED_IMAGE_SIZE && ep == CLIENT_EXPECTED_ENTRY_RVA
         }
     }
 
     fn alloc_exec_near(anchor: usize, size: usize) -> Option<*mut u8> {
-        let in_range =
-            |p: usize| (p as isize).wrapping_sub(anchor as isize).unsigned_abs() < 0x5000_0000;
+        let in_range = |p: usize| (p as isize).wrapping_sub(anchor as isize).unsigned_abs() < 0x5000_0000;
         let base_aligned = anchor & !0xFFFFusize;
         for step in 1usize..1280 {
             let delta = step * 0x0010_0000;
-            for cand in [
-                base_aligned.wrapping_add(delta),
-                base_aligned.wrapping_sub(delta),
-            ] {
+            for cand in [base_aligned.wrapping_add(delta), base_aligned.wrapping_sub(delta)] {
                 if cand < 0x1000_0000 || !in_range(cand) {
                     continue;
                 }
@@ -2050,19 +2025,10 @@ mod win_hooks {
                 PAGE_EXECUTE_READWRITE,
             )
         };
-        if p.is_null() {
-            None
-        } else {
-            Some(p as *mut u8)
-        }
+        if p.is_null() { None } else { Some(p as *mut u8) }
     }
 
-    unsafe fn install_detour(
-        base: usize,
-        spec: &ClientDetourSpec,
-        detour_fn: usize,
-        orig_slot: &AtomicUsize,
-    ) -> bool {
+    unsafe fn install_detour(base: usize, spec: &ClientDetourSpec, detour_fn: usize, orig_slot: &AtomicUsize) -> bool {
         let target = base + spec.rva as usize;
         let n = spec.expected_bytes.len();
         // When hosted by `asa-client-loader` (`VERSION.dll`), route detours through the loader's
@@ -2115,8 +2081,7 @@ mod win_hooks {
             }
         };
 
-        let Ok(tramp_bytes) = build_trampoline_bytes(target, tramp as usize, cur, spec.rip_rel)
-        else {
+        let Ok(tramp_bytes) = build_trampoline_bytes(target, tramp as usize, cur, spec.rip_rel) else {
             return false;
         };
         let Ok(patch_bytes) = build_abs_jmp14_patch(detour_fn, n) else {
@@ -2141,11 +2106,7 @@ mod win_hooks {
         true
     }
 
-    unsafe fn install_counter_probe(
-        base: usize,
-        spec: &ClientDetourSpec,
-        counter_addr_slot: &AtomicUsize,
-    ) -> bool {
+    unsafe fn install_counter_probe(base: usize, spec: &ClientDetourSpec, counter_addr_slot: &AtomicUsize) -> bool {
         let target = base + spec.rva as usize;
         let n = spec.expected_bytes.len();
         let cur = unsafe { std::slice::from_raw_parts(target as *const u8, n) };
@@ -2166,13 +2127,8 @@ mod win_hooks {
             }
         };
         const COUNTER_OFF: usize = 128;
-        let Ok(tramp_bytes) = build_counter_trampoline_bytes(
-            target,
-            page as usize,
-            COUNTER_OFF,
-            cur,
-            spec.rip_rel,
-        ) else {
+        let Ok(tramp_bytes) = build_counter_trampoline_bytes(target, page as usize, COUNTER_OFF, cur, spec.rip_rel)
+        else {
             return false;
         };
         let Ok(patch_bytes) = build_abs_jmp14_patch(page as usize, n) else {
@@ -2211,9 +2167,7 @@ mod win_hooks {
         if vt < 0x10000 {
             return std::ptr::null_mut();
         }
-        let find_fn_addr = unsafe {
-            *((vt + helpers::ICONSOLE_MANAGER_FIND_CVAR_VTABLE_OFF) as *const usize)
-        };
+        let find_fn_addr = unsafe { *((vt + helpers::ICONSOLE_MANAGER_FIND_CVAR_VTABLE_OFF) as *const usize) };
         if find_fn_addr < 0x10000 {
             return std::ptr::null_mut();
         }
@@ -2233,9 +2187,7 @@ mod win_hooks {
     #[inline]
     unsafe fn cvar_ptr(base: usize, wrapper_rva: u32) -> *mut c_void {
         let p = unsafe {
-            std::ptr::read_volatile(
-                (base + wrapper_rva as usize + helpers::CVAR_WRAPPER_PTR_OFF) as *const usize,
-            )
+            std::ptr::read_volatile((base + wrapper_rva as usize + helpers::CVAR_WRAPPER_PTR_OFF) as *const usize)
         };
         if p < 0x10000 || p >= 0x0000_7FFF_FFFF_0000 {
             std::ptr::null_mut()
@@ -2361,8 +2313,7 @@ mod win_hooks {
             // dynamically bounds `r.Streaming.PoolSize` in [1200, 2600/3200] MB from live DXGI
             // `QueryVideoMemoryInfo` so local VRAM stays below WDDM's ~90-93% paging cliff without
             // ever collapsing below 1,200 MB (which caused stock UE5's 259 MB/s sawtooth thrash).
-            let vram_hyst_on =
-                crate::opt_registry::is_enabled(crate::opt_registry::ids::HOOK_VRAM_BUDGET_HYSTERESIS);
+            let vram_hyst_on = crate::opt_registry::is_enabled(crate::opt_registry::ids::HOOK_VRAM_BUDGET_HYSTERESIS);
             let hyst_pool_override: Option<i32> = if vram_hyst_on {
                 let sample = crate::vram::latest_vram_sample().or_else(|| {
                     let snap = crate::vram::query_vram_snapshot().ok()?;
@@ -2371,19 +2322,15 @@ mod win_hooks {
                 });
                 if let Some(s) = sample {
                     let alloc_pool_bytes = unsafe {
-                        std::ptr::read_volatile(
-                            (base + helpers::GTEXTURE_POOL_ALLOC_RVA as usize) as *const i64,
-                        )
+                        std::ptr::read_volatile((base + helpers::GTEXTURE_POOL_ALLOC_RVA as usize) as *const i64)
                     };
                     let alloc_pool_mb = (alloc_pool_bytes / (1024 * 1024)).max(0);
                     if let Ok(mut ctrl) = VRAM_HYSTERESIS.lock() {
                         let dec = ctrl.step_sample(s.seq, s.local_usage_mb, s.local_budget_mb, alloc_pool_mb);
                         SNAP_VRAM_HYST_ACTIVE.store(true, Ordering::Release);
                         SNAP_VRAM_HYST_POOL_MB.store(dec.target_pool_mb as u32, Ordering::Release);
-                        SNAP_VRAM_HYST_PRESSURE_BITS.store(
-                            ((dec.pressure_ratio * 100.0) as f32).to_bits(),
-                            Ordering::Release,
-                        );
+                        SNAP_VRAM_HYST_PRESSURE_BITS
+                            .store(((dec.pressure_ratio * 100.0) as f32).to_bits(), Ordering::Release);
                         SNAP_VRAM_HYST_SHRINKS.store(ctrl.shrink_count(), Ordering::Release);
                         SNAP_VRAM_HYST_GROWS.store(ctrl.grow_count(), Ordering::Release);
                         Some(dec.target_pool_mb)
@@ -2633,9 +2580,12 @@ mod win_hooks {
             if let Some(v) = cvar_get_int(cvar_ptr(base, cvar_rvas::NANITE_STREAMING_POOL_SIZE)) {
                 SNAP_NANITE_POOL_MB.store(v as u32, Ordering::Release);
             }
-            let eff_pool_bytes = std::ptr::read_volatile((base + helpers::GTEXTURE_POOL_SIZE_RVA as usize) as *const i64);
-            let alloc_pool_bytes = std::ptr::read_volatile((base + helpers::GTEXTURE_POOL_ALLOC_RVA as usize) as *const i64);
-            let pool_vram_pct = std::ptr::read_volatile((base + helpers::GPOOL_SIZE_VRAM_PCT_RVA as usize) as *const i32);
+            let eff_pool_bytes =
+                std::ptr::read_volatile((base + helpers::GTEXTURE_POOL_SIZE_RVA as usize) as *const i64);
+            let alloc_pool_bytes =
+                std::ptr::read_volatile((base + helpers::GTEXTURE_POOL_ALLOC_RVA as usize) as *const i64);
+            let pool_vram_pct =
+                std::ptr::read_volatile((base + helpers::GPOOL_SIZE_VRAM_PCT_RVA as usize) as *const i32);
             SNAP_EFF_TEX_POOL_MB.store((eff_pool_bytes / (1024 * 1024)) as u64, Ordering::Release);
             SNAP_ALLOC_TEX_POOL_MB.store((alloc_pool_bytes / (1024 * 1024)) as u64, Ordering::Release);
             SNAP_POOL_VRAM_PCT.store(pool_vram_pct as u32, Ordering::Release);
@@ -2672,8 +2622,7 @@ mod win_hooks {
     unsafe extern "C" fn detour_apply_settings(this: *mut c_void, check_cmdline: u8) {
         let orig_addr = ORIG_APPLY_SETTINGS.load(Ordering::Acquire);
         if orig_addr != 0 {
-            let orig: unsafe extern "C" fn(*mut c_void, u8) =
-                unsafe { std::mem::transmute(orig_addr) };
+            let orig: unsafe extern "C" fn(*mut c_void, u8) = unsafe { std::mem::transmute(orig_addr) };
             unsafe { orig(this, check_cmdline) };
         }
         APPLY_SETTINGS_CALLS.fetch_add(1, Ordering::Relaxed);
@@ -2693,8 +2642,7 @@ mod win_hooks {
         }
         let orig_addr = ORIG_SET_RES_SCALE.load(Ordering::Acquire);
         if orig_addr != 0 {
-            let orig: unsafe extern "C" fn(*mut c_void, f32) =
-                unsafe { std::mem::transmute(orig_addr) };
+            let orig: unsafe extern "C" fn(*mut c_void, f32) = unsafe { std::mem::transmute(orig_addr) };
             unsafe { orig(this, effective) };
         }
         // If target_sp > 85.0 (clamped by 0x06494E80's *85.0 cap), enforce exact target directly.
@@ -2764,11 +2712,31 @@ mod win_hooks {
         url: *const c_void,
         error: *mut c_void,
     ) -> i32 {
-        let proto = if !url.is_null() { unsafe { read_fstring(url) } } else { String::new() };
-        let host = if !url.is_null() { unsafe { read_fstring((url as *const u8).add(0x10).cast()) } } else { String::new() };
-        let port = if !url.is_null() { unsafe { *((url as *const u8).add(0x20) as *const i32) } } else { 0 };
-        let valid = if !url.is_null() { unsafe { *((url as *const u8).add(0x24) as *const i32) } } else { 0 };
-        let map = if !url.is_null() { unsafe { read_fstring((url as *const u8).add(0x28).cast()) } } else { String::new() };
+        let proto = if !url.is_null() {
+            unsafe { read_fstring(url) }
+        } else {
+            String::new()
+        };
+        let host = if !url.is_null() {
+            unsafe { read_fstring((url as *const u8).add(0x10).cast()) }
+        } else {
+            String::new()
+        };
+        let port = if !url.is_null() {
+            unsafe { *((url as *const u8).add(0x20) as *const i32) }
+        } else {
+            0
+        };
+        let valid = if !url.is_null() {
+            unsafe { *((url as *const u8).add(0x24) as *const i32) }
+        } else {
+            0
+        };
+        let map = if !url.is_null() {
+            unsafe { read_fstring((url as *const u8).add(0x28).cast()) }
+        } else {
+            String::new()
+        };
         let orig_addr = ORIG_SHOOTER_BROWSE.load(Ordering::Acquire);
         let rc = if orig_addr != 0 {
             let orig: unsafe extern "C" fn(*mut c_void, *mut c_void, *const c_void, *mut c_void) -> i32 =
@@ -2791,9 +2759,7 @@ mod win_hooks {
         error: *const c_void,
     ) {
         let err = unsafe { read_fstring(error) };
-        eprintln!(
-            "[asa-client-prof] BroadcastTravelFailure(type={failure_type}, err='{err}')"
-        );
+        eprintln!("[asa-client-prof] BroadcastTravelFailure(type={failure_type}, err='{err}')");
         let orig_addr = ORIG_BROADCAST_TRAVEL_FAILURE.load(Ordering::Acquire);
         if orig_addr != 0 {
             let orig: unsafe extern "C" fn(*mut c_void, *mut c_void, i32, *const c_void) =
@@ -2815,13 +2781,8 @@ mod win_hooks {
         );
         let orig_addr = ORIG_BROADCAST_NETWORK_FAILURE.load(Ordering::Acquire);
         if orig_addr != 0 {
-            let orig: unsafe extern "C" fn(
-                *mut c_void,
-                *mut c_void,
-                *mut c_void,
-                i32,
-                *const c_void,
-            ) = unsafe { std::mem::transmute(orig_addr) };
+            let orig: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void, i32, *const c_void) =
+                unsafe { std::mem::transmute(orig_addr) };
             unsafe { orig(this, world, net_driver, failure_type, error) };
         }
     }
@@ -2883,10 +2844,8 @@ mod win_hooks {
         if orig_addr == 0 {
             return 0;
         }
-        let orig: unsafe extern "C" fn(
-            *mut c_void,
-            *const crate::mem_fixes::DtNavMeshParams,
-        ) -> u32 = unsafe { std::mem::transmute(orig_addr) };
+        let orig: unsafe extern "C" fn(*mut c_void, *const crate::mem_fixes::DtNavMeshParams) -> u32 =
+            unsafe { std::mem::transmute(orig_addr) };
         if params.is_null() {
             return unsafe { orig(this, params) };
         }
@@ -2911,11 +2870,13 @@ mod win_hooks {
                 stack_s.push_str(&format!("0x{:x} ", addr - base));
             }
         }
-        eprintln!("[asa-client-prof] FNetCloseResult(reason={reason}) callers=[{}]", stack_s.trim());
+        eprintln!(
+            "[asa-client-prof] FNetCloseResult(reason={reason}) callers=[{}]",
+            stack_s.trim()
+        );
         let orig_addr = ORIG_NET_CLOSE_RESULT.load(Ordering::Acquire);
         if orig_addr != 0 {
-            let orig: unsafe extern "C" fn(*mut c_void, u32) -> *mut c_void =
-                unsafe { std::mem::transmute(orig_addr) };
+            let orig: unsafe extern "C" fn(*mut c_void, u32) -> *mut c_void = unsafe { std::mem::transmute(orig_addr) };
             unsafe { orig(this, reason) }
         } else {
             this
@@ -2975,39 +2936,171 @@ mod win_hooks {
         /// two measured losers from live run 3 (2026-12-09): `r.RDG.AsyncCompute=2` (+4.2 ms GPU,
         /// +27 ms RT) and `r.RDG.AsyncComputeTransientAliasing=0` (+2.9 / -2.3 ms: noise, more VRAM).
         const PROBE_STEPS: &[ProbeStep] = &[
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "Cloud_Async_0", cvar: "r.VolumetricRenderTarget.PreferAsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "Lumen_Async_0", cvar: "r.Lumen.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "Lumen_DiffAsync_0", cvar: "r.Lumen.DiffuseIndirect.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "Lumen_ReflAsync_0", cvar: "r.Lumen.Reflections.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "HZB_Occ_0", cvar: "r.HZBOcclusion", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "HZB_Async_0", cvar: "r.SceneDepthHZBAsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "VSM_DynHZB_1", cvar: "r.Shadow.Virtual.DynamicHZB", val: ProbeVal::Int(1) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "Cloud_Async_0", cvar: "r.VolumetricRenderTarget.PreferAsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "Lumen_Async_0", cvar: "r.Lumen.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "Lumen_DiffAsync_0", cvar: "r.Lumen.DiffuseIndirect.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "Lumen_ReflAsync_0", cvar: "r.Lumen.Reflections.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "HZB_Occ_0", cvar: "r.HZBOcclusion", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "HZB_Async_0", cvar: "r.SceneDepthHZBAsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "StochLight_Async_0", cvar: "r.StochasticLighting.AsyncCompute", val: ProbeVal::Int(0) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
-            ProbeStep { label: "VSM_DynHZB_1", cvar: "r.Shadow.Virtual.DynamicHZB", val: ProbeVal::Int(1) },
-            ProbeStep { label: "BASE", cvar: "", val: ProbeVal::None },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "Cloud_Async_0",
+                cvar: "r.VolumetricRenderTarget.PreferAsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "Lumen_Async_0",
+                cvar: "r.Lumen.AsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "Lumen_DiffAsync_0",
+                cvar: "r.Lumen.DiffuseIndirect.AsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "Lumen_ReflAsync_0",
+                cvar: "r.Lumen.Reflections.AsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "HZB_Occ_0",
+                cvar: "r.HZBOcclusion",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "HZB_Async_0",
+                cvar: "r.SceneDepthHZBAsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "StochLight_Async_0",
+                cvar: "r.StochasticLighting.AsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "VSM_DynHZB_1",
+                cvar: "r.Shadow.Virtual.DynamicHZB",
+                val: ProbeVal::Int(1),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "Cloud_Async_0",
+                cvar: "r.VolumetricRenderTarget.PreferAsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "Lumen_Async_0",
+                cvar: "r.Lumen.AsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "Lumen_DiffAsync_0",
+                cvar: "r.Lumen.DiffuseIndirect.AsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "Lumen_ReflAsync_0",
+                cvar: "r.Lumen.Reflections.AsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "HZB_Occ_0",
+                cvar: "r.HZBOcclusion",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "HZB_Async_0",
+                cvar: "r.SceneDepthHZBAsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "StochLight_Async_0",
+                cvar: "r.StochasticLighting.AsyncCompute",
+                val: ProbeVal::Int(0),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
+            ProbeStep {
+                label: "VSM_DynHZB_1",
+                cvar: "r.Shadow.Virtual.DynamicHZB",
+                val: ProbeVal::Int(1),
+            },
+            ProbeStep {
+                label: "BASE",
+                cvar: "",
+                val: ProbeVal::None,
+            },
         ];
 
         struct ProbeState {
@@ -3148,32 +3241,18 @@ mod win_hooks {
             let elapsed = now.duration_since(st.step_started.unwrap()).as_secs_f64();
             // Skip first 0.8s so the GPU pipeline settles after a CVar toggle; accumulate 0.8s..3.6s.
             if elapsed >= 0.8 {
-                let spc = unsafe {
-                    std::ptr::read_volatile((base + RVA_GSECONDS_PER_CYCLE) as *const f64)
-                };
+                let spc = unsafe { std::ptr::read_volatile((base + RVA_GSECONDS_PER_CYCLE) as *const f64) };
                 let cyc_to_ms = if spc.is_finite() && spc > 1e-12 && spc < 1e-3 {
                     spc * 1000.0
                 } else {
                     0.0
                 };
-                let gt_c = unsafe {
-                    std::ptr::read_volatile((base + RVA_GGAME_THREAD_TIME) as *const u32)
-                };
-                let rhi_c = unsafe {
-                    std::ptr::read_volatile((base + RVA_GRHI_THREAD_TIME) as *const u32)
-                };
-                let rt_c = unsafe {
-                    std::ptr::read_volatile((base + RVA_GRENDER_THREAD_TIME) as *const u32)
-                };
-                let gpu_c = unsafe {
-                    std::ptr::read_volatile((base + RVA_GGPU_FRAME_TIME) as *const u32)
-                };
-                let draws = unsafe {
-                    std::ptr::read_volatile((base + RVA_GNUM_DRAW_CALLS) as *const u32)
-                };
-                let prims = unsafe {
-                    std::ptr::read_volatile((base + RVA_GNUM_PRIMS_DRAWN) as *const u32)
-                };
+                let gt_c = unsafe { std::ptr::read_volatile((base + RVA_GGAME_THREAD_TIME) as *const u32) };
+                let rhi_c = unsafe { std::ptr::read_volatile((base + RVA_GRHI_THREAD_TIME) as *const u32) };
+                let rt_c = unsafe { std::ptr::read_volatile((base + RVA_GRENDER_THREAD_TIME) as *const u32) };
+                let gpu_c = unsafe { std::ptr::read_volatile((base + RVA_GGPU_FRAME_TIME) as *const u32) };
+                let draws = unsafe { std::ptr::read_volatile((base + RVA_GNUM_DRAW_CALLS) as *const u32) };
+                let prims = unsafe { std::ptr::read_volatile((base + RVA_GNUM_PRIMS_DRAWN) as *const u32) };
                 st.frames += 1;
                 st.gpu_sum += (gpu_c as f64) * cyc_to_ms;
                 st.gt_sum += (gt_c as f64) * cyc_to_ms;
@@ -3246,9 +3325,7 @@ mod win_hooks {
         if AUTO_CONNECT_SENT.load(Ordering::Acquire) {
             return;
         }
-        if std::env::var_os("ASA_AUTO_CONNECT_DONE").is_some()
-            || crate::mem_audit::process_uptime_secs() > 45.0
-        {
+        if std::env::var_os("ASA_AUTO_CONNECT_DONE").is_some() || crate::mem_audit::process_uptime_secs() > 45.0 {
             AUTO_CONNECT_SENT.store(true, Ordering::Release);
             unsafe { std::env::set_var("ASA_AUTO_CONNECT_DONE", "1") };
             return;
@@ -3291,18 +3368,13 @@ mod win_hooks {
             eprintln!("[asa-client-prof] auto_connect aborted: vt=0");
             return;
         }
-        let handle_open_addr =
-            unsafe { *((vt + helpers::UENGINE_VTABLE_HANDLE_OPEN_OFF) as *const usize) };
+        let handle_open_addr = unsafe { *((vt + helpers::UENGINE_VTABLE_HANDLE_OPEN_OFF) as *const usize) };
         if handle_open_addr == 0 {
             eprintln!("[asa-client-prof] auto_connect aborted: handle_open_addr=0");
             return;
         }
-        let handle_open: unsafe extern "C" fn(
-            *mut c_void,
-            *const u16,
-            *mut c_void,
-            *mut c_void,
-        ) -> u8 = unsafe { std::mem::transmute(handle_open_addr) };
+        let handle_open: unsafe extern "C" fn(*mut c_void, *const u16, *mut c_void, *mut c_void) -> u8 =
+            unsafe { std::mem::transmute(handle_open_addr) };
         let mut wide: Vec<u16> = target.encode_utf16().collect();
         wide.push(0);
         let rva = handle_open_addr.saturating_sub(base);
@@ -3315,11 +3387,7 @@ mod win_hooks {
         eprintln!("[asa-client-prof] auto_connect HandleOpenCommand returned rc={rc}");
     }
 
-    unsafe extern "C" fn detour_engine_tick(
-        this: *mut c_void,
-        delta_seconds: f32,
-        idle_mode: u8,
-    ) {
+    unsafe extern "C" fn detour_engine_tick(this: *mut c_void, delta_seconds: f32, idle_mode: u8) {
         let _guard = InFlightGuard::enter();
         ENGINE_TICK_SEEN.store(true, Ordering::Release);
         let tick = TICK_COUNT.fetch_add(1, Ordering::Relaxed);
@@ -3327,17 +3395,14 @@ mod win_hooks {
             unsafe { restore_saved_cvars_now() };
             RESTORE_ON_TICK_PENDING.store(false, Ordering::Release);
             RESTORE_ON_TICK_DONE.store(true, Ordering::Release);
-        } else if (tick == 0 || (tick % 60) == 0)
-            && !GPU_PROBE_OVERRIDE_IN_FLIGHT.load(Ordering::Acquire)
-        {
+        } else if (tick == 0 || (tick % 60) == 0) && !GPU_PROBE_OVERRIDE_IN_FLIGHT.load(Ordering::Acquire) {
             // Enforce once on first tick and verify every 60 frames (~1 Hz) on the GameThread
             // (paused only while an opt-in diagnostic GPU pass probe is holding a temporary CVar toggle).
             unsafe { enforce_cvars_on_game_thread(tick == 0) };
         }
         let orig_addr = ORIG_ENGINE_TICK.load(Ordering::Acquire);
         if orig_addr != 0 {
-            let orig: unsafe extern "C" fn(*mut c_void, f32, u8) =
-                unsafe { std::mem::transmute(orig_addr) };
+            let orig: unsafe extern "C" fn(*mut c_void, f32, u8) = unsafe { std::mem::transmute(orig_addr) };
             unsafe { orig(this, delta_seconds, idle_mode) };
         }
         let base = EXE_BASE.load(Ordering::Acquire);
@@ -3370,25 +3435,24 @@ mod win_hooks {
         FRAME_GEN_ACTIVE.store(false, Ordering::Release);
 
         // 1. Restore every overridden CVar back to its saved stock value (preferring GameThread tick when live).
-        let cvars_restored = if ENGINE_TICK_SEEN.load(Ordering::Acquire)
-            && ORIG_ENGINE_TICK.load(Ordering::Acquire) != 0
-        {
-            let before = CVAR_BACKUP.lock().map(|b| b.saved_count()).unwrap_or(0);
-            RESTORE_ON_TICK_DONE.store(false, Ordering::Release);
-            RESTORE_ON_TICK_PENDING.store(true, Ordering::Release);
-            let deadline = Instant::now() + Duration::from_millis(250);
-            while !RESTORE_ON_TICK_DONE.load(Ordering::Acquire) && Instant::now() < deadline {
-                std::thread::sleep(Duration::from_millis(1));
-            }
-            if RESTORE_ON_TICK_DONE.load(Ordering::Acquire) {
-                before
+        let cvars_restored =
+            if ENGINE_TICK_SEEN.load(Ordering::Acquire) && ORIG_ENGINE_TICK.load(Ordering::Acquire) != 0 {
+                let before = CVAR_BACKUP.lock().map(|b| b.saved_count()).unwrap_or(0);
+                RESTORE_ON_TICK_DONE.store(false, Ordering::Release);
+                RESTORE_ON_TICK_PENDING.store(true, Ordering::Release);
+                let deadline = Instant::now() + Duration::from_millis(250);
+                while !RESTORE_ON_TICK_DONE.load(Ordering::Acquire) && Instant::now() < deadline {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                if RESTORE_ON_TICK_DONE.load(Ordering::Acquire) {
+                    before
+                } else {
+                    RESTORE_ON_TICK_PENDING.store(false, Ordering::Release);
+                    unsafe { restore_saved_cvars_now() }
+                }
             } else {
-                RESTORE_ON_TICK_PENDING.store(false, Ordering::Release);
                 unsafe { restore_saved_cvars_now() }
-            }
-        } else {
-            unsafe { restore_saved_cvars_now() }
-        };
+            };
 
         // 2. Detach Wave 2 GPU timestamp profiler, Wave 5 GPU opts, & all hosted atomic indirect-jump stubs AND standalone patches.
         crate::gpu_prof::detach();
@@ -3410,18 +3474,10 @@ mod win_hooks {
                 };
                 if ok != 0 {
                     unsafe {
-                        std::ptr::copy_nonoverlapping(
-                            p.orig_bytes.as_ptr(),
-                            p.target as *mut u8,
-                            p.orig_bytes.len(),
-                        );
+                        std::ptr::copy_nonoverlapping(p.orig_bytes.as_ptr(), p.target as *mut u8, p.orig_bytes.len());
                         let mut _ign = 0u32;
                         VirtualProtect(p.target as *const c_void, p.orig_bytes.len(), old, &mut _ign);
-                        FlushInstructionCache(
-                            GetCurrentProcess(),
-                            p.target as *const c_void,
-                            p.orig_bytes.len(),
-                        );
+                        FlushInstructionCache(GetCurrentProcess(), p.target as *const c_void, p.orig_bytes.len());
                     }
                     hooks_detached += 1;
                 }
@@ -3501,10 +3557,13 @@ mod win_hooks {
                 (base + helpers::GET_GLOG_RVA as usize) as *const u8,
                 helpers::GET_GLOG_PROLOGUE.len(),
             );
-            let auto_ok = gw == helpers::ENGINE_GET_WORLD_PROLOGUE
-                && gl == helpers::GET_GLOG_PROLOGUE;
+            let auto_ok = gw == helpers::ENGINE_GET_WORLD_PROLOGUE && gl == helpers::GET_GLOG_PROLOGUE;
             AUTO_CONNECT_HELPERS_OK.store(auto_ok, Ordering::Release);
-            if std::env::var("ASA_CONNECT_URL").ok().as_deref().is_some_and(|s| !s.trim().is_empty()) {
+            if std::env::var("ASA_CONNECT_URL")
+                .ok()
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty())
+            {
                 eprintln!("[asa-client-prof] auto_connect helpers_ok={auto_ok}");
             }
         }
@@ -3555,10 +3614,8 @@ mod win_hooks {
         if is_local_mp_compat_requested(std::env::var("ASA_ALLOW_LOCAL_MP").ok().as_deref()) {
             unsafe {
                 let target = base + PATCH_IS_NETWORK_COMPATIBLE.rva as usize;
-                let cur = std::slice::from_raw_parts(
-                    target as *const u8,
-                    PATCH_IS_NETWORK_COMPATIBLE.expected_bytes.len(),
-                );
+                let cur =
+                    std::slice::from_raw_parts(target as *const u8, PATCH_IS_NETWORK_COMPATIBLE.expected_bytes.len());
                 let matched = cur == PATCH_IS_NETWORK_COMPATIBLE.expected_bytes;
                 let mut patched = false;
                 if matched {
@@ -3651,7 +3708,9 @@ mod win_hooks {
                     detour_net_close_result as *const () as usize,
                     &ORIG_NET_CLOSE_RESULT,
                 );
-                eprintln!("[asa-client-prof] local_mp hooks browse_ok={browse_ok} travel_fail_ok={tf_ok} net_fail_ok={nf_ok} net_close_ok={nc_ok}");
+                eprintln!(
+                    "[asa-client-prof] local_mp hooks browse_ok={browse_ok} travel_fail_ok={tf_ok} net_fail_ok={nf_ok} net_close_ok={nc_ok}"
+                );
             }
         }
 
@@ -3681,11 +3740,7 @@ mod win_hooks {
         let _ = crate::gpu_prof::install(base, host_api());
         // Install Wave 5A VSM directional sun hysteresis snap & enable Wave 5B/6A zero-downgrade GPU opts (`ASA_GPU_OPTS`, default ON).
         unsafe {
-            let _ = crate::gpu_opts::install_gpu_opts(
-                base,
-                crate::gpu_opts::GpuOptsConfig::from_env(),
-                host_api(),
-            );
+            let _ = crate::gpu_opts::install_gpu_opts(base, crate::gpu_opts::GpuOptsConfig::from_env(), host_api());
         }
 
         let mut installed = 0u32;
@@ -3867,7 +3922,11 @@ mod tests {
         // Payload v1 overrides all 3 CVars (first time captures stock values).
         let v1_overrides = [
             ("r.HZBOcclusion", cvar_rvas::HZB_OCCLUSION, CvarValue::Int(1)),
-            ("r.ScreenPercentage", cvar_rvas::SCREEN_PERCENTAGE, CvarValue::Float(66.7)),
+            (
+                "r.ScreenPercentage",
+                cvar_rvas::SCREEN_PERCENTAGE,
+                CvarValue::Float(66.7),
+            ),
             ("a.Budget.Enabled", cvar_rvas::ANIM_BUDGET_ENABLED, CvarValue::Int(1)),
         ];
         for (name, rva, want) in v1_overrides {
@@ -3902,7 +3961,11 @@ mod tests {
         // Payload v2 attaches without `a.Budget.Enabled` -> it stays at stock `0`!
         let v2_overrides = [
             ("r.HZBOcclusion", cvar_rvas::HZB_OCCLUSION, CvarValue::Int(1)),
-            ("r.ScreenPercentage", cvar_rvas::SCREEN_PERCENTAGE, CvarValue::Float(66.7)),
+            (
+                "r.ScreenPercentage",
+                cvar_rvas::SCREEN_PERCENTAGE,
+                CvarValue::Float(66.7),
+            ),
         ];
         for (name, rva, want) in v2_overrides {
             let cur = live_store[&rva];
@@ -4055,7 +4118,10 @@ mod tests {
         let img_sz = u32::from_le_bytes(hdr[opt + 56..opt + 60].try_into().unwrap());
 
         assert_eq!(ts, CLIENT_EXPECTED_TIMESTAMP, "ArkAscended.exe TimeDateStamp mismatch");
-        assert_eq!(img_sz, CLIENT_EXPECTED_IMAGE_SIZE, "ArkAscended.exe SizeOfImage mismatch");
+        assert_eq!(
+            img_sz, CLIENT_EXPECTED_IMAGE_SIZE,
+            "ArkAscended.exe SizeOfImage mismatch"
+        );
         assert_eq!(ep, CLIENT_EXPECTED_ENTRY_RVA, "ArkAscended.exe EntryPointRVA mismatch");
 
         let sec_base = opt + opt_sz;
@@ -4111,10 +4177,7 @@ mod tests {
             helpers::CVAR_SET_INT_PROLOGUE
         );
         assert_eq!(
-            read_at_rva(
-                helpers::ENGINE_GET_WORLD_RVA,
-                helpers::ENGINE_GET_WORLD_PROLOGUE.len()
-            ),
+            read_at_rva(helpers::ENGINE_GET_WORLD_RVA, helpers::ENGINE_GET_WORLD_PROLOGUE.len()),
             helpers::ENGINE_GET_WORLD_PROLOGUE
         );
         assert_eq!(
@@ -4220,11 +4283,7 @@ mod tests {
                     "wrapper_rva drift vs asa-sdk for {}",
                     c.name
                 );
-                assert_eq!(
-                    c.ctor_rva, sdk.ctor_rva,
-                    "ctor_rva drift vs asa-sdk for {}",
-                    c.name
-                );
+                assert_eq!(c.ctor_rva, sdk.ctor_rva, "ctor_rva drift vs asa-sdk for {}", c.name);
                 matched += 1;
             }
         }
@@ -4252,7 +4311,11 @@ mod tests {
         //    and NEVER collapses to stock UE5's 382 MB thrash floor!
         for _ in 0..10 {
             let d = ctrl.step(6250.0, 6913.0, 1400);
-            assert!(d.target_pool_mb >= 1200, "hard 1,200 MB floor violated: {}", d.target_pool_mb);
+            assert!(
+                d.target_pool_mb >= 1200,
+                "hard 1,200 MB floor violated: {}",
+                d.target_pool_mb
+            );
         }
         assert_eq!(ctrl.current_target_pool_mb(), 1200);
 
@@ -4277,11 +4340,18 @@ mod tests {
             let d = ctrl.step(4600.0, 6913.0, 900);
             if d.action == VramHysteresisAction::Grow {
                 grew = true;
-                assert!(d.target_pool_mb <= 1344, "first growth step must be smooth (+128 MB), got {}", d.target_pool_mb);
+                assert!(
+                    d.target_pool_mb <= 1344,
+                    "first growth step must be smooth (+128 MB), got {}",
+                    d.target_pool_mb
+                );
                 break;
             }
         }
-        assert!(grew, "controller must gently recover pool size when VRAM drops below low-water");
+        assert!(
+            grew,
+            "controller must gently recover pool size when VRAM drops below low-water"
+        );
         assert!(ctrl.grow_count() >= 1);
 
         // 5. High-VRAM GPU (16 GB / 14,500 MB budget) stays at full 3,200 MB pool with zero throttling.
@@ -4315,7 +4385,10 @@ mod tests {
             assert_eq!(again.target_pool_mb, after_first);
         }
         assert_eq!(ctrl.shrink_count(), 1);
-        assert_eq!(ctrl.step_sample(3, 6300.0, 6913.0, 1700).action, VramHysteresisAction::Shrink);
+        assert_eq!(
+            ctrl.step_sample(3, 6300.0, 6913.0, 1700).action,
+            VramHysteresisAction::Shrink
+        );
         assert_eq!(ctrl.shrink_count(), 2);
     }
 
@@ -4348,7 +4421,11 @@ mod tests {
             prev_pool = Some(d.target_pool_mb);
             // Streamer: evicts toward the pool at <= 300 MB/s, streams in toward demand at <= 200 MB/s.
             let want = demand.min(pool);
-            streamed = if want < streamed { (streamed - 300.0).max(want) } else { (streamed + 200.0).min(want) };
+            streamed = if want < streamed {
+                (streamed - 300.0).max(want)
+            } else {
+                (streamed + 200.0).min(want)
+            };
             // Ignore the 15 s transient after each biome change; steady state is what WDDM pages on.
             let settled = !matches!(sec % 180, 0..=14);
             if settled {
@@ -4360,7 +4437,13 @@ mod tests {
             "settled local VRAM must stay <= 88% of DXGI budget, got {:.1}%",
             max_settled_pressure * 100.0
         );
-        assert!(min_pool >= 1200, "pool must never collapse below 1,200 MB (stock UE5 drops to 382 MB), got {min_pool}");
-        assert!(pool_changes <= 24, "pool must not sawtooth: {pool_changes} changes in 600 s");
+        assert!(
+            min_pool >= 1200,
+            "pool must never collapse below 1,200 MB (stock UE5 drops to 382 MB), got {min_pool}"
+        );
+        assert!(
+            pool_changes <= 24,
+            "pool must not sawtooth: {pool_changes} changes in 600 s"
+        );
     }
 }

@@ -19,22 +19,21 @@ pub mod schema;
 pub mod shader_eval;
 
 pub use classifier::{
-    detect_orm_swizzle, extract_asset_leaf, sanitize_f32, tokenize_ident, translate_material,
-    SwitchGates, TranslatedMaterial,
+    detect_orm_swizzle, extract_asset_leaf, sanitize_f32, tokenize_ident, translate_material, SwitchGates,
+    TranslatedMaterial,
 };
 pub use descriptor::{
-    pack_blend_and_shading, pack_vt_layers, BindlessTextureIndices, ChannelSource,
-    MaterialFeatureFlags, MaterialSlot, MaterialTableBuilder, OrmChannelSwizzle,
-    UniversalMaterialGpu, INVALID_TEXTURE_INDEX,
+    pack_blend_and_shading, pack_vt_layers, BindlessTextureIndices, ChannelSource, MaterialFeatureFlags, MaterialSlot,
+    MaterialTableBuilder, OrmChannelSwizzle, UniversalMaterialGpu, INVALID_TEXTURE_INDEX,
 };
 pub use mod_compat::{build_archetype_corpus, run_compat_suite, CompatSuiteReport, MaterialArchetypeCase};
 pub use schema::{
-    DoubleVectorParam, MaterialChannel, RawUeMaterialSnapshot, ResolvedChannelTexture,
-    ResolvedTextureChannels, ScalarParam, StaticSwitchEntry, TextureCompression,
-    TexturePixelFormat, TextureSlot, UeBlendMode, UeShadingModel, VectorParam,
+    DoubleVectorParam, MaterialChannel, RawUeMaterialSnapshot, ResolvedChannelTexture, ResolvedTextureChannels,
+    ScalarParam, StaticSwitchEntry, TextureCompression, TexturePixelFormat, TextureSlot, UeBlendMode, UeShadingModel,
+    VectorParam,
 };
 pub use shader_eval::{
-    combined_validation_wgsl, cpu_blend_detail_normal_udn, cpu_decode_tangent_normal,
-    cpu_eval_wind_wpo, cpu_triplanar_blend_weights, cpu_unpack_orm_swizzle, FieldOffsetExpectation,
-    RUST_UNIVERSAL_MATERIAL_LAYOUT, UNIVERSAL_PBR_WGSL, WGSL_VALIDATION_HARNESS,
+    combined_validation_wgsl, cpu_blend_detail_normal_udn, cpu_decode_tangent_normal, cpu_eval_wind_wpo,
+    cpu_triplanar_blend_weights, cpu_unpack_orm_swizzle, FieldOffsetExpectation, RUST_UNIVERSAL_MATERIAL_LAYOUT,
+    UNIVERSAL_PBR_WGSL, WGSL_VALIDATION_HARNESS,
 };

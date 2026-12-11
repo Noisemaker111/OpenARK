@@ -76,8 +76,7 @@ static SNAPSHOT_COMMITTED_EPOCH: AtomicU64 = AtomicU64::new(0);
 static SNAPSHOT_CUR_EPOCH: AtomicU64 = AtomicU64::new(0);
 static CACHED_DINO_CLASS: AtomicUsize = AtomicUsize::new(0);
 static CACHED_STATUS_CLASS: AtomicUsize = AtomicUsize::new(0);
-static CLEAN_STASIS_RO_PTR: AtomicPtr<HashMap<(u64, u64), StasisSaveEntry>> =
-    AtomicPtr::new(std::ptr::null_mut());
+static CLEAN_STASIS_RO_PTR: AtomicPtr<HashMap<(u64, u64), StasisSaveEntry>> = AtomicPtr::new(std::ptr::null_mut());
 static STAT_HIBER_CACHE_ACTIVE: AtomicBool = AtomicBool::new(false);
 static STAT_HIBER_CACHE_HITS: AtomicU64 = AtomicU64::new(0);
 static STAT_HIBER_CACHE_MISSES: AtomicU64 = AtomicU64::new(0);
@@ -98,13 +97,7 @@ impl StasisSaveEntry {
     /// Returns true iff this exact object instance was already committed to SQLite at the same
     /// stasis entry/exit timestamps and has remained continuously stasised since.
     #[inline]
-    pub fn can_skip(
-        &self,
-        obj_ptr: usize,
-        enter_bits: u64,
-        exit_bits: u64,
-        committed_epoch: u64,
-    ) -> bool {
+    pub fn can_skip(&self, obj_ptr: usize, enter_bits: u64, exit_bits: u64, committed_epoch: u64) -> bool {
         self.obj_ptr == obj_ptr
             && self.enter_bits == enter_bits
             && self.exit_bits == exit_bits
@@ -251,15 +244,8 @@ static STAT_SAVE_SQL_COUNT: AtomicU64 = AtomicU64::new(0);
 static STAT_LAST_SAVE_TO_FILE_US: AtomicU64 = AtomicU64::new(0);
 static STAT_LAST_SAVE_SQL_US: AtomicU64 = AtomicU64::new(0);
 
-type FnSaveToFile = unsafe extern "C" fn(
-    a1: usize,
-    a2: usize,
-    a3: usize,
-    a4: usize,
-    a5: usize,
-    a6: usize,
-    a7: usize,
-) -> usize;
+type FnSaveToFile =
+    unsafe extern "C" fn(a1: usize, a2: usize, a3: usize, a4: usize, a5: usize, a6: usize, a7: usize) -> usize;
 type FnSaveOperationSql = unsafe extern "C" fn(this: usize, op: usize) -> u8;
 type FnSetupSqlitePragmas = unsafe extern "C" fn(this: usize, db: usize) -> u8;
 type FnCreateOrOpenDb =
@@ -269,16 +255,10 @@ type FnHasMoreBatches = unsafe extern "C" fn(ctx: usize) -> u8;
 type FnStage3Setup = unsafe extern "C" fn(a1: usize, a2: usize) -> usize;
 type FnPushOp = unsafe extern "C" fn(mgr: usize, op: usize, flags: u32) -> u8;
 type FnSaveContextDtor = unsafe extern "C" fn(this: usize, flags: u32) -> usize;
-type FnSaveGmCustom =
-    unsafe extern "C" fn(this: usize, version: i32, archive: usize, is_saving: u8);
+type FnSaveGmCustom = unsafe extern "C" fn(this: usize, version: i32, archive: usize, is_saving: u8);
 type FnHibernationSerialize = unsafe extern "C" fn(this: usize, archive: usize, b_flag: u8);
-type FnSqlite3Exec = unsafe extern "C" fn(
-    db: usize,
-    sql: *const u8,
-    cb: usize,
-    cb_arg: usize,
-    errmsg: *mut usize,
-) -> i32;
+type FnSqlite3Exec =
+    unsafe extern "C" fn(db: usize, sql: *const u8, cb: usize, cb_arg: usize, errmsg: *mut usize) -> i32;
 
 // ---------------------------------------------------------------------------
 // Background cleanup worker for `FSaveContext` deleting destructor (`0x05376FC0`)
@@ -482,10 +462,7 @@ impl AsyncBackupWorker {
             let Some(rem) = deadline.checked_duration_since(Instant::now()) else {
                 break;
             };
-            let (ng, res) = self
-                .done_cv
-                .wait_timeout(g, rem)
-                .unwrap_or_else(|e| e.into_inner());
+            let (ng, res) = self.done_cv.wait_timeout(g, rem).unwrap_or_else(|e| e.into_inner());
             g = ng;
             if res.timed_out() {
                 break;
@@ -642,14 +619,11 @@ unsafe extern "C" fn asa_check_skip_stasis_save(rec_ptr: usize, prev_hash_ptr: u
         return 0;
     }
 
-    let enter_bits = unsafe { PrimalDinoCharacter::last_enter_stasis_time(dino_p) }
-        .map_or(0, f64::to_bits);
-    let exit_bits = unsafe { PrimalDinoCharacter::last_exit_stasis_time(dino_p) }
-        .map_or(0, f64::to_bits);
-    let guid = (
-        unsafe { *(rec_ptr as *const u64) },
-        unsafe { *((rec_ptr + 8) as *const u64) },
-    );
+    let enter_bits = unsafe { PrimalDinoCharacter::last_enter_stasis_time(dino_p) }.map_or(0, f64::to_bits);
+    let exit_bits = unsafe { PrimalDinoCharacter::last_exit_stasis_time(dino_p) }.map_or(0, f64::to_bits);
+    let guid = (unsafe { *(rec_ptr as *const u64) }, unsafe {
+        *((rec_ptr + 8) as *const u64)
+    });
 
     if prev_hash_ptr > 0x10000 {
         let ro_ptr = CLEAN_STASIS_RO_PTR.load(Ordering::Relaxed);
@@ -776,8 +750,7 @@ unsafe fn apply_wal_pragmas(db: usize, tag: &str) {
     if base == 0 {
         return;
     }
-    let exec: FnSqlite3Exec =
-        unsafe { std::mem::transmute(base + funcs::SQLITE3_EXEC as usize) };
+    let exec: FnSqlite3Exec = unsafe { std::mem::transmute(base + funcs::SQLITE3_EXEC as usize) };
     let mut mode_buf = [0u8; 32];
     let rc1 = unsafe {
         exec(
@@ -796,15 +769,7 @@ unsafe fn apply_wal_pragmas(db: usize, tag: &str) {
     // `synchronous=0`, and `PERSIST` leaves `-journal` files on disk. Keep stock `delete+sync=0`
     // cleanly when WAL is unavailable.
     let (final_mode, rc2) = if mode_str.eq_ignore_ascii_case("wal") {
-        let rc_sync = unsafe {
-            exec(
-                db,
-                b"PRAGMA synchronous=NORMAL;\0".as_ptr(),
-                0,
-                0,
-                std::ptr::null_mut(),
-            )
-        };
+        let rc_sync = unsafe { exec(db, b"PRAGMA synchronous=NORMAL;\0".as_ptr(), 0, 0, std::ptr::null_mut()) };
         ("wal+NORMAL", rc_sync)
     } else {
         ("delete+stock_sync", 0)
@@ -818,8 +783,7 @@ unsafe fn apply_wal_pragmas(db: usize, tag: &str) {
 }
 
 unsafe extern "C" fn hook_setup_sqlite_pragmas(this: usize, db: usize) -> u8 {
-    let orig: FnSetupSqlitePragmas =
-        unsafe { std::mem::transmute(ORIG_SETUP_SQLITE_PRAGMAS.load(Ordering::Acquire)) };
+    let orig: FnSetupSqlitePragmas = unsafe { std::mem::transmute(ORIG_SETUP_SQLITE_PRAGMAS.load(Ordering::Acquire)) };
     let ok = unsafe { orig(this, db) };
     if ok != 0 {
         unsafe { apply_wal_pragmas(db, "pragmas") };
@@ -834,8 +798,7 @@ unsafe extern "C" fn hook_create_or_open_db(
     a4: u32,
     force_recreate: u8,
 ) -> u8 {
-    let orig: FnCreateOrOpenDb =
-        unsafe { std::mem::transmute(ORIG_CREATE_OR_OPEN_DB.load(Ordering::Acquire)) };
+    let orig: FnCreateOrOpenDb = unsafe { std::mem::transmute(ORIG_CREATE_OR_OPEN_DB.load(Ordering::Acquire)) };
     let ok = unsafe { orig(this, path, op_flags, a4, force_recreate) };
     if ok != 0 && is_range_readable(this + 0xF8, 8) {
         let db = unsafe { *((this + 0xF8) as *const usize) };
@@ -866,14 +829,12 @@ unsafe extern "C" fn hook_prepare_batches(ctx: usize, is_sp: u8) {
         }
         st.pfor1_rounds += 1;
     }
-    let orig: FnPrepareBatches =
-        unsafe { std::mem::transmute(ORIG_PREPARE_BATCHES.load(Ordering::Acquire)) };
+    let orig: FnPrepareBatches = unsafe { std::mem::transmute(ORIG_PREPARE_BATCHES.load(Ordering::Acquire)) };
     unsafe { orig(ctx, is_sp) };
 }
 
 unsafe extern "C" fn hook_has_more_batches(ctx: usize) -> u8 {
-    let orig: FnHasMoreBatches =
-        unsafe { std::mem::transmute(ORIG_HAS_MORE_BATCHES.load(Ordering::Acquire)) };
+    let orig: FnHasMoreBatches = unsafe { std::mem::transmute(ORIG_HAS_MORE_BATCHES.load(Ordering::Acquire)) };
     let more = unsafe { orig(ctx) };
     if more == 0 {
         if let Ok(mut st) = SAVE_STAGE.lock() {
@@ -887,8 +848,7 @@ unsafe extern "C" fn hook_stage3_setup(a1: usize, a2: usize) -> usize {
     if let Ok(mut st) = SAVE_STAGE.lock() {
         st.t_stage3 = Some(Instant::now());
     }
-    let orig: FnStage3Setup =
-        unsafe { std::mem::transmute(ORIG_STAGE3_SETUP.load(Ordering::Acquire)) };
+    let orig: FnStage3Setup = unsafe { std::mem::transmute(ORIG_STAGE3_SETUP.load(Ordering::Acquire)) };
     unsafe { orig(a1, a2) }
 }
 
@@ -991,8 +951,7 @@ unsafe fn fingerprint_hibernation_mgr(mgr: usize, b_flag: u8, ver_flag: u8) -> O
     }
     // Hash every 48-byte TSparseArray slot in `[+0x498]` (zones).
     if zone_num > 0 {
-        let zone_words =
-            unsafe { std::slice::from_raw_parts(zone_data as *const u64, (zone_num as usize) * 6) };
+        let zone_words = unsafe { std::slice::from_raw_parts(zone_data as *const u64, (zone_num as usize) * 6) };
         for &w in zone_words {
             h = fx_mix(h, w);
         }
@@ -1007,14 +966,11 @@ unsafe extern "C" fn hook_hibernation_serialize(this: usize, archive: usize, b_f
     let base = EXE_BASE.load(Ordering::Relaxed);
 
     // Only attempt byte-exact caching on the saving path with `FPrimalSaveArchive` (`vtable == 0x0A7011E0`).
-    let can_cache = STAT_HIBER_CACHE_ACTIVE.load(Ordering::Relaxed)
-        && base != 0
-        && is_canonical_user_ptr(archive)
-        && {
-            let flags = unsafe { *((archive + 0x28) as *const u8) };
-            let vt = unsafe { *(archive as *const usize) };
-            (flags & 4) != 0 && (flags & 1) == 0 && vt == base + globals::PRIMAL_SAVE_ARCHIVE_VT as usize
-        };
+    let can_cache = STAT_HIBER_CACHE_ACTIVE.load(Ordering::Relaxed) && base != 0 && is_canonical_user_ptr(archive) && {
+        let flags = unsafe { *((archive + 0x28) as *const u8) };
+        let vt = unsafe { *(archive as *const usize) };
+        (flags & 4) != 0 && (flags & 1) == 0 && vt == base + globals::PRIMAL_SAVE_ARCHIVE_VT as usize
+    };
 
     if can_cache {
         let ver_flag = unsafe { *((base + globals::HIBERNATION_SAVE_VER_FLAG as usize) as *const u8) };
@@ -1023,12 +979,10 @@ unsafe extern "C" fn hook_hibernation_serialize(this: usize, archive: usize, b_f
             if let Ok(cache) = hiber_cache().lock() {
                 if cache.fingerprint == fp && !cache.bytes.is_empty() {
                     let vt = unsafe { *(archive as *const usize) };
-                    let ser_fn: FnArchiveSerialize =
-                        unsafe { std::mem::transmute(*((vt + 0x178) as *const usize)) };
+                    let ser_fn: FnArchiveSerialize = unsafe { std::mem::transmute(*((vt + 0x178) as *const usize)) };
                     unsafe {
                         ser_fn(archive, cache.bytes.as_ptr(), cache.bytes.len() as i64);
-                        *((base + globals::HIBERNATION_LAST_VER as usize) as *mut u32) =
-                            cache.hiber_ver;
+                        *((base + globals::HIBERNATION_LAST_VER as usize) as *mut u32) = cache.hiber_ver;
                     }
                     STAT_HIBER_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
                     let us = t0.elapsed().as_micros() as u64;
@@ -1043,8 +997,7 @@ unsafe extern "C" fn hook_hibernation_serialize(this: usize, archive: usize, b_f
 
             // Miss path: capture `[pos_before..pos_after]` from `FPrimalSaveArchive::Bytes` (`[archive+0x98]`).
             let vt = unsafe { *(archive as *const usize) };
-            let tell_fn: FnArchiveTell =
-                unsafe { std::mem::transmute(*((vt + 0x28) as *const usize)) };
+            let tell_fn: FnArchiveTell = unsafe { std::mem::transmute(*((vt + 0x28) as *const usize)) };
             let pos_before = unsafe { tell_fn(archive) };
             unsafe { orig(this, archive, b_flag) };
             let pos_after = unsafe { tell_fn(archive) };
@@ -1058,9 +1011,7 @@ unsafe extern "C" fn hook_hibernation_serialize(this: usize, archive: usize, b_f
                     let start = pos_before as usize;
                     let end = pos_after as usize;
                     if is_canonical_user_ptr(data) && num > 0 && end <= num as usize {
-                        let slice = unsafe {
-                            std::slice::from_raw_parts((data + start) as *const u8, end - start)
-                        };
+                        let slice = unsafe { std::slice::from_raw_parts((data + start) as *const u8, end - start) };
                         if let Some(ver) = parse_hiber_block_header(slice) {
                             if let Ok(mut cache) = hiber_cache().lock() {
                                 cache.fingerprint = fp;
@@ -1093,12 +1044,7 @@ unsafe extern "C" fn hook_hibernation_serialize(this: usize, archive: usize, b_f
 
 type FnNameTableCopyAssign = unsafe extern "C" fn(dst: usize, src: usize);
 
-unsafe extern "C" fn hook_save_gm_custom(
-    this: usize,
-    version: i32,
-    archive: usize,
-    is_saving: u8,
-) {
+unsafe extern "C" fn hook_save_gm_custom(this: usize, version: i32, archive: usize, is_saving: u8) {
     if is_saving != 0 {
         if let Ok(mut st) = SAVE_STAGE.lock() {
             st.t_gm_start = Some(Instant::now());
@@ -1133,8 +1079,7 @@ unsafe extern "C" fn hook_save_gm_custom(
             }
         }
     }
-    let orig: FnSaveGmCustom =
-        unsafe { std::mem::transmute(ORIG_SAVE_GM_CUSTOM.load(Ordering::Acquire)) };
+    let orig: FnSaveGmCustom = unsafe { std::mem::transmute(ORIG_SAVE_GM_CUSTOM.load(Ordering::Acquire)) };
     unsafe { orig(this, version, archive, is_saving) };
     if is_saving != 0 {
         if let Ok(mut st) = SAVE_STAGE.lock() {
@@ -1178,8 +1123,7 @@ unsafe extern "C" fn hook_save_operation_sql(this: usize, op: usize) -> u8 {
     }
     let pushed_epoch = PUSHED_SAVE_EPOCH.load(Ordering::Acquire);
     let t0 = Instant::now();
-    let orig: FnSaveOperationSql =
-        unsafe { std::mem::transmute(ORIG_SAVE_OPERATION_SQL.load(Ordering::Acquire)) };
+    let orig: FnSaveOperationSql = unsafe { std::mem::transmute(ORIG_SAVE_OPERATION_SQL.load(Ordering::Acquire)) };
     let res = unsafe { orig(this, op) };
     if res != 0 && pushed_epoch > 0 {
         COMMITTED_SAVE_EPOCH.fetch_max(pushed_epoch, Ordering::AcqRel);
@@ -1243,8 +1187,7 @@ unsafe extern "C" fn hook_save_to_file(
             ..Default::default()
         };
     }
-    let orig: FnSaveToFile =
-        unsafe { std::mem::transmute(ORIG_SAVE_TO_FILE.load(Ordering::Acquire)) };
+    let orig: FnSaveToFile = unsafe { std::mem::transmute(ORIG_SAVE_TO_FILE.load(Ordering::Acquire)) };
     let ret = unsafe { orig(a1, a2, a3, a4, a5, a6, a7) };
     let t_end = Instant::now();
 
@@ -1358,10 +1301,7 @@ pub fn install(h: &HostApi) {
     let rc_copy = if std::env::var("ASA_SYNC_BACKUP_COPY").ok().as_deref() == Some("1") {
         99
     } else {
-        SAVE_SQL_COPY_DONE_ADDR.store(
-            h.exe_base + funcs::SAVE_SQL_COPY_DONE as usize,
-            Ordering::Release,
-        );
+        SAVE_SQL_COPY_DONE_ADDR.store(h.exe_base + funcs::SAVE_SQL_COPY_DONE as usize, Ordering::Release);
         let cp = hooks::SAVE_SQL_COPY_BACKUP;
         let rc = unsafe {
             (h.hook_replace)(
@@ -1512,78 +1452,76 @@ pub fn install(h: &HostApi) {
 
     // 7. Tune `ParallelFor #4` (`0x05376CB0`) work-stealing chunk size: 1024 (`0x400`) -> 64 (`0x40`)
     // across all 3 sites (initial fetch `0x05376D87`, chunk end `0x05376DA0`, next fetch `0x05376F71`).
-    let (rc_p4_1, rc_p4_2, rc_p4_3) =
-        if std::env::var("ASA_NO_PFOR4_TUNE").ok().as_deref() == Some("1") {
-            (99, 99, 99)
-        } else {
-            const CHUNK_64_MOV: [u8; 5] = [0xBB, 0x40, 0x00, 0x00, 0x00];
-            const CHUNK_64_LEA: [u8; 7] = [0x44, 0x8D, 0xAB, 0x40, 0x00, 0x00, 0x00];
-            let t1 = hooks::SAVE_PFOR4_CHUNK_1;
-            let t2 = hooks::SAVE_PFOR4_CHUNK_2;
-            let t3 = hooks::SAVE_PFOR4_CHUNK_3;
-            let r1 = unsafe {
-                (h.patch_bytes_once)(
-                    h.exe_base + t1.rva as usize,
-                    t1.expected_bytes.as_ptr(),
-                    t1.expected_bytes.len(),
-                    CHUNK_64_MOV.as_ptr(),
-                    CHUNK_64_MOV.len(),
-                )
-            };
-            let r2 = unsafe {
-                (h.patch_bytes_once)(
-                    h.exe_base + t2.rva as usize,
-                    t2.expected_bytes.as_ptr(),
-                    t2.expected_bytes.len(),
-                    CHUNK_64_LEA.as_ptr(),
-                    CHUNK_64_LEA.len(),
-                )
-            };
-            let r3 = unsafe {
-                (h.patch_bytes_once)(
-                    h.exe_base + t3.rva as usize,
-                    t3.expected_bytes.as_ptr(),
-                    t3.expected_bytes.len(),
-                    CHUNK_64_MOV.as_ptr(),
-                    CHUNK_64_MOV.len(),
-                )
-            };
-            if r1 == 0 && r2 == 0 && r3 == 0 {
-                STAT_PFOR4_CHUNK_TUNED.store(true, Ordering::Relaxed);
-            }
-            (r1, r2, r3)
+    let (rc_p4_1, rc_p4_2, rc_p4_3) = if std::env::var("ASA_NO_PFOR4_TUNE").ok().as_deref() == Some("1") {
+        (99, 99, 99)
+    } else {
+        const CHUNK_64_MOV: [u8; 5] = [0xBB, 0x40, 0x00, 0x00, 0x00];
+        const CHUNK_64_LEA: [u8; 7] = [0x44, 0x8D, 0xAB, 0x40, 0x00, 0x00, 0x00];
+        let t1 = hooks::SAVE_PFOR4_CHUNK_1;
+        let t2 = hooks::SAVE_PFOR4_CHUNK_2;
+        let t3 = hooks::SAVE_PFOR4_CHUNK_3;
+        let r1 = unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + t1.rva as usize,
+                t1.expected_bytes.as_ptr(),
+                t1.expected_bytes.len(),
+                CHUNK_64_MOV.as_ptr(),
+                CHUNK_64_MOV.len(),
+            )
         };
+        let r2 = unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + t2.rva as usize,
+                t2.expected_bytes.as_ptr(),
+                t2.expected_bytes.len(),
+                CHUNK_64_LEA.as_ptr(),
+                CHUNK_64_LEA.len(),
+            )
+        };
+        let r3 = unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + t3.rva as usize,
+                t3.expected_bytes.as_ptr(),
+                t3.expected_bytes.len(),
+                CHUNK_64_MOV.as_ptr(),
+                CHUNK_64_MOV.len(),
+            )
+        };
+        if r1 == 0 && r2 == 0 && r3 == 0 {
+            STAT_PFOR4_CHUNK_TUNED.store(true, Ordering::Relaxed);
+        }
+        (r1, r2, r3)
+    };
 
     // 8. Offload `FSaveContext` (`0x05376FC0`) + `FPrimalSaveArchive` (`0x05377020`) deleting dtors.
-    let (rc_clean1, rc_clean2) =
-        if std::env::var("ASA_SYNC_SAVE_CLEANUP").ok().as_deref() == Some("1") {
-            (99, 99)
-        } else {
-            let t1 = hooks::SAVE_CONTEXT_DTOR;
-            let r1 = unsafe {
-                (h.hook_detour)(
-                    h.exe_base + t1.rva as usize,
-                    t1.expected_bytes.as_ptr(),
-                    t1.expected_bytes.len(),
-                    hook_save_context_dtor as *const () as usize,
-                    &ORIG_SAVE_CONTEXT_DTOR,
-                )
-            };
-            let t2 = hooks::SAVE_ARCHIVE_DTOR;
-            let r2 = unsafe {
-                (h.hook_detour)(
-                    h.exe_base + t2.rva as usize,
-                    t2.expected_bytes.as_ptr(),
-                    t2.expected_bytes.len(),
-                    hook_save_archive_dtor as *const () as usize,
-                    &ORIG_SAVE_ARCHIVE_DTOR,
-                )
-            };
-            if r1 == 0 || r2 == 0 {
-                STAT_ASYNC_CLEANUP_ACTIVE.store(true, Ordering::Relaxed);
-            }
-            (r1, r2)
+    let (rc_clean1, rc_clean2) = if std::env::var("ASA_SYNC_SAVE_CLEANUP").ok().as_deref() == Some("1") {
+        (99, 99)
+    } else {
+        let t1 = hooks::SAVE_CONTEXT_DTOR;
+        let r1 = unsafe {
+            (h.hook_detour)(
+                h.exe_base + t1.rva as usize,
+                t1.expected_bytes.as_ptr(),
+                t1.expected_bytes.len(),
+                hook_save_context_dtor as *const () as usize,
+                &ORIG_SAVE_CONTEXT_DTOR,
+            )
         };
+        let t2 = hooks::SAVE_ARCHIVE_DTOR;
+        let r2 = unsafe {
+            (h.hook_detour)(
+                h.exe_base + t2.rva as usize,
+                t2.expected_bytes.as_ptr(),
+                t2.expected_bytes.len(),
+                hook_save_archive_dtor as *const () as usize,
+                &ORIG_SAVE_ARCHIVE_DTOR,
+            )
+        };
+        if r1 == 0 || r2 == 0 {
+            STAT_ASYNC_CLEANUP_ACTIVE.store(true, Ordering::Relaxed);
+        }
+        (r1, r2)
+    };
 
     // 9. Remove synchronous `ServerGameLog.Flush()` inside `AddServerGameLog` (`0x05532D36..0x05532D47`, 17B).
     //    `World Save Complete` still writes to both `ShooterGame.log` (`GLog`) and `ServerGame.log` (buffered),
@@ -1610,36 +1548,29 @@ pub fn install(h: &HostApi) {
 
     // 10. Skip re-serializing unchanged wild stasised dinos + their `UPrimalCharacterStatusComponent`s
     //     in `ParallelFor #4` (`0x05376E1E`), marking them `status=3` (UNCHANGED) directly from `PrevHashes`.
-    let rc_stasis_skip =
-        if std::env::var("ASA_NO_STASIS_SAVE_SKIP").ok().as_deref() == Some("1") {
-            99
-        } else {
-            SAVE_PFOR4_ALLOC_CONT_ADDR.store(
-                h.exe_base + funcs::SAVE_PFOR4_ALLOC_CONT as usize,
-                Ordering::Release,
-            );
-            SAVE_PFOR4_SER_START_ADDR.store(
-                h.exe_base + funcs::SAVE_PFOR4_SER_START as usize,
-                Ordering::Release,
-            );
-            SAVE_PFOR4_UNCHANGED_NEXT_ADDR.store(
-                h.exe_base + funcs::SAVE_PFOR4_UNCHANGED_NEXT as usize,
-                Ordering::Release,
-            );
-            let t = hooks::SAVE_PFOR4_PRE_SERIALIZE;
-            let rc = unsafe {
-                (h.hook_replace)(
-                    h.exe_base + t.rva as usize,
-                    t.expected_bytes.as_ptr(),
-                    t.expected_bytes.len(),
-                    save_pfor4_pre_serialize_stub as *const () as usize,
-                )
-            };
-            if rc == 0 {
-                STAT_STASIS_SKIP_ACTIVE.store(true, Ordering::Relaxed);
-            }
-            rc
+    let rc_stasis_skip = if std::env::var("ASA_NO_STASIS_SAVE_SKIP").ok().as_deref() == Some("1") {
+        99
+    } else {
+        SAVE_PFOR4_ALLOC_CONT_ADDR.store(h.exe_base + funcs::SAVE_PFOR4_ALLOC_CONT as usize, Ordering::Release);
+        SAVE_PFOR4_SER_START_ADDR.store(h.exe_base + funcs::SAVE_PFOR4_SER_START as usize, Ordering::Release);
+        SAVE_PFOR4_UNCHANGED_NEXT_ADDR.store(
+            h.exe_base + funcs::SAVE_PFOR4_UNCHANGED_NEXT as usize,
+            Ordering::Release,
+        );
+        let t = hooks::SAVE_PFOR4_PRE_SERIALIZE;
+        let rc = unsafe {
+            (h.hook_replace)(
+                h.exe_base + t.rva as usize,
+                t.expected_bytes.as_ptr(),
+                t.expected_bytes.len(),
+                save_pfor4_pre_serialize_stub as *const () as usize,
+            )
         };
+        if rc == 0 {
+            STAT_STASIS_SKIP_ACTIVE.store(true, Ordering::Relaxed);
+        }
+        rc
+    };
 
     let rc_hiber_ser = unsafe {
         let t = hooks::HIBERNATION_MGR_SERIALIZE;
@@ -1726,10 +1657,7 @@ mod tests {
         assert_eq!(hooks::SAVE_OPERATION_SQL.expected_bytes.len(), 21);
         assert_eq!(hooks::SAVE_SQL_VACUUM.expected_bytes.len(), 16);
         assert_eq!(hooks::SAVE_SQL_COPY_BACKUP.expected_bytes.len(), 86);
-        assert_eq!(
-            funcs::SAVE_SQL_COPY_DONE - hooks::SAVE_SQL_COPY_BACKUP.rva,
-            86
-        );
+        assert_eq!(funcs::SAVE_SQL_COPY_DONE - hooks::SAVE_SQL_COPY_BACKUP.rva, 86);
         assert_eq!(hooks::SETUP_SQLITE_PRAGMAS.expected_bytes.len(), 17);
         assert_eq!(hooks::SAVE_WORLD_WAIT_SLEEP.expected_bytes.len(), 8);
         assert_eq!(hooks::SAVE_OPEN_DB_VACUUM.expected_bytes.len(), 6);
@@ -1747,10 +1675,7 @@ mod tests {
         assert_eq!(hooks::ADD_SERVER_GAME_LOG_FLUSH.expected_bytes.len(), 17);
         assert_eq!(hooks::HIBERNATION_MGR_SERIALIZE.expected_bytes.len(), 18);
         assert_eq!(hooks::SAVE_PFOR4_PRE_SERIALIZE.expected_bytes.len(), 17);
-        assert_eq!(
-            funcs::SAVE_PFOR4_ALLOC_CONT - hooks::SAVE_PFOR4_PRE_SERIALIZE.rva,
-            17
-        );
+        assert_eq!(funcs::SAVE_PFOR4_ALLOC_CONT - hooks::SAVE_PFOR4_PRE_SERIALIZE.rva, 17);
         // `jge short 0x05376E50` at end of `SAVE_PFOR4_PRE_SERIALIZE` (`7D 21`)
         let bp = hooks::SAVE_PFOR4_PRE_SERIALIZE.expected_bytes;
         assert_eq!(bp[15], 0x7D);

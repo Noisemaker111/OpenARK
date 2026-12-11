@@ -95,10 +95,9 @@ impl PatcherReceipt {
         if !p.exists() {
             return Ok(None);
         }
-        let raw = fs::read_to_string(&p)
-            .map_err(|e| format!("Failed reading receipt {}: {e}", p.display()))?;
-        let receipt: Self = serde_json::from_str(&raw)
-            .map_err(|e| format!("Corrupted receipt {}: {e}", p.display()))?;
+        let raw = fs::read_to_string(&p).map_err(|e| format!("Failed reading receipt {}: {e}", p.display()))?;
+        let receipt: Self =
+            serde_json::from_str(&raw).map_err(|e| format!("Corrupted receipt {}: {e}", p.display()))?;
         if receipt.game != game {
             return Err(format!(
                 "Receipt game mismatch in {}: expected {}, found {}",
@@ -113,14 +112,11 @@ impl PatcherReceipt {
     pub fn save(&self, game_root: &Path) -> Result<PathBuf, String> {
         let p = Self::path_in_game(self.game, game_root);
         if let Some(parent) = p.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
         }
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| format!("Failed serializing receipt: {e}"))?;
+        let json = serde_json::to_string_pretty(self).map_err(|e| format!("Failed serializing receipt: {e}"))?;
         let tmp = p.with_extension("json.tmp");
-        fs::write(&tmp, format!("{json}\n"))
-            .map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
+        fs::write(&tmp, format!("{json}\n")).map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
         if p.exists() {
             let _ = fs::remove_file(&p);
         }
@@ -134,8 +130,7 @@ impl PatcherReceipt {
     pub fn remove_from_disk(game: Game, game_root: &Path) -> Result<(), String> {
         let p = Self::path_in_game(game, game_root);
         if p.exists() {
-            fs::remove_file(&p)
-                .map_err(|e| format!("Failed removing receipt {}: {e}", p.display()))?;
+            fs::remove_file(&p).map_err(|e| format!("Failed removing receipt {}: {e}", p.display()))?;
         }
         Ok(())
     }
@@ -274,10 +269,9 @@ impl StreamInstallReceipt {
         if !p.exists() {
             return Ok(None);
         }
-        let raw = fs::read_to_string(&p)
-            .map_err(|e| format!("Failed reading stream receipt {}: {e}", p.display()))?;
-        let receipt: Self = serde_json::from_str(&raw)
-            .map_err(|e| format!("Corrupted stream receipt {}: {e}", p.display()))?;
+        let raw = fs::read_to_string(&p).map_err(|e| format!("Failed reading stream receipt {}: {e}", p.display()))?;
+        let receipt: Self =
+            serde_json::from_str(&raw).map_err(|e| format!("Corrupted stream receipt {}: {e}", p.display()))?;
         if receipt.game != game {
             return Err(format!(
                 "Stream folder {} already belongs to {} (expected {}). Pick a different folder.",
@@ -290,14 +284,11 @@ impl StreamInstallReceipt {
     }
 
     pub fn save(&self, stream_root: &Path) -> Result<PathBuf, String> {
-        fs::create_dir_all(stream_root)
-            .map_err(|e| format!("Failed creating {}: {e}", stream_root.display()))?;
+        fs::create_dir_all(stream_root).map_err(|e| format!("Failed creating {}: {e}", stream_root.display()))?;
         let p = Self::path_in_stream_dir(stream_root);
-        let json = serde_json::to_string_pretty(self)
-            .map_err(|e| format!("Failed serializing stream receipt: {e}"))?;
+        let json = serde_json::to_string_pretty(self).map_err(|e| format!("Failed serializing stream receipt: {e}"))?;
         let tmp = p.with_extension("json.tmp");
-        fs::write(&tmp, format!("{json}\n"))
-            .map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
+        fs::write(&tmp, format!("{json}\n")).map_err(|e| format!("Failed writing {}: {e}", tmp.display()))?;
         if p.exists() {
             let _ = fs::remove_file(&p);
         }
@@ -311,8 +302,7 @@ impl StreamInstallReceipt {
     pub fn remove_from_disk(stream_root: &Path) -> Result<(), String> {
         let p = Self::path_in_stream_dir(stream_root);
         if p.exists() {
-            fs::remove_file(&p)
-                .map_err(|e| format!("Failed removing stream receipt {}: {e}", p.display()))?;
+            fs::remove_file(&p).map_err(|e| format!("Failed removing stream receipt {}: {e}", p.display()))?;
         }
         Ok(())
     }
@@ -338,8 +328,7 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 /// Compute lowercase hex SHA-256 and byte length of a file on disk using streaming 64 KiB reads
 /// so large runtime binaries (e.g. 245 MiB `ArkAscended.exe`) never allocate a whole-file buffer.
 pub fn sha256_file(path: &Path) -> Result<(String, u64), String> {
-    let mut file = File::open(path)
-        .map_err(|e| format!("Failed opening {} for SHA-256: {e}", path.display()))?;
+    let mut file = File::open(path).map_err(|e| format!("Failed opening {} for SHA-256: {e}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     let mut total = 0u64;

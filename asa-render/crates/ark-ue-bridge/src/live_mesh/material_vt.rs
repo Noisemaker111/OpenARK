@@ -203,15 +203,78 @@ fn score_albedo_candidate(param_name: &str, tex_name: &str) -> i32 {
     // Use underscore-delimited tokens for short abbreviations (`_arm`, `_ord`, `_ao`) so words like
     // `Warm`, `Border`, `RiverRock`, or `Rock_Detail_BC` are NEVER falsely rejected!
     for bad in [
-        "normal", "_nrm", "_nor", "_nm", "bump", "rough", "metal", "spec", "_orm", "orm_",
-        "_arm", "arm_", "_rma", "rma_", "_mra", "mra_", "mrao", "_srm", "_ao", "ao_", "ambient",
-        "occlusion", "mask", "_msk", "noise", "lut", "flow", "height", "disp", "emissive",
-        "opacity", "subsurface", "sss", "fuzz", "aniso", "cavity", "curv", "wind", "sdf",
-        "cloud", "caustic", "shadow", "lightmap", "splat", "weight", "packed", "_comp",
-        "composite", "_ord", "ord_", "foam", "ripple", "wave", "wetness", "puddle", "rainbow",
-        "debug", "_uv", "grid", "checker", "spline", "river_water", "riverspline", "water_river",
-        "ta_default", "t_default", "default_bc", "defaulttexture", "defaultdiffuse", "white_d",
-        "black_d", "grayscale",
+        "normal",
+        "_nrm",
+        "_nor",
+        "_nm",
+        "bump",
+        "rough",
+        "metal",
+        "spec",
+        "_orm",
+        "orm_",
+        "_arm",
+        "arm_",
+        "_rma",
+        "rma_",
+        "_mra",
+        "mra_",
+        "mrao",
+        "_srm",
+        "_ao",
+        "ao_",
+        "ambient",
+        "occlusion",
+        "mask",
+        "_msk",
+        "noise",
+        "lut",
+        "flow",
+        "height",
+        "disp",
+        "emissive",
+        "opacity",
+        "subsurface",
+        "sss",
+        "fuzz",
+        "aniso",
+        "cavity",
+        "curv",
+        "wind",
+        "sdf",
+        "cloud",
+        "caustic",
+        "shadow",
+        "lightmap",
+        "splat",
+        "weight",
+        "packed",
+        "_comp",
+        "composite",
+        "_ord",
+        "ord_",
+        "foam",
+        "ripple",
+        "wave",
+        "wetness",
+        "puddle",
+        "rainbow",
+        "debug",
+        "_uv",
+        "grid",
+        "checker",
+        "spline",
+        "river_water",
+        "riverspline",
+        "water_river",
+        "ta_default",
+        "t_default",
+        "default_bc",
+        "defaulttexture",
+        "defaultdiffuse",
+        "white_d",
+        "black_d",
+        "grayscale",
     ] {
         if p.contains(bad) || t.contains(bad) {
             return -100;
@@ -306,7 +369,9 @@ fn score_albedo_candidate(param_name: &str, tex_name: &str) -> i32 {
         score += 80;
     }
     // Prefer primary base layer over detail/overlay/secondary blend layers.
-    for secondary in ["detail", "macro", "micro", "layer2", "layer3", "layer_2", "layer_3", "snow", "moss", "overlay", "blend"] {
+    for secondary in [
+        "detail", "macro", "micro", "layer2", "layer3", "layer_2", "layer_3", "snow", "moss", "overlay", "blend",
+    ] {
         if p.contains(secondary) {
             score -= 25;
         }
@@ -314,21 +379,38 @@ fn score_albedo_candidate(param_name: &str, tex_name: &str) -> i32 {
     score
 }
 
-fn score_normal_candidate(
-    param_name: &str,
-    tex_name: &str,
-    comp: u8,
-    is_srgb: Option<bool>,
-) -> i32 {
+fn score_normal_candidate(param_name: &str, tex_name: &str, comp: u8, is_srgb: Option<bool>) -> i32 {
     let p = param_name.to_ascii_lowercase();
     let t = tex_name.to_ascii_lowercase();
     if is_srgb == Some(true) && comp != 1 {
         return -150;
     }
     for bad in [
-        "basecolor", "base_color", "albedo", "diffuse", "_orm", "orm_", "_ord", "ord_",
-        "_arm", "arm_", "_mra", "mra_", "_rma", "rma_", "rough", "metal", "emissive",
-        "opacity", "subsurface", "sss", "splat", "weight", "lut", "default_n", "flatnormal",
+        "basecolor",
+        "base_color",
+        "albedo",
+        "diffuse",
+        "_orm",
+        "orm_",
+        "_ord",
+        "ord_",
+        "_arm",
+        "arm_",
+        "_mra",
+        "mra_",
+        "_rma",
+        "rma_",
+        "rough",
+        "metal",
+        "emissive",
+        "opacity",
+        "subsurface",
+        "sss",
+        "splat",
+        "weight",
+        "lut",
+        "default_n",
+        "flatnormal",
         "defaultnormal",
     ] {
         if p.contains(bad) || t.contains(bad) {
@@ -347,11 +429,12 @@ fn score_normal_candidate(
             score += 50;
         }
     }
-    if t.ends_with("_n") || t.ends_with("_vt_n") || t.contains("_n_") || p == "n" || p == "normalmap"
-    {
+    if t.ends_with("_n") || t.ends_with("_vt_n") || t.contains("_n_") || p == "n" || p == "normalmap" {
         score += 65;
     }
-    for secondary in ["detail", "micro", "macro", "layer2", "layer3", "layer_2", "layer_3", "snow", "moss"] {
+    for secondary in [
+        "detail", "micro", "macro", "layer2", "layer3", "layer_2", "layer_3", "snow", "moss",
+    ] {
         if p.contains(secondary) {
             score -= 30;
         }
@@ -360,11 +443,14 @@ fn score_normal_candidate(
 }
 
 fn detect_orm_layout(p: &str, t: &str) -> OrmChannelLayout {
-    if p.contains("_ord") || p.contains("ord_") || t.ends_with("_ord") || t.contains("_ord_") || t.ends_with("_vt_ord") {
+    if p.contains("_ord") || p.contains("ord_") || t.ends_with("_ord") || t.contains("_ord_") || t.ends_with("_vt_ord")
+    {
         OrmChannelLayout::Ord
-    } else if p.contains("_mra") || p.contains("mra_") || p.contains("mrao") || t.contains("_mra") || t.contains("mrao") {
+    } else if p.contains("_mra") || p.contains("mra_") || p.contains("mrao") || t.contains("_mra") || t.contains("mrao")
+    {
         OrmChannelLayout::Mra
-    } else if p.contains("_rma") || p.contains("rma_") || p.contains("_rmo") || t.contains("_rma") || t.contains("_rmo") {
+    } else if p.contains("_rma") || p.contains("rma_") || p.contains("_rmo") || t.contains("_rma") || t.contains("_rmo")
+    {
         OrmChannelLayout::Rma
     } else if p.contains("_srm") || p.contains("srm_") || t.contains("_srm") {
         OrmChannelLayout::Srm
@@ -373,12 +459,7 @@ fn detect_orm_layout(p: &str, t: &str) -> OrmChannelLayout {
     }
 }
 
-fn score_orm_candidate(
-    param_name: &str,
-    tex_name: &str,
-    comp: u8,
-    is_srgb: Option<bool>,
-) -> (i32, OrmChannelLayout) {
+fn score_orm_candidate(param_name: &str, tex_name: &str, comp: u8, is_srgb: Option<bool>) -> (i32, OrmChannelLayout) {
     let p = param_name.to_ascii_lowercase();
     let t = tex_name.to_ascii_lowercase();
     let layout = detect_orm_layout(&p, &t);
@@ -386,8 +467,22 @@ fn score_orm_candidate(
         return (-150, layout);
     }
     for bad in [
-        "normal", "_nrm", "_nor", "_nm", "basecolor", "base_color", "albedo", "diffuse",
-        "emissive", "subsurface", "sss", "splat", "weight", "lut", "default_orm", "defaultmask",
+        "normal",
+        "_nrm",
+        "_nor",
+        "_nm",
+        "basecolor",
+        "base_color",
+        "albedo",
+        "diffuse",
+        "emissive",
+        "subsurface",
+        "sss",
+        "splat",
+        "weight",
+        "lut",
+        "default_orm",
+        "defaultmask",
     ] {
         if p.contains(bad) || t.contains(bad) {
             return (-120, layout);
@@ -398,8 +493,24 @@ fn score_orm_candidate(
         score += 15;
     }
     for good in [
-        "_orm", "orm_", "_ord", "ord_", "_arm", "arm_", "_mra", "mra_", "mrao", "_rma", "rma_",
-        "_rmo", "_srm", "roughness", "rough", "metallic", "occlusion", "packed",
+        "_orm",
+        "orm_",
+        "_ord",
+        "ord_",
+        "_arm",
+        "arm_",
+        "_mra",
+        "mra_",
+        "mrao",
+        "_rma",
+        "rma_",
+        "_rmo",
+        "_srm",
+        "roughness",
+        "rough",
+        "metallic",
+        "occlusion",
+        "packed",
     ] {
         if p.contains(good) {
             score += 75;
@@ -440,7 +551,17 @@ fn score_emissive_candidate(param_name: &str, tex_name: &str, comp: u8) -> i32 {
     }
     let p = param_name.to_ascii_lowercase();
     let t = tex_name.to_ascii_lowercase();
-    for bad in ["normal", "_nrm", "basecolor", "albedo", "diffuse", "_orm", "_ord", "rough", "metal"] {
+    for bad in [
+        "normal",
+        "_nrm",
+        "basecolor",
+        "albedo",
+        "diffuse",
+        "_orm",
+        "_ord",
+        "rough",
+        "metal",
+    ] {
         if p.contains(bad) || t.contains(bad) {
             return -100;
         }
@@ -565,7 +686,12 @@ fn classify_vector_param(pname: &str) -> Option<(VectorTintKind, i32)> {
         return Some((VectorTintKind::SubsurfaceColor, s));
     }
     // Emissive color
-    if p.contains("emissive") || p.contains("emission") || p.contains("glow") || p.contains("beamcolor") || p.contains("corecolor") {
+    if p.contains("emissive")
+        || p.contains("emission")
+        || p.contains("glow")
+        || p.contains("beamcolor")
+        || p.contains("corecolor")
+    {
         let mut s = 90;
         if p.contains("color") || p.contains("tint") {
             s += 40;
@@ -574,18 +700,49 @@ fn classify_vector_param(pname: &str) -> Option<(VectorTintKind, i32)> {
     }
     // Reject non-albedo auxiliary vector parameters that would otherwise falsely match "color"/"tint"!
     for bad in [
-        "shadow", "fresnel", "specular", "fog", "snow", "wet", "puddle", "water", "foam",
-        "outline", "rim", "wound", "blood", "burn", "debug", "highlight", "uv", "tiling",
-        "scale", "offset", "wind", "mask", "channel", "noise", "dirt", "dust", "layer2",
-        "layer3", "layer_2", "layer_3", "detail",
+        "shadow",
+        "fresnel",
+        "specular",
+        "fog",
+        "snow",
+        "wet",
+        "puddle",
+        "water",
+        "foam",
+        "outline",
+        "rim",
+        "wound",
+        "blood",
+        "burn",
+        "debug",
+        "highlight",
+        "uv",
+        "tiling",
+        "scale",
+        "offset",
+        "wind",
+        "mask",
+        "channel",
+        "noise",
+        "dirt",
+        "dust",
+        "layer2",
+        "layer3",
+        "layer_2",
+        "layer_3",
+        "detail",
     ] {
         if p.contains(bad) {
             return None;
         }
     }
     // Foliage-specific tint (palm crowns, leaves, fronds, grass, canopy!)
-    for fkw in ["foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "plant", "fern", "bush"] {
-        if p.contains(fkw) && (p.contains("tint") || p.contains("color") || p.contains("albedo") || p.contains("diffuse")) {
+    for fkw in [
+        "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "plant", "fern", "bush",
+    ] {
+        if p.contains(fkw)
+            && (p.contains("tint") || p.contains("color") || p.contains("albedo") || p.contains("diffuse"))
+        {
             let mut s = 120;
             if p.contains("tint") {
                 s += 30;
@@ -678,12 +835,7 @@ fn apply_static_switch(out: &mut ResolvedMaterialPbr, pname: &str, value: bool) 
     }
 }
 
-fn apply_scalar_param(
-    out: &mut ResolvedMaterialPbr,
-    pname: &str,
-    val: f32,
-    has_clip_override: &mut bool,
-) {
+fn apply_scalar_param(out: &mut ResolvedMaterialPbr, pname: &str, val: f32, has_clip_override: &mut bool) {
     if !val.is_finite() {
         return;
     }
@@ -748,11 +900,7 @@ fn apply_scalar_param(
 /// textures, `FLinearColor` foliage/albedo/SSS/emissive tints, scalar overrides, `ShadingModel`,
 /// and `StaticSwitchParameter` channel gates) across a `UMaterialInstance` -> base `UMaterial`
 /// parent chain with child-overrides-parent shadowing.
-pub fn resolve_material_pbr(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    material_ptr: u64,
-) -> ResolvedMaterialPbr {
+pub fn resolve_material_pbr(reader: &impl MemoryReader, exe_base: u64, material_ptr: u64) -> ResolvedMaterialPbr {
     let mut out = ResolvedMaterialPbr::default();
     if !is_valid_user_range(material_ptr, 0x1E8) {
         return out;
@@ -835,9 +983,7 @@ pub fn resolve_material_pbr(
             // Record NaniteOverrideMaterial if enabled (fallback when primary chain misses albedo).
             if nanite_override_candidate == 0 {
                 if reader.read_u8(cur + MAT_INSTANCE_NANITE_OVERRIDE).unwrap_or(0) != 0 {
-                    let ov = reader
-                        .read_u64(cur + MAT_INSTANCE_NANITE_OVERRIDE + 0x08)
-                        .unwrap_or(0);
+                    let ov = reader.read_u64(cur + MAT_INSTANCE_NANITE_OVERRIDE + 0x08).unwrap_or(0);
                     if is_valid_user_range(ov, 0x1E8) {
                         nanite_override_candidate = ov;
                     }
@@ -876,9 +1022,7 @@ pub fn resolve_material_pbr(
 
             // StaticParametersRuntime.StaticSwitchParameters (+0x2C8, stride 0x28)
             if is_valid_user_range(cur, (MAT_INSTANCE_STATIC_SWITCH_PARAMS + 0x10) as usize) {
-                if let Some(sw_arr) =
-                    reader.read_tarray_header(cur + MAT_INSTANCE_STATIC_SWITCH_PARAMS)
-                {
+                if let Some(sw_arr) = reader.read_tarray_header(cur + MAT_INSTANCE_STATIC_SWITCH_PARAMS) {
                     let count = (sw_arr.num as usize).min(128);
                     for i in 0..count {
                         let elem = sw_arr.data + (i as u64) * STATIC_SWITCH_PARAM_STRIDE;
@@ -951,8 +1095,7 @@ pub fn resolve_material_pbr(
                     }
 
                     // 3. Roughness / Metallic / AO (ORM / ORD / MRA / RMA / SRM)
-                    let (orm_score, orm_layout) =
-                        score_orm_candidate(&param_name, &tex_name, comp, is_srgb);
+                    let (orm_score, orm_layout) = score_orm_candidate(&param_name, &tex_name, comp, is_srgb);
                     if orm_score > 0 && orm_score + depth_bonus > best_orm_score {
                         best_orm_score = orm_score + depth_bonus;
                         out.orm_texture_ptr = tex_ptr;
@@ -998,16 +1141,12 @@ pub fn resolve_material_pbr(
                     if !reader.read_bytes(elem + 0x10, &mut raw) {
                         continue;
                     }
-                    let c = std::array::from_fn(|k| {
-                        f32::from_le_bytes(raw[k * 4..k * 4 + 4].try_into().unwrap())
-                    });
+                    let c = std::array::from_fn(|k| f32::from_le_bytes(raw[k * 4..k * 4 + 4].try_into().unwrap()));
                     let max_val = match kind {
                         VectorTintKind::EmissiveColor => 64.0,
                         _ => 4.0,
                     };
-                    if !c.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= max_val)
-                        || (c[0] + c[1] + c[2]) <= 0.02
-                    {
+                    if !c.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= max_val) || (c[0] + c[1] + c[2]) <= 0.02 {
                         continue;
                     }
                     let score = base_score + depth_bonus;
@@ -1034,9 +1173,7 @@ pub fn resolve_material_pbr(
             }
 
             // DoubleVectorParameterValues (+0x210, stride 0x40: +0x00 FName, +0x10 FVector4d)
-            if let Some(dvec_arr) =
-                reader.read_tarray_header(cur + MAT_INSTANCE_DOUBLE_VECTOR_PARAMS)
-            {
+            if let Some(dvec_arr) = reader.read_tarray_header(cur + MAT_INSTANCE_DOUBLE_VECTOR_PARAMS) {
                 let count = (dvec_arr.num as usize).min(64);
                 for i in 0..count {
                     let elem = dvec_arr.data + (i as u64) * DOUBLE_VECTOR_PARAM_STRIDE;
@@ -1055,16 +1192,13 @@ pub fn resolve_material_pbr(
                     if !reader.read_bytes(elem + 0x10, &mut raw) {
                         continue;
                     }
-                    let c = std::array::from_fn(|k| {
-                        f64::from_le_bytes(raw[k * 8..k * 8 + 8].try_into().unwrap()) as f32
-                    });
+                    let c =
+                        std::array::from_fn(|k| f64::from_le_bytes(raw[k * 8..k * 8 + 8].try_into().unwrap()) as f32);
                     let max_val = match kind {
                         VectorTintKind::EmissiveColor => 64.0,
                         _ => 4.0,
                     };
-                    if !c.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= max_val)
-                        || (c[0] + c[1] + c[2]) <= 0.02
-                    {
+                    if !c.iter().all(|v| v.is_finite() && *v >= 0.0 && *v <= max_val) || (c[0] + c[1] + c[2]) <= 0.02 {
                         continue;
                     }
                     let score = base_score + depth_bonus;
@@ -1116,9 +1250,7 @@ pub fn resolve_material_pbr(
             || out.orm_texture_ptr == 0
             || out.emissive_texture_ptr == 0
         {
-            if let Some(ref_arr) =
-                reader.read_tarray_header(cur + MAT_INTERFACE_REFERENCED_DEFAULT_TEXTURES)
-            {
+            if let Some(ref_arr) = reader.read_tarray_header(cur + MAT_INTERFACE_REFERENCED_DEFAULT_TEXTURES) {
                 let count = (ref_arr.num as usize).min(64);
                 for i in 0..count {
                     let Some(tex_ptr) = reader.read_u64(ref_arr.data + (i as u64) * 8) else {
@@ -1179,9 +1311,7 @@ pub fn resolve_material_pbr(
         }
 
         if is_base_mat {
-            if nanite_override_candidate == 0
-                && reader.read_u8(cur + MAT_NANITE_OVERRIDE).unwrap_or(0) != 0
-            {
+            if nanite_override_candidate == 0 && reader.read_u8(cur + MAT_NANITE_OVERRIDE).unwrap_or(0) != 0 {
                 let ov = reader.read_u64(cur + MAT_NANITE_OVERRIDE + 0x08).unwrap_or(0);
                 if is_valid_user_range(ov, 0x1E8) {
                     nanite_override_candidate = ov;
@@ -1280,11 +1410,7 @@ pub fn resolve_material_pbr(
 
 /// Resolves blend mode, two-sidedness, base color tint, and best albedo `UTexture2D*`
 /// by walking a `UMaterialInterface` (`UMaterialInstance` parent chain -> base `UMaterial`).
-pub fn resolve_material(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    material_ptr: u64,
-) -> ResolvedMaterial {
+pub fn resolve_material(reader: &impl MemoryReader, exe_base: u64, material_ptr: u64) -> ResolvedMaterial {
     resolve_material_pbr(reader, exe_base, material_ptr).base
 }
 
@@ -1309,11 +1435,7 @@ fn read_utf16_zstring(reader: &impl MemoryReader, addr: u64, max_chars: usize) -
 
 /// Resolves an Unreal `EPixelFormat` ID by reading `GPixelFormats[fmt].Name` from `ArkAscended.exe`,
 /// with standard UE5 fallback IDs when `exe_base == 0` (offline tests).
-pub fn resolve_pixel_format(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    pixel_format: u32,
-) -> Option<PixelFormatKind> {
+pub fn resolve_pixel_format(reader: &impl MemoryReader, exe_base: u64, pixel_format: u32) -> Option<PixelFormatKind> {
     if exe_base != 0 && pixel_format < 128 {
         let entry = exe_base
             .checked_add(u64::from(globals::GPIXEL_FORMATS_RVA))?
@@ -1360,10 +1482,9 @@ pub fn expected_mip_bytes(width: u32, height: u32, format: PixelFormatKind) -> u
         PixelFormatKind::G8 => w * h,
         PixelFormatKind::G16 => w * h * 2,
         PixelFormatKind::Bc1 | PixelFormatKind::Bc4 => w.div_ceil(4) * h.div_ceil(4) * 8,
-        PixelFormatKind::Bc2
-        | PixelFormatKind::Bc3
-        | PixelFormatKind::Bc5
-        | PixelFormatKind::Bc7 => w.div_ceil(4) * h.div_ceil(4) * 16,
+        PixelFormatKind::Bc2 | PixelFormatKind::Bc3 | PixelFormatKind::Bc5 | PixelFormatKind::Bc7 => {
+            w.div_ceil(4) * h.div_ceil(4) * 16
+        }
     }
 }
 
@@ -1455,20 +1576,13 @@ fn read_bulk_data_bytes(
                         *b = [0xDE, 0xAD, 0xBE, 0xEF][i];
                     }
                 }
-                type BulkGetCopy = unsafe extern "system" fn(
-                    *const core::ffi::c_void,
-                    *mut *mut core::ffi::c_void,
-                    u8,
-                );
+                type BulkGetCopy = unsafe extern "system" fn(*const core::ffi::c_void, *mut *mut core::ffi::c_void, u8);
                 let get_copy: BulkGetCopy = unsafe { core::mem::transmute(fn_addr as usize) };
                 let mut dst_ptr = out.as_mut_ptr().cast::<core::ffi::c_void>();
                 unsafe {
                     get_copy(bulk_base as *const core::ffi::c_void, &mut dst_ptr, 0);
                 }
-                let untouched = out.len() >= 4
-                    && out
-                        .chunks_exact(4)
-                        .all(|c| c == [0xDE, 0xAD, 0xBE, 0xEF]);
+                let untouched = out.len() >= 4 && out.chunks_exact(4).all(|c| c == [0xDE, 0xAD, 0xBE, 0xEF]);
                 if !untouched {
                     return Some(out);
                 }
@@ -1598,10 +1712,7 @@ pub fn vt_get_tile_offset(
 fn pixel_format_block_layout(format: PixelFormatKind) -> Option<(u32, usize)> {
     match format {
         PixelFormatKind::Bc1 | PixelFormatKind::Bc4 => Some((4, 8)),
-        PixelFormatKind::Bc2
-        | PixelFormatKind::Bc3
-        | PixelFormatKind::Bc5
-        | PixelFormatKind::Bc7 => Some((4, 16)),
+        PixelFormatKind::Bc2 | PixelFormatKind::Bc3 | PixelFormatKind::Bc5 | PixelFormatKind::Bc7 => Some((4, 16)),
         PixelFormatKind::Bgra8 | PixelFormatKind::Rgba8 => Some((1, 4)),
         PixelFormatKind::G8 => Some((1, 1)),
         PixelFormatKind::G16 => Some((1, 2)),
@@ -1609,11 +1720,7 @@ fn pixel_format_block_layout(format: PixelFormatKind) -> Option<(u32, usize)> {
 }
 
 /// Reads header metadata and per-layer pixel formats from a UE5 `FVirtualTextureBuiltData`.
-pub fn read_virtual_texture_info(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    vt_ptr: u64,
-) -> Option<VirtualTextureInfo> {
+pub fn read_virtual_texture_info(reader: &impl MemoryReader, exe_base: u64, vt_ptr: u64) -> Option<VirtualTextureInfo> {
     if !is_valid_user_range(vt_ptr, 0x128) {
         return None;
     }
@@ -1666,11 +1773,7 @@ pub fn read_virtual_texture_info(
 }
 
 /// Inspects whether a `UTexture2D*` is backed by a UE5 Virtual Texture and returns its metadata.
-pub fn read_texture2d_vt_info(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    tex_ptr: u64,
-) -> Option<VirtualTextureInfo> {
+pub fn read_texture2d_vt_info(reader: &impl MemoryReader, exe_base: u64, tex_ptr: u64) -> Option<VirtualTextureInfo> {
     if !is_valid_user_range(tex_ptr, 0x168) {
         return None;
     }
@@ -1733,8 +1836,7 @@ fn fill_missing_vt_tiles_from_coarse(
                     let lx = (hx * lo_bx / hi_bx).min(lo_bx - 1);
                     let src = ly * lo_row + lx * block_bytes;
                     let dst = hy * hi_row + hx * block_bytes;
-                    high.bytes[dst..dst + block_bytes]
-                        .copy_from_slice(&coarse.bytes[src..src + block_bytes]);
+                    high.bytes[dst..dst + block_bytes].copy_from_slice(&coarse.bytes[src..src + block_bytes]);
                 }
             }
         }
@@ -1759,9 +1861,7 @@ pub fn read_virtual_texture_layer_mip(
     }
     let format = info.layer_formats[layer_index as usize]?;
     let (block_dim, block_bytes) = pixel_format_block_layout(format)?;
-    let padded_tile = info
-        .tile_size
-        .checked_add(info.tile_border.checked_mul(2)?)?;
+    let padded_tile = info.tile_size.checked_add(info.tile_border.checked_mul(2)?)?;
     if padded_tile == 0 {
         return None;
     }
@@ -1778,8 +1878,7 @@ pub fn read_virtual_texture_layer_mip(
         return None;
     }
     let chunk_index_per_mip = read_u32_tarray(reader, vt_ptr + VT_CHUNK_INDEX_PER_MIP, 32)?;
-    let tile_offset_in_chunk = read_u32_tarray(reader, vt_ptr + VT_TILE_OFFSET_IN_CHUNK, 1 << 18)
-        .unwrap_or_default();
+    let tile_offset_in_chunk = read_u32_tarray(reader, vt_ptr + VT_TILE_OFFSET_IN_CHUNK, 1 << 18).unwrap_or_default();
     let tile_index_per_mip = if !tile_offset_in_chunk.is_empty() {
         read_u32_tarray(reader, vt_ptr + VT_TILE_INDEX_PER_MIP, 32)?
     } else {
@@ -1843,8 +1942,7 @@ pub fn read_virtual_texture_layer_mip(
         if !is_valid_user_range(chunk_addr, VT_CHUNK_STRIDE as usize) {
             continue;
         }
-        let Some(chunk_size_in_bytes) = reader.read_u32_le(chunk_addr + VT_CHUNK_SIZE_IN_BYTES)
-        else {
+        let Some(chunk_size_in_bytes) = reader.read_u32_le(chunk_addr + VT_CHUNK_SIZE_IN_BYTES) else {
             continue;
         };
         let codec = reader
@@ -1864,9 +1962,7 @@ pub fn read_virtual_texture_layer_mip(
                         vt_ptr + VT_LAYER_FALLBACK_COLORS + u64::from(layer_index) * 16,
                         &mut raw,
                     ) {
-                        let f = |i: usize| {
-                            f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap())
-                        };
+                        let f = |i: usize| f32::from_le_bytes(raw[i * 4..i * 4 + 4].try_into().unwrap());
                         let conv = |lin: f32| -> u8 {
                             let c = lin.clamp(0.0, 1.0);
                             let v = if linear_layer { c } else { c.powf(1.0 / 2.2) };
@@ -1897,8 +1993,7 @@ pub fn read_virtual_texture_layer_mip(
             continue;
         }
         // Allow up to 32 MB VT chunks so high-res 512x512 / 1024x1024 multi-layer chunks are never skipped!
-        let Some(chunk_bytes) = read_bulk_data_bytes(reader, exe_base, chunk_addr, 32 * 1024 * 1024)
-        else {
+        let Some(chunk_bytes) = read_bulk_data_bytes(reader, exe_base, chunk_addr, 32 * 1024 * 1024) else {
             continue;
         };
 
@@ -1907,8 +2002,7 @@ pub fn read_virtual_texture_layer_mip(
                 continue;
             }
             let tod = tile_offset_data_hdr.data + u64::from(v_level) * VT_TILE_OFFSET_DATA_STRIDE;
-            let Some(addrs) = read_u32_tarray(reader, tod + VT_TILE_OFFSET_ADDRESSES, 1 << 16)
-            else {
+            let Some(addrs) = read_u32_tarray(reader, tod + VT_TILE_OFFSET_ADDRESSES, 1 << 16) else {
                 continue;
             };
             let Some(offs) = read_u32_tarray(reader, tod + VT_TILE_OFFSET_OFFSETS, 1 << 16) else {
@@ -1964,9 +2058,7 @@ pub fn read_virtual_texture_layer_mip(
                     let dst_by0 = ((ty * info.tile_size) / block_dim) as usize;
 
                     for by in 0..copy_by {
-                        let src_off = tile_off
-                            + (border_blocks + by) * src_row_bytes
-                            + border_blocks * block_bytes;
+                        let src_off = tile_off + (border_blocks + by) * src_row_bytes + border_blocks * block_bytes;
                         let dst_off = (dst_by0 + by) * dst_row_bytes + dst_bx0 * block_bytes;
                         out_bytes[dst_off..dst_off + copy_row_bytes]
                             .copy_from_slice(&chunk_bytes[src_off..src_off + copy_row_bytes]);
@@ -2028,8 +2120,7 @@ pub fn read_virtual_texture_layer_mip(
                     for py in 0..copy_h {
                         let src_off = (b_px + py) * pad_stride + b_px * 4;
                         let dst_off = (dst_y0 + py) * dst_row_bytes + dst_x0 * 4;
-                        out_bytes[dst_off..dst_off + copy_w * 4]
-                            .copy_from_slice(&rgba[src_off..src_off + copy_w * 4]);
+                        out_bytes[dst_off..dst_off + copy_w * 4].copy_from_slice(&rgba[src_off..src_off + copy_w * 4]);
                     }
                     present[(ty * tiles_x + tx) as usize] = true;
                     valid_tiles += 1;
@@ -2111,9 +2202,7 @@ pub fn read_texture2d_mip_layer_ex(
     // Check Virtual Texture path first when VTData != 0.
     let vt_ptr = reader.read_u64(platform + PLATFORM_DATA_VT_DATA).unwrap_or(0);
     if vt_ptr != 0 {
-        if let Some(vt_mip) =
-            read_virtual_texture_layer_mip(reader, exe_base, vt_ptr, layer_index, max_dim)
-        {
+        if let Some(vt_mip) = read_virtual_texture_layer_mip(reader, exe_base, vt_ptr, layer_index, max_dim) {
             return Some((vt_mip, true));
         }
     }
@@ -2307,11 +2396,7 @@ fn rgb565_to_rgb8(c: u16) -> [u8; 3] {
     let r5 = ((c >> 11) & 0x1F) as u8;
     let g6 = ((c >> 5) & 0x3F) as u8;
     let b5 = (c & 0x1F) as u8;
-    [
-        (r5 << 3) | (r5 >> 2),
-        (g6 << 2) | (g6 >> 4),
-        (b5 << 3) | (b5 >> 2),
-    ]
+    [(r5 << 3) | (r5 >> 2), (g6 << 2) | (g6 >> 4), (b5 << 3) | (b5 >> 2)]
 }
 
 /// Decodes a single 4x4 BC1 (DXT1) 8-byte block into 16 RGBA8 pixels (row-major).
@@ -2327,14 +2412,22 @@ fn decode_bc1_block_mode(block: &[u8; 8], force_four_color: bool) -> [[u8; 4]; 1
     let c0 = rgb565_to_rgb8(c0_raw);
     let c1 = rgb565_to_rgb8(c1_raw);
     let palette: [[u8; 4]; 4] = if force_four_color || c0_raw > c1_raw {
-        let lerp = |a: u8, b: u8, wa: u16, wb: u16| -> u8 {
-            ((u16::from(a) * wa + u16::from(b) * wb + 1) / 3) as u8
-        };
+        let lerp = |a: u8, b: u8, wa: u16, wb: u16| -> u8 { ((u16::from(a) * wa + u16::from(b) * wb + 1) / 3) as u8 };
         [
             [c0[0], c0[1], c0[2], 255],
             [c1[0], c1[1], c1[2], 255],
-            [lerp(c0[0], c1[0], 2, 1), lerp(c0[1], c1[1], 2, 1), lerp(c0[2], c1[2], 2, 1), 255],
-            [lerp(c0[0], c1[0], 1, 2), lerp(c0[1], c1[1], 1, 2), lerp(c0[2], c1[2], 1, 2), 255],
+            [
+                lerp(c0[0], c1[0], 2, 1),
+                lerp(c0[1], c1[1], 2, 1),
+                lerp(c0[2], c1[2], 2, 1),
+                255,
+            ],
+            [
+                lerp(c0[0], c1[0], 1, 2),
+                lerp(c0[1], c1[1], 1, 2),
+                lerp(c0[2], c1[2], 1, 2),
+                255,
+            ],
         ]
     } else {
         let mid = |a: u8, b: u8| -> u8 { ((u16::from(a) + u16::from(b)) / 2) as u8 };
@@ -2358,13 +2451,11 @@ pub fn decode_bc4_channel(block: &[u8; 8]) -> [u8; 16] {
     lut[1] = a1;
     if a0 > a1 {
         for i in 1..7u16 {
-            lut[(i + 1) as usize] =
-                (((7 - i) * u16::from(a0) + i * u16::from(a1) + 3) / 7) as u8;
+            lut[(i + 1) as usize] = (((7 - i) * u16::from(a0) + i * u16::from(a1) + 3) / 7) as u8;
         }
     } else {
         for i in 1..5u16 {
-            lut[(i + 1) as usize] =
-                (((5 - i) * u16::from(a0) + i * u16::from(a1) + 2) / 5) as u8;
+            lut[(i + 1) as usize] = (((5 - i) * u16::from(a0) + i * u16::from(a1) + 2) / 5) as u8;
         }
         lut[6] = 0;
         lut[7] = 255;
@@ -2477,159 +2568,153 @@ const fn pack_bc7_p3(cells: [u8; 16]) -> u32 {
 
 /// Official Khronos `ARB_texture_compression_bptc` Table.P2 (64 two-subset 4x4 partitions).
 pub(super) const BC7_PART2: [u16; 64] = [
-    pack_bc7_p2([0,0,1,1,0,0,1,1,0,0,1,1,0,0,1,1]),
-    pack_bc7_p2([0,0,0,1,0,0,0,1,0,0,0,1,0,0,0,1]),
-    pack_bc7_p2([0,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1]),
-    pack_bc7_p2([0,0,0,1,0,0,1,1,0,0,1,1,0,1,1,1]),
-    pack_bc7_p2([0,0,0,0,0,0,0,1,0,0,0,1,0,0,1,1]),
-    pack_bc7_p2([0,0,1,1,0,1,1,1,0,1,1,1,1,1,1,1]),
-    pack_bc7_p2([0,0,0,1,0,0,1,1,0,1,1,1,1,1,1,1]),
-    pack_bc7_p2([0,0,0,0,0,0,0,1,0,0,1,1,0,1,1,1]),
-    pack_bc7_p2([0,0,0,0,0,0,0,0,0,0,0,1,0,0,1,1]),
-    pack_bc7_p2([0,0,1,1,0,1,1,1,1,1,1,1,1,1,1,1]),
-    pack_bc7_p2([0,0,0,0,0,0,0,1,0,1,1,1,1,1,1,1]),
-    pack_bc7_p2([0,0,0,0,0,0,0,0,0,0,0,1,0,1,1,1]),
-    pack_bc7_p2([0,0,0,1,0,1,1,1,1,1,1,1,1,1,1,1]),
-    pack_bc7_p2([0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1]),
-    pack_bc7_p2([0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1]),
-    pack_bc7_p2([0,0,0,0,0,0,0,0,0,0,0,0,1,1,1,1]),
-    pack_bc7_p2([0,0,0,0,1,0,0,0,1,1,1,0,1,1,1,1]),
-    pack_bc7_p2([0,1,1,1,0,0,0,1,0,0,0,0,0,0,0,0]),
-    pack_bc7_p2([0,0,0,0,0,0,0,0,1,0,0,0,1,1,1,0]),
-    pack_bc7_p2([0,1,1,1,0,0,1,1,0,0,0,1,0,0,0,0]),
-    pack_bc7_p2([0,0,1,1,0,0,0,1,0,0,0,0,0,0,0,0]),
-    pack_bc7_p2([0,0,0,0,1,0,0,0,1,1,0,0,1,1,1,0]),
-    pack_bc7_p2([0,0,0,0,0,0,0,0,1,0,0,0,1,1,0,0]),
-    pack_bc7_p2([0,1,1,1,0,0,1,1,0,0,1,1,0,0,0,1]),
-    pack_bc7_p2([0,0,1,1,0,0,0,1,0,0,0,1,0,0,0,0]),
-    pack_bc7_p2([0,0,0,0,1,0,0,0,1,0,0,0,1,1,0,0]),
-    pack_bc7_p2([0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,0]),
-    pack_bc7_p2([0,0,1,1,0,1,1,0,0,1,1,0,1,1,0,0]),
-    pack_bc7_p2([0,0,0,1,0,1,1,1,1,1,1,0,1,0,0,0]),
-    pack_bc7_p2([0,0,0,0,1,1,1,1,1,1,1,1,0,0,0,0]),
-    pack_bc7_p2([0,1,1,1,0,0,0,1,1,0,0,0,1,1,1,0]),
-    pack_bc7_p2([0,0,1,1,1,0,0,1,1,0,0,1,1,1,0,0]),
-    pack_bc7_p2([0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,1]),
-    pack_bc7_p2([0,0,0,0,1,1,1,1,0,0,0,0,1,1,1,1]),
-    pack_bc7_p2([0,1,0,1,1,0,1,0,0,1,0,1,1,0,1,0]),
-    pack_bc7_p2([0,0,1,1,0,0,1,1,1,1,0,0,1,1,0,0]),
-    pack_bc7_p2([0,0,1,1,1,1,0,0,0,0,1,1,1,1,0,0]),
-    pack_bc7_p2([0,1,0,1,0,1,0,1,1,0,1,0,1,0,1,0]),
-    pack_bc7_p2([0,1,1,0,1,0,0,1,0,1,1,0,1,0,0,1]),
-    pack_bc7_p2([0,1,0,1,1,0,1,0,1,0,1,0,0,1,0,1]),
-    pack_bc7_p2([0,1,1,1,0,0,1,1,1,1,0,0,1,1,1,0]),
-    pack_bc7_p2([0,0,0,1,0,0,1,1,1,1,0,0,1,0,0,0]),
-    pack_bc7_p2([0,0,1,1,0,0,1,0,0,1,0,0,1,1,0,0]),
-    pack_bc7_p2([0,0,1,1,1,0,1,1,1,1,0,1,1,1,0,0]),
-    pack_bc7_p2([0,1,1,0,1,0,0,1,1,0,0,1,0,1,1,0]),
-    pack_bc7_p2([0,0,1,1,1,1,0,0,1,1,0,0,0,0,1,1]),
-    pack_bc7_p2([0,1,1,0,0,1,1,0,1,0,0,1,1,0,0,1]),
-    pack_bc7_p2([0,0,0,0,0,1,1,0,0,1,1,0,0,0,0,0]),
-    pack_bc7_p2([0,1,0,0,1,1,1,0,0,1,0,0,0,0,0,0]),
-    pack_bc7_p2([0,0,1,0,0,1,1,1,0,0,1,0,0,0,0,0]),
-    pack_bc7_p2([0,0,0,0,0,0,1,0,0,1,1,1,0,0,1,0]),
-    pack_bc7_p2([0,0,0,0,0,1,0,0,1,1,1,0,0,1,0,0]),
-    pack_bc7_p2([0,1,1,0,1,1,0,0,1,0,0,1,0,0,1,1]),
-    pack_bc7_p2([0,0,1,1,0,1,1,0,1,1,0,0,1,0,0,1]),
-    pack_bc7_p2([0,1,1,0,0,0,1,1,1,0,0,1,1,1,0,0]),
-    pack_bc7_p2([0,0,1,1,1,0,0,1,1,1,0,0,0,1,1,0]),
-    pack_bc7_p2([0,1,1,0,1,1,0,0,1,1,0,0,1,0,0,1]),
-    pack_bc7_p2([0,1,1,0,0,0,1,1,0,0,1,1,1,0,0,1]),
-    pack_bc7_p2([0,1,1,1,1,1,1,0,1,0,0,0,0,0,0,1]),
-    pack_bc7_p2([0,0,0,1,1,0,0,0,1,1,1,0,0,1,1,1]),
-    pack_bc7_p2([0,0,0,0,1,1,1,1,0,0,1,1,0,0,1,1]),
-    pack_bc7_p2([0,0,1,1,0,0,1,1,1,1,1,1,0,0,0,0]),
-    pack_bc7_p2([0,0,1,0,0,0,1,0,1,1,1,0,1,1,1,0]),
-    pack_bc7_p2([0,1,0,0,0,1,0,0,0,1,1,1,0,1,1,1]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1]),
+    pack_bc7_p2([0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0]),
+    pack_bc7_p2([0, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 1]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 0, 0, 1, 0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 1, 1, 1, 0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1]),
+    pack_bc7_p2([0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0]),
+    pack_bc7_p2([0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1]),
+    pack_bc7_p2([0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1]),
+    pack_bc7_p2([0, 1, 1, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 1, 0]),
+    pack_bc7_p2([0, 0, 0, 1, 0, 0, 1, 1, 1, 1, 0, 0, 1, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, 1, 1, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 1]),
+    pack_bc7_p2([0, 1, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 0, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0]),
+    pack_bc7_p2([0, 0, 0, 0, 0, 1, 0, 0, 1, 1, 1, 0, 0, 1, 0, 0]),
+    pack_bc7_p2([0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 1]),
+    pack_bc7_p2([0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0]),
+    pack_bc7_p2([0, 0, 1, 1, 1, 0, 0, 1, 1, 1, 0, 0, 0, 1, 1, 0]),
+    pack_bc7_p2([0, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 1]),
+    pack_bc7_p2([0, 1, 1, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 0, 1]),
+    pack_bc7_p2([0, 1, 1, 1, 1, 1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1]),
+    pack_bc7_p2([0, 0, 0, 1, 1, 0, 0, 0, 1, 1, 1, 0, 0, 1, 1, 1]),
+    pack_bc7_p2([0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1]),
+    pack_bc7_p2([0, 0, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0]),
+    pack_bc7_p2([0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0]),
+    pack_bc7_p2([0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 0, 1, 1, 1]),
 ];
 
 /// Official Khronos `ARB_texture_compression_bptc` Table.P3 (64 three-subset 4x4 partitions).
 pub(super) const BC7_PART3: [u32; 64] = [
-    pack_bc7_p3([0,0,1,1,0,0,1,1,0,2,2,1,2,2,2,2]),
-    pack_bc7_p3([0,0,0,1,0,0,1,1,2,2,1,1,2,2,2,1]),
-    pack_bc7_p3([0,0,0,0,2,0,0,1,2,2,1,1,2,2,1,1]),
-    pack_bc7_p3([0,2,2,2,0,0,2,2,0,0,1,1,0,1,1,1]),
-    pack_bc7_p3([0,0,0,0,0,0,0,0,1,1,2,2,1,1,2,2]),
-    pack_bc7_p3([0,0,1,1,0,0,1,1,0,0,2,2,0,0,2,2]),
-    pack_bc7_p3([0,0,2,2,0,0,2,2,1,1,1,1,1,1,1,1]),
-    pack_bc7_p3([0,0,1,1,0,0,1,1,2,2,1,1,2,2,1,1]),
-    pack_bc7_p3([0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2]),
-    pack_bc7_p3([0,0,0,0,1,1,1,1,1,1,1,1,2,2,2,2]),
-    pack_bc7_p3([0,0,0,0,1,1,1,1,2,2,2,2,2,2,2,2]),
-    pack_bc7_p3([0,0,1,2,0,0,1,2,0,0,1,2,0,0,1,2]),
-    pack_bc7_p3([0,1,1,2,0,1,1,2,0,1,1,2,0,1,1,2]),
-    pack_bc7_p3([0,1,2,2,0,1,2,2,0,1,2,2,0,1,2,2]),
-    pack_bc7_p3([0,0,1,1,0,1,1,2,1,1,2,2,1,2,2,2]),
-    pack_bc7_p3([0,0,1,1,2,0,0,1,2,2,0,0,2,2,2,0]),
-    pack_bc7_p3([0,0,0,1,0,0,1,1,0,1,1,2,1,1,2,2]),
-    pack_bc7_p3([0,1,1,1,0,0,1,1,2,0,0,1,2,2,0,0]),
-    pack_bc7_p3([0,0,0,0,1,1,2,2,1,1,2,2,1,1,2,2]),
-    pack_bc7_p3([0,0,2,2,0,0,2,2,0,0,2,2,1,1,1,1]),
-    pack_bc7_p3([0,1,1,1,0,1,1,1,0,2,2,2,0,2,2,2]),
-    pack_bc7_p3([0,0,0,1,0,0,0,1,2,2,2,1,2,2,2,1]),
-    pack_bc7_p3([0,0,0,0,0,0,1,1,0,1,2,2,0,1,2,2]),
-    pack_bc7_p3([0,0,0,0,1,1,0,0,2,2,1,0,2,2,1,0]),
-    pack_bc7_p3([0,1,2,2,0,1,2,2,0,0,1,1,0,0,0,0]),
-    pack_bc7_p3([0,0,1,2,0,0,1,2,1,1,2,2,2,2,2,2]),
-    pack_bc7_p3([0,1,1,0,1,2,2,1,1,2,2,1,0,1,1,0]),
-    pack_bc7_p3([0,0,0,0,0,1,1,0,1,2,2,1,1,2,2,1]),
-    pack_bc7_p3([0,0,2,2,1,1,0,2,1,1,0,2,0,0,2,2]),
-    pack_bc7_p3([0,1,1,0,0,1,1,0,2,0,0,2,2,2,2,2]),
-    pack_bc7_p3([0,0,1,1,0,1,2,2,0,1,2,2,0,0,1,1]),
-    pack_bc7_p3([0,0,0,0,2,0,0,0,2,2,1,1,2,2,2,1]),
-    pack_bc7_p3([0,0,0,0,0,0,0,2,1,1,2,2,1,2,2,2]),
-    pack_bc7_p3([0,2,2,2,0,0,2,2,0,0,1,2,0,0,1,1]),
-    pack_bc7_p3([0,0,1,1,0,0,1,2,0,0,2,2,0,2,2,2]),
-    pack_bc7_p3([0,1,2,0,0,1,2,0,0,1,2,0,0,1,2,0]),
-    pack_bc7_p3([0,0,0,0,1,1,1,1,2,2,2,2,0,0,0,0]),
-    pack_bc7_p3([0,1,2,0,1,2,0,1,2,0,1,2,0,1,2,0]),
-    pack_bc7_p3([0,1,2,0,2,0,1,2,1,2,0,1,0,1,2,0]),
-    pack_bc7_p3([0,0,1,1,2,2,0,0,1,1,2,2,0,0,1,1]),
-    pack_bc7_p3([0,0,1,1,1,1,2,2,2,2,0,0,0,0,1,1]),
-    pack_bc7_p3([0,1,0,1,0,1,0,1,2,2,2,2,2,2,2,2]),
-    pack_bc7_p3([0,0,0,0,0,0,0,0,2,1,2,1,2,1,2,1]),
-    pack_bc7_p3([0,0,2,2,1,1,2,2,0,0,2,2,1,1,2,2]),
-    pack_bc7_p3([0,0,2,2,0,0,1,1,0,0,2,2,0,0,1,1]),
-    pack_bc7_p3([0,2,2,0,1,2,2,1,0,2,2,0,1,2,2,1]),
-    pack_bc7_p3([0,1,0,1,2,2,2,2,2,2,2,2,0,1,0,1]),
-    pack_bc7_p3([0,0,0,0,2,1,2,1,2,1,2,1,2,1,2,1]),
-    pack_bc7_p3([0,1,0,1,0,1,0,1,0,1,0,1,2,2,2,2]),
-    pack_bc7_p3([0,2,2,2,0,1,1,1,0,2,2,2,0,1,1,1]),
-    pack_bc7_p3([0,0,0,2,1,1,1,2,0,0,0,2,1,1,1,2]),
-    pack_bc7_p3([0,0,0,0,2,1,1,2,2,1,1,2,2,1,1,2]),
-    pack_bc7_p3([0,2,2,2,0,1,1,1,0,1,1,1,0,2,2,2]),
-    pack_bc7_p3([0,0,0,2,1,1,1,2,1,1,1,2,0,0,0,2]),
-    pack_bc7_p3([0,1,1,0,0,1,1,0,0,1,1,0,2,2,2,2]),
-    pack_bc7_p3([0,0,0,0,0,0,0,0,2,1,1,2,2,1,1,2]),
-    pack_bc7_p3([0,1,1,0,0,1,1,0,2,2,2,2,2,2,2,2]),
-    pack_bc7_p3([0,0,2,2,0,0,1,1,0,0,1,1,0,0,2,2]),
-    pack_bc7_p3([0,0,2,2,1,1,2,2,1,1,2,2,0,0,2,2]),
-    pack_bc7_p3([0,0,0,0,0,0,0,0,0,0,0,0,2,1,1,2]),
-    pack_bc7_p3([0,0,0,2,0,0,0,1,0,0,0,2,0,0,0,1]),
-    pack_bc7_p3([0,2,2,2,1,2,2,2,0,2,2,2,1,2,2,2]),
-    pack_bc7_p3([0,1,0,1,2,2,2,2,2,2,2,2,2,2,2,2]),
-    pack_bc7_p3([0,1,1,1,2,0,1,1,2,2,0,1,2,2,2,0]),
+    pack_bc7_p3([0, 0, 1, 1, 0, 0, 1, 1, 0, 2, 2, 1, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 1, 0, 0, 1, 1, 2, 2, 1, 1, 2, 2, 2, 1]),
+    pack_bc7_p3([0, 0, 0, 0, 2, 0, 0, 1, 2, 2, 1, 1, 2, 2, 1, 1]),
+    pack_bc7_p3([0, 2, 2, 2, 0, 0, 2, 2, 0, 0, 1, 1, 0, 1, 1, 1]),
+    pack_bc7_p3([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 1, 1, 2, 2]),
+    pack_bc7_p3([0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 2, 2]),
+    pack_bc7_p3([0, 0, 2, 2, 0, 0, 2, 2, 1, 1, 1, 1, 1, 1, 1, 1]),
+    pack_bc7_p3([0, 0, 1, 1, 0, 0, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1]),
+    pack_bc7_p3([0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2]),
+    pack_bc7_p3([0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 1, 2, 0, 1, 1, 2]),
+    pack_bc7_p3([0, 1, 2, 2, 0, 1, 2, 2, 0, 1, 2, 2, 0, 1, 2, 2]),
+    pack_bc7_p3([0, 0, 1, 1, 0, 1, 1, 2, 1, 1, 2, 2, 1, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 1, 1, 2, 0, 0, 1, 2, 2, 0, 0, 2, 2, 2, 0]),
+    pack_bc7_p3([0, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 2, 1, 1, 2, 2]),
+    pack_bc7_p3([0, 1, 1, 1, 0, 0, 1, 1, 2, 0, 0, 1, 2, 2, 0, 0]),
+    pack_bc7_p3([0, 0, 0, 0, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2, 2]),
+    pack_bc7_p3([0, 0, 2, 2, 0, 0, 2, 2, 0, 0, 2, 2, 1, 1, 1, 1]),
+    pack_bc7_p3([0, 1, 1, 1, 0, 1, 1, 1, 0, 2, 2, 2, 0, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 1, 0, 0, 0, 1, 2, 2, 2, 1, 2, 2, 2, 1]),
+    pack_bc7_p3([0, 0, 0, 0, 0, 0, 1, 1, 0, 1, 2, 2, 0, 1, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 0, 1, 1, 0, 0, 2, 2, 1, 0, 2, 2, 1, 0]),
+    pack_bc7_p3([0, 1, 2, 2, 0, 1, 2, 2, 0, 0, 1, 1, 0, 0, 0, 0]),
+    pack_bc7_p3([0, 0, 1, 2, 0, 0, 1, 2, 1, 1, 2, 2, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 1, 1, 0, 1, 2, 2, 1, 1, 2, 2, 1, 0, 1, 1, 0]),
+    pack_bc7_p3([0, 0, 0, 0, 0, 1, 1, 0, 1, 2, 2, 1, 1, 2, 2, 1]),
+    pack_bc7_p3([0, 0, 2, 2, 1, 1, 0, 2, 1, 1, 0, 2, 0, 0, 2, 2]),
+    pack_bc7_p3([0, 1, 1, 0, 0, 1, 1, 0, 2, 0, 0, 2, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 1, 1, 0, 1, 2, 2, 0, 1, 2, 2, 0, 0, 1, 1]),
+    pack_bc7_p3([0, 0, 0, 0, 2, 0, 0, 0, 2, 2, 1, 1, 2, 2, 2, 1]),
+    pack_bc7_p3([0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 2, 2, 1, 2, 2, 2]),
+    pack_bc7_p3([0, 2, 2, 2, 0, 0, 2, 2, 0, 0, 1, 2, 0, 0, 1, 1]),
+    pack_bc7_p3([0, 0, 1, 1, 0, 0, 1, 2, 0, 0, 2, 2, 0, 2, 2, 2]),
+    pack_bc7_p3([0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0, 0, 1, 2, 0]),
+    pack_bc7_p3([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 0, 0, 0, 0]),
+    pack_bc7_p3([0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2, 0]),
+    pack_bc7_p3([0, 1, 2, 0, 2, 0, 1, 2, 1, 2, 0, 1, 0, 1, 2, 0]),
+    pack_bc7_p3([0, 0, 1, 1, 2, 2, 0, 0, 1, 1, 2, 2, 0, 0, 1, 1]),
+    pack_bc7_p3([0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 0, 0, 0, 0, 1, 1]),
+    pack_bc7_p3([0, 1, 0, 1, 0, 1, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 2, 1, 2, 1, 2, 1]),
+    pack_bc7_p3([0, 0, 2, 2, 1, 1, 2, 2, 0, 0, 2, 2, 1, 1, 2, 2]),
+    pack_bc7_p3([0, 0, 2, 2, 0, 0, 1, 1, 0, 0, 2, 2, 0, 0, 1, 1]),
+    pack_bc7_p3([0, 2, 2, 0, 1, 2, 2, 1, 0, 2, 2, 0, 1, 2, 2, 1]),
+    pack_bc7_p3([0, 1, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 0, 1, 0, 1]),
+    pack_bc7_p3([0, 0, 0, 0, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1]),
+    pack_bc7_p3([0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 2, 2, 2, 0, 1, 1, 1, 0, 2, 2, 2, 0, 1, 1, 1]),
+    pack_bc7_p3([0, 0, 0, 2, 1, 1, 1, 2, 0, 0, 0, 2, 1, 1, 1, 2]),
+    pack_bc7_p3([0, 0, 0, 0, 2, 1, 1, 2, 2, 1, 1, 2, 2, 1, 1, 2]),
+    pack_bc7_p3([0, 2, 2, 2, 0, 1, 1, 1, 0, 1, 1, 1, 0, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 2, 1, 1, 1, 2, 1, 1, 1, 2, 0, 0, 0, 2]),
+    pack_bc7_p3([0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 2, 2, 1, 1, 2]),
+    pack_bc7_p3([0, 1, 1, 0, 0, 1, 1, 0, 2, 2, 2, 2, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 0, 2, 2, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 2, 2]),
+    pack_bc7_p3([0, 0, 2, 2, 1, 1, 2, 2, 1, 1, 2, 2, 0, 0, 2, 2]),
+    pack_bc7_p3([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 1, 2]),
+    pack_bc7_p3([0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 1]),
+    pack_bc7_p3([0, 2, 2, 2, 1, 2, 2, 2, 0, 2, 2, 2, 1, 2, 2, 2]),
+    pack_bc7_p3([0, 1, 0, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2]),
+    pack_bc7_p3([0, 1, 1, 1, 2, 0, 1, 1, 2, 2, 0, 1, 2, 2, 2, 0]),
 ];
 
 pub(super) const BC7_ANCHOR2: [u8; 64] = [
-    15,15,15,15,15,15,15,15, 15,15,15,15,15,15,15,15,
-    15, 2, 8, 2, 2, 8, 8,15,  2, 8, 2, 2, 8, 8, 2, 2,
-    15,15, 6, 8, 2, 8,15,15,  2, 8, 2, 2, 2,15,15, 6,
-     6, 2, 6, 8,15,15, 2, 2, 15,15,15,15,15, 2, 2,15,
+    15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 2, 8, 2, 2, 8, 8, 15, 2, 8, 2, 2, 8, 8, 2, 2,
+    15, 15, 6, 8, 2, 8, 15, 15, 2, 8, 2, 2, 2, 15, 15, 6, 6, 2, 6, 8, 15, 15, 2, 2, 15, 15, 15, 15, 15, 2, 2, 15,
 ];
 
 pub(super) const BC7_ANCHOR3_1: [u8; 64] = [
-     3, 3,15,15, 8, 3,15,15,  8, 8, 6, 6, 6, 5, 3, 3,
-     3, 3, 8,15, 3, 3, 6,10,  5, 8, 8, 6, 8, 5,15,15,
-     8,15, 3, 5, 6,10, 8,15, 15, 3,15, 5,15,15,15,15,
-     3,15, 5, 5, 5, 8, 5,10,  5,10, 8,13,15,12, 3, 3,
+    3, 3, 15, 15, 8, 3, 15, 15, 8, 8, 6, 6, 6, 5, 3, 3, 3, 3, 8, 15, 3, 3, 6, 10, 5, 8, 8, 6, 8, 5, 15, 15, 8, 15, 3,
+    5, 6, 10, 8, 15, 15, 3, 15, 5, 15, 15, 15, 15, 3, 15, 5, 5, 5, 8, 5, 10, 5, 10, 8, 13, 15, 12, 3, 3,
 ];
 
 pub(super) const BC7_ANCHOR3_2: [u8; 64] = [
-    15, 8, 8, 3,15,15, 3, 8, 15,15,15,15,15,15,15, 8,
-    15, 8,15, 3,15, 8,15, 8,  3,15, 6,10,15,15,10, 8,
-    15, 3,15,10,10, 8, 9,10,  6,15, 8,15, 3, 6, 6, 8,
-    15, 3,15,15,15,15,15,15, 15,15,15,15, 3,15,15, 8,
+    15, 8, 8, 3, 15, 15, 3, 8, 15, 15, 15, 15, 15, 15, 15, 8, 15, 8, 15, 3, 15, 8, 15, 8, 3, 15, 6, 10, 15, 15, 10, 8,
+    15, 3, 15, 10, 10, 8, 9, 10, 6, 15, 8, 15, 3, 6, 6, 8, 15, 3, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 3, 15, 15, 8,
 ];
 
 const BC7_WEIGHTS2: [u16; 4] = [0, 21, 43, 64];
@@ -2650,14 +2735,102 @@ struct Bc7ModeDesc {
 }
 
 const BC7_MODES: [Bc7ModeDesc; 8] = [
-    Bc7ModeDesc { ns: 3, pb: 4, rb: 0, isb: 0, cb: 4, ab: 0, epb: true,  spb: false, ib: 3, ib2: 0 },
-    Bc7ModeDesc { ns: 2, pb: 6, rb: 0, isb: 0, cb: 6, ab: 0, epb: false, spb: true,  ib: 3, ib2: 0 },
-    Bc7ModeDesc { ns: 3, pb: 6, rb: 0, isb: 0, cb: 5, ab: 0, epb: false, spb: false, ib: 2, ib2: 0 },
-    Bc7ModeDesc { ns: 2, pb: 6, rb: 0, isb: 0, cb: 7, ab: 0, epb: true,  spb: false, ib: 2, ib2: 0 },
-    Bc7ModeDesc { ns: 1, pb: 0, rb: 2, isb: 1, cb: 5, ab: 6, epb: false, spb: false, ib: 2, ib2: 3 },
-    Bc7ModeDesc { ns: 1, pb: 0, rb: 2, isb: 0, cb: 7, ab: 8, epb: false, spb: false, ib: 2, ib2: 2 },
-    Bc7ModeDesc { ns: 1, pb: 0, rb: 0, isb: 0, cb: 7, ab: 7, epb: true,  spb: false, ib: 4, ib2: 0 },
-    Bc7ModeDesc { ns: 2, pb: 6, rb: 0, isb: 0, cb: 5, ab: 5, epb: true,  spb: false, ib: 2, ib2: 0 },
+    Bc7ModeDesc {
+        ns: 3,
+        pb: 4,
+        rb: 0,
+        isb: 0,
+        cb: 4,
+        ab: 0,
+        epb: true,
+        spb: false,
+        ib: 3,
+        ib2: 0,
+    },
+    Bc7ModeDesc {
+        ns: 2,
+        pb: 6,
+        rb: 0,
+        isb: 0,
+        cb: 6,
+        ab: 0,
+        epb: false,
+        spb: true,
+        ib: 3,
+        ib2: 0,
+    },
+    Bc7ModeDesc {
+        ns: 3,
+        pb: 6,
+        rb: 0,
+        isb: 0,
+        cb: 5,
+        ab: 0,
+        epb: false,
+        spb: false,
+        ib: 2,
+        ib2: 0,
+    },
+    Bc7ModeDesc {
+        ns: 2,
+        pb: 6,
+        rb: 0,
+        isb: 0,
+        cb: 7,
+        ab: 0,
+        epb: true,
+        spb: false,
+        ib: 2,
+        ib2: 0,
+    },
+    Bc7ModeDesc {
+        ns: 1,
+        pb: 0,
+        rb: 2,
+        isb: 1,
+        cb: 5,
+        ab: 6,
+        epb: false,
+        spb: false,
+        ib: 2,
+        ib2: 3,
+    },
+    Bc7ModeDesc {
+        ns: 1,
+        pb: 0,
+        rb: 2,
+        isb: 0,
+        cb: 7,
+        ab: 8,
+        epb: false,
+        spb: false,
+        ib: 2,
+        ib2: 2,
+    },
+    Bc7ModeDesc {
+        ns: 1,
+        pb: 0,
+        rb: 0,
+        isb: 0,
+        cb: 7,
+        ab: 7,
+        epb: true,
+        spb: false,
+        ib: 4,
+        ib2: 0,
+    },
+    Bc7ModeDesc {
+        ns: 2,
+        pb: 6,
+        rb: 0,
+        isb: 0,
+        cb: 5,
+        ab: 5,
+        epb: true,
+        spb: false,
+        ib: 2,
+        ib2: 0,
+    },
 ];
 
 struct BitReader128 {

@@ -12,35 +12,28 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 
+use ark_swapchain_interop::{AdapterLuid, InteropFormat, INTEROP_ABI_MAGIC, INTEROP_ABI_VERSION};
 pub use ark_ue_bridge::host_abi::ArkHostConfigC;
-use ark_swapchain_interop::{
-    AdapterLuid, InteropFormat, INTEROP_ABI_MAGIC, INTEROP_ABI_VERSION,
-};
 use ark_ue_bridge::host_abi::{
     CameraSnapshot, LiveCutoverAuditPod, LiveSceneLightingPod, LiveSlice, LiveWorldSubmission,
     CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, HOST_ERR_PRESENT_UNAVAILABLE, HOST_LIVE_INGRESS,
 };
 use ark_ue_bridge::{
-    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, SkeletalMeshPod,
-    StaticMeshInstancePod, SubsystemId, WorldSnapshotHeader,
+    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, SkeletalMeshPod, StaticMeshInstancePod, SubsystemId,
+    WorldSnapshotHeader,
 };
 use ark_vk_renderer::live::SwapchainInteropConfig;
-use ark_vk_renderer::scene_abi::{
-    EngineFlavor, PipelineBucket, SceneFrameHeader, SlateCompositeDesc,
-};
+use ark_vk_renderer::scene_abi::{EngineFlavor, PipelineBucket, SceneFrameHeader, SlateCompositeDesc};
 
+use crate::live::ase_parity::{validate_ase_parity_submission, AseParityValidationError, PendingAseParityUpdate};
 pub use crate::live::ase_parity::{
-    AseBoneMatrixPod, AseLandscapeLayerPod, AseLandscapeSurfacePod, AseMaterialPbrPod,
-    AseSkeletalLod0Pod, AseSkeletalSkinningPod, AseTextureMipPod, LiveWorldParitySubmission,
-    ASE_MAT_HAS_BASE_COLOR_TINT, ASE_MAT_HAS_EMISSIVE_COLOR, ASE_MAT_HAS_EMISSIVE_INTENSITY,
-    ASE_MAT_HAS_METALLIC_SCALAR, ASE_MAT_HAS_NORMAL_STRENGTH, ASE_MAT_HAS_ROUGHNESS_SCALAR,
-    ASE_MAT_HAS_SUBSURFACE_COLOR, ASE_MAT_IS_INSTANCE, ASE_MAT_OVERRIDES_BASE_PROPERTIES,
-    ASE_PARITY_MAGIC, ASE_PARITY_VERSION, ASE_SKEL_BONE_SRC_CACHED_SPACE_BASES,
-    ASE_SKEL_BONE_SRC_GPU_SKIN_REF_TO_LOCAL, ASE_SKEL_BONE_SRC_MASTER_POSE,
-    ASE_SKEL_BONE_SRC_NONE, ASE_SKEL_BONE_SRC_SPACE_BASES,
-};
-use crate::live::ase_parity::{
-    validate_ase_parity_submission, AseParityValidationError, PendingAseParityUpdate,
+    AseBoneMatrixPod, AseLandscapeLayerPod, AseLandscapeSurfacePod, AseMaterialPbrPod, AseSkeletalLod0Pod,
+    AseSkeletalSkinningPod, AseTextureMipPod, LiveWorldParitySubmission, ASE_MAT_HAS_BASE_COLOR_TINT,
+    ASE_MAT_HAS_EMISSIVE_COLOR, ASE_MAT_HAS_EMISSIVE_INTENSITY, ASE_MAT_HAS_METALLIC_SCALAR,
+    ASE_MAT_HAS_NORMAL_STRENGTH, ASE_MAT_HAS_ROUGHNESS_SCALAR, ASE_MAT_HAS_SUBSURFACE_COLOR, ASE_MAT_IS_INSTANCE,
+    ASE_MAT_OVERRIDES_BASE_PROPERTIES, ASE_PARITY_MAGIC, ASE_PARITY_VERSION, ASE_SKEL_BONE_SRC_CACHED_SPACE_BASES,
+    ASE_SKEL_BONE_SRC_GPU_SKIN_REF_TO_LOCAL, ASE_SKEL_BONE_SRC_MASTER_POSE, ASE_SKEL_BONE_SRC_NONE,
+    ASE_SKEL_BONE_SRC_SPACE_BASES,
 };
 use crate::live::LiveState;
 use crate::pipeline::{HostConfig, HostError, HostTelemetry, RendererHost, WorldSubmission};
@@ -186,10 +179,7 @@ unsafe fn live_slice<T>(raw: &LiveSlice<T>) -> Option<&[T]> {
     if raw.len == 0 {
         return Some(&[]);
     }
-    if raw.data.is_null()
-        || !raw.data.is_aligned()
-        || raw.len > ark_ue_bridge::extract::MAX_SAFE_ARRAY_ELEMENTS
-    {
+    if raw.data.is_null() || !raw.data.is_aligned() || raw.len > ark_ue_bridge::extract::MAX_SAFE_ARRAY_ELEMENTS {
         return None;
     }
     Some(unsafe { core::slice::from_raw_parts(raw.data, raw.len) })
@@ -266,10 +256,7 @@ unsafe fn submit_live_staged(handle: &ArkHostHandle, world: &LiveWorldSubmission
     ARK_HOST_OK
 }
 
-unsafe fn submit_ase_parity_staged(
-    handle: &ArkHostHandle,
-    parity: &LiveWorldParitySubmission,
-) -> i32 {
+unsafe fn submit_ase_parity_staged(handle: &ArkHostHandle, parity: &LiveWorldParitySubmission) -> i32 {
     let valid_parity = match unsafe { validate_ase_parity_submission(parity) } {
         Ok(v) => v,
         Err(AseParityValidationError::AbiMismatch) => return ARK_HOST_ERR_ABI_MISMATCH,
@@ -444,10 +431,7 @@ pub extern "C" fn ark_host_abi_version() -> u32 {
 /// - `config` must point to a valid [`ArkHostConfigC`].
 /// - `out_handle` must point to writable storage for a `*mut ArkHostHandle`.
 #[no_mangle]
-pub unsafe extern "C" fn ark_host_create(
-    config: *const ArkHostConfigC,
-    out_handle: *mut *mut ArkHostHandle,
-) -> i32 {
+pub unsafe extern "C" fn ark_host_create(config: *const ArkHostConfigC, out_handle: *mut *mut ArkHostHandle) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if config.is_null() || out_handle.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
@@ -465,9 +449,7 @@ pub unsafe extern "C" fn ark_host_create(
             if !matches!(flavor, EngineFlavor::AsaUe58 | EngineFlavor::AseUe45) {
                 return HOST_ERR_PRESENT_UNAVAILABLE;
             }
-            if cfg.enable_gpu != 0
-                && (!(1..=8192).contains(&cfg.width) || !(1..=8192).contains(&cfg.height))
-            {
+            if cfg.enable_gpu != 0 && (!(1..=8192).contains(&cfg.width) || !(1..=8192).contains(&cfg.height)) {
                 return ARK_HOST_ERR_INVALID_ARG;
             }
             *out_handle = Box::into_raw(Box::new(ArkHostHandle {
@@ -552,10 +534,7 @@ pub unsafe extern "C" fn ark_host_create(
 /// - `handle` must be a live handle returned by [`ark_host_create`].
 /// - `world` and any non-null slice pointers inside it must be valid for their declared counts.
 #[no_mangle]
-pub unsafe extern "C" fn ark_host_submit_world(
-    handle: *mut ArkHostHandle,
-    world: *const ArkWorldSubmissionC,
-) -> i32 {
+pub unsafe extern "C" fn ark_host_submit_world(handle: *mut ArkHostHandle, world: *const ArkWorldSubmissionC) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if handle.is_null() || world.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
@@ -581,23 +560,19 @@ pub unsafe extern "C" fn ark_host_submit_world(
             core::slice::from_raw_parts(w.static_instances, w.static_instance_count as usize)
         };
 
-        let static_mesh_handles = if w.static_mesh_handles.is_null() || w.static_instance_count == 0
-        {
+        let static_mesh_handles = if w.static_mesh_handles.is_null() || w.static_instance_count == 0 {
             &[][..]
         } else {
             core::slice::from_raw_parts(w.static_mesh_handles, w.static_instance_count as usize)
         };
 
-        let static_material_handles = if w.static_material_handles.is_null()
-            || w.static_instance_count == 0
-        {
+        let static_material_handles = if w.static_material_handles.is_null() || w.static_instance_count == 0 {
             &[][..]
         } else {
             core::slice::from_raw_parts(w.static_material_handles, w.static_instance_count as usize)
         };
 
-        let static_half_extents = if w.static_half_extents.is_null() || w.static_instance_count == 0
-        {
+        let static_half_extents = if w.static_half_extents.is_null() || w.static_instance_count == 0 {
             &[][..]
         } else {
             core::slice::from_raw_parts(w.static_half_extents, w.static_instance_count as usize)
@@ -611,15 +586,11 @@ pub unsafe extern "C" fn ark_host_submit_world(
             core::slice::from_raw_parts(w.skeletal_instances, w.skeletal_instance_count as usize)
         };
 
-        let skeletal_material_handles =
-            if w.skeletal_material_handles.is_null() || w.skeletal_instance_count == 0 {
-                &[][..]
-            } else {
-                core::slice::from_raw_parts(
-                    w.skeletal_material_handles,
-                    w.skeletal_instance_count as usize,
-                )
-            };
+        let skeletal_material_handles = if w.skeletal_material_handles.is_null() || w.skeletal_instance_count == 0 {
+            &[][..]
+        } else {
+            core::slice::from_raw_parts(w.skeletal_material_handles, w.skeletal_instance_count as usize)
+        };
 
         let lights = if w.light_count == 0 {
             &[][..]
@@ -632,10 +603,7 @@ pub unsafe extern "C" fn ark_host_submit_world(
         let slate_rgba = if w.slate_rgba.is_null() || w.slate_rgba_len == 0 {
             None
         } else {
-            Some(core::slice::from_raw_parts(
-                w.slate_rgba,
-                w.slate_rgba_len as usize,
-            ))
+            Some(core::slice::from_raw_parts(w.slate_rgba, w.slate_rgba_len as usize))
         };
 
         const EMPTY_BUCKETS: &[PipelineBucket] = &[];
@@ -700,10 +668,7 @@ pub unsafe extern "C" fn ark_host_submit_ase_parity(
 /// - `handle` must be a live handle returned by [`ark_host_create`].
 /// - `out_telemetry` may be null; if non-null it must point to writable [`HostTelemetry`] storage.
 #[no_mangle]
-pub unsafe extern "C" fn ark_host_render_frame(
-    handle: *mut ArkHostHandle,
-    out_telemetry: *mut HostTelemetry,
-) -> i32 {
+pub unsafe extern "C" fn ark_host_render_frame(handle: *mut ArkHostHandle, out_telemetry: *mut HostTelemetry) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if handle.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
@@ -713,22 +678,21 @@ pub unsafe extern "C" fn ark_host_render_frame(
         let host = match &mut *guard {
             HostState::Live(live) => {
                 drain_pending_live(&h.pending_live, live);
-                let rc =
-                    if live.telemetry.active_subsystem_mask & SubsystemId::Renderer3D.bit() == 0 {
-                        ARK_HOST_OK
-                    } else if live.gpu_requested {
-                        live.telemetry.gpu_render_ms = 0.0;
-                        live.telemetry.total_frame_ms = 0.0;
-                        match live.render() {
-                            Ok(()) => ARK_HOST_OK,
-                            Err(reason) => {
-                                eprintln!("ark_renderer_host live render: {reason}");
-                                ARK_HOST_ERR_GPU_RENDER
-                            }
+                let rc = if live.telemetry.active_subsystem_mask & SubsystemId::Renderer3D.bit() == 0 {
+                    ARK_HOST_OK
+                } else if live.gpu_requested {
+                    live.telemetry.gpu_render_ms = 0.0;
+                    live.telemetry.total_frame_ms = 0.0;
+                    match live.render() {
+                        Ok(()) => ARK_HOST_OK,
+                        Err(reason) => {
+                            eprintln!("ark_renderer_host live render: {reason}");
+                            ARK_HOST_ERR_GPU_RENDER
                         }
-                    } else {
-                        HOST_ERR_PRESENT_UNAVAILABLE
-                    };
+                    }
+                } else {
+                    HOST_ERR_PRESENT_UNAVAILABLE
+                };
                 if !out_telemetry.is_null() {
                     *out_telemetry = live.telemetry;
                 }
@@ -754,11 +718,7 @@ pub unsafe extern "C" fn ark_host_render_frame(
 /// # Safety
 /// - `handle` must be a live handle returned by [`ark_host_create`].
 #[no_mangle]
-pub unsafe extern "C" fn ark_host_toggle_subsystem(
-    handle: *mut ArkHostHandle,
-    subsystem_id: u8,
-    enabled: u8,
-) -> i32 {
+pub unsafe extern "C" fn ark_host_toggle_subsystem(handle: *mut ArkHostHandle, subsystem_id: u8, enabled: u8) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if handle.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
@@ -848,10 +808,7 @@ pub unsafe extern "C" fn ark_host_get_telemetry(
 /// - `handle` must be a live handle returned by [`ark_host_create`].
 /// - `out_pass_gpu_ms` must point to writable storage for 6 consecutive `f32`s.
 #[no_mangle]
-pub unsafe extern "C" fn ark_host_last_pass_gpu_ms(
-    handle: *const ArkHostHandle,
-    out_pass_gpu_ms: *mut f32,
-) -> i32 {
+pub unsafe extern "C" fn ark_host_last_pass_gpu_ms(handle: *const ArkHostHandle, out_pass_gpu_ms: *mut f32) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if handle.is_null() || out_pass_gpu_ms.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
@@ -886,11 +843,7 @@ pub unsafe extern "C" fn ark_host_destroy(handle: *mut ArkHostHandle) -> i32 {
             return ARK_HOST_OK;
         }
         let boxed = Box::from_raw(handle);
-        match boxed
-            .state
-            .into_inner()
-            .unwrap_or_else(|e| e.into_inner())
-        {
+        match boxed.state.into_inner().unwrap_or_else(|e| e.into_inner()) {
             HostState::Standalone(host) => host.shutdown(),
             HostState::Live(mut live) => live.teardown_interop(),
         }
@@ -1003,10 +956,7 @@ pub unsafe extern "C" fn ark_host_teardown_interop(handle: *mut ArkHostHandle) -
 /// # Safety
 /// `handle` and `out_luid` must be valid non-null pointers.
 #[no_mangle]
-pub unsafe extern "C" fn ark_host_query_vk_luid(
-    handle: *mut ArkHostHandle,
-    out_luid: *mut u64,
-) -> i32 {
+pub unsafe extern "C" fn ark_host_query_vk_luid(handle: *mut ArkHostHandle, out_luid: *mut u64) -> i32 {
     catch_unwind(AssertUnwindSafe(|| {
         if handle.is_null() || out_luid.is_null() {
             return ARK_HOST_ERR_NULL_PTR;
@@ -1248,14 +1198,10 @@ mod tests {
                 _pad2: 0,
                 scene_lighting: LiveSceneLightingPod::default(),
             };
-            let submit =
-                |s: &LiveWorldSubmission| ark_host_submit_world(raw, core::ptr::from_ref(s).cast());
+            let submit = |s: &LiveWorldSubmission| ark_host_submit_world(raw, core::ptr::from_ref(s).cast());
             assert_eq!(submit(&snapshot), ARK_HOST_OK);
             let mut receipt = HostTelemetry::default();
-            assert_eq!(
-                ark_host_render_frame(raw, &mut receipt),
-                HOST_ERR_PRESENT_UNAVAILABLE
-            );
+            assert_eq!(ark_host_render_frame(raw, &mut receipt), HOST_ERR_PRESENT_UNAVAILABLE);
             assert_eq!(
                 (
                     receipt.frame_index,
@@ -1307,15 +1253,9 @@ mod tests {
                 timeline_initial_value: 0,
                 backbuffer_handles: [0x300, 0x301, 0, 0],
             };
-            assert_eq!(
-                ark_host_configure_interop(raw, &desc),
-                ARK_HOST_ERR_ABI_MISMATCH
-            );
+            assert_eq!(ark_host_configure_interop(raw, &desc), ARK_HOST_ERR_ABI_MISMATCH);
             desc.magic = INTEROP_ABI_MAGIC;
-            assert_eq!(
-                ark_host_configure_interop(raw, &desc),
-                ARK_HOST_ERR_LUID_MISMATCH
-            );
+            assert_eq!(ark_host_configure_interop(raw, &desc), ARK_HOST_ERR_LUID_MISMATCH);
             assert_eq!(ark_host_teardown_interop(raw), ARK_HOST_OK);
             assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
         }
@@ -1379,9 +1319,8 @@ mod tests {
         use ark_render_lint::audit::RenderParityAudit;
         use ark_render_lint::rules::lint_audit;
         use ark_ue_bridge::host_abi::{
-            SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS,
-            SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN,
-            SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
+            SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS, SCENE_LIGHTING_HAS_SKY_LIGHT,
+            SCENE_LIGHTING_HAS_SUN, SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
         };
 
         let mut config = ArkHostConfigC::new(EngineFlavor::AsaUe58, 1920, 1080, false);
@@ -1454,10 +1393,7 @@ mod tests {
                 interop_errors: 0,
                 ..Default::default()
             };
-            assert_eq!(
-                ark_host_set_cutover_audit(raw, &cutover_pod),
-                ARK_HOST_OK
-            );
+            assert_eq!(ark_host_set_cutover_audit(raw, &cutover_pod), ARK_HOST_OK);
             assert_eq!(
                 ark_host_dump_parity_audit(raw, path_str.as_ptr(), path_str.len()),
                 ARK_HOST_OK
@@ -1670,10 +1606,7 @@ mod tests {
             assert_eq!(parsed.materials[0].normal_status, ChannelStatus::Mapped);
             assert_eq!(parsed.materials[0].orm_status, ChannelStatus::Mapped);
             assert_eq!(parsed.landscape.len(), 1);
-            assert_eq!(
-                parsed.landscape[0].weightmap_source,
-                WeightmapSource::RealUeWeightmap
-            );
+            assert_eq!(parsed.landscape[0].weightmap_source, WeightmapSource::RealUeWeightmap);
 
             let _ = std::fs::remove_file(&out_path);
             assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
@@ -1690,10 +1623,7 @@ mod tests {
 
         unsafe {
             assert_eq!(ark_host_create(&live_cfg, &mut live_handle), ARK_HOST_OK);
-            assert_eq!(
-                ark_host_create(&standalone_cfg, &mut standalone_handle),
-                ARK_HOST_OK
-            );
+            assert_eq!(ark_host_create(&standalone_cfg, &mut standalone_handle), ARK_HOST_OK);
             assert_eq!(
                 ark_host_toggle_subsystem(live_handle, SubsystemId::Renderer3D as u8, 1),
                 ARK_HOST_OK

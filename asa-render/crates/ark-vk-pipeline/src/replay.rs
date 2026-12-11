@@ -11,9 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ark_dxil_vk::dxil_container::ShaderStage;
-use ark_dxil_vk::translator::{
-    ResourceKind, TranslateOptions, TranslatedShader, VulkanDescriptorKind,
-};
+use ark_dxil_vk::translator::{ResourceKind, TranslateOptions, TranslatedShader, VulkanDescriptorKind};
 use ark_dxil_vk::validate::validate_spirv;
 use ash::vk;
 use serde::{Deserialize, Serialize};
@@ -21,16 +19,13 @@ use thiserror::Error;
 
 use crate::cache::{CacheError, CacheStats};
 use crate::device::{
-    DeviceError, DriverIdentity, GpuBuffer, GpuImage, SamplerSpec, TextureUploadSpec,
-    VkDeviceContext,
+    DeviceError, DriverIdentity, GpuBuffer, GpuImage, SamplerSpec, TextureUploadSpec, VkDeviceContext,
 };
 use crate::executor::{
-    ComputePassDesc, DrawCommand, ExecutorError, GraphicsPassDesc, IndexBufferBinding,
-    PassExecutor, PassTiming, ResourceBinding,
+    ComputePassDesc, DrawCommand, ExecutorError, GraphicsPassDesc, IndexBufferBinding, PassExecutor, PassTiming,
+    ResourceBinding,
 };
-use crate::manifest::{
-    parse_rts0_blob, CaptureManifest, DecodedRootSignature, ManifestError, ManifestPsoKind,
-};
+use crate::manifest::{parse_rts0_blob, CaptureManifest, DecodedRootSignature, ManifestError, ManifestPsoKind};
 use crate::pso_map::{PsoMapError, TranslatedComputePso, TranslatedGraphicsPso};
 use crate::readback::ReadbackError;
 
@@ -121,10 +116,7 @@ enum CompiledPsoKind {
 }
 
 /// Replay a Track 26 `manifest.json` capture end-to-end on Vulkan 1.3.
-pub fn replay_manifest(
-    manifest_path: &Path,
-    opts: &ReplayOptions,
-) -> Result<ReplayReport, ReplayError> {
+pub fn replay_manifest(manifest_path: &Path, opts: &ReplayOptions) -> Result<ReplayReport, ReplayError> {
     let manifest = CaptureManifest::load(manifest_path)?;
     let base_dir = manifest_path.parent().unwrap_or_else(|| Path::new("."));
     fs::create_dir_all(&opts.out_dir)?;
@@ -150,44 +142,39 @@ pub fn replay_manifest(
     let mut translated_shaders: HashMap<(String, u32), TranslatedShader> = HashMap::new();
     let mut shaders_validated = 0usize;
 
-    let mut translate_stage = |exec: &PassExecutor,
-                               sha: &str,
-                               set_offset: u32|
-     -> Result<TranslatedShader, ReplayError> {
-        let key = (sha.to_owned(), set_offset);
-        if let Some(cached) = translated_shaders.get(&key) {
-            return Ok(cached.clone());
-        }
-        let raw = manifest.load_shader_bytes(base_dir, sha)?;
-        let tx_opts = TranslateOptions {
-            descriptor_set_offset: set_offset,
-            ..TranslateOptions::default()
-        };
-        let (shader, _hit) = exec.cache().get_or_translate_dxil(&raw, &tx_opts)?;
-        if opts.validate_spirv {
-            let v = validate_spirv(&shader.spirv, false);
-            if !v.valid {
-                return Err(ReplayError::SpirvValidation {
-                    sha256: sha.to_owned(),
-                    validator: v.validator,
-                    message: v.message.unwrap_or_else(|| "unknown error".into()),
-                });
+    let mut translate_stage =
+        |exec: &PassExecutor, sha: &str, set_offset: u32| -> Result<TranslatedShader, ReplayError> {
+            let key = (sha.to_owned(), set_offset);
+            if let Some(cached) = translated_shaders.get(&key) {
+                return Ok(cached.clone());
             }
-            shaders_validated += 1;
-        }
-        translated_shaders.insert(key, shader.clone());
-        Ok(shader)
-    };
+            let raw = manifest.load_shader_bytes(base_dir, sha)?;
+            let tx_opts = TranslateOptions {
+                descriptor_set_offset: set_offset,
+                ..TranslateOptions::default()
+            };
+            let (shader, _hit) = exec.cache().get_or_translate_dxil(&raw, &tx_opts)?;
+            if opts.validate_spirv {
+                let v = validate_spirv(&shader.spirv, false);
+                if !v.valid {
+                    return Err(ReplayError::SpirvValidation {
+                        sha256: sha.to_owned(),
+                        validator: v.validator,
+                        message: v.message.unwrap_or_else(|| "unknown error".into()),
+                    });
+                }
+                shaders_validated += 1;
+            }
+            translated_shaders.insert(key, shader.clone());
+            Ok(shader)
+        };
 
     // Translate and compile every supported graphics & compute PSO in the manifest.
     let mut compiled_psos: HashMap<String, CompiledPsoKind> = HashMap::new();
     let mut psos_skipped_unsupported = 0usize;
 
     for pso in &manifest.psos {
-        let rs = pso
-            .root_signature_sha256
-            .as_deref()
-            .and_then(|h| decoded_rs.get(h));
+        let rs = pso.root_signature_sha256.as_deref().and_then(|h| decoded_rs.get(h));
 
         match pso.kind {
             ManifestPsoKind::Graphics => {
@@ -200,17 +187,11 @@ pub fn replay_manifest(
                     Some(ps_hash) => Some(translate_stage(&executor, ps_hash, 1)?),
                     None => None,
                 };
-                let translated =
-                    TranslatedGraphicsPso::from_manifest(pso, &vs, ps.as_ref(), rs, None)?;
-                let _ = executor.cache_mut().get_or_create_graphics_pipeline(
-                    &translated,
-                    &vs,
-                    ps.as_ref(),
-                )?;
-                compiled_psos.insert(
-                    pso.pso_hash.clone(),
-                    CompiledPsoKind::Graphics { translated, vs, ps },
-                );
+                let translated = TranslatedGraphicsPso::from_manifest(pso, &vs, ps.as_ref(), rs, None)?;
+                let _ = executor
+                    .cache_mut()
+                    .get_or_create_graphics_pipeline(&translated, &vs, ps.as_ref())?;
+                compiled_psos.insert(pso.pso_hash.clone(), CompiledPsoKind::Graphics { translated, vs, ps });
             }
             ManifestPsoKind::Compute => {
                 let Some(cs_hash) = pso.shaders.get("CS") else {
@@ -219,13 +200,8 @@ pub fn replay_manifest(
                 };
                 let cs = translate_stage(&executor, cs_hash, 0)?;
                 let translated = TranslatedComputePso::from_manifest(pso, &cs, rs)?;
-                let _ = executor
-                    .cache_mut()
-                    .get_or_create_compute_pipeline(&translated, &cs)?;
-                compiled_psos.insert(
-                    pso.pso_hash.clone(),
-                    CompiledPsoKind::Compute { translated, cs },
-                );
+                let _ = executor.cache_mut().get_or_create_compute_pipeline(&translated, &cs)?;
+                compiled_psos.insert(pso.pso_hash.clone(), CompiledPsoKind::Compute { translated, cs });
             }
             ManifestPsoKind::Mesh => {
                 psos_skipped_unsupported += 1;
@@ -309,10 +285,7 @@ pub fn replay_manifest(
                     let png_path = opts.out_dir.join(format!("{stem}.png"));
                     res.pixels.write_png(&png_path)?;
 
-                    let rgba32f_path = if matches!(
-                        res.pixels,
-                        crate::executor::ReadbackPixels::Rgba32f { .. }
-                    ) {
+                    let rgba32f_path = if matches!(res.pixels, crate::executor::ReadbackPixels::Rgba32f { .. }) {
                         let p = opts.out_dir.join(format!("{stem}.rgba32f"));
                         res.pixels.write_rgba32f(&p)?;
                         Some(p.display().to_string())
@@ -387,10 +360,7 @@ pub fn replay_manifest(
 }
 
 fn push_constant_byte_len(spec: &crate::pso_map::PipelineLayoutSpec) -> usize {
-    spec.push_constant_ranges
-        .first()
-        .map(|r| r.size as usize)
-        .unwrap_or(0)
+    spec.push_constant_ranges.first().map(|r| r.size as usize).unwrap_or(0)
 }
 
 fn sanitize_filename(name: &str) -> String {
@@ -450,12 +420,36 @@ impl ReplayDummyResources {
             color: [f32; 4],
         }
         let verts = [
-            DefaultVert { pos: [-1.0, -1.0, 0.0, 1.0], uv: [0.0, 0.0], color: [1.0, 1.0, 1.0, 1.0] },
-            DefaultVert { pos: [ 1.0, -1.0, 0.0, 1.0], uv: [1.0, 0.0], color: [1.0, 1.0, 1.0, 1.0] },
-            DefaultVert { pos: [ 1.0,  1.0, 0.0, 1.0], uv: [1.0, 1.0], color: [1.0, 1.0, 1.0, 1.0] },
-            DefaultVert { pos: [-1.0,  1.0, 0.0, 1.0], uv: [0.0, 1.0], color: [1.0, 1.0, 1.0, 1.0] },
-            DefaultVert { pos: [-1.0, -1.0, 0.0, 1.0], uv: [0.0, 0.0], color: [1.0, 1.0, 1.0, 1.0] },
-            DefaultVert { pos: [ 1.0,  1.0, 0.0, 1.0], uv: [1.0, 1.0], color: [1.0, 1.0, 1.0, 1.0] },
+            DefaultVert {
+                pos: [-1.0, -1.0, 0.0, 1.0],
+                uv: [0.0, 0.0],
+                color: [1.0, 1.0, 1.0, 1.0],
+            },
+            DefaultVert {
+                pos: [1.0, -1.0, 0.0, 1.0],
+                uv: [1.0, 0.0],
+                color: [1.0, 1.0, 1.0, 1.0],
+            },
+            DefaultVert {
+                pos: [1.0, 1.0, 0.0, 1.0],
+                uv: [1.0, 1.0],
+                color: [1.0, 1.0, 1.0, 1.0],
+            },
+            DefaultVert {
+                pos: [-1.0, 1.0, 0.0, 1.0],
+                uv: [0.0, 1.0],
+                color: [1.0, 1.0, 1.0, 1.0],
+            },
+            DefaultVert {
+                pos: [-1.0, -1.0, 0.0, 1.0],
+                uv: [0.0, 0.0],
+                color: [1.0, 1.0, 1.0, 1.0],
+            },
+            DefaultVert {
+                pos: [1.0, 1.0, 0.0, 1.0],
+                uv: [1.0, 1.0],
+                color: [1.0, 1.0, 1.0, 1.0],
+            },
         ];
         let vertex_buf = ctx.create_host_buffer(
             std::mem::size_of_val(&verts) as vk::DeviceSize,
@@ -480,7 +474,11 @@ impl ReplayDummyResources {
             image_type: vk::ImageType::TYPE_2D,
             view_type: vk::ImageViewType::TYPE_2D,
             format: vk::Format::R32G32B32A32_SFLOAT,
-            extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
+            extent: vk::Extent3D {
+                width: 2,
+                height: 2,
+                depth: 1,
+            },
             array_layers: 1,
             usage: vk::ImageUsageFlags::SAMPLED,
             final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -492,7 +490,11 @@ impl ReplayDummyResources {
             image_type: vk::ImageType::TYPE_2D,
             view_type: vk::ImageViewType::TYPE_2D_ARRAY,
             format: vk::Format::R32G32B32A32_SFLOAT,
-            extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
+            extent: vk::Extent3D {
+                width: 2,
+                height: 2,
+                depth: 1,
+            },
             array_layers: 2,
             usage: vk::ImageUsageFlags::SAMPLED,
             final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -504,7 +506,11 @@ impl ReplayDummyResources {
             image_type: vk::ImageType::TYPE_3D,
             view_type: vk::ImageViewType::TYPE_3D,
             format: vk::Format::R32G32B32A32_SFLOAT,
-            extent: vk::Extent3D { width: 2, height: 2, depth: 2 },
+            extent: vk::Extent3D {
+                width: 2,
+                height: 2,
+                depth: 2,
+            },
             array_layers: 1,
             usage: vk::ImageUsageFlags::SAMPLED,
             final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -515,7 +521,11 @@ impl ReplayDummyResources {
             image_type: vk::ImageType::TYPE_2D,
             view_type: vk::ImageViewType::TYPE_2D,
             format: vk::Format::R32G32B32A32_SFLOAT,
-            extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
+            extent: vk::Extent3D {
+                width: 2,
+                height: 2,
+                depth: 1,
+            },
             array_layers: 1,
             usage: vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
             final_layout: vk::ImageLayout::GENERAL,
@@ -545,18 +555,10 @@ impl ReplayDummyResources {
                 if b.is_bindless_heap {
                     match b.vk_descriptor {
                         VulkanDescriptorKind::SampledImage => {
-                            out.push(ResourceBinding::bindless_sampled_image(
-                                b.vk_set,
-                                0,
-                                &self.tex_2d,
-                            ));
+                            out.push(ResourceBinding::bindless_sampled_image(b.vk_set, 0, &self.tex_2d));
                         }
                         VulkanDescriptorKind::StorageBuffer => {
-                            out.push(ResourceBinding::bindless_storage_buffer(
-                                b.vk_set,
-                                0,
-                                &self.ssbo_buf,
-                            ));
+                            out.push(ResourceBinding::bindless_storage_buffer(b.vk_set, 0, &self.ssbo_buf));
                         }
                         VulkanDescriptorKind::Sampler => {
                             out.push(ResourceBinding::bindless_sampler(b.vk_set, 0, self.sampler));

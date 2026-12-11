@@ -16,14 +16,12 @@ use ash::vk;
 use super::clouds::VolumetricCloudUniforms;
 use super::resources::{interop_format_needs_srgb_encode, CachedGpuMesh, SHADOW_MAP_SIZE};
 use super::{
-    build_live_frame_uniform, build_sun_ortho_zup, half_res_cloud_extent, normalize3,
-    pass2_split_ms_from_timestamps, pass_gpu_ms_from_timestamps, shadow_instance_culled,
-    total_gpu_ms_from_timestamps, LiveBackend, LiveFramePacket, LiveFrameParams, LiveImage,
-    LiveInteropFrameResult, LiveMeshDraw, ResolvedFrameParams, TS_CLOUDS_BEGIN, TS_CLOUDS_END,
-    TS_OPAQUE_SHADE_BEGIN, TS_OPAQUE_SHADE_END, TS_POST_BEGIN, TS_POST_END, TS_SHADOW_BEGIN,
-    TS_SHADOW_END, TS_SKY_BEGIN, TS_SKY_END, TS_WATER_BEGIN, TS_WATER_END, TS_Z_PREPASS_BEGIN,
-    TS_Z_PREPASS_END,
-    TIMESTAMP_QUERY_COUNT, TIMESTAMP_READBACK_BYTES,
+    build_live_frame_uniform, build_sun_ortho_zup, half_res_cloud_extent, normalize3, pass2_split_ms_from_timestamps,
+    pass_gpu_ms_from_timestamps, shadow_instance_culled, total_gpu_ms_from_timestamps, LiveBackend, LiveFramePacket,
+    LiveFrameParams, LiveImage, LiveInteropFrameResult, LiveMeshDraw, ResolvedFrameParams, TIMESTAMP_QUERY_COUNT,
+    TIMESTAMP_READBACK_BYTES, TS_CLOUDS_BEGIN, TS_CLOUDS_END, TS_OPAQUE_SHADE_BEGIN, TS_OPAQUE_SHADE_END,
+    TS_POST_BEGIN, TS_POST_END, TS_SHADOW_BEGIN, TS_SHADOW_END, TS_SKY_BEGIN, TS_SKY_END, TS_WATER_BEGIN, TS_WATER_END,
+    TS_Z_PREPASS_BEGIN, TS_Z_PREPASS_END,
 };
 
 /// Stable pipeline-variant ids for [`DrawStateCache`] within a single render pass.
@@ -123,11 +121,7 @@ impl DrawStateCache {
 impl LiveBackend {
     /// Timestamp writes for one pass segment, or `None` when the adapter lacks
     /// `TIMESTAMP_QUERY` (graceful disable: passes encode identically, timings report `0.0`).
-    fn ts_writes(
-        &self,
-        beginning: Option<u32>,
-        end: Option<u32>,
-    ) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+    fn ts_writes(&self, beginning: Option<u32>, end: Option<u32>) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
         let query_set = self.query.as_ref()?;
         if beginning.is_none() && end.is_none() {
             return None;
@@ -156,8 +150,7 @@ impl LiveBackend {
         }
         let b = mesh.local_bounds;
         let center = [(b[0] + b[3]) * 0.5, (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5];
-        let local_radius =
-            0.5 * ((b[3] - b[0]).powi(2) + (b[4] - b[1]).powi(2) + (b[5] - b[2]).powi(2)).sqrt();
+        let local_radius = 0.5 * ((b[3] - b[0]).powi(2) + (b[4] - b[1]).powi(2) + (b[5] - b[2]).powi(2)).sqrt();
         if !local_radius.is_finite() || local_radius <= 0.0 {
             return false;
         }
@@ -175,18 +168,9 @@ impl LiveBackend {
                 .into_iter()
                 .fold(0.0f32, f32::max);
             let world_center = [
-                inst.rows[0][0] * center[0]
-                    + inst.rows[0][1] * center[1]
-                    + inst.rows[0][2] * center[2]
-                    + t[0],
-                inst.rows[1][0] * center[0]
-                    + inst.rows[1][1] * center[1]
-                    + inst.rows[1][2] * center[2]
-                    + t[1],
-                inst.rows[2][0] * center[0]
-                    + inst.rows[2][1] * center[1]
-                    + inst.rows[2][2] * center[2]
-                    + t[2],
+                inst.rows[0][0] * center[0] + inst.rows[0][1] * center[1] + inst.rows[0][2] * center[2] + t[0],
+                inst.rows[1][0] * center[0] + inst.rows[1][1] * center[1] + inst.rows[1][2] * center[2] + t[1],
+                inst.rows[2][0] * center[0] + inst.rows[2][1] * center[1] + inst.rows[2][2] * center[2] + t[2],
             ];
             let dist = (world_center[0] * world_center[0]
                 + world_center[1] * world_center[1]
@@ -210,10 +194,7 @@ impl LiveBackend {
         packet: &LiveFramePacket,
         params: &LiveFrameParams,
     ) -> Result<LiveImage, String> {
-        if packet.draws.is_empty()
-            && packet.skinned_draws.is_empty()
-            && packet.landscape_draws.is_empty()
-        {
+        if packet.draws.is_empty() && packet.skinned_draws.is_empty() && packet.landscape_draws.is_empty() {
             return Err("no live UE geometry in the captured view".into());
         }
         let start = Instant::now();
@@ -300,10 +281,7 @@ impl LiveBackend {
         signal_fence_value: u64,
         slate_blend_mode: u32,
     ) -> Result<LiveInteropFrameResult, String> {
-        if packet.draws.is_empty()
-            && packet.skinned_draws.is_empty()
-            && packet.landscape_draws.is_empty()
-        {
+        if packet.draws.is_empty() && packet.skinned_draws.is_empty() && packet.landscape_draws.is_empty() {
             return Err("no live UE geometry in the captured view".into());
         }
         let (target_format, bb_count, sem_raw) = {
@@ -317,9 +295,7 @@ impl LiveBackend {
             )
         };
         if (backbuffer_index as usize) >= bb_count {
-            return Err(format!(
-                "backbuffer_index {backbuffer_index} out of range ({bb_count})"
-            ));
+            return Err(format!("backbuffer_index {backbuffer_index} out of range ({bb_count})"));
         }
 
         let start = Instant::now();
@@ -351,11 +327,7 @@ impl LiveBackend {
         // Harvest any completed per-pass timestamp slots non-blockingly (double-buffered ring)
         // so we report live RTX 3070 `gpu_ms` + `pass_gpu_ms` with ZERO GPU stalls!
         let _ = self.device.poll(wgpu::PollType::Poll);
-        let mut measured_gpu_ms = self
-            .swapchain_interop
-            .as_ref()
-            .map(|i| i.last_gpu_ms)
-            .unwrap_or(0.0);
+        let mut measured_gpu_ms = self.swapchain_interop.as_ref().map(|i| i.last_gpu_ms).unwrap_or(0.0);
         let mut measured_pass_gpu_ms = self.last_pass_gpu_ms;
         let mut measured_z_prepass_ms = self.last_z_prepass_ms();
         let mut measured_opaque_shade_ms = self.last_opaque_shade_ms();
@@ -365,9 +337,7 @@ impl LiveBackend {
                     if let Ok(mapped) = interop.ts_readback[slot].slice(..).get_mapped_range() {
                         let mut ts = [0u64; TIMESTAMP_QUERY_COUNT as usize];
                         for (i, t) in ts.iter_mut().enumerate() {
-                            *t = u64::from_le_bytes(
-                                mapped[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]),
-                            );
+                            *t = u64::from_le_bytes(mapped[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]));
                         }
                         drop(mapped);
                         interop.ts_readback[slot].unmap();
@@ -376,8 +346,7 @@ impl LiveBackend {
                         if total > 0.0 {
                             interop.last_gpu_ms = total;
                             measured_gpu_ms = total;
-                            interop.last_pass_gpu_ms =
-                                pass_gpu_ms_from_timestamps(&ts, period);
+                            interop.last_pass_gpu_ms = pass_gpu_ms_from_timestamps(&ts, period);
                             measured_pass_gpu_ms = interop.last_pass_gpu_ms;
                             let (z_ms, shade_ms) = pass2_split_ms_from_timestamps(&ts, period);
                             measured_z_prepass_ms = z_ms;
@@ -445,13 +414,7 @@ impl LiveBackend {
             if let Some(query) = &self.query {
                 encoder.resolve_query_set(query, 0..TIMESTAMP_QUERY_COUNT, &self.resolve, 0);
                 let ts_dst = &self.swapchain_interop.as_ref().unwrap().ts_readback[slot];
-                encoder.copy_buffer_to_buffer(
-                    &self.resolve,
-                    0,
-                    ts_dst,
-                    0,
-                    TIMESTAMP_READBACK_BYTES,
-                );
+                encoder.copy_buffer_to_buffer(&self.resolve, 0, ts_dst, 0, TIMESTAMP_READBACK_BYTES);
             }
         }
 
@@ -463,11 +426,7 @@ impl LiveBackend {
                 .as_hal::<wgpu::hal::api::Vulkan>()
                 .ok_or_else(|| "Vulkan HAL queue unavailable".to_owned())?;
             if wait_fence_value > 0 {
-                hal_queue.add_wait_semaphore(
-                    sem_raw,
-                    Some(wait_fence_value),
-                    vk::PipelineStageFlags::FRAGMENT_SHADER,
-                );
+                hal_queue.add_wait_semaphore(sem_raw, Some(wait_fence_value), vk::PipelineStageFlags::FRAGMENT_SHADER);
             }
             if signal_fence_value > 0 {
                 hal_queue.add_signal_semaphore(sem_raw, Some(signal_fence_value));
@@ -502,11 +461,7 @@ impl LiveBackend {
         })
     }
 
-    fn encode_shadow_passes(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        packet: &LiveFramePacket,
-    ) -> u64 {
+    fn encode_shadow_passes(&self, encoder: &mut wgpu::CommandEncoder, packet: &LiveFramePacket) -> u64 {
         let mut saved_total: u64 = 0;
         // --- Pass 1A: High-Res Near Sun Shadow Cascade (2048x2048, +-22 m -> 2.1 cm/texel!) ---
         {
@@ -705,11 +660,7 @@ impl LiveBackend {
         saved_total
     }
 
-    fn encode_main_and_sky_pass(
-        &self,
-        encoder: &mut wgpu::CommandEncoder,
-        packet: &LiveFramePacket,
-    ) -> u64 {
+    fn encode_main_and_sky_pass(&self, encoder: &mut wgpu::CommandEncoder, packet: &LiveFramePacket) -> u64 {
         let mut saved_total: u64 = 0;
         // --- Pass 2A: Early-Z opaque depth prepass (Stage 3C · Agent 3C.1) ---
         // Vertex-only (`fragment: None`, ZERO color targets) over opaque terrain +
@@ -810,10 +761,7 @@ impl LiveBackend {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: self.ts_writes(
-                Some(TS_OPAQUE_SHADE_BEGIN),
-                Some(TS_OPAQUE_SHADE_END),
-            ),
+            timestamp_writes: self.ts_writes(Some(TS_OPAQUE_SHADE_BEGIN), Some(TS_OPAQUE_SHADE_END)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -950,12 +898,7 @@ impl LiveBackend {
 
     /// Uploads per-frame 3D volumetric cloud parameters into the persistent `CloudGpuResources`
     /// uniform buffer (zero per-frame allocations), synchronized with `ResolvedFrameParams`.
-    fn upload_cloud_uniforms(
-        &self,
-        packet: &LiveFramePacket,
-        sun_dir: [f32; 3],
-        resolved: &ResolvedFrameParams,
-    ) {
+    fn upload_cloud_uniforms(&self, packet: &LiveFramePacket, sun_dir: [f32; 3], resolved: &ResolvedFrameParams) {
         let cam_z_m = if packet.camera_world_z.is_finite() {
             (packet.camera_world_z * 0.01).clamp(-50.0, 10_000.0)
         } else {
@@ -969,8 +912,7 @@ impl LiveBackend {
         let frame_idx = (safe_time.rem_euclid(1024.0) * 60.0) as u32 & 63;
         // Half-res raymarch: report the half-res height so the shader's pixel-footprint
         // Nyquist terms (`pixel_rad = 2/height`) match the actual half-res fragment density.
-        let (cloud_half_w, cloud_half_h) =
-            half_res_cloud_extent(self.extent.width, self.extent.height);
+        let (cloud_half_w, cloud_half_h) = half_res_cloud_extent(self.extent.width, self.extent.height);
         let cloud_u = VolumetricCloudUniforms::from_resolved_params(
             packet.inv_view_projection,
             [0.0, 0.0, cam_z_m],
@@ -981,11 +923,8 @@ impl LiveBackend {
             cloud_half_w,
             cloud_half_h,
         );
-        self.queue.write_buffer(
-            &self.cloud_gpu.uniform_buffer,
-            0,
-            bytemuck::bytes_of(&cloud_u),
-        );
+        self.queue
+            .write_buffer(&self.cloud_gpu.uniform_buffer, 0, bytemuck::bytes_of(&cloud_u));
     }
 
     /// Pass 3B: Real 3D raymarched volumetric clouds composited with premultiplied alpha over
@@ -1165,36 +1104,22 @@ impl LiveBackend {
         let image_bytes = u64::from(self.pitch) * u64::from(self.extent.height);
         if let Some(query) = &self.query {
             encoder.resolve_query_set(query, 0..TIMESTAMP_QUERY_COUNT, &self.resolve, 0);
-            encoder.copy_buffer_to_buffer(
-                &self.resolve,
-                0,
-                &self.readback,
-                image_bytes,
-                TIMESTAMP_READBACK_BYTES,
-            );
+            encoder.copy_buffer_to_buffer(&self.resolve, 0, &self.readback, image_bytes, TIMESTAMP_READBACK_BYTES);
         }
 
         let index = self.queue.submit([encoder.finish()]);
         let (send, recv) = mpsc::sync_channel(1);
-        self.readback
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                let _ = send.send(result);
-            });
+        self.readback.slice(..).map_async(wgpu::MapMode::Read, move |result| {
+            let _ = send.send(result);
+        });
         self.device
             .poll(wgpu::PollType::Wait {
                 submission_index: Some(index),
                 timeout: None,
             })
             .map_err(|e| e.to_string())?;
-        recv.recv()
-            .map_err(|e| e.to_string())?
-            .map_err(|e| e.to_string())?;
-        let mapped = self
-            .readback
-            .slice(..)
-            .get_mapped_range()
-            .map_err(|e| e.to_string())?;
+        recv.recv().map_err(|e| e.to_string())?.map_err(|e| e.to_string())?;
+        let mapped = self.readback.slice(..).get_mapped_range().map_err(|e| e.to_string())?;
         let (pixels, timestamps) = mapped.split_at(image_bytes as usize);
         let mut ts = [0u64; TIMESTAMP_QUERY_COUNT as usize];
         if self.query.is_some() {
@@ -1284,11 +1209,14 @@ mod tests {
         assert!(cache.should_set_pipeline(PIPE_MESH_SKINNED));
         assert!(cache.should_set_mesh(PIPE_MESH_SKINNED, 11, true));
         assert_eq!(cache.state_changes_saved(), 1);
-        assert_eq!(cache, DrawStateCache {
-            last_pipeline_id: Some(PIPE_MESH_SKINNED),
-            last_mesh_key: Some((PIPE_MESH_SKINNED, 11, true)),
-            last_material_bg_key: None,
-            state_changes_saved: 1,
-        });
+        assert_eq!(
+            cache,
+            DrawStateCache {
+                last_pipeline_id: Some(PIPE_MESH_SKINNED),
+                last_mesh_key: Some((PIPE_MESH_SKINNED, 11, true)),
+                last_material_bg_key: None,
+                state_changes_saved: 1,
+            }
+        );
     }
 }

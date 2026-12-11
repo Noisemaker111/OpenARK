@@ -128,13 +128,7 @@ impl TexturePixelFormat {
     pub const fn is_packed_mask_capable(self) -> bool {
         matches!(
             self,
-            Self::Bgra8
-                | Self::Rgba8
-                | Self::Bc1
-                | Self::Bc2
-                | Self::Bc3
-                | Self::Bc7
-                | Self::Unknown
+            Self::Bgra8 | Self::Rgba8 | Self::Bc1 | Self::Bc2 | Self::Bc3 | Self::Bc7 | Self::Unknown
         )
     }
 }
@@ -182,10 +176,7 @@ impl TextureCompression {
     }
 
     pub const fn is_albedo_compatible(self) -> bool {
-        matches!(
-            self,
-            Self::Default | Self::EditorIcon | Self::Bc7 | Self::Lq
-        )
+        matches!(self, Self::Default | Self::EditorIcon | Self::Bc7 | Self::Lq)
     }
 
     pub const fn is_normal(self) -> bool {
@@ -473,12 +464,7 @@ impl RawUeMaterialSnapshot {
         self
     }
 
-    pub fn with_switch_at_depth(
-        mut self,
-        name: impl Into<String>,
-        value: bool,
-        chain_depth: u8,
-    ) -> Self {
+    pub fn with_switch_at_depth(mut self, name: impl Into<String>, value: bool, chain_depth: u8) -> Self {
         self.layered_static_switches
             .push(StaticSwitchEntry::new(name, value, chain_depth));
         self
@@ -489,14 +475,8 @@ impl RawUeMaterialSnapshot {
         self
     }
 
-    pub fn with_scalar_at_depth(
-        mut self,
-        name: impl Into<String>,
-        value: f32,
-        chain_depth: u8,
-    ) -> Self {
-        self.scalar_params
-            .push(ScalarParam::at_depth(name, value, chain_depth));
+    pub fn with_scalar_at_depth(mut self, name: impl Into<String>, value: f32, chain_depth: u8) -> Self {
+        self.scalar_params.push(ScalarParam::at_depth(name, value, chain_depth));
         self
     }
 
@@ -505,20 +485,13 @@ impl RawUeMaterialSnapshot {
         self
     }
 
-    pub fn with_vector_at_depth(
-        mut self,
-        name: impl Into<String>,
-        value: [f32; 4],
-        chain_depth: u8,
-    ) -> Self {
-        self.vector_params
-            .push(VectorParam::at_depth(name, value, chain_depth));
+    pub fn with_vector_at_depth(mut self, name: impl Into<String>, value: [f32; 4], chain_depth: u8) -> Self {
+        self.vector_params.push(VectorParam::at_depth(name, value, chain_depth));
         self
     }
 
     pub fn with_double_vector(mut self, name: impl Into<String>, value: [f64; 4]) -> Self {
-        self.double_vector_params
-            .push(DoubleVectorParam::new(name, value));
+        self.double_vector_params.push(DoubleVectorParam::new(name, value));
         self
     }
 

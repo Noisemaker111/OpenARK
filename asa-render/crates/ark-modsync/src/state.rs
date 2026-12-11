@@ -115,15 +115,12 @@ impl SyncState {
     }
 
     pub fn save(&self, out_dir: &Path) -> io::Result<()> {
-        let json = serde_json::to_vec_pretty(self)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+        let json = serde_json::to_vec_pretty(self).map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
         write_atomic(&state_dir(out_dir).join(STATE_FILE), &json)
     }
 
     pub fn is_quarantined(&self, manifest_sha256: &str) -> bool {
-        self.quarantined
-            .iter()
-            .any(|q| q.manifest_sha256 == manifest_sha256)
+        self.quarantined.iter().any(|q| q.manifest_sha256 == manifest_sha256)
     }
 
     pub fn quarantine(&mut self, m: &ModManifest, reason: &str) {
@@ -164,8 +161,7 @@ impl SyncState {
 }
 
 pub fn save_snapshot(out_dir: &Path, m: &ModManifest) -> io::Result<()> {
-    let json =
-        serde_json::to_vec(m).map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+    let json = serde_json::to_vec(m).map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
     write_atomic(&snapshot_path(out_dir, m.generation, &m.manifest_sha256), &json)
 }
 

@@ -1,7 +1,7 @@
 // daemon.rs — Single-instance `/health` reuse probe and event-driven `--watch-pid` daemon lifecycle (Win32 `OpenProcess(SYNCHRONIZE)` + `WaitForSingleObject`, Linux `pidfd_open` + `poll`).
 
 use crate::cache::PersistentDiskLru;
-use crate::config::{discover_containers, normalize_origin_url, ResolvedDaemonConfig};
+use crate::config::{ResolvedDaemonConfig, discover_containers, normalize_origin_url};
 use crate::origin::HttpOriginClient;
 use crate::readahead::ReadaheadConfig;
 use crate::server::{HealthMetadata, LiveIoStoreServer, ProxyBackend, WireCompression};
@@ -61,12 +61,8 @@ pub enum DaemonExit {
 
 fn loopback_probe_addr(addr: SocketAddr) -> SocketAddr {
     match addr {
-        SocketAddr::V4(v4) if v4.ip().is_unspecified() => {
-            SocketAddr::from(([127, 0, 0, 1], v4.port()))
-        }
-        SocketAddr::V6(v6) if v6.ip().is_unspecified() => {
-            SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], v6.port()))
-        }
+        SocketAddr::V4(v4) if v4.ip().is_unspecified() => SocketAddr::from(([127, 0, 0, 1], v4.port())),
+        SocketAddr::V6(v6) if v6.ip().is_unspecified() => SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], v6.port())),
         other => other,
     }
 }
@@ -79,9 +75,7 @@ pub fn probe_health(addr: SocketAddr, timeout: Duration) -> io::Result<HealthSta
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
 
-    let req = format!(
-        "GET /health HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n\r\n"
-    );
+    let req = format!("GET /health HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes())?;
     stream.flush()?;
 
@@ -136,12 +130,8 @@ pub fn probe_health(addr: SocketAddr, timeout: Duration) -> io::Result<HealthSta
         buf
     };
 
-    serde_json::from_slice::<HealthStatus>(&body).map_err(|e| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("invalid /health JSON payload: {e}"),
-        )
-    })
+    serde_json::from_slice::<HealthStatus>(&body)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("invalid /health JSON payload: {e}")))
 }
 
 /// Inspect `listen_addr` to detect an already-running `asa-client-stream` instance.
@@ -211,10 +201,7 @@ mod os_watch {
         fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> Handle;
         fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
         fn CloseHandle(handle: Handle) -> i32;
-        fn SetConsoleCtrlHandler(
-            handler_routine: Option<unsafe extern "system" fn(u32) -> i32>,
-            add: i32,
-        ) -> i32;
+        fn SetConsoleCtrlHandler(handler_routine: Option<unsafe extern "system" fn(u32) -> i32>, add: i32) -> i32;
     }
 
     pub struct PidWatcher {
@@ -510,9 +497,7 @@ pub fn run_daemon(cfg: &ResolvedDaemonConfig, exe_dir: &Path) -> io::Result<Daem
         match PidWatcher::attach(pid)? {
             PidAttach::Attached(w) => Some(w),
             PidAttach::AlreadyExited => {
-                println!(
-                    "{SERVICE_NAME} watched parent pid={pid} already exited; shutting down cleanly"
-                );
+                println!("{SERVICE_NAME} watched parent pid={pid} already exited; shutting down cleanly");
                 let _ = io::stdout().flush();
                 return Ok(DaemonExit::WatchedPidAlreadyExited(pid));
             }
@@ -523,11 +508,7 @@ pub fn run_daemon(cfg: &ResolvedDaemonConfig, exe_dir: &Path) -> io::Result<Daem
 
     // 3. Load IoStore containers, open persistent L2 disk LRU, and build proxy backend.
     let containers = Arc::new(discover_containers(cfg, exe_dir)?);
-    let lru = PersistentDiskLru::open(
-        &cfg.cache_dir,
-        cfg.cache_mb * 1024 * 1024,
-        cfg.ram_mb * 1024 * 1024,
-    )?;
+    let lru = PersistentDiskLru::open(&cfg.cache_dir, cfg.cache_mb * 1024 * 1024, cfg.ram_mb * 1024 * 1024)?;
     let restored = lru.metrics.restored_from_disk;
     let origin_client = HttpOriginClient::new(&cfg.origin_url)?;
     let proxy = ProxyBackend::with_multi_container_options(
@@ -540,10 +521,7 @@ pub fn run_daemon(cfg: &ResolvedDaemonConfig, exe_dir: &Path) -> io::Result<Daem
         cfg.sidecar_dir.as_deref(),
     )?;
     let sidecar_count = proxy.sidecars.len();
-    let virtual_count = containers
-        .iter()
-        .filter(|c| proxy.is_container_virtual(c))
-        .count();
+    let virtual_count = containers.iter().filter(|c| proxy.is_container_virtual(c)).count();
 
     let bind_str = cfg.listen_addr.to_string();
     let health_meta = HealthMetadata {

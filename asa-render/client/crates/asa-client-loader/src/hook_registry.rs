@@ -7,8 +7,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::win32::{
-    FlushInstructionCache, GetCurrentProcess, MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE,
-    VirtualAlloc, VirtualProtect,
+    FlushInstructionCache, GetCurrentProcess, MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, VirtualAlloc,
+    VirtualProtect,
 };
 
 struct ExecPool {
@@ -63,10 +63,7 @@ fn alloc_exec_near(anchor: usize, size: usize) -> Result<*mut u8, &'static str> 
         let base_aligned = anchor & !0xffffusize;
         for step in 1usize..1280 {
             let delta = step * 0x10_0000;
-            for cand in [
-                base_aligned.wrapping_add(delta),
-                base_aligned.wrapping_sub(delta),
-            ] {
+            for cand in [base_aligned.wrapping_add(delta), base_aligned.wrapping_sub(delta)] {
                 if cand < 0x1000_0000 || !in_range(cand) {
                     continue;
                 }
@@ -118,11 +115,7 @@ fn alloc_aligned_stub(initial_target: usize) -> Result<(usize, usize), &'static 
     let stub = (raw + 7) & !7;
     let target_slot = stub + 8;
     unsafe {
-        std::ptr::copy_nonoverlapping(
-            [0x90u8, 0x90, 0xff, 0x25, 0, 0, 0, 0].as_ptr(),
-            stub as *mut u8,
-            8,
-        );
+        std::ptr::copy_nonoverlapping([0x90u8, 0x90, 0xff, 0x25, 0, 0, 0, 0].as_ptr(), stub as *mut u8, 8);
         (*(target_slot as *const AtomicUsize)).store(initial_target, Ordering::Release);
         FlushInstructionCache(GetCurrentProcess(), stub as *const c_void, 16);
     }
@@ -215,9 +208,8 @@ unsafe fn install_detour_impl(
             let old_disp = i32::from_le_bytes(cur[disp_off..disp_off + 4].try_into().unwrap());
             let abs_target = (addr + insn_end).wrapping_add_signed(old_disp as isize);
             let tramp = alloc_exec_near(abs_target, n + 14)?;
-            let new_disp =
-                i32::try_from((abs_target as isize) - ((tramp as usize + insn_end) as isize))
-                    .map_err(|_| "relocated RIP disp32 out of range")?;
+            let new_disp = i32::try_from((abs_target as isize) - ((tramp as usize + insn_end) as isize))
+                .map_err(|_| "relocated RIP disp32 out of range")?;
             (tramp, Some((disp_off, new_disp)))
         } else {
             (alloc_exec(n + 14)?, None)
@@ -226,11 +218,7 @@ unsafe fn install_detour_impl(
         unsafe {
             std::ptr::copy_nonoverlapping(expected.as_ptr(), tramp, n);
             if let Some((disp_off, new_disp)) = patched_disp {
-                std::ptr::copy_nonoverlapping(
-                    new_disp.to_le_bytes().as_ptr(),
-                    tramp.add(disp_off),
-                    4,
-                );
+                std::ptr::copy_nonoverlapping(new_disp.to_le_bytes().as_ptr(), tramp.add(disp_off), 4);
             }
             write_abs_jmp14(tramp.add(n), addr + n);
             FlushInstructionCache(GetCurrentProcess(), tramp.cast(), n + 14);
@@ -279,19 +267,13 @@ pub unsafe fn hook_detour_rip(
     }
 }
 
-pub unsafe fn patch_bytes_once(
-    addr: usize,
-    expected: &[u8],
-    replacement: &[u8],
-) -> Result<(), &'static str> {
+pub unsafe fn patch_bytes_once(addr: usize, expected: &[u8], replacement: &[u8]) -> Result<(), &'static str> {
     if expected.len() != replacement.len() || expected.is_empty() {
         return Err("patch_bytes_once length mismatch");
     }
     with_registry(|reg| {
         if let Some(entry) = reg.static_patches.get_mut(&addr) {
-            if entry.current == replacement
-                && (entry.expected == expected || entry.current == expected)
-            {
+            if entry.current == replacement && (entry.expected == expected || entry.current == expected) {
                 return Ok(());
             }
             if entry.expected != expected {
@@ -345,14 +327,12 @@ mod tests {
     static ORIG_FN: AtomicUsize = AtomicUsize::new(0);
 
     extern "system" fn v1_detour(x: i32) -> i32 {
-        let orig: extern "system" fn(i32) -> i32 =
-            unsafe { std::mem::transmute(ORIG_FN.load(Ordering::Acquire)) };
+        let orig: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(ORIG_FN.load(Ordering::Acquire)) };
         orig(x) + 10
     }
 
     extern "system" fn v2_detour(x: i32) -> i32 {
-        let orig: extern "system" fn(i32) -> i32 =
-            unsafe { std::mem::transmute(ORIG_FN.load(Ordering::Acquire)) };
+        let orig: extern "system" fn(i32) -> i32 = unsafe { std::mem::transmute(ORIG_FN.load(Ordering::Acquire)) };
         orig(x) + 100
     }
 
@@ -360,14 +340,8 @@ mod tests {
     fn atomic_detour_hotswaps_and_detaches_cleanly() {
         let mut code = [0x90u8; 20];
         code[14..18].copy_from_slice(&[0x8d, 0x41, 0x01, 0xc3]); // lea eax, [rcx+1]; ret
-        let page = unsafe {
-            VirtualAlloc(
-                std::ptr::null(),
-                4096,
-                MEM_COMMIT | MEM_RESERVE,
-                PAGE_EXECUTE_READWRITE,
-            )
-        } as *mut u8;
+        let page = unsafe { VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) }
+            as *mut u8;
         assert!(!page.is_null());
         unsafe {
             std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len());

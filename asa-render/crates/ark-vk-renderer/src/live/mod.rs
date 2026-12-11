@@ -22,22 +22,17 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::{
     math::{mat4_mul, Mat4},
-    snapshot::{
-        SavedMaterialBinding, SavedMesh, SavedSkinnedMesh, SavedTexture, SceneSnapshot,
-        SceneSnapshotV2,
-    },
+    snapshot::{SavedMaterialBinding, SavedMesh, SavedSkinnedMesh, SavedTexture, SceneSnapshot, SceneSnapshotV2},
 };
 
 use clouds::{CloudGpuResources, VolumetricCloudAssets};
-use pipelines::{
-    build_live_pipelines, create_bind_group_and_pipeline_layouts, LivePipelineLayouts,
-};
+use pipelines::{build_live_pipelines, create_bind_group_and_pipeline_layouts, LivePipelineLayouts};
 pub use resources::SwapchainInteropConfig;
 use resources::{
     create_device_and_targets, create_dynamic_buffers, create_fallback_landscape_weightmap,
-    create_fallback_pbr_resources, create_water_resources, CachedGpuMesh, CachedGpuTexture,
-    CachedLandscapeWeightmap, CachedMaterialBindGroup, FallbackLandscapeWeightmap,
-    FallbackPbrTextures, SnapshotRecorder, SwapchainInteropTargets,
+    create_fallback_pbr_resources, create_water_resources, CachedGpuMesh, CachedGpuTexture, CachedLandscapeWeightmap,
+    CachedMaterialBindGroup, FallbackLandscapeWeightmap, FallbackPbrTextures, SnapshotRecorder,
+    SwapchainInteropTargets,
 };
 
 /// Vertex format for persistent cached static, skeletal, and landscape GPU meshes (48 bytes).
@@ -229,11 +224,7 @@ impl LiveFrameParams {
     /// defaults, using `packet_sun_color` / `packet_sun_intensity` when the directional overrides
     /// on `LiveFrameParams` are unset.
     #[must_use]
-    pub fn resolve(
-        &self,
-        packet_sun_color: [f32; 3],
-        packet_sun_intensity: f32,
-    ) -> ResolvedFrameParams {
+    pub fn resolve(&self, packet_sun_color: [f32; 3], packet_sun_intensity: f32) -> ResolvedFrameParams {
         let sanitize_pos = |v: f32, default: f32, lo: f32, hi: f32| -> f32 {
             if v.is_finite() && v > 0.0 {
                 v.clamp(lo, hi)
@@ -243,11 +234,7 @@ impl LiveFrameParams {
         };
         let sanitize_rgb = |c: [f32; 3], default: [f32; 3]| -> [f32; 3] {
             if c.iter().all(|v| v.is_finite() && *v >= 0.0) && (c[0] + c[1] + c[2]) > 1e-5 {
-                [
-                    c[0].clamp(0.0, 16.0),
-                    c[1].clamp(0.0, 16.0),
-                    c[2].clamp(0.0, 16.0),
-                ]
+                [c[0].clamp(0.0, 16.0), c[1].clamp(0.0, 16.0), c[2].clamp(0.0, 16.0)]
             } else {
                 default
             }
@@ -269,14 +256,11 @@ impl LiveFrameParams {
         let sky_intensity = sanitize_pos(self.sky_intensity, Self::DEFAULT_SKY_INTENSITY, 0.05, 8.0);
         let sky_zenith_rgb = sanitize_rgb(self.sky_zenith_rgb, Self::DEFAULT_SKY_ZENITH_RGB);
         let sky_horizon_rgb = sanitize_rgb(self.sky_horizon_rgb, Self::DEFAULT_SKY_HORIZON_RGB);
-        let lower_hemisphere_rgb =
-            sanitize_rgb(self.lower_hemisphere_rgb, Self::DEFAULT_LOWER_HEMISPHERE_RGB);
+        let lower_hemisphere_rgb = sanitize_rgb(self.lower_hemisphere_rgb, Self::DEFAULT_LOWER_HEMISPHERE_RGB);
 
         let fog_density = sanitize_pos(self.fog_density, Self::DEFAULT_FOG_DENSITY, 1e-5, 0.5);
-        let fog_height_falloff =
-            sanitize_pos(self.fog_height_falloff, Self::DEFAULT_FOG_HEIGHT_FALLOFF, 0.005, 4.0);
-        let fog_inscattering_rgb =
-            sanitize_rgb(self.fog_inscattering_rgb, Self::DEFAULT_FOG_INSCATTERING_RGB);
+        let fog_height_falloff = sanitize_pos(self.fog_height_falloff, Self::DEFAULT_FOG_HEIGHT_FALLOFF, 0.005, 4.0);
+        let fog_inscattering_rgb = sanitize_rgb(self.fog_inscattering_rgb, Self::DEFAULT_FOG_INSCATTERING_RGB);
         let fog_start_distance_cm = sanitize_pos(
             self.fog_start_distance,
             Self::DEFAULT_FOG_START_DISTANCE_CM,
@@ -284,20 +268,16 @@ impl LiveFrameParams {
             200_000.0,
         );
 
-        let cloud_bottom_km =
-            sanitize_pos(self.cloud_bottom_km, Self::DEFAULT_CLOUD_BOTTOM_KM, 0.1, 20.0);
-        let cloud_height_km =
-            sanitize_pos(self.cloud_height_km, Self::DEFAULT_CLOUD_HEIGHT_KM, 0.2, 20.0);
+        let cloud_bottom_km = sanitize_pos(self.cloud_bottom_km, Self::DEFAULT_CLOUD_BOTTOM_KM, 0.1, 20.0);
+        let cloud_height_km = sanitize_pos(self.cloud_height_km, Self::DEFAULT_CLOUD_HEIGHT_KM, 0.2, 20.0);
 
         let exposure_ev100 = if self.exposure_ev100.is_finite() {
             self.exposure_ev100.clamp(-6.0, 6.0)
         } else {
             0.0
         };
-        let linear_exposure =
-            (Self::DEFAULT_BASE_EXPOSURE * 2.0_f32.powf(exposure_ev100)).clamp(0.05, 16.0);
-        let bloom_intensity =
-            sanitize_pos(self.bloom_intensity, Self::DEFAULT_BLOOM_INTENSITY, 0.0, 2.0);
+        let linear_exposure = (Self::DEFAULT_BASE_EXPOSURE * 2.0_f32.powf(exposure_ev100)).clamp(0.05, 16.0);
+        let bloom_intensity = sanitize_pos(self.bloom_intensity, Self::DEFAULT_BLOOM_INTENSITY, 0.0, 2.0);
         let ao_intensity = sanitize_pos(self.ao_intensity, Self::DEFAULT_AO_INTENSITY, 0.0, 2.0);
 
         ResolvedFrameParams {
@@ -443,12 +423,7 @@ pub fn build_live_frame_uniform(
             resolved.fog_inscattering_rgb[2],
             resolved.fog_height_falloff,
         ],
-        fog_start_cloud_bounds: [
-            resolved.fog_start_distance_cm,
-            cloud_bottom_m,
-            cloud_top_m,
-            0.44,
-        ],
+        fog_start_cloud_bounds: [resolved.fog_start_distance_cm, cloud_bottom_m, cloud_top_m, 0.44],
         post_params: [
             resolved.exposure_ev100,
             resolved.bloom_intensity,
@@ -889,17 +864,8 @@ impl LiveBackend {
         Self::new_with_wgsl_and_luid(width, height, include_str!("../live.wgsl"), None)
     }
 
-    pub fn new_for_luid(
-        width: u32,
-        height: u32,
-        expected_luid: AdapterLuid,
-    ) -> Result<Self, String> {
-        Self::new_with_wgsl_and_luid(
-            width,
-            height,
-            include_str!("../live.wgsl"),
-            Some(expected_luid),
-        )
+    pub fn new_for_luid(width: u32, height: u32, expected_luid: AdapterLuid) -> Result<Self, String> {
+        Self::new_with_wgsl_and_luid(width, height, include_str!("../live.wgsl"), Some(expected_luid))
     }
 
     pub fn new_with_wgsl(width: u32, height: u32, wgsl_source: &str) -> Result<Self, String> {
@@ -915,44 +881,34 @@ impl LiveBackend {
         let dev_targets = create_device_and_targets(width, height, expected_luid)?;
         // Generate/reuse deterministic 3D volumetric cloud LUTs ONCE at startup (zero per-frame allocs).
         let cloud_assets = VolumetricCloudAssets::shared();
-        let cloud_gpu =
-            CloudGpuResources::upload(&dev_targets.device, &dev_targets.queue, cloud_assets);
+        let cloud_gpu = CloudGpuResources::upload(&dev_targets.device, &dev_targets.queue, cloud_assets);
         // Half-res Pass 3B: same cloud layout, but bound to the downsampled half-res depth so the
         // unmodified raymarch shader loads depth at half-res fragment coordinates.
-        let cloud_half_bg = cloud_gpu.create_bind_group(
-            &dev_targets.device,
-            &dev_targets.cloud_half_depth_view,
-        );
-        let (bgls, pipeline_layouts) = create_bind_group_and_pipeline_layouts(
-            &dev_targets.device,
-            &cloud_gpu.bind_group_layout,
-        );
-        let cloud_depth_downsample_bg =
-            dev_targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("cloud half-res depth downsample bg"),
-                layout: &bgls.cloud_depth_bgl,
-                entries: &[wgpu::BindGroupEntry {
+        let cloud_half_bg = cloud_gpu.create_bind_group(&dev_targets.device, &dev_targets.cloud_half_depth_view);
+        let (bgls, pipeline_layouts) =
+            create_bind_group_and_pipeline_layouts(&dev_targets.device, &cloud_gpu.bind_group_layout);
+        let cloud_depth_downsample_bg = dev_targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud half-res depth downsample bg"),
+            layout: &bgls.cloud_depth_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(&dev_targets.depth_copy_view),
+            }],
+        });
+        let cloud_upsample_bg = dev_targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("cloud half-res upsample bg"),
+            layout: &bgls.cloud_upsample_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&dev_targets.depth_copy_view),
-                }],
-            });
-        let cloud_upsample_bg =
-            dev_targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("cloud half-res upsample bg"),
-                layout: &bgls.cloud_upsample_bgl,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(
-                            &dev_targets.cloud_half_view,
-                        ),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::Sampler(&dev_targets.clamp_sampler),
-                    },
-                ],
-            });
+                    resource: wgpu::BindingResource::TextureView(&dev_targets.cloud_half_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&dev_targets.clamp_sampler),
+                },
+            ],
+        });
         let pipes = build_live_pipelines(&dev_targets.device, &pipeline_layouts, wgsl_source)?;
         let (fallback_pbr, fallback_texture_bg) = create_fallback_pbr_resources(
             &dev_targets.device,
@@ -966,11 +922,8 @@ impl LiveBackend {
             &bgls.landscape_weightmap_bgl,
             &dev_targets.clamp_sampler,
         );
-        let water_res = create_water_resources(
-            &dev_targets.device,
-            &bgls.water_depth_bgl,
-            &dev_targets.depth_copy_view,
-        );
+        let water_res =
+            create_water_resources(&dev_targets.device, &bgls.water_depth_bgl, &dev_targets.depth_copy_view);
         let dyn_bufs = create_dynamic_buffers(
             &dev_targets.device,
             &dev_targets.queue,
@@ -1368,12 +1321,7 @@ mod tests {
         let clip = mat4_mul_vec4(&m, p);
         let back = mat4_mul_vec4(&inv, clip);
         for i in 0..4 {
-            assert!(
-                (back[i] - p[i]).abs() < 1e-4,
-                "axis {i}: {:?} vs {:?}",
-                back,
-                p
-            );
+            assert!((back[i] - p[i]).abs() < 1e-4, "axis {i}: {:?} vs {:?}", back, p);
         }
     }
 
@@ -1430,8 +1378,7 @@ mod tests {
     fn pass2_split_separates_z_prepass_from_opaque_shade() {
         // 14-slot: z-prepass 1500 ticks (1.5 ms), shading 3500 ticks (3.5 ms).
         let ts14: [u64; 14] = [
-            0, 2000, 2000, 3500, 3500, 7000, 7000, 8000, 8000, 11_000, 11_000, 11_500, 11_500,
-            12_300,
+            0, 2000, 2000, 3500, 3500, 7000, 7000, 8000, 8000, 11_000, 11_000, 11_500, 11_500, 12_300,
         ];
         assert_eq!(pass2_split_ms_from_timestamps(&ts14, 1000.0), (1.5, 3.5));
         let got = pass_gpu_ms_from_timestamps(&ts14, 1000.0);
@@ -1491,14 +1438,9 @@ mod tests {
         assert!((def.sky_intensity - LiveFrameParams::DEFAULT_SKY_INTENSITY).abs() < 1e-5);
         assert_eq!(def.sky_zenith_rgb, LiveFrameParams::DEFAULT_SKY_ZENITH_RGB);
         assert_eq!(def.sky_horizon_rgb, LiveFrameParams::DEFAULT_SKY_HORIZON_RGB);
-        assert_eq!(
-            def.lower_hemisphere_rgb,
-            LiveFrameParams::DEFAULT_LOWER_HEMISPHERE_RGB
-        );
+        assert_eq!(def.lower_hemisphere_rgb, LiveFrameParams::DEFAULT_LOWER_HEMISPHERE_RGB);
         assert!((def.fog_density - LiveFrameParams::DEFAULT_FOG_DENSITY).abs() < 1e-6);
-        assert!(
-            (def.fog_height_falloff - LiveFrameParams::DEFAULT_FOG_HEIGHT_FALLOFF).abs() < 1e-6
-        );
+        assert!((def.fog_height_falloff - LiveFrameParams::DEFAULT_FOG_HEIGHT_FALLOFF).abs() < 1e-6);
         assert!((def.cloud_bottom_km - LiveFrameParams::DEFAULT_CLOUD_BOTTOM_KM).abs() < 1e-5);
         assert!((def.cloud_height_km - LiveFrameParams::DEFAULT_CLOUD_HEIGHT_KM).abs() < 1e-5);
         assert!((def.linear_exposure - LiveFrameParams::DEFAULT_BASE_EXPOSURE).abs() < 1e-5);
@@ -1548,7 +1490,10 @@ mod tests {
         };
         let u = build_live_frame_uniform(&pkt, &res, pkt.sun_direction, ident, ident, 1920, 1080, 3, true);
         assert!((u.sun_dir_intensity[3] - 11.4).abs() < 1e-4);
-        assert_eq!([u.sky_zenith_time[0], u.sky_zenith_time[1], u.sky_zenith_time[2]], [0.12, 0.38, 0.68]);
+        assert_eq!(
+            [u.sky_zenith_time[0], u.sky_zenith_time[1], u.sky_zenith_time[2]],
+            [0.12, 0.38, 0.68]
+        );
         assert!((u.sky_horizon_fog[3] - 0.022).abs() < 1e-5);
         assert!((u.sky_lower_hemi_intensity[3] - 1.35).abs() < 1e-5);
         assert!((u.fog_inscatter_falloff[3] - 0.24).abs() < 1e-5);
@@ -1681,11 +1626,7 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         let packet = LiveFramePacket {
             view_projection: vp,
             inv_view_projection: inv_vp,
@@ -1787,10 +1728,7 @@ mod tests {
             shadow_only: false,
         });
         let img3 = backend.render(&skinned_packet).expect("skinned render");
-        assert_ne!(
-            img3.rgba, img1.rgba,
-            "skinned mesh must affect rendered pixels"
-        );
+        assert_ne!(img3.rgba, img1.rgba, "skinned mesh must affect rendered pixels");
         // Verify sky rows (top 20 rows, unoccluded by test mesh/terrain) are C2-smooth with zero hard grid seams.
         let mut max_sky_jump = 0u8;
         for y in 2..24usize {
@@ -1802,10 +1740,7 @@ mod tests {
                 }
             }
         }
-        assert!(
-            max_sky_jump < 24,
-            "sky/clouds had hard grid seam jump={max_sky_jump}"
-        );
+        assert!(max_sky_jump < 24, "sky/clouds had hard grid seam jump={max_sky_jump}");
         assert_eq!(backend.cached_mesh_count(), 3);
         assert_eq!(backend.cached_texture_count(), 1);
         backend.clear_caches();
@@ -1819,9 +1754,7 @@ mod tests {
         use ark_swapchain_interop::d3d12_export::win32::{
             create_shared_slate_overlay, create_shared_timeline_fence, D3d12HeadlessContext,
         };
-        use ark_swapchain_interop::d3d12_export::{
-            generate_slate_test_pattern_rgba8, D3d12SlateSurfaceDesc,
-        };
+        use ark_swapchain_interop::d3d12_export::{generate_slate_test_pattern_rgba8, D3d12SlateSurfaceDesc};
         use ark_swapchain_interop::vk_import::{live_vk_image_count, live_vk_semaphore_count};
         use ark_swapchain_interop::{live_win32_handle_count, InteropFormat};
 
@@ -1844,15 +1777,12 @@ mod tests {
         assert!(LiveBackend::new_for_luid(width, height, bogus).is_err());
 
         let slate_desc = D3d12SlateSurfaceDesc::alpha_cleared_rgba8(width, height).unwrap();
-        let slate_tex =
-            create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 0, Some(d3d.adapter_luid))
-                .expect("export shared Slate overlay");
-        let target_tex0 =
-            create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 0, Some(d3d.adapter_luid))
-                .expect("export shared composite target 0");
-        let target_tex1 =
-            create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 1, Some(d3d.adapter_luid))
-                .expect("export shared composite target 1");
+        let slate_tex = create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 0, Some(d3d.adapter_luid))
+            .expect("export shared Slate overlay");
+        let target_tex0 = create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 0, Some(d3d.adapter_luid))
+            .expect("export shared composite target 0");
+        let target_tex1 = create_shared_slate_overlay(&d3d.device, &slate_desc, 1, 1, Some(d3d.adapter_luid))
+            .expect("export shared composite target 1");
         let fence = create_shared_timeline_fence(&d3d.device, 0, Some(d3d.adapter_luid))
             .expect("export shared D3D12 timeline fence");
 
@@ -1909,11 +1839,7 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         let packet = LiveFramePacket {
             view_projection: vp,
             inv_view_projection: inv_vp,
@@ -1961,10 +1887,7 @@ mod tests {
         // 1. Gold Slate badge at (10, 10) must be exact [245, 200, 72, 255] (±1 for filter/rounding)!
         let badge = &composited[((10 * width + 10) * 4) as usize..][..4];
         assert!(
-            badge[0].abs_diff(245) <= 2
-                && badge[1].abs_diff(200) <= 2
-                && badge[2].abs_diff(72) <= 2
-                && badge[3] == 255,
+            badge[0].abs_diff(245) <= 2 && badge[1].abs_diff(200) <= 2 && badge[2].abs_diff(72) <= 2 && badge[3] == 255,
             "expected gold Slate badge at (10,10), got {:?}",
             badge
         );
@@ -1993,24 +1916,15 @@ mod tests {
         drop(target_tex1);
         drop(fence);
         assert_eq!(live_vk_image_count(), vk_imgs_before, "leaked VkImportedImage");
-        assert_eq!(
-            live_vk_semaphore_count(),
-            vk_sems_before,
-            "leaked VkImportedSemaphore"
-        );
-        assert_eq!(
-            live_win32_handle_count(),
-            handles_before,
-            "leaked Win32 NT handle"
-        );
+        assert_eq!(live_vk_semaphore_count(), vk_sems_before, "leaked VkImportedSemaphore");
+        assert_eq!(live_win32_handle_count(), handles_before, "leaked Win32 NT handle");
     }
 
     #[test]
     fn live_backend_universal_material_normal_orm_emissive_triplanar_and_wind_wpo() {
         use ark_material_bridge::{
-            translate_material, MaterialFeatureFlags, MaterialTableBuilder, OrmChannelSwizzle,
-            RawUeMaterialSnapshot, TextureCompression, TexturePixelFormat, TextureSlot,
-            UeBlendMode, UeShadingModel,
+            translate_material, MaterialFeatureFlags, MaterialTableBuilder, OrmChannelSwizzle, RawUeMaterialSnapshot,
+            TextureCompression, TexturePixelFormat, TextureSlot, UeBlendMode, UeShadingModel,
         };
 
         let Ok(mut backend) = LiveBackend::new(128, 128) else {
@@ -2094,16 +2008,15 @@ mod tests {
         let _sentinel = table.insert(0, UniversalMaterialGpu::default());
 
         // Material A: Flat neutral normal (no normal map)
-        let snap_flat = RawUeMaterialSnapshot::new("MI_Test_Flat")
-            .with_texture(TextureSlot::new(
-                "BaseColor",
-                "T_Rock_D",
-                200,
-                TexturePixelFormat::Rgba8,
-                Some(true),
-                4,
-                4,
-            ));
+        let snap_flat = RawUeMaterialSnapshot::new("MI_Test_Flat").with_texture(TextureSlot::new(
+            "BaseColor",
+            "T_Rock_D",
+            200,
+            TexturePixelFormat::Rgba8,
+            Some(true),
+            4,
+            4,
+        ));
         let tr_flat = translate_material(&snap_flat);
         let slot_flat = table.insert(1, tr_flat.gpu);
 
@@ -2119,21 +2032,11 @@ mod tests {
                 4,
             ))
             .with_texture(
-                TextureSlot::new(
-                    "Normal",
-                    "T_Rock_N",
-                    201,
-                    TexturePixelFormat::Bc5,
-                    Some(false),
-                    4,
-                    4,
-                )
-                .with_compression(TextureCompression::Normalmap),
+                TextureSlot::new("Normal", "T_Rock_N", 201, TexturePixelFormat::Bc5, Some(false), 4, 4)
+                    .with_compression(TextureCompression::Normalmap),
             );
         let tr_normal = translate_material(&snap_normal);
-        assert!(tr_normal
-            .feature_flags
-            .contains(MaterialFeatureFlags::HAS_NORMAL_TEX));
+        assert!(tr_normal.feature_flags.contains(MaterialFeatureFlags::HAS_NORMAL_TEX));
         let slot_normal = table.insert(2, tr_normal.gpu);
 
         // Material C: ORM swizzle (R=AO=0.16, G=Rough=0.92, B=Metal=1.0 -> dark AO metallic)
@@ -2148,16 +2051,8 @@ mod tests {
                 4,
             ))
             .with_texture(
-                TextureSlot::new(
-                    "ORM",
-                    "T_Metal_ORM",
-                    202,
-                    TexturePixelFormat::Rgba8,
-                    Some(false),
-                    4,
-                    4,
-                )
-                .with_compression(TextureCompression::Masks),
+                TextureSlot::new("ORM", "T_Metal_ORM", 202, TexturePixelFormat::Rgba8, Some(false), 4, 4)
+                    .with_compression(TextureCompression::Masks),
             );
         let tr_orm = translate_material(&snap_orm);
         assert_eq!(tr_orm.orm_swizzle, OrmChannelSwizzle::Orm);
@@ -2234,9 +2129,7 @@ mod tests {
                 4,
             ));
         let tr_foliage = translate_material(&snap_foliage);
-        assert!(tr_foliage
-            .feature_flags
-            .contains(MaterialFeatureFlags::WIND_WPO));
+        assert!(tr_foliage.feature_flags.contains(MaterialFeatureFlags::WIND_WPO));
         assert!(tr_foliage
             .feature_flags
             .contains(MaterialFeatureFlags::TWO_SIDED_FOLIAGE));
@@ -2254,16 +2147,8 @@ mod tests {
                 4,
             ))
             .with_texture(
-                TextureSlot::new(
-                    "Normal",
-                    "T_Cliff_N",
-                    201,
-                    TexturePixelFormat::Bc5,
-                    Some(false),
-                    4,
-                    4,
-                )
-                .with_compression(TextureCompression::Normalmap),
+                TextureSlot::new("Normal", "T_Cliff_N", 201, TexturePixelFormat::Bc5, Some(false), 4, 4)
+                    .with_compression(TextureCompression::Normalmap),
             );
         let tr_triplanar = translate_material(&snap_triplanar);
         assert!(tr_triplanar
@@ -2372,50 +2257,43 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
-        let render_mat = |backend: &mut LiveBackend,
-                          mat_key: u64,
-                          sun_dir: [f32; 3],
-                          sun_intensity: f32,
-                          time_seconds: f32| {
-            let pkt = LiveFramePacket {
-                view_projection: vp,
-                inv_view_projection: inv_vp,
-                camera_world_z: 150.0,
-                water_level_rel_z: -500.0,
-                water_enabled: false,
-                time_seconds,
-                sun_direction: sun_dir,
-                sun_color: [1.0, 0.96, 0.90],
-                sun_intensity,
-                instances: vec![LiveInstance {
-                    rows: ident,
-                    tint: [1.0, 1.0, 1.0, 0.33],
-                    material_params: [0.8, 0.0, 0.0, 0.0],
-                }],
-                skinned_instances: Vec::new(),
-                bone_matrices: Vec::new(),
-                lights: Vec::new(),
-                draws: vec![LiveMeshDraw {
-                    mesh_key: 100,
-                    texture_key: mat_key,
-                    indices: 0..6,
-                    instances: 0..1,
-                    alpha_masked: false,
-                    two_sided: true,
-                    cast_shadow: false,
-                    near_shadow: false,
-                    shadow_only: false,
-                }],
-                skinned_draws: Vec::new(),
-                landscape_draws: Vec::new(),
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+        let render_mat =
+            |backend: &mut LiveBackend, mat_key: u64, sun_dir: [f32; 3], sun_intensity: f32, time_seconds: f32| {
+                let pkt = LiveFramePacket {
+                    view_projection: vp,
+                    inv_view_projection: inv_vp,
+                    camera_world_z: 150.0,
+                    water_level_rel_z: -500.0,
+                    water_enabled: false,
+                    time_seconds,
+                    sun_direction: sun_dir,
+                    sun_color: [1.0, 0.96, 0.90],
+                    sun_intensity,
+                    instances: vec![LiveInstance {
+                        rows: ident,
+                        tint: [1.0, 1.0, 1.0, 0.33],
+                        material_params: [0.8, 0.0, 0.0, 0.0],
+                    }],
+                    skinned_instances: Vec::new(),
+                    bone_matrices: Vec::new(),
+                    lights: Vec::new(),
+                    draws: vec![LiveMeshDraw {
+                        mesh_key: 100,
+                        texture_key: mat_key,
+                        indices: 0..6,
+                        instances: 0..1,
+                        alpha_masked: false,
+                        two_sided: true,
+                        cast_shadow: false,
+                        near_shadow: false,
+                        shadow_only: false,
+                    }],
+                    skinned_draws: Vec::new(),
+                    landscape_draws: Vec::new(),
+                };
+                backend.render(&pkt).expect("render bridged material").rgba
             };
-            backend.render(&pkt).expect("render bridged material").rgba
-        };
 
         let center_px = |rgba: &[u8]| -> [u8; 3] {
             let idx = (64 * 128 + 64) * 4;
@@ -2518,11 +2396,7 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         let packet = LiveFramePacket {
             view_projection: vp,
             inv_view_projection: inv_vp,
@@ -2699,9 +2573,7 @@ mod tests {
             }],
         };
 
-        let img = backend
-            .render(&packet)
-            .expect("weightmap-blended landscape render");
+        let img = backend.render(&packet).expect("weightmap-blended landscape render");
 
         let avg_quad = |x0: usize, y0: usize| -> [f32; 3] {
             let mut acc = [0.0f32; 3];
@@ -2758,8 +2630,8 @@ mod tests {
     #[test]
     fn live_backend_arkvksp2_record_save_and_replay_preserves_bytes_and_pixels() {
         use ark_material_bridge::{
-            translate_material, MaterialTableBuilder, RawUeMaterialSnapshot, TextureCompression,
-            TexturePixelFormat, TextureSlot,
+            translate_material, MaterialTableBuilder, RawUeMaterialSnapshot, TextureCompression, TexturePixelFormat,
+            TextureSlot,
         };
 
         let Ok(mut src) = LiveBackend::new(128, 128) else {
@@ -2772,11 +2644,7 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         let packet = LiveFramePacket {
             view_projection: vp,
             inv_view_projection: inv_vp,
@@ -2794,11 +2662,7 @@ mod tests {
                     material_params: [0.65, 0.0, 0.0, 0.0],
                 },
                 LiveInstance {
-                    rows: [
-                        [1.0, 0.0, 0.0, -500.0],
-                        [0.0, 1.0, 0.0, 150.0],
-                        [0.0, 0.0, 1.0, -120.0],
-                    ],
+                    rows: [[1.0, 0.0, 0.0, -500.0], [0.0, 1.0, 0.0, 150.0], [0.0, 0.0, 1.0, -120.0]],
                     tint: [1.0, 1.0, 1.0, 0.0],
                     material_params: [0.85, 0.0, 0.0, 0.0],
                 },
@@ -2832,18 +2696,58 @@ mod tests {
 
         src.enable_snapshot_capture();
         let quad_verts = [
-            LiveVertex { pos: [-90.0, 220.0, -30.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [90.0, 220.0, -30.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [90.0, 220.0, 140.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [-90.0, 220.0, 140.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex {
+                pos: [-90.0, 220.0, -30.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [90.0, 220.0, -30.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [90.0, 220.0, 140.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [-90.0, 220.0, 140.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
         ];
         src.upload_mesh(100, &quad_verts, &[0, 1, 2, 0, 2, 3]);
         const TILE_KEY: u64 = (1u64 << 63) | 0x77;
         let land_verts = [
-            LiveVertex { pos: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [1000.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [10.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [1000.0, 1000.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [10.0, 10.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [0.0, 1000.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 10.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex {
+                pos: [0.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [1000.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [10.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [1000.0, 1000.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [10.0, 10.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [0.0, 1000.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0, 10.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
         ];
         src.upload_mesh(TILE_KEY, &land_verts, &[0, 1, 2, 0, 2, 3]);
 
@@ -2853,19 +2757,39 @@ mod tests {
         let emissive_px = [30u8, 180, 240, 255].repeat(16);
         assert!(src.upload_texture(
             200,
-            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Srgb, bytes: &albedo_px }
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Srgb,
+                bytes: &albedo_px
+            }
         ));
         assert!(src.upload_texture(
             201,
-            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Unorm, bytes: &normal_px }
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Unorm,
+                bytes: &normal_px
+            }
         ));
         assert!(src.upload_texture(
             202,
-            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Unorm, bytes: &orm_px }
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Unorm,
+                bytes: &orm_px
+            }
         ));
         assert!(src.upload_texture(
             203,
-            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Srgb, bytes: &emissive_px }
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Srgb,
+                bytes: &emissive_px
+            }
         ));
 
         let mut table = MaterialTableBuilder::new();
@@ -2873,7 +2797,15 @@ mod tests {
         let mat_snap = RawUeMaterialSnapshot::new("MI_RoundTrip_Rock")
             .with_scalar("EmissiveIntensity", 1.75)
             .with_vector("EmissiveColor", [0.3, 0.85, 1.0, 1.0])
-            .with_texture(TextureSlot::new("BaseColor", "T_D", 200, TexturePixelFormat::Rgba8, Some(true), 4, 4))
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_D",
+                200,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ))
             .with_texture(
                 TextureSlot::new("Normal", "T_N", 201, TexturePixelFormat::Bc5, Some(false), 4, 4)
                     .with_compression(TextureCompression::Normalmap),
@@ -2882,7 +2814,15 @@ mod tests {
                 TextureSlot::new("ORM", "T_ORM", 202, TexturePixelFormat::Rgba8, Some(false), 4, 4)
                     .with_compression(TextureCompression::Masks),
             )
-            .with_texture(TextureSlot::new("Emissive", "T_E", 203, TexturePixelFormat::Rgba8, Some(true), 4, 4));
+            .with_texture(TextureSlot::new(
+                "Emissive",
+                "T_E",
+                203,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ));
         let tr = translate_material(&mat_snap);
         let slot = table.insert(5001, tr.gpu);
         let table_hash = table.table_hash();
@@ -2962,12 +2902,7 @@ mod tests {
             dst.register_material_binding(mb.key, mb.binding);
         }
         for lw in &loaded.landscape_weightmaps {
-            assert!(dst.upload_landscape_weightmap(
-                lw.tile_mesh_key,
-                lw.width,
-                lw.height,
-                &lw.splat_weights
-            ));
+            assert!(dst.upload_landscape_weightmap(lw.tile_mesh_key, lw.width, lw.height, &lw.splat_weights));
         }
         if let Some(fp) = loaded.frame_params {
             dst.set_frame_params(fp);
@@ -2986,8 +2921,8 @@ mod tests {
     #[test]
     fn live_backend_vertex_tangents_drive_directx_normal_tbn_on_static_and_skinned_meshes() {
         use ark_material_bridge::{
-            translate_material, MaterialTableBuilder, RawUeMaterialSnapshot, TextureCompression,
-            TexturePixelFormat, TextureSlot,
+            translate_material, MaterialTableBuilder, RawUeMaterialSnapshot, TextureCompression, TexturePixelFormat,
+            TextureSlot,
         };
 
         let Ok(mut backend) = LiveBackend::new(128, 128) else {
@@ -2999,10 +2934,30 @@ mod tests {
         //   cross(N, T) = cross((0, -1, 0), (1, 0, 0)) = (0, 0, +1) => w = -1.0 gives B = (0, 0, -1).
         let make_quad = |tangent: [f32; 4]| -> [LiveVertex; 4] {
             [
-                LiveVertex { pos: [-120.0, 200.0, 120.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent },
-                LiveVertex { pos: [120.0, 200.0, 120.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent },
-                LiveVertex { pos: [120.0, 200.0, -120.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 1.0], tangent },
-                LiveVertex { pos: [-120.0, 200.0, -120.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 1.0], tangent },
+                LiveVertex {
+                    pos: [-120.0, 200.0, 120.0],
+                    normal: [0.0, -1.0, 0.0],
+                    uv: [0.0, 0.0],
+                    tangent,
+                },
+                LiveVertex {
+                    pos: [120.0, 200.0, 120.0],
+                    normal: [0.0, -1.0, 0.0],
+                    uv: [1.0, 0.0],
+                    tangent,
+                },
+                LiveVertex {
+                    pos: [120.0, 200.0, -120.0],
+                    normal: [0.0, -1.0, 0.0],
+                    uv: [1.0, 1.0],
+                    tangent,
+                },
+                LiveVertex {
+                    pos: [-120.0, 200.0, -120.0],
+                    normal: [0.0, -1.0, 0.0],
+                    uv: [0.0, 1.0],
+                    tangent,
+                },
             ]
         };
         let make_skinned_quad = |tangent: [f32; 4]| -> [LiveSkinnedVertex; 4] {
@@ -3033,17 +2988,35 @@ mod tests {
         let dx_up_normal_px = [128u8, 20, 160, 255].repeat(16);
         assert!(backend.upload_texture(
             910,
-            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Srgb, bytes: &albedo_px }
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Srgb,
+                bytes: &albedo_px
+            }
         ));
         assert!(backend.upload_texture(
             911,
-            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Unorm, bytes: &dx_up_normal_px }
+            LiveTextureUpload {
+                width: 4,
+                height: 4,
+                format: LiveTextureFormat::Rgba8Unorm,
+                bytes: &dx_up_normal_px
+            }
         ));
 
         let mut table = MaterialTableBuilder::new();
         let _ = table.insert(0, UniversalMaterialGpu::default());
         let mat_snap = RawUeMaterialSnapshot::new("MI_Tangent_TBN_Test")
-            .with_texture(TextureSlot::new("BaseColor", "T_D", 910, TexturePixelFormat::Rgba8, Some(true), 4, 4))
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_D",
+                910,
+                TexturePixelFormat::Rgba8,
+                Some(true),
+                4,
+                4,
+            ))
             .with_texture(
                 TextureSlot::new("Normal", "T_N", 911, TexturePixelFormat::Bc5, Some(false), 4, 4)
                     .with_compression(TextureCompression::Normalmap),
@@ -3070,11 +3043,7 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         // Steep overhead sun (+Z) slightly in front (-Y): normal tilted UP (+Z) is brightly lit,
         // normal tilted DOWN (-Z) is in deep shadow!
         let overhead_sun = [0.0, -0.25, 0.968];
@@ -3195,11 +3164,7 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
 
         // 1. Distant lush-green jungle canopy quad at 150 m (y = 15_000 cm) to prove height fog
         //    at z = -14400 cm with live UE5 fog_density=0.1, fog_height_falloff=0.118275 does NOT
@@ -3208,16 +3173,56 @@ mod tests {
         const NEAR_SAND_MESH: u64 = 951;
         let idx = [0u32, 1, 2, 0, 2, 3];
         let far_quad = [
-            LiveVertex { pos: [-8000.0, 15000.0, -4000.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [8000.0, 15000.0, -4000.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [8000.0, 15000.0, 8000.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [-8000.0, 15000.0, 8000.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex {
+                pos: [-8000.0, 15000.0, -4000.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [8000.0, 15000.0, -4000.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [8000.0, 15000.0, 8000.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [-8000.0, 15000.0, 8000.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
         ];
         let near_sand = [
-            LiveVertex { pos: [-800.0, 1500.0, -800.0], normal: [0.0, -0.35, 0.937], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [800.0, 1500.0, -800.0], normal: [0.0, -0.35, 0.937], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [800.0, 1500.0, 800.0], normal: [0.0, -0.35, 0.937], uv: [1.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [-800.0, 1500.0, 800.0], normal: [0.0, -0.35, 0.937], uv: [0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex {
+                pos: [-800.0, 1500.0, -800.0],
+                normal: [0.0, -0.35, 0.937],
+                uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [800.0, 1500.0, -800.0],
+                normal: [0.0, -0.35, 0.937],
+                uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [800.0, 1500.0, 800.0],
+                normal: [0.0, -0.35, 0.937],
+                uv: [1.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [-800.0, 1500.0, 800.0],
+                normal: [0.0, -0.35, 0.937],
+                uv: [0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
         ];
         backend.upload_mesh(FAR_FOLIAGE_MESH, &far_quad, &idx);
         backend.upload_mesh(NEAR_SAND_MESH, &near_sand, &idx);
@@ -3343,16 +3348,32 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         let beach = [
-            LiveVertex { pos: [-500.0, 500.0, -500.0], normal: [0.0, -0.3, 0.95], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [500.0, 500.0, -500.0], normal: [0.0, -0.3, 0.95], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [500.0, 500.0, 500.0], normal: [0.0, -0.3, 0.95], uv: [1.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [-500.0, 500.0, 500.0], normal: [0.0, -0.3, 0.95], uv: [0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex {
+                pos: [-500.0, 500.0, -500.0],
+                normal: [0.0, -0.3, 0.95],
+                uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [500.0, 500.0, -500.0],
+                normal: [0.0, -0.3, 0.95],
+                uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [500.0, 500.0, 500.0],
+                normal: [0.0, -0.3, 0.95],
+                uv: [1.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [-500.0, 500.0, 500.0],
+                normal: [0.0, -0.3, 0.95],
+                uv: [0.0, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
         ];
         backend.upload_mesh(960, &beach, &[0, 1, 2, 0, 2, 3]);
         let pkt = LiveFramePacket {
@@ -3409,7 +3430,11 @@ mod tests {
         }
         let slate_tex = backend.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("test_slate_mode3"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -3425,7 +3450,11 @@ mod tests {
                 bytes_per_row: Some(w * 4),
                 rows_per_image: Some(h),
             },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         let slate_view = slate_tex.create_view(&Default::default());
 
@@ -3441,20 +3470,38 @@ mod tests {
             label: Some("test_post_composite_bg"),
             layout: &backend.post_composite_bgl,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&backend.hdr_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&backend.clamp_sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: backend.frame_uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&slate_view) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&backend.hdr_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&backend.clamp_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: backend.frame_uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::TextureView(&slate_view),
+                },
             ],
         });
         let resolved = LiveFrameParams::island_daylight().resolve(pkt.sun_color, pkt.sun_intensity);
         let sun_vp = build_sun_ortho_zup(pkt.sun_direction, 10_000.0, 26_000.0);
         let uniform = build_live_frame_uniform(&pkt, &resolved, pkt.sun_direction, sun_vp, sun_vp, w, h, 3, true);
-        backend.queue.write_buffer(&backend.frame_uniform, 0, bytemuck::bytes_of(&uniform));
+        backend
+            .queue
+            .write_buffer(&backend.frame_uniform, 0, bytemuck::bytes_of(&uniform));
 
         let out_tex = backend.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("test_mode3_out"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -3504,7 +3551,11 @@ mod tests {
                     rows_per_image: Some(h),
                 },
             },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         backend.queue.submit([encoder.finish()]);
         let slice = rb.slice(..);
@@ -3520,9 +3571,7 @@ mod tests {
         let mapped = slice.get_mapped_range().expect("mapped mode3 range");
         let sample_luma = |x: u32, y: u32| -> f32 {
             let off = (y * pitch + x * 4) as usize;
-            0.299 * f32::from(mapped[off])
-                + 0.587 * f32::from(mapped[off + 1])
-                + 0.114 * f32::from(mapped[off + 2])
+            0.299 * f32::from(mapped[off]) + 0.587 * f32::from(mapped[off + 1]) + 0.114 * f32::from(mapped[off + 2])
         };
         let untouched = sample_luma(16, 32);
         let dark_hotbar = sample_luma(48, 32);

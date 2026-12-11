@@ -13,8 +13,16 @@ pub struct Vec3 {
 impl Vec3 {
     pub const ZERO: Self = Self { x: 0.0, y: 0.0, z: 0.0 };
     pub const ONE: Self = Self { x: 1.0, y: 1.0, z: 1.0 };
-    pub const MIN: Self = Self { x: f32::NEG_INFINITY, y: f32::NEG_INFINITY, z: f32::NEG_INFINITY };
-    pub const MAX: Self = Self { x: f32::INFINITY, y: f32::INFINITY, z: f32::INFINITY };
+    pub const MIN: Self = Self {
+        x: f32::NEG_INFINITY,
+        y: f32::NEG_INFINITY,
+        z: f32::NEG_INFINITY,
+    };
+    pub const MAX: Self = Self {
+        x: f32::INFINITY,
+        y: f32::INFINITY,
+        z: f32::INFINITY,
+    };
 
     #[inline(always)]
     pub const fn new(x: f32, y: f32, z: f32) -> Self {
@@ -23,7 +31,11 @@ impl Vec3 {
 
     #[inline(always)]
     pub const fn from_array(a: [f32; 3]) -> Self {
-        Self { x: a[0], y: a[1], z: a[2] }
+        Self {
+            x: a[0],
+            y: a[1],
+            z: a[2],
+        }
     }
 
     #[inline(always)]
@@ -33,22 +45,38 @@ impl Vec3 {
 
     #[inline(always)]
     pub fn add(self, rhs: Self) -> Self {
-        Self { x: self.x + rhs.x, y: self.y + rhs.y, z: self.z + rhs.z }
+        Self {
+            x: self.x + rhs.x,
+            y: self.y + rhs.y,
+            z: self.z + rhs.z,
+        }
     }
 
     #[inline(always)]
     pub fn sub(self, rhs: Self) -> Self {
-        Self { x: self.x - rhs.x, y: self.y - rhs.y, z: self.z - rhs.z }
+        Self {
+            x: self.x - rhs.x,
+            y: self.y - rhs.y,
+            z: self.z - rhs.z,
+        }
     }
 
     #[inline(always)]
     pub fn mul(self, rhs: Self) -> Self {
-        Self { x: self.x * rhs.x, y: self.y * rhs.y, z: self.z * rhs.z }
+        Self {
+            x: self.x * rhs.x,
+            y: self.y * rhs.y,
+            z: self.z * rhs.z,
+        }
     }
 
     #[inline(always)]
     pub fn scale(self, s: f32) -> Self {
-        Self { x: self.x * s, y: self.y * s, z: self.z * s }
+        Self {
+            x: self.x * s,
+            y: self.y * s,
+            z: self.z * s,
+        }
     }
 
     #[inline(always)]
@@ -88,12 +116,20 @@ impl Vec3 {
 
     #[inline(always)]
     pub fn min(self, rhs: Self) -> Self {
-        Self { x: self.x.min(rhs.x), y: self.y.min(rhs.y), z: self.z.min(rhs.z) }
+        Self {
+            x: self.x.min(rhs.x),
+            y: self.y.min(rhs.y),
+            z: self.z.min(rhs.z),
+        }
     }
 
     #[inline(always)]
     pub fn max(self, rhs: Self) -> Self {
-        Self { x: self.x.max(rhs.x), y: self.y.max(rhs.y), z: self.z.max(rhs.z) }
+        Self {
+            x: self.x.max(rhs.x),
+            y: self.y.max(rhs.y),
+            z: self.z.max(rhs.z),
+        }
     }
 
     #[inline(always)]
@@ -112,7 +148,10 @@ impl Vec3 {
 
     #[inline(always)]
     pub fn abs_diff_max(self, rhs: Self) -> f32 {
-        (self.x - rhs.x).abs().max((self.y - rhs.y).abs()).max((self.z - rhs.z).abs())
+        (self.x - rhs.x)
+            .abs()
+            .max((self.y - rhs.y).abs())
+            .max((self.z - rhs.z).abs())
     }
 }
 
@@ -134,7 +173,12 @@ impl Default for Quat {
 }
 
 impl Quat {
-    pub const IDENTITY: Self = Self { x: 0.0, y: 0.0, z: 0.0, w: 1.0 };
+    pub const IDENTITY: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        w: 1.0,
+    };
 
     #[inline(always)]
     pub const fn new(x: f32, y: f32, z: f32, w: f32) -> Self {
@@ -146,7 +190,12 @@ impl Quat {
         let a = axis.normalize();
         let half = 0.5 * angle_rad;
         let (s, c) = half.sin_cos();
-        Self { x: a.x * s, y: a.y * s, z: a.z * s, w: c }
+        Self {
+            x: a.x * s,
+            y: a.y * s,
+            z: a.z * s,
+            w: c,
+        }
     }
 
     #[inline(always)]
@@ -159,7 +208,12 @@ impl Quat {
         let len_sq = self.dot(self);
         if len_sq > 1e-20 {
             let inv = len_sq.sqrt().recip();
-            Self { x: self.x * inv, y: self.y * inv, z: self.z * inv, w: self.w * inv }
+            Self {
+                x: self.x * inv,
+                y: self.y * inv,
+                z: self.z * inv,
+                w: self.w * inv,
+            }
         } else {
             Self::IDENTITY
         }
@@ -282,7 +336,11 @@ impl Transform {
         let translation = parent.translation.add(parent.rotation.rotate_vec3(scaled_child_t));
         let rotation = parent.rotation.mul(child.rotation);
         let scale = parent.scale.mul(child.scale);
-        Self { translation, rotation, scale }
+        Self {
+            translation,
+            rotation,
+            scale,
+        }
     }
 
     /// Convert TRS transform to a row-major 3x4 affine skinning matrix.
@@ -302,11 +360,7 @@ pub struct Mat3x4 {
 
 impl Mat3x4 {
     pub const IDENTITY: Self = Self {
-        rows: [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ],
+        rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
     };
 
     /// Build 3x4 affine matrix from translation, unit quaternion rotation, and scale.
@@ -370,7 +424,10 @@ pub struct Aabb {
 }
 
 impl Aabb {
-    pub const EMPTY: Self = Self { min: Vec3::MAX, max: Vec3::MIN };
+    pub const EMPTY: Self = Self {
+        min: Vec3::MAX,
+        max: Vec3::MIN,
+    };
 
     #[inline(always)]
     pub const fn new(min: Vec3, max: Vec3) -> Self {
@@ -379,23 +436,35 @@ impl Aabb {
 
     #[inline(always)]
     pub fn from_center_extents(center: Vec3, half_extents: Vec3) -> Self {
-        Self { min: center.sub(half_extents), max: center.add(half_extents) }
+        Self {
+            min: center.sub(half_extents),
+            max: center.add(half_extents),
+        }
     }
 
     #[inline(always)]
     pub fn union(self, other: Self) -> Self {
-        Self { min: self.min.min(other.min), max: self.max.max(other.max) }
+        Self {
+            min: self.min.min(other.min),
+            max: self.max.max(other.max),
+        }
     }
 
     #[inline(always)]
     pub fn grow_point(self, p: Vec3) -> Self {
-        Self { min: self.min.min(p), max: self.max.max(p) }
+        Self {
+            min: self.min.min(p),
+            max: self.max.max(p),
+        }
     }
 
     #[inline(always)]
     pub fn expand(self, margin: f32) -> Self {
         let m = Vec3::new(margin, margin, margin);
-        Self { min: self.min.sub(m), max: self.max.add(m) }
+        Self {
+            min: self.min.sub(m),
+            max: self.max.add(m),
+        }
     }
 
     #[inline(always)]
@@ -480,7 +549,11 @@ impl Aabb {
             return None;
         }
 
-        if t1 >= t0 { Some(t0) } else { None }
+        if t1 >= t0 {
+            Some(t0)
+        } else {
+            None
+        }
     }
 }
 
@@ -502,7 +575,12 @@ impl Ray {
             if dir.y != 0.0 { 1.0 / dir.y } else { 0.0 },
             if dir.z != 0.0 { 1.0 / dir.z } else { 0.0 },
         );
-        Self { origin, dir, inv_dir, max_t }
+        Self {
+            origin,
+            dir,
+            inv_dir,
+            max_t,
+        }
     }
 }
 
@@ -518,7 +596,10 @@ impl Plane {
     #[inline]
     pub fn from_point_normal(point: Vec3, normal: Vec3) -> Self {
         let n = normal.normalize();
-        Self { normal: n, d: -n.dot(point) }
+        Self {
+            normal: n,
+            d: -n.dot(point),
+        }
     }
 
     #[inline(always)]
@@ -606,7 +687,11 @@ impl Frustum {
                 all_inside = false;
             }
         }
-        if all_inside { FrustumTest::Inside } else { FrustumTest::Intersecting }
+        if all_inside {
+            FrustumTest::Inside
+        } else {
+            FrustumTest::Intersecting
+        }
     }
 
     /// Fast boolean visibility test (`Outside` -> `false`, `Inside | Intersecting` -> `true`).

@@ -100,10 +100,7 @@ pub fn hex_encode(bytes: &[u8]) -> String {
 pub fn hex_decode(input: &str) -> Result<Vec<u8>, VerifyError> {
     let s = input.trim();
     if s.len() % 2 != 0 {
-        return Err(VerifyError::InvalidHex(format!(
-            "odd hex length {}",
-            s.len()
-        )));
+        return Err(VerifyError::InvalidHex(format!("odd hex length {}", s.len())));
     }
     let mut out = Vec::with_capacity(s.len() / 2);
     let bytes = s.as_bytes();
@@ -120,9 +117,7 @@ fn from_hex_digit(b: u8) -> Result<u8, VerifyError> {
         b'0'..=b'9' => Ok(b - b'0'),
         b'a'..=b'f' => Ok(b - b'a' + 10),
         b'A'..=b'F' => Ok(b - b'A' + 10),
-        _ => Err(VerifyError::InvalidHex(format!(
-            "non-hex byte 0x{b:02x}"
-        ))),
+        _ => Err(VerifyError::InvalidHex(format!("non-hex byte 0x{b:02x}"))),
     }
 }
 
@@ -216,9 +211,7 @@ pub fn sign_payload_digest(secret_key: &[u8; 32], payload_sha256: &str) -> [u8; 
 
 /// Derives the 32-byte Ed25519 public verifying key from a 32-byte secret key seed.
 pub fn public_key_from_secret(secret_key: &[u8; 32]) -> [u8; 32] {
-    SigningKey::from_bytes(secret_key)
-        .verifying_key()
-        .to_bytes()
+    SigningKey::from_bytes(secret_key).verifying_key().to_bytes()
 }
 
 /// Fail-closed verification policy applied to every payload before loading.
@@ -236,11 +229,7 @@ pub struct VerifyPolicy {
 impl VerifyPolicy {
     /// Verifies `payload_bytes` against SHA-256 and optional Ed25519 signature.
     /// Returns the verified lowercase 64-char SHA-256 hex digest on success.
-    pub fn verify_bytes(
-        &self,
-        payload_bytes: &[u8],
-        signature_bytes: Option<&[u8]>,
-    ) -> Result<String, VerifyError> {
+    pub fn verify_bytes(&self, payload_bytes: &[u8], signature_bytes: Option<&[u8]>) -> Result<String, VerifyError> {
         let actual_sha = sha256_hex(payload_bytes);
 
         if self.require_native_header && !is_native_payload_header(payload_bytes) {
@@ -266,12 +255,10 @@ impl VerifyPolicy {
         if let Some(pub_bytes) = &self.ed25519_public_key {
             let sig_raw = signature_bytes.ok_or(VerifyError::MissingSignature)?;
             let sig_arr = parse_signature_bytes(sig_raw)?;
-            let vk = VerifyingKey::from_bytes(pub_bytes)
-                .map_err(|e| VerifyError::InvalidPublicKey(e.to_string()))?;
+            let vk = VerifyingKey::from_bytes(pub_bytes).map_err(|e| VerifyError::InvalidPublicKey(e.to_string()))?;
             let sig = Signature::from_bytes(&sig_arr);
             let msg = canonical_signature_message(&actual_sha);
-            vk.verify(&msg, &sig)
-                .map_err(|_| VerifyError::SignatureRejected)?;
+            vk.verify(&msg, &sig).map_err(|_| VerifyError::SignatureRejected)?;
         }
 
         Ok(actual_sha)
@@ -285,10 +272,8 @@ pub fn parse_signature_bytes(raw: &[u8]) -> Result<[u8; 64], VerifyError> {
         arr.copy_from_slice(raw);
         return Ok(arr);
     }
-    let as_str = std::str::from_utf8(raw)
-        .map_err(|e| VerifyError::InvalidSignatureFormat(e.to_string()))?;
-    let decoded = hex_decode(as_str)
-        .map_err(|e| VerifyError::InvalidSignatureFormat(e.to_string()))?;
+    let as_str = std::str::from_utf8(raw).map_err(|e| VerifyError::InvalidSignatureFormat(e.to_string()))?;
+    let decoded = hex_decode(as_str).map_err(|e| VerifyError::InvalidSignatureFormat(e.to_string()))?;
     if decoded.len() != 64 {
         return Err(VerifyError::InvalidSignatureFormat(format!(
             "expected 64 signature bytes, got {}",

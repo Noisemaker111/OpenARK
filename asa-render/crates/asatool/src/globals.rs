@@ -244,11 +244,7 @@ pub fn run_globals(exe_path: &Path) -> Result<(), String> {
         for (str_rva, preview, code_rva) in list.iter().take(5) {
             if let Some(rf) = find_containing_fn(&fns, *code_rva) {
                 let refs = scan_nearby_data_refs(&pe, &rf, *code_rva, 0x180);
-                let ref_str: Vec<String> = refs
-                    .iter()
-                    .take(8)
-                    .map(|(_, op, t)| format!("{op}:0x{t:X}"))
-                    .collect();
+                let ref_str: Vec<String> = refs.iter().take(8).map(|(_, op, t)| format!("{op}:0x{t:X}")).collect();
                 println!(
                     "  str=0x{:X} \"{}\" <- 0x{:X} in fn [0x{:X}..0x{:X}] ({}B)\n    nearby_data: [{}]",
                     str_rva,
@@ -260,7 +256,10 @@ pub fn run_globals(exe_path: &Path) -> Result<(), String> {
                     ref_str.join(", ")
                 );
             } else {
-                println!("  str=0x{:X} \"{}\" <- 0x{:X} (no .pdata fn)", str_rva, preview, code_rva);
+                println!(
+                    "  str=0x{:X} \"{}\" <- 0x{:X} (no .pdata fn)",
+                    str_rva, preview, code_rva
+                );
             }
         }
     }

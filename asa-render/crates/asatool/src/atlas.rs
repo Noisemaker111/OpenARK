@@ -111,7 +111,8 @@ pub fn infer_regimes_for_map(entry: &MapAtlasEntry) -> BTreeSet<String> {
     if corpus.contains("volcano") || corpus.contains("magma") || corpus.contains("scorched") {
         regimes.insert("extreme_heat_or_magma".into());
     }
-    if corpus.contains("space") || corpus.contains("genesis") || corpus.contains("lunar") || corpus.contains("asteroid") {
+    if corpus.contains("space") || corpus.contains("genesis") || corpus.contains("lunar") || corpus.contains("asteroid")
+    {
         regimes.insert("zero_g_space".into());
     }
     if corpus.contains("extinction") || corpus.contains("sanctuary") || corpus.contains("city") {
@@ -190,16 +191,13 @@ pub fn build_world_atlas_from_paths(
     for dlc in &pak_inv.mounted_dlcs {
         if !dlc.map.is_empty() {
             dlc_by_map_lower.insert(dlc.map.to_ascii_lowercase(), dlc);
-            report
-                .maps
-                .entry(dlc.map.clone())
-                .or_insert_with(|| MapAtlasEntry {
-                    map_name: dlc.map.clone(),
-                    dlc_name: Some(dlc.name.clone()),
-                    dlc_steam_id: Some(dlc.steam_id.clone()),
-                    installed: false,
-                    ..Default::default()
-                });
+            report.maps.entry(dlc.map.clone()).or_insert_with(|| MapAtlasEntry {
+                map_name: dlc.map.clone(),
+                dlc_name: Some(dlc.name.clone()),
+                dlc_steam_id: Some(dlc.steam_id.clone()),
+                installed: false,
+                ..Default::default()
+            });
         }
     }
 
@@ -236,8 +234,8 @@ pub fn build_world_atlas_from_paths(
                     .and_then(|f| f.strip_suffix(".umap"))
                     .unwrap_or("");
                 if !file_stem.is_empty() {
-                    let is_submap = lower.contains("/theislandsubmaps/")
-                        && !file_stem.eq_ignore_ascii_case("TheIsland_WP");
+                    let is_submap =
+                        lower.contains("/theislandsubmaps/") && !file_stem.eq_ignore_ascii_case("TheIsland_WP");
                     if is_submap {
                         let parent = report
                             .maps
@@ -289,11 +287,7 @@ pub fn build_world_atlas_from_paths(
                         entry.installed = true;
                     }
                     if lower.contains("/datalayers/") && lower.ends_with(".uasset") {
-                        if let Some(dl) = norm
-                            .rsplit('/')
-                            .next()
-                            .and_then(|f| f.strip_suffix(".uasset"))
-                        {
+                        if let Some(dl) = norm.rsplit('/').next().and_then(|f| f.strip_suffix(".uasset")) {
                             entry.is_world_partition = true;
                             entry.data_layers.insert(dl.to_string());
                         }
@@ -307,7 +301,11 @@ pub fn build_world_atlas_from_paths(
                     if lower.contains("physicsvolume") || lower.contains("watervolume") || lower.contains("gravity") {
                         entry.physics_volume_assets += 1;
                     }
-                    if lower.contains("pain") || lower.contains("radiation") || lower.contains("magma") || lower.contains("lava") {
+                    if lower.contains("pain")
+                        || lower.contains("radiation")
+                        || lower.contains("magma")
+                        || lower.contains("lava")
+                    {
                         entry.pain_volume_assets += 1;
                     }
                     if lower.contains("cloud") {
@@ -481,23 +479,16 @@ pub fn run_atlas(target: &str, out_path: &Path) -> Result<(), String> {
         containers.push((cname, paths));
     }
 
-    let mut report = build_world_atlas_from_paths(
-        target,
-        &paks_dir.display().to_string(),
-        &containers,
-        &pak_inv,
-    );
+    let mut report = build_world_atlas_from_paths(target, &paks_dir.display().to_string(), &containers, &pak_inv);
     report.elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
 
     let json = report.to_json();
     if let Some(parent) = out_path.parent() {
         if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("create_dir_all {}: {e}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|e| format!("create_dir_all {}: {e}", parent.display()))?;
         }
     }
-    fs::write(out_path, json.as_bytes())
-        .map_err(|e| format!("write {}: {e}", out_path.display()))?;
+    fs::write(out_path, json.as_bytes()).map_err(|e| format!("write {}: {e}", out_path.display()))?;
 
     let installed_count = report.maps.values().filter(|m| m.installed).count();
     let wp_cells: usize = report.maps.values().map(|m| m.generated_cell_count).sum();

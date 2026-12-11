@@ -58,16 +58,13 @@ pub fn should_promote_shared_heap(
         return false; // MSAA resources are never promoted (HW interop rejects them)
     }
     match dimension {
-        ResourceDimension::Buffer => {
-            (heap_flags & D3D12_HEAP_FLAG_DENY_BUFFERS_BIT) == 0
-        }
+        ResourceDimension::Buffer => (heap_flags & D3D12_HEAP_FLAG_DENY_BUFFERS_BIT) == 0,
         ResourceDimension::Texture2D => {
             if (heap_flags & D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT) != 0 {
                 return false;
             }
             let is_rt_ds = (resource_flags
-                & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT
-                    | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT))
+                & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT))
                 != 0;
             if is_rt_ds {
                 (heap_flags & D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT) == 0
@@ -135,9 +132,7 @@ pub struct PassFilter {
 
 impl PassFilter {
     pub fn new(raw: Option<String>) -> Self {
-        let cleaned = raw
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty());
+        let cleaned = raw.map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
         let patterns_lower = cleaned
             .as_deref()
             .map(|s| {
@@ -409,13 +404,7 @@ impl CmdListBindings {
         self.index_buffer = None;
     }
 
-    pub fn set_root_va(
-        &mut self,
-        registry: &ResourceRegistry,
-        kind: RootBindKind,
-        root_param_index: u32,
-        gpu_va: u64,
-    ) {
+    pub fn set_root_va(&mut self, registry: &ResourceRegistry, kind: RootBindKind, root_param_index: u32, gpu_va: u64) {
         let (resource_id, resource_offset) = registry
             .lookup_by_gpu_va(gpu_va)
             .map(|(r, off)| (Some(r.resource_id), Some(off)))
@@ -437,12 +426,7 @@ impl CmdListBindings {
         }
     }
 
-    pub fn set_root_descriptor_table(
-        &mut self,
-        kind: RootBindKind,
-        root_param_index: u32,
-        gpu_handle: u64,
-    ) {
+    pub fn set_root_descriptor_table(&mut self, kind: RootBindKind, root_param_index: u32, gpu_handle: u64) {
         let rec = RootBindingRecord {
             kind,
             root_param_index,
@@ -488,12 +472,7 @@ impl CmdListBindings {
         }
     }
 
-    pub fn set_vertex_buffers(
-        &mut self,
-        registry: &ResourceRegistry,
-        start_slot: u32,
-        views: &[(u64, u32, u32)],
-    ) {
+    pub fn set_vertex_buffers(&mut self, registry: &ResourceRegistry, start_slot: u32, views: &[(u64, u32, u32)]) {
         for (i, &(gpu_va, size_in_bytes, stride_in_bytes)) in views.iter().enumerate() {
             let slot = start_slot.saturating_add(i as u32);
             if gpu_va == 0 && size_in_bytes == 0 {
@@ -518,11 +497,7 @@ impl CmdListBindings {
         }
     }
 
-    pub fn set_index_buffer(
-        &mut self,
-        registry: &ResourceRegistry,
-        view: Option<(u64, u32, u32)>,
-    ) {
+    pub fn set_index_buffer(&mut self, registry: &ResourceRegistry, view: Option<(u64, u32, u32)>) {
         self.index_buffer = view.and_then(|(gpu_va, size_in_bytes, dxgi_format)| {
             if gpu_va == 0 && size_in_bytes == 0 {
                 return None;
@@ -643,9 +618,7 @@ impl ResourceRegistry {
             if let Some(&existing_id) = self.ptr_to_resource_id.get(&rec.ptr) {
                 // Update existing metadata in-place if newly observed with richer origin or GPU VA.
                 if let Some(existing) = self.resources.get_mut(&existing_id) {
-                    if rec.origin != ResourceOrigin::ObservedView
-                        && existing.origin == ResourceOrigin::ObservedView
-                    {
+                    if rec.origin != ResourceOrigin::ObservedView && existing.origin == ResourceOrigin::ObservedView {
                         existing.origin = rec.origin;
                         existing.heap_type = rec.heap_type;
                     }
@@ -657,8 +630,7 @@ impl ResourceRegistry {
                         existing.gpu_va_size = rec.gpu_va_size;
                         if let (Some(va), Some(sz)) = (rec.gpu_va_start, rec.gpu_va_size) {
                             if va != 0 && sz > 0 {
-                                self.gpu_va_map
-                                    .insert(va, (va.saturating_add(sz), existing_id));
+                                self.gpu_va_map.insert(va, (va.saturating_add(sz), existing_id));
                             }
                         }
                     }
@@ -776,14 +748,13 @@ pub(crate) mod win_res {
         D3D12_CONSTANT_BUFFER_VIEW_DESC, D3D12_DEPTH_STENCIL_VIEW_DESC, D3D12_HEAP_FLAGS,
         D3D12_RENDER_TARGET_VIEW_DESC, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER,
         D3D12_RTV_DIMENSION_TEXTURE2D, D3D12_RTV_DIMENSION_TEXTURE2DARRAY, D3D12_SAMPLER_DESC,
-        D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_UNORDERED_ACCESS_VIEW_DESC, ID3D12Heap,
-        ID3D12Resource,
+        D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_UNORDERED_ACCESS_VIEW_DESC, ID3D12Heap, ID3D12Resource,
     };
     use windows_core::{IUnknown, Interface};
 
     use super::{
-        DescriptorViewKind, DescriptorViewRecord, ResourceDescRecord, ResourceDimension,
-        ResourceOrigin, ResourceRegistry, SamplerDescRecord,
+        DescriptorViewKind, DescriptorViewRecord, ResourceDescRecord, ResourceDimension, ResourceOrigin,
+        ResourceRegistry, SamplerDescRecord,
     };
 
     pub(crate) fn resource_record_from_desc(
@@ -833,10 +804,7 @@ pub(crate) mod win_res {
     }
 
     /// Queries `GetGPUVirtualAddress()` for buffers only (D3D12 forbids calling it on textures).
-    pub(crate) unsafe fn query_buffer_gpu_va(
-        res_ptr: *mut c_void,
-        desc: &D3D12_RESOURCE_DESC,
-    ) -> Option<u64> {
+    pub(crate) unsafe fn query_buffer_gpu_va(res_ptr: *mut c_void, desc: &D3D12_RESOURCE_DESC) -> Option<u64> {
         if res_ptr.is_null() || desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER {
             return None;
         }
@@ -850,10 +818,7 @@ pub(crate) mod win_res {
 
     /// Lazily registers a live `ID3D12Resource*` observed via a view creation hook if it was
     /// allocated before capture hooks attached.
-    pub(crate) unsafe fn ensure_resource_tracked(
-        registry: &mut ResourceRegistry,
-        res_ptr: *mut c_void,
-    ) -> Option<u64> {
+    pub(crate) unsafe fn ensure_resource_tracked(registry: &mut ResourceRegistry, res_ptr: *mut c_void) -> Option<u64> {
         let ptr_addr = res_ptr as usize;
         if ptr_addr < 0x1_0000 {
             return None;
@@ -878,21 +843,11 @@ pub(crate) mod win_res {
         } else {
             None
         };
-        let rec = resource_record_from_desc(
-            ptr_addr,
-            ResourceOrigin::ObservedView,
-            &desc,
-            None,
-            heap_flags,
-            gpu_va,
-        );
+        let rec = resource_record_from_desc(ptr_addr, ResourceOrigin::ObservedView, &desc, None, heap_flags, gpu_va);
         registry.register_resource(rec)
     }
 
-    pub(crate) fn sampler_from_win32(
-        cpu_handle: usize,
-        desc: &D3D12_SAMPLER_DESC,
-    ) -> SamplerDescRecord {
+    pub(crate) fn sampler_from_win32(cpu_handle: usize, desc: &D3D12_SAMPLER_DESC) -> SamplerDescRecord {
         SamplerDescRecord {
             sampler_id: 0,
             cpu_handle,
@@ -1277,21 +1232,48 @@ mod tests {
     #[test]
     fn should_promote_shared_heap_accepts_default_buffers_and_2d_rts_only() {
         // Buffers and non-MSAA 2D textures (RT/DSV or plain sampled) on DEFAULT heaps.
-        assert!(should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Buffer, 1, 0));
-        assert!(should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Buffer, 0, 0));
         assert!(should_promote_shared_heap(
-            Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture2D, 1,
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Buffer,
+            1,
+            0
+        ));
+        assert!(should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Buffer,
+            0,
+            0
+        ));
+        assert!(should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Texture2D,
+            1,
             D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
         ));
         assert!(should_promote_shared_heap(
-            Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture2D, 1,
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Texture2D,
+            1,
             D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT,
         ));
-        assert!(should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture2D, 1, 0));
+        assert!(should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Texture2D,
+            1,
+            0
+        ));
         // DENY_NON_RT_DS_TEXTURES does not block an RT texture; ALLOW_ONLY_BUFFERS blocks buffers' textures only when set.
         assert!(should_promote_shared_heap(
-            Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT,
-            ResourceDimension::Texture2D, 1, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT,
+            ResourceDimension::Texture2D,
+            1,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
         ));
         assert_eq!(
             promoted_shared_heap_flags(Some(D3D12_HEAP_TYPE_DEFAULT), 0x10, ResourceDimension::Buffer, 1, 0),
@@ -1302,41 +1284,118 @@ mod tests {
     #[test]
     fn should_promote_shared_heap_rejects_msaa_upload_readback_and_conflicts() {
         // MSAA rejection.
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture2D, 4, 1));
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Buffer, 2, 0));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Texture2D,
+            4,
+            1
+        ));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Buffer,
+            2,
+            0
+        ));
         // Upload / Readback / Custom / unknown heap rejection.
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_UPLOAD), 0, ResourceDimension::Buffer, 1, 0));
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_READBACK), 0, ResourceDimension::Texture2D, 1, 1));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_UPLOAD),
+            0,
+            ResourceDimension::Buffer,
+            1,
+            0
+        ));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_READBACK),
+            0,
+            ResourceDimension::Texture2D,
+            1,
+            1
+        ));
         assert!(!should_promote_shared_heap(Some(4), 0, ResourceDimension::Buffer, 1, 0));
         assert!(!should_promote_shared_heap(None, 0, ResourceDimension::Buffer, 1, 0));
         // Already shared / cross-adapter rejection (no double-promotion).
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_SHARED_BIT, ResourceDimension::Buffer, 1, 0));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            D3D12_HEAP_FLAG_SHARED_BIT,
+            ResourceDimension::Buffer,
+            1,
+            0
+        ));
         assert!(!should_promote_shared_heap(
             Some(D3D12_HEAP_TYPE_DEFAULT),
             D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT,
-            ResourceDimension::Texture2D, 1, 1,
+            ResourceDimension::Texture2D,
+            1,
+            1,
         ));
         // DENY_* / ALLOW_ONLY_BUFFERS conflicts.
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_DENY_BUFFERS_BIT, ResourceDimension::Buffer, 1, 0));
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT, ResourceDimension::Texture2D, 1, 0));
         assert!(!should_promote_shared_heap(
-            Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT,
-            ResourceDimension::Texture2D, 1, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            D3D12_HEAP_FLAG_DENY_BUFFERS_BIT,
+            ResourceDimension::Buffer,
+            1,
+            0
         ));
         assert!(!should_promote_shared_heap(
-            Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT,
-            ResourceDimension::Texture2D, 1, 0,
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT,
+            ResourceDimension::Texture2D,
+            1,
+            0
+        ));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT,
+            ResourceDimension::Texture2D,
+            1,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
+        ));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT,
+            ResourceDimension::Texture2D,
+            1,
+            0,
         ));
         // Non-buffer/non-2D dimensions.
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture1D, 1, 0));
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture3D, 1, 0));
-        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Unknown, 1, 0));
-        assert_eq!(promoted_shared_heap_flags(Some(D3D12_HEAP_TYPE_UPLOAD), 0, ResourceDimension::Buffer, 1, 0), None);
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Texture1D,
+            1,
+            0
+        ));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Texture3D,
+            1,
+            0
+        ));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            0,
+            ResourceDimension::Unknown,
+            1,
+            0
+        ));
+        assert_eq!(
+            promoted_shared_heap_flags(Some(D3D12_HEAP_TYPE_UPLOAD), 0, ResourceDimension::Buffer, 1, 0),
+            None
+        );
         // Heap-desc predicate mirrors the same DEFAULT-only rule.
         assert!(should_promote_shared_heap_desc(D3D12_HEAP_TYPE_DEFAULT, 0));
         assert!(!should_promote_shared_heap_desc(D3D12_HEAP_TYPE_UPLOAD, 0));
-        assert!(!should_promote_shared_heap_desc(D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_FLAG_SHARED_BIT));
-        assert!(!should_promote_shared_heap_desc(D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT));
+        assert!(!should_promote_shared_heap_desc(
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_HEAP_FLAG_SHARED_BIT
+        ));
+        assert!(!should_promote_shared_heap_desc(
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT
+        ));
     }
 
     #[test]

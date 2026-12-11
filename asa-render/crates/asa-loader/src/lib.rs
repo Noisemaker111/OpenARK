@@ -16,8 +16,8 @@ pub mod version_proxy;
 mod win32;
 
 use win32::{
-    DisableThreadLibraryCalls, GetCurrentThreadId, GetModuleFileNameW, GetModuleHandleW,
-    DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, HMODULE,
+    DisableThreadLibraryCalls, GetCurrentThreadId, GetModuleFileNameW, GetModuleHandleW, DLL_PROCESS_ATTACH,
+    DLL_PROCESS_DETACH, HMODULE,
 };
 
 static BOOT: OnceLock<Instant> = OnceLock::new();
@@ -96,9 +96,7 @@ static mut ORIG_EP_BYTES: [u8; 14] = [0u8; 14];
 extern "system" fn loader_bootstrap() -> usize {
     let ep = ORIG_EP_ADDR.load(Ordering::Acquire);
     if ep != 0 {
-        let orig = unsafe {
-            std::slice::from_raw_parts(std::ptr::addr_of!(ORIG_EP_BYTES) as *const u8, 14)
-        };
+        let orig = unsafe { std::slice::from_raw_parts(std::ptr::addr_of!(ORIG_EP_BYTES) as *const u8, 14) };
         let _ = unsafe { hook_registry::patch_code(ep as *mut u8, orig) };
     }
     lifecycle::init_loader_once();
@@ -136,11 +134,7 @@ fn install_entry_trampoline() {
     }
     let ep = base + ep_rva;
     unsafe {
-        std::ptr::copy_nonoverlapping(
-            ep as *const u8,
-            std::ptr::addr_of_mut!(ORIG_EP_BYTES) as *mut u8,
-            14,
-        );
+        std::ptr::copy_nonoverlapping(ep as *const u8, std::ptr::addr_of_mut!(ORIG_EP_BYTES) as *mut u8, 14);
         ORIG_EP_ADDR.store(ep, Ordering::Release);
         let mut jmp = [0u8; 14];
         hook_registry::write_abs_jmp14(jmp.as_mut_ptr(), entry_trampoline as *const () as usize);
@@ -239,5 +233,9 @@ pub unsafe extern "C" fn asa_loader_swap_payload(path_utf8: *const u8, len: usiz
 
 #[unsafe(no_mangle)]
 pub extern "C" fn asa_loader_unload_payload() -> i32 {
-    if lifecycle::shutdown_payload() { 1 } else { 0 }
+    if lifecycle::shutdown_payload() {
+        1
+    } else {
+        0
+    }
 }

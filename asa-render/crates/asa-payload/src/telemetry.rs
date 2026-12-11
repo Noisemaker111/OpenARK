@@ -148,8 +148,7 @@ unsafe extern "C" fn hook_overlapping_actors_trace_bp(
     trace_tag: u64,
     trace_complex: u8,
 ) -> u8 {
-    let orig: FnOverlappingActorsTraceBp =
-        unsafe { std::mem::transmute(ORIG_OVERLAP_BP.load(Ordering::Acquire)) };
+    let orig: FnOverlappingActorsTraceBp = unsafe { std::mem::transmute(ORIG_OVERLAP_BP.load(Ordering::Acquire)) };
     let t0 = Instant::now();
     let res = unsafe {
         orig(
@@ -241,11 +240,7 @@ unsafe extern "C" fn hook_overlapping_actors_trace_bp(
 
 type FnPrimalDinoDestroy = unsafe extern "C" fn(this: usize, net_force: u8, modify_level: u8) -> u8;
 
-unsafe extern "C" fn hook_primal_dino_destroy(
-    this: usize,
-    net_force: u8,
-    modify_level: u8,
-) -> u8 {
+unsafe extern "C" fn hook_primal_dino_destroy(this: usize, net_force: u8, modify_level: u8) -> u8 {
     if let Some(h) = host() {
         let (cls_name, _) = read_uobject_class_and_name(h.exe_base, this);
         if let Ok(mut g) = STATE.try_lock() {
@@ -254,8 +249,7 @@ unsafe extern "C" fn hook_primal_dino_destroy(
             maybe_dump_locked(st);
         }
     }
-    let orig: FnPrimalDinoDestroy =
-        unsafe { std::mem::transmute(ORIG_DINO_DESTROY.load(Ordering::Acquire)) };
+    let orig: FnPrimalDinoDestroy = unsafe { std::mem::transmute(ORIG_DINO_DESTROY.load(Ordering::Acquire)) };
     unsafe { orig(this, net_force, modify_level) }
 }
 
@@ -280,16 +274,14 @@ unsafe extern "C" fn hook_chaos_prefilter(this: usize, a2: usize, a3: usize, a4:
             PREFILTER_MAX_IGNORED_COMPS.fetch_max(n, Ordering::Relaxed);
         }
     }
-    let orig: FnChaosPreFilter =
-        unsafe { std::mem::transmute(ORIG_CHAOS_PREFILTER.load(Ordering::Acquire)) };
+    let orig: FnChaosPreFilter = unsafe { std::mem::transmute(ORIG_CHAOS_PREFILTER.load(Ordering::Acquire)) };
     unsafe { orig(this, a2, a3, a4) }
 }
 
 type FnCheckIncreaseNpc = unsafe extern "C" fn(this: usize) -> u8;
 
 unsafe extern "C" fn hook_check_increase_npc(this: usize) -> u8 {
-    let orig: FnCheckIncreaseNpc =
-        unsafe { std::mem::transmute(ORIG_CHECK_INCREASE_NPC.load(Ordering::Acquire)) };
+    let orig: FnCheckIncreaseNpc = unsafe { std::mem::transmute(ORIG_CHECK_INCREASE_NPC.load(Ordering::Acquire)) };
     let t0 = Instant::now();
     let res = unsafe { orig(this) };
     let us = t0.elapsed().as_micros() as u64;
@@ -306,8 +298,7 @@ unsafe extern "C" fn hook_check_increase_npc(this: usize) -> u8 {
                 let fails = unsafe { NPCZoneManager::num_spawn_failures(spawner_ptr) }.unwrap_or(0);
 
                 // Inspect LinkedZoneSpawnVolumeEntries (`TArrayRaw`, stride 0x50, IgnoreActors TArray at +0x18)
-                let locs = unsafe { NPCZoneManager::linked_zone_spawn_volume_entries(spawner_ptr) }
-                    .unwrap_or_default();
+                let locs = unsafe { NPCZoneManager::linked_zone_spawn_volume_entries(spawner_ptr) }.unwrap_or_default();
                 let locs_ptr = locs.data as usize;
                 let locs_num = locs.count.clamp(0, 64);
                 let mut max_ign = 0i32;
@@ -357,28 +348,16 @@ unsafe extern "C" fn hook_check_increase_npc(this: usize) -> u8 {
     res
 }
 
-type FnBpCustomData = unsafe extern "C" fn(
-    this: usize,
-    query_name: u64,
-    in_data: usize,
-    out_data: usize,
-) -> u8;
+type FnBpCustomData = unsafe extern "C" fn(this: usize, query_name: u64, in_data: usize, out_data: usize) -> u8;
 
-unsafe extern "C" fn hook_gm_custom_data(
-    this: usize,
-    query_name: u64,
-    in_data: usize,
-    out_data: usize,
-) -> u8 {
-    let orig: FnBpCustomData =
-        unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
+unsafe extern "C" fn hook_gm_custom_data(this: usize, query_name: u64, in_data: usize, out_data: usize) -> u8 {
+    let orig: FnBpCustomData = unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
     let t0 = Instant::now();
     let res = unsafe { orig(this, query_name, in_data, out_data) };
     let us = t0.elapsed().as_micros() as u64;
 
     if let Some(h) = host() {
-        let qname = resolve_fname(h.exe_base, query_name as u32)
-            .unwrap_or_else(|| format!("fn_{}", query_name as u32));
+        let qname = resolve_fname(h.exe_base, query_name as u32).unwrap_or_else(|| format!("fn_{}", query_name as u32));
         let out_b = if valid_ptr(out_data) {
             unsafe { *(out_data as *const u8) }
         } else {
@@ -410,21 +389,14 @@ unsafe extern "C" fn hook_gm_custom_data(
     res
 }
 
-unsafe extern "C" fn hook_dino_custom_data(
-    this: usize,
-    query_name: u64,
-    in_data: usize,
-    out_data: usize,
-) -> u8 {
-    let orig: FnBpCustomData =
-        unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
+unsafe extern "C" fn hook_dino_custom_data(this: usize, query_name: u64, in_data: usize, out_data: usize) -> u8 {
+    let orig: FnBpCustomData = unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
     let t0 = Instant::now();
     let res = unsafe { orig(this, query_name, in_data, out_data) };
     let us = t0.elapsed().as_micros() as u64;
 
     if let Some(h) = host() {
-        let qname = resolve_fname(h.exe_base, query_name as u32)
-            .unwrap_or_else(|| format!("fn_{}", query_name as u32));
+        let qname = resolve_fname(h.exe_base, query_name as u32).unwrap_or_else(|| format!("fn_{}", query_name as u32));
         let out_b = if valid_ptr(out_data) {
             unsafe { *(out_data as *const u8) }
         } else {
@@ -509,11 +481,7 @@ fn dump_locked(st: &TelemetryState) {
     let mut dst: Vec<(&String, &u64)> = st.destroys_by_class.iter().collect();
     dst.sort_by(|a, b| b.1.cmp(a.1));
     if !dst.is_empty() {
-        let top: Vec<String> = dst
-            .iter()
-            .take(8)
-            .map(|(c, n)| format!("{c}={n}"))
-            .collect();
+        let top: Vec<String> = dst.iter().take(8).map(|(c, n)| format!("{c}={n}")).collect();
         log(&format!("TELEMETRY DinoDestroy top: {}", top.join(", ")));
     }
 

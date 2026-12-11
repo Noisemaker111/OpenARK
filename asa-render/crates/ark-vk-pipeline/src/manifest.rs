@@ -159,10 +159,7 @@ pub struct SampleDescManifest {
 
 impl Default for SampleDescManifest {
     fn default() -> Self {
-        Self {
-            count: 1,
-            quality: 0,
-        }
+        Self { count: 1, quality: 0 }
     }
 }
 
@@ -500,9 +497,7 @@ impl CaptureManifest {
             source,
         })?;
         if manifest.schema_version != SUPPORTED_MANIFEST_SCHEMA_VERSION {
-            return Err(ManifestError::UnsupportedSchemaVersion(
-                manifest.schema_version,
-            ));
+            return Err(ManifestError::UnsupportedSchemaVersion(manifest.schema_version));
         }
         Ok(manifest)
     }
@@ -519,11 +514,7 @@ impl CaptureManifest {
     }
 
     /// Resolve a root signature entry by SHA-256 and read its raw `.rts0` bytes relative to `base_dir`.
-    pub fn load_root_signature_bytes(
-        &self,
-        base_dir: &Path,
-        sha256: &str,
-    ) -> Result<Vec<u8>, ManifestError> {
+    pub fn load_root_signature_bytes(&self, base_dir: &Path, sha256: &str) -> Result<Vec<u8>, ManifestError> {
         let entry = self
             .root_signatures
             .iter()
@@ -633,10 +624,7 @@ pub struct DecodedRootSignature {
 
 fn read_u32_le(buf: &[u8], off: usize) -> Result<u32, ManifestError> {
     let slice = buf.get(off..off.saturating_add(4)).ok_or_else(|| {
-        ManifestError::MalformedRootSignature(format!(
-            "out-of-bounds u32 read at offset {off} (len {})",
-            buf.len()
-        ))
+        ManifestError::MalformedRootSignature(format!("out-of-bounds u32 read at offset {off} (len {})", buf.len()))
     })?;
     Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
 }

@@ -9,10 +9,10 @@ pub mod generated;
 pub mod render_structs;
 
 pub use generated::{
-    classes, cvars, ufuncs, CLIENT_EXE_SIZE, CLIENT_EXE_TIMESTAMP, GENERATED_CLASS_COUNT,
-    GENERATED_CLIENT_CVAR_COUNT, GENERATED_FIELD_COUNT, GENERATED_SERVER_CVAR_COUNT,
-    GENERATED_TYPED_ACCESSOR_COUNT, GENERATED_UFUNC_COUNT, SDK_CLASS_COUNT, SDK_PROP_COUNT,
-    SDK_STRUCT_COUNT, SDK_UFUNC_COUNT, SERVER_EXE_SIZE, SERVER_EXE_TIMESTAMP, UE_VERSION,
+    classes, cvars, ufuncs, CLIENT_EXE_SIZE, CLIENT_EXE_TIMESTAMP, GENERATED_CLASS_COUNT, GENERATED_CLIENT_CVAR_COUNT,
+    GENERATED_FIELD_COUNT, GENERATED_SERVER_CVAR_COUNT, GENERATED_TYPED_ACCESSOR_COUNT, GENERATED_UFUNC_COUNT,
+    SDK_CLASS_COUNT, SDK_PROP_COUNT, SDK_STRUCT_COUNT, SDK_UFUNC_COUNT, SERVER_EXE_SIZE, SERVER_EXE_TIMESTAMP,
+    UE_VERSION,
 };
 
 /// UE 5.8.3 `FName` (8 bytes: `ComparisonIndex` + `Number`).
@@ -117,11 +117,7 @@ pub unsafe fn read_bool_bit(base: *const u8, byte_offset: usize, mask: u8) -> Op
         return None;
     }
     let byte = *base.add(byte_offset);
-    Some(if mask == 0xFF {
-        byte != 0
-    } else {
-        (byte & mask) != 0
-    })
+    Some(if mask == 0xFF { byte != 0 } else { (byte & mask) != 0 })
 }
 
 /// Write a UE `BoolProperty` (preserving neighboring bits for packed bitfields).
@@ -360,8 +356,14 @@ mod tests {
         assert_eq!(render_structs::globals::GENGINE, 0x0DEF_5260);
         assert_eq!(render_structs::globals::GPIXEL_FORMATS, 0x0D9E_3980);
 
-        assert_eq!(render_structs::fstatic_mesh_lod_resources::STATIC_MESH_VERTEX_BUFFER, 0x00D0);
-        assert_eq!(render_structs::fstatic_mesh_lod_resources::POSITION_VERTEX_BUFFER, 0x0158);
+        assert_eq!(
+            render_structs::fstatic_mesh_lod_resources::STATIC_MESH_VERTEX_BUFFER,
+            0x00D0
+        );
+        assert_eq!(
+            render_structs::fstatic_mesh_lod_resources::POSITION_VERTEX_BUFFER,
+            0x0158
+        );
         assert_eq!(render_structs::fstatic_mesh_lod_resources::INDEX_BUFFER, 0x01D8);
         assert_eq!(render_structs::fposition_vertex_buffer::DATA, 0x0028);
         assert_eq!(render_structs::fposition_vertex_buffer::STRIDE, 0x0030);

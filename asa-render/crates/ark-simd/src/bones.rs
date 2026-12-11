@@ -70,24 +70,9 @@ impl BoneMatricesSoa {
     #[inline]
     pub fn get(&self, index: usize) -> [[f32; 4]; 3] {
         [
-            [
-                self.m[0][index],
-                self.m[1][index],
-                self.m[2][index],
-                self.m[3][index],
-            ],
-            [
-                self.m[4][index],
-                self.m[5][index],
-                self.m[6][index],
-                self.m[7][index],
-            ],
-            [
-                self.m[8][index],
-                self.m[9][index],
-                self.m[10][index],
-                self.m[11][index],
-            ],
+            [self.m[0][index], self.m[1][index], self.m[2][index], self.m[3][index]],
+            [self.m[4][index], self.m[5][index], self.m[6][index], self.m[7][index]],
+            [self.m[8][index], self.m[9][index], self.m[10][index], self.m[11][index]],
         ]
     }
 
@@ -221,11 +206,7 @@ pub unsafe fn bones_mul_mat3x4_soa_scalar_raw(
 }
 
 /// Safe Rust wrapper for scalar SoA 3×4 affine matrix multiply.
-pub fn bones_mul_mat3x4_soa_scalar(
-    parent: &BoneMatricesSoa,
-    local: &BoneMatricesSoa,
-    world: &mut BoneMatricesSoa,
-) {
+pub fn bones_mul_mat3x4_soa_scalar(parent: &BoneMatricesSoa, local: &BoneMatricesSoa, world: &mut BoneMatricesSoa) {
     let count = parent.len();
     assert_eq!(local.len(), count);
     assert_eq!(world.len(), count);
@@ -481,11 +462,7 @@ pub unsafe fn bones_mul_mat3x4_soa_avx2(
 
 /// Runtime-dispatched SoA 3×4 affine matrix multiply (`world[i] = parent[i] * local[i]`).
 #[inline]
-pub fn bones_mul_mat3x4_soa(
-    parent: &BoneMatricesSoa,
-    local: &BoneMatricesSoa,
-    world: &mut BoneMatricesSoa,
-) {
+pub fn bones_mul_mat3x4_soa(parent: &BoneMatricesSoa, local: &BoneMatricesSoa, world: &mut BoneMatricesSoa) {
     #[cfg(target_arch = "x86_64")]
     {
         if has_avx2_fma() {
@@ -534,11 +511,7 @@ pub fn bones_eval_hierarchy_soa(
             for k in 0..MAT3X4_LANES {
                 // SAFETY: non-overlapping buffers of size `total`.
                 unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        lm.m[k].add(dst_off),
-                        wm.m[k].add(dst_off),
-                        dino_count,
-                    );
+                    std::ptr::copy_nonoverlapping(lm.m[k].add(dst_off), wm.m[k].add(dst_off), dino_count);
                 }
             }
         } else {
@@ -589,11 +562,7 @@ pub fn bones_eval_hierarchy_soa_scalar(
         if p < 0 {
             for k in 0..MAT3X4_LANES {
                 unsafe {
-                    std::ptr::copy_nonoverlapping(
-                        lm.m[k].add(dst_off),
-                        wm.m[k].add(dst_off),
-                        dino_count,
-                    );
+                    std::ptr::copy_nonoverlapping(lm.m[k].add(dst_off), wm.m[k].add(dst_off), dino_count);
                 }
             }
         } else {

@@ -54,16 +54,12 @@ pub fn resolve_steam_root(override_root: Option<&Path>) -> Option<PathBuf> {
 #[cfg(windows)]
 fn read_steam_path_from_registry() -> Option<PathBuf> {
     use windows_sys::Win32::System::Registry::{
-        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ, RegCloseKey, RegOpenKeyExW,
-        RegQueryValueExW,
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
     };
 
     fn query_reg_sz(root: HKEY, subkey: &str, value_name: &str) -> Option<String> {
         let sub_w: Vec<u16> = subkey.encode_utf16().chain(std::iter::once(0)).collect();
-        let val_w: Vec<u16> = value_name
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
+        let val_w: Vec<u16> = value_name.encode_utf16().chain(std::iter::once(0)).collect();
         let mut hkey: HKEY = std::ptr::null_mut();
         let rc = unsafe { RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_READ, &mut hkey) };
         if rc != 0 || hkey.is_null() {
@@ -103,17 +99,17 @@ fn read_steam_path_from_registry() -> Option<PathBuf> {
         }
         let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
         let s = String::from_utf16_lossy(&buf[..end]).trim().to_string();
-        if s.is_empty() { None } else { Some(s) }
+        if s.is_empty() {
+            None
+        } else {
+            Some(s)
+        }
     }
 
     if let Some(p) = query_reg_sz(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath") {
         return Some(PathBuf::from(p.replace('/', "\\")));
     }
-    if let Some(p) = query_reg_sz(
-        HKEY_LOCAL_MACHINE,
-        r"SOFTWARE\WOW6432Node\Valve\Steam",
-        "InstallPath",
-    ) {
+    if let Some(p) = query_reg_sz(HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath") {
         return Some(PathBuf::from(p));
     }
     if let Some(p) = query_reg_sz(HKEY_LOCAL_MACHINE, r"SOFTWARE\Valve\Steam", "InstallPath") {
@@ -193,9 +189,7 @@ pub fn detect_game_install(steam_root: &Path, game: Game) -> Option<DetectedGame
                         let size_on_disk_bytes = doc
                             .get_str(&["AppState", "SizeOnDisk"])
                             .and_then(|s| s.parse::<u64>().ok());
-                        let build_id = doc
-                            .get_str(&["AppState", "buildid"])
-                            .map(ToString::to_string);
+                        let build_id = doc.get_str(&["AppState", "buildid"]).map(ToString::to_string);
                         return Some(DetectedGameInstall {
                             game,
                             install_dir,
@@ -267,8 +261,7 @@ pub fn is_steam_running() -> bool {
     {
         use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
         use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
-            TH32CS_SNAPPROCESS,
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
         };
 
         let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };

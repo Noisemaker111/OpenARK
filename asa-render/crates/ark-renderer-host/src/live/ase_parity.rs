@@ -9,28 +9,25 @@
 use std::collections::{HashMap, HashSet};
 
 use ark_material_bridge::{
-    translate_material, MaterialFeatureFlags, TextureCompression, TexturePixelFormat, TextureSlot,
-    TranslatedMaterial, UeBlendMode, UeShadingModel,
+    translate_material, MaterialFeatureFlags, TextureCompression, TexturePixelFormat, TextureSlot, TranslatedMaterial,
+    UeBlendMode, UeShadingModel,
 };
 use ark_render_lint::audit::WeightmapSource;
 use ark_simd::frustum::FrustumPlanes6;
-use ark_ue_bridge::extract::{
-    MAX_SAFE_ARRAY_ELEMENTS, SKEL_FLAG_ONLY_OWNER_SEE, SKEL_FLAG_OWNER_NO_SEE,
-};
+use ark_ue_bridge::extract::{MAX_SAFE_ARRAY_ELEMENTS, SKEL_FLAG_ONLY_OWNER_SEE, SKEL_FLAG_OWNER_NO_SEE};
 use ark_ue_bridge::host_abi::{CameraSnapshot, LiveSlice, LiveWorldSubmission};
 use ark_ue_bridge::live_mesh::landscape::{
-    map_weightmap_subsection_texel, quantize_normalized_weights_u8, LandscapeLayerKind,
-    MAX_WEIGHTMAP_LAYERS,
+    map_weightmap_subsection_texel, quantize_normalized_weights_u8, LandscapeLayerKind, MAX_WEIGHTMAP_LAYERS,
 };
 use ark_ue_bridge::live_mesh::material_vt::{
-    decode_mip_to_rgba8, decode_normal_mip_to_rgba8, summarize_emissive_mip, summarize_orm_mip,
-    OrmChannelLayout, OrmChannelSummary, ShadingModelKind,
+    decode_mip_to_rgba8, decode_normal_mip_to_rgba8, summarize_emissive_mip, summarize_orm_mip, OrmChannelLayout,
+    OrmChannelSummary, ShadingModelKind,
 };
 use ark_ue_bridge::live_mesh::{f16_to_f32, BlendModeKind, MeshSection, PixelFormatKind, TextureMipData};
 use ark_ue_bridge::MemoryReader;
 use ark_vk_renderer::live::{
-    LiveBoneMatrix, LiveMaterialBinding, LiveSkinnedDraw, LiveSkinnedInstance, LiveSkinnedVertex,
-    LiveTextureFormat, LiveTextureUpload, LiveVertex,
+    LiveBoneMatrix, LiveMaterialBinding, LiveSkinnedDraw, LiveSkinnedInstance, LiveSkinnedVertex, LiveTextureFormat,
+    LiveTextureUpload, LiveVertex,
 };
 
 use crate::HOST_ABI_VERSION;
@@ -38,13 +35,11 @@ use crate::HOST_ABI_VERSION;
 use super::cache_mesh::{CachedLandscapeTile, CachedMeshMeta, CachedSkeletalMeta};
 use super::cache_tex::{
     build_instance_shading, channel_tex_key, map_albedo_pixel_format, material_bind_key,
-    new_material_table_with_sentinel, CachedMaterialInfo, EMISSIVE_TEX_KEY_BIT,
-    NORMAL_TEX_KEY_BIT, ORM_TEX_KEY_BIT,
+    new_material_table_with_sentinel, CachedMaterialInfo, EMISSIVE_TEX_KEY_BIT, NORMAL_TEX_KEY_BIT, ORM_TEX_KEY_BIT,
 };
 use super::{
-    contains_camera, transform_rows, world_aabb, LandscapeTileAuditMeta, LiveState,
-    LANDSCAPE_KEY_BIT, SHADOW_CASCADE_DIST_SQ, SKELETAL_KEY_BIT, SKEL_SKIN_MAX_DIST_SQ,
-    STATIC_MIN_PROJ_RATIO_SQ,
+    contains_camera, transform_rows, world_aabb, LandscapeTileAuditMeta, LiveState, LANDSCAPE_KEY_BIT,
+    SHADOW_CASCADE_DIST_SQ, SKELETAL_KEY_BIT, SKEL_SKIN_MAX_DIST_SQ, STATIC_MIN_PROJ_RATIO_SQ,
 };
 
 /// FourCC magic `'ARKP'` & version identifying ASE UE 4.5 visual-parity extension payloads
@@ -226,11 +221,7 @@ impl Default for AseBoneMatrixPod {
 
 impl AseBoneMatrixPod {
     pub const IDENTITY: Self = Self {
-        rows: [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ],
+        rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
     };
 
     #[inline]
@@ -484,24 +475,18 @@ pub(crate) unsafe fn validate_ase_parity_submission<'a>(
         .ok_or(AseParityValidationError::InvalidArg)?;
     let textures = unsafe { checked_live_slice(&sub.textures, MAX_ASE_PARITY_TEXTURES) }
         .ok_or(AseParityValidationError::InvalidArg)?;
-    let texture_bytes =
-        unsafe { checked_live_slice(&sub.texture_bytes, MAX_ASE_PARITY_TEXTURE_BYTES) }
-            .ok_or(AseParityValidationError::InvalidArg)?;
-    let landscape_surfaces =
-        unsafe { checked_live_slice(&sub.landscape_surfaces, MAX_ASE_PARITY_LANDSCAPE_SURFACES) }
-            .ok_or(AseParityValidationError::InvalidArg)?;
-    let landscape_layers =
-        unsafe { checked_live_slice(&sub.landscape_layers, MAX_ASE_PARITY_LANDSCAPE_LAYERS) }
-            .ok_or(AseParityValidationError::InvalidArg)?;
-    let skeletal_skins =
-        unsafe { checked_live_slice(&sub.skeletal_skins, MAX_ASE_PARITY_SKELETAL_SKINS) }
-            .ok_or(AseParityValidationError::InvalidArg)?;
-    let skeletal_bones =
-        unsafe { checked_live_slice(&sub.skeletal_bones, MAX_ASE_PARITY_SKELETAL_BONES) }
-            .ok_or(AseParityValidationError::InvalidArg)?;
-    let skeletal_lods =
-        unsafe { checked_live_slice(&sub.skeletal_lods, MAX_ASE_PARITY_SKELETAL_LODS) }
-            .ok_or(AseParityValidationError::InvalidArg)?;
+    let texture_bytes = unsafe { checked_live_slice(&sub.texture_bytes, MAX_ASE_PARITY_TEXTURE_BYTES) }
+        .ok_or(AseParityValidationError::InvalidArg)?;
+    let landscape_surfaces = unsafe { checked_live_slice(&sub.landscape_surfaces, MAX_ASE_PARITY_LANDSCAPE_SURFACES) }
+        .ok_or(AseParityValidationError::InvalidArg)?;
+    let landscape_layers = unsafe { checked_live_slice(&sub.landscape_layers, MAX_ASE_PARITY_LANDSCAPE_LAYERS) }
+        .ok_or(AseParityValidationError::InvalidArg)?;
+    let skeletal_skins = unsafe { checked_live_slice(&sub.skeletal_skins, MAX_ASE_PARITY_SKELETAL_SKINS) }
+        .ok_or(AseParityValidationError::InvalidArg)?;
+    let skeletal_bones = unsafe { checked_live_slice(&sub.skeletal_bones, MAX_ASE_PARITY_SKELETAL_BONES) }
+        .ok_or(AseParityValidationError::InvalidArg)?;
+    let skeletal_lods = unsafe { checked_live_slice(&sub.skeletal_lods, MAX_ASE_PARITY_SKELETAL_LODS) }
+        .ok_or(AseParityValidationError::InvalidArg)?;
 
     let total_tex_bytes = texture_bytes.len() as u64;
     for tex in textures {
@@ -599,11 +584,9 @@ impl PendingAseParityUpdate {
         self.texture_bytes.clear();
         self.texture_bytes.extend_from_slice(valid.texture_bytes);
         self.landscape_surfaces.clear();
-        self.landscape_surfaces
-            .extend_from_slice(valid.landscape_surfaces);
+        self.landscape_surfaces.extend_from_slice(valid.landscape_surfaces);
         self.landscape_layers.clear();
-        self.landscape_layers
-            .extend_from_slice(valid.landscape_layers);
+        self.landscape_layers.extend_from_slice(valid.landscape_layers);
         self.skeletal_skins.clear();
         self.skeletal_skins.extend_from_slice(valid.skeletal_skins);
         self.skeletal_bones.clear();
@@ -717,15 +700,15 @@ impl AseParityState {
 #[inline]
 pub(crate) const fn map_ue45_pixel_format(epf: u32) -> Option<PixelFormatKind> {
     match epf {
-        2 => Some(PixelFormatKind::Bgra8),  // PF_B8G8R8A8
+        2 => Some(PixelFormatKind::Bgra8),   // PF_B8G8R8A8
         3 | 27 => Some(PixelFormatKind::G8), // PF_G8 / PF_A8
-        4 => Some(PixelFormatKind::G16),    // PF_G16
-        5 => Some(PixelFormatKind::Bc1),    // PF_DXT1
-        6 => Some(PixelFormatKind::Bc2),    // PF_DXT3
-        7 => Some(PixelFormatKind::Bc3),    // PF_DXT5
-        23 => Some(PixelFormatKind::Bc5),   // PF_BC5
-        37 => Some(PixelFormatKind::Rgba8), // PF_R8G8B8A8
-        39 => Some(PixelFormatKind::Bc4),   // PF_BC4
+        4 => Some(PixelFormatKind::G16),     // PF_G16
+        5 => Some(PixelFormatKind::Bc1),     // PF_DXT1
+        6 => Some(PixelFormatKind::Bc2),     // PF_DXT3
+        7 => Some(PixelFormatKind::Bc3),     // PF_DXT5
+        23 => Some(PixelFormatKind::Bc5),    // PF_BC5
+        37 => Some(PixelFormatKind::Rgba8),  // PF_R8G8B8A8
+        39 => Some(PixelFormatKind::Bc4),    // PF_BC4
         _ => None,
     }
 }
@@ -796,8 +779,7 @@ pub(super) fn translate_ase_material_pod(
 ) -> (TranslatedMaterial, CachedMaterialInfo) {
     let blend_mode = map_ue45_blend_mode(pod.blend_mode);
     let shading_model = map_ue45_shading_model(pod.shading_model);
-    let is_foliage =
-        shading_model == ShadingModelKind::TwoSidedFoliage || blend_mode == BlendModeKind::Masked;
+    let is_foliage = shading_model == ShadingModelKind::TwoSidedFoliage || blend_mode == BlendModeKind::Masked;
     let skip_material = blend_mode == BlendModeKind::Translucent;
     let two_sided = pod.two_sided != 0 || is_foliage;
     let clip = if pod.opacity_mask_clip_value.is_finite() {
@@ -806,15 +788,12 @@ pub(super) fn translate_ase_material_pod(
         0.3333
     };
 
-    let mut snap = ark_material_bridge::RawUeMaterialSnapshot::new(format!(
-        "ASE_Mat_{:#x}",
-        pod.material_ptr
-    ))
-    .with_id(pod.material_ptr)
-    .with_blend_mode(UeBlendMode::from_ue_raw(pod.blend_mode))
-    .with_shading_model(UeShadingModel::from_ue_raw(pod.shading_model))
-    .with_two_sided(two_sided)
-    .with_opacity_mask_clip(clip);
+    let mut snap = ark_material_bridge::RawUeMaterialSnapshot::new(format!("ASE_Mat_{:#x}", pod.material_ptr))
+        .with_id(pod.material_ptr)
+        .with_blend_mode(UeBlendMode::from_ue_raw(pod.blend_mode))
+        .with_shading_model(UeShadingModel::from_ue_raw(pod.shading_model))
+        .with_two_sided(two_sided)
+        .with_opacity_mask_clip(clip);
 
     let base_color = if (pod.param_flags & ASE_MAT_HAS_BASE_COLOR_TINT) != 0 {
         finite_rgba(pod.base_color_tint)
@@ -1028,12 +1007,11 @@ pub(super) fn translate_ase_material_pod(
     } else {
         0.0
     };
-    let emissive_intensity = emissive_intensity_override
-        .unwrap_or(if has_emissive || emissive_color.is_some() {
-            1.0
-        } else {
-            0.0
-        });
+    let emissive_intensity = emissive_intensity_override.unwrap_or(if has_emissive || emissive_color.is_some() {
+        1.0
+    } else {
+        0.0
+    });
     let normal_strength = normal_strength_override.unwrap_or(1.0);
 
     let info = CachedMaterialInfo {
@@ -1153,10 +1131,7 @@ pub(crate) fn classify_ase_landscape_layer_channel(
         } else {
             3 // Rock/cliff/snow neutral/cool
         };
-        return (
-            ch,
-            format!("ASE_Layer_{layer_index}_{:#x}", layer.layer_name_hash),
-        );
+        return (ch, format!("ASE_Layer_{layer_index}_{:#x}", layer.layer_name_hash));
     }
 
     (
@@ -1243,11 +1218,7 @@ pub(crate) fn build_ase_landscape_weightmap_splat(
         return None;
     }
 
-    let first_dim = decoded_tex
-        .values()
-        .next()
-        .map(|&(w, h, _)| w.max(h))
-        .unwrap_or(64);
+    let first_dim = decoded_tex.values().next().map(|&(w, h, _)| w.max(h)).unwrap_or(64);
     let comp_quads = if surface.component_size_quads > 0 {
         surface.component_size_quads as u32
     } else {
@@ -1293,17 +1264,7 @@ pub(crate) fn build_ase_landscape_weightmap_splat(
                     let my = (*th as usize).saturating_sub(1);
                     (u_norm * mx as f64, v_norm * my as f64, 0, mx, 0, my)
                 };
-                let w = sample_rgba8_channel_clamped(
-                    rgba,
-                    *tw as usize,
-                    src_ch,
-                    px,
-                    py,
-                    min_x,
-                    max_x,
-                    min_y,
-                    max_y,
-                );
+                let w = sample_rgba8_channel_clamped(rgba, *tw as usize, src_ch, px, py, min_x, max_x, min_y, max_y);
                 sem_w[sem_ch] += w;
             }
             let q = quantize_normalized_weights_u8(&sem_w, 4);
@@ -1367,10 +1328,7 @@ fn build_ase_landscape_heightmap_mesh(
                 ((v * h as f64).floor() as isize).clamp(0, (h - 1) as isize) as usize,
             )
         } else {
-            (
-                (qx * (w - 1)) / comp_quads,
-                (qy * (h - 1)) / comp_quads,
-            )
+            ((qx * (w - 1)) / comp_quads, (qy * (h - 1)) / comp_quads)
         };
         let h16 = match mip.format {
             PixelFormatKind::Bgra8 => {
@@ -1541,12 +1499,7 @@ pub(crate) fn decode_ase_skeletal_lod0<R: MemoryReader>(
 
         // Skinning influences: 4-bone (`+8..+12`, `+12..+16`) or 8-bone (`+8..+16`, `+16..+24`).
         let (joints, weights) = if !extra {
-            let j = [
-                u32::from(sl[8]),
-                u32::from(sl[9]),
-                u32::from(sl[10]),
-                u32::from(sl[11]),
-            ];
+            let j = [u32::from(sl[8]), u32::from(sl[9]), u32::from(sl[10]), u32::from(sl[11])];
             let mut w = [
                 f32::from(sl[12]) * (1.0 / 255.0),
                 f32::from(sl[13]) * (1.0 / 255.0),
@@ -1688,8 +1641,7 @@ impl LiveState {
                 None => true,
                 Some(existing) => {
                     (existing.bytes.is_empty() && !slice.is_empty())
-                        || (slice.len() > existing.bytes.len()
-                            && tex.mip_size_x >= existing.pod.mip_size_x)
+                        || (slice.len() > existing.bytes.len() && tex.mip_size_x >= existing.pod.mip_size_x)
                 }
             };
             if should_update {
@@ -1738,9 +1690,7 @@ impl LiveState {
             if surf.component_ptr == 0 {
                 continue;
             }
-            self.ase_parity
-                .landscape_surfaces
-                .insert(surf.component_ptr, *surf);
+            self.ase_parity.landscape_surfaces.insert(surf.component_ptr, *surf);
             let l_start = surf.layer_offset as usize;
             let l_end = l_start.saturating_add(surf.layer_count as usize);
             let layers = if l_end <= pending.landscape_layers.len() {
@@ -1748,24 +1698,11 @@ impl LiveState {
             } else {
                 &[]
             };
-            let needs_splat = new_textures
-                || !self
-                    .ase_parity
-                    .landscape_weightmaps
-                    .contains_key(&surf.component_ptr);
+            let needs_splat = new_textures || !self.ase_parity.landscape_weightmaps.contains_key(&surf.component_ptr);
             if needs_splat {
-                if let Some(splat) =
-                    build_ase_landscape_weightmap_splat(surf, layers, &self.ase_parity.textures)
-                {
-                    let tile_audit_key = format!(
-                        "LandscapeTile_X{}_Y{}",
-                        surf.section_base_x, surf.section_base_y
-                    );
-                    if !self
-                        .ase_parity
-                        .landscape_weightmaps
-                        .contains_key(&surf.component_ptr)
-                    {
+                if let Some(splat) = build_ase_landscape_weightmap_splat(surf, layers, &self.ase_parity.textures) {
+                    let tile_audit_key = format!("LandscapeTile_X{}_Y{}", surf.section_base_x, surf.section_base_y);
+                    if !self.ase_parity.landscape_weightmaps.contains_key(&surf.component_ptr) {
                         self.weightmap_tiles_real = self.weightmap_tiles_real.saturating_add(1);
                     }
                     self.landscape_audit_meta.insert(
@@ -1781,9 +1718,7 @@ impl LiveState {
                     );
                     self.landscape_weightmap_synced
                         .insert(surf.component_ptr, surf.heightmap_texture_ptr);
-                    self.ase_parity
-                        .landscape_weightmaps
-                        .insert(surf.component_ptr, splat);
+                    self.ase_parity.landscape_weightmaps.insert(surf.component_ptr, splat);
                     self.ase_parity.gpu_sync_needed = true;
                 }
             }
@@ -1833,12 +1768,8 @@ impl LiveState {
                         || prev.index_count != lod.index_count
                 });
             if changed {
-                self.ase_parity
-                    .skeletal_lods
-                    .insert(lod.skeletal_mesh_ptr, *lod);
-                self.ase_parity
-                    .skeletal_lods_decoded
-                    .remove(&lod.skeletal_mesh_ptr);
+                self.ase_parity.skeletal_lods.insert(lod.skeletal_mesh_ptr, *lod);
+                self.ase_parity.skeletal_lods_decoded.remove(&lod.skeletal_mesh_ptr);
                 self.ase_parity.gpu_sync_needed = true;
             }
         }
@@ -1944,19 +1875,12 @@ impl LiveState {
             .copied()
             .collect();
         for lod in pending_lods {
-            self.ase_parity
-                .skeletal_lods_decoded
-                .insert(lod.skeletal_mesh_ptr);
+            self.ase_parity.skeletal_lods_decoded.insert(lod.skeletal_mesh_ptr);
             if let Some((verts, indices, center, extent)) = decode_ase_skeletal_lod0(reader, &lod) {
-                let radius =
-                    (extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2]).sqrt();
+                let radius = (extent[0] * extent[0] + extent[1] * extent[1] + extent[2] * extent[2]).sqrt();
                 let num_tris = (indices.len() / 3) as u32;
                 if let Some(backend) = self.backend.as_mut() {
-                    backend.upload_skinned_mesh(
-                        lod.skeletal_mesh_ptr | SKELETAL_KEY_BIT,
-                        &verts,
-                        &indices,
-                    );
+                    backend.upload_skinned_mesh(lod.skeletal_mesh_ptr | SKELETAL_KEY_BIT, &verts, &indices);
                 }
                 let meta = CachedMeshMeta {
                     center,
@@ -1994,25 +1918,15 @@ impl LiveState {
         }
 
         // 2. Synthesize ASE landscape heightmap meshes when resident heightmap bytes are available.
-        let landscape_surfaces: Vec<AseLandscapeSurfacePod> = self
-            .ase_parity
-            .landscape_surfaces
-            .values()
-            .copied()
-            .collect();
+        let landscape_surfaces: Vec<AseLandscapeSurfacePod> =
+            self.ase_parity.landscape_surfaces.values().copied().collect();
         for surf in &landscape_surfaces {
-            if !self.landscape_tiles.contains_key(&surf.component_ptr)
-                && surf.heightmap_texture_ptr != 0
-            {
+            if !self.landscape_tiles.contains_key(&surf.component_ptr) && surf.heightmap_texture_ptr != 0 {
                 if let Some((verts, indices, center, extent)) =
                     build_ase_landscape_heightmap_mesh(surf, &self.ase_parity.textures)
                 {
                     if let Some(backend) = self.backend.as_mut() {
-                        backend.upload_mesh(
-                            surf.component_ptr | LANDSCAPE_KEY_BIT,
-                            &verts,
-                            &indices,
-                        );
+                        backend.upload_mesh(surf.component_ptr | LANDSCAPE_KEY_BIT, &verts, &indices);
                     }
                     self.landscape_tiles.insert(
                         surf.component_ptr,
@@ -2048,8 +1962,7 @@ impl LiveState {
             let orm_key = channel_tex_key(pod.orm_texture_ptr, ORM_TEX_KEY_BIT, 0);
             let orm_ok = self.upload_ase_channel_texture(pod.orm_texture_ptr, AseTexRole::Orm);
             let emissive_key = channel_tex_key(pod.emissive_texture_ptr, EMISSIVE_TEX_KEY_BIT, 0);
-            let emissive_ok =
-                self.upload_ase_channel_texture(pod.emissive_texture_ptr, AseTexRole::Emissive);
+            let emissive_ok = self.upload_ase_channel_texture(pod.emissive_texture_ptr, AseTexRole::Emissive);
 
             if let Some(info) = self.materials.get_mut(&pod.material_ptr) {
                 info.has_gpu_texture = albedo_ok;
@@ -2127,10 +2040,7 @@ impl LiveState {
             AseTexRole::Emissive => channel_tex_key(tex_ptr, EMISSIVE_TEX_KEY_BIT, 0),
         };
         if self.ase_parity.uploaded_tex_keys.contains(&gpu_key) {
-            return self
-                .backend
-                .as_ref()
-                .is_some_and(|b| b.has_texture(gpu_key));
+            return self.backend.as_ref().is_some_and(|b| b.has_texture(gpu_key));
         }
         let Some(mip) = self
             .ase_parity
@@ -2254,8 +2164,7 @@ impl LiveState {
             {
                 continue;
             }
-            let in_cam = is_fpv_arms
-                || frustum.intersects_aabb_ce(wc[0], wc[1], wc[2], we[0], we[1], we[2]);
+            let in_cam = is_fpv_arms || frustum.intersects_aabb_ce(wc[0], wc[1], wc[2], we[0], we[1], we[2]);
             let in_sun = !is_fpv_arms
                 && dist_sq <= SHADOW_CASCADE_DIST_SQ
                 && radius >= 60.0
@@ -2263,11 +2172,7 @@ impl LiveState {
             if !in_cam && !in_sun {
                 continue;
             }
-            if in_cam
-                && !is_fpv_arms
-                && dist_sq > 250_000.0
-                && radius * radius < dist_sq * STATIC_MIN_PROJ_RATIO_SQ
-            {
+            if in_cam && !is_fpv_arms && dist_sq > 250_000.0 && radius * radius < dist_sq * STATIC_MIN_PROJ_RATIO_SQ {
                 continue;
             }
 
@@ -2367,8 +2272,7 @@ mod tests {
             camera: CameraSnapshot {
                 origin: [0.0, 0.0, 100.0],
                 projection: [
-                    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 10.0,
-                    0.0,
+                    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 10.0, 0.0,
                 ],
                 view: [
                     0.0, 0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0,
@@ -2392,10 +2296,16 @@ mod tests {
         use core::mem::{align_of, offset_of, size_of};
         assert_eq!(ASE_PARITY_MAGIC, u32::from_le_bytes(*b"ARKP"));
         assert_eq!(ASE_PARITY_VERSION, 1);
-        assert_eq!((size_of::<AseMaterialPbrPod>(), align_of::<AseMaterialPbrPod>()), (152, 8));
+        assert_eq!(
+            (size_of::<AseMaterialPbrPod>(), align_of::<AseMaterialPbrPod>()),
+            (152, 8)
+        );
         assert_eq!((size_of::<AseTextureMipPod>(), align_of::<AseTextureMipPod>()), (72, 8));
         assert_eq!(
-            (size_of::<AseLandscapeSurfacePod>(), align_of::<AseLandscapeSurfacePod>()),
+            (
+                size_of::<AseLandscapeSurfacePod>(),
+                align_of::<AseLandscapeSurfacePod>()
+            ),
             (208, 8)
         );
         assert_eq!(
@@ -2404,7 +2314,10 @@ mod tests {
         );
         assert_eq!((size_of::<AseBoneMatrixPod>(), align_of::<AseBoneMatrixPod>()), (48, 4));
         assert_eq!(
-            (size_of::<AseSkeletalSkinningPod>(), align_of::<AseSkeletalSkinningPod>()),
+            (
+                size_of::<AseSkeletalSkinningPod>(),
+                align_of::<AseSkeletalSkinningPod>()
+            ),
             (40, 8)
         );
         assert_eq!(
@@ -2412,7 +2325,10 @@ mod tests {
             (120, 8)
         );
         assert_eq!(
-            (size_of::<LiveWorldParitySubmission>(), align_of::<LiveWorldParitySubmission>()),
+            (
+                size_of::<LiveWorldParitySubmission>(),
+                align_of::<LiveWorldParitySubmission>()
+            ),
             (784, 8)
         );
         assert_eq!(offset_of!(LiveWorldParitySubmission, base), 0);
@@ -2681,11 +2597,7 @@ mod tests {
         let bones = [
             AseBoneMatrixPod::IDENTITY,
             AseBoneMatrixPod {
-                rows: [
-                    [1.0, 0.0, 0.0, 0.0],
-                    [0.0, 1.0, 0.0, 12.5],
-                    [0.0, 0.0, 1.0, 3.0],
-                ],
+                rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 12.5], [0.0, 0.0, 1.0, 3.0]],
             },
         ];
         let skins = [AseSkeletalSkinningPod {

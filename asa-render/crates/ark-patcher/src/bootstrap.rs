@@ -5,9 +5,7 @@
 // Invariant: NEVER writes to, shrinks, moves, or deletes ANY file in the source Steam directory.
 
 use crate::game::{Game, RENDERER_HOST_DLL_NAME, STREAM_LAUNCHER_FILENAME};
-use crate::manifest::{
-    StreamFileOrigin, StreamInstallReceipt, StreamManagedFile, sha256_bytes, sha256_file,
-};
+use crate::manifest::{sha256_bytes, sha256_file, StreamFileOrigin, StreamInstallReceipt, StreamManagedFile};
 use crate::payloads::verify_against_bundle_checksums;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -182,25 +180,23 @@ fn is_patcher_owned_source_file(game: Game, lower: &str) -> bool {
         }
         Game::Ase => {
             has_dir_prefix(lower, "shootergame/binaries/win64/ark-payload")
-                || lower
-                    .strip_prefix("shootergame/binaries/win64/")
-                    .is_some_and(|leaf| {
-                        !leaf.contains('/')
-                            && (matches!(
-                                leaf,
-                                "d3d11.dll"
-                                    | "ark_vk_pipeline.dll"
-                                    | "ark_renderer_host.dll"
-                                    | "ark_payload.dll"
-                                    | "ark_symbols.bin"
-                                    | "ark-perf.json"
-                                    | "ark-stream.json"
-                                    | "ark-stream-manifest.json"
-                                    | "ark-stream.exe"
-                                    | "ark-render.log"
-                                    | "ark-render-diag.jsonl"
-                            ) || is_versioned_ase_dev_dll(leaf))
-                    })
+                || lower.strip_prefix("shootergame/binaries/win64/").is_some_and(|leaf| {
+                    !leaf.contains('/')
+                        && (matches!(
+                            leaf,
+                            "d3d11.dll"
+                                | "ark_vk_pipeline.dll"
+                                | "ark_renderer_host.dll"
+                                | "ark_payload.dll"
+                                | "ark_symbols.bin"
+                                | "ark-perf.json"
+                                | "ark-stream.json"
+                                | "ark-stream-manifest.json"
+                                | "ark-stream.exe"
+                                | "ark-render.log"
+                                | "ark-render-diag.jsonl"
+                        ) || is_versioned_ase_dev_dll(leaf))
+                })
         }
     }
 }
@@ -226,18 +222,15 @@ fn validate_safe_rel(rel_path: &str) -> Result<PathBuf, String> {
 /// computing lowercase hex SHA-256 and exact byte length in one pass without buffering the file in RAM.
 fn copy_file_atomic_with_sha256(src: &Path, dest: &Path) -> Result<(String, u64), String> {
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
     }
     let tmp = dest.with_extension(format!(
         "{}.arktmp",
         dest.extension().and_then(|e| e.to_str()).unwrap_or("tmp")
     ));
 
-    let mut reader = File::open(src)
-        .map_err(|e| format!("Failed opening source {}: {e}", src.display()))?;
-    let mut writer = File::create(&tmp)
-        .map_err(|e| format!("Failed creating temp {}: {e}", tmp.display()))?;
+    let mut reader = File::open(src).map_err(|e| format!("Failed opening source {}: {e}", src.display()))?;
+    let mut writer = File::create(&tmp).map_err(|e| format!("Failed creating temp {}: {e}", tmp.display()))?;
 
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
@@ -302,10 +295,10 @@ struct SidecarEntryVerify {
 }
 
 fn verify_header_sidecar_pair(json_path: &Path) -> Result<usize, String> {
-    let raw = fs::read_to_string(json_path)
-        .map_err(|e| format!("Failed reading sidecar {}: {e}", json_path.display()))?;
-    let manifest: SidecarManifestVerify = serde_json::from_str(&raw)
-        .map_err(|e| format!("Invalid sidecar JSON {}: {e}", json_path.display()))?;
+    let raw =
+        fs::read_to_string(json_path).map_err(|e| format!("Failed reading sidecar {}: {e}", json_path.display()))?;
+    let manifest: SidecarManifestVerify =
+        serde_json::from_str(&raw).map_err(|e| format!("Invalid sidecar JSON {}: {e}", json_path.display()))?;
     if manifest.version != 1 {
         return Err(format!(
             "Unsupported sidecar version {} in {}",
@@ -315,13 +308,10 @@ fn verify_header_sidecar_pair(json_path: &Path) -> Result<usize, String> {
     }
     let bin_path = json_path.with_extension("bin");
     if !bin_path.is_file() {
-        return Err(format!(
-            "Missing paired sidecar binary {}",
-            bin_path.display()
-        ));
+        return Err(format!("Missing paired sidecar binary {}", bin_path.display()));
     }
-    let bin_bytes = fs::read(&bin_path)
-        .map_err(|e| format!("Failed reading sidecar binary {}: {e}", bin_path.display()))?;
+    let bin_bytes =
+        fs::read(&bin_path).map_err(|e| format!("Failed reading sidecar binary {}: {e}", bin_path.display()))?;
     for ent in &manifest.entries {
         let end = ent
             .bin_offset
@@ -481,9 +471,7 @@ impl StreamBootstrap {
         if lower.ends_with(".pak") || lower.ends_with(".ucas") {
             return StreamCoreDecision::StreamOnDemand;
         }
-        if has_dir_prefix(lower, "shootergame/seekfreecontent")
-            || has_dir_prefix(lower, "shootergame/plugins")
-        {
+        if has_dir_prefix(lower, "shootergame/seekfreecontent") || has_dir_prefix(lower, "shootergame/plugins") {
             return StreamCoreDecision::StreamOnDemand;
         }
         if has_dir_prefix(lower, "shootergame/content") {
@@ -504,9 +492,7 @@ impl StreamBootstrap {
             || has_dir_prefix(lower, "shootergame/config")
             || matches!(
                 lower,
-                "packageinfo.bin"
-                    | "shootergame/assetregistry.bin"
-                    | "shootergame/shootergame.uproject"
+                "packageinfo.bin" | "shootergame/assetregistry.bin" | "shootergame/shootergame.uproject"
             )
         {
             return StreamCoreDecision::CopyCore;
@@ -538,8 +524,7 @@ impl StreamBootstrap {
             plan: &mut HydrationPlan,
             virtual_set: &mut BTreeSet<String>,
         ) -> Result<(), String> {
-            let rd = fs::read_dir(dir)
-                .map_err(|e| format!("Failed scanning {}: {e}", dir.display()))?;
+            let rd = fs::read_dir(dir).map_err(|e| format!("Failed scanning {}: {e}", dir.display()))?;
             let mut entries: Vec<_> = rd.flatten().collect();
             entries.sort_by_key(|e| e.file_name());
 
@@ -588,16 +573,13 @@ impl StreamBootstrap {
                         }
                         StreamCoreDecision::StreamOnDemand => {
                             plan.skipped_streamable_files += 1;
-                            plan.skipped_streamable_bytes =
-                                plan.skipped_streamable_bytes.saturating_add(bytes);
+                            plan.skipped_streamable_bytes = plan.skipped_streamable_bytes.saturating_add(bytes);
                             if game == Game::Asa {
                                 let lower = rel.to_ascii_lowercase();
                                 if lower.starts_with("shootergame/content/paks/")
                                     && (lower.ends_with(".ucas") || lower.ends_with(".pak"))
                                 {
-                                    if let Some(fname) =
-                                        Path::new(&rel).file_name().and_then(|n| n.to_str())
-                                    {
+                                    if let Some(fname) = Path::new(&rel).file_name().and_then(|n| n.to_str()) {
                                         virtual_set.insert(fname.to_string());
                                     }
                                 }
@@ -607,8 +589,7 @@ impl StreamBootstrap {
                             let lower = rel.to_ascii_lowercase();
                             if !is_patcher_owned_source_file(game, &lower) {
                                 plan.skipped_excluded_files += 1;
-                                plan.skipped_excluded_bytes =
-                                    plan.skipped_excluded_bytes.saturating_add(bytes);
+                                plan.skipped_excluded_bytes = plan.skipped_excluded_bytes.saturating_add(bytes);
                             }
                         }
                     }
@@ -628,10 +609,7 @@ impl StreamBootstrap {
                 .map(|s| (*s).to_string())
                 .collect();
             for discovered in virtual_set {
-                if !containers
-                    .iter()
-                    .any(|c| c.eq_ignore_ascii_case(&discovered))
-                {
+                if !containers.iter().any(|c| c.eq_ignore_ascii_case(&discovered)) {
                     containers.push(discovered);
                 }
             }
@@ -662,9 +640,7 @@ impl StreamBootstrap {
                     let dest_len = fs::metadata(&dest).map(|m| m.len()).unwrap_or(u64::MAX);
                     if dest_len == item.bytes {
                         match (sha256_file(&item.source_path), sha256_file(&dest)) {
-                            (Ok((src_sha, _)), Ok((dst_sha, _))) => {
-                                src_sha == dst_sha && dst_sha == existing.sha256
-                            }
+                            (Ok((src_sha, _)), Ok((dst_sha, _))) => src_sha == dst_sha && dst_sha == existing.sha256,
                             _ => false,
                         }
                     } else {
@@ -747,9 +723,7 @@ impl StreamBootstrap {
                     }
                     let name = ent.file_name().to_string_lossy().into_owned();
                     let lower = name.to_ascii_lowercase();
-                    if !(lower.ends_with(".header-blocks.json")
-                        || lower.ends_with(".header-blocks.bin"))
-                    {
+                    if !(lower.ends_with(".header-blocks.json") || lower.ends_with(".header-blocks.bin")) {
                         continue;
                     }
                     verify_against_bundle_checksums(root, &path)?;
@@ -845,11 +819,7 @@ impl StreamBootstrap {
         let mut missing_items = Vec::new();
         let mut warnings = Vec::new();
 
-        let check_non_empty = |rel: &str,
-                               path: &Path,
-                               checked: &mut Vec<String>,
-                               missing: &mut Vec<String>|
-         -> bool {
+        let check_non_empty = |rel: &str, path: &Path, checked: &mut Vec<String>, missing: &mut Vec<String>| -> bool {
             match fs::metadata(path) {
                 Ok(m) if m.is_file() && m.len() > 0 => {
                     checked.push(rel.to_string());
@@ -923,9 +893,7 @@ impl StreamBootstrap {
                             sidecar_jsons.push(p);
                         } else if lower.ends_with(".header-blocks.bin") && len > 0 {
                             sidecar_files += 1;
-                        } else if lower.ends_with(".pak")
-                            || (lower.ends_with(".ucas") && lower != "global.ucas")
-                        {
+                        } else if lower.ends_with(".pak") || (lower.ends_with(".ucas") && lower != "global.ucas") {
                             leaked_containers.push(name);
                         }
                     }
@@ -947,9 +915,7 @@ impl StreamBootstrap {
                                 .file_name()
                                 .map(|n| n.to_string_lossy().into_owned())
                                 .unwrap_or_default();
-                            checked_items.push(format!(
-                                "ShooterGame/Content/Paks/{fname} ({blocks} verified blocks)"
-                            ));
+                            checked_items.push(format!("ShooterGame/Content/Paks/{fname} ({blocks} verified blocks)"));
                         }
                         Err(err) => missing_items.push(err),
                     }
@@ -971,15 +937,12 @@ impl StreamBootstrap {
 
                 // Ensure no excluded heavy assets (`.pdb`, `.sm4`, `.pak`, `SeekFreeContent/`) leaked into `<stream_dir>`.
                 if stream_root.join("ShooterGame").join("SeekFreeContent").exists() {
-                    missing_items.push(
-                        "Unexpected ShooterGame/SeekFreeContent directory inside Tiny Install"
-                            .to_string(),
-                    );
+                    missing_items
+                        .push("Unexpected ShooterGame/SeekFreeContent directory inside Tiny Install".to_string());
                 }
                 if win64.join("ShooterGame.pdb").exists() {
                     missing_items.push(
-                        "Unexpected ShooterGame.pdb inside Tiny Install (replaced by ark_symbols.bin)"
-                            .to_string(),
+                        "Unexpected ShooterGame.pdb inside Tiny Install (replaced by ark_symbols.bin)".to_string(),
                     );
                 }
                 let paks_dir = stream_root.join("ShooterGame").join("Content").join("Paks");
@@ -1016,10 +979,7 @@ impl StreamBootstrap {
                         && v["origin_url"]
                             .as_str()
                             .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"))
-                        && (game != Game::Asa
-                            || v["virtual_containers"]
-                                .as_array()
-                                .is_some_and(|a| !a.is_empty()));
+                        && (game != Game::Asa || v["virtual_containers"].as_array().is_some_and(|a| !a.is_empty()));
                     if !ok {
                         missing_items.push(format!("{cfg_rel} failed required field check"));
                     }
@@ -1056,34 +1016,29 @@ impl StreamBootstrap {
                             && raw.contains("--from-config")
                             && raw.contains("ArkAscended.exe")
                     }
-                    Game::Ase => {
-                        raw.contains("ShooterGame.exe") && raw.contains("-arkstream=")
-                    }
+                    Game::Ase => raw.contains("ShooterGame.exe") && raw.contains("-arkstream="),
                 };
                 if !expected_ok {
-                    missing_items.push(format!(
-                        "{STREAM_LAUNCHER_FILENAME} missing required launch commands"
-                    ));
+                    missing_items.push(format!("{STREAM_LAUNCHER_FILENAME} missing required launch commands"));
                 }
             }
         }
 
         // Compute exact tracked sizes from receipt (or fallback to disk walk if no receipt).
-        let (total_bytes, hydrated_core_bytes, hydrated_core_files, skipped_source_bytes) =
-            if let Some(r) = receipt {
-                let total = r.total_tracked_bytes();
-                let mut h_bytes = 0u64;
-                let mut h_files = 0usize;
-                for f in r.files.values() {
-                    if f.origin == StreamFileOrigin::HydratedCore {
-                        h_bytes = h_bytes.saturating_add(f.bytes);
-                        h_files += 1;
-                    }
+        let (total_bytes, hydrated_core_bytes, hydrated_core_files, skipped_source_bytes) = if let Some(r) = receipt {
+            let total = r.total_tracked_bytes();
+            let mut h_bytes = 0u64;
+            let mut h_files = 0usize;
+            for f in r.files.values() {
+                if f.origin == StreamFileOrigin::HydratedCore {
+                    h_bytes = h_bytes.saturating_add(f.bytes);
+                    h_files += 1;
                 }
-                (total, h_bytes, h_files, r.skipped_source_bytes)
-            } else {
-                (0, 0, 0, 0)
-            };
+            }
+            (total, h_bytes, h_files, r.skipped_source_bytes)
+        } else {
+            (0, 0, 0, 0)
+        };
 
         StreamReadinessReport {
             runnable_ready: missing_items.is_empty(),

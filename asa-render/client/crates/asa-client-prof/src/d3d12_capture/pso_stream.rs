@@ -127,7 +127,10 @@ pub struct DecodedPipelineStream {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamDecodeError {
-    TruncatedHeader { offset: usize, stream_len: usize },
+    TruncatedHeader {
+        offset: usize,
+        stream_len: usize,
+    },
     TruncatedSubobject {
         subobject_type: u32,
         offset: usize,
@@ -193,10 +196,7 @@ fn parse_blend_desc_bytes(b: &[u8]) -> Option<BlendStateSummary> {
     })
 }
 
-fn parse_rasterizer_desc_bytes(
-    b: &[u8],
-    depth_bias_is_float: bool,
-) -> Option<RasterizerStateSummary> {
+fn parse_rasterizer_desc_bytes(b: &[u8], depth_bias_is_float: bool) -> Option<RasterizerStateSummary> {
     if b.len() < 44 {
         return None;
     }
@@ -240,10 +240,7 @@ fn parse_rasterizer_desc2_bytes(b: &[u8]) -> Option<RasterizerStateSummary> {
     })
 }
 
-fn parse_depth_stencil_desc_bytes(
-    b: &[u8],
-    has_depth_bounds: bool,
-) -> Option<DepthStencilStateSummary> {
+fn parse_depth_stencil_desc_bytes(b: &[u8], has_depth_bounds: bool) -> Option<DepthStencilStateSummary> {
     let min_len = if has_depth_bounds { 56 } else { 52 };
     if b.len() < min_len {
         return None;
@@ -280,9 +277,7 @@ fn parse_depth_stencil_desc2_bytes(b: &[u8]) -> Option<DepthStencilStateSummary>
 
 /// Decodes a 64-bit D3D12 `D3D12_PIPELINE_STATE_STREAM_DESC` subobject byte stream in pure,
 /// bounds-checked Rust.
-pub fn decode_pipeline_state_stream(
-    stream: &[u8],
-) -> Result<DecodedPipelineStream, StreamDecodeError> {
+pub fn decode_pipeline_state_stream(stream: &[u8]) -> Result<DecodedPipelineStream, StreamDecodeError> {
     let mut out = DecodedPipelineStream::default();
     let mut cursor = 0usize;
 
@@ -395,20 +390,12 @@ pub fn decode_pipeline_state_stream(
             subobject_type::RASTERIZER => out.rasterizer = parse_rasterizer_desc_bytes(payload, false),
             subobject_type::RASTERIZER1 => out.rasterizer = parse_rasterizer_desc_bytes(payload, true),
             subobject_type::RASTERIZER2 => out.rasterizer = parse_rasterizer_desc2_bytes(payload),
-            subobject_type::DEPTH_STENCIL => {
-                out.depth_stencil = parse_depth_stencil_desc_bytes(payload, false)
-            }
-            subobject_type::DEPTH_STENCIL1 => {
-                out.depth_stencil = parse_depth_stencil_desc_bytes(payload, true)
-            }
-            subobject_type::DEPTH_STENCIL2 => {
-                out.depth_stencil = parse_depth_stencil_desc2_bytes(payload)
-            }
+            subobject_type::DEPTH_STENCIL => out.depth_stencil = parse_depth_stencil_desc_bytes(payload, false),
+            subobject_type::DEPTH_STENCIL1 => out.depth_stencil = parse_depth_stencil_desc_bytes(payload, true),
+            subobject_type::DEPTH_STENCIL2 => out.depth_stencil = parse_depth_stencil_desc2_bytes(payload),
             subobject_type::INPUT_LAYOUT => out.input_element_count = read_u32_le(payload, 8),
             subobject_type::IB_STRIP_CUT_VALUE => out.ib_strip_cut_value = read_u32_le(payload, 0),
-            subobject_type::PRIMITIVE_TOPOLOGY => {
-                out.primitive_topology_type = read_u32_le(payload, 0)
-            }
+            subobject_type::PRIMITIVE_TOPOLOGY => out.primitive_topology_type = read_u32_le(payload, 0),
             subobject_type::RENDER_TARGET_FORMATS => {
                 let num_rts = read_u32_le(payload, 32).unwrap_or(0).min(8) as usize;
                 let mut fmts = Vec::with_capacity(num_rts);
@@ -426,9 +413,7 @@ pub fn decode_pipeline_state_stream(
             }
             subobject_type::NODE_MASK => out.node_mask = read_u32_le(payload, 0),
             subobject_type::FLAGS => out.flags = read_u32_le(payload, 0),
-            subobject_type::STREAM_OUTPUT
-            | subobject_type::CACHED_PSO
-            | subobject_type::VIEW_INSTANCING => {}
+            subobject_type::STREAM_OUTPUT | subobject_type::CACHED_PSO | subobject_type::VIEW_INSTANCING => {}
             _ => {}
         }
 
@@ -444,38 +429,29 @@ pub(crate) mod win_abi {
     use std::mem::{align_of, size_of};
 
     use windows::Win32::Graphics::Direct3D12::{
-        D3D12_BLEND_DESC, D3D12_CACHED_PIPELINE_STATE, D3D12_DEPTH_STENCIL_DESC,
-        D3D12_DEPTH_STENCIL_DESC1, D3D12_DEPTH_STENCIL_DESC2, D3D12_INPUT_LAYOUT_DESC,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CACHED_PSO, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_FLAGS,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE,
+        D3D12_BLEND_DESC, D3D12_CACHED_PIPELINE_STATE, D3D12_DEPTH_STENCIL_DESC, D3D12_DEPTH_STENCIL_DESC1,
+        D3D12_DEPTH_STENCIL_DESC2, D3D12_INPUT_LAYOUT_DESC, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_BLEND, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CACHED_PSO,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CS, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DS,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_FLAGS, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_GS,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_HS, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE,
         D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_NODE_MASK,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_NODE_MASK, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY,
         D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PS, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER1,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_STREAM_OUTPUT,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING,
-        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS, D3D12_RASTERIZER_DESC, D3D12_RASTERIZER_DESC1,
-        D3D12_RASTERIZER_DESC2, D3D12_RT_FORMAT_ARRAY, D3D12_SHADER_BYTECODE,
-        D3D12_STREAM_OUTPUT_DESC, D3D12_VIEW_INSTANCING_DESC,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER1, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER2,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_MASK,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_STREAM_OUTPUT, D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING,
+        D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS, D3D12_RASTERIZER_DESC, D3D12_RASTERIZER_DESC1, D3D12_RASTERIZER_DESC2,
+        D3D12_RT_FORMAT_ARRAY, D3D12_SHADER_BYTECODE, D3D12_STREAM_OUTPUT_DESC, D3D12_VIEW_INSTANCING_DESC,
     };
     use windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC;
 
     use super::{
-        BlendStateSummary, DepthStencilStateSummary, RasterizerStateSummary,
-        RenderTargetBlendSummary, subobject_type as st,
+        BlendStateSummary, DepthStencilStateSummary, RasterizerStateSummary, RenderTargetBlendSummary,
+        subobject_type as st,
     };
 
     // Compile-time proofs that our pure stream decoder matches Win64 `d3d12.h` 1:1.
@@ -522,30 +498,16 @@ pub(crate) mod win_abi {
         assert!(st::RASTERIZER == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RASTERIZER.0 as u32);
         assert!(st::DEPTH_STENCIL == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL.0 as u32);
         assert!(st::INPUT_LAYOUT == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT.0 as u32);
-        assert!(
-            st::IB_STRIP_CUT_VALUE
-                == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE.0 as u32
-        );
-        assert!(
-            st::PRIMITIVE_TOPOLOGY
-                == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY.0 as u32
-        );
-        assert!(
-            st::RENDER_TARGET_FORMATS
-                == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS.0 as u32
-        );
-        assert!(
-            st::DEPTH_STENCIL_FORMAT
-                == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT.0 as u32
-        );
+        assert!(st::IB_STRIP_CUT_VALUE == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_IB_STRIP_CUT_VALUE.0 as u32);
+        assert!(st::PRIMITIVE_TOPOLOGY == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY.0 as u32);
+        assert!(st::RENDER_TARGET_FORMATS == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_RENDER_TARGET_FORMATS.0 as u32);
+        assert!(st::DEPTH_STENCIL_FORMAT == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT.0 as u32);
         assert!(st::SAMPLE_DESC == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_SAMPLE_DESC.0 as u32);
         assert!(st::NODE_MASK == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_NODE_MASK.0 as u32);
         assert!(st::CACHED_PSO == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_CACHED_PSO.0 as u32);
         assert!(st::FLAGS == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_FLAGS.0 as u32);
         assert!(st::DEPTH_STENCIL1 == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL1.0 as u32);
-        assert!(
-            st::VIEW_INSTANCING == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING.0 as u32
-        );
+        assert!(st::VIEW_INSTANCING == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VIEW_INSTANCING.0 as u32);
         assert!(st::AS == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_AS.0 as u32);
         assert!(st::MS == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_MS.0 as u32);
         assert!(st::DEPTH_STENCIL2 == D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL2.0 as u32);
@@ -593,9 +555,7 @@ pub(crate) mod win_abi {
         }
     }
 
-    pub(crate) fn depth_stencil_from_win32(
-        d: &D3D12_DEPTH_STENCIL_DESC,
-    ) -> DepthStencilStateSummary {
+    pub(crate) fn depth_stencil_from_win32(d: &D3D12_DEPTH_STENCIL_DESC) -> DepthStencilStateSummary {
         DepthStencilStateSummary {
             depth_enable: d.DepthEnable.as_bool(),
             depth_write_mask: d.DepthWriteMask.0 as u32,
@@ -734,13 +694,7 @@ mod tests {
 
         assert_eq!(dec.rt_formats, vec![10, 28, 24]);
         assert_eq!(dec.dsv_format, Some(20));
-        assert_eq!(
-            dec.sample_desc,
-            Some(SampleDescSummary {
-                count: 4,
-                quality: 1
-            })
-        );
+        assert_eq!(dec.sample_desc, Some(SampleDescSummary { count: 4, quality: 1 }));
     }
 
     #[test]
@@ -783,18 +737,8 @@ mod tests {
             4,
             &0xFFFF_FFFFu32.to_le_bytes(),
         );
-        push_stream_subobject(
-            &mut stream,
-            subobject_type::IB_STRIP_CUT_VALUE,
-            4,
-            &2u32.to_le_bytes(),
-        );
-        push_stream_subobject(
-            &mut stream,
-            subobject_type::PRIMITIVE_TOPOLOGY,
-            4,
-            &3u32.to_le_bytes(),
-        );
+        push_stream_subobject(&mut stream, subobject_type::IB_STRIP_CUT_VALUE, 4, &2u32.to_le_bytes());
+        push_stream_subobject(&mut stream, subobject_type::PRIMITIVE_TOPOLOGY, 4, &3u32.to_le_bytes());
         push_stream_subobject(&mut stream, subobject_type::NODE_MASK, 4, &1u32.to_le_bytes());
         push_stream_subobject(&mut stream, subobject_type::FLAGS, 4, &0u32.to_le_bytes());
         push_stream_subobject(&mut stream, subobject_type::VIEW_INSTANCING, 8, &[0u8; 24]);

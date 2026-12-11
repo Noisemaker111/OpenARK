@@ -151,16 +151,8 @@ impl OrmChannelSwizzle {
             Self::Mrao => (ChannelSource::B, ChannelSource::G, ChannelSource::R),
             Self::Rmo => (ChannelSource::B, ChannelSource::R, ChannelSource::G),
             Self::Srm => (ChannelSource::ConstOne, ChannelSource::G, ChannelSource::B),
-            Self::SingleChannelRoughness => (
-                ChannelSource::ConstOne,
-                ChannelSource::R,
-                ChannelSource::FallbackScalar,
-            ),
-            Self::SingleChannelMetallic => (
-                ChannelSource::ConstOne,
-                ChannelSource::FallbackScalar,
-                ChannelSource::R,
-            ),
+            Self::SingleChannelRoughness => (ChannelSource::ConstOne, ChannelSource::R, ChannelSource::FallbackScalar),
+            Self::SingleChannelMetallic => (ChannelSource::ConstOne, ChannelSource::FallbackScalar, ChannelSource::R),
             Self::SingleChannelAo => (
                 ChannelSource::R,
                 ChannelSource::FallbackScalar,
@@ -271,10 +263,7 @@ pub const fn pack_blend_and_shading(blend: UeBlendMode, shading: UeShadingModel)
 /// into `flags_and_swizzle[2]`.
 #[inline]
 pub const fn pack_vt_layers(albedo: u8, normal: u8, orm: u8, emissive: u8) -> u32 {
-    (albedo as u32)
-        | ((normal as u32) << 8)
-        | ((orm as u32) << 16)
-        | ((emissive as u32) << 24)
+    (albedo as u32) | ((normal as u32) << 8) | ((orm as u32) << 16) | ((emissive as u32) << 24)
 }
 
 impl UniversalMaterialGpu {
@@ -304,12 +293,7 @@ impl UniversalMaterialGpu {
 
     /// Assigns concrete bindless texture table indices into the descriptor.
     pub fn with_bindless_indices(mut self, indices: BindlessTextureIndices) -> Self {
-        self.tex_primary = [
-            indices.albedo,
-            indices.normal,
-            indices.orm,
-            indices.emissive,
-        ];
+        self.tex_primary = [indices.albedo, indices.normal, indices.orm, indices.emissive];
         self.tex_secondary[0] = indices.subsurface;
         self.tex_secondary[1] = indices.detail_normal;
         self.tex_secondary[2] = indices.alpha_mask;

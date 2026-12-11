@@ -300,11 +300,7 @@ pub struct Utoc {
 
 /// Exact UE 5.8.3 `FIoStoreTocResource::HashChunkIdWithSeed` (verified 1152/1152 against pakchunk11-WindowsServer.utoc).
 pub fn hash_chunk_id_with_seed(id: &IoChunkId, seed: i32) -> u64 {
-    let mut hash: u64 = if seed == 0 {
-        0xcbf2_9ce4_8422_2325
-    } else {
-        seed as u64
-    };
+    let mut hash: u64 = if seed == 0 { 0xcbf2_9ce4_8422_2325 } else { seed as u64 };
     for &byte in &id.raw {
         hash = hash.wrapping_mul(0x0000_0100_0000_01b3) ^ (byte as u64);
     }
@@ -491,9 +487,7 @@ fn read_fstring(buf: &[u8], off: &mut usize) -> Result<String, String> {
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         *off += byte_len;
-        Ok(String::from_utf16_lossy(&u16s)
-            .trim_end_matches('\0')
-            .to_string())
+        Ok(String::from_utf16_lossy(&u16s).trim_end_matches('\0').to_string())
     }
 }
 
@@ -869,11 +863,7 @@ impl Utoc {
     pub fn verify_chunk_hash(&self, ucas: &mut File, entry_idx: usize) -> Result<bool, String> {
         let data = self.read_chunk(ucas, entry_idx)?;
         let computed = io_hash_blake3_160(&data);
-        let stored = self
-            .metas
-            .get(entry_idx)
-            .ok_or("no entry meta")?
-            .io_hash;
+        let stored = self.metas.get(entry_idx).ok_or("no entry meta")?.io_hash;
         Ok(computed == stored)
     }
 
@@ -1007,12 +997,10 @@ mod tests {
 
     #[test]
     fn real_ue583_pakchunk11_verify_hashes_and_perfect_hash() {
-        let utoc_path = Path::new(
-            r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk11-WindowsServer.utoc",
-        );
-        let ucas_path = Path::new(
-            r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk11-WindowsServer.ucas",
-        );
+        let utoc_path =
+            Path::new(r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk11-WindowsServer.utoc");
+        let ucas_path =
+            Path::new(r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk11-WindowsServer.ucas");
         if !utoc_path.exists() {
             return; // skip cleanly if local ASA server not present
         }

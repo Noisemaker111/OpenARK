@@ -23,10 +23,7 @@ fn main() {
         }
         "bench-codecs" => {
             let utoc = args.get(2).map(PathBuf::from).expect("missing utoc path");
-            let max_chunks = args
-                .get(3)
-                .and_then(|s| s.parse::<usize>().ok())
-                .unwrap_or(1200);
+            let max_chunks = args.get(3).and_then(|s| s.parse::<usize>().ok()).unwrap_or(1200);
             cmd_bench_codecs(&utoc, max_chunks)
         }
         "extract-ini" => {
@@ -42,10 +39,7 @@ fn main() {
             let in_utoc = args.get(2).map(PathBuf::from).expect("missing in.utoc");
             let out_dir = args.get(3).map(PathBuf::from).expect("missing out dir");
             let codec_s = args.get(4).map(String::as_str).unwrap_or("zstd");
-            let level = args
-                .get(5)
-                .and_then(|s| s.parse::<i32>().ok())
-                .unwrap_or(9);
+            let level = args.get(5).and_then(|s| s.parse::<i32>().ok()).unwrap_or(9);
             cmd_repack(&in_utoc, &out_dir, codec_s, level)
         }
         _ => {
@@ -91,16 +85,8 @@ fn cmd_inspect_dir(dir: &Path) -> Result<(), String> {
         let ucas_p = p.with_extension("ucas");
         let ucas_disk = std::fs::metadata(&ucas_p).map(|m| m.len()).unwrap_or(0);
         let utoc_disk = std::fs::metadata(p).map(|m| m.len()).unwrap_or(0);
-        let blk_comp: u64 = utoc
-            .compression_blocks
-            .iter()
-            .map(|b| b.compressed_size as u64)
-            .sum();
-        let blk_uncomp: u64 = utoc
-            .compression_blocks
-            .iter()
-            .map(|b| b.uncompressed_size as u64)
-            .sum();
+        let blk_comp: u64 = utoc.compression_blocks.iter().map(|b| b.compressed_size as u64).sum();
+        let blk_uncomp: u64 = utoc.compression_blocks.iter().map(|b| b.uncompressed_size as u64).sum();
 
         for (id, ol) in utoc.chunk_ids.iter().zip(utoc.offset_lengths.iter()) {
             let e = by_type.entry(id.chunk_type().name()).or_insert((0, 0));
@@ -177,8 +163,7 @@ fn cmd_bench_codecs(utoc_path: &Path, max_chunks: usize) -> Result<(), String> {
                 orig_oodle_bytes += b.compressed_size as u64;
             }
         }
-        if utoc.metas.get(i).map(|m| m.io_hash) == Some(asa_iostore::codec::io_hash_blake3_160(&data))
-        {
+        if utoc.metas.get(i).map(|m| m.io_hash) == Some(asa_iostore::codec::io_hash_blake3_160(&data)) {
             verified_hashes += 1;
         }
         for chunk in data.chunks(bs) {
@@ -212,9 +197,7 @@ fn cmd_bench_codecs(utoc_path: &Path, max_chunks: usize) -> Result<(), String> {
             comp_bytes += c.len().min(blk.len()) as u64;
         }
         let ms = t.elapsed().as_millis();
-        let delta_vs_oodle =
-            ((comp_bytes as f64 - orig_oodle_bytes as f64) / orig_oodle_bytes.max(1) as f64)
-                * 100.0;
+        let delta_vs_oodle = ((comp_bytes as f64 - orig_oodle_bytes as f64) / orig_oodle_bytes.max(1) as f64) * 100.0;
         println!(
             "  {label}: {:>8.2} MB ({:.2}x, {:+.1}% vs Oodle) in {} ms ({:.1} MB/s)",
             comp_bytes as f64 / 1e6,
@@ -260,21 +243,10 @@ fn cmd_analyze_strip(dir: &Path) -> Result<(), String> {
         let utoc = Utoc::from_file(p)?;
         let mut idx_to_paths: HashMap<u32, Vec<&str>> = HashMap::new();
         for f in &utoc.files {
-            idx_to_paths
-                .entry(f.toc_entry_index)
-                .or_default()
-                .push(f.path.as_str());
+            idx_to_paths.entry(f.toc_entry_index).or_default().push(f.path.as_str());
         }
-        let blk_comp: u64 = utoc
-            .compression_blocks
-            .iter()
-            .map(|b| b.compressed_size as u64)
-            .sum();
-        let blk_uncomp: u64 = utoc
-            .compression_blocks
-            .iter()
-            .map(|b| b.uncompressed_size as u64)
-            .sum();
+        let blk_comp: u64 = utoc.compression_blocks.iter().map(|b| b.compressed_size as u64).sum();
+        let blk_uncomp: u64 = utoc.compression_blocks.iter().map(|b| b.uncompressed_size as u64).sum();
         let comp_ratio = if blk_uncomp > 0 {
             blk_comp as f64 / blk_uncomp as f64
         } else {
@@ -284,12 +256,7 @@ fn cmd_analyze_strip(dir: &Path) -> Result<(), String> {
         let mut kept_c = 0usize;
         let mut c_uncomp = 0u64;
         let mut k_uncomp = 0u64;
-        for (i, (id, ol)) in utoc
-            .chunk_ids
-            .iter()
-            .zip(utoc.offset_lengths.iter())
-            .enumerate()
-        {
+        for (i, (id, ol)) in utoc.chunk_ids.iter().zip(utoc.offset_lengths.iter()).enumerate() {
             c_uncomp += ol.length;
             let keep = match idx_to_paths.get(&(i as u32)) {
                 Some(paths) => paths.iter().any(|path| policy.should_keep_path(path, id.chunk_type())),

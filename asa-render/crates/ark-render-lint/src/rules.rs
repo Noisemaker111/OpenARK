@@ -2,11 +2,10 @@
 //! reverse-engineered UE 5.8.3 rule explanations (`explain`).
 
 use crate::audit::{
-    verify_wgsl_normal_y_code, ClutterReferenceSource, EvidenceStatus, LightingState,
-    MapNameSource, MaterialBindingProvenance, MeshGeometrySource, NormalYConvention,
-    PresentOutcome, RealShaderReceiptsFile, RenderParityAudit, ShaderCheckProvenance, SlateRtMode,
-    StrictParityAudit, TangentProvenance, TextureAuditStatus, TextureDimsProvenance,
-    WeightmapSource, REAL_SHADER_RECEIPT_SCHEMA_VERSION, REQUIRED_LIGHTING_PRESENT_FLAGS,
+    verify_wgsl_normal_y_code, ClutterReferenceSource, EvidenceStatus, LightingState, MapNameSource,
+    MaterialBindingProvenance, MeshGeometrySource, NormalYConvention, PresentOutcome, RealShaderReceiptsFile,
+    RenderParityAudit, ShaderCheckProvenance, SlateRtMode, StrictParityAudit, TangentProvenance, TextureAuditStatus,
+    TextureDimsProvenance, WeightmapSource, REAL_SHADER_RECEIPT_SCHEMA_VERSION, REQUIRED_LIGHTING_PRESENT_FLAGS,
     SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS, SCENE_LIGHTING_HAS_SKY_LIGHT,
     SCENE_LIGHTING_HAS_SUN, SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
 };
@@ -165,10 +164,7 @@ pub fn lint_audit(audit: &RenderParityAudit) -> LintResult {
 /// Runs the full strict parity gate (`E001`–`E010`, `W001`–`W006`) against a `StrictParityAudit`
 /// and optional same-frame PNG pixel diff inputs. Closes all P2 #1–#8 fake-PASS loopholes.
 #[must_use]
-pub fn lint_strict_audit(
-    audit: &StrictParityAudit,
-    pixel_input: Option<&PixelDiffInput>,
-) -> LintResult {
+pub fn lint_strict_audit(audit: &StrictParityAudit, pixel_input: Option<&PixelDiffInput>) -> LintResult {
     lint_internal(audit, pixel_input, true)
 }
 
@@ -189,13 +185,14 @@ pub fn lint_real_shader_receipts(
     }
     evaluate_pixel_diff_diagnostic(pixel_input, &mut diagnostics, &mut pixel_diff_report);
 
-    let frame_index = receipts
-        .receipts
-        .iter()
-        .map(|r| r.frame_index)
-        .max()
-        .unwrap_or(0);
-    finalize_real_shader_lint_result(capture_id, frame_index, pixel_input.is_some(), diagnostics, pixel_diff_report)
+    let frame_index = receipts.receipts.iter().map(|r| r.frame_index).max().unwrap_or(0);
+    finalize_real_shader_lint_result(
+        capture_id,
+        frame_index,
+        pixel_input.is_some(),
+        diagnostics,
+        pixel_diff_report,
+    )
 }
 
 /// Reports a strict `E009` missing-evidence failure when `--real-shader-receipts` points to a
@@ -259,10 +256,12 @@ fn evaluate_pixel_diff_diagnostic(
                         impact_weight: 100.0,
                     }],
                     notes: vec![
-                        "Native and Vulkan PNG captures must be valid, non-empty, and identical in resolution.".to_string(),
+                        "Native and Vulkan PNG captures must be valid, non-empty, and identical in resolution."
+                            .to_string(),
                     ],
                     help: vec![
-                        "Verify --native-png, --vulkan-png, and --baseline-png paths and matching capture dimensions.".to_string(),
+                        "Verify --native-png, --vulkan-png, and --baseline-png paths and matching capture dimensions."
+                            .to_string(),
                     ],
                 });
             }
@@ -287,14 +286,8 @@ fn finalize_real_shader_lint_result(
             })
             .then_with(|| a.code.cmp(&b.code))
     });
-    let error_count = diagnostics
-        .iter()
-        .filter(|d| d.severity == Severity::Error)
-        .count();
-    let warning_count = diagnostics
-        .iter()
-        .filter(|d| d.severity == Severity::Warning)
-        .count();
+    let error_count = diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
+    let warning_count = diagnostics.iter().filter(|d| d.severity == Severity::Warning).count();
     let pillar_summary = [Pillar::AuditEvidence, Pillar::VisualPixelDiff]
         .into_iter()
         .map(|pillar| {
@@ -358,8 +351,7 @@ fn check_e009_real_shader_receipts(receipts: &RealShaderReceiptsFile) -> Option<
         score += 55.0;
         offenders.push(OffenderItem {
             name: "telemetry.active".to_string(),
-            detail: "real_shader_cutover.active=false (ark_vk_pipeline.dll did not arm cleanly)"
-                .to_string(),
+            detail: "real_shader_cutover.active=false (ark_vk_pipeline.dll did not arm cleanly)".to_string(),
             impact_weight: 60.0,
         });
     }
@@ -412,20 +404,15 @@ fn check_e009_real_shader_receipts(receipts: &RealShaderReceiptsFile) -> Option<
     let mut unverified_cutover_receipts = 0usize;
     for r in &receipts.receipts {
         if r.executed_on_vulkan {
-            let valid_spv = r.spirv_hash.len() == 64
-                && r.spirv_hash.bytes().all(|b| b.is_ascii_hexdigit());
-            let valid_decision =
-                r.decision == "ShadowVerify" || r.decision == "PixelExactCutover";
+            let valid_spv = r.spirv_hash.len() == 64 && r.spirv_hash.bytes().all(|b| b.is_ascii_hexdigit());
+            let valid_decision = r.decision == "ShadowVerify" || r.decision == "PixelExactCutover";
             let valid_ms = r.vulkan_gpu_ms.is_finite() && r.vulkan_gpu_ms >= 0.0;
             if !valid_spv || !valid_decision || !valid_ms {
                 invalid_vk_receipts += 1;
             }
         }
         if r.replaced_native {
-            let has_e010 = r
-                .e010_receipt_hash
-                .as_deref()
-                .is_some_and(|h| !h.trim().is_empty());
+            let has_e010 = r.e010_receipt_hash.as_deref().is_some_and(|h| !h.trim().is_empty());
             if r.decision != "PixelExactCutover" || !r.executed_on_vulkan || !has_e010 {
                 unverified_cutover_receipts += 1;
             }
@@ -552,14 +539,8 @@ fn lint_internal(
             .then_with(|| a.code.cmp(&b.code))
     });
 
-    let error_count = diagnostics
-        .iter()
-        .filter(|d| d.severity == Severity::Error)
-        .count();
-    let warning_count = diagnostics
-        .iter()
-        .filter(|d| d.severity == Severity::Warning)
-        .count();
+    let error_count = diagnostics.iter().filter(|d| d.severity == Severity::Error).count();
+    let warning_count = diagnostics.iter().filter(|d| d.severity == Severity::Warning).count();
 
     let pillars = if enforce_provenance {
         Pillar::ALL
@@ -580,25 +561,16 @@ fn lint_internal(
                 .count();
             let section_state: Option<(&EvidenceStatus, bool)> = if enforce_provenance {
                 match pillar {
-                    Pillar::NaniteGeometry => {
-                        Some((&audit.section_evidence.meshes, audit.meshes.is_empty()))
-                    }
-                    Pillar::Materials => {
-                        Some((&audit.section_evidence.materials, audit.materials.is_empty()))
-                    }
-                    Pillar::Textures => {
-                        Some((&audit.section_evidence.textures, audit.textures.is_empty()))
-                    }
+                    Pillar::NaniteGeometry => Some((&audit.section_evidence.meshes, audit.meshes.is_empty())),
+                    Pillar::Materials => Some((&audit.section_evidence.materials, audit.materials.is_empty())),
+                    Pillar::Textures => Some((&audit.section_evidence.textures, audit.textures.is_empty())),
                     Pillar::Landscape | Pillar::FoliageClutter => {
                         Some((&audit.section_evidence.landscape, audit.landscape.is_empty()))
                     }
-                    Pillar::LightingAtmosphere => Some((
-                        &audit.section_evidence.scene_lighting,
-                        audit.scene_lighting.is_none(),
-                    )),
-                    Pillar::SlateCutover => {
-                        Some((&audit.section_evidence.cutover, audit.cutover.is_none()))
+                    Pillar::LightingAtmosphere => {
+                        Some((&audit.section_evidence.scene_lighting, audit.scene_lighting.is_none()))
                     }
+                    Pillar::SlateCutover => Some((&audit.section_evidence.cutover, audit.cutover.is_none())),
                     Pillar::ShaderInvariants => Some((
                         &audit.section_evidence.shader_invariants,
                         audit.shader_invariants.is_none(),
@@ -616,9 +588,7 @@ fn lint_internal(
             } else if let Some((ev, is_empty)) = section_state {
                 match ev {
                     EvidenceStatus::Omitted => "NO_EVIDENCE".to_string(),
-                    EvidenceStatus::ProvenAbsent { reason } if !reason.trim().is_empty() => {
-                        "ABSENT".to_string()
-                    }
+                    EvidenceStatus::ProvenAbsent { reason } if !reason.trim().is_empty() => "ABSENT".to_string(),
                     EvidenceStatus::ProvenAbsent { .. } => "NO_EVIDENCE".to_string(),
                     EvidenceStatus::Present if is_empty => "NO_EVIDENCE".to_string(),
                     EvidenceStatus::Present if warnings > 0 => "WARN".to_string(),
@@ -691,9 +661,7 @@ fn check_e009_missing_evidence(audit: &StrictParityAudit) -> Option<Diagnostic> 
                     *score += 18.0;
                     offenders.push(OffenderItem {
                         name: name.to_string(),
-                        detail: format!(
-                            "section `{name}` marked ProvenAbsent with an empty reason"
-                        ),
+                        detail: format!("section `{name}` marked ProvenAbsent with an empty reason"),
                         impact_weight: 26.0,
                     });
                 }
@@ -734,9 +702,7 @@ fn check_e009_missing_evidence(audit: &StrictParityAudit) -> Option<Diagnostic> 
                     *score += 18.0;
                     offenders.push(OffenderItem {
                         name: name.to_string(),
-                        detail: format!(
-                            "section `{name}` marked ProvenAbsent with an empty reason"
-                        ),
+                        detail: format!("section `{name}` marked ProvenAbsent with an empty reason"),
                         impact_weight: 26.0,
                     });
                 }
@@ -903,14 +869,9 @@ fn check_e001_nanite(audit: &StrictParityAudit, enforce_provenance: bool) -> Opt
             }
             MeshGeometrySource::NaniteLeafPages if mesh.has_nanite_resources => {
                 // Close P2 #5 & P0 #4: never unconditionally PASS NaniteLeafPages!
-                let single_page = match (
-                    mesh.nanite_streamable_pages_decoded,
-                    mesh.nanite_total_streamable_pages,
-                ) {
+                let single_page = match (mesh.nanite_streamable_pages_decoded, mesh.nanite_total_streamable_pages) {
                     (Some(dec), Some(tot)) if tot > 1 && dec <= 1 => {
-                        issues.push(format!(
-                            "single_page_nanite_leaf(decoded_pages={dec}/{tot})"
-                        ));
+                        issues.push(format!("single_page_nanite_leaf(decoded_pages={dec}/{tot})"));
                         true
                     }
                     (Some(0), Some(tot)) if tot > 0 => {
@@ -938,8 +899,7 @@ fn check_e001_nanite(audit: &StrictParityAudit, enforce_provenance: bool) -> Opt
                         "nanite_static_tri_cap({}/{} = {:.1}%)",
                         mesh.decoded_tris,
                         mesh.nanite_input_tris,
-                        (mesh.decoded_tris as f64) * 100.0
-                            / (mesh.nanite_input_tris.max(1) as f64)
+                        (mesh.decoded_tris as f64) * 100.0 / (mesh.nanite_input_tris.max(1) as f64)
                     ));
                 }
 
@@ -959,8 +919,7 @@ fn check_e001_nanite(audit: &StrictParityAudit, enforce_provenance: bool) -> Opt
                         mesh.nanite_streamable_pages_decoded, mesh.nanite_total_streamable_pages
                     ));
                 }
-                let invalid_tri_count = mesh.nanite_input_tris > 0
-                    && mesh.decoded_tris > mesh.nanite_input_tris;
+                let invalid_tri_count = mesh.nanite_input_tris > 0 && mesh.decoded_tris > mesh.nanite_input_tris;
                 if invalid_tri_count {
                     issues.push(format!(
                         "invalid_tri_count(decoded={} > input={})",
@@ -1011,10 +970,7 @@ fn check_e001_nanite(audit: &StrictParityAudit, enforce_provenance: bool) -> Opt
         let weight = (inst as f64) * loss_ratio.max(0.25) * cov_boost;
         total_impact += weight;
 
-        let reason = mesh
-            .fallback_reason
-            .as_deref()
-            .unwrap_or("unspecified fallback");
+        let reason = mesh.fallback_reason.as_deref().unwrap_or("unspecified fallback");
         offenders.push(OffenderItem {
             name: mesh.asset_name.clone(),
             detail: format!(
@@ -1243,31 +1199,22 @@ fn check_e003_textures(audit: &StrictParityAudit, enforce_provenance: bool) -> O
 
         // Close P2 #3 (`MI_Shared_Rocks` loophole): run mip ratio checks UNCONDITIONALLY,
         // never trusting whether producer declared `TextureAuditStatus::MipDegraded`!
-        let zero_dim = tex.source_dim[0] == 0
-            || tex.source_dim[1] == 0
-            || tex.decoded_dim[0] == 0
-            || tex.decoded_dim[1] == 0;
+        let zero_dim =
+            tex.source_dim[0] == 0 || tex.source_dim[1] == 0 || tex.decoded_dim[0] == 0 || tex.decoded_dim[1] == 0;
         let severe_mip = zero_dim
             || (src_max >= 512 && dec_max < 256)
             || (src_max >= 2048 && dec_max < 512)
             || (src_max > 1 && dec_max <= 1);
-        let is_neutral =
-            tex.status == TextureAuditStatus::Neutral1x1Fallback || tex.neutral_view_bound == Some(true);
+        let is_neutral = tex.status == TextureAuditStatus::Neutral1x1Fallback || tex.neutral_view_bound == Some(true);
         let is_gpu_only = tex.status == TextureAuditStatus::GpuOnlyUnreadable;
-        let is_bc5 = tex.pixel_format.eq_ignore_ascii_case("BC5")
-            || tex.pixel_format.to_ascii_uppercase().contains("BC5");
+        let is_bc5 =
+            tex.pixel_format.eq_ignore_ascii_case("BC5") || tex.pixel_format.to_ascii_uppercase().contains("BC5");
         let srgb_normal_bug = (tex.is_normal_map || is_bc5) && tex.is_srgb_gpu;
 
         let prov_bad = match tex.dims_provenance {
-            Some(TextureDimsProvenance::InferredFromAlbedoOrFloor) => {
-                Some("dims_inferred_from_albedo_or_256px_floor")
-            }
-            Some(TextureDimsProvenance::SourceCopiedFromDecoded) => {
-                Some("source_dim_copied_from_decoded_dim")
-            }
-            Some(TextureDimsProvenance::Unverified) if enforce_provenance => {
-                Some("unverified_texture_dims_provenance")
-            }
+            Some(TextureDimsProvenance::InferredFromAlbedoOrFloor) => Some("dims_inferred_from_albedo_or_256px_floor"),
+            Some(TextureDimsProvenance::SourceCopiedFromDecoded) => Some("source_dim_copied_from_decoded_dim"),
+            Some(TextureDimsProvenance::Unverified) if enforce_provenance => Some("unverified_texture_dims_provenance"),
             None if enforce_provenance => Some("missing_texture_dims_provenance"),
             _ => None,
         };
@@ -1302,10 +1249,7 @@ fn check_e003_textures(audit: &StrictParityAudit, enforce_provenance: bool) -> O
         }
         if srgb_normal_bug {
             normal_srgb_bug_count += 1;
-            tags.push(format!(
-                "srgb_normal_bug(fmt={}, is_srgb_gpu=true)",
-                tex.pixel_format
-            ));
+            tags.push(format!("srgb_normal_bug(fmt={}, is_srgb_gpu=true)", tex.pixel_format));
             severity_mult += 3.5;
         }
         if let Some(p) = prov_bad {
@@ -1369,10 +1313,7 @@ fn check_e003_textures(audit: &StrictParityAudit, enforce_provenance: bool) -> O
 // E004 — Landscape fallback weight flags, truncated layers, or missing textures
 // =============================================================================
 
-fn check_e004_landscape_weightmaps(
-    audit: &StrictParityAudit,
-    enforce_provenance: bool,
-) -> Option<Diagnostic> {
+fn check_e004_landscape_weightmaps(audit: &StrictParityAudit, enforce_provenance: bool) -> Option<Diagnostic> {
     let mut offenders = Vec::new();
     let mut synthetic_count = 0usize;
     let mut missing_weightmap_count = 0usize;
@@ -1434,11 +1375,7 @@ fn check_e004_landscape_weightmaps(
         if !issues.is_empty() {
             offenders.push(OffenderItem {
                 name: tile.tile_key.clone(),
-                detail: format!(
-                    "layers=[{}], {}",
-                    tile.layer_names.join(", "),
-                    issues.join("; ")
-                ),
+                detail: format!("layers=[{}], {}", tile.layer_names.join(", "), issues.join("; ")),
                 impact_weight: weight,
             });
         }
@@ -1482,10 +1419,7 @@ fn check_e004_landscape_weightmaps(
 // E005 — Foliage / beach clutter dropped OR circular synthetic scatter reference
 // =============================================================================
 
-fn check_e005_clutter_dropped(
-    audit: &StrictParityAudit,
-    enforce_provenance: bool,
-) -> Option<Diagnostic> {
+fn check_e005_clutter_dropped(audit: &StrictParityAudit, enforce_provenance: bool) -> Option<Diagnostic> {
     let mut total_ue: u64 = 0;
     let mut total_drawn: u64 = 0;
     let mut offenders = Vec::new();
@@ -1497,9 +1431,7 @@ fn check_e005_clutter_dropped(
         total_ue = total_ue.saturating_add(u64::from(tile.ue_foliage_instances));
         total_drawn = total_drawn.saturating_add(u64::from(tile.drawn_clutter_instances));
 
-        let dropped = tile
-            .ue_foliage_instances
-            .saturating_sub(tile.drawn_clutter_instances);
+        let dropped = tile.ue_foliage_instances.saturating_sub(tile.drawn_clutter_instances);
         let tile_drop_ratio = if tile.ue_foliage_instances > 0 {
             f64::from(dropped) / f64::from(tile.ue_foliage_instances)
         } else if tile.ue_grass_varieties > 0 && tile.drawn_clutter_instances == 0 {
@@ -1544,8 +1476,7 @@ fn check_e005_clutter_dropped(
         // Drawn > UE ground truth is impossible evidence (the producer draws
         // only from the UE-published pool); `saturating_sub` above masked it
         // as "0 dropped". Fail closed on fabricated/overshoot counts.
-        let overshoot = tile.ue_foliage_instances > 0
-            && tile.drawn_clutter_instances > tile.ue_foliage_instances;
+        let overshoot = tile.ue_foliage_instances > 0 && tile.drawn_clutter_instances > tile.ue_foliage_instances;
         if overshoot {
             overshoot_tiles += 1;
             ref_issues.push(format!(
@@ -1555,9 +1486,8 @@ fn check_e005_clutter_dropped(
         }
 
         if tile_drop_ratio > 0.10 || zero_grass_tile || !ref_issues.is_empty() {
-            let base_weight = f64::from(
-                dropped.max(tile.ue_grass_varieties.saturating_mul(50)),
-            ) * tile_drop_ratio.max(0.5);
+            let base_weight =
+                f64::from(dropped.max(tile.ue_grass_varieties.saturating_mul(50))) * tile_drop_ratio.max(0.5);
             let weight = base_weight + (ref_issues.len() as f64) * 250.0;
             let ref_str = if ref_issues.is_empty() {
                 String::new()
@@ -1601,10 +1531,7 @@ fn check_e005_clutter_dropped(
             .then_with(|| a.name.cmp(&b.name))
     });
 
-    let impact_score = (52.0
-        + overall_drop_ratio * 35.0
-        + if synthetic_ref_tiles > 0 { 12.0 } else { 0.0 })
-    .min(94.0);
+    let impact_score = (52.0 + overall_drop_ratio * 35.0 + if synthetic_ref_tiles > 0 { 12.0 } else { 0.0 }).min(94.0);
 
     Some(Diagnostic {
         code: "E005".to_string(),
@@ -1651,8 +1578,13 @@ fn compute_lighting_drifts(ue: &LightingState, vk: &LightingState) -> Vec<Lighti
         ue_str: fmt_vec3(ue.sun_dir),
         vk_str: fmt_vec3(vk.sun_dir),
         delta_str: format!("{angle_deg:.2} deg (limit 2.00 deg)"),
-        ratio_to_limit: if angle_deg.is_finite() { angle_deg / 2.0 } else { f64::INFINITY },
-        offset_hint: "UDirectionalLightComponent (SceneComponent::ComponentToWorld +0x0230, AtmosphereSunLightIndex +0x04AC)",
+        ratio_to_limit: if angle_deg.is_finite() {
+            angle_deg / 2.0
+        } else {
+            f64::INFINITY
+        },
+        offset_hint:
+            "UDirectionalLightComponent (SceneComponent::ComponentToWorld +0x0230, AtmosphereSunLightIndex +0x04AC)",
     });
 
     let sun_int_rel = rel_diff(ue.sun_intensity, vk.sun_intensity);
@@ -1764,10 +1696,7 @@ fn missing_lighting_flag_names(mask: u32) -> Vec<&'static str> {
         .collect()
 }
 
-fn check_e006_lighting_drift(
-    audit: &StrictParityAudit,
-    enforce_provenance: bool,
-) -> Option<Diagnostic> {
+fn check_e006_lighting_drift(audit: &StrictParityAudit, enforce_provenance: bool) -> Option<Diagnostic> {
     let sl = audit.scene_lighting.as_ref()?;
     let drifts = compute_lighting_drifts(&sl.ue_truth, &sl.vulkan_uniforms);
 
@@ -1784,10 +1713,7 @@ fn check_e006_lighting_drift(
             }
             offenders.push(OffenderItem {
                 name: d.param.to_string(),
-                detail: format!(
-                    "ue5={} vs vulkan={}, delta={}",
-                    d.ue_str, d.vk_str, d.delta_str
-                ),
+                detail: format!("ue5={} vs vulkan={}, delta={}", d.ue_str, d.vk_str, d.delta_str),
                 impact_weight: d.ratio_to_limit.min(100.0) * 10.0,
             });
             help_lines.push(format!("Wire `{}` from {}.", d.param, d.offset_hint));
@@ -1838,9 +1764,7 @@ fn check_e006_lighting_drift(
             detail: "UE5 ground truth was overwritten with Vulkan fallback constant (e.g. cloud_bottom_km)".to_string(),
             impact_weight: 35.0,
         });
-        help_lines.push(
-            "Never overwrite ue_truth fields with Vulkan defaults before parity comparison.".to_string(),
-        );
+        help_lines.push("Never overwrite ue_truth fields with Vulkan defaults before parity comparison.".to_string());
     }
 
     if !sl.post_shader_clamps.is_empty() {
@@ -1875,9 +1799,7 @@ fn check_e006_lighting_drift(
             detail: "audit lighting snapshot came from a different scene epoch than the rendered frame".to_string(),
             impact_weight: 30.0,
         });
-        help_lines.push(
-            "Tie lighting audit export to the exact rendered frame's immutable scene epoch.".to_string(),
-        );
+        help_lines.push("Tie lighting audit export to the exact rendered frame's immutable scene epoch.".to_string());
     }
 
     if offenders.is_empty() {
@@ -1915,14 +1837,11 @@ fn check_e006_lighting_drift(
 // E007 — Slate cutover fallback or missing same-frame composition receipt
 // =============================================================================
 
-fn check_e007_slate_cutover(
-    audit: &StrictParityAudit,
-    enforce_provenance: bool,
-) -> Option<Diagnostic> {
+fn check_e007_slate_cutover(audit: &StrictParityAudit, enforce_provenance: bool) -> Option<Diagnostic> {
     let c = audit.cutover.as_ref()?;
     let fmt_upper = c.slate_format.to_ascii_uppercase();
-    let bad_format = fmt_upper.contains("R10G10B10A2")
-        || (!fmt_upper.contains("R8G8B8A8") && !fmt_upper.contains("B8G8R8A8"));
+    let bad_format =
+        fmt_upper.contains("R10G10B10A2") || (!fmt_upper.contains("R8G8B8A8") && !fmt_upper.contains("B8G8R8A8"));
     let bad_mode = c.slate_rt_mode != SlateRtMode::DedicatedRgba8Redirect;
     let zero_draws = c.slate_draws_redirected == 0;
     let has_interop_errs = c.interop_errors > 0;
@@ -1932,10 +1851,7 @@ fn check_e007_slate_cutover(
 
     if bad_mode {
         score += 18.0;
-        let reason = c
-            .fallback_reason
-            .as_deref()
-            .unwrap_or("no fallback reason recorded");
+        let reason = c.fallback_reason.as_deref().unwrap_or("no fallback reason recorded");
         offenders.push(OffenderItem {
             name: "slate_rt_mode".to_string(),
             detail: format!(
@@ -1968,10 +1884,7 @@ fn check_e007_slate_cutover(
         score += 10.0;
         offenders.push(OffenderItem {
             name: "interop_errors".to_string(),
-            detail: format!(
-                "{} D3D12/D3D11 <-> Vulkan swapchain interop error(s)",
-                c.interop_errors
-            ),
+            detail: format!("{} D3D12/D3D11 <-> Vulkan swapchain interop error(s)", c.interop_errors),
             impact_weight: 22.0,
         });
     }
@@ -2014,10 +1927,7 @@ fn check_e007_slate_cutover(
                     score += 18.0;
                     offenders.push(OffenderItem {
                         name: "composition_receipt.typed_slate_format".to_string(),
-                        detail: format!(
-                            "typed format={:?} lacks 8-bit alpha",
-                            receipt.typed_slate_format
-                        ),
+                        detail: format!("typed format={:?} lacks 8-bit alpha", receipt.typed_slate_format),
                         impact_weight: 30.0,
                     });
                 }
@@ -2036,7 +1946,8 @@ fn check_e007_slate_cutover(
                     score += 14.0;
                     offenders.push(OffenderItem {
                         name: "composition_receipt.frame_slate_draws".to_string(),
-                        detail: "0 Slate draws redirected on this frame (cannot rely on historical counter)".to_string(),
+                        detail: "0 Slate draws redirected on this frame (cannot rely on historical counter)"
+                            .to_string(),
                         impact_weight: 26.0,
                     });
                 }
@@ -2079,10 +1990,7 @@ fn check_e007_slate_cutover(
 // E008 — Shader & geometry invariants (reject comment checks & hardcoded flags)
 // =============================================================================
 
-fn check_e008_shader_invariants(
-    audit: &StrictParityAudit,
-    enforce_provenance: bool,
-) -> Option<Diagnostic> {
+fn check_e008_shader_invariants(audit: &StrictParityAudit, enforce_provenance: bool) -> Option<Diagnostic> {
     let inv = audit.shader_invariants.as_ref()?;
     let mut offenders = Vec::new();
     let mut score = 0.0_f64;
@@ -2110,10 +2018,7 @@ fn check_e008_shader_invariants(
             });
         }
     }
-    if enforce_provenance
-        && inv.normal_y_provenance
-            != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState)
-    {
+    if enforce_provenance && inv.normal_y_provenance != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState) {
         score += 24.0;
         offenders.push(OffenderItem {
             name: "normal_y_provenance".to_string(),
@@ -2129,12 +2034,12 @@ fn check_e008_shader_invariants(
         score += 30.0;
         offenders.push(OffenderItem {
             name: "srgb_albedo_decoded_linear".to_string(),
-            detail: "false (albedo textures sampled without sRGB -> linear decode wash out shadows/saturation)".to_string(),
+            detail: "false (albedo textures sampled without sRGB -> linear decode wash out shadows/saturation)"
+                .to_string(),
             impact_weight: 35.0,
         });
     } else if enforce_provenance
-        && inv.srgb_albedo_provenance
-            != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState)
+        && inv.srgb_albedo_provenance != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState)
     {
         score += 22.0;
         offenders.push(OffenderItem {
@@ -2155,8 +2060,7 @@ fn check_e008_shader_invariants(
             impact_weight: 30.0,
         });
     } else if enforce_provenance
-        && inv.linear_orm_provenance
-            != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState)
+        && inv.linear_orm_provenance != Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState)
     {
         score += 22.0;
         offenders.push(OffenderItem {
@@ -2172,10 +2076,7 @@ fn check_e008_shader_invariants(
     let non_finite_lighting = audit
         .scene_lighting
         .as_ref()
-        .map(|sl| {
-            count_non_finite_lighting(&sl.ue_truth)
-                + count_non_finite_lighting(&sl.vulkan_uniforms)
-        })
+        .map(|sl| count_non_finite_lighting(&sl.ue_truth) + count_non_finite_lighting(&sl.vulkan_uniforms))
         .unwrap_or(0);
     if inv.nan_uniform_count > 0 || inv.inf_uniform_count > 0 || non_finite_lighting > 0 {
         score += 45.0;
@@ -2211,10 +2112,7 @@ fn check_e008_shader_invariants(
     missing_tangent_meshes.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
 
     if !missing_tangent_meshes.is_empty() {
-        let total_inst: u64 = missing_tangent_meshes
-            .iter()
-            .map(|(_, c)| u64::from(*c))
-            .sum();
+        let total_inst: u64 = missing_tangent_meshes.iter().map(|(_, c)| u64::from(*c)).sum();
         score += 28.0;
         let sample: Vec<String> = missing_tangent_meshes
             .iter()
@@ -2368,10 +2266,7 @@ fn check_e010_visual_pixel_diff(report: &PixelDiffReport) -> Option<Diagnostic> 
             .then_with(|| a.name.cmp(&b.name))
     });
 
-    let baseline_regs = report
-        .baseline
-        .as_ref()
-        .map_or(0, |b| b.regressions.len());
+    let baseline_regs = report.baseline.as_ref().map_or(0, |b| b.regressions.len());
     let tile_ratio = (report.failing_tile_count as f64) / ((report.grid[0] * report.grid[1]).max(1) as f64);
     let impact_score = (55.0 + wf.delta_e_mean * 1.5 + tile_ratio * 30.0).min(100.0);
 
@@ -2485,8 +2380,7 @@ fn check_w002_material_unmapped_params(audit: &StrictParityAudit) -> Option<Diag
                     mat.unmapped_params.join(", "),
                     mat.instance_count
                 ),
-                impact_weight: (mat.unmapped_params.len() as f64)
-                    * f64::from(mat.instance_count.max(1)),
+                impact_weight: (mat.unmapped_params.len() as f64) * f64::from(mat.instance_count.max(1)),
             });
         }
     }
@@ -2525,9 +2419,8 @@ fn check_w003_texture_mild_mip_cap(audit: &StrictParityAudit) -> Option<Diagnost
         let dec_max = tex.decoded_dim[0].max(tex.decoded_dim[1]);
         let src_max = tex.source_dim[0].max(tex.source_dim[1]);
         // Unconditional mild mip check (does not require producer-declared MipDegraded).
-        let severe = (src_max >= 512 && dec_max < 256)
-            || (src_max >= 2048 && dec_max < 512)
-            || (src_max > 1 && dec_max <= 1);
+        let severe =
+            (src_max >= 512 && dec_max < 256) || (src_max >= 2048 && dec_max < 512) || (src_max > 1 && dec_max <= 1);
         if !severe && dec_max >= 256 && dec_max < src_max {
             offenders.push(OffenderItem {
                 name: tex.texture_name.clone(),
@@ -2666,10 +2559,12 @@ fn check_w005_lighting_minor_drift(audit: &StrictParityAudit) -> Option<Diagnost
         ),
         offenders,
         notes: vec![
-            "Parameters are within hard parity bounds but show measurable divergence from UE5 UWorld truth.".to_string(),
+            "Parameters are within hard parity bounds but show measurable divergence from UE5 UWorld truth."
+                .to_string(),
         ],
         help: vec![
-            "Verify per-frame extraction cadence and unit conversions (cm vs km, EV100, Kelvin->linear RGB).".to_string(),
+            "Verify per-frame extraction cadence and unit conversions (cm vs km, EV100, Kelvin->linear RGB)."
+                .to_string(),
         ],
     })
 }
@@ -2679,10 +2574,7 @@ fn check_w006_minor_scene_invariants(audit: &StrictParityAudit) -> Option<Diagno
     if audit.resolution[0] == 0 || audit.resolution[1] == 0 {
         offenders.push(OffenderItem {
             name: "resolution".to_string(),
-            detail: format!(
-                "resolution={}x{} is unset",
-                audit.resolution[0], audit.resolution[1]
-            ),
+            detail: format!("resolution={}x{} is unset", audit.resolution[0], audit.resolution[1]),
             impact_weight: 12.0,
         });
     }
@@ -2715,12 +2607,8 @@ fn check_w006_minor_scene_invariants(audit: &StrictParityAudit) -> Option<Diagno
         impact_score: 14.0,
         title: format!("{} minor scene/geometry metadata warning(s)", offenders.len()),
         offenders,
-        notes: vec![
-            "Capture metadata or non-normal-mapped tangent streams are incomplete.".to_string(),
-        ],
-        help: vec![
-            "Populate capture resolution and retain tangent buffers for shader flexibility.".to_string(),
-        ],
+        notes: vec!["Capture metadata or non-normal-mapped tangent streams are incomplete.".to_string()],
+        help: vec!["Populate capture resolution and retain tangent buffers for shader flexibility.".to_string()],
     })
 }
 
@@ -2948,12 +2836,15 @@ fn angle_between_deg(a: [f32; 3], b: [f32; 3]) -> f64 {
     if la <= 1e-6 || lb <= 1e-6 {
         return 180.0;
     }
-    let dot = (f64::from(a[0]) * f64::from(b[0])
-        + f64::from(a[1]) * f64::from(b[1])
-        + f64::from(a[2]) * f64::from(b[2]))
-        / (la * lb);
+    let dot =
+        (f64::from(a[0]) * f64::from(b[0]) + f64::from(a[1]) * f64::from(b[1]) + f64::from(a[2]) * f64::from(b[2]))
+            / (la * lb);
     let deg = dot.clamp(-1.0, 1.0).acos().to_degrees();
-    if deg.is_finite() { deg } else { f64::INFINITY }
+    if deg.is_finite() {
+        deg
+    } else {
+        f64::INFINITY
+    }
 }
 
 /// Absolute difference that fails closed: `+Inf` if either side is non-finite

@@ -5,9 +5,9 @@
 use asa_abi::{globals, HostApi, EXPECTED_IMAGE_SIZE, EXPECTED_TIMESTAMP};
 
 pub use asa_sdk_dump::{
-    dump_if_requested, dump_now, offsets, resolve_output_path, walk_sdk, write_atomic_sdk,
-    write_sdk_json, DumpSummary, DumpedField, DumpedFunc, DumpedSdk, DumpedType, MemoryReader,
-    TargetDumpConfig, WalkConfig, Win32SafeReader, CLIENT_98_15_CONFIG, SERVER_98_28_CONFIG,
+    dump_if_requested, dump_now, offsets, resolve_output_path, walk_sdk, write_atomic_sdk, write_sdk_json, DumpSummary,
+    DumpedField, DumpedFunc, DumpedSdk, DumpedType, MemoryReader, TargetDumpConfig, WalkConfig, Win32SafeReader,
+    CLIENT_98_15_CONFIG, SERVER_98_28_CONFIG,
 };
 
 // Compile-time guard: `asa-sdk-dump::SERVER_98_28_CONFIG` must stay locked to `asa-abi`.
@@ -46,10 +46,7 @@ mod tests {
     fn server_config_matches_asa_abi_globals() {
         assert_eq!(SERVER_98_28_CONFIG.guobject_array_rva, globals::GUOBJECT_ARRAY);
         assert_eq!(SERVER_98_28_CONFIG.fname_pool_rva, globals::FNAME_POOL);
-        assert_eq!(
-            SERVER_98_28_CONFIG.fname_pool_init_rva,
-            globals::FNAME_POOL_INITIALIZED
-        );
+        assert_eq!(SERVER_98_28_CONFIG.fname_pool_init_rva, globals::FNAME_POOL_INITIALIZED);
         assert_eq!(SERVER_98_28_CONFIG.readiness_ptr_rva, globals::GWORLD);
     }
 }

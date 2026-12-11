@@ -11,10 +11,7 @@
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
-use crate::{
-    validate_buffer_count, validate_surface_dims, AdapterLuid, InteropError, InteropFormat,
-    InteropResult,
-};
+use crate::{validate_buffer_count, validate_surface_dims, AdapterLuid, InteropError, InteropFormat, InteropResult};
 
 /// Active rendering cutover mode controlled by Layer-4 `HotToggle`.
 #[repr(u32)]
@@ -102,15 +99,9 @@ pub struct ResizeToken {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PresentDecision {
     /// Pass straight through to stock UE `IDXGISwapChain3::Present`.
-    PassThroughStockUe {
-        reason: FallbackReason,
-        epoch: u64,
-    },
+    PassThroughStockUe { reason: FallbackReason, epoch: u64 },
     /// Execute Rust renderer in shadow-preview mode while stock UE presents the real swapchain.
-    RunShadowPreview {
-        epoch: u64,
-        backbuffer_index: u32,
-    },
+    RunShadowPreview { epoch: u64, backbuffer_index: u32 },
     /// Execute full Rust 3D + native UE Slate composite directly onto the active backbuffer.
     RunFullCutoverWithSlate {
         epoch: u64,
@@ -179,12 +170,7 @@ pub struct PresentHookController {
 impl PresentHookController {
     /// Creates a new controller initialized safely in [`CutoverMode::StockUe`] until
     /// adapter LUID matching is verified and `HotToggle` advances the mode.
-    pub fn new(
-        width: u32,
-        height: u32,
-        buffer_count: u32,
-        format: InteropFormat,
-    ) -> InteropResult<Self> {
+    pub fn new(width: u32, height: u32, buffer_count: u32, format: InteropFormat) -> InteropResult<Self> {
         validate_surface_dims(width, height)?;
         validate_buffer_count(buffer_count)?;
         Ok(Self {
@@ -212,11 +198,7 @@ impl PresentHookController {
 
     /// Verifies D3D and Vulkan adapter LUIDs strictly; on mismatch or zero LUID, latches
     /// fail-closed fallback to [`CutoverMode::StockUe`].
-    pub fn verify_adapter_luid(
-        &self,
-        d3d_luid: AdapterLuid,
-        vk_luid: AdapterLuid,
-    ) -> InteropResult<()> {
+    pub fn verify_adapter_luid(&self, d3d_luid: AdapterLuid, vk_luid: AdapterLuid) -> InteropResult<()> {
         if d3d_luid.is_zero() || vk_luid.is_zero() {
             self.luid_verified.store(false, Ordering::Release);
             self.latch_fallback(FallbackReason::LuidMismatch);
@@ -247,8 +229,7 @@ impl PresentHookController {
         self.desired_mode.store(requested as u32, Ordering::Release);
 
         if requested == CutoverMode::StockUe {
-            self.active_mode
-                .store(CutoverMode::StockUe as u32, Ordering::Release);
+            self.active_mode.store(CutoverMode::StockUe as u32, Ordering::Release);
             self.last_fallback_reason
                 .store(FallbackReason::ManualToggle as u32, Ordering::Release);
             self.skip_cleanup_pending.store(false, Ordering::Release);
@@ -270,8 +251,7 @@ impl PresentHookController {
 
         if self.resize_in_progress.load(Ordering::Acquire) {
             // Stay safely in StockUe until `complete_resize_buffers` restores `desired_mode`.
-            self.active_mode
-                .store(CutoverMode::StockUe as u32, Ordering::Release);
+            self.active_mode.store(CutoverMode::StockUe as u32, Ordering::Release);
             return Ok(CutoverMode::StockUe);
         }
 
@@ -330,8 +310,7 @@ impl PresentHookController {
             };
         }
 
-        let mode = CutoverMode::from_u32(self.active_mode.load(Ordering::Acquire))
-            .unwrap_or(CutoverMode::StockUe);
+        let mode = CutoverMode::from_u32(self.active_mode.load(Ordering::Acquire)).unwrap_or(CutoverMode::StockUe);
         if mode == CutoverMode::StockUe {
             self.stock_bypasses.fetch_add(1, Ordering::Relaxed);
             return PresentDecision::PassThroughStockUe {
@@ -426,8 +405,7 @@ impl PresentHookController {
         self.resize_in_progress.store(true, Ordering::Release);
         self.slate_ready.store(false, Ordering::Release);
         self.skip_cleanup_pending.store(false, Ordering::Release);
-        self.active_mode
-            .store(CutoverMode::StockUe as u32, Ordering::Release);
+        self.active_mode.store(CutoverMode::StockUe as u32, Ordering::Release);
         let epoch = self.resize_epoch.fetch_add(1, Ordering::AcqRel) + 1;
 
         Ok(ResizeToken {
@@ -466,10 +444,8 @@ impl PresentHookController {
 
         self.width.store(token.new_width, Ordering::Release);
         self.height.store(token.new_height, Ordering::Release);
-        self.buffer_count
-            .store(token.new_buffer_count, Ordering::Release);
-        self.dxgi_format
-            .store(token.new_format.as_dxgi(), Ordering::Release);
+        self.buffer_count.store(token.new_buffer_count, Ordering::Release);
+        self.dxgi_format.store(token.new_format.as_dxgi(), Ordering::Release);
 
         if !luid_ok {
             self.luid_verified.store(false, Ordering::Release);
@@ -506,11 +482,7 @@ impl PresentHookController {
     }
 
     /// Clears `device_removed` after a new device/swapchain has been rebuilt and LUID re-verified.
-    pub fn recover_after_device_reset(
-        &self,
-        d3d_luid: AdapterLuid,
-        vk_luid: AdapterLuid,
-    ) -> InteropResult<()> {
+    pub fn recover_after_device_reset(&self, d3d_luid: AdapterLuid, vk_luid: AdapterLuid) -> InteropResult<()> {
         self.verify_adapter_luid(d3d_luid, vk_luid)?;
         self.device_removed.store(false, Ordering::Release);
         self.last_fallback_reason
@@ -520,18 +492,15 @@ impl PresentHookController {
 
     #[inline]
     fn latch_fallback(&self, reason: FallbackReason) {
-        self.active_mode
-            .store(CutoverMode::StockUe as u32, Ordering::Release);
+        self.active_mode.store(CutoverMode::StockUe as u32, Ordering::Release);
         self.skip_cleanup_pending.store(false, Ordering::Release);
-        self.last_fallback_reason
-            .store(reason as u32, Ordering::Release);
+        self.last_fallback_reason.store(reason as u32, Ordering::Release);
         self.fallback_events.fetch_add(1, Ordering::Relaxed);
     }
 
     #[inline]
     pub fn active_mode(&self) -> CutoverMode {
-        CutoverMode::from_u32(self.active_mode.load(Ordering::Acquire))
-            .unwrap_or(CutoverMode::StockUe)
+        CutoverMode::from_u32(self.active_mode.load(Ordering::Acquire)).unwrap_or(CutoverMode::StockUe)
     }
 
     #[inline]

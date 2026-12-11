@@ -27,6 +27,4 @@ pub use ark_ue_bridge::host_abi::{HOST_ABI_MAGIC, HOST_ABI_VERSION};
 
 pub use ark_ue_bridge::SubsystemId;
 pub use ark_vk_renderer::scene_abi::{EngineFlavor, ScenePacketAbi, ScenePacketView};
-pub use pipeline::{
-    HostConfig, HostError, HostTelemetry, RendererHost, WorldSubmission,
-};
+pub use pipeline::{HostConfig, HostError, HostTelemetry, RendererHost, WorldSubmission};

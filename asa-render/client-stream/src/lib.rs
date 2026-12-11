@@ -18,18 +18,18 @@ pub const DEFAULT_STREAM_LRU_INDEX: &str = r"C:\Users\Jk101\asa-server\stream-ca
 #[cfg(test)]
 mod tests {
     use crate::cache::{BlockKey, PersistentDiskLru, SparseLruCache};
-    use crate::origin::{coalesce_block_ranges, HttpOriginClient};
+    use crate::origin::{HttpOriginClient, coalesce_block_ranges};
     use crate::prefetch::{build_island_wp_cells, run_traversal_experiment};
-    use crate::readahead::{replay_offline, ContainerLayout, ReadaheadConfig};
+    use crate::readahead::{ContainerLayout, ReadaheadConfig, replay_offline};
     use crate::readahead_bench::{
-        load_lru_trace_windows, run_trace_bench, windows_to_block_reads, SimOrigin, TraceBenchConfig,
-        LINK_BYTES_PER_S, READ_WINDOW_BYTES, STEAM_CDN_STREAM_BYTES_PER_S,
+        LINK_BYTES_PER_S, READ_WINDOW_BYTES, STEAM_CDN_STREAM_BYTES_PER_S, SimOrigin, TraceBenchConfig,
+        load_lru_trace_windows, run_trace_bench, windows_to_block_reads,
     };
     use crate::server::{LiveIoStoreServer, ProxyBackend, StreamHttpClient, WireCompression};
-    use crate::utoc::{load_paks_dir, IoStoreContainer, TOC_MAGIC};
+    use crate::utoc::{IoStoreContainer, TOC_MAGIC, load_paks_dir};
     use std::path::Path;
-    use std::sync::atomic::Ordering;
     use std::sync::Arc;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     const REAL_PAKS_DIR: &str = r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks";
@@ -37,9 +37,18 @@ mod tests {
     #[test]
     fn sparse_lru_cache_eviction_and_prefetch_metrics() {
         let mut cache = SparseLruCache::new_memory(100);
-        let k1 = BlockKey { container_idx: 0, block_idx: 1 };
-        let k2 = BlockKey { container_idx: 0, block_idx: 2 };
-        let k3 = BlockKey { container_idx: 0, block_idx: 3 };
+        let k1 = BlockKey {
+            container_idx: 0,
+            block_idx: 1,
+        };
+        let k2 = BlockKey {
+            container_idx: 0,
+            block_idx: 2,
+        };
+        let k3 = BlockKey {
+            container_idx: 0,
+            block_idx: 3,
+        };
 
         cache.insert(k1, vec![1u8; 40], true);
         cache.insert(k2, vec![2u8; 40], true);
@@ -61,7 +70,10 @@ mod tests {
     fn sparse_disk_cas_roundtrip() {
         let tmp = std::env::temp_dir().join("asa_client_stream_cas_test.bin");
         let mut cache = SparseLruCache::new_with_disk_cas(1024, &tmp).unwrap();
-        let k = BlockKey { container_idx: 1, block_idx: 42 };
+        let k = BlockKey {
+            container_idx: 1,
+            block_idx: 42,
+        };
         let payload = b"UE5.8.3 IoStore block payload test".to_vec();
         cache.insert(k, payload.clone(), true);
         let got = cache.get(k).expect("disk CAS hit");
@@ -92,16 +104,14 @@ mod tests {
         assert_eq!(p11.files.len(), 1151);
 
         // Start real live HTTP server and verify exact byte-for-byte match vs direct disk read
-        let srv = LiveIoStoreServer::start(
-            containers.clone(),
-            "127.0.0.1:0",
-            WireCompression::AdaptiveZstd,
-            0,
-        )
-        .expect("start server");
+        let srv = LiveIoStoreServer::start(containers.clone(), "127.0.0.1:0", WireCompression::AdaptiveZstd, 0)
+            .expect("start server");
         let mut client = StreamHttpClient::connect(srv.addr).expect("connect");
 
-        let p11_idx = containers.iter().position(|c| c.name == "pakchunk11-WindowsServer").unwrap();
+        let p11_idx = containers
+            .iter()
+            .position(|c| c.name == "pakchunk11-WindowsServer")
+            .unwrap();
         let (http_bytes, stat) = client.fetch_block(p11_idx, 0).expect("fetch block 0");
         let mut f = std::fs::File::open(&containers[p11_idx].ucas_path).unwrap();
         let disk_bytes = containers[p11_idx].read_raw_block(&mut f, 0).unwrap();
@@ -118,9 +128,12 @@ mod tests {
 
         // Verify predictive prefetch eliminates frame stalls vs cold demand fetch
         let cells = build_island_wp_cells(&containers, 6);
-        assert!(cells.len() >= 4, "expected real TheIsland WP cells, got {}", cells.len());
-        let rep = run_traversal_experiment(srv.addr, &cells, 256 * 1024 * 1024, 0, 2, 4, 40)
-            .expect("traversal");
+        assert!(
+            cells.len() >= 4,
+            "expected real TheIsland WP cells, got {}",
+            cells.len()
+        );
+        let rep = run_traversal_experiment(srv.addr, &cells, 256 * 1024 * 1024, 0, 2, 4, 40).expect("traversal");
         assert!(
             rep.hit_rate_pct > 95.0,
             "expected >95% hit rate with prefetch, got {:.2}%",
@@ -132,8 +145,7 @@ mod tests {
 
     fn real_trace_inputs() -> Option<(IoStoreContainer, Vec<u64>)> {
         let utoc = std::env::var("ASA_PAK99_UTOC").unwrap_or_else(|_| crate::DEFAULT_PAK99_UTOC.into());
-        let idx = std::env::var("ASA_STREAM_LRU_INDEX")
-            .unwrap_or_else(|_| crate::DEFAULT_STREAM_LRU_INDEX.into());
+        let idx = std::env::var("ASA_STREAM_LRU_INDEX").unwrap_or_else(|_| crate::DEFAULT_STREAM_LRU_INDEX.into());
         if !Path::new(&utoc).exists() || !Path::new(&idx).exists() {
             eprintln!("skip: real pakchunk99 utoc or stream-cache lru_index.json not present");
             return None;
@@ -145,7 +157,9 @@ mod tests {
 
     #[test]
     fn real_session_trace_offline_predictor_coverage_and_usefulness() {
-        let Some((c, windows)) = real_trace_inputs() else { return };
+        let Some((c, windows)) = real_trace_inputs() else {
+            return;
+        };
         let layout = ContainerLayout::build(&c);
         let reads = windows_to_block_reads(&c, &windows);
         // Window-level shape of the real trace (what any client-side predictor can see coming).
@@ -173,17 +187,44 @@ mod tests {
         }
         let variants: Vec<(&str, ReadaheadConfig)> = vec![
             ("default", ReadaheadConfig::default()),
-            ("theta_0.5", ReadaheadConfig { continue_threshold: 0.5, ..Default::default() }),
-            ("theta_0.55", ReadaheadConfig { continue_threshold: 0.55, ..Default::default() }),
-            ("theta_0.6", ReadaheadConfig { continue_threshold: 0.6, ..Default::default() }),
-            ("theta_0.7", ReadaheadConfig { continue_threshold: 0.7, ..Default::default() }),
+            (
+                "theta_0.5",
+                ReadaheadConfig {
+                    continue_threshold: 0.5,
+                    ..Default::default()
+                },
+            ),
+            (
+                "theta_0.55",
+                ReadaheadConfig {
+                    continue_threshold: 0.55,
+                    ..Default::default()
+                },
+            ),
+            (
+                "theta_0.6",
+                ReadaheadConfig {
+                    continue_threshold: 0.6,
+                    ..Default::default()
+                },
+            ),
+            (
+                "theta_0.7",
+                ReadaheadConfig {
+                    continue_threshold: 0.7,
+                    ..Default::default()
+                },
+            ),
         ];
         let mut default_report = None;
         for (name, cfg) in variants {
             let t0 = std::time::Instant::now();
             let r = replay_offline(&layout, &reads, cfg);
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
-            println!("OFFLINE_REPLAY {name} {} ({ms:.1} ms)", serde_json::to_string(&r).unwrap());
+            println!(
+                "OFFLINE_REPLAY {name} {} ({ms:.1} ms)",
+                serde_json::to_string(&r).unwrap()
+            );
             if name.starts_with("default") {
                 default_report = Some(r);
             }
@@ -198,7 +239,9 @@ mod tests {
     /// at measured Steam CDN bandwidth, with readahead off vs on, bit-exact both ways.
     #[test]
     fn real_trace_25ms_rtt_cold_traversal_readahead_cuts_demand_stall() {
-        let Some((c, windows)) = real_trace_inputs() else { return };
+        let Some((c, windows)) = real_trace_inputs() else {
+            return;
+        };
         let containers = Arc::new(vec![c]);
         // Stratified sample of the whole session: one contiguous 60-read segment from each quarter, so the
         // sample has the session's own mix of jumps, short assets and bulk streams.
@@ -271,27 +314,44 @@ mod tests {
 
         assert!(cold.parity_ok && warm.parity_ok && tight.parity_ok, "byte parity");
         assert_eq!(cold.origin_duplicate_bytes, 0, "cold path refetched bytes");
-        assert_eq!(warm.origin_duplicate_bytes, 0, "prefetch and demand fetched the same bytes twice");
+        assert_eq!(
+            warm.origin_duplicate_bytes, 0,
+            "prefetch and demand fetched the same bytes twice"
+        );
         assert!(cold.stall_p50_ms >= 25.0, "cold reads must pay the RTT: {cold:?}");
         // Predictable (sequential) reads: the round trip disappears.
-        assert!(warm.seq_stall_p50_ms * 10.0 <= cold.seq_stall_p50_ms, "seq p50 {warm:?} vs {cold:?}");
-        assert!(warm.stall_mean_ms * 1.5 <= cold.stall_mean_ms, "mean {warm:?} vs {cold:?}");
+        assert!(
+            warm.seq_stall_p50_ms * 10.0 <= cold.seq_stall_p50_ms,
+            "seq p50 {warm:?} vs {cold:?}"
+        );
+        assert!(
+            warm.stall_mean_ms * 1.5 <= cold.stall_mean_ms,
+            "mean {warm:?} vs {cold:?}"
+        );
         assert!(warm.stall_p50_ms < cold.stall_p50_ms, "p50 {warm:?} vs {cold:?}");
         assert!(
             warm.reads_stalled_over_5ms * 4 <= cold.reads_stalled_over_5ms * 3,
             "stalled reads {warm:?} vs {cold:?}"
         );
         // Unpredictable jumps still pay one round trip; demand priority keeps them from getting slower.
-        assert!(warm.stall_p95_ms <= cold.stall_p95_ms * 1.15, "p95 {warm:?} vs {cold:?}");
+        assert!(
+            warm.stall_p95_ms <= cold.stall_p95_ms * 1.15,
+            "p95 {warm:?} vs {cold:?}"
+        );
         assert!(warm.settled_usefulness_pct >= 70.0, "usefulness {warm:?}");
         assert!(tight.cache_used_bytes <= tight_cap, "{tight:?}");
-        assert!(tight.cache_file_bytes <= tight_cap + tight_cap / 5 + 64 * 1024, "{tight:?}");
+        assert!(
+            tight.cache_file_bytes <= tight_cap + tight_cap / 5 + 64 * 1024,
+            "{tight:?}"
+        );
         assert!(tight.cache_evictions > 0, "tight cap run must actually evict");
     }
 
     #[test]
     fn concurrent_demand_reads_of_one_window_hit_origin_once() {
-        let Some((c, windows)) = real_trace_inputs() else { return };
+        let Some((c, windows)) = real_trace_inputs() else {
+            return;
+        };
         let containers = Arc::new(vec![c]);
         let origin = SimOrigin::start(Duration::from_millis(25), 1e9, 1e9).unwrap();
         let dir = std::env::temp_dir().join(format!("asa_single_flight_{}", std::process::id()));
@@ -338,10 +398,7 @@ mod tests {
 
     #[test]
     fn persistent_disk_lru_survives_restart_evicts_and_compacts() {
-        let dir = std::env::temp_dir().join(format!(
-            "asa_persistent_lru_test_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("asa_persistent_lru_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
 
         // Cap = 200 bytes, RAM budget = 100 bytes
@@ -385,9 +442,9 @@ mod tests {
     fn coalesce_block_ranges_merges_adjacent_and_respects_gap_and_cap() {
         let blocks = vec![
             (0usize, 0u64, 100u32),
-            (1, 112, 100),        // 12B alignment gap <= 64B -> merge
-            (2, 1000, 100),       // 788B gap > 64B -> split
-            (3, 1104, 100),       // 4B gap <= 64B -> merge with block 2
+            (1, 112, 100),  // 12B alignment gap <= 64B -> merge
+            (2, 1000, 100), // 788B gap > 64B -> split
+            (3, 1104, 100), // 4B gap <= 64B -> merge with block 2
         ];
         let groups = coalesce_block_ranges(&blocks, 64, 1024);
         assert_eq!(groups.len(), 2);
@@ -412,19 +469,11 @@ mod tests {
         let p11 = &containers[p11_idx];
 
         // Start a mock upstream HTTP origin backed by local paks
-        let origin_srv = LiveIoStoreServer::start(
-            containers.clone(),
-            "127.0.0.1:0",
-            WireCompression::Passthrough,
-            0,
-        )
-        .unwrap();
+        let origin_srv =
+            LiveIoStoreServer::start(containers.clone(), "127.0.0.1:0", WireCompression::Passthrough, 0).unwrap();
         let origin_url = format!("http://{}", origin_srv.addr);
 
-        let cache_dir = std::env::temp_dir().join(format!(
-            "asa_proxy_origin_test_{}",
-            std::process::id()
-        ));
+        let cache_dir = std::env::temp_dir().join(format!("asa_proxy_origin_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&cache_dir);
 
         // Compute multi-block range covering blocks 0..3

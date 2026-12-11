@@ -21,11 +21,10 @@ use std::sync::{Arc, Mutex};
 
 use ark_swapchain_interop::cabi::{
     ARK_INTEROP_OK, ARK_PRESENT_OUTCOME_DEVICE_REMOVED, ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR,
-    ARK_PRESENT_OUTCOME_IMPORT_FAILED, ARK_PRESENT_OUTCOME_OK, ArkInteropConfigC,
-    ArkInteropHandle, ArkInteropStatsC, ArkPresentDecisionC, ark_interop_ack_skip_cleanup,
-    ark_interop_begin_present, ark_interop_begin_resize, ark_interop_complete_present,
-    ark_interop_complete_resize, ark_interop_create, ark_interop_destroy, ark_interop_get_mode,
-    ark_interop_get_stats, ark_interop_report_device_removed, ark_interop_set_mode,
+    ARK_PRESENT_OUTCOME_IMPORT_FAILED, ARK_PRESENT_OUTCOME_OK, ArkInteropConfigC, ArkInteropHandle, ArkInteropStatsC,
+    ArkPresentDecisionC, ark_interop_ack_skip_cleanup, ark_interop_begin_present, ark_interop_begin_resize,
+    ark_interop_complete_present, ark_interop_complete_resize, ark_interop_create, ark_interop_destroy,
+    ark_interop_get_mode, ark_interop_get_stats, ark_interop_report_device_removed, ark_interop_set_mode,
     ark_interop_set_slate_handoff, ark_interop_try_arm_skip_cleanup, ark_interop_verify_luid,
 };
 use ark_swapchain_interop::d3d12_export::D3d12SlateSurfaceDesc;
@@ -37,30 +36,27 @@ use ark_swapchain_interop::present_hook::CutoverMode;
 use ark_swapchain_interop::{
     AdapterLuid, ENGINE_FLAVOR_ASA_UE58, INTEROP_ABI_MAGIC, INTEROP_ABI_VERSION, InteropFormat,
 };
-use ark_ue_bridge::hooks::{
-    RENDERER_PER_FRAME_CLEANUP_IF_SKIP, SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE,
-};
+use ark_ue_bridge::hooks::{RENDERER_PER_FRAME_CLEANUP_IF_SKIP, SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE};
 use ark_ue_bridge::host_abi::HostTelemetry;
 use ark_ue_bridge::{MemoryReader, RawProcessMemory};
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Direct3D12::{
     D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_DESCRIPTOR_HEAP_DESC,
     D3D12_DESCRIPTOR_HEAP_FLAG_NONE, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, D3D12_FENCE_FLAG_NONE,
-    D3D12_RENDER_TARGET_VIEW_DESC, D3D12_RENDER_TARGET_VIEW_DESC_0, D3D12_RESOURCE_BARRIER,
-    D3D12_RESOURCE_BARRIER_0, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-    D3D12_RESOURCE_BARRIER_FLAG_NONE, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+    D3D12_RENDER_TARGET_VIEW_DESC, D3D12_RENDER_TARGET_VIEW_DESC_0, D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0,
+    D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_BARRIER_FLAG_NONE, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
     D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATES,
-    D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_RTV_DIMENSION_TEXTURE2D, D3D12_TEX2D_RTV,
-    ID3D12CommandAllocator, ID3D12CommandList, ID3D12CommandQueue, ID3D12DescriptorHeap,
-    ID3D12Device, ID3D12Fence, ID3D12GraphicsCommandList, ID3D12Resource,
+    D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_RTV_DIMENSION_TEXTURE2D, D3D12_TEX2D_RTV, ID3D12CommandAllocator,
+    ID3D12CommandList, ID3D12CommandQueue, ID3D12DescriptorHeap, ID3D12Device, ID3D12Fence, ID3D12GraphicsCommandList,
+    ID3D12Resource,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R8G8B8A8_UNORM;
 use windows::Win32::Graphics::Dxgi::IDXGISwapChain3;
 use windows_core::{IUnknown, Interface};
 
 use crate::host_abi::{
-    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
-    CUTOVER_SLATE_MODE_MISSING, ClientHostApi, LiveCutoverAuditPod, build_cutover_audit_pod,
+    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8, CUTOVER_SLATE_MODE_MISSING,
+    ClientHostApi, LiveCutoverAuditPod, build_cutover_audit_pod,
 };
 use crate::opt_registry;
 use crate::renderer::RendererHost;
@@ -150,10 +146,9 @@ const SLATE_REDIRECT_MISS_FALLBACK_THRESHOLD: u32 = 4;
 #[inline]
 pub const fn slate_capture_path_to_abi_mode(path: Option<SlateCapturePath>) -> u32 {
     match path {
-        Some(
-            SlateCapturePath::DirectBackbufferBeforeSlate
-            | SlateCapturePath::DedicatedRgba8Redirect,
-        ) => CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+        Some(SlateCapturePath::DirectBackbufferBeforeSlate | SlateCapturePath::DedicatedRgba8Redirect) => {
+            CUTOVER_SLATE_MODE_DEDICATED_RGBA8
+        }
         Some(SlateCapturePath::BackbufferCopyFallback) => CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK,
         None => CUTOVER_SLATE_MODE_MISSING,
     }
@@ -161,8 +156,7 @@ pub const fn slate_capture_path_to_abi_mode(path: Option<SlateCapturePath>) -> u
 
 #[inline]
 fn active_slate_audit_hits() -> u64 {
-    DIRECT_3D_BEFORE_SLATE_HITS.load(Ordering::Relaxed)
-        + SLATE_REDIRECT_HITS.load(Ordering::Relaxed)
+    DIRECT_3D_BEFORE_SLATE_HITS.load(Ordering::Relaxed) + SLATE_REDIRECT_HITS.load(Ordering::Relaxed)
 }
 
 /// Builds a live ABI-3 [`LiveCutoverAuditPod`] from `cutover.rs` runtime state so
@@ -808,12 +802,7 @@ struct DedicatedSlateRt {
 impl Drop for DedicatedSlateRt {
     fn drop(&mut self) {
         let raw_ptr = self.cmd_list.as_raw() as usize;
-        let _ = INTERNAL_SLATE_CMDLIST_PTR.compare_exchange(
-            raw_ptr,
-            0,
-            Ordering::AcqRel,
-            Ordering::Acquire,
-        );
+        let _ = INTERNAL_SLATE_CMDLIST_PTR.compare_exchange(raw_ptr, 0, Ordering::AcqRel, Ordering::Acquire);
     }
 }
 
@@ -852,12 +841,10 @@ impl DedicatedSlateRt {
                     .map_err(|e| format!("CreateCommandAllocator(SlateRGBA8): {e}"))?;
             allocators.push(alloc);
         }
-        let cmd_list: ID3D12GraphicsCommandList = unsafe {
-            device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocators[0], None)
-        }
-        .map_err(|e| format!("CreateCommandList(SlateRGBA8): {e}"))?;
-        unsafe { cmd_list.Close() }
-            .map_err(|e| format!("CommandList::Close(SlateRGBA8): {e}"))?;
+        let cmd_list: ID3D12GraphicsCommandList =
+            unsafe { device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocators[0], None) }
+                .map_err(|e| format!("CreateCommandList(SlateRGBA8): {e}"))?;
+        unsafe { cmd_list.Close() }.map_err(|e| format!("CommandList::Close(SlateRGBA8): {e}"))?;
 
         let fence: ID3D12Fence = unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
             .map_err(|e| format!("CreateFence(SlateRGBA8): {e}"))?;
@@ -978,8 +965,7 @@ impl DedicatedSlateRt {
             );
         }
         unsafe {
-            self.cmd_list
-                .ClearRenderTargetView(self.rtv_handle, &clear_rgba, None);
+            self.cmd_list.ClearRenderTargetView(self.rtv_handle, &clear_rgba, None);
         }
         self.submit_cmd(queue, slot)?;
         self.in_render_target_state = true;
@@ -1215,11 +1201,7 @@ pub fn ack_skip_ue_3d() {
 
 /// Installs the opt-in Phase 2E `PresentChecked` + `DrawWindows_Private` hooks.
 /// Returns `Ok(true)` if installed, `Ok(false)` if `ASA_RUST_RENDERER_CUTOVER` is not enabled.
-pub fn attach(
-    host_api: &ClientHostApi,
-    base: u64,
-    renderer_host: Arc<RendererHost>,
-) -> Result<bool, String> {
+pub fn attach(host_api: &ClientHostApi, base: u64, renderer_host: Arc<RendererHost>) -> Result<bool, String> {
     if !is_process_opted_in() {
         return Ok(false);
     }
@@ -1301,9 +1283,7 @@ pub fn attach(
     });
     let direct_backbuffer_enabled = env_direct_bb_on && direct_bb_anchors_ok;
     if env_direct_bb_on && !direct_bb_anchors_ok {
-        eprintln!(
-            "asa-client-prof 2E: DirectBackbufferBeforeSlate binary anchor mismatch -> fallback"
-        );
+        eprintln!("asa-client-prof 2E: DirectBackbufferBeforeSlate binary anchor mismatch -> fallback");
     }
 
     let slate_redirect_binary_checks: &[(&str, u32, &[u8])] = &[
@@ -1335,9 +1315,7 @@ pub fn attach(
     });
     let slate_rgba8_redirect_enabled = env_redirect_on && binary_anchors_ok;
     if env_redirect_on && !binary_anchors_ok {
-        eprintln!(
-            "asa-client-prof 2E: Slate/D3D12RHI binary anchor mismatch -> fail-closed BackbufferCopyFallback"
-        );
+        eprintln!("asa-client-prof 2E: Slate/D3D12RHI binary anchor mismatch -> fail-closed BackbufferCopyFallback");
     }
 
     *INTEROP_STATE.lock().unwrap() = Some(CutoverRuntime {
@@ -1381,20 +1359,14 @@ pub fn attach(
     };
     if rc1 != 0 {
         detach();
-        return Err(format!(
-            "hook_detour(FD3D12Viewport::PresentChecked) failed: {rc1}"
-        ));
+        return Err(format!("hook_detour(FD3D12Viewport::PresentChecked) failed: {rc1}"));
     }
 
     let rc2 = unsafe {
         (host_api.hook_detour)(
             (base + u64::from(SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE.rva)) as usize,
-            SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE
-                .expected_prologue
-                .as_ptr(),
-            SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE
-                .expected_prologue
-                .len(),
+            SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE.expected_prologue.as_ptr(),
+            SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE.expected_prologue.len(),
             detour_draw_windows_private as *const () as usize,
             &ORIG_DRAW_WINDOWS_PRIVATE,
         )
@@ -1494,15 +1466,11 @@ pub fn window_telemetry() -> CutoverWindowTelemetry {
             }
             if let Some(bound) = rt.bound.as_ref() {
                 out.bound = true;
-                out.direct_swapchain_share = bound
-                    .exports
-                    .as_ref()
-                    .is_some_and(|e| e.direct_swapchain_share);
+                out.direct_swapchain_share = bound.exports.as_ref().is_some_and(|e| e.direct_swapchain_share);
                 out.slate_rgba8_redirect = bound.exports.as_ref().is_some_and(|e| {
                     matches!(
                         e.slate_policy.path,
-                        SlateCapturePath::DirectBackbufferBeforeSlate
-                            | SlateCapturePath::DedicatedRgba8Redirect
+                        SlateCapturePath::DirectBackbufferBeforeSlate | SlateCapturePath::DedicatedRgba8Redirect
                     )
                 });
                 out.slate_dxgi_format = bound
@@ -1533,15 +1501,7 @@ unsafe fn patch_vtable_slot(vtable: *mut usize, slot: usize, new_fn: usize) -> O
     }
     let entry = unsafe { vtable.add(slot) };
     let mut old_prot = 0u32;
-    if unsafe {
-        VirtualProtect(
-            entry.cast(),
-            size_of::<usize>(),
-            PAGE_READWRITE,
-            &mut old_prot,
-        )
-    } == 0
-    {
+    if unsafe { VirtualProtect(entry.cast(), size_of::<usize>(), PAGE_READWRITE, &mut old_prot) } == 0 {
         return None;
     }
     let slot_atomic = unsafe { &*(entry as *const AtomicUsize) };
@@ -1648,8 +1608,7 @@ fn install_d3d12_redirect_vtables(device: &ID3D12Device) -> bool {
         }
     }
 
-    ORIG_D3D12_CREATE_RTV.load(Ordering::Acquire) != 0
-        && ORIG_D3D12_OM_SET_RTS.load(Ordering::Acquire) != 0
+    ORIG_D3D12_CREATE_RTV.load(Ordering::Acquire) != 0 && ORIG_D3D12_OM_SET_RTS.load(Ordering::Acquire) != 0
 }
 
 fn restore_d3d12_redirect_vtables() {
@@ -1657,28 +1616,18 @@ fn restore_d3d12_redirect_vtables() {
     if !cl_vtable.is_null() {
         let orig_om = ORIG_D3D12_OM_SET_RTS.swap(0, Ordering::AcqRel);
         if orig_om != 0 {
-            let _ = unsafe {
-                patch_vtable_slot(
-                    cl_vtable,
-                    D3D12_CMDLIST_VTABLE_OM_SET_RENDER_TARGETS_SLOT,
-                    orig_om,
-                )
-            };
+            let _ = unsafe { patch_vtable_slot(cl_vtable, D3D12_CMDLIST_VTABLE_OM_SET_RENDER_TARGETS_SLOT, orig_om) };
         }
         let orig_clr = ORIG_D3D12_CLEAR_RTV.swap(0, Ordering::AcqRel);
         if orig_clr != 0 {
-            let _ = unsafe {
-                patch_vtable_slot(cl_vtable, D3D12_CMDLIST_VTABLE_CLEAR_RTV_SLOT, orig_clr)
-            };
+            let _ = unsafe { patch_vtable_slot(cl_vtable, D3D12_CMDLIST_VTABLE_CLEAR_RTV_SLOT, orig_clr) };
         }
     }
     let dev_vtable = HOOKED_D3D12_DEVICE_VTABLE.swap(0, Ordering::AcqRel) as *mut usize;
     if !dev_vtable.is_null() {
         let orig_rtv = ORIG_D3D12_CREATE_RTV.swap(0, Ordering::AcqRel);
         if orig_rtv != 0 {
-            let _ = unsafe {
-                patch_vtable_slot(dev_vtable, D3D12_DEVICE_VTABLE_CREATE_RTV_SLOT, orig_rtv)
-            };
+            let _ = unsafe { patch_vtable_slot(dev_vtable, D3D12_DEVICE_VTABLE_CREATE_RTV_SLOT, orig_rtv) };
         }
     }
 }
@@ -1748,13 +1697,7 @@ unsafe extern "system" fn detour_cmdlist_om_set_render_targets(
         SLATE_REDIRECT_USED_THIS_FRAME.store(true, Ordering::Release);
         SLATE_REDIRECT_HITS.fetch_add(1, Ordering::Relaxed);
         unsafe {
-            orig(
-                cmd_list,
-                out_count,
-                d3d_handles.as_ptr(),
-                i32::from(out_single),
-                p_dsv,
-            );
+            orig(cmd_list, out_count, d3d_handles.as_ptr(), i32::from(out_single), p_dsv);
         }
         return;
     }
@@ -1799,13 +1742,7 @@ fn restore_d3d12_queue_vtable() {
     if !queue_vtable.is_null() {
         let orig_exec = ORIG_D3D12_EXECUTE_COMMAND_LISTS.swap(0, Ordering::AcqRel);
         if orig_exec != 0 {
-            let _ = unsafe {
-                patch_vtable_slot(
-                    queue_vtable,
-                    D3D12_QUEUE_VTABLE_EXECUTE_CMDLISTS_SLOT,
-                    orig_exec,
-                )
-            };
+            let _ = unsafe { patch_vtable_slot(queue_vtable, D3D12_QUEUE_VTABLE_EXECUTE_CMDLISTS_SLOT, orig_exec) };
         }
     }
 }
@@ -1841,8 +1778,7 @@ unsafe extern "system" fn detour_queue_execute_command_lists(
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if let Ok(mut guard) = INTEROP_STATE.lock() {
                 if let Some(rt) = guard.as_mut() {
-                    let desired = CUTOVER_DESIRED.load(Ordering::Acquire)
-                        && SNAPSHOT_AVAILABLE.load(Ordering::Acquire);
+                    let desired = CUTOVER_DESIRED.load(Ordering::Acquire) && SNAPSHOT_AVAILABLE.load(Ordering::Acquire);
                     if !desired {
                         if let Some(bound) = rt.bound.as_mut() {
                             bound.direct_state.disarm();
@@ -1852,10 +1788,12 @@ unsafe extern "system" fn detour_queue_execute_command_lists(
                         return;
                     }
                     let should_render = rt.bound.as_mut().is_some_and(|bound| {
-                        bound.exports.as_ref().is_some_and(|ex| {
-                            ex.slate_policy.path == SlateCapturePath::DirectBackbufferBeforeSlate
-                        }) && bound.direct_state.on_direct_queue_submit()
-                            == DirectQueueSubmitAction::Render3dBeforeSlate
+                        bound
+                            .exports
+                            .as_ref()
+                            .is_some_and(|ex| ex.slate_policy.path == SlateCapturePath::DirectBackbufferBeforeSlate)
+                            && bound.direct_state.on_direct_queue_submit()
+                                == DirectQueueSubmitAction::Render3dBeforeSlate
                     });
                     if should_render {
                         let bb_idx = rt
@@ -1868,17 +1806,12 @@ unsafe extern "system" fn detour_queue_execute_command_lists(
                                 DIRECT_3D_BEFORE_SLATE_HITS.fetch_add(1, Ordering::Relaxed);
                             }
                             Err(err) => {
-                                eprintln!(
-                                    "asa-client-prof 2E: 3D-before-Slate direct render failed -> StockUe: {err}"
-                                );
+                                eprintln!("asa-client-prof 2E: 3D-before-Slate direct render failed -> StockUe: {err}");
                                 rt.last_error = Some(err);
                                 if let Some(bound) = rt.bound.as_mut() {
                                     bound.direct_state.disarm();
                                     unsafe {
-                                        let _ = ark_interop_set_mode(
-                                            bound.interop.0,
-                                            CutoverMode::StockUe as u32,
-                                        );
+                                        let _ = ark_interop_set_mode(bound.interop.0, CutoverMode::StockUe as u32);
                                     }
                                 }
                                 SUPPRESS_BACKBUFFER_CLEAR.store(false, Ordering::Release);
@@ -1897,10 +1830,7 @@ unsafe extern "system" fn detour_queue_execute_command_lists(
 /// Renders one pure-3D Vulkan frame (`slate_blend_mode = 1` over our once-cleared `[0,0,0,0]`
 /// shared Slate texture) directly into `SwapChain->GetBuffer(bb_idx)` and leaves the backbuffer
 /// in `D3D12_RESOURCE_STATE_PRESENT` (`COMMON`) ready for UE5's unmodified Slate + `FCanvas` pass.
-fn render_vulkan_3d_into_current_backbuffer(
-    rt: &mut CutoverRuntime,
-    bb_idx: u32,
-) -> Result<(), String> {
+fn render_vulkan_3d_into_current_backbuffer(rt: &mut CutoverRuntime, bb_idx: u32) -> Result<(), String> {
     let Some(bound) = rt.bound.as_mut() else {
         return Err("bound D3D12 missing".into());
     };
@@ -1941,9 +1871,9 @@ fn render_vulkan_3d_into_current_backbuffer(
 
     // 3. Render 5-pass HDR Vulkan 3D scene + volumetric clouds + Pass 6 ACES (`blend_mode = 1` over
     //    blank `[0,0,0,0]` Slate texture -> 100% pure 3D `scene_col`) into SharedTarget[bb_idx].
-    let render_rc =
-        rt.host
-            .render_interop_frame(bb_idx, d3d_to_vk, vk_to_d3d, &mut rt.last_telemetry);
+    let render_rc = rt
+        .host
+        .render_interop_frame(bb_idx, d3d_to_vk, vk_to_d3d, &mut rt.last_telemetry);
     if render_rc != 0 {
         return Err(format!("ark_host_render_interop_frame rc={render_rc}"));
     }
@@ -2021,11 +1951,7 @@ unsafe extern "system" fn detour_cmdlist_clear_rtv(
 /// `TRACKED_BB_RTVS` from UE5's live `FD3D12Viewport::BackBuffers[0..N]` -> `FD3D12Texture` ->
 /// `FD3D12RenderTargetView::OfflineCpuHandle` (`+0x38`) so redirect works immediately even when
 /// UE5 created its initial backbuffer RTVs before `PresentChecked` bound!
-fn seed_backbuffer_rtv_registry(
-    viewport_addr: u64,
-    swapchain: &IDXGISwapChain3,
-    buffer_count: u32,
-) -> usize {
+fn seed_backbuffer_rtv_registry(viewport_addr: u64, swapchain: &IDXGISwapChain3, buffer_count: u32) -> usize {
     for slot in &TRACKED_BB_RESOURCES {
         slot.store(0, Ordering::Release);
     }
@@ -2043,10 +1969,7 @@ fn seed_backbuffer_rtv_registry(
     if viewport_addr >= 0x1_0000 {
         let reader = RawProcessMemory;
         let mut num_bb_bytes = [0u8; 4];
-        let num_bb = if reader.read_bytes(
-            viewport_addr + VIEWPORT_NUM_BACKBUFFERS_OFF,
-            &mut num_bb_bytes,
-        ) {
+        let num_bb = if reader.read_bytes(viewport_addr + VIEWPORT_NUM_BACKBUFFERS_OFF, &mut num_bb_bytes) {
             u32::from_le_bytes(num_bb_bytes)
         } else {
             buffer_count
@@ -2065,9 +1988,7 @@ fn seed_backbuffer_rtv_registry(
             let Some(tex_ptr) = reader.read_u64(entry_addr).filter(|&p| p >= 0x1_0000) else {
                 continue;
             };
-            let rtv_secondary = reader
-                .read_u64(tex_ptr + TEXTURE_RTVS_SECONDARY_OFF)
-                .unwrap_or(0);
+            let rtv_secondary = reader.read_u64(tex_ptr + TEXTURE_RTVS_SECONDARY_OFF).unwrap_or(0);
             let rtv_array_base = if rtv_secondary >= 0x1_0000 {
                 rtv_secondary
             } else {
@@ -2227,19 +2148,16 @@ fn bind_d3d12_from_raw(
             .map_err(|e| format!("QI ID3D12CommandQueue failed: {e}"))?
     };
     let mut device_opt: Option<ID3D12Device> = None;
-    unsafe { queue.GetDevice(&mut device_opt) }
-        .map_err(|e| format!("ID3D12CommandQueue::GetDevice failed: {e}"))?;
+    unsafe { queue.GetDevice(&mut device_opt) }.map_err(|e| format!("ID3D12CommandQueue::GetDevice failed: {e}"))?;
     let device = device_opt.ok_or_else(|| "GetDevice returned null ID3D12Device".to_owned())?;
 
-    let d3d_luid =
-        query_d3d12_adapter_luid(&device).map_err(|e| format!("query D3D12 LUID failed: {e}"))?;
+    let d3d_luid = query_d3d12_adapter_luid(&device).map_err(|e| format!("query D3D12 LUID failed: {e}"))?;
     let vk_luid = {
         let raw_vk_luid = host.query_vk_luid()?;
         AdapterLuid::from_u64(raw_vk_luid)
     };
 
-    let sc_desc = unsafe { swapchain.GetDesc1() }
-        .map_err(|e| format!("IDXGISwapChain3::GetDesc1 failed: {e}"))?;
+    let sc_desc = unsafe { swapchain.GetDesc1() }.map_err(|e| format!("IDXGISwapChain3::GetDesc1 failed: {e}"))?;
     let mut cfg = ArkInteropConfigC::new(
         ENGINE_FLAVOR_ASA_UE58,
         sc_desc.Width,
@@ -2261,17 +2179,13 @@ fn bind_d3d12_from_raw(
 
     let luid_rc = unsafe { ark_interop_verify_luid(interop.0, d3d_luid.to_u64(), vk_luid.to_u64()) };
     if luid_rc != ARK_INTEROP_OK {
-        return Err(format!(
-            "strict adapter LUID mismatch: D3D={d3d_luid} vs VK={vk_luid}"
-        ));
+        return Err(format!("strict adapter LUID mismatch: D3D={d3d_luid} vs VK={vk_luid}"));
     }
 
-    let copier =
-        D3d12PresentCopier::new(&device).map_err(|e| format!("D3d12PresentCopier::new: {e}"))?;
-    let d3d12_redirect_hooks_ready = (direct_backbuffer_enabled || slate_rgba8_redirect_enabled)
-        && install_d3d12_redirect_vtables(&device);
-    let d3d12_queue_hook_ready =
-        direct_backbuffer_enabled && install_d3d12_queue_vtable(&queue);
+    let copier = D3d12PresentCopier::new(&device).map_err(|e| format!("D3d12PresentCopier::new: {e}"))?;
+    let d3d12_redirect_hooks_ready =
+        (direct_backbuffer_enabled || slate_rgba8_redirect_enabled) && install_d3d12_redirect_vtables(&device);
+    let d3d12_queue_hook_ready = direct_backbuffer_enabled && install_d3d12_queue_vtable(&queue);
 
     Ok(BoundD3d12 {
         viewport_addr,
@@ -2318,13 +2232,11 @@ fn build_and_configure_exports(
     bound.exports = None;
     host.teardown_interop();
 
-    let sc_desc = unsafe { bound.swapchain.GetDesc1() }
-        .map_err(|e| format!("GetDesc1 failed during export: {e}"))?;
+    let sc_desc = unsafe { bound.swapchain.GetDesc1() }.map_err(|e| format!("GetDesc1 failed during export: {e}"))?;
     let format = InteropFormat::from_dxgi(sc_desc.Format.0 as u32)
         .ok_or_else(|| format!("unsupported swapchain DXGI_FORMAT {}", sc_desc.Format.0))?;
 
-    let seeded_rtvs = if (direct_backbuffer_enabled || slate_rgba8_redirect_enabled)
-        && bound.d3d12_redirect_hooks_ready
+    let seeded_rtvs = if (direct_backbuffer_enabled || slate_rgba8_redirect_enabled) && bound.d3d12_redirect_hooks_ready
     {
         seed_backbuffer_rtv_registry(bound.viewport_addr, &bound.swapchain, sc_desc.BufferCount)
     } else {
@@ -2358,96 +2270,55 @@ fn build_and_configure_exports(
         ],
     };
 
-    let (slate, dedicated_slate_rt) =
-        if slate_policy.path == SlateCapturePath::DirectBackbufferBeforeSlate {
-            // Allocate a matching R8G8B8A8_UNORM shared Slate texture and clear it ONCE to
-            // [0, 0, 0, 0] in COMMON state so Vulkan's `fs_post_composite` (`blend_mode = 1`)
-            // writes 100% pure 3D `scene_col` with zero per-frame Slate copy/clear overhead!
-            let slate_desc = make_slate_desc(&slate_policy);
-            let slate_tex = create_shared_slate_overlay(
-                &bound.device,
-                &slate_desc,
-                epoch,
-                0,
-                Some(bound.d3d_luid),
-            )
+    let (slate, dedicated_slate_rt) = if slate_policy.path == SlateCapturePath::DirectBackbufferBeforeSlate {
+        // Allocate a matching R8G8B8A8_UNORM shared Slate texture and clear it ONCE to
+        // [0, 0, 0, 0] in COMMON state so Vulkan's `fs_post_composite` (`blend_mode = 1`)
+        // writes 100% pure 3D `scene_col` with zero per-frame Slate copy/clear overhead!
+        let slate_desc = make_slate_desc(&slate_policy);
+        let slate_tex = create_shared_slate_overlay(&bound.device, &slate_desc, epoch, 0, Some(bound.d3d_luid))
             .map_err(|e| format!("create_shared_slate_overlay(Direct3D blank): {e}"))?;
-            {
-                let _submit_guard = InternalQueueSubmitGuard::enter();
-                bound
-                    .copier
-                    .clear_backbuffer_transparent(&bound.queue, &slate_tex.resource, 0, 0.0)
-                    .map_err(|e| format!("one-time blank Slate clear failed: {e}"))?;
-            }
-            (slate_tex, None)
-        } else if slate_policy.path == SlateCapturePath::DedicatedRgba8Redirect {
-            let slate_desc = make_slate_desc(&slate_policy);
-            let slate_tex = create_shared_slate_overlay(
-                &bound.device,
-                &slate_desc,
-                epoch,
-                0,
-                Some(bound.d3d_luid),
-            )
+        {
+            let _submit_guard = InternalQueueSubmitGuard::enter();
+            bound
+                .copier
+                .clear_backbuffer_transparent(&bound.queue, &slate_tex.resource, 0, 0.0)
+                .map_err(|e| format!("one-time blank Slate clear failed: {e}"))?;
+        }
+        (slate_tex, None)
+    } else if slate_policy.path == SlateCapturePath::DedicatedRgba8Redirect {
+        let slate_desc = make_slate_desc(&slate_policy);
+        let slate_tex = create_shared_slate_overlay(&bound.device, &slate_desc, epoch, 0, Some(bound.d3d_luid))
             .map_err(|e| format!("create_shared_slate_overlay(RGBA8): {e}"))?;
-            match DedicatedSlateRt::new(&bound.device, &slate_tex.resource) {
-                Ok(rt_rec) => (slate_tex, Some(rt_rec)),
-                Err(err) => {
-                    eprintln!(
-                        "asa-client-prof 2E: DedicatedSlateRt::new failed -> BackbufferCopyFallback: {err}"
-                    );
-                    slate_policy = select_slate_redirect_policy(
-                        format,
-                        false,
-                        false,
-                        env_slate_blend_mode,
-                        true,
-                    );
-                    let fb_desc = make_slate_desc(&slate_policy);
-                    let fb_tex = create_shared_slate_overlay(
-                        &bound.device,
-                        &fb_desc,
-                        epoch,
-                        0,
-                        Some(bound.d3d_luid),
-                    )
+        match DedicatedSlateRt::new(&bound.device, &slate_tex.resource) {
+            Ok(rt_rec) => (slate_tex, Some(rt_rec)),
+            Err(err) => {
+                eprintln!("asa-client-prof 2E: DedicatedSlateRt::new failed -> BackbufferCopyFallback: {err}");
+                slate_policy = select_slate_redirect_policy(format, false, false, env_slate_blend_mode, true);
+                let fb_desc = make_slate_desc(&slate_policy);
+                let fb_tex = create_shared_slate_overlay(&bound.device, &fb_desc, epoch, 0, Some(bound.d3d_luid))
                     .map_err(|e| format!("create_shared_slate_overlay(fallback): {e}"))?;
-                    (fb_tex, None)
-                }
+                (fb_tex, None)
             }
-        } else {
-            let slate_desc = make_slate_desc(&slate_policy);
-            let slate_tex = create_shared_slate_overlay(
-                &bound.device,
-                &slate_desc,
-                epoch,
-                0,
-                Some(bound.d3d_luid),
-            )
+        }
+    } else {
+        let slate_desc = make_slate_desc(&slate_policy);
+        let slate_tex = create_shared_slate_overlay(&bound.device, &slate_desc, epoch, 0, Some(bound.d3d_luid))
             .map_err(|e| format!("create_shared_slate_overlay: {e}"))?;
-            (slate_tex, None)
-        };
+        (slate_tex, None)
+    };
 
-    let backbuffers = export_swapchain_backbuffers(
-        &bound.device,
-        &bound.swapchain,
-        epoch,
-        bound.d3d_luid,
-    )
-    .map_err(|e| format!("export_swapchain_backbuffers: {e}"))?;
+    let backbuffers = export_swapchain_backbuffers(&bound.device, &bound.swapchain, epoch, bound.d3d_luid)
+        .map_err(|e| format!("export_swapchain_backbuffers: {e}"))?;
 
-    let shared_fence =
-        create_shared_timeline_fence(&bound.device, 0, Some(bound.d3d_luid))
-            .map_err(|e| format!("create_shared_timeline_fence: {e}"))?;
+    let shared_fence = create_shared_timeline_fence(&bound.device, 0, Some(bound.d3d_luid))
+        .map_err(|e| format!("create_shared_timeline_fence: {e}"))?;
     bound.fence_seq = 0;
 
     let mut bb_handles = [0u64; 4];
     for (i, bb) in backbuffers.iter().enumerate().take(4) {
         bb_handles[i] = bb.export.handle.as_raw_u64();
     }
-    let direct_share = backbuffers
-        .first()
-        .is_some_and(|b| b.export.direct_swapchain_share);
+    let direct_share = backbuffers.first().is_some_and(|b| b.export.direct_swapchain_share);
 
     let host_desc = ArkHostInteropDescC {
         magic: INTEROP_ABI_MAGIC,
@@ -2513,11 +2384,7 @@ fn build_and_configure_exports(
     Ok(())
 }
 
-unsafe extern "system" fn detour_dxgi_present(
-    swapchain_raw: *mut c_void,
-    sync_interval: u32,
-    flags: u32,
-) -> i32 {
+unsafe extern "system" fn detour_dxgi_present(swapchain_raw: *mut c_void, sync_interval: u32, flags: u32) -> i32 {
     let orig_addr = ORIG_DXGI_PRESENT.load(Ordering::Acquire);
     let orig: DxgiPresentFn = unsafe { std::mem::transmute(orig_addr) };
 
@@ -2540,8 +2407,7 @@ unsafe extern "system" fn detour_dxgi_present(
         };
         interop_handle = bound.interop.0;
 
-        let desired = CUTOVER_DESIRED.load(Ordering::Acquire)
-            && SNAPSHOT_AVAILABLE.load(Ordering::Acquire);
+        let desired = CUTOVER_DESIRED.load(Ordering::Acquire) && SNAPSHOT_AVAILABLE.load(Ordering::Acquire);
 
         if !desired {
             DIRECT_3D_BEFORE_SLATE_NEEDED.store(false, Ordering::Release);
@@ -2587,12 +2453,7 @@ unsafe extern "system" fn detour_dxgi_present(
                 stats.resize_epoch,
             ) {
                 Ok(()) => {
-                    let rc = unsafe {
-                        ark_interop_set_mode(
-                            bound.interop.0,
-                            CutoverMode::FullCutoverWithSlate as u32,
-                        )
-                    };
+                    let rc = unsafe { ark_interop_set_mode(bound.interop.0, CutoverMode::FullCutoverWithSlate as u32) };
                     if rc != ARK_INTEROP_OK {
                         rt.last_error = Some(format!("ark_interop_set_mode failed: {rc}"));
                         return;
@@ -2611,10 +2472,7 @@ unsafe extern "system" fn detour_dxgi_present(
                     eprintln!("asa-client-prof 2E: export/import failed -> StockUe: {err}");
                     rt.last_error = Some(err);
                     unsafe {
-                        let _ = ark_interop_complete_present(
-                            bound.interop.0,
-                            ARK_PRESENT_OUTCOME_IMPORT_FAILED,
-                        );
+                        let _ = ark_interop_complete_present(bound.interop.0, ARK_PRESENT_OUTCOME_IMPORT_FAILED);
                     }
                     DIRECT_3D_BEFORE_SLATE_NEEDED.store(false, Ordering::Release);
                     SUPPRESS_BACKBUFFER_CLEAR.store(false, Ordering::Release);
@@ -2625,13 +2483,9 @@ unsafe extern "system" fn detour_dxgi_present(
             }
         }
 
-        if unsafe { ark_interop_get_mode(bound.interop.0) }
-            != CutoverMode::FullCutoverWithSlate as u32
-        {
+        if unsafe { ark_interop_get_mode(bound.interop.0) } != CutoverMode::FullCutoverWithSlate as u32 {
             // Mode was toggled back ON after a previous HotToggle rollback (exports still valid!).
-            let rc = unsafe {
-                ark_interop_set_mode(bound.interop.0, CutoverMode::FullCutoverWithSlate as u32)
-            };
+            let rc = unsafe { ark_interop_set_mode(bound.interop.0, CutoverMode::FullCutoverWithSlate as u32) };
             if rc != ARK_INTEROP_OK {
                 return;
             }
@@ -2668,9 +2522,7 @@ unsafe extern "system" fn detour_dxgi_present(
 
             let bb_idx = unsafe { bound.swapchain.GetCurrentBackBufferIndex() };
             let mut decision = ArkPresentDecisionC::default();
-            if unsafe { ark_interop_begin_present(bound.interop.0, bb_idx, &mut decision) }
-                != ARK_INTEROP_OK
-            {
+            if unsafe { ark_interop_begin_present(bound.interop.0, bb_idx, &mut decision) } != ARK_INTEROP_OK {
                 return;
             }
             if decision.action != CutoverMode::FullCutoverWithSlate as u32 {
@@ -2683,17 +2535,12 @@ unsafe extern "system" fn detour_dxgi_present(
             if pre_action == DirectPrePresentAction::Render3dFallbackBeforePresent {
                 // Zero UE5 direct-queue ExecuteCommandLists happened this frame -> render 3D now.
                 if let Err(err) = render_vulkan_3d_into_current_backbuffer(rt, bb_idx) {
-                    eprintln!(
-                        "asa-client-prof 2E: 3D-before-Slate 0-submit fallback render failed -> StockUe: {err}"
-                    );
+                    eprintln!("asa-client-prof 2E: 3D-before-Slate 0-submit fallback render failed -> StockUe: {err}");
                     rt.last_error = Some(err);
                     if let Some(b) = rt.bound.as_mut() {
                         b.direct_state.disarm();
                         unsafe {
-                            let _ = ark_interop_complete_present(
-                                b.interop.0,
-                                ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR,
-                            );
+                            let _ = ark_interop_complete_present(b.interop.0, ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR);
                         }
                     }
                     SUPPRESS_BACKBUFFER_CLEAR.store(false, Ordering::Release);
@@ -2759,9 +2606,7 @@ unsafe extern "system" fn detour_dxgi_present(
 
         let bb_idx = unsafe { bound.swapchain.GetCurrentBackBufferIndex() };
         let mut decision = ArkPresentDecisionC::default();
-        if unsafe { ark_interop_begin_present(bound.interop.0, bb_idx, &mut decision) }
-            != ARK_INTEROP_OK
-        {
+        if unsafe { ark_interop_begin_present(bound.interop.0, bb_idx, &mut decision) } != ARK_INTEROP_OK {
             return;
         }
         if decision.action != CutoverMode::FullCutoverWithSlate as u32 {
@@ -2774,10 +2619,7 @@ unsafe extern "system" fn detour_dxgi_present(
         };
         let Some(bb_export) = exports.backbuffers.get(bb_idx as usize) else {
             unsafe {
-                let _ = ark_interop_complete_present(
-                    bound.interop.0,
-                    ARK_PRESENT_OUTCOME_IMPORT_FAILED,
-                );
+                let _ = ark_interop_complete_present(bound.interop.0, ARK_PRESENT_OUTCOME_IMPORT_FAILED);
             }
             return;
         };
@@ -2785,10 +2627,7 @@ unsafe extern "system" fn detour_dxgi_present(
         let bb_res: Result<ID3D12Resource, _> = unsafe { bound.swapchain.GetBuffer(bb_idx) };
         let Ok(bb_res) = bb_res else {
             unsafe {
-                let _ = ark_interop_complete_present(
-                    bound.interop.0,
-                    ARK_PRESENT_OUTCOME_DEVICE_REMOVED,
-                );
+                let _ = ark_interop_complete_present(bound.interop.0, ARK_PRESENT_OUTCOME_DEVICE_REMOVED);
             }
             return;
         };
@@ -2833,10 +2672,7 @@ unsafe extern "system" fn detour_dxgi_present(
             eprintln!("asa-client-prof 2E: Slate handoff failed -> StockUe: {err}");
             rt.last_error = Some(err);
             unsafe {
-                let _ = ark_interop_complete_present(
-                    bound.interop.0,
-                    ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR,
-                );
+                let _ = ark_interop_complete_present(bound.interop.0, ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR);
             }
             BACKBUFFER_CLEARED_FOR_SLATE.store(false, Ordering::Release);
             return;
@@ -2860,20 +2696,14 @@ unsafe extern "system" fn detour_dxgi_present(
             );
             let _ = rt.host.set_cutover_audit(&sync_pod);
         }
-        let render_rc = rt.host.render_interop_frame(
-            bb_idx,
-            d3d_to_vk,
-            vk_to_d3d,
-            &mut rt.last_telemetry,
-        );
+        let render_rc = rt
+            .host
+            .render_interop_frame(bb_idx, d3d_to_vk, vk_to_d3d, &mut rt.last_telemetry);
         if render_rc != 0 {
             eprintln!("asa-client-prof 2E: ark_host_render_interop_frame rc={render_rc} -> StockUe");
             rt.last_error = Some(format!("host interop render returned {render_rc}"));
             unsafe {
-                let _ = ark_interop_complete_present(
-                    bound.interop.0,
-                    ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR,
-                );
+                let _ = ark_interop_complete_present(bound.interop.0, ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR);
             }
             BACKBUFFER_CLEARED_FOR_SLATE.store(false, Ordering::Release);
             return;
@@ -2904,10 +2734,7 @@ unsafe extern "system" fn detour_dxgi_present(
             eprintln!("asa-client-prof 2E: composite copyback failed -> StockUe: {err}");
             rt.last_error = Some(err.to_string());
             unsafe {
-                let _ = ark_interop_complete_present(
-                    bound.interop.0,
-                    ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR,
-                );
+                let _ = ark_interop_complete_present(bound.interop.0, ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR);
             }
             BACKBUFFER_CLEARED_FOR_SLATE.store(false, Ordering::Release);
             return;
@@ -2964,17 +2791,13 @@ unsafe extern "system" fn detour_dxgi_present(
                 if let Some(rt) = guard.as_mut() {
                     if let Some(bound) = rt.bound.as_mut() {
                         if let Some(exports) = bound.exports.as_mut() {
-                            if exports.slate_policy.path
-                                == SlateCapturePath::DirectBackbufferBeforeSlate
-                            {
+                            if exports.slate_policy.path == SlateCapturePath::DirectBackbufferBeforeSlate {
                                 bound.direct_state.on_arm_next_frame();
                                 SLATE_REDIRECT_ARMED.store(false, Ordering::Release);
                                 SUPPRESS_BACKBUFFER_CLEAR.store(true, Ordering::Release);
                                 DIRECT_3D_BEFORE_SLATE_NEEDED.store(true, Ordering::Release);
                                 BACKBUFFER_CLEARED_FOR_SLATE.store(true, Ordering::Release);
-                            } else if exports.slate_policy.path
-                                == SlateCapturePath::DedicatedRgba8Redirect
-                            {
+                            } else if exports.slate_policy.path == SlateCapturePath::DedicatedRgba8Redirect {
                                 let _submit_guard = InternalQueueSubmitGuard::enter();
                                 let clear_rgba = exports.slate_policy.clear_rgba;
                                 if let Some(slate_rt) = exports.dedicated_slate_rt.as_mut() {
@@ -2985,29 +2808,21 @@ unsafe extern "system" fn detour_dxgi_present(
                                     ) {
                                         Ok(()) => {
                                             bound.slate_lifecycle.on_clear_and_arm();
-                                            SLATE_REDIRECT_USED_THIS_FRAME
-                                                .store(false, Ordering::Release);
+                                            SLATE_REDIRECT_USED_THIS_FRAME.store(false, Ordering::Release);
                                             SLATE_REDIRECT_ARMED.store(true, Ordering::Release);
-                                            BACKBUFFER_CLEARED_FOR_SLATE
-                                                .store(true, Ordering::Release);
+                                            BACKBUFFER_CLEARED_FOR_SLATE.store(true, Ordering::Release);
                                         }
                                         Err(err) => {
-                                            eprintln!(
-                                                "asa-client-prof 2E: dedicated RGBA8 Slate clear failed: {err}"
-                                            );
+                                            eprintln!("asa-client-prof 2E: dedicated RGBA8 Slate clear failed: {err}");
                                             SLATE_REDIRECT_ARMED.store(false, Ordering::Release);
-                                            BACKBUFFER_CLEARED_FOR_SLATE
-                                                .store(false, Ordering::Release);
+                                            BACKBUFFER_CLEARED_FOR_SLATE.store(false, Ordering::Release);
                                         }
                                     }
                                 }
                             } else {
                                 let _submit_guard = InternalQueueSubmitGuard::enter();
-                                let next_idx =
-                                    unsafe { bound.swapchain.GetCurrentBackBufferIndex() };
-                                if let Ok(next_bb) =
-                                    unsafe { bound.swapchain.GetBuffer::<ID3D12Resource>(next_idx) }
-                                {
+                                let next_idx = unsafe { bound.swapchain.GetCurrentBackBufferIndex() };
+                                if let Ok(next_bb) = unsafe { bound.swapchain.GetBuffer::<ID3D12Resource>(next_idx) } {
                                     let clear_alpha = exports.slate_policy.clear_rgba[3];
                                     match bound.copier.clear_backbuffer_transparent(
                                         &bound.queue,
@@ -3017,15 +2832,11 @@ unsafe extern "system" fn detour_dxgi_present(
                                     ) {
                                         Ok(()) => {
                                             bound.slate_lifecycle.on_clear_and_arm();
-                                            BACKBUFFER_CLEARED_FOR_SLATE
-                                                .store(true, Ordering::Release);
+                                            BACKBUFFER_CLEARED_FOR_SLATE.store(true, Ordering::Release);
                                         }
                                         Err(err) => {
-                                            eprintln!(
-                                                "asa-client-prof 2E: transparent clear failed: {err}"
-                                            );
-                                            BACKBUFFER_CLEARED_FOR_SLATE
-                                                .store(false, Ordering::Release);
+                                            eprintln!("asa-client-prof 2E: transparent clear failed: {err}");
+                                            BACKBUFFER_CLEARED_FOR_SLATE.store(false, Ordering::Release);
                                         }
                                     }
                                 }
@@ -3083,14 +2894,7 @@ unsafe extern "system" fn detour_dxgi_resize_buffers(
                     };
 
                     if unsafe {
-                        ark_interop_begin_resize(
-                            bound.interop.0,
-                            eff_w,
-                            eff_h,
-                            eff_cnt,
-                            eff_fmt,
-                            &mut resize_epoch,
-                        )
+                        ark_interop_begin_resize(bound.interop.0, eff_w, eff_h, eff_cnt, eff_fmt, &mut resize_epoch)
                     } == ARK_INTEROP_OK
                     {
                         tracked_resize = true;
@@ -3132,12 +2936,7 @@ unsafe extern "system" fn detour_dxgi_resize_buffers(
                                 .unwrap_or(false),
                         );
                         unsafe {
-                            let _ = ark_interop_complete_resize(
-                                bound.interop.0,
-                                resize_epoch,
-                                succeeded,
-                                luid_ok,
-                            );
+                            let _ = ark_interop_complete_resize(bound.interop.0, resize_epoch, succeeded, luid_ok);
                         }
                         if hr >= 0 && luid_ok != 0 && CUTOVER_DESIRED.load(Ordering::Acquire) {
                             if let Err(err) = build_and_configure_exports(
@@ -3168,12 +2967,7 @@ mod tests {
     #[test]
     fn cutover_defaults_off_and_prologues_are_rip_free() {
         assert_eq!(FD3D12_VIEWPORT_PRESENT_CHECKED_PROLOGUE.len(), 14);
-        assert_eq!(
-            SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE
-                .expected_prologue
-                .len(),
-            16
-        );
+        assert_eq!(SLATE_RHI_RENDERER_DRAW_WINDOWS_PRIVATE.expected_prologue.len(), 16);
         assert_eq!(
             std::mem::size_of::<ArkHostInteropDescC>(),
             104,
@@ -3271,13 +3065,7 @@ mod tests {
     fn slate_redirect_policy_upgrades_2bit_r10g10b10a2_to_8bit_rgba8_and_falls_back_cleanly() {
         // Primary defect fix: R10G10B10A2_UNORM swapchain (2-bit alpha) gets dedicated R8G8B8A8_UNORM (8-bit alpha)
         // cleared to (0,0,0,1) (`blend_mode = 3`, matching UE5 Slate's BF_Zero/BF_InverseSourceAlpha transmittance)!
-        let pol = select_slate_redirect_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            true,
-            true,
-            None,
-            false,
-        );
+        let pol = select_slate_redirect_policy(InteropFormat::R10G10B10A2Unorm, true, true, None, false);
         assert_eq!(pol.path, SlateCapturePath::DedicatedRgba8Redirect);
         assert_eq!(pol.slate_format, InteropFormat::R8G8B8A8Unorm);
         assert_eq!(pol.slate_format.as_dxgi(), 28);
@@ -3286,47 +3074,23 @@ mod tests {
         assert_eq!(pol.blend_mode, 3);
 
         // Explicit blend mode override (e.g. mode 2 premultiplied) clears alpha to 0.0 while keeping R8G8B8A8_UNORM.
-        let pol_m2 = select_slate_redirect_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            true,
-            true,
-            Some(2),
-            false,
-        );
+        let pol_m2 = select_slate_redirect_policy(InteropFormat::R10G10B10A2Unorm, true, true, Some(2), false);
         assert_eq!(pol_m2.path, SlateCapturePath::DedicatedRgba8Redirect);
         assert_eq!(pol_m2.slate_format, InteropFormat::R8G8B8A8Unorm);
         assert_eq!(pol_m2.clear_rgba, [0.0, 0.0, 0.0, 0.0]);
         assert_eq!(pol_m2.blend_mode, 2);
 
         // Disabled via ASA_SLATE_RGBA8_REDIRECT=0 -> BackbufferCopyFallback.
-        let pol_off = select_slate_redirect_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            false,
-            true,
-            None,
-            false,
-        );
+        let pol_off = select_slate_redirect_policy(InteropFormat::R10G10B10A2Unorm, false, true, None, false);
         assert_eq!(pol_off.path, SlateCapturePath::BackbufferCopyFallback);
         assert_eq!(pol_off.slate_format, InteropFormat::R10G10B10A2Unorm);
         assert_eq!(pol_off.alpha_bits, 2);
         assert_eq!(pol_off.blend_mode, 3);
 
         // Fail-closed when hooks unavailable or latched failed_closed -> BackbufferCopyFallback.
-        let pol_no_hooks = select_slate_redirect_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            true,
-            false,
-            None,
-            false,
-        );
+        let pol_no_hooks = select_slate_redirect_policy(InteropFormat::R10G10B10A2Unorm, true, false, None, false);
         assert_eq!(pol_no_hooks.path, SlateCapturePath::BackbufferCopyFallback);
-        let pol_failed = select_slate_redirect_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            true,
-            true,
-            None,
-            true,
-        );
+        let pol_failed = select_slate_redirect_policy(InteropFormat::R10G10B10A2Unorm, true, true, None, true);
         assert_eq!(pol_failed.path, SlateCapturePath::BackbufferCopyFallback);
     }
 
@@ -3345,22 +3109,18 @@ mod tests {
         // Non-backbuffer RTV (e.g. GBuffer / intermediate Slate texture) -> untouched.
         assert!(rewrite_om_set_render_targets(true, slate_rtv, 1, &[gbuf], false, is_bb).is_none());
         // Contiguous multi-RT range -> fail-closed untouched.
-        assert!(
-            rewrite_om_set_render_targets(true, slate_rtv, 2, &[bb0, gbuf], true, is_bb).is_none()
-        );
+        assert!(rewrite_om_set_render_targets(true, slate_rtv, 2, &[bb0, gbuf], true, is_bb).is_none());
 
         // Armed + tracked backbuffer -> redirects slot 0 cleanly onto dedicated R8G8B8A8_UNORM RTV!
-        let (out, count, single) =
-            rewrite_om_set_render_targets(true, slate_rtv, 1, &[bb1], false, is_bb)
-                .expect("must redirect tracked backbuffer RTV");
+        let (out, count, single) = rewrite_om_set_render_targets(true, slate_rtv, 1, &[bb1], false, is_bb)
+            .expect("must redirect tracked backbuffer RTV");
         assert_eq!(count, 1);
         assert!(!single);
         assert_eq!(out[0], slate_rtv);
 
         // Multi-RT discrete descriptor list where slot 0 is backbuffer preserves slot 1.
-        let (out2, count2, _) =
-            rewrite_om_set_render_targets(true, slate_rtv, 2, &[bb0, gbuf], false, is_bb)
-                .expect("must redirect slot 0 while preserving slot 1");
+        let (out2, count2, _) = rewrite_om_set_render_targets(true, slate_rtv, 2, &[bb0, gbuf], false, is_bb)
+            .expect("must redirect slot 0 while preserving slot 1");
         assert_eq!(count2, 2);
         assert_eq!(out2[0], slate_rtv);
         assert_eq!(out2[1], gbuf);
@@ -3432,15 +3192,7 @@ mod tests {
     fn direct_backbuffer_policy_is_primary_and_falls_back_cleanly() {
         // Default: DirectBackbufferBeforeSlate uses blend_mode=1 over once-cleared [0,0,0,0]
         // blank Slate texture so Vulkan writes 100% pure 3D scene_col before UE5 Slate draws.
-        let pol = select_slate_capture_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            true,
-            true,
-            true,
-            true,
-            None,
-            false,
-        );
+        let pol = select_slate_capture_policy(InteropFormat::R10G10B10A2Unorm, true, true, true, true, None, false);
         assert_eq!(pol.path, SlateCapturePath::DirectBackbufferBeforeSlate);
         assert_eq!(pol.slate_format, InteropFormat::R8G8B8A8Unorm);
         assert_eq!(pol.clear_rgba, [0.0, 0.0, 0.0, 0.0]);
@@ -3452,40 +3204,16 @@ mod tests {
         );
 
         // Opt-out via ASA_SLATE_DIRECT_BACKBUFFER=0 -> legacy DedicatedRgba8Redirect.
-        let pol_opt_out = select_slate_capture_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            false,
-            true,
-            true,
-            true,
-            None,
-            false,
-        );
+        let pol_opt_out =
+            select_slate_capture_policy(InteropFormat::R10G10B10A2Unorm, false, true, true, true, None, false);
         assert_eq!(pol_opt_out.path, SlateCapturePath::DedicatedRgba8Redirect);
 
         // Fail-closed if queue/clear hooks unavailable -> falls back to DedicatedRgba8Redirect or BackbufferCopyFallback.
-        let pol_no_queue_hook = select_slate_capture_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            true,
-            false,
-            true,
-            true,
-            None,
-            false,
-        );
-        assert_eq!(
-            pol_no_queue_hook.path,
-            SlateCapturePath::DedicatedRgba8Redirect
-        );
-        let pol_no_hooks = select_slate_capture_policy(
-            InteropFormat::R10G10B10A2Unorm,
-            true,
-            false,
-            true,
-            false,
-            None,
-            false,
-        );
+        let pol_no_queue_hook =
+            select_slate_capture_policy(InteropFormat::R10G10B10A2Unorm, true, false, true, true, None, false);
+        assert_eq!(pol_no_queue_hook.path, SlateCapturePath::DedicatedRgba8Redirect);
+        let pol_no_hooks =
+            select_slate_capture_policy(InteropFormat::R10G10B10A2Unorm, true, false, true, false, None, false);
         assert_eq!(pol_no_hooks.path, SlateCapturePath::BackbufferCopyFallback);
     }
 
@@ -3497,20 +3225,12 @@ mod tests {
         let is_bb = |h: usize| h == bb0 || h == bb1;
 
         // Disarmed (StockUe / HotToggle off / warmup / resize) -> NEVER suppresses.
-        assert!(!should_suppress_backbuffer_clear(
-            false, false, false, bb0, is_bb
-        ));
+        assert!(!should_suppress_backbuffer_clear(false, false, false, bb0, is_bb));
         // Internal copier/Slate submission -> NEVER suppresses.
-        assert!(!should_suppress_backbuffer_clear(
-            true, true, false, bb0, is_bb
-        ));
-        assert!(!should_suppress_backbuffer_clear(
-            true, false, true, bb0, is_bb
-        ));
+        assert!(!should_suppress_backbuffer_clear(true, true, false, bb0, is_bb));
+        assert!(!should_suppress_backbuffer_clear(true, false, true, bb0, is_bb));
         // Null RTV handle -> NEVER suppresses.
-        assert!(!should_suppress_backbuffer_clear(
-            true, false, false, 0, is_bb
-        ));
+        assert!(!should_suppress_backbuffer_clear(true, false, false, 0, is_bb));
         // Non-backbuffer RTV (e.g. Slate blur RT / inventory preview RT) -> untouched.
         assert!(!should_suppress_backbuffer_clear(
             true,
@@ -3521,12 +3241,8 @@ mod tests {
         ));
 
         // Armed + UE5 ClearRenderTargetView targeting tracked swapchain backbuffer -> SUPPRESSED!
-        assert!(should_suppress_backbuffer_clear(
-            true, false, false, bb0, is_bb
-        ));
-        assert!(should_suppress_backbuffer_clear(
-            true, false, false, bb1, is_bb
-        ));
+        assert!(should_suppress_backbuffer_clear(true, false, false, bb0, is_bb));
+        assert!(should_suppress_backbuffer_clear(true, false, false, bb1, is_bb));
     }
 
     #[test]

@@ -416,9 +416,10 @@ impl ReadaheadState {
         }
 
         let gap = self.cfg.stream_gap_blocks;
-        let matched = self.streams.iter().position(|st| {
-            st.ci == ci && s + gap > st.last_end && s <= st.frontier.max(st.last_end) + gap
-        });
+        let matched = self
+            .streams
+            .iter()
+            .position(|st| st.ci == ci && s + gap > st.last_end && s <= st.frontier.max(st.last_end) + gap);
         let matched_id = matched.map(|i| self.streams[i].id);
 
         // The previous read's stream in THIS container did not get this read: its run stopped there.
@@ -538,11 +539,7 @@ pub struct OfflineReplayReport {
     pub hazard: Vec<(u32, u32)>,
 }
 
-pub fn replay_offline(
-    layout: &ContainerLayout,
-    reads: &[(u32, u32)],
-    cfg: ReadaheadConfig,
-) -> OfflineReplayReport {
+pub fn replay_offline(layout: &ContainerLayout, reads: &[(u32, u32)], cfg: ReadaheadConfig) -> OfflineReplayReport {
     let mut st = ReadaheadState::new(cfg);
     let mut covered = 0u64;
     let mut cold = 0u64;
@@ -571,7 +568,13 @@ pub fn replay_offline(
         }
     }
     let m = st.snapshot();
-    let pct = |a: f64, b: f64| if b == 0.0 { 0.0 } else { (a * 10000.0 / b).round() / 100.0 };
+    let pct = |a: f64, b: f64| {
+        if b == 0.0 {
+            0.0
+        } else {
+            (a * 10000.0 / b).round() / 100.0
+        }
+    };
     OfflineReplayReport {
         reads: reads.len(),
         cold_blocks: cold,
@@ -653,7 +656,11 @@ mod tests {
         train(&mut st, &l, 200, 2);
         assert!(st.continue_prob(1) > 0.9, "{}", st.continue_prob(1));
         assert!(st.continue_prob(2) < 0.1, "{}", st.continue_prob(2));
-        assert_eq!(st.windows_ahead(1), 1, "after a jump: exactly the asset's second window");
+        assert_eq!(
+            st.windows_ahead(1),
+            1,
+            "after a jump: exactly the asset's second window"
+        );
         assert_eq!(st.windows_ahead(2), 0, "after two windows: nothing");
         let m = st.snapshot();
         assert!(m.usefulness_pct() > 90.0, "{m:?}");

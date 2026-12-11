@@ -10,11 +10,7 @@ pub enum GateDecision {
 /// 1. Target exe must be `ArkAscended.exe` (or explicitly opted-in test harness).
 /// 2. Command line MUST contain `-NoBattlEye` (case-insensitive token).
 /// 3. Neither `BEClient_x64.dll` nor `ArkAscended_BE.exe` may be loaded/active.
-pub fn evaluate_client_gate(
-    exe_path: &str,
-    cmdline: &str,
-    loaded_modules: &[&str],
-) -> GateDecision {
+pub fn evaluate_client_gate(exe_path: &str, cmdline: &str, loaded_modules: &[&str]) -> GateDecision {
     let exe_low = exe_path.to_ascii_lowercase();
     let is_asa_client = exe_low.ends_with("arkascended.exe");
     if !is_asa_client {
@@ -75,11 +71,7 @@ mod tests {
 
     #[test]
     fn denies_non_client_processes() {
-        let d = evaluate_client_gate(
-            r"C:\Windows\System32\notepad.exe",
-            "notepad.exe -NoBattlEye",
-            &[],
-        );
+        let d = evaluate_client_gate(r"C:\Windows\System32\notepad.exe", "notepad.exe -NoBattlEye", &[]);
         assert_eq!(d, GateDecision::Denied("not ArkAscended.exe"));
     }
 }

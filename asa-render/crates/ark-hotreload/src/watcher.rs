@@ -24,18 +24,16 @@ pub struct ReloadWatcher {
 
 impl ReloadWatcher {
     /// Spawns a background watcher thread calling `reload_if_changed()` every `poll_interval`.
-    pub fn spawn<B, F>(
-        manager: Arc<Mutex<HotReloadManager<B>>>,
-        poll_interval: Duration,
-        mut on_event: F,
-    ) -> Self
+    pub fn spawn<B, F>(manager: Arc<Mutex<HotReloadManager<B>>>, poll_interval: Duration, mut on_event: F) -> Self
     where
         B: PayloadBackend + 'static,
         F: FnMut(WatchEvent) + Send + 'static,
     {
         let stop = Arc::new(AtomicBool::new(false));
         let stop_bg = Arc::clone(&stop);
-        let sleep_step = poll_interval.min(Duration::from_millis(25)).max(Duration::from_millis(5));
+        let sleep_step = poll_interval
+            .min(Duration::from_millis(25))
+            .max(Duration::from_millis(5));
 
         let handle = thread::Builder::new()
             .name("ark-hotreload-watcher".to_string())

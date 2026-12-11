@@ -359,11 +359,7 @@ impl OptOverrideConfig {
         }
         let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
         let candidate = exe_dir.join("asa_opt_override.env");
-        if candidate.exists() {
-            Some(candidate)
-        } else {
-            None
-        }
+        if candidate.exists() { Some(candidate) } else { None }
     }
 
     /// Build config from process env overlaid with an optional sidecar override file (`asa_opt_override.env`),
@@ -654,16 +650,17 @@ mod tests {
 
     #[test]
     fn sidecar_override_file_toggles_stock_oracle_and_bisect_slice() {
-        let tmp = std::env::temp_dir().join(format!(
-            "asa-opt-override-test-{}.env",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("asa-opt-override-test-{}.env", std::process::id()));
         std::fs::write(&tmp, "# Stock oracle baseline\nASA_ALL_OPTS=0\n").unwrap();
         let cfg_a = OptOverrideConfig::from_env_with_override_file(Some(&tmp));
         let states_a = evaluate_opt_states(&OPT_REGISTRY, &cfg_a);
         assert!(states_a.iter().all(|&on| !on));
 
-        std::fs::write(&tmp, "ASA_ALL_OPTS=1\nASA_OPT_BISECT_LO=11\nASA_OPT_BISECT_HI=12\nASA_OPT_ENABLE=cvar.tier0.vsm_hzb_and_cache\n").unwrap();
+        std::fs::write(
+            &tmp,
+            "ASA_ALL_OPTS=1\nASA_OPT_BISECT_LO=11\nASA_OPT_BISECT_HI=12\nASA_OPT_ENABLE=cvar.tier0.vsm_hzb_and_cache\n",
+        )
+        .unwrap();
         let cfg_b = OptOverrideConfig::from_env_with_override_file(Some(&tmp));
         let states_b = evaluate_opt_states(&OPT_REGISTRY, &cfg_b);
         let _ = std::fs::remove_file(&tmp);
@@ -675,13 +672,16 @@ mod tests {
 
     #[test]
     fn override_var_prefers_sidecar_file_over_process_env() {
-        let tmp = std::env::temp_dir().join(format!(
-            "asa-opt-override-var-{}.env",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("asa-opt-override-var-{}.env", std::process::id()));
         std::fs::write(&tmp, "ASA_GPU_PASS_PROBE=1\nASA_GPU_PASS_PROBE_START_SEC=2\n").unwrap();
-        assert_eq!(override_var_from(Some(&tmp), "ASA_GPU_PASS_PROBE").as_deref(), Some("1"));
-        assert_eq!(override_var_from(Some(&tmp), "ASA_GPU_PASS_PROBE_START_SEC").as_deref(), Some("2"));
+        assert_eq!(
+            override_var_from(Some(&tmp), "ASA_GPU_PASS_PROBE").as_deref(),
+            Some("1")
+        );
+        assert_eq!(
+            override_var_from(Some(&tmp), "ASA_GPU_PASS_PROBE_START_SEC").as_deref(),
+            Some("2")
+        );
         std::fs::write(&tmp, "ASA_ALL_OPTS=1\n").unwrap();
         let missing = override_var_from(Some(&tmp), "ASA_TEST_KEY_THAT_IS_NEVER_SET_9F3A");
         let _ = std::fs::remove_file(&tmp);

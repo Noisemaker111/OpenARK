@@ -454,7 +454,10 @@ impl SpatialBvh {
         }
 
         if best_actor != u32::MAX {
-            Some(RayHit { actor_id: best_actor, t: best_t })
+            Some(RayHit {
+                actor_id: best_actor,
+                t: best_t,
+            })
         } else {
             None
         }
@@ -631,7 +634,10 @@ pub fn brute_force_raycast(aabbs: &[Aabb], ray: &Ray) -> Option<RayHit> {
         }
     }
     if best_actor != u32::MAX {
-        Some(RayHit { actor_id: best_actor, t: best_t })
+        Some(RayHit {
+            actor_id: best_actor,
+            t: best_t,
+        })
     } else {
         None
     }
@@ -715,7 +721,11 @@ mod tests {
                 rng.range_f32(-50_000.0, 50_000.0),
                 rng.range_f32(-200.0, 4_000.0),
             );
-            let ext = Vec3::new(rng.range_f32(30.0, 250.0), rng.range_f32(30.0, 250.0), rng.range_f32(30.0, 400.0));
+            let ext = Vec3::new(
+                rng.range_f32(30.0, 250.0),
+                rng.range_f32(30.0, 250.0),
+                rng.range_f32(30.0, 400.0),
+            );
             island.push(Aabb::from_center_extents(c, ext));
         }
         let island_bvh = SpatialBvh::build(&island, 50.0);
@@ -731,15 +741,35 @@ mod tests {
         let island_rays: Vec<Ray> = (0..100)
             .map(|_| {
                 Ray::new(
-                    Vec3::new(rng.range_f32(-20_000.0, 20_000.0), rng.range_f32(-20_000.0, 20_000.0), 3_000.0),
-                    Vec3::new(rng.range_f32(-1.0, 1.0), rng.range_f32(-1.0, 1.0), rng.range_f32(-1.0, 0.1)).normalize(),
+                    Vec3::new(
+                        rng.range_f32(-20_000.0, 20_000.0),
+                        rng.range_f32(-20_000.0, 20_000.0),
+                        3_000.0,
+                    ),
+                    Vec3::new(
+                        rng.range_f32(-1.0, 1.0),
+                        rng.range_f32(-1.0, 1.0),
+                        rng.range_f32(-1.0, 0.1),
+                    )
+                    .normalize(),
                     60_000.0,
                 )
             })
             .collect();
         let island_spheres = vec![(Vec3::new(0.0, 0.0, 500.0), 5_000.0)];
-        let island_boxes = vec![Aabb::from_center_extents(Vec3::new(1000.0, -2000.0, 400.0), Vec3::new(3000.0, 3000.0, 1500.0))];
-        verify_all_queries_exact(&island_bvh, &island, &island_frustums, &island_rays, &island_spheres, &island_boxes, "Island");
+        let island_boxes = vec![Aabb::from_center_extents(
+            Vec3::new(1000.0, -2000.0, 400.0),
+            Vec3::new(3000.0, 3000.0, 1500.0),
+        )];
+        verify_all_queries_exact(
+            &island_bvh,
+            &island,
+            &island_frustums,
+            &island_rays,
+            &island_spheres,
+            &island_boxes,
+            "Island",
+        );
 
         // 2) Multi-layer Aberration Caves: 6 vertically stacked cavern decks directly overlapping in (X, Y)
         let mut caves = Vec::with_capacity(2_400);
@@ -751,7 +781,11 @@ mod tests {
                     rng.range_f32(-2_000.0, 2_000.0),
                     z_deck + rng.range_f32(-150.0, 150.0),
                 );
-                let ext = Vec3::new(rng.range_f32(25.0, 120.0), rng.range_f32(25.0, 120.0), rng.range_f32(25.0, 100.0));
+                let ext = Vec3::new(
+                    rng.range_f32(25.0, 120.0),
+                    rng.range_f32(25.0, 120.0),
+                    rng.range_f32(25.0, 100.0),
+                );
                 caves.push(Aabb::from_center_extents(c, ext));
             }
         }
@@ -791,8 +825,14 @@ mod tests {
             &caves,
             &cave_frustums,
             &cave_rays,
-            &[(Vec3::new(0.0, 0.0, -2_000.0), 400.0), (Vec3::new(500.0, -500.0, 2_000.0), 700.0)],
-            &[Aabb::from_center_extents(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1800.0, 1800.0, 350.0))],
+            &[
+                (Vec3::new(0.0, 0.0, -2_000.0), 400.0),
+                (Vec3::new(500.0, -500.0, 2_000.0), 700.0),
+            ],
+            &[Aabb::from_center_extents(
+                Vec3::new(0.0, 0.0, 0.0),
+                Vec3::new(1800.0, 1800.0, 350.0),
+            )],
             "AberrationCaves",
         );
 
@@ -804,7 +844,11 @@ mod tests {
                 rng.range_f32(-150.0, 150.0),
                 rng.range_f32(-25_000.0, 0.0),
             );
-            let ext = Vec3::new(rng.range_f32(10.0, 60.0), rng.range_f32(10.0, 60.0), rng.range_f32(10.0, 80.0));
+            let ext = Vec3::new(
+                rng.range_f32(10.0, 60.0),
+                rng.range_f32(10.0, 60.0),
+                rng.range_f32(10.0, 80.0),
+            );
             ocean.push(Aabb::from_center_extents(c, ext));
         }
         let ocean_bvh = SpatialBvh::build(&ocean, 20.0);
@@ -833,35 +877,76 @@ mod tests {
             &ocean_frustums,
             &ocean_rays,
             &[(Vec3::new(0.0, 0.0, -12_500.0), 1_500.0)],
-            &[Aabb::from_center_extents(Vec3::new(0.0, 0.0, -18_000.0), Vec3::new(200.0, 200.0, 2_000.0))],
+            &[Aabb::from_center_extents(
+                Vec3::new(0.0, 0.0, -18_000.0),
+                Vec3::new(200.0, 200.0, 2_000.0),
+            )],
             "DeepOceanZColumn",
         );
 
         // 4) Zero-G Space Asteroids: full 3D spherical distribution + arbitrary pitched/rolled frustums
         let mut space = Vec::with_capacity(2_500);
         for _ in 0..2_500 {
-            let dir = Vec3::new(rng.range_f32(-1.0, 1.0), rng.range_f32(-1.0, 1.0), rng.range_f32(-1.0, 1.0)).normalize();
+            let dir = Vec3::new(
+                rng.range_f32(-1.0, 1.0),
+                rng.range_f32(-1.0, 1.0),
+                rng.range_f32(-1.0, 1.0),
+            )
+            .normalize();
             let dist = rng.range_f32(200.0, 30_000.0);
             let c = dir.scale(dist);
-            let ext = Vec3::new(rng.range_f32(50.0, 500.0), rng.range_f32(50.0, 500.0), rng.range_f32(50.0, 500.0));
+            let ext = Vec3::new(
+                rng.range_f32(50.0, 500.0),
+                rng.range_f32(50.0, 500.0),
+                rng.range_f32(50.0, 500.0),
+            );
             space.push(Aabb::from_center_extents(c, ext));
         }
         let mut space_bvh = SpatialBvh::build(&space, 100.0);
         let space_frustums = vec![
             // Straight UP (+Z) Zero-G view
-            Frustum::from_camera(Vec3::ZERO, Vec3::new(0.0, 0.0, 1.0), Vec3::new(1.0, 0.0, 0.0), 80.0f32.to_radians(), 16.0 / 9.0, 50.0, 25_000.0),
+            Frustum::from_camera(
+                Vec3::ZERO,
+                Vec3::new(0.0, 0.0, 1.0),
+                Vec3::new(1.0, 0.0, 0.0),
+                80.0f32.to_radians(),
+                16.0 / 9.0,
+                50.0,
+                25_000.0,
+            ),
             // Diagonal rolled 3D view
-            Frustum::from_camera(Vec3::new(-5000.0, 3000.0, -4000.0), Vec3::new(0.6, -0.5, 0.62).normalize(), Vec3::new(-0.3, 0.8, 0.5).normalize(), 75.0f32.to_radians(), 16.0 / 9.0, 50.0, 35_000.0),
+            Frustum::from_camera(
+                Vec3::new(-5000.0, 3000.0, -4000.0),
+                Vec3::new(0.6, -0.5, 0.62).normalize(),
+                Vec3::new(-0.3, 0.8, 0.5).normalize(),
+                75.0f32.to_radians(),
+                16.0 / 9.0,
+                50.0,
+                35_000.0,
+            ),
         ];
         let space_rays: Vec<Ray> = (0..100)
             .map(|_| {
-                let d = Vec3::new(rng.range_f32(-1.0, 1.0), rng.range_f32(-1.0, 1.0), rng.range_f32(-1.0, 1.0)).normalize();
+                let d = Vec3::new(
+                    rng.range_f32(-1.0, 1.0),
+                    rng.range_f32(-1.0, 1.0),
+                    rng.range_f32(-1.0, 1.0),
+                )
+                .normalize();
                 Ray::new(Vec3::ZERO, d, 40_000.0)
             })
             .collect();
         let space_spheres = vec![(Vec3::new(4000.0, -4000.0, 4000.0), 6000.0)];
         let space_boxes = vec![Aabb::from_center_extents(Vec3::ZERO, Vec3::new(8000.0, 8000.0, 8000.0))];
-        verify_all_queries_exact(&space_bvh, &space, &space_frustums, &space_rays, &space_spheres, &space_boxes, "ZeroGSpace");
+        verify_all_queries_exact(
+            &space_bvh,
+            &space,
+            &space_frustums,
+            &space_rays,
+            &space_spheres,
+            &space_boxes,
+            "ZeroGSpace",
+        );
 
         // Now incrementally move 600 asteroids (including massive 3D teleports) and re-prove 100% exact parity!
         let mut moves = Vec::with_capacity(600);
@@ -871,14 +956,26 @@ mod tests {
                 rng.range_f32(-30_000.0, 30_000.0),
                 rng.range_f32(-30_000.0, 30_000.0),
             );
-            let ext = Vec3::new(rng.range_f32(50.0, 450.0), rng.range_f32(50.0, 450.0), rng.range_f32(50.0, 450.0));
+            let ext = Vec3::new(
+                rng.range_f32(50.0, 450.0),
+                rng.range_f32(50.0, 450.0),
+                rng.range_f32(50.0, 450.0),
+            );
             let b = Aabb::from_center_extents(new_c, ext);
             space[i as usize] = b;
             moves.push((i, b));
         }
         let ustats = space_bvh.batch_update_actors(&moves);
         assert_eq!(ustats.total_updates, 600);
-        verify_all_queries_exact(&space_bvh, &space, &space_frustums, &space_rays, &space_spheres, &space_boxes, "ZeroGSpacePostMove");
+        verify_all_queries_exact(
+            &space_bvh,
+            &space,
+            &space_frustums,
+            &space_rays,
+            &space_spheres,
+            &space_boxes,
+            "ZeroGSpacePostMove",
+        );
     }
 
     #[test]
@@ -889,14 +986,30 @@ mod tests {
         // Mixed 3D world: 70% island terrain/foliage, 15% multi-layer caves, 15% sky/ocean/space Z spread
         for i in 0..N {
             let (x, y, z) = if i < 70_000 {
-                (rng.range_f32(-100_000.0, 100_000.0), rng.range_f32(-100_000.0, 100_000.0), rng.range_f32(-500.0, 4_000.0))
+                (
+                    rng.range_f32(-100_000.0, 100_000.0),
+                    rng.range_f32(-100_000.0, 100_000.0),
+                    rng.range_f32(-500.0, 4_000.0),
+                )
             } else if i < 85_000 {
                 let deck = (i % 5) as f32;
-                (rng.range_f32(-20_000.0, 20_000.0), rng.range_f32(-20_000.0, 20_000.0), -12_000.0 + deck * 2_000.0 + rng.range_f32(-150.0, 150.0))
+                (
+                    rng.range_f32(-20_000.0, 20_000.0),
+                    rng.range_f32(-20_000.0, 20_000.0),
+                    -12_000.0 + deck * 2_000.0 + rng.range_f32(-150.0, 150.0),
+                )
             } else {
-                (rng.range_f32(-60_000.0, 60_000.0), rng.range_f32(-60_000.0, 60_000.0), rng.range_f32(-20_000.0, 25_000.0))
+                (
+                    rng.range_f32(-60_000.0, 60_000.0),
+                    rng.range_f32(-60_000.0, 60_000.0),
+                    rng.range_f32(-20_000.0, 25_000.0),
+                )
             };
-            let ext = Vec3::new(rng.range_f32(25.0, 220.0), rng.range_f32(25.0, 220.0), rng.range_f32(25.0, 320.0));
+            let ext = Vec3::new(
+                rng.range_f32(25.0, 220.0),
+                rng.range_f32(25.0, 220.0),
+                rng.range_f32(25.0, 320.0),
+            );
             aabbs.push(Aabb::from_center_extents(Vec3::new(x, y, z), ext));
         }
 
@@ -916,15 +1029,28 @@ mod tests {
 
         let rays: Vec<Ray> = (0..1_000)
             .map(|_| {
-                let o = Vec3::new(rng.range_f32(-60_000.0, 60_000.0), rng.range_f32(-60_000.0, 60_000.0), rng.range_f32(-5_000.0, 5_000.0));
-                let d = Vec3::new(rng.range_f32(-1.0, 1.0), rng.range_f32(-1.0, 1.0), rng.range_f32(-1.0, 1.0)).normalize();
+                let o = Vec3::new(
+                    rng.range_f32(-60_000.0, 60_000.0),
+                    rng.range_f32(-60_000.0, 60_000.0),
+                    rng.range_f32(-5_000.0, 5_000.0),
+                );
+                let d = Vec3::new(
+                    rng.range_f32(-1.0, 1.0),
+                    rng.range_f32(-1.0, 1.0),
+                    rng.range_f32(-1.0, 1.0),
+                )
+                .normalize();
                 Ray::new(o, d, 50_000.0)
             })
             .collect();
 
         let spheres: Vec<(Vec3, f32)> = (0..1_000)
             .map(|_| {
-                let c = Vec3::new(rng.range_f32(-80_000.0, 80_000.0), rng.range_f32(-80_000.0, 80_000.0), rng.range_f32(-10_000.0, 5_000.0));
+                let c = Vec3::new(
+                    rng.range_f32(-80_000.0, 80_000.0),
+                    rng.range_f32(-80_000.0, 80_000.0),
+                    rng.range_f32(-10_000.0, 5_000.0),
+                );
                 (c, rng.range_f32(300.0, 1_200.0))
             })
             .collect();
@@ -982,9 +1108,17 @@ mod tests {
             let cur = aabbs[d as usize];
             // 70% moderate dino stride (~180 units escaping 120 fat margin), 30% small idle move absorbed by fat AABB
             let delta = if d % 10 < 7 {
-                Vec3::new(rng.range_f32(-220.0, 220.0), rng.range_f32(-220.0, 220.0), rng.range_f32(-80.0, 80.0))
+                Vec3::new(
+                    rng.range_f32(-220.0, 220.0),
+                    rng.range_f32(-220.0, 220.0),
+                    rng.range_f32(-80.0, 80.0),
+                )
             } else {
-                Vec3::new(rng.range_f32(-40.0, 40.0), rng.range_f32(-40.0, 40.0), rng.range_f32(-20.0, 20.0))
+                Vec3::new(
+                    rng.range_f32(-40.0, 40.0),
+                    rng.range_f32(-40.0, 40.0),
+                    rng.range_f32(-20.0, 20.0),
+                )
             };
             let moved = Aabb::new(cur.min.add(delta), cur.max.add(delta));
             aabbs[d as usize] = moved;
@@ -1000,7 +1134,11 @@ mod tests {
         brute_force_frustum(&aabbs, &frustum, &mut ref_vis);
         assert_same_set(bvh_vis.clone(), ref_vis.clone(), "100k post-move frustum");
         for (i, r) in rays.iter().take(100).enumerate() {
-            assert_eq!(bvh.raycast_closest(r), brute_force_raycast(&aabbs, r), "100k post-move ray[{i}]");
+            assert_eq!(
+                bvh.raycast_closest(r),
+                brute_force_raycast(&aabbs, r),
+                "100k post-move ray[{i}]"
+            );
         }
 
         eprintln!(

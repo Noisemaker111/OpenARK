@@ -7,23 +7,20 @@ use std::time::Instant;
 
 use ark_simd::aligned::{ark_simd_has_avx2_fma, has_avx2_fma, is_aligned_32, AlignedBuf};
 use ark_simd::bones::{
-    ark_simd_bones_mul_mat3x4_soa, bones_eval_hierarchy_soa, bones_eval_hierarchy_soa_scalar,
-    bones_mul_mat3x4_soa, bones_mul_mat3x4_soa_scalar, BoneMatricesSoa, SoaMat3x4MutPtrs,
-    SoaMat3x4Ptrs,
+    ark_simd_bones_mul_mat3x4_soa, bones_eval_hierarchy_soa, bones_eval_hierarchy_soa_scalar, bones_mul_mat3x4_soa,
+    bones_mul_mat3x4_soa_scalar, BoneMatricesSoa, SoaMat3x4MutPtrs, SoaMat3x4Ptrs,
 };
 use ark_simd::frustum::{
-    ark_simd_frustum_cull_soa, frustum_cull_aabb_soa, frustum_cull_soa, frustum_cull_soa_scalar,
-    mask_word_count, AabbSoa, FrustumPlanes6,
+    ark_simd_frustum_cull_soa, frustum_cull_aabb_soa, frustum_cull_soa, frustum_cull_soa_scalar, mask_word_count,
+    AabbSoa, FrustumPlanes6,
 };
 use ark_simd::ray_aabb::{
-    ark_simd_ray_vs_aabb8, ark_simd_ray_vs_aabb8_batch, ark_simd_ray_vs_aabb8_hits, ray_vs_aabb8,
-    ray_vs_aabb8_batch, ray_vs_aabb8_batch_scalar, ray_vs_aabb8_hits, ray_vs_aabb8_scalar,
-    ray_vs_aabb_scalar_one, Aabb8Soa, Ray,
+    ark_simd_ray_vs_aabb8, ark_simd_ray_vs_aabb8_batch, ark_simd_ray_vs_aabb8_hits, ray_vs_aabb8, ray_vs_aabb8_batch,
+    ray_vs_aabb8_batch_scalar, ray_vs_aabb8_hits, ray_vs_aabb8_scalar, ray_vs_aabb_scalar_one, Aabb8Soa, Ray,
 };
 use ark_simd::relevancy::{
-    ark_simd_relevancy_sweep_any, ark_simd_relevancy_sweep_per_player, relevancy_sweep_any,
-    relevancy_sweep_any_scalar, relevancy_sweep_per_player, relevancy_sweep_single_scalar,
-    PositionsSoa,
+    ark_simd_relevancy_sweep_any, ark_simd_relevancy_sweep_per_player, relevancy_sweep_any, relevancy_sweep_any_scalar,
+    relevancy_sweep_per_player, relevancy_sweep_single_scalar, PositionsSoa,
 };
 
 #[cfg(target_arch = "x86_64")]
@@ -130,10 +127,7 @@ fn test_c_abi_null_and_empty_safety() {
         );
         ark_simd_bones_mul_mat3x4_soa(ptr::null(), ptr::null(), ptr::null(), 10);
         assert_eq!(ark_simd_ray_vs_aabb8(ptr::null(), ptr::null()), 0);
-        assert_eq!(
-            ark_simd_ray_vs_aabb8_hits(ptr::null(), ptr::null(), ptr::null_mut()),
-            0
-        );
+        assert_eq!(ark_simd_ray_vs_aabb8_hits(ptr::null(), ptr::null(), ptr::null_mut()), 0);
         assert_eq!(
             ark_simd_ray_vs_aabb8_batch(ptr::null(), ptr::null(), 10, ptr::null_mut()),
             0
@@ -158,18 +152,18 @@ fn test_frustum_cull_exact_geometry_and_nans() {
     ]);
 
     let cases: [([f32; 3], [f32; 3], bool); 12] = [
-        ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], true),          // strictly inside
-        ([11.0, 0.0, 0.0], [1.0, 1.0, 1.0], true),         // exact touch on +X boundary
-        ([11.5, 0.0, 0.0], [1.0, 1.0, 1.0], false),        // outside +X
-        ([-11.0, 0.0, 0.0], [1.0, 1.0, 1.0], true),        // exact touch on -X
-        ([-11.5, 0.0, 0.0], [1.0, 1.0, 1.0], false),       // outside -X
-        ([0.0, 0.0, 0.0], [100.0, 100.0, 100.0], true),    // encloses frustum
-        ([10.0, 10.0, 10.0], [0.0, 0.0, 0.0], true),       // point on corner
-        ([10.001, 10.0, 10.0], [0.0, 0.0, 0.0], false),    // point just outside
-        ([f32::NAN, 0.0, 0.0], [1.0, 1.0, 1.0], false),    // NaN center
-        ([0.0, 0.0, 0.0], [f32::NAN, 1.0, 1.0], false),    // NaN extent
-        ([0.0, -12.0, 0.0], [1.0, 2.0, 1.0], true),        // touch -Y
-        ([0.0, 0.0, -15.0], [1.0, 1.0, 4.0], false),       // outside -Z
+        ([0.0, 0.0, 0.0], [1.0, 1.0, 1.0], true),       // strictly inside
+        ([11.0, 0.0, 0.0], [1.0, 1.0, 1.0], true),      // exact touch on +X boundary
+        ([11.5, 0.0, 0.0], [1.0, 1.0, 1.0], false),     // outside +X
+        ([-11.0, 0.0, 0.0], [1.0, 1.0, 1.0], true),     // exact touch on -X
+        ([-11.5, 0.0, 0.0], [1.0, 1.0, 1.0], false),    // outside -X
+        ([0.0, 0.0, 0.0], [100.0, 100.0, 100.0], true), // encloses frustum
+        ([10.0, 10.0, 10.0], [0.0, 0.0, 0.0], true),    // point on corner
+        ([10.001, 10.0, 10.0], [0.0, 0.0, 0.0], false), // point just outside
+        ([f32::NAN, 0.0, 0.0], [1.0, 1.0, 1.0], false), // NaN center
+        ([0.0, 0.0, 0.0], [f32::NAN, 1.0, 1.0], false), // NaN extent
+        ([0.0, -12.0, 0.0], [1.0, 2.0, 1.0], true),     // touch -Y
+        ([0.0, 0.0, -15.0], [1.0, 1.0, 4.0], false),    // outside -Z
     ];
 
     let n = cases.len();
@@ -235,7 +229,14 @@ fn test_frustum_cull_parity_3d_cave_space_tails_and_unaligned() {
     let mut m_cabi = vec![0u64; words];
 
     let vs = frustum_cull_soa_scalar(
-        &planes, &aabbs.cx, &aabbs.cy, &aabbs.cz, &aabbs.ex, &aabbs.ey, &aabbs.ez, &mut m_scalar,
+        &planes,
+        &aabbs.cx,
+        &aabbs.cy,
+        &aabbs.cz,
+        &aabbs.ex,
+        &aabbs.ey,
+        &aabbs.ez,
+        &mut m_scalar,
     );
     let vd = frustum_cull_aabb_soa(&planes, &aabbs, &mut m_dispatch);
     let vc = unsafe {
@@ -356,12 +357,8 @@ fn test_relevancy_sweep_50k_parity_and_per_player() {
         let mut out_s = vec![0u32; n_dinos + 8];
         let mut out_d = vec![0u32; n_dinos + 8];
         let mut out_c = vec![0u32; n_dinos + 8];
-        let hs = relevancy_sweep_any_scalar(
-            &dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut out_s,
-        );
-        let hd = relevancy_sweep_any(
-            &dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut out_d,
-        );
+        let hs = relevancy_sweep_any_scalar(&dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut out_s);
+        let hd = relevancy_sweep_any(&dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut out_d);
         let hc = unsafe {
             ark_simd_relevancy_sweep_any(
                 dinos.x.as_ptr(),
@@ -463,20 +460,9 @@ fn test_bones_mat3x4_algebra_and_60k_parity() {
     for i in 0..11 {
         p.set(
             i,
-            [
-                [0.0, -1.0, 0.0, 10.0],
-                [1.0, 0.0, 0.0, 20.0],
-                [0.0, 0.0, 1.0, 30.0],
-            ],
+            [[0.0, -1.0, 0.0, 10.0], [1.0, 0.0, 0.0, 20.0], [0.0, 0.0, 1.0, 30.0]],
         );
-        l.set(
-            i,
-            [
-                [2.0, 0.0, 0.0, 1.0],
-                [0.0, 2.0, 0.0, 2.0],
-                [0.0, 0.0, 2.0, 3.0],
-            ],
-        );
+        l.set(i, [[2.0, 0.0, 0.0, 1.0], [0.0, 2.0, 0.0, 2.0], [0.0, 0.0, 2.0, 3.0]]);
     }
     let mut ws = BoneMatricesSoa::zeroed(11);
     let mut wd = BoneMatricesSoa::zeroed(11);
@@ -591,13 +577,13 @@ fn test_bones_mat3x4_algebra_and_60k_parity() {
 #[test]
 fn test_ray_aabb8_adversarial_edge_cases_bit_exact() {
     let boxes = Aabb8Soa::from_aabbs(&[
-        ([0.0, 0.0, 0.0], [10.0, 10.0, 10.0]),                  // 0: standard box
-        ([-10.0, -10.0, -10.0], [-1.0, -1.0, -1.0]),            // 1: negative octant
-        ([5.0, 5.0, 5.0], [5.0, 10.0, 10.0]),                   // 2: zero-thickness X plane
-        ([10.0, 0.0, 0.0], [0.0, 10.0, 10.0]),                  // 3: inverted X (min > max -> miss!)
-        ([f32::NAN, 0.0, 0.0], [10.0, 10.0, 10.0]),             // 4: NaN min_x -> miss!
-        ([0.0, 0.0, 0.0], [10.0, f32::NAN, 10.0]),              // 5: NaN max_y -> miss!
-        ([0.0, 0.0, f32::NAN], [10.0, 10.0, 10.0]),             // 6: NaN min_z -> miss!
+        ([0.0, 0.0, 0.0], [10.0, 10.0, 10.0]),       // 0: standard box
+        ([-10.0, -10.0, -10.0], [-1.0, -1.0, -1.0]), // 1: negative octant
+        ([5.0, 5.0, 5.0], [5.0, 10.0, 10.0]),        // 2: zero-thickness X plane
+        ([10.0, 0.0, 0.0], [0.0, 10.0, 10.0]),       // 3: inverted X (min > max -> miss!)
+        ([f32::NAN, 0.0, 0.0], [10.0, 10.0, 10.0]),  // 4: NaN min_x -> miss!
+        ([0.0, 0.0, 0.0], [10.0, f32::NAN, 10.0]),   // 5: NaN max_y -> miss!
+        ([0.0, 0.0, f32::NAN], [10.0, 10.0, 10.0]),  // 6: NaN min_z -> miss!
         ([-400_000.0, -400_000.0, -80_000.0], [-399_900.0, -399_900.0, -79_900.0]), // 7: Genesis Space
     ]);
 
@@ -747,9 +733,7 @@ fn test_ray_aabb8_200k_random_3d_bit_exact_parity() {
             let m2 = unsafe { ray_vs_aabb8_avx2(&test_rays[i % test_rays.len()], &packets[i]) };
             assert_eq!(m1, m2);
             let mut te = [0.0f32; 8];
-            let m3 = unsafe {
-                ray_vs_aabb8_hits_avx2(&test_rays[i % test_rays.len()], &packets[i], &mut te)
-            };
+            let m3 = unsafe { ray_vs_aabb8_hits_avx2(&test_rays[i % test_rays.len()], &packets[i], &mut te) };
             assert_eq!(m1, m3);
         }
     }
@@ -802,8 +786,7 @@ fn test_release_benchmark_speedups_and_floor_report() {
         for _ in 0..20 {
             black_box(unsafe {
                 frustum_cull_soa_avx2(
-                    &planes, &aabbs.cx, &aabbs.cy, &aabbs.cz, &aabbs.ex, &aabbs.ey, &aabbs.ez,
-                    &mut ma,
+                    &planes, &aabbs.cx, &aabbs.cy, &aabbs.cz, &aabbs.ex, &aabbs.ey, &aabbs.ez, &mut ma,
                 )
             });
         }
@@ -843,9 +826,7 @@ fn test_release_benchmark_speedups_and_floor_report() {
         let mut ha = 0;
         for _ in 0..10 {
             ha = black_box(unsafe {
-                relevancy_sweep_any_avx2(
-                    &dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut ra,
-                )
+                relevancy_sweep_any_avx2(&dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut ra)
             });
         }
         let r_a_us = t1.elapsed().as_secs_f64() * 1e6 / 10.0;
@@ -889,7 +870,10 @@ fn test_release_benchmark_speedups_and_floor_report() {
                 let cx = rng.range(-5_000.0, 5_000.0);
                 let cy = rng.range(-5_000.0, 5_000.0);
                 let cz = rng.range(-2_000.0, 2_000.0);
-                boxes[lane] = ([cx - 100.0, cy - 100.0, cz - 100.0], [cx + 100.0, cy + 100.0, cz + 100.0]);
+                boxes[lane] = (
+                    [cx - 100.0, cy - 100.0, cz - 100.0],
+                    [cx + 100.0, cy + 100.0, cz + 100.0],
+                );
             }
             pv.push(Aabb8Soa::from_aabbs(&boxes));
         }

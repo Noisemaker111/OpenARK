@@ -2,8 +2,8 @@ use std::time::Instant;
 
 use ark_simd::aligned::{has_avx2_fma, AlignedBuf};
 use ark_simd::frustum::{
-    frustum_cull_aabb_filtered_soa, frustum_cull_aabb_soa, frustum_cull_soa_scalar,
-    mask_word_count, AabbSoa, CullFilterParams, FrustumPlanes6,
+    frustum_cull_aabb_filtered_soa, frustum_cull_aabb_soa, frustum_cull_soa_scalar, mask_word_count, AabbSoa,
+    CullFilterParams, FrustumPlanes6,
 };
 use ark_ue_bridge::SliceMemory;
 use ark_vk_renderer::live::build_sun_ortho_zup;
@@ -137,11 +137,7 @@ fn cull_ism_batch_hierarchical(
 fn camera_inside_bind_pose_is_detected_with_mirrored_nonuniform_scale() {
     let center = [1.0, 2.0, 3.5];
     let extent = [3.0, 1.0, 4.5];
-    let mut transform = [
-        [-2.0, 0.0, 0.0, 2.0],
-        [0.0, 4.0, 0.0, -8.0],
-        [0.0, 0.0, 1.0, -4.0],
-    ];
+    let mut transform = [[-2.0, 0.0, 0.0, 2.0], [0.0, 4.0, 0.0, -8.0], [0.0, 0.0, 1.0, -4.0]];
     assert!(contains_camera(transform, center, extent));
     transform[1][3] = 0.0;
     assert!(!contains_camera(transform, center, extent));
@@ -159,11 +155,7 @@ fn avx2_frustum_cull_matches_scalar_on_reversed_z_camera() {
     let n = 128;
     let mut aabbs = AabbSoa::zeroed(n);
     for i in 0..n {
-        let x = if i % 2 == 0 {
-            500.0 + i as f32 * 10.0
-        } else {
-            -500.0
-        };
+        let x = if i % 2 == 0 { 500.0 + i as f32 * 10.0 } else { -500.0 };
         let y = ((i % 7) as f32 - 3.0) * 120.0;
         let z = ((i % 5) as f32 - 2.0) * 80.0;
         aabbs.cx[i] = x;
@@ -241,11 +233,7 @@ fn skin_bone_palette_composes_component_space_times_inv_bind() {
     raw[72..80].copy_from_slice(&1.0f64.to_le_bytes());
     raw[80..88].copy_from_slice(&1.0f64.to_le_bytes());
 
-    let inv_bind = [[
-        [1.0, 0.0, 0.0, -100.0],
-        [0.0, 1.0, 0.0, -50.0],
-        [0.0, 0.0, 1.0, -10.0],
-    ]];
+    let inv_bind = [[[1.0, 0.0, 0.0, -100.0], [0.0, 1.0, 0.0, -50.0], [0.0, 0.0, 1.0, -10.0]]];
     let mut scratch = Vec::new();
     let mut out = Vec::new();
     let n = append_skin_bone_palette(
@@ -354,8 +342,7 @@ fn hierarchical_culling_607k_instances_17k_batches_under_1_5ms() {
                 let min_d2 = qx * qx + qy * qy + qz * qz;
                 let need_cam = (bcam[bw] & (1u64 << bit)) != 0
                     && !(eff_cull_sq[b] > 0.0 && min_d2 > eff_cull_sq[b])
-                    && !(min_d2 > ISM_PROJ_MIN_DIST_SQ
-                        && max_rad_sq[b] < min_d2 * ISM_MIN_PROJ_RATIO_SQ);
+                    && !(min_d2 > ISM_PROJ_MIN_DIST_SQ && max_rad_sq[b] < min_d2 * ISM_MIN_PROJ_RATIO_SQ);
                 if need_cam {
                     let bx = batches[b].origin[0] as f32;
                     let by = batches[b].origin[1] as f32;
@@ -372,13 +359,7 @@ fn hierarchical_culling_607k_instances_17k_batches_under_1_5ms() {
                         min_top_z: f32::NEG_INFINITY,
                         min_rad_sq: 0.0,
                     };
-                    kept += cull_ism_batch_hierarchical(
-                        &lf,
-                        &batches[b],
-                        &filter,
-                        &mut cmask,
-                        &mut imask,
-                    );
+                    kept += cull_ism_batch_hierarchical(&lf, &batches[b], &filter, &mut cmask, &mut imask);
                 }
             }
         }

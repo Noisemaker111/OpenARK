@@ -125,8 +125,7 @@ pub(crate) fn is_range_readable(addr: usize, len: usize) -> bool {
 type FnDtNavMeshInit = unsafe extern "C" fn(this: usize, params: *const u8) -> u32;
 
 unsafe extern "C" fn hook_dt_navmesh_init(this: usize, params: *const u8) -> u32 {
-    let orig: FnDtNavMeshInit =
-        unsafe { std::mem::transmute(ORIG_DT_NAVMESH_INIT.load(Ordering::Acquire)) };
+    let orig: FnDtNavMeshInit = unsafe { std::mem::transmute(ORIG_DT_NAVMESH_INIT.load(Ordering::Acquire)) };
     if params.is_null() {
         return unsafe { orig(this, params) };
     }
@@ -143,8 +142,7 @@ unsafe extern "C" fn hook_dt_navmesh_init(this: usize, params: *const u8) -> u32
     if new_tiles < orig_tiles {
         local_params[0x58..0x5C].copy_from_slice(&new_tiles.to_le_bytes());
         STAT_NAVMESH_CAPPED.fetch_add(1, Ordering::Relaxed);
-        let saved = navmesh_bytes_for_tiles(orig_tiles)
-            .saturating_sub(navmesh_bytes_for_tiles(new_tiles));
+        let saved = navmesh_bytes_for_tiles(orig_tiles).saturating_sub(navmesh_bytes_for_tiles(new_tiles));
         STAT_NAVMESH_SAVED_BYTES.fetch_add(saved, Ordering::Relaxed);
     }
 
@@ -331,37 +329,36 @@ pub fn install(h: &HostApi) {
     };
 
     // 6. Shrink FMallocBinned2::CachedOSPageAllocator cap from 64 MB -> 4 MB so freed boot slabs return to Windows
-    let (rc_os1, rc_os2, rc_os3, rc_os4) =
-        if std::env::var("ASA_NO_OS_CACHE_SHRINK").ok().as_deref() != Some("1") {
-            let alloc_repl = cached_os_alloc_patch_bytes(CACHED_OS_PAGE_MAX_BYTES);
-            let free_repl = cached_os_free_patch_bytes(CACHED_OS_PAGE_MAX_BYTES);
-            let patch6 = |spec: asa_abi::TargetSpec| unsafe {
-                (h.patch_bytes_once)(
-                    h.exe_base + spec.rva as usize,
-                    spec.expected_bytes.as_ptr(),
-                    spec.expected_bytes.len(),
-                    alloc_repl.as_ptr(),
-                    alloc_repl.len(),
-                )
-            };
-            let patch8 = |spec: asa_abi::TargetSpec| unsafe {
-                (h.patch_bytes_once)(
-                    h.exe_base + spec.rva as usize,
-                    spec.expected_bytes.as_ptr(),
-                    spec.expected_bytes.len(),
-                    free_repl.as_ptr(),
-                    free_repl.len(),
-                )
-            };
-            (
-                patch6(hooks::CACHED_OS_PAGE_ALLOC_LARGE),
-                patch6(hooks::CACHED_OS_PAGE_ALLOC_SMALL),
-                patch8(hooks::CACHED_OS_PAGE_FREE_LARGE),
-                patch8(hooks::CACHED_OS_PAGE_FREE_SMALL),
+    let (rc_os1, rc_os2, rc_os3, rc_os4) = if std::env::var("ASA_NO_OS_CACHE_SHRINK").ok().as_deref() != Some("1") {
+        let alloc_repl = cached_os_alloc_patch_bytes(CACHED_OS_PAGE_MAX_BYTES);
+        let free_repl = cached_os_free_patch_bytes(CACHED_OS_PAGE_MAX_BYTES);
+        let patch6 = |spec: asa_abi::TargetSpec| unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + spec.rva as usize,
+                spec.expected_bytes.as_ptr(),
+                spec.expected_bytes.len(),
+                alloc_repl.as_ptr(),
+                alloc_repl.len(),
             )
-        } else {
-            (99, 99, 99, 99)
         };
+        let patch8 = |spec: asa_abi::TargetSpec| unsafe {
+            (h.patch_bytes_once)(
+                h.exe_base + spec.rva as usize,
+                spec.expected_bytes.as_ptr(),
+                spec.expected_bytes.len(),
+                free_repl.as_ptr(),
+                free_repl.len(),
+            )
+        };
+        (
+            patch6(hooks::CACHED_OS_PAGE_ALLOC_LARGE),
+            patch6(hooks::CACHED_OS_PAGE_ALLOC_SMALL),
+            patch8(hooks::CACHED_OS_PAGE_FREE_LARGE),
+            patch8(hooks::CACHED_OS_PAGE_FREE_SMALL),
+        )
+    } else {
+        (99, 99, 99, 99)
+    };
 
     // 7. Shrink s.IoDispatcherCacheSizeMB from 8 MB -> 2 MB (-6.0 MB; OS page cache backs .ucas files)
     let rc_io = if std::env::var("ASA_NO_IOCACHE_SHRINK").ok().as_deref() != Some("1") {
@@ -455,7 +452,10 @@ mod tests {
         let nne = nne_skip_patch_bytes();
         assert_eq!(nne.len(), hooks::NNE_ORT_SKIP_LOAD.expected_bytes.len());
         let disp = i32::from_le_bytes(nne[3..7].try_into().unwrap());
-        assert_eq!((hooks::NNE_ORT_SKIP_LOAD.rva as i64) + 2 + 5 + (disp as i64), 0x0808_546B);
+        assert_eq!(
+            (hooks::NNE_ORT_SKIP_LOAD.rva as i64) + 2 + 5 + (disp as i64),
+            0x0808_546B
+        );
 
         // Discord skip dialog: jmp short +0x40 at 0x042D21E6 (end 0x042D21E8) + 0x40 == 0x042D2228
         assert_eq!(hooks::DISCORD_SDK_SKIP_DIALOG.rva + 2 + 0x40, 0x042D_2228);

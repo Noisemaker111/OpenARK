@@ -39,17 +39,14 @@ pub fn r_u16(b: &[u8], o: usize) -> Option<u16> {
     b.get(o..o + 2).map(|s| u16::from_le_bytes([s[0], s[1]]))
 }
 pub fn r_u32(b: &[u8], o: usize) -> Option<u32> {
-    b.get(o..o + 4)
-        .map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    b.get(o..o + 4).map(|s| u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 pub fn r_i32(b: &[u8], o: usize) -> Option<i32> {
-    b.get(o..o + 4)
-        .map(|s| i32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    b.get(o..o + 4).map(|s| i32::from_le_bytes([s[0], s[1], s[2], s[3]]))
 }
 pub fn r_u64(b: &[u8], o: usize) -> Option<u64> {
-    b.get(o..o + 8).map(|s| {
-        u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]])
-    })
+    b.get(o..o + 8)
+        .map(|s| u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
 }
 
 pub fn read_cstr(b: &[u8], off: usize) -> String {
@@ -357,8 +354,14 @@ mod tests {
     #[test]
     fn finds_containing_runtime_fn() {
         let fns = vec![
-            RuntimeFn { begin_rva: 0x1000, end_rva: 0x1080 },
-            RuntimeFn { begin_rva: 0x1100, end_rva: 0x1200 },
+            RuntimeFn {
+                begin_rva: 0x1000,
+                end_rva: 0x1080,
+            },
+            RuntimeFn {
+                begin_rva: 0x1100,
+                end_rva: 0x1200,
+            },
         ];
         assert_eq!(find_containing_fn(&fns, 0x0FFF).map(|f| f.begin_rva), None);
         assert_eq!(find_containing_fn(&fns, 0x1000).map(|f| f.begin_rva), Some(0x1000));

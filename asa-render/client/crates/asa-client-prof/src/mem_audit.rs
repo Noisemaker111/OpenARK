@@ -46,13 +46,7 @@ pub fn compute_cpu_usage(
 pub fn aggregate_regions(
     regions: &[(usize, usize, usize)], // (base, alloc_base, size)
     tracked_by_base: &HashMap<usize, ([u32; STACK_DEPTH], usize)>, // base -> (stack, alloc_base)
-) -> (
-    u64,
-    u64,
-    HashMap<[u32; STACK_DEPTH], (u64, u64, u64, u64)>,
-    u64,
-    u64,
-) {
+) -> (u64, u64, HashMap<[u32; STACK_DEPTH], (u64, u64, u64, u64)>, u64, u64) {
     let mut by_alloc_base: HashMap<usize, [u32; STACK_DEPTH]> = HashMap::new();
     for (&_b, &(st, ab)) in tracked_by_base {
         by_alloc_base.entry(ab).or_insert(st);
@@ -105,9 +99,7 @@ mod win_mem_audit {
     use std::sync::{Mutex, OnceLock};
 
     use super::*;
-    use crate::hooks::{
-        CLIENT_EXPECTED_ENTRY_RVA, CLIENT_EXPECTED_IMAGE_SIZE, CLIENT_EXPECTED_TIMESTAMP,
-    };
+    use crate::hooks::{CLIENT_EXPECTED_ENTRY_RVA, CLIENT_EXPECTED_IMAGE_SIZE, CLIENT_EXPECTED_TIMESTAMP};
     use crate::metrics::json_escape;
 
     const MEM_COMMIT: u32 = 0x1000;
@@ -194,23 +186,14 @@ mod win_mem_audit {
             fl_new_protect: u32,
             lpfl_old_protect: *mut u32,
         ) -> i32;
-        fn VirtualQuery(
-            lp_address: *const c_void,
-            lp_buffer: *mut MemoryBasicInformation,
-            dw_length: usize,
-        ) -> usize;
+        fn VirtualQuery(lp_address: *const c_void, lp_buffer: *mut MemoryBasicInformation, dw_length: usize) -> usize;
         fn RtlCaptureStackBackTrace(
             frames_to_skip: u32,
             frames_to_capture: u32,
             back_trace: *mut *mut c_void,
             back_trace_hash: *mut u32,
         ) -> u16;
-        fn K32GetMappedFileNameW(
-            h_process: *mut c_void,
-            lpv: *mut c_void,
-            lp_filename: *mut u16,
-            n_size: u32,
-        ) -> u32;
+        fn K32GetMappedFileNameW(h_process: *mut c_void, lpv: *mut c_void, lp_filename: *mut u16, n_size: u32) -> u32;
         fn K32GetProcessMemoryInfo(
             h_process: *mut c_void,
             ppsmem_counters: *mut ProcessMemoryCountersEx,
@@ -227,8 +210,7 @@ mod win_mem_audit {
         fn GetSystemTimeAsFileTime(lp_system_time_as_file_time: *mut FileTime);
     }
 
-    type FnVirtualAlloc =
-        unsafe extern "system" fn(*mut c_void, usize, u32, u32) -> *mut c_void;
+    type FnVirtualAlloc = unsafe extern "system" fn(*mut c_void, usize, u32, u32) -> *mut c_void;
     type FnVirtualFree = unsafe extern "system" fn(*mut c_void, usize, u32) -> i32;
 
     #[derive(Clone, Copy)]
@@ -343,9 +325,7 @@ mod win_mem_audit {
             }
             let ep = std::ptr::read_unaligned((opt + 16) as *const u32);
             let img_sz = std::ptr::read_unaligned((opt + 56) as *const u32);
-            ts == CLIENT_EXPECTED_TIMESTAMP
-                && img_sz == CLIENT_EXPECTED_IMAGE_SIZE
-                && ep == CLIENT_EXPECTED_ENTRY_RVA
+            ts == CLIENT_EXPECTED_TIMESTAMP && img_sz == CLIENT_EXPECTED_IMAGE_SIZE && ep == CLIENT_EXPECTED_ENTRY_RVA
         }
     }
 
@@ -355,8 +335,7 @@ mod win_mem_audit {
             return out;
         };
         let mut raw: [*mut c_void; 16] = [std::ptr::null_mut(); 16];
-        let n = unsafe { RtlCaptureStackBackTrace(1, 16, raw.as_mut_ptr(), std::ptr::null_mut()) }
-            as usize;
+        let n = unsafe { RtlCaptureStackBackTrace(1, 16, raw.as_mut_ptr(), std::ptr::null_mut()) } as usize;
         let mut k = 0usize;
         for &p in &raw[..n.min(16)] {
             if let Some(rva) = pd.resolve_fn(p as u64) {
@@ -378,8 +357,7 @@ mod win_mem_audit {
         alloc_type: u32,
         protect: u32,
     ) -> *mut c_void {
-        let orig: FnVirtualAlloc =
-            unsafe { std::mem::transmute(ORIG_VIRTUAL_ALLOC.load(Ordering::Acquire)) };
+        let orig: FnVirtualAlloc = unsafe { std::mem::transmute(ORIG_VIRTUAL_ALLOC.load(Ordering::Acquire)) };
         let ret = unsafe { orig(lp_addr, dw_size, alloc_type, protect) };
         if ret.is_null() || (alloc_type & MEM_COMMIT) == 0 || !ACTIVE.load(Ordering::Relaxed) {
             return ret;
@@ -416,13 +394,8 @@ mod win_mem_audit {
         ret
     }
 
-    unsafe extern "system" fn hook_virtual_free(
-        lp_addr: *mut c_void,
-        dw_size: usize,
-        free_type: u32,
-    ) -> i32 {
-        let orig: FnVirtualFree =
-            unsafe { std::mem::transmute(ORIG_VIRTUAL_FREE.load(Ordering::Acquire)) };
+    unsafe extern "system" fn hook_virtual_free(lp_addr: *mut c_void, dw_size: usize, free_type: u32) -> i32 {
+        let orig: FnVirtualFree = unsafe { std::mem::transmute(ORIG_VIRTUAL_FREE.load(Ordering::Acquire)) };
         let rc = unsafe { orig(lp_addr, dw_size, free_type) };
         if rc == 0 || lp_addr.is_null() || !ACTIVE.load(Ordering::Relaxed) {
             return rc;
@@ -455,12 +428,7 @@ mod win_mem_audit {
         rc
     }
 
-    unsafe fn patch_iat_slot(
-        slot_addr: usize,
-        expected_a: usize,
-        expected_b: usize,
-        new_fn: usize,
-    ) -> Option<usize> {
+    unsafe fn patch_iat_slot(slot_addr: usize, expected_a: usize, expected_b: usize, new_fn: usize) -> Option<usize> {
         let cur = unsafe { *(slot_addr as *const usize) };
         if cur == 0 {
             return None;
@@ -469,9 +437,7 @@ mod win_mem_audit {
             return None;
         }
         let mut old_prot: u32 = 0;
-        if unsafe { VirtualProtect(slot_addr as *const c_void, 8, PAGE_READWRITE, &mut old_prot) }
-            == 0
-        {
+        if unsafe { VirtualProtect(slot_addr as *const c_void, 8, PAGE_READWRITE, &mut old_prot) } == 0 {
             return None;
         }
         unsafe { *(slot_addr as *mut usize) = new_fn };
@@ -529,12 +495,8 @@ mod win_mem_audit {
 
         let va_slot = base + CLIENT_IAT_VIRTUAL_ALLOC_RVA as usize;
         let vf_slot = base + CLIENT_IAT_VIRTUAL_FREE_RVA as usize;
-        let orig_va = unsafe {
-            patch_iat_slot(va_slot, k32_va, kb_va, hook_virtual_alloc as *const () as usize)
-        };
-        let orig_vf = unsafe {
-            patch_iat_slot(vf_slot, k32_vf, kb_vf, hook_virtual_free as *const () as usize)
-        };
+        let orig_va = unsafe { patch_iat_slot(va_slot, k32_va, kb_va, hook_virtual_alloc as *const () as usize) };
+        let orig_vf = unsafe { patch_iat_slot(vf_slot, k32_vf, kb_vf, hook_virtual_free as *const () as usize) };
         match (orig_va, orig_vf) {
             (Some(va), Some(vf)) => {
                 ORIG_VIRTUAL_ALLOC.store(va, Ordering::Release);
@@ -609,9 +571,8 @@ mod win_mem_audit {
 
     fn mapped_basename(addr: *mut c_void) -> String {
         let mut buf = [0u16; 512];
-        let n = unsafe {
-            K32GetMappedFileNameW(GetCurrentProcess(), addr, buf.as_mut_ptr(), buf.len() as u32)
-        } as usize;
+        let n =
+            unsafe { K32GetMappedFileNameW(GetCurrentProcess(), addr, buf.as_mut_ptr(), buf.len() as u32) } as usize;
         if n == 0 {
             return "<unknown>".to_string();
         }
@@ -622,14 +583,13 @@ mod win_mem_audit {
     pub fn dump_report(out_path: &Path) -> bool {
         IN_HOOK.with(|c| c.set(true));
 
-        let tracked_snap: HashMap<usize, ([u32; STACK_DEPTH], usize)> =
-            if let Ok(g) = TRACKED.lock() {
-                g.as_ref()
-                    .map(|m| m.iter().map(|(&k, v)| (k, (v.stack, v.alloc_base))).collect())
-                    .unwrap_or_default()
-            } else {
-                HashMap::new()
-            };
+        let tracked_snap: HashMap<usize, ([u32; STACK_DEPTH], usize)> = if let Ok(g) = TRACKED.lock() {
+            g.as_ref()
+                .map(|m| m.iter().map(|(&k, v)| (k, (v.stack, v.alloc_base))).collect())
+                .unwrap_or_default()
+        } else {
+            HashMap::new()
+        };
 
         let proc_mem = query_process_memory_mb();
         let mut priv_regions: Vec<(usize, usize, usize)> = Vec::with_capacity(32768);
@@ -643,14 +603,7 @@ mod win_mem_audit {
 
         let mut addr: usize = 0;
         let mut mbi: MemoryBasicInformation = unsafe { zeroed() };
-        while unsafe {
-            VirtualQuery(
-                addr as *const c_void,
-                &mut mbi,
-                size_of::<MemoryBasicInformation>(),
-            )
-        } != 0
-        {
+        while unsafe { VirtualQuery(addr as *const c_void, &mut mbi, size_of::<MemoryBasicInformation>()) } != 0 {
             let sz = mbi.region_size;
             if mbi.state == MEM_COMMIT {
                 match mbi.mem_type {
@@ -738,17 +691,11 @@ mod win_mem_audit {
         top_stacks.sort_unstable_by(|a, b| b.2.cmp(&a.2));
         top_stacks.truncate(60);
 
-        let mut top_images: Vec<(String, u64, u64)> = image_by_mod
-            .into_iter()
-            .map(|(k, (c, b))| (k, c, b))
-            .collect();
+        let mut top_images: Vec<(String, u64, u64)> = image_by_mod.into_iter().map(|(k, (c, b))| (k, c, b)).collect();
         top_images.sort_unstable_by(|a, b| b.2.cmp(&a.2));
         top_images.truncate(35);
 
-        let mut top_mapped: Vec<(String, u64, u64)> = mapped_by_file
-            .into_iter()
-            .map(|(k, (c, b))| (k, c, b))
-            .collect();
+        let mut top_mapped: Vec<(String, u64, u64)> = mapped_by_file.into_iter().map(|(k, (c, b))| (k, c, b)).collect();
         top_mapped.sort_unstable_by(|a, b| b.2.cmp(&a.2));
         top_mapped.truncate(25);
 
@@ -756,8 +703,14 @@ mod win_mem_audit {
         j.push_str("{\n");
         j.push_str(&format!("  \"iat_active\": {},\n", is_iat_active()));
         j.push_str(&format!("  \"process_private_mb\": {:.2},\n", proc_mem.private_mb));
-        j.push_str(&format!("  \"process_working_set_mb\": {:.2},\n", proc_mem.working_set_mb));
-        j.push_str(&format!("  \"process_peak_ws_mb\": {:.2},\n", proc_mem.peak_working_set_mb));
+        j.push_str(&format!(
+            "  \"process_working_set_mb\": {:.2},\n",
+            proc_mem.working_set_mb
+        ));
+        j.push_str(&format!(
+            "  \"process_peak_ws_mb\": {:.2},\n",
+            proc_mem.peak_working_set_mb
+        ));
         j.push_str(&format!(
             "  \"virtual_alloc_calls\": {},\n",
             STAT_ALLOC_CALLS.load(Ordering::Relaxed)
@@ -771,10 +724,7 @@ mod win_mem_audit {
             "  \"vm_commit_private_mb\": {:.2},\n",
             commit_private as f64 / (1024.0 * 1024.0)
         ));
-        j.push_str(&format!(
-            "  \"vm_commit_private_regions\": {},\n",
-            priv_regions.len()
-        ));
+        j.push_str(&format!("  \"vm_commit_private_regions\": {},\n", priv_regions.len()));
         j.push_str(&format!("  \"vm_commit_image_bytes\": {commit_image},\n"));
         j.push_str(&format!(
             "  \"vm_commit_image_mb\": {:.2},\n",
@@ -946,10 +896,7 @@ mod tests {
     #[test]
     fn aggregate_regions_reconciles_100_percent_of_client_private_bytes() {
         let mut tracked = HashMap::new();
-        tracked.insert(
-            0x1000_0000,
-            ([0x015A_6DD0, 0x015B_F960, 0, 0, 0, 0], 0x1000_0000),
-        );
+        tracked.insert(0x1000_0000, ([0x015A_6DD0, 0x015B_F960, 0, 0, 0, 0], 0x1000_0000));
         tracked.insert(0x2000_0000, ([0x015C_12E0, 0, 0, 0, 0, 0], 0x2000_0000));
         let regions = vec![
             (0x1000_0000, 0x1000_0000, 65536),

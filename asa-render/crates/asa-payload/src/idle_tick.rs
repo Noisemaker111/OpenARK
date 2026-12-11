@@ -127,7 +127,11 @@ pub enum FrameDecision {
 
 /// Idle frame period: `1 / idle_hz`, kept under `MaxUndilatedFrameTime` so `FixupDeltaSeconds` never clamps.
 pub fn idle_period_s(idle_hz: f32, max_undilated_frame_time: f32) -> f64 {
-    let hz = if idle_hz.is_finite() && idle_hz > 0.0 { idle_hz as f64 } else { DEFAULT_IDLE_HZ as f64 };
+    let hz = if idle_hz.is_finite() && idle_hz > 0.0 {
+        idle_hz as f64
+    } else {
+        DEFAULT_IDLE_HZ as f64
+    };
     let mut period = 1.0 / hz;
     if max_undilated_frame_time.is_finite() && max_undilated_frame_time > 0.0 {
         period = period.min(max_undilated_frame_time as f64 * UNDILATED_SAFETY);
@@ -165,7 +169,13 @@ pub struct IdleGovernor {
 
 impl IdleGovernor {
     pub fn new(enabled: bool, idle_hz: f32) -> Self {
-        Self { enabled, idle_hz, settled_at: None, hot_until: 0.0, hot_reason: FullReason::PacketGrace }
+        Self {
+            enabled,
+            idle_hz,
+            settled_at: None,
+            hot_until: 0.0,
+            hot_reason: FullReason::PacketGrace,
+        }
     }
 
     fn extend_hot(&mut self, until: f64, reason: FullReason) {
@@ -432,8 +442,12 @@ pub fn find_named_imports<'a>(
     wanted: &[(&str, u16)],
 ) -> Vec<ImportSlot> {
     let mut out = Vec::new();
-    let Some(e_lfanew) = read(0x3C, 4).and_then(rd_u32) else { return out };
-    let Some(sig) = read(e_lfanew, 4).and_then(rd_u32) else { return out };
+    let Some(e_lfanew) = read(0x3C, 4).and_then(rd_u32) else {
+        return out;
+    };
+    let Some(sig) = read(e_lfanew, 4).and_then(rd_u32) else {
+        return out;
+    };
     if sig != 0x0000_4550 {
         return out;
     }
@@ -442,7 +456,9 @@ pub fn find_named_imports<'a>(
         return out;
     }
     // PE32+ DataDirectory[1] (imports) at OptionalHeader + 112 + 8.
-    let Some(imp_rva) = read(opt + 120, 4).and_then(rd_u32) else { return out };
+    let Some(imp_rva) = read(opt + 120, 4).and_then(rd_u32) else {
+        return out;
+    };
     if imp_rva == 0 {
         return out;
     }
@@ -472,20 +488,32 @@ pub fn find_named_imports<'a>(
         }
         let lookup = if oft != 0 { oft } else { ft };
         for i in 0..4096usize {
-            let Some(thunk) = read(lookup + (i as u32) * 8, 8).and_then(rd_u64) else { break };
+            let Some(thunk) = read(lookup + (i as u32) * 8, 8).and_then(rd_u64) else {
+                break;
+            };
             if thunk == 0 {
                 break;
             }
             if thunk & (1u64 << 63) != 0 {
                 let ord = (thunk & 0xFFFF) as u16;
                 if let Some(&(n, _)) = wanted.iter().find(|&&(_, o)| o != 0 && o == ord) {
-                    out.push(ImportSlot { name: n.to_string(), iat_rva: ft, index: i });
+                    out.push(ImportSlot {
+                        name: n.to_string(),
+                        iat_rva: ft,
+                        index: i,
+                    });
                 }
                 continue;
             }
-            let Some(fname) = read_cstr(thunk as u32 + 2) else { continue };
+            let Some(fname) = read_cstr(thunk as u32 + 2) else {
+                continue;
+            };
             if wanted.iter().any(|&(w, _)| w == fname) {
-                out.push(ImportSlot { name: fname, iat_rva: ft, index: i });
+                out.push(ImportSlot {
+                    name: fname,
+                    iat_rva: ft,
+                    index: i,
+                });
             }
         }
     }
@@ -537,14 +565,7 @@ pub mod ws {
         pub fn socket(af: i32, ty: i32, proto: i32) -> usize;
         pub fn bind(s: usize, name: *const u8, len: i32) -> i32;
         pub fn sendto(s: usize, buf: *const u8, len: i32, flags: i32, to: *const u8, tolen: i32) -> i32;
-        pub fn recvfrom(
-            s: usize,
-            buf: *mut u8,
-            len: i32,
-            flags: i32,
-            from: *mut u8,
-            fromlen: *mut i32,
-        ) -> i32;
+        pub fn recvfrom(s: usize, buf: *mut u8, len: i32, flags: i32, from: *mut u8, fromlen: *mut i32) -> i32;
         pub fn ioctlsocket(s: usize, cmd: i32, arg: *mut u32) -> i32;
         pub fn closesocket(s: usize) -> i32;
         pub fn listen(s: usize, backlog: i32) -> i32;
@@ -614,7 +635,14 @@ pub mod ws {
             sin_zero: [0; 8],
         };
         let n = unsafe {
-            sendto(s, payload.as_ptr(), payload.len() as i32, 0, (&addr as *const SOCKADDR_IN).cast(), 16)
+            sendto(
+                s,
+                payload.as_ptr(),
+                payload.len() as i32,
+                0,
+                (&addr as *const SOCKADDR_IN).cast(),
+                16,
+            )
         };
         n == payload.len() as i32
     }
@@ -625,7 +653,14 @@ pub mod ws {
         let mut n = 0;
         while n < 1024 {
             let rc = unsafe {
-                recvfrom(s, buf.as_mut_ptr(), buf.len() as i32, 0, std::ptr::null_mut(), std::ptr::null_mut())
+                recvfrom(
+                    s,
+                    buf.as_mut_ptr(),
+                    buf.len() as i32,
+                    0,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
             };
             if rc < 0 {
                 break;
@@ -639,8 +674,12 @@ pub mod ws {
 /// Drop handles that are no longer sockets (Windows `WSAPoll` silently times out on a closed handle
 /// instead of flagging it). Returns the removed handles.
 pub fn purge_dead(set: &mut SocketSet) -> Vec<usize> {
-    let dead: Vec<usize> =
-        set.entries.iter().map(|&(s, _)| s).filter(|&s| ws::sock_type(s).is_none()).collect();
+    let dead: Vec<usize> = set
+        .entries
+        .iter()
+        .map(|&(s, _)| s)
+        .filter(|&s| ws::sock_type(s).is_none())
+        .collect();
     for s in &dead {
         set.remove(*s);
     }
@@ -664,14 +703,26 @@ pub struct WaitOutcome {
 /// `dead` lists hung-up/errored/closed handles: the caller mutes those that are still sockets
 /// (`SockKind::Muted`) and forgets the rest.
 pub fn wait_for_activity(set: &SocketSet, wake_sock: usize, timeout_ms: i32) -> WaitOutcome {
-    let polled: Vec<(usize, SockKind)> =
-        set.entries.iter().copied().filter(|&(_, k)| k != SockKind::Muted).collect();
+    let polled: Vec<(usize, SockKind)> = set
+        .entries
+        .iter()
+        .copied()
+        .filter(|&(_, k)| k != SockKind::Muted)
+        .collect();
     let mut fds: Vec<ws::WSAPOLLFD> = Vec::with_capacity(polled.len() + 1);
     for &(s, _) in &polled {
-        fds.push(ws::WSAPOLLFD { fd: s, events: ws::POLLRDNORM, revents: 0 });
+        fds.push(ws::WSAPOLLFD {
+            fd: s,
+            events: ws::POLLRDNORM,
+            revents: 0,
+        });
     }
     if wake_sock != 0 {
-        fds.push(ws::WSAPOLLFD { fd: wake_sock, events: ws::POLLRDNORM, revents: 0 });
+        fds.push(ws::WSAPOLLFD {
+            fd: wake_sock,
+            events: ws::POLLRDNORM,
+            revents: 0,
+        });
     }
     let mut out = WaitOutcome::default();
     if fds.is_empty() {
@@ -797,7 +848,9 @@ fn engine_game_world(engine: usize) -> usize {
         return 0;
     }
     let n = unsafe { *((engine + layout::ENGINE_WORLD_LIST_NUM) as *const i32) };
-    let data = checked(7, unsafe { *((engine + layout::ENGINE_WORLD_LIST_DATA) as *const usize) });
+    let data = checked(7, unsafe {
+        *((engine + layout::ENGINE_WORLD_LIST_DATA) as *const usize)
+    });
     if data == 0 || !(1..=16).contains(&n) {
         return 0;
     }
@@ -848,15 +901,18 @@ fn observe_world(engine: usize) -> (WorldObs, f64, f64) {
     let gm = checked(2, rd(world, layout::WORLD_AUTHORITY_GAME_MODE));
     let gs = checked(3, rd(world, layout::WORLD_GAME_STATE));
     let lvl = checked(4, rd(world, layout::WORLD_PERSISTENT_LEVEL));
-    let ws_ptr = if lvl != 0 { checked(5, rd(lvl, layout::LEVEL_WORLD_SETTINGS)) } else { 0 };
+    let ws_ptr = if lvl != 0 {
+        checked(5, rd(lvl, layout::LEVEL_WORLD_SETTINGS))
+    } else {
+        0
+    };
     if LOGGED_WORLD.swap(world, Ordering::Relaxed) != world {
         log(&format!(
             "IDLE_TICK world=0x{world:X} net=0x{net:X} gm=0x{gm:X} gs=0x{gs:X} level=0x{lvl:X} ws=0x{ws_ptr:X}"
         ));
     }
     if net != 0 {
-        obs.client_connections =
-            unsafe { *((net + layout::NET_DRIVER_CLIENT_CONNECTIONS + 8) as *const i32) };
+        obs.client_connections = unsafe { *((net + layout::NET_DRIVER_CLIENT_CONNECTIONS + 8) as *const i32) };
     }
     if gm != 0 {
         let p = gm as *const u8;
@@ -1091,7 +1147,9 @@ fn idle_frame(engine: usize, engine_rate: f32, delta_pre: f32) {
     // Periodic stats line (bench logs survive abrupt exits).
     let last = LAST_STATS_LOG_US.load(Ordering::Relaxed);
     if now_us.saturating_sub(last) >= 15_000_000
-        && LAST_STATS_LOG_US.compare_exchange(last, now_us, Ordering::AcqRel, Ordering::Relaxed).is_ok()
+        && LAST_STATS_LOG_US
+            .compare_exchange(last, now_us, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
     {
         let dead = SOCKETS.lock().map(|mut s| purge_dead(&mut s)).unwrap_or_default();
         for s in dead {
@@ -1102,8 +1160,7 @@ fn idle_frame(engine: usize, engine_rate: f32, delta_pre: f32) {
 }
 
 unsafe extern "C" fn hook_get_max_tick_rate(this: usize, delta: f32, allow_smoothing: u8) -> f32 {
-    let orig: FnGetMaxTickRate =
-        unsafe { std::mem::transmute(ORIG_GET_MAX_TICK_RATE.load(Ordering::Acquire)) };
+    let orig: FnGetMaxTickRate = unsafe { std::mem::transmute(ORIG_GET_MAX_TICK_RATE.load(Ordering::Acquire)) };
     let rate = unsafe { orig(this, delta, allow_smoothing) };
     // Only `UEngine::UpdateTimeAndHandleMaxTickRate` passes `bAllowFrameRateSmoothing == true` (0x0329E022).
     if allow_smoothing == 0 {
@@ -1129,7 +1186,11 @@ fn log_stats(obs: &WorldObs) {
         }
     }
     let ppm = STAT_CLOCK_PPM.load(Ordering::Relaxed);
-    let clock = if ppm == i64::MIN { "n/a".to_string() } else { format!("{:.6}", 1.0 + ppm as f64 / 1e6) };
+    let clock = if ppm == i64::MIN {
+        "n/a".to_string()
+    } else {
+        format!("{:.6}", 1.0 + ppm as f64 / 1e6)
+    };
     let wakes_by = WAKE_BY_SOCKET.lock().map(|w| w.clone()).unwrap_or_default();
     let socks = SOCKETS
         .lock()
@@ -1144,10 +1205,21 @@ fn log_stats(obs: &WorldObs) {
                 .join(",")
         })
         .unwrap_or_default();
-    let enabled = GOVERNOR.lock().ok().and_then(|g| g.as_ref().map(|g| g.enabled)).unwrap_or(false);
+    let enabled = GOVERNOR
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|g| g.enabled))
+        .unwrap_or(false);
     let (idle_rate, idle_loss, stock_loss, audited_idle) = CLOCK
         .lock()
-        .map(|c| (c.idle_world_rate(), c.idle_clamp_loss(), c.stock_clamp_loss(), c.idle_frames()))
+        .map(|c| {
+            (
+                c.idle_world_rate(),
+                c.idle_clamp_loss(),
+                c.stock_clamp_loss(),
+                c.idle_frames(),
+            )
+        })
         .unwrap_or((None, 0.0, 0.0, 0));
     let idle_rate = idle_rate.map_or("n/a".to_string(), |r| format!("{r:.6}"));
     log(&format!(
@@ -1221,13 +1293,21 @@ pub fn install(h: &HostApi) {
     let expected = h.exe_base + funcs::GAME_ENGINE_GET_MAX_TICK_RATE as usize;
     let slot = (vtables::GET_MAX_TICK_RATE_SLOT_OFFSET / 8) as usize;
     let mut vt_ok = 0;
-    for entry in [vtables::GAME_ENGINE_GET_MAX_TICK_RATE_ENTRY, vtables::SHOOTER_ENGINE_GET_MAX_TICK_RATE_ENTRY] {
+    for entry in [
+        vtables::GAME_ENGINE_GET_MAX_TICK_RATE_ENTRY,
+        vtables::SHOOTER_ENGINE_GET_MAX_TICK_RATE_ENTRY,
+    ] {
         let entry_addr = h.exe_base + entry as usize;
         let cur = unsafe { *(entry_addr as *const usize) };
         let vt_base = entry_addr - vtables::GET_MAX_TICK_RATE_SLOT_OFFSET as usize;
         // `cur` may already be a loader stub after a hot-reload; the registry keeps the original.
         let rc = unsafe {
-            (h.hook_vtable_slot)(vt_base, slot, hook_get_max_tick_rate as *const () as usize, &ORIG_GET_MAX_TICK_RATE)
+            (h.hook_vtable_slot)(
+                vt_base,
+                slot,
+                hook_get_max_tick_rate as *const () as usize,
+                &ORIG_GET_MAX_TICK_RATE,
+            )
         };
         let orig = ORIG_GET_MAX_TICK_RATE.load(Ordering::Acquire);
         if rc == 0 && orig == expected {
@@ -1315,7 +1395,10 @@ mod tests {
 
     fn settled_gov() -> (IdleGovernor, f64) {
         let mut g = IdleGovernor::new(true, DEFAULT_IDLE_HZ);
-        assert_eq!(g.decide(0.0, &empty_obs(), 30.0, 0.001, true), FrameDecision::Full(FullReason::SettleGrace));
+        assert_eq!(
+            g.decide(0.0, &empty_obs(), 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::SettleGrace)
+        );
         (g, SETTLE_GRACE_S + 0.01)
     }
 
@@ -1348,11 +1431,23 @@ mod tests {
         let mut g = IdleGovernor::new(true, DEFAULT_IDLE_HZ);
         let mut o = empty_obs();
         o.startup_settled = false;
-        assert_eq!(g.decide(0.0, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::NotSettled));
+        assert_eq!(
+            g.decide(0.0, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::NotSettled)
+        );
         o.startup_settled = true;
-        assert_eq!(g.decide(1.0, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::SettleGrace));
-        assert_eq!(g.decide(1.0 + SETTLE_GRACE_S - 0.1, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::SettleGrace));
-        assert!(matches!(g.decide(1.0 + SETTLE_GRACE_S + 0.1, &o, 30.0, 0.001, true), FrameDecision::Idle { .. }));
+        assert_eq!(
+            g.decide(1.0, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::SettleGrace)
+        );
+        assert_eq!(
+            g.decide(1.0 + SETTLE_GRACE_S - 0.1, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::SettleGrace)
+        );
+        assert!(matches!(
+            g.decide(1.0 + SETTLE_GRACE_S + 0.1, &o, 30.0, 0.001, true),
+            FrameDecision::Idle { .. }
+        ));
     }
 
     #[test]
@@ -1362,34 +1457,76 @@ mod tests {
         assert!(matches!(g.decide(t, &o, 30.0, 0.001, true), FrameDecision::Idle { .. }));
 
         o.client_connections = 1;
-        assert_eq!(g.decide(t + 1.0, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::Players));
+        assert_eq!(
+            g.decide(t + 1.0, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::Players)
+        );
         o.client_connections = 0;
         // Last player left: full rate for PLAYER_GRACE_S.
-        assert_eq!(g.decide(t + 2.0, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::PlayerGrace));
-        assert_eq!(g.decide(t + 1.0 + PLAYER_GRACE_S - 0.01, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::PlayerGrace));
-        assert!(matches!(g.decide(t + 1.0 + PLAYER_GRACE_S + 0.01, &o, 30.0, 0.001, true), FrameDecision::Idle { .. }));
+        assert_eq!(
+            g.decide(t + 2.0, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::PlayerGrace)
+        );
+        assert_eq!(
+            g.decide(t + 1.0 + PLAYER_GRACE_S - 0.01, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::PlayerGrace)
+        );
+        assert!(matches!(
+            g.decide(t + 1.0 + PLAYER_GRACE_S + 0.01, &o, 30.0, 0.001, true),
+            FrameDecision::Idle { .. }
+        ));
 
         let t2 = t + 100.0;
         o.active_npcs = 120; // `server:heavy` admin-spawned active dinos with 0 players.
-        assert_eq!(g.decide(t2, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::ActiveNpcs));
+        assert_eq!(
+            g.decide(t2, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::ActiveNpcs)
+        );
         o.active_npcs = 0;
         o.active_tamed_npcs = 3;
-        assert_eq!(g.decide(t2 + 0.1, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::ActiveNpcs));
+        assert_eq!(
+            g.decide(t2 + 0.1, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::ActiveNpcs)
+        );
         o.active_tamed_npcs = 0;
-        assert_eq!(g.decide(t2 + 0.2, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::NpcGrace));
-        assert!(matches!(g.decide(t2 + 0.1 + ACTIVE_NPC_GRACE_S + 0.01, &o, 30.0, 0.001, true), FrameDecision::Idle { .. }));
+        assert_eq!(
+            g.decide(t2 + 0.2, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::NpcGrace)
+        );
+        assert!(matches!(
+            g.decide(t2 + 0.1 + ACTIVE_NPC_GRACE_S + 0.01, &o, 30.0, 0.001, true),
+            FrameDecision::Idle { .. }
+        ));
 
         for bad in [
-            WorldObs { client_connections: -1, ..empty_obs() },
-            WorldObs { active_npcs: -1, ..empty_obs() },
-            WorldObs { active_tamed_npcs: -1, ..empty_obs() },
+            WorldObs {
+                client_connections: -1,
+                ..empty_obs()
+            },
+            WorldObs {
+                active_npcs: -1,
+                ..empty_obs()
+            },
+            WorldObs {
+                active_tamed_npcs: -1,
+                ..empty_obs()
+            },
         ] {
-            assert_eq!(g.decide(t2 + 50.0, &bad, 30.0, 0.001, true), FrameDecision::Full(FullReason::Unknown));
+            assert_eq!(
+                g.decide(t2 + 50.0, &bad, 30.0, 0.001, true),
+                FrameDecision::Full(FullReason::Unknown)
+            );
         }
         // No captured game socket -> no wake-on-packet -> never idle.
-        assert_eq!(g.decide(t2 + 50.0, &o, 30.0, 0.001, false), FrameDecision::Full(FullReason::NoWakeSocket));
+        assert_eq!(
+            g.decide(t2 + 50.0, &o, 30.0, 0.001, false),
+            FrameDecision::Full(FullReason::NoWakeSocket)
+        );
         // Long frame -> engine would not re-read its clock -> never idle.
-        assert_eq!(g.decide(t2 + 50.0, &o, 30.0, 0.04, true), FrameDecision::Full(FullReason::EngineBusy));
+        assert_eq!(
+            g.decide(t2 + 50.0, &o, 30.0, 0.04, true),
+            FrameDecision::Full(FullReason::EngineBusy)
+        );
     }
 
     #[test]
@@ -1397,16 +1534,28 @@ mod tests {
         let (mut g, t) = settled_gov();
         let o = empty_obs();
         g.on_game_packet(t);
-        assert_eq!(g.decide(t + 0.01, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::PacketGrace));
-        assert_eq!(g.decide(t + PACKET_GRACE_S - 0.01, &o, 30.0, 0.001, true), FrameDecision::Full(FullReason::PacketGrace));
-        assert!(matches!(g.decide(t + PACKET_GRACE_S + 0.01, &o, 30.0, 0.001, true), FrameDecision::Idle { .. }));
+        assert_eq!(
+            g.decide(t + 0.01, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::PacketGrace)
+        );
+        assert_eq!(
+            g.decide(t + PACKET_GRACE_S - 0.01, &o, 30.0, 0.001, true),
+            FrameDecision::Full(FullReason::PacketGrace)
+        );
+        assert!(matches!(
+            g.decide(t + PACKET_GRACE_S + 0.01, &o, 30.0, 0.001, true),
+            FrameDecision::Idle { .. }
+        ));
     }
 
     #[test]
     fn disabled_governor_is_pure_stock() {
         let mut g = IdleGovernor::new(false, DEFAULT_IDLE_HZ);
         for i in 0..100 {
-            assert_eq!(g.decide(i as f64, &empty_obs(), 30.0, 0.001, true), FrameDecision::Full(FullReason::Disabled));
+            assert_eq!(
+                g.decide(i as f64, &empty_obs(), 30.0, 0.001, true),
+                FrameDecision::Full(FullReason::Disabled)
+            );
         }
     }
 
@@ -1437,16 +1586,29 @@ mod tests {
                 idle_frames += 1;
             }
             let wait_time = (1.0 / engine_rate as f64 - delta_pre as f64).max(0.0);
-            assert!(wait_time > 0.0, "engine must always re-read the clock after an idle wait");
+            assert!(
+                wait_time > 0.0,
+                "engine must always re-read the clock after an idle wait"
+            );
             wall += wait_time;
             let delta_seconds = wall - last_real;
-            assert!(delta_seconds <= 0.4 * UNDILATED_SAFETY + 1e-9, "frame {frames} dt {delta_seconds}");
+            assert!(
+                delta_seconds <= 0.4 * UNDILATED_SAFETY + 1e-9,
+                "frame {frames} dt {delta_seconds}"
+            );
             world += delta_seconds;
             last_real = wall;
             frames += 1;
         }
-        assert!((world - (wall - start_wall)).abs() < 1e-9, "world clock drifted: {world} vs {}", wall - start_wall);
-        assert!(idle_frames > 300, "expected ~3 Hz idle after settle grace, got {idle_frames} in {frames}");
+        assert!(
+            (world - (wall - start_wall)).abs() < 1e-9,
+            "world clock drifted: {world} vs {}",
+            wall - start_wall
+        );
+        assert!(
+            idle_frames > 300,
+            "expected ~3 Hz idle after settle grace, got {idle_frames} in {frames}"
+        );
         // 10 s settle grace at 30 Hz (~300 frames) + ~110 s at ~3 Hz (~365 frames incl. early wakes).
         let fps = frames as f64 / (wall - start_wall);
         assert!(fps < 6.0, "idle fps {fps}");
@@ -1514,11 +1676,21 @@ mod tests {
 
     #[test]
     fn cmdline_gates_and_port_parse() {
-        assert!(cmdline_allows_idle("ArkAscendedServer.exe TheIsland_WP?listen?Port=7777 -log"));
-        assert!(!cmdline_allows_idle("ArkAscendedServer.exe TheIsland_WP?listen -DynamicTargetFPS=30"));
+        assert!(cmdline_allows_idle(
+            "ArkAscendedServer.exe TheIsland_WP?listen?Port=7777 -log"
+        ));
+        assert!(!cmdline_allows_idle(
+            "ArkAscendedServer.exe TheIsland_WP?listen -DynamicTargetFPS=30"
+        ));
         assert!(!cmdline_allows_idle("ArkAscendedServer.exe TheIsland_WP -benchmark"));
-        assert_eq!(parse_game_port("TheIsland_WP?listen?Port=17777?QueryPort=37015?RCONPort=32330"), 17777);
-        assert_eq!(parse_game_port("TheIsland_WP?listen?QueryPort=27015?RCONPort=27020?Port=7877"), 7877);
+        assert_eq!(
+            parse_game_port("TheIsland_WP?listen?Port=17777?QueryPort=37015?RCONPort=32330"),
+            17777
+        );
+        assert_eq!(
+            parse_game_port("TheIsland_WP?listen?QueryPort=27015?RCONPort=27020?Port=7877"),
+            7877
+        );
         assert_eq!(parse_game_port("TheIsland_WP?listen?RCONPort=27020"), 7777);
         assert_eq!(parse_game_port("TheIsland_WP?listen -Port=7790"), 7790);
     }
@@ -1615,7 +1787,10 @@ mod tests {
         assert_eq!(unsafe { ws::listen(l, 4) }, 0);
         let port = ws::local_port(l).unwrap();
         let c = unsafe { ws::socket(ws::AF_INET, ws::SOCK_STREAM, 6) };
-        let to = ws::SOCKADDR_IN { sin_port: port.to_be(), ..any };
+        let to = ws::SOCKADDR_IN {
+            sin_port: port.to_be(),
+            ..any
+        };
         assert_eq!(unsafe { ws::connect(c, (&to as *const ws::SOCKADDR_IN).cast(), 16) }, 0);
         let a = unsafe { ws::accept(l, std::ptr::null_mut(), std::ptr::null_mut()) };
         assert_ne!(a, ws::INVALID_SOCKET);
@@ -1625,7 +1800,11 @@ mod tests {
         set.insert(c, SockKind::Tcp);
         let out = wait_for_activity(&set, 0, 200);
         assert!(!out.timed_out && !out.game, "hang-up must be visible: {out:?}");
-        assert_eq!(ws::sock_type(c), Some(ws::SOCK_STREAM), "still a socket -> mute, not forget");
+        assert_eq!(
+            ws::sock_type(c),
+            Some(ws::SOCK_STREAM),
+            "still a socket -> mute, not forget"
+        );
         assert!(set.mute(c));
         assert!(!set.mute(c), "mute is idempotent");
         assert!(set.contains(c), "muted socket stays known so it is not recaptured");
@@ -1676,8 +1855,16 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                ImportSlot { name: "select".into(), iat_rva: ws_ft, index: 1 },
-                ImportSlot { name: "recvfrom".into(), iat_rva: ws_ft, index: 2 },
+                ImportSlot {
+                    name: "select".into(),
+                    iat_rva: ws_ft,
+                    index: 1
+                },
+                ImportSlot {
+                    name: "recvfrom".into(),
+                    iat_rva: ws_ft,
+                    index: 2
+                },
             ]
         );
         // Ordinal imports (`#3` = closesocket) resolve through the ordinal table.
@@ -1685,8 +1872,16 @@ mod tests {
         assert_eq!(
             got,
             vec![
-                ImportSlot { name: "closesocket".into(), iat_rva: ws_ft, index: 0 },
-                ImportSlot { name: "recvfrom".into(), iat_rva: ws_ft, index: 2 },
+                ImportSlot {
+                    name: "closesocket".into(),
+                    iat_rva: ws_ft,
+                    index: 0
+                },
+                ImportSlot {
+                    name: "recvfrom".into(),
+                    iat_rva: ws_ft,
+                    index: 2
+                },
             ]
         );
         // Matching the real WS2_32 ordinal table.

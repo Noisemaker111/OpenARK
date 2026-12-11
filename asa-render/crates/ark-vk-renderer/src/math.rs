@@ -49,11 +49,7 @@ pub const fn mat4_identity() -> Mat4 {
 
 #[inline]
 pub const fn mat3x4_identity() -> Mat3x4 {
-    [
-        [1.0, 0.0, 0.0, 0.0],
-        [0.0, 1.0, 0.0, 0.0],
-        [0.0, 0.0, 1.0, 0.0],
-    ]
+    [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
 }
 
 #[inline]
@@ -81,10 +77,7 @@ pub fn mat4_mul(a: &Mat4, b: &Mat4) -> Mat4 {
     let mut out = [[0.0f32; 4]; 4];
     for c in 0..4 {
         for r in 0..4 {
-            out[c][r] = a[0][r] * b[c][0]
-                + a[1][r] * b[c][1]
-                + a[2][r] * b[c][2]
-                + a[3][r] * b[c][3];
+            out[c][r] = a[0][r] * b[c][0] + a[1][r] * b[c][1] + a[2][r] * b[c][2] + a[3][r] * b[c][3];
         }
     }
     out
@@ -126,14 +119,7 @@ pub fn mat4_perspective_rh_zo(fov_y_rad: f32, aspect: f32, z_near: f32, z_far: f
 }
 
 /// Right-handed orthographic projection mapping depth to `[0.0, 1.0]` for directional shadow maps.
-pub fn mat4_ortho_rh_zo(
-    left: f32,
-    right: f32,
-    bottom: f32,
-    top: f32,
-    z_near: f32,
-    z_far: f32,
-) -> Mat4 {
+pub fn mat4_ortho_rh_zo(left: f32, right: f32, bottom: f32, top: f32, z_near: f32, z_far: f32) -> Mat4 {
     let rml = 1.0 / (right - left);
     let tmb = 1.0 / (top - bottom);
     let nmf = 1.0 / (z_near - z_far);
@@ -141,12 +127,7 @@ pub fn mat4_ortho_rh_zo(
         [2.0 * rml, 0.0, 0.0, 0.0],
         [0.0, 2.0 * tmb, 0.0, 0.0],
         [0.0, 0.0, nmf, 0.0],
-        [
-            -(right + left) * rml,
-            -(top + bottom) * tmb,
-            z_near * nmf,
-            1.0,
-        ],
+        [-(right + left) * rml, -(top + bottom) * tmb, z_near * nmf, 1.0],
     ]
 }
 

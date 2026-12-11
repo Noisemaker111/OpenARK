@@ -114,19 +114,11 @@ fn read_u64_le(b: &[u8], off: usize) -> io::Result<u64> {
 }
 
 fn read_u40_be(b: &[u8]) -> u64 {
-    ((b[0] as u64) << 32)
-        | ((b[1] as u64) << 24)
-        | ((b[2] as u64) << 16)
-        | ((b[3] as u64) << 8)
-        | (b[4] as u64)
+    ((b[0] as u64) << 32) | ((b[1] as u64) << 24) | ((b[2] as u64) << 16) | ((b[3] as u64) << 8) | (b[4] as u64)
 }
 
 fn read_u40_le(b: &[u8]) -> u64 {
-    (b[0] as u64)
-        | ((b[1] as u64) << 8)
-        | ((b[2] as u64) << 16)
-        | ((b[3] as u64) << 24)
-        | ((b[4] as u64) << 32)
+    (b[0] as u64) | ((b[1] as u64) << 8) | ((b[2] as u64) << 16) | ((b[3] as u64) << 24) | ((b[4] as u64) << 32)
 }
 
 fn read_u24_le(b: &[u8]) -> u32 {
@@ -306,11 +298,7 @@ impl IoStoreContainer {
         let first = (ol.offset / bs) as usize;
         let last = ((ol.offset + ol.length - 1) / bs) as usize;
         let end = (last + 1).min(self.compression_blocks.len());
-        if first <= end {
-            Some(first..end)
-        } else {
-            None
-        }
+        if first <= end { Some(first..end) } else { None }
     }
 
     /// Return the effective `.ucas` size (disk size if present, else `.utoc`-derived 16-byte aligned virtual size).
@@ -380,7 +368,10 @@ impl IoStoreContainer {
     /// Read the exact raw stored bytes of a single `.ucas` compression block.
     pub fn read_raw_block(&self, file: &mut File, block_idx: usize) -> io::Result<Vec<u8>> {
         let blk = self.compression_blocks.get(block_idx).ok_or_else(|| {
-            io::Error::new(io::ErrorKind::InvalidInput, format!("block_idx {block_idx} out of range"))
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("block_idx {block_idx} out of range"),
+            )
         })?;
         file.seek(SeekFrom::Start(blk.offset))?;
         let mut buf = vec![0u8; blk.compressed_size as usize];

@@ -99,8 +99,7 @@ pub struct EXCEPTION_POINTERS {
     pub ContextRecord: *mut CONTEXT,
 }
 
-pub type PVECTORED_EXCEPTION_HANDLER =
-    Option<unsafe extern "system" fn(info: *mut EXCEPTION_POINTERS) -> i32>;
+pub type PVECTORED_EXCEPTION_HANDLER = Option<unsafe extern "system" fn(info: *mut EXCEPTION_POINTERS) -> i32>;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -137,11 +136,7 @@ extern "system" {
     pub fn SetFilePointer(h: HANDLE, dist: i32, dist_hi: *mut i32, method: DWORD) -> DWORD;
     pub fn WriteFile(h: HANDLE, buf: *const u8, len: DWORD, written: *mut DWORD, ov: PVOID) -> BOOL;
     pub fn CloseHandle(h: HANDLE) -> BOOL;
-    pub fn RtlLookupFunctionEntry(
-        pc: u64,
-        image_base: *mut u64,
-        history_table: PVOID,
-    ) -> *const RUNTIME_FUNCTION;
+    pub fn RtlLookupFunctionEntry(pc: u64, image_base: *mut u64, history_table: PVOID) -> *const RUNTIME_FUNCTION;
     pub fn RtlVirtualUnwind(
         handler_type: u32,
         image_base: u64,

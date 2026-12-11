@@ -1172,12 +1172,7 @@ pub fn verify_single_spec(pe: &Pe64<'_>, spec: BinaryOffsetSpec) -> VerifiedSpec
     };
     let end = (off + 32).min(pe.data.len());
     let code = &pe.data[off..end];
-    let mut decoder = Decoder::with_ip(
-        64,
-        code,
-        pe.image_base + spec.anchor_rva as u64,
-        DecoderOptions::NONE,
-    );
+    let mut decoder = Decoder::with_ip(64, code, pe.image_base + spec.anchor_rva as u64, DecoderOptions::NONE);
     let insn = decoder.decode();
     if insn.is_invalid() {
         return VerifiedSpecResult {
@@ -1402,10 +1397,7 @@ pub fn verify_specs_on_pe(pe: &Pe64<'_>, specs: &[BinaryOffsetSpec]) -> ClientVe
         && pe.size_of_image == CLIENT_EXPECTED_IMAGE_SIZE
         && pe.entry_point_rva == CLIENT_EXPECTED_ENTRY_RVA;
 
-    let results: Vec<VerifiedSpecResult> = specs
-        .iter()
-        .map(|&spec| verify_single_spec(pe, spec))
-        .collect();
+    let results: Vec<VerifiedSpecResult> = specs.iter().map(|&spec| verify_single_spec(pe, spec)).collect();
 
     ClientVerifyReport {
         exe_timestamp: pe.timestamp,
@@ -1417,10 +1409,7 @@ pub fn verify_specs_on_pe(pe: &Pe64<'_>, specs: &[BinaryOffsetSpec]) -> ClientVe
     }
 }
 
-pub fn verify_specs_on_file(
-    exe_path: &Path,
-    specs: &[BinaryOffsetSpec],
-) -> Result<ClientVerifyReport, String> {
+pub fn verify_specs_on_file(exe_path: &Path, specs: &[BinaryOffsetSpec]) -> Result<ClientVerifyReport, String> {
     let mmap = MmapFile::open(exe_path)?;
     let pe = Pe64::parse(mmap.as_slice())?;
     Ok(verify_specs_on_pe(&pe, specs))
@@ -1606,10 +1595,7 @@ pub fn run_verify_client(exe_path: &Path, json_mode: bool) -> Result<(), String>
         ));
     }
     if report.failed_count() > 0 {
-        return Err(format!(
-            "{} client verification failure(s)",
-            report.failed_count()
-        ));
+        return Err(format!("{} client verification failure(s)", report.failed_count()));
     }
     Ok(())
 }
@@ -1641,11 +1627,9 @@ pub fn run_verify_client_render(
         }
         let code = emit_render_structs_rust(&report);
         if let Some(parent) = out_path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| format!("create_dir_all {}: {e}", parent.display()))?;
+            fs::create_dir_all(parent).map_err(|e| format!("create_dir_all {}: {e}", parent.display()))?;
         }
-        fs::write(out_path, code.as_bytes())
-            .map_err(|e| format!("write {}: {e}", out_path.display()))?;
+        fs::write(out_path, code.as_bytes()).map_err(|e| format!("write {}: {e}", out_path.display()))?;
     }
 
     if emit_rust_stdout {
@@ -1718,33 +1702,23 @@ mod tests {
         if !client_exe.exists() {
             return;
         }
-        let core_report =
-            verify_specs_on_file(&client_exe, CLIENT_CORE_SPECS).expect("verify client core");
+        let core_report = verify_specs_on_file(&client_exe, CLIENT_CORE_SPECS).expect("verify client core");
         assert!(core_report.identity_ok, "client PE identity mismatch");
         assert_eq!(
             core_report.failed_count(),
             0,
             "client core verify failures: {:?}",
-            core_report
-                .results
-                .iter()
-                .filter(|r| !r.matched)
-                .collect::<Vec<_>>()
+            core_report.results.iter().filter(|r| !r.matched).collect::<Vec<_>>()
         );
         assert_eq!(core_report.passed_count(), CLIENT_CORE_SPECS.len());
 
-        let render_report = verify_specs_on_file(&client_exe, CLIENT_RENDER_SPECS)
-            .expect("verify client-render");
+        let render_report = verify_specs_on_file(&client_exe, CLIENT_RENDER_SPECS).expect("verify client-render");
         assert!(render_report.identity_ok);
         assert_eq!(
             render_report.failed_count(),
             0,
             "client-render verify failures: {:?}",
-            render_report
-                .results
-                .iter()
-                .filter(|r| !r.matched)
-                .collect::<Vec<_>>()
+            render_report.results.iter().filter(|r| !r.matched).collect::<Vec<_>>()
         );
         assert_eq!(render_report.passed_count(), CLIENT_RENDER_SPECS.len());
         assert!(

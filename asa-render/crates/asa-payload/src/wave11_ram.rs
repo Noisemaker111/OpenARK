@@ -137,11 +137,7 @@ fn valid_ptr(p: usize) -> bool {
 
 /// Pure policy deciding whether Wave 11 direct-link hibernation should activate.
 /// Default ON; `ASA_WAVE11=0`, `ASA_NO_HIBERNATION=1`, or `-PreventHibernation` opt out.
-pub fn should_enable_wave11(
-    env_wave11: Option<&str>,
-    env_no_hibernation: Option<&str>,
-    cmdline: &str,
-) -> bool {
+pub fn should_enable_wave11(env_wave11: Option<&str>, env_no_hibernation: Option<&str>, cmdline: &str) -> bool {
     if env_wave11 == Some("0") {
         return false;
     }
@@ -372,10 +368,7 @@ impl ZmNameIndex {
 
 /// Lowercased leaf of a UE object path (`/Game/X.X:PersistentLevel.Foo_C_3` -> `foo_c_3`).
 pub fn ue_path_leaf(name: &str) -> String {
-    name.rsplit(['.', ':', '/'])
-        .next()
-        .unwrap_or(name)
-        .to_ascii_lowercase()
+    name.rsplit(['.', ':', '/']).next().unwrap_or(name).to_ascii_lowercase()
 }
 
 /// Pure conservation model for `ANPCZoneManager::DirectLinkDinoCount` across spawn/wake/stasis/kill/resync.
@@ -543,8 +536,7 @@ unsafe fn direct_spawn_weight_by_path(exe_base: usize, class_path: &str) -> Opti
     };
     let set_path: FnSoftObjectPathSetPath =
         unsafe { std::mem::transmute(exe_base + funcs::SOFT_OBJECT_PATH_SET_PATH as usize) };
-    let fmem_free: FnFMemoryFree =
-        unsafe { std::mem::transmute(exe_base + funcs::FMEMORY_FREE as usize) };
+    let fmem_free: FnFMemoryFree = unsafe { std::mem::transmute(exe_base + funcs::FMEMORY_FREE as usize) };
 
     unsafe { set_path(&mut soft_cls.soft_path, &view) };
     let class = unsafe { prepare_direct_spawn_class(exe_base, &soft_cls, false) };
@@ -627,7 +619,10 @@ unsafe fn for_each_zone_manager(exe_base: usize, mut f: impl FnMut(usize)) {
             if !valid_ptr(cls) {
                 continue;
             }
-            if *cls_cache.entry(cls).or_insert_with(|| unsafe { is_subclass(cls, zm_cls) }) {
+            if *cls_cache
+                .entry(cls)
+                .or_insert_with(|| unsafe { is_subclass(cls, zm_cls) })
+            {
                 f(obj);
             }
         }
@@ -659,9 +654,7 @@ unsafe fn index_zm(exe_base: usize, index: &mut ZmNameIndex, zm: usize) {
 /// own FName leaf matches the name we looked up (guards against a destroyed/reused manager slot).
 unsafe fn zm_still_matches(exe_base: usize, zm: usize, wanted_leaf: &str) -> bool {
     let eligible = unsafe { check_zm_eligible(zm) };
-    eligible
-        && unsafe { read_obj_fname(exe_base, zm) }
-            .is_some_and(|l| l.eq_ignore_ascii_case(wanted_leaf))
+    eligible && unsafe { read_obj_fname(exe_base, zm) }.is_some_and(|l| l.eq_ignore_ascii_case(wanted_leaf))
 }
 
 /// Resolve a hibernated entity's manager name through the cached index (one `GUObjectArray` walk per
@@ -682,11 +675,7 @@ unsafe fn resolve_zm_cached(exe_base: usize, zm_name: &str) -> Option<usize> {
 }
 
 /// Decode `(zm_name, cls_name)` from a spawn-data `FHibernationEntity*` (`[entity+0x30] >= 13 && [entity+0x40] == 0`).
-unsafe fn decode_spawn_data_entity_names(
-    exe_base: usize,
-    hiber_mgr: usize,
-    entity: usize,
-) -> Option<(String, String)> {
+unsafe fn decode_spawn_data_entity_names(exe_base: usize, hiber_mgr: usize, entity: usize) -> Option<(String, String)> {
     if !valid_ptr(entity) || !is_range_readable(entity + ENTITY_SPAWN_BYTES_DATA_OFF, 0x20) {
         return None;
     }
@@ -706,8 +695,7 @@ unsafe fn decode_spawn_data_entity_names(
     Some((zm_name, cls_name))
 }
 
-type FnAddSpawnedDino =
-    unsafe extern "C" fn(hiber_mgr: usize, spawn_data: usize, zm: usize, zone_info: usize);
+type FnAddSpawnedDino = unsafe extern "C" fn(hiber_mgr: usize, spawn_data: usize, zm: usize, zone_info: usize);
 type FnAwakenSpawnData = unsafe extern "C" fn(hiber_mgr: usize, entity: usize) -> u8;
 type FnPrimalDinoStasis = unsafe extern "C" fn(dino: usize);
 type FnResyncZoneVolumes = unsafe extern "C" fn(game_mode: usize, world: usize);
@@ -721,8 +709,7 @@ unsafe extern "C" fn hook_add_spawned_dino_to_hibernation(
     zm: usize,
     zone_info: usize,
 ) {
-    let orig: FnAddSpawnedDino =
-        unsafe { std::mem::transmute(ORIG_ADD_SPAWNED_DINO.load(Ordering::Acquire)) };
+    let orig: FnAddSpawnedDino = unsafe { std::mem::transmute(ORIG_ADD_SPAWNED_DINO.load(Ordering::Acquire)) };
     LAST_HIBER_MGR.store(hiber_mgr, Ordering::Release);
 
     // Vanilla never routes a direct-link manager here (the gate skips it), so any eligible manager
@@ -771,17 +758,13 @@ unsafe extern "C" fn hook_add_spawned_dino_to_hibernation(
 /// Pre-subtracts `weight` from `zm->DirectLinkDinoCount` before `orig` calls `0x05A25850` (which
 /// spawns the live cave dino and re-adds `+weight`, keeping net delta 0 on success and `-weight` on failure).
 unsafe extern "C" fn hook_awaken_spawn_data(hiber_mgr: usize, entity: usize) -> u8 {
-    let orig: FnAwakenSpawnData =
-        unsafe { std::mem::transmute(ORIG_AWAKEN_SPAWN_DATA.load(Ordering::Acquire)) };
+    let orig: FnAwakenSpawnData = unsafe { std::mem::transmute(ORIG_AWAKEN_SPAWN_DATA.load(Ordering::Acquire)) };
     let exe_base = EXE_BASE.load(Ordering::Acquire);
     if ACCOUNTING_ACTIVE.load(Ordering::Relaxed) && exe_base != 0 {
-        if let Some((zm_name, cls_name)) =
-            unsafe { decode_spawn_data_entity_names(exe_base, hiber_mgr, entity) }
-        {
+        if let Some((zm_name, cls_name)) = unsafe { decode_spawn_data_entity_names(exe_base, hiber_mgr, entity) } {
             if let Some(zm) = unsafe { resolve_zm_cached(exe_base, &zm_name) } {
                 let weight = unsafe { direct_spawn_weight_by_path(exe_base, &cls_name) }.unwrap_or(1.0);
-                let cur = unsafe { NPCZoneManager::direct_link_dino_count(zm as *const u8) }
-                    .unwrap_or(0.0);
+                let cur = unsafe { NPCZoneManager::direct_link_dino_count(zm as *const u8) }.unwrap_or(0.0);
                 let next = (cur - weight).max(0.0);
                 unsafe { NPCZoneManager::set_direct_link_dino_count(zm as *mut u8, next) };
                 STAT_DIRECT_HIBER_AWAKENED.fetch_add(1, Ordering::Relaxed);
@@ -833,8 +816,7 @@ unsafe fn with_linked_volumes_hidden<R>(zm: usize, f: impl FnOnce() -> R) -> R {
 /// Allows wild direct-linked cave/water dinos (e.g. after a player leaves a cave, or when migrating
 /// a pre-Wave-11 save) to hibernate cleanly into `AHibernationManager` while conserving `DirectLinkDinoCount`.
 unsafe extern "C" fn hook_primal_dino_stasis(dino: usize) {
-    let orig: FnPrimalDinoStasis =
-        unsafe { std::mem::transmute(ORIG_PRIMAL_DINO_STASIS.load(Ordering::Acquire)) };
+    let orig: FnPrimalDinoStasis = unsafe { std::mem::transmute(ORIG_PRIMAL_DINO_STASIS.load(Ordering::Acquire)) };
     let exe_base = EXE_BASE.load(Ordering::Acquire);
     if !STASIS_ENABLED.load(Ordering::Relaxed)
         || !WAVE11_ENABLED.load(Ordering::Relaxed)
@@ -849,8 +831,7 @@ unsafe extern "C" fn hook_primal_dino_stasis(dino: usize) {
     let dp = dino as *const u8;
     let g_hiber_addr = exe_base + globals::G_HIBERNATION_ENABLED as usize;
     let g_hiber = is_range_readable(g_hiber_addr, 4) && unsafe { *(g_hiber_addr as *const i32) } != 0;
-    let zm = unsafe { PrimalDinoCharacter::direct_link_npc_zone_manager(dp) }
-        .map_or(0, |q| q as usize);
+    let zm = unsafe { PrimalDinoCharacter::direct_link_npc_zone_manager(dp) }.map_or(0, |q| q as usize);
     let uclass = unsafe { *((dino + UOBJECT_CLASS_OFF) as *const usize) };
     let cdo_prev_hiber = if valid_ptr(uclass) && is_range_readable(uclass + UCLASS_CDO_OFF, 8) {
         let cdo = unsafe { *((uclass + UCLASS_CDO_OFF) as *const usize) };
@@ -866,22 +847,16 @@ unsafe extern "C" fn hook_primal_dino_stasis(dino: usize) {
     let elig = StasisDinoEligibility {
         wave11_enabled: true,
         g_hibernation_enabled: g_hiber,
-        b_prevent_hibernation: unsafe { PrimalDinoCharacter::b_prevent_hibernation(dp) }
+        b_prevent_hibernation: unsafe { PrimalDinoCharacter::b_prevent_hibernation(dp) }.unwrap_or(false),
+        b_incremented_direct_link: unsafe { PrimalDinoCharacter::b_incremented_zone_manager_direct_link(dp) }
             .unwrap_or(false),
-        b_incremented_direct_link: unsafe {
-            PrimalDinoCharacter::b_incremented_zone_manager_direct_link(dp)
-        }
-        .unwrap_or(false),
         cdo_prevent_hibernation: cdo_prev_hiber,
         targeting_team: unsafe { PrimalDinoCharacter::targeting_team(dp) }.unwrap_or(WILD_TEAM_THRESHOLD),
         b_is_map_actor: unsafe { PrimalDinoCharacter::b_is_map_actor(dp) }.unwrap_or(true),
-        has_inventory: unsafe { PrimalDinoCharacter::my_inventory_component(dp) }
-            .map_or(true, |q| !q.is_null()),
-        b_is_ocean_mgr_dino: unsafe { PrimalDinoCharacter::b_is_ocean_manager_dino(dp) }
-            .unwrap_or(true),
+        has_inventory: unsafe { PrimalDinoCharacter::my_inventory_component(dp) }.map_or(true, |q| !q.is_null()),
+        b_is_ocean_mgr_dino: unsafe { PrimalDinoCharacter::b_is_ocean_manager_dino(dp) }.unwrap_or(true),
         b_is_baby: unsafe { PrimalDinoCharacter::b_is_baby(dp) }.unwrap_or(true),
-        b_is_parent_wild_dino: unsafe { PrimalDinoCharacter::b_is_parent_wild_dino(dp) }
-            .unwrap_or(true),
+        b_is_parent_wild_dino: unsafe { PrimalDinoCharacter::b_is_parent_wild_dino(dp) }.unwrap_or(true),
         zm_eligible: unsafe { check_zm_eligible(zm) },
     };
 
@@ -913,8 +888,7 @@ unsafe extern "C" fn hook_primal_dino_stasis(dino: usize) {
 /// Refresh manager identities after load. `DirectLinkDinoCount` is in the saved
 /// zone manager, so adding hibernated records here charges them a second time.
 unsafe extern "C" fn hook_resync_zone_volumes_hiber(game_mode: usize, world: usize) {
-    let orig: FnResyncZoneVolumes =
-        unsafe { std::mem::transmute(ORIG_RESYNC_ZONE_VOLUMES.load(Ordering::Acquire)) };
+    let orig: FnResyncZoneVolumes = unsafe { std::mem::transmute(ORIG_RESYNC_ZONE_VOLUMES.load(Ordering::Acquire)) };
     unsafe { orig(game_mode, world) };
 
     let exe_base = EXE_BASE.load(Ordering::Acquire);
@@ -925,8 +899,7 @@ unsafe extern "C" fn hook_resync_zone_volumes_hiber(game_mode: usize, world: usi
     {
         return;
     }
-    let hiber_mgr = unsafe { ShooterGameMode::hibernation_manager(game_mode as *const u8) }
-        .map_or(0, |p| p as usize);
+    let hiber_mgr = unsafe { ShooterGameMode::hibernation_manager(game_mode as *const u8) }.map_or(0, |p| p as usize);
     LAST_HIBER_MGR.store(hiber_mgr, Ordering::Release);
     let index = unsafe { scan_direct_link_zone_managers(exe_base) };
     if let Ok(mut guard) = ZM_INDEX.lock() {
@@ -1114,7 +1087,11 @@ unsafe fn prepare_direct_spawn_class(
         },
         || {
             let class = unsafe { load(manager, path) };
-            let counter = if class == 0 { &STAT_DIRECT_CLASSES_MISSING } else { &STAT_DIRECT_CLASSES_LOADED };
+            let counter = if class == 0 {
+                &STAT_DIRECT_CLASSES_MISSING
+            } else {
+                &STAT_DIRECT_CLASSES_LOADED
+            };
             counter.fetch_add(1, Ordering::Relaxed);
             if class != 0 && track_cold_release && COLD_PURGE_ENABLED.load(Ordering::Relaxed) {
                 if let Ok(mut guard) = COLD_LOADED_CLASSES.lock() {
@@ -1163,8 +1140,7 @@ unsafe fn unroot_uobject(exe_base: usize, obj: usize) -> bool {
     if item_obj != obj {
         return false;
     }
-    let clear_flags: FnClearFlags =
-        unsafe { std::mem::transmute(exe_base + funcs::UOBJECT_ITEM_CLEAR_FLAGS as usize) };
+    let clear_flags: FnClearFlags = unsafe { std::mem::transmute(exe_base + funcs::UOBJECT_ITEM_CLEAR_FLAGS as usize) };
     unsafe { clear_flags(item, E_INTERNAL_OBJECT_FLAGS_ROOT_SET) != 0 }
 }
 
@@ -1203,9 +1179,7 @@ unsafe fn read_game_client_connections(exe_base: usize) -> i32 {
             return 0;
         }
         let net_driver = unsafe { *((world + layout::WORLD_NET_DRIVER) as *const usize) };
-        if !valid_ptr(net_driver)
-            || !is_range_readable(net_driver + layout::NET_DRIVER_CLIENT_CONNECTIONS + 8, 4)
-        {
+        if !valid_ptr(net_driver) || !is_range_readable(net_driver + layout::NET_DRIVER_CLIENT_CONNECTIONS + 8, 4) {
             return 0;
         }
         return unsafe { *((net_driver + layout::NET_DRIVER_CLIENT_CONNECTIONS + 8) as *const i32) };
@@ -1282,9 +1256,8 @@ pub fn on_gamemode_tick(_game_mode: usize) {
             STAT_DIRECT_CLASSES_UNROOTED.fetch_add(cleared, Ordering::Relaxed);
             if cleared > 0 {
                 type FnCollectGcTrim = unsafe extern "win64" fn();
-                let gc_trim: FnCollectGcTrim = unsafe {
-                    std::mem::transmute(exe_base + funcs::ENGINE_COLLECT_GARBAGE_AND_TRIM as usize)
-                };
+                let gc_trim: FnCollectGcTrim =
+                    unsafe { std::mem::transmute(exe_base + funcs::ENGINE_COLLECT_GARBAGE_AND_TRIM as usize) };
                 unsafe { gc_trim() };
                 STAT_COLD_PURGE_GCS.fetch_add(1, Ordering::Relaxed);
             }
@@ -1297,11 +1270,7 @@ pub fn on_gamemode_tick(_game_mode: usize) {
     }
 }
 
-fn prepare_spawn_class(
-    resident_class: usize,
-    retain: impl FnOnce(usize),
-    load: impl FnOnce() -> usize,
-) -> usize {
+fn prepare_spawn_class(resident_class: usize, retain: impl FnOnce(usize), load: impl FnOnce() -> usize) -> usize {
     if resident_class != 0 {
         retain(resident_class);
         resident_class
@@ -1313,7 +1282,10 @@ fn prepare_spawn_class(
 #[test]
 fn direct_hibernation_preserves_the_live_spawn_class_residency() {
     let mut retained = 0;
-    assert_eq!(prepare_spawn_class(42, |class| retained = class, || panic!("already resident")), 42);
+    assert_eq!(
+        prepare_spawn_class(42, |class| retained = class, || panic!("already resident")),
+        42
+    );
     assert_eq!(retained, 42);
     assert_eq!(prepare_spawn_class(0, |_| panic!("unloaded"), || 42), 42);
     assert_eq!(prepare_spawn_class(0, |_| panic!("missing"), || 0), 0);
@@ -1376,19 +1348,36 @@ pub fn install(h: &HostApi) {
         let reopened = is_range_readable(addr, open.len())
             && unsafe { std::slice::from_raw_parts(addr as *const u8, open.len()) } == open;
         let rc = if reopened { unsafe { set_gate(h, false) } } else { 0 };
-        log(&format!("wave11_ram off (hibernation disabled; ASA_NO_HIBERNATION={env_no_hib:?}) gate_was_open={reopened} rc={rc}"));
+        log(&format!(
+            "wave11_ram off (hibernation disabled; ASA_NO_HIBERNATION={env_no_hib:?}) gate_was_open={reopened} rc={rc}"
+        ));
         return;
     }
 
     // Accounting detours first; they are no-ops until a direct-link entity exists.
     let rc_add = unsafe {
-        detour(h, hooks::HIBER_ADD_SPAWNED_DINO, hook_add_spawned_dino_to_hibernation as *const () as usize, &ORIG_ADD_SPAWNED_DINO)
+        detour(
+            h,
+            hooks::HIBER_ADD_SPAWNED_DINO,
+            hook_add_spawned_dino_to_hibernation as *const () as usize,
+            &ORIG_ADD_SPAWNED_DINO,
+        )
     };
     let rc_wake = unsafe {
-        detour(h, hooks::HIBER_AWAKEN_SPAWN_DATA, hook_awaken_spawn_data as *const () as usize, &ORIG_AWAKEN_SPAWN_DATA)
+        detour(
+            h,
+            hooks::HIBER_AWAKEN_SPAWN_DATA,
+            hook_awaken_spawn_data as *const () as usize,
+            &ORIG_AWAKEN_SPAWN_DATA,
+        )
     };
     let rc_resync = unsafe {
-        detour(h, hooks::RESYNC_ZONE_VOLUMES_HIBER, hook_resync_zone_volumes_hiber as *const () as usize, &ORIG_RESYNC_ZONE_VOLUMES)
+        detour(
+            h,
+            hooks::RESYNC_ZONE_VOLUMES_HIBER,
+            hook_resync_zone_volumes_hiber as *const () as usize,
+            &ORIG_RESYNC_ZONE_VOLUMES,
+        )
     };
     let env_stasis = std::env::var("ASA_WAVE11_STASIS").ok();
     let plan = plan_install(policy, rc_add == 0, rc_wake == 0, rc_resync == 0);
@@ -1397,7 +1386,12 @@ pub fn install(h: &HostApi) {
 
     let rc_stasis = if plan.open_gate && should_enable_stasis_rehibernation(policy, env_stasis.as_deref()) {
         unsafe {
-            detour(h, hooks::PRIMAL_DINO_STASIS, hook_primal_dino_stasis as *const () as usize, &ORIG_PRIMAL_DINO_STASIS)
+            detour(
+                h,
+                hooks::PRIMAL_DINO_STASIS,
+                hook_primal_dino_stasis as *const () as usize,
+                &ORIG_PRIMAL_DINO_STASIS,
+            )
         }
     } else {
         -1
@@ -1433,7 +1427,9 @@ pub fn shutdown() {
     }
     if let Some(h) = host() {
         let rc = unsafe { set_gate(h, false) };
-        log(&format!("wave11_ram shutdown: SpawnEntry_DirectLinkGate restored rc={rc}"));
+        log(&format!(
+            "wave11_ram shutdown: SpawnEntry_DirectLinkGate restored rc={rc}"
+        ));
     }
 }
 
@@ -1461,7 +1457,11 @@ unsafe fn undecoded_reason(hiber_mgr: usize, entity: usize) -> (String, Option<S
     }
     let spawn_num = unsafe { *((entity + ENTITY_SPAWN_BYTES_NUM_OFF) as *const i32) };
     let actor_num = unsafe { *((entity + ENTITY_ACTOR_BYTES_NUM_OFF) as *const i32) };
-    let shape = format!("sn{}_an{}", spawn_num.clamp(-1, 13), if actor_num > 0 { "+" } else { "0" });
+    let shape = format!(
+        "sn{}_an{}",
+        spawn_num.clamp(-1, 13),
+        if actor_num > 0 { "+" } else { "0" }
+    );
     let data = unsafe { *((entity + ENTITY_SPAWN_BYTES_DATA_OFF) as *const usize) };
     if spawn_num < 13 || !valid_ptr(data) || !is_range_readable(data, 13) {
         return (shape, None);
@@ -1475,9 +1475,22 @@ unsafe fn undecoded_reason(hiber_mgr: usize, entity: usize) -> (String, Option<S
     } else {
         -1
     };
-    let slot = |idx: i16| if idx < 0 { "neg" } else if (idx as i32) < num { "in" } else { "out" };
+    let slot = |idx: i16| {
+        if idx < 0 {
+            "neg"
+        } else if (idx as i32) < num {
+            "in"
+        } else {
+            "out"
+        }
+    };
     (
-        format!("{shape}_hdr{:02X}_zm_{}_cls_{}_tbl{num}", h.flags, slot(h.zm_table_idx), slot(h.cls_table_idx)),
+        format!(
+            "{shape}_hdr{:02X}_zm_{}_cls_{}_tbl{num}",
+            h.flags,
+            slot(h.zm_table_idx),
+            slot(h.cls_table_idx)
+        ),
         Some(b.iter().map(|x| format!("{x:02X}")).collect::<String>()),
     )
 }
@@ -1487,15 +1500,16 @@ unsafe fn undecoded_reason(hiber_mgr: usize, entity: usize) -> (String, Option<S
 fn dump_zm_census(out: &str) {
     let exe_base = EXE_BASE.load(Ordering::Acquire);
     let hiber_mgr = LAST_HIBER_MGR.load(Ordering::Acquire);
-    if exe_base == 0
-        || !valid_ptr(hiber_mgr)
-        || !is_range_readable(hiber_mgr + HIBER_ENTITIES_DATA_OFF, 16)
-    {
+    if exe_base == 0 || !valid_ptr(hiber_mgr) || !is_range_readable(hiber_mgr + HIBER_ENTITIES_DATA_OFF, 16) {
         return;
     }
     let ent_data = unsafe { *((hiber_mgr + HIBER_ENTITIES_DATA_OFF) as *const usize) };
     let ent_num = unsafe { *((hiber_mgr + HIBER_ENTITIES_NUM_OFF) as *const i32) };
-    if !valid_ptr(ent_data) || ent_num <= 0 || ent_num > 2_000_000 || !is_range_readable(ent_data, hiber_entity_slot_offset(ent_num as usize)) {
+    if !valid_ptr(ent_data)
+        || ent_num <= 0
+        || ent_num > 2_000_000
+        || !is_range_readable(ent_data, hiber_entity_slot_offset(ent_num as usize))
+    {
         return;
     }
     let mut by_zm: HashMap<String, u32> = HashMap::new();
@@ -1532,7 +1546,11 @@ fn dump_zm_census(out: &str) {
         .join(", ");
     let mut rows: Vec<(String, u32)> = by_zm.into_iter().collect();
     rows.sort_unstable_by(|a, b| a.0.cmp(&b.0));
-    let samples_json = samples.iter().map(|x| format!("\"{}\"", json_escape(x))).collect::<Vec<_>>().join(", ");
+    let samples_json = samples
+        .iter()
+        .map(|x| format!("\"{}\"", json_escape(x)))
+        .collect::<Vec<_>>()
+        .join(", ");
     let mut j = format!("{{\"entities\": {ent_num}, \"undecoded\": {undecoded}, \"reasons\": {{{reasons_json}}}, \"samples\": [{samples_json}], \"by_zm\": {{");
     for (i, (k, v)) in rows.iter().enumerate() {
         if i > 0 {
@@ -1561,7 +1579,11 @@ fn dump_zm_census(out: &str) {
                 j.push_str(", ");
             }
             first = false;
-            j.push_str(&format!("[\"{}\", {}, {cur}, {desired}, {spawned}, {fails}]", json_escape(&name), en as u8));
+            j.push_str(&format!(
+                "[\"{}\", {}, {cur}, {desired}, {spawned}, {fails}]",
+                json_escape(&name),
+                en as u8
+            ));
         })
     };
     j.push_str("], \"by_cls\": {");
@@ -1740,22 +1762,50 @@ pub fn dump_dino_audit(exe_base: usize, out_path: &Path) {
                 let parent = unsafe { PrimalDinoCharacter::b_is_parent_wild_dino(p) }.unwrap_or(false);
                 let zm = unsafe { PrimalDinoCharacter::direct_link_npc_zone_manager(p) }.map_or(0, |q| q as usize);
 
-                if stasised { d.stasised += 1; }
-                if prev_h { d.prevent_hibernation += 1; }
-                if map_act { d.is_map_actor += 1; }
-                if team >= WILD_TEAM_THRESHOLD { d.tamed_team += 1; }
-                if inv != 0 { d.has_inventory += 1; }
-                if ocean { d.is_ocean_mgr_dino += 1; }
-                if baby { d.is_baby += 1; }
-                if parent { d.is_parent_wild += 1; }
+                if stasised {
+                    d.stasised += 1;
+                }
+                if prev_h {
+                    d.prevent_hibernation += 1;
+                }
+                if map_act {
+                    d.is_map_actor += 1;
+                }
+                if team >= WILD_TEAM_THRESHOLD {
+                    d.tamed_team += 1;
+                }
+                if inv != 0 {
+                    d.has_inventory += 1;
+                }
+                if ocean {
+                    d.is_ocean_mgr_dino += 1;
+                }
+                if baby {
+                    d.is_baby += 1;
+                }
+                if parent {
+                    d.is_parent_wild += 1;
+                }
 
                 let mut mask: u16 = 0;
-                if prev_h { mask |= 1 << 0; }
-                if map_act { mask |= 1 << 1; }
-                if team >= WILD_TEAM_THRESHOLD { mask |= 1 << 2; }
-                if inv != 0 { mask |= 1 << 3; }
-                if ocean { mask |= 1 << 4; }
-                if !stasised { mask |= 1 << 5; }
+                if prev_h {
+                    mask |= 1 << 0;
+                }
+                if map_act {
+                    mask |= 1 << 1;
+                }
+                if team >= WILD_TEAM_THRESHOLD {
+                    mask |= 1 << 2;
+                }
+                if inv != 0 {
+                    mask |= 1 << 3;
+                }
+                if ocean {
+                    mask |= 1 << 4;
+                }
+                if !stasised {
+                    mask |= 1 << 5;
+                }
 
                 if valid_ptr(zm) && is_range_readable(zm, NPCZoneManager::B_IS_CAVE_MANAGER + 1) {
                     let zp = zm as *const u8;
@@ -1799,23 +1849,37 @@ pub fn dump_dino_audit(exe_base: usize, out_path: &Path) {
                 let psav = unsafe { NPCZoneManager::b_npc_prevent_saving(zp) }.unwrap_or(false);
                 let pat = unsafe { NPCZoneManager::b_is_patrol_manager(zp) }.unwrap_or(false);
                 let dl_cnt = unsafe { NPCZoneManager::direct_link_dino_count(zp) }.unwrap_or(0.0);
-                let linked_dinos = unsafe {
-                    asa_sdk::read_field::<asa_sdk::TArrayRaw>(zp, NPCZoneManager::DIRECT_LINKED_DINOS)
-                }.map_or(0, |a| a.count.max(0));
-                let linked_vols = unsafe {
-                    asa_sdk::read_field::<asa_sdk::TArrayRaw>(zp, NPCZoneManager::LINKED_ZONE_VOLUMES)
-                }.map_or(0, |a| a.count.max(0));
+                let linked_dinos =
+                    unsafe { asa_sdk::read_field::<asa_sdk::TArrayRaw>(zp, NPCZoneManager::DIRECT_LINKED_DINOS) }
+                        .map_or(0, |a| a.count.max(0));
+                let linked_vols =
+                    unsafe { asa_sdk::read_field::<asa_sdk::TArrayRaw>(zp, NPCZoneManager::LINKED_ZONE_VOLUMES) }
+                        .map_or(0, |a| a.count.max(0));
                 let desired = unsafe { NPCZoneManager::use_desired_number_of_npc(zp) }.unwrap_or(0);
 
-                if en { z.enabled += 1; }
-                if fph { z.force_prevent_hiber += 1; }
+                if en {
+                    z.enabled += 1;
+                }
+                if fph {
+                    z.force_prevent_hiber += 1;
+                }
                 if dl {
                     z.directly_link += 1;
-                    if linked_vols > 0 { z.directly_link_with_volumes += 1; } else { z.directly_link_no_volumes += 1; }
+                    if linked_vols > 0 {
+                        z.directly_link_with_volumes += 1;
+                    } else {
+                        z.directly_link_no_volumes += 1;
+                    }
                 }
-                if cave { z.is_cave_mgr += 1; }
-                if psav { z.prevent_saving += 1; }
-                if pat { z.is_patrol_mgr += 1; }
+                if cave {
+                    z.is_cave_mgr += 1;
+                }
+                if psav {
+                    z.prevent_saving += 1;
+                }
+                if pat {
+                    z.is_patrol_mgr += 1;
+                }
                 z.total_direct_linked_dinos += linked_dinos as u64;
                 z.total_linked_zone_volumes += linked_vols as u64;
 
@@ -1827,10 +1891,7 @@ pub fn dump_dino_audit(exe_base: usize, out_path: &Path) {
         }
     }
 
-    let mut sp_vec: Vec<(String, u16, u64)> = by_species_mask
-        .into_iter()
-        .map(|((s, m), c)| (s, m, c))
-        .collect();
+    let mut sp_vec: Vec<(String, u16, u64)> = by_species_mask.into_iter().map(|((s, m), c)| (s, m, c)).collect();
     sp_vec.sort_unstable_by(|a, b| b.2.cmp(&a.2));
     sp_vec.truncate(60);
 
@@ -1898,13 +1959,28 @@ mod tests {
     fn wave11_policy_is_default_on_and_honors_all_opt_outs() {
         // Default ON when ASA_WAVE11 is unset or =1.
         assert!(should_enable_wave11(None, None, "ArkAscendedServer.exe TheIsland_WP"));
-        assert!(should_enable_wave11(Some("1"), None, "ArkAscendedServer.exe TheIsland_WP"));
+        assert!(should_enable_wave11(
+            Some("1"),
+            None,
+            "ArkAscendedServer.exe TheIsland_WP"
+        ));
         // Explicit ASA_WAVE11=0 closes the spawn gate while keeping save-compat accounting hooks.
-        assert!(!should_enable_wave11(Some("0"), None, "ArkAscendedServer.exe TheIsland_WP"));
+        assert!(!should_enable_wave11(
+            Some("0"),
+            None,
+            "ArkAscendedServer.exe TheIsland_WP"
+        ));
         assert!(should_install_wave11_hooks(None, "ArkAscendedServer.exe TheIsland_WP"));
         // Disabling hibernation disables both policy and hooks.
-        assert!(!should_enable_wave11(None, Some("1"), "ArkAscendedServer.exe TheIsland_WP"));
-        assert!(!should_install_wave11_hooks(Some("1"), "ArkAscendedServer.exe TheIsland_WP"));
+        assert!(!should_enable_wave11(
+            None,
+            Some("1"),
+            "ArkAscendedServer.exe TheIsland_WP"
+        ));
+        assert!(!should_install_wave11_hooks(
+            Some("1"),
+            "ArkAscendedServer.exe TheIsland_WP"
+        ));
         assert!(!should_enable_wave11(
             None,
             None,
@@ -1988,9 +2064,18 @@ mod tests {
 
     #[test]
     fn ue_fname_path_and_spawn_data_header_parsing_match_engine_format() {
-        assert_eq!(format_ue_fname("NPCZoneManagerBlueprint_Cave", 0), "NPCZoneManagerBlueprint_Cave");
-        assert_eq!(format_ue_fname("NPCZoneManagerBlueprint_Cave", 1), "NPCZoneManagerBlueprint_Cave_0");
-        assert_eq!(format_ue_fname("NPCZoneManagerBlueprint_Cave", 42), "NPCZoneManagerBlueprint_Cave_41");
+        assert_eq!(
+            format_ue_fname("NPCZoneManagerBlueprint_Cave", 0),
+            "NPCZoneManagerBlueprint_Cave"
+        );
+        assert_eq!(
+            format_ue_fname("NPCZoneManagerBlueprint_Cave", 1),
+            "NPCZoneManagerBlueprint_Cave_0"
+        );
+        assert_eq!(
+            format_ue_fname("NPCZoneManagerBlueprint_Cave", 42),
+            "NPCZoneManagerBlueprint_Cave_41"
+        );
 
         let chain = vec![
             "/Game/Maps/TheIslandSubMaps/TheIsland_WP".to_string(),
@@ -2075,12 +2160,18 @@ mod tests {
         // Default-on, all hooks live -> gate open with accounting.
         assert_eq!(
             plan_install(true, true, true, true),
-            InstallPlan { accounting: true, open_gate: true }
+            InstallPlan {
+                accounting: true,
+                open_gate: true
+            }
         );
         // ASA_WAVE11=0 keeps save-compat accounting but closes the gate.
         assert_eq!(
             plan_install(false, true, true, true),
-            InstallPlan { accounting: true, open_gate: false }
+            InstallPlan {
+                accounting: true,
+                open_gate: false
+            }
         );
         // Any accounting detour failing keeps the gate shut, whatever the policy.
         for (a, w, r) in [(false, true, true), (true, false, true), (true, true, false)] {

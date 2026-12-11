@@ -257,13 +257,9 @@ impl<'a> JsonCursor<'a> {
                         b'b' => out.push('\u{0008}'),
                         b'f' => out.push('\u{000C}'),
                         b'u' => {
-                            let hex = self
-                                .b
-                                .get(self.pos..self.pos + 4)
-                                .ok_or("EOF in \\uXXXX")?;
+                            let hex = self.b.get(self.pos..self.pos + 4).ok_or("EOF in \\uXXXX")?;
                             let hex_s = std::str::from_utf8(hex).map_err(|_| "bad \\uXXXX")?;
-                            let code = u32::from_str_radix(hex_s, 16)
-                                .map_err(|_| "bad hex in \\uXXXX")?;
+                            let code = u32::from_str_radix(hex_s, 16).map_err(|_| "bad hex in \\uXXXX")?;
                             self.pos += 4;
                             if let Some(ch) = char::from_u32(code) {
                                 out.push(ch);

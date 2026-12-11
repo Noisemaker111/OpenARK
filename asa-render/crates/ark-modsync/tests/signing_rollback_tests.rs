@@ -12,20 +12,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use ark_hotreload::{generate_secret_key, hex_encode, public_key_from_secret};
 use ark_modsync::http::{read_http_request, write_simple_response};
 use ark_modsync::{
-    status, sync_once, ModManifest, PostVerifyHook, RunningServer, ServerConfig, SyncConfig,
-    SyncError, SyncEvent, SyncState,
+    status, sync_once, ModManifest, PostVerifyHook, RunningServer, ServerConfig, SyncConfig, SyncError, SyncEvent,
+    SyncState,
 };
 
 fn temp_dir(label: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "ark_modsync_sig_{label}_{}_{}",
-        std::process::id(),
-        nanos
-    ));
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("ark_modsync_sig_{label}_{}_{}", std::process::id(), nanos));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -74,7 +67,9 @@ impl StaticOrigin {
                     continue;
                 };
                 s.set_nonblocking(false).unwrap();
-                let Ok(Some(req)) = read_http_request(&mut s) else { continue };
+                let Ok(Some(req)) = read_http_request(&mut s) else {
+                    continue;
+                };
                 if req.path == "/v1/manifest.json" {
                     let _ = write_simple_response(&mut s, 200, "OK", "application/json", &body);
                 } else if let Some(b) = req.path.strip_prefix("/v1/blob/").and_then(|h| blobs.get(h)) {
@@ -84,7 +79,11 @@ impl StaticOrigin {
                 }
             }
         });
-        Self { url, stop, handle: Some(handle) }
+        Self {
+            url,
+            stop,
+            handle: Some(handle),
+        }
     }
 }
 
@@ -170,8 +169,11 @@ fn keygen_signed_sync_and_every_forgery_fails_closed() {
     }
 
     // Client pinned to a different key refuses the real server.
-    let err = sync_once(&signed_cfg(server.base_url(), &out, public_key_from_secret(&other_sk)), |_| {})
-        .unwrap_err();
+    let err = sync_once(
+        &signed_cfg(server.base_url(), &out, public_key_from_secret(&other_sk)),
+        |_| {},
+    )
+    .unwrap_err();
     assert!(matches!(err, SyncError::Manifest(_)));
 
     // Client pinned to a key refuses an unsigned server outright.
@@ -185,7 +187,11 @@ fn keygen_signed_sync_and_every_forgery_fails_closed() {
     assert_eq!(st.last_good.unwrap().generation, 1);
     assert!(st.last_error.is_some());
     let rep = status(&out, Some(&server.base_url()), true);
-    assert!(rep.ready && rep.active_ok && rep.server.unwrap().in_sync, "{:?}", rep.problems);
+    assert!(
+        rep.ready && rep.active_ok && rep.server.unwrap().in_sync,
+        "{:?}",
+        rep.problems
+    );
 
     unsigned.shutdown();
     server.shutdown();
@@ -202,8 +208,7 @@ fn signed_downgrade_replay_is_refused() {
     let pk = public_key_from_secret(&sk);
     let server = start_server(&mods, Some(sk));
     let gen1 = server.current_manifest();
-    let gen1_blobs: HashMap<String, Vec<u8>> =
-        [(gen1.mods[0].files[0].sha256.clone(), b"V1".to_vec())].into();
+    let gen1_blobs: HashMap<String, Vec<u8>> = [(gen1.mods[0].files[0].sha256.clone(), b"V1".to_vec())].into();
 
     put(&mods, "alpha/a.pak", b"V2-with-the-security-fix");
     assert!(server.rescan_now().unwrap().changed);
@@ -362,7 +367,11 @@ fn status_report_is_under_20ms_and_detects_damage() {
     let mods = root.join("mods");
     let out = root.join("client");
     for i in 0..40 {
-        put(&mods, &format!("m{i:02}/Content/Paks/p.pak"), format!("PAK{i}").repeat(50).as_bytes());
+        put(
+            &mods,
+            &format!("m{i:02}/Content/Paks/p.pak"),
+            format!("PAK{i}").repeat(50).as_bytes(),
+        );
         put(&mods, &format!("m{i:02}/Binaries/m.dll"), &dll(&format!("M{i}")));
     }
     let server = start_server(&mods, None);

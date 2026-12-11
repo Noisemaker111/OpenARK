@@ -9,18 +9,16 @@ use std::ffi::CStr;
 
 use ark_dxil_vk::dxil_container::{ComponentType, ShaderStage};
 use ark_dxil_vk::translator::{
-    TranslatedShader, VulkanDescriptorKind, BINDLESS_SET_CBV, BINDLESS_SET_SAMPLED_IMAGE,
-    BINDLESS_SET_SAMPLER, BINDLESS_SET_SRV_BUFFER, BINDLESS_SET_STORAGE_IMAGE,
-    BINDLESS_SET_UAV_BUFFER, DIRECT_CBV_BINDING_BASE, DIRECT_SAMPLER_BINDING_BASE,
-    DIRECT_SRV_BINDING_BASE, DIRECT_UAV_BINDING_BASE,
+    TranslatedShader, VulkanDescriptorKind, BINDLESS_SET_CBV, BINDLESS_SET_SAMPLED_IMAGE, BINDLESS_SET_SAMPLER,
+    BINDLESS_SET_SRV_BUFFER, BINDLESS_SET_STORAGE_IMAGE, BINDLESS_SET_UAV_BUFFER, DIRECT_CBV_BINDING_BASE,
+    DIRECT_SAMPLER_BINDING_BASE, DIRECT_SRV_BINDING_BASE, DIRECT_UAV_BINDING_BASE,
 };
 use ash::vk;
 use thiserror::Error;
 
 use crate::manifest::{
-    BlendManifest, DecodedRootSignature, DepthStencilManifest, ManifestPso, ManifestPsoKind,
-    ParsedRootParam, ParsedStaticSampler, RasterizerManifest, RenderTargetBlendManifest,
-    RootRangeType, StencilOpFaceManifest,
+    BlendManifest, DecodedRootSignature, DepthStencilManifest, ManifestPso, ManifestPsoKind, ParsedRootParam,
+    ParsedStaticSampler, RasterizerManifest, RenderTargetBlendManifest, RootRangeType, StencilOpFaceManifest,
 };
 
 /// Default descriptor array capacity for SM 6.6 `ResourceDescriptorHeap` / `SamplerDescriptorHeap`
@@ -189,9 +187,7 @@ pub fn format_has_stencil(fmt: vk::Format) -> bool {
 
 pub fn format_bytes_per_pixel(fmt: vk::Format) -> Option<usize> {
     match fmt {
-        vk::Format::R8_UNORM | vk::Format::R8_SNORM | vk::Format::R8_UINT | vk::Format::R8_SINT => {
-            Some(1)
-        }
+        vk::Format::R8_UNORM | vk::Format::R8_SNORM | vk::Format::R8_UINT | vk::Format::R8_SINT => Some(1),
         vk::Format::R8G8_UNORM
         | vk::Format::R16_SFLOAT
         | vk::Format::R16_UNORM
@@ -215,9 +211,7 @@ pub fn format_bytes_per_pixel(fmt: vk::Format) -> Option<usize> {
         | vk::Format::R32G32_UINT
         | vk::Format::D32_SFLOAT_S8_UINT => Some(8),
         vk::Format::R32G32B32_SFLOAT | vk::Format::R32G32B32_UINT => Some(12),
-        vk::Format::R32G32B32A32_SFLOAT
-        | vk::Format::R32G32B32A32_UINT
-        | vk::Format::R32G32B32A32_SINT => Some(16),
+        vk::Format::R32G32B32A32_SFLOAT | vk::Format::R32G32B32A32_UINT | vk::Format::R32G32B32A32_SINT => Some(16),
         _ => None,
     }
 }
@@ -538,9 +532,7 @@ pub fn descriptor_kind_to_vk(kind: VulkanDescriptorKind) -> Option<vk::Descripto
         VulkanDescriptorKind::UniformTexelBuffer => Some(vk::DescriptorType::UNIFORM_TEXEL_BUFFER),
         VulkanDescriptorKind::StorageTexelBuffer => Some(vk::DescriptorType::STORAGE_TEXEL_BUFFER),
         VulkanDescriptorKind::Sampler => Some(vk::DescriptorType::SAMPLER),
-        VulkanDescriptorKind::AccelerationStructure => {
-            Some(vk::DescriptorType::ACCELERATION_STRUCTURE_KHR)
-        }
+        VulkanDescriptorKind::AccelerationStructure => Some(vk::DescriptorType::ACCELERATION_STRUCTURE_KHR),
         VulkanDescriptorKind::PushConstants => None,
     }
 }
@@ -714,18 +706,10 @@ pub fn build_pipeline_layout_spec(
                             continue;
                         }
                         let (base, desc_ty) = match r.range_type {
-                            RootRangeType::Cbv => {
-                                (DIRECT_CBV_BINDING_BASE, vk::DescriptorType::UNIFORM_BUFFER)
-                            }
-                            RootRangeType::Srv => {
-                                (DIRECT_SRV_BINDING_BASE, vk::DescriptorType::SAMPLED_IMAGE)
-                            }
-                            RootRangeType::Uav => {
-                                (DIRECT_UAV_BINDING_BASE, vk::DescriptorType::STORAGE_BUFFER)
-                            }
-                            RootRangeType::Sampler => {
-                                (DIRECT_SAMPLER_BINDING_BASE, vk::DescriptorType::SAMPLER)
-                            }
+                            RootRangeType::Cbv => (DIRECT_CBV_BINDING_BASE, vk::DescriptorType::UNIFORM_BUFFER),
+                            RootRangeType::Srv => (DIRECT_SRV_BINDING_BASE, vk::DescriptorType::SAMPLED_IMAGE),
+                            RootRangeType::Uav => (DIRECT_UAV_BINDING_BASE, vk::DescriptorType::STORAGE_BUFFER),
+                            RootRangeType::Sampler => (DIRECT_SAMPLER_BINDING_BASE, vk::DescriptorType::SAMPLER),
                             RootRangeType::Unknown(_) => continue,
                         };
                         let count = if r.num_descriptors == u32::MAX {
@@ -834,10 +818,7 @@ pub fn compact_graphics_shaders(
             &mut [&mut *vs, &mut *ps],
             MAX_VULKAN_DESCRIPTOR_SETS,
         ),
-        None => ark_dxil_vk::set_remap::compact_translated_shaders_joint(
-            &mut [&mut *vs],
-            MAX_VULKAN_DESCRIPTOR_SETS,
-        ),
+        None => ark_dxil_vk::set_remap::compact_translated_shaders_joint(&mut [&mut *vs], MAX_VULKAN_DESCRIPTOR_SETS),
     }
 }
 
@@ -910,10 +891,7 @@ pub fn infer_vertex_layout_from_vs(vs: &TranslatedShader) -> VertexLayoutDesc {
         }]
     };
 
-    VertexLayoutDesc {
-        bindings,
-        attributes,
-    }
+    VertexLayoutDesc { bindings, attributes }
 }
 
 /// Fully translated Vulkan 1.3 graphics PSO state (owned values ready to chain into
@@ -996,8 +974,7 @@ impl TranslatedGraphicsPso {
         let depth_stencil = translate_depth_stencil(&ds_manifest)?;
 
         let topology = d3d12_topology_type_to_vk(pso.primitive_topology_type.unwrap_or(3))?;
-        let sample_count =
-            d3d12_sample_count_to_vk(pso.sample_desc.unwrap_or_default().count)?;
+        let sample_count = d3d12_sample_count_to_vk(pso.sample_desc.unwrap_or_default().count)?;
         let mask_word = pso.sample_mask.unwrap_or(u32::MAX);
         let sample_mask = [mask_word, mask_word];
 
@@ -1006,8 +983,7 @@ impl TranslatedGraphicsPso {
         if let Some(p) = ps {
             shaders.push(p);
         }
-        let layout_spec =
-            build_pipeline_layout_spec(&shaders, root_sig, DEFAULT_BINDLESS_ARRAY_CAPACITY);
+        let layout_spec = build_pipeline_layout_spec(&shaders, root_sig, DEFAULT_BINDLESS_ARRAY_CAPACITY);
 
         Ok(Self {
             pso_hash: pso.pso_hash.clone(),
@@ -1071,7 +1047,11 @@ impl TranslatedGraphicsPso {
             depth_stencil.stencil_test_enable = vk::FALSE;
         }
 
-        let mask_len = if self.sample_count == vk::SampleCountFlags::TYPE_64 { 2 } else { 1 };
+        let mask_len = if self.sample_count == vk::SampleCountFlags::TYPE_64 {
+            2
+        } else {
+            1
+        };
         let multisample = vk::PipelineMultisampleStateCreateInfo::default()
             .rasterization_samples(self.sample_count)
             .alpha_to_coverage_enable(self.alpha_to_coverage)
@@ -1090,8 +1070,7 @@ impl TranslatedGraphicsPso {
             .logic_op_enable(false)
             .attachments(blend_slice);
 
-        let dynamic_state =
-            vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&self.dynamic_states);
+        let dynamic_state = vk::PipelineDynamicStateCreateInfo::default().dynamic_states(&self.dynamic_states);
 
         let mut rendering_info = vk::PipelineRenderingCreateInfo::default()
             .color_attachment_formats(&self.color_attachment_formats)
@@ -1150,8 +1129,7 @@ impl TranslatedComputePso {
                 found: pso.kind,
             });
         }
-        let layout_spec =
-            build_pipeline_layout_spec(&[cs], root_sig, DEFAULT_BINDLESS_ARRAY_CAPACITY);
+        let layout_spec = build_pipeline_layout_spec(&[cs], root_sig, DEFAULT_BINDLESS_ARRAY_CAPACITY);
         Ok(Self {
             pso_hash: pso.pso_hash.clone(),
             workgroup_size: cs.workgroup_size.unwrap_or([1, 1, 1]),
@@ -1215,10 +1193,7 @@ pub fn default_graphics_pso(
 }
 
 /// Helper to build a compute `ManifestPso` for tests or standalone passes.
-pub fn default_compute_pso(
-    pso_hash: impl Into<String>,
-    cs_sha256: impl Into<String>,
-) -> ManifestPso {
+pub fn default_compute_pso(pso_hash: impl Into<String>, cs_sha256: impl Into<String>) -> ManifestPso {
     let mut shaders = BTreeMap::new();
     shaders.insert("CS".to_owned(), cs_sha256.into());
     ManifestPso {
@@ -1242,9 +1217,7 @@ mod tests {
     use super::*;
     use ark_dxil_vk::difftest::{FIXTURE_PS_MAT, FIXTURE_VS_MAT};
     use ark_dxil_vk::set_remap::{compact_descriptor_sets_joint, descriptor_sets_in};
-    use ark_dxil_vk::translator::{
-        translate_dxil, TranslateOptions, VulkanDescriptorKind as Vdk,
-    };
+    use ark_dxil_vk::translator::{translate_dxil, TranslateOptions, VulkanDescriptorKind as Vdk};
     use ark_dxil_vk::validate::validate_spirv;
 
     /// Assign physical-simulated raw sets to a shader's non-push bindings:
@@ -1343,8 +1316,7 @@ mod tests {
     #[test]
     fn joint_compaction_then_layout_creates_valid_vk_pipeline_layout() {
         let (mut vs, mut ps) = sparse_pair();
-        let applied =
-            compact_graphics_shaders(&mut vs, Some(&mut ps)).expect("joint VS+PS compaction");
+        let applied = compact_graphics_shaders(&mut vs, Some(&mut ps)).expect("joint VS+PS compaction");
         assert_eq!(applied, BTreeMap::from([(0, 0), (1, 1), (1000, 2), (1001, 3)]));
         assert!(validate_spirv(&vs.spirv, false).valid, "VS spirv-val clean");
         assert!(validate_spirv(&ps.spirv, false).valid, "PS spirv-val clean");
@@ -1397,8 +1369,8 @@ mod tests {
         let pl_info = vk::PipelineLayoutCreateInfo::default()
             .set_layouts(&dsls)
             .push_constant_ranges(&layout.push_constant_ranges);
-        let pipeline_layout = unsafe { ctx.device.create_pipeline_layout(&pl_info, None) }
-            .expect("VkPipelineLayout with compacted sets");
+        let pipeline_layout =
+            unsafe { ctx.device.create_pipeline_layout(&pl_info, None) }.expect("VkPipelineLayout with compacted sets");
         unsafe {
             ctx.device.destroy_pipeline_layout(pipeline_layout, None);
             for dsl in dsls {

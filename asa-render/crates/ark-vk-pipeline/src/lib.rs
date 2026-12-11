@@ -32,20 +32,16 @@ mod tests {
     use crate::cache::{validate_vk_pipeline_cache_header, PsoCacheKey};
     use crate::device::DriverIdentity;
     use crate::manifest::{
-        parse_rts0_blob, BlendManifest, CaptureManifest, DepthStencilManifest, DxgiFormatRef,
-        ManifestPso, ManifestPsoKind, ParsedRootParam, RasterizerManifest, SampleDescManifest,
-        StencilOpFaceManifest,
+        parse_rts0_blob, BlendManifest, CaptureManifest, DepthStencilManifest, DxgiFormatRef, ManifestPso,
+        ManifestPsoKind, ParsedRootParam, RasterizerManifest, SampleDescManifest, StencilOpFaceManifest,
     };
     use crate::pso_map::{
         d3d12_blend_op_to_vk, d3d12_blend_to_vk, d3d12_compare_func_to_vk, d3d12_cull_mode_to_vk,
-        d3d12_fill_mode_to_vk, d3d12_primitive_topology_to_vk, d3d12_sample_count_to_vk,
-        d3d12_stencil_op_to_vk, d3d12_topology_type_to_vk, d3d12_write_mask_to_vk,
-        dxgi_to_vk_format, translate_depth_stencil, translate_rasterizer, translate_rt_blend,
-        DeviceOptionalFeatures, TranslatedComputePso, TranslatedGraphicsPso,
+        d3d12_fill_mode_to_vk, d3d12_primitive_topology_to_vk, d3d12_sample_count_to_vk, d3d12_stencil_op_to_vk,
+        d3d12_topology_type_to_vk, d3d12_write_mask_to_vk, dxgi_to_vk_format, translate_depth_stencil,
+        translate_rasterizer, translate_rt_blend, DeviceOptionalFeatures, TranslatedComputePso, TranslatedGraphicsPso,
     };
-    use crate::readback::{
-        rgba32f_to_rgba8, verify_png_e010, write_rgba32f_buffer, write_rgba8_png,
-    };
+    use crate::readback::{rgba32f_to_rgba8, verify_png_e010, write_rgba32f_buffer, write_rgba8_png};
     use crate::selftest::{run_selftest, SelftestOptions};
 
     #[test]
@@ -149,7 +145,10 @@ mod tests {
         assert_eq!(ds.front.write_mask, 0xF0);
 
         // Topology & MSAA
-        assert_eq!(d3d12_topology_type_to_vk(3).unwrap(), vk::PrimitiveTopology::TRIANGLE_LIST);
+        assert_eq!(
+            d3d12_topology_type_to_vk(3).unwrap(),
+            vk::PrimitiveTopology::TRIANGLE_LIST
+        );
         assert_eq!(
             d3d12_primitive_topology_to_vk(5).unwrap(),
             vk::PrimitiveTopology::TRIANGLE_STRIP
@@ -230,8 +229,8 @@ mod tests {
         )
         .unwrap();
 
-        let gfx = TranslatedGraphicsPso::from_manifest(pso_rec, &vs, Some(&ps), None, None)
-            .expect("translate graphics PSO");
+        let gfx =
+            TranslatedGraphicsPso::from_manifest(pso_rec, &vs, Some(&ps), None, None).expect("translate graphics PSO");
         assert_eq!(
             gfx.color_attachment_formats,
             vec![vk::Format::R16G16B16A16_SFLOAT, vk::Format::R8G8B8A8_UNORM]
@@ -328,8 +327,7 @@ mod tests {
 
     #[test]
     fn readback_png_and_rgba32f_and_e010_zero_diff() {
-        let dir = PathBuf::from(std::env::temp_dir())
-            .join(format!("ark-vk-readback-test-{}", std::process::id()));
+        let dir = PathBuf::from(std::env::temp_dir()).join(format!("ark-vk-readback-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -368,12 +366,10 @@ mod tests {
 
     #[test]
     fn vulkan_13_end_to_end_selftest_passes() {
-        let out_dir = PathBuf::from(std::env::temp_dir())
-            .join(format!("ark-vk-pipeline-test-{}", std::process::id()));
+        let out_dir = PathBuf::from(std::env::temp_dir()).join(format!("ark-vk-pipeline-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&out_dir);
 
-        let report = run_selftest(&SelftestOptions::new(out_dir.clone()))
-            .expect("ark-vk-pipeline selftest failed");
+        let report = run_selftest(&SelftestOptions::new(out_dir.clone())).expect("ark-vk-pipeline selftest failed");
         assert_eq!(report.failed_cases, 0, "selftest failures: {report:#?}");
         assert_eq!(report.passed_cases, 8);
         assert!(
@@ -404,8 +400,7 @@ mod tests {
         use crate::executor::PassExecutor;
         use crate::selftest_compute::case_compute_alu_cbv_sbuf;
 
-        let cache_dir = PathBuf::from(std::env::temp_dir())
-            .join(format!("ark-vk-warm100-test-{}", std::process::id()));
+        let cache_dir = PathBuf::from(std::env::temp_dir()).join(format!("ark-vk-warm100-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&cache_dir);
         fs::create_dir_all(&cache_dir).unwrap();
 
@@ -418,8 +413,14 @@ mod tests {
             assert!(report.passed, "cold case failed: {}", report.detail);
             exec.cache_mut().flush().expect("flush cold cache");
             let stats = exec.cache().stats();
-            assert!(stats.pipeline_disk_lookups >= 1, "cold startup must record a disk lookup");
-            assert!(stats.pipeline_disk_cold_builds >= 1, "first startup is cold by definition");
+            assert!(
+                stats.pipeline_disk_lookups >= 1,
+                "cold startup must record a disk lookup"
+            );
+            assert!(
+                stats.pipeline_disk_cold_builds >= 1,
+                "first startup is cold by definition"
+            );
         }
 
         // Warm restart (new device context + executor, same cache dir): every
@@ -439,7 +440,10 @@ mod tests {
                 stats.pipeline_disk_cold_builds, 0,
                 "warm restart must perform 0 cold pipeline compiles (stats: {stats:?})"
             );
-            assert!(stats.is_fully_warm(), "expected 100% disk hits on warm restart: {stats:?}");
+            assert!(
+                stats.is_fully_warm(),
+                "expected 100% disk hits on warm restart: {stats:?}"
+            );
             assert_eq!(stats.disk_hit_ratio, 1.0);
             assert!(stats.pipeline_disk_warm_hits >= 1);
         }

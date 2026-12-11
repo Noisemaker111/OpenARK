@@ -5,9 +5,7 @@
 
 use std::sync::Arc;
 
-use ark_dxil_vk::difftest::{
-    FIXTURE_CS_ALU, FIXTURE_CS_BINDLESS, FIXTURE_CS_RAW_RC, FIXTURE_CS_TEX,
-};
+use ark_dxil_vk::difftest::{FIXTURE_CS_ALU, FIXTURE_CS_BINDLESS, FIXTURE_CS_RAW_RC, FIXTURE_CS_TEX};
 use ark_dxil_vk::translator::{
     TranslateOptions, BINDLESS_SET_SAMPLED_IMAGE, BINDLESS_SET_SAMPLER, BINDLESS_SET_SRV_BUFFER,
     BINDLESS_SET_UAV_BUFFER,
@@ -49,9 +47,7 @@ struct AluOutput {
     branch_tag: u32,
 }
 
-pub(crate) fn case_compute_alu_cbv_sbuf(
-    exec: &mut PassExecutor,
-) -> Result<SelftestCaseReport, SelftestError> {
+pub(crate) fn case_compute_alu_cbv_sbuf(exec: &mut PassExecutor) -> Result<SelftestCaseReport, SelftestError> {
     const CASE: &str = "cs_6_0_alu_cbv_sbuf";
     let (cs, _) = exec
         .cache()
@@ -133,10 +129,9 @@ pub(crate) fn case_compute_alu_cbv_sbuf(
             + scaled[1] * params.weights[1]
             + scaled[2] * params.weights[2]
             + scaled[3] * params.weights[3];
-        let exp_mag =
-            (scaled[0] * scaled[0] + scaled[1] * scaled[1] + scaled[2] * scaled[2])
-                .max(0.0001)
-                .sqrt();
+        let exp_mag = (scaled[0] * scaled[0] + scaled[1] * scaled[1] + scaled[2] * scaled[2])
+            .max(0.0001)
+            .sqrt();
         let (exp_v, exp_tag) = if (inp.flags & 1) != 0 {
             (
                 [
@@ -197,9 +192,7 @@ pub(crate) fn case_compute_alu_cbv_sbuf(
     })
 }
 
-pub(crate) fn case_compute_raw_rootconst(
-    exec: &mut PassExecutor,
-) -> Result<SelftestCaseReport, SelftestError> {
+pub(crate) fn case_compute_raw_rootconst(exec: &mut PassExecutor) -> Result<SelftestCaseReport, SelftestError> {
     const CASE: &str = "cs_6_2_raw_rootconst_push_constants";
     let (cs, _) = exec
         .cache()
@@ -218,14 +211,8 @@ pub(crate) fn case_compute_raw_rootconst(
         .collect();
     let root_consts: [u32; 4] = [13, 5, count as u32, 0xCAFE_BABE];
 
-    let raw_in = ctx.create_host_buffer(
-        (count * 16) as vk::DeviceSize,
-        vk::BufferUsageFlags::STORAGE_BUFFER,
-    )?;
-    let raw_out = ctx.create_host_buffer(
-        (count * 16) as vk::DeviceSize,
-        vk::BufferUsageFlags::STORAGE_BUFFER,
-    )?;
+    let raw_in = ctx.create_host_buffer((count * 16) as vk::DeviceSize, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+    let raw_out = ctx.create_host_buffer((count * 16) as vk::DeviceSize, vk::BufferUsageFlags::STORAGE_BUFFER)?;
     ctx.write_buffer(&raw_in, &inputs)?;
     ctx.write_buffer(&raw_out, &vec![[0u32; 4]; count])?;
 
@@ -295,9 +282,7 @@ struct SampleResult {
     sample_3d: [f32; 4],
 }
 
-pub(crate) fn case_compute_mip2d_array_3d(
-    exec: &mut PassExecutor,
-) -> Result<SelftestCaseReport, SelftestError> {
+pub(crate) fn case_compute_mip2d_array_3d(exec: &mut PassExecutor) -> Result<SelftestCaseReport, SelftestError> {
     const CASE: &str = "cs_6_0_textures_mip2d_array_3d";
     let (cs, _) = exec
         .cache()
@@ -322,7 +307,11 @@ pub(crate) fn case_compute_mip2d_array_3d(
         image_type: vk::ImageType::TYPE_2D,
         view_type: vk::ImageViewType::TYPE_2D,
         format: vk::Format::R32G32B32A32_SFLOAT,
-        extent: vk::Extent3D { width: 4, height: 4, depth: 1 },
+        extent: vk::Extent3D {
+            width: 4,
+            height: 4,
+            depth: 1,
+        },
         array_layers: 1,
         usage: vk::ImageUsageFlags::SAMPLED,
         final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -334,14 +323,24 @@ pub(crate) fn case_compute_mip2d_array_3d(
     })?;
 
     let arr_data: [[f32; 4]; 8] = [
-        [1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0], [1.0, 1.0, 0.0, 1.0],
-        [0.1, 0.2, 0.3, 1.0], [0.4, 0.5, 0.6, 1.0], [0.7, 0.8, 0.9, 1.0], [0.9, 0.1, 0.9, 1.0],
+        [1.0, 0.0, 0.0, 1.0],
+        [0.0, 1.0, 0.0, 1.0],
+        [0.0, 0.0, 1.0, 1.0],
+        [1.0, 1.0, 0.0, 1.0],
+        [0.1, 0.2, 0.3, 1.0],
+        [0.4, 0.5, 0.6, 1.0],
+        [0.7, 0.8, 0.9, 1.0],
+        [0.9, 0.1, 0.9, 1.0],
     ];
     let tex_arr = ctx.create_texture_with_mips(&TextureUploadSpec {
         image_type: vk::ImageType::TYPE_2D,
         view_type: vk::ImageViewType::TYPE_2D_ARRAY,
         format: vk::Format::R32G32B32A32_SFLOAT,
-        extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
+        extent: vk::Extent3D {
+            width: 2,
+            height: 2,
+            depth: 1,
+        },
         array_layers: 2,
         usage: vk::ImageUsageFlags::SAMPLED,
         final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -349,16 +348,24 @@ pub(crate) fn case_compute_mip2d_array_3d(
     })?;
 
     let vol_data: [[f32; 4]; 8] = [
-        [0.10, 0.11, 0.12, 1.0], [0.20, 0.21, 0.22, 1.0],
-        [0.30, 0.31, 0.32, 1.0], [0.40, 0.41, 0.42, 1.0],
-        [0.50, 0.51, 0.52, 1.0], [0.60, 0.61, 0.62, 1.0],
-        [0.70, 0.71, 0.72, 1.0], [0.80, 0.81, 0.82, 1.0],
+        [0.10, 0.11, 0.12, 1.0],
+        [0.20, 0.21, 0.22, 1.0],
+        [0.30, 0.31, 0.32, 1.0],
+        [0.40, 0.41, 0.42, 1.0],
+        [0.50, 0.51, 0.52, 1.0],
+        [0.60, 0.61, 0.62, 1.0],
+        [0.70, 0.71, 0.72, 1.0],
+        [0.80, 0.81, 0.82, 1.0],
     ];
     let tex_3d = ctx.create_texture_with_mips(&TextureUploadSpec {
         image_type: vk::ImageType::TYPE_3D,
         view_type: vk::ImageViewType::TYPE_3D,
         format: vk::Format::R32G32B32A32_SFLOAT,
-        extent: vk::Extent3D { width: 2, height: 2, depth: 2 },
+        extent: vk::Extent3D {
+            width: 2,
+            height: 2,
+            depth: 2,
+        },
         array_layers: 1,
         usage: vk::ImageUsageFlags::SAMPLED,
         final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -369,10 +376,34 @@ pub(crate) fn case_compute_mip2d_array_3d(
     let point_sampler = ctx.create_sampler(&SamplerSpec::nearest_clamp())?;
 
     let queries = [
-        SampleQuery { uv2d: [0.125, 0.125], array_slice: 0.0, lod: 0.0, uvw3d: [0.25, 0.25, 0.25], texel_x: 0 },
-        SampleQuery { uv2d: [0.25, 0.25],   array_slice: 1.0, lod: 1.0, uvw3d: [0.75, 0.25, 0.75], texel_x: 1 },
-        SampleQuery { uv2d: [0.75, 0.75],   array_slice: 0.0, lod: 1.0, uvw3d: [0.25, 0.75, 0.75], texel_x: 2 },
-        SampleQuery { uv2d: [0.5, 0.5],     array_slice: 1.0, lod: 2.0, uvw3d: [0.75, 0.75, 0.75], texel_x: 3 },
+        SampleQuery {
+            uv2d: [0.125, 0.125],
+            array_slice: 0.0,
+            lod: 0.0,
+            uvw3d: [0.25, 0.25, 0.25],
+            texel_x: 0,
+        },
+        SampleQuery {
+            uv2d: [0.25, 0.25],
+            array_slice: 1.0,
+            lod: 1.0,
+            uvw3d: [0.75, 0.25, 0.75],
+            texel_x: 1,
+        },
+        SampleQuery {
+            uv2d: [0.75, 0.75],
+            array_slice: 0.0,
+            lod: 1.0,
+            uvw3d: [0.25, 0.75, 0.75],
+            texel_x: 2,
+        },
+        SampleQuery {
+            uv2d: [0.5, 0.5],
+            array_slice: 1.0,
+            lod: 2.0,
+            uvw3d: [0.75, 0.75, 0.75],
+            texel_x: 3,
+        },
     ];
     let expected = [
         (mip0[0], mip0[0], arr_data[0], vol_data[0]),
@@ -453,7 +484,9 @@ pub(crate) fn case_compute_mip2d_array_3d(
         assertions_checked: checks,
         max_abs_error: max_err,
         gpu_time_ms: res.timing.gpu_time_ms,
-        detail: format!("3-mip Texture2D + Texture2DArray + Texture3D + linear/point samplers ({val}), max_abs_err={max_err:.2e}"),
+        detail: format!(
+            "3-mip Texture2D + Texture2DArray + Texture3D + linear/point samplers ({val}), max_abs_err={max_err:.2e}"
+        ),
     })
 }
 
@@ -470,9 +503,7 @@ struct BindlessPush {
     pad1: u32,
 }
 
-pub(crate) fn case_compute_bindless_heap(
-    exec: &mut PassExecutor,
-) -> Result<SelftestCaseReport, SelftestError> {
+pub(crate) fn case_compute_bindless_heap(exec: &mut PassExecutor) -> Result<SelftestCaseReport, SelftestError> {
     const CASE: &str = "cs_6_6_bindless_descriptor_indexing";
     let (cs, _) = exec
         .cache()
@@ -504,7 +535,11 @@ pub(crate) fn case_compute_bindless_heap(
         image_type: vk::ImageType::TYPE_2D,
         view_type: vk::ImageViewType::TYPE_2D,
         format: vk::Format::R32G32B32A32_SFLOAT,
-        extent: vk::Extent3D { width: 4, height: 1, depth: 1 },
+        extent: vk::Extent3D {
+            width: 4,
+            height: 1,
+            depth: 1,
+        },
         array_layers: 1,
         usage: vk::ImageUsageFlags::SAMPLED,
         final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -571,6 +606,8 @@ pub(crate) fn case_compute_bindless_heap(
         assertions_checked: checks,
         max_abs_error: max_err,
         gpu_time_ms: res.timing.gpu_time_ms,
-        detail: format!("VK_EXT_descriptor_indexing bindless heap[2,3,5]+sampler[1] ({val}), max_abs_err={max_err:.2e}"),
+        detail: format!(
+            "VK_EXT_descriptor_indexing bindless heap[2,3,5]+sampler[1] ({val}), max_abs_err={max_err:.2e}"
+        ),
     })
 }

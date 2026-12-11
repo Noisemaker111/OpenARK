@@ -5,16 +5,14 @@
 //!    `0` warnings).
 
 use crate::audit::{
-    ChannelStatus, ClutterReferenceSource, CutoverAudit, FrameCompositionReceipt,
-    LandscapeTileAuditEntry, LightingState, MapNameSource, MaterialAuditEntry,
-    MaterialBindingProvenance, MeshAuditEntry, MeshGeometrySource, NormalYConvention,
-    PresentOutcome, RenderParityAudit, SceneLightingAudit, SectionEvidence, ShaderCheckProvenance,
-    ShaderInvariantsAudit, SlateRtMode, StrictCutoverAudit, StrictLandscapeTileAuditEntry,
-    StrictMaterialAuditEntry, StrictMeshAuditEntry, StrictParityAudit, StrictSceneLightingAudit,
-    StrictShaderInvariantsAudit, StrictTextureAuditEntry, TangentProvenance, TextureAuditEntry,
-    TextureAuditStatus, TextureDimsProvenance, TypedSlateFormat, WeightmapSource,
-    AUDIT_SCHEMA_VERSION, REQUIRED_LIGHTING_PRESENT_FLAGS, SCENE_LIGHTING_HAS_SKY_ATMOSPHERE,
-    STRICT_AUDIT_SCHEMA_VERSION,
+    ChannelStatus, ClutterReferenceSource, CutoverAudit, FrameCompositionReceipt, LandscapeTileAuditEntry,
+    LightingState, MapNameSource, MaterialAuditEntry, MaterialBindingProvenance, MeshAuditEntry, MeshGeometrySource,
+    NormalYConvention, PresentOutcome, RenderParityAudit, SceneLightingAudit, SectionEvidence, ShaderCheckProvenance,
+    ShaderInvariantsAudit, SlateRtMode, StrictCutoverAudit, StrictLandscapeTileAuditEntry, StrictMaterialAuditEntry,
+    StrictMeshAuditEntry, StrictParityAudit, StrictSceneLightingAudit, StrictShaderInvariantsAudit,
+    StrictTextureAuditEntry, TangentProvenance, TextureAuditEntry, TextureAuditStatus, TextureDimsProvenance,
+    TypedSlateFormat, WeightmapSource, AUDIT_SCHEMA_VERSION, REQUIRED_LIGHTING_PRESENT_FLAGS,
+    SCENE_LIGHTING_HAS_SKY_ATMOSPHERE, STRICT_AUDIT_SCHEMA_VERSION,
 };
 
 /// Diagnostic fixture capturing every visual regression present in the Phase 2E `TheIsland_WP`

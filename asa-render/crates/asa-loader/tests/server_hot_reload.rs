@@ -12,10 +12,7 @@ fn find_built_server_payload_dll() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir.parent().unwrap().parent().unwrap();
     for profile in ["debug", "release"] {
-        let p = workspace_root
-            .join("target")
-            .join(profile)
-            .join("asa_payload.dll");
+        let p = workspace_root.join("target").join(profile).join("asa_payload.dll");
         if p.is_file() {
             return p;
         }
@@ -26,10 +23,7 @@ fn find_built_server_payload_dll() -> PathBuf {
 #[test]
 fn real_windows_server_dll_hot_reload_preserves_persistent_state_and_cleans_shadow_files() {
     let src_dll = find_built_server_payload_dll();
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "asa_server_hot_reload_proof_{}",
-        std::process::id()
-    ));
+    let tmp_dir = std::env::temp_dir().join(format!("asa_server_hot_reload_proof_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_dir);
     std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
 

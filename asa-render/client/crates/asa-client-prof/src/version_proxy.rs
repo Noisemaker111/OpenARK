@@ -61,9 +61,7 @@ mod win_proxy {
         crate::virtual_ucas::ensure_installed();
         crate::runtime::ensure_started();
         REAL.get_or_init(|| unsafe {
-            let path: Vec<u16> = "C:\\Windows\\System32\\version.dll\0"
-                .encode_utf16()
-                .collect();
+            let path: Vec<u16> = "C:\\Windows\\System32\\version.dll\0".encode_utf16().collect();
             let h = LoadLibraryW(path.as_ptr());
             let resolve = |name: &[u8]| GetProcAddress(h, name.as_ptr()) as usize;
             RealVersion {
@@ -89,12 +87,7 @@ mod win_proxy {
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn GetFileVersionInfoA(
-        a: *const u8,
-        b: u32,
-        c: u32,
-        d: *mut c_void,
-    ) -> i32 {
+    pub unsafe extern "system" fn GetFileVersionInfoA(a: *const u8, b: u32, c: u32, d: *mut c_void) -> i32 {
         let f: unsafe extern "system" fn(*const u8, u32, u32, *mut c_void) -> i32 =
             unsafe { std::mem::transmute(real().get_file_version_info_a) };
         unsafe { f(a, b, c, d) }
@@ -146,22 +139,14 @@ mod win_proxy {
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn GetFileVersionInfoSizeExA(
-        flags: u32,
-        filename: *const u8,
-        handle: *mut u32,
-    ) -> u32 {
+    pub unsafe extern "system" fn GetFileVersionInfoSizeExA(flags: u32, filename: *const u8, handle: *mut u32) -> u32 {
         let f: unsafe extern "system" fn(u32, *const u8, *mut u32) -> u32 =
             unsafe { std::mem::transmute(real().get_file_version_info_size_ex_a) };
         unsafe { f(flags, filename, handle) }
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn GetFileVersionInfoSizeExW(
-        flags: u32,
-        filename: *const u16,
-        handle: *mut u32,
-    ) -> u32 {
+    pub unsafe extern "system" fn GetFileVersionInfoSizeExW(flags: u32, filename: *const u16, handle: *mut u32) -> u32 {
         let f: unsafe extern "system" fn(u32, *const u16, *mut u32) -> u32 =
             unsafe { std::mem::transmute(real().get_file_version_info_size_ex_w) };
         unsafe { f(flags, filename, handle) }
@@ -175,12 +160,7 @@ mod win_proxy {
     }
 
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn GetFileVersionInfoW(
-        a: *const u16,
-        b: u32,
-        c: u32,
-        d: *mut c_void,
-    ) -> i32 {
+    pub unsafe extern "system" fn GetFileVersionInfoW(a: *const u16, b: u32, c: u32, d: *mut c_void) -> i32 {
         let f: unsafe extern "system" fn(*const u16, u32, u32, *mut c_void) -> i32 =
             unsafe { std::mem::transmute(real().get_file_version_info_w) };
         unsafe { f(a, b, c, d) }
@@ -315,12 +295,8 @@ mod win_proxy {
         c: *mut *mut c_void,
         d: *mut u32,
     ) -> i32 {
-        let f: unsafe extern "system" fn(
-            *const c_void,
-            *const u16,
-            *mut *mut c_void,
-            *mut u32,
-        ) -> i32 = unsafe { std::mem::transmute(real().ver_query_value_w) };
+        let f: unsafe extern "system" fn(*const c_void, *const u16, *mut *mut c_void, *mut u32) -> i32 =
+            unsafe { std::mem::transmute(real().ver_query_value_w) };
         unsafe { f(a, b, c, d) }
     }
 }

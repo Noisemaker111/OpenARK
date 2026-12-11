@@ -42,10 +42,7 @@ impl ColdBlockRouter {
     }
 
     pub fn lookup_offset(&self, offset: u64) -> Option<&ColdBlockDesc> {
-        let idx = self
-            .blocks
-            .binary_search_by_key(&offset, |b| b.logical_offset)
-            .ok()?;
+        let idx = self.blocks.binary_search_by_key(&offset, |b| b.logical_offset).ok()?;
         Some(&self.blocks[idx])
     }
 
@@ -86,10 +83,8 @@ mod tests {
     #[test]
     fn routes_local_passthrough_and_decodes_remote_zstd_cold_block() {
         let payload = vec![0x5Au8; 65_536];
-        let zstd_wire = ruzstd::encoding::compress_to_vec(
-            payload.as_slice(),
-            ruzstd::encoding::CompressionLevel::Fastest,
-        );
+        let zstd_wire =
+            ruzstd::encoding::compress_to_vec(payload.as_slice(), ruzstd::encoding::CompressionLevel::Fastest);
         let desc = ColdBlockDesc {
             chunk_id_hex: "010203040506070800000001".into(),
             logical_offset: 0x1000_0000,

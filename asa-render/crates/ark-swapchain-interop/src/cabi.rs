@@ -12,12 +12,11 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Mutex;
 
 use crate::present_hook::{
-    CutoverMode, FallbackReason, PresentDecision, PresentHookController, PresentOutcome,
-    ResizeToken,
+    CutoverMode, FallbackReason, PresentDecision, PresentHookController, PresentOutcome, ResizeToken,
 };
 use crate::{
-    AdapterLuid, InteropFormat, SlateCompositeHandoff, ENGINE_FLAVOR_ASA_UE58,
-    ENGINE_FLAVOR_ASE_UE45, INTEROP_ABI_MAGIC, INTEROP_ABI_VERSION,
+    AdapterLuid, InteropFormat, SlateCompositeHandoff, ENGINE_FLAVOR_ASA_UE58, ENGINE_FLAVOR_ASE_UE45,
+    INTEROP_ABI_MAGIC, INTEROP_ABI_VERSION,
 };
 
 /// C-ABI status codes (`0` = OK, `< 0` = error).
@@ -53,13 +52,7 @@ pub struct ArkInteropConfigC {
 }
 
 impl ArkInteropConfigC {
-    pub const fn new(
-        engine_flavor: u32,
-        width: u32,
-        height: u32,
-        buffer_count: u32,
-        dxgi_format: u32,
-    ) -> Self {
+    pub const fn new(engine_flavor: u32, width: u32, height: u32, buffer_count: u32, dxgi_format: u32) -> Self {
         Self {
             magic: INTEROP_ABI_MAGIC,
             abi_version: INTEROP_ABI_VERSION,
@@ -153,9 +146,7 @@ pub unsafe extern "C" fn ark_interop_create(
         if cfg.magic != INTEROP_ABI_MAGIC || cfg.abi_version != INTEROP_ABI_VERSION {
             return ARK_INTEROP_ERR_ABI_MISMATCH;
         }
-        if cfg.engine_flavor != ENGINE_FLAVOR_ASA_UE58
-            && cfg.engine_flavor != ENGINE_FLAVOR_ASE_UE45
-        {
+        if cfg.engine_flavor != ENGINE_FLAVOR_ASA_UE58 && cfg.engine_flavor != ENGINE_FLAVOR_ASE_UE45 {
             return ARK_INTEROP_ERR_INVALID_ARG;
         }
         let Some(format) = InteropFormat::from_dxgi(cfg.dxgi_format) else {
@@ -164,9 +155,7 @@ pub unsafe extern "C" fn ark_interop_create(
         let Some(initial_mode) = CutoverMode::from_u32(cfg.initial_mode) else {
             return ARK_INTEROP_ERR_INVALID_ARG;
         };
-        let Ok(controller) =
-            PresentHookController::new(cfg.width, cfg.height, cfg.buffer_count, format)
-        else {
+        let Ok(controller) = PresentHookController::new(cfg.width, cfg.height, cfg.buffer_count, format) else {
             return ARK_INTEROP_ERR_INVALID_ARG;
         };
 
@@ -183,8 +172,7 @@ pub unsafe extern "C" fn ark_interop_create(
             }
         }
 
-        if initial_mode != CutoverMode::StockUe && controller.set_hot_toggle(initial_mode).is_err()
-        {
+        if initial_mode != CutoverMode::StockUe && controller.set_hot_toggle(initial_mode).is_err() {
             return ARK_INTEROP_ERR_LUID_MISMATCH;
         }
 
@@ -219,11 +207,7 @@ pub unsafe extern "C" fn ark_interop_destroy(handle: *mut ArkInteropHandle) -> i
 /// # Safety
 /// `handle` must be a valid non-null handle from [`ark_interop_create`].
 #[no_mangle]
-pub unsafe extern "C" fn ark_interop_verify_luid(
-    handle: *mut ArkInteropHandle,
-    d3d_luid: u64,
-    vk_luid: u64,
-) -> i32 {
+pub unsafe extern "C" fn ark_interop_verify_luid(handle: *mut ArkInteropHandle, d3d_luid: u64, vk_luid: u64) -> i32 {
     ffi_guard(|| {
         if handle.is_null() {
             return ARK_INTEROP_ERR_NULL_PTR;
@@ -329,10 +313,7 @@ pub unsafe extern "C" fn ark_interop_begin_present(
 /// # Safety
 /// `handle` must be a valid non-null handle.
 #[no_mangle]
-pub unsafe extern "C" fn ark_interop_complete_present(
-    handle: *mut ArkInteropHandle,
-    outcome_code: i32,
-) -> i32 {
+pub unsafe extern "C" fn ark_interop_complete_present(handle: *mut ArkInteropHandle, outcome_code: i32) -> i32 {
     ffi_guard(|| {
         if handle.is_null() {
             return ARK_INTEROP_ERR_NULL_PTR;
@@ -370,10 +351,7 @@ pub unsafe extern "C" fn ark_interop_begin_resize(
             return ARK_INTEROP_ERR_INVALID_ARG;
         };
         let h = unsafe { &*handle };
-        let Ok(token) = h
-            .controller
-            .begin_resize_buffers(width, height, buffer_count, format)
-        else {
+        let Ok(token) = h.controller.begin_resize_buffers(width, height, buffer_count, format) else {
             return ARK_INTEROP_ERR_INVALID_ARG;
         };
         if let Ok(mut guard) = h.slate_handoff.lock() {

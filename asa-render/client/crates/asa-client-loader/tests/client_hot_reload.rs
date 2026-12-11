@@ -73,9 +73,7 @@ impl MockUcasServer {
                                         if k.trim().eq_ignore_ascii_case("range") {
                                             if let Some(spec) = v.trim().strip_prefix("bytes=") {
                                                 if let Some((s, e)) = spec.split_once('-') {
-                                                    if let (Ok(sv), Ok(ev)) =
-                                                        (s.parse::<u64>(), e.parse::<u64>())
-                                                    {
+                                                    if let (Ok(sv), Ok(ev)) = (s.parse::<u64>(), e.parse::<u64>()) {
                                                         range = Some((sv, ev));
                                                     }
                                                 }
@@ -140,26 +138,18 @@ fn find_built_client_payload_dll() -> PathBuf {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let workspace_root = manifest_dir.parent().unwrap().parent().unwrap();
     for profile in ["debug", "release"] {
-        let p = workspace_root
-            .join("target")
-            .join(profile)
-            .join("asa_client_prof.dll");
+        let p = workspace_root.join("target").join(profile).join("asa_client_prof.dll");
         if p.is_file() {
             return p;
         }
     }
-    panic!(
-        "asa_client_prof.dll not built yet (build with `cargo build -p asa-client-prof` first)"
-    );
+    panic!("asa_client_prof.dll not built yet (build with `cargo build -p asa-client-prof` first)");
 }
 
 #[test]
 fn real_windows_dll_hot_reload_preserves_open_virtual_ucas_handle_and_cleans_shadow_files() {
     let src_dll = find_built_client_payload_dll();
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "asa_client_hot_reload_proof_{}",
-        std::process::id()
-    ));
+    let tmp_dir = std::env::temp_dir().join(format!("asa_client_hot_reload_proof_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_dir);
     std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
 
@@ -174,10 +164,7 @@ fn real_windows_dll_hot_reload_preserves_open_virtual_ucas_handle_and_cleans_sha
         std::env::set_var("ASA_VIRTUAL_UCAS_URL", &srv.url);
         std::env::set_var("ASA_VIRTUAL_UCAS_SIZE", virtual_size.to_string());
     }
-    vucas_bridge::bridge().configure(
-        vucas_bridge::DEFAULT_VIRTUAL_UCAS_FILE.to_string(),
-        virtual_size,
-    );
+    vucas_bridge::bridge().configure(vucas_bridge::DEFAULT_VIRTUAL_UCAS_FILE.to_string(), virtual_size);
 
     // 1. Open a real virtual `.ucas` handle in the loader BEFORE loading payload v1.
     let h = vucas_bridge::bridge()
@@ -246,10 +233,7 @@ fn real_windows_dll_hot_reload_preserves_open_virtual_ucas_handle_and_cleans_sha
     assert!(lifecycle::unload_payload());
     assert_eq!(lifecycle::current_generation(), 0);
     let v2_shadow = tmp_dir.join(format!("asa_client_payload.active.{}.2.dll", std::process::id()));
-    assert!(
-        !v2_shadow.exists(),
-        "v2 shadow DLL must be freed & deleted on unload"
-    );
+    assert!(!v2_shadow.exists(), "v2 shadow DLL must be freed & deleted on unload");
     assert!(vucas_bridge::bridge().close(h));
     assert_eq!(vucas_bridge::bridge().open_handle_count(), 0);
 

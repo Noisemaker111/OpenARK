@@ -14,21 +14,19 @@ use thiserror::Error;
 
 use crate::dxil_container::{ShaderModel, ShaderStage};
 use crate::translator::{
-    translate_dxil, TranslateOptions, BINDLESS_SET_SAMPLED_IMAGE, BINDLESS_SET_SAMPLER,
-    BINDLESS_SET_SRV_BUFFER, BINDLESS_SET_UAV_BUFFER, DIRECT_CBV_BINDING_BASE,
-    DIRECT_SAMPLER_BINDING_BASE, DIRECT_SRV_BINDING_BASE, DIRECT_UAV_BINDING_BASE,
+    translate_dxil, TranslateOptions, BINDLESS_SET_SAMPLED_IMAGE, BINDLESS_SET_SAMPLER, BINDLESS_SET_SRV_BUFFER,
+    BINDLESS_SET_UAV_BUFFER, DIRECT_CBV_BINDING_BASE, DIRECT_SAMPLER_BINDING_BASE, DIRECT_SRV_BINDING_BASE,
+    DIRECT_UAV_BINDING_BASE,
 };
 use crate::validate::validate_spirv;
 
 pub const FIXTURE_CS_ALU: &[u8] = include_bytes!("../fixtures/dxil/cs_6_0_alu_cbv_sbuf.dxil");
 pub const FIXTURE_CS_RAW_RC: &[u8] = include_bytes!("../fixtures/dxil/cs_6_2_raw_rootconst.dxil");
 pub const FIXTURE_CS_WAVE: &[u8] = include_bytes!("../fixtures/dxil/cs_6_0_wave_ops.dxil");
-pub const FIXTURE_CS_TEX: &[u8] =
-    include_bytes!("../fixtures/dxil/cs_6_0_textures_2d_array_3d.dxil");
+pub const FIXTURE_CS_TEX: &[u8] = include_bytes!("../fixtures/dxil/cs_6_0_textures_2d_array_3d.dxil");
 pub const FIXTURE_VS_MAT: &[u8] = include_bytes!("../fixtures/dxil/vs_6_0_material.dxil");
 pub const FIXTURE_PS_MAT: &[u8] = include_bytes!("../fixtures/dxil/ps_6_0_material.dxil");
-pub const FIXTURE_CS_BINDLESS: &[u8] =
-    include_bytes!("../fixtures/dxil/cs_6_6_bindless_heap.dxil");
+pub const FIXTURE_CS_BINDLESS: &[u8] = include_bytes!("../fixtures/dxil/cs_6_6_bindless_heap.dxil");
 pub const FIXTURE_MS_CLUSTER: &[u8] = include_bytes!("../fixtures/dxil/ms_6_5_mesh_cluster.dxil");
 
 #[derive(Debug, Error)]
@@ -88,10 +86,7 @@ pub fn run_difftest_optimized(icd_override: Option<&Path>) -> Result<DifftestRep
     )
 }
 
-fn run_difftest_with(
-    icd_override: Option<&Path>,
-    options: &TranslateOptions,
-) -> Result<DifftestReport, DifftestError> {
+fn run_difftest_with(icd_override: Option<&Path>, options: &TranslateOptions) -> Result<DifftestReport, DifftestError> {
     if let Some(icd) = icd_override {
         std::env::set_var("VK_ICD_FILENAMES", icd);
     } else if std::env::var_os("VK_ICD_FILENAMES").is_none() {
@@ -148,8 +143,7 @@ struct VkContext {
 
 impl VkContext {
     fn new() -> Result<Self, DifftestError> {
-        let entry = unsafe { ash::Entry::load() }
-            .map_err(|e| DifftestError::VulkanLoad(e.to_string()))?;
+        let entry = unsafe { ash::Entry::load() }.map_err(|e| DifftestError::VulkanLoad(e.to_string()))?;
 
         let app_name = CString::new("ark-dxil-vk-difftest").unwrap();
         let app_info = vk::ApplicationInfo::default()
@@ -160,17 +154,15 @@ impl VkContext {
             .api_version(vk::API_VERSION_1_3);
 
         let create_info = vk::InstanceCreateInfo::default().application_info(&app_info);
-        let instance = unsafe { entry.create_instance(&create_info, None) }
-            .map_err(|err| DifftestError::Vulkan {
-                op: "create_instance",
-                err,
-            })?;
+        let instance = unsafe { entry.create_instance(&create_info, None) }.map_err(|err| DifftestError::Vulkan {
+            op: "create_instance",
+            err,
+        })?;
 
-        let phys_devices = unsafe { instance.enumerate_physical_devices() }
-            .map_err(|err| DifftestError::Vulkan {
-                op: "enumerate_physical_devices",
-                err,
-            })?;
+        let phys_devices = unsafe { instance.enumerate_physical_devices() }.map_err(|err| DifftestError::Vulkan {
+            op: "enumerate_physical_devices",
+            err,
+        })?;
 
         let mut chosen = None;
         for pd in phys_devices {
@@ -203,11 +195,12 @@ impl VkContext {
         }
         let subgroup_size = vk11_props.subgroup_size.max(1);
 
-        let exts = unsafe { instance.enumerate_device_extension_properties(physical_device) }
-            .map_err(|err| DifftestError::Vulkan {
+        let exts = unsafe { instance.enumerate_device_extension_properties(physical_device) }.map_err(|err| {
+            DifftestError::Vulkan {
                 op: "enumerate_device_extension_properties",
                 err,
-            })?;
+            }
+        })?;
         let mesh_shader_supported = exts.iter().any(|e| {
             let name = unsafe { CStr::from_ptr(e.extension_name.as_ptr()) };
             name == ash::ext::mesh_shader::NAME
@@ -234,8 +227,7 @@ impl VkContext {
             .shader_demote_to_helper_invocation(true)
             .synchronization2(true);
 
-        let core_feats = vk::PhysicalDeviceFeatures::default()
-            .shader_storage_image_read_without_format(true);
+        let core_feats = vk::PhysicalDeviceFeatures::default().shader_storage_image_read_without_format(true);
 
         let mut feats2 = vk::PhysicalDeviceFeatures2::default()
             .features(core_feats)
@@ -255,22 +247,22 @@ impl VkContext {
             .enabled_extension_names(&enabled_exts)
             .push_next(&mut feats2);
 
-        let device = unsafe { instance.create_device(physical_device, &dev_info, None) }
-            .map_err(|err| DifftestError::Vulkan {
+        let device = unsafe { instance.create_device(physical_device, &dev_info, None) }.map_err(|err| {
+            DifftestError::Vulkan {
                 op: "create_device",
                 err,
-            })?;
+            }
+        })?;
         let queue = unsafe { device.get_device_queue(queue_family_index, 0) };
 
         let pool_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(queue_family_index)
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
-        let cmd_pool = unsafe { device.create_command_pool(&pool_info, None) }.map_err(|err| {
-            DifftestError::Vulkan {
+        let cmd_pool =
+            unsafe { device.create_command_pool(&pool_info, None) }.map_err(|err| DifftestError::Vulkan {
                 op: "create_command_pool",
                 err,
-            }
-        })?;
+            })?;
 
         let mem_props = unsafe { instance.get_physical_device_memory_properties(physical_device) };
 
@@ -288,11 +280,7 @@ impl VkContext {
         })
     }
 
-    fn find_memory_type(
-        &self,
-        type_bits: u32,
-        required: vk::MemoryPropertyFlags,
-    ) -> Result<u32, DifftestError> {
+    fn find_memory_type(&self, type_bits: u32, required: vk::MemoryPropertyFlags) -> Result<u32, DifftestError> {
         for i in 0..self.mem_props.memory_type_count {
             let mt = self.mem_props.memory_types[i as usize];
             if (type_bits & (1 << i)) != 0 && mt.property_flags.contains(required) {
@@ -314,11 +302,9 @@ impl VkContext {
             .size(size.max(4))
             .usage(usage)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
-        let buffer = unsafe { self.device.create_buffer(&info, None) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "create_buffer",
-                err,
-            }
+        let buffer = unsafe { self.device.create_buffer(&info, None) }.map_err(|err| DifftestError::Vulkan {
+            op: "create_buffer",
+            err,
         })?;
         let req = unsafe { self.device.get_buffer_memory_requirements(buffer) };
         let mem_type = self.find_memory_type(
@@ -328,23 +314,15 @@ impl VkContext {
         let alloc = vk::MemoryAllocateInfo::default()
             .allocation_size(req.size)
             .memory_type_index(mem_type);
-        let memory = unsafe { self.device.allocate_memory(&alloc, None) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "allocate_memory",
-                err,
-            }
+        let memory = unsafe { self.device.allocate_memory(&alloc, None) }.map_err(|err| DifftestError::Vulkan {
+            op: "allocate_memory",
+            err,
         })?;
-        unsafe { self.device.bind_buffer_memory(buffer, memory, 0) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "bind_buffer_memory",
-                err,
-            }
+        unsafe { self.device.bind_buffer_memory(buffer, memory, 0) }.map_err(|err| DifftestError::Vulkan {
+            op: "bind_buffer_memory",
+            err,
         })?;
-        Ok(HostBuffer {
-            buffer,
-            memory,
-            size,
-        })
+        Ok(HostBuffer { buffer, memory, size })
     }
 
     fn write_buffer<T: Pod>(&self, buf: &HostBuffer, data: &[T]) -> Result<(), DifftestError> {
@@ -352,7 +330,12 @@ impl VkContext {
         unsafe {
             let ptr = self
                 .device
-                .map_memory(buf.memory, 0, bytes.len() as vk::DeviceSize, vk::MemoryMapFlags::empty())
+                .map_memory(
+                    buf.memory,
+                    0,
+                    bytes.len() as vk::DeviceSize,
+                    vk::MemoryMapFlags::empty(),
+                )
                 .map_err(|err| DifftestError::Vulkan {
                     op: "map_memory(write)",
                     err,
@@ -413,29 +396,22 @@ impl VkContext {
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
-        let image = unsafe { self.device.create_image(&img_info, None) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "create_image",
-                err,
-            }
+        let image = unsafe { self.device.create_image(&img_info, None) }.map_err(|err| DifftestError::Vulkan {
+            op: "create_image",
+            err,
         })?;
         let req = unsafe { self.device.get_image_memory_requirements(image) };
-        let mem_type =
-            self.find_memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL)?;
+        let mem_type = self.find_memory_type(req.memory_type_bits, vk::MemoryPropertyFlags::DEVICE_LOCAL)?;
         let alloc = vk::MemoryAllocateInfo::default()
             .allocation_size(req.size)
             .memory_type_index(mem_type);
-        let memory = unsafe { self.device.allocate_memory(&alloc, None) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "allocate_image_memory",
-                err,
-            }
+        let memory = unsafe { self.device.allocate_memory(&alloc, None) }.map_err(|err| DifftestError::Vulkan {
+            op: "allocate_image_memory",
+            err,
         })?;
-        unsafe { self.device.bind_image_memory(image, memory, 0) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "bind_image_memory",
-                err,
-            }
+        unsafe { self.device.bind_image_memory(image, memory, 0) }.map_err(|err| DifftestError::Vulkan {
+            op: "bind_image_memory",
+            err,
         })?;
 
         let view_info = vk::ImageViewCreateInfo::default()
@@ -449,11 +425,9 @@ impl VkContext {
                 base_array_layer: 0,
                 layer_count: array_layers,
             });
-        let view = unsafe { self.device.create_image_view(&view_info, None) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "create_image_view",
-                err,
-            }
+        let view = unsafe { self.device.create_image_view(&view_info, None) }.map_err(|err| DifftestError::Vulkan {
+            op: "create_image_view",
+            err,
         })?;
 
         if let Some(texels) = initial_data {
@@ -532,11 +506,7 @@ impl VkContext {
             self.destroy_buffer(staging);
         }
 
-        Ok(GpuImage {
-            image,
-            memory,
-            view,
-        })
+        Ok(GpuImage { image, memory, view })
     }
 
     fn destroy_image(&self, img: GpuImage) {
@@ -565,11 +535,9 @@ impl VkContext {
 
     fn create_shader_module(&self, spirv: &[u32]) -> Result<vk::ShaderModule, DifftestError> {
         let info = vk::ShaderModuleCreateInfo::default().code(spirv);
-        unsafe { self.device.create_shader_module(&info, None) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "create_shader_module",
-                err,
-            }
+        unsafe { self.device.create_shader_module(&info, None) }.map_err(|err| DifftestError::Vulkan {
+            op: "create_shader_module",
+            err,
         })
     }
 
@@ -581,20 +549,15 @@ impl VkContext {
             .command_pool(self.cmd_pool)
             .level(vk::CommandBufferLevel::PRIMARY)
             .command_buffer_count(1);
-        let cmd = unsafe { self.device.allocate_command_buffers(&alloc) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "allocate_command_buffers",
-                err,
-            }
+        let cmd = unsafe { self.device.allocate_command_buffers(&alloc) }.map_err(|err| DifftestError::Vulkan {
+            op: "allocate_command_buffers",
+            err,
         })?[0];
 
-        let begin = vk::CommandBufferBeginInfo::default()
-            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        unsafe { self.device.begin_command_buffer(cmd, &begin) }.map_err(|err| {
-            DifftestError::Vulkan {
-                op: "begin_command_buffer",
-                err,
-            }
+        let begin = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        unsafe { self.device.begin_command_buffer(cmd, &begin) }.map_err(|err| DifftestError::Vulkan {
+            op: "begin_command_buffer",
+            err,
         })?;
 
         record(&self.device, cmd);
@@ -604,13 +567,11 @@ impl VkContext {
             err,
         })?;
 
-        let fence = unsafe {
-            self.device
-                .create_fence(&vk::FenceCreateInfo::default(), None)
-        }
-        .map_err(|err| DifftestError::Vulkan {
-            op: "create_fence",
-            err,
+        let fence = unsafe { self.device.create_fence(&vk::FenceCreateInfo::default(), None) }.map_err(|err| {
+            DifftestError::Vulkan {
+                op: "create_fence",
+                err,
+            }
         })?;
 
         let submit = vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cmd));
@@ -749,8 +710,7 @@ struct AluOutput {
 
 fn run_case_alu_cbv_sbuf(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_0_alu_cbv_sbuf";
-    let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_ALU, options)?;
+    let (shader, validator) = translate_and_validate(CASE, FIXTURE_CS_ALU, options)?;
 
     let count = 16usize;
     let params = AluParams {
@@ -960,8 +920,7 @@ fn run_case_alu_cbv_sbuf(ctx: &VkContext, options: &TranslateOptions) -> Result<
 
 fn run_case_raw_rootconst(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_2_raw_rootconst";
-    let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_RAW_RC, options)?;
+    let (shader, validator) = translate_and_validate(CASE, FIXTURE_CS_RAW_RC, options)?;
 
     if shader.push_constant_words < 4 {
         return Err(DifftestError::Assertion {
@@ -987,14 +946,8 @@ fn run_case_raw_rootconst(ctx: &VkContext, options: &TranslateOptions) -> Result
         })
         .collect();
 
-    let srv_buf = ctx.create_host_buffer(
-        (count * 16) as vk::DeviceSize,
-        vk::BufferUsageFlags::STORAGE_BUFFER,
-    )?;
-    let uav_buf = ctx.create_host_buffer(
-        (count * 16) as vk::DeviceSize,
-        vk::BufferUsageFlags::STORAGE_BUFFER,
-    )?;
+    let srv_buf = ctx.create_host_buffer((count * 16) as vk::DeviceSize, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+    let uav_buf = ctx.create_host_buffer((count * 16) as vk::DeviceSize, vk::BufferUsageFlags::STORAGE_BUFFER)?;
     ctx.write_buffer(&srv_buf, &raw_in)?;
     ctx.write_buffer(&uav_buf, &vec![[0u32; 4]; count])?;
 
@@ -1062,13 +1015,7 @@ fn run_case_raw_rootconst(ctx: &VkContext, options: &TranslateOptions) -> Result
                 .wrapping_add(vals[3]),
         ];
         for c in 0..4 {
-            check_u32(
-                CASE,
-                &format!("raw[{idx}][{c}]"),
-                got[c],
-                exp[c],
-                &mut checked,
-            )?;
+            check_u32(CASE, &format!("raw[{idx}][{c}]"), got[c], exp[c], &mut checked)?;
         }
     }
 
@@ -1079,8 +1026,7 @@ fn run_case_raw_rootconst(ctx: &VkContext, options: &TranslateOptions) -> Result
         passed: true,
         assertions_checked: checked,
         max_abs_error: 0.0,
-        detail: "16x uint4 ByteAddressBuffer + RTS0 root constants (push constants), bit-exact"
-            .to_string(),
+        detail: "16x uint4 ByteAddressBuffer + RTS0 root constants (push constants), bit-exact".to_string(),
     })
 }
 
@@ -1103,8 +1049,7 @@ struct WaveResult {
 
 fn run_case_wave_ops(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_0_wave_ops";
-    let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_WAVE, options)?;
+    let (shader, validator) = translate_and_validate(CASE, FIXTURE_CS_WAVE, options)?;
 
     let count = 32usize;
     let values: Vec<u32> = (0..count).map(|i| ((i as u32 * 7 + 3) % 29) + 1).collect();
@@ -1175,7 +1120,10 @@ fn run_case_wave_ops(ctx: &VkContext, options: &TranslateOptions) -> Result<Diff
     if wave_size == 0 || !wave_size.is_power_of_two() || count % wave_size != 0 {
         return Err(DifftestError::Assertion {
             case: CASE,
-            reason: format!("unexpected runtime wave_size={wave_size} (device subgroup_size={})", ctx.subgroup_size),
+            reason: format!(
+                "unexpected runtime wave_size={wave_size} (device subgroup_size={})",
+                ctx.subgroup_size
+            ),
         });
     }
 
@@ -1191,14 +1139,56 @@ fn run_case_wave_ops(ctx: &VkContext, options: &TranslateOptions) -> Result<Diff
         for (lane, &val) in slice.iter().enumerate() {
             let tid = wave_start + lane;
             let got = gpu_out[tid];
-            check_u32(CASE, &format!("t[{tid}].lane_index"), got.lane_index, lane as u32, &mut checked)?;
-            check_u32(CASE, &format!("t[{tid}].lane_count"), got.lane_count, wave_size as u32, &mut checked)?;
+            check_u32(
+                CASE,
+                &format!("t[{tid}].lane_index"),
+                got.lane_index,
+                lane as u32,
+                &mut checked,
+            )?;
+            check_u32(
+                CASE,
+                &format!("t[{tid}].lane_count"),
+                got.lane_count,
+                wave_size as u32,
+                &mut checked,
+            )?;
             check_u32(CASE, &format!("t[{tid}].active_sum"), got.active_sum, sum, &mut checked)?;
-            check_u32(CASE, &format!("t[{tid}].prefix_sum"), got.prefix_sum, prefix, &mut checked)?;
-            check_u32(CASE, &format!("t[{tid}].active_min"), got.active_min, min_v, &mut checked)?;
-            check_u32(CASE, &format!("t[{tid}].active_max"), got.active_max, max_v, &mut checked)?;
-            check_u32(CASE, &format!("t[{tid}].first_lane_val"), got.first_lane_val, first_v, &mut checked)?;
-            check_u32(CASE, &format!("t[{tid}].thread_id"), got.thread_id, tid as u32, &mut checked)?;
+            check_u32(
+                CASE,
+                &format!("t[{tid}].prefix_sum"),
+                got.prefix_sum,
+                prefix,
+                &mut checked,
+            )?;
+            check_u32(
+                CASE,
+                &format!("t[{tid}].active_min"),
+                got.active_min,
+                min_v,
+                &mut checked,
+            )?;
+            check_u32(
+                CASE,
+                &format!("t[{tid}].active_max"),
+                got.active_max,
+                max_v,
+                &mut checked,
+            )?;
+            check_u32(
+                CASE,
+                &format!("t[{tid}].first_lane_val"),
+                got.first_lane_val,
+                first_v,
+                &mut checked,
+            )?;
+            check_u32(
+                CASE,
+                &format!("t[{tid}].thread_id"),
+                got.thread_id,
+                tid as u32,
+                &mut checked,
+            )?;
             prefix += val;
         }
     }
@@ -1210,7 +1200,10 @@ fn run_case_wave_ops(ctx: &VkContext, options: &TranslateOptions) -> Result<Diff
         passed: true,
         assertions_checked: checked,
         max_abs_error: 0.0,
-        detail: format!("32 lanes across {} waves (wave_size={wave_size}), bit-exact", count / wave_size),
+        detail: format!(
+            "32 lanes across {} waves (wave_size={wave_size}), bit-exact",
+            count / wave_size
+        ),
     })
 }
 
@@ -1237,21 +1230,18 @@ struct SampleResult {
     sample_3d: [f32; 4],
 }
 
-fn run_case_textures_2d_array_3d(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_textures_2d_array_3d(
+    ctx: &VkContext,
+    options: &TranslateOptions,
+) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_0_textures_2d_array_3d";
-    let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_TEX, options)?;
+    let (shader, validator) = translate_and_validate(CASE, FIXTURE_CS_TEX, options)?;
 
     // 4x4 Texture2D: texel(x, y) = [x/3, y/3, (x+y)/6, 1.0]
     let mut tex2d_data = Vec::with_capacity(16);
     for y in 0..4 {
         for x in 0..4 {
-            tex2d_data.push([
-                x as f32 / 3.0,
-                y as f32 / 3.0,
-                (x + y) as f32 / 6.0,
-                1.0,
-            ]);
+            tex2d_data.push([x as f32 / 3.0, y as f32 / 3.0, (x + y) as f32 / 6.0, 1.0]);
         }
     }
     let tex2d = ctx.create_image_with_data(
@@ -1269,11 +1259,7 @@ fn run_case_textures_2d_array_3d(ctx: &VkContext, options: &TranslateOptions) ->
     )?;
 
     // 2x2x3 Texture2DArray: distinct solid color per slice.
-    let slice_colors: [[f32; 4]; 3] = [
-        [0.9, 0.1, 0.2, 1.0],
-        [0.2, 0.8, 0.3, 1.0],
-        [0.1, 0.4, 0.95, 1.0],
-    ];
+    let slice_colors: [[f32; 4]; 3] = [[0.9, 0.1, 0.2, 1.0], [0.2, 0.8, 0.3, 1.0], [0.1, 0.4, 0.95, 1.0]];
     let mut arr_data = Vec::with_capacity(12);
     for col in &slice_colors {
         for _ in 0..4 {
@@ -1515,10 +1501,42 @@ fn run_case_textures_2d_array_3d(ctx: &VkContext, options: &TranslateOptions) ->
     let mut max_err = 0.0f64;
     for (i, (got, exp)) in gpu_out.iter().zip(expected.iter()).enumerate() {
         for c in 0..4 {
-            check_f32(CASE, &format!("q[{i}].sample_2d[{c}]"), got.sample_2d[c], exp.sample_2d[c], 1e-4, &mut max_err, &mut checked)?;
-            check_f32(CASE, &format!("q[{i}].load_2d[{c}]"), got.load_2d[c], exp.load_2d[c], 1e-4, &mut max_err, &mut checked)?;
-            check_f32(CASE, &format!("q[{i}].sample_array[{c}]"), got.sample_array[c], exp.sample_array[c], 1e-4, &mut max_err, &mut checked)?;
-            check_f32(CASE, &format!("q[{i}].sample_3d[{c}]"), got.sample_3d[c], exp.sample_3d[c], 1e-4, &mut max_err, &mut checked)?;
+            check_f32(
+                CASE,
+                &format!("q[{i}].sample_2d[{c}]"),
+                got.sample_2d[c],
+                exp.sample_2d[c],
+                1e-4,
+                &mut max_err,
+                &mut checked,
+            )?;
+            check_f32(
+                CASE,
+                &format!("q[{i}].load_2d[{c}]"),
+                got.load_2d[c],
+                exp.load_2d[c],
+                1e-4,
+                &mut max_err,
+                &mut checked,
+            )?;
+            check_f32(
+                CASE,
+                &format!("q[{i}].sample_array[{c}]"),
+                got.sample_array[c],
+                exp.sample_array[c],
+                1e-4,
+                &mut max_err,
+                &mut checked,
+            )?;
+            check_f32(
+                CASE,
+                &format!("q[{i}].sample_3d[{c}]"),
+                got.sample_3d[c],
+                exp.sample_3d[c],
+                1e-4,
+                &mut max_err,
+                &mut checked,
+            )?;
         }
     }
 
@@ -1529,7 +1547,9 @@ fn run_case_textures_2d_array_3d(ctx: &VkContext, options: &TranslateOptions) ->
         passed: true,
         assertions_checked: checked,
         max_abs_error: max_err,
-        detail: format!("Texture2D + Texture2DArray + Texture3D (linear & point), 64 floats, max_abs_err={max_err:.2e}"),
+        detail: format!(
+            "Texture2D + Texture2DArray + Texture3D (linear & point), 64 floats, max_abs_err={max_err:.2e}"
+        ),
     })
 }
 
@@ -1560,7 +1580,10 @@ struct MaterialParams {
     emissive_boost: [f32; 4],
 }
 
-fn run_case_graphics_material_vs_ps(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_graphics_material_vs_ps(
+    ctx: &VkContext,
+    options: &TranslateOptions,
+) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "gfx_6_0_material_vs_ps";
     let vs_opts = TranslateOptions {
         descriptor_set_offset: 0,
@@ -1638,12 +1661,36 @@ fn run_case_graphics_material_vs_ps(ctx: &VkContext, options: &TranslateOptions)
     // Fullscreen quad covering [-1, 1] x [-1, 1] with vertex color + UVs.
     // Note: in Vulkan clip space y=-1 is top (row 0) and y=+1 is bottom (row height-1).
     let verts: [MatVertex; 6] = [
-        MatVertex { pos: [-1.0, -1.0, 0.0, 1.0], uv: [0.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
-        MatVertex { pos: [ 1.0, -1.0, 0.0, 1.0], uv: [1.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
-        MatVertex { pos: [ 1.0,  1.0, 0.0, 1.0], uv: [1.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
-        MatVertex { pos: [-1.0, -1.0, 0.0, 1.0], uv: [0.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
-        MatVertex { pos: [ 1.0,  1.0, 0.0, 1.0], uv: [1.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
-        MatVertex { pos: [-1.0,  1.0, 0.0, 1.0], uv: [0.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
+        MatVertex {
+            pos: [-1.0, -1.0, 0.0, 1.0],
+            uv: [0.0, 0.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
+        MatVertex {
+            pos: [1.0, -1.0, 0.0, 1.0],
+            uv: [1.0, 0.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
+        MatVertex {
+            pos: [1.0, 1.0, 0.0, 1.0],
+            uv: [1.0, 1.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
+        MatVertex {
+            pos: [-1.0, -1.0, 0.0, 1.0],
+            uv: [0.0, 0.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
+        MatVertex {
+            pos: [1.0, 1.0, 0.0, 1.0],
+            uv: [1.0, 1.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
+        MatVertex {
+            pos: [-1.0, 1.0, 0.0, 1.0],
+            uv: [0.0, 1.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
     ];
     let view_params = ViewParams {
         pos_scale_offset: [1.0, 1.0, 0.0, 0.0],
@@ -1856,10 +1903,8 @@ fn run_case_graphics_material_vs_ps(ctx: &VkContext, options: &TranslateOptions)
     })?;
 
     let pipe_layout = unsafe {
-        ctx.device.create_pipeline_layout(
-            &vk::PipelineLayoutCreateInfo::default().set_layouts(&dsls),
-            None,
-        )
+        ctx.device
+            .create_pipeline_layout(&vk::PipelineLayoutCreateInfo::default().set_layouts(&dsls), None)
     }
     .map_err(|err| DifftestError::Vulkan {
         op: "create_pipeline_layout(gfx)",
@@ -1906,8 +1951,7 @@ fn run_case_graphics_material_vs_ps(ctx: &VkContext, options: &TranslateOptions)
     let vi = vk::PipelineVertexInputStateCreateInfo::default()
         .vertex_binding_descriptions(std::slice::from_ref(&v_bind))
         .vertex_attribute_descriptions(&v_attrs);
-    let ia = vk::PipelineInputAssemblyStateCreateInfo::default()
-        .topology(vk::PrimitiveTopology::TRIANGLE_LIST);
+    let ia = vk::PipelineInputAssemblyStateCreateInfo::default().topology(vk::PrimitiveTopology::TRIANGLE_LIST);
     let vp = vk::Viewport {
         x: 0.0,
         y: 0.0,
@@ -1928,12 +1972,9 @@ fn run_case_graphics_material_vs_ps(ctx: &VkContext, options: &TranslateOptions)
         .cull_mode(vk::CullModeFlags::NONE)
         .front_face(vk::FrontFace::CLOCKWISE)
         .line_width(1.0);
-    let msaa = vk::PipelineMultisampleStateCreateInfo::default()
-        .rasterization_samples(vk::SampleCountFlags::TYPE_1);
-    let blend_att = vk::PipelineColorBlendAttachmentState::default()
-        .color_write_mask(vk::ColorComponentFlags::RGBA);
-    let blend = vk::PipelineColorBlendStateCreateInfo::default()
-        .attachments(std::slice::from_ref(&blend_att));
+    let msaa = vk::PipelineMultisampleStateCreateInfo::default().rasterization_samples(vk::SampleCountFlags::TYPE_1);
+    let blend_att = vk::PipelineColorBlendAttachmentState::default().color_write_mask(vk::ColorComponentFlags::RGBA);
+    let blend = vk::PipelineColorBlendStateCreateInfo::default().attachments(std::slice::from_ref(&blend_att));
 
     let gfx_info = vk::GraphicsPipelineCreateInfo::default()
         .stages(&stages)
@@ -1970,14 +2011,7 @@ fn run_case_graphics_material_vs_ps(ctx: &VkContext, options: &TranslateOptions)
         unsafe {
             dev.cmd_begin_render_pass(cmd, &rp_begin, vk::SubpassContents::INLINE);
             dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, pipeline);
-            dev.cmd_bind_descriptor_sets(
-                cmd,
-                vk::PipelineBindPoint::GRAPHICS,
-                pipe_layout,
-                0,
-                &sets,
-                &[],
-            );
+            dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::GRAPHICS, pipe_layout, 0, &sets, &[]);
             dev.cmd_bind_vertex_buffers(cmd, 0, &[vb.buffer], &[0]);
             dev.cmd_draw(cmd, 6, 1, 0, 0);
             dev.cmd_end_render_pass(cmd);
@@ -2094,10 +2128,12 @@ struct BindlessPushConsts {
     pad1: u32,
 }
 
-fn run_case_sm66_bindless_heap(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
+fn run_case_sm66_bindless_heap(
+    ctx: &VkContext,
+    options: &TranslateOptions,
+) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "cs_6_6_bindless_heap";
-    let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_CS_BINDLESS, options)?;
+    let (shader, validator) = translate_and_validate(CASE, FIXTURE_CS_BINDLESS, options)?;
 
     let rs = shader
         .reflection
@@ -2186,26 +2222,40 @@ fn run_case_sm66_bindless_heap(ctx: &VkContext, options: &TranslateOptions) -> R
             .descriptor_count(cnt)
             .stage_flags(vk::ShaderStageFlags::COMPUTE);
         let flags = [vk::DescriptorBindingFlags::PARTIALLY_BOUND];
-        let mut binding_flags =
-            vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
+        let mut binding_flags = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
         let dsl_info = vk::DescriptorSetLayoutCreateInfo::default()
             .bindings(std::slice::from_ref(&binding))
             .push_next(&mut binding_flags);
-        let dsl = unsafe { ctx.device.create_descriptor_set_layout(&dsl_info, None) }.map_err(
-            |err| DifftestError::Vulkan {
+        let dsl = unsafe { ctx.device.create_descriptor_set_layout(&dsl_info, None) }.map_err(|err| {
+            DifftestError::Vulkan {
                 op: "create_bindless_dsl",
                 err,
-            },
-        )?;
+            }
+        })?;
         dsls.push(dsl);
     }
 
     let pool_sizes = [
-        vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLED_IMAGE, descriptor_count: HEAP_SIZE },
-        vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_BUFFER, descriptor_count: HEAP_SIZE * 2 },
-        vk::DescriptorPoolSize { ty: vk::DescriptorType::STORAGE_IMAGE, descriptor_count: 1 },
-        vk::DescriptorPoolSize { ty: vk::DescriptorType::UNIFORM_BUFFER, descriptor_count: 1 },
-        vk::DescriptorPoolSize { ty: vk::DescriptorType::SAMPLER, descriptor_count: HEAP_SIZE },
+        vk::DescriptorPoolSize {
+            ty: vk::DescriptorType::SAMPLED_IMAGE,
+            descriptor_count: HEAP_SIZE,
+        },
+        vk::DescriptorPoolSize {
+            ty: vk::DescriptorType::STORAGE_BUFFER,
+            descriptor_count: HEAP_SIZE * 2,
+        },
+        vk::DescriptorPoolSize {
+            ty: vk::DescriptorType::STORAGE_IMAGE,
+            descriptor_count: 1,
+        },
+        vk::DescriptorPoolSize {
+            ty: vk::DescriptorType::UNIFORM_BUFFER,
+            descriptor_count: 1,
+        },
+        vk::DescriptorPoolSize {
+            ty: vk::DescriptorType::SAMPLER,
+            descriptor_count: HEAP_SIZE,
+        },
     ];
     let pool = unsafe {
         ctx.device.create_descriptor_pool(
@@ -2322,14 +2372,7 @@ fn run_case_sm66_bindless_heap(ctx: &VkContext, options: &TranslateOptions) -> R
 
     ctx.submit_commands(|dev, cmd| unsafe {
         dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pipeline);
-        dev.cmd_bind_descriptor_sets(
-            cmd,
-            vk::PipelineBindPoint::COMPUTE,
-            pipe_layout,
-            0,
-            &sets,
-            &[],
-        );
+        dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::COMPUTE, pipe_layout, 0, &sets, &[]);
         dev.cmd_push_constants(
             cmd,
             pipe_layout,
@@ -2392,12 +2435,9 @@ fn run_case_sm66_bindless_heap(ctx: &VkContext, options: &TranslateOptions) -> R
 
 fn run_case_sm65_mesh_shader(ctx: &VkContext, options: &TranslateOptions) -> Result<DifftestCaseReport, DifftestError> {
     const CASE: &str = "ms_6_5_mesh_cluster";
-    let (shader, validator) =
-        translate_and_validate(CASE, FIXTURE_MS_CLUSTER, options)?;
+    let (shader, validator) = translate_and_validate(CASE, FIXTURE_MS_CLUSTER, options)?;
 
-    if shader.stage != ShaderStage::Mesh
-        || shader.shader_model != (ShaderModel { major: 6, minor: 5 })
-    {
+    if shader.stage != ShaderStage::Mesh || shader.shader_model != (ShaderModel { major: 6, minor: 5 }) {
         return Err(DifftestError::Assertion {
             case: CASE,
             reason: format!(
@@ -2445,10 +2485,8 @@ where
     F: FnOnce(&ash::Device, vk::DescriptorSet),
 {
     let dsl = unsafe {
-        ctx.device.create_descriptor_set_layout(
-            &vk::DescriptorSetLayoutCreateInfo::default().bindings(bindings),
-            None,
-        )
+        ctx.device
+            .create_descriptor_set_layout(&vk::DescriptorSetLayoutCreateInfo::default().bindings(bindings), None)
     }
     .map_err(|err| DifftestError::Vulkan {
         op: "create_descriptor_set_layout",
@@ -2497,17 +2535,15 @@ where
         .stage_flags(vk::ShaderStageFlags::COMPUTE)
         .offset(0)
         .size(push_constants.len() as u32);
-    let mut pl_info =
-        vk::PipelineLayoutCreateInfo::default().set_layouts(std::slice::from_ref(&dsl));
+    let mut pl_info = vk::PipelineLayoutCreateInfo::default().set_layouts(std::slice::from_ref(&dsl));
     if !push_constants.is_empty() {
         pl_info = pl_info.push_constant_ranges(std::slice::from_ref(&pc_range));
     }
-    let pipe_layout = unsafe { ctx.device.create_pipeline_layout(&pl_info, None) }.map_err(
-        |err| DifftestError::Vulkan {
+    let pipe_layout =
+        unsafe { ctx.device.create_pipeline_layout(&pl_info, None) }.map_err(|err| DifftestError::Vulkan {
             op: "create_pipeline_layout",
             err,
-        },
-    )?;
+        })?;
 
     let sm = ctx.create_shader_module(spirv)?;
     let ep = CString::new(entry_point).unwrap();
@@ -2529,22 +2565,9 @@ where
 
     ctx.submit_commands(|dev, cmd| unsafe {
         dev.cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, pipeline);
-        dev.cmd_bind_descriptor_sets(
-            cmd,
-            vk::PipelineBindPoint::COMPUTE,
-            pipe_layout,
-            0,
-            &[set],
-            &[],
-        );
+        dev.cmd_bind_descriptor_sets(cmd, vk::PipelineBindPoint::COMPUTE, pipe_layout, 0, &[set], &[]);
         if !push_constants.is_empty() {
-            dev.cmd_push_constants(
-                cmd,
-                pipe_layout,
-                vk::ShaderStageFlags::COMPUTE,
-                0,
-                push_constants,
-            );
+            dev.cmd_push_constants(cmd, pipe_layout, vk::ShaderStageFlags::COMPUTE, 0, push_constants);
         }
         dev.cmd_dispatch(cmd, groups[0], groups[1], groups[2]);
     })?;

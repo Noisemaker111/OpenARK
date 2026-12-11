@@ -315,9 +315,7 @@ pub fn evaluate_skeleton_soa(
         let p = parents[i];
         let (tx, ty, tz, qx, qy, qz, qw, sx, sy, sz) = if p < 0 {
             (
-                ltx[i], lty[i], ltz[i],
-                lqx[i], lqy[i], lqz[i], lqw[i],
-                lsx[i], lsy[i], lsz[i],
+                ltx[i], lty[i], ltz[i], lqx[i], lqy[i], lqz[i], lqw[i], lsx[i], lsy[i], lsz[i],
             )
         } else {
             let pi = p as usize;
@@ -452,7 +450,11 @@ impl AnimInstance {
     #[inline(always)]
     pub fn current_alpha(&self) -> f32 {
         let cycle = (self.anim_time / self.clip_duration).rem_euclid(2.0);
-        if cycle <= 1.0 { cycle } else { 2.0 - cycle }
+        if cycle <= 1.0 {
+            cycle
+        } else {
+            2.0 - cycle
+        }
     }
 
     /// Step one frame for this dino instance.
@@ -647,7 +649,10 @@ impl AnimWorkerPool {
             (ctx.f)(idx, item);
         }
 
-        let ctx = Ctx { base: slice.as_mut_ptr(), f };
+        let ctx = Ctx {
+            base: slice.as_mut_ptr(),
+            f,
+        };
         let chunk = chunk_size.max(1);
 
         self.shared.next_index.store(0, Ordering::Relaxed);
@@ -835,13 +840,29 @@ mod tests {
         let mut out = Vec::with_capacity(bone_count);
         for i in 0..bone_count {
             let t = if i == 0 {
-                Vec3::new(rng.range_f32(-500.0, 500.0), rng.range_f32(-500.0, 500.0), rng.range_f32(0.0, 200.0))
+                Vec3::new(
+                    rng.range_f32(-500.0, 500.0),
+                    rng.range_f32(-500.0, 500.0),
+                    rng.range_f32(0.0, 200.0),
+                )
             } else {
-                Vec3::new(rng.range_f32(-40.0, 40.0), rng.range_f32(-40.0, 40.0), rng.range_f32(-40.0, 40.0))
+                Vec3::new(
+                    rng.range_f32(-40.0, 40.0),
+                    rng.range_f32(-40.0, 40.0),
+                    rng.range_f32(-40.0, 40.0),
+                )
             };
             let q = rng.unit_quat();
-            let s = Vec3::new(rng.range_f32(0.85, 1.15), rng.range_f32(0.85, 1.15), rng.range_f32(0.85, 1.15));
-            out.push(Transform { translation: t, rotation: q, scale: s });
+            let s = Vec3::new(
+                rng.range_f32(0.85, 1.15),
+                rng.range_f32(0.85, 1.15),
+                rng.range_f32(0.85, 1.15),
+            );
+            out.push(Transform {
+                translation: t,
+                rotation: q,
+                scale: s,
+            });
         }
         out
     }
@@ -940,7 +961,10 @@ mod tests {
 
         for b in 0..60 {
             let err = waking_dino.world_matrices[b].max_abs_diff(&visible_ref.world_matrices[b]);
-            assert!(err < 1e-5, "wake bone {b} mismatch: {err} (T-pose / stale pose regression!)");
+            assert!(
+                err < 1e-5,
+                "wake bone {b} mismatch: {err} (T-pose / stale pose regression!)"
+            );
         }
     }
 
@@ -993,8 +1017,7 @@ mod tests {
         assert_eq!(stats_p.evaluated_bones, 60_000);
         for i in 0..1000 {
             for b in 0..60 {
-                let err = instances_serial[i].world_matrices[b]
-                    .max_abs_diff(&instances_parallel[i].world_matrices[b]);
+                let err = instances_serial[i].world_matrices[b].max_abs_diff(&instances_parallel[i].world_matrices[b]);
                 assert!(err == 0.0, "serial vs parallel mismatch on dino {i} bone {b}: {err}");
             }
         }

@@ -47,11 +47,7 @@ pub struct DriverIdentity {
 }
 
 impl DriverIdentity {
-    pub fn from_vk_props(
-        props: &vk::PhysicalDeviceProperties,
-        subgroup_size: u32,
-        timestamp_valid_bits: u32,
-    ) -> Self {
+    pub fn from_vk_props(props: &vk::PhysicalDeviceProperties, subgroup_size: u32, timestamp_valid_bits: u32) -> Self {
         let device_name = unsafe {
             CStr::from_ptr(props.device_name.as_ptr())
                 .to_string_lossy()
@@ -156,28 +152,23 @@ impl VkDeviceContext {
         // Enable VK_EXT_debug_utils when advertised so offline replay can attach a Khronos
         // validation messenger to this instance (the loader only exposes the messenger
         // entry points when the extension is enabled at instance creation).
-        let instance_exts = unsafe { entry.enumerate_instance_extension_properties(None) }
-            .unwrap_or_default();
-        let has_debug_utils_ext = instance_exts.iter().any(|e| unsafe {
-            CStr::from_ptr(e.extension_name.as_ptr()) == ash::ext::debug_utils::NAME
-        });
+        let instance_exts = unsafe { entry.enumerate_instance_extension_properties(None) }.unwrap_or_default();
+        let has_debug_utils_ext = instance_exts
+            .iter()
+            .any(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) == ash::ext::debug_utils::NAME });
         let mut inst_info = vk::InstanceCreateInfo::default().application_info(&app_info);
         let debug_utils_ext_name = [ash::ext::debug_utils::NAME.as_ptr()];
         if has_debug_utils_ext {
             inst_info = inst_info.enabled_extension_names(&debug_utils_ext_name);
         }
-        let instance = unsafe { entry.create_instance(&inst_info, None) }.map_err(|err| {
-            DeviceError::Vulkan {
-                op: "create_instance",
-                err,
-            }
+        let instance = unsafe { entry.create_instance(&inst_info, None) }.map_err(|err| DeviceError::Vulkan {
+            op: "create_instance",
+            err,
         })?;
 
-        let phys_devices = unsafe { instance.enumerate_physical_devices() }.map_err(|err| {
-            DeviceError::Vulkan {
-                op: "enumerate_physical_devices",
-                err,
-            }
+        let phys_devices = unsafe { instance.enumerate_physical_devices() }.map_err(|err| DeviceError::Vulkan {
+            op: "enumerate_physical_devices",
+            err,
         })?;
 
         let device_rank = |dt: vk::PhysicalDeviceType| -> u8 {
@@ -210,14 +201,7 @@ impl VkDeviceContext {
             }) {
                 let rank = device_rank(props.device_type);
                 if chosen.as_ref().is_none_or(|c| rank < c.0) {
-                    chosen = Some((
-                        rank,
-                        pd,
-                        props,
-                        qf_idx as u32,
-                        qf.timestamp_valid_bits,
-                        qfs.clone(),
-                    ));
+                    chosen = Some((rank, pd, props, qf_idx as u32, qf.timestamp_valid_bits, qfs.clone()));
                 }
             }
         }
@@ -227,8 +211,7 @@ impl VkDeviceContext {
 
         // Async compute discovery: dedicated compute-only family > second queue
         // in the graphics family > unified single-queue fallback (Lavapipe).
-        let async_selection =
-            crate::async_compute::select_async_queue(queue_family_index, &queue_families);
+        let async_selection = crate::async_compute::select_async_queue(queue_family_index, &queue_families);
 
         let mut vk11_props = vk::PhysicalDeviceVulkan11Properties::default();
         let mut id_props = vk::PhysicalDeviceIDProperties::default();
@@ -238,11 +221,8 @@ impl VkDeviceContext {
         unsafe {
             instance.get_physical_device_properties2(physical_device, &mut props2);
         }
-        let identity =
-            DriverIdentity::from_vk_props(&props, vk11_props.subgroup_size, ts_valid_bits);
-        let adapter_luid = if id_props.device_luid_valid == vk::TRUE
-            && id_props.device_luid.iter().any(|&b| b != 0)
-        {
+        let identity = DriverIdentity::from_vk_props(&props, vk11_props.subgroup_size, ts_valid_bits);
+        let adapter_luid = if id_props.device_luid_valid == vk::TRUE && id_props.device_luid.iter().any(|&b| b != 0) {
             Some(id_props.device_luid)
         } else {
             None
@@ -252,8 +232,7 @@ impl VkDeviceContext {
 
         // Query device extensions so we enable `VK_EXT_robustness2` and Win32 external memory/semaphore
         // extensions when advertised by the physical device.
-        let dev_exts = unsafe { instance.enumerate_device_extension_properties(physical_device) }
-            .unwrap_or_default();
+        let dev_exts = unsafe { instance.enumerate_device_extension_properties(physical_device) }.unwrap_or_default();
         let has_ext = |needle: &CStr| {
             dev_exts
                 .iter()
@@ -316,9 +295,7 @@ impl VkDeviceContext {
             sampler_anisotropy: supported(sup_core.sampler_anisotropy),
             independent_blend: supported(sup_core.independent_blend),
             dual_src_blend: supported(sup_core.dual_src_blend),
-            descriptor_binding_partially_bound: supported(
-                sup_vk12.descriptor_binding_partially_bound,
-            ),
+            descriptor_binding_partially_bound: supported(sup_vk12.descriptor_binding_partially_bound),
         };
 
         let robust_buffer_access = supported(sup_core.robust_buffer_access);
@@ -341,21 +318,13 @@ impl VkDeviceContext {
             .sampler_anisotropy(optional_features.sampler_anisotropy)
             .texture_compression_bc(supported(sup_core.texture_compression_bc))
             .occlusion_query_precise(supported(sup_core.occlusion_query_precise))
-            .vertex_pipeline_stores_and_atomics(supported(
-                sup_core.vertex_pipeline_stores_and_atomics,
-            ))
+            .vertex_pipeline_stores_and_atomics(supported(sup_core.vertex_pipeline_stores_and_atomics))
             .fragment_stores_and_atomics(supported(sup_core.fragment_stores_and_atomics))
             .shader_image_gather_extended(supported(sup_core.shader_image_gather_extended))
-            .shader_storage_image_extended_formats(supported(
-                sup_core.shader_storage_image_extended_formats,
-            ))
+            .shader_storage_image_extended_formats(supported(sup_core.shader_storage_image_extended_formats))
             .shader_storage_image_multisample(supported(sup_core.shader_storage_image_multisample))
-            .shader_storage_image_read_without_format(supported(
-                sup_core.shader_storage_image_read_without_format,
-            ))
-            .shader_storage_image_write_without_format(supported(
-                sup_core.shader_storage_image_write_without_format,
-            ))
+            .shader_storage_image_read_without_format(supported(sup_core.shader_storage_image_read_without_format))
+            .shader_storage_image_write_without_format(supported(sup_core.shader_storage_image_write_without_format))
             .shader_uniform_buffer_array_dynamic_indexing(supported(
                 sup_core.shader_uniform_buffer_array_dynamic_indexing,
             ))
@@ -379,9 +348,7 @@ impl VkDeviceContext {
         let var_ptr_ssbo = supported(sup_vk11.variable_pointers_storage_buffer);
         let mut vk11_feats = vk::PhysicalDeviceVulkan11Features::default()
             .storage_buffer16_bit_access(supported(sup_vk11.storage_buffer16_bit_access))
-            .uniform_and_storage_buffer16_bit_access(supported(
-                sup_vk11.uniform_and_storage_buffer16_bit_access,
-            ))
+            .uniform_and_storage_buffer16_bit_access(supported(sup_vk11.uniform_and_storage_buffer16_bit_access))
             .storage_push_constant16(supported(sup_vk11.storage_push_constant16))
             .storage_input_output16(supported(sup_vk11.storage_input_output16))
             .multiview(supported(sup_vk11.multiview))
@@ -395,9 +362,7 @@ impl VkDeviceContext {
         let mut vk12_feats = vk::PhysicalDeviceVulkan12Features::default()
             .draw_indirect_count(supported(sup_vk12.draw_indirect_count))
             .storage_buffer8_bit_access(supported(sup_vk12.storage_buffer8_bit_access))
-            .uniform_and_storage_buffer8_bit_access(supported(
-                sup_vk12.uniform_and_storage_buffer8_bit_access,
-            ))
+            .uniform_and_storage_buffer8_bit_access(supported(sup_vk12.uniform_and_storage_buffer8_bit_access))
             .storage_push_constant8(supported(sup_vk12.storage_push_constant8))
             .shader_buffer_int64_atomics(supported(sup_vk12.shader_buffer_int64_atomics))
             .shader_shared_int64_atomics(supported(sup_vk12.shader_shared_int64_atomics))
@@ -469,9 +434,7 @@ impl VkDeviceContext {
             .timeline_semaphore(supported(sup_vk12.timeline_semaphore))
             .buffer_device_address(supported(sup_vk12.buffer_device_address))
             .vulkan_memory_model(vk_mem_model)
-            .vulkan_memory_model_device_scope(
-                vk_mem_model && supported(sup_vk12.vulkan_memory_model_device_scope),
-            )
+            .vulkan_memory_model_device_scope(vk_mem_model && supported(sup_vk12.vulkan_memory_model_device_scope))
             .shader_output_viewport_index(supported(sup_vk12.shader_output_viewport_index))
             .shader_output_layer(supported(sup_vk12.shader_output_layer))
             .subgroup_broadcast_dynamic_id(supported(sup_vk12.subgroup_broadcast_dynamic_id));
@@ -481,16 +444,12 @@ impl VkDeviceContext {
         let mut vk13_feats = vk::PhysicalDeviceVulkan13Features::default()
             .robust_image_access(robust_image_access)
             .inline_uniform_block(supported(sup_vk13.inline_uniform_block))
-            .shader_demote_to_helper_invocation(supported(
-                sup_vk13.shader_demote_to_helper_invocation,
-            ))
+            .shader_demote_to_helper_invocation(supported(sup_vk13.shader_demote_to_helper_invocation))
             .shader_terminate_invocation(supported(sup_vk13.shader_terminate_invocation))
             .subgroup_size_control(subgroup_size_ctrl)
             .compute_full_subgroups(subgroup_size_ctrl && supported(sup_vk13.compute_full_subgroups))
             .synchronization2(supported(sup_vk13.synchronization2))
-            .shader_zero_initialize_workgroup_memory(supported(
-                sup_vk13.shader_zero_initialize_workgroup_memory,
-            ))
+            .shader_zero_initialize_workgroup_memory(supported(sup_vk13.shader_zero_initialize_workgroup_memory))
             .dynamic_rendering(true)
             .shader_integer_dot_product(supported(sup_vk13.shader_integer_dot_product))
             .maintenance4(supported(sup_vk13.maintenance4));
@@ -556,12 +515,11 @@ impl VkDeviceContext {
             .enabled_extension_names(&enabled_ext_ptrs)
             .push_next(&mut feats2);
 
-        let device = unsafe { instance.create_device(physical_device, &dev_info, None) }.map_err(
-            |err| DeviceError::Vulkan {
+        let device =
+            unsafe { instance.create_device(physical_device, &dev_info, None) }.map_err(|err| DeviceError::Vulkan {
                 op: "create_device",
                 err,
-            },
-        )?;
+            })?;
         let queue = unsafe { device.get_device_queue(queue_family_index, 0) };
         let async_compute_queue = if need_async_queue {
             Some(unsafe { device.get_device_queue(async_family, async_queue_index) })
@@ -572,11 +530,9 @@ impl VkDeviceContext {
         let pool_info = vk::CommandPoolCreateInfo::default()
             .queue_family_index(queue_family_index)
             .flags(vk::CommandPoolCreateFlags::RESET_COMMAND_BUFFER);
-        let cmd_pool = unsafe { device.create_command_pool(&pool_info, None) }.map_err(|err| {
-            DeviceError::Vulkan {
-                op: "create_command_pool",
-                err,
-            }
+        let cmd_pool = unsafe { device.create_command_pool(&pool_info, None) }.map_err(|err| DeviceError::Vulkan {
+            op: "create_command_pool",
+            err,
         })?;
 
         let mem_props = unsafe { instance.get_physical_device_memory_properties(physical_device) };
@@ -612,11 +568,7 @@ impl VkDeviceContext {
         })
     }
 
-    pub fn find_memory_type(
-        &self,
-        type_bits: u32,
-        required: vk::MemoryPropertyFlags,
-    ) -> Result<u32, DeviceError> {
+    pub fn find_memory_type(&self, type_bits: u32, required: vk::MemoryPropertyFlags) -> Result<u32, DeviceError> {
         for i in 0..self.mem_props.memory_type_count {
             let mt = self.mem_props.memory_types[i as usize];
             if (type_bits & (1 << i)) != 0 && mt.property_flags.contains(required) {
@@ -639,11 +591,9 @@ impl VkDeviceContext {
             .size(alloc_size)
             .usage(usage)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
-        let buffer = unsafe { self.device.create_buffer(&info, None) }.map_err(|err| {
-            DeviceError::Vulkan {
-                op: "create_buffer",
-                err,
-            }
+        let buffer = unsafe { self.device.create_buffer(&info, None) }.map_err(|err| DeviceError::Vulkan {
+            op: "create_buffer",
+            err,
         })?;
         let req = unsafe { self.device.get_buffer_memory_requirements(buffer) };
         let mem_type = self.find_memory_type(
@@ -712,12 +662,7 @@ impl VkDeviceContext {
         unsafe {
             let ptr = self
                 .device
-                .map_memory(
-                    buf.memory,
-                    0,
-                    byte_len as vk::DeviceSize,
-                    vk::MemoryMapFlags::empty(),
-                )
+                .map_memory(buf.memory, 0, byte_len as vk::DeviceSize, vk::MemoryMapFlags::empty())
                 .map_err(|err| DeviceError::Vulkan {
                     op: "map_memory(read)",
                     err,
@@ -752,19 +697,15 @@ impl VkDeviceContext {
             .command_pool(self.cmd_pool)
             .level(vk::CommandBufferLevel::PRIMARY)
             .command_buffer_count(1);
-        let cmd = unsafe { self.device.allocate_command_buffers(&alloc) }
-            .map_err(|err| DeviceError::Vulkan {
-                op: "allocate_command_buffers",
-                err,
-            })?[0];
+        let cmd = unsafe { self.device.allocate_command_buffers(&alloc) }.map_err(|err| DeviceError::Vulkan {
+            op: "allocate_command_buffers",
+            err,
+        })?[0];
 
-        let begin = vk::CommandBufferBeginInfo::default()
-            .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
-        unsafe { self.device.begin_command_buffer(cmd, &begin) }.map_err(|err| {
-            DeviceError::Vulkan {
-                op: "begin_command_buffer",
-                err,
-            }
+        let begin = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+        unsafe { self.device.begin_command_buffer(cmd, &begin) }.map_err(|err| DeviceError::Vulkan {
+            op: "begin_command_buffer",
+            err,
         })?;
 
         let rec_res = record(cmd);
@@ -781,13 +722,11 @@ impl VkDeviceContext {
             err,
         })?;
 
-        let fence = unsafe {
-            self.device
-                .create_fence(&vk::FenceCreateInfo::default(), None)
-        }
-        .map_err(|err| DeviceError::Vulkan {
-            op: "create_fence",
-            err,
+        let fence = unsafe { self.device.create_fence(&vk::FenceCreateInfo::default(), None) }.map_err(|err| {
+            DeviceError::Vulkan {
+                op: "create_fence",
+                err,
+            }
         })?;
 
         let submit = vk::SubmitInfo::default().command_buffers(std::slice::from_ref(&cmd));
@@ -839,11 +778,9 @@ impl VkDeviceContext {
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
 
-        let image = unsafe { self.device.create_image(&img_info, None) }.map_err(|err| {
-            DeviceError::Vulkan {
-                op: "create_image",
-                err,
-            }
+        let image = unsafe { self.device.create_image(&img_info, None) }.map_err(|err| DeviceError::Vulkan {
+            op: "create_image",
+            err,
         })?;
 
         let req = unsafe { self.device.get_image_memory_requirements(image) };
@@ -909,16 +846,14 @@ impl VkDeviceContext {
     ///
     /// `mips` contains one byte slice per mip level (`mip 0..mip_levels`), where each mip holds
     /// all `array_layers` (for 2DArray) or all depth slices (`max(1, depth >> mip)` for 3D).
-    pub fn create_texture_with_mips(
-        &self,
-        spec: &TextureUploadSpec<'_>,
-    ) -> Result<GpuImage, DeviceError> {
+    pub fn create_texture_with_mips(&self, spec: &TextureUploadSpec<'_>) -> Result<GpuImage, DeviceError> {
         if spec.mips.is_empty() {
-            return Err(DeviceError::InvalidTexture("texture must have at least 1 mip level".into()));
+            return Err(DeviceError::InvalidTexture(
+                "texture must have at least 1 mip level".into(),
+            ));
         }
-        let bpp = format_bytes_per_pixel(spec.format).ok_or_else(|| {
-            DeviceError::InvalidTexture(format!("unsupported upload format {:?}", spec.format))
-        })?;
+        let bpp = format_bytes_per_pixel(spec.format)
+            .ok_or_else(|| DeviceError::InvalidTexture(format!("unsupported upload format {:?}", spec.format)))?;
         let mip_levels = spec.mips.len() as u32;
         let array_layers = spec.array_layers.max(1);
 
@@ -970,10 +905,7 @@ impl VkDeviceContext {
             usage: spec.usage | vk::ImageUsageFlags::TRANSFER_DST,
         })?;
 
-        let staging = self.create_host_buffer(
-            total_bytes as vk::DeviceSize,
-            vk::BufferUsageFlags::TRANSFER_SRC,
-        )?;
+        let staging = self.create_host_buffer(total_bytes as vk::DeviceSize, vk::BufferUsageFlags::TRANSFER_SRC)?;
         let mut packed = Vec::with_capacity(total_bytes);
         for mip in &spec.mips {
             packed.extend_from_slice(mip);
@@ -1050,14 +982,10 @@ impl VkDeviceContext {
         height: u32,
         current_layout: vk::ImageLayout,
     ) -> Result<Vec<u8>, DeviceError> {
-        let bpp = format_bytes_per_pixel(format).ok_or_else(|| {
-            DeviceError::InvalidTexture(format!("unsupported readback format {format:?}"))
-        })?;
+        let bpp = format_bytes_per_pixel(format)
+            .ok_or_else(|| DeviceError::InvalidTexture(format!("unsupported readback format {format:?}")))?;
         let byte_len = (width as usize) * (height as usize) * bpp;
-        let staging = self.create_host_buffer(
-            byte_len as vk::DeviceSize,
-            vk::BufferUsageFlags::TRANSFER_DST,
-        )?;
+        let staging = self.create_host_buffer(byte_len as vk::DeviceSize, vk::BufferUsageFlags::TRANSFER_DST)?;
         let range = vk::ImageSubresourceRange {
             aspect_mask: vk::ImageAspectFlags::COLOR,
             base_mip_level: 0,
@@ -1106,9 +1034,7 @@ impl VkDeviceContext {
                     &[region],
                 );
             }
-            if current_layout != vk::ImageLayout::TRANSFER_SRC_OPTIMAL
-                && current_layout != vk::ImageLayout::UNDEFINED
-            {
+            if current_layout != vk::ImageLayout::TRANSFER_SRC_OPTIMAL && current_layout != vk::ImageLayout::UNDEFINED {
                 cmd_transition_image(
                     &self.device,
                     cmd,
@@ -1134,8 +1060,7 @@ impl VkDeviceContext {
 
     /// Create a real Vulkan `VkSampler` from a full per-slot `SamplerSpec`.
     pub fn create_sampler(&self, spec: &SamplerSpec) -> Result<vk::Sampler, DeviceError> {
-        let aniso_enable =
-            spec.max_anisotropy > 1.0 && self.optional_features.sampler_anisotropy;
+        let aniso_enable = spec.max_anisotropy > 1.0 && self.optional_features.sampler_anisotropy;
         let info = vk::SamplerCreateInfo::default()
             .mag_filter(spec.mag_filter)
             .min_filter(spec.min_filter)

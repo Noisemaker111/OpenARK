@@ -411,10 +411,8 @@ pub fn cpu_eval_wind_wpo(
         .sqrt()
         .max(1e-4);
     let wind_dir = [wind_dir_in[0] / dir_len, wind_dir_in[1] / dir_len];
-    let phase_primary =
-        time_sec * 1.65 + (world_pos[0] * 0.21 + world_pos[1] * 0.17) + world_pos[2] * 0.09;
-    let phase_flutter =
-        time_sec * 4.30 + (world_pos[0] * 0.73 + world_pos[1] * 0.61 + world_pos[2] * 0.47);
+    let phase_primary = time_sec * 1.65 + (world_pos[0] * 0.21 + world_pos[1] * 0.17) + world_pos[2] * 0.09;
+    let phase_flutter = time_sec * 4.30 + (world_pos[0] * 0.73 + world_pos[1] * 0.61 + world_pos[2] * 0.47);
     let gust = phase_primary.sin() * 0.65 + (phase_primary * 0.43 + 1.3).sin() * 0.35;
     let flutter = phase_flutter.sin() * 0.18;
     let bend = vertex_height_weight.clamp(0.0, 1.0);
@@ -436,10 +434,8 @@ mod tests {
         let module = naga::front::wgsl::parse_str(&src)
             .unwrap_or_else(|e| panic!("WGSL parse error:\n{}", e.emit_to_string(&src)));
 
-        let mut validator = naga::valid::Validator::new(
-            naga::valid::ValidationFlags::all(),
-            naga::valid::Capabilities::all(),
-        );
+        let mut validator =
+            naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
         let info = validator
             .validate(&module)
             .unwrap_or_else(|e| panic!("WGSL validation error: {e:?}"));
@@ -508,7 +504,10 @@ mod tests {
             ("MAT_FLAG_HAS_SUBSURFACE", MaterialFeatureFlags::HAS_SUBSURFACE),
             ("MAT_FLAG_TWO_SIDED_FOLIAGE", MaterialFeatureFlags::TWO_SIDED_FOLIAGE),
             ("MAT_FLAG_ALPHA_MASKED", MaterialFeatureFlags::ALPHA_MASKED),
-            ("MAT_FLAG_TRIPLANAR_WORLD_ALIGNED", MaterialFeatureFlags::TRIPLANAR_WORLD_ALIGNED),
+            (
+                "MAT_FLAG_TRIPLANAR_WORLD_ALIGNED",
+                MaterialFeatureFlags::TRIPLANAR_WORLD_ALIGNED,
+            ),
             ("MAT_FLAG_WIND_WPO", MaterialFeatureFlags::WIND_WPO),
             ("MAT_FLAG_DETAIL_NORMAL", MaterialFeatureFlags::DETAIL_NORMAL),
             ("MAT_FLAG_CLEAR_COAT", MaterialFeatureFlags::CLEAR_COAT),
@@ -520,7 +519,10 @@ mod tests {
             ("MAT_FLAG_NORMAL_IS_BC5", MaterialFeatureFlags::NORMAL_IS_BC5),
             ("MAT_FLAG_ALPHA_TO_COVERAGE", MaterialFeatureFlags::ALPHA_TO_COVERAGE),
             ("MAT_FLAG_TRANSLUCENT", MaterialFeatureFlags::TRANSLUCENT),
-            ("MAT_FLAG_DETAIL_NORMAL_IS_BC5", MaterialFeatureFlags::DETAIL_NORMAL_IS_BC5),
+            (
+                "MAT_FLAG_DETAIL_NORMAL_IS_BC5",
+                MaterialFeatureFlags::DETAIL_NORMAL_IS_BC5,
+            ),
         ];
 
         for (wgsl_name, rust_flag) in expected {
@@ -537,11 +539,26 @@ mod tests {
     fn cpu_reference_math_matches_pbr_invariants() {
         // Swizzle unpacking across all 8 layouts.
         let tex = [0.2, 0.5, 0.8, 1.0];
-        assert_eq!(cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Orm, 1.0, 0.9, 0.0), [0.2, 0.5, 0.8]);
-        assert_eq!(cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Ord, 1.0, 0.9, 0.7), [0.2, 0.5, 0.0]);
-        assert_eq!(cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Mrao, 1.0, 0.9, 0.0), [0.8, 0.5, 0.2]);
-        assert_eq!(cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Rmo, 1.0, 0.9, 0.0), [0.8, 0.2, 0.5]);
-        assert_eq!(cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Srm, 0.3, 0.9, 0.0), [1.0, 0.5, 0.8]);
+        assert_eq!(
+            cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Orm, 1.0, 0.9, 0.0),
+            [0.2, 0.5, 0.8]
+        );
+        assert_eq!(
+            cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Ord, 1.0, 0.9, 0.7),
+            [0.2, 0.5, 0.0]
+        );
+        assert_eq!(
+            cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Mrao, 1.0, 0.9, 0.0),
+            [0.8, 0.5, 0.2]
+        );
+        assert_eq!(
+            cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Rmo, 1.0, 0.9, 0.0),
+            [0.8, 0.2, 0.5]
+        );
+        assert_eq!(
+            cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::Srm, 0.3, 0.9, 0.0),
+            [1.0, 0.5, 0.8]
+        );
         assert_eq!(
             cpu_unpack_orm_swizzle(tex, OrmChannelSwizzle::SingleChannelRoughness, 0.4, 0.9, 0.3),
             [1.0, 0.2, 0.3]
@@ -566,7 +583,10 @@ mod tests {
         assert!((w[0] + w[1] + w[2] - 1.0).abs() < 1e-5);
 
         // Wind WPO is strictly anchored at root (weight = 0) and finite/non-zero at frond tip.
-        assert_eq!(cpu_eval_wind_wpo([10.0, 20.0, 5.0], 0.0, 0.3, 2.0, [1.0, 0.0]), [0.0, 0.0, 0.0]);
+        assert_eq!(
+            cpu_eval_wind_wpo([10.0, 20.0, 5.0], 0.0, 0.3, 2.0, [1.0, 0.0]),
+            [0.0, 0.0, 0.0]
+        );
         let tip = cpu_eval_wind_wpo([10.0, 20.0, 5.0], 1.0, 0.3, 2.0, [1.0, 0.2]);
         assert!(tip.iter().all(|v| v.is_finite()));
         assert!(tip[0].abs() + tip[1].abs() + tip[2].abs() > 1e-4);
@@ -613,9 +633,18 @@ mod tests {
         let wn_top = cpu_apply_tangent_normal(ue_n, [0.0; 4], ue_dp1, ue_dp2, duv1, duv2, dx_bump_top);
         let wn_bot = cpu_apply_tangent_normal(ue_n, [0.0; 4], ue_dp1, ue_dp2, duv1, duv2, dx_bump_bottom);
         let wn_right = cpu_apply_tangent_normal(ue_n, [0.0; 4], ue_dp1, ue_dp2, duv1, duv2, dx_bump_right);
-        assert!(wn_top[2] > 0.65, "UE5 DirectX bump TOP must tilt +Z (UP toward sun), got {wn_top:?}");
-        assert!(wn_bot[2] < -0.65, "UE5 DirectX bump BOTTOM must tilt -Z (DOWN), got {wn_bot:?}");
-        assert!(wn_right[1] > 0.65, "UE5 DirectX bump RIGHT must tilt +Y (screen right), got {wn_right:?}");
+        assert!(
+            wn_top[2] > 0.65,
+            "UE5 DirectX bump TOP must tilt +Z (UP toward sun), got {wn_top:?}"
+        );
+        assert!(
+            wn_bot[2] < -0.65,
+            "UE5 DirectX bump BOTTOM must tilt -Z (DOWN), got {wn_bot:?}"
+        );
+        assert!(
+            wn_right[1] > 0.65,
+            "UE5 DirectX bump RIGHT must tilt +Y (screen right), got {wn_right:?}"
+        );
 
         // Explicit UE5 vertex tangent (TangentX=+Y, TangentZ.w=+1) must match cotangent frame identically!
         let wn_explicit_top =
@@ -634,38 +663,32 @@ mod tests {
         let rh_dp2 = [0.0, 0.0, -1.0];
         let rh_top = cpu_apply_tangent_normal(rh_n, [0.0; 4], rh_dp1, rh_dp2, duv1, duv2, dx_bump_top);
         let rh_right = cpu_apply_tangent_normal(rh_n, [0.0; 4], rh_dp1, rh_dp2, duv1, duv2, dx_bump_right);
-        assert!(rh_top[2] > 0.65, "RH det<0 DirectX bump TOP must STILL tilt +Z (UP), got {rh_top:?}");
-        assert!(rh_right[0] > 0.65, "RH det<0 DirectX bump RIGHT must STILL tilt +X (right), got {rh_right:?}");
+        assert!(
+            rh_top[2] > 0.65,
+            "RH det<0 DirectX bump TOP must STILL tilt +Z (UP), got {rh_top:?}"
+        );
+        assert!(
+            rh_right[0] > 0.65,
+            "RH det<0 DirectX bump RIGHT must STILL tilt +X (right), got {rh_right:?}"
+        );
 
         // 3. Non-uniformly stretched UVs (10:1 aspect ratio) must preserve full unit-length T and B!
-        let stretched = cpu_compute_cotangent_frame_from_derivs(
-            ue_n,
-            ue_dp1,
-            ue_dp2,
-            [10.0, 0.0],
-            [0.0, 1.0],
-        );
+        let stretched = cpu_compute_cotangent_frame_from_derivs(ue_n, ue_dp1, ue_dp2, [10.0, 0.0], [0.0, 1.0]);
         let t_len = vec3_dot(stretched[0], stretched[0]).sqrt();
         let b_len = vec3_dot(stretched[1], stretched[1]).sqrt();
-        assert!((t_len - 1.0).abs() < 1e-5, "T must be unit length on 10:1 stretched UVs, got {t_len}");
-        assert!((b_len - 1.0).abs() < 1e-5, "B must be unit length on 10:1 stretched UVs, got {b_len}");
+        assert!(
+            (t_len - 1.0).abs() < 1e-5,
+            "T must be unit length on 10:1 stretched UVs, got {t_len}"
+        );
+        assert!(
+            (b_len - 1.0).abs() < 1e-5,
+            "B must be unit length on 10:1 stretched UVs, got {b_len}"
+        );
 
         // 4. Triplanar cliffs on ALL 4 vertical faces (+X, -X, +Y, -Y) must tilt DirectX bump TOP upward (+Z)!
         let top_sample = [0.5, 0.125, 0.0, 1.0];
-        for cliff_n in [
-            [-1.0, 0.0, 0.0],
-            [1.0, 0.0, 0.0],
-            [0.0, -1.0, 0.0],
-            [0.0, 1.0, 0.0],
-        ] {
-            let tri_n = cpu_blend_triplanar_normal_world(
-                cliff_n,
-                top_sample,
-                top_sample,
-                top_sample,
-                true,
-                1.0,
-            );
+        for cliff_n in [[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 1.0, 0.0]] {
+            let tri_n = cpu_blend_triplanar_normal_world(cliff_n, top_sample, top_sample, top_sample, true, 1.0);
             assert!(
                 tri_n[2] > 0.5,
                 "Triplanar cliff {cliff_n:?} DirectX bump TOP must tilt +Z (UP), got {tri_n:?}"

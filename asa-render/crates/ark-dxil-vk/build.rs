@@ -85,16 +85,14 @@ fn resolve_or_fetch_source(out_dir: &Path) -> PathBuf {
     }
 
     // Place fetched source in a shared directory under the target root so rebuilds never re-clone.
-    let cache_root = env::var("CARGO_TARGET_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| {
-            // Walk up from OUT_DIR (`<target>/<profile>/build/<pkg>/out`) to `<target>`.
-            out_dir
-                .ancestors()
-                .nth(4)
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| out_dir.to_path_buf())
-        });
+    let cache_root = env::var("CARGO_TARGET_DIR").map(PathBuf::from).unwrap_or_else(|_| {
+        // Walk up from OUT_DIR (`<target>/<profile>/build/<pkg>/out`) to `<target>`.
+        out_dir
+            .ancestors()
+            .nth(4)
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| out_dir.to_path_buf())
+    });
     let src_dir = cache_root.join(format!("dxil-spirv-src-{}", &DXIL_SPIRV_COMMIT[..12]));
     let ready_marker = src_dir.join(".ark-dxil-spirv-ready");
 
@@ -124,8 +122,7 @@ fn resolve_or_fetch_source(out_dir: &Path) -> PathBuf {
         &staging.join("third_party").join("spirv-headers"),
     );
 
-    fs::write(&ready_marker_path(&staging), DXIL_SPIRV_COMMIT)
-        .expect("failed to write staging ready marker");
+    fs::write(&ready_marker_path(&staging), DXIL_SPIRV_COMMIT).expect("failed to write staging ready marker");
 
     // Atomic move into shared cache dir (tolerate a concurrent build winning the race).
     if fs::rename(&staging, &src_dir).is_err() {
@@ -133,8 +130,7 @@ fn resolve_or_fetch_source(out_dir: &Path) -> PathBuf {
             let _ = fs::remove_dir_all(&staging);
         } else {
             let _ = fs::remove_dir_all(&src_dir);
-            fs::rename(&staging, &src_dir)
-                .expect("failed to move staged dxil-spirv checkout into cache");
+            fs::rename(&staging, &src_dir).expect("failed to move staged dxil-spirv checkout into cache");
         }
     }
 
@@ -172,13 +168,7 @@ fn git_fetch_pinned(repo: &str, commit: &str, dest: &Path) {
     );
 }
 
-fn build_dxil_spirv(
-    src_dir: &Path,
-    build_dir: &Path,
-    lib_out_dir: &Path,
-    target: &str,
-    is_msvc: bool,
-) {
+fn build_dxil_spirv(src_dir: &Path, build_dir: &Path, lib_out_dir: &Path, target: &str, is_msvc: bool) {
     if build_dir.join("CMakeCache.txt").is_file() {
         let _ = fs::remove_dir_all(build_dir);
     }
@@ -225,14 +215,10 @@ fn build_dxil_spirv(
                 .unwrap_or_else(|_| "clang-cl".to_string());
             cfg.arg(format!("-DCMAKE_C_COMPILER={cc}"))
                 .arg(format!("-DCMAKE_CXX_COMPILER={cxx}"));
-            if let Ok(flags) = env::var("CFLAGS_x86_64_pc_windows_msvc")
-                .or_else(|_| env::var("CFLAGS"))
-            {
+            if let Ok(flags) = env::var("CFLAGS_x86_64_pc_windows_msvc").or_else(|_| env::var("CFLAGS")) {
                 cfg.arg(format!("-DCMAKE_C_FLAGS={flags}"));
             }
-            if let Ok(flags) = env::var("CXXFLAGS_x86_64_pc_windows_msvc")
-                .or_else(|_| env::var("CXXFLAGS"))
-            {
+            if let Ok(flags) = env::var("CXXFLAGS_x86_64_pc_windows_msvc").or_else(|_| env::var("CXXFLAGS")) {
                 cfg.arg(format!("-DCMAKE_CXX_FLAGS={flags}"));
             }
             if has_tool("lld-link") {

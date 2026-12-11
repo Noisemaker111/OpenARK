@@ -51,11 +51,7 @@ mod win_entry {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn DisableThreadLibraryCalls(h_lib_module: *mut c_void) -> i32;
-        fn GetModuleFileNameW(
-            h_module: *mut c_void,
-            lp_filename: *mut u16,
-            n_size: u32,
-        ) -> u32;
+        fn GetModuleFileNameW(h_module: *mut c_void, lp_filename: *mut u16, n_size: u32) -> u32;
         fn GetCommandLineW() -> *const u16;
         fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
     }
@@ -100,11 +96,7 @@ mod win_entry {
     /// - When loaded as a hot-swappable payload (`asa_client_payload*.dll` / `asa_client_prof.dll`):
     ///   lifecycle is driven cleanly via `asa_payload_attach` / `asa_payload_detach` outside loader lock!
     #[unsafe(no_mangle)]
-    pub unsafe extern "system" fn DllMain(
-        hinst: *mut c_void,
-        reason: u32,
-        _reserved: *mut c_void,
-    ) -> i32 {
+    pub unsafe extern "system" fn DllMain(hinst: *mut c_void, reason: u32, _reserved: *mut c_void) -> i32 {
         if reason == DLL_PROCESS_ATTACH {
             unsafe { DisableThreadLibraryCalls(hinst) };
             crate::runtime::record_main_thread_id();

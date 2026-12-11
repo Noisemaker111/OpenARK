@@ -19,61 +19,55 @@ use ark_dxil_vk::dxil_container::{
     sha256_hex, ComponentType, DxilContainerReflection, ShaderModel, ShaderStage, SignatureElement,
 };
 use ark_dxil_vk::translator::{
-    translate_dxil, BoundResource, ResourceClass, ResourceKind, TranslateOptions, TranslatedShader,
-    VertexInputBinding, VulkanDescriptorKind,
+    translate_dxil, BoundResource, ResourceClass, ResourceKind, TranslateOptions, TranslatedShader, VertexInputBinding,
+    VulkanDescriptorKind,
 };
 use ark_dxil_vk::validate::validate_spirv;
 use ark_swapchain_interop::d3d12_resource_import::{
-    BufferUsageFlags, D3d12ResourceFormat, SharedD3d12BufferDesc, SharedD3d12TextureDesc,
-    TextureDimension, TextureUsageFlags,
+    BufferUsageFlags, D3d12ResourceFormat, SharedD3d12BufferDesc, SharedD3d12TextureDesc, TextureDimension,
+    TextureUsageFlags,
 };
 use ark_swapchain_interop::vk_import::{
-    destroy_imported_buffer_on_device, destroy_imported_texture_on_device,
-    import_win32_buffer_on_device, import_win32_texture_on_device, VkImportedBuffer,
-    VkImportedTexture,
+    destroy_imported_buffer_on_device, destroy_imported_texture_on_device, import_win32_buffer_on_device,
+    import_win32_texture_on_device, VkImportedBuffer, VkImportedTexture,
 };
 use ark_swapchain_interop::{AdapterLuid, SharedHandleKind};
 use ash::vk;
 use ash::vk::Handle as _;
 
 use crate::device::{
-    DeviceError, GpuBuffer, GpuImage, ImageCreateDesc, SamplerSpec, TextureUploadSpec,
-    VkDeviceContext, cmd_transition_image,
+    cmd_transition_image, DeviceError, GpuBuffer, GpuImage, ImageCreateDesc, SamplerSpec, TextureUploadSpec,
+    VkDeviceContext,
 };
 use crate::executor::{
-    ComputePassDesc, DrawCommand, ExternalAttachment, ExternalGraphicsPassDesc, GraphicsPassDesc,
-    IndexBufferBinding, PassExecutor, PassTiming, RawBufferBinding, RawIndexBufferBinding,
-    ResourceBinding,
+    ComputePassDesc, DrawCommand, ExternalAttachment, ExternalGraphicsPassDesc, GraphicsPassDesc, IndexBufferBinding,
+    PassExecutor, PassTiming, RawBufferBinding, RawIndexBufferBinding, ResourceBinding,
 };
 use crate::manifest::{parse_rts0_blob, ManifestPsoKind, SampleDescManifest};
 use crate::pass_router::{
-    combine_stage_hashes, E010ReceiptRecord, NativeFallbackReason, PassCutoverRouter,
-    PassEligibility, PassExecutionReceipt, PassRouteDecision, RegisteredPsoEntry,
+    combine_stage_hashes, E010ReceiptRecord, NativeFallbackReason, PassCutoverRouter, PassEligibility,
+    PassExecutionReceipt, PassRouteDecision, RegisteredPsoEntry,
 };
 use crate::pso_map::{
-    compact_graphics_shaders, default_compute_pso, default_graphics_pso, format_bytes_per_pixel,
-    format_has_depth, format_has_stencil, TranslatedComputePso, TranslatedGraphicsPso,
+    compact_graphics_shaders, default_compute_pso, default_graphics_pso, format_bytes_per_pixel, format_has_depth,
+    format_has_stencil, TranslatedComputePso, TranslatedGraphicsPso,
 };
 
 pub use crate::abi::{
-    ArkVkBoundResourceC, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC,
-    ArkVkPsoRegistrationC, ArkVkResourceImportC, ARK_VK_DIRECT_CBV_BINDING_BASE,
-    ARK_VK_DIRECT_SAMPLER_BINDING_BASE, ARK_VK_DIRECT_SRV_BINDING_BASE,
-    ARK_VK_DIRECT_UAV_BINDING_BASE, ARK_VK_ERR_ABI_MISMATCH, ARK_VK_ERR_BUFFER_TOO_SMALL,
-    ARK_VK_ERR_EXECUTION, ARK_VK_ERR_GPU_INIT, ARK_VK_ERR_INVALID_ARG, ARK_VK_ERR_NO_RECEIPT,
-    ARK_VK_ERR_NULL_PTR, ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE,
-    ARK_VK_ERR_SPIRV_INVALID, ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_IMPORT_KIND_BUFFER,
-    ARK_VK_IMPORT_KIND_SAMPLER, ARK_VK_IMPORT_KIND_TEXTURE_2D,
-    ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY, ARK_VK_IMPORT_KIND_TEXTURE_3D, ARK_VK_MAX_PUSH_CONST_LEN,
-    ARK_VK_OK, ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH, ARK_VK_PSO_KIND_COMPUTE,
-    ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH,
-    ARK_VK_RESOURCE_FLAG_IMPORTED_ID, ARK_VK_RESOURCE_KIND_DEPTH_TARGET,
-    ARK_VK_RESOURCE_KIND_INDEX_BUFFER, ARK_VK_RESOURCE_KIND_MASK,
-    ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
-    ARK_VK_RESOURCE_KIND_SAMPLER, ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
-    ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER,
-    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER,
-    ARK_VK_RESOURCE_KIND_VERTEX_BUFFER, PIPELINE_ABI_MAGIC, PIPELINE_ABI_VERSION,
+    ArkVkBoundResourceC, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC, ArkVkPsoRegistrationC,
+    ArkVkResourceImportC, ARK_VK_DIRECT_CBV_BINDING_BASE, ARK_VK_DIRECT_SAMPLER_BINDING_BASE,
+    ARK_VK_DIRECT_SRV_BINDING_BASE, ARK_VK_DIRECT_UAV_BINDING_BASE, ARK_VK_ERR_ABI_MISMATCH,
+    ARK_VK_ERR_BUFFER_TOO_SMALL, ARK_VK_ERR_EXECUTION, ARK_VK_ERR_GPU_INIT, ARK_VK_ERR_INVALID_ARG,
+    ARK_VK_ERR_NO_RECEIPT, ARK_VK_ERR_NULL_PTR, ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE,
+    ARK_VK_ERR_SPIRV_INVALID, ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_IMPORT_KIND_BUFFER, ARK_VK_IMPORT_KIND_SAMPLER,
+    ARK_VK_IMPORT_KIND_TEXTURE_2D, ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY, ARK_VK_IMPORT_KIND_TEXTURE_3D,
+    ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK, ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH, ARK_VK_PSO_KIND_COMPUTE,
+    ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH, ARK_VK_RESOURCE_FLAG_IMPORTED_ID,
+    ARK_VK_RESOURCE_KIND_DEPTH_TARGET, ARK_VK_RESOURCE_KIND_INDEX_BUFFER, ARK_VK_RESOURCE_KIND_MASK,
+    ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE, ARK_VK_RESOURCE_KIND_SAMPLER,
+    ARK_VK_RESOURCE_KIND_STORAGE_BUFFER, ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER,
+    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER, ARK_VK_RESOURCE_KIND_VERTEX_BUFFER,
+    PIPELINE_ABI_MAGIC, PIPELINE_ABI_VERSION,
 };
 
 const MAX_STR_LEN: usize = 4096;
@@ -202,7 +196,11 @@ fn sampler_spec_from_static(s: &crate::manifest::ParsedStaticSampler) -> Sampler
         },
         compare_op,
         min_lod: s.min_lod,
-        max_lod: if s.max_lod == 0.0 { vk::LOD_CLAMP_NONE } else { s.max_lod },
+        max_lod: if s.max_lod == 0.0 {
+            vk::LOD_CLAMP_NONE
+        } else {
+            s.max_lod
+        },
         border_color: vk::BorderColor::FLOAT_TRANSPARENT_BLACK,
     }
 }
@@ -361,10 +359,7 @@ impl BridgeScratchResources {
             vk::BufferUsageFlags::UNIFORM_BUFFER | vk::BufferUsageFlags::STORAGE_BUFFER,
         )?;
         ctx.write_buffer_bytes(&cbv_buf, &vec![0u8; SCRATCH_CBV_BYTES])?;
-        let ssbo_buf = ctx.create_host_buffer(
-            SCRATCH_SSBO_BYTES as u64,
-            vk::BufferUsageFlags::STORAGE_BUFFER,
-        )?;
+        let ssbo_buf = ctx.create_host_buffer(SCRATCH_SSBO_BYTES as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
         ctx.write_buffer_bytes(&ssbo_buf, &vec![0u8; SCRATCH_SSBO_BYTES])?;
 
         #[repr(C)]
@@ -375,18 +370,31 @@ impl BridgeScratchResources {
             color: [f32; 4],
         }
         let verts = [
-            DefaultVert { pos: [-1.0, -1.0, 0.25, 1.0], uv: [0.0, 0.0], color: [1.0; 4] },
-            DefaultVert { pos: [ 1.0, -1.0, 0.25, 1.0], uv: [1.0, 0.0], color: [1.0; 4] },
-            DefaultVert { pos: [ 1.0,  1.0, 0.25, 1.0], uv: [1.0, 1.0], color: [1.0; 4] },
-            DefaultVert { pos: [-1.0,  1.0, 0.25, 1.0], uv: [0.0, 1.0], color: [1.0; 4] },
+            DefaultVert {
+                pos: [-1.0, -1.0, 0.25, 1.0],
+                uv: [0.0, 0.0],
+                color: [1.0; 4],
+            },
+            DefaultVert {
+                pos: [1.0, -1.0, 0.25, 1.0],
+                uv: [1.0, 0.0],
+                color: [1.0; 4],
+            },
+            DefaultVert {
+                pos: [1.0, 1.0, 0.25, 1.0],
+                uv: [1.0, 1.0],
+                color: [1.0; 4],
+            },
+            DefaultVert {
+                pos: [-1.0, 1.0, 0.25, 1.0],
+                uv: [0.0, 1.0],
+                color: [1.0; 4],
+            },
         ];
         let mut vb_bytes = vec![0u8; SCRATCH_VERTEX_BYTES];
         let vert_raw = bytemuck::cast_slice(&verts);
         vb_bytes[..vert_raw.len()].copy_from_slice(vert_raw);
-        let vertex_buf = ctx.create_host_buffer(
-            SCRATCH_VERTEX_BYTES as u64,
-            vk::BufferUsageFlags::VERTEX_BUFFER,
-        )?;
+        let vertex_buf = ctx.create_host_buffer(SCRATCH_VERTEX_BYTES as u64, vk::BufferUsageFlags::VERTEX_BUFFER)?;
         ctx.write_buffer_bytes(&vertex_buf, &vb_bytes)?;
         let indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
         let index_buf = ctx.create_host_buffer(
@@ -397,34 +405,75 @@ impl BridgeScratchResources {
 
         let px4 = [[0.5f32, 0.5, 0.5, 1.0]; 4];
         let px8 = [[0.5f32, 0.5, 0.5, 1.0]; 8];
-        let ext2 = vk::Extent3D { width: 2, height: 2, depth: 1 };
-        let ext3d = vk::Extent3D { width: 2, height: 2, depth: 2 };
+        let ext2 = vk::Extent3D {
+            width: 2,
+            height: 2,
+            depth: 1,
+        };
+        let ext3d = vk::Extent3D {
+            width: 2,
+            height: 2,
+            depth: 2,
+        };
         let tex_2d = Self::upload_rgba32f(
-            ctx, vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D, ext2, 1,
-            vk::ImageUsageFlags::SAMPLED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, &px4,
+            ctx,
+            vk::ImageType::TYPE_2D,
+            vk::ImageViewType::TYPE_2D,
+            ext2,
+            1,
+            vk::ImageUsageFlags::SAMPLED,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            &px4,
         )?;
         let tex_2d_array = Self::upload_rgba32f(
-            ctx, vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D_ARRAY, ext2, 2,
-            vk::ImageUsageFlags::SAMPLED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, &px8,
+            ctx,
+            vk::ImageType::TYPE_2D,
+            vk::ImageViewType::TYPE_2D_ARRAY,
+            ext2,
+            2,
+            vk::ImageUsageFlags::SAMPLED,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            &px8,
         )?;
         let tex_3d = Self::upload_rgba32f(
-            ctx, vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D, ext3d, 1,
-            vk::ImageUsageFlags::SAMPLED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, &px8,
+            ctx,
+            vk::ImageType::TYPE_3D,
+            vk::ImageViewType::TYPE_3D,
+            ext3d,
+            1,
+            vk::ImageUsageFlags::SAMPLED,
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            &px8,
         )?;
         let storage_img_2d = Self::upload_rgba32f(
-            ctx, vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D, ext2, 1,
+            ctx,
+            vk::ImageType::TYPE_2D,
+            vk::ImageViewType::TYPE_2D,
+            ext2,
+            1,
             vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
-            vk::ImageLayout::GENERAL, &px4,
+            vk::ImageLayout::GENERAL,
+            &px4,
         )?;
         let storage_img_2d_array = Self::upload_rgba32f(
-            ctx, vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D_ARRAY, ext2, 2,
+            ctx,
+            vk::ImageType::TYPE_2D,
+            vk::ImageViewType::TYPE_2D_ARRAY,
+            ext2,
+            2,
             vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
-            vk::ImageLayout::GENERAL, &px8,
+            vk::ImageLayout::GENERAL,
+            &px8,
         )?;
         let storage_img_3d = Self::upload_rgba32f(
-            ctx, vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D, ext3d, 1,
+            ctx,
+            vk::ImageType::TYPE_3D,
+            vk::ImageViewType::TYPE_3D,
+            ext3d,
+            1,
             vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
-            vk::ImageLayout::GENERAL, &px8,
+            vk::ImageLayout::GENERAL,
+            &px8,
         )?;
         let sampler = ctx.create_sampler(&SamplerSpec::nearest_clamp())?;
         let texel_view = |buf: vk::Buffer| -> Result<vk::BufferView, DeviceError> {
@@ -433,19 +482,24 @@ impl BridgeScratchResources {
                 .format(vk::Format::R32G32B32A32_SFLOAT)
                 .offset(0)
                 .range(vk::WHOLE_SIZE);
-            unsafe { ctx.device.create_buffer_view(&info, None) }.map_err(|err| {
-                DeviceError::Vulkan {
-                    op: "create_buffer_view(scratch)",
-                    err,
-                }
+            unsafe { ctx.device.create_buffer_view(&info, None) }.map_err(|err| DeviceError::Vulkan {
+                op: "create_buffer_view(scratch)",
+                err,
             })
         };
         let uniform_texel_view = texel_view(cbv_buf.buffer)?;
         let storage_texel_view = texel_view(ssbo_buf.buffer)?;
         Ok(Self {
-            cbv_buf, ssbo_buf, vertex_buf, index_buf,
-            tex_2d, tex_2d_array, tex_3d,
-            storage_img_2d, storage_img_2d_array, storage_img_3d,
+            cbv_buf,
+            ssbo_buf,
+            vertex_buf,
+            index_buf,
+            tex_2d,
+            tex_2d_array,
+            tex_3d,
+            storage_img_2d,
+            storage_img_2d_array,
+            storage_img_3d,
             sampler,
             uniform_texel_view,
             storage_texel_view,
@@ -473,14 +527,21 @@ impl BridgeScratchResources {
                         }
                         VulkanDescriptorKind::StorageImage => {
                             out.push(ResourceBinding::StorageImage {
-                                set: b.vk_set, binding: 0, array_element: 0,
-                                view: self.storage_img_2d.view, layout: vk::ImageLayout::GENERAL,
+                                set: b.vk_set,
+                                binding: 0,
+                                array_element: 0,
+                                view: self.storage_img_2d.view,
+                                layout: vk::ImageLayout::GENERAL,
                             });
                         }
                         VulkanDescriptorKind::UniformBuffer => {
                             out.push(ResourceBinding::UniformBuffer {
-                                set: b.vk_set, binding: 0, array_element: 0,
-                                buffer: self.cbv_buf.buffer, offset: 0, range: self.cbv_buf.size,
+                                set: b.vk_set,
+                                binding: 0,
+                                array_element: 0,
+                                buffer: self.cbv_buf.buffer,
+                                offset: 0,
+                                range: self.cbv_buf.size,
                             });
                         }
                         VulkanDescriptorKind::Sampler => {
@@ -488,14 +549,20 @@ impl BridgeScratchResources {
                         }
                         VulkanDescriptorKind::UniformTexelBuffer => {
                             out.push(ResourceBinding::TexelBuffer {
-                                set: b.vk_set, binding: 0, array_element: 0,
-                                view: self.uniform_texel_view, storage: false,
+                                set: b.vk_set,
+                                binding: 0,
+                                array_element: 0,
+                                view: self.uniform_texel_view,
+                                storage: false,
                             });
                         }
                         VulkanDescriptorKind::StorageTexelBuffer => {
                             out.push(ResourceBinding::TexelBuffer {
-                                set: b.vk_set, binding: 0, array_element: 0,
-                                view: self.storage_texel_view, storage: true,
+                                set: b.vk_set,
+                                binding: 0,
+                                array_element: 0,
+                                view: self.storage_texel_view,
+                                storage: true,
                             });
                         }
                         other => {
@@ -517,12 +584,20 @@ impl BridgeScratchResources {
                     }
                     match b.vk_descriptor {
                         VulkanDescriptorKind::UniformBuffer => out.push(ResourceBinding::UniformBuffer {
-                            set: b.vk_set, binding: b.vk_binding, array_element: elem,
-                            buffer: self.cbv_buf.buffer, offset: 0, range: self.cbv_buf.size,
+                            set: b.vk_set,
+                            binding: b.vk_binding,
+                            array_element: elem,
+                            buffer: self.cbv_buf.buffer,
+                            offset: 0,
+                            range: self.cbv_buf.size,
                         }),
                         VulkanDescriptorKind::StorageBuffer => out.push(ResourceBinding::StorageBuffer {
-                            set: b.vk_set, binding: b.vk_binding, array_element: elem,
-                            buffer: self.ssbo_buf.buffer, offset: 0, range: self.ssbo_buf.size,
+                            set: b.vk_set,
+                            binding: b.vk_binding,
+                            array_element: elem,
+                            buffer: self.ssbo_buf.buffer,
+                            offset: 0,
+                            range: self.ssbo_buf.size,
                         }),
                         VulkanDescriptorKind::SampledImage => {
                             let img = match b.kind {
@@ -537,8 +612,11 @@ impl BridgeScratchResources {
                                 }
                             };
                             out.push(ResourceBinding::SampledImage {
-                                set: b.vk_set, binding: b.vk_binding, array_element: elem,
-                                view: img.view, layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                                set: b.vk_set,
+                                binding: b.vk_binding,
+                                array_element: elem,
+                                view: img.view,
+                                layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
                             });
                         }
                         VulkanDescriptorKind::StorageImage => {
@@ -554,24 +632,35 @@ impl BridgeScratchResources {
                                 }
                             };
                             out.push(ResourceBinding::StorageImage {
-                                set: b.vk_set, binding: b.vk_binding, array_element: elem,
-                                view: img.view, layout: vk::ImageLayout::GENERAL,
+                                set: b.vk_set,
+                                binding: b.vk_binding,
+                                array_element: elem,
+                                view: img.view,
+                                layout: vk::ImageLayout::GENERAL,
                             });
                         }
                         VulkanDescriptorKind::Sampler => out.push(ResourceBinding::Sampler {
-                            set: b.vk_set, binding: b.vk_binding, array_element: elem,
+                            set: b.vk_set,
+                            binding: b.vk_binding,
+                            array_element: elem,
                             sampler: self.sampler,
                         }),
                         VulkanDescriptorKind::UniformTexelBuffer => {
                             out.push(ResourceBinding::TexelBuffer {
-                                set: b.vk_set, binding: b.vk_binding, array_element: elem,
-                                view: self.uniform_texel_view, storage: false,
+                                set: b.vk_set,
+                                binding: b.vk_binding,
+                                array_element: elem,
+                                view: self.uniform_texel_view,
+                                storage: false,
                             });
                         }
                         VulkanDescriptorKind::StorageTexelBuffer => {
                             out.push(ResourceBinding::TexelBuffer {
-                                set: b.vk_set, binding: b.vk_binding, array_element: elem,
-                                view: self.storage_texel_view, storage: true,
+                                set: b.vk_set,
+                                binding: b.vk_binding,
+                                array_element: elem,
+                                view: self.storage_texel_view,
+                                storage: true,
                             });
                         }
                         other => {
@@ -642,14 +731,33 @@ impl ImportedResourceEntry {
         }
     }
 
-    fn as_texture(&self) -> Option<(vk::Image, vk::ImageView, vk::Format, vk::ImageAspectFlags, vk::Extent3D, vk::ImageLayout)> {
+    fn as_texture(
+        &self,
+    ) -> Option<(
+        vk::Image,
+        vk::ImageView,
+        vk::Format,
+        vk::ImageAspectFlags,
+        vk::Extent3D,
+        vk::ImageLayout,
+    )> {
         match &self.resource {
-            ImportedVkResource::ExternalTexture(t) => {
-                Some((t.image, t.view, self.format, self.aspect, self.extent, self.current_layout))
-            }
-            ImportedVkResource::LocalTexture(img) => {
-                Some((img.image, img.view, img.format, img.aspect, img.extent, self.current_layout))
-            }
+            ImportedVkResource::ExternalTexture(t) => Some((
+                t.image,
+                t.view,
+                self.format,
+                self.aspect,
+                self.extent,
+                self.current_layout,
+            )),
+            ImportedVkResource::LocalTexture(img) => Some((
+                img.image,
+                img.view,
+                img.format,
+                img.aspect,
+                img.extent,
+                self.current_layout,
+            )),
             _ => None,
         }
     }
@@ -752,12 +860,8 @@ fn expected_resource_kind(vk_desc: VulkanDescriptorKind) -> Option<u32> {
         VulkanDescriptorKind::SampledImage => Some(ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE),
         VulkanDescriptorKind::StorageImage => Some(ARK_VK_RESOURCE_KIND_STORAGE_IMAGE),
         VulkanDescriptorKind::Sampler => Some(ARK_VK_RESOURCE_KIND_SAMPLER),
-        VulkanDescriptorKind::UniformTexelBuffer => {
-            Some(ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER)
-        }
-        VulkanDescriptorKind::StorageTexelBuffer => {
-            Some(ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER)
-        }
+        VulkanDescriptorKind::UniformTexelBuffer => Some(ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER),
+        VulkanDescriptorKind::StorageTexelBuffer => Some(ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER),
         _ => None,
     }
 }
@@ -782,7 +886,10 @@ fn create_texel_buffer_view(
         vk::Format::from_raw(format_raw as i32)
     };
     let texel_bytes = format_bytes_per_pixel(format).ok_or_else(|| {
-        format!("unsupported texel buffer format {format:?} at set={} binding={}", r.set, r.binding)
+        format!(
+            "unsupported texel buffer format {format:?} at set={} binding={}",
+            r.set, r.binding
+        )
     })? as u64;
     if texel_bytes == 0 {
         return Err(format!("zero-byte texel format {format:?}"));
@@ -835,7 +942,10 @@ fn create_texel_buffer_view(
         .offset(buf_offset)
         .range(range);
     let view = unsafe { ctx.device.create_buffer_view(&info, None) }.map_err(|e| {
-        format!("vkCreateBufferView failed {e:?} for set={} binding={}", r.set, r.binding)
+        format!(
+            "vkCreateBufferView failed {e:?} for set={} binding={}",
+            r.set, r.binding
+        )
     })?;
     texel_views.push(view);
     Ok(ResourceBinding::TexelBuffer {
@@ -958,9 +1068,9 @@ fn convert_bound_resource(
                         r.vk_handle
                     )
                 })?;
-                let (_, view, _, _, _, cur_layout) = entry.as_texture().ok_or_else(|| {
-                    format!("imported resource_id={:#x} is not a Vulkan texture", r.vk_handle)
-                })?;
+                let (_, view, _, _, _, cur_layout) = entry
+                    .as_texture()
+                    .ok_or_else(|| format!("imported resource_id={:#x} is not a Vulkan texture", r.vk_handle))?;
                 let layout = if cur_layout == vk::ImageLayout::UNDEFINED {
                     vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
                 } else {
@@ -968,7 +1078,10 @@ fn convert_bound_resource(
                 };
                 (view, layout)
             } else {
-                (vk::ImageView::from_raw(r.vk_handle), vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+                (
+                    vk::ImageView::from_raw(r.vk_handle),
+                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                )
             };
             Ok(ResourceBinding::SampledImage {
                 set: r.set,
@@ -990,9 +1103,9 @@ fn convert_bound_resource(
                         r.vk_handle
                     )
                 })?;
-                let (_, view, _, _, _, _) = entry.as_texture().ok_or_else(|| {
-                    format!("imported resource_id={:#x} is not a Vulkan texture", r.vk_handle)
-                })?;
+                let (_, view, _, _, _, _) = entry
+                    .as_texture()
+                    .ok_or_else(|| format!("imported resource_id={:#x} is not a Vulkan texture", r.vk_handle))?;
                 (view, vk::ImageLayout::GENERAL)
             } else {
                 (vk::ImageView::from_raw(r.vk_handle), vk::ImageLayout::GENERAL)
@@ -1010,29 +1123,22 @@ fn convert_bound_resource(
             })
         }
         ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER => {
-            let ctx = ctx.ok_or_else(|| {
-                "texel buffer binding requires a live Vulkan device (no ctx)".to_owned()
-            })?;
+            let ctx = ctx.ok_or_else(|| "texel buffer binding requires a live Vulkan device (no ctx)".to_owned())?;
             // Bindless texel heaps land at binding 0; create_texel_buffer_view uses r.binding.
             create_texel_buffer_view(ctx, r, imported_resources, false, texel_views)
         }
         ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER => {
-            let ctx = ctx.ok_or_else(|| {
-                "texel buffer binding requires a live Vulkan device (no ctx)".to_owned()
-            })?;
+            let ctx = ctx.ok_or_else(|| "texel buffer binding requires a live Vulkan device (no ctx)".to_owned())?;
             create_texel_buffer_view(ctx, r, imported_resources, true, texel_views)
         }
         ARK_VK_RESOURCE_KIND_SAMPLER => {
             let sampler = if is_imported_id {
-                let entry = imported_resources.get(&r.vk_handle).ok_or_else(|| {
-                    format!(
-                        "imported sampler resource_id={:#x} not found or evicted",
-                        r.vk_handle
-                    )
-                })?;
-                entry.as_sampler().ok_or_else(|| {
-                    format!("imported resource_id={:#x} is not a Vulkan sampler", r.vk_handle)
-                })?
+                let entry = imported_resources
+                    .get(&r.vk_handle)
+                    .ok_or_else(|| format!("imported sampler resource_id={:#x} not found or evicted", r.vk_handle))?;
+                entry
+                    .as_sampler()
+                    .ok_or_else(|| format!("imported resource_id={:#x} is not a Vulkan sampler", r.vk_handle))?
             } else {
                 vk::Sampler::from_raw(r.vk_handle)
             };
@@ -1052,8 +1158,7 @@ fn resolve_attachment_binding(
     imported_resources: &HashMap<u64, ImportedResourceEntry>,
     expected_format: vk::Format,
     is_depth: bool,
-) -> Result<(ExternalAttachment, Option<(u32, u32)>, Option<u64>, AttachmentCopyMeta), String>
-{
+) -> Result<(ExternalAttachment, Option<(u32, u32)>, Option<u64>, AttachmentCopyMeta), String> {
     if r.vk_handle == 0 {
         return Err("attachment has null VkHandle / resource_id".to_owned());
     }
@@ -1072,7 +1177,10 @@ fn resolve_attachment_binding(
             )
         })?;
         let (image, view, fmt, aspect, extent, cur_layout) = entry.as_texture().ok_or_else(|| {
-            format!("imported attachment resource_id={:#x} is not a Vulkan texture", r.vk_handle)
+            format!(
+                "imported attachment resource_id={:#x} is not a Vulkan texture",
+                r.vk_handle
+            )
         })?;
         if fmt != expected_format {
             return Err(format!(
@@ -1086,9 +1194,7 @@ fn resolve_attachment_binding(
             view,
             format: fmt,
             aspect,
-            initial_layout: if load_op == vk::AttachmentLoadOp::CLEAR
-                && cur_layout == vk::ImageLayout::UNDEFINED
-            {
+            initial_layout: if load_op == vk::AttachmentLoadOp::CLEAR && cur_layout == vk::ImageLayout::UNDEFINED {
                 vk::ImageLayout::UNDEFINED
             } else {
                 cur_layout
@@ -1132,7 +1238,11 @@ fn resolve_attachment_binding(
         let meta = AttachmentCopyMeta {
             format: expected_format,
             aspect: att.aspect,
-            extent: vk::Extent3D { width: 0, height: 0, depth: 1 },
+            extent: vk::Extent3D {
+                width: 0,
+                height: 0,
+                depth: 1,
+            },
             samples: vk::SampleCountFlags::TYPE_1,
             usage: vk::ImageUsageFlags::empty(),
             array_layers: 1,
@@ -1261,12 +1371,7 @@ fn validate_real_pass_bindings_inner(
                     .iter()
                     .filter(|r| (r.kind & ARK_VK_RESOURCE_KIND_MASK) == exp_kind && r.set == b.vk_set)
                 {
-                    descriptors.push(convert_bound_resource(
-                        r,
-                        imported_resources,
-                        ctx,
-                        texel_views,
-                    )?);
+                    descriptors.push(convert_bound_resource(r, imported_resources, ctx, texel_views)?);
                     matched += 1;
                 }
                 if matched == 0 {
@@ -1330,12 +1435,7 @@ fn validate_real_pass_bindings_inner(
                         b.vk_descriptor, b.vk_set, b.vk_binding, elem
                     ));
                 };
-                descriptors.push(convert_bound_resource(
-                    found,
-                    imported_resources,
-                    ctx,
-                    texel_views,
-                )?);
+                descriptors.push(convert_bound_resource(found, imported_resources, ctx, texel_views)?);
             }
         }
     }
@@ -1361,8 +1461,7 @@ fn validate_real_pass_bindings_inner(
 
         for (rt_idx, &expected_fmt) in pso.color_attachment_formats.iter().enumerate() {
             let Some(found_rt) = bound_resources.iter().find(|r| {
-                (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_RENDER_TARGET
-                    && r.set == rt_idx as u32
+                (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_RENDER_TARGET && r.set == rt_idx as u32
             }) else {
                 return Err(format!(
                     "missing real imported render target attachment for RT[{rt_idx}]"
@@ -1379,17 +1478,14 @@ fn validate_real_pass_bindings_inner(
         }
 
         if pso.depth_attachment_format != vk::Format::UNDEFINED {
-            let Some(found_dsv) = bound_resources.iter().find(|r| {
-                (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_DEPTH_TARGET
-            }) else {
+            let Some(found_dsv) = bound_resources
+                .iter()
+                .find(|r| (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_DEPTH_TARGET)
+            else {
                 return Err("missing real imported depth-stencil target attachment".to_owned());
             };
-            let (att, ext, tex_id, meta) = resolve_attachment_binding(
-                found_dsv,
-                imported_resources,
-                pso.depth_attachment_format,
-                true,
-            )?;
+            let (att, ext, tex_id, meta) =
+                resolve_attachment_binding(found_dsv, imported_resources, pso.depth_attachment_format, true)?;
             clamp_extent(ext);
             if let Some(id) = tex_id {
                 transitioned_texture_ids.push(id);
@@ -1403,8 +1499,7 @@ fn validate_real_pass_bindings_inner(
             let mut slot_map: HashMap<u32, RawBufferBinding> = HashMap::new();
             for vb in &pso.vertex_bindings {
                 let Some(found_vb) = bound_resources.iter().find(|r| {
-                    (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_VERTEX_BUFFER
-                        && r.set == vb.binding
+                    (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_VERTEX_BUFFER && r.set == vb.binding
                 }) else {
                     return Err(format!(
                         "missing real imported vertex buffer for VB slot {}",
@@ -1425,9 +1520,10 @@ fn validate_real_pass_bindings_inner(
             }
         }
 
-        if let Some(found_ib) = bound_resources.iter().find(|r| {
-            (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_INDEX_BUFFER
-        }) {
+        if let Some(found_ib) = bound_resources
+            .iter()
+            .find(|r| (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_INDEX_BUFFER)
+        {
             let (buffer, offset, _) = resolve_buffer_binding(found_ib, imported_resources)?;
             let index_type = if found_ib.array_element == 42 {
                 vk::IndexType::UINT32
@@ -1642,8 +1738,7 @@ where
         .command_buffer_count(1);
     let cmd = unsafe { ctx.device.allocate_command_buffers(&alloc) }
         .map_err(|e| format!("copy_image_mip0 allocate_command_buffers failed: {e:?}"))?[0];
-    let begin = vk::CommandBufferBeginInfo::default()
-        .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
+    let begin = vk::CommandBufferBeginInfo::default().flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT);
     unsafe { ctx.device.begin_command_buffer(cmd, &begin) }
         .map_err(|e| format!("copy_image_mip0 begin_command_buffer failed: {e:?}"))?;
     if let Err(e) = record(cmd) {
@@ -1665,12 +1760,10 @@ where
         }
         return Err(format!("copy_image_mip0 queue_submit failed: {e:?}"));
     }
-    let waited = classify_copy_fence_wait(
-        unsafe {
-            ctx.device
-                .wait_for_fences(&[fence], true, COPY_IMAGE_MIP0_WAIT_TIMEOUT_NS)
-        },
-    );
+    let waited = classify_copy_fence_wait(unsafe {
+        ctx.device
+            .wait_for_fences(&[fence], true, COPY_IMAGE_MIP0_WAIT_TIMEOUT_NS)
+    });
     match waited {
         Ok(()) => {
             unsafe {
@@ -1680,9 +1773,7 @@ where
             Ok(())
         }
         Err(e) => {
-            eprintln!(
-                "ark_vk_pipeline: {e}; leaking pending copy cmd/fence (device presumed lost)"
-            );
+            eprintln!("ark_vk_pipeline: {e}; leaking pending copy cmd/fence (device presumed lost)");
             Err(e)
         }
     }
@@ -1700,16 +1791,13 @@ fn copy_image_mip0(
     desc: &CopyImageMip0Desc,
 ) -> Result<(), String> {
     let plan = plan_copy_image_mip0(desc)?;
-    let (aspect, width, height, src_layout) =
-        (desc.src.aspect, desc.width, desc.height, desc.src_layout);
+    let (aspect, width, height, src_layout) = (desc.src.aspect, desc.width, desc.height, desc.src_layout);
     let props = unsafe {
         ctx.instance
             .get_physical_device_format_properties(ctx.physical_device, desc.src.format)
     };
     let feats = props.optimal_tiling_features;
-    if !feats.contains(vk::FormatFeatureFlags::TRANSFER_SRC)
-        || !feats.contains(vk::FormatFeatureFlags::TRANSFER_DST)
-    {
+    if !feats.contains(vk::FormatFeatureFlags::TRANSFER_SRC) || !feats.contains(vk::FormatFeatureFlags::TRANSFER_DST) {
         return Err(format!(
             "copy_image_mip0 preflight: format {:?} lacks TRANSFER_SRC/TRANSFER_DST optimal features ({feats:?})",
             desc.src.format
@@ -1753,7 +1841,11 @@ fn copy_image_mip0(
             base_array_layer: 0,
             layer_count: 1,
         };
-        let extent = vk::Extent3D { width, height, depth: 1 };
+        let extent = vk::Extent3D {
+            width,
+            height,
+            depth: 1,
+        };
         // `plan` is always `Copy` here: preflight rejected every mismatch
         // (including MSAA resolve) before this submit exists.
         let _ = plan;
@@ -1825,31 +1917,34 @@ fn execute_shadow_graphics_offscreen(
     shadow_png_count: &mut u64,
 ) -> Result<PassTiming, String> {
     let ctx = Arc::clone(exec.device_ctx());
-    let create_offscreen =
-        |format: vk::Format, is_depth: bool| -> Result<(GpuImage, vk::ImageUsageFlags), String> {
-            let usage = if is_depth {
-                vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
-                    | vk::ImageUsageFlags::TRANSFER_SRC
-                    | vk::ImageUsageFlags::TRANSFER_DST
-            } else {
-                vk::ImageUsageFlags::COLOR_ATTACHMENT
-                    | vk::ImageUsageFlags::TRANSFER_SRC
-                    | vk::ImageUsageFlags::TRANSFER_DST
-            };
-            let img = ctx
-                .create_image(&ImageCreateDesc {
-                    image_type: vk::ImageType::TYPE_2D,
-                    view_type: vk::ImageViewType::TYPE_2D,
-                    format,
-                    extent: vk::Extent3D { width, height, depth: 1 },
-                    mip_levels: 1,
-                    array_layers: 1,
-                    samples: pso.sample_count,
-                    usage,
-                })
-                .map_err(|e| format!("shadow offscreen image alloc ({format:?}) failed: {e}"))?;
-            Ok((img, usage))
+    let create_offscreen = |format: vk::Format, is_depth: bool| -> Result<(GpuImage, vk::ImageUsageFlags), String> {
+        let usage = if is_depth {
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST
+        } else {
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST
         };
+        let img = ctx
+            .create_image(&ImageCreateDesc {
+                image_type: vk::ImageType::TYPE_2D,
+                view_type: vk::ImageViewType::TYPE_2D,
+                format,
+                extent: vk::Extent3D {
+                    width,
+                    height,
+                    depth: 1,
+                },
+                mip_levels: 1,
+                array_layers: 1,
+                samples: pso.sample_count,
+                usage,
+            })
+            .map_err(|e| format!("shadow offscreen image alloc ({format:?}) failed: {e}"))?;
+        Ok((img, usage))
+    };
 
     let mut color_imgs: Vec<(GpuImage, vk::ImageUsageFlags)> = Vec::new();
     let mut depth_img: Option<(GpuImage, vk::ImageUsageFlags)> = None;
@@ -1893,9 +1988,7 @@ fn execute_shadow_graphics_offscreen(
                     copy_image_mip0(&ctx, src.image, img.image, &desc)
                 })();
                 if let Err(e) = seed {
-                    eprintln!(
-                        "ark_vk_pipeline: shadow color[{idx}] seed skipped ({e}); CLEAR offscreen"
-                    );
+                    eprintln!("ark_vk_pipeline: shadow color[{idx}] seed skipped ({e}); CLEAR offscreen");
                     copied = false;
                 }
             }
@@ -1904,9 +1997,17 @@ fn execute_shadow_graphics_offscreen(
                 view: img.view,
                 format: img.format,
                 aspect: vk::ImageAspectFlags::COLOR,
-                initial_layout: if copied { vk::ImageLayout::GENERAL } else { vk::ImageLayout::UNDEFINED },
+                initial_layout: if copied {
+                    vk::ImageLayout::GENERAL
+                } else {
+                    vk::ImageLayout::UNDEFINED
+                },
                 final_layout: vk::ImageLayout::GENERAL,
-                load_op: if copied { vk::AttachmentLoadOp::LOAD } else { vk::AttachmentLoadOp::CLEAR },
+                load_op: if copied {
+                    vk::AttachmentLoadOp::LOAD
+                } else {
+                    vk::AttachmentLoadOp::CLEAR
+                },
             });
         }
         let depth_att = match (&depth_img, &resolved.depth_attachment) {
@@ -1942,9 +2043,7 @@ fn execute_shadow_graphics_offscreen(
                         copy_image_mip0(&ctx, s.image, img.image, &desc)
                     })();
                     if let Err(e) = seed {
-                        eprintln!(
-                            "ark_vk_pipeline: shadow depth seed skipped ({e}); CLEAR offscreen"
-                        );
+                        eprintln!("ark_vk_pipeline: shadow depth seed skipped ({e}); CLEAR offscreen");
                         copied = false;
                     }
                 }
@@ -1953,9 +2052,17 @@ fn execute_shadow_graphics_offscreen(
                     view: img.view,
                     format: img.format,
                     aspect: img.aspect,
-                    initial_layout: if copied { vk::ImageLayout::GENERAL } else { vk::ImageLayout::UNDEFINED },
+                    initial_layout: if copied {
+                        vk::ImageLayout::GENERAL
+                    } else {
+                        vk::ImageLayout::UNDEFINED
+                    },
                     final_layout: vk::ImageLayout::GENERAL,
-                    load_op: if copied { vk::AttachmentLoadOp::LOAD } else { vk::AttachmentLoadOp::CLEAR },
+                    load_op: if copied {
+                        vk::AttachmentLoadOp::LOAD
+                    } else {
+                        vk::AttachmentLoadOp::CLEAR
+                    },
                 })
             }
             _ => None,
@@ -1984,7 +2091,9 @@ fn execute_shadow_graphics_offscreen(
             )
             .map_err(|e| e.to_string())?;
 
-        if let (Some(dir), Some((img0, _)), Some(&fmt0)) = (shadow_out, color_imgs.first(), pso.color_attachment_formats.first()) {
+        if let (Some(dir), Some((img0, _)), Some(&fmt0)) =
+            (shadow_out, color_imgs.first(), pso.color_attachment_formats.first())
+        {
             if *shadow_png_count < MAX_SHADOW_PNGS {
                 let readback = ctx.read_image_bytes(img0.image, fmt0, width, height, vk::ImageLayout::GENERAL);
                 if let Ok(raw) = readback {
@@ -2010,7 +2119,10 @@ fn execute_shadow_graphics_offscreen(
                         if let Some(rgba) = crate::readback::decode_packed_to_rgba8(fmt0, &raw, width, height) {
                             let native_path = dir.join(format!("shadow_{shadow_seq}_native.png"));
                             if crate::readback::write_rgba8_png(&native_path, width, height, &rgba).is_ok() {
-                                eprintln!("ark_vk_pipeline: native shadow PNG seq={shadow_seq} -> {}", native_path.display());
+                                eprintln!(
+                                    "ark_vk_pipeline: native shadow PNG seq={shadow_seq} -> {}",
+                                    native_path.display()
+                                );
                             }
                         }
                     }
@@ -2037,16 +2149,23 @@ impl LivePipelineState {
         unsupported: Vec<String>,
         detail: impl Into<String>,
     ) {
-        let sha = if dxil.is_empty() { String::new() } else { sha256_hex(dxil) };
+        let sha = if dxil.is_empty() {
+            String::new()
+        } else {
+            sha256_hex(dxil)
+        };
         self.router.register_pso(RegisteredPsoEntry::failed(
-            pso_hash, kind, sha, unsupported, false, false, detail,
+            pso_hash,
+            kind,
+            sha,
+            unsupported,
+            false,
+            false,
+            detail,
         ));
     }
 
-    fn compile_and_register_pso(
-        &mut self,
-        raw: &LazyBridgePso,
-    ) -> Result<(String, String, bool), i32> {
+    fn compile_and_register_pso(&mut self, raw: &LazyBridgePso) -> Result<(String, String, bool), i32> {
         let decoded_rs = if raw.root_sig_rts0.is_empty() {
             None
         } else {
@@ -2117,14 +2236,14 @@ impl LivePipelineState {
                 let gfx_set_remap = match compact_graphics_shaders(&mut vs, ps.as_mut()) {
                     Ok(m) => m,
                     Err(e) => {
-                    self.record_failed_pso(
-                        &raw.pso_hash,
-                        ManifestPsoKind::Graphics,
-                        &raw.vs_or_cs_dxil,
-                        vec!["descriptor_set_compaction".to_owned()],
-                        format!("descriptor-set compaction failed: {e}"),
-                    );
-                    return Err(ARK_VK_ERR_PSO_MAP);
+                        self.record_failed_pso(
+                            &raw.pso_hash,
+                            ManifestPsoKind::Graphics,
+                            &raw.vs_or_cs_dxil,
+                            vec!["descriptor_set_compaction".to_owned()],
+                            format!("descriptor-set compaction failed: {e}"),
+                        );
+                        return Err(ARK_VK_ERR_PSO_MAP);
                     }
                 };
                 let mut stages: Vec<(&str, &TranslatedShader)> = vec![("VS", &vs)];
@@ -2168,40 +2287,31 @@ impl LivePipelineState {
                 if ps.is_none() {
                     pso_rec.shaders.remove("PS");
                 }
-                let translated = match TranslatedGraphicsPso::from_manifest(
-                    &pso_rec,
-                    &vs,
-                    ps.as_ref(),
-                    decoded_rs.as_ref(),
-                    None,
-                ) {
-                    Ok(t) => t,
-                    Err(e) => {
-                        entry.pso_translated = false;
-                        entry.pipeline_ready = false;
-                        entry.validation_detail = Some(format!("graphics PSO map failed: {e}"));
-                        self.router.register_pso(entry);
-                        return Err(ARK_VK_ERR_PSO_MAP);
-                    }
-                };
+                let translated =
+                    match TranslatedGraphicsPso::from_manifest(&pso_rec, &vs, ps.as_ref(), decoded_rs.as_ref(), None) {
+                        Ok(t) => t,
+                        Err(e) => {
+                            entry.pso_translated = false;
+                            entry.pipeline_ready = false;
+                            entry.validation_detail = Some(format!("graphics PSO map failed: {e}"));
+                            self.router.register_pso(entry);
+                            return Err(ARK_VK_ERR_PSO_MAP);
+                        }
+                    };
                 // Align shader decorations with the layout spec's physical
                 // set table (covers any root-signature-only set ranking);
                 // identity after the pre-compaction above in the common case.
-                let apply_gfx_map = ark_dxil_vk::set_remap::apply_set_map_to_shader(
-                    &mut vs,
-                    &translated.layout_spec.set_remap,
-                )
-                .and_then(|()| match ps.as_mut() {
-                    Some(p) => ark_dxil_vk::set_remap::apply_set_map_to_shader(
-                        p,
-                        &translated.layout_spec.set_remap,
-                    ),
-                    None => Ok(()),
-                });
+                let apply_gfx_map =
+                    ark_dxil_vk::set_remap::apply_set_map_to_shader(&mut vs, &translated.layout_spec.set_remap)
+                        .and_then(|()| match ps.as_mut() {
+                            Some(p) => {
+                                ark_dxil_vk::set_remap::apply_set_map_to_shader(p, &translated.layout_spec.set_remap)
+                            }
+                            None => Ok(()),
+                        });
                 if let Err(e) = apply_gfx_map {
                     entry.pipeline_ready = false;
-                    entry.validation_detail =
-                        Some(format!("descriptor-set spec map apply failed: {e}"));
+                    entry.validation_detail = Some(format!("descriptor-set spec map apply failed: {e}"));
                     self.router.register_pso(entry);
                     self.lazy_psos.remove(&raw.pso_hash);
                     return Err(ARK_VK_ERR_PSO_MAP);
@@ -2243,7 +2353,16 @@ impl LivePipelineState {
                     }
                 }
                 let gfx_static_samplers = static_sampler_bindings(decoded_rs.as_ref(), &gfx_set_remap);
-                (entry, CompiledBridgePso::Graphics { pso: translated, vs, ps, set_remap: gfx_set_remap, static_samplers: gfx_static_samplers })
+                (
+                    entry,
+                    CompiledBridgePso::Graphics {
+                        pso: translated,
+                        vs,
+                        ps,
+                        set_remap: gfx_set_remap,
+                        static_samplers: gfx_static_samplers,
+                    },
+                )
             }
             ManifestPsoKind::Compute => {
                 let mut cs = match load_stage_shader(
@@ -2273,14 +2392,14 @@ impl LivePipelineState {
                 ) {
                     Ok(m) => m,
                     Err(e) => {
-                    self.record_failed_pso(
-                        &raw.pso_hash,
-                        ManifestPsoKind::Compute,
-                        &raw.vs_or_cs_dxil,
-                        vec!["descriptor_set_compaction".to_owned()],
-                        format!("descriptor-set compaction failed: {e}"),
-                    );
-                    return Err(ARK_VK_ERR_PSO_MAP);
+                        self.record_failed_pso(
+                            &raw.pso_hash,
+                            ManifestPsoKind::Compute,
+                            &raw.vs_or_cs_dxil,
+                            vec!["descriptor_set_compaction".to_owned()],
+                            format!("descriptor-set compaction failed: {e}"),
+                        );
+                        return Err(ARK_VK_ERR_PSO_MAP);
                     }
                 };
                 let mut entry = RegisteredPsoEntry::from_translated_shaders(
@@ -2301,26 +2420,23 @@ impl LivePipelineState {
                     entry.dxil_sha256 = sha256_hex(&cs.spirv_bytes());
                 }
                 let pso_rec = default_compute_pso(&raw.pso_hash, &cs.reflection.sha256);
-                let translated =
-                    match TranslatedComputePso::from_manifest(&pso_rec, &cs, decoded_rs.as_ref()) {
-                        Ok(t) => t,
-                        Err(e) => {
-                            entry.pso_translated = false;
-                            entry.pipeline_ready = false;
-                            entry.validation_detail = Some(format!("compute PSO map failed: {e}"));
-                            self.router.register_pso(entry);
-                            return Err(ARK_VK_ERR_PSO_MAP);
-                        }
-                    };
+                let translated = match TranslatedComputePso::from_manifest(&pso_rec, &cs, decoded_rs.as_ref()) {
+                    Ok(t) => t,
+                    Err(e) => {
+                        entry.pso_translated = false;
+                        entry.pipeline_ready = false;
+                        entry.validation_detail = Some(format!("compute PSO map failed: {e}"));
+                        self.router.register_pso(entry);
+                        return Err(ARK_VK_ERR_PSO_MAP);
+                    }
+                };
                 // Align shader decorations with the layout spec's physical
                 // set table before shader-module creation (see graphics path).
-                if let Err(e) = ark_dxil_vk::set_remap::apply_set_map_to_shader(
-                    &mut cs,
-                    &translated.layout_spec.set_remap,
-                ) {
+                if let Err(e) =
+                    ark_dxil_vk::set_remap::apply_set_map_to_shader(&mut cs, &translated.layout_spec.set_remap)
+                {
                     entry.pipeline_ready = false;
-                    entry.validation_detail =
-                        Some(format!("descriptor-set spec map apply failed: {e}"));
+                    entry.validation_detail = Some(format!("descriptor-set spec map apply failed: {e}"));
                     self.router.register_pso(entry);
                     self.lazy_psos.remove(&raw.pso_hash);
                     return Err(ARK_VK_ERR_PSO_MAP);
@@ -2335,8 +2451,7 @@ impl LivePipelineState {
                     }
                 }
                 if let Some(exec) = self.executor.as_mut() {
-                    if let Err(e) = exec.cache_mut().get_or_create_compute_pipeline(&translated, &cs)
-                    {
+                    if let Err(e) = exec.cache_mut().get_or_create_compute_pipeline(&translated, &cs) {
                         entry.pipeline_ready = false;
                         entry.validation_detail = Some(format!("VkPipeline compile failed: {e}"));
                         self.router.register_pso(entry);
@@ -2345,7 +2460,15 @@ impl LivePipelineState {
                     }
                 }
                 let cs_static_samplers = static_sampler_bindings(decoded_rs.as_ref(), &cs_set_remap);
-                (entry, CompiledBridgePso::Compute { pso: translated, cs, set_remap: cs_set_remap, static_samplers: cs_static_samplers })
+                (
+                    entry,
+                    CompiledBridgePso::Compute {
+                        pso: translated,
+                        cs,
+                        set_remap: cs_set_remap,
+                        static_samplers: cs_static_samplers,
+                    },
+                )
             }
             ManifestPsoKind::Mesh => {
                 self.record_failed_pso(
@@ -2401,7 +2524,10 @@ pub(crate) fn pipeline_submit_count(handle: &ArkVkPipelineHandle) -> u64 {
 /// failed instead of a bare status code. Does not change the public `'ARKV'` ABI.
 #[must_use]
 pub(crate) fn pipeline_pso_validation_detail(handle: &ArkVkPipelineHandle, pso_hash: &str) -> Option<String> {
-    lock_recover(&handle.state).router.get_pso(pso_hash).and_then(|e| e.validation_detail.clone())
+    lock_recover(&handle.state)
+        .router
+        .get_pso(pso_hash)
+        .and_then(|e| e.validation_detail.clone())
 }
 
 /// Crate-internal diagnostic accessor: the most recent receipt's fallback detail
@@ -2410,7 +2536,10 @@ pub(crate) fn pipeline_pso_validation_detail(handle: &ArkVkPipelineHandle, pso_h
 /// status code. Does not change the public `'ARKV'` ABI.
 #[must_use]
 pub(crate) fn pipeline_last_fallback_detail(handle: &ArkVkPipelineHandle) -> Option<String> {
-    lock_recover(&handle.state).router.last_receipt().and_then(|r| r.fallback_detail.clone())
+    lock_recover(&handle.state)
+        .router
+        .last_receipt()
+        .and_then(|r| r.fallback_detail.clone())
 }
 
 /// Crate-internal proof accessor: clones the pipeline's Vulkan device context (if GPU-backed)
@@ -2451,8 +2580,7 @@ unsafe fn read_bytes<'a>(ptr: *const u8, len: u64, max_len: usize) -> Result<&'a
 }
 
 unsafe fn read_utf8<'a>(ptr: *const u8, len: u64) -> Result<&'a str, i32> {
-    core::str::from_utf8(unsafe { read_bytes(ptr, len, MAX_STR_LEN)? })
-        .map_err(|_| ARK_VK_ERR_INVALID_ARG)
+    core::str::from_utf8(unsafe { read_bytes(ptr, len, MAX_STR_LEN)? }).map_err(|_| ARK_VK_ERR_INVALID_ARG)
 }
 
 unsafe fn read_bound_resources<'a>(
@@ -2626,9 +2754,7 @@ fn spirv_type_word_size(
         return 0;
     }
     match types.get(&id) {
-        Some(SpirvType::Int { width, .. }) | Some(SpirvType::Float { width }) => {
-            (width.div_ceil(32)).max(1)
-        }
+        Some(SpirvType::Int { width, .. }) | Some(SpirvType::Float { width }) => (width.div_ceil(32)).max(1),
         Some(SpirvType::Bool) => 1,
         Some(SpirvType::Vector { component, count }) => {
             spirv_type_word_size(*component, types, constants, depth + 1) * count
@@ -2640,9 +2766,7 @@ fn spirv_type_word_size(
             let len = constants.get(length_id).copied().unwrap_or(1) as u32;
             spirv_type_word_size(*elem, types, constants, depth + 1) * len.max(1)
         }
-        Some(SpirvType::RuntimeArray { elem }) => {
-            spirv_type_word_size(*elem, types, constants, depth + 1)
-        }
+        Some(SpirvType::RuntimeArray { elem }) => spirv_type_word_size(*elem, types, constants, depth + 1),
         Some(SpirvType::Struct { members }) => members
             .iter()
             .map(|m| spirv_type_word_size(*m, types, constants, depth + 1))
@@ -2661,15 +2785,14 @@ fn spirv_type_shape(
         return None;
     }
     match types.get(&id)? {
-        SpirvType::Int { width, signed } => Some((
-            if *signed { SpirvScalar::Sint } else { SpirvScalar::Uint },
-            1,
-            *width,
-        )),
+        SpirvType::Int { width, signed } => {
+            Some((if *signed { SpirvScalar::Sint } else { SpirvScalar::Uint }, 1, *width))
+        }
         SpirvType::Float { width } => Some((SpirvScalar::Float, 1, *width)),
         SpirvType::Bool => Some((SpirvScalar::Bool, 1, 32)),
-        SpirvType::Vector { component, count } => spirv_type_shape(*component, types, depth + 1)
-            .map(|(k, _, w)| (k, *count, w)),
+        SpirvType::Vector { component, count } => {
+            spirv_type_shape(*component, types, depth + 1).map(|(k, _, w)| (k, *count, w))
+        }
         SpirvType::Matrix { column_type, columns } => {
             spirv_type_shape(*column_type, types, depth + 1).map(|(k, cols, w)| (k, cols * columns, w))
         }
@@ -2688,10 +2811,7 @@ fn spirv_image_resource_kind(dim: u32, arrayed: u32) -> ResourceKind {
 /// Validates raw SPIR-V bytes and builds a [`TranslatedShader`] by direct
 /// SPIR-V reflection. Fails closed (`Err`) on bad magic/alignment, failed
 /// `spirv-val`, missing/mismatched `OpEntryPoint`, or malformed framing.
-pub fn translated_shader_from_spirv(
-    bytes: &[u8],
-    expected_stage: ShaderStage,
-) -> Result<TranslatedShader, String> {
+pub fn translated_shader_from_spirv(bytes: &[u8], expected_stage: ShaderStage) -> Result<TranslatedShader, String> {
     let words = spirv_words_from_bytes(bytes)?;
     let report = validate_spirv(&words, false);
     if !report.valid {
@@ -2725,14 +2845,24 @@ pub fn translated_shader_from_spirv(
         let operands = &words[i + 1..i + wc];
         match op {
             SPIRV_OP_TYPE_VOID => {
-                if let Some(&id) = operands.first() { types.insert(id, SpirvType::Void); }
+                if let Some(&id) = operands.first() {
+                    types.insert(id, SpirvType::Void);
+                }
             }
             SPIRV_OP_TYPE_BOOL => {
-                if let Some(&id) = operands.first() { types.insert(id, SpirvType::Bool); }
+                if let Some(&id) = operands.first() {
+                    types.insert(id, SpirvType::Bool);
+                }
             }
             SPIRV_OP_TYPE_INT => {
                 if operands.len() >= 3 {
-                    types.insert(operands[0], SpirvType::Int { width: operands[1], signed: operands[2] != 0 });
+                    types.insert(
+                        operands[0],
+                        SpirvType::Int {
+                            width: operands[1],
+                            signed: operands[2] != 0,
+                        },
+                    );
                 }
             }
             SPIRV_OP_TYPE_FLOAT => {
@@ -2742,21 +2872,42 @@ pub fn translated_shader_from_spirv(
             }
             SPIRV_OP_TYPE_VECTOR => {
                 if operands.len() >= 3 {
-                    types.insert(operands[0], SpirvType::Vector { component: operands[1], count: operands[2] });
+                    types.insert(
+                        operands[0],
+                        SpirvType::Vector {
+                            component: operands[1],
+                            count: operands[2],
+                        },
+                    );
                 }
             }
             SPIRV_OP_TYPE_MATRIX => {
                 if operands.len() >= 3 {
-                    types.insert(operands[0], SpirvType::Matrix { column_type: operands[1], columns: operands[2] });
+                    types.insert(
+                        operands[0],
+                        SpirvType::Matrix {
+                            column_type: operands[1],
+                            columns: operands[2],
+                        },
+                    );
                 }
             }
             SPIRV_OP_TYPE_IMAGE => {
                 if operands.len() >= 7 {
-                    types.insert(operands[0], SpirvType::Image { dim: operands[2], arrayed: operands[4], sampled: operands[6] });
+                    types.insert(
+                        operands[0],
+                        SpirvType::Image {
+                            dim: operands[2],
+                            arrayed: operands[4],
+                            sampled: operands[6],
+                        },
+                    );
                 }
             }
             SPIRV_OP_TYPE_SAMPLER => {
-                if let Some(&id) = operands.first() { types.insert(id, SpirvType::Sampler); }
+                if let Some(&id) = operands.first() {
+                    types.insert(id, SpirvType::Sampler);
+                }
             }
             SPIRV_OP_TYPE_SAMPLED_IMAGE => {
                 if operands.len() >= 2 {
@@ -2765,7 +2916,13 @@ pub fn translated_shader_from_spirv(
             }
             SPIRV_OP_TYPE_ARRAY => {
                 if operands.len() >= 3 {
-                    types.insert(operands[0], SpirvType::Array { elem: operands[1], length_id: operands[2] });
+                    types.insert(
+                        operands[0],
+                        SpirvType::Array {
+                            elem: operands[1],
+                            length_id: operands[2],
+                        },
+                    );
                 }
             }
             SPIRV_OP_TYPE_RUNTIME_ARRAY => {
@@ -2775,12 +2932,23 @@ pub fn translated_shader_from_spirv(
             }
             SPIRV_OP_TYPE_STRUCT => {
                 if let Some((&id, members)) = operands.split_first() {
-                    types.insert(id, SpirvType::Struct { members: members.to_vec() });
+                    types.insert(
+                        id,
+                        SpirvType::Struct {
+                            members: members.to_vec(),
+                        },
+                    );
                 }
             }
             SPIRV_OP_TYPE_POINTER => {
                 if operands.len() >= 3 {
-                    types.insert(operands[0], SpirvType::Pointer { storage: operands[1], pointee: operands[2] });
+                    types.insert(
+                        operands[0],
+                        SpirvType::Pointer {
+                            storage: operands[1],
+                            pointee: operands[2],
+                        },
+                    );
                 }
             }
             SPIRV_OP_CONSTANT => {
@@ -2807,7 +2975,10 @@ pub fn translated_shader_from_spirv(
                     } else if deco == SPIRV_DECORATION_BUFFER_BLOCK {
                         buffer_block_structs.insert(target);
                     }
-                    decorations.entry(target).or_default().insert(deco, operands[2..].to_vec());
+                    decorations
+                        .entry(target)
+                        .or_default()
+                        .insert(deco, operands[2..].to_vec());
                 }
             }
             SPIRV_OP_MEMBER_DECORATE => {
@@ -2858,7 +3029,11 @@ pub fn translated_shader_from_spirv(
     let stage = spirv_exec_model_stage(exec_model);
     let interface_set: HashSet<u32> = interface.iter().copied().collect();
     let deco_of = |id: u32, deco: u32| -> Option<u32> {
-        decorations.get(&id).and_then(|m| m.get(&deco)).and_then(|v| v.first()).copied()
+        decorations
+            .get(&id)
+            .and_then(|m| m.get(&deco))
+            .and_then(|v| v.first())
+            .copied()
     };
 
     let mut bindings: Vec<BoundResource> = Vec::new();
@@ -2887,8 +3062,11 @@ pub fn translated_shader_from_spirv(
             let Some((scalar, comps, _width)) = spirv_type_shape(pointee, &types, 0) else {
                 continue;
             };
-            let location = deco_of(var_id, SPIRV_DECORATION_LOCATION)
-                .unwrap_or(if storage == SPIRV_STORAGE_INPUT { vertex_inputs.len() as u32 } else { reflection_outputs.len() as u32 });
+            let location = deco_of(var_id, SPIRV_DECORATION_LOCATION).unwrap_or(if storage == SPIRV_STORAGE_INPUT {
+                vertex_inputs.len() as u32
+            } else {
+                reflection_outputs.len() as u32
+            });
             let component_type = match scalar {
                 SpirvScalar::Float => ComponentType::Float32,
                 SpirvScalar::Sint => ComponentType::Sint32,
@@ -2897,7 +3075,11 @@ pub fn translated_shader_from_spirv(
             };
             let mask: u8 = if comps >= 4 { 0xF } else { ((1u16 << comps) - 1) as u8 };
             let element = SignatureElement {
-                semantic_name: if storage == SPIRV_STORAGE_INPUT { "INPUT".into() } else { "OUTPUT".into() },
+                semantic_name: if storage == SPIRV_STORAGE_INPUT {
+                    "INPUT".into()
+                } else {
+                    "OUTPUT".into()
+                },
                 semantic_index: location,
                 system_value_type: 0,
                 component_type,
@@ -2955,7 +3137,11 @@ pub fn translated_shader_from_spirv(
                             } else {
                                 VulkanDescriptorKind::UniformTexelBuffer
                             },
-                            if *sampled == 2 { ResourceClass::Uav } else { ResourceClass::Srv },
+                            if *sampled == 2 {
+                                ResourceClass::Uav
+                            } else {
+                                ResourceClass::Srv
+                            },
                             ResourceKind::TypedBuffer,
                         ))
                     } else if *sampled == 2 {
@@ -2990,9 +3176,11 @@ pub fn translated_shader_from_spirv(
                         ResourceClass::Srv,
                         ResourceKind::StructuredBuffer,
                     )),
-                    SPIRV_STORAGE_UNIFORM_CONSTANT => {
-                        Some((VulkanDescriptorKind::SampledImage, ResourceClass::Srv, ResourceKind::Texture2D))
-                    }
+                    SPIRV_STORAGE_UNIFORM_CONSTANT => Some((
+                        VulkanDescriptorKind::SampledImage,
+                        ResourceClass::Srv,
+                        ResourceKind::Texture2D,
+                    )),
                     _ => None,
                 },
             };
@@ -3001,7 +3189,13 @@ pub fn translated_shader_from_spirv(
                 None => continue,
             }
         };
-        let _ = (&mut desc_kind, &mut class, &mut res_kind, &mut range_size, &mut bindless);
+        let _ = (
+            &mut desc_kind,
+            &mut class,
+            &mut res_kind,
+            &mut range_size,
+            &mut bindless,
+        );
 
         let set = deco_of(var_id, SPIRV_DECORATION_DESCRIPTOR_SET).unwrap_or(0);
         let binding = deco_of(var_id, SPIRV_DECORATION_BINDING).unwrap_or(0);
@@ -3070,11 +3264,9 @@ fn load_stage_shader(
     expected_stage: ShaderStage,
 ) -> Result<TranslatedShader, (i32, String)> {
     if spirv_passthrough {
-        translated_shader_from_spirv(bytes, expected_stage)
-            .map_err(|e| (ARK_VK_ERR_SPIRV_INVALID, e))
+        translated_shader_from_spirv(bytes, expected_stage).map_err(|e| (ARK_VK_ERR_SPIRV_INVALID, e))
     } else {
-        translate_stage_dxil(exec, bytes, set_offset)
-            .map_err(|e| (ARK_VK_ERR_SHADER_TRANSLATE, e))
+        translate_stage_dxil(exec, bytes, set_offset).map_err(|e| (ARK_VK_ERR_SHADER_TRANSLATE, e))
     }
 }
 
@@ -3088,7 +3280,10 @@ fn translate_stage_dxil(
         ..TranslateOptions::default()
     };
     if let Some(ex) = exec {
-        ex.cache().get_or_translate_dxil(bytes, &opts).map(|(s, _)| s).map_err(|e| e.to_string())
+        ex.cache()
+            .get_or_translate_dxil(bytes, &opts)
+            .map(|(s, _)| s)
+            .map_err(|e| e.to_string())
     } else {
         translate_dxil(bytes, &opts).map_err(|e| e.to_string())
     }
@@ -3240,18 +3435,14 @@ pub unsafe extern "C" fn ark_vk_pipeline_register_pso(
                     root_sig_rts0: rts0_bytes.to_vec(),
                 };
                 state.lazy_psos.insert(pso_hash.clone(), raw);
-                state.router.register_pso(RegisteredPsoEntry::deferred_native(
-                    &pso_hash, kind, &dxil_sha,
-                ));
+                state
+                    .router
+                    .register_pso(RegisteredPsoEntry::deferred_native(&pso_hash, kind, &dxil_sha));
             }
             if !pass_sig.is_empty() {
-                let _ = state.router.set_pass_policy(
-                    pass_sig,
-                    pso_hash,
-                    dxil_sha,
-                    PassEligibility::NativeOnly,
-                    None,
-                );
+                let _ = state
+                    .router
+                    .set_pass_policy(pass_sig, pso_hash, dxil_sha, PassEligibility::NativeOnly, None);
             }
             return Ok(ARK_VK_OK);
         }
@@ -3307,16 +3498,15 @@ pub unsafe extern "C" fn ark_vk_pipeline_register_pso(
                 reference_png: None,
                 vulkan_png: None,
             });
-            let _ = state.router.set_pass_policy(pass_sig, pso_hash, dxil_sha, desired_elig, receipt);
+            let _ = state
+                .router
+                .set_pass_policy(pass_sig, pso_hash, dxil_sha, desired_elig, receipt);
         }
         Ok(if has_unsupported { ARK_VK_ERR_PSO_MAP } else { ARK_VK_OK })
     })
 }
 
-fn split_texture_mip_slices<'a>(
-    desc: &SharedD3d12TextureDesc,
-    data: &'a [u8],
-) -> Result<Vec<&'a [u8]>, i32> {
+fn split_texture_mip_slices<'a>(desc: &SharedD3d12TextureDesc, data: &'a [u8]) -> Result<Vec<&'a [u8]>, i32> {
     let bpp = format_bytes_per_pixel(desc.format.as_vk()).ok_or(ARK_VK_ERR_INVALID_ARG)?;
     let layers = desc.vk_array_layers() as usize;
     let mut slices = Vec::with_capacity(desc.mip_levels as usize);
@@ -3410,8 +3600,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
         if d.resource_id == 0 {
             return Err(ARK_VK_ERR_INVALID_ARG);
         }
-        let initial_data =
-            unsafe { read_bytes(d.initial_data, d.initial_data_len, MAX_INITIAL_UPLOAD_BYTES)? };
+        let initial_data = unsafe { read_bytes(d.initial_data, d.initial_data_len, MAX_INITIAL_UPLOAD_BYTES)? };
         if d.win32_handle != 0 && !initial_data.is_empty() {
             return Err(ARK_VK_ERR_INVALID_ARG);
         }
@@ -3458,10 +3647,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                             return Err(ARK_VK_ERR_GPU_INIT);
                         }
                         let req_luid = AdapterLuid::from_u64(d.adapter_luid);
-                        let dev_luid = ctx
-                            .adapter_luid
-                            .map(AdapterLuid)
-                            .unwrap_or(AdapterLuid::ZERO);
+                        let dev_luid = ctx.adapter_luid.map(AdapterLuid).unwrap_or(AdapterLuid::ZERO);
                         if !req_luid.matches_strict(dev_luid) {
                             return Err(ARK_VK_ERR_INVALID_ARG);
                         }
@@ -3498,9 +3684,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                         if !state.is_cpu_device && initial_data.is_empty() {
                             return Err(ARK_VK_ERR_INVALID_ARG);
                         }
-                        if !state.is_cpu_device
-                            && (initial_data.len() as u64) != buf_desc.size_bytes
-                        {
+                        if !state.is_cpu_device && (initial_data.len() as u64) != buf_desc.size_bytes {
                             return Err(ARK_VK_ERR_INVALID_ARG);
                         }
                         // Texel buffer views require UNIFORM_TEXEL_BUFFER /
@@ -3540,9 +3724,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                         }
                     }
                 }
-                ARK_VK_IMPORT_KIND_TEXTURE_2D
-                | ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY
-                | ARK_VK_IMPORT_KIND_TEXTURE_3D => {
+                ARK_VK_IMPORT_KIND_TEXTURE_2D | ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY | ARK_VK_IMPORT_KIND_TEXTURE_3D => {
                     let tex_desc = build_shared_texture_desc(d)?;
                     let vk_fmt = tex_desc.format.as_vk();
                     let aspect = tex_desc.format.vk_aspect_mask();
@@ -3552,10 +3734,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                             return Err(ARK_VK_ERR_GPU_INIT);
                         }
                         let req_luid = AdapterLuid::from_u64(d.adapter_luid);
-                        let dev_luid = ctx
-                            .adapter_luid
-                            .map(AdapterLuid)
-                            .unwrap_or(AdapterLuid::ZERO);
+                        let dev_luid = ctx.adapter_luid.map(AdapterLuid).unwrap_or(AdapterLuid::ZERO);
                         if !req_luid.matches_strict(dev_luid) {
                             return Err(ARK_VK_ERR_INVALID_ARG);
                         }
@@ -3575,9 +3754,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                             format: vk_fmt,
                             aspect,
                             extent,
-                            samples: tex_desc
-                                .vk_sample_count()
-                                .map_err(|_| ARK_VK_ERR_INVALID_ARG)?,
+                            samples: tex_desc.vk_sample_count().map_err(|_| ARK_VK_ERR_INVALID_ARG)?,
                             usage: tex_desc.vk_image_usage(),
                             array_layers: tex_desc.vk_array_layers(),
                             size_bytes: tex_desc.estimated_byte_size(),
@@ -3591,8 +3768,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                         }
                         let mut vk_usage = tex_desc.vk_image_usage();
                         if !tex_desc.format.is_depth() && !tex_desc.format.is_block_compressed() {
-                            vk_usage |= vk::ImageUsageFlags::TRANSFER_SRC
-                                | vk::ImageUsageFlags::TRANSFER_DST;
+                            vk_usage |= vk::ImageUsageFlags::TRANSFER_SRC | vk::ImageUsageFlags::TRANSFER_DST;
                         }
                         if !initial_data.is_empty() {
                             let mips = split_texture_mip_slices(&tex_desc, initial_data)?;
@@ -3629,8 +3805,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                                 current_layout: final_layout,
                             }
                         } else {
-                            let samples =
-                                tex_desc.vk_sample_count().map_err(|_| ARK_VK_ERR_INVALID_ARG)?;
+                            let samples = tex_desc.vk_sample_count().map_err(|_| ARK_VK_ERR_INVALID_ARG)?;
                             let img = ctx
                                 .create_image(&ImageCreateDesc {
                                     image_type: tex_desc.dimension.as_vk_image_type(),
@@ -3674,9 +3849,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
                         1,
                     )
                 }
-                ARK_VK_IMPORT_KIND_TEXTURE_2D
-                | ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY
-                | ARK_VK_IMPORT_KIND_TEXTURE_3D => {
+                ARK_VK_IMPORT_KIND_TEXTURE_2D | ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY | ARK_VK_IMPORT_KIND_TEXTURE_3D => {
                     let t = build_shared_texture_desc(d)?;
                     (
                         t.format.as_vk(),
@@ -3726,10 +3899,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
 /// # Safety
 /// `handle` must be a valid non-null pointer returned by [`ark_vk_pipeline_create`].
 #[no_mangle]
-pub unsafe extern "C" fn ark_vk_pipeline_evict_resource(
-    handle: *mut ArkVkPipelineHandle,
-    resource_id: u64,
-) -> i32 {
+pub unsafe extern "C" fn ark_vk_pipeline_evict_resource(handle: *mut ArkVkPipelineHandle, resource_id: u64) -> i32 {
     ffi_guard(|| {
         if handle.is_null() {
             return Err(ARK_VK_ERR_NULL_PTR);
@@ -3769,7 +3939,11 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
             return Err(ARK_VK_ERR_INVALID_ARG);
         }
         let pass_sig_raw = unsafe { read_utf8(s.pass_signature_utf8, s.pass_signature_len)? };
-        let pass_sig = if pass_sig_raw.is_empty() { pass_name.clone() } else { pass_sig_raw.to_owned() };
+        let pass_sig = if pass_sig_raw.is_empty() {
+            pass_name.clone()
+        } else {
+            pass_sig_raw.to_owned()
+        };
         let pso_hash = unsafe { read_utf8(s.pso_hash_utf8, s.pso_hash_len)? }.to_owned();
         if pso_hash.is_empty() {
             return Err(ARK_VK_ERR_INVALID_ARG);
@@ -3779,8 +3953,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
             (!v.is_empty()).then(|| v.to_owned())
         };
         let push_bytes = unsafe { read_bytes(s.push_constants, s.push_constants_len, MAX_PUSH_CONST_LEN)? };
-        let bound_resources =
-            unsafe { read_bound_resources(s.bound_resources, s.bound_resource_count)? };
+        let bound_resources = unsafe { read_bound_resources(s.bound_resources, s.bound_resource_count)? };
 
         let mut state = lock_recover(&unsafe { &*handle }.state);
         // Lazily compile a deferred PSO only if its policy explicitly requests Vulkan execution.
@@ -3809,9 +3982,10 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
         let explicit_fence = (s.signal_timeline_value != 0).then_some(s.signal_timeline_value);
 
         if !decision.execute_on_vulkan {
-            let receipt = state.router.record_receipt(
-                s.frame_index, &pass_name, &pass_sig, &pso_hash, &decision, 0.0, None,
-            );
+            let receipt =
+                state
+                    .router
+                    .record_receipt(s.frame_index, &pass_name, &pass_sig, &pso_hash, &decision, 0.0, None);
             if !out_receipt.is_null() {
                 unsafe { *out_receipt = receipt_to_c(&receipt) };
             }
@@ -3823,8 +3997,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
             let is_shadow = decision.eligibility == PassEligibility::ShadowVerify;
             // Structural anti-TDR gate: `BridgeScratchResources` is STRICTLY banned on any
             // non-CPU Vulkan device (`!is_cpu_device`) and requires explicit opt-in even on CPU.
-            let can_use_cpu_scratch =
-                state.is_cpu_device && state.allow_cpu_scratch && state.scratch.is_some();
+            let can_use_cpu_scratch = state.is_cpu_device && state.allow_cpu_scratch && state.scratch.is_some();
 
             enum ExecutionOutcome {
                 Executed(f64),
@@ -3857,135 +4030,131 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                             ctx.as_deref(),
                         ) {
                             Ok(mut resolved) => {
-                                let texel_views =
-                                    std::mem::take(&mut resolved.texel_views);
-                                let owned_samplers =
-                                    std::mem::take(&mut resolved.owned_samplers);
+                                let texel_views = std::mem::take(&mut resolved.texel_views);
+                                let owned_samplers = std::mem::take(&mut resolved.owned_samplers);
                                 let outcome_inner = match compiled {
-                                CompiledBridgePso::Compute { pso, cs, .. } => {
-                                    let needed_pc = pso
-                                        .layout_spec
-                                        .push_constant_ranges
-                                        .first()
-                                        .map(|r| r.size as usize)
-                                        .unwrap_or(0);
-                                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
-                                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
-                                    let (max_xy, max_z) = if is_shadow {
-                                        (MAX_SHADOW_DISPATCH_XY, MAX_SHADOW_DISPATCH_Z)
-                                    } else {
-                                        (65535, 65535)
-                                    };
-                                    *vk_submit_count = vk_submit_count.saturating_add(1);
-                                    match exec.execute_compute_pass_async(
-                                        pso,
-                                        cs,
-                                        &ComputePassDesc {
-                                            name: &pass_name,
-                                            dispatch: [
-                                                s.dispatch_x.clamp(1, max_xy),
-                                                s.dispatch_y.clamp(1, max_xy),
-                                                s.dispatch_z.clamp(1, max_z),
-                                            ],
-                                            bindings: &resolved.descriptors,
-                                            push_constants: &pc_buf[..needed_pc],
-                                        },
-                                    ) {
-                                        Ok(r) => ExecutionOutcome::Executed(r.timing.gpu_time_ms),
-                                        Err(e) => ExecutionOutcome::Failed(e.to_string()),
-                                    }
-                                }
-                                CompiledBridgePso::Graphics { pso, vs, ps, .. } => {
-                                    let needed_pc = pso
-                                        .layout_spec
-                                        .push_constant_ranges
-                                        .first()
-                                        .map(|r| r.size as usize)
-                                        .unwrap_or(0);
-                                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
-                                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
-                                    let (eff_w, eff_h) = match resolved.attachment_max_extent {
-                                        Some((mw, mh)) => (s.width.clamp(1, mw), s.height.clamp(1, mh)),
-                                        None => (s.width.max(1), s.height.max(1)),
-                                    };
-                                    let draw_cmd = if resolved.index_buffer.is_some() {
-                                        DrawCommand::DrawIndexed {
-                                            index_count: s.vertex_or_index_count.max(1),
-                                            instance_count: s.instance_count.max(1),
-                                            first_index: 0,
-                                            vertex_offset: 0,
-                                            first_instance: 0,
-                                        }
-                                    } else {
-                                        DrawCommand::Draw {
-                                            vertex_count: s.vertex_or_index_count.max(1),
-                                            instance_count: s.instance_count.max(1),
-                                            first_vertex: 0,
-                                            first_instance: 0,
-                                        }
-                                    };
-                                    *vk_submit_count = vk_submit_count.saturating_add(1);
-                                    // ShadowVerify NEVER writes the imported live RTV0/DSV:
-                                    // render into dedicated offscreen copies (optionally
-                                    // emitting the same-frame `shadow_<seq>_vulkan.png`).
-                                    let external_res = if is_shadow {
-                                        execute_shadow_graphics_offscreen(
-                                            exec,
+                                    CompiledBridgePso::Compute { pso, cs, .. } => {
+                                        let needed_pc = pso
+                                            .layout_spec
+                                            .push_constant_ranges
+                                            .first()
+                                            .map(|r| r.size as usize)
+                                            .unwrap_or(0);
+                                        let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
+                                        pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
+                                        let (max_xy, max_z) = if is_shadow {
+                                            (MAX_SHADOW_DISPATCH_XY, MAX_SHADOW_DISPATCH_Z)
+                                        } else {
+                                            (65535, 65535)
+                                        };
+                                        *vk_submit_count = vk_submit_count.saturating_add(1);
+                                        match exec.execute_compute_pass_async(
                                             pso,
-                                            vs,
-                                            ps.as_ref(),
-                                            &resolved,
-                                            &pass_name,
-                                            eff_w,
-                                            eff_h,
-                                            draw_cmd,
-                                            &pc_buf[..needed_pc],
-                                            shadow_out.as_deref(),
-                                            *vk_submit_count,
-                                            shadow_png_count,
-                                        )
-                                    } else {
-                                        exec.execute_graphics_pass_external(
-                                            pso,
-                                            vs,
-                                            ps.as_ref(),
-                                            &ExternalGraphicsPassDesc {
+                                            cs,
+                                            &ComputePassDesc {
                                                 name: &pass_name,
-                                                width: eff_w,
-                                                height: eff_h,
-                                                clear_color: [0.0, 0.0, 0.0, 1.0],
-                                                clear_depth: 1.0,
-                                                clear_stencil: 0,
-                                                color_attachments: &resolved.color_attachments,
-                                                depth_attachment: resolved.depth_attachment,
-                                                vertex_buffers: &resolved.vertex_buffers,
-                                                index_buffer: resolved.index_buffer,
-                                                draw: draw_cmd,
+                                                dispatch: [
+                                                    s.dispatch_x.clamp(1, max_xy),
+                                                    s.dispatch_y.clamp(1, max_xy),
+                                                    s.dispatch_z.clamp(1, max_z),
+                                                ],
                                                 bindings: &resolved.descriptors,
                                                 push_constants: &pc_buf[..needed_pc],
                                             },
-                                        )
-                                        .map_err(|e| e.to_string())
-                                    };
-                                    match external_res {
-                                        Ok(t) => {
-                                            // Only true cutover transitions the imported RTs;
-                                            // ShadowVerify rendered into offscreen copies and
-                                            // left every imported layout/content untouched.
-                                            if !is_shadow {
-                                                for tex_id in resolved.transitioned_texture_ids {
-                                                    if let Some(entry) =
-                                                        imported_resources.get_mut(&tex_id)
-                                                    {
-                                                        entry.current_layout = vk::ImageLayout::GENERAL;
+                                        ) {
+                                            Ok(r) => ExecutionOutcome::Executed(r.timing.gpu_time_ms),
+                                            Err(e) => ExecutionOutcome::Failed(e.to_string()),
+                                        }
+                                    }
+                                    CompiledBridgePso::Graphics { pso, vs, ps, .. } => {
+                                        let needed_pc = pso
+                                            .layout_spec
+                                            .push_constant_ranges
+                                            .first()
+                                            .map(|r| r.size as usize)
+                                            .unwrap_or(0);
+                                        let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
+                                        pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
+                                        let (eff_w, eff_h) = match resolved.attachment_max_extent {
+                                            Some((mw, mh)) => (s.width.clamp(1, mw), s.height.clamp(1, mh)),
+                                            None => (s.width.max(1), s.height.max(1)),
+                                        };
+                                        let draw_cmd = if resolved.index_buffer.is_some() {
+                                            DrawCommand::DrawIndexed {
+                                                index_count: s.vertex_or_index_count.max(1),
+                                                instance_count: s.instance_count.max(1),
+                                                first_index: 0,
+                                                vertex_offset: 0,
+                                                first_instance: 0,
+                                            }
+                                        } else {
+                                            DrawCommand::Draw {
+                                                vertex_count: s.vertex_or_index_count.max(1),
+                                                instance_count: s.instance_count.max(1),
+                                                first_vertex: 0,
+                                                first_instance: 0,
+                                            }
+                                        };
+                                        *vk_submit_count = vk_submit_count.saturating_add(1);
+                                        // ShadowVerify NEVER writes the imported live RTV0/DSV:
+                                        // render into dedicated offscreen copies (optionally
+                                        // emitting the same-frame `shadow_<seq>_vulkan.png`).
+                                        let external_res = if is_shadow {
+                                            execute_shadow_graphics_offscreen(
+                                                exec,
+                                                pso,
+                                                vs,
+                                                ps.as_ref(),
+                                                &resolved,
+                                                &pass_name,
+                                                eff_w,
+                                                eff_h,
+                                                draw_cmd,
+                                                &pc_buf[..needed_pc],
+                                                shadow_out.as_deref(),
+                                                *vk_submit_count,
+                                                shadow_png_count,
+                                            )
+                                        } else {
+                                            exec.execute_graphics_pass_external(
+                                                pso,
+                                                vs,
+                                                ps.as_ref(),
+                                                &ExternalGraphicsPassDesc {
+                                                    name: &pass_name,
+                                                    width: eff_w,
+                                                    height: eff_h,
+                                                    clear_color: [0.0, 0.0, 0.0, 1.0],
+                                                    clear_depth: 1.0,
+                                                    clear_stencil: 0,
+                                                    color_attachments: &resolved.color_attachments,
+                                                    depth_attachment: resolved.depth_attachment,
+                                                    vertex_buffers: &resolved.vertex_buffers,
+                                                    index_buffer: resolved.index_buffer,
+                                                    draw: draw_cmd,
+                                                    bindings: &resolved.descriptors,
+                                                    push_constants: &pc_buf[..needed_pc],
+                                                },
+                                            )
+                                            .map_err(|e| e.to_string())
+                                        };
+                                        match external_res {
+                                            Ok(t) => {
+                                                // Only true cutover transitions the imported RTs;
+                                                // ShadowVerify rendered into offscreen copies and
+                                                // left every imported layout/content untouched.
+                                                if !is_shadow {
+                                                    for tex_id in resolved.transitioned_texture_ids {
+                                                        if let Some(entry) = imported_resources.get_mut(&tex_id) {
+                                                            entry.current_layout = vk::ImageLayout::GENERAL;
+                                                        }
                                                     }
                                                 }
+                                                ExecutionOutcome::Executed(t.gpu_time_ms)
                                             }
-                                            ExecutionOutcome::Executed(t.gpu_time_ms)
+                                            Err(e) => ExecutionOutcome::Failed(e),
                                         }
-                                        Err(e) => ExecutionOutcome::Failed(e),
                                     }
-                                }
                                 };
                                 // Execution is complete (or failed): destroy this submit's
                                 // texel buffer views now — 0 leaks across submit/evict/destroy.
@@ -3995,9 +4164,9 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                             }
                             Err(detail) => ExecutionOutcome::Unbound(detail),
                         },
-                        None => ExecutionOutcome::Failed(format!(
-                            "compiled PSO `{pso_hash}` missing from bridge table"
-                        )),
+                        None => {
+                            ExecutionOutcome::Failed(format!("compiled PSO `{pso_hash}` missing from bridge table"))
+                        }
                     }
                 } else if !can_use_cpu_scratch {
                     // Hard fail-closed BEFORE `vkQueueSubmit`: hardware GPU (or CPU device without
@@ -4012,64 +4181,56 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                             Err(msg) => msg,
                             Ok(resolved) => {
                                 // Probe path: never executes; destroy any views defensively.
-                                destroy_texel_buffer_views(
-                                    exec.device_ctx(),
-                                    resolved.texel_views,
-                                );
-                                destroy_owned_samplers(
-                                    exec.device_ctx(),
-                                    resolved.owned_samplers,
-                                );
+                                destroy_texel_buffer_views(exec.device_ctx(), resolved.texel_views);
+                                destroy_owned_samplers(exec.device_ctx(), resolved.owned_samplers);
                                 "ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned()
                             }
                         },
-                        None => format!(
-                            "no real imported resources supplied for PSO `{pso_hash}` on non-scratch device"
-                        ),
+                        None => {
+                            format!("no real imported resources supplied for PSO `{pso_hash}` on non-scratch device")
+                        }
                     };
                     ExecutionOutcome::Unbound(detail)
                 } else {
                     // Software CPU device (Lavapipe) with explicit `allow_cpu_scratch=1` offline test path.
                     let scr = scratch.as_ref().expect("cpu scratch verified present");
                     match compiled_psos.get(&pso_hash) {
-                        Some(CompiledBridgePso::Compute { pso, cs, .. }) => {
-                            match scr.bindings_for_shaders(&[cs]) {
-                                Ok(bindings) => {
-                                    let needed_pc = pso
-                                        .layout_spec
-                                        .push_constant_ranges
-                                        .first()
-                                        .map(|r| r.size as usize)
-                                        .unwrap_or(0);
-                                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
-                                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
-                                    let (max_xy, max_z) = if is_shadow {
-                                        (MAX_SHADOW_DISPATCH_XY, MAX_SHADOW_DISPATCH_Z)
-                                    } else {
-                                        (64, 64)
-                                    };
-                                    *vk_submit_count = vk_submit_count.saturating_add(1);
-                                    match exec.execute_compute_pass_async(
-                                        pso,
-                                        cs,
-                                        &ComputePassDesc {
-                                            name: &pass_name,
-                                            dispatch: [
-                                                s.dispatch_x.clamp(1, max_xy),
-                                                s.dispatch_y.clamp(1, max_xy),
-                                                s.dispatch_z.clamp(1, max_z),
-                                            ],
-                                            bindings: &bindings,
-                                            push_constants: &pc_buf[..needed_pc],
-                                        },
-                                    ) {
-                                        Ok(r) => ExecutionOutcome::Executed(r.timing.gpu_time_ms),
-                                        Err(e) => ExecutionOutcome::Failed(e.to_string()),
-                                    }
+                        Some(CompiledBridgePso::Compute { pso, cs, .. }) => match scr.bindings_for_shaders(&[cs]) {
+                            Ok(bindings) => {
+                                let needed_pc = pso
+                                    .layout_spec
+                                    .push_constant_ranges
+                                    .first()
+                                    .map(|r| r.size as usize)
+                                    .unwrap_or(0);
+                                let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
+                                pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
+                                let (max_xy, max_z) = if is_shadow {
+                                    (MAX_SHADOW_DISPATCH_XY, MAX_SHADOW_DISPATCH_Z)
+                                } else {
+                                    (64, 64)
+                                };
+                                *vk_submit_count = vk_submit_count.saturating_add(1);
+                                match exec.execute_compute_pass_async(
+                                    pso,
+                                    cs,
+                                    &ComputePassDesc {
+                                        name: &pass_name,
+                                        dispatch: [
+                                            s.dispatch_x.clamp(1, max_xy),
+                                            s.dispatch_y.clamp(1, max_xy),
+                                            s.dispatch_z.clamp(1, max_z),
+                                        ],
+                                        bindings: &bindings,
+                                        push_constants: &pc_buf[..needed_pc],
+                                    },
+                                ) {
+                                    Ok(r) => ExecutionOutcome::Executed(r.timing.gpu_time_ms),
+                                    Err(e) => ExecutionOutcome::Failed(e.to_string()),
                                 }
-                                Err(e) => ExecutionOutcome::Failed(e),
                             }
-                        }
+                            Err(e) => ExecutionOutcome::Failed(e),
+                        },
                         Some(CompiledBridgePso::Graphics { pso, vs, ps, .. }) => {
                             let mut shaders: Vec<&TranslatedShader> = vec![vs];
                             if let Some(p) = ps {
@@ -4085,8 +4246,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                         .unwrap_or(0);
                                     let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
                                     pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
-                                    let vbs: Vec<&GpuBuffer> =
-                                        vec![&scr.vertex_buf; pso.vertex_bindings.len()];
+                                    let vbs: Vec<&GpuBuffer> = vec![&scr.vertex_buf; pso.vertex_bindings.len()];
                                     let max_ext = if is_shadow { MAX_SHADOW_EXTENT } else { 4096 };
                                     let max_inst = if is_shadow { MAX_SHADOW_INSTANCES } else { 64 };
                                     *vk_submit_count = vk_submit_count.saturating_add(1);
@@ -4125,9 +4285,9 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                 Err(e) => ExecutionOutcome::Failed(e),
                             }
                         }
-                        None => ExecutionOutcome::Failed(format!(
-                            "compiled PSO `{pso_hash}` missing from bridge table"
-                        )),
+                        None => {
+                            ExecutionOutcome::Failed(format!("compiled PSO `{pso_hash}` missing from bridge table"))
+                        }
                     }
                 }
             };
@@ -4180,8 +4340,12 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                 }
                 ExecutionOutcome::Failed(err_msg) => {
                     let receipt = state.router.record_runtime_fallback(
-                        s.frame_index, &pass_name, &pass_sig, &pso_hash,
-                        NativeFallbackReason::ExecutionFailed, err_msg,
+                        s.frame_index,
+                        &pass_name,
+                        &pass_sig,
+                        &pso_hash,
+                        NativeFallbackReason::ExecutionFailed,
+                        err_msg,
                     );
                     if !out_receipt.is_null() {
                         unsafe { *out_receipt = receipt_to_c(&receipt) };
@@ -4192,7 +4356,13 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
         }
 
         let receipt = state.router.record_receipt(
-            s.frame_index, &pass_name, &pass_sig, &pso_hash, &decision, gpu_ms, explicit_fence,
+            s.frame_index,
+            &pass_name,
+            &pass_sig,
+            &pso_hash,
+            &decision,
+            gpu_ms,
+            explicit_fence,
         );
         if !out_receipt.is_null() {
             unsafe { *out_receipt = receipt_to_c(&receipt) };
@@ -4274,8 +4444,8 @@ mod tests {
     use super::*;
     use std::ffi::CStr;
 
-    use ark_dxil_vk::difftest::{FIXTURE_CS_ALU, FIXTURE_MS_CLUSTER, FIXTURE_PS_MAT, FIXTURE_VS_MAT};
     use crate::pass_router::{combine_stage_hashes, spirv_words_sha256};
+    use ark_dxil_vk::difftest::{FIXTURE_CS_ALU, FIXTURE_MS_CLUSTER, FIXTURE_PS_MAT, FIXTURE_VS_MAT};
 
     fn c_buf_to_str(buf: &[u8]) -> &str {
         CStr::from_bytes_until_nul(buf).unwrap().to_str().unwrap()
@@ -4283,8 +4453,7 @@ mod tests {
 
     #[test]
     fn remap_bound_resource_sets_maps_logical_spaces_and_skips_attachments() {
-        let map: std::collections::BTreeMap<u32, u32> =
-            [(0, 0), (3, 1), (999, 2), (1000, 3)].into_iter().collect();
+        let map: std::collections::BTreeMap<u32, u32> = [(0, 0), (3, 1), (999, 2), (1000, 3)].into_iter().collect();
         let mut res = vec![
             ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, 1000, 0, 0, 7, 0, 256),
             ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE, 999, 0, 0, 8, 0, 0),
@@ -4300,7 +4469,15 @@ mod tests {
         assert_eq!(res[4].set, 42, "unmapped logical set passes through");
         // Identity map is a no-op.
         let id: std::collections::BTreeMap<u32, u32> = [(0, 0), (1, 1)].into_iter().collect();
-        let mut res2 = vec![ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, 1, 0, 0, 7, 0, 256)];
+        let mut res2 = vec![ArkVkBoundResourceC::imported(
+            ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+            1,
+            0,
+            0,
+            7,
+            0,
+            256,
+        )];
         remap_bound_resource_sets(&mut res2, &id);
         assert_eq!(res2[0].set, 1);
     }
@@ -4326,7 +4503,11 @@ mod tests {
         AttachmentCopyMeta {
             format,
             aspect,
-            extent: vk::Extent3D { width: 64, height: 64, depth: 1 },
+            extent: vk::Extent3D {
+                width: 64,
+                height: 64,
+                depth: 1,
+            },
             samples,
             usage,
             array_layers: 1,
@@ -4357,8 +4538,7 @@ mod tests {
         let timeout = classify_copy_fence_wait(Err(vk::Result::TIMEOUT)).unwrap_err();
         assert!(timeout.contains("timed out"), "timeout msg: {timeout}");
         assert!(timeout.contains("fail closed"), "timeout msg: {timeout}");
-        let lost =
-            classify_copy_fence_wait(Err(vk::Result::ERROR_DEVICE_LOST)).unwrap_err();
+        let lost = classify_copy_fence_wait(Err(vk::Result::ERROR_DEVICE_LOST)).unwrap_err();
         assert!(lost.contains("ERROR_DEVICE_LOST"), "lost msg: {lost}");
     }
 
@@ -4416,8 +4596,18 @@ mod tests {
             Ok(CopyImageMip0Plan::Copy)
         );
         let ds = vk::ImageAspectFlags::DEPTH | vk::ImageAspectFlags::STENCIL;
-        let d24 = copy_meta(vk::Format::D24_UNORM_S8_UINT, ds, vk::SampleCountFlags::TYPE_1, XFER_SRC);
-        let d24_dst = copy_meta(vk::Format::D24_UNORM_S8_UINT, ds, vk::SampleCountFlags::TYPE_1, XFER_DST);
+        let d24 = copy_meta(
+            vk::Format::D24_UNORM_S8_UINT,
+            ds,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_SRC,
+        );
+        let d24_dst = copy_meta(
+            vk::Format::D24_UNORM_S8_UINT,
+            ds,
+            vk::SampleCountFlags::TYPE_1,
+            XFER_DST,
+        );
         assert_eq!(
             plan_copy_image_mip0(&copy_desc(d24, d24_dst)),
             Ok(CopyImageMip0Plan::Copy)
@@ -4478,7 +4668,10 @@ mod tests {
             XFER_DST,
         );
         // 1x -> MSAA: no legal copy/resolve form; must fail closed pre-submit.
-        let msaa_dst = AttachmentCopyMeta { samples: vk::SampleCountFlags::TYPE_4, ..base_dst };
+        let msaa_dst = AttachmentCopyMeta {
+            samples: vk::SampleCountFlags::TYPE_4,
+            ..base_dst
+        };
         let err = plan_copy_image_mip0(&copy_desc(base_src, msaa_dst)).unwrap_err();
         assert!(err.contains("sample count mismatch"), "{err}");
         // Zero extent.
@@ -4512,11 +4705,17 @@ mod tests {
             .unwrap_err()
             .contains("aspect mismatch"));
         // Missing transfer usage on either side.
-        let no_xfer_src = AttachmentCopyMeta { usage: vk::ImageUsageFlags::SAMPLED, ..base_src };
+        let no_xfer_src = AttachmentCopyMeta {
+            usage: vk::ImageUsageFlags::SAMPLED,
+            ..base_src
+        };
         assert!(plan_copy_image_mip0(&copy_desc(no_xfer_src, base_dst))
             .unwrap_err()
             .contains("TRANSFER_SRC"));
-        let no_xfer_dst = AttachmentCopyMeta { usage: vk::ImageUsageFlags::COLOR_ATTACHMENT, ..base_dst };
+        let no_xfer_dst = AttachmentCopyMeta {
+            usage: vk::ImageUsageFlags::COLOR_ATTACHMENT,
+            ..base_dst
+        };
         assert!(plan_copy_image_mip0(&copy_desc(base_src, no_xfer_dst))
             .unwrap_err()
             .contains("TRANSFER_DST"));
@@ -4569,8 +4768,14 @@ mod tests {
         assert_eq!(ark_vk_pipeline_abi_version(), PIPELINE_ABI_VERSION);
         let mut handle = core::ptr::null_mut();
         unsafe {
-            assert_eq!(ark_vk_pipeline_create(core::ptr::null(), &mut handle), ARK_VK_ERR_NULL_PTR);
-            let bad = ArkVkPipelineConfigC { magic: 0xDEAD_BEEF, ..Default::default() };
+            assert_eq!(
+                ark_vk_pipeline_create(core::ptr::null(), &mut handle),
+                ARK_VK_ERR_NULL_PTR
+            );
+            let bad = ArkVkPipelineConfigC {
+                magic: 0xDEAD_BEEF,
+                ..Default::default()
+            };
             assert_eq!(ark_vk_pipeline_create(&bad, &mut handle), ARK_VK_ERR_ABI_MISMATCH);
 
             let cache_dir = std::env::temp_dir()
@@ -4578,9 +4783,11 @@ mod tests {
                 .to_string_lossy()
                 .into_owned();
             let cfg = ArkVkPipelineConfigC {
-                enable_gpu: 1, validate_spirv: 1,
+                enable_gpu: 1,
+                validate_spirv: 1,
                 allow_cpu_scratch: 1,
-                cache_dir_utf8: cache_dir.as_ptr(), cache_dir_len: cache_dir.len() as u64,
+                cache_dir_utf8: cache_dir.as_ptr(),
+                cache_dir_len: cache_dir.len() as u64,
                 ..Default::default()
             };
             assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
@@ -4590,28 +4797,51 @@ mod tests {
             // Unknown PSO -> NativeOnly(UnknownPso)
             let sub_u = ArkVkPassSubmitC {
                 frame_index: 1,
-                pass_name_utf8: "RDG/Unknown".as_ptr(), pass_name_len: 11,
-                pso_hash_utf8: "pso_unregistered".as_ptr(), pso_hash_len: 16,
+                pass_name_utf8: "RDG/Unknown".as_ptr(),
+                pass_name_len: 11,
+                pso_hash_utf8: "pso_unregistered".as_ptr(),
+                pso_hash_len: 16,
                 ..Default::default()
             };
             assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_u, &mut rec), ARK_VK_OK);
-            assert_eq!((rec.decision, rec.fallback_reason, rec.executed_on_vulkan, rec.timeline_fence_value),
-                (PassEligibility::NativeOnly as u32, NativeFallbackReason::UnknownPso as u32, 0, 0));
+            assert_eq!(
+                (
+                    rec.decision,
+                    rec.fallback_reason,
+                    rec.executed_on_vulkan,
+                    rec.timeline_fence_value
+                ),
+                (
+                    PassEligibility::NativeOnly as u32,
+                    NativeFallbackReason::UnknownPso as u32,
+                    0,
+                    0
+                )
+            );
 
             // Mesh PSO -> rejected & routes fail-closed to NativeOnly(UnsupportedShaderFeature)
             let reg_m = ArkVkPsoRegistrationC {
                 pso_kind: ARK_VK_PSO_KIND_MESH,
-                pso_hash_utf8: "pso_mesh_0".as_ptr(), pso_hash_len: 10,
-                vs_or_cs_dxil: FIXTURE_MS_CLUSTER.as_ptr(), vs_or_cs_dxil_len: FIXTURE_MS_CLUSTER.len() as u64,
+                pso_hash_utf8: "pso_mesh_0".as_ptr(),
+                pso_hash_len: 10,
+                vs_or_cs_dxil: FIXTURE_MS_CLUSTER.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_MS_CLUSTER.len() as u64,
                 ..Default::default()
             };
             assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_m), ARK_VK_ERR_PSO_MAP);
             let sub_m = ArkVkPassSubmitC {
-                frame_index: 1, pass_name_utf8: "RDG/Mesh".as_ptr(), pass_name_len: 8,
-                pso_hash_utf8: "pso_mesh_0".as_ptr(), pso_hash_len: 10, ..Default::default()
+                frame_index: 1,
+                pass_name_utf8: "RDG/Mesh".as_ptr(),
+                pass_name_len: 8,
+                pso_hash_utf8: "pso_mesh_0".as_ptr(),
+                pso_hash_len: 10,
+                ..Default::default()
             };
             assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_m, &mut rec), ARK_VK_OK);
-            assert_eq!(rec.fallback_reason, NativeFallbackReason::UnsupportedShaderFeature as u32);
+            assert_eq!(
+                rec.fallback_reason,
+                NativeFallbackReason::UnsupportedShaderFeature as u32
+            );
 
             // Real Compute PSO with bound E010 receipt -> PixelExactCutover on Vulkan
             let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
@@ -4621,31 +4851,51 @@ mod tests {
             let reg_cs = ArkVkPsoRegistrationC {
                 pso_kind: ARK_VK_PSO_KIND_COMPUTE,
                 desired_eligibility: PassEligibility::PixelExactCutover as u32,
-                e010_pixel_exact: 1, e010_ssim: 1.0,
-                pso_hash_utf8: cs_pso.as_ptr(), pso_hash_len: cs_pso.len() as u64,
-                pass_signature_utf8: cs_sig.as_ptr(), pass_signature_len: cs_sig.len() as u64,
-                e010_receipt_hash_utf8: cs_e010.as_ptr(), e010_receipt_hash_len: cs_e010.len() as u64,
-                vs_or_cs_dxil: FIXTURE_CS_ALU.as_ptr(), vs_or_cs_dxil_len: FIXTURE_CS_ALU.len() as u64,
+                e010_pixel_exact: 1,
+                e010_ssim: 1.0,
+                pso_hash_utf8: cs_pso.as_ptr(),
+                pso_hash_len: cs_pso.len() as u64,
+                pass_signature_utf8: cs_sig.as_ptr(),
+                pass_signature_len: cs_sig.len() as u64,
+                e010_receipt_hash_utf8: cs_e010.as_ptr(),
+                e010_receipt_hash_len: cs_e010.len() as u64,
+                vs_or_cs_dxil: FIXTURE_CS_ALU.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_CS_ALU.len() as u64,
                 ..Default::default()
             };
             assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_cs), ARK_VK_OK);
             let sub_cs = ArkVkPassSubmitC {
-                frame_index: 2, pass_kind: ARK_VK_PSO_KIND_COMPUTE, dispatch_x: 2,
-                pass_name_utf8: "ComputeAlu".as_ptr(), pass_name_len: 10,
-                pass_signature_utf8: cs_sig.as_ptr(), pass_signature_len: cs_sig.len() as u64,
-                pso_hash_utf8: cs_pso.as_ptr(), pso_hash_len: cs_pso.len() as u64,
+                frame_index: 2,
+                pass_kind: ARK_VK_PSO_KIND_COMPUTE,
+                dispatch_x: 2,
+                pass_name_utf8: "ComputeAlu".as_ptr(),
+                pass_name_len: 10,
+                pass_signature_utf8: cs_sig.as_ptr(),
+                pass_signature_len: cs_sig.len() as u64,
+                pso_hash_utf8: cs_pso.as_ptr(),
+                pso_hash_len: cs_pso.len() as u64,
                 ..Default::default()
             };
             assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_cs, &mut rec), ARK_VK_OK);
-            assert_eq!((rec.decision, rec.executed_on_vulkan, rec.replaced_native, rec.timeline_fence_value),
-                (PassEligibility::PixelExactCutover as u32, 1, 1, 1));
+            assert_eq!(
+                (
+                    rec.decision,
+                    rec.executed_on_vulkan,
+                    rec.replaced_native,
+                    rec.timeline_fence_value
+                ),
+                (PassEligibility::PixelExactCutover as u32, 1, 1, 1)
+            );
             assert_eq!(c_buf_to_str(&rec.spirv_hash), cs_spv);
 
             // Real Graphics VS+PS PSO with bound E010 receipt -> PixelExactCutover on Vulkan
             let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
             let ps = translate_dxil(
                 FIXTURE_PS_MAT,
-                &TranslateOptions { descriptor_set_offset: 1, ..Default::default() },
+                &TranslateOptions {
+                    descriptor_set_offset: 1,
+                    ..Default::default()
+                },
             )
             .unwrap();
             let gfx_spv = combine_stage_hashes(&[
@@ -4657,27 +4907,49 @@ mod tests {
             let mut rt_fmts = [0u32; 8];
             rt_fmts[0] = 28;
             let reg_gfx = ArkVkPsoRegistrationC {
-                pso_kind: ARK_VK_PSO_KIND_GRAPHICS, rt_count: 1, rt_dxgi_formats: rt_fmts,
-                dsv_dxgi_format: 40, desired_eligibility: PassEligibility::PixelExactCutover as u32,
-                e010_pixel_exact: 1, e010_ssim: 1.0,
-                pso_hash_utf8: gfx_pso.as_ptr(), pso_hash_len: gfx_pso.len() as u64,
-                pass_signature_utf8: gfx_sig.as_ptr(), pass_signature_len: gfx_sig.len() as u64,
-                e010_receipt_hash_utf8: gfx_e010.as_ptr(), e010_receipt_hash_len: gfx_e010.len() as u64,
-                vs_or_cs_dxil: FIXTURE_VS_MAT.as_ptr(), vs_or_cs_dxil_len: FIXTURE_VS_MAT.len() as u64,
-                ps_dxil: FIXTURE_PS_MAT.as_ptr(), ps_dxil_len: FIXTURE_PS_MAT.len() as u64,
+                pso_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                rt_count: 1,
+                rt_dxgi_formats: rt_fmts,
+                dsv_dxgi_format: 40,
+                desired_eligibility: PassEligibility::PixelExactCutover as u32,
+                e010_pixel_exact: 1,
+                e010_ssim: 1.0,
+                pso_hash_utf8: gfx_pso.as_ptr(),
+                pso_hash_len: gfx_pso.len() as u64,
+                pass_signature_utf8: gfx_sig.as_ptr(),
+                pass_signature_len: gfx_sig.len() as u64,
+                e010_receipt_hash_utf8: gfx_e010.as_ptr(),
+                e010_receipt_hash_len: gfx_e010.len() as u64,
+                vs_or_cs_dxil: FIXTURE_VS_MAT.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_VS_MAT.len() as u64,
+                ps_dxil: FIXTURE_PS_MAT.as_ptr(),
+                ps_dxil_len: FIXTURE_PS_MAT.len() as u64,
                 ..Default::default()
             };
             assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_gfx), ARK_VK_OK);
             let sub_gfx = ArkVkPassSubmitC {
-                frame_index: 2, pass_kind: ARK_VK_PSO_KIND_GRAPHICS, width: 32, height: 32,
-                pass_name_utf8: "BasePass".as_ptr(), pass_name_len: 8,
-                pass_signature_utf8: gfx_sig.as_ptr(), pass_signature_len: gfx_sig.len() as u64,
-                pso_hash_utf8: gfx_pso.as_ptr(), pso_hash_len: gfx_pso.len() as u64,
+                frame_index: 2,
+                pass_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                width: 32,
+                height: 32,
+                pass_name_utf8: "BasePass".as_ptr(),
+                pass_name_len: 8,
+                pass_signature_utf8: gfx_sig.as_ptr(),
+                pass_signature_len: gfx_sig.len() as u64,
+                pso_hash_utf8: gfx_pso.as_ptr(),
+                pso_hash_len: gfx_pso.len() as u64,
                 ..Default::default()
             };
             assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_gfx, &mut rec), ARK_VK_OK);
-            assert_eq!((rec.decision, rec.executed_on_vulkan, rec.replaced_native, rec.timeline_fence_value),
-                (PassEligibility::PixelExactCutover as u32, 1, 1, 2));
+            assert_eq!(
+                (
+                    rec.decision,
+                    rec.executed_on_vulkan,
+                    rec.replaced_native,
+                    rec.timeline_fence_value
+                ),
+                (PassEligibility::PixelExactCutover as u32, 1, 1, 2)
+            );
 
             let mut last = ArkVkPassReceiptC::default();
             assert_eq!(ark_vk_pipeline_last_receipt(handle, &mut last), ARK_VK_OK);
@@ -4690,7 +4962,10 @@ mod tests {
                 ARK_VK_OK
             );
             let parsed: PassExecutionReceipt = serde_json::from_slice(&json_buf[..written]).unwrap();
-            assert_eq!((parsed.decision, parsed.timeline_fence_value), (PassEligibility::PixelExactCutover, 2));
+            assert_eq!(
+                (parsed.decision, parsed.timeline_fence_value),
+                (PassEligibility::PixelExactCutover, 2)
+            );
 
             assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
             assert_eq!(ark_vk_pipeline_destroy(core::ptr::null_mut()), ARK_VK_OK);
@@ -4701,7 +4976,11 @@ mod tests {
     #[test]
     fn poisoned_mutex_recovers_cleanly_across_cabi_calls() {
         let mut handle = core::ptr::null_mut();
-        let cfg = ArkVkPipelineConfigC { enable_gpu: 0, validate_spirv: 1, ..Default::default() };
+        let cfg = ArkVkPipelineConfigC {
+            enable_gpu: 0,
+            validate_spirv: 1,
+            ..Default::default()
+        };
         unsafe {
             assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
             let raw_addr = handle as usize;
@@ -4715,14 +4994,22 @@ mod tests {
 
             let sub = ArkVkPassSubmitC {
                 frame_index: 99,
-                pass_name_utf8: "AfterPoison".as_ptr(), pass_name_len: 11,
-                pso_hash_utf8: "pso_missing".as_ptr(), pso_hash_len: 11,
+                pass_name_utf8: "AfterPoison".as_ptr(),
+                pass_name_len: 11,
+                pso_hash_utf8: "pso_missing".as_ptr(),
+                pso_hash_len: 11,
                 ..Default::default()
             };
             let mut rec = ArkVkPassReceiptC::default();
             assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub, &mut rec), ARK_VK_OK);
-            assert_eq!((rec.decision, rec.fallback_reason, c_buf_to_str(&rec.pass_name)),
-                (PassEligibility::NativeOnly as u32, NativeFallbackReason::UnknownPso as u32, "AfterPoison"));
+            assert_eq!(
+                (rec.decision, rec.fallback_reason, c_buf_to_str(&rec.pass_name)),
+                (
+                    PassEligibility::NativeOnly as u32,
+                    NativeFallbackReason::UnknownPso as u32,
+                    "AfterPoison"
+                )
+            );
 
             let mut last = ArkVkPassReceiptC::default();
             assert_eq!(ark_vk_pipeline_last_receipt(handle, &mut last), ARK_VK_OK);
@@ -4882,7 +5169,9 @@ mod tests {
         );
         for s in &layout.sets {
             for b in &s.bindings {
-                assert!(!b.stage_flags.intersects(vk::ShaderStageFlags::MESH_EXT | vk::ShaderStageFlags::TASK_EXT));
+                assert!(!b
+                    .stage_flags
+                    .intersects(vk::ShaderStageFlags::MESH_EXT | vk::ShaderStageFlags::TASK_EXT));
             }
         }
 
@@ -4913,11 +5202,20 @@ mod tests {
         let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
         let ps = translate_dxil(
             FIXTURE_PS_MAT,
-            &TranslateOptions { descriptor_set_offset: 1, ..Default::default() },
+            &TranslateOptions {
+                descriptor_set_offset: 1,
+                ..Default::default()
+            },
         )
         .unwrap();
         let base_gfx = TranslatedGraphicsPso::from_manifest(
-            &default_graphics_pso("pso_bad_gfx_1", &vs.reflection.sha256, &ps.reflection.sha256, &[28], None),
+            &default_graphics_pso(
+                "pso_bad_gfx_1",
+                &vs.reflection.sha256,
+                &ps.reflection.sha256,
+                &[28],
+                None,
+            ),
             &vs,
             Some(&ps),
             None,
@@ -5054,7 +5352,10 @@ mod tests {
             assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
             {
                 let mut st = lock_recover(&(*handle).state);
-                assert!(st.scratch.is_none(), "scratch must not allocate when allow_cpu_scratch=0");
+                assert!(
+                    st.scratch.is_none(),
+                    "scratch must not allocate when allow_cpu_scratch=0"
+                );
                 // Simulate a discrete hardware GPU (e.g. RTX 3070) and verify that even if a caller
                 // tried to flip allow_cpu_scratch, `!is_cpu_device` structurally blocks scratch.
                 st.is_cpu_device = false;
@@ -5270,8 +5571,7 @@ mod tests {
             branch_tag: u32,
         }
 
-        let work_dir = std::env::temp_dir()
-            .join(format!("ark-vk-real-res-cabi-test-{}", std::process::id()));
+        let work_dir = std::env::temp_dir().join(format!("ark-vk-real-res-cabi-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work_dir);
         std::fs::create_dir_all(&work_dir).unwrap();
         let cache_dir = work_dir.join("cache").to_string_lossy().into_owned();
@@ -5299,8 +5599,7 @@ mod tests {
             let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
             let cs_spv = spirv_words_sha256(&cs.spirv);
             let (cs_pso, cs_sig) = ("pso_real_cabi_cs", "RDG/RealImportCompute#v1");
-            let cs_e010 =
-                E010ReceiptRecord::compute_hash(cs_sig, cs_pso, &cs_spv, true, 0.0, 0.0, 1.0, 0);
+            let cs_e010 = E010ReceiptRecord::compute_hash(cs_sig, cs_pso, &cs_spv, true, 0.0, 0.0, 1.0, 0);
             let reg_cs = ArkVkPsoRegistrationC {
                 pso_kind: ARK_VK_PSO_KIND_COMPUTE,
                 desired_eligibility: PassEligibility::PixelExactCutover as u32,
@@ -5487,8 +5786,7 @@ mod tests {
                 ("PS", &spirv_words_sha256(&ps.spirv)),
             ]);
             let (gfx_pso, gfx_sig) = ("pso_real_cabi_gfx_mat", "RDG/RealImportMaterial#v1");
-            let gfx_e010 =
-                E010ReceiptRecord::compute_hash(gfx_sig, gfx_pso, &gfx_spv, true, 0.0, 0.0, 1.0, 0);
+            let gfx_e010 = E010ReceiptRecord::compute_hash(gfx_sig, gfx_pso, &gfx_spv, true, 0.0, 0.0, 1.0, 0);
             let mut rt_fmts = [0u32; 8];
             rt_fmts[0] = 28; // DXGI_FORMAT_R8G8B8A8_UNORM
             let reg_gfx = ArkVkPsoRegistrationC {
@@ -5514,10 +5812,26 @@ mod tests {
             assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_gfx), ARK_VK_OK);
 
             let verts: [MatVertex; 4] = [
-                MatVertex { pos: [-1.0, -1.0, 0.25, 1.0], uv: [0.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
-                MatVertex { pos: [ 1.0, -1.0, 0.25, 1.0], uv: [1.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
-                MatVertex { pos: [ 1.0,  1.0, 0.25, 1.0], uv: [1.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
-                MatVertex { pos: [-1.0,  1.0, 0.25, 1.0], uv: [0.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
+                MatVertex {
+                    pos: [-1.0, -1.0, 0.25, 1.0],
+                    uv: [0.0, 0.0],
+                    color: [0.9, 0.8, 0.7, 1.0],
+                },
+                MatVertex {
+                    pos: [1.0, -1.0, 0.25, 1.0],
+                    uv: [1.0, 0.0],
+                    color: [0.9, 0.8, 0.7, 1.0],
+                },
+                MatVertex {
+                    pos: [1.0, 1.0, 0.25, 1.0],
+                    uv: [1.0, 1.0],
+                    color: [0.9, 0.8, 0.7, 1.0],
+                },
+                MatVertex {
+                    pos: [-1.0, 1.0, 0.25, 1.0],
+                    uv: [0.0, 1.0],
+                    color: [0.9, 0.8, 0.7, 1.0],
+                },
             ];
             let indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
             let view_params = ViewParams {
@@ -5697,24 +6011,8 @@ mod tests {
                     0,
                     ib_bytes.len() as u64,
                 ),
-                ArkVkBoundResourceC::imported(
-                    ARK_VK_RESOURCE_KIND_RENDER_TARGET,
-                    0,
-                    0,
-                    0,
-                    208,
-                    0,
-                    0,
-                ),
-                ArkVkBoundResourceC::imported(
-                    ARK_VK_RESOURCE_KIND_DEPTH_TARGET,
-                    0,
-                    0,
-                    0,
-                    209,
-                    0,
-                    0,
-                ),
+                ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_RENDER_TARGET, 0, 0, 0, 208, 0, 0),
+                ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_DEPTH_TARGET, 0, 0, 0, 209, 0, 0),
             ];
 
             // Omitting DSV (last binding) -> hard-rejected with 0 submits!
@@ -5759,8 +6057,7 @@ mod tests {
                 let entry = st.imported_resources.get(&208).unwrap();
                 let (image, _, format, _, extent, layout) = entry.as_texture().unwrap();
                 assert_eq!((extent.width, extent.height), (width, height));
-                ctx.read_image_bytes(image, format, width, height, layout)
-                    .unwrap()
+                ctx.read_image_bytes(image, format, width, height, layout).unwrap()
             };
             let ref_f32 = compute_material_reference(
                 width,
@@ -5816,9 +6113,15 @@ mod tests {
             assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 3);
             assert_eq!(lock_recover(&(*handle).state).shadow_png_count, 1);
             let shadow_png = work_dir.join("passes").join(shadow_png_filename(3));
-            assert!(shadow_png.exists(), "same-frame shadow PNG must exist at {shadow_png:?}");
+            assert!(
+                shadow_png.exists(),
+                "same-frame shadow PNG must exist at {shadow_png:?}"
+            );
             let (shadow_e010, _) = verify_png_e010(&ref_png, &shadow_png).unwrap();
-            assert!(shadow_e010.pixel_exact, "offscreen shadow PNG must be pixel-exact: {shadow_e010:?}");
+            assert!(
+                shadow_e010.pixel_exact,
+                "offscreen shadow PNG must be pixel-exact: {shadow_e010:?}"
+            );
             // Imported live RT (208) bytes are untouched by the shadow execution.
             let rt_after_shadow = {
                 let st = lock_recover(&(*handle).state);
@@ -5831,7 +6134,10 @@ mod tests {
 
             // Generation replacement (gen=2) replaces cleanly; stale gen=1 rejected;
             // evicting RT (208) hard-rejects subsequent graphics submit with 0 additional submits!
-            let imp_rt_gen2 = ArkVkResourceImportC { generation: 2, ..imp_rt };
+            let imp_rt_gen2 = ArkVkResourceImportC {
+                generation: 2,
+                ..imp_rt
+            };
             assert_eq!(ark_vk_pipeline_import_resource(handle, &imp_rt_gen2), ARK_VK_OK);
             assert_eq!(ark_vk_pipeline_import_resource(handle, &imp_rt), ARK_VK_ERR_INVALID_ARG);
             assert_eq!(ark_vk_pipeline_evict_resource(handle, 208), ARK_VK_OK);
@@ -5853,7 +6159,10 @@ mod tests {
                 size_bytes: 256,
                 ..Default::default()
             };
-            assert_eq!(ark_vk_pipeline_import_resource(handle, &hw_zero_buf), ARK_VK_ERR_INVALID_ARG);
+            assert_eq!(
+                ark_vk_pipeline_import_resource(handle, &hw_zero_buf),
+                ARK_VK_ERR_INVALID_ARG
+            );
 
             assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
             let _ = std::fs::remove_dir_all(&work_dir);
@@ -5868,7 +6177,10 @@ mod tests {
         let mut bad_magic = vec![0u8; 32];
         bad_magic[0..4].copy_from_slice(b"DXIL");
         let err = translated_shader_from_spirv(&bad_magic, Stage::Vertex).unwrap_err();
-        assert!(err.contains("magic"), "bad-magic error must name the magic check: {err}");
+        assert!(
+            err.contains("magic"),
+            "bad-magic error must name the magic check: {err}"
+        );
 
         let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
         let vs_bytes = vs.spirv_bytes();
@@ -5876,10 +6188,16 @@ mod tests {
         assert!(err.contains("aligned"), "odd-length error must name alignment: {err}");
 
         let err = translated_shader_from_spirv(&vs_bytes[..16], Stage::Vertex).unwrap_err();
-        assert!(err.contains("header"), "truncated error must name the header check: {err}");
+        assert!(
+            err.contains("header"),
+            "truncated error must name the header check: {err}"
+        );
 
         let err = translated_shader_from_spirv(&vs_bytes, Stage::Compute).unwrap_err();
-        assert!(err.contains("OpEntryPoint"), "wrong-stage error must name OpEntryPoint: {err}");
+        assert!(
+            err.contains("OpEntryPoint"),
+            "wrong-stage error must name OpEntryPoint: {err}"
+        );
 
         // Valid VS SPIR-V reflects stage, entry point, vertex inputs, and bindings.
         let reflected = translated_shader_from_spirv(&vs_bytes, Stage::Vertex).unwrap();
@@ -5990,7 +6308,10 @@ mod tests {
             let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
             let ps = translate_dxil(
                 FIXTURE_PS_MAT,
-                &TranslateOptions { descriptor_set_offset: 1, ..Default::default() },
+                &TranslateOptions {
+                    descriptor_set_offset: 1,
+                    ..Default::default()
+                },
             )
             .unwrap();
             let vs_bytes = vs.spirv_bytes();
@@ -6058,10 +6379,9 @@ mod tests {
         use crate::executor::{DrawCommand, GraphicsPassDesc, IndexBufferBinding, PassExecutor, ResourceBinding};
         use crate::pso_map::{default_graphics_pso, TranslatedGraphicsPso};
         use crate::readback::{rgba32f_to_rgba8, verify_png_e010, write_rgba8_png};
-        use crate::selftest::{compute_material_reference, MaterialParams, MatVertex, ViewParams};
+        use crate::selftest::{compute_material_reference, MatVertex, MaterialParams, ViewParams};
 
-        let work_dir = std::env::temp_dir()
-            .join(format!("ark-vk-spirv-e010-test-{}", std::process::id()));
+        let work_dir = std::env::temp_dir().join(format!("ark-vk-spirv-e010-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work_dir);
         std::fs::create_dir_all(&work_dir).unwrap();
         let cache_dir = work_dir.join("cache");
@@ -6072,13 +6392,22 @@ mod tests {
         let vs_dxil = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
         let ps_dxil = translate_dxil(
             FIXTURE_PS_MAT,
-            &TranslateOptions { descriptor_set_offset: 1, ..Default::default() },
+            &TranslateOptions {
+                descriptor_set_offset: 1,
+                ..Default::default()
+            },
         )
         .unwrap();
         let vs = translated_shader_from_spirv(&vs_dxil.spirv_bytes(), Stage::Vertex).unwrap();
         let ps = translated_shader_from_spirv(&ps_dxil.spirv_bytes(), Stage::Pixel).unwrap();
         let pso = TranslatedGraphicsPso::from_manifest(
-            &default_graphics_pso("spirv_e010_pso", &vs.reflection.sha256, &ps.reflection.sha256, &[28], None),
+            &default_graphics_pso(
+                "spirv_e010_pso",
+                &vs.reflection.sha256,
+                &ps.reflection.sha256,
+                &[28],
+                None,
+            ),
             &vs,
             Some(&ps),
             None,
@@ -6108,7 +6437,11 @@ mod tests {
                 image_type: vk::ImageType::TYPE_2D,
                 view_type: vk::ImageViewType::TYPE_2D,
                 format: vk::Format::R32G32B32A32_SFLOAT,
-                extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
+                extent: vk::Extent3D {
+                    width: 2,
+                    height: 2,
+                    depth: 1,
+                },
                 array_layers: 1,
                 usage: vk::ImageUsageFlags::SAMPLED,
                 final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
@@ -6122,10 +6455,26 @@ mod tests {
 
         let vert_color = [0.9f32, 0.8, 0.7, 1.0];
         let verts: [MatVertex; 4] = [
-            MatVertex { pos: [-1.0, -1.0, 0.25, 1.0], uv: [0.0, 0.0], color: vert_color },
-            MatVertex { pos: [1.0, -1.0, 0.25, 1.0], uv: [1.0, 0.0], color: vert_color },
-            MatVertex { pos: [1.0, 1.0, 0.25, 1.0], uv: [1.0, 1.0], color: vert_color },
-            MatVertex { pos: [-1.0, 1.0, 0.25, 1.0], uv: [0.0, 1.0], color: vert_color },
+            MatVertex {
+                pos: [-1.0, -1.0, 0.25, 1.0],
+                uv: [0.0, 0.0],
+                color: vert_color,
+            },
+            MatVertex {
+                pos: [1.0, -1.0, 0.25, 1.0],
+                uv: [1.0, 0.0],
+                color: vert_color,
+            },
+            MatVertex {
+                pos: [1.0, 1.0, 0.25, 1.0],
+                uv: [1.0, 1.0],
+                color: vert_color,
+            },
+            MatVertex {
+                pos: [-1.0, 1.0, 0.25, 1.0],
+                uv: [0.0, 1.0],
+                color: vert_color,
+            },
         ];
         let indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
         let view_params = ViewParams {
@@ -6137,10 +6486,30 @@ mod tests {
             tint_region_g: [0.8, 0.3, 0.95, 1.0],
             emissive_boost: [0.4, 0.25, 0.1, 0.0],
         };
-        let vb = ctx.create_host_buffer(std::mem::size_of_val(&verts) as vk::DeviceSize, vk::BufferUsageFlags::VERTEX_BUFFER).unwrap();
-        let ib = ctx.create_host_buffer(std::mem::size_of_val(&indices) as vk::DeviceSize, vk::BufferUsageFlags::INDEX_BUFFER).unwrap();
-        let vs_cbv = ctx.create_host_buffer(std::mem::size_of::<ViewParams>() as vk::DeviceSize, vk::BufferUsageFlags::UNIFORM_BUFFER).unwrap();
-        let ps_cbv = ctx.create_host_buffer(std::mem::size_of::<MaterialParams>() as vk::DeviceSize, vk::BufferUsageFlags::UNIFORM_BUFFER).unwrap();
+        let vb = ctx
+            .create_host_buffer(
+                std::mem::size_of_val(&verts) as vk::DeviceSize,
+                vk::BufferUsageFlags::VERTEX_BUFFER,
+            )
+            .unwrap();
+        let ib = ctx
+            .create_host_buffer(
+                std::mem::size_of_val(&indices) as vk::DeviceSize,
+                vk::BufferUsageFlags::INDEX_BUFFER,
+            )
+            .unwrap();
+        let vs_cbv = ctx
+            .create_host_buffer(
+                std::mem::size_of::<ViewParams>() as vk::DeviceSize,
+                vk::BufferUsageFlags::UNIFORM_BUFFER,
+            )
+            .unwrap();
+        let ps_cbv = ctx
+            .create_host_buffer(
+                std::mem::size_of::<MaterialParams>() as vk::DeviceSize,
+                vk::BufferUsageFlags::UNIFORM_BUFFER,
+            )
+            .unwrap();
         ctx.write_buffer(&vb, &verts).unwrap();
         ctx.write_buffer(&ib, &indices).unwrap();
         ctx.write_buffer(&vs_cbv, &[view_params]).unwrap();
@@ -6167,7 +6536,11 @@ mod tests {
                     clear_depth: 1.0,
                     clear_stencil: 0,
                     vertex_buffers: &vbs,
-                    index_buffer: Some(IndexBufferBinding { buffer: &ib, index_type: vk::IndexType::UINT16, offset: 0 }),
+                    index_buffer: Some(IndexBufferBinding {
+                        buffer: &ib,
+                        index_type: vk::IndexType::UINT16,
+                        offset: 0,
+                    }),
                     draw: DrawCommand::DrawIndexed {
                         index_count: 6,
                         instance_count: 1,
@@ -6197,7 +6570,11 @@ mod tests {
         let (e010, _) = verify_png_e010(&ref_png, &vk_png).unwrap();
         assert!(e010.pixel_exact, "passthrough E010 must be pixel-exact: {e010:?}");
         assert_eq!(e010.delta_e_mean, 0.0);
-        assert!((e010.ssim - 1.0).abs() <= 1e-12, "ssim must be 1.0 within tolerance: {}", e010.ssim);
+        assert!(
+            (e010.ssim - 1.0).abs() <= 1e-12,
+            "ssim must be 1.0 within tolerance: {}",
+            e010.ssim
+        );
 
         let _ = std::fs::remove_dir_all(&work_dir);
     }
@@ -6212,30 +6589,25 @@ mod tests {
     /// descriptor writes, and Zero-TDR gating for texel kinds.
     fn texel_compute_spirv() -> Vec<u32> {
         vec![
-            0x07230203, 0x00010600, 0x0008000b, 0x00000017, 0x00000000, 0x00020011, 0x00000001,
-            0x00020011, 0x0000002e, 0x00020011, 0x0000002f, 0x0006000b, 0x00000001, 0x4c534c47,
-            0x6474732e, 0x3035342e, 0x00000000, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f,
-            0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x0000000f, 0x00060010,
-            0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00030003, 0x00000002,
-            0x000001c2, 0x00040005, 0x00000004, 0x6e69616d, 0x00000000, 0x00040005, 0x00000009,
-            0x756f5f75, 0x00000074, 0x00040005, 0x0000000f, 0x6e695f75, 0x00000000, 0x00030047,
-            0x00000009, 0x00000019, 0x00040047, 0x00000009, 0x00000021, 0x00000001, 0x00040047,
-            0x00000009, 0x00000022, 0x00000000, 0x00040047, 0x0000000f, 0x00000021, 0x00000000,
-            0x00040047, 0x0000000f, 0x00000022, 0x00000000, 0x00020013, 0x00000002, 0x00030021,
-            0x00000003, 0x00000002, 0x00030016, 0x00000006, 0x00000020, 0x00090019, 0x00000007,
-            0x00000006, 0x00000005, 0x00000000, 0x00000000, 0x00000000, 0x00000002, 0x00000001,
-            0x00040020, 0x00000008, 0x00000000, 0x00000007, 0x0004003b, 0x00000008, 0x00000009,
-            0x00000000, 0x00040015, 0x0000000b, 0x00000020, 0x00000001, 0x0004002b, 0x0000000b,
-            0x0000000c, 0x00000000, 0x00090019, 0x0000000d, 0x00000006, 0x00000005, 0x00000000,
-            0x00000000, 0x00000000, 0x00000001, 0x00000000, 0x00040020, 0x0000000e, 0x00000000,
-            0x0000000d, 0x0004003b, 0x0000000e, 0x0000000f, 0x00000000, 0x00040017, 0x00000011,
-            0x00000006, 0x00000004, 0x00040015, 0x00000013, 0x00000020, 0x00000000, 0x00040017,
-            0x00000014, 0x00000013, 0x00000003, 0x0004002b, 0x00000013, 0x00000015, 0x00000001,
-            0x0006002c, 0x00000014, 0x00000016, 0x00000015, 0x00000015, 0x00000015, 0x00050036,
-            0x00000002, 0x00000004, 0x00000000, 0x00000003, 0x000200f8, 0x00000005, 0x0004003d,
-            0x00000007, 0x0000000a, 0x00000009, 0x0004003d, 0x0000000d, 0x00000010, 0x0000000f,
-            0x0005005f, 0x00000011, 0x00000012, 0x00000010, 0x0000000c, 0x00040063, 0x0000000a,
-            0x0000000c, 0x00000012, 0x000100fd, 0x00010038,
+            0x07230203, 0x00010600, 0x0008000b, 0x00000017, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x0000002e,
+            0x00020011, 0x0000002f, 0x0006000b, 0x00000001, 0x4c534c47, 0x6474732e, 0x3035342e, 0x00000000, 0x0003000e,
+            0x00000000, 0x00000001, 0x0007000f, 0x00000005, 0x00000004, 0x6e69616d, 0x00000000, 0x00000009, 0x0000000f,
+            0x00060010, 0x00000004, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x00030003, 0x00000002, 0x000001c2,
+            0x00040005, 0x00000004, 0x6e69616d, 0x00000000, 0x00040005, 0x00000009, 0x756f5f75, 0x00000074, 0x00040005,
+            0x0000000f, 0x6e695f75, 0x00000000, 0x00030047, 0x00000009, 0x00000019, 0x00040047, 0x00000009, 0x00000021,
+            0x00000001, 0x00040047, 0x00000009, 0x00000022, 0x00000000, 0x00040047, 0x0000000f, 0x00000021, 0x00000000,
+            0x00040047, 0x0000000f, 0x00000022, 0x00000000, 0x00020013, 0x00000002, 0x00030021, 0x00000003, 0x00000002,
+            0x00030016, 0x00000006, 0x00000020, 0x00090019, 0x00000007, 0x00000006, 0x00000005, 0x00000000, 0x00000000,
+            0x00000000, 0x00000002, 0x00000001, 0x00040020, 0x00000008, 0x00000000, 0x00000007, 0x0004003b, 0x00000008,
+            0x00000009, 0x00000000, 0x00040015, 0x0000000b, 0x00000020, 0x00000001, 0x0004002b, 0x0000000b, 0x0000000c,
+            0x00000000, 0x00090019, 0x0000000d, 0x00000006, 0x00000005, 0x00000000, 0x00000000, 0x00000000, 0x00000001,
+            0x00000000, 0x00040020, 0x0000000e, 0x00000000, 0x0000000d, 0x0004003b, 0x0000000e, 0x0000000f, 0x00000000,
+            0x00040017, 0x00000011, 0x00000006, 0x00000004, 0x00040015, 0x00000013, 0x00000020, 0x00000000, 0x00040017,
+            0x00000014, 0x00000013, 0x00000003, 0x0004002b, 0x00000013, 0x00000015, 0x00000001, 0x0006002c, 0x00000014,
+            0x00000016, 0x00000015, 0x00000015, 0x00000015, 0x00050036, 0x00000002, 0x00000004, 0x00000000, 0x00000003,
+            0x000200f8, 0x00000005, 0x0004003d, 0x00000007, 0x0000000a, 0x00000009, 0x0004003d, 0x0000000d, 0x00000010,
+            0x0000000f, 0x0005005f, 0x00000011, 0x00000012, 0x00000010, 0x0000000c, 0x00040063, 0x0000000a, 0x0000000c,
+            0x00000012, 0x000100fd, 0x00010038,
         ]
     }
 
@@ -6243,7 +6615,11 @@ mod tests {
     fn texel_buffers_execute_with_real_views_and_fail_closed_when_unbound() {
         let spirv = texel_compute_spirv();
         let report = validate_spirv(&spirv, false);
-        assert!(report.valid, "glslang texel SPIR-V must be spirv-val clean: {:?}", report.message);
+        assert!(
+            report.valid,
+            "glslang texel SPIR-V must be spirv-val clean: {:?}",
+            report.message
+        );
         let reflected = translated_shader_from_spirv(
             bytemuck::cast_slice(&spirv),
             ark_dxil_vk::dxil_container::ShaderStage::Compute,
@@ -6255,14 +6631,13 @@ mod tests {
                 .iter()
                 .any(|b| b.vk_descriptor == VulkanDescriptorKind::UniformTexelBuffer),
             "must reflect a uniform texel buffer: {:?}",
+            reflected.bindings.iter().map(|b| b.vk_descriptor).collect::<Vec<_>>()
+        );
+        assert!(
             reflected
                 .bindings
                 .iter()
-                .map(|b| b.vk_descriptor)
-                .collect::<Vec<_>>()
-        );
-        assert!(
-            reflected.bindings.iter().any(|b| b.vk_descriptor == VulkanDescriptorKind::StorageTexelBuffer),
+                .any(|b| b.vk_descriptor == VulkanDescriptorKind::StorageTexelBuffer),
             "must reflect a storage texel buffer"
         );
 
@@ -6320,12 +6695,8 @@ mod tests {
             }
             let fmt_pack = (vk::Format::R32G32B32A32_SFLOAT.as_raw() as u32 as u64) << 32;
             let binds = [
-                ArkVkBoundResourceC::imported(
-                    ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER, 0, 0, 0, 301, fmt_pack, 0,
-                ),
-                ArkVkBoundResourceC::imported(
-                    ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER, 0, 1, 0, 302, fmt_pack, 0,
-                ),
+                ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER, 0, 0, 0, 301, fmt_pack, 0),
+                ArkVkBoundResourceC::imported(ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER, 0, 1, 0, 302, fmt_pack, 0),
             ];
             let mk_sub = |count: u32| ArkVkPassSubmitC {
                 frame_index: 1,
@@ -6357,10 +6728,15 @@ mod tests {
             // full execute path asserted in the else branch.
             let is_llvmpipe = {
                 let st = lock_recover(&(*handle).state);
-                st.ctx.as_ref().is_some_and(|c| c.identity.device_name.to_ascii_lowercase().contains("llvmpipe"))
+                st.ctx
+                    .as_ref()
+                    .is_some_and(|c| c.identity.device_name.to_ascii_lowercase().contains("llvmpipe"))
             };
             if is_llvmpipe {
-                assert_eq!(ark_vk_pipeline_submit_pass(handle, &mk_sub(2), &mut rec), ARK_VK_ERR_EXECUTION);
+                assert_eq!(
+                    ark_vk_pipeline_submit_pass(handle, &mk_sub(2), &mut rec),
+                    ARK_VK_ERR_EXECUTION
+                );
                 assert_eq!(rec.executed_on_vulkan, 0);
                 assert_eq!(rec.fallback_reason, NativeFallbackReason::ExecutionFailed as u32);
                 // Second submit: the router quarantines the PSO after the runtime
@@ -6392,11 +6768,13 @@ mod tests {
                 assert_eq!(evict_code, ARK_VK_ERR_UNBOUND_RESOURCE);
                 assert_eq!(rec.fallback_reason, NativeFallbackReason::UnboundRealResource as u32);
             }
-            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, if is_llvmpipe { 1 } else { 2 });
+            assert_eq!(
+                lock_recover(&(*handle).state).vk_submit_count,
+                if is_llvmpipe { 1 } else { 2 }
+            );
 
             assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
             let _ = std::fs::remove_dir_all(&cache_dir);
         }
     }
-
 }

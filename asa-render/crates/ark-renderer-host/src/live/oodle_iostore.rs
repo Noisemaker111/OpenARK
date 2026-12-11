@@ -15,16 +15,15 @@ use std::time::Duration;
 
 use ark_ue_bridge::extract::{is_valid_user_range, MemoryReader};
 use ark_ue_bridge::live_mesh::iostore_bulk::{
-    format, read_nanite_streamable_bulk_descriptor, read_vt_chunk_bulk_descriptor,
-    stitch_vt_mip_from_chunk_bytes, BulkDataDescriptor, IoChunkId, IoChunkType, IoStoreBulkError,
-    IoStoreBulkReader, IoStoreCacheStats, UtocIndex, VtMipLayout,
+    format, read_nanite_streamable_bulk_descriptor, read_vt_chunk_bulk_descriptor, stitch_vt_mip_from_chunk_bytes,
+    BulkDataDescriptor, IoChunkId, IoChunkType, IoStoreBulkError, IoStoreBulkReader, IoStoreCacheStats, UtocIndex,
+    VtMipLayout,
 };
 use ark_ue_bridge::live_mesh::material_vt::{
-    expected_mip_bytes, read_virtual_texture_info, resolve_pixel_format, PLATFORM_DATA_VT_DATA,
-    VT_BASE_OFFSET_PER_MIP, VT_CHUNKS, VT_CHUNK_CODEC_TYPE, VT_CHUNK_INDEX_PER_MIP,
-    VT_CHUNK_SIZE_IN_BYTES, VT_CHUNK_STRIDE, VT_TILE_DATA_OFFSET_PER_LAYER,
-    VT_TILE_INDEX_PER_CHUNK, VT_TILE_INDEX_PER_MIP, VT_TILE_OFFSET_ADDRESSES, VT_TILE_OFFSET_DATA,
-    VT_TILE_OFFSET_DATA_STRIDE, VT_TILE_OFFSET_IN_CHUNK, VT_TILE_OFFSET_OFFSETS,
+    expected_mip_bytes, read_virtual_texture_info, resolve_pixel_format, PLATFORM_DATA_VT_DATA, VT_BASE_OFFSET_PER_MIP,
+    VT_CHUNKS, VT_CHUNK_CODEC_TYPE, VT_CHUNK_INDEX_PER_MIP, VT_CHUNK_SIZE_IN_BYTES, VT_CHUNK_STRIDE,
+    VT_TILE_DATA_OFFSET_PER_LAYER, VT_TILE_INDEX_PER_CHUNK, VT_TILE_INDEX_PER_MIP, VT_TILE_OFFSET_ADDRESSES,
+    VT_TILE_OFFSET_DATA, VT_TILE_OFFSET_DATA_STRIDE, VT_TILE_OFFSET_IN_CHUNK, VT_TILE_OFFSET_OFFSETS,
 };
 use ark_ue_bridge::live_mesh::nanite::{
     self, decode_static_mesh_nanite_budgeted, read_static_mesh_nanite_header, DecodedNaniteMesh,
@@ -144,11 +143,8 @@ mod oodle_win32 {
         let exe_dir = super::current_exe_dir();
         let paks_dir = super::discover_paks_dir();
         let env_dll = std::env::var_os("ASA_OODLE_DLL").map(std::path::PathBuf::from);
-        for candidate in super::oodle_dll_search_candidates(
-            exe_dir.as_deref(),
-            paks_dir.as_deref(),
-            env_dll.as_deref(),
-        ) {
+        for candidate in super::oodle_dll_search_candidates(exe_dir.as_deref(), paks_dir.as_deref(), env_dll.as_deref())
+        {
             if !candidate.is_file() {
                 continue;
             }
@@ -223,10 +219,9 @@ mod oodle_win32 {
         let Some(func) = *OODLE_FN.get_or_init(resolve_oodle_fn) else {
             return Err("oo2core_9_win64.dll (OodleLZ_Decompress) not found".to_string());
         };
-        let comp_len = isize::try_from(compressed.len())
-            .map_err(|_| "compressed block exceeds isize".to_string())?;
-        let raw_len = isize::try_from(expected_uncomp)
-            .map_err(|_| "expected uncompressed length exceeds isize".to_string())?;
+        let comp_len = isize::try_from(compressed.len()).map_err(|_| "compressed block exceeds isize".to_string())?;
+        let raw_len =
+            isize::try_from(expected_uncomp).map_err(|_| "expected uncompressed length exceeds isize".to_string())?;
         let mut out = vec![0u8; expected_uncomp];
         // SAFETY: `compressed` and `out` are valid buffers of lengths `comp_len` and `raw_len`.
         // `OODLELZ_FUZZ_SAFE_YES` (1) bounds all reads/writes inside the provided buffers.
@@ -249,9 +244,7 @@ mod oodle_win32 {
             )
         };
         if decoded != raw_len {
-            return Err(format!(
-                "OodleLZ_Decompress returned {decoded}, expected {raw_len}"
-            ));
+            return Err(format!("OodleLZ_Decompress returned {decoded}, expected {raw_len}"));
         }
         Ok(out)
     }
@@ -263,10 +256,7 @@ mod oodle_win32 {
         false
     }
 
-    pub(super) fn decompress(
-        _compressed: &[u8],
-        _expected_uncomp: usize,
-    ) -> Result<Vec<u8>, String> {
+    pub(super) fn decompress(_compressed: &[u8], _expected_uncomp: usize) -> Result<Vec<u8>, String> {
         Err("OodleLZ_Decompress unavailable on non-Windows host".to_string())
     }
 }
@@ -345,9 +335,7 @@ pub(crate) fn decompress_iostore_block(
     expected_uncomp: usize,
 ) -> Result<Vec<u8>, String> {
     if expected_uncomp == 0 || expected_uncomp > format::MAX_SAFE_DECOMPRESSED_BLOCK_BYTES {
-        return Err(format!(
-            "invalid expected uncompressed block size {expected_uncomp}"
-        ));
+        return Err(format!("invalid expected uncompressed block size {expected_uncomp}"));
     }
     let norm = method.trim_matches('\0').trim();
     if norm.is_empty() || norm.eq_ignore_ascii_case("none") {
@@ -536,12 +524,7 @@ impl VirtualStreamProxy {
         None
     }
 
-    fn fetch_ucas_range(
-        &self,
-        stem: &str,
-        start: u64,
-        len: usize,
-    ) -> Result<Vec<u8>, IoStoreBulkError> {
+    fn fetch_ucas_range(&self, stem: &str, start: u64, len: usize) -> Result<Vec<u8>, IoStoreBulkError> {
         if len == 0 {
             return Ok(Vec::new());
         }
@@ -549,9 +532,7 @@ impl VirtualStreamProxy {
             .checked_add((len - 1) as u64)
             .ok_or_else(|| IoStoreBulkError::Io("virtual proxy range overflow".to_string()))?;
         let mut stream = TcpStream::connect_timeout(&self.endpoint.addr, VIRTUAL_PROXY_TIMEOUT)
-            .map_err(|e| {
-                IoStoreBulkError::Io(format!("virtual proxy connect {}: {e}", self.endpoint.addr))
-            })?;
+            .map_err(|e| IoStoreBulkError::Io(format!("virtual proxy connect {}: {e}", self.endpoint.addr)))?;
         let _ = stream.set_nodelay(true);
         let _ = stream.set_read_timeout(Some(VIRTUAL_PROXY_TIMEOUT));
         let _ = stream.set_write_timeout(Some(VIRTUAL_PROXY_TIMEOUT));
@@ -656,18 +637,15 @@ impl VirtualStreamProxy {
                 length,
                 chunk_length: ol.length,
             })?;
-        let first_block = usize::try_from(abs_start / block_size).map_err(|_| {
-            IoStoreBulkError::BlockOutOfBounds {
+        let first_block = usize::try_from(abs_start / block_size).map_err(|_| IoStoreBulkError::BlockOutOfBounds {
+            block_index: usize::MAX,
+            block_count: container.index.compression_blocks.len(),
+        })?;
+        let last_block =
+            usize::try_from((abs_end - 1) / block_size).map_err(|_| IoStoreBulkError::BlockOutOfBounds {
                 block_index: usize::MAX,
                 block_count: container.index.compression_blocks.len(),
-            }
-        })?;
-        let last_block = usize::try_from((abs_end - 1) / block_size).map_err(|_| {
-            IoStoreBulkError::BlockOutOfBounds {
-                block_index: usize::MAX,
-                block_count: container.index.compression_blocks.len(),
-            }
-        })?;
+            })?;
 
         let mut out = Vec::with_capacity(length);
         let mut offset_in_block = (abs_start % block_size) as usize;
@@ -695,12 +673,12 @@ impl VirtualStreamProxy {
             }
             let raw = self.fetch_ucas_range(&container.stem, blk.offset, blk.compressed_size as usize)?;
             let method = container.index.method_name(blk.compression_method_index)?;
-            let decoded = decompress_iostore_block(method, &raw, expected_uncomp).map_err(
-                |detail| IoStoreBulkError::DecompressionFailed {
+            let decoded = decompress_iostore_block(method, &raw, expected_uncomp).map_err(|detail| {
+                IoStoreBulkError::DecompressionFailed {
                     method: method.to_string(),
                     detail,
-                },
-            )?;
+                }
+            })?;
             if offset_in_block >= decoded.len() {
                 return Err(IoStoreBulkError::TruncatedBlock {
                     block_index: bi,
@@ -723,16 +701,14 @@ impl VirtualStreamProxy {
         length: usize,
     ) -> Result<Vec<u8>, IoStoreBulkError> {
         if desc.is_unused() {
-            return Err(IoStoreBulkError::InvalidBulkDescriptor(
-                "BULKDATA_Unused flag is set",
-            ));
+            return Err(IoStoreBulkError::InvalidBulkDescriptor("BULKDATA_Unused flag is set"));
         }
         if !desc.chunk_id.is_valid() {
             return Err(IoStoreBulkError::InvalidChunkId);
         }
-        let base_offset = desc.bulk_offset.ok_or(IoStoreBulkError::InvalidBulkDescriptor(
-            "BulkDataOffset is INDEX_NONE",
-        ))?;
+        let base_offset = desc
+            .bulk_offset
+            .ok_or(IoStoreBulkError::InvalidBulkDescriptor("BulkDataOffset is INDEX_NONE"))?;
         let rel_end = relative_offset
             .checked_add(length as u64)
             .ok_or(IoStoreBulkError::SliceOutOfBounds {
@@ -747,14 +723,13 @@ impl VirtualStreamProxy {
                 chunk_length: desc.bulk_size,
             });
         }
-        let chunk_offset =
-            base_offset
-                .checked_add(relative_offset)
-                .ok_or(IoStoreBulkError::SliceOutOfBounds {
-                    offset: relative_offset,
-                    length,
-                    chunk_length: desc.bulk_size,
-                })?;
+        let chunk_offset = base_offset
+            .checked_add(relative_offset)
+            .ok_or(IoStoreBulkError::SliceOutOfBounds {
+                offset: relative_offset,
+                length,
+                chunk_length: desc.bulk_size,
+            })?;
 
         let resolved_id = if self.contains_chunk(&desc.chunk_id) {
             desc.chunk_id
@@ -797,10 +772,8 @@ static GLOBAL_IOSTORE: OnceLock<Mutex<IoStoreBulkReader>> = OnceLock::new();
 static GLOBAL_VIRTUAL_PROXY: OnceLock<Option<VirtualStreamProxy>> = OnceLock::new();
 
 fn mount_paks_into_readers(paks_dir: &Path) -> (IoStoreBulkReader, Option<VirtualStreamProxy>) {
-    let mut reader = IoStoreBulkReader::with_decompressor(
-        format::DEFAULT_CACHE_CAPACITY_BYTES,
-        Box::new(decompress_iostore_block),
-    );
+    let mut reader =
+        IoStoreBulkReader::with_decompressor(format::DEFAULT_CACHE_CAPACITY_BYTES, Box::new(decompress_iostore_block));
     let mut proxy = discover_virtual_proxy_endpoint().map(VirtualStreamProxy::new);
 
     let Ok(entries) = std::fs::read_dir(paks_dir) else {
@@ -869,10 +842,7 @@ fn global_virtual_proxy() -> Option<&'static VirtualStreamProxy> {
 /// Returns a snapshot of the global IoStore bounded LRU cache telemetry.
 #[allow(dead_code)]
 pub(crate) fn iostore_stats() -> IoStoreCacheStats {
-    global_iostore()
-        .lock()
-        .map(|g| g.stats())
-        .unwrap_or_default()
+    global_iostore().lock().map(|g| g.stats()).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -892,8 +862,7 @@ pub(crate) fn decode_nanite_mesh_with_reader_budgeted<R: MemoryReader>(
     target_lod_error: f32,
     max_triangles: usize,
 ) -> Option<DecodedNaniteMesh> {
-    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)
-        .filter(|m| m.has_nanite_data())?;
+    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr).filter(|m| m.has_nanite_data())?;
     let streamable_desc = read_nanite_streamable_bulk_descriptor(reader, meta.resources_ptr)
         .filter(BulkDataDescriptor::has_iostore_location);
 
@@ -972,11 +941,7 @@ pub(crate) fn try_decode_nanite_mesh_iostore_budgeted<R: MemoryReader>(
 // 5. Texture Mip (VT + Non-VT BC1/BC3/BC4/BC5/BC7) IoStore Helper (Closes E003)
 // ---------------------------------------------------------------------------
 
-fn read_u32_tarray_local<R: MemoryReader>(
-    reader: &R,
-    addr: u64,
-    max_elems: usize,
-) -> Option<Vec<u32>> {
+fn read_u32_tarray_local<R: MemoryReader>(reader: &R, addr: u64, max_elems: usize) -> Option<Vec<u32>> {
     let hdr = reader.read_tarray_header(addr)?;
     let count = hdr.num as usize;
     if count == 0 {
@@ -1013,8 +978,7 @@ fn read_vt_mip_via_proxy<R: MemoryReader>(
         .filter(|h| (1..=64).contains(&h.num))?;
     let chunk_index_per_mip = read_u32_tarray_local(reader, vt_ptr + VT_CHUNK_INDEX_PER_MIP, 32)?;
     let tile_offset_in_chunk =
-        read_u32_tarray_local(reader, vt_ptr + VT_TILE_OFFSET_IN_CHUNK, 1 << 18)
-            .unwrap_or_default();
+        read_u32_tarray_local(reader, vt_ptr + VT_TILE_OFFSET_IN_CHUNK, 1 << 18).unwrap_or_default();
     let tile_index_per_mip = if !tile_offset_in_chunk.is_empty() {
         read_u32_tarray_local(reader, vt_ptr + VT_TILE_INDEX_PER_MIP, 32)?
     } else {
@@ -1057,8 +1021,7 @@ fn read_vt_mip_via_proxy<R: MemoryReader>(
         if !is_valid_user_range(chunk_addr, VT_CHUNK_STRIDE as usize) {
             continue;
         }
-        let Some(chunk_size_in_bytes) = read_u32_le(reader, chunk_addr + VT_CHUNK_SIZE_IN_BYTES)
-        else {
+        let Some(chunk_size_in_bytes) = read_u32_le(reader, chunk_addr + VT_CHUNK_SIZE_IN_BYTES) else {
             continue;
         };
         let codec = reader
@@ -1074,8 +1037,7 @@ fn read_vt_mip_via_proxy<R: MemoryReader>(
             .ok()
             .filter(|&n| n > 0 && n <= format::MAX_SAFE_BULK_SLICE_BYTES)
             .or_else(|| {
-                (chunk_size_in_bytes > 0
-                    && (chunk_size_in_bytes as usize) <= format::MAX_SAFE_BULK_SLICE_BYTES)
+                (chunk_size_in_bytes > 0 && (chunk_size_in_bytes as usize) <= format::MAX_SAFE_BULK_SLICE_BYTES)
                     .then_some(chunk_size_in_bytes as usize)
             });
         let Some(read_len) = read_len else {
@@ -1089,12 +1051,10 @@ fn read_vt_mip_via_proxy<R: MemoryReader>(
                 continue;
             }
             let tod = tile_offset_data_hdr.data + u64::from(v_level) * VT_TILE_OFFSET_DATA_STRIDE;
-            let Some(addrs) = read_u32_tarray_local(reader, tod + VT_TILE_OFFSET_ADDRESSES, 1 << 16)
-            else {
+            let Some(addrs) = read_u32_tarray_local(reader, tod + VT_TILE_OFFSET_ADDRESSES, 1 << 16) else {
                 continue;
             };
-            let Some(offs) = read_u32_tarray_local(reader, tod + VT_TILE_OFFSET_OFFSETS, 1 << 16)
-            else {
+            let Some(offs) = read_u32_tarray_local(reader, tod + VT_TILE_OFFSET_OFFSETS, 1 << 16) else {
                 continue;
             };
             (addrs, offs)
@@ -1169,8 +1129,7 @@ fn read_non_vt_mip_with_iostore<R: MemoryReader>(
         if expected == 0 || expected > format::MAX_SAFE_BULK_SLICE_BYTES {
             continue;
         }
-        let Some(desc) = BulkDataDescriptor::read_from_memory(reader, mip_ptr + MIP_BULK_DATA)
-        else {
+        let Some(desc) = BulkDataDescriptor::read_from_memory(reader, mip_ptr + MIP_BULK_DATA) else {
             continue;
         };
         if !desc.has_iostore_location() || (desc.bulk_size as usize) < expected {
@@ -1241,15 +1200,11 @@ pub(crate) fn read_texture_mip_with_reader<R: MemoryReader>(
         .filter(|&p| is_valid_user_range(p, 0x38))?;
     let vt_ptr = reader.read_u64(platform + PLATFORM_DATA_VT_DATA).unwrap_or(0);
     if vt_ptr != 0 {
-        if let Ok(mip) =
-            iostore.read_texture2d_vt_mip_with_iostore(reader, exe_base, tex_ptr, layer_index, max_dim)
-        {
+        if let Ok(mip) = iostore.read_texture2d_vt_mip_with_iostore(reader, exe_base, tex_ptr, layer_index, max_dim) {
             return Some((mip, true));
         }
         if let Some(proxy) = virtual_proxy {
-            if let Some(mip) =
-                read_vt_mip_via_proxy(proxy, reader, exe_base, vt_ptr, layer_index, max_dim)
-            {
+            if let Some(mip) = read_vt_mip_via_proxy(proxy, reader, exe_base, vt_ptr, layer_index, max_dim) {
                 return Some((mip, true));
             }
         }
@@ -1257,8 +1212,7 @@ pub(crate) fn read_texture_mip_with_reader<R: MemoryReader>(
     if layer_index > 0 {
         return None;
     }
-    read_non_vt_mip_with_iostore(iostore, virtual_proxy, reader, exe_base, platform, max_dim)
-        .map(|mip| (mip, false))
+    read_non_vt_mip_with_iostore(iostore, virtual_proxy, reader, exe_base, platform, max_dim).map(|mip| (mip, false))
 }
 
 /// Process-wide texture IoStore fallback entry point used by `cache_tex.rs`.
@@ -1274,15 +1228,7 @@ pub(crate) fn try_read_texture_mip_iostore<R: MemoryReader>(
     if guard.container_count() == 0 && proxy.is_none() {
         return None;
     }
-    read_texture_mip_with_reader(
-        &mut guard,
-        proxy,
-        reader,
-        exe_base,
-        tex_ptr,
-        layer_index,
-        max_dim,
-    )
+    read_texture_mip_with_reader(&mut guard, proxy, reader, exe_base, tex_ptr, layer_index, max_dim)
 }
 
 // ---------------------------------------------------------------------------
@@ -1320,11 +1266,9 @@ mod tests {
         utoc[0x14..0x18].copy_from_slice(&(format::UTOC_HEADER_SIZE as u32).to_le_bytes());
         utoc[0x18..0x1C].copy_from_slice(&1u32.to_le_bytes()); // entry_count
         utoc[0x1C..0x20].copy_from_slice(&(blocks.len() as u32).to_le_bytes());
-        utoc[0x20..0x24]
-            .copy_from_slice(&(format::COMPRESSED_BLOCK_ENTRY_SIZE as u32).to_le_bytes());
+        utoc[0x20..0x24].copy_from_slice(&(format::COMPRESSED_BLOCK_ENTRY_SIZE as u32).to_le_bytes());
         utoc[0x24..0x28].copy_from_slice(&0u32.to_le_bytes());
-        utoc[0x28..0x2C]
-            .copy_from_slice(&(format::COMPRESSION_METHOD_NAME_LEN as u32).to_le_bytes());
+        utoc[0x28..0x2C].copy_from_slice(&(format::COMPRESSION_METHOD_NAME_LEN as u32).to_le_bytes());
         utoc[0x2C..0x30].copy_from_slice(&block_size.to_le_bytes());
         utoc[0x34..0x38].copy_from_slice(&1u32.to_le_bytes());
         utoc[0x54..0x58].copy_from_slice(&0u32.to_le_bytes()); // linear lookup (no seeds)
@@ -1372,10 +1316,7 @@ mod tests {
 
     #[test]
     fn discover_paks_dir_respects_env_override_and_relative_layout() {
-        let base = std::env::temp_dir().join(format!(
-            "ark_oodle_iostore_test_{}",
-            std::process::id()
-        ));
+        let base = std::env::temp_dir().join(format!("ark_oodle_iostore_test_{}", std::process::id()));
         let exe_dir = base.join("ShooterGame").join("Binaries").join("Win64");
         let paks_dir = base.join("ShooterGame").join("Content").join("Paks");
         let override_dir = base.join("CustomPaks");
@@ -1387,12 +1328,8 @@ mod tests {
             discover_paks_dir_from(Some(&exe_dir), Some(&override_dir), false),
             Some(override_dir.clone())
         );
-        let rel = discover_paks_dir_from(Some(&exe_dir), None, false)
-            .expect("relative ShooterGame/Content/Paks");
-        assert_eq!(
-            rel.canonicalize().unwrap(),
-            paks_dir.canonicalize().unwrap()
-        );
+        let rel = discover_paks_dir_from(Some(&exe_dir), None, false).expect("relative ShooterGame/Content/Paks");
+        assert_eq!(rel.canonicalize().unwrap(), paks_dir.canonicalize().unwrap());
         let _ = std::fs::remove_dir_all(&base);
     }
 
@@ -1427,12 +1364,7 @@ mod tests {
             .mount_utoc_bytes("pakchunk99-Windows", &utoc)
             .expect("mount virtual utoc");
 
-        let desc = BulkDataDescriptor::from_iostore(
-            chunk_id,
-            128,
-            1024,
-            format::BULKDATA_PAYLOAD_IN_SEPARATE_FILE,
-        );
+        let desc = BulkDataDescriptor::from_iostore(chunk_id, 128, 1024, format::BULKDATA_PAYLOAD_IN_SEPARATE_FILE);
         let slice = proxy
             .read_bulk_descriptor_slice(&desc, 64, 256)
             .expect("HTTP 206 slice");

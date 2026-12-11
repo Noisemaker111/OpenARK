@@ -2,17 +2,14 @@
 
 use std::borrow::Cow;
 
-use super::{
-    LiveBackend, LiveInstance, LiveSkinnedInstance, LiveSkinnedVertex, LiveVertex,
-};
+use super::{LiveBackend, LiveInstance, LiveSkinnedInstance, LiveSkinnedVertex, LiveVertex};
 
 /// Prepends `ark_material_bridge::UNIVERSAL_PBR_WGSL` when compiling `live.wgsl` (idempotent).
 pub(super) fn compose_live_wgsl(wgsl_source: &str) -> Cow<'_, str> {
     if wgsl_source.contains("struct UniversalMaterialGpu") {
         Cow::Borrowed(wgsl_source)
     } else {
-        let mut combined =
-            String::with_capacity(ark_material_bridge::UNIVERSAL_PBR_WGSL.len() + wgsl_source.len() + 2);
+        let mut combined = String::with_capacity(ark_material_bridge::UNIVERSAL_PBR_WGSL.len() + wgsl_source.len() + 2);
         combined.push_str(ark_material_bridge::UNIVERSAL_PBR_WGSL);
         combined.push('\n');
         combined.push_str(wgsl_source);
@@ -112,9 +109,7 @@ pub(super) fn z_prepass_depth_state(format: wgpu::TextureFormat) -> wgpu::DepthS
 
 /// Pass 2B opaque terrain/static shading: exact-match (`GreaterEqual`) Early-Z test
 /// against the prepass depth, never writes depth.
-pub(super) fn opaque_shading_depth_state(
-    format: wgpu::TextureFormat,
-) -> wgpu::DepthStencilState {
+pub(super) fn opaque_shading_depth_state(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
         format,
         depth_write_enabled: Some(false),
@@ -126,9 +121,7 @@ pub(super) fn opaque_shading_depth_state(
 
 /// Pass 2B masked-foliage / skinned shading: depth-tests against the prepass and
 /// writes its own depth for later transparents/sky/water consumers.
-pub(super) fn depth_writing_shading_depth_state(
-    format: wgpu::TextureFormat,
-) -> wgpu::DepthStencilState {
+pub(super) fn depth_writing_shading_depth_state(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
         format,
         depth_write_enabled: Some(true),
@@ -317,38 +310,37 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         ],
     });
 
-    let landscape_weightmap_bgl =
-        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("live landscape weightmap @group(1) bgl"),
-            entries: &[
-                wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
+    let landscape_weightmap_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live landscape weightmap @group(1) bgl"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 1,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                    count: None,
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
                 },
-                wgpu::BindGroupLayoutEntry {
-                    binding: 2,
-                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
-                    },
-                    count: None,
-                },
-            ],
-        });
+                count: None,
+            },
+        ],
+    });
 
     let bone_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("live bone palette bgl"),
@@ -501,11 +493,7 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         }),
         shadow_skinned: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow skinned layout"),
-            bind_group_layouts: &[
-                Some(&shadow_frame_bgl),
-                Some(&texture_bgl),
-                Some(&bone_bgl),
-            ],
+            bind_group_layouts: &[Some(&shadow_frame_bgl), Some(&texture_bgl), Some(&bone_bgl)],
             immediate_size: 0,
         }),
         terrain: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -545,11 +533,7 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         }),
         post_composite: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("post+slate composite layout"),
-            bind_group_layouts: &[
-                Some(&post_composite_bgl),
-                Some(&water_depth_bgl),
-                Some(&frame_bgl),
-            ],
+            bind_group_layouts: &[Some(&post_composite_bgl), Some(&water_depth_bgl), Some(&frame_bgl)],
             immediate_size: 0,
         }),
         cloud_depth_downsample: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -714,64 +698,61 @@ pub(super) fn build_live_pipelines(
         cache: None,
     });
 
-    let shadow_opaque_near_pipeline =
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("live shadow opaque near"),
-            layout: Some(&layouts.shadow_opaque),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_shadow_near"),
-                compilation_options: Default::default(),
-                buffers: &mesh_vertex_buffers,
-            },
-            fragment: None,
-            primitive: Default::default(),
-            depth_stencil: Some(shadow_depth_state.clone()),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+    let shadow_opaque_near_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live shadow opaque near"),
+        layout: Some(&layouts.shadow_opaque),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_shadow_near"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: None,
+        primitive: Default::default(),
+        depth_stencil: Some(shadow_depth_state.clone()),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
 
-    let shadow_masked_near_pipeline =
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("live shadow masked near"),
-            layout: Some(&layouts.shadow_masked),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_shadow_masked_near"),
-                compilation_options: Default::default(),
-                buffers: &mesh_vertex_buffers,
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &shader,
-                entry_point: Some("fs_shadow_masked"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: Default::default(),
-            depth_stencil: Some(shadow_depth_state.clone()),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+    let shadow_masked_near_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live shadow masked near"),
+        layout: Some(&layouts.shadow_masked),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_shadow_masked_near"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_shadow_masked"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(shadow_depth_state.clone()),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
 
-    let shadow_skinned_near_pipeline =
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("live shadow skinned near"),
-            layout: Some(&layouts.shadow_skinned),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_skinned_shadow_near"),
-                compilation_options: Default::default(),
-                buffers: &skinned_vertex_buffers,
-            },
-            fragment: None,
-            primitive: Default::default(),
-            depth_stencil: Some(shadow_depth_state),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+    let shadow_skinned_near_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live shadow skinned near"),
+        layout: Some(&layouts.shadow_skinned),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_skinned_shadow_near"),
+            compilation_options: Default::default(),
+            buffers: &skinned_vertex_buffers,
+        },
+        fragment: None,
+        primitive: Default::default(),
+        depth_stencil: Some(shadow_depth_state),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
 
     // Pass 2A Early-Z depth prepass (Stage 3C · Agent 3C.1): vertex-only, ZERO color
     // targets (`fragment: None`), writes reversed-Z depth for opaque terrain + static/ISM
@@ -779,41 +760,39 @@ pub(super) fn build_live_pipelines(
     // (wind WPO `draw_material`) / `vs_terrain` (`landscape_splat_meta`) depend on are
     // bound identically and prepass clip depth matches shading clip depth bit-for-bit.
     debug_assert!(!Z_PREPASS_HAS_FRAGMENT && Z_PREPASS_COLOR_TARGET_COUNT == 0);
-    let depth_prepass_mesh_pipeline =
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("live depth prepass mesh (Pass 2A)"),
-            layout: Some(&layouts.mesh),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_main"),
-                compilation_options: Default::default(),
-                buffers: &mesh_vertex_buffers,
-            },
-            fragment: None,
-            primitive: Default::default(),
-            depth_stencil: Some(z_prepass_depth_state(depth_format)),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+    let depth_prepass_mesh_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live depth prepass mesh (Pass 2A)"),
+        layout: Some(&layouts.mesh),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: None,
+        primitive: Default::default(),
+        depth_stencil: Some(z_prepass_depth_state(depth_format)),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
 
-    let depth_prepass_terrain_pipeline =
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("live depth prepass terrain (Pass 2A)"),
-            layout: Some(&layouts.terrain),
-            vertex: wgpu::VertexState {
-                module: &shader,
-                entry_point: Some("vs_terrain"),
-                compilation_options: Default::default(),
-                buffers: &mesh_vertex_buffers,
-            },
-            fragment: None,
-            primitive: Default::default(),
-            depth_stencil: Some(z_prepass_depth_state(depth_format)),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+    let depth_prepass_terrain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live depth prepass terrain (Pass 2A)"),
+        layout: Some(&layouts.terrain),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_terrain"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: None,
+        primitive: Default::default(),
+        depth_stencil: Some(z_prepass_depth_state(depth_format)),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
 
     let mesh_opaque_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("live mesh pbr opaque"),
@@ -1045,34 +1024,33 @@ pub(super) fn build_live_pipelines(
         label: Some("cloud half-res depth downsample shader"),
         source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(CLOUD_DEPTH_DOWNSAMPLE_WGSL)),
     });
-    let cloud_depth_downsample_pipeline =
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("cloud half-res depth downsample"),
-            layout: Some(&layouts.cloud_depth_downsample),
-            vertex: wgpu::VertexState {
-                module: &depth_downsample_shader,
-                entry_point: Some("vs_depth_downsample"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            fragment: Some(wgpu::FragmentState {
-                module: &depth_downsample_shader,
-                entry_point: Some("fs_depth_downsample"),
-                compilation_options: Default::default(),
-                targets: &[],
-            }),
-            primitive: Default::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: depth_format,
-                depth_write_enabled: Some(true),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+    let cloud_depth_downsample_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("cloud half-res depth downsample"),
+        layout: Some(&layouts.cloud_depth_downsample),
+        vertex: wgpu::VertexState {
+            module: &depth_downsample_shader,
+            entry_point: Some("vs_depth_downsample"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &depth_downsample_shader,
+            entry_point: Some("fs_depth_downsample"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: Some(true),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
 
     let cloud_upsample_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("cloud half-res upsample shader"),
@@ -1311,18 +1289,24 @@ mod tests {
             ("sky_horizon_fog", offset_of!(LiveFrameUniform, sky_horizon_fog)),
             ("water_and_cam", offset_of!(LiveFrameUniform, water_and_cam)),
             ("viewport_and_lights", offset_of!(LiveFrameUniform, viewport_and_lights)),
-            ("sky_lower_hemi_intensity", offset_of!(LiveFrameUniform, sky_lower_hemi_intensity)),
-            ("fog_inscatter_falloff", offset_of!(LiveFrameUniform, fog_inscatter_falloff)),
-            ("fog_start_cloud_bounds", offset_of!(LiveFrameUniform, fog_start_cloud_bounds)),
+            (
+                "sky_lower_hemi_intensity",
+                offset_of!(LiveFrameUniform, sky_lower_hemi_intensity),
+            ),
+            (
+                "fog_inscatter_falloff",
+                offset_of!(LiveFrameUniform, fog_inscatter_falloff),
+            ),
+            (
+                "fog_start_cloud_bounds",
+                offset_of!(LiveFrameUniform, fog_start_cloud_bounds),
+            ),
             ("post_params", offset_of!(LiveFrameUniform, post_params)),
         ];
         assert_eq!(members.len(), expected.len());
         for (m, (name, off)) in members.iter().zip(expected.iter()) {
             assert_eq!(m.name.as_deref(), Some(*name));
-            assert_eq!(
-                m.offset as usize, *off,
-                "FrameUniform offset mismatch for `{name}`"
-            );
+            assert_eq!(m.offset as usize, *off, "FrameUniform offset mismatch for `{name}`");
         }
 
         // Verify vertex layouts carry real 16-byte tangents (48 B LiveVertex, 80 B LiveSkinnedVertex).
@@ -1342,27 +1326,18 @@ mod tests {
         let prepass = z_prepass_depth_state(wgpu::TextureFormat::Depth32Float);
         assert_eq!(prepass.format, wgpu::TextureFormat::Depth32Float);
         assert_eq!(prepass.depth_write_enabled, Some(true));
-        assert_eq!(
-            prepass.depth_compare,
-            Some(wgpu::CompareFunction::GreaterEqual)
-        );
+        assert_eq!(prepass.depth_compare, Some(wgpu::CompareFunction::GreaterEqual));
 
         // Pass 2B opaque terrain/static shading: exact-match Early-Z, no depth write.
         let opaque = opaque_shading_depth_state(wgpu::TextureFormat::Depth32Float);
         assert_eq!(opaque.format, wgpu::TextureFormat::Depth32Float);
         assert_eq!(opaque.depth_write_enabled, Some(false));
-        assert_eq!(
-            opaque.depth_compare,
-            Some(wgpu::CompareFunction::GreaterEqual)
-        );
+        assert_eq!(opaque.depth_compare, Some(wgpu::CompareFunction::GreaterEqual));
 
         // Pass 2B masked/skinned shading: tests against prepass, still writes depth.
         let writing = depth_writing_shading_depth_state(wgpu::TextureFormat::Depth32Float);
         assert_eq!(writing.format, wgpu::TextureFormat::Depth32Float);
         assert_eq!(writing.depth_write_enabled, Some(true));
-        assert_eq!(
-            writing.depth_compare,
-            Some(wgpu::CompareFunction::GreaterEqual)
-        );
+        assert_eq!(writing.depth_compare, Some(wgpu::CompareFunction::GreaterEqual));
     }
 }

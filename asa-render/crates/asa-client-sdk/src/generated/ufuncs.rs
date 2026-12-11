@@ -9,16 +9,14 @@ use crate::UFuncSpec;
 pub struct Engine;
 
 impl Engine {
-    pub const ALL: &'static [UFuncSpec] = &[
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[];
 }
 
 /// Native `UFunction` RVAs & metadata for `GameEngine` (0 native functions).
 pub struct GameEngine;
 
 impl GameEngine {
-    pub const ALL: &'static [UFuncSpec] = &[
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[];
 }
 
 /// Native `UFunction` RVAs & metadata for `World` (7 native functions).
@@ -103,8 +101,7 @@ impl World {
 pub struct Level;
 
 impl Level {
-    pub const ALL: &'static [UFuncSpec] = &[
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[];
 }
 
 /// Native `UFunction` RVAs & metadata for `Actor` (186 native functions).
@@ -1997,10 +1994,7 @@ impl WorldSettings {
         flags: 0x00020402,
         parms_size: 0,
     };
-    pub const ALL: &'static [UFuncSpec] = &[
-        Self::ON_REP_NANITE_SETTINGS_SPEC,
-        Self::ON_REP_WORLD_GRAVITY_Z_SPEC,
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[Self::ON_REP_NANITE_SETTINGS_SPEC, Self::ON_REP_WORLD_GRAVITY_Z_SPEC];
 }
 
 /// Native `UFunction` RVAs & metadata for `PrimalWorldSettings` (6 native functions).
@@ -2075,8 +2069,7 @@ impl PrimalWorldSettings {
 pub struct WorldPartition;
 
 impl WorldPartition {
-    pub const ALL: &'static [UFuncSpec] = &[
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[];
 }
 
 /// Native `UFunction` RVAs & metadata for `ActorComponent` (34 native functions).
@@ -5400,9 +5393,7 @@ impl HierarchicalInstancedStaticMeshComponent {
         flags: 0x04820401,
         parms_size: 56,
     };
-    pub const ALL: &'static [UFuncSpec] = &[
-        Self::HIDE_INSTANCE_WITHOUT_REMOVAL_SPEC,
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[Self::HIDE_INSTANCE_WITHOUT_REMOVAL_SPEC];
 }
 
 /// Native `UFunction` RVAs & metadata for `StaticMesh` (32 native functions).
@@ -9494,9 +9485,7 @@ impl LandscapeHeightfieldCollisionComponent {
         flags: 0x54020403,
         parms_size: 8,
     };
-    pub const ALL: &'static [UFuncSpec] = &[
-        Self::GET_RENDER_COMPONENT_SPEC,
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[Self::GET_RENDER_COMPONENT_SPEC];
 }
 
 /// Native `UFunction` RVAs & metadata for `WaterMeshComponent` (1 native functions).
@@ -9512,9 +9501,7 @@ impl WaterMeshComponent {
         flags: 0x54020401,
         parms_size: 1,
     };
-    pub const ALL: &'static [UFuncSpec] = &[
-        Self::IS_ENABLED_SPEC,
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[Self::IS_ENABLED_SPEC];
 }
 
 /// Native `UFunction` RVAs & metadata for `LightComponentBase` (9 native functions).
@@ -10289,10 +10276,7 @@ impl SpotLightComponent {
         flags: 0x04020403,
         parms_size: 4,
     };
-    pub const ALL: &'static [UFuncSpec] = &[
-        Self::SET_INNER_CONE_ANGLE_SPEC,
-        Self::SET_OUTER_CONE_ANGLE_SPEC,
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[Self::SET_INNER_CONE_ANGLE_SPEC, Self::SET_OUTER_CONE_ANGLE_SPEC];
 }
 
 /// Native `UFunction` RVAs & metadata for `SkyLightComponent` (15 native functions).
@@ -10545,16 +10529,14 @@ impl MaterialInterface {
 pub struct Material;
 
 impl Material {
-    pub const ALL: &'static [UFuncSpec] = &[
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[];
 }
 
 /// Native `UFunction` RVAs & metadata for `MaterialInstance` (0 native functions).
 pub struct MaterialInstance;
 
 impl MaterialInstance {
-    pub const ALL: &'static [UFuncSpec] = &[
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[];
 }
 
 /// Native `UFunction` RVAs & metadata for `Texture` (8 native functions).
@@ -12521,16 +12503,14 @@ impl CharacterMovementComponent {
 pub struct NetDriver;
 
 impl NetDriver {
-    pub const ALL: &'static [UFuncSpec] = &[
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[];
 }
 
 /// Native `UFunction` RVAs & metadata for `ActorChannel` (0 native functions).
 pub struct ActorChannel;
 
 impl ActorChannel {
-    pub const ALL: &'static [UFuncSpec] = &[
-    ];
+    pub const ALL: &'static [UFuncSpec] = &[];
 }
 
 /// Native `UFunction` RVAs & metadata for `PrimalActor` (151 native functions).
@@ -18655,8 +18635,10 @@ impl PrimalDinoCharacter {
         parms_size: 0,
     };
     /// `PrimalDinoCharacter::MaxTamedDinos_SoftTameLimit_FreshlySetCreatureMarkedForSoftTameLimitDestruction` (`parms=2`, `flags=0x04020401`)
-    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_FRESHLY_SET_CREATURE_MARKED_FOR_SOFT_TAME_LIMIT_DESTRUCTION: u32 = 0x05C5_3A40;
-    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_FRESHLY_SET_CREATURE_MARKED_FOR_SOFT_TAME_LIMIT_DESTRUCTION_SPEC: UFuncSpec = UFuncSpec {
+    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_FRESHLY_SET_CREATURE_MARKED_FOR_SOFT_TAME_LIMIT_DESTRUCTION: u32 =
+        0x05C5_3A40;
+    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_FRESHLY_SET_CREATURE_MARKED_FOR_SOFT_TAME_LIMIT_DESTRUCTION_SPEC:
+        UFuncSpec = UFuncSpec {
         class_name: "PrimalDinoCharacter",
         name: "MaxTamedDinos_SoftTameLimit_FreshlySetCreatureMarkedForSoftTameLimitDestruction",
         rva: 0x05C5_3A40,
@@ -18674,13 +18656,14 @@ impl PrimalDinoCharacter {
     };
     /// `PrimalDinoCharacter::MaxTamedDinos_SoftTameLimit_IsCreatureAbleToBeMarkedForDestruction` (`parms=1`, `flags=0x04020401`)
     pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_IS_CREATURE_ABLE_TO_BE_MARKED_FOR_DESTRUCTION: u32 = 0x05C5_3CA0;
-    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_IS_CREATURE_ABLE_TO_BE_MARKED_FOR_DESTRUCTION_SPEC: UFuncSpec = UFuncSpec {
-        class_name: "PrimalDinoCharacter",
-        name: "MaxTamedDinos_SoftTameLimit_IsCreatureAbleToBeMarkedForDestruction",
-        rva: 0x05C5_3CA0,
-        flags: 0x04020401,
-        parms_size: 1,
-    };
+    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_IS_CREATURE_ABLE_TO_BE_MARKED_FOR_DESTRUCTION_SPEC: UFuncSpec =
+        UFuncSpec {
+            class_name: "PrimalDinoCharacter",
+            name: "MaxTamedDinos_SoftTameLimit_IsCreatureAbleToBeMarkedForDestruction",
+            rva: 0x05C5_3CA0,
+            flags: 0x04020401,
+            parms_size: 1,
+        };
     /// `PrimalDinoCharacter::MaxTamedDinos_SoftTameLimit_IsCreatureDestructionCountdownActive` (`parms=1`, `flags=0x04020401`)
     pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_IS_CREATURE_DESTRUCTION_COUNTDOWN_ACTIVE: u32 = 0x05C5_3D50;
     pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_IS_CREATURE_DESTRUCTION_COUNTDOWN_ACTIVE_SPEC: UFuncSpec = UFuncSpec {
@@ -18710,34 +18693,39 @@ impl PrimalDinoCharacter {
     };
     /// `PrimalDinoCharacter::MaxTamedDinos_SoftTameLimit_ShouldCreatureBeCountedTowardsSoftTameLimit` (`parms=1`, `flags=0x04020401`)
     pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_COUNTED_TOWARDS_SOFT_TAME_LIMIT: u32 = 0x05C5_3F20;
-    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_COUNTED_TOWARDS_SOFT_TAME_LIMIT_SPEC: UFuncSpec = UFuncSpec {
-        class_name: "PrimalDinoCharacter",
-        name: "MaxTamedDinos_SoftTameLimit_ShouldCreatureBeCountedTowardsSoftTameLimit",
-        rva: 0x05C5_3F20,
-        flags: 0x04020401,
-        parms_size: 1,
-    };
+    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_COUNTED_TOWARDS_SOFT_TAME_LIMIT_SPEC: UFuncSpec =
+        UFuncSpec {
+            class_name: "PrimalDinoCharacter",
+            name: "MaxTamedDinos_SoftTameLimit_ShouldCreatureBeCountedTowardsSoftTameLimit",
+            rva: 0x05C5_3F20,
+            flags: 0x04020401,
+            parms_size: 1,
+        };
     /// `PrimalDinoCharacter::MaxTamedDinos_SoftTameLimit_ShouldCreatureBeNewlyMarkedForDestruction` (`parms=2`, `flags=0x04020401`)
     pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_NEWLY_MARKED_FOR_DESTRUCTION: u32 = 0x05C5_3F80;
-    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_NEWLY_MARKED_FOR_DESTRUCTION_SPEC: UFuncSpec = UFuncSpec {
-        class_name: "PrimalDinoCharacter",
-        name: "MaxTamedDinos_SoftTameLimit_ShouldCreatureBeNewlyMarkedForDestruction",
-        rva: 0x05C5_3F80,
-        flags: 0x04020401,
-        parms_size: 2,
-    };
+    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_NEWLY_MARKED_FOR_DESTRUCTION_SPEC: UFuncSpec =
+        UFuncSpec {
+            class_name: "PrimalDinoCharacter",
+            name: "MaxTamedDinos_SoftTameLimit_ShouldCreatureBeNewlyMarkedForDestruction",
+            rva: 0x05C5_3F80,
+            flags: 0x04020401,
+            parms_size: 2,
+        };
     /// `PrimalDinoCharacter::MaxTamedDinos_SoftTameLimit_ShouldCreatureBeNewlyUnMarkedFromDestruction` (`parms=2`, `flags=0x04020401`)
     pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_NEWLY_UN_MARKED_FROM_DESTRUCTION: u32 = 0x05C5_40B0;
-    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_NEWLY_UN_MARKED_FROM_DESTRUCTION_SPEC: UFuncSpec = UFuncSpec {
-        class_name: "PrimalDinoCharacter",
-        name: "MaxTamedDinos_SoftTameLimit_ShouldCreatureBeNewlyUnMarkedFromDestruction",
-        rva: 0x05C5_40B0,
-        flags: 0x04020401,
-        parms_size: 2,
-    };
+    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_SHOULD_CREATURE_BE_NEWLY_UN_MARKED_FROM_DESTRUCTION_SPEC: UFuncSpec =
+        UFuncSpec {
+            class_name: "PrimalDinoCharacter",
+            name: "MaxTamedDinos_SoftTameLimit_ShouldCreatureBeNewlyUnMarkedFromDestruction",
+            rva: 0x05C5_40B0,
+            flags: 0x04020401,
+            parms_size: 2,
+        };
     /// `PrimalDinoCharacter::MaxTamedDinos_SoftTameLimit_UpdateCreatureStatusRegardingSoftTameLimitDestruction` (`parms=9`, `flags=0x04020401`)
-    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_UPDATE_CREATURE_STATUS_REGARDING_SOFT_TAME_LIMIT_DESTRUCTION: u32 = 0x05C5_41E0;
-    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_UPDATE_CREATURE_STATUS_REGARDING_SOFT_TAME_LIMIT_DESTRUCTION_SPEC: UFuncSpec = UFuncSpec {
+    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_UPDATE_CREATURE_STATUS_REGARDING_SOFT_TAME_LIMIT_DESTRUCTION: u32 =
+        0x05C5_41E0;
+    pub const MAX_TAMED_DINOS_SOFT_TAME_LIMIT_UPDATE_CREATURE_STATUS_REGARDING_SOFT_TAME_LIMIT_DESTRUCTION_SPEC:
+        UFuncSpec = UFuncSpec {
         class_name: "PrimalDinoCharacter",
         name: "MaxTamedDinos_SoftTameLimit_UpdateCreatureStatusRegardingSoftTameLimitDestruction",
         rva: 0x05C5_41E0,
@@ -24378,13 +24366,14 @@ impl ShooterPlayerController {
     };
     /// `ShooterPlayerController::ClientRemoveCustomActorTrackListEntries_FromTotalList_TeammatePlayers` (`parms=17`, `flags=0x05020CD0`)
     pub const CLIENT_REMOVE_CUSTOM_ACTOR_TRACK_LIST_ENTRIES_FROM_TOTAL_LIST_TEAMMATE_PLAYERS: u32 = 0x05EA_BE20;
-    pub const CLIENT_REMOVE_CUSTOM_ACTOR_TRACK_LIST_ENTRIES_FROM_TOTAL_LIST_TEAMMATE_PLAYERS_SPEC: UFuncSpec = UFuncSpec {
-        class_name: "ShooterPlayerController",
-        name: "ClientRemoveCustomActorTrackListEntries_FromTotalList_TeammatePlayers",
-        rva: 0x05EA_BE20,
-        flags: 0x05020CD0,
-        parms_size: 17,
-    };
+    pub const CLIENT_REMOVE_CUSTOM_ACTOR_TRACK_LIST_ENTRIES_FROM_TOTAL_LIST_TEAMMATE_PLAYERS_SPEC: UFuncSpec =
+        UFuncSpec {
+            class_name: "ShooterPlayerController",
+            name: "ClientRemoveCustomActorTrackListEntries_FromTotalList_TeammatePlayers",
+            rva: 0x05EA_BE20,
+            flags: 0x05020CD0,
+            parms_size: 17,
+        };
     /// `ShooterPlayerController::ClientRemoveItemFromArk` (`parms=16`, `flags=0x01020CC0`)
     pub const CLIENT_REMOVE_ITEM_FROM_ARK: u32 = 0x05EA_C010;
     pub const CLIENT_REMOVE_ITEM_FROM_ARK_SPEC: UFuncSpec = UFuncSpec {
@@ -27978,13 +27967,14 @@ impl ShooterPlayerController {
     };
     /// `ShooterPlayerController::ServerRemoveCustomActorTrackListEntries_FromTotalList_TeammatePlayers` (`parms=17`, `flags=0x04420401`)
     pub const SERVER_REMOVE_CUSTOM_ACTOR_TRACK_LIST_ENTRIES_FROM_TOTAL_LIST_TEAMMATE_PLAYERS: u32 = 0x05ED_8670;
-    pub const SERVER_REMOVE_CUSTOM_ACTOR_TRACK_LIST_ENTRIES_FROM_TOTAL_LIST_TEAMMATE_PLAYERS_SPEC: UFuncSpec = UFuncSpec {
-        class_name: "ShooterPlayerController",
-        name: "ServerRemoveCustomActorTrackListEntries_FromTotalList_TeammatePlayers",
-        rva: 0x05ED_8670,
-        flags: 0x04420401,
-        parms_size: 17,
-    };
+    pub const SERVER_REMOVE_CUSTOM_ACTOR_TRACK_LIST_ENTRIES_FROM_TOTAL_LIST_TEAMMATE_PLAYERS_SPEC: UFuncSpec =
+        UFuncSpec {
+            class_name: "ShooterPlayerController",
+            name: "ServerRemoveCustomActorTrackListEntries_FromTotalList_TeammatePlayers",
+            rva: 0x05ED_8670,
+            flags: 0x04420401,
+            parms_size: 17,
+        };
     /// `ShooterPlayerController::ServerRemovePassenger` (`parms=0`, `flags=0x00220CC0`)
     pub const SERVER_REMOVE_PASSENGER: u32 = 0x05ED_88B0;
     pub const SERVER_REMOVE_PASSENGER_SPEC: UFuncSpec = UFuncSpec {
@@ -28662,13 +28652,14 @@ impl ShooterPlayerController {
     };
     /// `ShooterPlayerController::ServerSetActiveWaypointTrackedCreatureViaCharacterIndex_ServerLogic` (`parms=5`, `flags=0x04020401`)
     pub const SERVER_SET_ACTIVE_WAYPOINT_TRACKED_CREATURE_VIA_CHARACTER_INDEX_SERVER_LOGIC: u32 = 0x05EE_31B0;
-    pub const SERVER_SET_ACTIVE_WAYPOINT_TRACKED_CREATURE_VIA_CHARACTER_INDEX_SERVER_LOGIC_SPEC: UFuncSpec = UFuncSpec {
-        class_name: "ShooterPlayerController",
-        name: "ServerSetActiveWaypointTrackedCreatureViaCharacterIndex_ServerLogic",
-        rva: 0x05EE_31B0,
-        flags: 0x04020401,
-        parms_size: 5,
-    };
+    pub const SERVER_SET_ACTIVE_WAYPOINT_TRACKED_CREATURE_VIA_CHARACTER_INDEX_SERVER_LOGIC_SPEC: UFuncSpec =
+        UFuncSpec {
+            class_name: "ShooterPlayerController",
+            name: "ServerSetActiveWaypointTrackedCreatureViaCharacterIndex_ServerLogic",
+            rva: 0x05EE_31B0,
+            flags: 0x04020401,
+            parms_size: 5,
+        };
     /// `ShooterPlayerController::ServerSetActiveWaypointTrackedPlayerViaCharacterIndex` (`parms=5`, `flags=0x04220CC0`)
     pub const SERVER_SET_ACTIVE_WAYPOINT_TRACKED_PLAYER_VIA_CHARACTER_INDEX: u32 = 0x05EE_3370;
     pub const SERVER_SET_ACTIVE_WAYPOINT_TRACKED_PLAYER_VIA_CHARACTER_INDEX_SPEC: UFuncSpec = UFuncSpec {
@@ -30254,7 +30245,8 @@ impl ShooterPlayerController {
         parms_size: 4,
     };
     /// `ShooterPlayerController::TurnOnGmBuffAndTekArmorAndStatFpsAndAlsoStatUnitBecauseThisIsEasierToTypeOnXbox` (`parms=0`, `flags=0x00020601`)
-    pub const TURN_ON_GM_BUFF_AND_TEK_ARMOR_AND_STAT_FPS_AND_ALSO_STAT_UNIT_BECAUSE_THIS_IS_EASIER_TO_TYPE_ON_XBOX: u32 = 0x05EB_9F30;
+    pub const TURN_ON_GM_BUFF_AND_TEK_ARMOR_AND_STAT_FPS_AND_ALSO_STAT_UNIT_BECAUSE_THIS_IS_EASIER_TO_TYPE_ON_XBOX:
+        u32 = 0x05EB_9F30;
     pub const TURN_ON_GM_BUFF_AND_TEK_ARMOR_AND_STAT_FPS_AND_ALSO_STAT_UNIT_BECAUSE_THIS_IS_EASIER_TO_TYPE_ON_XBOX_SPEC: UFuncSpec = UFuncSpec {
         class_name: "ShooterPlayerController",
         name: "TurnOnGmBuffAndTekArmorAndStatFpsAndAlsoStatUnitBecauseThisIsEasierToTypeOnXbox",
@@ -31274,4 +31266,3 @@ impl ShooterPlayerController {
         Self::BARKDO_SPEC,
     ];
 }
-

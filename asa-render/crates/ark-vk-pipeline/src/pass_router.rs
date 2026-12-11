@@ -17,8 +17,8 @@ use ark_dxil_vk::validate::validate_spirv;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::abi::{NativeFallbackReasonC, PassEligibilityC};
 pub use crate::abi::PASS_RECEIPT_SCHEMA_VERSION;
+use crate::abi::{NativeFallbackReasonC, PassEligibilityC};
 use crate::manifest::ManifestPsoKind;
 use crate::readback::E010VerificationSummary;
 
@@ -127,48 +127,22 @@ const _: () = {
     assert!(NativeFallbackReason::None as u32 == NativeFallbackReasonC::None as u32);
     assert!(NativeFallbackReason::UnknownPso as u32 == NativeFallbackReasonC::UnknownPso as u32);
     assert!(
-        NativeFallbackReason::UnsupportedShaderFeature as u32
-            == NativeFallbackReasonC::UnsupportedShaderFeature as u32
+        NativeFallbackReason::UnsupportedShaderFeature as u32 == NativeFallbackReasonC::UnsupportedShaderFeature as u32
     );
+    assert!(NativeFallbackReason::SpirvValidationFailed as u32 == NativeFallbackReasonC::SpirvValidationFailed as u32);
+    assert!(NativeFallbackReason::MissingE010Receipt as u32 == NativeFallbackReasonC::MissingE010Receipt as u32);
+    assert!(NativeFallbackReason::E010NotPixelExact as u32 == NativeFallbackReasonC::E010NotPixelExact as u32);
     assert!(
-        NativeFallbackReason::SpirvValidationFailed as u32
-            == NativeFallbackReasonC::SpirvValidationFailed as u32
+        NativeFallbackReason::E010ReceiptHashMismatch as u32 == NativeFallbackReasonC::E010ReceiptHashMismatch as u32
     );
+    assert!(NativeFallbackReason::PassPolicyNativeOnly as u32 == NativeFallbackReasonC::PassPolicyNativeOnly as u32);
+    assert!(NativeFallbackReason::PsoTranslationFailed as u32 == NativeFallbackReasonC::PsoTranslationFailed as u32);
     assert!(
-        NativeFallbackReason::MissingE010Receipt as u32
-            == NativeFallbackReasonC::MissingE010Receipt as u32
+        NativeFallbackReason::PipelineCreationFailed as u32 == NativeFallbackReasonC::PipelineCreationFailed as u32
     );
-    assert!(
-        NativeFallbackReason::E010NotPixelExact as u32
-            == NativeFallbackReasonC::E010NotPixelExact as u32
-    );
-    assert!(
-        NativeFallbackReason::E010ReceiptHashMismatch as u32
-            == NativeFallbackReasonC::E010ReceiptHashMismatch as u32
-    );
-    assert!(
-        NativeFallbackReason::PassPolicyNativeOnly as u32
-            == NativeFallbackReasonC::PassPolicyNativeOnly as u32
-    );
-    assert!(
-        NativeFallbackReason::PsoTranslationFailed as u32
-            == NativeFallbackReasonC::PsoTranslationFailed as u32
-    );
-    assert!(
-        NativeFallbackReason::PipelineCreationFailed as u32
-            == NativeFallbackReasonC::PipelineCreationFailed as u32
-    );
-    assert!(
-        NativeFallbackReason::ExecutionFailed as u32 == NativeFallbackReasonC::ExecutionFailed as u32
-    );
-    assert!(
-        NativeFallbackReason::ShaderHashMismatch as u32
-            == NativeFallbackReasonC::ShaderHashMismatch as u32
-    );
-    assert!(
-        NativeFallbackReason::UnboundRealResource as u32
-            == NativeFallbackReasonC::UnboundRealResource as u32
-    );
+    assert!(NativeFallbackReason::ExecutionFailed as u32 == NativeFallbackReasonC::ExecutionFailed as u32);
+    assert!(NativeFallbackReason::ShaderHashMismatch as u32 == NativeFallbackReasonC::ShaderHashMismatch as u32);
+    assert!(NativeFallbackReason::UnboundRealResource as u32 == NativeFallbackReasonC::UnboundRealResource as u32);
 };
 
 /// Canonical RDG pass signature binding cutover policy & `E010` receipts to one exact pass.
@@ -316,8 +290,7 @@ impl E010ReceiptRecord {
         spirv_sha256: impl Into<String>,
         summary: &E010VerificationSummary,
     ) -> Self {
-        let (pass_signature, pso_hash, spirv_sha256) =
-            (pass_signature.into(), pso_hash.into(), spirv_sha256.into());
+        let (pass_signature, pso_hash, spirv_sha256) = (pass_signature.into(), pso_hash.into(), spirv_sha256.into());
         // Aligned with the strict E010 contract (Track 3f): do NOT require the
         // summary's bit-exact `pixel_exact` flag (ΔE == 0.0 / SSIM == 1.0) —
         // real hardware passes E010 at ΔE 0.0014 / SSIM 0.9999 / 0 tiles.
@@ -361,8 +334,7 @@ impl E010ReceiptRecord {
         assertions_checked: usize,
         max_abs_error: f64,
     ) -> Self {
-        let (pass_signature, pso_hash, spirv_sha256) =
-            (pass_signature.into(), pso_hash.into(), spirv_sha256.into());
+        let (pass_signature, pso_hash, spirv_sha256) = (pass_signature.into(), pso_hash.into(), spirv_sha256.into());
         let exact = assertions_checked > 0 && max_abs_error.is_finite() && max_abs_error == 0.0;
         let (delta_e_mean, delta_e_max, ssim, failing_tile_count) = if exact {
             (0.0, 0.0, 1.0, 0)
@@ -406,19 +378,11 @@ impl E010ReceiptRecord {
             return Err(NativeFallbackReason::MissingE010Receipt);
         }
         let metrics_exact = self.pixel_exact
-            && e010_metrics_pixel_exact(
-                self.delta_e_mean,
-                self.delta_e_max,
-                self.ssim,
-                self.failing_tile_count,
-            );
+            && e010_metrics_pixel_exact(self.delta_e_mean, self.delta_e_max, self.ssim, self.failing_tile_count);
         if !metrics_exact {
             return Err(NativeFallbackReason::E010NotPixelExact);
         }
-        if self.pass_signature != pass_signature
-            || self.pso_hash != pso_hash
-            || self.spirv_sha256 != spirv_sha256
-        {
+        if self.pass_signature != pass_signature || self.pso_hash != pso_hash || self.spirv_sha256 != spirv_sha256 {
             return Err(NativeFallbackReason::E010ReceiptHashMismatch);
         }
         let expected = Self::compute_hash(
@@ -553,11 +517,7 @@ impl RegisteredPsoEntry {
     /// `VkPipeline` compilation are deferred until explicitly promoted to `ShadowVerify` or
     /// `PixelExactCutover`.
     #[must_use]
-    pub fn deferred_native(
-        pso_hash: impl Into<String>,
-        kind: ManifestPsoKind,
-        dxil_sha256: impl Into<String>,
-    ) -> Self {
+    pub fn deferred_native(pso_hash: impl Into<String>, kind: ManifestPsoKind, dxil_sha256: impl Into<String>) -> Self {
         Self {
             pso_hash: pso_hash.into(),
             kind,
@@ -752,8 +712,7 @@ impl PassCutoverRouter {
         desired: PassEligibility,
         e010_receipt: Option<E010ReceiptRecord>,
     ) -> Result<PassEligibility, NativeFallbackReason> {
-        let (pass_signature, pso_hash, shader_sha256) =
-            (pass_signature.into(), pso_hash.into(), shader_sha256.into());
+        let (pass_signature, pso_hash, shader_sha256) = (pass_signature.into(), pso_hash.into(), shader_sha256.into());
         let res = self.validate_policy_request(
             &pass_signature,
             &pso_hash,
@@ -786,8 +745,7 @@ impl PassCutoverRouter {
         summary: &E010VerificationSummary,
     ) -> Result<E010ReceiptRecord, NativeFallbackReason> {
         let pso = self.psos.get(pso_hash).ok_or(NativeFallbackReason::UnknownPso)?.clone();
-        let receipt =
-            E010ReceiptRecord::from_e010_summary(pass_signature, pso_hash, &pso.spirv_sha256, summary);
+        let receipt = E010ReceiptRecord::from_e010_summary(pass_signature, pso_hash, &pso.spirv_sha256, summary);
         self.set_pass_policy(
             pass_signature,
             pso_hash,
@@ -997,8 +955,7 @@ impl PassCutoverRouter {
             },
             timeline_fence_value: fence_val,
             fallback_reason: decision.fallback_reason,
-            fallback_detail: (decision.fallback_reason != NativeFallbackReason::None)
-                .then(|| decision.detail.clone()),
+            fallback_detail: (decision.fallback_reason != NativeFallbackReason::None).then(|| decision.detail.clone()),
             e010_receipt_hash: decision.e010_receipt_hash.clone(),
         };
         self.push_receipt(receipt.clone());
@@ -1070,11 +1027,7 @@ impl PassCutoverRouter {
         }
     }
 
-    pub fn write_frame_receipts_json(
-        &self,
-        frame_index: u64,
-        path: &Path,
-    ) -> std::io::Result<FrameReceiptBatch> {
+    pub fn write_frame_receipts_json(&self, frame_index: u64, path: &Path) -> std::io::Result<FrameReceiptBatch> {
         let batch = self.frame_batch(frame_index);
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -1189,14 +1142,19 @@ mod tests {
         bad_spv.spirv_valid = false;
         router.register_pso(bad_spv);
         assert_eq!(
-            router.route_pass("Scene/Compute", "pso_bad_spirv", None).fallback_reason,
+            router
+                .route_pass("Scene/Compute", "pso_bad_spirv", None)
+                .fallback_reason,
             NativeFallbackReason::SpirvValidationFailed
         );
 
         let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
         let ps = translate_dxil(
             FIXTURE_PS_MAT,
-            &TranslateOptions { descriptor_set_offset: 1, ..TranslateOptions::default() },
+            &TranslateOptions {
+                descriptor_set_offset: 1,
+                ..TranslateOptions::default()
+            },
         )
         .unwrap();
         let gfx = RegisteredPsoEntry::from_translated_shaders(
@@ -1224,7 +1182,13 @@ mod tests {
         let mut tampered = E010ReceiptRecord::from_e010_summary(&sig, "pso_gfx_mat", &spv_sha, &exact_e010());
         tampered.receipt_hash = "0".repeat(64);
         assert_eq!(
-            router.set_pass_policy(&sig, "pso_gfx_mat", &dxil_sha, PassEligibility::PixelExactCutover, Some(tampered)),
+            router.set_pass_policy(
+                &sig,
+                "pso_gfx_mat",
+                &dxil_sha,
+                PassEligibility::PixelExactCutover,
+                Some(tampered)
+            ),
             Err(NativeFallbackReason::E010ReceiptHashMismatch)
         );
         let promoted = router.promote_with_e010(&sig, "pso_gfx_mat", &exact_e010()).unwrap();
@@ -1254,24 +1218,39 @@ mod tests {
         };
         let mut router = PassCutoverRouter::new();
         let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
-        let entry = RegisteredPsoEntry::from_translated_shaders("pso_cs_e010live", ManifestPsoKind::Compute, &[("CS", &cs)], true);
+        let entry = RegisteredPsoEntry::from_translated_shaders(
+            "pso_cs_e010live",
+            ManifestPsoKind::Compute,
+            &[("CS", &cs)],
+            true,
+        );
         let dxil_sha = entry.dxil_sha256.clone();
         router.register_pso(entry);
         let sig = PassSignature::compute("RDG/PrePass/E010Live").canonical_id();
 
         // Any failed tile, ΔE above the envelope, SSIM below it, or non-finite
         // metrics stay fail-closed NativeOnly.
-        for bad in [live(0.0014, 0.9999, 1), live(0.06, 0.9999, 0), live(0.0014, 0.998, 0), live(f64::NAN, 0.9999, 0)] {
+        for bad in [
+            live(0.0014, 0.9999, 1),
+            live(0.06, 0.9999, 0),
+            live(0.0014, 0.998, 0),
+            live(f64::NAN, 0.9999, 0),
+        ] {
             assert_eq!(
                 router.promote_with_e010(&sig, "pso_cs_e010live", &bad),
                 Err(NativeFallbackReason::E010NotPixelExact),
                 "must fail closed: {bad:?}"
             );
-            assert_eq!(router.route_pass(&sig, "pso_cs_e010live", Some(&dxil_sha)).eligibility, PassEligibility::NativeOnly);
+            assert_eq!(
+                router.route_pass(&sig, "pso_cs_e010live", Some(&dxil_sha)).eligibility,
+                PassEligibility::NativeOnly
+            );
         }
 
         // The verified live numbers promote and route PixelExactCutover.
-        let receipt = router.promote_with_e010(&sig, "pso_cs_e010live", &live(0.0014, 0.9999, 0)).unwrap();
+        let receipt = router
+            .promote_with_e010(&sig, "pso_cs_e010live", &live(0.0014, 0.9999, 0))
+            .unwrap();
         assert!(receipt.pixel_exact);
         let d = router.route_pass(&sig, "pso_cs_e010live", Some(&dxil_sha));
         assert_eq!(d.eligibility, PassEligibility::PixelExactCutover);
@@ -1282,7 +1261,8 @@ mod tests {
     fn receipts_serialize_to_json_with_monotonic_fences_and_runtime_demotion() {
         let mut router = PassCutoverRouter::new();
         let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
-        let entry = RegisteredPsoEntry::from_translated_shaders("pso_cs_alu", ManifestPsoKind::Compute, &[("CS", &cs)], true);
+        let entry =
+            RegisteredPsoEntry::from_translated_shaders("pso_cs_alu", ManifestPsoKind::Compute, &[("CS", &cs)], true);
         let dxil_sha = entry.dxil_sha256.clone();
         router.register_pso(entry);
 
@@ -1293,19 +1273,44 @@ mod tests {
         );
         let d1 = router.route_pass(&sig, "pso_cs_alu", Some(&dxil_sha));
         let r1 = router.record_receipt(10, "PrePass", &sig, "pso_cs_alu", &d1, 0.35, None);
-        assert_eq!((r1.decision, r1.timeline_fence_value, r1.replaced_native), (PassEligibility::ShadowVerify, 1, false));
+        assert_eq!(
+            (r1.decision, r1.timeline_fence_value, r1.replaced_native),
+            (PassEligibility::ShadowVerify, 1, false)
+        );
 
         router.promote_compute_exact(&sig, "pso_cs_alu", 128, 0.0).unwrap();
         let d2 = router.route_pass(&sig, "pso_cs_alu", Some(&dxil_sha));
         let r2 = router.record_receipt(11, "PrePass", &sig, "pso_cs_alu", &d2, 0.28, None);
-        assert_eq!((r2.decision, r2.timeline_fence_value, r2.replaced_native), (PassEligibility::PixelExactCutover, 2, true));
+        assert_eq!(
+            (r2.decision, r2.timeline_fence_value, r2.replaced_native),
+            (PassEligibility::PixelExactCutover, 2, true)
+        );
 
-        let r3 = router.record_runtime_fallback(12, "PrePass", &sig, "pso_cs_alu", NativeFallbackReason::ExecutionFailed, "device lost");
-        assert_eq!((r3.decision, r3.fallback_reason, r3.timeline_fence_value), (PassEligibility::NativeOnly, NativeFallbackReason::ExecutionFailed, 0));
-        assert_eq!(router.route_pass(&sig, "pso_cs_alu", Some(&dxil_sha)).eligibility, PassEligibility::NativeOnly);
+        let r3 = router.record_runtime_fallback(
+            12,
+            "PrePass",
+            &sig,
+            "pso_cs_alu",
+            NativeFallbackReason::ExecutionFailed,
+            "device lost",
+        );
+        assert_eq!(
+            (r3.decision, r3.fallback_reason, r3.timeline_fence_value),
+            (PassEligibility::NativeOnly, NativeFallbackReason::ExecutionFailed, 0)
+        );
+        assert_eq!(
+            router.route_pass(&sig, "pso_cs_alu", Some(&dxil_sha)).eligibility,
+            PassEligibility::NativeOnly
+        );
 
         let json = serde_json::to_string_pretty(&router.frame_batch(11)).unwrap();
         let parsed: FrameReceiptBatch = serde_json::from_str(&json).unwrap();
-        assert_eq!((parsed.pixel_exact_cutover_passes, parsed.receipts[0].timeline_fence_value), (1, 2));
+        assert_eq!(
+            (
+                parsed.pixel_exact_cutover_passes,
+                parsed.receipts[0].timeline_fence_value
+            ),
+            (1, 2)
+        );
     }
 }

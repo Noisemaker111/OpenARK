@@ -216,7 +216,11 @@ impl<T> Handle<T> {
 
     #[inline(always)]
     pub const fn new(index: u32, generation: u32) -> Self {
-        Self { index, generation, _marker: PhantomData }
+        Self {
+            index,
+            generation,
+            _marker: PhantomData,
+        }
     }
 
     #[inline(always)]
@@ -421,7 +425,9 @@ impl<T> SlabPool<T> {
         self.slots.iter().enumerate().filter_map(|(i, s)| {
             if s.occupied {
                 // SAFETY: `s.occupied` guarantees `s.value` is initialized.
-                Some((Handle::new(i as u32, s.generation), unsafe { s.value.assume_init_ref() }))
+                Some((Handle::new(i as u32, s.generation), unsafe {
+                    s.value.assume_init_ref()
+                }))
             } else {
                 None
             }
@@ -462,7 +468,13 @@ mod tests {
             handles.push(thread::spawn(move || {
                 let mut ranges = Vec::with_capacity(ALLOCS_PER_THREAD);
                 for k in 0..ALLOCS_PER_THREAD {
-                    let align = if k % 4 == 0 { 64 } else if k % 2 == 0 { 32 } else { 16 };
+                    let align = if k % 4 == 0 {
+                        64
+                    } else if k % 2 == 0 {
+                        32
+                    } else {
+                        16
+                    };
                     let size = 16 + (k % 64);
                     let ptr = a.alloc_raw(size, align).expect("arena has ample space");
                     let addr = ptr.as_ptr() as usize;
@@ -485,7 +497,12 @@ mod tests {
         // Verify zero overlapping ranges and zero corrupted bytes!
         all_ranges.sort_unstable_by_key(|&(start, _, _)| start);
         for w in all_ranges.windows(2) {
-            assert!(w[0].1 <= w[1].0, "overlapping wait-free arena allocations: {:?} vs {:?}", w[0], w[1]);
+            assert!(
+                w[0].1 <= w[1].0,
+                "overlapping wait-free arena allocations: {:?} vs {:?}",
+                w[0],
+                w[1]
+            );
         }
         for &(start, end, tag) in &all_ranges {
             let slice = unsafe { std::slice::from_raw_parts(start as *const u8, end - start) };

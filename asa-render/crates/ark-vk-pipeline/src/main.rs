@@ -70,16 +70,12 @@ fn cmd_replay_manifest(args: &[String]) -> Result<ExitCode, String> {
             "--width" => {
                 i += 1;
                 let val = args.get(i).ok_or("--width requires a u32")?;
-                width = val
-                    .parse::<u32>()
-                    .map_err(|_| format!("invalid --width `{val}`"))?;
+                width = val.parse::<u32>().map_err(|_| format!("invalid --width `{val}`"))?;
             }
             "--height" => {
                 i += 1;
                 let val = args.get(i).ok_or("--height requires a u32")?;
-                height = val
-                    .parse::<u32>()
-                    .map_err(|_| format!("invalid --height `{val}`"))?;
+                height = val.parse::<u32>().map_err(|_| format!("invalid --height `{val}`"))?;
             }
             "--no-validate" => validate_spirv = false,
             "--json" => json_output = true,
@@ -116,10 +112,7 @@ fn cmd_replay_manifest(args: &[String]) -> Result<ExitCode, String> {
 
     let report = replay_manifest(&manifest_path, &opts).map_err(|e| e.to_string())?;
     if json_output {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
-        );
+        println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
     } else {
         println!(
             "ark-vk-pipeline replay-manifest PASS | device={} (Vulkan {})",
@@ -232,10 +225,7 @@ fn cmd_replay_capture(args: &[String]) -> Result<ExitCode, String> {
     }
 
     if json_output {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
-        );
+        println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
     } else {
         let device = report
             .driver
@@ -284,7 +274,11 @@ fn cmd_replay_capture(args: &[String]) -> Result<ExitCode, String> {
             println!("  note: {note}");
         }
     }
-    Ok(if report.passed { ExitCode::SUCCESS } else { ExitCode::from(1) })
+    Ok(if report.passed {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::from(1)
+    })
 }
 
 fn cmd_selftest(args: &[String]) -> Result<ExitCode, String> {
@@ -313,9 +307,7 @@ fn cmd_selftest(args: &[String]) -> Result<ExitCode, String> {
             }
             "--json" => json_output = true,
             "-h" | "--help" => {
-                println!(
-                    "Usage: ark-vk-pipeline selftest [--out <dir>] [--cache-dir <dir>] [--icd <path>] [--json]"
-                );
+                println!("Usage: ark-vk-pipeline selftest [--out <dir>] [--cache-dir <dir>] [--icd <path>] [--json]");
                 return Ok(ExitCode::SUCCESS);
             }
             other => return Err(format!("unknown argument `{other}` for `selftest`")),
@@ -323,9 +315,8 @@ fn cmd_selftest(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
     }
 
-    let out_dir = out_dir.unwrap_or_else(|| {
-        std::env::temp_dir().join(format!("ark-vk-pipeline-selftest-{}", std::process::id()))
-    });
+    let out_dir = out_dir
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("ark-vk-pipeline-selftest-{}", std::process::id())));
     let opts = SelftestOptions {
         out_dir,
         cache_dir,
@@ -334,16 +325,11 @@ fn cmd_selftest(args: &[String]) -> Result<ExitCode, String> {
 
     let report = run_selftest(&opts).map_err(|e| e.to_string())?;
     if json_output {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?
-        );
+        println!("{}", serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?);
     } else {
         println!(
             "ark-vk-pipeline selftest | device={} (Vulkan {}, uuid={})",
-            report.driver.device_name,
-            report.driver.api_version,
-            report.driver.pipeline_cache_uuid_hex
+            report.driver.device_name, report.driver.api_version, report.driver.pipeline_cache_uuid_hex
         );
         for c in &report.cases {
             let status = if c.passed { "PASS" } else { "FAIL" };

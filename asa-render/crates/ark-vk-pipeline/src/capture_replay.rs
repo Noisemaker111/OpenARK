@@ -19,35 +19,29 @@ use std::ffi::{c_void, CStr};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ark_dxil_vk::translator::{
-    translate_dxil, ResourceKind, TranslateOptions, VulkanDescriptorKind,
-};
+use ark_dxil_vk::translator::{translate_dxil, ResourceKind, TranslateOptions, VulkanDescriptorKind};
 use ash::vk;
 use serde::Serialize;
 use thiserror::Error;
 
-use crate::abi::{
-    ArkVkBoundResourceC, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC,
-    ArkVkPsoRegistrationC, ArkVkResourceImportC, PassEligibilityC, ARK_VK_ERR_PANIC,
-    ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SPIRV_INVALID, ARK_VK_ERR_UNBOUND_RESOURCE,
-    ARK_VK_IMPORT_KIND_BUFFER, ARK_VK_IMPORT_KIND_SAMPLER, ARK_VK_IMPORT_KIND_TEXTURE_2D,
-    ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY, ARK_VK_IMPORT_KIND_TEXTURE_3D, ARK_VK_OK,
-    ARK_VK_PSO_KIND_COMPUTE, ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH,
-    ARK_VK_RESOURCE_KIND_DEPTH_TARGET, ARK_VK_RESOURCE_KIND_INDEX_BUFFER,
-    ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
-    ARK_VK_RESOURCE_KIND_SAMPLER, ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
-    ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER,
-    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER,
-    ARK_VK_RESOURCE_KIND_VERTEX_BUFFER,
-};
 #[cfg(windows)]
 use crate::abi::ARK_VK_ERR_INVALID_ARG;
+use crate::abi::{
+    ArkVkBoundResourceC, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC, ArkVkPsoRegistrationC,
+    ArkVkResourceImportC, PassEligibilityC, ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SPIRV_INVALID,
+    ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_IMPORT_KIND_BUFFER, ARK_VK_IMPORT_KIND_SAMPLER, ARK_VK_IMPORT_KIND_TEXTURE_2D,
+    ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY, ARK_VK_IMPORT_KIND_TEXTURE_3D, ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE,
+    ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH, ARK_VK_RESOURCE_KIND_DEPTH_TARGET,
+    ARK_VK_RESOURCE_KIND_INDEX_BUFFER, ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
+    ARK_VK_RESOURCE_KIND_SAMPLER, ARK_VK_RESOURCE_KIND_STORAGE_BUFFER, ARK_VK_RESOURCE_KIND_STORAGE_IMAGE,
+    ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER, ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+    ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER, ARK_VK_RESOURCE_KIND_VERTEX_BUFFER,
+};
 use crate::device::DriverIdentity;
 use crate::live_bridge::{
-    ark_vk_pipeline_create, ark_vk_pipeline_destroy, ark_vk_pipeline_import_resource,
-    ark_vk_pipeline_register_pso, ark_vk_pipeline_submit_pass, pipeline_device_ctx,
-    pipeline_last_fallback_detail, pipeline_pso_validation_detail, pipeline_submit_count,
-    ArkVkPipelineHandle,
+    ark_vk_pipeline_create, ark_vk_pipeline_destroy, ark_vk_pipeline_import_resource, ark_vk_pipeline_register_pso,
+    ark_vk_pipeline_submit_pass, pipeline_device_ctx, pipeline_last_fallback_detail, pipeline_pso_validation_detail,
+    pipeline_submit_count, ArkVkPipelineHandle,
 };
 use crate::manifest::{parse_rts0_blob, CaptureManifest, ManifestPsoKind};
 use crate::pso_map::{default_graphics_pso, TranslatedGraphicsPso};
@@ -190,11 +184,8 @@ type DebugUtilsCreateFn = unsafe extern "system" fn(
     *const vk::AllocationCallbacks<'_>,
     *mut vk::DebugUtilsMessengerEXT,
 ) -> vk::Result;
-type DebugUtilsDestroyFn = unsafe extern "system" fn(
-    vk::Instance,
-    vk::DebugUtilsMessengerEXT,
-    *const vk::AllocationCallbacks<'_>,
-);
+type DebugUtilsDestroyFn =
+    unsafe extern "system" fn(vk::Instance, vk::DebugUtilsMessengerEXT, *const vk::AllocationCallbacks<'_>);
 
 /// Debug messenger created through *manual* proc-address lookup. The ash `Instance` wrapper
 /// panics (non-unwinding) when `VK_EXT_debug_utils` was not enabled at instance creation —
@@ -213,16 +204,13 @@ impl ValidationMessenger {
         let create_name = std::ffi::CString::new("vkCreateDebugUtilsMessengerEXT").ok()?;
         let destroy_name = std::ffi::CString::new("vkDestroyDebugUtilsMessengerEXT").ok()?;
         let instance_handle = ctx.instance.handle();
-        let create_ptr =
-            unsafe { entry.get_instance_proc_addr(instance_handle, create_name.as_ptr()) }?;
-        let destroy_ptr =
-            unsafe { entry.get_instance_proc_addr(instance_handle, destroy_name.as_ptr()) }?;
+        let create_ptr = unsafe { entry.get_instance_proc_addr(instance_handle, create_name.as_ptr()) }?;
+        let destroy_ptr = unsafe { entry.get_instance_proc_addr(instance_handle, destroy_name.as_ptr()) }?;
         let create_fn: DebugUtilsCreateFn = unsafe { std::mem::transmute(create_ptr) };
         let destroy_fn: DebugUtilsDestroyFn = unsafe { std::mem::transmute(destroy_ptr) };
         let info = vk::DebugUtilsMessengerCreateInfoEXT::default()
             .message_severity(
-                vk::DebugUtilsMessageSeverityFlagsEXT::ERROR
-                    | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING,
+                vk::DebugUtilsMessageSeverityFlagsEXT::ERROR | vk::DebugUtilsMessageSeverityFlagsEXT::WARNING,
             )
             .message_type(
                 vk::DebugUtilsMessageTypeFlagsEXT::GENERAL
@@ -255,9 +243,7 @@ fn count_validation_log(path: &Path) -> u64 {
     let Ok(text) = std::fs::read_to_string(path) else {
         return 0;
     };
-    text.lines()
-        .filter(|l| l.matches("VUID-").next().is_some())
-        .count() as u64
+    text.lines().filter(|l| l.matches("VUID-").next().is_some()).count() as u64
 }
 
 fn push_note(notes: &mut Vec<String>, msg: String) {
@@ -335,11 +321,7 @@ impl ComponentClass {
 /// `OpTypeSampledImage`/`OpTypeImage` sampled-type id -> `OpTypeInt/OpTypeFloat`.
 /// DescriptorSet decorations in translator output already include the descriptor-set offset
 /// (dxil-spirv assigns them), matching `BoundResource::vk_set` 1:1 — no offset is added here.
-fn image_component_map(
-    spirv: &[u32],
-    _set_offset: u32,
-    out: &mut HashMap<(u32, u32), ComponentClass>,
-) {
+fn image_component_map(spirv: &[u32], _set_offset: u32, out: &mut HashMap<(u32, u32), ComponentClass>) {
     const OP_TYPE_INT: u32 = 21;
     const OP_TYPE_FLOAT: u32 = 22;
     const OP_TYPE_IMAGE: u32 = 25;
@@ -507,10 +489,7 @@ pub struct Win32Producer {
 #[cfg(windows)]
 impl Win32Producer {
     fn new(adapter_luid: ark_swapchain_interop::AdapterLuid) -> Result<Self, String> {
-        let ctx =
-            ark_swapchain_interop::d3d12_export::win32::D3d12HeadlessContext::new_hardware(Some(
-                adapter_luid,
-            ))
+        let ctx = ark_swapchain_interop::d3d12_export::win32::D3d12HeadlessContext::new_hardware(Some(adapter_luid))
             .map_err(|e| format!("D3d12HeadlessContext::new_hardware failed: {e:?}"))?;
         if !ctx.adapter_luid.matches_strict(adapter_luid) {
             return Err(format!(
@@ -529,9 +508,9 @@ impl Win32Producer {
     /// handle + LUID (clearing any CPU initial-data upload, which the bridge
     /// rejects alongside a Win32 handle).
     fn fill_handle(&mut self, desc: &mut ArkVkResourceImportC) -> Result<(), String> {
+        use windows::core::{Interface, PCWSTR};
         use windows::Win32::Graphics::Direct3D12::*;
         use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
-        use windows::core::{Interface, PCWSTR};
 
         let heap_props = D3D12_HEAP_PROPERTIES {
             Type: D3D12_HEAP_TYPE_DEFAULT,
@@ -550,10 +529,7 @@ impl Win32Producer {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: DXGI_FORMAT(0),
-                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
+                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 // Buffers must use ROW_MAJOR layout (UNKNOWN is texture-only and
                 // NVIDIA rejects it with E_INVALIDARG); no SIMULTANEOUS_ACCESS —
                 // matches the proven `create_shared_d3d12_buffer` pattern.
@@ -566,10 +542,8 @@ impl Win32Producer {
                 } else {
                     D3D12_RESOURCE_DIMENSION_TEXTURE2D
                 };
-                let is_depth = ark_swapchain_interop::D3d12ResourceFormat::from_dxgi(
-                    desc.dxgi_format,
-                )
-                .map_or(false, |f| f.is_depth());
+                let is_depth = ark_swapchain_interop::D3d12ResourceFormat::from_dxgi(desc.dxgi_format)
+                    .map_or(false, |f| f.is_depth());
                 let mut flags = D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
                 if is_depth {
                     flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
@@ -613,12 +587,9 @@ impl Win32Producer {
             .cast()
             .map_err(|e| format!("ID3D12Resource cast to ID3D12DeviceChild failed: {e}"))?;
         let raw = unsafe {
-            self.ctx.device.CreateSharedHandle(
-                &child,
-                None,
-                windows::Win32::Foundation::GENERIC_ALL.0,
-                PCWSTR::null(),
-            )
+            self.ctx
+                .device
+                .CreateSharedHandle(&child, None, windows::Win32::Foundation::GENERIC_ALL.0, PCWSTR::null())
         }
         .map_err(|e| format!("CreateSharedHandle failed: {e}"))?;
         let handle = unsafe {
@@ -666,20 +637,12 @@ impl Importer {
     }
 
     #[cfg(windows)]
-    fn enable_win32_producer(
-        &mut self,
-        adapter_luid: ark_swapchain_interop::AdapterLuid,
-    ) -> Result<(), String> {
+    fn enable_win32_producer(&mut self, adapter_luid: ark_swapchain_interop::AdapterLuid) -> Result<(), String> {
         self.win32 = Some(Win32Producer::new(adapter_luid)?);
         Ok(())
     }
 
-    fn import(
-        &mut self,
-        handle: *mut ArkVkPipelineHandle,
-        key: &str,
-        desc: &ArkVkResourceImportC,
-    ) -> Result<u64, i32> {
+    fn import(&mut self, handle: *mut ArkVkPipelineHandle, key: &str, desc: &ArkVkResourceImportC) -> Result<u64, i32> {
         if let Some(&id) = self.registry.get(key) {
             return Ok(id);
         }
@@ -815,13 +778,9 @@ fn pso_kind_code(kind: ManifestPsoKind) -> u32 {
 }
 
 /// Replay a real D3D12 capture directory through the live `'ARKV'` bridge (Lavapipe/off-PC).
-pub fn replay_capture(
-    opts: &CaptureReplayOptions,
-) -> Result<CaptureReplayReport, CaptureReplayError> {
+pub fn replay_capture(opts: &CaptureReplayOptions) -> Result<CaptureReplayReport, CaptureReplayError> {
     if let Some(0) = opts.max_passes {
-        return Err(CaptureReplayError::InvalidArg(
-            "--max-passes must be >= 1".to_owned(),
-        ));
+        return Err(CaptureReplayError::InvalidArg("--max-passes must be >= 1".to_owned()));
     }
     let manifest_path = opts
         .manifest_path
@@ -851,9 +810,10 @@ pub fn replay_capture(
 
     let layer_available = opts.validate_layer && validation_layer_available();
 
-    let cache_dir_str = opts.cache_dir.clone().unwrap_or_else(|| {
-        std::env::temp_dir().join(format!("ark-vk-capture-replay-{}", std::process::id()))
-    });
+    let cache_dir_str = opts
+        .cache_dir
+        .clone()
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("ark-vk-capture-replay-{}", std::process::id())));
     // Settings-log fallback: when no debug messenger can be attached to the bridge instance,
     // the Khronos layer itself logs error-severity messages to this file (counted after destroy).
     let validation_log_path = cache_dir_str.join("validation.log");
@@ -956,8 +916,7 @@ pub fn replay_capture(
         if !validation_counting_verified {
             push_note(
                 &mut report.failure_notes,
-                "validation counting unverified: no debug messenger and no settings log produced"
-                    .to_owned(),
+                "validation counting unverified: no debug messenger and no settings log produced".to_owned(),
             );
         }
     }
@@ -991,13 +950,16 @@ fn replay_with_handle(
         None => (None, false),
     };
     let messenger = if layer_available {
-        pipeline_device_ctx(handle_ref)
-            .and_then(|ctx| ValidationMessenger::try_create(&ctx, &validation_counter))
+        pipeline_device_ctx(handle_ref).and_then(|ctx| ValidationMessenger::try_create(&ctx, &validation_counter))
     } else {
         None
     };
     if layer_available && messenger.is_none() {
-        push_note(&mut notes, "VK_EXT_debug_utils messenger unavailable on bridge instance; using validation layer settings log".to_owned());
+        push_note(
+            &mut notes,
+            "VK_EXT_debug_utils messenger unavailable on bridge instance; using validation layer settings log"
+                .to_owned(),
+        );
     }
     let validation_layer_active = messenger.is_some();
 
@@ -1042,10 +1004,7 @@ fn replay_with_handle(
             ),
         ) else {
             psos_failed_other += 1;
-            push_note(
-                &mut notes,
-                format!("PSO {pso_hash}: primary shader bytes unavailable"),
-            );
+            push_note(&mut notes, format!("PSO {pso_hash}: primary shader bytes unavailable"));
             continue;
         };
         shaders_loaded += 1;
@@ -1142,10 +1101,7 @@ fn replay_with_handle(
             }
             other => {
                 psos_failed_other += 1;
-                push_note(
-                    &mut notes,
-                    format!("PSO {pso_hash} register -> code {other}"),
-                );
+                push_note(&mut notes, format!("PSO {pso_hash} register -> code {other}"));
             }
         }
     }
@@ -1158,30 +1114,22 @@ fn replay_with_handle(
     if !is_cpu_device {
         match pipeline_device_ctx(handle_ref) {
             Some(ctx) => match ctx.adapter_luid {
-                Some(luid) => {
-                    match importer
-                        .enable_win32_producer(ark_swapchain_interop::AdapterLuid(luid))
-                    {
-                        Ok(()) => {
-                            windows_shared_producer = true;
-                            push_note(
-                                &mut notes,
-                                format!(
-                                    "windows D3D12 shared-resource producer active (adapter {})",
-                                    ctx.identity.device_name
-                                ),
-                            );
-                        }
-                        Err(e) => push_note(
+                Some(luid) => match importer.enable_win32_producer(ark_swapchain_interop::AdapterLuid(luid)) {
+                    Ok(()) => {
+                        windows_shared_producer = true;
+                        push_note(
                             &mut notes,
-                            format!("windows D3D12 producer unavailable: {e}"),
-                        ),
+                            format!(
+                                "windows D3D12 shared-resource producer active (adapter {})",
+                                ctx.identity.device_name
+                            ),
+                        );
                     }
-                }
+                    Err(e) => push_note(&mut notes, format!("windows D3D12 producer unavailable: {e}")),
+                },
                 None => push_note(
                     &mut notes,
-                    "hardware device without adapter LUID; Win32 imports will fail closed"
-                        .to_owned(),
+                    "hardware device without adapter LUID; Win32 imports will fail closed".to_owned(),
                 ),
             },
             None => push_note(
@@ -1229,11 +1177,7 @@ fn replay_with_handle(
             let kind_code = record.map_or(ARK_VK_PSO_KIND_COMPUTE, |r| pso_kind_code(r.kind));
             let (dispatch, vert_count) = if ev.op == "Dispatch" {
                 (
-                    [
-                        ev.args[0].clamp(1, 8),
-                        ev.args[1].clamp(1, 8),
-                        ev.args[2].clamp(1, 8),
-                    ],
+                    [ev.args[0].clamp(1, 8), ev.args[1].clamp(1, 8), ev.args[2].clamp(1, 8)],
                     6,
                 )
             } else {
@@ -1288,10 +1232,7 @@ fn replay_with_handle(
                 panics += 1;
                 push_note(
                     &mut notes,
-                    format!(
-                        "pass {} idx {} Zero-TDR probe PANICKED",
-                        pass.pass_index, pso_hash
-                    ),
+                    format!("pass {} idx {} Zero-TDR probe PANICKED", pass.pass_index, pso_hash),
                 );
             } else {
                 push_note(
@@ -1395,8 +1336,7 @@ fn replay_with_handle(
     drop(messenger);
 
     // Final `passed` is recomputed in `replay_capture` after the settings-log fallback count.
-    let passed =
-        panics == 0 && validation_errors == 0 && execution_failed == 0 && unbound_after_real == 0;
+    let passed = panics == 0 && validation_errors == 0 && execution_failed == 0 && unbound_after_real == 0;
 
     #[cfg(windows)]
     let producer_slot = importer.win32.take();
@@ -1405,52 +1345,49 @@ fn replay_with_handle(
     Ok((
         CaptureReplayReport {
             capture_dir: opts.capture_dir.display().to_string(),
-        manifest_path: base_dir.join("manifest.json").display().to_string(),
-        manifest_schema_version: manifest.schema_version,
-        manifest_frame_index: manifest.frame_index,
-        driver,
-        is_cpu_device,
-        windows_shared_producer,
-        passes_in_manifest: manifest.passes.len(),
-        passes_replayed: passes.len(),
-        events_total: total_events,
-        events_with_pso,
-        events_without_pso: total_events - events_with_pso,
-        unique_psos_considered: unique_psos.len(),
-        psos_registered_ok: registered_ok.len(),
-        psos_failed_pso_map,
-        psos_failed_spirv_invalid: psos_failed_spirv,
-        psos_failed_other,
-        psos_missing_record,
-        shaders_loaded,
-        root_signatures_loaded,
-        resources_imported_ok: importer.imported_ok,
-        resources_import_failed: importer.imported_failed,
-        submits_executed_on_vulkan: submits_executed,
-        zero_tdr_fail_closed: zero_tdr,
-        native_only_routed: native_only,
-        skipped_not_ready,
-        unbound_after_real_resources: unbound_after_real,
-        execution_failed,
-        bound_build_failed,
-        bound_build_failed_reasons: bound_reasons,
-        vk_submit_count,
-        panics,
-        validation_requested: opts.validate_layer,
-        validation_layer_active,
-        validation_errors,
-        passed,
-        failure_notes: notes,
-        passes: pass_records,
+            manifest_path: base_dir.join("manifest.json").display().to_string(),
+            manifest_schema_version: manifest.schema_version,
+            manifest_frame_index: manifest.frame_index,
+            driver,
+            is_cpu_device,
+            windows_shared_producer,
+            passes_in_manifest: manifest.passes.len(),
+            passes_replayed: passes.len(),
+            events_total: total_events,
+            events_with_pso,
+            events_without_pso: total_events - events_with_pso,
+            unique_psos_considered: unique_psos.len(),
+            psos_registered_ok: registered_ok.len(),
+            psos_failed_pso_map,
+            psos_failed_spirv_invalid: psos_failed_spirv,
+            psos_failed_other,
+            psos_missing_record,
+            shaders_loaded,
+            root_signatures_loaded,
+            resources_imported_ok: importer.imported_ok,
+            resources_import_failed: importer.imported_failed,
+            submits_executed_on_vulkan: submits_executed,
+            zero_tdr_fail_closed: zero_tdr,
+            native_only_routed: native_only,
+            skipped_not_ready,
+            unbound_after_real_resources: unbound_after_real,
+            execution_failed,
+            bound_build_failed,
+            bound_build_failed_reasons: bound_reasons,
+            vk_submit_count,
+            panics,
+            validation_requested: opts.validate_layer,
+            validation_layer_active,
+            validation_errors,
+            passed,
+            failure_notes: notes,
+            passes: pass_records,
         },
         producer_slot,
     ))
 }
 
-fn preflight_shader(
-    label: &str,
-    shader: &ark_dxil_vk::translator::TranslatedShader,
-) -> Option<String> {
+fn preflight_shader(label: &str, shader: &ark_dxil_vk::translator::TranslatedShader) -> Option<String> {
     let unsupported = crate::pass_router::detect_unsupported_features(shader);
     if !unsupported.is_empty() {
         return Some(format!("{label} unsupported features {unsupported:?}"));
@@ -1493,23 +1430,14 @@ fn build_reflection(
                         }
                     }
                     if note.is_empty() {
-                        let rec = crate::pso_map::default_compute_pso(
-                            &record.pso_hash,
-                            &cs.reflection.sha256,
-                        );
-                        match crate::pso_map::TranslatedComputePso::from_manifest(
-                            &rec,
-                            &cs,
-                            decoded_rs.as_ref(),
-                        ) {
+                        let rec = crate::pso_map::default_compute_pso(&record.pso_hash, &cs.reflection.sha256);
+                        match crate::pso_map::TranslatedComputePso::from_manifest(&rec, &cs, decoded_rs.as_ref()) {
                             Ok(translated) => {
                                 if let Err(e) = ark_dxil_vk::set_remap::apply_set_map_to_shader(
                                     &mut cs,
                                     &translated.layout_spec.set_remap,
                                 ) {
-                                    note = format!(
-                                        "CS descriptor-set spec map apply failed: {e}"
-                                    );
+                                    note = format!("CS descriptor-set spec map apply failed: {e}");
                                 }
                             }
                             Err(e) => note = format!("CS PSO map failed: {e}"),
@@ -1557,10 +1485,7 @@ fn build_reflection(
                     // (joint compaction + layout set-remap apply) so bound
                     // resources use the bridge's physical descriptor sets.
                     if note.is_empty() {
-                        if let Err(e) = crate::pso_map::compact_graphics_shaders(
-                            vs,
-                            ps.as_mut(),
-                        ) {
+                        if let Err(e) = crate::pso_map::compact_graphics_shaders(vs, ps.as_mut()) {
                             note = format!("graphics descriptor-set compaction failed: {e}");
                         }
                     }
@@ -1573,19 +1498,10 @@ fn build_reflection(
                         &rt_dxgis,
                         dsv,
                     );
-                    match TranslatedGraphicsPso::from_manifest(
-                        &default_rec,
-                        vs,
-                        ps.as_ref(),
-                        decoded_rs.as_ref(),
-                        None,
-                    ) {
+                    match TranslatedGraphicsPso::from_manifest(&default_rec, vs, ps.as_ref(), decoded_rs.as_ref(), None)
+                    {
                         Ok(translated) => {
-                            let mut uniq: Vec<u32> = translated
-                                .vertex_bindings
-                                .iter()
-                                .map(|v| v.binding)
-                                .collect();
+                            let mut uniq: Vec<u32> = translated.vertex_bindings.iter().map(|v| v.binding).collect();
                             uniq.sort_unstable();
                             uniq.dedup();
                             slots = uniq;
@@ -1595,18 +1511,14 @@ fn build_reflection(
                                     &translated.layout_spec.set_remap,
                                 )
                                 .and_then(|()| match ps.as_mut() {
-                                    Some(p) => {
-                                        ark_dxil_vk::set_remap::apply_set_map_to_shader(
-                                            p,
-                                            &translated.layout_spec.set_remap,
-                                        )
-                                    }
+                                    Some(p) => ark_dxil_vk::set_remap::apply_set_map_to_shader(
+                                        p,
+                                        &translated.layout_spec.set_remap,
+                                    ),
                                     None => Ok(()),
                                 });
                                 if let Err(e) = apply {
-                                    note = format!(
-                                        "graphics descriptor-set spec map apply failed: {e}"
-                                    );
+                                    note = format!("graphics descriptor-set spec map apply failed: {e}");
                                 }
                             }
                         }
@@ -1679,12 +1591,8 @@ fn texture_import_for(
         | ResourceKind::TextureCube
         | ResourceKind::TextureCubeArray
         | ResourceKind::Texture1DArray
-        | ResourceKind::FeedbackTexture2DArray => {
-            (ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY, 2, "tex2darr")
-        }
-        ResourceKind::Texture3D | ResourceKind::FeedbackTexture2D => {
-            (ARK_VK_IMPORT_KIND_TEXTURE_3D, 2, "tex3d")
-        }
+        | ResourceKind::FeedbackTexture2DArray => (ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY, 2, "tex2darr"),
+        ResourceKind::Texture3D | ResourceKind::FeedbackTexture2D => (ARK_VK_IMPORT_KIND_TEXTURE_3D, 2, "tex3d"),
         _ => (ARK_VK_IMPORT_KIND_TEXTURE_2D, 1, "tex2d"),
     };
     let bpp = if storage { 4 } else { component.bpp() };
@@ -1740,12 +1648,8 @@ fn build_bound_resources(
             VulkanDescriptorKind::SampledImage => ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
             VulkanDescriptorKind::StorageImage => ARK_VK_RESOURCE_KIND_STORAGE_IMAGE,
             VulkanDescriptorKind::Sampler => ARK_VK_RESOURCE_KIND_SAMPLER,
-            VulkanDescriptorKind::UniformTexelBuffer => {
-                ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER
-            }
-            VulkanDescriptorKind::StorageTexelBuffer => {
-                ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER
-            }
+            VulkanDescriptorKind::UniformTexelBuffer => ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER,
+            VulkanDescriptorKind::StorageTexelBuffer => ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER,
             // Acceleration structures have no test-resource analogue — fail closed.
             other => return Err(format!("unsupported_descriptor:{other:?}")),
         };
@@ -1762,8 +1666,7 @@ fn build_bound_resources(
                 VulkanDescriptorKind::UniformBuffer => (ubuf, 0),
                 VulkanDescriptorKind::StorageBuffer => (sbuf, 0),
                 VulkanDescriptorKind::Sampler => (sampler, 0),
-                VulkanDescriptorKind::UniformTexelBuffer
-                | VulkanDescriptorKind::StorageTexelBuffer => {
+                VulkanDescriptorKind::UniformTexelBuffer | VulkanDescriptorKind::StorageTexelBuffer => {
                     let storage = b.vk_descriptor == VulkanDescriptorKind::StorageTexelBuffer;
                     let key = format!("texel_{}_{}", if storage { "s" } else { "u" }, comp.tag());
                     let id = importer
@@ -1773,9 +1676,7 @@ fn build_bound_resources(
                 }
                 _ => {
                     let id = texture_import_for(importer, handle, b.vk_descriptor, b.kind, comp)
-                        .map_err(|c| {
-                            format!("import texture {:?} failed code={c}", b.vk_descriptor)
-                        })?;
+                        .map_err(|c| format!("import texture {:?} failed code={c}", b.vk_descriptor))?;
                     (id, 0)
                 }
             };
@@ -1807,8 +1708,7 @@ fn build_bound_resources(
                 VulkanDescriptorKind::UniformBuffer => (ubuf, 0),
                 VulkanDescriptorKind::StorageBuffer => (sbuf, 0),
                 VulkanDescriptorKind::Sampler => (sampler, 0),
-                VulkanDescriptorKind::UniformTexelBuffer
-                | VulkanDescriptorKind::StorageTexelBuffer => {
+                VulkanDescriptorKind::UniformTexelBuffer | VulkanDescriptorKind::StorageTexelBuffer => {
                     let storage = b.vk_descriptor == VulkanDescriptorKind::StorageTexelBuffer;
                     let key = format!("texel_{}_{}", if storage { "s" } else { "u" }, comp.tag());
                     let id = importer
@@ -1818,9 +1718,7 @@ fn build_bound_resources(
                 }
                 _ => {
                     let id = texture_import_for(importer, handle, b.vk_descriptor, b.kind, comp)
-                        .map_err(|c| {
-                            format!("import texture {:?} failed code={c}", b.vk_descriptor)
-                        })?;
+                        .map_err(|c| format!("import texture {:?} failed code={c}", b.vk_descriptor))?;
                     (id, 0)
                 }
             };
@@ -1978,8 +1876,7 @@ mod tests {
     }
 
     fn synthetic_dir(tag: &str) -> PathBuf {
-        let dir =
-            std::env::temp_dir().join(format!("ark-capture-replay-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ark-capture-replay-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -1991,11 +1888,7 @@ mod tests {
         write_synthetic_capture(&dir);
         let opts = CaptureReplayOptions::new(dir.clone());
         let report = replay_capture(&opts).expect("synthetic capture replay");
-        assert_eq!(
-            report.psos_registered_ok, 2,
-            "notes: {:?}",
-            report.failure_notes
-        );
+        assert_eq!(report.psos_registered_ok, 2, "notes: {:?}", report.failure_notes);
         assert!(
             report.zero_tdr_fail_closed >= 2,
             "Zero-TDR probes: {:?}",
@@ -2006,10 +1899,7 @@ mod tests {
             "real executions: {:?}",
             report.failure_notes
         );
-        assert_eq!(
-            report.vk_submit_count,
-            report.submits_executed_on_vulkan as u64
-        );
+        assert_eq!(report.vk_submit_count, report.submits_executed_on_vulkan as u64);
         assert_eq!(report.panics, 0);
         assert_eq!(report.validation_errors, 0);
         assert!(!report.validation_layer_active);

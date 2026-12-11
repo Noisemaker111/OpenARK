@@ -15,29 +15,27 @@ use ark_ue_bridge::live_mesh::iostore_bulk::IoStoreBulkReader;
 #[cfg(test)]
 use ark_ue_bridge::live_mesh::landscape::{
     default_beach_clutter_rules, generate_landscape_clutter, read_landscape_grass_varieties,
-    read_landscape_weightmap_tile, synthesize_elevation_slope_weightmap, ClutterKind,
-    ClutterScatterRule, ClutterWeightMask, LandscapeClutterBatch, LandscapeLayerKind,
-    LandscapeWeightmapTile,
+    read_landscape_weightmap_tile, synthesize_elevation_slope_weightmap, ClutterKind, ClutterScatterRule,
+    ClutterWeightMask, LandscapeClutterBatch, LandscapeLayerKind, LandscapeWeightmapTile,
 };
 use ark_ue_bridge::live_mesh::nanite::{
-    decode_static_mesh_nanite_budgeted_diag, read_static_mesh_nanite_header, DecodedNaniteMesh,
-    NaniteFallbackReason, NaniteResourcesMeta,
+    decode_static_mesh_nanite_budgeted_diag, read_static_mesh_nanite_header, DecodedNaniteMesh, NaniteFallbackReason,
+    NaniteResourcesMeta,
 };
 #[cfg(test)]
 use ark_ue_bridge::live_mesh::LandscapeMeshData;
 use ark_ue_bridge::live_mesh::{
     compute_mikkt_tangents, decimate_mesh_far_lod, diagnose_chaos_heightfield, diagnose_texture2d,
-    read_chaos_heightfield_mesh_step, read_landscape_tile_mesh, read_object_name,
-    read_static_mesh_materials, skeletal_mesh_skinned_data, static_mesh_lod_pair, MeshSection,
-    MeshTriangles,
+    read_chaos_heightfield_mesh_step, read_landscape_tile_mesh, read_object_name, read_static_mesh_materials,
+    skeletal_mesh_skinned_data, static_mesh_lod_pair, MeshSection, MeshTriangles,
 };
 use ark_ue_bridge::{InstancedStaticMeshBatchPod, LandscapeTilePod, MemoryReader, RawProcessMemory};
 use ark_vk_renderer::live::{LiveSkinnedVertex, LiveVertex};
 
 use super::cache_tex::{is_foliage_keyword, is_volume_or_sky_name};
 use super::{
-    compose_ism, world_aabb, Affine, LiveState, FAR_LOD_KEY_BIT, LANDSCAPE_KEY_BIT,
-    MID_LOD_KEY_BIT, NEAR_LOD_DIST_SQ, SKELETAL_KEY_BIT,
+    compose_ism, world_aabb, Affine, LiveState, FAR_LOD_KEY_BIT, LANDSCAPE_KEY_BIT, MID_LOD_KEY_BIT, NEAR_LOD_DIST_SQ,
+    SKELETAL_KEY_BIT,
 };
 
 /// Strict per-mesh triangle budget for crisp near-camera Nanite cuts (<= 16_384 tris so all
@@ -107,12 +105,7 @@ pub(super) enum LodTier {
 /// `> 95 m` threshold and never pops in coarse at 120 m). Low-tri meshes keep legacy
 /// behaviour: far only at `> 95 m`.
 #[inline]
-pub(super) fn lod_tier_for_dist_sq(
-    dist_sq: f32,
-    near_tris: usize,
-    has_mid: bool,
-    has_far: bool,
-) -> LodTier {
+pub(super) fn lod_tier_for_dist_sq(dist_sq: f32, near_tris: usize, has_mid: bool, has_far: bool) -> LodTier {
     if !dist_sq.is_finite() {
         return LodTier::Near;
     }
@@ -208,12 +201,10 @@ impl NaniteVramBudget {
             if next > self.budget_bytes {
                 return false;
             }
-            match self.used_bytes.compare_exchange_weak(
-                cur,
-                next,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            ) {
+            match self
+                .used_bytes
+                .compare_exchange_weak(cur, next, Ordering::AcqRel, Ordering::Relaxed)
+            {
                 Ok(_) => return true,
                 Err(actual) => cur = actual,
             }
@@ -228,12 +219,10 @@ impl NaniteVramBudget {
         let mut cur = self.used_bytes.load(Ordering::Relaxed);
         loop {
             let next = cur.saturating_sub(bytes);
-            match self.used_bytes.compare_exchange_weak(
-                cur,
-                next,
-                Ordering::AcqRel,
-                Ordering::Relaxed,
-            ) {
+            match self
+                .used_bytes
+                .compare_exchange_weak(cur, next, Ordering::AcqRel, Ordering::Relaxed)
+            {
                 Ok(_) => return,
                 Err(actual) => cur = actual,
             }
@@ -279,10 +268,7 @@ fn global_nanite_vram_budget() -> &'static NaniteVramBudget {
 /// straight to a ~28k-tri hierarchy cut without decoding hundreds of thousands of leaf triangles.
 #[allow(dead_code)]
 #[inline]
-pub(crate) fn adaptive_nanite_near_error(
-    meta: Option<&NaniteResourcesMeta>,
-    tri_budget: usize,
-) -> f32 {
+pub(crate) fn adaptive_nanite_near_error(meta: Option<&NaniteResourcesMeta>, tri_budget: usize) -> f32 {
     let Some(m) = meta else {
         return 0.0;
     };
@@ -291,8 +277,7 @@ pub(crate) fn adaptive_nanite_near_error(
         return 0.0;
     }
     let ratio = (input_tris as f32 / tri_budget.max(1) as f32).sqrt();
-    let radius_cm = if m.mesh_bounds.sphere_radius.is_finite() && m.mesh_bounds.sphere_radius > 1.0
-    {
+    let radius_cm = if m.mesh_bounds.sphere_radius.is_finite() && m.mesh_bounds.sphere_radius > 1.0 {
         m.mesh_bounds.sphere_radius
     } else {
         200.0
@@ -344,9 +329,7 @@ impl NaniteDecodeCounters {
             nanite_tris_decoded: self.nanite_tris_decoded.load(Ordering::Relaxed),
             nanite_fallback_count: self.nanite_fallback_count.load(Ordering::Relaxed),
             nanite_root_pages_decoded: self.nanite_root_pages_decoded.load(Ordering::Relaxed),
-            nanite_streamable_pages_decoded: self
-                .nanite_streamable_pages_decoded
-                .load(Ordering::Relaxed),
+            nanite_streamable_pages_decoded: self.nanite_streamable_pages_decoded.load(Ordering::Relaxed),
         }
     }
 }
@@ -370,18 +353,10 @@ pub fn nanite_decode_stats() -> NaniteDecodeStats {
 fn nanite_decode_mode() -> NaniteDecodeMode {
     static MODE: OnceLock<NaniteDecodeMode> = OnceLock::new();
     *MODE.get_or_init(|| match std::env::var("ASA_NANITE_DECODE").ok().as_deref() {
-        Some(v)
-            if v.eq_ignore_ascii_case("0")
-                || v.eq_ignore_ascii_case("false")
-                || v.eq_ignore_ascii_case("off") =>
-        {
+        Some(v) if v.eq_ignore_ascii_case("0") || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("off") => {
             NaniteDecodeMode::Disabled
         }
-        Some(v)
-            if v.eq_ignore_ascii_case("1")
-                || v.eq_ignore_ascii_case("force")
-                || v.eq_ignore_ascii_case("true") =>
-        {
+        Some(v) if v.eq_ignore_ascii_case("1") || v.eq_ignore_ascii_case("force") || v.eq_ignore_ascii_case("true") => {
             NaniteDecodeMode::Force
         }
         _ => NaniteDecodeMode::PreferRicher,
@@ -510,11 +485,7 @@ pub(crate) struct ResolvedStaticMeshLods {
 /// MUST be skipped so palm crowns, trees, cliffs, boulders, and Nanite meshes never collapse
 /// into PS2 blobs past 90 m.
 #[inline]
-pub(crate) fn should_avoid_destructive_far_lod(
-    mesh_name: &str,
-    used_nanite: bool,
-    near_tris: usize,
-) -> bool {
+pub(crate) fn should_avoid_destructive_far_lod(mesh_name: &str, used_nanite: bool, near_tris: usize) -> bool {
     if used_nanite || near_tris < DESTRUCTIVE_DECIMATE_MIN_TRIS {
         return true;
     }
@@ -569,8 +540,7 @@ fn decimate_mesh_grid(src: &MeshTriangles, grid: f32) -> Option<MeshTriangles> {
         }
     }
 
-    let mut cell_to_vid: std::collections::BTreeMap<(u16, u32, u32, u32), u32> =
-        std::collections::BTreeMap::new();
+    let mut cell_to_vid: std::collections::BTreeMap<(u16, u32, u32, u32), u32> = std::collections::BTreeMap::new();
     let mut vert_remap = vec![0u32; src.positions.len()];
     let mut positions: Vec<[f32; 3]> = Vec::new();
     let mut normals: Vec<[f32; 3]> = Vec::new();
@@ -603,8 +573,7 @@ fn decimate_mesh_grid(src: &MeshTriangles, grid: f32) -> Option<MeshTriangles> {
             .saturating_add(sec.num_triangles as usize * 3)
             .min(src.indices.len());
         let new_first = indices.len() as u32;
-        let mut seen: std::collections::BTreeSet<(u32, u32, u32)> =
-            std::collections::BTreeSet::new();
+        let mut seen: std::collections::BTreeSet<(u32, u32, u32)> = std::collections::BTreeSet::new();
         for tri in src.indices[first_src..end_src].chunks_exact(3) {
             let a = vert_remap[tri[0] as usize];
             let b = vert_remap[tri[1] as usize];
@@ -722,9 +691,7 @@ fn synthesize_distance_lods(
         mid = decimate_to_ratio(near, 0.25);
     }
     if far_out.is_none() {
-        far_out = decimate_to_ratio(near, 0.08).or_else(|| {
-            mid.as_ref().and_then(|m| decimate_to_ratio(m, 0.35))
-        });
+        far_out = decimate_to_ratio(near, 0.08).or_else(|| mid.as_ref().and_then(|m| decimate_to_ratio(m, 0.35)));
     }
     if let (Some(m), Some(f)) = (&mid, &far_out) {
         let mt = m.indices.len() / 3;
@@ -818,9 +785,7 @@ pub(crate) fn resolve_static_mesh_lods_with_iostore<R: MemoryReader>(
         counters,
         &test_budget,
         |r, base, ptr, err, max_tris| {
-            oodle_iostore::decode_nanite_mesh_with_reader_budgeted(
-                iostore, None, r, base, ptr, err, max_tris,
-            )
+            oodle_iostore::decode_nanite_mesh_with_reader_budgeted(iostore, None, r, base, ptr, err, max_tris)
         },
     )
 }
@@ -852,11 +817,7 @@ where
     };
     let needs_iostore = match &ram_mesh {
         None => true,
-        Some(m) => {
-            m.streamable_pages_decoded == 0
-                && has_streaming_pages
-                && (m.indices.len() / 3) < max_triangles
-        }
+        Some(m) => m.streamable_pages_decoded == 0 && has_streaming_pages && (m.indices.len() / 3) < max_triangles,
     };
     if !needs_iostore {
         return (ram_mesh, false, ram_reason);
@@ -1049,9 +1010,7 @@ where
 
     if has_nanite {
         if mode == NaniteDecodeMode::Disabled {
-            counters
-                .nanite_fallback_count
-                .fetch_add(1, Ordering::Relaxed);
+            counters.nanite_fallback_count.fetch_add(1, Ordering::Relaxed);
             nanite_fallback_reason = Some(
                 nanite_meta
                     .as_ref()
@@ -1069,27 +1028,25 @@ where
             // if a cut exceeds VRAM).
             let initial_err = 0.0;
             let remaining_vram = vram_budget.remaining_bytes();
-            let (nanite_near, used_iostore_near, diag_reason) =
-                decode_nanite_within_budget_diag(
-                    mem,
-                    exe_base,
-                    mesh_ptr,
-                    has_streaming_pages,
-                    initial_err,
-                    near_tri_budget,
-                    remaining_vram,
-                    NANITE_NEAR_ERROR_LADDER,
-                    false,
-                    &mut decode_iostore,
-                );
+            let (nanite_near, used_iostore_near, diag_reason) = decode_nanite_within_budget_diag(
+                mem,
+                exe_base,
+                mesh_ptr,
+                has_streaming_pages,
+                initial_err,
+                near_tri_budget,
+                remaining_vram,
+                NANITE_NEAR_ERROR_LADDER,
+                false,
+                &mut decode_iostore,
+            );
             if nanite_near.is_none() {
                 nanite_fallback_reason = diag_reason.as_ref().map(|r| r.to_string());
             }
 
             if let Some(nanite_near) = nanite_near {
                 let nanite_tris = nanite_near.indices.len() / 3;
-                let near_vram_bytes =
-                    mesh_gpu_vram_bytes(nanite_near.positions.len(), nanite_near.indices.len());
+                let near_vram_bytes = mesh_gpu_vram_bytes(nanite_near.positions.len(), nanite_near.indices.len());
                 let fallback_pair = static_mesh_lod_pair(mem, mesh_ptr);
                 let fallback_tris = fallback_pair
                     .as_ref()
@@ -1149,8 +1106,7 @@ where
                                 far_tris > 0
                                     && far_tris < nanite_tris
                                     && far_tris <= NANITE_FAR_TRI_BUDGET
-                                    && (far_tris >= MIN_CLEAN_FAR_LOD_TRIS
-                                        || far_tris * 4 >= nanite_tris)
+                                    && (far_tris >= MIN_CLEAN_FAR_LOD_TRIS || far_tris * 4 >= nanite_tris)
                             })
                             .map(|far| far.into_mesh_triangles(render_data_ptr, 1))
                     } else {
@@ -1161,16 +1117,12 @@ where
                         fallback_pair.and_then(|(_, ue_far)| {
                             ue_far.filter(|f| {
                                 let ft = f.indices.len() / 3;
-                                ft >= MIN_CLEAN_FAR_LOD_TRIS
-                                    && ft < nanite_tris
-                                    && ft * 5 >= nanite_tris
+                                ft >= MIN_CLEAN_FAR_LOD_TRIS && ft < nanite_tris && ft * 5 >= nanite_tris
                             })
                         })
                     });
 
-                    counters
-                        .nanite_meshes_decoded
-                        .fetch_add(1, Ordering::Relaxed);
+                    counters.nanite_meshes_decoded.fetch_add(1, Ordering::Relaxed);
                     counters
                         .nanite_clusters_decoded
                         .fetch_add(clusters_decoded as u64, Ordering::Relaxed);
@@ -1186,8 +1138,7 @@ where
 
                     // Stage 3B: synthesize 55/120 m distance tiers for high-tri rocks whose
                     // Nanite/UE far cut is missing, filtered out, or only mid-density.
-                    let (mid_mesh, far_mesh) =
-                        synthesize_distance_lods(mesh_name, &near_mesh, far_mesh);
+                    let (mid_mesh, far_mesh) = synthesize_distance_lods(mesh_name, &near_mesh, far_mesh);
                     return Some(ResolvedStaticMeshLods {
                         near_mesh,
                         mid_mesh,
@@ -1203,12 +1154,9 @@ where
 
                 // Fallback LOD had strictly more triangles than root-only Nanite decode -> keep richer fallback.
                 if nanite_fallback_reason.is_none() {
-                    nanite_fallback_reason =
-                        Some("nanite_cut_not_preferred_over_classic_lod".to_string());
+                    nanite_fallback_reason = Some("nanite_cut_not_preferred_over_classic_lod".to_string());
                 }
-                counters
-                    .nanite_fallback_count
-                    .fetch_add(1, Ordering::Relaxed);
+                counters.nanite_fallback_count.fetch_add(1, Ordering::Relaxed);
                 if let Some((near_mesh, ue_far_mesh)) = fallback_pair {
                     let near_tris = near_mesh.indices.len() / 3;
                     let far_mesh = ue_far_mesh.or_else(|| {
@@ -1218,8 +1166,7 @@ where
                             decimate_mesh_far_lod(&near_mesh)
                         }
                     });
-                    let (mid_mesh, far_mesh) =
-                        synthesize_distance_lods(mesh_name, &near_mesh, far_mesh);
+                    let (mid_mesh, far_mesh) = synthesize_distance_lods(mesh_name, &near_mesh, far_mesh);
                     return Some(ResolvedStaticMeshLods {
                         near_mesh,
                         mid_mesh,
@@ -1232,21 +1179,15 @@ where
                         nanite_fallback_reason: diag_reason
                             .as_ref()
                             .map(|r| r.to_string())
-                            .or_else(|| {
-                                Some("nanite_cut_not_preferred_over_classic_lod".to_string())
-                            }),
+                            .or_else(|| Some("nanite_cut_not_preferred_over_classic_lod".to_string())),
                     });
                 }
             } else {
-                counters
-                    .nanite_fallback_count
-                    .fetch_add(1, Ordering::Relaxed);
+                counters.nanite_fallback_count.fetch_add(1, Ordering::Relaxed);
             }
         } else {
             // Total Nanite VRAM budget reached -> fail closed cleanly to classic LODResources.
-            counters
-                .nanite_fallback_count
-                .fetch_add(1, Ordering::Relaxed);
+            counters.nanite_fallback_count.fetch_add(1, Ordering::Relaxed);
             nanite_fallback_reason = Some(
                 nanite_meta
                     .as_ref()
@@ -1339,8 +1280,7 @@ pub(super) fn extract_landscape_weightmap_and_clutter<R: MemoryReader>(
     };
 
     let seed = tile.component_ptr ^ 0xA5A5_5A5A_1234_5678;
-    let clutter =
-        generate_landscape_clutter(tile, lmesh, &weightmap, &rules, water_level_z, seed);
+    let clutter = generate_landscape_clutter(tile, lmesh, &weightmap, &rules, water_level_z, seed);
     Some(LandscapeWeightmapAndClutter { weightmap, clutter })
 }
 
@@ -1402,12 +1342,7 @@ pub(super) struct CachedIsmBatch {
 }
 
 impl LiveState {
-    pub(super) fn ensure_static_mesh(
-        &mut self,
-        mem: &RawProcessMemory,
-        exe_base: u64,
-        mesh_ptr: u64,
-    ) {
+    pub(super) fn ensure_static_mesh(&mut self, mem: &RawProcessMemory, exe_base: u64, mesh_ptr: u64) {
         if self.static_meshes.contains_key(&mesh_ptr) {
             return;
         }
@@ -1465,11 +1400,7 @@ impl LiveState {
                             let mid_bytes = mesh_gpu_vram_bytes(mid_verts.len(), mid.indices.len());
                             let mid_allowed = !used_nanite || budget.try_reserve(mid_bytes);
                             if mid_allowed {
-                                if backend.upload_mesh(
-                                    mesh_ptr | MID_LOD_KEY_BIT,
-                                    &mid_verts,
-                                    &mid.indices,
-                                ) {
+                                if backend.upload_mesh(mesh_ptr | MID_LOD_KEY_BIT, &mid_verts, &mid.indices) {
                                     uploaded_mid = true;
                                 } else if used_nanite {
                                     budget.release(mid_bytes);
@@ -1479,14 +1410,9 @@ impl LiveState {
                         if let Some(far) = &far_mesh {
                             let far_verts = pack_vertices(far);
                             let far_bytes = mesh_gpu_vram_bytes(far_verts.len(), far.indices.len());
-                            let far_allowed = !used_nanite
-                                || (budget.allow_far_lod() && budget.try_reserve(far_bytes));
+                            let far_allowed = !used_nanite || (budget.allow_far_lod() && budget.try_reserve(far_bytes));
                             if far_allowed {
-                                if backend.upload_mesh(
-                                    mesh_ptr | FAR_LOD_KEY_BIT,
-                                    &far_verts,
-                                    &far.indices,
-                                ) {
+                                if backend.upload_mesh(mesh_ptr | FAR_LOD_KEY_BIT, &far_verts, &far.indices) {
                                     uploaded_far = true;
                                 } else if used_nanite {
                                     budget.release(far_bytes);
@@ -1508,12 +1434,7 @@ impl LiveState {
         self.static_meshes.insert(mesh_ptr, Some(meta));
     }
 
-    pub(super) fn ensure_skeletal_mesh(
-        &mut self,
-        mem: &RawProcessMemory,
-        exe_base: u64,
-        mesh_ptr: u64,
-    ) {
+    pub(super) fn ensure_skeletal_mesh(&mut self, mem: &RawProcessMemory, exe_base: u64, mesh_ptr: u64) {
         if self.skeletal_meshes.contains_key(&mesh_ptr) {
             return;
         }
@@ -1538,30 +1459,22 @@ impl LiveState {
             .zip(skel_tangents.iter())
             .zip(&skel.joints)
             .zip(&skel.weights)
-            .map(|(((((&pos, &normal), &uv), &tangent), &j), &weights)| LiveSkinnedVertex {
-                pos,
-                normal,
-                uv,
-                tangent,
-                joints: [
-                    u32::from(j[0]),
-                    u32::from(j[1]),
-                    u32::from(j[2]),
-                    u32::from(j[3]),
-                ],
-                weights,
-            })
+            .map(
+                |(((((&pos, &normal), &uv), &tangent), &j), &weights)| LiveSkinnedVertex {
+                    pos,
+                    normal,
+                    uv,
+                    tangent,
+                    joints: [u32::from(j[0]), u32::from(j[1]), u32::from(j[2]), u32::from(j[3])],
+                    weights,
+                },
+            )
             .collect();
         if let Some(backend) = self.backend.as_mut() {
-            backend.upload_skinned_mesh(
-                mesh_ptr | SKELETAL_KEY_BIT,
-                &skinned_verts,
-                &skel.triangles.indices,
-            );
+            backend.upload_skinned_mesh(mesh_ptr | SKELETAL_KEY_BIT, &skinned_verts, &skel.triangles.indices);
         }
         let ln = meta.mesh_name.to_ascii_lowercase();
-        let is_fpv_arms =
-            ln.contains("fpv") || ln.contains("arms") || ln.contains("1p") || ln.contains("hands");
+        let is_fpv_arms = ln.contains("fpv") || ln.contains("arms") || ln.contains("1p") || ln.contains("hands");
         self.skeletal_meshes.insert(
             mesh_ptr,
             Some(CachedSkeletalMeta {
@@ -1573,12 +1486,7 @@ impl LiveState {
         );
     }
 
-    pub(super) fn ensure_landscape_tile(
-        &mut self,
-        mem: &RawProcessMemory,
-        exe_base: u64,
-        tile: &LandscapeTilePod,
-    ) {
+    pub(super) fn ensure_landscape_tile(&mut self, mem: &RawProcessMemory, exe_base: u64, tile: &LandscapeTilePod) {
         if let Some(existing) = self.landscape_tiles.get(&tile.component_ptr) {
             if existing
                 .as_ref()
@@ -1609,12 +1517,7 @@ impl LiveState {
             self.landscape_tiles.insert(tile.component_ptr, None);
             return;
         };
-        let near_tangents = compute_mikkt_tangents(
-            &lmesh.positions,
-            &lmesh.normals,
-            &lmesh.uvs,
-            &lmesh.indices,
-        );
+        let near_tangents = compute_mikkt_tangents(&lmesh.positions, &lmesh.normals, &lmesh.uvs, &lmesh.indices);
         let verts: Vec<LiveVertex> = lmesh
             .positions
             .iter()
@@ -1630,11 +1533,7 @@ impl LiveState {
             .collect();
         let mut has_far_mesh = false;
         if let Some(backend) = self.backend.as_mut() {
-            backend.upload_mesh(
-                tile.component_ptr | LANDSCAPE_KEY_BIT,
-                &verts,
-                &lmesh.indices,
-            );
+            backend.upload_mesh(tile.component_ptr | LANDSCAPE_KEY_BIT, &verts, &lmesh.indices);
             if tile._pad0 == 1 {
                 if let Some(far_lmesh) = read_chaos_heightfield_mesh_step(mem, tile, 8) {
                     let far_tangents = compute_mikkt_tangents(
@@ -1935,64 +1834,28 @@ mod tests {
     fn distance_lod_tiers_select_near_mid_far_for_high_tri_rock() {
         let tris = 15_374usize;
         let sq = |m: f32| (m * 100.0) * (m * 100.0);
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(10.0), tris, true, true),
-            LodTier::Near
-        );
+        assert_eq!(lod_tier_for_dist_sq(sq(10.0), tris, true, true), LodTier::Near);
         assert_eq!(
             lod_tier_for_dist_sq(sq(45.0), tris, true, true),
             LodTier::Near,
             "Stage 3C.3: close cliff at 45 m must stay full-detail near (was blocky at 25 m switch)"
         );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(54.0), tris, true, true),
-            LodTier::Near
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(55.0), tris, true, true),
-            LodTier::Mid
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(100.0), tris, true, true),
-            LodTier::Mid
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(119.0), tris, true, true),
-            LodTier::Mid
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(120.0), tris, true, true),
-            LodTier::Far
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(200.0), tris, true, true),
-            LodTier::Far
-        );
+        assert_eq!(lod_tier_for_dist_sq(sq(54.0), tris, true, true), LodTier::Near);
+        assert_eq!(lod_tier_for_dist_sq(sq(55.0), tris, true, true), LodTier::Mid);
+        assert_eq!(lod_tier_for_dist_sq(sq(100.0), tris, true, true), LodTier::Mid);
+        assert_eq!(lod_tier_for_dist_sq(sq(119.0), tris, true, true), LodTier::Mid);
+        assert_eq!(lod_tier_for_dist_sq(sq(120.0), tris, true, true), LodTier::Far);
+        assert_eq!(lod_tier_for_dist_sq(sq(200.0), tris, true, true), LodTier::Far);
         assert_eq!(MID_LOD_DIST_CM, 5_500.0);
         assert_eq!(FAR_LOD_DIST_CM, 12_000.0);
         // Legacy far-only high-tri meshes keep the proven 95 m threshold.
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(40.0), tris, false, true),
-            LodTier::Near
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(100.0), tris, false, true),
-            LodTier::Far
-        );
+        assert_eq!(lod_tier_for_dist_sq(sq(40.0), tris, false, true), LodTier::Near);
+        assert_eq!(lod_tier_for_dist_sq(sq(100.0), tris, false, true), LodTier::Far);
         // Mid-only high-tri meshes use mid beyond 55 m at every farther distance.
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(100.0), tris, true, false),
-            LodTier::Mid
-        );
+        assert_eq!(lod_tier_for_dist_sq(sq(100.0), tris, true, false), LodTier::Mid);
         // Low-tri meshes never engage mid tiers.
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(40.0), 800, true, true),
-            LodTier::Near
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(100.0), 800, true, true),
-            LodTier::Far
-        );
+        assert_eq!(lod_tier_for_dist_sq(sq(40.0), 800, true, true), LodTier::Near);
+        assert_eq!(lod_tier_for_dist_sq(sq(100.0), 800, true, true), LodTier::Far);
     }
 
     fn synthetic_grid_mesh(n: usize) -> MeshTriangles {
@@ -2128,9 +1991,7 @@ mod tests {
     }
 
     /// Builds a minimal valid UE 5.8.3 Nanite page (with `FFixupChunk` header) for cache_mesh tests.
-    fn build_test_nanite_page(
-        clusters: &[(Vec<[u32; 3]>, Vec<[u32; 3]>, u32, f32, u32)],
-    ) -> Vec<u8> {
+    fn build_test_nanite_page(clusters: &[(Vec<[u32; 3]>, Vec<[u32; 3]>, u32, f32, u32)]) -> Vec<u8> {
         let n = clusters.len();
         let cluster_hdrs_off = noff::FPAGE_DISK_HEADER_SIZE;
         let raw_f4_off = cluster_hdrs_off + n * noff::FCLUSTER_DISK_HEADER_SIZE;
@@ -2189,11 +2050,7 @@ mod tests {
             disk[ch + 0x1C..ch + 0x20].copy_from_slice(&attr_off.to_le_bytes());
 
             let pos_prec_field = (2 - noff::NANITE_MIN_POSITION_PRECISION + 1) as u32;
-            let w7 = (4 & 0x7)
-                | ((pos_prec_field & 0x3F) << 3)
-                | (8 << 9)
-                | (8 << 14)
-                | (8 << 19);
+            let w7 = (4 & 0x7) | ((pos_prec_field & 0x3F) << 3) | (8 << 9) | (8 << 14) | (8 << 19);
             let w12 = u32::from(f32_to_f16(*lod_err)) | (u32::from(f32_to_f16(1.0)) << 16);
             let w13 = (*flags & 0xFFFF) | (1 << 18);
             let words: [u32; 16] = [
@@ -2217,8 +2074,7 @@ mod tests {
             for stripe in 0..4 {
                 let base = raw_f4_off + (stripe * n + c) * 16;
                 for lane in 0..4 {
-                    disk[base + lane * 4..base + lane * 4 + 4]
-                        .copy_from_slice(&words[stripe * 4 + lane].to_le_bytes());
+                    disk[base + lane * 4..base + lane * 4 + 4].copy_from_slice(&words[stripe * 4 + lane].to_le_bytes());
                 }
             }
         }
@@ -2299,16 +2155,7 @@ mod tests {
         const ROOT_DATA: u64 = BASE + 0xC00;
 
         let mut buf = vec![0u8; 0x4000];
-        write_fallback_lod(
-            &mut buf,
-            BASE,
-            RENDER_DATA,
-            LOD_ARR,
-            LOD0,
-            POS_STOR,
-            POS_DATA,
-            IDX_DATA,
-        );
+        write_fallback_lod(&mut buf, BASE, RENDER_DATA, LOD_ARR, LOD0, POS_STOR, POS_DATA, IDX_DATA);
         let mut write = |addr: u64, data: &[u8]| {
             let off = (addr - BASE) as usize;
             buf[off..off + data.len()].copy_from_slice(data);
@@ -2355,8 +2202,14 @@ mod tests {
             NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES,
             &PAGE_STATES.to_le_bytes(),
         );
-        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 8, &1u32.to_le_bytes());
-        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 12, &1u32.to_le_bytes());
+        write(
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &1u32.to_le_bytes(),
+        );
+        write(
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &1u32.to_le_bytes(),
+        );
         write(PAGE_STATES, &0u32.to_le_bytes());
         write(PAGE_STATES + 4, &page_len.to_le_bytes());
         write(PAGE_STATES + 8, &(page_len - 24).to_le_bytes());
@@ -2393,15 +2246,8 @@ mod tests {
         assert_eq!(snap.nanite_fallback_count, 0);
 
         // 2. ASA_NANITE_DECODE=0 opt-out falls back cleanly to 1-tri LODResources and increments fallback counter.
-        let opt_out = resolve_static_mesh_lods(
-            &mem,
-            0,
-            MESH,
-            "SM_PalmTree_01",
-            NaniteDecodeMode::Disabled,
-            &counters,
-        )
-        .unwrap();
+        let opt_out =
+            resolve_static_mesh_lods(&mem, 0, MESH, "SM_PalmTree_01", NaniteDecodeMode::Disabled, &counters).unwrap();
         assert!(!opt_out.used_nanite);
         assert_eq!(opt_out.near_mesh.indices.len() / 3, 1);
         assert_eq!(counters.snapshot().nanite_fallback_count, 1);
@@ -2465,10 +2311,8 @@ mod tests {
         utoc[0x14..0x18].copy_from_slice(&(iofmt::UTOC_HEADER_SIZE as u32).to_le_bytes());
         utoc[0x18..0x1C].copy_from_slice(&1u32.to_le_bytes());
         utoc[0x1C..0x20].copy_from_slice(&1u32.to_le_bytes());
-        utoc[0x20..0x24]
-            .copy_from_slice(&(iofmt::COMPRESSED_BLOCK_ENTRY_SIZE as u32).to_le_bytes());
-        utoc[0x28..0x2C]
-            .copy_from_slice(&(iofmt::COMPRESSION_METHOD_NAME_LEN as u32).to_le_bytes());
+        utoc[0x20..0x24].copy_from_slice(&(iofmt::COMPRESSED_BLOCK_ENTRY_SIZE as u32).to_le_bytes());
+        utoc[0x28..0x2C].copy_from_slice(&(iofmt::COMPRESSION_METHOD_NAME_LEN as u32).to_le_bytes());
         utoc[0x2C..0x30].copy_from_slice(&iofmt::DEFAULT_COMPRESSION_BLOCK_SIZE.to_le_bytes());
         utoc[0x34..0x38].copy_from_slice(&1u32.to_le_bytes());
         utoc[0x58..0x60].copy_from_slice(&u64::MAX.to_le_bytes());
@@ -2489,21 +2333,16 @@ mod tests {
 
         // Build UltimateRock_06 in memory with coarse RootData in RAM and StreamablePages Data==0 (GPU-only)!
         let mut buf = vec![0u8; 0x5000];
-        write_fallback_lod(
-            &mut buf,
-            BASE,
-            RENDER_DATA,
-            LOD_ARR,
-            LOD0,
-            POS_STOR,
-            POS_DATA,
-            IDX_DATA,
-        );
+        write_fallback_lod(&mut buf, BASE, RENDER_DATA, LOD_ARR, LOD0, POS_STOR, POS_DATA, IDX_DATA);
         let write = |b: &mut [u8], addr: u64, data: &[u8]| {
             let off = (addr - BASE) as usize;
             b[off..off + data.len()].copy_from_slice(data);
         };
-        write(&mut buf, MESH + noff::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write(
+            &mut buf,
+            MESH + noff::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
         write(
             &mut buf,
             RENDER_DATA + noff::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
@@ -2513,21 +2352,53 @@ mod tests {
         let root_len = root_page.len() as u32;
         let leaf_len = leaf_page.len() as u32;
         write(&mut buf, ROOT_DATA, &root_page);
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_ROOT_DATA + 8, &root_len.to_le_bytes());
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_ROOT_DATA + 12, &root_len.to_le_bytes());
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_ROOT_DATA,
+            &ROOT_DATA.to_le_bytes(),
+        );
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_ROOT_DATA + 8,
+            &root_len.to_le_bytes(),
+        );
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_ROOT_DATA + 12,
+            &root_len.to_le_bytes(),
+        );
 
         // StreamablePages FByteBulkData (+0x10): Data == 0 (evicted), BulkDataSize, BulkDataOffset = 0, ChunkId
         let sb_addr = NANITE_RES + noff::FRESOURCES_STREAMABLE_PAGES;
-        write(&mut buf, sb_addr + noff::FBULKDATA_SIZE_5B, &(chunk_payload.len() as u64).to_le_bytes()[..5]);
+        write(
+            &mut buf,
+            sb_addr + noff::FBULKDATA_SIZE_5B,
+            &(chunk_payload.len() as u64).to_le_bytes()[..5],
+        );
         write(&mut buf, sb_addr + noff::FBULKDATA_OFFSET_5B, &0u64.to_le_bytes()[..5]);
-        write(&mut buf, sb_addr + noff::FBULKDATA_FLAGS, &iofmt::BULKDATA_PAYLOAD_IN_SEPARATE_FILE.to_le_bytes());
+        write(
+            &mut buf,
+            sb_addr + noff::FBULKDATA_FLAGS,
+            &iofmt::BULKDATA_PAYLOAD_IN_SEPARATE_FILE.to_le_bytes(),
+        );
         write(&mut buf, sb_addr + iofmt::FBULKDATA_CHUNK_ID, &chunk_id.raw);
 
         // PageStreamingStates: [0] = root page, [1] = streaming leaf page in IoStore
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &2u32.to_le_bytes(),
+        );
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &2u32.to_le_bytes(),
+        );
         write(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
         write(&mut buf, PAGE_STATES + 4, &root_len.to_le_bytes());
         write(&mut buf, PAGE_STATES + 8, &(root_len - 24).to_le_bytes());
@@ -2536,9 +2407,21 @@ mod tests {
         write(&mut buf, st1 + 4, &leaf_len.to_le_bytes());
         write(&mut buf, st1 + 8, &(leaf_len - 24).to_le_bytes());
 
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_NORMAL_PRECISION, &0i32.to_le_bytes());
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_POSITION_PRECISION,
+            &2i32.to_le_bytes(),
+        );
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_NORMAL_PRECISION,
+            &0i32.to_le_bytes(),
+        );
 
         // Case 1: Coarse root in RAM (2 tris) + StreamablePages evicted -> IoStore upgrades to 4-tri leaf!
         let mem1 = SliceMemory::new(BASE, &buf);
@@ -2563,8 +2446,16 @@ mod tests {
         // Case 2: CPU RootData ALSO evicted (Data==0, Num==0) so RAM-only returns None ->
         // IoStore decodes full 4-tri leaf cluster before ever dropping to 1-tri LODResources!
         write(&mut buf, NANITE_RES + noff::FRESOURCES_ROOT_DATA, &0u64.to_le_bytes());
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_ROOT_DATA + 8, &0u32.to_le_bytes());
-        write(&mut buf, NANITE_RES + noff::FRESOURCES_ROOT_DATA + 12, &0u32.to_le_bytes());
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_ROOT_DATA + 8,
+            &0u32.to_le_bytes(),
+        );
+        write(
+            &mut buf,
+            NANITE_RES + noff::FRESOURCES_ROOT_DATA + 12,
+            &0u32.to_le_bytes(),
+        );
         let mem2 = SliceMemory::new(BASE, &buf);
         let res2 = resolve_static_mesh_lods_with_iostore(
             &mem2,
@@ -2847,8 +2738,7 @@ mod tests {
             adaptive_nanite_near_error(Some(&make_meta(12_000, 150.0)), NANITE_NEAR_TRI_BUDGET),
             0.0
         );
-        let cliff_err =
-            adaptive_nanite_near_error(Some(&make_meta(500_000, 600.0)), NANITE_NEAR_TRI_BUDGET);
+        let cliff_err = adaptive_nanite_near_error(Some(&make_meta(500_000, 600.0)), NANITE_NEAR_TRI_BUDGET);
         assert!(
             cliff_err > 1.0 && cliff_err <= 16.0,
             "500k-tri cliff must start at a positive adaptive LOD error (got {cliff_err})"
@@ -2891,9 +2781,7 @@ mod tests {
         const ROOT_DATA: u64 = BASE + 0xC00;
 
         let mut buf = vec![0u8; 0x4000];
-        write_fallback_lod(
-            &mut buf, BASE, RENDER_DATA, LOD_ARR, LOD0, POS_STOR, POS_DATA, IDX_DATA,
-        );
+        write_fallback_lod(&mut buf, BASE, RENDER_DATA, LOD_ARR, LOD0, POS_STOR, POS_DATA, IDX_DATA);
         let mut write = |addr: u64, data: &[u8]| {
             let off = (addr - BASE) as usize;
             buf[off..off + data.len()].copy_from_slice(data);
@@ -2905,7 +2793,14 @@ mod tests {
         );
         let page = build_test_nanite_page(&[
             (
-                vec![[0, 0, 0], [20, 0, 0], [40, 0, 0], [0, 20, 20], [20, 20, 40], [0, 40, 60]],
+                vec![
+                    [0, 0, 0],
+                    [20, 0, 0],
+                    [40, 0, 0],
+                    [0, 20, 20],
+                    [20, 20, 40],
+                    [0, 40, 60],
+                ],
                 vec![[0, 1, 3], [1, 4, 3], [1, 2, 4], [3, 4, 5]],
                 0,
                 0.0,
@@ -2924,9 +2819,18 @@ mod tests {
         write(NANITE_RES + noff::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
         write(NANITE_RES + noff::FRESOURCES_ROOT_DATA + 8, &page_len.to_le_bytes());
         write(NANITE_RES + noff::FRESOURCES_ROOT_DATA + 12, &page_len.to_le_bytes());
-        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 8, &1u32.to_le_bytes());
-        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 12, &1u32.to_le_bytes());
+        write(
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write(
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &1u32.to_le_bytes(),
+        );
+        write(
+            NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &1u32.to_le_bytes(),
+        );
         write(PAGE_STATES, &0u32.to_le_bytes());
         write(PAGE_STATES + 4, &page_len.to_le_bytes());
         write(PAGE_STATES + 8, &(page_len - 24).to_le_bytes());
@@ -3012,7 +2916,10 @@ mod tests {
             decoded_count += 1;
             total_near_tris += near_tris;
         }
-        assert_eq!(decoded_count, 328, "all 328/328 Nanite meshes must fit with zero fallbacks");
+        assert_eq!(
+            decoded_count, 328,
+            "all 328/328 Nanite meshes must fit with zero fallbacks"
+        );
         assert!(
             budget.used_bytes() <= cap_bytes,
             "total VRAM {} B must stay <= {} B",

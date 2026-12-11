@@ -120,9 +120,7 @@ impl FastU32Set {
 /// (PreFilter checks IgnoreActors[0] for ShouldIgnore at 0x02DF6E21).
 pub fn dedup_ids_preserving_first(raw_ids: &[u32]) -> (Vec<u32>, FastU32Set) {
     let mut set = FastU32Set::default();
-    let cap = (raw_ids.len().saturating_mul(2))
-        .next_power_of_two()
-        .max(64);
+    let cap = (raw_ids.len().saturating_mul(2)).next_power_of_two().max(64);
     set.slots.resize(cap, EMPTY_SLOT);
     set.shift = 32 - cap.trailing_zeros();
     set.mask = cap - 1;
@@ -200,13 +198,8 @@ fn valid_ptr(p: usize) -> bool {
     p > 0x10000 && p < 0x0000_7FFF_FFFF_0000 && (p & 7) == 0
 }
 
-type FnResizeInline4 = unsafe extern "C" fn(
-    alloc_ptr: usize,
-    prev_num: i32,
-    new_max: i32,
-    elem_bytes: usize,
-    elem_align: u32,
-);
+type FnResizeInline4 =
+    unsafe extern "C" fn(alloc_ptr: usize, prev_num: i32, new_max: i32, elem_bytes: usize, elem_align: u32);
 
 /// Called from `PreFilter` naked stub ONLY when `IgnoreActors.Num() > 16`.
 /// Returns 1 if `actor_uid` is in `IgnoreActors`, 0 otherwise.
@@ -218,11 +211,7 @@ unsafe extern "C" fn asa_prefilter_contains_large(ignore_actors_ptr: usize, acto
     if len <= 0 {
         return 0;
     }
-    let data = if data_ptr != 0 {
-        data_ptr
-    } else {
-        ignore_actors_ptr
-    };
+    let data = if data_ptr != 0 { data_ptr } else { ignore_actors_ptr };
     let len_u = len as usize;
     let slice = unsafe { std::slice::from_raw_parts(data as *const u32, len_u) };
     let gen = IGNORE_MUT_GEN.load(Ordering::Relaxed);
@@ -236,9 +225,7 @@ unsafe extern "C" fn asa_prefilter_contains_large(ignore_actors_ptr: usize, acto
             && cache.active_bulk_idx < cache.bulk_entries.len()
         {
             STAT_PREFILTER_BULK_HITS.fetch_add(1, Ordering::Relaxed);
-            return cache.bulk_entries[cache.active_bulk_idx]
-                .set
-                .contains(actor_uid) as u8;
+            return cache.bulk_entries[cache.active_bulk_idx].set.contains(actor_uid) as u8;
         }
         // Fast path 2: ad-hoc thread-local hash cache for any other >16 IgnoreActors caller
         let key = (data, len_u, gen, slice[0], slice[len_u >> 1], slice[len_u - 1]);
@@ -282,11 +269,7 @@ unsafe extern "C" fn asa_spawn_bulk_add_ignored(params_ptr: usize, actors_tarray
 
     TL_IGNORE.with(|cell| {
         let mut cache = cell.borrow_mut();
-        let entry_idx = if let Some(pos) = cache
-            .bulk_entries
-            .iter()
-            .position(|e| e.key == key && e.uses < 512)
-        {
+        let entry_idx = if let Some(pos) = cache.bulk_entries.iter().position(|e| e.key == key && e.uses < 512) {
             cache.bulk_entries[pos].uses += 1;
             STAT_BULK_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
             pos
@@ -300,12 +283,7 @@ unsafe extern "C" fn asa_spawn_bulk_add_ignored(params_ptr: usize, actors_tarray
                 }
             }
             let (ids, set) = dedup_ids_preserving_first(&raw);
-            let entry = BulkEntry {
-                key,
-                uses: 1,
-                ids,
-                set,
-            };
+            let entry = BulkEntry { key, uses: 1, ids, set };
             if let Some(pos) = cache.bulk_entries.iter().position(|e| e.key == key) {
                 cache.bulk_entries[pos] = entry;
                 pos
@@ -357,20 +335,19 @@ unsafe extern "C" fn asa_spawn_bulk_add_ignored(params_ptr: usize, actors_tarray
         } else {
             // Unexpected pre-populated params: append via original resize safely
             let new_num = (cur_num.max(0) as usize) + ids_len;
-            let resize: FnResizeInline4 = unsafe {
-                std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::RESIZE_INLINE4_ALLOC as usize)
-            };
+            let resize: FnResizeInline4 =
+                unsafe { std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::RESIZE_INLINE4_ALLOC as usize) };
             unsafe {
                 resize(ign_ptr, cur_num, new_num as i32, 4, 4);
                 let base_dst = {
                     let s = *((ign_ptr + 0x10) as *const usize);
-                    if s != 0 { s } else { ign_ptr }
+                    if s != 0 {
+                        s
+                    } else {
+                        ign_ptr
+                    }
                 };
-                std::ptr::copy_nonoverlapping(
-                    ids_src,
-                    (base_dst as *mut u32).add(cur_num.max(0) as usize),
-                    ids_len,
-                );
+                std::ptr::copy_nonoverlapping(ids_src, (base_dst as *mut u32).add(cur_num.max(0) as usize), ids_len);
                 *((ign_ptr + 0x18) as *mut i32) = new_num as i32;
                 *((ign_ptr + 0x1C) as *mut i32) = new_num as i32;
             }
@@ -557,8 +534,7 @@ unsafe extern "C" fn hook_can_trait_be_added_fast(
                     let c = g.get_or_insert_with(GeneCache::default);
                     if is_dino_class(c, cls) {
                         let num_traits = unsafe {
-                            PrimalDinoCharacter::gene_traits(creature as *const u8)
-                                .map_or(-1, |arr| arr.count)
+                            PrimalDinoCharacter::gene_traits(creature as *const u8).map_or(-1, |arr| arr.count)
                         };
                         if num_traits == 0 {
                             let flags = unsafe { read_dino_baby_female_flags(creature) };
@@ -575,9 +551,7 @@ unsafe extern "C" fn hook_can_trait_be_added_fast(
                     STAT_GENE_CAN_ADD_MISSES.fetch_add(1, Ordering::Relaxed);
                     let orig: FnCanTraitBeAdded =
                         unsafe { std::mem::transmute(ORIG_CAN_TRAIT_BE_ADDED.load(Ordering::Acquire)) };
-                    let res = unsafe {
-                        orig(this, creature, trait_id, current_counts, b_from_spawn, out_reason)
-                    };
+                    let res = unsafe { orig(this, creature, trait_id, current_counts, b_from_spawn, out_reason) };
                     if let Ok(mut g) = GENE_CACHE.lock() {
                         let c = g.get_or_insert_with(GeneCache::default);
                         if c.can_add_spawn.len() < 65536 {
@@ -589,17 +563,11 @@ unsafe extern "C" fn hook_can_trait_be_added_fast(
             }
         }
     }
-    let orig: FnCanTraitBeAdded =
-        unsafe { std::mem::transmute(ORIG_CAN_TRAIT_BE_ADDED.load(Ordering::Acquire)) };
+    let orig: FnCanTraitBeAdded = unsafe { std::mem::transmute(ORIG_CAN_TRAIT_BE_ADDED.load(Ordering::Acquire)) };
     unsafe { orig(this, creature, trait_id, current_counts, b_from_spawn, out_reason) }
 }
 
-type FnBpCustomData = unsafe extern "C" fn(
-    this: usize,
-    query_name: u64,
-    in_data: usize,
-    out_data: usize,
-) -> u8;
+type FnBpCustomData = unsafe extern "C" fn(this: usize, query_name: u64, in_data: usize, out_data: usize) -> u8;
 
 type FnCustomDataDtor = unsafe extern "C" fn(this: usize);
 
@@ -658,12 +626,7 @@ fn classify_dino_query(exe_base: usize, query_name: u64) -> u8 {
     0
 }
 
-unsafe extern "C" fn hook_gm_custom_data_fast(
-    this: usize,
-    query_name: u64,
-    in_data: usize,
-    out_data: usize,
-) -> u8 {
+unsafe extern "C" fn hook_gm_custom_data_fast(this: usize, query_name: u64, in_data: usize, out_data: usize) -> u8 {
     let exe_base = EXE_BASE.load(Ordering::Relaxed);
     let kind = classify_gm_query(exe_base, query_name);
 
@@ -681,8 +644,7 @@ unsafe extern "C" fn hook_gm_custom_data_fast(
                 }
             }
         }
-        let orig: FnBpCustomData =
-            unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
+        let orig: FnBpCustomData = unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
         let res = unsafe { orig(this, query_name, in_data, out_data) };
         let out_b = unsafe { *(out_data as *const u8) };
         if let Ok(mut g) = GENE_CACHE.lock() {
@@ -711,8 +673,7 @@ unsafe extern "C" fn hook_gm_custom_data_fast(
                         }
                     }
                 }
-                let orig: FnBpCustomData =
-                    unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
+                let orig: FnBpCustomData = unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
                 let res = unsafe { orig(this, query_name, in_data, out_data) };
                 let out_i = unsafe { *((out_data + 8) as *const i32) };
                 if let Ok(mut g) = GENE_CACHE.lock() {
@@ -725,17 +686,11 @@ unsafe extern "C" fn hook_gm_custom_data_fast(
         }
     }
 
-    let orig: FnBpCustomData =
-        unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
+    let orig: FnBpCustomData = unsafe { std::mem::transmute(ORIG_GM_CUSTOM_DATA.load(Ordering::Acquire)) };
     unsafe { orig(this, query_name, in_data, out_data) }
 }
 
-unsafe extern "C" fn hook_dino_custom_data_fast(
-    this: usize,
-    query_name: u64,
-    in_data: usize,
-    out_data: usize,
-) -> u8 {
+unsafe extern "C" fn hook_dino_custom_data_fast(this: usize, query_name: u64, in_data: usize, out_data: usize) -> u8 {
     let exe_base = EXE_BASE.load(Ordering::Relaxed);
     let kind = classify_dino_query(exe_base, query_name);
 
@@ -753,8 +708,7 @@ unsafe extern "C" fn hook_dino_custom_data_fast(
                 }
             }
         }
-        let orig: FnBpCustomData =
-            unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
+        let orig: FnBpCustomData = unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
         let res = unsafe { orig(this, query_name, in_data, out_data) };
         let out_i = unsafe { *((out_data + 8) as *const i32) };
         if let Ok(mut g) = GENE_CACHE.lock() {
@@ -790,8 +744,7 @@ unsafe extern "C" fn hook_dino_custom_data_fast(
         let tname = unsafe { *((in_data + 0x68) as *const u64) };
         let flag = unsafe { *((in_data + 0x308) as *const u8) };
 
-        let orig: FnBpCustomData =
-            unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
+        let orig: FnBpCustomData = unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
         let res = unsafe { orig(this, query_name, in_data, out_data) };
         let out_b = unsafe { *(out_data as *const u8) };
         if valid_ptr(cls) {
@@ -817,8 +770,7 @@ unsafe extern "C" fn hook_dino_custom_data_fast(
         return res;
     }
 
-    let orig: FnBpCustomData =
-        unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
+    let orig: FnBpCustomData = unsafe { std::mem::transmute(ORIG_DINO_CUSTOM_DATA.load(Ordering::Acquire)) };
     unsafe { orig(this, query_name, in_data, out_data) }
 }
 
@@ -835,10 +787,8 @@ static STAT_SPAWNER_SKIP_CHURN: AtomicU64 = AtomicU64::new(0);
 static STAT_SPAWNER_SKIP_FAILS: AtomicU64 = AtomicU64::new(0);
 static STAT_SPAWNER_DEFER_EMPTY: AtomicU64 = AtomicU64::new(0);
 static CACHED_GAME_MODE: AtomicUsize = AtomicUsize::new(0);
-static WP_STREAMING_ACTIVE: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-static DEFER_SPAWN_WHEN_EMPTY: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(true);
+static WP_STREAMING_ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static DEFER_SPAWN_WHEN_EMPTY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 /// Pure predicate: when `LandscapeGrid` is AlwaysLoaded, full terrain collision is resident
 /// map-wide so `ANPCZoneManager` should NOT defer spawns at 0 players (it populates distant biomes
@@ -1006,14 +956,12 @@ unsafe fn query_live_player_count(actor: usize) -> Option<i32> {
     if !valid_ptr(owner) {
         return None;
     }
-    let get_num: FnGetNumCustomActors =
-        unsafe { std::mem::transmute(base + funcs::GET_NUM_CUSTOM_ACTORS as usize) };
+    let get_num: FnGetNumCustomActors = unsafe { std::mem::transmute(base + funcs::GET_NUM_CUSTOM_ACTORS as usize) };
     Some(unsafe { get_num(owner, 8) })
 }
 
 unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
-    let orig: FnCheckIncreaseNpc =
-        unsafe { std::mem::transmute(ORIG_CHECK_INCREASE_NPC.load(Ordering::Acquire)) };
+    let orig: FnCheckIncreaseNpc = unsafe { std::mem::transmute(ORIG_CHECK_INCREASE_NPC.load(Ordering::Acquire)) };
     if !valid_ptr(this) {
         return unsafe { orig(this) };
     }
@@ -1029,8 +977,7 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
     if CACHED_GAME_MODE.load(Ordering::Relaxed) == 0 {
         let base = EXE_BASE.load(Ordering::Acquire);
         if base != 0 {
-            let get_world: FnActorGetWorld =
-                unsafe { std::mem::transmute(base + funcs::ACTOR_GET_WORLD as usize) };
+            let get_world: FnActorGetWorld = unsafe { std::mem::transmute(base + funcs::ACTOR_GET_WORLD as usize) };
             let world = unsafe { get_world(this) };
             if valid_ptr(world) {
                 let get_gm: FnGetShooterGameMode =
@@ -1071,9 +1018,8 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
         }
     }
 
-    let get_cur: FnGetCurrentNumNpc = unsafe {
-        std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::GET_CURRENT_NUM_NPC as usize)
-    };
+    let get_cur: FnGetCurrentNumNpc =
+        unsafe { std::mem::transmute(EXE_BASE.load(Ordering::Acquire) + funcs::GET_CURRENT_NUM_NPC as usize) };
     let cur = unsafe { get_cur(this) };
     let spawner_ptr = this as *const u8;
     let desired = unsafe { NPCZoneManager::use_desired_number_of_npc(spawner_ptr) }.unwrap_or(0);
@@ -1091,8 +1037,7 @@ unsafe extern "C" fn hook_check_increase_npc_smart(this: usize) -> u8 {
     match decision {
         SpawnerDecision::Run => {
             let ret = unsafe { orig(this) };
-            let after_total =
-                unsafe { NPCZoneManager::num_npc_spawned(spawner_ptr) }.unwrap_or(total_spawned);
+            let after_total = unsafe { NPCZoneManager::num_npc_spawned(spawner_ptr) }.unwrap_or(total_spawned);
             crate::boot_fixes::note_spawner_tick(ret != 0 || after_total != total_spawned);
             ret
         }
@@ -1337,22 +1282,23 @@ fn read_live_npc_census(exe_base: usize) -> Option<NpcCensus> {
     let active = unsafe { ShooterGameMode::npc_active_count(gm_ptr) }.unwrap_or(0);
     let live_total = unsafe { ShooterGameMode::npc_count(gm_ptr) }.unwrap_or(0);
     let hiber_mgr = unsafe { ShooterGameMode::hibernation_manager(gm_ptr) }.map_or(0, |p| p as usize);
-    let (arr_num, struct_num, free_num) =
-        if valid_ptr(hiber_mgr) && is_range_readable(hiber_mgr + 0x540, 0xA8) {
-            let a = unsafe { *((hiber_mgr + 0x540) as *const i32) };
-            let f = unsafe { *((hiber_mgr + 0x56C) as *const i32) };
-            let s = unsafe { *((hiber_mgr + 0x5E0) as *const i32) };
-            (a, s, f)
-        } else {
-            (0, 0, 0)
-        };
+    let (arr_num, struct_num, free_num) = if valid_ptr(hiber_mgr) && is_range_readable(hiber_mgr + 0x540, 0xA8) {
+        let a = unsafe { *((hiber_mgr + 0x540) as *const i32) };
+        let f = unsafe { *((hiber_mgr + 0x56C) as *const i32) };
+        let s = unsafe { *((hiber_mgr + 0x5E0) as *const i32) };
+        (a, s, f)
+    } else {
+        (0, 0, 0)
+    };
     let g_hiber_addr = exe_base + asa_abi::globals::G_HIBERNATION_ENABLED as usize;
     let g_hiber = if is_range_readable(g_hiber_addr, 4) {
         unsafe { *(g_hiber_addr as *const i32) }
     } else {
         -1
     };
-    Some(compute_npc_census(active, live_total, arr_num, struct_num, free_num, g_hiber))
+    Some(compute_npc_census(
+        active, live_total, arr_num, struct_num, free_num, g_hiber,
+    ))
 }
 
 pub fn flush_stats() {

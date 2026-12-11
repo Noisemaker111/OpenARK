@@ -11,10 +11,9 @@ use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Instant, UNIX_EPOCH};
 
 use crate::win32::{
-    CloseHandle, CreateFileMappingW, CreateFileW, FILE_FLAG_RANDOM_ACCESS, FILE_MAP_READ,
-    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ, GetFileSizeEx, HANDLE,
-    INVALID_HANDLE_VALUE, MapViewOfFile, OPEN_EXISTING, Overlapped, PAGE_READONLY, ReadFile,
-    UnmapViewOfFile,
+    CloseHandle, CreateFileMappingW, CreateFileW, FILE_FLAG_RANDOM_ACCESS, FILE_MAP_READ, FILE_SHARE_DELETE,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_READ, GetFileSizeEx, HANDLE, INVALID_HANDLE_VALUE, MapViewOfFile,
+    OPEN_EXISTING, Overlapped, PAGE_READONLY, ReadFile, UnmapViewOfFile,
 };
 
 pub const TOC_MAGIC: &[u8; 16] = b"-==--==--==--==-";
@@ -53,11 +52,7 @@ fn read_u64_le(b: &[u8], off: usize) -> Option<u64> {
 
 #[inline]
 fn read_u40_le(b: &[u8]) -> u64 {
-    (b[0] as u64)
-        | ((b[1] as u64) << 8)
-        | ((b[2] as u64) << 16)
-        | ((b[3] as u64) << 24)
-        | ((b[4] as u64) << 32)
+    (b[0] as u64) | ((b[1] as u64) << 8) | ((b[2] as u64) << 16) | ((b[3] as u64) << 24) | ((b[4] as u64) << 32)
 }
 
 #[inline]
@@ -83,8 +78,7 @@ pub struct UtocBlockTable {
 
 impl UtocBlockTable {
     pub fn open(utoc_path: &Path) -> Result<Self, String> {
-        let data = std::fs::read(utoc_path)
-            .map_err(|e| format!("read utoc {}: {e}", utoc_path.display()))?;
+        let data = std::fs::read(utoc_path).map_err(|e| format!("read utoc {}: {e}", utoc_path.display()))?;
         let name = utoc_path
             .file_stem()
             .and_then(|s| s.to_str())
@@ -101,10 +95,8 @@ impl UtocBlockTable {
         let entry_count = read_u32_le(data, 24).ok_or("truncated entry_count")? as usize;
         let block_count = read_u32_le(data, 28).ok_or("truncated block_count")? as usize;
         let block_entry_size = read_u32_le(data, 32).ok_or("truncated block_entry_size")? as usize;
-        let perfect_hash_seeds =
-            read_u32_le(data, 84).ok_or("truncated chunk_perfect_hash_seeds_count")? as usize;
-        let chunks_without_ph =
-            read_u32_le(data, 96).ok_or("truncated chunks_without_perfect_hash_count")? as usize;
+        let perfect_hash_seeds = read_u32_le(data, 84).ok_or("truncated chunk_perfect_hash_seeds_count")? as usize;
+        let chunks_without_ph = read_u32_le(data, 96).ok_or("truncated chunks_without_perfect_hash_count")? as usize;
 
         if block_entry_size < 12 {
             return Err(format!("invalid compressed_block_entry_size {block_entry_size}"));
@@ -146,10 +138,7 @@ impl UtocBlockTable {
         for i in 0..block_count {
             let (blk_off, comp_sz) = raw_blocks[i];
             let aligned = (comp_sz as u64 + 15) & !15;
-            let next_off = raw_blocks
-                .get(i + 1)
-                .map(|&(o, _)| o)
-                .unwrap_or(virtual_ucas_size);
+            let next_off = raw_blocks.get(i + 1).map(|&(o, _)| o).unwrap_or(virtual_ucas_size);
             let max_avail = next_off.saturating_sub(blk_off);
             let slot_len = aligned.min(max_avail).max(comp_sz as u64) as u32;
             blocks.push(UtocBlock {
@@ -246,16 +235,7 @@ impl CasMapping {
         }
         let mapped_len = file_size as u64;
 
-        let h_map = unsafe {
-            CreateFileMappingW(
-                h_file,
-                std::ptr::null_mut(),
-                PAGE_READONLY,
-                0,
-                0,
-                std::ptr::null(),
-            )
-        };
+        let h_map = unsafe { CreateFileMappingW(h_file, std::ptr::null_mut(), PAGE_READONLY, 0, 0, std::ptr::null()) };
         if h_map.is_null() {
             // File exists and is readable; keep file handle for overlapped ReadFile fallback.
             return Ok(Self {
@@ -307,11 +287,7 @@ impl CasMapping {
         };
         if !self.view_ptr.is_null() && end <= self.mapped_len {
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    self.view_ptr.add(disk_offset as usize),
-                    dst.as_mut_ptr(),
-                    dst.len(),
-                );
+                std::ptr::copy_nonoverlapping(self.view_ptr.add(disk_offset as usize), dst.as_mut_ptr(), dst.len());
             }
             return true;
         }
@@ -373,11 +349,7 @@ pub struct ParsedCasIndex {
 
 /// Parse compact checksummed `lru_index.bin` (written atomically by `asa-client-stream`).
 /// Rejects any truncated/corrupt buffer via magic + version + FNV-1a-64 trailer verification.
-pub fn parse_lru_index_bin(
-    bytes: &[u8],
-    container_name: &str,
-    block_count: usize,
-) -> Option<ParsedCasIndex> {
+pub fn parse_lru_index_bin(bytes: &[u8], container_name: &str, block_count: usize) -> Option<ParsedCasIndex> {
     if bytes.len() < 48 || &bytes[0..8] != CAS_BIN_MAGIC {
         return None;
     }
@@ -432,8 +404,7 @@ pub fn parse_lru_index_bin(
             let sz = read_u32_le(bytes, pos + 8)?;
             let off = read_u64_le(bytes, pos + 12)?;
             pos += 20;
-            if cid == want_cid && bi < block_count && sz > 0 && off.saturating_add(sz as u64) <= write_cursor
-            {
+            if cid == want_cid && bi < block_count && sz > 0 && off.saturating_add(sz as u64) <= write_cursor {
                 if slots[bi].size_bytes == 0 {
                     resident += 1;
                 }
@@ -473,8 +444,7 @@ fn find_bytes(hay: &[u8], needle: &[u8]) -> Option<usize> {
 fn parse_json_u64_field(obj: &[u8], key_pat: &[u8]) -> Option<u64> {
     let pos = find_bytes(obj, key_pat)?;
     let mut i = pos + key_pat.len();
-    while i < obj.len() && (obj[i] == b' ' || obj[i] == b'\t' || obj[i] == b'\r' || obj[i] == b'\n')
-    {
+    while i < obj.len() && (obj[i] == b' ' || obj[i] == b'\t' || obj[i] == b'\r' || obj[i] == b'\n') {
         i += 1;
     }
     let start = i;
@@ -494,8 +464,7 @@ fn parse_json_u64_field(obj: &[u8], key_pat: &[u8]) -> Option<u64> {
 fn parse_json_str_field<'a>(obj: &'a [u8], key_pat: &[u8]) -> Option<&'a str> {
     let pos = find_bytes(obj, key_pat)?;
     let mut i = pos + key_pat.len();
-    while i < obj.len() && (obj[i] == b' ' || obj[i] == b'\t' || obj[i] == b'\r' || obj[i] == b'\n')
-    {
+    while i < obj.len() && (obj[i] == b' ' || obj[i] == b'\t' || obj[i] == b'\r' || obj[i] == b'\n') {
         i += 1;
     }
     if i >= obj.len() || obj[i] != b'"' {
@@ -514,15 +483,9 @@ fn parse_json_str_field<'a>(obj: &'a [u8], key_pat: &[u8]) -> Option<&'a str> {
 
 /// Zero-dependency single-pass scanner for `lru_index.json` (used as fallback when `lru_index.bin`
 /// has not yet been generated by `asa-client-stream`, e.g. pre-existing `stream-cache` folders).
-pub fn parse_lru_index_json(
-    bytes: &[u8],
-    container_name: &str,
-    block_count: usize,
-) -> Option<ParsedCasIndex> {
+pub fn parse_lru_index_json(bytes: &[u8], container_name: &str, block_count: usize) -> Option<ParsedCasIndex> {
     // Reject truncated JSON cleanly.
-    let trimmed_end = bytes
-        .iter()
-        .rposition(|&b| !b.is_ascii_whitespace())?;
+    let trimmed_end = bytes.iter().rposition(|&b| !b.is_ascii_whitespace())?;
     if bytes[trimmed_end] != b'}' {
         return None;
     }
@@ -669,8 +632,8 @@ impl LocalCasReader {
             utoc.virtual_ucas_size
         };
 
-        let initial = Self::load_snapshot(cache_dir, &container_name, utoc.blocks.len(), None)
-            .unwrap_or_else(|| CasSnapshot {
+        let initial =
+            Self::load_snapshot(cache_dir, &container_name, utoc.blocks.len(), None).unwrap_or_else(|| CasSnapshot {
                 stamp: IndexFileStamp::default(),
                 slots: vec![CasSlot::default(); utoc.blocks.len()],
                 resident_blocks: 0,
@@ -703,10 +666,7 @@ impl LocalCasReader {
     }
 
     pub fn resident_blocks(&self) -> usize {
-        self.snapshot
-            .read()
-            .map(|s| s.resident_blocks)
-            .unwrap_or(0)
+        self.snapshot.read().map(|s| s.resident_blocks).unwrap_or(0)
     }
 
     pub fn is_mapped(&self) -> bool {
@@ -783,12 +743,9 @@ impl LocalCasReader {
         self.last_stat_ms.store(now_ms, Ordering::Release);
 
         let cur_stamp = self.snapshot.read().ok().map(|s| s.stamp);
-        if let Some(new_snap) = Self::load_snapshot(
-            &self.cache_dir,
-            &self.container_name,
-            self.utoc.blocks.len(),
-            cur_stamp,
-        ) {
+        if let Some(new_snap) =
+            Self::load_snapshot(&self.cache_dir, &self.container_name, self.utoc.blocks.len(), cur_stamp)
+        {
             if let Ok(mut w) = self.snapshot.write() {
                 *w = Arc::new(new_snap);
                 self.reloads.fetch_add(1, Ordering::AcqRel);
@@ -896,13 +853,7 @@ impl LocalCasReader {
             Ok(g) => Arc::clone(&*g),
             Err(_) => return LocalCasOutcome::Miss,
         };
-        if self.try_read_from_snapshot(
-            &snap,
-            offset,
-            req_end,
-            blocks_range.clone(),
-            &mut dst[..avail],
-        ) {
+        if self.try_read_from_snapshot(&snap, offset, req_end, blocks_range.clone(), &mut dst[..avail]) {
             return LocalCasOutcome::Hit(avail);
         }
 
@@ -912,13 +863,7 @@ impl LocalCasReader {
             if let Ok(g) = self.snapshot.read() {
                 let fresh = Arc::clone(&*g);
                 drop(g);
-                if self.try_read_from_snapshot(
-                    &fresh,
-                    offset,
-                    req_end,
-                    blocks_range,
-                    &mut dst[..avail],
-                ) {
+                if self.try_read_from_snapshot(&fresh, offset, req_end, blocks_range, &mut dst[..avail]) {
                     return LocalCasOutcome::Hit(avail);
                 }
             }
@@ -1008,11 +953,28 @@ mod tests {
 
     #[test]
     fn bin_index_parser_rejects_corrupt_checksum_and_accepts_valid() {
-        let mut bin = build_bin_index("blocks.cas", "pakchunk99-Windows", 2048, &[(0, 1024, 0), (1, 1024, 1024)]);
+        let mut bin = build_bin_index(
+            "blocks.cas",
+            "pakchunk99-Windows",
+            2048,
+            &[(0, 1024, 0), (1, 1024, 1024)],
+        );
         let parsed = parse_lru_index_bin(&bin, "pakchunk99-Windows", 4).expect("valid bin");
         assert_eq!(parsed.resident_blocks, 2);
-        assert_eq!(parsed.slots[0], CasSlot { disk_offset: 0, size_bytes: 1024 });
-        assert_eq!(parsed.slots[1], CasSlot { disk_offset: 1024, size_bytes: 1024 });
+        assert_eq!(
+            parsed.slots[0],
+            CasSlot {
+                disk_offset: 0,
+                size_bytes: 1024
+            }
+        );
+        assert_eq!(
+            parsed.slots[1],
+            CasSlot {
+                disk_offset: 1024,
+                size_bytes: 1024
+            }
+        );
 
         // Corrupt 1 byte -> must reject cleanly (0 torn metadata accepted!)
         bin[20] ^= 0xFF;

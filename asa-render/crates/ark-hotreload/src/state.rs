@@ -35,8 +35,7 @@ impl StateBag {
     }
 
     pub fn get_str(&self, key: &str) -> Option<String> {
-        self.get_bytes(key)
-            .and_then(|b| String::from_utf8(b).ok())
+        self.get_bytes(key).and_then(|b| String::from_utf8(b).ok())
     }
 
     pub fn set_u64(&self, key: impl Into<String>, value: u64) {
@@ -158,11 +157,7 @@ pub unsafe extern "C" fn c_state_set(
 ///
 /// # Safety
 /// `bag` must point to a valid [`StateBag`] and `key_ptr` must be valid for `key_len` bytes.
-pub unsafe extern "C" fn c_state_remove(
-    bag: *mut c_void,
-    key_ptr: *const u8,
-    key_len: usize,
-) -> i32 {
+pub unsafe extern "C" fn c_state_remove(bag: *mut c_void, key_ptr: *const u8, key_len: usize) -> i32 {
     if bag.is_null() || key_ptr.is_null() {
         return STATE_INVALID_ARG;
     }

@@ -8,10 +8,9 @@ use std::time::Instant;
 
 use crate::codec::{Codec, compress_block, io_hash_blake3_160};
 use crate::utoc::{
-    COMPRESSED_BLOCK_ENTRY_SIZE, COMPRESSION_METHOD_NAME_LEN, CONTAINER_FLAG_COMPRESSED,
-    CONTAINER_FLAG_INDEXED, ChunkType, CompressedBlockEntry, DEFAULT_COMPRESSION_BLOCK_SIZE,
-    DirectoryFile, IoChunkId, OffsetAndLength, TocEntryMeta, UTOC_HEADER_SIZE, UTOC_VERSION_V8,
-    Utoc, UtocHeader, build_perfect_hash_reordered,
+    COMPRESSED_BLOCK_ENTRY_SIZE, COMPRESSION_METHOD_NAME_LEN, CONTAINER_FLAG_COMPRESSED, CONTAINER_FLAG_INDEXED,
+    ChunkType, CompressedBlockEntry, DEFAULT_COMPRESSION_BLOCK_SIZE, DirectoryFile, IoChunkId, OffsetAndLength,
+    TocEntryMeta, UTOC_HEADER_SIZE, UTOC_VERSION_V8, Utoc, UtocHeader, build_perfect_hash_reordered,
 };
 
 /// Declarative filter rules for shrinking an ASA IoStore container.
@@ -104,9 +103,7 @@ impl StripPolicy {
             return true;
         }
         let lower = path.to_ascii_lowercase();
-        if !self.keep_only_prefixes.is_empty()
-            && !self.keep_only_prefixes.iter().any(|p| lower.starts_with(p))
-        {
+        if !self.keep_only_prefixes.is_empty() && !self.keep_only_prefixes.iter().any(|p| lower.starts_with(p)) {
             return false;
         }
         if self.drop_prefixes.iter().any(|p| lower.starts_with(p)) {
@@ -188,11 +185,7 @@ pub fn canonical_bc_mip_chain(
 
 /// Strip top `drop_count` mips from a texture mip chain while respecting a minimum resolution floor
 /// (`min_dim`, e.g., 512 or 1024 so small UI icons/LUTs are never degraded) and re-basing bulk offsets.
-pub fn strip_top_mips(
-    chain: &TextureMipChain,
-    max_dim: u32,
-    drop_count: u8,
-) -> MipStripResult {
+pub fn strip_top_mips(chain: &TextureMipChain, max_dim: u32, drop_count: u8) -> MipStripResult {
     let original_bytes: u64 = chain.mips.iter().map(|m| m.bulk_size).sum();
     let mut to_drop = 0usize;
     for (idx, mip) in chain.mips.iter().enumerate() {
@@ -282,21 +275,14 @@ pub fn repack_container(
 ) -> Result<RepackStats, String> {
     let t0 = Instant::now();
     let in_utoc = Utoc::from_file(in_utoc_path)?;
-    let in_utoc_bytes = std::fs::metadata(in_utoc_path)
-        .map_err(|e| e.to_string())?
-        .len();
-    let in_ucas_bytes = std::fs::metadata(in_ucas_path)
-        .map_err(|e| e.to_string())?
-        .len();
+    let in_utoc_bytes = std::fs::metadata(in_utoc_path).map_err(|e| e.to_string())?.len();
+    let in_ucas_bytes = std::fs::metadata(in_ucas_path).map_err(|e| e.to_string())?.len();
     let mut in_ucas = File::open(in_ucas_path).map_err(|e| e.to_string())?;
 
     // Map toc_entry_index -> file path(s) from DirectoryIndex.
     let mut idx_to_paths: HashMap<u32, Vec<String>> = HashMap::new();
     for f in &in_utoc.files {
-        idx_to_paths
-            .entry(f.toc_entry_index)
-            .or_default()
-            .push(f.path.clone());
+        idx_to_paths.entry(f.toc_entry_index).or_default().push(f.path.clone());
     }
 
     let mut kept_orig_indices: Vec<usize> = Vec::new();
@@ -316,10 +302,7 @@ pub fn repack_container(
     }
 
     // Build reordered perfect hash for kept chunks so UE5 resolves every chunk in O(1).
-    let kept_ids_raw: Vec<IoChunkId> = kept_orig_indices
-        .iter()
-        .map(|&i| in_utoc.chunk_ids[i])
-        .collect();
+    let kept_ids_raw: Vec<IoChunkId> = kept_orig_indices.iter().map(|&i| in_utoc.chunk_ids[i]).collect();
     let (perm, seeds, overflow) = build_perfect_hash_reordered(&kept_ids_raw);
     let ordered_orig: Vec<usize> = perm.iter().map(|&p| kept_orig_indices[p]).collect();
 
@@ -475,12 +458,8 @@ pub fn repack_container(
     };
     out_utoc.write_to_file(out_utoc_path)?;
 
-    let output_utoc_bytes = std::fs::metadata(out_utoc_path)
-        .map_err(|e| e.to_string())?
-        .len();
-    let output_ucas_bytes = std::fs::metadata(out_ucas_path)
-        .map_err(|e| e.to_string())?
-        .len();
+    let output_utoc_bytes = std::fs::metadata(out_utoc_path).map_err(|e| e.to_string())?.len();
+    let output_ucas_bytes = std::fs::metadata(out_ucas_path).map_err(|e| e.to_string())?.len();
 
     let mut verified_chunks = 0usize;
     if verify_roundtrip {
@@ -563,12 +542,10 @@ mod tests {
 
     #[test]
     fn repack_real_ue583_pakchunk11_zstd_and_strip_roundtrip() {
-        let in_utoc = Path::new(
-            r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk11-WindowsServer.utoc",
-        );
-        let in_ucas = Path::new(
-            r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk11-WindowsServer.ucas",
-        );
+        let in_utoc =
+            Path::new(r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk11-WindowsServer.utoc");
+        let in_ucas =
+            Path::new(r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk11-WindowsServer.ucas");
         if !in_utoc.exists() {
             return;
         }

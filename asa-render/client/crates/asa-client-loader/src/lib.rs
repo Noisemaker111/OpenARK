@@ -18,14 +18,14 @@ pub mod lifecycle;
 pub mod local_cas;
 pub mod mem_fixes;
 pub mod version_proxy;
-pub mod vucas_bridge;
-mod win32;
 #[cfg(windows)]
 mod view_family;
+pub mod vucas_bridge;
+mod win32;
 
 use win32::{
-    DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, DisableThreadLibraryCalls, GetCommandLineW,
-    GetModuleFileNameW, GetModuleHandleW, HMODULE,
+    DLL_PROCESS_ATTACH, DLL_PROCESS_DETACH, DisableThreadLibraryCalls, GetCommandLineW, GetModuleFileNameW,
+    GetModuleHandleW, HMODULE,
 };
 
 static BOOT: OnceLock<Instant> = OnceLock::new();
@@ -37,11 +37,7 @@ pub enum GateDecision {
     Denied(&'static str),
 }
 
-pub fn evaluate_client_gate(
-    exe_path: &str,
-    cmdline: &str,
-    loaded_modules: &[&str],
-) -> GateDecision {
+pub fn evaluate_client_gate(exe_path: &str, cmdline: &str, loaded_modules: &[&str]) -> GateDecision {
     let exe_low = exe_path.to_ascii_lowercase();
     if !exe_low.ends_with("arkascended.exe") {
         return GateDecision::Denied("not ArkAscended.exe");
@@ -123,9 +119,7 @@ static mut ORIG_EP_BYTES: [u8; 14] = [0u8; 14];
 extern "system" fn loader_bootstrap() -> usize {
     let ep = ORIG_EP_ADDR.load(Ordering::Acquire);
     if ep != 0 {
-        let orig = unsafe {
-            std::slice::from_raw_parts(std::ptr::addr_of!(ORIG_EP_BYTES) as *const u8, 14)
-        };
+        let orig = unsafe { std::slice::from_raw_parts(std::ptr::addr_of!(ORIG_EP_BYTES) as *const u8, 14) };
         let _ = unsafe { hook_registry::patch_code(ep as *mut u8, orig) };
     }
     lifecycle::init_loader_once();
@@ -163,11 +157,7 @@ fn install_entry_trampoline() {
     }
     let ep = base + ep_rva;
     unsafe {
-        std::ptr::copy_nonoverlapping(
-            ep as *const u8,
-            std::ptr::addr_of_mut!(ORIG_EP_BYTES) as *mut u8,
-            14,
-        );
+        std::ptr::copy_nonoverlapping(ep as *const u8, std::ptr::addr_of_mut!(ORIG_EP_BYTES) as *mut u8, 14);
         ORIG_EP_ADDR.store(ep, Ordering::Release);
         let mut jmp = [0u8; 14];
         hook_registry::write_abs_jmp14(jmp.as_mut_ptr(), entry_trampoline as *const () as usize);

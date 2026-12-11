@@ -155,9 +155,7 @@ impl LoopbackHttpUcasServer {
 
         // Pre-populate RAM block cache (same as `asa-client-stream` hot RAM tier!) so HTTP benchmark
         // measures pure localhost TCP/HTTP IPC overhead with zero disk stalls.
-        let prebuilt: Arc<Vec<Vec<u8>>> = Arc::new(
-            (0..specs.len()).map(synth_block_slot).collect(),
-        );
+        let prebuilt: Arc<Vec<Vec<u8>>> = Arc::new((0..specs.len()).map(synth_block_slot).collect());
 
         let join = thread::spawn(move || {
             while !stop_bg.load(Ordering::Relaxed) {
@@ -192,9 +190,7 @@ impl LoopbackHttpUcasServer {
                                         if k.trim().eq_ignore_ascii_case("range") {
                                             if let Some(spec) = v.trim().strip_prefix("bytes=") {
                                                 if let Some((s, e)) = spec.split_once('-') {
-                                                    if let (Ok(sv), Ok(ev)) =
-                                                        (s.parse::<u64>(), e.parse::<u64>())
-                                                    {
+                                                    if let (Ok(sv), Ok(ev)) = (s.parse::<u64>(), e.parse::<u64>()) {
                                                         range = Some((sv, ev));
                                                     }
                                                 }
@@ -340,10 +336,7 @@ unsafe extern "C" fn http_reader_cb(
 
 #[test]
 fn local_cas_direct_read_parity_and_1000x256kib_speedup_benchmark() {
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "asa_local_cas_bench_{}",
-        std::process::id()
-    ));
+    let tmp_dir = std::env::temp_dir().join(format!("asa_local_cas_bench_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp_dir);
     std::fs::create_dir_all(&tmp_dir).unwrap();
 
@@ -368,13 +361,7 @@ fn local_cas_direct_read_parity_and_1000x256kib_speedup_benchmark() {
         entries.push((bi as u32, BLOCK_SLOT_LEN, off));
     }
     std::fs::write(&cas_path, &cas_data).unwrap();
-    let bin_idx = encode_bin_index(
-        "blocks.cas",
-        "pakchunk99-Windows",
-        1,
-        cas_data.len() as u64,
-        &entries,
-    );
+    let bin_idx = encode_bin_index("blocks.cas", "pakchunk99-Windows", 1, cas_data.len() as u64, &entries);
     std::fs::write(cache_dir.join(CAS_BIN_INDEX_FILENAME), &bin_idx).unwrap();
 
     // Start localhost HTTP/1.1 keep-alive fallback server
@@ -454,10 +441,7 @@ fn local_cas_direct_read_parity_and_1000x256kib_speedup_benchmark() {
     let miss_off = 60u64 * (BLOCK_SLOT_LEN as u64) + 123;
     let miss_len = 100_000usize;
     let mut miss_buf = vec![0u8; miss_len];
-    assert_eq!(
-        bridge.read_at(handle, miss_off, &mut miss_buf).unwrap(),
-        Some(miss_len)
-    );
+    assert_eq!(bridge.read_at(handle, miss_off, &mut miss_buf).unwrap(), Some(miss_len));
     assert_eq!(miss_buf, expected_ucas_range(&specs, miss_off, miss_len));
     assert_eq!(
         srv.requests.load(Ordering::Relaxed),
@@ -482,13 +466,7 @@ fn local_cas_direct_read_parity_and_1000x256kib_speedup_benchmark() {
         }
         f.flush().unwrap();
     }
-    let bin_idx_v2 = encode_bin_index(
-        "blocks.cas",
-        "pakchunk99-Windows",
-        2,
-        cas_data.len() as u64,
-        &entries,
-    );
+    let bin_idx_v2 = encode_bin_index("blocks.cas", "pakchunk99-Windows", 2, cas_data.len() as u64, &entries);
     // Ensure mtime advances cleanly on Windows coarse NTFS timers if needed, plus len changed (+80 bytes).
     let tmp_idx = cache_dir.join("lru_index.bin.tmp");
     std::fs::write(&tmp_idx, &bin_idx_v2).unwrap();
