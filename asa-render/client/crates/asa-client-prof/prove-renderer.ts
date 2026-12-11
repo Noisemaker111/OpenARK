@@ -1,7 +1,7 @@
 // Hidden TheIsland_WP renderer ingress A/B proof on an isolated ASA install.
 import {
   copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync,
-  readFileSync, rmSync, symlinkSync, watch, writeFileSync,
+  readFileSync, renameSync, rmSync, symlinkSync, watch, writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -41,6 +41,8 @@ export type RealShaderCutoverTelemetry = {
   last_error: string | null;
   vram_guard_skips?: number;
   pass_allowlist_filtered?: number;
+  vis_culled_draws?: number;
+  vis_culled_passes?: number;
 };
 
 export type RealShaderPassReceipt = {
@@ -238,6 +240,10 @@ export const DEFAULT_SETTLEMENT_STABLE_WINDOWS = 2;
 export type ProveRendererCliOptions = {
   onlyPlan: boolean; smoke: boolean; allowLintFail: boolean;
   realShaderCutover: boolean; shadowVerify: boolean; maxShadowPasses?: number;
+  /** `--native-baseline`: stock native run (cutover + vis-cull explicitly OFF) measuring baseline FPS/VRAM/RAM. */
+  nativeBaseline: boolean;
+  /** `--uncapped`: omit the `-FPS=60` clarity cap (Phase 3 · Track 4 speed benchmarks only). */
+  uncapped: boolean;
   vkPipelineDllPath?: string;
   baselinePngPath?: string; captureD3d12: boolean; passFilter?: string;
   rtReadback: boolean; captureFrameIndex?: number;
@@ -369,6 +375,8 @@ export function parseCliArgs(
   let passLadderRequested = false;
   let passLadderRaw = "";
   let outPath: string | undefined;
+  let nativeBaseline = false;
+  let uncapped = false;
 
   const takeValue = (flag: string, idx: number): string => {
     const val = argv[idx + 1];
@@ -435,7 +443,9 @@ export function parseCliArgs(
       if (!v.trim()) throw new Failure("invalid --pass-ladder: (empty spec)");
       passLadderRequested = true;
       passLadderRaw = v;
-    } else if (arg === "--out") { outPath = takeValue("--out", i); i++; }
+    } else if (arg === "--native-baseline") nativeBaseline = true;
+    else if (arg === "--uncapped") uncapped = true;
+    else if (arg === "--out") { outPath = takeValue("--out", i); i++; }
     else if (arg.startsWith("--out=")) {
       const v = arg.slice("--out=".length);
       if (!v.trim()) throw new Failure("--out requires a non-empty path");
@@ -452,13 +462,28 @@ export function parseCliArgs(
   }
   const shadowRequested = shadowVerifyFlag || passLadderRequested;
 
+  if (nativeBaseline && captureD3d12) {
+    throw new Failure("--native-baseline cannot be combined with --capture-d3d12 (stock baseline run only)");
+  }
+  if (nativeBaseline && passLadderRequested) {
+    throw new Failure("--native-baseline cannot be combined with --pass-ladder (stock baseline run only)");
+  }
+  if (nativeBaseline && shadowRequested) {
+    throw new Failure("--native-baseline cannot be combined with --shadow-verify (stock baseline run only)");
+  }
+  if (nativeBaseline && realShaderFlag) {
+    throw new Failure("--native-baseline cannot be combined with --real-shader-cutover (cutover is strictly OFF in baseline mode)");
+  }
+  if (nativeBaseline && env.ASA_REAL_SHADER_CUTOVER === "1") {
+    throw new Failure("--native-baseline conflicts with ASA_REAL_SHADER_CUTOVER=1 (unset it or drop --native-baseline)");
+  }
   if (shadowRequested && captureD3d12) {
     throw new Failure("--shadow-verify requires --real-shader-cutover (cannot combine with --capture-d3d12)");
   }
   if (realShaderFlag && captureD3d12) {
     throw new Failure("--real-shader-cutover cannot be combined with --capture-d3d12");
   }
-  const realShaderCutover = !captureD3d12 && (realShaderFlag || shadowRequested || env.ASA_REAL_SHADER_CUTOVER === "1");
+  const realShaderCutover = !captureD3d12 && !nativeBaseline && (realShaderFlag || shadowRequested || env.ASA_REAL_SHADER_CUTOVER === "1");
   const shadowVerify = realShaderCutover && (shadowRequested || env.ASA_REAL_SHADER_SHADOW_MODE === "1");
   if (maxShadowPasses === undefined && realShaderCutover && env.ASA_REAL_SHADER_MAX_SHADOW_PASSES) {
     maxShadowPasses = parseNonNegInt("ASA_REAL_SHADER_MAX_SHADOW_PASSES", env.ASA_REAL_SHADER_MAX_SHADOW_PASSES);
@@ -466,11 +491,11 @@ export function parseCliArgs(
   if (minVramMb === undefined && env.ASA_REAL_SHADER_MIN_VRAM_MB?.trim()) {
     minVramMb = parseNonNegInt("ASA_REAL_SHADER_MIN_VRAM_MB", env.ASA_REAL_SHADER_MIN_VRAM_MB);
   }
-  if (!captureD3d12 && !realShaderCutover) {
-    throw new Failure("prove-renderer requires --capture-d3d12 or --real-shader-cutover (legacy renderer mode deleted in Phase 2 Track 5)");
+  if (!captureD3d12 && !realShaderCutover && !nativeBaseline) {
+    throw new Failure("prove-renderer requires --capture-d3d12 or --real-shader-cutover (legacy renderer mode deleted in Phase 2 Track 5; use --native-baseline for a stock baseline run)");
   }
   return {
-    onlyPlan, smoke, allowLintFail, realShaderCutover, shadowVerify, maxShadowPasses,
+    onlyPlan, smoke, allowLintFail, realShaderCutover, shadowVerify, maxShadowPasses, nativeBaseline, uncapped,
     vkPipelineDllPath, baselinePngPath, captureD3d12, passFilter, rtReadback, captureFrameIndex,
     maxCameraDriftCm, maxCameraRotDeg, passAllowlist, minVramMb, crashBreadcrumbPath,
     passLadder,
@@ -508,6 +533,7 @@ export function buildClientEnv(opts: {
   vkPipelineDll?: string; receiptsOutPath?: string; crashBreadcrumbPath?: string;
   cli: Pick<ProveRendererCliOptions, "captureD3d12" | "passFilter" | "rtReadback" | "captureFrameIndex"> & {
     realShaderCutover?: boolean;
+    nativeBaseline?: boolean;
     shadowVerify?: boolean;
     maxShadowPasses?: number;
     passAllowlist?: string;
@@ -517,6 +543,18 @@ export function buildClientEnv(opts: {
   parentEnv?: Record<string, string | undefined>;
 }): Record<string, string> {
   const parentEnv = opts.parentEnv ?? process.env;
+  if (opts.cli.nativeBaseline) {
+    // Stock native baseline: same telemetry/capture hooks as the capture mode,
+    // but real-shader cutover and vis-cull are explicitly OFF (never inherited
+    // from an armed parent env), and no Vulkan pipeline DLL is deployed.
+    return {
+      ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+      ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: "native_baseline",
+      ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+      ASA_REAL_SHADER_CUTOVER: "0",
+      ASA_REAL_SHADER_VIS_CULL: "0",
+    };
+  }
   if (opts.cli.realShaderCutover) {
     const deployedDll = opts.vkPipelineDll
       ?? path.join(opts.outputDir, "game", "ShooterGame", "Binaries", "Win64", "ark_vk_pipeline.dll");
@@ -1174,6 +1212,208 @@ export function assertPassLadderPassed(receipt: PassLadderReceipt, allowLintFail
   throw new Failure(message);
 }
 
+/**
+ * `-FPS` game-arg cap for a live run. Visual-clarity proofs (real-shader
+ * cutover and native baseline) default to `-FPS=60` so they never monopolize
+ * the GPU; `--uncapped` (Phase 3 · Track 4 speed benchmarks) omits the cap
+ * entirely. D3D12 capture runs were never capped.
+ */
+export function resolveFpsCapArgs(
+  cli: Pick<ProveRendererCliOptions, "captureD3d12" | "realShaderCutover" | "nativeBaseline" | "uncapped">,
+): string[] {
+  if (cli.uncapped || cli.captureD3d12) return [];
+  return cli.realShaderCutover || cli.nativeBaseline ? ["-FPS=60"] : [];
+}
+
+// ---------------------------------------------------------------------------
+// Canonical bench receipt (`--out`) for `bench-real-shader.ts`
+// (Phase 3 · Track 4 paired Native-vs-OpenARK benchmarks). Field names match
+// `parseProveRendererReceipt` in `asa-render/tools/bench-real-shader.ts`
+// exactly: every metric is a finite number under `metrics`, plus an `e010`
+// verdict block. Metrics are aggregated from real telemetry windows only —
+// a field no window reported fails closed instead of being invented.
+// ---------------------------------------------------------------------------
+
+export type BenchReceiptMetrics = {
+  fps_avg: number;
+  fps_1pct_low: number;
+  frame_ms_p50: number;
+  frame_ms_p95: number;
+  frame_ms_p99: number;
+  hitch_count_gt25ms: number;
+  peak_vram_mb: number;
+  peak_ram_mb: number;
+  vk_pipeline_cache_hit_pct: number;
+  vis_culled_passes: number;
+  vis_culled_draws: number;
+};
+
+export type BenchReceiptE010 = {
+  passed: boolean;
+  delta_e_mean: number;
+  ssim: number;
+  failed_tiles: number;
+};
+
+export type BenchReceipt = {
+  schema_version: 1;
+  mode: "native-baseline" | "real-shader-cutover";
+  fps_capped: boolean;
+  metrics: BenchReceiptMetrics;
+  e010: BenchReceiptE010;
+  crashed: false;
+  tdr: false;
+};
+
+/** Structural view of one telemetry `window` record (fields the bench receipt aggregates). */
+export type BenchTelemetryWindow = {
+  frames?: number;
+  mean_fps?: number;
+  low_1pct_fps?: number;
+  p50_ms?: number;
+  p95_ms?: number;
+  p99_ms?: number;
+  hitches_25ms?: number;
+  vram_local_mb?: number;
+  peak_ws_mb?: number;
+  real_shader_cutover?: {
+    vis_culled_passes?: number;
+    vis_culled_draws?: number;
+  };
+};
+
+function benchRound4(v: number): number {
+  return Math.round(v * 10000) / 10000;
+}
+
+/**
+ * Builds the canonical `--out` bench receipt from telemetry windows.
+ * Aggregation: FPS/frametime percentiles are frames-weighted means across
+ * windows; hitches sum; VRAM/RAM take the peak; vis-cull counters come from
+ * the latest window carrying real-shader telemetry (0 when cutover/vis-cull
+ * never armed, e.g. the native baseline). `vk_pipeline_cache_hit_pct` has no
+ * client telemetry source yet, so it defaults to 0 (stock native legitimately
+ * reports 0: no Vulkan pipeline cache exists on that path) unless the caller
+ * supplies a measured value. E010 comes from the parity lint; in native
+ * baseline mode there is no Vulkan output to diff, so the verdict is the
+ * identity self-comparison (native defines truth). Cutover without a lint
+ * fails closed — speed is never reported without a parity verdict.
+ */
+export function buildBenchReceipt(opts: {
+  mode: BenchReceipt["mode"];
+  uncapped?: boolean;
+  windows: BenchTelemetryWindow[];
+  parityLint?: ParityLintSummary;
+  vkPipelineCacheHitPct?: number;
+}): BenchReceipt {
+  const windows = opts.windows ?? [];
+  const finiteValues = (pick: (w: BenchTelemetryWindow) => number | undefined): number[] =>
+    windows.map(pick).filter((v): v is number => typeof v === "number" && Number.isFinite(v));
+  const weightedMean = (label: string, pick: (w: BenchTelemetryWindow) => number | undefined): number => {
+    let weightedSum = 0;
+    let weightTotal = 0;
+    for (const w of windows) {
+      const v = pick(w);
+      if (typeof v !== "number" || !Number.isFinite(v)) continue;
+      const weight = typeof w.frames === "number" && Number.isFinite(w.frames) && w.frames > 0 ? w.frames : 1;
+      weightedSum += v * weight;
+      weightTotal += weight;
+    }
+    if (weightTotal === 0) {
+      throw new Failure(`bench receipt: no telemetry window reported ${label} (cannot fabricate benchmark metrics)`);
+    }
+    return benchRound4(weightedSum / weightTotal);
+  };
+  const peak = (label: string, pick: (w: BenchTelemetryWindow) => number | undefined): number => {
+    const values = finiteValues(pick);
+    if (values.length === 0) {
+      throw new Failure(`bench receipt: no telemetry window reported ${label} (cannot fabricate benchmark metrics)`);
+    }
+    return Math.max(...values);
+  };
+
+  if (opts.vkPipelineCacheHitPct !== undefined
+    && (typeof opts.vkPipelineCacheHitPct !== "number" || !Number.isFinite(opts.vkPipelineCacheHitPct))) {
+    throw new Failure(`bench receipt: vkPipelineCacheHitPct must be a finite number (got ${JSON.stringify(opts.vkPipelineCacheHitPct)})`);
+  }
+
+  let visCulledPasses = 0;
+  let visCulledDraws = 0;
+  for (let i = windows.length - 1; i >= 0; i--) {
+    const tel = windows[i]?.real_shader_cutover;
+    if (!tel) continue;
+    for (const [label, value] of [["vis_culled_passes", tel.vis_culled_passes], ["vis_culled_draws", tel.vis_culled_draws]] as const) {
+      if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value))) {
+        throw new Failure(`bench receipt: telemetry ${label} is not a finite number (got ${JSON.stringify(value)})`);
+      }
+    }
+    visCulledPasses = tel.vis_culled_passes ?? 0;
+    visCulledDraws = tel.vis_culled_draws ?? 0;
+    break;
+  }
+
+  let e010: BenchReceiptE010;
+  if (opts.parityLint) {
+    const lint = opts.parityLint;
+    const failedTiles = lint.pixelDiff?.failing_tile_count;
+    const whole = lint.pixelDiff?.whole_frame;
+    if (failedTiles === undefined || !whole
+      || !Number.isFinite(whole.delta_e_mean) || !Number.isFinite(whole.ssim)) {
+      throw new Failure("bench receipt: parity lint carries no pixel-diff E010 verdict (refusing to report speed without parity)");
+    }
+    const strictFailed = lint.strictFailed || lint.missing === true || lint.error !== undefined || (lint.errorCount ?? 0) > 0;
+    e010 = {
+      passed: !strictFailed && failedTiles === 0 && !(lint.errorCodes ?? []).includes("E010"),
+      delta_e_mean: whole.delta_e_mean,
+      ssim: whole.ssim,
+      failed_tiles: failedTiles,
+    };
+  } else if (opts.mode === "native-baseline") {
+    // Native baseline is the reference itself: comparing it against itself is
+    // the identity diff (0 ΔE, SSIM 1, no failing tiles) by construction.
+    e010 = { passed: true, delta_e_mean: 0, ssim: 1, failed_tiles: 0 };
+  } else {
+    throw new Failure("bench receipt: real-shader-cutover mode requires a parityLint E010 verdict (refusing to report speed without parity)");
+  }
+
+  return {
+    schema_version: 1,
+    mode: opts.mode,
+    fps_capped: !opts.uncapped,
+    metrics: {
+      fps_avg: weightedMean("mean_fps", (w) => w.mean_fps),
+      fps_1pct_low: weightedMean("low_1pct_fps", (w) => w.low_1pct_fps),
+      frame_ms_p50: weightedMean("p50_ms", (w) => w.p50_ms),
+      frame_ms_p95: weightedMean("p95_ms", (w) => w.p95_ms),
+      frame_ms_p99: weightedMean("p99_ms", (w) => w.p99_ms),
+      hitch_count_gt25ms: finiteValues((w) => w.hitches_25ms).reduce((s, v) => s + v, 0),
+      peak_vram_mb: peak("vram_local_mb", (w) => w.vram_local_mb),
+      peak_ram_mb: peak("peak_ws_mb", (w) => w.peak_ws_mb),
+      vk_pipeline_cache_hit_pct: opts.vkPipelineCacheHitPct ?? 0,
+      vis_culled_passes: visCulledPasses,
+      vis_culled_draws: visCulledDraws,
+    },
+    e010,
+    crashed: false,
+    tdr: false,
+  };
+}
+
+/** Atomic JSON write: temp file in the same directory, then rename over the target. */
+export function writeBenchReceiptAtomic(outPath: string, receipt: BenchReceipt): void {
+  const resolved = path.resolve(outPath);
+  const dir = path.dirname(resolved);
+  mkdirSync(dir, { recursive: true });
+  const tmpPath = path.join(dir, `.${path.basename(resolved)}.tmp-${process.pid}-${Date.now()}`);
+  try {
+    writeFileSync(tmpPath, `${JSON.stringify(receipt, null, 2)}\n`, "utf8");
+    renameSync(tmpPath, resolved);
+  } catch (err) {
+    try { rmSync(tmpPath, { force: true }); } catch { /* best effort */ }
+    throw err;
+  }
+}
+
 export function parseRealShaderReceiptsFile(rawJson: string): RealShaderPassReceiptsFile {
   const trimmed = rawJson.trim();
   if (!trimmed.startsWith("{")) throw new Failure("pass_receipts.json contains no JSON object");
@@ -1759,6 +1999,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   const cli = parseCliArgs(process.argv.slice(2), process.env);
   const {
     onlyPlan, smoke, allowLintFail, baselinePngPath, realShaderCutover, shadowVerify,
+    nativeBaseline, uncapped,
     vkPipelineDllPath, captureD3d12, passFilter, rtReadback, maxCameraDriftCm, maxCameraRotDeg,
     passAllowlist, minVramMb, crashBreadcrumbPath: cliCrashBreadcrumbPath,
     passLadder, outPath: cliOutPath,
@@ -1861,7 +2102,8 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     "-AltSaveDirectoryName=AsaBenchRenderer", "-NoHangDetection",
     // Visual-clarity proofs measure pixels, not speed: cap the frame rate so the
     // proof never monopolizes the GPU (coexists quietly with other games).
-    ...(realShaderCutover ? ["-FPS=60"] : [])];
+    // `--uncapped` (Phase 3 · Track 4 benchmarks) omits the cap entirely.
+    ...resolveFpsCapArgs(cli)];
   const env = buildClientEnv({
     outputDir: output,
     sidecarPath: sidecar,
@@ -2204,6 +2446,17 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                   2,
                 ),
               );
+              if (cliOutPath) {
+                // Canonical bench receipt for bench-real-shader.ts (Phase 3 · Track 4):
+                // written before the strict asserts so a failed lint still leaves
+                // evidence, but a non-zero exit means the bench ignores it.
+                writeBenchReceiptAtomic(path.resolve(cliOutPath), buildBenchReceipt({
+                  mode: "real-shader-cutover",
+                  uncapped,
+                  windows: matched,
+                  parityLint,
+                }));
+              }
               console.log(JSON.stringify({
                 mode: "real-shader-cutover",
                 shadowVerify,
@@ -2226,6 +2479,54 @@ if (import.meta.main && process.argv[2] === "--close-run") {
               return;
             }
             continue;
+          }
+
+          if (nativeBaseline) {
+            // Stock baseline: collect settled in-world telemetry windows, then
+            // emit the canonical bench receipt (cutover/vis-cull strictly OFF
+            // via buildClientEnv) and finish. No screenshots or pixel lint —
+            // the native run is the reference every OpenARK run diffs against.
+            matched.push(rec);
+            if (matched.length >= onWindows) {
+              await closeClientCleanly();
+              const receipt = buildBenchReceipt({
+                mode: "native-baseline",
+                uncapped,
+                windows: matched,
+              });
+              if (cliOutPath) {
+                writeBenchReceiptAtomic(path.resolve(cliOutPath), receipt);
+              }
+              writeFileSync(
+                path.join(output, "result.json"),
+                JSON.stringify(
+                  {
+                    mode: "native-baseline",
+                    uncapped,
+                    windowChecks,
+                    watcherLatencyMs,
+                    cameraSettlement: {
+                      preSpawnSkipped: settlement.preSpawnSkipped,
+                      unsettledSkipped: settlement.unsettledSkipped,
+                      settledAtWindow: settlement.settledAtWindow,
+                      stableWindows: settlement.stableWindows,
+                    },
+                    receipt,
+                    allowLintFail,
+                  },
+                  null,
+                  2,
+                ),
+              );
+              console.log(JSON.stringify({
+                mode: "native-baseline",
+                uncapped,
+                metrics: receipt.metrics,
+                e010: receipt.e010,
+              }));
+              completed = true;
+              return;
+            }
           }
 
         }
