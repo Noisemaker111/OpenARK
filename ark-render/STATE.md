@@ -1,18 +1,17 @@
-# ark-render State (ASE Adapter & Live 6-Map Cluster)
+# ASE cluster and proof record
 
 Updated: 2026-12-10 | Branch: `rust-renderer` (PR #1, `80b869f`)
-**Master Phase & Track Board (Single Source of Truth for ASA + ASE):** [`../asa-render/STATE.md`](../asa-render/STATE.md)
+**OpenARK roadmap:** [`../STATE.md`](../STATE.md)
 Archived ASE history: [`docs/HISTORY.md`](docs/HISTORY.md)
 
 ## Role in the Unified Product
 
 `ark-render` owns the **ASE-specific** pieces — UE 4.5 PDB bindings (`arkpdb`/`pdbscan`), DXBC-to-SPIR-V shader translation (`crates/dxbc`), D3D11 client adapter (`crates/ark-loader`, `crates/ark-render`), thin streaming (`crates/ark-stream`), and the live 6-map Linux dedicated server cluster (`crates/arkfix`, `crates/livemods`, `crates/panel`). All shared Vulkan 1.3 renderer execution (`ark-vk-pipeline`), zero-copy swapchain interop (`ark-swapchain-interop`), pixel linting (`ark-render-lint`), and the companion app (`ark-patcher`) live canonically in `../asa-render`.
 
-## Current ASE Status Against Master Board
+## ASE proof references
 
 - **Phase 1 · Track 1 (Done):** `crates/dxbc` translates all `271,200` ASE shaders to Vulkan SPIR-V (`82.2M` GPU values verified identical to D3D11; `287,641/287,641` `enginecheck`).
 - **Phase 1 · Track 3 (Done, `ab53b72`):** Synchronized `DirectD3d11BeforeSlate` handoff + explicit `AseFrameReceipt` (`268/268` Wine tests).
-- **Phase 2 · Track 4 (Queued — after ASA Phase 2 Track 3):** Plug ASE's D3D11/DXBC path into the shared `ark-vk-pipeline` Vulkan 1.3 pass runner for 1:1 ASE visual parity.
 - **Streaming & Server Ready for Phase 4:**
   - All-13-maps streaming (`338.5 -> 0.37 GB`, `0.88 ms` p99 origin, `ark-stream.json` normal-Steam gating).
   - Server Wave 10 GC empty->busy handover (`2,072 -> 143.4 ms`, `14.5×` faster; `ARKFIX_FAST_UDP` kept OFF after 40-bot A/B proved stock UDP faster).

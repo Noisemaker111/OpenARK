@@ -1,7 +1,7 @@
-# ARK Renderer Master State (Canonical Board — ASA + ASE)
+# OpenARK roadmap
 
-Updated: 2026-12-10 | `asa-render` (`main`, `fe6480f`) · `ark-render` (`rust-renderer`, `80b869f`)
-Archived phase/wave logs: [`docs/HISTORY.md`](docs/HISTORY.md)
+Updated: 2026-12-10
+Archived work: [ASA](asa-render/docs/HISTORY.md) and [ASE](ark-render/docs/HISTORY.md).
 
 ## Goal (One Product, One Source of Truth)
 
@@ -24,7 +24,7 @@ Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen 
 
 ### Phase 2 · 1:1 Visual Parity — ASA First, Then ASE (`1 / 5` Done)
 - [x] **Phase 2 · Track 1 — Live ASA Pass-by-Pass Bridge (`fe6480f`):** Wired `ASA_REAL_SHADER_CUTOVER=1` (`real_shader_cutover.rs`, zero-copy `ImportedResourceTable`, single COM hook table, fail-closed native D3D12 fallback, `116/116` Wine MSVC tests).
-- [ ] **Phase 2 · Track 2 — Build & First Live ASA Vulkan Passes (Next):** Cross-build `asa_client_prof.dll` + `ark_vk_pipeline.dll` on `dev-box`, run first live pass-by-pass Vulkan proof (post-process, lighting, sky) on idle RTX 3070.
+- [ ] **Phase 2 · Track 2 — Build & First Live ASA Vulkan Passes (Next):** The shared ARKV ABI, Wine FFI proof, and `--real-shader-cutover` harness landed in `d6a9ed5`. Run the first in-game pass-by-pass Vulkan proof (post-process, lighting, sky) and keep the E010 receipt. The unified repository and CLI support this work.
 - [ ] **Phase 2 · Track 3 — Full ASA 1:1 Parity:** Cut over remaining passes (water, shadows, terrain, Nanite, dinos, mods) pass-by-pass until `E010` holds across all biomes.
 - [ ] **Phase 2 · Track 4 — Plug ASE into Shared Vulkan Pass Runner:** Connect ASE's D3D11/DXBC real-shader path to the same `ark-vk-pipeline` core and verify 1:1 ASE parity.
 - [ ] **Phase 2 · Track 5 — Delete Legacy Renderer:** Remove frozen `ark-renderer-host` / `ark-vk-renderer` / `live.wgsl` simulator so one clean renderer remains.
@@ -45,6 +45,6 @@ Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen 
 
 - **Live Bare-Metal Host (`147.135.6.166`, Xeon E3-1270 v6, `62 GiB` RAM, `22–23 ms` Detroit RTT, `$0.00/mo` GCP):**
   - ASA server (`:7877`, RCON `:27120`, modsync `:8790`, `/srv/asa`): `11.57 s` boot, `15.1k` wild dinos, `1.48 GB` RSS (`0.91–0.99 GiB` Wave 11 built & proven locally), `2.1%` CPU, `3 ms` hot-reload.
-  - ASE 6-map cluster (`/srv/ark`, details in `../ark-render/STATE.md`): `1.39 GiB` combined RSS, `10.38%` idle CPU, `0` stalls.
+  - [ASE cluster status](ark-render/STATE.md).
 - **Local Paths:** ASA server `C:\Users\Jk101\asa-server\server`; slim ASA client `C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended` (`25.59 GiB`, `$0` SteamPipe CDN).
 - **Waiting on Jon's Go:** Live server promotions on `147.135.6.166`, public stream port `:8792`, pushing local ASE `rust-renderer` commits, touching Jon's playable Steam ASE `d3d11.dll`.

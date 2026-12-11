@@ -25,7 +25,7 @@ test("handoff resumes in its own Git worktree and flags a checkpoint from anothe
     for (const file of ["openark.ts", "openark-handoff.ts"]) {
       copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
     }
-    writeFileSync(path.join(cliTools, "../STATE.md"), [
+    writeFileSync(path.join(cliTools, "../../STATE.md"), [
       "## Master Phase & Track Board",
       "### Phase 1 · Translators",
       "- [x] **Phase 1 · Track 1 — Translate shaders.**",

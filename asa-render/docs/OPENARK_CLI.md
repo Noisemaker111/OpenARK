@@ -1,9 +1,6 @@
 # OpenARK CLI — one suite for the whole project
 
-`openark` is the single command surface for both repos (`ark-render` ASE +
-`asa-render` ASA). Canonical implementation: `tools/openark.ts` in asa-render;
-ark-render ships a thin shim at the same path. Run it as `bun tools/openark.ts …`,
-or put it on PATH once (`bun link` in a repo root) and call `openark …`.
+Run `bun tools/openark.ts …` or `bun link` from the OpenARK repository root. ASA is the default there. Use `--repo=asa` or `--repo=ark` for a command with both implementations.
 
 ## Standard flags (everywhere)
 

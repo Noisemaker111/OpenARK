@@ -1,6 +1,6 @@
 # ark-render
 
-Full-replacement custom Rust Vulkan 1.3 renderer adapter, `0.37–0.54 GB` separate-folder live streaming, and ultra-cheap Linux dedicated server for **ARK: Survival Evolved** — unified with sibling **ARK: Survival Ascended** (`../asa-render`) under one Master Plan ([`../asa-render/STATE.md`](../asa-render/STATE.md)) and one companion app (`../asa-render/crates/ark-patcher`):
+Full-replacement custom Rust Vulkan 1.3 renderer adapter, `0.37–0.54 GB` separate-folder live streaming, and ultra-cheap Linux dedicated server for **ARK: Survival Evolved** — unified with sibling **ARK: Survival Ascended** (`../asa-render`) under one Master Plan ([`../STATE.md`](../STATE.md)) and one companion app (`../asa-render/crates/ark-patcher`):
 
 - **One Custom Rust Vulkan 1.3 Renderer (ASE + ASA):** Translates real engine shaders (`crates/dxbc` DXBC -> SPIR-V for ASE, `../asa-render/crates/ark-dxil-vk` DXIL -> SPIR-V for ASA), plugs into the shared Vulkan 1.3 pass runner (`../asa-render/crates/ark-vk-pipeline`), renders 3D before unmodified native Slate (`DirectD3d11BeforeSlate`), and gates every pass on strict 1:1 native pixel parity before optimizing speed or VRAM.
 - **One Companion App (`../asa-render/crates/ark-patcher`):** Compact `432×312` native Win32 app for both ASE & ASA with independent **Performance & Bug Fixes** (reversible patch on existing Steam install) and **Tiny Install (Streaming)** (fresh install into a separate `<Game> (Stream)` folder — never shrinks, mutates, or deletes existing Steam files).
