@@ -145,3 +145,17 @@ Instead of 20 independent distance heuristics or feature-killing CVars, both **S
     3. **Headless Dedicated-Server `FNiagaraWorldManager::Tick` (`0x04959840`) `[!CanSee]` guard:** Short-circuits dedicated-server Niagara VFX tick loops (zero cameras on dedicated server; opt-out via `ASA_NO_NIAGARA_SKIP=1`), verified against `TheIsland_WP` boot, steady-state, and `SaveWorld` parity.
 - **Client (`client/crates/asa-client-prof/src/visibility.rs`):**
   - Unified `VisibilityOracle` engine driving all 5 domains (`Data`, `Position`, `Computations`, `Graphics`, `Animations`) from one `VisMask` bitfield, enforcing all 5 safety invariants + 0-frame wake transitions + verified UE 5.8.3 CVar/hook manifest ready for minute-one drop-in on `ArkAscended.exe`.
+
+## 5. Unified GPU Pass-Level `[!CanSee] -> Zero Work` (Phase 3 · Track 2)
+
+`GpuPassVisCuller` in `visibility.rs` extends the same 6-bit `VisMask` oracle from entities to GPU submissions. It is pure Rust, deterministic, and fail-closed: anything not explicitly proven zero-contribution is kept.
+
+Only three classes of genuinely zero work may be culled:
+
+1. **Zero-count submissions** — `instance_count == 0`, `vertex_or_index_count == 0`, or dispatch groups `(gx|gy|gz) == 0`. These execute no shader work by construction in D3D12/Vulkan, independent of any visibility inference.
+2. **Proven-invisible passes** — Primary / shadow-caster passes whose bound entity mask is exactly `VisMask::NONE` with no shadow-receiver intersection. A `SHADOW`-bit caster, any visible bit (`PRIMARY`, `LOCAL_SELF`, `STREAM_PRE`, `INTERACTION`, `REFLECTION`), or an incomplete proof (no mask recorded) always keeps.
+3. **Duplicate clear/noop passes** — back-to-back clear/noop compute submissions with an identical fingerprint (pass name/path, category, op, args, push constants, size, resources) and unchanged inputs within the same frame. Frame boundaries and intervening different passes break the chain.
+
+**Zero-Downgrade enforcement:** Slate UI, post-process, sky/volumetric clouds, water, Lumen, and Nanite categories are protected — visibility-driven decisions never cull them, and the shipped `UE583_ZERO_DOWNGRADE_CVARS` profile remains validator-clean (Clouds, Lumen, VSM, and Nanite stay 100% ON; visible pixels are never touched).
+
+**Opt-in integration:** `ASA_REAL_SHADER_VIS_CULL=1` (strictly `"1"`, default OFF) enables the culler inside `RealShaderPassCoordinator::submit_pass` before any backend/PSO/policy work. Default-off Phase 2 1:1 parity runs are untouched with zero overhead. A ShadowVerify cull records `replaced_native: false`, so native D3D12 still executes the zero work untouched. Counters are exposed as `vis_culled_draws` / `vis_culled_passes` in `RealShaderCutoverTelemetry` (including the `runtime.rs` `real_shader_cutover` window JSON), and each culled pass receipt in `pass_receipts.json` records a truthful `cull_reason` (`zero_instance`, `zero_vertex_or_index_count`, `zero_dispatch_groups`, `proven_invisible_pass`, `duplicate_clear_noop`) with `fallback_reason: "none"`.

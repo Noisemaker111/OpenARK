@@ -34,6 +34,10 @@ use crate::d3d12_capture::resources::{
 };
 use crate::d3d12_capture::{DrawOpKind, PsoKind, format_dxgi_token};
 use crate::metrics::json_escape;
+use crate::visibility::{
+    GpuCullReason, GpuOpKind, GpuPassVisCuller, GpuVisDecision, GpuWorkProbe,
+    VisMask, classify_gpu_pass_category,
+};
 
 // =============================================================================
 // 1. Environment Flags & Configuration (Default OFF, Zero Overhead)
@@ -68,6 +72,10 @@ pub const ENV_REAL_SHADER_PROMOTE_SHARED_HEAPS: &str = "ASA_REAL_SHADER_PROMOTE_
 /// Optional output directory for same-frame ShadowVerify Vulkan pass PNGs
 /// (`shadow_<seq>_vulkan.png`); read by both this host and `ark_vk_pipeline.dll` from env.
 pub const ENV_REAL_SHADER_SHADOW_OUT: &str = "ASA_REAL_SHADER_SHADOW_OUT";
+/// Opt-in flag enabling the unified `[!CanSee] -> Zero Work` GPU pass/draw culler
+/// (`ASA_REAL_SHADER_VIS_CULL=1` strictly; default OFF keeps Phase 2 1:1 parity
+/// runs untouched with zero overhead, and never disables visible features).
+pub const ENV_REAL_SHADER_VIS_CULL: &str = "ASA_REAL_SHADER_VIS_CULL";
 
 /// Default sibling DLL file name loaded dynamically via `'ARKV'` C-ABI.
 pub const DEFAULT_VK_PIPELINE_DLL_NAME: &str = "ark_vk_pipeline.dll";
@@ -112,6 +120,7 @@ pub struct RealShaderCutoverConfig {
     pub shadow_min_world_frames: u64,
     pub promote_shared_heaps: bool,
     pub shadow_out: Option<PathBuf>,
+    pub vis_cull: bool,
 }
 
 impl Default for RealShaderCutoverConfig {
@@ -130,6 +139,7 @@ impl Default for RealShaderCutoverConfig {
             shadow_min_world_frames: DEFAULT_SHADOW_MIN_WORLD_FRAMES,
             promote_shared_heaps: false,
             shadow_out: None,
+            vis_cull: false,
         }
     }
 }
@@ -158,6 +168,7 @@ impl RealShaderCutoverConfig {
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(DEFAULT_SHADOW_MIN_WORLD_FRAMES);
         let promote_shared_heaps = get(ENV_REAL_SHADER_PROMOTE_SHARED_HEAPS).as_deref() == Some("1");
+        let vis_cull = get(ENV_REAL_SHADER_VIS_CULL).as_deref() == Some("1");
         Self {
             enabled,
             dll_path: non_empty(ENV_VK_PIPELINE_DLL),
@@ -172,6 +183,7 @@ impl RealShaderCutoverConfig {
             shadow_min_world_frames,
             promote_shared_heaps,
             shadow_out: non_empty(ENV_REAL_SHADER_SHADOW_OUT),
+            vis_cull,
         }
     }
 
@@ -190,6 +202,30 @@ pub fn is_enabled() -> bool {
 #[inline]
 pub fn is_promote_shared_heaps_enabled() -> bool {
     std::env::var(ENV_REAL_SHADER_PROMOTE_SHARED_HEAPS).ok().as_deref() == Some("1")
+}
+
+/// Pure opt-in predicate (`ASA_REAL_SHADER_VIS_CULL=1` strictly; default OFF).
+#[inline]
+pub fn is_vis_cull_enabled() -> bool {
+    std::env::var(ENV_REAL_SHADER_VIS_CULL).ok().as_deref() == Some("1")
+}
+
+#[inline]
+fn gpu_op_kind(op: DrawOpKind) -> GpuOpKind {
+    match op {
+        DrawOpKind::DrawInstanced => GpuOpKind::DrawInstanced,
+        DrawOpKind::DrawIndexedInstanced => GpuOpKind::DrawIndexedInstanced,
+        DrawOpKind::Dispatch => GpuOpKind::Dispatch,
+        DrawOpKind::DispatchMesh => GpuOpKind::DispatchMesh,
+        DrawOpKind::ExecuteIndirect => GpuOpKind::ExecuteIndirect,
+    }
+}
+
+/// Conservative clear/noop heuristic for duplicate suppression: only passes whose
+/// name/path reads as a clear or explicit no-op may ever be duplicate-culled.
+fn is_clear_or_noop_pass(pass_name: &str, pass_path: &str) -> bool {
+    let hay = format!("{}{}", pass_name.to_ascii_lowercase(), pass_path.to_ascii_lowercase());
+    ["clear", "noop", "no_op", "empty"].iter().any(|m| hay.contains(m))
 }
 
 /// Resolves the absolute path to `ark_vk_pipeline.dll` from `ASA_VK_PIPELINE_DLL` or the
@@ -688,6 +724,10 @@ pub struct PassCutoverOutcome {
     pub vulkan_gpu_ms: f64,
     pub timeline_fence_value: u64,
     pub sync_token: Option<PassSyncToken>,
+    /// `Some(reason)` when the `[!CanSee]` culler skipped genuinely zero work
+    /// without executing it anywhere. `replaced_native` stays `false` for
+    /// ShadowVerify culls so native D3D12 still runs the pass untouched.
+    pub vis_cull_reason: Option<GpuCullReason>,
 }
 
 impl PassCutoverOutcome {
@@ -700,6 +740,7 @@ impl PassCutoverOutcome {
             vulkan_gpu_ms: 0.0,
             timeline_fence_value: 0,
             sync_token: None,
+            vis_cull_reason: None,
         }
     }
 }
@@ -721,6 +762,8 @@ pub struct ClientPassReceipt {
     pub acquire_fence_value: u64,
     pub signal_fence_value: u64,
     pub imported_resource_count: usize,
+    /// Truthful `[!CanSee]` cull reason (`null` when the pass was not culled).
+    pub cull_reason: Option<GpuCullReason>,
 }
 
 /// Telemetry counters exposed in `runtime.rs` JSONL window snapshots (`real_shader_cutover`).
@@ -735,6 +778,8 @@ pub struct RealShaderCutoverTelemetry {
     pub cutover_passes: u64,
     pub shadow_passes: u64,
     pub native_fallback_passes: u64,
+    pub vis_culled_draws: u64,
+    pub vis_culled_passes: u64,
     pub total_vulkan_gpu_ms: f64,
     pub last_error: Option<String>,
 }
@@ -751,7 +796,7 @@ impl RealShaderCutoverTelemetry {
             None => "null".to_owned(),
         };
         format!(
-            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"unshared_resource_skips":{},"promoted_shared_heaps":{},"shared_heap_fallbacks":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
+            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"unshared_resource_skips":{},"promoted_shared_heaps":{},"shared_heap_fallbacks":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"vis_culled_draws":{},"vis_culled_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
             self.active,
             self.registered_psos,
             self.skipped_mesh_psos,
@@ -761,6 +806,8 @@ impl RealShaderCutoverTelemetry {
             self.cutover_passes,
             self.shadow_passes,
             self.native_fallback_passes,
+            self.vis_culled_draws,
+            self.vis_culled_passes,
             gpu_ms,
             err_json,
         )
@@ -835,6 +882,11 @@ pub struct RealShaderPassCoordinator {
     shadow_passes_this_frame: u32,
     shadow_compile_attempts_this_frame: u32,
     next_pass_id: u64,
+    vis_culler: GpuPassVisCuller,
+    vis_culled_draws: u64,
+    vis_culled_passes: u64,
+    entity_vis_masks: HashMap<u64, VisMask>,
+    pass_entity: HashMap<String, u64>,
     cutover_passes: u64,
     shadow_passes: u64,
     native_fallback_passes: u64,
@@ -856,6 +908,7 @@ impl RealShaderPassCoordinator {
         backend: Option<Box<dyn VkPipelineBackend>>,
         exporter: Option<Box<dyn ResourceHandleExporter>>,
     ) -> Self {
+        let vis_cull = config.vis_cull;
         let mut coord = Self {
             active: false,
             config,
@@ -881,6 +934,11 @@ impl RealShaderPassCoordinator {
             shadow_passes_this_frame: 0,
             shadow_compile_attempts_this_frame: 0,
             next_pass_id: 1,
+            vis_culler: GpuPassVisCuller::new(vis_cull),
+            vis_culled_draws: 0,
+            vis_culled_passes: 0,
+            entity_vis_masks: HashMap::new(),
+            pass_entity: HashMap::new(),
             cutover_passes: 0,
             shadow_passes: 0,
             native_fallback_passes: 0,
@@ -978,6 +1036,8 @@ impl RealShaderPassCoordinator {
             cutover_passes: self.cutover_passes,
             shadow_passes: self.shadow_passes,
             native_fallback_passes: self.native_fallback_passes,
+            vis_culled_draws: self.vis_culled_draws,
+            vis_culled_passes: self.vis_culled_passes,
             total_vulkan_gpu_ms: self.total_vulkan_gpu_ms,
             last_error: self.last_error.clone(),
         }
@@ -1003,6 +1063,26 @@ impl RealShaderPassCoordinator {
         }
         combined.sort_unstable_by_key(|(seq, _)| *seq);
         combined.into_iter().map(|(_, r)| r.clone()).collect()
+    }
+
+    /// Records the latest `VisibilityOracle` mask for one entity so pass routing
+    /// can cull only passes explicitly proven non-contributing (`VisMask::NONE`).
+    pub fn set_entity_vis_mask(&mut self, entity_id: u64, mask: VisMask) {
+        self.entity_vis_masks.insert(entity_id, mask);
+    }
+
+    /// Binds a pass name/path to the entity whose `VisMask` gates its culling.
+    pub fn bind_pass_to_entity(&mut self, pass_name: &str, entity_id: u64) {
+        self.pass_entity.insert(pass_name.to_owned(), entity_id);
+    }
+
+    /// Looks up the recorded entity mask for a pass (`None` = incomplete proof).
+    fn entity_mask_for_pass(&self, req: &PassSubmissionRequest) -> Option<VisMask> {
+        let entity = self
+            .pass_entity
+            .get(req.pass_name.as_str())
+            .or_else(|| self.pass_entity.get(req.pass_path.as_str()))?;
+        self.entity_vis_masks.get(entity).copied()
     }
 
     /// Records D3D12 resource metadata WITHOUT exporting an NT shared handle (lazy export).
@@ -1788,6 +1868,75 @@ impl RealShaderPassCoordinator {
             .or_else(|| self.pso_ptr_to_hash.get(&req.pso_ptr).cloned())
             .unwrap_or_default();
 
+        // 0. Opt-in `[!CanSee] -> Zero Work` GPU cull (`ASA_REAL_SHADER_VIS_CULL=1`,
+        //    default OFF). Runs before any backend/PSO/policy work so culled
+        //    submissions cost zero Vulkan submits and zero handle exports, and a
+        //    `ShadowVerify` cull keeps `replaced_native == false` (native D3D12
+        //    still executes the genuinely-zero work untouched). Protected
+        //    categories (Slate/post/sky/water/Lumen/Nanite) fail closed to Keep
+        //    inside `GpuPassVisCuller` — visible features are never disabled.
+        if self.config.vis_cull {
+            let category = classify_gpu_pass_category(&req.pass_name, &req.pass_path, gpu_op_kind(req.op));
+            let mask = self.entity_mask_for_pass(&req);
+            let probe = GpuWorkProbe {
+                frame_index: req.frame_index,
+                pass_name: req.pass_name.clone(),
+                pass_path: req.pass_path.clone(),
+                category,
+                op: gpu_op_kind(req.op),
+                args: req.args,
+                push_constants: req.push_constants.clone(),
+                width: req.width,
+                height: req.height,
+                resource_ptrs: req.referenced_resource_ptrs.iter().map(|&p| p as u64).collect(),
+                vis_mask: mask,
+                shadow_receiver_intersects: mask.is_some_and(|m| m.contains(VisMask::SHADOW)),
+                is_clear_or_noop: is_clear_or_noop_pass(&req.pass_name, &req.pass_path),
+            };
+            if let GpuVisDecision::Cull(reason) = self.vis_culler.evaluate(&probe) {
+                let is_draw = matches!(req.op, DrawOpKind::DrawInstanced | DrawOpKind::DrawIndexedInstanced);
+                match reason {
+                    GpuCullReason::ZeroInstance | GpuCullReason::ZeroVertexOrIndexCount => {
+                        self.vis_culled_draws = self.vis_culled_draws.saturating_add(1);
+                    }
+                    GpuCullReason::ZeroDispatchGroups if is_draw => {
+                        self.vis_culled_draws = self.vis_culled_draws.saturating_add(1);
+                    }
+                    _ => {
+                        self.vis_culled_passes = self.vis_culled_passes.saturating_add(1);
+                    }
+                }
+                let sig = req.pass_signature_override.clone().unwrap_or_else(|| req.pass_path.clone());
+                self.push_receipt(ClientPassReceipt {
+                    frame_index: req.frame_index,
+                    pass_name: req.pass_name.clone(),
+                    pass_signature: sig,
+                    pso_hash: pso_hash.clone(),
+                    spirv_hash: String::new(),
+                    e010_receipt_hash: None,
+                    decision: PassEligibilityC::NativeOnly,
+                    fallback_reason: NativeFallbackReasonC::None,
+                    executed_on_vulkan: false,
+                    replaced_native: false,
+                    vulkan_gpu_ms: 0.0,
+                    acquire_fence_value: 0,
+                    signal_fence_value: 0,
+                    imported_resource_count: 0,
+                    cull_reason: Some(reason),
+                });
+                return PassCutoverOutcome {
+                    decision: PassEligibilityC::NativeOnly,
+                    fallback_reason: NativeFallbackReasonC::None,
+                    executed_on_vulkan: false,
+                    replaced_native: false,
+                    vulkan_gpu_ms: 0.0,
+                    timeline_fence_value: 0,
+                    sync_token: None,
+                    vis_cull_reason: Some(reason),
+                };
+            }
+        }
+
         // 1. Unmodified native UE5 Slate guard (`DirectBackbufferBeforeSlate` stays 100% native).
         if is_native_slate_pass(&req.pass_name, &req.pass_path) {
             return self.record_native_fallback(
@@ -2174,6 +2323,7 @@ impl RealShaderPassCoordinator {
                 acquire_fence_value: 0,
                 signal_fence_value: 0,
                 imported_resource_count: imported_count,
+                cull_reason: None,
             });
             return PassCutoverOutcome::native(NativeFallbackReasonC::UnboundRealResource);
         }
@@ -2267,6 +2417,7 @@ impl RealShaderPassCoordinator {
             acquire_fence_value: if executed_on_vulkan { wait_val } else { 0 },
             signal_fence_value: effective_fence,
             imported_resource_count: imported_count,
+            cull_reason: None,
         });
 
         PassCutoverOutcome {
@@ -2277,6 +2428,7 @@ impl RealShaderPassCoordinator {
             vulkan_gpu_ms: gpu_ms,
             timeline_fence_value: effective_fence,
             sync_token: executed_on_vulkan.then_some(sync_token).flatten(),
+            vis_cull_reason: None,
         }
     }
 
@@ -2606,6 +2758,7 @@ impl RealShaderPassCoordinator {
             acquire_fence_value: 0,
             signal_fence_value: 0,
             imported_resource_count: 0,
+            cull_reason: None,
         });
         PassCutoverOutcome::native(reason)
     }
@@ -2636,6 +2789,7 @@ impl RealShaderPassCoordinator {
     }
 
     pub fn on_present_frame_with_world(&mut self, frame_index: u64, world_active: bool) {
+        self.vis_culler.begin_frame(frame_index);
         self.current_frame = frame_index;
         self.world_active = world_active;
         if world_active {
@@ -2697,8 +2851,12 @@ impl RealShaderPassCoordinator {
             } else {
                 0.0
             };
+            let cull_json = match r.cull_reason {
+                Some(reason) => format!("\"{}\"", reason.as_str()),
+                None => "null".to_owned(),
+            };
             out.push_str(&format!(
-                "\n    {{\"frame_index\":{},\"pass_name\":\"{}\",\"pass_signature\":\"{}\",\"pso_hash\":\"{}\",\"spirv_hash\":\"{}\",\"e010_receipt_hash\":{},\"decision\":\"{}\",\"fallback_reason\":\"{}\",\"executed_on_vulkan\":{},\"replaced_native\":{},\"vulkan_gpu_ms\":{:.3},\"acquire_fence_value\":{},\"signal_fence_value\":{},\"imported_resource_count\":{}}}",
+                "\n    {{\"frame_index\":{},\"pass_name\":\"{}\",\"pass_signature\":\"{}\",\"pso_hash\":\"{}\",\"spirv_hash\":\"{}\",\"e010_receipt_hash\":{},\"decision\":\"{}\",\"fallback_reason\":\"{}\",\"executed_on_vulkan\":{},\"replaced_native\":{},\"vulkan_gpu_ms\":{:.3},\"acquire_fence_value\":{},\"signal_fence_value\":{},\"imported_resource_count\":{},\"cull_reason\":{}}}",
                 r.frame_index,
                 json_escape(&r.pass_name),
                 json_escape(&r.pass_signature),
@@ -2713,6 +2871,7 @@ impl RealShaderPassCoordinator {
                 r.acquire_fence_value,
                 r.signal_fence_value,
                 r.imported_resource_count,
+                cull_json,
             ));
         }
         if !all_receipts.is_empty() {
@@ -4065,7 +4224,7 @@ mod tests {
         assert_eq!(coord.telemetry(), RealShaderCutoverTelemetry::default());
         assert_eq!(
             coord.telemetry().to_json(),
-            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"unshared_resource_skips":0,"promoted_shared_heaps":0,"shared_heap_fallbacks":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
+            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"unshared_resource_skips":0,"promoted_shared_heaps":0,"shared_heap_fallbacks":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"vis_culled_draws":0,"vis_culled_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
         );
 
         let on = RealShaderCutoverConfig::from_env_fn(|k| match k {
@@ -5522,6 +5681,202 @@ mod tests {
 
         coord.detach();
         assert_eq!(live_win32_handle_count(), handles_before);
+    }
+
+    fn vis_req(frame: u64, name: &str, op: DrawOpKind, args: [u32; 4]) -> PassSubmissionRequest {
+        PassSubmissionRequest {
+            frame_index: frame,
+            pass_name: name.to_owned(),
+            pass_path: name.to_owned(),
+            pass_signature_override: None,
+            pso_ptr: 0x9999,
+            pso_hash_override: None,
+            op,
+            width: 1280,
+            height: 720,
+            args,
+            push_constants: Vec::new(),
+            referenced_resource_ptrs: Vec::new(),
+            root_buffers: Vec::new(),
+            vertex_buffers: Vec::new(),
+            index_buffer: None,
+            rtv_resource_ptrs: Vec::new(),
+            dsv_resource_ptr: None,
+        }
+    }
+
+    #[test]
+    fn vis_cull_env_gate_defaults_off_and_parses_on_only_for_exact_one() {
+        assert!(!RealShaderCutoverConfig::default().vis_cull);
+        assert!(!RealShaderCutoverConfig::from_env_fn(|_| None).vis_cull);
+        let on = RealShaderCutoverConfig::from_env_fn(|k| {
+            (k == ENV_REAL_SHADER_VIS_CULL).then(|| "1".into())
+        });
+        assert!(on.vis_cull);
+        let off = RealShaderCutoverConfig::from_env_fn(|k| {
+            (k == ENV_REAL_SHADER_VIS_CULL).then(|| "true".into())
+        });
+        assert!(!off.vis_cull, "only literal \"1\" enables vis cull");
+    }
+
+    #[test]
+    fn vis_cull_off_never_culls_and_records_zero_telemetry() {
+        // Default OFF: a zero-instance draw with a proven-NONE mask still routes
+        // through the normal fail-closed path (unknown PSO here), never culled.
+        let (backend, _, submits) = MockPipelineBackend::new();
+        let (exporter, export_calls) = MockResourceExporter::new(TEST_LUID);
+        let mut coord = RealShaderPassCoordinator::new(
+            enabled_cfg(None),
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+        assert!(coord.is_active());
+        coord.set_entity_vis_mask(9001, VisMask::NONE);
+        coord.bind_pass_to_entity("BasePass", 9001);
+        let out = coord.submit_pass(vis_req(1, "BasePass", DrawOpKind::DrawInstanced, [0, 0, 0, 0]));
+        assert_eq!(out.vis_cull_reason, None);
+        let tel = coord.telemetry();
+        assert_eq!(tel.vis_culled_draws, 0);
+        assert_eq!(tel.vis_culled_passes, 0);
+        assert_eq!(submits.load(Ordering::Acquire), 0);
+        assert_eq!(export_calls.load(Ordering::Acquire), 0);
+        let json = tel.to_json();
+        assert!(json.contains("\"vis_culled_draws\":0"), "{json}");
+        assert!(json.contains("\"vis_culled_passes\":0"), "{json}");
+        coord.detach();
+    }
+
+    #[test]
+    fn vis_cull_on_culls_zero_and_proven_none_without_gpu_work() {
+        let _lock = HANDLE_TEST_LOCK.lock().unwrap();
+        let handles_before = live_win32_handle_count();
+        let (backend, _, submits) = MockPipelineBackend::new();
+        let (exporter, export_calls) = MockResourceExporter::new(TEST_LUID);
+        let mut cfg = enabled_cfg(None);
+        cfg.vis_cull = true;
+        let mut coord = RealShaderPassCoordinator::new(
+            cfg,
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+        assert!(coord.is_active());
+        coord.on_present_frame(1);
+
+        // Zero-instance draw: culled before any PSO/policy/backend work.
+        let out = coord.submit_pass(vis_req(1, "BasePass", DrawOpKind::DrawInstanced, [3, 0, 0, 0]));
+        assert_eq!(out.vis_cull_reason, Some(GpuCullReason::ZeroInstance));
+        assert!(!out.executed_on_vulkan && !out.replaced_native);
+        assert_eq!(submits.load(Ordering::Acquire), 0);
+        assert_eq!(export_calls.load(Ordering::Acquire), 0);
+
+        // Zero dispatch groups: culled to the dispatch counter.
+        let out = coord.submit_pass(vis_req(1, "SomeCompute", DrawOpKind::Dispatch, [0, 0, 0, 0]));
+        assert_eq!(out.vis_cull_reason, Some(GpuCullReason::ZeroDispatchGroups));
+
+        // Proven-NONE shadow pass bound to an unseen entity: culled.
+        coord.set_entity_vis_mask(4242, VisMask::NONE);
+        coord.bind_pass_to_entity("VirtualShadowMapCache", 4242);
+        let out = coord.submit_pass(vis_req(1, "VirtualShadowMapCache", DrawOpKind::DrawInstanced, [12, 2, 0, 0]));
+        assert_eq!(out.vis_cull_reason, Some(GpuCullReason::ProvenInvisiblePass));
+
+        let tel = coord.telemetry();
+        assert_eq!(tel.vis_culled_draws, 1);
+        assert_eq!(tel.vis_culled_passes, 2);
+        assert_eq!(tel.native_fallback_passes, 0, "culls must not count as fallbacks");
+        let json = tel.to_json();
+        assert!(json.contains("\"vis_culled_draws\":1"), "{json}");
+        assert!(json.contains("\"vis_culled_passes\":2"), "{json}");
+
+        // Receipts serialize the truthful cull reason + fallback-free decision.
+        let receipts = coord.serialize_receipts_json();
+        assert!(receipts.contains("\"cull_reason\":\"zero_instance\""), "{receipts}");
+        assert!(receipts.contains("\"cull_reason\":\"zero_dispatch_groups\""), "{receipts}");
+        assert!(receipts.contains("\"cull_reason\":\"proven_invisible_pass\""), "{receipts}");
+        assert!(receipts.contains("\"fallback_reason\":\"none\""), "{receipts}");
+        coord.detach();
+        assert_eq!(live_win32_handle_count(), handles_before);
+    }
+
+    #[test]
+    fn vis_cull_on_never_culls_visible_shadow_slate_sky_water_or_post() {
+        let (backend, _, submits) = MockPipelineBackend::new();
+        let (exporter, export_calls) = MockResourceExporter::new(TEST_LUID);
+        let mut cfg = enabled_cfg(None);
+        cfg.vis_cull = true;
+        let mut coord = RealShaderPassCoordinator::new(
+            cfg,
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+        coord.set_entity_vis_mask(7, VisMask::NONE);
+        for name in [
+            "VirtualShadowMapCache", // shadow pass, mask below set SHADOW
+            "SlateDrawWindows",
+            "SkyVolumetricCloud",
+            "WaterSurface",
+            "PostProcessTonemap",
+            "LumenReflections",
+        ] {
+            coord.bind_pass_to_entity(name, 7);
+        }
+        // Shadow-casting (SHADOW bit) shadow pass: never culled.
+        coord.set_entity_vis_mask(7, VisMask::SHADOW);
+        let out = coord.submit_pass(vis_req(1, "VirtualShadowMapCache", DrawOpKind::DrawInstanced, [12, 2, 0, 0]));
+        assert_eq!(out.vis_cull_reason, None, "shadow-casting pass must keep");
+
+        // Protected categories with a proven-NONE mask: never culled.
+        coord.set_entity_vis_mask(7, VisMask::NONE);
+        for name in [
+            "SlateDrawWindows",
+            "SkyVolumetricCloud",
+            "WaterSurface",
+            "PostProcessTonemap",
+            "LumenReflections",
+        ] {
+            let out = coord.submit_pass(vis_req(1, name, DrawOpKind::DrawInstanced, [6, 1, 0, 0]));
+            assert_eq!(out.vis_cull_reason, None, "{name} must never be vis-culled");
+        }
+
+        // Visible primary pass: never culled.
+        coord.set_entity_vis_mask(7, VisMask::PRIMARY);
+        coord.bind_pass_to_entity("BasePass", 7);
+        let out = coord.submit_pass(vis_req(1, "BasePass", DrawOpKind::DrawIndexedInstanced, [36, 1, 0, 0]));
+        assert_eq!(out.vis_cull_reason, None);
+
+        let tel = coord.telemetry();
+        assert_eq!(tel.vis_culled_draws, 0, "0 false culls required");
+        assert_eq!(tel.vis_culled_passes, 0, "0 false culls required");
+        // All submissions fell through to the normal fail-closed path (unknown PSO).
+        assert_eq!(submits.load(Ordering::Acquire), 0);
+        assert_eq!(export_calls.load(Ordering::Acquire), 0);
+        coord.detach();
+    }
+
+    #[test]
+    fn vis_cull_on_culls_duplicate_back_to_back_clear_noop_only() {
+        let (backend, _, _) = MockPipelineBackend::new();
+        let (exporter, _) = MockResourceExporter::new(TEST_LUID);
+        let mut cfg = enabled_cfg(None);
+        cfg.vis_cull = true;
+        let mut coord = RealShaderPassCoordinator::new(
+            cfg,
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+        coord.on_present_frame(3);
+        let mut clear = vis_req(3, "SceneClear", DrawOpKind::Dispatch, [8, 8, 1, 0]);
+        clear.push_constants = vec![1, 2, 3, 4];
+        let first = coord.submit_pass(clear.clone());
+        assert_eq!(first.vis_cull_reason, None);
+        let dup = coord.submit_pass(clear.clone());
+        assert_eq!(dup.vis_cull_reason, Some(GpuCullReason::DuplicateClearNoop));
+        // Changed inputs in the same frame are not duplicates.
+        let mut other = clear;
+        other.push_constants = vec![9, 9, 9, 9];
+        let out = coord.submit_pass(other);
+        assert_eq!(out.vis_cull_reason, None);
+        assert_eq!(coord.telemetry().vis_culled_passes, 1);
+        coord.detach();
     }
 
 }
