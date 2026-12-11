@@ -560,11 +560,68 @@ impl LiveBackend {
         encoder: &mut wgpu::CommandEncoder,
         packet: &LiveFramePacket,
     ) {
-        // --- Pass 2: HDR Opaque/Masked PBR + Landscape (sky split into its own pass below so
-        // Pass 2 and Pass 3A get separate GPU timestamp segments; depth/color load+store keeps
-        // the composite byte-identical to the former fused pass). ---
+        // --- Pass 2A: Early-Z opaque depth prepass (Stage 3C · Agent 3C.1) ---
+        // Vertex-only (`fragment: None`, ZERO color targets) over opaque terrain +
+        // static/ISM only: masked foliage cards are excluded (no alpha-test here) so
+        // they write depth normally in Pass 2B. Clears reversed-Z depth to `0.0`,
+        // stores for Pass 2B. Timestamp begin (slot 2) — Pass 2A+2B share slot 2..3
+        // so `pass_gpu_ms[1]` reports true total opaque GPU time.
+        {
+            let mut prepass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Pass 2A: Opaque Depth Prepass (Early-Z)"),
+                color_attachments: &[],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &self.depth_view,
+                    stencil_ops: None,
+                    depth_ops: Some(wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(0.0),
+                        store: wgpu::StoreOp::Store,
+                    }),
+                }),
+                timestamp_writes: self.ts_writes(Some(2), None),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            prepass.set_bind_group(0, &self.frame_bind_group, &[]);
+            prepass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+
+            // 2A-terrain: ALandscape vertex-only (weightmap uniforms bound for vs_terrain).
+            if !packet.landscape_draws.is_empty() {
+                prepass.set_pipeline(&self.depth_prepass_terrain_pipeline);
+                for tile in &packet.landscape_draws {
+                    let Some(mesh) = self.meshes.get(&tile.mesh_key) else {
+                        continue;
+                    };
+                    let wm_bg = self.resolve_landscape_weightmap_bg(tile.mesh_key);
+                    prepass.set_bind_group(1, wm_bg, &[]);
+                    prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    prepass.draw_indexed(0..mesh.index_count, 0, tile.instances.clone());
+                }
+            }
+
+            // 2A-mesh: opaque static/ISM only (`!alpha_masked && !shadow_only` mirrors 2B).
+            prepass.set_pipeline(&self.depth_prepass_mesh_pipeline);
+            for draw in &packet.draws {
+                if draw.alpha_masked || draw.shadow_only {
+                    continue;
+                }
+                let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
+                    continue;
+                };
+                let tex_bg = self.resolve_texture_bg(draw.texture_key);
+                prepass.set_bind_group(1, tex_bg, &[]);
+                prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                prepass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
+            }
+        }
+
+        // --- Pass 2B: HDR Opaque/Masked PBR + Landscape (loads Pass 2A depth; sky split
+        // into its own pass below so Pass 2 and Pass 3A get separate GPU timestamp
+        // segments; depth/color load+store keeps the composite byte-identical). ---
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("Pass 2: HDR PBR + Terrain"),
+            label: Some("Pass 2B: HDR PBR + Terrain (Early-Z shading)"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: &self.hdr_view,
                 depth_slice: None,
@@ -583,18 +640,18 @@ impl LiveBackend {
                 view: &self.depth_view,
                 stencil_ops: None,
                 depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0.0),
+                    load: wgpu::LoadOp::Load,
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: self.ts_writes(Some(2), Some(3)),
+            timestamp_writes: self.ts_writes(None, Some(3)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.frame_bind_group, &[]);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
 
-        // 2A: Live ALandscape terrain first (early-Z anchor for the beach & hills!)
+        // 2B-terrain: Live ALandscape terrain first (depth-tested, no depth write — Early-Z)
         if !packet.landscape_draws.is_empty() {
             pass.set_pipeline(&self.terrain_pipeline);
             for tile in &packet.landscape_draws {
@@ -609,7 +666,7 @@ impl LiveBackend {
             }
         }
 
-        // 2B: Opaque textured PBR meshes (skip shadow-only behind-camera casters!)
+        // 2B-opaque: Opaque textured PBR meshes (skip shadow-only behind-camera casters!)
         pass.set_pipeline(&self.mesh_opaque_pipeline);
         for draw in &packet.draws {
             if draw.alpha_masked || draw.shadow_only {
@@ -625,7 +682,7 @@ impl LiveBackend {
             pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
         }
 
-        // 2C: Alpha-tested foliage cutout PBR meshes
+        // 2B-masked: Alpha-tested foliage cutout PBR meshes (depth-writing, vs prepass)
         pass.set_pipeline(&self.mesh_masked_pipeline);
         for draw in &packet.draws {
             if !draw.alpha_masked || draw.shadow_only {
@@ -641,7 +698,7 @@ impl LiveBackend {
             pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
         }
 
-        // 2D: GPU-skinned skeletal PBR meshes (animated dinos + 1P arms!)
+        // 2B-skinned: GPU-skinned skeletal PBR meshes (animated dinos + 1P arms!)
         if !packet.skinned_draws.is_empty() {
             pass.set_pipeline(&self.mesh_skinned_pipeline);
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
