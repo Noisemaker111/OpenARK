@@ -712,3 +712,74 @@ fn real_island_spawn_beach_clutter_draws_with_floored_end_cull() {
     assert_eq!(rejects.tile_frustum, 0);
     assert_eq!(pool.vecs[bidx as usize].len(), 25);
 }
+
+#[test]
+fn high_density_grass_varieties_never_starve_beach_pebble_and_shoreline_rules() {
+    let mk = |ptr: u64, gt: String, mesh_ptr: u64, mesh: String, kind: ClutterKind, density: f32| {
+        LandscapeGrassVarietyDesc {
+            grass_type_ptr: ptr,
+            grass_type_name: gt,
+            variety_index: 0,
+            layer_id: 0,
+            grass_mesh_ptr: mesh_ptr,
+            grass_mesh_name: mesh,
+            grass_density: density,
+            use_grid: true,
+            placement_jitter: 1.0,
+            min_draw_distance: 0,
+            start_cull_distance: 3000,
+            end_cull_distance: 6000,
+            allowed_density_range: [0.1, 1.0],
+            scaling: GrassScalingMode::Uniform,
+            scale_x: [0.8, 1.2],
+            scale_y: [0.8, 1.2],
+            scale_z: [0.8, 1.2],
+            weight_attenuates_max_scale: false,
+            max_scale_weight_attenuation: 0.0,
+            random_rotation: true,
+            align_to_surface: true,
+            align_to_triangle_normals: false,
+            cast_dynamic_shadow: false,
+            surface_filter: GrassSurfaceFilter::UpFacing,
+            clutter_kind: kind,
+        }
+    };
+    let mut varieties = Vec::new();
+    for i in 0..20u64 {
+        varieties.push(mk(
+            0x1000 + i,
+            format!("LG_JungleGrass_{i}"),
+            0x2000 + i,
+            format!("SM_JungleGrass_{i}"),
+            ClutterKind::GrassTuft,
+            250.0 - i as f32,
+        ));
+    }
+    varieties.push(mk(
+        0x9001,
+        "LG_BeachPebbles".into(),
+        0x9101,
+        "SM_BeachPebble_01".into(),
+        ClutterKind::BeachPebble,
+        8.0,
+    ));
+    varieties.push(mk(
+        0x9002,
+        "LG_WetSand_Rocks".into(),
+        0x9102,
+        "SM_ShoreRock_01".into(),
+        ClutterKind::ShorelineRock,
+        5.0,
+    ));
+
+    let rules = build_clutter_rules_from_varieties(&varieties);
+    assert_eq!(rules.len(), 16);
+    assert!(
+        rules.iter().any(|r| r.mesh_ptr == 0x9101),
+        "beach pebble variety must survive 16-rule cap alongside 20 denser grass varieties"
+    );
+    assert!(
+        rules.iter().any(|r| r.mesh_ptr == 0x9102),
+        "wet-sand shoreline rock variety must survive 16-rule cap alongside 20 denser grass varieties"
+    );
+}

@@ -554,24 +554,46 @@ pub(crate) fn build_clutter_rules_from_varieties(varieties: &[LandscapeGrassVari
             })
             .or_insert(rule);
     }
-    let mut rules: Vec<ClutterScatterRule> = dedup.into_values().collect();
-    if rules.is_empty() {
-        return rules;
+    if dedup.is_empty() {
+        return Vec::new();
     }
-    // Keep highest-density varieties first and cap per-rule instance budget so total per tile <= MAX_CLUTTER_PER_TILE.
-    rules.sort_by(|a, b| {
-        b.density_per_100m2
-            .total_cmp(&a.density_per_100m2)
-            .then_with(|| a.mesh_ptr.cmp(&b.mesh_ptr))
-    });
-    if rules.len() > 16 {
-        rules.truncate(16);
+    // Partition by semantic weight mask before capping so high-density grass/fern varieties
+    // (density 100+) cannot starve low-density beach pebbles, shoreline rocks, and driftwood
+    // (density 2..25) out of the per-tile rule budget.
+    let mut by_mask: [Vec<ClutterScatterRule>; 6] = Default::default();
+    for ((_, tag), rule) in dedup {
+        by_mask[(tag as usize).min(5)].push(rule);
+    }
+    for bucket in &mut by_mask {
+        bucket.sort_by(|a, b| {
+            b.density_per_100m2
+                .total_cmp(&a.density_per_100m2)
+                .then_with(|| a.mesh_ptr.cmp(&b.mesh_ptr))
+        });
+    }
+    // Round-robin across non-empty biome buckets up to 16 rules, guaranteeing every active
+    // biome (DrySand, WetSand, Grass, Dirt, Rock) retains its top varieties.
+    let mut rules: Vec<ClutterScatterRule> = Vec::with_capacity(16);
+    let mut cursors = [0usize; 6];
+    while rules.len() < 16 {
+        let mut added_any = false;
+        for b in 0..6 {
+            if cursors[b] < by_mask[b].len() {
+                rules.push(by_mask[b][cursors[b]].clone());
+                cursors[b] += 1;
+                added_any = true;
+                if rules.len() >= 16 {
+                    break;
+                }
+            }
+        }
+        if !added_any {
+            break;
+        }
     }
     let per_rule_cap = (MAX_CLUTTER_PER_TILE / rules.len()).clamp(32, 384);
     for rule in &mut rules {
         rule.max_instances_per_tile = rule.max_instances_per_tile.min(per_rule_cap);
-        // Clamp runaway grass cull distances so distant tiles never scatter/draw sub-pixel pebbles,
-        // and floor at 60 m so tiny cooked EndCullDistance values cannot zero the beach foreground.
         if rule.end_cull_cm > 6_500.0 {
             rule.end_cull_cm = 6_500.0;
             rule.start_cull_cm = rule.start_cull_cm.min(5_000.0);
