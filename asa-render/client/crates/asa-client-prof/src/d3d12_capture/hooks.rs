@@ -268,15 +268,9 @@ fn install_vtable_slot_once(
     if current == detour {
         return false;
     }
-    // Fail closed if the per-vtable table is full; always register BEFORE patching the vtable.
+    // Fail closed on invalid pointers; always register the original BEFORE patching the vtable.
+    // `VtableOrigTable` is unlimited (zero saturation), so every valid COM vtable is retained.
     if !orig_table.insert(vtable as usize, current) {
-        if (vtable as usize) > 1 && current != 0 && orig_table.take_saturation_warning_once() {
-            eprintln!(
-                "asa-client-prof d3d12_capture: WARNING VtableOrigTable saturated at {} entries (dropping vtable 0x{:x} slot {slot})",
-                super::MAX_VTABLE_ORIG_ENTRIES,
-                vtable as usize,
-            );
-        }
         return false;
     }
     if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour) } {
@@ -370,11 +364,14 @@ fn ensure_cl_vtable_hooked_raw(cl_raw: *mut c_void, source: &str) {
     with_rt_lock(|rt| {
         let (hooked_vt, added) = hook_command_list_vtable(rt, &cl);
         if added > 0 {
-            eprintln!(
-                "asa-client-prof d3d12_capture: dynamically hooked CL vtable 0x{hooked_vt:x} via {source} (+{added} slots, cl_vtables={}, total_slots={})",
-                ORIG_CL_RESET.len(),
-                rt.patched_slots.len(),
-            );
+            let cl_vtables = ORIG_CL_RESET.len();
+            if super::should_log_dynamic_cl_vtable(cl_vtables) {
+                eprintln!(
+                    "asa-client-prof d3d12_capture: dynamically hooked CL vtable 0x{hooked_vt:x} via {source} (+{added} slots, cl_vtables={cl_vtables}, uniform_orig={}, total_slots={})",
+                    ORIG_CL_RESET.is_uniform(),
+                    rt.patched_slots.len(),
+                );
+            }
         }
     });
 }
@@ -649,7 +646,7 @@ unsafe extern "system" fn detour_present_checked(viewport: *mut c_void, sync_int
             }
             if let Some(fidx) = present_frame {
                 if crate::real_shader_cutover::is_active() {
-                    crate::real_shader_cutover::on_present_frame(fidx);
+                    crate::real_shader_cutover::on_present_frame(fidx, world_active);
                 }
             }
         }));
@@ -881,11 +878,15 @@ unsafe extern "system" fn detour_create_committed_resource(
                 let desc = unsafe { &*p_desc };
                 let ht = (!p_hp.is_null()).then(|| unsafe { (*p_hp).Type.0 as u32 });
                 let gpu_va = unsafe { query_buffer_gpu_va(res_ptr, desc) };
-                let rec = resource_record_from_desc(res_ptr as usize, ResourceOrigin::Committed, desc, ht, gpu_va);
+                let mut rec = resource_record_from_desc(res_ptr as usize, ResourceOrigin::Committed, desc, ht, gpu_va);
+                with_rt_trylock(|rt| {
+                    if let Some(id) = rt.store.resources.register_resource(rec.clone()) {
+                        rec.resource_id = id;
+                    }
+                });
                 if crate::real_shader_cutover::is_active() {
                     crate::real_shader_cutover::on_track_resource(&rec);
                 }
-                with_rt_trylock(|rt| { let _ = rt.store.resources.register_resource(rec); });
             }
         }
     }
@@ -904,11 +905,15 @@ unsafe extern "system" fn detour_create_placed_resource(
             if !res_ptr.is_null() {
                 let desc = unsafe { &*p_desc };
                 let gpu_va = unsafe { query_buffer_gpu_va(res_ptr, desc) };
-                let rec = resource_record_from_desc(res_ptr as usize, ResourceOrigin::Placed, desc, None, gpu_va);
+                let mut rec = resource_record_from_desc(res_ptr as usize, ResourceOrigin::Placed, desc, None, gpu_va);
+                with_rt_trylock(|rt| {
+                    if let Some(id) = rt.store.resources.register_resource(rec.clone()) {
+                        rec.resource_id = id;
+                    }
+                });
                 if crate::real_shader_cutover::is_active() {
                     crate::real_shader_cutover::on_track_resource(&rec);
                 }
-                with_rt_trylock(|rt| { let _ = rt.store.resources.register_resource(rec); });
             }
         }
     }
@@ -918,17 +923,33 @@ unsafe extern "system" fn detour_create_placed_resource(
 unsafe extern "system" fn detour_create_rtv(dev: *mut c_void, p_res: *mut c_void, p_desc: *const D3D12_RENDER_TARGET_VIEW_DESC, dest: D3D12_CPU_DESCRIPTOR_HANDLE) {
     if ATTACHED.load(Ordering::Acquire) && dest.ptr != 0 {
         if let Some(_g) = ReentrancyGuard::try_enter() {
+            let mut view_res_id: Option<u64> = None;
+            let mut view_fmt: u32 = 0;
+            let mut res_rec_fwd = None;
             with_rt_trylock(|rt| {
                 let res_id = unsafe { ensure_resource_tracked(&mut rt.store.resources, p_res) };
-                let fb = res_id.and_then(|id| rt.store.resources.resources.get(&id)).map(|r| r.dxgi_format).unwrap_or(0);
+                let tracked_rec = res_id.and_then(|id| rt.store.resources.resources.get(&id));
+                let fb = tracked_rec.map(|r| r.dxgi_format).unwrap_or(0);
+                if crate::real_shader_cutover::is_active() {
+                    res_rec_fwd = tracked_rec.cloned();
+                }
                 let view = unsafe { rtv_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc, fb) };
+                view_res_id = res_id;
+                view_fmt = view.dxgi_format;
                 if view.dxgi_format != 0 {
                     rt.store.rtv_handle_to_format.insert(dest.ptr, view.dxgi_format);
                 }
                 rt.store.resources.register_view(view);
             });
-            if !p_res.is_null() && crate::real_shader_cutover::is_active() {
-                crate::real_shader_cutover::on_track_view_handle(dest.ptr, p_res as usize, false);
+            if crate::real_shader_cutover::is_active() {
+                if let Some(rec) = res_rec_fwd {
+                    crate::real_shader_cutover::on_track_resource(&rec);
+                }
+                if !p_res.is_null() || view_fmt != 0 {
+                    crate::real_shader_cutover::on_track_view_handle_meta(
+                        dest.ptr, p_res as usize, view_res_id, view_fmt, false,
+                    );
+                }
             }
         }
     }
@@ -939,17 +960,33 @@ unsafe extern "system" fn detour_create_rtv(dev: *mut c_void, p_res: *mut c_void
 unsafe extern "system" fn detour_create_dsv(dev: *mut c_void, p_res: *mut c_void, p_desc: *const D3D12_DEPTH_STENCIL_VIEW_DESC, dest: D3D12_CPU_DESCRIPTOR_HANDLE) {
     if ATTACHED.load(Ordering::Acquire) && dest.ptr != 0 {
         if let Some(_g) = ReentrancyGuard::try_enter() {
+            let mut view_res_id: Option<u64> = None;
+            let mut view_fmt: u32 = 0;
+            let mut res_rec_fwd = None;
             with_rt_trylock(|rt| {
                 let res_id = unsafe { ensure_resource_tracked(&mut rt.store.resources, p_res) };
-                let fb = res_id.and_then(|id| rt.store.resources.resources.get(&id)).map(|r| r.dxgi_format).unwrap_or(0);
+                let tracked_rec = res_id.and_then(|id| rt.store.resources.resources.get(&id));
+                let fb = tracked_rec.map(|r| r.dxgi_format).unwrap_or(0);
+                if crate::real_shader_cutover::is_active() {
+                    res_rec_fwd = tracked_rec.cloned();
+                }
                 let view = unsafe { dsv_view_from_win32(dest.ptr, p_res as usize, res_id, p_desc, fb) };
+                view_res_id = res_id;
+                view_fmt = view.dxgi_format;
                 if view.dxgi_format != 0 {
                     rt.store.dsv_handle_to_format.insert(dest.ptr, view.dxgi_format);
                 }
                 rt.store.resources.register_view(view);
             });
-            if !p_res.is_null() && crate::real_shader_cutover::is_active() {
-                crate::real_shader_cutover::on_track_view_handle(dest.ptr, p_res as usize, true);
+            if crate::real_shader_cutover::is_active() {
+                if let Some(rec) = res_rec_fwd {
+                    crate::real_shader_cutover::on_track_resource(&rec);
+                }
+                if !p_res.is_null() || view_fmt != 0 {
+                    crate::real_shader_cutover::on_track_view_handle_meta(
+                        dest.ptr, p_res as usize, view_res_id, view_fmt, true,
+                    );
+                }
             }
         }
     }

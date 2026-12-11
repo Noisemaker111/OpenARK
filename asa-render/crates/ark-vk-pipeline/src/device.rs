@@ -86,7 +86,7 @@ impl DriverIdentity {
 }
 
 /// Vulkan 1.3 device context with dynamic rendering, descriptor indexing, scalar block layout,
-/// and GPU timestamp support.
+/// robustness features, and GPU timestamp support.
 pub struct VkDeviceContext {
     _entry: ash::Entry,
     pub instance: ash::Instance,
@@ -100,6 +100,17 @@ pub struct VkDeviceContext {
     pub timestamp_period_ns_f64: f64,
     pub identity: DriverIdentity,
     pub optional_features: DeviceOptionalFeatures,
+    /// `true` strictly when the physical device is a software CPU implementation (e.g. Lavapipe).
+    pub is_cpu_device: bool,
+    /// `true` when core `robustBufferAccess` and Vulkan 1.3 `robustImageAccess` are enabled.
+    pub robustness_enabled: bool,
+    /// `true` when core `robustBufferAccess` was enabled on device creation.
+    pub robust_buffer_access: bool,
+    /// `true` when Vulkan 1.3 `robustImageAccess` was enabled on device creation.
+    pub robust_image_access: bool,
+    /// `true` when `VK_EXT_robustness2` was advertised and enabled (`robustBufferAccess2`,
+    /// `robustImageAccess2`, and/or `nullDescriptor`).
+    pub robustness2_enabled: bool,
 }
 
 impl VkDeviceContext {
@@ -180,16 +191,29 @@ impl VkDeviceContext {
         let identity =
             DriverIdentity::from_vk_props(&props, vk11_props.subgroup_size, ts_valid_bits);
 
-        // Query supported Vulkan 1.0 + 1.1 + 1.2 + 1.3 features before enabling all supported
-        // SM 6.6 shader capabilities required by UE 5.8.3 SPIR-V pipelines.
+        let is_cpu_device = props.device_type == vk::PhysicalDeviceType::CPU;
+
+        // Query device extensions so we can enable `VK_EXT_robustness2` when advertised.
+        let dev_exts = unsafe { instance.enumerate_device_extension_properties(physical_device) }
+            .unwrap_or_default();
+        let has_robustness2_ext = dev_exts.iter().any(|e| unsafe {
+            CStr::from_ptr(e.extension_name.as_ptr()) == ash::ext::robustness2::NAME
+        });
+
+        // Query supported Vulkan 1.0 + 1.1 + 1.2 + 1.3 (+ optional VK_EXT_robustness2) features
+        // before enabling all supported SM 6.6 shader capabilities & GPU robustness guards.
         let mut sup_vk11 = vk::PhysicalDeviceVulkan11Features::default();
         let mut sup_vk12 = vk::PhysicalDeviceVulkan12Features::default();
         let mut sup_vk13 = vk::PhysicalDeviceVulkan13Features::default();
+        let mut sup_rob2 = vk::PhysicalDeviceRobustness2FeaturesEXT::default();
         let sup_core = {
             let mut sup_feats2 = vk::PhysicalDeviceFeatures2::default()
                 .push_next(&mut sup_vk11)
                 .push_next(&mut sup_vk12)
                 .push_next(&mut sup_vk13);
+            if has_robustness2_ext {
+                sup_feats2 = sup_feats2.push_next(&mut sup_rob2);
+            }
             unsafe {
                 instance.get_physical_device_features2(physical_device, &mut sup_feats2);
             }
@@ -229,7 +253,9 @@ impl VkDeviceContext {
             ),
         };
 
+        let robust_buffer_access = supported(sup_core.robust_buffer_access);
         let core_feats = vk::PhysicalDeviceFeatures::default()
+            .robust_buffer_access(robust_buffer_access)
             .full_draw_index_uint32(supported(sup_core.full_draw_index_uint32))
             .image_cube_array(supported(sup_core.image_cube_array))
             .independent_blend(optional_features.independent_blend)
@@ -381,7 +407,9 @@ impl VkDeviceContext {
             .subgroup_broadcast_dynamic_id(supported(sup_vk12.subgroup_broadcast_dynamic_id));
 
         let subgroup_size_ctrl = supported(sup_vk13.subgroup_size_control);
+        let robust_image_access = supported(sup_vk13.robust_image_access);
         let mut vk13_feats = vk::PhysicalDeviceVulkan13Features::default()
+            .robust_image_access(robust_image_access)
             .inline_uniform_block(supported(sup_vk13.inline_uniform_block))
             .shader_demote_to_helper_invocation(supported(
                 sup_vk13.shader_demote_to_helper_invocation,
@@ -397,11 +425,26 @@ impl VkDeviceContext {
             .shader_integer_dot_product(supported(sup_vk13.shader_integer_dot_product))
             .maintenance4(supported(sup_vk13.maintenance4));
 
+        let robust_buffer_access2 = has_robustness2_ext && supported(sup_rob2.robust_buffer_access2);
+        let robust_image_access2 = has_robustness2_ext && supported(sup_rob2.robust_image_access2);
+        let null_descriptor = has_robustness2_ext && supported(sup_rob2.null_descriptor);
+        let robustness2_enabled =
+            has_robustness2_ext && (robust_buffer_access2 || robust_image_access2 || null_descriptor);
+        let mut rob2_feats = vk::PhysicalDeviceRobustness2FeaturesEXT::default()
+            .robust_buffer_access2(robust_buffer_access2)
+            .robust_image_access2(robust_image_access2)
+            .null_descriptor(null_descriptor);
+
         let mut feats2 = vk::PhysicalDeviceFeatures2::default()
             .features(core_feats)
             .push_next(&mut vk11_feats)
             .push_next(&mut vk12_feats)
             .push_next(&mut vk13_feats);
+        let mut enabled_ext_ptrs = Vec::new();
+        if has_robustness2_ext {
+            enabled_ext_ptrs.push(ash::ext::robustness2::NAME.as_ptr());
+            feats2 = feats2.push_next(&mut rob2_feats);
+        }
 
         let priorities = [1.0f32];
         let queue_info = vk::DeviceQueueCreateInfo::default()
@@ -409,6 +452,7 @@ impl VkDeviceContext {
             .queue_priorities(&priorities);
         let dev_info = vk::DeviceCreateInfo::default()
             .queue_create_infos(std::slice::from_ref(&queue_info))
+            .enabled_extension_names(&enabled_ext_ptrs)
             .push_next(&mut feats2);
 
         let device = unsafe { instance.create_device(physical_device, &dev_info, None) }.map_err(
@@ -430,6 +474,7 @@ impl VkDeviceContext {
         })?;
 
         let mem_props = unsafe { instance.get_physical_device_memory_properties(physical_device) };
+        let robustness_enabled = robust_buffer_access && robust_image_access;
 
         Ok(Self {
             _entry: entry,
@@ -444,6 +489,11 @@ impl VkDeviceContext {
             timestamp_period_ns_f64: f64::from(props.limits.timestamp_period),
             identity,
             optional_features,
+            is_cpu_device,
+            robustness_enabled,
+            robust_buffer_access,
+            robust_image_access,
+            robustness2_enabled,
         })
     }
 
@@ -1076,6 +1126,33 @@ pub fn cmd_transition_image(
             &[],
             &[],
             &[barrier],
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn vk_device_context_enables_robust_buffer_and_image_access_and_reports_device_type() {
+        let ctx = VkDeviceContext::new(None).expect("init Vulkan 1.3 device (Lavapipe)");
+        let props = unsafe { ctx.instance.get_physical_device_properties(ctx.physical_device) };
+        assert_eq!(ctx.is_cpu_device, props.device_type == vk::PhysicalDeviceType::CPU);
+        assert!(
+            ctx.robust_buffer_access,
+            "core robustBufferAccess must be enabled on {}",
+            ctx.identity.device_name
+        );
+        assert!(
+            ctx.robust_image_access,
+            "Vulkan 1.3 robustImageAccess must be enabled on {}",
+            ctx.identity.device_name
+        );
+        assert!(
+            ctx.robustness_enabled,
+            "VkDeviceContext::robustness_enabled must be true on {}",
+            ctx.identity.device_name
         );
     }
 }

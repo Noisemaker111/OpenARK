@@ -67,6 +67,7 @@ mod prof_out_tests {
         for key in [
             "\"active\":",
             "\"registered_psos\":",
+            "\"skipped_mesh_psos\":",
             "\"cutover_passes\":",
             "\"shadow_passes\":",
             "\"native_fallback_passes\":",

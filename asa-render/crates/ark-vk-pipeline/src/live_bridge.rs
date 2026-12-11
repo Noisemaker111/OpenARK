@@ -10,7 +10,7 @@
 //! - Fail-closed routing to native D3D12 whenever a PSO is unknown, unsupported, invalid, or
 //!   missing a verified `E010` pixel-exact receipt
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -20,6 +20,7 @@ use ark_dxil_vk::translator::{
     translate_dxil, ResourceKind, TranslateOptions, TranslatedShader, VulkanDescriptorKind,
 };
 use ash::vk;
+use ash::vk::Handle as _;
 
 use crate::device::{
     DeviceError, GpuBuffer, GpuImage, SamplerSpec, TextureUploadSpec, VkDeviceContext,
@@ -31,24 +32,38 @@ use crate::executor::{
 use crate::manifest::{parse_rts0_blob, ManifestPsoKind, SampleDescManifest};
 use crate::pass_router::{
     combine_stage_hashes, E010ReceiptRecord, NativeFallbackReason, PassCutoverRouter,
-    PassEligibility, PassExecutionReceipt, RegisteredPsoEntry,
+    PassEligibility, PassExecutionReceipt, PassRouteDecision, RegisteredPsoEntry,
 };
 use crate::pso_map::{
     default_compute_pso, default_graphics_pso, TranslatedComputePso, TranslatedGraphicsPso,
 };
 
 pub use crate::abi::{
-    ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC, ArkVkPsoRegistrationC,
-    ARK_VK_ERR_ABI_MISMATCH, ARK_VK_ERR_BUFFER_TOO_SMALL, ARK_VK_ERR_EXECUTION,
-    ARK_VK_ERR_GPU_INIT, ARK_VK_ERR_INVALID_ARG, ARK_VK_ERR_NO_RECEIPT, ARK_VK_ERR_NULL_PTR,
-    ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE, ARK_VK_ERR_SPIRV_INVALID,
-    ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE, ARK_VK_PSO_KIND_GRAPHICS,
-    ARK_VK_PSO_KIND_MESH, PIPELINE_ABI_MAGIC, PIPELINE_ABI_VERSION,
+    ArkVkBoundResourceC, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC,
+    ArkVkPsoRegistrationC, ARK_VK_ERR_ABI_MISMATCH, ARK_VK_ERR_BUFFER_TOO_SMALL,
+    ARK_VK_ERR_EXECUTION, ARK_VK_ERR_GPU_INIT, ARK_VK_ERR_INVALID_ARG, ARK_VK_ERR_NO_RECEIPT,
+    ARK_VK_ERR_NULL_PTR, ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE,
+    ARK_VK_ERR_SPIRV_INVALID, ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK,
+    ARK_VK_PSO_KIND_COMPUTE, ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH,
+    ARK_VK_RESOURCE_KIND_DEPTH_TARGET, ARK_VK_RESOURCE_KIND_INDEX_BUFFER,
+    ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
+    ARK_VK_RESOURCE_KIND_SAMPLER, ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
+    ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+    ARK_VK_RESOURCE_KIND_VERTEX_BUFFER, PIPELINE_ABI_MAGIC, PIPELINE_ABI_VERSION,
 };
 
 const MAX_STR_LEN: usize = 4096;
 const MAX_DXIL_LEN: usize = 32 * 1024 * 1024;
 const MAX_PUSH_CONST_LEN: usize = ARK_VK_MAX_PUSH_CONST_LEN;
+const MAX_BOUND_RESOURCES: usize = 1024;
+const SCRATCH_CBV_BYTES: usize = 65_536;
+const SCRATCH_SSBO_BYTES: usize = 65_536;
+const SCRATCH_VERTEX_BYTES: usize = 65_536;
+const MAX_DIRECT_DESCRIPTOR_ARRAY: u32 = 64;
+const MAX_SHADOW_EXTENT: u32 = 256;
+const MAX_SHADOW_DISPATCH_XY: u32 = 8;
+const MAX_SHADOW_DISPATCH_Z: u32 = 4;
+const MAX_SHADOW_INSTANCES: u32 = 4;
 
 enum CompiledBridgePso {
     Graphics {
@@ -100,6 +115,8 @@ struct BridgeScratchResources {
     tex_2d_array: GpuImage,
     tex_3d: GpuImage,
     storage_img_2d: GpuImage,
+    storage_img_2d_array: GpuImage,
+    storage_img_3d: GpuImage,
     sampler: vk::Sampler,
 }
 
@@ -127,13 +144,18 @@ impl BridgeScratchResources {
     }
 
     fn new(ctx: &VkDeviceContext) -> Result<Self, DeviceError> {
+        // Zero-initialize CBV & SSBO scratch buffers so integer indices and loop counts in real
+        // UE 5.8.3 shaders read as 0 (strictly in-bounds, zero runaway TDR loops).
         let cbv_buf = ctx.create_host_buffer(
-            4096,
+            SCRATCH_CBV_BYTES as u64,
             vk::BufferUsageFlags::UNIFORM_BUFFER | vk::BufferUsageFlags::STORAGE_BUFFER,
         )?;
-        ctx.write_buffer(&cbv_buf, &[[1.0f32, 1.0, 0.0, 0.0]; 64])?;
-        let ssbo_buf = ctx.create_host_buffer(65536, vk::BufferUsageFlags::STORAGE_BUFFER)?;
-        ctx.write_buffer_bytes(&ssbo_buf, &vec![0u8; 65536])?;
+        ctx.write_buffer_bytes(&cbv_buf, &vec![0u8; SCRATCH_CBV_BYTES])?;
+        let ssbo_buf = ctx.create_host_buffer(
+            SCRATCH_SSBO_BYTES as u64,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+        )?;
+        ctx.write_buffer_bytes(&ssbo_buf, &vec![0u8; SCRATCH_SSBO_BYTES])?;
 
         #[repr(C)]
         #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -148,11 +170,14 @@ impl BridgeScratchResources {
             DefaultVert { pos: [ 1.0,  1.0, 0.25, 1.0], uv: [1.0, 1.0], color: [1.0; 4] },
             DefaultVert { pos: [-1.0,  1.0, 0.25, 1.0], uv: [0.0, 1.0], color: [1.0; 4] },
         ];
+        let mut vb_bytes = vec![0u8; SCRATCH_VERTEX_BYTES];
+        let vert_raw = bytemuck::cast_slice(&verts);
+        vb_bytes[..vert_raw.len()].copy_from_slice(vert_raw);
         let vertex_buf = ctx.create_host_buffer(
-            std::mem::size_of_val(&verts) as u64,
+            SCRATCH_VERTEX_BYTES as u64,
             vk::BufferUsageFlags::VERTEX_BUFFER,
         )?;
-        ctx.write_buffer(&vertex_buf, &verts)?;
+        ctx.write_buffer_bytes(&vertex_buf, &vb_bytes)?;
         let indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
         let index_buf = ctx.create_host_buffer(
             std::mem::size_of_val(&indices) as u64,
@@ -163,6 +188,7 @@ impl BridgeScratchResources {
         let px4 = [[0.5f32, 0.5, 0.5, 1.0]; 4];
         let px8 = [[0.5f32, 0.5, 0.5, 1.0]; 8];
         let ext2 = vk::Extent3D { width: 2, height: 2, depth: 1 };
+        let ext3d = vk::Extent3D { width: 2, height: 2, depth: 2 };
         let tex_2d = Self::upload_rgba32f(
             ctx, vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D, ext2, 1,
             vk::ImageUsageFlags::SAMPLED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, &px4,
@@ -172,8 +198,7 @@ impl BridgeScratchResources {
             vk::ImageUsageFlags::SAMPLED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, &px8,
         )?;
         let tex_3d = Self::upload_rgba32f(
-            ctx, vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D,
-            vk::Extent3D { width: 2, height: 2, depth: 2 }, 1,
+            ctx, vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D, ext3d, 1,
             vk::ImageUsageFlags::SAMPLED, vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, &px8,
         )?;
         let storage_img_2d = Self::upload_rgba32f(
@@ -181,18 +206,37 @@ impl BridgeScratchResources {
             vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
             vk::ImageLayout::GENERAL, &px4,
         )?;
+        let storage_img_2d_array = Self::upload_rgba32f(
+            ctx, vk::ImageType::TYPE_2D, vk::ImageViewType::TYPE_2D_ARRAY, ext2, 2,
+            vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
+            vk::ImageLayout::GENERAL, &px8,
+        )?;
+        let storage_img_3d = Self::upload_rgba32f(
+            ctx, vk::ImageType::TYPE_3D, vk::ImageViewType::TYPE_3D, ext3d, 1,
+            vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::SAMPLED,
+            vk::ImageLayout::GENERAL, &px8,
+        )?;
         let sampler = ctx.create_sampler(&SamplerSpec::nearest_clamp())?;
         Ok(Self {
             cbv_buf, ssbo_buf, vertex_buf, index_buf,
-            tex_2d, tex_2d_array, tex_3d, storage_img_2d, sampler,
+            tex_2d, tex_2d_array, tex_3d,
+            storage_img_2d, storage_img_2d_array, storage_img_3d,
+            sampler,
         })
     }
 
-    fn bindings_for_shaders(&self, shaders: &[&TranslatedShader]) -> Vec<ResourceBinding> {
+    fn bindings_for_shaders(&self, shaders: &[&TranslatedShader]) -> Result<Vec<ResourceBinding>, String> {
         let mut out = Vec::new();
+        let mut seen: HashSet<(u32, u32, u32)> = HashSet::new();
         for shader in shaders {
             for b in &shader.bindings {
-                if b.is_bindless_heap {
+                if b.vk_descriptor == VulkanDescriptorKind::PushConstants {
+                    continue;
+                }
+                if b.is_bindless_heap || b.range_size == u32::MAX {
+                    if !seen.insert((b.vk_set, 0, 0)) {
+                        continue;
+                    }
                     match b.vk_descriptor {
                         VulkanDescriptorKind::SampledImage => {
                             out.push(ResourceBinding::bindless_sampled_image(b.vk_set, 0, &self.tex_2d));
@@ -200,45 +244,96 @@ impl BridgeScratchResources {
                         VulkanDescriptorKind::StorageBuffer => {
                             out.push(ResourceBinding::bindless_storage_buffer(b.vk_set, 0, &self.ssbo_buf));
                         }
+                        VulkanDescriptorKind::StorageImage => {
+                            out.push(ResourceBinding::StorageImage {
+                                set: b.vk_set, binding: 0, array_element: 0,
+                                view: self.storage_img_2d.view, layout: vk::ImageLayout::GENERAL,
+                            });
+                        }
+                        VulkanDescriptorKind::UniformBuffer => {
+                            out.push(ResourceBinding::UniformBuffer {
+                                set: b.vk_set, binding: 0, array_element: 0,
+                                buffer: self.cbv_buf.buffer, offset: 0, range: self.cbv_buf.size,
+                            });
+                        }
                         VulkanDescriptorKind::Sampler => {
                             out.push(ResourceBinding::bindless_sampler(b.vk_set, 0, self.sampler));
                         }
-                        _ => {}
+                        other => {
+                            return Err(format!("unsupported bindless descriptor kind {other:?}"));
+                        }
                     }
                     continue;
                 }
-                match b.vk_descriptor {
-                    VulkanDescriptorKind::UniformBuffer => out.push(ResourceBinding::UniformBuffer {
-                        set: b.vk_set, binding: b.vk_binding, array_element: 0,
-                        buffer: self.cbv_buf.buffer, offset: 0, range: self.cbv_buf.size,
-                    }),
-                    VulkanDescriptorKind::StorageBuffer => out.push(ResourceBinding::StorageBuffer {
-                        set: b.vk_set, binding: b.vk_binding, array_element: 0,
-                        buffer: self.ssbo_buf.buffer, offset: 0, range: self.ssbo_buf.size,
-                    }),
-                    VulkanDescriptorKind::SampledImage => {
-                        let img = match b.kind {
-                            ResourceKind::Texture2DArray => &self.tex_2d_array,
-                            ResourceKind::Texture3D => &self.tex_3d,
-                            _ => &self.tex_2d,
-                        };
-                        out.push(ResourceBinding::SampledImage {
-                            set: b.vk_set, binding: b.vk_binding, array_element: 0,
-                            view: img.view, layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                        });
+                let array_len = b.range_size.max(1);
+                if array_len > MAX_DIRECT_DESCRIPTOR_ARRAY {
+                    return Err(format!(
+                        "oversized direct descriptor array len={array_len} at set={} binding={}",
+                        b.vk_set, b.vk_binding
+                    ));
+                }
+                for elem in 0..array_len {
+                    if !seen.insert((b.vk_set, b.vk_binding, elem)) {
+                        continue;
                     }
-                    VulkanDescriptorKind::StorageImage => out.push(ResourceBinding::StorageImage {
-                        set: b.vk_set, binding: b.vk_binding, array_element: 0,
-                        view: self.storage_img_2d.view, layout: vk::ImageLayout::GENERAL,
-                    }),
-                    VulkanDescriptorKind::Sampler => out.push(ResourceBinding::Sampler {
-                        set: b.vk_set, binding: b.vk_binding, array_element: 0, sampler: self.sampler,
-                    }),
-                    _ => {}
+                    match b.vk_descriptor {
+                        VulkanDescriptorKind::UniformBuffer => out.push(ResourceBinding::UniformBuffer {
+                            set: b.vk_set, binding: b.vk_binding, array_element: elem,
+                            buffer: self.cbv_buf.buffer, offset: 0, range: self.cbv_buf.size,
+                        }),
+                        VulkanDescriptorKind::StorageBuffer => out.push(ResourceBinding::StorageBuffer {
+                            set: b.vk_set, binding: b.vk_binding, array_element: elem,
+                            buffer: self.ssbo_buf.buffer, offset: 0, range: self.ssbo_buf.size,
+                        }),
+                        VulkanDescriptorKind::SampledImage => {
+                            let img = match b.kind {
+                                ResourceKind::Texture2D => &self.tex_2d,
+                                ResourceKind::Texture2DArray => &self.tex_2d_array,
+                                ResourceKind::Texture3D => &self.tex_3d,
+                                other => {
+                                    return Err(format!(
+                                        "unsupported sampled image resource kind {other:?} at set={} binding={}",
+                                        b.vk_set, b.vk_binding
+                                    ));
+                                }
+                            };
+                            out.push(ResourceBinding::SampledImage {
+                                set: b.vk_set, binding: b.vk_binding, array_element: elem,
+                                view: img.view, layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                            });
+                        }
+                        VulkanDescriptorKind::StorageImage => {
+                            let img = match b.kind {
+                                ResourceKind::Texture2D => &self.storage_img_2d,
+                                ResourceKind::Texture2DArray => &self.storage_img_2d_array,
+                                ResourceKind::Texture3D => &self.storage_img_3d,
+                                other => {
+                                    return Err(format!(
+                                        "unsupported storage image resource kind {other:?} at set={} binding={}",
+                                        b.vk_set, b.vk_binding
+                                    ));
+                                }
+                            };
+                            out.push(ResourceBinding::StorageImage {
+                                set: b.vk_set, binding: b.vk_binding, array_element: elem,
+                                view: img.view, layout: vk::ImageLayout::GENERAL,
+                            });
+                        }
+                        VulkanDescriptorKind::Sampler => out.push(ResourceBinding::Sampler {
+                            set: b.vk_set, binding: b.vk_binding, array_element: elem,
+                            sampler: self.sampler,
+                        }),
+                        other => {
+                            return Err(format!(
+                                "unsupported descriptor kind {other:?} at set={} binding={}",
+                                b.vk_set, b.vk_binding
+                            ));
+                        }
+                    }
                 }
             }
         }
-        out
+        Ok(out)
     }
 
     fn destroy(self, ctx: &VkDeviceContext) {
@@ -247,6 +342,8 @@ impl BridgeScratchResources {
         ctx.destroy_image(self.tex_2d_array);
         ctx.destroy_image(self.tex_3d);
         ctx.destroy_image(self.storage_img_2d);
+        ctx.destroy_image(self.storage_img_2d_array);
+        ctx.destroy_image(self.storage_img_3d);
         ctx.destroy_buffer(self.cbv_buf);
         ctx.destroy_buffer(self.ssbo_buf);
         ctx.destroy_buffer(self.vertex_buf);
@@ -256,12 +353,231 @@ impl BridgeScratchResources {
 
 struct LivePipelineState {
     validate_spirv: bool,
+    /// `true` strictly when the active `VkDeviceContext` is a CPU software device (Lavapipe).
+    is_cpu_device: bool,
+    /// Explicit CPU-only scratch opt-in; ALWAYS `false` on hardware GPUs.
+    allow_cpu_scratch: bool,
+    /// Exact count of Vulkan pass submissions dispatched to `PassExecutor` (`vkQueueSubmit`).
+    vk_submit_count: u64,
     router: PassCutoverRouter,
     lazy_psos: HashMap<String, LazyBridgePso>,
     compiled_psos: HashMap<String, CompiledBridgePso>,
     scratch: Option<BridgeScratchResources>,
     executor: Option<PassExecutor>,
     ctx: Option<Arc<VkDeviceContext>>,
+}
+
+fn expected_resource_kind(vk_desc: VulkanDescriptorKind) -> Option<u32> {
+    match vk_desc {
+        VulkanDescriptorKind::UniformBuffer => Some(ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER),
+        VulkanDescriptorKind::StorageBuffer => Some(ARK_VK_RESOURCE_KIND_STORAGE_BUFFER),
+        VulkanDescriptorKind::SampledImage => Some(ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE),
+        VulkanDescriptorKind::StorageImage => Some(ARK_VK_RESOURCE_KIND_STORAGE_IMAGE),
+        VulkanDescriptorKind::Sampler => Some(ARK_VK_RESOURCE_KIND_SAMPLER),
+        _ => None,
+    }
+}
+
+fn convert_bound_resource(r: &ArkVkBoundResourceC) -> Result<ResourceBinding, String> {
+    if r.vk_handle == 0 {
+        return Err(format!(
+            "unbound zero VkHandle at set={} binding={} elem={} kind={}",
+            r.set, r.binding, r.array_element, r.kind
+        ));
+    }
+    match r.kind {
+        ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER => {
+            if r.range_bytes == 0 {
+                return Err(format!(
+                    "zero-range uniform buffer at set={} binding={} elem={}",
+                    r.set, r.binding, r.array_element
+                ));
+            }
+            Ok(ResourceBinding::UniformBuffer {
+                set: r.set,
+                binding: r.binding,
+                array_element: r.array_element,
+                buffer: vk::Buffer::from_raw(r.vk_handle),
+                offset: r.offset_or_layout,
+                range: r.range_bytes,
+            })
+        }
+        ARK_VK_RESOURCE_KIND_STORAGE_BUFFER => {
+            if r.range_bytes == 0 {
+                return Err(format!(
+                    "zero-range storage buffer at set={} binding={} elem={}",
+                    r.set, r.binding, r.array_element
+                ));
+            }
+            Ok(ResourceBinding::StorageBuffer {
+                set: r.set,
+                binding: r.binding,
+                array_element: r.array_element,
+                buffer: vk::Buffer::from_raw(r.vk_handle),
+                offset: r.offset_or_layout,
+                range: r.range_bytes,
+            })
+        }
+        ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE => Ok(ResourceBinding::SampledImage {
+            set: r.set,
+            binding: r.binding,
+            array_element: r.array_element,
+            view: vk::ImageView::from_raw(r.vk_handle),
+            layout: if r.offset_or_layout == 0 {
+                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+            } else {
+                vk::ImageLayout::from_raw(r.offset_or_layout as i32)
+            },
+        }),
+        ARK_VK_RESOURCE_KIND_STORAGE_IMAGE => Ok(ResourceBinding::StorageImage {
+            set: r.set,
+            binding: r.binding,
+            array_element: r.array_element,
+            view: vk::ImageView::from_raw(r.vk_handle),
+            layout: if r.offset_or_layout == 0 {
+                vk::ImageLayout::GENERAL
+            } else {
+                vk::ImageLayout::from_raw(r.offset_or_layout as i32)
+            },
+        }),
+        ARK_VK_RESOURCE_KIND_SAMPLER => Ok(ResourceBinding::Sampler {
+            set: r.set,
+            binding: r.binding,
+            array_element: r.array_element,
+            sampler: vk::Sampler::from_raw(r.vk_handle),
+        }),
+        other => Err(format!("non-descriptor resource kind {other}")),
+    }
+}
+
+/// Validates that EVERY shader-declared binding (and for graphics passes, every color RT, DSV,
+/// and vertex buffer slot) is backed by a verified non-zero real imported Vulkan handle in
+/// `bound_resources`. Fails closed with a descriptive reason if anything is missing or invalid.
+fn validate_real_pass_bindings(
+    compiled: &CompiledBridgePso,
+    bound_resources: &[ArkVkBoundResourceC],
+) -> Result<Vec<ResourceBinding>, String> {
+    if bound_resources.is_empty() {
+        return Err("ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned());
+    }
+    for (idx, r) in bound_resources.iter().enumerate() {
+        if r.vk_handle == 0 {
+            return Err(format!(
+                "bound_resources[{idx}] has null VkHandle (kind={}, set={}, binding={})",
+                r.kind, r.set, r.binding
+            ));
+        }
+    }
+
+    let shaders: Vec<&TranslatedShader> = match compiled {
+        CompiledBridgePso::Compute { cs, .. } => vec![cs],
+        CompiledBridgePso::Graphics { vs, ps, .. } => {
+            let mut v = vec![vs];
+            if let Some(p) = ps {
+                v.push(p);
+            }
+            v
+        }
+    };
+
+    let mut out = Vec::new();
+    let mut seen: HashSet<(u32, u32, u32)> = HashSet::new();
+    for shader in shaders {
+        for b in &shader.bindings {
+            if b.vk_descriptor == VulkanDescriptorKind::PushConstants {
+                continue;
+            }
+            let Some(exp_kind) = expected_resource_kind(b.vk_descriptor) else {
+                return Err(format!(
+                    "unsupported shader descriptor kind {:?} at set={} binding={}",
+                    b.vk_descriptor, b.vk_set, b.vk_binding
+                ));
+            };
+            if b.is_bindless_heap || b.range_size == u32::MAX {
+                if !seen.insert((b.vk_set, 0, u32::MAX)) {
+                    continue;
+                }
+                let mut matched = 0usize;
+                for r in bound_resources
+                    .iter()
+                    .filter(|r| r.kind == exp_kind && r.set == b.vk_set)
+                {
+                    out.push(convert_bound_resource(r)?);
+                    matched += 1;
+                }
+                if matched == 0 {
+                    return Err(format!(
+                        "missing real imported bindless {:?} resource for set={}",
+                        b.vk_descriptor, b.vk_set
+                    ));
+                }
+                continue;
+            }
+            let array_len = b.range_size.max(1);
+            if array_len > MAX_DIRECT_DESCRIPTOR_ARRAY {
+                return Err(format!(
+                    "oversized direct descriptor array len={array_len} at set={} binding={}",
+                    b.vk_set, b.vk_binding
+                ));
+            }
+            for elem in 0..array_len {
+                if !seen.insert((b.vk_set, b.vk_binding, elem)) {
+                    continue;
+                }
+                let Some(found) = bound_resources.iter().find(|r| {
+                    r.kind == exp_kind
+                        && r.set == b.vk_set
+                        && r.binding == b.vk_binding
+                        && r.array_element == elem
+                }) else {
+                    return Err(format!(
+                        "missing real imported {:?} at set={} binding={} elem={}",
+                        b.vk_descriptor, b.vk_set, b.vk_binding, elem
+                    ));
+                };
+                out.push(convert_bound_resource(found)?);
+            }
+        }
+    }
+
+    if let CompiledBridgePso::Graphics { pso, .. } = compiled {
+        for rt_idx in 0..pso.color_attachment_formats.len() {
+            let has_rt = bound_resources.iter().any(|r| {
+                r.kind == ARK_VK_RESOURCE_KIND_RENDER_TARGET
+                    && r.set == rt_idx as u32
+                    && r.vk_handle != 0
+            });
+            if !has_rt {
+                return Err(format!(
+                    "missing real imported render target attachment for RT[{rt_idx}]"
+                ));
+            }
+        }
+        if pso.depth_attachment_format != vk::Format::UNDEFINED {
+            let has_dsv = bound_resources
+                .iter()
+                .any(|r| r.kind == ARK_VK_RESOURCE_KIND_DEPTH_TARGET && r.vk_handle != 0);
+            if !has_dsv {
+                return Err("missing real imported depth-stencil target attachment".to_owned());
+            }
+        }
+        for vb in &pso.vertex_bindings {
+            let has_vb = bound_resources.iter().any(|r| {
+                r.kind == ARK_VK_RESOURCE_KIND_VERTEX_BUFFER
+                    && r.set == vb.binding
+                    && r.vk_handle != 0
+                    && r.range_bytes > 0
+            });
+            if !has_vb {
+                return Err(format!(
+                    "missing real imported vertex buffer for VB slot {}",
+                    vb.binding
+                ));
+            }
+        }
+    }
+
+    Ok(out)
 }
 
 impl LivePipelineState {
@@ -382,6 +698,30 @@ impl LivePipelineState {
                         return Err(ARK_VK_ERR_PSO_MAP);
                     }
                 };
+                if let Some(scr) = self.scratch.as_ref() {
+                    let mut shader_refs: Vec<&TranslatedShader> = vec![&vs];
+                    if let Some(ref p) = ps {
+                        shader_refs.push(p);
+                    }
+                    if let Err(msg) = scr.bindings_for_shaders(&shader_refs) {
+                        entry.pipeline_ready = false;
+                        entry.validation_detail = Some(format!("scratch bindings unsupported: {msg}"));
+                        self.router.register_pso(entry);
+                        self.lazy_psos.remove(&raw.pso_hash);
+                        return Err(ARK_VK_ERR_PSO_MAP);
+                    }
+                    if translated
+                        .vertex_bindings
+                        .iter()
+                        .any(|vb| u64::from(vb.stride).saturating_mul(6) > scr.vertex_buf.size)
+                    {
+                        entry.pipeline_ready = false;
+                        entry.validation_detail = Some("vertex stride exceeds scratch vertex buffer".to_owned());
+                        self.router.register_pso(entry);
+                        self.lazy_psos.remove(&raw.pso_hash);
+                        return Err(ARK_VK_ERR_PSO_MAP);
+                    }
+                }
                 if let Some(exec) = self.executor.as_mut() {
                     if let Err(e) = exec
                         .cache_mut()
@@ -390,6 +730,7 @@ impl LivePipelineState {
                         entry.pipeline_ready = false;
                         entry.validation_detail = Some(format!("VkPipeline compile failed: {e}"));
                         self.router.register_pso(entry);
+                        self.lazy_psos.remove(&raw.pso_hash);
                         return Err(ARK_VK_ERR_PSO_MAP);
                     }
                 }
@@ -435,12 +776,22 @@ impl LivePipelineState {
                             return Err(ARK_VK_ERR_PSO_MAP);
                         }
                     };
+                if let Some(scr) = self.scratch.as_ref() {
+                    if let Err(msg) = scr.bindings_for_shaders(&[&cs]) {
+                        entry.pipeline_ready = false;
+                        entry.validation_detail = Some(format!("scratch bindings unsupported: {msg}"));
+                        self.router.register_pso(entry);
+                        self.lazy_psos.remove(&raw.pso_hash);
+                        return Err(ARK_VK_ERR_PSO_MAP);
+                    }
+                }
                 if let Some(exec) = self.executor.as_mut() {
                     if let Err(e) = exec.cache_mut().get_or_create_compute_pipeline(&translated, &cs)
                     {
                         entry.pipeline_ready = false;
                         entry.validation_detail = Some(format!("VkPipeline compile failed: {e}"));
                         self.router.register_pso(entry);
+                        self.lazy_psos.remove(&raw.pso_hash);
                         return Err(ARK_VK_ERR_PSO_MAP);
                     }
                 }
@@ -515,6 +866,23 @@ unsafe fn read_bytes<'a>(ptr: *const u8, len: u64, max_len: usize) -> Result<&'a
 unsafe fn read_utf8<'a>(ptr: *const u8, len: u64) -> Result<&'a str, i32> {
     core::str::from_utf8(unsafe { read_bytes(ptr, len, MAX_STR_LEN)? })
         .map_err(|_| ARK_VK_ERR_INVALID_ARG)
+}
+
+unsafe fn read_bound_resources<'a>(
+    ptr: *const ArkVkBoundResourceC,
+    count: u32,
+) -> Result<&'a [ArkVkBoundResourceC], i32> {
+    if count == 0 {
+        return Ok(&[]);
+    }
+    if ptr.is_null() {
+        return Err(ARK_VK_ERR_NULL_PTR);
+    }
+    let len = count as usize;
+    if len > MAX_BOUND_RESOURCES {
+        return Err(ARK_VK_ERR_INVALID_ARG);
+    }
+    Ok(unsafe { core::slice::from_raw_parts(ptr, len) })
 }
 
 fn write_c_str_trunc<const N: usize>(dst: &mut [u8; N], src: &str) {
@@ -596,7 +964,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_create(
         let cache_dir_str = unsafe { read_utf8(cfg.cache_dir_utf8, cfg.cache_dir_len)? };
         let icd_str = unsafe { read_utf8(cfg.icd_path_utf8, cfg.icd_path_len)? };
 
-        let (ctx, executor, scratch) = if cfg.enable_gpu != 0 {
+        let (ctx, executor, scratch, is_cpu_device, allow_cpu_scratch) = if cfg.enable_gpu != 0 {
             let icd_path = (!icd_str.is_empty()).then(|| PathBuf::from(icd_str));
             let cache_dir = if cache_dir_str.is_empty() {
                 std::env::temp_dir().join(format!("ark-vk-bridge-cache-{}", std::process::id()))
@@ -604,17 +972,29 @@ pub unsafe extern "C" fn ark_vk_pipeline_create(
                 PathBuf::from(cache_dir_str)
             };
             let vk_ctx = Arc::new(VkDeviceContext::new(icd_path.as_deref()).map_err(|_| ARK_VK_ERR_GPU_INIT)?);
+            let cpu_dev = vk_ctx.is_cpu_device;
+            // Structural anti-TDR rule: dummy `BridgeScratchResources` is STRICTLY banned on any
+            // hardware GPU (`!is_cpu_device`) and requires explicit `allow_cpu_scratch != 0` opt-in
+            // even on software CPU Vulkan (Lavapipe offline testing only).
+            let cpu_scratch_allowed = cpu_dev && cfg.allow_cpu_scratch != 0;
             let exec = PassExecutor::new(Arc::clone(&vk_ctx), &cache_dir).map_err(|_| ARK_VK_ERR_GPU_INIT)?;
-            let scr = BridgeScratchResources::new(&vk_ctx).map_err(|_| ARK_VK_ERR_GPU_INIT)?;
-            (Some(vk_ctx), Some(exec), Some(scr))
+            let scr = if cpu_scratch_allowed {
+                Some(BridgeScratchResources::new(&vk_ctx).map_err(|_| ARK_VK_ERR_GPU_INIT)?)
+            } else {
+                None
+            };
+            (Some(vk_ctx), Some(exec), scr, cpu_dev, cpu_scratch_allowed)
         } else {
-            (None, None, None)
+            (None, None, None, false, false)
         };
 
         unsafe {
             *out_handle = Box::into_raw(Box::new(ArkVkPipelineHandle {
                 state: Mutex::new(LivePipelineState {
                     validate_spirv: cfg.validate_spirv != 0,
+                    is_cpu_device,
+                    allow_cpu_scratch,
+                    vk_submit_count: 0,
                     router: PassCutoverRouter::new(),
                     lazy_psos: HashMap::new(),
                     compiled_psos: HashMap::new(),
@@ -803,6 +1183,8 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
             (!v.is_empty()).then(|| v.to_owned())
         };
         let push_bytes = unsafe { read_bytes(s.push_constants, s.push_constants_len, MAX_PUSH_CONST_LEN)? };
+        let bound_resources =
+            unsafe { read_bound_resources(s.bound_resources, s.bound_resource_count)? };
 
         let mut state = lock_recover(&unsafe { &*handle }.state);
         // Lazily compile a deferred PSO only if its policy explicitly requests Vulkan execution.
@@ -830,66 +1212,221 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
         }
 
         let mut gpu_ms = 0.0f64;
-        if state.executor.is_some() && state.scratch.is_some() {
-            let LivePipelineState { ref mut executor, ref scratch, ref compiled_psos, .. } = *state;
-            let exec = executor.as_mut().expect("executor present");
-            let scr = scratch.as_ref().expect("scratch present");
-            let exec_result: Result<f64, String> = match compiled_psos.get(&pso_hash) {
-                Some(CompiledBridgePso::Compute { pso, cs }) => {
-                    let bindings = scr.bindings_for_shaders(&[cs]);
-                    let needed_pc = pso.layout_spec.push_constant_ranges.first().map(|r| r.size as usize).unwrap_or(0);
-                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
-                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
-                    exec.execute_compute_pass(
-                        pso, cs,
-                        &ComputePassDesc {
-                            name: &pass_name,
-                            dispatch: [s.dispatch_x.clamp(1, 64), s.dispatch_y.clamp(1, 64), s.dispatch_z.clamp(1, 64)],
-                            bindings: &bindings,
-                            push_constants: &pc_buf[..needed_pc],
-                        },
-                    )
-                    .map(|r| r.timing.gpu_time_ms)
-                    .map_err(|e| e.to_string())
-                }
-                Some(CompiledBridgePso::Graphics { pso, vs, ps }) => {
-                    let mut shaders: Vec<&TranslatedShader> = vec![vs];
-                    if let Some(p) = ps { shaders.push(p); }
-                    let bindings = scr.bindings_for_shaders(&shaders);
-                    let needed_pc = pso.layout_spec.push_constant_ranges.first().map(|r| r.size as usize).unwrap_or(0);
-                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
-                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
-                    let vbs = [&scr.vertex_buf];
-                    exec.execute_graphics_pass(
-                        pso, vs, ps.as_ref(),
-                        &GraphicsPassDesc {
-                            name: &pass_name,
-                            width: s.width.clamp(1, 4096),
-                            height: s.height.clamp(1, 4096),
-                            clear_color: [0.0, 0.0, 0.0, 1.0],
-                            clear_depth: 1.0,
-                            clear_stencil: 0,
-                            vertex_buffers: if pso.vertex_bindings.is_empty() { &[] } else { &vbs },
-                            index_buffer: Some(IndexBufferBinding {
-                                buffer: &scr.index_buf, index_type: vk::IndexType::UINT16, offset: 0,
-                            }),
-                            draw: DrawCommand::DrawIndexed {
-                                index_count: s.vertex_or_index_count.clamp(3, 6),
-                                instance_count: s.instance_count.max(1),
-                                first_index: 0, vertex_offset: 0, first_instance: 0,
+        if state.executor.is_some() {
+            let is_shadow = decision.eligibility == PassEligibility::ShadowVerify;
+            // Structural anti-TDR gate: `BridgeScratchResources` is STRICTLY banned on any
+            // non-CPU Vulkan device (`!is_cpu_device`) and requires explicit opt-in even on CPU.
+            let can_use_cpu_scratch =
+                state.is_cpu_device && state.allow_cpu_scratch && state.scratch.is_some();
+
+            enum ExecutionOutcome {
+                Executed(f64),
+                Unbound(String),
+                Failed(String),
+            }
+
+            let outcome = {
+                let LivePipelineState {
+                    ref mut executor,
+                    ref scratch,
+                    ref compiled_psos,
+                    ref mut vk_submit_count,
+                    ..
+                } = *state;
+                let exec = executor.as_mut().expect("executor present");
+
+                if !bound_resources.is_empty() {
+                    // Explicit real imported GPU resources supplied: validate 100% completeness
+                    // BEFORE any vkQueueSubmit (zero dummy scratch buffers permitted).
+                    match compiled_psos.get(&pso_hash) {
+                        Some(compiled) => match validate_real_pass_bindings(compiled, bound_resources) {
+                            Ok(real_bindings) => match compiled {
+                                CompiledBridgePso::Compute { pso, cs } => {
+                                    let needed_pc = pso
+                                        .layout_spec
+                                        .push_constant_ranges
+                                        .first()
+                                        .map(|r| r.size as usize)
+                                        .unwrap_or(0);
+                                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
+                                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
+                                    let (max_xy, max_z) = if is_shadow {
+                                        (MAX_SHADOW_DISPATCH_XY, MAX_SHADOW_DISPATCH_Z)
+                                    } else {
+                                        (64, 64)
+                                    };
+                                    *vk_submit_count = vk_submit_count.saturating_add(1);
+                                    match exec.execute_compute_pass(
+                                        pso,
+                                        cs,
+                                        &ComputePassDesc {
+                                            name: &pass_name,
+                                            dispatch: [
+                                                s.dispatch_x.clamp(1, max_xy),
+                                                s.dispatch_y.clamp(1, max_xy),
+                                                s.dispatch_z.clamp(1, max_z),
+                                            ],
+                                            bindings: &real_bindings,
+                                            push_constants: &pc_buf[..needed_pc],
+                                        },
+                                    ) {
+                                        Ok(r) => ExecutionOutcome::Executed(r.timing.gpu_time_ms),
+                                        Err(e) => ExecutionOutcome::Failed(e.to_string()),
+                                    }
+                                }
+                                CompiledBridgePso::Graphics { .. } => ExecutionOutcome::Unbound(
+                                    "graphics pass requires external imported RT/VB attachment execution in PassExecutor"
+                                        .to_owned(),
+                                ),
                             },
-                            bindings: &bindings,
-                            push_constants: &pc_buf[..needed_pc],
+                            Err(detail) => ExecutionOutcome::Unbound(detail),
                         },
-                    )
-                    .map(|r| r.timing.gpu_time_ms)
-                    .map_err(|e| e.to_string())
+                        None => ExecutionOutcome::Failed(format!(
+                            "compiled PSO `{pso_hash}` missing from bridge table"
+                        )),
+                    }
+                } else if !can_use_cpu_scratch {
+                    // Hard fail-closed BEFORE `vkQueueSubmit`: hardware GPU (or CPU device without
+                    // explicit `allow_cpu_scratch`) with 0 real imported resources MUST NEVER submit!
+                    let detail = match compiled_psos.get(&pso_hash) {
+                        Some(compiled) => match validate_real_pass_bindings(compiled, bound_resources)
+                        {
+                            Err(msg) => msg,
+                            Ok(_) => "ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned(),
+                        },
+                        None => format!(
+                            "no real imported resources supplied for PSO `{pso_hash}` on non-scratch device"
+                        ),
+                    };
+                    ExecutionOutcome::Unbound(detail)
+                } else {
+                    // Software CPU device (Lavapipe) with explicit `allow_cpu_scratch=1` offline test path.
+                    let scr = scratch.as_ref().expect("cpu scratch verified present");
+                    match compiled_psos.get(&pso_hash) {
+                        Some(CompiledBridgePso::Compute { pso, cs }) => {
+                            match scr.bindings_for_shaders(&[cs]) {
+                                Ok(bindings) => {
+                                    let needed_pc = pso
+                                        .layout_spec
+                                        .push_constant_ranges
+                                        .first()
+                                        .map(|r| r.size as usize)
+                                        .unwrap_or(0);
+                                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
+                                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
+                                    let (max_xy, max_z) = if is_shadow {
+                                        (MAX_SHADOW_DISPATCH_XY, MAX_SHADOW_DISPATCH_Z)
+                                    } else {
+                                        (64, 64)
+                                    };
+                                    *vk_submit_count = vk_submit_count.saturating_add(1);
+                                    match exec.execute_compute_pass(
+                                        pso,
+                                        cs,
+                                        &ComputePassDesc {
+                                            name: &pass_name,
+                                            dispatch: [
+                                                s.dispatch_x.clamp(1, max_xy),
+                                                s.dispatch_y.clamp(1, max_xy),
+                                                s.dispatch_z.clamp(1, max_z),
+                                            ],
+                                            bindings: &bindings,
+                                            push_constants: &pc_buf[..needed_pc],
+                                        },
+                                    ) {
+                                        Ok(r) => ExecutionOutcome::Executed(r.timing.gpu_time_ms),
+                                        Err(e) => ExecutionOutcome::Failed(e.to_string()),
+                                    }
+                                }
+                                Err(e) => ExecutionOutcome::Failed(e),
+                            }
+                        }
+                        Some(CompiledBridgePso::Graphics { pso, vs, ps }) => {
+                            let mut shaders: Vec<&TranslatedShader> = vec![vs];
+                            if let Some(p) = ps {
+                                shaders.push(p);
+                            }
+                            match scr.bindings_for_shaders(&shaders) {
+                                Ok(bindings) => {
+                                    let needed_pc = pso
+                                        .layout_spec
+                                        .push_constant_ranges
+                                        .first()
+                                        .map(|r| r.size as usize)
+                                        .unwrap_or(0);
+                                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
+                                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
+                                    let vbs: Vec<&GpuBuffer> =
+                                        vec![&scr.vertex_buf; pso.vertex_bindings.len()];
+                                    let max_ext = if is_shadow { MAX_SHADOW_EXTENT } else { 4096 };
+                                    let max_inst = if is_shadow { MAX_SHADOW_INSTANCES } else { 64 };
+                                    *vk_submit_count = vk_submit_count.saturating_add(1);
+                                    match exec.execute_graphics_pass_timed(
+                                        pso,
+                                        vs,
+                                        ps.as_ref(),
+                                        &GraphicsPassDesc {
+                                            name: &pass_name,
+                                            width: s.width.clamp(1, max_ext),
+                                            height: s.height.clamp(1, max_ext),
+                                            clear_color: [0.0, 0.0, 0.0, 1.0],
+                                            clear_depth: 1.0,
+                                            clear_stencil: 0,
+                                            vertex_buffers: &vbs,
+                                            index_buffer: Some(IndexBufferBinding {
+                                                buffer: &scr.index_buf,
+                                                index_type: vk::IndexType::UINT16,
+                                                offset: 0,
+                                            }),
+                                            draw: DrawCommand::DrawIndexed {
+                                                index_count: s.vertex_or_index_count.clamp(3, 6),
+                                                instance_count: s.instance_count.clamp(1, max_inst),
+                                                first_index: 0,
+                                                vertex_offset: 0,
+                                                first_instance: 0,
+                                            },
+                                            bindings: &bindings,
+                                            push_constants: &pc_buf[..needed_pc],
+                                        },
+                                    ) {
+                                        Ok(t) => ExecutionOutcome::Executed(t.gpu_time_ms),
+                                        Err(e) => ExecutionOutcome::Failed(e.to_string()),
+                                    }
+                                }
+                                Err(e) => ExecutionOutcome::Failed(e),
+                            }
+                        }
+                        None => ExecutionOutcome::Failed(format!(
+                            "compiled PSO `{pso_hash}` missing from bridge table"
+                        )),
+                    }
                 }
-                None => Err(format!("compiled PSO `{pso_hash}` missing from bridge table")),
             };
-            match exec_result {
-                Ok(ms) => gpu_ms = ms,
-                Err(err_msg) => {
+
+            match outcome {
+                ExecutionOutcome::Executed(ms) => gpu_ms = ms,
+                ExecutionOutcome::Unbound(detail) => {
+                    let unbound_dec = PassRouteDecision::native(
+                        NativeFallbackReason::UnboundRealResource,
+                        decision.shader_sha256.clone(),
+                        decision.spirv_hash.clone(),
+                        format!("blocked GPU submit without real imported resources: {detail}"),
+                    );
+                    let receipt = state.router.record_receipt(
+                        s.frame_index,
+                        &pass_name,
+                        &pass_sig,
+                        &pso_hash,
+                        &unbound_dec,
+                        0.0,
+                        None,
+                    );
+                    if !out_receipt.is_null() {
+                        unsafe { *out_receipt = receipt_to_c(&receipt) };
+                    }
+                    return Err(ARK_VK_ERR_UNBOUND_RESOURCE);
+                }
+                ExecutionOutcome::Failed(err_msg) => {
                     let receipt = state.router.record_runtime_fallback(
                         s.frame_index, &pass_name, &pass_sig, &pso_hash,
                         NativeFallbackReason::ExecutionFailed, err_msg,
@@ -1007,6 +1544,7 @@ mod tests {
                 .into_owned();
             let cfg = ArkVkPipelineConfigC {
                 enable_gpu: 1, validate_spirv: 1,
+                allow_cpu_scratch: 1,
                 cache_dir_utf8: cache_dir.as_ptr(), cache_dir_len: cache_dir.len() as u64,
                 ..Default::default()
             };
@@ -1168,6 +1706,7 @@ mod tests {
         let cfg = ArkVkPipelineConfigC {
             enable_gpu: 1,
             validate_spirv: 1,
+            allow_cpu_scratch: 1,
             cache_dir_utf8: cache_dir.as_ptr(),
             cache_dir_len: cache_dir.len() as u64,
             ..Default::default()
@@ -1377,5 +1916,288 @@ mod tests {
 
         drop(cache);
         let _ = std::fs::remove_dir_all(&cache_dir);
+    }
+
+    #[test]
+    fn shadow_verify_executes_hdr_r11g11b10_and_r16g16b16a16_and_clamps_oversized_workloads() {
+        let mut handle = core::ptr::null_mut();
+        let cache_dir = std::env::temp_dir()
+            .join(format!("ark-vk-hdr-shadow-test-{}", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
+        let cfg = ArkVkPipelineConfigC {
+            enable_gpu: 1,
+            validate_spirv: 1,
+            allow_cpu_scratch: 1,
+            cache_dir_utf8: cache_dir.as_ptr(),
+            cache_dir_len: cache_dir.len() as u64,
+            ..Default::default()
+        };
+        unsafe {
+            assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
+            for (dxgi_fmt, pass_name, pso_id) in [
+                (26u32, "rt_R11G11B10_FLOAT_42", "pso_hdr_r11g11b10"),
+                (10u32, "rt_R16G16B16A16_FLOAT_99", "pso_hdr_rgba16f"),
+            ] {
+                let mut rt_fmts = [0u32; 8];
+                rt_fmts[0] = dxgi_fmt;
+                let reg_lazy = ArkVkPsoRegistrationC {
+                    pso_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                    rt_count: 1,
+                    rt_dxgi_formats: rt_fmts,
+                    dsv_dxgi_format: 40,
+                    desired_eligibility: PassEligibility::NativeOnly as u32,
+                    pso_hash_utf8: pso_id.as_ptr(),
+                    pso_hash_len: pso_id.len() as u64,
+                    vs_or_cs_dxil: FIXTURE_VS_MAT.as_ptr(),
+                    vs_or_cs_dxil_len: FIXTURE_VS_MAT.len() as u64,
+                    ps_dxil: FIXTURE_PS_MAT.as_ptr(),
+                    ps_dxil_len: FIXTURE_PS_MAT.len() as u64,
+                    ..Default::default()
+                };
+                assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_lazy), ARK_VK_OK);
+
+                let pass_sig = format!("{pass_name}#deadbeefcafebabe");
+                let reg_shadow = ArkVkPsoRegistrationC {
+                    desired_eligibility: PassEligibility::ShadowVerify as u32,
+                    pass_signature_utf8: pass_sig.as_ptr(),
+                    pass_signature_len: pass_sig.len() as u64,
+                    vs_or_cs_dxil: core::ptr::null(),
+                    vs_or_cs_dxil_len: 0,
+                    ps_dxil: core::ptr::null(),
+                    ps_dxil_len: 0,
+                    ..reg_lazy
+                };
+                assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_shadow), ARK_VK_OK);
+
+                // Submit with huge 4K extent and 50,000 instances — ShadowVerify must clamp cleanly.
+                let sub = ArkVkPassSubmitC {
+                    frame_index: 5,
+                    pass_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                    width: 4096,
+                    height: 4096,
+                    vertex_or_index_count: 100_000,
+                    instance_count: 50_000,
+                    pass_name_utf8: pass_name.as_ptr(),
+                    pass_name_len: pass_name.len() as u64,
+                    pass_signature_utf8: pass_sig.as_ptr(),
+                    pass_signature_len: pass_sig.len() as u64,
+                    pso_hash_utf8: pso_id.as_ptr(),
+                    pso_hash_len: pso_id.len() as u64,
+                    ..Default::default()
+                };
+                let mut rec = ArkVkPassReceiptC::default();
+                assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub, &mut rec), ARK_VK_OK);
+                assert_eq!(rec.decision, PassEligibility::ShadowVerify as u32);
+                assert_eq!(rec.executed_on_vulkan, 1);
+                assert_eq!(rec.replaced_native, 0);
+                assert_eq!(c_buf_to_str(&rec.spirv_hash).len(), 64);
+                assert!(rec.vulkan_gpu_ms.is_finite() && rec.vulkan_gpu_ms >= 0.0);
+            }
+            assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
+            let _ = std::fs::remove_dir_all(&cache_dir);
+        }
+    }
+
+    #[test]
+    fn hardware_gpu_hard_rejects_unbound_real_resources_with_zero_vulkan_submits() {
+        let mut handle = core::ptr::null_mut();
+        let cache_dir = std::env::temp_dir()
+            .join(format!("ark-vk-hw-guard-test-{}", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
+        // Default `allow_cpu_scratch == 0`: MUST NOT allocate BridgeScratchResources even on CPU.
+        let cfg = ArkVkPipelineConfigC {
+            enable_gpu: 1,
+            validate_spirv: 1,
+            allow_cpu_scratch: 0,
+            cache_dir_utf8: cache_dir.as_ptr(),
+            cache_dir_len: cache_dir.len() as u64,
+            ..Default::default()
+        };
+        unsafe {
+            assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
+            {
+                let mut st = lock_recover(&(*handle).state);
+                assert!(st.scratch.is_none(), "scratch must not allocate when allow_cpu_scratch=0");
+                // Simulate a discrete hardware GPU (e.g. RTX 3070) and verify that even if a caller
+                // tried to flip allow_cpu_scratch, `!is_cpu_device` structurally blocks scratch.
+                st.is_cpu_device = false;
+                st.allow_cpu_scratch = true;
+            }
+
+            // 1. Register real UE5/DXIL Compute + Graphics PSOs for ShadowVerify.
+            let (cs_pso, cs_sig) = ("pso_hw_guard_cs", "RDG/HwGuardCompute#v1");
+            let reg_cs = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+                desired_eligibility: PassEligibility::ShadowVerify as u32,
+                pso_hash_utf8: cs_pso.as_ptr(),
+                pso_hash_len: cs_pso.len() as u64,
+                pass_signature_utf8: cs_sig.as_ptr(),
+                pass_signature_len: cs_sig.len() as u64,
+                vs_or_cs_dxil: FIXTURE_CS_ALU.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_CS_ALU.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_cs), ARK_VK_OK);
+
+            let (gfx_pso, gfx_sig) = ("pso_hw_guard_gfx", "RDG/HwGuardBasePass#v1");
+            let mut rt_fmts = [0u32; 8];
+            rt_fmts[0] = 28;
+            let reg_gfx = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                rt_count: 1,
+                rt_dxgi_formats: rt_fmts,
+                dsv_dxgi_format: 40,
+                desired_eligibility: PassEligibility::ShadowVerify as u32,
+                pso_hash_utf8: gfx_pso.as_ptr(),
+                pso_hash_len: gfx_pso.len() as u64,
+                pass_signature_utf8: gfx_sig.as_ptr(),
+                pass_signature_len: gfx_sig.len() as u64,
+                vs_or_cs_dxil: FIXTURE_VS_MAT.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_VS_MAT.len() as u64,
+                ps_dxil: FIXTURE_PS_MAT.as_ptr(),
+                ps_dxil_len: FIXTURE_PS_MAT.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_gfx), ARK_VK_OK);
+
+            // 2. Submitting Compute with 0 bound resources on simulated hardware GPU -> HARD-REJECTED!
+            let sub_cs = ArkVkPassSubmitC {
+                frame_index: 10,
+                pass_kind: ARK_VK_PSO_KIND_COMPUTE,
+                dispatch_x: 4,
+                pass_name_utf8: "HwGuardCompute".as_ptr(),
+                pass_name_len: 14,
+                pass_signature_utf8: cs_sig.as_ptr(),
+                pass_signature_len: cs_sig.len() as u64,
+                pso_hash_utf8: cs_pso.as_ptr(),
+                pso_hash_len: cs_pso.len() as u64,
+                ..Default::default()
+            };
+            let mut rec = ArkVkPassReceiptC::default();
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &sub_cs, &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(rec.decision, PassEligibility::NativeOnly as u32);
+            assert_eq!(rec.fallback_reason, NativeFallbackReason::UnboundRealResource as u32);
+            assert_eq!(rec.executed_on_vulkan, 0);
+            assert_eq!(rec.replaced_native, 0);
+            assert_eq!(rec.timeline_fence_value, 0);
+            assert_eq!(c_buf_to_str(&rec.spirv_hash).len(), 64);
+
+            // 3. Submitting Graphics with 0 bound resources on simulated hardware GPU -> HARD-REJECTED!
+            let sub_gfx = ArkVkPassSubmitC {
+                frame_index: 10,
+                pass_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                width: 64,
+                height: 64,
+                pass_name_utf8: "HwGuardBasePass".as_ptr(),
+                pass_name_len: 15,
+                pass_signature_utf8: gfx_sig.as_ptr(),
+                pass_signature_len: gfx_sig.len() as u64,
+                pso_hash_utf8: gfx_pso.as_ptr(),
+                pso_hash_len: gfx_pso.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &sub_gfx, &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(rec.decision, PassEligibility::NativeOnly as u32);
+            assert_eq!(rec.fallback_reason, NativeFallbackReason::UnboundRealResource as u32);
+            assert_eq!(rec.executed_on_vulkan, 0);
+
+            // 4. Partial / null-handle bound_resources -> STILL HARD-REJECTED with 0 submits!
+            let bad_res = [ArkVkBoundResourceC {
+                kind: ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+                set: 0,
+                binding: 0,
+                array_element: 0,
+                vk_handle: 0,
+                offset_or_layout: 0,
+                range_bytes: 256,
+            }];
+            let sub_cs_bad = ArkVkPassSubmitC {
+                bound_resources: bad_res.as_ptr(),
+                bound_resource_count: bad_res.len() as u32,
+                ..sub_cs
+            };
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &sub_cs_bad, &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(rec.fallback_reason, NativeFallbackReason::UnboundRealResource as u32);
+            assert_eq!(
+                lock_recover(&(*handle).state).vk_submit_count,
+                0,
+                "ZERO Vulkan queue submits may occur when real resources are missing or incomplete"
+            );
+
+            // 5. Supplying 100% real VkBuffer handles for every declared binding of FIXTURE_CS_ALU
+            //    on the simulated hardware GPU (`is_cpu_device = false`, `scratch = None`) executes cleanly!
+            let (real_bufs, real_bindings) = {
+                let st = lock_recover(&(*handle).state);
+                let ctx = st.ctx.as_ref().expect("vk ctx present");
+                let cs_shader = match st.compiled_psos.get(cs_pso).expect("compiled CS") {
+                    CompiledBridgePso::Compute { cs, .. } => cs,
+                    _ => unreachable!(),
+                };
+                let mut bufs = Vec::new();
+                let mut binds = Vec::new();
+                for b in &cs_shader.bindings {
+                    if b.vk_descriptor == VulkanDescriptorKind::PushConstants {
+                        continue;
+                    }
+                    let (kind, usage) = match b.vk_descriptor {
+                        VulkanDescriptorKind::UniformBuffer => (
+                            ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+                            vk::BufferUsageFlags::UNIFORM_BUFFER,
+                        ),
+                        VulkanDescriptorKind::StorageBuffer => (
+                            ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
+                            vk::BufferUsageFlags::STORAGE_BUFFER,
+                        ),
+                        other => panic!("unexpected descriptor kind in FIXTURE_CS_ALU: {other:?}"),
+                    };
+                    let buf = ctx.create_host_buffer(1024, usage).unwrap();
+                    ctx.write_buffer_bytes(&buf, &[0u8; 1024]).unwrap();
+                    binds.push(ArkVkBoundResourceC {
+                        kind,
+                        set: b.vk_set,
+                        binding: b.vk_binding,
+                        array_element: 0,
+                        vk_handle: buf.buffer.as_raw(),
+                        offset_or_layout: 0,
+                        range_bytes: buf.size,
+                    });
+                    bufs.push(buf);
+                }
+                (bufs, binds)
+            };
+            assert!(!real_bindings.is_empty());
+            let sub_cs_real = ArkVkPassSubmitC {
+                bound_resources: real_bindings.as_ptr(),
+                bound_resource_count: real_bindings.len() as u32,
+                ..sub_cs
+            };
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_cs_real, &mut rec), ARK_VK_OK);
+            assert_eq!(rec.decision, PassEligibility::ShadowVerify as u32);
+            assert_eq!(rec.fallback_reason, NativeFallbackReason::None as u32);
+            assert_eq!(rec.executed_on_vulkan, 1);
+            assert_eq!(rec.replaced_native, 0);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 1);
+
+            {
+                let st = lock_recover(&(*handle).state);
+                let ctx = st.ctx.as_ref().unwrap();
+                for buf in real_bufs {
+                    ctx.destroy_buffer(buf);
+                }
+            }
+            assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
+            let _ = std::fs::remove_dir_all(&cache_dir);
+        }
     }
 }

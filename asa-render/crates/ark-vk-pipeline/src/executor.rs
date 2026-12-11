@@ -40,6 +40,8 @@ pub enum ExecutorError {
     NoColorAttachment { pass: String },
     #[error("unsupported color readback format {0:?}")]
     UnsupportedReadbackFormat(vk::Format),
+    #[error("unsupported render attachment format {0:?}")]
+    UnsupportedAttachmentFormat(vk::Format),
     #[error("invalid descriptor binding: set {set} out of range (layout has {set_count} sets)")]
     DescriptorSetOutOfRange { set: u32, set_count: usize },
 }
@@ -328,23 +330,113 @@ impl PassExecutor {
         ps: Option<&ark_dxil_vk::translator::TranslatedShader>,
         desc: &GraphicsPassDesc<'_>,
     ) -> Result<GraphicsPassResult, ExecutorError> {
-        if pso.color_attachment_formats.is_empty() {
+        let (timing, format, pixels) =
+            self.execute_graphics_pass_inner(pso, vs, ps, desc, true)?;
+        Ok(GraphicsPassResult {
+            timing,
+            format,
+            pixels: pixels.expect("readback pixels computed when readback=true"),
+        })
+    }
+
+    /// Execute a Vulkan 1.3 dynamic-rendering graphics pass and return GPU timing without
+    /// staging readback. Supports all device-renderable color formats (including HDR
+    /// `B10G11R11_UFLOAT_PACK32`, `R16G16B16A16_SFLOAT`, `A2B10G10R10_UNORM_PACK32`),
+    /// MSAA attachment sample counts, and depth-only passes.
+    pub fn execute_graphics_pass_timed(
+        &mut self,
+        pso: &TranslatedGraphicsPso,
+        vs: &ark_dxil_vk::translator::TranslatedShader,
+        ps: Option<&ark_dxil_vk::translator::TranslatedShader>,
+        desc: &GraphicsPassDesc<'_>,
+    ) -> Result<PassTiming, ExecutorError> {
+        let (timing, _, _) = self.execute_graphics_pass_inner(pso, vs, ps, desc, false)?;
+        Ok(timing)
+    }
+
+    fn execute_graphics_pass_inner(
+        &mut self,
+        pso: &TranslatedGraphicsPso,
+        vs: &ark_dxil_vk::translator::TranslatedShader,
+        ps: Option<&ark_dxil_vk::translator::TranslatedShader>,
+        desc: &GraphicsPassDesc<'_>,
+        readback: bool,
+    ) -> Result<(PassTiming, vk::Format, Option<ReadbackPixels>), ExecutorError> {
+        if readback && pso.color_attachment_formats.is_empty() {
             return Err(ExecutorError::NoColorAttachment {
                 pass: desc.name.to_owned(),
             });
         }
-        let primary_fmt = pso.color_attachment_formats[0];
-        let bpp = format_bytes_per_pixel(primary_fmt)
-            .ok_or(ExecutorError::UnsupportedReadbackFormat(primary_fmt))?;
+        if pso.color_attachment_formats.is_empty()
+            && pso.depth_attachment_format == vk::Format::UNDEFINED
+        {
+            return Err(ExecutorError::NoColorAttachment {
+                pass: desc.name.to_owned(),
+            });
+        }
+        let primary_fmt = pso
+            .color_attachment_formats
+            .first()
+            .copied()
+            .unwrap_or(pso.depth_attachment_format);
+        let readback_bpp = if readback {
+            Some(
+                format_bytes_per_pixel(primary_fmt)
+                    .ok_or(ExecutorError::UnsupportedReadbackFormat(primary_fmt))?,
+            )
+        } else {
+            None
+        };
+
+        for &fmt in &pso.color_attachment_formats {
+            let props = unsafe {
+                self.ctx
+                    .instance
+                    .get_physical_device_format_properties(self.ctx.physical_device, fmt)
+            };
+            if !props
+                .optimal_tiling_features
+                .contains(vk::FormatFeatureFlags::COLOR_ATTACHMENT)
+            {
+                return Err(ExecutorError::UnsupportedAttachmentFormat(fmt));
+            }
+        }
+        if pso.depth_attachment_format != vk::Format::UNDEFINED {
+            let props = unsafe {
+                self.ctx.instance.get_physical_device_format_properties(
+                    self.ctx.physical_device,
+                    pso.depth_attachment_format,
+                )
+            };
+            if !props
+                .optimal_tiling_features
+                .contains(vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT)
+            {
+                return Err(ExecutorError::UnsupportedAttachmentFormat(
+                    pso.depth_attachment_format,
+                ));
+            }
+        }
 
         let compiled = self
             .cache
             .get_or_create_graphics_pipeline(pso, vs, ps)?;
 
+        let samples = if readback {
+            vk::SampleCountFlags::TYPE_1
+        } else {
+            pso.sample_count
+        };
+
         // Allocate color attachments matching the PSO's dynamic rendering RT formats.
         let mut color_imgs = Vec::with_capacity(pso.color_attachment_formats.len());
+        let color_usage = if readback {
+            vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC
+        } else {
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+        };
         for &fmt in &pso.color_attachment_formats {
-            let img = self.ctx.create_image(&ImageCreateDesc {
+            match self.ctx.create_image(&ImageCreateDesc {
                 image_type: vk::ImageType::TYPE_2D,
                 view_type: vk::ImageViewType::TYPE_2D,
                 format: fmt,
@@ -355,14 +447,21 @@ impl PassExecutor {
                 },
                 mip_levels: 1,
                 array_layers: 1,
-                samples: vk::SampleCountFlags::TYPE_1,
-                usage: vk::ImageUsageFlags::COLOR_ATTACHMENT | vk::ImageUsageFlags::TRANSFER_SRC,
-            })?;
-            color_imgs.push(img);
+                samples,
+                usage: color_usage,
+            }) {
+                Ok(img) => color_imgs.push(img),
+                Err(err) => {
+                    for prev in color_imgs {
+                        self.ctx.destroy_image(prev);
+                    }
+                    return Err(err.into());
+                }
+            }
         }
 
         let depth_img = if pso.depth_attachment_format != vk::Format::UNDEFINED {
-            Some(self.ctx.create_image(&ImageCreateDesc {
+            match self.ctx.create_image(&ImageCreateDesc {
                 image_type: vk::ImageType::TYPE_2D,
                 view_type: vk::ImageViewType::TYPE_2D,
                 format: pso.depth_attachment_format,
@@ -373,21 +472,80 @@ impl PassExecutor {
                 },
                 mip_levels: 1,
                 array_layers: 1,
-                samples: vk::SampleCountFlags::TYPE_1,
+                samples,
                 usage: vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT,
-            })?)
+            }) {
+                Ok(img) => Some(img),
+                Err(err) => {
+                    for prev in color_imgs {
+                        self.ctx.destroy_image(prev);
+                    }
+                    return Err(err.into());
+                }
+            }
         } else {
             None
         };
 
-        let readback_bytes = (desc.width as usize) * (desc.height as usize) * bpp;
-        let readback_buf = self.ctx.create_host_buffer(
-            readback_bytes as vk::DeviceSize,
-            vk::BufferUsageFlags::TRANSFER_DST,
-        )?;
+        let readback_bytes = readback_bpp
+            .map(|bpp| (desc.width as usize) * (desc.height as usize) * bpp)
+            .unwrap_or(0);
+        let readback_buf = if readback {
+            match self.ctx.create_host_buffer(
+                readback_bytes as vk::DeviceSize,
+                vk::BufferUsageFlags::TRANSFER_DST,
+            ) {
+                Ok(buf) => Some(buf),
+                Err(err) => {
+                    for img in color_imgs {
+                        self.ctx.destroy_image(img);
+                    }
+                    if let Some(dimg) = depth_img {
+                        self.ctx.destroy_image(dimg);
+                    }
+                    return Err(err.into());
+                }
+            }
+        } else {
+            None
+        };
 
-        let (desc_pool, desc_sets) = self.allocate_and_write_descriptors(&compiled, desc.bindings)?;
-        let ts_pool = self.ctx.create_timestamp_pool(2)?;
+        let (desc_pool, desc_sets) = match self.allocate_and_write_descriptors(&compiled, desc.bindings)
+        {
+            Ok(pair) => pair,
+            Err(err) => {
+                if let Some(buf) = readback_buf {
+                    self.ctx.destroy_buffer(buf);
+                }
+                for img in color_imgs {
+                    self.ctx.destroy_image(img);
+                }
+                if let Some(dimg) = depth_img {
+                    self.ctx.destroy_image(dimg);
+                }
+                return Err(err);
+            }
+        };
+        let ts_pool = match self.ctx.create_timestamp_pool(2) {
+            Ok(pool) => pool,
+            Err(err) => {
+                unsafe {
+                    if let Some(pool) = desc_pool {
+                        self.ctx.device.destroy_descriptor_pool(pool, None);
+                    }
+                }
+                if let Some(buf) = readback_buf {
+                    self.ctx.destroy_buffer(buf);
+                }
+                for img in color_imgs {
+                    self.ctx.destroy_image(img);
+                }
+                if let Some(dimg) = depth_img {
+                    self.ctx.destroy_image(dimg);
+                }
+                return Err(err.into());
+            }
+        };
 
         let exec_res = self.ctx.submit_one_shot(|cmd| {
             unsafe {
@@ -592,51 +750,53 @@ impl PassExecutor {
                 }
             }
 
-            // Transition color attachment 0 -> TRANSFER_SRC_OPTIMAL and copy to readback buffer.
-            cmd_transition_image(
-                &self.ctx.device,
-                cmd,
-                color_imgs[0].image,
-                vk::ImageSubresourceRange {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    base_mip_level: 0,
-                    level_count: 1,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                },
-                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
-                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
-                vk::AccessFlags::TRANSFER_READ,
-                vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
-                vk::PipelineStageFlags::TRANSFER,
-            );
-
-            let copy_region = vk::BufferImageCopy {
-                buffer_offset: 0,
-                buffer_row_length: 0,
-                buffer_image_height: 0,
-                image_subresource: vk::ImageSubresourceLayers {
-                    aspect_mask: vk::ImageAspectFlags::COLOR,
-                    mip_level: 0,
-                    base_array_layer: 0,
-                    layer_count: 1,
-                },
-                image_offset: vk::Offset3D::default(),
-                image_extent: vk::Extent3D {
-                    width: desc.width,
-                    height: desc.height,
-                    depth: 1,
-                },
-            };
-            unsafe {
-                self.ctx.device.cmd_copy_image_to_buffer(
+            if let Some(rb_buf) = &readback_buf {
+                // Transition color attachment 0 -> TRANSFER_SRC_OPTIMAL and copy to readback buffer.
+                cmd_transition_image(
+                    &self.ctx.device,
                     cmd,
                     color_imgs[0].image,
+                    vk::ImageSubresourceRange {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        base_mip_level: 0,
+                        level_count: 1,
+                        base_array_layer: 0,
+                        layer_count: 1,
+                    },
+                    vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                     vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
-                    readback_buf.buffer,
-                    &[copy_region],
+                    vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+                    vk::AccessFlags::TRANSFER_READ,
+                    vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                    vk::PipelineStageFlags::TRANSFER,
                 );
+
+                let copy_region = vk::BufferImageCopy {
+                    buffer_offset: 0,
+                    buffer_row_length: 0,
+                    buffer_image_height: 0,
+                    image_subresource: vk::ImageSubresourceLayers {
+                        aspect_mask: vk::ImageAspectFlags::COLOR,
+                        mip_level: 0,
+                        base_array_layer: 0,
+                        layer_count: 1,
+                    },
+                    image_offset: vk::Offset3D::default(),
+                    image_extent: vk::Extent3D {
+                        width: desc.width,
+                        height: desc.height,
+                        depth: 1,
+                    },
+                };
+                unsafe {
+                    self.ctx.device.cmd_copy_image_to_buffer(
+                        cmd,
+                        color_imgs[0].image,
+                        vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                        rb_buf.buffer,
+                        &[copy_region],
+                    );
+                }
             }
             Ok(())
         });
@@ -647,10 +807,9 @@ impl PassExecutor {
             0
         };
 
-        let raw_readback = if exec_res.is_ok() {
-            Some(self.ctx.read_buffer_bytes(&readback_buf, readback_bytes))
-        } else {
-            None
+        let raw_readback = match (&exec_res, &readback_buf) {
+            (Ok(()), Some(rb_buf)) => Some(self.ctx.read_buffer_bytes(rb_buf, readback_bytes)),
+            _ => None,
         };
 
         // Always clean up per-pass transient Vulkan objects before returning.
@@ -660,7 +819,9 @@ impl PassExecutor {
                 self.ctx.device.destroy_descriptor_pool(pool, None);
             }
         }
-        self.ctx.destroy_buffer(readback_buf);
+        if let Some(buf) = readback_buf {
+            self.ctx.destroy_buffer(buf);
+        }
         for img in color_imgs {
             self.ctx.destroy_image(img);
         }
@@ -669,49 +830,50 @@ impl PassExecutor {
         }
 
         exec_res?;
-        let raw_bytes = raw_readback.expect("readback computed")?;
-
-        let pixels = match primary_fmt {
-            vk::Format::R8G8B8A8_UNORM | vk::Format::R8G8B8A8_SRGB => ReadbackPixels::Rgba8 {
-                width: desc.width,
-                height: desc.height,
-                data: raw_bytes,
-            },
-            vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB => {
-                let mut converted = raw_bytes;
-                bgra8_to_rgba8(&mut converted);
-                ReadbackPixels::Rgba8 {
+        let pixels = if readback {
+            let raw_bytes = raw_readback.expect("readback computed")?;
+            let decoded = match primary_fmt {
+                vk::Format::R8G8B8A8_UNORM | vk::Format::R8G8B8A8_SRGB => ReadbackPixels::Rgba8 {
                     width: desc.width,
                     height: desc.height,
-                    data: converted,
+                    data: raw_bytes,
+                },
+                vk::Format::B8G8R8A8_UNORM | vk::Format::B8G8R8A8_SRGB => {
+                    let mut converted = raw_bytes;
+                    bgra8_to_rgba8(&mut converted);
+                    ReadbackPixels::Rgba8 {
+                        width: desc.width,
+                        height: desc.height,
+                        data: converted,
+                    }
                 }
-            }
-            vk::Format::R32G32B32A32_SFLOAT => {
-                let count = (desc.width as usize) * (desc.height as usize);
-                let mut floats = vec![[0.0f32; 4]; count];
-                bytemuck::cast_slice_mut::<[f32; 4], u8>(&mut floats).copy_from_slice(&raw_bytes);
-                ReadbackPixels::Rgba32f {
-                    width: desc.width,
-                    height: desc.height,
-                    data: floats,
+                vk::Format::R32G32B32A32_SFLOAT => {
+                    let count = (desc.width as usize) * (desc.height as usize);
+                    let mut floats = vec![[0.0f32; 4]; count];
+                    bytemuck::cast_slice_mut::<[f32; 4], u8>(&mut floats).copy_from_slice(&raw_bytes);
+                    ReadbackPixels::Rgba32f {
+                        width: desc.width,
+                        height: desc.height,
+                        data: floats,
+                    }
                 }
-            }
-            other => return Err(ExecutorError::UnsupportedReadbackFormat(other)),
+                other => return Err(ExecutorError::UnsupportedReadbackFormat(other)),
+            };
+            Some(decoded)
+        } else {
+            None
         };
 
-        Ok(GraphicsPassResult {
-            timing: PassTiming {
-                pass_name: desc.name.to_owned(),
-                pso_hash: pso.pso_hash.clone(),
-                kind: "graphics".to_owned(),
-                gpu_time_ns,
-                gpu_time_ms: (gpu_time_ns as f64) / 1_000_000.0,
-                pipeline_from_memory_cache: compiled.from_memory_cache,
-                pipeline_from_disk_cache: compiled.from_disk_cache,
-            },
-            format: primary_fmt,
-            pixels,
-        })
+        let timing = PassTiming {
+            pass_name: desc.name.to_owned(),
+            pso_hash: pso.pso_hash.clone(),
+            kind: "graphics".to_owned(),
+            gpu_time_ns,
+            gpu_time_ms: (gpu_time_ns as f64) / 1_000_000.0,
+            pipeline_from_memory_cache: compiled.from_memory_cache,
+            pipeline_from_disk_cache: compiled.from_disk_cache,
+        };
+        Ok((timing, primary_fmt, pixels))
     }
 
     /// Execute a Vulkan 1.3 compute pass (`vkCmdDispatch`) with per-pass GPU timestamps.

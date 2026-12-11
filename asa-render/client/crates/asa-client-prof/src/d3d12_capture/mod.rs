@@ -23,7 +23,8 @@ pub mod resources;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::RwLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use container::{
     ContainerFormat, ContainerParseError, PIX_EVENT_ANSI_VERSION, PIX_EVENT_PIX3BLOB_VERSION,
@@ -74,25 +75,49 @@ pub const DEFAULT_MIN_WORLD_FRAMES: u64 = 120;
 /// Current manifest schema version consumed by downstream DXIL->SPIR-V & pass replay tooling.
 pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
 
-/// Maximum distinct COM vtable pointers tracked per command-list hook slot.
-/// NVIDIA's D3D12 driver allocates 14+ heap-backed dynamic CL vtables during UE 5.8.3 startup
-/// alone; 64 slots ensures heavy in-world frames never drop a vtable hook.
-pub const MAX_VTABLE_ORIG_ENTRIES: usize = 64;
-const VTABLE_CLAIMING_SENTINEL: usize = 1;
+/// Inline lock-free cache capacity for hot per-vtable lookups before consulting the unlimited
+/// `RwLock<Option<HashMap<usize, usize>>>` spillover table.
+const VTABLE_FAST_INLINE_SLOTS: usize = 16;
+/// Sentinel stored in `uniform_orig` once two or more distinct `orig_fn` pointers are registered.
+const VTABLE_MIXED_ORIG_SENTINEL: usize = 1;
 
 const MAX_CAPTURE_EVENTS: usize = 65_536;
 
+/// Throttles per-instance dynamic CL vtable hook logs so NVIDIA's per-command-list heap vtables
+/// (500+ identical instances) never spam `client.log`: logs the first 8 individually and periodic
+/// summary milestones thereafter.
+#[inline]
+pub const fn should_log_dynamic_cl_vtable(cl_vtables_total: usize) -> bool {
+    cl_vtables_total <= 8
+        || cl_vtables_total == 16
+        || cl_vtables_total == 64
+        || cl_vtables_total == 256
+        || (cl_vtables_total > 0 && cl_vtables_total % 512 == 0)
+}
+
 // =============================================================================
-// 0. Lock-Free Per-Vtable Original Dispatch Table (Direct / Compute / Open / Closed)
+// 0. Zero-Saturation Per-Vtable Original Dispatch Table (Direct / Compute / Open / Closed)
 // =============================================================================
 
-/// Lock-free fixed-capacity `(vtable_ptr -> orig_fn_ptr)` lookup table for COM hook slots
-/// shared across multiple distinct COM vtables (e.g. Direct vs Compute, Open vs Closed, Copy,
-/// or Agility SDK wrappers) so distinct vtables never dispatch into each other's original method.
+/// Zero-saturation `(vtable_ptr -> orig_fn_ptr)` dispatch table for COM hook slots shared across
+/// arbitrarily many COM vtables (including NVIDIA's 500+ per-instance heap-backed command-list
+/// vtables, Direct vs Compute, Open vs Closed, and Agility SDK wrappers):
+/// - **O(1) lock-free fast path**: when all hooked vtables share one `orig_fn` pointer (the common
+///   NVIDIA heap-vtable case), `lookup()` resolves in a single `Acquire` atomic load.
+/// - **Inline lock-free cache + unlimited `RwLock<Option<HashMap<usize, usize>>>` spillover**:
+///   when vtables have distinct `orig_fn` pointers, never saturates and never drops a vtable.
 pub struct VtableOrigTable {
-    vtables: [AtomicUsize; MAX_VTABLE_ORIG_ENTRIES],
-    origs: [AtomicUsize; MAX_VTABLE_ORIG_ENTRIES],
-    saturated_logged: AtomicBool,
+    /// `0` = empty, `> 1` = single shared `orig_fn` for all entries, `1` = mixed distinct `orig_fn`s.
+    uniform_orig: AtomicUsize,
+    /// First registered `orig_fn`, used as fallback by `lookup()` for unexpected wrapper vtables.
+    first_orig: AtomicUsize,
+    /// Total count of distinct registered COM vtable pointers.
+    count: AtomicUsize,
+    /// Lock-free inline cache of the first [`VTABLE_FAST_INLINE_SLOTS`] distinct vtables.
+    fast_vtables: [AtomicUsize; VTABLE_FAST_INLINE_SLOTS],
+    fast_origs: [AtomicUsize; VTABLE_FAST_INLINE_SLOTS],
+    /// Authoritative unlimited `(vtable -> orig_fn)` map (lazily allocated on first insert).
+    spill: RwLock<Option<HashMap<usize, usize>>>,
 }
 
 impl Default for VtableOrigTable {
@@ -104,139 +129,200 @@ impl Default for VtableOrigTable {
 impl VtableOrigTable {
     pub const fn new() -> Self {
         Self {
-            vtables: [const { AtomicUsize::new(0) }; MAX_VTABLE_ORIG_ENTRIES],
-            origs: [const { AtomicUsize::new(0) }; MAX_VTABLE_ORIG_ENTRIES],
-            saturated_logged: AtomicBool::new(false),
+            uniform_orig: AtomicUsize::new(0),
+            first_orig: AtomicUsize::new(0),
+            count: AtomicUsize::new(0),
+            fast_vtables: [const { AtomicUsize::new(0) }; VTABLE_FAST_INLINE_SLOTS],
+            fast_origs: [const { AtomicUsize::new(0) }; VTABLE_FAST_INLINE_SLOTS],
+            spill: RwLock::new(None),
         }
     }
 
-    /// Returns `true` the first time this table saturates so callers can emit a one-shot warning
-    /// without spamming stderr on every frame.
+    /// Returns `true` when all registered vtables share a single `orig_fn` (O(1) lock-free path).
     #[inline]
-    pub fn take_saturation_warning_once(&self) -> bool {
-        !self.saturated_logged.swap(true, Ordering::AcqRel)
+    pub fn is_uniform(&self) -> bool {
+        self.uniform_orig.load(Ordering::Acquire) > VTABLE_MIXED_ORIG_SENTINEL
     }
 
     /// Inserts `(vtable, orig_fn)` if `vtable` is not already present.
-    /// Returns `true` if `vtable` is registered (newly or already), `false` if invalid or full.
+    /// Returns `true` for every valid `(vtable > 1, orig_fn > 1)` (NEVER saturates or drops),
+    /// and `false` only for invalid pointers (`vtable <= 1 || orig_fn <= 1`).
     pub fn insert(&self, vtable: usize, orig_fn: usize) -> bool {
-        if vtable <= VTABLE_CLAIMING_SENTINEL || orig_fn == 0 {
+        if vtable <= VTABLE_MIXED_ORIG_SENTINEL || orig_fn <= VTABLE_MIXED_ORIG_SENTINEL {
             return false;
         }
-        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
-            loop {
-                let cur = self.vtables[i].load(Ordering::Acquire);
-                if cur == VTABLE_CLAIMING_SENTINEL {
-                    std::hint::spin_loop();
-                    continue;
-                }
-                if cur == vtable {
-                    return true;
-                }
-                if cur == 0 {
-                    match self.vtables[i].compare_exchange(
-                        0,
-                        VTABLE_CLAIMING_SENTINEL,
-                        Ordering::AcqRel,
-                        Ordering::Acquire,
-                    ) {
-                        Ok(_) => {
-                            self.origs[i].store(orig_fn, Ordering::Release);
-                            self.vtables[i].store(vtable, Ordering::Release);
-                            return true;
-                        }
-                        Err(_) => continue,
-                    }
-                }
-                break;
-            }
-        }
-        false
-    }
-
-    /// Updates `orig_fn` for an already-registered `vtable`, or inserts it if absent.
-    pub fn upsert(&self, vtable: usize, orig_fn: usize) -> bool {
-        if vtable <= VTABLE_CLAIMING_SENTINEL || orig_fn == 0 {
-            return false;
-        }
-        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
-            let cur = self.vtables[i].load(Ordering::Acquire);
+        // Fast lock-free hit for already-cached hot vtables.
+        for i in 0..VTABLE_FAST_INLINE_SLOTS {
+            let cur = self.fast_vtables[i].load(Ordering::Acquire);
             if cur == vtable {
-                self.origs[i].store(orig_fn, Ordering::Release);
                 return true;
             }
             if cur == 0 {
                 break;
             }
         }
-        self.insert(vtable, orig_fn)
+
+        let mut guard = self.spill.write().unwrap_or_else(|e| e.into_inner());
+        let map = guard.get_or_insert_with(HashMap::new);
+        if map.contains_key(&vtable) {
+            return true;
+        }
+        map.insert(vtable, orig_fn);
+
+        // Publish original BEFORE returning so concurrent callers after vtable patch always see it.
+        let _ = self
+            .first_orig
+            .compare_exchange(0, orig_fn, Ordering::AcqRel, Ordering::Acquire);
+        let cur_uniform = self.uniform_orig.load(Ordering::Acquire);
+        if cur_uniform == 0 {
+            self.uniform_orig.store(orig_fn, Ordering::Release);
+        } else if cur_uniform != orig_fn && cur_uniform != VTABLE_MIXED_ORIG_SENTINEL {
+            self.uniform_orig
+                .store(VTABLE_MIXED_ORIG_SENTINEL, Ordering::Release);
+        }
+
+        // Populate inline fast cache while holding the write lock (sequentially filled).
+        for i in 0..VTABLE_FAST_INLINE_SLOTS {
+            if self.fast_vtables[i].load(Ordering::Acquire) == 0 {
+                self.fast_origs[i].store(orig_fn, Ordering::Release);
+                self.fast_vtables[i].store(vtable, Ordering::Release);
+                break;
+            }
+        }
+        self.count.store(map.len(), Ordering::Release);
+        true
     }
 
-    /// Exact lock-free lookup by COM vtable pointer (`None` if `vtable` was never registered).
+    /// Updates `orig_fn` for an already-registered `vtable`, or inserts it if absent.
+    pub fn upsert(&self, vtable: usize, orig_fn: usize) -> bool {
+        if vtable <= VTABLE_MIXED_ORIG_SENTINEL || orig_fn <= VTABLE_MIXED_ORIG_SENTINEL {
+            return false;
+        }
+        let mut guard = self.spill.write().unwrap_or_else(|e| e.into_inner());
+        let map = guard.get_or_insert_with(HashMap::new);
+        let existed = map.insert(vtable, orig_fn).is_some();
+
+        let mut updated_fast = false;
+        for i in 0..VTABLE_FAST_INLINE_SLOTS {
+            let cur = self.fast_vtables[i].load(Ordering::Acquire);
+            if cur == vtable {
+                self.fast_origs[i].store(orig_fn, Ordering::Release);
+                updated_fast = true;
+                break;
+            }
+            if cur == 0 {
+                if !existed {
+                    self.fast_origs[i].store(orig_fn, Ordering::Release);
+                    self.fast_vtables[i].store(vtable, Ordering::Release);
+                    updated_fast = true;
+                }
+                break;
+            }
+        }
+        let _ = updated_fast;
+
+        if map.len() == 1 {
+            self.first_orig.store(orig_fn, Ordering::Release);
+            self.uniform_orig.store(orig_fn, Ordering::Release);
+        } else {
+            let _ = self
+                .first_orig
+                .compare_exchange(0, orig_fn, Ordering::AcqRel, Ordering::Acquire);
+            let all_same = map.values().all(|&v| v == orig_fn);
+            self.uniform_orig.store(
+                if all_same {
+                    orig_fn
+                } else {
+                    VTABLE_MIXED_ORIG_SENTINEL
+                },
+                Ordering::Release,
+            );
+        }
+        self.count.store(map.len(), Ordering::Release);
+        true
+    }
+
+    /// Exact lookup by COM vtable pointer (`None` if `vtable` was never registered).
+    /// Lock-free when the inline cache hits or has room; shared `RwLock::read` on spillover.
     #[inline]
     pub fn lookup_exact(&self, vtable: usize) -> Option<usize> {
-        if vtable <= VTABLE_CLAIMING_SENTINEL {
+        if vtable <= VTABLE_MIXED_ORIG_SENTINEL {
             return None;
         }
-        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
-            let vt = self.vtables[i].load(Ordering::Acquire);
+        for i in 0..VTABLE_FAST_INLINE_SLOTS {
+            let vt = self.fast_vtables[i].load(Ordering::Acquire);
             if vt == vtable {
-                let fn_ptr = self.origs[i].load(Ordering::Acquire);
-                return (fn_ptr != 0).then_some(fn_ptr);
+                let fn_ptr = self.fast_origs[i].load(Ordering::Acquire);
+                return (fn_ptr > VTABLE_MIXED_ORIG_SENTINEL).then_some(fn_ptr);
             }
             if vt == 0 {
-                break;
+                return None;
             }
         }
-        None
+        let guard = self.spill.read().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|m| m.get(&vtable).copied())
     }
 
-    /// Lock-free lookup by COM vtable pointer, falling back cleanly to the first registered
-    /// original if an unexpected wrapper vtable is encountered.
+    /// Hot-path lookup by COM vtable pointer:
+    /// - O(1) 1-atomic-load lock-free when all registered vtables share one `orig_fn`.
+    /// - Lock-free inline cache + shared `RwLock::read` spillover when distinct `orig_fn`s exist,
+    ///   falling back cleanly to the first registered original for unexpected wrapper vtables.
     #[inline]
     pub fn lookup(&self, vtable: usize) -> usize {
-        let mut fallback = 0usize;
-        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
-            let vt = self.vtables[i].load(Ordering::Acquire);
-            if vt == vtable && vt > VTABLE_CLAIMING_SENTINEL {
-                let fn_ptr = self.origs[i].load(Ordering::Acquire);
-                if fn_ptr != 0 {
-                    return fn_ptr;
+        let uniform = self.uniform_orig.load(Ordering::Acquire);
+        if uniform > VTABLE_MIXED_ORIG_SENTINEL {
+            return uniform;
+        }
+        if uniform == 0 {
+            return 0;
+        }
+        if vtable > VTABLE_MIXED_ORIG_SENTINEL {
+            let mut full_fast = true;
+            for i in 0..VTABLE_FAST_INLINE_SLOTS {
+                let vt = self.fast_vtables[i].load(Ordering::Acquire);
+                if vt == vtable {
+                    let fn_ptr = self.fast_origs[i].load(Ordering::Acquire);
+                    if fn_ptr > VTABLE_MIXED_ORIG_SENTINEL {
+                        return fn_ptr;
+                    }
+                }
+                if vt == 0 {
+                    full_fast = false;
+                    break;
                 }
             }
-            if vt == 0 {
-                break;
-            }
-            if fallback == 0 && vt > VTABLE_CLAIMING_SENTINEL {
-                fallback = self.origs[i].load(Ordering::Acquire);
+            if full_fast {
+                let guard = self.spill.read().unwrap_or_else(|e| e.into_inner());
+                if let Some(&fn_ptr) = guard.as_ref().and_then(|m| m.get(&vtable)) {
+                    if fn_ptr > VTABLE_MIXED_ORIG_SENTINEL {
+                        return fn_ptr;
+                    }
+                }
             }
         }
-        fallback
+        self.first_orig.load(Ordering::Acquire)
     }
 
+    #[inline]
     pub fn len(&self) -> usize {
-        let mut count = 0usize;
-        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
-            let vt = self.vtables[i].load(Ordering::Acquire);
-            if vt > VTABLE_CLAIMING_SENTINEL {
-                count += 1;
-            } else if vt == 0 {
-                break;
-            }
-        }
-        count
+        self.count.load(Ordering::Acquire)
     }
 
+    #[inline]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
     pub fn reset(&self) {
-        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
-            self.vtables[i].store(0, Ordering::Release);
-            self.origs[i].store(0, Ordering::Release);
+        let mut guard = self.spill.write().unwrap_or_else(|e| e.into_inner());
+        *guard = None;
+        for i in 0..VTABLE_FAST_INLINE_SLOTS {
+            self.fast_vtables[i].store(0, Ordering::Release);
+            self.fast_origs[i].store(0, Ordering::Release);
         }
-        self.saturated_logged.store(false, Ordering::Release);
+        self.uniform_orig.store(0, Ordering::Release);
+        self.first_orig.store(0, Ordering::Release);
+        self.count.store(0, Ordering::Release);
     }
 }
 
@@ -736,7 +822,7 @@ struct CmdListTrackState {
     bindings: CmdListBindings,
 }
 
-fn format_dxgi_token(fmt: u32) -> String {
+pub fn format_dxgi_token(fmt: u32) -> String {
     if fmt == 0 {
         return "unknown".to_owned();
     }
@@ -1387,6 +1473,7 @@ mod tests {
     fn vtable_orig_table_isolates_distinct_vtables_and_falls_back_cleanly() {
         let tbl = VtableOrigTable::new();
         assert!(tbl.is_empty());
+        assert!(!tbl.is_uniform());
         assert_eq!(tbl.lookup(0x1000), 0);
 
         let direct_open_vt = 0x7FF8_0001_0000usize;
@@ -1395,7 +1482,9 @@ mod tests {
         let compute_closed_vt = 0x7FF8_0002_1000usize;
 
         assert!(tbl.insert(direct_open_vt, 0x1111_0001));
+        assert!(tbl.is_uniform());
         assert!(tbl.insert(direct_closed_vt, 0x1111_0002));
+        assert!(!tbl.is_uniform());
         assert!(tbl.insert(compute_open_vt, 0x2222_0001));
         assert!(tbl.insert(compute_closed_vt, 0x2222_0002));
         assert_eq!(tbl.len(), 4);
@@ -1425,22 +1514,67 @@ mod tests {
         assert!(!tbl.insert(0, 0x1234));
         assert!(!tbl.insert(1, 0x1234));
         assert!(!tbl.insert(0x3000, 0));
-
-        // Fill remaining capacity (64+ entries for NVIDIA dynamic heap CL vtables) and confirm
-        // fail-closed on overflow plus one-shot saturation warning flag.
-        assert!(MAX_VTABLE_ORIG_ENTRIES >= 64);
-        for i in 4..MAX_VTABLE_ORIG_ENTRIES {
-            assert!(tbl.insert(0x7FF8_0010_0000 + i * 0x1000, 0x5000 + i));
-        }
-        assert_eq!(tbl.len(), MAX_VTABLE_ORIG_ENTRIES);
-        assert!(!tbl.insert(0x7FF8_00FF_0000, 0x9999));
-        assert!(tbl.take_saturation_warning_once());
-        assert!(!tbl.take_saturation_warning_once());
+        assert!(!tbl.insert(0x3000, 1));
 
         tbl.reset();
         assert!(tbl.is_empty());
+        assert!(!tbl.is_uniform());
         assert_eq!(tbl.lookup(direct_open_vt), 0);
-        assert!(tbl.take_saturation_warning_once());
+    }
+
+    #[test]
+    fn vtable_orig_table_handles_500_shared_and_distinct_vtables_with_zero_saturation() {
+        // 1. 500 distinct NVIDIA per-instance heap vtables sharing one common orig_fn:
+        //    must stay on the O(1) lock-free uniform path with 0 drops and 100% exact lookup.
+        let shared = VtableOrigTable::new();
+        let common_orig = 0x7FF9_AA00_1234usize;
+        for i in 0..500usize {
+            let vt = 0x0000_0210_0000_0000usize + i * 0x100;
+            assert!(shared.insert(vt, common_orig), "shared vtable {i} must never saturate");
+        }
+        assert_eq!(shared.len(), 500);
+        assert!(shared.is_uniform(), "500 shared-orig vtables must remain on O(1) uniform fast path");
+        for i in 0..500usize {
+            let vt = 0x0000_0210_0000_0000usize + i * 0x100;
+            assert_eq!(shared.lookup(vt), common_orig);
+            assert_eq!(shared.lookup_exact(vt), Some(common_orig));
+        }
+        assert_eq!(shared.lookup_exact(0x0000_0210_FFFF_0000), None);
+        assert_eq!(shared.lookup(0x0000_0210_FFFF_0000), common_orig);
+
+        // 2. 500 distinct vtables with 500 distinct orig_fn pointers:
+        //    spills cleanly into RwLock<HashMap> with 0 drops and 100% exact original dispatch.
+        let distinct = VtableOrigTable::new();
+        for i in 0..500usize {
+            let vt = 0x0000_0220_0000_0000usize + i * 0x100;
+            let orig = 0x7FF9_BB00_0000usize + i * 0x10;
+            assert!(distinct.insert(vt, orig), "distinct vtable {i} must never saturate");
+        }
+        assert_eq!(distinct.len(), 500);
+        assert!(!distinct.is_uniform());
+        for i in 0..500usize {
+            let vt = 0x0000_0220_0000_0000usize + i * 0x100;
+            let orig = 0x7FF9_BB00_0000usize + i * 0x10;
+            assert_eq!(distinct.lookup(vt), orig);
+            assert_eq!(distinct.lookup_exact(vt), Some(orig));
+        }
+
+        // Upsert on a spillover entry (>16) updates exact dispatch without losing entries.
+        let spill_vt = 0x0000_0220_0000_0000usize + 450 * 0x100;
+        let updated_orig = 0x7FF9_CCCC_9999usize;
+        assert!(distinct.upsert(spill_vt, updated_orig));
+        assert_eq!(distinct.len(), 500);
+        assert_eq!(distinct.lookup(spill_vt), updated_orig);
+        assert_eq!(distinct.lookup_exact(spill_vt), Some(updated_orig));
+
+        // 3. Log throttling prevents client.log spam across 500 per-instance heap vtables.
+        let logged_count = (1..=500).filter(|&n| should_log_dynamic_cl_vtable(n)).count();
+        assert_eq!(logged_count, 11, "expected 8 initial + 3 milestones (16, 64, 256), got {logged_count}");
+
+        shared.reset();
+        distinct.reset();
+        assert!(shared.is_empty());
+        assert!(distinct.is_empty());
     }
 
     #[test]
