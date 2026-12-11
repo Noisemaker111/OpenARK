@@ -21,7 +21,10 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::{
     math::{mat4_mul, Mat4},
-    snapshot::{SavedMesh, SavedSkinnedMesh, SavedTexture, SceneSnapshot},
+    snapshot::{
+        SavedMaterialBinding, SavedMesh, SavedSkinnedMesh, SavedTexture, SceneSnapshot,
+        SceneSnapshotV2,
+    },
 };
 
 use clouds::{CloudGpuResources, VolumetricCloudAssets};
@@ -838,38 +841,57 @@ impl LiveBackend {
         let Some(rec) = &self.recorder else {
             return Err("snapshot capture is not enabled".into());
         };
-        let snap = SceneSnapshot {
+        let mut meshes: Vec<SavedMesh> = rec
+            .meshes
+            .values()
+            .map(|m| SavedMesh {
+                key: m.key,
+                vertices: m.vertices.clone(),
+                indices: m.indices.clone(),
+            })
+            .collect();
+        meshes.sort_by_key(|m| m.key);
+
+        let mut skinned_meshes: Vec<SavedSkinnedMesh> = rec
+            .skinned_meshes
+            .values()
+            .map(|m| SavedSkinnedMesh {
+                key: m.key,
+                vertices: m.vertices.clone(),
+                indices: m.indices.clone(),
+            })
+            .collect();
+        skinned_meshes.sort_by_key(|m| m.key);
+
+        let mut textures: Vec<SavedTexture> = rec
+            .textures
+            .values()
+            .map(|t| SavedTexture {
+                key: t.key,
+                width: t.width,
+                height: t.height,
+                format: t.format,
+                bytes: t.bytes.clone(),
+            })
+            .collect();
+        textures.sort_by_key(|t| t.key);
+
+        let mut landscape_weightmaps: Vec<_> = rec.landscape_weightmaps.values().cloned().collect();
+        landscape_weightmaps.sort_by_key(|lw| lw.tile_mesh_key);
+
+        let mut material_bindings: Vec<SavedMaterialBinding> = rec
+            .material_bindings
+            .iter()
+            .map(|(&key, &binding)| SavedMaterialBinding { key, binding })
+            .collect();
+        material_bindings.sort_by_key(|mb| mb.key);
+
+        let base = SceneSnapshot {
             width: self.extent.width,
             height: self.extent.height,
-            meshes: rec
-                .meshes
-                .values()
-                .map(|m| SavedMesh {
-                    key: m.key,
-                    vertices: m.vertices.clone(),
-                    indices: m.indices.clone(),
-                })
-                .collect(),
-            skinned_meshes: rec
-                .skinned_meshes
-                .values()
-                .map(|m| SavedSkinnedMesh {
-                    key: m.key,
-                    vertices: m.vertices.clone(),
-                    indices: m.indices.clone(),
-                })
-                .collect(),
-            textures: rec
-                .textures
-                .values()
-                .map(|t| SavedTexture {
-                    key: t.key,
-                    width: t.width,
-                    height: t.height,
-                    format: t.format,
-                    bytes: t.bytes.clone(),
-                })
-                .collect(),
+            meshes,
+            skinned_meshes,
+            textures,
             packet: LiveFramePacket {
                 view_projection: packet.view_projection,
                 inv_view_projection: packet.inv_view_projection,
@@ -889,7 +911,13 @@ impl LiveBackend {
                 landscape_draws: packet.landscape_draws.clone(),
             },
         };
-        snap.save_to_file(path)
+        let mut snap_v2 = SceneSnapshotV2::from_v1(base);
+        snap_v2.landscape_weightmaps = landscape_weightmaps;
+        snap_v2.universal_materials = rec.universal_materials.clone();
+        snap_v2.material_table_hash = rec.material_table_hash;
+        snap_v2.material_bindings = material_bindings;
+        snap_v2.frame_params = Some(self.frame_params);
+        snap_v2.save_to_file(path)
     }
 }
 
@@ -2303,5 +2331,233 @@ mod tests {
             .render(&packet)
             .expect("v1 fallback landscape render without weightmap");
         assert_eq!(fallback_img.rgba.len(), 128 * 128 * 4);
+    }
+
+    #[test]
+    fn live_backend_arkvksp2_record_save_and_replay_preserves_bytes_and_pixels() {
+        use ark_material_bridge::{
+            translate_material, MaterialTableBuilder, RawUeMaterialSnapshot, TextureCompression,
+            TexturePixelFormat, TextureSlot,
+        };
+
+        let Ok(mut src) = LiveBackend::new(128, 128) else {
+            return; // Skip if no Vulkan adapter available.
+        };
+        let vp: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let inv_vp = mat4_inverse(&vp).unwrap();
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let packet = LiveFramePacket {
+            view_projection: vp,
+            inv_view_projection: inv_vp,
+            camera_world_z: 180.0,
+            water_level_rel_z: -60.0,
+            water_enabled: true,
+            time_seconds: 9.25,
+            sun_direction: [0.5, -0.35, 0.79],
+            sun_color: [1.0, 0.93, 0.82],
+            sun_intensity: 4.5,
+            instances: vec![
+                LiveInstance {
+                    rows: ident,
+                    tint: [1.0, 1.0, 1.0, 0.33],
+                    material_params: [0.65, 0.0, 0.0, 0.0],
+                },
+                LiveInstance {
+                    rows: [
+                        [1.0, 0.0, 0.0, -500.0],
+                        [0.0, 1.0, 0.0, 150.0],
+                        [0.0, 0.0, 1.0, -120.0],
+                    ],
+                    tint: [1.0, 1.0, 1.0, 0.0],
+                    material_params: [0.85, 0.0, 0.0, 0.0],
+                },
+            ],
+            skinned_instances: Vec::new(),
+            bone_matrices: Vec::new(),
+            lights: Vec::new(),
+            draws: vec![LiveMeshDraw {
+                mesh_key: 100,
+                texture_key: 5001,
+                indices: 0..6,
+                instances: 0..1,
+                alpha_masked: false,
+                two_sided: true,
+                cast_shadow: true,
+                near_shadow: true,
+                shadow_only: false,
+            }],
+            skinned_draws: Vec::new(),
+            landscape_draws: vec![LiveLandscapeDraw {
+                mesh_key: (1u64 << 63) | 0x77,
+                instances: 1..2,
+            }],
+        };
+
+        let dir = std::env::temp_dir().join(format!("ark_vksp2_live_rt_{}", std::process::id()));
+        let path = dir.join("scene_v2_live.bin");
+
+        // Capture disabled by default -> save_snapshot fails with zero recording overhead.
+        assert!(src.save_snapshot(&packet, &path).is_err());
+
+        src.enable_snapshot_capture();
+        let quad_verts = [
+            LiveVertex { pos: [-90.0, 220.0, -30.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0] },
+            LiveVertex { pos: [90.0, 220.0, -30.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0] },
+            LiveVertex { pos: [90.0, 220.0, 140.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 1.0] },
+            LiveVertex { pos: [-90.0, 220.0, 140.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 1.0] },
+        ];
+        src.upload_mesh(100, &quad_verts, &[0, 1, 2, 0, 2, 3]);
+        const TILE_KEY: u64 = (1u64 << 63) | 0x77;
+        let land_verts = [
+            LiveVertex { pos: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0] },
+            LiveVertex { pos: [1000.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [10.0, 0.0] },
+            LiveVertex { pos: [1000.0, 1000.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [10.0, 10.0] },
+            LiveVertex { pos: [0.0, 1000.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 10.0] },
+        ];
+        src.upload_mesh(TILE_KEY, &land_verts, &[0, 1, 2, 0, 2, 3]);
+
+        let albedo_px = [175u8, 150, 120, 255].repeat(16);
+        let normal_px = [235u8, 128, 180, 255].repeat(16);
+        let orm_px = [180u8, 90, 200, 255].repeat(16);
+        let emissive_px = [30u8, 180, 240, 255].repeat(16);
+        assert!(src.upload_texture(
+            200,
+            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Srgb, bytes: &albedo_px }
+        ));
+        assert!(src.upload_texture(
+            201,
+            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Unorm, bytes: &normal_px }
+        ));
+        assert!(src.upload_texture(
+            202,
+            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Unorm, bytes: &orm_px }
+        ));
+        assert!(src.upload_texture(
+            203,
+            LiveTextureUpload { width: 4, height: 4, format: LiveTextureFormat::Rgba8Srgb, bytes: &emissive_px }
+        ));
+
+        let mut table = MaterialTableBuilder::new();
+        let _ = table.insert(0, UniversalMaterialGpu::default());
+        let mat_snap = RawUeMaterialSnapshot::new("MI_RoundTrip_Rock")
+            .with_scalar("EmissiveIntensity", 1.75)
+            .with_vector("EmissiveColor", [0.3, 0.85, 1.0, 1.0])
+            .with_texture(TextureSlot::new("BaseColor", "T_D", 200, TexturePixelFormat::Rgba8, Some(true), 4, 4))
+            .with_texture(
+                TextureSlot::new("Normal", "T_N", 201, TexturePixelFormat::Bc5, Some(false), 4, 4)
+                    .with_compression(TextureCompression::Normalmap),
+            )
+            .with_texture(
+                TextureSlot::new("ORM", "T_ORM", 202, TexturePixelFormat::Rgba8, Some(false), 4, 4)
+                    .with_compression(TextureCompression::Masks),
+            )
+            .with_texture(TextureSlot::new("Emissive", "T_E", 203, TexturePixelFormat::Rgba8, Some(true), 4, 4));
+        let tr = translate_material(&mat_snap);
+        let slot = table.insert(5001, tr.gpu);
+        let table_hash = table.table_hash();
+        src.upload_universal_materials(table.as_slice(), table_hash);
+        let binding = LiveMaterialBinding {
+            material_slot: slot.0,
+            feature_flags: tr.feature_flags.bits(),
+            albedo_tex_key: 200,
+            normal_tex_key: 201,
+            orm_tex_key: 202,
+            emissive_tex_key: 203,
+        };
+        src.register_material_binding(5001, binding);
+
+        let splat = [180u8, 40, 25, 10].repeat(16);
+        assert!(src.upload_landscape_weightmap(TILE_KEY, 4, 4, &splat));
+
+        let custom_params = LiveFrameParams {
+            sun_intensity: 7.25,
+            sun_color_rgb: [1.0, 0.91, 0.78],
+            sky_intensity: 1.45,
+            sky_zenith_rgb: [0.11, 0.39, 0.66],
+            sky_horizon_rgb: [0.82, 0.87, 0.77],
+            lower_hemisphere_rgb: [0.42, 0.31, 0.19],
+            fog_density: 0.025,
+            fog_height_falloff: 0.22,
+            fog_inscattering_rgb: [0.64, 0.76, 0.81],
+            fog_start_distance: 4100.0,
+            cloud_bottom_km: 1.35,
+            cloud_height_km: 3.40,
+            exposure_ev100: 0.25,
+            bloom_intensity: 0.19,
+            ao_intensity: 0.92,
+        };
+        src.set_frame_params(custom_params);
+
+        let live_img = src.render(&packet).expect("live render before save");
+        src.save_snapshot(&packet, &path).expect("save ARKVKSP2");
+
+        // Verify file magic is ARKVKSP2 and backward-compatible with v1 loader.
+        let raw_bytes = std::fs::read(&path).expect("read saved snapshot bytes");
+        assert_eq!(&raw_bytes[..8], b"ARKVKSP2");
+        let base_only = SceneSnapshot::load_from_file(&path).expect("v1 loader reads v2");
+        assert_eq!(base_only.width, 128);
+
+        // Verify full v2 load preserves all sections byte-exact.
+        let loaded = SceneSnapshotV2::load_from_file(&path).expect("load ARKVKSP2");
+        assert_eq!(loaded.version, 2);
+        assert_eq!(loaded.material_table_hash, table_hash);
+        assert_eq!(loaded.universal_materials, table.as_slice());
+        assert_eq!(loaded.material_bindings.len(), 1);
+        assert_eq!(loaded.material_bindings[0].key, 5001);
+        assert_eq!(loaded.material_bindings[0].binding, binding);
+        assert_eq!(loaded.landscape_weightmaps.len(), 1);
+        assert_eq!(loaded.landscape_weightmaps[0].tile_mesh_key, TILE_KEY);
+        assert_eq!(loaded.landscape_weightmaps[0].splat_weights, splat);
+        assert_eq!(loaded.frame_params, Some(custom_params));
+
+        // Replay into a fresh LiveBackend and prove pixel-exact reproduction!
+        let mut dst = LiveBackend::new(loaded.base.width, loaded.base.height).expect("dst backend");
+        for m in &loaded.base.meshes {
+            dst.upload_mesh(m.key, &m.vertices, &m.indices);
+        }
+        for t in &loaded.base.textures {
+            assert!(dst.upload_texture(
+                t.key,
+                LiveTextureUpload {
+                    width: t.width,
+                    height: t.height,
+                    format: t.format,
+                    bytes: &t.bytes,
+                }
+            ));
+        }
+        dst.upload_universal_materials(&loaded.universal_materials, loaded.material_table_hash);
+        for mb in &loaded.material_bindings {
+            dst.register_material_binding(mb.key, mb.binding);
+        }
+        for lw in &loaded.landscape_weightmaps {
+            assert!(dst.upload_landscape_weightmap(
+                lw.tile_mesh_key,
+                lw.width,
+                lw.height,
+                &lw.splat_weights
+            ));
+        }
+        if let Some(fp) = loaded.frame_params {
+            dst.set_frame_params(fp);
+        }
+        assert_eq!(dst.material_table_hash(), table_hash);
+        assert_eq!(dst.frame_params(), custom_params);
+        let replay_img = dst.render(&loaded.base.packet).expect("replay render");
+        assert_eq!(
+            replay_img.rgba, live_img.rgba,
+            "ARKVKSP2 replay must reproduce live render pixels identically"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

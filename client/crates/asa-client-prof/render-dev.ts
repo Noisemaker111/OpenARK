@@ -11,25 +11,47 @@ import {
   appendFileSync,
   copyFileSync,
   existsSync,
+  linkSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   watch,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 const REPO = resolve(import.meta.dir, "../../..");
 const RUNS_DIR = join(REPO, ".runs/renderer");
 const DEFAULT_SCENE = join(RUNS_DIR, "island-scene.bin");
 const DEFAULT_REF = join(RUNS_DIR, "island-ref.png");
 const DEFAULT_DIFF_PNG = join(RUNS_DIR, "parity-diff.png");
+const DEFAULT_PARITY_JSON = join(RUNS_DIR, "parity.json");
 const DEFAULT_REPORT = join(RUNS_DIR, "parity-report.json");
 const DEFAULT_BASELINE = join(RUNS_DIR, "parity-baseline.json");
 const PERF_JSONL = join(RUNS_DIR, "devloop-perf.jsonl");
 const DEFAULT_WGSL = join(REPO, "crates/ark-vk-renderer/src/live.wgsl");
 const FAST_REPLAY_BIN = join(REPO, "crates/ark-renderer-host/target/fast/ark_vk_replay.exe");
+const LINUX_REPLAY_BIN = join(RUNS_DIR, "ark_vk_replay-linux");
+const DEVBOX_SSH_HOST = "t3";
+const DEVBOX_SCENE_CACHE_DIR = "/srv/t3/.cache/asa-renderer";
+const LAVAPIPE_ICD = "/usr/share/vulkan/icd.d/lvp_icd.json";
+
+function resolveComputeCmd(): string[] {
+  if (process.platform !== "win32") return ["compute"];
+  const shim = Bun.which("compute.cmd") ?? join(homedir(), ".local/bin/compute.cmd");
+  if (existsSync(shim)) {
+    const content = readFileSync(shim, "utf8");
+    const m = content.match(/node\s+"([^"]+\.mjs)"/i);
+    if (m && existsSync(m[1])) return ["node", m[1]];
+  }
+  const fallbackMjs = join(homedir(), "Projects/compute/tools/compute.mjs");
+  if (existsSync(fallbackMjs)) return ["node", fallbackMjs];
+  return ["compute.cmd"];
+}
 
 interface RegionMetric {
   name: string;
@@ -138,15 +160,48 @@ function newestMtime(paths: string[]): number {
   return latest;
 }
 
-function resolveRefPng(explicitRef?: string): string | undefined {
-  if (explicitRef && existsSync(explicitRef)) return explicitRef;
-  if (existsSync(DEFAULT_REF)) return DEFAULT_REF;
-  if (!existsSync(RUNS_DIR)) return undefined;
+function resolveMainRepoRunsDir(): string | undefined {
+  const proc = Bun.spawnSync(["git", "rev-parse", "--git-common-dir"], {
+    cwd: REPO,
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  if (proc.exitCode !== 0) return undefined;
+  const commonDir = new TextDecoder().decode(proc.stdout).trim();
+  if (!commonDir) return undefined;
+  const mainRepo = dirname(resolve(REPO, commonDir));
+  if (mainRepo === REPO) return undefined;
+  const candidate = join(mainRepo, ".runs/renderer");
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+function resolveSceneBin(explicitScene?: string): string {
+  if (explicitScene) {
+    const abs = resolve(REPO, explicitScene);
+    if (existsSync(abs)) return abs;
+    const mainRuns = resolveMainRepoRunsDir();
+    if (mainRuns) {
+      const alt = join(mainRuns, basename(explicitScene));
+      if (existsSync(alt)) return alt;
+    }
+    return abs;
+  }
+  if (existsSync(DEFAULT_SCENE)) return DEFAULT_SCENE;
+  const mainRuns = resolveMainRepoRunsDir();
+  if (mainRuns) {
+    const alt = join(mainRuns, "island-scene.bin");
+    if (existsSync(alt)) return alt;
+  }
+  return DEFAULT_SCENE;
+}
+
+function findNewestIslandRef(dir: string): string | undefined {
+  if (!existsSync(dir)) return undefined;
   let bestPath: string | undefined;
   let bestMtime = 0;
-  for (const entry of readdirSync(RUNS_DIR, { withFileTypes: true })) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() || !entry.name.startsWith("island-")) continue;
-    const candidate = join(RUNS_DIR, entry.name, "renderer-on.png");
+    const candidate = join(dir, entry.name, "renderer-on.png");
     if (!existsSync(candidate)) continue;
     const mt = statSync(candidate).mtimeMs;
     if (mt > bestMtime) {
@@ -157,25 +212,146 @@ function resolveRefPng(explicitRef?: string): string | undefined {
   return bestPath;
 }
 
-function needsReplayBuild(): boolean {
-  if (!existsSync(FAST_REPLAY_BIN)) return true;
-  const binTime = statSync(FAST_REPLAY_BIN).mtimeMs;
-  const srcTime = newestMtime([
-    join(REPO, "crates/ark-vk-renderer/Cargo.toml"),
-    join(REPO, "crates/ark-vk-renderer/src/lib.rs"),
-    join(REPO, "crates/ark-vk-renderer/src/live/mod.rs"),
-    join(REPO, "crates/ark-vk-renderer/src/live/passes.rs"),
-    join(REPO, "crates/ark-vk-renderer/src/live/pipelines.rs"),
-    join(REPO, "crates/ark-vk-renderer/src/live/resources.rs"),
-    join(REPO, "crates/ark-vk-renderer/src/parity.rs"),
-    join(REPO, "crates/ark-vk-renderer/src/snapshot.rs"),
-    join(REPO, "crates/ark-vk-renderer/src/bin/ark_vk_replay.rs"),
-  ]);
+function resolveRefPng(explicitRef?: string): string | undefined {
+  if (explicitRef) {
+    const abs = resolve(REPO, explicitRef);
+    if (existsSync(abs)) return abs;
+  }
+  if (existsSync(DEFAULT_REF)) return DEFAULT_REF;
+  const localBest = findNewestIslandRef(RUNS_DIR);
+  if (localBest) return localBest;
+  const mainRuns = resolveMainRepoRunsDir();
+  if (mainRuns) {
+    const mainDefault = join(mainRuns, "island-ref.png");
+    if (existsSync(mainDefault)) return mainDefault;
+    return findNewestIslandRef(mainRuns);
+  }
+  return undefined;
+}
+
+const REPLAY_RUST_SOURCES = [
+  "crates/ark-vk-renderer/Cargo.toml",
+  "crates/ark-vk-renderer/src/lib.rs",
+  "crates/ark-vk-renderer/src/live/mod.rs",
+  "crates/ark-vk-renderer/src/live/passes.rs",
+  "crates/ark-vk-renderer/src/live/pipelines.rs",
+  "crates/ark-vk-renderer/src/live/resources.rs",
+  "crates/ark-vk-renderer/src/live/clouds.rs",
+  "crates/ark-vk-renderer/src/parity.rs",
+  "crates/ark-vk-renderer/src/snapshot.rs",
+  "crates/ark-vk-renderer/src/bin/ark_vk_replay.rs",
+];
+
+function needsBinaryBuild(binPath: string): boolean {
+  if (!existsSync(binPath)) return true;
+  const binTime = statSync(binPath).mtimeMs;
+  const srcTime = newestMtime(REPLAY_RUST_SOURCES.map((p) => join(REPO, p)));
   return srcTime > binTime;
 }
 
+function shQuote(s: string): string {
+  return `'${s.replace(/'/g, `'\\''`)}'`;
+}
+
+function toPosixPath(p: string): string {
+  return p.replace(/\\/g, "/");
+}
+
+function stageFileOrCopy(src: string, dst: string) {
+  try {
+    linkSync(src, dst);
+  } catch {
+    copyFileSync(src, dst);
+  }
+}
+
+function stageFileToDevBox(localPath: string, quiet = false): string {
+  const st = statSync(localPath);
+  const safeBase = basename(localPath).replace(/[^A-Za-z0-9._-]/g, "_");
+  const mtimeSec = Math.floor(st.mtimeMs / 1000);
+  const remotePath = `${DEVBOX_SCENE_CACHE_DIR}/${st.size}-${mtimeSec}-${safeBase}`;
+  const checkCmd = `test -f ${shQuote(remotePath)} && [ "$(stat -c%s ${shQuote(remotePath)})" = ${shQuote(String(st.size))} ]`;
+  const check = Bun.spawnSync(
+    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", DEVBOX_SSH_HOST, checkCmd],
+    { cwd: REPO, stdout: "ignore", stderr: "pipe" },
+  );
+  if (check.exitCode === 0) {
+    if (!quiet) log(`dev-box cache hit ${basename(localPath)} (${(st.size / (1024 * 1024)).toFixed(1)} MiB, 0 B upload)`);
+    return remotePath;
+  }
+  const mkdir = Bun.spawnSync(
+    [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      DEVBOX_SSH_HOST,
+      `mkdir -p ${shQuote(DEVBOX_SCENE_CACHE_DIR)}`,
+    ],
+    { cwd: REPO, stdout: "ignore", stderr: "inherit" },
+  );
+  if (mkdir.exitCode !== 0) {
+    fail(`failed to create ${DEVBOX_SCENE_CACHE_DIR} on ${DEVBOX_SSH_HOST}`);
+  }
+  const tmpRemote = `${remotePath}.tmp.${process.pid}`;
+  if (!quiet) {
+    log(`-> staging ${basename(localPath)} (${(st.size / (1024 * 1024)).toFixed(1)} MiB) -> dev-box:${remotePath}`);
+  }
+  const t0 = performance.now();
+  const scp = Bun.spawnSync(
+    ["scp", "-q", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", localPath, `${DEVBOX_SSH_HOST}:${tmpRemote}`],
+    { cwd: REPO, stdout: "inherit", stderr: "inherit" },
+  );
+  if (scp.exitCode !== 0) fail(`scp ${localPath} -> ${DEVBOX_SSH_HOST}:${tmpRemote} failed`);
+  const mv = Bun.spawnSync(
+    [
+      "ssh",
+      "-o",
+      "BatchMode=yes",
+      "-o",
+      "ConnectTimeout=10",
+      DEVBOX_SSH_HOST,
+      `mv -f ${shQuote(tmpRemote)} ${shQuote(remotePath)}`,
+    ],
+    { cwd: REPO, stdout: "ignore", stderr: "inherit" },
+  );
+  if (mv.exitCode !== 0) fail(`atomic rename on ${DEVBOX_SSH_HOST} failed for ${remotePath}`);
+  const ms = performance.now() - t0;
+  recordPerf("stage_devbox", ms, 1, { file: basename(localPath), bytes: st.size });
+  if (!quiet) log(`ok staged ${basename(localPath)} to dev-box (${(ms / 1000).toFixed(2)}s)`);
+  return remotePath;
+}
+
+function ensureLinuxReplayBuilt(quiet = false) {
+  if (!needsBinaryBuild(LINUX_REPLAY_BIN)) {
+    if (!quiet) log("Linux ark_vk_replay binary up to date (0.0s build — WGSL hot-loaded)");
+    return;
+  }
+  mkdirSync(RUNS_DIR, { recursive: true });
+  if (!quiet) log("-> building Linux ark_vk_replay on dev-box (--profile fast via compute --cloud)");
+  const t0 = performance.now();
+  const buildScript =
+    'cargo build --profile fast -p ark-vk-renderer --bin ark_vk_replay && mkdir -p .runs/renderer && cp "${CARGO_TARGET_DIR:-target}/fast/ark_vk_replay" .runs/renderer/ark_vk_replay-linux && chmod +x .runs/renderer/ark_vk_replay-linux';
+  const res = runSync([
+    ...resolveComputeCmd(),
+    "--cloud",
+    "--no-paid",
+    "--out",
+    ".runs/renderer/ark_vk_replay-linux",
+    "--",
+    buildScript,
+  ]);
+  const ms = performance.now() - t0;
+  recordPerf("build_replay_linux_cloud", ms, 1);
+  if (res.code !== 0 || !existsSync(LINUX_REPLAY_BIN)) {
+    fail(`Linux ark_vk_replay cloud build failed (exit ${res.code})`);
+  }
+  if (!quiet) log(`ok Linux ark_vk_replay ready (${(ms / 1000).toFixed(2)}s)`);
+}
+
 function ensureReplayBuilt() {
-  if (!needsReplayBuild()) {
+  if (!needsBinaryBuild(FAST_REPLAY_BIN)) {
     log("replay binary up to date (0.0s build — WGSL hot-loaded from disk)");
     return;
   }
@@ -220,11 +396,286 @@ function printBaselineDelta(cur: ParityJson, base: ParityJson) {
   }
 }
 
+function finalizeReplayParity(jsonPath: string, saveBaseline: boolean, jsonOnly: boolean) {
+  if (!existsSync(jsonPath)) return;
+  if (resolve(jsonPath) !== resolve(DEFAULT_REPORT)) {
+    mkdirSync(dirname(DEFAULT_REPORT), { recursive: true });
+    copyFileSync(jsonPath, DEFAULT_REPORT);
+  }
+  if (jsonOnly) return;
+  const cur = JSON.parse(readFileSync(jsonPath, "utf8")) as ParityJson;
+  if (cur.regions.length > 0 && existsSync(DEFAULT_BASELINE) && !saveBaseline) {
+    const base = JSON.parse(readFileSync(DEFAULT_BASELINE, "utf8")) as ParityJson;
+    printBaselineDelta(cur, base);
+  }
+  if (cur.regions.length > 0 && (saveBaseline || !existsSync(DEFAULT_BASELINE))) {
+    writeFileSync(DEFAULT_BASELINE, JSON.stringify(cur, null, 2));
+    log(`ok saved byte-parity baseline -> ${DEFAULT_BASELINE}`);
+  }
+}
+
+interface RemoteReplayOpts {
+  wgsl: string;
+  scene: string;
+  refPng?: string;
+  diffOut: string;
+  jsonOut: string;
+  noDiff: boolean;
+  saveBaseline: boolean;
+  gate: boolean;
+  benchHot: boolean;
+  writePng: boolean;
+  jsonOnly: boolean;
+  frames: number;
+}
+
+function cmdReplayCloud(opts: RemoteReplayOpts): number {
+  mkdirSync(RUNS_DIR, { recursive: true });
+  mkdirSync(dirname(opts.diffOut), { recursive: true });
+  mkdirSync(dirname(opts.jsonOut), { recursive: true });
+
+  const remoteScene = stageFileToDevBox(opts.scene, opts.jsonOnly);
+  const remoteRef = opts.refPng ? stageFileToDevBox(opts.refPng, opts.jsonOnly) : undefined;
+
+  const relWgsl = toPosixPath(relative(REPO, resolve(REPO, opts.wgsl)));
+  if (relWgsl.startsWith("..")) {
+    fail(`--cloud requires --wgsl inside repo (${REPO}), got ${opts.wgsl}`);
+  }
+
+  const stageJsonRel = ".runs/renderer/parity.json";
+  const stageDiffRel = ".runs/renderer/parity-diff.png";
+  const stageReplayPngRel = ".runs/renderer/replay.png";
+  const stageComparePngRel = ".runs/renderer/compare.png";
+
+  const replayArgs = [
+    "--scene",
+    remoteScene,
+    "--wgsl",
+    relWgsl,
+    "--frames",
+    String(opts.frames),
+    "--json-out",
+    stageJsonRel,
+  ];
+  const outFlags: string[] = ["--out", stageJsonRel];
+  if (opts.jsonOnly) replayArgs.push("--json");
+  if (opts.writePng) {
+    replayArgs.push("--out", stageReplayPngRel);
+    outFlags.push("--out", stageReplayPngRel);
+  }
+  if (remoteRef) {
+    replayArgs.push("--ref", remoteRef);
+    if (!opts.noDiff) {
+      replayArgs.push("--diff-out", stageDiffRel);
+      outFlags.push("--out", stageDiffRel);
+    }
+    if (opts.writePng) {
+      replayArgs.push("--compare", stageComparePngRel);
+      outFlags.push("--out", stageComparePngRel);
+    }
+  }
+  if (opts.gate) replayArgs.push("--max-gpu-ms", "6.5");
+  if (opts.benchHot) replayArgs.push("--bench-hot");
+
+  if (!opts.jsonOnly) {
+    log(
+      `-> cloud Lavapipe Vulkan 1.4 replay (dev-box) ${opts.scene}${opts.refPng ? ` vs ${opts.refPng}` : ""}`,
+    );
+  }
+  const t0 = performance.now();
+  // Invoke `env ... cargo run ...` directly (not wrapped in `bash -lc`) so `compute`'s
+  // capability router sees `cargo` and routes straight to dev-box instead of cargo-less Colab.
+  const res = runSync([
+    ...resolveComputeCmd(),
+    "--cloud",
+    "--no-paid",
+    ...outFlags,
+    "--",
+    "env",
+    `VK_ICD_FILENAMES=${LAVAPIPE_ICD}`,
+    `VK_DRIVER_FILES=${LAVAPIPE_ICD}`,
+    "ARK_VK_ALLOW_SOFTWARE=1",
+    "cargo",
+    "run",
+    "--profile",
+    "fast",
+    "-p",
+    "ark-vk-renderer",
+    "--bin",
+    "ark_vk_replay",
+    "--",
+    ...replayArgs,
+  ]);
+  const ms = performance.now() - t0;
+  recordPerf("replay_cloud", ms, 1, {
+    gate: opts.gate,
+    benchHot: opts.benchHot,
+    diff: !opts.noDiff && Boolean(opts.refPng),
+    frames: opts.frames,
+  });
+  if (res.code !== 0) {
+    console.error(`${stamp()} FAIL cloud Lavapipe replay exited ${res.code}`);
+    return res.code;
+  }
+
+  const pulledJson = join(REPO, stageJsonRel);
+  const pulledDiff = join(REPO, stageDiffRel);
+  if (existsSync(pulledJson) && resolve(pulledJson) !== resolve(opts.jsonOut)) {
+    copyFileSync(pulledJson, opts.jsonOut);
+  }
+  if (existsSync(pulledDiff) && resolve(pulledDiff) !== resolve(opts.diffOut)) {
+    copyFileSync(pulledDiff, opts.diffOut);
+  }
+  finalizeReplayParity(opts.jsonOut, opts.saveBaseline, opts.jsonOnly);
+  if (!opts.jsonOnly) {
+    log(
+      `ok cloud Lavapipe replay done (${(ms / 1000).toFixed(2)}s) | parity -> ${opts.jsonOut}${!opts.noDiff && opts.refPng ? ` | diff -> ${opts.diffOut}` : ""}`,
+    );
+  }
+  return 0;
+}
+
+function cmdReplayL4(opts: RemoteReplayOpts): number {
+  mkdirSync(RUNS_DIR, { recursive: true });
+  mkdirSync(dirname(opts.diffOut), { recursive: true });
+  mkdirSync(dirname(opts.jsonOut), { recursive: true });
+
+  ensureLinuxReplayBuilt(opts.jsonOnly);
+
+  const stageDir = mkdtempSync(join(tmpdir(), "ark-l4-replay-"));
+  try {
+    stageFileOrCopy(LINUX_REPLAY_BIN, join(stageDir, "ark_vk_replay"));
+    stageFileOrCopy(resolve(REPO, opts.wgsl), join(stageDir, "live.wgsl"));
+    stageFileOrCopy(opts.scene, join(stageDir, "scene.bin"));
+    if (opts.refPng) {
+      stageFileOrCopy(opts.refPng, join(stageDir, "ref.png"));
+    }
+
+    const replayArgs = [
+      "--scene",
+      "./scene.bin",
+      "--wgsl",
+      "./live.wgsl",
+      "--frames",
+      String(opts.frames),
+      "--json-out",
+      "./parity.json",
+    ];
+    const outFlags: string[] = ["--out", "parity.json"];
+    if (opts.jsonOnly) replayArgs.push("--json");
+    if (opts.writePng) {
+      replayArgs.push("--out", "./replay.png");
+      outFlags.push("--out", "replay.png");
+    }
+    if (opts.refPng) {
+      replayArgs.push("--ref", "./ref.png");
+      if (!opts.noDiff) {
+        replayArgs.push("--diff-out", "./parity-diff.png");
+        outFlags.push("--out", "parity-diff.png");
+      }
+      if (opts.writePng) {
+        replayArgs.push("--compare", "./compare.png");
+        outFlags.push("--out", "compare.png");
+      }
+    }
+    if (opts.gate) replayArgs.push("--max-gpu-ms", "6.5");
+    if (opts.benchHot) replayArgs.push("--bench-hot");
+
+    // Stock Colab L4 images ship /usr/lib64-nvidia/libGLX_nvidia.so.0 + libvulkan.so.1.3.275 with
+    // empty /etc/vulkan/icd.d. Preserve LD_LIBRARY_PATH (bash -c, not -lc), emit a temporary
+    // NVIDIA ICD manifest pointing at the resolved libGLX_nvidia.so.0 path, and set VK_DRIVER_FILES.
+    const remoteScript = [
+      "set -euo pipefail",
+      'if [ -d /usr/lib64-nvidia ]; then export LD_LIBRARY_PATH="/usr/lib64-nvidia${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"; fi',
+      'if ! ls /etc/vulkan/icd.d/*nvidia*.json /usr/share/vulkan/icd.d/*nvidia*.json >/dev/null 2>&1; then',
+      '  NVIDIA_LIB="libGLX_nvidia.so.0"',
+      '  if [ -f /usr/lib64-nvidia/libGLX_nvidia.so.0 ]; then NVIDIA_LIB="/usr/lib64-nvidia/libGLX_nvidia.so.0"; fi',
+      '  printf \'{"file_format_version":"1.0.0","ICD":{"library_path":"%s","api_version":"1.3.275"}}\\n\' "$NVIDIA_LIB" > /tmp/nvidia_icd.json',
+      "  export VK_DRIVER_FILES=/tmp/nvidia_icd.json",
+      "  export VK_ICD_FILENAMES=/tmp/nvidia_icd.json",
+      "fi",
+      "chmod +x ./ark_vk_replay",
+      `./ark_vk_replay ${replayArgs.map(shQuote).join(" ")}`,
+    ].join("\n");
+
+    if (!opts.jsonOnly) {
+      log(
+        `-> Colab L4 Vulkan replay (compute --gpu=L4) ${opts.scene}${opts.refPng ? ` vs ${opts.refPng}` : ""}`,
+      );
+    }
+    const t0 = performance.now();
+    const res = runSync([
+      ...resolveComputeCmd(),
+      "--gpu=L4",
+      "--no-paid",
+      "--cwd",
+      stageDir,
+      ...outFlags,
+      "--",
+      "bash",
+      "-c",
+      remoteScript,
+    ]);
+    const ms = performance.now() - t0;
+    recordPerf("replay_l4", ms, 1, {
+      gate: opts.gate,
+      benchHot: opts.benchHot,
+      diff: !opts.noDiff && Boolean(opts.refPng),
+      frames: opts.frames,
+    });
+    if (res.code !== 0) {
+      console.error(`${stamp()} FAIL Colab L4 replay exited ${res.code}`);
+      return res.code;
+    }
+
+    const pulledJson = join(stageDir, "parity.json");
+    const pulledDiff = join(stageDir, "parity-diff.png");
+    const pulledPng = join(stageDir, "replay.png");
+    const pulledCmp = join(stageDir, "compare.png");
+    if (existsSync(pulledJson)) copyFileSync(pulledJson, opts.jsonOut);
+    if (existsSync(pulledDiff)) copyFileSync(pulledDiff, opts.diffOut);
+    if (opts.writePng && existsSync(pulledPng)) copyFileSync(pulledPng, join(RUNS_DIR, "replay.png"));
+    if (opts.writePng && existsSync(pulledCmp)) copyFileSync(pulledCmp, join(RUNS_DIR, "compare.png"));
+
+    finalizeReplayParity(opts.jsonOut, opts.saveBaseline, opts.jsonOnly);
+    if (!opts.jsonOnly) {
+      log(
+        `ok Colab L4 replay done (${(ms / 1000).toFixed(2)}s) | parity -> ${opts.jsonOut}${!opts.noDiff && opts.refPng ? ` | diff -> ${opts.diffOut}` : ""}`,
+      );
+    }
+    return 0;
+  } finally {
+    rmSync(stageDir, { recursive: true, force: true });
+  }
+}
+
 function cmdReplay(args: string[]): number {
   const wgsl = args.includes("--wgsl") ? args[args.indexOf("--wgsl") + 1] : DEFAULT_WGSL;
-  const scene = args.includes("--scene") ? args[args.indexOf("--scene") + 1] : DEFAULT_SCENE;
+  const explicitScene = args.includes("--scene") ? args[args.indexOf("--scene") + 1] : undefined;
+  const scene = resolveSceneBin(explicitScene);
   const explicitRef = args.includes("--ref") ? args[args.indexOf("--ref") + 1] : undefined;
-  const diffOut = args.includes("--diff-out") ? args[args.indexOf("--diff-out") + 1] : DEFAULT_DIFF_PNG;
+  const diffOut = args.includes("--diff-out")
+    ? resolve(REPO, args[args.indexOf("--diff-out") + 1])
+    : DEFAULT_DIFF_PNG;
+  const cloudMode = args.includes("--cloud");
+  const l4Mode = args.includes("--l4");
+  if (cloudMode && l4Mode) {
+    fail("cannot combine --cloud and --l4; pick one off-PC Vulkan replay mode");
+  }
+  const jsonOut = args.includes("--json-out")
+    ? resolve(REPO, args[args.indexOf("--json-out") + 1])
+    : cloudMode || l4Mode
+      ? DEFAULT_PARITY_JSON
+      : DEFAULT_REPORT;
+  const explicitFrames = args.includes("--frames")
+    ? Number(args[args.indexOf("--frames") + 1])
+    : undefined;
+  const frames =
+    explicitFrames && Number.isFinite(explicitFrames) && explicitFrames >= 2
+      ? Math.floor(explicitFrames)
+      : cloudMode
+        ? 2
+        : 3;
   const noDiff = args.includes("--no-diff");
   const saveBaseline = args.includes("--save-baseline");
   const gate = args.includes("--gate");
@@ -235,8 +686,41 @@ function cmdReplay(args: string[]): number {
     fail(`missing scene snapshot ${scene} — run 'bun client/crates/asa-client-prof/render-dev.ts live' once`);
   }
   const refPng = resolveRefPng(explicitRef);
+  if (cloudMode) {
+    return cmdReplayCloud({
+      wgsl,
+      scene,
+      refPng,
+      diffOut,
+      jsonOut,
+      noDiff,
+      saveBaseline,
+      gate,
+      benchHot,
+      writePng,
+      jsonOnly,
+      frames,
+    });
+  }
+  if (l4Mode) {
+    return cmdReplayL4({
+      wgsl,
+      scene,
+      refPng,
+      diffOut,
+      jsonOut,
+      noDiff,
+      saveBaseline,
+      gate,
+      benchHot,
+      writePng,
+      jsonOnly,
+      frames,
+    });
+  }
+
   ensureReplayBuilt();
-  mkdirSync(dirname(DEFAULT_REPORT), { recursive: true });
+  mkdirSync(dirname(jsonOut), { recursive: true });
   const cmd = [
     FAST_REPLAY_BIN,
     "--scene",
@@ -244,9 +728,9 @@ function cmdReplay(args: string[]): number {
     "--wgsl",
     wgsl,
     "--frames",
-    "3",
+    String(frames),
     "--json-out",
-    DEFAULT_REPORT,
+    jsonOut,
   ];
   if (jsonOnly) cmd.push("--json");
   if (writePng) cmd.push("--out", join(RUNS_DIR, "replay.png"));
@@ -267,17 +751,7 @@ function cmdReplay(args: string[]): number {
     console.error(`${stamp()} FAIL ark_vk_replay exited ${res.code}`);
     return res.code;
   }
-  if (!jsonOnly && existsSync(DEFAULT_REPORT)) {
-    const cur = JSON.parse(readFileSync(DEFAULT_REPORT, "utf8")) as ParityJson;
-    if (existsSync(DEFAULT_BASELINE) && !saveBaseline) {
-      const base = JSON.parse(readFileSync(DEFAULT_BASELINE, "utf8")) as ParityJson;
-      printBaselineDelta(cur, base);
-    }
-    if (saveBaseline || !existsSync(DEFAULT_BASELINE)) {
-      writeFileSync(DEFAULT_BASELINE, JSON.stringify(cur, null, 2));
-      log(`ok saved byte-parity baseline -> ${DEFAULT_BASELINE}`);
-    }
-  }
+  finalizeReplayParity(jsonOut, saveBaseline, jsonOnly);
   if (!jsonOnly) {
     log(
       `ok byte-parity replay done (${(ms / 1000).toFixed(2)}s)${!noDiff && refPng ? ` | contact sheet -> ${diffOut}` : ""}`,
@@ -523,7 +997,7 @@ switch (sub) {
     break;
   default:
     console.error(
-      "Usage: bun client/crates/asa-client-prof/render-dev.ts <replay|watch|check|live> [--all] [--gate] [--bench-hot] [--save-baseline] [--png] [--ref <png>] [--diff-out <png>] [--no-diff] [--json]",
+      "Usage: bun client/crates/asa-client-prof/render-dev.ts <replay|watch|check|live> [--cloud|--l4] [--all] [--gate] [--bench-hot] [--save-baseline] [--png] [--frames <N>] [--scene <bin>] [--wgsl <wgsl>] [--ref <png>] [--diff-out <png>] [--json-out <json>] [--no-diff] [--json]",
     );
     process.exit(2);
 }
