@@ -16,7 +16,10 @@ use ash::vk;
 use bytemuck::Zeroable;
 use wgpu::util::DeviceExt;
 
-use crate::snapshot::{SavedMesh, SavedSkinnedMesh, SavedTexture};
+use crate::snapshot::{
+    universal_material_from_le_bytes, universal_material_to_exact_le_bytes,
+    SavedLandscapeWeightmap, SavedMesh, SavedSkinnedMesh, SavedTexture,
+};
 
 use super::pipelines::{build_post_composite_pipeline, LiveBindGroupLayouts};
 use super::{
@@ -224,6 +227,10 @@ pub(super) struct SnapshotRecorder {
     pub(super) meshes: HashMap<u64, SavedMesh>,
     pub(super) skinned_meshes: HashMap<u64, SavedSkinnedMesh>,
     pub(super) textures: HashMap<u64, SavedTexture>,
+    pub(super) universal_materials: Vec<UniversalMaterialGpu>,
+    pub(super) material_table_hash: u64,
+    pub(super) material_bindings: HashMap<u64, LiveMaterialBinding>,
+    pub(super) landscape_weightmaps: HashMap<u64, SavedLandscapeWeightmap>,
 }
 
 pub(super) struct DeviceAndTargets {
@@ -287,13 +294,25 @@ pub(super) fn create_device_and_targets(
     let instance = wgpu::Instance::new(descriptor);
 
     let adapters = pollster::block_on(instance.enumerate_adapters(wgpu::Backends::VULKAN));
+    // Always prefer DiscreteGpu. When no specific D3D12 LUID is required, allow Integrated/Virtual/Cpu
+    // (e.g. Mesa Lavapipe Vulkan 1.4 on headless Linux cloud hosts) when off-Windows or explicitly
+    // opted in via `ARK_VK_ALLOW_SOFTWARE=1`.
+    let allow_non_discrete = expected_luid.is_none()
+        && (cfg!(not(windows))
+            || std::env::var_os("ARK_VK_ALLOW_SOFTWARE")
+                .is_some_and(|v| v != "0" && !v.is_empty()));
+    let mut best_rank: u8 = u8::MAX;
     let mut chosen: Option<(wgpu::Adapter, AdapterLuid, bool)> = None;
 
     for cand in adapters {
         let info = cand.get_info();
-        if info.device_type != wgpu::DeviceType::DiscreteGpu {
-            continue;
-        }
+        let rank = match info.device_type {
+            wgpu::DeviceType::DiscreteGpu => 0,
+            wgpu::DeviceType::IntegratedGpu if allow_non_discrete => 1,
+            wgpu::DeviceType::VirtualGpu if allow_non_discrete => 2,
+            wgpu::DeviceType::Cpu if allow_non_discrete => 3,
+            _ => continue,
+        };
         let (cand_luid, has_win32_ext) = unsafe {
             cand.as_hal::<wgpu::hal::api::Vulkan>()
                 .map(|hal_ad| {
@@ -326,8 +345,13 @@ pub(super) fn create_device_and_targets(
             chosen = Some((cand, cand_luid, true));
             break;
         }
-        chosen = Some((cand, cand_luid, has_win32_ext));
-        break;
+        if rank < best_rank {
+            best_rank = rank;
+            chosen = Some((cand, cand_luid, has_win32_ext));
+            if rank == 0 {
+                break;
+            }
+        }
     }
 
     let (adapter, adapter_luid, supports_win32_interop) = match chosen {
@@ -1028,9 +1052,9 @@ impl LiveBackend {
     }
 
     /// Uploads a serialized `UniversalMaterialGpu` storage buffer (`144 B` per slot) when
-    /// `table_hash` changes (zero GPU upload in steady state).
+    /// `table_hash` changes (zero GPU upload in steady state, zero overhead when snapshot capture is off).
     pub fn upload_material_table(&mut self, gpu_bytes: &[u8], table_hash: u64) {
-        if table_hash != 0 && table_hash == self.material_table_hash {
+        if table_hash != 0 && table_hash == self.material_table_hash && self.recorder.is_none() {
             return;
         }
         let default_bytes = UniversalMaterialGpu::default().to_le_bytes();
@@ -1041,6 +1065,24 @@ impl LiveBackend {
         } else {
             gpu_bytes
         };
+        if let Some(rec) = self.recorder.as_mut() {
+            if table_hash == 0
+                || rec.material_table_hash != table_hash
+                || rec.universal_materials.is_empty()
+            {
+                rec.universal_materials = bytes
+                    .chunks_exact(UniversalMaterialGpu::SIZE_BYTES)
+                    .map(|c| {
+                        let arr: &[u8; UniversalMaterialGpu::SIZE_BYTES] = c.try_into().unwrap();
+                        universal_material_from_le_bytes(arr)
+                    })
+                    .collect();
+                rec.material_table_hash = table_hash;
+            }
+        }
+        if table_hash != 0 && table_hash == self.material_table_hash {
+            return;
+        }
         let needed_slots = (bytes.len() / UniversalMaterialGpu::SIZE_BYTES).max(1);
         if needed_slots > self.material_capacity {
             self.material_capacity = needed_slots.next_power_of_two();
@@ -1069,14 +1111,31 @@ impl LiveBackend {
 
     /// Uploads a slice of `UniversalMaterialGpu` descriptors when `table_hash` changes.
     pub fn upload_materials(&mut self, descriptors: &[UniversalMaterialGpu], table_hash: u64) {
-        if table_hash != 0 && table_hash == self.material_table_hash {
+        if table_hash != 0 && table_hash == self.material_table_hash && self.recorder.is_none() {
             return;
         }
         let mut bytes = Vec::with_capacity(descriptors.len() * UniversalMaterialGpu::SIZE_BYTES);
         for d in descriptors {
-            bytes.extend_from_slice(&d.to_le_bytes());
+            bytes.extend_from_slice(&universal_material_to_exact_le_bytes(d));
         }
         self.upload_material_table(&bytes, table_hash);
+    }
+
+    /// Uploads a slice of `UniversalMaterialGpu` descriptors (used by `ARKVKSP2` replay & live bridge).
+    #[inline]
+    pub fn upload_universal_materials(
+        &mut self,
+        descriptors: &[UniversalMaterialGpu],
+        table_hash: u64,
+    ) {
+        self.upload_materials(descriptors, table_hash);
+    }
+
+    /// Returns the currently uploaded `UniversalMaterialGpu` table hash (`0` if default/cleared).
+    #[inline]
+    #[must_use]
+    pub fn material_table_hash(&self) -> u64 {
+        self.material_table_hash
     }
 
     /// Registers a persistent per-material bind group combining Albedo + Normal + ORM + Emissive
@@ -1146,6 +1205,9 @@ impl LiveBackend {
                 },
             ],
         });
+        if let Some(rec) = self.recorder.as_mut() {
+            rec.material_bindings.insert(key, binding);
+        }
         self.material_bgs.insert(
             key,
             CachedMaterialBindGroup {
@@ -1251,6 +1313,26 @@ impl LiveBackend {
                 },
             ],
         });
+        if let Some(rec) = self.recorder.as_mut() {
+            rec.landscape_weightmaps.insert(
+                tile_key,
+                SavedLandscapeWeightmap {
+                    tile_mesh_key: tile_key,
+                    width,
+                    height,
+                    layer_count: 4,
+                    layer_names: vec![
+                        "DrySand".into(),
+                        "WetSand".into(),
+                        "Grass".into(),
+                        "CliffRock".into(),
+                    ],
+                    layer_albedo_keys: Vec::new(),
+                    layer_normal_keys: Vec::new(),
+                    splat_weights: rgba8[..expected].to_vec(),
+                },
+            );
+        }
         self.landscape_weightmaps.insert(
             tile_key,
             CachedLandscapeWeightmap {
@@ -1306,6 +1388,10 @@ impl LiveBackend {
             rec.meshes.clear();
             rec.skinned_meshes.clear();
             rec.textures.clear();
+            rec.universal_materials.clear();
+            rec.material_table_hash = 0;
+            rec.material_bindings.clear();
+            rec.landscape_weightmaps.clear();
         }
     }
 
