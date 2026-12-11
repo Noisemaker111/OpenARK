@@ -2722,7 +2722,6 @@ struct Ue58ClusterExtras {
     color_mode: u32,
     has_curve_radius: bool,
     curve_radius_bits: u32,
-    is_voxel: bool,
 }
 
 /// Detects whether `disk` (the payload immediately following `FFixupChunk`) uses the live
@@ -2861,7 +2860,6 @@ fn unpack_ue58_cluster(
     let num_curves = bfe_u32(w[26], 8, 0);
     let curve_radius_bits = bfe_u32(w[26], 4, 26);
     let has_curve_radius = bfe_u32(w[26], 1, 30) != 0 && num_curves > 0;
-    let is_voxel = num_tris == 0 && num_curves == 0;
 
     let hdr = PackedClusterHeader {
         num_verts,
@@ -2889,12 +2887,7 @@ fn unpack_ue58_cluster(
         use_strip_indices: true,
         material_encoding,
     };
-    let extras = Ue58ClusterExtras {
-        color_mode,
-        has_curve_radius,
-        curve_radius_bits,
-        is_voxel,
-    };
+    let extras = Ue58ClusterExtras { color_mode, has_curve_radius, curve_radius_bits };
     (hdr, extras)
 }
 
@@ -3199,11 +3192,22 @@ fn decode_ue58_page_all_clusters(
         let ex = &extras[c];
         let num_verts = hdr.num_verts as usize;
         let num_tris = hdr.num_tris as usize;
-        if ex.is_voxel
-            || num_verts == 0
-            || num_verts > offsets::NANITE_MAX_CLUSTER_VERTICES
-            || num_tris == 0
-            || num_tris > offsets::NANITE_MAX_CLUSTER_TRIANGLES
+        // UE 5.8.3 curve clusters (ASA foliage: palm fronds, kapok canopy, seaweed) carry
+        // `NumTris == 0` — their vertices are curve control points, not strip triangles — and
+        // `NumVerts` legitimately exceeds `NANITE_MAX_CLUSTER_VERTICES` (256; the vertex-ref
+        // bitmask only covers the first 256 verts, `min(NumVerts, 256)` in transcode's
+        // `BuildRefTable`). The old gate rejected every such cluster (`None`), and because
+        // foliage root pages contain *only* curve clusters, whole meshes (BigPalm_SM,
+        // Kapok_SM, UmbrellaTree_SM, ...) collapsed to `Lod0Fallback`. Curve clusters now
+        // decode their vertices below and emit empty indices (`merge_clusters_to_mesh`
+        // skips index-less clusters), so they never poison triangle siblings in the page.
+        // Triangle clusters keep the strict 256-vert / 128-tri bounds.
+        let non_triangle = num_tris == 0;
+        if num_verts == 0
+            || num_verts > offsets::NANITE_MAX_CLUSTER_VERTICES * 32
+            || (!non_triangle
+                && (num_verts > offsets::NANITE_MAX_CLUSTER_VERTICES
+                    || num_tris > offsets::NANITE_MAX_CLUSTER_TRIANGLES))
         {
             decoded.push(None);
             continue;
@@ -3216,14 +3220,22 @@ fn decode_ue58_page_all_clusters(
             decoded.push(None);
             continue;
         }
+        // Vertex-ref bitmask covers only the first `NANITE_MAX_CLUSTER_VERTICES` verts;
+        // verts beyond that (curve-cluster control points) are treated as non-ref.
+        let bitmask_verts = num_verts.min(offsets::NANITE_MAX_CLUSTER_VERTICES);
         let mut non_ref_to_v = Vec::with_capacity(num_non_ref);
         for v in 0..num_verts {
-            let word = rd_u32(disk, bm_base + (v >> 5) * 4).unwrap_or(0);
-            if ((word >> (v & 31)) & 1) == 0 {
+            let is_ref = v < bitmask_verts && {
+                let word = rd_u32(disk, bm_base + (v >> 5) * 4).unwrap_or(0);
+                ((word >> (v & 31)) & 1) != 0
+            };
+            if !is_ref {
                 non_ref_to_v.push(v);
             }
         }
-        if non_ref_to_v.len() != num_non_ref {
+        if num_verts <= offsets::NANITE_MAX_CLUSTER_VERTICES
+            && non_ref_to_v.len() != num_non_ref
+        {
             decoded.push(None);
             continue;
         }
@@ -3461,7 +3473,9 @@ fn decode_ue58_page_all_clusters(
                 }
             }
         }
-        if !tri_ok || indices.is_empty() {
+        // Curve/non-triangle clusters legitimately have zero indices; only triangle
+        // clusters must produce geometry.
+        if !tri_ok || (num_tris > 0 && indices.is_empty()) {
             decoded.push(None);
             continue;
         }
@@ -3501,7 +3515,8 @@ fn decode_ue58_page_all_clusters(
         let num_verts = decoded[c].as_ref().map(|cl| cl.positions.len()).unwrap_or(0);
         let bm_base = vref_bm_off + c * offsets::UE58_VERTEX_REF_BITMASK_STRIDE;
         let mut ref_to_v = Vec::with_capacity(num_vrefs);
-        for v in 0..num_verts {
+        // Bitmask only covers the first `NANITE_MAX_CLUSTER_VERTICES` verts (see pass 1).
+        for v in 0..num_verts.min(offsets::NANITE_MAX_CLUSTER_VERTICES) {
             let word = rd_u32(disk, bm_base + (v >> 5) * 4).unwrap_or(0);
             if ((word >> (v & 31)) & 1) != 0 {
                 ref_to_v.push(v);
@@ -7549,6 +7564,136 @@ mod tests {
             assert!(dot_nt.abs() < 1e-3, "Nanite tangent must be orthogonal to normal: dot={dot_nt}");
             assert!(t[3] == 1.0 || t[3] == -1.0, "Nanite tangent handedness sign must be +-1: {t:?}");
         }
+    }
+
+    #[test]
+    fn ue58_curve_clusters_do_not_reject_or_poison_triangle_siblings() {
+        // Regression (Stage 3E.1): ASA foliage root pages (BigPalm_SM, Kapok_SM, ...) contain
+        // UE 5.8.3 curve clusters — `NumTris == 0` with `NumVerts` curve control points that
+        // legitimately exceed `NANITE_MAX_CLUSTER_VERTICES` (256). The old pass-1 gate
+        // (`num_verts > 256 || num_tris == 0`) returned `None` for every such cluster, and
+        // because foliage root-leaf selection picks the curve cluster, the whole mesh fell
+        // back to `Lod0Fallback` (`geometry/strip bounds or vertex-ref bitmask mismatch`).
+        // Curve clusters must now decode vertex-only (empty indices, skipped by merge) while
+        // triangle siblings in the same page still decode.
+        #[derive(Clone, Copy)]
+        struct Spec {
+            num_verts: u32,
+            num_tris: u32,
+            flags: u32,
+        }
+        let build_page = |specs: &[Spec]| -> Vec<u8> {
+            let n = specs.len();
+            let pos_prec_enc = 24u32; // prec = 24 - 20 = 4 (scale 1/16)
+            let raw_f4_off = offsets::UE58_PAGE_DISK_HEADER_SIZE + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+            let cl_base = raw_f4_off + offsets::UE58_PAGE_GPU_HEADER_SIZE;
+            let packed_end = cl_base + n * offsets::UE58_PACKED_CLUSTER_SIZE;
+            let mut disk = vec![0u8; packed_end];
+            disk[raw_f4_off..raw_f4_off + 4].copy_from_slice(&(n as u32).to_le_bytes());
+
+            // DecodeInfo: one 8-byte FUVHeader per cluster (bits=8, min=0).
+            let decode_info_off = disk.len() as u32;
+            for _ in 0..n {
+                disk.extend_from_slice(&8u32.to_le_bytes());
+                disk.extend_from_slice(&8u32.to_le_bytes());
+            }
+            // Index data: 16 zero bytes per cluster.
+            let mut dh_index = Vec::with_capacity(n);
+            for _ in 0..n {
+                dh_index.push(disk.len() as u32);
+                disk.extend_from_slice(&[0u8; 16]);
+            }
+            // Strip bitmasks: 48 B/cluster; cluster 1 (triangle) starts its strip at tri 0.
+            let strip_off = disk.len() as u32;
+            for c in 0..n {
+                let mut bm = [0u8; offsets::UE58_STRIP_BITMASK_STRIDE];
+                if specs[c].num_tris > 0 {
+                    bm[0..4].copy_from_slice(&1u32.to_le_bytes());
+                }
+                disk.extend_from_slice(&bm);
+            }
+            // Vertex-ref bitmasks: 32 B/cluster, all-zero (no refs).
+            let vref_bm_off = disk.len() as u32;
+            disk.extend_from_slice(&vec![0u8; n * offsets::UE58_VERTEX_REF_BITMASK_STRIDE]);
+            // LMH low streams: 7 bytes/vert (pos 3x1B + normal 2x1B + UV0 2x1B at 8-bit
+            // precisions, all zero -> zigzag 0 -> finite positions). Mid/high unused (bpv=1).
+            let mut dh_low = Vec::with_capacity(n);
+            for sp in specs {
+                dh_low.push(disk.len() as u32);
+                disk.extend_from_slice(&vec![0u8; 7 * sp.num_verts as usize]);
+            }
+
+            let raw_float4s = ((disk.len() - raw_f4_off) / 16) as u32;
+            let page_hdr = [n as u32, raw_float4s, 0, strip_off, vref_bm_off];
+            for (i, w) in page_hdr.iter().enumerate() {
+                disk[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+            }
+            for (c, sp) in specs.iter().enumerate() {
+                let dh = [
+                    decode_info_off + 8 * c as u32,
+                    dh_index[c],
+                    vref_bm_off,
+                    vref_bm_off,
+                    dh_low[c],
+                    dh_low[c],
+                    dh_low[c],
+                    0,
+                    0,
+                    0,
+                ];
+                let base = offsets::UE58_PAGE_DISK_HEADER_SIZE + c * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+                for (i, w) in dh.iter().enumerate() {
+                    disk[base + i * 4..base + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
+                }
+                let mut w = [0u32; 32];
+                w[0] = sp.num_verts;
+                w[1] = sp.num_tris;
+                w[7] = (pos_prec_enc << 3) | (8 << 9) | (8 << 14) | (8 << 19) | (8 << 24);
+                w[11] = 100.0f32.to_bits();
+                w[19] = sp.flags;
+                w[21] = 1 << 24; // NumUVs = 1, no tangents, color mode 0
+                if sp.num_tris > 0 {
+                    w[23] = ((sp.num_tris - 1) & 0x7F) << 18;
+                }
+                for stripe in 0..8 {
+                    let b = cl_base + (stripe * n + c) * 16;
+                    for lane in 0..4 {
+                        disk[b + lane * 4..b + lane * 4 + 4]
+                            .copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
+                    }
+                }
+            }
+            disk
+        };
+
+        const ROOT_GROUP: u32 = offsets::NANITE_CLUSTER_FLAG_ROOT_GROUP;
+        const FULL_LEAF: u32 = offsets::NANITE_CLUSTER_FLAG_FULL_LEAF;
+
+        // Mixed page: 300-vert curve cluster (>256 cap), 1-triangle leaf, 10-vert curve.
+        let page = build_page(&[
+            Spec { num_verts: 300, num_tris: 0, flags: FULL_LEAF },
+            Spec { num_verts: 3, num_tris: 1, flags: FULL_LEAF },
+            Spec { num_verts: 10, num_tris: 0, flags: ROOT_GROUP },
+        ]);
+        let decoded = decode_nanite_page(&page, 4, 8, 0.0).expect("mixed curve/triangle page must decode");
+        assert_eq!(decoded.len(), 2, "both FULL_LEAF clusters (curve + triangle) must decode: {decoded:?}");
+        let curve = decoded.iter().find(|cl| cl.positions.len() == 300).expect("curve cluster must decode");
+        assert!(curve.indices.is_empty(), "curve cluster must be vertex-only: {:?}", curve.indices);
+        assert!(curve.positions.iter().all(|p| p.iter().all(|v| v.is_finite())));
+        let tri = decoded.iter().find(|cl| cl.positions.len() == 3).expect("triangle cluster must decode");
+        assert_eq!(tri.indices, vec![0, 1, 2]);
+        // Merge must skip the index-less curve cluster and keep the triangle geometry.
+        let mesh = merge_clusters_to_mesh(&decoded);
+        assert_eq!(mesh.positions.len(), 3);
+        assert_eq!(mesh.indices, vec![0, 1, 2]);
+
+        // All-curve page (palm/kapok root-page shape): must decode vertex-only instead of
+        // being dropped as `None` by the old verts>256 / tris==0 gate.
+        let curve_only = build_page(&[Spec { num_verts: 300, num_tris: 0, flags: FULL_LEAF }]);
+        let decoded = decode_nanite_page(&curve_only, 4, 8, 0.0).expect("curve-only page must decode");
+        assert_eq!(decoded.len(), 1);
+        assert_eq!(decoded[0].positions.len(), 300);
+        assert!(decoded[0].indices.is_empty());
     }
 
     #[test]
