@@ -16,15 +16,23 @@ use ark_patcher::manifest::{
     sha256_file,
 };
 use ark_patcher::patcher::{
-    PERF_CONFIG_FILENAME, PatcherConfig, STREAM_CONFIG_FILENAME, inspect_status, install_modules,
-    uninstall_modules,
+    PATCHER_VERSION, PERF_CONFIG_FILENAME, PatcherConfig, STREAM_CONFIG_FILENAME, inspect_status,
+    install_modules, refresh_installed_payloads, uninstall_modules,
 };
 use ark_patcher::steam::{detect_game_install, discover_library_folders, discover_localconfig_vdfs};
+use ark_patcher::updater::{
+    UpdateStatus, check_and_apply_self_update_from, cleanup_stale_old_exe, is_newer_version,
+    parse_release_sha256, parse_semver, validate_update_url,
+};
 use ark_patcher::vdf::{VdfDoc, reconcile_launch_options, split_launch_tokens};
+use ed25519_dalek::{Signer, SigningKey};
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -373,6 +381,7 @@ impl TempFixture {
             cache_mb: None,
             ram_mb: None,
             steam_running_override: Some(false),
+            ase_signing_pubkey_override: Some(test_ase_signing_key().verifying_key().to_bytes()),
         }
     }
 
@@ -437,18 +446,43 @@ fn write_test_header_sidecar(paks_dir: &Path, container: &str, block_bytes: &[u8
     .unwrap();
 }
 
+fn test_ase_signing_key() -> SigningKey {
+    SigningKey::from_bytes(&[0x42u8; 32])
+}
+
 fn write_test_signed_ase_payload(dir: &Path, version: u64, dll_bytes: &[u8], with_state: bool) {
+    write_test_signed_ase_payload_with_key(dir, version, dll_bytes, with_state, &test_ase_signing_key());
+}
+
+fn write_test_signed_ase_payload_with_key(
+    dir: &Path,
+    version: u64,
+    dll_bytes: &[u8],
+    with_state: bool,
+    signing_key: &SigningKey,
+) {
     fs::create_dir_all(dir).unwrap();
     let sha = sha256_bytes(dll_bytes);
-    let sig = "ab".repeat(64);
+    let built_at = 1796900000u64;
+    let note = format!("test-signed-v{version}");
+    let canonical = format!(
+        "ark-render-payload-v1\nversion={version}\nsha256={sha}\nsize={}\nabi=1\nmin_loader=1\nbuilt_at={built_at}\nnote={note}\n",
+        dll_bytes.len()
+    );
+    let sig: String = signing_key
+        .sign(canonical.as_bytes())
+        .to_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
     let manifest = serde_json::json!({
         "version": version,
         "sha256": sha,
         "size": dll_bytes.len() as u64,
         "abi": 1,
         "min_loader": 1,
-        "built_at": 1796900000u64,
-        "note": format!("test-signed-v{version}"),
+        "built_at": built_at,
+        "note": note,
         "sig": sig,
         "url": format!("/api/client/payload/v/{version}/dll"),
     });
@@ -1586,4 +1620,207 @@ fn readiness_check_fails_honestly_on_missing_runtime_corrupt_sidecar_or_no_steam
         .missing_items
         .iter()
         .any(|m| m.contains("Unexpected virtualized container")));
+}
+
+#[test]
+fn ase_ed25519_forged_or_wrong_key_signature_fails_closed() {
+    let fx = TempFixture::new("ase-ed25519-reject", None, None);
+    let cfg = fx.cfg();
+    let wrong_key = SigningKey::from_bytes(&[0x99u8; 32]);
+    let ase_payload_dir = fx.payload_dir.join("ase").join("ark-payload");
+    fs::remove_dir_all(&ase_payload_dir).unwrap();
+    write_test_signed_ase_payload_with_key(
+        &ase_payload_dir,
+        2,
+        b"UNTRUSTED-ASE-PAYLOAD",
+        true,
+        &wrong_key,
+    );
+
+    let err = install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap_err();
+    assert!(
+        err.contains("Ed25519 signature verification FAILED"),
+        "expected Ed25519 failure, got: {err}"
+    );
+    assert!(!Game::Ase.win64_dir(&fx.ase_dir).join("d3d11.dll").exists());
+    assert!(!Game::Ase.win64_dir(&fx.ase_dir).join("ark-payload").exists());
+}
+
+fn spawn_local_update_server(
+    tag: String,
+    exe_bytes: Vec<u8>,
+    sha_text: String,
+    max_requests: usize,
+) -> (String, thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let base = format!("http://127.0.0.1:{}", addr.port());
+    let release_json = serde_json::json!({
+        "tag_name": tag,
+        "assets": [
+            {
+                "name": "OpenARK.exe",
+                "browser_download_url": format!("{base}/download/OpenARK.exe"),
+            },
+            {
+                "name": "OpenARK.exe.sha256",
+                "browser_download_url": format!("{base}/download/OpenARK.exe.sha256"),
+            }
+        ]
+    })
+    .to_string();
+
+    let handle = thread::spawn(move || {
+        for _ in 0..max_requests {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = [0u8; 4096];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let req = String::from_utf8_lossy(&buf[..n]);
+            let path = req
+                .lines()
+                .next()
+                .and_then(|l| l.split_whitespace().nth(1))
+                .unwrap_or("/");
+            let (status, ctype, body): (&str, &str, Vec<u8>) = match path {
+                "/releases/latest" => (
+                    "200 OK",
+                    "application/json",
+                    release_json.as_bytes().to_vec(),
+                ),
+                "/download/OpenARK.exe.sha256" => {
+                    ("200 OK", "text/plain", sha_text.as_bytes().to_vec())
+                }
+                "/download/OpenARK.exe" => {
+                    ("200 OK", "application/octet-stream", exe_bytes.clone())
+                }
+                _ => ("404 Not Found", "text/plain", b"not found".to_vec()),
+            };
+            let hdr = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            );
+            let _ = stream.write_all(hdr.as_bytes());
+            let _ = stream.write_all(&body);
+        }
+    });
+
+    (format!("{base}/releases/latest"), handle)
+}
+
+#[test]
+fn self_updater_verifies_sha256_swaps_atomically_and_rejects_tampering() {
+    assert_eq!(parse_semver("v0.2.1"), Some((0, 2, 1)));
+    assert!(is_newer_version("0.1.0", "v0.2.0"));
+    assert!(!is_newer_version("0.2.0", "v0.2.0"));
+    assert!(!is_newer_version("0.2.0", "v0.1.9"));
+
+    // Transport guardrails: production requires HTTPS; test mode restricts to loopback.
+    assert!(validate_update_url("https://api.github.com/repos/Noisemaker111/OpenARK/releases/latest", false).is_ok());
+    assert!(validate_update_url("http://api.github.com/repos/Noisemaker111/OpenARK/releases/latest", false).is_err());
+    assert!(validate_update_url("http://127.0.0.1:9999/releases/latest", true).is_ok());
+    assert!(validate_update_url("http://evil.example.com/releases/latest", true).is_err());
+
+    let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("openark-updater-test-{}-{id}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+
+    let exe_path = dir.join("OpenARK.exe");
+    let mut v1_bytes = b"MZ".to_vec();
+    v1_bytes.extend_from_slice(&[0x11u8; 128]);
+    fs::write(&exe_path, &v1_bytes).unwrap();
+
+    let mut v2_bytes = b"MZ".to_vec();
+    v2_bytes.extend_from_slice(&[0x22u8; 192]);
+    let v2_sha = sha256_bytes(&v2_bytes);
+    let sha_file_text = format!("{v2_sha}  OpenARK.exe\n");
+    assert_eq!(parse_release_sha256(&sha_file_text, "OpenARK.exe").unwrap(), v2_sha);
+
+    // 1. Valid update: downloads, verifies SHA-256, replaces exe atomically
+    let (url_ok, srv_ok) = spawn_local_update_server("v0.2.0".into(), v2_bytes.clone(), sha_file_text.clone(), 3);
+    let rep = check_and_apply_self_update_from(&exe_path, "0.1.0", &url_ok, true, &[], false, false).unwrap();
+    srv_ok.join().unwrap();
+    assert_eq!(rep.status, UpdateStatus::Updated);
+    assert_eq!(rep.latest_version, "0.2.0");
+    assert_eq!(rep.sha256.as_deref(), Some(v2_sha.as_str()));
+    assert_eq!(fs::read(&exe_path).unwrap(), v2_bytes);
+    let old_path = PathBuf::from(format!("{}.old", exe_path.display()));
+    assert_eq!(fs::read(&old_path).unwrap(), v1_bytes);
+    cleanup_stale_old_exe(&exe_path);
+    assert!(!old_path.exists());
+
+    // 2. Tampered download: 1 byte flipped -> rejected, current v0.2.0 exe untouched!
+    let mut tampered = v2_bytes.clone();
+    tampered[20] ^= 0xFF;
+    let (url_bad, srv_bad) = spawn_local_update_server("v0.3.0".into(), tampered, sha_file_text, 3);
+    let err = check_and_apply_self_update_from(&exe_path, "0.2.0", &url_bad, true, &[], false, false).unwrap_err();
+    srv_bad.join().unwrap();
+    assert!(err.contains("SHA-256 verification FAILED"), "unexpected err: {err}");
+    assert_eq!(fs::read(&exe_path).unwrap(), v2_bytes, "original exe must stay untouched on tamper");
+
+    // 3. Already up-to-date: no download, no replacement
+    let (url_same, srv_same) = spawn_local_update_server("v0.2.0".into(), v2_bytes.clone(), String::new(), 1);
+    let same = check_and_apply_self_update_from(&exe_path, "0.2.0", &url_same, true, &[], false, false).unwrap();
+    srv_same.join().unwrap();
+    assert_eq!(same.status, UpdateStatus::UpToDate);
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn refresh_installed_payloads_updates_only_installed_modules_when_version_changes() {
+    let fx = TempFixture::new("refresh-after-update", Some("-d3d12"), None);
+    let cfg = fx.cfg();
+
+    // Install ASA Perf + ASE Stream at initial version
+    install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
+
+    // Simulate receipts recorded by an older release ("0.0.1") and updated payload bytes
+    let mut asa_receipt = PatcherReceipt::load(Game::Asa, &fx.asa_dir).unwrap().unwrap();
+    asa_receipt.perf.as_mut().unwrap().version = "0.0.1".to_string();
+    asa_receipt.save(&fx.asa_dir).unwrap();
+
+    let mut ase_stream_receipt = StreamInstallReceipt::load(Game::Ase, &fx.ase_stream_dir)
+        .unwrap()
+        .unwrap();
+    ase_stream_receipt.version = "0.0.1".to_string();
+    ase_stream_receipt.save(&fx.ase_stream_dir).unwrap();
+
+    fs::write(
+        fx.payload_dir.join("asa").join("asa_client_prof.dll"),
+        b"ASA-PERF-PAYLOAD-V2",
+    )
+    .unwrap();
+    fs::write(
+        fx.payload_dir.join("ase").join("d3d11.dll"),
+        b"ASE-LOADER-BYTES-V2",
+    )
+    .unwrap();
+
+    let refreshed = refresh_installed_payloads(&cfg);
+    assert_eq!(refreshed.len(), 2, "expected 2 refreshed modules, got {refreshed:?}");
+    assert!(refreshed.iter().all(|r| r.error.is_none()), "refresh errors: {refreshed:?}");
+
+    // Verify new payload bytes & stamped PATCHER_VERSION landed in both installs
+    assert_eq!(
+        fs::read(Game::Asa.win64_dir(&fx.asa_dir).join("asa_client_prof.dll")).unwrap(),
+        b"ASA-PERF-PAYLOAD-V2"
+    );
+    assert_eq!(
+        fs::read(Game::Ase.win64_dir(&fx.ase_stream_dir).join("d3d11.dll")).unwrap(),
+        b"ASE-LOADER-BYTES-V2"
+    );
+    let updated_asa = PatcherReceipt::load(Game::Asa, &fx.asa_dir).unwrap().unwrap();
+    assert_eq!(updated_asa.perf.unwrap().version, PATCHER_VERSION);
+    let updated_ase = StreamInstallReceipt::load(Game::Ase, &fx.ase_stream_dir)
+        .unwrap()
+        .unwrap();
+    assert_eq!(updated_ase.version, PATCHER_VERSION);
+
+    // Uninstalled modules must remain uninstalled!
+    assert!(!fx.asa_stream_dir.exists());
+    assert!(PatcherReceipt::load(Game::Ase, &fx.ase_dir).unwrap().is_none());
 }

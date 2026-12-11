@@ -22,7 +22,7 @@ test("handoff resumes in its own Git worktree and flags a checkpoint from anothe
   };
   try {
     mkdirSync(cliTools, { recursive: true });
-    for (const file of ["openark.ts", "openark-handoff.ts"]) {
+    for (const file of ["openark.ts", "openark-handoff.ts", "openark-release.ts"]) {
       copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
     }
     writeFileSync(path.join(cliTools, "../STATE.md"), [
@@ -215,5 +215,69 @@ describe("REGISTRY", () => {
     expect(pickRepo(grind, roots, null, path.join(roots.ark, "tools"))).toBe("ark");
     expect(pickRepo(grind, roots, "asa", path.join(roots.ark, "tools"))).toBe("asa");
     expect(pickRepo(grind, roots, null, "/somewhere/else")).toBe("asa");
+  });
+});
+
+describe("release", () => {
+  test("refuses non-main branch, dirty tree, or diverged origin/main; succeeds dry-run on clean main matching origin/main", () => {
+    const temp = mkdtempSync(path.join(os.tmpdir(), "openark-release-"));
+    const bare = path.join(temp, "origin.git");
+    const repo = path.join(temp, "work");
+    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
+    const git = (cwd: string, ...args: string[]) => {
+      const r = Bun.spawnSync(["git", ...args], { cwd });
+      if (r.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${r.stderr.toString()}`);
+    };
+    const runRelease = (...args: string[]) => {
+      const r = Bun.spawnSync([process.execPath, script, "release", ...args, "--json"], { cwd: repo });
+      return { code: r.exitCode, body: JSON.parse(r.stdout.toString()) };
+    };
+    try {
+      mkdirSync(bare);
+      mkdirSync(repo);
+      git(bare, "init", "--bare", "-q");
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "remote", "add", "origin", bare);
+      writeFileSync(path.join(repo, "README.md"), "hello\n");
+      git(repo, "add", ".");
+      git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "init");
+      git(repo, "push", "-qu", "origin", "main");
+
+      // Clean main matching origin/main passes --dry-run for minor & patch
+      const okPatch = runRelease("--bump", "patch", "--dry-run");
+      expect(okPatch.code).toBe(0);
+      expect(okPatch.body).toMatchObject({
+        action: "dry-run",
+        bump: "patch",
+        branch: "main",
+        clean: true,
+        argv: ["gh", "workflow", "run", "release.yml", "--repo", "Noisemaker111/OpenARK", "--ref", "main", "-f", "bump=patch"],
+      });
+
+      // Invalid bump rejected
+      const badBump = runRelease("--bump", "major", "--dry-run");
+      expect(badBump.code).toBe(2);
+
+      // Dirty working tree rejected
+      writeFileSync(path.join(repo, "dirty.txt"), "uncommitted\n");
+      const dirty = runRelease("--dry-run");
+      expect(dirty.code).toBe(1);
+      expect(dirty.body.error).toContain("dirty working tree");
+      rmSync(path.join(repo, "dirty.txt"));
+
+      // Ahead of origin/main rejected
+      git(repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-qm", "unpushed");
+      const diverged = runRelease("--dry-run");
+      expect(diverged.code).toBe(1);
+      expect(diverged.body.error).toContain("does not match origin/main");
+
+      // Non-main branch rejected
+      git(repo, "checkout", "-qb", "feature-branch");
+      const wrongBranch = runRelease("--dry-run");
+      expect(wrongBranch.code).toBe(1);
+      expect(wrongBranch.body.error).toContain('branch "feature-branch"');
+    } finally {
+      rmSync(temp, { recursive: true, force: true });
+    }
   });
 });
