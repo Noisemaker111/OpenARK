@@ -12,9 +12,10 @@ use ark_render_lint::ue5_scene_truth::{
 use crate::extract::{is_valid_user_range, TArrayHeader};
 use crate::host_abi::{
     CameraSnapshot, LiveSceneLightingPod, LiveWorldSubmission, HOST_ABI_VERSION,
-    SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS,
-    SCENE_LIGHTING_HAS_SKY_ATMOSPHERE, SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN,
-    SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
+    SCENE_LIGHTING_HAS_FOG_ORIGIN_Z, SCENE_LIGHTING_HAS_HEIGHT_FOG,
+    SCENE_LIGHTING_HAS_POST_PROCESS, SCENE_LIGHTING_HAS_SKY_ATMOSPHERE,
+    SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN, SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD,
+    SCENE_LIGHTING_HAS_WATER_LEVEL,
 };
 use crate::{
     InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, MemoryReader, SceneExtractor,
@@ -49,6 +50,7 @@ enum ComponentKind {
     Landscape,
     LandscapeCollision,
     WaterMesh,
+    WaterBodyOcean,
     WaterBody,
 }
 
@@ -68,7 +70,9 @@ pub struct ComponentClasses {
     landscape: u64,
     landscape_collision: u64,
     water_mesh: u64,
+    water_body_ocean: u64,
     water_body: u64,
+    water_body_actor: u64,
     shooter_character: u64,
 }
 
@@ -92,7 +96,9 @@ impl ComponentClasses {
             landscape: class(0x0DF5_49C8).unwrap_or(0),             // 0x049D0BDF.
             landscape_collision: class(0x0DF5_4540).unwrap_or(0),   // 0x049B4DE0.
             water_mesh: class(0x0DF9_7DD0).unwrap_or(0),            // 0x0710C65F.
+            water_body_ocean: class(0x0DF9_66D0).unwrap_or(0),      // 0x070F1A6F.
             water_body: class(0x0DF9_67F8).unwrap_or(0),            // 0x070E536F.
+            water_body_actor: class(0x0DF9_6948).unwrap_or(0),      // 0x070E0E8F.
             shooter_character: class(0x0DF8_C7D0).unwrap_or(0),     // 0x05DE704F (AShooterCharacter::Mesh1P +0x21B0).
         })
     }
@@ -122,6 +128,10 @@ impl ComponentClasses {
 
     fn is_post_process_volume(&self, reader: &impl MemoryReader, class: u64) -> bool {
         self.is_subclass(reader, class, self.post_process_volume)
+    }
+
+    fn is_water_body_actor(&self, reader: &impl MemoryReader, class: u64) -> bool {
+        self.is_subclass(reader, class, self.water_body_actor)
     }
 
     fn classify(&self, reader: &impl MemoryReader, mut class: u64) -> Option<ComponentKind> {
@@ -158,6 +168,9 @@ impl ComponentClasses {
                 }
                 cls if self.water_mesh != 0 && cls == self.water_mesh => {
                     return Some(ComponentKind::WaterMesh);
+                }
+                cls if self.water_body_ocean != 0 && cls == self.water_body_ocean => {
+                    return Some(ComponentKind::WaterBodyOcean);
                 }
                 cls if self.water_body != 0 && cls == self.water_body => {
                     return Some(ComponentKind::WaterBody);
@@ -345,12 +358,43 @@ pub struct VolumetricCloudTruth {
 /// Extracted live ground truth from a UE 5.8.3 `UExponentialHeightFogComponent`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HeightFogTruth {
+    pub priority: f32,
     pub fog_density: f32,
     pub fog_height_falloff: f32,
     pub fog_color: [f32; 3],
     pub fog_max_opacity: f32,
     pub start_distance: f32,
+    pub fog_origin_z_cm: f32,
     pub volumetric_fog_enabled: bool,
+}
+
+/// Resolves the authoritative ocean water surface elevation in cm from discovered UE5 water sources.
+///
+/// Priority:
+/// 1. Explicit `UWaterBodyOceanComponent` (lowest finite Z — authoritative ocean plane).
+/// 2. Lowest finite Z across `UWaterBodyComponent` and `UWaterMeshComponent`:
+///    - On `TheIsland_WP`, `AWaterZone`'s `UWaterMeshComponent` sits at `-5000.0 cm` (the zone
+///      reference volume), while the ocean `UWaterBodyOceanComponent` / `UWaterBodyComponent` sits
+///      at `-14455.2 cm`. Taking `min(body_z, mesh_z)` ensures neither an inland river/lake nor a
+///      higher `AWaterZone` reference transform can ever override the true ocean surface!
+/// 3. Fallback to `APostProcessVolume` (`bWaterPP`) lowest `MaterialWaterLineParameterValue`.
+#[must_use]
+pub fn resolve_ocean_water_level_z(
+    water_ocean_z: Option<f64>,
+    water_body_z: Option<f64>,
+    water_mesh_z: Option<f64>,
+    pp_waterline_z: Option<f64>,
+) -> Option<f64> {
+    let finite = |o: Option<f64>| o.filter(|z| z.is_finite());
+    if let Some(oz) = finite(water_ocean_z) {
+        return Some(oz);
+    }
+    match (finite(water_body_z), finite(water_mesh_z)) {
+        (Some(bz), Some(mz)) => Some(bz.min(mz)),
+        (Some(bz), None) => Some(bz),
+        (None, Some(mz)) => Some(mz),
+        (None, None) => finite(pp_waterline_z),
+    }
 }
 
 /// Extracted live ground truth from a UE 5.8.3 `APostProcessVolume` actor.
@@ -660,12 +704,22 @@ pub fn read_exponential_height_fog_truth(
     if !visible || hidden {
         return None;
     }
+    let priority = mem
+        .read_f32(component + 0x0298) // UExponentialHeightFogComponent::Priority (+0x0298)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
     let fog_density = mem
         .read_f32(component + exponential_height_fog::FOG_DENSITY as u64)
         .filter(|v| v.is_finite() && *v >= 0.0)?;
     let fog_height_falloff = mem
         .read_f32(component + exponential_height_fog::FOG_HEIGHT_FALLOFF as u64)
         .filter(|v| v.is_finite() && *v >= 0.0)?;
+    let ex = SceneExtractor::client_98_15(&mem);
+    let fog_origin_z_cm = ex
+        .read_ftransform(component + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64)
+        .map(|tr| tr.translation_xyz[2] as f32)
+        .filter(|z| z.is_finite())
+        .unwrap_or(0.0);
     let lum = read_linear_color(
         &mem,
         component + exponential_height_fog::FOG_INSCATTERING_LUMINANCE as u64,
@@ -693,11 +747,13 @@ pub fn read_exponential_height_fog_truth(
         != 0;
 
     Some(HeightFogTruth {
+        priority,
         fog_density,
         fog_height_falloff,
         fog_color,
         fog_max_opacity,
         start_distance,
+        fog_origin_z_cm,
         volumetric_fog_enabled,
     })
 }
@@ -774,6 +830,7 @@ struct Components {
     skeletal: Vec<SkeletalMeshPod>,
     lights: Vec<LightPod>,
     landscapes: Vec<LandscapeTilePod>,
+    water_ocean_z: Option<f64>,
     water_mesh_z: Option<f64>,
     water_body_z: Option<f64>,
     water_level_z: Option<f64>,
@@ -921,7 +978,9 @@ impl LiveSceneScratch {
             ComponentKind::DirectionalLight => directional_light::CLASS_SIZE,
             ComponentKind::Landscape => layout.landscape_comp_heightmap_texture + 8,
             ComponentKind::LandscapeCollision => 0x770, // HeightfieldRef at +0x768 (0x049CAE9F)
-            ComponentKind::WaterMesh | ComponentKind::WaterBody => (water::FAR_DISTANCE_MESH_HEIGHT_WITHOUT_OCEAN + 8)
+            ComponentKind::WaterMesh
+            | ComponentKind::WaterBodyOcean
+            | ComponentKind::WaterBody => (water::FAR_DISTANCE_MESH_HEIGHT_WITHOUT_OCEAN + 8)
                 .max(layout.water_mesh_far_height + 8),
         };
         let begin = layout.scene_b_visible.byte_offset & !7;
@@ -1094,39 +1153,38 @@ impl LiveSceneScratch {
                     _ => {}
                 }
             }
-            ComponentKind::WaterMesh | ComponentKind::WaterBody => {
+            ComponentKind::WaterMesh
+            | ComponentKind::WaterBodyOcean
+            | ComponentKind::WaterBody => {
                 if available {
-                    let visible = fields
-                        .read_bool_bitfield(component, layout.scene_b_visible)
-                        .unwrap_or(true);
-                    let hidden = fields
-                        .read_bool_bitfield(component, layout.scene_b_hidden_in_game)
-                        .unwrap_or(false);
-                    if visible && !hidden {
-                        let mut z_opt = ex
-                            .read_ftransform(component + layout.scene_component_to_world as u64)
-                            .map(|tr| tr.translation_xyz[2])
+                    // UE5's Water Plugin renders water surfaces via UWaterMeshComponent and
+                    // frequently marks UWaterBodyOceanComponent / UWaterBodyComponent non-visible
+                    // or bHiddenInGame=true. Do NOT filter water elevation components on visibility!
+                    let mut z_opt = ex
+                        .read_ftransform(component + layout.scene_component_to_world as u64)
+                        .map(|tr| tr.translation_xyz[2])
+                        .filter(|z| z.is_finite());
+                    if kind == ComponentKind::WaterMesh && z_opt.is_none() {
+                        z_opt = fields
+                            .read_f64(component + layout.water_mesh_far_height as u64)
                             .filter(|z| z.is_finite());
-                        if kind == ComponentKind::WaterMesh && z_opt.is_none() {
-                            z_opt = fields
-                                .read_f64(component + layout.water_mesh_far_height as u64)
-                                .filter(|z| z.is_finite());
-                        }
-                        if let Some(z) = z_opt {
-                            // Ocean is always the lowest water surface; inland rivers/lakes
-                            // (e.g. -5000 cm) must never overwrite the ocean (-14455.2 cm).
-                            let slot_z = if kind == ComponentKind::WaterMesh {
-                                &mut components.water_mesh_z
-                            } else {
-                                &mut components.water_body_z
-                            };
-                            *slot_z = Some(match *slot_z {
-                                Some(prev) => prev.min(z),
-                                None => z,
-                            });
-                            components.water_level_z =
-                                components.water_mesh_z.or(components.water_body_z);
-                        }
+                    }
+                    if let Some(z) = z_opt {
+                        let slot_z = match kind {
+                            ComponentKind::WaterBodyOcean => &mut components.water_ocean_z,
+                            ComponentKind::WaterMesh => &mut components.water_mesh_z,
+                            _ => &mut components.water_body_z,
+                        };
+                        *slot_z = Some(match *slot_z {
+                            Some(prev) => prev.min(z),
+                            None => z,
+                        });
+                        components.water_level_z = resolve_ocean_water_level_z(
+                            components.water_ocean_z,
+                            components.water_body_z,
+                            components.water_mesh_z,
+                            None,
+                        );
                     }
                 }
             }
@@ -1206,14 +1264,32 @@ impl LiveSceneScratch {
                 let Some(actor) = reader.read_u64(actor_slot).filter(|&p| p != 0) else {
                     continue;
                 };
-                // Record APostProcessVolume BEFORE bHidden skip: UE5 AVolume actors frequently have
-                // bHidden=true in-game while still actively driving global exposure/tonemap/waterline!
-                if classes.post_process_volume != 0 {
+                // Record APostProcessVolume and AWaterBody BEFORE bHidden skip: UE5 AVolume and
+                // AWaterBodyOcean actors frequently have bHidden=true in-game while still actively
+                // driving global exposure/tonemap and ocean elevation!
+                if classes.post_process_volume != 0 || classes.water_body_actor != 0 {
                     if let Some(actor_cls) = reader.read_u64(actor + CLASS_PRIVATE) {
-                        if classes.is_post_process_volume(reader, actor_cls)
+                        if classes.post_process_volume != 0
+                            && classes.is_post_process_volume(reader, actor_cls)
                             && !level.components.post_process_actors.contains(&actor)
                         {
                             level.components.post_process_actors.push(actor);
+                        }
+                        if classes.water_body_actor != 0
+                            && classes.is_water_body_actor(reader, actor_cls)
+                        {
+                            if let Some(wb_comp) = reader
+                                .read_u64(actor + water::WATER_BODY_COMPONENT as u64)
+                                .filter(|&p| p != 0)
+                            {
+                                level.pending.push(wb_comp);
+                            }
+                            if let Some(root) = reader
+                                .read_u64(actor + layout.actor_root_component as u64)
+                                .filter(|&p| p != 0)
+                            {
+                                level.pending.push(root);
+                            }
                         }
                     }
                 }
@@ -1263,6 +1339,7 @@ impl LiveSceneScratch {
         self.components.skeletal.clear();
         self.components.lights.clear();
         self.components.landscapes.clear();
+        self.components.water_ocean_z = None;
         self.components.water_mesh_z = None;
         self.components.water_body_z = None;
         self.components.water_level_z = None;
@@ -1343,6 +1420,12 @@ impl LiveSceneScratch {
                     self.components.landscapes.push(latest);
                 }
             }
+            if let Some(z) = level.components.water_ocean_z {
+                self.components.water_ocean_z = Some(match self.components.water_ocean_z {
+                    Some(prev) => prev.min(z),
+                    None => z,
+                });
+            }
             if let Some(z) = level.components.water_mesh_z {
                 self.components.water_mesh_z = Some(match self.components.water_mesh_z {
                     Some(prev) => prev.min(z),
@@ -1355,10 +1438,12 @@ impl LiveSceneScratch {
                     None => z,
                 });
             }
-            self.components.water_level_z = self
-                .components
-                .water_mesh_z
-                .or(self.components.water_body_z);
+            self.components.water_level_z = resolve_ocean_water_level_z(
+                self.components.water_ocean_z,
+                self.components.water_body_z,
+                self.components.water_mesh_z,
+                None,
+            );
             macro_rules! merge_ptrs {
                 ($field:ident) => {
                     for &ptr in &level.components.$field {
@@ -1484,6 +1569,8 @@ impl LiveSceneScratch {
 
         // 5. UExponentialHeightFogComponent: prefer visible outdoor atmospheric fog
         //    (`0.0 < fog_density <= 0.5`) over dense cave/underwater fog volumes (`fog_density > 0.5`).
+        //    Among outdoor fog components, prefer higher UE5 Priority, then clearer (lower) outdoor
+        //    fog density so dense localized swamp/valley fog volumes do not override the main sky fog.
         const MAX_OUTDOOR_FOG_DENSITY: f32 = 0.5;
         let mut best_fog: Option<HeightFogTruth> = None;
         for &ptr in &self.components.height_fog_ptrs {
@@ -1501,7 +1588,13 @@ impl LiveSceneScratch {
                     match (fog_outdoor, prev_outdoor) {
                         (true, false) => true,
                         (false, true) => false,
-                        (true, true) => fog.fog_density > prev.fog_density,
+                        (true, true) => {
+                            if (fog.priority - prev.priority).abs() > 1e-4 {
+                                fog.priority > prev.priority
+                            } else {
+                                fog.fog_density < prev.fog_density
+                            }
+                        }
                         (false, false) => fog.fog_density < prev.fog_density,
                     }
                 }
@@ -1518,6 +1611,10 @@ impl LiveSceneScratch {
             out.fog_start_distance = fog.start_distance;
             out.fog_color = fog.fog_color;
             out.volumetric_fog_enabled = u32::from(fog.volumetric_fog_enabled);
+            if fog.fog_origin_z_cm.is_finite() {
+                out.fog_origin_z_cm = fog.fog_origin_z_cm;
+                out.present_flags |= SCENE_LIGHTING_HAS_FOG_ORIGIN_Z;
+            }
         }
 
         // 6. APostProcessVolume (prefer enabled, unbound, non-water volume with highest Priority)
@@ -1565,16 +1662,18 @@ impl LiveSceneScratch {
             out.film_slope = pp.film_slope;
         }
 
-        // 7. Water surface Z (UWaterMeshComponent preferred, fallback to APostProcessVolume waterline)
-        if let Some(wz) = self.components.water_level_z {
-            if wz.is_finite() {
-                out.present_flags |= SCENE_LIGHTING_HAS_WATER_LEVEL;
-                out.water_level_z = wz as f32;
-            }
-        } else if let Some(wz) = pp_waterline_z {
+        // 7. Water surface Z: UWaterBodyOceanComponent authoritative, then lowest of
+        //    (UWaterBodyComponent, UWaterMeshComponent), then APostProcessVolume waterline.
+        let resolved_water_z = resolve_ocean_water_level_z(
+            self.components.water_ocean_z,
+            self.components.water_body_z,
+            self.components.water_mesh_z,
+            pp_waterline_z.map(f64::from),
+        );
+        if let Some(wz) = resolved_water_z {
             out.present_flags |= SCENE_LIGHTING_HAS_WATER_LEVEL;
-            out.water_level_z = wz;
-            self.components.water_level_z = Some(f64::from(wz));
+            out.water_level_z = wz as f32;
+            self.components.water_level_z = Some(wz);
         }
 
         self.components.scene_lighting = out;
@@ -1750,7 +1849,9 @@ mod tests {
             landscape: 0,
             landscape_collision: 0,
             water_mesh: 0,
+            water_body_ocean: 0,
             water_body: 0,
+            water_body_actor: 0,
             shooter_character: 0,
         };
         let mut level = CachedLevel::default();
@@ -1829,7 +1930,9 @@ mod tests {
             landscape: 0,
             landscape_collision: 0,
             water_mesh: 0,
+            water_body_ocean: 0,
             water_body: 0,
+            water_body_actor: 0,
             shooter_character: 0,
         };
         let mut scratch = LiveSceneScratch::default();
@@ -2219,7 +2322,9 @@ mod tests {
             landscape: 0,
             landscape_collision: 0,
             water_mesh: CLS_WATER,
+            water_body_ocean: 0,
             water_body: 0,
+            water_body_actor: 0,
             shooter_character: 0,
         };
 
@@ -2396,7 +2501,9 @@ mod tests {
             landscape: 0,
             landscape_collision: 0,
             water_mesh: CLS_WATER_MESH,
+            water_body_ocean: 0,
             water_body: CLS_WATER_BODY,
+            water_body_actor: 0,
             shooter_character: 0,
         };
 
@@ -2413,6 +2520,197 @@ mod tests {
         assert!((sl.cloud_bottom_km - 1.5).abs() < 1e-4, "positive cloud_bottom_km must beat 0.0");
         assert!((sl.fog_density - 0.025).abs() < 1e-5, "outdoor fog 0.025 must beat cave fog 1.0");
         assert!((sl.water_level_z - (-14455.2)).abs() < 0.1, "ocean -14455.2 must beat river -5000.0");
+    }
+
+    #[test]
+    fn water_body_ocean_and_lower_water_body_beat_water_zone_mesh_at_minus_5000_and_extracts_fog_origin_z() {
+        // Pure resolver proof covering all combinations:
+        // 1. AWaterZone's UWaterMeshComponent at -5000.0 + UWaterBodyOceanComponent at -14455.2 -> -14455.2.
+        assert_eq!(
+            resolve_ocean_water_level_z(Some(-14455.2), Some(-5000.0), Some(-5000.0), Some(-5000.0)),
+            Some(-14455.2)
+        );
+        // 2. Even without explicit WaterBodyOcean class, UWaterMeshComponent at -5000.0 + UWaterBodyComponent at -14455.2 -> -14455.2.
+        assert_eq!(
+            resolve_ocean_water_level_z(None, Some(-14455.2), Some(-5000.0), None),
+            Some(-14455.2)
+        );
+        // 3. UWaterMeshComponent at -14455.2 + inland river UWaterBodyComponent at -5000.0 -> -14455.2.
+        assert_eq!(
+            resolve_ocean_water_level_z(None, Some(-5000.0), Some(-14455.2), None),
+            Some(-14455.2)
+        );
+
+        // Full synthetic UWorld proof: AWaterZone (WaterMesh at -5000.0 cm) + hidden AWaterBodyOcean
+        // actor with hidden UWaterBodyOceanComponent at -14455.2 cm + UExponentialHeightFogComponent
+        // at ComponentToWorld.Z = -14455.2 cm (plus a denser secondary fog at 0.1).
+        const BASE: u64 = 0x20_0000;
+        const LEVEL: u64 = BASE + 0x1000;
+        const ACTORS: u64 = BASE + 0x2000;
+        const LEVELS: u64 = BASE + 0x2100;
+        const FAMILY: u64 = BASE + 0x2200;
+        const VIEW: u64 = BASE + 0x3000;
+        const SCENE: u64 = BASE + 0x4000;
+
+        const CLS_WATER_MESH: u64 = BASE + 0x5000;
+        const CLS_WATER_OCEAN: u64 = BASE + 0x5100;
+        const CLS_WATER_BODY_ACTOR: u64 = BASE + 0x5200;
+        const CLS_FOG: u64 = BASE + 0x5300;
+
+        const A_ZONE: u64 = BASE + 0x6000;
+        const A_OCEAN_HIDDEN: u64 = BASE + 0x6600;
+        const A_FOG_DENSE: u64 = BASE + 0x6C00;
+        const A_FOG_MAIN: u64 = BASE + 0x7200;
+
+        const C_WATER_MESH: u64 = BASE + 0x8000;
+        const C_WATER_OCEAN: u64 = BASE + 0x9000;
+        const C_FOG_DENSE: u64 = BASE + 0xA000;
+        const C_FOG_MAIN: u64 = BASE + 0xB000;
+
+        let mut mem = vec![0u8; 0x1_0000];
+        let l = CLIENT_98_15_LAYOUT;
+        let write = |buf: &mut [u8], addr: u64, bytes: &[u8]| {
+            let off = (addr - BASE) as usize;
+            buf[off..off + bytes.len()].copy_from_slice(bytes);
+        };
+        let write_f32 = |buf: &mut [u8], addr: u64, v: f32| write(buf, addr, &v.to_le_bytes());
+        let header = |buf: &mut [u8], addr: u64, data: u64, num: u32| {
+            write(buf, addr, &data.to_le_bytes());
+            write(buf, addr + 8, &num.to_le_bytes());
+            write(buf, addr + 12, &num.to_le_bytes());
+        };
+
+        write(&mut mem, BASE + l.world_scene as u64, &SCENE.to_le_bytes());
+        header(&mut mem, BASE + l.world_levels as u64, LEVELS, 1);
+        write(&mut mem, LEVELS, &LEVEL.to_le_bytes());
+        write(&mut mem, LEVEL + l.level_owning_world as u64, &BASE.to_le_bytes());
+
+        let actors = [A_ZONE, A_OCEAN_HIDDEN, A_FOG_DENSE, A_FOG_MAIN];
+        header(&mut mem, LEVEL + l.level_actors as u64, ACTORS, actors.len() as u32);
+        for (i, &a) in actors.iter().enumerate() {
+            write(&mut mem, ACTORS + (i * 8) as u64, &a.to_le_bytes());
+        }
+
+        // AWaterZone -> visible UWaterMeshComponent at -5000.0 cm (inland/zone reference Z!).
+        write(&mut mem, A_ZONE + l.actor_root_component as u64, &C_WATER_MESH.to_le_bytes());
+        write(&mut mem, C_WATER_MESH + CLASS_PRIVATE, &CLS_WATER_MESH.to_le_bytes());
+        write(
+            &mut mem,
+            C_WATER_MESH + l.scene_b_visible.byte_offset as u64,
+            &[l.scene_b_visible.mask],
+        );
+        write(
+            &mut mem,
+            C_WATER_MESH + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64 + 48,
+            &(-5000.0f64).to_le_bytes(),
+        );
+
+        // Hidden AWaterBodyOcean actor -> WaterBodyComponent (+0x4B0) marked bHiddenInGame=true at -14455.2 cm!
+        write(&mut mem, A_OCEAN_HIDDEN + CLASS_PRIVATE, &CLS_WATER_BODY_ACTOR.to_le_bytes());
+        write(
+            &mut mem,
+            A_OCEAN_HIDDEN + l.actor_b_hidden.byte_offset as u64,
+            &[l.actor_b_hidden.mask],
+        );
+        write(
+            &mut mem,
+            A_OCEAN_HIDDEN + water::WATER_BODY_COMPONENT as u64,
+            &C_WATER_OCEAN.to_le_bytes(),
+        );
+        write(&mut mem, C_WATER_OCEAN + CLASS_PRIVATE, &CLS_WATER_OCEAN.to_le_bytes());
+        write(
+            &mut mem,
+            C_WATER_OCEAN + l.scene_b_hidden_in_game.byte_offset as u64,
+            &[l.scene_b_hidden_in_game.mask],
+        );
+        write(
+            &mut mem,
+            C_WATER_OCEAN + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64 + 48,
+            &(-14455.2f64).to_le_bytes(),
+        );
+
+        // Dense local fog (0.1) vs main sky fog (0.02) at ComponentToWorld.Z = -14455.2 cm.
+        for (actor, comp, density, origin_z) in [
+            (A_FOG_DENSE, C_FOG_DENSE, 0.1f32, -5000.0f64),
+            (A_FOG_MAIN, C_FOG_MAIN, 0.02f32, -14455.2f64),
+        ] {
+            write(&mut mem, actor + l.actor_root_component as u64, &comp.to_le_bytes());
+            write(&mut mem, comp + CLASS_PRIVATE, &CLS_FOG.to_le_bytes());
+            write(
+                &mut mem,
+                comp + l.scene_b_visible.byte_offset as u64,
+                &[l.scene_b_visible.mask],
+            );
+            write_f32(&mut mem, comp + exponential_height_fog::FOG_DENSITY as u64, density);
+            write_f32(&mut mem, comp + exponential_height_fog::FOG_HEIGHT_FALLOFF as u64, 0.118275);
+            write(
+                &mut mem,
+                comp + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64 + 48,
+                &origin_z.to_le_bytes(),
+            );
+        }
+
+        header(&mut mem, FAMILY + FAMILY_VIEWS, FAMILY + 0x60, 1);
+        write(&mut mem, FAMILY + 0x60, &VIEW.to_le_bytes());
+        write(&mut mem, FAMILY + FAMILY_SCENE, &SCENE.to_le_bytes());
+        for offset in [0, 40, VIEW_MATRIX + 120] {
+            write(&mut mem, VIEW + VIEW_MATRICES + offset, &1.0f64.to_le_bytes());
+        }
+
+        let classes = ComponentClasses {
+            exe_base: 0,
+            scene: 0,
+            statics: 0,
+            ism: 0,
+            skeletal: 0,
+            light: 0,
+            directional_light: 0,
+            sky_light: 0,
+            sky_atmosphere: 0,
+            volumetric_cloud: 0,
+            exponential_height_fog: CLS_FOG,
+            post_process_volume: 0,
+            landscape: 0,
+            landscape_collision: 0,
+            water_mesh: CLS_WATER_MESH,
+            water_body_ocean: CLS_WATER_OCEAN,
+            water_body: 0,
+            water_body_actor: CLS_WATER_BODY_ACTOR,
+            shooter_character: 0,
+        };
+
+        let mut scratch = LiveSceneScratch::default();
+        let sub = loop {
+            match scratch.capture(&SliceMemory::new(BASE, &mem), &classes, BASE, FAMILY) {
+                Ok(sub) => break sub,
+                Err("discovering_scene") => continue,
+                Err(e) => panic!("unexpected capture error: {e}"),
+            }
+        };
+
+        let sl = sub.scene_lighting;
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL));
+        assert!(
+            (sl.water_level_z - (-14455.2)).abs() < 0.1,
+            "hidden UWaterBodyOceanComponent (-14455.2) must beat AWaterZone WaterMesh (-5000.0), got {}",
+            sl.water_level_z
+        );
+        assert!(
+            (sub.water_level_z - (-14455.2)).abs() < 0.1,
+            "submission.water_level_z must be -14455.2, got {}",
+            sub.water_level_z
+        );
+        assert!(sl.has_flag(SCENE_LIGHTING_HAS_FOG_ORIGIN_Z));
+        assert!(
+            (sl.fog_density - 0.02).abs() < 1e-5,
+            "clearer outdoor fog (0.02) must beat dense localized fog (0.10), got {}",
+            sl.fog_density
+        );
+        assert!(
+            (sl.fog_origin_z_cm - (-14455.2)).abs() < 0.2,
+            "fog_origin_z_cm must extract ComponentToWorld.Z (-14455.2), got {}",
+            sl.fog_origin_z_cm
+        );
     }
 
     #[cfg(windows)]
