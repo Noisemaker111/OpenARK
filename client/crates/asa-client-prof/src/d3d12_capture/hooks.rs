@@ -530,12 +530,21 @@ fn build_real_shader_pso_input(
         .get(&primary_hash)
         .map(|s| s.bytes.clone())
         .unwrap_or_default();
-    let ps_dxil = rec
-        .shaders
-        .get("PS")
-        .and_then(|h| store.shaders.get(h))
-        .map(|s| s.bytes.clone())
-        .unwrap_or_default();
+    let ps_hash = rec.shaders.get("PS").cloned().unwrap_or_default();
+    let ps_dxil = if ps_hash.is_empty() {
+        Vec::new()
+    } else {
+        store
+            .shaders
+            .get(&ps_hash)
+            .map(|s| s.bytes.clone())
+            .unwrap_or_default()
+    };
+    let shader_sha256 = if rec.kind == PsoKind::Graphics && !primary_hash.is_empty() && !ps_hash.is_empty() {
+        crate::real_shader_cutover::combine_stage_hashes(&[("VS", &primary_hash), ("PS", &ps_hash)])
+    } else {
+        primary_hash
+    };
     let root_sig_rts0 = rec
         .root_signature_sha256
         .as_ref()
@@ -549,7 +558,7 @@ fn build_real_shader_pso_input(
         rt_formats: rec.rt_formats.clone(),
         dsv_format: rec.dsv_format,
         sample_count: rec.sample_desc.map_or(1, |sd| sd.count.max(1)),
-        shader_sha256: primary_hash,
+        shader_sha256,
         vs_or_cs_dxil,
         ps_dxil,
         root_sig_rts0,

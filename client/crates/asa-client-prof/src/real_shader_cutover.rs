@@ -14,7 +14,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::io::Write;
-use std::mem::{offset_of, size_of};
+use std::mem::size_of;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -27,7 +27,9 @@ use ark_swapchain_interop::d3d12_resource_import::{
 use ark_swapchain_interop::{AdapterLuid, OwnedWin32Handle, SharedHandleKind};
 
 use crate::d3d12_capture::container::sha256_bytes;
-use crate::d3d12_capture::resources::{MAX_TRACKED_RESOURCES, ResourceDescRecord, ResourceDimension};
+use crate::d3d12_capture::resources::{
+    MAX_TRACKED_RESOURCES, PassFilter, ResourceDescRecord, ResourceDimension,
+};
 use crate::d3d12_capture::{DrawOpKind, PsoKind};
 use crate::metrics::json_escape;
 
@@ -49,17 +51,17 @@ pub const ENV_VK_ICD_PATH: &str = "ASA_VK_ICD_PATH";
 pub const ENV_REAL_SHADER_ENABLE_GPU: &str = "ASA_REAL_SHADER_ENABLE_GPU";
 /// Optional toggle for `spirv-val` validation inside `ark_vk_pipeline.dll` (default `"1"`).
 pub const ENV_REAL_SHADER_VALIDATE_SPIRV: &str = "ASA_REAL_SHADER_VALIDATE_SPIRV";
+/// Optional comma-separated case-insensitive pass filter (`ASA_REAL_SHADER_PASS_FILTER`).
+pub const ENV_REAL_SHADER_PASS_FILTER: &str = "ASA_REAL_SHADER_PASS_FILTER";
 
 /// Default sibling DLL file name loaded dynamically via `'ARKV'` C-ABI.
 pub const DEFAULT_VK_PIPELINE_DLL_NAME: &str = "ark_vk_pipeline.dll";
-/// Receipt schema version matching `ark_vk_pipeline::pass_router::PASS_RECEIPT_SCHEMA_VERSION`.
-pub const PASS_RECEIPT_SCHEMA_VERSION: u32 = 1;
 /// Maximum retained receipts in memory per coordinator instance.
 const MAX_RETAINED_RECEIPTS: usize = 4096;
 /// Idle frames before an imported D3D12 resource handle is lazily evicted.
 const DEFAULT_STALE_EVICT_FRAMES: u64 = 300;
-/// Maximum push constant bytes forwarded across `'ARKV'` C-ABI (matches `live_bridge.rs`).
-const MAX_PUSH_CONST_LEN: usize = 256;
+/// Maximum push constant bytes forwarded across `'ARKV'` C-ABI (from shared `abi.rs`).
+const MAX_PUSH_CONST_LEN: usize = ARK_VK_MAX_PUSH_CONST_LEN;
 
 // Vulkan `VkPipelineStageFlags` raw bit values (`ash::vk::PipelineStageFlags` is `#[repr(transparent)] u32`).
 const VK_PIPELINE_STAGE_COMPUTE_SHADER: u32 = 0x0000_0800;
@@ -75,6 +77,7 @@ pub struct RealShaderCutoverConfig {
     pub receipts_out: Option<PathBuf>,
     pub cache_dir: Option<PathBuf>,
     pub icd_path: Option<PathBuf>,
+    pub pass_filter: PassFilter,
     pub enable_gpu: bool,
     pub validate_spirv: bool,
 }
@@ -87,6 +90,7 @@ impl Default for RealShaderCutoverConfig {
             receipts_out: None,
             cache_dir: None,
             icd_path: None,
+            pass_filter: PassFilter::default(),
             enable_gpu: true,
             validate_spirv: true,
         }
@@ -107,12 +111,14 @@ impl RealShaderCutoverConfig {
         let enabled = get(ENV_REAL_SHADER_CUTOVER).as_deref() == Some("1");
         let enable_gpu = get(ENV_REAL_SHADER_ENABLE_GPU).as_deref() != Some("0");
         let validate_spirv = get(ENV_REAL_SHADER_VALIDATE_SPIRV).as_deref() != Some("0");
+        let pass_filter = PassFilter::new(get(ENV_REAL_SHADER_PASS_FILTER));
         Self {
             enabled,
             dll_path: non_empty(ENV_VK_PIPELINE_DLL),
             receipts_out: non_empty(ENV_REAL_SHADER_RECEIPTS_OUT),
             cache_dir: non_empty(ENV_VK_PIPELINE_CACHE_DIR),
             icd_path: non_empty(ENV_VK_ICD_PATH),
+            pass_filter,
             enable_gpu,
             validate_spirv,
         }
@@ -151,382 +157,23 @@ pub fn resolve_pipeline_dll_path(
 }
 
 // =============================================================================
-// 2. Exact `'ARKV'` v1 C-ABI Mirrors (`crates/ark-vk-pipeline/src/live_bridge.rs`)
+// 2. Shared `'ARKV'` v1 C-ABI (Single Source of Truth: `crates/ark-vk-pipeline/src/abi.rs`)
 // =============================================================================
 
-/// Little-endian FourCC `'ARKV'` (`0x564B_5241`).
-pub const PIPELINE_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKV");
-/// Current `'ARKV'` C-ABI version (`1`).
-pub const PIPELINE_ABI_VERSION: u32 = 1;
-
-pub const ARK_VK_OK: i32 = 0;
-pub const ARK_VK_ERR_NULL_PTR: i32 = -1;
-pub const ARK_VK_ERR_ABI_MISMATCH: i32 = -2;
-pub const ARK_VK_ERR_INVALID_ARG: i32 = -3;
-pub const ARK_VK_ERR_GPU_INIT: i32 = -4;
-pub const ARK_VK_ERR_SHADER_TRANSLATE: i32 = -5;
-pub const ARK_VK_ERR_SPIRV_INVALID: i32 = -6;
-pub const ARK_VK_ERR_PSO_MAP: i32 = -7;
-pub const ARK_VK_ERR_EXECUTION: i32 = -8;
-pub const ARK_VK_ERR_NO_RECEIPT: i32 = -9;
-pub const ARK_VK_ERR_BUFFER_TOO_SMALL: i32 = -10;
-pub const ARK_VK_ERR_PANIC: i32 = -99;
-
-pub const ARK_VK_PSO_KIND_GRAPHICS: u32 = 1;
-pub const ARK_VK_PSO_KIND_COMPUTE: u32 = 2;
-pub const ARK_VK_PSO_KIND_MESH: u32 = 3;
+pub use crate::arkv_abi::{
+    ArkVkOpaqueHandle, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC,
+    ArkVkPsoRegistrationC, ARK_VK_ERR_ABI_MISMATCH, ARK_VK_ERR_BUFFER_TOO_SMALL,
+    ARK_VK_ERR_EXECUTION, ARK_VK_ERR_GPU_INIT, ARK_VK_ERR_INVALID_ARG, ARK_VK_ERR_NO_RECEIPT,
+    ARK_VK_ERR_NULL_PTR, ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE,
+    ARK_VK_ERR_SPIRV_INVALID, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE,
+    ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH, ARK_VK_SYM_ABI_VERSION, ARK_VK_SYM_CREATE,
+    ARK_VK_SYM_DESTROY, ARK_VK_SYM_LAST_RECEIPT, ARK_VK_SYM_LAST_RECEIPT_JSON,
+    ARK_VK_SYM_REGISTER_PSO, ARK_VK_SYM_SUBMIT_PASS, NativeFallbackReasonC,
+    PASS_RECEIPT_SCHEMA_VERSION, PIPELINE_ABI_MAGIC, PIPELINE_ABI_VERSION, PassEligibilityC,
+};
 
 /// Opaque handle returned by `ark_vk_pipeline_create`.
-#[repr(C)]
-pub struct ArkVkPipelineHandle {
-    _private: [u8; 0],
-}
-
-/// Mirror of `ark_vk_pipeline::pass_router::PassEligibility`.
-#[repr(u32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum PassEligibilityC {
-    #[default]
-    NativeOnly = 0,
-    ShadowVerify = 1,
-    PixelExactCutover = 2,
-}
-
-impl PassEligibilityC {
-    #[inline]
-    pub const fn from_u32(raw: u32) -> Option<Self> {
-        match raw {
-            0 => Some(Self::NativeOnly),
-            1 => Some(Self::ShadowVerify),
-            2 => Some(Self::PixelExactCutover),
-            _ => None,
-        }
-    }
-
-    #[inline]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::NativeOnly => "NativeOnly",
-            Self::ShadowVerify => "ShadowVerify",
-            Self::PixelExactCutover => "PixelExactCutover",
-        }
-    }
-}
-
-/// Mirror of `ark_vk_pipeline::pass_router::NativeFallbackReason`.
-#[repr(u32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub enum NativeFallbackReasonC {
-    #[default]
-    None = 0,
-    UnknownPso = 1,
-    UnsupportedShaderFeature = 2,
-    SpirvValidationFailed = 3,
-    MissingE010Receipt = 4,
-    E010NotPixelExact = 5,
-    E010ReceiptHashMismatch = 6,
-    PassPolicyNativeOnly = 7,
-    PsoTranslationFailed = 8,
-    PipelineCreationFailed = 9,
-    ExecutionFailed = 10,
-    ShaderHashMismatch = 11,
-}
-
-impl NativeFallbackReasonC {
-    #[inline]
-    pub const fn from_u32(raw: u32) -> Option<Self> {
-        match raw {
-            0 => Some(Self::None),
-            1 => Some(Self::UnknownPso),
-            2 => Some(Self::UnsupportedShaderFeature),
-            3 => Some(Self::SpirvValidationFailed),
-            4 => Some(Self::MissingE010Receipt),
-            5 => Some(Self::E010NotPixelExact),
-            6 => Some(Self::E010ReceiptHashMismatch),
-            7 => Some(Self::PassPolicyNativeOnly),
-            8 => Some(Self::PsoTranslationFailed),
-            9 => Some(Self::PipelineCreationFailed),
-            10 => Some(Self::ExecutionFailed),
-            11 => Some(Self::ShaderHashMismatch),
-            _ => None,
-        }
-    }
-
-    #[inline]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::UnknownPso => "unknown_pso",
-            Self::UnsupportedShaderFeature => "unsupported_shader_feature",
-            Self::SpirvValidationFailed => "spirv_validation_failed",
-            Self::MissingE010Receipt => "missing_e010_receipt",
-            Self::E010NotPixelExact => "e010_not_pixel_exact",
-            Self::E010ReceiptHashMismatch => "e010_receipt_hash_mismatch",
-            Self::PassPolicyNativeOnly => "pass_policy_native_only",
-            Self::PsoTranslationFailed => "pso_translation_failed",
-            Self::PipelineCreationFailed => "pipeline_creation_failed",
-            Self::ExecutionFailed => "execution_failed",
-            Self::ShaderHashMismatch => "shader_hash_mismatch",
-        }
-    }
-}
-
-/// Exact mirror of `ark_vk_pipeline::live_bridge::ArkVkPipelineConfigC` (`48 B`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ArkVkPipelineConfigC {
-    pub magic: u32,
-    pub abi_version: u32,
-    pub enable_gpu: u32,
-    pub validate_spirv: u32,
-    pub cache_dir_utf8: *const u8,
-    pub cache_dir_len: u64,
-    pub icd_path_utf8: *const u8,
-    pub icd_path_len: u64,
-}
-
-impl Default for ArkVkPipelineConfigC {
-    fn default() -> Self {
-        Self {
-            magic: PIPELINE_ABI_MAGIC,
-            abi_version: PIPELINE_ABI_VERSION,
-            enable_gpu: 1,
-            validate_spirv: 1,
-            cache_dir_utf8: core::ptr::null(),
-            cache_dir_len: 0,
-            icd_path_utf8: core::ptr::null(),
-            icd_path_len: 0,
-        }
-    }
-}
-
-/// Exact mirror of `ark_vk_pipeline::live_bridge::ArkVkPsoRegistrationC` (`192 B`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ArkVkPsoRegistrationC {
-    pub magic: u32,
-    pub abi_version: u32,
-    pub pso_kind: u32,
-    pub rt_count: u32,
-    pub rt_dxgi_formats: [u32; 8],
-    pub dsv_dxgi_format: u32,
-    pub sample_count: u32,
-    pub desired_eligibility: u32,
-    pub e010_pixel_exact: u32,
-    pub e010_delta_e_mean: f64,
-    pub e010_delta_e_max: f64,
-    pub e010_ssim: f64,
-    pub e010_failing_tiles: u32,
-    pub _pad0: u32,
-    pub pso_hash_utf8: *const u8,
-    pub pso_hash_len: u64,
-    pub pass_signature_utf8: *const u8,
-    pub pass_signature_len: u64,
-    pub e010_receipt_hash_utf8: *const u8,
-    pub e010_receipt_hash_len: u64,
-    pub vs_or_cs_dxil: *const u8,
-    pub vs_or_cs_dxil_len: u64,
-    pub ps_dxil: *const u8,
-    pub ps_dxil_len: u64,
-    pub root_sig_rts0: *const u8,
-    pub root_sig_rts0_len: u64,
-}
-
-impl Default for ArkVkPsoRegistrationC {
-    fn default() -> Self {
-        let null = core::ptr::null();
-        Self {
-            magic: PIPELINE_ABI_MAGIC,
-            abi_version: PIPELINE_ABI_VERSION,
-            pso_kind: ARK_VK_PSO_KIND_COMPUTE,
-            rt_count: 0,
-            rt_dxgi_formats: [0; 8],
-            dsv_dxgi_format: 0,
-            sample_count: 1,
-            desired_eligibility: 0,
-            e010_pixel_exact: 0,
-            e010_delta_e_mean: 0.0,
-            e010_delta_e_max: 0.0,
-            e010_ssim: 0.0,
-            e010_failing_tiles: 0,
-            _pad0: 0,
-            pso_hash_utf8: null,
-            pso_hash_len: 0,
-            pass_signature_utf8: null,
-            pass_signature_len: 0,
-            e010_receipt_hash_utf8: null,
-            e010_receipt_hash_len: 0,
-            vs_or_cs_dxil: null,
-            vs_or_cs_dxil_len: 0,
-            ps_dxil: null,
-            ps_dxil_len: 0,
-            root_sig_rts0: null,
-            root_sig_rts0_len: 0,
-        }
-    }
-}
-
-/// Exact mirror of `ark_vk_pipeline::live_bridge::ArkVkPassSubmitC` (`144 B`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ArkVkPassSubmitC {
-    pub magic: u32,
-    pub abi_version: u32,
-    pub frame_index: u64,
-    pub pass_kind: u32,
-    pub width: u32,
-    pub height: u32,
-    pub dispatch_x: u32,
-    pub dispatch_y: u32,
-    pub dispatch_z: u32,
-    pub vertex_or_index_count: u32,
-    pub instance_count: u32,
-    pub wait_timeline_value: u64,
-    pub signal_timeline_value: u64,
-    pub pass_name_utf8: *const u8,
-    pub pass_name_len: u64,
-    pub pass_signature_utf8: *const u8,
-    pub pass_signature_len: u64,
-    pub pso_hash_utf8: *const u8,
-    pub pso_hash_len: u64,
-    pub shader_sha256_utf8: *const u8,
-    pub shader_sha256_len: u64,
-    pub push_constants: *const u8,
-    pub push_constants_len: u64,
-}
-
-impl Default for ArkVkPassSubmitC {
-    fn default() -> Self {
-        let null = core::ptr::null();
-        Self {
-            magic: PIPELINE_ABI_MAGIC,
-            abi_version: PIPELINE_ABI_VERSION,
-            frame_index: 0,
-            pass_kind: ARK_VK_PSO_KIND_COMPUTE,
-            width: 64,
-            height: 64,
-            dispatch_x: 1,
-            dispatch_y: 1,
-            dispatch_z: 1,
-            vertex_or_index_count: 6,
-            instance_count: 1,
-            wait_timeline_value: 0,
-            signal_timeline_value: 0,
-            pass_name_utf8: null,
-            pass_name_len: 0,
-            pass_signature_utf8: null,
-            pass_signature_len: 0,
-            pso_hash_utf8: null,
-            pso_hash_len: 0,
-            shader_sha256_utf8: null,
-            shader_sha256_len: 0,
-            push_constants: null,
-            push_constants_len: 0,
-        }
-    }
-}
-
-/// Exact mirror of `ark_vk_pipeline::live_bridge::ArkVkPassReceiptC` (`312 B`).
-#[repr(C)]
-#[derive(Clone, Copy, Debug)]
-pub struct ArkVkPassReceiptC {
-    pub magic: u32,
-    pub abi_version: u32,
-    pub frame_index: u64,
-    pub decision: u32,
-    pub fallback_reason: u32,
-    pub executed_on_vulkan: u32,
-    pub replaced_native: u32,
-    pub vulkan_gpu_ms: f64,
-    pub timeline_fence_value: u64,
-    pub pass_name: [u8; 64],
-    pub pso_hash: [u8; 65],
-    pub spirv_hash: [u8; 65],
-    pub e010_receipt_hash: [u8; 65],
-    pub _pad: [u8; 5],
-}
-
-impl Default for ArkVkPassReceiptC {
-    fn default() -> Self {
-        Self {
-            magic: PIPELINE_ABI_MAGIC,
-            abi_version: PIPELINE_ABI_VERSION,
-            frame_index: 0,
-            decision: 0,
-            fallback_reason: 0,
-            executed_on_vulkan: 0,
-            replaced_native: 0,
-            vulkan_gpu_ms: 0.0,
-            timeline_fence_value: 0,
-            pass_name: [0; 64],
-            pso_hash: [0; 65],
-            spirv_hash: [0; 65],
-            e010_receipt_hash: [0; 65],
-            _pad: [0; 5],
-        }
-    }
-}
-
-// Compile-time `'ARKV'` ABI-1 layout invariants matching `crates/ark-vk-pipeline/src/live_bridge.rs`.
-#[cfg(target_pointer_width = "64")]
-const _: () = {
-    assert!(PIPELINE_ABI_MAGIC == 0x564B_5241);
-    assert!(PIPELINE_ABI_VERSION == 1);
-
-    assert!(size_of::<ArkVkPipelineConfigC>() == 48);
-    assert!(offset_of!(ArkVkPipelineConfigC, magic) == 0);
-    assert!(offset_of!(ArkVkPipelineConfigC, abi_version) == 4);
-    assert!(offset_of!(ArkVkPipelineConfigC, enable_gpu) == 8);
-    assert!(offset_of!(ArkVkPipelineConfigC, validate_spirv) == 12);
-    assert!(offset_of!(ArkVkPipelineConfigC, cache_dir_utf8) == 16);
-    assert!(offset_of!(ArkVkPipelineConfigC, cache_dir_len) == 24);
-    assert!(offset_of!(ArkVkPipelineConfigC, icd_path_utf8) == 32);
-    assert!(offset_of!(ArkVkPipelineConfigC, icd_path_len) == 40);
-
-    assert!(size_of::<ArkVkPsoRegistrationC>() == 192);
-    assert!(offset_of!(ArkVkPsoRegistrationC, magic) == 0);
-    assert!(offset_of!(ArkVkPsoRegistrationC, pso_kind) == 8);
-    assert!(offset_of!(ArkVkPsoRegistrationC, rt_count) == 12);
-    assert!(offset_of!(ArkVkPsoRegistrationC, rt_dxgi_formats) == 16);
-    assert!(offset_of!(ArkVkPsoRegistrationC, dsv_dxgi_format) == 48);
-    assert!(offset_of!(ArkVkPsoRegistrationC, sample_count) == 52);
-    assert!(offset_of!(ArkVkPsoRegistrationC, desired_eligibility) == 56);
-    assert!(offset_of!(ArkVkPsoRegistrationC, e010_pixel_exact) == 60);
-    assert!(offset_of!(ArkVkPsoRegistrationC, e010_delta_e_mean) == 64);
-    assert!(offset_of!(ArkVkPsoRegistrationC, e010_delta_e_max) == 72);
-    assert!(offset_of!(ArkVkPsoRegistrationC, e010_ssim) == 80);
-    assert!(offset_of!(ArkVkPsoRegistrationC, e010_failing_tiles) == 88);
-    assert!(offset_of!(ArkVkPsoRegistrationC, pso_hash_utf8) == 96);
-    assert!(offset_of!(ArkVkPsoRegistrationC, pass_signature_utf8) == 112);
-    assert!(offset_of!(ArkVkPsoRegistrationC, e010_receipt_hash_utf8) == 128);
-    assert!(offset_of!(ArkVkPsoRegistrationC, vs_or_cs_dxil) == 144);
-    assert!(offset_of!(ArkVkPsoRegistrationC, ps_dxil) == 160);
-    assert!(offset_of!(ArkVkPsoRegistrationC, root_sig_rts0) == 176);
-
-    assert!(size_of::<ArkVkPassSubmitC>() == 144);
-    assert!(offset_of!(ArkVkPassSubmitC, frame_index) == 8);
-    assert!(offset_of!(ArkVkPassSubmitC, pass_kind) == 16);
-    assert!(offset_of!(ArkVkPassSubmitC, wait_timeline_value) == 48);
-    assert!(offset_of!(ArkVkPassSubmitC, signal_timeline_value) == 56);
-    assert!(offset_of!(ArkVkPassSubmitC, pass_name_utf8) == 64);
-    assert!(offset_of!(ArkVkPassSubmitC, pass_signature_utf8) == 80);
-    assert!(offset_of!(ArkVkPassSubmitC, pso_hash_utf8) == 96);
-    assert!(offset_of!(ArkVkPassSubmitC, shader_sha256_utf8) == 112);
-    assert!(offset_of!(ArkVkPassSubmitC, push_constants) == 128);
-
-    assert!(size_of::<ArkVkPassReceiptC>() == 312);
-    assert!(offset_of!(ArkVkPassReceiptC, frame_index) == 8);
-    assert!(offset_of!(ArkVkPassReceiptC, decision) == 16);
-    assert!(offset_of!(ArkVkPassReceiptC, fallback_reason) == 20);
-    assert!(offset_of!(ArkVkPassReceiptC, executed_on_vulkan) == 24);
-    assert!(offset_of!(ArkVkPassReceiptC, replaced_native) == 28);
-    assert!(offset_of!(ArkVkPassReceiptC, vulkan_gpu_ms) == 32);
-    assert!(offset_of!(ArkVkPassReceiptC, timeline_fence_value) == 40);
-    assert!(offset_of!(ArkVkPassReceiptC, pass_name) == 48);
-    assert!(offset_of!(ArkVkPassReceiptC, pso_hash) == 112);
-    assert!(offset_of!(ArkVkPassReceiptC, spirv_hash) == 177);
-    assert!(offset_of!(ArkVkPassReceiptC, e010_receipt_hash) == 242);
-};
+pub type ArkVkPipelineHandle = ArkVkOpaqueHandle;
 
 fn c_str_from_fixed(buf: &[u8]) -> String {
     let nul = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
@@ -580,6 +227,31 @@ pub const fn pso_kind_to_ark_vk(kind: PsoKind) -> u32 {
         PsoKind::Compute => ARK_VK_PSO_KIND_COMPUTE,
         PsoKind::Mesh => ARK_VK_PSO_KIND_MESH,
     }
+}
+
+/// Computes lowercase SHA-256 hex matching `ark_dxil_vk::dxil_container::sha256_hex`.
+pub fn sha256_hex_bytes(data: &[u8]) -> String {
+    let digest = sha256_bytes(data);
+    let mut hex = String::with_capacity(64);
+    for b in digest {
+        use std::fmt::Write as _;
+        let _ = write!(&mut hex, "{b:02x}");
+    }
+    hex
+}
+
+/// Deterministic combined SHA-256 across ordered `(stage_label, hash_hex)` pairs,
+/// matching `ark_vk_pipeline::pass_router::combine_stage_hashes` byte-for-byte.
+pub fn combine_stage_hashes(stages: &[(&str, &str)]) -> String {
+    let mut buf = Vec::with_capacity(32 + stages.len() * 72);
+    buf.extend_from_slice(b"ark-stage-hashes-v1:");
+    for (stage, hash) in stages {
+        buf.extend_from_slice(stage.as_bytes());
+        buf.extend_from_slice(b"=");
+        buf.extend_from_slice(hash.as_bytes());
+        buf.extend_from_slice(b";");
+    }
+    sha256_hex_bytes(&buf)
 }
 
 /// Computes the exact canonical pass signature matching `ark_vk_pipeline::pass_router::PassSignature::canonical_id`.
@@ -1377,6 +1049,17 @@ impl RealShaderPassCoordinator {
             );
         }
 
+        // 1b. Optional pass filter (`ASA_REAL_SHADER_PASS_FILTER`) fails closed to native D3D12.
+        if !self.config.pass_filter.matches(&req.pass_name, &req.pass_path) {
+            return self.record_native_fallback(
+                req.frame_index,
+                &req.pass_name,
+                &req.pass_path,
+                &pso_hash,
+                NativeFallbackReasonC::PassPolicyNativeOnly,
+            );
+        }
+
         // 2. Coordinator inactive / backend missing / ABI mismatch -> fail closed immediately.
         if !self.is_active() {
             return self.record_native_fallback(
@@ -1924,7 +1607,9 @@ mod win_live {
     use windows_core::{IUnknown, Interface};
 
     use super::{
-        ARK_VK_ERR_BUFFER_TOO_SMALL, ARK_VK_OK, ArkVkPassReceiptC, ArkVkPassSubmitC,
+        ARK_VK_ERR_BUFFER_TOO_SMALL, ARK_VK_OK, ARK_VK_SYM_ABI_VERSION, ARK_VK_SYM_CREATE,
+        ARK_VK_SYM_DESTROY, ARK_VK_SYM_LAST_RECEIPT, ARK_VK_SYM_LAST_RECEIPT_JSON,
+        ARK_VK_SYM_REGISTER_PSO, ARK_VK_SYM_SUBMIT_PASS, ArkVkPassReceiptC, ArkVkPassSubmitC,
         ArkVkPipelineConfigC, ArkVkPipelineHandle, ArkVkPsoRegistrationC, PIPELINE_ABI_MAGIC,
         PIPELINE_ABI_VERSION, RealShaderCutoverConfig, ResourceHandleExporter, VkPipelineBackend,
         slice_ptr,
@@ -2039,10 +1724,16 @@ mod win_live {
     unsafe impl Send for ArkVkPipelineDll {}
 
     impl ArkVkPipelineDll {
+        /// Loads `ark_vk_pipeline.dll` dynamically via Win32 `LoadLibraryExW` / `GetProcAddress`,
+        /// verifies `ark_vk_pipeline_abi_version() == 1`, and creates an `'ARKV'` pipeline handle.
+        pub fn load(path: &Path, cfg: &RealShaderCutoverConfig) -> Result<Self, String> {
+            Self::open(path, cfg)
+        }
+
         pub fn open(path: &Path, cfg: &RealShaderCutoverConfig) -> Result<Self, String> {
             let module = DllModuleGuard::open(path)?;
             let abi_version_fn: AbiVersionFn =
-                unsafe { std::mem::transmute(module.symbol(c"ark_vk_pipeline_abi_version")?) };
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_ABI_VERSION)?) };
             let actual = unsafe { abi_version_fn() };
             if actual != PIPELINE_ABI_VERSION {
                 return Err(format!(
@@ -2051,18 +1742,17 @@ mod win_live {
             }
 
             let create_fn: CreateFn =
-                unsafe { std::mem::transmute(module.symbol(c"ark_vk_pipeline_create")?) };
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_CREATE)?) };
             let register_pso_fn: RegisterPsoFn =
-                unsafe { std::mem::transmute(module.symbol(c"ark_vk_pipeline_register_pso")?) };
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_REGISTER_PSO)?) };
             let submit_pass_fn: SubmitPassFn =
-                unsafe { std::mem::transmute(module.symbol(c"ark_vk_pipeline_submit_pass")?) };
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_SUBMIT_PASS)?) };
             let last_receipt_fn: LastReceiptFn =
-                unsafe { std::mem::transmute(module.symbol(c"ark_vk_pipeline_last_receipt")?) };
-            let last_receipt_json_fn: LastReceiptJsonFn = unsafe {
-                std::mem::transmute(module.symbol(c"ark_vk_pipeline_last_receipt_json")?)
-            };
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_LAST_RECEIPT)?) };
+            let last_receipt_json_fn: LastReceiptJsonFn =
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_LAST_RECEIPT_JSON)?) };
             let destroy_fn: DestroyFn =
-                unsafe { std::mem::transmute(module.symbol(c"ark_vk_pipeline_destroy")?) };
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_DESTROY)?) };
 
             let cache_str = cfg
                 .cache_dir
@@ -2237,6 +1927,9 @@ mod win_live {
         }
     }
 }
+
+#[cfg(windows)]
+pub use win_live::ArkVkPipelineDll;
 
 // =============================================================================
 // 8. Global Process Singleton & Lifecycle Entry Points (`lib.rs`, `hooks.rs`, `runtime.rs`)
@@ -2532,6 +2225,7 @@ pub(crate) fn on_cl_draw_or_dispatch(cl_id: usize, op: DrawOpKind, args: [u32; 4
 mod tests {
     use super::*;
     use ark_swapchain_interop::{dxgi_format, live_win32_handle_count};
+    use std::mem::offset_of;
     use std::sync::atomic::AtomicUsize;
     use std::sync::Arc;
 
@@ -3330,5 +3024,316 @@ mod tests {
             assert!(!is_active());
             detach();
         }
+    }
+
+    #[test]
+    fn pass_filter_fails_closed_for_non_matching_passes_without_exporting_handles() {
+        let _lock = HANDLE_TEST_LOCK.lock().unwrap();
+        let handles_before = live_win32_handle_count();
+
+        let cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+            ENV_REAL_SHADER_PASS_FILTER => Some("PostProcess,Tonemap".into()),
+            _ => None,
+        });
+        assert_eq!(cfg.pass_filter.as_str(), Some("PostProcess,Tonemap"));
+
+        let (backend, _, submits) = MockPipelineBackend::new();
+        let (exporter, exports) = MockResourceExporter::new(TEST_LUID);
+        let mut coord = RealShaderPassCoordinator::new(
+            cfg,
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+        coord.register_pso(sample_gfx_pso(0x8000, "pso_filtered")).unwrap();
+
+        let non_match_sig = canonical_pass_signature(
+            "Scene/BasePass",
+            PsoKind::Graphics,
+            &[dxgi_format::R8G8B8A8_UNORM],
+            Some(dxgi_format::D32_FLOAT),
+            1,
+        );
+        coord
+            .configure_pass_policy(PassPolicySpec {
+                pass_signature: non_match_sig,
+                pso_hash: "pso_filtered".into(),
+                desired_eligibility: PassEligibilityC::ShadowVerify,
+                e010_receipt: None,
+            })
+            .unwrap();
+        coord.on_cl_begin_event(0x40, "Scene");
+        coord.on_cl_begin_event(0x40, "BasePass");
+        coord.on_cl_set_pipeline_state(0x40, 0x8000);
+        coord.on_cl_bind_resource_ptr(0x40, 0xC000);
+        let out_skip =
+            coord.on_cl_draw_or_dispatch(0x40, DrawOpKind::DrawIndexedInstanced, [6, 1, 0, 0]);
+        assert_eq!(out_skip.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(out_skip.fallback_reason, NativeFallbackReasonC::PassPolicyNativeOnly);
+        assert!(!out_skip.executed_on_vulkan);
+        assert_eq!(submits.load(Ordering::Acquire), 0);
+        assert_eq!(exports.load(Ordering::Acquire), 0);
+
+        let match_sig = canonical_pass_signature(
+            "PostProcess/Tonemap",
+            PsoKind::Graphics,
+            &[dxgi_format::R8G8B8A8_UNORM],
+            Some(dxgi_format::D32_FLOAT),
+            1,
+        );
+        coord
+            .configure_pass_policy(PassPolicySpec {
+                pass_signature: match_sig,
+                pso_hash: "pso_filtered".into(),
+                desired_eligibility: PassEligibilityC::ShadowVerify,
+                e010_receipt: None,
+            })
+            .unwrap();
+        coord.on_cl_reset(0x40, 0x8000);
+        coord.on_cl_begin_event(0x40, "PostProcess");
+        coord.on_cl_begin_event(0x40, "Tonemap");
+        let out_hit =
+            coord.on_cl_draw_or_dispatch(0x40, DrawOpKind::DrawIndexedInstanced, [6, 1, 0, 0]);
+        assert_eq!(out_hit.decision, PassEligibilityC::ShadowVerify);
+        assert!(out_hit.executed_on_vulkan);
+        assert_eq!(submits.load(Ordering::Acquire), 1);
+
+        coord.detach();
+        assert_eq!(live_win32_handle_count(), handles_before);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn real_compiled_ark_vk_pipeline_dll_dynamic_load_register_submit_and_unload_zero_leaks() {
+        let Some(dll_env) = std::env::var_os(ENV_VK_PIPELINE_DLL).filter(|v| !v.is_empty()) else {
+            return;
+        };
+        let dll_path = PathBuf::from(dll_env);
+        assert!(
+            dll_path.is_file(),
+            "{ENV_VK_PIPELINE_DLL} points to missing DLL: {}",
+            dll_path.display()
+        );
+
+        const FIXTURE_CS_ALU: &[u8] =
+            include_bytes!("../../../../crates/ark-dxil-vk/fixtures/dxil/cs_6_0_alu_cbv_sbuf.dxil");
+        const FIXTURE_VS_MAT: &[u8] =
+            include_bytes!("../../../../crates/ark-dxil-vk/fixtures/dxil/vs_6_0_material.dxil");
+        const FIXTURE_PS_MAT: &[u8] =
+            include_bytes!("../../../../crates/ark-dxil-vk/fixtures/dxil/ps_6_0_material.dxil");
+        const FIXTURE_MS_CLUSTER: &[u8] =
+            include_bytes!("../../../../crates/ark-dxil-vk/fixtures/dxil/ms_6_5_mesh_cluster.dxil");
+
+        let _lock = HANDLE_TEST_LOCK.lock().unwrap();
+        let handles_before = live_win32_handle_count();
+
+        let cfg = RealShaderCutoverConfig {
+            enabled: true,
+            dll_path: Some(dll_path.clone()),
+            enable_gpu: false,
+            validate_spirv: true,
+            ..Default::default()
+        };
+
+        // 1. Direct FFI dynamic-load test via Win32 LoadLibraryExW / GetProcAddress.
+        let mut dll = ArkVkPipelineDll::load(&dll_path, &cfg)
+            .expect("ArkVkPipelineDll::load must load compiled ark_vk_pipeline.dll");
+        assert_eq!(dll.abi_version(), PIPELINE_ABI_VERSION);
+
+        // Register a real DXIL compute PSO (freshly captured, no policy/E010 yet) -> translates & validates cleanly.
+        let cs_pso = "pso_real_dll_cs_alu";
+        let cs_sig = canonical_pass_signature("PostProcess/ComputeAlu", PsoKind::Compute, &[], None, 1);
+        let reg_cs = ArkVkPsoRegistrationC {
+            pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+            pso_hash_utf8: slice_ptr(cs_pso.as_bytes()),
+            pso_hash_len: cs_pso.len() as u64,
+            vs_or_cs_dxil: slice_ptr(FIXTURE_CS_ALU),
+            vs_or_cs_dxil_len: FIXTURE_CS_ALU.len() as u64,
+            ..Default::default()
+        };
+        assert_eq!(dll.register_pso(&reg_cs), ARK_VK_OK);
+
+        // Submit unverified pass -> MUST fail closed to NativeOnly(MissingE010Receipt).
+        let pass_name = "ComputeAlu";
+        let cs_sha = sha256_hex_bytes(FIXTURE_CS_ALU);
+        let submit_cs = ArkVkPassSubmitC {
+            frame_index: 1,
+            pass_kind: ARK_VK_PSO_KIND_COMPUTE,
+            dispatch_x: 4,
+            pass_name_utf8: slice_ptr(pass_name.as_bytes()),
+            pass_name_len: pass_name.len() as u64,
+            pass_signature_utf8: slice_ptr(cs_sig.as_bytes()),
+            pass_signature_len: cs_sig.len() as u64,
+            pso_hash_utf8: slice_ptr(cs_pso.as_bytes()),
+            pso_hash_len: cs_pso.len() as u64,
+            shader_sha256_utf8: slice_ptr(cs_sha.as_bytes()),
+            shader_sha256_len: cs_sha.len() as u64,
+            ..Default::default()
+        };
+        let mut rec = ArkVkPassReceiptC::default();
+        assert_eq!(dll.submit_pass(&submit_cs, &mut rec), ARK_VK_OK);
+        assert_eq!(rec.magic, PIPELINE_ABI_MAGIC);
+        assert_eq!(rec.abi_version, PIPELINE_ABI_VERSION);
+        assert_eq!(rec.decision, PassEligibilityC::NativeOnly as u32);
+        assert_eq!(
+            rec.fallback_reason,
+            NativeFallbackReasonC::MissingE010Receipt as u32
+        );
+        assert_eq!(rec.executed_on_vulkan, 0);
+        assert_eq!(rec.replaced_native, 0);
+        let cs_spv_hash = c_str_from_fixed(&rec.spirv_hash);
+        assert_eq!(cs_spv_hash.len(), 64, "expected real translated SPIR-V SHA-256");
+
+        // Verify last_receipt + last_receipt_json round-trip across the DLL boundary.
+        let mut last = ArkVkPassReceiptC::default();
+        assert_eq!(dll.last_receipt(&mut last), ARK_VK_OK);
+        assert_eq!(c_str_from_fixed(&last.pso_hash), cs_pso);
+        assert_eq!(c_str_from_fixed(&last.spirv_hash), cs_spv_hash);
+        let receipt_json = dll
+            .last_receipt_json()
+            .expect("ark_vk_pipeline_last_receipt_json must return JSON");
+        assert!(receipt_json.contains("\"decision\":\"NativeOnly\""), "{receipt_json}");
+        assert!(
+            receipt_json.contains("\"fallback_reason\":\"MissingE010Receipt\""),
+            "{receipt_json}"
+        );
+        assert!(receipt_json.contains(&cs_spv_hash), "{receipt_json}");
+
+        // Requesting PixelExactCutover without an E010 receipt must demote fail-closed to PassPolicyNativeOnly.
+        let reg_cs_unverified_cutover = ArkVkPsoRegistrationC {
+            desired_eligibility: PassEligibilityC::PixelExactCutover as u32,
+            pass_signature_utf8: slice_ptr(cs_sig.as_bytes()),
+            pass_signature_len: cs_sig.len() as u64,
+            ..reg_cs
+        };
+        assert_eq!(dll.register_pso(&reg_cs_unverified_cutover), ARK_VK_OK);
+        assert_eq!(dll.submit_pass(&submit_cs, &mut rec), ARK_VK_OK);
+        assert_eq!(rec.decision, PassEligibilityC::NativeOnly as u32);
+        assert_eq!(
+            rec.fallback_reason,
+            NativeFallbackReasonC::PassPolicyNativeOnly as u32
+        );
+        assert_eq!(rec.executed_on_vulkan, 0);
+        assert_eq!(rec.replaced_native, 0);
+
+        // Mesh shader PSO -> rejected & fail-closed UnsupportedShaderFeature.
+        let mesh_pso = "pso_real_dll_mesh";
+        let reg_mesh = ArkVkPsoRegistrationC {
+            pso_kind: ARK_VK_PSO_KIND_MESH,
+            pso_hash_utf8: slice_ptr(mesh_pso.as_bytes()),
+            pso_hash_len: mesh_pso.len() as u64,
+            vs_or_cs_dxil: slice_ptr(FIXTURE_MS_CLUSTER),
+            vs_or_cs_dxil_len: FIXTURE_MS_CLUSTER.len() as u64,
+            ..Default::default()
+        };
+        assert_eq!(dll.register_pso(&reg_mesh), ARK_VK_ERR_PSO_MAP);
+
+        // Clean destroy & FreeLibrary unload.
+        dll.shutdown();
+        drop(dll);
+
+        // 2. Full RealShaderPassCoordinator integration against the real compiled DLL.
+        let receipts_path = std::env::temp_dir().join(format!(
+            "asa-real-dll-receipts-{}.json",
+            std::process::id()
+        ));
+        let _ = fs::remove_file(&receipts_path);
+
+        let coord_cfg = RealShaderCutoverConfig {
+            receipts_out: Some(receipts_path.clone()),
+            ..cfg
+        };
+        let dll2 = ArkVkPipelineDll::load(&dll_path, &coord_cfg)
+            .expect("second ArkVkPipelineDll::load after unload must succeed");
+        let (exporter, export_calls) = MockResourceExporter::new(TEST_LUID);
+        let mut coord = RealShaderPassCoordinator::new(
+            coord_cfg,
+            Some(Box::new(dll2)),
+            Some(Box::new(exporter)),
+        );
+        assert!(coord.is_active());
+
+        // Real VS+PS Graphics PSO with combined multi-stage SHA-256 (matching pass_router).
+        let vs_sha = sha256_hex_bytes(FIXTURE_VS_MAT);
+        let ps_sha = sha256_hex_bytes(FIXTURE_PS_MAT);
+        let gfx_sha = combine_stage_hashes(&[("VS", &vs_sha), ("PS", &ps_sha)]);
+        coord
+            .register_pso(PsoRegistrationInput {
+                pso_ptr: 0x9100,
+                pso_hash: "pso_real_dll_gfx_mat".into(),
+                kind: PsoKind::Graphics,
+                rt_formats: vec![dxgi_format::R8G8B8A8_UNORM],
+                dsv_format: Some(dxgi_format::D32_FLOAT),
+                sample_count: 1,
+                shader_sha256: gfx_sha,
+                vs_or_cs_dxil: FIXTURE_VS_MAT.to_vec(),
+                ps_dxil: FIXTURE_PS_MAT.to_vec(),
+                root_sig_rts0: Vec::new(),
+            })
+            .expect("real VS+PS DXIL PSO must translate & register cleanly via DLL");
+
+        let gfx_sig = canonical_pass_signature(
+            "PostProcess/MaterialPass",
+            PsoKind::Graphics,
+            &[dxgi_format::R8G8B8A8_UNORM],
+            Some(dxgi_format::D32_FLOAT),
+            1,
+        );
+
+        // Unverified graphics pass -> fail-closed NativeOnly(MissingE010Receipt), 0 handle exports.
+        coord.on_present_frame(1);
+        coord.on_cl_begin_event(0x77, "PostProcess");
+        coord.on_cl_begin_event(0x77, "MaterialPass");
+        coord.on_cl_set_pipeline_state(0x77, 0x9100);
+        coord.on_cl_bind_resource_ptr(0x77, 0xD000);
+        let out_unv =
+            coord.on_cl_draw_or_dispatch(0x77, DrawOpKind::DrawIndexedInstanced, [6, 1, 0, 0]);
+        assert_eq!(out_unv.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(out_unv.fallback_reason, NativeFallbackReasonC::MissingE010Receipt);
+        assert!(!out_unv.executed_on_vulkan);
+        assert_eq!(export_calls.load(Ordering::Acquire), 0);
+
+        // Authorize ShadowVerify -> executes through real DLL, emits non-empty SPIR-V hash & PassSyncToken.
+        coord
+            .configure_pass_policy(PassPolicySpec {
+                pass_signature: gfx_sig,
+                pso_hash: "pso_real_dll_gfx_mat".into(),
+                desired_eligibility: PassEligibilityC::ShadowVerify,
+                e010_receipt: None,
+            })
+            .expect("ShadowVerify policy registration via real DLL must succeed");
+        coord.on_present_frame(2);
+        let out_shadow =
+            coord.on_cl_draw_or_dispatch(0x77, DrawOpKind::DrawIndexedInstanced, [6, 1, 0, 0]);
+        assert_eq!(out_shadow.decision, PassEligibilityC::ShadowVerify);
+        assert_eq!(out_shadow.fallback_reason, NativeFallbackReasonC::None);
+        assert!(out_shadow.executed_on_vulkan);
+        assert!(!out_shadow.replaced_native);
+        assert!(out_shadow.sync_token.is_some());
+        assert_eq!(export_calls.load(Ordering::Acquire), 1);
+
+        let shadow_spirv_hash = coord
+            .receipts()
+            .last()
+            .expect("receipt recorded")
+            .spirv_hash
+            .clone();
+        assert_eq!(shadow_spirv_hash.len(), 64);
+
+        coord.detach();
+        assert!(!coord.is_active());
+        assert_eq!(
+            live_win32_handle_count(),
+            handles_before,
+            "real DLL coordinator detach must leak 0 Win32 handles"
+        );
+
+        let flushed = fs::read_to_string(&receipts_path).expect("pass_receipts.json flushed");
+        assert!(flushed.contains("\"schema_version\": 1"), "{flushed}");
+        assert!(flushed.contains("\"shadow_passes\":1"), "{flushed}");
+        assert!(flushed.contains("\"native_fallback_passes\":1"), "{flushed}");
+        assert!(flushed.contains("\"decision\":\"ShadowVerify\""), "{flushed}");
+        assert!(flushed.contains(&shadow_spirv_hash), "{flushed}");
+        let _ = fs::remove_file(&receipts_path);
     }
 }
