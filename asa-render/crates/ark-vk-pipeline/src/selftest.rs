@@ -195,25 +195,25 @@ pub(crate) fn assert_spirv_valid(case: &'static str, words: &[u32]) -> Result<St
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct MatVertex {
-    pos: [f32; 4],
-    uv: [f32; 2],
-    color: [f32; 4],
+pub(crate) struct MatVertex {
+    pub pos: [f32; 4],
+    pub uv: [f32; 2],
+    pub color: [f32; 4],
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct ViewParams {
-    pos_scale_offset: [f32; 4],
-    uv_scale_offset: [f32; 4],
+pub(crate) struct ViewParams {
+    pub pos_scale_offset: [f32; 4],
+    pub uv_scale_offset: [f32; 4],
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct MaterialParams {
-    tint_region_r: [f32; 4],
-    tint_region_g: [f32; 4],
-    emissive_boost: [f32; 4],
+pub(crate) struct MaterialParams {
+    pub tint_region_r: [f32; 4],
+    pub tint_region_g: [f32; 4],
+    pub emissive_boost: [f32; 4],
 }
 
 fn case_graphics_material_vs_ps(
@@ -455,7 +455,7 @@ fn case_graphics_material_vs_ps(
     ))
 }
 
-fn compute_material_reference(
+pub(crate) fn compute_material_reference(
     width: u32,
     height: u32,
     albedo: &[[f32; 4]; 4],

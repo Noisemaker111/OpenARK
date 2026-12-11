@@ -44,6 +44,8 @@ pub enum ExecutorError {
     UnsupportedAttachmentFormat(vk::Format),
     #[error("invalid descriptor binding: set {set} out of range (layout has {set_count} sets)")]
     DescriptorSetOutOfRange { set: u32, set_count: usize },
+    #[error("invalid external attachment configuration: {0}")]
+    InvalidExternalAttachment(String),
 }
 
 /// One concrete GPU resource bound to a Vulkan `(set, binding, array_element)` slot.
@@ -202,6 +204,51 @@ pub struct IndexBufferBinding<'a> {
     pub buffer: &'a GpuBuffer,
     pub index_type: vk::IndexType,
     pub offset: vk::DeviceSize,
+}
+
+/// Caller-owned / imported Vulkan color or depth-stencil attachment for zero-copy dynamic rendering.
+#[derive(Debug, Clone, Copy)]
+pub struct ExternalAttachment {
+    pub image: vk::Image,
+    pub view: vk::ImageView,
+    pub format: vk::Format,
+    pub aspect: vk::ImageAspectFlags,
+    pub initial_layout: vk::ImageLayout,
+    pub final_layout: vk::ImageLayout,
+    pub load_op: vk::AttachmentLoadOp,
+}
+
+/// Raw imported vertex buffer slot (`vk::Buffer` + byte offset).
+#[derive(Debug, Clone, Copy)]
+pub struct RawBufferBinding {
+    pub buffer: vk::Buffer,
+    pub offset: vk::DeviceSize,
+}
+
+/// Raw imported index buffer binding (`vk::Buffer` + byte offset + index type).
+#[derive(Debug, Clone, Copy)]
+pub struct RawIndexBufferBinding {
+    pub buffer: vk::Buffer,
+    pub offset: vk::DeviceSize,
+    pub index_type: vk::IndexType,
+}
+
+/// Graphics pass descriptor targeting caller-owned / imported Vulkan attachments and buffers
+/// (`0` internal RT/DSV/VB/IB allocations).
+pub struct ExternalGraphicsPassDesc<'a> {
+    pub name: &'a str,
+    pub width: u32,
+    pub height: u32,
+    pub clear_color: [f32; 4],
+    pub clear_depth: f32,
+    pub clear_stencil: u32,
+    pub color_attachments: &'a [ExternalAttachment],
+    pub depth_attachment: Option<ExternalAttachment>,
+    pub vertex_buffers: &'a [RawBufferBinding],
+    pub index_buffer: Option<RawIndexBufferBinding>,
+    pub draw: DrawCommand,
+    pub bindings: &'a [ResourceBinding],
+    pub push_constants: &'a [u8],
 }
 
 pub struct GraphicsPassDesc<'a> {
@@ -874,6 +921,373 @@ impl PassExecutor {
             pipeline_from_disk_cache: compiled.from_disk_cache,
         };
         Ok((timing, primary_fmt, pixels))
+    }
+
+    /// Execute a Vulkan 1.3 dynamic-rendering graphics pass directly against caller-owned /
+    /// imported color/depth attachments and vertex/index buffers (`0` internal RT/DSV allocations).
+    pub fn execute_graphics_pass_external(
+        &mut self,
+        pso: &TranslatedGraphicsPso,
+        vs: &ark_dxil_vk::translator::TranslatedShader,
+        ps: Option<&ark_dxil_vk::translator::TranslatedShader>,
+        desc: &ExternalGraphicsPassDesc<'_>,
+    ) -> Result<PassTiming, ExecutorError> {
+        if desc.color_attachments.len() != pso.color_attachment_formats.len() {
+            return Err(ExecutorError::InvalidExternalAttachment(format!(
+                "pass `{}` expected {} color attachment(s), got {}",
+                desc.name,
+                pso.color_attachment_formats.len(),
+                desc.color_attachments.len()
+            )));
+        }
+        for (idx, (att, &expected_fmt)) in desc
+            .color_attachments
+            .iter()
+            .zip(pso.color_attachment_formats.iter())
+            .enumerate()
+        {
+            if att.view == vk::ImageView::null() {
+                return Err(ExecutorError::InvalidExternalAttachment(format!(
+                    "pass `{}` RT[{idx}] has null VkImageView",
+                    desc.name
+                )));
+            }
+            if att.format != vk::Format::UNDEFINED && att.format != expected_fmt {
+                return Err(ExecutorError::InvalidExternalAttachment(format!(
+                    "pass `{}` RT[{idx}] format {:?} != PSO format {:?}",
+                    desc.name, att.format, expected_fmt
+                )));
+            }
+        }
+        if pso.depth_attachment_format != vk::Format::UNDEFINED {
+            let Some(datt) = desc.depth_attachment else {
+                return Err(ExecutorError::InvalidExternalAttachment(format!(
+                    "pass `{}` requires depth attachment {:?}",
+                    desc.name, pso.depth_attachment_format
+                )));
+            };
+            if datt.view == vk::ImageView::null() {
+                return Err(ExecutorError::InvalidExternalAttachment(format!(
+                    "pass `{}` depth attachment has null VkImageView",
+                    desc.name
+                )));
+            }
+            if datt.format != vk::Format::UNDEFINED && datt.format != pso.depth_attachment_format {
+                return Err(ExecutorError::InvalidExternalAttachment(format!(
+                    "pass `{}` DSV format {:?} != PSO format {:?}",
+                    desc.name, datt.format, pso.depth_attachment_format
+                )));
+            }
+        }
+
+        let compiled = self.cache.get_or_create_graphics_pipeline(pso, vs, ps)?;
+        let (desc_pool, desc_sets) = self.allocate_and_write_descriptors(&compiled, desc.bindings)?;
+        let ts_pool = match self.ctx.create_timestamp_pool(2) {
+            Ok(pool) => pool,
+            Err(err) => {
+                unsafe {
+                    if let Some(pool) = desc_pool {
+                        self.ctx.device.destroy_descriptor_pool(pool, None);
+                    }
+                }
+                return Err(err.into());
+            }
+        };
+
+        let exec_res = self.ctx.submit_one_shot(|cmd| {
+            unsafe {
+                self.ctx.device.cmd_reset_query_pool(cmd, ts_pool, 0, 2);
+            }
+
+            for att in desc.color_attachments {
+                if att.image != vk::Image::null()
+                    && att.initial_layout != vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
+                {
+                    cmd_transition_image(
+                        &self.ctx.device,
+                        cmd,
+                        att.image,
+                        vk::ImageSubresourceRange {
+                            aspect_mask: vk::ImageAspectFlags::COLOR,
+                            base_mip_level: 0,
+                            level_count: 1,
+                            base_array_layer: 0,
+                            layer_count: 1,
+                        },
+                        att.initial_layout,
+                        vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                        vk::AccessFlags::MEMORY_WRITE | vk::AccessFlags::MEMORY_READ,
+                        vk::AccessFlags::COLOR_ATTACHMENT_WRITE
+                            | vk::AccessFlags::COLOR_ATTACHMENT_READ,
+                        vk::PipelineStageFlags::ALL_COMMANDS,
+                        vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                    );
+                }
+            }
+            if let Some(datt) = &desc.depth_attachment {
+                if datt.image != vk::Image::null()
+                    && datt.initial_layout != vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                {
+                    cmd_transition_image(
+                        &self.ctx.device,
+                        cmd,
+                        datt.image,
+                        vk::ImageSubresourceRange {
+                            aspect_mask: datt.aspect,
+                            base_mip_level: 0,
+                            level_count: 1,
+                            base_array_layer: 0,
+                            layer_count: 1,
+                        },
+                        datt.initial_layout,
+                        vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                        vk::AccessFlags::MEMORY_WRITE | vk::AccessFlags::MEMORY_READ,
+                        vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE
+                            | vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_READ,
+                        vk::PipelineStageFlags::ALL_COMMANDS,
+                        vk::PipelineStageFlags::EARLY_FRAGMENT_TESTS,
+                    );
+                }
+            }
+
+            let color_attachments: Vec<vk::RenderingAttachmentInfo<'_>> = desc
+                .color_attachments
+                .iter()
+                .map(|att| {
+                    vk::RenderingAttachmentInfo::default()
+                        .image_view(att.view)
+                        .image_layout(vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL)
+                        .load_op(att.load_op)
+                        .store_op(vk::AttachmentStoreOp::STORE)
+                        .clear_value(vk::ClearValue {
+                            color: vk::ClearColorValue {
+                                float32: desc.clear_color,
+                            },
+                        })
+                })
+                .collect();
+
+            let depth_attachment = desc.depth_attachment.as_ref().map(|datt| {
+                vk::RenderingAttachmentInfo::default()
+                    .image_view(datt.view)
+                    .image_layout(vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+                    .load_op(datt.load_op)
+                    .store_op(vk::AttachmentStoreOp::STORE)
+                    .clear_value(vk::ClearValue {
+                        depth_stencil: vk::ClearDepthStencilValue {
+                            depth: desc.clear_depth,
+                            stencil: desc.clear_stencil,
+                        },
+                    })
+            });
+
+            let render_area = vk::Rect2D {
+                offset: vk::Offset2D { x: 0, y: 0 },
+                extent: vk::Extent2D {
+                    width: desc.width,
+                    height: desc.height,
+                },
+            };
+            let mut rendering = vk::RenderingInfo::default()
+                .render_area(render_area)
+                .layer_count(1)
+                .color_attachments(&color_attachments);
+            if let Some(da) = &depth_attachment {
+                rendering = rendering.depth_attachment(da);
+                if pso.stencil_attachment_format != vk::Format::UNDEFINED {
+                    rendering = rendering.stencil_attachment(da);
+                }
+            }
+
+            let viewport = vk::Viewport {
+                x: 0.0,
+                y: 0.0,
+                width: desc.width as f32,
+                height: desc.height as f32,
+                min_depth: 0.0,
+                max_depth: 1.0,
+            };
+
+            unsafe {
+                if self.ctx.identity.timestamps_supported {
+                    self.ctx.device.cmd_write_timestamp(
+                        cmd,
+                        vk::PipelineStageFlags::TOP_OF_PIPE,
+                        ts_pool,
+                        0,
+                    );
+                }
+                self.ctx.device.cmd_begin_rendering(cmd, &rendering);
+                self.ctx
+                    .device
+                    .cmd_set_viewport(cmd, 0, std::slice::from_ref(&viewport));
+                self.ctx
+                    .device
+                    .cmd_set_scissor(cmd, 0, std::slice::from_ref(&render_area));
+                self.ctx.device.cmd_bind_pipeline(
+                    cmd,
+                    vk::PipelineBindPoint::GRAPHICS,
+                    compiled.pipeline,
+                );
+                if !desc_sets.is_empty() {
+                    self.ctx.device.cmd_bind_descriptor_sets(
+                        cmd,
+                        vk::PipelineBindPoint::GRAPHICS,
+                        compiled.pipeline_layout,
+                        0,
+                        &desc_sets,
+                        &[],
+                    );
+                }
+                if !desc.push_constants.is_empty()
+                    && !compiled.layout_spec.push_constant_ranges.is_empty()
+                {
+                    let range = compiled.layout_spec.push_constant_ranges[0];
+                    self.ctx.device.cmd_push_constants(
+                        cmd,
+                        compiled.pipeline_layout,
+                        range.stage_flags,
+                        0,
+                        desc.push_constants,
+                    );
+                }
+                if !desc.vertex_buffers.is_empty() {
+                    let vbs: Vec<vk::Buffer> =
+                        desc.vertex_buffers.iter().map(|b| b.buffer).collect();
+                    let offs: Vec<vk::DeviceSize> =
+                        desc.vertex_buffers.iter().map(|b| b.offset).collect();
+                    self.ctx.device.cmd_bind_vertex_buffers(cmd, 0, &vbs, &offs);
+                }
+                if let Some(ib) = &desc.index_buffer {
+                    self.ctx.device.cmd_bind_index_buffer(
+                        cmd,
+                        ib.buffer,
+                        ib.offset,
+                        ib.index_type,
+                    );
+                }
+                match desc.draw {
+                    DrawCommand::Draw {
+                        vertex_count,
+                        instance_count,
+                        first_vertex,
+                        first_instance,
+                    } => {
+                        self.ctx.device.cmd_draw(
+                            cmd,
+                            vertex_count,
+                            instance_count,
+                            first_vertex,
+                            first_instance,
+                        );
+                    }
+                    DrawCommand::DrawIndexed {
+                        index_count,
+                        instance_count,
+                        first_index,
+                        vertex_offset,
+                        first_instance,
+                    } => {
+                        self.ctx.device.cmd_draw_indexed(
+                            cmd,
+                            index_count,
+                            instance_count,
+                            first_index,
+                            vertex_offset,
+                            first_instance,
+                        );
+                    }
+                }
+                self.ctx.device.cmd_end_rendering(cmd);
+            }
+
+            for att in desc.color_attachments {
+                if att.image != vk::Image::null()
+                    && att.final_layout != vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
+                {
+                    cmd_transition_image(
+                        &self.ctx.device,
+                        cmd,
+                        att.image,
+                        vk::ImageSubresourceRange {
+                            aspect_mask: vk::ImageAspectFlags::COLOR,
+                            base_mip_level: 0,
+                            level_count: 1,
+                            base_array_layer: 0,
+                            layer_count: 1,
+                        },
+                        vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
+                        att.final_layout,
+                        vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
+                        vk::AccessFlags::MEMORY_READ
+                            | vk::AccessFlags::MEMORY_WRITE
+                            | vk::AccessFlags::TRANSFER_READ,
+                        vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
+                        vk::PipelineStageFlags::ALL_COMMANDS,
+                    );
+                }
+            }
+            if let Some(datt) = &desc.depth_attachment {
+                if datt.image != vk::Image::null()
+                    && datt.final_layout != vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+                {
+                    cmd_transition_image(
+                        &self.ctx.device,
+                        cmd,
+                        datt.image,
+                        vk::ImageSubresourceRange {
+                            aspect_mask: datt.aspect,
+                            base_mip_level: 0,
+                            level_count: 1,
+                            base_array_layer: 0,
+                            layer_count: 1,
+                        },
+                        vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
+                        datt.final_layout,
+                        vk::AccessFlags::DEPTH_STENCIL_ATTACHMENT_WRITE,
+                        vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE,
+                        vk::PipelineStageFlags::LATE_FRAGMENT_TESTS,
+                        vk::PipelineStageFlags::ALL_COMMANDS,
+                    );
+                }
+            }
+
+            unsafe {
+                if self.ctx.identity.timestamps_supported {
+                    self.ctx.device.cmd_write_timestamp(
+                        cmd,
+                        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
+                        ts_pool,
+                        1,
+                    );
+                }
+            }
+            Ok(())
+        });
+
+        let gpu_time_ns = if exec_res.is_ok() {
+            self.ctx.read_timestamp_elapsed_ns(ts_pool).unwrap_or(0)
+        } else {
+            0
+        };
+
+        unsafe {
+            self.ctx.device.destroy_query_pool(ts_pool, None);
+            if let Some(pool) = desc_pool {
+                self.ctx.device.destroy_descriptor_pool(pool, None);
+            }
+        }
+        exec_res?;
+
+        Ok(PassTiming {
+            pass_name: desc.name.to_owned(),
+            pso_hash: pso.pso_hash.clone(),
+            kind: "graphics".to_owned(),
+            gpu_time_ns,
+            gpu_time_ms: (gpu_time_ns as f64) / 1_000_000.0,
+            pipeline_from_memory_cache: compiled.from_memory_cache,
+            pipeline_from_disk_cache: compiled.from_disk_cache,
+        })
     }
 
     /// Execute a Vulkan 1.3 compute pass (`vkCmdDispatch`) with per-pass GPU timestamps.

@@ -19,15 +19,26 @@ use ark_dxil_vk::dxil_container::sha256_hex;
 use ark_dxil_vk::translator::{
     translate_dxil, ResourceKind, TranslateOptions, TranslatedShader, VulkanDescriptorKind,
 };
+use ark_swapchain_interop::d3d12_resource_import::{
+    BufferUsageFlags, D3d12ResourceFormat, SharedD3d12BufferDesc, SharedD3d12TextureDesc,
+    TextureDimension, TextureUsageFlags,
+};
+use ark_swapchain_interop::vk_import::{
+    destroy_imported_buffer_on_device, destroy_imported_texture_on_device,
+    import_win32_buffer_on_device, import_win32_texture_on_device, VkImportedBuffer,
+    VkImportedTexture,
+};
+use ark_swapchain_interop::{AdapterLuid, SharedHandleKind};
 use ash::vk;
 use ash::vk::Handle as _;
 
 use crate::device::{
-    DeviceError, GpuBuffer, GpuImage, SamplerSpec, TextureUploadSpec, VkDeviceContext,
+    DeviceError, GpuBuffer, GpuImage, ImageCreateDesc, SamplerSpec, TextureUploadSpec,
+    VkDeviceContext,
 };
 use crate::executor::{
-    ComputePassDesc, DrawCommand, GraphicsPassDesc, IndexBufferBinding, PassExecutor,
-    ResourceBinding,
+    ComputePassDesc, DrawCommand, ExternalAttachment, ExternalGraphicsPassDesc, GraphicsPassDesc,
+    IndexBufferBinding, PassExecutor, RawBufferBinding, RawIndexBufferBinding, ResourceBinding,
 };
 use crate::manifest::{parse_rts0_blob, ManifestPsoKind, SampleDescManifest};
 use crate::pass_router::{
@@ -35,17 +46,23 @@ use crate::pass_router::{
     PassEligibility, PassExecutionReceipt, PassRouteDecision, RegisteredPsoEntry,
 };
 use crate::pso_map::{
-    default_compute_pso, default_graphics_pso, TranslatedComputePso, TranslatedGraphicsPso,
+    default_compute_pso, default_graphics_pso, format_bytes_per_pixel, TranslatedComputePso,
+    TranslatedGraphicsPso,
 };
 
 pub use crate::abi::{
     ArkVkBoundResourceC, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC,
-    ArkVkPsoRegistrationC, ARK_VK_ERR_ABI_MISMATCH, ARK_VK_ERR_BUFFER_TOO_SMALL,
+    ArkVkPsoRegistrationC, ArkVkResourceImportC, ARK_VK_DIRECT_CBV_BINDING_BASE,
+    ARK_VK_DIRECT_SAMPLER_BINDING_BASE, ARK_VK_DIRECT_SRV_BINDING_BASE,
+    ARK_VK_DIRECT_UAV_BINDING_BASE, ARK_VK_ERR_ABI_MISMATCH, ARK_VK_ERR_BUFFER_TOO_SMALL,
     ARK_VK_ERR_EXECUTION, ARK_VK_ERR_GPU_INIT, ARK_VK_ERR_INVALID_ARG, ARK_VK_ERR_NO_RECEIPT,
     ARK_VK_ERR_NULL_PTR, ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE,
-    ARK_VK_ERR_SPIRV_INVALID, ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK,
-    ARK_VK_PSO_KIND_COMPUTE, ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH,
-    ARK_VK_RESOURCE_KIND_DEPTH_TARGET, ARK_VK_RESOURCE_KIND_INDEX_BUFFER,
+    ARK_VK_ERR_SPIRV_INVALID, ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_IMPORT_KIND_BUFFER,
+    ARK_VK_IMPORT_KIND_SAMPLER, ARK_VK_IMPORT_KIND_TEXTURE_2D,
+    ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY, ARK_VK_IMPORT_KIND_TEXTURE_3D, ARK_VK_MAX_PUSH_CONST_LEN,
+    ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE, ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH,
+    ARK_VK_RESOURCE_FLAG_IMPORTED_ID, ARK_VK_RESOURCE_KIND_DEPTH_TARGET,
+    ARK_VK_RESOURCE_KIND_INDEX_BUFFER, ARK_VK_RESOURCE_KIND_MASK,
     ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
     ARK_VK_RESOURCE_KIND_SAMPLER, ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
     ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
@@ -56,6 +73,7 @@ const MAX_STR_LEN: usize = 4096;
 const MAX_DXIL_LEN: usize = 32 * 1024 * 1024;
 const MAX_PUSH_CONST_LEN: usize = ARK_VK_MAX_PUSH_CONST_LEN;
 const MAX_BOUND_RESOURCES: usize = 1024;
+const MAX_INITIAL_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 const SCRATCH_CBV_BYTES: usize = 65_536;
 const SCRATCH_SSBO_BYTES: usize = 65_536;
 const SCRATCH_VERTEX_BYTES: usize = 65_536;
@@ -351,6 +369,83 @@ impl BridgeScratchResources {
     }
 }
 
+enum ImportedVkResource {
+    ExternalBuffer(VkImportedBuffer),
+    ExternalTexture(VkImportedTexture),
+    LocalBuffer(GpuBuffer),
+    LocalTexture(GpuImage),
+    Sampler(vk::Sampler),
+    /// Lightweight metadata-only record when `enable_gpu == 0` (routing-only mode).
+    MetadataOnly,
+}
+
+struct ImportedResourceEntry {
+    generation: u64,
+    resource: ImportedVkResource,
+    format: vk::Format,
+    aspect: vk::ImageAspectFlags,
+    extent: vk::Extent3D,
+    size_bytes: u64,
+    current_layout: vk::ImageLayout,
+}
+
+impl ImportedResourceEntry {
+    fn as_buffer(&self) -> Option<(vk::Buffer, u64)> {
+        match &self.resource {
+            ImportedVkResource::ExternalBuffer(b) => Some((b.buffer, self.size_bytes)),
+            ImportedVkResource::LocalBuffer(b) => Some((b.buffer, b.size)),
+            _ => None,
+        }
+    }
+
+    fn as_texture(&self) -> Option<(vk::Image, vk::ImageView, vk::Format, vk::ImageAspectFlags, vk::Extent3D, vk::ImageLayout)> {
+        match &self.resource {
+            ImportedVkResource::ExternalTexture(t) => {
+                Some((t.image, t.view, self.format, self.aspect, self.extent, self.current_layout))
+            }
+            ImportedVkResource::LocalTexture(img) => {
+                Some((img.image, img.view, img.format, img.aspect, img.extent, self.current_layout))
+            }
+            _ => None,
+        }
+    }
+
+    fn as_sampler(&self) -> Option<vk::Sampler> {
+        match &self.resource {
+            ImportedVkResource::Sampler(s) => Some(*s),
+            _ => None,
+        }
+    }
+
+    fn destroy(mut self, ctx: Option<&VkDeviceContext>) {
+        let Some(ctx) = ctx else {
+            return;
+        };
+        match &mut self.resource {
+            ImportedVkResource::ExternalBuffer(buf) => unsafe {
+                destroy_imported_buffer_on_device(&ctx.device, buf);
+            },
+            ImportedVkResource::ExternalTexture(tex) => unsafe {
+                destroy_imported_texture_on_device(&ctx.device, tex);
+            },
+            ImportedVkResource::LocalBuffer(_) => {
+                if let ImportedVkResource::LocalBuffer(buf) = self.resource {
+                    ctx.destroy_buffer(buf);
+                }
+            }
+            ImportedVkResource::LocalTexture(_) => {
+                if let ImportedVkResource::LocalTexture(img) = self.resource {
+                    ctx.destroy_image(img);
+                }
+            }
+            ImportedVkResource::Sampler(s) => unsafe {
+                ctx.device.destroy_sampler(*s, None);
+            },
+            ImportedVkResource::MetadataOnly => {}
+        }
+    }
+}
+
 struct LivePipelineState {
     validate_spirv: bool,
     /// `true` strictly when the active `VkDeviceContext` is a CPU software device (Lavapipe).
@@ -362,9 +457,22 @@ struct LivePipelineState {
     router: PassCutoverRouter,
     lazy_psos: HashMap<String, LazyBridgePso>,
     compiled_psos: HashMap<String, CompiledBridgePso>,
+    imported_resources: HashMap<u64, ImportedResourceEntry>,
     scratch: Option<BridgeScratchResources>,
     executor: Option<PassExecutor>,
     ctx: Option<Arc<VkDeviceContext>>,
+}
+
+struct ResolvedPassBindings {
+    descriptors: Vec<ResourceBinding>,
+    color_attachments: Vec<ExternalAttachment>,
+    depth_attachment: Option<ExternalAttachment>,
+    vertex_buffers: Vec<RawBufferBinding>,
+    index_buffer: Option<RawIndexBufferBinding>,
+    /// Maximum safe `(width, height)` clamped to all imported attachment extents.
+    attachment_max_extent: Option<(u32, u32)>,
+    /// Imported texture IDs whose layout transitions to `GENERAL` upon pass execution.
+    transitioned_texture_ids: Vec<u64>,
 }
 
 fn expected_resource_kind(vk_desc: VulkanDescriptorKind) -> Option<u32> {
@@ -378,85 +486,263 @@ fn expected_resource_kind(vk_desc: VulkanDescriptorKind) -> Option<u32> {
     }
 }
 
-fn convert_bound_resource(r: &ArkVkBoundResourceC) -> Result<ResourceBinding, String> {
+fn resolve_buffer_binding(
+    r: &ArkVkBoundResourceC,
+    imported_resources: &HashMap<u64, ImportedResourceEntry>,
+) -> Result<(vk::Buffer, u64, u64), String> {
+    let is_imported_id = (r.kind & ARK_VK_RESOURCE_FLAG_IMPORTED_ID) != 0;
+    if r.vk_handle == 0 {
+        return Err(format!(
+            "unbound zero handle at set={} binding={} elem={} kind={}",
+            r.set, r.binding, r.array_element, r.kind
+        ));
+    }
+    if is_imported_id {
+        let entry = imported_resources.get(&r.vk_handle).ok_or_else(|| {
+            format!(
+                "imported buffer resource_id={:#x} not found or evicted (set={} binding={})",
+                r.vk_handle, r.set, r.binding
+            )
+        })?;
+        let (buf, total_size) = entry.as_buffer().ok_or_else(|| {
+            format!(
+                "imported resource_id={:#x} is not a Vulkan buffer (set={} binding={})",
+                r.vk_handle, r.set, r.binding
+            )
+        })?;
+        let offset = r.offset_or_layout;
+        if offset >= total_size {
+            return Err(format!(
+                "buffer offset {offset} >= size {total_size} for resource_id={:#x}",
+                r.vk_handle
+            ));
+        }
+        let range = if r.range_bytes == 0 {
+            total_size - offset
+        } else {
+            r.range_bytes
+        };
+        if range == 0 || offset.saturating_add(range) > total_size {
+            return Err(format!(
+                "buffer range {offset}..+{} exceeds size {total_size} for resource_id={:#x}",
+                range, r.vk_handle
+            ));
+        }
+        Ok((buf, offset, range))
+    } else {
+        if r.range_bytes == 0 {
+            return Err(format!(
+                "zero-range raw buffer at set={} binding={} elem={}",
+                r.set, r.binding, r.array_element
+            ));
+        }
+        Ok((vk::Buffer::from_raw(r.vk_handle), r.offset_or_layout, r.range_bytes))
+    }
+}
+
+fn convert_bound_resource(
+    r: &ArkVkBoundResourceC,
+    imported_resources: &HashMap<u64, ImportedResourceEntry>,
+) -> Result<ResourceBinding, String> {
     if r.vk_handle == 0 {
         return Err(format!(
             "unbound zero VkHandle at set={} binding={} elem={} kind={}",
             r.set, r.binding, r.array_element, r.kind
         ));
     }
-    match r.kind {
+    let base_kind = r.kind & ARK_VK_RESOURCE_KIND_MASK;
+    let is_imported_id = (r.kind & ARK_VK_RESOURCE_FLAG_IMPORTED_ID) != 0;
+    match base_kind {
         ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER => {
-            if r.range_bytes == 0 {
-                return Err(format!(
-                    "zero-range uniform buffer at set={} binding={} elem={}",
-                    r.set, r.binding, r.array_element
-                ));
-            }
+            let (buffer, offset, range) = resolve_buffer_binding(r, imported_resources)?;
             Ok(ResourceBinding::UniformBuffer {
                 set: r.set,
                 binding: r.binding,
                 array_element: r.array_element,
-                buffer: vk::Buffer::from_raw(r.vk_handle),
-                offset: r.offset_or_layout,
-                range: r.range_bytes,
+                buffer,
+                offset,
+                range,
             })
         }
         ARK_VK_RESOURCE_KIND_STORAGE_BUFFER => {
-            if r.range_bytes == 0 {
-                return Err(format!(
-                    "zero-range storage buffer at set={} binding={} elem={}",
-                    r.set, r.binding, r.array_element
-                ));
-            }
+            let (buffer, offset, range) = resolve_buffer_binding(r, imported_resources)?;
             Ok(ResourceBinding::StorageBuffer {
                 set: r.set,
                 binding: r.binding,
                 array_element: r.array_element,
-                buffer: vk::Buffer::from_raw(r.vk_handle),
-                offset: r.offset_or_layout,
-                range: r.range_bytes,
+                buffer,
+                offset,
+                range,
             })
         }
-        ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE => Ok(ResourceBinding::SampledImage {
-            set: r.set,
-            binding: r.binding,
-            array_element: r.array_element,
-            view: vk::ImageView::from_raw(r.vk_handle),
-            layout: if r.offset_or_layout == 0 {
-                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+        ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE => {
+            let (view, default_layout) = if is_imported_id {
+                let entry = imported_resources.get(&r.vk_handle).ok_or_else(|| {
+                    format!(
+                        "imported sampled image resource_id={:#x} not found or evicted",
+                        r.vk_handle
+                    )
+                })?;
+                let (_, view, _, _, _, cur_layout) = entry.as_texture().ok_or_else(|| {
+                    format!("imported resource_id={:#x} is not a Vulkan texture", r.vk_handle)
+                })?;
+                let layout = if cur_layout == vk::ImageLayout::UNDEFINED {
+                    vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+                } else {
+                    cur_layout
+                };
+                (view, layout)
             } else {
-                vk::ImageLayout::from_raw(r.offset_or_layout as i32)
-            },
-        }),
-        ARK_VK_RESOURCE_KIND_STORAGE_IMAGE => Ok(ResourceBinding::StorageImage {
-            set: r.set,
-            binding: r.binding,
-            array_element: r.array_element,
-            view: vk::ImageView::from_raw(r.vk_handle),
-            layout: if r.offset_or_layout == 0 {
-                vk::ImageLayout::GENERAL
+                (vk::ImageView::from_raw(r.vk_handle), vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)
+            };
+            Ok(ResourceBinding::SampledImage {
+                set: r.set,
+                binding: r.binding,
+                array_element: r.array_element,
+                view,
+                layout: if r.offset_or_layout == 0 {
+                    default_layout
+                } else {
+                    vk::ImageLayout::from_raw(r.offset_or_layout as i32)
+                },
+            })
+        }
+        ARK_VK_RESOURCE_KIND_STORAGE_IMAGE => {
+            let (view, default_layout) = if is_imported_id {
+                let entry = imported_resources.get(&r.vk_handle).ok_or_else(|| {
+                    format!(
+                        "imported storage image resource_id={:#x} not found or evicted",
+                        r.vk_handle
+                    )
+                })?;
+                let (_, view, _, _, _, _) = entry.as_texture().ok_or_else(|| {
+                    format!("imported resource_id={:#x} is not a Vulkan texture", r.vk_handle)
+                })?;
+                (view, vk::ImageLayout::GENERAL)
             } else {
-                vk::ImageLayout::from_raw(r.offset_or_layout as i32)
-            },
-        }),
-        ARK_VK_RESOURCE_KIND_SAMPLER => Ok(ResourceBinding::Sampler {
-            set: r.set,
-            binding: r.binding,
-            array_element: r.array_element,
-            sampler: vk::Sampler::from_raw(r.vk_handle),
-        }),
+                (vk::ImageView::from_raw(r.vk_handle), vk::ImageLayout::GENERAL)
+            };
+            Ok(ResourceBinding::StorageImage {
+                set: r.set,
+                binding: r.binding,
+                array_element: r.array_element,
+                view,
+                layout: if r.offset_or_layout == 0 {
+                    default_layout
+                } else {
+                    vk::ImageLayout::from_raw(r.offset_or_layout as i32)
+                },
+            })
+        }
+        ARK_VK_RESOURCE_KIND_SAMPLER => {
+            let sampler = if is_imported_id {
+                let entry = imported_resources.get(&r.vk_handle).ok_or_else(|| {
+                    format!(
+                        "imported sampler resource_id={:#x} not found or evicted",
+                        r.vk_handle
+                    )
+                })?;
+                entry.as_sampler().ok_or_else(|| {
+                    format!("imported resource_id={:#x} is not a Vulkan sampler", r.vk_handle)
+                })?
+            } else {
+                vk::Sampler::from_raw(r.vk_handle)
+            };
+            Ok(ResourceBinding::Sampler {
+                set: r.set,
+                binding: r.binding,
+                array_element: r.array_element,
+                sampler,
+            })
+        }
         other => Err(format!("non-descriptor resource kind {other}")),
     }
 }
 
-/// Validates that EVERY shader-declared binding (and for graphics passes, every color RT, DSV,
-/// and vertex buffer slot) is backed by a verified non-zero real imported Vulkan handle in
-/// `bound_resources`. Fails closed with a descriptive reason if anything is missing or invalid.
+fn resolve_attachment_binding(
+    r: &ArkVkBoundResourceC,
+    imported_resources: &HashMap<u64, ImportedResourceEntry>,
+    expected_format: vk::Format,
+    is_depth: bool,
+) -> Result<(ExternalAttachment, Option<(u32, u32)>, Option<u64>), String> {
+    if r.vk_handle == 0 {
+        return Err("attachment has null VkHandle / resource_id".to_owned());
+    }
+    let is_imported_id = (r.kind & ARK_VK_RESOURCE_FLAG_IMPORTED_ID) != 0;
+    let load_op = if r.offset_or_layout == 1 {
+        vk::AttachmentLoadOp::LOAD
+    } else {
+        vk::AttachmentLoadOp::CLEAR
+    };
+    if is_imported_id {
+        let entry = imported_resources.get(&r.vk_handle).ok_or_else(|| {
+            format!(
+                "imported {} attachment resource_id={:#x} not found or evicted",
+                if is_depth { "depth" } else { "color" },
+                r.vk_handle
+            )
+        })?;
+        let (image, view, fmt, aspect, extent, cur_layout) = entry.as_texture().ok_or_else(|| {
+            format!("imported attachment resource_id={:#x} is not a Vulkan texture", r.vk_handle)
+        })?;
+        if fmt != expected_format {
+            return Err(format!(
+                "imported {} attachment resource_id={:#x} format {fmt:?} != PSO format {expected_format:?}",
+                if is_depth { "depth" } else { "color" },
+                r.vk_handle
+            ));
+        }
+        let att = ExternalAttachment {
+            image,
+            view,
+            format: fmt,
+            aspect,
+            initial_layout: if load_op == vk::AttachmentLoadOp::CLEAR
+                && cur_layout == vk::ImageLayout::UNDEFINED
+            {
+                vk::ImageLayout::UNDEFINED
+            } else {
+                cur_layout
+            },
+            final_layout: vk::ImageLayout::GENERAL,
+            load_op,
+        };
+        Ok((att, Some((extent.width, extent.height)), Some(r.vk_handle)))
+    } else {
+        let att = ExternalAttachment {
+            image: vk::Image::null(),
+            view: vk::ImageView::from_raw(r.vk_handle),
+            format: expected_format,
+            aspect: if is_depth {
+                vk::ImageAspectFlags::DEPTH
+            } else {
+                vk::ImageAspectFlags::COLOR
+            },
+            initial_layout: if is_depth {
+                vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+            } else {
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
+            },
+            final_layout: if is_depth {
+                vk::ImageLayout::DEPTH_STENCIL_ATTACHMENT_OPTIMAL
+            } else {
+                vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
+            },
+            load_op,
+        };
+        Ok((att, None, None))
+    }
+}
+
+/// Validates and resolves EVERY shader-declared binding (and for graphics passes, every color RT,
+/// DSV, vertex buffer slot, and optional index buffer) against imported or raw Vulkan handles in
+/// `bound_resources`. Fails closed with a descriptive reason BEFORE `vkQueueSubmit` if anything
+/// is missing, evicted, null, or type-mismatched.
 fn validate_real_pass_bindings(
     compiled: &CompiledBridgePso,
     bound_resources: &[ArkVkBoundResourceC],
-) -> Result<Vec<ResourceBinding>, String> {
+    imported_resources: &HashMap<u64, ImportedResourceEntry>,
+) -> Result<ResolvedPassBindings, String> {
     if bound_resources.is_empty() {
         return Err("ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned());
     }
@@ -480,7 +766,7 @@ fn validate_real_pass_bindings(
         }
     };
 
-    let mut out = Vec::new();
+    let mut descriptors = Vec::new();
     let mut seen: HashSet<(u32, u32, u32)> = HashSet::new();
     for shader in shaders {
         for b in &shader.bindings {
@@ -500,9 +786,9 @@ fn validate_real_pass_bindings(
                 let mut matched = 0usize;
                 for r in bound_resources
                     .iter()
-                    .filter(|r| r.kind == exp_kind && r.set == b.vk_set)
+                    .filter(|r| (r.kind & ARK_VK_RESOURCE_KIND_MASK) == exp_kind && r.set == b.vk_set)
                 {
-                    out.push(convert_bound_resource(r)?);
+                    descriptors.push(convert_bound_resource(r, imported_resources)?);
                     matched += 1;
                 }
                 if matched == 0 {
@@ -525,7 +811,7 @@ fn validate_real_pass_bindings(
                     continue;
                 }
                 let Some(found) = bound_resources.iter().find(|r| {
-                    r.kind == exp_kind
+                    (r.kind & ARK_VK_RESOURCE_KIND_MASK) == exp_kind
                         && r.set == b.vk_set
                         && r.binding == b.vk_binding
                         && r.array_element == elem
@@ -535,49 +821,118 @@ fn validate_real_pass_bindings(
                         b.vk_descriptor, b.vk_set, b.vk_binding, elem
                     ));
                 };
-                out.push(convert_bound_resource(found)?);
+                descriptors.push(convert_bound_resource(found, imported_resources)?);
             }
         }
     }
 
+    let mut color_attachments = Vec::new();
+    let mut depth_attachment = None;
+    let mut vertex_buffers = Vec::new();
+    let mut index_buffer = None;
+    let mut attachment_max_extent: Option<(u32, u32)> = None;
+    let mut transitioned_texture_ids = Vec::new();
+
     if let CompiledBridgePso::Graphics { pso, .. } = compiled {
-        for rt_idx in 0..pso.color_attachment_formats.len() {
-            let has_rt = bound_resources.iter().any(|r| {
-                r.kind == ARK_VK_RESOURCE_KIND_RENDER_TARGET
+        let mut clamp_extent = |ext: Option<(u32, u32)>| {
+            if let Some((w, h)) = ext {
+                attachment_max_extent = Some(match attachment_max_extent {
+                    Some((cw, ch)) => (cw.min(w), ch.min(h)),
+                    None => (w, h),
+                });
+            }
+        };
+
+        for (rt_idx, &expected_fmt) in pso.color_attachment_formats.iter().enumerate() {
+            let Some(found_rt) = bound_resources.iter().find(|r| {
+                (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_RENDER_TARGET
                     && r.set == rt_idx as u32
-                    && r.vk_handle != 0
-            });
-            if !has_rt {
+            }) else {
                 return Err(format!(
                     "missing real imported render target attachment for RT[{rt_idx}]"
                 ));
+            };
+            let (att, ext, tex_id) =
+                resolve_attachment_binding(found_rt, imported_resources, expected_fmt, false)?;
+            clamp_extent(ext);
+            if let Some(id) = tex_id {
+                transitioned_texture_ids.push(id);
             }
+            color_attachments.push(att);
         }
+
         if pso.depth_attachment_format != vk::Format::UNDEFINED {
-            let has_dsv = bound_resources
-                .iter()
-                .any(|r| r.kind == ARK_VK_RESOURCE_KIND_DEPTH_TARGET && r.vk_handle != 0);
-            if !has_dsv {
+            let Some(found_dsv) = bound_resources.iter().find(|r| {
+                (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_DEPTH_TARGET
+            }) else {
                 return Err("missing real imported depth-stencil target attachment".to_owned());
+            };
+            let (att, ext, tex_id) = resolve_attachment_binding(
+                found_dsv,
+                imported_resources,
+                pso.depth_attachment_format,
+                true,
+            )?;
+            clamp_extent(ext);
+            if let Some(id) = tex_id {
+                transitioned_texture_ids.push(id);
+            }
+            depth_attachment = Some(att);
+        }
+
+        if !pso.vertex_bindings.is_empty() {
+            let max_slot = pso.vertex_bindings.iter().map(|vb| vb.binding).max().unwrap_or(0);
+            let mut slot_map: HashMap<u32, RawBufferBinding> = HashMap::new();
+            for vb in &pso.vertex_bindings {
+                let Some(found_vb) = bound_resources.iter().find(|r| {
+                    (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_VERTEX_BUFFER
+                        && r.set == vb.binding
+                }) else {
+                    return Err(format!(
+                        "missing real imported vertex buffer for VB slot {}",
+                        vb.binding
+                    ));
+                };
+                let (buffer, offset, _) = resolve_buffer_binding(found_vb, imported_resources)?;
+                slot_map.insert(vb.binding, RawBufferBinding { buffer, offset });
+            }
+            for slot in 0..=max_slot {
+                if let Some(binding) = slot_map.get(&slot) {
+                    vertex_buffers.push(*binding);
+                } else {
+                    return Err(format!(
+                        "non-contiguous vertex buffer slot {slot} missing in bound_resources"
+                    ));
+                }
             }
         }
-        for vb in &pso.vertex_bindings {
-            let has_vb = bound_resources.iter().any(|r| {
-                r.kind == ARK_VK_RESOURCE_KIND_VERTEX_BUFFER
-                    && r.set == vb.binding
-                    && r.vk_handle != 0
-                    && r.range_bytes > 0
+
+        if let Some(found_ib) = bound_resources.iter().find(|r| {
+            (r.kind & ARK_VK_RESOURCE_KIND_MASK) == ARK_VK_RESOURCE_KIND_INDEX_BUFFER
+        }) {
+            let (buffer, offset, _) = resolve_buffer_binding(found_ib, imported_resources)?;
+            let index_type = if found_ib.array_element == 42 {
+                vk::IndexType::UINT32
+            } else {
+                vk::IndexType::UINT16
+            };
+            index_buffer = Some(RawIndexBufferBinding {
+                buffer,
+                offset,
+                index_type,
             });
-            if !has_vb {
-                return Err(format!(
-                    "missing real imported vertex buffer for VB slot {}",
-                    vb.binding
-                ));
-            }
         }
     }
 
-    Ok(out)
+    Ok(ResolvedPassBindings {
+        descriptors,
+        color_attachments,
+        depth_attachment,
+        vertex_buffers,
+        index_buffer,
+        attachment_max_extent,
+        transitioned_texture_ids,
+    })
 }
 
 impl LivePipelineState {
@@ -821,6 +1176,10 @@ impl LivePipelineState {
 
 impl Drop for LivePipelineState {
     fn drop(&mut self) {
+        let ctx_ref = self.ctx.as_deref();
+        for (_, entry) in self.imported_resources.drain() {
+            entry.destroy(ctx_ref);
+        }
         if let (Some(scratch), Some(ctx)) = (self.scratch.take(), self.ctx.as_ref()) {
             scratch.destroy(ctx);
         }
@@ -998,6 +1357,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_create(
                     router: PassCutoverRouter::new(),
                     lazy_psos: HashMap::new(),
                     compiled_psos: HashMap::new(),
+                    imported_resources: HashMap::new(),
                     scratch,
                     executor,
                     ctx,
@@ -1150,6 +1510,377 @@ pub unsafe extern "C" fn ark_vk_pipeline_register_pso(
     })
 }
 
+fn split_texture_mip_slices<'a>(
+    desc: &SharedD3d12TextureDesc,
+    data: &'a [u8],
+) -> Result<Vec<&'a [u8]>, i32> {
+    let bpp = format_bytes_per_pixel(desc.format.as_vk()).ok_or(ARK_VK_ERR_INVALID_ARG)?;
+    let layers = desc.vk_array_layers() as usize;
+    let mut slices = Vec::with_capacity(desc.mip_levels as usize);
+    let mut cursor = 0usize;
+    for mip in 0..desc.mip_levels {
+        let mw = (desc.width >> mip).max(1) as usize;
+        let mh = (desc.height >> mip).max(1) as usize;
+        let md = if desc.dimension == TextureDimension::Tex3D {
+            (desc.depth_or_array_layers >> mip).max(1) as usize
+        } else {
+            1
+        };
+        let mip_bytes = mw
+            .checked_mul(mh)
+            .and_then(|v| v.checked_mul(md))
+            .and_then(|v| v.checked_mul(layers))
+            .and_then(|v| v.checked_mul(bpp))
+            .ok_or(ARK_VK_ERR_INVALID_ARG)?;
+        let end = cursor.checked_add(mip_bytes).ok_or(ARK_VK_ERR_INVALID_ARG)?;
+        if end > data.len() {
+            return Err(ARK_VK_ERR_INVALID_ARG);
+        }
+        slices.push(&data[cursor..end]);
+        cursor = end;
+    }
+    if cursor != data.len() {
+        return Err(ARK_VK_ERR_INVALID_ARG);
+    }
+    Ok(slices)
+}
+
+fn build_shared_texture_desc(d: &ArkVkResourceImportC) -> Result<SharedD3d12TextureDesc, i32> {
+    let dimension = match d.import_kind {
+        ARK_VK_IMPORT_KIND_TEXTURE_2D => TextureDimension::Tex2D,
+        ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY => TextureDimension::Tex2DArray,
+        ARK_VK_IMPORT_KIND_TEXTURE_3D => TextureDimension::Tex3D,
+        _ => return Err(ARK_VK_ERR_INVALID_ARG),
+    };
+    let format = D3d12ResourceFormat::from_dxgi(d.dxgi_format).ok_or(ARK_VK_ERR_INVALID_ARG)?;
+    let usage = if d.usage_flags == 0 {
+        TextureUsageFlags::default_for_format(format)
+    } else {
+        TextureUsageFlags(d.usage_flags)
+    };
+    let desc = SharedD3d12TextureDesc {
+        dimension,
+        width: d.width,
+        height: d.height,
+        depth_or_array_layers: d.depth_or_array_layers.max(1),
+        mip_levels: d.mip_levels.max(1),
+        sample_count: d.sample_count.max(1),
+        format,
+        usage,
+        handle_kind: SharedHandleKind::D3d12Resource,
+    };
+    desc.validate().map_err(|_| ARK_VK_ERR_INVALID_ARG)?;
+    Ok(desc)
+}
+
+fn build_shared_buffer_desc(d: &ArkVkResourceImportC) -> Result<SharedD3d12BufferDesc, i32> {
+    let usage = if d.usage_flags == 0 {
+        BufferUsageFlags::ALL_GPU_PASS
+    } else {
+        BufferUsageFlags(d.usage_flags)
+    };
+    let desc = SharedD3d12BufferDesc::new(d.size_bytes, 0, usage);
+    desc.validate().map_err(|_| ARK_VK_ERR_INVALID_ARG)?;
+    Ok(desc)
+}
+
+/// Imports a real zero-copy D3D12 shared resource (`VK_KHR_external_memory_win32`) — or, strictly
+/// on CPU Lavapipe (`is_cpu_device`) when `win32_handle == 0`, creates a real Vulkan resource for
+/// offline proof — and registers it under `desc.resource_id` with generation tracking.
+///
+/// # Safety
+/// `handle` and `desc` must be valid non-null pointers. Any non-empty `initial_data` slice must
+/// remain valid for the duration of the call.
+#[no_mangle]
+pub unsafe extern "C" fn ark_vk_pipeline_import_resource(
+    handle: *mut ArkVkPipelineHandle,
+    desc: *const ArkVkResourceImportC,
+) -> i32 {
+    ffi_guard(|| {
+        if handle.is_null() || desc.is_null() {
+            return Err(ARK_VK_ERR_NULL_PTR);
+        }
+        let d = unsafe { &*desc };
+        if d.magic != PIPELINE_ABI_MAGIC || d.abi_version != PIPELINE_ABI_VERSION {
+            return Err(ARK_VK_ERR_ABI_MISMATCH);
+        }
+        if d.resource_id == 0 {
+            return Err(ARK_VK_ERR_INVALID_ARG);
+        }
+        let initial_data =
+            unsafe { read_bytes(d.initial_data, d.initial_data_len, MAX_INITIAL_UPLOAD_BYTES)? };
+        if d.win32_handle != 0 && !initial_data.is_empty() {
+            return Err(ARK_VK_ERR_INVALID_ARG);
+        }
+
+        let mut state = lock_recover(&unsafe { &*handle }.state);
+
+        // Idempotent hit for identical generation; fail closed on stale generation downgrade.
+        if let Some(existing) = state.imported_resources.get(&d.resource_id) {
+            if d.generation != 0 && d.generation < existing.generation {
+                return Err(ARK_VK_ERR_INVALID_ARG);
+            }
+            if d.generation != 0 && d.generation == existing.generation {
+                return Ok(ARK_VK_OK);
+            }
+        }
+
+        // Validate descriptor up front before touching Vulkan state.
+        let new_entry = if let Some(ctx) = state.ctx.clone() {
+            match d.import_kind {
+                ARK_VK_IMPORT_KIND_SAMPLER => {
+                    let spec = if d.usage_flags == 1 {
+                        SamplerSpec::linear_clamp()
+                    } else {
+                        SamplerSpec::nearest_clamp()
+                    };
+                    let sampler = ctx.create_sampler(&spec).map_err(|_| ARK_VK_ERR_EXECUTION)?;
+                    ImportedResourceEntry {
+                        generation: d.generation,
+                        resource: ImportedVkResource::Sampler(sampler),
+                        format: vk::Format::UNDEFINED,
+                        aspect: vk::ImageAspectFlags::empty(),
+                        extent: vk::Extent3D::default(),
+                        size_bytes: 0,
+                        current_layout: vk::ImageLayout::UNDEFINED,
+                    }
+                }
+                ARK_VK_IMPORT_KIND_BUFFER => {
+                    let buf_desc = build_shared_buffer_desc(d)?;
+                    if d.win32_handle != 0 {
+                        if !ctx.has_external_memory_win32 {
+                            return Err(ARK_VK_ERR_GPU_INIT);
+                        }
+                        let req_luid = AdapterLuid::from_u64(d.adapter_luid);
+                        let dev_luid = ctx
+                            .adapter_luid
+                            .map(AdapterLuid)
+                            .unwrap_or(AdapterLuid::ZERO);
+                        if !req_luid.matches_strict(dev_luid) {
+                            return Err(ARK_VK_ERR_INVALID_ARG);
+                        }
+                        let imported = unsafe {
+                            import_win32_buffer_on_device(
+                                &ctx.instance,
+                                ctx.physical_device,
+                                &ctx.device,
+                                d.win32_handle as vk::HANDLE,
+                                buf_desc,
+                            )
+                        }
+                        .map_err(|_| ARK_VK_ERR_EXECUTION)?;
+                        ImportedResourceEntry {
+                            generation: d.generation,
+                            size_bytes: buf_desc.size_bytes,
+                            resource: ImportedVkResource::ExternalBuffer(imported),
+                            format: vk::Format::UNDEFINED,
+                            aspect: vk::ImageAspectFlags::empty(),
+                            extent: vk::Extent3D::default(),
+                            current_layout: vk::ImageLayout::UNDEFINED,
+                        }
+                    } else {
+                        // Zero-TDR invariant: hardware GPUs MUST NOT fabricate non-external buffers.
+                        if !state.is_cpu_device {
+                            return Err(ARK_VK_ERR_INVALID_ARG);
+                        }
+                        let vk_usage = buf_desc.vk_buffer_usage()
+                            | vk::BufferUsageFlags::TRANSFER_SRC
+                            | vk::BufferUsageFlags::TRANSFER_DST;
+                        let buf = ctx
+                            .create_host_buffer(buf_desc.size_bytes, vk_usage)
+                            .map_err(|_| ARK_VK_ERR_EXECUTION)?;
+                        if !initial_data.is_empty() {
+                            if (initial_data.len() as u64) > buf.size {
+                                ctx.destroy_buffer(buf);
+                                return Err(ARK_VK_ERR_INVALID_ARG);
+                            }
+                            if ctx.write_buffer_bytes(&buf, initial_data).is_err() {
+                                ctx.destroy_buffer(buf);
+                                return Err(ARK_VK_ERR_EXECUTION);
+                            }
+                        }
+                        let sz = buf.size;
+                        ImportedResourceEntry {
+                            generation: d.generation,
+                            size_bytes: sz,
+                            resource: ImportedVkResource::LocalBuffer(buf),
+                            format: vk::Format::UNDEFINED,
+                            aspect: vk::ImageAspectFlags::empty(),
+                            extent: vk::Extent3D::default(),
+                            current_layout: vk::ImageLayout::UNDEFINED,
+                        }
+                    }
+                }
+                ARK_VK_IMPORT_KIND_TEXTURE_2D
+                | ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY
+                | ARK_VK_IMPORT_KIND_TEXTURE_3D => {
+                    let tex_desc = build_shared_texture_desc(d)?;
+                    let vk_fmt = tex_desc.format.as_vk();
+                    let aspect = tex_desc.format.vk_aspect_mask();
+                    let extent = tex_desc.vk_extent();
+                    if d.win32_handle != 0 {
+                        if !ctx.has_external_memory_win32 {
+                            return Err(ARK_VK_ERR_GPU_INIT);
+                        }
+                        let req_luid = AdapterLuid::from_u64(d.adapter_luid);
+                        let dev_luid = ctx
+                            .adapter_luid
+                            .map(AdapterLuid)
+                            .unwrap_or(AdapterLuid::ZERO);
+                        if !req_luid.matches_strict(dev_luid) {
+                            return Err(ARK_VK_ERR_INVALID_ARG);
+                        }
+                        let imported = unsafe {
+                            import_win32_texture_on_device(
+                                &ctx.instance,
+                                ctx.physical_device,
+                                &ctx.device,
+                                d.win32_handle as vk::HANDLE,
+                                tex_desc,
+                            )
+                        }
+                        .map_err(|_| ARK_VK_ERR_EXECUTION)?;
+                        ImportedResourceEntry {
+                            generation: d.generation,
+                            resource: ImportedVkResource::ExternalTexture(imported),
+                            format: vk_fmt,
+                            aspect,
+                            extent,
+                            size_bytes: tex_desc.estimated_byte_size(),
+                            // D3D12 COMMON interop resources map to Vulkan GENERAL.
+                            current_layout: vk::ImageLayout::GENERAL,
+                        }
+                    } else {
+                        // Zero-TDR invariant: hardware GPUs MUST NOT fabricate non-external textures.
+                        if !state.is_cpu_device {
+                            return Err(ARK_VK_ERR_INVALID_ARG);
+                        }
+                        let mut vk_usage = tex_desc.vk_image_usage();
+                        if !tex_desc.format.is_depth() && !tex_desc.format.is_block_compressed() {
+                            vk_usage |= vk::ImageUsageFlags::TRANSFER_SRC
+                                | vk::ImageUsageFlags::TRANSFER_DST;
+                        }
+                        if !initial_data.is_empty() {
+                            let mips = split_texture_mip_slices(&tex_desc, initial_data)?;
+                            let final_layout = if vk_usage.contains(vk::ImageUsageFlags::STORAGE)
+                                && !vk_usage.contains(vk::ImageUsageFlags::SAMPLED)
+                            {
+                                vk::ImageLayout::GENERAL
+                            } else {
+                                vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+                            };
+                            let img = ctx
+                                .create_texture_with_mips(&TextureUploadSpec {
+                                    image_type: tex_desc.dimension.as_vk_image_type(),
+                                    view_type: tex_desc.dimension.as_vk_view_type(),
+                                    format: vk_fmt,
+                                    extent,
+                                    array_layers: tex_desc.vk_array_layers(),
+                                    usage: vk_usage,
+                                    final_layout,
+                                    mips,
+                                })
+                                .map_err(|_| ARK_VK_ERR_EXECUTION)?;
+                            ImportedResourceEntry {
+                                generation: d.generation,
+                                resource: ImportedVkResource::LocalTexture(img),
+                                format: vk_fmt,
+                                aspect,
+                                extent,
+                                size_bytes: tex_desc.estimated_byte_size(),
+                                current_layout: final_layout,
+                            }
+                        } else {
+                            let samples =
+                                tex_desc.vk_sample_count().map_err(|_| ARK_VK_ERR_INVALID_ARG)?;
+                            let img = ctx
+                                .create_image(&ImageCreateDesc {
+                                    image_type: tex_desc.dimension.as_vk_image_type(),
+                                    view_type: tex_desc.dimension.as_vk_view_type(),
+                                    format: vk_fmt,
+                                    extent,
+                                    mip_levels: tex_desc.mip_levels,
+                                    array_layers: tex_desc.vk_array_layers(),
+                                    samples,
+                                    usage: vk_usage,
+                                })
+                                .map_err(|_| ARK_VK_ERR_EXECUTION)?;
+                            ImportedResourceEntry {
+                                generation: d.generation,
+                                resource: ImportedVkResource::LocalTexture(img),
+                                format: vk_fmt,
+                                aspect,
+                                extent,
+                                size_bytes: tex_desc.estimated_byte_size(),
+                                current_layout: vk::ImageLayout::UNDEFINED,
+                            }
+                        }
+                    }
+                }
+                _ => return Err(ARK_VK_ERR_INVALID_ARG),
+            }
+        } else {
+            // Routing-only mode (`enable_gpu == 0`): validate descriptor and retain metadata.
+            let (fmt, ext, sz) = match d.import_kind {
+                ARK_VK_IMPORT_KIND_BUFFER => {
+                    let b = build_shared_buffer_desc(d)?;
+                    (vk::Format::UNDEFINED, vk::Extent3D::default(), b.size_bytes)
+                }
+                ARK_VK_IMPORT_KIND_TEXTURE_2D
+                | ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY
+                | ARK_VK_IMPORT_KIND_TEXTURE_3D => {
+                    let t = build_shared_texture_desc(d)?;
+                    (t.format.as_vk(), t.vk_extent(), t.estimated_byte_size())
+                }
+                ARK_VK_IMPORT_KIND_SAMPLER => (vk::Format::UNDEFINED, vk::Extent3D::default(), 0),
+                _ => return Err(ARK_VK_ERR_INVALID_ARG),
+            };
+            ImportedResourceEntry {
+                generation: d.generation,
+                resource: ImportedVkResource::MetadataOnly,
+                format: fmt,
+                aspect: vk::ImageAspectFlags::empty(),
+                extent: ext,
+                size_bytes: sz,
+                current_layout: vk::ImageLayout::UNDEFINED,
+            }
+        };
+
+        // Deterministically destroy any replaced older-generation resource (0 leaks).
+        if let Some(old) = state.imported_resources.insert(d.resource_id, new_entry) {
+            let ctx_ref = state.ctx.as_deref();
+            old.destroy(ctx_ref);
+        }
+        Ok(ARK_VK_OK)
+    })
+}
+
+/// Deterministically evicts and destroys an imported Vulkan resource by `resource_id` (`0` leaks).
+/// Idempotent when `resource_id` is absent.
+///
+/// # Safety
+/// `handle` must be a valid non-null pointer returned by [`ark_vk_pipeline_create`].
+#[no_mangle]
+pub unsafe extern "C" fn ark_vk_pipeline_evict_resource(
+    handle: *mut ArkVkPipelineHandle,
+    resource_id: u64,
+) -> i32 {
+    ffi_guard(|| {
+        if handle.is_null() {
+            return Err(ARK_VK_ERR_NULL_PTR);
+        }
+        if resource_id == 0 {
+            return Err(ARK_VK_ERR_INVALID_ARG);
+        }
+        let mut state = lock_recover(&unsafe { &*handle }.state);
+        if let Some(old) = state.imported_resources.remove(&resource_id) {
+            let ctx_ref = state.ctx.as_deref();
+            old.destroy(ctx_ref);
+        }
+        Ok(ARK_VK_OK)
+    })
+}
+
 /// Routes and (when eligible) executes one RDG pass on Vulkan 1.3, writing [`ArkVkPassReceiptC`].
 ///
 /// # Safety
@@ -1230,6 +1961,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                     ref mut executor,
                     ref scratch,
                     ref compiled_psos,
+                    ref mut imported_resources,
                     ref mut vk_submit_count,
                     ..
                 } = *state;
@@ -1239,8 +1971,12 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                     // Explicit real imported GPU resources supplied: validate 100% completeness
                     // BEFORE any vkQueueSubmit (zero dummy scratch buffers permitted).
                     match compiled_psos.get(&pso_hash) {
-                        Some(compiled) => match validate_real_pass_bindings(compiled, bound_resources) {
-                            Ok(real_bindings) => match compiled {
+                        Some(compiled) => match validate_real_pass_bindings(
+                            compiled,
+                            bound_resources,
+                            imported_resources,
+                        ) {
+                            Ok(resolved) => match compiled {
                                 CompiledBridgePso::Compute { pso, cs } => {
                                     let needed_pc = pso
                                         .layout_spec
@@ -1253,7 +1989,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                     let (max_xy, max_z) = if is_shadow {
                                         (MAX_SHADOW_DISPATCH_XY, MAX_SHADOW_DISPATCH_Z)
                                     } else {
-                                        (64, 64)
+                                        (65535, 65535)
                                     };
                                     *vk_submit_count = vk_submit_count.saturating_add(1);
                                     match exec.execute_compute_pass(
@@ -1266,7 +2002,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                                 s.dispatch_y.clamp(1, max_xy),
                                                 s.dispatch_z.clamp(1, max_z),
                                             ],
-                                            bindings: &real_bindings,
+                                            bindings: &resolved.descriptors,
                                             push_constants: &pc_buf[..needed_pc],
                                         },
                                     ) {
@@ -1274,10 +2010,69 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                         Err(e) => ExecutionOutcome::Failed(e.to_string()),
                                     }
                                 }
-                                CompiledBridgePso::Graphics { .. } => ExecutionOutcome::Unbound(
-                                    "graphics pass requires external imported RT/VB attachment execution in PassExecutor"
-                                        .to_owned(),
-                                ),
+                                CompiledBridgePso::Graphics { pso, vs, ps } => {
+                                    let needed_pc = pso
+                                        .layout_spec
+                                        .push_constant_ranges
+                                        .first()
+                                        .map(|r| r.size as usize)
+                                        .unwrap_or(0);
+                                    let mut pc_buf = vec![0u8; needed_pc.max(push_bytes.len())];
+                                    pc_buf[..push_bytes.len()].copy_from_slice(push_bytes);
+                                    let (eff_w, eff_h) = match resolved.attachment_max_extent {
+                                        Some((mw, mh)) => (s.width.clamp(1, mw), s.height.clamp(1, mh)),
+                                        None => (s.width.max(1), s.height.max(1)),
+                                    };
+                                    let draw_cmd = if resolved.index_buffer.is_some() {
+                                        DrawCommand::DrawIndexed {
+                                            index_count: s.vertex_or_index_count.max(1),
+                                            instance_count: s.instance_count.max(1),
+                                            first_index: 0,
+                                            vertex_offset: 0,
+                                            first_instance: 0,
+                                        }
+                                    } else {
+                                        DrawCommand::Draw {
+                                            vertex_count: s.vertex_or_index_count.max(1),
+                                            instance_count: s.instance_count.max(1),
+                                            first_vertex: 0,
+                                            first_instance: 0,
+                                        }
+                                    };
+                                    *vk_submit_count = vk_submit_count.saturating_add(1);
+                                    match exec.execute_graphics_pass_external(
+                                        pso,
+                                        vs,
+                                        ps.as_ref(),
+                                        &ExternalGraphicsPassDesc {
+                                            name: &pass_name,
+                                            width: eff_w,
+                                            height: eff_h,
+                                            clear_color: [0.0, 0.0, 0.0, 1.0],
+                                            clear_depth: 1.0,
+                                            clear_stencil: 0,
+                                            color_attachments: &resolved.color_attachments,
+                                            depth_attachment: resolved.depth_attachment,
+                                            vertex_buffers: &resolved.vertex_buffers,
+                                            index_buffer: resolved.index_buffer,
+                                            draw: draw_cmd,
+                                            bindings: &resolved.descriptors,
+                                            push_constants: &pc_buf[..needed_pc],
+                                        },
+                                    ) {
+                                        Ok(t) => {
+                                            for tex_id in resolved.transitioned_texture_ids {
+                                                if let Some(entry) =
+                                                    imported_resources.get_mut(&tex_id)
+                                                {
+                                                    entry.current_layout = vk::ImageLayout::GENERAL;
+                                                }
+                                            }
+                                            ExecutionOutcome::Executed(t.gpu_time_ms)
+                                        }
+                                        Err(e) => ExecutionOutcome::Failed(e.to_string()),
+                                    }
+                                }
                             },
                             Err(detail) => ExecutionOutcome::Unbound(detail),
                         },
@@ -1289,8 +2084,11 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                     // Hard fail-closed BEFORE `vkQueueSubmit`: hardware GPU (or CPU device without
                     // explicit `allow_cpu_scratch`) with 0 real imported resources MUST NEVER submit!
                     let detail = match compiled_psos.get(&pso_hash) {
-                        Some(compiled) => match validate_real_pass_bindings(compiled, bound_resources)
-                        {
+                        Some(compiled) => match validate_real_pass_bindings(
+                            compiled,
+                            bound_resources,
+                            imported_resources,
+                        ) {
                             Err(msg) => msg,
                             Ok(_) => "ArkVkPassSubmitC supplied 0 real imported GPU resources".to_owned(),
                         },
@@ -2198,6 +2996,585 @@ mod tests {
             }
             assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
             let _ = std::fs::remove_dir_all(&cache_dir);
+        }
+    }
+
+    #[test]
+    fn arkv_cabi_imported_resources_execute_compute_and_graphics_e010_and_reject_evicted() {
+        use bytemuck::{Pod, Zeroable};
+
+        use crate::readback::{rgba32f_to_rgba8, verify_png_e010, write_rgba8_png};
+        use crate::selftest::{compute_material_reference, MatVertex, MaterialParams, ViewParams};
+
+        #[repr(C)]
+        #[derive(Clone, Copy, Pod, Zeroable)]
+        struct AluParams {
+            scale: f32,
+            bias: f32,
+            count: u32,
+            xor_mask: u32,
+            weights: [f32; 4],
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy, Pod, Zeroable)]
+        struct AluInput {
+            v: [f32; 4],
+            flags: u32,
+            exponent: f32,
+            pad: [u32; 2],
+        }
+        #[repr(C)]
+        #[derive(Clone, Copy, Pod, Zeroable)]
+        struct AluOutput {
+            result: [f32; 4],
+            mixed_bits: u32,
+            dot_val: f32,
+            mag: f32,
+            branch_tag: u32,
+        }
+
+        let work_dir = std::env::temp_dir()
+            .join(format!("ark-vk-real-res-cabi-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work_dir);
+        std::fs::create_dir_all(&work_dir).unwrap();
+        let cache_dir = work_dir.join("cache").to_string_lossy().into_owned();
+
+        // Strictly `allow_cpu_scratch = 0`: ZERO scratch buffers may be allocated or used.
+        let cfg = ArkVkPipelineConfigC {
+            enable_gpu: 1,
+            validate_spirv: 1,
+            allow_cpu_scratch: 0,
+            cache_dir_utf8: cache_dir.as_ptr(),
+            cache_dir_len: cache_dir.len() as u64,
+            ..Default::default()
+        };
+        let mut handle = core::ptr::null_mut();
+        unsafe {
+            assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
+            assert!(
+                lock_recover(&(*handle).state).scratch.is_none(),
+                "allow_cpu_scratch=0 must allocate 0 BridgeScratchResources"
+            );
+
+            // -----------------------------------------------------------------
+            // 1. Real Compute Pass (FIXTURE_CS_ALU) via imported C-ABI buffers
+            // -----------------------------------------------------------------
+            let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
+            let cs_spv = spirv_words_sha256(&cs.spirv);
+            let (cs_pso, cs_sig) = ("pso_real_cabi_cs", "RDG/RealImportCompute#v1");
+            let cs_e010 =
+                E010ReceiptRecord::compute_hash(cs_sig, cs_pso, &cs_spv, true, 0.0, 0.0, 1.0, 0);
+            let reg_cs = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+                desired_eligibility: PassEligibility::PixelExactCutover as u32,
+                e010_pixel_exact: 1,
+                e010_ssim: 1.0,
+                pso_hash_utf8: cs_pso.as_ptr(),
+                pso_hash_len: cs_pso.len() as u64,
+                pass_signature_utf8: cs_sig.as_ptr(),
+                pass_signature_len: cs_sig.len() as u64,
+                e010_receipt_hash_utf8: cs_e010.as_ptr(),
+                e010_receipt_hash_len: cs_e010.len() as u64,
+                vs_or_cs_dxil: FIXTURE_CS_ALU.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_CS_ALU.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_cs), ARK_VK_OK);
+
+            let count = 16usize;
+            let params = AluParams {
+                scale: 1.75,
+                bias: -0.5,
+                count: count as u32,
+                xor_mask: 0xA55A_1234,
+                weights: [0.25, -0.5, 0.75, 1.25],
+            };
+            let inputs: Vec<AluInput> = (0..count)
+                .map(|i| AluInput {
+                    v: [
+                        (i as f32) * 0.5 - 3.0,
+                        (i as f32) * -0.25 + 1.5,
+                        (i as f32) * 0.125 + 0.25,
+                        1.0 + (i as f32) * 0.1,
+                    ],
+                    flags: (i as u32) * 3 + 1,
+                    exponent: 2.0,
+                    pad: [0, 0],
+                })
+                .collect();
+            let zero_outputs = vec![AluOutput::zeroed(); count];
+
+            let params_bytes = bytemuck::bytes_of(&params);
+            let input_bytes: &[u8] = bytemuck::cast_slice(&inputs);
+            let out_bytes: &[u8] = bytemuck::cast_slice(&zero_outputs);
+
+            for (res_id, usage, data) in [
+                (101u64, BufferUsageFlags::UNIFORM.0, params_bytes),
+                (102u64, BufferUsageFlags::STORAGE.0, input_bytes),
+                (103u64, BufferUsageFlags::STORAGE.0, out_bytes),
+            ] {
+                let imp = ArkVkResourceImportC {
+                    resource_id: res_id,
+                    generation: 1,
+                    import_kind: ARK_VK_IMPORT_KIND_BUFFER,
+                    usage_flags: usage,
+                    size_bytes: data.len() as u64,
+                    initial_data: data.as_ptr(),
+                    initial_data_len: data.len() as u64,
+                    ..Default::default()
+                };
+                assert_eq!(ark_vk_pipeline_import_resource(handle, &imp), ARK_VK_OK);
+            }
+
+            let cs_binds_full = [
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+                    0,
+                    ARK_VK_DIRECT_CBV_BINDING_BASE,
+                    0,
+                    101,
+                    0,
+                    params_bytes.len() as u64,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
+                    0,
+                    ARK_VK_DIRECT_SRV_BINDING_BASE,
+                    0,
+                    102,
+                    0,
+                    input_bytes.len() as u64,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
+                    0,
+                    ARK_VK_DIRECT_UAV_BINDING_BASE,
+                    0,
+                    103,
+                    0,
+                    out_bytes.len() as u64,
+                ),
+            ];
+
+            // Missing 3rd binding -> hard-rejected BEFORE vkQueueSubmit (0 submits!).
+            let sub_cs_missing = ArkVkPassSubmitC {
+                frame_index: 1,
+                pass_kind: ARK_VK_PSO_KIND_COMPUTE,
+                dispatch_x: (count as u32).div_ceil(8),
+                pass_name_utf8: "RealComputeAlu".as_ptr(),
+                pass_name_len: 14,
+                pass_signature_utf8: cs_sig.as_ptr(),
+                pass_signature_len: cs_sig.len() as u64,
+                pso_hash_utf8: cs_pso.as_ptr(),
+                pso_hash_len: cs_pso.len() as u64,
+                bound_resources: cs_binds_full.as_ptr(),
+                bound_resource_count: 2,
+                ..Default::default()
+            };
+            let mut rec = ArkVkPassReceiptC::default();
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &sub_cs_missing, &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(rec.decision, PassEligibility::NativeOnly as u32);
+            assert_eq!(rec.fallback_reason, NativeFallbackReason::UnboundRealResource as u32);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 0);
+
+            // 100% imported compute bindings -> executes cleanly with 0 scratch buffers!
+            let sub_cs = ArkVkPassSubmitC {
+                bound_resource_count: cs_binds_full.len() as u32,
+                ..sub_cs_missing
+            };
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_cs, &mut rec), ARK_VK_OK);
+            assert_eq!(rec.decision, PassEligibility::PixelExactCutover as u32);
+            assert_eq!(rec.executed_on_vulkan, 1);
+            assert_eq!(rec.replaced_native, 1);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 1);
+
+            // Read back real imported UAV buffer (resource_id=103) and verify value-by-value!
+            let got_outputs: Vec<AluOutput> = {
+                let st = lock_recover(&(*handle).state);
+                let ctx = st.ctx.as_ref().unwrap();
+                match &st.imported_resources.get(&103).unwrap().resource {
+                    ImportedVkResource::LocalBuffer(buf) => ctx.read_buffer(buf, count).unwrap(),
+                    _ => panic!("expected LocalBuffer for resource_id=103"),
+                }
+            };
+            for (i, (inp, got)) in inputs.iter().zip(got_outputs.iter()).enumerate() {
+                let scaled = [
+                    inp.v[0] * params.scale + params.bias,
+                    inp.v[1] * params.scale + params.bias,
+                    inp.v[2] * params.scale + params.bias,
+                    inp.v[3] * params.scale + params.bias,
+                ];
+                let exp_dot = scaled[0] * params.weights[0]
+                    + scaled[1] * params.weights[1]
+                    + scaled[2] * params.weights[2]
+                    + scaled[3] * params.weights[3];
+                let exp_mixed = ((inp.flags ^ params.xor_mask) << 2) | ((i as u32) & 3);
+                let exp_tag = if (inp.flags & 1) != 0 { 10u32 } else { 20u32 };
+                assert!(
+                    (got.dot_val - exp_dot).abs() < 1e-4,
+                    "item {i} dot_val mismatch: got {} exp {exp_dot}",
+                    got.dot_val
+                );
+                assert_eq!(got.mixed_bits, exp_mixed, "item {i} mixed_bits mismatch");
+                assert_eq!(got.branch_tag, exp_tag, "item {i} branch_tag mismatch");
+            }
+
+            // Evict resource_id=103 -> resubmitting MUST hard-reject with 0 additional submits!
+            assert_eq!(ark_vk_pipeline_evict_resource(handle, 103), ARK_VK_OK);
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &sub_cs, &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(rec.fallback_reason, NativeFallbackReason::UnboundRealResource as u32);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 1);
+
+            // -----------------------------------------------------------------
+            // 2. Real Graphics VS+PS Pass (FIXTURE_VS_MAT + FIXTURE_PS_MAT)
+            //    100% imported resources -> exact E010 (deltaE == 0.0, ssim == 1.0)
+            // -----------------------------------------------------------------
+            let (width, height) = (64u32, 64u32);
+            let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
+            let ps = translate_dxil(
+                FIXTURE_PS_MAT,
+                &TranslateOptions {
+                    descriptor_set_offset: 1,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let gfx_spv = combine_stage_hashes(&[
+                ("VS", &spirv_words_sha256(&vs.spirv)),
+                ("PS", &spirv_words_sha256(&ps.spirv)),
+            ]);
+            let (gfx_pso, gfx_sig) = ("pso_real_cabi_gfx_mat", "RDG/RealImportMaterial#v1");
+            let gfx_e010 =
+                E010ReceiptRecord::compute_hash(gfx_sig, gfx_pso, &gfx_spv, true, 0.0, 0.0, 1.0, 0);
+            let mut rt_fmts = [0u32; 8];
+            rt_fmts[0] = 28; // DXGI_FORMAT_R8G8B8A8_UNORM
+            let reg_gfx = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                rt_count: 1,
+                rt_dxgi_formats: rt_fmts,
+                dsv_dxgi_format: 40, // DXGI_FORMAT_D32_FLOAT
+                desired_eligibility: PassEligibility::PixelExactCutover as u32,
+                e010_pixel_exact: 1,
+                e010_ssim: 1.0,
+                pso_hash_utf8: gfx_pso.as_ptr(),
+                pso_hash_len: gfx_pso.len() as u64,
+                pass_signature_utf8: gfx_sig.as_ptr(),
+                pass_signature_len: gfx_sig.len() as u64,
+                e010_receipt_hash_utf8: gfx_e010.as_ptr(),
+                e010_receipt_hash_len: gfx_e010.len() as u64,
+                vs_or_cs_dxil: FIXTURE_VS_MAT.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_VS_MAT.len() as u64,
+                ps_dxil: FIXTURE_PS_MAT.as_ptr(),
+                ps_dxil_len: FIXTURE_PS_MAT.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_gfx), ARK_VK_OK);
+
+            let verts: [MatVertex; 4] = [
+                MatVertex { pos: [-1.0, -1.0, 0.25, 1.0], uv: [0.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
+                MatVertex { pos: [ 1.0, -1.0, 0.25, 1.0], uv: [1.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
+                MatVertex { pos: [ 1.0,  1.0, 0.25, 1.0], uv: [1.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
+                MatVertex { pos: [-1.0,  1.0, 0.25, 1.0], uv: [0.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
+            ];
+            let indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
+            let view_params = ViewParams {
+                pos_scale_offset: [1.0, 1.0, 0.0, 0.0],
+                uv_scale_offset: [1.0, 1.0, 0.0, 0.0],
+            };
+            let mat_params = MaterialParams {
+                tint_region_r: [0.2, 0.9, 0.4, 1.0],
+                tint_region_g: [0.8, 0.3, 0.95, 1.0],
+                emissive_boost: [0.4, 0.25, 0.1, 0.0],
+            };
+            let albedo_mip0: [[f32; 4]; 4] = [
+                [0.80, 0.25, 0.15, 1.0],
+                [0.20, 0.75, 0.45, 1.0],
+                [0.30, 0.50, 0.90, 1.0],
+                [0.90, 0.80, 0.30, 1.0],
+            ];
+            let albedo_mip1: [[f32; 4]; 1] = [[0.55, 0.575, 0.45, 1.0]];
+            let mut albedo_packed = Vec::new();
+            albedo_packed.extend_from_slice(bytemuck::cast_slice(&albedo_mip0));
+            albedo_packed.extend_from_slice(bytemuck::cast_slice(&albedo_mip1));
+
+            let mask_mip0: [[f32; 4]; 4] = [
+                [1.0, 0.0, 0.2, 1.0],
+                [0.0, 1.0, 0.5, 1.0],
+                [0.5, 0.5, 0.0, 1.0],
+                [0.25, 0.75, 1.0, 1.0],
+            ];
+            let mask_mip1: [[f32; 4]; 1] = [[0.4375, 0.5625, 0.425, 1.0]];
+            let mut mask_packed = Vec::new();
+            mask_packed.extend_from_slice(bytemuck::cast_slice(&mask_mip0));
+            mask_packed.extend_from_slice(bytemuck::cast_slice(&mask_mip1));
+
+            // Import VB (201), IB (202), VS CBV (203), PS CBV (204)
+            let vb_bytes: &[u8] = bytemuck::cast_slice(&verts);
+            let ib_bytes: &[u8] = bytemuck::cast_slice(&indices);
+            let vs_cb_bytes = bytemuck::bytes_of(&view_params);
+            let ps_cb_bytes = bytemuck::bytes_of(&mat_params);
+            for (res_id, usage, data) in [
+                (201u64, BufferUsageFlags::VERTEX.0, vb_bytes),
+                (202u64, BufferUsageFlags::INDEX.0, ib_bytes),
+                (203u64, BufferUsageFlags::UNIFORM.0, vs_cb_bytes),
+                (204u64, BufferUsageFlags::UNIFORM.0, ps_cb_bytes),
+            ] {
+                let imp = ArkVkResourceImportC {
+                    resource_id: res_id,
+                    generation: 1,
+                    import_kind: ARK_VK_IMPORT_KIND_BUFFER,
+                    usage_flags: usage,
+                    size_bytes: data.len() as u64,
+                    initial_data: data.as_ptr(),
+                    initial_data_len: data.len() as u64,
+                    ..Default::default()
+                };
+                assert_eq!(ark_vk_pipeline_import_resource(handle, &imp), ARK_VK_OK);
+            }
+
+            // Import 2-mip Albedo (205) & Mask (206) Texture2D, Sampler (207), Color RT (208), Depth DSV (209)
+            for (res_id, packed) in [(205u64, &albedo_packed), (206u64, &mask_packed)] {
+                let imp = ArkVkResourceImportC {
+                    resource_id: res_id,
+                    generation: 1,
+                    import_kind: ARK_VK_IMPORT_KIND_TEXTURE_2D,
+                    dxgi_format: 2, // R32G32B32A32_FLOAT
+                    width: 2,
+                    height: 2,
+                    depth_or_array_layers: 1,
+                    mip_levels: 2,
+                    sample_count: 1,
+                    usage_flags: TextureUsageFlags::SAMPLED.0,
+                    initial_data: packed.as_ptr(),
+                    initial_data_len: packed.len() as u64,
+                    ..Default::default()
+                };
+                assert_eq!(ark_vk_pipeline_import_resource(handle, &imp), ARK_VK_OK);
+            }
+            let imp_sampler = ArkVkResourceImportC {
+                resource_id: 207,
+                generation: 1,
+                import_kind: ARK_VK_IMPORT_KIND_SAMPLER,
+                usage_flags: 0, // nearest_clamp
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_import_resource(handle, &imp_sampler), ARK_VK_OK);
+
+            let imp_rt = ArkVkResourceImportC {
+                resource_id: 208,
+                generation: 1,
+                import_kind: ARK_VK_IMPORT_KIND_TEXTURE_2D,
+                dxgi_format: 28, // R8G8B8A8_UNORM
+                width,
+                height,
+                depth_or_array_layers: 1,
+                mip_levels: 1,
+                sample_count: 1,
+                usage_flags: (TextureUsageFlags::COLOR_ATTACHMENT | TextureUsageFlags::TRANSFER_SRC).0,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_import_resource(handle, &imp_rt), ARK_VK_OK);
+
+            let imp_dsv = ArkVkResourceImportC {
+                resource_id: 209,
+                generation: 1,
+                import_kind: ARK_VK_IMPORT_KIND_TEXTURE_2D,
+                dxgi_format: 40, // D32_FLOAT
+                width,
+                height,
+                depth_or_array_layers: 1,
+                mip_levels: 1,
+                sample_count: 1,
+                usage_flags: TextureUsageFlags::DEPTH_STENCIL_ATTACHMENT.0,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_import_resource(handle, &imp_dsv), ARK_VK_OK);
+
+            let gfx_binds = [
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+                    0,
+                    ARK_VK_DIRECT_CBV_BINDING_BASE,
+                    0,
+                    203,
+                    0,
+                    vs_cb_bytes.len() as u64,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+                    1,
+                    ARK_VK_DIRECT_CBV_BINDING_BASE,
+                    0,
+                    204,
+                    0,
+                    ps_cb_bytes.len() as u64,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
+                    1,
+                    ARK_VK_DIRECT_SRV_BINDING_BASE,
+                    0,
+                    205,
+                    0,
+                    0,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
+                    1,
+                    ARK_VK_DIRECT_SRV_BINDING_BASE + 1,
+                    0,
+                    206,
+                    0,
+                    0,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_SAMPLER,
+                    1,
+                    ARK_VK_DIRECT_SAMPLER_BINDING_BASE,
+                    0,
+                    207,
+                    0,
+                    0,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_VERTEX_BUFFER,
+                    0,
+                    0,
+                    0,
+                    201,
+                    0,
+                    vb_bytes.len() as u64,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_INDEX_BUFFER,
+                    0,
+                    0,
+                    57, // DXGI_FORMAT_R16_UINT
+                    202,
+                    0,
+                    ib_bytes.len() as u64,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_RENDER_TARGET,
+                    0,
+                    0,
+                    0,
+                    208,
+                    0,
+                    0,
+                ),
+                ArkVkBoundResourceC::imported(
+                    ARK_VK_RESOURCE_KIND_DEPTH_TARGET,
+                    0,
+                    0,
+                    0,
+                    209,
+                    0,
+                    0,
+                ),
+            ];
+
+            // Omitting DSV (last binding) -> hard-rejected with 0 submits!
+            let sub_gfx_missing = ArkVkPassSubmitC {
+                frame_index: 2,
+                pass_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                width,
+                height,
+                vertex_or_index_count: 6,
+                instance_count: 1,
+                pass_name_utf8: "RealMaterialPass".as_ptr(),
+                pass_name_len: 16,
+                pass_signature_utf8: gfx_sig.as_ptr(),
+                pass_signature_len: gfx_sig.len() as u64,
+                pso_hash_utf8: gfx_pso.as_ptr(),
+                pso_hash_len: gfx_pso.len() as u64,
+                bound_resources: gfx_binds.as_ptr(),
+                bound_resource_count: (gfx_binds.len() - 1) as u32,
+                ..Default::default()
+            };
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &sub_gfx_missing, &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 1);
+
+            // Full 100% imported bindings -> renders directly into imported Color RT (208)!
+            let sub_gfx = ArkVkPassSubmitC {
+                bound_resource_count: gfx_binds.len() as u32,
+                ..sub_gfx_missing
+            };
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_gfx, &mut rec), ARK_VK_OK);
+            assert_eq!(rec.decision, PassEligibility::PixelExactCutover as u32);
+            assert_eq!(rec.executed_on_vulkan, 1);
+            assert_eq!(rec.replaced_native, 1);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 2);
+
+            // Read back real imported Color RT (208) and verify E010 pixel-exactness!
+            let vk_rgba8 = {
+                let st = lock_recover(&(*handle).state);
+                let ctx = st.ctx.as_ref().unwrap();
+                let entry = st.imported_resources.get(&208).unwrap();
+                let (image, _, format, _, extent, layout) = entry.as_texture().unwrap();
+                assert_eq!((extent.width, extent.height), (width, height));
+                ctx.read_image_bytes(image, format, width, height, layout)
+                    .unwrap()
+            };
+            let ref_f32 = compute_material_reference(
+                width,
+                height,
+                &albedo_mip0,
+                &mask_mip0,
+                &mat_params,
+                [0.9, 0.8, 0.7, 1.0],
+            );
+            let ref_rgba8 = rgba32f_to_rgba8(&ref_f32);
+            let ref_png = work_dir.join("ref_cabi.png");
+            let vk_png = work_dir.join("vk_cabi.png");
+            write_rgba8_png(&ref_png, width, height, &ref_rgba8).unwrap();
+            write_rgba8_png(&vk_png, width, height, &vk_rgba8).unwrap();
+
+            let (e010, _) = verify_png_e010(&ref_png, &vk_png).unwrap();
+            assert!(e010.passed, "E010 must pass: {e010:?}");
+            assert!(e010.pixel_exact, "E010 must be pixel-exact: {e010:?}");
+            assert_eq!(e010.delta_e_mean, 0.0);
+            assert_eq!(e010.delta_e_max, 0.0);
+            assert!((e010.ssim - 1.0).abs() <= 1e-12, "expected ssim=1.0, got {}", e010.ssim);
+            assert_eq!(e010.failing_tile_count, 0);
+
+            // Generation replacement (gen=2) replaces cleanly; stale gen=1 rejected;
+            // evicting RT (208) hard-rejects subsequent graphics submit with 0 additional submits!
+            let imp_rt_gen2 = ArkVkResourceImportC { generation: 2, ..imp_rt };
+            assert_eq!(ark_vk_pipeline_import_resource(handle, &imp_rt_gen2), ARK_VK_OK);
+            assert_eq!(ark_vk_pipeline_import_resource(handle, &imp_rt), ARK_VK_ERR_INVALID_ARG);
+            assert_eq!(ark_vk_pipeline_evict_resource(handle, 208), ARK_VK_OK);
+            assert_eq!(
+                ark_vk_pipeline_submit_pass(handle, &sub_gfx, &mut rec),
+                ARK_VK_ERR_UNBOUND_RESOURCE
+            );
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 2);
+
+            // Hardware GPU Zero-TDR invariant: zero-handle buffer/texture import MUST fail closed!
+            {
+                lock_recover(&(*handle).state).is_cpu_device = false;
+            }
+            let hw_zero_buf = ArkVkResourceImportC {
+                resource_id: 999,
+                generation: 1,
+                win32_handle: 0,
+                import_kind: ARK_VK_IMPORT_KIND_BUFFER,
+                size_bytes: 256,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_import_resource(handle, &hw_zero_buf), ARK_VK_ERR_INVALID_ARG);
+
+            assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
+            let _ = std::fs::remove_dir_all(&work_dir);
         }
     }
 }

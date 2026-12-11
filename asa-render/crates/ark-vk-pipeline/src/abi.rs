@@ -48,10 +48,31 @@ pub const ARK_VK_RESOURCE_KIND_DEPTH_TARGET: u32 = 7;
 pub const ARK_VK_RESOURCE_KIND_VERTEX_BUFFER: u32 = 8;
 pub const ARK_VK_RESOURCE_KIND_INDEX_BUFFER: u32 = 9;
 
+/// Flag OR'd into [`ArkVkBoundResourceC::kind`] to indicate `vk_handle` is a `resource_id`
+/// registered via `ark_vk_pipeline_import_resource` rather than a raw Vulkan handle.
+pub const ARK_VK_RESOURCE_FLAG_IMPORTED_ID: u32 = 1 << 31;
+/// Mask extracting the base `ARK_VK_RESOURCE_KIND_*` discriminant from [`ArkVkBoundResourceC::kind`].
+pub const ARK_VK_RESOURCE_KIND_MASK: u32 = 0x0000_FFFF;
+
+/// Canonical `ark-dxil-vk` direct descriptor binding bases (`binding = base + register_index`).
+pub const ARK_VK_DIRECT_CBV_BINDING_BASE: u32 = 0;
+pub const ARK_VK_DIRECT_SRV_BINDING_BASE: u32 = 64;
+pub const ARK_VK_DIRECT_UAV_BINDING_BASE: u32 = 128;
+pub const ARK_VK_DIRECT_SAMPLER_BINDING_BASE: u32 = 192;
+
+/// Resource import kind discriminants passed in [`ArkVkResourceImportC::import_kind`].
+pub const ARK_VK_IMPORT_KIND_BUFFER: u32 = 1;
+pub const ARK_VK_IMPORT_KIND_TEXTURE_2D: u32 = 2;
+pub const ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY: u32 = 3;
+pub const ARK_VK_IMPORT_KIND_TEXTURE_3D: u32 = 4;
+pub const ARK_VK_IMPORT_KIND_SAMPLER: u32 = 5;
+
 /// Canonical exported C symbol names for `ark_vk_pipeline.dll`.
 pub const ARK_VK_SYM_ABI_VERSION: &CStr = c"ark_vk_pipeline_abi_version";
 pub const ARK_VK_SYM_CREATE: &CStr = c"ark_vk_pipeline_create";
 pub const ARK_VK_SYM_REGISTER_PSO: &CStr = c"ark_vk_pipeline_register_pso";
+pub const ARK_VK_SYM_IMPORT_RESOURCE: &CStr = c"ark_vk_pipeline_import_resource";
+pub const ARK_VK_SYM_EVICT_RESOURCE: &CStr = c"ark_vk_pipeline_evict_resource";
 pub const ARK_VK_SYM_SUBMIT_PASS: &CStr = c"ark_vk_pipeline_submit_pass";
 pub const ARK_VK_SYM_LAST_RECEIPT: &CStr = c"ark_vk_pipeline_last_receipt";
 pub const ARK_VK_SYM_LAST_RECEIPT_JSON: &CStr = c"ark_vk_pipeline_last_receipt_json";
@@ -260,24 +281,114 @@ impl Default for ArkVkPsoRegistrationC {
     }
 }
 
+/// Zero-copy D3D12 -> Vulkan 1.3 GPU resource import descriptor passed to
+/// `ark_vk_pipeline_import_resource` (`96 B`).
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ArkVkResourceImportC {
+    pub magic: u32,
+    pub abi_version: u32,
+    /// Caller-assigned non-zero resource identifier referenced by `ArkVkBoundResourceC`.
+    pub resource_id: u64,
+    /// Monotonic resource generation from `ImportedResourceTable`.
+    pub generation: u64,
+    /// Win32 NT shared handle (`HANDLE` as `u64`). Required non-zero on hardware GPUs
+    /// for buffer/texture imports; `0` permits pure-Vulkan creation ONLY on CPU Lavapipe.
+    pub win32_handle: u64,
+    /// Packed little-endian 64-bit Windows adapter LUID (`AdapterLuid::to_u64`).
+    pub adapter_luid: u64,
+    /// Import kind (`ARK_VK_IMPORT_KIND_*`).
+    pub import_kind: u32,
+    /// `DXGI_FORMAT` numeric value (`0` for buffers/samplers).
+    pub dxgi_format: u32,
+    /// Texture width in pixels (`0` for buffers/samplers).
+    pub width: u32,
+    /// Texture height in pixels (`0` for buffers/samplers).
+    pub height: u32,
+    /// Texture depth (3D) or array layer count (2DArray); `1` for 2D textures.
+    pub depth_or_array_layers: u32,
+    /// Mip level count (`>= 1` for textures).
+    pub mip_levels: u32,
+    /// MSAA sample count (`1`, `2`, `4`, or `8`).
+    pub sample_count: u32,
+    /// Usage bitmask (`BufferUsageFlags` for buffers, `TextureUsageFlags` for textures,
+    /// `0` = nearest_clamp / `1` = linear_clamp for samplers).
+    pub usage_flags: u32,
+    /// Buffer byte size (required `> 0` for buffers).
+    pub size_bytes: u64,
+    /// Optional initial upload bytes (strictly CPU/Lavapipe offline proof when `win32_handle == 0`).
+    pub initial_data: *const u8,
+    /// Byte length of `initial_data` (`0` for Win32 zero-copy imports).
+    pub initial_data_len: u64,
+}
+
+impl Default for ArkVkResourceImportC {
+    fn default() -> Self {
+        Self {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            resource_id: 0,
+            generation: 1,
+            win32_handle: 0,
+            adapter_luid: 0,
+            import_kind: ARK_VK_IMPORT_KIND_BUFFER,
+            dxgi_format: 0,
+            width: 0,
+            height: 0,
+            depth_or_array_layers: 1,
+            mip_levels: 1,
+            sample_count: 1,
+            usage_flags: 0,
+            size_bytes: 0,
+            initial_data: core::ptr::null(),
+            initial_data_len: 0,
+        }
+    }
+}
+
 /// One verified real imported Vulkan GPU resource binding passed across `'ARKV'` C-ABI (`40 B`).
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ArkVkBoundResourceC {
-    /// Resource kind (`ARK_VK_RESOURCE_KIND_*`).
+    /// Resource kind (`ARK_VK_RESOURCE_KIND_*`), optionally OR'd with [`ARK_VK_RESOURCE_FLAG_IMPORTED_ID`].
     pub kind: u32,
     /// Vulkan descriptor set (or RT/VB slot index for render-target / vertex-buffer bindings).
     pub set: u32,
     /// Vulkan descriptor binding index.
     pub binding: u32,
-    /// Descriptor array element index.
+    /// Descriptor array element index (or index-buffer `DXGI_FORMAT` for `ARK_VK_RESOURCE_KIND_INDEX_BUFFER`).
     pub array_element: u32,
-    /// Non-zero imported raw Vulkan handle (`VkBuffer`, `VkImageView`, or `VkSampler` as `u64`).
+    /// Non-zero imported `resource_id` (when `ARK_VK_RESOURCE_FLAG_IMPORTED_ID` is set) or raw
+    /// Vulkan handle (`VkBuffer`, `VkImageView`, or `VkSampler` as `u64`).
     pub vk_handle: u64,
     /// Buffer byte offset (or `VkImageLayout` raw `i32` cast to `u64` for images).
     pub offset_or_layout: u64,
-    /// Buffer byte range (`> 0` for buffer bindings; `0` for images/samplers).
+    /// Buffer byte range (`> 0` for raw buffer bindings; `0` = full remaining size for imported IDs or images/samplers).
     pub range_bytes: u64,
+}
+
+impl ArkVkBoundResourceC {
+    /// Constructs a binding referencing a resource registered via `ark_vk_pipeline_import_resource`.
+    #[inline]
+    pub const fn imported(
+        base_kind: u32,
+        set: u32,
+        binding: u32,
+        array_element: u32,
+        resource_id: u64,
+        offset_or_layout: u64,
+        range_bytes: u64,
+    ) -> Self {
+        Self {
+            kind: (base_kind & ARK_VK_RESOURCE_KIND_MASK) | ARK_VK_RESOURCE_FLAG_IMPORTED_ID,
+            set,
+            binding,
+            array_element,
+            vk_handle: resource_id,
+            offset_or_layout,
+            range_bytes,
+        }
+    }
 }
 
 /// Per-pass RDG submission descriptor passed to `ark_vk_pipeline_submit_pass` (`160 B`).
@@ -410,6 +521,25 @@ const _: () = {
     assert!(offset_of!(ArkVkPipelineConfigC, icd_path_utf8) == 32);
     assert!(offset_of!(ArkVkPipelineConfigC, icd_path_len) == 40);
     assert!(offset_of!(ArkVkPipelineConfigC, allow_cpu_scratch) == 48);
+
+    assert!(size_of::<ArkVkResourceImportC>() == 96);
+    assert!(offset_of!(ArkVkResourceImportC, magic) == 0);
+    assert!(offset_of!(ArkVkResourceImportC, abi_version) == 4);
+    assert!(offset_of!(ArkVkResourceImportC, resource_id) == 8);
+    assert!(offset_of!(ArkVkResourceImportC, generation) == 16);
+    assert!(offset_of!(ArkVkResourceImportC, win32_handle) == 24);
+    assert!(offset_of!(ArkVkResourceImportC, adapter_luid) == 32);
+    assert!(offset_of!(ArkVkResourceImportC, import_kind) == 40);
+    assert!(offset_of!(ArkVkResourceImportC, dxgi_format) == 44);
+    assert!(offset_of!(ArkVkResourceImportC, width) == 48);
+    assert!(offset_of!(ArkVkResourceImportC, height) == 52);
+    assert!(offset_of!(ArkVkResourceImportC, depth_or_array_layers) == 56);
+    assert!(offset_of!(ArkVkResourceImportC, mip_levels) == 60);
+    assert!(offset_of!(ArkVkResourceImportC, sample_count) == 64);
+    assert!(offset_of!(ArkVkResourceImportC, usage_flags) == 68);
+    assert!(offset_of!(ArkVkResourceImportC, size_bytes) == 72);
+    assert!(offset_of!(ArkVkResourceImportC, initial_data) == 80);
+    assert!(offset_of!(ArkVkResourceImportC, initial_data_len) == 88);
 
     assert!(size_of::<ArkVkBoundResourceC>() == 40);
     assert!(offset_of!(ArkVkBoundResourceC, kind) == 0);

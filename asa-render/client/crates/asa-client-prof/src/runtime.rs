@@ -68,6 +68,7 @@ mod prof_out_tests {
             "\"active\":",
             "\"registered_psos\":",
             "\"skipped_mesh_psos\":",
+            "\"unshared_resource_skips\":",
             "\"cutover_passes\":",
             "\"shadow_passes\":",
             "\"native_fallback_passes\":",

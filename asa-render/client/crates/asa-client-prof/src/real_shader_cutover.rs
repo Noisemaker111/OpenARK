@@ -13,7 +13,7 @@
 
 #[cfg(windows)]
 use std::cell::Cell;
-use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::Write;
 use std::mem::size_of;
@@ -22,15 +22,15 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use ark_swapchain_interop::d3d12_resource_import::{
-    BufferUsageFlags, D3d12ResourceFormat, ImportedResourceKind, ImportedResourceTable,
-    PassSyncDirection, PassSyncToken, PassTimelineClock, ResourceTableStats, SharedD3d12BufferDesc,
-    SharedD3d12TextureDesc, TextureDimension, TextureUsageFlags,
+    BufferUsageFlags, D3d12ResourceFormat, ImportedResourceEntry, ImportedResourceKind,
+    ImportedResourceTable, PassSyncDirection, PassSyncToken, PassTimelineClock, ResourceTableStats,
+    SharedD3d12BufferDesc, SharedD3d12TextureDesc, TextureDimension, TextureUsageFlags,
 };
 use ark_swapchain_interop::{AdapterLuid, OwnedWin32Handle, SharedHandleKind};
 
 use crate::d3d12_capture::container::sha256_bytes;
 use crate::d3d12_capture::resources::{
-    MAX_TRACKED_RESOURCES, PassFilter, ResourceDescRecord, ResourceDimension,
+    MAX_TRACKED_RESOURCES, PassFilter, ResourceDescRecord, ResourceDimension, RootBindKind,
 };
 use crate::d3d12_capture::{DrawOpKind, PsoKind, format_dxgi_token};
 use crate::metrics::json_escape;
@@ -199,13 +199,23 @@ pub fn resolve_pipeline_dll_path(
 
 pub use crate::arkv_abi::{
     ArkVkBoundResourceC, ArkVkOpaqueHandle, ArkVkPassReceiptC, ArkVkPassSubmitC,
-    ArkVkPipelineConfigC, ArkVkPsoRegistrationC, ARK_VK_ERR_ABI_MISMATCH,
+    ArkVkPipelineConfigC, ArkVkPsoRegistrationC, ArkVkResourceImportC,
+    ARK_VK_DIRECT_CBV_BINDING_BASE, ARK_VK_DIRECT_SAMPLER_BINDING_BASE,
+    ARK_VK_DIRECT_SRV_BINDING_BASE, ARK_VK_DIRECT_UAV_BINDING_BASE, ARK_VK_ERR_ABI_MISMATCH,
     ARK_VK_ERR_BUFFER_TOO_SMALL, ARK_VK_ERR_EXECUTION, ARK_VK_ERR_GPU_INIT,
     ARK_VK_ERR_INVALID_ARG, ARK_VK_ERR_NO_RECEIPT, ARK_VK_ERR_NULL_PTR, ARK_VK_ERR_PANIC,
     ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE, ARK_VK_ERR_SPIRV_INVALID,
-    ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE,
-    ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH, ARK_VK_SYM_ABI_VERSION, ARK_VK_SYM_CREATE,
-    ARK_VK_SYM_DESTROY, ARK_VK_SYM_LAST_RECEIPT, ARK_VK_SYM_LAST_RECEIPT_JSON,
+    ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_IMPORT_KIND_BUFFER, ARK_VK_IMPORT_KIND_SAMPLER,
+    ARK_VK_IMPORT_KIND_TEXTURE_2D, ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY,
+    ARK_VK_IMPORT_KIND_TEXTURE_3D, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE,
+    ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH, ARK_VK_RESOURCE_FLAG_IMPORTED_ID,
+    ARK_VK_RESOURCE_KIND_DEPTH_TARGET, ARK_VK_RESOURCE_KIND_INDEX_BUFFER,
+    ARK_VK_RESOURCE_KIND_MASK, ARK_VK_RESOURCE_KIND_RENDER_TARGET,
+    ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE, ARK_VK_RESOURCE_KIND_SAMPLER,
+    ARK_VK_RESOURCE_KIND_STORAGE_BUFFER, ARK_VK_RESOURCE_KIND_STORAGE_IMAGE,
+    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, ARK_VK_RESOURCE_KIND_VERTEX_BUFFER,
+    ARK_VK_SYM_ABI_VERSION, ARK_VK_SYM_CREATE, ARK_VK_SYM_DESTROY, ARK_VK_SYM_EVICT_RESOURCE,
+    ARK_VK_SYM_IMPORT_RESOURCE, ARK_VK_SYM_LAST_RECEIPT, ARK_VK_SYM_LAST_RECEIPT_JSON,
     ARK_VK_SYM_REGISTER_PSO, ARK_VK_SYM_SUBMIT_PASS, NativeFallbackReasonC,
     PASS_RECEIPT_SCHEMA_VERSION, PIPELINE_ABI_MAGIC, PIPELINE_ABI_VERSION, PassEligibilityC,
 };
@@ -233,14 +243,26 @@ fn vk_stage_flags_from_raw<T>(raw: u32) -> T {
 // 3. Mockable Backend & Resource-Exporter Traits
 // =============================================================================
 
-/// Backend abstraction over the `'ARKV'` v1 C-ABI (real `ark_vk_pipeline.dll` or offline mock).
+/// Backend abstraction over the `'ARKV'` v2 C-ABI (real `ark_vk_pipeline.dll` or offline mock).
 pub trait VkPipelineBackend: Send {
     fn abi_version(&self) -> u32;
     fn register_pso(&mut self, desc: &ArkVkPsoRegistrationC) -> i32;
+    fn import_resource(&mut self, desc: &ArkVkResourceImportC) -> i32;
+    fn evict_resource(&mut self, resource_id: u64) -> i32;
     fn submit_pass(&mut self, submit: &ArkVkPassSubmitC, out_receipt: &mut ArkVkPassReceiptC) -> i32;
     fn last_receipt(&self, out_receipt: &mut ArkVkPassReceiptC) -> i32;
     fn last_receipt_json(&self) -> Result<String, i32>;
     fn shutdown(&mut self) {}
+}
+
+/// Typed result error from lazy D3D12 shared-handle export so non-shared UE5 resources fail closed
+/// cleanly to `NativeOnly(UnboundRealResource)` with `last_error: null` and `0` GPU submits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResourceExportError {
+    /// Resource was not created with `D3D12_HEAP_FLAG_SHARED` and cannot be exported zero-copy.
+    UnsharedResource(String),
+    /// Unexpected export failure (e.g. invalid pointer, LUID mismatch, Win32 failure).
+    Fatal(String),
 }
 
 /// Lazy D3D12 shared-handle exporter abstraction (live Win32 `ID3D12Device::CreateSharedHandle`
@@ -251,7 +273,7 @@ pub trait ResourceHandleExporter: Send {
         &mut self,
         resource_ptr: usize,
         known_kind: Option<ImportedResourceKind>,
-    ) -> Result<(AdapterLuid, ImportedResourceKind, OwnedWin32Handle), String>;
+    ) -> Result<(AdapterLuid, ImportedResourceKind, OwnedWin32Handle), ResourceExportError>;
 }
 
 // =============================================================================
@@ -401,6 +423,163 @@ pub fn resource_desc_to_imported_kind(rec: &ResourceDescRecord) -> Option<Import
     }
 }
 
+/// Builds an [`ArkVkResourceImportC`] descriptor from a validated `ark-swapchain-interop` resource kind.
+pub fn build_resource_import_c(
+    resource_id: u64,
+    generation: u64,
+    win32_handle: u64,
+    adapter_luid: AdapterLuid,
+    kind: ImportedResourceKind,
+) -> ArkVkResourceImportC {
+    match kind {
+        ImportedResourceKind::Buffer(buf) => ArkVkResourceImportC {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            resource_id,
+            generation,
+            win32_handle,
+            adapter_luid: adapter_luid.to_u64(),
+            import_kind: ARK_VK_IMPORT_KIND_BUFFER,
+            dxgi_format: 0,
+            width: 0,
+            height: 0,
+            depth_or_array_layers: 1,
+            mip_levels: 1,
+            sample_count: 1,
+            usage_flags: buf.usage.0,
+            size_bytes: buf.size_bytes,
+            initial_data: core::ptr::null(),
+            initial_data_len: 0,
+        },
+        ImportedResourceKind::Texture(tex) => ArkVkResourceImportC {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            resource_id,
+            generation,
+            win32_handle,
+            adapter_luid: adapter_luid.to_u64(),
+            import_kind: match tex.dimension {
+                TextureDimension::Tex2D => ARK_VK_IMPORT_KIND_TEXTURE_2D,
+                TextureDimension::Tex2DArray => ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY,
+                TextureDimension::Tex3D => ARK_VK_IMPORT_KIND_TEXTURE_3D,
+            },
+            dxgi_format: tex.format.as_dxgi(),
+            width: tex.width,
+            height: tex.height,
+            depth_or_array_layers: tex.depth_or_array_layers.max(1),
+            mip_levels: tex.mip_levels.max(1),
+            sample_count: tex.sample_count.max(1),
+            usage_flags: tex.usage.0,
+            size_bytes: tex.estimated_byte_size(),
+            initial_data: core::ptr::null(),
+            initial_data_len: 0,
+        },
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Rts0RootDescBinding {
+    visibility: u32,
+    shader_register: u32,
+    register_space: u32,
+}
+
+/// Decodes root descriptor slots (`RootCbv`/`RootSrv`/`RootUav`) from a standalone or DXBC-wrapped
+/// `RTS0` root-signature blob so `Set*RootConstantBufferView`/`SRV`/`UAV(root_param_index, va)`
+/// maps accurately to Vulkan `(set, binding)`.
+fn parse_rts0_root_descriptors(data: &[u8]) -> Vec<Option<Rts0RootDescBinding>> {
+    fn r_u32(b: &[u8], off: usize) -> Option<u32> {
+        let s = b.get(off..off.checked_add(4)?)?;
+        Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    }
+    let payload = if data.len() >= 32 && &data[0..4] == b"DXBC" {
+        let part_count = r_u32(data, 28).unwrap_or(0) as usize;
+        let mut found = None;
+        for i in 0..part_count {
+            let Some(off) = r_u32(data, 32 + i * 4).map(|v| v as usize) else {
+                break;
+            };
+            if data.get(off..off + 4) == Some(b"RTS0") {
+                if let Some(sz) = r_u32(data, off + 4).map(|v| v as usize) {
+                    found = data.get(off + 8..off + 8 + sz);
+                }
+                break;
+            }
+        }
+        match found {
+            Some(p) => p,
+            None => return Vec::new(),
+        }
+    } else {
+        data
+    };
+    if payload.len() < 24 {
+        return Vec::new();
+    }
+    let version = r_u32(payload, 0).unwrap_or(0);
+    if version != 1 && version != 2 {
+        return Vec::new();
+    }
+    let num_params = (r_u32(payload, 4).unwrap_or(0) as usize).min(256);
+    let params_off = r_u32(payload, 8).unwrap_or(0) as usize;
+    let mut out = Vec::with_capacity(num_params);
+    for i in 0..num_params {
+        let entry = params_off.saturating_add(i * 12);
+        let Some(param_type) = r_u32(payload, entry) else {
+            break;
+        };
+        let Some(visibility) = r_u32(payload, entry + 4) else {
+            break;
+        };
+        let Some(data_off) = r_u32(payload, entry + 8).map(|v| v as usize) else {
+            break;
+        };
+        // D3D12_ROOT_PARAMETER_TYPE_CBV (2), SRV (3), UAV (4)
+        if matches!(param_type, 2 | 3 | 4) {
+            if let (Some(reg), Some(space)) = (r_u32(payload, data_off), r_u32(payload, data_off + 4))
+            {
+                out.push(Some(Rts0RootDescBinding {
+                    visibility,
+                    shader_register: reg,
+                    register_space: space,
+                }));
+                continue;
+            }
+        }
+        out.push(None);
+    }
+    out
+}
+
+/// Active root CBV/SRV/UAV buffer binding captured from a D3D12 command list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoundRootBuffer {
+    pub kind: RootBindKind,
+    pub root_param_index: u32,
+    pub resource_ptr: usize,
+    pub byte_offset: u64,
+    pub range_bytes: u64,
+}
+
+/// Active input-assembler vertex buffer slot captured from `IASetVertexBuffers`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoundVertexBuffer {
+    pub slot: u32,
+    pub resource_ptr: usize,
+    pub byte_offset: u64,
+    pub size_bytes: u64,
+    pub stride_bytes: u32,
+}
+
+/// Active input-assembler index buffer binding captured from `IASetIndexBuffer`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BoundIndexBuffer {
+    pub resource_ptr: usize,
+    pub byte_offset: u64,
+    pub size_bytes: u64,
+    pub dxgi_format: u32,
+}
+
 // =============================================================================
 // 5. Coordinator Data Types, Receipts & Telemetry Snapshot
 // =============================================================================
@@ -472,6 +651,11 @@ pub struct PassSubmissionRequest {
     pub args: [u32; 4],
     pub push_constants: Vec<u8>,
     pub referenced_resource_ptrs: Vec<usize>,
+    pub root_buffers: Vec<BoundRootBuffer>,
+    pub vertex_buffers: Vec<BoundVertexBuffer>,
+    pub index_buffer: Option<BoundIndexBuffer>,
+    pub rtv_resource_ptrs: Vec<(u32, usize)>,
+    pub dsv_resource_ptr: Option<usize>,
 }
 
 /// Outcome returned for each routed/executed pass.
@@ -525,6 +709,7 @@ pub struct RealShaderCutoverTelemetry {
     pub active: bool,
     pub registered_psos: usize,
     pub skipped_mesh_psos: u64,
+    pub unshared_resource_skips: u64,
     pub cutover_passes: u64,
     pub shadow_passes: u64,
     pub native_fallback_passes: u64,
@@ -544,10 +729,11 @@ impl RealShaderCutoverTelemetry {
             None => "null".to_owned(),
         };
         format!(
-            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
+            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"unshared_resource_skips":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
             self.active,
             self.registered_psos,
             self.skipped_mesh_psos,
+            self.unshared_resource_skips,
             self.cutover_passes,
             self.shadow_passes,
             self.native_fallback_passes,
@@ -568,6 +754,7 @@ struct TrackedD3d12Resource {
     resource_id: u64,
     dxgi_format: u32,
     kind: ImportedResourceKind,
+    is_shared: bool,
     debug_name: Option<String>,
 }
 
@@ -585,6 +772,10 @@ struct ClPassState {
     bound_rtvs: Vec<usize>,
     bound_dsv: Option<usize>,
     bound_resource_ptrs: BTreeSet<usize>,
+    gfx_root_buffers: BTreeMap<u32, BoundRootBuffer>,
+    comp_root_buffers: BTreeMap<u32, BoundRootBuffer>,
+    vertex_buffers: BTreeMap<u32, BoundVertexBuffer>,
+    index_buffer: Option<BoundIndexBuffer>,
     gfx_push_consts: Vec<u32>,
     comp_push_consts: Vec<u32>,
 }
@@ -598,7 +789,7 @@ pub struct RealShaderPassCoordinator {
     active: bool,
     backend: Option<Box<dyn VkPipelineBackend>>,
     exporter: Option<Box<dyn ResourceHandleExporter>>,
-    resource_table: Option<ImportedResourceTable<()>>,
+    resource_table: Option<ImportedResourceTable<u64>>,
     timeline_clock: Option<PassTimelineClock>,
     tracked_resources: HashMap<usize, TrackedD3d12Resource>,
     rtv_targets: HashMap<usize, TrackedViewTarget>,
@@ -607,6 +798,7 @@ pub struct RealShaderPassCoordinator {
     pso_ptr_to_hash: HashMap<usize, String>,
     registered_psos: HashMap<String, RegisteredClientPso>,
     skipped_mesh_psos: u64,
+    unshared_resource_skips: u64,
     shadow_rejected_psos: HashSet<String>,
     policies: HashMap<(String, String), PassPolicySpec>,
     auto_shadow_policies: HashSet<(String, String)>,
@@ -652,6 +844,7 @@ impl RealShaderPassCoordinator {
             pso_ptr_to_hash: HashMap::new(),
             registered_psos: HashMap::new(),
             skipped_mesh_psos: 0,
+            unshared_resource_skips: 0,
             shadow_rejected_psos: HashSet::new(),
             policies: HashMap::new(),
             auto_shadow_policies: HashSet::new(),
@@ -722,7 +915,8 @@ impl RealShaderPassCoordinator {
         let clock = PassTimelineClock::new(luid, 0)
             .map_err(|e| format!("PassTimelineClock init failed: {e}"))?;
         if let Some(mut old) = self.resource_table.take() {
-            let _ = old.drain_all();
+            let drained = old.drain_all();
+            self.evict_entries_from_backend(drained);
         }
         self.resource_table = Some(table);
         self.timeline_clock = Some(clock);
@@ -749,6 +943,7 @@ impl RealShaderPassCoordinator {
             active: self.is_active(),
             registered_psos: accepted_psos,
             skipped_mesh_psos: self.skipped_mesh_psos,
+            unshared_resource_skips: self.unshared_resource_skips,
             cutover_passes: self.cutover_passes,
             shadow_passes: self.shadow_passes,
             native_fallback_passes: self.native_fallback_passes,
@@ -786,11 +981,22 @@ impl RealShaderPassCoordinator {
         kind: ImportedResourceKind,
         debug_name: Option<String>,
     ) {
+        self.track_resource_shared(resource_ptr, kind, true, debug_name);
+    }
+
+    /// Records D3D12 resource metadata with explicit `D3D12_HEAP_FLAG_SHARED` eligibility.
+    pub fn track_resource_shared(
+        &mut self,
+        resource_ptr: usize,
+        kind: ImportedResourceKind,
+        is_shared: bool,
+        debug_name: Option<String>,
+    ) {
         let dxgi_format = match kind {
             ImportedResourceKind::Texture(ref tex) => tex.format.as_dxgi(),
             ImportedResourceKind::Buffer(_) => 0,
         };
-        self.track_resource_with_meta(resource_ptr, 0, dxgi_format, kind, debug_name);
+        self.track_resource_with_meta(resource_ptr, 0, dxgi_format, kind, is_shared, debug_name);
     }
 
     fn track_resource_with_meta(
@@ -799,6 +1005,7 @@ impl RealShaderPassCoordinator {
         explicit_resource_id: u64,
         dxgi_format: u32,
         kind: ImportedResourceKind,
+        is_shared: bool,
         debug_name: Option<String>,
     ) {
         if resource_ptr == 0 || self.tracked_resources.len() >= MAX_TRACKED_RESOURCES {
@@ -820,6 +1027,7 @@ impl RealShaderPassCoordinator {
                 resource_id,
                 dxgi_format,
                 kind,
+                is_shared,
                 debug_name,
             },
         );
@@ -828,7 +1036,14 @@ impl RealShaderPassCoordinator {
     /// Records a captured `ResourceDescRecord` lazily (metadata only, zero handle export).
     pub fn track_resource_desc(&mut self, rec: &ResourceDescRecord) {
         if let Some(kind) = resource_desc_to_imported_kind(rec) {
-            self.track_resource_with_meta(rec.ptr, rec.resource_id, rec.dxgi_format, kind, None);
+            self.track_resource_with_meta(
+                rec.ptr,
+                rec.resource_id,
+                rec.dxgi_format,
+                kind,
+                rec.is_shared(),
+                None,
+            );
         }
     }
 
@@ -876,11 +1091,25 @@ impl RealShaderPassCoordinator {
         }
     }
 
-    /// Invalidates a destroyed/recreated D3D12 resource and closes its imported NT handle immediately.
+    /// Evicts Vulkan-side imported handles BEFORE dropping the owning Win32 NT handles (`0` leaks).
+    fn evict_entries_from_backend(&mut self, entries: Vec<ImportedResourceEntry<u64>>) {
+        if let Some(backend) = self.backend.as_mut() {
+            for entry in &entries {
+                let _ = backend.evict_resource(entry.shared.resource_id);
+            }
+        }
+        drop(entries);
+    }
+
+    /// Invalidates a destroyed/recreated D3D12 resource and closes its Vulkan + Win32 handles immediately.
     pub fn invalidate_resource(&mut self, resource_ptr: usize) {
         self.tracked_resources.remove(&resource_ptr);
-        if let Some(table) = self.resource_table.as_mut() {
-            let _ = table.invalidate(resource_ptr as u64);
+        if let Some(entry) = self
+            .resource_table
+            .as_mut()
+            .and_then(|t| t.invalidate(resource_ptr as u64))
+        {
+            self.evict_entries_from_backend(vec![entry]);
         }
     }
 
@@ -1242,6 +1471,84 @@ impl RealShaderPassCoordinator {
         dst[start..end].copy_from_slice(&values[..copy_n]);
     }
 
+    pub fn on_cl_set_root_signature(&mut self, cl_id: usize, is_compute: bool) {
+        let state = self.cmd_lists.entry(cl_id).or_default();
+        if is_compute {
+            state.comp_root_buffers.clear();
+        } else {
+            state.gfx_root_buffers.clear();
+        }
+    }
+
+    pub fn on_cl_set_root_va(
+        &mut self,
+        cl_id: usize,
+        kind: RootBindKind,
+        root_param_index: u32,
+        resource_ptr: usize,
+        byte_offset: u64,
+        range_bytes: u64,
+    ) {
+        if resource_ptr == 0 {
+            return;
+        }
+        let state = self.cmd_lists.entry(cl_id).or_default();
+        let rec = BoundRootBuffer {
+            kind,
+            root_param_index,
+            resource_ptr,
+            byte_offset,
+            range_bytes,
+        };
+        if kind.is_compute() {
+            state.comp_root_buffers.insert(root_param_index, rec);
+        } else {
+            state.gfx_root_buffers.insert(root_param_index, rec);
+        }
+        if state.bound_resource_ptrs.len() < 128 {
+            state.bound_resource_ptrs.insert(resource_ptr);
+        }
+    }
+
+    pub fn on_cl_set_vertex_buffer(
+        &mut self,
+        cl_id: usize,
+        slot: u32,
+        resource_ptr: usize,
+        byte_offset: u64,
+        size_bytes: u64,
+        stride_bytes: u32,
+    ) {
+        let state = self.cmd_lists.entry(cl_id).or_default();
+        if resource_ptr == 0 {
+            state.vertex_buffers.remove(&slot);
+            return;
+        }
+        state.vertex_buffers.insert(
+            slot,
+            BoundVertexBuffer {
+                slot,
+                resource_ptr,
+                byte_offset,
+                size_bytes,
+                stride_bytes,
+            },
+        );
+        if state.bound_resource_ptrs.len() < 128 {
+            state.bound_resource_ptrs.insert(resource_ptr);
+        }
+    }
+
+    pub fn on_cl_set_index_buffer(&mut self, cl_id: usize, binding: Option<BoundIndexBuffer>) {
+        let state = self.cmd_lists.entry(cl_id).or_default();
+        state.index_buffer = binding;
+        if let Some(ib) = binding {
+            if ib.resource_ptr != 0 && state.bound_resource_ptrs.len() < 128 {
+                state.bound_resource_ptrs.insert(ib.resource_ptr);
+            }
+        }
+    }
+
     pub fn on_cl_bind_resource_ptr(&mut self, cl_id: usize, resource_ptr: usize) {
         if resource_ptr == 0 {
             return;
@@ -1260,7 +1567,18 @@ impl RealShaderPassCoordinator {
         op: DrawOpKind,
         args: [u32; 4],
     ) -> PassCutoverOutcome {
-        let (explicit_name, explicit_path, pso_ptr, rtvs, dsv, mut res_ptrs, push_words) = {
+        let (
+            explicit_name,
+            explicit_path,
+            pso_ptr,
+            rtvs,
+            dsv,
+            mut res_ptrs,
+            root_buffers,
+            vertex_buffers,
+            index_buffer,
+            push_words,
+        ) = {
             let Some(state) = self.cmd_lists.get(&cl_id) else {
                 let fallback_name = if op.is_compute() {
                     "compute_unscoped".to_owned()
@@ -1280,6 +1598,11 @@ impl RealShaderPassCoordinator {
                     args,
                     push_constants: Vec::new(),
                     referenced_resource_ptrs: Vec::new(),
+                    root_buffers: Vec::new(),
+                    vertex_buffers: Vec::new(),
+                    index_buffer: None,
+                    rtv_resource_ptrs: Vec::new(),
+                    dsv_resource_ptr: None,
                 });
             };
             let explicit_name = state.pass_stack.last().cloned();
@@ -1289,6 +1612,21 @@ impl RealShaderPassCoordinator {
             } else {
                 state.gfx_push_consts.clone()
             };
+            let root_buffers: Vec<BoundRootBuffer> = if op.is_compute() {
+                state.comp_root_buffers.values().copied().collect()
+            } else {
+                state.gfx_root_buffers.values().copied().collect()
+            };
+            let vertex_buffers: Vec<BoundVertexBuffer> = if op.is_compute() {
+                Vec::new()
+            } else {
+                state.vertex_buffers.values().copied().collect()
+            };
+            let index_buffer = if op.is_compute() {
+                None
+            } else {
+                state.index_buffer
+            };
             (
                 explicit_name,
                 explicit_path,
@@ -1296,6 +1634,9 @@ impl RealShaderPassCoordinator {
                 state.bound_rtvs.clone(),
                 state.bound_dsv,
                 state.bound_resource_ptrs.iter().copied().collect::<Vec<_>>(),
+                root_buffers,
+                vertex_buffers,
+                index_buffer,
                 push_words,
             )
         };
@@ -1310,10 +1651,12 @@ impl RealShaderPassCoordinator {
 
         let mut width = 64u32;
         let mut height = 64u32;
-        for &rtv in &rtvs {
+        let mut rtv_resource_ptrs = Vec::with_capacity(rtvs.len());
+        for (rt_idx, &rtv) in rtvs.iter().enumerate() {
             if let Some(target) = self.rtv_targets.get(&rtv) {
                 let res_ptr = target.resource_ptr;
                 if res_ptr != 0 {
+                    rtv_resource_ptrs.push((rt_idx as u32, res_ptr));
                     if !res_ptrs.contains(&res_ptr) {
                         res_ptrs.push(res_ptr);
                     }
@@ -1330,12 +1673,31 @@ impl RealShaderPassCoordinator {
                 }
             }
         }
+        let mut dsv_resource_ptr = None;
         if let Some(dsv_h) = dsv {
             if let Some(target) = self.dsv_targets.get(&dsv_h) {
                 let res_ptr = target.resource_ptr;
-                if res_ptr != 0 && !res_ptrs.contains(&res_ptr) {
-                    res_ptrs.push(res_ptr);
+                if res_ptr != 0 {
+                    dsv_resource_ptr = Some(res_ptr);
+                    if !res_ptrs.contains(&res_ptr) {
+                        res_ptrs.push(res_ptr);
+                    }
                 }
+            }
+        }
+        for rb in &root_buffers {
+            if rb.resource_ptr != 0 && !res_ptrs.contains(&rb.resource_ptr) {
+                res_ptrs.push(rb.resource_ptr);
+            }
+        }
+        for vb in &vertex_buffers {
+            if vb.resource_ptr != 0 && !res_ptrs.contains(&vb.resource_ptr) {
+                res_ptrs.push(vb.resource_ptr);
+            }
+        }
+        if let Some(ib) = index_buffer {
+            if ib.resource_ptr != 0 && !res_ptrs.contains(&ib.resource_ptr) {
+                res_ptrs.push(ib.resource_ptr);
             }
         }
 
@@ -1360,6 +1722,11 @@ impl RealShaderPassCoordinator {
             args,
             push_constants: push_bytes,
             referenced_resource_ptrs: res_ptrs,
+            root_buffers,
+            vertex_buffers,
+            index_buffer,
+            rtv_resource_ptrs,
+            dsv_resource_ptr,
         })
     }
 
@@ -1557,27 +1924,64 @@ impl RealShaderPassCoordinator {
             PassEligibilityC::ShadowVerify => {}
         }
 
-        // 6. Lazily export ONLY resources referenced by explicitly-configured Vulkan passes.
-        //    Auto-promoted live ShadowVerify passes execute against isolated Vulkan scratch
-        //    resources while native D3D12 owns all live UE5 resources untouched (avoids calling
-        //    CreateSharedHandle on non-shared UE5 heaps or transient placed resources).
-        let imported_count = if is_auto_shadow {
-            0
-        } else {
-            match self.ensure_pass_resources_exported(&req.referenced_resource_ptrs, req.frame_index) {
-                Ok(n) => n,
-                Err(err) => {
-                    self.last_error = Some(err);
-                    return self.record_native_fallback(
-                        req.frame_index,
-                        &req.pass_name,
-                        &pass_sig,
-                        &pso_hash,
-                        NativeFallbackReasonC::ExecutionFailed,
-                    );
-                }
+        // 6. Lazily export shared handles for ALL resources used by Vulkan-eligible passes
+        //    (`ShadowVerify` & `PixelExactCutover`), import them into `ark_vk_pipeline` via
+        //    `ark_vk_pipeline_import_resource`, and populate `ArkVkPassSubmitC::bound_resources`.
+        //    If ANY resource lacks `D3D12_HEAP_FLAG_SHARED` (cannot be exported zero-copy),
+        //    fail closed cleanly to `NativeOnly(UnboundRealResource)` with `last_error: null`
+        //    and `0` GPU submits (recording `unshared_resource_skips`).
+        let mut all_pass_ptrs = req.referenced_resource_ptrs.clone();
+        for rb in &req.root_buffers {
+            if rb.resource_ptr != 0 && !all_pass_ptrs.contains(&rb.resource_ptr) {
+                all_pass_ptrs.push(rb.resource_ptr);
+            }
+        }
+        for vb in &req.vertex_buffers {
+            if vb.resource_ptr != 0 && !all_pass_ptrs.contains(&vb.resource_ptr) {
+                all_pass_ptrs.push(vb.resource_ptr);
+            }
+        }
+        if let Some(ib) = req.index_buffer {
+            if ib.resource_ptr != 0 && !all_pass_ptrs.contains(&ib.resource_ptr) {
+                all_pass_ptrs.push(ib.resource_ptr);
+            }
+        }
+        for &(_, ptr) in &req.rtv_resource_ptrs {
+            if ptr != 0 && !all_pass_ptrs.contains(&ptr) {
+                all_pass_ptrs.push(ptr);
+            }
+        }
+        if let Some(ptr) = req.dsv_resource_ptr {
+            if ptr != 0 && !all_pass_ptrs.contains(&ptr) {
+                all_pass_ptrs.push(ptr);
+            }
+        }
+
+        let imported_count = match self.ensure_pass_resources_exported(&all_pass_ptrs, req.frame_index) {
+            Ok(n) => n,
+            Err(ResourceExportError::UnsharedResource(_)) => {
+                self.unshared_resource_skips = self.unshared_resource_skips.saturating_add(1);
+                return self.record_native_fallback(
+                    req.frame_index,
+                    &req.pass_name,
+                    &pass_sig,
+                    &pso_hash,
+                    NativeFallbackReasonC::UnboundRealResource,
+                );
+            }
+            Err(ResourceExportError::Fatal(err)) => {
+                self.last_error = Some(err);
+                return self.record_native_fallback(
+                    req.frame_index,
+                    &req.pass_name,
+                    &pass_sig,
+                    &pso_hash,
+                    NativeFallbackReasonC::ExecutionFailed,
+                );
             }
         };
+
+        let bound_resources_c = self.build_bound_resources_c(&req, &pso_entry.input);
 
         // 7. Issue monotonic `PassSyncToken` from `PassTimelineClock` (if initialized).
         let pass_id = self.next_pass_id;
@@ -1649,8 +2053,12 @@ impl RealShaderPassCoordinator {
             shader_sha256_len: pso_entry.input.shader_sha256.len() as u64,
             push_constants: slice_ptr(&req.push_constants[..push_len]),
             push_constants_len: push_len as u64,
-            bound_resources: core::ptr::null(),
-            bound_resource_count: 0,
+            bound_resources: if bound_resources_c.is_empty() {
+                core::ptr::null()
+            } else {
+                bound_resources_c.as_ptr()
+            },
+            bound_resource_count: bound_resources_c.len() as u32,
             _pad0: 0,
         };
 
@@ -1805,44 +2213,294 @@ impl RealShaderPassCoordinator {
         &mut self,
         resource_ptrs: &[usize],
         frame_index: u64,
-    ) -> Result<usize, String> {
+    ) -> Result<usize, ResourceExportError> {
         if resource_ptrs.is_empty() {
             return Ok(0);
         }
-        let Some(table) = self.resource_table.as_mut() else {
-            return Err("ImportedResourceTable uninitialized (D3D12 device LUID unavailable)".into());
-        };
-        let Some(exporter) = self.exporter.as_mut() else {
-            return Err("D3D12 ResourceHandleExporter unavailable".into());
-        };
+        // Fail closed cleanly if any tracked resource was created without D3D12_HEAP_FLAG_SHARED
+        // BEFORE making any COM CreateSharedHandle calls.
+        for &ptr in resource_ptrs {
+            if ptr == 0 {
+                continue;
+            }
+            if let Some(tracked) = self.tracked_resources.get(&ptr) {
+                if !tracked.is_shared {
+                    return Err(ResourceExportError::UnsharedResource(format!(
+                        "resource {ptr:#x} lacks D3D12_HEAP_FLAG_SHARED"
+                    )));
+                }
+            }
+        }
+        if self.resource_table.is_none() || self.exporter.is_none() {
+            // No live D3D12 exporter attached yet (offline unit-test or pre-device-ready):
+            // hardware GPU backends still hard-reject `bound_resource_count == 0` with
+            // `ARK_VK_ERR_UNBOUND_RESOURCE`.
+            return Ok(0);
+        }
+
         let mut exported_or_hit = 0usize;
         for &ptr in resource_ptrs {
             if ptr == 0 {
                 continue;
             }
             let res_id = ptr as u64;
-            if table.touch(res_id, frame_index).is_some() {
-                exported_or_hit += 1;
-                continue;
+            if let Some(table) = self.resource_table.as_mut() {
+                if table.touch(res_id, frame_index).is_some() {
+                    exported_or_hit += 1;
+                    continue;
+                }
             }
             let tracked = self.tracked_resources.get(&ptr);
             let known_kind = tracked.map(|t| t.kind);
             let debug_name = tracked.and_then(|t| t.debug_name.clone());
-            let (luid, kind, handle) = exporter.export_resource(ptr, known_kind)?;
-            table
-                .insert_or_replace(
-                    res_id,
-                    luid,
-                    kind,
-                    handle,
-                    (),
-                    frame_index,
-                    debug_name,
-                )
-                .map_err(|e| format!("resource {ptr:#x} import rejected: {e}"))?;
+            let (luid, kind, handle) = {
+                let exporter = self.exporter.as_mut().expect("exporter verified present");
+                exporter.export_resource(ptr, known_kind)?
+            };
+            let raw_handle_u64 = handle.as_raw_u64();
+            let (generation, replaced) = {
+                let table = self.resource_table.as_mut().expect("table verified present");
+                table
+                    .insert_or_replace(
+                        res_id,
+                        luid,
+                        kind,
+                        handle,
+                        0,
+                        frame_index,
+                        debug_name,
+                    )
+                    .map_err(|e| {
+                        ResourceExportError::Fatal(format!(
+                            "resource {ptr:#x} import rejected: {e}"
+                        ))
+                    })?
+            };
+            if let Some(old_entry) = replaced {
+                self.evict_entries_from_backend(vec![old_entry]);
+            }
+            let import_c = build_resource_import_c(res_id, generation, raw_handle_u64, luid, kind);
+            let rc = {
+                let Some(backend) = self.backend.as_mut() else {
+                    return Err(ResourceExportError::Fatal(
+                        "ark_vk_pipeline backend missing during import_resource".into(),
+                    ));
+                };
+                backend.import_resource(&import_c)
+            };
+            if rc != ARK_VK_OK {
+                if let Some(table) = self.resource_table.as_mut() {
+                    let _ = table.invalidate(res_id);
+                }
+                return Err(ResourceExportError::Fatal(format!(
+                    "ark_vk_pipeline_import_resource({ptr:#x}) failed rc={rc}"
+                )));
+            }
             exported_or_hit += 1;
         }
         Ok(exported_or_hit)
+    }
+
+    fn build_bound_resources_c(
+        &self,
+        req: &PassSubmissionRequest,
+        pso: &PsoRegistrationInput,
+    ) -> Vec<ArkVkBoundResourceC> {
+        let Some(table) = self.resource_table.as_ref() else {
+            return Vec::new();
+        };
+        let is_imported = |ptr: usize| -> Option<(u64, ImportedResourceKind)> {
+            if ptr == 0 {
+                return None;
+            }
+            let entry = table.get(ptr as u64)?;
+            Some((entry.shared.resource_id, entry.shared.kind))
+        };
+
+        let rts0_params = parse_rts0_root_descriptors(&pso.root_sig_rts0);
+        let mut out = Vec::new();
+        let mut fallback_cbv_reg = 0u32;
+        let mut fallback_srv_reg = 0u32;
+        let mut fallback_uav_reg = 0u32;
+
+        for rb in &req.root_buffers {
+            let Some((res_id, kind)) = is_imported(rb.resource_ptr) else {
+                continue;
+            };
+            let ImportedResourceKind::Buffer(buf_desc) = kind else {
+                continue;
+            };
+            let (base_kind, binding_base, fallback_reg) = match rb.kind {
+                RootBindKind::GraphicsCbv | RootBindKind::ComputeCbv => {
+                    let r = fallback_cbv_reg;
+                    fallback_cbv_reg += 1;
+                    (ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, ARK_VK_DIRECT_CBV_BINDING_BASE, r)
+                }
+                RootBindKind::GraphicsSrv | RootBindKind::ComputeSrv => {
+                    let r = fallback_srv_reg;
+                    fallback_srv_reg += 1;
+                    (ARK_VK_RESOURCE_KIND_STORAGE_BUFFER, ARK_VK_DIRECT_SRV_BINDING_BASE, r)
+                }
+                RootBindKind::GraphicsUav | RootBindKind::ComputeUav => {
+                    let r = fallback_uav_reg;
+                    fallback_uav_reg += 1;
+                    (ARK_VK_RESOURCE_KIND_STORAGE_BUFFER, ARK_VK_DIRECT_UAV_BINDING_BASE, r)
+                }
+                _ => continue,
+            };
+            let avail = buf_desc.size_bytes.saturating_sub(rb.byte_offset);
+            let range = if rb.range_bytes > 0 {
+                rb.range_bytes.min(avail)
+            } else {
+                avail
+            };
+            if range == 0 {
+                continue;
+            }
+            if let Some(Some(rp)) = rts0_params.get(rb.root_param_index as usize) {
+                let binding = binding_base.saturating_add(rp.shader_register);
+                if pso.kind == PsoKind::Graphics {
+                    match rp.visibility {
+                        1 => out.push(ArkVkBoundResourceC::imported(
+                            base_kind,
+                            rp.register_space,
+                            binding,
+                            0,
+                            res_id,
+                            rb.byte_offset,
+                            range,
+                        )),
+                        5 => out.push(ArkVkBoundResourceC::imported(
+                            base_kind,
+                            rp.register_space.saturating_add(1),
+                            binding,
+                            0,
+                            res_id,
+                            rb.byte_offset,
+                            range,
+                        )),
+                        _ => {
+                            out.push(ArkVkBoundResourceC::imported(
+                                base_kind,
+                                rp.register_space,
+                                binding,
+                                0,
+                                res_id,
+                                rb.byte_offset,
+                                range,
+                            ));
+                            out.push(ArkVkBoundResourceC::imported(
+                                base_kind,
+                                rp.register_space.saturating_add(1),
+                                binding,
+                                0,
+                                res_id,
+                                rb.byte_offset,
+                                range,
+                            ));
+                        }
+                    }
+                } else {
+                    out.push(ArkVkBoundResourceC::imported(
+                        base_kind,
+                        rp.register_space,
+                        binding,
+                        0,
+                        res_id,
+                        rb.byte_offset,
+                        range,
+                    ));
+                }
+            } else {
+                out.push(ArkVkBoundResourceC::imported(
+                    base_kind,
+                    0,
+                    binding_base.saturating_add(fallback_reg),
+                    0,
+                    res_id,
+                    rb.byte_offset,
+                    range,
+                ));
+            }
+        }
+
+        if pso.kind == PsoKind::Graphics {
+            for vb in &req.vertex_buffers {
+                let Some((res_id, ImportedResourceKind::Buffer(buf_desc))) =
+                    is_imported(vb.resource_ptr)
+                else {
+                    continue;
+                };
+                let avail = buf_desc.size_bytes.saturating_sub(vb.byte_offset);
+                let range = if vb.size_bytes > 0 {
+                    vb.size_bytes.min(avail)
+                } else {
+                    avail
+                };
+                if range > 0 {
+                    out.push(ArkVkBoundResourceC::imported(
+                        ARK_VK_RESOURCE_KIND_VERTEX_BUFFER,
+                        vb.slot,
+                        0,
+                        0,
+                        res_id,
+                        vb.byte_offset,
+                        range,
+                    ));
+                }
+            }
+            if let Some(ib) = req.index_buffer {
+                if let Some((res_id, ImportedResourceKind::Buffer(buf_desc))) =
+                    is_imported(ib.resource_ptr)
+                {
+                    let avail = buf_desc.size_bytes.saturating_sub(ib.byte_offset);
+                    let range = if ib.size_bytes > 0 {
+                        ib.size_bytes.min(avail)
+                    } else {
+                        avail
+                    };
+                    if range > 0 {
+                        out.push(ArkVkBoundResourceC::imported(
+                            ARK_VK_RESOURCE_KIND_INDEX_BUFFER,
+                            0,
+                            0,
+                            ib.dxgi_format,
+                            res_id,
+                            ib.byte_offset,
+                            range,
+                        ));
+                    }
+                }
+            }
+            for &(rt_idx, ptr) in &req.rtv_resource_ptrs {
+                if let Some((res_id, ImportedResourceKind::Texture(_))) = is_imported(ptr) {
+                    out.push(ArkVkBoundResourceC::imported(
+                        ARK_VK_RESOURCE_KIND_RENDER_TARGET,
+                        rt_idx,
+                        0,
+                        0,
+                        res_id,
+                        0,
+                        0,
+                    ));
+                }
+            }
+            if let Some(dsv_ptr) = req.dsv_resource_ptr {
+                if let Some((res_id, ImportedResourceKind::Texture(_))) = is_imported(dsv_ptr) {
+                    out.push(ArkVkBoundResourceC::imported(
+                        ARK_VK_RESOURCE_KIND_DEPTH_TARGET,
+                        0,
+                        0,
+                        0,
+                        res_id,
+                        0,
+                        0,
+                    ));
+                }
+            }
+        }
+
+        out
     }
 
     fn demote_policy(&mut self, pass_sig: &str, pso_hash: &str) {
@@ -1915,9 +2573,14 @@ impl RealShaderPassCoordinator {
         }
         self.shadow_passes_this_frame = 0;
         self.shadow_compile_attempts_this_frame = 0;
-        if let Some(table) = self.resource_table.as_mut() {
-            if frame_index > 0 && frame_index % 60 == 0 {
-                let _ = table.evict_stale(frame_index, DEFAULT_STALE_EVICT_FRAMES);
+        if frame_index > 0 && frame_index % 60 == 0 {
+            let stale = self
+                .resource_table
+                .as_mut()
+                .map(|t| t.evict_stale(frame_index, DEFAULT_STALE_EVICT_FRAMES))
+                .unwrap_or_default();
+            if !stale.is_empty() {
+                self.evict_entries_from_backend(stale);
             }
         }
         let should_flush = self.receipts_dirty
@@ -2014,10 +2677,15 @@ impl RealShaderPassCoordinator {
         Ok(total_receipts)
     }
 
-    /// Evicts and closes every imported Win32 NT shared handle immediately (`0` leaks).
+    /// Evicts and closes every imported Vulkan + Win32 NT shared handle immediately (`0` leaks).
     pub fn reset_resources(&mut self) {
-        if let Some(table) = self.resource_table.as_mut() {
-            let _ = table.drain_all();
+        let drained = self
+            .resource_table
+            .as_mut()
+            .map(ImportedResourceTable::drain_all)
+            .unwrap_or_default();
+        if !drained.is_empty() {
+            self.evict_entries_from_backend(drained);
         }
         self.cmd_lists.clear();
         self.rtv_targets.clear();
@@ -2075,17 +2743,20 @@ mod win_live {
         describe_d3d12_resource, export_existing_d3d12_resource_handle,
     };
     use ark_swapchain_interop::d3d12_resource_import::ImportedResourceKind;
-    use ark_swapchain_interop::{AdapterLuid, OwnedWin32Handle};
-    use windows::Win32::Graphics::Direct3D12::{ID3D12Device, ID3D12Resource};
+    use ark_swapchain_interop::{AdapterLuid, InteropError, OwnedWin32Handle};
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_HEAP_FLAG_SHARED, D3D12_HEAP_FLAGS, ID3D12Device, ID3D12Resource,
+    };
     use windows_core::{IUnknown, Interface};
 
     use super::{
         ARK_VK_ERR_BUFFER_TOO_SMALL, ARK_VK_OK, ARK_VK_SYM_ABI_VERSION, ARK_VK_SYM_CREATE,
-        ARK_VK_SYM_DESTROY, ARK_VK_SYM_LAST_RECEIPT, ARK_VK_SYM_LAST_RECEIPT_JSON,
-        ARK_VK_SYM_REGISTER_PSO, ARK_VK_SYM_SUBMIT_PASS, ArkVkPassReceiptC, ArkVkPassSubmitC,
-        ArkVkPipelineConfigC, ArkVkPipelineHandle, ArkVkPsoRegistrationC, PIPELINE_ABI_MAGIC,
-        PIPELINE_ABI_VERSION, RealShaderCutoverConfig, ResourceHandleExporter, VkPipelineBackend,
-        slice_ptr,
+        ARK_VK_SYM_DESTROY, ARK_VK_SYM_EVICT_RESOURCE, ARK_VK_SYM_IMPORT_RESOURCE,
+        ARK_VK_SYM_LAST_RECEIPT, ARK_VK_SYM_LAST_RECEIPT_JSON, ARK_VK_SYM_REGISTER_PSO,
+        ARK_VK_SYM_SUBMIT_PASS, ArkVkPassReceiptC, ArkVkPassSubmitC, ArkVkPipelineConfigC,
+        ArkVkPipelineHandle, ArkVkPsoRegistrationC, ArkVkResourceImportC, PIPELINE_ABI_MAGIC,
+        PIPELINE_ABI_VERSION, RealShaderCutoverConfig, ResourceExportError, ResourceHandleExporter,
+        VkPipelineBackend, slice_ptr,
     };
 
     type AbiVersionFn = unsafe extern "C" fn() -> u32;
@@ -2093,6 +2764,9 @@ mod win_live {
         unsafe extern "C" fn(*const ArkVkPipelineConfigC, *mut *mut ArkVkPipelineHandle) -> i32;
     type RegisterPsoFn =
         unsafe extern "C" fn(*mut ArkVkPipelineHandle, *const ArkVkPsoRegistrationC) -> i32;
+    type ImportResourceFn =
+        unsafe extern "C" fn(*mut ArkVkPipelineHandle, *const ArkVkResourceImportC) -> i32;
+    type EvictResourceFn = unsafe extern "C" fn(*mut ArkVkPipelineHandle, u64) -> i32;
     type SubmitPassFn = unsafe extern "C" fn(
         *mut ArkVkPipelineHandle,
         *const ArkVkPassSubmitC,
@@ -2180,12 +2854,14 @@ mod win_live {
         }
     }
 
-    /// Fail-closed dynamic loader for `ark_vk_pipeline.dll` (`'ARKV'` v1 C-ABI).
+    /// Fail-closed dynamic loader for `ark_vk_pipeline.dll` (`'ARKV'` v2 C-ABI).
     /// Destroys the pipeline handle strictly BEFORE `FreeLibrary`.
     pub struct ArkVkPipelineDll {
         handle: *mut ArkVkPipelineHandle,
         abi_version_fn: AbiVersionFn,
         register_pso_fn: RegisterPsoFn,
+        import_resource_fn: ImportResourceFn,
+        evict_resource_fn: EvictResourceFn,
         submit_pass_fn: SubmitPassFn,
         last_receipt_fn: LastReceiptFn,
         last_receipt_json_fn: LastReceiptJsonFn,
@@ -2218,6 +2894,10 @@ mod win_live {
                 unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_CREATE)?) };
             let register_pso_fn: RegisterPsoFn =
                 unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_REGISTER_PSO)?) };
+            let import_resource_fn: ImportResourceFn =
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_IMPORT_RESOURCE)?) };
+            let evict_resource_fn: EvictResourceFn =
+                unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_EVICT_RESOURCE)?) };
             let submit_pass_fn: SubmitPassFn =
                 unsafe { std::mem::transmute(module.symbol(ARK_VK_SYM_SUBMIT_PASS)?) };
             let last_receipt_fn: LastReceiptFn =
@@ -2260,6 +2940,8 @@ mod win_live {
                 handle,
                 abi_version_fn,
                 register_pso_fn,
+                import_resource_fn,
+                evict_resource_fn,
                 submit_pass_fn,
                 last_receipt_fn,
                 last_receipt_json_fn,
@@ -2279,6 +2961,20 @@ mod win_live {
                 return super::ARK_VK_ERR_NULL_PTR;
             }
             unsafe { (self.register_pso_fn)(self.handle, desc) }
+        }
+
+        fn import_resource(&mut self, desc: &ArkVkResourceImportC) -> i32 {
+            if self.handle.is_null() {
+                return super::ARK_VK_ERR_NULL_PTR;
+            }
+            unsafe { (self.import_resource_fn)(self.handle, desc) }
+        }
+
+        fn evict_resource(&mut self, resource_id: u64) -> i32 {
+            if self.handle.is_null() {
+                return super::ARK_VK_ERR_NULL_PTR;
+            }
+            unsafe { (self.evict_resource_fn)(self.handle, resource_id) }
         }
 
         fn submit_pass(
@@ -2371,9 +3067,11 @@ mod win_live {
             &mut self,
             resource_ptr: usize,
             known_kind: Option<ImportedResourceKind>,
-        ) -> Result<(AdapterLuid, ImportedResourceKind, OwnedWin32Handle), String> {
+        ) -> Result<(AdapterLuid, ImportedResourceKind, OwnedWin32Handle), ResourceExportError> {
             if resource_ptr < 0x1_0000 {
-                return Err(format!("invalid D3D12 resource pointer {resource_ptr:#x}"));
+                return Err(ResourceExportError::Fatal(format!(
+                    "invalid D3D12 resource pointer {resource_ptr:#x}"
+                )));
             }
             let resource: ID3D12Resource = unsafe {
                 let borrowed = core::mem::ManuallyDrop::new(IUnknown::from_raw(
@@ -2381,12 +3079,30 @@ mod win_live {
                 ));
                 borrowed
                     .cast::<ID3D12Resource>()
-                    .map_err(|e| format!("cast<ID3D12Resource>({resource_ptr:#x}) failed: {e}"))?
+                    .map_err(|e| {
+                        ResourceExportError::Fatal(format!(
+                            "cast<ID3D12Resource>({resource_ptr:#x}) failed: {e}"
+                        ))
+                    })?
             };
+            // Check D3D12_HEAP_FLAG_SHARED before calling CreateSharedHandle so non-shared
+            // UE5 resources fail closed cleanly without COM error noise.
+            let mut heap_flags = D3D12_HEAP_FLAGS(0);
+            if unsafe { resource.GetHeapProperties(None, Some(&mut heap_flags)) }.is_ok()
+                && (heap_flags & D3D12_HEAP_FLAG_SHARED).0 == 0
+            {
+                return Err(ResourceExportError::UnsharedResource(format!(
+                    "resource {resource_ptr:#x} heap_flags={:#x} lacks D3D12_HEAP_FLAG_SHARED",
+                    heap_flags.0
+                )));
+            }
             let kind = match known_kind {
                 Some(k) => k,
-                None => describe_d3d12_resource(&resource)
-                    .map_err(|e| format!("describe_d3d12_resource({resource_ptr:#x}) failed: {e}"))?,
+                None => describe_d3d12_resource(&resource).map_err(|e| {
+                    ResourceExportError::Fatal(format!(
+                        "describe_d3d12_resource({resource_ptr:#x}) failed: {e}"
+                    ))
+                })?,
             };
             let shared = export_existing_d3d12_resource_handle(
                 &self.device,
@@ -2397,7 +3113,18 @@ mod win_live {
                 kind,
                 None,
             )
-            .map_err(|e| format!("export_existing_d3d12_resource_handle({resource_ptr:#x}) failed: {e}"))?;
+            .map_err(|e| match e {
+                InteropError::Win32Api { code, .. }
+                    if code == 0x8007_0057u32 as i32 || code == 0x8007_0005u32 as i32 =>
+                {
+                    ResourceExportError::UnsharedResource(format!(
+                        "resource {resource_ptr:#x} rejected CreateSharedHandle ({e})"
+                    ))
+                }
+                other => ResourceExportError::Fatal(format!(
+                    "export_existing_d3d12_resource_handle({resource_ptr:#x}) failed: {other}"
+                )),
+            })?;
             Ok((shared.adapter_luid, shared.kind, shared.handle))
         }
     }
@@ -2719,6 +3446,79 @@ pub(crate) fn on_cl_set_root_32bit_constants(
 }
 
 #[cfg(windows)]
+pub(crate) fn on_cl_set_root_signature(cl_id: usize, is_compute: bool) {
+    if !is_active() {
+        return;
+    }
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    if let Some(c) = g.as_mut() {
+        c.on_cl_set_root_signature(cl_id, is_compute);
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn on_cl_set_root_va(
+    cl_id: usize,
+    kind: RootBindKind,
+    root_param_index: u32,
+    resource_ptr: usize,
+    byte_offset: u64,
+    range_bytes: u64,
+) {
+    if !is_active() {
+        return;
+    }
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    if let Some(c) = g.as_mut() {
+        c.on_cl_set_root_va(
+            cl_id,
+            kind,
+            root_param_index,
+            resource_ptr,
+            byte_offset,
+            range_bytes,
+        );
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn on_cl_set_vertex_buffer(
+    cl_id: usize,
+    slot: u32,
+    resource_ptr: usize,
+    byte_offset: u64,
+    size_bytes: u64,
+    stride_bytes: u32,
+) {
+    if !is_active() {
+        return;
+    }
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    if let Some(c) = g.as_mut() {
+        c.on_cl_set_vertex_buffer(
+            cl_id,
+            slot,
+            resource_ptr,
+            byte_offset,
+            size_bytes,
+            stride_bytes,
+        );
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn on_cl_set_index_buffer(cl_id: usize, binding: Option<BoundIndexBuffer>) {
+    if !is_active() {
+        return;
+    }
+    let mut g = lock_recover(&GLOBAL_COORDINATOR);
+    if let Some(c) = g.as_mut() {
+        c.on_cl_set_index_buffer(cl_id, binding);
+    }
+}
+
+#[cfg(windows)]
+#[allow(dead_code)]
 pub(crate) fn on_cl_bind_resource_ptr(cl_id: usize, resource_ptr: usize) {
     if !is_active() {
         return;
@@ -2783,6 +3583,10 @@ mod tests {
         abi: u32,
         psos: HashMap<String, (u32, String)>,
         policies: HashMap<(String, String), MockPolicy>,
+        imported: HashMap<u64, (u64, u32)>,
+        import_calls: Arc<AtomicUsize>,
+        evict_calls: Arc<AtomicUsize>,
+        last_bound_resources: Arc<Mutex<Vec<ArkVkBoundResourceC>>>,
         force_shadow_promote_error: HashMap<String, i32>,
         force_submit_error: Option<i32>,
         force_bad_receipt_magic: bool,
@@ -2802,6 +3606,10 @@ mod tests {
                     abi: PIPELINE_ABI_VERSION,
                     psos: HashMap::new(),
                     policies: HashMap::new(),
+                    imported: HashMap::new(),
+                    import_calls: Arc::new(AtomicUsize::new(0)),
+                    evict_calls: Arc::new(AtomicUsize::new(0)),
+                    last_bound_resources: Arc::new(Mutex::new(Vec::new())),
                     force_shadow_promote_error: HashMap::new(),
                     force_submit_error: None,
                     force_bad_receipt_magic: false,
@@ -2820,6 +3628,27 @@ mod tests {
     impl VkPipelineBackend for MockPipelineBackend {
         fn abi_version(&self) -> u32 {
             self.abi
+        }
+
+        fn import_resource(&mut self, desc: &ArkVkResourceImportC) -> i32 {
+            if desc.magic != PIPELINE_ABI_MAGIC || desc.abi_version != PIPELINE_ABI_VERSION {
+                return ARK_VK_ERR_ABI_MISMATCH;
+            }
+            if desc.resource_id == 0 {
+                return ARK_VK_ERR_INVALID_ARG;
+            }
+            self.import_calls.fetch_add(1, Ordering::AcqRel);
+            self.imported.insert(desc.resource_id, (desc.generation, desc.import_kind));
+            ARK_VK_OK
+        }
+
+        fn evict_resource(&mut self, resource_id: u64) -> i32 {
+            if resource_id == 0 {
+                return ARK_VK_ERR_INVALID_ARG;
+            }
+            self.evict_calls.fetch_add(1, Ordering::AcqRel);
+            self.imported.remove(&resource_id);
+            ARK_VK_OK
         }
 
         fn register_pso(&mut self, desc: &ArkVkPsoRegistrationC) -> i32 {
@@ -2876,6 +3705,17 @@ mod tests {
             if let Some(err) = self.force_submit_error {
                 return err;
             }
+            let bound_slice = if !submit.bound_resources.is_null() && submit.bound_resource_count > 0 {
+                unsafe {
+                    core::slice::from_raw_parts(
+                        submit.bound_resources,
+                        submit.bound_resource_count as usize,
+                    )
+                }
+            } else {
+                &[]
+            };
+            *self.last_bound_resources.lock().unwrap() = bound_slice.to_vec();
             let pass_name = read_c_slice(submit.pass_name_utf8, submit.pass_name_len);
             let pass_sig = read_c_slice(submit.pass_signature_utf8, submit.pass_signature_len);
             let pso_hash = read_c_slice(submit.pso_hash_utf8, submit.pso_hash_len);
@@ -2971,6 +3811,7 @@ mod tests {
         next_handle: isize,
         export_calls: Arc<AtomicUsize>,
         fail_export: bool,
+        unshared_ptrs: HashSet<usize>,
     }
 
     impl MockResourceExporter {
@@ -2983,6 +3824,7 @@ mod tests {
                     next_handle: 0x4000,
                     export_calls: Arc::clone(&calls),
                     fail_export: false,
+                    unshared_ptrs: HashSet::new(),
                 },
                 calls,
             )
@@ -2996,12 +3838,19 @@ mod tests {
 
         fn export_resource(
             &mut self,
-            _resource_ptr: usize,
+            resource_ptr: usize,
             known_kind: Option<ImportedResourceKind>,
-        ) -> Result<(AdapterLuid, ImportedResourceKind, OwnedWin32Handle), String> {
+        ) -> Result<(AdapterLuid, ImportedResourceKind, OwnedWin32Handle), ResourceExportError> {
             self.export_calls.fetch_add(1, Ordering::AcqRel);
+            if self.unshared_ptrs.contains(&resource_ptr) {
+                return Err(ResourceExportError::UnsharedResource(format!(
+                    "simulated unshared D3D12 resource {resource_ptr:#x}"
+                )));
+            }
             if self.fail_export {
-                return Err("simulated CreateSharedHandle failure".into());
+                return Err(ResourceExportError::Fatal(
+                    "simulated CreateSharedHandle failure".into(),
+                ));
             }
             let kind = known_kind.unwrap_or_else(|| {
                 ImportedResourceKind::Texture(SharedD3d12TextureDesc::new_2d(
@@ -3014,7 +3863,7 @@ mod tests {
             let raw = self.next_handle;
             self.next_handle += 4;
             let handle = OwnedWin32Handle::new_mock(raw, SharedHandleKind::D3d12Resource)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| ResourceExportError::Fatal(e.to_string()))?;
             Ok((self.return_luid, kind, handle))
         }
     }
@@ -3054,6 +3903,14 @@ mod tests {
         assert_eq!(offset_of!(ArkVkPipelineConfigC, cache_dir_utf8), 16);
         assert_eq!(offset_of!(ArkVkPipelineConfigC, icd_path_utf8), 32);
         assert_eq!(offset_of!(ArkVkPipelineConfigC, allow_cpu_scratch), 48);
+
+        assert_eq!(size_of::<ArkVkResourceImportC>(), 96);
+        assert_eq!(offset_of!(ArkVkResourceImportC, resource_id), 8);
+        assert_eq!(offset_of!(ArkVkResourceImportC, win32_handle), 24);
+        assert_eq!(offset_of!(ArkVkResourceImportC, adapter_luid), 32);
+        assert_eq!(offset_of!(ArkVkResourceImportC, import_kind), 40);
+        assert_eq!(offset_of!(ArkVkResourceImportC, size_bytes), 72);
+        assert_eq!(offset_of!(ArkVkResourceImportC, initial_data), 80);
 
         assert_eq!(size_of::<ArkVkBoundResourceC>(), 40);
         assert_eq!(offset_of!(ArkVkBoundResourceC, vk_handle), 16);
@@ -3106,7 +3963,7 @@ mod tests {
         assert_eq!(coord.telemetry(), RealShaderCutoverTelemetry::default());
         assert_eq!(
             coord.telemetry().to_json(),
-            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
+            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"unshared_resource_skips":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
         );
 
         let on = RealShaderCutoverConfig::from_env_fn(|k| match k {
@@ -3486,6 +4343,7 @@ mod tests {
             sample_quality: 0,
             flags: 0x1 | 0x4,
             heap_type: Some(1),
+            heap_flags: 0,
             gpu_va_start: None,
             gpu_va_size: None,
         };
@@ -3506,6 +4364,7 @@ mod tests {
             sample_quality: 0,
             flags: 0x4,
             heap_type: Some(1),
+            heap_flags: 0,
             gpu_va_start: Some(0x1000_0000),
             gpu_va_size: Some(65536),
         };
@@ -3716,6 +4575,7 @@ mod tests {
             sample_quality: 0,
             flags: 0x1,
             heap_type: Some(1),
+            heap_flags: 0,
             gpu_va_start: None,
             gpu_va_size: None,
         });
@@ -4159,5 +5019,291 @@ mod tests {
         assert!(json.contains("\"last_error\":null"), "{json}");
         assert!(json.contains("\"executed_on_vulkan\":false"), "{json}");
         coord.detach();
+    }
+
+    #[test]
+    fn shared_d3d12_bindings_lazy_export_import_populate_bound_resources_and_evict_zero_leaks() {
+        let _lock = HANDLE_TEST_LOCK.lock().unwrap();
+        let handles_before = live_win32_handle_count();
+
+        let (mut backend, _, submits) = MockPipelineBackend::new();
+        backend.require_real_resources = true;
+        let import_calls = Arc::clone(&backend.import_calls);
+        let evict_calls = Arc::clone(&backend.evict_calls);
+        let last_bound = Arc::clone(&backend.last_bound_resources);
+
+        let (exporter, export_calls) = MockResourceExporter::new(TEST_LUID);
+        let mut coord = RealShaderPassCoordinator::new(
+            enabled_cfg(None),
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+        assert!(coord.is_active());
+
+        // Track 5 shared D3D12 resources (CBV, VB, IB, Color RT, Depth DSV) with D3D12_HEAP_FLAG_SHARED.
+        let shared_bit = crate::d3d12_capture::resources::D3D12_HEAP_FLAG_SHARED_BIT;
+        let cbv_ptr = 0x5000_0100usize;
+        let vb_ptr = 0x5000_0200usize;
+        let ib_ptr = 0x5000_0300usize;
+        let rt_ptr = 0x5000_0400usize;
+        let dsv_ptr = 0x5000_0500usize;
+        for (id, ptr, width) in [
+            (1u64, cbv_ptr, 4096u64),
+            (2u64, vb_ptr, 16384u64),
+            (3u64, ib_ptr, 2048u64),
+        ] {
+            coord.track_resource_desc(&ResourceDescRecord {
+                resource_id: id,
+                ptr,
+                origin: crate::d3d12_capture::ResourceOrigin::Committed,
+                dimension: ResourceDimension::Buffer,
+                width,
+                height: 1,
+                depth_or_array_size: 1,
+                mip_levels: 1,
+                dxgi_format: 0,
+                sample_count: 1,
+                sample_quality: 0,
+                flags: 0,
+                heap_type: Some(1),
+                heap_flags: shared_bit,
+                gpu_va_start: Some(ptr as u64),
+                gpu_va_size: Some(width),
+            });
+        }
+        coord.track_resource_desc(&ResourceDescRecord {
+            resource_id: 4,
+            ptr: rt_ptr,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension: ResourceDimension::Texture2D,
+            width: 1280,
+            height: 720,
+            depth_or_array_size: 1,
+            mip_levels: 1,
+            dxgi_format: dxgi_format::R8G8B8A8_UNORM,
+            sample_count: 1,
+            sample_quality: 0,
+            flags: 0x1,
+            heap_type: Some(1),
+            heap_flags: shared_bit,
+            gpu_va_start: None,
+            gpu_va_size: None,
+        });
+        coord.track_resource_desc(&ResourceDescRecord {
+            resource_id: 5,
+            ptr: dsv_ptr,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension: ResourceDimension::Texture2D,
+            width: 1280,
+            height: 720,
+            depth_or_array_size: 1,
+            mip_levels: 1,
+            dxgi_format: dxgi_format::D32_FLOAT,
+            sample_count: 1,
+            sample_quality: 0,
+            flags: 0x2,
+            heap_type: Some(1),
+            heap_flags: shared_bit,
+            gpu_va_start: None,
+            gpu_va_size: None,
+        });
+        coord.track_view_handle_with_meta(0xE100, rt_ptr, Some(4), dxgi_format::R8G8B8A8_UNORM, false);
+        coord.track_view_handle_with_meta(0xE200, dsv_ptr, Some(5), dxgi_format::D32_FLOAT, true);
+
+        coord.register_pso(sample_gfx_pso(0x9000, "pso_real_bind_gfx")).unwrap();
+        let pass_sig = canonical_pass_signature(
+            "Scene/BasePass",
+            PsoKind::Graphics,
+            &[dxgi_format::R8G8B8A8_UNORM],
+            Some(dxgi_format::D32_FLOAT),
+            1,
+        );
+        coord
+            .configure_pass_policy(PassPolicySpec {
+                pass_signature: pass_sig,
+                pso_hash: "pso_real_bind_gfx".into(),
+                desired_eligibility: PassEligibilityC::ShadowVerify,
+                e010_receipt: None,
+            })
+            .unwrap();
+
+        coord.on_present_frame(1);
+        coord.on_cl_reset(0x55, 0x9000);
+        coord.on_cl_begin_event(0x55, "Scene");
+        coord.on_cl_begin_event(0x55, "BasePass");
+        coord.on_cl_om_set_render_targets(0x55, &[0xE100], Some(0xE200));
+        coord.on_cl_set_root_va(0x55, RootBindKind::GraphicsCbv, 0, cbv_ptr, 256, 512);
+        coord.on_cl_set_vertex_buffer(0x55, 0, vb_ptr, 64, 4096, 40);
+        coord.on_cl_set_index_buffer(
+            0x55,
+            Some(BoundIndexBuffer {
+                resource_ptr: ib_ptr,
+                byte_offset: 16,
+                size_bytes: 512,
+                dxgi_format: 57, // R16_UINT
+            }),
+        );
+
+        let out = coord.on_cl_draw_or_dispatch(0x55, DrawOpKind::DrawIndexedInstanced, [6, 1, 0, 0]);
+        assert_eq!(out.decision, PassEligibilityC::ShadowVerify);
+        assert!(out.executed_on_vulkan);
+        assert_eq!(submits.load(Ordering::Acquire), 1);
+        assert_eq!(export_calls.load(Ordering::Acquire), 5);
+        assert_eq!(import_calls.load(Ordering::Acquire), 5);
+        assert_eq!(live_win32_handle_count(), handles_before + 5);
+
+        let bound = last_bound.lock().unwrap().clone();
+        assert_eq!(bound.len(), 5, "expected CBV + VB + IB + RT + DSV bound resources");
+        assert!(bound.iter().any(|r| {
+            r.kind == (ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER | ARK_VK_RESOURCE_FLAG_IMPORTED_ID)
+                && r.vk_handle == cbv_ptr as u64
+                && r.offset_or_layout == 256
+                && r.range_bytes == 512
+        }));
+        assert!(bound.iter().any(|r| {
+            r.kind == (ARK_VK_RESOURCE_KIND_VERTEX_BUFFER | ARK_VK_RESOURCE_FLAG_IMPORTED_ID)
+                && r.set == 0
+                && r.vk_handle == vb_ptr as u64
+                && r.offset_or_layout == 64
+                && r.range_bytes == 4096
+        }));
+        assert!(bound.iter().any(|r| {
+            r.kind == (ARK_VK_RESOURCE_KIND_INDEX_BUFFER | ARK_VK_RESOURCE_FLAG_IMPORTED_ID)
+                && r.array_element == 57
+                && r.vk_handle == ib_ptr as u64
+                && r.offset_or_layout == 16
+                && r.range_bytes == 512
+        }));
+        assert!(bound.iter().any(|r| {
+            r.kind == (ARK_VK_RESOURCE_KIND_RENDER_TARGET | ARK_VK_RESOURCE_FLAG_IMPORTED_ID)
+                && r.set == 0
+                && r.vk_handle == rt_ptr as u64
+        }));
+        assert!(bound.iter().any(|r| {
+            r.kind == (ARK_VK_RESOURCE_KIND_DEPTH_TARGET | ARK_VK_RESOURCE_FLAG_IMPORTED_ID)
+                && r.vk_handle == dsv_ptr as u64
+        }));
+
+        // Explicit invalidate evicts from backend + closes Win32 handle immediately.
+        coord.invalidate_resource(cbv_ptr);
+        assert_eq!(evict_calls.load(Ordering::Acquire), 1);
+        assert_eq!(live_win32_handle_count(), handles_before + 4);
+
+        // Detach evicts remaining 4 imported resources and leaks 0 Win32 handles.
+        coord.detach();
+        assert_eq!(evict_calls.load(Ordering::Acquire), 5);
+        assert_eq!(live_win32_handle_count(), handles_before);
+    }
+
+    #[test]
+    fn unshared_d3d12_resource_fails_closed_to_unbound_real_resource_with_zero_submits_and_counts_skips()
+    {
+        let _lock = HANDLE_TEST_LOCK.lock().unwrap();
+        let handles_before = live_win32_handle_count();
+
+        let (mut backend, _, submits) = MockPipelineBackend::new();
+        backend.require_real_resources = true;
+        let import_calls = Arc::clone(&backend.import_calls);
+        let (mut exporter, export_calls) = MockResourceExporter::new(TEST_LUID);
+        let exporter_unshared_ptr = 0x6000_0200usize;
+        exporter.unshared_ptrs.insert(exporter_unshared_ptr);
+
+        let mut coord = RealShaderPassCoordinator::new(
+            enabled_cfg(None),
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+
+        // Case A: tracked resource with heap_flags = 0 (not D3D12_HEAP_FLAG_SHARED) -> skipped before export!
+        let unshared_tracked_ptr = 0x6000_0100usize;
+        coord.track_resource_desc(&ResourceDescRecord {
+            resource_id: 10,
+            ptr: unshared_tracked_ptr,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension: ResourceDimension::Texture2D,
+            width: 1920,
+            height: 1080,
+            depth_or_array_size: 1,
+            mip_levels: 1,
+            dxgi_format: dxgi_format::R8G8B8A8_UNORM,
+            sample_count: 1,
+            sample_quality: 0,
+            flags: 0x1,
+            heap_type: Some(1),
+            heap_flags: 0, // NOT shared!
+            gpu_va_start: None,
+            gpu_va_size: None,
+        });
+        coord.track_view_handle_with_meta(
+            0xF800,
+            unshared_tracked_ptr,
+            Some(10),
+            dxgi_format::R8G8B8A8_UNORM,
+            false,
+        );
+        coord.track_view_handle_with_meta(
+            0xF801,
+            exporter_unshared_ptr,
+            Some(11),
+            dxgi_format::R8G8B8A8_UNORM,
+            false,
+        );
+
+        coord.register_pso(sample_gfx_pso(0x9500, "pso_unshared_test")).unwrap();
+        let sig = canonical_pass_signature(
+            "Scene/UnsharedPass",
+            PsoKind::Graphics,
+            &[dxgi_format::R8G8B8A8_UNORM],
+            Some(dxgi_format::D32_FLOAT),
+            1,
+        );
+        coord
+            .configure_pass_policy(PassPolicySpec {
+                pass_signature: sig,
+                pso_hash: "pso_unshared_test".into(),
+                desired_eligibility: PassEligibilityC::ShadowVerify,
+                e010_receipt: None,
+            })
+            .unwrap();
+
+        coord.on_present_frame(1);
+        coord.on_cl_reset(0x66, 0x9500);
+        coord.on_cl_begin_event(0x66, "Scene");
+        coord.on_cl_begin_event(0x66, "UnsharedPass");
+        coord.on_cl_om_set_render_targets(0x66, &[0xF800], None);
+
+        let out_a = coord.on_cl_draw_or_dispatch(0x66, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out_a.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(out_a.fallback_reason, NativeFallbackReasonC::UnboundRealResource);
+        assert!(!out_a.executed_on_vulkan);
+        assert!(!out_a.replaced_native);
+        assert_eq!(out_a.timeline_fence_value, 0);
+        assert_eq!(submits.load(Ordering::Acquire), 0);
+        assert_eq!(export_calls.load(Ordering::Acquire), 0);
+        assert_eq!(import_calls.load(Ordering::Acquire), 0);
+
+        // Case B: untracked resource whose exporter reports ResourceExportError::UnsharedResource.
+        coord.on_cl_om_set_render_targets(0x66, &[0xF801], None);
+        let out_b = coord.on_cl_draw_or_dispatch(0x66, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out_b.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(out_b.fallback_reason, NativeFallbackReasonC::UnboundRealResource);
+        assert!(!out_b.executed_on_vulkan);
+        assert_eq!(submits.load(Ordering::Acquire), 0);
+        assert_eq!(import_calls.load(Ordering::Acquire), 0);
+
+        let tel = coord.telemetry();
+        assert_eq!(tel.unshared_resource_skips, 2);
+        assert_eq!(
+            tel.last_error, None,
+            "unshared D3D12 resource skips must keep last_error: null"
+        );
+        assert_eq!(tel.shadow_passes, 0);
+        assert_eq!(tel.native_fallback_passes, 2);
+        let json = tel.to_json();
+        assert!(json.contains("\"unshared_resource_skips\":2"), "{json}");
+        assert!(json.contains("\"last_error\":null"), "{json}");
+
+        coord.detach();
+        assert_eq!(live_win32_handle_count(), handles_before);
     }
 }
