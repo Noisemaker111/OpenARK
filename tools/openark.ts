@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 // openark.ts — OpenARK's root CLI, engine selection, and command registry. See docs/CLI.md.
-import { existsSync, statSync } from "node:fs";
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cmdHandoff, handoffUsage } from "./openark-handoff";
@@ -475,6 +475,8 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   verify: { blurb: "remote cargo test (+xwin) for one crate, summary only", usage: "openark verify <crate|path> [--engine=asa|ase] [--xwin] [--local] [--dry-run] [--json]" },
   search: { blurb: "capped regex search over repo files (one dialect for rg/grep/Select-String)", usage: "openark search <pattern> [path...] [--max=N] [--files] [--json]" },
   env: { blurb: "local + compute + GPU (+ optional dev-box) environment facts, one call", usage: "openark env [--remote] [--json]" },
+  "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--json]" },
+  "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -785,6 +787,264 @@ async function cmdPack(args: string[], root?: string): Promise<number> {
   return 0;
 }
 
+// ---------- prune-worktrees & fast-check ----------
+
+export interface WorktreeEntry {
+  path: string;
+  head: string | null;
+  /** Short branch name (`refs/heads/` stripped), or null for detached/bare entries. */
+  branch: string | null;
+  bare: boolean;
+  detached: boolean;
+  locked: boolean;
+  prunableByGit: boolean;
+}
+
+/** Parses `git worktree list --porcelain` blocks (blank-line separated). */
+export function parseWorktreeListPorcelain(text: string): WorktreeEntry[] {
+  const entries: WorktreeEntry[] = [];
+  let cur: WorktreeEntry | null = null;
+  const flush = () => {
+    if (cur) entries.push(cur);
+    cur = null;
+  };
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    if (!line) {
+      flush();
+      continue;
+    }
+    if (line.startsWith("worktree ")) {
+      flush();
+      cur = { path: line.slice("worktree ".length).trim(), head: null, branch: null, bare: false, detached: false, locked: false, prunableByGit: false };
+    } else if (!cur) {
+      continue;
+    } else if (line.startsWith("HEAD ")) cur.head = line.slice(5).trim();
+    else if (line.startsWith("branch ")) cur.branch = line.slice(7).trim().replace(/^refs\/heads\//, "");
+    else if (line === "bare") cur.bare = true;
+    else if (line === "detached") cur.detached = true;
+    else if (line.startsWith("locked")) cur.locked = true;
+    else if (line.startsWith("prunable")) cur.prunableByGit = true;
+  }
+  flush();
+  return entries;
+}
+
+/** Parses `git branch --merged <ref>` output into short branch names (strips `*`/`+` markers). */
+export function parseMergedBranches(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const raw of text.split(/\r?\n/)) {
+    const name = raw.trim().replace(/^[*+]\s+/, "");
+    if (name && !name.startsWith("(")) out.add(name);
+  }
+  return out;
+}
+
+export interface PruneSkip {
+  path: string;
+  branch: string | null;
+  reason: string;
+}
+
+function normWorktreePath(p: string): string {
+  return path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+}
+
+/**
+ * Fail-closed selection: a worktree is prunable ONLY when it has a branch that
+ * `git branch --merged main` reports (HEAD is an ancestor of `main`), its tree
+ * is 100% clean, it is unlocked, and it is neither the main checkout (first
+ * porcelain entry / `mainPath`) nor the currently running checkout.
+ */
+export function selectPrunableWorktrees(opts: {
+  worktrees: WorktreeEntry[];
+  mergedBranches: ReadonlySet<string> | string[];
+  mainPath?: string | null;
+  currentPath?: string | null;
+  isClean: (p: string) => boolean;
+  exists?: (p: string) => boolean;
+}): { prunable: WorktreeEntry[]; skipped: PruneSkip[] } {
+  const merged = opts.mergedBranches instanceof Set ? opts.mergedBranches : new Set(opts.mergedBranches);
+  const exists = opts.exists ?? (() => true);
+  const mainNorm = normWorktreePath(opts.mainPath ?? opts.worktrees[0]?.path ?? "");
+  const currentNorm = opts.currentPath ? normWorktreePath(opts.currentPath) : null;
+  const prunable: WorktreeEntry[] = [];
+  const skipped: PruneSkip[] = [];
+  for (const w of opts.worktrees) {
+    const skip = (reason: string) => skipped.push({ path: w.path, branch: w.branch, reason });
+    if (w.bare) skip("bare");
+    else if (w.locked) skip("locked");
+    else if (!w.branch || w.detached) skip("detached (no branch)");
+    else if (normWorktreePath(w.path) === mainNorm) skip("main checkout");
+    else if (currentNorm && normWorktreePath(w.path) === currentNorm) skip("current checkout");
+    else if (!merged.has(w.branch)) skip("unmerged");
+    else if (!exists(w.path)) skip("missing");
+    else if (!opts.isClean(w.path)) skip("dirty");
+    else prunable.push(w);
+  }
+  return { prunable, skipped };
+}
+
+/** Recursive byte size; symlinks/junctions are counted by their own size, never followed. */
+export function dirSizeBytes(root: string): number {
+  let total = 0;
+  const stack = [root];
+  while (stack.length) {
+    const dir = stack.pop() as string;
+    let entries: import("node:fs").Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      try {
+        const st = lstatSync(p);
+        if (st.isSymbolicLink() || !st.isDirectory()) total += st.size;
+        else stack.push(p);
+      } catch {
+        // vanished mid-scan — contributes nothing
+      }
+    }
+  }
+  return total;
+}
+
+function gitCapture(args: string[], cwd: string): { code: number; out: string } {
+  try {
+    const r = Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+    return { code: r.exitCode ?? 1, out: new TextDecoder().decode(r.stdout ?? new Uint8Array()) };
+  } catch (e) {
+    return { code: 1, out: String(e) };
+  }
+}
+
+async function cmdPruneWorktrees(args: string[]): Promise<number> {
+  const apply = args.includes("--apply");
+  const json = wantsJson(args);
+  const history = gitCapture(["rev-parse", "--show-toplevel"], process.cwd());
+  if (history.code !== 0) return commandError("prune-worktrees: not inside a git checkout", json);
+  const repoRoot = history.out.trim();
+  const list = gitCapture(["worktree", "list", "--porcelain"], repoRoot);
+  if (list.code !== 0) return commandError(`prune-worktrees: git worktree list failed (${list.out.trim().slice(0, 200)})`, json);
+  const mergedRun = gitCapture(["branch", "--merged", "main"], repoRoot);
+  if (mergedRun.code !== 0) return commandError("prune-worktrees: git branch --merged main failed (no local main branch?) — refusing to guess", json);
+  const worktrees = parseWorktreeListPorcelain(list.out);
+  const mergedBranches = parseMergedBranches(mergedRun.out);
+  const statusOf = (p: string) => gitCapture(["status", "--porcelain"], p);
+  const { prunable, skipped } = selectPrunableWorktrees({
+    worktrees,
+    mergedBranches,
+    mainPath: worktrees[0]?.path ?? repoRoot,
+    currentPath: repoRoot,
+    exists: (p) => existsSync(p),
+    isClean: (p) => {
+      const s = statusOf(p);
+      return s.code === 0 && s.out.trim() === "";
+    },
+  });
+  const candidates = prunable.map((w) => ({ path: w.path, branch: w.branch as string, sizeBytes: dirSizeBytes(w.path) }));
+  const totalBytes = candidates.reduce((a, c) => a + c.sizeBytes, 0);
+  const totalMiB = Math.round((totalBytes / (1024 * 1024)) * 10) / 10;
+  const failures: string[] = [];
+  if (apply) {
+    for (const c of candidates) {
+      // Re-verify at removal time: the tree may have been dirtied since planning.
+      const s = statusOf(c.path);
+      if (!existsSync(c.path) || s.code !== 0 || s.out.trim() !== "" || !mergedBranches.has(c.branch)) {
+        failures.push(`${c.path}: no longer clean+merged at removal time, kept`);
+        continue;
+      }
+      const rm = gitCapture(["worktree", "remove", c.path], repoRoot);
+      if (rm.code !== 0) {
+        failures.push(`${c.path}: git worktree remove failed (${rm.out.trim().slice(0, 200)})`);
+        continue;
+      }
+      const bd = gitCapture(["branch", "-d", c.branch], repoRoot);
+      if (bd.code !== 0) failures.push(`${c.branch}: worktree removed but git branch -d failed (${bd.out.trim().slice(0, 200)})`);
+    }
+  }
+  if (json) {
+    console.log(JSON.stringify({
+      dryRun: !apply,
+      apply,
+      count: candidates.length,
+      totalBytes,
+      totalMiB,
+      totalGiB: Math.round((totalBytes / (1024 * 1024 * 1024)) * 100) / 100,
+      prunable: candidates,
+      skipped,
+      ...(failures.length ? { failures } : {}),
+    }, null, 1));
+  } else if (apply) {
+    for (const c of candidates) console.log(`removed ${c.path} (${c.branch}, ${humanSize(c.sizeBytes)})`);
+    for (const f of failures) console.log(`kept: ${f}`);
+    console.log(`prune-worktrees: ${candidates.length - failures.length}/${candidates.length} pruned, ${totalMiB} MiB reclaimed`);
+  } else {
+    console.log(`prune-worktrees (dry-run): ${candidates.length} prunable worktree(s), ${totalMiB} MiB (${(totalBytes / (1024 * 1024 * 1024)).toFixed(2)} GiB) reclaimable — pass --apply to remove`);
+    for (const c of candidates) console.log(`  ${c.path}  ${c.branch}  ${humanSize(c.sizeBytes)}`);
+    const byReason = new Map<string, number>();
+    for (const s of skipped) byReason.set(s.reason, (byReason.get(s.reason) ?? 0) + 1);
+    console.log(`skipped ${skipped.length}: ${[...byReason.entries()].map(([r, n]) => `${r} ×${n}`).join(", ") || "none"}`);
+  }
+  return failures.length ? 1 : 0;
+}
+
+/** Canonical fast-check manifests: the `--lib`-checkable OpenARK workspaces (all carry `warnings = "deny"` lints where applicable). */
+export const FAST_CHECK_MANIFESTS = [
+  "asa-render/client/Cargo.toml",
+  "asa-render/crates/ark-dxil-vk/Cargo.toml",
+  "asa-render/crates/ark-swapchain-interop/Cargo.toml",
+  "asa-render/crates/ark-patcher/Cargo.toml",
+] as const;
+
+/**
+ * Fast canonical checks: `cargo check --lib` per workspace, NEVER toggling
+ * `RUSTFLAGS` (that busts every fingerprint and the kache/sccache hit rate;
+ * warning-clean workspaces deny warnings via `[lints.rust]` instead).
+ */
+export function fastCheckCommands(cwd: string, opts: { remote?: boolean } = {}): string[][] {
+  return FAST_CHECK_MANIFESTS.map((manifest) => {
+    const rel = path.relative(cwd, path.resolve(cwd, manifest)).replace(/\\/g, "/") || manifest;
+    const argv = ["cargo", "check", "--lib", "--manifest-path", rel];
+    return opts.remote ? ["compute", "run", "--no-paid", "--", ...argv] : argv;
+  });
+}
+
+async function cmdFastCheck(args: string[]): Promise<number> {
+  const remote = args.includes("--remote");
+  const dry = args.includes("--dry-run");
+  const json = wantsJson(args);
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const cmds = fastCheckCommands(root, { remote });
+  if (dry) {
+    if (json) console.log(JSON.stringify({ cwd: root, argv: cmds, rustflagsToggled: false }, null, 1));
+    else for (const c of cmds) console.log(c.join(" "));
+    return 0;
+  }
+  let allOk = true;
+  const runs: Array<{ argv: string[]; code: number; ok: boolean; warnings: number; errors: string[] }> = [];
+  for (const argv of cmds) {
+    if (!json) console.log(`$ ${argv.join(" ")}`);
+    const { code, out } = await runCapture(argv, root);
+    const s = summarizeCargoOutput(out);
+    const ok = code === 0 && s.ok;
+    allOk = allOk && ok;
+    runs.push({ argv, code, ok, warnings: s.warnings, errors: s.errors });
+    if (!json) {
+      console.log(`== ${ok ? "PASS" : "FAIL"} warnings=${s.warnings} (${argv[argv.length - 1]})`);
+      for (const e of s.errors) console.log(`   ${e}`);
+      if (!ok && !s.errors.length && code !== 0) {
+        for (const l of out.split(/\r?\n/).filter(Boolean).slice(-15)) console.log(`   ${l}`);
+      }
+    }
+  }
+  if (json) console.log(JSON.stringify({ ok: allOk, rustflagsToggled: false, runs }, null, 1));
+  else console.log(allOk ? "FAST-CHECK PASS" : "FAST-CHECK FAIL");
+  return allOk ? 0 : 1;
+}
+
 // ---------- main ----------
 
 export function suiteHelp(): string {
@@ -805,7 +1065,7 @@ export function suiteHelp(): string {
 
 const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
-  search: ["--max", "--files"], env: ["--remote"],
+  search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run"], "fast-check": ["--remote", "--dry-run"],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -851,7 +1111,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && cmd !== "handoff" && cmd !== "verify") {
+  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
   if (cmd !== "handoff") {
@@ -894,6 +1154,10 @@ export async function main(argv: string[]): Promise<number> {
       return cmdSearch(rest);
     case "env":
       return cmdEnv(rest);
+    case "prune-worktrees":
+      return cmdPruneWorktrees(rest);
+    case "fast-check":
+      return cmdFastCheck(rest);
   }
   return commandError(`missing command handler for ${cmd}`, json);
 }

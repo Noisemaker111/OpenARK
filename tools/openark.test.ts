@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { REGISTRY, compileSearch, findArtifacts, findMatchesInText, openarkRoots, parseSymbols, pickRepo, summarizeCargoOutput, verifyCommands } from "./openark.ts";
+import { FAST_CHECK_MANIFESTS, REGISTRY, compileSearch, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, openarkRoots, parseMergedBranches, parseSymbols, parseWorktreeListPorcelain, pickRepo, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands } from "./openark.ts";
 
 test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
@@ -160,6 +160,120 @@ describe("search", () => {
 
   test("no match returns empty", () => {
     expect(findMatchesInText("a.rs", "nothing here", "absent", 5)).toEqual([]);
+  });
+});
+
+describe("prune-worktrees", () => {
+  const porcelain = [
+    "worktree /repo",
+    "HEAD aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "branch refs/heads/main",
+    "",
+    "worktree /repo-wt-good",
+    "HEAD bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "branch refs/heads/t3/good",
+    "",
+    "worktree /repo-wt-dirty",
+    "HEAD cccccccccccccccccccccccccccccccccccccccc",
+    "branch refs/heads/t3/dirty",
+    "",
+    "worktree /repo-wt-unmerged",
+    "HEAD dddddddddddddddddddddddddddddddddddddddd",
+    "branch refs/heads/t3/unmerged",
+    "",
+    "worktree /repo-wt-current",
+    "HEAD eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "branch refs/heads/t3/current",
+    "",
+    "worktree /repo-wt-detached",
+    "HEAD ffffffffffffffffffffffffffffffffffffffff",
+    "detached",
+    "",
+    "worktree /repo-wt-locked",
+    "HEAD 1111111111111111111111111111111111111111",
+    "branch refs/heads/t3/locked",
+    "locked",
+    "",
+  ].join("\n");
+
+  test("parses porcelain blocks and merged branch lists", () => {
+    const wts = parseWorktreeListPorcelain(porcelain);
+    expect(wts).toHaveLength(7);
+    expect(wts[0]).toMatchObject({ path: "/repo", branch: "main" });
+    expect(wts[1]?.branch).toBe("t3/good");
+    expect(wts[5]).toMatchObject({ branch: null, detached: true });
+    expect(wts[6]?.locked).toBe(true);
+    expect(parseMergedBranches("+ t3/good\n* main\n  t3/dirty\n  t3/current\n  t3/locked\n")).toEqual(new Set(["t3/good", "main", "t3/dirty", "t3/current", "t3/locked"]));
+  });
+
+  test("selects only clean merged non-main non-current unlocked branched worktrees (fail-closed)", () => {
+    const { prunable, skipped } = selectPrunableWorktrees({
+      worktrees: parseWorktreeListPorcelain(porcelain),
+      mergedBranches: parseMergedBranches("+ t3/good\n* main\n  t3/dirty\n  t3/current\n  t3/locked\n"),
+      mainPath: "/repo",
+      currentPath: "/repo-wt-current",
+      isClean: (p) => !p.endsWith("-dirty"),
+    });
+    expect(prunable.map((w) => w.path)).toEqual(["/repo-wt-good"]);
+    const reasons = Object.fromEntries(skipped.map((s) => [s.path, s.reason]));
+    expect(reasons["/repo"]).toBe("main checkout");
+    expect(reasons["/repo-wt-dirty"]).toBe("dirty");
+    expect(reasons["/repo-wt-unmerged"]).toBe("unmerged");
+    expect(reasons["/repo-wt-current"]).toBe("current checkout");
+    expect(reasons["/repo-wt-detached"]).toBe("detached (no branch)");
+    expect(reasons["/repo-wt-locked"]).toBe("locked");
+  });
+
+  test("dirSizeBytes sums nested files", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-size-"));
+    try {
+      mkdirSync(path.join(root, "a", "b"), { recursive: true });
+      writeFileSync(path.join(root, "a", "x.bin"), "12345");
+      writeFileSync(path.join(root, "a", "b", "y.bin"), "123");
+      expect(dirSizeBytes(root)).toBe(8);
+      expect(dirSizeBytes(path.join(root, "missing"))).toBe(0);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("fast-check", () => {
+  test("canonical --lib checks over the four workspaces, never toggling RUSTFLAGS", () => {
+    expect(FAST_CHECK_MANIFESTS).toEqual([
+      "asa-render/client/Cargo.toml",
+      "asa-render/crates/ark-dxil-vk/Cargo.toml",
+      "asa-render/crates/ark-swapchain-interop/Cargo.toml",
+      "asa-render/crates/ark-patcher/Cargo.toml",
+    ]);
+    const local = fastCheckCommands("/repo");
+    expect(local).toHaveLength(4);
+    for (const [i, cmd] of local.entries()) {
+      expect(cmd.slice(0, 3)).toEqual(["cargo", "check", "--lib"]);
+      expect(cmd).toContain(FAST_CHECK_MANIFESTS[i]);
+      expect(cmd.join(" ")).not.toContain("RUSTFLAGS");
+    }
+    const remote = fastCheckCommands("/repo", { remote: true });
+    for (const cmd of remote) {
+      expect(cmd.slice(0, 4)).toEqual(["compute", "run", "--no-paid", "--"]);
+      expect(cmd).toContain("--lib");
+      expect(cmd.join(" ")).not.toContain("RUSTFLAGS");
+    }
+  });
+
+  test("CLI --dry-run previews commands without running cargo", () => {
+    const cwd = fileURLToPath(new URL("../", import.meta.url));
+    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
+    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
+    const dry = run("fast-check", "--dry-run", "--json");
+    expect(dry.exitCode).toBe(0);
+    const plan = JSON.parse(dry.stdout.toString());
+    expect(plan.rustflagsToggled).toBe(false);
+    expect(plan.argv).toHaveLength(4);
+    expect(plan.argv.join(" ")).not.toContain("RUSTFLAGS");
+    const help = run("prune-worktrees", "--help");
+    expect(help.exitCode).toBe(0);
+    expect(help.stdout.toString()).toContain("prune-worktrees");
   });
 });
 
