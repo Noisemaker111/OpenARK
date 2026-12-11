@@ -25,7 +25,8 @@ use windows::Win32::Graphics::Direct3D12::{
     D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0, D3D12_RESOURCE_BARRIER_FLAG_NONE,
     D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_DESC,
     D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-    D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE,
+    D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST,
+    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE,
     D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATES, D3D12_RESOURCE_TRANSITION_BARRIER,
     D3D12_SAMPLER_DESC, D3D12_SHADER_BYTECODE, D3D12_SHADER_RESOURCE_VIEW_DESC,
     D3D12_TEXTURE_COPY_LOCATION, D3D12_TEXTURE_COPY_LOCATION_0,
@@ -1644,6 +1645,240 @@ fn flush_d3d12_sync_at_present() {
     }
 }
 
+/// Phase 2 · Track 3d — spec-legal D3D12 `RENDER_TARGET`/`DEPTH_WRITE` ->
+/// `COMMON` decompression of shadow attachments before Vulkan reads them.
+///
+/// Root cause (proven by T3c `8976573`): mid-frame, UE5's bound RTV0 lives in
+/// `D3D12_RESOURCE_STATE_RENDER_TARGET` with NVIDIA DCC (delta color
+/// compression) enabled. Reading that shared heap from Vulkan
+/// (`copy_image_mip0` seed / native PNG readback in `live_bridge.rs`) without
+/// first transitioning to `D3D12_RESOURCE_STATE_COMMON` (`0`, which
+/// decompresses DCC) and flushing the D3D12 queue violates D3D12/Vulkan
+/// interop and kills the NVIDIA device (`ERROR_DEVICE_LOST` inside
+/// `copy_image_mip0` on `rt_R10G10B10A2_UNORM_934` at rung `seq=0..5`).
+/// Sampled/SRV resources need no such barrier: their promotable states decay
+/// to `COMMON` already. Only the non-promotable attachment states
+/// (`RENDER_TARGET`, `DEPTH_WRITE`) are transitioned here.
+///
+/// Hazard discipline:
+/// - Barriers NEVER go into UE's open recording command list (host-side
+///   barriers there desync UE RDG state tracking and crashed the client —
+///   see `append_pending_native_readbacks`). A dedicated list is submitted
+///   on the same registered DIRECT queue. Queue FIFO ordering makes this
+///   race-free: UE's not-yet-submitted open CL executes strictly after our
+///   restore barrier, and previously submitted work is already proven quiet
+///   by the T3c sync gate before the coordinator calls us.
+/// - Submission bypasses our own `ExecuteCommandLists` detour (original fn
+///   pointer) so decompress/restore does not trip the sync gate's
+///   not-quiet flag and starve later shadow passes this frame.
+/// - Bounded fence wait (`D3D12_FLUSH_WAIT_TIMEOUT_MS`) after both
+///   directions; any failure fails closed to native D3D12 (coordinator
+///   holds the pass native) and a best-effort restore is always attempted
+///   so no resource is ever left in `COMMON` under UE.
+pub struct DccDecompressGuard {
+    items: Vec<(ID3D12Resource, D3D12_RESOURCE_STATES)>,
+}
+
+/// Pure attachment plan: deduplicated `(resource_ptr, D3D12 state before)`
+/// pairs — color RTs are bound in `RENDER_TARGET`, the DSV in
+/// `DEPTH_WRITE`. Null/tiny pointers are dropped.
+fn dcc_attach_plan(rt_ptrs: &[usize], dsv_ptr: Option<usize>) -> Vec<(usize, D3D12_RESOURCE_STATES)> {
+    let mut out: Vec<(usize, D3D12_RESOURCE_STATES)> = Vec::new();
+    for &ptr in rt_ptrs {
+        if ptr >= 0x1_0000 && !out.iter().any(|&(p, _)| p == ptr) {
+            out.push((ptr, D3D12_RESOURCE_STATE_RENDER_TARGET));
+        }
+    }
+    if let Some(ptr) = dsv_ptr.filter(|&p| p >= 0x1_0000) {
+        if !out.iter().any(|&(p, _)| p == ptr) {
+            out.push((ptr, D3D12_RESOURCE_STATE_DEPTH_WRITE));
+        }
+    }
+    out
+}
+
+struct DccBarrierExecutor {
+    queue: ID3D12CommandQueue,
+    device: ID3D12Device,
+    fence: ID3D12Fence,
+    next_value: u64,
+}
+
+static DCC_BARRIER_EXECUTOR: Mutex<Option<DccBarrierExecutor>> = Mutex::new(None);
+
+/// Bounded fence wait shared by both transition directions.
+fn dcc_wait_fence(fence: &ID3D12Fence, value: u64) -> bool {
+    if unsafe { fence.GetCompletedValue() } >= value {
+        return true;
+    }
+    let ev = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+    if ev.is_null() {
+        return false;
+    }
+    let ok = unsafe { fence.SetEventOnCompletion(value, windows::Win32::Foundation::HANDLE(ev)) }.is_ok()
+        && unsafe { WaitForSingleObject(ev, D3D12_FLUSH_WAIT_TIMEOUT_MS) } == 0;
+    unsafe { CloseHandle(ev) };
+    ok
+}
+
+impl DccBarrierExecutor {
+    fn create(queue: ID3D12CommandQueue, device: ID3D12Device) -> Option<Self> {
+        let fence = unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }.ok()?;
+        Some(Self {
+            queue,
+            device,
+            fence,
+            next_value: 0,
+        })
+    }
+
+    /// Executes one barrier-only list on the DIRECT queue and bounded-waits
+    /// its fence. Returns `true` only when the GPU completed the barriers.
+    ///
+    /// A FRESH allocator+list is created per run and never Reset: our list's
+    /// vtable is hooked, and `detour_cl_reset` re-enters the coordinator
+    /// (`on_cl_reset` locks `GLOBAL_COORDINATOR`) — but the draw path calling
+    /// us already holds that exact mutex, so Reset deadlocks the render
+    /// thread (proven live: GameThread 120 s timeout after submit#0
+    /// EXECUTED, restore never returned). Create/Close/ResourceBarrier
+    /// detours are coordinator-free and proven safe. The bounded fence wait
+    /// makes dropping the allocator/list right after submission safe.
+    fn run_barriers(&mut self, items: &[(ID3D12Resource, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)]) -> bool {
+        if items.is_empty() {
+            return true;
+        }
+        let allocator = unsafe { self.device.CreateCommandAllocator::<ID3D12CommandAllocator>(D3D12_COMMAND_LIST_TYPE_DIRECT) };
+        let Ok(allocator) = allocator else { return false };
+        let list = unsafe { self.device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None) };
+        let Ok(list) = list else { return false };
+        for (res, before, after) in items {
+            unsafe { emit_native_transition(&list, res, *before, *after) };
+        }
+        if unsafe { list.Close() }.is_err() {
+            return false;
+        }
+        // Submit via the ORIGINAL ExecuteCommandLists (bypass our detour so
+        // the T3c sync gate does not latch not-quiet for this frame).
+        let queue_raw = self.queue.as_raw();
+        let vt = unsafe { *(queue_raw as *const *mut usize) };
+        let orig_addr = ORIG_QUEUE_EXECUTE_CMD_LISTS.lookup(vt as usize);
+        if orig_addr == 0 {
+            // No original captured for this queue's vtable: fail closed
+            // BEFORE any state change (barriers were only recorded host-side).
+            return false;
+        }
+        let mut list_raw = list.as_raw();
+        let orig: QueueExecuteCommandListsFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(queue_raw, 1, &mut list_raw) };
+        self.next_value = self.next_value.saturating_add(1);
+        let value = self.next_value;
+        if unsafe { self.queue.Signal(&self.fence, value) }.is_err() {
+            return false;
+        }
+        dcc_wait_fence(&self.fence, value)
+    }
+}
+
+/// Returns the cached barrier executor for the registered DIRECT queue
+/// (creating allocator/list/fence on first use or queue change).
+fn with_dcc_barrier_executor<R>(f: impl FnOnce(&mut DccBarrierExecutor) -> R) -> Option<R> {
+    let mut guard = DCC_BARRIER_EXECUTOR.lock().unwrap_or_else(|e| e.into_inner());
+    let need_create = match guard.as_ref() {
+        None => true,
+        Some(ex) => {
+            // DIRECT queue only: graphics CLs (and their RT writes) run there.
+            let queue_type = unsafe { ex.queue.GetDesc() }.Type;
+            queue_type != D3D12_COMMAND_LIST_TYPE_DIRECT
+        }
+    };
+    if need_create {
+        let queue = {
+            let syncs = D3D12_QUEUE_SYNCS.lock().unwrap_or_else(|e| e.into_inner());
+            syncs
+                .iter()
+                .find(|e| (unsafe { e.queue.GetDesc() }.Type) == D3D12_COMMAND_LIST_TYPE_DIRECT)
+                .map(|e| e.queue.clone())?
+        };
+        let mut dev_opt: Option<ID3D12Device> = None;
+        if unsafe { queue.GetDevice(&mut dev_opt) }.is_err() {
+            return None;
+        }
+        let device = dev_opt?;
+        *guard = DccBarrierExecutor::create(queue, device);
+    }
+    guard.as_mut().map(f)
+}
+
+fn dcc_cast_resources(plan: &[(usize, D3D12_RESOURCE_STATES)]) -> Option<Vec<(ID3D12Resource, D3D12_RESOURCE_STATES)>> {
+    let mut out = Vec::with_capacity(plan.len());
+    for &(ptr, state) in plan {
+        let borrowed = ManuallyDrop::new(unsafe { IUnknown::from_raw(ptr as *mut c_void) });
+        let res = borrowed.cast::<ID3D12Resource>().ok()?;
+        out.push((res, state));
+    }
+    Some(out)
+}
+
+/// Transitions every planned attachment `before -> COMMON` on a dedicated
+/// DIRECT-queue list and bounded-waits until DCC is decompressed. `None`
+/// (fail closed to native) on any failure; a best-effort restore runs first
+/// so resources are never left in `COMMON`.
+pub fn decompress_attachments_to_common(rt_ptrs: &[usize], dsv_ptr: Option<usize>) -> Option<DccDecompressGuard> {
+    let plan = dcc_attach_plan(rt_ptrs, dsv_ptr);
+    if plan.is_empty() {
+        return Some(DccDecompressGuard { items: Vec::new() });
+    }
+    // No DIRECT queue has ever been registered by the Execute detour: no
+    // D3D12 work has been submitted yet, so no D3D12 GPU writer (and no
+    // DCC-compressed RT contents) can exist — decompression is a no-op.
+    // This also keeps offline/mock routing tests (fake resource pointers,
+    // no live device) from ever touching COM. Once UE submits anything,
+    // the queue registers and every later pass takes the full path below.
+    let direct_registered = {
+        let syncs = D3D12_QUEUE_SYNCS.lock().unwrap_or_else(|e| e.into_inner());
+        syncs
+            .iter()
+            .any(|e| (unsafe { e.queue.GetDesc() }.Type) == D3D12_COMMAND_LIST_TYPE_DIRECT)
+    };
+    if !direct_registered {
+        return Some(DccDecompressGuard { items: Vec::new() });
+    }
+    let items = dcc_cast_resources(&plan)?;
+    let barriers: Vec<(ID3D12Resource, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)> = items
+        .iter()
+        .map(|(res, before)| (res.clone(), *before, D3D12_RESOURCE_STATE_COMMON))
+        .collect();
+    let ok = with_dcc_barrier_executor(|ex| ex.run_barriers(&barriers))?;
+    if !ok {
+        eprintln!("asa-client-prof: DCC decompress barrier did not complete; restoring COMMON->before and holding shadow native");
+        let restore: Vec<(ID3D12Resource, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)> = items
+            .iter()
+            .map(|(res, before)| (res.clone(), D3D12_RESOURCE_STATE_COMMON, *before))
+            .collect();
+        let _ = with_dcc_barrier_executor(|ex| ex.run_barriers(&restore));
+        return None;
+    }
+    Some(DccDecompressGuard { items })
+}
+
+/// Restores every decompressed attachment `COMMON -> before` and
+/// bounded-waits. Queue FIFO ordering guarantees UE's later-submitted CLs
+/// observe the restored state even if this wait times out (logged loudly).
+pub fn restore_attachments_from_common(guard: DccDecompressGuard) {
+    if guard.items.is_empty() {
+        return;
+    }
+    let barriers: Vec<(ID3D12Resource, D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)> = guard
+        .items
+        .iter()
+        .map(|(res, before)| (res.clone(), D3D12_RESOURCE_STATE_COMMON, *before))
+        .collect();
+    let ok = with_dcc_barrier_executor(|ex| ex.run_barriers(&barriers)).unwrap_or(false);
+    if !ok {
+        eprintln!("asa-client-prof: DCC restore barrier did not complete within bound (queue FIFO still orders it before UE submits)");
+    }
+}
+
 unsafe extern "system" fn detour_queue_execute_command_lists(
     queue: *mut c_void,
     num_lists: u32,
@@ -2485,7 +2720,12 @@ unsafe extern "system" fn detour_cl_execute_indirect(
 
 #[cfg(test)]
 mod cross_api_sync_tests {
-    use super::{queue_sync_quiet, sync_gate_allows, D3D12_FLUSH_WAIT_TIMEOUT_MS};
+    use windows::Win32::Graphics::Direct3D12::{
+        D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_DEPTH_WRITE,
+        D3D12_RESOURCE_STATE_RENDER_TARGET,
+    };
+
+    use super::{dcc_attach_plan, queue_sync_quiet, sync_gate_allows, D3D12_FLUSH_WAIT_TIMEOUT_MS};
 
     #[test]
     fn queue_quiet_requires_signalled_and_completed() {
@@ -2510,5 +2750,32 @@ mod cross_api_sync_tests {
         assert!(sync_gate_allows(true, Some(true)));
         // Bounded wait well inside a 60 FPS frame budget headroom.
         assert!(D3D12_FLUSH_WAIT_TIMEOUT_MS > 0 && D3D12_FLUSH_WAIT_TIMEOUT_MS <= 1000);
+    }
+
+    #[test]
+    fn dcc_plan_transitions_rt_and_dsv_from_non_promotable_states() {
+        // COMMON is the decompressed interop state (raw 0); attachments are
+        // bound in RENDER_TARGET / DEPTH_WRITE and must come from there.
+        assert_eq!(D3D12_RESOURCE_STATE_COMMON.0, 0);
+        assert_eq!(D3D12_RESOURCE_STATE_RENDER_TARGET.0, 0x4);
+        assert_eq!(D3D12_RESOURCE_STATE_DEPTH_WRITE.0, 0x10);
+        let plan = dcc_attach_plan(&[0x1_0000, 0x2_0000], Some(0x3_0000));
+        assert_eq!(
+            plan,
+            vec![
+                (0x1_0000, D3D12_RESOURCE_STATE_RENDER_TARGET),
+                (0x2_0000, D3D12_RESOURCE_STATE_RENDER_TARGET),
+                (0x3_0000, D3D12_RESOURCE_STATE_DEPTH_WRITE),
+            ]
+        );
+    }
+
+    #[test]
+    fn dcc_plan_dedups_and_drops_null_pointers() {
+        assert!(dcc_attach_plan(&[], None).is_empty());
+        assert!(dcc_attach_plan(&[0, 0x10], Some(0)).is_empty());
+        // Same resource as RT and DSV (or repeated MRT entries) transitions once.
+        let plan = dcc_attach_plan(&[0x1_0000, 0x1_0000], Some(0x1_0000));
+        assert_eq!(plan, vec![(0x1_0000, D3D12_RESOURCE_STATE_RENDER_TARGET)]);
     }
 }

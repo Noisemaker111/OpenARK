@@ -3344,6 +3344,33 @@ impl RealShaderPassCoordinator {
             _pad0: 0,
         };
 
+        // Phase 2 · Track 3d (DCC): transition the bound attachments
+        // RENDER_TARGET/DEPTH_WRITE -> COMMON on a dedicated D3D12 list and
+        // bounded-wait, so Vulkan reads DCC-decompressed pixels instead of
+        // dying with ERROR_DEVICE_LOST. Fail closed to native (before any
+        // Vulkan submit) when the transition cannot be proven complete.
+        let attached_rt_ptrs: Vec<usize> = req.rtv_resource_ptrs.iter().map(|&(_, p)| p).collect();
+        let decompress_guard = match decompress_attachments_for_vulkan(&attached_rt_ptrs, req.dsv_resource_ptr) {
+            Some(g) => Some(g),
+            None => {
+                static DCC_SKIP_LOG_COUNT: AtomicU64 = AtomicU64::new(0);
+                let n = DCC_SKIP_LOG_COUNT.fetch_add(1, Ordering::AcqRel);
+                if n < 16 {
+                    eprintln!(
+                        "asa-client-prof real_shader_cutover: shadow pass {} held native (#{n}): DCC COMMON transition not proven (Phase 2 Track 3d)",
+                        req.pass_name
+                    );
+                }
+                return self.record_native_fallback(
+                    req.frame_index,
+                    &req.pass_name,
+                    &pass_sig,
+                    &pso_hash,
+                    NativeFallbackReasonC::PassPolicyNativeOnly,
+                );
+            }
+        };
+
         let mut receipt_c = ArkVkPassReceiptC::default();
         Self::breadcrumb(
             CrashPhase::SubmitPass,
@@ -3366,6 +3393,11 @@ impl RealShaderPassCoordinator {
             };
             backend.submit_pass(&submit, &mut receipt_c)
         };
+        // Restore attachments COMMON -> RENDER_TARGET/DEPTH_WRITE before UE's
+        // next submitted CL runs (queue FIFO orders it), on every rc path.
+        if let Some(guard) = decompress_guard {
+            restore_attachments_after_vulkan(guard);
+        }
         // Copied upload-heap CBV snapshots were one-submit scratch: evict now
         // (ring contents are rewritten per frame; never reuse stale bytes).
         self.evict_pending_copy_imports();
@@ -4761,6 +4793,41 @@ pub fn note_d3d12_sync_pending(pending: bool) {
 fn sync_gate_not_quiet() -> bool {
     SYNC_GATE_NOT_QUIET.load(Ordering::Acquire)
 }
+
+/// Phase 2 · Track 3d DCC guard: while held, the pass's color RT(s)/DSV are
+/// in `D3D12_RESOURCE_STATE_COMMON` (NVIDIA DCC decompressed) so the bridge's
+/// Vulkan seed copy/native readback reads them spec-legally. Restored to
+/// `RENDER_TARGET`/`DEPTH_WRITE` immediately after the Vulkan submit.
+/// On non-Windows (offline tests, no D3D12) the guard is a no-op token.
+#[cfg(windows)]
+pub(crate) struct AttachmentDecompressGuard(crate::d3d12_capture::hooks::DccDecompressGuard);
+#[cfg(not(windows))]
+pub(crate) struct AttachmentDecompressGuard;
+
+#[cfg(windows)]
+fn decompress_attachments_for_vulkan(
+    rt_ptrs: &[usize],
+    dsv_ptr: Option<usize>,
+) -> Option<AttachmentDecompressGuard> {
+    crate::d3d12_capture::hooks::decompress_attachments_to_common(rt_ptrs, dsv_ptr)
+        .map(AttachmentDecompressGuard)
+}
+
+#[cfg(not(windows))]
+fn decompress_attachments_for_vulkan(
+    _rt_ptrs: &[usize],
+    _dsv_ptr: Option<usize>,
+) -> Option<AttachmentDecompressGuard> {
+    Some(AttachmentDecompressGuard)
+}
+
+#[cfg(windows)]
+fn restore_attachments_after_vulkan(guard: AttachmentDecompressGuard) {
+    crate::d3d12_capture::hooks::restore_attachments_from_common(guard.0);
+}
+
+#[cfg(not(windows))]
+fn restore_attachments_after_vulkan(_guard: AttachmentDecompressGuard) {}
 /// Latched from config at `attach()`; promotion additionally requires `CUTOVER_ACTIVE`.
 static PROMOTE_SHARED_HEAPS: AtomicBool = AtomicBool::new(false);
 static PROMOTED_SHARED_HEAPS: AtomicU64 = AtomicU64::new(0);
