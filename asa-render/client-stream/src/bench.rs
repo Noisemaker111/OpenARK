@@ -1,8 +1,8 @@
 //! Reproducible benchmarks with JSONL stage telemetry for UE 5.8.3 IoStore streaming.
 
-use crate::prefetch::{build_island_wp_cells, percentile, run_traversal_experiment, TraversalReport};
+use crate::prefetch::{TraversalReport, build_island_wp_cells, percentile, run_traversal_experiment};
 use crate::server::{LiveIoStoreServer, StreamHttpClient, WireCompression};
-use crate::utoc::{analyze_working_sets, load_paks_dir, BucketStats, IoStoreContainer};
+use crate::utoc::{BucketStats, IoStoreContainer, analyze_working_sets, load_paks_dir};
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -99,7 +99,10 @@ pub fn benchmark_zstd_on_real_iostore(containers: &[IoStoreContainer]) -> io::Re
     }
 
     if !oodle_samples.is_empty() {
-        results.push(measure_zstd_slice("ucas_oodle_blocks_already_compressed", &oodle_samples)?);
+        results.push(measure_zstd_slice(
+            "ucas_oodle_blocks_already_compressed",
+            &oodle_samples,
+        )?);
     }
     if !uncomp_samples.is_empty() {
         results.push(measure_zstd_slice("ucas_uncompressed_blocks_raw", &uncomp_samples)?);
@@ -204,12 +207,7 @@ pub fn run_full_benchmark(paks_dir: impl AsRef<Path>) -> io::Result<FullBenchSum
         .collect();
 
     // 1. Localhost (0 ms RTT) hardware/protocol floor benchmarks
-    let server_local = LiveIoStoreServer::start(
-        containers.clone(),
-        "127.0.0.1:0",
-        WireCompression::Passthrough,
-        0,
-    )?;
+    let server_local = LiveIoStoreServer::start(containers.clone(), "127.0.0.1:0", WireCompression::Passthrough, 0)?;
     let addr_local = server_local.addr;
 
     let mut localhost_benchmarks = Vec::new();
@@ -228,7 +226,14 @@ pub fn run_full_benchmark(paks_dir: impl AsRef<Path>) -> io::Result<FullBenchSum
         let wall_ms = t.elapsed().as_secs_f64() * 1000.0;
         lats.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let mb = total_bytes as f64 / (1024.0 * 1024.0);
-        emit_stage(run_id, "http_localhost_single_block", wall_ms, total_bytes as u64, total_bytes as u64, sample_blocks.len() as u64);
+        emit_stage(
+            run_id,
+            "http_localhost_single_block",
+            wall_ms,
+            total_bytes as u64,
+            total_bytes as u64,
+            sample_blocks.len() as u64,
+        );
         localhost_benchmarks.push(LatencyBenchReport {
             label: "localhost_http_keepalive_single_block".to_string(),
             blocks: sample_blocks.len(),
@@ -250,18 +255,22 @@ pub fn run_full_benchmark(paks_dir: impl AsRef<Path>) -> io::Result<FullBenchSum
         let t = Instant::now();
         for &(ci, bi) in &sample_blocks {
             let blk = containers[ci as usize].compression_blocks[bi as usize];
-            let (_buf, st) = client.fetch_ucas_range(
-                ci as usize,
-                blk.offset,
-                blk.offset + blk.compressed_size as u64 - 1,
-            )?;
+            let (_buf, st) =
+                client.fetch_ucas_range(ci as usize, blk.offset, blk.offset + blk.compressed_size as u64 - 1)?;
             lats.push(st.latency_us as f64 / 1000.0);
             total_bytes += st.raw_bytes;
         }
         let wall_ms = t.elapsed().as_secs_f64() * 1000.0;
         lats.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let mb = total_bytes as f64 / (1024.0 * 1024.0);
-        emit_stage(run_id, "http_localhost_range_206", wall_ms, total_bytes as u64, total_bytes as u64, sample_blocks.len() as u64);
+        emit_stage(
+            run_id,
+            "http_localhost_range_206",
+            wall_ms,
+            total_bytes as u64,
+            total_bytes as u64,
+            sample_blocks.len() as u64,
+        );
         localhost_benchmarks.push(LatencyBenchReport {
             label: "localhost_http_range_206_ue5_ias_style".to_string(),
             blocks: sample_blocks.len(),
@@ -289,7 +298,14 @@ pub fn run_full_benchmark(paks_dir: impl AsRef<Path>) -> io::Result<FullBenchSum
         let wall_ms = t.elapsed().as_secs_f64() * 1000.0;
         lats.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let mb = total_bytes as f64 / (1024.0 * 1024.0);
-        emit_stage(run_id, "http_localhost_batch32", wall_ms, total_bytes as u64, total_bytes as u64, sample_blocks.len() as u64);
+        emit_stage(
+            run_id,
+            "http_localhost_batch32",
+            wall_ms,
+            total_bytes as u64,
+            total_bytes as u64,
+            sample_blocks.len() as u64,
+        );
         localhost_benchmarks.push(LatencyBenchReport {
             label: "localhost_http_coalesced_batch32".to_string(),
             blocks: sample_blocks.len(),
@@ -333,7 +349,14 @@ pub fn run_full_benchmark(paks_dir: impl AsRef<Path>) -> io::Result<FullBenchSum
         let wall_ms = t.elapsed().as_secs_f64() * 1000.0;
         lats.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let mb = total_bytes as f64 / (1024.0 * 1024.0);
-        emit_stage(run_id, "http_localhost_parallel8_batch32", wall_ms, total_bytes as u64, total_bytes as u64, sample_blocks.len() as u64);
+        emit_stage(
+            run_id,
+            "http_localhost_parallel8_batch32",
+            wall_ms,
+            total_bytes as u64,
+            total_bytes as u64,
+            sample_blocks.len() as u64,
+        );
         localhost_benchmarks.push(LatencyBenchReport {
             label: "localhost_http_parallel8_coalesced_batch32".to_string(),
             blocks: sample_blocks.len(),
@@ -361,12 +384,7 @@ pub fn run_full_benchmark(paks_dir: impl AsRef<Path>) -> io::Result<FullBenchSum
     let cache_quota_bytes = 256 * 1024 * 1024; // 256 MB hot LRU tier (subset of 4-8 GB disk quota)
 
     for &(rtt_ms, travel_ms) in &[(0u64, 15u64), (13, 150), (22, 200), (136, 500)] {
-        let srv = LiveIoStoreServer::start(
-            containers.clone(),
-            "127.0.0.1:0",
-            WireCompression::Passthrough,
-            rtt_ms,
-        )?;
+        let srv = LiveIoStoreServer::start(containers.clone(), "127.0.0.1:0", WireCompression::Passthrough, rtt_ms)?;
         let addr = srv.addr;
 
         // Cold on-demand (no prefetch)

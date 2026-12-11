@@ -91,10 +91,7 @@ pub fn pull_mod(opts: &PullModOptions) -> Result<PullModResult, String> {
         let (head, _) = http_request_bytes("POST", &rescan_url, &[])
             .map_err(|e| format!("notify server POST {rescan_url}: {e}"))?;
         if head.status != 200 {
-            return Err(format!(
-                "notify server POST {rescan_url} returned HTTP {}",
-                head.status
-            ));
+            return Err(format!("notify server POST {rescan_url} returned HTTP {}", head.status));
         }
         server_notified = true;
     }
@@ -119,23 +116,19 @@ fn infer_filename_from_url(url: &str) -> String {
 }
 
 fn download_http_to_file(url: &str, tmp_path: &Path) -> Result<(), String> {
-    let (head, mut reader) =
-        http_request_stream("GET", url, &[], Some(Duration::from_secs(60)))
-            .map_err(|e| format!("HTTP GET {url}: {e}"))?;
+    let (head, mut reader) = http_request_stream("GET", url, &[], Some(Duration::from_secs(60)))
+        .map_err(|e| format!("HTTP GET {url}: {e}"))?;
     if head.status != 200 {
         return Err(format!("HTTP GET {url} returned status {}", head.status));
     }
     let mut out = File::create(tmp_path).map_err(|e| format!("create temp file: {e}"))?;
     let mut buf = [0u8; 64 * 1024];
     loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| format!("read HTTP body: {e}"))?;
+        let n = reader.read(&mut buf).map_err(|e| format!("read HTTP body: {e}"))?;
         if n == 0 {
             break;
         }
-        out.write_all(&buf[..n])
-            .map_err(|e| format!("write temp file: {e}"))?;
+        out.write_all(&buf[..n]).map_err(|e| format!("write temp file: {e}"))?;
     }
     out.sync_all().map_err(|e| format!("sync temp file: {e}"))
 }

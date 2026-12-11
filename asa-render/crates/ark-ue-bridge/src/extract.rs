@@ -1,6 +1,6 @@
 // extract.rs — Zero-allocation, null-safe, bounds-checked UE 5.8.3 scene-extraction readers producing flat POD descriptors for ark-vk-renderer and ark-subsystems.
 
-use crate::layout::{BoolBitfield, CLIENT_98_15_LAYOUT, SceneExtractorLayout};
+use crate::layout::{BoolBitfield, SceneExtractorLayout, CLIENT_98_15_LAYOUT};
 
 /// Minimum valid Windows x64 user-mode virtual address (`64 KiB` null-guard region).
 const MIN_USER_ADDR: u64 = 0x0000_0000_0001_0000;
@@ -35,29 +35,25 @@ pub trait MemoryReader {
     #[inline]
     fn read_i32(&self, addr: u64) -> Option<i32> {
         let mut b = [0u8; 4];
-        self.read_bytes(addr, &mut b)
-            .then(|| i32::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| i32::from_le_bytes(b))
     }
 
     #[inline]
     fn read_f32(&self, addr: u64) -> Option<f32> {
         let mut b = [0u8; 4];
-        self.read_bytes(addr, &mut b)
-            .then(|| f32::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| f32::from_le_bytes(b))
     }
 
     #[inline]
     fn read_u64(&self, addr: u64) -> Option<u64> {
         let mut b = [0u8; 8];
-        self.read_bytes(addr, &mut b)
-            .then(|| u64::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| u64::from_le_bytes(b))
     }
 
     #[inline]
     fn read_f64(&self, addr: u64) -> Option<f64> {
         let mut b = [0u8; 8];
-        self.read_bytes(addr, &mut b)
-            .then(|| f64::from_le_bytes(b))
+        self.read_bytes(addr, &mut b).then(|| f64::from_le_bytes(b))
     }
 
     #[inline]
@@ -153,8 +149,11 @@ impl MemoryReader for RawProcessMemory {
             let mut read = 0;
             let ok = unsafe {
                 ReadProcessMemory(
-                    GetCurrentProcess(), addr as *const c_void,
-                    dst.as_mut_ptr().cast(), dst.len(), &mut read,
+                    GetCurrentProcess(),
+                    addr as *const c_void,
+                    dst.as_mut_ptr().cast(),
+                    dst.len(),
+                    &mut read,
                 )
             };
             ok != 0 && read == dst.len()
@@ -389,9 +388,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
         let levels = self
             .reader
             .read_tarray_header(world_ptr.checked_add(l.world_levels as u64)?)?;
-        let scene_ptr = self
-            .reader
-            .read_u64(world_ptr.checked_add(l.world_scene as u64)?)?;
+        let scene_ptr = self.reader.read_u64(world_ptr.checked_add(l.world_scene as u64)?)?;
         let physics_scene_ptr = self
             .reader
             .read_u64(world_ptr.checked_add(l.world_physics_scene as u64)?)?;
@@ -476,8 +473,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             return None;
         }
         let l = self.layout;
-        let transform =
-            self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
+        let transform = self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
         let static_mesh_ptr = self
             .reader
             .read_u64(comp_ptr.checked_add(l.static_mesh_asset as u64)?)?;
@@ -488,9 +484,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             .reader
             .read_i32(comp_ptr.checked_add(l.prim_visibility_id as u64)?)?;
         let visible = self.reader.read_bool_bitfield(comp_ptr, l.scene_b_visible)?;
-        let hidden_in_game = self
-            .reader
-            .read_bool_bitfield(comp_ptr, l.scene_b_hidden_in_game)?;
+        let hidden_in_game = self.reader.read_bool_bitfield(comp_ptr, l.scene_b_hidden_in_game)?;
 
         Some(StaticMeshInstancePod {
             component_ptr: comp_ptr,
@@ -510,19 +504,12 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             return None;
         }
         let l = self.layout;
-        let transform =
-            self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
+        let transform = self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
         let skel_mesh = self
             .reader
             .read_u64(comp_ptr.checked_add(l.skinned_skeletal_mesh as u64)?)?;
-        let skinned_asset = self
-            .reader
-            .read_u64(comp_ptr.checked_add(l.skinned_asset as u64)?)?;
-        let resolved_asset = if skel_mesh != 0 {
-            skel_mesh
-        } else {
-            skinned_asset
-        };
+        let skinned_asset = self.reader.read_u64(comp_ptr.checked_add(l.skinned_asset as u64)?)?;
+        let resolved_asset = if skel_mesh != 0 { skel_mesh } else { skinned_asset };
 
         let read_idx = self
             .reader
@@ -536,10 +523,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             .read_tarray_header(comp_ptr.checked_add(buf_hdr_off as u64)?)?;
         if bone_hdr.num == 0 || bone_hdr.data == 0 {
             let alt_off = l.skinned_bone_transforms_array + ((read_idx ^ 1) as usize) * 16;
-            if let Some(alt_hdr) = self
-                .reader
-                .read_tarray_header(comp_ptr.checked_add(alt_off as u64)?)
-            {
+            if let Some(alt_hdr) = self.reader.read_tarray_header(comp_ptr.checked_add(alt_off as u64)?) {
                 if alt_hdr.num > 0 && alt_hdr.data != 0 {
                     bone_hdr = alt_hdr;
                 }
@@ -547,10 +531,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
         }
         // Fallback to TempComponentSpaceTransforms (+0x1040, verified at client 0x02D23487) if swapped mid-eval.
         if bone_hdr.num == 0 || bone_hdr.data == 0 {
-            if let Some(tmp_hdr) = self
-                .reader
-                .read_tarray_header(comp_ptr.checked_add(0x1040)?)
-            {
+            if let Some(tmp_hdr) = self.reader.read_tarray_header(comp_ptr.checked_add(0x1040)?) {
                 if tmp_hdr.num > 0 && tmp_hdr.num <= 1024 && tmp_hdr.data != 0 {
                     bone_hdr = tmp_hdr;
                 }
@@ -566,9 +547,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             .reader
             .read_u8(comp_ptr.checked_add(l.skinned_vis_based_anim_tick_opt as u64)?)?;
         let visible = self.reader.read_bool_bitfield(comp_ptr, l.scene_b_visible)?;
-        let hidden_in_game = self
-            .reader
-            .read_bool_bitfield(comp_ptr, l.scene_b_hidden_in_game)?;
+        let hidden_in_game = self.reader.read_bool_bitfield(comp_ptr, l.scene_b_hidden_in_game)?;
         let owner_no_see = self
             .reader
             .read_bool_bitfield(comp_ptr, l.prim_b_owner_no_see)
@@ -602,11 +581,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
     }
 
     /// Copies up to `out.len()` component-space bone `TransformPod`s from an extracted `SkeletalMeshPod` without allocation.
-    pub fn read_bone_transforms_into(
-        &self,
-        skel: &SkeletalMeshPod,
-        out: &mut [TransformPod],
-    ) -> usize {
+    pub fn read_bone_transforms_into(&self, skel: &SkeletalMeshPod, out: &mut [TransformPod]) -> usize {
         if skel.bone_buffer_ptr == 0 || skel.bone_count == 0 || out.is_empty() {
             return 0;
         }
@@ -632,8 +607,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             return None;
         }
         let l = self.layout;
-        let transform =
-            self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
+        let transform = self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
         let static_mesh_ptr = self
             .reader
             .read_u64(comp_ptr.checked_add(l.static_mesh_asset as u64)?)?;
@@ -650,9 +624,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             .reader
             .read_tarray_header(comp_ptr.checked_add(l.ism_per_instance_custom_data as u64)?)?;
         let visible = self.reader.read_bool_bitfield(comp_ptr, l.scene_b_visible)?;
-        let hidden_in_game = self
-            .reader
-            .read_bool_bitfield(comp_ptr, l.scene_b_hidden_in_game)?;
+        let hidden_in_game = self.reader.read_bool_bitfield(comp_ptr, l.scene_b_hidden_in_game)?;
 
         Some(InstancedStaticMeshBatchPod {
             component_ptr: comp_ptr,
@@ -670,11 +642,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
     }
 
     /// Copies up to `out.len()` 4x4 `f32` instance matrices from `PerInstanceSMData` without allocation.
-    pub fn read_ism_matrices_into(
-        &self,
-        batch: &InstancedStaticMeshBatchPod,
-        out: &mut [[f32; 16]],
-    ) -> usize {
+    pub fn read_ism_matrices_into(&self, batch: &InstancedStaticMeshBatchPod, out: &mut [[f32; 16]]) -> usize {
         if batch.instance_data_ptr == 0 || batch.instance_count == 0 || out.is_empty() {
             return 0;
         }
@@ -706,11 +674,8 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             return None;
         }
         let l = self.layout;
-        let transform =
-            self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
-        let intensity = self
-            .reader
-            .read_f32(comp_ptr.checked_add(l.light_intensity as u64)?)?;
+        let transform = self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
+        let intensity = self.reader.read_f32(comp_ptr.checked_add(l.light_intensity as u64)?)?;
         let mut color_bgra = [0u8; 4];
         if !self
             .reader
@@ -719,25 +684,19 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             return None;
         }
         let mut lin_raw = [0u8; 16];
-        if !self.reader.read_bytes(
-            comp_ptr.checked_add(l.light_color_intensity as u64)?,
-            &mut lin_raw,
-        ) {
+        if !self
+            .reader
+            .read_bytes(comp_ptr.checked_add(l.light_color_intensity as u64)?, &mut lin_raw)
+        {
             return None;
         }
-        let f32_at = |o: usize| {
-            f32::from_le_bytes([lin_raw[o], lin_raw[o + 1], lin_raw[o + 2], lin_raw[o + 3]])
-        };
+        let f32_at = |o: usize| f32::from_le_bytes([lin_raw[o], lin_raw[o + 1], lin_raw[o + 2], lin_raw[o + 3]]);
         let color_linear = [f32_at(0), f32_at(4), f32_at(8), f32_at(12)];
-        let cast_shadows = self
-            .reader
-            .read_bool_bitfield(comp_ptr, l.light_cast_shadows)?;
+        let cast_shadows = self.reader.read_bool_bitfield(comp_ptr, l.light_cast_shadows)?;
         let temperature = self
             .reader
             .read_f32(comp_ptr.checked_add(l.light_temperature as u64)?)?;
-        let use_temperature = self
-            .reader
-            .read_bool_bitfield(comp_ptr, l.light_b_use_temperature)?;
+        let use_temperature = self.reader.read_bool_bitfield(comp_ptr, l.light_b_use_temperature)?;
         let visible = self.reader.read_bool_bitfield(comp_ptr, l.scene_b_visible)?;
 
         let attenuation_radius = comp_ptr
@@ -781,8 +740,7 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
             return None;
         }
         let l = self.layout;
-        let transform =
-            self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
+        let transform = self.read_ftransform(comp_ptr.checked_add(l.scene_component_to_world as u64)?)?;
         let section_base_x = self
             .reader
             .read_i32(comp_ptr.checked_add(l.landscape_comp_section_base_x as u64)?)?;
@@ -798,10 +756,10 @@ impl<'a, R: MemoryReader> SceneExtractor<'a, R> {
         let num_subsections = self
             .reader
             .read_i32(comp_ptr.checked_add(l.landscape_comp_num_subsections as u64)?)?;
-        let weightmap_scale_bias = self
-            .read_fvector4d(comp_ptr.checked_add(l.landscape_comp_weightmap_scale_bias as u64)?)?;
-        let heightmap_scale_bias = self
-            .read_fvector4d(comp_ptr.checked_add(l.landscape_comp_heightmap_scale_bias as u64)?)?;
+        let weightmap_scale_bias =
+            self.read_fvector4d(comp_ptr.checked_add(l.landscape_comp_weightmap_scale_bias as u64)?)?;
+        let heightmap_scale_bias =
+            self.read_fvector4d(comp_ptr.checked_add(l.landscape_comp_heightmap_scale_bias as u64)?)?;
         let heightmap_texture_ptr = self
             .reader
             .read_u64(comp_ptr.checked_add(l.landscape_comp_heightmap_texture as u64)?)?;
@@ -931,8 +889,7 @@ mod tests {
         put_f32(&mut mem, light_off + l.light_color_intensity + 4, 0.9);
         put_f32(&mut mem, light_off + l.light_color_intensity + 8, 0.8);
         put_f32(&mut mem, light_off + l.light_color_intensity + 12, 1.0);
-        mem[light_off + l.light_color..light_off + l.light_color + 4]
-            .copy_from_slice(&[200, 220, 255, 255]);
+        mem[light_off + l.light_color..light_off + l.light_color + 4].copy_from_slice(&[200, 220, 255, 255]);
         mem[light_off + l.light_cast_shadows.byte_offset] |= l.light_cast_shadows.mask;
         put_f32(&mut mem, light_off + l.light_temperature, 6500.0);
         put_f32(&mut mem, light_off + l.local_light_attenuation_radius, 2500.0);

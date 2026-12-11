@@ -2,7 +2,7 @@
 
 use crate::bootstrap::format_compact_size;
 use crate::game::{Game, PatchModule};
-use crate::patcher::{PatcherConfig, inspect_status, install_modules, uninstall_modules};
+use crate::patcher::{inspect_status, install_modules, uninstall_modules, PatcherConfig};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,8 +113,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             }
             "--game" => {
                 let v = next_val(&mut i, "--game")?;
-                game = Game::parse(&v)
-                    .ok_or_else(|| format!("Invalid --game '{v}' (expected asa or ase)"))?;
+                game = Game::parse(&v).ok_or_else(|| format!("Invalid --game '{v}' (expected asa or ase)"))?;
             }
             "--perf" => perf = true,
             "--stream" => stream = true,
@@ -123,13 +122,9 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             "--steam-root" => steam_root = Some(PathBuf::from(next_val(&mut i, "--steam-root")?)),
             "--game-dir" => game_dir = Some(PathBuf::from(next_val(&mut i, "--game-dir")?)),
             "--stream-dir" => stream_dir = Some(PathBuf::from(next_val(&mut i, "--stream-dir")?)),
-            "--payload-dir" => {
-                payload_dir = Some(PathBuf::from(next_val(&mut i, "--payload-dir")?))
-            }
+            "--payload-dir" => payload_dir = Some(PathBuf::from(next_val(&mut i, "--payload-dir")?)),
             "--stream-url" => stream_origin_url = Some(next_val(&mut i, "--stream-url")?),
-            "--screenshot" => {
-                screenshot_path = Some(PathBuf::from(next_val(&mut i, "--screenshot")?))
-            }
+            "--screenshot" => screenshot_path = Some(PathBuf::from(next_val(&mut i, "--screenshot")?)),
             "--real-shader-cutover" => {
                 real_shader_cutover = true;
                 cutover = true;
@@ -239,7 +234,11 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                     ),
                     format!(
                         "  Performance: {}",
-                        if st.perf_installed { "installed" } else { "not installed" }
+                        if st.perf_installed {
+                            "installed"
+                        } else {
+                            "not installed"
+                        }
                     ),
                     format!(
                         "  Streaming:   {}",
@@ -260,7 +259,11 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                     ),
                     format!(
                         "  Steam:       {}",
-                        if st.steam_running { "running (restart after patching)" } else { "closed" }
+                        if st.steam_running {
+                            "running (restart after patching)"
+                        } else {
+                            "closed"
+                        }
                     ),
                 ];
                 if st.steam_users.is_empty() {
@@ -329,10 +332,7 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                     }
                 }
                 if !report.vdfs_updated.is_empty() {
-                    out.push_str(&format!(
-                        "\n  Steam VDF updated: {}",
-                        report.vdfs_updated.len()
-                    ));
+                    out.push_str(&format!("\n  Steam VDF updated: {}", report.vdfs_updated.len()));
                 }
                 for u in &report.current_launch_options {
                     out.push_str(&format!(
@@ -376,10 +376,7 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                     out.push_str(&format!("\n  Files removed: {}", report.files_removed.join(", ")));
                 }
                 if !report.files_restored.is_empty() {
-                    out.push_str(&format!(
-                        "\n  Files restored: {}",
-                        report.files_restored.join(", ")
-                    ));
+                    out.push_str(&format!("\n  Files restored: {}", report.files_restored.join(", ")));
                 }
                 for u in &report.current_launch_options {
                     out.push_str(&format!(

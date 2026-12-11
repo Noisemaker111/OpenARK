@@ -113,9 +113,7 @@ fn read_u32_le(buf: &[u8], off: usize) -> Option<u32> {
 
 fn read_u64_le(buf: &[u8], off: usize) -> Option<u64> {
     let s = buf.get(off..off + 8)?;
-    Some(u64::from_le_bytes([
-        s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
-    ]))
+    Some(u64::from_le_bytes([s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7]]))
 }
 
 fn rva_to_file_offset(sections: &[PeSection], rva: u32, len: usize) -> Option<u64> {
@@ -146,8 +144,7 @@ fn parse_pe64_headers<R: Read + Seek>(
     if read_u16_le(&dos, 0) != Some(IMAGE_DOS_SIGNATURE) {
         return Err(PeVerifyError::InvalidPeHeader("missing MZ signature"));
     }
-    let pe_off = read_u32_le(&dos, 0x3C)
-        .ok_or(PeVerifyError::InvalidPeHeader("missing e_lfanew"))? as u64;
+    let pe_off = read_u32_le(&dos, 0x3C).ok_or(PeVerifyError::InvalidPeHeader("missing e_lfanew"))? as u64;
 
     let mut nt_hdr = [0u8; 24 + 112];
     reader
@@ -160,23 +157,19 @@ fn parse_pe64_headers<R: Read + Seek>(
     if read_u32_le(&nt_hdr, 0) != Some(IMAGE_NT_SIGNATURE) {
         return Err(PeVerifyError::InvalidPeHeader("missing PE\\0\\0 signature"));
     }
-    let num_sections = read_u16_le(&nt_hdr, 6)
-        .ok_or(PeVerifyError::InvalidPeHeader("missing NumberOfSections"))? as usize;
-    let timestamp = read_u32_le(&nt_hdr, 8)
-        .ok_or(PeVerifyError::InvalidPeHeader("missing TimeDateStamp"))?;
-    let opt_size = read_u16_le(&nt_hdr, 20)
-        .ok_or(PeVerifyError::InvalidPeHeader("missing SizeOfOptionalHeader"))? as usize;
+    let num_sections =
+        read_u16_le(&nt_hdr, 6).ok_or(PeVerifyError::InvalidPeHeader("missing NumberOfSections"))? as usize;
+    let timestamp = read_u32_le(&nt_hdr, 8).ok_or(PeVerifyError::InvalidPeHeader("missing TimeDateStamp"))?;
+    let opt_size =
+        read_u16_le(&nt_hdr, 20).ok_or(PeVerifyError::InvalidPeHeader("missing SizeOfOptionalHeader"))? as usize;
 
     let opt = &nt_hdr[24..];
     if read_u16_le(opt, 0) != Some(IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
         return Err(PeVerifyError::InvalidPeHeader("not a PE32+ (x64) image"));
     }
-    let entry_rva = read_u32_le(opt, 16)
-        .ok_or(PeVerifyError::InvalidPeHeader("missing AddressOfEntryPoint"))?;
-    let image_base =
-        read_u64_le(opt, 24).ok_or(PeVerifyError::InvalidPeHeader("missing ImageBase"))?;
-    let size_of_image =
-        read_u32_le(opt, 56).ok_or(PeVerifyError::InvalidPeHeader("missing SizeOfImage"))?;
+    let entry_rva = read_u32_le(opt, 16).ok_or(PeVerifyError::InvalidPeHeader("missing AddressOfEntryPoint"))?;
+    let image_base = read_u64_le(opt, 24).ok_or(PeVerifyError::InvalidPeHeader("missing ImageBase"))?;
+    let size_of_image = read_u32_le(opt, 56).ok_or(PeVerifyError::InvalidPeHeader("missing SizeOfImage"))?;
 
     if timestamp != expected.timestamp {
         return Err(PeVerifyError::FingerprintMismatch {
@@ -249,11 +242,12 @@ fn verify_pe64_reader<R: Read + Seek>(
     let mut scratch = Vec::with_capacity(32);
 
     for spec in hooks {
-        let file_off = rva_to_file_offset(&sections, spec.rva, spec.expected_prologue.len())
-            .ok_or(PeVerifyError::UnmappedRva {
+        let file_off = rva_to_file_offset(&sections, spec.rva, spec.expected_prologue.len()).ok_or(
+            PeVerifyError::UnmappedRva {
                 symbol: spec.symbol,
                 rva: spec.rva,
-            })?;
+            },
+        )?;
         scratch.resize(spec.expected_prologue.len(), 0);
         reader
             .seek(SeekFrom::Start(file_off))
@@ -273,12 +267,10 @@ fn verify_pe64_reader<R: Read + Seek>(
         report.hooks_verified += 1;
 
         if let Some(vt_entry_rva) = spec.vtable_entry_rva {
-            let vt_off = rva_to_file_offset(&sections, vt_entry_rva, 8).ok_or(
-                PeVerifyError::UnmappedRva {
-                    symbol: spec.symbol,
-                    rva: vt_entry_rva,
-                },
-            )?;
+            let vt_off = rva_to_file_offset(&sections, vt_entry_rva, 8).ok_or(PeVerifyError::UnmappedRva {
+                symbol: spec.symbol,
+                rva: vt_entry_rva,
+            })?;
             let mut ptr_bytes = [0u8; 8];
             reader
                 .seek(SeekFrom::Start(vt_off))

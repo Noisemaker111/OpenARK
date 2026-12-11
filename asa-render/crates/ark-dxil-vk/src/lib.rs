@@ -15,15 +15,11 @@ pub mod validate;
 mod tests {
     use crate::cache::SpirvDiskCache;
     use crate::difftest::{
-        FIXTURE_CS_ALU, FIXTURE_CS_BINDLESS, FIXTURE_CS_RAW_RC, FIXTURE_CS_TEX, FIXTURE_CS_WAVE,
-        FIXTURE_MS_CLUSTER, FIXTURE_PS_MAT, FIXTURE_VS_MAT,
+        FIXTURE_CS_ALU, FIXTURE_CS_BINDLESS, FIXTURE_CS_RAW_RC, FIXTURE_CS_TEX, FIXTURE_CS_WAVE, FIXTURE_MS_CLUSTER,
+        FIXTURE_PS_MAT, FIXTURE_VS_MAT,
     };
-    use crate::dxil_container::{
-        parse_dxil_container, RootParameterData, ShaderModel, ShaderStage,
-    };
-    use crate::translator::{
-        dxil_spirv_version, translate_dxil, BindingModel, TranslateOptions, VulkanDescriptorKind,
-    };
+    use crate::dxil_container::{parse_dxil_container, RootParameterData, ShaderModel, ShaderStage};
+    use crate::translator::{dxil_spirv_version, translate_dxil, BindingModel, TranslateOptions, VulkanDescriptorKind};
     use crate::validate::{validate_spirv, validate_structural};
 
     #[test]
@@ -41,10 +37,7 @@ mod tests {
         assert_eq!(alu.profile, "cs_6_0");
         assert_eq!(alu.sha256.len(), 64);
         assert!(alu.bitcode_size.unwrap_or(0) > 100);
-        assert_eq!(
-            alu.psv.as_ref().and_then(|p| p.compute_threads),
-            Some([8, 1, 1])
-        );
+        assert_eq!(alu.psv.as_ref().and_then(|p| p.compute_threads), Some([8, 1, 1]));
 
         let raw = parse_dxil_container(FIXTURE_CS_RAW_RC).expect("parse cs_6_2_raw_rootconst");
         assert_eq!(raw.profile, "cs_6_2");

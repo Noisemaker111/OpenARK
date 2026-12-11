@@ -19,10 +19,7 @@ pub struct PeQuickMeta {
 
 pub fn read_pe_quick_meta(path: &Path) -> Result<PeQuickMeta, String> {
     let mut f = File::open(path).map_err(|e| format!("open {}: {e}", path.display()))?;
-    let file_size = f
-        .metadata()
-        .map_err(|e| format!("stat {}: {e}", path.display()))?
-        .len();
+    let file_size = f.metadata().map_err(|e| format!("stat {}: {e}", path.display()))?.len();
     let mut buf = [0u8; 4096];
     let n = f
         .read(&mut buf)
@@ -240,12 +237,10 @@ where
     F: FnOnce(&mut std::io::BufWriter<File>) -> Result<(), String>,
 {
     if let Some(parent) = out_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("create_dir_all {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| format!("create_dir_all {}: {e}", parent.display()))?;
     }
     let tmp_path = out_path.with_extension(format!("asaindex.tmp.{}", std::process::id()));
-    let file = File::create(&tmp_path)
-        .map_err(|e| format!("create {}: {e}", tmp_path.display()))?;
+    let file = File::create(&tmp_path).map_err(|e| format!("create {}: {e}", tmp_path.display()))?;
     let mut writer = std::io::BufWriter::with_capacity(1024 * 1024, file);
     if let Err(e) = write_fn(&mut writer) {
         let _ = fs::remove_file(&tmp_path);

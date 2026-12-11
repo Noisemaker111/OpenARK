@@ -5,8 +5,8 @@ use crate::{MemoryReader, CLIENT_98_15_LAYOUT};
 
 use super::static_mesh::{mesh_triangles, read_triangles};
 use super::{
-    array_data, position_buffer, vertex_data_buffer, MeshBuffers, MeshSection, MeshTriangles,
-    ReaderExt, SkeletalMeshData,
+    array_data, position_buffer, vertex_data_buffer, MeshBuffers, MeshSection, MeshTriangles, ReaderExt,
+    SkeletalMeshData,
 };
 
 // USkeletalMesh resource sizing (0x0356043B, 0x03577F90), LOD serialization
@@ -78,12 +78,8 @@ fn skeletal_buffers(reader: &impl MemoryReader, lod: u64) -> Option<MeshBuffers>
         .and_then(|v| usize::try_from(v).ok())
         .filter(|&n| (1..=8).contains(&n))
         .unwrap_or(0);
-    let full_precision_uvs =
-        reader.read_u8(lod + SKELETAL_SMVB_FULL_PRECISION_UVS).unwrap_or(0) != 0;
-    let high_precision_tangents = reader
-        .read_u8(lod + SKELETAL_SMVB_HIGH_PRECISION_TANGENTS)
-        .unwrap_or(0)
-        != 0;
+    let full_precision_uvs = reader.read_u8(lod + SKELETAL_SMVB_FULL_PRECISION_UVS).unwrap_or(0) != 0;
+    let high_precision_tangents = reader.read_u8(lod + SKELETAL_SMVB_HIGH_PRECISION_TANGENTS).unwrap_or(0) != 0;
     let tangents_ptr = if smvb_verts == vertex_count {
         vertex_data_buffer(
             reader,
@@ -176,11 +172,7 @@ pub fn resolve_weak_object(reader: &impl MemoryReader, exe_base: u64, weak_addr:
 
 /// Resolves a follower `USkinnedMeshComponent`'s `LeaderPoseComponent` (`+0x738`) and
 /// `LeaderBoneMap` (`+0x830`, `TArray<int32>`, verified at client `0x02D3A553`) once for caching.
-pub fn read_leader_pose_binding(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    comp_ptr: u64,
-) -> Option<(u64, Vec<i32>)> {
+pub fn read_leader_pose_binding(reader: &impl MemoryReader, exe_base: u64, comp_ptr: u64) -> Option<(u64, Vec<i32>)> {
     let leader_ptr = resolve_weak_object(reader, exe_base, comp_ptr + SKINNED_LEADER_POSE_COMPONENT)?;
     let mut bone_map = Vec::new();
     if let Some(map_hdr) = reader.read_tarray_header(comp_ptr + SKINNED_LEADER_BONE_MAP) {
@@ -213,9 +205,8 @@ pub fn read_leader_pose_bones(
     if !(0..=1).contains(&read_idx) {
         return None;
     }
-    let mut bone_hdr = reader.read_tarray_header(
-        leader_ptr + (l.skinned_bone_transforms_array + (read_idx as usize) * 16) as u64,
-    )?;
+    let mut bone_hdr =
+        reader.read_tarray_header(leader_ptr + (l.skinned_bone_transforms_array + (read_idx as usize) * 16) as u64)?;
     if bone_hdr.num == 0 || bone_hdr.data == 0 {
         let alt_hdr = reader.read_tarray_header(
             leader_ptr + (l.skinned_bone_transforms_array + ((read_idx ^ 1) as usize) * 16) as u64,
@@ -248,10 +239,7 @@ pub fn read_skeletal_mesh_materials(reader: &impl MemoryReader, skel_mesh_ptr: u
 
 /// Reads `USkeletalMesh::RefBasesInvMatrix` (`+0x4F0`, `TArray<FMatrix44f>`) and transposes
 /// each UE row-vector 4x4 matrix into a 3x4 column-vector affine matrix (`[[f32; 4]; 3]`).
-pub fn read_skeletal_ref_bases_inv_matrix(
-    reader: &impl MemoryReader,
-    skel_mesh_ptr: u64,
-) -> Vec<[[f32; 4]; 3]> {
+pub fn read_skeletal_ref_bases_inv_matrix(reader: &impl MemoryReader, skel_mesh_ptr: u64) -> Vec<[[f32; 4]; 3]> {
     let Some(hdr) = reader.read_tarray_header(skel_mesh_ptr + SKELETAL_REF_BASES_INV_MATRIX) else {
         return Vec::new();
     };
@@ -279,11 +267,7 @@ pub fn read_skeletal_ref_bases_inv_matrix(
         if mat.iter().flatten().all(|v| v.is_finite()) {
             out.push(mat);
         } else {
-            out.push([
-                [1.0, 0.0, 0.0, 0.0],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, 0.0],
-            ]);
+            out.push([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]);
         }
     }
     out
@@ -296,11 +280,7 @@ struct SkeletalSectionRaw {
     bone_map: Vec<u16>,
 }
 
-fn read_skeletal_sections(
-    reader: &impl MemoryReader,
-    lod: u64,
-    total_indices: u32,
-) -> Vec<SkeletalSectionRaw> {
+fn read_skeletal_sections(reader: &impl MemoryReader, lod: u64, total_indices: u32) -> Vec<SkeletalSectionRaw> {
     let Some(hdr) = reader.read_tarray_header(lod + SKELETAL_SECTIONS) else {
         return Vec::new();
     };
@@ -332,10 +312,7 @@ fn read_skeletal_sections(
             if bm_count > 0 && is_valid_user_range(bm_hdr.data, bm_count * 2) {
                 let mut raw = vec![0u8; bm_count * 2];
                 if reader.read_bytes(bm_hdr.data, &mut raw) {
-                    bone_map = raw
-                        .chunks_exact(2)
-                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
-                        .collect();
+                    bone_map = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
                 }
             }
         }
@@ -400,7 +377,10 @@ fn read_skeletal_skin_weights(
             return None;
         }
     };
-    if weight_bytes_len == 0 || weight_bytes_len > 64 * 1024 * 1024 || !is_valid_user_range(weight_ptr, weight_bytes_len) {
+    if weight_bytes_len == 0
+        || weight_bytes_len > 64 * 1024 * 1024
+        || !is_valid_user_range(weight_ptr, weight_bytes_len)
+    {
         return None;
     }
     let mut weight_raw = vec![0u8; weight_bytes_len];
@@ -458,9 +438,7 @@ fn read_skeletal_skin_weights(
             (v * fixed_stride, max_influences)
         };
         let sec_bone_map = if vert_to_sec[v] != u16::MAX {
-            sections
-                .get(vert_to_sec[v] as usize)
-                .map(|s| s.bone_map.as_slice())
+            sections.get(vert_to_sec[v] as usize).map(|s| s.bone_map.as_slice())
         } else {
             None
         };
@@ -523,10 +501,7 @@ fn read_skeletal_skin_weights(
 
 /// Extracts a complete CPU-resident skeletal LOD with normals, UVs, material sections,
 /// remapped global skeleton skin weights, `RefBasesInvMatrix`, and `FSkeletalMaterial`s.
-pub fn skeletal_mesh_skinned_data(
-    reader: &impl MemoryReader,
-    mesh: u64,
-) -> Option<SkeletalMeshData> {
+pub fn skeletal_mesh_skinned_data(reader: &impl MemoryReader, mesh: u64) -> Option<SkeletalMeshData> {
     let field = mesh.checked_add(SKELETAL_RENDER_DATA)?;
     let render = reader.read_u64(field)?;
     let lods = reader.read_tarray_header(render)?;
@@ -539,10 +514,7 @@ pub fn skeletal_mesh_skinned_data(
     let mut fallback: Option<(u32, u64, u64, MeshBuffers)> = None;
     for index in 0..lods.num {
         let slot = lods.data + u64::from(index) * 8;
-        let Some(lod) = reader
-            .read_u64(slot)
-            .filter(|&p| is_valid_user_range(p, 0x200))
-        else {
+        let Some(lod) = reader.read_u64(slot).filter(|&p| is_valid_user_range(p, 0x200)) else {
             continue;
         };
         let Some(buffers) = skeletal_buffers(reader, lod) else {
@@ -679,21 +651,27 @@ mod tests {
 
         // 1. Packed UE5 TangentX + TangentZ.w path
         let buf_packed = build(true);
-        let skel_packed = skeletal_mesh_skinned_data(&SliceMemory::new(BASE, &buf_packed), MESH)
-            .expect("skeletal packed tangents");
+        let skel_packed =
+            skeletal_mesh_skinned_data(&SliceMemory::new(BASE, &buf_packed), MESH).expect("skeletal packed tangents");
         assert_eq!(skel_packed.triangles.tangents.len(), 3);
         for t in &skel_packed.triangles.tangents {
-            assert!((t[0] - 1.0).abs() < 1e-4 && t[1].abs() < 1e-4 && t[2].abs() < 1e-4, "t={t:?}");
+            assert!(
+                (t[0] - 1.0).abs() < 1e-4 && t[1].abs() < 1e-4 && t[2].abs() < 1e-4,
+                "t={t:?}"
+            );
             assert_eq!(t[3], -1.0);
         }
 
         // 2. Fallback MikkTSpace UV-aligned path when tangents_ptr == 0
         let buf_fb = build(false);
-        let skel_fb = skeletal_mesh_skinned_data(&SliceMemory::new(BASE, &buf_fb), MESH)
-            .expect("skeletal fallback tangents");
+        let skel_fb =
+            skeletal_mesh_skinned_data(&SliceMemory::new(BASE, &buf_fb), MESH).expect("skeletal fallback tangents");
         assert_eq!(skel_fb.triangles.tangents.len(), 3);
         for t in &skel_fb.triangles.tangents {
-            assert!((t[0] - 1.0).abs() < 1e-4 && t[1].abs() < 1e-4 && t[2].abs() < 1e-4, "t={t:?}");
+            assert!(
+                (t[0] - 1.0).abs() < 1e-4 && t[1].abs() < 1e-4 && t[2].abs() < 1e-4,
+                "t={t:?}"
+            );
             let len_sq = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
             assert!((len_sq - 1.0).abs() < 1e-4);
             assert_eq!(t[3].abs(), 1.0);

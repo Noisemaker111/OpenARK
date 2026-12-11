@@ -9,21 +9,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use ark_dxil_vk::translator::{
-    DIRECT_CBV_BINDING_BASE, DIRECT_SAMPLER_BINDING_BASE, DIRECT_SRV_BINDING_BASE,
-    DIRECT_UAV_BINDING_BASE,
+    DIRECT_CBV_BINDING_BASE, DIRECT_SAMPLER_BINDING_BASE, DIRECT_SRV_BINDING_BASE, DIRECT_UAV_BINDING_BASE,
 };
 use ash::vk;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cache::{CacheError, CachedPipeline, PipelineCacheManager};
-use crate::device::{
-    cmd_transition_image, DeviceError, GpuBuffer, GpuImage, ImageCreateDesc, VkDeviceContext,
-};
+use crate::device::{cmd_transition_image, DeviceError, GpuBuffer, GpuImage, ImageCreateDesc, VkDeviceContext};
 use crate::pso_map::{format_bytes_per_pixel, TranslatedComputePso, TranslatedGraphicsPso};
 use crate::readback::{
-    bgra8_to_rgba8, rgba32f_to_rgba8, write_rgba32f_buffer, write_rgba8_png, ReadbackError,
-    Rgba32fSidecar,
+    bgra8_to_rgba8, rgba32f_to_rgba8, write_rgba32f_buffer, write_rgba8_png, ReadbackError, Rgba32fSidecar,
 };
 
 #[derive(Debug, Error)]
@@ -296,16 +292,8 @@ pub enum ReadbackPixels {
 impl ReadbackPixels {
     pub fn to_rgba8(&self) -> (u32, u32, Vec<u8>) {
         match self {
-            Self::Rgba8 {
-                width,
-                height,
-                data,
-            } => (*width, *height, data.clone()),
-            Self::Rgba32f {
-                width,
-                height,
-                data,
-            } => (*width, *height, rgba32f_to_rgba8(data)),
+            Self::Rgba8 { width, height, data } => (*width, *height, data.clone()),
+            Self::Rgba32f { width, height, data } => (*width, *height, rgba32f_to_rgba8(data)),
         }
     }
 
@@ -316,11 +304,7 @@ impl ReadbackPixels {
 
     pub fn write_rgba32f(&self, path: &Path) -> Result<Option<Rgba32fSidecar>, ReadbackError> {
         match self {
-            Self::Rgba32f {
-                width,
-                height,
-                data,
-            } => Ok(Some(write_rgba32f_buffer(path, *width, *height, data)?)),
+            Self::Rgba32f { width, height, data } => Ok(Some(write_rgba32f_buffer(path, *width, *height, data)?)),
             Self::Rgba8 { .. } => Ok(None),
         }
     }
@@ -410,8 +394,7 @@ impl PassExecutor {
         ps: Option<&ark_dxil_vk::translator::TranslatedShader>,
         desc: &GraphicsPassDesc<'_>,
     ) -> Result<GraphicsPassResult, ExecutorError> {
-        let (timing, format, pixels) =
-            self.execute_graphics_pass_inner(pso, vs, ps, desc, true)?;
+        let (timing, format, pixels) = self.execute_graphics_pass_inner(pso, vs, ps, desc, true)?;
         Ok(GraphicsPassResult {
             timing,
             format,
@@ -447,9 +430,7 @@ impl PassExecutor {
                 pass: desc.name.to_owned(),
             });
         }
-        if pso.color_attachment_formats.is_empty()
-            && pso.depth_attachment_format == vk::Format::UNDEFINED
-        {
+        if pso.color_attachment_formats.is_empty() && pso.depth_attachment_format == vk::Format::UNDEFINED {
             return Err(ExecutorError::NoColorAttachment {
                 pass: desc.name.to_owned(),
             });
@@ -460,10 +441,7 @@ impl PassExecutor {
             .copied()
             .unwrap_or(pso.depth_attachment_format);
         let readback_bpp = if readback {
-            Some(
-                format_bytes_per_pixel(primary_fmt)
-                    .ok_or(ExecutorError::UnsupportedReadbackFormat(primary_fmt))?,
-            )
+            Some(format_bytes_per_pixel(primary_fmt).ok_or(ExecutorError::UnsupportedReadbackFormat(primary_fmt))?)
         } else {
             None
         };
@@ -483,24 +461,19 @@ impl PassExecutor {
         }
         if pso.depth_attachment_format != vk::Format::UNDEFINED {
             let props = unsafe {
-                self.ctx.instance.get_physical_device_format_properties(
-                    self.ctx.physical_device,
-                    pso.depth_attachment_format,
-                )
+                self.ctx
+                    .instance
+                    .get_physical_device_format_properties(self.ctx.physical_device, pso.depth_attachment_format)
             };
             if !props
                 .optimal_tiling_features
                 .contains(vk::FormatFeatureFlags::DEPTH_STENCIL_ATTACHMENT)
             {
-                return Err(ExecutorError::UnsupportedAttachmentFormat(
-                    pso.depth_attachment_format,
-                ));
+                return Err(ExecutorError::UnsupportedAttachmentFormat(pso.depth_attachment_format));
             }
         }
 
-        let compiled = self
-            .cache
-            .get_or_create_graphics_pipeline(pso, vs, ps)?;
+        let compiled = self.cache.get_or_create_graphics_pipeline(pso, vs, ps)?;
 
         let samples = if readback {
             vk::SampleCountFlags::TYPE_1
@@ -571,10 +544,10 @@ impl PassExecutor {
             .map(|bpp| (desc.width as usize) * (desc.height as usize) * bpp)
             .unwrap_or(0);
         let readback_buf = if readback {
-            match self.ctx.create_host_buffer(
-                readback_bytes as vk::DeviceSize,
-                vk::BufferUsageFlags::TRANSFER_DST,
-            ) {
+            match self
+                .ctx
+                .create_host_buffer(readback_bytes as vk::DeviceSize, vk::BufferUsageFlags::TRANSFER_DST)
+            {
                 Ok(buf) => Some(buf),
                 Err(err) => {
                     for img in color_imgs {
@@ -590,8 +563,7 @@ impl PassExecutor {
             None
         };
 
-        let (desc_pool, desc_sets) = match self.allocate_and_write_descriptors(&compiled, desc.bindings)
-        {
+        let (desc_pool, desc_sets) = match self.allocate_and_write_descriptors(&compiled, desc.bindings) {
             Ok(pair) => pair,
             Err(err) => {
                 if let Some(buf) = readback_buf {
@@ -733,12 +705,9 @@ impl PassExecutor {
 
             unsafe {
                 if self.ctx.identity.timestamps_supported {
-                    self.ctx.device.cmd_write_timestamp(
-                        cmd,
-                        vk::PipelineStageFlags::TOP_OF_PIPE,
-                        ts_pool,
-                        0,
-                    );
+                    self.ctx
+                        .device
+                        .cmd_write_timestamp(cmd, vk::PipelineStageFlags::TOP_OF_PIPE, ts_pool, 0);
                 }
 
                 self.ctx.device.cmd_begin_rendering(cmd, &rendering);
@@ -748,11 +717,9 @@ impl PassExecutor {
                 self.ctx
                     .device
                     .cmd_set_scissor(cmd, 0, std::slice::from_ref(&render_area));
-                self.ctx.device.cmd_bind_pipeline(
-                    cmd,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    compiled.pipeline,
-                );
+                self.ctx
+                    .device
+                    .cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, compiled.pipeline);
                 if !desc_sets.is_empty() {
                     self.ctx.device.cmd_bind_descriptor_sets(
                         cmd,
@@ -779,12 +746,9 @@ impl PassExecutor {
                     self.ctx.device.cmd_bind_vertex_buffers(cmd, 0, &vbs, &offs);
                 }
                 if let Some(ib) = &desc.index_buffer {
-                    self.ctx.device.cmd_bind_index_buffer(
-                        cmd,
-                        ib.buffer.buffer,
-                        ib.offset,
-                        ib.index_type,
-                    );
+                    self.ctx
+                        .device
+                        .cmd_bind_index_buffer(cmd, ib.buffer.buffer, ib.offset, ib.index_type);
                 }
                 match desc.draw {
                     DrawCommand::Draw {
@@ -793,13 +757,9 @@ impl PassExecutor {
                         first_vertex,
                         first_instance,
                     } => {
-                        self.ctx.device.cmd_draw(
-                            cmd,
-                            vertex_count,
-                            instance_count,
-                            first_vertex,
-                            first_instance,
-                        );
+                        self.ctx
+                            .device
+                            .cmd_draw(cmd, vertex_count, instance_count, first_vertex, first_instance);
                     }
                     DrawCommand::DrawIndexed {
                         index_count,
@@ -821,12 +781,9 @@ impl PassExecutor {
                 self.ctx.device.cmd_end_rendering(cmd);
 
                 if self.ctx.identity.timestamps_supported {
-                    self.ctx.device.cmd_write_timestamp(
-                        cmd,
-                        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                        ts_pool,
-                        1,
-                    );
+                    self.ctx
+                        .device
+                        .cmd_write_timestamp(cmd, vk::PipelineStageFlags::BOTTOM_OF_PIPE, ts_pool, 1);
                 }
             }
 
@@ -1033,9 +990,7 @@ impl PassExecutor {
             }
 
             for att in desc.color_attachments {
-                if att.image != vk::Image::null()
-                    && att.initial_layout != vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
-                {
+                if att.image != vk::Image::null() && att.initial_layout != vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL {
                     cmd_transition_image(
                         &self.ctx.device,
                         cmd,
@@ -1050,8 +1005,7 @@ impl PassExecutor {
                         att.initial_layout,
                         vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                         vk::AccessFlags::MEMORY_WRITE | vk::AccessFlags::MEMORY_READ,
-                        vk::AccessFlags::COLOR_ATTACHMENT_WRITE
-                            | vk::AccessFlags::COLOR_ATTACHMENT_READ,
+                        vk::AccessFlags::COLOR_ATTACHMENT_WRITE | vk::AccessFlags::COLOR_ATTACHMENT_READ,
                         vk::PipelineStageFlags::ALL_COMMANDS,
                         vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
                     );
@@ -1143,12 +1097,9 @@ impl PassExecutor {
 
             unsafe {
                 if self.ctx.identity.timestamps_supported {
-                    self.ctx.device.cmd_write_timestamp(
-                        cmd,
-                        vk::PipelineStageFlags::TOP_OF_PIPE,
-                        ts_pool,
-                        0,
-                    );
+                    self.ctx
+                        .device
+                        .cmd_write_timestamp(cmd, vk::PipelineStageFlags::TOP_OF_PIPE, ts_pool, 0);
                 }
                 self.ctx.device.cmd_begin_rendering(cmd, &rendering);
                 self.ctx
@@ -1157,11 +1108,9 @@ impl PassExecutor {
                 self.ctx
                     .device
                     .cmd_set_scissor(cmd, 0, std::slice::from_ref(&render_area));
-                self.ctx.device.cmd_bind_pipeline(
-                    cmd,
-                    vk::PipelineBindPoint::GRAPHICS,
-                    compiled.pipeline,
-                );
+                self.ctx
+                    .device
+                    .cmd_bind_pipeline(cmd, vk::PipelineBindPoint::GRAPHICS, compiled.pipeline);
                 if !desc_sets.is_empty() {
                     self.ctx.device.cmd_bind_descriptor_sets(
                         cmd,
@@ -1172,9 +1121,7 @@ impl PassExecutor {
                         &[],
                     );
                 }
-                if !desc.push_constants.is_empty()
-                    && !compiled.layout_spec.push_constant_ranges.is_empty()
-                {
+                if !desc.push_constants.is_empty() && !compiled.layout_spec.push_constant_ranges.is_empty() {
                     let range = compiled.layout_spec.push_constant_ranges[0];
                     self.ctx.device.cmd_push_constants(
                         cmd,
@@ -1185,19 +1132,14 @@ impl PassExecutor {
                     );
                 }
                 if !desc.vertex_buffers.is_empty() {
-                    let vbs: Vec<vk::Buffer> =
-                        desc.vertex_buffers.iter().map(|b| b.buffer).collect();
-                    let offs: Vec<vk::DeviceSize> =
-                        desc.vertex_buffers.iter().map(|b| b.offset).collect();
+                    let vbs: Vec<vk::Buffer> = desc.vertex_buffers.iter().map(|b| b.buffer).collect();
+                    let offs: Vec<vk::DeviceSize> = desc.vertex_buffers.iter().map(|b| b.offset).collect();
                     self.ctx.device.cmd_bind_vertex_buffers(cmd, 0, &vbs, &offs);
                 }
                 if let Some(ib) = &desc.index_buffer {
-                    self.ctx.device.cmd_bind_index_buffer(
-                        cmd,
-                        ib.buffer,
-                        ib.offset,
-                        ib.index_type,
-                    );
+                    self.ctx
+                        .device
+                        .cmd_bind_index_buffer(cmd, ib.buffer, ib.offset, ib.index_type);
                 }
                 match desc.draw {
                     DrawCommand::Draw {
@@ -1206,13 +1148,9 @@ impl PassExecutor {
                         first_vertex,
                         first_instance,
                     } => {
-                        self.ctx.device.cmd_draw(
-                            cmd,
-                            vertex_count,
-                            instance_count,
-                            first_vertex,
-                            first_instance,
-                        );
+                        self.ctx
+                            .device
+                            .cmd_draw(cmd, vertex_count, instance_count, first_vertex, first_instance);
                     }
                     DrawCommand::DrawIndexed {
                         index_count,
@@ -1235,9 +1173,7 @@ impl PassExecutor {
             }
 
             for att in desc.color_attachments {
-                if att.image != vk::Image::null()
-                    && att.final_layout != vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL
-                {
+                if att.image != vk::Image::null() && att.final_layout != vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL {
                     cmd_transition_image(
                         &self.ctx.device,
                         cmd,
@@ -1252,9 +1188,7 @@ impl PassExecutor {
                         vk::ImageLayout::COLOR_ATTACHMENT_OPTIMAL,
                         att.final_layout,
                         vk::AccessFlags::COLOR_ATTACHMENT_WRITE,
-                        vk::AccessFlags::MEMORY_READ
-                            | vk::AccessFlags::MEMORY_WRITE
-                            | vk::AccessFlags::TRANSFER_READ,
+                        vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE | vk::AccessFlags::TRANSFER_READ,
                         vk::PipelineStageFlags::COLOR_ATTACHMENT_OUTPUT,
                         vk::PipelineStageFlags::ALL_COMMANDS,
                     );
@@ -1287,12 +1221,9 @@ impl PassExecutor {
 
             unsafe {
                 if self.ctx.identity.timestamps_supported {
-                    self.ctx.device.cmd_write_timestamp(
-                        cmd,
-                        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                        ts_pool,
-                        1,
-                    );
+                    self.ctx
+                        .device
+                        .cmd_write_timestamp(cmd, vk::PipelineStageFlags::BOTTOM_OF_PIPE, ts_pool, 1);
                 }
             }
             Ok(())
@@ -1360,19 +1291,14 @@ impl PassExecutor {
             unsafe {
                 self.ctx.device.cmd_reset_query_pool(cmd, ts_pool, 0, 2);
                 if self.ctx.identity.timestamps_supported {
-                    self.ctx.device.cmd_write_timestamp(
-                        cmd,
-                        vk::PipelineStageFlags::TOP_OF_PIPE,
-                        ts_pool,
-                        0,
-                    );
+                    self.ctx
+                        .device
+                        .cmd_write_timestamp(cmd, vk::PipelineStageFlags::TOP_OF_PIPE, ts_pool, 0);
                 }
 
-                self.ctx.device.cmd_bind_pipeline(
-                    cmd,
-                    vk::PipelineBindPoint::COMPUTE,
-                    compiled.pipeline,
-                );
+                self.ctx
+                    .device
+                    .cmd_bind_pipeline(cmd, vk::PipelineBindPoint::COMPUTE, compiled.pipeline);
                 if !desc_sets.is_empty() {
                     self.ctx.device.cmd_bind_descriptor_sets(
                         cmd,
@@ -1383,9 +1309,7 @@ impl PassExecutor {
                         &[],
                     );
                 }
-                if !desc.push_constants.is_empty()
-                    && !compiled.layout_spec.push_constant_ranges.is_empty()
-                {
+                if !desc.push_constants.is_empty() && !compiled.layout_spec.push_constant_ranges.is_empty() {
                     let range = compiled.layout_spec.push_constant_ranges[0];
                     self.ctx.device.cmd_push_constants(
                         cmd,
@@ -1417,12 +1341,9 @@ impl PassExecutor {
                 );
 
                 if self.ctx.identity.timestamps_supported {
-                    self.ctx.device.cmd_write_timestamp(
-                        cmd,
-                        vk::PipelineStageFlags::BOTTOM_OF_PIPE,
-                        ts_pool,
-                        1,
-                    );
+                    self.ctx
+                        .device
+                        .cmd_write_timestamp(cmd, vk::PipelineStageFlags::BOTTOM_OF_PIPE, ts_pool, 1);
                 }
             }
             Ok(())
@@ -1484,7 +1405,9 @@ impl PassExecutor {
         // stock Mesa and Mesa 26.3; buffer/image writes on the same device are
         // fine). Fail closed BEFORE the crashing call instead of taking the
         // whole process down; real GPUs execute texel descriptors normally.
-        if bindings.iter().any(|b| matches!(b, ResourceBinding::TexelBuffer { .. }))
+        if bindings
+            .iter()
+            .any(|b| matches!(b, ResourceBinding::TexelBuffer { .. }))
             && self.ctx.identity.device_name.to_ascii_lowercase().contains("llvmpipe")
         {
             return Err(ExecutorError::UnsupportedTexelBufferDevice(
@@ -1513,12 +1436,12 @@ impl PassExecutor {
         let pool_info = vk::DescriptorPoolCreateInfo::default()
             .max_sets(set_count as u32)
             .pool_sizes(&pool_sizes);
-        let pool = unsafe { self.ctx.device.create_descriptor_pool(&pool_info, None) }.map_err(
-            |err| ExecutorError::Vulkan {
+        let pool = unsafe { self.ctx.device.create_descriptor_pool(&pool_info, None) }.map_err(|err| {
+            ExecutorError::Vulkan {
                 op: "create_descriptor_pool",
                 err,
-            },
-        )?;
+            }
+        })?;
 
         let alloc_info = vk::DescriptorSetAllocateInfo::default()
             .descriptor_pool(pool)
@@ -1540,8 +1463,7 @@ impl PassExecutor {
             Texel(vk::BufferView),
         }
 
-        let mut payloads: Vec<(usize, u32, u32, vk::DescriptorType, WritePayload)> =
-            Vec::with_capacity(bindings.len());
+        let mut payloads: Vec<(usize, u32, u32, vk::DescriptorType, WritePayload)> = Vec::with_capacity(bindings.len());
 
         for b in bindings {
             let (set, dst_binding, array_elem, ty, payload) = match *b {
@@ -1594,11 +1516,7 @@ impl PassExecutor {
                     binding,
                     array_element,
                     vk::DescriptorType::SAMPLED_IMAGE,
-                    WritePayload::Image(
-                        vk::DescriptorImageInfo::default()
-                            .image_view(view)
-                            .image_layout(layout),
-                    ),
+                    WritePayload::Image(vk::DescriptorImageInfo::default().image_view(view).image_layout(layout)),
                 ),
                 ResourceBinding::StorageImage {
                     set,
@@ -1611,11 +1529,7 @@ impl PassExecutor {
                     binding,
                     array_element,
                     vk::DescriptorType::STORAGE_IMAGE,
-                    WritePayload::Image(
-                        vk::DescriptorImageInfo::default()
-                            .image_view(view)
-                            .image_layout(layout),
-                    ),
+                    WritePayload::Image(vk::DescriptorImageInfo::default().image_view(view).image_layout(layout)),
                 ),
                 ResourceBinding::Sampler {
                     set,

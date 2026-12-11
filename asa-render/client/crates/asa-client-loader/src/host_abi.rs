@@ -5,13 +5,8 @@ use std::sync::atomic::AtomicUsize;
 
 pub const CLIENT_HOST_ABI_VERSION: u32 = 1;
 
-pub type VucasReadAtFn = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    offset: u64,
-    dst: *mut u8,
-    len: usize,
-    out_bytes_read: *mut usize,
-) -> i32;
+pub type VucasReadAtFn =
+    unsafe extern "C" fn(ctx: *mut c_void, offset: u64, dst: *mut u8, len: usize, out_bytes_read: *mut usize) -> i32;
 
 pub type VucasProbeSizeFn = unsafe extern "C" fn(ctx: *mut c_void, out_size: *mut u64) -> i32;
 
@@ -50,11 +45,8 @@ pub struct ClientHostApi {
         repl_len: usize,
     ) -> i32,
     pub detach_all: extern "C" fn() -> usize,
-    pub set_vucas_reader: unsafe extern "C" fn(
-        ctx: *mut c_void,
-        read_at: Option<VucasReadAtFn>,
-        probe_size: Option<VucasProbeSizeFn>,
-    ),
+    pub set_vucas_reader:
+        unsafe extern "C" fn(ctx: *mut c_void, read_at: Option<VucasReadAtFn>, probe_size: Option<VucasProbeSizeFn>),
     pub vucas_open_handle_count: extern "C" fn() -> usize,
     pub vucas_hooked_slots: extern "C" fn() -> usize,
 }

@@ -41,20 +41,10 @@ pub fn format_human_report(result: &LintResult) -> String {
         );
         let _ = writeln!(out, "  --> rule: {}", diag.slug);
 
-        let max_shown = if diag.code == "E010" {
-            8
-        } else {
-            MAX_OFFENDERS_SHOWN
-        };
+        let max_shown = if diag.code == "E010" { 8 } else { MAX_OFFENDERS_SHOWN };
         let total_offenders = diag.offenders.len();
         for (idx, item) in diag.offenders.iter().take(max_shown).enumerate() {
-            let _ = writeln!(
-                out,
-                "   | #{:<2} {} -- {}",
-                idx + 1,
-                item.name,
-                item.detail
-            );
+            let _ = writeln!(out, "   | #{:<2} {} -- {}", idx + 1, item.name, item.detail);
         }
         if total_offenders > max_shown {
             let _ = writeln!(
@@ -75,7 +65,11 @@ pub fn format_human_report(result: &LintResult) -> String {
 
     if let Some(pd) = &result.pixel_diff {
         let wf = &pd.whole_frame;
-        let _ = writeln!(out, "=== Visual Pixel Diff Summary (E010, {}x{}, {}x{} grid) ===", pd.width, pd.height, pd.grid[0], pd.grid[1]);
+        let _ = writeln!(
+            out,
+            "=== Visual Pixel Diff Summary (E010, {}x{}, {}x{} grid) ===",
+            pd.width, pd.height, pd.grid[0], pd.grid[1]
+        );
         let _ = writeln!(
             out,
             "  whole_frame: deltaE(mean={:.2}, p95={:.2}, max={:.2}) | ssim={:.4} | luma_jsd={:.4} | chroma_jsd={:.4} | HFx={:.3}x | luma_delta={:+.2} | clip_delta={:+.2}pp (nat={:.2}%, vk={:.2}%)",
@@ -112,15 +106,8 @@ pub fn format_human_report(result: &LintResult) -> String {
         let _ = writeln!(out);
     }
 
-    let _ = writeln!(
-        out,
-        "=== Render Parity Summary by Pillar ==="
-    );
-    let _ = writeln!(
-        out,
-        "{:<24} {:>6} {:>8}  {}",
-        "Pillar", "Errors", "Warnings", "Status"
-    );
+    let _ = writeln!(out, "=== Render Parity Summary by Pillar ===");
+    let _ = writeln!(out, "{:<24} {:>6} {:>8}  {}", "Pillar", "Errors", "Warnings", "Status");
     let _ = writeln!(out, "{}", "-".repeat(48));
     for row in &result.pillar_summary {
         let _ = writeln!(
@@ -143,11 +130,7 @@ pub fn format_human_report(result: &LintResult) -> String {
         let _ = writeln!(
             out,
             "{}: {} error(s), {} warning(s) emitted",
-            if result.error_count > 0 {
-                "FAIL"
-            } else {
-                "WARN"
-            },
+            if result.error_count > 0 { "FAIL" } else { "WARN" },
             result.error_count,
             result.warning_count
         );
@@ -188,11 +171,7 @@ pub fn format_explanation(exp: &RuleExplanation) -> String {
 #[must_use]
 pub fn format_sdk_verification(report: &SdkVerificationReport) -> String {
     let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "ark-render-lint verify-offsets: sdk=\"{}\"",
-        report.sdk_path
-    );
+    let _ = writeln!(out, "ark-render-lint verify-offsets: sdk=\"{}\"", report.sdk_path);
     let _ = writeln!(
         out,
         "  target={} ue={} exe_timestamp={} exe_size={}",
@@ -217,11 +196,7 @@ pub fn format_sdk_verification(report: &SdkVerificationReport) -> String {
     } else {
         let _ = writeln!(out, "FAIL: {} offset mismatch(es):", report.mismatches.len());
         for m in &report.mismatches {
-            let _ = writeln!(
-                out,
-                "  - {}: expected {}, actual {}",
-                m.symbol, m.expected, m.actual
-            );
+            let _ = writeln!(out, "  - {}: expected {}, actual {}", m.symbol, m.expected, m.actual);
         }
     }
     out

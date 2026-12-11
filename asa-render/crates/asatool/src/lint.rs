@@ -260,11 +260,7 @@ fn cvar_name_to_sdk_const(input: &str) -> String {
         }
         if c.is_ascii_uppercase() {
             let prev = if i > 0 { Some(chars[i - 1]) } else { None };
-            let next = if i + 1 < chars.len() {
-                Some(chars[i + 1])
-            } else {
-                None
-            };
+            let next = if i + 1 < chars.len() { Some(chars[i + 1]) } else { None };
             let need_sep = !prev_is_sep
                 && !out.is_empty()
                 && match prev {
@@ -501,9 +497,7 @@ pub fn parse_client_cvar_table(src: &str) -> Result<Vec<ParsedCvarRow>, String> 
     }
 
     // 2) Focus on `CLIENT_CVAR_TABLE` slice if present, else scan whole file for `VerifiedClientCvar { ... }`.
-    let scan_start = clean
-        .find("CLIENT_CVAR_TABLE")
-        .unwrap_or(0);
+    let scan_start = clean.find("CLIENT_CVAR_TABLE").unwrap_or(0);
     let scan_slice = &clean[scan_start..];
     let base_line = clean[..scan_start].bytes().filter(|&b| b == b'\n').count() + 1;
 
@@ -576,10 +570,8 @@ pub fn parse_client_cvar_table(src: &str) -> Result<Vec<ParsedCvarRow>, String> 
         if name.is_empty() {
             continue;
         }
-        let wrapper_rva = wrapper_rva
-            .ok_or_else(|| format!("line {line_no}: missing wrapper_rva for '{name}'"))?;
-        let ctor_rva = ctor_rva
-            .ok_or_else(|| format!("line {line_no}: missing ctor_rva for '{name}'"))?;
+        let wrapper_rva = wrapper_rva.ok_or_else(|| format!("line {line_no}: missing wrapper_rva for '{name}'"))?;
+        let ctor_rva = ctor_rva.ok_or_else(|| format!("line {line_no}: missing ctor_rva for '{name}'"))?;
         let value = value.ok_or_else(|| format!("line {line_no}: missing value for '{name}'"))?;
         rows.push(ParsedCvarRow {
             line: line_no,
@@ -611,20 +603,14 @@ fn resolve_rva_expr(expr: &str, consts: &HashMap<String, u32>) -> Result<u32, St
 
 fn parse_cvar_value_expr(expr: &str) -> Result<TableCvarValue, String> {
     let e = expr.trim();
-    if let Some(inner) = e
-        .strip_prefix("CvarValue::Int(")
-        .and_then(|s| s.strip_suffix(')'))
-    {
+    if let Some(inner) = e.strip_prefix("CvarValue::Int(").and_then(|s| s.strip_suffix(')')) {
         let clean: String = inner.trim().chars().filter(|&c| c != '_').collect();
         let v = clean
             .parse::<i32>()
             .map_err(|err| format!("invalid Int value '{expr}': {err}"))?;
         return Ok(TableCvarValue::Int(v));
     }
-    if let Some(inner) = e
-        .strip_prefix("CvarValue::Float(")
-        .and_then(|s| s.strip_suffix(')'))
-    {
+    if let Some(inner) = e.strip_prefix("CvarValue::Float(").and_then(|s| s.strip_suffix(')')) {
         let clean: String = inner
             .trim()
             .trim_end_matches("f32")
@@ -694,8 +680,7 @@ fn classify_register_helper(
             if let Some(off) = pe.rva_to_off(f.begin_rva) {
                 let len = (f.size() as usize).min(pe.data.len().saturating_sub(off));
                 let code = &pe.data[off..off + len];
-                let mut dec =
-                    Decoder::with_ip(64, code, pe.image_base + f.begin_rva as u64, DecoderOptions::NONE);
+                let mut dec = Decoder::with_ip(64, code, pe.image_base + f.begin_rva as u64, DecoderOptions::NONE);
                 let mut saw_movss = false;
                 while dec.can_decode() {
                     let insn = dec.decode();
@@ -815,12 +800,7 @@ pub fn inspect_cvar_in_binary(
             if let Some(off) = pe.rva_to_off(f.begin_rva) {
                 let len = (f.size() as usize).min(pe.data.len().saturating_sub(off));
                 let code = &pe.data[off..off + len];
-                let mut dec = Decoder::with_ip(
-                    64,
-                    code,
-                    pe.image_base + f.begin_rva as u64,
-                    DecoderOptions::NONE,
-                );
+                let mut dec = Decoder::with_ip(64, code, pe.image_base + f.begin_rva as u64, DecoderOptions::NONE);
 
                 let mut last_rax_str: Option<u32> = None;
                 let mut help_str_rva: Option<u32> = None;
@@ -838,8 +818,7 @@ pub fn inspect_cvar_in_binary(
                         let tva = insn.ip_rel_memory_address();
                         if tva >= pe.image_base && tva < pe.image_base + pe.size_of_image as u64 {
                             let trva = (tva - pe.image_base) as u32;
-                            if trva == row.wrapper_rva || trva == row.wrapper_rva.saturating_add(8)
-                            {
+                            if trva == row.wrapper_rva || trva == row.wrapper_rva.saturating_add(8) {
                                 wrapper_matched = true;
                             }
                             if insn.mnemonic() == Mnemonic::Lea {
@@ -863,10 +842,7 @@ pub fn inspect_cvar_in_binary(
                     if insn.mnemonic() == Mnemonic::Mov
                         && insn.op0_kind() == OpKind::Memory
                         && insn.memory_base() == Register::RSP
-                        && matches!(
-                            insn.op1_kind(),
-                            OpKind::Immediate32 | OpKind::Immediate32to64
-                        )
+                        && matches!(insn.op1_kind(), OpKind::Immediate32 | OpKind::Immediate32to64)
                     {
                         let disp = insn.memory_displacement64();
                         // `[rsp+40h]` is the standard TAutoConsoleVariable default slot; `[rsp+20h]` is flags in Ref ctor
@@ -921,10 +897,7 @@ pub fn inspect_cvar_in_binary(
                     // Pattern 1: direct `call <helper>` (`TAutoConsoleVariable<int32|float>::ctor`)
                     if !reg_call_seen
                         && insn.mnemonic() == Mnemonic::Call
-                        && matches!(
-                            insn.op0_kind(),
-                            OpKind::NearBranch64 | OpKind::NearBranch32
-                        )
+                        && matches!(insn.op0_kind(), OpKind::NearBranch64 | OpKind::NearBranch32)
                     {
                         let tva = insn.near_branch_target();
                         if tva >= pe.image_base && tva < pe.image_base + pe.size_of_image as u64 {
@@ -980,8 +953,8 @@ pub fn inspect_cvar_in_binary(
                         let se = &idx.strings()[sidx as usize];
                         let txt = idx.str_text(sidx);
                         if !txt.eq_ignore_ascii_case(&row.name) {
-                            help_string = read_full_pe_string(pe, se.rva, se.is_wide())
-                                .unwrap_or_else(|| txt.to_string());
+                            help_string =
+                                read_full_pe_string(pe, se.rva, se.is_wide()).unwrap_or_else(|| txt.to_string());
                             break;
                         }
                     }
@@ -1023,8 +996,7 @@ pub fn load_stock_ini_defaults(ini_dirs: &[PathBuf]) -> HashMap<String, String> 
 pub fn parse_ini_cvar_lines(text: &str, out: &mut HashMap<String, String>) {
     for raw in text.lines() {
         let line = raw.trim();
-        if line.is_empty() || line.starts_with(';') || line.starts_with('#') || line.starts_with('[')
-        {
+        if line.is_empty() || line.starts_with(';') || line.starts_with('#') || line.starts_with('[') {
             continue;
         }
         let line = line.trim_start_matches('+').trim_start_matches('!');
@@ -1133,15 +1105,12 @@ pub fn lint_cvar_row(
                 row.value.display_str(),
                 meta.cvar_type.label()
             ),
-            detail: "Use CvarValue::Int for int32/bool CVars and CvarValue::Float for float CVars."
-                .into(),
+            detail: "Use CvarValue::Int for int32/bool CVars and CvarValue::Float for float CVars.".into(),
         });
     }
 
     // Effective stock default (INI override if present, else binary default)
-    let ini_val_num = ini_defaults
-        .get(&lower)
-        .and_then(|s| parse_ini_number(s));
+    let ini_val_num = ini_defaults.get(&lower).and_then(|s| parse_ini_number(s));
     let effective_default = ini_val_num.or_else(|| meta.default_as_f64());
     let overrides_stock = match effective_default {
         Some(def) => (row.value.as_f64() - def).abs() > 1e-4,
@@ -1272,7 +1241,8 @@ pub fn lint_cvar_row(
                 reason
             ),
             detail: if meta.help_string.is_empty() {
-                "Keep visible render-target, cloud, shadow, foliage, and lighting fidelity at or above Wildcard stock.".into()
+                "Keep visible render-target, cloud, shadow, foliage, and lighting fidelity at or above Wildcard stock."
+                    .into()
             } else {
                 format!("UE5 help: \"{}\"", meta.help_string)
             },
@@ -1440,9 +1410,7 @@ fn detect_visual_downgrade(
         || lower == "r.shadow.distancescale")
         && v < 1.0
     {
-        return Some(format!(
-            "lowers visible scene scale/density to {v} (< 1.0 stock)"
-        ));
+        return Some(format!("lowers visible scene scale/density to {v} (< 1.0 stock)"));
     }
     if lower.starts_with("sg.") && lower.ends_with("quality") && v < 2.0 {
         return Some(format!("lowers scalability group quality to {v} (< High=2)"));
@@ -1475,10 +1443,7 @@ fn detect_visual_downgrade(
     // Also catch help-string-documented quarter-res downgrade if Mode=0 explicitly says "quarter resolution"
     if lower.contains("rendertarget.mode")
         && v == 0.0
-        && meta
-            .help_string
-            .to_ascii_lowercase()
-            .contains("quarter resolution")
+        && meta.help_string.to_ascii_lowercase().contains("quarter resolution")
     {
         return Some("selects quarter-resolution render target mode".into());
     }
@@ -1486,15 +1451,9 @@ fn detect_visual_downgrade(
     None
 }
 
-pub fn run_lint_cvar(
-    exe_path: &Path,
-    table_path: &Path,
-    ini_dirs: &[PathBuf],
-    json_mode: bool,
-) -> Result<(), String> {
+pub fn run_lint_cvar(exe_path: &Path, table_path: &Path, ini_dirs: &[PathBuf], json_mode: bool) -> Result<(), String> {
     let t0 = Instant::now();
-    let src = fs::read_to_string(table_path)
-        .map_err(|e| format!("read CVar table {}: {e}", table_path.display()))?;
+    let src = fs::read_to_string(table_path).map_err(|e| format!("read CVar table {}: {e}", table_path.display()))?;
     let rows = parse_client_cvar_table(&src)?;
     if rows.is_empty() {
         return Err(format!(
@@ -1548,10 +1507,7 @@ pub fn run_lint_cvar(
         }
     }
 
-    let table_label = table_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("hooks.rs");
+    let table_label = table_path.file_name().and_then(|s| s.to_str()).unwrap_or("hooks.rs");
     let mut helper_cache: FastMap<u32, BinaryCvarType> = FastMap::default();
     let mut all_diags: Vec<LintDiagnostic> = Vec::new();
     let mut inspected = 0usize;
@@ -1589,10 +1545,7 @@ pub fn run_lint_cvar(
             println!("  PASS: all {inspected} CVar entries satisfy binary ABI, type, non-experimental, Niagara, quality/biome-safety, and zero-downgrade contracts.");
         } else {
             for d in &all_diags {
-                println!(
-                    "  {} [{}] {}: {}",
-                    d.location, d.code, d.target, d.message
-                );
+                println!("  {} [{}] {}: {}", d.location, d.code, d.target, d.message);
                 if !d.detail.is_empty() {
                     println!("      -> {}", d.detail);
                 }
@@ -1601,9 +1554,7 @@ pub fn run_lint_cvar(
     }
 
     if errors > 0 {
-        Err(format!(
-            "asatool lint cvar failed with {errors} contract error(s)"
-        ))
+        Err(format!("asatool lint cvar failed with {errors} contract error(s)"))
     } else {
         Ok(())
     }
@@ -1640,9 +1591,7 @@ pub fn parse_header_overlay_json(text: &str) -> Result<HeaderOverlayManifest, St
         let after = &block[pos + pat.len()..];
         let colon = after.find(':')?;
         let val = after[colon + 1..].trim_start();
-        let end = val
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(val.len());
+        let end = val.find(|c: char| !c.is_ascii_digit()).unwrap_or(val.len());
         val[..end].parse::<u64>().ok()
     };
     let extract_str = |block: &str, key: &str| -> Option<String> {
@@ -1709,10 +1658,7 @@ pub struct StreamLintReport {
 
 impl StreamLintReport {
     pub fn error_count(&self) -> usize {
-        self.diagnostics
-            .iter()
-            .filter(|d| d.severity == "error")
-            .count()
+        self.diagnostics.iter().filter(|d| d.severity == "error").count()
     }
 }
 
@@ -1824,8 +1770,7 @@ pub fn lint_stream_views(
 
     if let Some(orig) = orig_pak0 {
         let orig_n = orig.header.entry_count as usize;
-        let mut orig_by_id: FastMap<[u8; 12], u32> =
-            FastMap::with_capacity_and_hasher(orig_n, Default::default());
+        let mut orig_by_id: FastMap<[u8; 12], u32> = FastMap::with_capacity_and_hasher(orig_n, Default::default());
         for i in 0..orig_n {
             if let Some(cid) = orig.chunk_id(i) {
                 orig_by_id.insert(cid.raw, i as u32);
@@ -1902,11 +1847,7 @@ pub fn lint_stream_views(
                             location: format!("pakchunk99-Windows.utoc[block {}]", ent.block_idx),
                             message: format!(
                                 "Overlay block {} mismatch: overlay=({}, {}B) vs utoc=({}, {}B)",
-                                ent.block_idx,
-                                ent.ucas_offset,
-                                ent.compressed_size,
-                                blk.offset,
-                                blk.compressed_size
+                                ent.block_idx, ent.ucas_offset, ent.compressed_size, blk.offset, blk.compressed_size
                             ),
                             detail: "header-overlay.json is stale relative to pakchunk99-Windows.utoc.".into(),
                         });
@@ -1922,11 +1863,7 @@ pub fn lint_stream_views(
                             location: format!("pakchunk0-Windows.utoc[block {}]", ent.block_idx),
                             message: format!(
                                 "Overlay block {} mismatch: overlay=({}, {}B) vs utoc=({}, {}B)",
-                                ent.block_idx,
-                                ent.ucas_offset,
-                                ent.compressed_size,
-                                blk.offset,
-                                blk.compressed_size
+                                ent.block_idx, ent.ucas_offset, ent.compressed_size, blk.offset, blk.compressed_size
                             ),
                             detail: "header-overlay.json is stale relative to pakchunk0-Windows.utoc.".into(),
                         });
@@ -2042,11 +1979,7 @@ pub fn lint_stream_views(
                     if lower.ends_with(".umap") {
                         if lower.contains("/_generated_/") {
                             wp_generated_cells += 1;
-                        } else if let Some(stem) = full_path
-                            .rsplit('/')
-                            .next()
-                            .and_then(|f| f.strip_suffix(".umap"))
-                        {
+                        } else if let Some(stem) = full_path.rsplit('/').next().and_then(|f| f.strip_suffix(".umap")) {
                             maps_discovered.insert(stem.to_string());
                         }
                     }
@@ -2062,7 +1995,9 @@ pub fn lint_stream_views(
                     if lower.contains("foliage") || lower.contains("speedtreewind") || lower.contains("grasswind") {
                         foliage_wind_cnt += 1;
                     }
-                    if lower.contains("font") && (lower.ends_with(".uasset") || lower.ends_with(".ufont") || lower.ends_with(".ttf")) {
+                    if lower.contains("font")
+                        && (lower.ends_with(".uasset") || lower.ends_with(".ufont") || lower.ends_with(".ttf"))
+                    {
                         fonts_cnt += 1;
                     }
                 });
@@ -2199,11 +2134,7 @@ impl StreamLintArgs {
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_ORIG_PAK0_UTOC));
         let ov_default = PathBuf::from(DEFAULT_HEADER_OVERLAY_JSON);
-        let overlay = if ov_default.exists() {
-            Some(ov_default)
-        } else {
-            None
-        };
+        let overlay = if ov_default.exists() { Some(ov_default) } else { None };
         let mut cold_blocks = None;
         if let Some(dir) = pak0.parent() {
             for cand in [
@@ -2248,8 +2179,7 @@ pub fn run_lint_stream(args: &StreamLintArgs) -> Result<(), String> {
 
     let (overlay_manifest, overlay_bin_len) = match &args.overlay {
         Some(p) if p.exists() => {
-            let txt = fs::read_to_string(p)
-                .map_err(|e| format!("read header overlay {}: {e}", p.display()))?;
+            let txt = fs::read_to_string(p).map_err(|e| format!("read header overlay {}: {e}", p.display()))?;
             let bin_path = p.with_extension("bin");
             let bin_len = fs::metadata(&bin_path).ok().map(|m| m.len());
             (Some(parse_header_overlay_json(&txt)?), bin_len)
@@ -2321,20 +2251,12 @@ pub fn run_lint_stream(args: &StreamLintArgs) -> Result<(), String> {
         );
     } else {
         let cov_pct = if report.pak99_blocks > 0 {
-            ((report.pak99_mapped_cdn_blocks + report.pak99_overlay_blocks) as f64
-                / report.pak99_blocks as f64)
-                * 100.0
+            ((report.pak99_mapped_cdn_blocks + report.pak99_overlay_blocks) as f64 / report.pak99_blocks as f64) * 100.0
         } else {
             100.0
         };
-        println!(
-            "=== LINT STREAM ({} errors, {:.1} ms) ===",
-            errors, elapsed_ms
-        );
-        println!(
-            "  pak0:  chunks={}  blocks={}",
-            report.pak0_chunks, report.pak0_blocks
-        );
+        println!("=== LINT STREAM ({} errors, {:.1} ms) ===", errors, elapsed_ms);
+        println!("  pak0:  chunks={}  blocks={}", report.pak0_chunks, report.pak0_blocks);
         println!(
             "  pak99: chunks={}  blocks={}  coverage={:.2}% (cdn={} + overlay={}, holes={})",
             report.pak99_chunks,
@@ -2353,20 +2275,13 @@ pub fn run_lint_stream(args: &StreamLintArgs) -> Result<(), String> {
                 None => String::new(),
             }
         );
-        let fam_parts: Vec<String> = report
-            .family_counts
-            .iter()
-            .map(|(k, v)| format!("{k}={v}"))
-            .collect();
+        let fam_parts: Vec<String> = report.family_counts.iter().map(|(k, v)| format!("{k}={v}")).collect();
         println!("  asset_closure: {}", fam_parts.join("  "));
         if report.diagnostics.is_empty() {
             println!("  PASS: 100% block coverage, 0 holes, 0 corrupt/duplicate chunk IDs, full data-driven asset closure verified.");
         } else {
             for d in &report.diagnostics {
-                println!(
-                    "  {} [{}] {}: {}",
-                    d.location, d.code, d.target, d.message
-                );
+                println!("  {} [{}] {}: {}", d.location, d.code, d.target, d.message);
                 if !d.detail.is_empty() {
                     println!("      -> {}", d.detail);
                 }
@@ -2375,9 +2290,7 @@ pub fn run_lint_stream(args: &StreamLintArgs) -> Result<(), String> {
     }
 
     if errors > 0 {
-        Err(format!(
-            "asatool lint stream failed with {errors} contract error(s)"
-        ))
+        Err(format!("asatool lint stream failed with {errors} contract error(s)"))
     } else {
         Ok(())
     }
@@ -2747,21 +2660,111 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
 
         // Every quality/pool/biome-risk CVar cut must emit CVAR_QUALITY_OR_BIOME_CUT.
         let bad_cases: Vec<(&str, TableCvarValue, BinaryCvarType, Option<i32>, Option<f32>)> = vec![
-            ("r.LumenScene.SurfaceCache.AtlasSize", TableCvarValue::Int(2048), BinaryCvarType::Int, Some(4096), None),
-            ("r.Shadow.Virtual.SMRT.RayCountDirectional", TableCvarValue::Int(4), BinaryCvarType::Int, Some(7), None),
-            ("r.Shadow.Virtual.SMRT.RayCountLocal", TableCvarValue::Int(4), BinaryCvarType::Int, Some(7), None),
-            ("r.VolumetricCloud.ViewRaySampleMaxCount", TableCvarValue::Float(128.0), BinaryCvarType::Float, None, Some(768.0)),
-            ("r.VolumetricCloud.StepSizeOnZeroConservativeDensity", TableCvarValue::Int(4), BinaryCvarType::Int, Some(1), None),
-            ("r.VT.PoolSizeScale", TableCvarValue::Float(0.75), BinaryCvarType::Float, None, Some(1.0)),
-            ("r.Nanite.Streaming.StreamingPoolSize", TableCvarValue::Int(256), BinaryCvarType::Int, Some(512), None),
-            ("r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", TableCvarValue::Int(64), BinaryCvarType::Int, Some(220), None),
-            ("wp.Runtime.ForceRuntimeSpatialHashZCulling", TableCvarValue::Int(1), BinaryCvarType::Int, Some(-1), None),
-            ("r.RenderTargetPoolMin", TableCvarValue::Int(200), BinaryCvarType::Int, Some(400), None),
-            ("r.Streaming.PoolSize", TableCvarValue::Int(2100), BinaryCvarType::Int, Some(-1), None),
-            ("r.LumenScene.GlobalSDF.Resolution", TableCvarValue::Int(128), BinaryCvarType::Int, Some(252), None),
-            ("r.AOGlobalDistanceField.NumClipmaps", TableCvarValue::Int(4), BinaryCvarType::Int, Some(4), None),
-            ("r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages", TableCvarValue::Int(64), BinaryCvarType::Int, Some(256), None),
-            ("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias", TableCvarValue::Int(0), BinaryCvarType::Int, Some(3), None),
+            (
+                "r.LumenScene.SurfaceCache.AtlasSize",
+                TableCvarValue::Int(2048),
+                BinaryCvarType::Int,
+                Some(4096),
+                None,
+            ),
+            (
+                "r.Shadow.Virtual.SMRT.RayCountDirectional",
+                TableCvarValue::Int(4),
+                BinaryCvarType::Int,
+                Some(7),
+                None,
+            ),
+            (
+                "r.Shadow.Virtual.SMRT.RayCountLocal",
+                TableCvarValue::Int(4),
+                BinaryCvarType::Int,
+                Some(7),
+                None,
+            ),
+            (
+                "r.VolumetricCloud.ViewRaySampleMaxCount",
+                TableCvarValue::Float(128.0),
+                BinaryCvarType::Float,
+                None,
+                Some(768.0),
+            ),
+            (
+                "r.VolumetricCloud.StepSizeOnZeroConservativeDensity",
+                TableCvarValue::Int(4),
+                BinaryCvarType::Int,
+                Some(1),
+                None,
+            ),
+            (
+                "r.VT.PoolSizeScale",
+                TableCvarValue::Float(0.75),
+                BinaryCvarType::Float,
+                None,
+                Some(1.0),
+            ),
+            (
+                "r.Nanite.Streaming.StreamingPoolSize",
+                TableCvarValue::Int(256),
+                BinaryCvarType::Int,
+                Some(512),
+                None,
+            ),
+            (
+                "r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB",
+                TableCvarValue::Int(64),
+                BinaryCvarType::Int,
+                Some(220),
+                None,
+            ),
+            (
+                "wp.Runtime.ForceRuntimeSpatialHashZCulling",
+                TableCvarValue::Int(1),
+                BinaryCvarType::Int,
+                Some(-1),
+                None,
+            ),
+            (
+                "r.RenderTargetPoolMin",
+                TableCvarValue::Int(200),
+                BinaryCvarType::Int,
+                Some(400),
+                None,
+            ),
+            (
+                "r.Streaming.PoolSize",
+                TableCvarValue::Int(2100),
+                BinaryCvarType::Int,
+                Some(-1),
+                None,
+            ),
+            (
+                "r.LumenScene.GlobalSDF.Resolution",
+                TableCvarValue::Int(128),
+                BinaryCvarType::Int,
+                Some(252),
+                None,
+            ),
+            (
+                "r.AOGlobalDistanceField.NumClipmaps",
+                TableCvarValue::Int(4),
+                BinaryCvarType::Int,
+                Some(4),
+                None,
+            ),
+            (
+                "r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages",
+                TableCvarValue::Int(64),
+                BinaryCvarType::Int,
+                Some(256),
+                None,
+            ),
+            (
+                "r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias",
+                TableCvarValue::Int(0),
+                BinaryCvarType::Int,
+                Some(3),
+                None,
+            ),
         ];
 
         for (i, (name, val, ty, def_i, def_f)) in bad_cases.into_iter().enumerate() {
@@ -2787,19 +2790,97 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
 
         // Safe stock/headroom values must pass with 0 diagnostics.
         let safe_cases: Vec<(&str, TableCvarValue, BinaryCvarType, Option<i32>, Option<f32>)> = vec![
-            ("r.LumenScene.SurfaceCache.AtlasSize", TableCvarValue::Int(4096), BinaryCvarType::Int, Some(4096), None),
-            ("r.Shadow.Virtual.SMRT.RayCountDirectional", TableCvarValue::Int(7), BinaryCvarType::Int, Some(7), None),
-            ("r.VolumetricCloud.ViewRaySampleMaxCount", TableCvarValue::Float(768.0), BinaryCvarType::Float, None, Some(768.0)),
-            ("r.VolumetricCloud.StepSizeOnZeroConservativeDensity", TableCvarValue::Int(1), BinaryCvarType::Int, Some(1), None),
-            ("r.VT.PoolSizeScale", TableCvarValue::Float(1.0), BinaryCvarType::Float, None, Some(1.0)),
-            ("r.Nanite.Streaming.StreamingPoolSize", TableCvarValue::Int(512), BinaryCvarType::Int, Some(512), None),
-            ("r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB", TableCvarValue::Int(220), BinaryCvarType::Int, Some(220), None),
-            ("wp.Runtime.ForceRuntimeSpatialHashZCulling", TableCvarValue::Int(0), BinaryCvarType::Int, Some(-1), None),
-            ("r.RenderTargetPoolMin", TableCvarValue::Int(400), BinaryCvarType::Int, Some(400), None),
-            ("r.Streaming.PoolSize", TableCvarValue::Int(3200), BinaryCvarType::Int, Some(-1), None),
-            ("r.LumenScene.GlobalSDF.Resolution", TableCvarValue::Int(252), BinaryCvarType::Int, Some(252), None),
-            ("r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages", TableCvarValue::Int(256), BinaryCvarType::Int, Some(256), None),
-            ("r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias", TableCvarValue::Int(3), BinaryCvarType::Int, Some(3), None),
+            (
+                "r.LumenScene.SurfaceCache.AtlasSize",
+                TableCvarValue::Int(4096),
+                BinaryCvarType::Int,
+                Some(4096),
+                None,
+            ),
+            (
+                "r.Shadow.Virtual.SMRT.RayCountDirectional",
+                TableCvarValue::Int(7),
+                BinaryCvarType::Int,
+                Some(7),
+                None,
+            ),
+            (
+                "r.VolumetricCloud.ViewRaySampleMaxCount",
+                TableCvarValue::Float(768.0),
+                BinaryCvarType::Float,
+                None,
+                Some(768.0),
+            ),
+            (
+                "r.VolumetricCloud.StepSizeOnZeroConservativeDensity",
+                TableCvarValue::Int(1),
+                BinaryCvarType::Int,
+                Some(1),
+                None,
+            ),
+            (
+                "r.VT.PoolSizeScale",
+                TableCvarValue::Float(1.0),
+                BinaryCvarType::Float,
+                None,
+                Some(1.0),
+            ),
+            (
+                "r.Nanite.Streaming.StreamingPoolSize",
+                TableCvarValue::Int(512),
+                BinaryCvarType::Int,
+                Some(512),
+                None,
+            ),
+            (
+                "r.Nanite.CoarseStreamingMeshMemoryPoolSizeInMB",
+                TableCvarValue::Int(220),
+                BinaryCvarType::Int,
+                Some(220),
+                None,
+            ),
+            (
+                "wp.Runtime.ForceRuntimeSpatialHashZCulling",
+                TableCvarValue::Int(0),
+                BinaryCvarType::Int,
+                Some(-1),
+                None,
+            ),
+            (
+                "r.RenderTargetPoolMin",
+                TableCvarValue::Int(400),
+                BinaryCvarType::Int,
+                Some(400),
+                None,
+            ),
+            (
+                "r.Streaming.PoolSize",
+                TableCvarValue::Int(3200),
+                BinaryCvarType::Int,
+                Some(-1),
+                None,
+            ),
+            (
+                "r.LumenScene.GlobalSDF.Resolution",
+                TableCvarValue::Int(252),
+                BinaryCvarType::Int,
+                Some(252),
+                None,
+            ),
+            (
+                "r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages",
+                TableCvarValue::Int(256),
+                BinaryCvarType::Int,
+                Some(256),
+                None,
+            ),
+            (
+                "r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias",
+                TableCvarValue::Int(3),
+                BinaryCvarType::Int,
+                Some(3),
+                None,
+            ),
         ];
 
         for (i, (name, val, ty, def_i, def_f)) in safe_cases.into_iter().enumerate() {
@@ -2945,18 +3026,23 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         let pak0_buf = build_synthetic_utoc(&[
             (cid(1, 1), 1024, Some("Engine/Plugins/FX/NiagaraFluids/M_Fluid.uasset")),
             (cid(2, 1), 1024, Some("ShooterGame/Content/Foliage/MI_Leaves.uasset")),
-            (cid(3, 1), 512, Some("ShooterGame/Content/PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")),
+            (
+                cid(3, 1),
+                512,
+                Some("ShooterGame/Content/PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset"),
+            ),
             (cid(4, 1), 512, Some("Engine/Content/EngineFonts/Roboto.uasset")),
-            (cid(5, 1), 2048, Some("ShooterGame/Content/Maps/Aberration/Aberration_WP.umap")),
+            (
+                cid(5, 1),
+                2048,
+                Some("ShooterGame/Content/Maps/Aberration/Aberration_WP.umap"),
+            ),
         ]);
         let pak99_buf = build_synthetic_utoc(&[
             (cid(100, 2), 4096, Some("T_Rock.ubulk")),
             (cid(101, 6), 512, None), // synthetic ContainerHeader
         ]);
-        let orig_buf = build_synthetic_utoc(&[
-            (cid(1, 1), 1024, None),
-            (cid(100, 2), 4096, None),
-        ]);
+        let orig_buf = build_synthetic_utoc(&[(cid(1, 1), 1024, None), (cid(100, 2), 4096, None)]);
         let overlay = HeaderOverlayManifest {
             version: 1,
             pak0_ucas_size: 4096,
@@ -2982,15 +3068,7 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         let v99 = UtocView::parse_shallow(&pak99_buf).unwrap();
         let vorig = UtocView::parse_shallow(&orig_buf).unwrap();
 
-        let ok_rep = lint_stream_views(
-            &v0,
-            &v99,
-            Some(&vorig),
-            Some(&overlay),
-            Some(512),
-            None,
-            Some(&pak_inv),
-        );
+        let ok_rep = lint_stream_views(&v0, &v99, Some(&vorig), Some(&overlay), Some(512), None, Some(&pak_inv));
         assert_eq!(ok_rep.error_count(), 0, "diags: {:?}", ok_rep.diagnostics);
         assert_eq!(ok_rep.pak99_mapped_cdn_blocks, 1);
         assert_eq!(ok_rep.pak99_overlay_blocks, 1);
@@ -3018,9 +3096,17 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
         // Duplicate chunk ID & missing NiagaraAndFluid closure root
         let pak0_bad = build_synthetic_utoc(&[
             (cid(2, 1), 1024, Some("ShooterGame/Content/Foliage/MI_Leaves.uasset")),
-            (cid(2, 1), 1024, Some("ShooterGame/Content/PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset")),
+            (
+                cid(2, 1),
+                1024,
+                Some("ShooterGame/Content/PrimalEarth/CoreBlueprints/PrimalGameData_BP.uasset"),
+            ),
             (cid(4, 1), 512, Some("Engine/Content/EngineFonts/Roboto.uasset")),
-            (cid(5, 1), 2048, Some("ShooterGame/Content/Maps/Aberration/Aberration_WP.umap")),
+            (
+                cid(5, 1),
+                2048,
+                Some("ShooterGame/Content/Maps/Aberration/Aberration_WP.umap"),
+            ),
         ]);
         let v0_bad = UtocView::parse_shallow(&pak0_bad).unwrap();
         let bad_rep = lint_stream_views(
@@ -3032,7 +3118,10 @@ pub const CLIENT_CVAR_TABLE: &[VerifiedClientCvar] = &[
             None,
             Some(&pak_inv),
         );
-        assert!(bad_rep.diagnostics.iter().any(|d| d.code == "STREAM_DUPLICATE_CHUNK_ID"));
+        assert!(bad_rep
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "STREAM_DUPLICATE_CHUNK_ID"));
         assert!(bad_rep
             .diagnostics
             .iter()

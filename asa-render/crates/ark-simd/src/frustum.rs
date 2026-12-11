@@ -40,11 +40,7 @@ impl FrustumPlanes6 {
         for i in 0..6 {
             let [nx, ny, nz, d] = planes[i];
             let len_sq = nx * nx + ny * ny + nz * nz;
-            let inv_len = if len_sq > 0.0 {
-                1.0 / len_sq.sqrt()
-            } else {
-                1.0
-            };
+            let inv_len = if len_sq > 0.0 { 1.0 / len_sq.sqrt() } else { 1.0 };
             let nnx = nx * inv_len;
             let nny = ny * inv_len;
             let nnz = nz * inv_len;
@@ -103,15 +99,7 @@ impl FrustumPlanes6 {
 
     /// Tests a single center+extent AABB against all 6 planes.
     #[inline(always)]
-    pub fn intersects_aabb_ce(
-        &self,
-        cx: f32,
-        cy: f32,
-        cz: f32,
-        ex: f32,
-        ey: f32,
-        ez: f32,
-    ) -> bool {
+    pub fn intersects_aabb_ce(&self, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32) -> bool {
         let mut p = 0;
         while p < 6 {
             let c = cx * self.nx[p] + cy * self.ny[p] + cz * self.nz[p] + self.d[p];
@@ -239,18 +227,12 @@ pub fn frustum_cull_soa_scalar(
             let ry = ey[i];
             let rz = ez[i];
 
-            let ok = (x * nx[0] + y * ny[0] + z * nz[0] + d[0]
-                >= rx * neg_ax[0] + ry * neg_ay[0] + rz * neg_az[0])
-                & (x * nx[1] + y * ny[1] + z * nz[1] + d[1]
-                    >= rx * neg_ax[1] + ry * neg_ay[1] + rz * neg_az[1])
-                & (x * nx[2] + y * ny[2] + z * nz[2] + d[2]
-                    >= rx * neg_ax[2] + ry * neg_ay[2] + rz * neg_az[2])
-                & (x * nx[3] + y * ny[3] + z * nz[3] + d[3]
-                    >= rx * neg_ax[3] + ry * neg_ay[3] + rz * neg_az[3])
-                & (x * nx[4] + y * ny[4] + z * nz[4] + d[4]
-                    >= rx * neg_ax[4] + ry * neg_ay[4] + rz * neg_az[4])
-                & (x * nx[5] + y * ny[5] + z * nz[5] + d[5]
-                    >= rx * neg_ax[5] + ry * neg_ay[5] + rz * neg_az[5]);
+            let ok = (x * nx[0] + y * ny[0] + z * nz[0] + d[0] >= rx * neg_ax[0] + ry * neg_ay[0] + rz * neg_az[0])
+                & (x * nx[1] + y * ny[1] + z * nz[1] + d[1] >= rx * neg_ax[1] + ry * neg_ay[1] + rz * neg_az[1])
+                & (x * nx[2] + y * ny[2] + z * nz[2] + d[2] >= rx * neg_ax[2] + ry * neg_ay[2] + rz * neg_az[2])
+                & (x * nx[3] + y * ny[3] + z * nz[3] + d[3] >= rx * neg_ax[3] + ry * neg_ay[3] + rz * neg_az[3])
+                & (x * nx[4] + y * ny[4] + z * nz[4] + d[4] >= rx * neg_ax[4] + ry * neg_ay[4] + rz * neg_az[4])
+                & (x * nx[5] + y * ny[5] + z * nz[5] + d[5] >= rx * neg_ax[5] + ry * neg_ay[5] + rz * neg_az[5]);
 
             word |= (ok as u64) << bit;
         }
@@ -270,18 +252,12 @@ pub fn frustum_cull_soa_scalar(
             let ry = ey[i];
             let rz = ez[i];
 
-            let ok = (x * nx[0] + y * ny[0] + z * nz[0] + d[0]
-                >= rx * neg_ax[0] + ry * neg_ay[0] + rz * neg_az[0])
-                & (x * nx[1] + y * ny[1] + z * nz[1] + d[1]
-                    >= rx * neg_ax[1] + ry * neg_ay[1] + rz * neg_az[1])
-                & (x * nx[2] + y * ny[2] + z * nz[2] + d[2]
-                    >= rx * neg_ax[2] + ry * neg_ay[2] + rz * neg_az[2])
-                & (x * nx[3] + y * ny[3] + z * nz[3] + d[3]
-                    >= rx * neg_ax[3] + ry * neg_ay[3] + rz * neg_az[3])
-                & (x * nx[4] + y * ny[4] + z * nz[4] + d[4]
-                    >= rx * neg_ax[4] + ry * neg_ay[4] + rz * neg_az[4])
-                & (x * nx[5] + y * ny[5] + z * nz[5] + d[5]
-                    >= rx * neg_ax[5] + ry * neg_ay[5] + rz * neg_az[5]);
+            let ok = (x * nx[0] + y * ny[0] + z * nz[0] + d[0] >= rx * neg_ax[0] + ry * neg_ay[0] + rz * neg_az[0])
+                & (x * nx[1] + y * ny[1] + z * nz[1] + d[1] >= rx * neg_ax[1] + ry * neg_ay[1] + rz * neg_az[1])
+                & (x * nx[2] + y * ny[2] + z * nz[2] + d[2] >= rx * neg_ax[2] + ry * neg_ay[2] + rz * neg_az[2])
+                & (x * nx[3] + y * ny[3] + z * nz[3] + d[3] >= rx * neg_ax[3] + ry * neg_ay[3] + rz * neg_az[3])
+                & (x * nx[4] + y * ny[4] + z * nz[4] + d[4] >= rx * neg_ax[4] + ry * neg_ay[4] + rz * neg_az[4])
+                & (x * nx[5] + y * ny[5] + z * nz[5] + d[5] >= rx * neg_ax[5] + ry * neg_ay[5] + rz * neg_az[5]);
 
             word |= (ok as u64) << bit;
         }
@@ -416,37 +392,77 @@ pub unsafe fn frustum_cull_soa_avx2(
 
     #[target_feature(enable = "avx2,fma")]
     #[inline]
-    unsafe fn eval_8(
-        vx: __m256,
-        vy: __m256,
-        vz: __m256,
-        rx: __m256,
-        ry: __m256,
-        rz: __m256,
-        pv: &PlanesVec,
-    ) -> u64 {
-        let c0 = _mm256_fmadd_ps(vz, pv.nz[0], _mm256_fmadd_ps(vy, pv.ny[0], _mm256_fmadd_ps(vx, pv.nx[0], pv.d[0])));
-        let r0 = _mm256_fmadd_ps(rz, pv.neg_az[0], _mm256_fmadd_ps(ry, pv.neg_ay[0], _mm256_mul_ps(rx, pv.neg_ax[0])));
+    unsafe fn eval_8(vx: __m256, vy: __m256, vz: __m256, rx: __m256, ry: __m256, rz: __m256, pv: &PlanesVec) -> u64 {
+        let c0 = _mm256_fmadd_ps(
+            vz,
+            pv.nz[0],
+            _mm256_fmadd_ps(vy, pv.ny[0], _mm256_fmadd_ps(vx, pv.nx[0], pv.d[0])),
+        );
+        let r0 = _mm256_fmadd_ps(
+            rz,
+            pv.neg_az[0],
+            _mm256_fmadd_ps(ry, pv.neg_ay[0], _mm256_mul_ps(rx, pv.neg_ax[0])),
+        );
         let mut vis = _mm256_cmp_ps(c0, r0, _CMP_GE_OQ);
 
-        let c1 = _mm256_fmadd_ps(vz, pv.nz[1], _mm256_fmadd_ps(vy, pv.ny[1], _mm256_fmadd_ps(vx, pv.nx[1], pv.d[1])));
-        let r1 = _mm256_fmadd_ps(rz, pv.neg_az[1], _mm256_fmadd_ps(ry, pv.neg_ay[1], _mm256_mul_ps(rx, pv.neg_ax[1])));
+        let c1 = _mm256_fmadd_ps(
+            vz,
+            pv.nz[1],
+            _mm256_fmadd_ps(vy, pv.ny[1], _mm256_fmadd_ps(vx, pv.nx[1], pv.d[1])),
+        );
+        let r1 = _mm256_fmadd_ps(
+            rz,
+            pv.neg_az[1],
+            _mm256_fmadd_ps(ry, pv.neg_ay[1], _mm256_mul_ps(rx, pv.neg_ax[1])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c1, r1, _CMP_GE_OQ));
 
-        let c2 = _mm256_fmadd_ps(vz, pv.nz[2], _mm256_fmadd_ps(vy, pv.ny[2], _mm256_fmadd_ps(vx, pv.nx[2], pv.d[2])));
-        let r2 = _mm256_fmadd_ps(rz, pv.neg_az[2], _mm256_fmadd_ps(ry, pv.neg_ay[2], _mm256_mul_ps(rx, pv.neg_ax[2])));
+        let c2 = _mm256_fmadd_ps(
+            vz,
+            pv.nz[2],
+            _mm256_fmadd_ps(vy, pv.ny[2], _mm256_fmadd_ps(vx, pv.nx[2], pv.d[2])),
+        );
+        let r2 = _mm256_fmadd_ps(
+            rz,
+            pv.neg_az[2],
+            _mm256_fmadd_ps(ry, pv.neg_ay[2], _mm256_mul_ps(rx, pv.neg_ax[2])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c2, r2, _CMP_GE_OQ));
 
-        let c3 = _mm256_fmadd_ps(vz, pv.nz[3], _mm256_fmadd_ps(vy, pv.ny[3], _mm256_fmadd_ps(vx, pv.nx[3], pv.d[3])));
-        let r3 = _mm256_fmadd_ps(rz, pv.neg_az[3], _mm256_fmadd_ps(ry, pv.neg_ay[3], _mm256_mul_ps(rx, pv.neg_ax[3])));
+        let c3 = _mm256_fmadd_ps(
+            vz,
+            pv.nz[3],
+            _mm256_fmadd_ps(vy, pv.ny[3], _mm256_fmadd_ps(vx, pv.nx[3], pv.d[3])),
+        );
+        let r3 = _mm256_fmadd_ps(
+            rz,
+            pv.neg_az[3],
+            _mm256_fmadd_ps(ry, pv.neg_ay[3], _mm256_mul_ps(rx, pv.neg_ax[3])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c3, r3, _CMP_GE_OQ));
 
-        let c4 = _mm256_fmadd_ps(vz, pv.nz[4], _mm256_fmadd_ps(vy, pv.ny[4], _mm256_fmadd_ps(vx, pv.nx[4], pv.d[4])));
-        let r4 = _mm256_fmadd_ps(rz, pv.neg_az[4], _mm256_fmadd_ps(ry, pv.neg_ay[4], _mm256_mul_ps(rx, pv.neg_ax[4])));
+        let c4 = _mm256_fmadd_ps(
+            vz,
+            pv.nz[4],
+            _mm256_fmadd_ps(vy, pv.ny[4], _mm256_fmadd_ps(vx, pv.nx[4], pv.d[4])),
+        );
+        let r4 = _mm256_fmadd_ps(
+            rz,
+            pv.neg_az[4],
+            _mm256_fmadd_ps(ry, pv.neg_ay[4], _mm256_mul_ps(rx, pv.neg_ax[4])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c4, r4, _CMP_GE_OQ));
 
-        let c5 = _mm256_fmadd_ps(vz, pv.nz[5], _mm256_fmadd_ps(vy, pv.ny[5], _mm256_fmadd_ps(vx, pv.nx[5], pv.d[5])));
-        let r5 = _mm256_fmadd_ps(rz, pv.neg_az[5], _mm256_fmadd_ps(ry, pv.neg_ay[5], _mm256_mul_ps(rx, pv.neg_ax[5])));
+        let c5 = _mm256_fmadd_ps(
+            vz,
+            pv.nz[5],
+            _mm256_fmadd_ps(vy, pv.ny[5], _mm256_fmadd_ps(vx, pv.nx[5], pv.d[5])),
+        );
+        let r5 = _mm256_fmadd_ps(
+            rz,
+            pv.neg_az[5],
+            _mm256_fmadd_ps(ry, pv.neg_ay[5], _mm256_mul_ps(rx, pv.neg_ax[5])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c5, r5, _CMP_GE_OQ));
 
         (_mm256_movemask_ps(vis) as u32) as u64
@@ -549,9 +565,7 @@ pub fn frustum_cull_soa(
     {
         if has_avx2_fma() {
             // SAFETY: `has_avx2_fma()` verified CPU support for both AVX2 and FMA.
-            return unsafe {
-                frustum_cull_soa_avx2(planes, cx, cy, cz, ex, ey, ez, out_masks)
-            };
+            return unsafe { frustum_cull_soa_avx2(planes, cx, cy, cz, ex, ey, ez, out_masks) };
         }
     }
     frustum_cull_soa_scalar(planes, cx, cy, cz, ex, ey, ez, out_masks)
@@ -559,20 +573,9 @@ pub fn frustum_cull_soa(
 
 /// Convenience wrapper for culling an [`AabbSoa`] buffer.
 #[inline]
-pub fn frustum_cull_aabb_soa(
-    planes: &FrustumPlanes6,
-    aabbs: &AabbSoa,
-    out_masks: &mut [u64],
-) -> usize {
+pub fn frustum_cull_aabb_soa(planes: &FrustumPlanes6, aabbs: &AabbSoa, out_masks: &mut [u64]) -> usize {
     frustum_cull_soa(
-        planes,
-        &aabbs.cx,
-        &aabbs.cy,
-        &aabbs.cz,
-        &aabbs.ex,
-        &aabbs.ey,
-        &aabbs.ez,
-        out_masks,
+        planes, &aabbs.cx, &aabbs.cy, &aabbs.cz, &aabbs.ex, &aabbs.ey, &aabbs.ez, out_masks,
     )
 }
 
@@ -757,28 +760,76 @@ pub unsafe fn frustum_cull_filtered_soa_avx2(
         vr2: __m256,
         fv: &FusedVec,
     ) -> u64 {
-        let c0 = _mm256_fmadd_ps(vz, fv.nz[0], _mm256_fmadd_ps(vy, fv.ny[0], _mm256_fmadd_ps(vx, fv.nx[0], fv.d[0])));
-        let r0 = _mm256_fmadd_ps(rz, fv.neg_az[0], _mm256_fmadd_ps(ry, fv.neg_ay[0], _mm256_mul_ps(rx, fv.neg_ax[0])));
+        let c0 = _mm256_fmadd_ps(
+            vz,
+            fv.nz[0],
+            _mm256_fmadd_ps(vy, fv.ny[0], _mm256_fmadd_ps(vx, fv.nx[0], fv.d[0])),
+        );
+        let r0 = _mm256_fmadd_ps(
+            rz,
+            fv.neg_az[0],
+            _mm256_fmadd_ps(ry, fv.neg_ay[0], _mm256_mul_ps(rx, fv.neg_ax[0])),
+        );
         let mut vis = _mm256_cmp_ps(c0, r0, _CMP_GE_OQ);
 
-        let c1 = _mm256_fmadd_ps(vz, fv.nz[1], _mm256_fmadd_ps(vy, fv.ny[1], _mm256_fmadd_ps(vx, fv.nx[1], fv.d[1])));
-        let r1 = _mm256_fmadd_ps(rz, fv.neg_az[1], _mm256_fmadd_ps(ry, fv.neg_ay[1], _mm256_mul_ps(rx, fv.neg_ax[1])));
+        let c1 = _mm256_fmadd_ps(
+            vz,
+            fv.nz[1],
+            _mm256_fmadd_ps(vy, fv.ny[1], _mm256_fmadd_ps(vx, fv.nx[1], fv.d[1])),
+        );
+        let r1 = _mm256_fmadd_ps(
+            rz,
+            fv.neg_az[1],
+            _mm256_fmadd_ps(ry, fv.neg_ay[1], _mm256_mul_ps(rx, fv.neg_ax[1])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c1, r1, _CMP_GE_OQ));
 
-        let c2 = _mm256_fmadd_ps(vz, fv.nz[2], _mm256_fmadd_ps(vy, fv.ny[2], _mm256_fmadd_ps(vx, fv.nx[2], fv.d[2])));
-        let r2 = _mm256_fmadd_ps(rz, fv.neg_az[2], _mm256_fmadd_ps(ry, fv.neg_ay[2], _mm256_mul_ps(rx, fv.neg_ax[2])));
+        let c2 = _mm256_fmadd_ps(
+            vz,
+            fv.nz[2],
+            _mm256_fmadd_ps(vy, fv.ny[2], _mm256_fmadd_ps(vx, fv.nx[2], fv.d[2])),
+        );
+        let r2 = _mm256_fmadd_ps(
+            rz,
+            fv.neg_az[2],
+            _mm256_fmadd_ps(ry, fv.neg_ay[2], _mm256_mul_ps(rx, fv.neg_ax[2])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c2, r2, _CMP_GE_OQ));
 
-        let c3 = _mm256_fmadd_ps(vz, fv.nz[3], _mm256_fmadd_ps(vy, fv.ny[3], _mm256_fmadd_ps(vx, fv.nx[3], fv.d[3])));
-        let r3 = _mm256_fmadd_ps(rz, fv.neg_az[3], _mm256_fmadd_ps(ry, fv.neg_ay[3], _mm256_mul_ps(rx, fv.neg_ax[3])));
+        let c3 = _mm256_fmadd_ps(
+            vz,
+            fv.nz[3],
+            _mm256_fmadd_ps(vy, fv.ny[3], _mm256_fmadd_ps(vx, fv.nx[3], fv.d[3])),
+        );
+        let r3 = _mm256_fmadd_ps(
+            rz,
+            fv.neg_az[3],
+            _mm256_fmadd_ps(ry, fv.neg_ay[3], _mm256_mul_ps(rx, fv.neg_ax[3])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c3, r3, _CMP_GE_OQ));
 
-        let c4 = _mm256_fmadd_ps(vz, fv.nz[4], _mm256_fmadd_ps(vy, fv.ny[4], _mm256_fmadd_ps(vx, fv.nx[4], fv.d[4])));
-        let r4 = _mm256_fmadd_ps(rz, fv.neg_az[4], _mm256_fmadd_ps(ry, fv.neg_ay[4], _mm256_mul_ps(rx, fv.neg_ax[4])));
+        let c4 = _mm256_fmadd_ps(
+            vz,
+            fv.nz[4],
+            _mm256_fmadd_ps(vy, fv.ny[4], _mm256_fmadd_ps(vx, fv.nx[4], fv.d[4])),
+        );
+        let r4 = _mm256_fmadd_ps(
+            rz,
+            fv.neg_az[4],
+            _mm256_fmadd_ps(ry, fv.neg_ay[4], _mm256_mul_ps(rx, fv.neg_ax[4])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c4, r4, _CMP_GE_OQ));
 
-        let c5 = _mm256_fmadd_ps(vz, fv.nz[5], _mm256_fmadd_ps(vy, fv.ny[5], _mm256_fmadd_ps(vx, fv.nx[5], fv.d[5])));
-        let r5 = _mm256_fmadd_ps(rz, fv.neg_az[5], _mm256_fmadd_ps(ry, fv.neg_ay[5], _mm256_mul_ps(rx, fv.neg_ax[5])));
+        let c5 = _mm256_fmadd_ps(
+            vz,
+            fv.nz[5],
+            _mm256_fmadd_ps(vy, fv.ny[5], _mm256_fmadd_ps(vx, fv.nx[5], fv.d[5])),
+        );
+        let r5 = _mm256_fmadd_ps(
+            rz,
+            fv.neg_az[5],
+            _mm256_fmadd_ps(ry, fv.neg_ay[5], _mm256_mul_ps(rx, fv.neg_ax[5])),
+        );
         vis = _mm256_and_ps(vis, _mm256_cmp_ps(c5, r5, _CMP_GE_OQ));
 
         if _mm256_movemask_ps(vis) == 0 {
@@ -900,31 +951,13 @@ pub fn frustum_cull_aabb_filtered_soa(
         if has_avx2_fma() {
             return unsafe {
                 frustum_cull_filtered_soa_avx2(
-                    planes,
-                    &aabbs.cx,
-                    &aabbs.cy,
-                    &aabbs.cz,
-                    &aabbs.ex,
-                    &aabbs.ey,
-                    &aabbs.ez,
-                    rad_sq,
-                    filter,
-                    out_masks,
+                    planes, &aabbs.cx, &aabbs.cy, &aabbs.cz, &aabbs.ex, &aabbs.ey, &aabbs.ez, rad_sq, filter, out_masks,
                 )
             };
         }
     }
     frustum_cull_filtered_soa_scalar(
-        planes,
-        &aabbs.cx,
-        &aabbs.cy,
-        &aabbs.cz,
-        &aabbs.ex,
-        &aabbs.ey,
-        &aabbs.ez,
-        rad_sq,
-        filter,
-        out_masks,
+        planes, &aabbs.cx, &aabbs.cy, &aabbs.cz, &aabbs.ex, &aabbs.ey, &aabbs.ez, rad_sq, filter, out_masks,
     )
 }
 

@@ -110,12 +110,7 @@ extern "system" {
         kernel: *mut FILETIME,
         user: *mut FILETIME,
     ) -> BOOL;
-    fn VirtualQueryEx(
-        h: HANDLE,
-        addr: *const c_void,
-        buf: *mut MEMORY_BASIC_INFORMATION,
-        len: SIZE_T,
-    ) -> SIZE_T;
+    fn VirtualQueryEx(h: HANDLE, addr: *const c_void, buf: *mut MEMORY_BASIC_INFORMATION, len: SIZE_T) -> SIZE_T;
     fn CreateToolhelp32Snapshot(flags: DWORD, pid: DWORD) -> HANDLE;
     fn Thread32First(snap: HANDLE, entry: *mut THREADENTRY32) -> BOOL;
     fn Thread32Next(snap: HANDLE, entry: *mut THREADENTRY32) -> BOOL;
@@ -128,16 +123,11 @@ extern "system" {
 
 #[link(name = "psapi")]
 extern "system" {
-    fn GetProcessMemoryInfo(
-        h: HANDLE,
-        counters: *mut PROCESS_MEMORY_COUNTERS_EX,
-        cb: DWORD,
-    ) -> BOOL;
+    fn GetProcessMemoryInfo(h: HANDLE, counters: *mut PROCESS_MEMORY_COUNTERS_EX, cb: DWORD) -> BOOL;
 }
 
 type FnGetThreadDescription = unsafe extern "system" fn(HANDLE, *mut PWSTR) -> i32;
-type FnNtQueryInformationThread =
-    unsafe extern "system" fn(HANDLE, u32, PVOID, u32, *mut u32) -> NTSTATUS;
+type FnNtQueryInformationThread = unsafe extern "system" fn(HANDLE, u32, PVOID, u32, *mut u32) -> NTSTATUS;
 
 struct DynApis {
     get_thread_desc: Option<FnGetThreadDescription>,
@@ -267,7 +257,13 @@ fn scan_vm(hp: HANDLE) -> VmBreakdown {
     let mut largest: Vec<(u64, u64)> = Vec::new();
     unsafe {
         let mut mbi: MEMORY_BASIC_INFORMATION = zeroed();
-        while VirtualQueryEx(hp, addr as *const c_void, &mut mbi, size_of::<MEMORY_BASIC_INFORMATION>()) != 0 {
+        while VirtualQueryEx(
+            hp,
+            addr as *const c_void,
+            &mut mbi,
+            size_of::<MEMORY_BASIC_INFORMATION>(),
+        ) != 0
+        {
             let sz = mbi.RegionSize as u64;
             if mbi.State == MEM_COMMIT {
                 match mbi.Type {
@@ -449,7 +445,9 @@ pub fn run_profile(pid: u32, duration_sec: u64, interval_ms: u64, out_json: Opti
     let (k1, u1) = proc_cpu_100ns(hp);
     let th1 = snapshot_threads(pid, &apis);
     let vm = scan_vm(hp);
-    let last_mem = sample_mem(hp).or_else(|| mem_samples.pop().map(|(_, m)| m)).unwrap_or_default();
+    let last_mem = sample_mem(hp)
+        .or_else(|| mem_samples.pop().map(|(_, m)| m))
+        .unwrap_or_default();
 
     let mut exit_code: DWORD = 0;
     if exited_early {
@@ -466,7 +464,10 @@ pub fn run_profile(pid: u32, duration_sec: u64, interval_ms: u64, out_json: Opti
     let mut thread_rows: Vec<(u32, String, u64, f64, f64, f64)> = Vec::new();
     for (&tid, cur) in &th1 {
         let prev = th0.get(&tid);
-        let dk = cur.kernel_100ns.saturating_sub(prev.map(|p| p.kernel_100ns).unwrap_or(0)) as f64 / 10_000_000.0;
+        let dk = cur
+            .kernel_100ns
+            .saturating_sub(prev.map(|p| p.kernel_100ns).unwrap_or(0)) as f64
+            / 10_000_000.0;
         let du = cur.user_100ns.saturating_sub(prev.map(|p| p.user_100ns).unwrap_or(0)) as f64 / 10_000_000.0;
         let pct = ((dk + du) / elapsed_s) * 100.0;
         let name = if cur.name.is_empty() {
@@ -474,7 +475,14 @@ pub fn run_profile(pid: u32, duration_sec: u64, interval_ms: u64, out_json: Opti
         } else {
             cur.name.clone()
         };
-        thread_rows.push((tid, name, cur.start_addr, pct, du / elapsed_s * 100.0, dk / elapsed_s * 100.0));
+        thread_rows.push((
+            tid,
+            name,
+            cur.start_addr,
+            pct,
+            du / elapsed_s * 100.0,
+            dk / elapsed_s * 100.0,
+        ));
     }
     thread_rows.sort_by(|a, b| b.3.partial_cmp(&a.3).unwrap_or(std::cmp::Ordering::Equal));
 
@@ -546,7 +554,10 @@ pub fn run_profile(pid: u32, duration_sec: u64, interval_ms: u64, out_json: Opti
     }
     println!("Individual Threads (top 20):");
     for (tid, name, _, pct, upct, kpct) in thread_rows.iter().take(20) {
-        println!("  tid={:<6} {:36} total={:6.2}% (user={:5.2}% kern={:5.2}%)", tid, name, pct, upct, kpct);
+        println!(
+            "  tid={:<6} {:36} total={:6.2}% (user={:5.2}% kern={:5.2}%)",
+            tid, name, pct, upct, kpct
+        );
     }
 
     if let Some(path) = out_json {
@@ -556,7 +567,10 @@ pub fn run_profile(pid: u32, duration_sec: u64, interval_ms: u64, out_json: Opti
         j.push_str(&format!("  \"window_s\": {elapsed_s:.3},\n"));
         j.push_str(&format!("  \"exited_early\": {exited_early},\n"));
         j.push_str(&format!("  \"working_set_bytes\": {},\n", last_mem.working_set_bytes));
-        j.push_str(&format!("  \"peak_working_set_bytes\": {},\n", last_mem.peak_working_set_bytes));
+        j.push_str(&format!(
+            "  \"peak_working_set_bytes\": {},\n",
+            last_mem.peak_working_set_bytes
+        ));
         j.push_str(&format!("  \"private_bytes\": {},\n", last_mem.private_bytes));
         j.push_str(&format!("  \"vm_commit_private\": {},\n", vm.commit_private));
         j.push_str(&format!("  \"vm_private_regions\": {},\n", vm.private_regions));
@@ -572,8 +586,14 @@ pub fn run_profile(pid: u32, duration_sec: u64, interval_ms: u64, out_json: Opti
         j.push_str(&format!("  \"vm_commit_image\": {},\n", vm.commit_image));
         j.push_str(&format!("  \"vm_reserve_total\": {},\n", vm.reserve_total));
         j.push_str(&format!("  \"cpu_pct_1core\": {cpu_pct_1core:.2},\n"));
-        j.push_str(&format!("  \"user_pct_1core\": {:.2},\n", (user_cpu_s / elapsed_s) * 100.0));
-        j.push_str(&format!("  \"kernel_pct_1core\": {:.2},\n", (kernel_cpu_s / elapsed_s) * 100.0));
+        j.push_str(&format!(
+            "  \"user_pct_1core\": {:.2},\n",
+            (user_cpu_s / elapsed_s) * 100.0
+        ));
+        j.push_str(&format!(
+            "  \"kernel_pct_1core\": {:.2},\n",
+            (kernel_cpu_s / elapsed_s) * 100.0
+        ));
         j.push_str(&format!("  \"thread_count\": {},\n", thread_rows.len()));
         j.push_str("  \"thread_families\": [\n");
         for (idx, (fam, cnt, pct)) in group_vec.iter().take(25).enumerate() {

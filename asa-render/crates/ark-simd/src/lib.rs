@@ -15,21 +15,18 @@ pub mod relevancy;
 
 pub use aligned::{ark_simd_has_avx2_fma, has_avx2_fma, is_aligned_32, AlignedBuf, AVX2_ALIGN};
 pub use bones::{
-    ark_simd_bones_mul_mat3x4_soa, bones_eval_hierarchy_soa, bones_eval_hierarchy_soa_scalar,
-    bones_mul_mat3x4_soa, bones_mul_mat3x4_soa_scalar, BoneMatricesSoa, SoaMat3x4MutPtrs,
-    SoaMat3x4Ptrs, MAT3X4_LANES,
+    ark_simd_bones_mul_mat3x4_soa, bones_eval_hierarchy_soa, bones_eval_hierarchy_soa_scalar, bones_mul_mat3x4_soa,
+    bones_mul_mat3x4_soa_scalar, BoneMatricesSoa, SoaMat3x4MutPtrs, SoaMat3x4Ptrs, MAT3X4_LANES,
 };
 pub use frustum::{
-    ark_simd_frustum_cull_soa, frustum_cull_aabb_soa, frustum_cull_soa, frustum_cull_soa_scalar,
-    mask_word_count, AabbSoa, FrustumPlanes6,
+    ark_simd_frustum_cull_soa, frustum_cull_aabb_soa, frustum_cull_soa, frustum_cull_soa_scalar, mask_word_count,
+    AabbSoa, FrustumPlanes6,
 };
 pub use ray_aabb::{
-    ark_simd_ray_vs_aabb8, ark_simd_ray_vs_aabb8_batch, ark_simd_ray_vs_aabb8_hits, ray_vs_aabb8,
-    ray_vs_aabb8_batch, ray_vs_aabb8_batch_scalar, ray_vs_aabb8_hits, ray_vs_aabb8_scalar,
-    ray_vs_aabb_scalar_one, Aabb8Soa, Ray,
+    ark_simd_ray_vs_aabb8, ark_simd_ray_vs_aabb8_batch, ark_simd_ray_vs_aabb8_hits, ray_vs_aabb8, ray_vs_aabb8_batch,
+    ray_vs_aabb8_batch_scalar, ray_vs_aabb8_hits, ray_vs_aabb8_scalar, ray_vs_aabb_scalar_one, Aabb8Soa, Ray,
 };
 pub use relevancy::{
-    ark_simd_relevancy_sweep_any, ark_simd_relevancy_sweep_per_player, relevancy_sweep_any,
-    relevancy_sweep_any_scalar, relevancy_sweep_per_player, relevancy_sweep_single_scalar,
-    PositionsSoa,
+    ark_simd_relevancy_sweep_any, ark_simd_relevancy_sweep_per_player, relevancy_sweep_any, relevancy_sweep_any_scalar,
+    relevancy_sweep_per_player, relevancy_sweep_single_scalar, PositionsSoa,
 };

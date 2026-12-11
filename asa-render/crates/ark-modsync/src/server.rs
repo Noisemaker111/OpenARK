@@ -69,12 +69,7 @@ fn load_persisted_generation(mods_dir: &Path) -> Option<PersistedGeneration> {
 }
 
 /// Stamp the final generation, sign (if keyed), and persist the generation for the next restart.
-fn finalize_manifest(
-    m: &mut ModManifest,
-    generation: u64,
-    signing_key: Option<&[u8; 32]>,
-    mods_dir: &Path,
-) {
+fn finalize_manifest(m: &mut ModManifest, generation: u64, signing_key: Option<&[u8; 32]>, mods_dir: &Path) {
     m.generation = generation;
     if let Some(sk) = signing_key {
         sign_manifest(m, sk);
@@ -118,13 +113,9 @@ impl ServerState {
         let current_gen = self.manifest.read().unwrap().generation;
         let current_sha = self.manifest.read().unwrap().manifest_sha256.clone();
 
-        let (mut next_manifest, next_blobs) = scan_mods_dir(
-            &self.config.mods_dir,
-            &self.config.game,
-            current_gen + 1,
-            None,
-        )
-        .map_err(|e| e.to_string())?;
+        let (mut next_manifest, next_blobs) =
+            scan_mods_dir(&self.config.mods_dir, &self.config.game, current_gen + 1, None)
+                .map_err(|e| e.to_string())?;
 
         *self.last_fingerprint.lock().unwrap() = fp;
 
@@ -192,9 +183,8 @@ pub struct RunningServer {
 impl RunningServer {
     /// Starts the mod sync server on `config.bind` (supports `127.0.0.1:0` ephemeral port).
     pub fn start(config: ServerConfig) -> io::Result<Self> {
-        let (mut initial_manifest, initial_blobs) =
-            scan_mods_dir(&config.mods_dir, &config.game, 1, None)
-                .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+        let (mut initial_manifest, initial_blobs) = scan_mods_dir(&config.mods_dir, &config.game, 1, None)
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
         // Generations only ever go up, across restarts too (clients reject signed downgrades).
         let generation = match load_persisted_generation(&config.mods_dir) {
             Some(p) if p.manifest_sha256 == initial_manifest.manifest_sha256 => p.generation.max(1),
@@ -342,25 +332,13 @@ fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
                 "public_key": state.config.signing_key.as_ref().map(|sk| hex_encode(&public_key_from_secret(sk))),
             })
             .to_string();
-            let _ = write_simple_response(
-                &mut stream,
-                200,
-                "OK",
-                "application/json",
-                body.as_bytes(),
-            );
+            let _ = write_simple_response(&mut stream, 200, "OK", "application/json", body.as_bytes());
         }
         ("GET", "/v1/manifest.json") => {
             let m = state.manifest.read().unwrap().clone();
             match serde_json::to_vec(&m) {
                 Ok(body) => {
-                    let _ = write_simple_response(
-                        &mut stream,
-                        200,
-                        "OK",
-                        "application/json",
-                        &body,
-                    );
+                    let _ = write_simple_response(&mut stream, 200, "OK", "application/json", &body);
                 }
                 Err(e) => {
                     let _ = write_simple_response(
@@ -376,22 +354,10 @@ fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
         ("POST", "/v1/rescan") => match state.rescan(true) {
             Ok(resp) => {
                 let body = serde_json::to_vec(&resp).unwrap_or_default();
-                let _ = write_simple_response(
-                    &mut stream,
-                    200,
-                    "OK",
-                    "application/json",
-                    &body,
-                );
+                let _ = write_simple_response(&mut stream, 200, "OK", "application/json", &body);
             }
             Err(e) => {
-                let _ = write_simple_response(
-                    &mut stream,
-                    500,
-                    "Internal Server Error",
-                    "text/plain",
-                    e.as_bytes(),
-                );
+                let _ = write_simple_response(&mut stream, 500, "Internal Server Error", "text/plain", e.as_bytes());
             }
         },
         ("GET", "/v1/events") => {
@@ -402,23 +368,12 @@ fn handle_connection(mut stream: TcpStream, state: Arc<ServerState>) {
             handle_blob_request(&mut stream, &state, sha, req.headers.get("range").map(|s| s.as_str()));
         }
         _ => {
-            let _ = write_simple_response(
-                &mut stream,
-                404,
-                "Not Found",
-                "text/plain",
-                b"not found",
-            );
+            let _ = write_simple_response(&mut stream, 404, "Not Found", "text/plain", b"not found");
         }
     }
 }
 
-fn handle_blob_request(
-    stream: &mut TcpStream,
-    state: &ServerState,
-    sha: &str,
-    range_header: Option<&str>,
-) {
+fn handle_blob_request(stream: &mut TcpStream, state: &ServerState, sha: &str, range_header: Option<&str>) {
     if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         let _ = write_simple_response(stream, 400, "Bad Request", "text/plain", b"invalid sha256");
         return;

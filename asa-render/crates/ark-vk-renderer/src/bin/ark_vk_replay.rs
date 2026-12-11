@@ -21,9 +21,7 @@ use std::{
 
 use ark_vk_renderer::{
     live::{LiveBackend, LiveFramePacket, LiveTextureUpload},
-    parity::{
-        analyze_parity_cached, build_parity_diff_contact_sheet, RefParityCache, ISLAND_REGIONS,
-    },
+    parity::{analyze_parity_cached, build_parity_diff_contact_sheet, RefParityCache, ISLAND_REGIONS},
     snapshot::SceneSnapshotV2,
 };
 
@@ -130,21 +128,13 @@ fn apply_snapshot_v2(backend: &mut LiveBackend, snap_v2: &SceneSnapshotV2) {
         );
     }
     if !snap_v2.universal_materials.is_empty() {
-        backend.upload_universal_materials(
-            &snap_v2.universal_materials,
-            snap_v2.material_table_hash,
-        );
+        backend.upload_universal_materials(&snap_v2.universal_materials, snap_v2.material_table_hash);
     }
     for mb in &snap_v2.material_bindings {
         backend.register_material_binding(mb.key, mb.binding);
     }
     for lw in &snap_v2.landscape_weightmaps {
-        backend.upload_landscape_weightmap(
-            lw.tile_mesh_key,
-            lw.width,
-            lw.height,
-            &lw.splat_weights,
-        );
+        backend.upload_landscape_weightmap(lw.tile_mesh_key, lw.width, lw.height, &lw.splat_weights);
     }
     if let Some(fp) = snap_v2.frame_params {
         backend.set_frame_params(fp);
@@ -163,11 +153,7 @@ fn render_steady(
         gpu_times.push(img.gpu_ms);
         last_rgba = img.rgba;
     }
-    let mut steady = if frames > 1 {
-        gpu_times[1..].to_vec()
-    } else {
-        gpu_times
-    };
+    let mut steady = if frames > 1 { gpu_times[1..].to_vec() } else { gpu_times };
     steady.sort_by(|a, b| a.total_cmp(b));
     let med = steady[steady.len() / 2];
     let min = steady[0];
@@ -177,9 +163,8 @@ fn render_steady(
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let scene_path = PathBuf::from(
-        arg_val(&args, "--scene").unwrap_or_else(|| ".runs/renderer/island-scene.bin".into()),
-    );
+    let scene_path =
+        PathBuf::from(arg_val(&args, "--scene").unwrap_or_else(|| ".runs/renderer/island-scene.bin".into()));
     let wgsl_path = arg_val(&args, "--wgsl").map(PathBuf::from);
     let out_path = arg_val(&args, "--out").map(PathBuf::from);
     let ref_path = arg_val(&args, "--ref").map(PathBuf::from);
@@ -208,10 +193,7 @@ fn main() {
             std::process::exit(2);
         };
         let t0 = Instant::now();
-        let (ref_res, cand_res) = rayon::join(
-            || read_png_rgba(&rp),
-            || read_png_rgba(&cand_path),
-        );
+        let (ref_res, cand_res) = rayon::join(|| read_png_rgba(&rp), || read_png_rgba(&cand_path));
         let (rw, rh, ref_rgba) = ref_res.unwrap_or_else(|e| {
             eprintln!("ERROR reading ref: {e}");
             std::process::exit(1);
@@ -408,11 +390,7 @@ fn main() {
         }
 
         let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
-        let json = report.to_json_with_meta(
-            med_gpu_ms,
-            Some(total_ms),
-            diff_written_path.as_deref(),
-        );
+        let json = report.to_json_with_meta(med_gpu_ms, Some(total_ms), diff_written_path.as_deref());
 
         if let Some(jp) = &json_out {
             if let Some(parent) = jp.parent() {
@@ -484,11 +462,10 @@ fn main() {
                 std::process::exit(1);
             });
             let tr2 = Instant::now();
-            let (hot_gpu_ms, _, _, hot_rgba) =
-                render_steady(&mut backend, packet, 2).unwrap_or_else(|e| {
-                    eprintln!("HOT RENDER ERROR: {e}");
-                    std::process::exit(1);
-                });
+            let (hot_gpu_ms, _, _, hot_rgba) = render_steady(&mut backend, packet, 2).unwrap_or_else(|e| {
+                eprintln!("HOT RENDER ERROR: {e}");
+                std::process::exit(1);
+            });
             let hot_render_ms = tr2.elapsed().as_secs_f64() * 1000.0;
             let tp2 = Instant::now();
             let score = ref_cache
@@ -541,12 +518,8 @@ fn main() {
                             let par_ms = tp.elapsed().as_secs_f64() * 1000.0;
                             let mut diff_written: Option<String> = None;
                             if let Some(dp) = &diff_out {
-                                let (sw, sh, sheet) = build_parity_diff_contact_sheet(
-                                    cache,
-                                    &frame_rgba,
-                                    &rep,
-                                    diff_scale,
-                                );
+                                let (sw, sh, sheet) =
+                                    build_parity_diff_contact_sheet(cache, &frame_rgba, &rep, diff_scale);
                                 if write_png(dp, sw, sh, &sheet).is_ok() {
                                     diff_written = Some(dp.display().to_string());
                                 }
@@ -563,19 +536,12 @@ fn main() {
                             if let Some(jp) = &json_out {
                                 let _ = std::fs::write(
                                     jp,
-                                    rep.to_json_with_meta(
-                                        g_med,
-                                        Some(tot_ms),
-                                        diff_written.as_deref(),
-                                    ),
+                                    rep.to_json_with_meta(g_med, Some(tot_ms), diff_written.as_deref()),
                                 );
                             }
                         } else {
                             let tot_ms = th.elapsed().as_secs_f64() * 1000.0;
-                            println!(
-                                "[HOT {:.0}ms | wgsl={:.0}ms | gpu={:.3}ms]",
-                                tot_ms, reload_ms, g_med
-                            );
+                            println!("[HOT {:.0}ms | wgsl={:.0}ms | gpu={:.3}ms]", tot_ms, reload_ms, g_med);
                         }
                     }
                     Err(e) => eprintln!("[HOT RENDER FAIL] {e}"),
@@ -595,8 +561,8 @@ fn main() {
 mod tests {
     use super::*;
     use ark_vk_renderer::live::{
-        mat4_inverse, LiveFrameParams, LiveInstance, LiveLandscapeDraw, LiveMaterialBinding,
-        LiveMeshDraw, LiveTextureFormat, LiveVertex, UniversalMaterialGpu,
+        mat4_inverse, LiveFrameParams, LiveInstance, LiveLandscapeDraw, LiveMaterialBinding, LiveMeshDraw,
+        LiveTextureFormat, LiveVertex, UniversalMaterialGpu,
     };
 
     #[test]
@@ -607,17 +573,52 @@ mod tests {
         src.enable_snapshot_capture();
 
         let mesh_verts = [
-            LiveVertex { pos: [-40.0, 180.0, -20.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [40.0, 180.0, -20.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [0.0, 180.0, 60.0], normal: [0.0, -1.0, 0.0], uv: [0.5, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex {
+                pos: [-40.0, 180.0, -20.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [40.0, 180.0, -20.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [1.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [0.0, 180.0, 60.0],
+                normal: [0.0, -1.0, 0.0],
+                uv: [0.5, 1.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
         ];
         src.upload_mesh(11, &mesh_verts, &[0, 1, 2]);
         const TILE_KEY: u64 = (1u64 << 63) | 0x99;
         let tile_verts = [
-            LiveVertex { pos: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [500.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [5.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [500.0, 500.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [5.0, 5.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-            LiveVertex { pos: [0.0, 500.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 5.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex {
+                pos: [0.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [500.0, 0.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [5.0, 0.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [500.0, 500.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [5.0, 5.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
+            LiveVertex {
+                pos: [0.0, 500.0, 0.0],
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0, 5.0],
+                tangent: [1.0, 0.0, 0.0, 1.0],
+            },
         ];
         src.upload_mesh(TILE_KEY, &tile_verts, &[0, 1, 2, 0, 2, 3]);
 
@@ -627,19 +628,39 @@ mod tests {
         let emissive = [10u8, 220, 255, 255].repeat(4);
         assert!(src.upload_texture(
             300,
-            LiveTextureUpload { width: 2, height: 2, format: LiveTextureFormat::Rgba8Srgb, bytes: &albedo }
+            LiveTextureUpload {
+                width: 2,
+                height: 2,
+                format: LiveTextureFormat::Rgba8Srgb,
+                bytes: &albedo
+            }
         ));
         assert!(src.upload_texture(
             301,
-            LiveTextureUpload { width: 2, height: 2, format: LiveTextureFormat::Rgba8Unorm, bytes: &normal }
+            LiveTextureUpload {
+                width: 2,
+                height: 2,
+                format: LiveTextureFormat::Rgba8Unorm,
+                bytes: &normal
+            }
         ));
         assert!(src.upload_texture(
             302,
-            LiveTextureUpload { width: 2, height: 2, format: LiveTextureFormat::Rgba8Unorm, bytes: &orm }
+            LiveTextureUpload {
+                width: 2,
+                height: 2,
+                format: LiveTextureFormat::Rgba8Unorm,
+                bytes: &orm
+            }
         ));
         assert!(src.upload_texture(
             303,
-            LiveTextureUpload { width: 2, height: 2, format: LiveTextureFormat::Rgba8Srgb, bytes: &emissive }
+            LiveTextureUpload {
+                width: 2,
+                height: 2,
+                format: LiveTextureFormat::Rgba8Srgb,
+                bytes: &emissive
+            }
         ));
 
         let mut custom_mat = UniversalMaterialGpu::default();
@@ -690,11 +711,7 @@ mod tests {
             [0.0, 0.0, 10.0, 0.0],
         ];
         let inv_vp = mat4_inverse(&vp).unwrap();
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         let packet = LiveFramePacket {
             view_projection: vp,
             inv_view_projection: inv_vp,
@@ -712,11 +729,7 @@ mod tests {
                     material_params: [0.6, 0.0, 0.0, 0.0],
                 },
                 LiveInstance {
-                    rows: [
-                        [1.0, 0.0, 0.0, -250.0],
-                        [0.0, 1.0, 0.0, 120.0],
-                        [0.0, 0.0, 1.0, -90.0],
-                    ],
+                    rows: [[1.0, 0.0, 0.0, -250.0], [0.0, 1.0, 0.0, 120.0], [0.0, 0.0, 1.0, -90.0]],
                     tint: [1.0, 1.0, 1.0, 0.0],
                     material_params: [0.85, 0.0, 0.0, 0.0],
                 },

@@ -28,32 +28,29 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use container::{
     ContainerFormat, ContainerParseError, PIX_EVENT_ANSI_VERSION, PIX_EVENT_PIX3BLOB_VERSION,
-    PIX_EVENT_UNICODE_VERSION, ParsedRootSignature, ParsedShaderContainer, ShaderModel,
-    ShaderPartInfo, ShaderStage, decode_pix_event_name, parse_root_signature_blob,
-    parse_shader_container, sha256_bytes, sha256_hex,
+    PIX_EVENT_UNICODE_VERSION, ParsedRootSignature, ParsedShaderContainer, ShaderModel, ShaderPartInfo, ShaderStage,
+    decode_pix_event_name, parse_root_signature_blob, parse_shader_container, sha256_bytes, sha256_hex,
 };
 pub use dump::{
-    FlushReport, MAX_FRAME_RT_READBACK_BYTES, MAX_RT_READBACKS_PER_FRAME, MAX_RT_READBACK_BYTES,
-    RtReadbackCapture, RtReadbackError, RtReadbackMetadata, dxgi_format_bpp, encode_rgba8_png,
-    flush_capture_atomic, sanitize_pass_filename, serialize_manifest_json, serialize_rt_meta_json,
-    unpack_rt_to_rgba8,
+    FlushReport, MAX_FRAME_RT_READBACK_BYTES, MAX_RT_READBACK_BYTES, MAX_RT_READBACKS_PER_FRAME, RtReadbackCapture,
+    RtReadbackError, RtReadbackMetadata, dxgi_format_bpp, encode_rgba8_png, flush_capture_atomic,
+    sanitize_pass_filename, serialize_manifest_json, serialize_rt_meta_json, unpack_rt_to_rgba8,
 };
 pub use pso_stream::{
     BlendStateSummary, DecodedPipelineStream, DepthStencilStateSummary, RasterizerStateSummary,
-    RenderTargetBlendSummary, SampleDescSummary, ShaderBytecodeRef, StreamDecodeError,
-    decode_pipeline_state_stream, subobject_type,
+    RenderTargetBlendSummary, SampleDescSummary, ShaderBytecodeRef, StreamDecodeError, decode_pipeline_state_stream,
+    subobject_type,
 };
 pub use resources::{
-    CmdListBindings, D3D12_HEAP_FLAG_DENY_BUFFERS_BIT, D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT,
-    D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT, D3D12_HEAP_FLAG_SHARED_BIT,
-    D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT,
-    D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK, D3D12_HEAP_TYPE_UPLOAD,
-    D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
-    DescriptorViewKind, DescriptorViewRecord, IndexBufferBinding, MAX_PASS_ROOT_BINDINGS,
-    MAX_TRACKED_RESOURCES, MAX_TRACKED_SAMPLERS, PassBindingSummary, PassFilter, ResourceDescRecord,
-    ResourceDimension, ResourceOrigin, ResourceRegistry, RootBindKind, RootBindingRecord,
-    SamplerDescRecord, VertexBufferBinding, promoted_shared_heap_flags, should_promote_shared_heap,
-    should_promote_shared_heap_desc, try_promoted_then_fallback,
+    CmdListBindings, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT, D3D12_HEAP_FLAG_DENY_BUFFERS_BIT,
+    D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT, D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT, D3D12_HEAP_FLAG_SHARED_BIT,
+    D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT, D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK,
+    D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
+    DescriptorViewKind, DescriptorViewRecord, IndexBufferBinding, MAX_PASS_ROOT_BINDINGS, MAX_TRACKED_RESOURCES,
+    MAX_TRACKED_SAMPLERS, PassBindingSummary, PassFilter, ResourceDescRecord, ResourceDimension, ResourceOrigin,
+    ResourceRegistry, RootBindKind, RootBindingRecord, SamplerDescRecord, VertexBufferBinding,
+    promoted_shared_heap_flags, should_promote_shared_heap, should_promote_shared_heap_desc,
+    try_promoted_then_fallback,
 };
 
 /// Opt-in environment flag enabling D3D12 shader/PSO/pass capture (must be `"1"`).
@@ -183,8 +180,7 @@ impl VtableOrigTable {
         if cur_uniform == 0 {
             self.uniform_orig.store(orig_fn, Ordering::Release);
         } else if cur_uniform != orig_fn && cur_uniform != VTABLE_MIXED_ORIG_SENTINEL {
-            self.uniform_orig
-                .store(VTABLE_MIXED_ORIG_SENTINEL, Ordering::Release);
+            self.uniform_orig.store(VTABLE_MIXED_ORIG_SENTINEL, Ordering::Release);
         }
 
         // Populate inline fast cache while holding the write lock (sequentially filled).
@@ -236,11 +232,7 @@ impl VtableOrigTable {
                 .compare_exchange(0, orig_fn, Ordering::AcqRel, Ordering::Acquire);
             let all_same = map.values().all(|&v| v == orig_fn);
             self.uniform_orig.store(
-                if all_same {
-                    orig_fn
-                } else {
-                    VTABLE_MIXED_ORIG_SENTINEL
-                },
+                if all_same { orig_fn } else { VTABLE_MIXED_ORIG_SENTINEL },
                 Ordering::Release,
             );
         }
@@ -591,11 +583,7 @@ pub fn d3d12_create_device_prologue_prefix(bytes: &[u8]) -> Option<ProloguePrefi
             _ => i += 4,
         }
         let _ = insn_start;
-        if i > bytes.len() {
-            None
-        } else {
-            Some(i)
-        }
+        if i > bytes.len() { None } else { Some(i) }
     }
 
     let mut pos = 0usize;
@@ -689,17 +677,15 @@ impl CaptureConfig {
     {
         let non_empty = |k: &str| get(k).filter(|s| !s.trim().is_empty());
         let enabled = get(ENV_CAPTURE_FRAME).as_deref() == Some("1");
-        let trigger_frame_index =
-            get(ENV_CAPTURE_FRAME_INDEX).and_then(|s| s.trim().parse::<u64>().ok());
+        let trigger_frame_index = get(ENV_CAPTURE_FRAME_INDEX).and_then(|s| s.trim().parse::<u64>().ok());
         let min_world_frames = get(ENV_CAPTURE_MIN_WORLD_FRAMES)
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(DEFAULT_MIN_WORLD_FRAMES);
         let out_dir = non_empty(ENV_CAPTURE_OUT)
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_CAPTURE_OUT));
-        let pass_filter = PassFilter::new(
-            non_empty(ENV_CAPTURE_PASS_FILTER).or_else(|| non_empty(ENV_CAPTURE_PASS_FILTER_ALIAS)),
-        );
+        let pass_filter =
+            PassFilter::new(non_empty(ENV_CAPTURE_PASS_FILTER).or_else(|| non_empty(ENV_CAPTURE_PASS_FILTER_ALIAS)));
         let rt_readback = non_empty(ENV_CAPTURE_RT_READBACK)
             .or_else(|| non_empty(ENV_CAPTURE_RT_READBACK_ALIAS))
             .as_deref()
@@ -1205,11 +1191,7 @@ fn synthetic_pass_name(
                     .map(|v| v.dxgi_format)
                     .filter(|&f| f != 0)
             })
-            .or_else(|| {
-                pso_rec
-                    .and_then(|p| p.rt_formats.first().copied())
-                    .filter(|&f| f != 0)
-            })
+            .or_else(|| pso_rec.and_then(|p| p.rt_formats.first().copied()).filter(|&f| f != 0))
             .unwrap_or(0);
         let fmt_tok = format_dxgi_token(fmt);
         if let Some(res_id) = store.resources.lookup_rtv(rtv0).and_then(|v| v.resource_id) {
@@ -1293,10 +1275,7 @@ impl CapturedFrame {
     /// to close (`ID3D12GraphicsCommandList::Close`) and returns `(pass_index, name, path, rtv0)`
     /// if the closing graphics pass matched `pass_filter`, performed `>=1` draw, and has a bound
     /// color RTV0 eligible for pass-boundary RT readback.
-    pub fn on_close_cmdlist(
-        &mut self,
-        cmd_list_id: usize,
-    ) -> Option<(usize, String, String, usize)> {
+    pub fn on_close_cmdlist(&mut self, cmd_list_id: usize) -> Option<(usize, String, String, usize)> {
         let state = self.cmd_lists.get_mut(&cmd_list_id)?;
         if !state.pass_stack.is_empty() || !state.synthetic_pass_active {
             return None;
@@ -1326,11 +1305,7 @@ impl CapturedFrame {
     }
 
     pub fn on_begin_event(&mut self, cmd_list_id: usize, name: String) {
-        let label = if name.is_empty() {
-            "<unnamed>".to_owned()
-        } else {
-            name
-        };
+        let label = if name.is_empty() { "<unnamed>".to_owned() } else { name };
         let state = self.cmd_lists.entry(cmd_list_id).or_default();
         state.synthetic_pass_active = false;
         state.synthetic_is_compute = false;
@@ -1354,10 +1329,7 @@ impl CapturedFrame {
     /// Returns `(pass_index, pass_name, pass_path, rtv0_handle)` if the active pass on
     /// `cmd_list_id` matches `pass_filter`, performed at least one graphics draw, and has a
     /// bound color RTV0 eligible for pass-boundary readback.
-    pub fn active_pass_rtv0_context(
-        &self,
-        cmd_list_id: usize,
-    ) -> Option<(usize, String, String, usize)> {
+    pub fn active_pass_rtv0_context(&self, cmd_list_id: usize) -> Option<(usize, String, String, usize)> {
         let state = self.cmd_lists.get(&cmd_list_id)?;
         let pass_idx = state.active_pass_idx?;
         let pass = self.passes.get(pass_idx)?;
@@ -1426,13 +1398,9 @@ impl CapturedFrame {
             if let Some(pass_idx) = state.active_pass_idx.take() {
                 if !was_compute && switched_away_from_rtv0 {
                     if let (Some(rtv0), Some(pass)) = (prev_rtv0, self.passes.get_mut(pass_idx)) {
-                        if pass.matched_filter
-                            && pass.total_draws() > 0
-                            && !pass.rt_readback_attempted
-                        {
+                        if pass.matched_filter && pass.total_draws() > 0 && !pass.rt_readback_attempted {
                             pass.rt_readback_attempted = true;
-                            readback_ctx =
-                                Some((pass_idx, pass.name.clone(), pass.path.clone(), rtv0));
+                            readback_ctx = Some((pass_idx, pass.name.clone(), pass.path.clone(), rtv0));
                         }
                     }
                 }
@@ -1496,28 +1464,15 @@ impl CapturedFrame {
         views: &[(u64, u32, u32)],
     ) {
         let state = self.cmd_lists.entry(cmd_list_id).or_default();
-        state
-            .bindings
-            .set_vertex_buffers(&store.resources, start_slot, views);
+        state.bindings.set_vertex_buffers(&store.resources, start_slot, views);
     }
 
-    pub fn on_ia_set_index_buffer(
-        &mut self,
-        store: &CaptureStore,
-        cmd_list_id: usize,
-        view: Option<(u64, u32, u32)>,
-    ) {
+    pub fn on_ia_set_index_buffer(&mut self, store: &CaptureStore, cmd_list_id: usize, view: Option<(u64, u32, u32)>) {
         let state = self.cmd_lists.entry(cmd_list_id).or_default();
         state.bindings.set_index_buffer(&store.resources, view);
     }
 
-    pub fn on_draw_or_dispatch(
-        &mut self,
-        store: &CaptureStore,
-        cmd_list_id: usize,
-        op: DrawOpKind,
-        args: [u32; 4],
-    ) {
+    pub fn on_draw_or_dispatch(&mut self, store: &CaptureStore, cmd_list_id: usize, op: DrawOpKind, args: [u32; 4]) {
         match op {
             DrawOpKind::DrawInstanced => self.total_draw_instanced += 1,
             DrawOpKind::DrawIndexedInstanced => self.total_draw_indexed += 1,
@@ -1535,8 +1490,7 @@ impl CapturedFrame {
 
         if state.pass_stack.is_empty() && state.synthetic_pass_active {
             let mode_changed = state.synthetic_is_compute != op.is_compute();
-            let compute_pso_changed =
-                op.is_compute() && state.synthetic_pso_ptr != state.bound_pso_ptr;
+            let compute_pso_changed = op.is_compute() && state.synthetic_pso_ptr != state.bound_pso_ptr;
             if mode_changed || compute_pso_changed {
                 state.active_pass_idx = None;
                 state.synthetic_pass_active = false;
@@ -1616,17 +1570,13 @@ impl CapturedFrame {
                     .bound_rtvs
                     .iter()
                     .filter_map(|h| {
-                        store
-                            .rtv_handle_to_format
-                            .get(h)
-                            .copied()
-                            .or_else(|| {
-                                store
-                                    .resources
-                                    .lookup_rtv(*h)
-                                    .map(|v| v.dxgi_format)
-                                    .filter(|&f| f != 0)
-                            })
+                        store.rtv_handle_to_format.get(h).copied().or_else(|| {
+                            store
+                                .resources
+                                .lookup_rtv(*h)
+                                .map(|v| v.dxgi_format)
+                                .filter(|&f| f != 0)
+                        })
                     })
                     .collect();
                 if !resolved.is_empty() {
@@ -1635,24 +1585,15 @@ impl CapturedFrame {
             }
         }
         if pass.dsv_format.is_none() {
-            pass.dsv_format = pso_rec
-                .and_then(|p| p.dsv_format)
-                .filter(|&f| f != 0)
-                .or_else(|| {
-                    state.bound_dsv.and_then(|h| {
-                        store
-                            .dsv_handle_to_format
-                            .get(&h)
-                            .copied()
-                            .or_else(|| {
-                                store
-                                    .resources
-                                    .lookup_dsv(h)
-                                    .map(|v| v.dxgi_format)
-                                    .filter(|&f| f != 0)
-                            })
-                    })
-                });
+            pass.dsv_format = pso_rec.and_then(|p| p.dsv_format).filter(|&f| f != 0).or_else(|| {
+                state.bound_dsv.and_then(|h| {
+                    store
+                        .dsv_handle_to_format
+                        .get(&h)
+                        .copied()
+                        .or_else(|| store.resources.lookup_dsv(h).map(|v| v.dxgi_format).filter(|&f| f != 0))
+                })
+            });
         }
 
         pass.bindings
@@ -1696,8 +1637,8 @@ mod tests {
         // Real `D3D12CreateDevice` prologue prefix (system d3d12.dll, Win11):
         // mov [rsp+8],rbx (5) mov [rsp+0x10],rsi (5) mov [rsp+0x18],rdi (5) -> 15 >= 14.
         let sys = [
-            0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24,
-            0x18, 0x57, 0x48, 0x83, 0xEC, 0x30,
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24, 0x18, 0x57, 0x48, 0x83,
+            0xEC, 0x30,
         ];
         let p = d3d12_create_device_prologue_prefix(&sys).expect("system prefix");
         assert_eq!(p.len, 15);
@@ -1903,7 +1844,10 @@ mod tests {
             assert!(shared.insert(vt, common_orig), "shared vtable {i} must never saturate");
         }
         assert_eq!(shared.len(), 500);
-        assert!(shared.is_uniform(), "500 shared-orig vtables must remain on O(1) uniform fast path");
+        assert!(
+            shared.is_uniform(),
+            "500 shared-orig vtables must remain on O(1) uniform fast path"
+        );
         for i in 0..500usize {
             let vt = 0x0000_0210_0000_0000usize + i * 0x100;
             assert_eq!(shared.lookup(vt), common_orig);
@@ -1939,7 +1883,10 @@ mod tests {
 
         // 3. Log throttling prevents client.log spam across 500 per-instance heap vtables.
         let logged_count = (1..=500).filter(|&n| should_log_dynamic_cl_vtable(n)).count();
-        assert_eq!(logged_count, 11, "expected 8 initial + 3 milestones (16, 64, 256), got {logged_count}");
+        assert_eq!(
+            logged_count, 11,
+            "expected 8 initial + 3 milestones (16, 64, 256), got {logged_count}"
+        );
 
         shared.reset();
         distinct.reset();
@@ -1948,8 +1895,7 @@ mod tests {
     }
 
     #[test]
-    fn shipping_pass_splitting_on_rt_transitions_and_close_triggers_rt_readback_without_pix_events()
-    {
+    fn shipping_pass_splitting_on_rt_transitions_and_close_triggers_rt_readback_without_pix_events() {
         let mut store = CaptureStore::new();
         let rt1_id = store
             .resources
@@ -2116,9 +2062,7 @@ mod tests {
         store.dsv_handle_to_format.insert(0xF002, 40);
 
         let ms_blob = build_dxbc_container(&[(b"ILDB", &build_dxil_part(13, 6, 5, 1, 5))]);
-        let ms_hash = store
-            .register_shader_blob(&ms_blob)
-            .expect("ILDB mesh shader");
+        let ms_hash = store.register_shader_blob(&ms_blob).expect("ILDB mesh shader");
         let mut shaders = BTreeMap::new();
         shaders.insert("MS".into(), ms_hash);
         store.register_pso(
@@ -2187,9 +2131,7 @@ mod tests {
         frame.on_begin_event(0x1, "BasePass".into());
         frame.on_om_set_render_targets(0x1, &[0xA002], None);
         frame.on_draw_or_dispatch(&store, 0x1, DrawOpKind::DrawIndexedInstanced, [36, 1, 0, 0]);
-        let ctx = frame
-            .active_pass_rtv0_context(0x1)
-            .expect("BasePass matches filter");
+        let ctx = frame.active_pass_rtv0_context(0x1).expect("BasePass matches filter");
         assert_eq!(ctx.0, 1);
         assert_eq!(ctx.1, "BasePass");
         assert_eq!(ctx.3, 0xA002);

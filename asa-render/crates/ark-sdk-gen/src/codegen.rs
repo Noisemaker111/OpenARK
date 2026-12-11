@@ -140,14 +140,23 @@ pub const DEFAULT_CLIENT_CVARS: &[(&str, CvarRustType)] = &[
     ("r.LumenScene.SurfaceCache.MeshCardsCullFaces", CvarRustType::I32),
     ("r.LumenScene.SurfaceCache.Feedback", CvarRustType::I32),
     ("r.LumenScene.SurfaceCache.AtlasSize", CvarRustType::I32),
-    ("r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages", CvarRustType::I32),
+    (
+        "r.LumenScene.SurfaceCache.NumFramesToKeepUnusedPages",
+        CvarRustType::I32,
+    ),
     ("r.LumenScene.GlobalSDF.Resolution", CvarRustType::I32),
     ("r.AOGlobalDistanceField.NumClipmaps", CvarRustType::I32),
     ("r.Lumen.TranslucencyReflections.HZBOcclusionTest", CvarRustType::I32),
-    ("r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch", CvarRustType::I32),
+    (
+        "r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch",
+        CvarRustType::I32,
+    ),
     ("r.Lumen.RadianceCache.SortTraceTiles", CvarRustType::I32),
     ("r.Shadow.Virtual.Cache.InvalidateUseHZB", CvarRustType::I32),
-    ("r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius", CvarRustType::I32),
+    (
+        "r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius",
+        CvarRustType::I32,
+    ),
     ("r.Shadow.Virtual.Cache.ForceInvalidateDirectional", CvarRustType::I32),
     ("r.Shadow.Virtual.UseReceiverMaskLocal", CvarRustType::I32),
     ("r.Shadow.Virtual.NonNanite.UseHZB", CvarRustType::I32),
@@ -182,7 +191,10 @@ pub const DEFAULT_SERVER_CVARS: &[(&str, CvarRustType)] = &[
     ("structurehibernation.AwakenBudgetScale", CvarRustType::F32),
     ("wp.Runtime.ForceRuntimeSpatialHashZCulling", CvarRustType::I32),
     ("gc.TimeBetweenPurgingPendingKillObjects", CvarRustType::F32),
-    ("gc.TimeBetweenPurgingPendingKillObjectsOnIdleServerMultiplier", CvarRustType::F32),
+    (
+        "gc.TimeBetweenPurgingPendingKillObjectsOnIdleServerMultiplier",
+        CvarRustType::F32,
+    ),
     ("p.Chaos.Solver.UseCCD", CvarRustType::Bool),
     ("p.Chaos.Solver.UseMACD", CvarRustType::Bool),
     ("a.URO.Enable", CvarRustType::I32),
@@ -237,11 +249,7 @@ pub fn to_snake_case(input: &str) -> String {
         }
         if c.is_ascii_uppercase() {
             let prev = if i > 0 { Some(chars[i - 1]) } else { None };
-            let next = if i + 1 < chars.len() {
-                Some(chars[i + 1])
-            } else {
-                None
-            };
+            let next = if i + 1 < chars.len() { Some(chars[i + 1]) } else { None };
             let need_sep = !prev_is_sep
                 && !out.is_empty()
                 && match prev {
@@ -308,12 +316,11 @@ pub fn sanitize_type_ident(input: &str) -> String {
 
 fn escape_rust_keyword(ident: &str) -> String {
     match ident {
-        "as" | "async" | "await" | "become" | "box" | "break" | "const" | "continue" | "crate"
-        | "do" | "dyn" | "else" | "enum" | "extern" | "false" | "final" | "fn" | "for" | "if"
-        | "impl" | "in" | "let" | "loop" | "macro" | "match" | "mod" | "move" | "mut"
-        | "override" | "priv" | "pub" | "ref" | "return" | "self" | "static" | "struct"
-        | "super" | "trait" | "true" | "try" | "type" | "typeof" | "unsafe" | "unsized" | "use"
-        | "virtual" | "where" | "while" | "yield" | "abstract" | "gen" => format!("{ident}_"),
+        "as" | "async" | "await" | "become" | "box" | "break" | "const" | "continue" | "crate" | "do" | "dyn"
+        | "else" | "enum" | "extern" | "false" | "final" | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop"
+        | "macro" | "match" | "mod" | "move" | "mut" | "override" | "priv" | "pub" | "ref" | "return" | "self"
+        | "static" | "struct" | "super" | "trait" | "true" | "try" | "type" | "typeof" | "unsafe" | "unsized"
+        | "use" | "virtual" | "where" | "while" | "yield" | "abstract" | "gen" => format!("{ident}_"),
         _ => ident.to_owned(),
     }
 }
@@ -423,10 +430,7 @@ fn resolve_class_in_db<'a>(db: &'a SdkDb, requested: &str) -> Option<&'a SdkType
         return Some(ty);
     }
     let bytes = requested.as_bytes();
-    if bytes.len() >= 2
-        && matches!(bytes[0], b'U' | b'A')
-        && bytes[1].is_ascii_uppercase()
-    {
+    if bytes.len() >= 2 && matches!(bytes[0], b'U' | b'A') && bytes[1].is_ascii_uppercase() {
         return db.get_exact(&requested[1..]);
     }
     None
@@ -579,11 +583,7 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
             }
             struct_ident = format!("{struct_ident}_{n}");
         }
-        let chain: Vec<&str> = db
-            .super_chain(ty)
-            .into_iter()
-            .map(|c| c.name.as_str())
-            .collect();
+        let chain: Vec<&str> = db.super_chain(ty).into_iter().map(|c| c.name.as_str()).collect();
         let fields = collect_class_fields(db, ty);
         stats.fields += fields.len();
 
@@ -617,14 +617,9 @@ fn emit_classes_rs(db: &SdkDb, classes: &[&SdkType], stats: &mut GenStats) -> St
         )
         .unwrap();
 
-        let mut used_consts: HashSet<String> = HashSet::from([
-            "CLASS_NAME".into(),
-            "SUPER_NAME".into(),
-            "SIZE".into(),
-            "ALIGN".into(),
-        ]);
-        let mut used_methods: HashSet<String> =
-            HashSet::from(["from_ptr".into(), "as_ptr".into()]);
+        let mut used_consts: HashSet<String> =
+            HashSet::from(["CLASS_NAME".into(), "SUPER_NAME".into(), "SIZE".into(), "ALIGN".into()]);
+        let mut used_methods: HashSet<String> = HashSet::from(["from_ptr".into(), "as_ptr".into()]);
 
         for (owner, f) in fields {
             let kind = classify_field(f);

@@ -24,8 +24,15 @@ pub enum ManifestError {
     InvalidSignature(String),
     SignatureRejected,
     InvalidPublicKey(String),
-    DigestMismatch { expected: String, actual: String },
-    ModDigestMismatch { mod_id: String, expected: String, actual: String },
+    DigestMismatch {
+        expected: String,
+        actual: String,
+    },
+    ModDigestMismatch {
+        mod_id: String,
+        expected: String,
+        actual: String,
+    },
     UnsupportedSignedSchema(u32),
 }
 
@@ -193,10 +200,7 @@ pub fn sign_manifest(manifest: &mut ModManifest, secret_key: &[u8; 32]) {
 
 /// Verifies paths, every per-mod SHA-256, the manifest digest, AND (if `public_key` is provided) the
 /// Ed25519 signature over the canonical manifest JSON. Fails closed on any mismatch.
-pub fn verify_manifest(
-    manifest: &ModManifest,
-    public_key: Option<&[u8; 32]>,
-) -> Result<(), ManifestError> {
+pub fn verify_manifest(manifest: &ModManifest, public_key: Option<&[u8; 32]>) -> Result<(), ManifestError> {
     for m in &manifest.mods {
         validate_mod_id(&m.id)?;
         for f in &m.files {
@@ -226,12 +230,8 @@ pub fn verify_manifest(
         if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
             return Err(ManifestError::UnsupportedSignedSchema(manifest.schema_version));
         }
-        let sig_hex = manifest
-            .signature
-            .as_deref()
-            .ok_or(ManifestError::MissingSignature)?;
-        let decoded =
-            hex_decode(sig_hex).map_err(|e| ManifestError::InvalidSignature(e.to_string()))?;
+        let sig_hex = manifest.signature.as_deref().ok_or(ManifestError::MissingSignature)?;
+        let decoded = hex_decode(sig_hex).map_err(|e| ManifestError::InvalidSignature(e.to_string()))?;
         if decoded.len() != 64 {
             return Err(ManifestError::InvalidSignature(format!(
                 "expected 64 bytes, got {}",
@@ -240,8 +240,7 @@ pub fn verify_manifest(
         }
         let mut arr = [0u8; 64];
         arr.copy_from_slice(&decoded);
-        let vk = VerifyingKey::from_bytes(pk_bytes)
-            .map_err(|e| ManifestError::InvalidPublicKey(e.to_string()))?;
+        let vk = VerifyingKey::from_bytes(pk_bytes).map_err(|e| ManifestError::InvalidPublicKey(e.to_string()))?;
         let sig = Signature::from_bytes(&arr);
         vk.verify(&canonical_manifest_bytes(manifest), &sig)
             .map_err(|_| ManifestError::SignatureRejected)?;
@@ -261,11 +260,7 @@ pub fn dir_metadata_fingerprint(mods_dir: &Path) -> Result<String, ManifestError
     Ok(sha256_hex(rows.join("\n").as_bytes()))
 }
 
-fn collect_fingerprint(
-    root: &Path,
-    dir: &Path,
-    rows: &mut Vec<String>,
-) -> Result<(), ManifestError> {
+fn collect_fingerprint(root: &Path, dir: &Path, rows: &mut Vec<String>) -> Result<(), ManifestError> {
     let entries = fs::read_dir(dir).map_err(|e| ManifestError::Io(e.to_string()))?;
     for entry in entries {
         let entry = entry.map_err(|e| ManifestError::Io(e.to_string()))?;
@@ -274,9 +269,7 @@ fn collect_fingerprint(
             continue;
         }
         let path = entry.path();
-        let meta = entry
-            .metadata()
-            .map_err(|e| ManifestError::Io(e.to_string()))?;
+        let meta = entry.metadata().map_err(|e| ManifestError::Io(e.to_string()))?;
         if meta.is_dir() {
             collect_fingerprint(root, &path, rows)?;
         } else if meta.is_file() {
@@ -396,9 +389,7 @@ fn collect_mod_files(
             continue;
         }
         let path = entry.path();
-        let meta = entry
-            .metadata()
-            .map_err(|e| ManifestError::Io(e.to_string()))?;
+        let meta = entry.metadata().map_err(|e| ManifestError::Io(e.to_string()))?;
         if meta.is_dir() {
             collect_mod_files(mod_root, &path, out, blobs)?;
         } else if meta.is_file() {

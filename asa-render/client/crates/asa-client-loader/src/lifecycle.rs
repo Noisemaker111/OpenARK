@@ -8,12 +8,10 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::host_abi::{
-    CLIENT_HOST_ABI_VERSION, ClientHostApi, ClientPayloadAttachFn, ClientPayloadDetachFn,
-    VucasProbeSizeFn, VucasReadAtFn,
+    CLIENT_HOST_ABI_VERSION, ClientHostApi, ClientPayloadAttachFn, ClientPayloadDetachFn, VucasProbeSizeFn,
+    VucasReadAtFn,
 };
-use crate::win32::{
-    FreeLibrary, GetCurrentThreadId, GetModuleHandleW, GetProcAddress, HMODULE, LoadLibraryW,
-};
+use crate::win32::{FreeLibrary, GetCurrentThreadId, GetModuleHandleW, GetProcAddress, HMODULE, LoadLibraryW};
 use crate::{exe_dir, hook_registry, log, version_proxy, vucas_bridge};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,16 +110,7 @@ unsafe extern "C" fn host_hook_detour_rip(
         return -1;
     }
     let exp = unsafe { std::slice::from_raw_parts(expected_ptr, expected_len) };
-    match unsafe {
-        hook_registry::hook_detour_rip(
-            addr,
-            exp,
-            rip_disp_off,
-            rip_insn_end,
-            replacement,
-            orig_slot,
-        )
-    } {
+    match unsafe { hook_registry::hook_detour_rip(addr, exp, rip_disp_off, rip_insn_end, replacement, orig_slot) } {
         Ok(_) => 0,
         Err(e) => {
             log(&format!("client hook_detour_rip(0x{addr:X}) failed: {e}"));
@@ -247,8 +236,7 @@ pub fn load_or_swap_payload_from(src: &Path) -> Result<u32, String> {
     let shadow = match std::fs::copy(src, &primary_shadow) {
         Ok(_) => primary_shadow,
         Err(_) => {
-            let fallback = std::env::temp_dir()
-                .join(format!("asa_client_payload.active.{pid}.{generation}.dll"));
+            let fallback = std::env::temp_dir().join(format!("asa_client_payload.active.{pid}.{generation}.dll"));
             std::fs::copy(src, &fallback)
                 .map_err(|e| format!("copy {} -> {}: {e}", src.display(), fallback.display()))?;
             fallback

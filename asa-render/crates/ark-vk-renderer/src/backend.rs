@@ -13,18 +13,17 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::culler::{CullWorkspace, DrawIndexedIndirectCommand};
 use crate::math::{
-    mat3x4_pitch_translate, mat3x4_trs, mat4_look_at_rh, mat4_mul, mat4_ortho_rh_zo,
-    mat4_perspective_rh_zo, vec3_normalize,
+    mat3x4_pitch_translate, mat3x4_trs, mat4_look_at_rh, mat4_mul, mat4_ortho_rh_zo, mat4_perspective_rh_zo,
+    vec3_normalize,
 };
 use crate::render_graph::FrameGraphBuilder;
 use crate::scene_abi::{
-    vis_mask, BoneMatrix3x4, EngineFlavor, LandscapeChunkDesc, MaterialDesc, MeshAssetDesc,
-    MeshInstance, PipelineBucket, PointSpotLight, SceneFrameHeader, SkeletalInstance,
-    SlateCompositeDesc,
+    vis_mask, BoneMatrix3x4, EngineFlavor, LandscapeChunkDesc, MaterialDesc, MeshAssetDesc, MeshInstance,
+    PipelineBucket, PointSpotLight, SceneFrameHeader, SkeletalInstance, SlateCompositeDesc,
 };
 use crate::shaders::{
-    wgsl_atmosphere_clouds, wgsl_ddgi_probe_update, wgsl_instanced_pbr, wgsl_skeletal_pbr,
-    wgsl_terrain_pbr, WGSL_HIZ_DOWNSAMPLE, WGSL_POST_SLATE_COMPOSITE,
+    wgsl_atmosphere_clouds, wgsl_ddgi_probe_update, wgsl_instanced_pbr, wgsl_skeletal_pbr, wgsl_terrain_pbr,
+    WGSL_HIZ_DOWNSAMPLE, WGSL_POST_SLATE_COMPOSITE,
 };
 
 #[repr(C)]
@@ -163,8 +162,7 @@ impl ArkRendererBackend {
     /// Creates a headless GPU backend (no window, no surface) targeting DX12/Vulkan automatically.
     pub fn new_headless(width: u32, height: u32) -> Result<Self, String> {
         // Validate the canonical 6-pass render graph before spinning up GPU resources.
-        let (graph_builder, _handles) =
-            FrameGraphBuilder::build_ark_6pass(width, height, width, height);
+        let (graph_builder, _handles) = FrameGraphBuilder::build_ark_6pass(width, height, width, height);
         let _compiled = graph_builder
             .compile()
             .map_err(|e| format!("6-pass frame graph compile failed: {e}"))?;
@@ -1074,11 +1072,9 @@ impl ArkRendererBackend {
             ],
         });
 
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("ARK_6Pass_FrameEncoder"),
-            });
+        let mut encoder = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("ARK_6Pass_FrameEncoder"),
+        });
 
         let stride = core::mem::size_of::<DrawIndexedIndirectCommand>() as u64;
         let static_cmd_count = self.cull_ws.indirect_commands.len();
@@ -1313,8 +1309,7 @@ impl ArkRendererBackend {
         for y in 0..self.height as usize {
             let src_start = y * padded_row;
             let dst_start = y * row_bytes;
-            rgba[dst_start..dst_start + row_bytes]
-                .copy_from_slice(&mapped[src_start..src_start + row_bytes]);
+            rgba[dst_start..dst_start + row_bytes].copy_from_slice(&mapped[src_start..src_start + row_bytes]);
         }
         drop(mapped);
         self.readback_buf.unmap();
@@ -1332,8 +1327,7 @@ impl ArkRendererBackend {
             gpu_submit_and_readback_ms,
             visible_static: self.cull_ws.stats.visible_instances,
             visible_skeletal: self.cull_ws.stats.visible_skeletal,
-            indirect_draws: self.cull_ws.stats.indirect_batch_count
-                + self.cull_ws.stats.skeletal_batch_count,
+            indirect_draws: self.cull_ws.stats.indirect_batch_count + self.cull_ws.stats.skeletal_batch_count,
         })
     }
 
@@ -1498,8 +1492,8 @@ pub fn build_ark_test_scene(width: u32, height: u32, anim_phase: f32) -> RenderS
     let mut skeletal_instances = Vec::new();
     let mut bone_matrices = Vec::new();
     let dino_placements: [([f32; 2], f32, f32, u32); 6] = [
-        ([-3.5, 4.0], 0.35, 1.35, 3),   // Hero Crimson Rex left-center
-        ([5.5, -2.0], -0.45, 1.10, 4),  // Teal Raptor right-center
+        ([-3.5, 4.0], 0.35, 1.35, 3),  // Hero Crimson Rex left-center
+        ([5.5, -2.0], -0.45, 1.10, 4), // Teal Raptor right-center
         ([-11.0, -14.0], 0.80, 1.25, 3),
         ([12.0, -18.0], -0.90, 1.05, 4),
         ([0.5, -16.0], 0.10, 1.45, 3),
@@ -1536,8 +1530,18 @@ pub fn build_ark_test_scene(width: u32, height: u32, anim_phase: f32) -> RenderS
 
     // Warm campfire / torch point lights illuminating foreground dinos & beach
     let lights = vec![
-        PointSpotLight::point([0.0, sample_terrain_height(0.0, 8.0) + 2.2, 8.0], 26.0, [1.0, 0.58, 0.22], 14.0),
-        PointSpotLight::point([-9.0, sample_terrain_height(-9.0, -4.0) + 2.5, -4.0], 22.0, [0.35, 0.78, 1.0], 10.0),
+        PointSpotLight::point(
+            [0.0, sample_terrain_height(0.0, 8.0) + 2.2, 8.0],
+            26.0,
+            [1.0, 0.58, 0.22],
+            14.0,
+        ),
+        PointSpotLight::point(
+            [-9.0, sample_terrain_height(-9.0, -4.0) + 2.5, -4.0],
+            22.0,
+            [0.35, 0.78, 1.0],
+            10.0,
+        ),
     ];
     header.point_light_count = lights.len() as u32;
 
@@ -1639,12 +1643,30 @@ fn append_box_mesh(
     let [cx, cy, cz] = center;
 
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
-        ([0.0, 0.0, 1.0], [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]]),
-        ([0.0, 0.0, -1.0], [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]]),
-        ([1.0, 0.0, 0.0], [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]]),
-        ([-1.0, 0.0, 0.0], [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]]),
-        ([0.0, 1.0, 0.0], [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]]),
-        ([0.0, -1.0, 0.0], [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]]),
+        (
+            [0.0, 0.0, 1.0],
+            [[-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz]],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [[hx, -hy, -hz], [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz]],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [[hx, -hy, hz], [hx, -hy, -hz], [hx, hy, -hz], [hx, hy, hz]],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [[-hx, -hy, -hz], [-hx, -hy, hz], [-hx, hy, hz], [-hx, hy, -hz]],
+        ),
+        (
+            [0.0, 1.0, 0.0],
+            [[-hx, hy, hz], [hx, hy, hz], [hx, hy, -hz], [-hx, hy, -hz]],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [[-hx, -hy, -hz], [hx, -hy, -hz], [hx, -hy, hz], [-hx, -hy, hz]],
+        ),
     ];
     let uvs = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
 
@@ -1684,13 +1706,33 @@ fn build_skinned_dino_mesh(handle: u32) -> (Vec<SkinnedVertex>, Vec<u32>, MeshAs
         // Torso (bone 0)
         ([0.95, 0.85, 1.80], [0.0, 2.2, 0.0], [0, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
         // Neck + head (bone 1 blended with torso bone 0)
-        ([0.65, 0.75, 1.15], [0.0, 3.3, 2.1], [1, 0, 0, 0], [0.85, 0.15, 0.0, 0.0]),
+        (
+            [0.65, 0.75, 1.15],
+            [0.0, 3.3, 2.1],
+            [1, 0, 0, 0],
+            [0.85, 0.15, 0.0, 0.0],
+        ),
         // Tail (bone 2 blended with torso bone 0)
-        ([0.45, 0.45, 2.00], [0.0, 2.1, -2.6], [2, 0, 0, 0], [0.80, 0.20, 0.0, 0.0]),
+        (
+            [0.45, 0.45, 2.00],
+            [0.0, 2.1, -2.6],
+            [2, 0, 0, 0],
+            [0.80, 0.20, 0.0, 0.0],
+        ),
         // Left leg (bone 3)
-        ([0.38, 1.05, 0.48], [-0.65, 1.05, -0.1], [3, 0, 0, 0], [0.90, 0.10, 0.0, 0.0]),
+        (
+            [0.38, 1.05, 0.48],
+            [-0.65, 1.05, -0.1],
+            [3, 0, 0, 0],
+            [0.90, 0.10, 0.0, 0.0],
+        ),
         // Right leg (bone 3)
-        ([0.38, 1.05, 0.48], [0.65, 1.05, -0.1], [3, 0, 0, 0], [0.90, 0.10, 0.0, 0.0]),
+        (
+            [0.38, 1.05, 0.48],
+            [0.65, 1.05, -0.1],
+            [3, 0, 0, 0],
+            [0.90, 0.10, 0.0, 0.0],
+        ),
     ];
 
     let mut tmp_v = Vec::new();
@@ -1745,11 +1787,7 @@ fn build_slate_hud_overlay(width: u32, height: u32) -> Vec<u8> {
     for y in 20..56.min(height) {
         for x in 24..300.min(width) {
             let border = y == 20 || y == 55 || x == 24 || x == 299;
-            let px = if border {
-                [56, 224, 240, 235]
-            } else {
-                [12, 20, 28, 175]
-            };
+            let px = if border { [56, 224, 240, 235] } else { [12, 20, 28, 175] };
             put(x, y, px);
         }
     }
@@ -1765,10 +1803,7 @@ fn build_slate_hud_overlay(width: u32, height: u32) -> Vec<u8> {
         let sx = start_x + s * (slot_w + gap);
         for y in start_y..(start_y + slot_w).min(height) {
             for x in sx..(sx + slot_w).min(width) {
-                let border = y == start_y
-                    || y == start_y + slot_w - 1
-                    || x == sx
-                    || x == sx + slot_w - 1;
+                let border = y == start_y || y == start_y + slot_w - 1 || x == sx || x == sx + slot_w - 1;
                 let px = if border {
                     if s == 0 {
                         [245, 200, 72, 255] // Active slot highlight
@@ -1901,11 +1936,7 @@ fn filt_sampler_entry(binding: u32, visibility: wgpu::ShaderStages) -> wgpu::Bin
     }
 }
 
-fn create_pipeline_layout(
-    device: &wgpu::Device,
-    label: &str,
-    bgl: &wgpu::BindGroupLayout,
-) -> wgpu::PipelineLayout {
+fn create_pipeline_layout(device: &wgpu::Device, label: &str, bgl: &wgpu::BindGroupLayout) -> wgpu::PipelineLayout {
     device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
         bind_group_layouts: &[Some(bgl)],
@@ -2061,8 +2092,7 @@ mod tests {
     #[test]
     fn headless_1080p_6pass_render_determinism_and_clean_shutdown() {
         let t_init = Instant::now();
-        let mut backend =
-            ArkRendererBackend::new_headless(1920, 1080).expect("headless GPU backend init failed");
+        let mut backend = ArkRendererBackend::new_headless(1920, 1080).expect("headless GPU backend init failed");
         let init_ms = t_init.elapsed().as_secs_f64() * 1000.0;
 
         let scene = build_ark_test_scene(1920, 1080, 0.75);
@@ -2098,8 +2128,7 @@ mod tests {
         // 2. Terrain / dino foreground region (y=750, x=960) should be non-black lit geometry
         let ground_px = px(960, 750);
         assert!(
-            (ground_px[0] as u16 + ground_px[1] as u16 + ground_px[2] as u16) > 30
-                && ground_px[3] == 255,
+            (ground_px[0] as u16 + ground_px[1] as u16 + ground_px[2] as u16) > 30 && ground_px[3] == 255,
             "foreground ground pixel {:?} should be lit",
             ground_px
         );
@@ -2115,8 +2144,7 @@ mod tests {
         // 4. Overall color richness check (reject blank/uniform frames)
         let mut unique_luma = [false; 256];
         for chunk in f2.rgba.chunks_exact(4).step_by(17) {
-            let luma = ((chunk[0] as u32 * 54 + chunk[1] as u32 * 183 + chunk[2] as u32 * 19) >> 8)
-                as usize;
+            let luma = ((chunk[0] as u32 * 54 + chunk[1] as u32 * 183 + chunk[2] as u32 * 19) >> 8) as usize;
             unique_luma[luma] = true;
         }
         let distinct_luma_bins = unique_luma.iter().filter(|&&b| b).count();

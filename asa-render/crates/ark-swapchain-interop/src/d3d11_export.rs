@@ -6,8 +6,8 @@
 //! share a single Vulkan interop & `SlateCompositeHandoff` pipeline.
 
 use crate::{
-    validate_surface_dims, AdapterLuid, InteropError, InteropFormat, InteropResult,
-    OwnedWin32Handle, SharedHandleKind, SlateCompositeHandoff,
+    validate_surface_dims, AdapterLuid, InteropError, InteropFormat, InteropResult, OwnedWin32Handle, SharedHandleKind,
+    SlateCompositeHandoff,
 };
 
 /// Access mode requested from `IDXGIResource1::CreateSharedHandle`.
@@ -68,9 +68,7 @@ impl D3d11SlateSurfaceDesc {
 
     pub fn validate(&self) -> InteropResult<()> {
         validate_surface_dims(self.width, self.height)?;
-        if self.use_keyed_mutex
-            && self.mutex_protocol.d3d11_acquire_key == self.mutex_protocol.vulkan_acquire_key
-        {
+        if self.use_keyed_mutex && self.mutex_protocol.d3d11_acquire_key == self.mutex_protocol.vulkan_acquire_key {
             return Err(InteropError::KeyedMutexTimeout {
                 key: self.mutex_protocol.d3d11_acquire_key,
                 timeout_ms: 0,
@@ -156,10 +154,7 @@ impl KeyedMutexTracker {
     }
 
     pub fn acquire_d3d11(&mut self) -> InteropResult<()> {
-        if self.held_by_d3d11
-            || self.held_by_vulkan
-            || self.current_key != self.protocol.d3d11_acquire_key
-        {
+        if self.held_by_d3d11 || self.held_by_vulkan || self.current_key != self.protocol.d3d11_acquire_key {
             return Err(InteropError::KeyedMutexTimeout {
                 key: self.protocol.d3d11_acquire_key,
                 timeout_ms: self.protocol.timeout_ms,
@@ -182,10 +177,7 @@ impl KeyedMutexTracker {
     }
 
     pub fn acquire_vulkan(&mut self) -> InteropResult<()> {
-        if self.held_by_d3d11
-            || self.held_by_vulkan
-            || self.current_key != self.protocol.vulkan_acquire_key
-        {
+        if self.held_by_d3d11 || self.held_by_vulkan || self.current_key != self.protocol.vulkan_acquire_key {
             return Err(InteropError::KeyedMutexTimeout {
                 key: self.protocol.vulkan_acquire_key,
                 timeout_ms: self.protocol.timeout_ms,
@@ -221,19 +213,15 @@ pub mod win32 {
     use windows::Win32::Foundation::WAIT_TIMEOUT;
     use windows::Win32::Graphics::Direct3D11::{
         ID3D11Device, ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
-        D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX, D3D11_RESOURCE_MISC_SHARED_NTHANDLE,
-        D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+        D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX, D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_TEXTURE2D_DESC,
+        D3D11_USAGE_DEFAULT,
     };
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC};
     use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGIKeyedMutex, IDXGIResource1};
 
-    use super::{
-        D3d11ShareAccess, D3d11SlateSurfaceDesc, ExportedD3d11Surface, KeyedMutexProtocol,
-    };
+    use super::{D3d11ShareAccess, D3d11SlateSurfaceDesc, ExportedD3d11Surface, KeyedMutexProtocol};
     use crate::d3d12_export::D3d12ExportSet;
-    use crate::{
-        AdapterLuid, InteropError, InteropFormat, InteropResult, OwnedWin32Handle, SharedHandleKind,
-    };
+    use crate::{AdapterLuid, InteropError, InteropFormat, InteropResult, OwnedWin32Handle, SharedHandleKind};
 
     #[inline]
     fn map_hresult(api: &'static str, err: windows::core::Error) -> InteropError {
@@ -248,10 +236,8 @@ pub mod win32 {
         let dxgi_dev: IDXGIDevice = device
             .cast()
             .map_err(|e| map_hresult("ID3D11Device::cast<IDXGIDevice>", e))?;
-        let adapter = unsafe { dxgi_dev.GetAdapter() }
-            .map_err(|e| map_hresult("IDXGIDevice::GetAdapter", e))?;
-        let desc = unsafe { adapter.GetDesc() }
-            .map_err(|e| map_hresult("IDXGIAdapter::GetDesc", e))?;
+        let adapter = unsafe { dxgi_dev.GetAdapter() }.map_err(|e| map_hresult("IDXGIDevice::GetAdapter", e))?;
+        let desc = unsafe { adapter.GetDesc() }.map_err(|e| map_hresult("IDXGIAdapter::GetDesc", e))?;
         let luid = AdapterLuid::from_parts(desc.AdapterLuid.LowPart, desc.AdapterLuid.HighPart);
         if luid.is_zero() {
             return Err(InteropError::ZeroLuid);
@@ -295,12 +281,10 @@ pub mod win32 {
             };
             match unsafe { mutex.AcquireSync(acquire_key, timeout_ms) } {
                 Ok(()) => Ok(Some(KeyedMutexGuard { mutex, release_key })),
-                Err(e) if e.code().0 as u32 == WAIT_TIMEOUT.0 => {
-                    Err(InteropError::KeyedMutexTimeout {
-                        key: acquire_key,
-                        timeout_ms,
-                    })
-                }
+                Err(e) if e.code().0 as u32 == WAIT_TIMEOUT.0 => Err(InteropError::KeyedMutexTimeout {
+                    key: acquire_key,
+                    timeout_ms,
+                }),
                 Err(e) => Err(map_hresult("IDXGIKeyedMutex::AcquireSync", e)),
             }
         }
@@ -332,10 +316,7 @@ pub mod win32 {
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT(desc.format.as_dxgi() as i32),
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
             CPUAccessFlags: 0,
@@ -380,12 +361,10 @@ pub mod win32 {
         let resource1: IDXGIResource1 = texture
             .cast()
             .map_err(|e| map_hresult("ID3D11Texture2D::cast<IDXGIResource1>", e))?;
-        let raw_handle =
-            unsafe { resource1.CreateSharedHandle(None, access as u32, PCWSTR::null()) }
-                .map_err(|e| map_hresult("IDXGIResource1::CreateSharedHandle", e))?;
-        let handle = unsafe {
-            OwnedWin32Handle::from_raw_win32(raw_handle.0 as isize, SharedHandleKind::D3d11Texture)
-        }?;
+        let raw_handle = unsafe { resource1.CreateSharedHandle(None, access as u32, PCWSTR::null()) }
+            .map_err(|e| map_hresult("IDXGIResource1::CreateSharedHandle", e))?;
+        let handle =
+            unsafe { OwnedWin32Handle::from_raw_win32(raw_handle.0 as isize, SharedHandleKind::D3d11Texture) }?;
 
         let keyed_mutex = if mutex_protocol.is_some() {
             Some(

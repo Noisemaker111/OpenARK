@@ -1,8 +1,8 @@
 //! Wire types shared by the ASA client and the dynamically linked renderer host.
 
 use crate::{
-    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, SkeletalMeshPod,
-    StaticMeshInstancePod, WorldSnapshotHeader,
+    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, SkeletalMeshPod, StaticMeshInstancePod,
+    WorldSnapshotHeader,
 };
 
 pub const HOST_ABI_MAGIC: u32 = u32::from_le_bytes(*b"ARKH");

@@ -132,8 +132,7 @@ impl VolumetricCloudUniforms {
             }
         }
         let sdir = if sun_dir.iter().all(|v| v.is_finite()) {
-            let len = (sun_dir[0] * sun_dir[0] + sun_dir[1] * sun_dir[1] + sun_dir[2] * sun_dir[2])
-                .sqrt();
+            let len = (sun_dir[0] * sun_dir[0] + sun_dir[1] * sun_dir[1] + sun_dir[2] * sun_dir[2]).sqrt();
             if len > 1e-5 && len.is_finite() {
                 [sun_dir[0] / len, sun_dir[1] / len, sun_dir[2] / len]
             } else {
@@ -142,14 +141,18 @@ impl VolumetricCloudUniforms {
         } else {
             [0.45, -0.35, 0.82]
         };
-        let safe_time = if time_seconds.is_finite() {
-            time_seconds
-        } else {
-            0.0
-        };
+        let safe_time = if time_seconds.is_finite() { time_seconds } else { 0.0 };
         let safe_cam = [
-            if camera_pos_m[0].is_finite() { camera_pos_m[0] } else { 0.0 },
-            if camera_pos_m[1].is_finite() { camera_pos_m[1] } else { 0.0 },
+            if camera_pos_m[0].is_finite() {
+                camera_pos_m[0]
+            } else {
+                0.0
+            },
+            if camera_pos_m[1].is_finite() {
+                camera_pos_m[1]
+            } else {
+                0.0
+            },
             if camera_pos_m[2].is_finite() {
                 camera_pos_m[2].clamp(-50.0, 10_000.0)
             } else {
@@ -165,12 +168,7 @@ impl VolumetricCloudUniforms {
         let wind_y = safe_time * 5.2;
         Self {
             inv_view_proj: clean_inv,
-            camera_pos_planet_radius: [
-                safe_cam[0],
-                safe_cam[1],
-                safe_cam[2],
-                DEFAULT_PLANET_RADIUS_M,
-            ],
+            camera_pos_planet_radius: [safe_cam[0], safe_cam[1], safe_cam[2], DEFAULT_PLANET_RADIUS_M],
             sun_dir_intensity: [sdir[0], sdir[1], sdir[2], params.sun_intensity],
             sun_color_coverage: [
                 params.sun_color_rgb[0],
@@ -230,21 +228,20 @@ pub struct VolumetricCloudAssets {
 impl VolumetricCloudAssets {
     /// Generates all four deterministic volumetric cloud lookup tables on CPU in parallel.
     pub fn generate() -> Self {
-        let ((base_shape_rgba8, detail_erosion_rgb8), (weather_map_rgba8, blue_noise_r8)) =
-            rayon::join(
-                || {
-                    rayon::join(
-                        || generate_base_shape_volume_rgba8(BASE_SHAPE_DIM),
-                        || generate_detail_erosion_volume_rgb8(DETAIL_EROSION_DIM),
-                    )
-                },
-                || {
-                    rayon::join(
-                        || generate_weather_map_rgba8(WEATHER_MAP_DIM),
-                        || generate_blue_noise_lut_r8(BLUE_NOISE_DIM),
-                    )
-                },
-            );
+        let ((base_shape_rgba8, detail_erosion_rgb8), (weather_map_rgba8, blue_noise_r8)) = rayon::join(
+            || {
+                rayon::join(
+                    || generate_base_shape_volume_rgba8(BASE_SHAPE_DIM),
+                    || generate_detail_erosion_volume_rgb8(DETAIL_EROSION_DIM),
+                )
+            },
+            || {
+                rayon::join(
+                    || generate_weather_map_rgba8(WEATHER_MAP_DIM),
+                    || generate_blue_noise_lut_r8(BLUE_NOISE_DIM),
+                )
+            },
+        );
         Self {
             base_shape_rgba8,
             detail_erosion_rgb8,
@@ -302,11 +299,7 @@ pub struct CloudGpuResources {
 impl CloudGpuResources {
     /// Uploads all generated cloud volumes & LUTs to the GPU and builds the `@group(0)` layout
     /// expected by `volumetric_clouds.wgsl`.
-    pub fn upload(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        assets: &VolumetricCloudAssets,
-    ) -> Self {
+    pub fn upload(device: &wgpu::Device, queue: &wgpu::Queue, assets: &VolumetricCloudAssets) -> Self {
         let shape_size = wgpu::Extent3d {
             width: BASE_SHAPE_DIM,
             height: BASE_SHAPE_DIM,
@@ -460,10 +453,9 @@ impl CloudGpuResources {
                     ty: wgpu::BindingType::Buffer {
                         ty: wgpu::BufferBindingType::Uniform,
                         has_dynamic_offset: false,
-                        min_binding_size: std::num::NonZeroU64::new(std::mem::size_of::<
-                            VolumetricCloudUniforms,
-                        >()
-                            as u64),
+                        min_binding_size: std::num::NonZeroU64::new(
+                            std::mem::size_of::<VolumetricCloudUniforms>() as u64
+                        ),
                     },
                     count: None,
                 },
@@ -547,11 +539,7 @@ impl CloudGpuResources {
     }
 
     /// Creates a `@group(0)` bind group bound to the current epoch's reversed-Z `scene_depth_view`.
-    pub fn create_bind_group(
-        &self,
-        device: &wgpu::Device,
-        scene_depth_view: &wgpu::TextureView,
-    ) -> wgpu::BindGroup {
+    pub fn create_bind_group(&self, device: &wgpu::Device, scene_depth_view: &wgpu::TextureView) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("volumetric cloud @group(0) bg"),
             layout: &self.bind_group_layout,
@@ -724,14 +712,7 @@ fn periodic_perlin3_fbm(u: f32, v: f32, w: f32, base_freq: u32, seed: u32) -> f3
     let mut norm = 0.0;
     let mut freq = base_freq;
     for oct in 0..4u32 {
-        sum += amp
-            * periodic_perlin3(
-                u,
-                v,
-                w,
-                freq,
-                seed.wrapping_add(oct.wrapping_mul(1_013_904_223)),
-            );
+        sum += amp * periodic_perlin3(u, v, w, freq, seed.wrapping_add(oct.wrapping_mul(1_013_904_223)));
         norm += amp;
         amp *= 0.5;
         freq *= 2;
@@ -948,13 +929,7 @@ fn periodic_perlin2_fbm(u: f32, v: f32, base_freq: u32, seed: u32) -> f32 {
     let mut norm = 0.0;
     let mut freq = base_freq;
     for oct in 0..4u32 {
-        sum += amp
-            * periodic_perlin2(
-                u,
-                v,
-                freq,
-                seed.wrapping_add(oct.wrapping_mul(2_654_435_761)),
-            );
+        sum += amp * periodic_perlin2(u, v, freq, seed.wrapping_add(oct.wrapping_mul(2_654_435_761)));
         norm += amp;
         amp *= 0.5;
         freq *= 2;
@@ -975,42 +950,37 @@ pub fn generate_weather_map_rgba8(dim: u32) -> Vec<u8> {
     let mut out = vec![0u8; n * row_bytes];
     let inv_dim = 1.0 / dim as f32;
 
-    out.par_chunks_exact_mut(row_bytes)
-        .enumerate()
-        .for_each(|(y, row)| {
-            let fv = (y as f32 + 0.5) * inv_dim;
-            for x in 0..n {
-                let fu = (x as f32 + 0.5) * inv_dim;
+    out.par_chunks_exact_mut(row_bytes).enumerate().for_each(|(y, row)| {
+        let fv = (y as f32 + 0.5) * inv_dim;
+        for x in 0..n {
+            let fu = (x as f32 + 0.5) * inv_dim;
 
-                // Gentle periodic domain warp breaks grid alignment while remaining 100% seamless.
-                let wx = (periodic_perlin2(fu, fv, 3, 0x1111_2222) - 0.5) * 0.08;
-                let wy = (periodic_perlin2(fu, fv, 3, 0x3333_4444) - 0.5) * 0.08;
-                let u = (fu + wx).rem_euclid(1.0);
-                let v = (fv + wy).rem_euclid(1.0);
+            // Gentle periodic domain warp breaks grid alignment while remaining 100% seamless.
+            let wx = (periodic_perlin2(fu, fv, 3, 0x1111_2222) - 0.5) * 0.08;
+            let wy = (periodic_perlin2(fu, fv, 3, 0x3333_4444) - 0.5) * 0.08;
+            let u = (fu + wx).rem_euclid(1.0);
+            let v = (fv + wy).rem_euclid(1.0);
 
-                let macro_cov = periodic_perlin2_fbm(u, v, 4, 0xA1B2_C3D4);
-                let patch_cov = periodic_perlin2_fbm(u, v, 8, 0x5566_7788);
-                // Stretch contrast so coverage spans clean blue sky (0.0) to dense cumulus banks (1.0).
-                let coverage =
-                    remap_clamped(macro_cov * 0.72 + patch_cov * 0.28, 0.26, 0.78, 0.0, 1.0);
+            let macro_cov = periodic_perlin2_fbm(u, v, 4, 0xA1B2_C3D4);
+            let patch_cov = periodic_perlin2_fbm(u, v, 8, 0x5566_7788);
+            // Stretch contrast so coverage spans clean blue sky (0.0) to dense cumulus banks (1.0).
+            let coverage = remap_clamped(macro_cov * 0.72 + patch_cov * 0.28, 0.26, 0.78, 0.0, 1.0);
 
-                let raw_type = periodic_perlin2_fbm(u, v, 3, 0x99AA_BBCC);
-                let cloud_type = remap_clamped(raw_type, 0.24, 0.76, 0.15, 0.98);
+            let raw_type = periodic_perlin2_fbm(u, v, 3, 0x99AA_BBCC);
+            let cloud_type = remap_clamped(raw_type, 0.24, 0.76, 0.15, 0.98);
 
-                let raw_rain = periodic_perlin2_fbm(u, v, 5, 0xDDEE_FF00);
-                let rain_density = (remap_clamped(raw_rain, 0.35, 0.80, 0.0, 1.0)
-                    * coverage.powf(0.75))
-                .clamp(0.0, 1.0);
+            let raw_rain = periodic_perlin2_fbm(u, v, 5, 0xDDEE_FF00);
+            let rain_density = (remap_clamped(raw_rain, 0.35, 0.80, 0.0, 1.0) * coverage.powf(0.75)).clamp(0.0, 1.0);
 
-                let height_mod = periodic_perlin2_fbm(fu, fv, 4, 0x0F1E_2D3C);
+            let height_mod = periodic_perlin2_fbm(fu, fv, 4, 0x0F1E_2D3C);
 
-                let idx = x * 4;
-                row[idx] = to_u8(coverage);
-                row[idx + 1] = to_u8(cloud_type);
-                row[idx + 2] = to_u8(rain_density);
-                row[idx + 3] = to_u8(height_mod);
-            }
-        });
+            let idx = x * 4;
+            row[idx] = to_u8(coverage);
+            row[idx + 1] = to_u8(cloud_type);
+            row[idx + 2] = to_u8(rain_density);
+            row[idx + 3] = to_u8(height_mod);
+        }
+    });
     out
 }
 
@@ -1149,9 +1119,7 @@ pub fn generate_blue_noise_lut_r8(dim: u32) -> Vec<u8> {
     }
 
     let denom = (total - 1).max(1) as f32;
-    rank.into_iter()
-        .map(|r| to_u8(r as f32 / denom))
-        .collect()
+    rank.into_iter().map(|r| to_u8(r as f32 / denom)).collect()
 }
 
 /// Deterministic 64-bit FNV-1a checksum for offline LUT reproducibility checks.
@@ -1193,9 +1161,8 @@ mod tests {
     }
 
     fn verify_3d_tileable(data: &[u8], dim: usize, stride: usize, ch: usize, label: &str) {
-        let at = |x: usize, y: usize, z: usize| -> f64 {
-            f64::from(data[((z * dim + y) * dim + x) * stride + ch]) / 255.0
-        };
+        let at =
+            |x: usize, y: usize, z: usize| -> f64 { f64::from(data[((z * dim + y) * dim + x) * stride + ch]) / 255.0 };
         let mut seam_x = 0.0;
         let mut interior_x = 0.0;
         let mut seam_y = 0.0;
@@ -1328,7 +1295,11 @@ mod tests {
         assert!((u.sky_zenith_bottom_m[3] - 1600.0).abs() < 1e-3);
         assert!((u.sky_horizon_top_m[3] - 6100.0).abs() < 1e-3);
         assert_eq!(
-            [u.sky_zenith_bottom_m[0], u.sky_zenith_bottom_m[1], u.sky_zenith_bottom_m[2]],
+            [
+                u.sky_zenith_bottom_m[0],
+                u.sky_zenith_bottom_m[1],
+                u.sky_zenith_bottom_m[2]
+            ],
             [0.10, 0.30, 0.58]
         );
         assert_eq!(
@@ -1371,10 +1342,7 @@ mod tests {
                 mean > 0.15 && mean < 0.85,
                 "base shape ch={ch} degenerate mean {mean:.3}"
             );
-            assert!(
-                std_dev > 0.07,
-                "base shape ch={ch} low variance stddev={std_dev:.4}"
-            );
+            assert!(std_dev > 0.07, "base shape ch={ch} low variance stddev={std_dev:.4}");
             verify_3d_tileable(&v1, 64, 4, ch, "base_shape_64");
         }
     }
@@ -1415,10 +1383,7 @@ mod tests {
                 max_v - min_v >= 90,
                 "weather ch={ch} collapsed range [{min_v}, {max_v}]"
             );
-            assert!(
-                std_dev > 0.05,
-                "weather ch={ch} low variance stddev={std_dev:.4}"
-            );
+            assert!(std_dev > 0.05, "weather ch={ch} low variance stddev={std_dev:.4}");
             assert!(mean > 0.05 && mean < 0.90, "weather ch={ch} mean={mean:.3}");
             verify_2d_tileable(&w1, 256, 4, ch, "weather_256");
         }
@@ -1456,11 +1421,7 @@ mod tests {
             }
         }
         let bmean = block_means.iter().sum::<f64>() / block_means.len() as f64;
-        let bvar = block_means
-            .iter()
-            .map(|x| (x - bmean) * (x - bmean))
-            .sum::<f64>()
-            / block_means.len() as f64;
+        let bvar = block_means.iter().map(|x| (x - bmean) * (x - bmean)).sum::<f64>() / block_means.len() as f64;
         let white_expected_var = (1.0 / 12.0) / 16.0;
         assert!(
             bvar < white_expected_var * 0.35,
@@ -1470,8 +1431,12 @@ mod tests {
 
     #[test]
     fn volumetric_clouds_wgsl_parses_and_validates_cleanly_with_naga() {
-        let module = wgpu::naga::front::wgsl::parse_str(VOLUMETRIC_CLOUDS_WGSL)
-            .unwrap_or_else(|e| panic!("volumetric_clouds.wgsl parse failed:\n{}", e.emit_to_string(VOLUMETRIC_CLOUDS_WGSL)));
+        let module = wgpu::naga::front::wgsl::parse_str(VOLUMETRIC_CLOUDS_WGSL).unwrap_or_else(|e| {
+            panic!(
+                "volumetric_clouds.wgsl parse failed:\n{}",
+                e.emit_to_string(VOLUMETRIC_CLOUDS_WGSL)
+            )
+        });
 
         let mut validator = wgpu::naga::valid::Validator::new(
             wgpu::naga::valid::ValidationFlags::all(),
@@ -1497,11 +1462,7 @@ mod tests {
         assert!(info.get_entry_point(1).uniformity.requirements.is_empty());
 
         // Verify reusable Pass 2 ground-shadow helper is present in the validated module.
-        let fn_names: Vec<&str> = module
-            .functions
-            .iter()
-            .filter_map(|(_, f)| f.name.as_deref())
-            .collect();
+        let fn_names: Vec<&str> = module.functions.iter().filter_map(|(_, f)| f.name.as_deref()).collect();
         assert!(
             fn_names.contains(&"sample_cloud_shadow_transmittance"),
             "missing sample_cloud_shadow_transmittance helper: {fn_names:?}"

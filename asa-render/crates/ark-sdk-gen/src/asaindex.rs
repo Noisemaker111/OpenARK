@@ -128,11 +128,7 @@ fn align8_vec(bytes: Vec<u8>) -> Vec<u8> {
     }
     let mut aligned: Vec<u64> = vec![0; (bytes.len() + 7) / 8];
     unsafe {
-        std::ptr::copy_nonoverlapping(
-            bytes.as_ptr(),
-            aligned.as_mut_ptr() as *mut u8,
-            bytes.len(),
-        );
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), aligned.as_mut_ptr() as *mut u8, bytes.len());
     }
     let ptr = aligned.as_mut_ptr() as *mut u8;
     let cap = aligned.capacity() * 8;
@@ -195,11 +191,7 @@ impl AsaIndexReader {
         let _ = cast_slice::<StrEntry>(&buf, header.strings_off, header.num_strings as usize)?;
         let _ = cast_slice::<u8>(&buf, header.str_blob_off, header.str_blob_len as usize)?;
         let _ = cast_slice::<u32>(&buf, header.fn_to_str_off, header.num_fns as usize + 1)?;
-        let _ = cast_slice::<u32>(
-            &buf,
-            header.fn_to_str_edges_off,
-            header.num_fn_to_str_edges as usize,
-        )?;
+        let _ = cast_slice::<u32>(&buf, header.fn_to_str_edges_off, header.num_fn_to_str_edges as usize)?;
         let _ = cast_slice::<CvarEntry>(&buf, header.cvars_off, header.num_cvars as usize)?;
         let _ = cast_slice::<u32>(&buf, header.cvar_fns_off, header.num_cvar_fns as usize)?;
         let _ = cast_slice::<u32>(&buf, header.cvar_globals_off, header.num_cvar_globals as usize)?;
@@ -230,9 +222,7 @@ impl AsaIndexReader {
     }
 
     pub fn cvar_fns(&self, entry: &CvarEntry) -> &[u32] {
-        let all: &[u32] =
-            cast_slice(&self.buf, self.header.cvar_fns_off, self.header.num_cvar_fns as usize)
-                .unwrap();
+        let all: &[u32] = cast_slice(&self.buf, self.header.cvar_fns_off, self.header.num_cvar_fns as usize).unwrap();
         let s = entry.fn_start as usize;
         &all[s..s + entry.fn_count as usize]
     }
@@ -249,12 +239,7 @@ impl AsaIndexReader {
     }
 
     pub fn fn_strings(&self, fn_idx: u32) -> &[u32] {
-        let offs: &[u32] = cast_slice(
-            &self.buf,
-            self.header.fn_to_str_off,
-            self.header.num_fns as usize + 1,
-        )
-        .unwrap();
+        let offs: &[u32] = cast_slice(&self.buf, self.header.fn_to_str_off, self.header.num_fns as usize + 1).unwrap();
         let edges: &[u32] = cast_slice(
             &self.buf,
             self.header.fn_to_str_edges_off,
@@ -317,8 +302,7 @@ impl AsaIndexReader {
         let mut pe = exe_path.and_then(|p| PeSeekReader::open(p).ok());
         // Verify PE matches index timestamp before disassembling
         if let Some(ref p) = pe {
-            if p.timestamp != self.header.timestamp || p.size_of_image != self.header.size_of_image
-            {
+            if p.timestamp != self.header.timestamp || p.size_of_image != self.header.size_of_image {
                 pe = None;
             }
         }
@@ -354,14 +338,11 @@ impl AsaIndexReader {
             let globals = self.cvar_globals(entry);
 
             // Pick the static initializer ctor (lowest RVA / compact size <= 320B)
-            let ctor_fi = fn_list
-                .iter()
-                .copied()
-                .min_by_key(|&fi| {
-                    let f = fns[fi as usize];
-                    let is_small = if f.size() <= 320 { 0u32 } else { 1u32 };
-                    (is_small, f.begin_rva)
-                });
+            let ctor_fi = fn_list.iter().copied().min_by_key(|&fi| {
+                let f = fns[fi as usize];
+                let is_small = if f.size() <= 320 { 0u32 } else { 1u32 };
+                (is_small, f.begin_rva)
+            });
             let Some(ctor_fi) = ctor_fi else {
                 continue;
             };
@@ -395,8 +376,7 @@ impl AsaIndexReader {
             let mut help_text = String::new();
 
             if let Some(ref mut pe_reader) = pe {
-                if let Some(info) =
-                    analyze_ctor_pe(pe_reader, self, ctor_fi, ctor_fn, name, globals, &mut helper_cache)
+                if let Some(info) = analyze_ctor_pe(pe_reader, self, ctor_fi, ctor_fn, name, globals, &mut helper_cache)
                 {
                     if info.wrapper_rva != 0 {
                         wrapper_rva = info.wrapper_rva;
@@ -618,12 +598,7 @@ fn classify_register_helper(
         let f = idx.fns()[fi as usize];
         if f.size() > 0 && f.size() <= 512 {
             if let Some(code) = pe.read_rva(f.begin_rva, f.size() as usize) {
-                let mut dec = Decoder::with_ip(
-                    64,
-                    &code,
-                    pe.image_base + f.begin_rva as u64,
-                    DecoderOptions::NONE,
-                );
+                let mut dec = Decoder::with_ip(64, &code, pe.image_base + f.begin_rva as u64, DecoderOptions::NONE);
                 let mut saw_movss = false;
                 while dec.can_decode() {
                     let insn = dec.decode();
@@ -791,10 +766,7 @@ fn analyze_ctor_pe(
         // Pattern 1: direct `call <helper>` (`TAutoConsoleVariable<T>::ctor`)
         if !reg_call_seen
             && insn.mnemonic() == Mnemonic::Call
-            && matches!(
-                insn.op0_kind(),
-                OpKind::NearBranch64 | OpKind::NearBranch32
-            )
+            && matches!(insn.op0_kind(), OpKind::NearBranch64 | OpKind::NearBranch32)
         {
             let tva = insn.near_branch_target();
             if tva >= pe.image_base && tva < pe.image_base + pe.size_of_image as u64 {
@@ -839,9 +811,7 @@ fn analyze_ctor_pe(
             let txt = idx.str_text(sidx);
             if !txt.eq_ignore_ascii_case(cvar_name) {
                 let srva = idx.strings()[sidx as usize].rva;
-                help_text = pe
-                    .read_full_string(srva)
-                    .unwrap_or_else(|| txt.to_owned());
+                help_text = pe.read_full_string(srva).unwrap_or_else(|| txt.to_owned());
                 break;
             }
         }

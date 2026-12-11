@@ -45,8 +45,8 @@ static SLOT_15: AtomicUsize = AtomicUsize::new(0);
 static SLOT_16: AtomicUsize = AtomicUsize::new(0);
 
 static ALL_SLOTS: [&AtomicUsize; 17] = [
-    &SLOT_0, &SLOT_1, &SLOT_2, &SLOT_3, &SLOT_4, &SLOT_5, &SLOT_6, &SLOT_7, &SLOT_8, &SLOT_9,
-    &SLOT_10, &SLOT_11, &SLOT_12, &SLOT_13, &SLOT_14, &SLOT_15, &SLOT_16,
+    &SLOT_0, &SLOT_1, &SLOT_2, &SLOT_3, &SLOT_4, &SLOT_5, &SLOT_6, &SLOT_7, &SLOT_8, &SLOT_9, &SLOT_10, &SLOT_11,
+    &SLOT_12, &SLOT_13, &SLOT_14, &SLOT_15, &SLOT_16,
 ];
 
 extern "system" fn fallback_zero() -> usize {
@@ -64,8 +64,19 @@ fn load_system_version_dll() -> HMODULE {
         return std::ptr::null_mut();
     }
     let suffix: [u16; 13] = [
-        b'\\' as u16, b'v' as u16, b'e' as u16, b'r' as u16, b's' as u16, b'i' as u16,
-        b'o' as u16, b'n' as u16, b'.' as u16, b'd' as u16, b'l' as u16, b'l' as u16, 0,
+        b'\\' as u16,
+        b'v' as u16,
+        b'e' as u16,
+        b'r' as u16,
+        b's' as u16,
+        b'i' as u16,
+        b'o' as u16,
+        b'n' as u16,
+        b'.' as u16,
+        b'd' as u16,
+        b'l' as u16,
+        b'l' as u16,
+        0,
     ];
     buf[n..n + suffix.len()].copy_from_slice(&suffix);
     let hmod = unsafe { LoadLibraryW(buf.as_ptr()) };

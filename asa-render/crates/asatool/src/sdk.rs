@@ -168,11 +168,7 @@ impl SdkDb {
 
     /// Query fields by `Class::Field` (walks Class + SuperStruct chain!) or global substring `<pat>`.
     /// Returns `(owner_class_name, defining_class_name, field)`.
-    pub fn find_fields<'a>(
-        &'a self,
-        query: &str,
-        limit: usize,
-    ) -> Vec<(&'a str, &'a str, &'a SdkField)> {
+    pub fn find_fields<'a>(&'a self, query: &str, limit: usize) -> Vec<(&'a str, &'a str, &'a SdkField)> {
         let mut out = Vec::new();
         if let Some((cls_q, fld_q)) = query.split_once("::") {
             let fld_lo = fld_q.to_ascii_lowercase();
@@ -222,11 +218,7 @@ impl SdkDb {
     }
 
     /// Query UFunctions by `Class::Func` (walks Class + SuperStruct chain!) or global substring `<pat>`.
-    pub fn find_ufuncs<'a>(
-        &'a self,
-        query: &str,
-        limit: usize,
-    ) -> Vec<(&'a str, &'a str, &'a SdkFunc)> {
+    pub fn find_ufuncs<'a>(&'a self, query: &str, limit: usize) -> Vec<(&'a str, &'a str, &'a SdkFunc)> {
         let mut out = Vec::new();
         if let Some((cls_q, fn_q)) = query.split_once("::") {
             let fn_lo = fn_q.to_ascii_lowercase();
@@ -424,10 +416,7 @@ pub fn run_sdk_class_with_db(db: &SdkDb, pattern: &str, limit: usize) -> Result<
         return Ok(());
     }
 
-    println!(
-        "=== SDK CLASS [{pattern}] (showing {}, {ms:.1} ms) ===",
-        matches.len()
-    );
+    println!("=== SDK CLASS [{pattern}] (showing {}, {ms:.1} ms) ===", matches.len());
     for t in matches {
         println!(
             "  {:<6} {:<42} super={:<28} size=0x{:04X} fields={:<4} funcs={}",
@@ -583,13 +572,9 @@ impl<'a> JsonCursor<'a> {
                         b'b' => out.push('\u{0008}'),
                         b'f' => out.push('\u{000C}'),
                         b'u' => {
-                            let hex = self
-                                .b
-                                .get(self.pos..self.pos + 4)
-                                .ok_or("EOF in \\uXXXX")?;
+                            let hex = self.b.get(self.pos..self.pos + 4).ok_or("EOF in \\uXXXX")?;
                             let hex_s = std::str::from_utf8(hex).map_err(|_| "bad \\uXXXX")?;
-                            let code = u32::from_str_radix(hex_s, 16)
-                                .map_err(|_| "bad hex in \\uXXXX")?;
+                            let code = u32::from_str_radix(hex_s, 16).map_err(|_| "bad hex in \\uXXXX")?;
                             self.pos += 4;
                             if let Some(ch) = char::from_u32(code) {
                                 out.push(ch);

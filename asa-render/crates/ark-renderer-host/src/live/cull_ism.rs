@@ -14,21 +14,19 @@ use ark_ue_bridge::RawProcessMemory;
 use ark_vk_renderer::live::LiveInstance;
 
 use super::cache_mesh::{
-    build_cached_ism_batch, is_ground_clutter_name, lod_tier_for_dist_sq, section_tri_count,
-    LodTier, FAR_LOD_DIST_SQ, HIGH_TRI_LOD_MIN_TRIS, MID_LOD_DIST_SQ,
+    build_cached_ism_batch, is_ground_clutter_name, lod_tier_for_dist_sq, section_tri_count, LodTier, FAR_LOD_DIST_SQ,
+    HIGH_TRI_LOD_MIN_TRIS, MID_LOD_DIST_SQ,
 };
 use super::{
-    rotation_scale_3x3, shift_frustum, Affine, LiveState, PrecomputedBucketRef, FAR_LOD_KEY_BIT,
-    ISM_MIN_PROJ_RATIO_SQ, ISM_PROJ_MIN_DIST_SQ, MID_LOD_KEY_BIT, NEAR_SHADOW_DIST_SQ,
-    NUM_ISM_SHARDS, SHADOW_BEHIND_NEAR_DIST_SQ, SHADOW_CASCADE_DIST_SQ, SHADOW_CASTER_MIN_RAD_SQ,
-    SMALL_ISM_DEFAULT_CULL_CM,
+    rotation_scale_3x3, shift_frustum, Affine, LiveState, PrecomputedBucketRef, FAR_LOD_KEY_BIT, ISM_MIN_PROJ_RATIO_SQ,
+    ISM_PROJ_MIN_DIST_SQ, MID_LOD_KEY_BIT, NEAR_SHADOW_DIST_SQ, NUM_ISM_SHARDS, SHADOW_BEHIND_NEAR_DIST_SQ,
+    SHADOW_CASCADE_DIST_SQ, SHADOW_CASTER_MIN_RAD_SQ, SMALL_ISM_DEFAULT_CULL_CM,
 };
 
 /// Near-field protection radius (`45 m`) inside which small ground clutter (beach pebbles,
 /// twigs, driftwood, grass tufts, shoreline stones) is NEVER dropped by projected-radius culling.
 pub(super) const CLUTTER_NEAR_PROTECT_DIST_CM: f32 = 4_500.0;
-pub(super) const CLUTTER_NEAR_PROTECT_DIST_SQ: f32 =
-    CLUTTER_NEAR_PROTECT_DIST_CM * CLUTTER_NEAR_PROTECT_DIST_CM;
+pub(super) const CLUTTER_NEAR_PROTECT_DIST_SQ: f32 = CLUTTER_NEAR_PROTECT_DIST_CM * CLUTTER_NEAR_PROTECT_DIST_CM;
 /// Default end-cull distance (`48 m`) for small beach/ground clutter with no UE5 cull distance.
 const CLUTTER_DEFAULT_END_CULL_CM: f32 = 4_800.0;
 /// Mesh radius threshold (`< 45 cm`) matching Track 3's `recommended_clutter_proj_ratio_sq`.
@@ -83,11 +81,7 @@ pub(super) fn compute_ism_batch_cull_policy(
         let ratio_sq = recommended_clutter_proj_ratio_sq(clutter_rad, effective_cull_dist);
         (effective_cull_dist, CLUTTER_NEAR_PROTECT_DIST_SQ, ratio_sq)
     } else {
-        (
-            effective_cull_dist,
-            ISM_PROJ_MIN_DIST_SQ,
-            ISM_MIN_PROJ_RATIO_SQ,
-        )
+        (effective_cull_dist, ISM_PROJ_MIN_DIST_SQ, ISM_MIN_PROJ_RATIO_SQ)
     }
 }
 
@@ -357,14 +351,13 @@ impl LiveState {
                 table_origin = cached.origin;
                 has_origin = true;
             }
-            let (effective_cull_dist, proj_min_dist_sq, min_proj_ratio_sq) =
-                compute_ism_batch_cull_policy(
-                    meta_radius,
-                    cached.max_rad_sq.sqrt(),
-                    cached.end_cull_distance,
-                    is_underwater_prop,
-                    is_ground_clutter,
-                );
+            let (effective_cull_dist, proj_min_dist_sq, min_proj_ratio_sq) = compute_ism_batch_cull_policy(
+                meta_radius,
+                cached.max_rad_sq.sqrt(),
+                cached.end_cull_distance,
+                is_underwater_prop,
+                is_ground_clutter,
+            );
 
             let Some(Some(meta)) = self.static_meshes.get(&batch.static_mesh_ptr) else {
                 continue;
@@ -552,10 +545,7 @@ impl LiveState {
             let mut acc_insts = 0usize;
             for (bi, p) in pending.iter().enumerate() {
                 acc_insts += p.inst_len;
-                if shard_ranges.len() + 1 < NUM_ISM_SHARDS
-                    && acc_insts >= target_per_shard
-                    && bi + 1 < n_batches
-                {
+                if shard_ranges.len() + 1 < NUM_ISM_SHARDS && acc_insts >= target_per_shard && bi + 1 < n_batches {
                     shard_ranges.push((cur_start, bi + 1));
                     cur_start = bi + 1;
                     acc_insts = 0;
@@ -576,12 +566,8 @@ impl LiveState {
             total_packed_chunks += p.n_chunks;
             self.ism_index.batch_eff_cull_sq.push(p.eff_cull_sq);
             self.ism_index.batch_max_rad_sq.push(p.max_rad_sq);
-            self.ism_index
-                .batch_proj_min_dist_sq
-                .push(p.proj_min_dist_sq);
-            self.ism_index
-                .batch_min_proj_ratio_sq
-                .push(p.min_proj_ratio_sq);
+            self.ism_index.batch_proj_min_dist_sq.push(p.proj_min_dist_sq);
+            self.ism_index.batch_min_proj_ratio_sq.push(p.min_proj_ratio_sq);
             self.ism_index.batch_flags.push(p.flags);
             pending_batch_indices.push(p.batch_idx);
             self.ism_index.entries.push(IsmIndexEntry {
@@ -688,9 +674,7 @@ pub(super) fn cull_ism_scene(
         let tz = (ism_index.table_origin[2] - camera.origin[2]) as f32;
         let table_cam_frustum = shift_frustum(frustum, [tx, ty, tz]);
         let table_sun_frustum = shift_frustum(sun_frustum, [tx, ty, tz]);
-        let underwater_base_z = cull_underwater_rel_z
-            .map(|uz| uz - tz)
-            .unwrap_or(f32::NEG_INFINITY);
+        let underwater_base_z = cull_underwater_rel_z.map(|uz| uz - tz).unwrap_or(f32::NEG_INFINITY);
         let underwater_prop_z = underwater_base_z.max(-220.0 - tz);
 
         ism_shards.par_iter_mut().enumerate().for_each(|(si, shard)| {
@@ -753,8 +737,7 @@ pub(super) fn cull_ism_scene(
                     let mut need_cam = (cam_w & (1u64 << bit)) != 0;
                     if need_cam {
                         if (eff_cull_sq > 0.0 && min_dist_sq > eff_cull_sq)
-                            || (min_dist_sq > proj_min_dist_sq
-                                && max_rad_sq < min_dist_sq * min_proj_ratio_sq)
+                            || (min_dist_sq > proj_min_dist_sq && max_rad_sq < min_dist_sq * min_proj_ratio_sq)
                         {
                             need_cam = false;
                         }
@@ -795,11 +778,7 @@ pub(super) fn cull_ism_scene(
                     if need_cam {
                         let filter = CullFilterParams {
                             cam_offset: [tx, ty, tz],
-                            max_dist_sq: if eff_cull_sq > 0.0 {
-                                eff_cull_sq
-                            } else {
-                                f32::INFINITY
-                            },
+                            max_dist_sq: if eff_cull_sq > 0.0 { eff_cull_sq } else { f32::INFINITY },
                             proj_min_dist_sq,
                             min_proj_ratio_sq,
                             min_top_z: if is_underwater {
@@ -874,7 +853,11 @@ pub(super) fn cull_ism_scene(
                                 }
                                 LodTier::Mid => {
                                     if dist_sq <= SHADOW_CASCADE_DIST_SQ {
-                                        if ms_b.is_empty() { ns_b } else { ms_b }
+                                        if ms_b.is_empty() {
+                                            ns_b
+                                        } else {
+                                            ms_b
+                                        }
                                     } else if mn_b.is_empty() {
                                         fn_b
                                     } else {
@@ -892,10 +875,8 @@ pub(super) fn cull_ism_scene(
                                 }
                             }
                         };
-                        let tier_min =
-                            lod_tier_for_dist_sq(min_dist_sq, near_tris, has_mid, has_far);
-                        let tier_max =
-                            lod_tier_for_dist_sq(max_dist_sq, near_tris, has_mid, has_far);
+                        let tier_min = lod_tier_for_dist_sq(min_dist_sq, near_tris, has_mid, has_far);
+                        let tier_max = lod_tier_for_dist_sq(max_dist_sq, near_tris, has_mid, has_far);
                         let uniform_target = if tier_min == tier_max {
                             let t: Option<&[PrecomputedBucketRef]> = match tier_min {
                                 LodTier::Far => Some(if max_dist_sq <= SHADOW_CASCADE_DIST_SQ {
@@ -915,8 +896,7 @@ pub(super) fn cull_ism_scene(
                                 LodTier::Near => {
                                     if max_dist_sq <= NEAR_SHADOW_DIST_SQ {
                                         Some(cs_b.as_slice())
-                                    } else if min_dist_sq > NEAR_SHADOW_DIST_SQ
-                                        && max_dist_sq <= SHADOW_CASCADE_DIST_SQ
+                                    } else if min_dist_sq > NEAR_SHADOW_DIST_SQ && max_dist_sq <= SHADOW_CASCADE_DIST_SQ
                                     {
                                         Some(ns_b.as_slice())
                                     } else if min_dist_sq > SHADOW_CASCADE_DIST_SQ {
@@ -1016,8 +996,7 @@ pub(super) fn cull_ism_scene(
                                 let was_empty = dst.is_empty();
                                 dst.reserve(sun_vis);
                                 for w in 0..words {
-                                    let mut bits =
-                                        shard.sun_cull_masks[w] & !shard.cull_masks[w];
+                                    let mut bits = shard.sun_cull_masks[w] & !shard.cull_masks[w];
                                     while bits != 0 {
                                         let b = bits.trailing_zeros() as usize;
                                         bits &= bits - 1;
@@ -1091,11 +1070,7 @@ pub(super) fn cull_ism_scene(
             ism_behind_drawn += sh.behind_shadow_drawn;
         }
     }
-    (
-        ism_drawn,
-        ism_behind_drawn,
-        t_ism.elapsed().as_secs_f64() * 1e6,
-    )
+    (ism_drawn, ism_behind_drawn, t_ism.elapsed().as_secs_f64() * 1e6)
 }
 
 /// Hierarchical 64-instance chunk early-reject + fused AVX2+FMA culling on a contiguous packed ISM slice.
@@ -1290,8 +1265,7 @@ mod tests {
     #[test]
     fn beach_pebbles_and_twigs_retained_within_45m_and_culled_far() {
         // 8 cm beach pebble ISM batch with instances at 12 m, 25 m, 44 m, and 65 m in front of camera.
-        let (eff_cull, proj_min_d2, min_proj_r2) =
-            compute_ism_batch_cull_policy(8.0, 8.0, 0.0, false, true);
+        let (eff_cull, proj_min_d2, min_proj_r2) = compute_ism_batch_cull_policy(8.0, 8.0, 0.0, false, true);
         assert!(eff_cull >= 4_500.0);
         assert_eq!(proj_min_d2, CLUTTER_NEAR_PROTECT_DIST_SQ);
         assert!(min_proj_r2 < ISM_MIN_PROJ_RATIO_SQ);
@@ -1309,11 +1283,7 @@ mod tests {
             all_aabbs.ey[i] = 5.0;
             all_aabbs.ez[i] = 5.0;
             all_rad_sq[i] = 8.0 * 8.0;
-            all_rel_rows.push([
-                [1.0, 0.0, 0.0, x],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, 0.0],
-            ]);
+            all_rel_rows.push([[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]);
         }
 
         let mut batch_aabbs = AabbSoa::zeroed(1);
@@ -1377,14 +1347,10 @@ mod tests {
             view: [0.0; 16],
         };
         let mut shards = vec![IsmShardScratch::default()];
-        let (drawn, _, _) =
-            cull_ism_scene(&index, &mut shards, 1, cam, &cam_frustum, &sun_frustum, None);
+        let (drawn, _, _) = cull_ism_scene(&index, &mut shards, 1, cam, &cam_frustum, &sun_frustum, None);
         // Instances at 12 m, 25 m, and 44 m MUST all survive; 65 m instance MUST be culled!
         assert_eq!(drawn, 3);
-        let xs: Vec<f32> = shards[0].bucket_vecs[0]
-            .iter()
-            .map(|inst| inst.rows[0][3])
-            .collect();
+        let xs: Vec<f32> = shards[0].bucket_vecs[0].iter().map(|inst| inst.rows[0][3]).collect();
         assert_eq!(xs, vec![1_200.0, 2_500.0, 4_400.0]);
     }
 }

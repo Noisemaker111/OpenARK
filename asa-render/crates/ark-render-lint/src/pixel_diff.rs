@@ -52,8 +52,7 @@ impl RgbImage {
 
     /// Decodes any PNG file on disk into tightly packed `RGB8` bytes using pure Rust `png`.
     pub fn from_png_file(path: &Path) -> Result<Self, String> {
-        let file = File::open(path)
-            .map_err(|e| format!("failed to open PNG `{}`: {e}", path.display()))?;
+        let file = File::open(path).map_err(|e| format!("failed to open PNG `{}`: {e}", path.display()))?;
         let mut decoder = png::Decoder::new(BufReader::new(file));
         decoder.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
         let mut reader = decoder
@@ -76,26 +75,30 @@ impl RgbImage {
             .checked_mul(h)
             .ok_or_else(|| format!("PNG dimensions overflow for `{}`", path.display()))?;
         let need_for = |mul: usize| -> Result<usize, String> {
-            npix.checked_mul(mul).ok_or_else(|| {
-                format!(
-                    "PNG dimensions overflow for `{}`",
-                    path.display()
-                )
-            })
+            npix.checked_mul(mul)
+                .ok_or_else(|| format!("PNG dimensions overflow for `{}`", path.display()))
         };
         let mut rgb = Vec::with_capacity(need_for(3)?);
         match info.color_type {
             png::ColorType::Rgb => {
                 let need = need_for(3)?;
                 let slice = bytes.get(..need).ok_or_else(|| {
-                    format!("PNG frame too short for `{}` ({} < {need} bytes)", path.display(), bytes.len())
+                    format!(
+                        "PNG frame too short for `{}` ({} < {need} bytes)",
+                        path.display(),
+                        bytes.len()
+                    )
                 })?;
                 rgb.extend_from_slice(slice);
             }
             png::ColorType::Rgba => {
                 let need = need_for(4)?;
                 let slice = bytes.get(..need).ok_or_else(|| {
-                    format!("PNG frame too short for `{}` ({} < {need} bytes)", path.display(), bytes.len())
+                    format!(
+                        "PNG frame too short for `{}` ({} < {need} bytes)",
+                        path.display(),
+                        bytes.len()
+                    )
                 })?;
                 for px in slice.chunks_exact(4) {
                     rgb.push(px[0]);
@@ -105,7 +108,11 @@ impl RgbImage {
             }
             png::ColorType::Grayscale => {
                 let slice = bytes.get(..npix).ok_or_else(|| {
-                    format!("PNG frame too short for `{}` ({} < {npix} bytes)", path.display(), bytes.len())
+                    format!(
+                        "PNG frame too short for `{}` ({} < {npix} bytes)",
+                        path.display(),
+                        bytes.len()
+                    )
                 })?;
                 for &g in slice {
                     rgb.push(g);
@@ -116,7 +123,11 @@ impl RgbImage {
             png::ColorType::GrayscaleAlpha => {
                 let need = need_for(2)?;
                 let slice = bytes.get(..need).ok_or_else(|| {
-                    format!("PNG frame too short for `{}` ({} < {need} bytes)", path.display(), bytes.len())
+                    format!(
+                        "PNG frame too short for `{}` ({} < {need} bytes)",
+                        path.display(),
+                        bytes.len()
+                    )
                 })?;
                 for px in slice.chunks_exact(2) {
                     rgb.push(px[0]);
@@ -294,10 +305,7 @@ impl PixelDiffReport {
     pub fn has_failures(&self) -> bool {
         !self.whole_frame_failures.is_empty()
             || self.failing_tile_count > 0
-            || self
-                .baseline
-                .as_ref()
-                .is_some_and(|b| !b.regressions.is_empty())
+            || self.baseline.as_ref().is_some_and(|b| !b.regressions.is_empty())
     }
 }
 
@@ -314,11 +322,7 @@ pub struct PixelDiffInput {
 
 impl PixelDiffInput {
     /// Loads native, vulkan, and optional baseline PNG files from disk in pure Rust.
-    pub fn from_paths(
-        native_path: &Path,
-        vulkan_path: &Path,
-        baseline_path: Option<&Path>,
-    ) -> Result<Self, String> {
+    pub fn from_paths(native_path: &Path, vulkan_path: &Path, baseline_path: Option<&Path>) -> Result<Self, String> {
         let native = RgbImage::from_png_file(native_path)?;
         let vulkan = RgbImage::from_png_file(vulkan_path)?;
         let baseline = match baseline_path {
@@ -381,12 +385,7 @@ impl ImagePlanes {
                 let r_p = (y + 1) * w;
                 for x in 1..(w - 1) {
                     let c = luma[r_0 + x];
-                    let v = (4.0 * c
-                        - luma[r_m + x]
-                        - luma[r_p + x]
-                        - luma[r_0 + x - 1]
-                        - luma[r_0 + x + 1])
-                        .abs();
+                    let v = (4.0 * c - luma[r_m + x] - luma[r_p + x] - luma[r_0 + x - 1] - luma[r_0 + x + 1]).abs();
                     lap[r_0 + x] = v;
                 }
             }
@@ -441,7 +440,10 @@ fn validate_thresholds(t: &PixelDiffThresholds) -> Result<(), String> {
         ("max_frame_chroma_hist_jsd", t.max_frame_chroma_hist_jsd),
         ("min_frame_hf_ratio", t.min_frame_hf_ratio),
         ("max_frame_hf_ratio", t.max_frame_hf_ratio),
-        ("max_frame_highlight_clip_delta_pct", t.max_frame_highlight_clip_delta_pct),
+        (
+            "max_frame_highlight_clip_delta_pct",
+            t.max_frame_highlight_clip_delta_pct,
+        ),
         ("max_frame_luma_mean_delta", t.max_frame_luma_mean_delta),
         ("max_tile_delta_e_mean", t.max_tile_delta_e_mean),
         ("max_tile_delta_e_p95", t.max_tile_delta_e_p95),
@@ -504,8 +506,7 @@ pub fn evaluate_pixel_diff(input: &PixelDiffInput) -> Result<PixelDiffReport, St
     let native_planes = ImagePlanes::from_image(&input.native, &lut);
     let vulkan_planes = ImagePlanes::from_image(&input.vulkan, &lut);
 
-    let (whole_frame, mut tiles) =
-        compare_planes(&native_planes, &vulkan_planes, &input.thresholds);
+    let (whole_frame, mut tiles) = compare_planes(&native_planes, &vulkan_planes, &input.thresholds);
     // Fail closed rather than emit a report whose NaN metric would compare
     // false against every threshold and read as PASS downstream.
     if !metrics_all_finite(&whole_frame) || !tiles.iter().all(|t| metrics_all_finite(&t.metrics)) {
@@ -516,15 +517,11 @@ pub fn evaluate_pixel_diff(input: &PixelDiffInput) -> Result<PixelDiffReport, St
 
     let baseline = if let Some((bpath, bimg)) = &input.baseline {
         let base_planes = ImagePlanes::from_image(bimg, &lut);
-        let (base_frame, base_tiles) =
-            compare_planes(&native_planes, &base_planes, &input.thresholds);
-        if !metrics_all_finite(&base_frame)
-            || !base_tiles.iter().all(|t| metrics_all_finite(&t.metrics))
-        {
+        let (base_frame, base_tiles) = compare_planes(&native_planes, &base_planes, &input.thresholds);
+        if !metrics_all_finite(&base_frame) || !base_tiles.iter().all(|t| metrics_all_finite(&t.metrics)) {
             return Err("non-finite pixel-diff metric computed for native vs baseline".to_string());
         }
-        let regressions =
-            evaluate_baseline_regressions(&whole_frame, &tiles, &base_frame, &base_tiles);
+        let regressions = evaluate_baseline_regressions(&whole_frame, &tiles, &base_frame, &base_tiles);
         Some(BaselineComparison {
             baseline_path: bpath.clone(),
             delta_e_mean_change: whole_frame.delta_e_mean - base_frame.delta_e_mean,
@@ -532,8 +529,7 @@ pub fn evaluate_pixel_diff(input: &PixelDiffInput) -> Result<PixelDiffReport, St
             ssim_change: whole_frame.ssim - base_frame.ssim,
             luma_hist_jsd_change: whole_frame.luma_hist_jsd - base_frame.luma_hist_jsd,
             chroma_hist_jsd_change: whole_frame.chroma_hist_jsd - base_frame.chroma_hist_jsd,
-            hf_ratio_error_change: (whole_frame.hf_ratio - 1.0).abs()
-                - (base_frame.hf_ratio - 1.0).abs(),
+            hf_ratio_error_change: (whole_frame.hf_ratio - 1.0).abs() - (base_frame.hf_ratio - 1.0).abs(),
             highlight_clip_delta_abs_change: whole_frame.highlight_clip_delta_pct.abs()
                 - base_frame.highlight_clip_delta_pct.abs(),
             baseline_frame: base_frame,
@@ -680,10 +676,10 @@ fn eval_region(
             luma_hist_nat[lb_n] += 1;
             luma_hist_vk[lb_v] += 1;
 
-            let cb_n = ((f64::from(native.chroma[idx]) / 130.0) * (HIST_BINS as f64))
-                .clamp(0.0, (HIST_BINS - 1) as f64) as usize;
-            let cb_v = ((f64::from(vulkan.chroma[idx]) / 130.0) * (HIST_BINS as f64))
-                .clamp(0.0, (HIST_BINS - 1) as f64) as usize;
+            let cb_n = ((f64::from(native.chroma[idx]) / 130.0) * (HIST_BINS as f64)).clamp(0.0, (HIST_BINS - 1) as f64)
+                as usize;
+            let cb_v = ((f64::from(vulkan.chroma[idx]) / 130.0) * (HIST_BINS as f64)).clamp(0.0, (HIST_BINS - 1) as f64)
+                as usize;
             chroma_hist_nat[cb_n] += 1;
             chroma_hist_vk[cb_v] += 1;
         }
@@ -809,10 +805,7 @@ fn eval_tile_failures(m: &RegionMetrics, t: &PixelDiffThresholds) -> Vec<String>
         ));
     }
     if !m.delta_e_p95.is_finite() || m.delta_e_p95 > t.max_tile_delta_e_p95 {
-        reasons.push(format!(
-            "deltaE_p95={:.2}>{:.1}",
-            m.delta_e_p95, t.max_tile_delta_e_p95
-        ));
+        reasons.push(format!("deltaE_p95={:.2}>{:.1}", m.delta_e_p95, t.max_tile_delta_e_p95));
     }
     if !m.ssim.is_finite() || m.ssim < t.min_tile_ssim {
         reasons.push(format!("ssim={:.4}<{:.2}", m.ssim, t.min_tile_ssim));
@@ -832,24 +825,15 @@ fn eval_tile_failures(m: &RegionMetrics, t: &PixelDiffThresholds) -> Vec<String>
     if !m.hf_ratio.is_finite() {
         reasons.push(format!("HFx={:.3}x non-finite", m.hf_ratio));
     } else if m.hf_ratio < t.min_tile_hf_ratio {
-        reasons.push(format!(
-            "HFx={:.3}x<{:.2}x(blurry)",
-            m.hf_ratio, t.min_tile_hf_ratio
-        ));
+        reasons.push(format!("HFx={:.3}x<{:.2}x(blurry)", m.hf_ratio, t.min_tile_hf_ratio));
     } else if m.hf_ratio > t.max_tile_hf_ratio {
-        reasons.push(format!(
-            "HFx={:.3}x>{:.2}x(noisy)",
-            m.hf_ratio, t.max_tile_hf_ratio
-        ));
+        reasons.push(format!("HFx={:.3}x>{:.2}x(noisy)", m.hf_ratio, t.max_tile_hf_ratio));
     }
-    if !m.highlight_clip_delta_pct.is_finite()
-        || m.highlight_clip_delta_pct.abs() > t.max_tile_highlight_clip_delta_pct
+    if !m.highlight_clip_delta_pct.is_finite() || m.highlight_clip_delta_pct.abs() > t.max_tile_highlight_clip_delta_pct
     {
         reasons.push(format!(
             "highlight_blowout={:+.2}pp(nat={:.2}%,vk={:.2}%)",
-            m.highlight_clip_delta_pct,
-            m.highlight_clip_native_pct,
-            m.highlight_clip_vulkan_pct
+            m.highlight_clip_delta_pct, m.highlight_clip_native_pct, m.highlight_clip_vulkan_pct
         ));
     }
     if !m.luma_mean_delta.is_finite() || m.luma_mean_delta.abs() > t.max_tile_luma_mean_delta {
@@ -871,7 +855,11 @@ fn tile_severity_score(m: &RegionMetrics) -> f64 {
     let s_clip = m.highlight_clip_delta_pct.abs() * 1.5;
     let s_exp = m.luma_mean_delta.abs() * 0.35;
     let total = s_de + s_ssim + s_hist + s_hf + s_clip + s_exp;
-    if total.is_finite() { total } else { f64::MAX }
+    if total.is_finite() {
+        total
+    } else {
+        f64::MAX
+    }
 }
 
 /// `cur` metric regressed vs `base` when it is non-finite, or exceeds
@@ -967,8 +955,7 @@ fn evaluate_baseline_regressions(
                 "highlight_clip_delta regressed {:+.2}pp -> {:+.2}pp",
                 base_frame.highlight_clip_delta_pct, cur_frame.highlight_clip_delta_pct
             ),
-            severity_score: (cur_frame.highlight_clip_delta_pct.abs()
-                - base_frame.highlight_clip_delta_pct.abs())
+            severity_score: (cur_frame.highlight_clip_delta_pct.abs() - base_frame.highlight_clip_delta_pct.abs())
                 * 8.0,
         });
     }
@@ -997,8 +984,7 @@ fn evaluate_baseline_regressions(
             base.metrics.highlight_clip_delta_pct.abs(),
             2.0,
         ) {
-            let d = cur.metrics.highlight_clip_delta_pct.abs()
-                - base.metrics.highlight_clip_delta_pct.abs();
+            let d = cur.metrics.highlight_clip_delta_pct.abs() - base.metrics.highlight_clip_delta_pct.abs();
             tile_regs.push(format!(
                 "highlight_clip {:+.2}pp->{:+.2}pp",
                 base.metrics.highlight_clip_delta_pct, cur.metrics.highlight_clip_delta_pct
@@ -1112,15 +1098,7 @@ fn jensen_shannon_divergence(a: &[u64; HIST_BINS], b: &[u64; HIST_BINS]) -> f64 
 }
 
 /// Wang et al. (2004) luminance SSIM averaged over 8x8 blocks inside `[x0..x1, y0..y1]`.
-fn compute_ssim_region(
-    luma_a: &[f32],
-    luma_b: &[f32],
-    w: usize,
-    x0: usize,
-    y0: usize,
-    x1: usize,
-    y1: usize,
-) -> f64 {
+fn compute_ssim_region(luma_a: &[f32], luma_b: &[f32], w: usize, x0: usize, y0: usize, x1: usize, y1: usize) -> f64 {
     const C1: f64 = (0.01 * 255.0) * (0.01 * 255.0);
     const C2: f64 = (0.03 * 255.0) * (0.03 * 255.0);
 

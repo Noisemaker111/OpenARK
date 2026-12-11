@@ -5,11 +5,7 @@ use crate::{globals, InstancedStaticMeshBatchPod, MemoryReader, CLIENT_98_15_LAY
 
 const UOBJECT_NAME_PRIVATE: u64 = 0x18;
 
-pub fn read_ism_batch(
-    reader: &impl MemoryReader,
-    batch: &InstancedStaticMeshBatchPod,
-    bytes: &mut Vec<u8>,
-) -> bool {
+pub fn read_ism_batch(reader: &impl MemoryReader, batch: &InstancedStaticMeshBatchPod, bytes: &mut Vec<u8>) -> bool {
     let offset = CLIENT_98_15_LAYOUT.ism_per_instance_data as u64;
     let header = || reader.read_tarray_header(batch.component_ptr + offset);
     let Some(before @ TArrayHeader { data, num, .. }) = header() else {
@@ -37,11 +33,7 @@ pub fn read_ism_cull_distances(reader: &impl MemoryReader, component_ptr: u64) -
 }
 
 /// Decodes an Unreal `FName` comparison index using `GNamePool` (`exe_base + 0x0DE0_01C0`).
-pub fn read_fname(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    comparison_index: u32,
-) -> Option<String> {
+pub fn read_fname(reader: &impl MemoryReader, exe_base: u64, comparison_index: u32) -> Option<String> {
     if exe_base == 0 || comparison_index == 0 {
         return None;
     }
@@ -73,10 +65,7 @@ pub fn read_fname(
         if !reader.read_bytes(entry_addr + 2, &mut raw) {
             return None;
         }
-        let units: Vec<u16> = raw
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
-            .collect();
+        let units: Vec<u16> = raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         Some(String::from_utf16_lossy(&units))
     } else {
         let mut raw = vec![0u8; len];
@@ -88,11 +77,7 @@ pub fn read_fname(
 }
 
 /// Reads a `UObject`'s `NamePrivate` (`+0x18`) via `GNamePool`.
-pub fn read_object_name(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    object_ptr: u64,
-) -> Option<String> {
+pub fn read_object_name(reader: &impl MemoryReader, exe_base: u64, object_ptr: u64) -> Option<String> {
     if exe_base == 0 || !is_valid_user_range(object_ptr, 0x20) {
         return None;
     }

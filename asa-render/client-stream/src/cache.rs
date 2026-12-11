@@ -30,10 +30,7 @@ fn fnv1a_64(bytes: &[u8]) -> u64 {
 /// Atomically write `bytes` to `final_path` via unique sibling temp file + flush + rename.
 /// Guarantees a concurrent read-only process (`asa-client-loader`) NEVER observes torn metadata.
 fn atomic_write_file(dir: &Path, final_path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let base_name = final_path
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("index");
+    let base_name = final_path.file_name().and_then(|s| s.to_str()).unwrap_or("index");
     let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp_path = dir.join(format!("{base_name}.tmp.{}.{seq}", std::process::id()));
     {
@@ -50,10 +47,8 @@ fn atomic_write_file(dir: &Path, final_path: &Path, bytes: &[u8]) -> io::Result<
         match std::fs::rename(&tmp_path, final_path) {
             Ok(()) => return Ok(()),
             Err(e) => {
-                let retryable = matches!(
-                    e.kind(),
-                    io::ErrorKind::PermissionDenied | io::ErrorKind::AlreadyExists
-                ) || matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33));
+                let retryable = matches!(e.kind(), io::ErrorKind::PermissionDenied | io::ErrorKind::AlreadyExists)
+                    || matches!(e.raw_os_error(), Some(5) | Some(32) | Some(33));
                 last_err = Some(e);
                 if !retryable || attempt == 5 {
                     break;
@@ -202,10 +197,7 @@ impl SparseLruCache {
 
         while self.used_bytes + size > self.capacity_bytes {
             if let Some((evict_key, evict_gen)) = self.lru_queue.pop_front() {
-                let should_evict = self
-                    .entries
-                    .get(&evict_key)
-                    .is_some_and(|e| e.generation == evict_gen);
+                let should_evict = self.entries.get(&evict_key).is_some_and(|e| e.generation == evict_gen);
                 if should_evict {
                     if let Some(removed) = self.entries.remove(&evict_key) {
                         self.used_bytes = self.used_bytes.saturating_sub(removed.size_bytes as u64);
@@ -358,11 +350,7 @@ impl PersistentDiskLru {
             .to_string();
         let cas_path = dir.join(&cas_filename);
 
-        let cas_file = OpenOptions::new()
-            .create(true)
-            .read(true)
-            .write(true)
-            .open(&cas_path)?;
+        let cas_file = OpenOptions::new().create(true).read(true).write(true).open(&cas_path)?;
         let actual_cas_len = cas_file.metadata()?.len();
 
         let mut entries = HashMap::new();
@@ -486,9 +474,10 @@ impl PersistentDiskLru {
         }
 
         let mut buf = vec![0u8; size_bytes as usize];
-        let read_ok = self.cas_file.as_mut().is_some_and(|f| {
-            f.seek(SeekFrom::Start(disk_offset)).is_ok() && f.read_exact(&mut buf).is_ok()
-        });
+        let read_ok = self
+            .cas_file
+            .as_mut()
+            .is_some_and(|f| f.seek(SeekFrom::Start(disk_offset)).is_ok() && f.read_exact(&mut buf).is_ok());
         if !read_ok {
             self.remove_entry(&key);
             self.metrics.misses += 1;
@@ -617,11 +606,8 @@ impl PersistentDiskLru {
         records.sort_unstable_by_key(|&(cid, bi, _, _)| (cid, bi));
 
         let cas_name_bytes = self.cas_filename.as_bytes();
-        let est = 40
-            + cas_name_bytes.len()
-            + containers.iter().map(|s| 4 + s.len()).sum::<usize>()
-            + records.len() * 20
-            + 8;
+        let est =
+            40 + cas_name_bytes.len() + containers.iter().map(|s| 4 + s.len()).sum::<usize>() + records.len() * 20 + 8;
         let mut buf = Vec::with_capacity(est);
         buf.extend_from_slice(CAS_BIN_MAGIC);
         buf.extend_from_slice(&CAS_BIN_VERSION.to_le_bytes());
@@ -677,8 +663,7 @@ impl PersistentDiskLru {
             cas_file: Some(self.cas_filename.clone()),
             entries: self.entries.values().cloned().collect(),
         };
-        let json = serde_json::to_vec(&payload)
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
+        let json = serde_json::to_vec(&payload).map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))?;
         atomic_write_file(&self.dir, &self.index_path, &json)?;
         self.dirty_ops = 0;
         self.last_json_flush = Instant::now();
@@ -690,9 +675,7 @@ impl PersistentDiskLru {
     /// rotates to `blocks.<gen>.cas` so compaction never fails and the reader stays valid until reload.
     pub fn compact(&mut self) -> io::Result<()> {
         let seq = TMP_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
-        let tmp_cas = self
-            .dir
-            .join(format!("blocks.cas.tmp.{}.{seq}", std::process::id()));
+        let tmp_cas = self.dir.join(format!("blocks.cas.tmp.{}.{seq}", std::process::id()));
         let mut new_file = OpenOptions::new()
             .create(true)
             .truncate(true)
@@ -701,8 +684,7 @@ impl PersistentDiskLru {
             .open(&tmp_cas)?;
 
         let mut new_cursor = 0u64;
-        let mut live_entries: Vec<(PersistentBlockKey, DiskEntry)> =
-            self.entries.drain().collect();
+        let mut live_entries: Vec<(PersistentBlockKey, DiskEntry)> = self.entries.drain().collect();
         live_entries.sort_by_key(|(_, e)| e.last_used_gen);
 
         let mut rebuilt_entries = HashMap::with_capacity(live_entries.len());
@@ -711,9 +693,10 @@ impl PersistentDiskLru {
 
         for (k, mut e) in live_entries {
             let mut buf = vec![0u8; e.size_bytes as usize];
-            let read_ok = self.cas_file.as_mut().is_some_and(|f| {
-                f.seek(SeekFrom::Start(e.disk_offset)).is_ok() && f.read_exact(&mut buf).is_ok()
-            });
+            let read_ok = self
+                .cas_file
+                .as_mut()
+                .is_some_and(|f| f.seek(SeekFrom::Start(e.disk_offset)).is_ok() && f.read_exact(&mut buf).is_ok());
             if read_ok {
                 new_file.write_all(&buf)?;
                 e.disk_offset = new_cursor;
@@ -751,12 +734,7 @@ impl PersistentDiskLru {
             let _ = std::fs::remove_file(&prev_cas_path);
         }
 
-        self.cas_file = Some(
-            OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(&self.cas_path)?,
-        );
+        self.cas_file = Some(OpenOptions::new().read(true).write(true).open(&self.cas_path)?);
         self.entries = rebuilt_entries;
         self.lru_queue = rebuilt_queue;
         self.write_cursor = new_cursor;

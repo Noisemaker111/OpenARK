@@ -284,9 +284,7 @@ pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, S
             } else {
                 format!(
                     "DLSS lock active after {} frames with _nvngx.dll not loaded and 0 DLSS passes (dlss_sup_enum={}, vendor=0x{:x})",
-                    input.frame_counter,
-                    input.hooks.live_dlss_support_enum,
-                    input.hooks.grhi_vendor_id,
+                    input.frame_counter, input.hooks.live_dlss_support_enum, input.hooks.grhi_vendor_id,
                 )
             };
             findings.push((
@@ -308,7 +306,8 @@ pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, S
         findings.push((
             InvariantCode::VirtualUcasReadError,
             "asa-client-prof :: VIRTUAL_UCAS_READ_ERROR".to_string(),
-            "inspect virtual_ucas HTTP range proxy (asa-client-stream / on-demand-cdn.ts) and retry telemetry".to_string(),
+            "inspect virtual_ucas HTTP range proxy (asa-client-stream / on-demand-cdn.ts) and retry telemetry"
+                .to_string(),
             format!(
                 "virtual_ucas reported {} error(s) across {} reads ({} bytes): {}",
                 input.vucas.errors, input.vucas.reads, input.vucas.bytes, detail
@@ -322,7 +321,10 @@ pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, S
         findings.push((
             InvariantCode::CvarDrift,
             format!("asa-client-prof :: CVAR_DRIFT :: {}", drift.name),
-            format!("inspect TIER0/TIER1/TIER2 CVar tables for {} in client/crates/asa-client-prof/src/hooks.rs", drift.name),
+            format!(
+                "inspect TIER0/TIER1/TIER2 CVar tables for {} in client/crates/asa-client-prof/src/hooks.rs",
+                drift.name
+            ),
             format!(
                 "CVar '{}' drifted: expected={} actual={} ({})",
                 drift.name, drift.expected, drift.actual, drift.reason
@@ -344,10 +346,8 @@ pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, S
     // 4. Layer 2 Universal Trap: ASSET_FALLBACK_BOUND
     let af = input.conservation.asset_fallback;
     if af.in_world && input.frame_counter >= DLSS_CHECK_MIN_FRAMES {
-        let total_fallbacks = af.fallback_textures_bound
-            + af.fallback_materials_bound
-            + af.missing_font_glyphs
-            + af.failed_indexed_reads;
+        let total_fallbacks =
+            af.fallback_textures_bound + af.fallback_materials_bound + af.missing_font_glyphs + af.failed_indexed_reads;
         if total_fallbacks > 0 {
             findings.push((
                 InvariantCode::AssetFallbackBound,
@@ -411,9 +411,7 @@ pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, S
 
     // 7. Layer 2 Universal Trap: VIS_ORACLE_WAKE_MISS
     let vw = input.conservation.vis_wake;
-    if vw.wake_transitions > 0
-        && (vw.rendered_before_bone_refresh > 0 || vw.rendered_before_transform_refresh > 0)
-    {
+    if vw.wake_transitions > 0 && (vw.rendered_before_bone_refresh > 0 || vw.rendered_before_transform_refresh > 0) {
         findings.push((
             InvariantCode::VisOracleWakeMiss,
             "asa-client-prof :: VIS_ORACLE_WAKE_MISS".to_string(),
@@ -434,9 +432,8 @@ pub fn evaluate_invariants(input: &InvariantCheckInput) -> Vec<(InvariantCode, S
         let clock_bad = cs.sample_window_secs >= 2.0
             && cs.clock_rate.is_finite()
             && (cs.clock_rate - 1.0).abs() > WORLD_CLOCK_RATE_TOLERANCE;
-        let save_bad = cs.sqlite_integrity_failed
-            || cs.save_reload_entity_drift != 0
-            || cs.save_reload_species_drift != 0;
+        let save_bad =
+            cs.sqlite_integrity_failed || cs.save_reload_entity_drift != 0 || cs.save_reload_species_drift != 0;
         if clock_bad || save_bad {
             findings.push((
                 InvariantCode::WorldClockOrSaveDrift,
@@ -590,7 +587,8 @@ pub fn trap_vucas_read_error(detail: &str) {
         g.get_or_insert_with(InvariantTrap::new).report_direct(
             InvariantCode::VirtualUcasReadError,
             "asa-client-prof :: VIRTUAL_UCAS_READ_ERROR".to_string(),
-            "inspect virtual_ucas HTTP range proxy (asa-client-stream / on-demand-cdn.ts) and retry telemetry".to_string(),
+            "inspect virtual_ucas HTTP range proxy (asa-client-stream / on-demand-cdn.ts) and retry telemetry"
+                .to_string(),
             format!("virtual_ucas read failed after retries: {detail}"),
             "cargo test -p asa-client-prof --lib virtual_ucas::tests".to_string(),
             &out,
@@ -809,10 +807,7 @@ mod tests {
 
     #[test]
     fn traps_all_three_core_invariants_and_writes_tools_issues_compatible_jsonl() {
-        let tmp = std::env::temp_dir().join(format!(
-            "asa_invariant_trap_test_{}.jsonl",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("asa_invariant_trap_test_{}.jsonl", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
 
         let mut hooks = clean_hook_snap();
@@ -847,10 +842,7 @@ mod tests {
         assert_eq!(emitted.len(), 4);
         assert!(emitted.iter().any(|i| i.code == InvariantCode::NgxDlssInitFailed));
         assert!(emitted.iter().any(|i| i.code == InvariantCode::VirtualUcasReadError));
-        assert_eq!(
-            emitted.iter().filter(|i| i.code == InvariantCode::CvarDrift).count(),
-            2
-        );
+        assert_eq!(emitted.iter().filter(|i| i.code == InvariantCode::CvarDrift).count(), 2);
 
         // Second check with identical input must deduplicate (0 new lines written).
         let emitted2 = trap.check_and_emit(&input, &tmp, "2026-12-09T23:00:05Z");
@@ -913,10 +905,7 @@ mod tests {
         // code uses) so the assertion holds on Linux cloud hosts too,
         // where `\` is not a path separator; on Windows this is exactly
         // `C:\Users\Jon\.4thwall-issues.jsonl`.
-        assert_eq!(
-            p2,
-            PathBuf::from(r"C:\Users\Jon").join(".4thwall-issues.jsonl")
-        );
+        assert_eq!(p2, PathBuf::from(r"C:\Users\Jon").join(".4thwall-issues.jsonl"));
 
         let p3 = resolve_issues_path_with(|_| None);
         assert_eq!(p3, PathBuf::from(".runs").join("runtime-invariants.jsonl"));

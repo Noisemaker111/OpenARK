@@ -106,9 +106,7 @@ pub fn decode_probe_target_hint(hint: u64) -> u8 {
 /// Normalize a virtual target specification (`pakchunk0-Windows`, `pakchunk0-Windows.ucas`, `pakchunk0-Windows.pak`)
 /// into a clean Win32 basename. Bare stems without an extension default to `.ucas`.
 pub fn normalize_target_filename(raw: &str) -> Option<String> {
-    let trimmed = raw
-        .trim()
-        .trim_matches(|c: char| c == '"' || c == '\'' || c == '\0');
+    let trimmed = raw.trim().trim_matches(|c: char| c == '"' || c == '\'' || c == '\0');
     if trimmed.is_empty() {
         return None;
     }
@@ -189,11 +187,7 @@ impl JsonVal {
     }
 
     fn get(&self, key: &str) -> Option<&JsonVal> {
-        self.as_object()?
-            .iter()
-            .rev()
-            .find(|(k, _)| k == key)
-            .map(|(_, v)| v)
+        self.as_object()?.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
     }
 }
 
@@ -295,13 +289,13 @@ impl<'a> JsonParser<'a> {
                                 .bytes
                                 .get(self.pos..self.pos + 4)
                                 .ok_or_else(|| "truncated \\u escape".to_string())?;
-                            let hex_str = std::str::from_utf8(hex)
-                                .map_err(|_| "invalid utf8 in \\u escape".to_string())?;
-                            let code = u32::from_str_radix(hex_str, 16)
-                                .map_err(|_| format!("invalid hex in \\u{hex_str}"))?;
+                            let hex_str =
+                                std::str::from_utf8(hex).map_err(|_| "invalid utf8 in \\u escape".to_string())?;
+                            let code =
+                                u32::from_str_radix(hex_str, 16).map_err(|_| format!("invalid hex in \\u{hex_str}"))?;
                             self.pos += 4;
-                            let ch = char::from_u32(code)
-                                .ok_or_else(|| format!("invalid unicode scalar 0x{code:04X}"))?;
+                            let ch =
+                                char::from_u32(code).ok_or_else(|| format!("invalid unicode scalar 0x{code:04X}"))?;
                             out.push(ch);
                         }
                         other => return Err(format!("invalid escape \\x{other:02X}")),
@@ -366,17 +360,12 @@ impl<'a> JsonParser<'a> {
                 return Err(format!("missing exponent digits at byte {}", self.pos));
             }
         }
-        let raw = std::str::from_utf8(&self.bytes[start..self.pos])
-            .map_err(|_| "invalid number utf8".to_string())?;
+        let raw = std::str::from_utf8(&self.bytes[start..self.pos]).map_err(|_| "invalid number utf8".to_string())?;
         if is_float {
-            let f = raw
-                .parse::<f64>()
-                .map_err(|e| format!("invalid float '{raw}': {e}"))?;
+            let f = raw.parse::<f64>().map_err(|e| format!("invalid float '{raw}': {e}"))?;
             Ok(JsonVal::Float(f))
         } else {
-            let i = raw
-                .parse::<i64>()
-                .map_err(|e| format!("invalid int '{raw}': {e}"))?;
+            let i = raw.parse::<i64>().map_err(|e| format!("invalid int '{raw}': {e}"))?;
             Ok(JsonVal::Int(i))
         }
     }
@@ -485,11 +474,7 @@ fn is_valid_origin_url(raw: &str) -> bool {
 
 fn resolve_rel_path(base: &Path, raw: &str) -> PathBuf {
     let p = PathBuf::from(raw);
-    if p.is_absolute() {
-        p
-    } else {
-        base.join(p)
-    }
+    if p.is_absolute() { p } else { base.join(p) }
 }
 
 /// Fail-closed parsed sibling `ark-stream.json` configuration.
@@ -543,10 +528,7 @@ pub fn parse_ark_stream_json(raw: &str, config_path: &Path) -> Result<ArkStreamC
         match se {
             JsonVal::Bool(true) => {}
             JsonVal::Bool(false) => {
-                return Err(format!(
-                    "{} has stream_enabled=false",
-                    config_path.display()
-                ));
+                return Err(format!("{} has stream_enabled=false", config_path.display()));
             }
             _ => {
                 return Err(format!(
@@ -560,10 +542,7 @@ pub fn parse_ark_stream_json(raw: &str, config_path: &Path) -> Result<ArkStreamC
     let origin_url = match root.get("origin_url") {
         Some(JsonVal::Str(s)) if is_valid_origin_url(s) => s.trim().to_string(),
         Some(JsonVal::Str(s)) => {
-            return Err(format!(
-                "malformed {}: invalid origin_url '{s}'",
-                config_path.display()
-            ));
+            return Err(format!("malformed {}: invalid origin_url '{s}'", config_path.display()));
         }
         Some(_) => {
             return Err(format!(
@@ -758,9 +737,7 @@ pub fn probe_daemon_health(addr: SocketAddr, timeout: Duration) -> Result<bool, 
         Ok(w) => w,
         Err(_) => return Ok(false),
     };
-    let req = format!(
-        "GET /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n"
-    );
+    let req = format!("GET /health HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");
     if writer.write_all(req.as_bytes()).is_err() || writer.flush().is_err() {
         return Ok(false);
     }
@@ -817,9 +794,7 @@ pub fn probe_daemon_health(addr: SocketAddr, timeout: Duration) -> Result<bool, 
     }
     if let Some(JsonVal::Str(svc)) = parsed.get("service") {
         if svc != "asa-client-stream" {
-            return Err(format!(
-                "/health on {addr} belongs to unexpected service '{svc}'"
-            ));
+            return Err(format!("/health on {addr} belongs to unexpected service '{svc}'"));
         }
     }
     Ok(true)
@@ -918,11 +893,7 @@ pub struct DaemonReadyGate {
 }
 
 impl DaemonReadyGate {
-    pub fn spawn_background(
-        cfg: DaemonAutoSpawnConfig,
-        current_pid: u32,
-        wait_timeout: Duration,
-    ) -> Arc<Self> {
+    pub fn spawn_background(cfg: DaemonAutoSpawnConfig, current_pid: u32, wait_timeout: Duration) -> Arc<Self> {
         let gate = Arc::new(Self {
             done: AtomicBool::new(false),
             state: (Mutex::new(DaemonGateState::Pending), Condvar::new()),
@@ -1013,18 +984,11 @@ pub struct ResolvedBridgeStartup {
 /// OR sibling `<exe_dir>/ark-stream.json` (or `ASA_STREAM_CONFIG`).
 /// Returns `Ok(None)` when streaming is not enabled (zero overhead).
 /// Returns `Err(...)` (fail-closed) when `ark-stream.json` exists but is malformed or `stream_enabled: false`.
-pub fn resolve_startup_from_env_and_dir<F>(
-    exe_dir: &Path,
-    get_env: F,
-) -> Result<Option<ResolvedBridgeStartup>, String>
+pub fn resolve_startup_from_env_and_dir<F>(exe_dir: &Path, get_env: F) -> Result<Option<ResolvedBridgeStartup>, String>
 where
     F: Fn(&str) -> Option<String>,
 {
-    let env_non_empty = |k: &str| {
-        get_env(k)
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-    };
+    let env_non_empty = |k: &str| get_env(k).map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
 
     let explicit_size = env_non_empty("ASA_VIRTUAL_UCAS_SIZE")
         .and_then(|s| s.parse::<u64>().ok())
@@ -1067,8 +1031,7 @@ where
         return Ok(None);
     }
 
-    let raw = std::fs::read_to_string(&cfg_path)
-        .map_err(|e| format!("failed reading {}: {e}", cfg_path.display()))?;
+    let raw = std::fs::read_to_string(&cfg_path).map_err(|e| format!("failed reading {}: {e}", cfg_path.display()))?;
     let stream_cfg = parse_ark_stream_json(&raw, &cfg_path)?;
 
     let names = if let Some(csv) = env_non_empty("ASA_VIRTUAL_UCAS_FILES") {
@@ -1162,10 +1125,7 @@ pub fn matches_virtual_filename(path: &str, target_filename: &str) -> bool {
     if trimmed.is_empty() || target_filename.is_empty() {
         return false;
     }
-    let basename = trimmed
-        .rsplit(|c| c == '\\' || c == '/')
-        .next()
-        .unwrap_or(trimmed);
+    let basename = trimmed.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(trimmed);
     basename.eq_ignore_ascii_case(target_filename)
 }
 
@@ -1201,9 +1161,7 @@ impl VirtualFileTarget {
     /// Container stem for `.ucas` files (e.g. `"pakchunk0-Windows.ucas"` -> `Some("pakchunk0-Windows")`).
     /// Returns `None` for raw `.pak` files (which have no `.utoc` and serve over `/file/<name>`).
     pub fn ucas_stem(&self) -> Option<&str> {
-        if self.filename.len() > 5
-            && self.filename[self.filename.len() - 5..].eq_ignore_ascii_case(".ucas")
-        {
+        if self.filename.len() > 5 && self.filename[self.filename.len() - 5..].eq_ignore_ascii_case(".ucas") {
             Some(&self.filename[..self.filename.len() - 5])
         } else {
             None
@@ -1332,10 +1290,7 @@ impl Default for PersistentVucasBridge {
 
 impl PersistentVucasBridge {
     pub fn new(target_filename: String, explicit_size: u64) -> Self {
-        Self::new_multi(vec![VirtualFileTarget::from_filename(
-            target_filename,
-            explicit_size,
-        )])
+        Self::new_multi(vec![VirtualFileTarget::from_filename(target_filename, explicit_size)])
     }
 
     pub fn new_multi(targets: Vec<VirtualFileTarget>) -> Self {
@@ -1357,10 +1312,7 @@ impl PersistentVucasBridge {
     }
 
     pub fn configure(&self, target_filename: String, explicit_size: u64) {
-        self.configure_targets(vec![VirtualFileTarget::from_filename(
-            target_filename,
-            explicit_size,
-        )]);
+        self.configure_targets(vec![VirtualFileTarget::from_filename(target_filename, explicit_size)]);
     }
 
     pub fn configure_targets(&self, targets: Vec<VirtualFileTarget>) {
@@ -1459,12 +1411,7 @@ impl PersistentVucasBridge {
     ) -> Result<(), String> {
         let stem_hint = container_name
             .map(str::to_string)
-            .or_else(|| {
-                utoc_path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .map(str::to_string)
-            });
+            .or_else(|| utoc_path.file_stem().and_then(|s| s.to_str()).map(str::to_string));
         let target_idx = if let Some(ref stem) = stem_hint {
             let fname = format!("{stem}.ucas");
             self.match_target_index(&fname).unwrap_or(0)
@@ -1520,9 +1467,7 @@ impl PersistentVucasBridge {
     }
 
     pub fn set_overlay_range(&self, start: u64, len: u64) {
-        let target_idx = self
-            .match_target_index(DEFAULT_VIRTUAL_UCAS_FILE)
-            .unwrap_or(0);
+        let target_idx = self.match_target_index(DEFAULT_VIRTUAL_UCAS_FILE).unwrap_or(0);
         if let Some(target) = self.get_target(target_idx) {
             if let Ok(mut g) = target.overlay_range.write() {
                 *g = if len > 0 {
@@ -1559,11 +1504,7 @@ impl PersistentVucasBridge {
                 listen_addr: scfg.listen_addr,
                 expected_origin_url: scfg.origin_url.clone(),
             };
-            let gate = DaemonReadyGate::spawn_background(
-                spawn_cfg,
-                std::process::id(),
-                Duration::from_secs(5),
-            );
+            let gate = DaemonReadyGate::spawn_background(spawn_cfg, std::process::id(), Duration::from_secs(5));
             self.set_daemon_gate(Some(gate));
         }
 
@@ -1634,10 +1575,7 @@ impl PersistentVucasBridge {
 
         if attached == 0 {
             if let Some(ref upath) = explicit_utoc {
-                let stem = upath
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .map(str::to_string);
+                let stem = upath.file_stem().and_then(|s| s.to_str()).map(str::to_string);
                 match self.configure_local_cas(&cdir, upath, stem.as_deref()) {
                     Ok(()) => attached += 1,
                     Err(e) => {
@@ -1659,8 +1597,7 @@ impl PersistentVucasBridge {
                 if let Ok(g) = target.local_cas.read() {
                     if let Some(ref c) = *g {
                         cas_reloads = cas_reloads.saturating_add(c.reload_count());
-                        cas_resident_blocks =
-                            cas_resident_blocks.saturating_add(c.resident_blocks() as u64);
+                        cas_resident_blocks = cas_resident_blocks.saturating_add(c.resident_blocks() as u64);
                     }
                 }
             }
@@ -1710,12 +1647,7 @@ impl PersistentVucasBridge {
         }
     }
 
-    pub fn set_reader(
-        &self,
-        ctx: *mut c_void,
-        read_at: Option<VucasReadAtFn>,
-        probe_size: Option<VucasProbeSizeFn>,
-    ) {
+    pub fn set_reader(&self, ctx: *mut c_void, read_at: Option<VucasReadAtFn>, probe_size: Option<VucasProbeSizeFn>) {
         if let Ok(mut r) = self.reader.write() {
             *r = read_at.map(|f| RegisteredReader {
                 ctx: ctx as usize,
@@ -1809,9 +1741,7 @@ impl PersistentVucasBridge {
     }
 
     pub fn file_size_for_target(&self, target_idx: u8) -> Result<u64, u32> {
-        let target = self
-            .get_target(target_idx)
-            .ok_or(WIN32_ERROR_INVALID_HANDLE)?;
+        let target = self.get_target(target_idx).ok_or(WIN32_ERROR_INVALID_HANDLE)?;
         let existing = target.cached_size.load(Ordering::Acquire);
         if existing > 0 {
             return Ok(existing);
@@ -1845,9 +1775,7 @@ impl PersistentVucasBridge {
     }
 
     pub fn file_size_for_handle(&self, handle: usize) -> Result<u64, u32> {
-        let target_idx = self
-            .handle_target_idx(handle)
-            .ok_or(WIN32_ERROR_INVALID_HANDLE)?;
+        let target_idx = self.handle_target_idx(handle).ok_or(WIN32_ERROR_INVALID_HANDLE)?;
         self.file_size_for_target(target_idx)
     }
 
@@ -1875,16 +1803,12 @@ impl PersistentVucasBridge {
                 slot.cursor.load(Ordering::Acquire) as i64
             }
             WIN32_FILE_END => {
-                let target_idx = self
-                    .handle_target_idx(handle)
-                    .ok_or(WIN32_ERROR_INVALID_HANDLE)?;
+                let target_idx = self.handle_target_idx(handle).ok_or(WIN32_ERROR_INVALID_HANDLE)?;
                 self.file_size_for_target(target_idx)? as i64
             }
             _ => return Err(WIN32_ERROR_INVALID_PARAMETER),
         };
-        let target = base_pos
-            .checked_add(distance)
-            .ok_or(WIN32_ERROR_NEGATIVE_SEEK)?;
+        let target = base_pos.checked_add(distance).ok_or(WIN32_ERROR_NEGATIVE_SEEK)?;
         if target < 0 {
             return Err(WIN32_ERROR_NEGATIVE_SEEK);
         }
@@ -1950,8 +1874,7 @@ impl PersistentVucasBridge {
         if rc == 0 {
             let us = t0.elapsed().as_micros() as u64;
             self.http_fallback_reads.fetch_add(1, Ordering::Relaxed);
-            self.http_fallback_bytes
-                .fetch_add(bytes_read as u64, Ordering::Relaxed);
+            self.http_fallback_bytes.fetch_add(bytes_read as u64, Ordering::Relaxed);
             self.http_latency.record(us);
             Ok(Some(bytes_read))
         } else if rc == 1 {
@@ -1981,8 +1904,7 @@ impl PersistentVucasBridge {
                 if let Ok(table) = self.handles.read() {
                     if let Some(slot) = table.get(slot_idx) {
                         if slot.active && slot.generation == generation {
-                            slot.cursor
-                                .store(offset.saturating_add(n as u64), Ordering::Release);
+                            slot.cursor.store(offset.saturating_add(n as u64), Ordering::Release);
                         }
                     }
                 }
@@ -2044,29 +1966,14 @@ unsafe fn read_cstr(ptr: *const u8) -> &'static str {
 
 unsafe fn patch_iat_slot(slot: *mut usize, detour: usize, orig_out: &AtomicUsize) -> bool {
     let mut old_prot = 0u32;
-    if unsafe {
-        VirtualProtect(
-            slot.cast(),
-            std::mem::size_of::<usize>(),
-            PAGE_READWRITE,
-            &mut old_prot,
-        )
-    } == 0
-    {
+    if unsafe { VirtualProtect(slot.cast(), std::mem::size_of::<usize>(), PAGE_READWRITE, &mut old_prot) } == 0 {
         return false;
     }
     let prev = unsafe { std::ptr::read_volatile(slot) };
     orig_out.store(prev, Ordering::Release);
     unsafe { std::ptr::write_volatile(slot, detour) };
     let mut _ign = 0u32;
-    unsafe {
-        VirtualProtect(
-            slot.cast(),
-            std::mem::size_of::<usize>(),
-            old_prot,
-            &mut _ign,
-        )
-    };
+    unsafe { VirtualProtect(slot.cast(), std::mem::size_of::<usize>(), old_prot, &mut _ign) };
     true
 }
 
@@ -2090,15 +1997,8 @@ unsafe extern "system" fn hook_create_file_w(
             Ok(None) => {}
         }
     }
-    let orig: unsafe extern "system" fn(
-        *const u16,
-        u32,
-        u32,
-        *mut c_void,
-        u32,
-        u32,
-        *mut c_void,
-    ) -> *mut c_void = unsafe { std::mem::transmute(ORIG_CREATE_FILE_W.load(Ordering::Acquire)) };
+    let orig: unsafe extern "system" fn(*const u16, u32, u32, *mut c_void, u32, u32, *mut c_void) -> *mut c_void =
+        unsafe { std::mem::transmute(ORIG_CREATE_FILE_W.load(Ordering::Acquire)) };
     unsafe {
         orig(
             lp_file_name,
@@ -2183,13 +2083,8 @@ unsafe extern "system" fn hook_read_file(
             }
         };
     }
-    let orig: unsafe extern "system" fn(
-        *mut c_void,
-        *mut c_void,
-        u32,
-        *mut u32,
-        *mut Win32Overlapped,
-    ) -> i32 = unsafe { std::mem::transmute(ORIG_READ_FILE.load(Ordering::Acquire)) };
+    let orig: unsafe extern "system" fn(*mut c_void, *mut c_void, u32, *mut u32, *mut Win32Overlapped) -> i32 =
+        unsafe { std::mem::transmute(ORIG_READ_FILE.load(Ordering::Acquire)) };
     unsafe { orig(h_file, lp_buffer, n_bytes, lp_bytes_read, lp_overlapped) }
 }
 
@@ -2463,10 +2358,7 @@ unsafe fn patch_exe_kernel32_iat(base: usize) -> usize {
                     hook_set_file_pointer_ex as *const () as usize,
                     &ORIG_SET_FILE_POINTER_EX,
                 )),
-                "SetFilePointer" => Some((
-                    hook_set_file_pointer as *const () as usize,
-                    &ORIG_SET_FILE_POINTER,
-                )),
+                "SetFilePointer" => Some((hook_set_file_pointer as *const () as usize, &ORIG_SET_FILE_POINTER)),
                 "CloseHandle" => Some((hook_close_handle as *const () as usize, &ORIG_CLOSE_HANDLE)),
                 _ => None,
             };
@@ -2523,10 +2415,7 @@ mod tests {
 
     fn temp_dir(label: &str) -> PathBuf {
         let seq = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "asa_vucas_bridge_{label}_{}_{seq}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("asa_vucas_bridge_{label}_{}_{seq}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -2688,9 +2577,7 @@ mod tests {
         // Non-virtual files (e.g. global.ucas and .utoc) must pass through untouched!
         assert_eq!(bridge.open(r"C:\Paks\global.ucas", 0x8000_0000, 0).unwrap(), None);
         assert_eq!(
-            bridge
-                .open(r"C:\Paks\pakchunk0-Windows.utoc", 0x8000_0000, 0)
-                .unwrap(),
+            bridge.open(r"C:\Paks\pakchunk0-Windows.utoc", 0x8000_0000, 0).unwrap(),
             None
         );
 
@@ -2727,10 +2614,7 @@ mod tests {
         assert_eq!(bpak[0], 0x40);
 
         // FILE_END seek on pakchunk0-Windows.pak uses pak's size, not pakchunk0.ucas's size!
-        assert_eq!(
-            bridge.seek(hpak, -16, WIN32_FILE_END).unwrap(),
-            1_619_996_098 - 16
-        );
+        assert_eq!(bridge.seek(hpak, -16, WIN32_FILE_END).unwrap(), 1_619_996_098 - 16);
         let mut tail = [0u8; 64];
         assert_eq!(bridge.read_sync(hpak, &mut tail).unwrap(), 16);
 

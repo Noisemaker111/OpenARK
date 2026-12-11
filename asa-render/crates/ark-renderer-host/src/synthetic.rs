@@ -7,15 +7,9 @@
 //! - Native-style `1920×1080` Slate HUD overlay (status pill, 10-slot hotbar, center crosshair)
 
 use ark_subsystems::math::{Aabb, FastRng, Vec3};
-use ark_ue_bridge::{
-    LightPod, SkeletalMeshPod, StaticMeshInstancePod, TransformPod, WorldSnapshotHeader,
-};
-use ark_vk_renderer::math::{
-    mat4_look_at_rh, mat4_mul, mat4_ortho_rh_zo, mat4_perspective_rh_zo, vec3_normalize,
-};
-use ark_vk_renderer::scene_abi::{
-    EngineFlavor, PipelineBucket, SceneFrameHeader, SlateCompositeDesc,
-};
+use ark_ue_bridge::{LightPod, SkeletalMeshPod, StaticMeshInstancePod, TransformPod, WorldSnapshotHeader};
+use ark_vk_renderer::math::{mat4_look_at_rh, mat4_mul, mat4_ortho_rh_zo, mat4_perspective_rh_zo, vec3_normalize};
+use ark_vk_renderer::scene_abi::{EngineFlavor, PipelineBucket, SceneFrameHeader, SlateCompositeDesc};
 
 use crate::cabi::ArkWorldSubmissionC;
 use crate::pipeline::WorldSubmission;
@@ -54,11 +48,7 @@ pub struct SyntheticArkWorld {
 impl SyntheticArkWorld {
     /// Generates the canonical benchmark & proof world:
     /// `25,000` static/foliage instances + `200` animated `60`-bone dinos (`12,000` bones) + `32` lights + Slate HUD.
-    pub fn generate_island_cave_space(
-        width: u32,
-        height: u32,
-        flavor: EngineFlavor,
-    ) -> Self {
+    pub fn generate_island_cave_space(width: u32, height: u32, flavor: EngineFlavor) -> Self {
         const STATIC_TOTAL: usize = 25_000;
         const ISLAND_COUNT: usize = 15_000;
         const CAVE_COUNT: usize = 6_000;
@@ -75,12 +65,7 @@ impl SyntheticArkWorld {
         let eye = [0.0f32, 9.5, 36.0];
         let target = [0.0f32, 5.5, -18.0];
         let view = mat4_look_at_rh(eye, target, [0.0, 1.0, 0.0]);
-        let proj = mat4_perspective_rh_zo(
-            55.0_f32.to_radians(),
-            width as f32 / height as f32,
-            0.5,
-            800.0,
-        );
+        let proj = mat4_perspective_rh_zo(55.0_f32.to_radians(), width as f32 / height as f32, 0.5, 800.0);
         let sun_dir = vec3_normalize([0.52, 0.68, 0.52]);
         let sun_eye = [sun_dir[0] * 110.0, sun_dir[1] * 110.0, sun_dir[2] * 110.0];
         let sun_view = mat4_look_at_rh(sun_eye, [0.0, 3.0, -5.0], [0.0, 1.0, 0.0]);
@@ -116,167 +101,162 @@ impl SyntheticArkWorld {
         let mut bvh_aabbs = Vec::with_capacity(STATIC_TOTAL);
 
         for i in 0..STATIC_TOTAL {
-            let (x, y, z, yaw, scale, mesh_id, mat_id, bucket, half_ext, hidden) =
-                if i < ISLAND_COUNT {
-                    // Biome 1: Outdoor Island (hero foreground ring + wide 1,200m jungle/coast spread)
-                    if i < 120 {
-                        // Curated scenic clearing ring matching `ark-vk-renderer` visual proof
-                        let angle = (i as f32) * 2.399_963_2;
-                        let radius = 15.0 + ((i as f32) / 120.0).sqrt() * 62.0;
-                        let mut rx = radius * angle.cos();
-                        let rz = -14.0 + radius * angle.sin() * 0.7;
-                        if rx.abs() < 8.5 && (-18.0..=28.0).contains(&rz) {
-                            rx = if rx < 0.0 { -11.0 } else { 11.0 };
-                        }
-                        let ry = sample_island_height(rx, rz);
-                        if i % 3 == 0 {
-                            let s = 0.8 + ((i % 5) as f32) * 0.3;
-                            (
-                                rx,
-                                ry - 0.2,
-                                rz,
-                                angle,
-                                [s, s * 0.85, s],
-                                0u32,
-                                0u32,
-                                PipelineBucket::Opaque,
-                                [1.4, 1.0, 1.3],
-                                false,
-                            )
-                        } else if i % 3 == 1 {
-                            let s = 0.85 + ((i % 4) as f32) * 0.22;
-                            (
-                                rx,
-                                ry - 0.1,
-                                rz,
-                                angle,
-                                [s, s, s],
-                                1u32,
-                                1u32,
-                                PipelineBucket::Opaque,
-                                [0.55, 3.2, 0.55],
-                                false,
-                            )
-                        } else {
-                            let s = 0.85 + ((i % 4) as f32) * 0.22;
-                            (
-                                rx,
-                                ry - 0.1,
-                                rz,
-                                angle * 1.3,
-                                [s, s, s],
-                                2u32,
-                                2u32,
-                                PipelineBucket::Foliage,
-                                [2.4, 1.6, 2.4],
-                                false,
-                            )
-                        }
-                    } else {
-                        // Dense island jungle & volcanic cliffs spanning [-900..900] x [-900..900]
-                        let rx = rng.range_f32(-900.0, 900.0);
-                        let rz = rng.range_f32(-900.0, 900.0);
-                        // Keep immediate foreground clearing uncluttered for clean hero dino silhouette
-                        let (rx, rz) = if rx.abs() < 32.0 && (-35.0..=45.0).contains(&rz) {
-                            (rx + 95.0, rz - 85.0)
-                        } else {
-                            (rx, rz)
-                        };
-                        let ry = sample_island_height(rx, rz);
-                        let yaw = rng.range_f32(0.0, core::f32::consts::TAU);
-                        let s = rng.range_f32(0.75, 1.9);
-                        let kind = i % 3;
-                        let hidden = (i % 19) == 0;
-                        match kind {
-                            0 => (
-                                rx,
-                                ry - 0.2,
-                                rz,
-                                yaw,
-                                [s, s * 0.85, s],
-                                0,
-                                0,
-                                PipelineBucket::Opaque,
-                                [1.4, 1.0, 1.3],
-                                hidden,
-                            ),
-                            1 => (
-                                rx,
-                                ry - 0.1,
-                                rz,
-                                yaw,
-                                [s, s, s],
-                                1,
-                                1,
-                                PipelineBucket::Opaque,
-                                [0.5, 3.2, 0.5],
-                                hidden,
-                            ),
-                            _ => (
-                                rx,
-                                ry - 0.1,
-                                rz,
-                                yaw,
-                                [s, s, s],
-                                2,
-                                2,
-                                PipelineBucket::Foliage,
-                                [2.4, 1.5, 2.4],
-                                hidden,
-                            ),
-                        }
+            let (x, y, z, yaw, scale, mesh_id, mat_id, bucket, half_ext, hidden) = if i < ISLAND_COUNT {
+                // Biome 1: Outdoor Island (hero foreground ring + wide 1,200m jungle/coast spread)
+                if i < 120 {
+                    // Curated scenic clearing ring matching `ark-vk-renderer` visual proof
+                    let angle = (i as f32) * 2.399_963_2;
+                    let radius = 15.0 + ((i as f32) / 120.0).sqrt() * 62.0;
+                    let mut rx = radius * angle.cos();
+                    let rz = -14.0 + radius * angle.sin() * 0.7;
+                    if rx.abs() < 8.5 && (-18.0..=28.0).contains(&rz) {
+                        rx = if rx < 0.0 { -11.0 } else { 11.0 };
                     }
-                } else if i < ISLAND_COUNT + CAVE_COUNT {
-                    // Biome 2: 4 vertically stacked Aberration Cave decks directly beneath the island
-                    let deck = (i - ISLAND_COUNT) % 4;
-                    let rx = rng.range_f32(-220.0, 220.0);
-                    let rz = rng.range_f32(-240.0, 160.0);
-                    let ry = -45.0 - (deck as f32) * 42.0 + rng.range_f32(-4.0, 4.0);
-                    let yaw = rng.range_f32(0.0, core::f32::consts::TAU);
-                    let s = rng.range_f32(0.9, 2.2);
-                    (
-                        rx,
-                        ry,
-                        rz,
-                        yaw,
-                        [s, s * 1.1, s],
-                        0,
-                        0,
-                        PipelineBucket::Opaque,
-                        [1.5, 1.2, 1.5],
-                        (i % 23) == 0,
-                    )
+                    let ry = sample_island_height(rx, rz);
+                    if i % 3 == 0 {
+                        let s = 0.8 + ((i % 5) as f32) * 0.3;
+                        (
+                            rx,
+                            ry - 0.2,
+                            rz,
+                            angle,
+                            [s, s * 0.85, s],
+                            0u32,
+                            0u32,
+                            PipelineBucket::Opaque,
+                            [1.4, 1.0, 1.3],
+                            false,
+                        )
+                    } else if i % 3 == 1 {
+                        let s = 0.85 + ((i % 4) as f32) * 0.22;
+                        (
+                            rx,
+                            ry - 0.1,
+                            rz,
+                            angle,
+                            [s, s, s],
+                            1u32,
+                            1u32,
+                            PipelineBucket::Opaque,
+                            [0.55, 3.2, 0.55],
+                            false,
+                        )
+                    } else {
+                        let s = 0.85 + ((i % 4) as f32) * 0.22;
+                        (
+                            rx,
+                            ry - 0.1,
+                            rz,
+                            angle * 1.3,
+                            [s, s, s],
+                            2u32,
+                            2u32,
+                            PipelineBucket::Foliage,
+                            [2.4, 1.6, 2.4],
+                            false,
+                        )
+                    }
                 } else {
-                    // Biome 3: Genesis Zero-G Space asteroid belt high above & behind the horizon
-                    let angle = rng.range_f32(0.0, core::f32::consts::TAU);
-                    let radius = rng.range_f32(180.0, 750.0);
-                    let rx = radius * angle.cos();
-                    let rz = 120.0 + radius * angle.sin();
-                    let ry = rng.range_f32(160.0, 420.0);
+                    // Dense island jungle & volcanic cliffs spanning [-900..900] x [-900..900]
+                    let rx = rng.range_f32(-900.0, 900.0);
+                    let rz = rng.range_f32(-900.0, 900.0);
+                    // Keep immediate foreground clearing uncluttered for clean hero dino silhouette
+                    let (rx, rz) = if rx.abs() < 32.0 && (-35.0..=45.0).contains(&rz) {
+                        (rx + 95.0, rz - 85.0)
+                    } else {
+                        (rx, rz)
+                    };
+                    let ry = sample_island_height(rx, rz);
                     let yaw = rng.range_f32(0.0, core::f32::consts::TAU);
-                    let s = rng.range_f32(1.4, 3.8);
-                    (
-                        rx,
-                        ry,
-                        rz,
-                        yaw,
-                        [s, s, s],
-                        0,
-                        0,
-                        PipelineBucket::Opaque,
-                        [1.6, 1.6, 1.6],
-                        (i % 29) == 0,
-                    )
-                };
+                    let s = rng.range_f32(0.75, 1.9);
+                    let kind = i % 3;
+                    let hidden = (i % 19) == 0;
+                    match kind {
+                        0 => (
+                            rx,
+                            ry - 0.2,
+                            rz,
+                            yaw,
+                            [s, s * 0.85, s],
+                            0,
+                            0,
+                            PipelineBucket::Opaque,
+                            [1.4, 1.0, 1.3],
+                            hidden,
+                        ),
+                        1 => (
+                            rx,
+                            ry - 0.1,
+                            rz,
+                            yaw,
+                            [s, s, s],
+                            1,
+                            1,
+                            PipelineBucket::Opaque,
+                            [0.5, 3.2, 0.5],
+                            hidden,
+                        ),
+                        _ => (
+                            rx,
+                            ry - 0.1,
+                            rz,
+                            yaw,
+                            [s, s, s],
+                            2,
+                            2,
+                            PipelineBucket::Foliage,
+                            [2.4, 1.5, 2.4],
+                            hidden,
+                        ),
+                    }
+                }
+            } else if i < ISLAND_COUNT + CAVE_COUNT {
+                // Biome 2: 4 vertically stacked Aberration Cave decks directly beneath the island
+                let deck = (i - ISLAND_COUNT) % 4;
+                let rx = rng.range_f32(-220.0, 220.0);
+                let rz = rng.range_f32(-240.0, 160.0);
+                let ry = -45.0 - (deck as f32) * 42.0 + rng.range_f32(-4.0, 4.0);
+                let yaw = rng.range_f32(0.0, core::f32::consts::TAU);
+                let s = rng.range_f32(0.9, 2.2);
+                (
+                    rx,
+                    ry,
+                    rz,
+                    yaw,
+                    [s, s * 1.1, s],
+                    0,
+                    0,
+                    PipelineBucket::Opaque,
+                    [1.5, 1.2, 1.5],
+                    (i % 23) == 0,
+                )
+            } else {
+                // Biome 3: Genesis Zero-G Space asteroid belt high above & behind the horizon
+                let angle = rng.range_f32(0.0, core::f32::consts::TAU);
+                let radius = rng.range_f32(180.0, 750.0);
+                let rx = radius * angle.cos();
+                let rz = 120.0 + radius * angle.sin();
+                let ry = rng.range_f32(160.0, 420.0);
+                let yaw = rng.range_f32(0.0, core::f32::consts::TAU);
+                let s = rng.range_f32(1.4, 3.8);
+                (
+                    rx,
+                    ry,
+                    rz,
+                    yaw,
+                    [s, s, s],
+                    0,
+                    0,
+                    PipelineBucket::Opaque,
+                    [1.6, 1.6, 1.6],
+                    (i % 29) == 0,
+                )
+            };
 
             let (sy, cy) = (0.5 * yaw).sin_cos();
             let transform = TransformPod {
                 rotation_xyzw: [0.0, sy as f64, 0.0, cy as f64],
-                translation_xyz: [
-                    cam_lwc[0] + x as f64,
-                    cam_lwc[1] + y as f64,
-                    cam_lwc[2] + z as f64,
-                ],
+                translation_xyz: [cam_lwc[0] + x as f64, cam_lwc[1] + y as f64, cam_lwc[2] + z as f64],
                 scale_xyz: [scale[0] as f64, scale[1] as f64, scale[2] as f64],
             };
 
@@ -295,11 +275,7 @@ impl SyntheticArkWorld {
             static_buckets.push(bucket);
             static_half_extents.push(half_ext);
 
-            let ext = Vec3::new(
-                half_ext[0] * scale[0],
-                half_ext[1] * scale[1],
-                half_ext[2] * scale[2],
-            );
+            let ext = Vec3::new(half_ext[0] * scale[0], half_ext[1] * scale[1], half_ext[2] * scale[2]);
             let center = Vec3::new(x, y + ext.y, z);
             bvh_aabbs.push(Aabb::from_center_extents(center, ext));
         }
@@ -310,10 +286,7 @@ impl SyntheticArkWorld {
             let actor_id = (ISLAND_COUNT as u32) + k * 37;
             let base = bvh_aabbs[actor_id as usize];
             let delta = Vec3::new(1.5, 0.8, -1.2);
-            dynamic_bvh_moves.push((
-                actor_id,
-                Aabb::new(base.min.add(delta), base.max.add(delta)),
-            ));
+            dynamic_bvh_moves.push((actor_id, Aabb::new(base.min.add(delta), base.max.add(delta))));
         }
 
         // 200 animated 60-bone skeletal dinos (12,000 total bones):
@@ -386,11 +359,7 @@ impl SyntheticArkWorld {
                 anim_instance_ptr: 0x0000_0320_0000_0000 + (i as u64) * 0x200,
                 transform: TransformPod {
                     rotation_xyzw: [0.0, sy as f64, 0.0, cy as f64],
-                    translation_xyz: [
-                        cam_lwc[0] + x as f64,
-                        cam_lwc[1] + y as f64,
-                        cam_lwc[2] + z as f64,
-                    ],
+                    translation_xyz: [cam_lwc[0] + x as f64, cam_lwc[1] + y as f64, cam_lwc[2] + z as f64],
                     scale_xyz: [scale as f64; 3],
                 },
                 bone_buffer_ptr: 0x0000_0330_0000_0000 + (i as u64) * 0x2000,
@@ -450,11 +419,7 @@ impl SyntheticArkWorld {
                 component_ptr: 0x0000_0400_0000_0000 + (i as u64) * 0x400,
                 transform: TransformPod {
                     rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
-                    translation_xyz: [
-                        cam_lwc[0] + lx as f64,
-                        cam_lwc[1] + ly as f64,
-                        cam_lwc[2] + lz as f64,
-                    ],
+                    translation_xyz: [cam_lwc[0] + lx as f64, cam_lwc[1] + ly as f64, cam_lwc[2] + lz as f64],
                     scale_xyz: [1.0, 1.0, 1.0],
                 },
                 intensity,
@@ -508,11 +473,8 @@ impl SyntheticArkWorld {
             let x = -22.0 + (k as f32) * 2.4;
             let z = -22.0 - ((k % 4) as f32) * 5.0;
             let y = sample_island_height(x, z);
-            self.skeletal_instances[idx].transform.translation_xyz = [
-                lwc[0] + x as f64,
-                lwc[1] + y as f64,
-                lwc[2] + z as f64,
-            ];
+            self.skeletal_instances[idx].transform.translation_xyz =
+                [lwc[0] + x as f64, lwc[1] + y as f64, lwc[2] + z as f64];
             self.skeletal_instances[idx].visible = 1;
             self.skeletal_instances[idx].hidden_in_game = 0;
         }
@@ -529,11 +491,7 @@ impl SyntheticArkWorld {
             let x = -18.0 + col * 1.9;
             let z = 12.0 - row * 3.0;
             let y = sample_island_height(x, z);
-            skel.transform.translation_xyz = [
-                lwc[0] + x as f64,
-                lwc[1] + y as f64,
-                lwc[2] + z as f64,
-            ];
+            skel.transform.translation_xyz = [lwc[0] + x as f64, lwc[1] + y as f64, lwc[2] + z as f64];
             skel.visible = 1;
             skel.hidden_in_game = 0;
         }
@@ -636,11 +594,7 @@ pub fn build_slate_hud_rgba(width: u32, height: u32) -> Vec<u8> {
     for y in 20..56.min(height) {
         for x in 24..300.min(width) {
             let border = y == 20 || y == 55 || x == 24 || x == 299;
-            let px = if border {
-                [56, 224, 240, 235]
-            } else {
-                [12, 20, 28, 175]
-            };
+            let px = if border { [56, 224, 240, 235] } else { [12, 20, 28, 175] };
             put(x, y, px);
         }
     }
@@ -656,10 +610,7 @@ pub fn build_slate_hud_rgba(width: u32, height: u32) -> Vec<u8> {
         let sx = start_x + s * (slot_w + gap);
         for y in start_y..(start_y + slot_w).min(height) {
             for x in sx..(sx + slot_w).min(width) {
-                let border = y == start_y
-                    || y == start_y + slot_w - 1
-                    || x == sx
-                    || x == sx + slot_w - 1;
+                let border = y == start_y || y == start_y + slot_w - 1 || x == sx || x == sx + slot_w - 1;
                 let px = if border {
                     if s == 0 {
                         [245, 200, 72, 255]

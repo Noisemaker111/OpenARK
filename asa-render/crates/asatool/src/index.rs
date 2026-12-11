@@ -67,10 +67,7 @@ pub fn resolve_index_dir() -> PathBuf {
 }
 
 pub fn index_path_for(exe_path: &Path, timestamp: u32) -> PathBuf {
-    let stem = exe_path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("binary");
+    let stem = exe_path.file_stem().and_then(|s| s.to_str()).unwrap_or("binary");
     let clean: String = stem
         .chars()
         .map(|c| {
@@ -219,11 +216,7 @@ impl AsaIndex {
         if !bytes.is_empty() && (bytes.as_ptr() as usize) % 8 != 0 {
             let mut aligned: Vec<u64> = vec![0; (bytes.len() + 7) / 8];
             unsafe {
-                std::ptr::copy_nonoverlapping(
-                    bytes.as_ptr(),
-                    aligned.as_mut_ptr() as *mut u8,
-                    bytes.len(),
-                );
+                std::ptr::copy_nonoverlapping(bytes.as_ptr(), aligned.as_mut_ptr() as *mut u8, bytes.len());
             }
             let ptr = aligned.as_mut_ptr() as *mut u8;
             let cap = aligned.capacity() * 8;
@@ -254,25 +247,13 @@ impl AsaIndex {
         let _ = cast_slice::<StrEntry>(buf, header.strings_off, header.num_strings as usize)?;
         let _ = cast_slice::<u8>(buf, header.str_blob_off, header.str_blob_len as usize)?;
         let _ = cast_slice::<u32>(buf, header.str_to_fn_off, header.num_strings as usize + 1)?;
-        let _ = cast_slice::<u32>(
-            buf,
-            header.str_to_fn_edges_off,
-            header.num_str_to_fn_edges as usize,
-        )?;
+        let _ = cast_slice::<u32>(buf, header.str_to_fn_edges_off, header.num_str_to_fn_edges as usize)?;
         let _ = cast_slice::<u32>(buf, header.fn_to_str_off, header.num_fns as usize + 1)?;
-        let _ = cast_slice::<u32>(
-            buf,
-            header.fn_to_str_edges_off,
-            header.num_fn_to_str_edges as usize,
-        )?;
+        let _ = cast_slice::<u32>(buf, header.fn_to_str_edges_off, header.num_fn_to_str_edges as usize)?;
         let _ = cast_slice::<u32>(buf, header.calls_off, header.num_fns as usize + 1)?;
         let _ = cast_slice::<u32>(buf, header.calls_edges_off, header.num_call_edges as usize)?;
         let _ = cast_slice::<u32>(buf, header.callers_off, header.num_fns as usize + 1)?;
-        let _ = cast_slice::<u32>(
-            buf,
-            header.callers_edges_off,
-            header.num_caller_edges as usize,
-        )?;
+        let _ = cast_slice::<u32>(buf, header.callers_edges_off, header.num_caller_edges as usize)?;
         let _ = cast_slice::<CvarEntry>(buf, header.cvars_off, header.num_cvars as usize)?;
         let _ = cast_slice::<u32>(buf, header.cvar_fns_off, header.num_cvar_fns as usize)?;
         let _ = cast_slice::<u32>(buf, header.cvar_globals_off, header.num_cvar_globals as usize)?;
@@ -292,8 +273,12 @@ impl AsaIndex {
 
     #[inline]
     pub fn fns(&self) -> &[FnEntry] {
-        cast_slice(self.backing.as_slice(), self.header.fns_off, self.header.num_fns as usize)
-            .unwrap()
+        cast_slice(
+            self.backing.as_slice(),
+            self.header.fns_off,
+            self.header.num_fns as usize,
+        )
+        .unwrap()
     }
 
     #[inline]
@@ -768,10 +753,7 @@ fn scan_section_chunk(
             a += 1;
             continue;
         }
-        if !is_string_body_byte(data[a + 1])
-            || !is_string_body_byte(data[a + 2])
-            || !is_string_body_byte(data[a + 3])
-        {
+        if !is_string_body_byte(data[a + 1]) || !is_string_body_byte(data[a + 2]) || !is_string_body_byte(data[a + 3]) {
             a += 1;
             continue;
         }
@@ -879,9 +861,7 @@ fn extract_all_strings(pe: &Pe64<'_>) -> Vec<RawString> {
                 handles.push(s.spawn(move || {
                     let mut local = Vec::new();
                     for &(sec_start, sec_va, c, ce, sec_end) in group {
-                        local.extend(scan_section_chunk(
-                            pe.data, sec_start, sec_va, c, ce, sec_end,
-                        ));
+                        local.extend(scan_section_chunk(pe.data, sec_start, sec_va, c, ce, sec_end));
                     }
                     local
                 }));
@@ -920,11 +900,11 @@ pub fn is_cvar_name(s: &str) -> bool {
     // Exclude file names / shader / asset extensions
     let low = s.to_ascii_lowercase();
     for bad_ext in [
-        ".uasset", ".umap", ".ini", ".cpp", ".hpp", ".h", ".c", ".dll", ".exe", ".pak", ".ucas",
-        ".utoc", ".png", ".jpg", ".jpeg", ".tga", ".bmp", ".wav", ".ogg", ".mp4", ".json", ".xml",
-        ".txt", ".log", ".ush", ".usf", ".hlsl", ".pdb", ".lib", ".obj", ".bin", ".csv", ".html",
-        ".js", ".css", ".py", ".bat", ".cmd", ".ps1", ".so", ".dylib", ".ark", ".sav", ".zip",
-        ".gz", ".7z", ".ttf", ".otf", ".ico", ".cur", ".svg", ".webp", ".dds", ".exr", ".fbx",
+        ".uasset", ".umap", ".ini", ".cpp", ".hpp", ".h", ".c", ".dll", ".exe", ".pak", ".ucas", ".utoc", ".png",
+        ".jpg", ".jpeg", ".tga", ".bmp", ".wav", ".ogg", ".mp4", ".json", ".xml", ".txt", ".log", ".ush", ".usf",
+        ".hlsl", ".pdb", ".lib", ".obj", ".bin", ".csv", ".html", ".js", ".css", ".py", ".bat", ".cmd", ".ps1", ".so",
+        ".dylib", ".ark", ".sav", ".zip", ".gz", ".7z", ".ttf", ".otf", ".ico", ".cur", ".svg", ".webp", ".dds",
+        ".exr", ".fbx",
     ] {
         if low.ends_with(bad_ext) {
             return false;
@@ -1064,12 +1044,7 @@ fn is_rip_str_opcode(op: u8) -> bool {
 }
 
 /// Scan a CVar-registering function for nearby `.data`/`.bss` RIP-rel LEA/MOV global RVAs.
-fn scan_cvar_globals(
-    pe: &Pe64<'_>,
-    f: FnEntry,
-    cvar_str_rva: u32,
-    writable_ranges: &[(u32, u32)],
-) -> Vec<u32> {
+fn scan_cvar_globals(pe: &Pe64<'_>, f: FnEntry, cvar_str_rva: u32, writable_ranges: &[(u32, u32)]) -> Vec<u32> {
     let Some(off) = pe.rva_to_off(f.begin_rva) else {
         return Vec::new();
     };
@@ -1106,11 +1081,8 @@ fn scan_cvar_globals(
 
     for (lo, hi) in windows {
         for i in lo..hi {
-            if (code[i] & 0xC7) == 0x05
-                && matches!(code[i - 1], 0x8D | 0x8B | 0x89 | 0x39 | 0x3B | 0xC7)
-            {
-                let disp =
-                    i32::from_le_bytes([code[i + 1], code[i + 2], code[i + 3], code[i + 4]]);
+            if (code[i] & 0xC7) == 0x05 && matches!(code[i - 1], 0x8D | 0x8B | 0x89 | 0x39 | 0x3B | 0xC7) {
+                let disp = i32::from_le_bytes([code[i + 1], code[i + 2], code[i + 3], code[i + 4]]);
                 let base_next = f.begin_rva + i as u32 + 5;
                 let extra = if code[i - 1] == 0xC7 { 4 } else { 0 };
                 let tgt = base_next.wrapping_add(extra).wrapping_add(disp as u32);
@@ -1181,7 +1153,9 @@ pub fn build_index_bytes(pe: &Pe64<'_>, exe_file_size: u64) -> Result<(Vec<u8>, 
         .iter()
         .filter(|s| s.name == ".text" || (s.characteristics & 0x2000_0000) != 0)
         .map(|s| {
-            let end = s.virtual_addr.saturating_add(s.raw_size.min(s.virtual_size.max(s.raw_size)));
+            let end = s
+                .virtual_addr
+                .saturating_add(s.raw_size.min(s.virtual_size.max(s.raw_size)));
             (s.virtual_addr, end, s.raw_ptr as usize)
         })
         .collect();
@@ -1236,12 +1210,7 @@ pub fn build_index_bytes(pe: &Pe64<'_>, exe_file_size: u64) -> Result<(Vec<u8>, 
                     let b = code[i];
                     // Direct CALL rel32 (0xE8) or tail-call JMP rel32 (0xE9)
                     if (b == 0xE8 || b == 0xE9) && i + 5 <= clen {
-                        let disp = i32::from_le_bytes([
-                            code[i + 1],
-                            code[i + 2],
-                            code[i + 3],
-                            code[i + 4],
-                        ]);
+                        let disp = i32::from_le_bytes([code[i + 1], code[i + 2], code[i + 3], code[i + 4]]);
                         let dest = (begin_rva + i as u32 + 5).wrapping_add(disp as u32);
                         if dest >= text_min_rva && dest < text_max_rva {
                             if let Some(callee) = fn_map.get(dest) {
@@ -1255,12 +1224,7 @@ pub fn build_index_bytes(pe: &Pe64<'_>, exe_file_size: u64) -> Result<(Vec<u8>, 
                     if (b & 0xC7) == 0x05 && i >= 1 && i + 5 <= clen {
                         let op = code[i - 1];
                         if is_rip_str_opcode(op) {
-                            let disp = i32::from_le_bytes([
-                                code[i + 1],
-                                code[i + 2],
-                                code[i + 3],
-                                code[i + 4],
-                            ]);
+                            let disp = i32::from_le_bytes([code[i + 1], code[i + 2], code[i + 3], code[i + 4]]);
                             let base_next = begin_rva + i as u32 + 5;
                             let target = base_next.wrapping_add(disp as u32);
                             if target >= str_min_rva && target <= str_max_rva {
@@ -1353,8 +1317,7 @@ pub fn build_index_bytes(pe: &Pe64<'_>, exe_file_size: u64) -> Result<(Vec<u8>, 
 
     // 6) Transpose forward CSRs -> reverse CSRs (callers, str_to_fn) via O(V + E) counting sort
     let (callers_off, callers_edges) = transpose_csr(num_fns, num_fns, &calls_off, &calls_edges);
-    let (str_to_fn_off, str_to_fn_edges) =
-        transpose_csr(num_fns, num_strings, &fn_to_str_off, &fn_to_str_edges);
+    let (str_to_fn_off, str_to_fn_edges) = transpose_csr(num_fns, num_strings, &fn_to_str_off, &fn_to_str_edges);
 
     // 7) UE5 CVar index: filter referenced strings + discover nearby writable .data global RVAs
     let writable_ranges: Vec<(u32, u32)> = pe
@@ -1513,12 +1476,7 @@ pub fn build_index_bytes(pe: &Pe64<'_>, exe_file_size: u64) -> Result<(Vec<u8>, 
 }
 
 /// O(V + E) CSR transpose: converts `src -> [dst...]` into `dst -> [src...]` (sorted by `src`).
-fn transpose_csr(
-    num_src: usize,
-    num_dst: usize,
-    src_off: &[u32],
-    src_edges: &[u32],
-) -> (Vec<u32>, Vec<u32>) {
+fn transpose_csr(num_src: usize, num_dst: usize, src_off: &[u32], src_edges: &[u32]) -> (Vec<u32>, Vec<u32>) {
     let mut counts = vec![0u32; num_dst];
     for &dst in src_edges {
         counts[dst as usize] += 1;

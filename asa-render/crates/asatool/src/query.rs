@@ -59,11 +59,7 @@ pub fn search_indexed_strings(idx: &AsaIndex, patterns: &[String]) -> Vec<u32> {
         .collect();
 
     // Pick the longest pattern as the primary blob scan needle to minimize candidate checks.
-    let (primary_i, primary) = lowered
-        .iter()
-        .enumerate()
-        .max_by_key(|(_, p)| p.len())
-        .unwrap();
+    let (primary_i, primary) = lowered.iter().enumerate().max_by_key(|(_, p)| p.len()).unwrap();
     if primary.is_empty() {
         return Vec::new();
     }
@@ -85,18 +81,17 @@ pub fn search_indexed_strings(idx: &AsaIndex, patterns: &[String]) -> Vec<u32> {
         let b = blob[i];
         if b == first_lo || b == first_hi {
             let bl = blob[i + nlen - 1];
-            if (bl == last_lo || bl == last_hi)
-                && eq_ignore_ascii_case_bytes(&blob[i..i + nlen], primary)
-            {
+            if (bl == last_lo || bl == last_hi) && eq_ignore_ascii_case_bytes(&blob[i..i + nlen], primary) {
                 if let Some(sidx) = idx.find_str_by_blob_pos(i as u32) {
                     let se = &idx.strings()[sidx as usize];
                     let sbytes = idx.str_bytes(sidx);
                     // Verify match stayed inside this string (didn't cross NUL) and matches all other patterns
                     let str_end = se.blob_off as usize + se.len as usize;
                     if i + nlen <= str_end {
-                        let all_ok = lowered.iter().enumerate().all(|(pi, pat)| {
-                            pi == primary_i || contains_ignore_ascii_case(sbytes, pat)
-                        });
+                        let all_ok = lowered
+                            .iter()
+                            .enumerate()
+                            .all(|(pi, pat)| pi == primary_i || contains_ignore_ascii_case(sbytes, pat));
                         if all_ok {
                             matches.push(sidx);
                         }
@@ -275,8 +270,7 @@ pub fn run_fn_with_index(
         let off = pe
             .rva_to_off(start_rva)
             .ok_or_else(|| format!("RVA 0x{start_rva:08X} not mapped in PE"))?;
-        let len = (f.end_rva.saturating_sub(start_rva) as usize)
-            .min(pe.data.len().saturating_sub(off));
+        let len = (f.end_rva.saturating_sub(start_rva) as usize).min(pe.data.len().saturating_sub(off));
         let code = &pe.data[off..off + len];
         println!("  disasm ({} max insns from 0x{start_rva:08X}):", max_insns);
         let mut decoder = Decoder::with_ip(64, code, pe.image_base + start_rva as u64, DecoderOptions::NONE);
@@ -337,12 +331,7 @@ pub fn center_instructions(
     (&insns[start..end], Some(hi - start))
 }
 
-fn annotate_insn(
-    pe: &Pe64<'_>,
-    idx: &AsaIndex,
-    insn: &iced_x86::Instruction,
-    cur_fn_idx: Option<u32>,
-) -> String {
+fn annotate_insn(pe: &Pe64<'_>, idx: &AsaIndex, insn: &iced_x86::Instruction, cur_fn_idx: Option<u32>) -> String {
     if insn.is_ip_rel_memory_operand() {
         let tva = insn.ip_rel_memory_address();
         if tva >= pe.image_base && tva < pe.image_base + pe.size_of_image as u64 {
@@ -458,11 +447,9 @@ pub fn run_crash_with_index(
     let off = pe
         .rva_to_off(decode_start)
         .ok_or_else(|| format!("RVA 0x{decode_start:08X} not mapped in PE"))?;
-    let max_span = (decode_end.saturating_sub(decode_start) as usize)
-        .min(pe.data.len().saturating_sub(off));
+    let max_span = (decode_end.saturating_sub(decode_start) as usize).min(pe.data.len().saturating_sub(off));
     let code = &pe.data[off..off + max_span];
-    let mut decoder =
-        Decoder::with_ip(64, code, pe.image_base + decode_start as u64, DecoderOptions::NONE);
+    let mut decoder = Decoder::with_ip(64, code, pe.image_base + decode_start as u64, DecoderOptions::NONE);
     let mut fmt = IntelFormatter::new();
     let mut text = String::new();
     let mut decoded: Vec<DecodedLine> = Vec::new();
@@ -483,11 +470,7 @@ pub fn run_crash_with_index(
             fmt.format(&insn, &mut text);
             let rel = (irva - decode_start) as usize;
             let ib = &code[rel..rel + insn.len()];
-            let hex: String = ib
-                .iter()
-                .map(|b| format!("{b:02X}"))
-                .collect::<Vec<_>>()
-                .join(" ");
+            let hex: String = ib.iter().map(|b| format!("{b:02X}")).collect::<Vec<_>>().join(" ");
             let note = annotate_insn(&pe, &idx, &insn, fn_idx);
             decoded.push(DecodedLine {
                 rva: irva,
@@ -516,12 +499,7 @@ pub fn run_crash_with_index(
     Ok(())
 }
 
-pub fn run_call_graph_with_index(
-    idx: &AsaIndex,
-    rva: u32,
-    depth: usize,
-    reverse: bool,
-) -> Result<(), String> {
+pub fn run_call_graph_with_index(idx: &AsaIndex, rva: u32, depth: usize, reverse: bool) -> Result<(), String> {
     let t0 = Instant::now();
     let Some(root_idx) = idx.find_fn_idx(rva) else {
         return Err(format!("RVA 0x{rva:08X} is not inside any .pdata function"));
@@ -610,11 +588,7 @@ pub fn run_call_graph_with_index(
 
 pub fn run_cvar_with_index(idx: &AsaIndex, pattern: &str, limit: usize) -> Result<(), String> {
     let t0 = Instant::now();
-    let pat_lower: Vec<u8> = pattern
-        .as_bytes()
-        .iter()
-        .map(|b| b.to_ascii_lowercase())
-        .collect();
+    let pat_lower: Vec<u8> = pattern.as_bytes().iter().map(|b| b.to_ascii_lowercase()).collect();
     let cvars = idx.cvars();
     let fns = idx.fns();
     let mut hits: Vec<usize> = Vec::new();
@@ -655,17 +629,9 @@ pub fn run_cvar_with_index(idx: &AsaIndex, pattern: &str, limit: usize) -> Resul
             .take(6)
             .map(|&fi| format!("0x{:08X}({}B)", fns[fi as usize].begin_rva, fns[fi as usize].size()))
             .collect();
-        let g_str: Vec<String> = cglobals
-            .iter()
-            .take(6)
-            .map(|&g| format!("0x{g:08X}"))
-            .collect();
+        let g_str: Vec<String> = cglobals.iter().take(6).map(|&g| format!("0x{g:08X}")).collect();
         println!("  {name}  (str=0x{:08X})", se.rva);
-        println!(
-            "    fns ({}): [{}]",
-            cfns.len(),
-            fn_str.join(", ")
-        );
+        println!("    fns ({}): [{}]", cfns.len(), fn_str.join(", "));
         if !g_str.is_empty() {
             println!("    .data globals ({}): [{}]", cglobals.len(), g_str.join(", "));
         }
@@ -690,12 +656,7 @@ pub struct AbiMatchCandidate {
 
 /// Cross-binary function matcher using direct string IDF signatures + 1-hop caller/callee string voting
 /// + function size & call-graph degree shape similarity.
-pub fn score_abi_matches(
-    src: &AsaIndex,
-    dst: &AsaIndex,
-    src_fn_idx: u32,
-    top_n: usize,
-) -> Vec<AbiMatchCandidate> {
+pub fn score_abi_matches(src: &AsaIndex, dst: &AsaIndex, src_fn_idx: u32, top_n: usize) -> Vec<AbiMatchCandidate> {
     let src_fn = src.fns()[src_fn_idx as usize];
     let src_size = src_fn.size();
     let src_direct_strs = src.fn_strings(src_fn_idx);

@@ -5,8 +5,8 @@
 #![allow(dead_code, non_snake_case, non_upper_case_globals, clippy::all)]
 
 use crate::{
-    AnyCvarSpec, CvarKind, CvarSpec, CvarTarget, Experimental, PoolBudget,
-    QualityOrScalability, SchedulingOrCache, WildcardControlled, WorldTopology,
+    AnyCvarSpec, CvarKind, CvarSpec, CvarTarget, Experimental, PoolBudget, QualityOrScalability, SchedulingOrCache,
+    WildcardControlled, WorldTopology,
 };
 
 pub mod client {
@@ -103,16 +103,17 @@ pub mod client {
         A_URO_ENABLE
     }
     /// `fx.Niagara.AllowVisibilityCullingForDynamicBounds` (`wrapper_rva=0x0DDE_0458`, `ctor_rva=0x012B_3F50`, `ecvf=0x0`, class=`QualityOrScalability`: FX/Niagara scalability or simulation culling control)
-    pub const FX_NIAGARA_ALLOW_VISIBILITY_CULLING_FOR_DYNAMIC_BOUNDS: CvarSpec<i32, QualityOrScalability> = CvarSpec::new(
-        "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
-        CvarTarget::Client,
-        0x0DDE_0458,
-        0x012B_3F50,
-        0x0BBA_3870,
-        0x0DA0_0FB8,
-        0x0,
-        "FX/Niagara scalability or simulation culling control",
-    );
+    pub const FX_NIAGARA_ALLOW_VISIBILITY_CULLING_FOR_DYNAMIC_BOUNDS: CvarSpec<i32, QualityOrScalability> =
+        CvarSpec::new(
+            "fx.Niagara.AllowVisibilityCullingForDynamicBounds",
+            CvarTarget::Client,
+            0x0DDE_0458,
+            0x012B_3F50,
+            0x0BBA_3870,
+            0x0DA0_0FB8,
+            0x0,
+            "FX/Niagara scalability or simulation culling control",
+        );
     #[inline]
     pub const fn fx_niagara_allow_visibility_culling_for_dynamic_bounds() -> CvarSpec<i32, QualityOrScalability> {
         FX_NIAGARA_ALLOW_VISIBILITY_CULLING_FOR_DYNAMIC_BOUNDS
@@ -313,16 +314,17 @@ pub mod client {
         R_LUMEN_REFLECTIONS_ASYNC_COMPUTE
     }
     /// `r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch` (`wrapper_rva=0x0DDC_6478`, `ctor_rva=0x011B_9090`, `ecvf=0x60`, class=`QualityOrScalability`: default-deny: unverified non-scheduling CVar)
-    pub const R_LUMEN_SCREEN_PROBE_GATHER_SHORT_RANGE_AO_HORIZON_SEARCH: CvarSpec<i32, QualityOrScalability> = CvarSpec::new(
-        "r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch",
-        CvarTarget::Client,
-        0x0DDC_6478,
-        0x011B_9090,
-        0x0B60_F3A0,
-        0x0DF2_1948,
-        0x60,
-        "default-deny: unverified non-scheduling CVar",
-    );
+    pub const R_LUMEN_SCREEN_PROBE_GATHER_SHORT_RANGE_AO_HORIZON_SEARCH: CvarSpec<i32, QualityOrScalability> =
+        CvarSpec::new(
+            "r.Lumen.ScreenProbeGather.ShortRangeAO.HorizonSearch",
+            CvarTarget::Client,
+            0x0DDC_6478,
+            0x011B_9090,
+            0x0B60_F3A0,
+            0x0DF2_1948,
+            0x60,
+            "default-deny: unverified non-scheduling CVar",
+        );
     #[inline]
     pub const fn r_lumen_screen_probe_gather_short_range_ao_horizon_search() -> CvarSpec<i32, QualityOrScalability> {
         R_LUMEN_SCREEN_PROBE_GATHER_SHORT_RANGE_AO_HORIZON_SEARCH
@@ -583,18 +585,20 @@ pub mod client {
         R_SCREEN_PERCENTAGE
     }
     /// `r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius` (`wrapper_rva=0x0DDD_3AE0`, `ctor_rva=0x011F_5940`, `ecvf=0x20`, class=`SchedulingOrCache`: verified equivalence-preserving scheduling/HZB/async-compute/I-O cache CVar)
-    pub const R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS: CvarSpec<i32, SchedulingOrCache> = CvarSpec::new(
-        "r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius",
-        CvarTarget::Client,
-        0x0DDD_3AE0,
-        0x011F_5940,
-        0x0B6C_79C0,
-        0x0D9F_7FE0,
-        0x20,
-        "verified equivalence-preserving scheduling/HZB/async-compute/I-O cache CVar",
-    );
+    pub const R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS: CvarSpec<i32, SchedulingOrCache> =
+        CvarSpec::new(
+            "r.Shadow.Virtual.Cache.CPUCullInvalidationsOutsideLightRadius",
+            CvarTarget::Client,
+            0x0DDD_3AE0,
+            0x011F_5940,
+            0x0B6C_79C0,
+            0x0D9F_7FE0,
+            0x20,
+            "verified equivalence-preserving scheduling/HZB/async-compute/I-O cache CVar",
+        );
     #[inline]
-    pub const fn r_shadow_virtual_cache_cpu_cull_invalidations_outside_light_radius() -> CvarSpec<i32, SchedulingOrCache> {
+    pub const fn r_shadow_virtual_cache_cpu_cull_invalidations_outside_light_radius() -> CvarSpec<i32, SchedulingOrCache>
+    {
         R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS
     }
     /// `r.Shadow.Virtual.Cache.ForceInvalidateDirectional` (`wrapper_rva=0x0DDD_3BC0`, `ctor_rva=0x011F_5F50`, `ecvf=0x20`, class=`SchedulingOrCache`: verified equivalence-preserving scheduling/HZB/async-compute/I-O cache CVar)
@@ -658,16 +662,17 @@ pub mod client {
         R_SHADOW_VIRTUAL_CLIPMAP_WPO_DISABLE_DISTANCE
     }
     /// `r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias` (`wrapper_rva=0x0DDD_3D80`, `ctor_rva=0x011F_65E0`, `ecvf=0x60`, class=`QualityOrScalability`: quality/LOD/sampling/upscaling/animation-rate parameter)
-    pub const R_SHADOW_VIRTUAL_CLIPMAP_WPO_DISABLE_DISTANCE_LOD_BIAS: CvarSpec<i32, QualityOrScalability> = CvarSpec::new(
-        "r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias",
-        CvarTarget::Client,
-        0x0DDD_3D80,
-        0x011F_65E0,
-        0x0B6C_AF60,
-        0x0000_0000,
-        0x60,
-        "quality/LOD/sampling/upscaling/animation-rate parameter",
-    );
+    pub const R_SHADOW_VIRTUAL_CLIPMAP_WPO_DISABLE_DISTANCE_LOD_BIAS: CvarSpec<i32, QualityOrScalability> =
+        CvarSpec::new(
+            "r.Shadow.Virtual.Clipmap.WPODisableDistance.LodBias",
+            CvarTarget::Client,
+            0x0DDD_3D80,
+            0x011F_65E0,
+            0x0B6C_AF60,
+            0x0000_0000,
+            0x60,
+            "quality/LOD/sampling/upscaling/animation-rate parameter",
+        );
     #[inline]
     pub const fn r_shadow_virtual_clipmap_wpo_disable_distance_lod_bias() -> CvarSpec<i32, QualityOrScalability> {
         R_SHADOW_VIRTUAL_CLIPMAP_WPO_DISABLE_DISTANCE_LOD_BIAS
@@ -943,16 +948,17 @@ pub mod client {
         R_VOLUMETRIC_CLOUD_EMPTY_SPACE_SKIPPING
     }
     /// `r.VolumetricCloud.StepSizeOnZeroConservativeDensity` (`wrapper_rva=0x0DDD_4120`, `ctor_rva=0x011F_74E0`, `ecvf=0x60`, class=`WildcardControlled`: binary .text runtime controller xrefs [0x06492B70])
-    pub const R_VOLUMETRIC_CLOUD_STEP_SIZE_ON_ZERO_CONSERVATIVE_DENSITY: CvarSpec<i32, WildcardControlled> = CvarSpec::new(
-        "r.VolumetricCloud.StepSizeOnZeroConservativeDensity",
-        CvarTarget::Client,
-        0x0DDD_4120,
-        0x011F_74E0,
-        0x0B6D_0540,
-        0x0000_0000,
-        0x60,
-        "binary .text runtime controller xrefs [0x06492B70]",
-    );
+    pub const R_VOLUMETRIC_CLOUD_STEP_SIZE_ON_ZERO_CONSERVATIVE_DENSITY: CvarSpec<i32, WildcardControlled> =
+        CvarSpec::new(
+            "r.VolumetricCloud.StepSizeOnZeroConservativeDensity",
+            CvarTarget::Client,
+            0x0DDD_4120,
+            0x011F_74E0,
+            0x0B6D_0540,
+            0x0000_0000,
+            0x60,
+            "binary .text runtime controller xrefs [0x06492B70]",
+        );
     #[inline]
     pub const fn r_volumetric_cloud_step_size_on_zero_conservative_density() -> CvarSpec<i32, WildcardControlled> {
         R_VOLUMETRIC_CLOUD_STEP_SIZE_ON_ZERO_CONSERVATIVE_DENSITY
@@ -1232,7 +1238,10 @@ pub mod server {
         GC_TIME_BETWEEN_PURGING_PENDING_KILL_OBJECTS
     }
     /// `gc.TimeBetweenPurgingPendingKillObjectsOnIdleServerMultiplier` (`wrapper_rva=0x0C39_47E8`, `ctor_rva=0x010C_6E50`, `ecvf=0x0`, class=`QualityOrScalability`: default-deny: unverified non-scheduling CVar)
-    pub const GC_TIME_BETWEEN_PURGING_PENDING_KILL_OBJECTS_ON_IDLE_SERVER_MULTIPLIER: CvarSpec<f32, QualityOrScalability> = CvarSpec::new(
+    pub const GC_TIME_BETWEEN_PURGING_PENDING_KILL_OBJECTS_ON_IDLE_SERVER_MULTIPLIER: CvarSpec<
+        f32,
+        QualityOrScalability,
+    > = CvarSpec::new(
         "gc.TimeBetweenPurgingPendingKillObjectsOnIdleServerMultiplier",
         CvarTarget::Server,
         0x0C39_47E8,
@@ -1243,7 +1252,8 @@ pub mod server {
         "default-deny: unverified non-scheduling CVar",
     );
     #[inline]
-    pub const fn gc_time_between_purging_pending_kill_objects_on_idle_server_multiplier() -> CvarSpec<f32, QualityOrScalability> {
+    pub const fn gc_time_between_purging_pending_kill_objects_on_idle_server_multiplier(
+    ) -> CvarSpec<f32, QualityOrScalability> {
         GC_TIME_BETWEEN_PURGING_PENDING_KILL_OBJECTS_ON_IDLE_SERVER_MULTIPLIER
     }
     /// `p.Chaos.Solver.UseCCD` (`wrapper_rva=0x0C34_22C8`, `ctor_rva=0x0105_C330`, `ecvf=0x0`, class=`QualityOrScalability`: default-deny: unverified non-scheduling CVar)

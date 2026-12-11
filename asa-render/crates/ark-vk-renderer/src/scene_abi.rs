@@ -89,16 +89,8 @@ impl PipelineBucket {
 
 /// Encodes `(bucket, min_lod, max_lod, force_lod)` into a compact `u32`.
 #[inline]
-pub const fn pack_lod_flags(
-    bucket: PipelineBucket,
-    lod_level: u8,
-    casts_shadow: bool,
-    wind_wpo: bool,
-) -> u32 {
-    (bucket as u32 & 0x7)
-        | (((lod_level as u32) & 0xF) << 4)
-        | ((casts_shadow as u32) << 8)
-        | ((wind_wpo as u32) << 9)
+pub const fn pack_lod_flags(bucket: PipelineBucket, lod_level: u8, casts_shadow: bool, wind_wpo: bool) -> u32 {
+    (bucket as u32 & 0x7) | (((lod_level as u32) & 0xF) << 4) | ((casts_shadow as u32) << 8) | ((wind_wpo as u32) << 9)
 }
 
 #[inline]
@@ -601,9 +593,7 @@ mod tests {
         assert_eq!(decoded.viewport_width, 1920);
         assert_eq!(decoded.viewport_height, 1080);
 
-        let bone = BoneMatrix3x4::from_flat([
-            1.0, 0.0, 0.0, 2.5, 0.0, 1.0, 0.0, 3.0, 0.0, 0.0, 1.0, -4.0,
-        ]);
+        let bone = BoneMatrix3x4::from_flat([1.0, 0.0, 0.0, 2.5, 0.0, 1.0, 0.0, 3.0, 0.0, 0.0, 1.0, -4.0]);
         assert_eq!(core::mem::size_of_val(&bone), 48);
         assert_eq!(bone.rows[0][3], 2.5);
         assert_eq!(bone.rows[2][3], -4.0);

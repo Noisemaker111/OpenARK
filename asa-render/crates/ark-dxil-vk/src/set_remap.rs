@@ -117,10 +117,7 @@ pub fn descriptor_sets_in(words: &[u32]) -> Result<BTreeSet<u32>, SetRemapError>
 }
 
 /// Deterministic dense map: sorted unique raw sets ranked to `0, 1, 2, ...`.
-pub fn build_dense_set_map(
-    raw_sets: &BTreeSet<u32>,
-    max_sets: u32,
-) -> Result<BTreeMap<u32, u32>, SetRemapError> {
+pub fn build_dense_set_map(raw_sets: &BTreeSet<u32>, max_sets: u32) -> Result<BTreeMap<u32, u32>, SetRemapError> {
     if max_sets == 0 {
         return Err(SetRemapError::InvalidMaxSets(max_sets));
     }
@@ -139,10 +136,7 @@ pub fn build_dense_set_map(
 
 /// Identity map when every set is already `< max_sets` (zero-op fast path),
 /// otherwise the dense rank map over the union of `raw_sets`.
-pub fn build_set_map(
-    raw_sets: &BTreeSet<u32>,
-    max_sets: u32,
-) -> Result<BTreeMap<u32, u32>, SetRemapError> {
+pub fn build_set_map(raw_sets: &BTreeSet<u32>, max_sets: u32) -> Result<BTreeMap<u32, u32>, SetRemapError> {
     if max_sets == 0 {
         return Err(SetRemapError::InvalidMaxSets(max_sets));
     }
@@ -154,10 +148,7 @@ pub fn build_set_map(
 
 /// Map over the union of descriptor sets across `modules`, so VS+PS stages of
 /// one graphics pipeline share one logical -> physical table.
-pub fn build_joint_set_map(
-    modules: &[&[u32]],
-    max_sets: u32,
-) -> Result<BTreeMap<u32, u32>, SetRemapError> {
+pub fn build_joint_set_map(modules: &[&[u32]], max_sets: u32) -> Result<BTreeMap<u32, u32>, SetRemapError> {
     let mut union = BTreeSet::new();
     for module in modules {
         union.extend(descriptor_sets_in(module)?);
@@ -168,10 +159,7 @@ pub fn build_joint_set_map(
 /// Rewrite every `DescriptorSet` literal in `words` through `set_map`.
 /// Fails closed if a decoration's set has no map entry. Does not validate;
 /// callers that persist/execute the result use the `compact_*` entry points.
-pub fn apply_set_map(
-    words: &[u32],
-    set_map: &BTreeMap<u32, u32>,
-) -> Result<Vec<u32>, SetRemapError> {
+pub fn apply_set_map(words: &[u32], set_map: &BTreeMap<u32, u32>) -> Result<Vec<u32>, SetRemapError> {
     let indices = descriptor_set_operand_indices(words)?;
     let mut out = words.to_vec();
     for i in indices {
@@ -204,10 +192,7 @@ fn is_identity(set_map: &BTreeMap<u32, u32>) -> bool {
 
 /// Compact one SPIR-V module. Zero-op (input words returned unchanged) when
 /// all descriptor sets are already `< max_sets`.
-pub fn compact_descriptor_sets(
-    words: &[u32],
-    max_sets: u32,
-) -> Result<CompactedModule, SetRemapError> {
+pub fn compact_descriptor_sets(words: &[u32], max_sets: u32) -> Result<CompactedModule, SetRemapError> {
     let raw = descriptor_sets_in(words)?;
     let set_map = build_set_map(&raw, max_sets)?;
     if is_identity(&set_map) {
@@ -229,10 +214,7 @@ pub fn compact_descriptor_sets(
 
 /// Compact several SPIR-V modules under one shared logical -> physical map.
 /// All-or-nothing: on any error no module is returned.
-pub fn compact_descriptor_sets_joint(
-    modules: &[&[u32]],
-    max_sets: u32,
-) -> Result<Vec<CompactedModule>, SetRemapError> {
+pub fn compact_descriptor_sets_joint(modules: &[&[u32]], max_sets: u32) -> Result<Vec<CompactedModule>, SetRemapError> {
     let set_map = build_joint_set_map(modules, max_sets)?;
     let changed = !is_identity(&set_map);
     let mut out = Vec::with_capacity(modules.len());
@@ -316,8 +298,7 @@ pub fn compact_translated_shaders_joint(
     let set_map = build_set_map(&union, max_sets)?;
 
     // Compute and validate every output before committing any mutation.
-    let mut staged: Vec<(Vec<u32>, Vec<crate::translator::BoundResource>)> =
-        Vec::with_capacity(shaders.len());
+    let mut staged: Vec<(Vec<u32>, Vec<crate::translator::BoundResource>)> = Vec::with_capacity(shaders.len());
     for shader in shaders.iter() {
         let spirv = apply_set_map(&shader.spirv, &set_map)?;
         validate_or_err(&spirv)?;
@@ -417,10 +398,7 @@ mod tests {
 
     #[test]
     fn malformed_modules_fail_closed() {
-        assert!(matches!(
-            descriptor_sets_in(&[]),
-            Err(SetRemapError::Malformed(_))
-        ));
+        assert!(matches!(descriptor_sets_in(&[]), Err(SetRemapError::Malformed(_))));
         assert!(matches!(
             descriptor_sets_in(&[0xDEAD_BEEF, 0, 0, 1, 0]),
             Err(SetRemapError::Malformed(_))
@@ -428,10 +406,7 @@ mod tests {
         // Truncated instruction: word_count runs past the end.
         let mut bad = synthetic(&[0]);
         bad[5] = (99 << 16) | OP_ENTRY_POINT;
-        assert!(matches!(
-            descriptor_sets_in(&bad),
-            Err(SetRemapError::Malformed(_))
-        ));
+        assert!(matches!(descriptor_sets_in(&bad), Err(SetRemapError::Malformed(_))));
     }
 
     /// Rewrite every DescriptorSet literal in a real module to `raw`, in
@@ -464,8 +439,7 @@ mod tests {
             }
         }
 
-        let map = compact_translated_shader(&mut shader, DEFAULT_MAX_DESCRIPTOR_SETS)
-            .expect("sparse shader compacts");
+        let map = compact_translated_shader(&mut shader, DEFAULT_MAX_DESCRIPTOR_SETS).expect("sparse shader compacts");
         assert_eq!(map.values().max(), Some(&(map.len() as u32 - 1)));
         assert!(map.values().all(|&phys| phys < 8), "physical sets 0..7: {map:?}");
         assert!(validate_spirv(&shader.spirv, false).valid, "compacted spirv-val clean");
@@ -512,11 +486,8 @@ mod tests {
             }
         }
 
-        let map = compact_translated_shaders_joint(
-            &mut [&mut vs, &mut ps],
-            DEFAULT_MAX_DESCRIPTOR_SETS,
-        )
-        .expect("joint compaction");
+        let map = compact_translated_shaders_joint(&mut [&mut vs, &mut ps], DEFAULT_MAX_DESCRIPTOR_SETS)
+            .expect("joint compaction");
         assert_eq!(
             map,
             BTreeMap::from([(1000, 0), (1001, 1)]),
@@ -528,18 +499,16 @@ mod tests {
         let ps_sets = descriptor_sets_in(&ps.spirv).unwrap();
         assert_eq!(vs_sets, BTreeSet::from([0]), "VS physical {vs_sets:?}");
         assert_eq!(ps_sets, BTreeSet::from([1]), "PS physical {ps_sets:?}");
-        assert!(
-            vs.bindings
-                .iter()
-                .filter(|b| b.vk_descriptor != VulkanDescriptorKind::PushConstants)
-                .all(|b| b.vk_set == 0)
-        );
-        assert!(
-            ps.bindings
-                .iter()
-                .filter(|b| b.vk_descriptor != VulkanDescriptorKind::PushConstants)
-                .all(|b| b.vk_set == 1)
-        );
+        assert!(vs
+            .bindings
+            .iter()
+            .filter(|b| b.vk_descriptor != VulkanDescriptorKind::PushConstants)
+            .all(|b| b.vk_set == 0));
+        assert!(ps
+            .bindings
+            .iter()
+            .filter(|b| b.vk_descriptor != VulkanDescriptorKind::PushConstants)
+            .all(|b| b.vk_set == 1));
 
         // Synthetic four-set union {0, 1001...} -> dense {0,1,2,3} under one map.
         let joint = build_joint_set_map(
@@ -556,11 +525,7 @@ mod tests {
         let before = vs.spirv.clone();
         let mut bad = vs.clone();
         bad.spirv = vec![0xDEAD_BEEF, 0, 0, 1, 0];
-        assert!(compact_translated_shaders_joint(
-            &mut [&mut vs, &mut bad],
-            DEFAULT_MAX_DESCRIPTOR_SETS
-        )
-        .is_err());
+        assert!(compact_translated_shaders_joint(&mut [&mut vs, &mut bad], DEFAULT_MAX_DESCRIPTOR_SETS).is_err());
         assert_eq!(vs.spirv, before, "first shader untouched when a sibling fails");
     }
 
@@ -588,11 +553,8 @@ mod tests {
         .unwrap();
         let vs_sparse = sparsify(&vs.spirv, &[1000]);
         let ps_sparse = sparsify(&ps.spirv, &[1001]);
-        let out = compact_descriptor_sets_joint(
-            &[&vs_sparse, &ps_sparse],
-            DEFAULT_MAX_DESCRIPTOR_SETS,
-        )
-        .expect("word-level joint compaction");
+        let out = compact_descriptor_sets_joint(&[&vs_sparse, &ps_sparse], DEFAULT_MAX_DESCRIPTOR_SETS)
+            .expect("word-level joint compaction");
         assert_eq!(out[0].set_map, out[1].set_map, "one shared map");
         assert_eq!(out[0].set_map, BTreeMap::from([(1000, 0), (1001, 1)]));
         assert!(out.iter().all(|m| m.changed));

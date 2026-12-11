@@ -7,36 +7,29 @@ use std::ptr;
 use ash::vk;
 
 use ark_swapchain_interop::cabi::{
-    ark_interop_abi_version, ark_interop_ack_skip_cleanup, ark_interop_begin_present,
-    ark_interop_begin_resize, ark_interop_complete_present, ark_interop_complete_resize,
-    ark_interop_create, ark_interop_destroy, ark_interop_get_mode, ark_interop_get_slate_handoff,
-    ark_interop_get_stats, ark_interop_report_device_removed, ark_interop_set_mode,
-    ark_interop_set_slate_handoff, ark_interop_try_arm_skip_cleanup, ark_interop_verify_luid,
-    ArkInteropConfigC, ArkInteropHandle, ArkInteropStatsC, ArkPresentDecisionC,
-    ARK_INTEROP_ERR_ABI_MISMATCH, ARK_INTEROP_ERR_DEVICE_REMOVED, ARK_INTEROP_ERR_INVALID_ARG,
-    ARK_INTEROP_ERR_LUID_MISMATCH, ARK_INTEROP_ERR_NULL_PTR, ARK_INTEROP_ERR_STALE_EPOCH,
-    ARK_INTEROP_OK, ARK_PRESENT_OUTCOME_DEVICE_REMOVED, ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR,
-    ARK_PRESENT_OUTCOME_IMPORT_FAILED, ARK_PRESENT_OUTCOME_OK,
+    ark_interop_abi_version, ark_interop_ack_skip_cleanup, ark_interop_begin_present, ark_interop_begin_resize,
+    ark_interop_complete_present, ark_interop_complete_resize, ark_interop_create, ark_interop_destroy,
+    ark_interop_get_mode, ark_interop_get_slate_handoff, ark_interop_get_stats, ark_interop_report_device_removed,
+    ark_interop_set_mode, ark_interop_set_slate_handoff, ark_interop_try_arm_skip_cleanup, ark_interop_verify_luid,
+    ArkInteropConfigC, ArkInteropHandle, ArkInteropStatsC, ArkPresentDecisionC, ARK_INTEROP_ERR_ABI_MISMATCH,
+    ARK_INTEROP_ERR_DEVICE_REMOVED, ARK_INTEROP_ERR_INVALID_ARG, ARK_INTEROP_ERR_LUID_MISMATCH,
+    ARK_INTEROP_ERR_NULL_PTR, ARK_INTEROP_ERR_STALE_EPOCH, ARK_INTEROP_OK, ARK_PRESENT_OUTCOME_DEVICE_REMOVED,
+    ARK_PRESENT_OUTCOME_HOST_RENDER_ERROR, ARK_PRESENT_OUTCOME_IMPORT_FAILED, ARK_PRESENT_OUTCOME_OK,
 };
 use ark_swapchain_interop::d3d11_export::{
-    D3d11ShareAccess, D3d11SlateSurfaceDesc, ExportedD3d11Surface, KeyedMutexProtocol,
-    KeyedMutexTracker,
+    D3d11ShareAccess, D3d11SlateSurfaceDesc, ExportedD3d11Surface, KeyedMutexProtocol, KeyedMutexTracker,
 };
-use ark_swapchain_interop::d3d12_export::{
-    generate_slate_test_pattern_rgba8, D3d12ExportSet, D3d12SlateSurfaceDesc,
-};
+use ark_swapchain_interop::d3d12_export::{generate_slate_test_pattern_rgba8, D3d12ExportSet, D3d12SlateSurfaceDesc};
 use ark_swapchain_interop::present_hook::{
     CutoverMode, FallbackReason, PresentDecision, PresentHookController, PresentOutcome,
 };
 use ark_swapchain_interop::vk_import::{
-    pick_external_memory_type_index, select_physical_device_by_luid, VkAdapterCandidate,
-    VkImportEpochTracker, VkImportedImageMeta, VK_EXT_EXTERNAL_MEMORY_WIN32,
-    VK_EXT_EXTERNAL_SEMAPHORE_WIN32,
+    pick_external_memory_type_index, select_physical_device_by_luid, VkAdapterCandidate, VkImportEpochTracker,
+    VkImportedImageMeta, VK_EXT_EXTERNAL_MEMORY_WIN32, VK_EXT_EXTERNAL_SEMAPHORE_WIN32,
 };
 use ark_swapchain_interop::{
-    dxgi_format, live_win32_handle_count, AdapterLuid, InteropError, InteropFormat,
-    OwnedWin32Handle, SharedHandleKind, SlateCompositeHandoff, ENGINE_FLAVOR_ASA_UE58,
-    ENGINE_FLAVOR_ASE_UE45, INTEROP_ABI_VERSION,
+    dxgi_format, live_win32_handle_count, AdapterLuid, InteropError, InteropFormat, OwnedWin32Handle, SharedHandleKind,
+    SlateCompositeHandoff, ENGINE_FLAVOR_ASA_UE58, ENGINE_FLAVOR_ASE_UE45, INTEROP_ABI_VERSION,
 };
 
 const RTX_3070_MOCK_LUID: AdapterLuid = AdapterLuid::from_parts(0x0001_2A4F, 0);
@@ -99,18 +92,14 @@ fn luid_strict_matching_and_fail_closed_selection() {
     no_ext_mem[1].has_external_memory_win32 = false;
     assert_eq!(
         select_physical_device_by_luid(&no_ext_mem, RTX_3070_MOCK_LUID),
-        Err(InteropError::MissingVulkanExtension(
-            VK_EXT_EXTERNAL_MEMORY_WIN32
-        ))
+        Err(InteropError::MissingVulkanExtension(VK_EXT_EXTERNAL_MEMORY_WIN32))
     );
 
     let mut no_ext_sem = candidates;
     no_ext_sem[1].has_external_semaphore_win32 = false;
     assert_eq!(
         select_physical_device_by_luid(&no_ext_sem, RTX_3070_MOCK_LUID),
-        Err(InteropError::MissingVulkanExtension(
-            VK_EXT_EXTERNAL_SEMAPHORE_WIN32
-        ))
+        Err(InteropError::MissingVulkanExtension(VK_EXT_EXTERNAL_SEMAPHORE_WIN32))
     );
 }
 
@@ -121,8 +110,7 @@ fn resize_epoch_invalidation_across_2_3_4_backbuffers() {
         .unwrap();
     ctrl.set_slate_ready(true);
     assert_eq!(
-        ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate)
-            .unwrap(),
+        ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate).unwrap(),
         CutoverMode::FullCutoverWithSlate
     );
 
@@ -171,10 +159,7 @@ fn resize_epoch_invalidation_across_2_3_4_backbuffers() {
     assert_eq!(tracker.invalidate_for_resize(tok2.epoch), 2);
     assert!(matches!(
         tracker.get_slot(1, 0),
-        Err(InteropError::ResizeEpochStale {
-            expected: 2,
-            actual: 1
-        })
+        Err(InteropError::ResizeEpochStale { expected: 2, actual: 1 })
     ));
 
     let geom = ctrl.complete_resize_buffers(tok2, true, true).unwrap();
@@ -205,10 +190,7 @@ fn resize_epoch_invalidation_across_2_3_4_backbuffers() {
     // Duplicate/replayed token completion fails closed with ResizeEpochStale.
     assert_eq!(
         ctrl.complete_resize_buffers(tok2, true, true),
-        Err(InteropError::ResizeEpochStale {
-            expected: 2,
-            actual: 2
-        })
+        Err(InteropError::ResizeEpochStale { expected: 2, actual: 2 })
     );
 
     // Resize 3 -> 2 backbuffers; passing old tok2 after epoch 3 started MUST fail.
@@ -218,10 +200,7 @@ fn resize_epoch_invalidation_across_2_3_4_backbuffers() {
     assert_eq!(tok3.epoch, 3);
     assert_eq!(
         ctrl.complete_resize_buffers(tok2, true, true),
-        Err(InteropError::ResizeEpochStale {
-            expected: 3,
-            actual: 2
-        })
+        Err(InteropError::ResizeEpochStale { expected: 3, actual: 2 })
     );
     let geom3 = ctrl.complete_resize_buffers(tok3, true, true).unwrap();
     assert_eq!(geom3.buffer_count, 2);
@@ -264,8 +243,7 @@ fn hot_toggle_transitions_skip_cleanup_and_automatic_fail_closed() {
 
     ctrl.set_slate_ready(true);
     assert_eq!(
-        ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate)
-            .unwrap(),
+        ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate).unwrap(),
         CutoverMode::FullCutoverWithSlate
     );
     assert!(ctrl.should_skip_ue_3d());
@@ -287,14 +265,10 @@ fn hot_toggle_transitions_skip_cleanup_and_automatic_fail_closed() {
     ctrl.complete_present(PresentOutcome::ImportFailed);
     assert_eq!(ctrl.active_mode(), CutoverMode::StockUe);
     assert!(!ctrl.should_skip_ue_3d());
-    assert_eq!(
-        ctrl.stats().last_fallback_reason,
-        FallbackReason::ImportFailed as u32
-    );
+    assert_eq!(ctrl.stats().last_fallback_reason, FallbackReason::ImportFailed as u32);
 
     // Re-enable FullCutover, then trigger DeviceRemoved -> latched until explicit reset recovery.
-    ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate)
-        .unwrap();
+    ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate).unwrap();
     ctrl.complete_present(PresentOutcome::DeviceRemoved);
     assert_eq!(ctrl.active_mode(), CutoverMode::StockUe);
     assert!(ctrl.stats().device_removed);
@@ -308,8 +282,7 @@ fn hot_toggle_transitions_skip_cleanup_and_automatic_fail_closed() {
         .unwrap();
     ctrl.set_slate_ready(true);
     assert_eq!(
-        ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate)
-            .unwrap(),
+        ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate).unwrap(),
         CutoverMode::FullCutoverWithSlate
     );
 }
@@ -379,16 +352,12 @@ fn raii_handle_teardown_zero_leaks_across_five_resize_cycles() {
     // D3D11 ASE mock surface RAII check as well.
     let d3d11_desc = D3d11SlateSurfaceDesc::slate_rgba8_read_only(1920, 1080, true).unwrap();
     {
-        let surf =
-            ExportedD3d11Surface::new_mock(&d3d11_desc, RTX_3070_MOCK_LUID, 1, 0x5500).unwrap();
+        let surf = ExportedD3d11Surface::new_mock(&d3d11_desc, RTX_3070_MOCK_LUID, 1, 0x5500).unwrap();
         assert_eq!(live_win32_handle_count(), baseline + 1);
         assert_eq!(surf.access, D3d11ShareAccess::ReadOnly);
         let handoff = surf.as_slate_handoff();
         handoff.validate().unwrap();
-        assert_ne!(
-            handoff.flags & SlateCompositeHandoff::FLAG_D3D11_KEYED_MUTEX,
-            0
-        );
+        assert_ne!(handoff.flags & SlateCompositeHandoff::FLAG_D3D11_KEYED_MUTEX, 0);
     }
     assert_eq!(live_win32_handle_count(), baseline);
 }
@@ -416,16 +385,8 @@ fn d3d11_keyed_mutex_ping_pong_and_format_helpers() {
     for (dxgi, vk_fmt, bpp) in [
         (dxgi_format::R8G8B8A8_UNORM, vk::Format::R8G8B8A8_UNORM, 4),
         (dxgi_format::B8G8R8A8_UNORM, vk::Format::B8G8R8A8_UNORM, 4),
-        (
-            dxgi_format::R10G10B10A2_UNORM,
-            vk::Format::A2B10G10R10_UNORM_PACK32,
-            4,
-        ),
-        (
-            dxgi_format::R16G16B16A16_FLOAT,
-            vk::Format::R16G16B16A16_SFLOAT,
-            8,
-        ),
+        (dxgi_format::R10G10B10A2_UNORM, vk::Format::A2B10G10R10_UNORM_PACK32, 4),
+        (dxgi_format::R16G16B16A16_FLOAT, vk::Format::R16G16B16A16_SFLOAT, 8),
     ] {
         let f = InteropFormat::from_dxgi(dxgi).unwrap();
         assert_eq!(f.as_vk(), vk_fmt);
@@ -458,13 +419,7 @@ fn vulkan_external_memory_type_picker_prefers_device_local() {
         vk::MemoryPropertyFlags::HOST_VISIBLE | vk::MemoryPropertyFlags::HOST_COHERENT;
 
     // Both type 0 and type 1 compatible -> prefers DEVICE_LOCAL (index 1).
-    let picked = pick_external_memory_type_index(
-        &mem_props,
-        0b011,
-        0b011,
-        vk::MemoryPropertyFlags::empty(),
-    )
-    .unwrap();
+    let picked = pick_external_memory_type_index(&mem_props, 0b011, 0b011, vk::MemoryPropertyFlags::empty()).unwrap();
     assert_eq!(picked, 1);
 
     // Disjoint masks -> NoMatchingMemoryType.
@@ -502,42 +457,22 @@ fn cabi_layout_validation_and_full_lifecycle() {
         assert_eq!(ark_interop_get_mode(ptr::null()), 0);
 
         let mut handle: *mut ArkInteropHandle = ptr::null_mut();
-        let mut bad_cfg = ArkInteropConfigC::new(
-            ENGINE_FLAVOR_ASA_UE58,
-            1920,
-            1080,
-            3,
-            dxgi_format::R8G8B8A8_UNORM,
-        );
+        let mut bad_cfg = ArkInteropConfigC::new(ENGINE_FLAVOR_ASA_UE58, 1920, 1080, 3, dxgi_format::R8G8B8A8_UNORM);
         bad_cfg.magic = 0x1234_5678;
-        assert_eq!(
-            ark_interop_create(&bad_cfg, &mut handle),
-            ARK_INTEROP_ERR_ABI_MISMATCH
-        );
+        assert_eq!(ark_interop_create(&bad_cfg, &mut handle), ARK_INTEROP_ERR_ABI_MISMATCH);
         assert!(handle.is_null());
 
         bad_cfg.magic = ark_swapchain_interop::INTEROP_ABI_MAGIC;
         bad_cfg.abi_version = 999;
-        assert_eq!(
-            ark_interop_create(&bad_cfg, &mut handle),
-            ARK_INTEROP_ERR_ABI_MISMATCH
-        );
+        assert_eq!(ark_interop_create(&bad_cfg, &mut handle), ARK_INTEROP_ERR_ABI_MISMATCH);
 
         bad_cfg.abi_version = INTEROP_ABI_VERSION;
         bad_cfg.engine_flavor = 77;
-        assert_eq!(
-            ark_interop_create(&bad_cfg, &mut handle),
-            ARK_INTEROP_ERR_INVALID_ARG
-        );
+        assert_eq!(ark_interop_create(&bad_cfg, &mut handle), ARK_INTEROP_ERR_INVALID_ARG);
 
         // LUID mismatch during create fails closed.
-        let mut mismatch_cfg = ArkInteropConfigC::new(
-            ENGINE_FLAVOR_ASA_UE58,
-            1920,
-            1080,
-            3,
-            dxgi_format::R8G8B8A8_UNORM,
-        );
+        let mut mismatch_cfg =
+            ArkInteropConfigC::new(ENGINE_FLAVOR_ASA_UE58, 1920, 1080, 3, dxgi_format::R8G8B8A8_UNORM);
         mismatch_cfg.d3d_adapter_luid = RTX_3070_MOCK_LUID.to_u64();
         mismatch_cfg.vk_adapter_luid = IGPU_MOCK_LUID.to_u64();
         assert_eq!(
@@ -546,13 +481,7 @@ fn cabi_layout_validation_and_full_lifecycle() {
         );
 
         // Valid ASA DX12 lifecycle.
-        let mut ok_cfg = ArkInteropConfigC::new(
-            ENGINE_FLAVOR_ASA_UE58,
-            1920,
-            1080,
-            3,
-            dxgi_format::R8G8B8A8_UNORM,
-        );
+        let mut ok_cfg = ArkInteropConfigC::new(ENGINE_FLAVOR_ASA_UE58, 1920, 1080, 3, dxgi_format::R8G8B8A8_UNORM);
         ok_cfg.d3d_adapter_luid = RTX_3070_MOCK_LUID.to_u64();
         ok_cfg.vk_adapter_luid = RTX_3070_MOCK_LUID.to_u64();
         assert_eq!(ark_interop_create(&ok_cfg, &mut handle), ARK_INTEROP_OK);
@@ -568,20 +497,14 @@ fn cabi_layout_validation_and_full_lifecycle() {
         );
         assert_eq!(ark_interop_set_slate_handoff(handle, &slate), ARK_INTEROP_OK);
         let mut read_slate = SlateCompositeHandoff::default();
-        assert_eq!(
-            ark_interop_get_slate_handoff(handle, &mut read_slate),
-            ARK_INTEROP_OK
-        );
+        assert_eq!(ark_interop_get_slate_handoff(handle, &mut read_slate), ARK_INTEROP_OK);
         assert_eq!(read_slate, slate);
 
         assert_eq!(
             ark_interop_set_mode(handle, CutoverMode::FullCutoverWithSlate as u32),
             ARK_INTEROP_OK
         );
-        assert_eq!(
-            ark_interop_get_mode(handle),
-            CutoverMode::FullCutoverWithSlate as u32
-        );
+        assert_eq!(ark_interop_get_mode(handle), CutoverMode::FullCutoverWithSlate as u32);
         assert_eq!(ark_interop_try_arm_skip_cleanup(handle), 1);
 
         let mut dec = ArkPresentDecisionC::default();
@@ -598,14 +521,7 @@ fn cabi_layout_validation_and_full_lifecycle() {
         // ResizeBuffers 3 -> 2 buffers via C-ABI.
         let mut new_epoch = 0u64;
         assert_eq!(
-            ark_interop_begin_resize(
-                handle,
-                1280,
-                720,
-                2,
-                dxgi_format::R8G8B8A8_UNORM,
-                &mut new_epoch
-            ),
+            ark_interop_begin_resize(handle, 1280, 720, 2, dxgi_format::R8G8B8A8_UNORM, &mut new_epoch),
             ARK_INTEROP_OK
         );
         assert_eq!(new_epoch, 2);
@@ -619,10 +535,7 @@ fn cabi_layout_validation_and_full_lifecycle() {
             ark_interop_complete_resize(handle, 99, 1, 1),
             ARK_INTEROP_ERR_STALE_EPOCH
         );
-        assert_eq!(
-            ark_interop_complete_resize(handle, new_epoch, 1, 1),
-            ARK_INTEROP_OK
-        );
+        assert_eq!(ark_interop_complete_resize(handle, new_epoch, 1, 1), ARK_INTEROP_OK);
 
         // Host render error & import failure both fall back cleanly to StockUe.
         assert_eq!(
@@ -667,20 +580,10 @@ fn cabi_layout_validation_and_full_lifecycle() {
 
         // ASE D3D11 flavor create + verify_luid check.
         let mut ase_handle: *mut ArkInteropHandle = ptr::null_mut();
-        let ase_cfg = ArkInteropConfigC::new(
-            ENGINE_FLAVOR_ASE_UE45,
-            1920,
-            1080,
-            2,
-            dxgi_format::B8G8R8A8_UNORM,
-        );
+        let ase_cfg = ArkInteropConfigC::new(ENGINE_FLAVOR_ASE_UE45, 1920, 1080, 2, dxgi_format::B8G8R8A8_UNORM);
         assert_eq!(ark_interop_create(&ase_cfg, &mut ase_handle), ARK_INTEROP_OK);
         assert_eq!(
-            ark_interop_verify_luid(
-                ase_handle,
-                RTX_3070_MOCK_LUID.to_u64(),
-                RTX_3070_MOCK_LUID.to_u64()
-            ),
+            ark_interop_verify_luid(ase_handle, RTX_3070_MOCK_LUID.to_u64(), RTX_3070_MOCK_LUID.to_u64()),
             ARK_INTEROP_OK
         );
         assert_eq!(
@@ -726,18 +629,14 @@ fn validation_edge_cases_and_resize_failure_fail_closed() {
     ctrl.verify_adapter_luid(RTX_3070_MOCK_LUID, RTX_3070_MOCK_LUID)
         .unwrap();
     ctrl.set_slate_ready(true);
-    ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate)
-        .unwrap();
+    ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate).unwrap();
 
     let tok = ctrl
         .begin_resize_buffers(1280, 720, 2, InteropFormat::R8G8B8A8Unorm)
         .unwrap();
     assert!(ctrl.complete_resize_buffers(tok, false, true).is_err());
     assert_eq!(ctrl.active_mode(), CutoverMode::StockUe);
-    assert_eq!(
-        ctrl.stats().last_fallback_reason,
-        FallbackReason::ResizeFailed as u32
-    );
+    assert_eq!(ctrl.stats().last_fallback_reason, FallbackReason::ResizeFailed as u32);
 
     ctrl.set_hot_toggle(CutoverMode::ShadowPreview).unwrap();
     let tok2 = ctrl
@@ -756,14 +655,11 @@ fn concurrent_lock_free_present_resize_and_hot_toggle_stress() {
     use std::sync::Arc;
     use std::thread;
 
-    let ctrl = Arc::new(
-        PresentHookController::new(1920, 1080, 3, InteropFormat::R8G8B8A8Unorm).unwrap(),
-    );
+    let ctrl = Arc::new(PresentHookController::new(1920, 1080, 3, InteropFormat::R8G8B8A8Unorm).unwrap());
     ctrl.verify_adapter_luid(RTX_3070_MOCK_LUID, RTX_3070_MOCK_LUID)
         .unwrap();
     ctrl.set_slate_ready(true);
-    ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate)
-        .unwrap();
+    ctrl.set_hot_toggle(CutoverMode::FullCutoverWithSlate).unwrap();
 
     let c1 = Arc::clone(&ctrl);
     let present_thread = thread::spawn(move || {
@@ -798,14 +694,8 @@ fn concurrent_lock_free_present_resize_and_hot_toggle_stress() {
     let c3 = Arc::clone(&ctrl);
     let resize_thread = thread::spawn(move || {
         for i in 0..100u32 {
-            let (w, h, bufs) = if i % 2 == 0 {
-                (2560, 1440, 3)
-            } else {
-                (1920, 1080, 2)
-            };
-            if let Ok(tok) =
-                c3.begin_resize_buffers(w, h, bufs, InteropFormat::R8G8B8A8Unorm)
-            {
+            let (w, h, bufs) = if i % 2 == 0 { (2560, 1440, 3) } else { (1920, 1080, 2) };
+            if let Ok(tok) = c3.begin_resize_buffers(w, h, bufs, InteropFormat::R8G8B8A8Unorm) {
                 let _ = c3.complete_resize_buffers(tok, true, true);
                 c3.set_slate_ready(true);
             }
@@ -821,4 +711,3 @@ fn concurrent_lock_free_present_resize_and_hot_toggle_stress() {
     assert_eq!(stats.resize_epoch, 101);
     assert!(!stats.resize_in_progress);
 }
-

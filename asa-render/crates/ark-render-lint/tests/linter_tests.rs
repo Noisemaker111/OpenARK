@@ -1,28 +1,23 @@
 #![forbid(unsafe_code)]
 
 use ark_render_lint::audit::{
-    strip_wgsl_comments, verify_wgsl_normal_y_code, ChannelStatus, ClutterReferenceSource,
-    EvidenceStatus, MapNameSource, MaterialBindingProvenance, MeshGeometrySource,
-    NormalYConvention, PresentOutcome, RealShaderCutoverTelemetry, RealShaderPassReceipt,
-    RealShaderReceiptsFile, RenderParityAudit, ShaderCheckProvenance, StrictParityAudit,
-    TangentProvenance, TextureAuditStatus, TextureDimsProvenance, TypedSlateFormat,
-    WeightmapSource, SCENE_LIGHTING_HAS_SUN,
+    strip_wgsl_comments, verify_wgsl_normal_y_code, ChannelStatus, ClutterReferenceSource, EvidenceStatus,
+    MapNameSource, MaterialBindingProvenance, MeshGeometrySource, NormalYConvention, PresentOutcome,
+    RealShaderCutoverTelemetry, RealShaderPassReceipt, RealShaderReceiptsFile, RenderParityAudit,
+    ShaderCheckProvenance, StrictParityAudit, TangentProvenance, TextureAuditStatus, TextureDimsProvenance,
+    TypedSlateFormat, WeightmapSource, SCENE_LIGHTING_HAS_SUN,
 };
 use ark_render_lint::fixtures::{
-    clean_1to1_scene_fixture, clean_strict_1to1_scene_fixture, phase_2e_ps2_scene_fixture,
-    phase_2e_ps2_strict_fixture,
+    clean_1to1_scene_fixture, clean_strict_1to1_scene_fixture, phase_2e_ps2_scene_fixture, phase_2e_ps2_strict_fixture,
 };
-use ark_render_lint::pixel_diff::{
-    evaluate_pixel_diff, PixelDiffInput, PixelDiffThresholds, RgbImage,
-};
+use ark_render_lint::pixel_diff::{evaluate_pixel_diff, PixelDiffInput, PixelDiffThresholds, RgbImage};
 use ark_render_lint::report::{format_human_report, format_json_report, format_sdk_verification};
 use ark_render_lint::rules::{
-    explain_code, lint_audit, lint_missing_real_shader_receipts, lint_real_shader_receipts,
-    lint_strict_audit, Pillar, Severity, RULE_CATALOG,
+    explain_code, lint_audit, lint_missing_real_shader_receipts, lint_real_shader_receipts, lint_strict_audit, Pillar,
+    Severity, RULE_CATALOG,
 };
 use ark_render_lint::ue5_scene_truth::{
-    discover_sdk_client_path, verify_against_sdk_file, verify_against_sdk_json, ALL_CLASS_LAYOUTS,
-    ALL_REFLECTED_FIELDS,
+    discover_sdk_client_path, verify_against_sdk_file, verify_against_sdk_json, ALL_CLASS_LAYOUTS, ALL_REFLECTED_FIELDS,
 };
 use std::process::Command;
 
@@ -69,8 +64,16 @@ fn make_textured_image(w: u32, h: u32) -> RgbImage {
 fn clean_legacy_and_strict_fixtures_pass_zero_errors_zero_warnings() {
     let legacy = clean_1to1_scene_fixture();
     let legacy_res = lint_audit(&legacy);
-    assert_eq!(legacy_res.error_count, 0, "unexpected errors: {:?}", legacy_res.diagnostics);
-    assert_eq!(legacy_res.warning_count, 0, "unexpected warnings: {:?}", legacy_res.diagnostics);
+    assert_eq!(
+        legacy_res.error_count, 0,
+        "unexpected errors: {:?}",
+        legacy_res.diagnostics
+    );
+    assert_eq!(
+        legacy_res.warning_count, 0,
+        "unexpected warnings: {:?}",
+        legacy_res.diagnostics
+    );
     assert!(legacy_res.pillar_summary.iter().all(|p| p.status == "PASS"));
 
     let json_v1 = serde_json::to_string_pretty(&legacy).expect("serialize v1");
@@ -79,8 +82,16 @@ fn clean_legacy_and_strict_fixtures_pass_zero_errors_zero_warnings() {
 
     let strict = clean_strict_1to1_scene_fixture();
     let strict_res = lint_strict_audit(&strict, None);
-    assert_eq!(strict_res.error_count, 0, "unexpected strict errors: {:?}", strict_res.diagnostics);
-    assert_eq!(strict_res.warning_count, 0, "unexpected strict warnings: {:?}", strict_res.diagnostics);
+    assert_eq!(
+        strict_res.error_count, 0,
+        "unexpected strict errors: {:?}",
+        strict_res.diagnostics
+    );
+    assert_eq!(
+        strict_res.warning_count, 0,
+        "unexpected strict warnings: {:?}",
+        strict_res.diagnostics
+    );
     // VisualPixelDiff must show SKIP (never fake PASS) when PNGs were not supplied!
     let px_pillar = strict_res
         .pillar_summary
@@ -188,15 +199,15 @@ fn e009_rejects_omitted_json_sections_instead_of_empty_pass() {
 
     let res = lint_strict_audit(&parsed, None);
     assert!(res.has_errors());
-    let e009 = res.diagnostics.iter().find(|d| d.code == "E009").expect("E009 must fire");
+    let e009 = res
+        .diagnostics
+        .iter()
+        .find(|d| d.code == "E009")
+        .expect("E009 must fire");
     assert_eq!(e009.offenders.len(), 7);
     // Omitted pillars must report NO_EVIDENCE, never fake PASS!
     for p in &res.pillar_summary {
-        assert_ne!(
-            p.status, "PASS",
-            "omitted pillar {:?} must never report PASS",
-            p.pillar
-        );
+        assert_ne!(p.status, "PASS", "omitted pillar {:?} must never report PASS", p.pillar);
     }
 }
 
@@ -217,7 +228,10 @@ fn e009_allows_proven_absent_with_reason_and_rejects_blank_or_empty_array() {
     audit.section_evidence.landscape = EvidenceStatus::ProvenAbsent {
         reason: "Indoor cave test level has zero ALandscape actors in UWorld".to_string(),
     };
-    assert_eq!(strict_codes_with_severity(&audit, Severity::Error), Vec::<String>::new());
+    assert_eq!(
+        strict_codes_with_severity(&audit, Severity::Error),
+        Vec::<String>::new()
+    );
 
     // Hardcoded DefaultFallback map_name -> E009!
     audit.map_name_source = Some(MapNameSource::DefaultFallback);
@@ -349,18 +363,12 @@ fn e006_requires_presence_flags_and_rejects_post_shader_clamps_and_fallback_over
 
     // Unverified post-shader clamps -> FAIL!
     let mut a4 = clean_strict_1to1_scene_fixture();
-    a4.scene_lighting
-        .as_mut()
-        .unwrap()
-        .post_shader_clamps_verified_none = None;
+    a4.scene_lighting.as_mut().unwrap().post_shader_clamps_verified_none = None;
     assert_eq!(strict_codes_with_severity(&a4, Severity::Error), vec!["E006"]);
 
     // Overwritten UE truth from Vulkan fallback -> FAIL!
     let mut a5 = clean_strict_1to1_scene_fixture();
-    a5.scene_lighting
-        .as_mut()
-        .unwrap()
-        .ue_truth_overwritten_from_fallback = Some(true);
+    a5.scene_lighting.as_mut().unwrap().ue_truth_overwritten_from_fallback = Some(true);
     assert_eq!(strict_codes_with_severity(&a5, Severity::Error), vec!["E006"]);
 }
 
@@ -373,7 +381,13 @@ fn e007_requires_same_frame_composition_receipt_not_historical_counter() {
 
     // Stale frame_index in receipt -> FAIL!
     let mut a2 = clean_strict_1to1_scene_fixture();
-    a2.cutover.as_mut().unwrap().composition_receipt.as_mut().unwrap().frame_index = 999;
+    a2.cutover
+        .as_mut()
+        .unwrap()
+        .composition_receipt
+        .as_mut()
+        .unwrap()
+        .frame_index = 999;
     assert_eq!(strict_codes_with_severity(&a2, Severity::Error), vec!["E007"]);
 
     // Host-invented without client telemetry -> FAIL!
@@ -407,16 +421,11 @@ fn e008_rejects_comment_based_wgsl_normal_check_and_hardcoded_srgb_and_struct_si
         }
     "#;
     assert!(!strip_wgsl_comments(comment_spoof).contains("DirectX"));
-    assert_eq!(
-        verify_wgsl_normal_y_code(comment_spoof),
-        NormalYConvention::OpenGLPlusY
-    );
+    assert_eq!(verify_wgsl_normal_y_code(comment_spoof), NormalYConvention::OpenGLPlusY);
 
-    let real_flip = "fn f(v: vec2<f32>) -> vec3<f32> { var xy = v * 2.0 - 1.0; xy.y = -xy.y; return vec3<f32>(xy, 1.0); }";
-    assert_eq!(
-        verify_wgsl_normal_y_code(real_flip),
-        NormalYConvention::DirectXMinusY
-    );
+    let real_flip =
+        "fn f(v: vec2<f32>) -> vec3<f32> { var xy = v * 2.0 - 1.0; xy.y = -xy.y; return vec3<f32>(xy, 1.0); }";
+    assert_eq!(verify_wgsl_normal_y_code(real_flip), NormalYConvention::DirectXMinusY);
 
     // Comment-spoofed WGSL excerpt fails strict E008!
     let mut a1 = clean_strict_1to1_scene_fixture();
@@ -431,10 +440,8 @@ fn e008_rejects_comment_based_wgsl_normal_check_and_hardcoded_srgb_and_struct_si
 
     // Hardcoded `true` sRGB flags fail strict E008!
     let mut a3 = clean_strict_1to1_scene_fixture();
-    a3.shader_invariants.as_mut().unwrap().srgb_albedo_provenance =
-        Some(ShaderCheckProvenance::HardcodedConstant);
-    a3.shader_invariants.as_mut().unwrap().linear_orm_provenance =
-        Some(ShaderCheckProvenance::HardcodedConstant);
+    a3.shader_invariants.as_mut().unwrap().srgb_albedo_provenance = Some(ShaderCheckProvenance::HardcodedConstant);
+    a3.shader_invariants.as_mut().unwrap().linear_orm_provenance = Some(ShaderCheckProvenance::HardcodedConstant);
     let res3 = lint_strict_audit(&a3, None);
     assert_eq!(res3.error_count, 1);
     assert_eq!(res3.diagnostics[0].code, "E008");
@@ -539,10 +546,7 @@ fn e010_detects_blurry_tile_blown_out_obelisk_and_baseline_regression() {
         "expected low HFx blur in tile(5,6), got {}",
         shadow_tile.metrics.hf_ratio
     );
-    assert!(shadow_tile
-        .failure_reasons
-        .iter()
-        .any(|r| r.contains("blurry")));
+    assert!(shadow_tile.failure_reasons.iter().any(|r| r.contains("blurry")));
 
     let noisy_tile = report.tiles.iter().find(|t| t.col == 6 && t.row == 2).unwrap();
     assert!(noisy_tile.failed);
@@ -551,10 +555,7 @@ fn e010_detects_blurry_tile_blown_out_obelisk_and_baseline_regression() {
         "expected high HFx noise in tile(6,2), got {}",
         noisy_tile.metrics.hf_ratio
     );
-    assert!(noisy_tile
-        .failure_reasons
-        .iter()
-        .any(|r| r.contains("noisy")));
+    assert!(noisy_tile.failure_reasons.iter().any(|r| r.contains("noisy")));
 
     let base = report.baseline.as_ref().unwrap();
     assert!(!base.regressions.is_empty());
@@ -615,8 +616,8 @@ fn w001_through_w006_fire_independently_without_errors() {
 fn explain_catalog_covers_all_16_rules() {
     assert_eq!(RULE_CATALOG.len(), 16);
     for code in [
-        "E001", "E002", "E003", "E004", "E005", "E006", "E007", "E008", "E009", "E010", "W001",
-        "W002", "W003", "W004", "W005", "W006",
+        "E001", "E002", "E003", "E004", "E005", "E006", "E007", "E008", "E009", "E010", "W001", "W002", "W003", "W004",
+        "W005", "W006",
     ] {
         let exp = explain_code(code).unwrap_or_else(|| panic!("missing explanation for {code}"));
         assert_eq!(exp.code, code);
@@ -832,11 +833,7 @@ fn cli_check_strict_pixel_diff_and_missing_audit_exit_codes() {
             },
         ],
     };
-    std::fs::write(
-        &receipts_path,
-        serde_json::to_string_pretty(&valid_receipts).unwrap(),
-    )
-    .unwrap();
+    std::fs::write(&receipts_path, serde_json::to_string_pretty(&valid_receipts).unwrap()).unwrap();
 
     let out_real_ok = Command::new(bin)
         .args([
@@ -907,18 +904,25 @@ fn pixel_input(native: RgbImage, vulkan: RgbImage) -> PixelDiffInput {
 fn e010_rejects_zero_size_truncated_and_mismatched_images_without_panicking() {
     // Hand-built 0x0 (pub fields bypass from_rgb): previously scored as a
     // perfect match (empty region => delta 0, SSIM 1.0). Must Err, not PASS.
-    let zero = RgbImage { width: 0, height: 0, rgb: Vec::new() };
+    let zero = RgbImage {
+        width: 0,
+        height: 0,
+        rgb: Vec::new(),
+    };
     let err = evaluate_pixel_diff(&pixel_input(zero.clone(), zero)).unwrap_err();
     assert!(err.contains("zero"), "zero-size must fail closed: {err}");
 
     // Truncated buffer (pub fields): previously panicked indexing img.rgb.
-    let truncated = RgbImage { width: 4, height: 4, rgb: vec![0u8; 10] };
+    let truncated = RgbImage {
+        width: 4,
+        height: 4,
+        rgb: vec![0u8; 10],
+    };
     let err = evaluate_pixel_diff(&pixel_input(truncated, solid_image(4, 4, 0))).unwrap_err();
     assert!(err.contains("does not match"), "truncated buffer must Err: {err}");
 
     // Dimension mismatch (including baseline) must Err, never compare.
-    let err = evaluate_pixel_diff(&pixel_input(solid_image(8, 8, 0), solid_image(16, 16, 0)))
-        .unwrap_err();
+    let err = evaluate_pixel_diff(&pixel_input(solid_image(8, 8, 0), solid_image(16, 16, 0))).unwrap_err();
     assert!(err.contains("dimension mismatch"), "{err}");
     let mut with_bad_baseline = pixel_input(solid_image(16, 16, 7), solid_image(16, 16, 7));
     with_bad_baseline.baseline = Some(("base.png".to_string(), solid_image(8, 8, 7)));
@@ -952,16 +956,33 @@ fn e010_identical_tiny_images_pass_with_finite_metrics() {
     for (w, h) in [(1u32, 1u32), (4, 4), (7, 7), (8, 8), (3, 5)] {
         let img = make_textured_image(w, h);
         let report = evaluate_pixel_diff(&pixel_input(img.clone(), img)).unwrap();
-        assert!(!report.has_failures(), "{w}x{h} identical must PASS: {:?}", report.whole_frame);
+        assert!(
+            !report.has_failures(),
+            "{w}x{h} identical must PASS: {:?}",
+            report.whole_frame
+        );
         let m = &report.whole_frame;
         assert_eq!(m.delta_e_mean, 0.0, "{w}x{h}");
         assert_eq!(m.ssim, 1.0, "{w}x{h}");
-        for v in [m.delta_e_mean, m.delta_e_p95, m.delta_e_max, m.ssim, m.luma_hist_jsd,
-                  m.chroma_hist_jsd, m.hf_ratio, m.hf_native, m.hf_vulkan, m.luma_mean_delta,
-                  m.highlight_clip_delta_pct] {
+        for v in [
+            m.delta_e_mean,
+            m.delta_e_p95,
+            m.delta_e_max,
+            m.ssim,
+            m.luma_hist_jsd,
+            m.chroma_hist_jsd,
+            m.hf_ratio,
+            m.hf_native,
+            m.hf_vulkan,
+            m.luma_mean_delta,
+            m.highlight_clip_delta_pct,
+        ] {
             assert!(v.is_finite(), "{w}x{h} metric must be finite, got {v}");
         }
-        assert!(report.tiles.iter().all(|t| t.metrics.ssim.is_finite() && t.metrics.hf_ratio.is_finite()));
+        assert!(report
+            .tiles
+            .iter()
+            .all(|t| t.metrics.ssim.is_finite() && t.metrics.hf_ratio.is_finite()));
     }
 }
 
@@ -970,7 +991,11 @@ fn e010_inverted_and_solid_color_shift_always_fail() {
     // All-black vs all-white: maximal luma/chroma divergence.
     let report = evaluate_pixel_diff(&pixel_input(solid_image(64, 64, 0), solid_image(64, 64, 255))).unwrap();
     assert!(report.has_failures(), "black vs white must fail E010");
-    assert!(report.whole_frame.delta_e_mean > 50.0, "deltaE={}", report.whole_frame.delta_e_mean);
+    assert!(
+        report.whole_frame.delta_e_mean > 50.0,
+        "deltaE={}",
+        report.whole_frame.delta_e_mean
+    );
     assert!(report.whole_frame.ssim < 0.5, "ssim={}", report.whole_frame.ssim);
 
     // Photometric inversion of a textured frame.
@@ -1016,25 +1041,33 @@ fn e006_nan_sun_dir_sun_color_cloud_and_exposure_fail_closed() {
     // NaN sun_dir: angle was NaN and the drift entry was silently skipped.
     let mut a1 = clean_strict_1to1_scene_fixture();
     a1.scene_lighting.as_mut().unwrap().ue_truth.sun_dir[0] = f32::NAN;
-    assert!(strict_codes_with_severity(&a1, Severity::Error).contains(&"E006".to_string()),
-        "NaN sun_dir must fail E006");
+    assert!(
+        strict_codes_with_severity(&a1, Severity::Error).contains(&"E006".to_string()),
+        "NaN sun_dir must fail E006"
+    );
 
     // NaN sun_color channel: f64::max(NaN, x) == x masked it when others matched.
     let mut a2 = clean_strict_1to1_scene_fixture();
     a2.scene_lighting.as_mut().unwrap().vulkan_uniforms.sun_color = [f32::NAN, 0.94, 0.84];
-    assert!(strict_codes_with_severity(&a2, Severity::Error).contains(&"E006".to_string()),
-        "NaN sun_color must fail E006");
+    assert!(
+        strict_codes_with_severity(&a2, Severity::Error).contains(&"E006".to_string()),
+        "NaN sun_color must fail E006"
+    );
 
     // NaN cloud extent / exposure: (NaN - x).abs() ratio NaN > 1.0 is false.
     let mut a3 = clean_strict_1to1_scene_fixture();
     a3.scene_lighting.as_mut().unwrap().vulkan_uniforms.cloud_bottom_km = f32::NAN;
-    assert!(strict_codes_with_severity(&a3, Severity::Error).contains(&"E006".to_string()),
-        "NaN cloud_bottom_km must fail E006");
+    assert!(
+        strict_codes_with_severity(&a3, Severity::Error).contains(&"E006".to_string()),
+        "NaN cloud_bottom_km must fail E006"
+    );
 
     let mut a4 = clean_strict_1to1_scene_fixture();
     a4.scene_lighting.as_mut().unwrap().vulkan_uniforms.exposure_ev100 = f32::INFINITY;
-    assert!(strict_codes_with_severity(&a4, Severity::Error).contains(&"E006".to_string()),
-        "Inf exposure_ev100 must fail E006");
+    assert!(
+        strict_codes_with_severity(&a4, Severity::Error).contains(&"E006".to_string()),
+        "Inf exposure_ev100 must fail E006"
+    );
 }
 
 #[test]

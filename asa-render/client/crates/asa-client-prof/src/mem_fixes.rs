@@ -319,8 +319,7 @@ pub const ALL_CLIENT_BYTE_PATCHES: &[ClientBytePatch] = &[
 /// `42.5 MB` (up to `334 MB` across 4 nav agents) for empty nav tile slots.
 pub const DT_NAVMESH_INIT_RVA: u32 = 0x04CE_E1C0;
 pub const DT_NAVMESH_INIT_PROLOGUE: &[u8] = &[
-    0x48, 0x89, 0x5C, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0x28, 0x02, 0x48, 0x8B,
-    0xD9, 0x0F, 0x11, 0x01,
+    0x48, 0x89, 0x5C, 0x24, 0x20, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x0F, 0x28, 0x02, 0x48, 0x8B, 0xD9, 0x0F, 0x11, 0x01,
 ];
 pub const DT_NAVMESH_MAX_TILES_CAP: i32 = 8192;
 
@@ -428,11 +427,7 @@ mod win_mem_fixes {
             fl_new_protect: u32,
             lpfl_old_protect: *mut u32,
         ) -> i32;
-        fn FlushInstructionCache(
-            h_process: *mut c_void,
-            lp_base_address: *const c_void,
-            dw_size: usize,
-        ) -> i32;
+        fn FlushInstructionCache(h_process: *mut c_void, lp_base_address: *const c_void, dw_size: usize) -> i32;
     }
 
     static APPLIED_ONCE: AtomicBool = AtomicBool::new(false);
@@ -457,9 +452,7 @@ mod win_mem_fixes {
             let ts = u32::from_le_bytes(pe[8..12].try_into().unwrap());
             let ep = u32::from_le_bytes(pe[0x28..0x2C].try_into().unwrap());
             let img_size = u32::from_le_bytes(pe[0x50..0x54].try_into().unwrap());
-            ts == CLIENT_EXPECTED_TIMESTAMP
-                && img_size == CLIENT_EXPECTED_IMAGE_SIZE
-                && ep == CLIENT_EXPECTED_ENTRY_RVA
+            ts == CLIENT_EXPECTED_TIMESTAMP && img_size == CLIENT_EXPECTED_IMAGE_SIZE && ep == CLIENT_EXPECTED_ENTRY_RVA
         }
     }
 
@@ -573,7 +566,10 @@ mod tests {
         let fg = MemFixConfig::from_env_fn(|k| (k == "ASA_FRAME_GEN").then(|| "1".into()));
         assert!(fg.enabled);
         assert!(!fg.skip_amd_ffx, "ASA_FRAME_GEN=1 must NOT skip AMD FidelityFX DLLs");
-        assert!(fg.force_fsr_fg_boot, "ASA_FRAME_GEN=1 must enable EGFGSRManager boot patch");
+        assert!(
+            fg.force_fsr_fg_boot,
+            "ASA_FRAME_GEN=1 must enable EGFGSRManager boot patch"
+        );
         assert!(!def.force_fsr_fg_boot, "default config must keep force_fsr_fg_boot OFF");
 
         assert_eq!(parse_loader_mem_patches_env(|_| None), 0);
@@ -600,7 +596,10 @@ mod tests {
         assert!(!capped);
         assert_eq!(out.max_tiles, 4096);
 
-        let huge = DtNavMeshParams { max_tiles: 262_144, ..small };
+        let huge = DtNavMeshParams {
+            max_tiles: 262_144,
+            ..small
+        };
         let (out2, capped2) = cap_navmesh_params(huge);
         assert!(capped2);
         assert_eq!(out2.max_tiles, DT_NAVMESH_MAX_TILES_CAP);

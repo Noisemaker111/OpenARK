@@ -299,7 +299,10 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
         }
         "calls" | "callers" => {
             if args.len() < 3 {
-                return Err(DispatchErr::Usage(format!("{} <target> <rva_hex> [--depth 1|2]", args[0])));
+                return Err(DispatchErr::Usage(format!(
+                    "{} <target> <rva_hex> [--depth 1|2]",
+                    args[0]
+                )));
             }
             let reverse = args[0] == "callers";
             let path = resolve_target(&args[1]);
@@ -343,7 +346,9 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
         }
         "abi-match" => {
             if args.len() < 4 {
-                return Err(DispatchErr::Usage("abi-match <src_target> <dst_target> <src_rva_hex> [--top N]".into()));
+                return Err(DispatchErr::Usage(
+                    "abi-match <src_target> <dst_target> <src_rva_hex> [--top N]".into(),
+                ));
             }
             let src_path = resolve_target(&args[1]);
             let dst_path = resolve_target(&args[2]);
@@ -363,7 +368,9 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
         }
         "utoc" => {
             if args.len() < 2 {
-                return Err(DispatchErr::Usage("utoc <server|client|path> [summary|find <pat...>]".into()));
+                return Err(DispatchErr::Usage(
+                    "utoc <server|client|path> [summary|find <pat...>]".into(),
+                ));
             }
             let path = utoc::resolve_utoc_target(&args[1]);
             let sub = args.get(2).map(|s| s.as_str()).unwrap_or("summary");
@@ -393,7 +400,10 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
         }
         "class" | "field" | "ufunc" => {
             if args.len() < 3 {
-                return Err(DispatchErr::Usage(format!("{} <server|client|path> <pattern> [--limit N]", args[0])));
+                return Err(DispatchErr::Usage(format!(
+                    "{} <server|client|path> <pattern> [--limit N]",
+                    args[0]
+                )));
             }
             let cmd = args[0].as_str();
             let sdk_path = sdk::resolve_sdk_target(&args[1]);
@@ -424,7 +434,9 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
         }
         "sdk" => {
             if args.len() < 4 {
-                return Err(DispatchErr::Usage("sdk <class|field|ufunc> <server|client|path> <pattern> [--limit N]".into()));
+                return Err(DispatchErr::Usage(
+                    "sdk <class|field|ufunc> <server|client|path> <pattern> [--limit N]".into(),
+                ));
             }
             let sub = args[1].as_str();
             let sdk_path = sdk::resolve_sdk_target(&args[2]);
@@ -503,27 +515,37 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
                         match args[i].as_str() {
                             "--pak0" => {
                                 i += 1;
-                                let v = args.get(i).ok_or_else(|| DispatchErr::Usage("--pak0 requires a path".into()))?;
+                                let v = args
+                                    .get(i)
+                                    .ok_or_else(|| DispatchErr::Usage("--pak0 requires a path".into()))?;
                                 sargs.pak0 = PathBuf::from(v);
                             }
                             "--pak99" => {
                                 i += 1;
-                                let v = args.get(i).ok_or_else(|| DispatchErr::Usage("--pak99 requires a path".into()))?;
+                                let v = args
+                                    .get(i)
+                                    .ok_or_else(|| DispatchErr::Usage("--pak99 requires a path".into()))?;
                                 sargs.pak99 = PathBuf::from(v);
                             }
                             "--orig-pak0" => {
                                 i += 1;
-                                let v = args.get(i).ok_or_else(|| DispatchErr::Usage("--orig-pak0 requires a path".into()))?;
+                                let v = args
+                                    .get(i)
+                                    .ok_or_else(|| DispatchErr::Usage("--orig-pak0 requires a path".into()))?;
                                 sargs.orig_pak0 = PathBuf::from(v);
                             }
                             "--overlay" => {
                                 i += 1;
-                                let v = args.get(i).ok_or_else(|| DispatchErr::Usage("--overlay requires a path".into()))?;
+                                let v = args
+                                    .get(i)
+                                    .ok_or_else(|| DispatchErr::Usage("--overlay requires a path".into()))?;
                                 sargs.overlay = Some(PathBuf::from(v));
                             }
                             "--cold-blocks" => {
                                 i += 1;
-                                let v = args.get(i).ok_or_else(|| DispatchErr::Usage("--cold-blocks requires a path".into()))?;
+                                let v = args
+                                    .get(i)
+                                    .ok_or_else(|| DispatchErr::Usage("--cold-blocks requires a path".into()))?;
                                 sargs.cold_blocks = Some(PathBuf::from(v));
                             }
                             "--json" => sargs.json = true,
@@ -539,7 +561,9 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
         }
         "atlas" => {
             if args.len() < 2 {
-                return Err(DispatchErr::Usage("atlas <server|client|paks-dir> [--out <path>]".into()));
+                return Err(DispatchErr::Usage(
+                    "atlas <server|client|paks-dir> [--out <path>]".into(),
+                ));
             }
             let target = args[1].as_str();
             let mut out_path = PathBuf::from(atlas::DEFAULT_ATLAS_OUT_PATH);
@@ -547,7 +571,9 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
             while i < args.len() {
                 if args[i] == "--out" {
                     i += 1;
-                    let v = args.get(i).ok_or_else(|| DispatchErr::Usage("--out requires a path".into()))?;
+                    let v = args
+                        .get(i)
+                        .ok_or_else(|| DispatchErr::Usage("--out requires a path".into()))?;
                     out_path = PathBuf::from(v);
                 } else {
                     return Err(DispatchErr::Usage(format!("unknown atlas arg '{}'", args[i])));
@@ -563,7 +589,9 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
             Ok(())
         }
         "globals" => {
-            let arg = args.get(1).ok_or_else(|| DispatchErr::Usage("globals <target>".into()))?;
+            let arg = args
+                .get(1)
+                .ok_or_else(|| DispatchErr::Usage("globals <target>".into()))?;
             globals::run_globals(&resolve_target(arg))?;
             Ok(())
         }
@@ -579,10 +607,7 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
             let target = args
                 .get(1)
                 .ok_or_else(|| {
-                    DispatchErr::Usage(
-                        "verify <server|client|client-render|path> [--json] [--emit-rust [path]]"
-                            .into(),
-                    )
+                    DispatchErr::Usage("verify <server|client|client-render|path> [--json] [--emit-rust [path]]".into())
                 })?
                 .as_str();
             let mut json_mode = false;
@@ -607,9 +632,7 @@ fn dispatch_command(args: &[String], cache: &mut BatchCache) -> Result<(), Dispa
                         exe_override = Some(s.to_string());
                     }
                     other => {
-                        return Err(DispatchErr::Usage(format!(
-                            "unknown verify arg '{other}'"
-                        )));
+                        return Err(DispatchErr::Usage(format!("unknown verify arg '{other}'")));
                     }
                 }
                 i += 1;
@@ -883,10 +906,7 @@ mod tests {
 
     #[test]
     fn batch_mode_runs_multiple_queries_in_one_process_with_single_sdk_load() {
-        let tmp_path = std::env::temp_dir().join(format!(
-            "asatool-batch-sdk-test-{}.json",
-            std::process::id()
-        ));
+        let tmp_path = std::env::temp_dir().join(format!("asatool-batch-sdk-test-{}.json", std::process::id()));
         let sample_sdk = r#"{
           "schema": 1,
           "target": "server",
@@ -937,8 +957,8 @@ mod tests {
         );
 
         let mut cache = BatchCache::default();
-        let summary = run_batch_reader(Cursor::new(batch_script.as_bytes()), &mut cache)
-            .expect("batch execution must succeed");
+        let summary =
+            run_batch_reader(Cursor::new(batch_script.as_bytes()), &mut cache).expect("batch execution must succeed");
 
         let _ = std::fs::remove_file(&tmp_path);
 
@@ -949,18 +969,12 @@ mod tests {
             cache.sdk_loads, 1,
             "SDK JSON must be parsed ONCE across all 5 batch queries"
         );
-        assert_eq!(
-            cache.sdk_hits, 4,
-            "4 subsequent queries must hit the cached SdkDb"
-        );
+        assert_eq!(cache.sdk_hits, 4, "4 subsequent queries must hit the cached SdkDb");
     }
 
     #[test]
     fn batch_mode_reports_bad_lines_without_stopping_valid_queries() {
-        let tmp_path = std::env::temp_dir().join(format!(
-            "asatool-batch-err-test-{}.json",
-            std::process::id()
-        ));
+        let tmp_path = std::env::temp_dir().join(format!("asatool-batch-err-test-{}.json", std::process::id()));
         let sample_sdk = r#"{"schema":1,"target":"server","exe_timestamp":"0x1","exe_size":"0x1","ue_version":"5.8.3","types":[{"name":"UObject","kind":"class","super":"","size":40,"align":8,"flags":0,"fields":[],"funcs":[]}]}"#;
         std::fs::write(&tmp_path, sample_sdk).expect("write temp sdk json");
 

@@ -15,22 +15,18 @@ fn d3d12_to_vulkan_shared_handle_pixel_roundtrip_and_five_resize_cycles() {
     use ark_swapchain_interop::d3d12_export::win32::{
         create_shared_slate_overlay, create_shared_timeline_fence, D3d12HeadlessContext,
     };
-    use ark_swapchain_interop::d3d12_export::{
-        generate_slate_test_pattern_rgba8, D3d12SlateSurfaceDesc,
-    };
+    use ark_swapchain_interop::d3d12_export::{generate_slate_test_pattern_rgba8, D3d12SlateSurfaceDesc};
     use ark_swapchain_interop::vk_import::{
         live_vk_image_count, live_vk_semaphore_count, VkImportedImageMeta, VkInteropDevice,
     };
-    use ark_swapchain_interop::{
-        live_win32_handle_count, AdapterLuid, InteropError, InteropFormat, SharedHandleKind,
-    };
+    use ark_swapchain_interop::{live_win32_handle_count, AdapterLuid, InteropError, InteropFormat, SharedHandleKind};
 
     let base_handles = live_win32_handle_count();
     let base_vk_imgs = live_vk_image_count();
     let base_vk_sems = live_vk_semaphore_count();
 
-    let d3d12 = D3d12HeadlessContext::new_hardware(None)
-        .expect("headless D3D12 hardware adapter initialization failed");
+    let d3d12 =
+        D3d12HeadlessContext::new_hardware(None).expect("headless D3D12 hardware adapter initialization failed");
     println!(
         "[gpu-interop] D3D12 adapter: '{}' {}",
         d3d12.adapter_name, d3d12.adapter_luid
@@ -44,8 +40,7 @@ fn d3d12_to_vulkan_shared_handle_pixel_roundtrip_and_five_resize_cycles() {
     ));
 
     // 2. Initialize Vulkan 1.2 device on the exact matching adapter LUID.
-    let vk_dev = VkInteropDevice::new_for_luid(d3d12.adapter_luid)
-        .expect("Vulkan LUID-matched device creation failed");
+    let vk_dev = VkInteropDevice::new_for_luid(d3d12.adapter_luid).expect("Vulkan LUID-matched device creation failed");
     assert_eq!(vk_dev.adapter_luid(), d3d12.adapter_luid);
     println!(
         "[gpu-interop] Vulkan adapter matched: '{}' {}",
@@ -77,14 +72,8 @@ fn d3d12_to_vulkan_shared_handle_pixel_roundtrip_and_five_resize_cycles() {
         let expected_pixels = generate_slate_test_pattern_rgba8(width, height, seed);
 
         let desc = D3d12SlateSurfaceDesc::alpha_cleared_rgba8(width, height).unwrap();
-        let d3d_tex = create_shared_slate_overlay(
-            &d3d12.device,
-            &desc,
-            epoch,
-            0,
-            Some(d3d12.adapter_luid),
-        )
-        .expect("D3D12 shared Slate overlay creation failed");
+        let d3d_tex = create_shared_slate_overlay(&d3d12.device, &desc, epoch, 0, Some(d3d12.adapter_luid))
+            .expect("D3D12 shared Slate overlay creation failed");
 
         fence_val += 1;
         d3d12
@@ -133,10 +122,7 @@ fn d3d12_to_vulkan_shared_handle_pixel_roundtrip_and_five_resize_cycles() {
         let badge_off = ((8 * width + 8) * 4) as usize;
         assert_eq!(&actual_pixels[badge_off..badge_off + 4], &[245, 200, 72, 255]);
         let center_off = (((height / 2) * width + (width / 2)) * 4) as usize;
-        assert_eq!(
-            &actual_pixels[center_off..center_off + 4],
-            &[255, 255, 255, 255]
-        );
+        assert_eq!(&actual_pixels[center_off..center_off + 4], &[255, 255, 255, 255]);
 
         // Bidirectional timeline fence check: signal from Vulkan and verify D3D12 sees it!
         fence_val += 1;
@@ -179,10 +165,6 @@ fn d3d12_to_vulkan_shared_handle_pixel_roundtrip_and_five_resize_cycles() {
 
     assert_eq!(live_win32_handle_count(), base_handles, "Win32 handle leak!");
     assert_eq!(live_vk_image_count(), base_vk_imgs, "Vulkan image leak!");
-    assert_eq!(
-        live_vk_semaphore_count(),
-        base_vk_sems,
-        "Vulkan semaphore leak!"
-    );
+    assert_eq!(live_vk_semaphore_count(), base_vk_sems, "Vulkan semaphore leak!");
     println!("[gpu-interop] PASS: 5/5 resize cycles exact RGBA8 match, 0 Win32 handle leaks, 0 Vulkan leaks");
 }

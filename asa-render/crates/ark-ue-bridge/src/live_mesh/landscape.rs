@@ -284,10 +284,7 @@ pub fn diagnose_chaos_heightfield(reader: &impl MemoryReader, hf_ref_ptr: u64) -
 /// CPU-resident `Chaos::FHeightField` (16-bit heights, exact world scale, smooth normals).
 /// Coordinates are already scaled by `Chaos::FHeightField::Scale`, so the caller transforms by
 /// `ComponentToWorld` rotation + translation ONLY (unit scale).
-pub fn read_chaos_heightfield_mesh(
-    reader: &impl MemoryReader,
-    tile: &LandscapeTilePod,
-) -> Option<LandscapeMeshData> {
+pub fn read_chaos_heightfield_mesh(reader: &impl MemoryReader, tile: &LandscapeTilePod) -> Option<LandscapeMeshData> {
     read_chaos_heightfield_mesh_step(reader, tile, 0)
 }
 
@@ -838,8 +835,7 @@ impl LandscapeWeightmapTile {
             }
             let matches = match kind {
                 LandscapeLayerKind::DrySand => {
-                    layer.layer_kind == LandscapeLayerKind::DrySand
-                        || layer.layer_kind == LandscapeLayerKind::Pebbles
+                    layer.layer_kind == LandscapeLayerKind::DrySand || layer.layer_kind == LandscapeLayerKind::Pebbles
                 }
                 _ => layer.layer_kind == kind,
             };
@@ -873,10 +869,7 @@ impl LandscapeWeightmapTile {
 /// - When `tile._pad0 == 1`, `tile.component_ptr` is a `ULandscapeHeightfieldCollisionComponent*`,
 ///   and this follows `RenderComponentRef` (`+0x0730`, verified at `0x049B4DD5`) to the paired
 ///   `ULandscapeComponent*`.
-pub fn resolve_landscape_render_component(
-    reader: &impl MemoryReader,
-    tile: &LandscapeTilePod,
-) -> Option<u64> {
+pub fn resolve_landscape_render_component(reader: &impl MemoryReader, tile: &LandscapeTilePod) -> Option<u64> {
     if tile._pad0 == 0 {
         return is_valid_user_range(tile.component_ptr, 0x800).then_some(tile.component_ptr);
     }
@@ -894,10 +887,7 @@ pub fn read_landscape_proxy_components(reader: &impl MemoryReader, proxy_ptr: u6
 
 /// Reads `ALandscapeProxy::FoliageComponents` (`+0x06A8`, `TArray<UHierarchicalInstancedStaticMeshComponent*>`)
 /// so ground-clutter grass/pebble/twig HISM components owned by the landscape proxy are never missed.
-pub fn read_landscape_proxy_foliage_components(
-    reader: &impl MemoryReader,
-    proxy_ptr: u64,
-) -> Vec<u64> {
+pub fn read_landscape_proxy_foliage_components(reader: &impl MemoryReader, proxy_ptr: u64) -> Vec<u64> {
     read_pointer_tarray(reader, proxy_ptr, offsets::PROXY_FOLIAGE_COMPONENTS, 4096)
 }
 
@@ -910,12 +900,7 @@ pub fn read_landscape_proxy_material(reader: &impl MemoryReader, proxy_ptr: u64)
     is_valid_user_range(mat, 0x40).then_some(mat)
 }
 
-fn read_pointer_tarray(
-    reader: &impl MemoryReader,
-    base_ptr: u64,
-    field_offset: u64,
-    cap: usize,
-) -> Vec<u64> {
+fn read_pointer_tarray(reader: &impl MemoryReader, base_ptr: u64, field_offset: u64, cap: usize) -> Vec<u64> {
     if !is_valid_user_range(base_ptr, (field_offset + 16) as usize) {
         return Vec::new();
     }
@@ -982,14 +967,12 @@ pub fn map_weightmap_subsection_texel(
     let hf = tex_h.max(1) as f64;
 
     let sub_verts = (sub_q + 1) as f64;
-    let sub_off_u = if weightmap_subsection_offset.is_finite() && weightmap_subsection_offset > 0.0
-    {
+    let sub_off_u = if weightmap_subsection_offset.is_finite() && weightmap_subsection_offset > 0.0 {
         f64::from(weightmap_subsection_offset)
     } else {
         sub_verts * sx
     };
-    let sub_off_v = if weightmap_subsection_offset.is_finite() && weightmap_subsection_offset > 0.0
-    {
+    let sub_off_v = if weightmap_subsection_offset.is_finite() && weightmap_subsection_offset > 0.0 {
         let ratio = if sx.abs() > 1e-12 { sy / sx } else { 1.0 };
         f64::from(weightmap_subsection_offset) * ratio
     } else {
@@ -1079,7 +1062,10 @@ fn sample_rgba8_channel_clamped(
 
 /// Largest-remainder quantization of normalized weights (`sum == 1.0`) into `u8` values
 /// whose exact sum is `255` (zero rounding error across all active channels).
-pub fn quantize_normalized_weights_u8(weights: &[f32; MAX_WEIGHTMAP_LAYERS], count: usize) -> [u8; MAX_WEIGHTMAP_LAYERS] {
+pub fn quantize_normalized_weights_u8(
+    weights: &[f32; MAX_WEIGHTMAP_LAYERS],
+    count: usize,
+) -> [u8; MAX_WEIGHTMAP_LAYERS] {
     let n = count.clamp(1, MAX_WEIGHTMAP_LAYERS);
     let mut sum = 0.0f32;
     let mut clamped = [0.0f32; MAX_WEIGHTMAP_LAYERS];
@@ -1158,12 +1144,8 @@ fn read_weightmap_allocations(
         }
         let elem = hdr.data + (i as u64) * offsets::WLA_STRIDE;
         let layer_info_ptr = reader.read_u64(elem + offsets::WLA_LAYER_INFO).unwrap_or(0);
-        let tex_idx = reader
-            .read_u8(elem + offsets::WLA_TEXTURE_INDEX)
-            .unwrap_or(u8::MAX);
-        let channel = reader
-            .read_u8(elem + offsets::WLA_TEXTURE_CHANNEL)
-            .unwrap_or(u8::MAX);
+        let tex_idx = reader.read_u8(elem + offsets::WLA_TEXTURE_INDEX).unwrap_or(u8::MAX);
+        let channel = reader.read_u8(elem + offsets::WLA_TEXTURE_CHANNEL).unwrap_or(u8::MAX);
         // UE5 uses 255 (`INDEX_NONE`) for unassigned weightmap allocations.
         if tex_idx == u8::MAX || channel > 3 || (tex_idx as usize) >= tex_array_len {
             continue;
@@ -1193,9 +1175,7 @@ fn read_weightmap_allocations(
                     hardness = h.clamp(0.0, 1.0);
                 }
             }
-            blend_method = reader
-                .read_u8(layer_info_ptr + offsets::LLIO_BLEND_METHOD)
-                .unwrap_or(0);
+            blend_method = reader.read_u8(layer_info_ptr + offsets::LLIO_BLEND_METHOD).unwrap_or(0);
         }
         if layer_name.is_empty() {
             layer_name = format!("Layer_{i}");
@@ -1252,10 +1232,7 @@ pub fn read_landscape_weightmap_component(
     let comp_quads = reader.read_i32(comp_ptr + offsets::COMP_SIZE_QUADS)?;
     let sub_quads = reader.read_i32(comp_ptr + offsets::COMP_SUBSECTION_SIZE_QUADS)?;
     let num_subs = reader.read_i32(comp_ptr + offsets::COMP_NUM_SUBSECTIONS)?;
-    if !(1..=512).contains(&comp_quads)
-        || !(1..=512).contains(&sub_quads)
-        || !(1..=4).contains(&num_subs)
-    {
+    if !(1..=512).contains(&comp_quads) || !(1..=512).contains(&sub_quads) || !(1..=4).contains(&num_subs) {
         return None;
     }
     let weightmap_scale_bias = read_fvector4d(reader, comp_ptr + offsets::COMP_WEIGHTMAP_SCALE_BIAS)?;
@@ -1278,8 +1255,7 @@ pub fn read_landscape_weightmap_component(
         tex_ptrs.len(),
     );
     if layers.is_empty() {
-        let mobile_tex =
-            read_pointer_tarray(reader, comp_ptr, offsets::COMP_MOBILE_WEIGHTMAP_TEXTURES, 32);
+        let mobile_tex = read_pointer_tarray(reader, comp_ptr, offsets::COMP_MOBILE_WEIGHTMAP_TEXTURES, 32);
         let mobile_layers = read_weightmap_allocations(
             reader,
             exe_base,
@@ -1344,8 +1320,7 @@ pub fn read_landscape_weightmap_component(
             let mut raw_w = [0.0f32; MAX_WEIGHTMAP_LAYERS];
             let mut sum = 0.0f32;
             for (li, layer) in layers.iter().enumerate() {
-                if let Some((tw, th, ref rgba)) = decoded_textures[usize::from(layer.texture_index)]
-                {
+                if let Some((tw, th, ref rgba)) = decoded_textures[usize::from(layer.texture_index)] {
                     let (px, py, min_x, max_x, min_y, max_y) = map_weightmap_subsection_texel(
                         qx as f64,
                         qy as f64,
@@ -1470,15 +1445,11 @@ pub fn synthesize_elevation_slope_weightmap(
             // Steep slopes become cliff rock + dirt.
             let rock_w = smoothstep(0.86, 0.62, up_z);
             let wet_w = smoothstep(220.0, 40.0, above_water_cm) * (1.0 - rock_w * 0.65);
-            let sand_band = smoothstep(20.0, 140.0, above_water_cm)
-                * smoothstep(1400.0, 550.0, above_water_cm)
-                * (1.0 - rock_w);
-            let grass_w = smoothstep(450.0, 1200.0, above_water_cm)
-                * smoothstep(0.72, 0.90, up_z);
-            let dirt_w = smoothstep(300.0, 900.0, above_water_cm)
-                * smoothstep(0.92, 0.72, up_z)
-                * (1.0 - rock_w * 0.5)
-                * 0.55;
+            let sand_band =
+                smoothstep(20.0, 140.0, above_water_cm) * smoothstep(1400.0, 550.0, above_water_cm) * (1.0 - rock_w);
+            let grass_w = smoothstep(450.0, 1200.0, above_water_cm) * smoothstep(0.72, 0.90, up_z);
+            let dirt_w =
+                smoothstep(300.0, 900.0, above_water_cm) * smoothstep(0.92, 0.72, up_z) * (1.0 - rock_w * 0.5) * 0.55;
 
             let mut w = [0.0f32; MAX_WEIGHTMAP_LAYERS];
             w[0] = sand_band.max(0.0);
@@ -1608,7 +1579,12 @@ impl ClutterKind {
             Self::Fern
         } else if l.contains("rock") || l.contains("stone") || l.contains("boulder") {
             Self::ShorelineRock
-        } else if l.contains("grass") || l.contains("reed") || l.contains("weed") || l.contains("clump") || l.contains("blade") {
+        } else if l.contains("grass")
+            || l.contains("reed")
+            || l.contains("weed")
+            || l.contains("clump")
+            || l.contains("blade")
+        {
             Self::GrassTuft
         } else {
             Self::Custom
@@ -1693,9 +1669,7 @@ pub fn diagnose_ism_clutter_component(
     if !is_valid_user_range(component_ptr, (offsets::HISM_INSTANCE_COUNT_TO_RENDER + 4) as usize) {
         return None;
     }
-    let static_mesh_ptr = reader
-        .read_u64(component_ptr + l.static_mesh_asset as u64)
-        .unwrap_or(0);
+    let static_mesh_ptr = reader.read_u64(component_ptr + l.static_mesh_asset as u64).unwrap_or(0);
     let inst_hdr = reader.read_tarray_header(component_ptr + l.ism_per_instance_data as u64);
     let cpu_instance_count = inst_hdr.map(|h| h.num).unwrap_or(0);
     let start_cull_cm = reader
@@ -1739,11 +1713,7 @@ pub fn diagnose_ism_clutter_component(
     // Host `ISM_MIN_PROJ_RATIO_SQ = 0.0110^2` at `ISM_PROJ_MIN_DIST_SQ = 1.2e6` (~10.95 m)
     // culls any prop with radius < 12 cm at 11 m and < 35 cm before 32 m.
     const HOST_ISM_MIN_PROJ_RATIO: f32 = 0.0110;
-    let effective_end = if end_cull_cm > 100 {
-        end_cull_cm as f32
-    } else {
-        4_200.0
-    };
+    let effective_end = if end_cull_cm > 100 { end_cull_cm as f32 } else { 4_200.0 };
     if mesh_radius_cm > 0.0
         && mesh_radius_cm < 45.0
         && (mesh_radius_cm / effective_end.min(2_500.0)) < HOST_ISM_MIN_PROJ_RATIO
@@ -1799,11 +1769,7 @@ pub fn recommended_clutter_proj_ratio_sq(mesh_radius_cm: f32, end_cull_cm: f32) 
 /// `TMap<FName, ULandscapeGrassType*>` (`TSparseArray` + `TBitArray<TInlineAllocator<4>>`),
 /// verified against `ULandscapeComponent::GetGrassTypesBP` (`0x049BBA46..0x049BBAD9`) and
 /// `0x015A6B60`.
-fn read_named_grass_types_tmap(
-    reader: &impl MemoryReader,
-    exe_base: u64,
-    map_addr: u64,
-) -> Vec<(String, u64)> {
+fn read_named_grass_types_tmap(reader: &impl MemoryReader, exe_base: u64, map_addr: u64) -> Vec<(String, u64)> {
     if !is_valid_user_range(map_addr, 0x38) {
         return Vec::new();
     }
@@ -1825,9 +1791,7 @@ fn read_named_grass_types_tmap(
     }
 
     // Read AllocationFlags bitmask: SecondaryData (+0x20) if non-null, else InlineData (+0x10..+0x20).
-    let secondary_ptr = reader
-        .read_u64(map_addr + offsets::TMAP_ALLOC_SECONDARY)
-        .unwrap_or(0);
+    let secondary_ptr = reader.read_u64(map_addr + offsets::TMAP_ALLOC_SECONDARY).unwrap_or(0);
     let bit_words = count.div_ceil(32);
     let mut alloc_words = vec![0u32; bit_words];
     let bits_src = if secondary_ptr != 0 {
@@ -1882,9 +1846,7 @@ pub fn read_grass_type_varieties(
     let grass_type_name = read_object_name(reader, exe_base, grass_type_ptr)
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| fallback_name.to_string());
-    let layer_id = reader
-        .read_i32(grass_type_ptr + offsets::LGT_LAYER_ID)
-        .unwrap_or(0);
+    let layer_id = reader.read_i32(grass_type_ptr + offsets::LGT_LAYER_ID).unwrap_or(0);
 
     let mut out = Vec::new();
     if let Some(hdr) = reader.read_tarray_header(grass_type_ptr + offsets::LGT_GRASS_VARIETIES) {
@@ -1925,10 +1887,7 @@ pub fn read_grass_type_varieties(
                     .max(0);
 
                 let read_interval = |off: u64, def: [f32; 2]| -> [f32; 2] {
-                    let lo = reader
-                        .read_f32(base + off)
-                        .filter(|v| v.is_finite())
-                        .unwrap_or(def[0]);
+                    let lo = reader.read_f32(base + off).filter(|v| v.is_finite()).unwrap_or(def[0]);
                     let hi = reader
                         .read_f32(base + off + 4)
                         .filter(|v| v.is_finite())
@@ -1939,10 +1898,8 @@ pub fn read_grass_type_varieties(
                         [hi, lo]
                     }
                 };
-                let allowed_density_range =
-                    read_interval(offsets::GV_ALLOWED_DENSITY_RANGE, [0.1, 1.0]);
-                let scaling =
-                    GrassScalingMode::from_u8(reader.read_u8(base + offsets::GV_SCALING).unwrap_or(0));
+                let allowed_density_range = read_interval(offsets::GV_ALLOWED_DENSITY_RANGE, [0.1, 1.0]);
+                let scaling = GrassScalingMode::from_u8(reader.read_u8(base + offsets::GV_SCALING).unwrap_or(0));
                 let scale_x = read_interval(offsets::GV_SCALE_X, [1.0, 1.0]);
                 let scale_y = read_interval(offsets::GV_SCALE_Y, [1.0, 1.0]);
                 let scale_z = read_interval(offsets::GV_SCALE_Z, [1.0, 1.0]);
@@ -1955,25 +1912,15 @@ pub fn read_grass_type_varieties(
                     .filter(|v| v.is_finite())
                     .unwrap_or(1.0)
                     .clamp(0.0, 1.0);
-                let random_rotation =
-                    reader.read_u8(base + offsets::GV_RANDOM_ROTATION).unwrap_or(1) != 0;
-                let align_to_surface = reader
-                    .read_u8(base + offsets::GV_ALIGN_TO_SURFACE)
-                    .unwrap_or(1)
-                    != 0;
+                let random_rotation = reader.read_u8(base + offsets::GV_RANDOM_ROTATION).unwrap_or(1) != 0;
+                let align_to_surface = reader.read_u8(base + offsets::GV_ALIGN_TO_SURFACE).unwrap_or(1) != 0;
                 let align_to_triangle_normals = reader
                     .read_u8(base + offsets::GV_ALIGN_TO_TRIANGLE_NORMALS)
                     .unwrap_or(0)
                     != 0;
-                let cast_dynamic_shadow = reader
-                    .read_u8(base + offsets::GV_CAST_DYNAMIC_SHADOW)
-                    .unwrap_or(0)
-                    != 0;
-                let surface_filter = GrassSurfaceFilter::from_u8(
-                    reader
-                        .read_u8(base + offsets::GV_SURFACE_FILTER)
-                        .unwrap_or(3),
-                );
+                let cast_dynamic_shadow = reader.read_u8(base + offsets::GV_CAST_DYNAMIC_SHADOW).unwrap_or(0) != 0;
+                let surface_filter =
+                    GrassSurfaceFilter::from_u8(reader.read_u8(base + offsets::GV_SURFACE_FILTER).unwrap_or(3));
                 let clutter_kind = ClutterKind::from_name(if !grass_mesh_name.is_empty() {
                     grass_mesh_name.as_str()
                 } else {
@@ -2099,10 +2046,7 @@ pub fn read_landscape_grass_varieties(
 
 /// Reads the live `FLandscapeComponentGrassData::NumGrassSlices` (`ULandscapeComponent + 0x08C8 -> +0x60`,
 /// verified at `0x049D06C5..0x049D06CC`), returning `None` if `GrassData` is null/unreadable.
-pub fn read_landscape_grass_slice_count(
-    reader: &impl MemoryReader,
-    tile: &LandscapeTilePod,
-) -> Option<i32> {
+pub fn read_landscape_grass_slice_count(reader: &impl MemoryReader, tile: &LandscapeTilePod) -> Option<i32> {
     let comp_ptr = resolve_landscape_render_component(reader, tile)?;
     let grass_data_ptr = reader.read_u64(comp_ptr + offsets::COMP_GRASS_DATA_PTR)?;
     if !is_valid_user_range(grass_data_ptr, 0x68) {
@@ -2162,10 +2106,7 @@ pub struct ClutterScatterRule {
 
 impl ClutterScatterRule {
     /// Builds a `ClutterScatterRule` directly from a live UE5 `LandscapeGrassVarietyDesc`.
-    pub fn from_grass_variety(
-        variety: &LandscapeGrassVarietyDesc,
-        weight_mask: ClutterWeightMask,
-    ) -> Self {
+    pub fn from_grass_variety(variety: &LandscapeGrassVarietyDesc, weight_mask: ClutterWeightMask) -> Self {
         let max_slope_deg = match variety.clutter_kind {
             ClutterKind::Driftwood | ClutterKind::Shell => 24.0,
             ClutterKind::BeachPebble | ClutterKind::Twig => 34.0,
@@ -2432,10 +2373,7 @@ pub fn generate_landscape_clutter(
         // filtering" (same acceptance as `All`), NOT "reject everything".
         // Legacy ARK beach varieties cook `None`; skipping them here zeroed
         // every rule on coastal tiles (`zero_inst=26`, Stage 3C.5 proof).
-        if !rule.density_per_100m2.is_finite()
-            || rule.density_per_100m2 <= 0.0
-            || rule.max_instances_per_tile == 0
-        {
+        if !rule.density_per_100m2.is_finite() || rule.density_per_100m2 <= 0.0 || rule.max_instances_per_tile == 0 {
             continue;
         }
         // UE5 density is instances per 100 m^2 = 1000 cm x 1000 cm.
@@ -2482,9 +2420,7 @@ pub fn generate_landscape_clutter(
                 // 1. Evaluate real weightmap mask at (u, v).
                 let weight = match &rule.weight_mask {
                     ClutterWeightMask::Kind(kind) => weightmap.sample_kind_weight(u, v, *kind),
-                    ClutterWeightMask::LayerName(name) => {
-                        weightmap.sample_layer_weight_by_name(u, v, name)
-                    }
+                    ClutterWeightMask::LayerName(name) => weightmap.sample_layer_weight_by_name(u, v, name),
                     ClutterWeightMask::LayerIndex(idx) => {
                         let ws = weightmap.sample_weights_bilinear(u, v);
                         ws.get(*idx).copied().unwrap_or(0.0)
@@ -2506,9 +2442,7 @@ pub fn generate_landscape_clutter(
 
                 // 3. Water-level elevation cutoff.
                 let above_water = (world_position[2] - water_level_z) as f32;
-                if above_water < rule.min_height_above_water_cm
-                    || above_water > rule.max_height_above_water_cm
-                {
+                if above_water < rule.min_height_above_water_cm || above_water > rule.max_height_above_water_cm {
                     continue;
                 }
 
@@ -2661,13 +2595,7 @@ fn infer_mesh_grid_dims(mesh: &LandscapeMeshData) -> Option<(usize, usize)> {
 }
 
 /// Bilinearly interpolates position and re-normalized surface normal from a regular `(nx, ny)` heightfield mesh.
-fn sample_heightfield_mesh(
-    mesh: &LandscapeMeshData,
-    nx: usize,
-    ny: usize,
-    u: f32,
-    v: f32,
-) -> ([f32; 3], [f32; 3]) {
+fn sample_heightfield_mesh(mesh: &LandscapeMeshData, nx: usize, ny: usize, u: f32, v: f32) -> ([f32; 3], [f32; 3]) {
     let fx = u.clamp(0.0, 1.0) * (nx - 1) as f32;
     let fy = v.clamp(0.0, 1.0) * (ny - 1) as f32;
     let x0 = (fx.floor() as usize).min(nx - 1);
@@ -2694,19 +2622,13 @@ fn sample_heightfield_mesh(
             + mesh.positions[i10][k] * b
             + mesh.positions[i01][k] * c
             + mesh.positions[i11][k] * d;
-        nrm[k] = mesh.normals[i00][k] * a
-            + mesh.normals[i10][k] * b
-            + mesh.normals[i01][k] * c
-            + mesh.normals[i11][k] * d;
+        nrm[k] =
+            mesh.normals[i00][k] * a + mesh.normals[i10][k] * b + mesh.normals[i01][k] * c + mesh.normals[i11][k] * d;
     }
     (pos, normalize3(nrm))
 }
 
-fn transform_landscape_local_point(
-    tile: &LandscapeTilePod,
-    local: [f32; 3],
-    is_chaos: bool,
-) -> [f64; 3] {
+fn transform_landscape_local_point(tile: &LandscapeTilePod, local: [f32; 3], is_chaos: bool) -> [f64; 3] {
     let s = if is_chaos {
         [1.0, 1.0, 1.0]
     } else {
@@ -2890,8 +2812,8 @@ fn _assert_transform_pod_align(_: &TransformPod) {}
 mod weightmap_tests {
     use super::*;
     use crate::live_mesh::material_vt::{
-        MIP_BULK_DATA, MIP_BULK_SIZE_5B, MIP_SIZE_X, MIP_SIZE_Y, PLATFORM_DATA_MIPS,
-        PLATFORM_DATA_PIXEL_FORMAT, TEX2D_PLATFORM_DATA,
+        MIP_BULK_DATA, MIP_BULK_SIZE_5B, MIP_SIZE_X, MIP_SIZE_Y, PLATFORM_DATA_MIPS, PLATFORM_DATA_PIXEL_FORMAT,
+        TEX2D_PLATFORM_DATA,
     };
     use crate::{globals, SliceMemory, CLIENT_98_15_LAYOUT};
 
@@ -2939,19 +2861,9 @@ mod weightmap_tests {
         height: u16,
         pixels_rgba: &[u8],
     ) {
-        write_bytes(
-            buf,
-            base,
-            tex_addr + TEX2D_PLATFORM_DATA,
-            &platform_addr.to_le_bytes(),
-        );
+        write_bytes(buf, base, tex_addr + TEX2D_PLATFORM_DATA, &platform_addr.to_le_bytes());
         // PF_R8G8B8A8 = 37 (fallback ID in resolve_pixel_format when exe_base == 0 or table zeroed).
-        write_bytes(
-            buf,
-            base,
-            platform_addr + PLATFORM_DATA_PIXEL_FORMAT,
-            &[37u8, 0, 0, 0],
-        );
+        write_bytes(buf, base, platform_addr + PLATFORM_DATA_PIXEL_FORMAT, &[37u8, 0, 0, 0]);
         write_tarray(buf, base, platform_addr + PLATFORM_DATA_MIPS, mip_ptrs_addr, 1);
         write_bytes(buf, base, mip_ptrs_addr, &mip_addr.to_le_bytes());
         write_bytes(buf, base, mip_addr + MIP_BULK_DATA, &pixels_addr.to_le_bytes());
@@ -2967,16 +2879,34 @@ mod weightmap_tests {
         let l = CLIENT_98_15_LAYOUT;
         // Cross-check ULandscapeComponent offsets against CLIENT_98_15_LAYOUT.
         assert_eq!(offsets::PROXY_LANDSCAPE_MATERIAL as usize, l.landscape_proxy_material);
-        assert_eq!(offsets::PROXY_LANDSCAPE_COMPONENTS as usize, l.landscape_proxy_components);
+        assert_eq!(
+            offsets::PROXY_LANDSCAPE_COMPONENTS as usize,
+            l.landscape_proxy_components
+        );
         assert_eq!(offsets::COMP_SECTION_BASE_X as usize, l.landscape_comp_section_base_x);
         assert_eq!(offsets::COMP_SECTION_BASE_Y as usize, l.landscape_comp_section_base_y);
         assert_eq!(offsets::COMP_SIZE_QUADS as usize, l.landscape_comp_size_quads);
-        assert_eq!(offsets::COMP_SUBSECTION_SIZE_QUADS as usize, l.landscape_comp_subsection_size_quads);
+        assert_eq!(
+            offsets::COMP_SUBSECTION_SIZE_QUADS as usize,
+            l.landscape_comp_subsection_size_quads
+        );
         assert_eq!(offsets::COMP_NUM_SUBSECTIONS as usize, l.landscape_comp_num_subsections);
-        assert_eq!(offsets::COMP_WEIGHTMAP_SCALE_BIAS as usize, l.landscape_comp_weightmap_scale_bias);
-        assert_eq!(offsets::COMP_HEIGHTMAP_SCALE_BIAS as usize, l.landscape_comp_heightmap_scale_bias);
-        assert_eq!(offsets::COMP_HEIGHTMAP_TEXTURE as usize, l.landscape_comp_heightmap_texture);
-        assert_eq!(offsets::COMP_WEIGHTMAP_TEXTURES as usize, l.landscape_comp_weightmap_textures);
+        assert_eq!(
+            offsets::COMP_WEIGHTMAP_SCALE_BIAS as usize,
+            l.landscape_comp_weightmap_scale_bias
+        );
+        assert_eq!(
+            offsets::COMP_HEIGHTMAP_SCALE_BIAS as usize,
+            l.landscape_comp_heightmap_scale_bias
+        );
+        assert_eq!(
+            offsets::COMP_HEIGHTMAP_TEXTURE as usize,
+            l.landscape_comp_heightmap_texture
+        );
+        assert_eq!(
+            offsets::COMP_WEIGHTMAP_TEXTURES as usize,
+            l.landscape_comp_weightmap_textures
+        );
 
         // Verify exact UE 5.8.3 client struct alignment/stride invariants from ArkAscended.exe (0x8B49AECB).
         assert_eq!(offsets::COMP_WEIGHTMAP_SUBSECTION_OFFSET, 0x0730);
@@ -3052,12 +2982,10 @@ mod weightmap_tests {
         assert!((sample(6.0, 6.0) - 1.0).abs() < 1e-3);
 
         // Verify subsection clamp prevents bleeding if sub 1 had a different color than sub 0.
-        let (px0, _, min_x0, max_x0, _, _) =
-            map_weightmap_subsection_texel(2.9, 1.0, 3, 2, sb, sub_off, tex_w, tex_h);
+        let (px0, _, min_x0, max_x0, _, _) = map_weightmap_subsection_texel(2.9, 1.0, 3, 2, sb, sub_off, tex_w, tex_h);
         assert_eq!((min_x0, max_x0), (0, 3));
         assert!(px0 >= 0.0 && px0 <= 3.0);
-        let (px1, _, min_x1, max_x1, _, _) =
-            map_weightmap_subsection_texel(3.1, 1.0, 3, 2, sb, sub_off, tex_w, tex_h);
+        let (px1, _, min_x1, max_x1, _, _) = map_weightmap_subsection_texel(3.1, 1.0, 3, 2, sb, sub_off, tex_w, tex_h);
         assert_eq!((min_x1, max_x1), (4, 7));
         assert!(px1 >= 4.0 && px1 <= 7.0);
     }
@@ -3088,11 +3016,36 @@ mod weightmap_tests {
         );
 
         // Configure 3x3 quads (4x4 vertices, 1 subsection) on LandscapeComponent.
-        write_bytes(&mut mem, BASE, LANDSCAPE_COMP + offsets::COMP_SECTION_BASE_X, &12i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, LANDSCAPE_COMP + offsets::COMP_SECTION_BASE_Y, &24i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, LANDSCAPE_COMP + offsets::COMP_SIZE_QUADS, &3i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, LANDSCAPE_COMP + offsets::COMP_SUBSECTION_SIZE_QUADS, &3i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, LANDSCAPE_COMP + offsets::COMP_NUM_SUBSECTIONS, &1i32.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            LANDSCAPE_COMP + offsets::COMP_SECTION_BASE_X,
+            &12i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            LANDSCAPE_COMP + offsets::COMP_SECTION_BASE_Y,
+            &24i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            LANDSCAPE_COMP + offsets::COMP_SIZE_QUADS,
+            &3i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            LANDSCAPE_COMP + offsets::COMP_SUBSECTION_SIZE_QUADS,
+            &3i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            LANDSCAPE_COMP + offsets::COMP_NUM_SUBSECTIONS,
+            &1i32.to_le_bytes(),
+        );
         for (k, v) in [0.25f64, 0.25, 0.125, 0.125].iter().enumerate() {
             write_bytes(
                 &mut mem,
@@ -3143,15 +3096,49 @@ mod weightmap_tests {
                 pix1[o..o + 4].copy_from_slice(&[20, 10, 5, 5]);
             }
         }
-        write_rgba8_texture(&mut mem, BASE, TEX0, TEX0 + 0x200, TEX0 + 0x260, TEX0 + 0x280, TEX0 + 0x300, 4, 4, &pix0);
-        write_rgba8_texture(&mut mem, BASE, TEX1, TEX1 + 0x200, TEX1 + 0x260, TEX1 + 0x280, TEX1 + 0x300, 4, 4, &pix1);
+        write_rgba8_texture(
+            &mut mem,
+            BASE,
+            TEX0,
+            TEX0 + 0x200,
+            TEX0 + 0x260,
+            TEX0 + 0x280,
+            TEX0 + 0x300,
+            4,
+            4,
+            &pix0,
+        );
+        write_rgba8_texture(
+            &mut mem,
+            BASE,
+            TEX1,
+            TEX1 + 0x200,
+            TEX1 + 0x260,
+            TEX1 + 0x280,
+            TEX1 + 0x300,
+            4,
+            4,
+            &pix1,
+        );
 
         write_bytes(&mut mem, BASE, TEX_ARR, &TEX0.to_le_bytes());
         write_bytes(&mut mem, BASE, TEX_ARR + 8, &TEX1.to_le_bytes());
-        write_tarray(&mut mem, BASE, LANDSCAPE_COMP + offsets::COMP_WEIGHTMAP_TEXTURES, TEX_ARR, 2);
+        write_tarray(
+            &mut mem,
+            BASE,
+            LANDSCAPE_COMP + offsets::COMP_WEIGHTMAP_TEXTURES,
+            TEX_ARR,
+            2,
+        );
 
         // --- Case A: 4-layer extraction via Chaos collision component back-pointer ---
-        write_tarray(&mut mem, BASE, LANDSCAPE_COMP + offsets::COMP_WEIGHTMAP_LAYER_ALLOCATIONS, ALLOC_ARR, 4);
+        write_tarray(
+            &mut mem,
+            BASE,
+            LANDSCAPE_COMP + offsets::COMP_WEIGHTMAP_LAYER_ALLOCATIONS,
+            ALLOC_ARR,
+            4,
+        );
         let tile = LandscapeTilePod {
             component_ptr: COLLISION_COMP,
             _pad0: 1,
@@ -3172,7 +3159,13 @@ mod weightmap_tests {
         assert_eq!(sum4, 255);
 
         // --- Case B: 8-layer extraction across 2 textures ---
-        write_tarray(&mut mem, BASE, LANDSCAPE_COMP + offsets::COMP_WEIGHTMAP_LAYER_ALLOCATIONS, ALLOC_ARR, 8);
+        write_tarray(
+            &mut mem,
+            BASE,
+            LANDSCAPE_COMP + offsets::COMP_WEIGHTMAP_LAYER_ALLOCATIONS,
+            ALLOC_ARR,
+            8,
+        );
         let reader8 = SliceMemory::new(BASE, &mem);
         let wm8 = read_landscape_weightmap_tile(&reader8, exe_base, &tile).expect("8-layer tile");
         assert_eq!(wm8.layers.len(), 8);
@@ -3187,15 +3180,17 @@ mod weightmap_tests {
             let s0: u32 = wm8.splat0_rgba8[t * 4..t * 4 + 4].iter().map(|&b| u32::from(b)).sum();
             let s1: u32 = wm8.splat1_rgba8[t * 4..t * 4 + 4].iter().map(|&b| u32::from(b)).sum();
             assert_eq!(s0 + s1, 255, "8-layer weights must sum to exact 255");
-            let sem_s: u32 = wm8.semantic_splat_rgba8[t * 4..t * 4 + 4].iter().map(|&b| u32::from(b)).sum();
+            let sem_s: u32 = wm8.semantic_splat_rgba8[t * 4..t * 4 + 4]
+                .iter()
+                .map(|&b| u32::from(b))
+                .sum();
             assert_eq!(sem_s, 255, "semantic splat must sum to exact 255");
         }
 
         // --- Case C: Sparse/unreadable TEX1 fail-closed fallback ---
         write_bytes(&mut mem, BASE, TEX1 + TEX2D_PLATFORM_DATA, &0u64.to_le_bytes());
         let reader_sparse = SliceMemory::new(BASE, &mem);
-        let wm_sparse = read_landscape_weightmap_tile(&reader_sparse, exe_base, &tile)
-            .expect("sparse fallback tile");
+        let wm_sparse = read_landscape_weightmap_tile(&reader_sparse, exe_base, &tile).expect("sparse fallback tile");
         assert_eq!(wm_sparse.referenced_texture_count, 2);
         assert_eq!(wm_sparse.readable_texture_count, 1);
         assert!(wm_sparse.used_fallback_weights);
@@ -3229,30 +3224,105 @@ mod weightmap_tests {
 
         // Populate ULandscapeComponent::NamedGrassTypes TMap (+0x07F0) with 2 slots, only slot 1 allocated!
         let map_addr = COMP + offsets::COMP_NAMED_GRASS_TYPES;
-        write_bytes(&mut mem, BASE, map_addr + offsets::TMAP_ELEMENTS_DATA, &MAP_ELEMS.to_le_bytes());
-        write_bytes(&mut mem, BASE, map_addr + offsets::TMAP_ELEMENTS_NUM, &2i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, map_addr + offsets::TMAP_ALLOC_INLINE, &0b10u32.to_le_bytes());
-        write_bytes(&mut mem, BASE, map_addr + offsets::TMAP_ALLOC_NUM_BITS, &2i32.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            map_addr + offsets::TMAP_ELEMENTS_DATA,
+            &MAP_ELEMS.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            map_addr + offsets::TMAP_ELEMENTS_NUM,
+            &2i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            map_addr + offsets::TMAP_ALLOC_INLINE,
+            &0b10u32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            map_addr + offsets::TMAP_ALLOC_NUM_BITS,
+            &2i32.to_le_bytes(),
+        );
         let elem1 = MAP_ELEMS + offsets::TMAP_NAME_PTR_STRIDE;
-        write_bytes(&mut mem, BASE, elem1 + offsets::TMAP_NAME_PTR_KEY, &key_ci.to_le_bytes());
-        write_bytes(&mut mem, BASE, elem1 + offsets::TMAP_NAME_PTR_VALUE, &GRASS_TYPE.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            elem1 + offsets::TMAP_NAME_PTR_KEY,
+            &key_ci.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            elem1 + offsets::TMAP_NAME_PTR_VALUE,
+            &GRASS_TYPE.to_le_bytes(),
+        );
 
         // Populate ULandscapeGrassType -> 1 FGrassVariety
         write_tarray(&mut mem, BASE, GRASS_TYPE + offsets::LGT_GRASS_VARIETIES, VARIETIES, 1);
         write_bytes(&mut mem, BASE, GRASS_TYPE + offsets::LGT_LAYER_ID, &3i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_GRASS_MESH, &MESH_OBJ.to_le_bytes());
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_GRASS_DENSITY, &24.5f32.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_GRASS_MESH,
+            &MESH_OBJ.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_GRASS_DENSITY,
+            &24.5f32.to_le_bytes(),
+        );
         write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_USE_GRID, &[1u8]);
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_PLACEMENT_JITTER, &0.85f32.to_le_bytes());
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_START_CULL_DISTANCE, &3500i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_END_CULL_DISTANCE, &5500i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_ALLOWED_DENSITY_RANGE, &0.25f32.to_le_bytes());
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_ALLOWED_DENSITY_RANGE + 4, &0.95f32.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_PLACEMENT_JITTER,
+            &0.85f32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_START_CULL_DISTANCE,
+            &3500i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_END_CULL_DISTANCE,
+            &5500i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_ALLOWED_DENSITY_RANGE,
+            &0.25f32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_ALLOWED_DENSITY_RANGE + 4,
+            &0.95f32.to_le_bytes(),
+        );
         write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_SCALING, &[2u8]); // LockXY
         write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_SCALE_X, &0.6f32.to_le_bytes());
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_SCALE_X + 4, &1.4f32.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_SCALE_X + 4,
+            &1.4f32.to_le_bytes(),
+        );
         write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_SCALE_Z, &0.5f32.to_le_bytes());
-        write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_SCALE_Z + 4, &1.2f32.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            VARIETIES + offsets::GV_SCALE_Z + 4,
+            &1.2f32.to_le_bytes(),
+        );
         write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_RANDOM_ROTATION, &[1u8]);
         write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_ALIGN_TO_SURFACE, &[1u8]);
         write_bytes(&mut mem, BASE, VARIETIES + offsets::GV_SURFACE_FILTER, &[1u8]); // UpFacing
@@ -3307,10 +3377,10 @@ mod weightmap_tests {
             for ix in 0..n {
                 let x0 = ix.saturating_sub(1);
                 let x1 = (ix + 1).min(n - 1);
-                let dz_dx = (positions[iy * n + x1][2] - positions[iy * n + x0][2])
-                    / ((x1 - x0).max(1) as f32 * step_cm);
-                let dz_dy = (positions[y1 * n + ix][2] - positions[y0 * n + ix][2])
-                    / ((y1 - y0).max(1) as f32 * step_cm);
+                let dz_dx =
+                    (positions[iy * n + x1][2] - positions[iy * n + x0][2]) / ((x1 - x0).max(1) as f32 * step_cm);
+                let dz_dy =
+                    (positions[y1 * n + ix][2] - positions[y0 * n + ix][2]) / ((y1 - y0).max(1) as f32 * step_cm);
                 normals.push(normalize3([-dz_dx, -dz_dy, 1.0]));
             }
         }
@@ -3442,7 +3512,10 @@ mod weightmap_tests {
             }
             if inst.clutter_kind == ClutterKind::GrassTuft {
                 saw_grass = true;
-                assert!(local_x > 1080.0, "grass tuft spawned outside Grass mask at local_x={local_x}");
+                assert!(
+                    local_x > 1080.0,
+                    "grass tuft spawned outside Grass mask at local_x={local_x}"
+                );
             }
             // Verify surface normal alignment: transformed +Z column of tile_relative_rows must align with surface_normal!
             let col_z = normalize3([
@@ -3513,10 +3586,8 @@ mod weightmap_tests {
             for ix in 0..n {
                 let x0 = ix.saturating_sub(1);
                 let x1 = (ix + 1).min(n - 1);
-                let dz_dx = (positions[iy * n + x1][2] - positions[iy * n + x0][2])
-                    / ((x1 - x0).max(1) as f32 * 100.0);
-                let dz_dy = (positions[y1 * n + ix][2] - positions[y0 * n + ix][2])
-                    / ((y1 - y0).max(1) as f32 * 100.0);
+                let dz_dx = (positions[iy * n + x1][2] - positions[iy * n + x0][2]) / ((x1 - x0).max(1) as f32 * 100.0);
+                let dz_dy = (positions[y1 * n + ix][2] - positions[y0 * n + ix][2]) / ((y1 - y0).max(1) as f32 * 100.0);
                 normals.push(normalize3([-dz_dx, -dz_dy, 1.0]));
             }
         }
@@ -3584,10 +3655,7 @@ mod weightmap_tests {
         let dry_w = wm.sample_kind_weight(0.5, 0.5, LandscapeLayerKind::DrySand);
         assert!(dry_w > 0.99, "DrySand family weight at beach center = {dry_w}");
         let pebble_w = wm.sample_kind_weight(0.5, 0.5, LandscapeLayerKind::Pebbles);
-        assert!(
-            (pebble_w - 38.0 / 255.0).abs() < 0.01,
-            "Pebbles weight = {pebble_w}"
-        );
+        assert!((pebble_w - 38.0 / 255.0).abs() < 0.01, "Pebbles weight = {pebble_w}");
 
         let tile = LandscapeTilePod {
             component_ptr: 0x6000,
@@ -3605,8 +3673,7 @@ mod weightmap_tests {
 
         let rules = default_beach_clutter_rules();
         let batch =
-            generate_landscape_clutter(&tile, &mesh, &wm, &rules, water_level_z, 42)
-                .expect("beach clutter batch");
+            generate_landscape_clutter(&tile, &mesh, &wm, &rules, water_level_z, 42).expect("beach clutter batch");
         assert!(
             batch.instances.len() > 50,
             "sand-dominant beach tile must scatter >50 shoreline instances, got {}",
@@ -3656,14 +3723,11 @@ mod weightmap_tests {
             surface_filter: GrassSurfaceFilter::None,
             clutter_kind: ClutterKind::BeachPebble,
         };
-        let rule = ClutterScatterRule::from_grass_variety(
-            &variety,
-            ClutterWeightMask::Kind(LandscapeLayerKind::DrySand),
-        );
+        let rule =
+            ClutterScatterRule::from_grass_variety(&variety, ClutterWeightMask::Kind(LandscapeLayerKind::DrySand));
         assert_eq!(rule.allowed_weight_range, [0.0, 1.0]);
         let legacy =
-            generate_landscape_clutter(&tile, &mesh, &wm, &[rule], water_level_z, 7)
-                .expect("legacy-variety batch");
+            generate_landscape_clutter(&tile, &mesh, &wm, &[rule], water_level_z, 7).expect("legacy-variety batch");
         assert!(
             legacy.instances.len() > 50,
             "SurfaceFilter=None + degenerate range variety must scatter >50, got {}",
@@ -3687,18 +3751,39 @@ mod weightmap_tests {
         write_bytes(&mut mem, BASE, COMP + l.static_mesh_asset as u64, &MESH.to_le_bytes());
         // Empty CPU PerInstanceSMData (0 instances) while HISM has 480 GPU instances to render!
         write_tarray(&mut mem, BASE, COMP + l.ism_per_instance_data as u64, 0, 0);
-        write_bytes(&mut mem, BASE, COMP + offsets::HISM_INSTANCE_COUNT_TO_RENDER, &480i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, COMP + l.ism_instance_end_cull_distance as u64, &4500i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, COMP + offsets::HISM_TRANSLATED_INSTANCE_SPACE_ORIGIN, &250.0f64.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            COMP + offsets::HISM_INSTANCE_COUNT_TO_RENDER,
+            &480i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            COMP + l.ism_instance_end_cull_distance as u64,
+            &4500i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            COMP + offsets::HISM_TRANSLATED_INSTANCE_SPACE_ORIGIN,
+            &250.0f64.to_le_bytes(),
+        );
 
         let diag = diagnose_ism_clutter_component(&SliceMemory::new(BASE, &mem), exe_base, COMP, 10.0)
             .expect("diagnose HISM clutter");
         assert_eq!(diag.clutter_kind, ClutterKind::Twig);
         assert_eq!(diag.cpu_instance_count, 0);
         assert_eq!(diag.hism_render_count, 480);
-        assert!(diag.drop_reasons.contains(&ClutterDropReason::GpuOnlyEmptyCpuInstanceBuffer));
-        assert!(diag.drop_reasons.contains(&ClutterDropReason::TranslatedInstanceSpaceOriginOffset));
-        assert!(diag.drop_reasons.contains(&ClutterDropReason::AggressiveProjectedRadiusCull));
+        assert!(diag
+            .drop_reasons
+            .contains(&ClutterDropReason::GpuOnlyEmptyCpuInstanceBuffer));
+        assert!(diag
+            .drop_reasons
+            .contains(&ClutterDropReason::TranslatedInstanceSpaceOriginOffset));
+        assert!(diag
+            .drop_reasons
+            .contains(&ClutterDropReason::AggressiveProjectedRadiusCull));
         assert!(recommended_clutter_proj_ratio_sq(10.0, 4500.0) < 0.0110 * 0.0110);
     }
 
@@ -3729,8 +3814,18 @@ mod weightmap_tests {
         let mut mem = vec![0u8; 0x4000];
 
         write_bytes(&mut mem, BASE, COMP + offsets::COMP_SIZE_QUADS, &3i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, COMP + offsets::COMP_SUBSECTION_SIZE_QUADS, &3i32.to_le_bytes());
-        write_bytes(&mut mem, BASE, COMP + offsets::COMP_NUM_SUBSECTIONS, &1i32.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            COMP + offsets::COMP_SUBSECTION_SIZE_QUADS,
+            &3i32.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            COMP + offsets::COMP_NUM_SUBSECTIONS,
+            &1i32.to_le_bytes(),
+        );
         for (k, v) in [0.25f64, 0.25, 0.125, 0.125].iter().enumerate() {
             write_bytes(
                 &mut mem,
@@ -3739,18 +3834,44 @@ mod weightmap_tests {
                 &v.to_le_bytes(),
             );
         }
-        write_bytes(&mut mem, BASE, COMP + offsets::COMP_WEIGHTMAP_SUBSECTION_OFFSET, &1.0f32.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            COMP + offsets::COMP_WEIGHTMAP_SUBSECTION_OFFSET,
+            &1.0f32.to_le_bytes(),
+        );
 
         // TEX0 = 4x4 PF_B8G8R8A8 (ID 2): B=0, G=51, R=204, A=0 -> decoded RGBA = [204, 51, 0, 0] (80% R, 20% G).
         let mut bgra = vec![0u8; 4 * 4 * 4];
         for px in bgra.chunks_exact_mut(4) {
             px.copy_from_slice(&[0u8, 51, 204, 0]);
         }
-        write_bytes(&mut mem, BASE, TEX_BGRA + TEX2D_PLATFORM_DATA, &(TEX_BGRA + 0x200).to_le_bytes());
-        write_bytes(&mut mem, BASE, TEX_BGRA + 0x200 + PLATFORM_DATA_PIXEL_FORMAT, &[2u8, 0, 0, 0]);
-        write_tarray(&mut mem, BASE, TEX_BGRA + 0x200 + PLATFORM_DATA_MIPS, TEX_BGRA + 0x260, 1);
+        write_bytes(
+            &mut mem,
+            BASE,
+            TEX_BGRA + TEX2D_PLATFORM_DATA,
+            &(TEX_BGRA + 0x200).to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            TEX_BGRA + 0x200 + PLATFORM_DATA_PIXEL_FORMAT,
+            &[2u8, 0, 0, 0],
+        );
+        write_tarray(
+            &mut mem,
+            BASE,
+            TEX_BGRA + 0x200 + PLATFORM_DATA_MIPS,
+            TEX_BGRA + 0x260,
+            1,
+        );
         write_bytes(&mut mem, BASE, TEX_BGRA + 0x260, &(TEX_BGRA + 0x280).to_le_bytes());
-        write_bytes(&mut mem, BASE, TEX_BGRA + 0x280 + MIP_BULK_DATA, &(TEX_BGRA + 0x300).to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            TEX_BGRA + 0x280 + MIP_BULK_DATA,
+            &(TEX_BGRA + 0x300).to_le_bytes(),
+        );
         write_bytes(&mut mem, BASE, TEX_BGRA + 0x280 + MIP_BULK_SIZE_5B, &[64, 0, 0, 0, 0]);
         write_bytes(&mut mem, BASE, TEX_BGRA + 0x280 + MIP_SIZE_X, &4u16.to_le_bytes());
         write_bytes(&mut mem, BASE, TEX_BGRA + 0x280 + MIP_SIZE_Y, &4u16.to_le_bytes());
@@ -3759,11 +3880,26 @@ mod weightmap_tests {
         // TEX1 = 4x4 PF_DXT5 / BC3 (ID 7): 1 block (16 bytes) encoding solid Alpha = 255, RGB = (0, 0, 0).
         // BC3 alpha block: a0=255, a1=255, indices=0 -> alpha=255 everywhere. Color block: c0=0, c1=0, indices=0 -> RGB=0.
         let bc3_block: [u8; 16] = [255, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        write_bytes(&mut mem, BASE, TEX_BC3 + TEX2D_PLATFORM_DATA, &(TEX_BC3 + 0x200).to_le_bytes());
-        write_bytes(&mut mem, BASE, TEX_BC3 + 0x200 + PLATFORM_DATA_PIXEL_FORMAT, &[7u8, 0, 0, 0]);
+        write_bytes(
+            &mut mem,
+            BASE,
+            TEX_BC3 + TEX2D_PLATFORM_DATA,
+            &(TEX_BC3 + 0x200).to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            TEX_BC3 + 0x200 + PLATFORM_DATA_PIXEL_FORMAT,
+            &[7u8, 0, 0, 0],
+        );
         write_tarray(&mut mem, BASE, TEX_BC3 + 0x200 + PLATFORM_DATA_MIPS, TEX_BC3 + 0x260, 1);
         write_bytes(&mut mem, BASE, TEX_BC3 + 0x260, &(TEX_BC3 + 0x280).to_le_bytes());
-        write_bytes(&mut mem, BASE, TEX_BC3 + 0x280 + MIP_BULK_DATA, &(TEX_BC3 + 0x300).to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            TEX_BC3 + 0x280 + MIP_BULK_DATA,
+            &(TEX_BC3 + 0x300).to_le_bytes(),
+        );
         write_bytes(&mut mem, BASE, TEX_BC3 + 0x280 + MIP_BULK_SIZE_5B, &[16, 0, 0, 0, 0]);
         write_bytes(&mut mem, BASE, TEX_BC3 + 0x280 + MIP_SIZE_X, &4u16.to_le_bytes());
         write_bytes(&mut mem, BASE, TEX_BC3 + 0x280 + MIP_SIZE_Y, &4u16.to_le_bytes());
@@ -3779,8 +3915,20 @@ mod weightmap_tests {
         write_bytes(&mut mem, BASE, TEX_ARR, &TEX_BGRA.to_le_bytes());
         write_bytes(&mut mem, BASE, TEX_ARR + 8, &TEX_BC3.to_le_bytes());
         // Place in MobileWeightmap* arrays to also prove automatic Mobile fallback when desktop arrays are empty!
-        write_tarray(&mut mem, BASE, COMP + offsets::COMP_MOBILE_WEIGHTMAP_TEXTURES, TEX_ARR, 2);
-        write_tarray(&mut mem, BASE, COMP + offsets::COMP_MOBILE_WEIGHTMAP_LAYER_ALLOCATIONS, ALLOC_ARR, 3);
+        write_tarray(
+            &mut mem,
+            BASE,
+            COMP + offsets::COMP_MOBILE_WEIGHTMAP_TEXTURES,
+            TEX_ARR,
+            2,
+        );
+        write_tarray(
+            &mut mem,
+            BASE,
+            COMP + offsets::COMP_MOBILE_WEIGHTMAP_LAYER_ALLOCATIONS,
+            ALLOC_ARR,
+            3,
+        );
 
         let wm = read_landscape_weightmap_component(&SliceMemory::new(BASE, &mem), 0, COMP)
             .expect("mobile BGRA8+BC3 weightmap");
@@ -3804,27 +3952,58 @@ mod weightmap_tests {
         const PTR_LIST_FOL: u64 = BASE + 0x3B00;
         let mut mem = vec![0u8; 0x4000];
 
-        write_bytes(&mut mem, BASE, PROXY + offsets::PROXY_LANDSCAPE_MATERIAL, &MAT.to_le_bytes());
+        write_bytes(
+            &mut mem,
+            BASE,
+            PROXY + offsets::PROXY_LANDSCAPE_MATERIAL,
+            &MAT.to_le_bytes(),
+        );
         write_bytes(&mut mem, BASE, PTR_LIST_COMP, &COMP.to_le_bytes());
         write_bytes(&mut mem, BASE, PTR_LIST_FOL, &FOLIAGE.to_le_bytes());
-        write_tarray(&mut mem, BASE, PROXY + offsets::PROXY_LANDSCAPE_COMPONENTS, PTR_LIST_COMP, 1);
-        write_tarray(&mut mem, BASE, PROXY + offsets::PROXY_FOLIAGE_COMPONENTS, PTR_LIST_FOL, 1);
-        write_bytes(&mut mem, BASE, COMP + offsets::COMP_GRASS_DATA_PTR, &GRASS_DATA.to_le_bytes());
-        write_bytes(&mut mem, BASE, GRASS_DATA + offsets::GRASS_DATA_SLICE_COUNT, &7i32.to_le_bytes());
+        write_tarray(
+            &mut mem,
+            BASE,
+            PROXY + offsets::PROXY_LANDSCAPE_COMPONENTS,
+            PTR_LIST_COMP,
+            1,
+        );
+        write_tarray(
+            &mut mem,
+            BASE,
+            PROXY + offsets::PROXY_FOLIAGE_COMPONENTS,
+            PTR_LIST_FOL,
+            1,
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            COMP + offsets::COMP_GRASS_DATA_PTR,
+            &GRASS_DATA.to_le_bytes(),
+        );
+        write_bytes(
+            &mut mem,
+            BASE,
+            GRASS_DATA + offsets::GRASS_DATA_SLICE_COUNT,
+            &7i32.to_le_bytes(),
+        );
 
         let reader = SliceMemory::new(BASE, &mem);
         assert_eq!(read_landscape_proxy_material(&reader, PROXY), Some(MAT));
         assert_eq!(read_landscape_proxy_components(&reader, PROXY), vec![COMP]);
         assert_eq!(read_landscape_proxy_foliage_components(&reader, PROXY), vec![FOLIAGE]);
-        let tile = LandscapeTilePod { component_ptr: COMP, _pad0: 0, ..Default::default() };
+        let tile = LandscapeTilePod {
+            component_ptr: COMP,
+            _pad0: 0,
+            ..Default::default()
+        };
         assert_eq!(read_landscape_grass_slice_count(&reader, &tile), Some(7));
 
         // Verify elevation/slope fallback produces wet sand near water, dry sand mid-beach, grass inland, rock on cliffs.
         let mesh = LandscapeMeshData {
             positions: vec![
-                [0.0, 0.0, 10.0],     // shoreline -> WetSand
-                [100.0, 0.0, 300.0],  // beach -> DrySand
-                [0.0, 100.0, 1500.0], // upland flat -> Grass
+                [0.0, 0.0, 10.0],      // shoreline -> WetSand
+                [100.0, 0.0, 300.0],   // beach -> DrySand
+                [0.0, 100.0, 1500.0],  // upland flat -> Grass
                 [100.0, 100.0, 800.0], // cliff -> Rock
             ],
             normals: vec![

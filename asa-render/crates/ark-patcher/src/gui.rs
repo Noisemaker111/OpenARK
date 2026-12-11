@@ -5,7 +5,7 @@
 use crate::bootstrap::format_compact_size;
 use crate::cli::GuiLaunchArgs;
 use crate::game::{Game, PatchModule};
-use crate::patcher::{GameStatus, PatcherConfig, inspect_status, install_modules, uninstall_modules};
+use crate::patcher::{inspect_status, install_modules, uninstall_modules, GameStatus, PatcherConfig};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fs::File;
@@ -14,43 +14,33 @@ use std::path::{Path, PathBuf};
 use windows_sys::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BeginPaint, BitBlt, CLEARTYPE_QUALITY,
-    CreateCompatibleDC, CreateDIBSection, CreateFontW, DIB_RGB_COLORS, DT_CALCRECT,
-    DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DT_WORDBREAK, DeleteDC,
-    DeleteObject, DrawTextW, EndPaint, FW_NORMAL, FW_SEMIBOLD, HBITMAP, HDC, HFONT, HGDIOBJ,
-    InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
-    UpdateWindow,
+    BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW, EndPaint,
+    InvalidateRect, SelectObject, SetBkMode, SetTextColor, UpdateWindow, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
+    CLEARTYPE_QUALITY, DIB_RGB_COLORS, DT_CALCRECT, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER,
+    DT_WORDBREAK, FW_NORMAL, FW_SEMIBOLD, HBITMAP, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
 };
 use windows_sys::Win32::Graphics::GdiPlus::{
-    GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1,
-    GdipCreateSolidFill, GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen,
-    GdipDrawLine, GdipDrawPath, GdipFillEllipse, GdipFillPath, GdipFillRectangle,
-    GdipSetPenEndCap, GdipSetPenLineJoin, GdipSetPenStartCap, GdipSetPixelOffsetMode,
-    GdipSetSmoothingMode, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush,
-    GpGraphics, GpPath, GpPen, LineCapRound, LineJoinRound, PixelOffsetModeHighQuality,
-    SmoothingModeHighQuality, UnitPixel,
+    GdipAddPathArc, GdipClosePathFigure, GdipCreateFromHDC, GdipCreatePath, GdipCreatePen1, GdipCreateSolidFill,
+    GdipDeleteBrush, GdipDeleteGraphics, GdipDeletePath, GdipDeletePen, GdipDrawLine, GdipDrawPath, GdipFillEllipse,
+    GdipFillPath, GdipFillRectangle, GdipSetPenEndCap, GdipSetPenLineJoin, GdipSetPenStartCap, GdipSetPixelOffsetMode,
+    GdipSetSmoothingMode, GdiplusShutdown, GdiplusStartup, GdiplusStartupInput, GpBrush, GpGraphics, GpPath, GpPen,
+    LineCapRound, LineJoinRound, PixelOffsetModeHighQuality, SmoothingModeHighQuality, UnitPixel,
 };
-use windows_sys::Win32::System::Com::{
-    COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize,
-};
+use windows_sys::Win32::System::Com::{CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::{
-    AdjustWindowRectExForDpi, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow,
-    SetProcessDpiAwarenessContext,
+    AdjustWindowRectExForDpi, GetDpiForWindow, SetProcessDpiAwarenessContext,
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
 };
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
-};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows_sys::Win32::UI::Shell::{
-    BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW,
-    SHGetPathFromIDListW,
+    SHBrowseForFolderW, SHGetPathFromIDListW, BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect,
-    GetMessageW, IDC_ARROW, IDC_HAND, LoadCursorW, MSG, PostQuitMessage, RegisterClassExW, SW_SHOW,
-    SW_SHOWNOACTIVATE, SetCursor, SetWindowPos, ShowWindow, TranslateMessage, WM_CREATE,
-    WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
-    WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW, LoadCursorW,
+    PostQuitMessage, RegisterClassExW, SetCursor, SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, IDC_ARROW,
+    IDC_HAND, MSG, SW_SHOW, SW_SHOWNOACTIVATE, WM_CREATE, WM_DESTROY, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN,
+    WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW, WS_CAPTION, WS_MINIMIZEBOX, WS_SYSMENU,
 };
 
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -289,8 +279,7 @@ impl AppState {
                 }
                 return (
                     FooterKind::Stock,
-                    "Runtime staged — locate Steam copy to hydrate game files. Steam untouched."
-                        .to_string(),
+                    "Runtime staged — locate Steam copy to hydrate game files. Steam untouched.".to_string(),
                 );
             }
             (
@@ -298,10 +287,7 @@ impl AppState {
                 "Stream install ready — full Steam copy untouched.".to_string(),
             )
         } else if self.status.perf_installed {
-            (
-                FooterKind::Installed,
-                "Launch ARK normally from Steam.".to_string(),
-            )
+            (FooterKind::Installed, "Launch ARK normally from Steam.".to_string())
         } else if !self.status.game_dir_valid && self.status.stream_dir_valid {
             (
                 FooterKind::Stock,
@@ -361,7 +347,10 @@ impl AppState {
 }
 
 fn humanize_error(raw: &str) -> String {
-    if raw.contains("separate folder") || raw.contains("already contains a full") || raw.contains("already contains full ARK") {
+    if raw.contains("separate folder")
+        || raw.contains("already contains a full")
+        || raw.contains("already contains full ARK")
+    {
         "Pick a separate folder — Tiny Install never modifies your Steam copy.".to_string()
     } else if raw.contains("already belongs to") {
         "That folder already holds the other ARK game's stream install.".to_string()
@@ -479,16 +468,7 @@ unsafe fn draw_text_line(
     SelectObject(hdc, old);
 }
 
-unsafe fn draw_text_wrapped(
-    hdc: HDC,
-    font: HFONT,
-    color_argb: u32,
-    text: &str,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-) {
+unsafe fn draw_text_wrapped(hdc: HDC, font: HFONT, color_argb: u32, text: &str, x: i32, y: i32, w: i32, h: i32) {
     let old = SelectObject(hdc, font as HGDIOBJ);
     SetBkMode(hdc, TRANSPARENT as i32);
     SetTextColor(hdc, argb_to_colorref(color_argb));
@@ -583,16 +563,7 @@ unsafe fn fill_round_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, r:
     GdipDeletePath(path);
 }
 
-unsafe fn stroke_round_rect(
-    g: *mut GpGraphics,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    r: f32,
-    stroke: u32,
-    width: f32,
-) {
+unsafe fn stroke_round_rect(g: *mut GpGraphics, x: i32, y: i32, w: i32, h: i32, r: f32, stroke: u32, width: f32) {
     let inset = width * 0.5;
     let path = make_round_rect_path(
         x as f32 + inset,
@@ -673,13 +644,7 @@ fn draw_button(
     }
 }
 
-fn render_window_into_dib(
-    hdc_target: HDC,
-    width: i32,
-    height: i32,
-    dpi: u32,
-    state: &mut AppState,
-) -> Option<Vec<u8>> {
+fn render_window_into_dib(hdc_target: HDC, width: i32, height: i32, dpi: u32, state: &mut AppState) -> Option<Vec<u8>> {
     if width <= 0 || height <= 0 {
         return None;
     }
@@ -708,8 +673,7 @@ fn render_window_into_dib(
         };
 
         let mut bits: *mut c_void = std::ptr::null_mut();
-        let dib: HBITMAP =
-            CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
+        let dib: HBITMAP = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits, std::ptr::null_mut(), 0);
         if dib.is_null() || bits.is_null() {
             DeleteDC(mem_dc);
             return None;
@@ -847,7 +811,17 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
         let folder_w = raw_folder_w.min(max_folder_w);
 
         let folder_col = if is_valid { INK_MUTED } else { INK_DANGER };
-        draw_text_line(hdc, f_meta, folder_col, &folder_label, pad, sub_y, folder_w, sub_h, false);
+        draw_text_line(
+            hdc,
+            f_meta,
+            folder_col,
+            &folder_label,
+            pad,
+            sub_y,
+            folder_w,
+            sub_h,
+            false,
+        );
 
         let sep_x = pad + folder_w;
         draw_text_line(hdc, f_meta, INK_FAINT, sep_text, sep_x, sub_y, sep_w, sub_h, false);
@@ -926,9 +900,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             ),
         ];
 
-        for (i, (ctrl_id, installed, enabled, title, desc, show_stream_folder)) in
-            rows.into_iter().enumerate()
-        {
+        for (i, (ctrl_id, installed, enabled, title, desc, show_stream_folder)) in rows.into_iter().enumerate() {
             let row_y = header_h + (i as i32) * row_h + s(1);
             let band_h = row_h - s(1);
 
@@ -982,16 +954,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             } else {
                 row_y + s(43)
             };
-            draw_text_wrapped(
-                hdc,
-                f_body,
-                INK_BODY,
-                desc,
-                pad,
-                desc_y,
-                text_max_w,
-                s(34),
-            );
+            draw_text_wrapped(hdc, f_body, INK_BODY, desc, pad, desc_y, text_max_w, s(34));
 
             // Subtle one-line separate folder selector inside Tiny Install row
             if show_stream_folder {
@@ -1045,7 +1008,14 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                 } else {
                     BORDER_BTN
                 };
-                draw_hline(g, sf_act_x, sf_act_x + sf_act_w, sf_y + sf_h - s(1), sf_ul_col, stroke_1);
+                draw_hline(
+                    g,
+                    sf_act_x,
+                    sf_act_x + sf_act_w,
+                    sf_y + sf_h - s(1),
+                    sf_ul_col,
+                    stroke_1,
+                );
                 state.hit_rects.push(HitRect {
                     id: ControlId::BrowseStreamFolder,
                     x: sf_act_x - s(4),
@@ -1102,18 +1072,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                 } else {
                     (ORANGE_PRIMARY, None, BG_WHITE)
                 };
-                draw_button(
-                    g,
-                    hdc,
-                    f_btn,
-                    btn_rect,
-                    "Install",
-                    fill,
-                    border,
-                    text_col,
-                    sf(6.0),
-                    dpi,
-                );
+                draw_button(g, hdc, f_btn, btn_rect, "Install", fill, border, text_col, sf(6.0), dpi);
             }
 
             draw_hline(g, 0, w, header_h + ((i as i32) + 1) * row_h, DIVIDER, stroke_1);
@@ -1134,8 +1093,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
         fill_rect(g, 0, footer_y, w, footer_h, footer_bg);
 
         let both_installed = state.status.perf_installed && state.status.stream_installed;
-        let show_remove_all =
-            both_installed && state.status.game_dir_valid && state.status.stream_dir_valid;
+        let show_remove_all = both_installed && state.status.game_dir_valid && state.status.stream_dir_valid;
 
         let mut msg_w = content_w;
         if show_remove_all {
@@ -1187,16 +1145,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             FooterKind::SteamRestart => (f_meta_bold, INK_WARN),
             FooterKind::Error => (f_meta_bold, INK_DANGER),
         };
-        draw_text_wrapped_vcenter(
-            hdc,
-            msg_font,
-            msg_col,
-            &footer_msg,
-            pad,
-            footer_y,
-            msg_w,
-            footer_h,
-        );
+        draw_text_wrapped_vcenter(hdc, msg_font, msg_col, &footer_msg, pad, footer_y, msg_w, footer_h);
 
         GdipDeleteGraphics(g);
         DeleteObject(f_app_title as HGDIOBJ);
@@ -1270,12 +1219,7 @@ fn lparam_xy(lp: LPARAM) -> (i32, i32) {
     (x, y)
 }
 
-unsafe extern "system" fn wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
+unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         WM_CREATE => {
             // Harmonize Windows 11 native title bar with Crisp White #ffffff
@@ -1329,13 +1273,9 @@ unsafe extern "system" fn wnd_proc(
             0
         }
         WM_SETCURSOR => {
-            let over_btn =
-                STATE.with(|cell| cell.borrow().as_ref().and_then(|s| s.hovered).is_some());
+            let over_btn = STATE.with(|cell| cell.borrow().as_ref().and_then(|s| s.hovered).is_some());
             if (lparam & 0xFFFF) == 1 {
-                let cur = LoadCursorW(
-                    std::ptr::null_mut(),
-                    if over_btn { IDC_HAND } else { IDC_ARROW },
-                );
+                let cur = LoadCursorW(std::ptr::null_mut(), if over_btn { IDC_HAND } else { IDC_ARROW });
                 SetCursor(cur);
                 return 1;
             }
@@ -1446,12 +1386,7 @@ unsafe extern "system" fn wnd_proc(
                         let title = STATE.with(|c| {
                             c.borrow()
                                 .as_ref()
-                                .map(|s| {
-                                    format!(
-                                        "Pick separate folder for {} (Stream)",
-                                        s.game.display_name()
-                                    )
-                                })
+                                .map(|s| format!("Pick separate folder for {} (Stream)", s.game.display_name()))
                                 .unwrap_or_else(|| "Pick separate folder for ARK (Stream)".into())
                         });
                         if let Some(chosen) = pick_folder_dialog(hwnd, &title) {
@@ -1477,10 +1412,8 @@ unsafe extern "system" fn wnd_proc(
                         let installing = STATE.with(|c| {
                             if let Some(s) = c.borrow_mut().as_mut() {
                                 if !s.status.stream_installed {
-                                    s.busy_message = Some(
-                                        "Copying core files — full Steam copy untouched..."
-                                            .to_string(),
-                                    );
+                                    s.busy_message =
+                                        Some("Copying core files — full Steam copy untouched...".to_string());
                                     return true;
                                 }
                             }
@@ -1516,7 +1449,11 @@ unsafe extern "system" fn wnd_proc(
             let h = rc.bottom - rc.top;
             let dpi = {
                 let d = GetDpiForWindow(hwnd);
-                if d == 0 { 96 } else { d }
+                if d == 0 {
+                    96
+                } else {
+                    d
+                }
             };
 
             let mut finish_screenshot = false;
@@ -1621,7 +1558,11 @@ pub fn run_gui(args: GuiLaunchArgs) -> Result<(), String> {
         // Resize cleanly to actual monitor DPI once HWND exists
         let actual_dpi = {
             let d = GetDpiForWindow(hwnd);
-            if d == 0 { 96 } else { d }
+            if d == 0 {
+                96
+            } else {
+                d
+            }
         };
         if actual_dpi != 96 {
             let mut dpi_rect = RECT {
@@ -1662,8 +1603,14 @@ mod tests {
 
     #[test]
     fn gui_dimensions_and_copy_have_zero_dev_jargon() {
-        assert!((420..=440).contains(&BASE_W), "width {BASE_W} outside compact 420-440px range");
-        assert!((310..=350).contains(&BASE_H), "height {BASE_H} outside compact 310-350px range");
+        assert!(
+            (420..=440).contains(&BASE_W),
+            "width {BASE_W} outside compact 420-440px range"
+        );
+        assert!(
+            (310..=350).contains(&BASE_H),
+            "height {BASE_H} outside compact 310-350px range"
+        );
         assert_eq!(HEADER_H + ROW_H * 2 + FOOTER_H, BASE_H);
 
         let forbidden = [
@@ -1692,8 +1639,7 @@ mod tests {
                 }
             }
         }
-        let stream_footer =
-            "Stream install ready in separate folder — safe to uninstall full copy after joining.";
+        let stream_footer = "Stream install ready in separate folder — safe to uninstall full copy after joining.";
         for bad in forbidden {
             assert!(!stream_footer.contains(bad), "footer leaked jargon '{bad}'");
         }

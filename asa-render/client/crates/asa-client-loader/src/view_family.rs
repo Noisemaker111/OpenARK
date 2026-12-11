@@ -18,11 +18,7 @@ static SKIP_CLEANUP: AtomicUsize = AtomicUsize::new(0);
 static OBSERVER: RwLock<Option<Observer>> = RwLock::new(None);
 static CUTOVER: RwLock<Option<CutoverDecide>> = RwLock::new(None);
 
-unsafe extern "system" fn begin_view_family(
-    this: *mut c_void,
-    canvas: *mut c_void,
-    family: *mut c_void,
-) {
+unsafe extern "system" fn begin_view_family(this: *mut c_void, canvas: *mut c_void, family: *mut c_void) {
     if let Ok(cutover) = CUTOVER.read() {
         if let Some(decide) = *cutover {
             let skip = unsafe { decide(this, canvas, family) };
@@ -44,8 +40,7 @@ unsafe extern "system" fn begin_view_family(
             unsafe { observe(family) };
         }
     }
-    let original: BeginViewFamily =
-        unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
+    let original: BeginViewFamily = unsafe { std::mem::transmute(ORIGINAL.load(Ordering::Acquire)) };
     unsafe { original(this, canvas, family) };
 }
 

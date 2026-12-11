@@ -12,21 +12,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use ark_hotreload::{public_key_from_secret, sha256_hex};
 use ark_modsync::http::{read_http_request, write_simple_response};
 use ark_modsync::{
-    compute_manifest_digest, mod_entry, pull_mod, sync_once, sync_watch, ModFileEntry, ModManifest,
-    PullModOptions, RunningServer, ServerConfig, SyncConfig, SyncError, SyncEvent, SyncSummary,
-    MANIFEST_SCHEMA_VERSION,
+    compute_manifest_digest, mod_entry, pull_mod, sync_once, sync_watch, ModFileEntry, ModManifest, PullModOptions,
+    RunningServer, ServerConfig, SyncConfig, SyncError, SyncEvent, SyncSummary, MANIFEST_SCHEMA_VERSION,
 };
 
 fn unique_temp_dir(label: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "ark_modsync_{label}_{}_{}",
-        std::process::id(),
-        nanos
-    ));
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("ark_modsync_{label}_{}_{}", std::process::id(), nanos));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -83,7 +75,10 @@ fn loopback_end_to_end_initial_sync_cas_hit_and_live_sse_update_under_1s() {
     assert_eq!(sum2.bytes_downloaded, 0);
     assert_eq!(sum2.files_downloaded, 0);
     assert_eq!(sum2.cas_hits, 2);
-    assert!(!sum2.reload_triggered, "unchanged sync should not re-fire reload trigger");
+    assert!(
+        !sum2.reload_triggered,
+        "unchanged sync should not re-fire reload trigger"
+    );
 
     // Remove trigger so we prove live SSE update recreates it cleanly.
     fs::remove_file(&reload_trigger).unwrap();
@@ -94,9 +89,14 @@ fn loopback_end_to_end_initial_sync_cas_hit_and_live_sse_update_under_1s() {
     let watch_cfg = cli_cfg.clone();
     let stop_bg = Arc::clone(&stop);
     let watch_handle = thread::spawn(move || {
-        sync_watch(&watch_cfg, stop_bg, |_| {}, |summary| {
-            let _ = tx.send(summary);
-        })
+        sync_watch(
+            &watch_cfg,
+            stop_bg,
+            |_| {},
+            |summary| {
+                let _ = tx.send(summary);
+            },
+        )
         .unwrap();
     });
 
@@ -131,12 +131,17 @@ fn loopback_end_to_end_initial_sync_cas_hit_and_live_sse_update_under_1s() {
     assert_eq!(live_update.files_downloaded, 1, "must download ONLY changed file");
     assert_eq!(live_update.cas_hits, 1, "unchanged mod_alpha must be a CAS hit");
     assert_eq!(live_update.bytes_downloaded, beta_v2.len() as u64);
-    assert!(live_update.reload_triggered, "changed payload must fire --reload-trigger");
-    assert!(reload_trigger.exists(), "reload trigger file must exist after SSE update");
+    assert!(
+        live_update.reload_triggered,
+        "changed payload must fire --reload-trigger"
+    );
+    assert!(
+        reload_trigger.exists(),
+        "reload trigger file must exist after SSE update"
+    );
 
     // Verify trigger metadata JSON and updated active mod contents.
-    let trigger_json: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&reload_trigger).unwrap()).unwrap();
+    let trigger_json: serde_json::Value = serde_json::from_str(&fs::read_to_string(&reload_trigger).unwrap()).unwrap();
     assert_eq!(trigger_json["hot_reloadable_changed"], true);
     assert_eq!(
         fs::read(client_out.join("active/mod_beta/custom_mod.dll")).unwrap(),
@@ -213,10 +218,7 @@ fn tampered_blob_fails_closed_and_keeps_active_mod_intact() {
     let honest_cfg = SyncConfig::new(honest.base_url(), &client_out);
     sync_once(&honest_cfg, |_| {}).unwrap();
     honest.shutdown();
-    assert_eq!(
-        fs::read(client_out.join("active/safe_mod/mod.pak")).unwrap(),
-        good_v1
-    );
+    assert_eq!(fs::read(client_out.join("active/safe_mod/mod.pak")).unwrap(), good_v1);
 
     // Now spin up a malicious loopback server whose manifest claims v2 SHA-256, but serves tampered bytes!
     let claimed_v2 = b"EXPECTED_HONEST_V2_BYTES";
@@ -252,17 +254,9 @@ fn tampered_blob_fails_closed_and_keeps_active_mod_intact() {
             let (mut stream, _) = listener.accept().unwrap();
             let req = read_http_request(&mut stream).unwrap().unwrap();
             if req.path == "/v1/manifest.json" {
-                write_simple_response(&mut stream, 200, "OK", "application/json", &manifest_bytes)
-                    .unwrap();
+                write_simple_response(&mut stream, 200, "OK", "application/json", &manifest_bytes).unwrap();
             } else {
-                write_simple_response(
-                    &mut stream,
-                    200,
-                    "OK",
-                    "application/octet-stream",
-                    tampered_wire_bytes,
-                )
-                .unwrap();
+                write_simple_response(&mut stream, 200, "OK", "application/octet-stream", tampered_wire_bytes).unwrap();
             }
         }
     });

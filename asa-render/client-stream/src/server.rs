@@ -5,7 +5,7 @@
 
 use crate::cache::{PersistentDiskLru, PersistentLruMetrics};
 use crate::config::normalize_container_name;
-use crate::origin::{coalesce_block_ranges, HttpOriginClient};
+use crate::origin::{HttpOriginClient, coalesce_block_ranges};
 use crate::readahead::{ContainerLayout, ReadaheadConfig, ReadaheadState};
 use crate::sidecar::ContainerSidecar;
 use crate::utoc::IoStoreContainer;
@@ -296,9 +296,8 @@ impl ProxyBackend {
         let layouts = containers
             .iter()
             .map(|c| {
-                let is_virt = force_origin
-                    || c.ucas_size == 0
-                    || virtual_set.contains(&normalize_container_name(&c.name));
+                let is_virt =
+                    force_origin || c.ucas_size == 0 || virtual_set.contains(&normalize_container_name(&c.name));
                 is_virt.then(|| Arc::new(ContainerLayout::build(c)))
             })
             .collect();
@@ -331,14 +330,12 @@ impl ProxyBackend {
             for i in 0..workers {
                 let w = weak.clone();
                 let sh = shared.clone();
-                let _ = thread::Builder::new()
-                    .name(format!("readahead-{i}"))
-                    .spawn(move || {
-                        while let Some((ci, blocks)) = sh.next_job() {
-                            let Some(px) = w.upgrade() else { return };
-                            px.run_prefetch_job(&sh, ci, &blocks);
-                        }
-                    });
+                let _ = thread::Builder::new().name(format!("readahead-{i}")).spawn(move || {
+                    while let Some((ci, blocks)) = sh.next_job() {
+                        let Some(px) = w.upgrade() else { return };
+                        px.run_prefetch_job(&sh, ci, &blocks);
+                    }
+                });
             }
             let mut px = ProxyBackend::new(origin, cache, force_origin);
             px.virtual_containers = virtual_set;
@@ -357,16 +354,8 @@ impl ProxyBackend {
         containers: Arc<Vec<IoStoreContainer>>,
         cfg: ReadaheadConfig,
     ) -> Arc<Self> {
-        Self::with_multi_container_options(
-            origin,
-            cache,
-            force_origin,
-            containers,
-            Some(cfg),
-            &[],
-            None,
-        )
-        .expect("with_readahead without sidecar errors")
+        Self::with_multi_container_options(origin, cache, force_origin, containers, Some(cfg), &[], None)
+            .expect("with_readahead without sidecar errors")
     }
 
     pub fn flush_cache(&self) -> io::Result<()> {
@@ -458,9 +447,15 @@ impl ProxyBackend {
             match fetched {
                 Ok(bytes) => {
                     let (req, by) = if prefetch {
-                        (&self.counters.prefetch_origin_requests, &self.counters.prefetch_origin_bytes)
+                        (
+                            &self.counters.prefetch_origin_requests,
+                            &self.counters.prefetch_origin_bytes,
+                        )
                     } else {
-                        (&self.counters.demand_origin_requests, &self.counters.demand_origin_bytes)
+                        (
+                            &self.counters.demand_origin_requests,
+                            &self.counters.demand_origin_bytes,
+                        )
                     };
                     req.fetch_add(1, Ordering::Relaxed);
                     by.fetch_add(bytes.len() as u64, Ordering::Relaxed);
@@ -669,8 +664,7 @@ impl ProxyBackend {
                 Ok(b) => out[i] = Some(b),
                 Err(_) => {
                     // The flight we joined failed (e.g. prefetch origin error): fetch it ourselves.
-                    let mut again =
-                        self.resolve_blocks_inner(container, ci, &blocks[i..=i], server, false)?;
+                    let mut again = self.resolve_blocks_inner(container, ci, &blocks[i..=i], server, false)?;
                     out[i] = again.pop();
                 }
             }
@@ -764,8 +758,7 @@ impl ProxyBackend {
         let mut out = vec![0u8; len];
         for (i, maybe_page) in pages.into_iter().enumerate() {
             let p_idx = first_page as u64 + i as u64;
-            let p_bytes = maybe_page
-                .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "raw file page unresolved"))?;
+            let p_bytes = maybe_page.ok_or_else(|| io::Error::new(io::ErrorKind::Other, "raw file page unresolved"))?;
             copy_block_overlap(&mut out, start, end, p_idx * RAW_FILE_PAGE_BYTES, &p_bytes);
         }
         Ok(out)
@@ -829,10 +822,7 @@ impl ServerCounters {
         keys.sort();
         for k in keys {
             let (reqs, bytes) = map[k];
-            obj.insert(
-                k.clone(),
-                serde_json::json!({ "requests": reqs, "bytes": bytes }),
-            );
+            obj.insert(k.clone(), serde_json::json!({ "requests": reqs, "bytes": bytes }));
         }
         serde_json::Value::Object(obj)
     }
@@ -940,11 +930,7 @@ impl LiveIoStoreServer {
         let container_names: Vec<String> = containers.iter().map(|c| c.name.clone()).collect();
         let virtual_container_names: Vec<String> = containers
             .iter()
-            .filter(|c| {
-                proxy
-                    .as_ref()
-                    .is_some_and(|p| p.is_container_virtual(c))
-            })
+            .filter(|c| proxy.as_ref().is_some_and(|p| p.is_container_virtual(c)))
             .map(|c| c.name.clone())
             .collect();
         let health_json = Arc::new(
@@ -992,17 +978,8 @@ impl LiveIoStoreServer {
                         let px = proxy_bg.clone();
                         let hb = health_bg.clone();
                         thread::spawn(move || {
-                            let _ = handle_connection(
-                                stream,
-                                c,
-                                nm,
-                                cnt,
-                                st,
-                                wire_compression,
-                                simulated_rtt_ms,
-                                px,
-                                hb,
-                            );
+                            let _ =
+                                handle_connection(stream, c, nm, cnt, st, wire_compression, simulated_rtt_ms, px, hb);
                         });
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -1025,12 +1002,8 @@ impl LiveIoStoreServer {
         self.stop.store(true, Ordering::Release);
         // Wake up accept loop immediately (normalizing wildcard bind addresses for Windows loopback).
         let wake_addr = match self.addr {
-            SocketAddr::V4(v4) if v4.ip().is_unspecified() => {
-                SocketAddr::from(([127, 0, 0, 1], v4.port()))
-            }
-            SocketAddr::V6(v6) if v6.ip().is_unspecified() => {
-                SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], v6.port()))
-            }
+            SocketAddr::V4(v4) if v4.ip().is_unspecified() => SocketAddr::from(([127, 0, 0, 1], v4.port())),
+            SocketAddr::V6(v6) if v6.ip().is_unspecified() => SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], v6.port())),
             other => other,
         };
         let _ = TcpStream::connect_timeout(&wake_addr, Duration::from_millis(50));
@@ -1082,9 +1055,7 @@ fn read_block_resolved(
     proxy: &Option<Arc<ProxyBackend>>,
     counters: &ServerCounters,
 ) -> io::Result<Vec<u8>> {
-    let use_proxy = proxy
-        .as_ref()
-        .is_some_and(|p| p.is_container_virtual(container));
+    let use_proxy = proxy.as_ref().is_some_and(|p| p.is_container_virtual(container));
     if use_proxy {
         let px = proxy.as_ref().unwrap();
         let comp_len = container.compression_blocks[bi].compressed_size as usize;
@@ -1111,9 +1082,7 @@ fn read_ucas_range_resolved(
     counters: &ServerCounters,
 ) -> io::Result<Vec<u8>> {
     let len = (end - start + 1) as usize;
-    let use_proxy = proxy
-        .as_ref()
-        .is_some_and(|p| p.is_container_virtual(container));
+    let use_proxy = proxy.as_ref().is_some_and(|p| p.is_container_virtual(container));
 
     if !use_proxy {
         let f = open_files
@@ -1325,7 +1294,13 @@ fn handle_connection(
                     }
                 }
             }
-            write_response(&mut writer, "416 Range Not Satisfiable", "text/plain", "identity", b"bad raw file range")?;
+            write_response(
+                &mut writer,
+                "416 Range Not Satisfiable",
+                "text/plain",
+                "identity",
+                b"bad raw file range",
+            )?;
             continue;
         }
 
@@ -1338,20 +1313,16 @@ fn handle_connection(
                 if let (Some(ci), Some(bi)) = (c_idx, b_idx) {
                     if let Some(container) = containers.get(ci) {
                         if let Some(blk) = container.compression_blocks.get(bi) {
-                            let raw = read_block_resolved(
-                                container,
-                                ci,
-                                bi,
-                                &mut open_files,
-                                &proxy,
-                                &counters,
-                            )?;
+                            let raw = read_block_resolved(container, ci, bi, &mut open_files, &proxy, &counters)?;
                             counters.blocks_served.fetch_add(1, Ordering::Relaxed);
                             counters.raw_bytes_read.fetch_add(raw.len() as u64, Ordering::Relaxed);
                             counters.record_container_serve(&container.name, raw.len() as u64);
 
-                            let (encoding, payload) = maybe_compress(&raw, blk.compression_method_index, wire_compression)?;
-                            counters.wire_bytes_sent.fetch_add(payload.len() as u64, Ordering::Relaxed);
+                            let (encoding, payload) =
+                                maybe_compress(&raw, blk.compression_method_index, wire_compression)?;
+                            counters
+                                .wire_bytes_sent
+                                .fetch_add(payload.len() as u64, Ordering::Relaxed);
                             write_response(&mut writer, "200 OK", "application/octet-stream", encoding, &payload)?;
                             continue;
                         }
@@ -1371,15 +1342,8 @@ fn handle_connection(
                     let eff_size = container.effective_ucas_size();
                     if end >= start && end < eff_size {
                         let len = (end - start + 1) as usize;
-                        let raw = read_ucas_range_resolved(
-                            container,
-                            ci,
-                            start,
-                            end,
-                            &mut open_files,
-                            &proxy,
-                            &counters,
-                        )?;
+                        let raw =
+                            read_ucas_range_resolved(container, ci, start, end, &mut open_files, &proxy, &counters)?;
                         counters.blocks_served.fetch_add(1, Ordering::Relaxed);
                         counters.raw_bytes_read.fetch_add(len as u64, Ordering::Relaxed);
                         counters.wire_bytes_sent.fetch_add(len as u64, Ordering::Relaxed);
@@ -1417,7 +1381,13 @@ fn handle_connection(
                     }
                 }
             }
-            write_response(&mut writer, "416 Range Not Satisfiable", "text/plain", "identity", b"bad range")?;
+            write_response(
+                &mut writer,
+                "416 Range Not Satisfiable",
+                "text/plain",
+                "identity",
+                b"bad range",
+            )?;
             continue;
         }
 
@@ -1442,9 +1412,8 @@ fn handle_connection(
                                     let last = container.compression_blocks[blk_range.end - 1];
                                     let base = first.offset;
                                     let span = last.offset + last.compressed_size as u64 - base;
-                                    let (sub_s, sub_e) = range_header
-                                        .map(|(s, e)| (s, e.min(span - 1)))
-                                        .unwrap_or((0, span - 1));
+                                    let (sub_s, sub_e) =
+                                        range_header.map(|(s, e)| (s, e.min(span - 1))).unwrap_or((0, span - 1));
                                     if sub_s <= sub_e && sub_e < span {
                                         let raw = read_ucas_range_resolved(
                                             container,
@@ -1461,13 +1430,22 @@ fn handle_connection(
                                         if range_header.is_some() {
                                             let hdr = format!(
                                                 "HTTP/1.1 206 Partial Content\r\nContent-Type: application/octet-stream\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: keep-alive\r\n\r\n",
-                                                sub_s, sub_e, span, raw.len()
+                                                sub_s,
+                                                sub_e,
+                                                span,
+                                                raw.len()
                                             );
                                             writer.write_all(hdr.as_bytes())?;
                                             writer.write_all(&raw)?;
                                             writer.flush()?;
                                         } else {
-                                            write_response(&mut writer, "200 OK", "application/octet-stream", "identity", &raw)?;
+                                            write_response(
+                                                &mut writer,
+                                                "200 OK",
+                                                "application/octet-stream",
+                                                "identity",
+                                                &raw,
+                                            )?;
                                         }
                                         continue;
                                     }
@@ -1477,7 +1455,13 @@ fn handle_connection(
                     }
                 }
             }
-            write_response(&mut writer, "404 Not Found", "text/plain", "identity", b"chunk not found")?;
+            write_response(
+                &mut writer,
+                "404 Not Found",
+                "text/plain",
+                "identity",
+                b"chunk not found",
+            )?;
             continue;
         }
 
@@ -1492,14 +1476,7 @@ fn handle_connection(
                 let bi = u32::from_le_bytes([chunk[2], chunk[3], chunk[4], chunk[5]]) as usize;
                 if let Some(container) = containers.get(ci) {
                     if bi < container.compression_blocks.len() {
-                        let raw = read_block_resolved(
-                            container,
-                            ci,
-                            bi,
-                            &mut open_files,
-                            &proxy,
-                            &counters,
-                        )?;
+                        let raw = read_block_resolved(container, ci, bi, &mut open_files, &proxy, &counters)?;
                         raw_total += raw.len() as u64;
                         out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
                         out.extend_from_slice(&raw);
@@ -1514,7 +1491,9 @@ fn handle_connection(
                 WireCompression::ForceZstd => ("zstd", zenzstd::compress(&out, zenzstd::CompressionLevel::Default)),
                 _ => ("identity", out),
             };
-            counters.wire_bytes_sent.fetch_add(payload.len() as u64, Ordering::Relaxed);
+            counters
+                .wire_bytes_sent
+                .fetch_add(payload.len() as u64, Ordering::Relaxed);
             write_response(&mut writer, "200 OK", "application/octet-stream", encoding, &payload)?;
             continue;
         }
@@ -1524,11 +1503,7 @@ fn handle_connection(
     Ok(())
 }
 
-fn maybe_compress(
-    raw: &[u8],
-    method_idx: u8,
-    mode: WireCompression,
-) -> io::Result<(&'static str, Vec<u8>)> {
+fn maybe_compress(raw: &[u8], method_idx: u8, mode: WireCompression) -> io::Result<(&'static str, Vec<u8>)> {
     match mode {
         WireCompression::Passthrough => Ok(("identity", raw.to_vec())),
         WireCompression::ForceZstd => Ok(("zstd", zenzstd::compress(raw, zenzstd::CompressionLevel::Default))),
@@ -1608,12 +1583,7 @@ impl StreamHttpClient {
         ))
     }
 
-    pub fn fetch_ucas_range(
-        &mut self,
-        container_idx: usize,
-        start: u64,
-        end: u64,
-    ) -> io::Result<(Vec<u8>, FetchStat)> {
+    pub fn fetch_ucas_range(&mut self, container_idx: usize, start: u64, end: u64) -> io::Result<(Vec<u8>, FetchStat)> {
         let t0 = Instant::now();
         let req = format!(
             "GET /ucas/{container_idx} HTTP/1.1\r\nHost: localhost\r\nRange: bytes={start}-{end}\r\nConnection: keep-alive\r\n\r\n"
@@ -1793,12 +1763,7 @@ mod tests {
         let mut reader = BufReader::new(stream);
         let mut status_line = String::new();
         reader.read_line(&mut status_line).unwrap();
-        let status = status_line
-            .split_whitespace()
-            .nth(1)
-            .unwrap()
-            .parse::<u16>()
-            .unwrap();
+        let status = status_line.split_whitespace().nth(1).unwrap().parse::<u16>().unwrap();
         let mut headers = String::new();
         let mut content_len = 0usize;
         let is_head = req.starts_with("HEAD ");
@@ -1852,7 +1817,9 @@ mod tests {
 
         let origin_thread = thread::spawn(move || {
             while !origin_stop_bg.load(Ordering::Acquire) {
-                let Ok((mut s, _)) = origin_listener.accept() else { break };
+                let Ok((mut s, _)) = origin_listener.accept() else {
+                    break;
+                };
                 if origin_stop_bg.load(Ordering::Acquire) {
                     break;
                 }
@@ -1899,7 +1866,9 @@ mod tests {
                     } else if path == "/file/pakchunk0-Windows.pak" {
                         &pak_bg
                     } else {
-                        let _ = s.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n");
+                        let _ = s.write_all(
+                            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n",
+                        );
                         let _ = s.flush();
                         continue;
                     };

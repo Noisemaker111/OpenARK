@@ -14,16 +14,12 @@
 
 use ark_render_lint::audit::{RealShaderReceiptsFile, StrictParityAudit};
 use ark_render_lint::fixtures::{
-    clean_1to1_scene_fixture, clean_strict_1to1_scene_fixture, phase_2e_ps2_scene_fixture,
-    phase_2e_ps2_strict_fixture,
+    clean_1to1_scene_fixture, clean_strict_1to1_scene_fixture, phase_2e_ps2_scene_fixture, phase_2e_ps2_strict_fixture,
 };
 use ark_render_lint::pixel_diff::PixelDiffInput;
-use ark_render_lint::report::{
-    format_explanation, format_human_report, format_json_report, format_sdk_verification,
-};
+use ark_render_lint::report::{format_explanation, format_human_report, format_json_report, format_sdk_verification};
 use ark_render_lint::rules::{
-    explain_code, lint_missing_real_shader_receipts, lint_real_shader_receipts, lint_strict_audit,
-    RULE_CATALOG,
+    explain_code, lint_missing_real_shader_receipts, lint_real_shader_receipts, lint_strict_audit, RULE_CATALOG,
 };
 use ark_render_lint::ue5_scene_truth::{discover_sdk_client_path, verify_against_sdk_file};
 use std::fs;
@@ -71,11 +67,7 @@ fn write_json_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
 /// Handle a `--out <path>` / `--out=<path>` / `--json-out <path>` flag at
 /// `args[*i]`. On match, stores the path in `out`, advances `*i` past the
 /// value (space form only), and returns `true`.
-fn parse_out_flag(
-    args: &[String],
-    i: &mut usize,
-    out: &mut Option<PathBuf>,
-) -> Result<bool, String> {
+fn parse_out_flag(args: &[String], i: &mut usize, out: &mut Option<PathBuf>) -> Result<bool, String> {
     let flag = args[*i].clone();
     if flag == "--out" || flag == "--json-out" {
         *i += 1;
@@ -85,10 +77,7 @@ fn parse_out_flag(
         *out = Some(PathBuf::from(val));
         return Ok(true);
     }
-    if let Some(value) = flag
-        .strip_prefix("--out=")
-        .or_else(|| flag.strip_prefix("--json-out="))
-    {
+    if let Some(value) = flag.strip_prefix("--out=").or_else(|| flag.strip_prefix("--json-out=")) {
         if value.is_empty() {
             return Err(format!("{flag} requires a file path"));
         }
@@ -201,11 +190,7 @@ fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
     }
 
     let pixel_input = match (native_png.as_deref(), vulkan_png.as_deref()) {
-        (Some(nat), Some(vk)) => Some(PixelDiffInput::from_paths(
-            nat,
-            vk,
-            baseline_png.as_deref(),
-        )?),
+        (Some(nat), Some(vk)) => Some(PixelDiffInput::from_paths(nat, vk, baseline_png.as_deref())?),
         _ => None,
     };
 
@@ -261,9 +246,7 @@ fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
     if json || out_path.is_some() {
         let payload = format_json_report(&result)?;
         if let Some(path) = &out_path {
-            write_json_atomic(path, &payload).map_err(|e| {
-                format!("failed to write --out {}: {e}", path.display())
-            })?;
+            write_json_atomic(path, &payload).map_err(|e| format!("failed to write --out {}: {e}", path.display()))?;
         }
         if json {
             println!("{payload}");
@@ -283,10 +266,7 @@ fn cmd_check(args: &[String]) -> Result<ExitCode, String> {
 fn cmd_explain(args: &[String]) -> Result<ExitCode, String> {
     let Some(code) = args.first() else {
         let codes: Vec<&str> = RULE_CATALOG.iter().map(|r| r.code).collect();
-        return Err(format!(
-            "missing rule code (available: {})",
-            codes.join(", ")
-        ));
+        return Err(format!("missing rule code (available: {})", codes.join(", ")));
     };
 
     if code == "-h" || code == "--help" {
@@ -296,10 +276,7 @@ fn cmd_explain(args: &[String]) -> Result<ExitCode, String> {
 
     let Some(exp) = explain_code(code) else {
         let codes: Vec<&str> = RULE_CATALOG.iter().map(|r| r.code).collect();
-        return Err(format!(
-            "unknown rule code `{code}` (available: {})",
-            codes.join(", ")
-        ));
+        return Err(format!("unknown rule code `{code}` (available: {})", codes.join(", ")));
     };
 
     print!("{}", format_explanation(exp));
@@ -334,17 +311,14 @@ fn cmd_verify_offsets(args: &[String]) -> Result<ExitCode, String> {
         i += 1;
     }
 
-    let path = discover_sdk_client_path(sdk_arg.as_deref()).ok_or_else(|| {
-        "sdk-client.json not found (pass --sdk <path> or set ASA_SDK_CLIENT_PATH)".to_string()
-    })?;
+    let path = discover_sdk_client_path(sdk_arg.as_deref())
+        .ok_or_else(|| "sdk-client.json not found (pass --sdk <path> or set ASA_SDK_CLIENT_PATH)".to_string())?;
 
     let report = verify_against_sdk_file(&path)?;
     if json || out_path.is_some() {
-        let payload = serde_json::to_string_pretty(&report)
-            .map_err(|e| format!("JSON serialization failed: {e}"))?;
+        let payload = serde_json::to_string_pretty(&report).map_err(|e| format!("JSON serialization failed: {e}"))?;
         if let Some(out) = &out_path {
-            write_json_atomic(out, &payload)
-                .map_err(|e| format!("failed to write --out {}: {e}", out.display()))?;
+            write_json_atomic(out, &payload).map_err(|e| format!("failed to write --out {}: {e}", out.display()))?;
         }
         if json {
             println!("{payload}");
@@ -404,8 +378,7 @@ fn cmd_dump_fixture(args: &[String]) -> Result<ExitCode, String> {
         }
     };
     if let Some(path) = &out_path {
-        write_json_atomic(path, &json)
-            .map_err(|e| format!("failed to write --out {}: {e}", path.display()))?;
+        write_json_atomic(path, &json).map_err(|e| format!("failed to write --out {}: {e}", path.display()))?;
     }
     println!("{json}");
     Ok(ExitCode::SUCCESS)
@@ -489,8 +462,7 @@ mod tests {
         i = 2;
         assert!(parse_out_flag(&args, &mut i, &mut out).expect("parse equals form"));
         assert_eq!(out, Some(PathBuf::from("b.json")));
-        assert!(!parse_out_flag(&["--json".to_string()], &mut 0, &mut out)
-            .expect("non-out flag parses"));
+        assert!(!parse_out_flag(&["--json".to_string()], &mut 0, &mut out).expect("non-out flag parses"));
         let mut missing: Option<PathBuf> = None;
         assert!(parse_out_flag(&["--out".to_string()], &mut 0, &mut missing).is_err());
     }
@@ -508,8 +480,7 @@ mod tests {
         .expect("dump-fixture runs");
         assert_eq!(code, ExitCode::SUCCESS);
         let content = fs::read_to_string(&path).expect("fixture file written");
-        let parsed: serde_json::Value =
-            serde_json::from_str(&content).expect("fixture file is valid JSON");
+        let parsed: serde_json::Value = serde_json::from_str(&content).expect("fixture file is valid JSON");
         assert!(parsed.is_object());
         let _ = fs::remove_dir_all(&dir);
     }

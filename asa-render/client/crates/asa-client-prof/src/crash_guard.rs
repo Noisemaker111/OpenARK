@@ -10,10 +10,10 @@
 //! and unbuffered (`write_all` + `sync_all`, i.e. Win32 `FlushFileBuffers`).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::Mutex;
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, AtomicUsize};
-use std::sync::Mutex;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 /// Explicit breadcrumb file path (`ASA_CRASH_BREADCRUMB_PATH`).
 pub const ENV_CRASH_BREADCRUMB_PATH: &str = "ASA_CRASH_BREADCRUMB_PATH";
@@ -424,11 +424,7 @@ impl StackWriter<'_> {
 
 /// Formats the current breadcrumb plus exception code/RIP into a caller stack buffer
 /// with zero heap allocation. Returns the number of bytes written.
-pub fn format_exception_breadcrumb(
-    exception_code: u32,
-    rip: u64,
-    out: &mut [u8],
-) -> usize {
+pub fn format_exception_breadcrumb(exception_code: u32, rip: u64, out: &mut [u8]) -> usize {
     let snap = snapshot_breadcrumb();
     let mut w = StackWriter { buf: out, len: 0 };
     w.push_str("phase=");
@@ -462,9 +458,9 @@ pub fn format_exception_breadcrumb(
 #[cfg(windows)]
 mod win_veh {
     use super::{
-        EXCEPTION_ACCESS_VIOLATION, EXCEPTION_ILLEGAL_INSTRUCTION, EXCEPTION_IN_PAGE_ERROR,
-        EXCEPTION_STACK_OVERFLOW, IN_EXCEPTION_HANDLER, VEH_HANDLE, configured_breadcrumb_path,
-        format_exception_breadcrumb, record_exception, resolve_breadcrumb_path,
+        EXCEPTION_ACCESS_VIOLATION, EXCEPTION_ILLEGAL_INSTRUCTION, EXCEPTION_IN_PAGE_ERROR, EXCEPTION_STACK_OVERFLOW,
+        IN_EXCEPTION_HANDLER, VEH_HANDLE, configured_breadcrumb_path, format_exception_breadcrumb, record_exception,
+        resolve_breadcrumb_path,
     };
     use std::ffi::c_void;
     use std::os::windows::ffi::OsStrExt;
@@ -697,7 +693,10 @@ mod tests {
     #[test]
     fn min_vram_env_parsing_defaults_to_512() {
         assert_eq!(min_vram_mb_from_env_fn(|_| None), 512);
-        assert_eq!(min_vram_mb_from_env_fn(|k| (k == ENV_REAL_SHADER_MIN_VRAM_MB).then(|| "1024".into())), 1024);
+        assert_eq!(
+            min_vram_mb_from_env_fn(|k| (k == ENV_REAL_SHADER_MIN_VRAM_MB).then(|| "1024".into())),
+            1024
+        );
         assert_eq!(min_vram_mb_from_env_fn(|_| Some("0".into())), 0);
         assert_eq!(min_vram_mb_from_env_fn(|_| Some("junk".into())), 512);
         assert_eq!(min_vram_mb_from_env_fn(|_| Some(" 256 ".into())), 256);
@@ -760,7 +759,11 @@ mod tests {
         assert!(first.contains("pass_seq=3"), "{first}");
 
         // Overwrite truncates (temp-free atomic-ish rewrite), never appends stale bytes.
-        let snap2 = BreadcrumbSnapshot { pass_seq: 4, phase: CrashPhase::Idle, ..snap };
+        let snap2 = BreadcrumbSnapshot {
+            pass_seq: 4,
+            phase: CrashPhase::Idle,
+            ..snap
+        };
         write_breadcrumb_to_path(&path, &snap2).unwrap();
         let second = std::fs::read_to_string(&path).unwrap();
         assert!(second.contains("pass_seq=4"), "{second}");

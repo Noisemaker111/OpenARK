@@ -1,22 +1,22 @@
 use asa_client_stream::bench::{emit_stage, run_full_benchmark};
 use asa_client_stream::cache::PersistentDiskLru;
-use asa_client_stream::config::{parse_daemon_args, resolve_daemon_config, DEFAULT_LISTEN_ADDR};
+use asa_client_stream::config::{DEFAULT_LISTEN_ADDR, parse_daemon_args, resolve_daemon_config};
 use asa_client_stream::daemon::run_daemon;
 use asa_client_stream::origin::HttpOriginClient;
-use asa_client_stream::readahead::{replay_offline, ContainerLayout, ReadaheadConfig};
+use asa_client_stream::readahead::{ContainerLayout, ReadaheadConfig, replay_offline};
 use asa_client_stream::readahead_bench::{
-    load_lru_trace_windows, run_trace_bench, windows_to_block_reads, TraceBenchConfig, LINK_BYTES_PER_S,
-    STEAM_CDN_STREAM_BYTES_PER_S,
+    LINK_BYTES_PER_S, STEAM_CDN_STREAM_BYTES_PER_S, TraceBenchConfig, load_lru_trace_windows, run_trace_bench,
+    windows_to_block_reads,
 };
 use asa_client_stream::server::{LiveIoStoreServer, ProxyBackend, StreamHttpClient, WireCompression};
-use asa_client_stream::utoc::{load_paks_dir, IoStoreContainer};
+use asa_client_stream::utoc::{IoStoreContainer, load_paks_dir};
 use asa_client_stream::{DEFAULT_PAK99_UTOC, DEFAULT_STREAM_LRU_INDEX};
 use std::env;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -72,12 +72,8 @@ fn run_prove_cdn(args: &[String]) -> io::Result<()> {
             .to_string_lossy()
             .to_string()
     });
-    let cache_mb: u64 = arg_val(args, "--cache-mb")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(2048);
-    let max_chunks: usize = arg_val(args, "--chunks")
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(10);
+    let cache_mb: u64 = arg_val(args, "--cache-mb").and_then(|s| s.parse().ok()).unwrap_or(2048);
+    let max_chunks: usize = arg_val(args, "--chunks").and_then(|s| s.parse().ok()).unwrap_or(10);
     let sidecar_dir = arg_val(args, "--sidecar-dir").map(PathBuf::from);
     let include_headers = args.iter().any(|a| a == "--verify-headers");
 
@@ -259,7 +255,10 @@ fn run_prove_cdn(args: &[String]) -> io::Result<()> {
             let (got, _) = client.fetch_ucas_range(0, start, end)?;
             let dt = t0.elapsed().as_secs_f64() * 1000.0;
             if blake3_160_hex(&got) != truth_hashes[idx].0 {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, "post-restart parity mismatch"));
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "post-restart parity mismatch",
+                ));
             }
             restart_ms.push(dt);
         }
@@ -315,13 +314,25 @@ fn run_bench_readahead(args: &[String]) -> io::Result<()> {
     let trace = arg_val(args, "--trace").unwrap_or_else(|| DEFAULT_STREAM_LRU_INDEX.to_string());
     let rtt_ms: u64 = arg_val(args, "--rtt-ms").and_then(|s| s.parse().ok()).unwrap_or(25);
     let segs: usize = arg_val(args, "--segments").and_then(|s| s.parse().ok()).unwrap_or(4);
-    let seg: usize = arg_val(args, "--segment-reads").and_then(|s| s.parse().ok()).unwrap_or(60);
+    let seg: usize = arg_val(args, "--segment-reads")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(60);
     let container = IoStoreContainer::open(&utoc)?;
     let windows = load_lru_trace_windows(std::path::Path::new(&trace), &container)?;
     let stride = (windows.len() / segs.max(1)).max(seg);
     let in_sample = |i: usize| (i % stride) < seg && i / stride < segs;
-    let sample: Vec<u64> = windows.iter().enumerate().filter(|(i, _)| in_sample(*i)).map(|(_, w)| *w).collect();
-    let train: Vec<u64> = windows.iter().enumerate().filter(|(i, _)| !in_sample(*i)).map(|(_, w)| *w).collect();
+    let sample: Vec<u64> = windows
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| in_sample(*i))
+        .map(|(_, w)| *w)
+        .collect();
+    let train: Vec<u64> = windows
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !in_sample(*i))
+        .map(|(_, w)| *w)
+        .collect();
     let hazard = replay_offline(
         &ContainerLayout::build(&container),
         &windows_to_block_reads(&container, &train),
@@ -342,14 +353,27 @@ fn run_bench_readahead(args: &[String]) -> io::Result<()> {
         containers,
         &sample,
         &TraceBenchConfig {
-            readahead: Some(ReadaheadConfig { hazard_seed: Some(hazard), ..Default::default() }),
+            readahead: Some(ReadaheadConfig {
+                hazard_seed: Some(hazard),
+                ..Default::default()
+            }),
             ..base
         },
     )?;
     for (label, r) in [("cold", &cold), ("readahead", &warm)] {
-        emit_stage("readahead-trace", &format!("{label}_rtt{rtt_ms}"), r.wall_ms, r.origin_bytes, r.demand_bytes, r.reads as u64);
+        emit_stage(
+            "readahead-trace",
+            &format!("{label}_rtt{rtt_ms}"),
+            r.wall_ms,
+            r.origin_bytes,
+            r.demand_bytes,
+            r.reads as u64,
+        );
     }
-    println!("{}", serde_json::to_string_pretty(&serde_json::json!({ "cold": cold, "readahead": warm })).unwrap());
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({ "cold": cold, "readahead": warm })).unwrap()
+    );
     Ok(())
 }
 
@@ -408,12 +432,7 @@ fn run_cli() -> io::Result<()> {
                 .unwrap_or(r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks");
             let bind = args.get(3).map(|s| s.as_str()).unwrap_or("127.0.0.1:8088");
             let containers = Arc::new(load_paks_dir(paks_dir)?);
-            let srv = LiveIoStoreServer::start(
-                containers.clone(),
-                bind,
-                WireCompression::AdaptiveZstd,
-                0,
-            )?;
+            let srv = LiveIoStoreServer::start(containers.clone(), bind, WireCompression::AdaptiveZstd, 0)?;
             println!(
                 "Live UE 5.8.3 IoStore server listening on http://{} ({} containers)",
                 srv.addr,

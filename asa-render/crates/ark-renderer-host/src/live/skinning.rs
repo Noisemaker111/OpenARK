@@ -12,8 +12,8 @@ use ark_vk_renderer::live::{LiveBoneMatrix, LiveSkinnedDraw, LiveSkinnedInstance
 
 use super::cache_tex::build_instance_shading;
 use super::{
-    contains_camera, transform_rows, world_aabb, Affine, LiveState, SHADOW_CASCADE_DIST_SQ,
-    SKELETAL_KEY_BIT, SKEL_SKIN_MAX_DIST_SQ, STATIC_MIN_PROJ_RATIO_SQ,
+    contains_camera, transform_rows, world_aabb, Affine, LiveState, SHADOW_CASCADE_DIST_SQ, SKELETAL_KEY_BIT,
+    SKEL_SKIN_MAX_DIST_SQ, STATIC_MIN_PROJ_RATIO_SQ,
 };
 
 impl LiveState {
@@ -42,8 +42,7 @@ impl LiveState {
                 let dz = pod.transform.translation_xyz[2] - camera.origin[2];
                 let d_cm = (dx * dx + dy * dy + dz * dz).sqrt();
                 if d_cm < 400.0 {
-                    let mname = read_object_name(mem, exe_base, pod.skinned_asset_ptr)
-                        .unwrap_or_else(|| "?".into());
+                    let mname = read_object_name(mem, exe_base, pod.skinned_asset_ptr).unwrap_or_else(|| "?".into());
                     let has_meta = self
                         .skeletal_meshes
                         .get(&pod.skinned_asset_ptr)
@@ -118,8 +117,7 @@ impl LiveState {
             ) {
                 continue;
             }
-            let in_cam = is_fpv_arms
-                || frustum.intersects_aabb_ce(wc[0], wc[1], wc[2], we[0], we[1], we[2]);
+            let in_cam = is_fpv_arms || frustum.intersects_aabb_ce(wc[0], wc[1], wc[2], we[0], we[1], we[2]);
             let in_sun = !is_fpv_arms
                 && dist_sq <= SHADOW_CASCADE_DIST_SQ
                 && radius >= 60.0
@@ -127,11 +125,7 @@ impl LiveState {
             if !in_cam && !in_sun {
                 continue;
             }
-            if in_cam
-                && !is_fpv_arms
-                && dist_sq > 250_000.0
-                && radius * radius < dist_sq * STATIC_MIN_PROJ_RATIO_SQ
-            {
+            if in_cam && !is_fpv_arms && dist_sq > 250_000.0 && radius * radius < dist_sq * STATIC_MIN_PROJ_RATIO_SQ {
                 continue;
             }
 
@@ -172,15 +166,13 @@ impl LiveState {
                     let cached_binding = self
                         .leader_pose_cache
                         .entry(pod.component_ptr)
-                        .or_insert_with(|| {
-                            read_leader_pose_binding(mem, exe_base, pod.component_ptr)
-                        });
+                        .or_insert_with(|| read_leader_pose_binding(mem, exe_base, pod.component_ptr));
                     if let Some((leader_ptr, bone_map)) = cached_binding.as_ref() {
-                        if let Some(leader_pod) = self.skeletal.iter().find(|s| {
-                            s.component_ptr == *leader_ptr
-                                && s.bone_buffer_ptr != 0
-                                && s.bone_count > 0
-                        }) {
+                        if let Some(leader_pod) = self
+                            .skeletal
+                            .iter()
+                            .find(|s| s.component_ptr == *leader_ptr && s.bone_buffer_ptr != 0 && s.bone_count > 0)
+                        {
                             append_skin_bone_palette_remapped(
                                 mem,
                                 leader_pod.bone_buffer_ptr,
@@ -307,9 +299,8 @@ pub fn append_skin_bone_palette_remapped(
             continue;
         }
         let base = (mapped as usize) * 96;
-        let f64_at = |off: usize| -> f64 {
-            f64::from_le_bytes(scratch[base + off..base + off + 8].try_into().unwrap())
-        };
+        let f64_at =
+            |off: usize| -> f64 { f64::from_le_bytes(scratch[base + off..base + off + 8].try_into().unwrap()) };
         let bone_tr = TransformPod {
             rotation_xyzw: [f64_at(0), f64_at(8), f64_at(16), f64_at(24)],
             translation_xyz: [f64_at(32), f64_at(40), f64_at(48)],
@@ -356,9 +347,8 @@ pub fn append_skin_bone_palette(
     out_bones.reserve(count);
     for b in 0..count {
         let base = b * 96;
-        let f64_at = |off: usize| -> f64 {
-            f64::from_le_bytes(scratch[base + off..base + off + 8].try_into().unwrap())
-        };
+        let f64_at =
+            |off: usize| -> f64 { f64::from_le_bytes(scratch[base + off..base + off + 8].try_into().unwrap()) };
         let bone_tr = TransformPod {
             rotation_xyzw: [f64_at(0), f64_at(8), f64_at(16), f64_at(24)],
             translation_xyz: [f64_at(32), f64_at(40), f64_at(48)],
@@ -425,21 +415,9 @@ mod tests {
             true
         ));
         // Local player's own 3P body enclosing the camera still skips.
-        assert!(should_skip_enclosing_skeletal(
-            false,
-            true,
-            200.0 * 200.0,
-            370.0,
-            true
-        ));
+        assert!(should_skip_enclosing_skeletal(false, true, 200.0 * 200.0, 370.0, true));
         // 1P arms never skip; distant dinos never skip.
-        assert!(!should_skip_enclosing_skeletal(
-            true,
-            true,
-            100.0 * 100.0,
-            370.0,
-            true
-        ));
+        assert!(!should_skip_enclosing_skeletal(true, true, 100.0 * 100.0, 370.0, true));
         assert!(!should_skip_enclosing_skeletal(
             false,
             false,

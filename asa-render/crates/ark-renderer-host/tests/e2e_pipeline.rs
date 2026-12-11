@@ -7,15 +7,12 @@
 //!    `ark_host_destroy`) for both ASA (`VERSION.dll`) and ASE (`d3d11.dll`).
 
 use ark_renderer_host::cabi::{
-    ark_host_abi_version, ark_host_create, ark_host_destroy, ark_host_get_telemetry,
-    ark_host_render_frame, ark_host_submit_world, ark_host_toggle_subsystem, ArkHostConfigC,
-    ArkHostHandle, ARK_HOST_ERR_ABI_MISMATCH, ARK_HOST_ERR_INVALID_ARG, ARK_HOST_ERR_NULL_PTR,
-    ARK_HOST_OK,
+    ark_host_abi_version, ark_host_create, ark_host_destroy, ark_host_get_telemetry, ark_host_render_frame,
+    ark_host_submit_world, ark_host_toggle_subsystem, ArkHostConfigC, ArkHostHandle, ARK_HOST_ERR_ABI_MISMATCH,
+    ARK_HOST_ERR_INVALID_ARG, ARK_HOST_ERR_NULL_PTR, ARK_HOST_OK,
 };
 use ark_renderer_host::synthetic::SyntheticArkWorld;
-use ark_renderer_host::{
-    EngineFlavor, HostConfig, HostTelemetry, RendererHost, SubsystemId, HOST_ABI_VERSION,
-};
+use ark_renderer_host::{EngineFlavor, HostConfig, HostTelemetry, RendererHost, SubsystemId, HOST_ABI_VERSION};
 
 #[test]
 fn end_to_end_1080p_gpu_pipeline_25k_static_12k_bones_32_lights_and_slate_hud() {
@@ -80,21 +77,14 @@ fn end_to_end_1080p_gpu_pipeline_25k_static_12k_bones_32_lights_and_slate_hud() 
 
     // Inspect rendered 1080p RGBA8 pixels
     {
-        let frame = host
-            .last_rendered_frame()
-            .expect("rendered frame must be cached");
+        let frame = host.last_rendered_frame().expect("rendered frame must be cached");
         assert_eq!(frame.width, 1920);
         assert_eq!(frame.height, 1080);
         assert_eq!(frame.rgba.len(), 1920 * 1080 * 4);
 
         let px = |x: u32, y: u32| -> [u8; 4] {
             let i = ((y * 1920 + x) * 4) as usize;
-            [
-                frame.rgba[i],
-                frame.rgba[i + 1],
-                frame.rgba[i + 2],
-                frame.rgba[i + 3],
-            ]
+            [frame.rgba[i], frame.rgba[i + 1], frame.rgba[i + 2], frame.rgba[i + 3]]
         };
 
         // 1. Sky / atmosphere region (top-center)
@@ -140,8 +130,7 @@ fn end_to_end_1080p_gpu_pipeline_25k_static_12k_bones_32_lights_and_slate_hud() 
         // 6. Tonal richness check (reject blank/uniform output)
         let mut luma_bins = [false; 256];
         for chunk in frame.rgba.chunks_exact(4).step_by(17) {
-            let l = ((chunk[0] as u32 * 54 + chunk[1] as u32 * 183 + chunk[2] as u32 * 19) >> 8)
-                as usize;
+            let l = ((chunk[0] as u32 * 54 + chunk[1] as u32 * 183 + chunk[2] as u32 * 19) >> 8) as usize;
             luma_bins[l] = true;
         }
         let distinct_bins = luma_bins.iter().filter(|&&b| b).count();
@@ -154,9 +143,7 @@ fn end_to_end_1080p_gpu_pipeline_25k_static_12k_bones_32_lights_and_slate_hud() 
 
     // Frame 3: Advance skeletal animation -> proves AVX2 60-bone evaluation visibly animates GPU dinos!
     let sub_anim = world.as_submission(1.0 / 200.0, Some(2.45), false);
-    let t_anim = host
-        .submit_and_render(&sub_anim)
-        .expect("animated frame failed");
+    let t_anim = host.submit_and_render(&sub_anim).expect("animated frame failed");
     assert_ne!(
         t_anim.pixel_hash_fnv1a, hash1,
         "advancing AVX2 skeletal dino animation must visibly update 1080p pixels"
@@ -165,18 +152,11 @@ fn end_to_end_1080p_gpu_pipeline_25k_static_12k_bones_32_lights_and_slate_hud() 
     // Frame 4: Live Layer-4 HotToggle verification (disable SlateUi -> crosshair disappears!)
     host.toggle_subsystem(SubsystemId::SlateUi, false);
     assert!(!host.is_subsystem_enabled(SubsystemId::SlateUi));
-    let t_no_ui = host
-        .submit_and_render(&sub2)
-        .expect("slate-off frame failed");
+    let t_no_ui = host.submit_and_render(&sub2).expect("slate-off frame failed");
     {
         let frame = host.last_rendered_frame().unwrap();
         let i = ((540 * 1920 + 960) * 4) as usize;
-        let center = [
-            frame.rgba[i],
-            frame.rgba[i + 1],
-            frame.rgba[i + 2],
-            frame.rgba[i + 3],
-        ];
+        let center = [frame.rgba[i], frame.rgba[i + 1], frame.rgba[i + 2], frame.rgba[i + 3]];
         assert_ne!(
             center,
             [255, 255, 255, 255],
@@ -187,9 +167,7 @@ fn end_to_end_1080p_gpu_pipeline_25k_static_12k_bones_32_lights_and_slate_hud() 
 
     // Re-enable SlateUi -> bit-exact restoration of Frame 1/2!
     host.toggle_subsystem(SubsystemId::SlateUi, true);
-    let t_restored = host
-        .submit_and_render(&sub2)
-        .expect("slate-restored frame failed");
+    let t_restored = host.submit_and_render(&sub2).expect("slate-restored frame failed");
     assert_eq!(
         t_restored.pixel_hash_fnv1a, hash1,
         "re-enabling SlateUi hot-toggle must restore bit-exact 1080p frame"
@@ -197,9 +175,7 @@ fn end_to_end_1080p_gpu_pipeline_25k_static_12k_bones_32_lights_and_slate_hud() 
 
     // Toggle Renderer3D OFF -> stock UE pass-through (0.0 ms Rust GPU submit)
     host.toggle_subsystem(SubsystemId::Renderer3D, false);
-    let t_bypass = host
-        .submit_and_render(&sub2)
-        .expect("renderer bypass failed");
+    let t_bypass = host.submit_and_render(&sub2).expect("renderer bypass failed");
     assert_eq!(t_bypass.gpu_render_ms, 0.0);
     assert_eq!(t_bypass.indirect_draws, 0);
 
@@ -238,10 +214,7 @@ fn cabi_dropin_lifecycle_asa_and_ase_handshake_and_hot_toggle() {
     // 1. Fail-closed null & ABI handshake checks
     unsafe {
         let mut handle: *mut ArkHostHandle = core::ptr::null_mut();
-        assert_eq!(
-            ark_host_create(core::ptr::null(), &mut handle),
-            ARK_HOST_ERR_NULL_PTR
-        );
+        assert_eq!(ark_host_create(core::ptr::null(), &mut handle), ARK_HOST_ERR_NULL_PTR);
         assert_eq!(
             ark_host_create(
                 &ArkHostConfigC::new(EngineFlavor::AsaUe58, 1920, 1080, false),
@@ -252,18 +225,12 @@ fn cabi_dropin_lifecycle_asa_and_ase_handshake_and_hot_toggle() {
 
         let mut bad_abi = ArkHostConfigC::new(EngineFlavor::AsaUe58, 1920, 1080, false);
         bad_abi.abi_version = HOST_ABI_VERSION + 99;
-        assert_eq!(
-            ark_host_create(&bad_abi, &mut handle),
-            ARK_HOST_ERR_ABI_MISMATCH
-        );
+        assert_eq!(ark_host_create(&bad_abi, &mut handle), ARK_HOST_ERR_ABI_MISMATCH);
         assert!(handle.is_null());
 
         let mut bad_magic = ArkHostConfigC::new(EngineFlavor::AseUe45, 1920, 1080, false);
         bad_magic.magic = 0xDEAD_BEEF;
-        assert_eq!(
-            ark_host_create(&bad_magic, &mut handle),
-            ARK_HOST_ERR_ABI_MISMATCH
-        );
+        assert_eq!(ark_host_create(&bad_magic, &mut handle), ARK_HOST_ERR_ABI_MISMATCH);
         assert!(handle.is_null());
 
         // Null destroy is a safe no-op
@@ -294,10 +261,7 @@ fn cabi_dropin_lifecycle_asa_and_ase_handshake_and_hot_toggle() {
             assert!(tel.visible_skeletal_instances >= 8);
 
             // Toggle SubsystemId::SlateUi (1) off and invalid ID (99) rejected
-            assert_eq!(
-                ark_host_toggle_subsystem(handle, 99, 1),
-                ARK_HOST_ERR_INVALID_ARG
-            );
+            assert_eq!(ark_host_toggle_subsystem(handle, 99, 1), ARK_HOST_ERR_INVALID_ARG);
             assert_eq!(
                 ark_host_toggle_subsystem(handle, SubsystemId::SlateUi as u8, 0),
                 ARK_HOST_OK

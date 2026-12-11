@@ -119,9 +119,7 @@ pub mod abi {
 
     /// `FRHICommandListBase::SwitchPipeline(this, ERHIPipeline)` (`0x039667C0`).
     pub const RHICMD_SWITCH_PIPELINE_RVA: u32 = 0x0396_67C0;
-    pub const RHICMD_SWITCH_PIPELINE_PROLOGUE: &[u8] = &[
-        0x48, 0x89, 0x5C, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20,
-    ];
+    pub const RHICMD_SWITCH_PIPELINE_PROLOGUE: &[u8] = &[0x48, 0x89, 0x5C, 0x24, 0x18, 0x57, 0x48, 0x83, 0xEC, 0x20];
     /// `FRHICommandListBase::ActivePipeline` (`u8`, `1 = Graphics`, `2 = AsyncCompute`).
     pub const RHICMD_ACTIVE_PIPELINE_OFF: usize = 0x6A;
     /// `IRHIComputeContext::GPUMask` (`u32`, verified at `0x0492FD29` and `0x0495D6B2`).
@@ -139,8 +137,7 @@ pub const HOOK_DEFERRED_RENDER: ClientDetourSpec = ClientDetourSpec {
     name: "FDeferredShadingSceneRenderer::Render",
     rva: 0x03A7_D680,
     expected_bytes: &[
-        0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41,
-        0x57,
+        0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
     ],
     rip_rel: None,
 };
@@ -149,8 +146,8 @@ pub const HOOK_RDG_EXECUTE: ClientDetourSpec = ClientDetourSpec {
     name: "FRDGBuilder::Execute",
     rva: 0x038C_ECD0,
     expected_bytes: &[
-        0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D,
-        0xAC, 0x24, 0x68, 0xFD, 0xFF, 0xFF,
+        0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x68,
+        0xFD, 0xFF, 0xFF,
     ],
     rip_rel: None,
 };
@@ -159,8 +156,8 @@ pub const HOOK_RDG_EXECUTE_PASS: ClientDetourSpec = ClientDetourSpec {
     name: "FRDGBuilder::ExecutePass",
     rva: 0x038D_5870,
     expected_bytes: &[
-        0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28, 0x8B, 0x82,
-        0x34, 0x01, 0x00, 0x00,
+        0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28, 0x8B, 0x82, 0x34, 0x01, 0x00,
+        0x00,
     ],
     rip_rel: None,
 };
@@ -174,11 +171,7 @@ pub const HOOK_RHI_FINISH_RECORDING: ClientDetourSpec = ClientDetourSpec {
     rip_rel: None,
 };
 
-pub const CORE_GPU_PROF_HOOKS: &[ClientDetourSpec] = &[
-    HOOK_DEFERRED_RENDER,
-    HOOK_RDG_EXECUTE,
-    HOOK_RDG_EXECUTE_PASS,
-];
+pub const CORE_GPU_PROF_HOOKS: &[ClientDetourSpec] = &[HOOK_DEFERRED_RENDER, HOOK_RDG_EXECUTE, HOOK_RDG_EXECUTE_PASS];
 
 /// Verified stage-scope hook specification (wrapped by ABI-transparent entry/exit thunk — safe for ANY stack-arg arity!).
 #[derive(Debug, Clone, Copy)]
@@ -195,8 +188,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderPrePass_Nanite",
             rva: 0x03A8_20F0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8D, 0x6C, 0x24, 0xA8,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24,
+                0xA8,
             ],
             rip_rel: None,
         },
@@ -207,8 +200,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderBasePass_HZB",
             rva: 0x03A8_26E0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC,
-                0x24, 0x40, 0xFC, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x40, 0xFC,
+                0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -219,8 +212,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderCustomDepth_BasePass",
             rva: 0x03A7_1C60,
             expected_bytes: &[
-                0x40, 0x55, 0x57, 0x41, 0x54, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x48, 0xF9, 0xFF,
-                0xFF,
+                0x40, 0x55, 0x57, 0x41, 0x54, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x48, 0xF9, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -231,8 +223,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "NaniteSceneZ_Vis",
             rva: 0x03E7_7190,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC,
-                0x24, 0x50, 0xFD, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x50, 0xFD,
+                0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -244,8 +236,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderShadowDepthMaps_VSM",
             rva: 0x0409_6160,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x48, 0x8D, 0xAC, 0x24, 0x28,
-                0xDD, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x48, 0x8D, 0xAC, 0x24, 0x28, 0xDD, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -256,8 +247,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderLights_Deferred",
             rva: 0x03C5_5960,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8D, 0xAC, 0x24, 0xA8, 0xFD, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
+                0xA8, 0xFD, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -268,8 +259,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "CapsuleShadows",
             rva: 0x03A2_CDD0,
             expected_bytes: &[
-                0x4C, 0x8B, 0xDC, 0x55, 0x57, 0x41, 0x56, 0x41, 0x57, 0x49, 0x8D, 0xAB, 0x98, 0xFD,
-                0xFF, 0xFF,
+                0x4C, 0x8B, 0xDC, 0x55, 0x57, 0x41, 0x56, 0x41, 0x57, 0x49, 0x8D, 0xAB, 0x98, 0xFD, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -281,8 +271,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenCardCapture_Radiosity",
             rva: 0x03D1_37C0,
             expected_bytes: &[
-                0x4C, 0x8B, 0xDC, 0x55, 0x49, 0x8D, 0xAB, 0x68, 0xF9, 0xFF, 0xFF, 0x48, 0x81, 0xEC,
-                0x90, 0x07, 0x00, 0x00,
+                0x4C, 0x8B, 0xDC, 0x55, 0x49, 0x8D, 0xAB, 0x68, 0xF9, 0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x90, 0x07, 0x00,
+                0x00,
             ],
             rip_rel: None,
         },
@@ -293,8 +283,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenSceneLighting",
             rva: 0x03D0_78B0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8D, 0x6C, 0x24, 0xC8,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24,
+                0xC8,
             ],
             rip_rel: None,
         },
@@ -305,8 +295,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenDiffuseIndirect",
             rva: 0x03C1_81C0,
             expected_bytes: &[
-                0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x90, 0xF7,
-                0xFF, 0xFF,
+                0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x90, 0xF7, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -317,8 +306,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenIndirectSetup",
             rva: 0x03C1_7D60,
             expected_bytes: &[
-                0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24,
-                0x10,
+                0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10,
             ],
             rip_rel: None,
         },
@@ -330,8 +318,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenReflections",
             rva: 0x03CB_EC80,
             expected_bytes: &[
-                0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41,
-                0x57,
+                0x48, 0x8B, 0xC4, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -343,8 +330,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "CloudSkyAO_Shadow",
             rva: 0x0421_7E90,
             expected_bytes: &[
-                0x45, 0x84, 0xC0, 0x0F, 0x84, 0xC5, 0x13, 0x00, 0x00, 0x4C, 0x8B, 0xDC, 0x55, 0x57,
-                0x41, 0x55,
+                0x45, 0x84, 0xC0, 0x0F, 0x84, 0xC5, 0x13, 0x00, 0x00, 0x4C, 0x8B, 0xDC, 0x55, 0x57, 0x41, 0x55,
             ],
             rip_rel: Some((5, 9)),
         },
@@ -355,8 +341,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderVolumetricCloud",
             rva: 0x0421_DBE0,
             expected_bytes: &[
-                0x40, 0x55, 0x56, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC,
-                0x24, 0xF8, 0xEC, 0xFF, 0xFF,
+                0x40, 0x55, 0x56, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0xF8, 0xEC,
+                0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -367,8 +353,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "ReconstructVolumetricRT",
             rva: 0x0423_FD10,
             expected_bytes: &[
-                0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24, 0x18, 0x55, 0x53, 0x56, 0x57,
-                0x41, 0x54,
+                0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24, 0x18, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54,
             ],
             rip_rel: None,
         },
@@ -379,8 +364,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "ComposeVolumetricRT",
             rva: 0x0424_1D20,
             expected_bytes: &[
-                0x48, 0x85, 0xD2, 0x0F, 0x84, 0x57, 0x0B, 0x00, 0x00, 0x48, 0x8B, 0xC4, 0x4C, 0x89,
-                0x48, 0x20,
+                0x48, 0x85, 0xD2, 0x0F, 0x84, 0x57, 0x0B, 0x00, 0x00, 0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20,
             ],
             rip_rel: Some((5, 9)),
         },
@@ -403,8 +387,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "WaterInfo",
             rva: 0x0428_5CC0,
             expected_bytes: &[
-                0x40, 0x55, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x48, 0xEF,
-                0xFF, 0xFF,
+                0x40, 0x55, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x48, 0xEF, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -415,8 +398,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "SLW_DepthPrepass",
             rva: 0x0410_8A10,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8D, 0xAC, 0x24, 0x88, 0xFE, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
+                0x88, 0xFE, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -427,8 +410,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "SLW_Render",
             rva: 0x0410_C2B0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8D, 0xAC, 0x24, 0x48, 0xFA, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
+                0x48, 0xFA, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -439,8 +422,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderFog_LightShafts",
             rva: 0x03A8_5240,
             expected_bytes: &[
-                0x48, 0x8B, 0xC4, 0x55, 0x48, 0x8D, 0xA8, 0xB8, 0xFD, 0xFF, 0xFF, 0x48, 0x81, 0xEC,
-                0x40, 0x03, 0x00, 0x00,
+                0x48, 0x8B, 0xC4, 0x55, 0x48, 0x8D, 0xA8, 0xB8, 0xFD, 0xFF, 0xFF, 0x48, 0x81, 0xEC, 0x40, 0x03, 0x00,
+                0x00,
             ],
             rip_rel: None,
         },
@@ -451,8 +434,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderTranslucency",
             rva: 0x03AE_DE90,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8D, 0xAC, 0x24, 0x18, 0xFF, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
+                0x18, 0xFF, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -463,8 +446,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "HeterogeneousVolumes",
             rva: 0x03BB_9AF0,
             expected_bytes: &[
-                0x4C, 0x8B, 0xDC, 0x55, 0x41, 0x56, 0x41, 0x57, 0x49, 0x8D, 0xAB, 0xF8, 0xFE, 0xFF,
-                0xFF,
+                0x4C, 0x8B, 0xDC, 0x55, 0x41, 0x56, 0x41, 0x57, 0x49, 0x8D, 0xAB, 0xF8, 0xFE, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -476,8 +458,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "AddPostProcessingPasses",
             rva: 0x03ED_2930,
             expected_bytes: &[
-                0x40, 0x55, 0x48, 0x8D, 0xAC, 0x24, 0x90, 0xAD, 0xFF, 0xFF, 0xB8, 0x70, 0x53, 0x00,
-                0x00,
+                0x40, 0x55, 0x48, 0x8D, 0xAC, 0x24, 0x90, 0xAD, 0xFF, 0xFF, 0xB8, 0x70, 0x53, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -488,8 +469,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "EyeAdaptation",
             rva: 0x03EC_26C0,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -500,8 +480,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "PostProcessingSetup",
             rva: 0x03ED_9BD0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8D, 0xAC, 0x24, 0x08, 0xFE, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
+                0x08, 0xFE, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -512,8 +492,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "TSR_FlickerLuminance",
             rva: 0x03F5_8E10,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C,
-                0x24, 0xD9,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0xD9,
             ],
             rip_rel: None,
         },
@@ -525,8 +504,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "VSM_BeginRender_Alloc",
             rva: 0x041C_7830,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8B, 0xEC,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8B, 0xEC,
             ],
             rip_rel: None,
         },
@@ -537,8 +515,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "VSM_BuildPageAllocations",
             rva: 0x040F_F6C0,
             expected_bytes: &[
-                0x48, 0x83, 0xEC, 0x48, 0x4C, 0x8B, 0x91, 0x80, 0x00, 0x00, 0x00, 0x41, 0x80, 0xBA,
-                0xB2, 0x02, 0x00, 0x00, 0x00,
+                0x48, 0x83, 0xEC, 0x48, 0x4C, 0x8B, 0x91, 0x80, 0x00, 0x00, 0x00, 0x41, 0x80, 0xBA, 0xB2, 0x02, 0x00,
+                0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -549,8 +527,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "VSM_Finish_HZB",
             rva: 0x041D_E4B0,
             expected_bytes: &[
-                0x40, 0x55, 0x56, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0xC1, 0x48, 0x81,
-                0xEC, 0xA8, 0x00, 0x00, 0x00,
+                0x40, 0x55, 0x56, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0xC1, 0x48, 0x81, 0xEC, 0xA8, 0x00,
+                0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -561,8 +539,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "VSM_CacheInvalidation",
             rva: 0x041F_A300,
             expected_bytes: &[
-                0x48, 0x8B, 0xC4, 0x55, 0x53, 0x57, 0x48, 0x8D, 0x68, 0xA9, 0x48, 0x81, 0xEC, 0x90,
-                0x00, 0x00, 0x00,
+                0x48, 0x8B, 0xC4, 0x55, 0x53, 0x57, 0x48, 0x8D, 0x68, 0xA9, 0x48, 0x81, 0xEC, 0x90, 0x00, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -574,8 +551,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "GPUScene_Update",
             rva: 0x03E8_55C0,
             expected_bytes: &[
-                0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
-                0x41, 0x56,
+                0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
             ],
             rip_rel: None,
         },
@@ -586,8 +562,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "InstanceCullingManager",
             rva: 0x03A8_8EB0,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -598,8 +573,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "DBuffer_Decals",
             rva: 0x03A7_4EC0,
             expected_bytes: &[
-                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0x68, 0x02,
-                0x00, 0x00,
+                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0x68, 0x02, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -611,8 +585,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderSkyAtmosphere",
             rva: 0x0414_1980,
             expected_bytes: &[
-                0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x8B,
-                0x01,
+                0x48, 0x89, 0x54, 0x24, 0x10, 0x53, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x48, 0x48, 0x8B, 0x01,
             ],
             rip_rel: None,
         },
@@ -623,8 +596,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "HeterogeneousVolumes_Render",
             rva: 0x03BB_69A0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC,
-                0x24, 0x50, 0xFC, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x50, 0xFC,
+                0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -635,8 +608,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "VolumetricRT_Prepare",
             rva: 0x0423_E3B0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x48, 0x8D, 0xAC, 0x24, 0xD8, 0xDB, 0xFF, 0xFF, 0xB8, 0x28, 0x25,
-                0x00, 0x00,
+                0x40, 0x55, 0x53, 0x48, 0x8D, 0xAC, 0x24, 0xD8, 0xDB, 0xFF, 0xFF, 0xB8, 0x28, 0x25, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -647,8 +619,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "RenderVolumetricCloud_Inner",
             rva: 0x0421_C210,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -661,8 +632,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "StochasticLighting_Run",
             rva: 0x0415_1C60,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x08, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -673,8 +643,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "StochasticLighting_Begin",
             rva: 0x0415_2EB0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x40, 0xFF, 0xFF,
-                0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x40, 0xFF, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -685,8 +654,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "StochasticLighting_Finish",
             rva: 0x0415_3470,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x41, 0x54, 0x48, 0x8D, 0xAC, 0x24, 0x50, 0xFF, 0xFF, 0xFF, 0x48,
-                0x81, 0xEC, 0xB0, 0x01, 0x00, 0x00,
+                0x40, 0x55, 0x53, 0x41, 0x54, 0x48, 0x8D, 0xAC, 0x24, 0x50, 0xFF, 0xFF, 0xFF, 0x48, 0x81, 0xEC, 0xB0,
+                0x01, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -698,8 +667,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenScreenProbeGather",
             rva: 0x03D3_CFC0,
             expected_bytes: &[
-                0x4C, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x41, 0x57, 0x48,
-                0x83, 0xEC, 0x48,
+                0x4C, 0x89, 0x44, 0x24, 0x18, 0x48, 0x89, 0x54, 0x24, 0x10, 0x55, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x48,
             ],
             rip_rel: None,
         },
@@ -710,8 +678,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenShortRangeAO",
             rva: 0x03D4_8920,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -722,8 +689,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenDiffuseIndirect_Composite",
             rva: 0x03C1_D7F0,
             expected_bytes: &[
-                0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
-                0x08, 0xFB, 0xFF, 0xFF,
+                0x40, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x08, 0xFB, 0xFF,
+                0xFF,
             ],
             rip_rel: None,
         },
@@ -734,8 +701,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenSurfaceCache_Feedback",
             rva: 0x03D5_0090,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x4C,
-                0x8B, 0x91, 0x38, 0x0E, 0x00, 0x00,
+                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x40, 0x4C, 0x8B, 0x91, 0x38,
+                0x0E, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -746,8 +713,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LumenReflections_FrontLayer",
             rva: 0x03AE_F370,
             expected_bytes: &[
-                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0xE8, 0x03,
-                0x00, 0x00,
+                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x56, 0x41, 0x57, 0x48, 0x81, 0xEC, 0xE8, 0x03, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -759,8 +725,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "VSM_OnePassProjection",
             rva: 0x0420_6430,
             expected_bytes: &[
-                0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
-                0x41, 0x56, 0x41, 0x57,
+                0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x10, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41,
+                0x57,
             ],
             rip_rel: None,
         },
@@ -771,8 +737,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "Nanite_CullRasterize",
             rva: 0x03E2_3AE0,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -784,8 +749,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "VirtualTexture_Update",
             rva: 0x0427_C280,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x20, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -796,8 +760,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "VirtualTexture_RenderRVTPage",
             rva: 0x0425_32D0,
             expected_bytes: &[
-                0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55,
-                0x41, 0x56, 0x41, 0x57,
+                0x48, 0x8B, 0xC4, 0x48, 0x89, 0x58, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41,
+                0x57,
             ],
             rip_rel: None,
         },
@@ -809,8 +773,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "UpdateGlobalDistanceField",
             rva: 0x03AA_77F0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x60, 0xF8,
-                0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x41, 0x56, 0x48, 0x8D, 0xAC, 0x24, 0x60, 0xF8, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -844,8 +807,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LightGrid_Prepare",
             rva: 0x03C3_1A80,
             expected_bytes: &[
-                0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28, 0x4D, 0x8B, 0xF0, 0x0F,
-                0xB7, 0xFA,
+                0x40, 0x53, 0x56, 0x57, 0x41, 0x56, 0x48, 0x83, 0xEC, 0x28, 0x4D, 0x8B, 0xF0, 0x0F, 0xB7, 0xFA,
             ],
             rip_rel: None,
         },
@@ -856,8 +818,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LightGrid_Cull",
             rva: 0x03C2_EAF0,
             expected_bytes: &[
-                0x4C, 0x8B, 0xDC, 0x55, 0x56, 0x41, 0x55, 0x41, 0x56, 0x49, 0x8D, 0xAB, 0x98, 0xFD,
-                0xFF, 0xFF,
+                0x4C, 0x8B, 0xDC, 0x55, 0x56, 0x41, 0x55, 0x41, 0x56, 0x49, 0x8D, 0xAB, 0x98, 0xFD, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -868,8 +829,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "LightingChannels_Setup",
             rva: 0x03C5_CE70,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC,
-                0x24, 0x60, 0xFF, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0x60, 0xFF,
+                0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -880,8 +841,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "DeferredLight_Setup",
             rva: 0x03C6_61E0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
-                0xC8, 0xFD, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x57, 0x41, 0x54, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24, 0xC8, 0xFD, 0xFF,
+                0xFF,
             ],
             rip_rel: None,
         },
@@ -893,8 +854,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "TranslucentLightVol_Clear",
             rva: 0x0419_DAD0,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0x88, 0x48, 0x81, 0xEC, 0x78,
-                0x01, 0x00, 0x00,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x48, 0x8D, 0x6C, 0x24, 0x88, 0x48, 0x81, 0xEC, 0x78, 0x01, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -905,8 +865,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "TranslucentLightVol_Inject",
             rva: 0x0419_EA90,
             expected_bytes: &[
-                0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x50,
-                0x10,
+                0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x48, 0x20, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x50, 0x10,
             ],
             rip_rel: None,
         },
@@ -917,8 +876,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "TranslucentLightVol_Filter",
             rva: 0x041A_0130,
             expected_bytes: &[
-                0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x48, 0x08, 0x56, 0x41, 0x56,
-                0x48, 0x81, 0xEC, 0xF8, 0x00, 0x00, 0x00,
+                0x48, 0x8B, 0xC4, 0x4C, 0x89, 0x40, 0x18, 0x48, 0x89, 0x48, 0x08, 0x56, 0x41, 0x56, 0x48, 0x81, 0xEC,
+                0xF8, 0x00, 0x00, 0x00,
             ],
             rip_rel: None,
         },
@@ -929,8 +888,8 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "Translucency_Depth",
             rva: 0x041B_9580,
             expected_bytes: &[
-                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x8D, 0xAC, 0x24, 0x18, 0xFF, 0xFF, 0xFF,
+                0x40, 0x55, 0x53, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x8D, 0xAC, 0x24,
+                0x18, 0xFF, 0xFF, 0xFF,
             ],
             rip_rel: None,
         },
@@ -942,8 +901,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "HairStrands_LUT",
             rva: 0x0405_8170,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x08, 0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24,
-                0x18,
+                0x48, 0x89, 0x5C, 0x24, 0x08, 0x4C, 0x89, 0x4C, 0x24, 0x20, 0x4C, 0x89, 0x44, 0x24, 0x18,
             ],
             rip_rel: None,
         },
@@ -954,8 +912,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "HairStrands_RenderCurve",
             rva: 0x03B5_C9C0,
             expected_bytes: &[
-                0x4C, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4C, 0x24,
-                0x08,
+                0x4C, 0x89, 0x4C, 0x24, 0x20, 0x48, 0x89, 0x54, 0x24, 0x10, 0x48, 0x89, 0x4C, 0x24, 0x08,
             ],
             rip_rel: None,
         },
@@ -978,8 +935,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "FXSystem_Render",
             rva: 0x02F5_5440,
             expected_bytes: &[
-                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48,
-                0x83, 0xEC, 0x58,
+                0x40, 0x53, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57, 0x48, 0x83, 0xEC, 0x58,
             ],
             rip_rel: None,
         },
@@ -990,8 +946,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "Niagara_GpuSim",
             rva: 0x0530_D650,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -1002,8 +957,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "Velocity_Temporal_Setup",
             rva: 0x03F4_D060,
             expected_bytes: &[
-                0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x8B, 0xD9, 0x8B,
-                0x48, 0x48,
+                0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x41, 0x08, 0x48, 0x8B, 0xD9, 0x8B, 0x48, 0x48,
             ],
             rip_rel: None,
         },
@@ -1014,8 +968,7 @@ pub const STAGE_HOOK_SPECS: &[StageHookSpec] = &[
             name: "FFX_SwapChain_Pass",
             rva: 0x07AB_7810,
             expected_bytes: &[
-                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56,
-                0x41, 0x57,
+                0x48, 0x89, 0x5C, 0x24, 0x18, 0x55, 0x56, 0x57, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57,
             ],
             rip_rel: None,
         },
@@ -1165,7 +1118,9 @@ pub fn build_stage_entry_thunk(
     b.extend_from_slice(&[0x41, 0xC7, 0x43, 0x0C]);
     b.extend_from_slice(&stage_u32.to_le_bytes());
     // mov eax, [r11 + 0x08] (event_count); cmp eax, 1024; jae .skip
-    b.extend_from_slice(&[0x41, 0x8B, 0x43, 0x08, 0x3D, 0x00, 0x04, 0x00, 0x00, 0x0F, 0x83, 0, 0, 0, 0]);
+    b.extend_from_slice(&[
+        0x41, 0x8B, 0x43, 0x08, 0x3D, 0x00, 0x04, 0x00, 0x00, 0x0F, 0x83, 0, 0, 0, 0,
+    ]);
     skip_patches.push(b.len() - 4);
     // mov r10, [r11 + 0x00] (active_builder)
     b.extend_from_slice(&[0x4D, 0x8B, 0x13]);
@@ -1377,8 +1332,7 @@ impl GpuPassWindowAccum {
         if exec_rva == 0 {
             return;
         }
-        let hash = ((exec_rva.wrapping_mul(0x9E37_79B1) ^ (pipeline as u32)) as usize)
-            & (OTHER_RVA_TABLE_CAP - 1);
+        let hash = ((exec_rva.wrapping_mul(0x9E37_79B1) ^ (pipeline as u32)) as usize) & (OTHER_RVA_TABLE_CAP - 1);
         for probe in 0..OTHER_RVA_TABLE_CAP {
             let slot = (hash + probe) & (OTHER_RVA_TABLE_CAP - 1);
             let e = &mut self.other_rvas[slot];
@@ -1635,16 +1589,8 @@ mod win_gpu_prof {
             fl_new_protect: u32,
             lpfl_old_protect: *mut u32,
         ) -> i32;
-        fn VirtualQuery(
-            lp_address: *const c_void,
-            lp_buffer: *mut MemoryBasicInformation,
-            dw_length: usize,
-        ) -> usize;
-        fn FlushInstructionCache(
-            h_process: *mut c_void,
-            lp_base_address: *const c_void,
-            dw_size: usize,
-        ) -> i32;
+        fn VirtualQuery(lp_address: *const c_void, lp_buffer: *mut MemoryBasicInformation, dw_length: usize) -> usize;
+        fn FlushInstructionCache(h_process: *mut c_void, lp_base_address: *const c_void, dw_size: usize) -> i32;
     }
 
     /// Minimal UE 5.8.3 `FD3D12RenderQuery` layout read by `0x0495D6A0` (`RHIEndRenderQuery`):
@@ -1743,10 +1689,15 @@ mod win_gpu_prof {
     static ORIG_RDG_EXECUTE_PASS: AtomicUsize = AtomicUsize::new(0);
     static STAGE_ORIG_SLOTS: [AtomicUsize; 96] = [const { AtomicUsize::new(0) }; 96];
 
-    static FRAMES_META: Mutex<[FrameMetadata; RING_FRAMES]> =
-        Mutex::new([const { FrameMetadata::new() }; RING_FRAMES]);
-    static mut ACTIVE_SPANS_BUF: [[GpuSpanRecord; MAX_SPANS_PER_FRAME]; RING_FRAMES] =
-        [[GpuSpanRecord { stage: 0, pipeline: 1, begin_slot: 0, end_slot: 0, exec_rva: 0 }; MAX_SPANS_PER_FRAME]; RING_FRAMES];
+    static FRAMES_META: Mutex<[FrameMetadata; RING_FRAMES]> = Mutex::new([const { FrameMetadata::new() }; RING_FRAMES]);
+    static mut ACTIVE_SPANS_BUF: [[GpuSpanRecord; MAX_SPANS_PER_FRAME]; RING_FRAMES] = [[GpuSpanRecord {
+        stage: 0,
+        pipeline: 1,
+        begin_slot: 0,
+        end_slot: 0,
+        exec_rva: 0,
+    }; MAX_SPANS_PER_FRAME];
+        RING_FRAMES];
     static WINDOW_ACCUM: Mutex<GpuPassWindowAccum> = Mutex::new(GpuPassWindowAccum::new());
     static STANDALONE_PATCHES: Mutex<Vec<StandalonePatch>> = Mutex::new(Vec::new());
 
@@ -1795,14 +1746,7 @@ mod win_gpu_prof {
                 }
             }
         }
-        let p = unsafe {
-            VirtualAlloc(
-                std::ptr::null(),
-                RING_BYTES,
-                MEM_COMMIT | MEM_RESERVE,
-                PAGE_READWRITE,
-            )
-        };
+        let p = unsafe { VirtualAlloc(std::ptr::null(), RING_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
         if p.is_null() {
             return 0;
         }
@@ -1864,8 +1808,7 @@ mod win_gpu_prof {
         if vt < 0x10000 {
             return;
         }
-        let fn_addr =
-            unsafe { *((vt + abi::RHI_CTX_VTABLE_END_RENDER_QUERY_OFF) as *const usize) };
+        let fn_addr = unsafe { *((vt + abi::RHI_CTX_VTABLE_END_RENDER_QUERY_OFF) as *const usize) };
         let expected_redir = base + abi::D3D12_REDIRECTOR_END_RENDER_QUERY_RVA as usize;
         let expected_ctx = base + abi::D3D12_CONTEXT_END_RENDER_QUERY_RVA as usize;
         if fn_addr != expected_redir && fn_addr != expected_ctx {
@@ -1882,16 +1825,17 @@ mod win_gpu_prof {
             _pad0: [0; 0x20],
             gpu_queries: [&mut fake_d3d12 as *mut FakeD3D12RenderQuery; 33],
         };
-        let end_query: unsafe extern "C" fn(*mut c_void, *mut c_void) =
-            unsafe { std::mem::transmute(fn_addr) };
-        unsafe { end_query(ctx_addr as *mut c_void, (&mut fake_wrapper as *mut FakeRhiRenderQueryWrapper).cast()) };
+        let end_query: unsafe extern "C" fn(*mut c_void, *mut c_void) = unsafe { std::mem::transmute(fn_addr) };
+        unsafe {
+            end_query(
+                ctx_addr as *mut c_void,
+                (&mut fake_wrapper as *mut FakeRhiRenderQueryWrapper).cast(),
+            )
+        };
         TOTAL_TIMESTAMPS_EMITTED.fetch_add(1, Ordering::Relaxed);
     }
 
-    unsafe extern "C" fn asa_ts_cmd_execute_and_destruct(
-        this: *mut AsaGpuTsCommand,
-        cmd_list: *mut c_void,
-    ) {
+    unsafe extern "C" fn asa_ts_cmd_execute_and_destruct(this: *mut AsaGpuTsCommand, cmd_list: *mut c_void) {
         if !this.is_null() {
             let target = unsafe { (*this).target_slot };
             let pipeline = unsafe { (*this).pipeline };
@@ -1948,11 +1892,7 @@ mod win_gpu_prof {
     }
 
     /// `FDeferredShadingSceneRenderer::Render(this, FRDGBuilder& GraphBuilder, const FSceneRenderUpdateInputs* Inputs)`
-    unsafe extern "C" fn detour_deferred_render(
-        this: *mut c_void,
-        graph_builder: *mut c_void,
-        inputs: *mut c_void,
-    ) {
+    unsafe extern "C" fn detour_deferred_render(this: *mut c_void, graph_builder: *mut c_void, inputs: *mut c_void) {
         let _guard = DetourGuard::enter();
         let orig_addr = ORIG_DEFERRED_RENDER.load(Ordering::Acquire);
         if orig_addr == 0 {
@@ -1995,10 +1935,7 @@ mod win_gpu_prof {
         let orig: unsafe extern "C" fn(*mut c_void) = unsafe { std::mem::transmute(orig_addr) };
 
         let b_addr = builder as usize;
-        if DETACHING.load(Ordering::Acquire)
-            || b_addr == 0
-            || PENDING_MAIN_BUILDER.load(Ordering::Acquire) != b_addr
-        {
+        if DETACHING.load(Ordering::Acquire) || b_addr == 0 || PENDING_MAIN_BUILDER.load(Ordering::Acquire) != b_addr {
             unsafe { orig(builder) };
             return;
         }
@@ -2018,18 +1955,14 @@ mod win_gpu_prof {
         }
 
         // 1. Replay recorded stage events into PASS_STAGE_MAP[0..num_passes] (<1 us).
-        let num_passes = unsafe {
-            *((b_addr + abi::RDG_BUILDER_PASSES_NUM_OFF) as *const u32)
-        } as usize;
+        let num_passes = unsafe { *((b_addr + abi::RDG_BUILDER_PASSES_NUM_OFF) as *const u32) } as usize;
         let clamped_passes = num_passes.min(MAX_PASSES_PER_FRAME);
         let ev_n_recorded = unsafe {
             let st = std::ptr::addr_of!(STAGE_TRACKER);
             let ev_n = ((*st).event_count.load(Ordering::Acquire) as usize).min(1024);
             let ev_slice = std::slice::from_raw_parts((*st).events.as_ptr(), ev_n);
-            let map_slice = std::slice::from_raw_parts_mut(
-                std::ptr::addr_of_mut!(PASS_STAGE_MAP) as *mut u8,
-                clamped_passes,
-            );
+            let map_slice =
+                std::slice::from_raw_parts_mut(std::ptr::addr_of_mut!(PASS_STAGE_MAP) as *mut u8, clamped_passes);
             replay_stage_events(ev_slice, map_slice);
             PASS_STAGE_LEN.store(clamped_passes as u32, Ordering::Release);
             ev_n as u32
@@ -2097,8 +2030,7 @@ mod win_gpu_prof {
         if orig_addr == 0 {
             return;
         }
-        let orig: unsafe extern "C" fn(*mut c_void, *mut c_void) =
-            unsafe { std::mem::transmute(orig_addr) };
+        let orig: unsafe extern "C" fn(*mut c_void, *mut c_void) = unsafe { std::mem::transmute(orig_addr) };
 
         if EXECUTING_MAIN_BUILDER.load(Ordering::Acquire) == 0
             || DETACHING.load(Ordering::Acquire)
@@ -2117,8 +2049,7 @@ mod win_gpu_prof {
         }
 
         // Verified at 0x038E091E (`mov [rdi+2Ch], eax`): FRDGPass::Handle is a 0-based u32 at +0x2C!
-        let pass_idx =
-            unsafe { *((pass as usize + abi::RDG_PASS_HANDLE_OFF) as *const u32) } as usize;
+        let pass_idx = unsafe { *((pass as usize + abi::RDG_PASS_HANDLE_OFF) as *const u32) } as usize;
         let pipeline = unsafe { *((pass as usize + abi::RDG_PASS_PIPELINE_OFF) as *const u8) };
         let pipe_norm = if pipeline == 2 { 2u8 } else { 1u8 };
         let map_len = PASS_STAGE_LEN.load(Ordering::Acquire) as usize;
@@ -2142,8 +2073,7 @@ mod win_gpu_prof {
         let begin_ptr = ring_slot_ptr(ring_base, frame_idx, begin_slot);
         let end_ptr = ring_slot_ptr(ring_base, frame_idx, end_slot);
 
-        let cur_pipe =
-            unsafe { *((cmd_list as usize + abi::RHICMD_ACTIVE_PIPELINE_OFF) as *const u8) };
+        let cur_pipe = unsafe { *((cmd_list as usize + abi::RHICMD_ACTIVE_PIPELINE_OFF) as *const u8) };
         if cur_pipe != pipe_norm {
             let sw: unsafe extern "C" fn(*mut c_void, u8) =
                 unsafe { std::mem::transmute(base + abi::RHICMD_SWITCH_PIPELINE_RVA as usize) };
@@ -2182,15 +2112,11 @@ mod win_gpu_prof {
     }
 
     fn alloc_exec_near(anchor: usize, size: usize) -> Option<*mut u8> {
-        let in_range =
-            |p: usize| (p as isize).wrapping_sub(anchor as isize).unsigned_abs() < 0x5000_0000;
+        let in_range = |p: usize| (p as isize).wrapping_sub(anchor as isize).unsigned_abs() < 0x5000_0000;
         let base_aligned = anchor & !0xFFFFusize;
         for step in 1usize..1280 {
             let delta = step * 0x0010_0000;
-            for cand in [
-                base_aligned.wrapping_add(delta),
-                base_aligned.wrapping_sub(delta),
-            ] {
+            for cand in [base_aligned.wrapping_add(delta), base_aligned.wrapping_sub(delta)] {
                 if cand < 0x1000_0000 || !in_range(cand) {
                     continue;
                 }
@@ -2219,11 +2145,7 @@ mod win_gpu_prof {
                 PAGE_EXECUTE_READWRITE,
             )
         };
-        if p.is_null() {
-            None
-        } else {
-            Some(p as *mut u8)
-        }
+        if p.is_null() { None } else { Some(p as *mut u8) }
     }
 
     unsafe fn install_detour_with_host(
@@ -2279,8 +2201,7 @@ mod win_gpu_prof {
                 None => return false,
             }
         };
-        let Ok(tramp_bytes) = build_trampoline_bytes(target, tramp as usize, cur, spec.rip_rel)
-        else {
+        let Ok(tramp_bytes) = build_trampoline_bytes(target, tramp as usize, cur, spec.rip_rel) else {
             return false;
         };
         let Ok(patch_bytes) = build_abs_jmp14_patch(detour_fn, n) else {
@@ -2412,15 +2333,7 @@ mod win_gpu_prof {
                 std::ptr::copy_nonoverlapping(entry_code.as_ptr(), entry_ptr, entry_code.len());
             }
             cursor = (cursor + entry_code.len() + 15) & !15;
-            if unsafe {
-                install_detour_with_host(
-                    base,
-                    host,
-                    &sh.detour,
-                    entry_ptr as usize,
-                    &STAGE_ORIG_SLOTS[i],
-                )
-            } {
+            if unsafe { install_detour_with_host(base, host, &sh.detour, entry_ptr as usize, &STAGE_ORIG_SLOTS[i]) } {
                 count += 1;
             }
         }
@@ -2457,18 +2370,10 @@ mod win_gpu_prof {
                 };
                 if ok != 0 {
                     unsafe {
-                        std::ptr::copy_nonoverlapping(
-                            p.orig_bytes.as_ptr(),
-                            p.target as *mut u8,
-                            p.orig_bytes.len(),
-                        );
+                        std::ptr::copy_nonoverlapping(p.orig_bytes.as_ptr(), p.target as *mut u8, p.orig_bytes.len());
                         let mut _ign = 0u32;
                         VirtualProtect(p.target as *const c_void, p.orig_bytes.len(), old, &mut _ign);
-                        FlushInstructionCache(
-                            GetCurrentProcess(),
-                            p.target as *const c_void,
-                            p.orig_bytes.len(),
-                        );
+                        FlushInstructionCache(GetCurrentProcess(), p.target as *const c_void, p.orig_bytes.len());
                     }
                 }
             }
@@ -2599,13 +2504,55 @@ mod tests {
             0,            // 8: unresolved (must be ignored)
         ];
         let spans = [
-            GpuSpanRecord { stage: GpuStage::BaseNanite as u8, pipeline: 1, begin_slot: 0, end_slot: 1, exec_rva: 0x1000 },
-            GpuSpanRecord { stage: GpuStage::Shadows as u8, pipeline: 1, begin_slot: 1, end_slot: 2, exec_rva: 0x2000 },
-            GpuSpanRecord { stage: GpuStage::Clouds as u8, pipeline: 1, begin_slot: 2, end_slot: 3, exec_rva: 0x3000 },
-            GpuSpanRecord { stage: GpuStage::DlssPost as u8, pipeline: 1, begin_slot: 3, end_slot: 4, exec_rva: 0x4000 },
-            GpuSpanRecord { stage: GpuStage::Other as u8, pipeline: 1, begin_slot: 4, end_slot: 5, exec_rva: 0x03AA_1234 },
-            GpuSpanRecord { stage: GpuStage::LumenGi as u8, pipeline: 2, begin_slot: 6, end_slot: 7, exec_rva: 0x5000 },
-            GpuSpanRecord { stage: GpuStage::FogWater as u8, pipeline: 1, begin_slot: 7, end_slot: 8, exec_rva: 0x6000 },
+            GpuSpanRecord {
+                stage: GpuStage::BaseNanite as u8,
+                pipeline: 1,
+                begin_slot: 0,
+                end_slot: 1,
+                exec_rva: 0x1000,
+            },
+            GpuSpanRecord {
+                stage: GpuStage::Shadows as u8,
+                pipeline: 1,
+                begin_slot: 1,
+                end_slot: 2,
+                exec_rva: 0x2000,
+            },
+            GpuSpanRecord {
+                stage: GpuStage::Clouds as u8,
+                pipeline: 1,
+                begin_slot: 2,
+                end_slot: 3,
+                exec_rva: 0x3000,
+            },
+            GpuSpanRecord {
+                stage: GpuStage::DlssPost as u8,
+                pipeline: 1,
+                begin_slot: 3,
+                end_slot: 4,
+                exec_rva: 0x4000,
+            },
+            GpuSpanRecord {
+                stage: GpuStage::Other as u8,
+                pipeline: 1,
+                begin_slot: 4,
+                end_slot: 5,
+                exec_rva: 0x03AA_1234,
+            },
+            GpuSpanRecord {
+                stage: GpuStage::LumenGi as u8,
+                pipeline: 2,
+                begin_slot: 6,
+                end_slot: 7,
+                exec_rva: 0x5000,
+            },
+            GpuSpanRecord {
+                stage: GpuStage::FogWater as u8,
+                pipeline: 1,
+                begin_slot: 7,
+                end_slot: 8,
+                exec_rva: 0x6000,
+            },
         ];
         assert!(acc.harvest_frame(&spans, &ts1));
         let snap = acc.drain_snapshot(true, 28);
@@ -2633,8 +2580,20 @@ mod tests {
             1_014_000,    // 3: Async ends 4.0ms after Gfx -> total async 11.0ms, wall union 14.0ms!
         ];
         let spans2 = [
-            GpuSpanRecord { stage: GpuStage::BaseNanite as u8, pipeline: 1, begin_slot: 0, end_slot: 1, exec_rva: 0x1000 },
-            GpuSpanRecord { stage: GpuStage::LumenGi as u8, pipeline: 2, begin_slot: 2, end_slot: 3, exec_rva: 0x5000 },
+            GpuSpanRecord {
+                stage: GpuStage::BaseNanite as u8,
+                pipeline: 1,
+                begin_slot: 0,
+                end_slot: 1,
+                exec_rva: 0x1000,
+            },
+            GpuSpanRecord {
+                stage: GpuStage::LumenGi as u8,
+                pipeline: 2,
+                begin_slot: 2,
+                end_slot: 3,
+                exec_rva: 0x5000,
+            },
         ];
         assert!(acc.harvest_frame(&spans2, &ts2));
         let snap2 = acc.drain_snapshot(true, 40);
@@ -2695,14 +2654,7 @@ mod tests {
             x.wrapping_mul(17).wrapping_add(5)
         }
 
-        unsafe extern "C" fn outer_fn(
-            builder: *mut FakeBuilder,
-            a: u64,
-            b: u64,
-            c: u64,
-            d: u64,
-            e: u64,
-        ) -> u64 {
+        unsafe extern "C" fn outer_fn(builder: *mut FakeBuilder, a: u64, b: u64, c: u64, d: u64, e: u64) -> u64 {
             unsafe { (*builder).passes_num += 2 };
             let inner: unsafe extern "C" fn(*mut FakeBuilder, u64) -> u64 =
                 unsafe { std::mem::transmute(INNER_THUNK.load(Ordering::Acquire)) };
@@ -2750,7 +2702,9 @@ mod tests {
             (*st).event_count.store(0, Ordering::Relaxed);
             (*st).cur_stage.store(GpuStage::Other as u32, Ordering::Relaxed);
             (*st).stack_depth.store(0, Ordering::Relaxed);
-            (*st).active_builder.store(&mut builder as *mut FakeBuilder as usize, Ordering::Release);
+            (*st)
+                .active_builder
+                .store(&mut builder as *mut FakeBuilder as usize, Ordering::Release);
 
             let call_outer: unsafe extern "C" fn(*mut FakeBuilder, u64, u64, u64, u64, u64) -> u64 =
                 std::mem::transmute(page.add(off_outer));
@@ -2781,15 +2735,13 @@ mod tests {
         let pe = std::fs::read(path).expect("read ArkAscended.exe");
 
         // 1. Verify AllocCommand & SwitchPipeline prologues
-        let alloc_off = rva_to_file_offset(&pe, abi::RHICMD_ALLOC_COMMAND_RVA)
-            .expect("AllocCommand RVA mapped");
+        let alloc_off = rva_to_file_offset(&pe, abi::RHICMD_ALLOC_COMMAND_RVA).expect("AllocCommand RVA mapped");
         assert_eq!(
             &pe[alloc_off..alloc_off + abi::RHICMD_ALLOC_COMMAND_PROLOGUE.len()],
             abi::RHICMD_ALLOC_COMMAND_PROLOGUE,
             "AllocCommand prologue mismatch"
         );
-        let sw_off = rva_to_file_offset(&pe, abi::RHICMD_SWITCH_PIPELINE_RVA)
-            .expect("SwitchPipeline RVA mapped");
+        let sw_off = rva_to_file_offset(&pe, abi::RHICMD_SWITCH_PIPELINE_RVA).expect("SwitchPipeline RVA mapped");
         assert_eq!(
             &pe[sw_off..sw_off + abi::RHICMD_SWITCH_PIPELINE_PROLOGUE.len()],
             abi::RHICMD_SWITCH_PIPELINE_PROLOGUE,

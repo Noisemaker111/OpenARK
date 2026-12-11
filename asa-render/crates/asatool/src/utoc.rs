@@ -12,8 +12,7 @@ pub const DEFAULT_SERVER_UTOC_PRIMARY: &str =
     r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk0-WindowsServer.utoc";
 pub const DEFAULT_SERVER_UTOC_FALLBACK: &str =
     r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk0-Windows.utoc";
-pub const DEFAULT_CLIENT_UTOC: &str =
-    r"C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended\ShooterGame\Content\Paks\pakchunk0-Windows.utoc";
+pub const DEFAULT_CLIENT_UTOC: &str = r"C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended\ShooterGame\Content\Paks\pakchunk0-Windows.utoc";
 
 const UTOC_MAGIC: [u8; 16] = *b"-==--==--==--==-";
 const UTOC_HEADER_SIZE: usize = 144;
@@ -152,11 +151,7 @@ pub struct UtocHeader {
 impl UtocHeader {
     pub fn parse(buf: &[u8]) -> Result<Self, String> {
         if buf.len() < UTOC_HEADER_SIZE {
-            return Err(format!(
-                "utoc too small ({} bytes < {})",
-                buf.len(),
-                UTOC_HEADER_SIZE
-            ));
+            return Err(format!("utoc too small ({} bytes < {})", buf.len(), UTOC_HEADER_SIZE));
         }
         if buf[0..16] != UTOC_MAGIC {
             return Err("invalid .utoc magic header".into());
@@ -246,15 +241,11 @@ impl<'a> UtocView<'a> {
 
         let n = header.entry_count as usize;
         let ids_bytes = n.checked_mul(12).ok_or("entry_count overflow")?;
-        let chunk_ids_raw = buf
-            .get(off..off + ids_bytes)
-            .ok_or("EOF reading ChunkIds")?;
+        let chunk_ids_raw = buf.get(off..off + ids_bytes).ok_or("EOF reading ChunkIds")?;
         off += ids_bytes;
 
         let ol_bytes = n.checked_mul(10).ok_or("offset_lengths overflow")?;
-        let offset_lengths_raw = buf
-            .get(off..off + ol_bytes)
-            .ok_or("EOF reading ChunkOffsetLengths")?;
+        let offset_lengths_raw = buf.get(off..off + ol_bytes).ok_or("EOF reading ChunkOffsetLengths")?;
         off += ol_bytes;
 
         // Perfect hash seeds + overflow indices (v6+)
@@ -279,9 +270,7 @@ impl<'a> UtocView<'a> {
         if block_stride < 12 {
             return Err(format!("invalid compressed_block_entry_size {block_stride}"));
         }
-        let blocks_bytes = b_count
-            .checked_mul(block_stride)
-            .ok_or("blocks size overflow")?;
+        let blocks_bytes = b_count.checked_mul(block_stride).ok_or("blocks size overflow")?;
         let blocks_raw = buf
             .get(off..off + blocks_bytes)
             .ok_or("EOF reading CompressionBlocks")?;
@@ -291,25 +280,19 @@ impl<'a> UtocView<'a> {
         let m_len = header.compression_method_name_len as usize;
         let mut compression_methods = Vec::with_capacity(m_count);
         for _ in 0..m_count {
-            let slice = buf
-                .get(off..off + m_len)
-                .ok_or("EOF reading CompressionMethods")?;
+            let slice = buf.get(off..off + m_len).ok_or("EOF reading CompressionMethods")?;
             let z = slice.iter().position(|&b| b == 0).unwrap_or(slice.len());
             compression_methods.push(String::from_utf8_lossy(&slice[..z]).into_owned());
             off += m_len;
         }
 
         if header.is_signed() {
-            let hs_slice = buf
-                .get(off..off + 4)
-                .ok_or("EOF reading signature hash size")?;
+            let hs_slice = buf.get(off..off + 4).ok_or("EOF reading signature hash size")?;
             let hash_size = u32::from_le_bytes(hs_slice.try_into().unwrap()) as usize;
             let sig_skip = 4usize
                 .saturating_add(hash_size.saturating_mul(2))
                 .saturating_add(b_count.saturating_mul(20));
-            off = off
-                .checked_add(sig_skip)
-                .ok_or("signature section overflow")?;
+            off = off.checked_add(sig_skip).ok_or("signature section overflow")?;
             if off > buf.len() {
                 return Err("EOF skipping signature section".into());
             }
@@ -317,9 +300,7 @@ impl<'a> UtocView<'a> {
 
         let dir_size = header.directory_index_size as usize;
         let dir_index_raw = if dir_size > 0 && !header.is_encrypted() {
-            let s = buf
-                .get(off..off + dir_size)
-                .ok_or("EOF reading DirectoryIndex")?;
+            let s = buf.get(off..off + dir_size).ok_or("EOF reading DirectoryIndex")?;
             s
         } else {
             &[]
@@ -404,8 +385,7 @@ impl<'a> UtocView<'a> {
             if blk.uncompressed_size == 0 || ol.length >= blk.uncompressed_size as u64 {
                 return blk.compressed_size as u64;
             }
-            return ((ol.length as u128 * blk.compressed_size as u128)
-                / (blk.uncompressed_size as u128)) as u64;
+            return ((ol.length as u128 * blk.compressed_size as u128) / (blk.uncompressed_size as u128)) as u64;
         }
 
         let mut total = 0u64;
@@ -416,8 +396,7 @@ impl<'a> UtocView<'a> {
             total += blk0.compressed_size as u64;
         } else {
             let part = (blk0.uncompressed_size as u64).saturating_sub(off_in_b0);
-            total += ((part as u128 * blk0.compressed_size as u128)
-                / (blk0.uncompressed_size as u128)) as u64;
+            total += ((part as u128 * blk0.compressed_size as u128) / (blk0.uncompressed_size as u128)) as u64;
         }
         // Full interior blocks in O(1)
         if b1 > b0 + 1 {
@@ -429,8 +408,7 @@ impl<'a> UtocView<'a> {
         if blk1.uncompressed_size == 0 || end_in_b1 >= blk1.uncompressed_size as u64 {
             total += blk1.compressed_size as u64;
         } else {
-            total += ((end_in_b1 as u128 * blk1.compressed_size as u128)
-                / (blk1.uncompressed_size as u128)) as u64;
+            total += ((end_in_b1 as u128 * blk1.compressed_size as u128) / (blk1.uncompressed_size as u128)) as u64;
         }
         total
     }
@@ -469,9 +447,7 @@ fn read_fstring_cow<'a>(buf: &'a [u8], off: &mut usize) -> Result<Cow<'a, str>, 
     } else {
         let chars = (-len) as usize;
         let bl = chars.checked_mul(2).ok_or("UTF-16 FString overflow")?;
-        let slice = buf
-            .get(*off..*off + bl)
-            .ok_or("EOF reading UTF-16 FString")?;
+        let slice = buf.get(*off..*off + bl).ok_or("EOF reading UTF-16 FString")?;
         *off += bl;
         let mut u16s = Vec::with_capacity(chars);
         for c in slice.chunks_exact(2) {
@@ -852,10 +828,7 @@ pub fn run_utoc_summary(path: &Path) -> Result<(), String> {
 
     let mut types_sorted: Vec<(&'static str, u64)> = type_counts.into_iter().collect();
     types_sorted.sort_by(|a, b| b.1.cmp(&a.1));
-    let type_line: Vec<String> = types_sorted
-        .iter()
-        .map(|(t, c)| format!("{t}={c}"))
-        .collect();
+    let type_line: Vec<String> = types_sorted.iter().map(|(t, c)| format!("{t}={c}")).collect();
     println!("  chunk_types: {}", type_line.join("  "));
 
     if !dir_buckets.is_empty() {
@@ -896,13 +869,7 @@ pub fn run_utoc_find(path: &Path, patterns: &[String], limit: usize) -> Result<(
     for m in &matches {
         println!(
             "  id=0x{:016X} idx={:<6} off=0x{:010X} comp={:<10} uncomp={:<10} {:<16} {}",
-            m.chunk_id_u64,
-            m.toc_index,
-            m.offset,
-            m.compressed_bytes,
-            m.uncompressed_bytes,
-            m.chunk_type,
-            m.path
+            m.chunk_id_u64, m.toc_index, m.offset, m.compressed_bytes, m.uncompressed_bytes, m.chunk_type, m.path
         );
     }
     Ok(())

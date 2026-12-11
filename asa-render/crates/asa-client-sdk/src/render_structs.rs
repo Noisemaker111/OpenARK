@@ -216,4 +216,3 @@ pub mod ustatic_mesh {
     /// `UStaticMesh::RENDER_DATA` (offset) — UStaticMesh::RenderData (TUniquePtr<FStaticMeshRenderData>, GetSectionFromStaticMesh) (verified @ `0x056B7A4E`: `Mov disp=0xF0`)
     pub const RENDER_DATA: usize = 0x00F0;
 }
-

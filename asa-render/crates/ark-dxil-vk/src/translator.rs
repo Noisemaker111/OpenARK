@@ -17,8 +17,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::dxil_container::{
-    parse_dxil_container, ContainerError, DxilContainerReflection, RootParameterData, ShaderModel,
-    ShaderStage,
+    parse_dxil_container, ContainerError, DxilContainerReflection, RootParameterData, ShaderModel, ShaderStage,
 };
 use crate::ffi;
 use crate::spirv_opt::{optimize_spirv, OptLevel, OptimizeMetrics};
@@ -389,11 +388,7 @@ fn kind_is_untyped_buffer(k: ffi::dxil_spv_resource_kind) -> bool {
     )
 }
 
-unsafe extern "C" fn log_callback(
-    userdata: *mut c_void,
-    level: ffi::dxil_spv_log_level,
-    msg: *const c_char,
-) {
+unsafe extern "C" fn log_callback(userdata: *mut c_void, level: ffi::dxil_spv_log_level, msg: *const c_char) {
     if userdata.is_null() || msg.is_null() {
         return;
     }
@@ -715,10 +710,7 @@ unsafe extern "C" fn remap_sampler(
 }
 
 /// Translate a DXBC/DXIL shader container into Vulkan 1.3 SPIR-V with complete reflection.
-pub fn translate_dxil(
-    dxil_bytes: &[u8],
-    options: &TranslateOptions,
-) -> Result<TranslatedShader, TranslateError> {
+pub fn translate_dxil(dxil_bytes: &[u8], options: &TranslateOptions) -> Result<TranslatedShader, TranslateError> {
     let reflection = parse_dxil_container(dxil_bytes)?;
 
     // Extract any embedded RTS0 32-bit root constants for push-constant promotion.
@@ -763,13 +755,8 @@ pub fn translate_dxil(
     }
 
     let mut raw_blob: ffi::dxil_spv_parsed_blob = ptr::null_mut();
-    let parse_rc = unsafe {
-        ffi::dxil_spv_parse_dxil_blob(
-            dxil_bytes.as_ptr() as *const c_void,
-            dxil_bytes.len(),
-            &mut raw_blob,
-        )
-    };
+    let parse_rc =
+        unsafe { ffi::dxil_spv_parse_dxil_blob(dxil_bytes.as_ptr() as *const c_void, dxil_bytes.len(), &mut raw_blob) };
     if let Err(code) = ffi::result_from_c(parse_rc) {
         return Err(TranslateError::DxilSpirv {
             stage: "parse_dxil_blob",
@@ -792,16 +779,11 @@ pub fn translate_dxil(
 
     unsafe {
         if let Some(ep) = &options.entry_point {
-            let c_ep = CString::new(ep.as_str())
-                .map_err(|_| TranslateError::InvalidEntryPoint(ep.clone()))?;
+            let c_ep = CString::new(ep.as_str()).map_err(|_| TranslateError::InvalidEntryPoint(ep.clone()))?;
             ffi::dxil_spv_converter_set_entry_point(conv_guard.0, c_ep.as_ptr());
         }
 
-        ffi::dxil_spv_converter_set_vertex_input_remapper(
-            conv_guard.0,
-            Some(remap_vertex_input),
-            state_ptr,
-        );
+        ffi::dxil_spv_converter_set_vertex_input_remapper(conv_guard.0, Some(remap_vertex_input), state_ptr);
         ffi::dxil_spv_converter_set_cbv_remapper(conv_guard.0, Some(remap_cbv), state_ptr);
         ffi::dxil_spv_converter_set_srv_remapper(conv_guard.0, Some(remap_srv), state_ptr);
         ffi::dxil_spv_converter_set_uav_remapper(conv_guard.0, Some(remap_uav), state_ptr);
@@ -823,10 +805,7 @@ pub fn translate_dxil(
             },
             supports_per_component_robustness: ffi::DXIL_SPV_FALSE,
         };
-        let _ = ffi::dxil_spv_converter_add_option(
-            conv_guard.0,
-            &scalar_opt.base as *const ffi::dxil_spv_option_base,
-        );
+        let _ = ffi::dxil_spv_converter_add_option(conv_guard.0, &scalar_opt.base as *const ffi::dxil_spv_option_base);
 
         if options.ssbo_buffers {
             let align_opt = ffi::dxil_spv_option_ssbo_alignment {
@@ -835,10 +814,8 @@ pub fn translate_dxil(
                 },
                 alignment: 1,
             };
-            let _ = ffi::dxil_spv_converter_add_option(
-                conv_guard.0,
-                &align_opt.base as *const ffi::dxil_spv_option_base,
-            );
+            let _ =
+                ffi::dxil_spv_converter_add_option(conv_guard.0, &align_opt.base as *const ffi::dxil_spv_option_base);
         }
 
         let demote_opt = ffi::dxil_spv_option_shader_demote_to_helper {
@@ -851,10 +828,7 @@ pub fn translate_dxil(
                 ffi::DXIL_SPV_FALSE
             },
         };
-        let _ = ffi::dxil_spv_converter_add_option(
-            conv_guard.0,
-            &demote_opt.base as *const ffi::dxil_spv_option_base,
-        );
+        let _ = ffi::dxil_spv_converter_add_option(conv_guard.0, &demote_opt.base as *const ffi::dxil_spv_option_base);
 
         let uav_rf_opt = ffi::dxil_spv_option_typed_uav_read_without_format {
             base: ffi::dxil_spv_option_base {
@@ -866,10 +840,7 @@ pub fn translate_dxil(
                 ffi::DXIL_SPV_FALSE
             },
         };
-        let _ = ffi::dxil_spv_converter_add_option(
-            conv_guard.0,
-            &uav_rf_opt.base as *const ffi::dxil_spv_option_base,
-        );
+        let _ = ffi::dxil_spv_converter_add_option(conv_guard.0, &uav_rf_opt.base as *const ffi::dxil_spv_option_base);
 
         let dce_opt = ffi::dxil_spv_option_dead_code_eliminate {
             base: ffi::dxil_spv_option_base {
@@ -881,10 +852,7 @@ pub fn translate_dxil(
                 ffi::DXIL_SPV_FALSE
             },
         };
-        let _ = ffi::dxil_spv_converter_add_option(
-            conv_guard.0,
-            &dce_opt.base as *const ffi::dxil_spv_option_base,
-        );
+        let _ = ffi::dxil_spv_converter_add_option(conv_guard.0, &dce_opt.base as *const ffi::dxil_spv_option_base);
 
         let sg_opt = ffi::dxil_spv_option_subgroup_properties {
             base: ffi::dxil_spv_option_base {
@@ -893,10 +861,7 @@ pub fn translate_dxil(
             minimum_size: options.subgroup_size_min,
             maximum_size: options.subgroup_size_max,
         };
-        let _ = ffi::dxil_spv_converter_add_option(
-            conv_guard.0,
-            &sg_opt.base as *const ffi::dxil_spv_option_base,
-        );
+        let _ = ffi::dxil_spv_converter_add_option(conv_guard.0, &sg_opt.base as *const ffi::dxil_spv_option_base);
     }
 
     let run_rc = unsafe { ffi::dxil_spv_converter_run(conv_guard.0) };
@@ -934,9 +899,7 @@ pub fn translate_dxil(
 
     let entry_point = unsafe {
         let mut ep_ptr: *const c_char = ptr::null();
-        if ffi::dxil_spv_converter_get_compiled_entry_point(conv_guard.0, &mut ep_ptr) == 0
-            && !ep_ptr.is_null()
-        {
+        if ffi::dxil_spv_converter_get_compiled_entry_point(conv_guard.0, &mut ep_ptr) == 0 && !ep_ptr.is_null() {
             CStr::from_ptr(ep_ptr).to_string_lossy().into_owned()
         } else {
             "main".to_string()
@@ -945,12 +908,7 @@ pub fn translate_dxil(
 
     let workgroup_size = unsafe {
         let (mut x, mut y, mut z) = (0u32, 0u32, 0u32);
-        if ffi::dxil_spv_converter_get_compute_workgroup_dimensions(
-            conv_guard.0,
-            &mut x,
-            &mut y,
-            &mut z,
-        ) == 0
+        if ffi::dxil_spv_converter_get_compute_workgroup_dimensions(conv_guard.0, &mut x, &mut y, &mut z) == 0
             && x > 0
             && y > 0
             && z > 0
@@ -961,8 +919,7 @@ pub fn translate_dxil(
         }
     };
 
-    let uses_subgroup_size =
-        unsafe { ffi::dxil_spv_converter_uses_subgroup_size(conv_guard.0) != ffi::DXIL_SPV_FALSE };
+    let uses_subgroup_size = unsafe { ffi::dxil_spv_converter_uses_subgroup_size(conv_guard.0) != ffi::DXIL_SPV_FALSE };
 
     let mut warnings = state.logs.clone();
     unsafe {
@@ -1006,19 +963,17 @@ pub fn translate_dxil(
     // identity when every set is already `< 8`. Graphics pairs compact
     // jointly downstream (see `set_remap`); this per-shader path is opt-in.
     let spirv_words = if options.compact_sparse_descriptor_sets {
-        let compacted = crate::set_remap::compact_descriptor_sets(
-            &spirv_words,
-            crate::set_remap::DEFAULT_MAX_DESCRIPTOR_SETS,
-        )?;
+        let compacted =
+            crate::set_remap::compact_descriptor_sets(&spirv_words, crate::set_remap::DEFAULT_MAX_DESCRIPTOR_SETS)?;
         if compacted.changed {
             for b in &mut bindings {
                 if b.vk_descriptor == VulkanDescriptorKind::PushConstants {
                     continue;
                 }
                 b.vk_set = *compacted.set_map.get(&b.vk_set).ok_or_else(|| {
-                    TranslateError::DescriptorSetRemap(
-                        crate::set_remap::SetRemapError::UnmappedDescriptorSet { set: b.vk_set },
-                    )
+                    TranslateError::DescriptorSetRemap(crate::set_remap::SetRemapError::UnmappedDescriptorSet {
+                        set: b.vk_set,
+                    })
                 })?;
             }
             bindings.sort_by_key(|b| {

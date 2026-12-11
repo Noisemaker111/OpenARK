@@ -4,8 +4,8 @@ pub mod extract;
 pub mod hooks;
 pub mod host_abi;
 pub mod layout;
-pub mod live_scene;
 pub mod live_mesh;
+pub mod live_scene;
 pub mod pe_verify;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -138,10 +138,9 @@ impl SubsystemId {
     pub const fn default_tier(self) -> OptTier {
         match self {
             Self::SlateUi | Self::SceneExtraction | Self::NetworkReplication => OptTier::Tier0Exact,
-            Self::Renderer3D
-            | Self::AnimationRigVm
-            | Self::PhysicsMovement
-            | Self::NiagaraFoliageAudio => OptTier::Tier1Bounded,
+            Self::Renderer3D | Self::AnimationRigVm | Self::PhysicsMovement | Self::NiagaraFoliageAudio => {
+                OptTier::Tier1Bounded
+            }
         }
     }
 
@@ -249,13 +248,12 @@ pub mod globals {
 }
 
 pub use extract::{
-    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, MemoryReader, RawProcessMemory,
-    SceneExtractor, SkeletalMeshPod, SliceMemory, StaticMeshInstancePod, TransformPod,
-    WorldSnapshotHeader,
+    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, MemoryReader, RawProcessMemory, SceneExtractor,
+    SkeletalMeshPod, SliceMemory, StaticMeshInstancePod, TransformPod, WorldSnapshotHeader,
 };
-pub use hooks::{ALL_HOOKS, SubsystemHookSpec};
-pub use layout::{CLIENT_98_15_LAYOUT, SceneExtractorLayout};
-pub use pe_verify::{PeVerificationReport, PeVerifyError, verify_pe64_bytes, verify_pe64_file};
+pub use hooks::{SubsystemHookSpec, ALL_HOOKS};
+pub use layout::{SceneExtractorLayout, CLIENT_98_15_LAYOUT};
+pub use pe_verify::{verify_pe64_bytes, verify_pe64_file, PeVerificationReport, PeVerifyError};
 
 #[cfg(test)]
 mod tests {
@@ -269,9 +267,8 @@ mod tests {
             assert!(!reg.is_enabled(id));
         }
 
-        let mask = SubsystemId::Renderer3D.bit()
-            | SubsystemId::SceneExtraction.bit()
-            | SubsystemId::AnimationRigVm.bit();
+        let mask =
+            SubsystemId::Renderer3D.bit() | SubsystemId::SceneExtraction.bit() | SubsystemId::AnimationRigVm.bit();
         reg.apply_bisect_mask(mask);
         assert_eq!(reg.active_mask(), mask);
         assert!(reg.is_enabled(SubsystemId::Renderer3D));

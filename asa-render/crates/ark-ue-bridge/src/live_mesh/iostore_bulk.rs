@@ -19,19 +19,17 @@ use std::path::{Path, PathBuf};
 use crate::extract::{is_valid_user_range, MemoryReader, TArrayHeader};
 
 use super::material_vt::{
-    self, decode_mip_to_rgba8, decode_normal_mip_to_rgba8, morton_encode_2d,
-    read_virtual_texture_info, vt_get_tile_offset, VirtualTextureInfo, MIP_BULK_DATA,
-    PLATFORM_DATA_VT_DATA, TEX2D_PLATFORM_DATA, VT_BASE_OFFSET_PER_MIP, VT_CHUNKS,
-    VT_CHUNK_CODEC_TYPE, VT_CHUNK_INDEX_PER_MIP, VT_CHUNK_SIZE_IN_BYTES, VT_CHUNK_STRIDE,
-    VT_TILE_DATA_OFFSET_PER_LAYER, VT_TILE_INDEX_PER_CHUNK, VT_TILE_INDEX_PER_MIP,
-    VT_TILE_OFFSET_ADDRESSES, VT_TILE_OFFSET_DATA, VT_TILE_OFFSET_DATA_STRIDE,
-    VT_TILE_OFFSET_IN_CHUNK, VT_TILE_OFFSET_OFFSETS,
+    self, decode_mip_to_rgba8, decode_normal_mip_to_rgba8, morton_encode_2d, read_virtual_texture_info,
+    vt_get_tile_offset, VirtualTextureInfo, MIP_BULK_DATA, PLATFORM_DATA_VT_DATA, TEX2D_PLATFORM_DATA,
+    VT_BASE_OFFSET_PER_MIP, VT_CHUNKS, VT_CHUNK_CODEC_TYPE, VT_CHUNK_INDEX_PER_MIP, VT_CHUNK_SIZE_IN_BYTES,
+    VT_CHUNK_STRIDE, VT_TILE_DATA_OFFSET_PER_LAYER, VT_TILE_INDEX_PER_CHUNK, VT_TILE_INDEX_PER_MIP,
+    VT_TILE_OFFSET_ADDRESSES, VT_TILE_OFFSET_DATA, VT_TILE_OFFSET_DATA_STRIDE, VT_TILE_OFFSET_IN_CHUNK,
+    VT_TILE_OFFSET_OFFSETS,
 };
 use super::nanite::{
-    self, decode_nanite_page, merge_clusters_to_mesh, read_nanite_page_streaming_states,
-    read_nanite_root_page_bytes, read_nanite_streamable_page_bytes,
-    read_static_mesh_nanite_header, read_streaming_manager_staged_pages, resolve_byte_bulk_data,
-    DecodedNaniteCluster, DecodedNaniteMesh, NaniteDecodeError, PageStreamingState,
+    self, decode_nanite_page, merge_clusters_to_mesh, read_nanite_page_streaming_states, read_nanite_root_page_bytes,
+    read_nanite_streamable_page_bytes, read_static_mesh_nanite_header, read_streaming_manager_staged_pages,
+    resolve_byte_bulk_data, DecodedNaniteCluster, DecodedNaniteMesh, NaniteDecodeError, PageStreamingState,
 };
 use super::{PixelFormatKind, ReaderExt, TextureMipData};
 
@@ -432,10 +430,8 @@ impl CompressedBlockEntry {
             | (u64::from(b[2]) << 16)
             | (u64::from(b[3]) << 24)
             | (u64::from(b[4]) << 32);
-        let compressed_size =
-            u32::from(b[5]) | (u32::from(b[6]) << 8) | (u32::from(b[7]) << 16);
-        let uncompressed_size =
-            u32::from(b[8]) | (u32::from(b[9]) << 8) | (u32::from(b[10]) << 16);
+        let compressed_size = u32::from(b[5]) | (u32::from(b[6]) << 8) | (u32::from(b[7]) << 16);
+        let uncompressed_size = u32::from(b[8]) | (u32::from(b[9]) << 8) | (u32::from(b[10]) << 16);
         Self {
             offset,
             compressed_size,
@@ -511,9 +507,7 @@ impl UtocHeader {
         if buf[0..16] != format::UTOC_MAGIC {
             return Err(IoStoreBulkError::InvalidUtocHeader("bad .utoc magic"));
         }
-        let rd32 = |o: usize| -> u32 {
-            u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]])
-        };
+        let rd32 = |o: usize| -> u32 { u32::from_le_bytes([buf[o], buf[o + 1], buf[o + 2], buf[o + 3]]) };
         let rd64 = |o: usize| -> u64 {
             u64::from_le_bytes([
                 buf[o],
@@ -532,12 +526,9 @@ impl UtocHeader {
             return Err(IoStoreBulkError::InvalidUtocHeader("invalid header_size"));
         }
         let compression_block_size = rd32(0x2C);
-        if compression_block_size == 0
-            || (compression_block_size as usize) > format::MAX_SAFE_DECOMPRESSED_BLOCK_BYTES
+        if compression_block_size == 0 || (compression_block_size as usize) > format::MAX_SAFE_DECOMPRESSED_BLOCK_BYTES
         {
-            return Err(IoStoreBulkError::InvalidCompressionBlockSize(
-                compression_block_size,
-            ));
+            return Err(IoStoreBulkError::InvalidCompressionBlockSize(compression_block_size));
         }
 
         let hdr = Self {
@@ -587,7 +578,11 @@ impl UtocIndex {
             .checked_mul(12)
             .ok_or(IoStoreBulkError::TruncatedUtoc("ChunkIds overflow"))?;
         let ids_slice = buf
-            .get(off..off.checked_add(ids_bytes).ok_or(IoStoreBulkError::TruncatedUtoc("ChunkIds"))?)
+            .get(
+                off..off
+                    .checked_add(ids_bytes)
+                    .ok_or(IoStoreBulkError::TruncatedUtoc("ChunkIds"))?,
+            )
             .ok_or(IoStoreBulkError::TruncatedUtoc("ChunkIds"))?;
         off += ids_bytes;
 
@@ -600,7 +595,11 @@ impl UtocIndex {
             .checked_mul(10)
             .ok_or(IoStoreBulkError::TruncatedUtoc("ChunkOffsetLengths overflow"))?;
         let ol_slice = buf
-            .get(off..off.checked_add(ol_bytes).ok_or(IoStoreBulkError::TruncatedUtoc("ChunkOffsetLengths"))?)
+            .get(
+                off..off
+                    .checked_add(ol_bytes)
+                    .ok_or(IoStoreBulkError::TruncatedUtoc("ChunkOffsetLengths"))?,
+            )
             .ok_or(IoStoreBulkError::TruncatedUtoc("ChunkOffsetLengths"))?;
         off += ol_bytes;
 
@@ -609,52 +608,49 @@ impl UtocIndex {
             offset_lengths.push(OffsetAndLength::decode(arr));
         }
 
-        let (perfect_hash_seeds, overflow_indices) =
-            if header.version >= format::UTOC_VERSION_PERFECT_HASH {
-                let seed_count = header.perfect_hash_seeds_count as usize;
-                let seeds_bytes = seed_count
-                    .checked_mul(4)
-                    .ok_or(IoStoreBulkError::TruncatedUtoc("PerfectHashSeeds overflow"))?;
-                let seeds_slice = buf
-                    .get(
-                        off..off
-                            .checked_add(seeds_bytes)
-                            .ok_or(IoStoreBulkError::TruncatedUtoc("PerfectHashSeeds"))?,
-                    )
-                    .ok_or(IoStoreBulkError::TruncatedUtoc("PerfectHashSeeds"))?;
-                off += seeds_bytes;
-                let mut seeds = Vec::with_capacity(seed_count);
-                for &c in seeds_slice.as_chunks::<4>().0 {
-                    seeds.push(i32::from_le_bytes(c));
-                }
+        let (perfect_hash_seeds, overflow_indices) = if header.version >= format::UTOC_VERSION_PERFECT_HASH {
+            let seed_count = header.perfect_hash_seeds_count as usize;
+            let seeds_bytes = seed_count
+                .checked_mul(4)
+                .ok_or(IoStoreBulkError::TruncatedUtoc("PerfectHashSeeds overflow"))?;
+            let seeds_slice = buf
+                .get(
+                    off..off
+                        .checked_add(seeds_bytes)
+                        .ok_or(IoStoreBulkError::TruncatedUtoc("PerfectHashSeeds"))?,
+                )
+                .ok_or(IoStoreBulkError::TruncatedUtoc("PerfectHashSeeds"))?;
+            off += seeds_bytes;
+            let mut seeds = Vec::with_capacity(seed_count);
+            for &c in seeds_slice.as_chunks::<4>().0 {
+                seeds.push(i32::from_le_bytes(c));
+            }
 
-                let ov_count = header.overflow_count as usize;
-                let ov_bytes = ov_count
-                    .checked_mul(4)
-                    .ok_or(IoStoreBulkError::TruncatedUtoc("OverflowIndices overflow"))?;
-                let ov_slice = buf
-                    .get(
-                        off..off
-                            .checked_add(ov_bytes)
-                            .ok_or(IoStoreBulkError::TruncatedUtoc("OverflowIndices"))?,
-                    )
-                    .ok_or(IoStoreBulkError::TruncatedUtoc("OverflowIndices"))?;
-                off += ov_bytes;
-                let mut ovs = Vec::with_capacity(ov_count);
-                for &c in ov_slice.as_chunks::<4>().0 {
-                    ovs.push(u32::from_le_bytes(c));
-                }
-                (seeds, ovs)
-            } else {
-                (Vec::new(), Vec::new())
-            };
+            let ov_count = header.overflow_count as usize;
+            let ov_bytes = ov_count
+                .checked_mul(4)
+                .ok_or(IoStoreBulkError::TruncatedUtoc("OverflowIndices overflow"))?;
+            let ov_slice = buf
+                .get(
+                    off..off
+                        .checked_add(ov_bytes)
+                        .ok_or(IoStoreBulkError::TruncatedUtoc("OverflowIndices"))?,
+                )
+                .ok_or(IoStoreBulkError::TruncatedUtoc("OverflowIndices"))?;
+            off += ov_bytes;
+            let mut ovs = Vec::with_capacity(ov_count);
+            for &c in ov_slice.as_chunks::<4>().0 {
+                ovs.push(u32::from_le_bytes(c));
+            }
+            (seeds, ovs)
+        } else {
+            (Vec::new(), Vec::new())
+        };
 
         let b_count = header.compressed_block_count as usize;
         let b_stride = header.compressed_block_entry_size as usize;
         if b_count > 0 && b_stride < format::COMPRESSED_BLOCK_ENTRY_SIZE {
-            return Err(IoStoreBulkError::InvalidUtocHeader(
-                "compressed_block_entry_size < 12",
-            ));
+            return Err(IoStoreBulkError::InvalidUtocHeader("compressed_block_entry_size < 12"));
         }
         let blocks_bytes = b_count
             .checked_mul(b_stride)
@@ -776,12 +772,7 @@ pub struct BulkDataDescriptor {
 impl BulkDataDescriptor {
     /// Constructs a descriptor directly from offline/synthetic IoStore bulk coordinates.
     #[inline]
-    pub const fn from_iostore(
-        chunk_id: IoChunkId,
-        bulk_offset: u64,
-        bulk_size: u64,
-        flags: u32,
-    ) -> Self {
+    pub const fn from_iostore(chunk_id: IoChunkId, bulk_offset: u64, bulk_size: u64, flags: u32) -> Self {
         Self {
             raw_data_ptr: 0,
             resolved_cpu_ptr: 0,
@@ -796,8 +787,7 @@ impl BulkDataDescriptor {
     /// Reads and validates a UE 5.8.3 `FBulkDataBase` (`0x28` bytes) from live process memory,
     /// reusing [`nanite::resolve_byte_bulk_data`] for CPU/mapped pointer resolution.
     pub fn read_from_memory(reader: &impl MemoryReader, bulk_addr: u64) -> Option<Self> {
-        let (raw_data_ptr, resolved_cpu_ptr, bulk_size, flags) =
-            resolve_byte_bulk_data(reader, bulk_addr)?;
+        let (raw_data_ptr, resolved_cpu_ptr, bulk_size, flags) = resolve_byte_bulk_data(reader, bulk_addr)?;
 
         let mut off_bytes = [0u8; 5];
         if !reader.read_bytes(bulk_addr + nanite::offsets::FBULKDATA_OFFSET_5B, &mut off_bytes) {
@@ -843,10 +833,7 @@ impl BulkDataDescriptor {
 
     #[inline]
     pub fn has_iostore_location(&self) -> bool {
-        !self.is_unused()
-            && self.bulk_size > 0
-            && self.bulk_offset.is_some()
-            && self.chunk_id.is_valid()
+        !self.is_unused() && self.bulk_size > 0 && self.bulk_offset.is_some() && self.chunk_id.is_valid()
     }
 }
 
@@ -860,10 +847,7 @@ pub fn read_nanite_streamable_bulk_descriptor(
 }
 
 /// Reads `FVirtualTextureDataChunk::BulkData` (`FByteBulkData` at `chunk_addr + 0x20`).
-pub fn read_vt_chunk_bulk_descriptor(
-    reader: &impl MemoryReader,
-    chunk_addr: u64,
-) -> Option<BulkDataDescriptor> {
+pub fn read_vt_chunk_bulk_descriptor(reader: &impl MemoryReader, chunk_addr: u64) -> Option<BulkDataDescriptor> {
     let addr = chunk_addr.checked_add(MIP_BULK_DATA)?;
     BulkDataDescriptor::read_from_memory(reader, addr)
 }
@@ -980,8 +964,7 @@ impl BoundedSliceLru {
 /// Uncompressed blocks (`compression_method_index == 0` / `"None"`) are read natively without
 /// calling this callback. Live callers (e.g. `ark-renderer-host`) can supply Oodle Kraken or Zstd
 /// decompression here while keeping `ark-ue-bridge` dependency-clean and offline-testable.
-pub type BlockDecompressor =
-    Box<dyn Fn(&str, &[u8], usize) -> Result<Vec<u8>, String> + Send + Sync>;
+pub type BlockDecompressor = Box<dyn Fn(&str, &[u8], usize) -> Result<Vec<u8>, String> + Send + Sync>;
 
 enum ContainerBacking {
     /// Read-only `.ucas` file paths (`[0]` = `<stem>.ucas`, `[k]` = `<stem>_s{k}.ucas`).
@@ -998,11 +981,7 @@ struct MountedContainer {
 }
 
 impl MountedContainer {
-    fn read_raw_block(
-        &self,
-        block_index: usize,
-        blk: &CompressedBlockEntry,
-    ) -> Result<Vec<u8>, IoStoreBulkError> {
+    fn read_raw_block(&self, block_index: usize, blk: &CompressedBlockEntry) -> Result<Vec<u8>, IoStoreBulkError> {
         let comp_len = blk.compressed_size as usize;
         if comp_len > format::MAX_SAFE_DECOMPRESSED_BLOCK_BYTES {
             return Err(IoStoreBulkError::SliceTooLarge {
@@ -1012,12 +991,10 @@ impl MountedContainer {
         }
         match &self.backing {
             ContainerBacking::Memory(buf) => {
-                let start = usize::try_from(blk.offset).map_err(|_| {
-                    IoStoreBulkError::TruncatedBlock {
-                        block_index,
-                        expected: comp_len,
-                        actual: 0,
-                    }
+                let start = usize::try_from(blk.offset).map_err(|_| IoStoreBulkError::TruncatedBlock {
+                    block_index,
+                    expected: comp_len,
+                    actual: 0,
                 })?;
                 let end = start.checked_add(comp_len).ok_or(IoStoreBulkError::TruncatedBlock {
                     block_index,
@@ -1051,11 +1028,10 @@ impl MountedContainer {
                         self.name
                     ))
                 })?;
-                let mut file = File::open(path)
-                    .map_err(|e| IoStoreBulkError::Io(format!("open {}: {e}", path.display())))?;
-                file.seek(SeekFrom::Start(part_off)).map_err(|e| {
-                    IoStoreBulkError::Io(format!("seek {}+{part_off}: {e}", path.display()))
-                })?;
+                let mut file =
+                    File::open(path).map_err(|e| IoStoreBulkError::Io(format!("open {}: {e}", path.display())))?;
+                file.seek(SeekFrom::Start(part_off))
+                    .map_err(|e| IoStoreBulkError::Io(format!("seek {}+{part_off}: {e}", path.display())))?;
                 let mut raw = vec![0u8; comp_len];
                 if let Err(e) = file.read_exact(&mut raw) {
                     if e.kind() == std::io::ErrorKind::UnexpectedEof {
@@ -1196,9 +1172,8 @@ impl IoStoreBulkReader {
     /// for multi-partition containers). Returns the number of chunks indexed in the mounted container.
     pub fn mount_utoc_file(&mut self, utoc_path: impl AsRef<Path>) -> Result<usize, IoStoreBulkError> {
         let utoc_path = utoc_path.as_ref();
-        let bytes = std::fs::read(utoc_path).map_err(|e| {
-            IoStoreBulkError::Io(format!("read {}: {e}", utoc_path.display()))
-        })?;
+        let bytes =
+            std::fs::read(utoc_path).map_err(|e| IoStoreBulkError::Io(format!("read {}: {e}", utoc_path.display())))?;
         let index = UtocIndex::parse(&bytes)?;
         let part_count = index.header.partition_count.max(1) as usize;
         let stem = utoc_path
@@ -1233,9 +1208,8 @@ impl IoStoreBulkReader {
         ucas_path: impl AsRef<Path>,
     ) -> Result<usize, IoStoreBulkError> {
         let utoc_path = utoc_path.as_ref();
-        let bytes = std::fs::read(utoc_path).map_err(|e| {
-            IoStoreBulkError::Io(format!("read {}: {e}", utoc_path.display()))
-        })?;
+        let bytes =
+            std::fs::read(utoc_path).map_err(|e| IoStoreBulkError::Io(format!("read {}: {e}", utoc_path.display())))?;
         let index = UtocIndex::parse(&bytes)?;
         let count = index.chunk_ids.len();
         let name = utoc_path
@@ -1255,8 +1229,8 @@ impl IoStoreBulkReader {
     /// container in deterministic filename order (skipping encrypted or unreadable files cleanly).
     pub fn mount_paks_dir(&mut self, paks_dir: impl AsRef<Path>) -> Result<MountDirReport, IoStoreBulkError> {
         let dir = paks_dir.as_ref();
-        let entries = std::fs::read_dir(dir)
-            .map_err(|e| IoStoreBulkError::Io(format!("read_dir {}: {e}", dir.display())))?;
+        let entries =
+            std::fs::read_dir(dir).map_err(|e| IoStoreBulkError::Io(format!("read_dir {}: {e}", dir.display())))?;
         let mut utocs: Vec<PathBuf> = Vec::new();
         for entry in entries.flatten() {
             let path = entry.path();
@@ -1308,10 +1282,7 @@ impl IoStoreBulkReader {
     }
 
     pub fn total_indexed_chunks(&self) -> usize {
-        self.containers
-            .iter()
-            .map(|c| c.index.chunk_ids.len())
-            .sum()
+        self.containers.iter().map(|c| c.index.chunk_ids.len()).sum()
     }
 
     /// Returns a snapshot of bounded LRU cache hit/miss/eviction and block I/O telemetry.
@@ -1435,18 +1406,15 @@ impl IoStoreBulkReader {
                 chunk_length: ol.length,
             })?;
 
-        let first_block = usize::try_from(abs_start / block_size).map_err(|_| {
-            IoStoreBulkError::BlockOutOfBounds {
+        let first_block = usize::try_from(abs_start / block_size).map_err(|_| IoStoreBulkError::BlockOutOfBounds {
+            block_index: usize::MAX,
+            block_count: container.index.compression_blocks.len(),
+        })?;
+        let last_block =
+            usize::try_from((abs_end - 1) / block_size).map_err(|_| IoStoreBulkError::BlockOutOfBounds {
                 block_index: usize::MAX,
                 block_count: container.index.compression_blocks.len(),
-            }
-        })?;
-        let last_block = usize::try_from((abs_end - 1) / block_size).map_err(|_| {
-            IoStoreBulkError::BlockOutOfBounds {
-                block_index: usize::MAX,
-                block_count: container.index.compression_blocks.len(),
-            }
-        })?;
+            })?;
 
         let mut out = Vec::with_capacity(length);
         let mut offset_in_block = (abs_start % block_size) as usize;
@@ -1479,40 +1447,35 @@ impl IoStoreBulkReader {
             blocks_read = blocks_read.saturating_add(1);
 
             let method = container.index.method_name(blk.compression_method_index)?;
-            let decoded = if blk.compression_method_index == 0
-                || method.is_empty()
-                || method.eq_ignore_ascii_case("none")
-            {
-                if raw.len() != expected_uncomp {
-                    return Err(IoStoreBulkError::TruncatedBlock {
-                        block_index: bi,
-                        expected: expected_uncomp,
-                        actual: raw.len(),
-                    });
-                }
-                raw
-            } else {
-                let decomp = self.decompressor.as_ref().ok_or_else(|| {
-                    IoStoreBulkError::UnsupportedCompressionMethod(method.to_string())
-                })?;
-                let dec = decomp(method, &raw, expected_uncomp).map_err(|detail| {
-                    IoStoreBulkError::DecompressionFailed {
-                        method: method.to_string(),
-                        detail,
+            let decoded =
+                if blk.compression_method_index == 0 || method.is_empty() || method.eq_ignore_ascii_case("none") {
+                    if raw.len() != expected_uncomp {
+                        return Err(IoStoreBulkError::TruncatedBlock {
+                            block_index: bi,
+                            expected: expected_uncomp,
+                            actual: raw.len(),
+                        });
                     }
-                })?;
-                if dec.len() != expected_uncomp {
-                    return Err(IoStoreBulkError::DecompressionFailed {
-                        method: method.to_string(),
-                        detail: format!(
-                            "decoded {} bytes, expected {}",
-                            dec.len(),
-                            expected_uncomp
-                        ),
-                    });
-                }
-                dec
-            };
+                    raw
+                } else {
+                    let decomp = self
+                        .decompressor
+                        .as_ref()
+                        .ok_or_else(|| IoStoreBulkError::UnsupportedCompressionMethod(method.to_string()))?;
+                    let dec = decomp(method, &raw, expected_uncomp).map_err(|detail| {
+                        IoStoreBulkError::DecompressionFailed {
+                            method: method.to_string(),
+                            detail,
+                        }
+                    })?;
+                    if dec.len() != expected_uncomp {
+                        return Err(IoStoreBulkError::DecompressionFailed {
+                            method: method.to_string(),
+                            detail: format!("decoded {} bytes, expected {}", dec.len(), expected_uncomp),
+                        });
+                    }
+                    dec
+                };
 
             if offset_in_block >= decoded.len() {
                 return Err(IoStoreBulkError::TruncatedBlock {
@@ -1551,9 +1514,7 @@ impl IoStoreBulkReader {
         length: usize,
     ) -> Result<Vec<u8>, IoStoreBulkError> {
         if desc.is_unused() {
-            return Err(IoStoreBulkError::InvalidBulkDescriptor(
-                "BULKDATA_Unused flag is set",
-            ));
+            return Err(IoStoreBulkError::InvalidBulkDescriptor("BULKDATA_Unused flag is set"));
         }
         if !desc.chunk_id.is_valid() {
             return Err(IoStoreBulkError::InvalidChunkId);
@@ -1575,14 +1536,13 @@ impl IoStoreBulkReader {
                 chunk_length: desc.bulk_size,
             });
         }
-        let chunk_offset =
-            base_offset
-                .checked_add(relative_offset)
-                .ok_or(IoStoreBulkError::SliceOutOfBounds {
-                    offset: relative_offset,
-                    length,
-                    chunk_length: desc.bulk_size,
-                })?;
+        let chunk_offset = base_offset
+            .checked_add(relative_offset)
+            .ok_or(IoStoreBulkError::SliceOutOfBounds {
+                offset: relative_offset,
+                length,
+                chunk_length: desc.bulk_size,
+            })?;
 
         // Resolve exact chunk id first; if OptionalPayload flag is set on a BulkData id, fall back
         // to the paired OptionalBulkData (.uptnl) chunk cleanly.
@@ -1640,12 +1600,7 @@ impl IoStoreBulkReader {
         target_lod_error: f32,
     ) -> Result<Vec<DecodedNaniteCluster>, IoStoreBulkError> {
         let page_bytes = self.read_nanite_streamable_page_bytes(streamable_pages, page_state)?;
-        let clusters = decode_nanite_page(
-            &page_bytes,
-            position_precision,
-            normal_precision,
-            target_lod_error,
-        )?;
+        let clusters = decode_nanite_page(&page_bytes, position_precision, normal_precision, target_lod_error)?;
         Ok(clusters)
     }
 
@@ -1680,14 +1635,12 @@ impl IoStoreBulkReader {
         let streamable_desc = read_nanite_streamable_bulk_descriptor(reader, meta.resources_ptr);
         let root_count = meta.num_root_pages.min(states.len() as u32);
 
-        let mut staged_pages = if exe_base != 0
-            && meta.is_registered_in_streaming_manager()
-            && (states.len() as u32) > root_count
-        {
-            read_streaming_manager_staged_pages(reader, exe_base, &meta, &states)
-        } else {
-            BTreeMap::new()
-        };
+        let mut staged_pages =
+            if exe_base != 0 && meta.is_registered_in_streaming_manager() && (states.len() as u32) > root_count {
+                read_streaming_manager_staged_pages(reader, exe_base, &meta, &states)
+            } else {
+                BTreeMap::new()
+            };
 
         let mut streaming_clusters: Vec<DecodedNaniteCluster> = Vec::new();
         let mut streaming_groups: BTreeSet<u32> = BTreeSet::new();
@@ -1709,12 +1662,9 @@ impl IoStoreBulkReader {
             let Some(bytes) = page_bytes else {
                 continue;
             };
-            if let Ok(decoded) = decode_nanite_page(
-                &bytes,
-                meta.position_precision,
-                meta.normal_precision,
-                target_lod_error,
-            ) {
+            if let Ok(decoded) =
+                decode_nanite_page(&bytes, meta.position_precision, meta.normal_precision, target_lod_error)
+            {
                 if !decoded.is_empty() {
                     for c in &decoded {
                         streaming_groups.insert(c.group_index);
@@ -1729,16 +1679,12 @@ impl IoStoreBulkReader {
         let mut root_pages_decoded = 0usize;
         if meta.has_resident_root_data() {
             for root_idx in 0..root_count {
-                let Some(bytes) = read_nanite_root_page_bytes(reader, &meta, &states, root_idx)
-                else {
+                let Some(bytes) = read_nanite_root_page_bytes(reader, &meta, &states, root_idx) else {
                     continue;
                 };
-                if let Ok(decoded) = decode_nanite_page(
-                    &bytes,
-                    meta.position_precision,
-                    meta.normal_precision,
-                    target_lod_error,
-                ) {
+                if let Ok(decoded) =
+                    decode_nanite_page(&bytes, meta.position_precision, meta.normal_precision, target_lod_error)
+                {
                     if !decoded.is_empty() {
                         root_clusters.extend(decoded);
                         root_pages_decoded += 1;
@@ -1755,16 +1701,14 @@ impl IoStoreBulkReader {
         }
 
         let selected: Vec<DecodedNaniteCluster> = if streamable_pages_decoded > 0 {
-            let all_streaming_loaded =
-                total_streaming_pages > 0 && streamable_pages_decoded == total_streaming_pages;
+            let all_streaming_loaded = total_streaming_pages > 0 && streamable_pages_decoded == total_streaming_pages;
             let mut combined = Vec::with_capacity(source_cluster_count);
             for c in streaming_clusters {
                 combined.push(c);
             }
             if target_lod_error <= 0.0 {
                 for c in root_clusters {
-                    let is_full_leaf =
-                        (c.flags & nanite::offsets::NANITE_CLUSTER_FLAG_FULL_LEAF) != 0;
+                    let is_full_leaf = (c.flags & nanite::offsets::NANITE_CLUSTER_FLAG_FULL_LEAF) != 0;
                     let superseded = streaming_groups.contains(&c.group_index);
                     // Retain root FULL_LEAF clusters (no finer children) and uncovered root shells
                     // under partial streaming; never double-draw coarse ROOT_LEAF parents!
@@ -1806,9 +1750,7 @@ impl IoStoreBulkReader {
             ));
         }
         if req.chunk_size == 0 {
-            return Err(IoStoreBulkError::VirtualTextureDecode(
-                "VT chunk_size is 0",
-            ));
+            return Err(IoStoreBulkError::VirtualTextureDecode("VT chunk_size is 0"));
         }
         self.read_chunk_slice(req.chunk_id, req.chunk_offset, req.chunk_size as usize)
     }
@@ -1870,24 +1812,23 @@ impl IoStoreBulkReader {
         layer_index: u32,
         max_dim: u32,
     ) -> Result<TextureMipData, IoStoreBulkError> {
-        let info = read_virtual_texture_info(reader, exe_base, vt_ptr)
-            .ok_or(IoStoreBulkError::VirtualTextureDecode("unreadable FVirtualTextureBuiltData"))?;
+        let info = read_virtual_texture_info(reader, exe_base, vt_ptr).ok_or(
+            IoStoreBulkError::VirtualTextureDecode("unreadable FVirtualTextureBuiltData"),
+        )?;
         if layer_index >= info.num_layers || layer_index >= 8 {
-            return Err(IoStoreBulkError::VirtualTextureDecode(
-                "VT layer_index out of range",
-            ));
+            return Err(IoStoreBulkError::VirtualTextureDecode("VT layer_index out of range"));
         }
-        let format = info.layer_formats[layer_index as usize].ok_or(
-            IoStoreBulkError::VirtualTextureDecode("unknown VT layer pixel format"),
-        )?;
-        let (block_dim, _) = pixel_format_block_layout(format).ok_or(
-            IoStoreBulkError::VirtualTextureDecode("unsupported VT pixel format"),
-        )?;
+        let format = info.layer_formats[layer_index as usize]
+            .ok_or(IoStoreBulkError::VirtualTextureDecode("unknown VT layer pixel format"))?;
+        let (block_dim, _) = pixel_format_block_layout(format)
+            .ok_or(IoStoreBulkError::VirtualTextureDecode("unsupported VT pixel format"))?;
         let padded_tile = info
             .tile_size
-            .checked_add(info.tile_border.checked_mul(2).ok_or(
-                IoStoreBulkError::VirtualTextureDecode("VT tile_border overflow"),
-            )?)
+            .checked_add(
+                info.tile_border
+                    .checked_mul(2)
+                    .ok_or(IoStoreBulkError::VirtualTextureDecode("VT tile_border overflow"))?,
+            )
             .ok_or(IoStoreBulkError::VirtualTextureDecode("VT padded_tile overflow"))?;
         if padded_tile == 0 || !padded_tile.is_multiple_of(block_dim) {
             return Err(IoStoreBulkError::VirtualTextureDecode(
@@ -1923,8 +1864,9 @@ impl IoStoreBulkReader {
             Vec::new()
         };
         let tile_data_offset_per_layer = if tile_offset_in_chunk.is_empty() {
-            read_u32_tarray(reader, vt_ptr + VT_TILE_DATA_OFFSET_PER_LAYER, 16)
-                .ok_or(IoStoreBulkError::VirtualTextureDecode("unreadable TileDataOffsetPerLayer"))?
+            read_u32_tarray(reader, vt_ptr + VT_TILE_DATA_OFFSET_PER_LAYER, 16).ok_or(
+                IoStoreBulkError::VirtualTextureDecode("unreadable TileDataOffsetPerLayer"),
+            )?
         } else {
             Vec::new()
         };
@@ -1936,8 +1878,7 @@ impl IoStoreBulkReader {
             TArrayHeader::default()
         };
 
-        let mut last_err =
-            IoStoreBulkError::VirtualTextureDecode("no readable VT mip within max_dim");
+        let mut last_err = IoStoreBulkError::VirtualTextureDecode("no readable VT mip within max_dim");
 
         for v_level in 0..info.num_mips {
             let mip_w = (info.block_width >> v_level).max(1);
@@ -1955,8 +1896,7 @@ impl IoStoreBulkReader {
             if !is_valid_user_range(chunk_addr, VT_CHUNK_STRIDE as usize) {
                 continue;
             }
-            let Some(chunk_size_in_bytes) = reader.read_u32_le(chunk_addr + VT_CHUNK_SIZE_IN_BYTES)
-            else {
+            let Some(chunk_size_in_bytes) = reader.read_u32_le(chunk_addr + VT_CHUNK_SIZE_IN_BYTES) else {
                 continue;
             };
             let codec = reader
@@ -1974,8 +1914,7 @@ impl IoStoreBulkReader {
                 .ok()
                 .filter(|&n| n > 0 && n <= format::MAX_SAFE_BULK_SLICE_BYTES)
                 .or_else(|| {
-                    (chunk_size_in_bytes > 0
-                        && (chunk_size_in_bytes as usize) <= format::MAX_SAFE_BULK_SLICE_BYTES)
+                    (chunk_size_in_bytes > 0 && (chunk_size_in_bytes as usize) <= format::MAX_SAFE_BULK_SLICE_BYTES)
                         .then_some(chunk_size_in_bytes as usize)
                 });
             let Some(read_len) = read_len else {
@@ -1983,9 +1922,7 @@ impl IoStoreBulkReader {
             };
 
             // 1. Prefer CPU-resident mapped RAM when already present; 2. Else read from IoStore!
-            let chunk_bytes = if desc.resolved_cpu_ptr != 0
-                && is_valid_user_range(desc.resolved_cpu_ptr, read_len)
-            {
+            let chunk_bytes = if desc.resolved_cpu_ptr != 0 && is_valid_user_range(desc.resolved_cpu_ptr, read_len) {
                 let mut buf = vec![0u8; read_len];
                 if reader.read_bytes(desc.resolved_cpu_ptr, &mut buf) {
                     Ok(buf)
@@ -2008,14 +1945,11 @@ impl IoStoreBulkReader {
                 if v_level >= tile_offset_data_hdr.num {
                     continue;
                 }
-                let tod =
-                    tile_offset_data_hdr.data + u64::from(v_level) * VT_TILE_OFFSET_DATA_STRIDE;
-                let Some(addrs) = read_u32_tarray(reader, tod + VT_TILE_OFFSET_ADDRESSES, 1 << 16)
-                else {
+                let tod = tile_offset_data_hdr.data + u64::from(v_level) * VT_TILE_OFFSET_DATA_STRIDE;
+                let Some(addrs) = read_u32_tarray(reader, tod + VT_TILE_OFFSET_ADDRESSES, 1 << 16) else {
                     continue;
                 };
-                let Some(offs) = read_u32_tarray(reader, tod + VT_TILE_OFFSET_OFFSETS, 1 << 16)
-                else {
+                let Some(offs) = read_u32_tarray(reader, tod + VT_TILE_OFFSET_OFFSETS, 1 << 16) else {
                     continue;
                 };
                 (addrs, offs)
@@ -2060,9 +1994,7 @@ impl IoStoreBulkReader {
         max_dim: u32,
     ) -> Result<TextureMipData, IoStoreBulkError> {
         if !is_valid_user_range(tex_ptr, 0x168) {
-            return Err(IoStoreBulkError::VirtualTextureDecode(
-                "invalid UTexture2D pointer",
-            ));
+            return Err(IoStoreBulkError::VirtualTextureDecode("invalid UTexture2D pointer"));
         }
         let platform = reader
             .read_u64(tex_ptr + TEX2D_PLATFORM_DATA)
@@ -2088,10 +2020,7 @@ impl IoStoreBulkReader {
 fn pixel_format_block_layout(format: PixelFormatKind) -> Option<(u32, usize)> {
     match format {
         PixelFormatKind::Bc1 | PixelFormatKind::Bc4 => Some((4, 8)),
-        PixelFormatKind::Bc2
-        | PixelFormatKind::Bc3
-        | PixelFormatKind::Bc5
-        | PixelFormatKind::Bc7 => Some((4, 16)),
+        PixelFormatKind::Bc2 | PixelFormatKind::Bc3 | PixelFormatKind::Bc5 | PixelFormatKind::Bc7 => Some((4, 16)),
         PixelFormatKind::Bgra8 | PixelFormatKind::Rgba8 => Some((1, 4)),
         PixelFormatKind::G8 => Some((1, 1)),
         PixelFormatKind::G16 => Some((1, 2)),
@@ -2111,13 +2040,7 @@ fn read_u32_tarray(reader: &impl MemoryReader, addr: u64, max_elems: usize) -> O
     if !reader.read_bytes(hdr.data, &mut raw) {
         return None;
     }
-    Some(
-        raw.as_chunks::<4>()
-            .0
-            .iter()
-            .map(|&c| u32::from_le_bytes(c))
-            .collect(),
-    )
+    Some(raw.as_chunks::<4>().0.iter().map(|&c| u32::from_le_bytes(c)).collect())
 }
 
 /// Stitches Morton-ordered, border-padded tiles from `chunk_bytes` for one Virtual Texture mip
@@ -2128,21 +2051,15 @@ pub fn stitch_vt_mip_from_chunk_bytes(
 ) -> Result<(TextureMipData, u32, u32), IoStoreBulkError> {
     let info = layout.info;
     if layout.layer_index >= info.num_layers || layout.layer_index >= 8 {
-        return Err(IoStoreBulkError::VirtualTextureDecode(
-            "layer_index out of bounds",
-        ));
+        return Err(IoStoreBulkError::VirtualTextureDecode("layer_index out of bounds"));
     }
     if layout.v_level >= info.num_mips {
-        return Err(IoStoreBulkError::VirtualTextureDecode(
-            "v_level out of bounds",
-        ));
+        return Err(IoStoreBulkError::VirtualTextureDecode("v_level out of bounds"));
     }
-    let format = info.layer_formats[layout.layer_index as usize].ok_or(
-        IoStoreBulkError::VirtualTextureDecode("missing layer pixel format"),
-    )?;
-    let (block_dim, block_bytes) = pixel_format_block_layout(format).ok_or(
-        IoStoreBulkError::VirtualTextureDecode("unsupported layer pixel format"),
-    )?;
+    let format = info.layer_formats[layout.layer_index as usize]
+        .ok_or(IoStoreBulkError::VirtualTextureDecode("missing layer pixel format"))?;
+    let (block_dim, block_bytes) = pixel_format_block_layout(format)
+        .ok_or(IoStoreBulkError::VirtualTextureDecode("unsupported layer pixel format"))?;
 
     let mip_w = (info.block_width >> layout.v_level).max(1);
     let mip_h = (info.block_height >> layout.v_level).max(1);
@@ -2155,9 +2072,7 @@ pub fn stitch_vt_mip_from_chunk_bytes(
         )
         .ok_or(IoStoreBulkError::VirtualTextureDecode("padded_tile overflow"))?;
     if info.tile_size == 0 || padded_tile == 0 || !padded_tile.is_multiple_of(block_dim) {
-        return Err(IoStoreBulkError::VirtualTextureDecode(
-            "invalid VT tile dimensions",
-        ));
+        return Err(IoStoreBulkError::VirtualTextureDecode("invalid VT tile dimensions"));
     }
 
     let block_aligned_gutter = info.tile_size.is_multiple_of(block_dim)
@@ -2222,9 +2137,7 @@ pub fn stitch_vt_mip_from_chunk_bytes(
                 };
                 let tile_off = tile_off as usize;
                 let Some(tile_end) = tile_off.checked_add(one_tile_bytes) else {
-                    return Err(IoStoreBulkError::VirtualTextureDecode(
-                        "VT tile offset overflow",
-                    ));
+                    return Err(IoStoreBulkError::VirtualTextureDecode("VT tile offset overflow"));
                 };
                 if tile_end > chunk_bytes.len() {
                     return Err(IoStoreBulkError::VirtualTextureDecode(
@@ -2241,9 +2154,7 @@ pub fn stitch_vt_mip_from_chunk_bytes(
                 let dst_by0 = ((ty * info.tile_size) / block_dim) as usize;
 
                 for by in 0..copy_by {
-                    let src_off = tile_off
-                        + (border_blocks + by) * src_row_bytes
-                        + border_blocks * block_bytes;
+                    let src_off = tile_off + (border_blocks + by) * src_row_bytes + border_blocks * block_bytes;
                     let dst_off = (dst_by0 + by) * dst_row_bytes + dst_bx0 * block_bytes;
                     out_bytes[dst_off..dst_off + copy_row_bytes]
                         .copy_from_slice(&chunk_bytes[src_off..src_off + copy_row_bytes]);
@@ -2308,9 +2219,7 @@ pub fn stitch_vt_mip_from_chunk_bytes(
                 };
                 let tile_off = tile_off as usize;
                 let Some(tile_end) = tile_off.checked_add(one_tile_bytes) else {
-                    return Err(IoStoreBulkError::VirtualTextureDecode(
-                        "VT tile offset overflow",
-                    ));
+                    return Err(IoStoreBulkError::VirtualTextureDecode("VT tile offset overflow"));
                 };
                 if tile_end > chunk_bytes.len() {
                     return Err(IoStoreBulkError::VirtualTextureDecode(
@@ -2338,8 +2247,7 @@ pub fn stitch_vt_mip_from_chunk_bytes(
                 for py in 0..copy_h {
                     let src_off = (b_px + py) * pad_stride + b_px * 4;
                     let dst_off = (dst_y0 + py) * dst_row_bytes + dst_x0 * 4;
-                    out_bytes[dst_off..dst_off + copy_w * 4]
-                        .copy_from_slice(&rgba[src_off..src_off + copy_w * 4]);
+                    out_bytes[dst_off..dst_off + copy_w * 4].copy_from_slice(&rgba[src_off..src_off + copy_w * 4]);
                 }
                 valid_tiles += 1;
             }
@@ -2470,11 +2378,9 @@ mod tests {
             hdr[0x14..0x18].copy_from_slice(&(format::UTOC_HEADER_SIZE as u32).to_le_bytes());
             hdr[0x18..0x1C].copy_from_slice(&(chunk_ids.len() as u32).to_le_bytes());
             hdr[0x1C..0x20].copy_from_slice(&(compression_blocks.len() as u32).to_le_bytes());
-            hdr[0x20..0x24]
-                .copy_from_slice(&(format::COMPRESSED_BLOCK_ENTRY_SIZE as u32).to_le_bytes());
+            hdr[0x20..0x24].copy_from_slice(&(format::COMPRESSED_BLOCK_ENTRY_SIZE as u32).to_le_bytes());
             hdr[0x24..0x28].copy_from_slice(&(self.compression_methods.len() as u32).to_le_bytes());
-            hdr[0x28..0x2C]
-                .copy_from_slice(&(format::COMPRESSION_METHOD_NAME_LEN as u32).to_le_bytes());
+            hdr[0x28..0x2C].copy_from_slice(&(format::COMPRESSION_METHOD_NAME_LEN as u32).to_le_bytes());
             hdr[0x2C..0x30].copy_from_slice(&self.block_size.to_le_bytes());
             hdr[0x34..0x38].copy_from_slice(&1u32.to_le_bytes()); // partition_count = 1
             hdr[0x38..0x40].copy_from_slice(&0x1234_5678_9ABC_DEF0u64.to_le_bytes());
@@ -2823,7 +2729,7 @@ mod tests {
         push(u32::from(a7 & 0x7F), 7);
         push(1, 1); // ep0 p-bit
         push(1, 1); // ep1 p-bit
-        // Remaining 63 index bits all 0 -> endpoint 0
+                    // Remaining 63 index bits all 0 -> endpoint 0
         v.to_le_bytes()
     }
 
@@ -2907,9 +2813,7 @@ mod tests {
         for (id, payload) in &expected {
             assert!(reader.contains_chunk(id));
             assert_eq!(reader.chunk_length(id), Some(payload.len() as u64));
-            let got = reader
-                .read_chunk_slice(*id, 0, payload.len())
-                .expect("read chunk");
+            let got = reader.read_chunk_slice(*id, 0, payload.len()).expect("read chunk");
             assert_eq!(&got, payload);
         }
 
@@ -2964,9 +2868,7 @@ mod tests {
         assert_eq!(reader.stats().disk_block_reads, 2);
 
         // Second identical read must hit LRU cache with zero additional block reads.
-        let slice2 = reader
-            .read_chunk_slice(chunk_id, 1500, 1100)
-            .expect("cached slice");
+        let slice2 = reader.read_chunk_slice(chunk_id, 1500, 1100).expect("cached slice");
         assert_eq!(slice2, slice);
         assert_eq!(reader.stats().disk_block_reads, 2);
         assert_eq!(reader.stats().hits, 1);
@@ -2979,25 +2881,24 @@ mod tests {
         let bulk_addr = BASE + 0x20;
         let cid = IoChunkId::new(0x1122_3344_5566_7788, 0, IoChunkType::OptionalBulkData);
 
-        write_5b_le(&mut mem, BASE, bulk_addr + nanite::offsets::FBULKDATA_SIZE_5B, 0x0001_2345);
+        write_5b_le(
+            &mut mem,
+            BASE,
+            bulk_addr + nanite::offsets::FBULKDATA_SIZE_5B,
+            0x0001_2345,
+        );
         write_5b_le(
             &mut mem,
             BASE,
             bulk_addr + nanite::offsets::FBULKDATA_OFFSET_5B,
             0x0000_8000,
         );
-        write_bytes_at(
-            &mut mem,
-            BASE,
-            bulk_addr + nanite::offsets::FBULKDATA_LOCK_STATUS,
-            &[1],
-        );
+        write_bytes_at(&mut mem, BASE, bulk_addr + nanite::offsets::FBULKDATA_LOCK_STATUS, &[1]);
         write_bytes_at(
             &mut mem,
             BASE,
             bulk_addr + nanite::offsets::FBULKDATA_FLAGS,
-            &(format::BULKDATA_PAYLOAD_IN_SEPARATE_FILE | format::BULKDATA_OPTIONAL_PAYLOAD)
-                .to_le_bytes(),
+            &(format::BULKDATA_PAYLOAD_IN_SEPARATE_FILE | format::BULKDATA_OPTIONAL_PAYLOAD).to_le_bytes(),
         );
         write_bytes_at(&mut mem, BASE, bulk_addr + format::FBULKDATA_CHUNK_ID, &cid.raw);
 
@@ -3028,8 +2929,7 @@ mod tests {
         let leaf_page = build_synthetic_nanite_page(
             24,
             0.05,
-            nanite::offsets::NANITE_CLUSTER_FLAG_FULL_LEAF
-                | nanite::offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF,
+            nanite::offsets::NANITE_CLUSTER_FLAG_FULL_LEAF | nanite::offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF,
             7,
             2,
         );
@@ -3045,8 +2945,7 @@ mod tests {
         let (utoc, ucas) = builder.build_with_encoder(|_, s| s.to_vec());
 
         let mut io = IoStoreBulkReader::new(4 * 1024 * 1024);
-        io.mount_memory_container("nanite_ubulk", &utoc, ucas)
-            .expect("mount");
+        io.mount_memory_container("nanite_ubulk", &utoc, ucas).expect("mount");
 
         let desc = BulkDataDescriptor::from_iostore(
             chunk_id,
@@ -3081,18 +2980,11 @@ mod tests {
     #[test]
     fn nanite_live_memory_plus_iostore_leaf_page_supersedes_coarse_root() {
         const BASE: u64 = 0x0000_0002_0000_0000;
-        let root_page = build_synthetic_nanite_page(
-            4,
-            4.0,
-            nanite::offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF,
-            1,
-            0,
-        );
+        let root_page = build_synthetic_nanite_page(4, 4.0, nanite::offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF, 1, 0);
         let leaf_page = build_synthetic_nanite_page(
             32,
             0.05,
-            nanite::offsets::NANITE_CLUSTER_FLAG_FULL_LEAF
-                | nanite::offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF,
+            nanite::offsets::NANITE_CLUSTER_FLAG_FULL_LEAF | nanite::offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF,
             1,
             0,
         );
@@ -3106,8 +2998,7 @@ mod tests {
         let (utoc, ucas) = builder.build_with_encoder(|_, s| s.to_vec());
 
         let mut io = IoStoreBulkReader::new(4 * 1024 * 1024);
-        io.mount_memory_container("nanite_live", &utoc, ucas)
-            .expect("mount");
+        io.mount_memory_container("nanite_live", &utoc, ucas).expect("mount");
 
         // Build synthetic UStaticMesh -> FStaticMeshRenderData -> Nanite::FResources in SliceMemory
         // where RootData is CPU-resident (4 tris) and StreamablePages has Data == 0 (only in IoStore!).
@@ -3277,13 +3168,8 @@ mod tests {
         for (i, case) in cases.iter().enumerate() {
             let tile_size = 256u32;
             let tile_border = 4u32;
-            let (chunk, tile_offsets, tipm, tipc) = build_synthetic_vt_chunk(
-                case.dim,
-                tile_size,
-                tile_border,
-                &case.interior,
-                &case.gutter,
-            );
+            let (chunk, tile_offsets, tipm, tipc) =
+                build_synthetic_vt_chunk(case.dim, tile_size, tile_border, &case.interior, &case.gutter);
             let prefix_pad = 64u64;
             let mut full = vec![0xEEu8; prefix_pad as usize + chunk.len()];
             full[prefix_pad as usize..].copy_from_slice(&chunk);
@@ -3372,8 +3258,7 @@ mod tests {
 
             // Check corner (0,0), tile seam (256, 256), and far corner (dim-1, dim-1) to verify
             // border gutters were cleanly cropped across the entire high-res image!
-            for (px, py) in [(0usize, 0usize), (256, 256), ((dim - 1) as usize, (dim - 1) as usize)]
-            {
+            for (px, py) in [(0usize, 0usize), (256, 256), ((dim - 1) as usize, (dim - 1) as usize)] {
                 let o = (py * dim as usize + px) * 4;
                 assert_eq!(
                     &decoded.rgba8[o..o + 4],
@@ -3404,8 +3289,7 @@ mod tests {
         let (utoc, ucas) = builder.build_with_encoder(|_, s| s.to_vec());
 
         let mut io = IoStoreBulkReader::new(16 * 1024 * 1024);
-        io.mount_memory_container("vt_live_1024", &utoc, ucas)
-            .expect("mount");
+        io.mount_memory_container("vt_live_1024", &utoc, ucas).expect("mount");
 
         let mut mem = vec![0u8; 0x8000];
         let tex_ptr = BASE + 0x100;
@@ -3423,18 +3307,56 @@ mod tests {
         write_bytes_at(&mut mem, BASE, vt_ptr + material_vt::VT_NUM_MIPS, &1u32.to_le_bytes());
         write_bytes_at(&mut mem, BASE, vt_ptr + material_vt::VT_WIDTH, &dim.to_le_bytes());
         write_bytes_at(&mut mem, BASE, vt_ptr + material_vt::VT_HEIGHT, &dim.to_le_bytes());
-        write_bytes_at(&mut mem, BASE, vt_ptr + material_vt::VT_WIDTH_IN_BLOCKS, &1u32.to_le_bytes());
-        write_bytes_at(&mut mem, BASE, vt_ptr + material_vt::VT_HEIGHT_IN_BLOCKS, &1u32.to_le_bytes());
-        write_bytes_at(&mut mem, BASE, vt_ptr + material_vt::VT_TILE_SIZE, &tile_size.to_le_bytes());
-        write_bytes_at(&mut mem, BASE, vt_ptr + material_vt::VT_TILE_BORDER_SIZE, &tile_border.to_le_bytes());
+        write_bytes_at(
+            &mut mem,
+            BASE,
+            vt_ptr + material_vt::VT_WIDTH_IN_BLOCKS,
+            &1u32.to_le_bytes(),
+        );
+        write_bytes_at(
+            &mut mem,
+            BASE,
+            vt_ptr + material_vt::VT_HEIGHT_IN_BLOCKS,
+            &1u32.to_le_bytes(),
+        );
+        write_bytes_at(
+            &mut mem,
+            BASE,
+            vt_ptr + material_vt::VT_TILE_SIZE,
+            &tile_size.to_le_bytes(),
+        );
+        write_bytes_at(
+            &mut mem,
+            BASE,
+            vt_ptr + material_vt::VT_TILE_BORDER_SIZE,
+            &tile_border.to_le_bytes(),
+        );
         // EPixelFormat 5 = PF_DXT1 (BC1)
         write_bytes_at(&mut mem, BASE, vt_ptr + material_vt::VT_LAYER_TYPES, &[5u8]);
 
         write_tarray(&mut mem, BASE, vt_ptr + VT_CHUNKS, chunks_ptr, 1);
         write_tarray(&mut mem, BASE, vt_ptr + VT_CHUNK_INDEX_PER_MIP, cipm_ptr, 1);
-        write_tarray(&mut mem, BASE, vt_ptr + VT_TILE_OFFSET_IN_CHUNK, toic_ptr, tile_offsets.len() as u32);
-        write_tarray(&mut mem, BASE, vt_ptr + VT_TILE_INDEX_PER_MIP, tipm_ptr, tipm.len() as u32);
-        write_tarray(&mut mem, BASE, vt_ptr + VT_TILE_INDEX_PER_CHUNK, tipc_ptr, tipc.len() as u32);
+        write_tarray(
+            &mut mem,
+            BASE,
+            vt_ptr + VT_TILE_OFFSET_IN_CHUNK,
+            toic_ptr,
+            tile_offsets.len() as u32,
+        );
+        write_tarray(
+            &mut mem,
+            BASE,
+            vt_ptr + VT_TILE_INDEX_PER_MIP,
+            tipm_ptr,
+            tipm.len() as u32,
+        );
+        write_tarray(
+            &mut mem,
+            BASE,
+            vt_ptr + VT_TILE_INDEX_PER_CHUNK,
+            tipc_ptr,
+            tipc.len() as u32,
+        );
 
         write_bytes_at(&mut mem, BASE, cipm_ptr, &0u32.to_le_bytes());
         for (i, &v) in tile_offsets.iter().enumerate() {
@@ -3449,7 +3371,12 @@ mod tests {
 
         // FVirtualTextureDataChunk[0]: BulkData at +0x20 has Data == 0 (GPU-only!), points to IoStore
         let bulk_addr = chunks_ptr + MIP_BULK_DATA;
-        write_5b_le(&mut mem, BASE, bulk_addr + nanite::offsets::FBULKDATA_SIZE_5B, chunk.len() as u64);
+        write_5b_le(
+            &mut mem,
+            BASE,
+            bulk_addr + nanite::offsets::FBULKDATA_SIZE_5B,
+            chunk.len() as u64,
+        );
         write_5b_le(&mut mem, BASE, bulk_addr + nanite::offsets::FBULKDATA_OFFSET_5B, 0);
         write_bytes_at(
             &mut mem,
@@ -3505,7 +3432,10 @@ mod tests {
         enc_hdr[0x14..0x18].copy_from_slice(&144u32.to_le_bytes());
         enc_hdr[0x2C..0x30].copy_from_slice(&65536u32.to_le_bytes());
         enc_hdr[0x50] = format::CONTAINER_FLAG_ENCRYPTED;
-        assert_eq!(UtocIndex::parse(&enc_hdr).unwrap_err(), IoStoreBulkError::EncryptedContainer);
+        assert_eq!(
+            UtocIndex::parse(&enc_hdr).unwrap_err(),
+            IoStoreBulkError::EncryptedContainer
+        );
 
         // 3. Truncated .ucas backing & out-of-bounds slices
         let cid = IoChunkId::new(0x1234, 0, IoChunkType::BulkData);
@@ -3525,10 +3455,7 @@ mod tests {
         ));
 
         // 3b. Truncated .ucas buffer fails closed
-        let mut trunc_io = IoStoreBulkReader::with_decompressor(
-            64 * 1024,
-            Box::new(|_, s, _| Ok(s.to_vec())),
-        );
+        let mut trunc_io = IoStoreBulkReader::with_decompressor(64 * 1024, Box::new(|_, s, _| Ok(s.to_vec())));
         trunc_io
             .mount_memory_container("trunc_ucas", &utoc, ucas[..100].to_vec())
             .expect("mount");
@@ -3538,10 +3465,7 @@ mod tests {
         ));
 
         // 3c. Corrupt decompressor length fails closed
-        let mut bad_decomp = IoStoreBulkReader::with_decompressor(
-            64 * 1024,
-            Box::new(|_, _, _| Ok(vec![0u8; 7])),
-        );
+        let mut bad_decomp = IoStoreBulkReader::with_decompressor(64 * 1024, Box::new(|_, _, _| Ok(vec![0u8; 7])));
         bad_decomp
             .mount_memory_container("bad_decomp", &utoc, ucas.clone())
             .expect("mount");
@@ -3613,8 +3537,7 @@ mod tests {
 
         // Budget holds exactly 2 entries (512 bytes).
         let mut io = IoStoreBulkReader::new(512);
-        io.mount_memory_container("lru_test", &utoc, ucas)
-            .expect("mount");
+        io.mount_memory_container("lru_test", &utoc, ucas).expect("mount");
 
         // Load chunk 0 and chunk 1 -> cache full (512/512), 2 disk reads.
         assert_eq!(io.read_chunk_slice(ids[0], 0, 256).unwrap()[0], 1);
@@ -3648,10 +3571,7 @@ mod tests {
 
     #[test]
     fn mount_paks_dir_reads_paired_utoc_ucas_files_readonly() {
-        let dir = std::env::temp_dir().join(format!(
-            "ark_iostore_bulk_test_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("ark_iostore_bulk_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir temp");
 
@@ -3737,10 +3657,7 @@ mod tests {
 
     #[test]
     fn multi_partition_ucas_reads_across_s1_partition_file() {
-        let dir = std::env::temp_dir().join(format!(
-            "ark_iostore_multipart_test_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("ark_iostore_multipart_test_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir temp");
 
@@ -3757,11 +3674,9 @@ mod tests {
         hdr[0x14..0x18].copy_from_slice(&(format::UTOC_HEADER_SIZE as u32).to_le_bytes());
         hdr[0x18..0x1C].copy_from_slice(&1u32.to_le_bytes()); // entry_count = 1
         hdr[0x1C..0x20].copy_from_slice(&2u32.to_le_bytes()); // compressed_block_count = 2
-        hdr[0x20..0x24]
-            .copy_from_slice(&(format::COMPRESSED_BLOCK_ENTRY_SIZE as u32).to_le_bytes());
+        hdr[0x20..0x24].copy_from_slice(&(format::COMPRESSED_BLOCK_ENTRY_SIZE as u32).to_le_bytes());
         hdr[0x24..0x28].copy_from_slice(&0u32.to_le_bytes());
-        hdr[0x28..0x2C]
-            .copy_from_slice(&(format::COMPRESSION_METHOD_NAME_LEN as u32).to_le_bytes());
+        hdr[0x28..0x2C].copy_from_slice(&(format::COMPRESSION_METHOD_NAME_LEN as u32).to_le_bytes());
         hdr[0x2C..0x30].copy_from_slice(&1024u32.to_le_bytes()); // block_size = 1024
         hdr[0x34..0x38].copy_from_slice(&2u32.to_le_bytes()); // partition_count = 2
         hdr[0x54..0x58].copy_from_slice(&1u32.to_le_bytes()); // seeds = 1
@@ -3806,9 +3721,7 @@ mod tests {
         let mut io = IoStoreBulkReader::new(1024 * 1024);
         io.mount_utoc_file(&utoc_path).expect("mount multi-part");
 
-        let got = io
-            .read_chunk_slice(cid, 512, 1024)
-            .expect("read spanning p0 and p1");
+        let got = io.read_chunk_slice(cid, 512, 1024).expect("read spanning p0 and p1");
         assert_eq!(got, payload[512..1536]);
 
         let _ = std::fs::remove_dir_all(&dir);
@@ -3836,8 +3749,7 @@ mod tests {
         let (utoc, ucas) = builder.build_with_encoder(|_, s| s.to_vec());
 
         let mut io = IoStoreBulkReader::new(1024 * 1024);
-        io.mount_memory_container("vt_unaligned", &utoc, ucas)
-            .expect("mount");
+        io.mount_memory_container("vt_unaligned", &utoc, ucas).expect("mount");
 
         let mut layer_formats = [None; 8];
         layer_formats[0] = Some(PixelFormatKind::Bc1);

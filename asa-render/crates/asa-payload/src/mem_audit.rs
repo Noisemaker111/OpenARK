@@ -12,18 +12,16 @@ use std::sync::{Mutex, OnceLock};
 
 use asa_abi::{iat, json_escape, HostApi};
 
-use crate::win32::{
-    GetCurrentProcess, GetMappedFileNameW, GetModuleHandleA, GetProcAddress,
-    RtlCaptureStackBackTrace, VirtualProtect, VirtualQuery, BOOL, DWORD, MEMORY_BASIC_INFORMATION,
-    MEM_COMMIT, MEM_DECOMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE, MEM_RELEASE, MEM_RESERVE,
-    PAGE_READWRITE, PVOID, RUNTIME_FUNCTION,
-};
 use crate::log;
+use crate::win32::{
+    GetCurrentProcess, GetMappedFileNameW, GetModuleHandleA, GetProcAddress, RtlCaptureStackBackTrace, VirtualProtect,
+    VirtualQuery, BOOL, DWORD, MEMORY_BASIC_INFORMATION, MEM_COMMIT, MEM_DECOMMIT, MEM_IMAGE, MEM_MAPPED, MEM_PRIVATE,
+    MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, PVOID, RUNTIME_FUNCTION,
+};
 
 type FnVirtualAlloc =
     unsafe extern "system" fn(lp_addr: PVOID, dw_size: usize, alloc_type: DWORD, protect: DWORD) -> PVOID;
-type FnVirtualFree =
-    unsafe extern "system" fn(lp_addr: PVOID, dw_size: usize, free_type: DWORD) -> BOOL;
+type FnVirtualFree = unsafe extern "system" fn(lp_addr: PVOID, dw_size: usize, free_type: DWORD) -> BOOL;
 
 const STACK_DEPTH: usize = 6;
 
@@ -255,21 +253,33 @@ pub fn install(h: &HostApi) {
     let (k32_va, kb_va, k32_vf, kb_vf) = unsafe {
         let k32 = GetModuleHandleA(b"kernel32.dll\0".as_ptr());
         let kb = GetModuleHandleA(b"kernelbase.dll\0".as_ptr());
-        let va1 = if !k32.is_null() { GetProcAddress(k32, b"VirtualAlloc\0".as_ptr()) as usize } else { 0 };
-        let va2 = if !kb.is_null() { GetProcAddress(kb, b"VirtualAlloc\0".as_ptr()) as usize } else { 0 };
-        let vf1 = if !k32.is_null() { GetProcAddress(k32, b"VirtualFree\0".as_ptr()) as usize } else { 0 };
-        let vf2 = if !kb.is_null() { GetProcAddress(kb, b"VirtualFree\0".as_ptr()) as usize } else { 0 };
+        let va1 = if !k32.is_null() {
+            GetProcAddress(k32, b"VirtualAlloc\0".as_ptr()) as usize
+        } else {
+            0
+        };
+        let va2 = if !kb.is_null() {
+            GetProcAddress(kb, b"VirtualAlloc\0".as_ptr()) as usize
+        } else {
+            0
+        };
+        let vf1 = if !k32.is_null() {
+            GetProcAddress(k32, b"VirtualFree\0".as_ptr()) as usize
+        } else {
+            0
+        };
+        let vf2 = if !kb.is_null() {
+            GetProcAddress(kb, b"VirtualFree\0".as_ptr()) as usize
+        } else {
+            0
+        };
         (va1, va2, vf1, vf2)
     };
 
     let va_slot = h.exe_base + iat::VIRTUAL_ALLOC as usize;
     let vf_slot = h.exe_base + iat::VIRTUAL_FREE as usize;
-    let orig_va = unsafe {
-        patch_iat_slot(va_slot, k32_va, kb_va, hook_virtual_alloc as *const () as usize)
-    };
-    let orig_vf = unsafe {
-        patch_iat_slot(vf_slot, k32_vf, kb_vf, hook_virtual_free as *const () as usize)
-    };
+    let orig_va = unsafe { patch_iat_slot(va_slot, k32_va, kb_va, hook_virtual_alloc as *const () as usize) };
+    let orig_vf = unsafe { patch_iat_slot(vf_slot, k32_vf, kb_vf, hook_virtual_free as *const () as usize) };
     match (orig_va, orig_vf) {
         (Some(va), Some(vf)) => {
             ORIG_VIRTUAL_ALLOC.store(va, Ordering::Release);
@@ -362,7 +372,13 @@ pub fn aggregate_regions(
             untracked_regions += 1;
         }
     }
-    (tracked_bytes, tracked_regions, stacks, untracked_bytes, untracked_regions)
+    (
+        tracked_bytes,
+        tracked_regions,
+        stacks,
+        untracked_bytes,
+        untracked_regions,
+    )
 }
 
 /// Dump a 100%-reconciled VirtualQuery + VirtualAlloc attribution JSON report.
@@ -464,24 +480,24 @@ pub fn dump_report(out_path: &Path) {
     top_stacks.sort_unstable_by(|a, b| b.2.cmp(&a.2));
     top_stacks.truncate(60);
 
-    let mut top_images: Vec<(String, u64, u64)> = image_by_mod
-        .into_iter()
-        .map(|(k, (c, b))| (k, c, b))
-        .collect();
+    let mut top_images: Vec<(String, u64, u64)> = image_by_mod.into_iter().map(|(k, (c, b))| (k, c, b)).collect();
     top_images.sort_unstable_by(|a, b| b.2.cmp(&a.2));
     top_images.truncate(30);
 
-    let mut top_mapped: Vec<(String, u64, u64)> = mapped_by_file
-        .into_iter()
-        .map(|(k, (c, b))| (k, c, b))
-        .collect();
+    let mut top_mapped: Vec<(String, u64, u64)> = mapped_by_file.into_iter().map(|(k, (c, b))| (k, c, b)).collect();
     top_mapped.sort_unstable_by(|a, b| b.2.cmp(&a.2));
     top_mapped.truncate(20);
 
     let mut j = String::with_capacity(16384);
     j.push_str("{\n");
-    j.push_str(&format!("  \"virtual_alloc_calls\": {},\n", STAT_ALLOC_CALLS.load(Ordering::Relaxed)));
-    j.push_str(&format!("  \"virtual_free_calls\": {},\n", STAT_FREE_CALLS.load(Ordering::Relaxed)));
+    j.push_str(&format!(
+        "  \"virtual_alloc_calls\": {},\n",
+        STAT_ALLOC_CALLS.load(Ordering::Relaxed)
+    ));
+    j.push_str(&format!(
+        "  \"virtual_free_calls\": {},\n",
+        STAT_FREE_CALLS.load(Ordering::Relaxed)
+    ));
     j.push_str(&format!("  \"vm_commit_private_bytes\": {commit_private},\n"));
     j.push_str(&format!("  \"vm_commit_private_regions\": {},\n", priv_regions.len()));
     j.push_str(&format!("  \"vm_commit_image_bytes\": {commit_image},\n"));
@@ -502,7 +518,11 @@ pub fn dump_report(out_path: &Path) {
     j.push_str("  \"top_exe_virtual_alloc_stacks\": [\n");
     for (i, (st, cnt, bytes, mn, mx)) in top_stacks.iter().enumerate() {
         let comma = if i + 1 < top_stacks.len() { "," } else { "" };
-        let frames: Vec<String> = st.iter().filter(|&&r| r != 0).map(|r| format!("\"0x{r:08X}\"")).collect();
+        let frames: Vec<String> = st
+            .iter()
+            .filter(|&&r| r != 0)
+            .map(|r| format!("\"0x{r:08X}\""))
+            .collect();
         j.push_str(&format!(
             "    {{\"bytes\": {bytes}, \"mb\": {:.2}, \"regions\": {cnt}, \"min_kb\": {}, \"max_kb\": {}, \"frames\": [{}]}}{comma}\n",
             *bytes as f64 / (1024.0 * 1024.0),

@@ -4,25 +4,21 @@
 use std::time::Instant;
 
 use ark_simd::{
-    ark_simd_bones_mul_mat3x4_soa, frustum_cull_soa, has_avx2_fma, mask_word_count, AabbSoa,
-    BoneMatricesSoa, FrustumPlanes6, SoaMat3x4MutPtrs, SoaMat3x4Ptrs, MAT3X4_LANES,
+    ark_simd_bones_mul_mat3x4_soa, frustum_cull_soa, has_avx2_fma, mask_word_count, AabbSoa, BoneMatricesSoa,
+    FrustumPlanes6, SoaMat3x4MutPtrs, SoaMat3x4Ptrs, MAT3X4_LANES,
 };
 use ark_subsystems::anim::{SkeletonDef, VisibilityLod};
 use ark_subsystems::arena::FrameArena;
 use ark_subsystems::math::{Aabb, Frustum, Plane, Vec3};
 use ark_subsystems::spatial::SpatialBvh;
 use ark_ue_bridge::{
-    HotToggleRegistry, LightPod, SkeletalMeshPod, StaticMeshInstancePod, SubsystemId,
-    WorldSnapshotHeader, ALL_HOOKS,
+    HotToggleRegistry, LightPod, SkeletalMeshPod, StaticMeshInstancePod, SubsystemId, WorldSnapshotHeader, ALL_HOOKS,
 };
-use ark_vk_renderer::backend::{
-    build_ark_test_scene, ArkRendererBackend, RenderSceneInput, RenderedFrame,
-};
+use ark_vk_renderer::backend::{build_ark_test_scene, ArkRendererBackend, RenderSceneInput, RenderedFrame};
 use ark_vk_renderer::math::{extract_frustum_planes_zo, Mat3x4};
 use ark_vk_renderer::scene_abi::{
-    pack_lod_flags, scene_flags, vis_mask, BoneMatrix3x4, EngineFlavor, MeshInstance,
-    PipelineBucket, PointSpotLight, SceneFrameHeader, ScenePacketAbi, ScenePacketView,
-    SkeletalInstance, SlateCompositeDesc,
+    pack_lod_flags, scene_flags, vis_mask, BoneMatrix3x4, EngineFlavor, MeshInstance, PipelineBucket, PointSpotLight,
+    SceneFrameHeader, ScenePacketAbi, ScenePacketView, SkeletalInstance, SlateCompositeDesc,
 };
 
 use crate::HOST_ABI_VERSION;
@@ -167,9 +163,7 @@ impl RendererHost {
             return Err(HostError::InvalidConfig("bones_per_skeleton must be >= 1"));
         }
         if config.max_static_instances == 0 || config.max_skeletal_instances == 0 {
-            return Err(HostError::InvalidConfig(
-                "instance capacities must be >= 1",
-            ));
+            return Err(HostError::InvalidConfig("instance capacities must be >= 1"));
         }
 
         let hot_toggles = HotToggleRegistry::all_stock();
@@ -207,10 +201,7 @@ impl RendererHost {
         }
 
         let backend = if config.enable_gpu {
-            Some(
-                ArkRendererBackend::new_headless(config.width, config.height)
-                    .map_err(HostError::GpuInitFailed)?,
-            )
+            Some(ArkRendererBackend::new_headless(config.width, config.height).map_err(HostError::GpuInitFailed)?)
         } else {
             None
         };
@@ -245,10 +236,7 @@ impl RendererHost {
             anim_lod_tier: vec![VisibilityLod::Hidden; config.max_skeletal_instances],
             dino_local_active,
             dino_world_active,
-            dino_bone_cache: vec![
-                BoneMatrix3x4::identity();
-                config.max_skeletal_instances * config.bones_per_skeleton
-            ],
+            dino_bone_cache: vec![BoneMatrix3x4::identity(); config.max_skeletal_instances * config.bones_per_skeleton],
             active_dino_indices: Vec::with_capacity(config.max_skeletal_instances),
             static_aabb_soa: AabbSoa::zeroed(config.max_static_instances),
             static_cull_masks: vec![0u64; mask_word_count(config.max_static_instances)],
@@ -272,19 +260,16 @@ impl RendererHost {
     pub fn build_spatial_bvh(&mut self, aabbs: &[Aabb], fat_margin: f32) {
         self.spatial_bvh = Some(SpatialBvh::build(aabbs, fat_margin));
         if self.bvh_visible_ids.capacity() < aabbs.len() {
-            self.bvh_visible_ids.reserve(aabbs.len() - self.bvh_visible_ids.capacity());
+            self.bvh_visible_ids
+                .reserve(aabbs.len() - self.bvh_visible_ids.capacity());
         }
     }
 
     /// Returns the selected GPU adapter metadata `(name, backend, device_type)` if GPU mode is enabled.
     pub fn gpu_adapter_info(&self) -> Option<(&str, &str, &str)> {
-        self.backend.as_ref().map(|b| {
-            (
-                b.adapter_name.as_str(),
-                b.backend_name.as_str(),
-                b.device_type.as_str(),
-            )
-        })
+        self.backend
+            .as_ref()
+            .map(|b| (b.adapter_name.as_str(), b.backend_name.as_str(), b.device_type.as_str()))
     }
 
     /// Atomically toggles a Layer-4 subsystem (`HotToggle`) for live A/B and `O(log N)` bisection.
@@ -369,13 +354,9 @@ impl RendererHost {
             ));
         }
         if sub.lights.len() > self.config.max_lights {
-            return Err(HostError::InvalidSubmission(
-                "lights exceeds configured max_lights",
-            ));
+            return Err(HostError::InvalidSubmission("lights exceeds configured max_lights"));
         }
-        sub.frame_header
-            .validate()
-            .map_err(HostError::InvalidSubmission)?;
+        sub.frame_header.validate().map_err(HostError::InvalidSubmission)?;
 
         // Wait-free O(1) per-frame arena reset.
         self.frame_arena.reset();
@@ -675,11 +656,7 @@ impl RendererHost {
                     for k in 0..MAT3X4_LANES {
                         // SAFETY: disjoint aligned buffers with capacity >= (b+1)*stride >= dst_off+active_dinos.
                         unsafe {
-                            core::ptr::copy_nonoverlapping(
-                                lm.m[k].add(dst_off),
-                                wm.m[k].add(dst_off),
-                                active_dinos,
-                            );
+                            core::ptr::copy_nonoverlapping(lm.m[k].add(dst_off), wm.m[k].add(dst_off), active_dinos);
                         }
                     }
                 } else {
@@ -696,12 +673,7 @@ impl RendererHost {
                         let world_ptrs = SoaMat3x4MutPtrs {
                             m: core::array::from_fn(|k| wm.m[k].add(dst_off)),
                         };
-                        ark_simd_bones_mul_mat3x4_soa(
-                            &parent_ptrs,
-                            &local_ptrs,
-                            &world_ptrs,
-                            active_dinos,
-                        );
+                        ark_simd_bones_mul_mat3x4_soa(&parent_ptrs, &local_ptrs, &world_ptrs, active_dinos);
                     }
                 }
             }
@@ -925,11 +897,7 @@ impl RendererHost {
                 let total_ms = (self.telemetry.cpu_prep_total_us * 1e-3) + gpu_ms;
                 self.telemetry.gpu_render_ms = gpu_ms;
                 self.telemetry.total_frame_ms = total_ms;
-                self.telemetry.equivalent_fps = if total_ms > 1e-6 {
-                    1000.0 / total_ms
-                } else {
-                    0.0
-                };
+                self.telemetry.equivalent_fps = if total_ms > 1e-6 { 1000.0 / total_ms } else { 0.0 };
                 self.telemetry.indirect_draws = frame.indirect_draws;
                 self.telemetry.pixel_hash_fnv1a = hash;
                 self.last_frame = Some(frame);
@@ -941,11 +909,7 @@ impl RendererHost {
         let total_ms = self.telemetry.cpu_prep_total_us * 1e-3;
         self.telemetry.gpu_render_ms = 0.0;
         self.telemetry.total_frame_ms = total_ms;
-        self.telemetry.equivalent_fps = if total_ms > 1e-6 {
-            1000.0 / total_ms
-        } else {
-            0.0
-        };
+        self.telemetry.equivalent_fps = if total_ms > 1e-6 { 1000.0 / total_ms } else { 0.0 };
         self.telemetry.indirect_draws = 0;
         Ok(self.telemetry)
     }

@@ -21,32 +21,25 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::cache::CacheStats;
-use crate::device::{
-    DeviceError, DriverIdentity, SamplerSpec, TextureUploadSpec, VkDeviceContext,
-};
+use crate::device::{DeviceError, DriverIdentity, SamplerSpec, TextureUploadSpec, VkDeviceContext};
 use crate::executor::{
-    ComputePassDesc, DrawCommand, ExecutorError, GraphicsPassDesc, IndexBufferBinding,
-    PassExecutor, ReadbackPixels, ResourceBinding,
+    ComputePassDesc, DrawCommand, ExecutorError, GraphicsPassDesc, IndexBufferBinding, PassExecutor, ReadbackPixels,
+    ResourceBinding,
 };
 use crate::manifest::{
-    CaptureManifest, DxgiFormatRef, ManifestEvent, ManifestPass, ManifestPsoKind, ManifestShader,
-    ManifestSummary, SUPPORTED_MANIFEST_SCHEMA_VERSION,
+    CaptureManifest, DxgiFormatRef, ManifestEvent, ManifestPass, ManifestPsoKind, ManifestShader, ManifestSummary,
+    SUPPORTED_MANIFEST_SCHEMA_VERSION,
 };
 use crate::pass_router::{
-    FrameReceiptBatch, NativeFallbackReason, PassCutoverRouter, PassEligibility, PassSignature,
-    RegisteredPsoEntry,
+    FrameReceiptBatch, NativeFallbackReason, PassCutoverRouter, PassEligibility, PassSignature, RegisteredPsoEntry,
 };
 use crate::pso_map::{
-    default_compute_pso, default_graphics_pso, PsoMapError, TranslatedComputePso,
-    TranslatedGraphicsPso,
+    default_compute_pso, default_graphics_pso, PsoMapError, TranslatedComputePso, TranslatedGraphicsPso,
 };
-use crate::readback::{
-    rgba32f_to_rgba8, verify_png_e010, write_rgba8_png, E010VerificationSummary, ReadbackError,
-};
+use crate::readback::{rgba32f_to_rgba8, verify_png_e010, write_rgba8_png, E010VerificationSummary, ReadbackError};
 use crate::replay::{replay_manifest, ReplayError, ReplayOptions};
 use crate::selftest_compute::{
-    case_compute_alu_cbv_sbuf, case_compute_bindless_heap, case_compute_mip2d_array_3d,
-    case_compute_raw_rootconst,
+    case_compute_alu_cbv_sbuf, case_compute_bindless_heap, case_compute_mip2d_array_3d, case_compute_raw_rootconst,
 };
 
 #[derive(Debug, Error)]
@@ -147,8 +140,7 @@ pub fn run_selftest(opts: &SelftestOptions) -> Result<SelftestReport, SelftestEr
 
     let (warm_case, warm_cache_stats) =
         case_warm_pipeline_cache_restart(&cache_dir, &opts.out_dir, opts.icd_override.as_deref())?;
-    let replay_case =
-        case_manifest_replay_roundtrip(&opts.out_dir, &cache_dir, opts.icd_override.as_deref())?;
+    let replay_case = case_manifest_replay_roundtrip(&opts.out_dir, &cache_dir, opts.icd_override.as_deref())?;
 
     let mut cases = Vec::with_capacity(8);
     cases.push(gfx_case);
@@ -184,10 +176,7 @@ pub(crate) fn assert_spirv_valid(case: &'static str, words: &[u32]) -> Result<St
     if !v.valid {
         return Err(SelftestError::Assertion {
             case,
-            reason: format!(
-                "SPIR-V validation failed ({}): {:?}",
-                v.validator, v.message
-            ),
+            reason: format!("SPIR-V validation failed ({}): {:?}", v.validator, v.message),
         });
     }
     Ok(v.validator)
@@ -267,14 +256,15 @@ fn case_graphics_material_vs_ps(
         image_type: vk::ImageType::TYPE_2D,
         view_type: vk::ImageViewType::TYPE_2D,
         format: vk::Format::R32G32B32A32_SFLOAT,
-        extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
+        extent: vk::Extent3D {
+            width: 2,
+            height: 2,
+            depth: 1,
+        },
         array_layers: 1,
         usage: vk::ImageUsageFlags::SAMPLED,
         final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        mips: vec![
-            bytemuck::cast_slice(&albedo_mip0),
-            bytemuck::cast_slice(&albedo_mip1),
-        ],
+        mips: vec![bytemuck::cast_slice(&albedo_mip0), bytemuck::cast_slice(&albedo_mip1)],
     })?;
 
     let mask_mip0: [[f32; 4]; 4] = [
@@ -288,23 +278,40 @@ fn case_graphics_material_vs_ps(
         image_type: vk::ImageType::TYPE_2D,
         view_type: vk::ImageViewType::TYPE_2D,
         format: vk::Format::R32G32B32A32_SFLOAT,
-        extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
+        extent: vk::Extent3D {
+            width: 2,
+            height: 2,
+            depth: 1,
+        },
         array_layers: 1,
         usage: vk::ImageUsageFlags::SAMPLED,
         final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-        mips: vec![
-            bytemuck::cast_slice(&mask_mip0),
-            bytemuck::cast_slice(&mask_mip1),
-        ],
+        mips: vec![bytemuck::cast_slice(&mask_mip0), bytemuck::cast_slice(&mask_mip1)],
     })?;
 
     let sampler = ctx.create_sampler(&SamplerSpec::nearest_clamp())?;
 
     let verts: [MatVertex; 4] = [
-        MatVertex { pos: [-1.0, -1.0, 0.25, 1.0], uv: [0.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
-        MatVertex { pos: [ 1.0, -1.0, 0.25, 1.0], uv: [1.0, 0.0], color: [0.9, 0.8, 0.7, 1.0] },
-        MatVertex { pos: [ 1.0,  1.0, 0.25, 1.0], uv: [1.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
-        MatVertex { pos: [-1.0,  1.0, 0.25, 1.0], uv: [0.0, 1.0], color: [0.9, 0.8, 0.7, 1.0] },
+        MatVertex {
+            pos: [-1.0, -1.0, 0.25, 1.0],
+            uv: [0.0, 0.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
+        MatVertex {
+            pos: [1.0, -1.0, 0.25, 1.0],
+            uv: [1.0, 0.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
+        MatVertex {
+            pos: [1.0, 1.0, 0.25, 1.0],
+            uv: [1.0, 1.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
+        MatVertex {
+            pos: [-1.0, 1.0, 0.25, 1.0],
+            uv: [0.0, 1.0],
+            color: [0.9, 0.8, 0.7, 1.0],
+        },
     ];
     let indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
 
@@ -402,10 +409,7 @@ fn case_graphics_material_vs_ps(
                 if err > 1e-4 {
                     return Err(SelftestError::Assertion {
                         case: CASE,
-                        reason: format!(
-                            "pixel {i} ch {c}: got {} expected {} (err={err:.3e})",
-                            got[c], exp[c]
-                        ),
+                        reason: format!("pixel {i} ch {c}: got {} expected {} (err={err:.3e})", got[c], exp[c]),
                     });
                 }
             }
@@ -719,52 +723,108 @@ fn case_manifest_replay_roundtrip(
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
 struct RdgAluParams {
-    scale: f32, bias: f32, count: u32, xor_mask: u32, weights: [f32; 4],
+    scale: f32,
+    bias: f32,
+    count: u32,
+    xor_mask: u32,
+    weights: [f32; 4],
 }
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct RdgAluInput { v: [f32; 4], flags: u32, exponent: f32, pad: [u32; 2] }
+struct RdgAluInput {
+    v: [f32; 4],
+    flags: u32,
+    exponent: f32,
+    pad: [u32; 2],
+}
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
-struct RdgAluOutput { result: [f32; 4], mixed_bits: u32, dot_val: f32, mag: f32, branch_tag: u32 }
+struct RdgAluOutput {
+    result: [f32; 4],
+    mixed_bits: u32,
+    dot_val: f32,
+    mag: f32,
+    branch_tag: u32,
+}
 
 /// Multi-pass RDG chain selftest:
 ///   Pass 1 (CS `cs_6_0_alu_cbv_sbuf`) -> computes material/vertex buffer data on Vulkan
 ///   Pass 2 (VS+PS `vs_6_0_material` + `ps_6_0_material`) -> dynamic-rendering color target
 ///   Pass 3 (CS `cs_6_2_raw_rootconst`) -> post-processes Pass 2's rendered pixels via RTS0 push constants
 ///   Pass 4 (unregistered PSO) -> proves fail-closed `NativeOnly(UnknownPso)` in the same frame
-fn case_multipass_rdg_chain(
-    exec: &mut PassExecutor,
-    out_dir: &Path,
-) -> Result<SelftestCaseReport, SelftestError> {
+fn case_multipass_rdg_chain(exec: &mut PassExecutor, out_dir: &Path) -> Result<SelftestCaseReport, SelftestError> {
     const CASE: &str = "multipass_rdg_chain_router_e010";
     let (width, height) = (64u32, 64u32);
     let fail = |reason: String| SelftestError::Assertion { case: CASE, reason };
 
-    let (cs_pre, _) = exec.cache().get_or_translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default())?;
-    let (vs, _) = exec.cache().get_or_translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default())?;
+    let (cs_pre, _) = exec
+        .cache()
+        .get_or_translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default())?;
+    let (vs, _) = exec
+        .cache()
+        .get_or_translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default())?;
     let (ps, _) = exec.cache().get_or_translate_dxil(
         FIXTURE_PS_MAT,
-        &TranslateOptions { descriptor_set_offset: 1, ..TranslateOptions::default() },
+        &TranslateOptions {
+            descriptor_set_offset: 1,
+            ..TranslateOptions::default()
+        },
     )?;
-    let (cs_post, _) = exec.cache().get_or_translate_dxil(FIXTURE_CS_RAW_RC, &TranslateOptions::default())?;
+    let (cs_post, _) = exec
+        .cache()
+        .get_or_translate_dxil(FIXTURE_CS_RAW_RC, &TranslateOptions::default())?;
     let val_tag = assert_spirv_valid(CASE, &cs_pre.spirv)?;
-    let _ = (assert_spirv_valid(CASE, &vs.spirv)?, assert_spirv_valid(CASE, &ps.spirv)?, assert_spirv_valid(CASE, &cs_post.spirv)?);
+    let _ = (
+        assert_spirv_valid(CASE, &vs.spirv)?,
+        assert_spirv_valid(CASE, &ps.spirv)?,
+        assert_spirv_valid(CASE, &cs_post.spirv)?,
+    );
 
-    let (pso_pre_id, pso_gfx_id, pso_post_id) =
-        ("rdg_chain_pso_pre_cs", "rdg_chain_pso_base_gfx", "rdg_chain_pso_post_cs");
-    let pso_pre = TranslatedComputePso::from_manifest(&default_compute_pso(pso_pre_id, &cs_pre.reflection.sha256), &cs_pre, None)?;
-    let pso_gfx = TranslatedGraphicsPso::from_manifest(
-        &default_graphics_pso(pso_gfx_id, &vs.reflection.sha256, &ps.reflection.sha256, &[28], Some(40)),
-        &vs, Some(&ps), None, None,
+    let (pso_pre_id, pso_gfx_id, pso_post_id) = (
+        "rdg_chain_pso_pre_cs",
+        "rdg_chain_pso_base_gfx",
+        "rdg_chain_pso_post_cs",
+    );
+    let pso_pre = TranslatedComputePso::from_manifest(
+        &default_compute_pso(pso_pre_id, &cs_pre.reflection.sha256),
+        &cs_pre,
+        None,
     )?;
-    let pso_post = TranslatedComputePso::from_manifest(&default_compute_pso(pso_post_id, &cs_post.reflection.sha256), &cs_post, None)?;
+    let pso_gfx = TranslatedGraphicsPso::from_manifest(
+        &default_graphics_pso(
+            pso_gfx_id,
+            &vs.reflection.sha256,
+            &ps.reflection.sha256,
+            &[28],
+            Some(40),
+        ),
+        &vs,
+        Some(&ps),
+        None,
+        None,
+    )?;
+    let pso_post = TranslatedComputePso::from_manifest(
+        &default_compute_pso(pso_post_id, &cs_post.reflection.sha256),
+        &cs_post,
+        None,
+    )?;
 
     let mut router = PassCutoverRouter::new();
-    let e_pre = RegisteredPsoEntry::from_translated_shaders(pso_pre_id, ManifestPsoKind::Compute, &[("CS", &cs_pre)], true);
-    let e_gfx = RegisteredPsoEntry::from_translated_shaders(pso_gfx_id, ManifestPsoKind::Graphics, &[("VS", &vs), ("PS", &ps)], true);
-    let e_post = RegisteredPsoEntry::from_translated_shaders(pso_post_id, ManifestPsoKind::Compute, &[("CS", &cs_post)], true);
-    let (pre_sha, gfx_sha, post_sha) = (e_pre.dxil_sha256.clone(), e_gfx.dxil_sha256.clone(), e_post.dxil_sha256.clone());
+    let e_pre =
+        RegisteredPsoEntry::from_translated_shaders(pso_pre_id, ManifestPsoKind::Compute, &[("CS", &cs_pre)], true);
+    let e_gfx = RegisteredPsoEntry::from_translated_shaders(
+        pso_gfx_id,
+        ManifestPsoKind::Graphics,
+        &[("VS", &vs), ("PS", &ps)],
+        true,
+    );
+    let e_post =
+        RegisteredPsoEntry::from_translated_shaders(pso_post_id, ManifestPsoKind::Compute, &[("CS", &cs_post)], true);
+    let (pre_sha, gfx_sha, post_sha) = (
+        e_pre.dxil_sha256.clone(),
+        e_gfx.dxil_sha256.clone(),
+        e_post.dxil_sha256.clone(),
+    );
     router.register_pso(e_pre);
     router.register_pso(e_gfx);
     router.register_pso(e_post);
@@ -779,50 +839,115 @@ fn case_multipass_rdg_chain(
     {
         return Err(fail("expected MissingE010Receipt before E010 proof".into()));
     }
-    for (sig, pso_id, sha) in [(&sig_pre, pso_pre_id, &pre_sha), (&sig_gfx, pso_gfx_id, &gfx_sha), (&sig_post, pso_post_id, &post_sha)] {
-        if router.set_pass_policy(sig, pso_id, sha, PassEligibility::ShadowVerify, None) != Ok(PassEligibility::ShadowVerify) {
+    for (sig, pso_id, sha) in [
+        (&sig_pre, pso_pre_id, &pre_sha),
+        (&sig_gfx, pso_gfx_id, &gfx_sha),
+        (&sig_post, pso_post_id, &post_sha),
+    ] {
+        if router.set_pass_policy(sig, pso_id, sha, PassEligibility::ShadowVerify, None)
+            != Ok(PassEligibility::ShadowVerify)
+        {
             return Err(fail(format!("failed to enter ShadowVerify for {sig}")));
         }
     }
 
     let ctx = Arc::clone(exec.device_ctx());
     let albedo_mip0: [[f32; 4]; 4] = [
-        [0.80, 0.25, 0.15, 1.0], [0.20, 0.75, 0.45, 1.0],
-        [0.30, 0.50, 0.90, 1.0], [0.90, 0.80, 0.30, 1.0],
+        [0.80, 0.25, 0.15, 1.0],
+        [0.20, 0.75, 0.45, 1.0],
+        [0.30, 0.50, 0.90, 1.0],
+        [0.90, 0.80, 0.30, 1.0],
     ];
     let mask_mip0: [[f32; 4]; 4] = [
-        [1.0, 0.0, 0.2, 1.0], [0.0, 1.0, 0.5, 1.0],
-        [0.5, 0.5, 0.0, 1.0], [0.25, 0.75, 1.0, 1.0],
+        [1.0, 0.0, 0.2, 1.0],
+        [0.0, 1.0, 0.5, 1.0],
+        [0.5, 0.5, 0.0, 1.0],
+        [0.25, 0.75, 1.0, 1.0],
     ];
-    let upload_2x2 = |px: &[[f32; 4]; 4]| ctx.create_texture_with_mips(&TextureUploadSpec {
-        image_type: vk::ImageType::TYPE_2D, view_type: vk::ImageViewType::TYPE_2D,
-        format: vk::Format::R32G32B32A32_SFLOAT, extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
-        array_layers: 1, usage: vk::ImageUsageFlags::SAMPLED,
-        final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL, mips: vec![bytemuck::cast_slice(px)],
-    });
-    let (albedo_img, mask_img, sampler) = (upload_2x2(&albedo_mip0)?, upload_2x2(&mask_mip0)?, ctx.create_sampler(&SamplerSpec::nearest_clamp())?);
+    let upload_2x2 = |px: &[[f32; 4]; 4]| {
+        ctx.create_texture_with_mips(&TextureUploadSpec {
+            image_type: vk::ImageType::TYPE_2D,
+            view_type: vk::ImageViewType::TYPE_2D,
+            format: vk::Format::R32G32B32A32_SFLOAT,
+            extent: vk::Extent3D {
+                width: 2,
+                height: 2,
+                depth: 1,
+            },
+            array_layers: 1,
+            usage: vk::ImageUsageFlags::SAMPLED,
+            final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+            mips: vec![bytemuck::cast_slice(px)],
+        })
+    };
+    let (albedo_img, mask_img, sampler) = (
+        upload_2x2(&albedo_mip0)?,
+        upload_2x2(&mask_mip0)?,
+        ctx.create_sampler(&SamplerSpec::nearest_clamp())?,
+    );
 
-    let pre_params = RdgAluParams { scale: 1.0, bias: 0.0, count: 4, xor_mask: 0x1357_2468, weights: [0.25; 4] };
+    let pre_params = RdgAluParams {
+        scale: 1.0,
+        bias: 0.0,
+        count: 4,
+        xor_mask: 0x1357_2468,
+        weights: [0.25; 4],
+    };
     let pre_inputs = [
-        RdgAluInput { v: [1.0, 2.7, 2.2, 4.0], flags: 0, exponent: 1.0, pad: [0, 0] },
-        RdgAluInput { v: [2.0, 1.6, 3.3, 4.0], flags: 0, exponent: 1.0, pad: [0, 0] },
-        RdgAluInput { v: [1.2, 1.4, 1.8, 2.0], flags: 0, exponent: 1.0, pad: [0, 0] },
-        RdgAluInput { v: [2.4, 2.7, 3.0, 4.0], flags: 0, exponent: 1.0, pad: [0, 0] },
+        RdgAluInput {
+            v: [1.0, 2.7, 2.2, 4.0],
+            flags: 0,
+            exponent: 1.0,
+            pad: [0, 0],
+        },
+        RdgAluInput {
+            v: [2.0, 1.6, 3.3, 4.0],
+            flags: 0,
+            exponent: 1.0,
+            pad: [0, 0],
+        },
+        RdgAluInput {
+            v: [1.2, 1.4, 1.8, 2.0],
+            flags: 0,
+            exponent: 1.0,
+            pad: [0, 0],
+        },
+        RdgAluInput {
+            v: [2.4, 2.7, 3.0, 4.0],
+            flags: 0,
+            exponent: 1.0,
+            pad: [0, 0],
+        },
     ];
     let root_consts: [u32; 4] = [17, 3, (width * height) / 4, 0x5A3C_96F0];
 
-    let run_frame = |frame_idx: u64, expected_elig: PassEligibility, router: &mut PassCutoverRouter, exec: &mut PassExecutor|
+    let run_frame = |frame_idx: u64,
+                     expected_elig: PassEligibility,
+                     router: &mut PassCutoverRouter,
+                     exec: &mut PassExecutor|
      -> Result<(E010VerificationSummary, f64, f64, usize), SelftestError> {
         let (mut checks, mut max_err) = (0usize, 0.0f64);
 
         // Pass 1: CS (cs_6_0_alu_cbv_sbuf) computes MaterialParams + vertex color on GPU.
         let d_pre = router.route_pass(&sig_pre, pso_pre_id, Some(&pre_sha));
         if d_pre.eligibility != expected_elig || !d_pre.execute_on_vulkan {
-            return Err(fail(format!("f{frame_idx} Pass 1 expected {expected_elig:?}, got {:?}", d_pre.eligibility)));
+            return Err(fail(format!(
+                "f{frame_idx} Pass 1 expected {expected_elig:?}, got {:?}",
+                d_pre.eligibility
+            )));
         }
-        let pre_cbv = ctx.create_host_buffer(std::mem::size_of::<RdgAluParams>() as u64, vk::BufferUsageFlags::UNIFORM_BUFFER)?;
-        let pre_srv = ctx.create_host_buffer(std::mem::size_of_val(&pre_inputs) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
-        let pre_uav = ctx.create_host_buffer((4 * std::mem::size_of::<RdgAluOutput>()) as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
+        let pre_cbv = ctx.create_host_buffer(
+            std::mem::size_of::<RdgAluParams>() as u64,
+            vk::BufferUsageFlags::UNIFORM_BUFFER,
+        )?;
+        let pre_srv = ctx.create_host_buffer(
+            std::mem::size_of_val(&pre_inputs) as u64,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+        )?;
+        let pre_uav = ctx.create_host_buffer(
+            (4 * std::mem::size_of::<RdgAluOutput>()) as u64,
+            vk::BufferUsageFlags::STORAGE_BUFFER,
+        )?;
         ctx.write_buffer(&pre_cbv, &[pre_params])?;
         ctx.write_buffer(&pre_srv, &pre_inputs)?;
         ctx.write_buffer(&pre_uav, &[RdgAluOutput::zeroed(); 4])?;
@@ -831,9 +956,16 @@ fn case_multipass_rdg_chain(
             ResourceBinding::srv_buffer(0, 0, &pre_srv),
             ResourceBinding::uav_buffer(0, 0, &pre_uav),
         ];
-        let res_pre = exec.execute_compute_pass(&pso_pre, &cs_pre, &ComputePassDesc {
-            name: "RDG/PrePass/MaterialData", dispatch: [1, 1, 1], bindings: &pre_binds, push_constants: &[],
-        })?;
+        let res_pre = exec.execute_compute_pass(
+            &pso_pre,
+            &cs_pre,
+            &ComputePassDesc {
+                name: "RDG/PrePass/MaterialData",
+                dispatch: [1, 1, 1],
+                bindings: &pre_binds,
+                push_constants: &[],
+            },
+        )?;
         let pre_out: Vec<RdgAluOutput> = ctx.read_buffer(&pre_uav, 4)?;
         ctx.destroy_buffer(pre_cbv);
         ctx.destroy_buffer(pre_srv);
@@ -853,44 +985,113 @@ fn case_multipass_rdg_chain(
                 return Err(fail(format!("Pass 1 item {i} tag={}", got.branch_tag)));
             }
         }
-        router.record_receipt(frame_idx, "RDG/PrePass/MaterialData", &sig_pre, pso_pre_id, &d_pre, res_pre.timing.gpu_time_ms, None);
+        router.record_receipt(
+            frame_idx,
+            "RDG/PrePass/MaterialData",
+            &sig_pre,
+            pso_pre_id,
+            &d_pre,
+            res_pre.timing.gpu_time_ms,
+            None,
+        );
 
         // Pass 2: Graphics VS+PS consuming Pass 1's GPU-computed material & vertex colors.
         let d_gfx = router.route_pass(&sig_gfx, pso_gfx_id, Some(&gfx_sha));
         if d_gfx.eligibility != expected_elig || !d_gfx.execute_on_vulkan {
-            return Err(fail(format!("f{frame_idx} Pass 2 expected {expected_elig:?}, got {:?}", d_gfx.eligibility)));
+            return Err(fail(format!(
+                "f{frame_idx} Pass 2 expected {expected_elig:?}, got {:?}",
+                d_gfx.eligibility
+            )));
         }
-        let mat_params = MaterialParams { tint_region_r: pre_out[0].result, tint_region_g: pre_out[1].result, emissive_boost: pre_out[2].result };
+        let mat_params = MaterialParams {
+            tint_region_r: pre_out[0].result,
+            tint_region_g: pre_out[1].result,
+            emissive_boost: pre_out[2].result,
+        };
         let vert_color = pre_out[3].result;
         let verts = [
-            MatVertex { pos: [-1.0, -1.0, 0.25, 1.0], uv: [0.0, 0.0], color: vert_color },
-            MatVertex { pos: [ 1.0, -1.0, 0.25, 1.0], uv: [1.0, 0.0], color: vert_color },
-            MatVertex { pos: [ 1.0,  1.0, 0.25, 1.0], uv: [1.0, 1.0], color: vert_color },
-            MatVertex { pos: [-1.0,  1.0, 0.25, 1.0], uv: [0.0, 1.0], color: vert_color },
+            MatVertex {
+                pos: [-1.0, -1.0, 0.25, 1.0],
+                uv: [0.0, 0.0],
+                color: vert_color,
+            },
+            MatVertex {
+                pos: [1.0, -1.0, 0.25, 1.0],
+                uv: [1.0, 0.0],
+                color: vert_color,
+            },
+            MatVertex {
+                pos: [1.0, 1.0, 0.25, 1.0],
+                uv: [1.0, 1.0],
+                color: vert_color,
+            },
+            MatVertex {
+                pos: [-1.0, 1.0, 0.25, 1.0],
+                uv: [0.0, 1.0],
+                color: vert_color,
+            },
         ];
         let indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
-        let view_params = ViewParams { pos_scale_offset: [1.0, 1.0, 0.0, 0.0], uv_scale_offset: [1.0, 1.0, 0.0, 0.0] };
-        let vb = ctx.create_host_buffer(std::mem::size_of_val(&verts) as u64, vk::BufferUsageFlags::VERTEX_BUFFER)?;
-        let ib = ctx.create_host_buffer(std::mem::size_of_val(&indices) as u64, vk::BufferUsageFlags::INDEX_BUFFER)?;
-        let vs_cbv = ctx.create_host_buffer(std::mem::size_of::<ViewParams>() as u64, vk::BufferUsageFlags::UNIFORM_BUFFER)?;
-        let ps_cbv = ctx.create_host_buffer(std::mem::size_of::<MaterialParams>() as u64, vk::BufferUsageFlags::UNIFORM_BUFFER)?;
+        let view_params = ViewParams {
+            pos_scale_offset: [1.0, 1.0, 0.0, 0.0],
+            uv_scale_offset: [1.0, 1.0, 0.0, 0.0],
+        };
+        let vb = ctx.create_host_buffer(
+            std::mem::size_of_val(&verts) as u64,
+            vk::BufferUsageFlags::VERTEX_BUFFER,
+        )?;
+        let ib = ctx.create_host_buffer(
+            std::mem::size_of_val(&indices) as u64,
+            vk::BufferUsageFlags::INDEX_BUFFER,
+        )?;
+        let vs_cbv = ctx.create_host_buffer(
+            std::mem::size_of::<ViewParams>() as u64,
+            vk::BufferUsageFlags::UNIFORM_BUFFER,
+        )?;
+        let ps_cbv = ctx.create_host_buffer(
+            std::mem::size_of::<MaterialParams>() as u64,
+            vk::BufferUsageFlags::UNIFORM_BUFFER,
+        )?;
         ctx.write_buffer(&vb, &verts)?;
         ctx.write_buffer(&ib, &indices)?;
         ctx.write_buffer(&vs_cbv, &[view_params])?;
         ctx.write_buffer(&ps_cbv, &[mat_params])?;
         let gfx_binds = [
-            ResourceBinding::cbv(0, 0, &vs_cbv), ResourceBinding::cbv(1, 0, &ps_cbv),
-            ResourceBinding::srv_image(1, 0, &albedo_img), ResourceBinding::srv_image(1, 1, &mask_img),
+            ResourceBinding::cbv(0, 0, &vs_cbv),
+            ResourceBinding::cbv(1, 0, &ps_cbv),
+            ResourceBinding::srv_image(1, 0, &albedo_img),
+            ResourceBinding::srv_image(1, 1, &mask_img),
             ResourceBinding::sampler(1, 0, sampler),
         ];
         let vbs = [&vb];
-        let res_gfx = exec.execute_graphics_pass(&pso_gfx, &vs, Some(&ps), &GraphicsPassDesc {
-            name: "RDG/BasePass/Material", width, height, clear_color: [0.0, 0.0, 0.0, 1.0],
-            clear_depth: 1.0, clear_stencil: 0, vertex_buffers: &vbs,
-            index_buffer: Some(IndexBufferBinding { buffer: &ib, index_type: vk::IndexType::UINT16, offset: 0 }),
-            draw: DrawCommand::DrawIndexed { index_count: 6, instance_count: 1, first_index: 0, vertex_offset: 0, first_instance: 0 },
-            bindings: &gfx_binds, push_constants: &[],
-        })?;
+        let res_gfx = exec.execute_graphics_pass(
+            &pso_gfx,
+            &vs,
+            Some(&ps),
+            &GraphicsPassDesc {
+                name: "RDG/BasePass/Material",
+                width,
+                height,
+                clear_color: [0.0, 0.0, 0.0, 1.0],
+                clear_depth: 1.0,
+                clear_stencil: 0,
+                vertex_buffers: &vbs,
+                index_buffer: Some(IndexBufferBinding {
+                    buffer: &ib,
+                    index_type: vk::IndexType::UINT16,
+                    offset: 0,
+                }),
+                draw: DrawCommand::DrawIndexed {
+                    index_count: 6,
+                    instance_count: 1,
+                    first_index: 0,
+                    vertex_offset: 0,
+                    first_instance: 0,
+                },
+                bindings: &gfx_binds,
+                push_constants: &[],
+            },
+        )?;
         ctx.destroy_buffer(vb);
         ctx.destroy_buffer(ib);
         ctx.destroy_buffer(vs_cbv);
@@ -904,14 +1105,28 @@ fn case_multipass_rdg_chain(
         let (e010, _) = verify_png_e010(&ref_png, &vk_png)?;
         checks += 64;
         if !e010.pixel_exact {
-            return Err(fail(format!("f{frame_idx} Pass 2 E010 failed: deltaE_max={} ssim={}", e010.delta_e_max, e010.ssim)));
+            return Err(fail(format!(
+                "f{frame_idx} Pass 2 E010 failed: deltaE_max={} ssim={}",
+                e010.delta_e_max, e010.ssim
+            )));
         }
-        router.record_receipt(frame_idx, "RDG/BasePass/Material", &sig_gfx, pso_gfx_id, &d_gfx, res_gfx.timing.gpu_time_ms, None);
+        router.record_receipt(
+            frame_idx,
+            "RDG/BasePass/Material",
+            &sig_gfx,
+            pso_gfx_id,
+            &d_gfx,
+            res_gfx.timing.gpu_time_ms,
+            None,
+        );
 
         // Pass 3: CS post-pass (cs_6_2_raw_rootconst) reading Pass 2's rendered RGBA8 output.
         let d_post = router.route_pass(&sig_post, pso_post_id, Some(&post_sha));
         if d_post.eligibility != expected_elig || !d_post.execute_on_vulkan {
-            return Err(fail(format!("f{frame_idx} Pass 3 expected {expected_elig:?}, got {:?}", d_post.eligibility)));
+            return Err(fail(format!(
+                "f{frame_idx} Pass 3 expected {expected_elig:?}, got {:?}",
+                d_post.eligibility
+            )));
         }
         let (_, _, rgba_bytes) = res_gfx.pixels.to_rgba8();
         let blocks: &[[u32; 4]] = bytemuck::cast_slice(&rgba_bytes);
@@ -919,11 +1134,20 @@ fn case_multipass_rdg_chain(
         let raw_out = ctx.create_host_buffer(rgba_bytes.len() as u64, vk::BufferUsageFlags::STORAGE_BUFFER)?;
         ctx.write_buffer_bytes(&raw_in, &rgba_bytes)?;
         ctx.write_buffer(&raw_out, &vec![[0u32; 4]; blocks.len()])?;
-        let post_binds = [ResourceBinding::srv_buffer(0, 0, &raw_in), ResourceBinding::uav_buffer(0, 0, &raw_out)];
-        let res_post = exec.execute_compute_pass(&pso_post, &cs_post, &ComputePassDesc {
-            name: "RDG/PostPass/RawRootConst", dispatch: [(blocks.len() as u32).div_ceil(8), 1, 1],
-            bindings: &post_binds, push_constants: bytemuck::cast_slice(&root_consts),
-        })?;
+        let post_binds = [
+            ResourceBinding::srv_buffer(0, 0, &raw_in),
+            ResourceBinding::uav_buffer(0, 0, &raw_out),
+        ];
+        let res_post = exec.execute_compute_pass(
+            &pso_post,
+            &cs_post,
+            &ComputePassDesc {
+                name: "RDG/PostPass/RawRootConst",
+                dispatch: [(blocks.len() as u32).div_ceil(8), 1, 1],
+                bindings: &post_binds,
+                push_constants: bytemuck::cast_slice(&root_consts),
+            },
+        )?;
         let post_out: Vec<[u32; 4]> = ctx.read_buffer(&raw_out, blocks.len())?;
         ctx.destroy_buffer(raw_in);
         ctx.destroy_buffer(raw_out);
@@ -940,23 +1164,51 @@ fn case_multipass_rdg_chain(
                 return Err(fail(format!("Pass 3 block {i}: got {got:?} exp {exp:?}")));
             }
         }
-        router.record_receipt(frame_idx, "RDG/PostPass/RawRootConst", &sig_post, pso_post_id, &d_post, res_post.timing.gpu_time_ms, None);
+        router.record_receipt(
+            frame_idx,
+            "RDG/PostPass/RawRootConst",
+            &sig_post,
+            pso_post_id,
+            &d_post,
+            res_post.timing.gpu_time_ms,
+            None,
+        );
 
         // Pass 4: Unregistered PSO -> fail-closed NativeOnly(UnknownPso) in same frame.
         let d_unv = router.route_pass(&sig_unverified, "pso_unverified_native_only", None);
-        if d_unv.eligibility != PassEligibility::NativeOnly || d_unv.fallback_reason != NativeFallbackReason::UnknownPso {
+        if d_unv.eligibility != PassEligibility::NativeOnly || d_unv.fallback_reason != NativeFallbackReason::UnknownPso
+        {
             return Err(fail(format!("Pass 4 failed fail-closed check: {d_unv:?}")));
         }
-        router.record_receipt(frame_idx, "RDG/Unverified/NativeFallback", &sig_unverified, "pso_unverified_native_only", &d_unv, 0.0, None);
+        router.record_receipt(
+            frame_idx,
+            "RDG/Unverified/NativeFallback",
+            &sig_unverified,
+            "pso_unverified_native_only",
+            &d_unv,
+            0.0,
+            None,
+        );
         checks += 4;
-        Ok((e010, max_err, res_pre.timing.gpu_time_ms + res_gfx.timing.gpu_time_ms + res_post.timing.gpu_time_ms, checks))
+        Ok((
+            e010,
+            max_err,
+            res_pre.timing.gpu_time_ms + res_gfx.timing.gpu_time_ms + res_post.timing.gpu_time_ms,
+            checks,
+        ))
     };
 
     // Frame 1 (ShadowVerify) -> promote all 3 real passes -> Frame 2 (PixelExactCutover)
     let (e010_f1, err_f1, gpu_f1, checks_f1) = run_frame(1, PassEligibility::ShadowVerify, &mut router, exec)?;
-    router.promote_compute_exact(&sig_pre, pso_pre_id, 20, err_f1).map_err(|r| fail(format!("promote Pass 1: {r:?}")))?;
-    router.promote_with_e010(&sig_gfx, pso_gfx_id, &e010_f1).map_err(|r| fail(format!("promote Pass 2: {r:?}")))?;
-    router.promote_compute_exact(&sig_post, pso_post_id, 4096, 0.0).map_err(|r| fail(format!("promote Pass 3: {r:?}")))?;
+    router
+        .promote_compute_exact(&sig_pre, pso_pre_id, 20, err_f1)
+        .map_err(|r| fail(format!("promote Pass 1: {r:?}")))?;
+    router
+        .promote_with_e010(&sig_gfx, pso_gfx_id, &e010_f1)
+        .map_err(|r| fail(format!("promote Pass 2: {r:?}")))?;
+    router
+        .promote_compute_exact(&sig_post, pso_post_id, 4096, 0.0)
+        .map_err(|r| fail(format!("promote Pass 3: {r:?}")))?;
     let (e010_f2, err_f2, gpu_f2, checks_f2) = run_frame(2, PassEligibility::PixelExactCutover, &mut router, exec)?;
 
     unsafe { ctx.device.destroy_sampler(sampler, None) };
@@ -967,7 +1219,9 @@ fn case_multipass_rdg_chain(
     let written = router.write_frame_receipts_json(2, &receipts_path)?;
     let parsed: FrameReceiptBatch = serde_json::from_str(&fs::read_to_string(&receipts_path)?)
         .map_err(|e| fail(format!("receipt JSON roundtrip failed: {e}")))?;
-    if parsed.total_passes != 4 || parsed.pixel_exact_cutover_passes != 3 || parsed.native_fallback_passes != 1
+    if parsed.total_passes != 4
+        || parsed.pixel_exact_cutover_passes != 3
+        || parsed.native_fallback_passes != 1
         || parsed.receipts.len() != written.receipts.len()
     {
         return Err(fail(format!("unexpected Frame 2 receipt counts: {parsed:#?}")));

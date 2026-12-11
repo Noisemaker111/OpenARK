@@ -3,28 +3,27 @@
 // - Tiny Install (`live-stream`): fresh install in its OWN separate directory (NEVER mutates/deletes existing Steam game files or VDF).
 
 use crate::bootstrap::{
-    ASA_DEFAULT_LISTEN_ADDR, ASA_DEFAULT_VIRTUAL_CONTAINERS, ASA_PAKS_REL_FROM_WIN64,
-    STREAM_MANIFEST_FILENAME, StreamBootstrap, StreamReadinessReport,
+    StreamBootstrap, StreamReadinessReport, ASA_DEFAULT_LISTEN_ADDR, ASA_DEFAULT_VIRTUAL_CONTAINERS,
+    ASA_PAKS_REL_FROM_WIN64, STREAM_MANIFEST_FILENAME,
 };
 use crate::game::{
-    CUTOVER_PATCHER_ENV_VAR, DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL,
-    DEFAULT_STREAM_RAM_MB, Game, PatchModule, RENDERER_HOST_DLL_NAME, RENDERER_ID,
-    RUST_RENDERER_CUTOVER_ENV_VAR, RUST_RENDERER_ENV_VAR, STREAM_LAUNCHER_FILENAME,
+    Game, PatchModule, CUTOVER_PATCHER_ENV_VAR, DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL,
+    DEFAULT_STREAM_RAM_MB, RENDERER_HOST_DLL_NAME, RENDERER_ID, RUST_RENDERER_CUTOVER_ENV_VAR, RUST_RENDERER_ENV_VAR,
+    STREAM_LAUNCHER_FILENAME,
 };
 use crate::manifest::{
-    ManagedFileRecord, ModuleState, PatcherReceipt, STREAM_RECEIPT_FILENAME, SteamUserVdfState,
-    StreamFileOrigin, StreamInstallReceipt, StreamManagedFile, sha256_bytes, sha256_file,
+    sha256_bytes, sha256_file, ManagedFileRecord, ModuleState, PatcherReceipt, SteamUserVdfState, StreamFileOrigin,
+    StreamInstallReceipt, StreamManagedFile, STREAM_RECEIPT_FILENAME,
 };
 use crate::payloads::{
-    ModulePayloadOptions, PayloadAvailability, parse_signed_payload_version,
-    payload_search_roots, probe_payload_availability, resolve_module_payloads,
-    resolve_module_payloads_with_cutover_options,
+    parse_signed_payload_version, payload_search_roots, probe_payload_availability, resolve_module_payloads,
+    resolve_module_payloads_with_cutover_options, ModulePayloadOptions, PayloadAvailability,
 };
 use crate::steam::{
-    SteamUserConfig, detect_game_install, discover_library_folders, discover_localconfig_vdfs,
-    is_steam_running, resolve_steam_root,
+    detect_game_install, discover_library_folders, discover_localconfig_vdfs, is_steam_running, resolve_steam_root,
+    SteamUserConfig,
 };
-use crate::vdf::{VdfDoc, reconcile_launch_options, split_launch_tokens};
+use crate::vdf::{reconcile_launch_options, split_launch_tokens, VdfDoc};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -216,11 +215,7 @@ fn normalized_path_components(path: &Path) -> Vec<String> {
         match c {
             Component::Prefix(pre) => {
                 let s = pre.as_os_str().to_string_lossy().into_owned();
-                comps.push(if cfg!(windows) {
-                    s.to_ascii_lowercase()
-                } else {
-                    s
-                });
+                comps.push(if cfg!(windows) { s.to_ascii_lowercase() } else { s });
             }
             Component::RootDir => {}
             Component::CurDir => {}
@@ -231,11 +226,7 @@ fn normalized_path_components(path: &Path) -> Vec<String> {
             }
             Component::Normal(part) => {
                 let s = part.to_string_lossy().into_owned();
-                comps.push(if cfg!(windows) {
-                    s.to_ascii_lowercase()
-                } else {
-                    s
-                });
+                comps.push(if cfg!(windows) { s.to_ascii_lowercase() } else { s });
             }
         }
     }
@@ -267,10 +258,7 @@ fn dir_has_full_game_paks(dir: &Path) -> bool {
             continue;
         }
         if let Some(ext) = ent.path().extension().and_then(|e| e.to_str()) {
-            if ext.eq_ignore_ascii_case("pak")
-                || ext.eq_ignore_ascii_case("ucas")
-                || ext.eq_ignore_ascii_case("utoc")
-            {
+            if ext.eq_ignore_ascii_case("pak") || ext.eq_ignore_ascii_case("ucas") || ext.eq_ignore_ascii_case("utoc") {
                 return true;
             }
         }
@@ -306,9 +294,7 @@ pub fn validate_stream_dir(
         for lib in discover_library_folders(root) {
             let steamapps = lib.join("steamapps");
             let common = steamapps.join("common");
-            if paths_equal(stream_dir, &lib)
-                || paths_equal(stream_dir, &steamapps)
-                || paths_equal(stream_dir, &common)
+            if paths_equal(stream_dir, &lib) || paths_equal(stream_dir, &steamapps) || paths_equal(stream_dir, &common)
             {
                 return Err(format!(
                     "Refusing to use Steam library folder {} for Tiny Install. Pick a dedicated subfolder.",
@@ -438,10 +424,7 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
             Ok(()) => (true, None),
             Err(e) => (false, Some(e)),
         },
-        None => (
-            false,
-            Some("Pick a separate folder for Tiny Install.".to_string()),
-        ),
+        None => (false, Some("Pick a separate folder for Tiny Install.".to_string())),
     };
 
     let mut perf_installed = false;
@@ -462,14 +445,10 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                         managed_files.push(rec.rel_path.clone());
                         let full = win64.join(&rec.rel_path);
                         if !full.exists() {
-                            integrity_warnings
-                                .push(format!("Missing managed file: {}", rec.rel_path));
+                            integrity_warnings.push(format!("Missing managed file: {}", rec.rel_path));
                         } else if let Ok((actual, _)) = sha256_file(&full) {
                             if actual != rec.sha256 {
-                                integrity_warnings.push(format!(
-                                    "Modified on disk since install: {}",
-                                    rec.rel_path
-                                ));
+                                integrity_warnings.push(format!("Modified on disk since install: {}", rec.rel_path));
                             }
                         }
                     }
@@ -492,24 +471,17 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                     stream_managed_files.push(rec.rel_path.clone());
                     let full = sdir.join(&rec.rel_path);
                     if !full.exists() {
-                        integrity_warnings
-                            .push(format!("Missing stream file: {}", rec.rel_path));
+                        integrity_warnings.push(format!("Missing stream file: {}", rec.rel_path));
                     } else if rec.origin == StreamFileOrigin::HydratedCore {
                         // Fast metadata check for hydrated core files (up to ~640 MiB) so UI status stays <5 ms.
                         if let Ok(meta) = fs::metadata(&full) {
                             if meta.len() != rec.bytes {
-                                integrity_warnings.push(format!(
-                                    "Modified stream file on disk: {}",
-                                    rec.rel_path
-                                ));
+                                integrity_warnings.push(format!("Modified stream file on disk: {}", rec.rel_path));
                             }
                         }
                     } else if let Ok((actual, _)) = sha256_file(&full) {
                         if actual != rec.sha256 {
-                            integrity_warnings.push(format!(
-                                "Modified stream file on disk: {}",
-                                rec.rel_path
-                            ));
+                            integrity_warnings.push(format!("Modified stream file on disk: {}", rec.rel_path));
                         }
                     }
                 }
@@ -548,8 +520,7 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
 /// Write a file atomically in `dir` via sibling `.arktmp` + rename.
 fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| format!("Failed creating {}: {e}", parent.display()))?;
     }
     let tmp = dest.with_extension(format!(
         "{}.arktmp",
@@ -578,10 +549,7 @@ fn install_managed_bytes(
     let new_hash = sha256_bytes(bytes);
     let new_len = bytes.len() as u64;
 
-    let mut preexisting_backup = receipt
-        .files
-        .get(&key)
-        .and_then(|r| r.preexisting_backup.clone());
+    let mut preexisting_backup = receipt.files.get(&key).and_then(|r| r.preexisting_backup.clone());
 
     if !receipt.files.contains_key(&key) && dest.exists() {
         let bak_name = format!("{rel_path}.ark-patcher.bak");
@@ -872,8 +840,7 @@ fn sync_steam_vdfs(
     for user in steam_users {
         let raw = fs::read_to_string(&user.vdf_path)
             .map_err(|e| format!("Failed reading {}: {e}", user.vdf_path.display()))?;
-        let mut doc = VdfDoc::parse(&raw)
-            .map_err(|e| format!("Failed parsing {}: {e}", user.vdf_path.display()))?;
+        let mut doc = VdfDoc::parse(&raw).map_err(|e| format!("Failed parsing {}: {e}", user.vdf_path.display()))?;
 
         let current_opt = doc.get_launch_options(app_id).map(ToString::to_string);
         let state = receipt
@@ -888,17 +855,12 @@ fn sync_steam_vdfs(
             });
 
         if !user.backup_path.exists() {
-            fs::copy(&user.vdf_path, &user.backup_path).map_err(|e| {
-                format!(
-                    "Failed creating VDF backup {}: {e}",
-                    user.backup_path.display()
-                )
-            })?;
+            fs::copy(&user.vdf_path, &user.backup_path)
+                .map_err(|e| format!("Failed creating VDF backup {}: {e}", user.backup_path.display()))?;
         }
 
         let current_str = current_opt.as_deref().unwrap_or("");
-        let (reconciled, newly_managed) =
-            reconcile_launch_options(current_str, &state.managed_flags_applied, &desired);
+        let (reconciled, newly_managed) = reconcile_launch_options(current_str, &state.managed_flags_applied, &desired);
 
         if desired.is_empty() {
             let orig_tokens = state
@@ -942,11 +904,7 @@ fn sync_steam_vdfs(
 /// - `Perf` patches the user's existing Steam install cleanly (+ reversible VDF flags).
 /// - `Stream` (Tiny Install) installs fresh into its OWN separate directory — NEVER touching
 ///   the user's existing Steam install or Steam `localconfig.vdf`!
-pub fn install_modules(
-    cfg: &PatcherConfig,
-    game: Game,
-    modules: &[PatchModule],
-) -> Result<PatchActionReport, String> {
+pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule]) -> Result<PatchActionReport, String> {
     if modules.is_empty() {
         return Err("Select at least one patch module to install.".into());
     }
@@ -958,9 +916,7 @@ pub fn install_modules(
     // Fail closed before writing anything when misused, so a stray toggle never no-ops silently.
     let cutover_requested = cfg.cutover_enabled();
     if cutover_requested && !wants_perf {
-        return Err(
-            "--cutover requires --perf (Tiny Install keeps perf hooks off).".into(),
-        );
+        return Err("--cutover requires --perf (Tiny Install keeps perf hooks off).".into());
     }
     if cutover_requested && !game.supports_cutover() {
         return Err(format!(
@@ -990,9 +946,9 @@ pub fn install_modules(
     };
 
     let (stream_dir, origin_url) = if wants_stream {
-        let sdir = stream_dir_opt.clone().ok_or_else(|| {
-            "No separate Tiny Install folder available. Pick a folder first.".to_string()
-        })?;
+        let sdir = stream_dir_opt
+            .clone()
+            .ok_or_else(|| "No separate Tiny Install folder available. Pick a folder first.".to_string())?;
         validate_stream_dir(game, &sdir, steam_root.as_deref(), game_dir_opt.as_deref())?;
         let url = validate_stream_origin_url(cfg.stream_origin_url.as_deref())?;
         (Some(sdir), url)
@@ -1027,9 +983,7 @@ pub fn install_modules(
     // Never mutates the source Steam directory.
     let hydration_plan = if wants_stream {
         match &game_dir_opt {
-            Some(dir) if game.validate_install_dir(dir).is_ok() => {
-                Some(StreamBootstrap::plan_hydration(game, dir)?)
-            }
+            Some(dir) if game.validate_install_dir(dir).is_ok() => Some(StreamBootstrap::plan_hydration(game, dir)?),
             _ => None,
         }
     } else {
@@ -1043,8 +997,7 @@ pub fn install_modules(
     // 1. Performance & Bug Fixes (`client-perf`) on existing Steam install
     if let (Some(game_dir), Some(payloads)) = (perf_game_dir.as_ref(), perf_payloads) {
         let win64 = game.win64_dir(game_dir);
-        let mut receipt =
-            PatcherReceipt::load(game, game_dir)?.unwrap_or_else(|| PatcherReceipt::new(game));
+        let mut receipt = PatcherReceipt::load(game, game_dir)?.unwrap_or_else(|| PatcherReceipt::new(game));
 
         let mut staged_ase_payload_ver: Option<u64> = None;
         let mut staged_ase_state_json = false;
@@ -1069,13 +1022,7 @@ pub fn install_modules(
             }
             let bytes = fs::read(&p.source_path)
                 .map_err(|e| format!("Failed reading payload {}: {e}", p.source_path.display()))?;
-            if install_managed_bytes(
-                &mut receipt,
-                &win64,
-                &p.dest_filename,
-                &bytes,
-                PatchModule::Perf,
-            )? {
+            if install_managed_bytes(&mut receipt, &win64, &p.dest_filename, &bytes, PatchModule::Perf)? {
                 files_written.push(p.dest_filename);
             }
         }
@@ -1084,24 +1031,13 @@ pub fn install_modules(
             if let Some(ver) = staged_ase_payload_ver {
                 let state_rel = "ark-payload/state.json";
                 let state_bytes = generate_ase_loader_state_json(ver);
-                if install_managed_bytes(
-                    &mut receipt,
-                    &win64,
-                    state_rel,
-                    &state_bytes,
-                    PatchModule::Perf,
-                )? {
+                if install_managed_bytes(&mut receipt, &win64, state_rel, &state_bytes, PatchModule::Perf)? {
                     files_written.push(state_rel.to_string());
                 }
             }
         }
 
-        let cfg_bytes = generate_perf_config_json(
-            game,
-            real_shader_cutover,
-            staged_vk_pipeline,
-            staged_renderer_host,
-        );
+        let cfg_bytes = generate_perf_config_json(game, real_shader_cutover, staged_vk_pipeline, staged_renderer_host);
         if install_managed_bytes(
             &mut receipt,
             &win64,
@@ -1124,10 +1060,7 @@ pub fn install_modules(
             stream_ram_mb: None,
         });
 
-        let steam_users = steam_root
-            .as_deref()
-            .map(discover_localconfig_vdfs)
-            .unwrap_or_default();
+        let steam_users = steam_root.as_deref().map(discover_localconfig_vdfs).unwrap_or_default();
         vdfs_updated = sync_steam_vdfs(&steam_users, game, &mut receipt)?;
         receipt.save(game_dir)?;
     }
@@ -1209,9 +1142,8 @@ pub fn install_modules(
                         }
                     }
                 }
-                let bytes = fs::read(&p.source_path).map_err(|e| {
-                    format!("Failed reading payload {}: {e}", p.source_path.display())
-                })?;
+                let bytes = fs::read(&p.source_path)
+                    .map_err(|e| format!("Failed reading payload {}: {e}", p.source_path.display()))?;
                 let rel_in_stream = format!("{win64_prefix}/{}", p.dest_filename);
                 if install_stream_bytes(
                     &mut s_receipt,
@@ -1242,13 +1174,7 @@ pub fn install_modules(
 
             // 2d. Stage `ark-stream.json` + `Launch ARK (Stream).cmd` + `ark-stream-manifest.json`
             let cfg_rel = format!("{win64_prefix}/{STREAM_CONFIG_FILENAME}");
-            let cfg_bytes = generate_stream_config_json(
-                game,
-                &origin_url,
-                cache_mb,
-                ram_mb,
-                &virtual_containers,
-            );
+            let cfg_bytes = generate_stream_config_json(game, &origin_url, cache_mb, ram_mb, &virtual_containers);
             if install_stream_bytes(
                 &mut s_receipt,
                 sdir,
@@ -1383,14 +1309,11 @@ pub fn install_modules(
         real_shader_cutover: real_shader_cutover && final_perf,
         cutover: real_shader_cutover && final_perf,
         renderer_host_dll: if final_perf
-            && game
-                .renderer_host_dll_name()
-                .is_some_and(|name| {
-                    game_dir_opt
-                        .as_deref()
-                        .is_some_and(|d| game.win64_dir(d).join(name).is_file())
-                })
-        {
+            && game.renderer_host_dll_name().is_some_and(|name| {
+                game_dir_opt
+                    .as_deref()
+                    .is_some_and(|d| game.win64_dir(d).join(name).is_file())
+            }) {
             Some(RENDERER_HOST_DLL_NAME.to_string())
         } else {
             None
@@ -1458,8 +1381,7 @@ pub fn uninstall_modules(
                     if rec.owners.is_empty() {
                         let full = win64.join(&rec.rel_path);
                         if full.exists() {
-                            fs::remove_file(&full)
-                                .map_err(|e| format!("Failed removing {}: {e}", full.display()))?;
+                            fs::remove_file(&full).map_err(|e| format!("Failed removing {}: {e}", full.display()))?;
                             files_removed.push(rec.rel_path.clone());
                         }
                         let mut restored_here = false;
@@ -1487,14 +1409,10 @@ pub fn uninstall_modules(
                     receipt.files.remove(&k);
                 }
 
-                let mut steam_users = steam_root
-                    .as_deref()
-                    .map(discover_localconfig_vdfs)
-                    .unwrap_or_default();
+                let mut steam_users = steam_root.as_deref().map(discover_localconfig_vdfs).unwrap_or_default();
                 for recorded in receipt.steam_users.values() {
                     let p = PathBuf::from(&recorded.vdf_path);
-                    if p.is_file() && !steam_users.iter().any(|u| u.account_id == recorded.account_id)
-                    {
+                    if p.is_file() && !steam_users.iter().any(|u| u.account_id == recorded.account_id) {
                         steam_users.push(SteamUserConfig {
                             account_id: recorded.account_id.clone(),
                             vdf_path: p,
@@ -1526,8 +1444,7 @@ pub fn uninstall_modules(
                     let safe_rel = validate_safe_rel_path(&rec.rel_path)?;
                     let full = sdir.join(&safe_rel);
                     if full.exists() {
-                        fs::remove_file(&full)
-                            .map_err(|e| format!("Failed removing {}: {e}", full.display()))?;
+                        fs::remove_file(&full).map_err(|e| format!("Failed removing {}: {e}", full.display()))?;
                         files_removed.push(rec.rel_path.clone());
                     }
                     prune_empty_parent_dirs(sdir, &full);

@@ -46,10 +46,7 @@ fn reset_alloc_counters() {
 
 #[inline]
 fn read_alloc_counters() -> (usize, usize) {
-    (
-        ALLOC_CALLS.load(Ordering::SeqCst),
-        ALLOC_BYTES.load(Ordering::SeqCst),
-    )
+    (ALLOC_CALLS.load(Ordering::SeqCst), ALLOC_BYTES.load(Ordering::SeqCst))
 }
 
 #[test]
@@ -114,11 +111,7 @@ fn cpu_prep_loop_has_zero_heap_allocations_25k_static_12k_bones() {
         let _ = host.prepare_frame_cpu(&sub).expect("wake frame failed");
     }
     let (wake_calls, wake_bytes) = read_alloc_counters();
-    assert_eq!(
-        (wake_calls, wake_bytes),
-        (0, 0),
-        "0-frame wake CPU prep allocated!"
-    );
+    assert_eq!((wake_calls, wake_bytes), (0, 0), "0-frame wake CPU prep allocated!");
     let t_wake = host.telemetry();
     assert_eq!(
         t_wake.woke_instant_skeletal, 20,

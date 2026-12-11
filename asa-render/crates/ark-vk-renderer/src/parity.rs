@@ -20,14 +20,62 @@ pub struct RegionBox {
 
 /// Canonical `TheIsland_WP` semantic regions matching the live beach spawn camera.
 pub const ISLAND_REGIONS: &[RegionBox] = &[
-    RegionBox { name: "all", x0: 0.00, y0: 0.00, x1: 1.00, y1: 1.00 },
-    RegionBox { name: "sky_clouds", x0: 0.15, y0: 0.00, x1: 0.85, y1: 0.28 },
-    RegionBox { name: "obelisk", x0: 0.45, y0: 0.08, x1: 0.55, y1: 0.34 },
-    RegionBox { name: "rocks_L", x0: 0.00, y0: 0.34, x1: 0.34, y1: 0.68 },
-    RegionBox { name: "trees_R", x0: 0.36, y0: 0.18, x1: 1.00, y1: 0.48 },
-    RegionBox { name: "water", x0: 0.38, y0: 0.48, x1: 0.96, y1: 0.62 },
-    RegionBox { name: "beach_shadow", x0: 0.15, y0: 0.62, x1: 0.85, y1: 0.84 },
-    RegionBox { name: "hands_1p", x0: 0.14, y0: 0.78, x1: 0.84, y1: 1.00 },
+    RegionBox {
+        name: "all",
+        x0: 0.00,
+        y0: 0.00,
+        x1: 1.00,
+        y1: 1.00,
+    },
+    RegionBox {
+        name: "sky_clouds",
+        x0: 0.15,
+        y0: 0.00,
+        x1: 0.85,
+        y1: 0.28,
+    },
+    RegionBox {
+        name: "obelisk",
+        x0: 0.45,
+        y0: 0.08,
+        x1: 0.55,
+        y1: 0.34,
+    },
+    RegionBox {
+        name: "rocks_L",
+        x0: 0.00,
+        y0: 0.34,
+        x1: 0.34,
+        y1: 0.68,
+    },
+    RegionBox {
+        name: "trees_R",
+        x0: 0.36,
+        y0: 0.18,
+        x1: 1.00,
+        y1: 0.48,
+    },
+    RegionBox {
+        name: "water",
+        x0: 0.38,
+        y0: 0.48,
+        x1: 0.96,
+        y1: 0.62,
+    },
+    RegionBox {
+        name: "beach_shadow",
+        x0: 0.15,
+        y0: 0.62,
+        x1: 0.85,
+        y1: 0.84,
+    },
+    RegionBox {
+        name: "hands_1p",
+        x0: 0.14,
+        y0: 0.78,
+        x1: 0.84,
+        y1: 1.00,
+    },
 ];
 
 #[derive(Debug, Clone)]
@@ -168,8 +216,7 @@ fn hist_splat(hist: &mut [f64; HIST_BINS], r: u8, g: u8, b: u8) {
     for (ri, rw) in hist_axis(r) {
         for (gi, gw) in hist_axis(g) {
             for (bi, bw) in hist_axis(b) {
-                hist[(ri * HIST_BINS_PER_CHANNEL + gi) * HIST_BINS_PER_CHANNEL + bi] +=
-                    rw * gw * bw;
+                hist[(ri * HIST_BINS_PER_CHANNEL + gi) * HIST_BINS_PER_CHANNEL + bi] += rw * gw * bw;
             }
         }
     }
@@ -222,24 +269,26 @@ fn composite_score(
     // `s_edge`, down from 0.49), so drifting clouds / swaying fronds cannot collapse a
     // palette-matched sky, while `s_hist` still catches a wrong-but-aligned palette.
     let s_hist = hist_sim.clamp(0.0, 1.0);
-    (0.20 * s_ssim + 0.18 * s_de + 0.10 * s_hf + 0.08 * s_edge + 0.06 * s_con + 0.12 * s_luma +
-        0.12 * s_chroma + 0.14 * s_hist) *
-        100.0
+    (0.20 * s_ssim
+        + 0.18 * s_de
+        + 0.10 * s_hf
+        + 0.08 * s_edge
+        + 0.06 * s_con
+        + 0.12 * s_luma
+        + 0.12 * s_chroma
+        + 0.14 * s_hist)
+        * 100.0
 }
 
 fn compute_luma_plane_par(rgba: &[u8], n: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; n];
-    out.par_chunks_mut(4096)
-        .enumerate()
-        .for_each(|(ci, chunk)| {
-            let base = ci * 4096;
-            for (j, slot) in chunk.iter_mut().enumerate() {
-                let bi = (base + j) * 4;
-                *slot = 0.299 * rgba[bi] as f32
-                    + 0.587 * rgba[bi + 1] as f32
-                    + 0.114 * rgba[bi + 2] as f32;
-            }
-        });
+    out.par_chunks_mut(4096).enumerate().for_each(|(ci, chunk)| {
+        let base = ci * 4096;
+        for (j, slot) in chunk.iter_mut().enumerate() {
+            let bi = (base + j) * 4;
+            *slot = 0.299 * rgba[bi] as f32 + 0.587 * rgba[bi + 1] as f32 + 0.114 * rgba[bi + 2] as f32;
+        }
+    });
     out
 }
 
@@ -294,15 +343,13 @@ impl RefParityCache {
             || compute_sobel_and_lap_par(&luma, w, h),
             || {
                 let mut lab = vec![[0.0f32; 3]; n];
-                lab.par_chunks_mut(4096)
-                    .enumerate()
-                    .for_each(|(ci, chunk)| {
-                        let base = ci * 4096;
-                        for (j, slot) in chunk.iter_mut().enumerate() {
-                            let bi = (base + j) * 4;
-                            *slot = rgb_to_lab_f32(rgba[bi], rgba[bi + 1], rgba[bi + 2], &lut);
-                        }
-                    });
+                lab.par_chunks_mut(4096).enumerate().for_each(|(ci, chunk)| {
+                    let base = ci * 4096;
+                    for (j, slot) in chunk.iter_mut().enumerate() {
+                        let bi = (base + j) * 4;
+                        *slot = rgb_to_lab_f32(rgba[bi], rgba[bi + 1], rgba[bi + 2], &lut);
+                    }
+                });
                 lab
             },
         );
@@ -525,7 +572,11 @@ fn eval_rect(
     } else {
         let num = (2.0 * mean_gl * mean_rl + C1) * (2.0 * (var_gl * var_rl).sqrt() + C2);
         let den = (mean_gl * mean_gl + mean_rl * mean_rl + C1) * (var_gl + var_rl + C2);
-        if den > 1e-9 { (num / den).clamp(-1.0, 1.0) } else { 1.0 }
+        if den > 1e-9 {
+            (num / den).clamp(-1.0, 1.0)
+        } else {
+            1.0
+        }
     };
 
     let delta_e = de_sum / n;
@@ -534,7 +585,14 @@ fn eval_rect(
     let hist_sim = histogram_similarity(&got_hist, &ref_hist);
     let diagnosis = classify_diagnosis(ssim, delta_e, hf_ratio, edge_corr, luma_delta, contrast_ratio);
     let score_100 = composite_score(
-        ssim, delta_e, hf_ratio, edge_corr, contrast_ratio, luma_delta, chroma_ratio, hist_sim,
+        ssim,
+        delta_e,
+        hf_ratio,
+        edge_corr,
+        contrast_ratio,
+        luma_delta,
+        chroma_ratio,
+        hist_sim,
     );
 
     RegionParity {
@@ -563,11 +621,7 @@ fn region_name_for_center(xf: f32, yf: f32, regions: &[RegionBox]) -> &'static s
 }
 
 /// Fast Rayon-parallel parity evaluation reusing a precomputed `RefParityCache` (~15 ms at 1080p!).
-pub fn analyze_parity_cached(
-    ref_cache: &RefParityCache,
-    got_rgba: &[u8],
-    regions: &[RegionBox],
-) -> ParityReport {
+pub fn analyze_parity_cached(ref_cache: &RefParityCache, got_rgba: &[u8], regions: &[RegionBox]) -> ParityReport {
     let width = ref_cache.width;
     let height = ref_cache.height;
     let w = width as usize;
@@ -721,12 +775,7 @@ impl ParityReport {
         self.to_json_with_meta(gpu_ms, None, None)
     }
 
-    pub fn to_json_with_meta(
-        &self,
-        gpu_ms: f64,
-        replay_ms: Option<f64>,
-        diff_png: Option<&str>,
-    ) -> String {
+    pub fn to_json_with_meta(&self, gpu_ms: f64, replay_ms: Option<f64>, diff_png: Option<&str>) -> String {
         let mut s = String::new();
         let _ = write!(
             s,
@@ -881,62 +930,60 @@ pub fn build_parity_diff_contact_sheet(
     let ref_lab = &ref_cache.lab;
     let lut = &ref_cache.lut;
 
-    out.par_chunks_mut(sheet_w * 4)
-        .enumerate()
-        .for_each(|(py, row)| {
-            let sy = (py * scale).min(src_h - 1);
-            let src_row = sy * src_w;
-            for px in 0..panel_w {
-                let sx = (px * scale).min(src_w - 1);
-                let idx = src_row + sx;
-                let sbi = idx * 4;
+    out.par_chunks_mut(sheet_w * 4).enumerate().for_each(|(py, row)| {
+        let sy = (py * scale).min(src_h - 1);
+        let src_row = sy * src_w;
+        for px in 0..panel_w {
+            let sx = (px * scale).min(src_w - 1);
+            let idx = src_row + sx;
+            let sbi = idx * 4;
 
-                let rr = ref_rgba[sbi];
-                let rg = ref_rgba[sbi + 1];
-                let rb = ref_rgba[sbi + 2];
-                let gr = got_rgba[sbi];
-                let gg = got_rgba[sbi + 1];
-                let gb = got_rgba[sbi + 2];
+            let rr = ref_rgba[sbi];
+            let rg = ref_rgba[sbi + 1];
+            let rb = ref_rgba[sbi + 2];
+            let gr = got_rgba[sbi];
+            let gg = got_rgba[sbi + 1];
+            let gb = got_rgba[sbi + 2];
 
-                // Panel 0: UE5 Reference
-                let d0 = px * 4;
-                row[d0] = rr;
-                row[d0 + 1] = rg;
-                row[d0 + 2] = rb;
-                row[d0 + 3] = 255;
+            // Panel 0: UE5 Reference
+            let d0 = px * 4;
+            row[d0] = rr;
+            row[d0 + 1] = rg;
+            row[d0 + 2] = rb;
+            row[d0 + 3] = 255;
 
-                // Panel 1: Rust Render
-                let d1 = (panel_w + sep + px) * 4;
-                row[d1] = gr;
-                row[d1 + 1] = gg;
-                row[d1 + 2] = gb;
-                row[d1 + 3] = 255;
+            // Panel 1: Rust Render
+            let d1 = (panel_w + sep + px) * 4;
+            row[d1] = gr;
+            row[d1 + 1] = gg;
+            row[d1 + 2] = gb;
+            row[d1 + 3] = 255;
 
-                // Panel 2: Amplified CIELAB ΔE Error Heatmap
-                let [l1, a1, b1] = rgb_to_lab_f32(gr, gg, gb, lut);
-                let [l2, a2, b2] = ref_lab[idx];
-                let dl = l1 - l2;
-                let da = a1 - a2;
-                let db = b1 - b2;
-                let de = (dl * dl + da * da + db * db).sqrt();
-                let hm = delta_e_heatmap_rgb(de);
-                let d2 = (panel_w * 2 + sep * 2 + px) * 4;
-                row[d2] = hm[0];
-                row[d2 + 1] = hm[1];
-                row[d2 + 2] = hm[2];
-                row[d2 + 3] = 255;
+            // Panel 2: Amplified CIELAB ΔE Error Heatmap
+            let [l1, a1, b1] = rgb_to_lab_f32(gr, gg, gb, lut);
+            let [l2, a2, b2] = ref_lab[idx];
+            let dl = l1 - l2;
+            let da = a1 - a2;
+            let db = b1 - b2;
+            let de = (dl * dl + da * da + db * db).sqrt();
+            let hm = delta_e_heatmap_rgb(de);
+            let d2 = (panel_w * 2 + sep * 2 + px) * 4;
+            row[d2] = hm[0];
+            row[d2 + 1] = hm[1];
+            row[d2 + 2] = hm[2];
+            row[d2 + 3] = 255;
+        }
+        // Crisp dark-slate separator bars between panels
+        for sx in 0..sep {
+            for base_x in [panel_w + sx, panel_w * 2 + sep + sx] {
+                let di = base_x * 4;
+                row[di] = 24;
+                row[di + 1] = 28;
+                row[di + 2] = 36;
+                row[di + 3] = 255;
             }
-            // Crisp dark-slate separator bars between panels
-            for sx in 0..sep {
-                for base_x in [panel_w + sx, panel_w * 2 + sep + sx] {
-                    let di = base_x * 4;
-                    row[di] = 24;
-                    row[di + 1] = 28;
-                    row[di + 2] = 36;
-                    row[di + 3] = 255;
-                }
-            }
-        });
+        }
+    });
 
     // Highlight top-5 worst 64×64 tiles on Panel 1 (Rust render) and Panel 2 (ΔE heatmap)
     let tile_sz = 64usize;
@@ -948,11 +995,7 @@ pub fn build_parity_diff_contact_sheet(
         let tx1 = ((tile.x as usize + tile_sz) / scale).min(panel_w - 1);
         let ty1 = ((tile.y as usize + tile_sz) / scale).min(panel_h - 1);
         // Rank #1 in bright white, #2-#5 in bright cyan so worst hotspot pops instantly
-        let color = if rank == 0 {
-            [255, 255, 255]
-        } else {
-            [0, 255, 235]
-        };
+        let color = if rank == 0 { [255, 255, 255] } else { [0, 255, 235] };
         draw_rect_outline(
             &mut out,
             sheet_w,
@@ -1015,8 +1058,7 @@ mod tests {
                 let detail = ((((x * 37) ^ (y * 73)) & 31) as i32) * 3 - 45;
                 let r = (175 + (x as i32 * 40) / w as i32 + detail).clamp(0, 255) as u8;
                 let g = (115 + (y as i32 * 70) / h as i32 + detail / 2).clamp(0, 255) as u8;
-                let b =
-                    (95 + ((x + y) as i32 * 30) / (w + h) as i32 + detail / 3).clamp(0, 255) as u8;
+                let b = (95 + ((x + y) as i32 * 30) / (w + h) as i32 + detail / 3).clamp(0, 255) as u8;
                 let i = ((y * w + x) * 4) as usize;
                 img[i] = r;
                 img[i + 1] = g;
@@ -1031,8 +1073,12 @@ mod tests {
     /// pixel permutation (identical palette, displaced clouds). `wrong_palette` keeps the exact
     /// same cloud geometry aligned but swaps in a magenta/orange palette.
     fn make_cloud_sky(w: u32, h: u32, shift_x: i32, wrong_palette: bool) -> Vec<u8> {
-        const CENTERS: [(f32, f32, f32); 4] =
-            [(16.0, 14.0, 13.0), (42.0, 26.0, 11.0), (24.0, 46.0, 12.0), (52.0, 50.0, 9.0)];
+        const CENTERS: [(f32, f32, f32); 4] = [
+            (16.0, 14.0, 13.0),
+            (42.0, 26.0, 11.0),
+            (24.0, 46.0, 12.0),
+            (52.0, 50.0, 9.0),
+        ];
         let (sky, cloud) = if wrong_palette {
             ([222.0, 92.0, 52.0], [246.0, 214.0, 78.0])
         } else {
@@ -1051,8 +1097,7 @@ mod tests {
                 let detail = ((((sx as u32 * 29) ^ (y * 41)) & 15) as i32 - 7) as f32;
                 let i = ((y * w + x) * 4) as usize;
                 for ch in 0..3 {
-                    img[i + ch] =
-                        (sky[ch] + (cloud[ch] - sky[ch]) * c + detail).clamp(0.0, 255.0) as u8;
+                    img[i + ch] = (sky[ch] + (cloud[ch] - sky[ch]) * c + detail).clamp(0.0, 255.0) as u8;
                 }
                 img[i + 3] = 255;
             }
@@ -1061,7 +1106,10 @@ mod tests {
     }
 
     fn overall_score(got: &[u8], refer: &[u8]) -> RegionParity {
-        analyze_parity(64, 64, got, refer, &ISLAND_REGIONS[..1]).overall().unwrap().clone()
+        analyze_parity(64, 64, got, refer, &ISLAND_REGIONS[..1])
+            .overall()
+            .unwrap()
+            .clone()
     }
 
     #[test]
@@ -1127,7 +1175,11 @@ mod tests {
     fn identical_image_scores_100() {
         let img = make_colorful_image(64, 64);
         let all = overall_score(&img, &img);
-        assert!((all.score_100 - 100.0).abs() < 1e-4, "identical scored {}", all.score_100);
+        assert!(
+            (all.score_100 - 100.0).abs() < 1e-4,
+            "identical scored {}",
+            all.score_100
+        );
         assert!((all.hist_sim - 1.0).abs() < 1e-9, "identical hist_sim {}", all.hist_sim);
         assert!((all.luma_delta).abs() < 1e-9);
         assert!((all.chroma_ratio - 1.0).abs() < 1e-6);
@@ -1138,8 +1190,7 @@ mod tests {
         let refer = make_colorful_image(64, 64);
         let mut grey = refer.clone();
         for px in grey.chunks_exact_mut(4) {
-            let luma =
-                (0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2])).round() as u8;
+            let luma = (0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2])).round() as u8;
             px[0] = luma;
             px[1] = luma;
             px[2] = luma;
@@ -1170,7 +1221,11 @@ mod tests {
         }
         let identical = overall_score(&refer, &refer);
         let darkened = overall_score(&dark, &refer);
-        assert!(darkened.luma_delta < -55.0, "expected ~-60 luma_delta, got {}", darkened.luma_delta);
+        assert!(
+            darkened.luma_delta < -55.0,
+            "expected ~-60 luma_delta, got {}",
+            darkened.luma_delta
+        );
         assert!(
             identical.score_100 - darkened.score_100 >= 15.0,
             "darkening drop {:.2}pp < 15pp (identical={:.2} darkened={:.2} dLuma={:.1} hist_sim={:.3} dE={:.1})",
@@ -1189,9 +1244,7 @@ mod tests {
         // Start far away on every axis the score measures: desaturated and darkened.
         let mut base = refer.clone();
         for px in base.chunks_exact_mut(4) {
-            let luma = ((0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2]))
-                .round()
-                - 40.0)
+            let luma = ((0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2])).round() - 40.0)
                 .clamp(0.0, 255.0) as u8;
             px[0] = luma;
             px[1] = luma;
@@ -1200,12 +1253,13 @@ mod tests {
         let mut scores = Vec::new();
         for t in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
             let mut got = base.clone();
-            for ((gpx, bpx), rpx) in
-                got.chunks_exact_mut(4).zip(base.chunks_exact(4)).zip(refer.chunks_exact(4))
+            for ((gpx, bpx), rpx) in got
+                .chunks_exact_mut(4)
+                .zip(base.chunks_exact(4))
+                .zip(refer.chunks_exact(4))
             {
                 for ch in 0..3 {
-                    gpx[ch] =
-                        (f32::from(bpx[ch]) * (1.0 - t) + f32::from(rpx[ch]) * t).round() as u8;
+                    gpx[ch] = (f32::from(bpx[ch]) * (1.0 - t) + f32::from(rpx[ch]) * t).round() as u8;
                 }
             }
             scores.push(overall_score(&got, &refer).score_100);

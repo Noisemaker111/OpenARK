@@ -4,8 +4,8 @@ use std::fmt;
 use std::path::Path;
 
 use crate::abi::{
-    FnPayloadApiVersion, FnPayloadAttach, FnPayloadDetach, HostContext, ARK_HOTRELOAD_ABI_VERSION,
-    ARK_HOTRELOAD_OK, SYM_PAYLOAD_API_VERSION, SYM_PAYLOAD_ATTACH, SYM_PAYLOAD_DETACH,
+    FnPayloadApiVersion, FnPayloadAttach, FnPayloadDetach, HostContext, ARK_HOTRELOAD_ABI_VERSION, ARK_HOTRELOAD_OK,
+    SYM_PAYLOAD_API_VERSION, SYM_PAYLOAD_ATTACH, SYM_PAYLOAD_DETACH,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,11 +94,7 @@ mod os {
     }
 
     pub unsafe fn open(path: &Path) -> Result<*mut c_void, String> {
-        let wide: Vec<u16> = path
-            .as_os_str()
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
         let h = LoadLibraryW(wide.as_ptr());
         if h.is_null() {
             return Err(format!("Win32 LoadLibraryW error {}", GetLastError()));
@@ -149,8 +145,7 @@ mod os {
     }
 
     pub unsafe fn open(path: &Path) -> Result<*mut c_void, String> {
-        let c = CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| "path contains interior NUL byte".to_string())?;
+        let c = CString::new(path.as_os_str().as_bytes()).map_err(|_| "path contains interior NUL byte".to_string())?;
         let h = dlopen(c.as_ptr(), RTLD_NOW | RTLD_LOCAL);
         if h.is_null() {
             return Err(last_dlerror());
@@ -192,12 +187,10 @@ impl PayloadBackend for NativeBackend {
             BackendError::MissingSymbol { symbol: name }
         };
 
-        let ver_ptr = unsafe { os::sym(raw, SYM_PAYLOAD_API_VERSION) }
-            .ok_or_else(|| resolve_err(SYM_PAYLOAD_API_VERSION))?;
-        let attach_ptr = unsafe { os::sym(raw, SYM_PAYLOAD_ATTACH) }
-            .ok_or_else(|| resolve_err(SYM_PAYLOAD_ATTACH))?;
-        let detach_ptr = unsafe { os::sym(raw, SYM_PAYLOAD_DETACH) }
-            .ok_or_else(|| resolve_err(SYM_PAYLOAD_DETACH))?;
+        let ver_ptr =
+            unsafe { os::sym(raw, SYM_PAYLOAD_API_VERSION) }.ok_or_else(|| resolve_err(SYM_PAYLOAD_API_VERSION))?;
+        let attach_ptr = unsafe { os::sym(raw, SYM_PAYLOAD_ATTACH) }.ok_or_else(|| resolve_err(SYM_PAYLOAD_ATTACH))?;
+        let detach_ptr = unsafe { os::sym(raw, SYM_PAYLOAD_DETACH) }.ok_or_else(|| resolve_err(SYM_PAYLOAD_DETACH))?;
 
         let api_version_fn: FnPayloadApiVersion = unsafe { std::mem::transmute(ver_ptr) };
         let actual_ver = unsafe { api_version_fn() };

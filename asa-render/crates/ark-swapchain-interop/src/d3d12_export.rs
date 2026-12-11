@@ -11,8 +11,8 @@
 //!   via [`OwnedWin32Handle`] (`0` handle leaks).
 
 use crate::{
-    validate_buffer_count, validate_surface_dims, AdapterLuid, InteropError, InteropFormat,
-    InteropResult, OwnedWin32Handle, SharedHandleKind, SlateCompositeHandoff,
+    validate_buffer_count, validate_surface_dims, AdapterLuid, InteropError, InteropFormat, InteropResult,
+    OwnedWin32Handle, SharedHandleKind, SlateCompositeHandoff,
 };
 
 /// Descriptor for a D3D12 alpha-cleared Slate overlay surface.
@@ -143,20 +143,14 @@ impl D3d12ExportSet {
                 resize_epoch,
                 slot_index: i,
                 direct_swapchain_share: true,
-                handle: OwnedWin32Handle::new_mock(
-                    base_handle + 1 + i as isize,
-                    SharedHandleKind::D3d12Resource,
-                )?,
+                handle: OwnedWin32Handle::new_mock(base_handle + 1 + i as isize, SharedHandleKind::D3d12Resource)?,
             });
         }
 
         let timeline_fence = ExportedD3d12Fence {
             adapter_luid,
             initial_value: 0,
-            handle: OwnedWin32Handle::new_mock(
-                base_handle + 100,
-                SharedHandleKind::D3d12Fence,
-            )?,
+            handle: OwnedWin32Handle::new_mock(base_handle + 100, SharedHandleKind::D3d12Fence)?,
         };
 
         Ok(Self {
@@ -169,11 +163,7 @@ impl D3d12ExportSet {
     }
 
     /// Verifies that this export set matches `expected_epoch` and returns the requested backbuffer slot.
-    pub fn backbuffer_for_epoch(
-        &self,
-        expected_epoch: u64,
-        slot_index: u32,
-    ) -> InteropResult<&ExportedD3d12Surface> {
+    pub fn backbuffer_for_epoch(&self, expected_epoch: u64, slot_index: u32) -> InteropResult<&ExportedD3d12Surface> {
         if self.resize_epoch != expected_epoch {
             return Err(InteropError::ResizeEpochStale {
                 expected: expected_epoch,
@@ -196,9 +186,7 @@ pub fn generate_slate_test_pattern_rgba8(width: u32, height: u32, seed: u8) -> V
     for y in 0..height {
         for x in 0..width {
             let idx = ((y * width + x) * 4) as usize;
-            let rgba: [u8; 4] = if x == cx && y.abs_diff(cy) <= 6
-                || y == cy && x.abs_diff(cx) <= 6
-            {
+            let rgba: [u8; 4] = if x == cx && y.abs_diff(cy) <= 6 || y == cy && x.abs_diff(cx) <= 6 {
                 // Crisp opaque white center crosshair
                 [255, 255, 255, 255]
             } else if x >= 4 && x < 20 && y >= 4 && y < 20 {
@@ -230,28 +218,23 @@ pub mod win32 {
     use windows::Win32::Foundation::{GENERIC_ALL, LUID};
     use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_11_0;
     use windows::Win32::Graphics::Direct3D12::{
-        D3D12CreateDevice, ID3D12CommandAllocator, ID3D12CommandList, ID3D12CommandQueue,
-        ID3D12DescriptorHeap, ID3D12Device, ID3D12DeviceChild, ID3D12Fence,
-        ID3D12GraphicsCommandList, ID3D12Resource, D3D12_CLEAR_VALUE, D3D12_CLEAR_VALUE_0,
-        D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_QUEUE_DESC, D3D12_COMMAND_QUEUE_FLAG_NONE,
-        D3D12_COMMAND_QUEUE_PRIORITY_NORMAL, D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
-        D3D12_DESCRIPTOR_HEAP_DESC, D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
-        D3D12_DESCRIPTOR_HEAP_TYPE_RTV, D3D12_FENCE_FLAG_NONE, D3D12_FENCE_FLAG_SHARED,
-        D3D12_HEAP_FLAG_NONE, D3D12_HEAP_FLAG_SHARED, D3D12_HEAP_PROPERTIES,
-        D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK, D3D12_HEAP_TYPE_UPLOAD,
-        D3D12_MEMORY_POOL_UNKNOWN, D3D12_PLACED_SUBRESOURCE_FOOTPRINT, D3D12_RESOURCE_BARRIER,
-        D3D12_RESOURCE_BARRIER_0, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-        D3D12_RESOURCE_BARRIER_FLAG_NONE, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
-        D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER,
+        D3D12CreateDevice, ID3D12CommandAllocator, ID3D12CommandList, ID3D12CommandQueue, ID3D12DescriptorHeap,
+        ID3D12Device, ID3D12DeviceChild, ID3D12Fence, ID3D12GraphicsCommandList, ID3D12Resource, D3D12_CLEAR_VALUE,
+        D3D12_CLEAR_VALUE_0, D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_QUEUE_DESC, D3D12_COMMAND_QUEUE_FLAG_NONE,
+        D3D12_COMMAND_QUEUE_PRIORITY_NORMAL, D3D12_CPU_PAGE_PROPERTY_UNKNOWN, D3D12_DESCRIPTOR_HEAP_DESC,
+        D3D12_DESCRIPTOR_HEAP_FLAG_NONE, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, D3D12_FENCE_FLAG_NONE,
+        D3D12_FENCE_FLAG_SHARED, D3D12_HEAP_FLAG_NONE, D3D12_HEAP_FLAG_SHARED, D3D12_HEAP_PROPERTIES,
+        D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK, D3D12_HEAP_TYPE_UPLOAD, D3D12_MEMORY_POOL_UNKNOWN,
+        D3D12_PLACED_SUBRESOURCE_FOOTPRINT, D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0,
+        D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, D3D12_RESOURCE_BARRIER_FLAG_NONE,
+        D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER,
         D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
-        D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, D3D12_RESOURCE_FLAG_NONE,
-        D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST,
-        D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_GENERIC_READ,
-        D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET,
-        D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_SUBRESOURCE_FOOTPRINT,
-        D3D12_TEXTURE_COPY_LOCATION, D3D12_TEXTURE_COPY_LOCATION_0,
-        D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-        D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_TEXTURE_LAYOUT_UNKNOWN,
+        D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATES,
+        D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE,
+        D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_RENDER_TARGET,
+        D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_SUBRESOURCE_FOOTPRINT, D3D12_TEXTURE_COPY_LOCATION,
+        D3D12_TEXTURE_COPY_LOCATION_0, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+        D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, D3D12_TEXTURE_LAYOUT_UNKNOWN,
     };
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT, DXGI_SAMPLE_DESC};
     use windows::Win32::Graphics::Dxgi::{
@@ -259,12 +242,10 @@ pub mod win32 {
         DXGI_CREATE_FACTORY_FLAGS,
     };
 
-    use super::{
-        D3d12ExportSet, D3d12SlateSurfaceDesc, ExportedD3d12Fence, ExportedD3d12Surface,
-    };
+    use super::{D3d12ExportSet, D3d12SlateSurfaceDesc, ExportedD3d12Fence, ExportedD3d12Surface};
     use crate::{
-        validate_buffer_count, validate_surface_dims, AdapterLuid, InteropError, InteropFormat,
-        InteropResult, OwnedWin32Handle, SharedHandleKind,
+        validate_buffer_count, validate_surface_dims, AdapterLuid, InteropError, InteropFormat, InteropResult,
+        OwnedWin32Handle, SharedHandleKind,
     };
 
     #[inline]
@@ -305,8 +286,7 @@ pub mod win32 {
     impl LiveD3d12SharedFence {
         /// Signals `value` on `queue`.
         pub fn signal_on_queue(&self, queue: &ID3D12CommandQueue, value: u64) -> InteropResult<()> {
-            unsafe { queue.Signal(&self.fence, value) }
-                .map_err(|e| map_hresult("ID3D12CommandQueue::Signal", e))
+            unsafe { queue.Signal(&self.fence, value) }.map_err(|e| map_hresult("ID3D12CommandQueue::Signal", e))
         }
 
         /// Reads the latest GPU-completed timeline value.
@@ -346,13 +326,9 @@ pub mod win32 {
             DepthOrArraySize: 1,
             MipLevels: 1,
             Format: DXGI_FORMAT(desc.format.as_dxgi() as i32),
-            SampleDesc: DXGI_SAMPLE_DESC {
-                Count: 1,
-                Quality: 0,
-            },
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
             Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
-            Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET
-                | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS,
         };
 
         let clear_value = D3D12_CLEAR_VALUE {
@@ -385,14 +361,11 @@ pub mod win32 {
             .cast()
             .map_err(|e| map_hresult("ID3D12Resource::cast<ID3D12DeviceChild>", e))?;
 
-        let raw_handle = unsafe {
-            device.CreateSharedHandle(&child, None, GENERIC_ALL.0, PCWSTR::null())
-        }
-        .map_err(|e| map_hresult("ID3D12Device::CreateSharedHandle(Texture)", e))?;
+        let raw_handle = unsafe { device.CreateSharedHandle(&child, None, GENERIC_ALL.0, PCWSTR::null()) }
+            .map_err(|e| map_hresult("ID3D12Device::CreateSharedHandle(Texture)", e))?;
 
-        let owned = unsafe {
-            OwnedWin32Handle::from_raw_win32(raw_handle.0 as isize, SharedHandleKind::D3d12Resource)
-        }?;
+        let owned =
+            unsafe { OwnedWin32Handle::from_raw_win32(raw_handle.0 as isize, SharedHandleKind::D3d12Resource) }?;
 
         Ok(LiveD3d12SharedTexture {
             resource,
@@ -424,8 +397,7 @@ pub mod win32 {
         let adapter_luid = query_d3d12_adapter_luid(device)?;
         D3d12ExportSet::verify_luid(expected_luid, adapter_luid)?;
 
-        let sc_desc = unsafe { swapchain.GetDesc1() }
-            .map_err(|e| map_hresult("IDXGISwapChain3::GetDesc1", e))?;
+        let sc_desc = unsafe { swapchain.GetDesc1() }.map_err(|e| map_hresult("IDXGISwapChain3::GetDesc1", e))?;
         validate_surface_dims(sc_desc.Width, sc_desc.Height)?;
         validate_buffer_count(sc_desc.BufferCount)?;
         let format = InteropFormat::from_dxgi(sc_desc.Format.0 as u32)
@@ -433,20 +405,16 @@ pub mod win32 {
 
         let mut out = Vec::with_capacity(sc_desc.BufferCount as usize);
         for slot in 0..sc_desc.BufferCount {
-            let bb: ID3D12Resource = unsafe { swapchain.GetBuffer(slot) }
-                .map_err(|e| map_hresult("IDXGISwapChain3::GetBuffer", e))?;
+            let bb: ID3D12Resource =
+                unsafe { swapchain.GetBuffer(slot) }.map_err(|e| map_hresult("IDXGISwapChain3::GetBuffer", e))?;
             let child: ID3D12DeviceChild = bb
                 .cast()
                 .map_err(|e| map_hresult("BackBuffer::cast<ID3D12DeviceChild>", e))?;
 
-            match unsafe { device.CreateSharedHandle(&child, None, GENERIC_ALL.0, PCWSTR::null()) }
-            {
+            match unsafe { device.CreateSharedHandle(&child, None, GENERIC_ALL.0, PCWSTR::null()) } {
                 Ok(raw_handle) => {
                     let owned = unsafe {
-                        OwnedWin32Handle::from_raw_win32(
-                            raw_handle.0 as isize,
-                            SharedHandleKind::D3d12Resource,
-                        )
+                        OwnedWin32Handle::from_raw_win32(raw_handle.0 as isize, SharedHandleKind::D3d12Resource)
                     }?;
                     out.push(LiveD3d12SharedTexture {
                         resource: bb,
@@ -502,14 +470,10 @@ pub mod win32 {
             .cast()
             .map_err(|e| map_hresult("ID3D12Fence::cast<ID3D12DeviceChild>", e))?;
 
-        let raw_handle = unsafe {
-            device.CreateSharedHandle(&child, None, GENERIC_ALL.0, PCWSTR::null())
-        }
-        .map_err(|e| map_hresult("ID3D12Device::CreateSharedHandle(Fence)", e))?;
+        let raw_handle = unsafe { device.CreateSharedHandle(&child, None, GENERIC_ALL.0, PCWSTR::null()) }
+            .map_err(|e| map_hresult("ID3D12Device::CreateSharedHandle(Fence)", e))?;
 
-        let owned = unsafe {
-            OwnedWin32Handle::from_raw_win32(raw_handle.0 as isize, SharedHandleKind::D3d12Fence)
-        }?;
+        let owned = unsafe { OwnedWin32Handle::from_raw_win32(raw_handle.0 as isize, SharedHandleKind::D3d12Fence) }?;
 
         Ok(LiveD3d12SharedFence {
             fence,
@@ -536,16 +500,14 @@ pub mod win32 {
         /// Picks the first non-software hardware adapter (or a specific `target_luid` if supplied)
         /// and initializes a headless D3D12 device + direct command queue.
         pub fn new_hardware(target_luid: Option<AdapterLuid>) -> InteropResult<Self> {
-            let factory: IDXGIFactory4 =
-                unsafe { CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)) }
-                    .map_err(|e| map_hresult("CreateDXGIFactory2", e))?;
+            let factory: IDXGIFactory4 = unsafe { CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)) }
+                .map_err(|e| map_hresult("CreateDXGIFactory2", e))?;
 
             let mut chosen: Option<(IDXGIAdapter1, AdapterLuid, String)> = None;
             let mut idx = 0u32;
             while let Ok(adapter) = unsafe { factory.EnumAdapters1(idx) } {
                 idx += 1;
-                let desc = unsafe { adapter.GetDesc1() }
-                    .map_err(|e| map_hresult("IDXGIAdapter1::GetDesc1", e))?;
+                let desc = unsafe { adapter.GetDesc1() }.map_err(|e| map_hresult("IDXGIAdapter1::GetDesc1", e))?;
                 if (desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32)) != 0 {
                     continue;
                 }
@@ -568,8 +530,7 @@ pub mod win32 {
                 break;
             }
 
-            let (adapter, expected_luid, adapter_name) =
-                chosen.ok_or(InteropError::DeviceRemoved)?;
+            let (adapter, expected_luid, adapter_name) = chosen.ok_or(InteropError::DeviceRemoved)?;
 
             let mut device: Option<ID3D12Device> = None;
             unsafe { D3D12CreateDevice(&adapter, D3D_FEATURE_LEVEL_11_0, &mut device) }
@@ -592,12 +553,10 @@ pub mod win32 {
                 unsafe { device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT) }
                     .map_err(|e| map_hresult("ID3D12Device::CreateCommandAllocator", e))?;
 
-            let cmd_list: ID3D12GraphicsCommandList = unsafe {
-                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
-            }
-            .map_err(|e| map_hresult("ID3D12Device::CreateCommandList", e))?;
-            unsafe { cmd_list.Close() }
-                .map_err(|e| map_hresult("ID3D12GraphicsCommandList::Close", e))?;
+            let cmd_list: ID3D12GraphicsCommandList =
+                unsafe { device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None) }
+                    .map_err(|e| map_hresult("ID3D12Device::CreateCommandList", e))?;
+            unsafe { cmd_list.Close() }.map_err(|e| map_hresult("ID3D12GraphicsCommandList::Close", e))?;
 
             Ok(Self {
                 device,
@@ -644,10 +603,7 @@ pub mod win32 {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: DXGI_FORMAT(0),
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                 Flags: D3D12_RESOURCE_FLAG_NONE,
             };
@@ -718,8 +674,7 @@ pub mod win32 {
                         },
                     },
                 };
-                self.cmd_list
-                    .CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None);
+                self.cmd_list.CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None);
                 // Release the cloned COM refs inside ManuallyDrop copy locations.
                 let mut dst_loc = dst_loc;
                 let mut src_loc = src_loc;
@@ -737,21 +692,14 @@ pub mod win32 {
                     .map_err(|e| map_hresult("ID3D12GraphicsCommandList::Close", e))?;
 
                 let lists: [Option<ID3D12CommandList>; 1] = [Some(
-                    self.cmd_list
-                        .cast()
-                        .map_err(|e| map_hresult("CommandList::cast", e))?,
+                    self.cmd_list.cast().map_err(|e| map_hresult("CommandList::cast", e))?,
                 )];
                 self.queue.ExecuteCommandLists(&lists);
                 fence.signal_on_queue(&self.queue, signal_value)?;
 
                 // Keep `upload_buf` alive until D3D12 copy completes on the GPU before dropping it.
-                let event = windows::Win32::System::Threading::CreateEventW(
-                    None,
-                    false,
-                    false,
-                    PCWSTR::null(),
-                )
-                .map_err(|e| map_hresult("CreateEventW", e))?;
+                let event = windows::Win32::System::Threading::CreateEventW(None, false, false, PCWSTR::null())
+                    .map_err(|e| map_hresult("CreateEventW", e))?;
                 fence
                     .fence
                     .SetEventOnCompletion(signal_value, event)
@@ -793,10 +741,7 @@ pub mod win32 {
                 DepthOrArraySize: 1,
                 MipLevels: 1,
                 Format: DXGI_FORMAT(0),
-                SampleDesc: DXGI_SAMPLE_DESC {
-                    Count: 1,
-                    Quality: 0,
-                },
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
                 Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
                 Flags: D3D12_RESOURCE_FLAG_NONE,
             };
@@ -814,9 +759,8 @@ pub mod win32 {
             .map_err(|e| map_hresult("ID3D12Device::CreateCommittedResource(Readback)", e))?;
             let rb_buf = rb_buf.ok_or(InteropError::NullHandle)?;
 
-            let done_fence: ID3D12Fence =
-                unsafe { self.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
-                    .map_err(|e| map_hresult("ID3D12Device::CreateFence(Readback)", e))?;
+            let done_fence: ID3D12Fence = unsafe { self.device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
+                .map_err(|e| map_hresult("ID3D12Device::CreateFence(Readback)", e))?;
 
             unsafe {
                 self.queue
@@ -857,8 +801,7 @@ pub mod win32 {
                     Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
                     Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 },
                 };
-                self.cmd_list
-                    .CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None);
+                self.cmd_list.CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None);
                 let mut dst_loc = dst_loc;
                 let mut src_loc = src_loc;
                 core::mem::ManuallyDrop::drop(&mut dst_loc.pResource);
@@ -875,22 +818,15 @@ pub mod win32 {
                     .map_err(|e| map_hresult("ID3D12GraphicsCommandList::Close", e))?;
 
                 let lists: [Option<ID3D12CommandList>; 1] = [Some(
-                    self.cmd_list
-                        .cast()
-                        .map_err(|e| map_hresult("CommandList::cast", e))?,
+                    self.cmd_list.cast().map_err(|e| map_hresult("CommandList::cast", e))?,
                 )];
                 self.queue.ExecuteCommandLists(&lists);
                 self.queue
                     .Signal(&done_fence, 1)
                     .map_err(|e| map_hresult("ID3D12CommandQueue::Signal(Readback)", e))?;
 
-                let event = windows::Win32::System::Threading::CreateEventW(
-                    None,
-                    false,
-                    false,
-                    PCWSTR::null(),
-                )
-                .map_err(|e| map_hresult("CreateEventW", e))?;
+                let event = windows::Win32::System::Threading::CreateEventW(None, false, false, PCWSTR::null())
+                    .map_err(|e| map_hresult("CreateEventW", e))?;
                 done_fence
                     .SetEventOnCompletion(1, event)
                     .map_err(|e| map_hresult("ID3D12Fence::SetEventOnCompletion", e))?;
@@ -945,12 +881,10 @@ pub mod win32 {
                         .map_err(|e| map_hresult("CreateCommandAllocator(PresentCopier)", e))?;
                 allocators.push(alloc);
             }
-            let cmd_list: ID3D12GraphicsCommandList = unsafe {
-                device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocators[0], None)
-            }
-            .map_err(|e| map_hresult("CreateCommandList(PresentCopier)", e))?;
-            unsafe { cmd_list.Close() }
-                .map_err(|e| map_hresult("CommandList::Close(PresentCopier)", e))?;
+            let cmd_list: ID3D12GraphicsCommandList =
+                unsafe { device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocators[0], None) }
+                    .map_err(|e| map_hresult("CreateCommandList(PresentCopier)", e))?;
+            unsafe { cmd_list.Close() }.map_err(|e| map_hresult("CommandList::Close(PresentCopier)", e))?;
 
             let heap_desc = D3D12_DESCRIPTOR_HEAP_DESC {
                 Type: D3D12_DESCRIPTOR_HEAP_TYPE_RTV,
@@ -958,15 +892,12 @@ pub mod win32 {
                 Flags: D3D12_DESCRIPTOR_HEAP_FLAG_NONE,
                 NodeMask: 0,
             };
-            let rtv_heap: ID3D12DescriptorHeap =
-                unsafe { device.CreateDescriptorHeap(&heap_desc) }
-                    .map_err(|e| map_hresult("CreateDescriptorHeap(RTV)", e))?;
+            let rtv_heap: ID3D12DescriptorHeap = unsafe { device.CreateDescriptorHeap(&heap_desc) }
+                .map_err(|e| map_hresult("CreateDescriptorHeap(RTV)", e))?;
             let rtv_stride =
-                unsafe { device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) }
-                    as usize;
-            let ring_fence: ID3D12Fence =
-                unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
-                    .map_err(|e| map_hresult("CreateFence(PresentCopier)", e))?;
+                unsafe { device.GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV) } as usize;
+            let ring_fence: ID3D12Fence = unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
+                .map_err(|e| map_hresult("CreateFence(PresentCopier)", e))?;
 
             Ok(Self {
                 device: device.clone(),
@@ -1004,10 +935,7 @@ pub mod win32 {
                 self.cmd_list
                     .Close()
                     .map_err(|e| map_hresult("CommandList::Close", e))?;
-                let list: ID3D12CommandList = self
-                    .cmd_list
-                    .cast()
-                    .map_err(|e| map_hresult("CommandList::cast", e))?;
+                let list: ID3D12CommandList = self.cmd_list.cast().map_err(|e| map_hresult("CommandList::cast", e))?;
                 let lists = [Some(list)];
                 queue.ExecuteCommandLists(&lists);
                 self.ring_seq += 1;
@@ -1023,15 +951,8 @@ pub mod win32 {
             if unsafe { self.ring_fence.GetCompletedValue() } >= target {
                 return Ok(());
             }
-            let event = unsafe {
-                windows::Win32::System::Threading::CreateEventW(
-                    None,
-                    false,
-                    false,
-                    PCWSTR::null(),
-                )
-            }
-            .map_err(|e| map_hresult("CreateEventW(Ring)", e))?;
+            let event = unsafe { windows::Win32::System::Threading::CreateEventW(None, false, false, PCWSTR::null()) }
+                .map_err(|e| map_hresult("CreateEventW(Ring)", e))?;
             let set_res = unsafe { self.ring_fence.SetEventOnCompletion(target, event) };
             if set_res.is_ok() {
                 unsafe { windows::Win32::System::Threading::WaitForSingleObject(event, timeout_ms) };
@@ -1119,20 +1040,12 @@ pub mod win32 {
                         D3D12_RESOURCE_STATE_COMMON,
                         D3D12_RESOURCE_STATE_COPY_SOURCE,
                     ),
-                    transition_barrier(
-                        backbuffer,
-                        D3D12_RESOURCE_STATE_PRESENT,
-                        D3D12_RESOURCE_STATE_COPY_DEST,
-                    ),
+                    transition_barrier(backbuffer, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_DEST),
                 ];
                 emit_transition_barriers(&self.cmd_list, &mut pre);
                 self.cmd_list.CopyResource(backbuffer, composite_source);
                 let mut post = [
-                    transition_barrier(
-                        backbuffer,
-                        D3D12_RESOURCE_STATE_COPY_DEST,
-                        D3D12_RESOURCE_STATE_PRESENT,
-                    ),
+                    transition_barrier(backbuffer, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT),
                     transition_barrier(
                         composite_source,
                         D3D12_RESOURCE_STATE_COPY_SOURCE,
@@ -1159,8 +1072,7 @@ pub mod win32 {
             unsafe {
                 let mut rtv = self.rtv_heap.GetCPUDescriptorHandleForHeapStart();
                 rtv.ptr += (rtv_slot as usize % 4) * self.rtv_stride;
-                self.device
-                    .CreateRenderTargetView(backbuffer, None, rtv);
+                self.device.CreateRenderTargetView(backbuffer, None, rtv);
                 let mut to_rt = [transition_barrier(
                     backbuffer,
                     D3D12_RESOURCE_STATE_PRESENT,
@@ -1200,10 +1112,7 @@ pub mod win32 {
     }
 
     /// Submits transition barriers on `cmd_list` and releases every cloned `ID3D12Resource` COM ref.
-    unsafe fn emit_transition_barriers(
-        cmd_list: &ID3D12GraphicsCommandList,
-        barriers: &mut [D3D12_RESOURCE_BARRIER],
-    ) {
+    unsafe fn emit_transition_barriers(cmd_list: &ID3D12GraphicsCommandList, barriers: &mut [D3D12_RESOURCE_BARRIER]) {
         unsafe {
             cmd_list.ResourceBarrier(barriers);
             for barrier in barriers {

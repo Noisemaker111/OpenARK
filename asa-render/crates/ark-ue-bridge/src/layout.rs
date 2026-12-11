@@ -328,6 +328,9 @@ mod tests {
         assert_eq!(l.landscape_comp_section_base_y - l.landscape_comp_section_base_x, 4);
         assert_eq!(l.landscape_comp_size_quads - l.landscape_comp_section_base_y, 4);
         assert_eq!(l.landscape_comp_subsection_size_quads - l.landscape_comp_size_quads, 4);
-        assert_eq!(l.landscape_comp_num_subsections - l.landscape_comp_subsection_size_quads, 4);
+        assert_eq!(
+            l.landscape_comp_num_subsections - l.landscape_comp_subsection_size_quads,
+            4
+        );
     }
 }

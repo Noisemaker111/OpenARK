@@ -23,22 +23,19 @@ pub use nanite::{
 
 pub use ism::{read_fname, read_ism_batch, read_ism_cull_distances, read_object_name};
 pub use landscape::{
-    diagnose_chaos_heightfield, read_chaos_heightfield_mesh, read_chaos_heightfield_mesh_step,
-    read_landscape_tile_mesh,
+    diagnose_chaos_heightfield, read_chaos_heightfield_mesh, read_chaos_heightfield_mesh_step, read_landscape_tile_mesh,
 };
 pub use material_vt::{
-    diagnose_texture2d, expected_mip_bytes, morton_encode_2d, read_texture2d_mip,
-    read_texture2d_mip_ex, read_virtual_texture_mip, resolve_material, resolve_pixel_format,
-    vt_get_tile_offset,
+    diagnose_texture2d, expected_mip_bytes, morton_encode_2d, read_texture2d_mip, read_texture2d_mip_ex,
+    read_virtual_texture_mip, resolve_material, resolve_pixel_format, vt_get_tile_offset,
 };
 pub use skeletal::{
-    read_leader_pose_binding, read_leader_pose_bones, read_skeletal_mesh_materials,
-    read_skeletal_ref_bases_inv_matrix, resolve_weak_object, skeletal_mesh_skinned_data,
-    skeletal_mesh_triangles,
+    read_leader_pose_binding, read_leader_pose_bones, read_skeletal_mesh_materials, read_skeletal_ref_bases_inv_matrix,
+    resolve_weak_object, skeletal_mesh_skinned_data, skeletal_mesh_triangles,
 };
 pub use static_mesh::{
-    decimate_mesh_far_lod, read_override_materials, read_static_mesh_materials,
-    static_mesh_lod_pair, static_mesh_triangles,
+    decimate_mesh_far_lod, read_override_materials, read_static_mesh_materials, static_mesh_lod_pair,
+    static_mesh_triangles,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,10 +88,18 @@ pub fn diagnose_nanite_mesh(meta: &NaniteResourcesMeta) -> Option<String> {
         return Some(nanite::NaniteFallbackReason::NaniteResourcesPtrNull.to_string());
     }
     if !meta.has_nanite_data() {
-        return Some(meta.diagnose_missing_data().expect("no-nanite-data meta must diagnose").to_string());
+        return Some(
+            meta.diagnose_missing_data()
+                .expect("no-nanite-data meta must diagnose")
+                .to_string(),
+        );
     }
     if !meta.has_resident_root_data() && !meta.has_resident_streamable_pages() {
-        return Some(meta.diagnose_missing_data().expect("non-resident meta must diagnose").to_string());
+        return Some(
+            meta.diagnose_missing_data()
+                .expect("non-resident meta must diagnose")
+                .to_string(),
+        );
     }
     None
 }
@@ -121,7 +126,6 @@ pub struct SkeletalMeshData {
     pub material_ptrs: Vec<u64>,
     pub has_skin_weights: bool,
 }
-
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct MeshBuffers {
@@ -228,12 +232,7 @@ fn array_data(reader: &impl MemoryReader, field: u64) -> Option<u64> {
     }
 }
 
-fn position_buffer(
-    reader: &impl MemoryReader,
-    storage: u64,
-    positions: u64,
-    count: usize,
-) -> Option<u64> {
+fn position_buffer(reader: &impl MemoryReader, storage: u64, positions: u64, count: usize) -> Option<u64> {
     // FPositionVertexBuffer::AllocateData (0x03430C10) constructs
     // TStaticMeshVertexData<FVector3f> with its CPU array at +0x10.
     let object = reader.read_u64(storage)?;
@@ -462,11 +461,7 @@ pub fn compute_mikkt_tangents(
             let cz = n[0] * ty - n[1] * tx;
             let b = tan2[i];
             let handed = cx * b[0] + cy * b[1] + cz * b[2];
-            let sign_w = if handed.is_finite() && handed < 0.0 {
-                -1.0
-            } else {
-                1.0
-            };
+            let sign_w = if handed.is_finite() && handed < 0.0 { -1.0 } else { 1.0 };
             out.push([tx, ty, tz, sign_w]);
         } else {
             out.push(orthonormal_tangent(n));

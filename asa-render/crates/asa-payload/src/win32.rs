@@ -137,12 +137,7 @@ extern "system" {
     pub fn GetProcAddress(h: HMODULE, name: LPCSTR) -> *const c_void;
     pub fn SetEnvironmentVariableA(name: LPCSTR, val: LPCSTR) -> BOOL;
     pub fn LocalFree(ptr: PVOID) -> PVOID;
-    pub fn CreateWaitableTimerExW(
-        sec: PVOID,
-        name: LPCWSTR,
-        flags: DWORD,
-        access: DWORD,
-    ) -> HANDLE;
+    pub fn CreateWaitableTimerExW(sec: PVOID, name: LPCWSTR, flags: DWORD, access: DWORD) -> HANDLE;
     pub fn SetWaitableTimer(
         timer: HANDLE,
         due_time: *const i64,
@@ -152,17 +147,8 @@ extern "system" {
         resume: BOOL,
     ) -> BOOL;
     pub fn WaitForSingleObject(h: HANDLE, ms: DWORD) -> DWORD;
-    pub fn VirtualQuery(
-        addr: *const c_void,
-        buf: *mut MEMORY_BASIC_INFORMATION,
-        len: usize,
-    ) -> usize;
-    pub fn VirtualProtect(
-        addr: PVOID,
-        size: usize,
-        new_protect: DWORD,
-        old_protect: *mut DWORD,
-    ) -> BOOL;
+    pub fn VirtualQuery(addr: *const c_void, buf: *mut MEMORY_BASIC_INFORMATION, len: usize) -> usize;
+    pub fn VirtualProtect(addr: PVOID, size: usize, new_protect: DWORD, old_protect: *mut DWORD) -> BOOL;
     pub fn RtlCaptureStackBackTrace(
         frames_to_skip: u32,
         frames_to_capture: u32,
@@ -183,10 +169,5 @@ extern "system" {
 
 #[link(name = "psapi")]
 extern "system" {
-    pub fn GetMappedFileNameW(
-        h_proc: HANDLE,
-        lpv: PVOID,
-        lp_filename: PWSTR,
-        n_size: DWORD,
-    ) -> DWORD;
+    pub fn GetMappedFileNameW(h_proc: HANDLE, lpv: PVOID, lp_filename: PWSTR, n_size: DWORD) -> DWORD;
 }

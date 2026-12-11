@@ -271,9 +271,7 @@ fn run_spirv_opt(words: &[u32], level: OptLevel) -> Result<Vec<u32>, String> {
             .write_all(bytes)
             .map_err(|e| format!("write spirv-opt stdin: {e}"))?;
     }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| format!("wait spirv-opt: {e}"))?;
+    let out = child.wait_with_output().map_err(|e| format!("wait spirv-opt: {e}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
         return Err(if err.is_empty() {
@@ -299,8 +297,8 @@ fn run_spirv_opt(words: &[u32], level: OptLevel) -> Result<Vec<u32>, String> {
 mod tests {
     use super::*;
     use crate::difftest::{
-        FIXTURE_CS_ALU, FIXTURE_CS_BINDLESS, FIXTURE_CS_RAW_RC, FIXTURE_CS_TEX, FIXTURE_CS_WAVE,
-        FIXTURE_MS_CLUSTER, FIXTURE_PS_MAT, FIXTURE_VS_MAT,
+        FIXTURE_CS_ALU, FIXTURE_CS_BINDLESS, FIXTURE_CS_RAW_RC, FIXTURE_CS_TEX, FIXTURE_CS_WAVE, FIXTURE_MS_CLUSTER,
+        FIXTURE_PS_MAT, FIXTURE_VS_MAT,
     };
     use crate::translator::{translate_dxil, TranslateOptions};
 
@@ -345,8 +343,7 @@ mod tests {
             ("ms_6_5_mesh_cluster", FIXTURE_MS_CLUSTER),
         ];
         for &(name, bytes) in fixtures {
-            let raw = translate_dxil(bytes, &TranslateOptions::default())
-                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            let raw = translate_dxil(bytes, &TranslateOptions::default()).unwrap_or_else(|e| panic!("{name}: {e}"));
             for level in [OptLevel::Size, OptLevel::Perf] {
                 let out = optimize_spirv(&raw.spirv, level);
                 assert!(

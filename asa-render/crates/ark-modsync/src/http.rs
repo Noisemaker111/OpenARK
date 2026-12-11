@@ -61,10 +61,7 @@ pub fn parse_byte_range(header: &str, total_len: u64) -> Option<Result<ByteRange
         }
         parsed.min(total_len - 1)
     };
-    Some(Ok(ByteRange {
-        start,
-        end_inclusive,
-    }))
+    Some(Ok(ByteRange { start, end_inclusive }))
 }
 
 /// Reads an HTTP/1.1 request head from a TCP stream (header cap 16 KiB).
@@ -98,10 +95,7 @@ pub fn read_http_request(stream: &mut TcpStream) -> io::Result<Option<HttpReques
         }
         total_bytes += n;
         if total_bytes > 16 * 1024 {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "HTTP header too large",
-            ));
+            return Err(io::Error::new(io::ErrorKind::InvalidData, "HTTP header too large"));
         }
         let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
         if trimmed.is_empty() {
@@ -147,10 +141,12 @@ pub struct ParsedHttpUrl {
 }
 
 pub fn parse_http_url(url: &str) -> io::Result<ParsedHttpUrl> {
-    let stripped = url
-        .trim()
-        .strip_prefix("http://")
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("expected http:// URL, got '{url}'")))?;
+    let stripped = url.trim().strip_prefix("http://").ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("expected http:// URL, got '{url}'"),
+        )
+    })?;
     let (authority, path) = match stripped.find('/') {
         Some(idx) => (&stripped[..idx], stripped[idx..].to_string()),
         None => (stripped, "/".to_string()),
@@ -204,10 +200,7 @@ pub fn http_request_stream(
     let mut status_line = String::new();
     let n = reader.read_line(&mut status_line)?;
     if n == 0 {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "empty HTTP response",
-        ));
+        return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "empty HTTP response"));
     }
     let status: u16 = status_line
         .split_whitespace()
@@ -245,14 +238,9 @@ pub fn http_request_bytes(
     url: &str,
     extra_headers: &[(&str, &str)],
 ) -> io::Result<(HttpResponseHead, Vec<u8>)> {
-    let (head, mut reader) =
-        http_request_stream(method, url, extra_headers, Some(Duration::from_secs(30)))?;
+    let (head, mut reader) = http_request_stream(method, url, extra_headers, Some(Duration::from_secs(30)))?;
     let mut body = Vec::new();
-    if let Some(len) = head
-        .headers
-        .get("content-length")
-        .and_then(|v| v.parse::<usize>().ok())
-    {
+    if let Some(len) = head.headers.get("content-length").and_then(|v| v.parse::<usize>().ok()) {
         body.resize(len, 0);
         reader.read_exact(&mut body)?;
     } else {

@@ -9,8 +9,7 @@ use rayon::prelude::*;
 
 use crate::math::{extract_frustum_planes_zo, Mat4};
 use crate::scene_abi::{
-    unpack_bucket, MeshAssetDesc, MeshInstance, PipelineBucket, SceneFrameHeader, SkeletalInstance,
-    vis_mask,
+    unpack_bucket, vis_mask, MeshAssetDesc, MeshInstance, PipelineBucket, SceneFrameHeader, SkeletalInstance,
 };
 
 /// Exact binary layout of Vulkan `VkDrawIndexedIndirectCommand`, D3D12 `D3D12_DRAW_INDEXED_ARGUMENTS`,
@@ -102,27 +101,37 @@ impl FrustumPlanes {
     /// Branchless AABB-vs-frustum test using center `(cx, cy, cz)` and half-extents `(ex, ey, ez)`.
     /// Returns `true` if the AABB intersects or lies inside the frustum.
     #[inline(always)]
-    pub fn intersects_aabb_ce(
-        &self,
-        cx: f32,
-        cy: f32,
-        cz: f32,
-        ex: f32,
-        ey: f32,
-        ez: f32,
-    ) -> bool {
+    pub fn intersects_aabb_ce(&self, cx: f32, cy: f32, cz: f32, ex: f32, ey: f32, ez: f32) -> bool {
         // Unrolled across all 6 planes for auto-vectorization and zero inner loop overhead.
-        let d0 = cx * self.nx[0] + cy * self.ny[0] + cz * self.nz[0] + self.d[0]
+        let d0 = cx * self.nx[0]
+            + cy * self.ny[0]
+            + cz * self.nz[0]
+            + self.d[0]
             + (ex * self.ax[0] + ey * self.ay[0] + ez * self.az[0]);
-        let d1 = cx * self.nx[1] + cy * self.ny[1] + cz * self.nz[1] + self.d[1]
+        let d1 = cx * self.nx[1]
+            + cy * self.ny[1]
+            + cz * self.nz[1]
+            + self.d[1]
             + (ex * self.ax[1] + ey * self.ay[1] + ez * self.az[1]);
-        let d2 = cx * self.nx[2] + cy * self.ny[2] + cz * self.nz[2] + self.d[2]
+        let d2 = cx * self.nx[2]
+            + cy * self.ny[2]
+            + cz * self.nz[2]
+            + self.d[2]
             + (ex * self.ax[2] + ey * self.ay[2] + ez * self.az[2]);
-        let d3 = cx * self.nx[3] + cy * self.ny[3] + cz * self.nz[3] + self.d[3]
+        let d3 = cx * self.nx[3]
+            + cy * self.ny[3]
+            + cz * self.nz[3]
+            + self.d[3]
             + (ex * self.ax[3] + ey * self.ay[3] + ez * self.az[3]);
-        let d4 = cx * self.nx[4] + cy * self.ny[4] + cz * self.nz[4] + self.d[4]
+        let d4 = cx * self.nx[4]
+            + cy * self.ny[4]
+            + cz * self.nz[4]
+            + self.d[4]
             + (ex * self.ax[4] + ey * self.ay[4] + ez * self.az[4]);
-        let d5 = cx * self.nx[5] + cy * self.ny[5] + cz * self.nz[5] + self.d[5]
+        let d5 = cx * self.nx[5]
+            + cy * self.ny[5]
+            + cz * self.nz[5]
+            + self.d[5]
             + (ex * self.ax[5] + ey * self.ay[5] + ez * self.az[5]);
 
         (d0 >= 0.0) & (d1 >= 0.0) & (d2 >= 0.0) & (d3 >= 0.0) & (d4 >= 0.0) & (d5 >= 0.0)
@@ -190,14 +199,7 @@ impl HiZPyramid {
 
     /// Stamps an axis-aligned rectangular occluder into mip 0 (useful for tests and analytic occluders)
     /// and updates the mip hierarchy.
-    pub fn stamp_ndc_occluder(
-        &mut self,
-        ndc_min_x: f32,
-        ndc_max_x: f32,
-        ndc_min_y: f32,
-        ndc_max_y: f32,
-        depth: f32,
-    ) {
+    pub fn stamp_ndc_occluder(&mut self, ndc_min_x: f32, ndc_max_x: f32, ndc_min_y: f32, ndc_max_y: f32, depth: f32) {
         let w = self.width as i32;
         let h = self.height as i32;
         let x0 = (((ndc_min_x * 0.5 + 0.5) * w as f32).floor() as i32).clamp(0, w - 1);
@@ -672,8 +674,7 @@ impl CullWorkspace {
                 let lod = select_lod(inst.aabb_min, inst.aabb_max, cam_pos, focal_y, meshes, inst.mesh_handle);
                 let bucket = unpack_bucket(inst.lod_flags) as u8;
                 let key = pack_batch_key(bucket, lod, inst.material_handle, inst.mesh_handle);
-                let batch_id =
-                    self.get_or_insert_batch(key, bucket, lod, inst.material_handle, inst.mesh_handle);
+                let batch_id = self.get_or_insert_batch(key, bucket, lod, inst.material_handle, inst.mesh_handle);
                 self.pair_scratch.push((batch_id, idx as u32));
             }
             self.emit_static_batches(meshes);
@@ -935,8 +936,7 @@ impl CullWorkspace {
             }
             let bucket = PipelineBucket::Skeletal as u8;
             let key = pack_batch_key(bucket, 0, inst.material_handle, inst.mesh_handle);
-            let batch_id =
-                self.get_or_insert_batch(key, bucket, 0, inst.material_handle, inst.mesh_handle);
+            let batch_id = self.get_or_insert_batch(key, bucket, 0, inst.material_handle, inst.mesh_handle);
             self.pair_scratch.push((batch_id, idx as u32));
         }
 

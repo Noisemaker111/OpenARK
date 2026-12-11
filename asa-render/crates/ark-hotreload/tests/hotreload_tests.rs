@@ -6,22 +6,15 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ark_hotreload::{
-    generate_secret_key, hex_encode, is_native_payload_header, parse_key32_arg,
-    public_key_from_secret, sha256_hex, shadow_filename, sign_payload_digest, BackendError,
-    HostContext, HotReloadConfig, HotReloadManager, NativeBackend, PayloadBackend, ReloadError,
-    ReloadOutcome, ReloadWatcher, VerifyError, VerifyPolicy, WatchEvent, ARK_HOTRELOAD_ABI_VERSION,
+    generate_secret_key, hex_encode, is_native_payload_header, parse_key32_arg, public_key_from_secret, sha256_hex,
+    shadow_filename, sign_payload_digest, BackendError, HostContext, HotReloadConfig, HotReloadManager, NativeBackend,
+    PayloadBackend, ReloadError, ReloadOutcome, ReloadWatcher, VerifyError, VerifyPolicy, WatchEvent,
+    ARK_HOTRELOAD_ABI_VERSION,
 };
 
 fn unique_temp_dir(label: &str) -> PathBuf {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let dir = std::env::temp_dir().join(format!(
-        "ark_hotreload_{label}_{}_{}",
-        std::process::id(),
-        nanos
-    ));
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("ark_hotreload_{label}_{}_{}", std::process::id(), nanos));
     fs::create_dir_all(&dir).unwrap();
     dir
 }
@@ -58,10 +51,10 @@ impl PayloadBackend for ScriptedBackend {
             reason: e.to_string(),
         })?;
         let tag = String::from_utf8_lossy(&bytes).trim().to_string();
-        self.events
-            .lock()
-            .unwrap()
-            .push(format!("load:{tag}:{}", shadow_path.file_name().unwrap().to_string_lossy()));
+        self.events.lock().unwrap().push(format!(
+            "load:{tag}:{}",
+            shadow_path.file_name().unwrap().to_string_lossy()
+        ));
         if tag.starts_with("FAIL_LOAD") {
             return Err(BackendError::LoadFailed {
                 path: shadow_path.display().to_string(),
@@ -261,14 +254,22 @@ fn sha256_and_ed25519_verification_fail_closed_on_tamper() {
     fs::write(&src, b"V2_TAMPERED").unwrap();
     let err = mgr.reload().unwrap_err();
     assert!(matches!(err, ReloadError::Verify(VerifyError::Sha256Mismatch { .. })));
-    assert_eq!(mgr.active_generation(), Some(1), "gen 1 must stay active on SHA-256 tamper");
+    assert_eq!(
+        mgr.active_generation(),
+        Some(1),
+        "gen 1 must stay active on SHA-256 tamper"
+    );
     assert_eq!(mgr.active_sha256(), Some(v1_sha.as_str()));
 
     // 2. Allow arbitrary SHA-256, keep Ed25519 required, leave v1's signature -> signature rejected!
     mgr.set_expected_sha256(None);
     let err2 = mgr.reload().unwrap_err();
     assert!(matches!(err2, ReloadError::Verify(VerifyError::SignatureRejected)));
-    assert_eq!(mgr.active_generation(), Some(1), "gen 1 must stay active on bad Ed25519 sig");
+    assert_eq!(
+        mgr.active_generation(),
+        Some(1),
+        "gen 1 must stay active on bad Ed25519 sig"
+    );
 
     // 3. Delete signature file -> fails closed with MissingSignature!
     fs::remove_file(&sig_file).unwrap();
@@ -332,7 +333,11 @@ fn automatic_rollback_when_v2_fails_attach() {
     assert_eq!(mgr.active_generation(), Some(1));
     assert_eq!(mgr.active_sha256(), Some(sha256_hex(b"V1_GOOD").as_str()));
     assert_eq!(mgr.state().get_str("last_tag").as_deref(), Some("V1_GOOD"));
-    assert_eq!(mgr.state().get_u64("attach_count"), Some(2), "v1 attached initially + on rollback");
+    assert_eq!(
+        mgr.state().get_u64("attach_count"),
+        Some(2),
+        "v1 attached initially + on rollback"
+    );
     assert!(mgr.active_shadow_path().unwrap().exists());
     let broken_shadow = dir.join(shadow_filename("ark_payload", std::process::id(), 2, "dll"));
     assert!(!broken_shadow.exists(), "failed gen 2 shadow should be removed");
@@ -392,11 +397,9 @@ fn background_watcher_triggers_reload_on_file_or_trigger_update() {
 
     let seen: Arc<Mutex<Vec<WatchEvent>>> = Arc::new(Mutex::new(Vec::new()));
     let seen_cb = Arc::clone(&seen);
-    let watcher = ReloadWatcher::spawn(
-        Arc::clone(&mgr),
-        Duration::from_millis(20),
-        move |ev| seen_cb.lock().unwrap().push(ev),
-    );
+    let watcher = ReloadWatcher::spawn(Arc::clone(&mgr), Duration::from_millis(20), move |ev| {
+        seen_cb.lock().unwrap().push(ev)
+    });
 
     // Update source + touch trigger file.
     fs::write(&src, b"V2_WATCH").unwrap();

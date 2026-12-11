@@ -376,10 +376,7 @@ pub fn run_trace_bench(
     let wall_ms = t_all.elapsed().as_secs_f64() * 1000.0;
 
     let stats = proxy.readahead_stats();
-    let ra = proxy
-        .readahead
-        .as_ref()
-        .map(|sh| sh.state.lock().unwrap().snapshot());
+    let ra = proxy.readahead.as_ref().map(|sh| sh.state.lock().unwrap().snapshot());
     let cm = proxy.cache_metrics().unwrap_or_default();
     srv.shutdown();
     drop(proxy);
@@ -401,7 +398,11 @@ pub fn run_trace_bench(
     let mut by_pos = [(0usize, 0f64); 7];
     let mut pos = 0usize;
     for (i, &s) in stalls.iter().enumerate() {
-        pos = if i > 0 && windows[i] == windows[i - 1] + 1 { pos + 1 } else { 1 };
+        pos = if i > 0 && windows[i] == windows[i - 1] + 1 {
+            pos + 1
+        } else {
+            1
+        };
         let b = &mut by_pos[pos.min(6)];
         b.0 += 1;
         b.1 += s;
@@ -411,7 +412,11 @@ pub fn run_trace_bench(
         .collect();
     let get = |k: &str| stats.get(k).and_then(|v| v.as_u64()).unwrap_or(0);
     Ok(TraceBenchReport {
-        mode: if cfg.readahead.is_some() { "readahead".into() } else { "cold_demand_only".into() },
+        mode: if cfg.readahead.is_some() {
+            "readahead".into()
+        } else {
+            "cold_demand_only".into()
+        },
         reads: windows.len(),
         rtt_ms: cfg.rtt.as_secs_f64() * 1000.0,
         stall_p50_ms: round2(pct(&sorted, 0.50)),
@@ -437,10 +442,7 @@ pub fn run_trace_bench(
         prefetch_origin_bytes: get("prefetch_origin_bytes"),
         demand_joined_prefetch: get("demand_joined_prefetch"),
         usefulness_pct: ra.as_ref().map(|m| round2(m.usefulness_pct())).unwrap_or(0.0),
-        settled_usefulness_pct: ra
-            .as_ref()
-            .map(|m| round2(m.settled_usefulness_pct()))
-            .unwrap_or(0.0),
+        settled_usefulness_pct: ra.as_ref().map(|m| round2(m.settled_usefulness_pct())).unwrap_or(0.0),
         readahead: ra,
         cache_cap_bytes: cfg.cache_cap_bytes,
         cache_used_bytes: cm.used_bytes,

@@ -9,9 +9,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use asa_abi::{FnRange, HostApi, PayloadInitFn, PayloadShutdownFn, ABI_VERSION};
 
-use crate::win32::{
-    FreeLibrary, GetCurrentThreadId, GetModuleHandleW, GetProcAddress, LoadLibraryW, HMODULE,
-};
+use crate::win32::{FreeLibrary, GetCurrentThreadId, GetModuleHandleW, GetProcAddress, LoadLibraryW, HMODULE};
 use crate::{diag_event, exe_dir, hook_registry, log, veh, version_proxy};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,9 +153,7 @@ unsafe extern "C" fn host_hook_detour_rip(
         return -1;
     }
     let exp = unsafe { std::slice::from_raw_parts(expected_ptr, expected_len) };
-    match unsafe {
-        hook_registry::hook_detour_rip(addr, exp, rip_disp_off, rip_insn_end, replacement, orig_slot)
-    } {
+    match unsafe { hook_registry::hook_detour_rip(addr, exp, rip_disp_off, rip_insn_end, replacement, orig_slot) } {
         Ok(_) => 0,
         Err(e) => {
             log(&format!("hook_detour_rip(0x{addr:X}) failed: {e}"));

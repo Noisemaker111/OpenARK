@@ -16,9 +16,9 @@ use std::{
 use bytemuck::{cast_slice, Pod, Zeroable};
 
 use crate::live::{
-    LiveBoneMatrix, LiveFramePacket, LiveFrameParams, LiveInstance, LiveLandscapeDraw, LiveLight,
-    LiveMaterialBinding, LiveMeshDraw, LiveSkinnedDraw, LiveSkinnedInstance, LiveSkinnedVertex,
-    LiveTextureFormat, LiveVertex, UniversalMaterialGpu,
+    LiveBoneMatrix, LiveFramePacket, LiveFrameParams, LiveInstance, LiveLandscapeDraw, LiveLight, LiveMaterialBinding,
+    LiveMeshDraw, LiveSkinnedDraw, LiveSkinnedInstance, LiveSkinnedVertex, LiveTextureFormat, LiveVertex,
+    UniversalMaterialGpu,
 };
 
 const MAGIC_V1: &[u8; 8] = b"ARKVKSP1";
@@ -178,11 +178,7 @@ pub fn synthesize_mesh_tangents(
             let cz = n[0] * ty - n[1] * tx;
             let b = tan2[i];
             let handed = cx * b[0] + cy * b[1] + cz * b[2];
-            let sign_w = if handed.is_finite() && handed < 0.0 {
-                -1.0
-            } else {
-                1.0
-            };
+            let sign_w = if handed.is_finite() && handed < 0.0 { -1.0 } else { 1.0 };
             out.push([tx, ty, tz, sign_w]);
         } else {
             out.push(orthonormal_tangent(n));
@@ -208,10 +204,7 @@ fn upgrade_legacy_vertices(legacy: Vec<LegacyLiveVertex>, indices: &[u32]) -> Ve
         .collect()
 }
 
-fn upgrade_legacy_skinned_vertices(
-    legacy: Vec<LegacyLiveSkinnedVertex>,
-    indices: &[u32],
-) -> Vec<LiveSkinnedVertex> {
+fn upgrade_legacy_skinned_vertices(legacy: Vec<LegacyLiveSkinnedVertex>, indices: &[u32]) -> Vec<LiveSkinnedVertex> {
     let positions: Vec<[f32; 3]> = legacy.iter().map(|v| v.pos).collect();
     let normals: Vec<[f32; 3]> = legacy.iter().map(|v| v.normal).collect();
     let uvs: Vec<[f32; 2]> = legacy.iter().map(|v| v.uv).collect();
@@ -358,9 +351,7 @@ pub struct SceneSnapshotV2 {
 
 /// Decodes one 144-byte little-endian `UniversalMaterialGpu` descriptor preserving exact bit patterns.
 #[must_use]
-pub fn universal_material_from_le_bytes(
-    bytes: &[u8; UniversalMaterialGpu::SIZE_BYTES],
-) -> UniversalMaterialGpu {
+pub fn universal_material_from_le_bytes(bytes: &[u8; UniversalMaterialGpu::SIZE_BYTES]) -> UniversalMaterialGpu {
     let word = |idx: usize| -> u32 {
         let off = idx * 4;
         u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
@@ -381,9 +372,7 @@ pub fn universal_material_from_le_bytes(
 
 /// Encodes one 144-byte little-endian `UniversalMaterialGpu` preserving exact raw bit patterns.
 #[must_use]
-pub fn universal_material_to_exact_le_bytes(
-    m: &UniversalMaterialGpu,
-) -> [u8; UniversalMaterialGpu::SIZE_BYTES] {
+pub fn universal_material_to_exact_le_bytes(m: &UniversalMaterialGpu) -> [u8; UniversalMaterialGpu::SIZE_BYTES] {
     let mut out = [0u8; UniversalMaterialGpu::SIZE_BYTES];
     let mut put = |idx: usize, bits: u32| {
         let off = idx * 4;
@@ -639,11 +628,7 @@ fn read_base_payload(r: &mut impl Read, path: &Path) -> Result<SceneSnapshot, St
         let legacy_vertices = read_pod_vec::<LegacyLiveVertex>(r).map_err(io)?;
         let indices = read_pod_vec::<u32>(r).map_err(io)?;
         let vertices = upgrade_legacy_vertices(legacy_vertices, &indices);
-        meshes.push(SavedMesh {
-            key,
-            vertices,
-            indices,
-        });
+        meshes.push(SavedMesh { key, vertices, indices });
     }
 
     let skel_count = read_u32(r).map_err(io)? as usize;
@@ -653,11 +638,7 @@ fn read_base_payload(r: &mut impl Read, path: &Path) -> Result<SceneSnapshot, St
         let legacy_vertices = read_pod_vec::<LegacyLiveSkinnedVertex>(r).map_err(io)?;
         let indices = read_pod_vec::<u32>(r).map_err(io)?;
         let vertices = upgrade_legacy_skinned_vertices(legacy_vertices, &indices);
-        skinned_meshes.push(SavedSkinnedMesh {
-            key,
-            vertices,
-            indices,
-        });
+        skinned_meshes.push(SavedSkinnedMesh { key, vertices, indices });
     }
 
     let tex_count = read_u32(r).map_err(io)? as usize;
@@ -680,18 +661,15 @@ fn read_base_payload(r: &mut impl Read, path: &Path) -> Result<SceneSnapshot, St
     let mut vp = [[0.0f32; 4]; 4];
     let mut ivp = [[0.0f32; 4]; 4];
     r.read_exact(bytemuck::cast_slice_mut(&mut vp)).map_err(io)?;
-    r.read_exact(bytemuck::cast_slice_mut(&mut ivp))
-        .map_err(io)?;
+    r.read_exact(bytemuck::cast_slice_mut(&mut ivp)).map_err(io)?;
     let camera_world_z = read_f32(r).map_err(io)?;
     let water_level_rel_z = read_f32(r).map_err(io)?;
     let water_enabled = read_u8(r).map_err(io)? != 0;
     let time_seconds = read_f32(r).map_err(io)?;
     let mut sun_direction = [0.0f32; 3];
     let mut sun_color = [0.0f32; 3];
-    r.read_exact(bytemuck::cast_slice_mut(&mut sun_direction))
-        .map_err(io)?;
-    r.read_exact(bytemuck::cast_slice_mut(&mut sun_color))
-        .map_err(io)?;
+    r.read_exact(bytemuck::cast_slice_mut(&mut sun_direction)).map_err(io)?;
+    r.read_exact(bytemuck::cast_slice_mut(&mut sun_color)).map_err(io)?;
     let sun_intensity = read_f32(r).map_err(io)?;
 
     let instances = read_pod_vec::<LiveInstance>(r).map_err(io)?;
@@ -900,9 +878,7 @@ impl SceneSnapshotV2 {
             write_u64(&mut w, cb.material_key).map_err(io)?;
             write_u64(&mut w, cb.texture_key).map_err(io)?;
             write_pod_vec(&mut w, &cb.instances).map_err(io)?;
-            let flags = u8::from(cb.alpha_masked)
-                | (u8::from(cb.two_sided) << 1)
-                | (u8::from(cb.cast_shadow) << 2);
+            let flags = u8::from(cb.alpha_masked) | (u8::from(cb.two_sided) << 1) | (u8::from(cb.cast_shadow) << 2);
             w.write_all(&[flags]).map_err(io)?;
         }
 
@@ -927,8 +903,7 @@ impl SceneSnapshotV2 {
         write_u64(&mut w, self.material_table_hash).map_err(io)?;
         write_u32(&mut w, self.universal_materials.len() as u32).map_err(io)?;
         for um in &self.universal_materials {
-            w.write_all(&universal_material_to_exact_le_bytes(um))
-                .map_err(io)?;
+            w.write_all(&universal_material_to_exact_le_bytes(um)).map_err(io)?;
         }
 
         // Section 7: Per-material texture & slot bindings
@@ -1036,12 +1011,9 @@ impl SceneSnapshotV2 {
             let mut base_tint = [0.0f32; 4];
             let mut emissive_tint = [0.0f32; 4];
             let mut pbr_scalars = [0.0f32; 4];
-            r.read_exact(bytemuck::cast_slice_mut(&mut base_tint))
-                .map_err(io)?;
-            r.read_exact(bytemuck::cast_slice_mut(&mut emissive_tint))
-                .map_err(io)?;
-            r.read_exact(bytemuck::cast_slice_mut(&mut pbr_scalars))
-                .map_err(io)?;
+            r.read_exact(bytemuck::cast_slice_mut(&mut base_tint)).map_err(io)?;
+            r.read_exact(bytemuck::cast_slice_mut(&mut emissive_tint)).map_err(io)?;
+            r.read_exact(bytemuck::cast_slice_mut(&mut pbr_scalars)).map_err(io)?;
             let alpha_cutoff = read_f32(&mut r).map_err(io)?;
             let flags = read_u32(&mut r).map_err(io)?;
             materials.push(SavedPbrMaterial {
@@ -1146,79 +1118,76 @@ impl SceneSnapshotV2 {
         };
 
         // Optional trailing Sections 6–8 (EOF-safe for earlier 5-section ARKVKSP2 files)
-        let (universal_materials, material_table_hash, material_bindings, frame_params) =
-            match read_u8(&mut r) {
-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                    (Vec::new(), 0, Vec::new(), None)
+        let (universal_materials, material_table_hash, material_bindings, frame_params) = match read_u8(&mut r) {
+            Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => (Vec::new(), 0, Vec::new(), None),
+            Err(e) => return Err(io(e)),
+            Ok(V2_LIVE_EXT_TAG) => {
+                // Section 6: UniversalMaterialGpu table
+                let table_hash = read_u64(&mut r).map_err(io)?;
+                let um_count = read_u32(&mut r).map_err(io)? as usize;
+                let mut u_mats = Vec::with_capacity(um_count);
+                let mut raw = [0u8; UniversalMaterialGpu::SIZE_BYTES];
+                for _ in 0..um_count {
+                    r.read_exact(&mut raw).map_err(io)?;
+                    u_mats.push(universal_material_from_le_bytes(&raw));
                 }
-                Err(e) => return Err(io(e)),
-                Ok(V2_LIVE_EXT_TAG) => {
-                    // Section 6: UniversalMaterialGpu table
-                    let table_hash = read_u64(&mut r).map_err(io)?;
-                    let um_count = read_u32(&mut r).map_err(io)? as usize;
-                    let mut u_mats = Vec::with_capacity(um_count);
-                    let mut raw = [0u8; UniversalMaterialGpu::SIZE_BYTES];
-                    for _ in 0..um_count {
-                        r.read_exact(&mut raw).map_err(io)?;
-                        u_mats.push(universal_material_from_le_bytes(&raw));
-                    }
 
-                    // Section 7: Per-material texture & slot bindings
-                    let mb_count = read_u32(&mut r).map_err(io)? as usize;
-                    let mut m_binds = Vec::with_capacity(mb_count);
-                    for _ in 0..mb_count {
-                        let key = read_u64(&mut r).map_err(io)?;
-                        let material_slot = read_u32(&mut r).map_err(io)?;
-                        let feature_flags = read_u32(&mut r).map_err(io)?;
-                        let albedo_tex_key = read_u64(&mut r).map_err(io)?;
-                        let normal_tex_key = read_u64(&mut r).map_err(io)?;
-                        let orm_tex_key = read_u64(&mut r).map_err(io)?;
-                        let emissive_tex_key = read_u64(&mut r).map_err(io)?;
-                        m_binds.push(SavedMaterialBinding {
-                            key,
-                            binding: LiveMaterialBinding {
-                                material_slot,
-                                feature_flags,
-                                albedo_tex_key,
-                                normal_tex_key,
-                                orm_tex_key,
-                                emissive_tex_key,
-                            },
-                        });
-                    }
+                // Section 7: Per-material texture & slot bindings
+                let mb_count = read_u32(&mut r).map_err(io)? as usize;
+                let mut m_binds = Vec::with_capacity(mb_count);
+                for _ in 0..mb_count {
+                    let key = read_u64(&mut r).map_err(io)?;
+                    let material_slot = read_u32(&mut r).map_err(io)?;
+                    let feature_flags = read_u32(&mut r).map_err(io)?;
+                    let albedo_tex_key = read_u64(&mut r).map_err(io)?;
+                    let normal_tex_key = read_u64(&mut r).map_err(io)?;
+                    let orm_tex_key = read_u64(&mut r).map_err(io)?;
+                    let emissive_tex_key = read_u64(&mut r).map_err(io)?;
+                    m_binds.push(SavedMaterialBinding {
+                        key,
+                        binding: LiveMaterialBinding {
+                            material_slot,
+                            feature_flags,
+                            albedo_tex_key,
+                            normal_tex_key,
+                            orm_tex_key,
+                            emissive_tex_key,
+                        },
+                    });
+                }
 
-                    // Section 8: Active LiveFrameParams
-                    let has_fp = read_u8(&mut r).map_err(io)? != 0;
-                    let fp = if has_fp {
-                        Some(LiveFrameParams {
-                            sun_intensity: read_f32(&mut r).map_err(io)?,
-                            sun_color_rgb: read_f32x3(&mut r).map_err(io)?,
-                            sky_intensity: read_f32(&mut r).map_err(io)?,
-                            sky_zenith_rgb: read_f32x3(&mut r).map_err(io)?,
-                            sky_horizon_rgb: read_f32x3(&mut r).map_err(io)?,
-                            lower_hemisphere_rgb: read_f32x3(&mut r).map_err(io)?,
-                            fog_density: read_f32(&mut r).map_err(io)?,
-                            fog_height_falloff: read_f32(&mut r).map_err(io)?,
-                            fog_inscattering_rgb: read_f32x3(&mut r).map_err(io)?,
-                            fog_start_distance: read_f32(&mut r).map_err(io)?,
-                            cloud_bottom_km: read_f32(&mut r).map_err(io)?,
-                            cloud_height_km: read_f32(&mut r).map_err(io)?,
-                            exposure_ev100: read_f32(&mut r).map_err(io)?,
-                            bloom_intensity: read_f32(&mut r).map_err(io)?,
-                            ao_intensity: read_f32(&mut r).map_err(io)?,
-                        })
-                    } else {
-                        None
-                    };
-                    (u_mats, table_hash, m_binds, fp)
-                }
-                Ok(other) => {
-                    return Err(format!(
-                        "unknown ARKVKSP2 extension tag 0x{other:02x} in {}",
-                        path.display()
-                    ));
-                }
-            };
+                // Section 8: Active LiveFrameParams
+                let has_fp = read_u8(&mut r).map_err(io)? != 0;
+                let fp = if has_fp {
+                    Some(LiveFrameParams {
+                        sun_intensity: read_f32(&mut r).map_err(io)?,
+                        sun_color_rgb: read_f32x3(&mut r).map_err(io)?,
+                        sky_intensity: read_f32(&mut r).map_err(io)?,
+                        sky_zenith_rgb: read_f32x3(&mut r).map_err(io)?,
+                        sky_horizon_rgb: read_f32x3(&mut r).map_err(io)?,
+                        lower_hemisphere_rgb: read_f32x3(&mut r).map_err(io)?,
+                        fog_density: read_f32(&mut r).map_err(io)?,
+                        fog_height_falloff: read_f32(&mut r).map_err(io)?,
+                        fog_inscattering_rgb: read_f32x3(&mut r).map_err(io)?,
+                        fog_start_distance: read_f32(&mut r).map_err(io)?,
+                        cloud_bottom_km: read_f32(&mut r).map_err(io)?,
+                        cloud_height_km: read_f32(&mut r).map_err(io)?,
+                        exposure_ev100: read_f32(&mut r).map_err(io)?,
+                        bloom_intensity: read_f32(&mut r).map_err(io)?,
+                        ao_intensity: read_f32(&mut r).map_err(io)?,
+                    })
+                } else {
+                    None
+                };
+                (u_mats, table_hash, m_binds, fp)
+            }
+            Ok(other) => {
+                return Err(format!(
+                    "unknown ARKVKSP2 extension tag 0x{other:02x} in {}",
+                    path.display()
+                ));
+            }
+        };
 
         // Optional trailing Section 9: exact recorded per-vertex tangents (EOF-safe for earlier
         // 5-section and 8-section ARKVKSP2 files, which retain UV-synthesized tangents).
@@ -1348,11 +1317,7 @@ mod tests {
     use super::*;
 
     fn sample_v1_snapshot() -> SceneSnapshot {
-        let ident = [
-            [1.0, 0.0, 0.0, 0.0],
-            [0.0, 1.0, 0.0, 0.0],
-            [0.0, 0.0, 1.0, 0.0],
-        ];
+        let ident = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
         SceneSnapshot {
             width: 320,
             height: 180,
@@ -1554,11 +1519,7 @@ mod tests {
             material_key: 9001,
             texture_key: 55,
             instances: vec![LiveInstance {
-                rows: [
-                    [1.0, 0.0, 0.0, 15.0],
-                    [0.0, 1.0, 0.0, 25.0],
-                    [0.0, 0.0, 1.0, 0.0],
-                ],
+                rows: [[1.0, 0.0, 0.0, 15.0], [0.0, 1.0, 0.0, 25.0], [0.0, 0.0, 1.0, 0.0]],
                 tint: [0.8, 0.75, 0.65, 0.0],
                 material_params: [0.85, 0.0, 0.0, 0.0],
             }],
@@ -1652,11 +1613,7 @@ mod tests {
         // before Section 9 V2_TANGENT_EXT_TAG) loads cleanly and synthesizes unit UV tangents!
         let tan_ext_len = 1
             + 4
-            + v2.base
-                .meshes
-                .iter()
-                .map(|m| 4 + m.vertices.len() * 16)
-                .sum::<usize>()
+            + v2.base.meshes.iter().map(|m| 4 + m.vertices.len() * 16).sum::<usize>()
             + 4
             + v2.base
                 .skinned_meshes
@@ -1671,23 +1628,26 @@ mod tests {
         let legacy8_path = dir.join("scene_v2_legacy8.bin");
         std::fs::write(&legacy8_path, &bytes_first[..bytes_first.len() - tan_ext_len])
             .expect("write legacy 8-section v2");
-        let legacy8 =
-            SceneSnapshotV2::load_from_file(&legacy8_path).expect("load legacy 8-section v2");
+        let legacy8 = SceneSnapshotV2::load_from_file(&legacy8_path).expect("load legacy 8-section v2");
         assert_eq!(legacy8.version, 2);
         assert_eq!(legacy8.universal_materials, v2.universal_materials);
         assert_eq!(legacy8.frame_params, v2.frame_params);
         for v in &legacy8.base.meshes[0].vertices {
-            let len_sq = v.tangent[0] * v.tangent[0]
-                + v.tangent[1] * v.tangent[1]
-                + v.tangent[2] * v.tangent[2];
-            assert!((len_sq - 1.0).abs() < 1e-4, "synthesized tangent must be unit: {:?}", v.tangent);
+            let len_sq = v.tangent[0] * v.tangent[0] + v.tangent[1] * v.tangent[1] + v.tangent[2] * v.tangent[2];
+            assert!(
+                (len_sq - 1.0).abs() < 1e-4,
+                "synthesized tangent must be unit: {:?}",
+                v.tangent
+            );
             assert!(v.tangent[3].abs() == 1.0);
         }
         for v in &legacy8.nanite_meshes[0].vertices {
-            let len_sq = v.tangent[0] * v.tangent[0]
-                + v.tangent[1] * v.tangent[1]
-                + v.tangent[2] * v.tangent[2];
-            assert!((len_sq - 1.0).abs() < 1e-4, "synthesized nanite tangent must be unit: {:?}", v.tangent);
+            let len_sq = v.tangent[0] * v.tangent[0] + v.tangent[1] * v.tangent[1] + v.tangent[2] * v.tangent[2];
+            assert!(
+                (len_sq - 1.0).abs() < 1e-4,
+                "synthesized nanite tangent must be unit: {:?}",
+                v.tangent
+            );
         }
 
         // Backward-compatibility 2: legacy 5-section ARKVKSP2 file (EOF right after slate_overlay)
@@ -1703,8 +1663,7 @@ mod tests {
             + 1
             + 25 * 4;
         let legacy_path = dir.join("scene_v2_legacy5.bin");
-        std::fs::write(&legacy_path, &bytes_first[..bytes_first.len() - ext_len])
-            .expect("write legacy 5-section v2");
+        std::fs::write(&legacy_path, &bytes_first[..bytes_first.len() - ext_len]).expect("write legacy 5-section v2");
         let legacy = SceneSnapshotV2::load_from_file(&legacy_path).expect("load legacy 5-section v2");
         assert_eq!(legacy.version, 2);
         assert_eq!(legacy.landscape_weightmaps, v2.landscape_weightmaps);
@@ -1713,12 +1672,14 @@ mod tests {
         assert_eq!(legacy.material_table_hash, 0);
         assert!(legacy.material_bindings.is_empty());
         assert!(legacy.frame_params.is_none());
-        assert!(
-            legacy.base.meshes[0]
-                .vertices
-                .iter()
-                .all(|v| (v.tangent[0] * v.tangent[0] + v.tangent[1] * v.tangent[1] + v.tangent[2] * v.tangent[2] - 1.0).abs() < 1e-4)
-        );
+        assert!(legacy.base.meshes[0]
+            .vertices
+            .iter()
+            .all(
+                |v| (v.tangent[0] * v.tangent[0] + v.tangent[1] * v.tangent[1] + v.tangent[2] * v.tangent[2] - 1.0)
+                    .abs()
+                    < 1e-4
+            ));
 
         // Replay packet merges clutter batch cleanly
         let pkt = back.build_replay_packet();

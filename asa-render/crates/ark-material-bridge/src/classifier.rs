@@ -13,12 +13,12 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::descriptor::{
-    pack_blend_and_shading, pack_vt_layers, BindlessTextureIndices, MaterialFeatureFlags,
-    OrmChannelSwizzle, UniversalMaterialGpu,
+    pack_blend_and_shading, pack_vt_layers, BindlessTextureIndices, MaterialFeatureFlags, OrmChannelSwizzle,
+    UniversalMaterialGpu,
 };
 use crate::schema::{
-    RawUeMaterialSnapshot, ResolvedChannelTexture, ResolvedTextureChannels, StaticSwitchEntry,
-    TextureCompression, TexturePixelFormat, TextureSlot, UeBlendMode, UeShadingModel,
+    RawUeMaterialSnapshot, ResolvedChannelTexture, ResolvedTextureChannels, StaticSwitchEntry, TextureCompression,
+    TexturePixelFormat, TextureSlot, UeBlendMode, UeShadingModel,
 };
 
 /// Resolved static-switch feature gates after parent-chain child shadowing.
@@ -113,9 +113,8 @@ pub fn tokenize_ident(raw: &str) -> Vec<String> {
             let curr = bytes[i];
             let next = bytes.get(i + 1).copied();
             let lower_to_upper = prev.is_ascii_lowercase() && curr.is_ascii_uppercase();
-            let acronym_to_word = prev.is_ascii_uppercase()
-                && curr.is_ascii_uppercase()
-                && next.is_some_and(|n| n.is_ascii_lowercase());
+            let acronym_to_word =
+                prev.is_ascii_uppercase() && curr.is_ascii_uppercase() && next.is_some_and(|n| n.is_ascii_lowercase());
             let digit_to_upper = prev.is_ascii_digit() && curr.is_ascii_uppercase();
             if lower_to_upper || acronym_to_word || digit_to_upper {
                 if start < i {
@@ -168,9 +167,7 @@ fn has_any_word_match(tokens: &[String], targets: &[&str]) -> bool {
 }
 
 fn has_prefix_token(tokens: &[String], prefixes: &[&str]) -> bool {
-    tokens
-        .iter()
-        .any(|t| prefixes.iter().any(|p| t.starts_with(p)))
+    tokens.iter().any(|t| prefixes.iter().any(|p| t.starts_with(p)))
 }
 
 fn strip_asset_prefix(tokens: &[String]) -> &[String] {
@@ -213,24 +210,8 @@ fn is_placeholder_texture(asset_tokens: &[String], asset_lower: &str) -> bool {
             || has_any_token(
                 body,
                 &[
-                    "bc",
-                    "d",
-                    "n",
-                    "nrm",
-                    "normal",
-                    "orm",
-                    "ord",
-                    "diffuse",
-                    "albedo",
-                    "color",
-                    "emissive",
-                    "mask",
-                    "white",
-                    "black",
-                    "gray",
-                    "grey",
-                    "texture",
-                    "tex",
+                    "bc", "d", "n", "nrm", "normal", "orm", "ord", "diffuse", "albedo", "color", "emissive", "mask",
+                    "white", "black", "gray", "grey", "texture", "tex",
                 ],
             ))
     {
@@ -251,8 +232,7 @@ fn is_detail_or_secondary(tokens: &[String]) -> bool {
     has_any_token(
         tokens,
         &[
-            "detail", "micro", "macro", "fine", "layer2", "layer3", "overlay", "blend", "snow",
-            "moss", "scratch",
+            "detail", "micro", "macro", "fine", "layer2", "layer3", "overlay", "blend", "snow", "moss", "scratch",
         ],
     )
 }
@@ -285,9 +265,7 @@ pub fn detect_orm_swizzle(
         }
 
         // Order-sensitive deduction for descriptive mod names like `RoughMetalAO_Map` or `MetalRoughAO`.
-        let rough_pos = toks
-            .iter()
-            .position(|t| t == "r" || t == "rough" || t == "roughness");
+        let rough_pos = toks.iter().position(|t| t == "r" || t == "rough" || t == "roughness");
         let metal_pos = toks
             .iter()
             .position(|t| t == "m" || t == "metal" || t == "metallic" || t == "metalness");
@@ -459,8 +437,8 @@ fn score_albedo(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32
     if has_any_token(
         p_toks,
         &[
-            "foliage", "leaf", "frond", "bark", "rock", "cliff", "stone", "sand", "terrain",
-            "skin", "crystal", "brass", "reef", "basalt",
+            "foliage", "leaf", "frond", "bark", "rock", "cliff", "stone", "sand", "terrain", "skin", "crystal",
+            "brass", "reef", "basalt",
         ],
     ) {
         score += 20;
@@ -471,16 +449,8 @@ fn score_albedo(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32
     score
 }
 
-fn score_normal_common(
-    slot: &TextureSlot,
-    p_toks: &[String],
-    a_toks: &[String],
-    want_detail: bool,
-) -> i32 {
-    if slot.srgb == Some(true)
-        && !slot.pixel_format.is_bc5_normal()
-        && !slot.compression.is_normal()
-    {
+fn score_normal_common(slot: &TextureSlot, p_toks: &[String], a_toks: &[String], want_detail: bool) -> i32 {
+    if slot.srgb == Some(true) && !slot.pixel_format.is_bc5_normal() && !slot.compression.is_normal() {
         return -180;
     }
     if slot.pixel_format.is_single_channel() || slot.compression.is_masks() {
@@ -561,18 +531,11 @@ fn score_normal_common(
     score
 }
 
-fn score_orm(
-    slot: &TextureSlot,
-    p_toks: &[String],
-    a_toks: &[String],
-) -> (i32, OrmChannelSwizzle) {
+fn score_orm(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> (i32, OrmChannelSwizzle) {
     let a_body = strip_asset_prefix(a_toks);
     let swizzle = detect_orm_swizzle(p_toks, a_body, slot.pixel_format, slot.compression);
 
-    if slot.pixel_format.is_bc5_normal()
-        || slot.compression.is_normal()
-        || slot.srgb == Some(true)
-    {
+    if slot.pixel_format.is_bc5_normal() || slot.compression.is_normal() || slot.srgb == Some(true) {
         return (-180, swizzle);
     }
 
@@ -669,14 +632,39 @@ fn score_emissive(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i
     }
     let a_body = strip_asset_prefix(a_toks);
     const REJECT: &[&str] = &[
-        "normal", "norm", "nrm", "basecolor", "albedo", "diffuse", "orm", "ord", "mra", "mrao",
-        "rma", "rmo", "rough", "roughness", "metal", "metallic", "opacity", "alpha",
+        "normal",
+        "norm",
+        "nrm",
+        "basecolor",
+        "albedo",
+        "diffuse",
+        "orm",
+        "ord",
+        "mra",
+        "mrao",
+        "rma",
+        "rmo",
+        "rough",
+        "roughness",
+        "metal",
+        "metallic",
+        "opacity",
+        "alpha",
     ];
     if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
         return -120;
     }
     let mut score = 0;
-    const KW: &[&str] = &["emissive", "emission", "glow", "selfillum", "illum", "emi", "em", "neon"];
+    const KW: &[&str] = &[
+        "emissive",
+        "emission",
+        "glow",
+        "selfillum",
+        "illum",
+        "emi",
+        "em",
+        "neon",
+    ];
     if has_any_token(p_toks, KW) || has_token(p_toks, "e") {
         score += 95;
     }
@@ -687,7 +675,13 @@ fn score_emissive(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i
     if matches!(last_asset, "e" | "em" | "emi" | "emissive" | "glow") {
         score += 65;
     }
-    if score > 0 && (slot.pixel_format.is_hdr() || matches!(slot.compression, TextureCompression::Hdr | TextureCompression::HdrCompressed)) {
+    if score > 0
+        && (slot.pixel_format.is_hdr()
+            || matches!(
+                slot.compression,
+                TextureCompression::Hdr | TextureCompression::HdrCompressed
+            ))
+    {
         score += 40;
     }
     score
@@ -699,8 +693,18 @@ fn score_subsurface(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) ->
     }
     let a_body = strip_asset_prefix(a_toks);
     const REJECT: &[&str] = &[
-        "normal", "norm", "nrm", "orm", "ord", "rough", "roughness", "metal", "metallic",
-        "emissive", "emission", "glow",
+        "normal",
+        "norm",
+        "nrm",
+        "orm",
+        "ord",
+        "rough",
+        "roughness",
+        "metal",
+        "metallic",
+        "emissive",
+        "emission",
+        "glow",
     ];
     if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
         return -120;
@@ -735,9 +739,29 @@ fn score_alpha_mask(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) ->
     }
     let a_body = strip_asset_prefix(a_toks);
     const REJECT: &[&str] = &[
-        "normal", "norm", "nrm", "basecolor", "albedo", "diffuse", "orm", "ord", "mra", "mrao",
-        "rma", "rmo", "rough", "roughness", "metal", "metallic", "emissive", "emission", "glow",
-        "wet", "wetness", "rain", "puddle",
+        "normal",
+        "norm",
+        "nrm",
+        "basecolor",
+        "albedo",
+        "diffuse",
+        "orm",
+        "ord",
+        "mra",
+        "mrao",
+        "rma",
+        "rmo",
+        "rough",
+        "roughness",
+        "metal",
+        "metallic",
+        "emissive",
+        "emission",
+        "glow",
+        "wet",
+        "wetness",
+        "rain",
+        "puddle",
     ];
     if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
         return -120;
@@ -791,17 +815,12 @@ fn apply_switch_gate(gates: &mut SwitchGates, name: &str, value: bool) {
         gates.use_normal = Some(value);
     }
     if gates.use_orm.is_none()
-        && (has_any_token(
-            &toks,
-            &["orm", "ord", "arm", "mra", "mrao", "rma", "rmo", "packed"],
-        ) || (has_any_token(&toks, &["use", "enable", "has"])
-            && has_any_token(&toks, &["roughness", "rough"])))
+        && (has_any_token(&toks, &["orm", "ord", "arm", "mra", "mrao", "rma", "rmo", "packed"])
+            || (has_any_token(&toks, &["use", "enable", "has"]) && has_any_token(&toks, &["roughness", "rough"])))
     {
         gates.use_orm = Some(value);
     }
-    if gates.use_emissive.is_none()
-        && has_any_token(&toks, &["emissive", "emission", "glow", "selfillum"])
-    {
+    if gates.use_emissive.is_none() && has_any_token(&toks, &["emissive", "emission", "glow", "selfillum"]) {
         gates.use_emissive = Some(value);
     }
     if gates.use_subsurface.is_none()
@@ -888,9 +907,28 @@ fn classify_vector_param(name: &str) -> Option<(VectorRole, i32)> {
 
     // Hard-reject auxiliary channels that must never become the albedo tint.
     const AUX_REJECT: &[&str] = &[
-        "shadow", "fresnel", "specular", "fog", "water", "foam", "outline", "rim", "wound",
-        "blood", "burn", "debug", "highlight", "uv", "tiling", "wind", "mask", "channel",
-        "noise", "layer2", "layer3", "detail",
+        "shadow",
+        "fresnel",
+        "specular",
+        "fog",
+        "water",
+        "foam",
+        "outline",
+        "rim",
+        "wound",
+        "blood",
+        "burn",
+        "debug",
+        "highlight",
+        "uv",
+        "tiling",
+        "wind",
+        "mask",
+        "channel",
+        "noise",
+        "layer2",
+        "layer3",
+        "detail",
     ];
     if has_any_token(&toks, AUX_REJECT) {
         return None;
@@ -902,10 +940,9 @@ fn classify_vector_param(name: &str) -> Option<(VectorRole, i32)> {
         "snow", "wet", "puddle", "rain", "scale", "offset", "dirt", "dust", "moss",
     ];
     const SUBSTRATE_KW: &[&str] = &[
-        "rock", "sand", "stone", "cliff", "terrain", "ground", "soil", "wood", "bark",
-        "concrete", "marble", "crystal", "coral", "reef", "metal", "foliage", "leaf",
-        "leaves", "frond", "canopy", "palm", "grass", "fern", "bush", "plant", "vine",
-        "shrub", "hedge", "tree", "pine", "kelp", "seaweed", "algae",
+        "rock", "sand", "stone", "cliff", "terrain", "ground", "soil", "wood", "bark", "concrete", "marble", "crystal",
+        "coral", "reef", "metal", "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "fern", "bush",
+        "plant", "vine", "shrub", "hedge", "tree", "pine", "kelp", "seaweed", "algae",
     ];
     let strong_albedo_signal = has_any_affix(&toks, &["basecolor", "albedo", "diffuse"])
         || (has_tint_or_color && has_any_word_match(&toks, SUBSTRATE_KW));
@@ -914,12 +951,10 @@ fn classify_vector_param(name: &str) -> Option<(VectorRole, i32)> {
     }
 
     const FOLIAGE_KW: &[&str] = &[
-        "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "plant", "fern",
-        "bush", "seaweed", "algae", "kelp", "moss", "vine", "shrub", "hedge", "tree", "pine",
+        "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "plant", "fern", "bush", "seaweed", "algae",
+        "kelp", "moss", "vine", "shrub", "hedge", "tree", "pine",
     ];
-    if has_any_word_match(&toks, FOLIAGE_KW)
-        && (has_tint_or_color || has_any_affix(&toks, &["albedo", "diffuse"]))
-    {
+    if has_any_word_match(&toks, FOLIAGE_KW) && (has_tint_or_color || has_any_affix(&toks, &["albedo", "diffuse"])) {
         let mut s = 125;
         if token_affix_match(&toks, "tint") {
             s += 25;
@@ -1039,13 +1074,20 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // Emissive intensity / HDR boost
-    if has_any_token(
-        &toks,
-        &["emissive", "emission", "glow", "hdr", "selfillum", "neon"],
-    ) && (has_any_token(
-        &toks,
-        &["intensity", "strength", "power", "mult", "multiplier", "boost", "scale", "factor"],
-    ) || toks.len() == 1)
+    if has_any_token(&toks, &["emissive", "emission", "glow", "hdr", "selfillum", "neon"])
+        && (has_any_token(
+            &toks,
+            &[
+                "intensity",
+                "strength",
+                "power",
+                "mult",
+                "multiplier",
+                "boost",
+                "scale",
+                "factor",
+            ],
+        ) || toks.len() == 1)
     {
         if out.emissive_intensity.is_none() && raw_val >= 0.0 {
             out.emissive_intensity = Some(sanitize_f32(raw_val, 0.0, 64.0, 1.0));
@@ -1108,9 +1150,7 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // Metallic
-    if (has_token(&toks, "metal")
-        || token_affix_match(&toks, "metallic")
-        || token_affix_match(&toks, "metalness"))
+    if (has_token(&toks, "metal") || token_affix_match(&toks, "metallic") || token_affix_match(&toks, "metalness"))
         && !has_any_token(&toks, &["layer2", "layer3"])
     {
         if out.metallic.is_none() && (0.0..=1.0).contains(&raw_val) {
@@ -1120,8 +1160,7 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // AO
-    if (has_token(&toks, "ao") || token_affix_match(&toks, "occlusion"))
-        && !has_any_token(&toks, &["layer2", "layer3"])
+    if (has_token(&toks, "ao") || token_affix_match(&toks, "occlusion")) && !has_any_token(&toks, &["layer2", "layer3"])
     {
         if out.ao.is_none() && (0.0..=1.0).contains(&raw_val) {
             out.ao = Some(sanitize_f32(raw_val, 0.0, 1.0, 1.0));
@@ -1130,8 +1169,7 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // Base UV tiling
-    if has_any_token(&toks, &["tiling", "uvtiling", "uvscale"])
-        || (has_token(&toks, "uv") && has_token(&toks, "scale"))
+    if has_any_token(&toks, &["tiling", "uvtiling", "uvscale"]) || (has_token(&toks, "uv") && has_token(&toks, "scale"))
     {
         if out.uv_tiling_scale.is_none() && raw_val > 0.0 {
             out.uv_tiling_scale = Some(sanitize_f32(raw_val, 0.01, 256.0, 1.0));
@@ -1174,7 +1212,9 @@ fn has_wetness_semantics(name_tokens: &[String], snapshot: &RawUeMaterialSnapsho
     snapshot.shading_model == UeShadingModel::Water
         || has_any_token(
             name_tokens,
-            &["wet", "wetness", "rain", "puddle", "shore", "beach", "swamp", "water", "coral", "reef"],
+            &[
+                "wet", "wetness", "rain", "puddle", "shore", "beach", "swamp", "water", "coral", "reef",
+            ],
         )
 }
 
@@ -1308,32 +1348,74 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
         };
 
         let alb_s = score_albedo(slot, &p_toks, &a_toks);
-        consider_candidate(&mut best_albedo, slot_idx, slot, alb_s, depth_bonus, OrmChannelSwizzle::Orm);
+        consider_candidate(
+            &mut best_albedo,
+            slot_idx,
+            slot,
+            alb_s,
+            depth_bonus,
+            OrmChannelSwizzle::Orm,
+        );
 
         let nrm_s = score_normal_common(slot, &p_toks, &a_toks, false);
-        consider_candidate(&mut best_normal, slot_idx, slot, nrm_s, depth_bonus, OrmChannelSwizzle::Orm);
+        consider_candidate(
+            &mut best_normal,
+            slot_idx,
+            slot,
+            nrm_s,
+            depth_bonus,
+            OrmChannelSwizzle::Orm,
+        );
 
         let det_nrm_s = score_normal_common(slot, &p_toks, &a_toks, true);
-        consider_candidate(&mut best_detail_normal, slot_idx, slot, det_nrm_s, depth_bonus, OrmChannelSwizzle::Orm);
+        consider_candidate(
+            &mut best_detail_normal,
+            slot_idx,
+            slot,
+            det_nrm_s,
+            depth_bonus,
+            OrmChannelSwizzle::Orm,
+        );
 
         let (orm_s, orm_swizzle) = score_orm(slot, &p_toks, &a_toks);
         consider_candidate(&mut best_orm, slot_idx, slot, orm_s, depth_bonus, orm_swizzle);
 
         let em_s = score_emissive(slot, &p_toks, &a_toks);
-        consider_candidate(&mut best_emissive, slot_idx, slot, em_s, depth_bonus, OrmChannelSwizzle::Orm);
+        consider_candidate(
+            &mut best_emissive,
+            slot_idx,
+            slot,
+            em_s,
+            depth_bonus,
+            OrmChannelSwizzle::Orm,
+        );
 
         let sss_s = score_subsurface(slot, &p_toks, &a_toks);
-        consider_candidate(&mut best_subsurface, slot_idx, slot, sss_s, depth_bonus, OrmChannelSwizzle::Orm);
+        consider_candidate(
+            &mut best_subsurface,
+            slot_idx,
+            slot,
+            sss_s,
+            depth_bonus,
+            OrmChannelSwizzle::Orm,
+        );
 
         let alpha_s = score_alpha_mask(slot, &p_toks, &a_toks);
-        consider_candidate(&mut best_alpha_mask, slot_idx, slot, alpha_s, depth_bonus, OrmChannelSwizzle::Orm);
+        consider_candidate(
+            &mut best_alpha_mask,
+            slot_idx,
+            slot,
+            alpha_s,
+            depth_bonus,
+            OrmChannelSwizzle::Orm,
+        );
     }
 
     // Prevent the exact same texture slot from claiming both primary Normal and DetailNormal.
     if let (Some(n), Some(d)) = (&best_normal, &best_detail_normal) {
         if n.slot_idx == d.slot_idx {
-            let detail_wins = d.chain_depth < n.chain_depth
-                || (d.chain_depth == n.chain_depth && d.raw_score >= n.raw_score);
+            let detail_wins =
+                d.chain_depth < n.chain_depth || (d.chain_depth == n.chain_depth && d.raw_score >= n.raw_score);
             if detail_wins {
                 best_normal = None;
             } else {
@@ -1348,9 +1430,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     let mut register_claim = |cand: &mut Option<ScoredCandidate<'_>>, _role: &'static str| {
         if let Some(c) = cand {
             if let Some(&(prev_depth, prev_raw)) = claimed_slots.get(&c.slot_idx) {
-                if c.chain_depth > prev_depth
-                    || (c.chain_depth == prev_depth && c.raw_score <= prev_raw)
-                {
+                if c.chain_depth > prev_depth || (c.chain_depth == prev_depth && c.raw_score <= prev_raw) {
                     *cand = None;
                     return;
                 }
@@ -1408,34 +1488,18 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
         alpha_mask: best_alpha_mask.as_ref().map(|c| to_resolved(c, 0)),
     };
 
-    let mut orm_swizzle = best_orm
-        .as_ref()
-        .map(|c| c.swizzle)
-        .unwrap_or(OrmChannelSwizzle::Orm);
+    let mut orm_swizzle = best_orm.as_ref().map(|c| c.swizzle).unwrap_or(OrmChannelSwizzle::Orm);
 
     // Multi-layer Virtual Texture auto-routing (matches Track A `cache_tex.rs` lines 329-353).
     if let Some(alb_cand) = &best_albedo {
         if alb_cand.slot.is_virtual_texture && alb_cand.slot.vt_layers.len() >= 2 {
-            for (layer_idx, &fmt) in alb_cand
-                .slot
-                .vt_layers
-                .iter()
-                .enumerate()
-                .skip(1)
-                .take(4)
-            {
-                if fmt.is_bc5_normal()
-                    && channels.normal.is_none()
-                    && gates.use_normal != Some(false)
-                {
+            for (layer_idx, &fmt) in alb_cand.slot.vt_layers.iter().enumerate().skip(1).take(4) {
+                if fmt.is_bc5_normal() && channels.normal.is_none() && gates.use_normal != Some(false) {
                     let mut n = to_resolved(alb_cand, layer_idx as u8);
                     n.pixel_format = fmt;
                     n.srgb = Some(false);
                     channels.normal = Some(n);
-                } else if fmt.is_packed_mask_capable()
-                    && channels.orm.is_none()
-                    && gates.use_orm != Some(false)
-                {
+                } else if fmt.is_packed_mask_capable() && channels.orm.is_none() && gates.use_orm != Some(false) {
                     let mut o = to_resolved(alb_cand, layer_idx as u8);
                     o.pixel_format = fmt;
                     o.srgb = Some(false);
@@ -1521,8 +1585,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
         let better = match slot.as_ref() {
             None => true,
             Some((_, prev_score, prev_depth)) => {
-                v.chain_depth < *prev_depth
-                    || (v.chain_depth == *prev_depth && base_score > *prev_score)
+                v.chain_depth < *prev_depth || (v.chain_depth == *prev_depth && base_score > *prev_score)
             }
         };
         if better {
@@ -1635,10 +1698,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
 
     let clear_coat_enabled = match gates.use_clear_coat {
         Some(v) => v,
-        None => {
-            snapshot.shading_model == UeShadingModel::ClearCoat
-                || scalars.saw_clear_coat_hint
-        }
+        None => snapshot.shading_model == UeShadingModel::ClearCoat || scalars.saw_clear_coat_hint,
     };
     if clear_coat_enabled {
         flags.insert(MaterialFeatureFlags::CLEAR_COAT);
@@ -1677,9 +1737,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     };
 
     let opacity_clip = sanitize_f32(
-        scalars
-            .opacity_mask_clip
-            .unwrap_or(snapshot.opacity_mask_clip),
+        scalars.opacity_mask_clip.unwrap_or(snapshot.opacity_mask_clip),
         0.01,
         0.99,
         0.333,
@@ -1695,14 +1753,14 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     } else {
         0.82
     };
-    let inferred_roughness = scalars.roughness.or_else(|| {
-        match (scalars.roughness_min, scalars.roughness_max) {
+    let inferred_roughness = scalars
+        .roughness
+        .or_else(|| match (scalars.roughness_min, scalars.roughness_max) {
             (Some(lo), Some(hi)) => Some(0.5 * (lo + hi)),
             (Some(lo), None) => Some(lo),
             (None, Some(hi)) => Some(hi),
             (None, None) => None,
-        }
-    });
+        });
     let roughness = sanitize_f32(
         inferred_roughness.unwrap_or(default_roughness),
         0.04,
@@ -1715,11 +1773,13 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     let (emissive_rgb, emissive_intensity) = if gates.use_emissive == Some(false) {
         ([0.0, 0.0, 0.0], 0.0)
     } else {
-        let rgb = emissive_color.map(|(c, _, _)| c).unwrap_or(if channels.emissive.is_some() {
-            [1.0, 1.0, 1.0]
-        } else {
-            [0.0, 0.0, 0.0]
-        });
+        let rgb = emissive_color
+            .map(|(c, _, _)| c)
+            .unwrap_or(if channels.emissive.is_some() {
+                [1.0, 1.0, 1.0]
+            } else {
+                [0.0, 0.0, 0.0]
+            });
         let has_em = channels.emissive.is_some() || emissive_color.is_some();
         let default_int = if has_em { 1.0 } else { 0.0 };
         let intensity = sanitize_f32(
@@ -1755,12 +1815,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     } else {
         0.0
     };
-    let triplanar_scale = sanitize_f32(
-        scalars.triplanar_world_scale.unwrap_or(0.5),
-        0.0001,
-        100.0,
-        0.5,
-    );
+    let triplanar_scale = sanitize_f32(scalars.triplanar_world_scale.unwrap_or(0.5), 0.0001, 100.0, 0.5);
     let wind_strength = if flags.contains(MaterialFeatureFlags::WIND_WPO) {
         sanitize_f32(scalars.wind_wpo_strength.unwrap_or(0.18), 0.0, 4.0, 0.18)
     } else {
@@ -1772,12 +1827,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     } else {
         0.0
     };
-    let clear_coat_roughness = sanitize_f32(
-        scalars.clear_coat_roughness.unwrap_or(0.10),
-        0.04,
-        1.0,
-        0.10,
-    );
+    let clear_coat_roughness = sanitize_f32(scalars.clear_coat_roughness.unwrap_or(0.10), 0.04, 1.0, 0.10);
     let wetness_response = if flags.contains(MaterialFeatureFlags::WETNESS_RESPONSE) {
         sanitize_f32(scalars.wetness_response.unwrap_or(0.65), 0.0, 1.0, 0.65)
     } else {
@@ -1803,20 +1853,10 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
         flags_and_swizzle: [flags.bits(), orm_swizzle.pack_u32(), vt_layers_pack, 0],
         base_color_alpha_clip: [base_tint[0], base_tint[1], base_tint[2], opacity_clip],
         pbr_scalars: [roughness, metallic, ao, normal_strength],
-        emissive_color_intensity: [
-            emissive_rgb[0],
-            emissive_rgb[1],
-            emissive_rgb[2],
-            emissive_intensity,
-        ],
+        emissive_color_intensity: [emissive_rgb[0], emissive_rgb[1], emissive_rgb[2], emissive_intensity],
         subsurface_color_strength: [sss_rgb[0], sss_rgb[1], sss_rgb[2], sss_strength],
         detail_triplanar_wind: [detail_scale, detail_strength, triplanar_scale, wind_strength],
-        coat_wetness_uv: [
-            clear_coat,
-            clear_coat_roughness,
-            wetness_response,
-            uv_tiling_scale,
-        ],
+        coat_wetness_uv: [clear_coat, clear_coat_roughness, wetness_response, uv_tiling_scale],
     };
     let hash = gpu.content_hash();
     gpu.flags_and_swizzle[3] = (hash & 0xFFFF_FFFF) as u32;
@@ -1840,10 +1880,7 @@ mod tests {
 
     #[test]
     fn tokenizer_splits_camelcase_acronyms_and_ue_paths() {
-        assert_eq!(
-            tokenize_ident("RoughMetalAO_Map"),
-            vec!["rough", "metal", "ao", "map"]
-        );
+        assert_eq!(tokenize_ident("RoughMetalAO_Map"), vec!["rough", "metal", "ao", "map"]);
         assert_eq!(tokenize_ident("ModNormMap"), vec!["mod", "norm", "map"]);
         assert_eq!(
             tokenize_ident("/Game/Mods/Crystal/T_WarmBorder_Cliff_D.T_WarmBorder_Cliff_D"),
@@ -1863,14 +1900,38 @@ mod tests {
                 TextureCompression::Default,
             )
         };
-        assert_eq!(check("ORM", "T_Rock_ORM", TexturePixelFormat::Bc1), OrmChannelSwizzle::Orm);
-        assert_eq!(check("Mask", "T_Cliff_ORD", TexturePixelFormat::Bc1), OrmChannelSwizzle::Ord);
-        assert_eq!(check("MRAO_Map", "T_Armor_PBR", TexturePixelFormat::Bc7), OrmChannelSwizzle::Mrao);
-        assert_eq!(check("RoughMetalAO_Map", "T_Mod_Packed", TexturePixelFormat::Bc7), OrmChannelSwizzle::Rmo);
-        assert_eq!(check("MetalRoughAO", "T_Cyber_PBR", TexturePixelFormat::Bc7), OrmChannelSwizzle::Mrao);
-        assert_eq!(check("RoughnessMap", "T_Wood_R", TexturePixelFormat::Bc4), OrmChannelSwizzle::SingleChannelRoughness);
-        assert_eq!(check("MetallicMap", "T_Iron_M", TexturePixelFormat::Bc4), OrmChannelSwizzle::SingleChannelMetallic);
-        assert_eq!(check("AmbientOcclusion", "T_Cave_AO", TexturePixelFormat::G8), OrmChannelSwizzle::SingleChannelAo);
+        assert_eq!(
+            check("ORM", "T_Rock_ORM", TexturePixelFormat::Bc1),
+            OrmChannelSwizzle::Orm
+        );
+        assert_eq!(
+            check("Mask", "T_Cliff_ORD", TexturePixelFormat::Bc1),
+            OrmChannelSwizzle::Ord
+        );
+        assert_eq!(
+            check("MRAO_Map", "T_Armor_PBR", TexturePixelFormat::Bc7),
+            OrmChannelSwizzle::Mrao
+        );
+        assert_eq!(
+            check("RoughMetalAO_Map", "T_Mod_Packed", TexturePixelFormat::Bc7),
+            OrmChannelSwizzle::Rmo
+        );
+        assert_eq!(
+            check("MetalRoughAO", "T_Cyber_PBR", TexturePixelFormat::Bc7),
+            OrmChannelSwizzle::Mrao
+        );
+        assert_eq!(
+            check("RoughnessMap", "T_Wood_R", TexturePixelFormat::Bc4),
+            OrmChannelSwizzle::SingleChannelRoughness
+        );
+        assert_eq!(
+            check("MetallicMap", "T_Iron_M", TexturePixelFormat::Bc4),
+            OrmChannelSwizzle::SingleChannelMetallic
+        );
+        assert_eq!(
+            check("AmbientOcclusion", "T_Cave_AO", TexturePixelFormat::G8),
+            OrmChannelSwizzle::SingleChannelAo
+        );
     }
 
     #[test]
@@ -1891,9 +1952,33 @@ mod tests {
             .with_switch("UseSubsurface", false)
             .with_shading_model(UeShadingModel::Subsurface)
             .with_vector("BaseColorTint", [0.2, 0.9, 0.1, 1.0])
-            .with_texture(TextureSlot::new("BaseColor", "T_Test_D", 1, TexturePixelFormat::Bc7, Some(true), 512, 512))
-            .with_texture(TextureSlot::new("Normal", "T_Test_N", 2, TexturePixelFormat::Bc5, Some(false), 512, 512))
-            .with_texture(TextureSlot::new("ORM", "T_Test_ORM", 3, TexturePixelFormat::Bc1, Some(false), 512, 512));
+            .with_texture(TextureSlot::new(
+                "BaseColor",
+                "T_Test_D",
+                1,
+                TexturePixelFormat::Bc7,
+                Some(true),
+                512,
+                512,
+            ))
+            .with_texture(TextureSlot::new(
+                "Normal",
+                "T_Test_N",
+                2,
+                TexturePixelFormat::Bc5,
+                Some(false),
+                512,
+                512,
+            ))
+            .with_texture(TextureSlot::new(
+                "ORM",
+                "T_Test_ORM",
+                3,
+                TexturePixelFormat::Bc1,
+                Some(false),
+                512,
+                512,
+            ));
 
         let t = translate_material(&snap);
         assert!(t.channels.albedo.is_some());
@@ -1917,12 +2002,19 @@ mod tests {
         });
         // Untyped ReferencedDefaultTextures fallback (param_name = "", chain_depth = u8::MAX)
         snap.texture_slots.push(
-            TextureSlot::new("", "T_CaveWall_D", 50, TexturePixelFormat::Bc7, Some(true), 512, 512)
-                .with_depth(u8::MAX),
+            TextureSlot::new("", "T_CaveWall_D", 50, TexturePixelFormat::Bc7, Some(true), 512, 512).with_depth(u8::MAX),
         );
         snap.texture_slots.push(
-            TextureSlot::new("", "T_CaveWall_Emissive", 51, TexturePixelFormat::Bc1, Some(true), 512, 512)
-                .with_depth(u8::MAX),
+            TextureSlot::new(
+                "",
+                "T_CaveWall_Emissive",
+                51,
+                TexturePixelFormat::Bc1,
+                Some(true),
+                512,
+                512,
+            )
+            .with_depth(u8::MAX),
         );
 
         let t = translate_material(&snap);
@@ -1970,8 +2062,8 @@ mod tests {
         assert_eq!(base_tint_of(&snap), WARM_RGB);
 
         // DoubleVector parent tint inherited through the unified vector path.
-        let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
-            .with_double_vector("RockColor", [0.92, 0.58, 0.30, 1.0]);
+        let snap =
+            RawUeMaterialSnapshot::new("MI_Shared_Rocks").with_double_vector("RockColor", [0.92, 0.58, 0.30, 1.0]);
         // `with_double_vector` records depth 0; move it to the parent layer manually.
         let mut snap = snap;
         snap.double_vector_params[0].chain_depth = 1;
@@ -2069,7 +2161,11 @@ mod tests {
         let snap = RawUeMaterialSnapshot::new("MI_SeaWeed07").with_vector("SeaweedTint", [0.30, 0.68, 0.40, 1.0]);
         let t = translate_material(&snap);
         assert_eq!(
-            [t.gpu.base_color_alpha_clip[0], t.gpu.base_color_alpha_clip[1], t.gpu.base_color_alpha_clip[2]],
+            [
+                t.gpu.base_color_alpha_clip[0],
+                t.gpu.base_color_alpha_clip[1],
+                t.gpu.base_color_alpha_clip[2]
+            ],
             [0.30, 0.68, 0.40]
         );
         assert!(
@@ -2097,12 +2193,28 @@ mod tests {
     fn child_texture_binding_same_role_beats_parent_regardless_of_param_name_strength() {
         let snap = RawUeMaterialSnapshot::new("MI_Shared_Rocks")
             .with_texture(
-                TextureSlot::new("Tex0", "T_Rock_01_Albedo", 7001, TexturePixelFormat::Bc7, Some(true), 1024, 1024)
-                    .with_depth(0),
+                TextureSlot::new(
+                    "Tex0",
+                    "T_Rock_01_Albedo",
+                    7001,
+                    TexturePixelFormat::Bc7,
+                    Some(true),
+                    1024,
+                    1024,
+                )
+                .with_depth(0),
             )
             .with_texture(
-                TextureSlot::new("BaseColor", "T_GreyRock_D", 7002, TexturePixelFormat::Bc7, Some(true), 1024, 1024)
-                    .with_depth(2),
+                TextureSlot::new(
+                    "BaseColor",
+                    "T_GreyRock_D",
+                    7002,
+                    TexturePixelFormat::Bc7,
+                    Some(true),
+                    1024,
+                    1024,
+                )
+                .with_depth(2),
             );
         let t = translate_material(&snap);
         assert_eq!(

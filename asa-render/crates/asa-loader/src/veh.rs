@@ -6,11 +6,10 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use asa_abi::FnRange;
 
 use crate::win32::{
-    AddVectoredExceptionHandler, CloseHandle, CreateFileW, GetCurrentThreadId,
-    RtlLookupFunctionEntry, RtlVirtualUnwind, SetFilePointer, WriteFile,
-    EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, FILE_ATTRIBUTE_NORMAL, FILE_END,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_WRITE, INVALID_HANDLE_VALUE, OPEN_ALWAYS,
-    RUNTIME_FUNCTION, UNW_FLAG_NHANDLER,
+    AddVectoredExceptionHandler, CloseHandle, CreateFileW, GetCurrentThreadId, RtlLookupFunctionEntry,
+    RtlVirtualUnwind, SetFilePointer, WriteFile, EXCEPTION_CONTINUE_SEARCH, EXCEPTION_POINTERS, FILE_ATTRIBUTE_NORMAL,
+    FILE_END, FILE_SHARE_READ, FILE_SHARE_WRITE, GENERIC_WRITE, INVALID_HANDLE_VALUE, OPEN_ALWAYS, RUNTIME_FUNCTION,
+    UNW_FLAG_NHANDLER,
 };
 
 static EXE_BASE: AtomicUsize = AtomicUsize::new(0);
@@ -180,11 +179,7 @@ unsafe extern "system" fn veh_handler(info: *mut EXCEPTION_POINTERS) -> i32 {
             8 => "EXEC",
             _ => "?",
         };
-        let _ = writeln!(
-            out,
-            "AccessViolation: {rw} at 0x{:016X}",
-            rec.ExceptionInformation[1]
-        );
+        let _ = writeln!(out, "AccessViolation: {rw} at 0x{:016X}", rec.ExceptionInformation[1]);
     }
 
     if !unsafe { (*info).ContextRecord }.is_null() {

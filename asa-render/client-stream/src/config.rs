@@ -1,7 +1,7 @@
 // config.rs — Zero-CLI sibling `ark-stream.json` auto-loader, validation, and `CLI > env > ark-stream.json > defaults` precedence resolver.
 
 use crate::origin::OriginEndpoint;
-use crate::utoc::{load_paks_dir, IoStoreContainer};
+use crate::utoc::{IoStoreContainer, load_paks_dir};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io;
@@ -106,10 +106,7 @@ pub struct ResolvedDaemonConfig {
 /// to its canonical lowercase stem (`pakchunk0-windows`) for case-insensitive multi-container matching.
 pub fn normalize_container_name(raw: &str) -> String {
     let trimmed = raw.trim();
-    let base = trimmed
-        .rsplit(|c| c == '\\' || c == '/')
-        .next()
-        .unwrap_or(trimmed);
+    let base = trimmed.rsplit(|c| c == '\\' || c == '/').next().unwrap_or(trimmed);
     let lower = base.to_ascii_lowercase();
     if let Some(stem) = lower.strip_suffix(".ucas") {
         stem.to_string()
@@ -174,12 +171,9 @@ pub fn parse_listen_addr(raw: &str) -> io::Result<SocketAddr> {
     if let Ok(addr) = host_port.parse::<SocketAddr>() {
         return Ok(addr);
     }
-    let mut resolved = host_port.to_socket_addrs().map_err(|e| {
-        io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("invalid listen_addr '{raw}': {e}"),
-        )
-    })?;
+    let mut resolved = host_port
+        .to_socket_addrs()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("invalid listen_addr '{raw}': {e}")))?;
     // Prefer IPv4 loopback when resolving e.g. `localhost:18791`.
     let addrs: Vec<SocketAddr> = resolved.by_ref().collect();
     if let Some(&v4) = addrs.iter().find(|a| a.is_ipv4()) {
@@ -245,12 +239,9 @@ pub fn parse_daemon_args(args: &[String]) -> io::Result<CliOverrides> {
             if let Some(v) = eq_val {
                 return Ok(v.to_string());
             }
-            let next = args.get(*i + 1).ok_or_else(|| {
-                io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("{flag} requires a value"),
-                )
-            })?;
+            let next = args
+                .get(*i + 1)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, format!("{flag} requires a value")))?;
             *i += 1;
             Ok(next.clone())
         };
@@ -338,12 +329,8 @@ pub fn parse_daemon_args(args: &[String]) -> io::Result<CliOverrides> {
 
 /// Load and fail-closed validate an `ark-stream.json` file from disk.
 pub fn load_config_file(path: &Path) -> io::Result<ArkStreamConfigFile> {
-    let raw = fs::read_to_string(path).map_err(|e| {
-        io::Error::new(
-            e.kind(),
-            format!("failed reading {}: {e}", path.display()),
-        )
-    })?;
+    let raw = fs::read_to_string(path)
+        .map_err(|e| io::Error::new(e.kind(), format!("failed reading {}: {e}", path.display())))?;
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(io::Error::new(
@@ -351,32 +338,21 @@ pub fn load_config_file(path: &Path) -> io::Result<ArkStreamConfigFile> {
             format!("malformed {}: file is empty", path.display()),
         ));
     }
-    let val: serde_json::Value = serde_json::from_str(trimmed).map_err(|e| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("malformed {}: {e}", path.display()),
-        )
-    })?;
+    let val: serde_json::Value = serde_json::from_str(trimmed)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("malformed {}: {e}", path.display())))?;
     if !val.is_object() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("malformed {}: root JSON value must be an object", path.display()),
         ));
     }
-    let cfg: ArkStreamConfigFile = serde_json::from_value(val).map_err(|e| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!("malformed {}: {e}", path.display()),
-        )
-    })?;
+    let cfg: ArkStreamConfigFile = serde_json::from_value(val)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("malformed {}: {e}", path.display())))?;
     if let Some(v) = cfg.schema_version {
         if v != 1 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
-                format!(
-                    "unsupported {} schema_version={v} (expected 1)",
-                    path.display()
-                ),
+                format!("unsupported {} schema_version={v} (expected 1)", path.display()),
             ));
         }
     }
@@ -396,18 +372,12 @@ fn non_empty_env<F>(env_fn: &F, key: &str) -> Option<String>
 where
     F: Fn(&str) -> Option<String>,
 {
-    env_fn(key)
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
+    env_fn(key).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
 }
 
 fn resolve_path_relative_to(base: &Path, raw: &str) -> PathBuf {
     let p = PathBuf::from(raw);
-    if p.is_absolute() {
-        p
-    } else {
-        base.join(p)
-    }
+    if p.is_absolute() { p } else { base.join(p) }
 }
 
 /// Resolve effective daemon configuration with strict precedence:
@@ -415,11 +385,7 @@ fn resolve_path_relative_to(base: &Path, raw: &str) -> PathBuf {
 ///
 /// Auto-loads sibling `<exe_dir>/ark-stream.json` whenever `--from-config` is passed,
 /// `ASA_STREAM_CONFIG` is set, or explicit CLI `--origin` and `--listen`/`--bind` are not both given.
-pub fn resolve_daemon_config<F>(
-    cli: &CliOverrides,
-    exe_dir: &Path,
-    env_fn: F,
-) -> io::Result<ResolvedDaemonConfig>
+pub fn resolve_daemon_config<F>(cli: &CliOverrides, exe_dir: &Path, env_fn: F) -> io::Result<ResolvedDaemonConfig>
 where
     F: Fn(&str) -> Option<String>,
 {
@@ -452,10 +418,9 @@ where
         .unwrap_or(exe_dir);
 
     let env_origin = non_empty_env(&env_fn, "ASA_STREAM_ORIGIN");
-    let env_listen = non_empty_env(&env_fn, "ASA_STREAM_LISTEN")
-        .or_else(|| non_empty_env(&env_fn, "ASA_STREAM_BIND"));
-    let env_cache_dir = non_empty_env(&env_fn, "ASA_STREAM_CACHE_DIR")
-        .or_else(|| non_empty_env(&env_fn, "ASA_VIRTUAL_UCAS_CACHE_DIR"));
+    let env_listen = non_empty_env(&env_fn, "ASA_STREAM_LISTEN").or_else(|| non_empty_env(&env_fn, "ASA_STREAM_BIND"));
+    let env_cache_dir =
+        non_empty_env(&env_fn, "ASA_STREAM_CACHE_DIR").or_else(|| non_empty_env(&env_fn, "ASA_VIRTUAL_UCAS_CACHE_DIR"));
     let env_cache_mb = match non_empty_env(&env_fn, "ASA_STREAM_CACHE_MB") {
         Some(v) => Some(parse_u64_field("ASA_STREAM_CACHE_MB", &v)?),
         None => None,
@@ -467,8 +432,8 @@ where
     let env_utoc = non_empty_env(&env_fn, "ASA_STREAM_UTOC");
     let env_paks_dir = non_empty_env(&env_fn, "ASA_STREAM_PAKS_DIR");
     let env_sidecar_dir = non_empty_env(&env_fn, "ASA_STREAM_SIDECAR_DIR");
-    let env_virtual_containers = non_empty_env(&env_fn, "ASA_STREAM_VIRTUAL_CONTAINERS")
-        .map(|raw| parse_container_list_csv(&raw));
+    let env_virtual_containers =
+        non_empty_env(&env_fn, "ASA_STREAM_VIRTUAL_CONTAINERS").map(|raw| parse_container_list_csv(&raw));
     let env_force_origin = match non_empty_env(&env_fn, "ASA_STREAM_FORCE_ORIGIN") {
         Some(v) => Some(parse_bool_env("ASA_STREAM_FORCE_ORIGIN", &v)?),
         None => None,
@@ -647,9 +612,7 @@ where
                 .map(|raw| resolve_path_relative_to(base_dir, raw))
         });
 
-    let virtual_container = file_cfg
-        .as_ref()
-        .and_then(|c| c.virtual_container.clone());
+    let virtual_container = file_cfg.as_ref().and_then(|c| c.virtual_container.clone());
 
     let virtual_containers: Vec<String> = if !cli.virtual_containers.is_empty() {
         cli.virtual_containers.clone()
@@ -663,11 +626,7 @@ where
             .collect()
     } else if let Some(ref single) = virtual_container {
         let t = single.trim();
-        if t.is_empty() {
-            Vec::new()
-        } else {
-            vec![t.to_string()]
-        }
+        if t.is_empty() { Vec::new() } else { vec![t.to_string()] }
     } else {
         Vec::new()
     };
@@ -759,10 +718,7 @@ mod tests {
 
     fn make_temp_dir(label: &str) -> PathBuf {
         let seq = TEST_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "asa_stream_cfg_{label}_{}_{seq}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("asa_stream_cfg_{label}_{}_{seq}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -988,7 +944,10 @@ mod tests {
     #[test]
     fn normalize_origin_url_canonicalizes_scheme_case_and_trailing_slash() {
         assert_eq!(normalize_origin_url("http://127.0.0.1:8088/"), "http://127.0.0.1:8088");
-        assert_eq!(normalize_origin_url("HTTP://LocalHost:8088///"), "http://localhost:8088");
+        assert_eq!(
+            normalize_origin_url("HTTP://LocalHost:8088///"),
+            "http://localhost:8088"
+        );
         assert_eq!(normalize_origin_url("127.0.0.1:8088"), "http://127.0.0.1:8088");
     }
 
@@ -1018,8 +977,14 @@ mod tests {
         let resolved = resolve_daemon_config(&cli, &dir, no_env).unwrap();
         assert_eq!(resolved.virtual_containers.len(), 4);
         assert_eq!(resolved.sidecar_dir, Some(dir.join("sidecars")));
-        assert_eq!(normalize_container_name(r"C:\Paks\PAKCHUNK0-Windows.UCAS"), "pakchunk0-windows");
-        assert_eq!(normalize_container_name("pakchunk99-Windows.utoc"), "pakchunk99-windows");
+        assert_eq!(
+            normalize_container_name(r"C:\Paks\PAKCHUNK0-Windows.UCAS"),
+            "pakchunk0-windows"
+        );
+        assert_eq!(
+            normalize_container_name("pakchunk99-Windows.utoc"),
+            "pakchunk99-windows"
+        );
 
         // CLI overrides virtual_containers and supports repeatable --utoc
         let args: Vec<String> = vec![
@@ -1037,7 +1002,10 @@ mod tests {
         let cli2 = parse_daemon_args(&args).unwrap();
         let resolved2 = resolve_daemon_config(&cli2, &dir, no_env).unwrap();
         assert_eq!(resolved2.utoc_paths.len(), 2);
-        assert_eq!(resolved2.virtual_containers, vec!["pakchunk0-Windows", "pakchunk99-Windows"]);
+        assert_eq!(
+            resolved2.virtual_containers,
+            vec!["pakchunk0-Windows", "pakchunk99-Windows"]
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }

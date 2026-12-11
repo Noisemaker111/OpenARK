@@ -11,8 +11,7 @@ use std::time::Instant;
 
 use ark_simd::aligned::{has_avx2_fma, AlignedBuf};
 use ark_simd::bones::{
-    bones_eval_hierarchy_soa, bones_eval_hierarchy_soa_scalar, bones_mul_mat3x4_soa_scalar,
-    BoneMatricesSoa,
+    bones_eval_hierarchy_soa, bones_eval_hierarchy_soa_scalar, bones_mul_mat3x4_soa_scalar, BoneMatricesSoa,
 };
 use ark_simd::frustum::{frustum_cull_soa_scalar, mask_word_count, AabbSoa, FrustumPlanes6};
 use ark_simd::ray_aabb::{ray_vs_aabb8_batch_scalar, Aabb8Soa, Ray};
@@ -55,7 +54,12 @@ impl Rng {
     }
 }
 
-fn measure_best_us<F: FnMut() -> usize>(warmup: usize, trials: usize, iters_per_trial: usize, mut f: F) -> (f64, f64, usize) {
+fn measure_best_us<F: FnMut() -> usize>(
+    warmup: usize,
+    trials: usize,
+    iters_per_trial: usize,
+    mut f: F,
+) -> (f64, f64, usize) {
     let mut acc = 0usize;
     for _ in 0..warmup {
         acc ^= black_box(f());
@@ -191,11 +195,25 @@ fn main() {
     let mut masks_avx2 = AlignedBuf::<u64>::zeroed(mask_word_count(n_frustum));
 
     let vis_s = frustum_cull_soa_scalar(
-        &planes, &aabbs.cx, &aabbs.cy, &aabbs.cz, &aabbs.ex, &aabbs.ey, &aabbs.ez, &mut masks_scalar,
+        &planes,
+        &aabbs.cx,
+        &aabbs.cy,
+        &aabbs.cz,
+        &aabbs.ex,
+        &aabbs.ey,
+        &aabbs.ez,
+        &mut masks_scalar,
     );
     let vis_a = unsafe {
         frustum_cull_soa_avx2(
-            &planes, &aabbs.cx, &aabbs.cy, &aabbs.cz, &aabbs.ex, &aabbs.ey, &aabbs.ez, &mut masks_avx2,
+            &planes,
+            &aabbs.cx,
+            &aabbs.cy,
+            &aabbs.cz,
+            &aabbs.ex,
+            &aabbs.ey,
+            &aabbs.ez,
+            &mut masks_avx2,
         )
     };
     assert_eq!(vis_s, vis_a);
@@ -257,14 +275,8 @@ fn main() {
     let mut out_rel_s = AlignedBuf::<u32>::zeroed(n_dinos + 8);
     let mut out_rel_a = AlignedBuf::<u32>::zeroed(n_dinos + 8);
 
-    let hits_s = relevancy_sweep_any_scalar(
-        &dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut out_rel_s,
-    );
-    let hits_a = unsafe {
-        relevancy_sweep_any_avx2(
-            &dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut out_rel_a,
-        )
-    };
+    let hits_s = relevancy_sweep_any_scalar(&dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut out_rel_s);
+    let hits_a = unsafe { relevancy_sweep_any_avx2(&dinos.x, &dinos.y, &dinos.z, &px, &py, &pz, &pr2, &mut out_rel_a) };
     assert_eq!(hits_s, hits_a);
     assert_eq!(&out_rel_s[..hits_s], &out_rel_a[..hits_a]);
 
@@ -324,20 +336,12 @@ fn main() {
     assert!(bones_max_err < 1e-5, "bones max_abs_err = {bones_max_err}");
 
     let (bones_scalar_us, _, _) = measure_best_us(3, 11, 5, || {
-        bones_mul_mat3x4_soa_scalar(
-            black_box(&parent_m),
-            black_box(&local_m),
-            black_box(&mut world_s),
-        );
+        bones_mul_mat3x4_soa_scalar(black_box(&parent_m), black_box(&local_m), black_box(&mut world_s));
         world_s.m[0][0].to_bits() as usize
     });
     let (bones_avx2_us, _, _) = measure_best_us(5, 15, 15, || {
         unsafe {
-            bones_mul_mat3x4_soa_avx2(
-                black_box(&parent_m),
-                black_box(&local_m),
-                black_box(&mut world_a),
-            );
+            bones_mul_mat3x4_soa_avx2(black_box(&parent_m), black_box(&local_m), black_box(&mut world_a));
         }
         world_a.m[0][0].to_bits() as usize
     });

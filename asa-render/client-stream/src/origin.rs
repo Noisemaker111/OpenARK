@@ -16,20 +16,14 @@ impl OriginEndpoint {
     /// Parse `http://127.0.0.1:8089` or `127.0.0.1:8089`.
     pub fn parse(url: &str) -> io::Result<Self> {
         let trimmed = url.trim().trim_end_matches('/');
-        let without_scheme = trimmed
-            .strip_prefix("http://")
-            .unwrap_or(trimmed);
+        let without_scheme = trimmed.strip_prefix("http://").unwrap_or(trimmed);
         if without_scheme.starts_with("https://") {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "OriginEndpoint expects local HTTP origin (e.g. http://127.0.0.1:8089)",
             ));
         }
-        let host_port = without_scheme
-            .split('/')
-            .next()
-            .unwrap_or("")
-            .to_string();
+        let host_port = without_scheme.split('/').next().unwrap_or("").to_string();
         if host_port.is_empty() {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "empty origin URL"));
         }
@@ -258,12 +252,7 @@ impl HttpOriginClient {
     }
 
     /// Fetch an exact inclusive byte range `[start, end]` from `GET /file/<file_name>`.
-    pub fn fetch_file_range(
-        &self,
-        file_name: &str,
-        start: u64,
-        end: u64,
-    ) -> io::Result<Vec<u8>> {
+    pub fn fetch_file_range(&self, file_name: &str, start: u64, end: u64) -> io::Result<Vec<u8>> {
         let req = format!(
             "GET /file/{file_name} HTTP/1.1\r\nHost: {}\r\nRange: bytes={start}-{end}\r\nConnection: keep-alive\r\n\r\n",
             self.endpoint.host_header
@@ -289,12 +278,7 @@ impl HttpOriginClient {
     }
 
     /// Fetch an exact inclusive byte range `[start, end]` from `GET /ucas/<container_name>`.
-    pub fn fetch_ucas_range(
-        &self,
-        container_name: &str,
-        start: u64,
-        end: u64,
-    ) -> io::Result<Vec<u8>> {
+    pub fn fetch_ucas_range(&self, container_name: &str, start: u64, end: u64) -> io::Result<Vec<u8>> {
         let req = format!(
             "GET /ucas/{container_name} HTTP/1.1\r\nHost: {}\r\nRange: bytes={start}-{end}\r\nConnection: keep-alive\r\n\r\n",
             self.endpoint.host_header

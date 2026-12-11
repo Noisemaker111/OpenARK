@@ -14,9 +14,7 @@ use std::fmt;
 
 use crate::extract::{is_valid_user_range, MemoryReader, MAX_SAFE_ARRAY_ELEMENTS};
 
-use super::{
-    compute_mikkt_tangents, compute_smooth_normals, f16_to_f32, MeshSection, MeshTriangles,
-};
+use super::{compute_mikkt_tangents, compute_smooth_normals, f16_to_f32, MeshSection, MeshTriangles};
 
 /// Binary-verified UE 5.8.3 (`ArkAscended.exe`, `TS=0x8B49AECB`) Nanite struct offsets & constants.
 pub mod offsets {
@@ -282,17 +280,45 @@ pub mod offsets {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NaniteDecodeError {
     TruncatedHeader(&'static str),
-    InvalidFixupMagic { expected: u16, actual: u16 },
-    InvalidFixupSize { computed: usize, available: usize },
+    InvalidFixupMagic {
+        expected: u16,
+        actual: u16,
+    },
+    InvalidFixupSize {
+        computed: usize,
+        available: usize,
+    },
     InvalidClusterCount(u32),
     InvalidTexCoordCount(u32),
-    InvalidClusterGeometry { cluster_index: usize, num_verts: u32, num_tris: u32 },
-    InvalidOffset { field: &'static str, offset: usize, limit: usize },
+    InvalidClusterGeometry {
+        cluster_index: usize,
+        num_verts: u32,
+        num_tris: u32,
+    },
+    InvalidOffset {
+        field: &'static str,
+        offset: usize,
+        limit: usize,
+    },
     InvalidBitWidth(u32),
-    BitStreamEof { bit_pos: usize, requested: u32, total_bits: usize },
-    InvalidVertexIndex { cluster_index: usize, vertex: u32, num_verts: u32 },
-    InvalidMaterialTable { cluster_index: usize, offset: usize, count: usize },
-    NonFiniteGeometry { cluster_index: usize },
+    BitStreamEof {
+        bit_pos: usize,
+        requested: u32,
+        total_bits: usize,
+    },
+    InvalidVertexIndex {
+        cluster_index: usize,
+        vertex: u32,
+        num_verts: u32,
+    },
+    InvalidMaterialTable {
+        cluster_index: usize,
+        offset: usize,
+        count: usize,
+    },
+    NonFiniteGeometry {
+        cluster_index: usize,
+    },
 }
 
 impl fmt::Display for NaniteDecodeError {
@@ -300,14 +326,21 @@ impl fmt::Display for NaniteDecodeError {
         match self {
             Self::TruncatedHeader(what) => write!(f, "truncated Nanite {what}"),
             Self::InvalidFixupMagic { expected, actual } => {
-                write!(f, "invalid FFixupChunk magic: expected 0x{expected:04X}, got 0x{actual:04X}")
+                write!(
+                    f,
+                    "invalid FFixupChunk magic: expected 0x{expected:04X}, got 0x{actual:04X}"
+                )
             }
             Self::InvalidFixupSize { computed, available } => {
                 write!(f, "FFixupChunk size {computed} exceeds available {available} bytes")
             }
             Self::InvalidClusterCount(n) => write!(f, "invalid Nanite cluster count: {n}"),
             Self::InvalidTexCoordCount(n) => write!(f, "invalid Nanite texcoord count: {n}"),
-            Self::InvalidClusterGeometry { cluster_index, num_verts, num_tris } => write!(
+            Self::InvalidClusterGeometry {
+                cluster_index,
+                num_verts,
+                num_tris,
+            } => write!(
                 f,
                 "cluster {cluster_index} has invalid geometry (verts={num_verts}, tris={num_tris})"
             ),
@@ -315,15 +348,27 @@ impl fmt::Display for NaniteDecodeError {
                 write!(f, "Nanite {field} offset {offset} out of bounds (limit {limit})")
             }
             Self::InvalidBitWidth(w) => write!(f, "invalid Nanite bitstream read width: {w}"),
-            Self::BitStreamEof { bit_pos, requested, total_bits } => write!(
+            Self::BitStreamEof {
+                bit_pos,
+                requested,
+                total_bits,
+            } => write!(
                 f,
                 "Nanite bitstream EOF at bit {bit_pos} requesting {requested} bits (total {total_bits})"
             ),
-            Self::InvalidVertexIndex { cluster_index, vertex, num_verts } => write!(
+            Self::InvalidVertexIndex {
+                cluster_index,
+                vertex,
+                num_verts,
+            } => write!(
                 f,
                 "cluster {cluster_index} references vertex {vertex} >= num_verts {num_verts}"
             ),
-            Self::InvalidMaterialTable { cluster_index, offset, count } => write!(
+            Self::InvalidMaterialTable {
+                cluster_index,
+                offset,
+                count,
+            } => write!(
                 f,
                 "cluster {cluster_index} has out-of-bounds material table (offset={offset}, count={count})"
             ),
@@ -385,7 +430,10 @@ pub enum NaniteFallbackReason {
         resource_flags: u32,
     },
     /// `read_nanite_page_streaming_states` returned `None` (state array ptr unmapped/read failed).
-    PageStreamingStatesUnreadable { page_streaming_states_ptr: u64, page_streaming_states_num: u32 },
+    PageStreamingStatesUnreadable {
+        page_streaming_states_ptr: u64,
+        page_streaming_states_num: u32,
+    },
     /// Page streaming states resolved to zero entries (including the `> MAX_SAFE_ARRAY_ELEMENTS` cap).
     PageStreamingStatesEmpty { page_streaming_states_num: u32 },
     /// A root page slice could not be cut from `RootData` (evicted, zero/oversized `bulk_size`,
@@ -421,7 +469,10 @@ pub enum NaniteFallbackReason {
     /// Pages parsed but hierarchy/fixup/LOD selection yielded zero clusters.
     NoClustersSelected { parsed_pages: usize },
     /// Clusters were selected but every one failed cluster decode; wraps the first exact error.
-    AllClustersFailedDecode { selected_clusters: usize, first_error: String },
+    AllClustersFailedDecode {
+        selected_clusters: usize,
+        first_error: String,
+    },
     /// Clusters decoded but merged output had zero positions/indices.
     ZeroOutputTriangles { decoded_clusters: usize },
 }
@@ -814,7 +865,11 @@ impl HierarchyNodeSlice {
     #[inline]
     pub const fn leaf_cluster_count(&self) -> u32 {
         let count = (self.misc2_word1 >> 1) & 0x7F;
-        if count == 0 { 1 } else { count }
+        if count == 0 {
+            1
+        } else {
+            count
+        }
     }
 }
 
@@ -854,20 +909,12 @@ impl PackedHierarchyNode {
                 rd_f32(raw, b0 + 8)?,
                 rd_f32(raw, b0 + 12)?,
             ];
-            let box_bounds_center = [
-                rd_f32(raw, m0)?,
-                rd_f32(raw, m0 + 4)?,
-                rd_f32(raw, m0 + 8)?,
-            ];
+            let box_bounds_center = [rd_f32(raw, m0)?, rd_f32(raw, m0 + 4)?, rd_f32(raw, m0 + 8)?];
             let err_packed = rd_u32(raw, m0 + 12)?;
             let min_lod_error = f16_to_f32((err_packed & 0xFFFF) as u16);
             let max_parent_lod_error = f16_to_f32(((err_packed >> 16) & 0xFFFF) as u16);
 
-            let box_bounds_extent = [
-                rd_f32(raw, m1)?,
-                rd_f32(raw, m1 + 4)?,
-                rd_f32(raw, m1 + 8)?,
-            ];
+            let box_bounds_extent = [rd_f32(raw, m1)?, rd_f32(raw, m1 + 4)?, rd_f32(raw, m1 + 8)?];
             let child_start_reference = rd_u32(raw, m1 + 12)?;
 
             let resource_page_range_key = rd_u32(raw, m2)?;
@@ -933,9 +980,8 @@ pub fn select_hierarchy_clusters(
             }
             if child.is_leaf() {
                 // Accept leaf if its parent error exceeds our budget (or budget is 0 = full detail).
-                let parent_too_coarse = threshold <= 0.0
-                    || child.max_parent_lod_error > threshold
-                    || child.max_parent_lod_error <= 0.0;
+                let parent_too_coarse =
+                    threshold <= 0.0 || child.max_parent_lod_error > threshold || child.max_parent_lod_error <= 0.0;
                 if parent_too_coarse {
                     let (page_index, first_cluster) = child.leaf_page_and_cluster();
                     out.push(HierarchyClusterRef {
@@ -964,16 +1010,12 @@ pub fn select_hierarchy_clusters(
 /// or the `Nanite::FResources` struct cannot be safely read. For classic non-Nanite static meshes
 /// whose `NaniteResourcesPtr` points to an empty `Nanite::FResources`, returns `Some(meta)` with
 /// `meta.has_nanite_data() == false` so callers can distinguish classic meshes cleanly.
-pub fn read_nanite_resources_header(
-    reader: &impl MemoryReader,
-    render_data_ptr: u64,
-) -> Option<NaniteResourcesMeta> {
+pub fn read_nanite_resources_header(reader: &impl MemoryReader, render_data_ptr: u64) -> Option<NaniteResourcesMeta> {
     if !is_valid_user_range(render_data_ptr, 0x48) {
         return None;
     }
-    let res_ptr = reader.read_u64(
-        render_data_ptr.checked_add(offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR)?,
-    )?;
+    let res_ptr =
+        reader.read_u64(render_data_ptr.checked_add(offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR)?)?;
     if !is_valid_user_range(res_ptr, offsets::FRESOURCES_SIZEOF) {
         return None;
     }
@@ -981,15 +1023,11 @@ pub fn read_nanite_resources_header(
 }
 
 /// Convenience wrapper reading `UStaticMesh::RenderData` (`+0xF0`) -> `NaniteResourcesPtr` (`+0x40`).
-pub fn read_static_mesh_nanite_header(
-    reader: &impl MemoryReader,
-    static_mesh_ptr: u64,
-) -> Option<NaniteResourcesMeta> {
+pub fn read_static_mesh_nanite_header(reader: &impl MemoryReader, static_mesh_ptr: u64) -> Option<NaniteResourcesMeta> {
     if !is_valid_user_range(static_mesh_ptr, (offsets::USTATIC_MESH_RENDER_DATA + 8) as usize) {
         return None;
     }
-    let render_data_ptr =
-        reader.read_u64(static_mesh_ptr.checked_add(offsets::USTATIC_MESH_RENDER_DATA)?)?;
+    let render_data_ptr = reader.read_u64(static_mesh_ptr.checked_add(offsets::USTATIC_MESH_RENDER_DATA)?)?;
     read_nanite_resources_header(reader, render_data_ptr)
 }
 
@@ -997,10 +1035,7 @@ pub fn read_static_mesh_nanite_header(
 /// `UStaticMesh -> RenderData (+0xF0) -> NaniteResourcesPtr (+0x40) -> FResources` chain and
 /// reports the first unreadable link. If every link is readable, the failure is inside
 /// [`read_nanite_resources_at`] field reads and collapses to `ResourcesHeaderUnreadable`.
-pub fn diagnose_static_mesh_nanite_header(
-    reader: &impl MemoryReader,
-    static_mesh_ptr: u64,
-) -> NaniteFallbackReason {
+pub fn diagnose_static_mesh_nanite_header(reader: &impl MemoryReader, static_mesh_ptr: u64) -> NaniteFallbackReason {
     if !is_valid_user_range(static_mesh_ptr, (offsets::USTATIC_MESH_RENDER_DATA + 8) as usize) {
         return NaniteFallbackReason::StaticMeshPtrOutOfRange { addr: static_mesh_ptr };
     }
@@ -1054,7 +1089,9 @@ fn diagnose_root_page_bytes(
             root_data_ptr: meta.root_data_ptr,
         };
     }
-    NaniteFallbackReason::PageReadFailed { page_index: root_page_index }
+    NaniteFallbackReason::PageReadFailed {
+        page_index: root_page_index,
+    }
 }
 
 /// Pure-metadata diagnosis mirroring [`read_nanite_streamable_page_bytes`] guards (no memory reads);
@@ -1102,13 +1139,10 @@ pub fn read_nanite_resources_at(
     let (streamable_pages_ptr, streamable_pages_data_ptr, streamable_pages_size, streamable_pages_flags) =
         resolve_byte_bulk_data(reader, res_ptr + offsets::FRESOURCES_STREAMABLE_PAGES)?;
     let hierarchy_nodes = reader.read_tarray_header(res_ptr + offsets::FRESOURCES_HIERARCHY_NODES)?;
-    let hierarchy_roots =
-        reader.read_tarray_header(res_ptr + offsets::FRESOURCES_HIERARCHY_ROOT_OFFSETS)?;
-    let page_states =
-        reader.read_tarray_header(res_ptr + offsets::FRESOURCES_PAGE_STREAMING_STATES)?;
+    let hierarchy_roots = reader.read_tarray_header(res_ptr + offsets::FRESOURCES_HIERARCHY_ROOT_OFFSETS)?;
+    let page_states = reader.read_tarray_header(res_ptr + offsets::FRESOURCES_PAGE_STREAMING_STATES)?;
     let page_deps = reader.read_tarray_header(res_ptr + offsets::FRESOURCES_PAGE_DEPENDENCIES)?;
-    let page_ranges =
-        reader.read_tarray_header(res_ptr + offsets::FRESOURCES_PAGE_RANGE_LOOKUP)?;
+    let page_ranges = reader.read_tarray_header(res_ptr + offsets::FRESOURCES_PAGE_RANGE_LOOKUP)?;
 
     let bounds_base = res_ptr + offsets::FRESOURCES_MESH_BOUNDS;
     let origin = [
@@ -1127,23 +1161,17 @@ pub fn read_nanite_resources_at(
     let position_precision = reader.read_i32(res_ptr + offsets::FRESOURCES_POSITION_PRECISION)?;
     let normal_precision = reader.read_i32(res_ptr + offsets::FRESOURCES_NORMAL_PRECISION)?;
     let tangent_precision = reader.read_i32(res_ptr + offsets::FRESOURCES_TANGENT_PRECISION)?;
-    let num_input_triangles =
-        mem_read_u32(reader, res_ptr + offsets::FRESOURCES_NUM_INPUT_TRIANGLES)?;
+    let num_input_triangles = mem_read_u32(reader, res_ptr + offsets::FRESOURCES_NUM_INPUT_TRIANGLES)?;
     let num_clusters = mem_read_u32(reader, res_ptr + offsets::FRESOURCES_NUM_CLUSTERS)?;
-    let num_input_vertices =
-        mem_read_u32(reader, res_ptr + offsets::FRESOURCES_NUM_INPUT_VERTICES)?;
+    let num_input_vertices = mem_read_u32(reader, res_ptr + offsets::FRESOURCES_NUM_INPUT_VERTICES)?;
     let num_input_meshes = mem_read_u16(reader, res_ptr + offsets::FRESOURCES_NUM_INPUT_MESHES)?;
-    let num_input_texcoords =
-        mem_read_u16(reader, res_ptr + offsets::FRESOURCES_NUM_INPUT_TEXCOORDS)?;
+    let num_input_texcoords = mem_read_u16(reader, res_ptr + offsets::FRESOURCES_NUM_INPUT_TEXCOORDS)?;
     let resource_flags = mem_read_u32(reader, res_ptr + offsets::FRESOURCES_RESOURCE_FLAGS)?;
-    let voxel_materials_mask =
-        reader.read_u64(res_ptr + offsets::FRESOURCES_VOXEL_MATERIALS_MASK)?;
-    let runtime_resource_id =
-        mem_read_u32(reader, res_ptr + offsets::FRESOURCES_RUNTIME_RESOURCE_ID)?;
+    let voxel_materials_mask = reader.read_u64(res_ptr + offsets::FRESOURCES_VOXEL_MATERIALS_MASK)?;
+    let runtime_resource_id = mem_read_u32(reader, res_ptr + offsets::FRESOURCES_RUNTIME_RESOURCE_ID)?;
     let hierarchy_offset = reader.read_i32(res_ptr + offsets::FRESOURCES_HIERARCHY_OFFSET)?;
     let root_page_index = reader.read_i32(res_ptr + offsets::FRESOURCES_ROOT_PAGE_INDEX)?;
-    let num_resident_clusters =
-        mem_read_u32(reader, res_ptr + offsets::FRESOURCES_NUM_RESIDENT_CLUSTERS)?;
+    let num_resident_clusters = mem_read_u32(reader, res_ptr + offsets::FRESOURCES_NUM_RESIDENT_CLUSTERS)?;
     let persistent_hash = mem_read_u32(reader, res_ptr + offsets::FRESOURCES_PERSISTENT_HASH)?;
 
     // Sanity-check precision ranges when Nanite data claims to be valid.
@@ -1207,10 +1235,7 @@ pub fn read_nanite_resources_at(
 /// - When `(BulkDataFlags & 0x4000_0000) == 0`, `[+0x00]` is a direct `uint8*` pointer.
 /// - When `(BulkDataFlags & 0x4000_0000) != 0`, `[+0x00]` is a `FOwnedBulkDataPtr*`:
 ///   use `[owned + 0x00]` (`AllocatedData`) if non-null, else `[owned + 0x10]` (`MappedRegion`) -> `[region + 0x08]` (`MappedPtr`).
-pub fn resolve_byte_bulk_data(
-    reader: &impl MemoryReader,
-    bulk_addr: u64,
-) -> Option<(u64, u64, u64, u32)> {
+pub fn resolve_byte_bulk_data(reader: &impl MemoryReader, bulk_addr: u64) -> Option<(u64, u64, u64, u32)> {
     if !is_valid_user_range(bulk_addr, 0x28) {
         return None;
     }
@@ -1355,10 +1380,7 @@ pub fn read_nanite_root_page_bytes(
 }
 
 /// Safely reads `Nanite::FResources::HierarchyRootOffsets` (`TArray<uint32>` at `+0x48`).
-pub fn read_nanite_hierarchy_root_offsets(
-    reader: &impl MemoryReader,
-    meta: &NaniteResourcesMeta,
-) -> Option<Vec<u32>> {
+pub fn read_nanite_hierarchy_root_offsets(reader: &impl MemoryReader, meta: &NaniteResourcesMeta) -> Option<Vec<u32>> {
     let count = meta.hierarchy_root_offsets_num as usize;
     if count == 0 || count > MAX_SAFE_ARRAY_ELEMENTS {
         return Some(Vec::new());
@@ -1379,10 +1401,7 @@ pub fn read_nanite_hierarchy_root_offsets(
 }
 
 /// Safely reads `Nanite::FResources::PageDependencies` (`TArray<uint16>` at `+0x68`).
-pub fn read_nanite_page_dependencies(
-    reader: &impl MemoryReader,
-    meta: &NaniteResourcesMeta,
-) -> Option<Vec<u16>> {
+pub fn read_nanite_page_dependencies(reader: &impl MemoryReader, meta: &NaniteResourcesMeta) -> Option<Vec<u16>> {
     let count = meta.page_dependencies_num as usize;
     if count == 0 || count > MAX_SAFE_ARRAY_ELEMENTS {
         return Some(Vec::new());
@@ -1404,10 +1423,7 @@ pub fn read_nanite_page_dependencies(
 
 /// Safely reads `Nanite::FResources::PageRangeLookup` (`TArray<FPageRangeKey>` / `u32` at `+0xA8`).
 /// Binary-verified @ `0x03488181`, `0x034ADAC0`.
-pub fn read_nanite_page_range_lookup(
-    reader: &impl MemoryReader,
-    meta: &NaniteResourcesMeta,
-) -> Option<Vec<u32>> {
+pub fn read_nanite_page_range_lookup(reader: &impl MemoryReader, meta: &NaniteResourcesMeta) -> Option<Vec<u32>> {
     let count = meta.page_range_lookup_num as usize;
     if count == 0 || count > MAX_SAFE_ARRAY_ELEMENTS {
         return Some(Vec::new());
@@ -1467,10 +1483,7 @@ pub fn read_streaming_manager_staged_pages(
     states: &[PageStreamingState],
 ) -> BTreeMap<u32, Vec<u8>> {
     let mut out = BTreeMap::new();
-    if exe_base == 0
-        || !meta.is_registered_in_streaming_manager()
-        || states.len() <= meta.num_root_pages as usize
-    {
+    if exe_base == 0 || !meta.is_registered_in_streaming_manager() || states.len() <= meta.num_root_pages as usize {
         return out;
     }
     let Some(sm_ptr) = exe_base.checked_add(offsets::GSTREAMING_MANAGER_RVA) else {
@@ -1549,10 +1562,7 @@ pub fn read_streaming_manager_resident_virtual_pages(
     states: &[PageStreamingState],
 ) -> Vec<u32> {
     let mut resident = Vec::new();
-    if exe_base == 0
-        || !meta.is_registered_in_streaming_manager()
-        || states.len() <= meta.num_root_pages as usize
-    {
+    if exe_base == 0 || !meta.is_registered_in_streaming_manager() || states.len() <= meta.num_root_pages as usize {
         return resident;
     }
     let Some(sm_ptr) = exe_base.checked_add(offsets::GSTREAMING_MANAGER_RVA) else {
@@ -1571,31 +1581,24 @@ pub fn read_streaming_manager_resident_virtual_pages(
     if slot_idx >= res_num {
         return resident;
     }
-    let Some(slot_addr) = res_data.checked_add(
-        u64::from(slot_idx).saturating_mul(offsets::FSM_REGISTERED_RESOURCE_STRIDE as u64),
-    ) else {
+    let Some(slot_addr) =
+        res_data.checked_add(u64::from(slot_idx).saturating_mul(offsets::FSM_REGISTERED_RESOURCE_STRIDE as u64))
+    else {
         return resident;
     };
     if !is_valid_user_range(slot_addr, offsets::FSM_REGISTERED_RESOURCE_STRIDE) {
         return resident;
     }
-    if mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_ID)
-        != Some(meta.runtime_resource_id)
-    {
+    if mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_ID) != Some(meta.runtime_resource_id) {
         return resident;
     }
-    if mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_FLAGS).unwrap_or(1) & 1 != 0
-    {
+    if mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_FLAGS).unwrap_or(1) & 1 != 0 {
         return resident;
     }
-    let Some(vpage_start) =
-        mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_VPAGE_START)
-    else {
+    let Some(vpage_start) = mem_read_u32(reader, slot_addr + offsets::FSM_REGISTERED_RESOURCE_VPAGE_START) else {
         return resident;
     };
-    let Some(vpages_hdr) =
-        reader.read_tarray_header(sm_ptr + offsets::FSM_REGISTERED_VIRTUAL_PAGES)
-    else {
+    let Some(vpages_hdr) = reader.read_tarray_header(sm_ptr + offsets::FSM_REGISTERED_VIRTUAL_PAGES) else {
         return resident;
     };
     let num_vpages = vpages_hdr.num as usize;
@@ -1729,12 +1732,10 @@ impl ParsedFixupChunk {
     /// Parses all binary-verified `FFixupChunk` tables from `page_bytes` starting with `0x464E`.
     pub fn parse(page_bytes: &[u8]) -> Result<Self, NaniteDecodeError> {
         let header = FixupChunkHeader::parse(page_bytes)?;
-        let total = header
-            .total_byte_size()
-            .ok_or(NaniteDecodeError::InvalidFixupSize {
-                computed: usize::MAX,
-                available: page_bytes.len(),
-            })?;
+        let total = header.total_byte_size().ok_or(NaniteDecodeError::InvalidFixupSize {
+            computed: usize::MAX,
+            available: page_bytes.len(),
+        })?;
         if total > page_bytes.len() {
             return Err(NaniteDecodeError::InvalidFixupSize {
                 computed: total,
@@ -1873,9 +1874,7 @@ pub fn page_range_key_is_resident(
 }
 
 /// Strips an optional leading `FFixupChunk` (`0x464E`) and returns `(Option<FixupChunkHeader>, page_disk_bytes)`.
-pub fn strip_fixup_chunk(
-    page_bytes: &[u8],
-) -> Result<(Option<FixupChunkHeader>, &[u8]), NaniteDecodeError> {
+pub fn strip_fixup_chunk(page_bytes: &[u8]) -> Result<(Option<FixupChunkHeader>, &[u8]), NaniteDecodeError> {
     if page_bytes.len() >= offsets::FFIXUP_CHUNK_HEADER_SIZE
         && rd_u16(page_bytes, 0) == Some(offsets::NANITE_FIXUP_MAGIC)
     {
@@ -2024,18 +2023,18 @@ impl PackedClusterHeader {
 
         // Word 7: BitsPerIndex(3) | PosPrecEncoded(6) | PosBitsX(5) | PosBitsY(5) | PosBitsZ(5) | NormPrec(4) | TanPrec(4)
         let bits_per_index_raw = w[7] & 0x7;
-        let bits_per_index = if bits_per_index_raw == 0 { 8 } else { bits_per_index_raw + 1 };
+        let bits_per_index = if bits_per_index_raw == 0 {
+            8
+        } else {
+            bits_per_index_raw + 1
+        };
         let pos_prec_raw = ((w[7] >> 3) & 0x3F) as i32;
         let pos_precision = if pos_prec_raw == 0 {
             default_pos_prec
         } else {
             pos_prec_raw + offsets::NANITE_MIN_POSITION_PRECISION - 1
         };
-        let pos_bits = [
-            (w[7] >> 9) & 0x1F,
-            (w[7] >> 14) & 0x1F,
-            (w[7] >> 19) & 0x1F,
-        ];
+        let pos_bits = [(w[7] >> 9) & 0x1F, (w[7] >> 14) & 0x1F, (w[7] >> 19) & 0x1F];
         let norm_raw = (w[7] >> 24) & 0xF;
         let normal_precision = if norm_raw == 0 {
             default_norm_prec.clamp(0, offsets::NANITE_MAX_NORMAL_QUANTIZATION_BITS as i32) as u32
@@ -2207,7 +2206,11 @@ impl<'a> BitReader<'a> {
             accum |= u64::from(self.bytes[byte_idx + i]) << (i * 8);
         }
         let shifted = accum >> bit_shift;
-        let mask = if count == 32 { u64::from(u32::MAX) } else { (1u64 << count) - 1 };
+        let mask = if count == 32 {
+            u64::from(u32::MAX)
+        } else {
+            (1u64 << count) - 1
+        };
         self.bit_pos = end_bit;
         Ok((shifted & mask) as u32)
     }
@@ -2297,10 +2300,7 @@ pub fn decode_octahedral_normal(oct_x: u32, oct_y: u32, bits: u32) -> [f32; 3] {
     let z = 1.0 - u.abs() - v.abs();
     let (x, y) = if z < 0.0 {
         let t = -z;
-        (
-            u + if u >= 0.0 { -t } else { t },
-            v + if v >= 0.0 { -t } else { t },
-        )
+        (u + if u >= 0.0 { -t } else { t }, v + if v >= 0.0 { -t } else { t })
     } else {
         (u, v)
     };
@@ -2384,10 +2384,7 @@ pub fn dequantize_uv(range: &UvRange, qu: u32, qv: u32) -> [f32; 2] {
     let scale = 2.0_f32.powi(-clamped_prec);
     let u = (range.min[0] as f64 + adj_u as f64) as f32 * scale;
     let v = (range.min[1] as f64 + adj_v as f64) as f32 * scale;
-    [
-        if u.is_finite() { u } else { 0.0 },
-        if v.is_finite() { v } else { 0.0 },
-    ]
+    [if u.is_finite() { u } else { 0.0 }, if v.is_finite() { v } else { 0.0 }]
 }
 
 /// Decodes UE5 cluster material ranges (both fast-path <=3 inline ranges and slow-path table).
@@ -2424,7 +2421,11 @@ pub fn decode_material_ranges(
             material_slot: mat0,
         });
         let rem_after_0 = num_tris - len0_raw;
-        let len1 = if len1_raw == 0 { rem_after_0 } else { len1_raw.min(rem_after_0) };
+        let len1 = if len1_raw == 0 {
+            rem_after_0
+        } else {
+            len1_raw.min(rem_after_0)
+        };
         if len1 > 0 {
             ranges.push(NaniteMaterialRange {
                 tri_start: len0_raw,
@@ -2579,12 +2580,7 @@ pub fn decode_packed_indices(
 }
 
 #[inline]
-fn apply_delta_checked(
-    cluster_index: usize,
-    base: u32,
-    delta: i32,
-    num_verts: u32,
-) -> Result<u32, NaniteDecodeError> {
+fn apply_delta_checked(cluster_index: usize, base: u32, delta: i32, num_verts: u32) -> Result<u32, NaniteDecodeError> {
     let signed = i64::from(base) + i64::from(delta);
     if signed < 0 || signed >= i64::from(num_verts) {
         return Err(NaniteDecodeError::InvalidVertexIndex {
@@ -2818,16 +2814,8 @@ impl Ue58Brick {
         let offset_index = rd_u32(bytes, 0x10)?;
         Some(Self {
             reverse_brick_bits: (u64::from(rd_u32(bytes, 0x04)?) << 32) | u64::from(rd_u32(bytes, 0x00)?),
-            brick_max: [
-                bfe_u32(lo, 2, 0) + 1,
-                bfe_u32(lo, 2, 2) + 1,
-                bfe_u32(lo, 2, 4) + 1,
-            ],
-            start_pos: [
-                bfe_u32(lo, 19, 6),
-                ((zw >> 25) & 0x7_FFFF) as u32,
-                bfe_u32(hi, 19, 12),
-            ],
+            brick_max: [bfe_u32(lo, 2, 0) + 1, bfe_u32(lo, 2, 2) + 1, bfe_u32(lo, 2, 4) + 1],
+            start_pos: [bfe_u32(lo, 19, 6), ((zw >> 25) & 0x7_FFFF) as u32, bfe_u32(hi, 19, 12)],
             vert_offset: offset_index & 0xFFFF,
             bone_index: offset_index >> 16,
         })
@@ -2883,8 +2871,8 @@ fn is_ue58_disk_page(disk: &[u8]) -> bool {
     if num_raw_f4 < 1 + 8 * n {
         return false;
     }
-    let Some(raw_f4_off) = offsets::UE58_PAGE_DISK_HEADER_SIZE
-        .checked_add(n.saturating_mul(offsets::UE58_CLUSTER_DISK_HEADER_SIZE))
+    let Some(raw_f4_off) =
+        offsets::UE58_PAGE_DISK_HEADER_SIZE.checked_add(n.saturating_mul(offsets::UE58_CLUSTER_DISK_HEADER_SIZE))
     else {
         return false;
     };
@@ -2950,11 +2938,7 @@ fn unpack_ue58_cluster(
     } else {
         pos_prec_encoded + offsets::NANITE_MIN_POSITION_PRECISION
     };
-    let pos_bits = [
-        bfe_u32(w[7], 5, 9),
-        bfe_u32(w[7], 5, 14),
-        bfe_u32(w[7], 5, 19),
-    ];
+    let pos_bits = [bfe_u32(w[7], 5, 9), bfe_u32(w[7], 5, 14), bfe_u32(w[7], 5, 19)];
     let norm_raw = bfe_u32(w[7], 4, 24);
     let normal_precision = if norm_raw == 0 {
         default_norm_prec.clamp(0, offsets::NANITE_MAX_NORMAL_QUANTIZATION_BITS as i32) as u32
@@ -2969,25 +2953,14 @@ fn unpack_ue58_cluster(
         f32::from_bits(w[10]),
         f32::from_bits(w[11]),
     ];
-    let box_center = [
-        f32::from_bits(w[12]),
-        f32::from_bits(w[13]),
-        f32::from_bits(w[14]),
-    ];
+    let box_center = [f32::from_bits(w[12]), f32::from_bits(w[13]), f32::from_bits(w[14])];
     let lod_error = f16_to_f32((w[15] & 0xFFFF) as u16);
     let edge_length = f16_to_f32(((w[15] >> 16) & 0xFFFF) as u16);
-    let box_extent = [
-        f32::from_bits(w[16]),
-        f32::from_bits(w[17]),
-        f32::from_bits(w[18]),
-    ];
+    let box_extent = [f32::from_bits(w[16]), f32::from_bits(w[17]), f32::from_bits(w[18])];
     let bounds_radius = if lod_bounds[3].is_finite() && lod_bounds[3] > 0.0 {
         lod_bounds[3]
     } else {
-        (box_extent[0] * box_extent[0]
-            + box_extent[1] * box_extent[1]
-            + box_extent[2] * box_extent[2])
-            .sqrt()
+        (box_extent[0] * box_extent[0] + box_extent[1] * box_extent[1] + box_extent[2] * box_extent[2]).sqrt()
     };
     let flags = bfe_u32(w[19], 4, 0);
 
@@ -3069,7 +3042,11 @@ pub fn decode_ue58_uv_float(encoded: u32, mantissa_bits: u32) -> f32 {
     let mut result = f32::from_bits(0x3F00_0000u32.wrapping_add(exp_mant << shift));
     result = (result * 2.0 - 1.0).min(result);
     let val = if neg { -result } else { result };
-    if val.is_finite() { val } else { 0.0 }
+    if val.is_finite() {
+        val
+    } else {
+        0.0
+    }
 }
 
 /// Reads an unaligned 32-bit word from `bytes` at `base + bit_offset` (supporting negative
@@ -3110,8 +3087,7 @@ fn unpack_ue58_strip_indices(
 ) -> Result<[u32; 3], NaniteDecodeError> {
     let dword_idx = tri_idx >> 5;
     let bit_idx = tri_idx & 31;
-    let bm_off = strip_bitmask_offset
-        .saturating_add((cluster_idx * 4 + dword_idx as usize) * 12);
+    let bm_off = strip_bitmask_offset.saturating_add((cluster_idx * 4 + dword_idx as usize) * 12);
     let s_mask = rd_u32(disk, bm_off).ok_or(NaniteDecodeError::InvalidOffset {
         field: "StripBitmaskOffset",
         offset: bm_off,
@@ -3134,10 +3110,8 @@ fn unpack_ue58_strip_indices(
         0
     };
 
-    let cur_prev_ref = (((sl_mask & prev_bits_mask).count_ones() << 1)
-        + (w_mask & prev_bits_mask).count_ones()) as i32;
-    let cur_prev_new =
-        (((s_mask & prev_bits_mask).count_ones() << 1) + bit_idx) as i32 - cur_prev_ref;
+    let cur_prev_ref = (((sl_mask & prev_bits_mask).count_ones() << 1) + (w_mask & prev_bits_mask).count_ones()) as i32;
+    let cur_prev_new = (((s_mask & prev_bits_mask).count_ones() << 1) + bit_idx) as i32 - cur_prev_ref;
 
     let num_prev_ref = prev_ref_before as i32 + cur_prev_ref;
     let num_prev_new = prev_new_before as i32 + cur_prev_new;
@@ -3147,8 +3121,7 @@ fn unpack_ue58_strip_indices(
     let is_ref = bfe_i32(w_mask, 1, bit_idx);
 
     let base_vertex = (num_prev_new as u32).wrapping_sub(1);
-    let mut index_data =
-        read_unaligned_dword_signed(disk, index_data_offset, (num_prev_ref + !is_start) * 5);
+    let mut index_data = read_unaligned_dword_signed(disk, index_data_offset, (num_prev_ref + !is_start) * 5);
 
     if is_start != 0 || bit_idx == 0 {
         let minus_num_refs = (is_left << 1) + is_ref;
@@ -3179,14 +3152,10 @@ fn unpack_ue58_strip_indices(
         let is_prev_start = bfe_i32(s_mask, 1, prev_bit_idx);
         let is_prev_head_ref = bfe_i32(head_ref_mask, 1, prev_bit_idx);
         let num_prev_new_in_tri = is_prev_start
-            & (3i32
-                - (((bfe_u32(l_mask, 1, prev_bit_idx) << 1)
-                    | bfe_u32(w_mask, 1, prev_bit_idx)) as i32));
+            & (3i32 - (((bfe_u32(l_mask, 1, prev_bit_idx) << 1) | bfe_u32(w_mask, 1, prev_bit_idx)) as i32));
 
         let mut out = [0u32; 3];
-        out[1] = (base_vertex as i32
-            + (is_prev_head_ref & (num_prev_new_in_tri - (index_data & 31) as i32)))
-            as u32;
+        out[1] = (base_vertex as i32 + (is_prev_head_ref & (num_prev_new_in_tri - (index_data & 31) as i32))) as u32;
         out[2] = (num_prev_new + (is_ref & (-1 - bfe_u32(index_data, 5, 5) as i32))) as u32;
 
         let search_mask = s_mask | (l_mask ^ (is_left as u32));
@@ -3199,17 +3168,14 @@ fn unpack_ue58_strip_indices(
         let is_found_s = bfe_i32(s_mask, 1, found_bit_idx);
 
         let found_prev_mask = (1u32 << found_bit_idx).wrapping_sub(1);
-        let found_cur_ref = (((sl_mask & found_prev_mask).count_ones() << 1)
-            + (w_mask & found_prev_mask).count_ones()) as i32;
-        let found_cur_new = (((s_mask & found_prev_mask).count_ones() << 1) + found_bit_idx)
-            as i32
-            - found_cur_ref;
+        let found_cur_ref =
+            (((sl_mask & found_prev_mask).count_ones() << 1) + (w_mask & found_prev_mask).count_ones()) as i32;
+        let found_cur_new = (((s_mask & found_prev_mask).count_ones() << 1) + found_bit_idx) as i32 - found_cur_ref;
 
         let found_num_prev_new = prev_new_before as i32 + found_cur_new;
         let found_num_prev_ref = prev_ref_before as i32 + found_cur_ref;
 
-        let found_num_refs =
-            (bfe_u32(l_mask, 1, found_bit_idx) << 1) + bfe_u32(w_mask, 1, found_bit_idx);
+        let found_num_refs = (bfe_u32(l_mask, 1, found_bit_idx) << 1) + bfe_u32(w_mask, 1, found_bit_idx);
         let is_before_found_ref = if found_bit_idx > 0 {
             bfe_u32(head_ref_mask, 1, found_bit_idx - 1)
         } else {
@@ -3217,13 +3183,9 @@ fn unpack_ue58_strip_indices(
         };
 
         let read_offset = if is_found_s != 0 { is_left } else { 1 };
-        let found_idx_data = read_unaligned_dword_signed(
-            disk,
-            index_data_offset,
-            (found_num_prev_ref - read_offset) * 5,
-        );
-        let found_index =
-            ((found_num_prev_new - 1) as u32).wrapping_sub(bfe_u32(found_idx_data, 5, 0));
+        let found_idx_data =
+            read_unaligned_dword_signed(disk, index_data_offset, (found_num_prev_ref - read_offset) * 5);
+        let found_index = ((found_num_prev_new - 1) as u32).wrapping_sub(bfe_u32(found_idx_data, 5, 0));
 
         let cond = if is_found_s != 0 {
             (found_num_refs as i32) >= 1 - is_left
@@ -3236,11 +3198,7 @@ fn unpack_ue58_strip_indices(
             } else {
                 -1
             };
-        out[0] = if cond {
-            found_index
-        } else {
-            found_new_v as u32
-        };
+        out[0] = if cond { found_index } else { found_new_v as u32 };
 
         if is_left != 0 {
             out.swap(1, 2);
@@ -3274,11 +3232,7 @@ fn decode_ue58_material_ranges(
         });
         let rem = num_tris.saturating_sub(len0);
         if rem > 0 {
-            let len1 = if len1_raw == 0 {
-                rem
-            } else {
-                len1_raw.min(rem)
-            };
+            let len1 = if len1_raw == 0 { rem } else { len1_raw.min(rem) };
             if len1 > 0 {
                 ranges.push(NaniteMaterialRange {
                     tri_start: len0,
@@ -3337,11 +3291,12 @@ fn decode_ue58_page_all_clusters(
     disk_headers: &[Ue58ClusterDiskHeader],
     packed_clusters: &[PackedClusterHeader],
     extras: &[Ue58ClusterExtras],
-    parent_resolver: Option<&dyn Fn(u32, usize, usize) -> Option<([f32; 3], [f32; 3], [f32; 4], [f32; 2], Option<[f32; 2]>)>>,
+    parent_resolver: Option<
+        &dyn Fn(u32, usize, usize) -> Option<([f32; 3], [f32; 3], [f32; 4], [f32; 2], Option<[f32; 2]>)>,
+    >,
 ) -> Vec<Option<DecodedNaniteCluster>> {
     let n = packed_clusters.len();
-    let src_packed_cluster_offset =
-        offsets::UE58_PAGE_DISK_HEADER_SIZE + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+    let src_packed_cluster_offset = offsets::UE58_PAGE_DISK_HEADER_SIZE + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
     let strip_off = page_hdr.strip_bitmask_offset as usize;
     let vref_bm_off = page_hdr.vertex_ref_bitmask_offset as usize;
     let page_vrefs = page_hdr.num_vertex_refs as usize;
@@ -3375,12 +3330,7 @@ fn decode_ue58_page_all_clusters(
         let kind = ue58_cluster_kind(hdr.num_tris, ex.num_curves);
         let non_triangle = kind != Ue58ClusterKind::Triangle;
         if kind == Ue58ClusterKind::Voxel && ex.brick_data_num > 0 {
-            let bricks = parse_ue58_bricks(
-                disk,
-                src_packed_cluster_offset,
-                ex.brick_data_offset,
-                ex.brick_data_num,
-            );
+            let bricks = parse_ue58_bricks(disk, src_packed_cluster_offset, ex.brick_data_offset, ex.brick_data_num);
             if bricks.len() != ex.brick_data_num as usize {
                 decoded.push(None);
                 continue;
@@ -3416,9 +3366,7 @@ fn decode_ue58_page_all_clusters(
                 non_ref_to_v.push(v);
             }
         }
-        if num_verts <= offsets::NANITE_MAX_CLUSTER_VERTICES
-            && non_ref_to_v.len() != num_non_ref
-        {
+        if num_verts <= offsets::NANITE_MAX_CLUSTER_VERTICES && non_ref_to_v.len() != num_non_ref {
             decoded.push(None);
             continue;
         }
@@ -3557,8 +3505,7 @@ fn decode_ue58_page_all_clusters(
                 let raw = (acc_tan & tan_mask) as u32;
                 let sign_neg = (raw & 1) != 0;
                 let angle_q = raw >> 1;
-                tangents[v] =
-                    decode_tangent_from_normal(normals[v], angle_q, hdr.tangent_precision, sign_neg);
+                tangents[v] = decode_tangent_from_normal(normals[v], angle_q, hdr.tangent_precision, sign_neg);
             }
             inc_lmh(&mut lmh, tan_bpv, num_non_ref);
         }
@@ -3663,12 +3610,8 @@ fn decode_ue58_page_all_clusters(
             continue;
         }
 
-        let material_ranges = decode_ue58_material_ranges(
-            hdr.material_encoding,
-            num_tris as u32,
-            disk,
-            src_packed_cluster_offset,
-        );
+        let material_ranges =
+            decode_ue58_material_ranges(hdr.material_encoding, num_tris as u32, disk, src_packed_cluster_offset);
 
         decoded.push(Some(DecodedNaniteCluster {
             positions,
@@ -3768,8 +3711,7 @@ fn decode_ue58_page_all_clusters(
             .is_some_and(|h| h.has_tangents && h.tangent_precision > 0);
         if !has_explicit {
             if let Some(cl) = cl_opt.as_mut() {
-                cl.tangents =
-                    compute_mikkt_tangents(&cl.positions, &cl.normals, &cl.uv0, &cl.indices);
+                cl.tangents = compute_mikkt_tangents(&cl.positions, &cl.normals, &cl.uv0, &cl.indices);
             }
         }
     }
@@ -3828,14 +3770,8 @@ pub fn decode_nanite_page(
             extras.push(ex);
         }
         let selected_indices = select_page_clusters(&packed_clusters, target_lod_error);
-        let mut all_decoded = decode_ue58_page_all_clusters(
-            disk,
-            &page_hdr,
-            &disk_headers,
-            &packed_clusters,
-            &extras,
-            None,
-        );
+        let mut all_decoded =
+            decode_ue58_page_all_clusters(disk, &page_hdr, &disk_headers, &packed_clusters, &extras, None);
         let mut out = Vec::with_capacity(selected_indices.len());
         for c in selected_indices {
             if let Some(cl) = all_decoded.get_mut(c).and_then(Option::take) {
@@ -3856,9 +3792,11 @@ pub fn decode_nanite_page(
     let num_clusters = page_hdr.num_clusters as usize;
     let cluster_hdrs_off = offsets::FPAGE_DISK_HEADER_SIZE;
     let cluster_hdrs_end = cluster_hdrs_off
-        .checked_add(num_clusters.checked_mul(offsets::FCLUSTER_DISK_HEADER_SIZE).ok_or(
-            NaniteDecodeError::InvalidClusterCount(page_hdr.num_clusters),
-        )?)
+        .checked_add(
+            num_clusters
+                .checked_mul(offsets::FCLUSTER_DISK_HEADER_SIZE)
+                .ok_or(NaniteDecodeError::InvalidClusterCount(page_hdr.num_clusters))?,
+        )
         .ok_or(NaniteDecodeError::TruncatedHeader("FClusterDiskHeader[]"))?;
     if cluster_hdrs_end > disk.len() {
         return Err(NaniteDecodeError::TruncatedHeader("FClusterDiskHeader[]"));
@@ -3886,9 +3824,8 @@ pub fn decode_nanite_page(
         for stripe in 0..4 {
             let base = raw_float4_base + (stripe * num_clusters + c) * 16;
             for lane in 0..4 {
-                words[stripe * 4 + lane] = rd_u32(disk, base + lane * 4).ok_or(
-                    NaniteDecodeError::TruncatedHeader("FPackedCluster"),
-                )?;
+                words[stripe * 4 + lane] =
+                    rd_u32(disk, base + lane * 4).ok_or(NaniteDecodeError::TruncatedHeader("FPackedCluster"))?;
             }
         }
         packed_clusters.push(PackedClusterHeader::unpack_from_words(
@@ -3903,13 +3840,7 @@ pub fn decode_nanite_page(
 
     let mut decoded = Vec::with_capacity(selected_indices.len());
     for c in selected_indices {
-        let cluster = decode_single_cluster(
-            c,
-            disk,
-            &page_hdr,
-            &disk_headers[c],
-            &packed_clusters[c],
-        )?;
+        let cluster = decode_single_cluster(c, disk, &page_hdr, &disk_headers[c], &packed_clusters[c])?;
         decoded.push(cluster);
     }
 
@@ -3929,8 +3860,7 @@ fn select_page_clusters(clusters: &[PackedClusterHeader], target_lod_error: f32)
             .iter()
             .enumerate()
             .filter(|(_, c)| {
-                (c.flags & (offsets::NANITE_CLUSTER_FLAG_FULL_LEAF | offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF))
-                    != 0
+                (c.flags & (offsets::NANITE_CLUSTER_FLAG_FULL_LEAF | offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF)) != 0
             })
             .map(|(i, _)| i)
             .collect();
@@ -4061,13 +3991,7 @@ fn decode_single_cluster(
             hdr.bits_per_index,
         )?
     } else {
-        decode_packed_indices(
-            cluster_index,
-            &disk[idx_off..],
-            num_tris,
-            num_verts,
-            hdr.bits_per_index,
-        )?
+        decode_packed_indices(cluster_index, &disk[idx_off..], num_tris, num_verts, hdr.bits_per_index)?
     };
 
     // 3. Parse optional per-cluster FUVRange headers from DecodeInfoOffset.
@@ -4086,10 +4010,7 @@ fn decode_single_cluster(
             // later channels fall outside the resident page slice previously hard-errored here,
             // losing the whole cluster. Keep the ranges parsed so far; missing UV0 falls back to
             // the synthetic position-derived UVs below and bad normals to smooth normals.
-            let Some(range) = disk
-                .get(off..off + offsets::FUV_RANGE_SIZE)
-                .and_then(UvRange::parse)
-            else {
+            let Some(range) = disk.get(off..off + offsets::FUV_RANGE_SIZE).and_then(UvRange::parse) else {
                 break;
             };
             uv_ranges.push(range);
@@ -4118,9 +4039,10 @@ fn decode_single_cluster(
             let vert_start_bit = attr_r.bit_pos();
 
             let n = if hdr.normal_precision > 0 {
-                let (Ok(oct_x), Ok(oct_y)) =
-                    (attr_r.read_bits(hdr.normal_precision), attr_r.read_bits(hdr.normal_precision))
-                else {
+                let (Ok(oct_x), Ok(oct_y)) = (
+                    attr_r.read_bits(hdr.normal_precision),
+                    attr_r.read_bits(hdr.normal_precision),
+                ) else {
                     attr_truncated = true;
                     break;
                 };
@@ -4131,8 +4053,7 @@ fn decode_single_cluster(
             normals.push(n);
 
             let t = if hdr.has_tangents && hdr.tangent_precision > 0 {
-                let (Ok(binormal_neg), Ok(angle_q)) =
-                    (attr_r.read_bit(), attr_r.read_bits(hdr.tangent_precision))
+                let (Ok(binormal_neg), Ok(angle_q)) = (attr_r.read_bit(), attr_r.read_bits(hdr.tangent_precision))
                 else {
                     tangents.truncate(vi);
                     attr_truncated = true;
@@ -4161,7 +4082,10 @@ fn decode_single_cluster(
 
             if let Some(r0) = uv_ranges.first() {
                 // `Ok` short-circuits: on EOF we never push a partial UV0 for this vertex.
-                let uv_bits = (attr_r.read_bits(u32::from(r0.num_bits[0])), attr_r.read_bits(u32::from(r0.num_bits[1])));
+                let uv_bits = (
+                    attr_r.read_bits(u32::from(r0.num_bits[0])),
+                    attr_r.read_bits(u32::from(r0.num_bits[1])),
+                );
                 match uv_bits {
                     (Ok(qu), Ok(qv)) => uv0.push(dequantize_uv(r0, qu, qv)),
                     _ => {
@@ -4176,7 +4100,10 @@ fn decode_single_cluster(
             }
 
             if let (Some(r1), Some(ref mut uv1_vec)) = (uv_ranges.get(1), &mut uv1) {
-                match (attr_r.read_bits(u32::from(r1.num_bits[0])), attr_r.read_bits(u32::from(r1.num_bits[1]))) {
+                match (
+                    attr_r.read_bits(u32::from(r1.num_bits[0])),
+                    attr_r.read_bits(u32::from(r1.num_bits[1])),
+                ) {
                     (Ok(qu), Ok(qv)) => uv1_vec.push(dequantize_uv(r1, qu, qv)),
                     _ => {
                         tangents.truncate(vi + 1);
@@ -4250,16 +4177,12 @@ fn decode_single_cluster(
             }
         }
     }
-    if !normals_valid
-        || !(hdr.has_tangents && hdr.tangent_precision > 0)
-        || tangents.len() != positions.len()
-    {
+    if !normals_valid || !(hdr.has_tangents && hdr.tangent_precision > 0) || tangents.len() != positions.len() {
         tangents = compute_mikkt_tangents(&positions, &normals, &uv0, &indices);
     }
 
     // 5. Decode material ranges (fast-path inline or slow-path table).
-    let material_ranges =
-        decode_material_ranges(cluster_index, hdr.material_encoding, num_tris, disk)?;
+    let material_ranges = decode_material_ranges(cluster_index, hdr.material_encoding, num_tris, disk)?;
 
     Ok(DecodedNaniteCluster {
         positions,
@@ -4498,9 +4421,11 @@ fn parse_nanite_page_headers(
     let num_clusters = page_hdr.num_clusters as usize;
     let cluster_hdrs_off = offsets::FPAGE_DISK_HEADER_SIZE;
     let cluster_hdrs_end = cluster_hdrs_off
-        .checked_add(num_clusters.checked_mul(offsets::FCLUSTER_DISK_HEADER_SIZE).ok_or(
-            NaniteDecodeError::InvalidClusterCount(page_hdr.num_clusters),
-        )?)
+        .checked_add(
+            num_clusters
+                .checked_mul(offsets::FCLUSTER_DISK_HEADER_SIZE)
+                .ok_or(NaniteDecodeError::InvalidClusterCount(page_hdr.num_clusters))?,
+        )
         .ok_or(NaniteDecodeError::TruncatedHeader("FClusterDiskHeader[]"))?;
     if cluster_hdrs_end > disk.len() {
         return Err(NaniteDecodeError::TruncatedHeader("FClusterDiskHeader[]"));
@@ -4527,8 +4452,8 @@ fn parse_nanite_page_headers(
         for stripe in 0..4 {
             let base = raw_float4_base + (stripe * num_clusters + c) * 16;
             for lane in 0..4 {
-                words[stripe * 4 + lane] = rd_u32(disk, base + lane * 4)
-                    .ok_or(NaniteDecodeError::TruncatedHeader("FPackedCluster"))?;
+                words[stripe * 4 + lane] =
+                    rd_u32(disk, base + lane * 4).ok_or(NaniteDecodeError::TruncatedHeader("FPackedCluster"))?;
             }
         }
         packed_clusters.push(PackedClusterHeader::unpack_from_words(
@@ -4542,10 +4467,7 @@ fn parse_nanite_page_headers(
         disk_offset,
         raw_bytes: page_bytes,
         fixup: parsed_fixup,
-        format: ParsedPageFormat::Legacy {
-            page_hdr,
-            disk_headers,
-        },
+        format: ParsedPageFormat::Legacy { page_hdr, disk_headers },
         packed_clusters,
     })
 }
@@ -4624,15 +4546,13 @@ fn select_multipage_cluster_keys(
                     continue;
                 }
                 if child.is_leaf() {
-                    let parent_too_coarse = threshold <= 0.0
-                        || child.max_parent_lod_error > threshold
-                        || child.max_parent_lod_error <= 0.0;
+                    let parent_too_coarse =
+                        threshold <= 0.0 || child.max_parent_lod_error > threshold || child.max_parent_lod_error <= 0.0;
                     if !parent_too_coarse {
                         continue;
                     }
                     let (raw_page, first_cluster) = child.leaf_page_and_cluster();
-                    let Some(page_idx) = resolve_leaf_page_index(raw_page, root_page_index, pages)
-                    else {
+                    let Some(page_idx) = resolve_leaf_page_index(raw_page, root_page_index, pages) else {
                         continue;
                     };
                     let page = &pages[&page_idx];
@@ -4647,9 +4567,7 @@ fn select_multipage_cluster_keys(
                     }
                 } else {
                     let next_idx = child.child_start_reference as usize;
-                    if next_idx < nodes.len()
-                        && (threshold <= 0.0 || child.max_parent_lod_error > threshold)
-                    {
+                    if next_idx < nodes.len() && (threshold <= 0.0 || child.max_parent_lod_error > threshold) {
                         stack.push(next_idx);
                     }
                 }
@@ -4675,8 +4593,8 @@ fn select_multipage_cluster_keys(
 
     // 2. Enforce strict parent/child non-duplication across root & streaming pages.
     let has_streaming = candidates.iter().any(|&(p, _)| p >= num_root_pages);
-    let all_streaming_loaded = total_pages > num_root_pages as usize
-        && (num_root_pages..total_pages as u32).all(|p| pages.contains_key(&p));
+    let all_streaming_loaded =
+        total_pages > num_root_pages as usize && (num_root_pages..total_pages as u32).all(|p| pages.contains_key(&p));
 
     if threshold <= 0.0 {
         if has_streaming {
@@ -4686,10 +4604,7 @@ fn select_multipage_cluster_keys(
             let full_leaves: Vec<(u32, usize)> = candidates
                 .iter()
                 .copied()
-                .filter(|&(p, c)| {
-                    (pages[&p].packed_clusters[c].flags & offsets::NANITE_CLUSTER_FLAG_FULL_LEAF)
-                        != 0
-                })
+                .filter(|&(p, c)| (pages[&p].packed_clusters[c].flags & offsets::NANITE_CLUSTER_FLAG_FULL_LEAF) != 0)
                 .collect();
             let streaming_leaves: Vec<(u32, usize)> = candidates
                 .iter()
@@ -4697,8 +4612,7 @@ fn select_multipage_cluster_keys(
                 .filter(|&(p, c)| {
                     p >= num_root_pages
                         && (pages[&p].packed_clusters[c].flags
-                            & (offsets::NANITE_CLUSTER_FLAG_FULL_LEAF
-                                | offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF))
+                            & (offsets::NANITE_CLUSTER_FLAG_FULL_LEAF | offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF))
                             != 0
                 })
                 .collect();
@@ -4720,11 +4634,8 @@ fn select_multipage_cluster_keys(
                     let is_full_leaf = (hdr.flags & offsets::NANITE_CLUSTER_FLAG_FULL_LEAF) != 0;
                     let is_stream_leaf =
                         p >= num_root_pages && (hdr.flags & offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF) != 0;
-                    let is_root_leaf =
-                        p < num_root_pages && (hdr.flags & offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF) != 0;
-                    if is_full_leaf
-                        || is_stream_leaf
-                        || (is_root_leaf && !streaming_groups.contains(&hdr.group_index))
+                    let is_root_leaf = p < num_root_pages && (hdr.flags & offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF) != 0;
+                    if is_full_leaf || is_stream_leaf || (is_root_leaf && !streaming_groups.contains(&hdr.group_index))
                     {
                         out.push((p, c));
                     }
@@ -4740,8 +4651,7 @@ fn select_multipage_cluster_keys(
                 .copied()
                 .filter(|&(p, c)| {
                     (pages[&p].packed_clusters[c].flags
-                        & (offsets::NANITE_CLUSTER_FLAG_FULL_LEAF
-                            | offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF))
+                        & (offsets::NANITE_CLUSTER_FLAG_FULL_LEAF | offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF))
                         != 0
                 })
                 .collect();
@@ -4806,9 +4716,7 @@ fn cluster_tri_count(pages: &BTreeMap<u32, ParsedNanitePage>, page_idx: u32, clu
 
 #[inline]
 fn keys_tri_count(pages: &BTreeMap<u32, ParsedNanitePage>, keys: &[(u32, usize)]) -> usize {
-    keys.iter()
-        .map(|&(p, c)| cluster_tri_count(pages, p, c))
-        .sum()
+    keys.iter().map(|&(p, c)| cluster_tri_count(pages, p, c)).sum()
 }
 
 /// Resolves the contiguous cluster range `[start..end)` owned by one `FPartFixup` inside its page.
@@ -4824,9 +4732,7 @@ fn part_fixup_cluster_range(
     }
     let next_part_start = all_parts
         .iter()
-        .filter(|other| {
-            other.page_index == part.page_index && (other.start_cluster_index as usize) > start
-        })
+        .filter(|other| other.page_index == part.page_index && (other.start_cluster_index as usize) > start)
         .map(|other| other.start_cluster_index as usize)
         .min()
         .unwrap_or(n)
@@ -4840,11 +4746,7 @@ fn part_fixup_cluster_range(
 }
 
 /// Resolves all `PageDependencies` of `page_idx` from `PageStreamingStates` + `PageDependencies`.
-fn page_dependency_indices(
-    states: &[PageStreamingState],
-    page_deps: &[u16],
-    page_idx: u32,
-) -> Vec<u32> {
+fn page_dependency_indices(states: &[PageStreamingState], page_deps: &[u16], page_idx: u32) -> Vec<u32> {
     let Some(st) = states.get(page_idx as usize) else {
         return Vec::new();
     };
@@ -4968,12 +4870,8 @@ fn seed_root_fixup_cut(
     }
 
     if root_leaves.is_empty() {
-        let fallback = select_best_error_tier_within_budget(
-            parsed_pages,
-            &all_root_valid,
-            target_lod_error,
-            max_triangles,
-        );
+        let fallback =
+            select_best_error_tier_within_budget(parsed_pages, &all_root_valid, target_lod_error, max_triangles);
         let tris = keys_tri_count(parsed_pages, &fallback);
         return (fallback.into_iter().collect(), tris);
     }
@@ -4991,10 +4889,7 @@ fn seed_root_fixup_cut(
     let root_groups: Vec<(u32, usize)> = all_root_valid
         .iter()
         .copied()
-        .filter(|&(p, c)| {
-            (parsed_pages[&p].packed_clusters[c].flags & offsets::NANITE_CLUSTER_FLAG_ROOT_GROUP)
-                != 0
-        })
+        .filter(|&(p, c)| (parsed_pages[&p].packed_clusters[c].flags & offsets::NANITE_CLUSTER_FLAG_ROOT_GROUP) != 0)
         .collect();
     if !root_groups.is_empty() {
         let rg_tris = keys_tri_count(parsed_pages, &root_groups);
@@ -5003,12 +4898,8 @@ fn seed_root_fixup_cut(
         }
     }
 
-    let tiered = select_best_error_tier_within_budget(
-        parsed_pages,
-        &all_root_valid,
-        target_lod_error.max(0.5),
-        max_triangles,
-    );
+    let tiered =
+        select_best_error_tier_within_budget(parsed_pages, &all_root_valid, target_lod_error.max(0.5), max_triangles);
     let tiered_tris = keys_tri_count(parsed_pages, &tiered);
     if tiered_tris < root_leaf_tris {
         (tiered.into_iter().collect(), tiered_tris)
@@ -5056,12 +4947,9 @@ fn apply_ready_fixup_groups(
                 if g.num_part_fixups == 0 || g.num_parent_fixups == 0 {
                     continue;
                 }
-                if !page_range_key_is_resident(
-                    g.page_dependencies,
-                    page_range_lookup,
-                    root_count,
-                    &|p| parsed_pages.contains_key(&p),
-                ) {
+                if !page_range_key_is_resident(g.page_dependencies, page_range_lookup, root_count, &|p| {
+                    parsed_pages.contains_key(&p)
+                }) {
                     continue;
                 }
 
@@ -5164,9 +5052,7 @@ fn apply_ready_fixup_groups(
             }
             let removed_tris = keys_tri_count(parsed_pages, &removed);
             let added_tris = keys_tri_count(parsed_pages, &added);
-            let next_tris = active_tris
-                .saturating_sub(removed_tris)
-                .saturating_add(added_tris);
+            let next_tris = active_tris.saturating_sub(removed_tris).saturating_add(added_tris);
             if next_tris > max_triangles && *active_tris > 0 {
                 continue;
             }
@@ -5255,7 +5141,9 @@ where
     );
     match outcome.mesh {
         Some(mesh) => Ok(mesh),
-        None => Err(outcome.reason.unwrap_or(NaniteFallbackReason::ResourcesHeaderUnreadable)),
+        None => Err(outcome
+            .reason
+            .unwrap_or(NaniteFallbackReason::ResourcesHeaderUnreadable)),
     }
 }
 
@@ -5271,7 +5159,10 @@ where
     R: MemoryReader,
     F: FnMut(u32, &PageStreamingState) -> Option<Vec<u8>>,
 {
-    let fail = |reason: NaniteFallbackReason| BudgetedDecodeOutcome { mesh: None, reason: Some(reason) };
+    let fail = |reason: NaniteFallbackReason| BudgetedDecodeOutcome {
+        mesh: None,
+        reason: Some(reason),
+    };
     let Some(meta) = read_static_mesh_nanite_header(reader, static_mesh_ptr) else {
         return fail(diagnose_static_mesh_nanite_header(reader, static_mesh_ptr));
     };
@@ -5309,11 +5200,7 @@ where
             }
             continue;
         };
-        match parse_nanite_page_headers(
-            page_bytes,
-            meta.position_precision,
-            meta.normal_precision,
-        ) {
+        match parse_nanite_page_headers(page_bytes, meta.position_precision, meta.normal_precision) {
             Ok(parsed) => {
                 parsed_pages.insert(root_idx, parsed);
                 root_pages_parsed += 1;
@@ -5330,14 +5217,12 @@ where
     }
 
     // Prepare opportunistic CPU-staged pending pages (zero disk I/O).
-    let mut staged_pages = if exe_base != 0
-        && meta.is_registered_in_streaming_manager()
-        && (states.len() as u32) > root_count
-    {
-        read_streaming_manager_staged_pages(reader, exe_base, &meta, &states)
-    } else {
-        BTreeMap::new()
-    };
+    let mut staged_pages =
+        if exe_base != 0 && meta.is_registered_in_streaming_manager() && (states.len() as u32) > root_count {
+            read_streaming_manager_staged_pages(reader, exe_base, &meta, &states)
+        } else {
+            BTreeMap::new()
+        };
 
     let mut load_streaming_page = load_streaming_page;
     let mut first_stream_failure: Option<NaniteFallbackReason> = None;
@@ -5350,8 +5235,7 @@ where
             Some(raw) => raw,
             None => {
                 if first_stream_failure.is_none() {
-                    first_stream_failure =
-                        Some(diagnose_streamable_page_bytes(&meta, &states, page_idx));
+                    first_stream_failure = Some(diagnose_streamable_page_bytes(&meta, &states, page_idx));
                 }
                 return None;
             }
@@ -5390,9 +5274,7 @@ where
     } else {
         None
     };
-    let root_already_full = root_seed
-        .as_ref()
-        .is_some_and(|(_, tris)| *tris >= effective_budget);
+    let root_already_full = root_seed.as_ref().is_some_and(|(_, tris)| *tris >= effective_budget);
 
     // If root pages had no fixups (or RootData was evicted) AND we still have triangle headroom,
     // probe the first streaming page to detect whether streaming pages carry real FFixupChunk
@@ -5529,21 +5411,13 @@ where
                 .iter()
                 .flat_map(|(&p, pg)| (0..pg.packed_clusters.len()).map(move |c| (p, c)))
                 .collect();
-            let tiered = select_best_error_tier_within_budget(
-                &parsed_pages,
-                &all_keys,
-                target_lod_error,
-                effective_budget,
-            );
+            let tiered =
+                select_best_error_tier_within_budget(&parsed_pages, &all_keys, target_lod_error, effective_budget);
             if keys_tri_count(&parsed_pages, &tiered) <= effective_budget {
                 keys = tiered;
             } else if root_pages_parsed > 0 {
-                let (root_set, root_tris) = seed_root_fixup_cut(
-                    &parsed_pages,
-                    root_count,
-                    target_lod_error,
-                    effective_budget,
-                );
+                let (root_set, root_tris) =
+                    seed_root_fixup_cut(&parsed_pages, root_count, target_lod_error, effective_budget);
                 if root_tris > 0 && root_tris < keys_tri_count(&parsed_pages, &keys) {
                     keys = root_set.into_iter().collect();
                 }
@@ -5553,13 +5427,12 @@ where
     };
 
     if selected_keys.is_empty() {
-        return fail(NaniteFallbackReason::NoClustersSelected { parsed_pages: parsed_pages.len() });
+        return fail(NaniteFallbackReason::NoClustersSelected {
+            parsed_pages: parsed_pages.len(),
+        });
     }
 
-    let total_source_clusters: usize = parsed_pages
-        .values()
-        .map(|p| p.packed_clusters.len())
-        .sum();
+    let total_source_clusters: usize = parsed_pages.values().map(|p| p.packed_clusters.len()).sum();
     // Provenance recount below: only streaming pages that yield at least one successfully
     // decoded + selected cluster are counted, so `streamable_pages_decoded` never overclaims
     // leaf pages whose clusters all failed to decode (the old selected-keys count did).
@@ -5606,8 +5479,7 @@ where
         let st_opt = states.get(page_idx as usize);
         let resolver = |ref_page_1based: u32, ref_cl: usize, ref_v: usize| {
             let st = st_opt?;
-            let dep_slot = (st.dependencies_start as usize)
-                .checked_add((ref_page_1based as usize).checked_sub(1)?)?;
+            let dep_slot = (st.dependencies_start as usize).checked_add((ref_page_1based as usize).checked_sub(1)?)?;
             let raw_dep = *page_deps.get(dep_slot)?;
             let dep_page = if (st.flags & offsets::NANITE_PAGE_FLAG_RELATIVE_ENCODING) != 0 {
                 page_idx.wrapping_sub(u32::from(raw_dep))
@@ -5662,10 +5534,7 @@ where
                     ));
                 }
             }
-            ParsedPageFormat::Legacy {
-                page_hdr,
-                disk_headers,
-            } => {
+            ParsedPageFormat::Legacy { page_hdr, disk_headers } => {
                 let disk = &page.raw_bytes[page.disk_offset..];
                 match decode_single_cluster(
                     cluster_idx,
@@ -5682,9 +5551,8 @@ where
                     }
                     Err(e) => {
                         if first_cluster_error.is_none() {
-                            first_cluster_error = Some(format!(
-                                "cluster_decode_err:page={page_idx} cluster={cluster_idx}: {e}"
-                            ));
+                            first_cluster_error =
+                                Some(format!("cluster_decode_err:page={page_idx} cluster={cluster_idx}: {e}"));
                         }
                     }
                 }
@@ -5704,9 +5572,14 @@ where
     mesh.root_pages_decoded = root_pages_parsed;
     mesh.streamable_pages_decoded = decoded_streamable_pages.len();
     if mesh.positions.is_empty() || mesh.indices.is_empty() {
-        fail(NaniteFallbackReason::ZeroOutputTriangles { decoded_clusters: all_clusters.len() })
+        fail(NaniteFallbackReason::ZeroOutputTriangles {
+            decoded_clusters: all_clusters.len(),
+        })
     } else {
-        BudgetedDecodeOutcome { mesh: Some(mesh), reason: None }
+        BudgetedDecodeOutcome {
+            mesh: Some(mesh),
+            reason: None,
+        }
     }
 }
 
@@ -5984,8 +5857,7 @@ mod tests {
                 }
                 let sbytes = sw.finish_aligned4();
                 let soff = strip_bitmask_off + c * 16;
-                disk[soff..soff + sbytes.len().min(16)]
-                    .copy_from_slice(&sbytes[..sbytes.len().min(16)]);
+                disk[soff..soff + sbytes.len().min(16)].copy_from_slice(&sbytes[..sbytes.len().min(16)]);
             } else {
                 for tri in &s.triangles {
                     iw.write_bits(tri[0], s.bits_per_index);
@@ -6057,8 +5929,7 @@ mod tests {
                 | ((s.normal_precision_bits() & 0xF) << 24)
                 | ((s.tangent_bits & 0xF) << 28);
             let w12 = u32::from(f32_to_f16(s.lod_error)) | (u32::from(f32_to_f16(s.edge_length)) << 16);
-            let uv_count =
-                1 + u32::from(s.uv1_range.is_some()) + s.extra_uv_channels.len() as u32;
+            let uv_count = 1 + u32::from(s.uv1_range.is_some()) + s.extra_uv_channels.len() as u32;
             let w13 = (s.flags & 0xFFFF)
                 | (u32::from(s.use_strip) << 16)
                 | (u32::from(s.tangent_angles.is_some()) << 17)
@@ -6085,8 +5956,7 @@ mod tests {
             for stripe in 0..4 {
                 let base = raw_float4_off + (stripe * num_clusters + c) * 16;
                 for lane in 0..4 {
-                    disk[base + lane * 4..base + lane * 4 + 4]
-                        .copy_from_slice(&words[stripe * 4 + lane].to_le_bytes());
+                    disk[base + lane * 4..base + lane * 4 + 4].copy_from_slice(&words[stripe * 4 + lane].to_le_bytes());
                 }
             }
         }
@@ -6153,7 +6023,10 @@ mod tests {
         // Seeking past end fails closed.
         let mut eof_r = BitReader::new(&[0xAA]);
         assert_eq!(eof_r.read_bits(8).unwrap(), 0xAA);
-        assert!(matches!(eof_r.read_bits(1), Err(NaniteDecodeError::BitStreamEof { .. })));
+        assert!(matches!(
+            eof_r.read_bits(1),
+            Err(NaniteDecodeError::BitStreamEof { .. })
+        ));
     }
 
     #[test]
@@ -6202,7 +6075,11 @@ mod tests {
         };
 
         // Wire UStaticMesh -> RenderData (+0xF0) -> NaniteResourcesPtr (+0x40)
-        write_at(&mut mem_bytes, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
         write_at(
             &mut mem_bytes,
             RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
@@ -6250,53 +6127,137 @@ mod tests {
                 flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                 material_encoding: 2, // single material slot 2
                 material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                extra_uv_channels: Vec::new(),
             }],
         );
         let page_len = synth_page.len() as u32;
         write_at(&mut mem_bytes, ROOT_DATA, &synth_page);
 
         // RootData TArray<u8> at +0x00
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8, &page_len.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12, &page_len.to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA,
+            &ROOT_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8,
+            &page_len.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12,
+            &page_len.to_le_bytes(),
+        );
 
         // HierarchyNodes TArray<FPackedHierarchyNode> at +0x38 (1 node = 240B)
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_HIERARCHY_NODES, &HIERARCHY.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_HIERARCHY_NODES + 8, &1u32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_HIERARCHY_NODES + 12, &1u32.to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_HIERARCHY_NODES,
+            &HIERARCHY.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_HIERARCHY_NODES + 8,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_HIERARCHY_NODES + 12,
+            &1u32.to_le_bytes(),
+        );
 
         // Populate 1 leaf slice in HierarchyNodes[0] child 0 (page 0, cluster 0, count 1)
-        write_at(&mut mem_bytes, HIERARCHY + 0x4C, &(u32::from(f32_to_f16(0.0)) | (u32::from(f32_to_f16(5.0)) << 16)).to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            HIERARCHY + 0x4C,
+            &(u32::from(f32_to_f16(0.0)) | (u32::from(f32_to_f16(5.0)) << 16)).to_le_bytes(),
+        );
         write_at(&mut mem_bytes, HIERARCHY + 0x80, &10.0f32.to_le_bytes());
         write_at(&mut mem_bytes, HIERARCHY + 0x8C, &0u32.to_le_bytes()); // page 0, cluster 0
         write_at(&mut mem_bytes, HIERARCHY + 0xC4, &((1u32 << 1) | 1).to_le_bytes()); // is_leaf=1, count=1
-        // Mark children 1..4 disabled
+                                                                                      // Mark children 1..4 disabled
         for child in 1..4u64 {
             write_at(&mut mem_bytes, HIERARCHY + 0x8C + child * 16, &u32::MAX.to_le_bytes());
         }
 
         // PageStreamingStates TArray<FPageStreamingState> at +0x58 (1 entry = 20B)
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &1u32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &1u32.to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &1u32.to_le_bytes(),
+        );
         write_at(&mut mem_bytes, PAGE_STATES + 0x00, &0u32.to_le_bytes()); // bulk_offset
         write_at(&mut mem_bytes, PAGE_STATES + 0x04, &page_len.to_le_bytes()); // bulk_size
         write_at(&mut mem_bytes, PAGE_STATES + 0x08, &(page_len - 52).to_le_bytes()); // page_size
         write_at(&mut mem_bytes, PAGE_STATES + 0x10, &0u16.to_le_bytes()); // deps_num
-        write_at(&mut mem_bytes, PAGE_STATES + 0x12, &[2u8, offsets::NANITE_PAGE_FLAG_RELATIVE_ENCODING]);
+        write_at(
+            &mut mem_bytes,
+            PAGE_STATES + 0x12,
+            &[2u8, offsets::NANITE_PAGE_FLAG_RELATIVE_ENCODING],
+        );
 
         // Scalar metadata (+0xD4..+0x120)
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &4i32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &9i32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_NUM_INPUT_TRIANGLES, &12_345u32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_NUM_CLUSTERS, &96u32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_NUM_INPUT_VERTICES, &8_192u32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_NUM_INPUT_MESHES, &1u16.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_NUM_INPUT_TEXCOORDS, &1u16.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID, &7u32.to_le_bytes());
-        write_at(&mut mem_bytes, NANITE_RES + offsets::FRESOURCES_ROOT_PAGE_INDEX, &3i32.to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION,
+            &4i32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION,
+            &9i32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_NUM_INPUT_TRIANGLES,
+            &12_345u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_NUM_CLUSTERS,
+            &96u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_NUM_INPUT_VERTICES,
+            &8_192u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_NUM_INPUT_MESHES,
+            &1u16.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_NUM_INPUT_TEXCOORDS,
+            &1u16.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID,
+            &7u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            NANITE_RES + offsets::FRESOURCES_ROOT_PAGE_INDEX,
+            &3i32.to_le_bytes(),
+        );
 
         let mem = SliceMemory::new(BASE, &mem_bytes);
         let meta = read_static_mesh_nanite_header(&mem, MESH).unwrap();
@@ -6386,10 +6347,7 @@ mod tests {
             flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
             material_encoding: 0,
             // Slow-path table: tri 0..2 -> slot 5; tri 2..3 -> slot 9
-            material_table_entries: vec![
-                (0u32) | (2u32 << 8) | (5u32 << 16),
-                (2u32) | (1u32 << 8) | (9u32 << 16),
-            ],
+            material_table_entries: vec![(0u32) | (2u32 << 8) | (5u32 << 16), (2u32) | (1u32 << 8) | (9u32 << 16)],
             extra_uv_channels: Vec::new(),
         };
 
@@ -6516,7 +6474,10 @@ mod tests {
             // Slow-path table: tri 0..2 -> slot 5 (bark); tri 2..end -> slot 9 (fronds).
             // Second entry deliberately overruns num_tris (200 > remaining 1): must clamp,
             // never drop the cluster or its triangles.
-            material_table_entries: vec![(0u32) | (2u32 << 8) | (5u32 << 16), (2u32) | (200u32 << 8) | (9u32 << 16)],
+            material_table_entries: vec![
+                (0u32) | (2u32 << 8) | (5u32 << 16),
+                (2u32) | (200u32 << 8) | (9u32 << 16),
+            ],
             extra_uv_channels: make_extras(4), // UV2 wind pivot + 3 auxiliaries = 6 sets total
         };
         let coarse = SynthClusterSpec {
@@ -6562,7 +6523,10 @@ mod tests {
         assert_eq!(near[0].material_ranges[0].tri_length, 2);
         assert_eq!(near[0].material_ranges[1].material_slot, 9);
         assert_eq!(near[0].material_ranges[1].tri_start, 2);
-        assert_eq!(near[0].material_ranges[1].tri_length, 1, "entry length must clamp to remaining tris");
+        assert_eq!(
+            near[0].material_ranges[1].tri_length, 1,
+            "entry length must clamp to remaining tris"
+        );
         // UV0/UV1 exact despite 4 skipped auxiliary channels in the attribute stream.
         assert!((near[0].uv0[2][0] - 1.0).abs() < 1e-4 && (near[0].uv0[2][1] - 1.0).abs() < 1e-4);
         let uv1 = near[0].uv1.as_ref().expect("UV1 (lightmap) must decode");
@@ -6573,7 +6537,11 @@ mod tests {
         let far = decode_nanite_page(&page, 2, 8, 4.0).unwrap();
         assert_eq!(far.len(), 1);
         assert_eq!(far[0].positions.len(), 4);
-        assert!((far[0].uv0[1][0] - 1.0).abs() < 1e-4, "cluster 1 UV0 stride wrong: {:?}", far[0].uv0[1]);
+        assert!(
+            (far[0].uv0[1][0] - 1.0).abs() < 1e-4,
+            "cluster 1 UV0 stride wrong: {:?}",
+            far[0].uv0[1]
+        );
 
         // Merge preserves every triangle across both material slots (zero holes).
         let merged = merge_clusters_to_mesh(&near);
@@ -6589,7 +6557,14 @@ mod tests {
         let disk = vec![0u8; 64];
         let enc_oob = offsets::NANITE_MATERIAL_TABLE_SENTINEL | 10_000;
         let ranges = decode_material_ranges(0, enc_oob, 7, &disk).unwrap();
-        assert_eq!(ranges, vec![NaniteMaterialRange { tri_start: 0, tri_length: 7, material_slot: 0 }]);
+        assert_eq!(
+            ranges,
+            vec![NaniteMaterialRange {
+                tri_start: 0,
+                tri_length: 7,
+                material_slot: 0
+            }]
+        );
 
         // Entry overrunning the cluster clamps its length instead of dropping triangles.
         let mut disk = vec![0u8; 64];
@@ -6597,7 +6572,14 @@ mod tests {
         disk[16..20].copy_from_slice(&entry.to_le_bytes());
         let enc = offsets::NANITE_MATERIAL_TABLE_SENTINEL | 4; // dword offset 4, len-1 = 0
         let ranges = decode_material_ranges(0, enc, 5, &disk).unwrap();
-        assert_eq!(ranges, vec![NaniteMaterialRange { tri_start: 2, tri_length: 3, material_slot: 9 }]);
+        assert_eq!(
+            ranges,
+            vec![NaniteMaterialRange {
+                tri_start: 2,
+                tri_length: 3,
+                material_slot: 9
+            }]
+        );
     }
 
     #[test]
@@ -6608,8 +6590,8 @@ mod tests {
         raw[0..4].copy_from_slice(&1u32.to_le_bytes());
         for (sets, expected) in [(6u32, 6u32), (8, 8), (u32::MAX, 8)] {
             raw[8..12].copy_from_slice(&sets.to_le_bytes());
-            let hdr = PageDiskHeader::parse(&raw)
-                .unwrap_or_else(|e| panic!("{sets} texcoord sets must parse, got {e}"));
+            let hdr =
+                PageDiskHeader::parse(&raw).unwrap_or_else(|e| panic!("{sets} texcoord sets must parse, got {e}"));
             assert_eq!(hdr.num_tex_coords, expected);
         }
     }
@@ -6649,7 +6631,11 @@ mod tests {
         let ibuf = iw.finish_aligned4();
         assert!(matches!(
             decode_packed_indices(0, &ibuf, 1, 3, 4),
-            Err(NaniteDecodeError::InvalidVertexIndex { vertex: 5, num_verts: 3, .. })
+            Err(NaniteDecodeError::InvalidVertexIndex {
+                vertex: 5,
+                num_verts: 3,
+                ..
+            })
         ));
 
         // Truncating a valid synthetic page at EVERY prefix length must never panic!
@@ -6682,7 +6668,7 @@ mod tests {
                 flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                 material_encoding: 0,
                 material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                extra_uv_channels: Vec::new(),
             }],
         );
         for cut in 0..valid.len() {
@@ -6732,25 +6718,103 @@ mod tests {
 
         // Every single anchor below was disassembled live from ArkAscended.exe (TS=0x8B49AECB):
         let anchors: &[(&str, u32, &[u8])] = &[
-            ("FStaticMeshRenderData::NaniteResourcesPtr (+0x40) in InitResources", 0x0364_8160, &[0x49, 0x8B, 0x4F, 0x40]),
-            ("FStaticMeshRenderData::NaniteResourcesPtr (+0x40) in Serialize", 0x0364_A905, &[0x48, 0x8B, 0x4E, 0x40]),
-            ("NANITE_FIXUP_MAGIC (0x464E) in ApplyFixups", 0x0349_C511, &[0x3D, 0x4E, 0x46, 0x00, 0x00]),
-            ("Nanite::FResources::NumRootPages (+0xD4) in Add", 0x0349_2D32, &[0x8B, 0x97, 0xD4, 0x00, 0x00, 0x00]),
-            ("Nanite::FResources::NumInputTriangles (+0xE4)", 0x0364_8A81, &[0x44, 0x8B, 0xB2, 0xE4, 0x00, 0x00, 0x00]),
-            ("Nanite::FResources::NumInputVertices (+0xEC)", 0x0364_8A92, &[0x8B, 0xB2, 0xEC, 0x00, 0x00, 0x00]),
-            ("sizeof(FPackedHierarchyNode) = 0xF0 (240B)", 0x0348_7DAE, &[0x4C, 0x69, 0xC0, 0xF0, 0x00, 0x00, 0x00]),
-            ("sizeof(FPageStreamingState) = 0x14 (20B)", 0x0348_7CAE, &[0xB9, 0x14, 0x00, 0x00, 0x00]),
-            ("NANITE_ROOT_PAGE_GPU_SIZE_BITS = 15 (32 KiB)", 0x0349_E2C7, &[0x41, 0xC1, 0xE1, 0x0F]),
-            ("NANITE_STREAMING_PAGE_GPU_SIZE_BITS = 17 (128 KiB)", 0x0349_DC76, &[0x41, 0xC1, 0xE4, 0x11]),
-            ("PageDependencies TArray<u16> (+0x68) in InstallReadyPages", 0x0349_FAB5, &[0x49, 0x8B, 0x47, 0x68]),
-            ("FByteBulkData 5B BulkDataSize (+0x08..+0x0C) in FBulkData::Copy", 0x017E_C06F, &[0x0F, 0xB6, 0x41, 0x0B]),
-            ("FByteBulkData BULKDATA_FLAG_OWNED_PTR (0x40000000) check", 0x017E_C0BD, &[0xF7, 0x41, 0x14, 0x00, 0x00, 0x00, 0x40]),
-            ("FOwnedBulkDataPtr::MappedRegion (+0x10) -> MappedPtr (+0x08)", 0x017E_C0D3, &[0x48, 0x8B, 0x5B, 0x10, 0x48, 0x85, 0xDB, 0x74, 0x04, 0x48, 0x8B, 0x5B, 0x08]),
-            ("GStreamingManager global RVA (0x0DAB3490) -> InstallReadyPages", 0x0349_EF22, &[0x48, 0x8D, 0x0D, 0x67, 0x45, 0x61, 0x0A]),
-            ("FStreamingManager::PendingPages (+0x5B0) in InstallReadyPages", 0x0349_F826, &[0x48, 0x8B, 0x87, 0xB0, 0x05, 0x00, 0x00]),
-            ("FStreamingManager::RegisteredVirtualPages (+0x580) in InstallReadyPages", 0x0349_F8FD, &[0x48, 0x8B, 0x8F, 0x80, 0x05, 0x00, 0x00]),
-            ("FPendingPage::InstallKey.PageIndex (+0x18) in InstallReadyPages", 0x0349_F8DE, &[0x48, 0x63, 0x4E, 0x18]),
-            ("FPendingPage::Memory handle double-deref in InstallReadyPages", 0x0349_F8B8, &[0x48, 0x8B, 0x06, 0x4C, 0x8B, 0x30]),
+            (
+                "FStaticMeshRenderData::NaniteResourcesPtr (+0x40) in InitResources",
+                0x0364_8160,
+                &[0x49, 0x8B, 0x4F, 0x40],
+            ),
+            (
+                "FStaticMeshRenderData::NaniteResourcesPtr (+0x40) in Serialize",
+                0x0364_A905,
+                &[0x48, 0x8B, 0x4E, 0x40],
+            ),
+            (
+                "NANITE_FIXUP_MAGIC (0x464E) in ApplyFixups",
+                0x0349_C511,
+                &[0x3D, 0x4E, 0x46, 0x00, 0x00],
+            ),
+            (
+                "Nanite::FResources::NumRootPages (+0xD4) in Add",
+                0x0349_2D32,
+                &[0x8B, 0x97, 0xD4, 0x00, 0x00, 0x00],
+            ),
+            (
+                "Nanite::FResources::NumInputTriangles (+0xE4)",
+                0x0364_8A81,
+                &[0x44, 0x8B, 0xB2, 0xE4, 0x00, 0x00, 0x00],
+            ),
+            (
+                "Nanite::FResources::NumInputVertices (+0xEC)",
+                0x0364_8A92,
+                &[0x8B, 0xB2, 0xEC, 0x00, 0x00, 0x00],
+            ),
+            (
+                "sizeof(FPackedHierarchyNode) = 0xF0 (240B)",
+                0x0348_7DAE,
+                &[0x4C, 0x69, 0xC0, 0xF0, 0x00, 0x00, 0x00],
+            ),
+            (
+                "sizeof(FPageStreamingState) = 0x14 (20B)",
+                0x0348_7CAE,
+                &[0xB9, 0x14, 0x00, 0x00, 0x00],
+            ),
+            (
+                "NANITE_ROOT_PAGE_GPU_SIZE_BITS = 15 (32 KiB)",
+                0x0349_E2C7,
+                &[0x41, 0xC1, 0xE1, 0x0F],
+            ),
+            (
+                "NANITE_STREAMING_PAGE_GPU_SIZE_BITS = 17 (128 KiB)",
+                0x0349_DC76,
+                &[0x41, 0xC1, 0xE4, 0x11],
+            ),
+            (
+                "PageDependencies TArray<u16> (+0x68) in InstallReadyPages",
+                0x0349_FAB5,
+                &[0x49, 0x8B, 0x47, 0x68],
+            ),
+            (
+                "FByteBulkData 5B BulkDataSize (+0x08..+0x0C) in FBulkData::Copy",
+                0x017E_C06F,
+                &[0x0F, 0xB6, 0x41, 0x0B],
+            ),
+            (
+                "FByteBulkData BULKDATA_FLAG_OWNED_PTR (0x40000000) check",
+                0x017E_C0BD,
+                &[0xF7, 0x41, 0x14, 0x00, 0x00, 0x00, 0x40],
+            ),
+            (
+                "FOwnedBulkDataPtr::MappedRegion (+0x10) -> MappedPtr (+0x08)",
+                0x017E_C0D3,
+                &[
+                    0x48, 0x8B, 0x5B, 0x10, 0x48, 0x85, 0xDB, 0x74, 0x04, 0x48, 0x8B, 0x5B, 0x08,
+                ],
+            ),
+            (
+                "GStreamingManager global RVA (0x0DAB3490) -> InstallReadyPages",
+                0x0349_EF22,
+                &[0x48, 0x8D, 0x0D, 0x67, 0x45, 0x61, 0x0A],
+            ),
+            (
+                "FStreamingManager::PendingPages (+0x5B0) in InstallReadyPages",
+                0x0349_F826,
+                &[0x48, 0x8B, 0x87, 0xB0, 0x05, 0x00, 0x00],
+            ),
+            (
+                "FStreamingManager::RegisteredVirtualPages (+0x580) in InstallReadyPages",
+                0x0349_F8FD,
+                &[0x48, 0x8B, 0x8F, 0x80, 0x05, 0x00, 0x00],
+            ),
+            (
+                "FPendingPage::InstallKey.PageIndex (+0x18) in InstallReadyPages",
+                0x0349_F8DE,
+                &[0x48, 0x63, 0x4E, 0x18],
+            ),
+            (
+                "FPendingPage::Memory handle double-deref in InstallReadyPages",
+                0x0349_F8B8,
+                &[0x48, 0x8B, 0x06, 0x4C, 0x8B, 0x30],
+            ),
         ];
 
         for &(label, rva, expected) in anchors {
@@ -6758,7 +6822,11 @@ mod tests {
             f.seek(SeekFrom::Start(file_off)).unwrap();
             let mut actual = vec![0u8; expected.len()];
             f.read_exact(&mut actual).unwrap();
-            assert_eq!(actual.as_slice(), expected, "machine-code mismatch at 0x{rva:08X} ({label})");
+            assert_eq!(
+                actual.as_slice(),
+                expected,
+                "machine-code mismatch at 0x{rva:08X} ({label})"
+            );
         }
     }
 
@@ -6786,7 +6854,10 @@ mod tests {
             let len = (dec[0] * dec[0] + dec[1] * dec[1] + dec[2] * dec[2]).sqrt();
             assert!((len - 1.0).abs() < 1e-5, "non-unit normal {dec:?}");
             let dot = dec[0] * dir[0] + dec[1] * dir[1] + dec[2] * dir[2];
-            assert!(dot > 0.999, "octahedral normal mismatch for {dir:?}: got {dec:?} (dot={dot})");
+            assert!(
+                dot > 0.999,
+                "octahedral normal mismatch for {dir:?}: got {dec:?} (dot={dot})"
+            );
 
             for &(ang, neg) in &[(0u32, false), (17, true), (45, false)] {
                 let t = decode_tangent_from_normal(dec, ang, 6, neg);
@@ -6810,13 +6881,7 @@ mod tests {
                 pos_start: [0, 0, 0],
                 pos_bits: [8, 8, 8],
                 pos_precision: 2,
-                q_positions: vec![
-                    [0, 0, 0],
-                    [20, 0, 0],
-                    [20, 20, 0],
-                    [0, 20, 0],
-                    [10, 10, 20],
-                ],
+                q_positions: vec![[0, 0, 0], [20, 0, 0], [20, 20, 0], [0, 20, 0], [10, 10, 20]],
                 normals: vec![[0.0, 0.0, 1.0]; 5],
                 normal_bits: 0, // force smooth normal fallback!
                 tangent_angles: None,
@@ -6839,15 +6904,36 @@ mod tests {
                 flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                 material_encoding: mat_enc,
                 material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                extra_uv_channels: Vec::new(),
             }],
         );
         let clusters = decode_nanite_page(&page, 2, 0, 0.0).unwrap();
         assert_eq!(clusters.len(), 1);
         assert_eq!(clusters[0].material_ranges.len(), 3);
-        assert_eq!(clusters[0].material_ranges[0], NaniteMaterialRange { tri_start: 0, tri_length: 2, material_slot: 1 });
-        assert_eq!(clusters[0].material_ranges[1], NaniteMaterialRange { tri_start: 2, tri_length: 1, material_slot: 4 });
-        assert_eq!(clusters[0].material_ranges[2], NaniteMaterialRange { tri_start: 3, tri_length: 1, material_slot: 7 });
+        assert_eq!(
+            clusters[0].material_ranges[0],
+            NaniteMaterialRange {
+                tri_start: 0,
+                tri_length: 2,
+                material_slot: 1
+            }
+        );
+        assert_eq!(
+            clusters[0].material_ranges[1],
+            NaniteMaterialRange {
+                tri_start: 2,
+                tri_length: 1,
+                material_slot: 4
+            }
+        );
+        assert_eq!(
+            clusters[0].material_ranges[2],
+            NaniteMaterialRange {
+                tri_start: 3,
+                tri_length: 1,
+                material_slot: 7
+            }
+        );
 
         // Apex vertex 4 smooth normal must point along Z axis (unit length).
         let apex_n = clusters[0].normals[4];
@@ -6865,8 +6951,8 @@ mod tests {
 
     #[test]
     fn hierarchy_bvh_multi_level_lod_cut_and_cycle_guard() {
-        let make_slice = |min_err: f32, max_parent_err: f32, child_ref: u32, is_leaf: bool, count: u32| {
-            HierarchyNodeSlice {
+        let make_slice =
+            |min_err: f32, max_parent_err: f32, child_ref: u32, is_leaf: bool, count: u32| HierarchyNodeSlice {
                 lod_bounds: [0.0, 0.0, 0.0, 100.0],
                 box_bounds_center: [0.0; 3],
                 box_bounds_extent: [50.0; 3],
@@ -6876,8 +6962,7 @@ mod tests {
                 resource_page_range_key: 0,
                 misc2_word1: if is_leaf { (count << 1) | 1 } else { 0 },
                 misc2_word2: 0,
-            }
-        };
+            };
         let disabled = HierarchyNodeSlice {
             lod_bounds: [0.0; 4],
             box_bounds_center: [0.0; 3],
@@ -6914,7 +6999,9 @@ mod tests {
         // Near (target 0.5): selects both fine leaf (page 1, cluster 2, count 3) and coarse sibling.
         let near_refs = select_hierarchy_clusters(&nodes, 0, 0.5);
         assert_eq!(near_refs.len(), 2);
-        assert!(near_refs.iter().any(|r| r.page_index == 1 && r.first_cluster == 2 && r.num_clusters == 3));
+        assert!(near_refs
+            .iter()
+            .any(|r| r.page_index == 1 && r.first_cluster == 2 && r.num_clusters == 3));
 
         // Mid/far (target 5.0): skips fine leaf (max_parent_err 2.0 <= 5.0), keeps coarse sibling (12.0 > 5.0).
         let far_refs = select_hierarchy_clusters(&nodes, 0, 5.0);
@@ -6968,7 +7055,7 @@ mod tests {
                     flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                     material_encoding: mat_slot,
                     material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                    extra_uv_channels: Vec::new(),
                 }],
             )
         };
@@ -6982,20 +7069,64 @@ mod tests {
             b[off..off + data.len()].copy_from_slice(data);
         };
 
-        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
-        write_at(&mut buf, RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR, &NANITE_RES.to_le_bytes());
+        write_at(
+            &mut buf,
+            MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
         write_at(&mut buf, ROOT_DATA, &p0);
         write_at(&mut buf, ROOT_DATA + p0.len() as u64, &p1);
 
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8, &(total_root as u32).to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12, &(total_root as u32).to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &8i32.to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA,
+            &ROOT_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8,
+            &(total_root as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12,
+            &(total_root as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION,
+            &2i32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION,
+            &8i32.to_le_bytes(),
+        );
 
         // State 0 (stride 20B)
         write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
@@ -7067,7 +7198,7 @@ mod tests {
                     flags: offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF, // parent replaced by streaming leaf!
                     material_encoding: 0,
                     material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                    extra_uv_channels: Vec::new(),
                 },
                 SynthClusterSpec {
                     pos_start: [100, 0, 0],
@@ -7090,7 +7221,7 @@ mod tests {
                     flags: offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF | offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
                     material_encoding: 0, // bark slot 0
                     material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                    extra_uv_channels: Vec::new(),
                 },
             ],
         );
@@ -7103,14 +7234,7 @@ mod tests {
                 pos_start: [0, 0, 0],
                 pos_bits: [8, 8, 8],
                 pos_precision: 2,
-                q_positions: vec![
-                    [0, 0, 0],
-                    [20, 0, 0],
-                    [40, 0, 0],
-                    [0, 20, 0],
-                    [20, 20, 12],
-                    [0, 40, 8],
-                ],
+                q_positions: vec![[0, 0, 0], [20, 0, 0], [40, 0, 0], [0, 20, 0], [20, 20, 12], [0, 40, 8]],
                 normals: vec![[0.0, 0.0, 1.0]; 6],
                 normal_bits: 8,
                 tangent_angles: None,
@@ -7128,7 +7252,7 @@ mod tests {
                 // Fast-path: mat0=0 (len 2, bark), mat1=1 (len 2, fronds)
                 material_encoding: (1u32 << 6) | (2u32 << 18) | (2u32 << 25),
                 material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                extra_uv_channels: Vec::new(),
             }],
         );
 
@@ -7138,7 +7262,11 @@ mod tests {
             b[off..off + data.len()].copy_from_slice(data);
         };
 
-        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write_at(
+            &mut buf,
+            MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
         write_at(
             &mut buf,
             RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
@@ -7148,17 +7276,45 @@ mod tests {
         write_at(&mut buf, STREAM_DATA, &stream_page);
 
         // RootData TArray<u8>
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8, &(root_page.len() as u32).to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12, &(root_page.len() as u32).to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA,
+            &ROOT_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8,
+            &(root_page.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12,
+            &(root_page.len() as u32).to_le_bytes(),
+        );
 
         // StreamablePages (FByteBulkData at +0x10) using FOwnedBulkDataPtr -> MappedRegion -> MappedPtr!
-        write_at(&mut buf, OWNED_BULK + offsets::FOWNED_BULK_DATA_ALLOCATED_PTR, &0u64.to_le_bytes());
-        write_at(&mut buf, OWNED_BULK + offsets::FOWNED_BULK_DATA_MAPPED_REGION, &MAPPED_REGION.to_le_bytes());
-        write_at(&mut buf, MAPPED_REGION + offsets::IMAPPED_FILE_REGION_MAPPED_PTR, &STREAM_DATA.to_le_bytes());
+        write_at(
+            &mut buf,
+            OWNED_BULK + offsets::FOWNED_BULK_DATA_ALLOCATED_PTR,
+            &0u64.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            OWNED_BULK + offsets::FOWNED_BULK_DATA_MAPPED_REGION,
+            &MAPPED_REGION.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            MAPPED_REGION + offsets::IMAPPED_FILE_REGION_MAPPED_PTR,
+            &STREAM_DATA.to_le_bytes(),
+        );
 
         let bulk_base = NANITE_RES + offsets::FRESOURCES_STREAMABLE_PAGES;
-        write_at(&mut buf, bulk_base + offsets::FBULKDATA_DATA_PTR, &OWNED_BULK.to_le_bytes());
+        write_at(
+            &mut buf,
+            bulk_base + offsets::FBULKDATA_DATA_PTR,
+            &OWNED_BULK.to_le_bytes(),
+        );
         let stream_sz_bytes = (stream_page.len() as u64).to_le_bytes();
         write_at(&mut buf, bulk_base + offsets::FBULKDATA_SIZE_5B, &stream_sz_bytes[..5]);
         write_at(
@@ -7168,22 +7324,50 @@ mod tests {
         );
 
         // PageStreamingStates (2 pages: page 0 = root, page 1 = streamable)
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &2u32.to_le_bytes(),
+        );
         // State 0
         write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
         write_at(&mut buf, PAGE_STATES + 4, &(root_page.len() as u32).to_le_bytes());
-        write_at(&mut buf, PAGE_STATES + 8, &((root_page.len() - 52) as u32).to_le_bytes());
+        write_at(
+            &mut buf,
+            PAGE_STATES + 8,
+            &((root_page.len() - 52) as u32).to_le_bytes(),
+        );
         // State 1
         let s1 = PAGE_STATES + offsets::FPAGE_STREAMING_STATE_STRIDE as u64;
         write_at(&mut buf, s1, &0u32.to_le_bytes());
         write_at(&mut buf, s1 + 4, &(stream_page.len() as u32).to_le_bytes());
         write_at(&mut buf, s1 + 8, &((stream_page.len() - 52) as u32).to_le_bytes());
 
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &8i32.to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION,
+            &2i32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION,
+            &8i32.to_le_bytes(),
+        );
 
         let mem = SliceMemory::new(BASE, &buf);
         let meta = read_static_mesh_nanite_header(&mem, MESH).unwrap();
@@ -7277,7 +7461,7 @@ mod tests {
                     flags,
                     material_encoding: 0,
                     material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                    extra_uv_channels: Vec::new(),
                 }],
             )
         };
@@ -7296,28 +7480,84 @@ mod tests {
         };
 
         // Wire UStaticMesh -> FStaticMeshRenderData -> Nanite::FResources (StreamablePages = null!)
-        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
-        write_at(&mut buf, RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR, &NANITE_RES.to_le_bytes());
+        write_at(
+            &mut buf,
+            MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
         write_at(&mut buf, ROOT_DATA, &root_page);
         write_at(&mut buf, STAGED_PAGE, &staged_leaf);
 
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8, &(root_page.len() as u32).to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12, &(root_page.len() as u32).to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &8i32.to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA,
+            &ROOT_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8,
+            &(root_page.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12,
+            &(root_page.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION,
+            &2i32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION,
+            &8i32.to_le_bytes(),
+        );
         let res_id = 5u32;
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID, &res_id.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_PAGE_INDEX, &0i32.to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID,
+            &res_id.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_PAGE_INDEX,
+            &0i32.to_le_bytes(),
+        );
 
         // PageStreamingStates[0] = root, [1] = streaming leaf
         write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
         write_at(&mut buf, PAGE_STATES + 4, &(root_page.len() as u32).to_le_bytes());
-        write_at(&mut buf, PAGE_STATES + 8, &((root_page.len() - 52) as u32).to_le_bytes());
+        write_at(
+            &mut buf,
+            PAGE_STATES + 8,
+            &((root_page.len() - 52) as u32).to_le_bytes(),
+        );
         let s1 = PAGE_STATES + offsets::FPAGE_STREAMING_STATE_STRIDE as u64;
         write_at(&mut buf, s1, &0u32.to_le_bytes());
         write_at(&mut buf, s1 + 4, &(staged_leaf.len() as u32).to_le_bytes());
@@ -7325,26 +7565,82 @@ mod tests {
 
         // Populate GStreamingManager::PendingPages (+0x5B0) with 1 staged leaf entry for (res_id=5, page=1)
         write_at(&mut buf, MEM_HANDLE, &STAGED_PAGE.to_le_bytes());
-        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_MEM_HANDLE, &MEM_HANDLE.to_le_bytes());
-        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_GPU_INDEX, &12u32.to_le_bytes());
-        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_RESOURCE_ID, &res_id.to_le_bytes());
-        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_INDEX, &1u32.to_le_bytes());
-        write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES, &PENDING_ARR.to_le_bytes());
+        write_at(
+            &mut buf,
+            PENDING_ARR + offsets::FSM_PENDING_PAGE_MEM_HANDLE,
+            &MEM_HANDLE.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            PENDING_ARR + offsets::FSM_PENDING_PAGE_GPU_INDEX,
+            &12u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            PENDING_ARR + offsets::FSM_PENDING_PAGE_RESOURCE_ID,
+            &res_id.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            PENDING_ARR + offsets::FSM_PENDING_PAGE_INDEX,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            HIGH_SM + offsets::FSM_PENDING_PAGES,
+            &PENDING_ARR.to_le_bytes(),
+        );
         write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES + 8, &1u32.to_le_bytes());
         write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES + 12, &1u32.to_le_bytes());
 
         // Populate GStreamingManager::RegisteredResources (+0x10) & RegisteredVirtualPages (+0x580)
-        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_RESOURCES_DATA, &REG_RES.to_le_bytes());
-        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_RESOURCES_NUM, &8u32.to_le_bytes());
+        write_at(
+            &mut buf,
+            HIGH_SM + offsets::FSM_REGISTERED_RESOURCES_DATA,
+            &REG_RES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            HIGH_SM + offsets::FSM_REGISTERED_RESOURCES_NUM,
+            &8u32.to_le_bytes(),
+        );
         let slot_addr = REG_RES + u64::from(res_id) * offsets::FSM_REGISTERED_RESOURCE_STRIDE as u64;
-        write_at(&mut buf, slot_addr + offsets::FSM_REGISTERED_RESOURCE_PTR, &NANITE_RES.to_le_bytes());
-        write_at(&mut buf, slot_addr + offsets::FSM_REGISTERED_RESOURCE_ID, &res_id.to_le_bytes());
-        write_at(&mut buf, slot_addr + offsets::FSM_REGISTERED_RESOURCE_VPAGE_START, &0u32.to_le_bytes());
-        write_at(&mut buf, slot_addr + offsets::FSM_REGISTERED_RESOURCE_FLAGS, &0u32.to_le_bytes());
+        write_at(
+            &mut buf,
+            slot_addr + offsets::FSM_REGISTERED_RESOURCE_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            slot_addr + offsets::FSM_REGISTERED_RESOURCE_ID,
+            &res_id.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            slot_addr + offsets::FSM_REGISTERED_RESOURCE_VPAGE_START,
+            &0u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            slot_addr + offsets::FSM_REGISTERED_RESOURCE_FLAGS,
+            &0u32.to_le_bytes(),
+        );
 
-        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES, &VPAGES_ARR.to_le_bytes());
-        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES + 8, &4u32.to_le_bytes());
-        write_at(&mut buf, HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES + 12, &4u32.to_le_bytes());
+        write_at(
+            &mut buf,
+            HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES,
+            &VPAGES_ARR.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES + 8,
+            &4u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            HIGH_SM + offsets::FSM_REGISTERED_VIRTUAL_PAGES + 12,
+            &4u32.to_le_bytes(),
+        );
         write_at(&mut buf, VPAGES_ARR, &0xFFFFu16.to_le_bytes()); // page 0 (root)
         write_at(&mut buf, VPAGES_ARR + 2, &12u16.to_le_bytes()); // page 1 installed at GPU slot 12!
 
@@ -7484,8 +7780,7 @@ mod tests {
         let (c1_pos_lo, c1_pos_mid) = encode_pos_deltas(&qpos_c1_new);
         let c1_nrm_lo = encode_norm_deltas(&[[128, 128], [128, 128], [128, 128]]);
 
-        let raw_f4_off =
-            offsets::UE58_PAGE_DISK_HEADER_SIZE + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+        let raw_f4_off = offsets::UE58_PAGE_DISK_HEADER_SIZE + n * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
         let cl_base = raw_f4_off + offsets::UE58_PAGE_GPU_HEADER_SIZE;
         let decode_info_off = cl_base + n * offsets::UE58_PACKED_CLUSTER_SIZE;
 
@@ -7545,28 +7840,37 @@ mod tests {
         disk.extend_from_slice(&c1_pos_mid);
         let hi_off = disk.len() as u32;
 
-        let page_hdr_words = [
-            n as u32,
-            (1 + 8 * n) as u32,
-            page_vrefs,
-            strip_bm_off,
-            vref_bm_off,
-        ];
+        let page_hdr_words = [n as u32, (1 + 8 * n) as u32, page_vrefs, strip_bm_off, vref_bm_off];
         for (i, w) in page_hdr_words.iter().enumerate() {
             disk[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
         }
 
         let c0_dh = [
-            c0_decode_info, c0_idx_off, pcm_off, vref_data_off, c0_lo_off, c0_mid_off, hi_off, 0,
-            0, 0,
+            c0_decode_info,
+            c0_idx_off,
+            pcm_off,
+            vref_data_off,
+            c0_lo_off,
+            c0_mid_off,
+            hi_off,
+            0,
+            0,
+            0,
         ];
         let c1_dh = [
-            c1_decode_info, c1_idx_off, pcm_off, vref_data_off, c1_lo_off, c1_mid_off, hi_off, 1,
-            0, 0,
+            c1_decode_info,
+            c1_idx_off,
+            pcm_off,
+            vref_data_off,
+            c1_lo_off,
+            c1_mid_off,
+            hi_off,
+            1,
+            0,
+            0,
         ];
         for (ci, dh) in [c0_dh, c1_dh].iter().enumerate() {
-            let base =
-                offsets::UE58_PAGE_DISK_HEADER_SIZE + ci * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
+            let base = offsets::UE58_PAGE_DISK_HEADER_SIZE + ci * offsets::UE58_CLUSTER_DISK_HEADER_SIZE;
             for (i, w) in dh.iter().enumerate() {
                 disk[base + i * 4..base + i * 4 + 4].copy_from_slice(&w.to_le_bytes());
             }
@@ -7602,8 +7906,7 @@ mod tests {
             for stripe in 0..8 {
                 let base = cl_base + (stripe * n + c) * 16;
                 for lane in 0..4 {
-                    disk[base + lane * 4..base + lane * 4 + 4]
-                        .copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
+                    disk[base + lane * 4..base + lane * 4 + 4].copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
                 }
             }
         };
@@ -7716,16 +8019,8 @@ mod tests {
             &(norm_prec as i32).to_le_bytes(),
         );
         write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
-        write_at(
-            &mut buf,
-            PAGE_STATES + 4,
-            &(page.len() as u32).to_le_bytes(),
-        );
-        write_at(
-            &mut buf,
-            PAGE_STATES + 8,
-            &(disk.len() as u32).to_le_bytes(),
-        );
+        write_at(&mut buf, PAGE_STATES + 4, &(page.len() as u32).to_le_bytes());
+        write_at(&mut buf, PAGE_STATES + 8, &(disk.len() as u32).to_le_bytes());
 
         let mem = SliceMemory::new(BASE, &buf);
         let mesh = decode_static_mesh_nanite_ex(&mem, 0, MESH, 0.0)
@@ -7744,8 +8039,14 @@ mod tests {
             let len_sq = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
             assert!((len_sq - 1.0).abs() < 1e-3, "Nanite tangent must be unit length: {t:?}");
             let dot_nt = n[0] * t[0] + n[1] * t[1] + n[2] * t[2];
-            assert!(dot_nt.abs() < 1e-3, "Nanite tangent must be orthogonal to normal: dot={dot_nt}");
-            assert!(t[3] == 1.0 || t[3] == -1.0, "Nanite tangent handedness sign must be +-1: {t:?}");
+            assert!(
+                dot_nt.abs() < 1e-3,
+                "Nanite tangent must be orthogonal to normal: dot={dot_nt}"
+            );
+            assert!(
+                t[3] == 1.0 || t[3] == -1.0,
+                "Nanite tangent handedness sign must be +-1: {t:?}"
+            );
         }
     }
 
@@ -7841,8 +8142,7 @@ mod tests {
                 for stripe in 0..8 {
                     let b = cl_base + (stripe * n + c) * 16;
                     for lane in 0..4 {
-                        disk[b + lane * 4..b + lane * 4 + 4]
-                            .copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
+                        disk[b + lane * 4..b + lane * 4 + 4].copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
                     }
                 }
             }
@@ -7854,16 +8154,42 @@ mod tests {
 
         // Mixed page: 300-vert curve cluster (>256 cap), 1-triangle leaf, 10-vert curve.
         let page = build_page(&[
-            Spec { num_verts: 300, num_tris: 0, flags: FULL_LEAF },
-            Spec { num_verts: 3, num_tris: 1, flags: FULL_LEAF },
-            Spec { num_verts: 10, num_tris: 0, flags: ROOT_GROUP },
+            Spec {
+                num_verts: 300,
+                num_tris: 0,
+                flags: FULL_LEAF,
+            },
+            Spec {
+                num_verts: 3,
+                num_tris: 1,
+                flags: FULL_LEAF,
+            },
+            Spec {
+                num_verts: 10,
+                num_tris: 0,
+                flags: ROOT_GROUP,
+            },
         ]);
         let decoded = decode_nanite_page(&page, 4, 8, 0.0).expect("mixed curve/triangle page must decode");
-        assert_eq!(decoded.len(), 2, "both FULL_LEAF clusters (curve + triangle) must decode: {decoded:?}");
-        let curve = decoded.iter().find(|cl| cl.positions.len() == 300).expect("curve cluster must decode");
-        assert!(curve.indices.is_empty(), "curve cluster must be vertex-only: {:?}", curve.indices);
+        assert_eq!(
+            decoded.len(),
+            2,
+            "both FULL_LEAF clusters (curve + triangle) must decode: {decoded:?}"
+        );
+        let curve = decoded
+            .iter()
+            .find(|cl| cl.positions.len() == 300)
+            .expect("curve cluster must decode");
+        assert!(
+            curve.indices.is_empty(),
+            "curve cluster must be vertex-only: {:?}",
+            curve.indices
+        );
         assert!(curve.positions.iter().all(|p| p.iter().all(|v| v.is_finite())));
-        let tri = decoded.iter().find(|cl| cl.positions.len() == 3).expect("triangle cluster must decode");
+        let tri = decoded
+            .iter()
+            .find(|cl| cl.positions.len() == 3)
+            .expect("triangle cluster must decode");
         assert_eq!(tri.indices, vec![0, 1, 2]);
         // Merge must skip the index-less curve cluster and keep the triangle geometry.
         let mesh = merge_clusters_to_mesh(&decoded);
@@ -7872,7 +8198,11 @@ mod tests {
 
         // All-curve page (palm/kapok root-page shape): must decode vertex-only instead of
         // being dropped as `None` by the old verts>256 / tris==0 gate.
-        let curve_only = build_page(&[Spec { num_verts: 300, num_tris: 0, flags: FULL_LEAF }]);
+        let curve_only = build_page(&[Spec {
+            num_verts: 300,
+            num_tris: 0,
+            flags: FULL_LEAF,
+        }]);
         let decoded = decode_nanite_page(&curve_only, 4, 8, 0.0).expect("curve-only page must decode");
         assert_eq!(decoded.len(), 1);
         assert_eq!(decoded[0].positions.len(), 300);
@@ -7895,8 +8225,8 @@ mod tests {
         let mut w = [0u32; 32];
         w[24] = 0x123 | (7 << 22); // ExtendedDataOffset=0x123, Num=7
         w[25] = 0x456 | (3 << 22); // BrickDataOffset=0x456, Num=3
-        // NumCurves=5, NumPointsPerCurve=4, CurveRadiusScale bits=480 (-> f16 1.0),
-        // CurveRadiusBits=9, bHasCurveRadius=1.
+                                   // NumCurves=5, NumPointsPerCurve=4, CurveRadiusScale bits=480 (-> f16 1.0),
+                                   // CurveRadiusBits=9, bHasCurveRadius=1.
         w[26] = 5 | (4 << 8) | (480 << 16) | (9 << 26) | (1 << 30);
         w[27] = 0x3E00 | (0x67D0 << 16); // f16 1.5 | f16 2000.0
         let (_hdr, ex) = unpack_ue58_cluster(w, 4, 8);
@@ -7906,7 +8236,11 @@ mod tests {
         assert_eq!(ex.brick_data_num, 3);
         assert_eq!(ex.num_curves, 5);
         assert_eq!(ex.num_points_per_curve, 4);
-        assert!((ex.curve_radius_scale - 1.0).abs() < 1e-6, "scale={}", ex.curve_radius_scale);
+        assert!(
+            (ex.curve_radius_scale - 1.0).abs() < 1e-6,
+            "scale={}",
+            ex.curve_radius_scale
+        );
         assert_eq!(ex.curve_radius_bits, 9);
         assert!(ex.has_curve_radius);
         assert!((ex.parent_lod_error - 1.5).abs() < 1e-3);
@@ -7979,7 +8313,16 @@ mod tests {
             disk[i * 4..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
         }
         let dh = [
-            decode_info_off, dh_index, vref_bm_off, vref_bm_off, dh_low, dh_low, dh_low, 0, 0, 0,
+            decode_info_off,
+            dh_index,
+            vref_bm_off,
+            vref_bm_off,
+            dh_low,
+            dh_low,
+            dh_low,
+            0,
+            0,
+            0,
         ];
         let base = offsets::UE58_PAGE_DISK_HEADER_SIZE;
         for (i, v) in dh.iter().enumerate() {
@@ -7995,8 +8338,7 @@ mod tests {
         for stripe in 0..8 {
             let b = cl_base + (stripe * n) * 16;
             for lane in 0..4 {
-                disk[b + lane * 4..b + lane * 4 + 4]
-                    .copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
+                disk[b + lane * 4..b + lane * 4 + 4].copy_from_slice(&w[stripe * 4 + lane].to_le_bytes());
             }
         }
 
@@ -8007,7 +8349,10 @@ mod tests {
         assert!(parse_ue58_bricks(&disk, raw_f4_off, 999_999, 1).is_empty());
         // Huge declared count is capped to bricks actually present in the page bytes.
         let present = (disk.len() - brick_blob_off) / offsets::UE58_FBRICK_SIZE;
-        assert_eq!(parse_ue58_bricks(&disk, raw_f4_off, brick_dword_off, 1_000_000).len(), present);
+        assert_eq!(
+            parse_ue58_bricks(&disk, raw_f4_off, brick_dword_off, 1_000_000).len(),
+            present
+        );
 
         // Page decodes vertex-only (fail-closed tessellation): no indices, finite verts,
         // and merge yields zero triangles rather than fabricated voxel quads.
@@ -8025,7 +8370,10 @@ mod tests {
         let w25_off = cl_base + (6 * n) * 16 + 4; // stripe 6 lane 1 = w[25]
         bad[w25_off..w25_off + 4].copy_from_slice(&(999_999u32 | (1 << 22)).to_le_bytes());
         let decoded_bad = decode_nanite_page(&bad, 4, 8, 0.0).expect("bad-brick page must not panic");
-        assert!(decoded_bad.is_empty(), "OOB brick blob must skip the voxel cluster: {decoded_bad:?}");
+        assert!(
+            decoded_bad.is_empty(),
+            "OOB brick blob must skip the voxel cluster: {decoded_bad:?}"
+        );
     }
 
     #[test]
@@ -8073,7 +8421,7 @@ mod tests {
                 flags,
                 material_encoding: 0,
                 material_table_entries: Vec::new(),
-            extra_uv_channels: Vec::new(),
+                extra_uv_channels: Vec::new(),
             }
         };
 
@@ -8085,7 +8433,8 @@ mod tests {
                                group_fixups: &[(u32, u32, u16, u16, u16, u16)],
                                part_fixups: &[(u16, u8, u8)],
                                parent_fixups: &[(u16, u16, u16, u16, u16)],
-                               cluster_indices: &[u8]| -> Vec<u8> {
+                               cluster_indices: &[u8]|
+         -> Vec<u8> {
             let mut out = vec![0u8; offsets::FFIXUP_CHUNK_HEADER_SIZE];
             out[0..2].copy_from_slice(&offsets::NANITE_FIXUP_MAGIC.to_le_bytes());
             out[2..4].copy_from_slice(&(group_fixups.len() as u16).to_le_bytes());
@@ -8130,8 +8479,7 @@ mod tests {
         // Helper to assign UE 5.8.3 FPackedCluster::GroupIndex (w[3] >> 16) in SOA stripe 0
         // so all clusters belonging to the same FClusterGroupPart share their exact GroupIndex.
         let set_cluster_group_indices = |disk: &mut [u8], num_clusters: usize, group_size: usize| {
-            let raw_f4_off = offsets::FPAGE_DISK_HEADER_SIZE
-                + num_clusters * offsets::FCLUSTER_DISK_HEADER_SIZE;
+            let raw_f4_off = offsets::FPAGE_DISK_HEADER_SIZE + num_clusters * offsets::FCLUSTER_DISK_HEADER_SIZE;
             for c in 0..num_clusters {
                 let gid = (c / group_size) as u32;
                 let w3_off = raw_f4_off + c * 16 + 12;
@@ -8145,9 +8493,7 @@ mod tests {
         let p0_disk = build_synthetic_nanite_page(false, &p0_specs);
         let page0 = wrap_with_fixup(&p0_disk, 2, &[], &[], &[], &[]);
 
-        let p1_specs: Vec<_> = (0..8)
-            .map(|i| make_cluster(64, 3.0, 0, i * 4))
-            .collect();
+        let p1_specs: Vec<_> = (0..8).map(|i| make_cluster(64, 3.0, 0, i * 4)).collect();
         let mut p1_disk = build_synthetic_nanite_page(false, &p1_specs);
         set_cluster_group_indices(&mut p1_disk, 8, 4);
         // FPageRangeKey: bit 30 (HasStreamingPages) | (start << 5) | count
@@ -8180,12 +8526,7 @@ mod tests {
                 (prk_p2, 0, 3, 1, 3, 1), // p2[12..16] replaces p1[6, 7]
             ],
             &[(2, 0, 4), (2, 4, 4), (2, 8, 4), (2, 12, 4)],
-            &[
-                (1, 2, 0, 2, 0),
-                (1, 2, 1, 2, 2),
-                (1, 2, 2, 2, 4),
-                (1, 2, 3, 2, 6),
-            ],
+            &[(1, 2, 0, 2, 0), (1, 2, 1, 2, 2), (1, 2, 2, 2, 4), (1, 2, 3, 2, 6)],
             &[0, 1, 2, 3, 4, 5, 6, 7],
         );
 
@@ -8218,28 +8559,80 @@ mod tests {
             let off = (addr - BASE) as usize;
             b[off..off + data.len()].copy_from_slice(data);
         };
-        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write_at(
+            &mut buf,
+            MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
         write_at(
             &mut buf,
             RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
             &NANITE_RES.to_le_bytes(),
         );
         write_at(&mut buf, ROOT_DATA, &page0);
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8, &(page0.len() as u32).to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12, &(page0.len() as u32).to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &3u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &3u32.to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA,
+            &ROOT_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8,
+            &(page0.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12,
+            &(page0.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &3u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &3u32.to_le_bytes(),
+        );
         // PageDependencies array (TArray<uint16>): [0 (for page 1), 1 (for page 2)]
         write_at(&mut buf, PAGE_DEPS_ARR, &0u16.to_le_bytes());
         write_at(&mut buf, PAGE_DEPS_ARR + 2, &1u16.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES, &PAGE_DEPS_ARR.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES + 8, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES + 12, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &0i32.to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES,
+            &PAGE_DEPS_ARR.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES + 8,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES + 12,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION,
+            &2i32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION,
+            &0i32.to_le_bytes(),
+        );
 
         // Write 3 FPageStreamingState entries (20 bytes each):
         //   0: bulk_off=0, bulk_size=page0.len(), page_size=p0_disk.len(), deps_start=0, deps_num=0
@@ -8255,7 +8648,15 @@ mod tests {
         };
         write_state(&mut buf, 0, 0, page0.len() as u32, p0_disk.len() as u32, 0, 0);
         write_state(&mut buf, 1, 0, page1.len() as u32, p1_disk.len() as u32, 0, 1);
-        write_state(&mut buf, 2, page1.len() as u32, page2.len() as u32, p2_disk.len() as u32, 1, 1);
+        write_state(
+            &mut buf,
+            2,
+            page1.len() as u32,
+            page2.len() as u32,
+            p2_disk.len() as u32,
+            1,
+            1,
+        );
 
         let mem = SliceMemory::new(BASE, &buf);
 
@@ -8273,7 +8674,10 @@ mod tests {
         assert_eq!(cut_root.indices.len() / 3, 128);
         assert_eq!(cut_root.selected_cluster_count, 2);
         assert_eq!(cut_root.streamable_pages_decoded, 0);
-        assert!(fetched.borrow().is_empty(), "must not read streaming pages when root already fills budget");
+        assert!(
+            fetched.borrow().is_empty(),
+            "must not read streaming pages when root already fills budget"
+        );
 
         // Case 2: Budget = 320 tris -> fetches ONLY page 1, refines 1 root cluster into 4 mid clusters
         // (1 root cluster 64 tris + 4 mid clusters 256 tris = 320 tris, zero overlap, zero holes).
@@ -8310,12 +8714,10 @@ mod tests {
 
         // Case 4: Near budget 16_384 -> full 1,024-tri leaf cut (page 2 completely supersedes
         // page 1 with zero parent/child overlap, so only 1 streaming page remains in the cut).
-        let cut_full = decode_static_mesh_nanite_budgeted(&mem, 0, MESH, 0.0, 16_384, |pi, _| {
-            match pi {
-                1 => Some(page1.clone()),
-                2 => Some(page2.clone()),
-                _ => None,
-            }
+        let cut_full = decode_static_mesh_nanite_budgeted(&mem, 0, MESH, 0.0, 16_384, |pi, _| match pi {
+            1 => Some(page1.clone()),
+            2 => Some(page2.clone()),
+            _ => None,
         })
         .expect("full-budget cut must succeed");
         assert_eq!(cut_full.indices.len() / 3, 1_024);
@@ -8347,7 +8749,11 @@ mod tests {
             page_dependencies_num: 0,
             page_range_lookup_ptr: 0,
             page_range_lookup_num: 0,
-            mesh_bounds: NaniteBounds { origin: [0.0; 3], box_extent: [100.0; 3], sphere_radius: 173.2 },
+            mesh_bounds: NaniteBounds {
+                origin: [0.0; 3],
+                box_extent: [100.0; 3],
+                sphere_radius: 173.2,
+            },
             num_root_pages: 1,
             position_precision: 2,
             normal_precision: 8,
@@ -8388,47 +8794,106 @@ mod tests {
     fn stage3b3_fallback_reason_codes_are_exact_and_complete() {
         // (reason, expected snake_case code prefix) — every variant has a distinct code.
         let cases: Vec<(NaniteFallbackReason, &str)> = vec![
-            (NaniteFallbackReason::StaticMeshPtrOutOfRange { addr: 0x1_0000_0000 }, "static_mesh_ptr_out_of_range"),
-            (NaniteFallbackReason::RenderDataUnreadable { static_mesh_ptr: 0x10_0000 }, "render_data_unreadable"),
-            (NaniteFallbackReason::RenderDataPtrInvalid { render_data_ptr: 0x1_0000_0000 }, "render_data_ptr_invalid"),
-            (NaniteFallbackReason::NaniteResourcesPtrUnreadable { render_data_ptr: 0x10_0000 }, "nanite_resources_ptr_unreadable"),
-            (NaniteFallbackReason::NaniteResourcesPtrNull, "nanite_resources_ptr_null"),
-            (NaniteFallbackReason::NaniteResourcesPtrInvalid { resources_ptr: 0x1_0000_0000 }, "nanite_resources_ptr_invalid"),
-            (NaniteFallbackReason::ResourcesHeaderUnreadable, "nanite_resources_header_unreadable"),
+            (
+                NaniteFallbackReason::StaticMeshPtrOutOfRange { addr: 0x1_0000_0000 },
+                "static_mesh_ptr_out_of_range",
+            ),
+            (
+                NaniteFallbackReason::RenderDataUnreadable {
+                    static_mesh_ptr: 0x10_0000,
+                },
+                "render_data_unreadable",
+            ),
+            (
+                NaniteFallbackReason::RenderDataPtrInvalid {
+                    render_data_ptr: 0x1_0000_0000,
+                },
+                "render_data_ptr_invalid",
+            ),
+            (
+                NaniteFallbackReason::NaniteResourcesPtrUnreadable {
+                    render_data_ptr: 0x10_0000,
+                },
+                "nanite_resources_ptr_unreadable",
+            ),
+            (
+                NaniteFallbackReason::NaniteResourcesPtrNull,
+                "nanite_resources_ptr_null",
+            ),
+            (
+                NaniteFallbackReason::NaniteResourcesPtrInvalid {
+                    resources_ptr: 0x1_0000_0000,
+                },
+                "nanite_resources_ptr_invalid",
+            ),
+            (
+                NaniteFallbackReason::ResourcesHeaderUnreadable,
+                "nanite_resources_header_unreadable",
+            ),
             (
                 NaniteFallbackReason::NoNaniteData {
-                    page_streaming_states_num: 0, num_root_pages: 0, root_data_len: 0,
-                    streamable_pages_size: 0, num_resident_clusters: 0, runtime_resource_id: u32::MAX, resource_flags: 0,
+                    page_streaming_states_num: 0,
+                    num_root_pages: 0,
+                    root_data_len: 0,
+                    streamable_pages_size: 0,
+                    num_resident_clusters: 0,
+                    runtime_resource_id: u32::MAX,
+                    resource_flags: 0,
                 },
                 "no_nanite_data",
             ),
             (
                 NaniteFallbackReason::NoResidentPages {
-                    root_data_len: 0, streamable_pages_data_ptr: 0, streamable_pages_size: 0,
-                    streamable_pages_flags: 0x4000_0000, page_streaming_states_num: 4, num_root_pages: 1,
-                    runtime_resource_id: 7, root_page_index: 0, resource_flags: 0,
+                    root_data_len: 0,
+                    streamable_pages_data_ptr: 0,
+                    streamable_pages_size: 0,
+                    streamable_pages_flags: 0x4000_0000,
+                    page_streaming_states_num: 4,
+                    num_root_pages: 1,
+                    runtime_resource_id: 7,
+                    root_page_index: 0,
+                    resource_flags: 0,
                 },
                 "no_root_data_or_streamable_pages",
             ),
             (
-                NaniteFallbackReason::PageStreamingStatesUnreadable { page_streaming_states_ptr: 0x60_0000, page_streaming_states_num: 4 },
+                NaniteFallbackReason::PageStreamingStatesUnreadable {
+                    page_streaming_states_ptr: 0x60_0000,
+                    page_streaming_states_num: 4,
+                },
                 "page_streaming_states_unreadable",
             ),
-            (NaniteFallbackReason::PageStreamingStatesEmpty { page_streaming_states_num: 0 }, "page_streaming_states_empty"),
+            (
+                NaniteFallbackReason::PageStreamingStatesEmpty {
+                    page_streaming_states_num: 0,
+                },
+                "page_streaming_states_empty",
+            ),
             (
                 NaniteFallbackReason::RootPageBytesUnavailable {
-                    page_index: 0, bulk_offset: 0, bulk_size: 0, root_data_len: 0, root_data_ptr: 0,
+                    page_index: 0,
+                    bulk_offset: 0,
+                    bulk_size: 0,
+                    root_data_len: 0,
+                    root_data_ptr: 0,
                 },
                 "root_page_bytes_unavailable",
             ),
             (
                 NaniteFallbackReason::StreamablePageBytesUnavailable {
-                    page_index: 1, bulk_offset: 0, bulk_size: 4096, streamable_pages_size: 0,
-                    streamable_pages_data_ptr: 0, streamable_pages_flags: 0x4000_0000,
+                    page_index: 1,
+                    bulk_offset: 0,
+                    bulk_size: 4096,
+                    streamable_pages_size: 0,
+                    streamable_pages_data_ptr: 0,
+                    streamable_pages_flags: 0x4000_0000,
                 },
                 "streamable_page_bytes_unavailable",
             ),
-            (NaniteFallbackReason::PageReadFailed { page_index: 2 }, "page_read_failed"),
+            (
+                NaniteFallbackReason::PageReadFailed { page_index: 2 },
+                "page_read_failed",
+            ),
             (
                 NaniteFallbackReason::PageHeaderParseFailed {
                     page_index: 0,
@@ -8441,12 +8906,19 @@ mod tests {
                     root_pages_attempted: 1,
                     streamable_pages_attempted: 3,
                     first_error: Box::new(NaniteFallbackReason::RootPageBytesUnavailable {
-                        page_index: 0, bulk_offset: 0, bulk_size: 0, root_data_len: 0, root_data_ptr: 0,
+                        page_index: 0,
+                        bulk_offset: 0,
+                        bulk_size: 0,
+                        root_data_len: 0,
+                        root_data_ptr: 0,
                     }),
                 },
                 "no_pages_parsed",
             ),
-            (NaniteFallbackReason::NoClustersSelected { parsed_pages: 2 }, "no_clusters_selected"),
+            (
+                NaniteFallbackReason::NoClustersSelected { parsed_pages: 2 },
+                "no_clusters_selected",
+            ),
             (
                 NaniteFallbackReason::AllClustersFailedDecode {
                     selected_clusters: 3,
@@ -8454,7 +8926,10 @@ mod tests {
                 },
                 "cluster_decode_err",
             ),
-            (NaniteFallbackReason::ZeroOutputTriangles { decoded_clusters: 1 }, "zero_output_tris"),
+            (
+                NaniteFallbackReason::ZeroOutputTriangles { decoded_clusters: 1 },
+                "zero_output_tris",
+            ),
         ];
         assert_eq!(cases.len(), 19);
         let mut codes: Vec<&str> = cases.iter().map(|(r, _)| r.code()).collect();
@@ -8497,7 +8972,10 @@ mod tests {
 
         // Null resources ptr collapses to its own code regardless of the other fields.
         let null_res = stage3b3_meta(&[("resources_ptr", 0)]);
-        assert_eq!(null_res.diagnose_missing_data().unwrap().code(), "nanite_resources_ptr_null");
+        assert_eq!(
+            null_res.diagnose_missing_data().unwrap().code(),
+            "nanite_resources_ptr_null"
+        );
 
         // DDC/.ucas-only foliage shape: Nanite claimed, nothing CPU-resident.
         let ddc_only = stage3b3_meta(&[
@@ -8527,7 +9005,11 @@ mod tests {
         };
         const RD: u64 = BASE + 0x200;
         const RES: u64 = BASE + 0x400;
-        write_at(&mut mem_bytes, EMPTY_MESH + offsets::USTATIC_MESH_RENDER_DATA, &RD.to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            EMPTY_MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RD.to_le_bytes(),
+        );
         write_at(
             &mut mem_bytes,
             RD + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
@@ -8552,11 +9034,31 @@ mod tests {
         // Case 3: valid chain, but RootData evicted + StreamablePages empty (DDC-only) while
         // PageStreamingStates claim pages -> exact no_root_data_or_streamable_pages token.
         const PAGE_STATES: u64 = BASE + 0x1000;
-        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
-        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
-        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
-        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID, &7u32.to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut mem_bytes,
+            RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID,
+            &7u32.to_le_bytes(),
+        );
         // StreamablePages bulk flags = 0x40000000 (memory-mapped), size stays 0.
         let bulk_flags_addr = RES + offsets::FRESOURCES_STREAMABLE_PAGES + offsets::FBULKDATA_FLAGS;
         write_at(&mut mem_bytes, bulk_flags_addr, &0x4000_0000u32.to_le_bytes());
@@ -8618,8 +9120,8 @@ mod tests {
 
         // Truncate the last 4 bytes (tail of the attribute stream incl. its dword padding).
         let truncated = &page[..page.len() - 4];
-        let decoded = decode_nanite_page(truncated, 4, 9, 0.0)
-            .expect("truncated attribute stream must keep real geometry");
+        let decoded =
+            decode_nanite_page(truncated, 4, 9, 0.0).expect("truncated attribute stream must keep real geometry");
         assert_eq!(decoded.len(), 1);
         let cl = &decoded[0];
         assert_eq!(cl.positions.len(), 4);
@@ -8692,32 +9194,92 @@ mod tests {
             let off = (addr - HIGH_SM) as usize;
             b[off..off + data.len()].copy_from_slice(data);
         };
-        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
-        write_at(&mut buf, RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR, &NANITE_RES.to_le_bytes());
+        write_at(
+            &mut buf,
+            MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
         // NO RootData bytes written; RootData TArray stays {ptr=0, num=0} (released after upload).
         write_at(&mut buf, STAGED_PAGE, &staged_leaf);
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &4i32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &8i32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID, &9u32.to_le_bytes());
-        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_PAGE_INDEX, &0i32.to_le_bytes());
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &2u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION,
+            &4i32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION,
+            &8i32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID,
+            &9u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_PAGE_INDEX,
+            &0i32.to_le_bytes(),
+        );
         // PageStreamingStates: [0]=root (bulk_size = staged len, unused), [1]=streaming leaf.
         write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
         write_at(&mut buf, PAGE_STATES + 4, &(staged_leaf.len() as u32).to_le_bytes());
-        write_at(&mut buf, PAGE_STATES + 8, &((staged_leaf.len() - 52) as u32).to_le_bytes());
+        write_at(
+            &mut buf,
+            PAGE_STATES + 8,
+            &((staged_leaf.len() - 52) as u32).to_le_bytes(),
+        );
         let s1 = PAGE_STATES + offsets::FPAGE_STREAMING_STATE_STRIDE as u64;
         write_at(&mut buf, s1, &0u32.to_le_bytes());
         write_at(&mut buf, s1 + 4, &(staged_leaf.len() as u32).to_le_bytes());
         write_at(&mut buf, s1 + 8, &((staged_leaf.len() - 52) as u32).to_le_bytes());
         // GStreamingManager::PendingPages: one staged entry (res_id=9, page=1).
         write_at(&mut buf, MEM_HANDLE, &STAGED_PAGE.to_le_bytes());
-        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_MEM_HANDLE, &MEM_HANDLE.to_le_bytes());
-        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_RESOURCE_ID, &9u32.to_le_bytes());
-        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_INDEX, &1u32.to_le_bytes());
-        write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES, &PENDING_ARR.to_le_bytes());
+        write_at(
+            &mut buf,
+            PENDING_ARR + offsets::FSM_PENDING_PAGE_MEM_HANDLE,
+            &MEM_HANDLE.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            PENDING_ARR + offsets::FSM_PENDING_PAGE_RESOURCE_ID,
+            &9u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            PENDING_ARR + offsets::FSM_PENDING_PAGE_INDEX,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            HIGH_SM + offsets::FSM_PENDING_PAGES,
+            &PENDING_ARR.to_le_bytes(),
+        );
         write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES + 8, &1u32.to_le_bytes());
         write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES + 12, &1u32.to_le_bytes());
 

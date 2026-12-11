@@ -8,13 +8,8 @@ pub const CLIENT_HOST_ABI_VERSION: u32 = 1;
 /// Callback invoked by `asa-client-loader`'s permanent `KERNEL32.dll` IAT thunks into the
 /// currently attached client payload's `VirtualUcasEngine`.
 /// Return codes: `0` = success (`*out_bytes_read` filled), `1` = EOF, `< 0` = `-win32_error`.
-pub type VucasReadAtFn = unsafe extern "C" fn(
-    ctx: *mut c_void,
-    offset: u64,
-    dst: *mut u8,
-    len: usize,
-    out_bytes_read: *mut usize,
-) -> i32;
+pub type VucasReadAtFn =
+    unsafe extern "C" fn(ctx: *mut c_void, offset: u64, dst: *mut u8, len: usize, out_bytes_read: *mut usize) -> i32;
 
 /// Callback to probe total virtual `.ucas` file size via the active payload's HTTP Range client.
 /// Return codes: `0` = success (`*out_size` filled), `< 0` = error.
@@ -60,11 +55,8 @@ pub struct ClientHostApi {
         repl_len: usize,
     ) -> i32,
     pub detach_all: extern "C" fn() -> usize,
-    pub set_vucas_reader: unsafe extern "C" fn(
-        ctx: *mut c_void,
-        read_at: Option<VucasReadAtFn>,
-        probe_size: Option<VucasProbeSizeFn>,
-    ),
+    pub set_vucas_reader:
+        unsafe extern "C" fn(ctx: *mut c_void, read_at: Option<VucasReadAtFn>, probe_size: Option<VucasProbeSizeFn>),
     pub vucas_open_handle_count: extern "C" fn() -> usize,
     pub vucas_hooked_slots: extern "C" fn() -> usize,
 }
@@ -74,9 +66,8 @@ pub struct ClientHostApi {
 // =============================================================================
 
 pub use ark_ue_bridge::host_abi::{
-    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
-    CUTOVER_SLATE_MODE_MISSING, HOST_ABI_VERSION as RENDERER_HOST_ABI_VERSION, LiveCutoverAuditPod,
-    LiveSceneLightingPod, LiveWorldSubmission,
+    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8, CUTOVER_SLATE_MODE_MISSING,
+    HOST_ABI_VERSION as RENDERER_HOST_ABI_VERSION, LiveCutoverAuditPod, LiveSceneLightingPod, LiveWorldSubmission,
 };
 
 /// C-ABI interop descriptor matching `ark_renderer_host::cabi::ArkHostInteropDescC`.
@@ -169,8 +160,7 @@ pub const PASS_GPU_MS_LABELS: [&str; PASS_GPU_MS_COUNT] =
 /// Additive C-ABI getter exported by `ark_renderer_host.dll` (`ark_host_last_pass_gpu_ms`):
 /// writes 6 pass GPU times in ms (`PASS_GPU_LABELS` order) into caller storage.
 /// Optional at load time so older ABI-3 hosts without the export keep working.
-pub type ArkHostLastPassGpuMsFn =
-    unsafe extern "C" fn(handle: *mut c_void, out_pass_gpu_ms: *mut f32) -> i32;
+pub type ArkHostLastPassGpuMsFn = unsafe extern "C" fn(handle: *mut c_void, out_pass_gpu_ms: *mut f32) -> i32;
 
 /// Sanitizes raw pass GPU ms: non-finite or negative samples become `0.0` so telemetry
 /// JSON never emits `NaN`/`Infinity`/negative durations.
@@ -209,9 +199,7 @@ pub fn pass_gpu_ms_array_json(values: [f32; PASS_GPU_MS_COUNT]) -> String {
 /// Returns the non-empty `ARK_PARITY_AUDIT_OUT` path when live parity auditing is enabled.
 #[inline]
 pub fn parity_audit_out_path() -> Option<String> {
-    std::env::var("ARK_PARITY_AUDIT_OUT")
-        .ok()
-        .filter(|s| !s.is_empty())
+    std::env::var("ARK_PARITY_AUDIT_OUT").ok().filter(|s| !s.is_empty())
 }
 
 /// Builds a wire-ready ABI-3 [`LiveCutoverAuditPod`] from live `cutover.rs` telemetry.
@@ -289,10 +277,7 @@ mod tests {
         ] {
             assert!(json.contains(expected), "missing {expected} in {json}");
         }
-        assert_eq!(
-            pass_gpu_ms_array_json(values),
-            "[0.401,1.202,2.503,0.104,0.000,0.306]"
-        );
+        assert_eq!(pass_gpu_ms_array_json(values), "[0.401,1.202,2.503,0.104,0.000,0.306]");
         assert_eq!(PASS_GPU_MS_LABELS[2], "sky_clouds");
     }
 

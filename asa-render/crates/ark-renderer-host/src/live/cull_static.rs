@@ -3,9 +3,7 @@
 use std::time::Instant;
 
 use ark_simd::aligned::AlignedBuf;
-use ark_simd::frustum::{
-    frustum_cull_aabb_filtered_soa, mask_word_count, AabbSoa, CullFilterParams, FrustumPlanes6,
-};
+use ark_simd::frustum::{frustum_cull_aabb_filtered_soa, mask_word_count, AabbSoa, CullFilterParams, FrustumPlanes6};
 use ark_ue_bridge::host_abi::CameraSnapshot;
 use ark_ue_bridge::live_mesh::landscape::recommended_clutter_proj_ratio_sq;
 use ark_ue_bridge::live_mesh::read_override_materials;
@@ -13,14 +11,12 @@ use ark_ue_bridge::RawProcessMemory;
 use ark_vk_renderer::live::LiveInstance;
 
 use super::cache_mesh::{
-    lod_tier_for_dist_sq, section_tri_count, LodTier, FAR_LOD_DIST_SQ, HIGH_TRI_LOD_MIN_TRIS,
-    MID_LOD_DIST_SQ,
+    lod_tier_for_dist_sq, section_tri_count, LodTier, FAR_LOD_DIST_SQ, HIGH_TRI_LOD_MIN_TRIS, MID_LOD_DIST_SQ,
 };
 use super::{
-    shift_frustum, transform_rows, world_aabb, Affine, FlatBucketPool, LiveState,
-    PrecomputedBucketRef, FAR_LOD_KEY_BIT, MID_LOD_KEY_BIT, NEAR_SHADOW_DIST_SQ,
-    SHADOW_BEHIND_NEAR_DIST_SQ, SHADOW_CASCADE_DIST_SQ, SHADOW_CASTER_MIN_RAD_SQ,
-    STATIC_MIN_PROJ_RATIO_SQ,
+    shift_frustum, transform_rows, world_aabb, Affine, FlatBucketPool, LiveState, PrecomputedBucketRef,
+    FAR_LOD_KEY_BIT, MID_LOD_KEY_BIT, NEAR_SHADOW_DIST_SQ, SHADOW_BEHIND_NEAR_DIST_SQ, SHADOW_CASCADE_DIST_SQ,
+    SHADOW_CASTER_MIN_RAD_SQ, STATIC_MIN_PROJ_RATIO_SQ,
 };
 
 /// Folds one water-plane surface elevation (cm) into `current`, keeping the LOWEST finite
@@ -128,19 +124,11 @@ impl LiveState {
                 for (slot, entry) in self.static_index.entries.iter_mut().enumerate() {
                     let src = entry.source_idx;
                     let pod = &self.statics[src];
-                    if self.static_index.source_keys[src].translation_xyz
-                        != pod.transform.translation_xyz
-                    {
-                        self.static_index.source_keys[src].translation_xyz =
-                            pod.transform.translation_xyz;
+                    if self.static_index.source_keys[src].translation_xyz != pod.transform.translation_xyz {
+                        self.static_index.source_keys[src].translation_xyz = pod.transform.translation_xyz;
                         let rel_rows = transform_rows(pod.transform, origin);
-                        let (wc, we, radius) =
-                            world_aabb(rel_rows, entry.local_center, entry.local_extent);
-                        if wc[0].is_finite()
-                            && wc[1].is_finite()
-                            && wc[2].is_finite()
-                            && radius.is_finite()
-                        {
+                        let (wc, we, radius) = world_aabb(rel_rows, entry.local_center, entry.local_extent);
+                        if wc[0].is_finite() && wc[1].is_finite() && wc[2].is_finite() && radius.is_finite() {
                             entry.rel_rows = rel_rows;
                             self.static_index.aabbs.cx[slot] = wc[0];
                             self.static_index.aabbs.cy[slot] = wc[1];
@@ -185,8 +173,7 @@ impl LiveState {
             if pod.visible == 0 || pod.hidden_in_game != 0 {
                 continue;
             }
-            self.static_index.visible_input_count =
-                self.static_index.visible_input_count.saturating_add(1);
+            self.static_index.visible_input_count = self.static_index.visible_input_count.saturating_add(1);
 
             let (is_water, skip_vol, is_hlod, is_underwater, local_center, local_extent, has_mid_lod, near_tri_count) = {
                 let Some(Some(meta)) = self.static_meshes.get(&pod.static_mesh_ptr) else {
@@ -206,10 +193,7 @@ impl LiveState {
             if is_water {
                 // Keep the LOWEST ocean surface across ALL water planes (zone plane at
                 // `-5000.0` iterated first must never shadow the ocean at `-14460.2`).
-                consider_water_plane_z(
-                    &mut self.static_index.water_plane_z,
-                    pod.transform.translation_xyz[2],
-                );
+                consider_water_plane_z(&mut self.static_index.water_plane_z, pod.transform.translation_xyz[2]);
                 continue;
             }
             if skip_vol {
@@ -239,8 +223,7 @@ impl LiveState {
             }
             let rel_rows = transform_rows(pod.transform, table_origin);
             let (wc, we, radius) = world_aabb(rel_rows, local_center, local_extent);
-            if !wc[0].is_finite() || !wc[1].is_finite() || !wc[2].is_finite() || !radius.is_finite()
-            {
+            if !wc[0].is_finite() || !wc[1].is_finite() || !wc[2].is_finite() || !radius.is_finite() {
                 continue;
             }
             let close_shadow_buckets = Self::precompute_buckets(
@@ -448,16 +431,13 @@ pub(super) fn cull_static_scene(
         let local_sun = shift_frustum(sun_frustum, [sx, sy, sz]);
 
         let far_static_proj_ratio_sq =
-            recommended_clutter_proj_ratio_sq(10.0, STATIC_NEAR_CLUTTER_PROTECT_DIST_CM)
-                .min(STATIC_MIN_PROJ_RATIO_SQ);
+            recommended_clutter_proj_ratio_sq(10.0, STATIC_NEAR_CLUTTER_PROTECT_DIST_CM).min(STATIC_MIN_PROJ_RATIO_SQ);
         let cam_filter = CullFilterParams {
             cam_offset: [sx, sy, sz],
             max_dist_sq: f32::INFINITY,
             proj_min_dist_sq: STATIC_NEAR_CLUTTER_PROTECT_DIST_SQ,
             min_proj_ratio_sq: far_static_proj_ratio_sq,
-            min_top_z: cull_underwater_rel_z
-                .map(|uz| uz - sz)
-                .unwrap_or(f32::NEG_INFINITY),
+            min_top_z: cull_underwater_rel_z.map(|uz| uz - sz).unwrap_or(f32::NEG_INFINITY),
             min_rad_sq: 0.0,
         };
         let sun_filter = CullFilterParams {
@@ -524,9 +504,7 @@ pub(super) fn cull_static_scene(
                     );
                     let buckets = match tier {
                         LodTier::Far => {
-                            if dist_sq <= SHADOW_CASCADE_DIST_SQ
-                                && !entry.far_shadow_buckets.is_empty()
-                            {
+                            if dist_sq <= SHADOW_CASCADE_DIST_SQ && !entry.far_shadow_buckets.is_empty() {
                                 &entry.far_shadow_buckets
                             } else {
                                 &entry.far_noshadow_buckets
@@ -595,9 +573,7 @@ pub(super) fn cull_static_scene(
                         && !entry.shadow_only_mid_buckets.is_empty()
                     {
                         &entry.shadow_only_mid_buckets
-                    } else if dist_sq >= SHADOW_BEHIND_NEAR_DIST_SQ
-                        && !entry.shadow_only_far_buckets.is_empty()
-                    {
+                    } else if dist_sq >= SHADOW_BEHIND_NEAR_DIST_SQ && !entry.shadow_only_far_buckets.is_empty() {
                         &entry.shadow_only_far_buckets
                     } else {
                         &entry.shadow_only_near_buckets
@@ -670,11 +646,7 @@ mod tests {
                 source_idx: i,
                 local_center: [0.0; 3],
                 local_extent: [4.0; 3],
-                rel_rows: [
-                    [1.0, 0.0, 0.0, x],
-                    [0.0, 1.0, 0.0, 0.0],
-                    [0.0, 0.0, 1.0, 0.0],
-                ],
+                rel_rows: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
                 is_underwater_prop: false,
                 is_hlod: false,
                 is_giant_dome: false,
@@ -730,10 +702,7 @@ mod tests {
         );
         // 12 m, 30 m, 44 m pebbles MUST all survive; 200 m pebble MUST be culled by far ratio!
         assert_eq!(drawn, 3);
-        let xs: Vec<f32> = pool.vecs[bidx as usize]
-            .iter()
-            .map(|inst| inst.rows[0][3])
-            .collect();
+        let xs: Vec<f32> = pool.vecs[bidx as usize].iter().map(|inst| inst.rows[0][3]).collect();
         assert_eq!(xs, vec![1_200.0, 3_000.0, 4_400.0]);
     }
 
@@ -779,11 +748,7 @@ mod tests {
                 source_idx: i,
                 local_center: [0.0; 3],
                 local_extent: [100.0; 3],
-                rel_rows: [
-                    [1.0, 0.0, 0.0, x],
-                    [0.0, 1.0, 0.0, 0.0],
-                    [0.0, 0.0, 1.0, 0.0],
-                ],
+                rel_rows: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
                 is_underwater_prop: false,
                 is_hlod: false,
                 is_giant_dome: false,

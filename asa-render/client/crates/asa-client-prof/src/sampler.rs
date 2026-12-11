@@ -153,13 +153,7 @@ mod win_unwind {
 pub fn sample_current_thread(max_frames: usize) -> Vec<RvaFrame> {
     #[cfg(windows)]
     {
-        let mut buf = vec![
-            RvaFrame {
-                module_base: 0,
-                rva: 0,
-            };
-            max_frames
-        ];
+        let mut buf = vec![RvaFrame { module_base: 0, rva: 0 }; max_frames];
         let n = win_unwind::capture_current_stack_rvas(&mut buf);
         buf.truncate(n);
         buf
@@ -185,8 +179,14 @@ mod tests {
     #[test]
     fn histogram_aggregates_leaf_and_inclusive_counts() {
         let mut h = RvaHistogram::default();
-        let a = RvaFrame { module_base: 0x1000, rva: 0x10 };
-        let b = RvaFrame { module_base: 0x1000, rva: 0x20 };
+        let a = RvaFrame {
+            module_base: 0x1000,
+            rva: 0x10,
+        };
+        let b = RvaFrame {
+            module_base: 0x1000,
+            rva: 0x20,
+        };
         h.record_stack(&[a.clone(), b.clone(), b.clone()]); // recursive b counts once inclusively
         h.record_stack(&[b.clone()]);
         assert_eq!(h.total_samples, 2);

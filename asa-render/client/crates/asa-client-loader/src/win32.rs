@@ -54,12 +54,7 @@ unsafe extern "system" {
     pub fn GetCurrentThreadId() -> DWORD;
     pub fn DisableThreadLibraryCalls(hmod: HMODULE) -> BOOL;
     pub fn VirtualAlloc(addr: *const c_void, size: SIZE_T, ty: DWORD, prot: DWORD) -> PVOID;
-    pub fn VirtualProtect(
-        addr: *const c_void,
-        size: SIZE_T,
-        new_prot: DWORD,
-        old_prot: *mut DWORD,
-    ) -> BOOL;
+    pub fn VirtualProtect(addr: *const c_void, size: SIZE_T, new_prot: DWORD, old_prot: *mut DWORD) -> BOOL;
     pub fn FlushInstructionCache(proc: HANDLE, base: *const c_void, size: SIZE_T) -> BOOL;
     pub fn SetLastError(err: DWORD);
     pub fn SetEvent(h_event: HANDLE) -> BOOL;

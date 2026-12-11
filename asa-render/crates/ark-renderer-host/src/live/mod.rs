@@ -18,47 +18,42 @@ use std::time::Instant;
 
 use ark_material_bridge::{MaterialTableBuilder, UNIVERSAL_PBR_WGSL};
 use ark_render_lint::audit::{
-    ChannelStatus, CutoverAudit, LandscapeTileAuditEntry, LightingState, MaterialAuditEntry,
-    MeshAuditEntry, MeshGeometrySource, NormalYConvention, RenderParityAudit, SceneLightingAudit,
-    ShaderInvariantsAudit, SlateRtMode, TextureAuditEntry, TextureAuditStatus, WeightmapSource,
-    AUDIT_SCHEMA_VERSION,
+    ChannelStatus, CutoverAudit, LandscapeTileAuditEntry, LightingState, MaterialAuditEntry, MeshAuditEntry,
+    MeshGeometrySource, NormalYConvention, RenderParityAudit, SceneLightingAudit, ShaderInvariantsAudit, SlateRtMode,
+    TextureAuditEntry, TextureAuditStatus, WeightmapSource, AUDIT_SCHEMA_VERSION,
 };
 use ark_simd::aligned::has_avx2_fma;
 use ark_simd::frustum::FrustumPlanes6;
 use ark_swapchain_interop::InteropFormat;
 use ark_ue_bridge::host_abi::{
-    CameraSnapshot, HostTelemetry, LiveCutoverAuditPod, LiveSceneLightingPod,
-    CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
-    CUTOVER_SLATE_MODE_MISSING, SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS,
-    SCENE_LIGHTING_HAS_SKY_ATMOSPHERE, SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN,
-    SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
+    CameraSnapshot, HostTelemetry, LiveCutoverAuditPod, LiveSceneLightingPod, CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK,
+    CUTOVER_SLATE_MODE_DEDICATED_RGBA8, CUTOVER_SLATE_MODE_MISSING, SCENE_LIGHTING_HAS_HEIGHT_FOG,
+    SCENE_LIGHTING_HAS_POST_PROCESS, SCENE_LIGHTING_HAS_SKY_ATMOSPHERE, SCENE_LIGHTING_HAS_SKY_LIGHT,
+    SCENE_LIGHTING_HAS_SUN, SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
 };
 use ark_ue_bridge::live_mesh::landscape::{
-    default_beach_clutter_rules, generate_landscape_clutter, read_landscape_grass_varieties,
-    read_landscape_tile_mesh, read_landscape_weightmap_tile, recommended_clutter_proj_ratio_sq,
-    synthesize_elevation_slope_weightmap, ClutterInstance, ClutterKind, ClutterScatterRule,
-    ClutterWeightMask, LandscapeGrassVarietyDesc, LandscapeLayerKind,
+    default_beach_clutter_rules, generate_landscape_clutter, read_landscape_grass_varieties, read_landscape_tile_mesh,
+    read_landscape_weightmap_tile, recommended_clutter_proj_ratio_sq, synthesize_elevation_slope_weightmap,
+    ClutterInstance, ClutterKind, ClutterScatterRule, ClutterWeightMask, LandscapeGrassVarietyDesc, LandscapeLayerKind,
 };
-use ark_ue_bridge::live_mesh::material_vt::{
-    read_texture2d_vt_info, OrmChannelSummary, ShadingModelKind,
-};
+use ark_ue_bridge::live_mesh::material_vt::{read_texture2d_vt_info, OrmChannelSummary, ShadingModelKind};
 use ark_ue_bridge::live_mesh::nanite::read_static_mesh_nanite_header;
 use ark_ue_bridge::live_mesh::{read_object_name, BlendModeKind, MeshSection};
 use ark_ue_bridge::{
-    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, MemoryReader, RawProcessMemory,
-    SkeletalMeshPod, StaticMeshInstancePod, TransformPod,
+    InstancedStaticMeshBatchPod, LandscapeTilePod, LightPod, MemoryReader, RawProcessMemory, SkeletalMeshPod,
+    StaticMeshInstancePod, TransformPod,
 };
 use ark_vk_renderer::live::clouds::{DEFAULT_CLOUD_BOTTOM_M, DEFAULT_CLOUD_TOP_M};
 use ark_vk_renderer::live::{
-    build_sun_ortho_zup, mat4_inverse, LiveBackend, LiveBoneMatrix, LiveFramePacket,
-    LiveFrameParams, LiveInstance, LiveLandscapeDraw, LiveLight, LiveMeshDraw, LiveSkinnedDraw,
-    LiveSkinnedInstance, LiveVertex, ResolvedFrameParams, SwapchainInteropConfig,
+    build_sun_ortho_zup, mat4_inverse, LiveBackend, LiveBoneMatrix, LiveFramePacket, LiveFrameParams, LiveInstance,
+    LiveLandscapeDraw, LiveLight, LiveMeshDraw, LiveSkinnedDraw, LiveSkinnedInstance, LiveVertex, ResolvedFrameParams,
+    SwapchainInteropConfig,
 };
 use ark_vk_renderer::math::{mat4_mul, Mat4};
 
 use cache_mesh::{
-    is_ground_clutter_name, nanite_decode_stats, CachedIsmBatch, CachedLandscapeTile,
-    CachedMeshMeta, CachedSkeletalMeta,
+    is_ground_clutter_name, nanite_decode_stats, CachedIsmBatch, CachedLandscapeTile, CachedMeshMeta,
+    CachedSkeletalMeta,
 };
 use cache_tex::{build_instance_shading, new_material_table_with_sentinel, CachedMaterialInfo};
 use cull_ism::{cull_ism_scene, IsmSceneIndex, IsmShardScratch, CLUTTER_NEAR_PROTECT_DIST_SQ};
@@ -296,8 +291,7 @@ pub fn live_frame_params_from_scene_lighting(pod: &LiveSceneLightingPod) -> Live
         }
     }
 
-    let atmo_factor = if pod.has_flag(SCENE_LIGHTING_HAS_SKY_ATMOSPHERE)
-        && valid_positive_rgb(pod.sky_luminance_factor)
+    let atmo_factor = if pod.has_flag(SCENE_LIGHTING_HAS_SKY_ATMOSPHERE) && valid_positive_rgb(pod.sky_luminance_factor)
     {
         Some(pod.sky_luminance_factor)
     } else {
@@ -310,13 +304,8 @@ pub fn live_frame_params_from_scene_lighting(pod: &LiveSceneLightingPod) -> Live
         }
         if valid_positive_rgb(pod.sky_color) {
             let f = atmo_factor.unwrap_or([1.0, 1.0, 1.0]);
-            let max_c = pod.sky_color[0]
-                .max(pod.sky_color[1])
-                .max(pod.sky_color[2])
-                .max(1e-5);
-            let min_c = pod.sky_color[0]
-                .min(pod.sky_color[1])
-                .min(pod.sky_color[2]);
+            let max_c = pod.sky_color[0].max(pod.sky_color[1]).max(pod.sky_color[2]).max(1e-5);
+            let min_c = pod.sky_color[0].min(pod.sky_color[1]).min(pod.sky_color[2]);
             let sat = (max_c - min_c) / max_c;
             if sat < 0.08 {
                 // UE5 USkyLightComponent::LightColor defaults to neutral white [1,1,1] as a
@@ -425,11 +414,7 @@ fn lighting_state_from_resolved(
         cloud_bottom_km: resolved.cloud_bottom_km,
         cloud_height_km: resolved.cloud_height_km,
         exposure_ev100: resolved.exposure_ev100,
-        water_level_z: if water_level_z.is_finite() {
-            water_level_z
-        } else {
-            0.0
-        },
+        water_level_z: if water_level_z.is_finite() { water_level_z } else { 0.0 },
     }
 }
 
@@ -604,9 +589,7 @@ impl LiveState {
             leader_pose_cache: HashMap::new(),
             ase_parity: ase_parity::AseParityState::default(),
             bucket_pool: FlatBucketPool::default(),
-            ism_shards: (0..NUM_ISM_SHARDS)
-                .map(|_| IsmShardScratch::default())
-                .collect(),
+            ism_shards: (0..NUM_ISM_SHARDS).map(|_| IsmShardScratch::default()).collect(),
             cull_masks: Vec::new(),
             sun_cull_masks: Vec::new(),
             instances_buf: Vec::with_capacity(16_384),
@@ -645,24 +628,18 @@ impl LiveState {
         } else {
             self.last_vulkan_lighting.sun_dir
         };
-        let fallback_sun_color = if pod.has_flag(SCENE_LIGHTING_HAS_SUN)
-            && valid_positive_rgb(pod.sun_color)
-        {
+        let fallback_sun_color = if pod.has_flag(SCENE_LIGHTING_HAS_SUN) && valid_positive_rgb(pod.sun_color) {
             pod.sun_color
         } else {
             self.last_vulkan_lighting.sun_color
         };
-        let fallback_sun_intensity = if pod.has_flag(SCENE_LIGHTING_HAS_SUN)
-            && pod.sun_intensity.is_finite()
-            && pod.sun_intensity > 0.0
-        {
-            pod.sun_intensity
-        } else {
-            self.last_vulkan_lighting.sun_intensity
-        };
-        let water_z = if pod.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
-            && pod.water_level_z.is_finite()
-        {
+        let fallback_sun_intensity =
+            if pod.has_flag(SCENE_LIGHTING_HAS_SUN) && pod.sun_intensity.is_finite() && pod.sun_intensity > 0.0 {
+                pod.sun_intensity
+            } else {
+                self.last_vulkan_lighting.sun_intensity
+            };
+        let water_z = if pod.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL) && pod.water_level_z.is_finite() {
             pod.water_level_z
         } else if self.has_water_level && self.water_level_z.is_finite() {
             self.water_level_z as f32
@@ -763,8 +740,7 @@ impl LiveState {
             if mat_info.is_some_and(|m| m.skip_material) {
                 continue;
             }
-            let (tmpl, alpha_masked, two_sided, tex_key) =
-                build_instance_shading([[0.0; 4]; 3], meta, mat_info, true);
+            let (tmpl, alpha_masked, two_sided, tex_key) = build_instance_shading([[0.0; 4]; 3], meta, mat_info, true);
             let key = DrawBucketKey {
                 alpha_masked,
                 cast_shadow,
@@ -867,8 +843,7 @@ impl LiveState {
 
         // 2A + 2B. Run Static culling (`bucket_pool`) and 8-shard Rayon ISM culling (`ism_shards`) IN PARALLEL!
         // `static` (~125 us) hides completely behind `ism` (~890 us), driving steady cull_ms cleanly under 1.3 ms!
-        let mut total_input_instances: u32 =
-            ism_input_instances.saturating_add(self.static_index.visible_input_count);
+        let mut total_input_instances: u32 = ism_input_instances.saturating_add(self.static_index.visible_input_count);
         let num_shards = self.ism_index.shard_ranges.len();
         let num_buckets = self.bucket_pool.keys.len();
 
@@ -879,37 +854,34 @@ impl LiveState {
         let ism_index = &self.ism_index;
         let ism_shards = &mut self.ism_shards[..num_shards];
 
-        let (
-            (static_drawn, static_behind_drawn, cull_static_us),
-            (ism_drawn, ism_behind_drawn, cull_ism_us),
-        ) = rayon::join(
-            || {
-                cull_static_scene(
-                    static_index,
-                    camera,
-                    &frustum,
-                    &sun_frustum,
-                    cull_underwater_rel_z,
-                    cull_masks,
-                    sun_cull_masks,
-                    bucket_pool,
-                )
-            },
-            || {
-                cull_ism_scene(
-                    ism_index,
-                    ism_shards,
-                    num_buckets,
-                    camera,
-                    &frustum,
-                    &sun_frustum,
-                    cull_underwater_rel_z,
-                )
-            },
-        );
+        let ((static_drawn, static_behind_drawn, cull_static_us), (ism_drawn, ism_behind_drawn, cull_ism_us)) =
+            rayon::join(
+                || {
+                    cull_static_scene(
+                        static_index,
+                        camera,
+                        &frustum,
+                        &sun_frustum,
+                        cull_underwater_rel_z,
+                        cull_masks,
+                        sun_cull_masks,
+                        bucket_pool,
+                    )
+                },
+                || {
+                    cull_ism_scene(
+                        ism_index,
+                        ism_shards,
+                        num_buckets,
+                        camera,
+                        &frustum,
+                        &sun_frustum,
+                        cull_underwater_rel_z,
+                    )
+                },
+            );
         let mut behind_shadow_drawn = static_behind_drawn + ism_behind_drawn;
-        let clutter_drawn =
-            self.submit_landscape_clutter(camera, &frustum, cull_underwater_rel_z);
+        let clutter_drawn = self.submit_landscape_clutter(camera, &frustum, cull_underwater_rel_z);
 
         // 2C. GPU-Skinned Skeletal Meshes (animated wild dinos + first-person arms!).
         let t_skel = Instant::now();
@@ -920,29 +892,28 @@ impl LiveState {
         let mut bone_matrices = std::mem::take(&mut self.bone_matrices_buf);
         bone_matrices.clear();
         let mut near_skel_diags: Vec<String> = Vec::new();
-        let (skel_input_count, skeletal_drawn, skel_behind_drawn) =
-            if self.has_ase_parity_skeletal() {
-                self.evaluate_ase_skeletal_draws(
-                    camera,
-                    &frustum,
-                    &sun_frustum,
-                    &mut skinned_instances,
-                    &mut skinned_draws,
-                    &mut bone_matrices,
-                )
-            } else {
-                self.evaluate_skeletal_draws(
-                    &mem,
-                    exe_base,
-                    camera,
-                    &frustum,
-                    &sun_frustum,
-                    &mut skinned_instances,
-                    &mut skinned_draws,
-                    &mut bone_matrices,
-                    &mut near_skel_diags,
-                )
-            };
+        let (skel_input_count, skeletal_drawn, skel_behind_drawn) = if self.has_ase_parity_skeletal() {
+            self.evaluate_ase_skeletal_draws(
+                camera,
+                &frustum,
+                &sun_frustum,
+                &mut skinned_instances,
+                &mut skinned_draws,
+                &mut bone_matrices,
+            )
+        } else {
+            self.evaluate_skeletal_draws(
+                &mem,
+                exe_base,
+                camera,
+                &frustum,
+                &sun_frustum,
+                &mut skinned_instances,
+                &mut skinned_draws,
+                &mut bone_matrices,
+                &mut near_skel_diags,
+            )
+        };
         total_input_instances = total_input_instances.saturating_add(skel_input_count);
         behind_shadow_drawn += skel_behind_drawn;
         let cull_skel_us = t_skel.elapsed().as_secs_f64() * 1e6;
@@ -1012,8 +983,7 @@ impl LiveState {
             draws.push(LiveMeshDraw {
                 mesh_key: key.mesh_key,
                 texture_key: key.texture_key,
-                indices: key.section_first_index
-                    ..(key.section_first_index + key.section_index_count),
+                indices: key.section_first_index..(key.section_first_index + key.section_index_count),
                 instances: start..(start + count),
                 alpha_masked: key.alpha_masked,
                 two_sided: key.two_sided,
@@ -1089,18 +1059,13 @@ impl LiveState {
         };
         let water_level_rel_z = (water_world_z - camera.origin[2]) as f32;
 
-        let total_drawn = static_drawn
-            + ism_drawn
-            + clutter_drawn
-            + skeletal_drawn
-            + landscape_draws.len() as u32;
+        let total_drawn = static_drawn + ism_drawn + clutter_drawn + skeletal_drawn + landscape_draws.len() as u32;
         self.telemetry.visible_static_instances = static_drawn;
         self.telemetry.bvh_visible_actors = ism_drawn;
         self.telemetry.visible_skeletal_instances = skeletal_drawn;
         self.telemetry.skinned_skeletal_draws = skinned_draws.len() as u32;
         self.telemetry.evaluated_bones = bone_matrices.len() as u32;
-        self.telemetry.indirect_draws =
-            (draws.len() + skinned_draws.len() + landscape_draws.len()) as u32;
+        self.telemetry.indirect_draws = (draws.len() + skinned_draws.len() + landscape_draws.len()) as u32;
         self.telemetry.avx2_cull_and_bvh_us = cull_us;
         self.telemetry.landscape_components = self.landscapes.len() as u32;
         self.telemetry.drawn_landscape_components = landscape_draws.len() as u32;
@@ -1111,10 +1076,7 @@ impl LiveState {
             return Err("no CPU-resident UE triangles intersect the view".into());
         }
 
-        let safe_time = if self.time_seconds.is_finite()
-            && self.time_seconds >= 0.0
-            && self.time_seconds < 1.0e7
-        {
+        let safe_time = if self.time_seconds.is_finite() && self.time_seconds >= 0.0 && self.time_seconds < 1.0e7 {
             (self.time_seconds % 3600.0) as f32
         } else {
             self.start_instant.elapsed().as_secs_f32() % 3600.0
@@ -1157,9 +1119,7 @@ impl LiveState {
             self.telemetry.frame_index,
             self.interop_frames_rendered,
         ) {
-            if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE")
-                .filter(|p| !p.is_empty())
-            {
+            if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE").filter(|p| !p.is_empty()) {
                 self.snapshot_saved = true;
                 match backend.save_snapshot(&packet, Path::new(&dump_path)) {
                     Ok(()) => eprintln!(
@@ -1222,8 +1182,17 @@ impl LiveState {
                 let name = read_object_name(&mem, exe_base, l.component_ptr).unwrap_or_default();
                 eprintln!(
                     "  light: {} vis={} pad={} int={:.2} rad={:.0} to_sun=[{:.3},{:.3},{:.3}] col=[{:.2},{:.2},{:.2}]",
-                    name, l.visible, l._pad, l.intensity, l.attenuation_radius,
-                    -r[0][0], -r[1][0], -r[2][0], l.color_linear[0], l.color_linear[1], l.color_linear[2]
+                    name,
+                    l.visible,
+                    l._pad,
+                    l.intensity,
+                    l.attenuation_radius,
+                    -r[0][0],
+                    -r[1][0],
+                    -r[2][0],
+                    l.color_linear[0],
+                    l.color_linear[1],
+                    l.color_linear[2]
                 );
             }
             for s in &near_skel_diags {
@@ -1235,11 +1204,7 @@ impl LiveState {
                     tot_tris, insts, tris, sh, name
                 );
             }
-            let mat_with_tex = self
-                .materials
-                .values()
-                .filter(|m| m.albedo_texture_ptr != 0)
-                .count();
+            let mat_with_tex = self.materials.values().filter(|m| m.albedo_texture_ptr != 0).count();
             let mat_uploaded = self.materials.values().filter(|m| m.has_gpu_texture).count();
             eprintln!(
                 "  materials: total={} with_albedo_ptr={} uploaded_gpu={} attempted_tex={} vt_decoded={}",
@@ -1270,16 +1235,11 @@ impl LiveState {
             self.log_8_pillar_telemetry("2D[steady]", clutter_drawn);
         }
 
-        if !frame
-            .rgba
-            .chunks_exact(4)
-            .any(|pixel| pixel != &frame.rgba[..4])
-        {
+        if !frame.rgba.chunks_exact(4).any(|pixel| pixel != &frame.rgba[..4]) {
             return Err("live raster contained only the clear color".into());
         }
         if let Some(dir) = std::env::var_os("ASA_RENDERER_FRAME_DIR") {
-            let path = std::path::Path::new(&dir)
-                .join(format!("renderer-rust-{}.png", self.telemetry.frame_index));
+            let path = std::path::Path::new(&dir).join(format!("renderer-rust-{}.png", self.telemetry.frame_index));
             let mut encoder = png::Encoder::new(
                 std::io::BufWriter::new(std::fs::File::create(path).map_err(|e| e.to_string())?),
                 self.width,
@@ -1300,11 +1260,7 @@ impl LiveState {
 
     /// Configures Phase 2E direct D3D12 <-> Vulkan swapchain & Slate HUD interop on the exact
     /// LUID-matched Vulkan GPU, preserving all cached meshes & textures across resizes!
-    pub fn configure_interop(
-        &mut self,
-        cfg: SwapchainInteropConfig,
-        slate_blend_mode: u32,
-    ) -> Result<(), String> {
+    pub fn configure_interop(&mut self, cfg: SwapchainInteropConfig, slate_blend_mode: u32) -> Result<(), String> {
         let need_new_backend = match self.backend.as_ref() {
             None => true,
             Some(b) => !cfg.expected_luid.matches_strict(b.adapter_luid()) || !b.supports_win32_interop(),
@@ -1326,9 +1282,7 @@ impl LiveState {
             self.backend = Some(backend);
         }
         let backend = self.backend.as_mut().unwrap();
-        if std::env::var_os("ASA_RENDERER_DUMP_SCENE")
-            .is_some_and(|p| !p.is_empty())
-        {
+        if std::env::var_os("ASA_RENDERER_DUMP_SCENE").is_some_and(|p| !p.is_empty()) {
             backend.enable_snapshot_capture();
         }
         backend.configure_swapchain_interop(&cfg)?;
@@ -1344,9 +1298,7 @@ impl LiveState {
 
     /// Drains Vulkan and tears down all imported swapchain/Slate Win32 handles (`0` leaks).
     pub fn teardown_interop(&mut self) {
-        if !self.has_flushed_parity_audit
-            || self.telemetry.frame_index > self.last_audit_flushed_frame
-        {
+        if !self.has_flushed_parity_audit || self.telemetry.frame_index > self.last_audit_flushed_frame {
             self.flush_parity_audit_if_configured();
         }
         self.interop_configured = false;
@@ -1419,18 +1371,14 @@ impl LiveState {
                 }
             }
             let ism_topo_dirty = self.ism_index.source_keys.len() != self.ism.len()
-                || self
-                    .ism
-                    .iter()
-                    .zip(&self.ism_index.source_keys)
-                    .any(|(batch, key)| {
-                        let vis_flags = (batch.visible & 1) | ((batch.hidden_in_game & 1) << 1);
-                        key.component_ptr != batch.component_ptr
-                            || key.static_mesh_ptr != batch.static_mesh_ptr
-                            || key.instance_data_ptr != batch.instance_data_ptr
-                            || key.instance_count != batch.instance_count
-                            || key.vis_flags != vis_flags
-                    });
+                || self.ism.iter().zip(&self.ism_index.source_keys).any(|(batch, key)| {
+                    let vis_flags = (batch.visible & 1) | ((batch.hidden_in_game & 1) << 1);
+                    key.component_ptr != batch.component_ptr
+                        || key.static_mesh_ptr != batch.static_mesh_ptr
+                        || key.instance_data_ptr != batch.instance_data_ptr
+                        || key.instance_count != batch.instance_count
+                        || key.vis_flags != vis_flags
+                });
             if ism_topo_dirty {
                 for i in 0..self.ism.len() {
                     let batch = self.ism[i];
@@ -1484,8 +1432,7 @@ impl LiveState {
             .filter(|&wz| camera.origin[2] > wz + 20.0)
             .map(|wz| (wz - camera.origin[2]) as f32 - 220.0);
 
-        let mut total_input_instances: u32 =
-            ism_input_instances.saturating_add(self.static_index.visible_input_count);
+        let mut total_input_instances: u32 = ism_input_instances.saturating_add(self.static_index.visible_input_count);
         let num_shards = self.ism_index.shard_ranges.len();
         let num_buckets = self.bucket_pool.keys.len();
 
@@ -1521,8 +1468,7 @@ impl LiveState {
                 )
             },
         );
-        let clutter_drawn =
-            self.submit_landscape_clutter(camera, &frustum, cull_underwater_rel_z);
+        let clutter_drawn = self.submit_landscape_clutter(camera, &frustum, cull_underwater_rel_z);
 
         let mut skinned_instances = std::mem::take(&mut self.skinned_instances_buf);
         skinned_instances.clear();
@@ -1585,8 +1531,7 @@ impl LiveState {
             draws.push(LiveMeshDraw {
                 mesh_key: key.mesh_key,
                 texture_key: key.texture_key,
-                indices: key.section_first_index
-                    ..(key.section_first_index + key.section_index_count),
+                indices: key.section_first_index..(key.section_first_index + key.section_index_count),
                 instances: start..(start + count),
                 alpha_masked: key.alpha_masked,
                 two_sided: key.two_sided,
@@ -1649,18 +1594,13 @@ impl LiveState {
         };
         let water_level_rel_z = (water_world_z - camera.origin[2]) as f32;
 
-        let total_drawn = static_drawn
-            + ism_drawn
-            + clutter_drawn
-            + skeletal_drawn
-            + landscape_draws.len() as u32;
+        let total_drawn = static_drawn + ism_drawn + clutter_drawn + skeletal_drawn + landscape_draws.len() as u32;
         self.telemetry.visible_static_instances = static_drawn;
         self.telemetry.bvh_visible_actors = ism_drawn;
         self.telemetry.visible_skeletal_instances = skeletal_drawn;
         self.telemetry.skinned_skeletal_draws = skinned_draws.len() as u32;
         self.telemetry.evaluated_bones = bone_matrices.len() as u32;
-        self.telemetry.indirect_draws =
-            (draws.len() + skinned_draws.len() + landscape_draws.len()) as u32;
+        self.telemetry.indirect_draws = (draws.len() + skinned_draws.len() + landscape_draws.len()) as u32;
         self.telemetry.avx2_cull_and_bvh_us = cull_us;
         self.telemetry.landscape_components = self.landscapes.len() as u32;
         self.telemetry.drawn_landscape_components = landscape_draws.len() as u32;
@@ -1677,10 +1617,7 @@ impl LiveState {
             return Err("no CPU-resident UE triangles intersect the view".into());
         }
 
-        let safe_time = if self.time_seconds.is_finite()
-            && self.time_seconds >= 0.0
-            && self.time_seconds < 1.0e7
-        {
+        let safe_time = if self.time_seconds.is_finite() && self.time_seconds >= 0.0 && self.time_seconds < 1.0e7 {
             (self.time_seconds % 3600.0) as f32
         } else {
             self.start_instant.elapsed().as_secs_f32() % 3600.0
@@ -1726,14 +1663,8 @@ impl LiveState {
         );
 
         let next_interop_frame = self.interop_frames_rendered.saturating_add(1);
-        if should_save_scene_snapshot(
-            self.snapshot_saved,
-            self.telemetry.frame_index,
-            next_interop_frame,
-        ) {
-            if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE")
-                .filter(|p| !p.is_empty())
-            {
+        if should_save_scene_snapshot(self.snapshot_saved, self.telemetry.frame_index, next_interop_frame) {
+            if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE").filter(|p| !p.is_empty()) {
                 self.snapshot_saved = true;
                 match backend.save_snapshot(&packet, Path::new(&dump_path)) {
                     Ok(()) => eprintln!(
@@ -1863,14 +1794,11 @@ impl LiveState {
     /// empty tiles never rescan every frame.
     fn schedule_clutter_gen_retry(&mut self, component_ptr: u64, heightmap_ptr: u64) {
         let frame = self.telemetry.frame_index;
-        let state = self
-            .clutter_retry
-            .entry(component_ptr)
-            .or_insert(ClutterRetryState {
-                heightmap_ptr,
-                attempts: 0,
-                next_frame: 0,
-            });
+        let state = self.clutter_retry.entry(component_ptr).or_insert(ClutterRetryState {
+            heightmap_ptr,
+            attempts: 0,
+            next_frame: 0,
+        });
         if state.heightmap_ptr != heightmap_ptr {
             *state = ClutterRetryState {
                 heightmap_ptr,
@@ -1891,8 +1819,7 @@ impl LiveState {
     /// Marks clutter generation finished for this tile (`heightmap_ptr`): removes any
     /// pending retry so steady state stays at zero cost.
     fn mark_clutter_gen_done(&mut self, component_ptr: u64, heightmap_ptr: u64) {
-        self.landscape_clutter_done
-            .insert(component_ptr, heightmap_ptr);
+        self.landscape_clutter_done.insert(component_ptr, heightmap_ptr);
         self.clutter_retry.remove(&component_ptr);
     }
 
@@ -1922,12 +1849,7 @@ impl LiveState {
         build_fallback_clutter_rules(&candidates)
     }
 
-    fn sync_landscape_weightmaps_and_clutter(
-        &mut self,
-        mem: &RawProcessMemory,
-        exe_base: u64,
-        water_level_z: f64,
-    ) {
+    fn sync_landscape_weightmaps_and_clutter(&mut self, mem: &RawProcessMemory, exe_base: u64, water_level_z: f64) {
         if self.landscapes.is_empty() {
             return;
         }
@@ -1955,12 +1877,10 @@ impl LiveState {
             // upload. A tile whose first clutter attempt was skipped transiently
             // (varieties/mesh/groups not yet available) retries with backoff instead
             // of being permanently marked synced with no batch.
-            let weightmap_done = self.landscape_weightmap_synced.get(&tile.component_ptr)
-                == Some(&tile.heightmap_texture_ptr);
+            let weightmap_done =
+                self.landscape_weightmap_synced.get(&tile.component_ptr) == Some(&tile.heightmap_texture_ptr);
             let first_weightmap_pass = !weightmap_done;
-            if self.landscape_clutter_done.get(&tile.component_ptr)
-                == Some(&tile.heightmap_texture_ptr)
-            {
+            if self.landscape_clutter_done.get(&tile.component_ptr) == Some(&tile.heightmap_texture_ptr) {
                 continue;
             }
             if weightmap_done {
@@ -1987,17 +1907,14 @@ impl LiveState {
                 None => {
                     lmesh_opt = read_landscape_tile_mesh(mem, exe_base, &tile);
                     (
-                        lmesh_opt.as_ref().and_then(|lm| {
-                            synthesize_elevation_slope_weightmap(&tile, lm, water_level_z)
-                        }),
+                        lmesh_opt
+                            .as_ref()
+                            .and_then(|lm| synthesize_elevation_slope_weightmap(&tile, lm, water_level_z)),
                         false,
                     )
                 }
             };
-            let tile_audit_key = format!(
-                "LandscapeTile_X{}_Y{}",
-                tile.section_base_x, tile.section_base_y
-            );
+            let tile_audit_key = format!("LandscapeTile_X{}_Y{}", tile.section_base_x, tile.section_base_y);
             let Some(wm) = wm_opt else {
                 self.landscape_audit_meta.insert(
                     tile.component_ptr,
@@ -2016,11 +1933,9 @@ impl LiveState {
             if first_weightmap_pass && is_real_wm {
                 self.weightmap_tiles_real = self.weightmap_tiles_real.saturating_add(1);
             } else if first_weightmap_pass {
-                self.weightmap_tiles_synthesized =
-                    self.weightmap_tiles_synthesized.saturating_add(1);
+                self.weightmap_tiles_synthesized = self.weightmap_tiles_synthesized.saturating_add(1);
             }
-            let wm_layer_names: Vec<String> =
-                wm.layers.iter().map(|l| l.layer_name.clone()).collect();
+            let wm_layer_names: Vec<String> = wm.layers.iter().map(|l| l.layer_name.clone()).collect();
             self.landscape_audit_meta.insert(
                 tile.component_ptr,
                 LandscapeTileAuditMeta {
@@ -2040,12 +1955,7 @@ impl LiveState {
             // 2. Upload 4-channel semantic splat texture (R=DrySand/Pebbles, G=WetSand, B=Grass/Dirt, A=Rock/Cliff).
             let tile_key = tile.component_ptr | LANDSCAPE_KEY_BIT;
             if let Some(backend) = self.backend.as_mut() {
-                backend.upload_landscape_weightmap(
-                    tile_key,
-                    wm.width,
-                    wm.height,
-                    &wm.semantic_splat_rgba8,
-                );
+                backend.upload_landscape_weightmap(tile_key, wm.width, wm.height, &wm.semantic_splat_rgba8);
             }
 
             // 3. Extract ULandscapeGrassType varieties -> deterministic clutter scatter batches.
@@ -2062,11 +1972,9 @@ impl LiveState {
             }
             if rules.is_empty() {
                 if varieties.is_empty() {
-                    self.clutter_gen_skip.no_var =
-                        self.clutter_gen_skip.no_var.saturating_add(1);
+                    self.clutter_gen_skip.no_var = self.clutter_gen_skip.no_var.saturating_add(1);
                 } else {
-                    self.clutter_gen_skip.no_rules =
-                        self.clutter_gen_skip.no_rules.saturating_add(1);
+                    self.clutter_gen_skip.no_rules = self.clutter_gen_skip.no_rules.saturating_add(1);
                 }
                 self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
@@ -2081,25 +1989,20 @@ impl LiveState {
                 lmesh_opt = read_landscape_tile_mesh(mem, exe_base, &tile);
             }
             let Some(lmesh) = lmesh_opt.as_ref() else {
-                self.clutter_gen_skip.no_mesh =
-                    self.clutter_gen_skip.no_mesh.saturating_add(1);
+                self.clutter_gen_skip.no_mesh = self.clutter_gen_skip.no_mesh.saturating_add(1);
                 self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             };
             let seed = tile.component_ptr ^ 0xA5A5_5A5A_1337_BEEFu64;
-            let Some(batch) =
-                generate_landscape_clutter(&tile, lmesh, &wm, &rules, water_level_z, seed)
-            else {
-                self.clutter_gen_skip.no_mesh =
-                    self.clutter_gen_skip.no_mesh.saturating_add(1);
+            let Some(batch) = generate_landscape_clutter(&tile, lmesh, &wm, &rules, water_level_z, seed) else {
+                self.clutter_gen_skip.no_mesh = self.clutter_gen_skip.no_mesh.saturating_add(1);
                 self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             };
             if batch.instances.is_empty() {
                 // Legitimately empty surface (fully submerged / vertical cliff):
                 // mark done so steady state never rescans this tile.
-                self.clutter_gen_skip.zero_inst =
-                    self.clutter_gen_skip.zero_inst.saturating_add(1);
+                self.clutter_gen_skip.zero_inst = self.clutter_gen_skip.zero_inst.saturating_add(1);
                 self.mark_clutter_gen_done(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             }
@@ -2122,9 +2025,9 @@ impl LiveState {
                 if meta.skip_as_volume || meta.is_water_plane || meta.near_sections.is_empty() {
                     continue;
                 }
-                let cast_shadow = varieties.iter().any(|v| {
-                    v.grass_mesh_ptr == mesh_ptr && v.cast_dynamic_shadow
-                });
+                let cast_shadow = varieties
+                    .iter()
+                    .any(|v| v.grass_mesh_ptr == mesh_ptr && v.cast_dynamic_shadow);
                 let buckets = Self::precompute_buckets(
                     &mut self.bucket_pool,
                     &self.materials,
@@ -2139,12 +2042,8 @@ impl LiveState {
                 if buckets.is_empty() {
                     continue;
                 }
-                let group_end_cull = insts
-                    .iter()
-                    .map(|i| i.end_cull_cm)
-                    .fold(0.0f32, f32::max);
-                let proj_ratio_sq =
-                    recommended_clutter_proj_ratio_sq(meta.radius, group_end_cull);
+                let group_end_cull = insts.iter().map(|i| i.end_cull_cm).fold(0.0f32, f32::max);
+                let proj_ratio_sq = recommended_clutter_proj_ratio_sq(meta.radius, group_end_cull);
                 groups.push(CachedClutterGroup {
                     mesh_radius_cm: meta.radius.max(4.0),
                     proj_ratio_sq,
@@ -2158,8 +2057,7 @@ impl LiveState {
                     .map(|g| g.instances.len() as u32)
                     .fold(0u32, |a, b| a.saturating_add(b));
                 self.clutter_batches_generated = self.clutter_batches_generated.saturating_add(1);
-                self.clutter_instances_cached =
-                    self.clutter_instances_cached.saturating_add(batch_insts);
+                self.clutter_instances_cached = self.clutter_instances_cached.saturating_add(batch_insts);
                 if let Some(meta) = self.landscape_audit_meta.get_mut(&tile.component_ptr) {
                     meta.ue_foliage_instances = batch_insts;
                 }
@@ -2176,8 +2074,7 @@ impl LiveState {
                 );
                 self.mark_clutter_gen_done(tile.component_ptr, tile.heightmap_texture_ptr);
             } else {
-                self.clutter_gen_skip.no_groups =
-                    self.clutter_gen_skip.no_groups.saturating_add(1);
+                self.clutter_gen_skip.no_groups = self.clutter_gen_skip.no_groups.saturating_add(1);
                 self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
             }
         }
@@ -2186,26 +2083,10 @@ impl LiveState {
     fn log_8_pillar_telemetry(&self, tag: &str, clutter_drawn: u32) {
         let nanite = nanite_decode_stats();
         let universal_materials_count = self.material_table.len().saturating_sub(1);
-        let albedo_textures_bound = self
-            .materials
-            .values()
-            .filter(|m| m.has_gpu_texture)
-            .count();
-        let normal_textures_bound = self
-            .materials
-            .values()
-            .filter(|m| m.has_normal_texture)
-            .count();
-        let orm_textures_bound = self
-            .materials
-            .values()
-            .filter(|m| m.has_orm_texture)
-            .count();
-        let emissive_textures_bound = self
-            .materials
-            .values()
-            .filter(|m| m.has_emissive_texture)
-            .count();
+        let albedo_textures_bound = self.materials.values().filter(|m| m.has_gpu_texture).count();
+        let normal_textures_bound = self.materials.values().filter(|m| m.has_normal_texture).count();
+        let orm_textures_bound = self.materials.values().filter(|m| m.has_orm_texture).count();
+        let emissive_textures_bound = self.materials.values().filter(|m| m.has_emissive_texture).count();
         let pass3b_volumetric_clouds = self.backend.is_some();
         eprintln!(
             "ark_renderer_host 8-pillar[{tag}]: nanite(meshes={} clusters={} tris={} fallback={} root_pages={} streamable_pages={}) pbr(universal_mats={} albedo={} normal={} orm={} emissive={} vt_decoded={}) landscape(weightmap_real={} weightmap_synth={} clutter_batches={} clutter_cached={} clutter_drawn={}) clutter_rej(tile_frustum={} tile_dist={} underwater={} inst_dist={} proj={} frustum={}) clutter_gen_skip(no_var={} no_rules={} no_mesh={} zero_inst={} no_groups={}) clouds(pass3b_active={})",
@@ -2267,8 +2148,7 @@ impl LiveState {
                 &mut batch_rejects,
             );
             total_rejects.add(&batch_rejects);
-            self.last_clutter_tile_stats
-                .insert(comp_ptr, (drawn, proj_culled));
+            self.last_clutter_tile_stats.insert(comp_ptr, (drawn, proj_culled));
             total_drawn = total_drawn.saturating_add(drawn);
         }
         self.last_clutter_reject_counts = total_rejects;
@@ -2284,8 +2164,7 @@ impl LiveState {
     ) {
         let active_params = self.active_frame_params();
         let resolved = active_params.resolve(sun_color, sun_intensity);
-        self.last_vulkan_lighting =
-            lighting_state_from_resolved(&resolved, sun_dir, water_world_z);
+        self.last_vulkan_lighting = lighting_state_from_resolved(&resolved, sun_dir, water_world_z);
         let mut total_skel = 0u32;
         let mut unskinned_skel = 0u32;
         for pod in &self.skeletal {
@@ -2305,11 +2184,7 @@ impl LiveState {
 
     fn maybe_flush_parity_audit(&mut self) {
         let frame = self.telemetry.frame_index;
-        if should_flush_parity_audit(
-            frame,
-            self.has_flushed_parity_audit,
-            self.last_audit_flushed_frame,
-        ) {
+        if should_flush_parity_audit(frame, self.has_flushed_parity_audit, self.last_audit_flushed_frame) {
             self.flush_parity_audit_if_configured();
         }
     }
@@ -2345,10 +2220,7 @@ impl LiveState {
     }
 
     /// Generic reader variant of [`Self::build_parity_audit`] for deterministic offline unit tests.
-    pub fn build_parity_audit_with_reader<R: MemoryReader>(
-        &self,
-        reader: &R,
-    ) -> RenderParityAudit {
+    pub fn build_parity_audit_with_reader<R: MemoryReader>(&self, reader: &R) -> RenderParityAudit {
         let exe_base = self.exe_base;
         let nanite_stats = nanite_decode_stats();
         let vertex_has_tangents = core::mem::size_of::<LiveVertex>() >= 48;
@@ -2419,32 +2291,24 @@ impl LiveState {
             if meta.skip_as_volume || meta.is_water_plane {
                 continue;
             }
-            let decoded_tris: u64 = meta
-                .near_sections
-                .iter()
-                .map(|s| u64::from(s.num_triangles))
-                .sum();
-            let nanite_hdr = read_static_mesh_nanite_header(reader, mesh_ptr)
-                .filter(|h| h.has_nanite_data());
-            let (has_nanite_resources, nanite_input_tris, source, fallback_reason) =
-                if let Some(hdr) = nanite_hdr {
-                    let input_tris = u64::from(hdr.num_input_triangles).max(decoded_tris);
-                    let (source, reason) = cache_mesh::classify_nanite_mesh_audit_source(
-                        cache_mesh::lookup_nanite_mesh_audit_meta(mesh_ptr),
-                        &hdr,
-                        decoded_tris,
-                        nanite_stats.nanite_meshes_decoded,
-                    );
-                    (true, input_tris, source, reason)
-                } else {
-                    (false, decoded_tris, MeshGeometrySource::Lod0Fallback, None)
-                };
+            let decoded_tris: u64 = meta.near_sections.iter().map(|s| u64::from(s.num_triangles)).sum();
+            let nanite_hdr = read_static_mesh_nanite_header(reader, mesh_ptr).filter(|h| h.has_nanite_data());
+            let (has_nanite_resources, nanite_input_tris, source, fallback_reason) = if let Some(hdr) = nanite_hdr {
+                let input_tris = u64::from(hdr.num_input_triangles).max(decoded_tris);
+                let (source, reason) = cache_mesh::classify_nanite_mesh_audit_source(
+                    cache_mesh::lookup_nanite_mesh_audit_meta(mesh_ptr),
+                    &hdr,
+                    decoded_tris,
+                    nanite_stats.nanite_meshes_decoded,
+                );
+                (true, input_tris, source, reason)
+            } else {
+                (false, decoded_tris, MeshGeometrySource::Lod0Fallback, None)
+            };
 
             let uses_normal_map = meta.material_ptrs.iter().any(|mp| {
                 self.materials.get(mp).is_some_and(|m| {
-                    m.has_normal_texture
-                        || m.normal_texture_ptr != 0
-                        || m.shading_model != ShadingModelKind::Unlit
+                    m.has_normal_texture || m.normal_texture_ptr != 0 || m.shading_model != ShadingModelKind::Unlit
                 })
             });
             let asset_name = if meta.mesh_name.is_empty() {
@@ -2474,8 +2338,7 @@ impl LiveState {
         // 3. Per-material PBR channel audit + deduplicated texture registry.
         let mut materials: Vec<MaterialAuditEntry> = Vec::with_capacity(self.materials.len());
         let mut tex_map: HashMap<(u64, u8), TextureAuditEntry> = HashMap::new();
-        let mut sorted_mats: Vec<(u64, &CachedMaterialInfo)> =
-            self.materials.iter().map(|(&k, v)| (k, v)).collect();
+        let mut sorted_mats: Vec<(u64, &CachedMaterialInfo)> = self.materials.iter().map(|(&k, v)| (k, v)).collect();
         sorted_mats.sort_by_key(|(ptr, _)| *ptr);
 
         for (mat_ptr, info) in sorted_mats {
@@ -2594,10 +2457,7 @@ impl LiveState {
             let fallback_reason = if degraded_reasons.is_empty() {
                 None
             } else {
-                Some(format!(
-                    "degraded PBR channel(s): {}",
-                    degraded_reasons.join(", ")
-                ))
+                Some(format!("degraded PBR channel(s): {}", degraded_reasons.join(", ")))
             };
 
             materials.push(MaterialAuditEntry {
@@ -2677,11 +2537,7 @@ impl LiveState {
                     exe_base,
                     info.emissive_texture_ptr,
                     3,
-                    if info.has_emissive_texture {
-                        [512, 512]
-                    } else {
-                        [1, 1]
-                    },
+                    if info.has_emissive_texture { [512, 512] } else { [1, 1] },
                     false,
                     info.has_emissive_texture,
                     true,
@@ -2707,18 +2563,11 @@ impl LiveState {
         let mut landscape: Vec<LandscapeTileAuditEntry> =
             Vec::with_capacity(self.landscape_audit_meta.len().max(self.landscapes.len()));
         if !self.landscape_audit_meta.is_empty() {
-            let mut sorted_tiles: Vec<(u64, &LandscapeTileAuditMeta)> = self
-                .landscape_audit_meta
-                .iter()
-                .map(|(&k, v)| (k, v))
-                .collect();
+            let mut sorted_tiles: Vec<(u64, &LandscapeTileAuditMeta)> =
+                self.landscape_audit_meta.iter().map(|(&k, v)| (k, v)).collect();
             sorted_tiles.sort_by(|a, b| a.1.tile_key.cmp(&b.1.tile_key));
             for (comp_ptr, meta) in sorted_tiles {
-                let (drawn, proj_culled) = self
-                    .last_clutter_tile_stats
-                    .get(&comp_ptr)
-                    .copied()
-                    .unwrap_or((0, 0));
+                let (drawn, proj_culled) = self.last_clutter_tile_stats.get(&comp_ptr).copied().unwrap_or((0, 0));
                 let total_evaluated = drawn.saturating_add(proj_culled);
                 let culled_by_proj_ratio = if total_evaluated > 0 {
                     (proj_culled as f32) / (total_evaluated as f32)
@@ -2741,11 +2590,7 @@ impl LiveState {
         // 5. Live UE 5.8.3 scene_lighting ground truth vs active Vulkan FrameUniforms.
         let mut ue_truth = self.scene_lighting.to_audit_lighting_state();
         if !self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_SUN) {
-            let origin = self
-                .last_camera
-                .or(self.camera)
-                .map(|c| c.origin)
-                .unwrap_or([0.0; 3]);
+            let origin = self.last_camera.or(self.camera).map(|c| c.origin).unwrap_or([0.0; 3]);
             let (sdir, scol, sint, _) = extract_sun_and_lights(&self.lights, origin);
             ue_truth.sun_dir = sdir;
             ue_truth.sun_color = scol;
@@ -2773,8 +2618,7 @@ impl LiveState {
         // 6. Slate cutover audit (prefer real live `cutover.rs` telemetry when pushed via C-ABI).
         let (slate_format, slate_rt_mode, slate_draws_redirected, cutover_fallback_reason, total_interop_errors) =
             if let Some(ca) = self.client_cutover_audit {
-                let fmt_enum = InteropFormat::from_dxgi(ca.slate_dxgi_format)
-                    .or(self.interop_slate_format);
+                let fmt_enum = InteropFormat::from_dxgi(ca.slate_dxgi_format).or(self.interop_slate_format);
                 let fmt_str = match fmt_enum {
                     Some(InteropFormat::R8G8B8A8Unorm) => "R8G8B8A8_UNORM".to_string(),
                     Some(InteropFormat::B8G8R8A8Unorm) => "B8G8R8A8_UNORM".to_string(),
@@ -2904,8 +2748,8 @@ impl LiveState {
     /// Serializes [`Self::build_parity_audit`] to pretty JSON at `path` (atomic write-then-rename).
     pub fn write_parity_audit(&self, path: &Path) -> Result<(), String> {
         let audit = self.build_parity_audit();
-        let json = serde_json::to_string_pretty(&audit)
-            .map_err(|e| format!("failed to serialize parity audit JSON: {e}"))?;
+        let json =
+            serde_json::to_string_pretty(&audit).map_err(|e| format!("failed to serialize parity audit JSON: {e}"))?;
         if let Some(parent) = path.parent() {
             if !parent.as_os_str().is_empty() {
                 std::fs::create_dir_all(parent)
@@ -2913,12 +2757,10 @@ impl LiveState {
             }
         }
         let tmp_path = path.with_extension("json.tmp");
-        std::fs::write(&tmp_path, &json)
-            .map_err(|e| format!("failed to write `{}`: {e}", tmp_path.display()))?;
+        std::fs::write(&tmp_path, &json).map_err(|e| format!("failed to write `{}`: {e}", tmp_path.display()))?;
         if std::fs::rename(&tmp_path, path).is_err() {
             // Windows atomic rename fallback when target already exists.
-            std::fs::write(path, &json)
-                .map_err(|e| format!("failed to write `{}`: {e}", path.display()))?;
+            std::fs::write(path, &json).map_err(|e| format!("failed to write `{}`: {e}", path.display()))?;
             let _ = std::fs::remove_file(&tmp_path);
         }
         Ok(())
@@ -2929,11 +2771,7 @@ impl LiveState {
 /// re-emits for the same `frame_index` when RHIThread `render_interop` presents multiple times
 /// while GameThread holds a steady ingress frame number.
 #[inline]
-pub(crate) const fn should_flush_parity_audit(
-    frame: u64,
-    has_flushed: bool,
-    last_flushed: u64,
-) -> bool {
+pub(crate) const fn should_flush_parity_audit(frame: u64, has_flushed: bool, last_flushed: u64) -> bool {
     if has_flushed && frame <= last_flushed {
         return false;
     }
@@ -2980,8 +2818,7 @@ fn detect_wgsl_normal_y_convention(wgsl: &str) -> NormalYConvention {
         || wgsl.contains("DirectXMinusY")
         || wgsl.contains("DirectX `-Y`")
         || wgsl.contains("DirectX -Y")
-        || (wgsl.contains("compute_cotangent_frame_from_derivs")
-            && wgsl.contains("decode_tangent_normal"))
+        || (wgsl.contains("compute_cotangent_frame_from_derivs") && wgsl.contains("decode_tangent_normal"))
     {
         NormalYConvention::DirectXMinusY
     } else {
@@ -2989,11 +2826,7 @@ fn detect_wgsl_normal_y_convention(wgsl: &str) -> NormalYConvention {
     }
 }
 
-fn count_non_finite_uniforms(
-    ue: &LightingState,
-    vk: &LightingState,
-    camera: Option<CameraSnapshot>,
-) -> (u32, u32) {
+fn count_non_finite_uniforms(ue: &LightingState, vk: &LightingState, camera: Option<CameraSnapshot>) -> (u32, u32) {
     let mut nans = 0u32;
     let mut infs = 0u32;
     let mut check_f32 = |v: f32| {
@@ -3004,33 +2837,21 @@ fn count_non_finite_uniforms(
         }
     };
     for st in [ue, vk] {
-        for v in st
-            .sun_dir
-            .iter()
-            .chain(&st.sun_color)
-            .copied()
-            .chain([
-                st.sun_intensity,
-                st.sky_intensity,
-                st.fog_density,
-                st.fog_height_falloff,
-                st.cloud_bottom_km,
-                st.cloud_height_km,
-                st.exposure_ev100,
-                st.water_level_z,
-            ])
-        {
+        for v in st.sun_dir.iter().chain(&st.sun_color).copied().chain([
+            st.sun_intensity,
+            st.sky_intensity,
+            st.fog_density,
+            st.fog_height_falloff,
+            st.cloud_bottom_km,
+            st.cloud_height_km,
+            st.exposure_ev100,
+            st.water_level_z,
+        ]) {
             check_f32(v);
         }
     }
     if let Some(cam) = camera {
-        for v in cam
-            .origin
-            .iter()
-            .chain(&cam.view)
-            .chain(&cam.projection)
-            .copied()
-        {
+        for v in cam.origin.iter().chain(&cam.view).chain(&cam.projection).copied() {
             if v.is_nan() {
                 nans += 1;
             } else if v.is_infinite() {
@@ -3080,7 +2901,13 @@ fn record_texture_audit<R: MemoryReader>(
         };
         let fmt = vt.layer_formats[layer_idx]
             .map(|f| format!("{f:?}").to_ascii_uppercase())
-            .unwrap_or_else(|| if is_normal_map { "BC5".to_string() } else { "BC7".to_string() });
+            .unwrap_or_else(|| {
+                if is_normal_map {
+                    "BC5".to_string()
+                } else {
+                    "BC7".to_string()
+                }
+            });
         ([vt.width.max(decoded_dim[0]), vt.height.max(decoded_dim[1])], fmt)
     } else {
         let fmt = if is_normal_map {
@@ -3133,8 +2960,7 @@ fn record_texture_audit<R: MemoryReader>(
 
 fn clutter_weight_mask_for_variety(variety: &LandscapeGrassVarietyDesc) -> ClutterWeightMask {
     let lower_gt = variety.grass_type_name.to_ascii_lowercase();
-    if lower_gt.contains("wetsand") || lower_gt.contains("wet_sand") || lower_gt.contains("shore")
-    {
+    if lower_gt.contains("wetsand") || lower_gt.contains("wet_sand") || lower_gt.contains("shore") {
         return ClutterWeightMask::Kind(LandscapeLayerKind::WetSand);
     }
     if lower_gt.contains("pebble") || lower_gt.contains("sand") || lower_gt.contains("beach") {
@@ -3173,10 +2999,7 @@ fn fallback_clutter_kind_for_mesh_name(lower: &str) -> Option<ClutterKind> {
         Some(ClutterKind::Driftwood)
     } else if lower.contains("twig") || lower.contains("stick") || lower.contains("debris") {
         Some(ClutterKind::Twig)
-    } else if lower.contains("pebble")
-        || lower.contains("gravel")
-        || lower.contains("shell")
-        || lower.contains("clam")
+    } else if lower.contains("pebble") || lower.contains("gravel") || lower.contains("shell") || lower.contains("clam")
     {
         Some(ClutterKind::BeachPebble)
     } else if lower.contains("smallrock")
@@ -3208,9 +3031,7 @@ fn fallback_clutter_kind_for_mesh_name(lower: &str) -> Option<ClutterKind> {
 /// cloned from the matching curated default beach rule but carrying the real
 /// cached `mesh_ptr` so generated instances survive grouping and draw. Capped at
 /// 16 rules / per-rule instance budget like live-variety rules.
-fn build_fallback_clutter_rules(
-    candidates: &[(u64, ClutterKind)],
-) -> Vec<ClutterScatterRule> {
+fn build_fallback_clutter_rules(candidates: &[(u64, ClutterKind)]) -> Vec<ClutterScatterRule> {
     let defaults = default_beach_clutter_rules();
     let mut rules: Vec<ClutterScatterRule> = Vec::new();
     for (mesh_ptr, kind) in candidates {
@@ -3244,16 +3065,11 @@ fn build_fallback_clutter_rules(
     rules
 }
 
-fn build_clutter_rules_from_varieties(
-    varieties: &[LandscapeGrassVarietyDesc],
-) -> Vec<ClutterScatterRule> {
+fn build_clutter_rules_from_varieties(varieties: &[LandscapeGrassVarietyDesc]) -> Vec<ClutterScatterRule> {
     // Deduplicate identical (mesh_ptr, weight_mask) pairs keeping the highest density variety.
     let mut dedup: HashMap<(u64, u8), ClutterScatterRule> = HashMap::new();
     for variety in varieties {
-        if variety.grass_mesh_ptr == 0
-            || !variety.grass_density.is_finite()
-            || variety.grass_density <= 0.0
-        {
+        if variety.grass_mesh_ptr == 0 || !variety.grass_density.is_finite() || variety.grass_density <= 0.0 {
             continue;
         }
         let mask = clutter_weight_mask_for_variety(variety);
@@ -3308,8 +3124,7 @@ fn compute_clutter_batch_bounds(groups: &[CachedClutterGroup]) -> ([f32; 3], [f3
     let mut bmax = [f32::NEG_INFINITY; 3];
     for group in groups {
         for inst in &group.instances {
-            let max_scale = inst
-                .scale_xyz[0]
+            let max_scale = inst.scale_xyz[0]
                 .abs()
                 .max(inst.scale_xyz[1].abs())
                 .max(inst.scale_xyz[2].abs())
@@ -3400,8 +3215,7 @@ fn submit_single_clutter_batch_into_pool_diag(
             let tx = rows[0][3];
             let ty = rows[1][3];
             let tz = rows[2][3];
-            let max_scale = inst
-                .scale_xyz[0]
+            let max_scale = inst.scale_xyz[0]
                 .abs()
                 .max(inst.scale_xyz[1].abs())
                 .max(inst.scale_xyz[2].abs())
@@ -3474,14 +3288,7 @@ fn submit_clutter_batches_into_pool<'a>(
 ) -> u32 {
     batches
         .map(|batch| {
-            submit_single_clutter_batch_into_pool(
-                batch,
-                camera_origin,
-                frustum,
-                cull_underwater_rel_z,
-                bucket_pool,
-            )
-            .0
+            submit_single_clutter_batch_into_pool(batch, camera_origin, frustum, cull_underwater_rel_z, bucket_pool).0
         })
         .sum()
 }
@@ -3494,8 +3301,7 @@ fn resolve_live_sun_and_lights(
     lights: &[LightPod],
     camera_origin: [f64; 3],
 ) -> ([f32; 3], [f32; 3], f32, Vec<LiveLight>) {
-    let (mut sun_dir, mut sun_color, mut sun_intensity, local_lights) =
-        extract_sun_and_lights(lights, camera_origin);
+    let (mut sun_dir, mut sun_color, mut sun_intensity, local_lights) = extract_sun_and_lights(lights, camera_origin);
     if scene_lighting.has_flag(SCENE_LIGHTING_HAS_SUN) {
         if let Some(dir) = normalize_finite_dir(scene_lighting.sun_dir) {
             sun_dir = dir;
@@ -3510,10 +3316,7 @@ fn resolve_live_sun_and_lights(
     (sun_dir, sun_color, sun_intensity, local_lights)
 }
 
-fn extract_sun_and_lights(
-    lights: &[LightPod],
-    camera_origin: [f64; 3],
-) -> ([f32; 3], [f32; 3], f32, Vec<LiveLight>) {
+fn extract_sun_and_lights(lights: &[LightPod], camera_origin: [f64; 3]) -> ([f32; 3], [f32; 3], f32, Vec<LiveLight>) {
     let mut sun_dir = [0.42f32, -0.32, 0.85];
     let mut sun_color = [1.0f32, 0.94, 0.82];
     let mut sun_intensity = 4.2f32;
@@ -3585,11 +3388,7 @@ fn shift_frustum(f: &FrustumPlanes6, offset: [f32; 3]) -> FrustumPlanes6 {
 }
 
 #[inline]
-fn world_aabb(
-    rows: Affine,
-    center: [f32; 3],
-    extent: [f32; 3],
-) -> ([f32; 3], [f32; 3], f32) {
+fn world_aabb(rows: Affine, center: [f32; 3], extent: [f32; 3]) -> ([f32; 3], [f32; 3], f32) {
     let wc = [
         rows[0][3] + rows[0][0] * center[0] + rows[0][1] * center[1] + rows[0][2] * center[2],
         rows[1][3] + rows[1][0] * center[0] + rows[1][1] * center[1] + rows[1][2] * center[2],
@@ -3610,20 +3409,16 @@ fn contains_camera(rows: Affine, center: [f32; 3], extent: [f32; 3]) -> bool {
         let axis = [rows[0][i], rows[1][i], rows[2][i]];
         let scale_sq = ark_vk_renderer::math::vec3_dot(axis, axis);
         scale_sq > 0.0
-            && (-ark_vk_renderer::math::vec3_dot(axis, translation) / scale_sq - center[i]).abs()
-                <= extent[i]
+            && (-ark_vk_renderer::math::vec3_dot(axis, translation) / scale_sq - center[i]).abs() <= extent[i]
     })
 }
 
 fn view_projection(camera: CameraSnapshot) -> Mat4 {
     let mut view = camera.view;
     for j in 0..3 {
-        view[12 + j] += (0..3)
-            .map(|i| camera.origin[i] * view[i * 4 + j])
-            .sum::<f64>();
+        view[12 + j] += (0..3).map(|i| camera.origin[i] * view[i * 4 + j]).sum::<f64>();
     }
-    let matrix =
-        |flat: [f64; 16]| std::array::from_fn(|c| std::array::from_fn(|r| flat[c * 4 + r] as f32));
+    let matrix = |flat: [f64; 16]| std::array::from_fn(|c| std::array::from_fn(|r| flat[c * 4 + r] as f32));
     mat4_mul(&matrix(camera.projection), &matrix(view))
 }
 
@@ -3679,8 +3474,7 @@ fn compose_ism(parent: Affine, bytes: &[u8]) -> Affine {
     };
     std::array::from_fn(|r| {
         std::array::from_fn(|c| {
-            (0..3).map(|i| parent[r][i] * local(c, i)).sum::<f32>()
-                + if c == 3 { parent[r][3] } else { 0.0 }
+            (0..3).map(|i| parent[r][i] * local(c, i)).sum::<f32>() + if c == 3 { parent[r][3] } else { 0.0 }
         })
     })
 }
@@ -3688,9 +3482,7 @@ fn compose_ism(parent: Affine, bytes: &[u8]) -> Affine {
 #[cfg(test)]
 mod track8_landscape_clutter_tests {
     use super::*;
-    use ark_ue_bridge::live_mesh::landscape::{
-        GrassScalingMode, GrassSurfaceFilter, LandscapeGrassVarietyDesc,
-    };
+    use ark_ue_bridge::live_mesh::landscape::{GrassScalingMode, GrassSurfaceFilter, LandscapeGrassVarietyDesc};
     use ark_ue_bridge::live_mesh::LandscapeMeshData;
 
     fn make_flat_beach_tile(z_cm: f64) -> (LandscapeTilePod, LandscapeMeshData) {
@@ -3718,7 +3510,7 @@ mod track8_landscape_clutter_tests {
             for ix in 0..9 {
                 let x = ix as f32 * 250.0; // 0..2000 cm
                 let y = iy as f32 * 250.0; // 0..2000 cm
-                // Gentle slope up from shoreline (z=0) to grass hill (z=700 cm)
+                                           // Gentle slope up from shoreline (z=0) to grass hill (z=700 cm)
                 let z = iy as f32 * 90.0;
                 positions.push([x, y, z]);
                 normals.push([0.0, -0.1, 0.995]);
@@ -3784,10 +3576,8 @@ mod track8_landscape_clutter_tests {
         assert_eq!(rules[1].mesh_ptr, 0xBB02);
 
         let (tile, mesh) = make_flat_beach_tile(0.0);
-        let wm = synthesize_elevation_slope_weightmap(&tile, &mesh, -30.0)
-            .expect("synthesized weightmap");
-        let batch = generate_landscape_clutter(&tile, &mesh, &wm, &rules, -30.0, 42)
-            .expect("fallback clutter batch");
+        let wm = synthesize_elevation_slope_weightmap(&tile, &mesh, -30.0).expect("synthesized weightmap");
+        let batch = generate_landscape_clutter(&tile, &mesh, &wm, &rules, -30.0, 42).expect("fallback clutter batch");
         assert!(
             !batch.instances.is_empty(),
             "fallback rules must scatter real instances on the beach tile"
@@ -3901,11 +3691,9 @@ mod track8_landscape_clutter_tests {
 
         // Synthesize fallback elevation/slope weightmap and scatter deterministic clutter!
         let (tile, mesh) = make_flat_beach_tile(0.0);
-        let wm = synthesize_elevation_slope_weightmap(&tile, &mesh, -30.0)
-            .expect("synthesized weightmap");
+        let wm = synthesize_elevation_slope_weightmap(&tile, &mesh, -30.0).expect("synthesized weightmap");
         assert_eq!(wm.semantic_splat_rgba8.len(), 81 * 4);
-        let batch = generate_landscape_clutter(&tile, &mesh, &wm, &rules, -30.0, 42)
-            .expect("clutter batch");
+        let batch = generate_landscape_clutter(&tile, &mesh, &wm, &rules, -30.0, 42).expect("clutter batch");
         assert!(
             !batch.instances.is_empty(),
             "beach pebbles must scatter onto dry sand band"
@@ -4039,18 +3827,22 @@ mod track8_landscape_clutter_tests {
         use ark_material_bridge::OrmChannelSwizzle;
         use ark_render_lint::rules::lint_audit;
         use ark_ue_bridge::host_abi::{
-            SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS,
-            SCENE_LIGHTING_HAS_SKY_ATMOSPHERE, SCENE_LIGHTING_HAS_SKY_LIGHT,
-            SCENE_LIGHTING_HAS_SUN, SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD,
+            SCENE_LIGHTING_HAS_HEIGHT_FOG, SCENE_LIGHTING_HAS_POST_PROCESS, SCENE_LIGHTING_HAS_SKY_ATMOSPHERE,
+            SCENE_LIGHTING_HAS_SKY_LIGHT, SCENE_LIGHTING_HAS_SUN, SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD,
             SCENE_LIGHTING_HAS_WATER_LEVEL,
         };
         use ark_ue_bridge::live_mesh::material_vt::OrmChannelLayout;
         use ark_ue_bridge::SliceMemory;
 
-        let mut state = LiveState::new(1920, 1080, false, HostTelemetry {
-            frame_index: 42,
-            ..Default::default()
-        });
+        let mut state = LiveState::new(
+            1920,
+            1080,
+            false,
+            HostTelemetry {
+                frame_index: 42,
+                ..Default::default()
+            },
+        );
         state.scene_lighting = LiveSceneLightingPod {
             present_flags: SCENE_LIGHTING_HAS_SUN
                 | SCENE_LIGHTING_HAS_SKY_LIGHT
@@ -4153,11 +3945,23 @@ mod track8_landscape_clutter_tests {
 
         let lint = lint_audit(&parsed);
         let codes: Vec<&str> = lint.diagnostics.iter().map(|d| d.code.as_str()).collect();
-        assert!(codes.contains(&"E002"), "expected E002 for missing normal/ORM: {codes:?}");
-        assert!(codes.contains(&"E004"), "expected E004 for synthetic weightmap: {codes:?}");
+        assert!(
+            codes.contains(&"E002"),
+            "expected E002 for missing normal/ORM: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"E004"),
+            "expected E004 for synthetic weightmap: {codes:?}"
+        );
         assert!(codes.contains(&"E005"), "expected E005 for 0/1200 clutter: {codes:?}");
-        assert!(codes.contains(&"E006"), "expected E006 for UE5 vs Vulkan lighting drift: {codes:?}");
-        assert!(codes.contains(&"E007"), "expected E007 for R10G10B10A2 Slate fallback: {codes:?}");
+        assert!(
+            codes.contains(&"E006"),
+            "expected E006 for UE5 vs Vulkan lighting drift: {codes:?}"
+        );
+        assert!(
+            codes.contains(&"E007"),
+            "expected E007 for R10G10B10A2 Slate fallback: {codes:?}"
+        );
 
         // Verify write_parity_audit writes valid JSON on disk and parses cleanly.
         let tmp = std::env::temp_dir().join("ark_live_parity_audit_unit_test.json");
@@ -4241,11 +4045,7 @@ mod track8_landscape_clutter_tests {
             layer_weight: 0.9,
             start_cull_cm: 4_000.0,
             end_cull_cm: 6_500.0,
-            tile_relative_rows: [
-                [1.0, 0.0, 0.0, x],
-                [0.0, 1.0, 0.0, 0.0],
-                [0.0, 0.0, 1.0, 0.0],
-            ],
+            tile_relative_rows: [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
         };
         let groups = vec![CachedClutterGroup {
             mesh_radius_cm: 60.0,
@@ -4266,13 +4066,8 @@ mod track8_landscape_clutter_tests {
             groups,
         };
 
-        let (drawn, proj_culled) = submit_single_clutter_batch_into_pool(
-            &batch,
-            [0.0f64; 3],
-            &frustum,
-            None,
-            &mut bucket_pool,
-        );
+        let (drawn, proj_culled) =
+            submit_single_clutter_batch_into_pool(&batch, [0.0f64; 3], &frustum, None, &mut bucket_pool);
         assert_eq!(drawn, 2, "30 m and 55 m driftwood within 65 m end-cull must draw");
         assert_eq!(proj_culled, 0);
         assert_eq!(bucket_pool.vecs[bidx as usize].len(), 2);
@@ -4319,11 +4114,7 @@ mod track8_landscape_clutter_tests {
             layer_weight: 0.9,
             start_cull_cm: 4_000.0,
             end_cull_cm: 6_500.0,
-            tile_relative_rows: [
-                [0.4, 0.0, 0.0, x],
-                [0.0, 0.4, 0.0, 0.0],
-                [0.0, 0.0, 0.4, z],
-            ],
+            tile_relative_rows: [[0.4, 0.0, 0.0, x], [0.0, 0.4, 0.0, 0.0], [0.0, 0.0, 0.4, z]],
         };
         let groups = vec![CachedClutterGroup {
             mesh_radius_cm: 150.0,
@@ -4335,11 +4126,7 @@ mod track8_landscape_clutter_tests {
             }],
             // 55 m in-band (draw), 70 m beyond end-cull (inst_dist),
             // 55 m but deep below the underwater gate (underwater).
-            instances: vec![
-                mk_inst(5_500.0, 0.0),
-                mk_inst(7_000.0, 0.0),
-                mk_inst(5_500.0, -5_000.0),
-            ],
+            instances: vec![mk_inst(5_500.0, 0.0), mk_inst(7_000.0, 0.0), mk_inst(5_500.0, -5_000.0)],
         }];
         let (local_center, local_extent) = compute_clutter_batch_bounds(&groups);
         let batch = CachedLandscapeClutter {
@@ -4373,8 +4160,8 @@ mod track8_landscape_clutter_tests {
     fn live_scene_lighting_pod_updates_frame_params_and_clears_e006_drift() {
         use ark_render_lint::rules::lint_audit;
         use ark_ue_bridge::host_abi::{
-            LiveCutoverAuditPod, CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK,
-            CUTOVER_SLATE_MODE_DEDICATED_RGBA8, HOST_ABI_VERSION,
+            LiveCutoverAuditPod, CUTOVER_SLATE_MODE_BACKBUFFER_FALLBACK, CUTOVER_SLATE_MODE_DEDICATED_RGBA8,
+            HOST_ABI_VERSION,
         };
         use ark_ue_bridge::SliceMemory;
         use ark_vk_renderer::live::build_live_frame_uniform;
@@ -4463,9 +4250,7 @@ mod track8_landscape_clutter_tests {
             skinned_draws: Vec::new(),
             landscape_draws: Vec::new(),
         };
-        let uniform = build_live_frame_uniform(
-            &pkt, &resolved, pod.sun_dir, ident, ident, 1920, 1080, 3, true,
-        );
+        let uniform = build_live_frame_uniform(&pkt, &resolved, pod.sun_dir, ident, ident, 1920, 1080, 3, true);
         assert!((uniform.sun_dir_intensity[3] - 11.4).abs() < 1e-4);
         assert!((uniform.sky_horizon_fog[3] - 0.018).abs() < 1e-6);
         assert!((uniform.sky_lower_hemi_intensity[3] - 1.35).abs() < 1e-4);
@@ -4585,9 +4370,9 @@ mod track8_landscape_clutter_tests {
         let camera_origin = [0.0f64, 0.0, -14_293.6];
         // Build a standard forward-looking frustum covering +X (distance 10..50000 cm).
         let view = [
-            [0.0f32, 0.0, 1.0, 0.0],  // X_world -> +Z_view (forward)
-            [1.0f32, 0.0, 0.0, 0.0],  // Y_world -> +X_view (right)
-            [0.0f32, 1.0, 0.0, 0.0],  // Z_world -> +Y_view (up)
+            [0.0f32, 0.0, 1.0, 0.0], // X_world -> +Z_view (forward)
+            [1.0f32, 0.0, 0.0, 0.0], // Y_world -> +X_view (right)
+            [0.0f32, 1.0, 0.0, 0.0], // Z_world -> +Y_view (up)
             [0.0f32, 0.0, 0.0, 1.0],
         ];
         // Reversed-Z infinite perspective (col-major) matching UE5:
@@ -4649,11 +4434,7 @@ mod track8_landscape_clutter_tests {
                 layer_weight: 0.9,
                 start_cull_cm: 4_000.0,
                 end_cull_cm: 6_500.0,
-                tile_relative_rows: [
-                    [1.0, 0.0, 0.0, rel_x],
-                    [0.0, 1.0, 0.0, rel_y],
-                    [0.0, 0.0, 1.0, rel_z],
-                ],
+                tile_relative_rows: [[1.0, 0.0, 0.0, rel_x], [0.0, 1.0, 0.0, rel_y], [0.0, 0.0, 1.0, rel_z]],
             });
         }
 
@@ -4685,7 +4466,10 @@ mod track8_landscape_clutter_tests {
             &mut bucket_pool,
         );
 
-        assert_eq!(drawn, 8, "all 8 visible foreground clutter instances must emit into draw buckets");
+        assert_eq!(
+            drawn, 8,
+            "all 8 visible foreground clutter instances must emit into draw buckets"
+        );
         assert_eq!(proj_culled, 0);
         assert_eq!(bucket_pool.touched, vec![bidx]);
         assert_eq!(bucket_pool.vecs[bidx as usize].len(), 8);
@@ -4755,9 +4539,24 @@ mod track8_landscape_clutter_tests {
         backend.upload_mesh(
             77,
             &[
-                LiveVertex { pos: [-10.0, 100.0, -10.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-                LiveVertex { pos: [10.0, 100.0, -10.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
-                LiveVertex { pos: [0.0, 100.0, 10.0], normal: [0.0, -1.0, 0.0], uv: [0.5, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+                LiveVertex {
+                    pos: [-10.0, 100.0, -10.0],
+                    normal: [0.0, -1.0, 0.0],
+                    uv: [0.0, 0.0],
+                    tangent: [1.0, 0.0, 0.0, 1.0],
+                },
+                LiveVertex {
+                    pos: [10.0, 100.0, -10.0],
+                    normal: [0.0, -1.0, 0.0],
+                    uv: [1.0, 0.0],
+                    tangent: [1.0, 0.0, 0.0, 1.0],
+                },
+                LiveVertex {
+                    pos: [0.0, 100.0, 10.0],
+                    normal: [0.0, -1.0, 0.0],
+                    uv: [0.5, 1.0],
+                    tangent: [1.0, 0.0, 0.0, 1.0],
+                },
             ],
             &[0, 1, 2],
         );
@@ -4781,11 +4580,7 @@ mod track8_landscape_clutter_tests {
             sun_color: [1.0, 1.0, 1.0],
             sun_intensity: 8.0,
             instances: vec![LiveInstance {
-                rows: [
-                    [1.0, 0.0, 0.0, 0.0],
-                    [0.0, 1.0, 0.0, 0.0],
-                    [0.0, 0.0, 1.0, 0.0],
-                ],
+                rows: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]],
                 tint: [1.0, 1.0, 1.0, 0.0],
                 material_params: [0.7, 0.0, 0.0, 0.0],
             }],
@@ -4806,13 +4601,12 @@ mod track8_landscape_clutter_tests {
             skinned_draws: Vec::new(),
             landscape_draws: Vec::new(),
         };
-        let tmp = std::env::temp_dir().join(format!(
-            "ark_interop_dump_test_{}.bin",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir().join(format!("ark_interop_dump_test_{}.bin", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         assert!(state.maybe_save_scene_snapshot_at(&pkt, &tmp).expect("save ARKVKSP2"));
-        assert!(!state.maybe_save_scene_snapshot_at(&pkt, &tmp).expect("dedup second save"));
+        assert!(!state
+            .maybe_save_scene_snapshot_at(&pkt, &tmp)
+            .expect("dedup second save"));
         let bytes = std::fs::read(&tmp).expect("read saved ARKVKSP2");
         assert_eq!(&bytes[..8], b"ARKVKSP2", "cutover snapshot must emit ARKVKSP2 magic");
         let _ = std::fs::remove_file(&tmp);

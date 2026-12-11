@@ -129,15 +129,8 @@ unsafe fn read_fstring_lossy(fstr_ptr: usize) -> String {
     String::from_utf16_lossy(slice)
 }
 
-type FnNotifyControlMessage =
-    unsafe extern "C" fn(world_notify: usize, conn: usize, msg_type: u8, bunch: usize);
-type FnPreLogin = unsafe extern "C" fn(
-    gm: usize,
-    options: usize,
-    address: usize,
-    unique_id: usize,
-    error_msg: usize,
-);
+type FnNotifyControlMessage = unsafe extern "C" fn(world_notify: usize, conn: usize, msg_type: u8, bunch: usize);
+type FnPreLogin = unsafe extern "C" fn(gm: usize, options: usize, address: usize, unique_id: usize, error_msg: usize);
 type FnPostLogin = unsafe extern "C" fn(gm: usize, new_player: usize);
 type FnGetCustomListOwner = unsafe extern "C" fn(actor: usize) -> usize;
 type FnGetNumCustomActors = unsafe extern "C" fn(owner: usize, list_type: u32) -> i32;
@@ -156,12 +149,7 @@ unsafe extern "C" fn hook_is_network_compatible(local_ver: u32, remote_ver: u32)
     u8::from(allowed)
 }
 
-unsafe extern "C" fn hook_notify_control_message(
-    world_notify: usize,
-    conn: usize,
-    msg_type: u8,
-    bunch: usize,
-) {
+unsafe extern "C" fn hook_notify_control_message(world_notify: usize, conn: usize, msg_type: u8, bunch: usize) {
     let n = STAT_CTRL_MSGS.fetch_add(1, Ordering::Relaxed) + 1;
     if n <= 64 {
         let name = nmt_message_name(msg_type);
@@ -169,18 +157,11 @@ unsafe extern "C" fn hook_notify_control_message(
             "LOCAL_MP NotifyControlMessage #{n}: conn=0x{conn:X} msg={msg_type}({name})"
         ));
     }
-    let orig: FnNotifyControlMessage =
-        unsafe { std::mem::transmute(ORIG_NOTIFY_CTRL.load(Ordering::Acquire)) };
+    let orig: FnNotifyControlMessage = unsafe { std::mem::transmute(ORIG_NOTIFY_CTRL.load(Ordering::Acquire)) };
     unsafe { orig(world_notify, conn, msg_type, bunch) };
 }
 
-unsafe extern "C" fn hook_prelogin(
-    gm: usize,
-    options: usize,
-    address: usize,
-    unique_id: usize,
-    error_msg: usize,
-) {
+unsafe extern "C" fn hook_prelogin(gm: usize, options: usize, address: usize, unique_id: usize, error_msg: usize) {
     let n = STAT_PRELOGINS.fetch_add(1, Ordering::Relaxed) + 1;
     let addr_str = unsafe { read_fstring_lossy(address) };
     let opts_str = unsafe { read_fstring_lossy(options) };

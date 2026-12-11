@@ -216,11 +216,7 @@ pub const VSM_WPO_MIN_VISIBLE_SWAY_PX: f32 = 0.5;
 /// Pure 5-domain policy compiler: converts `(VisMask, was_visible, probe)` into exact directives.
 pub fn compile_domain_plan(mask: VisMask, was_visible: bool, probe: &EntityProbe) -> DomainPlan {
     let is_directly_visible = mask.intersects(VisMask::PRIMARY.union(VisMask::LOCAL_SELF));
-    let is_rendered_or_shadow = mask.intersects(
-        VisMask::PRIMARY
-            .union(VisMask::LOCAL_SELF)
-            .union(VisMask::SHADOW),
-    );
+    let is_rendered_or_shadow = mask.intersects(VisMask::PRIMARY.union(VisMask::LOCAL_SELF).union(VisMask::SHADOW));
     let woke_this_frame = !was_visible && is_directly_visible;
 
     // 1. DATA
@@ -279,8 +275,7 @@ pub fn compile_domain_plan(mask: VisMask, was_visible: bool, probe: &EntityProbe
     // 3. COMPUTATIONS
     let wpo_visible = probe.wpo_screen_sway_px >= VSM_WPO_MIN_VISIBLE_SWAY_PX;
     let compute = ComputeDirective {
-        tick_actor_and_bp: is_directly_visible
-            || mask.intersects(VisMask::INTERACTION.union(VisMask::STREAM_PRE)),
+        tick_actor_and_bp: is_directly_visible || mask.intersects(VisMask::INTERACTION.union(VisMask::STREAM_PRE)),
         tick_niagara_and_fluid: is_directly_visible || mask.contains(VisMask::INTERACTION),
         update_lumen_surface_cache: is_directly_visible || mask.contains(VisMask::REFLECTION),
         allow_vsm_wpo_invalidation: is_rendered_or_shadow && wpo_visible,
@@ -524,9 +519,18 @@ pub fn classify_gpu_pass_category(pass_name: &str, pass_path: &str, op: GpuOpKin
     {
         return GpuPassCategory::SlateUi;
     }
-    if ["postprocess", "post_process", "post-process", "tonemap", "tone_map", "bloom", "exposure", "vignette"]
-        .iter()
-        .any(|m| has(m))
+    if [
+        "postprocess",
+        "post_process",
+        "post-process",
+        "tonemap",
+        "tone_map",
+        "bloom",
+        "exposure",
+        "vignette",
+    ]
+    .iter()
+    .any(|m| has(m))
     {
         return GpuPassCategory::PostProcess;
     }
@@ -829,13 +833,8 @@ pub enum CloudTileDecision {
 /// Uses `FurthestHZB` (conservative maximum opaque distance in the tile) so NO partially-visible
 /// sky silhouette pixel along a mountain ridge or tree canopy is EVER skipped!
 #[inline]
-pub fn evaluate_cloud_tile_hzb(
-    tile_furthest_opaque_depth_m: f32,
-    cloud_bottom_distance_m: f32,
-) -> CloudTileDecision {
-    if !tile_furthest_opaque_depth_m.is_finite()
-        || tile_furthest_opaque_depth_m >= cloud_bottom_distance_m
-    {
+pub fn evaluate_cloud_tile_hzb(tile_furthest_opaque_depth_m: f32, cloud_bottom_distance_m: f32) -> CloudTileDecision {
+    if !tile_furthest_opaque_depth_m.is_finite() || tile_furthest_opaque_depth_m >= cloud_bottom_distance_m {
         CloudTileDecision::RayMarchVisibleSky
     } else {
         CloudTileDecision::SkipOccludedByOpaque
@@ -1187,10 +1186,7 @@ mod tests {
         assert!(!plan.graphics.render_primary_pass);
         assert!(plan.graphics.render_vsm_shadow_pass);
         assert_eq!(plan.data.texture_mip_policy, TextureMipPolicy::DropHiddenMips);
-        assert_eq!(
-            plan.position.movement_mode,
-            MovementEvalMode::ShadowOrInteractionOnly
-        );
+        assert_eq!(plan.position.movement_mode, MovementEvalMode::ShadowOrInteractionOnly);
         assert!(plan.anim.eval_bones);
         assert!(!plan.anim.eval_dino_ik_and_cloth);
         assert!(plan.compute.allow_vsm_wpo_invalidation);
@@ -1374,11 +1370,29 @@ mod tests {
     #[test]
     fn gpu_culler_culls_zero_instance_and_zero_vertex_draws() {
         let mut c = GpuPassVisCuller::new(true);
-        let p = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawIndexedInstanced, [36, 0, 0, 0]);
+        let p = probe(
+            "BasePass",
+            GpuPassCategory::Primary,
+            GpuOpKind::DrawIndexedInstanced,
+            [36, 0, 0, 0],
+        );
         assert_eq!(c.evaluate(&p), GpuVisDecision::Cull(GpuCullReason::ZeroInstance));
-        let p2 = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawInstanced, [0, 4, 0, 0]);
-        assert_eq!(c.evaluate(&p2), GpuVisDecision::Cull(GpuCullReason::ZeroVertexOrIndexCount));
-        let ok = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawIndexedInstanced, [36, 1, 0, 0]);
+        let p2 = probe(
+            "BasePass",
+            GpuPassCategory::Primary,
+            GpuOpKind::DrawInstanced,
+            [0, 4, 0, 0],
+        );
+        assert_eq!(
+            c.evaluate(&p2),
+            GpuVisDecision::Cull(GpuCullReason::ZeroVertexOrIndexCount)
+        );
+        let ok = probe(
+            "BasePass",
+            GpuPassCategory::Primary,
+            GpuOpKind::DrawIndexedInstanced,
+            [36, 1, 0, 0],
+        );
         assert_eq!(c.evaluate(&ok), GpuVisDecision::Keep);
         assert_eq!(c.stats().culled_draws, 2);
         assert_eq!(c.stats().draws_evaluated, 3);
@@ -1388,7 +1402,10 @@ mod tests {
     fn gpu_culler_culls_zero_dispatch_groups_only_when_all_axes_zero() {
         let mut c = GpuPassVisCuller::new(true);
         let zero = probe("ClearUav", GpuPassCategory::Compute, GpuOpKind::Dispatch, [0, 0, 0, 0]);
-        assert_eq!(c.evaluate(&zero), GpuVisDecision::Cull(GpuCullReason::ZeroDispatchGroups));
+        assert_eq!(
+            c.evaluate(&zero),
+            GpuVisDecision::Cull(GpuCullReason::ZeroDispatchGroups)
+        );
         // Brief rule is `(gx|gy|gz) == 0`: a single zero axis is incomplete proof -> Keep.
         let partial = probe("ClearUav", GpuPassCategory::Compute, GpuOpKind::Dispatch, [0, 5, 5, 0]);
         assert_eq!(c.evaluate(&partial), GpuVisDecision::Keep);
@@ -1398,9 +1415,17 @@ mod tests {
     #[test]
     fn gpu_culler_culls_proven_none_shadow_and_primary_passes_but_never_shadow_casters() {
         let mut c = GpuPassVisCuller::new(true);
-        let mut shadow = probe("VirtualShadowMapCache", GpuPassCategory::ShadowCaster, GpuOpKind::DrawInstanced, [12, 3, 0, 0]);
+        let mut shadow = probe(
+            "VirtualShadowMapCache",
+            GpuPassCategory::ShadowCaster,
+            GpuOpKind::DrawInstanced,
+            [12, 3, 0, 0],
+        );
         shadow.vis_mask = Some(VisMask::NONE);
-        assert_eq!(c.evaluate(&shadow), GpuVisDecision::Cull(GpuCullReason::ProvenInvisiblePass));
+        assert_eq!(
+            c.evaluate(&shadow),
+            GpuVisDecision::Cull(GpuCullReason::ProvenInvisiblePass)
+        );
 
         // Shadow-receiver intersection vetoes the cull even with an NONE mask.
         let mut recv = shadow.clone();
@@ -1421,12 +1446,22 @@ mod tests {
             VisMask::INTERACTION,
             VisMask::REFLECTION,
         ] {
-            let mut p = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawInstanced, [6, 1, 0, 0]);
+            let mut p = probe(
+                "BasePass",
+                GpuPassCategory::Primary,
+                GpuOpKind::DrawInstanced,
+                [6, 1, 0, 0],
+            );
             p.vis_mask = Some(mask);
             assert_eq!(c.evaluate(&p), GpuVisDecision::Keep, "mask {mask:?} must keep");
         }
         // Incomplete proof (no mask recorded) always keeps, even for shadow passes.
-        let incomplete = probe("VirtualShadowMapCache", GpuPassCategory::ShadowCaster, GpuOpKind::DrawInstanced, [12, 3, 0, 0]);
+        let incomplete = probe(
+            "VirtualShadowMapCache",
+            GpuPassCategory::ShadowCaster,
+            GpuOpKind::DrawInstanced,
+            [12, 3, 0, 0],
+        );
         assert_eq!(c.evaluate(&incomplete), GpuVisDecision::Keep);
         assert_eq!(c.stats().culled_passes, 1);
     }
@@ -1467,15 +1502,26 @@ mod tests {
         // Identical back-to-back (resource order/dups normalized) -> culled.
         let mut dup = clear.clone();
         dup.resource_ptrs = vec![7, 42];
-        assert_eq!(c.evaluate(&dup), GpuVisDecision::Cull(GpuCullReason::DuplicateClearNoop));
+        assert_eq!(
+            c.evaluate(&dup),
+            GpuVisDecision::Cull(GpuCullReason::DuplicateClearNoop)
+        );
         // A third identical submission is still a duplicate of the kept pass.
-        assert_eq!(c.evaluate(&clear), GpuVisDecision::Cull(GpuCullReason::DuplicateClearNoop));
+        assert_eq!(
+            c.evaluate(&clear),
+            GpuVisDecision::Cull(GpuCullReason::DuplicateClearNoop)
+        );
         // Changed inputs are not duplicates.
         let mut changed = clear.clone();
         changed.push_constants = vec![9, 9, 9, 9];
         assert_eq!(c.evaluate(&changed), GpuVisDecision::Keep);
         // An intervening different pass breaks the back-to-back chain.
-        let other = probe("OtherCompute", GpuPassCategory::Compute, GpuOpKind::Dispatch, [4, 4, 1, 0]);
+        let other = probe(
+            "OtherCompute",
+            GpuPassCategory::Compute,
+            GpuOpKind::Dispatch,
+            [4, 4, 1, 0],
+        );
         assert_eq!(c.evaluate(&other), GpuVisDecision::Keep);
         assert_eq!(c.evaluate(&clear), GpuVisDecision::Keep);
         // A new frame resets duplicate tracking.
@@ -1489,7 +1535,12 @@ mod tests {
     fn gpu_culler_disabled_is_pure_keep_with_zero_bookkeeping() {
         let mut c = GpuPassVisCuller::new(false);
         assert!(!c.is_enabled());
-        let mut p = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawInstanced, [0, 0, 0, 0]);
+        let mut p = probe(
+            "BasePass",
+            GpuPassCategory::Primary,
+            GpuOpKind::DrawInstanced,
+            [0, 0, 0, 0],
+        );
         p.vis_mask = Some(VisMask::NONE);
         assert_eq!(c.evaluate(&p), GpuVisDecision::Keep);
         assert_eq!(c.stats(), GpuPassVisCullerStats::default());
@@ -1511,7 +1562,11 @@ mod tests {
             ("ClearUav", C::Clear),
         ];
         for (name, want) in cases {
-            assert_eq!(classify_gpu_pass_category(name, name, GpuOpKind::DrawInstanced), want, "{name}");
+            assert_eq!(
+                classify_gpu_pass_category(name, name, GpuOpKind::DrawInstanced),
+                want,
+                "{name}"
+            );
         }
         assert_eq!(
             classify_gpu_pass_category("BasePass", "Scene/BasePass", GpuOpKind::DrawIndexedInstanced),
@@ -1530,7 +1585,10 @@ mod tests {
     #[test]
     fn gpu_culler_reason_strings_are_stable_for_telemetry() {
         assert_eq!(GpuCullReason::ZeroInstance.as_str(), "zero_instance");
-        assert_eq!(GpuCullReason::ZeroVertexOrIndexCount.as_str(), "zero_vertex_or_index_count");
+        assert_eq!(
+            GpuCullReason::ZeroVertexOrIndexCount.as_str(),
+            "zero_vertex_or_index_count"
+        );
         assert_eq!(GpuCullReason::ZeroDispatchGroups.as_str(), "zero_dispatch_groups");
         assert_eq!(GpuCullReason::ProvenInvisiblePass.as_str(), "proven_invisible_pass");
         assert_eq!(GpuCullReason::DuplicateClearNoop.as_str(), "duplicate_clear_noop");

@@ -19,8 +19,7 @@ use thiserror::Error;
 
 use crate::device::{DriverIdentity, VkDeviceContext};
 use crate::pso_map::{
-    format_has_depth, format_has_stencil, PipelineLayoutSpec, TranslatedComputePso,
-    TranslatedGraphicsPso,
+    format_has_depth, format_has_stencil, PipelineLayoutSpec, TranslatedComputePso, TranslatedGraphicsPso,
 };
 
 static CACHE_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -103,7 +102,9 @@ pub struct CacheStats {
 impl CacheStats {
     /// Recomputes `disk_hit_ratio` from the live counters.
     pub fn refresh_disk_hit_ratio(&mut self) {
-        let lookups = self.pipeline_disk_warm_hits.saturating_add(self.pipeline_disk_cold_builds);
+        let lookups = self
+            .pipeline_disk_warm_hits
+            .saturating_add(self.pipeline_disk_cold_builds);
         // Keep the explicit counter authoritative when both are tracked.
         self.pipeline_disk_lookups = self.pipeline_disk_lookups.max(lookups);
         self.disk_hit_ratio = if self.pipeline_disk_lookups > 0 {
@@ -187,10 +188,7 @@ fn spirv_entry_point_name(words: &[u32], expected_exec_model: u32, fallback: &st
 
 /// Validate Vulkan 1.x `VkPipelineCacheHeaderVersionOne` (32-byte header) against the current
 /// physical device's vendor ID, device ID, and `pipelineCacheUUID`.
-pub fn validate_vk_pipeline_cache_header(
-    bytes: &[u8],
-    identity: &DriverIdentity,
-) -> bool {
+pub fn validate_vk_pipeline_cache_header(bytes: &[u8], identity: &DriverIdentity) -> bool {
     if bytes.len() < 32 {
         return false;
     }
@@ -215,10 +213,7 @@ fn write_file_atomic(target: &Path, bytes: &[u8]) -> Result<(), CacheError> {
         })?;
     }
     let seq = CACHE_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
-    let fname = target
-        .file_name()
-        .and_then(|s| s.to_str())
-        .unwrap_or("cache");
+    let fname = target.file_name().and_then(|s| s.to_str()).unwrap_or("cache");
     let tmp = target
         .parent()
         .unwrap_or_else(|| Path::new("."))
@@ -282,13 +277,9 @@ impl PipelineCacheManager {
             source,
         })?;
 
-        let spirv_cache = SpirvDiskCache::open(&spirv_dir)
-            .map_err(|e| CacheError::SpirvCache(e.to_string()))?;
+        let spirv_cache = SpirvDiskCache::open(&spirv_dir).map_err(|e| CacheError::SpirvCache(e.to_string()))?;
 
-        let master_cache_path = cache_dir.join(format!(
-            "vk_pipeline_cache_{}.vkpc",
-            ctx.identity.driver_fingerprint
-        ));
+        let master_cache_path = cache_dir.join(format!("vk_pipeline_cache_{}.vkpc", ctx.identity.driver_fingerprint));
 
         let mut stats = CacheStats {
             driver_fingerprint: ctx.identity.driver_fingerprint.clone(),
@@ -313,8 +304,8 @@ impl PipelineCacheManager {
         };
 
         let cache_info = vk::PipelineCacheCreateInfo::default().initial_data(&initial_bytes);
-        let master_vk_cache = unsafe { ctx.device.create_pipeline_cache(&cache_info, None) }
-            .map_err(|err| CacheError::Vulkan {
+        let master_vk_cache =
+            unsafe { ctx.device.create_pipeline_cache(&cache_info, None) }.map_err(|err| CacheError::Vulkan {
                 op: "create_pipeline_cache(master)",
                 err,
             })?;
@@ -365,10 +356,7 @@ impl PipelineCacheManager {
     }
 
     /// Retrieve or create a `VkShaderModule` deduplicated by SPIR-V SHA-256.
-    pub fn get_or_create_shader_module(
-        &mut self,
-        spirv_words: &[u32],
-    ) -> Result<vk::ShaderModule, CacheError> {
+    pub fn get_or_create_shader_module(&mut self, spirv_words: &[u32]) -> Result<vk::ShaderModule, CacheError> {
         validate_spirv_words(spirv_words, "shader")?;
         let key = sha256_hex(bytemuck::cast_slice(spirv_words));
         if let Some(&module) = self.shader_modules.get(&key) {
@@ -377,12 +365,11 @@ impl PipelineCacheManager {
         }
         self.stats.shader_module_misses += 1;
         let info = vk::ShaderModuleCreateInfo::default().code(spirv_words);
-        let module = unsafe { self.ctx.device.create_shader_module(&info, None) }.map_err(
-            |err| CacheError::Vulkan {
+        let module =
+            unsafe { self.ctx.device.create_shader_module(&info, None) }.map_err(|err| CacheError::Vulkan {
                 op: "create_shader_module",
                 err,
-            },
-        )?;
+            })?;
         self.shader_modules.insert(key, module);
         Ok(module)
     }
@@ -405,20 +392,15 @@ impl PipelineCacheManager {
         self.validate_graphics_pipeline_spec(pso, vs, ps)?;
         self.stats.pipeline_mem_misses += 1;
 
-        let vs_ep_str =
-            spirv_entry_point_name(&vs.spirv, SPIRV_EXEC_MODEL_VERTEX, vs.entry_point.as_str());
-        let vs_ep = CString::new(vs_ep_str.as_str())
-            .map_err(|_| CacheError::InvalidEntryPoint(vs_ep_str))?;
+        let vs_ep_str = spirv_entry_point_name(&vs.spirv, SPIRV_EXEC_MODEL_VERTEX, vs.entry_point.as_str());
+        let vs_ep = CString::new(vs_ep_str.as_str()).map_err(|_| CacheError::InvalidEntryPoint(vs_ep_str))?;
         let ps_ep_owned = if let Some(ps_shader) = ps {
             let ps_ep_str = spirv_entry_point_name(
                 &ps_shader.spirv,
                 SPIRV_EXEC_MODEL_FRAGMENT,
                 ps_shader.entry_point.as_str(),
             );
-            Some(
-                CString::new(ps_ep_str.as_str())
-                    .map_err(|_| CacheError::InvalidEntryPoint(ps_ep_str))?,
-            )
+            Some(CString::new(ps_ep_str.as_str()).map_err(|_| CacheError::InvalidEntryPoint(ps_ep_str))?)
         } else {
             None
         };
@@ -513,10 +495,8 @@ impl PipelineCacheManager {
         self.validate_compute_pipeline_spec(pso, cs)?;
         self.stats.pipeline_mem_misses += 1;
 
-        let cs_ep_str =
-            spirv_entry_point_name(&cs.spirv, SPIRV_EXEC_MODEL_GL_COMPUTE, cs.entry_point.as_str());
-        let cs_ep = CString::new(cs_ep_str.as_str())
-            .map_err(|_| CacheError::InvalidEntryPoint(cs_ep_str))?;
+        let cs_ep_str = spirv_entry_point_name(&cs.spirv, SPIRV_EXEC_MODEL_GL_COMPUTE, cs.entry_point.as_str());
+        let cs_ep = CString::new(cs_ep_str.as_str()).map_err(|_| CacheError::InvalidEntryPoint(cs_ep_str))?;
         let cs_mod = self.get_or_create_shader_module(&cs.spirv)?;
 
         let (pso_vk_cache, warm_disk_hit) = self.open_pso_disk_cache(&key)?;
@@ -530,11 +510,7 @@ impl PipelineCacheManager {
 
         let ci = pso.to_vk_create_info(cs_mod, &cs_ep, pipeline_layout);
 
-        let pipe_res = unsafe {
-            self.ctx
-                .device
-                .create_compute_pipelines(pso_vk_cache, &[ci], None)
-        };
+        let pipe_res = unsafe { self.ctx.device.create_compute_pipelines(pso_vk_cache, &[ci], None) };
 
         let pipeline = match pipe_res {
             Ok(mut pipes) => pipes.remove(0),
@@ -573,20 +549,18 @@ impl PipelineCacheManager {
 
     /// Flush the merged master `VkPipelineCache` atomically to disk.
     pub fn flush(&mut self) -> Result<usize, CacheError> {
-        let data = unsafe { self.ctx.device.get_pipeline_cache_data(self.master_vk_cache) }
-            .map_err(|err| CacheError::Vulkan {
+        let data = unsafe { self.ctx.device.get_pipeline_cache_data(self.master_vk_cache) }.map_err(|err| {
+            CacheError::Vulkan {
                 op: "get_pipeline_cache_data(master)",
                 err,
-            })?;
+            }
+        })?;
         write_file_atomic(&self.master_cache_path, &data)?;
         self.stats.master_cache_flushed_bytes = data.len();
         Ok(data.len())
     }
 
-    fn open_pso_disk_cache(
-        &mut self,
-        key: &PsoCacheKey,
-    ) -> Result<(vk::PipelineCache, bool), CacheError> {
+    fn open_pso_disk_cache(&mut self, key: &PsoCacheKey) -> Result<(vk::PipelineCache, bool), CacheError> {
         self.stats.pipeline_disk_lookups = self.stats.pipeline_disk_lookups.saturating_add(1);
         let pso_path = self.pso_cache_path(key);
         let (initial_data, warm_hit) = if pso_path.is_file() {
@@ -608,12 +582,11 @@ impl PipelineCacheManager {
         };
 
         let ci = vk::PipelineCacheCreateInfo::default().initial_data(&initial_data);
-        let vk_cache = unsafe { self.ctx.device.create_pipeline_cache(&ci, None) }.map_err(
-            |err| CacheError::Vulkan {
+        let vk_cache =
+            unsafe { self.ctx.device.create_pipeline_cache(&ci, None) }.map_err(|err| CacheError::Vulkan {
                 op: "create_pipeline_cache(pso)",
                 err,
-            },
-        )?;
+            })?;
         Ok((vk_cache, warm_hit))
     }
 
@@ -622,12 +595,11 @@ impl PipelineCacheManager {
         key: &PsoCacheKey,
         pso_vk_cache: vk::PipelineCache,
     ) -> Result<(), CacheError> {
-        let data = unsafe { self.ctx.device.get_pipeline_cache_data(pso_vk_cache) }.map_err(
-            |err| CacheError::Vulkan {
+        let data =
+            unsafe { self.ctx.device.get_pipeline_cache_data(pso_vk_cache) }.map_err(|err| CacheError::Vulkan {
                 op: "get_pipeline_cache_data(pso)",
                 err,
-            },
-        )?;
+            })?;
         if !data.is_empty() {
             let pso_path = self.pso_cache_path(key);
             write_file_atomic(&pso_path, &data)?;
@@ -746,26 +718,19 @@ impl PipelineCacheManager {
                 pso.color_attachment_formats.len()
             )));
         }
-        if pso
-            .color_attachment_formats
-            .iter()
-            .any(|&f| f == vk::Format::UNDEFINED)
-        {
+        if pso.color_attachment_formats.iter().any(|&f| f == vk::Format::UNDEFINED) {
             return Err(CacheError::InvalidPipelineSpec(format!(
                 "graphics PSO `{}` contains VK_FORMAT_UNDEFINED in color_attachment_formats",
                 pso.pso_hash
             )));
         }
-        if pso.depth_attachment_format != vk::Format::UNDEFINED
-            && !format_has_depth(pso.depth_attachment_format)
-        {
+        if pso.depth_attachment_format != vk::Format::UNDEFINED && !format_has_depth(pso.depth_attachment_format) {
             return Err(CacheError::InvalidPipelineSpec(format!(
                 "graphics PSO `{}` has non-depth depth_attachment_format {:?}",
                 pso.pso_hash, pso.depth_attachment_format
             )));
         }
-        if pso.stencil_attachment_format != vk::Format::UNDEFINED
-            && !format_has_stencil(pso.stencil_attachment_format)
+        if pso.stencil_attachment_format != vk::Format::UNDEFINED && !format_has_stencil(pso.stencil_attachment_format)
         {
             return Err(CacheError::InvalidPipelineSpec(format!(
                 "graphics PSO `{}` has non-stencil stencil_attachment_format {:?}",
@@ -862,44 +827,40 @@ impl PipelineCacheManager {
                 })
                 .collect();
 
-            let mut flags_info =
-                vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
-            let mut dsl_info =
-                vk::DescriptorSetLayoutCreateInfo::default().bindings(&vk_bindings);
+            let mut flags_info = vk::DescriptorSetLayoutBindingFlagsCreateInfo::default().binding_flags(&flags);
+            let mut dsl_info = vk::DescriptorSetLayoutCreateInfo::default().bindings(&vk_bindings);
             if has_partial {
                 dsl_info = dsl_info.push_next(&mut flags_info);
             }
 
-            let dsl = unsafe { self.ctx.device.create_descriptor_set_layout(&dsl_info, None) }
-                .map_err(|err| {
-                    for prev in &dsls {
-                        unsafe {
-                            self.ctx.device.destroy_descriptor_set_layout(*prev, None);
-                        }
+            let dsl = unsafe { self.ctx.device.create_descriptor_set_layout(&dsl_info, None) }.map_err(|err| {
+                for prev in &dsls {
+                    unsafe {
+                        self.ctx.device.destroy_descriptor_set_layout(*prev, None);
                     }
-                    CacheError::Vulkan {
-                        op: "create_descriptor_set_layout",
-                        err,
-                    }
-                })?;
+                }
+                CacheError::Vulkan {
+                    op: "create_descriptor_set_layout",
+                    err,
+                }
+            })?;
             dsls.push(dsl);
         }
 
         let pl_info = vk::PipelineLayoutCreateInfo::default()
             .set_layouts(&dsls)
             .push_constant_ranges(&spec.push_constant_ranges);
-        let pipeline_layout = unsafe { self.ctx.device.create_pipeline_layout(&pl_info, None) }
-            .map_err(|err| {
-                for dsl in &dsls {
-                    unsafe {
-                        self.ctx.device.destroy_descriptor_set_layout(*dsl, None);
-                    }
+        let pipeline_layout = unsafe { self.ctx.device.create_pipeline_layout(&pl_info, None) }.map_err(|err| {
+            for dsl in &dsls {
+                unsafe {
+                    self.ctx.device.destroy_descriptor_set_layout(*dsl, None);
                 }
-                CacheError::Vulkan {
-                    op: "create_pipeline_layout",
-                    err,
-                }
-            })?;
+            }
+            CacheError::Vulkan {
+                op: "create_pipeline_layout",
+                err,
+            }
+        })?;
 
         Ok((dsls, pipeline_layout))
     }
@@ -912,9 +873,7 @@ impl Drop for PipelineCacheManager {
             let _ = self.ctx.device.device_wait_idle();
             for (_, entry) in self.pipelines.drain() {
                 self.ctx.device.destroy_pipeline(entry.pipeline, None);
-                self.ctx
-                    .device
-                    .destroy_pipeline_layout(entry.pipeline_layout, None);
+                self.ctx.device.destroy_pipeline_layout(entry.pipeline_layout, None);
                 for dsl in entry.descriptor_set_layouts {
                     self.ctx.device.destroy_descriptor_set_layout(dsl, None);
                 }
@@ -922,9 +881,7 @@ impl Drop for PipelineCacheManager {
             for (_, module) in self.shader_modules.drain() {
                 self.ctx.device.destroy_shader_module(module, None);
             }
-            self.ctx
-                .device
-                .destroy_pipeline_cache(self.master_vk_cache, None);
+            self.ctx.device.destroy_pipeline_cache(self.master_vk_cache, None);
         }
     }
 }

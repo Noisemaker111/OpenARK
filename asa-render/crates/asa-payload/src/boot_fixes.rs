@@ -116,12 +116,7 @@ impl StartupAdvertiseGate {
 
     /// Advance one `AShooterGameMode::Tick`. Returns `Some(saved_frames)` once when
     /// `delay_frames` should be fast-forwarded to `0`.
-    pub fn on_tick(
-        &mut self,
-        delay_frames: i32,
-        spawn_gen: u64,
-        spawner_ticks: u64,
-    ) -> Option<i32> {
+    pub fn on_tick(&mut self, delay_frames: i32, spawn_gen: u64, spawner_ticks: u64) -> Option<i32> {
         if self.settled || delay_frames <= 0 {
             if delay_frames <= 0 {
                 self.settled = true;
@@ -182,8 +177,7 @@ pub fn note_spawner_tick(spawned_any: bool) {
 
 unsafe extern "C" fn hook_gamemode_tick(this: usize, delta_seconds: f32) {
     GM_TICK_TOTAL.fetch_add(1, Ordering::Relaxed);
-    let orig: FnGameModeTick =
-        unsafe { std::mem::transmute(ORIG_GAMEMODE_TICK.load(Ordering::Acquire)) };
+    let orig: FnGameModeTick = unsafe { std::mem::transmute(ORIG_GAMEMODE_TICK.load(Ordering::Acquire)) };
     unsafe { orig(this, delta_seconds) };
 
     if this > 0x10000 && this < 0x0000_7FFF_FFFF_0000 && (this & 7) == 0 {
@@ -198,12 +192,9 @@ unsafe extern "C" fn hook_gamemode_tick(this: usize, delta_seconds: f32) {
                 let spawner_ticks = SPAWNER_TICK_COUNT.load(Ordering::Relaxed);
                 let fast_forward = if let Ok(mut g) = ADVERTISE_GATE.lock() {
                     let gate = g.get_or_insert_with(StartupAdvertiseGate::default);
-                    if gate.ticks() == 0
-                        && is_range_readable(this + ShooterGameMode::HIBERNATION_MANAGER, 8)
-                    {
+                    if gate.ticks() == 0 && is_range_readable(this + ShooterGameMode::HIBERNATION_MANAGER, 8) {
                         let hiber_mgr = unsafe {
-                            ShooterGameMode::hibernation_manager(this as *const u8)
-                                .map_or(0, |p| p as usize)
+                            ShooterGameMode::hibernation_manager(this as *const u8).map_or(0, |p| p as usize)
                         };
                         if hiber_mgr > 0x10000
                             && hiber_mgr < 0x0000_7FFF_FFFF_0000
@@ -432,46 +423,33 @@ pub fn install(h: &HostApi) {
         rc
     };
 
-    let (rc_cr_init, rc_cr_cache) =
-        if std::env::var("ASA_NO_CONTROLRIG_SKIP").ok().as_deref() == Some("1") {
-            (99, 99)
-        } else {
-            CONTROLRIG_INIT_CONT_ADDR.store(
-                h.exe_base + funcs::CONTROLRIG_INIT_CONT as usize,
-                Ordering::Release,
-            );
-            CONTROLRIG_INIT_SKIP_ADDR.store(
-                h.exe_base + funcs::CONTROLRIG_INIT_SKIP as usize,
-                Ordering::Release,
-            );
-            CONTROLRIG_CACHE_CONT_ADDR.store(
-                h.exe_base + funcs::CONTROLRIG_CACHE_CONT as usize,
-                Ordering::Release,
-            );
-            CONTROLRIG_CACHE_SKIP_ADDR.store(
-                h.exe_base + funcs::CONTROLRIG_CACHE_SKIP as usize,
-                Ordering::Release,
-            );
-            let t_init = hooks::CONTROLRIG_INIT_GET;
-            let rc1 = unsafe {
-                (h.hook_replace)(
-                    h.exe_base + t_init.rva as usize,
-                    t_init.expected_bytes.as_ptr(),
-                    t_init.expected_bytes.len(),
-                    controlrig_init_get_stub as *const () as usize,
-                )
-            };
-            let t_cache = hooks::CONTROLRIG_CACHE_GET;
-            let rc2 = unsafe {
-                (h.hook_replace)(
-                    h.exe_base + t_cache.rva as usize,
-                    t_cache.expected_bytes.as_ptr(),
-                    t_cache.expected_bytes.len(),
-                    controlrig_cache_get_stub as *const () as usize,
-                )
-            };
-            (rc1, rc2)
+    let (rc_cr_init, rc_cr_cache) = if std::env::var("ASA_NO_CONTROLRIG_SKIP").ok().as_deref() == Some("1") {
+        (99, 99)
+    } else {
+        CONTROLRIG_INIT_CONT_ADDR.store(h.exe_base + funcs::CONTROLRIG_INIT_CONT as usize, Ordering::Release);
+        CONTROLRIG_INIT_SKIP_ADDR.store(h.exe_base + funcs::CONTROLRIG_INIT_SKIP as usize, Ordering::Release);
+        CONTROLRIG_CACHE_CONT_ADDR.store(h.exe_base + funcs::CONTROLRIG_CACHE_CONT as usize, Ordering::Release);
+        CONTROLRIG_CACHE_SKIP_ADDR.store(h.exe_base + funcs::CONTROLRIG_CACHE_SKIP as usize, Ordering::Release);
+        let t_init = hooks::CONTROLRIG_INIT_GET;
+        let rc1 = unsafe {
+            (h.hook_replace)(
+                h.exe_base + t_init.rva as usize,
+                t_init.expected_bytes.as_ptr(),
+                t_init.expected_bytes.len(),
+                controlrig_init_get_stub as *const () as usize,
+            )
         };
+        let t_cache = hooks::CONTROLRIG_CACHE_GET;
+        let rc2 = unsafe {
+            (h.hook_replace)(
+                h.exe_base + t_cache.rva as usize,
+                t_cache.expected_bytes.as_ptr(),
+                t_cache.expected_bytes.len(),
+                controlrig_cache_get_stub as *const () as usize,
+            )
+        };
+        (rc1, rc2)
+    };
 
     // Patch `AShooterGameSession::RegisterServer` retry timer from `1.0f` to `0.05f` (50 ms)
     // so advertising starts immediately once `StartupAdvertiseDelayFrames` hits 0 instead of

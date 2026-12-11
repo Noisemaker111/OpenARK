@@ -93,10 +93,7 @@ fn contains_word(haystack_lower: &str, word: &str) -> bool {
 /// Classify a single CVar from ground-truth binary + INI + `.text` write-xref evidence.
 /// ZERO hardcoded CVar names — every decision derives from flags, help text, shipped INIs,
 /// binary `.text` write-xrefs, and structural UE5 subsystem taxonomy with default-deny.
-pub fn classify_cvar_provenance(
-    input: &ProvenanceInput<'_>,
-    ini: &ShippedIniGroundTruth,
-) -> ProvenanceDecision {
+pub fn classify_cvar_provenance(input: &ProvenanceInput<'_>, ini: &ShippedIniGroundTruth) -> ProvenanceDecision {
     let lower = input.name.to_ascii_lowercase();
     let help_lower = input.help_text.to_ascii_lowercase();
 
@@ -126,7 +123,10 @@ pub fn classify_cvar_provenance(
             };
         }
     }
-    if lower.split('.').any(|seg| matches!(seg, "debug" | "test" | "experimental")) {
+    if lower
+        .split('.')
+        .any(|seg| matches!(seg, "debug" | "test" | "experimental"))
+    {
         return ProvenanceDecision {
             class: ProvenanceClass::Experimental,
             reason: "CVar namespace segment marks debug/test/experimental".into(),
@@ -256,7 +256,12 @@ pub fn classify_cvar_provenance(
     // A scheduling-named switch whose own help text documents a rendering side effect is not
     // equivalence-preserving (e.g. `r.SkyAtmosphereAsyncCompute`: "opaque shadow map sampling on
     // atmosphere will be disabled to avoid race conditions").
-    for kw in ["will be disabled", "disabled to avoid", "will not be rendered", "race condition"] {
+    for kw in [
+        "will be disabled",
+        "disabled to avoid",
+        "will not be rendered",
+        "race condition",
+    ] {
         if help_lower.contains(kw) {
             return ProvenanceDecision {
                 class: ProvenanceClass::QualityOrScalability,
@@ -286,8 +291,7 @@ pub fn classify_cvar_provenance(
     if is_positive_scheduling_or_cache {
         return ProvenanceDecision {
             class: ProvenanceClass::SchedulingOrCache,
-            reason: "verified equivalence-preserving scheduling/HZB/async-compute/I-O cache CVar"
-                .into(),
+            reason: "verified equivalence-preserving scheduling/HZB/async-compute/I-O cache CVar".into(),
         };
     }
 
@@ -297,10 +301,7 @@ pub fn classify_cvar_provenance(
         let joined: Vec<&str> = sources.iter().map(String::as_str).collect();
         return ProvenanceDecision {
             class: ProvenanceClass::QualityOrScalability,
-            reason: format!(
-                "default-deny: non-scheduling engine setting in [{}]",
-                joined.join(", ")
-            ),
+            reason: format!("default-deny: non-scheduling engine setting in [{}]", joined.join(", ")),
         };
     }
 

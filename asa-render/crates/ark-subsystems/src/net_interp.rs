@@ -102,7 +102,10 @@ unsafe impl<T: Copy + Send, const CAP: usize> Send for SnapshotRing<T, CAP> {}
 impl<T: Copy, const CAP: usize> SnapshotRing<T, CAP> {
     /// Allocate a fixed-capacity lock-free SPSC ring buffer once at startup.
     pub fn new() -> Self {
-        assert!(CAP >= 2 && CAP.is_power_of_two(), "SnapshotRing CAP must be power of two >= 2");
+        assert!(
+            CAP >= 2 && CAP.is_power_of_two(),
+            "SnapshotRing CAP must be power of two >= 2"
+        );
         let mut v: Vec<UnsafeCell<MaybeUninit<T>>> = Vec::with_capacity(CAP);
         for _ in 0..CAP {
             v.push(UnsafeCell::new(MaybeUninit::<T>::uninit()));
@@ -342,9 +345,21 @@ impl EntityHistory {
 
         let sample = EntitySample {
             server_time: delta.server_time,
-            pos: if (delta.flags & DELTA_POS) != 0 { delta.pos } else { base.pos },
-            vel: if (delta.flags & DELTA_VEL) != 0 { delta.vel } else { base.vel },
-            rot: if (delta.flags & DELTA_ROT) != 0 { delta.rot } else { base.rot },
+            pos: if (delta.flags & DELTA_POS) != 0 {
+                delta.pos
+            } else {
+                base.pos
+            },
+            vel: if (delta.flags & DELTA_VEL) != 0 {
+                delta.vel
+            } else {
+                base.vel
+            },
+            rot: if (delta.flags & DELTA_ROT) != 0 {
+                delta.rot
+            } else {
+                base.rot
+            },
             seq: delta.seq,
             has_vel: (delta.flags & DELTA_VEL) != 0 || base.has_vel,
         };
@@ -533,11 +548,7 @@ impl NetInterpolator {
         Self {
             histories: vec![EntityHistory::default(); max_entities],
             outputs: vec![InterpolatedEntity::default(); max_entities],
-            jitter: AdaptiveJitterBuffer::new(
-                config.nominal_server_hz,
-                config.min_delay_s,
-                config.max_delay_s,
-            ),
+            jitter: AdaptiveJitterBuffer::new(config.nominal_server_hz, config.min_delay_s, config.max_delay_s),
             config,
             last_render_time: 0.0,
             has_clock: false,
@@ -582,7 +593,8 @@ impl NetInterpolator {
         }
 
         if count > 0 {
-            self.jitter.observe_packet(newest_batch_seq, newest_batch_time, local_arrival_time);
+            self.jitter
+                .observe_packet(newest_batch_seq, newest_batch_time, local_arrival_time);
         }
         count
     }
@@ -704,7 +716,10 @@ mod tests {
                 continue;
             }
             let jitter_ms = rng.range_f32(0.0, 18.0) as f64 * 1e-3;
-            packets.push((t + jitter_ms, NetEntityDelta::full(0, seq, t, true_pos(t), true_vel(t), true_rot(t))));
+            packets.push((
+                t + jitter_ms,
+                NetEntityDelta::full(0, seq, t, true_pos(t), true_vel(t), true_rot(t)),
+            ));
         }
         // Swap several pairs to simulate out-of-order UDP delivery
         for i in (1..packets.len().saturating_sub(2)).step_by(4) {
@@ -787,7 +802,11 @@ mod tests {
             let t = snap as f64 / 30.0;
             for e in 0..ENTITIES as u32 {
                 let phase = e as f32 * 0.03;
-                let pos = Vec3::new((t as f32) * 300.0 + phase * 100.0, (phase + t as f32).sin() * 500.0, 100.0);
+                let pos = Vec3::new(
+                    (t as f32) * 300.0 + phase * 100.0,
+                    (phase + t as f32).sin() * 500.0,
+                    100.0,
+                );
                 let vel = Vec3::new(300.0, (phase + t as f32).cos() * 500.0, 0.0);
                 let rot = Quat::from_axis_angle(Vec3::new(0.0, 0.0, 1.0), phase + t as f32);
                 assert!(ring.try_push(NetEntityDelta::full(e, snap, t, pos, vel, rot)));

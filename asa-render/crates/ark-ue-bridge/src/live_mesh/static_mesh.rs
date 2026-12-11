@@ -4,8 +4,8 @@ use crate::extract::{is_valid_user_range, MAX_SAFE_ARRAY_ELEMENTS};
 use crate::{MemoryReader, CLIENT_98_15_LAYOUT};
 
 use super::{
-    array_data, compute_mikkt_tangents, compute_smooth_normals, f16_to_f32, position_buffer,
-    vertex_data_buffer, MeshBuffers, MeshSection, MeshTriangles,
+    array_data, compute_mikkt_tangents, compute_smooth_normals, f16_to_f32, position_buffer, vertex_data_buffer,
+    MeshBuffers, MeshSection, MeshTriangles,
 };
 
 // FStaticMeshLODResources (verified via GetSectionFromStaticMesh 0x056B7A4E and Serialize 0x0364331A).
@@ -43,12 +43,7 @@ fn static_buffers(reader: &impl MemoryReader, lod: u64) -> Option<MeshBuffers> {
         return None;
     }
     let vertex_count = usize::try_from(reader.read_i32(lod + POSITION_COUNT)?).ok()?;
-    let positions = position_buffer(
-        reader,
-        lod + POSITION_STORAGE,
-        lod + POSITION_DATA,
-        vertex_count,
-    )?;
+    let positions = position_buffer(reader, lod + POSITION_STORAGE, lod + POSITION_DATA, vertex_count)?;
     let indices = array_data(reader, lod + INDEX_DATA)?;
     let index_bytes = usize::try_from(reader.read_i32(lod + INDEX_BYTES)?).ok()?;
     let index_stride = match reader.read_u8(lod + INDEX_WIDE)? {
@@ -68,8 +63,7 @@ fn static_buffers(reader: &impl MemoryReader, lod: u64) -> Option<MeshBuffers> {
         .filter(|&n| (1..=8).contains(&n))
         .unwrap_or(0);
     let full_precision_uvs = reader.read_u8(lod + SMVB_FULL_PRECISION_UVS).unwrap_or(0) != 0;
-    let high_precision_tangents =
-        reader.read_u8(lod + SMVB_HIGH_PRECISION_TANGENTS).unwrap_or(0) != 0;
+    let high_precision_tangents = reader.read_u8(lod + SMVB_HIGH_PRECISION_TANGENTS).unwrap_or(0) != 0;
 
     let tangents_ptr = if smvb_verts == vertex_count {
         vertex_data_buffer(
@@ -109,11 +103,7 @@ fn static_buffers(reader: &impl MemoryReader, lod: u64) -> Option<MeshBuffers> {
     })
 }
 
-fn read_static_sections(
-    reader: &impl MemoryReader,
-    lod: u64,
-    total_indices: u32,
-) -> Vec<MeshSection> {
+fn read_static_sections(reader: &impl MemoryReader, lod: u64, total_indices: u32) -> Vec<MeshSection> {
     if lod == 0 {
         return Vec::new();
     }
@@ -189,16 +179,12 @@ pub(super) fn read_triangles(
     }
     let mut vertex_bytes = vec![0; vertex_count * 12];
     let mut index_data = vec![0; index_bytes];
-    if !reader.read_bytes(positions, &mut vertex_bytes)
-        || !reader.read_bytes(indices, &mut index_data)
-    {
+    if !reader.read_bytes(positions, &mut vertex_bytes) || !reader.read_bytes(indices, &mut index_data) {
         return None;
     }
     let positions: Vec<[f32; 3]> = vertex_bytes
         .chunks_exact(12)
-        .map(|v| {
-            std::array::from_fn(|i| f32::from_le_bytes(v[i * 4..i * 4 + 4].try_into().unwrap()))
-        })
+        .map(|v| std::array::from_fn(|i| f32::from_le_bytes(v[i * 4..i * 4 + 4].try_into().unwrap())))
         .collect();
     let indices: Vec<u32> = index_data
         .chunks_exact(index_stride)
@@ -208,9 +194,7 @@ pub(super) fn read_triangles(
             _ => unreachable!(),
         })
         .collect();
-    if indices.iter().any(|&i| i as usize >= positions.len())
-        || positions.iter().flatten().any(|p| !p.is_finite())
-    {
+    if indices.iter().any(|&i| i as usize >= positions.len()) || positions.iter().flatten().any(|p| !p.is_finite()) {
         return None;
     }
 
@@ -316,10 +300,7 @@ pub(super) fn read_triangles(
                     for chunk in raw.chunks_exact(stride) {
                         let u = f32::from_le_bytes(chunk[0..4].try_into().unwrap());
                         let v = f32::from_le_bytes(chunk[4..8].try_into().unwrap());
-                        uvs.push([
-                            if u.is_finite() { u } else { 0.0 },
-                            if v.is_finite() { v } else { 0.0 },
-                        ]);
+                        uvs.push([if u.is_finite() { u } else { 0.0 }, if v.is_finite() { v } else { 0.0 }]);
                     }
                 } else {
                     for chunk in raw.chunks_exact(stride) {
@@ -332,10 +313,7 @@ pub(super) fn read_triangles(
         }
     }
     if uvs.len() != positions.len() {
-        uvs = positions
-            .iter()
-            .map(|p| [p[0] * 0.005, p[1] * 0.005])
-            .collect();
+        uvs = positions.iter().map(|p| [p[0] * 0.005, p[1] * 0.005]).collect();
     }
 
     // Populate deterministic UV-aligned MikkTSpace tangents when the packed UE5 tangent stream is
@@ -373,10 +351,7 @@ pub(super) fn read_triangles(
 }
 
 /// Copy both a crisp near-camera 3D LOD (`<= 49,152` verts) and a fast distant 3D LOD (skipping 2D billboard impostors).
-pub fn static_mesh_lod_pair(
-    reader: &impl MemoryReader,
-    mesh: u64,
-) -> Option<(MeshTriangles, Option<MeshTriangles>)> {
+pub fn static_mesh_lod_pair(reader: &impl MemoryReader, mesh: u64) -> Option<(MeshTriangles, Option<MeshTriangles>)> {
     let field = mesh.checked_add(STATIC_RENDER_DATA)?;
     let render = reader.read_u64(field)?;
     let lods = reader.read_tarray_header(render)?;
@@ -387,10 +362,7 @@ pub fn static_mesh_lod_pair(
     let mut valid: Vec<(u32, u64, u64, MeshBuffers)> = Vec::with_capacity(lods.num as usize);
     for index in 0..lods.num {
         let slot = lods.data + u64::from(index) * 8;
-        let Some(lod) = reader
-            .read_u64(slot)
-            .filter(|&p| is_valid_user_range(p, 0x218))
-        else {
+        let Some(lod) = reader.read_u64(slot).filter(|&p| is_valid_user_range(p, 0x218)) else {
             continue;
         };
         let Some(buffers) = static_buffers(reader, lod) else {
@@ -471,10 +443,7 @@ pub(super) fn mesh_triangles(
     };
     for index in indices_iter {
         let slot = lods.data + u64::from(index) * 8;
-        let Some(lod) = reader
-            .read_u64(slot)
-            .filter(|&p| is_valid_user_range(p, 0x218))
-        else {
+        let Some(lod) = reader.read_u64(slot).filter(|&p| is_valid_user_range(p, 0x218)) else {
             continue;
         };
         let Some(buffers) = describe(lod) else {
@@ -507,8 +476,7 @@ pub(super) fn mesh_triangles(
 /// Reads `UStaticMesh::StaticMaterials` (`+0x168`) material pointers.
 pub fn read_static_mesh_materials(reader: &impl MemoryReader, static_mesh_ptr: u64) -> Vec<u64> {
     let mut out = Vec::new();
-    let Some(hdr) =
-        reader.read_tarray_header(static_mesh_ptr + CLIENT_98_15_LAYOUT.static_mesh_materials as u64)
+    let Some(hdr) = reader.read_tarray_header(static_mesh_ptr + CLIENT_98_15_LAYOUT.static_mesh_materials as u64)
     else {
         return out;
     };
@@ -525,8 +493,7 @@ pub fn read_static_mesh_materials(reader: &impl MemoryReader, static_mesh_ptr: u
 /// Reads `UMeshComponent::OverrideMaterials` (`+0x6B0`) material pointers.
 pub fn read_override_materials(reader: &impl MemoryReader, component_ptr: u64) -> Vec<u64> {
     let mut out = Vec::new();
-    let Some(hdr) = reader
-        .read_tarray_header(component_ptr + CLIENT_98_15_LAYOUT.mesh_override_materials as u64)
+    let Some(hdr) = reader.read_tarray_header(component_ptr + CLIENT_98_15_LAYOUT.mesh_override_materials as u64)
     else {
         return out;
     };
@@ -574,7 +541,9 @@ pub fn decimate_mesh_far_lod(src: &MeshTriangles) -> Option<MeshTriangles> {
     let mut vert_sec = vec![0u16; src.positions.len()];
     for (si, sec) in src.sections.iter().enumerate() {
         let first = sec.first_index as usize;
-        let end = first.saturating_add(sec.num_triangles as usize * 3).min(src.indices.len());
+        let end = first
+            .saturating_add(sec.num_triangles as usize * 3)
+            .min(src.indices.len());
         let tag = (si as u16).min(u16::MAX - 1);
         for &idx in &src.indices[first..end] {
             if let Some(slot) = vert_sec.get_mut(idx as usize) {
@@ -627,11 +596,7 @@ pub fn decimate_mesh_far_lod(src: &MeshTriangles) -> Option<MeshTriangles> {
     let mut normals = Vec::with_capacity(sum_nrm.len());
     for i in 0..sum_pos.len() {
         let inv_c = 1.0 / (counts[i].max(1) as f32);
-        positions.push([
-            sum_pos[i][0] * inv_c,
-            sum_pos[i][1] * inv_c,
-            sum_pos[i][2] * inv_c,
-        ]);
+        positions.push([sum_pos[i][0] * inv_c, sum_pos[i][1] * inv_c, sum_pos[i][2] * inv_c]);
         let n = sum_nrm[i];
         let len_sq = n[0] * n[0] + n[1] * n[1] + n[2] * n[2];
         if len_sq > 1e-10 {
@@ -644,8 +609,7 @@ pub fn decimate_mesh_far_lod(src: &MeshTriangles) -> Option<MeshTriangles> {
 
     let mut indices = Vec::with_capacity(src.indices.len() / 4);
     let mut sections = Vec::with_capacity(src.sections.len());
-    let mut seen_tris: std::collections::HashSet<(u32, u32, u32)> =
-        std::collections::HashSet::with_capacity(1024);
+    let mut seen_tris: std::collections::HashSet<(u32, u32, u32)> = std::collections::HashSet::with_capacity(1024);
 
     for sec in &src.sections {
         let first_src = sec.first_index as usize;
@@ -707,10 +671,7 @@ mod tests {
     use super::*;
     use crate::SliceMemory;
 
-    fn build_static_mesh_mem(
-        tangents_raw: Option<(&[u8], bool)>,
-        uvs_raw: Option<&[[f32; 2]]>,
-    ) -> (u64, u64, Vec<u8>) {
+    fn build_static_mesh_mem(tangents_raw: Option<(&[u8], bool)>, uvs_raw: Option<&[[f32; 2]]>) -> (u64, u64, Vec<u8>) {
         const BASE: u64 = 0x20_0000;
         const MESH: u64 = BASE;
         const RENDER_DATA: u64 = BASE + 0x200;
@@ -791,12 +752,15 @@ mod tests {
             raw8.extend_from_slice(&[0u8, 127u8, 0u8, 0u8, (-127i8) as u8, 0u8, 0u8, w as u8]);
         }
         let (base8, mesh8, buf8) = build_static_mesh_mem(Some((&raw8, false)), None);
-        let tri8 = static_mesh_triangles(&SliceMemory::new(base8, &buf8), mesh8)
-            .expect("decode 8-byte packed tangents");
+        let tri8 =
+            static_mesh_triangles(&SliceMemory::new(base8, &buf8), mesh8).expect("decode 8-byte packed tangents");
         assert_eq!(tri8.tangents.len(), 3);
         for (i, &exp_w) in [1.0f32, -1.0, 1.0].iter().enumerate() {
             let t = tri8.tangents[i];
-            assert!(t[0].abs() < 1e-4 && (t[1] - 1.0).abs() < 1e-4 && t[2].abs() < 1e-4, "t[{i}]={t:?}");
+            assert!(
+                t[0].abs() < 1e-4 && (t[1] - 1.0).abs() < 1e-4 && t[2].abs() < 1e-4,
+                "t[{i}]={t:?}"
+            );
             assert_eq!(t[3], exp_w, "handedness sign mismatch at vertex {i}");
         }
 
@@ -808,11 +772,14 @@ mod tests {
             }
         }
         let (base16, mesh16, buf16) = build_static_mesh_mem(Some((&raw16, true)), None);
-        let tri16 = static_mesh_triangles(&SliceMemory::new(base16, &buf16), mesh16)
-            .expect("decode 16-byte packed tangents");
+        let tri16 =
+            static_mesh_triangles(&SliceMemory::new(base16, &buf16), mesh16).expect("decode 16-byte packed tangents");
         assert_eq!(tri16.tangents.len(), 3);
         for t in &tri16.tangents {
-            assert!(t[0].abs() < 1e-4 && t[1].abs() < 1e-4 && (t[2] - 1.0).abs() < 1e-4, "t={t:?}");
+            assert!(
+                t[0].abs() < 1e-4 && t[1].abs() < 1e-4 && (t[2] - 1.0).abs() < 1e-4,
+                "t={t:?}"
+            );
             assert_eq!(t[3], -1.0);
         }
     }
@@ -822,11 +789,13 @@ mod tests {
         // Unmirrored UVs: +u -> +Y, +v -> -Z, N -> -X => T = (0, 1, 0), B = cross(N, T) * (+1) = (0, 0, -1).
         let uvs_std = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
         let (base, mesh, buf) = build_static_mesh_mem(None, Some(&uvs_std));
-        let tri = static_mesh_triangles(&SliceMemory::new(base, &buf), mesh)
-            .expect("synthesize MikkTSpace tangents");
+        let tri = static_mesh_triangles(&SliceMemory::new(base, &buf), mesh).expect("synthesize MikkTSpace tangents");
         assert_eq!(tri.tangents.len(), 3);
         for t in &tri.tangents {
-            assert!(t[0].abs() < 1e-4 && (t[1] - 1.0).abs() < 1e-4 && t[2].abs() < 1e-4, "t={t:?}");
+            assert!(
+                t[0].abs() < 1e-4 && (t[1] - 1.0).abs() < 1e-4 && t[2].abs() < 1e-4,
+                "t={t:?}"
+            );
             assert_eq!(t[3], 1.0);
         }
 
@@ -836,7 +805,10 @@ mod tests {
         let tri_m = static_mesh_triangles(&SliceMemory::new(base_m, &buf_m), mesh_m)
             .expect("synthesize mirrored MikkTSpace tangents");
         for t in &tri_m.tangents {
-            assert!(t[0].abs() < 1e-4 && (t[1] + 1.0).abs() < 1e-4 && t[2].abs() < 1e-4, "t={t:?}");
+            assert!(
+                t[0].abs() < 1e-4 && (t[1] + 1.0).abs() < 1e-4 && t[2].abs() < 1e-4,
+                "t={t:?}"
+            );
             assert_eq!(t[3], -1.0);
         }
     }

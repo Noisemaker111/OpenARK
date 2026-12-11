@@ -47,9 +47,7 @@ pub fn validate_spirv(words: &[u32], require_spirv_val: bool) -> ValidationRepor
                 ValidationReport {
                     valid: false,
                     validator: "spirv-val (missing)".to_string(),
-                    message: Some(
-                        "spirv-val executable not found on PATH (install spirv-tools)".to_string(),
-                    ),
+                    message: Some("spirv-val executable not found on PATH (install spirv-tools)".to_string()),
                     ..structural
                 }
             } else {
@@ -165,12 +163,7 @@ enum SpirvValOutcome {
 
 fn run_spirv_val(words: &[u32]) -> SpirvValOutcome {
     let mut child = match Command::new("spirv-val")
-        .args([
-            "--target-env",
-            "vulkan1.3",
-            "--scalar-block-layout",
-            "-",
-        ])
+        .args(["--target-env", "vulkan1.3", "--scalar-block-layout", "-"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

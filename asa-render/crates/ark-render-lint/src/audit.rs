@@ -87,8 +87,7 @@ impl RenderParityAudit {
 
     /// Parses a `RenderParityAudit` from a JSON string and checks schema version compatibility.
     pub fn from_json_str(raw: &str) -> Result<Self, String> {
-        let audit: Self =
-            serde_json::from_str(raw).map_err(|e| format!("failed to parse audit JSON: {e}"))?;
+        let audit: Self = serde_json::from_str(raw).map_err(|e| format!("failed to parse audit JSON: {e}"))?;
         if audit.schema_version != AUDIT_SCHEMA_VERSION {
             return Err(format!(
                 "unsupported audit schema_version {} (expected {})",
@@ -882,10 +881,7 @@ impl StrictParityAudit {
             .get("section_evidence")
             .or_else(|| obj.get("evidence"))
             .filter(|v| !v.is_null())
-            .map(|v| {
-                serde_json::from_value(v.clone())
-                    .map_err(|e| format!("invalid `section_evidence` block: {e}"))
-            })
+            .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("invalid `section_evidence` block: {e}")))
             .transpose()?;
 
         let capture_id = obj
@@ -901,27 +897,18 @@ impl StrictParityAudit {
         let map_name_source: Option<MapNameSource> = obj
             .get("map_name_source")
             .filter(|v| !v.is_null())
-            .map(|v| {
-                serde_json::from_value(v.clone())
-                    .map_err(|e| format!("invalid `map_name_source`: {e}"))
-            })
+            .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("invalid `map_name_source`: {e}")))
             .transpose()?;
         let engine_version = obj
             .get("engine_version")
             .and_then(serde_json::Value::as_str)
             .map(str::to_string)
             .unwrap_or_else(default_engine_version);
-        let frame_index = obj
-            .get("frame_index")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(0);
+        let frame_index = obj.get("frame_index").and_then(serde_json::Value::as_u64).unwrap_or(0);
         let resolution: [u32; 2] = obj
             .get("resolution")
             .filter(|v| !v.is_null())
-            .map(|v| {
-                serde_json::from_value(v.clone())
-                    .map_err(|e| format!("invalid `resolution` array: {e}"))
-            })
+            .map(|v| serde_json::from_value(v.clone()).map_err(|e| format!("invalid `resolution` array: {e}")))
             .transpose()?
             .unwrap_or([0, 0]);
         let missing_audit_file = obj
@@ -942,18 +929,11 @@ impl StrictParityAudit {
         };
 
         let meshes_status = resolve_status("meshes", explicit_evidence.as_ref().map(|e| &e.meshes));
-        let materials_status =
-            resolve_status("materials", explicit_evidence.as_ref().map(|e| &e.materials));
-        let textures_status =
-            resolve_status("textures", explicit_evidence.as_ref().map(|e| &e.textures));
-        let landscape_status =
-            resolve_status("landscape", explicit_evidence.as_ref().map(|e| &e.landscape));
-        let lighting_status = resolve_status(
-            "scene_lighting",
-            explicit_evidence.as_ref().map(|e| &e.scene_lighting),
-        );
-        let cutover_status =
-            resolve_status("cutover", explicit_evidence.as_ref().map(|e| &e.cutover));
+        let materials_status = resolve_status("materials", explicit_evidence.as_ref().map(|e| &e.materials));
+        let textures_status = resolve_status("textures", explicit_evidence.as_ref().map(|e| &e.textures));
+        let landscape_status = resolve_status("landscape", explicit_evidence.as_ref().map(|e| &e.landscape));
+        let lighting_status = resolve_status("scene_lighting", explicit_evidence.as_ref().map(|e| &e.scene_lighting));
+        let cutover_status = resolve_status("cutover", explicit_evidence.as_ref().map(|e| &e.cutover));
         let shader_status = resolve_status(
             "shader_invariants",
             explicit_evidence.as_ref().map(|e| &e.shader_invariants),
@@ -967,47 +947,35 @@ impl StrictParityAudit {
         };
 
         let meshes: Vec<StrictMeshAuditEntry> = match parse_vec("meshes")? {
-            Some(v) => serde_json::from_value(v)
-                .map_err(|e| format!("invalid `meshes` section: {e}"))?,
+            Some(v) => serde_json::from_value(v).map_err(|e| format!("invalid `meshes` section: {e}"))?,
             None => Vec::new(),
         };
         let materials: Vec<StrictMaterialAuditEntry> = match parse_vec("materials")? {
-            Some(v) => serde_json::from_value(v)
-                .map_err(|e| format!("invalid `materials` section: {e}"))?,
+            Some(v) => serde_json::from_value(v).map_err(|e| format!("invalid `materials` section: {e}"))?,
             None => Vec::new(),
         };
         let textures: Vec<StrictTextureAuditEntry> = match parse_vec("textures")? {
-            Some(v) => serde_json::from_value(v)
-                .map_err(|e| format!("invalid `textures` section: {e}"))?,
+            Some(v) => serde_json::from_value(v).map_err(|e| format!("invalid `textures` section: {e}"))?,
             None => Vec::new(),
         };
         let landscape: Vec<StrictLandscapeTileAuditEntry> = match parse_vec("landscape")? {
-            Some(v) => serde_json::from_value(v)
-                .map_err(|e| format!("invalid `landscape` section: {e}"))?,
+            Some(v) => serde_json::from_value(v).map_err(|e| format!("invalid `landscape` section: {e}"))?,
             None => Vec::new(),
         };
         let scene_lighting: Option<StrictSceneLightingAudit> = match parse_vec("scene_lighting")? {
-            Some(v) => Some(
-                serde_json::from_value(v)
-                    .map_err(|e| format!("invalid `scene_lighting` section: {e}"))?,
-            ),
+            Some(v) => Some(serde_json::from_value(v).map_err(|e| format!("invalid `scene_lighting` section: {e}"))?),
             None => None,
         };
         let cutover: Option<StrictCutoverAudit> = match parse_vec("cutover")? {
-            Some(v) => Some(
-                serde_json::from_value(v)
-                    .map_err(|e| format!("invalid `cutover` section: {e}"))?,
-            ),
+            Some(v) => Some(serde_json::from_value(v).map_err(|e| format!("invalid `cutover` section: {e}"))?),
             None => None,
         };
-        let shader_invariants: Option<StrictShaderInvariantsAudit> =
-            match parse_vec("shader_invariants")? {
-                Some(v) => Some(
-                    serde_json::from_value(v)
-                        .map_err(|e| format!("invalid `shader_invariants` section: {e}"))?,
-                ),
-                None => None,
-            };
+        let shader_invariants: Option<StrictShaderInvariantsAudit> = match parse_vec("shader_invariants")? {
+            Some(v) => {
+                Some(serde_json::from_value(v).map_err(|e| format!("invalid `shader_invariants` section: {e}"))?)
+            }
+            None => None,
+        };
 
         Ok(Self {
             schema_version,
@@ -1181,19 +1149,15 @@ pub struct RealShaderReceiptsFile {
 impl RealShaderReceiptsFile {
     /// Loads and validates a real-shader `pass_receipts.json` file from disk.
     pub fn from_file(path: &Path) -> Result<Self, String> {
-        let raw = std::fs::read_to_string(path).map_err(|e| {
-            format!(
-                "failed to read real-shader receipts file `{}`: {e}",
-                path.display()
-            )
-        })?;
+        let raw = std::fs::read_to_string(path)
+            .map_err(|e| format!("failed to read real-shader receipts file `{}`: {e}", path.display()))?;
         Self::from_json_str(&raw)
     }
 
     /// Parses a `pass_receipts.json` payload and validates its schema version.
     pub fn from_json_str(raw: &str) -> Result<Self, String> {
-        let parsed: Self = serde_json::from_str(raw)
-            .map_err(|e| format!("failed to parse real-shader receipts JSON: {e}"))?;
+        let parsed: Self =
+            serde_json::from_str(raw).map_err(|e| format!("failed to parse real-shader receipts JSON: {e}"))?;
         if parsed.schema_version != REAL_SHADER_RECEIPT_SCHEMA_VERSION {
             return Err(format!(
                 "unsupported pass_receipts.json schema_version {} (expected {})",

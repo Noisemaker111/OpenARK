@@ -134,11 +134,7 @@ pub fn ray_vs_aabb_scalar_one(
         if idx == 0.0 && !(min_x <= max_x) {
             return (false, f32::INFINITY);
         }
-        let (lo, hi) = if idx >= 0.0 {
-            (min_x, max_x)
-        } else {
-            (max_x, min_x)
-        };
+        let (lo, hi) = if idx >= 0.0 { (min_x, max_x) } else { (max_x, min_x) };
         let t_near = (lo - ox) * idx;
         let t_far = (hi - ox) * idx;
         if !(t_near <= t_far) {
@@ -163,11 +159,7 @@ pub fn ray_vs_aabb_scalar_one(
         if idy == 0.0 && !(min_y <= max_y) {
             return (false, f32::INFINITY);
         }
-        let (lo, hi) = if idy >= 0.0 {
-            (min_y, max_y)
-        } else {
-            (max_y, min_y)
-        };
+        let (lo, hi) = if idy >= 0.0 { (min_y, max_y) } else { (max_y, min_y) };
         let t_near = (lo - oy) * idy;
         let t_far = (hi - oy) * idy;
         if !(t_near <= t_far) {
@@ -192,11 +184,7 @@ pub fn ray_vs_aabb_scalar_one(
         if idz == 0.0 && !(min_z <= max_z) {
             return (false, f32::INFINITY);
         }
-        let (lo, hi) = if idz >= 0.0 {
-            (min_z, max_z)
-        } else {
-            (max_z, min_z)
-        };
+        let (lo, hi) = if idz >= 0.0 { (min_z, max_z) } else { (max_z, min_z) };
         let t_near = (lo - oz) * idz;
         let t_far = (hi - oz) * idz;
         if !(t_near <= t_far) {
@@ -421,11 +409,7 @@ pub unsafe fn ray_vs_aabb8_avx2(ray: &Ray, boxes: &Aabb8Soa) -> u8 {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline(never)]
-pub unsafe fn ray_vs_aabb8_hits_avx2(
-    ray: &Ray,
-    boxes: &Aabb8Soa,
-    out_t_enter: &mut [f32; 8],
-) -> u8 {
+pub unsafe fn ray_vs_aabb8_hits_avx2(ray: &Ray, boxes: &Aabb8Soa, out_t_enter: &mut [f32; 8]) -> u8 {
     use std::arch::x86_64::*;
 
     if ray_invalid(ray) {
@@ -474,11 +458,7 @@ pub unsafe fn ray_vs_aabb8_hits_avx2(
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "avx2,fma")]
 #[inline(never)]
-pub unsafe fn ray_vs_aabb8_batch_avx2(
-    ray: &Ray,
-    packets: &[Aabb8Soa],
-    out_masks: &mut [u8],
-) -> usize {
+pub unsafe fn ray_vs_aabb8_batch_avx2(ray: &Ray, packets: &[Aabb8Soa], out_masks: &mut [u8]) -> usize {
     use std::arch::x86_64::*;
 
     assert!(out_masks.len() >= packets.len());
@@ -537,14 +517,8 @@ pub unsafe fn ray_vs_aabb8_batch_avx2(
             let tz0 = _mm256_mul_ps(_mm256_sub_ps(lo_z, oz), inv_dz);
             let tz1 = _mm256_mul_ps(_mm256_sub_ps(hi_z, oz), inv_dz);
 
-            let t_enter = _mm256_max_ps(
-                _mm256_max_ps(t_min, tx0),
-                _mm256_max_ps(ty0, tz0),
-            );
-            let t_exit = _mm256_min_ps(
-                _mm256_min_ps(t_max, tx1),
-                _mm256_min_ps(ty1, tz1),
-            );
+            let t_enter = _mm256_max_ps(_mm256_max_ps(t_min, tx0), _mm256_max_ps(ty0, tz0));
+            let t_exit = _mm256_min_ps(_mm256_min_ps(t_max, tx1), _mm256_min_ps(ty1, tz1));
 
             let vx = _mm256_cmp_ps(tx0, tx1, _CMP_LE_OQ);
             let vy = _mm256_cmp_ps(ty0, ty1, _CMP_LE_OQ);
@@ -561,8 +535,8 @@ pub unsafe fn ray_vs_aabb8_batch_avx2(
     } else {
         for (idx, pkt) in packets.iter().enumerate() {
             let (mask, _) = ray_vs_aabb8_avx2_core(
-                ox, oy, oz, inv_dx, inv_dy, inv_dz, t_min, t_max, x_inf, y_inf, z_inf, x_zero,
-                y_zero, z_zero, x_neg, y_neg, z_neg, pkt,
+                ox, oy, oz, inv_dx, inv_dy, inv_dz, t_min, t_max, x_inf, y_inf, z_inf, x_zero, y_zero, z_zero, x_neg,
+                y_neg, z_neg, pkt,
             );
             out_masks[idx] = mask;
             hits += mask.count_ones() as usize;

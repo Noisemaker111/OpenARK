@@ -4,9 +4,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
-use asa_abi::{
-    EXPECTED_ENTRY_RVA, EXPECTED_IMAGE_SIZE, EXPECTED_TIMESTAMP, VERIFIED_TARGETS,
-};
+use asa_abi::{EXPECTED_ENTRY_RVA, EXPECTED_IMAGE_SIZE, EXPECTED_TIMESTAMP, VERIFIED_TARGETS};
 use iced_x86::{Decoder, DecoderOptions, Formatter, IntelFormatter, Mnemonic, OpKind};
 
 use crate::pe::{find_containing_fn, Pe64, RuntimeFn};
@@ -18,9 +16,10 @@ pub fn parse_hex_rva(s: &str) -> Result<u32, String> {
 
 /// Try to read a printable UTF-16LE or ASCII string at `rva` (only in read-only/data sections).
 pub fn try_read_string_at_rva(pe: &Pe64<'_>, rva: u32) -> Option<String> {
-    let sec = pe.sections.iter().find(|s| {
-        rva >= s.virtual_addr && rva < s.virtual_addr + s.raw_size.max(s.virtual_size)
-    })?;
+    let sec = pe
+        .sections
+        .iter()
+        .find(|s| rva >= s.virtual_addr && rva < s.virtual_addr + s.raw_size.max(s.virtual_size))?;
     if sec.name == ".text" || sec.name == ".pdata" || sec.name == ".reloc" {
         return None;
     }
@@ -78,11 +77,7 @@ pub fn try_read_string_at_rva(pe: &Pe64<'_>, rva: u32) -> Option<String> {
 }
 
 /// Extract referenced strings and direct call targets from a `.pdata` function using exact x64 decoding.
-pub fn analyze_fn(
-    pe: &Pe64<'_>,
-    fns: &[RuntimeFn],
-    rva: u32,
-) -> (Option<RuntimeFn>, Vec<String>, Vec<u32>, Vec<u32>) {
+pub fn analyze_fn(pe: &Pe64<'_>, fns: &[RuntimeFn], rva: u32) -> (Option<RuntimeFn>, Vec<String>, Vec<u32>, Vec<u32>) {
     let rf = find_containing_fn(fns, rva);
     let (begin, end) = match &rf {
         Some(f) => (f.begin_rva, f.end_rva),
@@ -213,11 +208,7 @@ pub fn run_disasm(exe_path: &Path, rva: u32, max_insns: usize) -> Result<(), Str
             if tva >= pe.image_base && tva < pe.image_base + pe.size_of_image as u64 {
                 let trva = (tva - pe.image_base) as u32;
                 if let Some(tf) = find_containing_fn(&fns, trva) {
-                    note = format!(
-                        " ; fn 0x{:X} ({}B)",
-                        tf.begin_rva,
-                        tf.end_rva - tf.begin_rva
-                    );
+                    note = format!(" ; fn 0x{:X} ({}B)", tf.begin_rva, tf.end_rva - tf.begin_rva);
                 } else {
                     note = format!(" ; rva 0x{trva:X}");
                 }
@@ -379,8 +370,7 @@ pub fn run_annotate_profile(exe_path: &Path, profile_json: &Path) -> Result<(), 
     let data = fs::read(exe_path).map_err(|e| format!("read {}: {e}", exe_path.display()))?;
     let pe = Pe64::parse(&data)?;
     let fns = pe.runtime_functions();
-    let txt = fs::read_to_string(profile_json)
-        .map_err(|e| format!("read {}: {e}", profile_json.display()))?;
+    let txt = fs::read_to_string(profile_json).map_err(|e| format!("read {}: {e}", profile_json.display()))?;
 
     // Collect all unique 0xXXXXXXXX hex RVAs mentioned in the JSON
     let bytes = txt.as_bytes();
@@ -511,9 +501,33 @@ pub fn run_rip_xref(exe_path: &Path, rvas: &[u32]) -> Result<(), String> {
         // Common RIP-rel opcodes: 8D (LEA), 8B/89 (MOV), 8A/88 (MOV8), 3B/39/38/80/81/83 (CMP), 0F xx, C6/C7, F6/F7, FF (CALL/JMP), 01/03/29/2B
         if !matches!(
             op,
-            0x8D | 0x8B | 0x89 | 0x8A | 0x88 | 0x3B | 0x39 | 0x38 | 0x80 | 0x81 | 0x83
-                | 0xC6 | 0xC7 | 0xF6 | 0xF7 | 0xFF | 0x01 | 0x03 | 0x29 | 0x2B
-                | 0xB6 | 0xB7 | 0xBE | 0xBF | 0x10 | 0x11 | 0x2E | 0x2F
+            0x8D | 0x8B
+                | 0x89
+                | 0x8A
+                | 0x88
+                | 0x3B
+                | 0x39
+                | 0x38
+                | 0x80
+                | 0x81
+                | 0x83
+                | 0xC6
+                | 0xC7
+                | 0xF6
+                | 0xF7
+                | 0xFF
+                | 0x01
+                | 0x03
+                | 0x29
+                | 0x2B
+                | 0xB6
+                | 0xB7
+                | 0xBE
+                | 0xBF
+                | 0x10
+                | 0x11
+                | 0x2E
+                | 0x2F
         ) {
             continue;
         }
@@ -542,7 +556,12 @@ pub fn run_rip_xref(exe_path: &Path, rvas: &[u32]) -> Result<(), String> {
         } else {
             for (hit, rf) in &results[idx] {
                 match rf {
-                    Some(f) => println!("  0x{hit:08X}  in fn [0x{:08X}..0x{:08X}] ({}B)", f.begin_rva, f.end_rva, f.end_rva - f.begin_rva),
+                    Some(f) => println!(
+                        "  0x{hit:08X}  in fn [0x{:08X}..0x{:08X}] ({}B)",
+                        f.begin_rva,
+                        f.end_rva,
+                        f.end_rva - f.begin_rva
+                    ),
                     None => println!("  0x{hit:08X}  (no .pdata fn)"),
                 }
             }

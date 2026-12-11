@@ -48,9 +48,7 @@ fn read_fstring_raw(buf: &[u8], off: &mut usize) -> Result<String, String> {
             .map(|c| u16::from_le_bytes([c[0], c[1]]))
             .collect();
         *off += n;
-        Ok(String::from_utf16_lossy(&u16s)
-            .trim_end_matches('\0')
-            .to_string())
+        Ok(String::from_utf16_lossy(&u16s).trim_end_matches('\0').to_string())
     }
 }
 
@@ -94,8 +92,7 @@ impl PakArchive {
         }
 
         let mut idx = vec![0u8; index_size as usize];
-        f.seek(SeekFrom::Start(index_off))
-            .map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(index_off)).map_err(|e| e.to_string())?;
         f.read_exact(&mut idx).map_err(|e| e.to_string())?;
 
         let mut o = 0usize;
@@ -208,8 +205,7 @@ impl PakArchive {
         // Offset(8) + Size(8) + UncompSize(8) + CompMethod(4) + Hash(20) = 48 bytes,
         // followed by if comp_method != 0: BlockCount(4) + BlockCount * (Start(8)+End(8)),
         // followed by Flags(1) + CompressionBlockSize(4).
-        f.seek(SeekFrom::Start(entry.offset))
-            .map_err(|e| e.to_string())?;
+        f.seek(SeekFrom::Start(entry.offset)).map_err(|e| e.to_string())?;
         let mut hdr = [0u8; 48];
         f.read_exact(&mut hdr).map_err(|e| e.to_string())?;
         let comp_method = u32::from_le_bytes(hdr[24..28].try_into().unwrap());
@@ -267,9 +263,8 @@ mod tests {
 
     #[test]
     fn extract_real_default_scalability_ini_from_pakchunk0() {
-        let pak_path = Path::new(
-            r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk0-WindowsServer.pak",
-        );
+        let pak_path =
+            Path::new(r"C:\Users\Jk101\asa-server\server\ShooterGame\Content\Paks\pakchunk0-WindowsServer.pak");
         if !pak_path.exists() {
             return;
         }

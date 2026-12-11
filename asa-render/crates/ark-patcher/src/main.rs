@@ -2,15 +2,13 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-use ark_patcher::cli::{LaunchMode, USAGE, parse_args, run_cli};
+use ark_patcher::cli::{parse_args, run_cli, LaunchMode, USAGE};
 use std::process::ExitCode;
 
 #[cfg(windows)]
 fn attach_parent_console_if_needed() {
     use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
-    use windows_sys::Win32::System::Console::{
-        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
-    };
+    use windows_sys::Win32::System::Console::{AttachConsole, GetStdHandle, ATTACH_PARENT_PROCESS, STD_OUTPUT_HANDLE};
     unsafe {
         let h = GetStdHandle(STD_OUTPUT_HANDLE);
         if h.is_null() || h == INVALID_HANDLE_VALUE {

@@ -91,10 +91,8 @@ pub struct SpawnFloorMetadata {
 impl SpawnFloorMetadata {
     /// Verified UE 5.8.3 reflection offsets on `ANPCZoneManager` from `asa-sdk`.
     pub const OFF_DEFAULT_FLOORS: usize = SdkNpcZoneManager::DEFAULT_ZONE_SPAWN_VOLUME_FLOORS;
-    pub const OFF_DEFAULT_FLOOR_TAGS: usize =
-        SdkNpcZoneManager::DEFAULT_ZONE_SPAWN_VOLUME_FLOOR_TAGS;
-    pub const OFF_ONLY_ALLOW_ACTOR_TAGS: usize =
-        SdkNpcZoneManager::ONLY_ALLOW_SPAWNING_ON_ACTOR_TAGS;
+    pub const OFF_DEFAULT_FLOOR_TAGS: usize = SdkNpcZoneManager::DEFAULT_ZONE_SPAWN_VOLUME_FLOOR_TAGS;
+    pub const OFF_ONLY_ALLOW_ACTOR_TAGS: usize = SdkNpcZoneManager::ONLY_ALLOW_SPAWNING_ON_ACTOR_TAGS;
     pub const OFF_B_ENABLED: usize = SdkNpcZoneManager::B_ENABLED;
     pub const OFF_B_USES_MANUAL_SPAWNING: usize = SdkNpcZoneManager::B_USES_MANUAL_SPAWNING;
 
@@ -110,15 +108,13 @@ impl SpawnFloorMetadata {
         if !is_range_readable(zone_mgr_ptr, Self::OFF_B_USES_MANUAL_SPAWNING + 8) {
             return;
         }
-        let enabled = unsafe { SdkNpcZoneManager::b_enabled(zone_mgr_ptr as *const u8) }
-            .unwrap_or(false);
+        let enabled = unsafe { SdkNpcZoneManager::b_enabled(zone_mgr_ptr as *const u8) }.unwrap_or(false);
         if !enabled {
             return;
         }
         for arr_off in [Self::OFF_DEFAULT_FLOOR_TAGS, Self::OFF_ONLY_ALLOW_ACTOR_TAGS] {
-            if let Some(arr) = unsafe {
-                asa_sdk::read_field::<asa_sdk::TArrayRaw>(zone_mgr_ptr as *const u8, arr_off)
-            } {
+            if let Some(arr) = unsafe { asa_sdk::read_field::<asa_sdk::TArrayRaw>(zone_mgr_ptr as *const u8, arr_off) }
+            {
                 let count = arr.count.clamp(0, 64) as usize;
                 let data_ptr = arr.data as usize;
                 if count > 0 && valid_ptr(data_ptr) && is_range_readable(data_ptr, count * 8) {
@@ -215,9 +211,7 @@ fn matches_structural_floor_topology(name_lower: &str) -> bool {
         "spawner",
         "zonefloor",
     ];
-    FLOOR_TOPOLOGY_TOKENS
-        .iter()
-        .any(|tok| name_lower.contains(tok))
+    FLOOR_TOPOLOGY_TOKENS.iter().any(|tok| name_lower.contains(tok))
 }
 
 /// Match a partition (its grid name or any of its DataLayers) against reflected `ANPCZoneManager` metadata.
@@ -231,9 +225,7 @@ fn matches_reflected_floor_metadata(p: &PartitionGridDesc, meta: &SpawnFloorMeta
         if grid_lower.contains(&n) {
             return true;
         }
-        p.data_layers
-            .iter()
-            .any(|dl| dl.to_ascii_lowercase().contains(&n))
+        p.data_layers.iter().any(|dl| dl.to_ascii_lowercase().contains(&n))
     };
 
     meta.floor_tags.iter().any(|t| check_needle(t))
@@ -295,10 +287,7 @@ pub fn select_spawn_floor_partitions(
 
             // 4. Compact non-cosmetic grid coexisting with a massive bulk foliage/prop grid
             //    (e.g. a map that names its floor partition `Floor_0` or `BaseCollision` alongside `MainGrid`).
-            if has_bulk_prop_grid
-                && p.spatial_cell_count > 0
-                && p.spatial_cell_count <= COMPACT_FLOOR_GRID_MAX_CELLS
-            {
+            if has_bulk_prop_grid && p.spatial_cell_count > 0 && p.spatial_cell_count <= COMPACT_FLOOR_GRID_MAX_CELLS {
                 return PartitionDecision {
                     grid_name: p.grid_name.clone(),
                     keep: true,
@@ -365,16 +354,10 @@ struct TFunctionRef {
 }
 
 type FnUpdateStreamingInternal = unsafe extern "C" fn(state: usize, out_params: usize);
-type FnHashSetForEachStreamingData =
-    unsafe extern "C" fn(runtime_hash: usize, callback_ref: *const TFunctionRef);
-type FnForEachCellsSources = unsafe extern "C" fn(
-    runtime_hash: usize,
-    sources: usize,
-    callback_ref: *const TFunctionRef,
-    query_ctx: usize,
-);
-type FnSourcesCallback =
-    unsafe extern "C" fn(storage: usize, cell_ptr: *const usize, target_state: *const u8) -> u8;
+type FnHashSetForEachStreamingData = unsafe extern "C" fn(runtime_hash: usize, callback_ref: *const TFunctionRef);
+type FnForEachCellsSources =
+    unsafe extern "C" fn(runtime_hash: usize, sources: usize, callback_ref: *const TFunctionRef, query_ctx: usize);
+type FnSourcesCallback = unsafe extern "C" fn(storage: usize, cell_ptr: *const usize, target_state: *const u8) -> u8;
 
 struct CollectedPartition {
     desc: PartitionGridDesc,
@@ -407,8 +390,7 @@ unsafe extern "C" fn collect_streaming_data_cb(storage: usize, data_ptr: usize) 
     collector.total_cells += spatial_num + non_spatial_num;
 
     let mut cells = Vec::new();
-    if spatial_num > 0 && valid_ptr(spatial_ptr) && is_range_readable(spatial_ptr, spatial_num * 8)
-    {
+    if spatial_num > 0 && valid_ptr(spatial_ptr) && is_range_readable(spatial_ptr, spatial_num * 8) {
         cells.reserve(spatial_num);
         for i in 0..spatial_num {
             let cell = unsafe { *((spatial_ptr + i * 8) as *const usize) };
@@ -452,9 +434,8 @@ unsafe fn get_or_collect_floor_cells(runtime_hash: usize) -> Vec<usize> {
     };
 
     if exe_base != 0 && valid_ptr(runtime_hash) {
-        let for_each_data: FnHashSetForEachStreamingData = unsafe {
-            std::mem::transmute(exe_base + funcs::WP_HASHSET_FOR_EACH_STREAMING_DATA as usize)
-        };
+        let for_each_data: FnHashSetForEachStreamingData =
+            unsafe { std::mem::transmute(exe_base + funcs::WP_HASHSET_FOR_EACH_STREAMING_DATA as usize) };
         let fref = TFunctionRef {
             callable: collect_streaming_data_cb as *const () as usize,
             storage: (&mut collector as *mut StreamingDataCollector) as usize,
@@ -467,11 +448,7 @@ unsafe fn get_or_collect_floor_cells(runtime_hash: usize) -> Vec<usize> {
         .ok()
         .and_then(|g| g.clone())
         .unwrap_or_default();
-    let descs: Vec<PartitionGridDesc> = collector
-        .partitions
-        .iter()
-        .map(|p| p.desc.clone())
-        .collect();
+    let descs: Vec<PartitionGridDesc> = collector.partitions.iter().map(|p| p.desc.clone()).collect();
     let (decisions, used_fallback) = select_spawn_floor_partitions(&descs, &floor_meta);
 
     let mut kept_cells: Vec<usize> = Vec::with_capacity(64);
@@ -479,11 +456,7 @@ unsafe fn get_or_collect_floor_cells(runtime_hash: usize) -> Vec<usize> {
     for (part, dec) in collector.partitions.iter().zip(decisions.iter()) {
         grids_summary.push(format!(
             "{}(spatial={},always={},keep={},reason={:?})",
-            part.desc.grid_name,
-            part.desc.spatial_cell_count,
-            part.desc.non_spatial_cell_count,
-            dec.keep,
-            dec.reason,
+            part.desc.grid_name, part.desc.spatial_cell_count, part.desc.non_spatial_cell_count, dec.keep, dec.reason,
         ));
         if dec.keep {
             kept_cells.extend_from_slice(&part.spatial_cells);
@@ -502,8 +475,7 @@ unsafe fn get_or_collect_floor_cells(runtime_hash: usize) -> Vec<usize> {
 
     let result = kept_cells.clone();
     if let Ok(mut g) = FLOOR_CELL_CACHE.lock() {
-        g.get_or_insert_with(HashMap::new)
-            .insert(runtime_hash, kept_cells);
+        g.get_or_insert_with(HashMap::new).insert(runtime_hash, kept_cells);
     }
     result
 }
@@ -514,11 +486,7 @@ struct PlayerCellCounter {
     emitted: u64,
 }
 
-unsafe extern "C" fn count_player_cells_cb(
-    storage: usize,
-    cell_ptr: *const usize,
-    target_state: *const u8,
-) -> u8 {
+unsafe extern "C" fn count_player_cells_cb(storage: usize, cell_ptr: *const usize, target_state: *const u8) -> u8 {
     let ctr = unsafe { &mut *(storage as *mut PlayerCellCounter) };
     ctr.emitted += 1;
     unsafe { (ctr.orig_cb)(ctr.orig_storage, cell_ptr, target_state) }
@@ -573,10 +541,7 @@ unsafe extern "C" fn hook_for_each_streaming_cells_sources(
         }
     }
 
-    if !FLOOR_ALWAYS_LOADED.load(Ordering::Relaxed)
-        || !valid_ptr(runtime_hash)
-        || callback_ref.is_null()
-    {
+    if !FLOOR_ALWAYS_LOADED.load(Ordering::Relaxed) || !valid_ptr(runtime_hash) || callback_ref.is_null() {
         return;
     }
 
@@ -608,18 +573,11 @@ unsafe extern "C" fn hook_for_each_streaming_cells_sources(
 unsafe extern "C" fn hook_update_streaming_state_internal(state: usize, out_params: usize) {
     STAT_UPDATE_CALLS.fetch_add(1, Ordering::Relaxed);
 
-    if FLOOR_ALWAYS_LOADED.load(Ordering::Relaxed)
-        && valid_ptr(state)
-        && is_range_readable(state, 0x20)
-    {
+    if FLOOR_ALWAYS_LOADED.load(Ordering::Relaxed) && valid_ptr(state) && is_range_readable(state, 0x20) {
         let is_server = unsafe { *((state + 0x11) as *const u8) };
         let server_stream = unsafe { *((state + 0x13) as *const u8) };
         let runtime_hash = unsafe { *((state + 0x08) as *const usize) };
-        if is_server != 0
-            && server_stream != 0
-            && valid_ptr(runtime_hash)
-            && is_range_readable(runtime_hash, 0x20)
-        {
+        if is_server != 0 && server_stream != 0 && valid_ptr(runtime_hash) && is_range_readable(runtime_hash, 0x20) {
             let vt = unsafe { *(runtime_hash as *const usize) };
             if valid_ptr(vt) {
                 let should_hook = if let Ok(mut g) = HOOKED_VTABLES.lock() {
@@ -766,8 +724,7 @@ pub fn install(h: &HostApi) {
     }
 
     let wp_disabled = std::env::var("ASA_NO_WP_STREAMING").ok().as_deref() == Some("1");
-    let floor_disabled =
-        std::env::var("ASA_NO_LANDSCAPE_ALWAYS_LOADED").ok().as_deref() == Some("1");
+    let floor_disabled = std::env::var("ASA_NO_LANDSCAPE_ALWAYS_LOADED").ok().as_deref() == Some("1");
 
     if wp_disabled || floor_disabled {
         FLOOR_ALWAYS_LOADED.store(false, Ordering::Release);
@@ -835,11 +792,13 @@ mod tests {
             grid("MainGrid", 2306, 12, &["MainMap_Near", "MainMap_Far"], false),
             grid("HLOD0_MainGrid", 180, 0, &[], false),
         ];
-        let (decisions, fallback) =
-            select_spawn_floor_partitions(&partitions, &SpawnFloorMetadata::default());
+        let (decisions, fallback) = select_spawn_floor_partitions(&partitions, &SpawnFloorMetadata::default());
         assert!(!fallback);
         assert!(decisions[0].keep, "TheIsland LandscapeGrid must be preserved");
-        assert!(!decisions[1].keep, "TheIsland bulk MainGrid foliage must stay streamed out");
+        assert!(
+            !decisions[1].keep,
+            "TheIsland bulk MainGrid foliage must stay streamed out"
+        );
         assert!(!decisions[2].keep, "HLOD grid must stay streamed out");
     }
 
@@ -860,7 +819,10 @@ mod tests {
         assert!(!fallback);
         assert!(decisions[0].keep, "Aberration cave mesh grid must be preserved");
         assert_eq!(decisions[0].reason, Some(PartitionKeepReason::ReflectedFloorMetadata));
-        assert!(decisions[1].keep, "Aberration subterranean floor grid must be preserved");
+        assert!(
+            decisions[1].keep,
+            "Aberration subterranean floor grid must be preserved"
+        );
         assert!(!decisions[2].keep, "bulk foliage decor grid stays streamed out");
         assert!(!decisions[3].keep, "HLOD grid stays streamed out");
     }
@@ -880,7 +842,10 @@ mod tests {
         };
         let (ext_dec, ext_fb) = select_spawn_floor_partitions(&ext_parts, &ext_meta);
         assert!(!ext_fb);
-        assert!(ext_dec[0].keep, "Extinction Sanctuary building floors must be preserved");
+        assert!(
+            ext_dec[0].keep,
+            "Extinction Sanctuary building floors must be preserved"
+        );
         assert!(ext_dec[1].keep, "Extinction Wasteland terrain must be preserved");
         assert!(!ext_dec[2].keep, "Extinction bulk props grid stays streamed out");
 
@@ -908,9 +873,11 @@ mod tests {
             grid("FutureDLC_MainGrid", 640, 4, &[], false),
             grid("HLOD0_FutureDLC", 80, 0, &[], false),
         ];
-        let (decisions, fallback) =
-            select_spawn_floor_partitions(&partitions, &SpawnFloorMetadata::default());
-        assert!(fallback, "single-grid unfamiliar map must activate zero-starvation fallback");
+        let (decisions, fallback) = select_spawn_floor_partitions(&partitions, &SpawnFloorMetadata::default());
+        assert!(
+            fallback,
+            "single-grid unfamiliar map must activate zero-starvation fallback"
+        );
         assert!(decisions[0].keep);
         assert_eq!(decisions[0].reason, Some(PartitionKeepReason::ZeroStarvationFallback));
         assert!(!decisions[1].keep, "HLOD stays excluded even in fallback");

@@ -165,7 +165,10 @@ fn scan_fn_globals_and_calls(pe: &Pe64<'_>, rf: &RuntimeFn) -> (Vec<u32>, Vec<u3
             }
         }
     }
-    (globals.into_iter().take(12).collect(), calls.into_iter().take(12).collect())
+    (
+        globals.into_iter().take(12).collect(),
+        calls.into_iter().take(12).collect(),
+    )
 }
 
 fn find_string_containing_rvas(pe: &Pe64<'_>, substr: &str, wide: bool, limit: usize) -> Vec<(u32, String)> {
@@ -236,9 +239,17 @@ pub fn run_recon(exe_path: &Path) -> Result<(), String> {
 
     println!("=== PE64 HEADER ===");
     println!("Path:           {}", exe_path.display());
-    println!("FileSize:       {} bytes ({:.2} MB)", data.len(), data.len() as f64 / (1024.0 * 1024.0));
+    println!(
+        "FileSize:       {} bytes ({:.2} MB)",
+        data.len(),
+        data.len() as f64 / (1024.0 * 1024.0)
+    );
     println!("ImageBase:      0x{:016X}", pe.image_base);
-    println!("SizeOfImage:    0x{:X} ({:.2} MB)", pe.size_of_image, pe.size_of_image as f64 / (1024.0 * 1024.0));
+    println!(
+        "SizeOfImage:    0x{:X} ({:.2} MB)",
+        pe.size_of_image,
+        pe.size_of_image as f64 / (1024.0 * 1024.0)
+    );
     println!("TimeDateStamp:  0x{:08X} ({})", pe.timestamp, pe.timestamp);
     println!("EntryPointRVA:  0x{:X}", pe.entry_point_rva);
     println!("RuntimeFns:     {} (.pdata entries)", fns.len());
@@ -282,7 +293,14 @@ pub fn run_recon(exe_path: &Path) -> Result<(), String> {
     }
     sibling_dlls.sort();
     sibling_pdbs.sort();
-    println!("  Sibling PDBs on disk: {}", if sibling_pdbs.is_empty() { "NONE".to_string() } else { format!("{sibling_pdbs:?}") });
+    println!(
+        "  Sibling PDBs on disk: {}",
+        if sibling_pdbs.is_empty() {
+            "NONE".to_string()
+        } else {
+            format!("{sibling_pdbs:?}")
+        }
+    );
     println!("  Sibling DLLs/EXEs in Win64 ({}):", sibling_dlls.len());
     for (n, sz) in &sibling_dlls {
         println!("    {:44} {:8.2} MB", n, *sz as f64 / (1024.0 * 1024.0));
@@ -321,7 +339,14 @@ pub fn run_recon(exe_path: &Path) -> Result<(), String> {
 
     // UE5 version & build markers
     println!("\n=== ENGINE VERSION & BUILD MARKERS ===");
-    for pat in ["++UE5+Release-", "++UE5+", "++ARK", "EngineVersion", "BuildVersion", "ShooterGame"] {
+    for pat in [
+        "++UE5+Release-",
+        "++UE5+",
+        "++ARK",
+        "EngineVersion",
+        "BuildVersion",
+        "ShooterGame",
+    ] {
         let wide = encode_utf16le(pat);
         let mut seen = BTreeSet::new();
         for off in find_all_bytes(&data, &wide, 12) {
@@ -344,25 +369,70 @@ pub fn run_recon(exe_path: &Path) -> Result<(), String> {
     // Subsystems & Allocators
     println!("\n=== ALLOCATOR / PHYSICS / NET / ANTICHEAT SIGNATURES ===");
     let probes = [
-        ("Allocators", &[
-            "FMallocMimalloc", "FMallocBinned2", "FMallocBinned3", "FMallocTBB", "FMallocAnsi",
-            "FMallocStomp", "mimalloc", "tbbmalloc", "MallocBinned2", "MallocBinned3",
-            "ForceAnsiMalloc", "ForceMimalloc", "UseBinned3",
-        ][..]),
-        ("Physics", &[
-            "FChaosScene", "PBDRigidsSolver", "ChaosSolvers", "PhysX", "PxScene",
-            "Chaos.Solver", "p.Chaos.", "bEnableChaos",
-        ][..]),
-        ("Networking & Replication", &[
-            "UIris", "ReplicationGraph", "UReplicationGraph", "UNetDriver", "NetServerMaxTickRate",
-            "EOSSDK", "OnlineSubsystemEOS", "PlayFab", "SteamSockets", "BattlEye", "CrashReportClient",
-            "ReplicationSystem", "bUseIrisReplication",
-        ][..]),
-        ("WorldPartition & Save", &[
-            "WorldPartition", "UWorldPartition", "SaveWorld", "LoadWorld", "CollectGarbage",
-            "IncrementalPurgeGarbage", "FAsyncLoadingThread2", "IoDispatcher", "FZenLoader",
-            "TheIsland_WP",
-        ][..]),
+        (
+            "Allocators",
+            &[
+                "FMallocMimalloc",
+                "FMallocBinned2",
+                "FMallocBinned3",
+                "FMallocTBB",
+                "FMallocAnsi",
+                "FMallocStomp",
+                "mimalloc",
+                "tbbmalloc",
+                "MallocBinned2",
+                "MallocBinned3",
+                "ForceAnsiMalloc",
+                "ForceMimalloc",
+                "UseBinned3",
+            ][..],
+        ),
+        (
+            "Physics",
+            &[
+                "FChaosScene",
+                "PBDRigidsSolver",
+                "ChaosSolvers",
+                "PhysX",
+                "PxScene",
+                "Chaos.Solver",
+                "p.Chaos.",
+                "bEnableChaos",
+            ][..],
+        ),
+        (
+            "Networking & Replication",
+            &[
+                "UIris",
+                "ReplicationGraph",
+                "UReplicationGraph",
+                "UNetDriver",
+                "NetServerMaxTickRate",
+                "EOSSDK",
+                "OnlineSubsystemEOS",
+                "PlayFab",
+                "SteamSockets",
+                "BattlEye",
+                "CrashReportClient",
+                "ReplicationSystem",
+                "bUseIrisReplication",
+            ][..],
+        ),
+        (
+            "WorldPartition & Save",
+            &[
+                "WorldPartition",
+                "UWorldPartition",
+                "SaveWorld",
+                "LoadWorld",
+                "CollectGarbage",
+                "IncrementalPurgeGarbage",
+                "FAsyncLoadingThread2",
+                "IoDispatcher",
+                "FZenLoader",
+                "TheIsland_WP",
+            ][..],
+        ),
     ];
     for (group, needles) in probes {
         println!("  [{group}]");
@@ -458,7 +528,10 @@ pub fn run_recon(exe_path: &Path) -> Result<(), String> {
                     c_str.join(",")
                 );
             } else {
-                println!("    str=0x{:X} \"{}\" <- code=0x{:X} (no .pdata fn)", str_rva, preview, code_rva);
+                println!(
+                    "    str=0x{:X} \"{}\" <- code=0x{:X} (no .pdata fn)",
+                    str_rva, preview, code_rva
+                );
             }
         }
     }

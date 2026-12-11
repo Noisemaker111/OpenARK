@@ -8,8 +8,7 @@ use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use crate::win32::{
-    FlushInstructionCache, GetCurrentProcess, GetModuleHandleW, PAGE_EXECUTE_READWRITE,
-    VirtualProtect,
+    FlushInstructionCache, GetCurrentProcess, GetModuleHandleW, PAGE_EXECUTE_READWRITE, VirtualProtect,
 };
 
 /// Verified PE64 identity of `ArkAscended.exe` (Steam BuildID 26821536, ARK 98.15, UE 5.8.3).
@@ -339,9 +338,7 @@ fn verify_pe64_identity(base: usize) -> bool {
         let ts = u32::from_le_bytes(pe[8..12].try_into().unwrap());
         let ep = u32::from_le_bytes(pe[0x28..0x2C].try_into().unwrap());
         let img_size = u32::from_le_bytes(pe[0x50..0x54].try_into().unwrap());
-        ts == CLIENT_EXPECTED_TIMESTAMP
-            && img_size == CLIENT_EXPECTED_IMAGE_SIZE
-            && ep == CLIENT_EXPECTED_ENTRY_RVA
+        ts == CLIENT_EXPECTED_TIMESTAMP && img_size == CLIENT_EXPECTED_IMAGE_SIZE && ep == CLIENT_EXPECTED_ENTRY_RVA
     }
 }
 
@@ -356,15 +353,7 @@ unsafe fn apply_byte_patch(base: usize, spec: &ClientBytePatch) -> bool {
         return false;
     }
     let mut old_prot = 0u32;
-    if unsafe {
-        VirtualProtect(
-            target as *const c_void,
-            len,
-            PAGE_EXECUTE_READWRITE,
-            &mut old_prot,
-        )
-    } == 0
-    {
+    if unsafe { VirtualProtect(target as *const c_void, len, PAGE_EXECUTE_READWRITE, &mut old_prot) } == 0 {
         return false;
     }
     unsafe {
@@ -442,12 +431,7 @@ mod tests {
         assert_eq!(ALL_CLIENT_BYTE_PATCHES.len(), 18);
         for p in ALL_CLIENT_BYTE_PATCHES {
             assert!(!p.expected.is_empty(), "{} empty", p.name);
-            assert_eq!(
-                p.expected.len(),
-                p.replacement.len(),
-                "{} len mismatch",
-                p.name
-            );
+            assert_eq!(p.expected.len(), p.replacement.len(), "{} len mismatch", p.name);
             assert_ne!(p.expected, p.replacement, "{} is a no-op", p.name);
         }
     }
@@ -466,19 +450,15 @@ mod tests {
         assert!(def.disable_shader_preload);
         assert!(!def.enhanced_barriers);
 
-        let opt_eb = MemFixConfig::from_env_fn(|k| {
-            (k == "ASA_D3D12_ENHANCED_BARRIERS").then(|| "1".into())
-        });
+        let opt_eb = MemFixConfig::from_env_fn(|k| (k == "ASA_D3D12_ENHANCED_BARRIERS").then(|| "1".into()));
         assert!(opt_eb.enabled);
         assert!(opt_eb.enhanced_barriers);
 
-        let keep_preload =
-            MemFixConfig::from_env_fn(|k| (k == "ASA_SHADER_PRELOAD").then(|| "1".into()));
+        let keep_preload = MemFixConfig::from_env_fn(|k| (k == "ASA_SHADER_PRELOAD").then(|| "1".into()));
         assert!(keep_preload.enabled);
         assert!(!keep_preload.disable_shader_preload);
 
-        let keep_ffx =
-            MemFixConfig::from_env_fn(|k| (k == "ASA_SKIP_AMD_FFX").then(|| "0".into()));
+        let keep_ffx = MemFixConfig::from_env_fn(|k| (k == "ASA_SKIP_AMD_FFX").then(|| "0".into()));
         assert!(keep_ffx.enabled);
         assert!(!keep_ffx.skip_amd_ffx);
     }

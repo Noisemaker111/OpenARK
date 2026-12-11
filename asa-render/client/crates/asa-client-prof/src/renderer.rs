@@ -14,19 +14,17 @@ use ark_ue_bridge::hooks::{
     ENGINE_GET_CURRENT_PLAY_WORLD, RENDERER_BEGIN_VIEW_FAMILY, RENDERER_PER_FRAME_CLEANUP_IF_SKIP,
 };
 use ark_ue_bridge::host_abi::{
-    ASA_ENGINE_FLAVOR, ArkHostConfigC, CameraSnapshot, HOST_ABI_VERSION, HOST_LIVE_INGRESS,
-    HostTelemetry, LiveWorldSubmission,
+    ASA_ENGINE_FLAVOR, ArkHostConfigC, CameraSnapshot, HOST_ABI_VERSION, HOST_LIVE_INGRESS, HostTelemetry,
+    LiveWorldSubmission,
 };
 use ark_ue_bridge::live_scene::{ComponentClasses, LiveSceneScratch};
 use ark_ue_bridge::{
-    ALL_HOOKS, ARK_CLIENT_98_15, CLIENT_98_15_LAYOUT, MemoryReader, RawProcessMemory, SubsystemId,
-    globals, verify_pe64_file,
+    ALL_HOOKS, ARK_CLIENT_98_15, CLIENT_98_15_LAYOUT, MemoryReader, RawProcessMemory, SubsystemId, globals,
+    verify_pe64_file,
 };
 
 use crate::cutover::{self, ArkHostInteropDescC};
-use crate::host_abi::{
-    ClientHostApi, LiveCutoverAuditPod, RENDERER_HOST_ABI_VERSION, parity_audit_out_path,
-};
+use crate::host_abi::{ClientHostApi, LiveCutoverAuditPod, RENDERER_HOST_ABI_VERSION, parity_audit_out_path};
 use crate::opt_registry::{self, ids::RENDERER_3D};
 
 const _: () = {
@@ -41,23 +39,11 @@ const GGAME_THREAD_ID: u64 = 0x0DEA_910C;
 // UTexture2D inline mips) at verified ArkAscended.exe 98.15 sites.
 const RETAIN_MESH_CPU: &[(u32, &[u8], &[u8])] = &[
     // Inline static LOD: FPositionVertexBuffer::Serialize (bNeedsCPUAccess = 1)
-    (
-        0x0364_331A,
-        &[0x45, 0x0F, 0xB6, 0xC6],
-        &[0x41, 0xB0, 0x01, 0x90],
-    ),
+    (0x0364_331A, &[0x45, 0x0F, 0xB6, 0xC6], &[0x41, 0xB0, 0x01, 0x90]),
     // Inline static LOD: FStaticMeshVertexBuffer::Serialize (normals + UVs, bNeedsCPUAccess = 1)
-    (
-        0x0364_3326,
-        &[0x45, 0x0F, 0xB6, 0xC6],
-        &[0x41, 0xB0, 0x01, 0x90],
-    ),
+    (0x0364_3326, &[0x45, 0x0F, 0xB6, 0xC6], &[0x41, 0xB0, 0x01, 0x90]),
     // Inline static LOD: FRawStaticIndexBuffer::Serialize (bNeedsCPUAccess = 1)
-    (
-        0x0364_3353,
-        &[0x45, 0x0F, 0xB6, 0xC6],
-        &[0x41, 0xB0, 0x01, 0x90],
-    ),
+    (0x0364_3353, &[0x45, 0x0F, 0xB6, 0xC6], &[0x41, 0xB0, 0x01, 0x90]),
     // Streamed static LOD: FPositionVertexBuffer::AllocateData (bNeedsCPUAccess = 1)
     (0x0364_743F, &[0x33, 0xD2], &[0xB2, 0x01]),
     // Streamed static LOD: FStaticMeshVertexBuffer::AllocateData (normals + UVs, bNeedsCPUAccess = 1)
@@ -66,11 +52,7 @@ const RETAIN_MESH_CPU: &[(u32, &[u8], &[u8])] = &[
     (0x0364_766A, &[0x45, 0x33, 0xC0], &[0x41, 0xB0, 0x01]),
     // Skeletal LOD (inline): bNeedsCPUAccess = 1
     (0x0357_9CF1, &[0x45, 0x32, 0xED], &[0x41, 0xB5, 0x01]),
-    (
-        0x0357_9CFB,
-        &[0x44, 0x0F, 0xB6, 0xE8],
-        &[0x41, 0xB5, 0x01, 0x90],
-    ),
+    (0x0357_9CFB, &[0x44, 0x0F, 0xB6, 0xE8], &[0x41, 0xB5, 0x01, 0x90]),
     // Skeletal LOD (streamed): SerializeStreamedData bNeedsCPUAccess = 1 (xor cl,cl -> mov cl,1)
     (0x029F_69FE, &[0x32, 0xC9], &[0xB1, 0x01]),
     // UTexture2D inline mips (HeightmapTexture + albedo tail mips): FBulkData::GetCopy bDiscardInternalCopy = 0
@@ -101,8 +83,7 @@ type Observe = unsafe extern "system" fn(*mut c_void);
 type CutoverDecide = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> u8;
 type PerFrameCleanup = unsafe extern "system" fn(*mut c_void);
 type SetObserver = unsafe extern "C" fn(*const AtomicUsize, usize, Option<Observe>) -> i32;
-type SetCutover =
-    unsafe extern "C" fn(*const AtomicUsize, usize, usize, Option<CutoverDecide>) -> i32;
+type SetCutover = unsafe extern "C" fn(*const AtomicUsize, usize, usize, Option<CutoverDecide>) -> i32;
 type Create = unsafe extern "C" fn(*const ArkHostConfigC, *mut Handle) -> i32;
 type Toggle = unsafe extern "C" fn(Handle, u8, u8) -> i32;
 type Submit = unsafe extern "C" fn(Handle, *const LiveWorldSubmission) -> i32;
@@ -111,8 +92,7 @@ type Destroy = unsafe extern "C" fn(Handle) -> i32;
 type ConfigureInterop = unsafe extern "C" fn(Handle, *const ArkHostInteropDescC) -> i32;
 type TeardownInterop = unsafe extern "C" fn(Handle) -> i32;
 type QueryVkLuid = unsafe extern "C" fn(Handle, *mut u64) -> i32;
-type RenderInteropFrame =
-    unsafe extern "C" fn(Handle, u32, u64, u64, *mut HostTelemetry) -> i32;
+type RenderInteropFrame = unsafe extern "C" fn(Handle, u32, u64, u64, *mut HostTelemetry) -> i32;
 type UpdateCamera = unsafe extern "C" fn(Handle, *const CameraSnapshot, f64) -> i32;
 type SetCutoverAudit = unsafe extern "C" fn(Handle, *const LiveCutoverAuditPod) -> i32;
 type DumpParityAudit = unsafe extern "C" fn(Handle, *const u8, usize) -> i32;
@@ -139,10 +119,7 @@ impl Library {
         // Resolve the named file and its dependencies in its own directory and System32.
         let module = unsafe { LoadLibraryExW(wide.as_ptr(), null_mut(), 0x0100 | 0x0800) };
         if module.is_null() {
-            return Err(format!(
-                "LoadLibraryExW failed: {}",
-                std::io::Error::last_os_error()
-            ));
+            return Err(format!("LoadLibraryExW failed: {}", std::io::Error::last_os_error()));
         }
         Ok(Self(module))
     }
@@ -150,10 +127,7 @@ impl Library {
     fn symbol(&self, name: &CStr) -> Result<*const c_void, String> {
         let ptr = unsafe { GetProcAddress(self.0, name.as_ptr().cast()) };
         if ptr.is_null() {
-            Err(format!(
-                "missing renderer export {}",
-                name.to_string_lossy()
-            ))
+            Err(format!("missing renderer export {}", name.to_string_lossy()))
         } else {
             Ok(ptr)
         }
@@ -196,17 +170,12 @@ impl RendererHost {
             unsafe { std::mem::transmute(library.symbol(c"ark_host_abi_version")?) };
         let actual = unsafe { version() };
         if actual != HOST_ABI_VERSION {
-            return Err(format!(
-                "renderer ABI {actual}, expected {HOST_ABI_VERSION}"
-            ));
+            return Err(format!("renderer ABI {actual}, expected {HOST_ABI_VERSION}"));
         }
         let create: Create = unsafe { std::mem::transmute(library.symbol(c"ark_host_create")?) };
-        let toggle: Toggle =
-            unsafe { std::mem::transmute(library.symbol(c"ark_host_toggle_subsystem")?) };
-        let submit: Submit =
-            unsafe { std::mem::transmute(library.symbol(c"ark_host_submit_world")?) };
-        let render: Render =
-            unsafe { std::mem::transmute(library.symbol(c"ark_host_render_frame")?) };
+        let toggle: Toggle = unsafe { std::mem::transmute(library.symbol(c"ark_host_toggle_subsystem")?) };
+        let submit: Submit = unsafe { std::mem::transmute(library.symbol(c"ark_host_submit_world")?) };
+        let render: Render = unsafe { std::mem::transmute(library.symbol(c"ark_host_render_frame")?) };
         let destroy: Destroy = unsafe { std::mem::transmute(library.symbol(c"ark_host_destroy")?) };
         library.symbol(c"ark_host_get_telemetry")?;
 
@@ -405,8 +374,7 @@ impl RenderWorker {
             .name("asa-live-renderer".into())
             .spawn(move || {
                 while let Ok(mut observation) = requests.recv() {
-                    observation.render_rc =
-                        unsafe { (host.render)(host.handle, &mut observation.telemetry) };
+                    observation.render_rc = unsafe { (host.render)(host.handle, &mut observation.telemetry) };
                     observation.pass_gpu_ms = host.last_pass_gpu_ms();
                     if results.try_send(observation).is_err() {
                         break;
@@ -423,14 +391,7 @@ impl RenderWorker {
     }
 
     fn request(&mut self, observation: Observation) -> bool {
-        if self.in_flight
-            || self
-                .requests
-                .as_ref()
-                .unwrap()
-                .try_send(observation)
-                .is_err()
-        {
+        if self.in_flight || self.requests.as_ref().unwrap().try_send(observation).is_err() {
             return false;
         }
         self.in_flight = true;
@@ -517,12 +478,7 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
     if unsafe { GetModuleHandleExW(0x4 | 0x2, host.log as *const u16, &mut loader) } == 0 {
         return Err("client loader module unavailable".into());
     }
-    let entry = unsafe {
-        GetProcAddress(
-            loader,
-            c"asa_client_set_view_family_observer".as_ptr().cast(),
-        )
-    };
+    let entry = unsafe { GetProcAddress(loader, c"asa_client_set_view_family_observer".as_ptr().cast()) };
     if entry.is_null() {
         return Err("client loader lacks the view-family observer export".into());
     }
@@ -556,9 +512,7 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
                 )
             };
             if rc != 0 {
-                return Err(format!(
-                    "mesh CPU retention patch at {rva:#x} returned {rc}"
-                ));
+                return Err(format!("mesh CPU retention patch at {rva:#x} returned {rc}"));
             }
         }
     }
@@ -570,12 +524,7 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
     }
     let mut cutover_register: Option<SetCutover> = None;
     if cutover::is_process_opted_in() {
-        let cutover_entry = unsafe {
-            GetProcAddress(
-                loader,
-                c"asa_client_set_view_family_cutover".as_ptr().cast(),
-            )
-        };
+        let cutover_entry = unsafe { GetProcAddress(loader, c"asa_client_set_view_family_cutover".as_ptr().cast()) };
         if cutover_entry.is_null() {
             return Err("client loader lacks asa_client_set_view_family_cutover export".into());
         }
@@ -654,13 +603,8 @@ fn sync_toggle(installed: &mut Installed, enabled: bool) -> bool {
     if installed.host_enabled == enabled {
         return true;
     }
-    let rc = unsafe {
-        (installed.host.toggle)(
-            installed.host.handle,
-            SubsystemId::Renderer3D as u8,
-            u8::from(enabled),
-        )
-    };
+    let rc =
+        unsafe { (installed.host.toggle)(installed.host.handle, SubsystemId::Renderer3D as u8, u8::from(enabled)) };
     if rc == 0 {
         installed.host_enabled = enabled;
         if !enabled {
@@ -680,11 +624,7 @@ fn sync_toggle(installed: &mut Installed, enabled: bool) -> bool {
 
 /// Fast (<2 us) camera extraction directly from `FSceneViewFamily` using ASA 98.15 verified offsets
 /// (`live_scene.rs`) so incremental World Partition discovery frames keep UE5 3D 100% skipped!
-fn read_family_camera_fast(
-    reader: &RawProcessMemory,
-    family: u64,
-    world: u64,
-) -> Option<(CameraSnapshot, f64)> {
+fn read_family_camera_fast(reader: &RawProcessMemory, family: u64, world: u64) -> Option<(CameraSnapshot, f64)> {
     const FAMILY_VIEWS: u64 = 0x08;
     const FAMILY_SCENE: u64 = 0x40;
     const VIEW_MATRICES: u64 = 0x3C0;
@@ -760,10 +700,7 @@ unsafe extern "system" fn decide_cutover(
         return 0;
     };
     let reader = RawProcessMemory;
-    if reader
-        .read_i32(installed.base + GGAME_THREAD_ID)
-        .map(|tid| tid as u32)
-        != Some(unsafe { GetCurrentThreadId() })
+    if reader.read_i32(installed.base + GGAME_THREAD_ID).map(|tid| tid as u32) != Some(unsafe { GetCurrentThreadId() })
     {
         return 0;
     }
@@ -787,11 +724,7 @@ unsafe extern "system" fn decide_cutover(
     0
 }
 
-fn capture_for_cutover(
-    installed: &mut Installed,
-    reader: &RawProcessMemory,
-    family: u64,
-) -> bool {
+fn capture_for_cutover(installed: &mut Installed, reader: &RawProcessMemory, family: u64) -> bool {
     let start = Instant::now();
     let Some(engine) = reader
         .read_u64(installed.base + u64::from(globals::GENGINE_RVA))
@@ -799,11 +732,8 @@ fn capture_for_cutover(
     else {
         return false;
     };
-    let get_world: GetWorld = unsafe {
-        std::mem::transmute(
-            (installed.base + u64::from(ENGINE_GET_CURRENT_PLAY_WORLD.rva)) as usize,
-        )
-    };
+    let get_world: GetWorld =
+        unsafe { std::mem::transmute((installed.base + u64::from(ENGINE_GET_CURRENT_PLAY_WORLD.rva)) as usize) };
     let world = unsafe { get_world(engine) };
     if world == 0 {
         installed.last_world = 0;
@@ -823,8 +753,7 @@ fn capture_for_cutover(
     let extract_ms = start.elapsed().as_secs_f64() * 1000.0;
     if installed.scratch.topology_rebuilt || matches!(snapshot, Err("discovering_scene")) {
         installed.extraction.discovery_frames += 1;
-        installed.extraction.discovery_max_ms =
-            installed.extraction.discovery_max_ms.max(extract_ms);
+        installed.extraction.discovery_max_ms = installed.extraction.discovery_max_ms.max(extract_ms);
     } else if snapshot.is_ok() {
         installed.extraction.steady_frames += 1;
         installed.extraction.steady_sum_ms += extract_ms;
@@ -834,10 +763,7 @@ fn capture_for_cutover(
         // World Partition incremental discovery in progress: if we already submitted a valid
         // snapshot for this exact `UWorld`, push ONLY the fresh camera (<2 us) and keep UE5's
         // 20.6 ms 3D renderer 100% skipped instead of falling back to stock UE5!
-        if matches!(snapshot, Err("discovering_scene"))
-            && cutover::has_snapshot()
-            && installed.last_world == world
-        {
+        if matches!(snapshot, Err("discovering_scene")) && cutover::has_snapshot() && installed.last_world == world {
             if let Some((cam, time_sec)) = read_family_camera_fast(reader, family, world) {
                 let submit_start = Instant::now();
                 let rc = installed.host.update_camera(&cam, time_sec);
@@ -845,11 +771,7 @@ fn capture_for_cutover(
                 if rc == 0 {
                     let armed = cutover::try_arm_skip_ue_3d();
                     installed.last = Observation {
-                        stage: if armed {
-                            "cutover_active"
-                        } else {
-                            "world_submitted"
-                        },
+                        stage: if armed { "cutover_active" } else { "world_submitted" },
                         extract_ms,
                         submit_ms,
                         ..Observation::default()
@@ -878,11 +800,7 @@ fn capture_for_cutover(
     cutover::mark_snapshot_available(true);
     let armed = cutover::try_arm_skip_ue_3d();
     installed.last = Observation {
-        stage: if armed {
-            "cutover_active"
-        } else {
-            "world_submitted"
-        },
+        stage: if armed { "cutover_active" } else { "world_submitted" },
         extract_ms,
         submit_ms,
         ..Observation::default()
@@ -901,10 +819,7 @@ unsafe extern "system" fn observe(family: *mut c_void) {
         return;
     };
     let reader = RawProcessMemory;
-    if reader
-        .read_i32(installed.base + GGAME_THREAD_ID)
-        .map(|tid| tid as u32)
-        != Some(unsafe { GetCurrentThreadId() })
+    if reader.read_i32(installed.base + GGAME_THREAD_ID).map(|tid| tid as u32) != Some(unsafe { GetCurrentThreadId() })
     {
         return;
     }
@@ -925,22 +840,15 @@ unsafe extern "system" fn observe(family: *mut c_void) {
     }
 }
 
-fn capture(
-    installed: &mut Installed,
-    reader: &RawProcessMemory,
-    family: u64,
-) -> Option<Observation> {
+fn capture(installed: &mut Installed, reader: &RawProcessMemory, family: u64) -> Option<Observation> {
     let result = (|| {
         let start = Instant::now();
         let engine = reader
             .read_u64(installed.base + u64::from(globals::GENGINE_RVA))
             .filter(|addr| *addr != 0)
             .ok_or("no_engine")?;
-        let get_world: GetWorld = unsafe {
-            std::mem::transmute(
-                (installed.base + u64::from(ENGINE_GET_CURRENT_PLAY_WORLD.rva)) as usize,
-            )
-        };
+        let get_world: GetWorld =
+            unsafe { std::mem::transmute((installed.base + u64::from(ENGINE_GET_CURRENT_PLAY_WORLD.rva)) as usize) };
         let world = unsafe { get_world(engine) };
         if world == 0 {
             return Err("no_play_world");
@@ -948,16 +856,12 @@ fn capture(
         if installed.classes.is_none() {
             installed.classes = ComponentClasses::read(reader, installed.base);
         }
-        let classes = installed
-            .classes
-            .as_ref()
-            .ok_or("component_classes_unavailable")?;
+        let classes = installed.classes.as_ref().ok_or("component_classes_unavailable")?;
         let snapshot = installed.scratch.capture(reader, classes, world, family);
         let extract_ms = start.elapsed().as_secs_f64() * 1000.0;
         if installed.scratch.topology_rebuilt || matches!(snapshot, Err("discovering_scene")) {
             installed.extraction.discovery_frames += 1;
-            installed.extraction.discovery_max_ms =
-                installed.extraction.discovery_max_ms.max(extract_ms);
+            installed.extraction.discovery_max_ms = installed.extraction.discovery_max_ms.max(extract_ms);
         } else if snapshot.is_ok() {
             installed.extraction.steady_frames += 1;
             installed.extraction.steady_sum_ms += extract_ms;
@@ -1040,7 +944,8 @@ pub fn window_json() -> Option<String> {
                 Ordering::Release,
             );
             drop(state);
-            let stock_present = !(cutover_tel.opted_in && cutover_tel.active_mode == 2 && cutover_tel.cutover_frames > 0);
+            let stock_present =
+                !(cutover_tel.opted_in && cutover_tel.active_mode == 2 && cutover_tel.cutover_frames > 0);
             let t = if !stock_present && cutover_tel.last_telemetry.total_drawn_instances > 0 {
                 cutover_tel.last_telemetry
             } else {
@@ -1165,9 +1070,7 @@ mod tests {
     fn dynamic_loader_rejects_a_dll_without_the_version_export() {
         let system = std::env::var_os("SystemRoot").unwrap();
         let path = std::path::PathBuf::from(system).join("System32/version.dll");
-        let reason = RendererHost::open(&path)
-            .err()
-            .expect("non-host DLL must be rejected");
+        let reason = RendererHost::open(&path).err().expect("non-host DLL must be rejected");
         assert_eq!(reason, "missing renderer export ark_host_abi_version");
     }
 
@@ -1208,10 +1111,8 @@ mod tests {
         }
         let pe = std::fs::read(exe).expect("read ArkAscended.exe");
         let e_lfanew = u32::from_le_bytes(pe[0x3C..0x40].try_into().unwrap()) as usize;
-        let num_sections =
-            u16::from_le_bytes(pe[e_lfanew + 6..e_lfanew + 8].try_into().unwrap()) as usize;
-        let opt_size =
-            u16::from_le_bytes(pe[e_lfanew + 20..e_lfanew + 22].try_into().unwrap()) as usize;
+        let num_sections = u16::from_le_bytes(pe[e_lfanew + 6..e_lfanew + 8].try_into().unwrap()) as usize;
+        let opt_size = u16::from_le_bytes(pe[e_lfanew + 20..e_lfanew + 22].try_into().unwrap()) as usize;
         let sec_start = e_lfanew + 24 + opt_size;
         let rva_to_off = |rva: u32| -> Option<usize> {
             for i in 0..num_sections {

@@ -44,8 +44,7 @@ pub type FnStateSet = unsafe extern "C" fn(
 ) -> i32;
 
 /// C function pointer to remove a persistent cross-reload state value.
-pub type FnStateRemove =
-    unsafe extern "C" fn(bag: *mut c_void, key_ptr: *const u8, key_len: usize) -> i32;
+pub type FnStateRemove = unsafe extern "C" fn(bag: *mut c_void, key_ptr: *const u8, key_len: usize) -> i32;
 
 /// Host context passed to `ark_payload_attach` and `ark_payload_detach`.
 #[repr(C)]

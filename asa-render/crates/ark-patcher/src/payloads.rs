@@ -214,8 +214,7 @@ pub fn parse_sha256_sums(raw: &str) -> HashMap<String, String> {
             .trim_start_matches('*')
             .replace('\\', "/")
             .to_ascii_lowercase();
-        if hash_low.len() == 64 && hash_low.chars().all(|c| c.is_ascii_hexdigit()) && !rel.is_empty()
-        {
+        if hash_low.len() == 64 && hash_low.chars().all(|c| c.is_ascii_hexdigit()) && !rel.is_empty() {
             map.insert(rel, hash_low);
         }
     }
@@ -228,9 +227,7 @@ pub(crate) fn verify_against_bundle_checksums(root: &Path, candidate: &Path) -> 
         (root.to_path_buf(), root.join("SHA256SUMS.txt")),
         (
             root.parent().map(Path::to_path_buf).unwrap_or_default(),
-            root.parent()
-                .map(|p| p.join("SHA256SUMS.txt"))
-                .unwrap_or_default(),
+            root.parent().map(|p| p.join("SHA256SUMS.txt")).unwrap_or_default(),
         ),
     ];
 
@@ -238,8 +235,7 @@ pub(crate) fn verify_against_bundle_checksums(root: &Path, candidate: &Path) -> 
         if !sum_file.is_file() {
             continue;
         }
-        let raw = fs::read_to_string(&sum_file)
-            .map_err(|e| format!("Failed reading {}: {e}", sum_file.display()))?;
+        let raw = fs::read_to_string(&sum_file).map_err(|e| format!("Failed reading {}: {e}", sum_file.display()))?;
         let sums = parse_sha256_sums(&raw);
         if let Ok(rel) = candidate.strip_prefix(&base) {
             let rel_key = rel.to_string_lossy().replace('\\', "/").to_ascii_lowercase();
@@ -259,11 +255,7 @@ pub(crate) fn verify_against_bundle_checksums(root: &Path, candidate: &Path) -> 
     Ok(())
 }
 
-fn find_artifact(
-    roots: &[PathBuf],
-    game: Game,
-    dest_filename: &str,
-) -> Result<Option<PathBuf>, String> {
+fn find_artifact(roots: &[PathBuf], game: Game, dest_filename: &str) -> Result<Option<PathBuf>, String> {
     let rels = candidate_rel_paths(game, dest_filename);
     for root in roots {
         for rel in &rels {
@@ -279,9 +271,7 @@ fn find_artifact(
 
 /// Parses `payload-v<N>.dll` or `payload-v<N>.manifest.json` -> `Some(N)` for `N >= 1`.
 pub fn parse_signed_payload_version(filename: &str, suffix: &str) -> Option<u64> {
-    let stem = filename
-        .strip_prefix("payload-v")?
-        .strip_suffix(suffix)?;
+    let stem = filename.strip_prefix("payload-v")?.strip_suffix(suffix)?;
     if stem.is_empty() || !stem.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
@@ -290,11 +280,7 @@ pub fn parse_signed_payload_version(filename: &str, suffix: &str) -> Option<u64>
 }
 
 /// Strict fail-closed validation of an ASE signed payload manifest + DLL pair before staging.
-fn verify_signed_ase_pair(
-    version: u64,
-    dll_path: &Path,
-    manifest_path: &Path,
-) -> Result<(), String> {
+fn verify_signed_ase_pair(version: u64, dll_path: &Path, manifest_path: &Path) -> Result<(), String> {
     let raw = fs::read_to_string(manifest_path)
         .map_err(|e| format!("Failed reading ASE manifest {}: {e}", manifest_path.display()))?;
     let m: SignedAseManifestJson = serde_json::from_str(&raw)
@@ -350,17 +336,14 @@ fn verify_signed_ase_pair(
 /// Discovers and verifies the highest-version Ed25519-signed ASE `ark-payload/` bundle in `roots`.
 /// Returns `Ok(None)` if no `ark-payload/` directory exists (`d3d11.dll` can still fetch over HTTPS).
 /// Fails closed (`Err`) if an `ark-payload/` directory exists with incomplete, corrupt, or tampered files.
-pub fn find_signed_ase_payload_bundle(
-    roots: &[PathBuf],
-) -> Result<Option<SignedAsePayloadBundle>, String> {
+pub fn find_signed_ase_payload_bundle(roots: &[PathBuf]) -> Result<Option<SignedAsePayloadBundle>, String> {
     for root in roots {
         for rel_dir in ASE_SIGNED_PAYLOAD_DIRS {
             let dir = root.join(rel_dir);
             if !dir.is_dir() {
                 continue;
             }
-            let entries = fs::read_dir(&dir)
-                .map_err(|e| format!("Failed reading {}: {e}", dir.display()))?;
+            let entries = fs::read_dir(&dir).map_err(|e| format!("Failed reading {}: {e}", dir.display()))?;
             let mut dlls: BTreeMap<u64, PathBuf> = BTreeMap::new();
             let mut manifests: BTreeMap<u64, PathBuf> = BTreeMap::new();
             for ent in entries.flatten() {
@@ -390,12 +373,10 @@ pub fn find_signed_ase_payload_bundle(
                     let state_candidate = dir.join("state.json");
                     let state_source = if state_candidate.is_file() {
                         verify_against_bundle_checksums(root, &state_candidate)?;
-                        let raw_state = fs::read_to_string(&state_candidate).map_err(|e| {
-                            format!("Failed reading {}: {e}", state_candidate.display())
-                        })?;
-                        let _: serde_json::Value = serde_json::from_str(&raw_state).map_err(|e| {
-                            format!("Invalid JSON in {}: {e}", state_candidate.display())
-                        })?;
+                        let raw_state = fs::read_to_string(&state_candidate)
+                            .map_err(|e| format!("Failed reading {}: {e}", state_candidate.display()))?;
+                        let _: serde_json::Value = serde_json::from_str(&raw_state)
+                            .map_err(|e| format!("Invalid JSON in {}: {e}", state_candidate.display()))?;
                         Some(state_candidate)
                     } else {
                         None
@@ -651,10 +632,7 @@ pub fn probe_payload_availability(game: Game, override_dir: Option<&Path>) -> Pa
         .is_some();
 
     let renderer_host_ready = match game.renderer_host_dll_name() {
-        Some(host_name) => find_artifact(&roots, game, host_name)
-            .ok()
-            .flatten()
-            .is_some(),
+        Some(host_name) => find_artifact(&roots, game, host_name).ok().flatten().is_some(),
         None => false,
     };
 

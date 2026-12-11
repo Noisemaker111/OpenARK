@@ -227,12 +227,8 @@ impl Game {
     /// Concrete disk footprint summary for the Tiny Install streaming module.
     pub fn stream_disk_summary(self) -> &'static str {
         match self {
-            Game::Asa => {
-                "Separate ~0.64 GB copy — saves ~211 GB without touching your Steam files."
-            }
-            Game::Ase => {
-                "Separate ~0.37 GB copy — saves ~338 GB without touching your Steam files."
-            }
+            Game::Asa => "Separate ~0.64 GB copy — saves ~211 GB without touching your Steam files.",
+            Game::Ase => "Separate ~0.37 GB copy — saves ~338 GB without touching your Steam files.",
         }
     }
 
@@ -240,9 +236,7 @@ impl Game {
     pub fn perf_summary(self) -> &'static str {
         match self {
             Game::Asa => "More FPS, no stutter, sharper DLSS, and lower RAM — keeps full graphics.",
-            Game::Ase => {
-                "Removes GC freezes, loads mods 10x faster, and fixes dino collision and map UI."
-            }
+            Game::Ase => "Removes GC freezes, loads mods 10x faster, and fixes dino collision and map UI.",
         }
     }
 

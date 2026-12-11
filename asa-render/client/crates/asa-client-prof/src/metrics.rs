@@ -126,7 +126,14 @@ impl FrameWindow {
 
 impl WindowSummary {
     /// Emit structured JSONL line matching the `speed` skill schema plus client frame telemetry.
-    pub fn to_jsonl(&self, run_id: &str, stage: &str, vram_local_mb: f64, vram_budget_mb: f64, vram_spill_mb: f64) -> String {
+    pub fn to_jsonl(
+        &self,
+        run_id: &str,
+        stage: &str,
+        vram_local_mb: f64,
+        vram_budget_mb: f64,
+        vram_spill_mb: f64,
+    ) -> String {
         format!(
             "{{\"run\":\"{}\",\"stage\":\"{}\",\"ms\":{:.3},\"items\":{},\"mean_fps\":{:.2},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"gpu_ms\":{:.3},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1}}}",
             json_escape(run_id),
