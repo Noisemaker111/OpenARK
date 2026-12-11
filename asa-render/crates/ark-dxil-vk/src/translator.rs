@@ -52,6 +52,8 @@ pub enum TranslateError {
     InvalidSpirvLength(usize),
     #[error("entry point contains interior NUL byte: {0}")]
     InvalidEntryPoint(String),
+    #[error("sparse descriptor-set compaction failed: {0}")]
+    DescriptorSetRemap(#[from] crate::set_remap::SetRemapError),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -93,6 +95,14 @@ pub struct TranslateOptions {
     pub optimize_spirv: bool,
     /// Optimization level used when `optimize_spirv` is true (`None` => Size).
     pub spirv_opt_level: OptLevel,
+    /// Compact sparse descriptor sets (HLSL `space1000`/`space1001` -> dense
+    /// Vulkan sets `0..8`) in this shader's SPIR-V and reflection, validated
+    /// fail-closed (`set_remap`). Default `false`: graphics VS+PS pairs must
+    /// compact *jointly* via `set_remap::compact_translated_shaders_joint`
+    /// (or the `PipelineLayoutSpec::set_remap` table) so stage-shared logical
+    /// spaces stay aligned; per-shader compaction is for single-stage
+    /// (compute/mesh) pipelines.
+    pub compact_sparse_descriptor_sets: bool,
 }
 
 impl Default for TranslateOptions {
@@ -110,6 +120,7 @@ impl Default for TranslateOptions {
             entry_point: None,
             optimize_spirv: false,
             spirv_opt_level: OptLevel::None,
+            compact_sparse_descriptor_sets: false,
         }
     }
 }
@@ -143,9 +154,10 @@ impl TranslateOptions {
             self.entry_point.as_deref().unwrap_or("")
         );
         let raw = format!(
-            "{raw}|opt={}|lvl={}",
+            "{raw}|opt={}|lvl={}|css={}",
             self.optimize_spirv,
-            self.effective_opt_level().as_str()
+            self.effective_opt_level().as_str(),
+            self.compact_sparse_descriptor_sets
         );
         crate::dxil_container::sha256_hex(raw.as_bytes())
     }
@@ -986,6 +998,43 @@ pub fn translate_dxil(
             let outcome = optimize_spirv(&spirv_words, level);
             (outcome.spirv, Some(outcome.metrics.clone()))
         }
+    };
+
+    // Opt-in sparse descriptor-set compaction (HLSL `space1000`/`space1001`):
+    // dense-rank physical sets `0..8`, SPIR-V re-validated fail-closed, and
+    // reflected `vk_set` values remapped through the same table. Zero-op
+    // identity when every set is already `< 8`. Graphics pairs compact
+    // jointly downstream (see `set_remap`); this per-shader path is opt-in.
+    let spirv_words = if options.compact_sparse_descriptor_sets {
+        let compacted = crate::set_remap::compact_descriptor_sets(
+            &spirv_words,
+            crate::set_remap::DEFAULT_MAX_DESCRIPTOR_SETS,
+        )?;
+        if compacted.changed {
+            for b in &mut bindings {
+                if b.vk_descriptor == VulkanDescriptorKind::PushConstants {
+                    continue;
+                }
+                b.vk_set = *compacted.set_map.get(&b.vk_set).ok_or_else(|| {
+                    TranslateError::DescriptorSetRemap(
+                        crate::set_remap::SetRemapError::UnmappedDescriptorSet { set: b.vk_set },
+                    )
+                })?;
+            }
+            bindings.sort_by_key(|b| {
+                (
+                    b.vk_set,
+                    b.vk_binding,
+                    b.class,
+                    b.d3d_space,
+                    b.d3d_register,
+                    b.is_bindless_heap,
+                )
+            });
+        }
+        compacted.spirv
+    } else {
+        spirv_words
     };
 
     let stage = reflection.stage;

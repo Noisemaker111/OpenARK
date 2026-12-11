@@ -6,6 +6,7 @@ pub mod cache;
 pub mod difftest;
 pub mod dxil_container;
 pub mod ffi;
+pub mod set_remap;
 pub mod spirv_opt;
 pub mod translator;
 pub mod validate;
