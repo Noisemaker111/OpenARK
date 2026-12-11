@@ -17,10 +17,108 @@ use super::clouds::VolumetricCloudUniforms;
 use super::resources::{interop_format_needs_srgb_encode, CachedGpuMesh, SHADOW_MAP_SIZE};
 use super::{
     build_live_frame_uniform, build_sun_ortho_zup, half_res_cloud_extent, normalize3,
-    pass_gpu_ms_from_timestamps, shadow_instance_culled, total_gpu_ms_from_timestamps, LiveBackend,
-    LiveFramePacket, LiveFrameParams, LiveImage, LiveInteropFrameResult, LiveMeshDraw,
-    ResolvedFrameParams, TIMESTAMP_QUERY_COUNT, TIMESTAMP_READBACK_BYTES,
+    pass2_split_ms_from_timestamps, pass_gpu_ms_from_timestamps, shadow_instance_culled,
+    total_gpu_ms_from_timestamps, LiveBackend, LiveFramePacket, LiveFrameParams, LiveImage,
+    LiveInteropFrameResult, LiveMeshDraw, ResolvedFrameParams, TS_CLOUDS_BEGIN, TS_CLOUDS_END,
+    TS_OPAQUE_SHADE_BEGIN, TS_OPAQUE_SHADE_END, TS_POST_BEGIN, TS_POST_END, TS_SHADOW_BEGIN,
+    TS_SHADOW_END, TS_SKY_BEGIN, TS_SKY_END, TS_WATER_BEGIN, TS_WATER_END, TS_Z_PREPASS_BEGIN,
+    TS_Z_PREPASS_END,
+    TIMESTAMP_QUERY_COUNT, TIMESTAMP_READBACK_BYTES,
 };
+
+/// Stable pipeline-variant ids for [`DrawStateCache`] within a single render pass.
+/// Distinct per (pass-section, pipeline) so a pipeline switch always misses the
+/// mesh/material keys (their bind-group layouts may differ across sections).
+pub(super) const PIPE_SHADOW_OPAQUE_NEAR: u32 = 1;
+pub(super) const PIPE_SHADOW_MASKED_NEAR: u32 = 2;
+pub(super) const PIPE_SHADOW_SKINNED_NEAR: u32 = 3;
+pub(super) const PIPE_SHADOW_OPAQUE: u32 = 4;
+pub(super) const PIPE_SHADOW_MASKED: u32 = 5;
+pub(super) const PIPE_SHADOW_SKINNED: u32 = 6;
+pub(super) const PIPE_ZPREPASS_TERRAIN: u32 = 7;
+pub(super) const PIPE_ZPREPASS_MESH: u32 = 8;
+pub(super) const PIPE_TERRAIN: u32 = 9;
+pub(super) const PIPE_MESH_OPAQUE: u32 = 10;
+pub(super) const PIPE_MESH_MASKED: u32 = 11;
+pub(super) const PIPE_MESH_SKINNED: u32 = 12;
+
+/// Pure consecutive-draw state tracker (Stage 3F · Agent 3F.3): remembers the last
+/// pipeline / mesh / material keys bound in one render pass so consecutive draws
+/// sharing them skip redundant `set_pipeline` / `set_vertex_buffer` +
+/// `set_index_buffer` / `set_bind_group` calls, counting each skip in
+/// `state_changes_saved`. Fresh per render pass (wgpu resets pass state at pass
+/// begin) and keyed by pipeline id, so a key from a different pipeline/layout
+/// section can never incorrectly hit. No GPU objects — unit-testable offline.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct DrawStateCache {
+    last_pipeline_id: Option<u32>,
+    /// `(pipeline_id, mesh_key, skinned)` — mesh number spaces differ for skinned.
+    last_mesh_key: Option<(u32, u64, bool)>,
+    /// `(pipeline_id, material_key)`; `material_key` is the texture/material key
+    /// (or landscape tile mesh key for weightmap bind groups).
+    last_material_bg_key: Option<(u32, u64)>,
+    state_changes_saved: u64,
+}
+
+impl DrawStateCache {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            last_pipeline_id: None,
+            last_mesh_key: None,
+            last_material_bg_key: None,
+            state_changes_saved: 0,
+        }
+    }
+
+    /// Returns `true` when the caller must actually call `set_pipeline`.
+    pub fn should_set_pipeline(&mut self, pipeline_id: u32) -> bool {
+        if self.last_pipeline_id == Some(pipeline_id) {
+            self.state_changes_saved += 1;
+            false
+        } else {
+            self.last_pipeline_id = Some(pipeline_id);
+            true
+        }
+    }
+
+    /// Returns `true` when the caller must actually bind the mesh vertex+index buffers.
+    pub fn should_set_mesh(&mut self, pipeline_id: u32, mesh_key: u64, skinned: bool) -> bool {
+        let key = (pipeline_id, mesh_key, skinned);
+        if self.last_mesh_key == Some(key) {
+            self.state_changes_saved += 1;
+            false
+        } else {
+            self.last_mesh_key = Some(key);
+            true
+        }
+    }
+
+    /// Returns `true` when the caller must actually call `set_bind_group` for the material.
+    pub fn should_set_material(&mut self, pipeline_id: u32, material_key: u64) -> bool {
+        let key = (pipeline_id, material_key);
+        if self.last_material_bg_key == Some(key) {
+            self.state_changes_saved += 1;
+            false
+        } else {
+            self.last_material_bg_key = Some(key);
+            true
+        }
+    }
+
+    /// Clears remembered bindings (counter preserved) — e.g. on an instance-buffer
+    /// slot switch inside one pass.
+    pub fn reset(&mut self) {
+        self.last_pipeline_id = None;
+        self.last_mesh_key = None;
+        self.last_material_bg_key = None;
+    }
+
+    #[must_use]
+    pub const fn state_changes_saved(&self) -> u64 {
+        self.state_changes_saved
+    }
+}
 
 impl LiveBackend {
     /// Timestamp writes for one pass segment, or `None` when the adapter lacks
@@ -149,8 +247,9 @@ impl LiveBackend {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let ldr_view = self.target.create_view(&Default::default());
 
-        self.encode_shadow_passes(&mut encoder, packet);
-        self.encode_main_and_sky_pass(&mut encoder, packet);
+        let shadow_saved = self.encode_shadow_passes(&mut encoder, packet);
+        let main_saved = self.encode_main_and_sky_pass(&mut encoder, packet);
+        self.last_draw_state_changes_saved = shadow_saved + main_saved;
         // Snapshot scene depth once for Pass 3B volumetric clouds depth-wrapping + Pass 4/5 water SSR & post.
         encoder.copy_texture_to_texture(
             self.depth_tex.as_image_copy(),
@@ -161,7 +260,7 @@ impl LiveBackend {
         if packet.water_enabled {
             self.encode_water_pass(&mut encoder);
         } else {
-            // Still write the water timestamp segment (empty pass) so slots 8/9 resolve cleanly.
+            // Still write the water timestamp segment (empty pass) so its slots resolve cleanly.
             self.encode_disabled_water_timestamp_pass(&mut encoder);
         }
         self.encode_post_pass(&mut encoder, &ldr_view);
@@ -258,11 +357,13 @@ impl LiveBackend {
             .map(|i| i.last_gpu_ms)
             .unwrap_or(0.0);
         let mut measured_pass_gpu_ms = self.last_pass_gpu_ms;
+        let mut measured_z_prepass_ms = self.last_z_prepass_ms();
+        let mut measured_opaque_shade_ms = self.last_opaque_shade_ms();
         if let Some(interop) = self.swapchain_interop.as_mut() {
             for slot in 0..2 {
                 if interop.ts_mapped[slot] && interop.ts_ready[slot].load(Ordering::Acquire) {
                     if let Ok(mapped) = interop.ts_readback[slot].slice(..).get_mapped_range() {
-                        let mut ts = [0u64; 12];
+                        let mut ts = [0u64; TIMESTAMP_QUERY_COUNT as usize];
                         for (i, t) in ts.iter_mut().enumerate() {
                             *t = u64::from_le_bytes(
                                 mapped[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]),
@@ -278,6 +379,9 @@ impl LiveBackend {
                             interop.last_pass_gpu_ms =
                                 pass_gpu_ms_from_timestamps(&ts, period);
                             measured_pass_gpu_ms = interop.last_pass_gpu_ms;
+                            let (z_ms, shade_ms) = pass2_split_ms_from_timestamps(&ts, period);
+                            measured_z_prepass_ms = z_ms;
+                            measured_opaque_shade_ms = shade_ms;
                         }
                     }
                     interop.ts_mapped[slot] = false;
@@ -288,8 +392,9 @@ impl LiveBackend {
         self.last_pass_gpu_ms = measured_pass_gpu_ms;
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        self.encode_shadow_passes(&mut encoder, packet);
-        self.encode_main_and_sky_pass(&mut encoder, packet);
+        let shadow_saved = self.encode_shadow_passes(&mut encoder, packet);
+        let main_saved = self.encode_main_and_sky_pass(&mut encoder, packet);
+        self.last_draw_state_changes_saved = shadow_saved + main_saved;
         // Snapshot scene depth once for Pass 3B volumetric clouds depth-wrapping + Pass 4/6 water SSR & post.
         encoder.copy_texture_to_texture(
             self.depth_tex.as_image_copy(),
@@ -300,7 +405,7 @@ impl LiveBackend {
         if packet.water_enabled {
             self.encode_water_pass(&mut encoder);
         } else {
-            // Still write the water timestamp segment (empty pass) so slots 8/9 resolve cleanly.
+            // Still write the water timestamp segment (empty pass) so its slots resolve cleanly.
             self.encode_disabled_water_timestamp_pass(&mut encoder);
         }
 
@@ -321,7 +426,7 @@ impl LiveBackend {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: self.ts_writes(Some(10), Some(11)),
+                timestamp_writes: self.ts_writes(Some(TS_POST_BEGIN), Some(TS_POST_END)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -389,12 +494,20 @@ impl LiveBackend {
         Ok(LiveInteropFrameResult {
             gpu_ms: measured_gpu_ms,
             pass_gpu_ms: measured_pass_gpu_ms,
+            z_prepass_ms: measured_z_prepass_ms,
+            opaque_shade_ms: measured_opaque_shade_ms,
+            draw_state_changes_saved: self.last_draw_state_changes_saved,
             upload_ms,
             submit_ms: start.elapsed().as_secs_f64() * 1000.0,
         })
     }
 
-    fn encode_shadow_passes(&self, encoder: &mut wgpu::CommandEncoder, packet: &LiveFramePacket) {
+    fn encode_shadow_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        packet: &LiveFramePacket,
+    ) -> u64 {
+        let mut saved_total: u64 = 0;
         // --- Pass 1A: High-Res Near Sun Shadow Cascade (2048x2048, +-22 m -> 2.1 cm/texel!) ---
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -408,14 +521,17 @@ impl LiveBackend {
                         store: wgpu::StoreOp::Store,
                     }),
                 }),
-                timestamp_writes: self.ts_writes(Some(0), None),
+                timestamp_writes: self.ts_writes(Some(TS_SHADOW_BEGIN), None),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.shadow_frame_bind_group, &[]);
             pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+            let mut cache = DrawStateCache::new();
 
-            pass.set_pipeline(&self.shadow_opaque_near_pipeline);
+            if cache.should_set_pipeline(PIPE_SHADOW_OPAQUE_NEAR) {
+                pass.set_pipeline(&self.shadow_opaque_near_pipeline);
+            }
             for draw in &packet.draws {
                 if !draw.cast_shadow || !draw.near_shadow || draw.alpha_masked {
                     continue;
@@ -426,12 +542,16 @@ impl LiveBackend {
                 if self.shadow_draw_culled(packet, draw, mesh, 2_800.0) {
                     continue;
                 }
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if cache.should_set_mesh(PIPE_SHADOW_OPAQUE_NEAR, draw.mesh_key, false) {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
             }
 
-            pass.set_pipeline(&self.shadow_masked_near_pipeline);
+            if cache.should_set_pipeline(PIPE_SHADOW_MASKED_NEAR) {
+                pass.set_pipeline(&self.shadow_masked_near_pipeline);
+            }
             for draw in &packet.draws {
                 if !draw.cast_shadow || !draw.near_shadow || !draw.alpha_masked {
                     continue;
@@ -442,19 +562,26 @@ impl LiveBackend {
                 if self.shadow_draw_culled(packet, draw, mesh, 2_800.0) {
                     continue;
                 }
-                let tex_bg = self.resolve_texture_bg(draw.texture_key);
-                pass.set_bind_group(1, tex_bg, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if cache.should_set_material(PIPE_SHADOW_MASKED_NEAR, draw.texture_key) {
+                    let tex_bg = self.resolve_texture_bg(draw.texture_key);
+                    pass.set_bind_group(1, tex_bg, &[]);
+                }
+                if cache.should_set_mesh(PIPE_SHADOW_MASKED_NEAR, draw.mesh_key, false) {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
             }
 
             if !packet.skinned_draws.is_empty() {
-                pass.set_pipeline(&self.shadow_skinned_near_pipeline);
+                if cache.should_set_pipeline(PIPE_SHADOW_SKINNED_NEAR) {
+                    pass.set_pipeline(&self.shadow_skinned_near_pipeline);
+                }
                 pass.set_bind_group(0, &self.shadow_frame_bind_group, &[]);
                 pass.set_bind_group(1, &self.fallback_texture_bg, &[]);
                 pass.set_bind_group(2, &self.bone_bind_group, &[]);
                 pass.set_vertex_buffer(1, self.skinned_instance_buffer.slice(..));
+                cache.reset();
                 for draw in &packet.skinned_draws {
                     if !draw.cast_shadow {
                         continue;
@@ -462,11 +589,14 @@ impl LiveBackend {
                     let Some(mesh) = self.skinned_meshes.get(&draw.mesh_key) else {
                         continue;
                     };
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    if cache.should_set_mesh(PIPE_SHADOW_SKINNED_NEAR, draw.mesh_key, true) {
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    }
                     pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
                 }
             }
+            saved_total += cache.state_changes_saved();
         }
 
         // --- Pass 1B: Far Sun Shadow Cascade (2048x2048, +-105 m -> 10.2 cm/texel) ---
@@ -482,15 +612,18 @@ impl LiveBackend {
                         store: wgpu::StoreOp::Store,
                     }),
                 }),
-                timestamp_writes: self.ts_writes(None, Some(1)),
+                timestamp_writes: self.ts_writes(None, Some(TS_SHADOW_END)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.shadow_frame_bind_group, &[]);
             pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+            let mut cache = DrawStateCache::new();
 
             // 1A: Opaque static/ISM/skeletal + landscape shadow casters
-            pass.set_pipeline(&self.shadow_opaque_pipeline);
+            if cache.should_set_pipeline(PIPE_SHADOW_OPAQUE) {
+                pass.set_pipeline(&self.shadow_opaque_pipeline);
+            }
             for draw in &packet.draws {
                 if !draw.cast_shadow || draw.alpha_masked {
                     continue;
@@ -501,21 +634,27 @@ impl LiveBackend {
                 if self.shadow_draw_culled(packet, draw, mesh, 10_000.0) {
                     continue;
                 }
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if cache.should_set_mesh(PIPE_SHADOW_OPAQUE, draw.mesh_key, false) {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
             }
             for tile in &packet.landscape_draws {
                 let Some(mesh) = self.meshes.get(&tile.mesh_key) else {
                     continue;
                 };
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if cache.should_set_mesh(PIPE_SHADOW_OPAQUE, tile.mesh_key, false) {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 pass.draw_indexed(0..mesh.index_count, 0, tile.instances.clone());
             }
 
             // 1B: Alpha-tested foliage shadow casters (real palm-frond shadows, including behind-camera canopy!)
-            pass.set_pipeline(&self.shadow_masked_pipeline);
+            if cache.should_set_pipeline(PIPE_SHADOW_MASKED) {
+                pass.set_pipeline(&self.shadow_masked_pipeline);
+            }
             for draw in &packet.draws {
                 if !draw.cast_shadow || !draw.alpha_masked {
                     continue;
@@ -526,20 +665,27 @@ impl LiveBackend {
                 if self.shadow_draw_culled(packet, draw, mesh, 10_000.0) {
                     continue;
                 }
-                let tex_bg = self.resolve_texture_bg(draw.texture_key);
-                pass.set_bind_group(1, tex_bg, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if cache.should_set_material(PIPE_SHADOW_MASKED, draw.texture_key) {
+                    let tex_bg = self.resolve_texture_bg(draw.texture_key);
+                    pass.set_bind_group(1, tex_bg, &[]);
+                }
+                if cache.should_set_mesh(PIPE_SHADOW_MASKED, draw.mesh_key, false) {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
             }
 
             // 1C: GPU-skinned skeletal shadow casters (animated dinos!)
             if !packet.skinned_draws.is_empty() {
-                pass.set_pipeline(&self.shadow_skinned_pipeline);
+                if cache.should_set_pipeline(PIPE_SHADOW_SKINNED) {
+                    pass.set_pipeline(&self.shadow_skinned_pipeline);
+                }
                 pass.set_bind_group(0, &self.shadow_frame_bind_group, &[]);
                 pass.set_bind_group(1, &self.fallback_texture_bg, &[]);
                 pass.set_bind_group(2, &self.bone_bind_group, &[]);
                 pass.set_vertex_buffer(1, self.skinned_instance_buffer.slice(..));
+                cache.reset();
                 for draw in &packet.skinned_draws {
                     if !draw.cast_shadow {
                         continue;
@@ -547,25 +693,31 @@ impl LiveBackend {
                     let Some(mesh) = self.skinned_meshes.get(&draw.mesh_key) else {
                         continue;
                     };
-                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    if cache.should_set_mesh(PIPE_SHADOW_SKINNED, draw.mesh_key, true) {
+                        pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    }
                     pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
                 }
             }
+            saved_total += cache.state_changes_saved();
         }
+        saved_total
     }
 
     fn encode_main_and_sky_pass(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         packet: &LiveFramePacket,
-    ) {
+    ) -> u64 {
+        let mut saved_total: u64 = 0;
         // --- Pass 2A: Early-Z opaque depth prepass (Stage 3C · Agent 3C.1) ---
         // Vertex-only (`fragment: None`, ZERO color targets) over opaque terrain +
         // static/ISM only: masked foliage cards are excluded (no alpha-test here) so
         // they write depth normally in Pass 2B. Clears reversed-Z depth to `0.0`,
-        // stores for Pass 2B. Timestamp begin (slot 2) — Pass 2A+2B share slot 2..3
-        // so `pass_gpu_ms[1]` reports true total opaque GPU time.
+        // stores for Pass 2B. Stage 3F.3: Pass 2A gets its own begin/end pair
+        // (`TS_Z_PREPASS_*`) so `z_prepass_ms` is measured independently of Pass 2B;
+        // `pass_gpu_ms[1]` still reports the true total (`2A + 2B`).
         {
             let mut prepass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Pass 2A: Opaque Depth Prepass (Early-Z)"),
@@ -578,30 +730,39 @@ impl LiveBackend {
                         store: wgpu::StoreOp::Store,
                     }),
                 }),
-                timestamp_writes: self.ts_writes(Some(2), None),
+                timestamp_writes: self.ts_writes(Some(TS_Z_PREPASS_BEGIN), Some(TS_Z_PREPASS_END)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
             prepass.set_bind_group(0, &self.frame_bind_group, &[]);
             prepass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+            let mut cache = DrawStateCache::new();
 
             // 2A-terrain: ALandscape vertex-only (weightmap uniforms bound for vs_terrain).
             if !packet.landscape_draws.is_empty() {
-                prepass.set_pipeline(&self.depth_prepass_terrain_pipeline);
+                if cache.should_set_pipeline(PIPE_ZPREPASS_TERRAIN) {
+                    prepass.set_pipeline(&self.depth_prepass_terrain_pipeline);
+                }
                 for tile in &packet.landscape_draws {
                     let Some(mesh) = self.meshes.get(&tile.mesh_key) else {
                         continue;
                     };
-                    let wm_bg = self.resolve_landscape_weightmap_bg(tile.mesh_key);
-                    prepass.set_bind_group(1, wm_bg, &[]);
-                    prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    if cache.should_set_material(PIPE_ZPREPASS_TERRAIN, tile.mesh_key) {
+                        let wm_bg = self.resolve_landscape_weightmap_bg(tile.mesh_key);
+                        prepass.set_bind_group(1, wm_bg, &[]);
+                    }
+                    if cache.should_set_mesh(PIPE_ZPREPASS_TERRAIN, tile.mesh_key, false) {
+                        prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                        prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                    }
                     prepass.draw_indexed(0..mesh.index_count, 0, tile.instances.clone());
                 }
             }
 
             // 2A-mesh: opaque static/ISM only (`!alpha_masked && !shadow_only` mirrors 2B).
-            prepass.set_pipeline(&self.depth_prepass_mesh_pipeline);
+            if cache.should_set_pipeline(PIPE_ZPREPASS_MESH) {
+                prepass.set_pipeline(&self.depth_prepass_mesh_pipeline);
+            }
             for draw in &packet.draws {
                 if draw.alpha_masked || draw.shadow_only {
                     continue;
@@ -609,12 +770,17 @@ impl LiveBackend {
                 let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                     continue;
                 };
-                let tex_bg = self.resolve_texture_bg(draw.texture_key);
-                prepass.set_bind_group(1, tex_bg, &[]);
-                prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if cache.should_set_material(PIPE_ZPREPASS_MESH, draw.texture_key) {
+                    let tex_bg = self.resolve_texture_bg(draw.texture_key);
+                    prepass.set_bind_group(1, tex_bg, &[]);
+                }
+                if cache.should_set_mesh(PIPE_ZPREPASS_MESH, draw.mesh_key, false) {
+                    prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 prepass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
             }
+            saved_total += cache.state_changes_saved();
         }
 
         // --- Pass 2B: HDR Opaque/Masked PBR + Landscape (loads Pass 2A depth; sky split
@@ -644,30 +810,42 @@ impl LiveBackend {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: self.ts_writes(None, Some(3)),
+            timestamp_writes: self.ts_writes(
+                Some(TS_OPAQUE_SHADE_BEGIN),
+                Some(TS_OPAQUE_SHADE_END),
+            ),
             occlusion_query_set: None,
             multiview_mask: None,
         });
         pass.set_bind_group(0, &self.frame_bind_group, &[]);
         pass.set_vertex_buffer(1, self.instance_buffer.slice(..));
+        let mut cache = DrawStateCache::new();
 
         // 2B-terrain: Live ALandscape terrain first (depth-tested, no depth write — Early-Z)
         if !packet.landscape_draws.is_empty() {
-            pass.set_pipeline(&self.terrain_pipeline);
+            if cache.should_set_pipeline(PIPE_TERRAIN) {
+                pass.set_pipeline(&self.terrain_pipeline);
+            }
             for tile in &packet.landscape_draws {
                 let Some(mesh) = self.meshes.get(&tile.mesh_key) else {
                     continue;
                 };
-                let wm_bg = self.resolve_landscape_weightmap_bg(tile.mesh_key);
-                pass.set_bind_group(1, wm_bg, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if cache.should_set_material(PIPE_TERRAIN, tile.mesh_key) {
+                    let wm_bg = self.resolve_landscape_weightmap_bg(tile.mesh_key);
+                    pass.set_bind_group(1, wm_bg, &[]);
+                }
+                if cache.should_set_mesh(PIPE_TERRAIN, tile.mesh_key, false) {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 pass.draw_indexed(0..mesh.index_count, 0, tile.instances.clone());
             }
         }
 
         // 2B-opaque: Opaque textured PBR meshes (skip shadow-only behind-camera casters!)
-        pass.set_pipeline(&self.mesh_opaque_pipeline);
+        if cache.should_set_pipeline(PIPE_MESH_OPAQUE) {
+            pass.set_pipeline(&self.mesh_opaque_pipeline);
+        }
         for draw in &packet.draws {
             if draw.alpha_masked || draw.shadow_only {
                 continue;
@@ -675,15 +853,21 @@ impl LiveBackend {
             let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                 continue;
             };
-            let tex_bg = self.resolve_texture_bg(draw.texture_key);
-            pass.set_bind_group(1, tex_bg, &[]);
-            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            if cache.should_set_material(PIPE_MESH_OPAQUE, draw.texture_key) {
+                let tex_bg = self.resolve_texture_bg(draw.texture_key);
+                pass.set_bind_group(1, tex_bg, &[]);
+            }
+            if cache.should_set_mesh(PIPE_MESH_OPAQUE, draw.mesh_key, false) {
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            }
             pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
         }
 
         // 2B-masked: Alpha-tested foliage cutout PBR meshes (depth-writing, vs prepass)
-        pass.set_pipeline(&self.mesh_masked_pipeline);
+        if cache.should_set_pipeline(PIPE_MESH_MASKED) {
+            pass.set_pipeline(&self.mesh_masked_pipeline);
+        }
         for draw in &packet.draws {
             if !draw.alpha_masked || draw.shadow_only {
                 continue;
@@ -691,19 +875,26 @@ impl LiveBackend {
             let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
                 continue;
             };
-            let tex_bg = self.resolve_texture_bg(draw.texture_key);
-            pass.set_bind_group(1, tex_bg, &[]);
-            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            if cache.should_set_material(PIPE_MESH_MASKED, draw.texture_key) {
+                let tex_bg = self.resolve_texture_bg(draw.texture_key);
+                pass.set_bind_group(1, tex_bg, &[]);
+            }
+            if cache.should_set_mesh(PIPE_MESH_MASKED, draw.mesh_key, false) {
+                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+            }
             pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
         }
 
         // 2B-skinned: GPU-skinned skeletal PBR meshes (animated dinos + 1P arms!)
         if !packet.skinned_draws.is_empty() {
-            pass.set_pipeline(&self.mesh_skinned_pipeline);
+            if cache.should_set_pipeline(PIPE_MESH_SKINNED) {
+                pass.set_pipeline(&self.mesh_skinned_pipeline);
+            }
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
             pass.set_bind_group(2, &self.bone_bind_group, &[]);
             pass.set_vertex_buffer(1, self.skinned_instance_buffer.slice(..));
+            cache.reset();
             for draw in &packet.skinned_draws {
                 if draw.shadow_only {
                     continue;
@@ -711,13 +902,18 @@ impl LiveBackend {
                 let Some(mesh) = self.skinned_meshes.get(&draw.mesh_key) else {
                     continue;
                 };
-                let tex_bg = self.resolve_texture_bg(draw.texture_key);
-                pass.set_bind_group(1, tex_bg, &[]);
-                pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                if cache.should_set_material(PIPE_MESH_SKINNED, draw.texture_key) {
+                    let tex_bg = self.resolve_texture_bg(draw.texture_key);
+                    pass.set_bind_group(1, tex_bg, &[]);
+                }
+                if cache.should_set_mesh(PIPE_MESH_SKINNED, draw.mesh_key, true) {
+                    pass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
                 pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
             }
         }
+        saved_total += cache.state_changes_saved();
 
         // (Pass 2 ends here; Pass 3A sky is its own pass below for a separate timestamp segment.)
         drop(pass);
@@ -742,13 +938,14 @@ impl LiveBackend {
                     store: wgpu::StoreOp::Store,
                 }),
             }),
-            timestamp_writes: self.ts_writes(Some(4), Some(5)),
+            timestamp_writes: self.ts_writes(Some(TS_SKY_BEGIN), Some(TS_SKY_END)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
         sky_pass.set_pipeline(&self.sky_pipeline);
         sky_pass.set_bind_group(0, &self.frame_bind_group, &[]);
         sky_pass.draw(0..3, 0..1);
+        saved_total
     }
 
     /// Uploads per-frame 3D volumetric cloud parameters into the persistent `CloudGpuResources`
@@ -797,7 +994,7 @@ impl LiveBackend {
     fn encode_volumetric_clouds_pass(&self, encoder: &mut wgpu::CommandEncoder) {
         // 3B-0: 2x2 nearest-max depth downsample (full-res depth_copy -> half-res depth) so the
         // unmodified cloud shader loads occlusion depth at half-res fragment coordinates.
-        // Timestamp segment 6 begins here so downsample + raymarch + upsample time as one group.
+        // Clouds timestamp segment begins here so downsample + raymarch + upsample time as one group.
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Pass 3B-0: Half-Res Depth Downsample"),
@@ -810,7 +1007,7 @@ impl LiveBackend {
                         store: wgpu::StoreOp::Store,
                     }),
                 }),
-                timestamp_writes: self.ts_writes(Some(6), None),
+                timestamp_writes: self.ts_writes(Some(TS_CLOUDS_BEGIN), None),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -856,7 +1053,7 @@ impl LiveBackend {
                     },
                 })],
                 depth_stencil_attachment: None,
-                timestamp_writes: self.ts_writes(None, Some(7)),
+                timestamp_writes: self.ts_writes(None, Some(TS_CLOUDS_END)),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -866,7 +1063,7 @@ impl LiveBackend {
         }
     }
 
-    /// Empty pass that only brackets timestamp slots 8/9 when water is disabled, so the water
+    /// Empty pass that only brackets the water timestamp slots when water is disabled, so the water
     /// segment resolves to ~0 ms instead of reading unwritten queries.
     fn encode_disabled_water_timestamp_pass(&self, encoder: &mut wgpu::CommandEncoder) {
         let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -883,7 +1080,7 @@ impl LiveBackend {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: self.ts_writes(Some(8), Some(9)),
+            timestamp_writes: self.ts_writes(Some(TS_WATER_BEGIN), Some(TS_WATER_END)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -910,7 +1107,7 @@ impl LiveBackend {
                     store: wgpu::StoreOp::Discard,
                 }),
             }),
-            timestamp_writes: self.ts_writes(Some(8), Some(9)),
+            timestamp_writes: self.ts_writes(Some(TS_WATER_BEGIN), Some(TS_WATER_END)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -936,7 +1133,7 @@ impl LiveBackend {
                 },
             })],
             depth_stencil_attachment: None,
-            timestamp_writes: self.ts_writes(Some(10), Some(11)),
+            timestamp_writes: self.ts_writes(Some(TS_POST_BEGIN), Some(TS_POST_END)),
             occlusion_query_set: None,
             multiview_mask: None,
         });
@@ -999,7 +1196,7 @@ impl LiveBackend {
             .get_mapped_range()
             .map_err(|e| e.to_string())?;
         let (pixels, timestamps) = mapped.split_at(image_bytes as usize);
-        let mut ts = [0u64; 12];
+        let mut ts = [0u64; TIMESTAMP_QUERY_COUNT as usize];
         if self.query.is_some() {
             for (i, t) in ts.iter_mut().enumerate() {
                 *t = u64::from_le_bytes(timestamps[i * 8..i * 8 + 8].try_into().unwrap_or([0; 8]));
@@ -1007,6 +1204,7 @@ impl LiveBackend {
         }
         let period = self.queue.get_timestamp_period();
         let pass_gpu_ms = pass_gpu_ms_from_timestamps(&ts, period);
+        let (z_prepass_ms, opaque_shade_ms) = pass2_split_ms_from_timestamps(&ts, period);
         let gpu_ms = total_gpu_ms_from_timestamps(&ts, period);
         self.last_pass_gpu_ms = pass_gpu_ms;
         let rgba = pixels
@@ -1020,8 +1218,77 @@ impl LiveBackend {
             rgba,
             gpu_ms,
             pass_gpu_ms,
+            z_prepass_ms,
+            opaque_shade_ms,
+            draw_state_changes_saved: self.last_draw_state_changes_saved,
             upload_ms,
             submit_and_readback_ms: start.elapsed().as_secs_f64() * 1000.0,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draw_state_cache_skips_redundant_consecutive_state() {
+        let mut cache = DrawStateCache::new();
+        // First binds always miss (must set).
+        assert!(cache.should_set_pipeline(PIPE_MESH_OPAQUE));
+        assert!(cache.should_set_mesh(PIPE_MESH_OPAQUE, 42, false));
+        assert!(cache.should_set_material(PIPE_MESH_OPAQUE, 7));
+        assert_eq!(cache.state_changes_saved(), 0);
+
+        // Consecutive identical draws skip all three binds -> 3 saved.
+        assert!(!cache.should_set_pipeline(PIPE_MESH_OPAQUE));
+        assert!(!cache.should_set_mesh(PIPE_MESH_OPAQUE, 42, false));
+        assert!(!cache.should_set_material(PIPE_MESH_OPAQUE, 7));
+        assert_eq!(cache.state_changes_saved(), 3);
+
+        // Same mesh, different material: only the material bind is needed.
+        assert!(!cache.should_set_mesh(PIPE_MESH_OPAQUE, 42, false));
+        assert!(cache.should_set_material(PIPE_MESH_OPAQUE, 9));
+        assert_eq!(cache.state_changes_saved(), 4);
+
+        // New mesh misses mesh bind; skinned-mesh key space never collides with static.
+        assert!(cache.should_set_mesh(PIPE_MESH_OPAQUE, 43, false));
+        assert!(cache.should_set_mesh(PIPE_MESH_OPAQUE, 43, true));
+        assert_eq!(cache.state_changes_saved(), 4);
+    }
+
+    #[test]
+    fn draw_state_cache_pipeline_switch_invalidates_mesh_and_material() {
+        let mut cache = DrawStateCache::new();
+        assert!(cache.should_set_pipeline(PIPE_TERRAIN));
+        assert!(cache.should_set_mesh(PIPE_TERRAIN, 5, false));
+        assert!(cache.should_set_material(PIPE_TERRAIN, 5));
+
+        // Same keys under a different pipeline must rebind (different layouts/pipelines).
+        assert!(cache.should_set_pipeline(PIPE_MESH_OPAQUE));
+        assert!(cache.should_set_mesh(PIPE_MESH_OPAQUE, 5, false));
+        assert!(cache.should_set_material(PIPE_MESH_OPAQUE, 5));
+        assert_eq!(cache.state_changes_saved(), 0);
+    }
+
+    #[test]
+    fn draw_state_cache_reset_forces_rebind_but_keeps_counter() {
+        let mut cache = DrawStateCache::new();
+        assert!(cache.should_set_pipeline(PIPE_MESH_SKINNED));
+        assert!(cache.should_set_mesh(PIPE_MESH_SKINNED, 11, true));
+        assert!(!cache.should_set_mesh(PIPE_MESH_SKINNED, 11, true));
+        assert_eq!(cache.state_changes_saved(), 1);
+
+        // Instance-slot switch: reset() forces rebinds, counter preserved.
+        cache.reset();
+        assert!(cache.should_set_pipeline(PIPE_MESH_SKINNED));
+        assert!(cache.should_set_mesh(PIPE_MESH_SKINNED, 11, true));
+        assert_eq!(cache.state_changes_saved(), 1);
+        assert_eq!(cache, DrawStateCache {
+            last_pipeline_id: Some(PIPE_MESH_SKINNED),
+            last_mesh_key: Some((PIPE_MESH_SKINNED, 11, true)),
+            last_material_bg_key: None,
+            state_changes_saved: 1,
+        });
     }
 }
