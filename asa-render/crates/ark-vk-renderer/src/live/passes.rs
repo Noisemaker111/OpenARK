@@ -39,6 +39,7 @@ pub(super) const PIPE_TERRAIN: u32 = 9;
 pub(super) const PIPE_MESH_OPAQUE: u32 = 10;
 pub(super) const PIPE_MESH_MASKED: u32 = 11;
 pub(super) const PIPE_MESH_SKINNED: u32 = 12;
+pub(super) const PIPE_ZPREPASS_MASKED: u32 = 13;
 
 /// Pure consecutive-draw state tracker (Stage 3F · Agent 3F.3): remembers the last
 /// pipeline / mesh / material keys bound in one render pass so consecutive draws
@@ -930,11 +931,12 @@ impl LiveBackend {
 
     fn encode_main_and_sky_pass(&self, encoder: &mut wgpu::CommandEncoder, packet: &LiveFramePacket) -> u64 {
         let mut saved_total: u64 = 0;
-        // --- Pass 2A: Early-Z opaque depth prepass (Stage 3C · Agent 3C.1) ---
+        // --- Pass 2A: Early-Z depth prepass (Stage 3C · Agent 3C.1, Stage U3.1) ---
         // Vertex-only (`fragment: None`, ZERO color targets) over opaque terrain +
-        // static/ISM only: masked foliage cards are excluded (no alpha-test here) so
-        // they write depth normally in Pass 2B. Clears reversed-Z depth to `0.0`,
-        // stores for Pass 2B. Stage 3F.3: Pass 2A gets its own begin/end pair
+        // static/ISM, plus `2A-masked` depth-only alpha cutout (`fs_zprepass_masked`,
+        // zero color targets) for masked foliage so Pass 2B masked shading can use
+        // zero-discard `fs_main_opaque` with an exact `Equal` Early-Z test. Clears
+        // reversed-Z depth to `0.0`, stores for Pass 2B. Stage 3F.3: Pass 2A gets its own begin/end pair
         // (`TS_Z_PREPASS_*`) so `z_prepass_ms` is measured independently of Pass 2B;
         // `pass_gpu_ms[1]` still reports the true total (`2A + 2B`).
         {
@@ -994,6 +996,29 @@ impl LiveBackend {
                     prepass.set_bind_group(1, tex_bg, &[]);
                 }
                 if cache.should_set_mesh(PIPE_ZPREPASS_MESH, draw.mesh_key, false) {
+                    prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
+                    prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
+                }
+                prepass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
+            }
+
+            // 2A-masked: masked static/ISM alpha cutout only (`alpha_masked && !shadow_only`
+            // mirrors 2B-masked), depth-only via `fs_zprepass_masked`.
+            if cache.should_set_pipeline(PIPE_ZPREPASS_MASKED) {
+                prepass.set_pipeline(&self.depth_prepass_masked_pipeline);
+            }
+            for draw in &packet.draws {
+                if !draw.alpha_masked || draw.shadow_only {
+                    continue;
+                }
+                let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
+                    continue;
+                };
+                if cache.should_set_material(PIPE_ZPREPASS_MASKED, draw.texture_key) {
+                    let tex_bg = self.resolve_texture_bg(draw.texture_key);
+                    prepass.set_bind_group(1, tex_bg, &[]);
+                }
+                if cache.should_set_mesh(PIPE_ZPREPASS_MASKED, draw.mesh_key, false) {
                     prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
                     prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
                 }
@@ -1080,7 +1105,7 @@ impl LiveBackend {
             pass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
         }
 
-        // 2B-masked: Alpha-tested foliage cutout PBR meshes (depth-writing, vs prepass)
+        // 2B-masked: Alpha-tested foliage cutout PBR meshes (zero-discard `fs_main_opaque`, exact `Equal` vs 2A-masked, no depth write)
         if cache.should_set_pipeline(PIPE_MESH_MASKED) {
             pass.set_pipeline(&self.mesh_masked_pipeline);
         }

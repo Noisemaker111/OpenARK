@@ -88,11 +88,14 @@ pub(super) struct LivePipelineLayouts {
     pub(super) cloud_upsample: wgpu::PipelineLayout,
 }
 
-/// Early-Z contract (Stage 3C · Agent 3C.1): Pass 2A is vertex-only (`fragment: None`,
-/// zero color targets) so occluded fragments never execute `fs_main`; Pass 2B opaque
-/// shading re-tests with `GreaterEqual` + no depth write so hardware Early-Z rejects
-/// fragments already covered by the prepass. These constants mirror the pipeline
-/// descriptors built below and are asserted by unit test (wgpu pipelines are opaque).
+/// Early-Z contract (Stage 3C · Agent 3C.1, Stage U3.1): Pass 2A is vertex-only for
+/// opaque draws (`fragment: None`, zero color targets) plus a depth-only alpha cutout
+/// (`fs_zprepass_masked`, zero color targets) for masked draws, so occluded fragments
+/// never execute shading; Pass 2B opaque/masked shading uses the zero-discard
+/// `fs_main_opaque` entry and re-tests with `Equal` + no depth write so hardware
+/// Early-Z rejects fragments already covered by the prepass. These constants mirror
+/// the pipeline descriptors built below and are asserted by unit test (wgpu pipelines
+/// are opaque).
 pub(super) const Z_PREPASS_HAS_FRAGMENT: bool = false;
 pub(super) const Z_PREPASS_COLOR_TARGET_COUNT: usize = 0;
 
@@ -107,19 +110,21 @@ pub(super) fn z_prepass_depth_state(format: wgpu::TextureFormat) -> wgpu::DepthS
     }
 }
 
-/// Pass 2B opaque terrain/static shading: exact-match (`GreaterEqual`) Early-Z test
-/// against the prepass depth, never writes depth.
+/// Pass 2B opaque terrain/static and masked static shading: exact-match (`Equal`)
+/// Early-Z test against the Pass 2A prepass depth, never writes depth. Requires the
+/// zero-discard `fs_main_opaque` entry plus `2A-masked` for masked draws, so only
+/// fragments whose depth exactly matches the prepass run shading.
 pub(super) fn opaque_shading_depth_state(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
         format,
         depth_write_enabled: Some(false),
-        depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+        depth_compare: Some(wgpu::CompareFunction::Equal),
         stencil: Default::default(),
         bias: Default::default(),
     }
 }
 
-/// Pass 2B masked-foliage / skinned shading: depth-tests against the prepass and
+/// Pass 2B skinned shading (not in Pass 2A): depth-tests against the prepass and
 /// writes its own depth for later transparents/sky/water consumers.
 pub(super) fn depth_writing_shading_depth_state(format: wgpu::TextureFormat) -> wgpu::DepthStencilState {
     wgpu::DepthStencilState {
@@ -133,6 +138,7 @@ pub(super) fn depth_writing_shading_depth_state(format: wgpu::TextureFormat) -> 
 
 pub(super) struct LivePipelines {
     pub(super) depth_prepass_mesh_pipeline: wgpu::RenderPipeline,
+    pub(super) depth_prepass_masked_pipeline: wgpu::RenderPipeline,
     pub(super) depth_prepass_terrain_pipeline: wgpu::RenderPipeline,
     pub(super) shadow_opaque_pipeline: wgpu::RenderPipeline,
     pub(super) shadow_masked_pipeline: wgpu::RenderPipeline,
@@ -778,6 +784,35 @@ pub(super) fn build_live_pipelines(
         cache: None,
     });
 
+    // Pass 2A-masked (Stage U3.1): depth-only alpha cutout for masked foliage/static.
+    // `fs_zprepass_masked` samples albedo alpha and clips empty card pixels so Pass 2B
+    // masked shading (`fs_main_opaque`, `Equal` + no depth write) only shades texels
+    // whose depth survived the cutout.
+    let depth_prepass_masked_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live depth prepass masked (Pass 2A)"),
+        layout: Some(&layouts.mesh),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_zprepass_masked"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        primitive: wgpu::PrimitiveState {
+            cull_mode: None,
+            ..Default::default()
+        },
+        depth_stencil: Some(z_prepass_depth_state(depth_format)),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
     let depth_prepass_terrain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("live depth prepass terrain (Pass 2A)"),
         layout: Some(&layouts.terrain),
@@ -806,7 +841,7 @@ pub(super) fn build_live_pipelines(
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some("fs_main_opaque"),
             compilation_options: Default::default(),
             targets: &[Some(hdr_format.into())],
         }),
@@ -828,12 +863,12 @@ pub(super) fn build_live_pipelines(
         },
         fragment: Some(wgpu::FragmentState {
             module: &shader,
-            entry_point: Some("fs_main"),
+            entry_point: Some("fs_main_opaque"),
             compilation_options: Default::default(),
             targets: &[Some(hdr_format.into())],
         }),
         primitive: Default::default(),
-        depth_stencil: Some(depth_writing_shading_depth_state(depth_format)),
+        depth_stencil: Some(opaque_shading_depth_state(depth_format)),
         multisample: Default::default(),
         multiview_mask: None,
         cache: None,
@@ -1104,6 +1139,7 @@ pub(super) fn build_live_pipelines(
 
     Ok(LivePipelines {
         depth_prepass_mesh_pipeline,
+        depth_prepass_masked_pipeline,
         depth_prepass_terrain_pipeline,
         shadow_opaque_pipeline,
         shadow_masked_pipeline,
@@ -1186,6 +1222,7 @@ impl LiveBackend {
         }
         self.wgsl_source = wgsl_source.to_owned();
         self.depth_prepass_mesh_pipeline = pipes.depth_prepass_mesh_pipeline;
+        self.depth_prepass_masked_pipeline = pipes.depth_prepass_masked_pipeline;
         self.depth_prepass_terrain_pipeline = pipes.depth_prepass_terrain_pipeline;
         self.shadow_opaque_pipeline = pipes.shadow_opaque_pipeline;
         self.shadow_masked_pipeline = pipes.shadow_masked_pipeline;
@@ -1276,6 +1313,8 @@ mod tests {
             "vs_main",
             "vs_skinned_main",
             "fs_main",
+            "fs_main_opaque",
+            "fs_zprepass_masked",
             "vs_sky",
             "fs_sky",
             "vs_water",
@@ -1354,13 +1393,51 @@ mod tests {
         assert_eq!(prepass.depth_write_enabled, Some(true));
         assert_eq!(prepass.depth_compare, Some(wgpu::CompareFunction::GreaterEqual));
 
-        // Pass 2B opaque terrain/static shading: exact-match Early-Z, no depth write.
+        // Pass 2B opaque terrain/static AND masked static shading share the exact-match
+        // Early-Z state (`Equal`, no depth write) against Pass 2A / 2A-masked.
         let opaque = opaque_shading_depth_state(wgpu::TextureFormat::Depth32Float);
         assert_eq!(opaque.format, wgpu::TextureFormat::Depth32Float);
         assert_eq!(opaque.depth_write_enabled, Some(false));
-        assert_eq!(opaque.depth_compare, Some(wgpu::CompareFunction::GreaterEqual));
+        assert_eq!(opaque.depth_compare, Some(wgpu::CompareFunction::Equal));
 
-        // Pass 2B masked/skinned shading: tests against prepass, still writes depth.
+        // Stage U3.1 zero-discard split: both Pass 2B static pipelines use
+        // `fs_main_opaque`, whose body (and `shade_mesh_no_discard`) contain no
+        // discard statement, so hardware Early-Z stays enabled on NVIDIA.
+        let wgsl = include_str!("../live.wgsl");
+        assert_eq!(wgsl.matches("fs_main_opaque").count(), 1, "entry-point definition");
+        let opaque_body = wgsl
+            .split("@fragment fn fs_main_opaque")
+            .nth(1)
+            .expect("fs_main_opaque entry point")
+            .split("@fragment")
+            .next()
+            .expect("fs_main_opaque body");
+        assert!(
+            !opaque_body.contains("discard;"),
+            "fs_main_opaque must not discard: {opaque_body}"
+        );
+        let shade_body = wgsl
+            .split("fn shade_mesh_no_discard")
+            .nth(1)
+            .expect("shade_mesh_no_discard helper")
+            .split("@fragment fn fs_main_opaque")
+            .next()
+            .expect("shade_mesh_no_discard body");
+        assert!(
+            !shade_body.contains("discard;"),
+            "shade_mesh_no_discard must contain zero discard statements"
+        );
+        assert!(wgsl.contains("fn should_discard_mesh"), "shared alpha-clip helper");
+        assert!(
+            wgsl.contains("@fragment fn fs_zprepass_masked"),
+            "2A-masked entry point"
+        );
+        assert!(
+            wgsl.contains("eval_alpha_mask"),
+            "universal alpha-clip via eval_alpha_mask"
+        );
+
+        // Pass 2B skinned shading: tests against prepass, still writes depth.
         let writing = depth_writing_shading_depth_state(wgpu::TextureFormat::Depth32Float);
         assert_eq!(writing.format, wgpu::TextureFormat::Depth32Float);
         assert_eq!(writing.depth_write_enabled, Some(true));

@@ -682,7 +682,28 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     return normalize(abs(det) * n - strength * surf_grad);
 }
 
-@fragment fn fs_main(in: MeshVertOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4f {
+// Alpha-clip predicate shared by `fs_zprepass_masked` (depth-only cutout) and `fs_main`
+// (skinned, not in Pass 2A). Mirrors the universal path in `shade_mesh_no_discard` via
+// `eval_alpha_mask` on the albedo sample (the same sample `assemble_universal_surface`
+// receives as `alpha_mask_sample` in `fs_main`), and the legacy path exactly.
+fn should_discard_mesh(in: MeshVertOut) -> bool {
+    if (draw_material.x != 0u) {
+        let mat = materials[draw_material.x];
+        let flags = mat.flags_and_swizzle.x;
+        let uv_scale = max(mat.coat_wetness_uv.w, 1e-3);
+        var raw_alpha = textureSample(albedo_tex, linear_sampler, in.uv * uv_scale).a;
+        if ((flags & MAT_FLAG_HAS_ALBEDO_TEX) == 0u && (flags & MAT_FLAG_HAS_ALPHA_MASK_TEX) == 0u) {
+            raw_alpha = 1.0;
+        }
+        return eval_alpha_mask(raw_alpha, mat.base_color_alpha_clip.w, flags, in.clip.xy).y > 0.5;
+    }
+    let flags = u32(in.mat_params.w + 0.5);
+    let alpha_masked = (flags & 1u) != 0u;
+    let tex_a = textureSample(albedo_tex, linear_sampler, in.uv).a;
+    return alpha_masked && tex_a < max(in.tint.w, 0.28);
+}
+
+fn shade_mesh_no_discard(in: MeshVertOut, front_facing: bool) -> vec4f {
     // --- Track 6 Universal Black-Box Material Bridge PBR Path (uniform branch on draw_material.x) ---
     if (draw_material.x != 0u) {
         let mat = materials[draw_material.x];
@@ -737,14 +758,6 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             }
         } else {
             albedo_sample = textureSample(albedo_tex, linear_sampler, scaled_uv);
-            // Early alpha-clip BEFORE sampling ORM/emissive/normal or computing tangent TBN:
-            // skips 3 texture fetches + dpdx/dpdy TBN on ~65% empty pixels of every foliage card!
-            if ((uflags & (MAT_FLAG_ALPHA_MASKED | MAT_FLAG_ALPHA_TO_COVERAGE | MAT_FLAG_HAS_ALPHA_MASK_TEX)) == MAT_FLAG_ALPHA_MASKED
-                && (uflags & MAT_FLAG_HAS_ALBEDO_TEX) != 0u
-                && albedo_sample.a < mat.base_color_alpha_clip.w)
-            {
-                discard;
-            }
             orm_sample = vec4<f32>(1.0, 0.5, 0.0, 1.0);
             if ((uflags & MAT_FLAG_HAS_ORM_TEX) != 0u) {
                 orm_sample = textureSample(orm_tex, linear_sampler, scaled_uv);
@@ -786,9 +799,6 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             world_normal,
             in.clip.xy,
         );
-        if (surf.should_discard) {
-            discard;
-        }
 
         let sun_dir = normalize(frame.sun_dir_intensity.xyz);
         let sun_tint = frame.sun_color_exposure.rgb * rayleigh_sun_transmittance(sun_dir);
@@ -1013,9 +1023,6 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     let two_sided = (flags & 2u) != 0u;
     let is_obelisk = (flags & 4u) != 0u;
     let untextured = (flags & 8u) != 0u;
-    if (alpha_masked && tex.a < max(in.tint.w, 0.28)) {
-        discard;
-    }
 
     var n = normalize(in.normal);
     let v = normalize(-in.world);
@@ -1195,6 +1202,26 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     }
     color = apply_aerial_fog_with_terms(color, in.world, fog_terms_l);
     return vec4f(color, 1.0);
+}
+
+// Opaque entry: no alpha-clip op in SPIR-V, so hardware Early-Z stays enabled.
+@fragment fn fs_main_opaque(in: MeshVertOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4f {
+    return shade_mesh_no_discard(in, front_facing);
+}
+
+// Skinned entry (not in Pass 2A): alpha-clip here, then shade.
+@fragment fn fs_main(in: MeshVertOut, @builtin(front_facing) front_facing: bool) -> @location(0) vec4f {
+    if (should_discard_mesh(in)) {
+        discard;
+    }
+    return shade_mesh_no_discard(in, front_facing);
+}
+
+// Pass 2A masked depth-only cutout: one albedo sample + alpha-clip, no shading work.
+@fragment fn fs_zprepass_masked(in: MeshVertOut) {
+    if (should_discard_mesh(in)) {
+        discard;
+    }
 }
 
 // --- Pass 2B: Multi-Layer Weightmap-Blended Landscape Terrain ---
