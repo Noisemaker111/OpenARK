@@ -239,6 +239,10 @@ export const DEFAULT_SETTLEMENT_STABLE_WINDOWS = 2;
 
 export type ProveRendererCliOptions = {
   onlyPlan: boolean; smoke: boolean; allowLintFail: boolean;
+  /** `--help` / `-h`: print usage and exit 0 without requiring a run mode. */
+  help: boolean;
+  /** `--dry-run` (alias of `--plan`): print the resolved launch plan, skipping artifact pre-checks. */
+  dryRun: boolean;
   realShaderCutover: boolean; shadowVerify: boolean; maxShadowPasses?: number;
   /** `--native-baseline`: stock native run (cutover + vis-cull explicitly OFF) measuring baseline FPS/VRAM/RAM. */
   nativeBaseline: boolean;
@@ -279,6 +283,9 @@ export type PassLadderRungExecutorResult = {
   diagnosis?: string;
   crashBreadcrumb?: CrashBreadcrumb | string | null;
   summary?: RealShaderCutoverSummary | null;
+  /** Child stdout+stderr text (or its log path) used to enrich a missing-breadcrumb diagnosis. */
+  childLog?: string;
+  childLogPath?: string;
 };
 
 export type PassLadderRungResult = PassLadderRung & {
@@ -355,11 +362,72 @@ export type D3d12CaptureSummary = {
   };
 };
 
+export const PROVE_RENDERER_USAGE = `Usage: bun asa-render/client/crates/asa-client-prof/prove-renderer.ts <mode> [options]
+
+Modes (exactly one):
+  --real-shader-cutover     Real-shader Vulkan cutover proof
+  --capture-d3d12           Capture live UE5 DXIL shaders/pass RTs (offline translation)
+  --native-baseline         Stock native run (cutover/vis-cull OFF) measuring baseline FPS/VRAM/RAM
+
+Options:
+  --shadow-verify           Shadow-verify mode (implies --real-shader-cutover)
+  --pass-ladder [spec]      Progressive ShadowVerify rungs (default: ${DEFAULT_PASS_LADDER_SPEC})
+  --pass-allowlist <spec>   ASA_REAL_SHADER_PASS_ALLOWLIST spec
+  --uncapped                Omit the -FPS=60 clarity cap
+  --out <path>              Receipt/ladder JSON output path
+  --dry-run                 Print the resolved launch plan and exit 0 (no DLL pre-checks)
+  --plan                    Alias for --dry-run
+  --help, -h                Print this usage and exit 0
+
+Other flags: --smoke --allow-lint-fail --max-shadow-passes <n> --pass-filter <s>
+  --rt-readback --capture-frame-index <n> --vk-pipeline-dll <path> --baseline-png <path>
+  --min-vram-mb <n> --crash-breadcrumb-path <path> --max-camera-drift-cm <n> --max-camera-rot-deg <n>`;
+
+export const BUILD_LIVE_DLLS_HINT = "run: bun tools/openark.ts build-live-dlls";
+
+/** Actionable missing-artifact message, e.g. for the stream exe pre-check. */
+export function missingArtifactMessage(file: string): string {
+  return `missing ${file} — ${BUILD_LIVE_DLLS_HINT}`;
+}
+
+/**
+ * Artifacts the pre-launch check must require. Always includes the loader,
+ * prof payload, and `asa-client-stream.exe` (forgetting the stream exe used
+ * to surface only as a cryptic Win32 error 3 mid-launch); the Vulkan pipeline
+ * DLL is added in real-shader cutover mode.
+ */
+export function resolveRequiredArtifacts(opts: {
+  realShaderCutover?: boolean;
+  vkPipelineDll?: string;
+  loaderDll?: string;
+  profDll?: string;
+  streamExe?: string;
+} = {}): string[] {
+  const files = [
+    opts.loaderDll ?? DEFAULT_CLIENT_LOADER_DLL,
+    opts.profDll ?? DEFAULT_PROF_DLL,
+    opts.streamExe ?? DEFAULT_STREAM_EXE,
+  ];
+  if (opts.realShaderCutover) files.push(opts.vkPipelineDll ?? resolveVkPipelineDll());
+  return files;
+}
+
+/** Fail-closed pre-check: throws with the `build-live-dlls` hint on the first missing artifact. */
+export function assertRequiredArtifactsExist(
+  files: string[],
+  exists: (file: string) => boolean = existsSync,
+): void {
+  for (const file of files) {
+    if (!exists(file)) throw new Failure(missingArtifactMessage(file));
+  }
+}
+
 export function parseCliArgs(
   argv: string[],
   env: Record<string, string | undefined> = process.env,
 ): ProveRendererCliOptions {
   let onlyPlan = false, smoke = false, allowLintFail = false;
+  let help = false, dryRun = false;
   let realShaderFlag = false, shadowVerifyFlag = false;
   let maxShadowPasses: number | undefined;
   let vkPipelineDllPath = env.ASA_VK_PIPELINE_DLL;
@@ -392,7 +460,9 @@ export function parseCliArgs(
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
-    if (arg === "--plan") onlyPlan = true;
+    if (arg === "--help" || arg === "-h") help = true;
+    else if (arg === "--dry-run") { dryRun = true; onlyPlan = true; }
+    else if (arg === "--plan") { onlyPlan = true; dryRun = true; }
     else if (arg === "--smoke") smoke = true;
     else if (arg === "--allow-lint-fail") allowLintFail = true;
     else if (arg === "--cutover") throw new Failure("legacy --cutover mode was deleted (Phase 2 Track 5); use --real-shader-cutover or --capture-d3d12");
@@ -491,11 +561,11 @@ export function parseCliArgs(
   if (minVramMb === undefined && env.ASA_REAL_SHADER_MIN_VRAM_MB?.trim()) {
     minVramMb = parseNonNegInt("ASA_REAL_SHADER_MIN_VRAM_MB", env.ASA_REAL_SHADER_MIN_VRAM_MB);
   }
-  if (!captureD3d12 && !realShaderCutover && !nativeBaseline) {
+  if (!captureD3d12 && !realShaderCutover && !nativeBaseline && !help && !onlyPlan && !dryRun) {
     throw new Failure("prove-renderer requires --capture-d3d12 or --real-shader-cutover (legacy renderer mode deleted in Phase 2 Track 5; use --native-baseline for a stock baseline run)");
   }
   return {
-    onlyPlan, smoke, allowLintFail, realShaderCutover, shadowVerify, maxShadowPasses, nativeBaseline, uncapped,
+    onlyPlan, smoke, allowLintFail, help, dryRun, realShaderCutover, shadowVerify, maxShadowPasses, nativeBaseline, uncapped,
     vkPipelineDllPath, baselinePngPath, captureD3d12, passFilter, rtReadback, captureFrameIndex,
     maxCameraDriftCm, maxCameraRotDeg, passAllowlist, minVramMb, crashBreadcrumbPath,
     passLadder,
@@ -1169,6 +1239,19 @@ export function runPassLadder(opts: {
         ? `${rung.label}: passed`
         : formatCrashBreadcrumbDiagnosis(crashBreadcrumb, exitCode);
     }
+    // Pre-launch failure (non-zero exit, no breadcrumb): surface the child's
+    // FAIL/Error/missing/Win32 log tail directly instead of a bare
+    // "crash breadcrumb: missing" line agents must chase through .runs/.
+    if (!outcome.passed && !crashBreadcrumb) {
+      let childLogText = outcome.childLog;
+      if (!childLogText && outcome.childLogPath) {
+        try { childLogText = readFileSync(outcome.childLogPath, "utf8"); } catch { childLogText = undefined; }
+      }
+      if (childLogText) {
+        const tail = summarizeChildLogForDiagnosis(childLogText);
+        if (tail && !diagnosis.includes(tail)) diagnosis = `${diagnosis} | child.log: ${tail}`;
+      }
+    }
     diagnosis = oneLine(diagnosis);
     results.push({
       ...rung,
@@ -1223,6 +1306,49 @@ export function resolveFpsCapArgs(
 ): string[] {
   if (cli.uncapped || cli.captureD3d12) return [];
   return cli.realShaderCutover || cli.nativeBaseline ? ["-FPS=60"] : [];
+}
+
+/**
+ * Last non-empty `child.log` lines for a pre-launch ladder failure (no crash
+ * breadcrumb). Lines containing FAIL/Error/missing/Win32 are preferred when
+ * present; otherwise the final non-empty lines are used. Joined on one line.
+ */
+export function summarizeChildLogForDiagnosis(logText: string, maxLines = 8): string {
+  const lines = logText.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+  if (lines.length === 0) return "";
+  const interesting = lines.filter((l) => /FAIL|Error|missing|Win32/.test(l));
+  const picked = (interesting.length > 0 ? interesting : lines).slice(-Math.max(1, maxLines));
+  return picked.join(" | ");
+}
+
+/** Resolved launch plan printed by `--dry-run`/`--plan` before any artifact pre-check. */
+export function buildLaunchPlan(
+  cli: ProveRendererCliOptions,
+  opts: { vkPipelineDll?: string } = {},
+): Record<string, unknown> {
+  const mode = cli.passLadder ? "pass-ladder"
+    : cli.nativeBaseline ? "native-baseline"
+    : cli.captureD3d12 ? "capture-d3d12"
+    : cli.realShaderCutover ? "real-shader-cutover" : "none";
+  return {
+    dryRun: true,
+    mode,
+    realShaderCutover: cli.realShaderCutover,
+    shadowVerify: cli.shadowVerify,
+    nativeBaseline: cli.nativeBaseline,
+    captureD3d12: cli.captureD3d12,
+    uncapped: cli.uncapped,
+    fpsCapArgs: resolveFpsCapArgs(cli),
+    passLadder: cli.passLadder?.map((r) => r.label) ?? null,
+    passAllowlist: cli.passAllowlist ?? null,
+    passFilter: cli.passFilter ?? null,
+    minVramMb: cli.minVramMb ?? null,
+    outPath: cli.outPath ?? null,
+    requiredArtifacts: resolveRequiredArtifacts({
+      realShaderCutover: cli.realShaderCutover,
+      vkPipelineDll: opts.vkPipelineDll,
+    }),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1995,6 +2121,9 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     case "close": getUser32().symbols.PostMessageW(hwnd, 0x0010, 0n, 0n); break;
     default: throw new Failure("unknown window command");
   }
+} else if (import.meta.main && (process.argv.includes("--help") || process.argv.includes("-h"))) {
+  // Outside `main()`: usage is a read-only exit-0 path with no postcondition to verify.
+  console.log(PROVE_RENDERER_USAGE);
 } else if (import.meta.main) await main("renderer-phase2", async () => {
   const cli = parseCliArgs(process.argv.slice(2), process.env);
   const {
@@ -2054,6 +2183,8 @@ if (import.meta.main && process.argv[2] === "--close-run") {
           exitCode: res.exitCode,
           diagnosis: diagnosisLine,
           crashBreadcrumb: readCrashBreadcrumb(rungBreadcrumbPath),
+          childLog: combined,
+          childLogPath: path.join(rungDir, "child.log"),
         };
       },
     });
@@ -2063,11 +2194,18 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     return;
   }
   const vkPipelineDll = resolveVkPipelineDll(REPO_ROOT, vkPipelineDllPath);
-  const requiredFiles = realShaderCutover
-    ? [DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL, vkPipelineDll]
-    : [DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL];
+  // --dry-run/--plan: print the resolved plan BEFORE any artifact pre-check,
+  // so a machine without compiled DLLs still produces an actionable plan.
+  // (The plan itself is the postcondition `main()` requires, hence verify().)
+  if (onlyPlan || cli.dryRun) {
+    const plan = buildLaunchPlan(cli, { vkPipelineDll });
+    console.log(JSON.stringify(plan, null, 2));
+    await verify("dry-run launch plan resolved", () => plan.dryRun === true && Array.isArray(plan.requiredArtifacts));
+    return;
+  }
+  const requiredFiles = resolveRequiredArtifacts({ realShaderCutover, vkPipelineDll });
   for (const file of requiredFiles) {
-    await need(`built ${path.basename(file)}`, () => existsSync(file));
+    await need(`built ${path.basename(file)}`, () => existsSync(file) || missingArtifactMessage(file));
   }
   await need("no existing ArkAscended.exe", () => {
     const res = Bun.spawnSync(["tasklist", "/FI", "IMAGENAME eq ArkAscended.exe", "/NH"]);
@@ -2078,11 +2216,6 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   const output = mkdtempSync(path.join(parent, "island-"));
   const win64 = await step("prepare isolated game tree", () => cloneInstall(output));
   console.log(output);
-  if (onlyPlan) {
-    await verify("isolated executable exists and loader is absent", () =>
-      existsSync(path.join(win64, "ArkAscended.exe")) && !existsSync(path.join(win64, "VERSION.dll")));
-    return;
-  }
 
   const artifact = path.join(win64, "VERSION.dll");
   const payload = path.join(win64, "asa_client_payload.dll");

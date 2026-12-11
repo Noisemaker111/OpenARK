@@ -6,6 +6,12 @@ import path from "node:path";
 import {
   assertCameraPoseDriftPassed,
   assertPassLadderPassed,
+  assertRequiredArtifactsExist,
+  buildLaunchPlan,
+  missingArtifactMessage,
+  PROVE_RENDERER_USAGE,
+  resolveRequiredArtifacts,
+  summarizeChildLogForDiagnosis,
   buildBenchReceipt,
   buildCrashBreadcrumbDiagnosis,
   DEFAULT_MIN_VRAM_MB,
@@ -1463,5 +1469,112 @@ describe("prove-renderer --native-baseline / --uncapped / --out bench receipt (P
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("prove-renderer pre-launch & ladder diagnostics potholes", () => {
+  test("missing asa-client-stream.exe is caught in pre with the build-live-dlls hint", () => {
+    const streamExe = path.join("C:", "artifacts", "asa-client-stream.exe");
+    const files = resolveRequiredArtifacts({
+      realShaderCutover: true,
+      vkPipelineDll: path.join("C:", "artifacts", "ark_vk_pipeline.dll"),
+      loaderDll: path.join("C:", "artifacts", "asa_client_loader.dll"),
+      profDll: path.join("C:", "artifacts", "asa_client_prof.dll"),
+      streamExe,
+    });
+    expect(files.map((f) => path.basename(f))).toEqual([
+      "asa_client_loader.dll",
+      "asa_client_prof.dll",
+      "asa-client-stream.exe",
+      "ark_vk_pipeline.dll",
+    ]);
+    // Default (non-cutover) list still includes the stream exe.
+    expect(resolveRequiredArtifacts().some((f) => f.endsWith("asa-client-stream.exe"))).toBe(true);
+
+    expect(missingArtifactMessage(streamExe)).toBe(
+      `missing ${streamExe} — run: bun tools/openark.ts build-live-dlls`,
+    );
+    // Only the stream exe missing -> actionable Failure naming it.
+    expect(() => assertRequiredArtifactsExist(files, (f) => f !== streamExe))
+      .toThrow(/missing .*asa-client-stream\.exe — run: bun tools\/openark\.ts build-live-dlls/);
+    // Any other missing artifact gets the same actionable hint (not a bare name).
+    expect(() => assertRequiredArtifactsExist(files, (f) => !f.endsWith("ark_vk_pipeline.dll")))
+      .toThrow(/missing .*ark_vk_pipeline\.dll — run: bun tools\/openark\.ts build-live-dlls/);
+    expect(() => assertRequiredArtifactsExist(files, () => true)).not.toThrow();
+  });
+
+  test("missing breadcrumb on a failed ladder rung surfaces child.log FAIL lines in diagnosis", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-ladder-childlog-"));
+    try {
+      const childLogPath = path.join(tmp, "child.log");
+      const noise = Array.from({ length: 12 }, (_, i) => `noise line ${i}`);
+      writeFileSync(childLogPath, [
+        ...noise,
+        "FAIL pre failed: built asa-client-stream.exe (missing C:/x/asa-client-stream.exe — run: bun tools/openark.ts build-live-dlls)",
+        "Error: Win32 error 3 launching child",
+        "",
+      ].join("\n"));
+
+      // Tail helper prefers FAIL/Error/missing/Win32 lines over the last noise lines.
+      const tail = summarizeChildLogForDiagnosis(readFileSync(childLogPath, "utf8"));
+      expect(tail).toContain("FAIL pre failed");
+      expect(tail).toContain("Win32 error 3");
+      expect(tail).not.toContain("noise line 0");
+
+      const receipt = runPassLadder({
+        rungs: parsePassLadderSpec("all"),
+        runRung: () => ({ passed: false, exitCode: 2, crashBreadcrumb: null, childLogPath }),
+      });
+      expect(receipt.passed).toBe(false);
+      const diagnosis = receipt.rungs[0]!.diagnosis;
+      expect(diagnosis.split("\n")).toHaveLength(1);
+      expect(diagnosis).toContain("crash breadcrumb: missing (exit=2)");
+      expect(diagnosis).toContain("child.log:");
+      expect(diagnosis).toContain("FAIL pre failed");
+      expect(diagnosis).toContain("asa-client-stream.exe");
+      expect(diagnosis).toContain("Win32 error 3");
+      expect(() => assertPassLadderPassed(receipt)).toThrow(/FAIL pre failed/);
+
+      // Inline childLog text works the same way; a present breadcrumb suppresses the tail.
+      const inline = runPassLadder({
+        rungs: parsePassLadderSpec("all"),
+        runRung: () => ({ passed: false, exitCode: 1, childLog: "ok start\nFAIL boom missing thing\n" }),
+      });
+      expect(inline.rungs[0]!.diagnosis).toContain("FAIL boom missing thing");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("--help/-h parses without a run mode and usage lists every documented flag", () => {
+    const long = parseCliArgs(["--help"], {});
+    expect(long.help).toBe(true);
+    const short = parseCliArgs(["-h"], {});
+    expect(short.help).toBe(true);
+    for (const flag of [
+      "--real-shader-cutover", "--shadow-verify", "--native-baseline", "--uncapped",
+      "--pass-allowlist", "--pass-ladder", "--capture-d3d12", "--out", "--dry-run",
+    ]) {
+      expect(PROVE_RENDERER_USAGE).toContain(flag);
+    }
+    // Bare invocation still fails closed (help is the only no-mode exemption besides plan/dry-run).
+    expect(() => parseCliArgs([], {})).toThrow(/requires --capture-d3d12 or --real-shader-cutover/);
+  });
+
+  test("--dry-run/--plan resolves a launch plan without requiring compiled artifacts", () => {
+    const dry = parseCliArgs(["--real-shader-cutover", "--dry-run"], {});
+    expect(dry.dryRun).toBe(true);
+    expect(dry.onlyPlan).toBe(true);
+    const planOnly = parseCliArgs(["--plan"], {});
+    expect(planOnly.dryRun).toBe(true);
+    expect(planOnly.onlyPlan).toBe(true);
+
+    const missingVk = path.join("C:", "nope", "ark_vk_pipeline.dll");
+    const plan = buildLaunchPlan(dry, { vkPipelineDll: missingVk });
+    expect(plan.dryRun).toBe(true);
+    expect(plan.mode).toBe("real-shader-cutover");
+    expect(plan.fpsCapArgs).toEqual(["-FPS=60"]);
+    expect((plan.requiredArtifacts as string[]).some((f) => f.endsWith("asa-client-stream.exe"))).toBe(true);
+    expect((plan.requiredArtifacts as string[])).toContain(missingVk);
   });
 });
