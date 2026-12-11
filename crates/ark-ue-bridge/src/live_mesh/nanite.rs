@@ -1038,6 +1038,31 @@ pub fn read_nanite_page_dependencies(
     Some(out)
 }
 
+/// Safely reads `Nanite::FResources::PageRangeLookup` (`TArray<FPageRangeKey>` / `u32` at `+0xA8`).
+/// Binary-verified @ `0x03488181`, `0x034ADAC0`.
+pub fn read_nanite_page_range_lookup(
+    reader: &impl MemoryReader,
+    meta: &NaniteResourcesMeta,
+) -> Option<Vec<u32>> {
+    let count = meta.page_range_lookup_num as usize;
+    if count == 0 || count > MAX_SAFE_ARRAY_ELEMENTS {
+        return Some(Vec::new());
+    }
+    let byte_len = count.checked_mul(4)?;
+    if !is_valid_user_range(meta.page_range_lookup_ptr, byte_len) {
+        return None;
+    }
+    let mut raw = vec![0u8; byte_len];
+    if !reader.read_bytes(meta.page_range_lookup_ptr, &mut raw) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for chunk in raw.chunks_exact(4) {
+        out.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+    }
+    Some(out)
+}
+
 /// Safely copies one CPU-resident streaming page (`page_index >= meta.num_root_pages`) from
 /// `Nanite::FResources::StreamablePages` (`FByteBulkData` at `+0x10`, supporting both direct
 /// bulk pointers and `FOwnedBulkDataPtr` -> `AllocatedData` / `MappedRegion->MappedPtr`).
@@ -1291,6 +1316,196 @@ impl FixupChunkHeader {
         sz = sz.checked_add(self.num_cluster_indices as usize)?;
         Some(sz)
     }
+}
+
+/// Binary-verified UE 5.8.3 `FGroupFixup` (`16` bytes, `ApplyFixups` @ `0x0349C570..0x0349C7A7`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GroupFixup {
+    pub page_dependencies: u32,
+    pub flags: u32,
+    pub first_part_fixup: u16,
+    pub num_part_fixups: u16,
+    pub first_parent_fixup: u16,
+    pub num_parent_fixups: u16,
+}
+
+/// Binary-verified UE 5.8.3 `FPartFixup` (`12` bytes, `ApplyFixups` @ `0x0349C636..0x0349C6CE`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PartFixup {
+    pub page_index: u16,
+    pub start_cluster_index: u8,
+    pub leaf_counter: u8,
+    pub first_hierarchy_location: u32,
+    pub num_hierarchy_locations: u32,
+}
+
+/// Binary-verified UE 5.8.3 `FParentFixup` (`10` bytes, `ApplyFixups` @ `0x0349C7ED..0x0349CAAA`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParentFixup {
+    pub page_index: u16,
+    pub part_fixup_page_index: u16,
+    pub part_fixup_index: u16,
+    pub num_cluster_indices: u16,
+    pub first_cluster_index: u16,
+}
+
+/// Complete parsed UE 5.8.3 `FFixupChunk` tables enabling exact, hole-free, non-overlapping
+/// coarse-to-fine streaming cuts under strict per-mesh triangle budgets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedFixupChunk {
+    pub header: FixupChunkHeader,
+    pub group_fixups: Vec<GroupFixup>,
+    pub part_fixups: Vec<PartFixup>,
+    pub parent_fixups: Vec<ParentFixup>,
+    pub hierarchy_locations: Vec<u32>,
+    pub cluster_indices: Vec<u8>,
+}
+
+impl ParsedFixupChunk {
+    /// Parses all binary-verified `FFixupChunk` tables from `page_bytes` starting with `0x464E`.
+    pub fn parse(page_bytes: &[u8]) -> Result<Self, NaniteDecodeError> {
+        let header = FixupChunkHeader::parse(page_bytes)?;
+        let total = header
+            .total_byte_size()
+            .ok_or(NaniteDecodeError::InvalidFixupSize {
+                computed: usize::MAX,
+                available: page_bytes.len(),
+            })?;
+        if total > page_bytes.len() {
+            return Err(NaniteDecodeError::InvalidFixupSize {
+                computed: total,
+                available: page_bytes.len(),
+            });
+        }
+
+        let mut off = offsets::FFIXUP_CHUNK_HEADER_SIZE;
+        let ng = header.num_group_fixups as usize;
+        let mut group_fixups = Vec::with_capacity(ng);
+        for _ in 0..ng {
+            group_fixups.push(GroupFixup {
+                page_dependencies: rd_u32(page_bytes, off).unwrap_or(0),
+                flags: rd_u32(page_bytes, off + 4).unwrap_or(0),
+                first_part_fixup: rd_u16(page_bytes, off + 8).unwrap_or(0),
+                num_part_fixups: rd_u16(page_bytes, off + 10).unwrap_or(0),
+                first_parent_fixup: rd_u16(page_bytes, off + 12).unwrap_or(0),
+                num_parent_fixups: rd_u16(page_bytes, off + 14).unwrap_or(0),
+            });
+            off += 16;
+        }
+
+        let np = header.num_part_fixups as usize;
+        let mut part_fixups = Vec::with_capacity(np);
+        for _ in 0..np {
+            part_fixups.push(PartFixup {
+                page_index: rd_u16(page_bytes, off).unwrap_or(0),
+                start_cluster_index: page_bytes[off + 2],
+                leaf_counter: page_bytes[off + 3],
+                first_hierarchy_location: rd_u32(page_bytes, off + 4).unwrap_or(0),
+                num_hierarchy_locations: rd_u32(page_bytes, off + 8).unwrap_or(0),
+            });
+            off += 12;
+        }
+
+        let npar = header.num_parent_fixups as usize;
+        let mut parent_fixups = Vec::with_capacity(npar);
+        for _ in 0..npar {
+            parent_fixups.push(ParentFixup {
+                page_index: rd_u16(page_bytes, off).unwrap_or(0),
+                part_fixup_page_index: rd_u16(page_bytes, off + 2).unwrap_or(0),
+                part_fixup_index: rd_u16(page_bytes, off + 4).unwrap_or(0),
+                num_cluster_indices: rd_u16(page_bytes, off + 6).unwrap_or(0),
+                first_cluster_index: rd_u16(page_bytes, off + 8).unwrap_or(0),
+            });
+            off += 10;
+        }
+
+        let nh = header.num_hierarchy_locations as usize;
+        let mut hierarchy_locations = Vec::with_capacity(nh);
+        for _ in 0..nh {
+            hierarchy_locations.push(rd_u32(page_bytes, off).unwrap_or(0));
+            off += 4;
+        }
+
+        // Skip ReconsiderPages (`2 * NumReconsiderPages`).
+        off += (header.num_reconsider_pages as usize) * 2;
+
+        let nci = header.num_cluster_indices as usize;
+        let cluster_indices = page_bytes[off..off + nci].to_vec();
+
+        Ok(Self {
+            header,
+            group_fixups,
+            part_fixups,
+            parent_fixups,
+            hierarchy_locations,
+            cluster_indices,
+        })
+    }
+
+    #[inline]
+    pub fn has_hierarchy_fixups(&self) -> bool {
+        !self.part_fixups.is_empty()
+            && !self.parent_fixups.is_empty()
+            && !self.cluster_indices.is_empty()
+            && self
+                .group_fixups
+                .iter()
+                .any(|g| g.num_part_fixups > 0 && g.num_parent_fixups > 0)
+    }
+}
+
+/// Evaluates UE 5.8.3 `FPageRangeKey` residency (binary-verified @ `0x034ADA40..0x034ADB55`).
+///
+/// - Bit 30 (`0x4000_0000`): `HasStreamingPages` (when clear, all dependencies are root pages -> true).
+/// - Bit 31 (`0x8000_0000`): `IsMultiRange` (recursively checks `PageRangeLookup[start..start+count]`).
+/// - Bits 0..5: `count`, Bits 5..30: `start`.
+pub fn page_range_key_is_resident(
+    key: u32,
+    page_range_lookup: &[u32],
+    num_root_pages: u32,
+    is_page_loaded: &impl Fn(u32) -> bool,
+) -> bool {
+    fn check_inner(
+        key: u32,
+        lookup: &[u32],
+        num_root_pages: u32,
+        is_page_loaded: &impl Fn(u32) -> bool,
+        depth: u32,
+    ) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        // Bit 30 clear => no streaming page dependencies (root-only).
+        if (key & (1u32 << 30)) == 0 {
+            return true;
+        }
+        let count = key & 0x1F;
+        if count == 0 {
+            return true;
+        }
+        let is_multi = (key & (1u32 << 31)) != 0;
+        let start = (key >> 5) & 0x01FF_FFFF;
+        if is_multi {
+            for i in 0..count {
+                let Some(&sub_key) = lookup.get((start as usize).saturating_add(i as usize)) else {
+                    return false;
+                };
+                if !check_inner(sub_key, lookup, num_root_pages, is_page_loaded, depth + 1) {
+                    return false;
+                }
+            }
+            true
+        } else {
+            for i in 0..count {
+                let p = start.saturating_add(i);
+                if p >= num_root_pages && !is_page_loaded(p) {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+    check_inner(key, page_range_lookup, num_root_pages, is_page_loaded, 0)
 }
 
 /// Strips an optional leading `FFixupChunk` (`0x464E`) and returns `(Option<FixupChunkHeader>, page_disk_bytes)`.
@@ -3581,6 +3796,7 @@ enum ParsedPageFormat {
 struct ParsedNanitePage {
     disk_offset: usize,
     raw_bytes: Vec<u8>,
+    fixup: Option<ParsedFixupChunk>,
     format: ParsedPageFormat,
     packed_clusters: Vec<PackedClusterHeader>,
 }
@@ -3590,6 +3806,13 @@ fn parse_nanite_page_headers(
     position_precision: i32,
     normal_precision: i32,
 ) -> Result<ParsedNanitePage, NaniteDecodeError> {
+    let parsed_fixup = if page_bytes.len() >= offsets::FFIXUP_CHUNK_HEADER_SIZE
+        && rd_u16(&page_bytes, 0) == Some(offsets::NANITE_FIXUP_MAGIC)
+    {
+        Some(ParsedFixupChunk::parse(&page_bytes)?)
+    } else {
+        None
+    };
     let (fixup_opt, disk) = strip_fixup_chunk(&page_bytes)?;
     let disk_offset = page_bytes.len() - disk.len();
 
@@ -3627,6 +3850,7 @@ fn parse_nanite_page_headers(
         return Ok(ParsedNanitePage {
             disk_offset,
             raw_bytes: page_bytes,
+            fixup: parsed_fixup,
             format: ParsedPageFormat::Ue58 {
                 page_hdr,
                 disk_headers,
@@ -3690,6 +3914,7 @@ fn parse_nanite_page_headers(
     Ok(ParsedNanitePage {
         disk_offset,
         raw_bytes: page_bytes,
+        fixup: parsed_fixup,
         format: ParsedPageFormat::Legacy {
             page_hdr,
             disk_headers,
@@ -3943,19 +4168,426 @@ fn select_multipage_cluster_keys(
     }
 }
 
-/// End-to-end live-memory Nanite decoder reading BOTH CPU-resident `RootData` pages
-/// (`0..NumRootPages`) AND any CPU-resident leaf pages from `StreamablePages` (`FByteBulkData` at
-/// `+0x10`, direct or `FOwnedBulkDataPtr`) or `Nanite::GStreamingManager::PendingPages`
-/// (`exe_base + 0x0DAB3490 + 0x5B0`), using `HierarchyNodes` and leaf flags to select the finest
-/// available LOD cut without double-drawing parent + child clusters.
-pub fn decode_static_mesh_nanite_ex(
-    reader: &impl MemoryReader,
+#[inline]
+fn cluster_tri_count(pages: &BTreeMap<u32, ParsedNanitePage>, page_idx: u32, cluster_idx: usize) -> usize {
+    pages
+        .get(&page_idx)
+        .and_then(|p| p.packed_clusters.get(cluster_idx))
+        .map(|h| h.num_tris as usize)
+        .unwrap_or(0)
+}
+
+#[inline]
+fn keys_tri_count(pages: &BTreeMap<u32, ParsedNanitePage>, keys: &[(u32, usize)]) -> usize {
+    keys.iter()
+        .map(|&(p, c)| cluster_tri_count(pages, p, c))
+        .sum()
+}
+
+/// Resolves the contiguous cluster range `[start..end)` owned by one `FPartFixup` inside its page.
+fn part_fixup_cluster_range(
+    page: &ParsedNanitePage,
+    part: &PartFixup,
+    all_parts: &[PartFixup],
+) -> std::ops::Range<usize> {
+    let n = page.packed_clusters.len();
+    let start = part.start_cluster_index as usize;
+    if start >= n {
+        return 0..0;
+    }
+    let next_part_start = all_parts
+        .iter()
+        .filter(|other| {
+            other.page_index == part.page_index && (other.start_cluster_index as usize) > start
+        })
+        .map(|other| other.start_cluster_index as usize)
+        .min()
+        .unwrap_or(n)
+        .min(n);
+    let gid = page.packed_clusters[start].group_index;
+    let mut end = start + 1;
+    while end < next_part_start && page.packed_clusters[end].group_index == gid {
+        end += 1;
+    }
+    start..end
+}
+
+/// Resolves all `PageDependencies` of `page_idx` from `PageStreamingStates` + `PageDependencies`.
+fn page_dependency_indices(
+    states: &[PageStreamingState],
+    page_deps: &[u16],
+    page_idx: u32,
+) -> Vec<u32> {
+    let Some(st) = states.get(page_idx as usize) else {
+        return Vec::new();
+    };
+    let dep_start = st.dependencies_start as usize;
+    let dep_end = dep_start.saturating_add(st.dependencies_num as usize);
+    if dep_end > page_deps.len() {
+        return Vec::new();
+    }
+    let is_rel = (st.flags & offsets::NANITE_PAGE_FLAG_RELATIVE_ENCODING) != 0;
+    let mut out = Vec::with_capacity(st.dependencies_num as usize);
+    for &raw_dep in &page_deps[dep_start..dep_end] {
+        let dep_page = if is_rel {
+            page_idx.wrapping_sub(u32::from(raw_dep))
+        } else {
+            u32::from(raw_dep)
+        };
+        if (dep_page as usize) < states.len() {
+            out.push(dep_page);
+        }
+    }
+    out
+}
+
+/// Picks the finest complete single `lod_error` tier from `candidates` that stays within
+/// `max_triangles` (or the coarsest tier if even the coarsest exceeds `max_triangles`).
+fn select_best_error_tier_within_budget(
+    pages: &BTreeMap<u32, ParsedNanitePage>,
+    candidates: &[(u32, usize)],
+    target_lod_error: f32,
+    max_triangles: usize,
+) -> Vec<(u32, usize)> {
+    if candidates.is_empty() {
+        return Vec::new();
+    }
+    // Collect distinct sorted LOD error tiers (ascending: finest -> coarsest).
+    let mut errs: Vec<f32> = candidates
+        .iter()
+        .map(|&(p, c)| pages[&p].packed_clusters[c].lod_error.max(0.0))
+        .filter(|e| e.is_finite())
+        .collect();
+    errs.sort_by(|a, b| a.total_cmp(b));
+    let mut tiers: Vec<f32> = Vec::new();
+    for e in errs {
+        let same = tiers
+            .last()
+            .is_some_and(|&prev| (e - prev).abs() <= (prev * 0.05).max(1e-4));
+        if !same {
+            tiers.push(e);
+        }
+    }
+    if tiers.is_empty() {
+        return candidates.to_vec();
+    }
+
+    let threshold = target_lod_error.max(0.0);
+    // Start at the coarsest tier <= threshold (or finest if threshold == 0.0), then climb coarser
+    // only as needed to fit `max_triangles`.
+    let start_idx = if threshold <= 0.0 {
+        0
+    } else {
+        tiers
+            .iter()
+            .rposition(|&e| e <= threshold + (e * 0.05).max(1e-4))
+            .unwrap_or(0)
+    };
+
+    let mut fallback_coarsest: Option<Vec<(u32, usize)>> = None;
+    for &tier_err in &tiers[start_idx..] {
+        let tol = (tier_err * 0.05).max(1e-4);
+        let cut: Vec<(u32, usize)> = candidates
+            .iter()
+            .copied()
+            .filter(|&(p, c)| {
+                let hdr = &pages[&p].packed_clusters[c];
+                hdr.num_tris > 0 && (hdr.lod_error.max(0.0) - tier_err).abs() <= tol
+            })
+            .collect();
+        if cut.is_empty() {
+            continue;
+        }
+        let tris = keys_tri_count(pages, &cut);
+        if tris <= max_triangles {
+            return cut;
+        }
+        fallback_coarsest = Some(cut);
+    }
+    fallback_coarsest.unwrap_or_else(|| candidates.to_vec())
+}
+
+/// Seeds the exact root-only complete cut (pages `0..root_count`) under `max_triangles`.
+///
+/// Uses `ROOT_LEAF | STREAMING_LEAF | FULL_LEAF` root clusters directly when they fit
+/// `max_triangles`; if root alone exceeds `max_triangles`, steps intra-root `GroupFixup`s from
+/// the coarsest `ROOT_GROUP` clusters or selects the finest `lod_error` tier within budget.
+fn seed_root_fixup_cut(
+    parsed_pages: &BTreeMap<u32, ParsedNanitePage>,
+    root_count: u32,
+    target_lod_error: f32,
+    max_triangles: usize,
+) -> (BTreeSet<(u32, usize)>, usize) {
+    let mut root_leaves: BTreeSet<(u32, usize)> = BTreeSet::new();
+    let mut all_root_valid: Vec<(u32, usize)> = Vec::new();
+    for (&page_idx, page) in parsed_pages {
+        if page_idx >= root_count {
+            continue;
+        }
+        for (c, hdr) in page.packed_clusters.iter().enumerate() {
+            if hdr.num_tris == 0 {
+                continue;
+            }
+            all_root_valid.push((page_idx, c));
+            let is_leaf = (hdr.flags
+                & (offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF
+                    | offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF
+                    | offsets::NANITE_CLUSTER_FLAG_FULL_LEAF))
+                != 0;
+            if is_leaf {
+                root_leaves.insert((page_idx, c));
+            }
+        }
+    }
+
+    if root_leaves.is_empty() {
+        let fallback = select_best_error_tier_within_budget(
+            parsed_pages,
+            &all_root_valid,
+            target_lod_error,
+            max_triangles,
+        );
+        let tris = keys_tri_count(parsed_pages, &fallback);
+        return (fallback.into_iter().collect(), tris);
+    }
+
+    let root_leaf_tris: usize = root_leaves
+        .iter()
+        .map(|&(p, c)| cluster_tri_count(parsed_pages, p, c))
+        .sum();
+    if root_leaf_tris <= max_triangles {
+        return (root_leaves, root_leaf_tris);
+    }
+
+    // Root leaves alone exceeded max_triangles (e.g. multi-root-page mega-mesh or tight far LOD):
+    // try coarsest ROOT_GROUP clusters first, then coarsest lod_error tier within max_triangles.
+    let root_groups: Vec<(u32, usize)> = all_root_valid
+        .iter()
+        .copied()
+        .filter(|&(p, c)| {
+            (parsed_pages[&p].packed_clusters[c].flags & offsets::NANITE_CLUSTER_FLAG_ROOT_GROUP)
+                != 0
+        })
+        .collect();
+    if !root_groups.is_empty() {
+        let rg_tris = keys_tri_count(parsed_pages, &root_groups);
+        if rg_tris <= max_triangles {
+            return (root_groups.into_iter().collect(), rg_tris);
+        }
+    }
+
+    let tiered = select_best_error_tier_within_budget(
+        parsed_pages,
+        &all_root_valid,
+        target_lod_error.max(0.5),
+        max_triangles,
+    );
+    let tiered_tris = keys_tri_count(parsed_pages, &tiered);
+    if tiered_tris < root_leaf_tris {
+        (tiered.into_iter().collect(), tiered_tris)
+    } else {
+        (root_leaves, root_leaf_tris)
+    }
+}
+
+/// Applies all ready, budget-fitting `FFixupChunk::GroupFixup` refinements from `parsed_pages`
+/// onto `active_clusters`, preserving the exact zero-hole / zero-overlap cut invariant by
+/// induction: a group is installed ONLY when all its `PageDependencies` are loaded, all its
+/// `ParentFixup` parent clusters are currently active, and `next_tris <= max_triangles`.
+///
+/// Returns the number of newly installed groups.
+#[allow(clippy::too_many_arguments)]
+fn apply_ready_fixup_groups(
+    parsed_pages: &BTreeMap<u32, ParsedNanitePage>,
+    page_range_lookup: &[u32],
+    root_count: u32,
+    target_lod_error: f32,
+    max_triangles: usize,
+    installed_groups: &mut BTreeSet<(u32, usize)>,
+    active_clusters: &mut BTreeSet<(u32, usize)>,
+    active_tris: &mut usize,
+) -> usize {
+    let threshold = target_lod_error.max(0.0);
+    let mut total_installed = 0usize;
+
+    // Fixed-point loop so chained groups within the same loaded page refine cleanly in
+    // coarsest-parent-first order without exceeding `max_triangles`.
+    for _pass in 0..8 {
+        let mut ready: Vec<(f32, u32, usize, Vec<(u32, usize)>, Vec<(u32, usize)>)> = Vec::new();
+
+        for (&owner_page, page) in parsed_pages {
+            if owner_page < root_count {
+                continue;
+            }
+            let Some(ref fixup) = page.fixup else {
+                continue;
+            };
+            for (g_idx, g) in fixup.group_fixups.iter().enumerate() {
+                if installed_groups.contains(&(owner_page, g_idx)) {
+                    continue;
+                }
+                if g.num_part_fixups == 0 || g.num_parent_fixups == 0 {
+                    continue;
+                }
+                if !page_range_key_is_resident(
+                    g.page_dependencies,
+                    page_range_lookup,
+                    root_count,
+                    &|p| parsed_pages.contains_key(&p),
+                ) {
+                    continue;
+                }
+
+                // Collect exact parent clusters from `FParentFixup[]`.
+                let par_start = g.first_parent_fixup as usize;
+                let par_end = par_start.saturating_add(g.num_parent_fixups as usize);
+                if par_end > fixup.parent_fixups.len() {
+                    continue;
+                }
+                let mut removed: Vec<(u32, usize)> = Vec::new();
+                let mut parents_valid = true;
+                let mut max_parent_err = 0.0f32;
+                for pf in &fixup.parent_fixups[par_start..par_end] {
+                    let ci_start = pf.first_cluster_index as usize;
+                    let ci_end = ci_start.saturating_add(pf.num_cluster_indices as usize);
+                    if ci_end > fixup.cluster_indices.len() {
+                        parents_valid = false;
+                        break;
+                    }
+                    let parent_page = u32::from(pf.page_index);
+                    for &ci in &fixup.cluster_indices[ci_start..ci_end] {
+                        let key = (parent_page, usize::from(ci));
+                        if !active_clusters.contains(&key) {
+                            parents_valid = false;
+                            break;
+                        }
+                        if let Some(hdr) = parsed_pages
+                            .get(&parent_page)
+                            .and_then(|p| p.packed_clusters.get(usize::from(ci)))
+                        {
+                            let e = hdr.lod_error.max(0.0);
+                            if e.is_finite() {
+                                max_parent_err = max_parent_err.max(e);
+                            }
+                        }
+                        if !removed.contains(&key) {
+                            removed.push(key);
+                        }
+                    }
+                    if !parents_valid {
+                        break;
+                    }
+                }
+                if !parents_valid || removed.is_empty() {
+                    continue;
+                }
+                // Respect target_lod_error: if all parent clusters are already within budget, stop refining this patch.
+                if threshold > 0.0 && max_parent_err <= threshold {
+                    continue;
+                }
+
+                // Collect exact child clusters from `FPartFixup[]`.
+                let part_start = g.first_part_fixup as usize;
+                let part_end = part_start.saturating_add(g.num_part_fixups as usize);
+                if part_end > fixup.part_fixups.len() {
+                    continue;
+                }
+                let mut added: Vec<(u32, usize)> = Vec::new();
+                let mut parts_resident = true;
+                for part in &fixup.part_fixups[part_start..part_end] {
+                    let p_idx = u32::from(part.page_index);
+                    let Some(target_page) = parsed_pages.get(&p_idx) else {
+                        parts_resident = false;
+                        break;
+                    };
+                    let range = part_fixup_cluster_range(target_page, part, &fixup.part_fixups);
+                    for c in range {
+                        if target_page.packed_clusters[c].num_tris > 0 {
+                            let key = (p_idx, c);
+                            if !added.contains(&key) {
+                                added.push(key);
+                            }
+                        }
+                    }
+                }
+                if !parts_resident || added.is_empty() {
+                    continue;
+                }
+
+                ready.push((max_parent_err, owner_page, g_idx, removed, added));
+            }
+        }
+
+        if ready.is_empty() {
+            break;
+        }
+
+        // Refine highest-error parent patches FIRST so visual quality stays uniform across the mesh.
+        ready.sort_by(|a, b| {
+            b.0.total_cmp(&a.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+
+        let mut pass_installed = 0usize;
+        for (_err, owner_page, g_idx, removed, added) in ready {
+            // Re-verify all parents are still active (no overlapping group claimed them this pass).
+            if !removed.iter().all(|k| active_clusters.contains(k)) {
+                continue;
+            }
+            let removed_tris = keys_tri_count(parsed_pages, &removed);
+            let added_tris = keys_tri_count(parsed_pages, &added);
+            let next_tris = active_tris
+                .saturating_sub(removed_tris)
+                .saturating_add(added_tris);
+            if next_tris > max_triangles && *active_tris > 0 {
+                continue;
+            }
+            for k in &removed {
+                active_clusters.remove(k);
+            }
+            for k in &added {
+                active_clusters.insert(*k);
+            }
+            *active_tris = next_tris;
+            installed_groups.insert((owner_page, g_idx));
+            pass_installed += 1;
+            total_installed += 1;
+        }
+        if pass_installed == 0 {
+            break;
+        }
+    }
+
+    total_installed
+}
+
+/// Budgeted, progressive, multi-page UE 5.8.3 Nanite decoder with pluggable streaming-page loader.
+///
+/// Always selects a **complete, hole-free, non-overlapping** hierarchy cut whose triangle count
+/// stays within `max_triangles`:
+/// - For cooked UE 5.8.3 pages carrying `FFixupChunk` (`GroupFixup` / `PartFixup` / `ParentFixup`),
+///   starts from the root cut (`0..NumRootPages`) and installs streaming pages & cluster groups
+///   coarse-to-fine (highest parent error first), fetching ONLY the minimal pages needed to fill
+///   `max_triangles` instead of decompressing every leaf page of a 2M-tri asset!
+/// - For synthetic or legacy pages without `FFixupChunk` tables, uses `HierarchyNodes` + leaf
+///   flags + `lod_error` tiers while still honoring `max_triangles` without parent/child overlap.
+/// - Resolves UE 5.8.3 cross-page vertex refs (`RefPageIndex > 0`) via `PageDependencies` in
+///   ascending dependency order.
+pub fn decode_static_mesh_nanite_budgeted<R, F>(
+    reader: &R,
     exe_base: u64,
     static_mesh_ptr: u64,
     target_lod_error: f32,
-) -> Option<DecodedNaniteMesh> {
+    max_triangles: usize,
+    mut load_streaming_page: F,
+) -> Option<DecodedNaniteMesh>
+where
+    R: MemoryReader,
+    F: FnMut(u32, &PageStreamingState) -> Option<Vec<u8>>,
+{
     let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)?;
-    if !meta.has_resident_root_data() && !meta.has_resident_streamable_pages() {
+    if !meta.has_nanite_data() {
         return None;
     }
     let states = read_nanite_page_streaming_states(reader, &meta)?;
@@ -3963,12 +4595,16 @@ pub fn decode_static_mesh_nanite_ex(
         return None;
     }
 
-    let mut parsed_pages: BTreeMap<u32, ParsedNanitePage> = BTreeMap::new();
-    let mut root_pages_decoded = 0usize;
-    let mut streamable_pages_decoded = 0usize;
-
-    // 1. Always decode CPU-resident RootData pages (0..NumRootPages).
     let root_count = meta.num_root_pages.min(states.len() as u32);
+    let page_deps = read_nanite_page_dependencies(reader, &meta).unwrap_or_default();
+    let page_range_lookup = read_nanite_page_range_lookup(reader, &meta).unwrap_or_default();
+    let nodes = read_nanite_hierarchy_nodes(reader, &meta).unwrap_or_default();
+    let root_offsets = read_nanite_hierarchy_root_offsets(reader, &meta).unwrap_or_default();
+
+    let mut parsed_pages: BTreeMap<u32, ParsedNanitePage> = BTreeMap::new();
+    let mut root_pages_parsed = 0usize;
+
+    // 1. Load CPU-resident RootData pages (0..NumRootPages).
     for root_idx in 0..root_count {
         let Some(page_bytes) = read_nanite_root_page_bytes(reader, &meta, &states, root_idx) else {
             continue;
@@ -3979,47 +4615,65 @@ pub fn decode_static_mesh_nanite_ex(
             meta.normal_precision,
         ) {
             parsed_pages.insert(root_idx, parsed);
-            root_pages_decoded += 1;
+            root_pages_parsed += 1;
         }
     }
 
-    // 2. Decode any CPU-resident streaming leaf pages from StreamablePages (FByteBulkData +0x10).
-    if meta.has_resident_streamable_pages() {
-        for page_idx in root_count..(states.len() as u32) {
-            let Some(page_bytes) =
-                read_nanite_streamable_page_bytes(reader, &meta, &states, page_idx)
-            else {
-                continue;
-            };
-            if let Ok(parsed) = parse_nanite_page_headers(
-                page_bytes,
-                meta.position_precision,
-                meta.normal_precision,
-            ) {
-                parsed_pages.insert(page_idx, parsed);
-                streamable_pages_decoded += 1;
-            }
-        }
-    }
-
-    // 3. Opportunistically pick up any CPU-staged leaf pages currently queued in GStreamingManager::PendingPages.
-    if exe_base != 0
+    // Prepare opportunistic CPU-staged pending pages (zero disk I/O).
+    let mut staged_pages = if exe_base != 0
         && meta.is_registered_in_streaming_manager()
         && (states.len() as u32) > root_count
     {
-        let staged = read_streaming_manager_staged_pages(reader, exe_base, &meta, &states);
-        for (page_idx, page_bytes) in staged {
-            if parsed_pages.contains_key(&page_idx) {
-                continue;
+        read_streaming_manager_staged_pages(reader, exe_base, &meta, &states)
+    } else {
+        BTreeMap::new()
+    };
+
+    let mut fetch_stream_page = |page_idx: u32| -> Option<ParsedNanitePage> {
+        let state = states.get(page_idx as usize)?;
+        let raw = read_nanite_streamable_page_bytes(reader, &meta, &states, page_idx)
+            .or_else(|| staged_pages.remove(&page_idx))
+            .or_else(|| load_streaming_page(page_idx, state))?;
+        parse_nanite_page_headers(raw, meta.position_precision, meta.normal_precision).ok()
+    };
+
+    // Determine whether root pages already carry real UE 5.8.3 FFixupChunk hierarchy tables
+    // and whether root alone already fills `max_triangles` (avoiding unnecessary streaming I/O).
+    let mut has_real_fixups = parsed_pages
+        .values()
+        .any(|p| p.fixup.as_ref().is_some_and(ParsedFixupChunk::has_hierarchy_fixups));
+
+    let total_pages = states.len() as u32;
+    let has_streaming_states = total_pages > root_count;
+    let effective_budget = max_triangles.max(1);
+
+    let root_seed = if root_pages_parsed > 0 {
+        Some(seed_root_fixup_cut(
+            &parsed_pages,
+            root_count,
+            target_lod_error,
+            effective_budget,
+        ))
+    } else {
+        None
+    };
+    let root_already_full = root_seed
+        .as_ref()
+        .is_some_and(|(_, tris)| *tris >= effective_budget);
+
+    // If root pages had no fixups (or RootData was evicted) AND we still have triangle headroom,
+    // probe the first streaming page to detect whether streaming pages carry real FFixupChunk
+    // parent/part tables.
+    if !has_real_fixups && has_streaming_states && !root_already_full {
+        if let Some(first_sp) = fetch_stream_page(root_count) {
+            if first_sp
+                .fixup
+                .as_ref()
+                .is_some_and(ParsedFixupChunk::has_hierarchy_fixups)
+            {
+                has_real_fixups = true;
             }
-            if let Ok(parsed) = parse_nanite_page_headers(
-                page_bytes,
-                meta.position_precision,
-                meta.normal_precision,
-            ) {
-                parsed_pages.insert(page_idx, parsed);
-                streamable_pages_decoded += 1;
-            }
+            parsed_pages.insert(root_count, first_sp);
         }
     }
 
@@ -4027,47 +4681,171 @@ pub fn decode_static_mesh_nanite_ex(
         return None;
     }
 
-    let nodes = read_nanite_hierarchy_nodes(reader, &meta).unwrap_or_default();
-    let root_offsets = read_nanite_hierarchy_root_offsets(reader, &meta).unwrap_or_default();
-    let page_deps = read_nanite_page_dependencies(reader, &meta).unwrap_or_default();
+    let selected_keys: Vec<(u32, usize)> = if root_already_full {
+        root_seed.unwrap().0.into_iter().collect()
+    } else if has_real_fixups && root_pages_parsed > 0 {
+        // Exact UE 5.8.3 FFixupChunk progressive coarse-to-fine streaming cut!
+        let (mut active_clusters, mut active_tris) = root_seed.unwrap();
+        let mut installed_groups: BTreeSet<(u32, usize)> = BTreeSet::new();
+
+        // Apply any groups from streaming page(s) already probed above (e.g. `root_count`).
+        if active_tris < effective_budget && parsed_pages.keys().any(|&p| p >= root_count) {
+            apply_ready_fixup_groups(
+                &parsed_pages,
+                &page_range_lookup,
+                root_count,
+                target_lod_error,
+                effective_budget,
+                &mut installed_groups,
+                &mut active_clusters,
+                &mut active_tris,
+            );
+        }
+
+        // Stream additional pages in coarse-to-fine topological order ONLY while headroom remains!
+        let mut consecutive_no_progress = 0usize;
+        for page_idx in root_count..total_pages {
+            if active_tris >= effective_budget || consecutive_no_progress >= 3 {
+                break;
+            }
+            if !parsed_pages.contains_key(&page_idx) {
+                // Skip if a required dependency page was skipped/unavailable.
+                let deps = page_dependency_indices(&states, &page_deps, page_idx);
+                if deps.iter().any(|d| *d < page_idx && !parsed_pages.contains_key(d)) {
+                    consecutive_no_progress += 1;
+                    continue;
+                }
+                let Some(parsed) = fetch_stream_page(page_idx) else {
+                    consecutive_no_progress += 1;
+                    continue;
+                };
+                parsed_pages.insert(page_idx, parsed);
+            } else if page_idx == root_count {
+                // Already processed above.
+                continue;
+            }
+
+            let installed_now = apply_ready_fixup_groups(
+                &parsed_pages,
+                &page_range_lookup,
+                root_count,
+                target_lod_error,
+                effective_budget,
+                &mut installed_groups,
+                &mut active_clusters,
+                &mut active_tris,
+            );
+            if installed_now > 0 {
+                consecutive_no_progress = 0;
+            } else {
+                consecutive_no_progress += 1;
+            }
+        }
+
+        active_clusters.into_iter().collect()
+    } else {
+        // Non-fixup / synthetic / evicted-root fallback path: load streaming pages up to a safe
+        // triangle cap, then select a non-overlapping cut respecting `effective_budget`.
+        let mut loaded_stream_tris: usize = parsed_pages
+            .iter()
+            .filter(|(&p, _)| p >= root_count)
+            .map(|(_, pg)| pg.packed_clusters.iter().map(|h| h.num_tris as usize).sum::<usize>())
+            .sum();
+        let stream_probe_cap = effective_budget.saturating_mul(2).max(4_096);
+        for page_idx in root_count..total_pages {
+            if parsed_pages.contains_key(&page_idx) {
+                continue;
+            }
+            if max_triangles < usize::MAX && loaded_stream_tris >= stream_probe_cap {
+                break;
+            }
+            if let Some(parsed) = fetch_stream_page(page_idx) {
+                loaded_stream_tris = loaded_stream_tris.saturating_add(
+                    parsed
+                        .packed_clusters
+                        .iter()
+                        .map(|h| h.num_tris as usize)
+                        .sum::<usize>(),
+                );
+                parsed_pages.insert(page_idx, parsed);
+            }
+        }
+
+        let mut keys = select_multipage_cluster_keys(
+            &parsed_pages,
+            &nodes,
+            &root_offsets,
+            meta.num_root_pages,
+            states.len(),
+            meta.root_page_index,
+            target_lod_error,
+        );
+
+        // Enforce strict per-mesh triangle cap without introducing holes or parent+child overlap:
+        // climb coarser LOD error tiers, then fall back to root-only leaves if streaming leaves overflow.
+        if max_triangles < usize::MAX && keys_tri_count(&parsed_pages, &keys) > effective_budget {
+            let all_keys: Vec<(u32, usize)> = parsed_pages
+                .iter()
+                .flat_map(|(&p, pg)| (0..pg.packed_clusters.len()).map(move |c| (p, c)))
+                .collect();
+            let tiered = select_best_error_tier_within_budget(
+                &parsed_pages,
+                &all_keys,
+                target_lod_error,
+                effective_budget,
+            );
+            if keys_tri_count(&parsed_pages, &tiered) <= effective_budget {
+                keys = tiered;
+            } else if root_pages_parsed > 0 {
+                let (root_set, root_tris) = seed_root_fixup_cut(
+                    &parsed_pages,
+                    root_count,
+                    target_lod_error,
+                    effective_budget,
+                );
+                if root_tris > 0 && root_tris < keys_tri_count(&parsed_pages, &keys) {
+                    keys = root_set.into_iter().collect();
+                }
+            }
+        }
+        keys
+    };
+
+    if selected_keys.is_empty() {
+        return None;
+    }
+
     let total_source_clusters: usize = parsed_pages
         .values()
         .map(|p| p.packed_clusters.len())
         .sum();
+    let streamable_pages_used: BTreeSet<u32> = selected_keys
+        .iter()
+        .map(|&(p, _)| p)
+        .filter(|&p| p >= root_count)
+        .collect();
 
-    let selected_keys = select_multipage_cluster_keys(
-        &parsed_pages,
-        &nodes,
-        &root_offsets,
-        meta.num_root_pages,
-        states.len(),
-        meta.root_page_index,
-        target_lod_error,
-    );
-
-    // Pre-decode any UE 5.8.3 pages (in ascending page_idx order so root/parent pages are ready
-    // before dependent streaming pages resolve `RefPageIndex > 0` via `PageDependencies`).
+    // Pre-decode any UE 5.8.3 pages (transitively including all `PageDependencies` parent pages
+    // in ascending `page_idx` order so cross-page `RefPageIndex > 0` vertex refs resolve cleanly).
     let mut ue58_needed_pages: BTreeSet<u32> = BTreeSet::new();
+    let mut dep_queue: Vec<u32> = Vec::new();
     for &(page_idx, _) in &selected_keys {
-        if let Some(page) = parsed_pages.get(&page_idx) {
-            if matches!(page.format, ParsedPageFormat::Ue58 { .. }) {
-                ue58_needed_pages.insert(page_idx);
-                if let Some(st) = states.get(page_idx as usize) {
-                    let dep_start = st.dependencies_start as usize;
-                    let dep_end = dep_start.saturating_add(st.dependencies_num as usize);
-                    if dep_end <= page_deps.len() {
-                        for &raw_dep in &page_deps[dep_start..dep_end] {
-                            let dep_page = if (st.flags & offsets::NANITE_PAGE_FLAG_RELATIVE_ENCODING) != 0 {
-                                page_idx.wrapping_sub(u32::from(raw_dep))
-                            } else {
-                                u32::from(raw_dep)
-                            };
-                            if parsed_pages.contains_key(&dep_page) {
-                                ue58_needed_pages.insert(dep_page);
-                            }
-                        }
-                    }
-                }
+        if parsed_pages
+            .get(&page_idx)
+            .is_some_and(|p| matches!(p.format, ParsedPageFormat::Ue58 { .. }))
+            && ue58_needed_pages.insert(page_idx)
+        {
+            dep_queue.push(page_idx);
+        }
+    }
+    while let Some(cur_page) = dep_queue.pop() {
+        for dep_page in page_dependency_indices(&states, &page_deps, cur_page) {
+            if parsed_pages
+                .get(&dep_page)
+                .is_some_and(|p| matches!(p.format, ParsedPageFormat::Ue58 { .. }))
+                && ue58_needed_pages.insert(dep_page)
+            {
+                dep_queue.push(dep_page);
             }
         }
     }
@@ -4159,13 +4937,38 @@ pub fn decode_static_mesh_nanite_ex(
     let mut mesh = merge_clusters_to_mesh(&all_clusters);
     mesh.source_cluster_count = total_source_clusters;
     mesh.selected_cluster_count = all_clusters.len();
-    mesh.root_pages_decoded = root_pages_decoded;
-    mesh.streamable_pages_decoded = streamable_pages_decoded;
+    mesh.root_pages_decoded = root_pages_parsed;
+    mesh.streamable_pages_decoded = streamable_pages_used.len();
     if mesh.positions.is_empty() || mesh.indices.is_empty() {
         None
     } else {
         Some(mesh)
     }
+}
+
+/// End-to-end live-memory Nanite decoder reading BOTH CPU-resident `RootData` pages
+/// (`0..NumRootPages`) AND any CPU-resident leaf pages from `StreamablePages` (`FByteBulkData` at
+/// `+0x10`, direct or `FOwnedBulkDataPtr`) or `Nanite::GStreamingManager::PendingPages`
+/// (`exe_base + 0x0DAB3490 + 0x5B0`), using `HierarchyNodes` and leaf flags to select the finest
+/// available LOD cut without double-drawing parent + child clusters.
+pub fn decode_static_mesh_nanite_ex(
+    reader: &impl MemoryReader,
+    exe_base: u64,
+    static_mesh_ptr: u64,
+    target_lod_error: f32,
+) -> Option<DecodedNaniteMesh> {
+    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)?;
+    if !meta.has_resident_root_data() && !meta.has_resident_streamable_pages() {
+        return None;
+    }
+    decode_static_mesh_nanite_budgeted(
+        reader,
+        exe_base,
+        static_mesh_ptr,
+        target_lod_error,
+        usize::MAX,
+        |_, _| None,
+    )
 }
 
 /// End-to-end live-memory convenience entry point for `ark-renderer-host/src/live/cache_mesh.rs`.
@@ -5970,5 +6773,299 @@ mod tests {
             assert!(dot_nt.abs() < 1e-3, "Nanite tangent must be orthogonal to normal: dot={dot_nt}");
             assert!(t[3] == 1.0 || t[3] == -1.0, "Nanite tangent handedness sign must be +-1: {t:?}");
         }
+    }
+
+    #[test]
+    fn budgeted_fixup_hierarchy_cut_enforces_triangle_budget_with_zero_holes_or_overlap() {
+        use std::cell::RefCell;
+
+        // Helper to build a synthetic cluster with `tri_count` triangles (<= 128).
+        let make_cluster = |tri_count: usize, lod_error: f32, flags: u32, x_offset: u32| -> SynthClusterSpec {
+            let mut q_positions = Vec::with_capacity(tri_count + 2);
+            let mut normals = Vec::with_capacity(tri_count + 2);
+            let mut q_uv0 = Vec::with_capacity(tri_count + 2);
+            let mut triangles = Vec::with_capacity(tri_count);
+            for v in 0..(tri_count + 2) {
+                q_positions.push([x_offset + (v as u32 % 16) * 2, (v as u32 / 16) * 2, (v as u32 % 2) * 2]);
+                normals.push([0.0, 0.0, 1.0]);
+                q_uv0.push([v as u32 % 8, v as u32 / 8]);
+            }
+            for t in 0..tri_count {
+                triangles.push([0, (t + 1) as u32, (t + 2) as u32]);
+            }
+            SynthClusterSpec {
+                pos_start: [0, 0, 0],
+                pos_precision: 2,
+                pos_bits: [8, 8, 8],
+                q_positions,
+                normal_bits: 6,
+                normals,
+                tangent_bits: 0,
+                tangent_angles: None,
+                uv0_range: UvRange {
+                    min: [0, 0],
+                    gap_start: [0, 0],
+                    gap_length: [0, 0],
+                    precision: 4,
+                    num_bits: [4, 4],
+                },
+                q_uv0,
+                uv1_range: None,
+                q_uv1: None,
+                triangles,
+                use_strip: false,
+                bits_per_index: 7,
+                lod_error,
+                edge_length: 1.0,
+                flags,
+                material_encoding: 0,
+                material_table_entries: Vec::new(),
+            }
+        };
+
+        // Helper to prepend an exact binary-verified UE 5.8.3 FFixupChunk header + payload to a synthetic disk page.
+        // Payload order (`ArkAscended.exe` 0x0349C4E0 / `FFixupChunk::GetSize` 0x0349E230):
+        //   FHeader(24B) | GroupFixup(16B) | PartFixup(12B) | ParentFixup(10B) | ClusterIndices(1B)
+        let wrap_with_fixup = |disk_page: &[u8],
+                               num_clusters: u16,
+                               group_fixups: &[(u32, u32, u16, u16, u16, u16)],
+                               part_fixups: &[(u16, u8, u8)],
+                               parent_fixups: &[(u16, u16, u16, u16, u16)],
+                               cluster_indices: &[u8]| -> Vec<u8> {
+            let mut out = vec![0u8; offsets::FFIXUP_CHUNK_HEADER_SIZE];
+            out[0..2].copy_from_slice(&offsets::NANITE_FIXUP_MAGIC.to_le_bytes());
+            out[2..4].copy_from_slice(&(group_fixups.len() as u16).to_le_bytes());
+            out[4..6].copy_from_slice(&(part_fixups.len() as u16).to_le_bytes());
+            out[6..8].copy_from_slice(&num_clusters.to_le_bytes());
+            out[12..16].copy_from_slice(&(parent_fixups.len() as u32).to_le_bytes());
+            out[16..20].copy_from_slice(&0u32.to_le_bytes()); // num_hierarchy_locations
+            out[20..24].copy_from_slice(&(cluster_indices.len() as u32).to_le_bytes());
+            for &(prk, flags, fpart, npart, fpar, npar) in group_fixups {
+                out.extend_from_slice(&prk.to_le_bytes());
+                out.extend_from_slice(&flags.to_le_bytes());
+                out.extend_from_slice(&fpart.to_le_bytes());
+                out.extend_from_slice(&npart.to_le_bytes());
+                out.extend_from_slice(&fpar.to_le_bytes());
+                out.extend_from_slice(&npar.to_le_bytes());
+            }
+            for &(page_idx, start_cl, leaf_cnt) in part_fixups {
+                out.extend_from_slice(&page_idx.to_le_bytes());
+                out.push(start_cl);
+                out.push(leaf_cnt);
+                out.extend_from_slice(&0u32.to_le_bytes());
+                out.extend_from_slice(&0u32.to_le_bytes());
+            }
+            for &(page_idx, part_page_idx, part_idx, num_ci, first_ci) in parent_fixups {
+                out.extend_from_slice(&page_idx.to_le_bytes());
+                out.extend_from_slice(&part_page_idx.to_le_bytes());
+                out.extend_from_slice(&part_idx.to_le_bytes());
+                out.extend_from_slice(&num_ci.to_le_bytes());
+                out.extend_from_slice(&first_ci.to_le_bytes());
+            }
+            out.extend_from_slice(cluster_indices);
+            out.extend_from_slice(disk_page);
+            out
+        };
+
+        // 3-page DAG:
+        // - Page 0 (root): 2 coarse clusters × 64 tris = 128 tris (lod_error=10.0)
+        // - Page 1 (mid):  8 clusters × 64 tris = 512 tris (lod_error=3.0),
+        //                  2 GroupFixups each replacing 1 root cluster with 4 mid clusters (+192 tris each)
+        // - Page 2 (fine): 16 clusters × 64 tris = 1,024 tris (lod_error=0.5),
+        //                  4 GroupFixups each replacing 2 mid clusters with 4 fine clusters (+128 tris each)
+        // Helper to assign UE 5.8.3 FPackedCluster::GroupIndex (w[3] >> 16) in SOA stripe 0
+        // so all clusters belonging to the same FClusterGroupPart share their exact GroupIndex.
+        let set_cluster_group_indices = |disk: &mut [u8], num_clusters: usize, group_size: usize| {
+            let raw_f4_off = offsets::FPAGE_DISK_HEADER_SIZE
+                + num_clusters * offsets::FCLUSTER_DISK_HEADER_SIZE;
+            for c in 0..num_clusters {
+                let gid = (c / group_size) as u32;
+                let w3_off = raw_f4_off + c * 16 + 12;
+                disk[w3_off..w3_off + 4].copy_from_slice(&(gid << 16).to_le_bytes());
+            }
+        };
+
+        let p0_specs: Vec<_> = (0..2)
+            .map(|i| make_cluster(64, 10.0, offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF, i * 4))
+            .collect();
+        let p0_disk = build_synthetic_nanite_page(false, &p0_specs);
+        let page0 = wrap_with_fixup(&p0_disk, 2, &[], &[], &[], &[]);
+
+        let p1_specs: Vec<_> = (0..8)
+            .map(|i| make_cluster(64, 3.0, 0, i * 4))
+            .collect();
+        let mut p1_disk = build_synthetic_nanite_page(false, &p1_specs);
+        set_cluster_group_indices(&mut p1_disk, 8, 4);
+        // FPageRangeKey: bit 30 (HasStreamingPages) | (start << 5) | count
+        let prk_p1 = (1u32 << 30) | (1u32 << 5) | 1u32;
+        let page1 = wrap_with_fixup(
+            &p1_disk,
+            8,
+            &[
+                (prk_p1, 0, 0, 1, 0, 1), // group 0: part 0 (p1[0..4]) replaces parent 0 (p0[0])
+                (prk_p1, 0, 1, 1, 1, 1), // group 1: part 1 (p1[4..8]) replaces parent 1 (p0[1])
+            ],
+            &[(1, 0, 4), (1, 4, 4)],
+            &[(0, 1, 0, 1, 0), (0, 1, 1, 1, 1)],
+            &[0, 1],
+        );
+
+        let p2_specs: Vec<_> = (0..16)
+            .map(|i| make_cluster(64, 0.5, offsets::NANITE_CLUSTER_FLAG_FULL_LEAF, i * 2))
+            .collect();
+        let mut p2_disk = build_synthetic_nanite_page(false, &p2_specs);
+        set_cluster_group_indices(&mut p2_disk, 16, 4);
+        let prk_p2 = (1u32 << 30) | (1u32 << 5) | 2u32; // requires pages 1..=2
+        let page2 = wrap_with_fixup(
+            &p2_disk,
+            16,
+            &[
+                (prk_p2, 0, 0, 1, 0, 1), // p2[0..4] replaces p1[0, 1]
+                (prk_p2, 0, 1, 1, 1, 1), // p2[4..8] replaces p1[2, 3]
+                (prk_p2, 0, 2, 1, 2, 1), // p2[8..12] replaces p1[4, 5]
+                (prk_p2, 0, 3, 1, 3, 1), // p2[12..16] replaces p1[6, 7]
+            ],
+            &[(2, 0, 4), (2, 4, 4), (2, 8, 4), (2, 12, 4)],
+            &[
+                (1, 2, 0, 2, 0),
+                (1, 2, 1, 2, 2),
+                (1, 2, 2, 2, 4),
+                (1, 2, 3, 2, 6),
+            ],
+            &[0, 1, 2, 3, 4, 5, 6, 7],
+        );
+
+        // Sanity-check ParsedFixupChunk & page_range_key_is_resident directly.
+        let parsed1 = ParsedFixupChunk::parse(&page1).expect("page1 fixup must parse");
+        assert_eq!(parsed1.group_fixups.len(), 2);
+        assert_eq!(parsed1.part_fixups.len(), 2);
+        assert_eq!(parsed1.parent_fixups.len(), 2);
+        assert_eq!(parsed1.cluster_indices, vec![0, 1]);
+        let mut resident = BTreeSet::new();
+        resident.insert(0u32);
+        assert!(!page_range_key_is_resident(prk_p1, &[], 1, &|p| resident.contains(&p)));
+        resident.insert(1u32);
+        assert!(page_range_key_is_resident(prk_p1, &[], 1, &|p| resident.contains(&p)));
+        assert!(!page_range_key_is_resident(prk_p2, &[], 1, &|p| resident.contains(&p)));
+        resident.insert(2u32);
+        assert!(page_range_key_is_resident(prk_p2, &[], 1, &|p| resident.contains(&p)));
+
+        // Lay out UStaticMesh -> FStaticMeshRenderData -> Nanite::FResources in SliceMemory.
+        const BASE: u64 = 0x7FF2_0000;
+        const MESH: u64 = BASE;
+        const RENDER_DATA: u64 = BASE + 0x200;
+        const NANITE_RES: u64 = BASE + 0x400;
+        const PAGE_STATES: u64 = BASE + 0x600;
+        const PAGE_DEPS_ARR: u64 = BASE + 0x700;
+        const ROOT_DATA: u64 = BASE + 0x800;
+
+        let mut buf = vec![0u8; 0x8000];
+        let write_at = |b: &mut [u8], addr: u64, data: &[u8]| {
+            let off = (addr - BASE) as usize;
+            b[off..off + data.len()].copy_from_slice(data);
+        };
+        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write_at(
+            &mut buf,
+            RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
+        write_at(&mut buf, ROOT_DATA, &page0);
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8, &(page0.len() as u32).to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12, &(page0.len() as u32).to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &3u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &3u32.to_le_bytes());
+        // PageDependencies array (TArray<uint16>): [0 (for page 1), 1 (for page 2)]
+        write_at(&mut buf, PAGE_DEPS_ARR, &0u16.to_le_bytes());
+        write_at(&mut buf, PAGE_DEPS_ARR + 2, &1u16.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES, &PAGE_DEPS_ARR.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES + 8, &2u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES + 12, &2u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &0i32.to_le_bytes());
+
+        // Write 3 FPageStreamingState entries (20 bytes each):
+        //   0: bulk_off=0, bulk_size=page0.len(), page_size=p0_disk.len(), deps_start=0, deps_num=0
+        //   1: bulk_off=0, bulk_size=page1.len(), page_size=p1_disk.len(), deps_start=0, deps_num=1
+        //   2: bulk_off=page1.len(), bulk_size=page2.len(), page_size=p2_disk.len(), deps_start=1, deps_num=1
+        let write_state = |b: &mut [u8], idx: u64, off: u32, bsz: u32, psz: u32, ds: u32, dn: u16| {
+            let a = PAGE_STATES + idx * offsets::FPAGE_STREAMING_STATE_STRIDE as u64;
+            write_at(b, a, &off.to_le_bytes());
+            write_at(b, a + 4, &bsz.to_le_bytes());
+            write_at(b, a + 8, &psz.to_le_bytes());
+            write_at(b, a + 12, &ds.to_le_bytes());
+            write_at(b, a + 16, &dn.to_le_bytes());
+        };
+        write_state(&mut buf, 0, 0, page0.len() as u32, p0_disk.len() as u32, 0, 0);
+        write_state(&mut buf, 1, 0, page1.len() as u32, p1_disk.len() as u32, 0, 1);
+        write_state(&mut buf, 2, page1.len() as u32, page2.len() as u32, p2_disk.len() as u32, 1, 1);
+
+        let mem = SliceMemory::new(BASE, &buf);
+
+        // Case 1: Budget = 128 tris -> stays at root (128 tris), fetches 0 streaming pages!
+        let fetched = RefCell::new(Vec::<u32>::new());
+        let cut_root = decode_static_mesh_nanite_budgeted(&mem, 0, MESH, 0.0, 128, |pi, _| {
+            fetched.borrow_mut().push(pi);
+            match pi {
+                1 => Some(page1.clone()),
+                2 => Some(page2.clone()),
+                _ => None,
+            }
+        })
+        .expect("root-budget cut must succeed");
+        assert_eq!(cut_root.indices.len() / 3, 128);
+        assert_eq!(cut_root.selected_cluster_count, 2);
+        assert_eq!(cut_root.streamable_pages_decoded, 0);
+        assert!(fetched.borrow().is_empty(), "must not read streaming pages when root already fills budget");
+
+        // Case 2: Budget = 320 tris -> fetches ONLY page 1, refines 1 root cluster into 4 mid clusters
+        // (1 root cluster 64 tris + 4 mid clusters 256 tris = 320 tris, zero overlap, zero holes).
+        fetched.borrow_mut().clear();
+        let cut_mid = decode_static_mesh_nanite_budgeted(&mem, 0, MESH, 0.0, 320, |pi, _| {
+            fetched.borrow_mut().push(pi);
+            match pi {
+                1 => Some(page1.clone()),
+                2 => Some(page2.clone()),
+                _ => None,
+            }
+        })
+        .expect("mid-budget cut must succeed");
+        assert_eq!(cut_mid.indices.len() / 3, 320);
+        assert_eq!(cut_mid.selected_cluster_count, 5);
+        assert_eq!(cut_mid.streamable_pages_decoded, 1);
+        assert_eq!(*fetched.borrow(), vec![1], "must stop early before fetching page 2");
+
+        // Case 3: Budget = 640 tris -> fetches page 1 + page 2, upgrades all of page 1 (512 tris) +
+        // 1 fine group from page 2 (+128 tris = 640 tris), strictly <= budget, zero overlap!
+        fetched.borrow_mut().clear();
+        let cut_hybrid = decode_static_mesh_nanite_budgeted(&mem, 0, MESH, 0.0, 640, |pi, _| {
+            fetched.borrow_mut().push(pi);
+            match pi {
+                1 => Some(page1.clone()),
+                2 => Some(page2.clone()),
+                _ => None,
+            }
+        })
+        .expect("hybrid-budget cut must succeed");
+        assert_eq!(cut_hybrid.indices.len() / 3, 640);
+        assert_eq!(cut_hybrid.selected_cluster_count, 10);
+        assert_eq!(cut_hybrid.streamable_pages_decoded, 2);
+
+        // Case 4: Near budget 16_384 -> full 1,024-tri leaf cut (page 2 completely supersedes
+        // page 1 with zero parent/child overlap, so only 1 streaming page remains in the cut).
+        let cut_full = decode_static_mesh_nanite_budgeted(&mem, 0, MESH, 0.0, 16_384, |pi, _| {
+            match pi {
+                1 => Some(page1.clone()),
+                2 => Some(page2.clone()),
+                _ => None,
+            }
+        })
+        .expect("full-budget cut must succeed");
+        assert_eq!(cut_full.indices.len() / 3, 1_024);
+        assert_eq!(cut_full.selected_cluster_count, 16);
+        assert_eq!(cut_full.streamable_pages_decoded, 1);
     }
 }

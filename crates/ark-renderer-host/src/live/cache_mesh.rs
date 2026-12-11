@@ -3,9 +3,11 @@
 #[path = "oodle_iostore.rs"]
 pub(super) mod oodle_iostore;
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
+use ark_render_lint::audit::MeshGeometrySource;
 use ark_simd::aligned::AlignedBuf;
 use ark_simd::frustum::AabbSoa;
 #[cfg(test)]
@@ -18,7 +20,7 @@ use ark_ue_bridge::live_mesh::landscape::{
     LandscapeWeightmapTile,
 };
 use ark_ue_bridge::live_mesh::nanite::{
-    decode_static_mesh_nanite_ex, read_static_mesh_nanite_header, DecodedNaniteMesh,
+    decode_static_mesh_nanite_budgeted, read_static_mesh_nanite_header, DecodedNaniteMesh,
     NaniteResourcesMeta,
 };
 #[cfg(test)]
@@ -38,15 +40,15 @@ use super::{
     SKELETAL_KEY_BIT,
 };
 
-/// Target per-mesh triangle budget for crisp near-camera Nanite cuts (~100x sharper than
-/// 250-tri `LODResources` fallback while preventing 310 × 500k-tri OOM on 8 GB GPUs).
-const NANITE_NEAR_TRI_BUDGET: usize = 28_672;
+/// Strict per-mesh triangle budget for crisp near-camera Nanite cuts (<= 16_384 tris so all
+/// 328+ Nanite meshes fit comfortably under 384–512 MiB VRAM and <12 ms GPU on an 8 GB GPU).
+const NANITE_NEAR_TRI_BUDGET: usize = 16_384;
 
 /// Tightened per-mesh near triangle budget once `< 25%` of total Nanite VRAM headroom remains.
-const NANITE_NEAR_TIGHT_TRI_BUDGET: usize = 8_192;
+const NANITE_NEAR_TIGHT_TRI_BUDGET: usize = 6_144;
 
-/// Target per-mesh triangle budget for distant (`> 95 m`) Nanite far-LOD cuts.
-const NANITE_FAR_TRI_BUDGET: usize = 4_096;
+/// Strict per-mesh triangle budget for distant (`> 95 m`) Nanite far-LOD cuts.
+const NANITE_FAR_TRI_BUDGET: usize = 3_072;
 
 /// Nanite far-LOD target error used when decoding a secondary distant (`> 95 m`) Nanite cut.
 const NANITE_FAR_LOD_TARGET_ERROR: f32 = 3.0;
@@ -213,6 +215,7 @@ fn global_nanite_vram_budget() -> &'static NaniteVramBudget {
 /// Computes a crisp adaptive initial Nanite `target_lod_error` from `Nanite::FResources`
 /// metadata and the active per-mesh triangle budget so huge 500k-tri Megascans assets jump
 /// straight to a ~28k-tri hierarchy cut without decoding hundreds of thousands of leaf triangles.
+#[allow(dead_code)]
 #[inline]
 pub(crate) fn adaptive_nanite_near_error(
     meta: Option<&NaniteResourcesMeta>,
@@ -323,17 +326,108 @@ fn nanite_decode_mode() -> NaniteDecodeMode {
     })
 }
 
+/// Per-mesh Nanite decode audit metadata recorded when `ensure_static_mesh` resolves a mesh,
+/// allowing `parity-audit.json` to report `MeshGeometrySource::NaniteLeafPages` accurately for
+/// IoStore-decoded Nanite meshes whose `StreamablePages.Data` pointer is evicted on CPU.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NaniteMeshAuditMeta {
+    pub used_nanite: bool,
+    pub root_pages_decoded: usize,
+    pub streamable_pages_decoded: usize,
+    pub clusters_decoded: usize,
+    pub tris_decoded: usize,
+}
+
+static NANITE_MESH_AUDIT_META: OnceLock<Mutex<HashMap<u64, NaniteMeshAuditMeta>>> = OnceLock::new();
+
+fn nanite_mesh_audit_meta_map() -> &'static Mutex<HashMap<u64, NaniteMeshAuditMeta>> {
+    NANITE_MESH_AUDIT_META.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+pub(crate) fn record_nanite_mesh_audit_meta(mesh_ptr: u64, meta: NaniteMeshAuditMeta) {
+    if let Ok(mut map) = nanite_mesh_audit_meta_map().lock() {
+        map.insert(mesh_ptr, meta);
+    }
+}
+
+#[allow(dead_code)]
+pub(crate) fn lookup_nanite_mesh_audit_meta(mesh_ptr: u64) -> Option<NaniteMeshAuditMeta> {
+    nanite_mesh_audit_meta_map()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&mesh_ptr).copied())
+}
+
+pub(crate) fn clear_nanite_mesh_audit_meta() {
+    if let Ok(mut map) = nanite_mesh_audit_meta_map().lock() {
+        map.clear();
+    }
+}
+
+/// Classifies a Nanite static mesh's [`MeshGeometrySource`] using its recorded decode metadata
+/// (reporting [`MeshGeometrySource::NaniteLeafPages`] whenever `streamable_pages_decoded > 0`
+/// or a root-only mesh decoded all its pages cleanly, fixing false `NaniteRootOnly` reports).
+#[allow(dead_code)]
+pub(crate) fn classify_nanite_mesh_audit_source(
+    audit_meta: Option<NaniteMeshAuditMeta>,
+    hdr: &NaniteResourcesMeta,
+    decoded_tris: u64,
+    nanite_meshes_decoded: u64,
+) -> (MeshGeometrySource, Option<String>) {
+    let input_tris = u64::from(hdr.num_input_triangles).max(decoded_tris);
+    let all_pages_root = hdr.page_streaming_states_num <= hdr.num_root_pages;
+    if decoded_tris == 0 {
+        return (
+            MeshGeometrySource::Missing,
+            Some("Nanite mesh decoded 0 triangles".to_string()),
+        );
+    }
+    if let Some(m) = audit_meta {
+        if m.used_nanite {
+            if m.streamable_pages_decoded > 0 || all_pages_root {
+                return (MeshGeometrySource::NaniteLeafPages, None);
+            }
+            return (
+                MeshGeometrySource::NaniteRootOnly,
+                Some("Nanite decoded RootData pages only (0 streamable leaf pages)".to_string()),
+            );
+        }
+        return (
+            MeshGeometrySource::Lod0Fallback,
+            Some("Nanite mesh fell back to classic LODResources".to_string()),
+        );
+    }
+    let has_streamable = hdr.streamable_pages_data_ptr != 0 && hdr.streamable_pages_size > 0;
+    if nanite_meshes_decoded == 0 {
+        (
+            MeshGeometrySource::Lod0Fallback,
+            Some("Coarse LODResources fallback active (0 Nanite meshes decoded)".to_string()),
+        )
+    } else if (has_streamable || all_pages_root) && decoded_tris.saturating_mul(2) >= input_tris {
+        (MeshGeometrySource::NaniteLeafPages, None)
+    } else if !has_streamable {
+        (
+            MeshGeometrySource::NaniteRootOnly,
+            Some("FNaniteResources::StreamablePages not CPU-resident (RootData only)".to_string()),
+        )
+    } else {
+        (
+            MeshGeometrySource::Lod0Fallback,
+            Some("Decoded triangle count far below Nanite input detail".to_string()),
+        )
+    }
+}
+
 /// Output of resolving a `UStaticMesh`'s near + optional far LOD geometry (Nanite-first with
 /// fail-closed `LODResources` fallback).
 pub(crate) struct ResolvedStaticMeshLods {
     pub near_mesh: MeshTriangles,
     pub far_mesh: Option<MeshTriangles>,
-    #[allow(dead_code)]
     pub used_nanite: bool,
-    #[allow(dead_code)]
     pub nanite_clusters_decoded: usize,
-    #[allow(dead_code)]
     pub nanite_tris_decoded: usize,
+    pub nanite_root_pages_decoded: usize,
+    pub nanite_streamable_pages_decoded: usize,
 }
 
 /// Returns `true` if destructive spatial vertex-clustering decimation (`decimate_mesh_far_lod`)
@@ -419,7 +513,9 @@ pub(crate) fn resolve_static_mesh_lods<R: MemoryReader>(
         mode,
         counters,
         global_nanite_vram_budget(),
-        |r, base, ptr, err| oodle_iostore::try_decode_nanite_mesh_iostore(r, base, ptr, err),
+        |r, base, ptr, err, max_tris| {
+            oodle_iostore::try_decode_nanite_mesh_iostore_budgeted(r, base, ptr, err, max_tris)
+        },
     )
 }
 
@@ -442,8 +538,10 @@ pub(crate) fn resolve_static_mesh_lods_with_iostore<R: MemoryReader>(
         mode,
         counters,
         &test_budget,
-        |r, base, ptr, err| {
-            oodle_iostore::decode_nanite_mesh_with_reader(iostore, None, r, base, ptr, err)
+        |r, base, ptr, err, max_tris| {
+            oodle_iostore::decode_nanite_mesh_with_reader_budgeted(
+                iostore, None, r, base, ptr, err, max_tris,
+            )
         },
     )
 }
@@ -454,24 +552,49 @@ fn decode_nanite_at_error<R: MemoryReader, F>(
     mesh_ptr: u64,
     has_streaming_pages: bool,
     target_err: f32,
+    max_triangles: usize,
     decode_iostore: &mut F,
 ) -> (Option<DecodedNaniteMesh>, bool)
 where
-    F: FnMut(&R, u64, u64, f32) -> Option<DecodedNaniteMesh>,
+    F: FnMut(&R, u64, u64, f32, usize) -> Option<DecodedNaniteMesh>,
 {
-    let ram_mesh = decode_static_mesh_nanite_ex(mem, exe_base, mesh_ptr, target_err);
+    let ram_mesh = decode_static_mesh_nanite_budgeted(
+        mem,
+        exe_base,
+        mesh_ptr,
+        target_err,
+        max_triangles,
+        |_, _| None,
+    );
     let needs_iostore = match &ram_mesh {
         None => true,
-        Some(m) => m.streamable_pages_decoded == 0 && has_streaming_pages,
+        Some(m) => {
+            m.streamable_pages_decoded == 0
+                && has_streaming_pages
+                && (m.indices.len() / 3) < max_triangles
+        }
     };
     if !needs_iostore {
         return (ram_mesh, false);
     }
-    match (ram_mesh, decode_iostore(mem, exe_base, mesh_ptr, target_err)) {
+    match (
+        ram_mesh,
+        decode_iostore(mem, exe_base, mesh_ptr, target_err, max_triangles),
+    ) {
         (None, Some(io_mesh)) => (Some(io_mesh), true),
         (Some(ram), Some(io_mesh)) => {
-            let io_richer = io_mesh.streamable_pages_decoded > ram.streamable_pages_decoded
-                || io_mesh.indices.len() > ram.indices.len();
+            let io_tris = io_mesh.indices.len() / 3;
+            let ram_tris = ram.indices.len() / 3;
+            let io_fits = io_tris > 0 && io_tris <= max_triangles;
+            let ram_fits = ram_tris > 0 && ram_tris <= max_triangles;
+            let io_richer = if io_fits && !ram_fits {
+                true
+            } else if !io_fits && ram_fits {
+                false
+            } else {
+                io_mesh.streamable_pages_decoded > ram.streamable_pages_decoded
+                    || io_mesh.indices.len() > ram.indices.len()
+            };
             if io_richer {
                 (Some(io_mesh), true)
             } else {
@@ -482,8 +605,8 @@ where
     }
 }
 
-/// Selects the finest Nanite hierarchy cut whose triangle count fits `tri_budget` and whose GPU
-/// vertex+index buffer footprint fits `max_vram_bytes`.
+/// Selects the finest complete Nanite hierarchy cut whose triangle count strictly fits
+/// `tri_budget` and whose GPU vertex+index buffer footprint strictly fits `max_vram_bytes`.
 #[allow(clippy::too_many_arguments)]
 fn decode_nanite_within_budget<R: MemoryReader, F>(
     mem: &R,
@@ -498,7 +621,7 @@ fn decode_nanite_within_budget<R: MemoryReader, F>(
     decode_iostore: &mut F,
 ) -> (Option<DecodedNaniteMesh>, bool)
 where
-    F: FnMut(&R, u64, u64, f32) -> Option<DecodedNaniteMesh>,
+    F: FnMut(&R, u64, u64, f32, usize) -> Option<DecodedNaniteMesh>,
 {
     let fits = |m: &DecodedNaniteMesh| -> bool {
         let tris = m.indices.len() / 3;
@@ -512,6 +635,7 @@ where
         mesh_ptr,
         has_streaming_pages,
         initial_err,
+        tri_budget,
         decode_iostore,
     );
 
@@ -533,6 +657,7 @@ where
                     mesh_ptr,
                     has_streaming_pages,
                     finer_err,
+                    tri_budget,
                     decode_iostore,
                 );
                 if let Some(f_mesh) = finer {
@@ -555,6 +680,7 @@ where
                 mesh_ptr,
                 has_streaming_pages,
                 err,
+                tri_budget,
                 decode_iostore,
             );
             if let Some(c_mesh) = cand {
@@ -573,11 +699,9 @@ where
         }
     }
 
-    // Never return a mesh that violates the remaining VRAM cap.
-    if best
-        .as_ref()
-        .is_some_and(|m| mesh_gpu_vram_bytes(m.positions.len(), m.indices.len()) > max_vram_bytes)
-    {
+    // Strictly enforce BOTH `tri_budget` and `max_vram_bytes` so no single mega-mesh can ever
+    // blow past the per-mesh triangle budget and starve sibling meshes out of VRAM!
+    if best.as_ref().is_some_and(|m| !fits(m)) {
         return (None, false);
     }
     (best, best_used_io)
@@ -595,7 +719,7 @@ fn resolve_static_mesh_lods_with_decoder<R: MemoryReader, F>(
     mut decode_iostore: F,
 ) -> Option<ResolvedStaticMeshLods>
 where
-    F: FnMut(&R, u64, u64, f32) -> Option<DecodedNaniteMesh>,
+    F: FnMut(&R, u64, u64, f32, usize) -> Option<DecodedNaniteMesh>,
 {
     let nanite_meta = read_static_mesh_nanite_header(mem, mesh_ptr);
     let has_nanite = nanite_meta.as_ref().is_some_and(|m| m.has_nanite_data());
@@ -609,7 +733,11 @@ where
             let has_streaming_pages = nanite_meta
                 .as_ref()
                 .is_some_and(|m| m.page_streaming_states_num > m.num_root_pages);
-            let initial_err = adaptive_nanite_near_error(nanite_meta.as_ref(), near_tri_budget);
+            // Pass `0.0` initial error into our strictly budgeted progressive hierarchy decoder so
+            // FFixupChunk-backed meshes fill cleanly right up to `near_tri_budget` in a single pass
+            // (and non-fixup meshes still honor `near_tri_budget` + climb `NANITE_NEAR_ERROR_LADDER`
+            // if a cut exceeds VRAM).
+            let initial_err = 0.0;
             let remaining_vram = vram_budget.remaining_bytes();
             let (nanite_near, used_iostore_near) = decode_nanite_within_budget(
                 mem,
@@ -620,7 +748,7 @@ where
                 near_tri_budget,
                 remaining_vram,
                 NANITE_NEAR_ERROR_LADDER,
-                true,
+                false,
                 &mut decode_iostore,
             );
 
@@ -635,6 +763,7 @@ where
                     .unwrap_or(0);
 
                 let prefer_nanite = nanite_tris > 0
+                    && nanite_tris <= near_tri_budget
                     && near_vram_bytes <= remaining_vram
                     && (mode == NaniteDecodeMode::Force
                         || fallback_pair.is_none()
@@ -648,8 +777,8 @@ where
                     let render_data_ptr = nanite_meta.map(|m| m.render_data_ptr).unwrap_or(0);
                     let near_mesh = nanite_near.into_mesh_triangles(render_data_ptr, 0);
 
-                    // Prefer a real coarser Nanite LOD cut (~4k tris) for distant (> 95 m) instances
-                    // while sufficient VRAM headroom remains; never run destructive vertex-clustering.
+                    // Prefer a real coarser Nanite LOD cut (<= 3,072 tris) for distant (> 95 m)
+                    // instances while sufficient VRAM headroom remains; never run destructive decimation.
                     let far_budget_bytes = remaining_vram.saturating_sub(near_vram_bytes);
                     let nanite_far = if vram_budget.allow_far_lod() && far_budget_bytes > 0 {
                         let (raw_far, _) = if used_iostore_near {
@@ -666,7 +795,7 @@ where
                                 &mut decode_iostore,
                             )
                         } else {
-                            let mut no_io = |_: &R, _: u64, _: u64, _: f32| None;
+                            let mut no_io = |_: &R, _: u64, _: u64, _: f32, _: usize| None;
                             decode_nanite_within_budget(
                                 mem,
                                 exe_base,
@@ -727,6 +856,8 @@ where
                         used_nanite: true,
                         nanite_clusters_decoded: clusters_decoded,
                         nanite_tris_decoded: nanite_tris,
+                        nanite_root_pages_decoded: root_pages,
+                        nanite_streamable_pages_decoded: streamable_pages,
                     });
                 }
 
@@ -749,6 +880,8 @@ where
                         used_nanite: false,
                         nanite_clusters_decoded: 0,
                         nanite_tris_decoded: 0,
+                        nanite_root_pages_decoded: 0,
+                        nanite_streamable_pages_decoded: 0,
                     });
                 }
             } else {
@@ -781,6 +914,8 @@ where
         used_nanite: false,
         nanite_clusters_decoded: 0,
         nanite_tris_decoded: 0,
+        nanite_root_pages_decoded: 0,
+        nanite_streamable_pages_decoded: 0,
     })
 }
 
@@ -912,6 +1047,7 @@ impl LiveState {
         }
         if self.static_meshes.is_empty() {
             global_nanite_vram_budget().reset();
+            clear_nanite_mesh_audit_meta();
         }
         let mesh_name = read_object_name(mem, exe_base, mesh_ptr).unwrap_or_default();
         let Some(resolved) = resolve_static_mesh_lods(
@@ -926,6 +1062,16 @@ impl LiveState {
             return;
         };
         let used_nanite = resolved.used_nanite;
+        record_nanite_mesh_audit_meta(
+            mesh_ptr,
+            NaniteMeshAuditMeta {
+                used_nanite,
+                root_pages_decoded: resolved.nanite_root_pages_decoded,
+                streamable_pages_decoded: resolved.nanite_streamable_pages_decoded,
+                clusters_decoded: resolved.nanite_clusters_decoded,
+                tris_decoded: resolved.nanite_tris_decoded,
+            },
+        );
         let near_mesh = resolved.near_mesh;
         let far_mesh = resolved.far_mesh;
         let material_ptrs = read_static_mesh_materials(mem, mesh_ptr);
@@ -934,6 +1080,7 @@ impl LiveState {
                 self.ensure_material(mem, exe_base, mat_ptr);
             }
         }
+        self.inherit_sibling_wood_pbr_channels(mem, exe_base, &material_ptrs);
         let mut uploaded_far = false;
         let mut meta = build_mesh_meta(&near_mesh, None, mesh_name, material_ptrs);
         if !meta.skip_as_volume && !meta.is_water_plane {
@@ -2211,7 +2358,7 @@ mod tests {
             NaniteDecodeMode::PreferRicher,
             &counters,
             &zero_budget,
-            |_, _, _, _| None,
+            |_, _, _, _, _| None,
         )
         .expect("exhausted Nanite VRAM budget must fail closed to LODResources fallback");
         assert!(!fb.used_nanite);
@@ -2229,10 +2376,243 @@ mod tests {
             NaniteDecodeMode::PreferRicher,
             &counters,
             &tight_budget,
-            |_, _, _, _| None,
+            |_, _, _, _, _| None,
         )
         .expect("tight Nanite VRAM budget must climb error ladder to coarse 2-tri cut");
         assert!(coarse.used_nanite);
         assert_eq!(coarse.near_mesh.indices.len() / 3, 2);
+    }
+
+    #[test]
+    fn budgeted_328_nanite_meshes_fit_within_512mib_vram_with_zero_fallbacks() {
+        assert!(
+            NANITE_NEAR_TRI_BUDGET <= 16_384,
+            "near Nanite budget must be <= 16,384 tris (got {NANITE_NEAR_TRI_BUDGET})"
+        );
+        assert!(
+            NANITE_NEAR_TIGHT_TRI_BUDGET <= 6_144,
+            "tight Nanite budget must be <= 6,144 tris (got {NANITE_NEAR_TIGHT_TRI_BUDGET})"
+        );
+        assert!(
+            NANITE_FAR_TRI_BUDGET <= 3_072,
+            "far Nanite budget must be <= 3,072 tris (got {NANITE_FAR_TRI_BUDGET})"
+        );
+
+        // Simulate 328 unique Island Nanite meshes (UltimateRock_06, UltimateRock_04,
+        // SM_MediumRock_01, BigPalm_SM, etc.) where each mesh decodes at the active per-mesh
+        // near/tight + far triangle ceiling (~0.75 verts/tri × 48 B + 3 idx × 4 B = 48 B/tri).
+        let cap_bytes = DEFAULT_NANITE_VRAM_BUDGET_MB * 1024 * 1024;
+        let budget = NaniteVramBudget::new(cap_bytes);
+        let mut decoded_count = 0usize;
+        let mut total_near_tris = 0usize;
+        for i in 0..328usize {
+            let near_tris = if budget.remaining_bytes().saturating_mul(4) < budget.budget_bytes() {
+                NANITE_NEAR_TIGHT_TRI_BUDGET
+            } else {
+                NANITE_NEAR_TRI_BUDGET
+            };
+            let far_tris = NANITE_FAR_TRI_BUDGET;
+            let near_verts = (near_tris * 3) / 4;
+            let far_verts = (far_tris * 3) / 4;
+            let mesh_bytes = mesh_gpu_vram_bytes(near_verts, near_tris * 3)
+                .saturating_add(mesh_gpu_vram_bytes(far_verts, far_tris * 3));
+            assert!(
+                budget.try_reserve(mesh_bytes),
+                "mesh #{i} ({near_tris} near tris, {mesh_bytes} B) exhausted 512 MiB budget early at {} B",
+                budget.used_bytes()
+            );
+            decoded_count += 1;
+            total_near_tris += near_tris;
+        }
+        assert_eq!(decoded_count, 328, "all 328/328 Nanite meshes must fit with zero fallbacks");
+        assert!(
+            budget.used_bytes() <= cap_bytes,
+            "total VRAM {} B must stay <= {} B",
+            budget.used_bytes(),
+            cap_bytes
+        );
+        assert!(
+            total_near_tris <= 5_400_000,
+            "total scene near tris ({total_near_tris}) must be far below old 12.1M blowup"
+        );
+    }
+
+    #[test]
+    fn nanite_audit_meta_classifies_iostore_decoded_meshes_as_leaf_pages_not_root_only() {
+        let mesh_ptr_iostore = 0x0000_7777_0000_1001u64;
+        let mesh_ptr_root_only = 0x0000_7777_0000_1002u64;
+        let mesh_ptr_single_root = 0x0000_7777_0000_1003u64;
+
+        let make_hdr = |total_pages: u32, root_pages: u32, cpu_stream_ptr: u64| -> NaniteResourcesMeta {
+            NaniteResourcesMeta {
+                render_data_ptr: 0x08_0000,
+                resources_ptr: 0x09_0000,
+                root_data_ptr: 0x10_0000,
+                root_data_len: 4096,
+                streamable_pages_ptr: 0x09_0048,
+                streamable_pages_data_ptr: cpu_stream_ptr,
+                streamable_pages_size: if cpu_stream_ptr != 0 { 65536 } else { 0 },
+                streamable_pages_flags: 0,
+                hierarchy_nodes_ptr: 0,
+                hierarchy_nodes_num: 0,
+                hierarchy_root_offsets_ptr: 0,
+                hierarchy_root_offsets_num: 0,
+                page_streaming_states_ptr: 0x20_0000,
+                page_streaming_states_num: total_pages,
+                page_dependencies_ptr: 0,
+                page_dependencies_num: 0,
+                page_range_lookup_ptr: 0,
+                page_range_lookup_num: 0,
+                mesh_bounds: ark_ue_bridge::live_mesh::nanite::NaniteBounds {
+                    origin: [0.0; 3],
+                    box_extent: [100.0; 3],
+                    sphere_radius: 173.2,
+                },
+                num_root_pages: root_pages,
+                position_precision: 2,
+                normal_precision: 0,
+                tangent_precision: 0,
+                num_input_triangles: 120_000,
+                num_clusters: 960,
+                num_input_vertices: 80_000,
+                num_input_meshes: 1,
+                num_input_texcoords: 1,
+                resource_flags: 0,
+                voxel_materials_mask: 0,
+                runtime_resource_id: 1,
+                hierarchy_offset: 0,
+                root_page_index: 0,
+                num_resident_clusters: 96,
+                persistent_hash: 0xABCD_1234,
+            }
+        };
+
+        // 1. IoStore-decoded mesh: CPU StreamablePages.Data == 0, but streamable_pages_decoded == 3 -> NaniteLeafPages!
+        record_nanite_mesh_audit_meta(
+            mesh_ptr_iostore,
+            NaniteMeshAuditMeta {
+                used_nanite: true,
+                root_pages_decoded: 1,
+                streamable_pages_decoded: 3,
+                clusters_decoded: 96,
+                tris_decoded: 12_288,
+            },
+        );
+        let hdr_iostore = make_hdr(12, 1, 0);
+        let (src_io, reason_io) = classify_nanite_mesh_audit_source(
+            lookup_nanite_mesh_audit_meta(mesh_ptr_iostore),
+            &hdr_iostore,
+            12_288,
+            328,
+        );
+        assert_eq!(
+            src_io,
+            MeshGeometrySource::NaniteLeafPages,
+            "IoStore-decoded streaming pages must report NaniteLeafPages even when CPU StreamablePages.Data == 0"
+        );
+        assert!(reason_io.is_none());
+
+        // 2. Truly root-only mesh: 12 total pages, 0 streaming pages decoded -> NaniteRootOnly!
+        record_nanite_mesh_audit_meta(
+            mesh_ptr_root_only,
+            NaniteMeshAuditMeta {
+                used_nanite: true,
+                root_pages_decoded: 1,
+                streamable_pages_decoded: 0,
+                clusters_decoded: 16,
+                tris_decoded: 1_800,
+            },
+        );
+        let (src_root, _) = classify_nanite_mesh_audit_source(
+            lookup_nanite_mesh_audit_meta(mesh_ptr_root_only),
+            &hdr_iostore,
+            1_800,
+            328,
+        );
+        assert_eq!(src_root, MeshGeometrySource::NaniteRootOnly);
+
+        // 3. Complete single-page root mesh (total_pages == root_pages == 1) -> NaniteLeafPages!
+        record_nanite_mesh_audit_meta(
+            mesh_ptr_single_root,
+            NaniteMeshAuditMeta {
+                used_nanite: true,
+                root_pages_decoded: 1,
+                streamable_pages_decoded: 0,
+                clusters_decoded: 24,
+                tris_decoded: 2_400,
+            },
+        );
+        let hdr_single = make_hdr(1, 1, 0);
+        let (src_single, reason_single) = classify_nanite_mesh_audit_source(
+            lookup_nanite_mesh_audit_meta(mesh_ptr_single_root),
+            &hdr_single,
+            2_400,
+            328,
+        );
+        assert_eq!(src_single, MeshGeometrySource::NaniteLeafPages);
+        assert!(reason_single.is_none());
+    }
+
+    #[test]
+    fn decode_nanite_within_budget_rejects_over_tri_budget_even_with_spare_vram() {
+        let make_decoded = |tris: usize| -> DecodedNaniteMesh {
+            DecodedNaniteMesh {
+                positions: vec![[0.0; 3]; tris + 2],
+                normals: vec![[0.0, 0.0, 1.0]; tris + 2],
+                tangents: vec![[1.0, 0.0, 0.0, 1.0]; tris + 2],
+                uv0: vec![[0.0; 2]; tris + 2],
+                uv1: None,
+                indices: vec![0u32; tris * 3],
+                sections: Vec::new(),
+                source_cluster_count: (tris / 64).max(1),
+                selected_cluster_count: (tris / 64).max(1),
+                root_pages_decoded: 1,
+                streamable_pages_decoded: 2,
+                min_lod_error: 0.5,
+                max_lod_error: 1.0,
+            }
+        };
+        let empty_mem = SliceMemory::new(0x10_0000, &[0u8; 64]);
+
+        // Even with 512 MiB free VRAM, a decoder that ignores tri_budget and returns 119k tris
+        // must be rejected cleanly instead of blowing up GPU time to 63.5 ms!
+        let (rejected, _) = decode_nanite_within_budget(
+            &empty_mem,
+            0,
+            0,
+            true,
+            0.5,
+            16_384,
+            512 * 1024 * 1024,
+            NANITE_NEAR_ERROR_LADDER,
+            false,
+            &mut |_, _, _, _, _| Some(make_decoded(119_000)),
+        );
+        assert!(
+            rejected.is_none(),
+            "decode_nanite_within_budget must strictly reject meshes exceeding tri_budget"
+        );
+
+        // When the decoder honors tri_budget (14,000 <= 16,384), it is accepted immediately on attempt 1!
+        let mut calls = 0usize;
+        let (accepted_opt, used_io) = decode_nanite_within_budget(
+            &empty_mem,
+            0,
+            0,
+            true,
+            0.5,
+            16_384,
+            512 * 1024 * 1024,
+            NANITE_NEAR_ERROR_LADDER,
+            false,
+            &mut |_, _, _, _, cap| {
+                calls += 1;
+                Some(make_decoded(cap.min(14_000)))
+            },
+        );
+        let accepted = accepted_opt.expect("budget-compliant cut must be accepted");
+        assert!(used_io);
+        assert_eq!(calls, 1);
+        assert_eq!(accepted.indices.len() / 3, 14_000);
     }
 }
