@@ -13,10 +13,13 @@ use ark_ue_bridge::live_mesh::{read_ism_batch, read_ism_cull_distances, read_ove
 use ark_ue_bridge::RawProcessMemory;
 use ark_vk_renderer::live::LiveInstance;
 
-use super::cache_mesh::{build_cached_ism_batch, is_ground_clutter_name};
+use super::cache_mesh::{
+    build_cached_ism_batch, is_ground_clutter_name, lod_tier_for_dist_sq, section_tri_count,
+    LodTier, FAR_LOD_DIST_SQ, HIGH_TRI_LOD_MIN_TRIS, MID_LOD_DIST_SQ,
+};
 use super::{
     rotation_scale_3x3, shift_frustum, Affine, LiveState, PrecomputedBucketRef, FAR_LOD_KEY_BIT,
-    ISM_MIN_PROJ_RATIO_SQ, ISM_PROJ_MIN_DIST_SQ, NEAR_LOD_DIST_SQ, NEAR_SHADOW_DIST_SQ,
+    ISM_MIN_PROJ_RATIO_SQ, ISM_PROJ_MIN_DIST_SQ, MID_LOD_KEY_BIT, NEAR_SHADOW_DIST_SQ,
     NUM_ISM_SHARDS, SHADOW_BEHIND_NEAR_DIST_SQ, SHADOW_CASCADE_DIST_SQ, SHADOW_CASTER_MIN_RAD_SQ,
     SMALL_ISM_DEFAULT_CULL_CM,
 };
@@ -105,11 +108,16 @@ pub(super) struct IsmIndexEntry {
     pub(super) chunk_start: usize,
     pub(super) chunk_end: usize,
     pub(super) has_far_lod: bool,
+    pub(super) has_mid_lod: bool,
+    pub(super) near_tri_count: u32,
     pub(super) close_shadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) near_shadow_buckets: Vec<PrecomputedBucketRef>,
+    pub(super) mid_shadow_buckets: Vec<PrecomputedBucketRef>,
+    pub(super) mid_noshadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) far_shadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) far_noshadow_buckets: Vec<PrecomputedBucketRef>,
     pub(super) shadow_only_near_buckets: Vec<PrecomputedBucketRef>,
+    pub(super) shadow_only_mid_buckets: Vec<PrecomputedBucketRef>,
     pub(super) shadow_only_far_buckets: Vec<PrecomputedBucketRef>,
 }
 
@@ -253,11 +261,16 @@ impl LiveState {
             inst_len: usize,
             n_chunks: usize,
             has_far_lod: bool,
+            has_mid_lod: bool,
+            near_tri_count: u32,
             close_shadow_buckets: Vec<PrecomputedBucketRef>,
             near_shadow_buckets: Vec<PrecomputedBucketRef>,
+            mid_shadow_buckets: Vec<PrecomputedBucketRef>,
+            mid_noshadow_buckets: Vec<PrecomputedBucketRef>,
             far_shadow_buckets: Vec<PrecomputedBucketRef>,
             far_noshadow_buckets: Vec<PrecomputedBucketRef>,
             shadow_only_near_buckets: Vec<PrecomputedBucketRef>,
+            shadow_only_mid_buckets: Vec<PrecomputedBucketRef>,
             shadow_only_far_buckets: Vec<PrecomputedBucketRef>,
         }
         let mut pending: Vec<PendingIsmBatch> = Vec::with_capacity(self.ism.len());
@@ -357,6 +370,8 @@ impl LiveState {
                 continue;
             };
             let has_far_lod = meta.far_sections.is_some();
+            let has_mid_lod = meta.mid_sections.is_some();
+            let near_tri_count = section_tri_count(&meta.near_sections) as u32;
             let override_mat0 = cached.override_mat0;
             let n_chunks = cached.chunk_aabbs.as_ref().map(|c| c.len()).unwrap_or(0);
 
@@ -393,6 +408,47 @@ impl LiveState {
                 true,
                 true,
             );
+            let (mid_shadow_buckets, mid_noshadow_buckets, shadow_only_mid_buckets) =
+                if let Some(mid_secs) = meta.mid_sections.as_deref() {
+                    let mid_key = batch.static_mesh_ptr | MID_LOD_KEY_BIT;
+                    (
+                        Self::precompute_buckets(
+                            &mut self.bucket_pool,
+                            &self.materials,
+                            meta,
+                            mid_key,
+                            mid_secs,
+                            override_mat0,
+                            true,
+                            false,
+                            false,
+                        ),
+                        Self::precompute_buckets(
+                            &mut self.bucket_pool,
+                            &self.materials,
+                            meta,
+                            mid_key,
+                            mid_secs,
+                            override_mat0,
+                            false,
+                            false,
+                            false,
+                        ),
+                        Self::precompute_buckets(
+                            &mut self.bucket_pool,
+                            &self.materials,
+                            meta,
+                            mid_key,
+                            mid_secs,
+                            override_mat0,
+                            true,
+                            false,
+                            true,
+                        ),
+                    )
+                } else {
+                    (Vec::new(), Vec::new(), Vec::new())
+                };
             let (far_shadow_buckets, far_noshadow_buckets, shadow_only_far_buckets) =
                 if let Some(far_secs) = meta.far_sections.as_deref() {
                     let far_key = batch.static_mesh_ptr | FAR_LOD_KEY_BIT;
@@ -470,11 +526,16 @@ impl LiveState {
                 inst_len,
                 n_chunks,
                 has_far_lod,
+                has_mid_lod,
+                near_tri_count,
                 close_shadow_buckets,
                 near_shadow_buckets,
+                mid_shadow_buckets,
+                mid_noshadow_buckets,
                 far_shadow_buckets,
                 far_noshadow_buckets,
                 shadow_only_near_buckets,
+                shadow_only_mid_buckets,
                 shadow_only_far_buckets,
             });
         }
@@ -529,11 +590,16 @@ impl LiveState {
                 chunk_start,
                 chunk_end: total_packed_chunks,
                 has_far_lod: p.has_far_lod,
+                has_mid_lod: p.has_mid_lod,
+                near_tri_count: p.near_tri_count,
                 close_shadow_buckets: p.close_shadow_buckets,
                 near_shadow_buckets: p.near_shadow_buckets,
+                mid_shadow_buckets: p.mid_shadow_buckets,
+                mid_noshadow_buckets: p.mid_noshadow_buckets,
                 far_shadow_buckets: p.far_shadow_buckets,
                 far_noshadow_buckets: p.far_noshadow_buckets,
                 shadow_only_near_buckets: p.shadow_only_near_buckets,
+                shadow_only_mid_buckets: p.shadow_only_mid_buckets,
                 shadow_only_far_buckets: p.shadow_only_far_buckets,
             });
         }
@@ -786,26 +852,81 @@ pub(super) fn cull_ism_scene(
 
                     if cam_vis > 0 {
                         let has_far = entry.has_far_lod;
+                        let has_mid = entry.has_mid_lod;
+                        let near_tris = entry.near_tri_count as usize;
                         let cs_b = &entry.close_shadow_buckets;
                         let ns_b = &entry.near_shadow_buckets;
+                        let ms_b = &entry.mid_shadow_buckets;
+                        let mn_b = &entry.mid_noshadow_buckets;
                         let fs_b = &entry.far_shadow_buckets;
                         let fn_b = &entry.far_noshadow_buckets;
-                        let uniform_target = if min_dist_sq > SHADOW_CASCADE_DIST_SQ
-                            && (min_dist_sq >= NEAR_LOD_DIST_SQ || !has_far)
-                        {
-                            Some(fn_b.as_slice())
-                        } else if max_dist_sq <= NEAR_SHADOW_DIST_SQ {
-                            Some(cs_b.as_slice())
-                        } else if min_dist_sq > NEAR_SHADOW_DIST_SQ
-                            && max_dist_sq <= SHADOW_CASCADE_DIST_SQ
-                            && (max_dist_sq < NEAR_LOD_DIST_SQ || !has_far)
-                        {
-                            Some(ns_b.as_slice())
-                        } else if has_far
-                            && min_dist_sq >= NEAR_LOD_DIST_SQ
-                            && max_dist_sq <= SHADOW_CASCADE_DIST_SQ
-                        {
-                            Some(fs_b.as_slice())
+                        // Stage 3B distance tiers: near < 25 m, mid 25..65 m, far > 65 m
+                        // for high-tri meshes (legacy 95 m far threshold preserved when no
+                        // mid tier exists). Near-branch behaviour is unchanged.
+                        let target_for = |dist_sq: f32| -> &[PrecomputedBucketRef] {
+                            match lod_tier_for_dist_sq(dist_sq, near_tris, has_mid, has_far) {
+                                LodTier::Far => {
+                                    if dist_sq <= SHADOW_CASCADE_DIST_SQ && !fs_b.is_empty() {
+                                        fs_b
+                                    } else {
+                                        fn_b
+                                    }
+                                }
+                                LodTier::Mid => {
+                                    if dist_sq <= SHADOW_CASCADE_DIST_SQ {
+                                        if ms_b.is_empty() { ns_b } else { ms_b }
+                                    } else if mn_b.is_empty() {
+                                        fn_b
+                                    } else {
+                                        mn_b
+                                    }
+                                }
+                                LodTier::Near => {
+                                    if dist_sq <= NEAR_SHADOW_DIST_SQ {
+                                        cs_b
+                                    } else if dist_sq <= SHADOW_CASCADE_DIST_SQ {
+                                        ns_b
+                                    } else {
+                                        fn_b
+                                    }
+                                }
+                            }
+                        };
+                        let tier_min =
+                            lod_tier_for_dist_sq(min_dist_sq, near_tris, has_mid, has_far);
+                        let tier_max =
+                            lod_tier_for_dist_sq(max_dist_sq, near_tris, has_mid, has_far);
+                        let uniform_target = if tier_min == tier_max {
+                            let t: Option<&[PrecomputedBucketRef]> = match tier_min {
+                                LodTier::Far => Some(if max_dist_sq <= SHADOW_CASCADE_DIST_SQ {
+                                    target_for(min_dist_sq)
+                                } else {
+                                    fn_b.as_slice()
+                                }),
+                                LodTier::Mid => {
+                                    if (min_dist_sq <= SHADOW_CASCADE_DIST_SQ)
+                                        == (max_dist_sq <= SHADOW_CASCADE_DIST_SQ)
+                                    {
+                                        Some(target_for(min_dist_sq))
+                                    } else {
+                                        None
+                                    }
+                                }
+                                LodTier::Near => {
+                                    if max_dist_sq <= NEAR_SHADOW_DIST_SQ {
+                                        Some(cs_b.as_slice())
+                                    } else if min_dist_sq > NEAR_SHADOW_DIST_SQ
+                                        && max_dist_sq <= SHADOW_CASCADE_DIST_SQ
+                                    {
+                                        Some(ns_b.as_slice())
+                                    } else if min_dist_sq > SHADOW_CASCADE_DIST_SQ {
+                                        Some(fn_b.as_slice())
+                                    } else {
+                                        None
+                                    }
+                                }
+                            };
+                            t.filter(|s| !s.is_empty())
                         } else {
                             None
                         };
@@ -850,19 +971,7 @@ pub(super) fn cull_ism_scene(
                                     rows[0][3] += tx;
                                     rows[1][3] += ty;
                                     rows[2][3] += tz;
-                                    let target = if dist_sq <= NEAR_SHADOW_DIST_SQ {
-                                        cs_b
-                                    } else if dist_sq < NEAR_LOD_DIST_SQ || !has_far {
-                                        if dist_sq <= SHADOW_CASCADE_DIST_SQ {
-                                            ns_b
-                                        } else {
-                                            fn_b
-                                        }
-                                    } else if dist_sq <= SHADOW_CASCADE_DIST_SQ {
-                                        fs_b
-                                    } else {
-                                        fn_b
-                                    };
+                                    let target = target_for(dist_sq);
                                     for &bref in target {
                                         shard.push_indexed(
                                             bref.bucket_idx,
@@ -881,16 +990,25 @@ pub(super) fn cull_ism_scene(
 
                     if sun_vis > 0 {
                         let has_far = entry.has_far_lod;
+                        let has_mid = entry.has_mid_lod;
+                        let near_tris = entry.near_tri_count as usize;
                         let sn_b = &entry.shadow_only_near_buckets;
+                        let sm_b = &entry.shadow_only_mid_buckets;
                         let sf_b = &entry.shadow_only_far_buckets;
-                        let uniform_target =
-                            if max_dist_sq < SHADOW_BEHIND_NEAR_DIST_SQ || !has_far {
-                                Some(sn_b.as_slice())
-                            } else if min_dist_sq >= SHADOW_BEHIND_NEAR_DIST_SQ {
-                                Some(sf_b.as_slice())
-                            } else {
-                                None
-                            };
+                        let uniform_target = if has_mid
+                            && near_tris > HIGH_TRI_LOD_MIN_TRIS
+                            && min_dist_sq >= MID_LOD_DIST_SQ
+                            && max_dist_sq < FAR_LOD_DIST_SQ
+                            && !sm_b.is_empty()
+                        {
+                            Some(sm_b.as_slice())
+                        } else if max_dist_sq < SHADOW_BEHIND_NEAR_DIST_SQ || !has_far {
+                            Some(sn_b.as_slice())
+                        } else if min_dist_sq >= SHADOW_BEHIND_NEAR_DIST_SQ {
+                            Some(sf_b.as_slice())
+                        } else {
+                            None
+                        };
                         if let Some(target) = uniform_target {
                             let mut emitted = 0u32;
                             for (ti, &bref) in target.iter().enumerate() {
@@ -937,12 +1055,18 @@ pub(super) fn cull_ism_scene(
                                     rows[0][3] += tx;
                                     rows[1][3] += ty;
                                     rows[2][3] += tz;
-                                    let target =
-                                        if dist_sq < SHADOW_BEHIND_NEAR_DIST_SQ || !has_far {
-                                            sn_b
-                                        } else {
-                                            sf_b
-                                        };
+                                    let target = if has_mid
+                                        && near_tris > HIGH_TRI_LOD_MIN_TRIS
+                                        && dist_sq >= MID_LOD_DIST_SQ
+                                        && dist_sq < FAR_LOD_DIST_SQ
+                                        && !sm_b.is_empty()
+                                    {
+                                        sm_b
+                                    } else if dist_sq < SHADOW_BEHIND_NEAR_DIST_SQ || !has_far {
+                                        sn_b
+                                    } else {
+                                        sf_b
+                                    };
                                     for &bref in target {
                                         shard.push_indexed(
                                             bref.bucket_idx,
@@ -1224,11 +1348,16 @@ mod tests {
                 chunk_start: 0,
                 chunk_end: 0,
                 has_far_lod: false,
+                has_mid_lod: false,
+                near_tri_count: 0,
                 close_shadow_buckets: vec![bref],
                 near_shadow_buckets: vec![bref],
+                mid_shadow_buckets: Vec::new(),
+                mid_noshadow_buckets: Vec::new(),
                 far_shadow_buckets: Vec::new(),
                 far_noshadow_buckets: vec![bref],
                 shadow_only_near_buckets: Vec::new(),
+                shadow_only_mid_buckets: Vec::new(),
                 shadow_only_far_buckets: Vec::new(),
             }],
         };

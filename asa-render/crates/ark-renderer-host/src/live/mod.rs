@@ -69,6 +69,8 @@ pub use skinning::{append_skin_bone_palette, append_skin_bone_palette_remapped, 
 const LANDSCAPE_KEY_BIT: u64 = 1u64 << 63;
 const SKELETAL_KEY_BIT: u64 = 1u64 << 62;
 const FAR_LOD_KEY_BIT: u64 = 1u64 << 61;
+/// Stage 3B mid distance-LOD key (`25..65 m` tier for high-tri meshes).
+const MID_LOD_KEY_BIT: u64 = 1u64 << 60;
 const MAX_TEXTURE_DIM: u32 = 512;
 
 /// Distance threshold (`95 m`) where instances transition from full near 3D LOD0 to section-safe far LOD.
@@ -115,6 +117,31 @@ struct CachedClutterGroup {
     proj_ratio_sq: f32,
     buckets: Vec<PrecomputedBucketRef>,
     instances: Vec<ClutterInstance>,
+}
+
+/// Per-reason landscape-clutter reject counts for one steady-state submit
+/// (`clutter_rej(tile_frustum, tile_dist, underwater, inst_dist, proj, frustum)`)
+/// so a `0 drawn` beach is diagnosable from telemetry instead of guessed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct ClutterRejectCounts {
+    tile_frustum: u32,
+    tile_dist: u32,
+    underwater: u32,
+    inst_dist: u32,
+    proj: u32,
+    frustum: u32,
+}
+
+impl ClutterRejectCounts {
+    #[inline]
+    fn add(&mut self, other: &ClutterRejectCounts) {
+        self.tile_frustum = self.tile_frustum.saturating_add(other.tile_frustum);
+        self.tile_dist = self.tile_dist.saturating_add(other.tile_dist);
+        self.underwater = self.underwater.saturating_add(other.underwater);
+        self.inst_dist = self.inst_dist.saturating_add(other.inst_dist);
+        self.proj = self.proj.saturating_add(other.proj);
+        self.frustum = self.frustum.saturating_add(other.frustum);
+    }
 }
 
 /// Per-tile cached landscape clutter ready for zero-HashMap per-frame submission into `FlatBucketPool`.
@@ -413,6 +440,7 @@ pub struct LiveState {
     client_cutover_audit: Option<LiveCutoverAuditPod>,
     landscape_audit_meta: HashMap<u64, LandscapeTileAuditMeta>,
     last_clutter_tile_stats: HashMap<u64, (u32, u32)>,
+    last_clutter_reject_counts: ClutterRejectCounts,
     interop_configured: bool,
     interop_slate_format: Option<InteropFormat>,
     pub interop_errors: u32,
@@ -497,6 +525,7 @@ impl LiveState {
             client_cutover_audit: None,
             landscape_audit_meta: HashMap::new(),
             last_clutter_tile_stats: HashMap::new(),
+            last_clutter_reject_counts: ClutterRejectCounts::default(),
             interop_configured: false,
             interop_slate_format: None,
             interop_errors: 0,
@@ -2013,7 +2042,7 @@ impl LiveState {
             .count();
         let pass3b_volumetric_clouds = self.backend.is_some();
         eprintln!(
-            "ark_renderer_host 8-pillar[{tag}]: nanite(meshes={} clusters={} tris={} fallback={} root_pages={} streamable_pages={}) pbr(universal_mats={} albedo={} normal={} orm={} emissive={} vt_decoded={}) landscape(weightmap_real={} weightmap_synth={} clutter_batches={} clutter_cached={} clutter_drawn={}) clouds(pass3b_active={})",
+            "ark_renderer_host 8-pillar[{tag}]: nanite(meshes={} clusters={} tris={} fallback={} root_pages={} streamable_pages={}) pbr(universal_mats={} albedo={} normal={} orm={} emissive={} vt_decoded={}) landscape(weightmap_real={} weightmap_synth={} clutter_batches={} clutter_cached={} clutter_drawn={}) clutter_rej(tile_frustum={} tile_dist={} underwater={} inst_dist={} proj={} frustum={}) clouds(pass3b_active={})",
             nanite.nanite_meshes_decoded,
             nanite.nanite_clusters_decoded,
             nanite.nanite_tris_decoded,
@@ -2031,6 +2060,12 @@ impl LiveState {
             self.clutter_batches_generated,
             self.clutter_instances_cached,
             clutter_drawn,
+            self.last_clutter_reject_counts.tile_frustum,
+            self.last_clutter_reject_counts.tile_dist,
+            self.last_clutter_reject_counts.underwater,
+            self.last_clutter_reject_counts.inst_dist,
+            self.last_clutter_reject_counts.proj,
+            self.last_clutter_reject_counts.frustum,
             pass3b_volumetric_clouds,
         );
     }
@@ -2044,22 +2079,28 @@ impl LiveState {
         cull_underwater_rel_z: Option<f32>,
     ) -> u32 {
         self.last_clutter_tile_stats.clear();
+        self.last_clutter_reject_counts = ClutterRejectCounts::default();
         if self.landscape_clutter_batches.is_empty() {
             return 0;
         }
         let mut total_drawn = 0u32;
+        let mut total_rejects = ClutterRejectCounts::default();
         for (&comp_ptr, batch) in &self.landscape_clutter_batches {
-            let (drawn, proj_culled) = submit_single_clutter_batch_into_pool(
+            let mut batch_rejects = ClutterRejectCounts::default();
+            let (drawn, proj_culled) = submit_single_clutter_batch_into_pool_diag(
                 batch,
                 camera.origin,
                 frustum,
                 cull_underwater_rel_z,
                 &mut self.bucket_pool,
+                &mut batch_rejects,
             );
+            total_rejects.add(&batch_rejects);
             self.last_clutter_tile_stats
                 .insert(comp_ptr, (drawn, proj_culled));
             total_drawn = total_drawn.saturating_add(drawn);
         }
+        self.last_clutter_reject_counts = total_rejects;
         total_drawn
     }
 
@@ -3053,6 +3094,26 @@ fn submit_single_clutter_batch_into_pool(
     cull_underwater_rel_z: Option<f32>,
     bucket_pool: &mut FlatBucketPool,
 ) -> (u32, u32) {
+    let mut reject_counts = ClutterRejectCounts::default();
+    submit_single_clutter_batch_into_pool_diag(
+        batch,
+        camera_origin,
+        frustum,
+        cull_underwater_rel_z,
+        bucket_pool,
+        &mut reject_counts,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn submit_single_clutter_batch_into_pool_diag(
+    batch: &CachedLandscapeClutter,
+    camera_origin: [f64; 3],
+    frustum: &FrustumPlanes6,
+    cull_underwater_rel_z: Option<f32>,
+    bucket_pool: &mut FlatBucketPool,
+    reject_counts: &mut ClutterRejectCounts,
+) -> (u32, u32) {
     let mut drawn = 0u32;
     let mut proj_culled = 0u32;
     let ox = (batch.tile_origin[0] - camera_origin[0]) as f32;
@@ -3065,6 +3126,7 @@ fn submit_single_clutter_batch_into_pool(
     let ey = batch.local_extent[1] + 100.0;
     let ez = batch.local_extent[2] + 200.0;
     if !frustum.intersects_aabb_ce(cx, cy, cz, ex, ey, ez) {
+        reject_counts.tile_frustum = reject_counts.tile_frustum.saturating_add(1);
         return (0, 0);
     }
     let qx = (cx.abs() - ex).max(0.0);
@@ -3072,6 +3134,7 @@ fn submit_single_clutter_batch_into_pool(
     let qz = (cz.abs() - ez).max(0.0);
     let min_tile_d2 = qx * qx + qy * qy + qz * qz;
     if min_tile_d2 > batch.max_end_cull_cm * batch.max_end_cull_cm {
+        reject_counts.tile_dist = reject_counts.tile_dist.saturating_add(1);
         return (0, 0);
     }
 
@@ -3093,6 +3156,7 @@ fn submit_single_clutter_batch_into_pool(
             let rad = group.mesh_radius_cm * max_scale;
             if let Some(min_z) = cull_underwater_rel_z {
                 if tz + rad < min_z {
+                    reject_counts.underwater = reject_counts.underwater.saturating_add(1);
                     continue;
                 }
             }
@@ -3103,17 +3167,32 @@ fn submit_single_clutter_batch_into_pool(
                 4_200.0
             };
             if d2 > end_cull * end_cull {
+                reject_counts.inst_dist = reject_counts.inst_dist.saturating_add(1);
                 continue;
             }
             let rad_sq = rad * rad;
+            // Stage 3B root-cause fix: the group-level `proj_ratio_sq` was calibrated from
+            // the UNSCALED mesh radius (`recommended(mesh_radius, group_end)`), but this
+            // test compares it against the SCALED per-instance radius
+            // (`mesh_radius_cm * max_scale`). UE grass varieties routinely scale instances
+            // to 0.2–0.6x, which shrank the effective projected-cull distance to
+            // `end_cull * max_scale` (worse under the coarse 0.011 clamp for radius >= 120),
+            // so every instance beyond the 45 m near-protect on a beach tile was
+            // proj-culled despite being inside its UE end-cull (`culled_by_proj_ratio=1.0`).
+            // Recalibrate per instance from the scaled radius actually being tested and
+            // never cull earlier than either calibration intends (`min` of the two ratios).
+            let inst_ratio_sq = recommended_clutter_proj_ratio_sq(rad, end_cull);
+            let ratio_sq = inst_ratio_sq.min(group.proj_ratio_sq);
             // Stage 3.1: mirror the ISM/static near-field protection — ground clutter
             // within 45 m is never projected-size culled (previously the gate engaged
             // at 8 m, so coarse-ratio groups could vanish mid-shore).
-            if d2 > CLUTTER_NEAR_PROTECT_DIST_SQ && rad_sq < d2 * group.proj_ratio_sq {
+            if d2 > CLUTTER_NEAR_PROTECT_DIST_SQ && rad_sq < d2 * ratio_sq {
                 proj_culled += 1;
+                reject_counts.proj = reject_counts.proj.saturating_add(1);
                 continue;
             }
             if !frustum.intersects_aabb_ce(tx, ty, tz, rad, rad, rad) {
+                reject_counts.frustum = reject_counts.frustum.saturating_add(1);
                 continue;
             }
             for bref in &group.buckets {
@@ -3858,6 +3937,97 @@ mod track8_landscape_clutter_tests {
         assert_eq!(drawn, 2, "30 m and 55 m driftwood within 65 m end-cull must draw");
         assert_eq!(proj_culled, 0);
         assert_eq!(bucket_pool.vecs[bidx as usize].len(), 2);
+    }
+
+    #[test]
+    fn scaled_shoreline_clutter_survives_proj_cull_and_reject_counts_classify() {
+        // Stage 3B regression (beach tile `culled_by_proj_ratio=1.0`, 0/881 drawn):
+        // group ratio was calibrated from the UNSCALED 150 cm mesh radius (coarse
+        // 0.011^2 clamp for radius >= 120), but instances are scaled 0.4x so their
+        // tested radius is 60 cm. At 55 m the old test culled every instance
+        // (60/0.011 = 54.5 m < 55 m < 65 m end-cull). Per-instance recalibration
+        // from the scaled radius must draw it, while a 70 m instance is inst_dist
+        // rejected and a below-water instance is underwater rejected.
+        use ark_ue_bridge::live_mesh::landscape::{ClutterInstance, ClutterKind};
+
+        let vp: Mat4 = [
+            [0.0f32, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let frustum = frustum_from_col_major(&vp);
+        let mut bucket_pool = FlatBucketPool::default();
+        let bidx = bucket_pool.intern(DrawBucketKey {
+            alpha_masked: false,
+            cast_shadow: false,
+            near_shadow: false,
+            shadow_only: false,
+            mesh_key: 0x3B02,
+            section_first_index: 0,
+            section_index_count: 36,
+            texture_key: 0,
+            two_sided: false,
+        });
+        let mk_inst = |x: f32, z: f32| ClutterInstance {
+            variety_id: 0,
+            mesh_ptr: 0x3B02,
+            clutter_kind: ClutterKind::ShorelineRock,
+            world_position: [f64::from(x), 0.0, f64::from(z)],
+            rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+            scale_xyz: [0.4, 0.4, 0.4],
+            surface_normal: [0.0, 0.0, 1.0],
+            layer_weight: 0.9,
+            start_cull_cm: 4_000.0,
+            end_cull_cm: 6_500.0,
+            tile_relative_rows: [
+                [0.4, 0.0, 0.0, x],
+                [0.0, 0.4, 0.0, 0.0],
+                [0.0, 0.0, 0.4, z],
+            ],
+        };
+        let groups = vec![CachedClutterGroup {
+            mesh_radius_cm: 150.0,
+            proj_ratio_sq: recommended_clutter_proj_ratio_sq(150.0, 6_500.0),
+            buckets: vec![PrecomputedBucketRef {
+                bucket_idx: bidx,
+                tint: [1.0; 4],
+                mat_params: [0.8, 0.0, 0.0, 0.0],
+            }],
+            // 55 m in-band (draw), 70 m beyond end-cull (inst_dist),
+            // 55 m but deep below the underwater gate (underwater).
+            instances: vec![
+                mk_inst(5_500.0, 0.0),
+                mk_inst(7_000.0, 0.0),
+                mk_inst(5_500.0, -5_000.0),
+            ],
+        }];
+        let (local_center, local_extent) = compute_clutter_batch_bounds(&groups);
+        let batch = CachedLandscapeClutter {
+            tile_origin: [0.0; 3],
+            local_center,
+            local_extent,
+            max_end_cull_cm: 6_500.0,
+            groups,
+        };
+        let mut rejects = ClutterRejectCounts::default();
+        let (drawn, proj_culled) = submit_single_clutter_batch_into_pool_diag(
+            &batch,
+            [0.0f64; 3],
+            &frustum,
+            Some(-1_000.0),
+            &mut bucket_pool,
+            &mut rejects,
+        );
+        assert_eq!(drawn, 1, "scaled 55 m shoreline rock within 65 m end-cull must draw");
+        assert_eq!(proj_culled, 0);
+        assert_eq!(rejects.proj, 0);
+        assert_eq!(rejects.inst_dist, 1);
+        assert_eq!(rejects.underwater, 1);
+        assert_eq!(rejects.tile_frustum, 0);
+        assert_eq!(rejects.tile_dist, 0);
+        assert_eq!(rejects.frustum, 0);
+        assert_eq!(bucket_pool.vecs[bidx as usize].len(), 1);
     }
 
     #[test]
