@@ -1,0 +1,50 @@
+# ARK Renderer Master State (Canonical Board — ASA + ASE)
+
+Updated: 2026-12-10 | `asa-render` (`main`, `fe6480f`) · `ark-render` (`rust-renderer`, `80b869f`)
+Archived phase/wave logs: [`docs/HISTORY.md`](docs/HISTORY.md)
+
+## Goal (One Product, One Source of Truth)
+
+One small Win32 app (`crates/ark-patcher`, `432×312` px) covering **both ASA and ASE**:
+1. **Custom Rust Vulkan 1.3 Renderer:** Runs each game's real compiled shaders (`DXIL -> SPIR-V` for ASA, `DXBC -> SPIR-V` for ASE) on real GPU resources, keeps unmodified native Slate UI/menus/hotbar/mods on top, matches visuals **1:1 first**, then optimizes speed, VRAM, and shader stutter without visual loss.
+2. **Separate-Dir Tiny Streaming (`<0.65 GiB`):** Fresh install in its own `<Game> (Stream)` folder — never shrinks, mutates, or deletes an existing Steam install.
+3. **Cheap Bare-Metal Dedicated Servers:** Live on `147.135.6.166` (6 ASE maps in `1.39 GiB` total RSS; ASA Wave 11 at `0.91–0.99 GiB` RAM, `15.2k` wild dinos, `14 ms` saves).
+4. **Shared Platform & Verification:** Typed SDKs (`ark-sdk-gen`, `pdbscan`), strict pixel-diff gate (`ark-render-lint` `E010`), and offline/GPU grind checks.
+
+## Master Phase & Track Board
+
+Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen legacy code (`ark-renderer-host` / `ark-vk-renderer` / `live.wgsl`).
+
+### Phase 1 · Real-Shader Vulkan Core (`4 / 5` Done)
+- [x] **Phase 1 · Track 1 — Shader Translators:** ASA `crates/ark-dxil-vk` (`dxil-spirv 2.80.0`, `7/7` GPU `difftest` / `1,555` checks, `3.8 MB` Windows exe) + ASE `../ark-render/crates/dxbc` (`271,200` shaders, `82.2M` identical GPU values).
+- [x] **Phase 1 · Track 2 — Vulkan 1.3 Pass Runner & Zero-Copy Import:** `crates/ark-vk-pipeline` (`PassCutoverRouter`, `'ARKV'` C-ABI, `8/8` Lavapipe selftest, `E010` `ΔE=0.0000` / `SSIM=1.000000`) + `crates/ark-swapchain-interop` generic HDR/BC/depth texture & GPU buffer importer (`15/15` tests).
+- [x] **Phase 1 · Track 3 — Unmodified Native UI on Top:** `DirectBackbufferBeforeSlate` (ASA `653ce9c`) + synchronized `DirectD3d11BeforeSlate` handoff (ASE `ab53b72`).
+- [x] **Phase 1 · Track 4 — Strict Pixel-Diff Regression Gate:** `crates/ark-render-lint` (`E001`–`E010` 8×8 worst-tile `ΔE`/SSIM/JSD/HF gate) + same-camera settlement in `prove-renderer.ts`.
+- [ ] **Phase 1 · Track 5 — Live ASA Shader Capture (Next · needs idle GPU):** Run `prove-renderer.ts --capture-d3d12 --rt-readback` on `TheIsland_WP` and prove real live UE 5.8.3 DXIL shaders translate & validate cleanly to SPIR-V.
+
+### Phase 2 · 1:1 Visual Parity — ASA First, Then ASE (`1 / 5` Done)
+- [x] **Phase 2 · Track 1 — Live ASA Pass-by-Pass Bridge (`fe6480f`):** Wired `ASA_REAL_SHADER_CUTOVER=1` (`real_shader_cutover.rs`, zero-copy `ImportedResourceTable`, single COM hook table, fail-closed native D3D12 fallback, `116/116` Wine MSVC tests).
+- [ ] **Phase 2 · Track 2 — Build & First Live ASA Vulkan Passes (Next):** Cross-build `asa_client_prof.dll` + `ark_vk_pipeline.dll` on `dev-box`, run first live pass-by-pass Vulkan proof (post-process, lighting, sky) on idle RTX 3070.
+- [ ] **Phase 2 · Track 3 — Full ASA 1:1 Parity:** Cut over remaining passes (water, shadows, terrain, Nanite, dinos, mods) pass-by-pass until `E010` holds across all biomes.
+- [ ] **Phase 2 · Track 4 — Plug ASE into Shared Vulkan Pass Runner:** Connect ASE's D3D11/DXBC real-shader path to the same `ark-vk-pipeline` core and verify 1:1 ASE parity.
+- [ ] **Phase 2 · Track 5 — Delete Legacy Renderer:** Remove frozen `ark-renderer-host` / `ark-vk-renderer` / `live.wgsl` simulator so one clean renderer remains.
+
+### Phase 3 · Speed, VRAM & Stutter Optimization (Locked Behind 1:1 Parity)
+- [ ] **Phase 3 · Track 1 — Zero-Stutter Pipeline Cache & Async Compute:** Persistent Vulkan pipeline cache + async compute overlap.
+- [ ] **Phase 3 · Track 2 — Unified `[!CanSee] -> Zero Work`:** Feed visibility culling into GPU pass scheduling and cut redundant passes.
+- [ ] **Phase 3 · Track 3 — Hot Shader SPIR-V Optimization:** Optimize verified hot shaders (clouds, water, foliage) in SPIR-V while `E010` guarantees pixel-exact equivalence.
+- [ ] **Phase 3 · Track 4 — Paired RTX 3070 Speed & VRAM Proof:** Before/after FPS, 1% low, VRAM, RAM, and hitches with `E010` green.
+
+### Phase 4 · Unified App & Live Rollout (Servers & Streaming Ready)
+- [ ] **Phase 4 · Track 1 — Unified `ark-patcher` Packaging:** Bundle ASA + ASE Vulkan renderers + separate-dir streaming into one `ark-patcher.exe`.
+- [ ] **Phase 4 · Track 2 — Clean Separate-Dir Steam E2E:** Verify install/play/remove with untouched Steam folders on both games.
+- [ ] **Phase 4 · Track 3 — Live Server & Origin Rollout (Needs Jon's Go):** Promote ASE Wave 10 + ASA Wave 11 to `147.135.6.166` and open `:8792`.
+- [ ] **Phase 4 · Track 4 — Push & Release (Needs Jon's Go):** Push branches and cut final release.
+
+## Live Infrastructure & Key Paths
+
+- **Live Bare-Metal Host (`147.135.6.166`, Xeon E3-1270 v6, `62 GiB` RAM, `22–23 ms` Detroit RTT, `$0.00/mo` GCP):**
+  - ASA server (`:7877`, RCON `:27120`, modsync `:8790`, `/srv/asa`): `11.57 s` boot, `15.1k` wild dinos, `1.48 GB` RSS (`0.91–0.99 GiB` Wave 11 built & proven locally), `2.1%` CPU, `3 ms` hot-reload.
+  - ASE 6-map cluster (`/srv/ark`, details in `../ark-render/STATE.md`): `1.39 GiB` combined RSS, `10.38%` idle CPU, `0` stalls.
+- **Local Paths:** ASA server `C:\Users\Jk101\asa-server\server`; slim ASA client `C:\Program Files (x86)\Steam\steamapps\common\ARK Survival Ascended` (`25.59 GiB`, `$0` SteamPipe CDN).
+- **Waiting on Jon's Go:** Live server promotions on `147.135.6.166`, public stream port `:8792`, pushing local ASE `rust-renderer` commits, touching Jon's playable Steam ASE `d3d11.dll`.

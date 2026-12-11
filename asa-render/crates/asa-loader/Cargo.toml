@@ -1,0 +1,12 @@
+[package]
+name = "asa-loader"
+version = "0.1.0"
+edition = "2021"
+description = "VERSION.dll proxy + atomic hook registry + VEH .pdata crash logger + hot-swappable asa_payload.dll loader"
+
+[lib]
+name = "asa_loader"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+asa-abi = { path = "../asa-abi" }

@@ -1,0 +1,15 @@
+[package]
+name = "ark-vk-renderer"
+version = "0.1.0"
+edition = "2021"
+description = "Embedded native Rust Vulkan/DX12 3D renderer for ASA (UE 5.8.3) and ASE (UE 4.5) drop-in DLLs"
+
+[dependencies]
+ark-material-bridge = { path = "../ark-material-bridge" }
+ark-swapchain-interop = { path = "../ark-swapchain-interop" }
+ash = "0.38.0"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+png = "0.18.1"
+pollster = "1.0.1"
+rayon = "1.12.0"
+wgpu = "30.0.2"

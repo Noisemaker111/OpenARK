@@ -1,0 +1,27 @@
+# asa-client-prof — -NoBattlEye-gated ASA client profiler, DXGI VRAM spill monitor, .pdata stack sampler, and on-demand .ucas hook skeleton.
+
+[package]
+name = "asa-client-prof"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+name = "asa_client_prof"
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[dependencies]
+asa-sdk.workspace = true
+asa-sdk-dump = { path = "../../../crates/asa-sdk-dump" }
+ruzstd = "0.9"
+ark-ue-bridge = { path = "../../../crates/ark-ue-bridge" }
+ark-swapchain-interop = { path = "../../../crates/ark-swapchain-interop" }
+
+[target.'cfg(windows)'.dependencies]
+windows-core = "0.62.2"
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }
