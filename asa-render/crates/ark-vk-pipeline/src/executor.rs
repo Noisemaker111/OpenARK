@@ -44,6 +44,8 @@ pub enum ExecutorError {
     UnsupportedAttachmentFormat(vk::Format),
     #[error("invalid descriptor binding: set {set} out of range (layout has {set_count} sets)")]
     DescriptorSetOutOfRange { set: u32, set_count: usize },
+    #[error("texel buffer descriptors unsupported on device `{0}`: Lavapipe segfaults in vkUpdateDescriptorSets for texel buffer views (verified with a minimal C probe on Mesa 24.x and 26.3)")]
+    UnsupportedTexelBufferDevice(String),
     #[error("invalid external attachment configuration: {0}")]
     InvalidExternalAttachment(String),
     #[error("async compute error: {0}")]
@@ -88,6 +90,16 @@ pub enum ResourceBinding {
         binding: u32,
         array_element: u32,
         sampler: vk::Sampler,
+    },
+    /// `VkBufferView` texel buffer descriptor. The view handle is borrowed: the caller owns
+    /// it and MUST keep it alive until the pass completes (the bridge destroys the views it
+    /// creates immediately after execution returns).
+    TexelBuffer {
+        set: u32,
+        binding: u32,
+        array_element: u32,
+        view: vk::BufferView,
+        storage: bool,
     },
 }
 
@@ -1467,6 +1479,18 @@ impl PassExecutor {
         if set_count == 0 {
             return Ok((None, Vec::new()));
         }
+        // Lavapipe (llvmpipe) segfaults inside vkUpdateDescriptorSets for ANY
+        // texel-buffer descriptor write (proven with a minimal C probe against
+        // stock Mesa and Mesa 26.3; buffer/image writes on the same device are
+        // fine). Fail closed BEFORE the crashing call instead of taking the
+        // whole process down; real GPUs execute texel descriptors normally.
+        if bindings.iter().any(|b| matches!(b, ResourceBinding::TexelBuffer { .. }))
+            && self.ctx.identity.device_name.to_ascii_lowercase().contains("llvmpipe")
+        {
+            return Err(ExecutorError::UnsupportedTexelBufferDevice(
+                self.ctx.identity.device_name.clone(),
+            ));
+        }
 
         let mut pool_counts: HashMap<vk::DescriptorType, u32> = HashMap::new();
         for set_spec in &compiled.layout_spec.sets {
@@ -1513,6 +1537,7 @@ impl PassExecutor {
         enum WritePayload {
             Buffer(vk::DescriptorBufferInfo),
             Image(vk::DescriptorImageInfo),
+            Texel(vk::BufferView),
         }
 
         let mut payloads: Vec<(usize, u32, u32, vk::DescriptorType, WritePayload)> =
@@ -1604,6 +1629,23 @@ impl PassExecutor {
                     vk::DescriptorType::SAMPLER,
                     WritePayload::Image(vk::DescriptorImageInfo::default().sampler(sampler)),
                 ),
+                ResourceBinding::TexelBuffer {
+                    set,
+                    binding,
+                    array_element,
+                    view,
+                    storage,
+                } => (
+                    set,
+                    binding,
+                    array_element,
+                    if storage {
+                        vk::DescriptorType::STORAGE_TEXEL_BUFFER
+                    } else {
+                        vk::DescriptorType::UNIFORM_TEXEL_BUFFER
+                    },
+                    WritePayload::Texel(view),
+                ),
             };
             if (set as usize) >= set_count {
                 unsafe { self.ctx.device.destroy_descriptor_pool(pool, None) };
@@ -1623,6 +1665,7 @@ impl PassExecutor {
                 match payload {
                     WritePayload::Buffer(bi) => base.buffer_info(std::slice::from_ref(bi)),
                     WritePayload::Image(ii) => base.image_info(std::slice::from_ref(ii)),
+                    WritePayload::Texel(view) => base.texel_buffer_view(std::slice::from_ref(view)),
                 }
             })
             .collect();

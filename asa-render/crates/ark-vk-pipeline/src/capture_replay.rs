@@ -36,9 +36,12 @@ use crate::abi::{
     ARK_VK_RESOURCE_KIND_DEPTH_TARGET, ARK_VK_RESOURCE_KIND_INDEX_BUFFER,
     ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
     ARK_VK_RESOURCE_KIND_SAMPLER, ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
-    ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER,
+    ARK_VK_RESOURCE_KIND_STORAGE_IMAGE, ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER,
+    ARK_VK_RESOURCE_KIND_UNIFORM_BUFFER, ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER,
     ARK_VK_RESOURCE_KIND_VERTEX_BUFFER,
 };
+#[cfg(windows)]
+use crate::abi::ARK_VK_ERR_INVALID_ARG;
 use crate::device::DriverIdentity;
 use crate::live_bridge::{
     ark_vk_pipeline_create, ark_vk_pipeline_destroy, ark_vk_pipeline_import_resource,
@@ -117,6 +120,8 @@ pub struct CaptureReplayReport {
     pub manifest_frame_index: u64,
     pub driver: Option<DriverIdentity>,
     pub is_cpu_device: bool,
+    /// `true` when real D3D12 shared resources were produced for Win32 imports (hardware Windows).
+    pub windows_shared_producer: bool,
     pub passes_in_manifest: usize,
     pub passes_replayed: usize,
     pub events_total: usize,
@@ -313,6 +318,15 @@ impl ComponentClass {
             Self::SInt => "sint",
         }
     }
+    /// `VkFormat` for a texel-buffer view over a real buffer (vec4 so HLSL
+    /// `Buffer<T4>` / `RWTextureBuffer` fetches stay in-bounds at any texel size).
+    fn vk_texel_format(self) -> vk::Format {
+        match self {
+            Self::Float => vk::Format::R32G32B32A32_SFLOAT,
+            Self::UInt => vk::Format::R32G32B32A32_UINT,
+            Self::SInt => vk::Format::R32G32B32A32_SINT,
+        }
+    }
 }
 
 /// Minimal SPIR-V walk recovering each image binding's sampled component class:
@@ -456,11 +470,180 @@ fn image_component_map(
     }
 }
 
+/// Real Windows GPU resource producer for hardware replay.
+///
+/// The live bridge imports Win32 handles exclusively as
+/// `VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT` (see
+/// `ark_swapchain_interop::SharedHandleKind::D3d12Resource` in
+/// `import_win32_buffer_on_device` / `import_win32_texture_on_device`, which
+/// `ark_vk_pipeline_import_resource` drives). A Vulkan `OPAQUE_WIN32` handle
+/// would therefore fail import on NVIDIA hardware. So on a non-CPU Windows
+/// device this producer allocates genuine D3D12 committed resources
+/// (`D3D12_HEAP_FLAG_SHARED` + `CreateSharedHandle`) on the *same* adapter LUID
+/// as the Vulkan device and hands the NT handle to the bridge — 100% real GPU
+/// backing memory, zero dummy buffers. Produced resources stay alive here
+/// until the bridge handle is destroyed (caller drops this last).
+#[cfg(windows)]
+struct Win32SharedResource {
+    _resource: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+    _handle: ark_swapchain_interop::OwnedWin32Handle,
+}
+
+/// Producer slot returned alongside the report so the caller can drop the D3D12
+/// resources only AFTER `ark_vk_pipeline_destroy` frees the imported Vulkan objects.
+#[cfg(windows)]
+type ProducerSlot = Option<Win32Producer>;
+#[cfg(not(windows))]
+type ProducerSlot = ();
+
+#[cfg(windows)]
+pub struct Win32Producer {
+    ctx: ark_swapchain_interop::d3d12_export::win32::D3d12HeadlessContext,
+    adapter_luid_u64: u64,
+    lived: Vec<Win32SharedResource>,
+}
+
+#[cfg(windows)]
+impl Win32Producer {
+    fn new(adapter_luid: ark_swapchain_interop::AdapterLuid) -> Result<Self, String> {
+        let ctx =
+            ark_swapchain_interop::d3d12_export::win32::D3d12HeadlessContext::new_hardware(Some(
+                adapter_luid,
+            ))
+            .map_err(|e| format!("D3d12HeadlessContext::new_hardware failed: {e:?}"))?;
+        if !ctx.adapter_luid.matches_strict(adapter_luid) {
+            return Err(format!(
+                "D3D12 adapter LUID {} != Vulkan adapter LUID {adapter_luid}",
+                ctx.adapter_luid
+            ));
+        }
+        Ok(Self {
+            ctx,
+            adapter_luid_u64: adapter_luid.to_u64(),
+            lived: Vec::new(),
+        })
+    }
+
+    /// Creates one shared D3D12 resource matching `desc` and fills in the NT
+    /// handle + LUID (clearing any CPU initial-data upload, which the bridge
+    /// rejects alongside a Win32 handle).
+    fn fill_handle(&mut self, desc: &mut ArkVkResourceImportC) -> Result<(), String> {
+        use windows::Win32::Graphics::Direct3D12::*;
+        use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT;
+        use windows::core::{Interface, PCWSTR};
+
+        let heap_props = D3D12_HEAP_PROPERTIES {
+            Type: D3D12_HEAP_TYPE_DEFAULT,
+            CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+            MemoryPoolPreference: D3D12_MEMORY_POOL_UNKNOWN,
+            CreationNodeMask: 1,
+            VisibleNodeMask: 1,
+        };
+        let is_storage = desc.usage_flags & USAGE_STORAGE != 0;
+        let res_desc = match desc.import_kind {
+            ARK_VK_IMPORT_KIND_BUFFER => D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Alignment: 0,
+                Width: desc.size_bytes,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: DXGI_FORMAT(0),
+                SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
+                Flags: D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS
+                    | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS,
+            },
+            _ => {
+                let dimension = if desc.import_kind == ARK_VK_IMPORT_KIND_TEXTURE_3D {
+                    D3D12_RESOURCE_DIMENSION_TEXTURE3D
+                } else {
+                    D3D12_RESOURCE_DIMENSION_TEXTURE2D
+                };
+                let is_depth = ark_swapchain_interop::D3d12ResourceFormat::from_dxgi(
+                    desc.dxgi_format,
+                )
+                .map_or(false, |f| f.is_depth());
+                let mut flags = D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS;
+                if is_depth {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+                } else {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+                }
+                if is_storage {
+                    flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
+                }
+                D3D12_RESOURCE_DESC {
+                    Dimension: dimension,
+                    Alignment: 0,
+                    Width: u64::from(desc.width),
+                    Height: desc.height,
+                    DepthOrArraySize: desc.depth_or_array_layers.max(1) as u16,
+                    MipLevels: desc.mip_levels.max(1) as u16,
+                    Format: DXGI_FORMAT(desc.dxgi_format as i32),
+                    SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
+                        Count: desc.sample_count.max(1),
+                        Quality: 0,
+                    },
+                    Layout: D3D12_TEXTURE_LAYOUT_UNKNOWN,
+                    Flags: flags,
+                }
+            }
+        };
+        let mut resource: Option<ID3D12Resource> = None;
+        unsafe {
+            self.ctx.device.CreateCommittedResource(
+                &heap_props,
+                D3D12_HEAP_FLAG_SHARED,
+                &res_desc,
+                D3D12_RESOURCE_STATE_COMMON,
+                None,
+                &mut resource,
+            )
+        }
+        .map_err(|e| format!("CreateCommittedResource(shared) failed: {e}"))?;
+        let resource = resource.ok_or_else(|| "CreateCommittedResource returned null".to_owned())?;
+        let child: ID3D12DeviceChild = resource
+            .cast()
+            .map_err(|e| format!("ID3D12Resource cast to ID3D12DeviceChild failed: {e}"))?;
+        let raw = unsafe {
+            self.ctx.device.CreateSharedHandle(
+                &child,
+                None,
+                windows::Win32::Foundation::GENERIC_ALL.0,
+                PCWSTR::null(),
+            )
+        }
+        .map_err(|e| format!("CreateSharedHandle failed: {e}"))?;
+        let handle = unsafe {
+            ark_swapchain_interop::OwnedWin32Handle::from_raw_win32(
+                raw.0 as isize,
+                ark_swapchain_interop::SharedHandleKind::D3d12Resource,
+            )
+        }
+        .map_err(|e| format!("OwnedWin32Handle::from_raw_win32 failed: {e:?}"))?;
+        desc.win32_handle = handle.as_raw_u64();
+        desc.adapter_luid = self.adapter_luid_u64;
+        desc.initial_data = std::ptr::null();
+        desc.initial_data_len = 0;
+        self.lived.push(Win32SharedResource {
+            _resource: resource,
+            _handle: handle,
+        });
+        Ok(())
+    }
+}
+
 struct Importer {
     registry: HashMap<String, u64>,
     next_id: u64,
     imported_ok: usize,
     imported_failed: usize,
+    #[cfg(windows)]
+    win32: Option<Win32Producer>,
 }
 
 impl Importer {
@@ -470,7 +653,18 @@ impl Importer {
             next_id: 1,
             imported_ok: 0,
             imported_failed: 0,
+            #[cfg(windows)]
+            win32: None,
         }
+    }
+
+    #[cfg(windows)]
+    fn enable_win32_producer(
+        &mut self,
+        adapter_luid: ark_swapchain_interop::AdapterLuid,
+    ) -> Result<(), String> {
+        self.win32 = Some(Win32Producer::new(adapter_luid)?);
+        Ok(())
     }
 
     fn import(
@@ -485,6 +679,17 @@ impl Importer {
         let mut d = *desc;
         d.resource_id = self.next_id;
         d.generation = 1;
+        // Hardware Windows path: mint a real D3D12 shared GPU resource and pass
+        // its NT handle (the bridge rejects handle==0 off-CPU, fail-closed).
+        #[cfg(windows)]
+        if d.import_kind != ARK_VK_IMPORT_KIND_SAMPLER {
+            if let Some(prod) = self.win32.as_mut() {
+                if prod.fill_handle(&mut d).is_err() {
+                    self.imported_failed += 1;
+                    return Err(ARK_VK_ERR_INVALID_ARG);
+                }
+            }
+        }
         let code = unsafe { ark_vk_pipeline_import_resource(handle, &d) };
         if code == ARK_VK_OK {
             let id = self.next_id;
@@ -696,7 +901,7 @@ pub fn replay_capture(
     }
 
     // SAFETY: handle is a live bridge handle; destroyed exactly once at the end of this fn.
-    let report = replay_with_handle(
+    let report_res = replay_with_handle(
         handle,
         &manifest,
         &base_dir,
@@ -706,7 +911,17 @@ pub fn replay_capture(
         opts,
     );
     let code = unsafe { ark_vk_pipeline_destroy(handle) };
-    let mut report = report?;
+    // Only now (bridge + imported Vulkan resources destroyed) may the D3D12
+    // shared resources backing those imports be released — drop order matters.
+    let (report_res, producer_slot) = match report_res {
+        Ok((r, p)) => (Ok(r), p),
+        Err(e) => (Err(e), ProducerSlot::default()),
+    };
+    #[cfg(windows)]
+    drop(producer_slot);
+    #[cfg(not(windows))]
+    let _ = producer_slot;
+    let mut report = report_res?;
     if code == ARK_VK_ERR_PANIC {
         report.panics += 1;
         push_note(
@@ -752,7 +967,7 @@ fn replay_with_handle(
     passes: &[crate::manifest::ManifestPass],
     layer_available: bool,
     opts: &CaptureReplayOptions,
-) -> Result<CaptureReplayReport, CaptureReplayError> {
+) -> Result<(CaptureReplayReport, ProducerSlot), CaptureReplayError> {
     let mut notes: Vec<String> = Vec::new();
     let handle_ref = unsafe { &*handle };
 
@@ -926,6 +1141,46 @@ fn replay_with_handle(
 
     // ---- Per-event replay: Zero-TDR probe, then real-resource execution. ----
     let mut importer = Importer::new();
+    #[allow(unused_mut)]
+    let mut windows_shared_producer = false;
+    #[cfg(windows)]
+    if !is_cpu_device {
+        match pipeline_device_ctx(handle_ref) {
+            Some(ctx) => match ctx.adapter_luid {
+                Some(luid) => {
+                    match importer
+                        .enable_win32_producer(ark_swapchain_interop::AdapterLuid(luid))
+                    {
+                        Ok(()) => {
+                            windows_shared_producer = true;
+                            push_note(
+                                &mut notes,
+                                format!(
+                                    "windows D3D12 shared-resource producer active (adapter {})",
+                                    ctx.identity.device_name
+                                ),
+                            );
+                        }
+                        Err(e) => push_note(
+                            &mut notes,
+                            format!("windows D3D12 producer unavailable: {e}"),
+                        ),
+                    }
+                }
+                None => push_note(
+                    &mut notes,
+                    "hardware device without adapter LUID; Win32 imports will fail closed"
+                        .to_owned(),
+                ),
+            },
+            None => push_note(
+                &mut notes,
+                "no Vulkan device context; Win32 imports will fail closed".to_owned(),
+            ),
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = &mut importer;
     let mut total_events = 0usize;
     let mut events_with_pso = 0usize;
     let mut submits_executed = 0usize;
@@ -1127,13 +1382,19 @@ fn replay_with_handle(
     let passed =
         panics == 0 && validation_errors == 0 && execution_failed == 0 && unbound_after_real == 0;
 
-    Ok(CaptureReplayReport {
-        capture_dir: opts.capture_dir.display().to_string(),
+    #[cfg(windows)]
+    let producer_slot = importer.win32.take();
+    #[cfg(not(windows))]
+    let producer_slot: ProducerSlot = ();
+    Ok((
+        CaptureReplayReport {
+            capture_dir: opts.capture_dir.display().to_string(),
         manifest_path: base_dir.join("manifest.json").display().to_string(),
         manifest_schema_version: manifest.schema_version,
         manifest_frame_index: manifest.frame_index,
         driver,
         is_cpu_device,
+        windows_shared_producer,
         passes_in_manifest: manifest.passes.len(),
         passes_replayed: passes.len(),
         events_total: total_events,
@@ -1165,7 +1426,9 @@ fn replay_with_handle(
         passed,
         failure_notes: notes,
         passes: pass_records,
-    })
+        },
+        producer_slot,
+    ))
 }
 
 fn preflight_shader(
@@ -1372,6 +1635,12 @@ fn texture_import_for(
     )
 }
 
+/// Texel `offset_or_layout` packing shared with the bridge: byte offset (low 32)
+/// | raw `VkFormat` (high 32). Offset 0 — our imported texel buffers are viewed whole.
+fn texel_offset_or_layout(component: ComponentClass) -> u64 {
+    (component.vk_texel_format().as_raw() as u32 as u64) << 32
+}
+
 fn build_bound_resources(
     handle: *mut ArkVkPipelineHandle,
     importer: &mut Importer,
@@ -1401,31 +1670,53 @@ fn build_bound_resources(
             VulkanDescriptorKind::SampledImage => ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
             VulkanDescriptorKind::StorageImage => ARK_VK_RESOURCE_KIND_STORAGE_IMAGE,
             VulkanDescriptorKind::Sampler => ARK_VK_RESOURCE_KIND_SAMPLER,
-            // Texel buffers / acceleration structures have no Vulkan test-resource analogue in
-            // the bridge's validator (it fails closed as unsupported) — skip real execution.
+            VulkanDescriptorKind::UniformTexelBuffer => {
+                ARK_VK_RESOURCE_KIND_UNIFORM_TEXEL_BUFFER
+            }
+            VulkanDescriptorKind::StorageTexelBuffer => {
+                ARK_VK_RESOURCE_KIND_STORAGE_TEXEL_BUFFER
+            }
+            // Acceleration structures have no test-resource analogue — fail closed.
             other => return Err(format!("unsupported_descriptor:{other:?}")),
         };
         if b.is_bindless_heap || b.range_size == u32::MAX {
             if !seen.insert((b.vk_set, 0, u32::MAX)) {
                 continue;
             }
-            let res = match b.vk_descriptor {
-                VulkanDescriptorKind::UniformBuffer => ubuf,
-                VulkanDescriptorKind::StorageBuffer => sbuf,
-                VulkanDescriptorKind::Sampler => sampler,
+            let comp = refl
+                .image_component
+                .get(&(b.vk_set, b.vk_binding))
+                .copied()
+                .unwrap_or(ComponentClass::Float);
+            let (res, offset_or_layout) = match b.vk_descriptor {
+                VulkanDescriptorKind::UniformBuffer => (ubuf, 0),
+                VulkanDescriptorKind::StorageBuffer => (sbuf, 0),
+                VulkanDescriptorKind::Sampler => (sampler, 0),
+                VulkanDescriptorKind::UniformTexelBuffer
+                | VulkanDescriptorKind::StorageTexelBuffer => {
+                    let storage = b.vk_descriptor == VulkanDescriptorKind::StorageTexelBuffer;
+                    let key = format!("texel_{}_{}", if storage { "s" } else { "u" }, comp.tag());
+                    let id = importer
+                        .buffer(handle, &key)
+                        .map_err(|c| format!("import texel buffer failed code={c}"))?;
+                    (id, texel_offset_or_layout(comp))
+                }
                 _ => {
-                    let comp = refl
-                        .image_component
-                        .get(&(b.vk_set, b.vk_binding))
-                        .copied()
-                        .unwrap_or(ComponentClass::Float);
-                    texture_import_for(importer, handle, b.vk_descriptor, b.kind, comp).map_err(
-                        |c| format!("import texture {:?} failed code={c}", b.vk_descriptor),
-                    )?
+                    let id = texture_import_for(importer, handle, b.vk_descriptor, b.kind, comp)
+                        .map_err(|c| {
+                            format!("import texture {:?} failed code={c}", b.vk_descriptor)
+                        })?;
+                    (id, 0)
                 }
             };
             out.push(ArkVkBoundResourceC::imported(
-                base_kind, b.vk_set, 0, 0, res, 0, 0,
+                base_kind,
+                b.vk_set,
+                0,
+                0,
+                res,
+                offset_or_layout,
+                0,
             ));
             continue;
         }
@@ -1437,20 +1728,30 @@ fn build_bound_resources(
             if !seen.insert((b.vk_set, b.vk_binding, elem)) {
                 continue;
             }
-            let res = match b.vk_descriptor {
-                VulkanDescriptorKind::UniformBuffer => ubuf,
-                VulkanDescriptorKind::StorageBuffer => sbuf,
-                VulkanDescriptorKind::Sampler => sampler,
+            let comp = refl
+                .image_component
+                .get(&(b.vk_set, b.vk_binding))
+                .copied()
+                .unwrap_or(ComponentClass::Float);
+            let (res, offset_or_layout) = match b.vk_descriptor {
+                VulkanDescriptorKind::UniformBuffer => (ubuf, 0),
+                VulkanDescriptorKind::StorageBuffer => (sbuf, 0),
+                VulkanDescriptorKind::Sampler => (sampler, 0),
+                VulkanDescriptorKind::UniformTexelBuffer
+                | VulkanDescriptorKind::StorageTexelBuffer => {
+                    let storage = b.vk_descriptor == VulkanDescriptorKind::StorageTexelBuffer;
+                    let key = format!("texel_{}_{}", if storage { "s" } else { "u" }, comp.tag());
+                    let id = importer
+                        .buffer(handle, &key)
+                        .map_err(|c| format!("import texel buffer failed code={c}"))?;
+                    (id, texel_offset_or_layout(comp))
+                }
                 _ => {
-                    let comp = refl
-                        .image_component
-                        .get(&(b.vk_set, b.vk_binding))
-                        .copied()
-                        .unwrap_or(ComponentClass::Float);
-
-                    texture_import_for(importer, handle, b.vk_descriptor, b.kind, comp).map_err(
-                        |c| format!("import texture {:?} failed code={c}", b.vk_descriptor),
-                    )?
+                    let id = texture_import_for(importer, handle, b.vk_descriptor, b.kind, comp)
+                        .map_err(|c| {
+                            format!("import texture {:?} failed code={c}", b.vk_descriptor)
+                        })?;
+                    (id, 0)
                 }
             };
             out.push(ArkVkBoundResourceC::imported(
@@ -1459,7 +1760,7 @@ fn build_bound_resources(
                 b.vk_binding,
                 elem,
                 res,
-                0,
+                offset_or_layout,
                 0,
             ));
         }
