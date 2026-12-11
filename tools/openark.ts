@@ -15,6 +15,7 @@
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { cmdHandoff, handoffUsage } from "./openark-handoff";
 
 // ---------- symbols ----------
 
@@ -484,6 +485,7 @@ export const REGISTRY: Delegation[] = [
 
 const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   pack: { blurb: "one-screen brief pack: git + symbols + artifacts for a crate", usage: "openark pack <crate|path> [--json]" },
+  handoff: { blurb: "current track and saved worktree handoff", usage: handoffUsage },
   symbols: { blurb: "pub fn/struct/enum/const map for .rs files", usage: "openark symbols <path...> [--max=N] [--json]" },
   files: { blurb: ".rs files + line counts", usage: "openark files <path> [--json]" },
   artifacts: { blurb: "newest built dll/exe/rlib/pdb by stem (+sha256)", usage: "openark artifacts <stem> [--all] [--json]" },
@@ -803,6 +805,8 @@ export async function main(argv: string[]): Promise<number> {
   switch (cmd) {
     case "pack":
       return cmdPack(rest);
+    case "handoff":
+      return cmdHandoff(rest, fileURLToPath(new URL("../STATE.md", import.meta.url)));
     case "symbols":
     case "sym":
       return cmdSymbols(rest);
