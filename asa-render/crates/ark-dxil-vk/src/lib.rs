@@ -6,6 +6,7 @@ pub mod cache;
 pub mod difftest;
 pub mod dxil_container;
 pub mod ffi;
+pub mod spirv_opt;
 pub mod translator;
 pub mod validate;
 
@@ -184,6 +185,13 @@ mod tests {
         assert_eq!(third.spirv, first.spirv);
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn vulkan_optimized_difftest_value_exact_on_lavapipe_or_gpu() {
+        let report = crate::difftest::run_difftest_optimized(None).expect("optimized difftest");
+        assert_eq!(report.failed_cases, 0, "optimized difftest failures: {report:#?}");
+        assert_eq!(report.passed_cases, 7);
     }
 
     #[test]
