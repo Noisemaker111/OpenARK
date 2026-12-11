@@ -228,14 +228,18 @@ fn distance_lod_tiers_select_near_mid_far_for_high_tri_rock() {
     assert_eq!(lod_tier_for_dist_sq(sq(200.0), tris, true, true), LodTier::Far);
     assert_eq!(MID_LOD_DIST_CM, 5_500.0);
     assert_eq!(FAR_LOD_DIST_CM, 12_000.0);
-    // Legacy far-only high-tri meshes keep the proven 95 m threshold.
+    // Stage U4.1: far-only high-tri meshes switch near -> far at 55 m (not 95 m).
     assert_eq!(lod_tier_for_dist_sq(sq(40.0), tris, false, true), LodTier::Near);
+    assert_eq!(lod_tier_for_dist_sq(sq(54.0), tris, false, true), LodTier::Near);
+    assert_eq!(lod_tier_for_dist_sq(sq(55.0), tris, false, true), LodTier::Far);
     assert_eq!(lod_tier_for_dist_sq(sq(100.0), tris, false, true), LodTier::Far);
     // Mid-only high-tri meshes use mid beyond 55 m at every farther distance.
     assert_eq!(lod_tier_for_dist_sq(sq(100.0), tris, true, false), LodTier::Mid);
     // Low-tri meshes never engage mid tiers.
     assert_eq!(lod_tier_for_dist_sq(sq(40.0), 800, true, true), LodTier::Near);
     assert_eq!(lod_tier_for_dist_sq(sq(100.0), 800, true, true), LodTier::Far);
+    // Low-tri far-only meshes keep the legacy 95 m threshold (Stage U4.1 is high-tri only).
+    assert_eq!(lod_tier_for_dist_sq(sq(60.0), 800, false, true), LodTier::Near);
 }
 
 /// Stage 3B: synthesized distance LODs for a high-tri rock land in the target

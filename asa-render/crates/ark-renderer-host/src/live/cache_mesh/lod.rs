@@ -34,9 +34,11 @@ pub(crate) enum LodTier {
 
 /// Selects the LOD tier for an instance at `dist_sq` (cm^2, camera-relative).
 /// High-tri (`> 1,500`) meshes: near `< 55 m`, mid `55..120 m` (when a mid tier exists),
-/// far `> 120 m` (only when BOTH tiers exist, so a legacy far-only cut keeps its proven
-/// `> 95 m` threshold and never pops in coarse at 120 m). Low-tri meshes keep legacy
-/// behaviour: far only at `> 95 m`.
+/// far `> 120 m` (only when BOTH tiers exist). Far-only high-tri meshes (authored UE
+/// `2k–7k` `far_mesh`, no mid tier — e.g. `BigPalm_SM`/`Kapok_SM`) switch near -> far at
+/// `55 m` instead of `95 m` (Stage U4.1): `0..55 m` keeps 100% full near detail while
+/// distant foliage stops rasterizing the full `16k` near mesh. Low-tri meshes keep
+/// legacy behaviour: far only at `> 95 m`.
 #[inline]
 pub(crate) fn lod_tier_for_dist_sq(dist_sq: f32, near_tris: usize, has_mid: bool, has_far: bool) -> LodTier {
     if !dist_sq.is_finite() {
@@ -49,7 +51,9 @@ pub(crate) fn lod_tier_for_dist_sq(dist_sq: f32, near_tris: usize, has_mid: bool
         if has_mid && dist_sq >= MID_LOD_DIST_SQ {
             return LodTier::Mid;
         }
-        if has_far && dist_sq >= NEAR_LOD_DIST_SQ {
+        if has_far && dist_sq >= MID_LOD_DIST_SQ {
+            // Far-only high-tri meshes switch at 55 m (Stage U4.1); mid-tier meshes
+            // already returned `Mid` above, so this only fires when `has_mid == false`.
             return LodTier::Far;
         }
         return LodTier::Near;
