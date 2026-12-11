@@ -944,7 +944,7 @@ export function parsePruneWorktreesArgs(args: string[]): PruneWorktreesArgs {
 /**
  * Fail-closed selection: a worktree is prunable ONLY when it has a branch that
  * `git branch --merged main` reports (HEAD is an ancestor of `main`), its tree
- * is 100% clean, it is unlocked, and it is neither the main checkout (first
+ * is 100% clean, it is unlocked, it is not on branch `main`, and it is neither the main checkout (first
  * porcelain entry / `mainPath`) nor the currently running checkout.
  *
  * Freshness guard: when `minAgeMin`/`minAgeMs` is given, worktrees whose age
@@ -974,9 +974,24 @@ export function selectPrunableWorktrees(opts: {
   branchOnly?: string | null;
 }): { prunable: WorktreeEntry[]; skipped: PruneSkip[] } {
   const merged = opts.mergedBranches instanceof Set ? opts.mergedBranches : new Set(opts.mergedBranches);
-  const exists = opts.exists ?? (() => true);
+  // Probes must fail closed: a throwing/non-boolean/NaN probe result skips the
+  // worktree, never crashes selection and never makes it prunable.
+  const exists = (p: string): boolean => {
+    try { return (opts.exists ?? (() => true))(p) === true; } catch { return false; }
+  };
+  const isClean = (p: string): boolean => {
+    try { return opts.isClean(p) === true; } catch { return false; }
+  };
   const ageMsOf = opts.ageMsOf ?? ((p: string) => worktreeAgeMs(p));
-  const minAgeMs = opts.minAgeMs ?? (opts.minAgeMin === undefined ? undefined : opts.minAgeMin * 60_000);
+  const safeAgeMsOf = (p: string): number | null => {
+    try {
+      const age = ageMsOf(p);
+      return typeof age === "number" && Number.isFinite(age) ? age : null;
+    } catch { return null; }
+  };
+  let minAgeMs = opts.minAgeMs ?? (opts.minAgeMin === undefined ? undefined : opts.minAgeMin * 60_000);
+  // NaN min-age (e.g. minAgeMin: NaN) must fail closed, not silently disable the guard.
+  if (minAgeMs !== undefined && Number.isNaN(minAgeMs)) minAgeMs = Infinity;
   const branchOnly = opts.branchOnly ?? null;
   const mainNorm = normWorktreePath(opts.mainPath ?? opts.worktrees[0]?.path ?? "");
   const currentNorm = opts.currentPath ? normWorktreePath(opts.currentPath) : null;
@@ -988,14 +1003,15 @@ export function selectPrunableWorktrees(opts: {
     else if (w.locked) skip("locked");
     else if (!w.branch || w.detached) skip("detached (no branch)");
     else if (normWorktreePath(w.path) === mainNorm) skip("main checkout");
+    else if (w.branch === "main") skip("main branch");
     else if (currentNorm && normWorktreePath(w.path) === currentNorm) skip("current checkout");
     else if (branchOnly !== null && w.branch !== branchOnly) skip("not targeted branch");
     else if (!merged.has(w.branch)) skip("unmerged");
     else if (!exists(w.path)) skip("missing");
-    else if (!opts.isClean(w.path)) skip("dirty");
+    else if (!isClean(w.path)) skip("dirty");
     else if (
       minAgeMs !== undefined && minAgeMs > 0 && w.branch !== branchOnly &&
-      (() => { const age = ageMsOf(w.path); return age === null || age < minAgeMs; })()
+      (() => { const age = safeAgeMsOf(w.path); return age === null || age < minAgeMs; })()
     ) skip("too-fresh");
     else prunable.push(w);
   }
@@ -1085,7 +1101,7 @@ async function cmdPruneWorktrees(args: string[]): Promise<number> {
       }
       if (c.branch !== branchOnly && minAgeMs > 0) {
         const age = worktreeAgeMs(c.path);
-        if (age === null || age < minAgeMs) {
+        if (typeof age !== "number" || !Number.isFinite(age) || age < minAgeMs) {
           failures.push(`${c.path}: too-fresh at removal time, kept`);
           continue;
         }
@@ -1425,10 +1441,16 @@ export type ReleaseBump = "patch" | "minor";
 
 export interface Semver { major: number; minor: number; patch: number }
 
-/** Strict `vX.Y.Z` parse (no prerelease/build suffixes); returns null for anything else. */
+/** Strict canonical `vX.Y.Z` parse (no leading zeros, no prerelease/build suffixes, safe-integer components only); returns null for anything else. */
 export function parseVersionTag(tag: string): Semver | null {
-  const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag.trim());
-  return m ? { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) } : null;
+  if (typeof tag !== "string") return null;
+  const m = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(tag.trim());
+  if (!m) return null;
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  const patch = Number(m[3]);
+  if (!Number.isSafeInteger(major) || !Number.isSafeInteger(minor) || !Number.isSafeInteger(patch)) return null;
+  return { major, minor, patch };
 }
 
 /** Highest strict `vX.Y.Z` tag among `tags`, normalized to `vX.Y.Z`; null when none qualify. */
@@ -1445,10 +1467,17 @@ export function latestReleaseTag(tags: Iterable<string>): string | null {
 /** Next release tag: no prior tag -> v0.1.0 (first release); otherwise bump patch, or minor resetting patch. */
 export function computeNextReleaseTag(latestTag: string | null | undefined, bump: ReleaseBump): string {
   if (bump !== "patch" && bump !== "minor") throw new Error(`invalid release bump "${String(bump)}" (expected patch|minor)`);
-  if (!latestTag?.trim()) return "v0.1.0";
+  if (latestTag === null || latestTag === undefined) return "v0.1.0";
+  if (typeof latestTag !== "string") throw new Error(`invalid latest release tag "${String(latestTag)}" (expected vX.Y.Z)`);
+  if (!latestTag.trim()) return "v0.1.0";
   const v = parseVersionTag(latestTag);
   if (!v) throw new Error(`invalid latest release tag "${latestTag}" (expected vX.Y.Z)`);
-  return bump === "patch" ? `v${v.major}.${v.minor}.${v.patch + 1}` : `v${v.major}.${v.minor + 1}.0`;
+  if (bump === "patch") {
+    if (v.patch >= Number.MAX_SAFE_INTEGER) throw new Error(`version overflow: cannot bump patch of "${latestTag}" past Number.MAX_SAFE_INTEGER`);
+    return `v${v.major}.${v.minor}.${v.patch + 1}`;
+  }
+  if (v.minor >= Number.MAX_SAFE_INTEGER) throw new Error(`version overflow: cannot bump minor of "${latestTag}" past Number.MAX_SAFE_INTEGER`);
+  return `v${v.major}.${v.minor + 1}.0`;
 }
 
 /** Standard `<sha256>  <filename>\n` manifest line (two spaces, as `sha256sum -c` expects). */
