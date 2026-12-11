@@ -118,6 +118,214 @@ impl DrawStateCache {
     }
 }
 
+/// Stage 3I.2: half-rate far shadow cascade cache (pure, unit-tested offline).
+///
+/// Live profiling (`island-XTqKs5`) put the two shadow cascades at `1.12 ms/frame`;
+/// the far cascade (±100 m static cliffs/trees) barely changes between frames while
+/// the camera and sun are steady, whereas the near cascade (±28 m) must refresh every
+/// frame. [`FarShadowCache::should_skip`] therefore allows reusing the previous far
+/// depth map (and its exact cached view-projection, so `sun_view_proj` stays locked to
+/// the cached map with zero swimming) on the single frame immediately following a far
+/// render, but only when the sun direction, camera origin, and shadow-cast draw
+/// signature are all effectively unchanged. Every other case fails closed to a fresh
+/// far render. Note the code labels: Pass 1A is the near cascade, Pass 1B the far one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct FarShadowCache {
+    last_frame: u64,
+    last_sun_dir: [f32; 3],
+    last_cam_origin: [f64; 3],
+    last_draw_sig: u64,
+    last_view_proj: [[f32; 4]; 4],
+    valid: bool,
+    skips: u64,
+}
+
+/// Minimum sun-direction dot product vs the cached render for a far-cascade skip
+/// (~0.18° of sun movement; below this the far render must refresh).
+pub(super) const FAR_SHADOW_MIN_SUN_DOT: f32 = 0.999_995;
+/// Maximum camera travel (cm, squared) since the cached far render for a skip (2 m).
+pub(super) const FAR_SHADOW_MAX_CAM_MOVE_CM_SQ: f64 = 200.0 * 200.0;
+
+impl FarShadowCache {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            last_frame: 0,
+            last_sun_dir: [0.0; 3],
+            last_cam_origin: [0.0; 3],
+            last_draw_sig: 0,
+            last_view_proj: [[0.0; 4]; 4],
+            valid: false,
+            skips: 0,
+        }
+    }
+
+    /// Returns `Some(cached_view_proj)` when the far cascade may be skipped this frame
+    /// (reusing the cached depth map and that exact matrix), or `None` when Pass 1B
+    /// must render: no valid cache, frame not strictly after the cached render, more
+    /// than one frame since it, a changed draw signature, a rotated sun, a camera move
+    /// over 2 m, or any non-finite input/cached value (fail closed).
+    pub fn should_skip(
+        &mut self,
+        frame: u64,
+        sun_dir: [f32; 3],
+        cam_origin: [f64; 3],
+        draw_sig: u64,
+    ) -> Option<[[f32; 4]; 4]> {
+        if !self.valid || frame <= self.last_frame || frame - self.last_frame >= 2 || draw_sig != self.last_draw_sig {
+            return None;
+        }
+        if !sun_dir.iter().all(|c| c.is_finite())
+            || !cam_origin.iter().all(|c| c.is_finite())
+            || !self.last_sun_dir.iter().all(|c| c.is_finite())
+            || !self.last_cam_origin.iter().all(|c| c.is_finite())
+            || !self.last_view_proj.iter().flatten().all(|c| c.is_finite())
+        {
+            return None;
+        }
+        let dot =
+            sun_dir[0] * self.last_sun_dir[0] + sun_dir[1] * self.last_sun_dir[1] + sun_dir[2] * self.last_sun_dir[2];
+        if !(dot >= FAR_SHADOW_MIN_SUN_DOT) {
+            return None;
+        }
+        let dx = cam_origin[0] - self.last_cam_origin[0];
+        let dy = cam_origin[1] - self.last_cam_origin[1];
+        let dz = cam_origin[2] - self.last_cam_origin[2];
+        if !(dx * dx + dy * dy + dz * dz <= FAR_SHADOW_MAX_CAM_MOVE_CM_SQ) {
+            return None;
+        }
+        self.skips += 1;
+        Some(self.last_view_proj)
+    }
+
+    /// Marks the far cascade as freshly rendered with the given state/matrix.
+    pub fn record_rendered(
+        &mut self,
+        frame: u64,
+        sun_dir: [f32; 3],
+        cam_origin: [f64; 3],
+        draw_sig: u64,
+        view_proj: [[f32; 4]; 4],
+    ) {
+        self.last_frame = frame;
+        self.last_sun_dir = sun_dir;
+        self.last_cam_origin = cam_origin;
+        self.last_draw_sig = draw_sig;
+        self.last_view_proj = view_proj;
+        self.valid = true;
+    }
+
+    /// Drops the cached far map (scene reset / cache clear / replay start), forcing the
+    /// next frame to render Pass 1B. The cumulative `skips` counter is preserved.
+    pub fn invalidate(&mut self) {
+        self.valid = false;
+    }
+
+    #[must_use]
+    pub const fn skips(&self) -> u64 {
+        self.skips
+    }
+}
+
+/// Allocation-free FNV-1a style signature over every shadow-cast draw that feeds the
+/// far cascade: mesh/texture keys, index/instance ranges, and the full instance and
+/// bone transforms, so any caster motion (or animated skinned/bone change) forces a
+/// far refresh while a truly steady scene keeps skipping.
+fn far_shadow_draw_sig(packet: &LiveFramePacket) -> u64 {
+    const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+    fn mix(h: u64, v: u64) -> u64 {
+        (h ^ v).wrapping_mul(0x0000_0100_0000_01b3)
+    }
+    fn mix_f32(h: u64, v: f32) -> u64 {
+        mix(h, u64::from(v.to_bits()))
+    }
+    let mut h = OFFSET;
+    h = mix(h, packet.draws.len() as u64);
+    for draw in &packet.draws {
+        if !draw.cast_shadow {
+            continue;
+        }
+        h = mix(h, draw.mesh_key);
+        h = mix(h, draw.texture_key);
+        h = mix(h, u64::from(draw.indices.start));
+        h = mix(h, u64::from(draw.indices.end));
+        h = mix(h, u64::from(draw.instances.end - draw.instances.start));
+        for idx in draw.instances.clone() {
+            match packet.instances.get(idx as usize) {
+                Some(inst) => {
+                    for row in &inst.rows {
+                        for v in row {
+                            h = mix_f32(h, *v);
+                        }
+                    }
+                    for v in &inst.tint {
+                        h = mix_f32(h, *v);
+                    }
+                    for v in &inst.material_params {
+                        h = mix_f32(h, *v);
+                    }
+                }
+                None => h = mix(h, u64::MAX),
+            }
+        }
+    }
+    h = mix(h, packet.skinned_draws.len() as u64);
+    for draw in &packet.skinned_draws {
+        if !draw.cast_shadow {
+            continue;
+        }
+        h = mix(h, draw.mesh_key);
+        h = mix(h, draw.texture_key);
+        h = mix(h, u64::from(draw.indices.start));
+        h = mix(h, u64::from(draw.indices.end));
+        h = mix(h, u64::from(draw.instances.end - draw.instances.start));
+        for idx in draw.instances.clone() {
+            match packet.skinned_instances.get(idx as usize) {
+                Some(inst) => {
+                    for row in &inst.rows {
+                        for v in row {
+                            h = mix_f32(h, *v);
+                        }
+                    }
+                    for v in &inst.tint {
+                        h = mix_f32(h, *v);
+                    }
+                    for v in &inst.material_params {
+                        h = mix_f32(h, *v);
+                    }
+                    h = mix(h, u64::from(inst.bone_base));
+                    h = mix(h, u64::from(inst.bone_count));
+                }
+                None => h = mix(h, u64::MAX),
+            }
+        }
+    }
+    h = mix(h, packet.bone_matrices.len() as u64);
+    for bone in &packet.bone_matrices {
+        for v in bone.row0.iter().chain(&bone.row1).chain(&bone.row2) {
+            h = mix_f32(h, *v);
+        }
+    }
+    h = mix(h, packet.landscape_draws.len() as u64);
+    for tile in &packet.landscape_draws {
+        h = mix(h, tile.mesh_key);
+        h = mix(h, u64::from(tile.instances.end - tile.instances.start));
+        for idx in tile.instances.clone() {
+            match packet.instances.get(idx as usize) {
+                Some(inst) => {
+                    for row in &inst.rows {
+                        for v in row {
+                            h = mix_f32(h, *v);
+                        }
+                    }
+                }
+                None => h = mix(h, u64::MAX),
+            }
+        }
+    }
+    h
+}
+
 impl LiveBackend {
     /// Timestamp writes for one pass segment, or `None` when the adapter lacks
     /// `TIMESTAMP_QUERY` (graceful disable: passes encode identically, timings report `0.0`).
@@ -131,6 +339,44 @@ impl LiveBackend {
             beginning_of_pass_write_index: beginning,
             end_of_pass_write_index: end,
         })
+    }
+
+    /// Stage 3I.2: decide this frame's far sun view-projection under the half-rate far
+    /// cascade policy. Returns `(far_view_proj, skip_far_pass)`: when `skip_far_pass` is
+    /// `true` the caller must feed the cached matrix into `FrameUniform::sun_view_proj`
+    /// (locked to the still-valid far depth map) and `encode_shadow_passes` must omit
+    /// Pass 1B. Invalidates the cache when the backend generation (cache clear) or the
+    /// render extent changed since the cached render. Camera origin is the translation
+    /// column of the column-major inverse view-projection (packet units: cm).
+    fn plan_far_shadow(
+        &mut self,
+        packet: &LiveFramePacket,
+        sun_dir: [f32; 3],
+        fresh_sun_vp: [[f32; 4]; 4],
+    ) -> ([[f32; 4]; 4], bool) {
+        let extent = (self.extent.width, self.extent.height);
+        if self.far_shadow_cache_generation != self.generation || self.far_shadow_cache_extent != extent {
+            self.far_shadow_cache.invalidate();
+            self.far_shadow_cache_generation = self.generation;
+            self.far_shadow_cache_extent = extent;
+        }
+        let frame = self.frame_counter;
+        self.frame_counter = self.frame_counter.wrapping_add(1);
+        let t = packet.inv_view_projection[3];
+        let cam_origin = [f64::from(t[0]), f64::from(t[1]), f64::from(t[2])];
+        let draw_sig = far_shadow_draw_sig(packet);
+        match self.far_shadow_cache.should_skip(frame, sun_dir, cam_origin, draw_sig) {
+            Some(cached_vp) => {
+                self.last_far_shadow_skipped = true;
+                (cached_vp, true)
+            }
+            None => {
+                self.far_shadow_cache
+                    .record_rendered(frame, sun_dir, cam_origin, draw_sig, fresh_sun_vp);
+                self.last_far_shadow_skipped = false;
+                (fresh_sun_vp, false)
+            }
+        }
     }
 
     /// True only when EVERY instance of a static shadow draw is a tiny distant caster that is
@@ -206,7 +452,10 @@ impl LiveBackend {
         // Near +-28 m (2.7 cm/texel crisp foreground palm/beach shadows) + Far +-100 m (treeline/cliffs)
         let sun_dir = normalize3(packet.sun_direction);
         let sun_vp_near = build_sun_ortho_zup(sun_dir, 2_800.0, 14_000.0);
-        let sun_vp = build_sun_ortho_zup(sun_dir, 10_000.0, 26_000.0);
+        let fresh_far_vp = build_sun_ortho_zup(sun_dir, 10_000.0, 26_000.0);
+        // Stage 3I.2: half-rate far cascade — on steady alternate frames reuse the cached
+        // far depth map and its exact view-projection (see `plan_far_shadow`).
+        let (sun_vp, skip_far_shadow) = self.plan_far_shadow(packet, sun_dir, fresh_far_vp);
         let resolved = params.resolve(packet.sun_color, packet.sun_intensity);
 
         let uniform = build_live_frame_uniform(
@@ -228,7 +477,7 @@ impl LiveBackend {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         let ldr_view = self.target.create_view(&Default::default());
 
-        let shadow_saved = self.encode_shadow_passes(&mut encoder, packet);
+        let shadow_saved = self.encode_shadow_passes(&mut encoder, packet, skip_far_shadow);
         let main_saved = self.encode_main_and_sky_pass(&mut encoder, packet);
         self.last_draw_state_changes_saved = shadow_saved + main_saved;
         // Snapshot scene depth once for Pass 3B volumetric clouds depth-wrapping + Pass 4/5 water SSR & post.
@@ -305,7 +554,10 @@ impl LiveBackend {
 
         let sun_dir = normalize3(packet.sun_direction);
         let sun_vp_near = build_sun_ortho_zup(sun_dir, 2_800.0, 14_000.0);
-        let sun_vp = build_sun_ortho_zup(sun_dir, 10_000.0, 26_000.0);
+        let fresh_far_vp = build_sun_ortho_zup(sun_dir, 10_000.0, 26_000.0);
+        // Stage 3I.2: half-rate far cascade — on steady alternate frames reuse the cached
+        // far depth map and its exact view-projection (see `plan_far_shadow`).
+        let (sun_vp, skip_far_shadow) = self.plan_far_shadow(packet, sun_dir, fresh_far_vp);
         let resolved = params.resolve(packet.sun_color, packet.sun_intensity);
 
         let uniform = build_live_frame_uniform(
@@ -361,7 +613,7 @@ impl LiveBackend {
         self.last_pass_gpu_ms = measured_pass_gpu_ms;
 
         let mut encoder = self.device.create_command_encoder(&Default::default());
-        let shadow_saved = self.encode_shadow_passes(&mut encoder, packet);
+        let shadow_saved = self.encode_shadow_passes(&mut encoder, packet, skip_far_shadow);
         let main_saved = self.encode_main_and_sky_pass(&mut encoder, packet);
         self.last_draw_state_changes_saved = shadow_saved + main_saved;
         // Snapshot scene depth once for Pass 3B volumetric clouds depth-wrapping + Pass 4/6 water SSR & post.
@@ -461,7 +713,12 @@ impl LiveBackend {
         })
     }
 
-    fn encode_shadow_passes(&self, encoder: &mut wgpu::CommandEncoder, packet: &LiveFramePacket) -> u64 {
+    fn encode_shadow_passes(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        packet: &LiveFramePacket,
+        skip_far_shadow: bool,
+    ) -> u64 {
         let mut saved_total: u64 = 0;
         // --- Pass 1A: High-Res Near Sun Shadow Cascade (2048x2048, +-22 m -> 2.1 cm/texel!) ---
         {
@@ -476,7 +733,16 @@ impl LiveBackend {
                         store: wgpu::StoreOp::Store,
                     }),
                 }),
-                timestamp_writes: self.ts_writes(Some(TS_SHADOW_BEGIN), None),
+                // Stage 3I.2 timestamp safety: normally Pass 1A (near) writes only
+                // TS_SHADOW_BEGIN and Pass 1B (far) writes TS_SHADOW_END. When the far
+                // pass is skipped (half-rate), this near pass writes BOTH slots so
+                // `resolve_query_set` never reads an unwritten query; the shadow
+                // segment then measures the near-cascade time alone (accurate: the far
+                // cascade did no GPU work this frame).
+                timestamp_writes: self.ts_writes(
+                    Some(TS_SHADOW_BEGIN),
+                    if skip_far_shadow { Some(TS_SHADOW_END) } else { None },
+                ),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -555,7 +821,9 @@ impl LiveBackend {
         }
 
         // --- Pass 1B: Far Sun Shadow Cascade (2048x2048, +-105 m -> 10.2 cm/texel) ---
-        {
+        // Stage 3I.2: skipped on steady alternate frames (half-rate far cascade); the
+        // cached far depth texture and cached `sun_view_proj` stay authoritative then.
+        if !skip_far_shadow {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Pass 1B: Far Sun Shadow Map"),
                 color_attachments: &[],
@@ -1218,5 +1486,74 @@ mod tests {
                 state_changes_saved: 1,
             }
         );
+    }
+
+    const FAR_VP: Mat4Fixture = [
+        [1.0, 0.0, 0.0, 9.0],
+        [0.0, 2.0, 0.0, 8.0],
+        [0.0, 0.0, 3.0, 7.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    type Mat4Fixture = [[f32; 4]; 4];
+    const FAR_SUN: [f32; 3] = [0.0, 0.0, 1.0];
+    const FAR_CAM: [f64; 3] = [100.0, 200.0, 300.0];
+
+    #[test]
+    fn far_shadow_cache_first_frame_always_renders() {
+        let mut cache = FarShadowCache::new();
+        assert!(!cache.valid);
+        assert_eq!(cache.should_skip(0, FAR_SUN, FAR_CAM, 77), None);
+        assert_eq!(cache.should_skip(5, FAR_SUN, FAR_CAM, 77), None);
+        assert_eq!(cache.skips(), 0);
+    }
+
+    #[test]
+    fn far_shadow_cache_steady_next_frame_skips_then_refreshes() {
+        let mut cache = FarShadowCache::new();
+        cache.record_rendered(10, FAR_SUN, FAR_CAM, 77, FAR_VP);
+        assert!(cache.valid);
+        // Immediate next frame, steady sun/camera/draws: skip with the exact cached VP.
+        assert_eq!(cache.should_skip(11, FAR_SUN, FAR_CAM, 77), Some(FAR_VP));
+        assert_eq!(cache.skips(), 1);
+        // Same frame again and two frames after the render: both must refresh
+        // (`frame - last_frame >= 2` enforces the half-rate cadence).
+        assert_eq!(cache.should_skip(10, FAR_SUN, FAR_CAM, 77), None);
+        assert_eq!(cache.should_skip(12, FAR_SUN, FAR_CAM, 77), None);
+        assert_eq!(cache.skips(), 1);
+    }
+
+    #[test]
+    fn far_shadow_cache_motion_sun_or_draw_change_forces_refresh() {
+        let mut cache = FarShadowCache::new();
+        cache.record_rendered(10, FAR_SUN, FAR_CAM, 77, FAR_VP);
+        // Camera moved 201 cm (> 2 m) since the cached render.
+        assert_eq!(cache.should_skip(11, FAR_SUN, [301.0, 200.0, 300.0], 77), None);
+        // Camera moved exactly 200 cm: still skippable (limit is strict `>`).
+        assert_eq!(cache.should_skip(11, FAR_SUN, [300.0, 200.0, 300.0], 77), Some(FAR_VP));
+        // Sun rotated well past the dot-product threshold (dot ~0.995 < 0.999995).
+        let rotated_sun = [0.1, 0.0, 0.994_987_44];
+        assert_eq!(cache.should_skip(11, rotated_sun, FAR_CAM, 77), None);
+        // Shadow draw signature changed.
+        assert_eq!(cache.should_skip(11, FAR_SUN, FAR_CAM, 78), None);
+    }
+
+    #[test]
+    fn far_shadow_cache_nonfinite_fails_closed_and_invalidate_forces_refresh() {
+        let mut cache = FarShadowCache::new();
+        cache.record_rendered(10, FAR_SUN, FAR_CAM, 77, FAR_VP);
+        assert_eq!(cache.should_skip(11, [f32::NAN, 0.0, 1.0], FAR_CAM, 77), None);
+        assert_eq!(cache.should_skip(11, FAR_SUN, [f64::INFINITY, 200.0, 300.0], 77), None);
+        assert_eq!(cache.should_skip(11, [f32::INFINITY, 0.0, 1.0], FAR_CAM, 77), None);
+        // A poisoned cached render must never be reused either.
+        cache.record_rendered(20, [f32::NAN, 0.0, 1.0], FAR_CAM, 77, FAR_VP);
+        assert_eq!(cache.should_skip(21, [f32::NAN, 0.0, 1.0], FAR_CAM, 77), None);
+        // Invalidate (scene reset / replay frame 0) forces a clean render.
+        cache.record_rendered(30, FAR_SUN, FAR_CAM, 77, FAR_VP);
+        assert_eq!(cache.should_skip(31, FAR_SUN, FAR_CAM, 77), Some(FAR_VP));
+        cache.invalidate();
+        assert!(!cache.valid);
+        assert_eq!(cache.should_skip(31, FAR_SUN, FAR_CAM, 77), None);
+        cache.record_rendered(31, FAR_SUN, FAR_CAM, 77, FAR_VP);
+        assert_eq!(cache.should_skip(32, FAR_SUN, FAR_CAM, 77), Some(FAR_VP));
     }
 }
