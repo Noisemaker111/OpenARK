@@ -39,6 +39,8 @@ export type RealShaderCutoverTelemetry = {
   native_fallback_passes: number;
   total_vulkan_gpu_ms: number;
   last_error: string | null;
+  vram_guard_skips?: number;
+  pass_allowlist_filtered?: number;
 };
 
 export type RealShaderPassReceipt = {
@@ -88,6 +90,27 @@ export type RealShaderCutoverSummary = {
   uniquePassNames: string[];
   lastError: string | null;
   telemetryWindows: number;
+  vramGuardSkips?: number;
+  passAllowlistFiltered?: number;
+  passAllowlist?: string;
+  minVramMb?: number;
+  crashBreadcrumb?: CrashBreadcrumb | null;
+  crashBreadcrumbDiagnosis?: string;
+};
+
+export type CrashBreadcrumb = {
+  phase?: string;
+  phase_id?: number;
+  pass_seq?: number;
+  pso_hash_prefix?: string;
+  binding_count?: number;
+  resource_ptr?: string;
+  free_vram_mb?: number;
+  submits_so_far?: number;
+  exception_code?: string;
+  exception_rip?: string;
+  raw: string;
+  values: Record<string, string>;
 };
 
 type Window = Parameters<typeof isInWorldWindow>[0] & {
@@ -219,7 +242,12 @@ export type ProveRendererCliOptions = {
   baselinePngPath?: string; captureD3d12: boolean; passFilter?: string;
   rtReadback: boolean; captureFrameIndex?: number;
   maxCameraDriftCm: number; maxCameraRotDeg: number;
+  passAllowlist?: string;
+  minVramMb?: number;
+  crashBreadcrumbPath?: string;
 };
+
+export const DEFAULT_MIN_VRAM_MB = 512;
 
 export type D3d12CaptureManifest = {
   schema_version: number; frame_index: number; world_active: boolean;
@@ -285,6 +313,9 @@ export function parseCliArgs(
   let captureFrameIndex: number | undefined;
   let maxCameraDriftCm = MAX_CAMERA_TRANSLATION_DRIFT_CM;
   let maxCameraRotDeg = MAX_CAMERA_ROTATION_DRIFT_DEG;
+  let passAllowlist: string | undefined = env.ASA_REAL_SHADER_PASS_ALLOWLIST?.trim() || undefined;
+  let minVramMb: number | undefined;
+  let crashBreadcrumbPath: string | undefined = env.ASA_CRASH_BREADCRUMB_PATH?.trim() || undefined;
 
   const takeValue = (flag: string, idx: number): string => {
     const val = argv[idx + 1];
@@ -331,7 +362,15 @@ export function parseCliArgs(
       const parsed = Number(raw);
       if (!Number.isFinite(parsed) || parsed < 0) throw new Failure(`invalid --max-camera-rot-deg: ${raw}`);
       maxCameraRotDeg = parsed; i++;
-    }
+    } else if (arg === "--pass-allowlist") { passAllowlist = takeValue("--pass-allowlist", i); i++; }
+    else if (arg.startsWith("--pass-allowlist=")) {
+      const v = arg.slice("--pass-allowlist=".length);
+      if (!v.trim()) throw new Failure("--pass-allowlist requires a non-empty spec");
+      passAllowlist = v;
+    } else if (arg === "--min-vram-mb") { minVramMb = parseNonNegInt("--min-vram-mb", takeValue("--min-vram-mb", i)); i++; }
+    else if (arg.startsWith("--min-vram-mb=")) minVramMb = parseNonNegInt("--min-vram-mb", arg.slice("--min-vram-mb=".length));
+    else if (arg === "--crash-breadcrumb-path") { crashBreadcrumbPath = takeValue("--crash-breadcrumb-path", i); i++; }
+    else if (arg.startsWith("--crash-breadcrumb-path=")) crashBreadcrumbPath = arg.slice("--crash-breadcrumb-path=".length) || undefined;
   }
 
   if (shadowVerifyFlag && captureD3d12) {
@@ -345,13 +384,16 @@ export function parseCliArgs(
   if (maxShadowPasses === undefined && realShaderCutover && env.ASA_REAL_SHADER_MAX_SHADOW_PASSES) {
     maxShadowPasses = parseNonNegInt("ASA_REAL_SHADER_MAX_SHADOW_PASSES", env.ASA_REAL_SHADER_MAX_SHADOW_PASSES);
   }
+  if (minVramMb === undefined && env.ASA_REAL_SHADER_MIN_VRAM_MB?.trim()) {
+    minVramMb = parseNonNegInt("ASA_REAL_SHADER_MIN_VRAM_MB", env.ASA_REAL_SHADER_MIN_VRAM_MB);
+  }
   if (!captureD3d12 && !realShaderCutover) {
     throw new Failure("prove-renderer requires --capture-d3d12 or --real-shader-cutover (legacy renderer mode deleted in Phase 2 Track 5)");
   }
   return {
     onlyPlan, smoke, allowLintFail, realShaderCutover, shadowVerify, maxShadowPasses,
     vkPipelineDllPath, baselinePngPath, captureD3d12, passFilter, rtReadback, captureFrameIndex,
-    maxCameraDriftCm, maxCameraRotDeg,
+    maxCameraDriftCm, maxCameraRotDeg, passAllowlist, minVramMb, crashBreadcrumbPath,
   };
 }
 
@@ -381,11 +423,14 @@ export function resolveVkPipelineDll(repoRoot: string = REPO_ROOT, explicit?: st
 export function buildClientEnv(opts: {
   outputDir: string; sidecarPath: string;
   telemetryPath: string;
-  vkPipelineDll?: string; receiptsOutPath?: string;
+  vkPipelineDll?: string; receiptsOutPath?: string; crashBreadcrumbPath?: string;
   cli: Pick<ProveRendererCliOptions, "captureD3d12" | "passFilter" | "rtReadback" | "captureFrameIndex"> & {
     realShaderCutover?: boolean;
     shadowVerify?: boolean;
     maxShadowPasses?: number;
+    passAllowlist?: string;
+    minVramMb?: number;
+    crashBreadcrumbPath?: string;
   };
   parentEnv?: Record<string, string | undefined>;
 }): Record<string, string> {
@@ -425,6 +470,19 @@ export function buildClientEnv(opts: {
       ...(parentEnv.ASA_VK_ICD_PATH ? { ASA_VK_ICD_PATH: parentEnv.ASA_VK_ICD_PATH } : {}),
       ...(parentEnv.ASA_REAL_SHADER_ENABLE_GPU ? { ASA_REAL_SHADER_ENABLE_GPU: parentEnv.ASA_REAL_SHADER_ENABLE_GPU } : {}),
       ...(parentEnv.ASA_REAL_SHADER_VALIDATE_SPIRV ? { ASA_REAL_SHADER_VALIDATE_SPIRV: parentEnv.ASA_REAL_SHADER_VALIDATE_SPIRV } : {}),
+      ASA_CRASH_BREADCRUMB_PATH: opts.crashBreadcrumbPath
+        ?? opts.cli.crashBreadcrumbPath
+        ?? (parentEnv.ASA_CRASH_BREADCRUMB_PATH?.trim() ? parentEnv.ASA_CRASH_BREADCRUMB_PATH : path.join(opts.outputDir, "crash-breadcrumb.txt")),
+      ...(opts.cli.passAllowlist?.trim()
+        ? { ASA_REAL_SHADER_PASS_ALLOWLIST: opts.cli.passAllowlist }
+        : parentEnv.ASA_REAL_SHADER_PASS_ALLOWLIST?.trim()
+          ? { ASA_REAL_SHADER_PASS_ALLOWLIST: parentEnv.ASA_REAL_SHADER_PASS_ALLOWLIST }
+          : {}),
+      ...(opts.cli.minVramMb !== undefined
+        ? { ASA_REAL_SHADER_MIN_VRAM_MB: String(opts.cli.minVramMb) }
+        : parentEnv.ASA_REAL_SHADER_MIN_VRAM_MB?.trim()
+          ? { ASA_REAL_SHADER_MIN_VRAM_MB: parentEnv.ASA_REAL_SHADER_MIN_VRAM_MB }
+          : {}),
     };
   }
   if (opts.cli.captureD3d12) {
@@ -829,6 +887,76 @@ export function runDxilVkBatchTranslate(opts: {
   });
 }
 
+/** Parses `crash-breadcrumb.txt` (`key=value` lines written by the Rust flight recorder). */
+export function parseCrashBreadcrumb(raw: string): CrashBreadcrumb {
+  const values: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/)) {
+    const eq = line.indexOf("=");
+    if (eq <= 0) continue;
+    values[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+  }
+  const num = (key: string): number | undefined => {
+    const v = values[key];
+    if (v === undefined || v === "") return undefined;
+    const n = Number(v.startsWith("0x") || v.startsWith("0X") ? Number.parseInt(v, 16) : v);
+    return Number.isFinite(n) ? n : undefined;
+  };
+  return {
+    phase: values.phase,
+    phase_id: num("phase_id"),
+    pass_seq: num("pass_seq"),
+    pso_hash_prefix: values.pso_hash_prefix,
+    binding_count: num("binding_count"),
+    resource_ptr: values.resource_ptr,
+    free_vram_mb: num("free_vram_mb"),
+    submits_so_far: num("submits_so_far"),
+    exception_code: values.exception_code,
+    exception_rip: values.exception_rip,
+    raw,
+    values,
+  };
+}
+
+/** Reads and parses a breadcrumb file; `null` when missing/unreadable. */
+export function readCrashBreadcrumb(breadcrumbPath: string): CrashBreadcrumb | null {
+  try {
+    if (!existsSync(breadcrumbPath)) return null;
+    return parseCrashBreadcrumb(readFileSync(breadcrumbPath, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+/** One-line crash diagnosis from a parsed breadcrumb (or its absence). */
+export function formatCrashBreadcrumbDiagnosis(
+  breadcrumb: CrashBreadcrumb | null | undefined,
+  exitCode?: number | null,
+): string {
+  if (!breadcrumb || !breadcrumb.raw.trim()) {
+    return `crash breadcrumb: missing (exit=${exitCode ?? "unknown"})`;
+  }
+  return [
+    "crash breadcrumb:",
+    `phase=${breadcrumb.phase ?? "?"}`,
+    `pass_seq=${breadcrumb.pass_seq ?? "?"}`,
+    `pso_hash=${breadcrumb.pso_hash_prefix ?? "?"}`,
+    `binding_count=${breadcrumb.binding_count ?? "?"}`,
+    `free_vram_mb=${breadcrumb.free_vram_mb ?? "?"}`,
+    `submits_so_far=${breadcrumb.submits_so_far ?? "?"}`,
+    `exception_code=${breadcrumb.exception_code ?? "none"}`,
+    `exception_rip=${breadcrumb.exception_rip ?? "none"}`,
+    `exit=${exitCode ?? "unknown"}`,
+  ].join(" ");
+}
+
+/** Alias for `formatCrashBreadcrumbDiagnosis`. */
+export function buildCrashBreadcrumbDiagnosis(
+  breadcrumb: CrashBreadcrumb | null | undefined,
+  exitCode?: number | null,
+): string {
+  return formatCrashBreadcrumbDiagnosis(breadcrumb, exitCode);
+}
+
 export function parseRealShaderReceiptsFile(rawJson: string): RealShaderPassReceiptsFile {
   const trimmed = rawJson.trim();
   if (!trimmed.startsWith("{")) throw new Failure("pass_receipts.json contains no JSON object");
@@ -858,6 +986,8 @@ export function parseRealShaderReceiptsFile(rawJson: string): RealShaderPassRece
       native_fallback_passes: t.native_fallback_passes,
       total_vulkan_gpu_ms: t.total_vulkan_gpu_ms,
       last_error: t.last_error ?? null,
+      vram_guard_skips: typeof t.vram_guard_skips === "number" ? t.vram_guard_skips : 0,
+      pass_allowlist_filtered: typeof t.pass_allowlist_filtered === "number" ? t.pass_allowlist_filtered : 0,
     },
     imported_resources_active: typeof parsed.imported_resources_active === "number" ? parsed.imported_resources_active : 0,
     timeline_fence: typeof parsed.timeline_fence === "number" ? parsed.timeline_fence : 0,
@@ -877,9 +1007,15 @@ export function buildRealShaderCutoverSummary(opts: {
   receiptsPath: string;
   pipelineDllPath: string;
   passFilter?: string;
+  passAllowlist?: string;
+  minVramMb?: number;
+  crashBreadcrumb?: CrashBreadcrumb | string | null;
   receiptsFile: RealShaderPassReceiptsFile;
   telemetryWindows?: Window[];
 }): RealShaderCutoverSummary {
+  const crashBreadcrumb = typeof opts.crashBreadcrumb === "string"
+    ? (opts.crashBreadcrumb.trim() ? parseCrashBreadcrumb(opts.crashBreadcrumb) : null)
+    : (opts.crashBreadcrumb ?? null);
   const { receiptsFile } = opts;
   const latestWinTel = extractLatestRealShaderTelemetry(opts.telemetryWindows ?? []);
   const tel = receiptsFile.telemetry;
@@ -927,6 +1063,12 @@ export function buildRealShaderCutoverSummary(opts: {
     uniquePassNames: [...uniquePasses].sort(),
     lastError: tel.last_error ?? latestWinTel?.last_error ?? null,
     telemetryWindows: (opts.telemetryWindows ?? []).filter((w) => w.real_shader_cutover !== undefined).length,
+    vramGuardSkips: Math.max(tel.vram_guard_skips ?? 0, latestWinTel?.vram_guard_skips ?? 0),
+    passAllowlistFiltered: Math.max(tel.pass_allowlist_filtered ?? 0, latestWinTel?.pass_allowlist_filtered ?? 0),
+    passAllowlist: opts.passAllowlist,
+    minVramMb: opts.minVramMb,
+    crashBreadcrumb,
+    crashBreadcrumbDiagnosis: formatCrashBreadcrumbDiagnosis(crashBreadcrumb),
   };
 }
 
@@ -1401,6 +1543,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   const {
     onlyPlan, smoke, allowLintFail, baselinePngPath, realShaderCutover, shadowVerify,
     vkPipelineDllPath, captureD3d12, passFilter, rtReadback, maxCameraDriftCm, maxCameraRotDeg,
+    passAllowlist, minVramMb, crashBreadcrumbPath: cliCrashBreadcrumbPath,
   } = cli;
   const driftLimits: CameraDriftLimits = {
     maxTranslationCm: maxCameraDriftCm,
@@ -1436,6 +1579,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   const sidecar = path.join(output, "asa_opt_override.env");
   const telemetry = path.join(output, "asa_client_prof.jsonl");
   const receiptsOutPath = path.join(output, "pass_receipts.json");
+  const crashBreadcrumbPath = cliCrashBreadcrumbPath ?? path.join(output, "crash-breadcrumb.txt");
   const d3d12CaptureDir = path.join(output, "d3d12-capture");
   const d3d12ManifestPath = path.join(d3d12CaptureDir, "manifest.json");
   const spirvOutDir = path.join(output, "spirv");
@@ -1454,6 +1598,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     telemetryPath: telemetry,
     vkPipelineDll: deployedVkPipelineDll,
     receiptsOutPath,
+    crashBreadcrumbPath,
     cli,
     parentEnv: process.env,
   });
@@ -1721,6 +1866,9 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                 receiptsPath: receiptsOutPath,
                 pipelineDllPath: deployedVkPipelineDll,
                 passFilter,
+                passAllowlist,
+                minVramMb,
+                crashBreadcrumb: readCrashBreadcrumb(crashBreadcrumbPath),
                 receiptsFile,
                 telemetryWindows: matched,
               });
@@ -1827,6 +1975,25 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     rmSync(deployedVkPipelineDll, { force: true });
     for (const file of readdirSync(win64)) {
       if (/^asa_client_payload\.active\.\d+\.\d+\.dll$/.test(file)) rmSync(path.join(win64, file));
+    }
+    if (!completed) {
+      // Non-zero exit / timeout / any incomplete run: surface the flight recorder
+      // so a blind GPU crash (`exit 3` / `nvlddmkm 153`) is diagnosable offline.
+      const crashBreadcrumb = readCrashBreadcrumb(crashBreadcrumbPath);
+      const exitCode = client?.exitCode ?? null;
+      const timedOut = client ? client.isAlive() : false;
+      const diagnosis = formatCrashBreadcrumbDiagnosis(crashBreadcrumb, exitCode);
+      console.log(diagnosis);
+      try {
+        writeFileSync(
+          path.join(output, "result.json"),
+          JSON.stringify(
+            { mode: realShaderCutover ? "real-shader-cutover" : "capture-d3d12", completed, exitCode, timedOut, forcedExit, crashBreadcrumb, crashBreadcrumbDiagnosis: diagnosis, passAllowlist, minVramMb },
+            null,
+            2,
+          ),
+        );
+      } catch { /* result.json is best-effort on the failure path */ }
     }
     if (client) {
       console.log(JSON.stringify({ exitCode: client.exitCode, forcedExit, versionDllPresent: existsSync(artifact), output }));

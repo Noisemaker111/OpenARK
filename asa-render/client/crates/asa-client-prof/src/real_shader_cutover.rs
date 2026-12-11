@@ -28,6 +28,7 @@ use ark_swapchain_interop::d3d12_resource_import::{
 };
 use ark_swapchain_interop::{AdapterLuid, OwnedWin32Handle, SharedHandleKind};
 
+use crate::crash_guard::{self, CrashPhase};
 use crate::d3d12_capture::container::sha256_bytes;
 use crate::d3d12_capture::resources::{
     MAX_TRACKED_RESOURCES, PassFilter, ResourceDescRecord, ResourceDimension, RootBindKind,
@@ -35,7 +36,7 @@ use crate::d3d12_capture::resources::{
 use crate::d3d12_capture::{DrawOpKind, PsoKind, format_dxgi_token};
 use crate::metrics::json_escape;
 use crate::visibility::{
-    GpuCullReason, GpuOpKind, GpuPassVisCuller, GpuVisDecision, GpuWorkProbe,
+    GpuCullReason, GpuOpKind, GpuPassCategory, GpuPassVisCuller, GpuVisDecision, GpuWorkProbe,
     VisMask, classify_gpu_pass_category,
 };
 
@@ -76,6 +77,21 @@ pub const ENV_REAL_SHADER_SHADOW_OUT: &str = "ASA_REAL_SHADER_SHADOW_OUT";
 /// (`ASA_REAL_SHADER_VIS_CULL=1` strictly; default OFF keeps Phase 2 1:1 parity
 /// runs untouched with zero overhead, and never disables visible features).
 pub const ENV_REAL_SHADER_VIS_CULL: &str = "ASA_REAL_SHADER_VIS_CULL";
+/// Optional single-pass binary-isolation allowlist (`ASA_REAL_SHADER_PASS_ALLOWLIST`):
+/// `seq=0`, `seq=0..4`, `seq=2,5,10`, `pso=ab12cd`, `class=post_process,sky`
+/// (clauses ANDed, `;`-separated; unset/empty allows all eligible passes).
+pub const ENV_REAL_SHADER_PASS_ALLOWLIST: &str = "ASA_REAL_SHADER_PASS_ALLOWLIST";
+/// Minimum free local VRAM (MiB) required before live bridge work; below it passes
+/// fail closed to `NativeOnly(low_vram_headroom)` before any submit (default `512`).
+pub const ENV_REAL_SHADER_MIN_VRAM_MB: &str = "ASA_REAL_SHADER_MIN_VRAM_MB";
+/// Explicit crash-breadcrumb output path (mirrors `crate::crash_guard`).
+pub const ENV_CRASH_BREADCRUMB_PATH: &str = crate::crash_guard::ENV_CRASH_BREADCRUMB_PATH;
+/// Default minimum free-VRAM headroom in MiB (`ASA_REAL_SHADER_MIN_VRAM_MB` unset).
+pub const DEFAULT_MIN_VRAM_MB: u32 = crate::crash_guard::DEFAULT_MIN_VRAM_MB;
+
+/// Pure DXGI VRAM headroom policy: `true` when `budget_mb - usage_mb >= min_headroom_mb`.
+/// Re-exported from `crate::crash_guard` for callers of the cutover coordinator.
+pub use crate::crash_guard::check_vram_headroom;
 
 /// Default sibling DLL file name loaded dynamically via `'ARKV'` C-ABI.
 pub const DEFAULT_VK_PIPELINE_DLL_NAME: &str = "ark_vk_pipeline.dll";
@@ -103,6 +119,285 @@ const VK_PIPELINE_STAGE_COMPUTE_SHADER: u32 = 0x0000_0800;
 const VK_PIPELINE_STAGE_ALL_GRAPHICS: u32 = 0x0000_8000;
 const VK_PIPELINE_STAGE_ALL_COMMANDS: u32 = 0x0001_0000;
 
+/// Host-side hardening fallback reasons with no spare `'ARKV'` ABI discriminant
+/// (`ark-vk-pipeline` ABI is frozen for this track): recorded verbatim as the
+/// receipt `fallback_reason` string and counted in telemetry, with
+/// `decision == NativeOnly` and zero Vulkan submits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HardeningFallbackReason {
+    /// DXGI free local VRAM below `ASA_REAL_SHADER_MIN_VRAM_MB` — fail closed
+    /// before any `ark_vk_pipeline_submit_pass` / shadow compile / export.
+    LowVramHeadroom,
+    /// Pass sequence/PSO/class outside `ASA_REAL_SHADER_PASS_ALLOWLIST`.
+    PassAllowlistFiltered,
+}
+
+impl HardeningFallbackReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::LowVramHeadroom => "low_vram_headroom",
+            Self::PassAllowlistFiltered => "pass_allowlist_filtered",
+        }
+    }
+}
+
+/// Snake-case class token for a pass category (`class=post_process,sky` matching).
+pub const fn pass_class_name(category: GpuPassCategory) -> &'static str {
+    match category {
+        GpuPassCategory::Primary => "primary",
+        GpuPassCategory::ShadowCaster => "shadow_caster",
+        GpuPassCategory::SlateUi => "slate_ui",
+        GpuPassCategory::PostProcess => "post_process",
+        GpuPassCategory::Sky => "sky",
+        GpuPassCategory::Water => "water",
+        GpuPassCategory::Lumen => "lumen",
+        GpuPassCategory::Nanite => "nanite",
+        GpuPassCategory::Compute => "compute",
+        GpuPassCategory::Clear => "clear",
+        GpuPassCategory::Unknown => "unknown",
+    }
+}
+
+fn normalize_class_token(token: &str) -> String {
+    token
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| *c != '_' && *c != '-' && *c != ' ')
+        .collect()
+}
+
+/// Single-pass binary-isolation allowlist (`ASA_REAL_SHADER_PASS_ALLOWLIST`).
+///
+/// Grammar (clauses ANDed; `;` separates clauses, a single clause may also be the
+/// whole spec):
+/// - unset/empty = all eligible passes (existing behavior)
+/// - `seq=0`, `seq=0..4` (inclusive range), `seq=2,5,10` (list; ranges may mix)
+/// - `pso=ab12cd` (case-insensitive PSO-hash prefix; multiple comma-separated ok)
+/// - `class=post_process,sky` (pass-class tokens, `_`/`-` insensitive)
+///
+/// Bare numeric specs (`"0..4"`, `"2,5"`) are treated as `seq=` clauses. A malformed
+/// spec parses to a never-matching allowlist (fail closed, never "allow all").
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PassAllowlist {
+    seq_ranges: Vec<(u64, u64)>,
+    pso_prefixes: Vec<String>,
+    classes: Vec<String>,
+    present: bool,
+    valid: bool,
+    raw: String,
+}
+
+impl PassAllowlist {
+    /// Parses an optional allowlist spec (`None`/empty = allow all).
+    pub fn parse(spec: Option<&str>) -> Self {
+        let raw = spec.unwrap_or("").trim().to_owned();
+        if raw.is_empty() {
+            return Self {
+                valid: true,
+                raw,
+                present: false,
+                ..Self::default()
+            };
+        }
+        let mut out = Self {
+            present: true,
+            valid: true,
+            raw: raw.clone(),
+            ..Self::default()
+        };
+        // Split into keyed clauses at `seq=`/`pso=`/`class=` boundaries so values
+        // containing commas (`seq=2,5,10`, `class=post_process,sky`) survive, while
+        // `seq=0,pso=ab12` and `seq=0..4;class=sky` also parse as two clauses.
+        let lower = raw.to_ascii_lowercase();
+        let mut starts: Vec<usize> = Vec::new();
+        let mut i = 0usize;
+        while i < lower.len() {
+            if lower[i..].starts_with("seq=")
+                || lower[i..].starts_with("pso=")
+                || lower[i..].starts_with("class=")
+            {
+                starts.push(i);
+                i += 4;
+            } else {
+                i += 1;
+            }
+        }
+        let mut clauses: Vec<String> = Vec::new();
+        if starts.is_empty() {
+            clauses.push(raw.clone());
+        } else {
+            // Any leading text before the first key (e.g. a bare seq spec) is a clause.
+            let lead = raw[..starts[0]].trim().trim_matches(|c| c == ';' || c == ',');
+            if !lead.is_empty() {
+                clauses.push(lead.to_owned());
+            }
+            for (idx, &start) in starts.iter().enumerate() {
+                let end = starts.get(idx + 1).copied().unwrap_or(raw.len());
+                clauses.push(
+                    raw[start..end]
+                        .trim()
+                        .trim_end_matches(|c| c == ';' || c == ',')
+                        .trim()
+                        .to_owned(),
+                );
+            }
+        }
+        for clause in clauses.iter().filter(|c| !c.trim().is_empty()) {
+            let (key, value) = match clause.split_once('=') {
+                Some((k, v)) => (k.trim().to_ascii_lowercase(), v.trim().to_owned()),
+                None => ("seq".to_owned(), clause.trim().to_owned()),
+            };
+            match key.as_str() {
+                "seq" => {
+                    if value.is_empty() {
+                        out.valid = false;
+                        continue;
+                    }
+                    for tok in value.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+                        if let Some((a, b)) = tok.split_once("..") {
+                            match (a.trim().parse::<u64>(), b.trim().parse::<u64>()) {
+                                (Ok(lo), Ok(hi)) if lo <= hi => out.seq_ranges.push((lo, hi)),
+                                _ => out.valid = false,
+                            }
+                        } else if let Ok(n) = tok.parse::<u64>() {
+                            out.seq_ranges.push((n, n));
+                        } else {
+                            out.valid = false;
+                        }
+                    }
+                }
+                "pso" => {
+                    for tok in value.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+                        out.pso_prefixes.push(tok.to_ascii_lowercase());
+                    }
+                    if out.pso_prefixes.is_empty() {
+                        out.valid = false;
+                    }
+                }
+                "class" => {
+                    for tok in value
+                        .split(|c| c == ',' || c == ';')
+                        .map(str::trim)
+                        .filter(|t| !t.is_empty())
+                    {
+                        out.classes.push(normalize_class_token(tok));
+                    }
+                    if out.classes.is_empty() {
+                        out.valid = false;
+                    }
+                }
+                _ => out.valid = false,
+            }
+        }
+        if clauses.iter().all(|c| c.trim().is_empty()) {
+            out.valid = false;
+        }
+        out
+    }
+
+    /// Parses the spec from an env-getter (used by `RealShaderCutoverConfig::from_env_fn`).
+    pub fn from_env_fn<F>(get: F) -> Self
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        Self::parse(get(ENV_REAL_SHADER_PASS_ALLOWLIST).as_deref())
+    }
+
+    /// Raw spec text (`""` when unset/allow-all).
+    pub fn raw(&self) -> &str {
+        &self.raw
+    }
+
+    /// `true` when the spec was present but malformed (matches nothing, fail closed).
+    pub fn is_valid(&self) -> bool {
+        self.valid
+    }
+
+    /// `true` when unset/empty (existing behavior: all eligible passes).
+    pub fn allows_all(&self) -> bool {
+        !self.present
+    }
+
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.allows_all()
+    }
+
+    /// Strict matcher: every clause type present must match (AND across clause
+    /// types, OR within a type). `pass_class` is a `pass_class_name` token.
+    pub fn matches(&self, pass_seq: u64, pso_hash: &str, pass_class: &str) -> bool {
+        if self.allows_all() {
+            return true;
+        }
+        if !self.valid {
+            return false;
+        }
+        if !self.seq_ranges.is_empty()
+            && !self
+                .seq_ranges
+                .iter()
+                .any(|&(lo, hi)| pass_seq >= lo && pass_seq <= hi)
+        {
+            return false;
+        }
+        if !self.pso_prefixes.is_empty() {
+            let hash_l = pso_hash.to_ascii_lowercase();
+            if hash_l.is_empty()
+                || !self
+                    .pso_prefixes
+                    .iter()
+                    .any(|p| hash_l.starts_with(p.as_str()))
+            {
+                return false;
+            }
+        }
+        if !self.classes.is_empty()
+            && !self
+                .classes
+                .iter()
+                .any(|c| *c == normalize_class_token(pass_class))
+        {
+            return false;
+        }
+        true
+    }
+
+    /// Request matcher: class tokens may also match the pass name/path text
+    /// (normalized, `_`/`-`-insensitive) so `class=sky` isolates SkyAtmosphere
+    /// even when the classifier token differs in spelling.
+    pub fn matches_request(
+        &self,
+        pass_seq: u64,
+        pso_hash: &str,
+        pass_class: &str,
+        pass_name: &str,
+        pass_path: &str,
+    ) -> bool {
+        if self.allows_all() || !self.valid {
+            return self.matches(pass_seq, pso_hash, pass_class);
+        }
+        if self.classes.is_empty() {
+            return self.matches(pass_seq, pso_hash, pass_class);
+        }
+        // Re-check seq/pso strictly, then accept class by token or name/path hit.
+        let class_ok = {
+            let norm_name = normalize_class_token(pass_name);
+            let norm_path = normalize_class_token(pass_path);
+            self.classes.iter().any(|c| {
+                *c == normalize_class_token(pass_class)
+                    || (!c.is_empty() && (norm_name.contains(c.as_str()) || norm_path.contains(c.as_str())))
+            })
+        };
+        if !class_ok {
+            return false;
+        }
+        let mut probe = self.clone();
+        probe.classes.clear();
+        probe.matches(pass_seq, pso_hash, pass_class)
+    }
+}
+
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +416,14 @@ pub struct RealShaderCutoverConfig {
     pub promote_shared_heaps: bool,
     pub shadow_out: Option<PathBuf>,
     pub vis_cull: bool,
+    /// Single-pass isolation allowlist (`ASA_REAL_SHADER_PASS_ALLOWLIST`); empty = all.
+    pub pass_allowlist: PassAllowlist,
+    /// Minimum free local VRAM MiB before live bridge work (`ASA_REAL_SHADER_MIN_VRAM_MB`).
+    pub min_vram_mb: u32,
+    /// Explicit crash-breadcrumb path (`ASA_CRASH_BREADCRUMB_PATH`).
+    pub crash_breadcrumb_path: Option<PathBuf>,
+    /// Test/live override for free VRAM MiB; `None` reads the latest DXGI sample.
+    pub vram_free_mb_override: Option<u32>,
 }
 
 impl Default for RealShaderCutoverConfig {
@@ -140,6 +443,10 @@ impl Default for RealShaderCutoverConfig {
             promote_shared_heaps: false,
             shadow_out: None,
             vis_cull: false,
+            pass_allowlist: PassAllowlist::default(),
+            min_vram_mb: DEFAULT_MIN_VRAM_MB,
+            crash_breadcrumb_path: None,
+            vram_free_mb_override: None,
         }
     }
 }
@@ -184,6 +491,10 @@ impl RealShaderCutoverConfig {
             promote_shared_heaps,
             shadow_out: non_empty(ENV_REAL_SHADER_SHADOW_OUT),
             vis_cull,
+            pass_allowlist: PassAllowlist::from_env_fn(&get),
+            min_vram_mb: crash_guard::min_vram_mb_from_env_fn(&get),
+            crash_breadcrumb_path: non_empty(ENV_CRASH_BREADCRUMB_PATH),
+            vram_free_mb_override: None,
         }
     }
 
@@ -728,6 +1039,9 @@ pub struct PassCutoverOutcome {
     /// without executing it anywhere. `replaced_native` stays `false` for
     /// ShadowVerify culls so native D3D12 still runs the pass untouched.
     pub vis_cull_reason: Option<GpuCullReason>,
+    /// `Some(reason)` when the VRAM guard or pass allowlist failed the pass
+    /// closed host-side (no spare `'ARKV'` ABI discriminant exists for these).
+    pub hardening_reason: Option<HardeningFallbackReason>,
 }
 
 impl PassCutoverOutcome {
@@ -741,6 +1055,25 @@ impl PassCutoverOutcome {
             timeline_fence_value: 0,
             sync_token: None,
             vis_cull_reason: None,
+            hardening_reason: None,
+        }
+    }
+
+    fn hardening(reason: HardeningFallbackReason) -> Self {
+        Self {
+            hardening_reason: Some(reason),
+            ..Self::native(
+                // Closest frozen-ABI discriminant; the receipt/telemetry carry the
+                // exact host-side hardening reason string.
+                match reason {
+                    HardeningFallbackReason::LowVramHeadroom => {
+                        NativeFallbackReasonC::ExecutionFailed
+                    }
+                    HardeningFallbackReason::PassAllowlistFiltered => {
+                        NativeFallbackReasonC::PassPolicyNativeOnly
+                    }
+                },
+            )
         }
     }
 }
@@ -764,6 +1097,9 @@ pub struct ClientPassReceipt {
     pub imported_resource_count: usize,
     /// Truthful `[!CanSee]` cull reason (`null` when the pass was not culled).
     pub cull_reason: Option<GpuCullReason>,
+    /// Host-side hardening reason string (`low_vram_headroom` /
+    /// `pass_allowlist_filtered`); `None` for ordinary ABI fallback reasons.
+    pub hardening_reason: Option<HardeningFallbackReason>,
 }
 
 /// Telemetry counters exposed in `runtime.rs` JSONL window snapshots (`real_shader_cutover`).
@@ -780,6 +1116,10 @@ pub struct RealShaderCutoverTelemetry {
     pub native_fallback_passes: u64,
     pub vis_culled_draws: u64,
     pub vis_culled_passes: u64,
+    /// Passes failed closed by the DXGI VRAM headroom guard before any GPU work.
+    pub vram_guard_skips: u64,
+    /// Passes filtered out by `ASA_REAL_SHADER_PASS_ALLOWLIST`.
+    pub pass_allowlist_filtered: u64,
     pub total_vulkan_gpu_ms: f64,
     pub last_error: Option<String>,
 }
@@ -796,7 +1136,7 @@ impl RealShaderCutoverTelemetry {
             None => "null".to_owned(),
         };
         format!(
-            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"unshared_resource_skips":{},"promoted_shared_heaps":{},"shared_heap_fallbacks":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"vis_culled_draws":{},"vis_culled_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
+            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"unshared_resource_skips":{},"promoted_shared_heaps":{},"shared_heap_fallbacks":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"vis_culled_draws":{},"vis_culled_passes":{},"vram_guard_skips":{},"pass_allowlist_filtered":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
             self.active,
             self.registered_psos,
             self.skipped_mesh_psos,
@@ -808,6 +1148,8 @@ impl RealShaderCutoverTelemetry {
             self.native_fallback_passes,
             self.vis_culled_draws,
             self.vis_culled_passes,
+            self.vram_guard_skips,
+            self.pass_allowlist_filtered,
             gpu_ms,
             err_json,
         )
@@ -885,6 +1227,12 @@ pub struct RealShaderPassCoordinator {
     vis_culler: GpuPassVisCuller,
     vis_culled_draws: u64,
     vis_culled_passes: u64,
+    vram_guard_skips: u64,
+    pass_allowlist_filtered: u64,
+    /// Monotonic per-`submit_pass` sequence (first routed pass = seq 0) used by
+    /// `ASA_REAL_SHADER_PASS_ALLOWLIST` (`seq=...` clauses) and the breadcrumb.
+    allowlist_next_seq: u64,
+    current_pass_seq: u64,
     entity_vis_masks: HashMap<u64, VisMask>,
     pass_entity: HashMap<String, u64>,
     cutover_passes: u64,
@@ -909,6 +1257,12 @@ impl RealShaderPassCoordinator {
         exporter: Option<Box<dyn ResourceHandleExporter>>,
     ) -> Self {
         let vis_cull = config.vis_cull;
+        if let Some(path) = config.crash_breadcrumb_path.clone() {
+            crash_guard::configure_breadcrumb_path(Some(path));
+        }
+        if let Some(free) = config.vram_free_mb_override {
+            crash_guard::set_free_vram_mb(free);
+        }
         let mut coord = Self {
             active: false,
             config,
@@ -937,6 +1291,10 @@ impl RealShaderPassCoordinator {
             vis_culler: GpuPassVisCuller::new(vis_cull),
             vis_culled_draws: 0,
             vis_culled_passes: 0,
+            vram_guard_skips: 0,
+            pass_allowlist_filtered: 0,
+            allowlist_next_seq: 0,
+            current_pass_seq: 0,
             entity_vis_masks: HashMap::new(),
             pass_entity: HashMap::new(),
             cutover_passes: 0,
@@ -1013,6 +1371,99 @@ impl RealShaderPassCoordinator {
         self.active && self.backend.is_some()
     }
 
+    /// Advances the crash breadcrumb and synchronously flushes it when a crash path
+    /// is configured (zero I/O otherwise, keeping offline runs untouched).
+    fn breadcrumb(phase: CrashPhase, pass_seq: u64, pso_hash: &str, binding_count: u32, resource_ptr: u64, free_vram_mb: Option<u32>) {
+        crash_guard::update_breadcrumb(&crash_guard::BreadcrumbUpdate {
+            phase: Some(phase),
+            pass_seq: Some(pass_seq),
+            pso_hash_prefix: Some(crash_guard::pso_hash_prefix_u64(pso_hash)),
+            binding_count: Some(binding_count),
+            resource_ptr: Some(resource_ptr),
+            free_vram_mb,
+        });
+        crash_guard::flush_breadcrumb_if_configured();
+    }
+
+    /// Records the current free VRAM in the breadcrumb: override first, then the
+    /// latest 1 Hz DXGI sample (seeded at attach and refreshed by the runtime
+    /// worker via `IDXGIAdapter3::QueryVideoMemoryInfo`). `None` when nothing is
+    /// known yet — per-pass paths never pay a fresh DXGI factory enumeration.
+    fn current_free_vram_mb(&self) -> Option<u32> {
+        if let Some(free) = self.config.vram_free_mb_override {
+            crash_guard::set_free_vram_mb(free);
+            return Some(free);
+        }
+        if let Some(sample) = crate::vram::latest_vram_sample() {
+            let free = (sample.local_budget_mb - sample.local_usage_mb).max(0.0) as u64;
+            let free_mb = u32::try_from(free).unwrap_or(u32::MAX);
+            crash_guard::set_free_vram_mb(free_mb);
+            return Some(free_mb);
+        }
+        None
+    }
+
+    /// DXGI VRAM headroom gate: `true` when live bridge work may proceed. Unknown
+    /// VRAM (no sample yet) never blocks; a known tight budget fails closed.
+    fn vram_headroom_ok(&self) -> bool {
+        if self.config.min_vram_mb == 0 {
+            return true;
+        }
+        match self.current_free_vram_mb() {
+            Some(free) => crash_guard::vram_headroom_ok(free, self.config.min_vram_mb),
+            None => true,
+        }
+    }
+
+    /// Configured pass allowlist (empty = all eligible passes).
+    pub fn pass_allowlist(&self) -> &PassAllowlist {
+        &self.config.pass_allowlist
+    }
+
+    /// Records a hardening fail-closed outcome (`NativeOnly` + reason) with a
+    /// receipt in `pass_receipts.json` and the matching telemetry counter.
+    fn record_hardening_fallback(
+        &mut self,
+        req: &PassSubmissionRequest,
+        pso_hash: &str,
+        pass_sig: &str,
+        reason: HardeningFallbackReason,
+    ) -> PassCutoverOutcome {
+        match reason {
+            HardeningFallbackReason::LowVramHeadroom => {
+                self.vram_guard_skips = self.vram_guard_skips.saturating_add(1);
+            }
+            HardeningFallbackReason::PassAllowlistFiltered => {
+                self.pass_allowlist_filtered = self.pass_allowlist_filtered.saturating_add(1);
+            }
+        }
+        self.native_fallback_passes += 1;
+        self.push_receipt(ClientPassReceipt {
+            frame_index: req.frame_index,
+            pass_name: req.pass_name.clone(),
+            pass_signature: pass_sig.to_owned(),
+            pso_hash: pso_hash.to_owned(),
+            spirv_hash: String::new(),
+            e010_receipt_hash: None,
+            decision: PassEligibilityC::NativeOnly,
+            fallback_reason: match reason {
+                HardeningFallbackReason::LowVramHeadroom => NativeFallbackReasonC::ExecutionFailed,
+                HardeningFallbackReason::PassAllowlistFiltered => {
+                    NativeFallbackReasonC::PassPolicyNativeOnly
+                }
+            },
+            executed_on_vulkan: false,
+            replaced_native: false,
+            vulkan_gpu_ms: 0.0,
+            acquire_fence_value: 0,
+            signal_fence_value: 0,
+            imported_resource_count: 0,
+            cull_reason: None,
+            hardening_reason: Some(reason),
+        });
+        PassCutoverOutcome::hardening(reason)
+    }
+
     pub fn set_last_error(&mut self, err: impl Into<String>) {
         self.last_error = Some(err.into());
     }
@@ -1038,6 +1489,8 @@ impl RealShaderPassCoordinator {
             native_fallback_passes: self.native_fallback_passes,
             vis_culled_draws: self.vis_culled_draws,
             vis_culled_passes: self.vis_culled_passes,
+            vram_guard_skips: self.vram_guard_skips,
+            pass_allowlist_filtered: self.pass_allowlist_filtered,
             total_vulkan_gpu_ms: self.total_vulkan_gpu_ms,
             last_error: self.last_error.clone(),
         }
@@ -1337,6 +1790,7 @@ impl RealShaderPassCoordinator {
             root_sig_rts0_len: input.root_sig_rts0.len() as u64,
         };
 
+        Self::breadcrumb(CrashPhase::RegisterPso, 0, &input.pso_hash, 0, 0, None);
         let rc = backend.register_pso(&desc);
         if rc == ARK_VK_OK {
             if let Some(entry) = self.registered_psos.get_mut(&input.pso_hash) {
@@ -1378,6 +1832,10 @@ impl RealShaderPassCoordinator {
         input: &PsoRegistrationInput,
         pass_sig: &str,
     ) -> Result<bool, NativeFallbackReasonC> {
+        if !self.vram_headroom_ok() {
+            self.vram_guard_skips = self.vram_guard_skips.saturating_add(1);
+            return Err(NativeFallbackReasonC::ExecutionFailed);
+        }
         if self.shadow_rejected_psos.contains(&input.pso_hash) {
             return Err(NativeFallbackReasonC::PipelineCreationFailed);
         }
@@ -1432,6 +1890,7 @@ impl RealShaderPassCoordinator {
             root_sig_rts0_len: input.root_sig_rts0.len() as u64,
         };
 
+        Self::breadcrumb(CrashPhase::RegisterPso, 0, &input.pso_hash, 0, 0, None);
         let rc = backend.register_pso(&desc);
         if rc == ARK_VK_OK {
             let key = (pass_sig.to_owned(), input.pso_hash.clone());
@@ -1862,6 +2321,8 @@ impl RealShaderPassCoordinator {
     // -------------------------------------------------------------------------
 
     pub fn submit_pass(&mut self, req: PassSubmissionRequest) -> PassCutoverOutcome {
+        self.current_pass_seq = self.allowlist_next_seq;
+        self.allowlist_next_seq = self.allowlist_next_seq.saturating_add(1);
         let pso_hash = req
             .pso_hash_override
             .clone()
@@ -1923,6 +2384,7 @@ impl RealShaderPassCoordinator {
                     signal_fence_value: 0,
                     imported_resource_count: 0,
                     cull_reason: Some(reason),
+                    hardening_reason: None,
                 });
                 return PassCutoverOutcome {
                     decision: PassEligibilityC::NativeOnly,
@@ -1933,6 +2395,7 @@ impl RealShaderPassCoordinator {
                     timeline_fence_value: 0,
                     sync_token: None,
                     vis_cull_reason: Some(reason),
+                    hardening_reason: None,
                 };
             }
         }
@@ -1957,6 +2420,58 @@ impl RealShaderPassCoordinator {
                 &pso_hash,
                 NativeFallbackReasonC::PassPolicyNativeOnly,
             );
+        }
+
+        // 1c. Single-pass binary isolation (`ASA_REAL_SHADER_PASS_ALLOWLIST`) + DXGI
+        //     VRAM headroom guard. Both fail closed BEFORE any shared-heap shadow
+        //     work, PSO promotion, handle export, or `ark_vk_pipeline_submit_pass`
+        //     (zero GPU submits, never a TDR). The allowlist runs first so a
+        //     filtered pass never consumes VRAM-guard accounting.
+        {
+            let pass_seq = self.current_pass_seq;
+            let category = classify_gpu_pass_category(
+                &req.pass_name,
+                &req.pass_path,
+                gpu_op_kind(req.op),
+            );
+            if !self.config.pass_allowlist.matches_request(
+                pass_seq,
+                &pso_hash,
+                pass_class_name(category),
+                &req.pass_name,
+                &req.pass_path,
+            ) {
+                crash_guard::update_breadcrumb(&crash_guard::BreadcrumbUpdate {
+                    phase: Some(CrashPhase::SubmitPass),
+                    pass_seq: Some(pass_seq),
+                    pso_hash_prefix: Some(crash_guard::pso_hash_prefix_u64(&pso_hash)),
+                    free_vram_mb: self.current_free_vram_mb(),
+                    ..Default::default()
+                });
+                crash_guard::flush_breadcrumb_if_configured();
+                return self.record_hardening_fallback(
+                    &req,
+                    &pso_hash,
+                    &req.pass_path,
+                    HardeningFallbackReason::PassAllowlistFiltered,
+                );
+            }
+            if !self.vram_headroom_ok() {
+                crash_guard::update_breadcrumb(&crash_guard::BreadcrumbUpdate {
+                    phase: Some(CrashPhase::SubmitPass),
+                    pass_seq: Some(pass_seq),
+                    pso_hash_prefix: Some(crash_guard::pso_hash_prefix_u64(&pso_hash)),
+                    free_vram_mb: self.current_free_vram_mb(),
+                    ..Default::default()
+                });
+                crash_guard::flush_breadcrumb_if_configured();
+                return self.record_hardening_fallback(
+                    &req,
+                    &pso_hash,
+                    &req.pass_path,
+                    HardeningFallbackReason::LowVramHeadroom,
+                );
+            }
         }
 
         // 2. Coordinator inactive / backend missing / ABI mismatch -> fail closed immediately.
@@ -2283,6 +2798,15 @@ impl RealShaderPassCoordinator {
         };
 
         let mut receipt_c = ArkVkPassReceiptC::default();
+        Self::breadcrumb(
+            CrashPhase::SubmitPass,
+            self.current_pass_seq,
+            &pso_hash,
+            bound_resources_c.len() as u32,
+            req.referenced_resource_ptrs.first().copied().unwrap_or(0) as u64,
+            self.current_free_vram_mb(),
+        );
+        crash_guard::note_submit();
         let rc = {
             let Some(backend) = self.backend.as_mut() else {
                 return self.record_native_fallback(
@@ -2324,6 +2848,7 @@ impl RealShaderPassCoordinator {
                 signal_fence_value: 0,
                 imported_resource_count: imported_count,
                 cull_reason: None,
+                hardening_reason: None,
             });
             return PassCutoverOutcome::native(NativeFallbackReasonC::UnboundRealResource);
         }
@@ -2418,6 +2943,7 @@ impl RealShaderPassCoordinator {
             signal_fence_value: effective_fence,
             imported_resource_count: imported_count,
             cull_reason: None,
+            hardening_reason: None,
         });
 
         PassCutoverOutcome {
@@ -2429,6 +2955,7 @@ impl RealShaderPassCoordinator {
             timeline_fence_value: effective_fence,
             sync_token: executed_on_vulkan.then_some(sync_token).flatten(),
             vis_cull_reason: None,
+            hardening_reason: None,
         }
     }
 
@@ -2477,6 +3004,7 @@ impl RealShaderPassCoordinator {
             let tracked = self.tracked_resources.get(&ptr);
             let known_kind = tracked.map(|t| t.kind);
             let debug_name = tracked.and_then(|t| t.debug_name.clone());
+            Self::breadcrumb(CrashPhase::ExportSharedHandle, 0, "", 0, ptr as u64, None);
             let (luid, kind, handle) = {
                 let exporter = self.exporter.as_mut().expect("exporter verified present");
                 exporter.export_resource(ptr, known_kind)?
@@ -2504,6 +3032,7 @@ impl RealShaderPassCoordinator {
                 self.evict_entries_from_backend(vec![old_entry]);
             }
             let import_c = build_resource_import_c(res_id, generation, raw_handle_u64, luid, kind);
+            Self::breadcrumb(CrashPhase::ImportResource, 0, "", 0, ptr as u64, None);
             let rc = {
                 let Some(backend) = self.backend.as_mut() else {
                     return Err(ResourceExportError::Fatal(
@@ -2759,6 +3288,7 @@ impl RealShaderPassCoordinator {
             signal_fence_value: 0,
             imported_resource_count: 0,
             cull_reason: None,
+            hardening_reason: None,
         });
         PassCutoverOutcome::native(reason)
     }
@@ -2789,6 +3319,8 @@ impl RealShaderPassCoordinator {
     }
 
     pub fn on_present_frame_with_world(&mut self, frame_index: u64, world_active: bool) {
+        Self::breadcrumb(CrashPhase::PresentHandoff, self.current_pass_seq, "", 0, 0, self.current_free_vram_mb());
+        crash_guard::set_pass_seq(self.current_pass_seq);
         self.vis_culler.begin_frame(frame_index);
         self.current_frame = frame_index;
         self.world_active = world_active;
@@ -2851,6 +3383,10 @@ impl RealShaderPassCoordinator {
             } else {
                 0.0
             };
+            let fallback_str = match r.hardening_reason {
+                Some(reason) => reason.as_str(),
+                None => r.fallback_reason.as_str(),
+            };
             let cull_json = match r.cull_reason {
                 Some(reason) => format!("\"{}\"", reason.as_str()),
                 None => "null".to_owned(),
@@ -2864,7 +3400,7 @@ impl RealShaderPassCoordinator {
                 json_escape(&r.spirv_hash),
                 e010_json,
                 r.decision.as_str(),
-                r.fallback_reason.as_str(),
+                fallback_str,
                 r.executed_on_vulkan,
                 r.replaced_native,
                 gpu_ms,
@@ -2925,6 +3461,7 @@ impl RealShaderPassCoordinator {
 
     /// Flushes configured receipts, drains all imported NT handles, and shuts down the backend DLL.
     pub fn detach(&mut self) {
+        Self::breadcrumb(CrashPhase::Idle, self.current_pass_seq, "", 0, 0, None);
         if self.receipts_dirty {
             if let Some(path) = self.config.receipts_out.clone() {
                 let _ = self.flush_receipts_to_path(&path);
@@ -3472,6 +4009,14 @@ pub fn attach(_host: Option<&crate::host_abi::ClientHostApi>) -> bool {
     let max_shadow = cfg.max_shadow_passes_per_frame;
     let promote_shared = cfg.promote_shared_heaps;
     let pass_filter = cfg.pass_filter.as_str().map(str::to_owned);
+    // Crash flight recorder: install the VEH once at attach (removed on detach).
+    crash_guard::install_crash_guard(cfg.crash_breadcrumb_path.clone());
+    // Seed the lock-free DXGI sample once at attach (1 Hz runtime poll refreshes it;
+    // per-pass guard checks then stay COM-free on the render thread).
+    if let Ok(snap) = crate::vram::query_vram_snapshot() {
+        crate::vram::publish_vram_sample(&snap);
+        crash_guard::note_vram_sample_mb(snap.local_budget_mb, snap.local_usage_mb);
+    }
     PROMOTE_SHARED_HEAPS.store(promote_shared, Ordering::Release);
     CUTOVER_OPTED_IN.store(true, Ordering::Release);
     let self_dir = win_live::current_module_dir();
@@ -3523,6 +4068,8 @@ pub fn detach() {
     if let Some(mut coord) = lock_recover(&GLOBAL_COORDINATOR).take() {
         coord.detach();
     }
+    crash_guard::flush_breadcrumb_if_configured();
+    crash_guard::uninstall_crash_guard();
     *lock_recover(&LAST_INIT_ERROR) = None;
 }
 
@@ -3539,6 +4086,8 @@ pub fn detach() {
     if let Some(mut coord) = lock_recover(&GLOBAL_COORDINATOR).take() {
         coord.detach();
     }
+    crash_guard::flush_breadcrumb_if_configured();
+    crash_guard::uninstall_crash_guard();
     *lock_recover(&LAST_INIT_ERROR) = None;
 }
 
@@ -4224,7 +4773,7 @@ mod tests {
         assert_eq!(coord.telemetry(), RealShaderCutoverTelemetry::default());
         assert_eq!(
             coord.telemetry().to_json(),
-            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"unshared_resource_skips":0,"promoted_shared_heaps":0,"shared_heap_fallbacks":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"vis_culled_draws":0,"vis_culled_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
+            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"unshared_resource_skips":0,"promoted_shared_heaps":0,"shared_heap_fallbacks":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"vis_culled_draws":0,"vis_culled_passes":0,"vram_guard_skips":0,"pass_allowlist_filtered":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
         );
 
         let on = RealShaderCutoverConfig::from_env_fn(|k| match k {
@@ -5877,6 +6426,202 @@ mod tests {
         assert_eq!(out.vis_cull_reason, None);
         assert_eq!(coord.telemetry().vis_culled_passes, 1);
         coord.detach();
+    }
+
+    #[test]
+    fn pass_allowlist_parsing_ranges_lists_pso_prefixes_and_classes() {
+        // Unset/empty = all eligible (existing behavior).
+        assert!(PassAllowlist::parse(None).allows_all());
+        assert!(PassAllowlist::parse(Some("")).allows_all());
+        assert!(PassAllowlist::parse(Some("  ")).matches(99, "anything", "sky"));
+
+        // Exact + inclusive range + list sequence numbers.
+        let exact = PassAllowlist::parse(Some("seq=0"));
+        assert!(exact.matches(0, "pso", "primary"));
+        assert!(!exact.matches(1, "pso", "primary"));
+        let range = PassAllowlist::parse(Some("seq=0..4"));
+        assert!(range.matches(0, "", ""));
+        assert!(range.matches(4, "", ""));
+        assert!(!range.matches(5, "", ""));
+        let list = PassAllowlist::parse(Some("seq=2,5,10"));
+        assert!(list.matches(5, "", ""));
+        assert!(!list.matches(3, "", ""));
+        let bare = PassAllowlist::parse(Some("0..2"));
+        assert!(bare.matches(2, "", ""));
+        assert!(!bare.matches(3, "", ""));
+
+        // PSO hash prefix (case-insensitive).
+        let pso = PassAllowlist::parse(Some("pso=ab12cd"));
+        assert!(pso.matches(0, "AB12CD34ef", "primary"));
+        assert!(!pso.matches(0, "ab12ce34", "primary"));
+        assert!(!pso.matches(0, "", "primary"));
+
+        // Pass-class filter (underscore/hyphen-insensitive).
+        let class = PassAllowlist::parse(Some("class=post_process,sky"));
+        assert!(class.matches(0, "", "post_process"));
+        assert!(class.matches(0, "", "PostProcess"));
+        assert!(class.matches(0, "", "sky"));
+        assert!(!class.matches(0, "", "primary"));
+        assert!(class.matches_request(9, "", "primary", "SkyAtmosphere", "Scene/SkyAtmosphere"));
+        assert!(!class.matches_request(9, "", "primary", "Tonemap", "Scene/Tonemap"));
+
+        // Combined clauses AND together (`;` or following key after comma).
+        let combo = PassAllowlist::parse(Some("seq=0..4;pso=ab12;class=sky"));
+        assert!(combo.matches(3, "ab12ffff", "sky"));
+        assert!(!combo.matches(3, "ab12ffff", "primary"));
+        assert!(!combo.matches(9, "ab12ffff", "sky"));
+        let comma_combo = PassAllowlist::parse(Some("seq=2,pso=ab12"));
+        assert!(comma_combo.matches(2, "ab12aa", ""));
+        assert!(!comma_combo.matches(2, "zz12aa", ""));
+
+        // Malformed specs fail closed (never match, never silently allow-all).
+        for bad in ["seq=abc", "seq=9..2", "pso=", "bogus=1"] {
+            let parsed = PassAllowlist::parse(Some(bad));
+            assert!(!parsed.is_valid(), "{bad}");
+            assert!(!parsed.matches(0, "ab12", "sky"), "{bad}");
+        }
+
+        // Env wiring + defaults.
+        let cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_PASS_ALLOWLIST => Some("seq=1..2".into()),
+            ENV_REAL_SHADER_MIN_VRAM_MB => Some("768".into()),
+            ENV_CRASH_BREADCRUMB_PATH => Some("C:/runs/crash-breadcrumb.txt".into()),
+            _ => None,
+        });
+        assert_eq!(cfg.pass_allowlist.raw(), "seq=1..2");
+        assert_eq!(cfg.min_vram_mb, 768);
+        assert_eq!(
+            cfg.crash_breadcrumb_path,
+            Some(PathBuf::from("C:/runs/crash-breadcrumb.txt"))
+        );
+        let defaulted = RealShaderCutoverConfig::from_env_fn(|_| None);
+        assert!(defaulted.pass_allowlist.allows_all());
+        assert_eq!(defaulted.min_vram_mb, DEFAULT_MIN_VRAM_MB);
+    }
+
+    fn shadow_ready_coord(
+        cfg: RealShaderCutoverConfig,
+    ) -> (RealShaderPassCoordinator, Arc<AtomicUsize>) {
+        let (backend, _, submits) = MockPipelineBackend::new();
+        let mut coord = RealShaderPassCoordinator::new(cfg, Some(Box::new(backend)), None);
+        coord.register_pso(sample_gfx_pso(0x6100, "ab12cd34ef567890")).unwrap();
+        for f in 1..=3 {
+            coord.on_present_frame_with_world(f, true);
+        }
+        assert!(coord.is_shadow_ready());
+        (coord, submits)
+    }
+
+    #[test]
+    fn low_vram_headroom_fails_closed_before_any_submit() {
+        let mut cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MODE => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES => Some("3".into()),
+            ENV_REAL_SHADER_MIN_VRAM_MB => Some("512".into()),
+            _ => None,
+        });
+        cfg.vram_free_mb_override = Some(100);
+        let (mut coord, submits) = shadow_ready_coord(cfg);
+        coord.on_cl_reset(0x9, 0x6100);
+        let out = coord.on_cl_draw_or_dispatch(0x9, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(out.hardening_reason, Some(HardeningFallbackReason::LowVramHeadroom));
+        assert!(!out.executed_on_vulkan);
+        assert!(!out.replaced_native);
+        assert_eq!(submits.load(Ordering::Acquire), 0, "VRAM guard must block before submit");
+        let tel = coord.telemetry();
+        assert_eq!(tel.vram_guard_skips, 1);
+        assert_eq!(tel.pass_allowlist_filtered, 0);
+        assert!(tel.to_json().contains("\"vram_guard_skips\":1"), "{}", tel.to_json());
+        let receipts = coord.receipts();
+        assert_eq!(receipts.len(), 1);
+        assert_eq!(
+            receipts[0].hardening_reason,
+            Some(HardeningFallbackReason::LowVramHeadroom)
+        );
+        let json = coord.serialize_receipts_json();
+        assert!(json.contains("\"fallback_reason\":\"low_vram_headroom\""), "{json}");
+        assert!(json.contains("\"vram_guard_skips\":1"), "{json}");
+        coord.detach();
+    }
+
+    #[test]
+    fn vram_headroom_allow_case_executes_shadow_pass() {
+        let mut cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MODE => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES => Some("3".into()),
+            _ => None,
+        });
+        cfg.vram_free_mb_override = Some(4096);
+        let (mut coord, submits) = shadow_ready_coord(cfg);
+        coord.on_cl_reset(0x9, 0x6100);
+        let out = coord.on_cl_draw_or_dispatch(0x9, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out.hardening_reason, None);
+        assert_eq!(out.decision, PassEligibilityC::ShadowVerify);
+        assert!(out.executed_on_vulkan);
+        assert_eq!(submits.load(Ordering::Acquire), 1);
+        assert_eq!(coord.telemetry().vram_guard_skips, 0);
+        coord.detach();
+    }
+
+    #[test]
+    fn pass_allowlist_filters_outside_passes_with_zero_submits() {
+        let mut cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+            ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MODE => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES => Some("3".into()),
+            ENV_REAL_SHADER_PASS_ALLOWLIST => Some("seq=99".into()),
+            _ => None,
+        });
+        cfg.vram_free_mb_override = Some(4096);
+        let (mut coord, submits) = shadow_ready_coord(cfg);
+        coord.on_cl_reset(0x9, 0x6100);
+        let out = coord.on_cl_draw_or_dispatch(0x9, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(out.decision, PassEligibilityC::NativeOnly);
+        assert_eq!(
+            out.hardening_reason,
+            Some(HardeningFallbackReason::PassAllowlistFiltered)
+        );
+        assert!(!out.executed_on_vulkan);
+        assert_eq!(submits.load(Ordering::Acquire), 0);
+        let tel = coord.telemetry();
+        assert_eq!(tel.pass_allowlist_filtered, 1);
+        assert_eq!(tel.vram_guard_skips, 0);
+        assert!(
+            tel.to_json().contains("\"pass_allowlist_filtered\":1"),
+            "{}",
+            tel.to_json()
+        );
+        let json = coord.serialize_receipts_json();
+        assert!(
+            json.contains("\"fallback_reason\":\"pass_allowlist_filtered\""),
+            "{json}"
+        );
+        coord.detach();
+    }
+
+    #[test]
+    fn pass_allowlist_seq_zero_and_pso_prefix_allow_the_shadow_pass() {
+        for spec in ["seq=0", "pso=ab12cd", "seq=0..4;pso=AB12CD"] {
+            let mut cfg = RealShaderCutoverConfig::from_env_fn(|k| match k {
+                ENV_REAL_SHADER_CUTOVER => Some("1".into()),
+                ENV_REAL_SHADER_SHADOW_MODE => Some("1".into()),
+                ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES => Some("3".into()),
+                ENV_REAL_SHADER_PASS_ALLOWLIST => Some(spec.into()),
+                _ => None,
+            });
+            cfg.vram_free_mb_override = Some(4096);
+            let (mut coord, submits) = shadow_ready_coord(cfg);
+            coord.on_cl_reset(0x9, 0x6100);
+            let out = coord.on_cl_draw_or_dispatch(0x9, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+            assert_eq!(out.hardening_reason, None, "spec={spec}");
+            assert_eq!(out.decision, PassEligibilityC::ShadowVerify, "spec={spec}");
+            assert_eq!(submits.load(Ordering::Acquire), 1, "spec={spec}");
+            assert_eq!(coord.telemetry().pass_allowlist_filtered, 0, "spec={spec}");
+            coord.detach();
+        }
     }
 
 }

@@ -4,6 +4,11 @@ import os from "node:os";
 import path from "node:path";
 import {
   assertCameraPoseDriftPassed,
+  buildCrashBreadcrumbDiagnosis,
+  DEFAULT_MIN_VRAM_MB,
+  formatCrashBreadcrumbDiagnosis,
+  parseCrashBreadcrumb,
+  readCrashBreadcrumb,
   assertD3d12CapturePassed,
   assertParityLintPassed,
   assertRealShaderCutoverPassed,
@@ -944,5 +949,193 @@ if (process.argv.includes("--json")) {
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("prove-renderer crash breadcrumb, VRAM guard & pass allowlist wiring", () => {
+  const breadcrumbText = [
+    "phase=submit_pass",
+    "phase_id=4",
+    "pass_seq=42",
+    "pso_hash_prefix=0xab12cd34ef567890",
+    "binding_count=7",
+    "resource_ptr=0x0000000020000001",
+    "free_vram_mb=300",
+    "submits_so_far=9",
+    "exception_code=0xc0000005",
+    "exception_rip=0x00007ff612345678",
+    "",
+  ].join("\n");
+
+  test("parses --pass-allowlist / --min-vram-mb / --crash-breadcrumb-path (flags, = forms, env) and rejects invalid values", () => {
+    const parsed = parseCliArgs(
+      [
+        "--real-shader-cutover",
+        "--pass-allowlist", "seq=0..4;class=sky",
+        "--min-vram-mb", "768",
+        "--crash-breadcrumb-path", "C:/runs/crash-breadcrumb.txt",
+      ],
+      {},
+    );
+    expect(parsed.passAllowlist).toBe("seq=0..4;class=sky");
+    expect(parsed.minVramMb).toBe(768);
+    expect(parsed.crashBreadcrumbPath).toBe("C:/runs/crash-breadcrumb.txt");
+
+    const eqForm = parseCliArgs(
+      [
+        "--real-shader-cutover",
+        "--pass-allowlist=pso=ab12cd",
+        "--min-vram-mb=0",
+      ],
+      {},
+    );
+    expect(eqForm.passAllowlist).toBe("pso=ab12cd");
+    expect(eqForm.minVramMb).toBe(0);
+
+    const fromEnv = parseCliArgs([], {
+      ASA_REAL_SHADER_CUTOVER: "1",
+      ASA_REAL_SHADER_PASS_ALLOWLIST: "seq=2,5,10",
+      ASA_REAL_SHADER_MIN_VRAM_MB: "1024",
+      ASA_CRASH_BREADCRUMB_PATH: "C:/env/crash-breadcrumb.txt",
+    });
+    expect(fromEnv.passAllowlist).toBe("seq=2,5,10");
+    expect(fromEnv.minVramMb).toBe(1024);
+    expect(fromEnv.crashBreadcrumbPath).toBe("C:/env/crash-breadcrumb.txt");
+    expect(DEFAULT_MIN_VRAM_MB).toBe(512);
+
+    expect(() => parseCliArgs(["--real-shader-cutover", "--min-vram-mb", "-1"], {})).toThrow(/invalid --min-vram-mb/);
+    expect(() => parseCliArgs(["--real-shader-cutover", "--min-vram-mb=abc"], {})).toThrow(/invalid --min-vram-mb/);
+    expect(() => parseCliArgs(["--real-shader-cutover", "--pass-allowlist="], {})).toThrow(/non-empty/);
+    expect(() => parseCliArgs(["--real-shader-cutover", "--pass-allowlist"], {})).toThrow(/requires a value/);
+    expect(() => parseCliArgs([], { ASA_REAL_SHADER_CUTOVER: "1", ASA_REAL_SHADER_MIN_VRAM_MB: "junk" })).toThrow(/ASA_REAL_SHADER_MIN_VRAM_MB/);
+  });
+
+  test("wires ASA_CRASH_BREADCRUMB_PATH, ASA_REAL_SHADER_PASS_ALLOWLIST and ASA_REAL_SHADER_MIN_VRAM_MB into the client env", () => {
+    const runDir = path.join("C:", "runs", "guard-test");
+    const env = buildClientEnv({
+      outputDir: runDir,
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      cli: {
+        captureD3d12: false,
+        realShaderCutover: true,
+        shadowVerify: true,
+        passAllowlist: "seq=0..4",
+        minVramMb: 768,
+        crashBreadcrumbPath: path.join(runDir, "crash-breadcrumb.txt"),
+        rtReadback: false,
+      },
+      parentEnv: {},
+    });
+    expect(env.ASA_CRASH_BREADCRUMB_PATH).toBe(path.join(runDir, "crash-breadcrumb.txt"));
+    expect(env.ASA_REAL_SHADER_PASS_ALLOWLIST).toBe("seq=0..4");
+    expect(env.ASA_REAL_SHADER_MIN_VRAM_MB).toBe("768");
+
+    // Defaults: breadcrumb lands in the output dir; no allowlist/min-vram invented.
+    const plain = buildClientEnv({
+      outputDir: runDir,
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      cli: { captureD3d12: false, realShaderCutover: true, shadowVerify: false, rtReadback: false },
+      parentEnv: {},
+    });
+    expect(plain.ASA_CRASH_BREADCRUMB_PATH).toBe(path.join(runDir, "crash-breadcrumb.txt"));
+    expect(plain.ASA_REAL_SHADER_PASS_ALLOWLIST).toBeUndefined();
+    expect(plain.ASA_REAL_SHADER_MIN_VRAM_MB).toBeUndefined();
+
+    // Parent env passes through when the CLI does not override.
+    const inherited = buildClientEnv({
+      outputDir: runDir,
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      cli: { captureD3d12: false, realShaderCutover: true, shadowVerify: false, rtReadback: false },
+      parentEnv: {
+        ASA_REAL_SHADER_PASS_ALLOWLIST: "class=post_process,sky",
+        ASA_REAL_SHADER_MIN_VRAM_MB: "512",
+      },
+    });
+    expect(inherited.ASA_REAL_SHADER_PASS_ALLOWLIST).toBe("class=post_process,sky");
+    expect(inherited.ASA_REAL_SHADER_MIN_VRAM_MB).toBe("512");
+  });
+
+  test("parses crash-breadcrumb.txt, formats the one-line diagnosis, and reads it back from disk", () => {
+    const parsed = parseCrashBreadcrumb(breadcrumbText);
+    expect(parsed.phase).toBe("submit_pass");
+    expect(parsed.phase_id).toBe(4);
+    expect(parsed.pass_seq).toBe(42);
+    expect(parsed.pso_hash_prefix).toBe("0xab12cd34ef567890");
+    expect(parsed.binding_count).toBe(7);
+    expect(parsed.free_vram_mb).toBe(300);
+    expect(parsed.submits_so_far).toBe(9);
+    expect(parsed.exception_code).toBe("0xc0000005");
+
+    const diagnosis = formatCrashBreadcrumbDiagnosis(parsed, 3);
+    expect(diagnosis.split("\n")).toHaveLength(1);
+    expect(diagnosis).toContain("phase=submit_pass");
+    expect(diagnosis).toContain("pass_seq=42");
+    expect(diagnosis).toContain("pso_hash=0xab12cd34ef567890");
+    expect(diagnosis).toContain("free_vram_mb=300");
+    expect(diagnosis).toContain("exception_code=0xc0000005");
+    expect(diagnosis).toContain("exit=3");
+    expect(buildCrashBreadcrumbDiagnosis(parsed, 3)).toBe(diagnosis);
+    expect(formatCrashBreadcrumbDiagnosis(null, 153)).toContain("missing");
+    expect(formatCrashBreadcrumbDiagnosis(null, 153)).toContain("exit=153");
+
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-breadcrumb-"));
+    try {
+      const breadcrumbPath = path.join(tmp, "crash-breadcrumb.txt");
+      expect(readCrashBreadcrumb(breadcrumbPath)).toBeNull();
+      writeFileSync(breadcrumbPath, breadcrumbText);
+      const readBack = readCrashBreadcrumb(breadcrumbPath);
+      expect(readBack?.phase).toBe("submit_pass");
+      expect(readBack?.pass_seq).toBe(42);
+      expect(formatCrashBreadcrumbDiagnosis(readBack, 3)).toBe(diagnosis);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  test("surfaces vram_guard_skips / pass_allowlist_filtered counters and the breadcrumb in the cutover summary", () => {
+    const parsed = parseCrashBreadcrumb(breadcrumbText);
+    const receiptsFile = parseRealShaderReceiptsFile(JSON.stringify({
+      schema_version: 1,
+      telemetry: {
+        active: true,
+        registered_psos: 2,
+        cutover_passes: 0,
+        shadow_passes: 1,
+        native_fallback_passes: 3,
+        total_vulkan_gpu_ms: 0.5,
+        last_error: null,
+        vram_guard_skips: 2,
+        pass_allowlist_filtered: 3,
+      },
+      imported_resources_active: 0,
+      timeline_fence: 1,
+      receipts: [
+        {
+          frame_index: 1, pass_name: "SkyAtmosphere", pass_signature: "Scene/Sky#aa",
+          pso_hash: "ab12cd34", spirv_hash: "s", e010_receipt_hash: null,
+          decision: "NativeOnly", fallback_reason: "pass_allowlist_filtered",
+          executed_on_vulkan: false, replaced_native: false, vulkan_gpu_ms: 0,
+          acquire_fence_value: 0, signal_fence_value: 0, imported_resource_count: 0,
+        },
+      ],
+    }));
+    const summary = buildRealShaderCutoverSummary({
+      receiptsPath: "C:/runs/pass_receipts.json",
+      pipelineDllPath: "C:/dlls/ark_vk_pipeline.dll",
+      passAllowlist: "class=sky",
+      minVramMb: 512,
+      crashBreadcrumb: parsed,
+      receiptsFile,
+    });
+    expect(summary.vramGuardSkips).toBe(2);
+    expect(summary.passAllowlistFiltered).toBe(3);
+    expect(summary.passAllowlist).toBe("class=sky");
+    expect(summary.minVramMb).toBe(512);
+    expect(summary.crashBreadcrumb?.phase).toBe("submit_pass");
+    expect(summary.crashBreadcrumbDiagnosis).toContain("phase=submit_pass");
+    expect(summary.fallbackReasons).toEqual({ pass_allowlist_filtered: 1 });
   });
 });

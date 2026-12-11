@@ -74,6 +74,8 @@ mod prof_out_tests {
             "\"native_fallback_passes\":",
             "\"vis_culled_draws\":",
             "\"vis_culled_passes\":",
+            "\"vram_guard_skips\":",
+            "\"pass_allowlist_filtered\":",
             "\"total_vulkan_gpu_ms\":",
             "\"last_error\":",
         ] {
@@ -575,6 +577,7 @@ mod win_runtime {
                 last_vram_poll_t = now;
                 if let Ok(snap) = query_vram_snapshot() {
                     publish_vram_sample(&snap);
+                    crate::crash_guard::note_vram_sample_mb(snap.local_budget_mb, snap.local_usage_mb);
                     last_vram_snap = Some(snap);
                 }
             }
