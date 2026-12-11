@@ -46,6 +46,21 @@ const DEFAULT_BASELINE = join(RUNS_DIR, "parity-baseline.json");
 const PERF_JSONL = join(RUNS_DIR, "devloop-perf.jsonl");
 const DEFAULT_WGSL = join(REPO, "crates/ark-vk-renderer/src/live.wgsl");
 const FAST_REPLAY_BIN = join(REPO, "crates/ark-renderer-host/target/fast/ark_vk_replay.exe");
+const WORKSPACE_RELEASE_REPLAY_BIN = join(REPO, "target/release/ark_vk_replay.exe");
+const WORKSPACE_FAST_REPLAY_BIN = join(REPO, "target/fast/ark_vk_replay.exe");
+
+function resolveReplayBin(): string | null {
+  const candidates = [
+    process.env.ARK_VK_REPLAY_BIN?.trim(),
+    WORKSPACE_FAST_REPLAY_BIN,
+    WORKSPACE_RELEASE_REPLAY_BIN,
+    FAST_REPLAY_BIN,
+  ].filter((p): p is string => Boolean(p));
+  for (const c of candidates) {
+    if (existsSync(c)) return c;
+  }
+  return null;
+}
 const LINUX_REPLAY_BIN = join(RUNS_DIR, "ark_vk_replay-linux");
 const DEVBOX_SSH_HOST = "t3";
 const DEVBOX_SCENE_CACHE_DIR = "/srv/t3/.cache/asa-renderer";
@@ -1018,15 +1033,16 @@ function cmdOnce(args: string[]): number {
   if (!existsSync(scene)) {
     fail(`missing snapshot ${scene} — run 'bun client/crates/asa-client-prof/prove-renderer.ts --cutover --save-snapshot' once`);
   }
-  if (!existsSync(FAST_REPLAY_BIN)) {
-    fail(`missing replay binary ${FAST_REPLAY_BIN} — build it first ('bun client/crates/asa-client-prof/render-dev.ts replay' or 'bun tools/openark.ts build-live-dlls')`);
+  const replayBin = resolveReplayBin();
+  if (!replayBin) {
+    fail(`missing replay binary (${WORKSPACE_RELEASE_REPLAY_BIN} / ${FAST_REPLAY_BIN}) — build it first ('bun client/crates/asa-client-prof/render-dev.ts replay' or 'bun tools/openark.ts build-live-dlls --cutover')`);
   }
   mkdirSync(outDir, { recursive: true });
   const vulkanPng = join(outDir, "vulkan.png");
   const diffPng = join(outDir, "diff-contact-sheet.png");
   const parityJson = join(outDir, "parity.json");
   const cmd = [
-    FAST_REPLAY_BIN,
+    replayBin,
     "--scene", scene,
     "--wgsl", wgsl,
     "--frames", String(frames),
