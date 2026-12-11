@@ -69,3 +69,28 @@ OpenCode + T3 transcript stores. Full-day ARK-only snapshot at build time:
 - Exact-duplicate waste: same Voltage page built 52×, `compute status --fast` 25×, `compute --help` 10×, one line-count probe 10×.
 - Presentation overhead: Voltage builds 87×, html renders 74×, previews 20×, thread-wait polls 73× (2,918s cumulative).
 - Already-covered by delegations, confirmed by volume: asatool ~416 calls (`tool`), pdbscan 41 (`pdb`), git read-only probes ~380 (`pack` covers status/log).
+
+### Thinking audit (2026-12-10, same transcripts)
+
+~3,100 reasoning blocks, ~2.5M chars (~626k tokens, both stores), reasoning
+spans summing to ~21 agent-hours (parallel; includes turn wait). Manual
+classification of the longest blocks plus topic tagging:
+
+- ~55–65% genuinely new problem-solving (tangent-space math, VT tile
+  stitching, COM/backbuffer design, binary offset derivation).
+- ~15–20% re-derivation/rediscovery: the ARKV layout was designed in one
+  track, re-derived as "mirror structs" in the next, then de-duplicated in
+  the one after; known struct layouts/offsets re-verified instead of trusting
+  generated bindings; artifact locations re-hunted per wave.
+- ~10% settled/administrative re-litigation: STATE/docs alignment alone is
+  6.7% of reasoning chars; file-size budgeting (44 blocks) continued after
+  the 1,200-line rule was killed mid-flight at 10:13pm.
+- Misdirection concentrates in whole doomed assignments: one full track
+  (~141 calls, ~60k reasoning tokens, zero commits) thought carefully about
+  upgrading a frozen-legacy crate; plus transport/quote flailing and
+  compute-queue contemplation.
+
+Root cause is memory: nothing persists findings across waves/sessions, so
+every subagent pays full tuition — re-reads, re-verifies, re-plans. `pack`
+is the first persistent findings surface; briefs should also carry an
+"already decided / already verified" section sourced from it.
