@@ -2,11 +2,13 @@
 import { fileURLToPath } from "node:url";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
-const commands = [
-  [process.execPath, "test", "asa-render/tools/openark.test.ts", "asa-render/tools/usage.test.ts",
-    "ark-render/tools/worktree-setup.test.ts"],
-  ["repo-check", "--no-lost-work", "."],
-];
+const commands = [[
+  process.execPath, "test", "asa-render/tools/openark.test.ts", "asa-render/tools/usage.test.ts",
+  "ark-render/tools/worktree-setup.test.ts",
+]];
+const repoCheck = Bun.which("repo-check");
+if (repoCheck) commands.push([repoCheck, "--no-lost-work", "."]);
+else console.log("repo-check unavailable in this environment");
 
 for (const command of commands) {
   const child = Bun.spawn(command, { cwd, stdout: "inherit", stderr: "inherit" });
