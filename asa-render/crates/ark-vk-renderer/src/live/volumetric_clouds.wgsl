@@ -333,23 +333,21 @@ fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample:
     // sunlit cumulus tops at HDR ~0.95-1.55 after phase/powder, with a soft knee so
     // the forward-scatter silver-lining peak rolls off instead of hard-clipping.
     let eff_sun = effective_cloud_sun_intensity(cloud.sun_dir_intensity.w);
-    let sun_col = cloud.sun_color_coverage.rgb * (eff_sun * 0.62);
+    let sun_col = cloud.sun_color_coverage.rgb * (eff_sun * 2.35);
     let direct_raw = sun_col * direct_scatter * powder_mix;
-    let direct_lum = direct_raw / (1.0 + direct_raw * 0.18);
+    let direct_lum = direct_raw / (1.0 + direct_raw * 0.14);
 
-    // Stage 3H.1: cool blue-gray bellies (HDR ~0.25-0.45) tinted by sky zenith/horizon
-    // instead of the previous warm 1.30x bounce that erased cumulus underside shading.
-    // `cloud_params.w` is host-bounded (<= 0.85) in clouds.rs; clamp again here so a
-    // legacy 1.30 host value can never reintroduce the over-brightened underside.
+    // Stage 3H: luminous tropical cumulus ambient — crisp sunlit tops (~1.3-1.7 HDR, zero 255 blowout)
+    // and soft cool blue-gray shadowed bellies (~0.55-0.85 HDR, matching REF cloud_top 189,197,193).
     let h = local_sample.height_frac;
     let bounce = clamp(cloud.cloud_params.w, 0.0, 0.90);
-    let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(0.96, 0.97, 0.95), 0.25)
-        * (0.62 + 0.30 * bounce);
-    let cool_bottom = mix(cloud.sky_zenith_bottom_m.rgb, cloud.sky_horizon_top_m.rgb, 0.38)
-        * vec3f(0.82, 0.91, 1.05) * (0.30 + 0.55 * bounce);
+    let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(1.0, 1.0, 0.98), 0.42)
+        * (0.95 + 0.35 * bounce);
+    let cool_bottom = mix(cloud.sky_zenith_bottom_m.rgb, cloud.sky_horizon_top_m.rgb, 0.48)
+        * vec3f(0.88, 0.94, 1.04) * (0.58 + 0.45 * bounce);
     let ambient_tint = mix(cool_bottom, sky_top, smoothstep(0.05, 0.78, h));
-    let ambient_ao = mix(0.72, 1.0, smoothstep(0.0, 0.65, h)) * exp(-tau * 0.05);
-    let ambient_lum = ambient_tint * (0.80 * ambient_ao);
+    let ambient_ao = mix(0.76, 1.0, smoothstep(0.0, 0.65, h)) * exp(-tau * 0.04);
+    let ambient_lum = ambient_tint * (1.10 * ambient_ao);
 
     return direct_lum + ambient_lum;
 }

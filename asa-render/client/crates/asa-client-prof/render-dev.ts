@@ -1047,7 +1047,7 @@ function cmdOnce(args: string[]): number {
     replayBin,
     "--scene", scene,
     "--wgsl", wgsl,
-    ...(existsSync(cloudsWgsl) && opt("--clouds-wgsl") ? ["--clouds-wgsl", cloudsWgsl] : []),
+    ...(existsSync(cloudsWgsl) ? ["--clouds-wgsl", cloudsWgsl] : []),
     "--frames", String(frames),
     "--json-out", parityJson,
     "--out", vulkanPng,

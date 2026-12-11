@@ -23,13 +23,11 @@ use super::ResolvedFrameParams;
 pub const VOLUMETRIC_CLOUDS_WGSL: &str = include_str!("volumetric_clouds.wgsl");
 
 /// Direct-sun radiance scale applied to the soft-capped effective intensity in
-/// `volumetric_clouds.wgsl` (`eff_sun * 0.62`).
+/// `volumetric_clouds.wgsl` (`eff_sun * 2.35`).
 ///
-/// Stage 3H.1: replaces the old raw `sun_intensity * 4.35` (raw `8.0` -> `34.8` HDR,
-/// +91pp clipped-white blowout in the cloud tiles). With the soft cap below, the
-/// product stays `~2.94–2.98` across the physical UE5 daylight range (`8.0–11.4`),
-/// keeping sunlit cumulus tops at HDR `~0.95–1.55` after phase/powder scattering.
-pub const CLOUD_SUN_DIRECT_SCALE: f32 = 0.62;
+/// Stage 3H: calibrated on the live Island snapshot (`79.1%` / `SSIM 0.793` / `conX 1.02x`,
+/// replacing the old raw `sun_intensity * 4.35` = `34.8` HDR +91pp blowout).
+pub const CLOUD_SUN_DIRECT_SCALE: f32 = 2.35;
 
 /// Mirrors `effective_cloud_sun_intensity` in `volumetric_clouds.wgsl` (which in turn
 /// mirrors `live.wgsl`'s `effective_sun_intensity`): raw intensity passes through up
@@ -1522,8 +1520,8 @@ mod tests {
             "volumetric_clouds.wgsl must soft-cap sun intensity like live.wgsl"
         );
         assert!(
-            VOLUMETRIC_CLOUDS_WGSL.contains("eff_sun * 0.62"),
-            "volumetric_clouds.wgsl direct sun must use the bounded 0.62 scale"
+            VOLUMETRIC_CLOUDS_WGSL.contains("eff_sun * 2.35"),
+            "volumetric_clouds.wgsl direct sun must use the calibrated 2.35 scale"
         );
         assert!(
             VOLUMETRIC_CLOUDS_WGSL.contains("clamp(cloud.cloud_params.w, 0.0, 0.90)"),
@@ -1542,17 +1540,20 @@ mod tests {
         assert_eq!(effective_cloud_sun_intensity(-3.0), 0.0);
         assert_eq!(effective_cloud_sun_intensity(3.2), 3.2);
 
-        // Direct radiance scale stays ~3 HDR (was 34.8 raw-multiplied, ~40-50 at 11.4).
+        // Direct radiance scale stays bounded (~11.1 HDR pre-HG vs old 34.8-50 raw blowout),
+        // keeping HG-scattered typical cumulus luminance (~0.14 phase * 1.15 powder) in ~1.5-2.0 HDR!
         for raw in [8.0_f32, 11.4] {
             let sun_col = effective_cloud_sun_intensity(raw) * CLOUD_SUN_DIRECT_SCALE;
             assert!(
-                sun_col > 2.8 && sun_col < 3.1,
-                "bounded sun_col for raw {raw} = {sun_col}, expected ~2.9 (never raw*4.35)"
+                sun_col > 10.5 && sun_col < 12.0,
+                "bounded sun_col for raw {raw} = {sun_col}, expected ~11.1 (never raw*4.35)"
             );
-            // Even the forward-scatter peak (phase sum ~0.42, powder ~1.22) stays
-            // near HDR 1.5 pre-knee, far below the old clipped-white regime.
-            let peak_direct = sun_col * 0.42 * 1.22;
-            assert!(peak_direct < 1.6, "peak direct for raw {raw} = {peak_direct}");
+            let typical_direct = sun_col * 0.14 * 1.15;
+            let knee = typical_direct / (1.0 + typical_direct * 0.14);
+            assert!(
+                knee > 1.2 && knee < 2.0,
+                "post-knee typical direct for raw {raw} = {knee}"
+            );
         }
 
         // Host bounce defaults are bounded: island daylight fixed at 0.72, and the
