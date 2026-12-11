@@ -112,8 +112,6 @@ const SHADOW_HALF_EXTENT_CM: f32 = 8_000.0;
 const SHADOW_CASCADE_DIST_SQ: f32 = 8_500.0 * 8_500.0;
 /// Distance threshold (`38 m`) for crisp near shadow cascade (Pass 1A ±28 m -> 2.7 cm/texel!).
 const NEAR_SHADOW_DIST_SQ: f32 = 3_800.0 * 3_800.0;
-/// Distance threshold (`48 m`) where behind-camera palm canopies use crisp near LOD + Pass 1A near cascade!
-const SHADOW_BEHIND_NEAR_DIST_SQ: f32 = 4_800.0 * 4_800.0;
 /// Distance threshold (`120 m`) beyond which distant skeletal dinos skip per-frame bone palette uploads.
 const SKEL_SKIN_MAX_DIST_SQ: f32 = 12_000.0 * 12_000.0;
 const NUM_ISM_SHARDS: usize = 8;

@@ -154,8 +154,8 @@ mod oodle_win32 {
         }
 
         // 2. Search explicit env override, ArkAscended.exe dir, and Engine/Binaries/ThirdParty/Oodle/.
-        let exe_dir = super::current_exe_dir();
-        let paks_dir = super::discover_paks_dir();
+        let exe_dir = super::proxy::current_exe_dir();
+        let paks_dir = super::proxy::discover_paks_dir();
         let env_dll = std::env::var_os("ASA_OODLE_DLL").map(std::path::PathBuf::from);
         for candidate in super::oodle_dll_search_candidates(exe_dir.as_deref(), paks_dir.as_deref(), env_dll.as_deref())
         {

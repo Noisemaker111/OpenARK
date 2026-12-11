@@ -6,7 +6,7 @@ use super::*;
 // 2. Auto-Discovery of ShooterGame/Content/Paks & Virtual Streaming Proxy
 // ---------------------------------------------------------------------------
 
-fn current_exe_dir() -> Option<PathBuf> {
+pub(super) fn current_exe_dir() -> Option<PathBuf> {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(Path::to_path_buf))
@@ -74,7 +74,7 @@ pub(crate) fn discover_paks_dir_from(
     None
 }
 
-fn discover_paks_dir() -> Option<PathBuf> {
+pub(super) fn discover_paks_dir() -> Option<PathBuf> {
     let exe_dir = current_exe_dir();
     let env_dir = std::env::var_os("ASA_PAKS_DIR").map(PathBuf::from);
     discover_paks_dir_from(exe_dir.as_deref(), env_dir.as_deref(), env_dir.is_none())
