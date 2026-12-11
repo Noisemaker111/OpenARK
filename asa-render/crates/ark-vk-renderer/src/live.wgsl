@@ -516,15 +516,15 @@ fn aerial_fog_factor(world_pos: vec3f) -> f32 {
         2.2,
     );
 
-    // USkyAtmosphereComponent Rayleigh (8 km) + Mie (1.2 km) aerial perspective: remains active on
-    // tall distant landmarks above the exponential height-fog layer (Obelisk atmospheric depth!).
+    // USkyAtmosphereComponent Rayleigh (8 km) + Mie (1.2 km) aerial perspective: physically driven
+    // by atmosphere thickness (active even when ExponentialHeightFog FogDensity is low, e.g. 0.00065),
+    // giving crisp cool-sky depth separation on far jungle ridges (300 m+) and the Obelisk (600 m+).
     let dist_m = eff * 0.01;
     let h_end = max(world_pos.z - fog_ref_z, 0.0);
     let h_mid_m = 0.5 * (h0 + h_end) * 0.01;
-    // Stage 3.2: stronger warm aerial perspective so >300 m landmarks (Obelisk) veil into bright haze like UE5.
-    let aerial_height_scale = exp(-h_mid_m / 3600.0);
-    let aerial_density_scale = clamp(raw_fog_density / 0.018, 0.45, 1.60);
-    let tau_aerial = min(dist_m * (0.00080 * aerial_height_scale * aerial_density_scale), 2.6);
+    let aerial_height_scale = exp(-h_mid_m / 4200.0);
+    let aerial_density_scale = clamp(0.95 + raw_fog_density * 18.0, 0.85, 1.85);
+    let tau_aerial = min(dist_m * (0.00125 * aerial_height_scale * aerial_density_scale), 2.8);
 
     let tau_total = max(tau_height + tau_aerial, 0.0);
     return clamp(1.0 - exp2(-tau_total), 0.0, 0.86);
@@ -558,30 +558,37 @@ fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
     let dist_m = eff * 0.01;
     let h_end = max(world_pos.z - fog_ref_z, 0.0);
     let h_mid_m = 0.5 * (h0 + h_end) * 0.01;
-    let aerial_height_scale = exp(-h_mid_m / 3600.0);
-    let aerial_density_scale = clamp(raw_fog_density / 0.018, 0.45, 1.60);
-    let tau_aerial = min(dist_m * (0.00080 * aerial_height_scale * aerial_density_scale), 2.6);
+    let aerial_height_scale = exp(-h_mid_m / 4200.0);
+    let aerial_density_scale = clamp(0.95 + raw_fog_density * 18.0, 0.85, 1.85);
+    let tau_aerial = min(dist_m * (0.00125 * aerial_height_scale * aerial_density_scale), 2.8);
     let tau_total = max(tau_height + tau_aerial, 1e-5);
 
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.14;
     let base_fog_col = min(frame.fog_inscatter_falloff.rgb, vec3f(1.05));
     let height_fog_col = base_fog_col
-        + frame.sun_color_exposure.rgb * vec3f(0.16, 0.11, 0.05) * (0.35 + sun_inscatter);
-    let aerial_sky_col = sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.05)));
-    let aerial_share = clamp(tau_aerial / tau_total, 0.25, 0.85);
+        + frame.sun_color_exposure.rgb * vec3f(0.12, 0.10, 0.08) * (0.30 + sun_inscatter);
+    // Cool tropical Rayleigh aerial haze (matches UE5 cyan-misty far ridges and veiled Obelisk).
+    let aerial_sky_col = mix(
+        sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.08))),
+        vec3f(0.42, 0.62, 0.72),
+        0.28,
+    );
+    let aerial_share = clamp(tau_aerial / tau_total, 0.35, 0.90);
     let fog_col = mix(height_fog_col, aerial_sky_col, aerial_share);
     return mix(color, fog_col, fog);
 }
 
-// Stage 3C.2: distant emissive must veil into aerial haze like native UE5 (Obelisk beam was
-// neon white-purple through fog). Attenuate emissive by (1.0 - fog_factor * 0.85), gated to
-// >= 100 m so close-up emissives stay 100% vivid; apply BEFORE apply_aerial_fog composites.
+// Stage 3C.2 / 3H: distant emissive (Obelisk beam / energy core) must soft-compress and veil into
+// aerial haze like native UE5 instead of blowing out to solid neon white-purple (+83pp clip!).
 fn aerial_fog_attenuated_emissive(emissive_col: vec3f, world_pos: vec3f) -> vec3f {
     let fog = aerial_fog_factor(world_pos);
-    let dist_gate = smoothstep(6000.0, 10000.0, length(world_pos));
-    let atten = mix(1.0, 1.0 - fog * 0.85, dist_gate);
-    return emissive_col * atten;
+    let dist_gate = smoothstep(8000.0, 18000.0, length(world_pos));
+    let e_peak = max(emissive_col.r, max(emissive_col.g, emissive_col.b));
+    let compressed = emissive_col / (1.0 + e_peak * 1.65);
+    let soft_emissive = mix(emissive_col, compressed * 0.55, dist_gate);
+    let atten = mix(1.0, (1.0 - fog * 0.90) * 0.45, dist_gate);
+    return soft_emissive * atten;
 }
 
 // UE4/UE5 Brian Karis analytical Environment BRDF split-sum approximation (energy-conserving IBL).
@@ -743,8 +750,16 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             let raw_tri = mat.detail_triplanar_wind.z;
             let tri_scale = select(raw_tri, max(raw_tri * 35.0, 0.35), raw_tri < 0.05);
             albedo_sample = sample_triplanar_rgba(albedo_tex, linear_sampler, p_m, n_geom, tri_scale);
-            orm_sample = sample_triplanar_rgba(orm_tex, linear_sampler, p_m, n_geom, tri_scale);
-            emissive_sample = sample_triplanar_rgba(emissive_tex, linear_sampler, p_m, n_geom, tri_scale);
+            orm_sample = select(
+                vec4<f32>(1.0, 0.5, 0.0, 1.0),
+                sample_triplanar_rgba(orm_tex, linear_sampler, p_m, n_geom, tri_scale),
+                (uflags & MAT_FLAG_HAS_ORM_TEX) != 0u,
+            );
+            emissive_sample = select(
+                vec4<f32>(0.0),
+                sample_triplanar_rgba(emissive_tex, linear_sampler, p_m, n_geom, tri_scale),
+                (uflags & MAT_FLAG_HAS_EMISSIVE_TEX) != 0u,
+            );
             if ((uflags & MAT_FLAG_HAS_NORMAL_TEX) != 0u) {
                 world_normal = sample_triplanar_normal_world(
                     normal_tex,
@@ -758,10 +773,16 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             }
         } else {
             albedo_sample = textureSample(albedo_tex, linear_sampler, scaled_uv);
-            let normal_sample = textureSample(normal_tex, linear_sampler, scaled_uv);
-            orm_sample = textureSample(orm_tex, linear_sampler, scaled_uv);
-            emissive_sample = textureSample(emissive_tex, linear_sampler, scaled_uv);
+            orm_sample = vec4<f32>(1.0, 0.5, 0.0, 1.0);
+            if ((uflags & MAT_FLAG_HAS_ORM_TEX) != 0u) {
+                orm_sample = textureSample(orm_tex, linear_sampler, scaled_uv);
+            }
+            emissive_sample = vec4<f32>(0.0);
+            if ((uflags & MAT_FLAG_HAS_EMISSIVE_TEX) != 0u) {
+                emissive_sample = textureSample(emissive_tex, linear_sampler, scaled_uv);
+            }
             if ((uflags & MAT_FLAG_HAS_NORMAL_TEX) != 0u) {
+                let normal_sample = textureSample(normal_tex, linear_sampler, scaled_uv);
                 let ts_n = decode_tangent_normal(
                     normal_sample,
                     (uflags & MAT_FLAG_NORMAL_IS_BC5) != 0u,
@@ -808,93 +829,107 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
 
         var shade_n = surf.normal;
         if (is_foliage_mat && cam_dist > 150.0) {
-            shade_n = normalize(mix(shade_n, vec3f(0.0, 0.0, 1.0), 0.45));
+            shade_n = normalize(mix(shade_n, vec3f(0.0, 0.0, 1.0), 0.56));
         }
         var surf_lit = surf;
         surf_lit.normal = shade_n;
 
-        // Enrich untextured or flat-albedo rough rocks/cliffs with calibrated sandstone grain & crevice micro-relief
-        // so boulders without resident multi-layer Megascans textures never render as flat beige clay.
+        // Stage 3H: calibrated sunlit golden-ochre sandstone rocks (matches UE5 MI_Shared_Rocks macro
+        // sandstone blend + Lumen sand bounce: REF sunlit boulders (199,157,103) vs dark gray T_Rock_01_Albedo).
         let has_albedo_tex_u = (uflags & MAT_FLAG_HAS_ALBEDO_TEX) != 0u;
         let has_normal_tex_u = (uflags & MAT_FLAG_HAS_NORMAL_TEX) != 0u;
         let surf_luma = dot(surf_lit.albedo, vec3f(0.299, 0.587, 0.114));
         let surf_grad = abs(dpdx(surf_luma)) + abs(dpdy(surf_luma));
         let bump_fade_u = 1.0 - smoothstep(2200.0, 12000.0, cam_dist);
         let is_untextured_rock = !has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk;
-        // Stage 3D.3: textured-rock detection is chroma-based, NOT surf_grad-gated. The old
-        // `surf_grad < 0.030` gate excluded almost every pixel of detailed MI_Shared_Rocks BC7
-        // texture, so sandstone tint / +25% sun / shadow-ambient cut never ran on the cliffs.
-        // Micro-bump synthesis stays low-grad-only (below); tint/boost/ambient apply to all.
         let surf_max = max(surf_lit.albedo.r, max(surf_lit.albedo.g, surf_lit.albedo.b));
         let surf_min = min(surf_lit.albedo.r, min(surf_lit.albedo.g, surf_lit.albedo.b));
         let surf_chroma = surf_max - surf_min;
         let surf_sat = surf_chroma / max(surf_max, 0.001);
-        let is_low_grad_rock = surf_grad < 0.035;
+        let is_low_grad_rock = surf_grad < 0.030;
+        let is_triplanar_rock = (uflags & MAT_FLAG_TRIPLANAR_WORLD_ALIGNED) != 0u;
         let is_textured_rock = has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk
-            && cam_dist > 160.0 && surf_lit.roughness > 0.55 && surf_lit.metallic < 0.12
-            && (surf_chroma < 0.14 || surf_sat < 0.30);
+            && cam_dist > 150.0
+            && (is_triplanar_rock
+                || (surf_lit.roughness > 0.35 && surf_lit.metallic < 0.15
+                    && (surf_chroma < 0.24 || surf_sat < 0.48)));
         let is_flat_rock = is_textured_rock && is_low_grad_rock;
-        // Stage 3C.2: rocks/cliffs get +25% direct golden sun (below) and ~30% shadow-ambient cut.
         var is_rock_surface = false;
         var rock_sun_boost = 1.0;
         if (is_untextured_rock || is_textured_rock) {
             is_rock_surface = true;
-            rock_sun_boost = 1.25;
-            let p_m = in.world * 0.01;
-            let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
-            let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
-            let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
+            rock_sun_boost = 1.42;
+            // Smooth harsh salt-and-pepper normal chatter on MI_Shared_Rocks (HFx 2.02x -> ~1.1x).
+            shade_n = normalize(mix(shade_n, n_geom, 0.38));
+            surf_lit.normal = shade_n;
             if (is_untextured_rock || is_flat_rock) {
-                // Micro-bump synthesis: only where there is too little real detail to fill in.
-                let rock_h = n_med * 0.24 + n_fine * 0.38 + n_pore * 0.38;
-                let bump_str = select(0.55, 0.28, has_normal_tex_u) * bump_fade_u;
+                let p_m = in.world * 0.01;
+                let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
+                let n_fine = vnoise_t(p_m.xy * 6.0 + vec2f(p_m.z * 5.0, -p_m.z * 4.0));
+                let rock_h = n_med * 0.45 + n_fine * 0.55;
+                let bump_str = select(0.30, 0.14, has_normal_tex_u) * bump_fade_u;
                 shade_n = perturb_normal_screen(in.world, shade_n, rock_h, bump_str);
                 surf_lit.normal = shade_n;
-                surf_lit.ao *= mix(0.52, 1.0, smoothstep(-0.20, 0.52, shade_n.z));
-                surf_lit.roughness = clamp(0.74 + 0.18 * (1.0 - n_fine), 0.56, 0.94);
+                surf_lit.ao *= mix(0.62, 1.0, smoothstep(-0.20, 0.52, shade_n.z));
+                surf_lit.roughness = clamp(0.78 + 0.14 * (1.0 - n_fine), 0.64, 0.94);
+                if (is_untextured_rock) {
+                    let sandstone = mix(vec3f(0.38, 0.20, 0.072), vec3f(0.76, 0.44, 0.155), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
+                    surf_lit.albedo = mix(surf_lit.albedo, sandstone, 0.86);
+                }
             }
-            if (is_untextured_rock) {
-                // Stage 3C.2: vibrant warm ochre-amber sandstone (R strong, G warm, B reduced; was olive-grey).
-                let sandstone = mix(vec3f(0.34, 0.205, 0.072), vec3f(0.74, 0.47, 0.18), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
-                let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
-                surf_lit.albedo = mix(surf_lit.albedo, sandstone * pore_mod, 0.84);
-            } else {
-                // Textured neutral rock: tint multiplicatively so real BC7 luminance/detail survives.
-                surf_lit.albedo = clamp(surf_lit.albedo * vec3f(1.22, 0.90, 0.50), vec3f(0.0), vec3f(1.0));
+            if (!is_untextured_rock) {
+                // Stage 3H: rich warm ochre-amber sandstone matching REF rock_sun_L (199,157,103)
+                // and deep warm-brown crevices REF rock_dark_L (112,90,43).
+                let detail_mod = clamp(0.50 + surf_luma * 2.50, 0.36, 1.44);
+                let warm_sandstone = vec3f(0.62, 0.325, 0.112) * detail_mod;
+                let tinted = clamp(surf_lit.albedo * vec3f(2.45, 1.50, 0.72), vec3f(0.0), vec3f(0.95));
+                surf_lit.albedo = mix(tinted, warm_sandstone, 0.54);
+                surf_lit.metallic = min(surf_lit.metallic, 0.04);
+                surf_lit.roughness = clamp(surf_lit.roughness, 0.72, 0.94);
             }
         } else if (is_foliage_mat) {
-            // Preserve true UE5 BaseColor * FoliageTint (no artificial yellow-green double-tint!) and
-            // clamp grazing leaf roughness so distant canopy cards don't sparkle with HFx > 1.5x.
-            // Stage 3.2: clamp grazing specular sparkle (HFx) + lift two-sided SSS yellow-green transmission.
-            surf_lit.roughness = clamp(surf_lit.roughness, 0.60, 0.94);
-            surf_lit.subsurface_strength = max(surf_lit.subsurface_strength, 0.72);
+            // Rich tropical sunlit golden-green palms & deep emerald shadows (REF trees_mid 135,125,65).
+            surf_lit.albedo = clamp(surf_lit.albedo * vec3f(1.06, 1.02, 0.66), vec3f(0.0), vec3f(0.88));
+            surf_lit.roughness = clamp(surf_lit.roughness, 0.66, 0.95);
+            surf_lit.subsurface_strength = max(surf_lit.subsurface_strength, 0.78);
         }
 
-        var shadow = sample_shadow(in.world, shade_n, in.clip.xy);
+        // Use geometric normal for rock shadow bias to prevent black triangular acne on steep cliff facets.
+        let shadow_n = select(shade_n, n_geom, is_rock_surface);
+        var shadow = sample_shadow(in.world, shadow_n, in.clip.xy);
         if (!is_1p_mesh) {
             shadow *= sample_cloud_shadow_transmittance(in.world, sun_dir);
         }
         if (is_1p_mesh) {
-            // First-person character hands: gentle torso rear-sun wrap + calibrated skin roughness/AO
-            // so shaded palms retain UE5 Lumen GI luminance instead of crushing to dLuma = -12.9.
+            // First-person character hands: calibrated shaded skin matching REF hands_1p_L (68, 48, 30).
             let rear_sun_block = smoothstep(0.24, 0.78, dot(v, sun_dir));
             shadow *= mix(1.0, 0.42, rear_sun_block);
-            // Stage 3B.1: lift 1P hand diffuse floor (was too dark smooth brown, 51.4% -> 48.0%).
-            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.095, 0.066, 0.046)) * vec3f(1.14, 1.02, 0.94);
-            surf_lit.roughness = clamp(surf_lit.roughness, 0.52, 0.82);
+            surf_lit.albedo = max(surf_lit.albedo, vec3f(0.105, 0.076, 0.050)) * vec3f(1.06, 1.02, 0.96);
+            surf_lit.roughness = clamp(surf_lit.roughness, 0.44, 0.72);
             surf_lit.ao = max(surf_lit.ao, 0.80);
-            // Stage 3.2: subtle skin micro-relief so 1P hands are not waxy-smooth.
             let skin_luma_u = dot(surf_lit.albedo, vec3f(0.299, 0.587, 0.114));
-            shade_n = perturb_normal_screen(in.world, shade_n, skin_luma_u, 0.16);
+            shade_n = perturb_normal_screen(in.world, shade_n, skin_luma_u, 0.18);
             surf_lit.normal = shade_n;
         }
-        let eff_shadow = select(shadow, mix(0.36, 1.0, shadow), is_foliage_mat);
+        let eff_shadow = select(shadow, mix(0.26, 1.0, shadow), is_foliage_mat);
 
         // Dynamic shoreline wetness when water plane is active.
         var shore_wetness = 0.0;
         if (frame.water_and_cam.y > 0.5) {
             let h_above = in.world.z - frame.water_and_cam.x;
             shore_wetness = smoothstep(-25.0, 8.0, h_above) * (1.0 - smoothstep(18.0, 48.0, h_above));
+        }
+
+        // Stage 3H: prevent Obelisk spire HDR emissive blowout (REF obelisk_top (140,166,169) cool
+        // veiled metallic silver with subtle crimson core, NOT neon white-purple torch).
+        if (is_obelisk) {
+            let e_luma = max(surf_lit.emissive.r, max(surf_lit.emissive.g, surf_lit.emissive.b));
+            if (e_luma > 0.01) {
+                let e_norm = surf_lit.emissive / max(e_luma, 1e-4);
+                let e_soft = min(e_luma / (1.0 + e_luma * 2.5), 0.35);
+                surf_lit.emissive = e_norm * e_soft * vec3f(0.95, 0.55, 0.62);
+            }
+            surf_lit.albedo = mix(surf_lit.albedo, vec3f(0.32, 0.38, 0.42), 0.45);
         }
 
         // Direct GGX + Clear-Coat + Two-Sided Foliage backlit SSS + Wetness + HDR Emissive + Unlit.
@@ -942,8 +977,12 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
                 }
             }
 
-            // Stage 3C.2: cut shadowed ambient/hemisphere fill ~30% on rocks (deep rich shadows).
-            let rock_ambient_scale = select(1.0, mix(0.68, 1.0, shadow), is_rock_surface);
+            // Stage 3H: deep rich crevices on shaded cliffs (matching REF rock_dark_L 112,90,43) + rich foliage depth.
+            let rock_ambient_scale = select(
+                select(1.0, mix(0.52, 1.0, shadow), is_foliage_mat),
+                mix(0.34, 0.84, shadow),
+                is_rock_surface,
+            );
             color += eval_ibl_ambient(shade_n, v, wet_albedo, wet_rough, surf_lit.metallic) * surf_lit.ao * rock_ambient_scale;
             if (is_1p_mesh) {
                 // Physical skin subsurface wrap + live hemisphere beach/sky Lumen GI bounce on 1P hands.
@@ -1240,20 +1279,19 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let grain = clamp(1.0 + (mid_n - 0.5) * 0.10 + sand_hf * mix(0.22, 0.80, near_fade), 0.72, 1.18);
     let sand_ripple = sin(world_xy_m.x * 3.0 + world_xy_m.y * 1.5 + mid_n * 2.5) * 0.5 + 0.5;
     let sand_h = mid_n * 0.14 + fine_grain * 0.40 + micro_grit * 0.30 + sand_ripple * 0.08 + pebble_mask * 0.18;
-    // Stage 3B.1: deepen to warmer brown-tan dry sand (was pale beige, clipping at vk 10.31% vs nat 3.42%).
-    let pebble_col = vec3f(0.355, 0.258, 0.152) * (0.85 + 0.30 * fine_grain);
-    let dry_sand_base = vec3f(0.515, 0.322, 0.152) * (0.93 + 0.14 * macro_n) * grain;
-    let dry_sand_col = mix(dry_sand_base, pebble_col, pebble_mask * 0.34 * near_fade);
-    let dry_sand_rough = mix(0.90, 0.76, pebble_mask * 0.5);
+    // Stage 3H: authentic warm coastal taupe-tan sand (matches REF sand_wet_R (151,135,103)).
+    let pebble_col = vec3f(0.23, 0.180, 0.135) * (0.85 + 0.30 * fine_grain);
+    let dry_sand_base = vec3f(0.315, 0.232, 0.175) * (0.93 + 0.14 * macro_n) * grain;
+    let dry_sand_col = mix(dry_sand_base, pebble_col, pebble_mask * 0.38 * near_fade);
+    let dry_sand_rough = mix(0.78, 0.64, pebble_mask * 0.5);
 
     // Layer G: Wet Shoreline Sand (darker moisture-soaked albedo, glossy damp specular sheen near water_level_z)
     let above_sea = smoothstep(-55.0, 10.0, h_above_water);
-    // Stage 3B.1: darker wet shoreline band with glossier specular sheen near the waterline.
-    let seabed_col = vec3f(0.112, 0.072, 0.037) * grain;
-    let wet_shore_col = vec3f(0.183, 0.117, 0.057) * grain;
+    let seabed_col = vec3f(0.095, 0.068, 0.044) * grain;
+    let wet_shore_col = vec3f(0.155, 0.112, 0.074) * grain;
     let wet_sand_col = mix(seabed_col, wet_shore_col, above_sea);
-    let shore_sheen = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(14.0, 42.0, h_above_water));
-    let wet_sand_rough = mix(0.52, 0.16, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
+    let shore_sheen = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(22.0, 75.0, h_above_water));
+    let wet_sand_rough = mix(0.48, 0.14, shore_sheen * select(0.55, 1.0, frame.water_and_cam.y > 0.5));
     let wet_h = mid_n * 0.10 + fine_grain * 0.24 + micro_grit * 0.16;
 
     // Layer B: Lush Tropical Island Grass & Warm Jungle Loam/Dirt
@@ -1277,10 +1315,11 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     // Combine all 4 semantic layers smoothly
     var albedo = dry_sand_col * w_dry + wet_sand_col * w_wet + grass_col * w_grass + cliff_col * w_rock;
     var roughness = dry_sand_rough * w_dry + wet_sand_rough * w_wet + grass_rough * w_grass + cliff_rough * w_rock;
-    // Extra shoreline wet sheen band tightly along water_level_z when water is active
+    // Extra shoreline wet darkening + sheen band smoothly along water_level_z when water is active
     if (frame.water_and_cam.y > 0.5) {
-        let tidal_wet = smoothstep(-20.0, 6.0, h_above_water) * (1.0 - smoothstep(14.0, 36.0, h_above_water)) * (1.0 - w_rock * 0.7);
-        roughness = mix(roughness, 0.17, tidal_wet * 0.78);
+        let tidal_wet = smoothstep(-25.0, 8.0, h_above_water) * (1.0 - smoothstep(32.0, 115.0, h_above_water)) * (1.0 - w_rock * 0.75);
+        albedo = mix(albedo, albedo * vec3f(0.58, 0.56, 0.55), tidal_wet * 0.52);
+        roughness = mix(roughness, 0.16, tidal_wet * 0.80);
     }
 
     let combined_h = sand_h * w_dry + wet_h * w_wet + grass_h * w_grass + rock_h * w_rock;
@@ -1291,8 +1330,8 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let cavity_ao = mix(1.0, mix(0.68, 1.0, smoothstep(-0.15, 0.55, n.z)), w_rock);
     let shadow = sample_shadow(in.world, n, in.clip.xy) * sample_cloud_shadow_transmittance(in.world, sun_dir);
     var color = eval_pbr(albedo, clamp(roughness, 0.12, 0.96), 0.0, n, v, sun_dir, sun_rad) * shadow;
-    // Stage 3C.2: cut shadowed ambient/hemisphere fill ~30% on terrain (0.88 -> 0.62 floor).
-    let shadow_occ = mix(0.62, 1.0, shadow) * cavity_ao;
+    // Stage 3H: calibrated tropical shadow contrast (0.48 floor keeps shaded sand & palm shadows rich without crushing).
+    let shadow_occ = mix(0.48, 1.0, shadow) * cavity_ao;
     color += eval_ibl_ambient(n, v, albedo, clamp(roughness, 0.12, 0.96), 0.0) * shadow_occ;
     color = apply_aerial_fog(color, in.world);
     return vec4f(color, 1.0);
@@ -1650,7 +1689,7 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
     // Real Screen-Space Reflection of trees, far beach, rocks, Obelisk + real HDR sky/cloud reflection fallback!
     let refl_dir = reflect(-v, n);
     let ssr = trace_water_ssr(world_pos, refl_dir, dims);
-    var sky_refl = post_sky_gradient(vec3f(refl_dir.xy, max(refl_dir.z, 0.02))) * 0.35;
+    var sky_refl = post_sky_gradient(vec3f(refl_dir.xy, max(refl_dir.z, 0.02))) * 0.54;
     // Project distant sky reflection ray into screen space to mirror actual rendered cumulus clouds!
     let sky_clip = post_frame.view_proj * vec4f(world_pos + refl_dir * 90000.0, 1.0);
     if (sky_clip.w > 1.0) {
@@ -1661,11 +1700,11 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
             let s_z = textureLoad(scene_depth_tex, s_px, 0);
             if (s_z <= 1e-6) {
                 let s_hdr = textureSampleLevel(hdr_input, post_sampler, s_uv, 0.0).rgb;
-                sky_refl = s_hdr * 0.40;
+                sky_refl = min(s_hdr, vec3f(1.35)) * 0.52;
             }
         }
     }
-    let refl_col = mix(sky_refl, ssr.rgb * 0.54, ssr.a * 0.86);
+    let refl_col = mix(sky_refl, ssr.rgb * 0.62, ssr.a * 0.84);
 
     // Real underwater seabed refraction with deeper turquoise coastal lagoon absorption!
     let refr_uv = clamp(uv + grad * (0.006 * clamp(water_depth_cm * 0.005, 0.0, 1.0)), vec2f(0.001), vec2f(0.999));
@@ -1673,8 +1712,8 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
     let refr_sample = textureLoad(hdr_input, refr_px, 0);
     let seabed_hdr = select(bg_hdr, refr_sample.rgb, refr_sample.a < 0.5);
 
-    let absorb = exp(-water_depth_cm * vec3f(0.015, 0.0078, 0.0064));
-    let deep_scatter = vec3f(0.016, 0.062, 0.084);
+    let absorb = exp(-water_depth_cm * vec3f(0.015, 0.0074, 0.0054));
+    let deep_scatter = vec3f(0.024, 0.098, 0.148);
     let refr_col = seabed_hdr * absorb + deep_scatter * (vec3f(1.0) - absorb);
 
     let sun_dir = normalize(post_frame.sun_dir_intensity.xyz);
@@ -1685,17 +1724,17 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
     let shadow = post_sample_shadow_water(world_pos) * post_sample_cloud_shadow_transmittance(world_pos, sun_dir);
 
     var shore_foam = 0.0;
-    if (water_depth_cm < 34.0) {
+    if (water_depth_cm < 26.0) {
         let foam_cell = worley_inv(p_m * 3.8 + vec2f(t * 0.16, -t * 0.10));
         let foam_wisp = vnoise_t(p_m * 2.2 - vec2f(t * 0.10, t * 0.07));
-        let shore_mask = smoothstep(32.0, 1.5, water_depth_cm);
-        shore_foam = shore_mask * smoothstep(0.24, 0.72, foam_cell * 0.52 + foam_wisp * 0.48 + shore_mask * 0.34);
+        let shore_mask = smoothstep(24.0, 1.5, water_depth_cm);
+        shore_foam = shore_mask * smoothstep(0.30, 0.78, foam_cell * 0.52 + foam_wisp * 0.48 + shore_mask * 0.28);
     }
-    let foam_col = vec3f(0.84, 0.86, 0.82) * mix(0.64, 1.0, shadow);
+    let foam_col = vec3f(0.80, 0.84, 0.84) * mix(0.64, 1.0, shadow);
 
-    let refl_weight = clamp(0.14 + fresnel * 0.56, 0.14, 0.66);
+    let refl_weight = clamp(0.22 + fresnel * 0.58, 0.22, 0.72);
     var col = mix(refr_col, refl_col, refl_weight) + sun_spec * shadow;
-    col = mix(col, foam_col, shore_foam * 0.74);
+    col = mix(col, foam_col, shore_foam * 0.50);
 
     // Subtle high-frequency wind capillary shimmer (preserves SSR & shoreline SSIM!)
     let micro_cap = vnoise_t(vec2f(p_m.x * 26.0, p_m.y * 8.0) + vec2f(t * 0.4, -t * 0.25));
