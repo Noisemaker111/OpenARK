@@ -38,12 +38,13 @@ use super::{
     SKELETAL_KEY_BIT,
 };
 
-/// Strict per-mesh triangle budget for crisp near-camera Nanite cuts (<= 16_384 tris so all
-/// 328+ Nanite meshes fit comfortably under 384–512 MiB VRAM and <12 ms GPU on an 8 GB GPU).
-const NANITE_NEAR_TRI_BUDGET: usize = 16_384;
+/// Strict per-mesh triangle budget for crisp near-camera Nanite cuts (<= 32_768 tris so foreground
+/// cliffs and hero palms stay crisp while all 328+ Nanite meshes fit under the 512 MiB VRAM cap —
+/// the tight budget below engages once < 25% headroom remains).
+const NANITE_NEAR_TRI_BUDGET: usize = 32_768;
 
 /// Tightened per-mesh near triangle budget once `< 25%` of total Nanite VRAM headroom remains.
-const NANITE_NEAR_TIGHT_TRI_BUDGET: usize = 6_144;
+const NANITE_NEAR_TIGHT_TRI_BUDGET: usize = 12_288;
 
 /// Strict per-mesh triangle budget for distant (`> 95 m`) Nanite far-LOD cuts.
 const NANITE_FAR_TRI_BUDGET: usize = 3_072;
@@ -2746,25 +2747,25 @@ mod tests {
 
         // 2. NaniteVramBudget enforces the hard cap, tightens near triangle budget below 25%
         //    headroom, disables optional far-LOD caching under pressure, and fails closed at cap.
-        let budget = NaniteVramBudget::new(4 * 1024 * 1024); // 4 MiB test budget
+        let budget = NaniteVramBudget::new(16 * 1024 * 1024); // 16 MiB test budget
         assert_eq!(budget.near_tri_budget(), Some(NANITE_NEAR_TRI_BUDGET));
         assert!(budget.allow_far_lod());
 
-        assert!(budget.try_reserve(3_200_000)); // ~23.7% remaining -> tightened budget!
+        assert!(budget.try_reserve(14_680_064)); // 2 MiB (12.5%) remaining -> tightened budget!
         assert_eq!(budget.near_tri_budget(), Some(NANITE_NEAR_TIGHT_TRI_BUDGET));
         assert!(!budget.allow_far_lod());
 
-        assert!(!budget.try_reserve(1_500_000)); // exceeds 4 MiB cap -> rejected without mutating!
-        assert_eq!(budget.used_bytes(), 3_200_000);
+        assert!(!budget.try_reserve(3_000_000)); // exceeds 16 MiB cap -> rejected without mutating!
+        assert_eq!(budget.used_bytes(), 14_680_064);
 
-        assert!(budget.try_reserve(800_000)); // only ~194 KiB left (< 256 KiB floor) -> exhausted!
+        assert!(budget.try_reserve(1_900_000)); // only ~193 KiB left (< 256 KiB floor) -> exhausted!
         assert_eq!(budget.near_tri_budget(), None);
 
-        budget.release(800_000);
-        assert_eq!(budget.used_bytes(), 3_200_000);
+        budget.release(1_900_000);
+        assert_eq!(budget.used_bytes(), 14_680_064);
         budget.reset();
         assert_eq!(budget.used_bytes(), 0);
-        assert_eq!(budget.budget_bytes(), 4 * 1024 * 1024);
+        assert_eq!(budget.budget_bytes(), 16 * 1024 * 1024);
 
         // 3. Budget-fitting ladder climbs from coarse/fine tiers and fails closed to fallback LOD
         //    once total Nanite VRAM is exhausted.
@@ -2878,12 +2879,12 @@ mod tests {
     #[test]
     fn budgeted_328_nanite_meshes_fit_within_512mib_vram_with_zero_fallbacks() {
         assert!(
-            NANITE_NEAR_TRI_BUDGET <= 16_384,
-            "near Nanite budget must be <= 16,384 tris (got {NANITE_NEAR_TRI_BUDGET})"
+            NANITE_NEAR_TRI_BUDGET <= 32_768,
+            "near Nanite budget must be <= 32,768 tris (got {NANITE_NEAR_TRI_BUDGET})"
         );
         assert!(
-            NANITE_NEAR_TIGHT_TRI_BUDGET <= 6_144,
-            "tight Nanite budget must be <= 6,144 tris (got {NANITE_NEAR_TIGHT_TRI_BUDGET})"
+            NANITE_NEAR_TIGHT_TRI_BUDGET <= 12_288,
+            "tight Nanite budget must be <= 12,288 tris (got {NANITE_NEAR_TIGHT_TRI_BUDGET})"
         );
         assert!(
             NANITE_FAR_TRI_BUDGET <= 3_072,
@@ -2927,7 +2928,7 @@ mod tests {
             cap_bytes
         );
         assert!(
-            total_near_tris <= 5_400_000,
+            total_near_tris <= 9_000_000,
             "total scene near tris ({total_near_tris}) must be far below old 12.1M blowup"
         );
     }
@@ -3112,7 +3113,7 @@ mod tests {
             0,
             true,
             0.5,
-            16_384,
+            NANITE_NEAR_TRI_BUDGET,
             512 * 1024 * 1024,
             NANITE_NEAR_ERROR_LADDER,
             false,
@@ -3123,7 +3124,7 @@ mod tests {
             "decode_nanite_within_budget must strictly reject meshes exceeding tri_budget"
         );
 
-        // When the decoder honors tri_budget (14,000 <= 16,384), it is accepted immediately on attempt 1!
+        // When the decoder honors tri_budget (14,000 <= NANITE_NEAR_TRI_BUDGET), it is accepted immediately on attempt 1!
         let mut calls = 0usize;
         let (accepted_opt, used_io) = decode_nanite_within_budget(
             &empty_mem,
@@ -3131,7 +3132,7 @@ mod tests {
             0,
             true,
             0.5,
-            16_384,
+            NANITE_NEAR_TRI_BUDGET,
             512 * 1024 * 1024,
             NANITE_NEAR_ERROR_LADDER,
             false,
