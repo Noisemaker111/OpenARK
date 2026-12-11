@@ -80,16 +80,22 @@ export function rawPubHex(pubKey: ReturnType<typeof createPublicKey>): string {
 }
 
 export function loadSigningKey(): SigningKeyPair & { pubHex: string } {
-  if (!existsSync(keyPath)) {
-    die(`no signing key at ${keyPath}. Run: bun tools/publish-client-dll.ts --init-key`);
+  const envPem = process.env.ARK_SIGNING_KEY_PEM?.trim();
+  let pem: string;
+  if (envPem) {
+    pem = envPem;
+  } else if (existsSync(keyPath)) {
+    pem = readFileSync(keyPath, "utf8");
+  } else {
+    die(`no signing key in ARK_SIGNING_KEY_PEM or at ${keyPath}. Run: bun tools/publish-client-dll.ts --init-key`);
   }
-  const priv = createPrivateKey(readFileSync(keyPath, "utf8"));
+  const priv = createPrivateKey(pem);
   const pub = createPublicKey(priv);
   const pubHex = rawPubHex(pub);
   if (existsSync(pubKeyFile)) {
     const baked = readFileSync(pubKeyFile, "utf8").trim().toLowerCase();
     if (baked !== pubHex) {
-      die(`local key pubkey (${pubHex}) != baked crates/ark-loader/signing-pubkey.txt (${baked})`);
+      die(`signing key pubkey (${pubHex}) != baked crates/ark-loader/signing-pubkey.txt (${baked})`);
     }
   }
   return { priv, pub, pubHex };

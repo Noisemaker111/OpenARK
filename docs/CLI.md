@@ -16,6 +16,8 @@ remain responsible for their engine-specific operations.
 | Run a guarded ASA capture | `openark prove --capture-d3d12 --rt-readback` |
 | Check a saved parity audit with E010 | `openark parity audit.json --native-png native.png --vulkan-png vulkan.png --json` |
 | Preview a shipping invocation without running it | `openark ship --engine=ase --dry-run` |
+| Cut a new `OpenARK.exe` GitHub Release from clean `main` | `openark release --bump minor` (or `--bump patch`) |
+| Build & prove standalone `OpenARK.exe` locally | `openark patcher --build-payloads` |
 | See repeated agent tool use | `openark usage --since 6h` |
 | See where agent wall time went | `openark timeacct --since 24h` |
 

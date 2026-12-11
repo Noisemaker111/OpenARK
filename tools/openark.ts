@@ -4,6 +4,7 @@ import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cmdHandoff, handoffUsage } from "./openark-handoff";
+import { cmdRelease, releaseUsage } from "./openark-release";
 
 // ---------- symbols ----------
 
@@ -446,10 +447,10 @@ export const REGISTRY: Delegation[] = [
   { name: "ram", group: "server", blurb: "server RAM audit + heap profiles", script: { ark: "tools/ram-audit.ts" } },
   { name: "issues", group: "server", blurb: "structured issue ledger + log scanner", script: { asa: "tools/issues.ts" } },
   // package & install
-  { name: "thin", group: "package", blurb: "thin-client installer: pack/setup (asa or ase)", script: { asa: "tools/install-thin.ts", ark: "tools/install-ase-thin.ts" } },
-  { name: "patcher", group: "package", blurb: "ark-patcher packager + release zip", script: { asa: "tools/pack-patcher.ts" } },
+  { name: "thin", group: "package", blurb: "legacy thin-client helper (end users install via OpenARK.exe)", script: { asa: "tools/install-thin.ts", ark: "tools/install-ase-thin.ts" } },
+  { name: "patcher", group: "package", blurb: "build self-contained OpenARK.exe + empty-folder E2E proof", script: { asa: "tools/pack-patcher.ts" } },
   { name: "live", group: "package", blurb: "ark-live hot-reload/mod-sync packager + prover", script: { asa: "tools/pack-live.ts" } },
-  { name: "publish-dll", group: "package", blurb: "sign + publish client loader/payload DLLs", script: { ark: "tools/publish-client-dll.ts" } },
+  { name: "publish-dll", group: "package", blurb: "Ed25519-sign ASE payload DLLs (local/CI signing helper)", script: { ark: "tools/publish-client-dll.ts" } },
   { name: "seed", group: "package", blurb: "ASE thin seed (minimal Steam depot fetch)", script: { ark: "tools/ase-thin-seed.ts" } },
   // data & binaries
   { name: "assets", group: "data", blurb: "cooked asset catalog/search/export", script: { ark: "tools/ark-assets.ts" } },
@@ -475,6 +476,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   verify: { blurb: "remote cargo test (+xwin) for one crate, summary only", usage: "openark verify <crate|path> [--engine=asa|ase] [--xwin] [--local] [--dry-run] [--json]" },
   search: { blurb: "capped regex search over repo files (one dialect for rg/grep/Select-String)", usage: "openark search <pattern> [path...] [--max=N] [--files] [--json]" },
   env: { blurb: "local + compute + GPU (+ optional dev-box) environment facts, one call", usage: "openark env [--remote] [--json]" },
+  release: { blurb: "trigger GitHub Release workflow for OpenARK.exe (clean main == origin/main)", usage: releaseUsage },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -805,7 +807,7 @@ export function suiteHelp(): string {
 
 const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
-  search: ["--max", "--files"], env: ["--remote"],
+  search: ["--max", "--files"], env: ["--remote"], release: ["--bump"],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -851,10 +853,10 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && cmd !== "handoff" && cmd !== "verify") {
+  if (dryRun && cmd !== "handoff" && cmd !== "verify" && cmd !== "release") {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
-  if (cmd !== "handoff") {
+  if (cmd !== "handoff" && cmd !== "release") {
     for (const arg of rest) {
       if (!arg.startsWith("--") || arg === "--json") continue;
       const max = /^--max=[1-9]\d*$/.test(arg) && internalFlags[cmd]?.includes("--max");
@@ -894,6 +896,8 @@ export async function main(argv: string[]): Promise<number> {
       return cmdSearch(rest);
     case "env":
       return cmdEnv(rest);
+    case "release":
+      return cmdRelease(rest, process.cwd());
   }
   return commandError(`missing command handler for ${cmd}`, json);
 }

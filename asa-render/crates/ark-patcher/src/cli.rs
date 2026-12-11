@@ -1,8 +1,12 @@
-// cli.rs — Scriptable CLI mode (`--cli`, `status`, `install`, `uninstall`) sharing 100% of `patcher.rs`.
+// cli.rs — Scriptable CLI mode (`--cli`, `status`, `install`, `uninstall`, `update`) sharing 100% of `patcher.rs`.
 
 use crate::bootstrap::format_compact_size;
 use crate::game::{Game, PatchModule};
-use crate::patcher::{PatcherConfig, inspect_status, install_modules, uninstall_modules};
+use crate::patcher::{
+    PATCHER_VERSION, PatcherConfig, inspect_status, install_modules, refresh_installed_payloads,
+    uninstall_modules,
+};
+use crate::updater::{UpdateStatus, check_and_apply_self_update};
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +27,8 @@ pub struct GuiLaunchArgs {
     pub stream_origin_url: Option<String>,
     pub screenshot_path: Option<PathBuf>,
     pub steam_running_override: Option<bool>,
+    pub no_update: bool,
+    pub post_update_from: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +36,7 @@ pub enum CliAction {
     Status,
     Install(Vec<PatchModule>),
     Uninstall(Vec<PatchModule>),
+    Update,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,18 +50,20 @@ pub struct CliCommand {
     pub payload_dir: Option<PathBuf>,
     pub stream_origin_url: Option<String>,
     pub steam_running_override: Option<bool>,
+    pub post_update_from: Option<String>,
 }
 
 pub const USAGE: &str = "\
-ark-patcher — Single-binary patcher for ARK: Survival Ascended (ASA) & ARK: Survival Evolved (ASE)
+OpenARK — Self-contained companion app for ARK: Survival Ascended (ASA) & ARK: Survival Evolved (ASE)
 
 GUI MODE (default when launched with no subcommand):
-  ark-patcher.exe [--game asa|ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--screenshot <png>]
+  OpenARK.exe [--game asa|ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--no-update] [--screenshot <png>]
 
 CLI MODE:
-  ark-patcher.exe [--cli] status    --game asa|ase [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--json]
-  ark-patcher.exe [--cli] install   --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--stream-url <url>] [--steam-root <dir>] [--game-dir <dir>] [--payload-dir <dir>] [--json]
-  ark-patcher.exe [--cli] uninstall --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--steam-root <dir>] [--game-dir <dir>] [--json]
+  OpenARK.exe [--cli] status    --game asa|ase [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--json]
+  OpenARK.exe [--cli] install   --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--stream-url <url>] [--steam-root <dir>] [--game-dir <dir>] [--json]
+  OpenARK.exe [--cli] uninstall --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--steam-root <dir>] [--game-dir <dir>] [--json]
+  OpenARK.exe [--cli] update    [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--json]
 ";
 
 pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
@@ -65,6 +74,8 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
     let mut stream = false;
     let mut all = false;
     let mut json = false;
+    let mut no_update = false;
+    let mut post_update_from: Option<String> = None;
     let mut steam_root: Option<PathBuf> = None;
     let mut game_dir: Option<PathBuf> = None;
     let mut stream_dir: Option<PathBuf> = None;
@@ -87,7 +98,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             "-h" | "--help" | "help" => return Ok(LaunchMode::Help),
             "-V" | "--version" => return Ok(LaunchMode::Version),
             "--cli" => is_cli = true,
-            "status" | "install" | "uninstall" => {
+            "status" | "install" | "uninstall" | "update" => {
                 is_cli = true;
                 if subcmd.is_some() {
                     return Err(format!("Unexpected extra command '{a}'"));
@@ -103,6 +114,8 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             "--stream" => stream = true,
             "--all" => all = true,
             "--json" => json = true,
+            "--no-update" => no_update = true,
+            "--post-update-from" => post_update_from = Some(next_val(&mut i, "--post-update-from")?),
             "--steam-root" => steam_root = Some(PathBuf::from(next_val(&mut i, "--steam-root")?)),
             "--game-dir" => game_dir = Some(PathBuf::from(next_val(&mut i, "--game-dir")?)),
             "--stream-dir" => stream_dir = Some(PathBuf::from(next_val(&mut i, "--stream-dir")?)),
@@ -130,6 +143,8 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             stream_origin_url,
             screenshot_path,
             steam_running_override,
+            no_update,
+            post_update_from,
         }));
     }
 
@@ -156,6 +171,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             }
             CliAction::Uninstall(modules)
         }
+        "update" => CliAction::Update,
         other => return Err(format!("Unknown subcommand '{other}'")),
     };
 
@@ -169,7 +185,43 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
         payload_dir,
         stream_origin_url,
         steam_running_override,
+        post_update_from,
     }))
+}
+
+fn build_post_update_cli_args(cmd: &CliCommand) -> Vec<String> {
+    let mut args = vec![
+        "update".to_string(),
+        "--post-update-from".to_string(),
+        PATCHER_VERSION.to_string(),
+    ];
+    if let Some(p) = &cmd.steam_root {
+        args.push("--steam-root".to_string());
+        args.push(p.display().to_string());
+    }
+    if let Some(p) = &cmd.game_dir {
+        args.push("--game-dir".to_string());
+        args.push(p.display().to_string());
+    }
+    if let Some(p) = &cmd.stream_dir {
+        args.push("--stream-dir".to_string());
+        args.push(p.display().to_string());
+    }
+    if let Some(p) = &cmd.payload_dir {
+        args.push("--payload-dir".to_string());
+        args.push(p.display().to_string());
+    }
+    if let Some(running) = cmd.steam_running_override {
+        args.push(if running {
+            "--simulate-steam-running".to_string()
+        } else {
+            "--simulate-steam-stopped".to_string()
+        });
+    }
+    if cmd.json {
+        args.push("--json".to_string());
+    }
+    args
 }
 
 pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
@@ -182,9 +234,78 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
         cache_mb: None,
         ram_mb: None,
         steam_running_override: cmd.steam_running_override,
+        ase_signing_pubkey_override: None,
     };
 
     match &cmd.action {
+        CliAction::Update => {
+            if let Some(prev) = &cmd.post_update_from {
+                let refreshed = refresh_installed_payloads(&cfg);
+                if cmd.json {
+                    let doc = serde_json::json!({
+                        "status": "updated",
+                        "previous_version": prev,
+                        "current_version": PATCHER_VERSION,
+                        "relaunched": true,
+                        "refreshed": refreshed,
+                    });
+                    return serde_json::to_string_pretty(&doc).map_err(|e| e.to_string());
+                }
+                let mut out = format!("Updated OpenARK {prev} -> {PATCHER_VERSION}");
+                for item in &refreshed {
+                    if let Some(err) = &item.error {
+                        out.push_str(&format!(
+                            "\n  Refresh warning ({} {}): {err}",
+                            item.game.short_label(),
+                            item.module.id()
+                        ));
+                    } else {
+                        out.push_str(&format!(
+                            "\n  Refreshed {} {} ({} -> {}, {} file(s))",
+                            item.game.short_label(),
+                            item.module.id(),
+                            item.previous_version,
+                            item.new_version,
+                            item.files_written.len()
+                        ));
+                    }
+                }
+                return Ok(out);
+            }
+
+            let current_exe = std::env::current_exe()
+                .map_err(|e| format!("Failed locating current executable: {e}"))?;
+            let relaunch_args = build_post_update_cli_args(cmd);
+            let rep = check_and_apply_self_update(
+                &current_exe,
+                PATCHER_VERSION,
+                &relaunch_args,
+                true,
+                true,
+            )?;
+
+            if rep.status == UpdateStatus::Updated {
+                // Relaunched child already printed its own report to stdout.
+                return Ok(String::new());
+            }
+
+            let refreshed = refresh_installed_payloads(&cfg);
+            if cmd.json {
+                let doc = serde_json::json!({
+                    "status": "up-to-date",
+                    "current_version": PATCHER_VERSION,
+                    "latest_version": rep.latest_version,
+                    "relaunched": false,
+                    "refreshed": refreshed,
+                });
+                serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())
+            } else {
+                Ok(format!(
+                    "OpenARK {PATCHER_VERSION} is up to date (latest: {}).",
+                    rep.latest_version
+                ))
+            }
+        }
         CliAction::Status => {
             let st = inspect_status(&cfg, cmd.game);
             if cmd.json {

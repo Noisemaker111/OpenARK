@@ -1,0 +1,161 @@
+name: Release
+# One button: Actions > Release > Run workflow, on main (or `openark release --bump minor|patch`).
+# Numbers vX.Y.Z from the last v* tag (first release: 0.1.0), gates the commit with root `bun run check`
+# and `ark-patcher` cargo tests, builds all ASA + ASE payloads from source, Ed25519-signs the ASE payload,
+# embeds every payload into a single self-contained `OpenARK.exe`, proves `OpenARK.exe` in an empty folder
+# against an isolated temp Steam tree, and on `main` only tags the exact commit and publishes a GitHub
+# Release whose assets are strictly `OpenARK.exe` and `OpenARK.exe.sha256`.
+# Run on any other branch, it is a rehearsal that skips tagging and publishing.
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "minor: new things people can do. patch: fixes only."
+        type: choice
+        options: [minor, patch]
+        default: minor
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            asa-render/client
+            asa-render/client-stream
+            ark-render
+            asa-render/crates/ark-patcher
+
+      - name: Number this release
+        id: ver
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          last=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
+          if [ -z "$last" ]; then
+            version="0.1.0"
+          else
+            IFS=. read -r major minor patch <<< "${last#v}"
+            if [ "$BUMP" = "patch" ]; then
+              patch=$((patch + 1))
+            else
+              minor=$((minor + 1))
+              patch=0
+            fi
+            version="$major.$minor.$patch"
+          fi
+          if git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version already exists"
+            exit 1
+          fi
+          previous=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName 2>/dev/null || true)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "previous=$previous" >> "$GITHUB_OUTPUT"
+          echo "Releasing OpenARK v$version (notes since ${previous:-the first commit})"
+
+      - name: Gate — root bun run check
+        shell: bash
+        run: bun run check
+
+      - name: Gate — ark-patcher cargo tests
+        shell: bash
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo test --manifest-path asa-render/crates/ark-patcher/Cargo.toml
+
+      - name: Build self-contained OpenARK.exe and prove in an empty folder
+        shell: bash
+        env:
+          ARK_SIGNING_KEY_PEM: ${{ secrets.ARK_SIGNING_KEY_PEM }}
+          ARK_USE_GENERATED_BINDINGS: "1"
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/openark-release"
+          bun asa-render/tools/pack-patcher.ts \
+            --build-payloads \
+            --require-all-payloads \
+            --version "$VERSION" \
+            --out "$out"
+          ls -la "$out"
+          count=$(find "$out" -maxdepth 1 -type f | wc -l)
+          if [ "$count" -ne 2 ]; then
+            echo "Expected exactly 2 release files (OpenARK.exe + OpenARK.exe.sha256), found $count"
+            exit 1
+          fi
+          (cd "$out" && sha256sum -c OpenARK.exe.sha256)
+
+      - name: Upload OpenARK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenARK-v${{ steps.ver.outputs.version }}
+          path: |
+            ${{ runner.temp }}/openark-release/OpenARK.exe
+            ${{ runner.temp }}/openark-release/OpenARK.exe.sha256
+          if-no-files-found: error
+
+      - name: Generate release notes from merged PRs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          PREVIOUS: ${{ steps.ver.outputs.previous }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          args=(-f tag_name="v$VERSION" -f target_commitish="$GITHUB_SHA")
+          if [ -n "$PREVIOUS" ]; then
+            args+=(-f previous_tag_name="$PREVIOUS")
+          fi
+          {
+            echo "Download **OpenARK.exe** and double-click to install, update, or remove OpenARK for ASA and ASE."
+            echo
+            gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body
+          } > "$notes"
+          echo "NOTES=$notes" >> "$GITHUB_ENV"
+          cat "$notes"
+
+      - name: Rehearsal, not published
+        if: github.ref != 'refs/heads/main'
+        shell: bash
+        run: |
+          echo "Rehearsal passed for OpenARK v${{ steps.ver.outputs.version }} from $GITHUB_REF_NAME; only a run on main tags and publishes."
+
+      - name: Tag and publish GitHub Release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/openark-release"
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --latest \
+            --title "OpenARK v$VERSION" \
+            --notes-file "$NOTES" \
+            "$out/OpenARK.exe" \
+            "$out/OpenARK.exe.sha256"

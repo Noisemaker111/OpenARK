@@ -41,7 +41,7 @@ bun tools/manifest.ts                                      # Refresh .asaindex, 
 cargo run --release -p ark-sdk-gen [-- --check]            # Regenerate/verify typed crates/asa-sdk
 bun tools/ship.ts [--client] [--server] [--dry-run]        # Live hot-shipper (zero restart)
 bun tools/grind.ts report|server|client [--diff]           # 6-cell perf matrix ledger & runner
-bun tools/pack-patcher.ts                                  # Build standalone ark-patcher Win64 release zip (0 game files)
+bun tools/pack-patcher.ts --build-payloads                 # Build self-contained OpenARK.exe + empty-folder E2E proof (0 game files)
 bun client/crates/asa-client-prof/prove-renderer.ts --capture-d3d12 --rt-readback # Capture live UE5 DXIL shaders & pass RTs
 ```
 
