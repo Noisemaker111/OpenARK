@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const cwd = fileURLToPath(new URL("../", import.meta.url));
 const commands = [[
-  process.execPath, "test", "asa-render/tools/openark.test.ts", "asa-render/tools/usage.test.ts",
+  process.execPath, "test", "tools/openark.test.ts", "asa-render/tools/usage.test.ts",
   "ark-render/tools/worktree-setup.test.ts",
 ]];
 const repoCheck = Bun.which("repo-check");

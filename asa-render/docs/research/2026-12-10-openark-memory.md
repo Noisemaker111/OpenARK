@@ -24,7 +24,7 @@ saved HEAD and flags changed track scope or HEAD. A brief carries references
 to authoritative evidence. A checkout match alone does not verify that
 evidence, and uncommitted changes can exist at the same HEAD.
 
-See [Start or resume a track](../OPENARK_CLI.md#start-or-resume-a-track) for the workflow.
+See [Start or resume a track](../../../docs/CLI.md#start-or-resume-a-track) for the workflow.
 
 ## Verification
 
