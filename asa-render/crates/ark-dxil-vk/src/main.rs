@@ -1,10 +1,19 @@
 //! `ark-dxil-vk` CLI:
-//! - `translate <input.dxil|dir> --out <dir> [--validate] [--optimize[=size|perf]] [--cache-dir <dir>] [--bindless] [--summary-out <path>]`
-//! - `difftest [--icd <path>] [--json]`
+//! - `translate <input.dxil|dir> --out <spv-dir> [--validate] [--optimize[=size|perf]] [--cache-dir <dir>] [--bindless] [--summary-out <path>] [--json-out <path>]`
+//! - `batch` is an alias for `translate` (the batch translator).
+//! - `inspect <input.dxil> [--out <path>] [--json-out <path>]` — translate one shader in memory and emit its reflection JSON.
+//! - `difftest [--icd <path>] [--json] [--optimize] [--out <path>]`
+//!
+//! `--out <path>` on `difftest`/`inspect` (and `--json-out`/`--summary-out` on
+//! `translate`, whose `--out` is the SPIR-V output directory) writes the JSON
+//! report atomically (tmp + rename, parent dirs created) so native
+//! dxil-spirv/Mesa/driver stdout chatter can never corrupt machine-readable
+//! output. Stdout output is unchanged when the file flag is omitted.
 
 use std::collections::BTreeMap;
 use std::env;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -69,7 +78,8 @@ fn main() -> ExitCode {
     }
 
     match args[0].as_str() {
-        "translate" => run_translate_cmd(&args[1..]),
+        "translate" | "batch" => run_translate_cmd(&args[1..]),
+        "inspect" => run_inspect_cmd(&args[1..]),
         "difftest" => run_difftest_cmd(&args[1..]),
         other => {
             eprintln!("unknown subcommand `{other}`");
@@ -85,8 +95,10 @@ fn print_usage() {
         "ark-dxil-vk (VKD3D-Proton dxil-spirv {maj}.{min}.{pat})\n\
          \n\
          Usage:\n\
-           ark-dxil-vk translate <input.dxil|dir> --out <dir> [--validate] [--optimize[=size|perf]] [--cache-dir <dir>] [--bindless] [--summary-out <path>]\n\
-           ark-dxil-vk difftest [--icd <path>] [--json] [--optimize]"
+           ark-dxil-vk translate <input.dxil|dir> --out <spv-dir> [--validate] [--optimize[=size|perf]] [--cache-dir <dir>] [--bindless] [--summary-out <path>] [--json-out <path>]\n\
+           ark-dxil-vk batch <input.dxil|dir> --out <spv-dir> [...]  (alias for translate)\n\
+           ark-dxil-vk inspect <input.dxil> [--out <path>] [--json-out <path>]\n\
+           ark-dxil-vk difftest [--icd <path>] [--json] [--optimize] [--out <path>]"
     );
 }
 
@@ -119,13 +131,45 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
                 }
                 cache_dir = Some(PathBuf::from(&args[i]));
             }
-            "--summary-out" => {
+            "--summary-out" | "--json-out" => {
+                let flag = args[i].clone();
                 i += 1;
                 if i >= args.len() {
-                    eprintln!("--summary-out requires a file path");
+                    eprintln!("{flag} requires a file path");
                     return ExitCode::from(2);
                 }
-                summary_out = Some(PathBuf::from(&args[i]));
+                let next = PathBuf::from(&args[i]);
+                if let Some(existing) = &summary_out {
+                    if *existing != next {
+                        eprintln!(
+                            "conflicting {flag} {} (already set to {})",
+                            next.display(),
+                            existing.display()
+                        );
+                        return ExitCode::from(2);
+                    }
+                }
+                summary_out = Some(next);
+            }
+            flag if flag.starts_with("--summary-out=") || flag.starts_with("--json-out=") => {
+                let value = flag.split_once('=').map(|(_, v)| v).unwrap_or_default();
+                if value.is_empty() {
+                    eprintln!("{flag} requires a file path");
+                    return ExitCode::from(2);
+                }
+                let next = PathBuf::from(value);
+                if let Some(existing) = &summary_out {
+                    if *existing != next {
+                        eprintln!(
+                            "conflicting {} {} (already set to {})",
+                            flag.split('=').next().unwrap_or("--json-out"),
+                            next.display(),
+                            existing.display()
+                        );
+                        return ExitCode::from(2);
+                    }
+                }
+                summary_out = Some(next);
             }
             "--validate" => validate = true,
             "--optimize" => opt_level = Some(OptLevel::Size),
@@ -422,7 +466,7 @@ fn run_translate_cmd(args: &[String]) -> ExitCode {
 
     let json = serde_json::to_string_pretty(&summary).expect("serialize BatchTranslateSummary");
     let summary_path = summary_out.unwrap_or_else(|| out_dir.join("summary.json"));
-    if let Err(e) = fs::write(&summary_path, &json) {
+    if let Err(e) = write_json_atomic(&summary_path, &json) {
         eprintln!("failed to write summary {}: {e}", summary_path.display());
         return ExitCode::FAILURE;
     }
@@ -464,8 +508,169 @@ fn walk_shader_dir(dir: &Path, out: &mut Vec<PathBuf>) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Write `contents` to `path` atomically: create parent dirs, write a
+/// uniquely-named tmp file in the same directory, then rename over the
+/// destination. Readers only ever see the old complete file or the new
+/// complete file — never a torn write — and the tmp file is removed on error.
+fn write_json_atomic(path: &Path, contents: &str) -> std::io::Result<()> {
+    let parent = path.parent().unwrap_or_else(|| Path::new(""));
+    if !parent.as_os_str().is_empty() {
+        fs::create_dir_all(parent)?;
+    }
+    let file_name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "report.json".to_string());
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let tmp_name = format!(".{file_name}.{}.{nanos}.tmp", std::process::id());
+    let tmp_path = parent.join(&tmp_name);
+
+    let write_result = (|| {
+        let mut tmp = fs::File::create(&tmp_path)?;
+        tmp.write_all(contents.as_bytes())?;
+        if !contents.ends_with('\n') {
+            tmp.write_all(b"\n")?;
+        }
+        tmp.sync_all()?;
+        drop(tmp);
+        fs::rename(&tmp_path, path)
+    })();
+    if let Err(e) = write_result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e);
+    }
+    Ok(())
+}
+
+#[derive(Debug, Serialize)]
+struct InspectReport {
+    backend: String,
+    dxil_spirv_version: String,
+    input_path: String,
+    sha256: Option<String>,
+    status: String,
+    error: Option<String>,
+    shader: Option<ark_dxil_vk::translator::TranslatedShader>,
+}
+
+fn run_inspect_cmd(args: &[String]) -> ExitCode {
+    let mut input: Option<PathBuf> = None;
+    let mut out_path: Option<PathBuf> = None;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "--out" | "--json-out" => {
+                let flag = args[i].clone();
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("{flag} requires a file path");
+                    return ExitCode::from(2);
+                }
+                out_path = Some(PathBuf::from(&args[i]));
+            }
+            flag if flag.starts_with("--out=") || flag.starts_with("--json-out=") => {
+                let value = flag.split_once('=').map(|(_, v)| v).unwrap_or_default();
+                if value.is_empty() {
+                    eprintln!("{flag} requires a file path");
+                    return ExitCode::from(2);
+                }
+                out_path = Some(PathBuf::from(value));
+            }
+            "-h" | "--help" => {
+                println!(
+                    "Usage: ark-dxil-vk inspect <input.dxil> [--out <path>] [--json-out <path>]"
+                );
+                return ExitCode::SUCCESS;
+            }
+            flag if flag.starts_with('-') => {
+                eprintln!("unknown inspect flag `{flag}`");
+                return ExitCode::from(2);
+            }
+            positional => {
+                if input.is_none() {
+                    input = Some(PathBuf::from(positional));
+                } else {
+                    eprintln!("unexpected extra positional argument `{positional}`");
+                    return ExitCode::from(2);
+                }
+            }
+        }
+        i += 1;
+    }
+
+    let Some(input) = input else {
+        eprintln!("inspect requires <input.dxil>");
+        return ExitCode::from(2);
+    };
+
+    let (maj, min, pat) = dxil_spirv_version();
+    let version = format!("{maj}.{min}.{pat}");
+    let (report, code) = match fs::read(&input) {
+        Ok(bytes) => {
+            let sha = ark_dxil_vk::dxil_container::sha256_hex(&bytes);
+            match translate_dxil(&bytes, &TranslateOptions::default()) {
+                Ok(shader) => (
+                    InspectReport {
+                        backend: "vkd3d-proton/dxil-spirv-c".to_string(),
+                        dxil_spirv_version: version,
+                        input_path: input.display().to_string(),
+                        sha256: Some(sha),
+                        status: "ok".to_string(),
+                        error: None,
+                        shader: Some(shader),
+                    },
+                    ExitCode::SUCCESS,
+                ),
+                Err(e) => (
+                    InspectReport {
+                        backend: "vkd3d-proton/dxil-spirv-c".to_string(),
+                        dxil_spirv_version: version,
+                        input_path: input.display().to_string(),
+                        sha256: Some(sha),
+                        status: "translate_error".to_string(),
+                        error: Some(e.to_string()),
+                        shader: None,
+                    },
+                    ExitCode::FAILURE,
+                ),
+            }
+        }
+        Err(e) => (
+            InspectReport {
+                backend: "vkd3d-proton/dxil-spirv-c".to_string(),
+                dxil_spirv_version: version,
+                input_path: input.display().to_string(),
+                sha256: None,
+                status: "read_error".to_string(),
+                error: Some(e.to_string()),
+                shader: None,
+            },
+            ExitCode::FAILURE,
+        ),
+    };
+
+    let json = serde_json::to_string_pretty(&report).expect("serialize InspectReport");
+    if let Some(path) = &out_path {
+        if let Err(e) = write_json_atomic(path, &json) {
+            eprintln!("failed to write inspect report {}: {e}", path.display());
+            return ExitCode::FAILURE;
+        }
+        if code != ExitCode::SUCCESS {
+            println!("{json}");
+        }
+    } else {
+        println!("{json}");
+    }
+    code
+}
+
 fn run_difftest_cmd(args: &[String]) -> ExitCode {
     let mut icd: Option<PathBuf> = None;
+    let mut json_path: Option<PathBuf> = None;
     let mut json_mode = false;
     let mut optimized = false;
 
@@ -482,6 +687,23 @@ fn run_difftest_cmd(args: &[String]) -> ExitCode {
             }
             "--json" => json_mode = true,
             "--optimize" => optimized = true,
+            "--out" | "--json-out" => {
+                let flag = args[i].clone();
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("{flag} requires a file path");
+                    return ExitCode::from(2);
+                }
+                json_path = Some(PathBuf::from(&args[i]));
+            }
+            flag if flag.starts_with("--out=") || flag.starts_with("--json-out=") => {
+                let value = flag.split_once('=').map(|(_, v)| v).unwrap_or_default();
+                if value.is_empty() {
+                    eprintln!("{flag} requires a file path");
+                    return ExitCode::from(2);
+                }
+                json_path = Some(PathBuf::from(value));
+            }
             flag => {
                 eprintln!("unknown difftest flag `{flag}`");
                 return ExitCode::from(2);
@@ -497,11 +719,28 @@ fn run_difftest_cmd(args: &[String]) -> ExitCode {
     };
     match result {
         Ok(report) => {
+            // Write the machine-readable report to --out first, atomically,
+            // so native stdout chatter can never corrupt or truncate it.
+            let report_json = if json_mode || json_path.is_some() {
+                let json =
+                    serde_json::to_string_pretty(&report).expect("serialize DifftestReport");
+                if let Some(path) = &json_path {
+                    if let Err(e) = write_json_atomic(path, &json) {
+                        eprintln!(
+                            "failed to write difftest report {}: {e}",
+                            path.display()
+                        );
+                        return ExitCode::FAILURE;
+                    }
+                }
+                Some(json)
+            } else {
+                None
+            };
             if json_mode {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&report).expect("serialize DifftestReport")
-                );
+                if let Some(json) = &report_json {
+                    println!("{json}");
+                }
             } else {
                 println!(
                     "ark-dxil-vk difftest: {} (Vulkan {}, subgroup_size={}, mesh_shader={})",
@@ -532,5 +771,64 @@ fn run_difftest_cmd(args: &[String]) -> ExitCode {
             eprintln!("difftest error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        env::temp_dir().join(format!(
+            "ark-dxil-vk-atomic-test-{name}-{}-{nanos}",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn write_json_atomic_creates_parent_dirs_and_writes_complete_json() {
+        let dir = scratch_dir("parent");
+        let path = dir.join("nested/deeper/report.json");
+        write_json_atomic(&path, "{\"ok\":true}").expect("atomic write");
+        let content = fs::read_to_string(&path).expect("report readable");
+        assert_eq!(content, "{\"ok\":true}\n");
+        let mut names: Vec<String> = fs::read_dir(path.parent().unwrap())
+            .unwrap()
+            .filter_map(|e| e.ok().map(|de| de.file_name().to_string_lossy().into_owned()))
+            .collect();
+        names.sort();
+        assert_eq!(names, vec!["report.json".to_string()], "no tmp residue");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_json_atomic_overwrites_existing_destination() {
+        let dir = scratch_dir("overwrite");
+        let path = dir.join("report.json");
+        write_json_atomic(&path, "{\"v\":1}").expect("first write");
+        write_json_atomic(&path, "{\"v\":2}").expect("second write");
+        let content = fs::read_to_string(&path).expect("report readable");
+        assert_eq!(content, "{\"v\":2}\n");
+        let leftovers: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|de| de.file_name().to_string_lossy().ends_with(".tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "tmp residue: {leftovers:?}");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn write_json_atomic_preserves_existing_trailing_newline() {
+        let dir = scratch_dir("newline");
+        let path = dir.join("report.json");
+        write_json_atomic(&path, "{\"v\":3}\n").expect("write");
+        let content = fs::read_to_string(&path).expect("report readable");
+        assert_eq!(content, "{\"v\":3}\n");
+        let _ = fs::remove_dir_all(&dir);
     }
 }
