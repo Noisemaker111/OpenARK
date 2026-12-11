@@ -12,10 +12,11 @@
 
 | Module | Responsibility |
 | --- | --- |
-| [`src/lib.rs`](../crates/ark-swapchain-interop/src/lib.rs) | `AdapterLuid`, `InteropFormat` (`DXGI_FORMAT` ↔ `vk::Format`), RAII `OwnedWin32Handle` (`CloseHandle` + live handle leak counter), 56-byte `SlateCompositeHandoff` (binary-identical to `ark_vk_renderer::scene_abi::SlateCompositeDesc`), `InteropError` |
+| [`src/lib.rs`](../crates/ark-swapchain-interop/src/lib.rs) | `AdapterLuid`, `InteropFormat` (`DXGI_FORMAT` ↔ `vk::Format`), expanded `dxgi_format` constants, RAII `OwnedWin32Handle` (`CloseHandle` + live handle leak counter), 56-byte `SlateCompositeHandoff`, `InteropError`, and generic resource-import re-exports |
 | [`src/d3d12_export.rs`](../crates/ark-swapchain-interop/src/d3d12_export.rs) | D3D12 alpha-cleared `R8G8B8A8_UNORM` Slate overlay (`D3D12_HEAP_FLAG_SHARED` + `ALLOW_SIMULTANEOUS_ACCESS`), swapchain backbuffer exporter (direct `CreateSharedHandle` with automatic shared proxy RT fallback for non-shared flip-model backbuffers), shared `ID3D12Fence` timeline handle exporter, and headless D3D12 test context |
+| [`src/d3d12_resource_import.rs`](../crates/ark-swapchain-interop/src/d3d12_resource_import.rs) | Generic zero-copy D3D12 → Vulkan 1.3 GPU resource descriptors (`D3d12ResourceFormat`, `SharedD3d12TextureDesc` 2D/Array/3D + mips, `SharedD3d12BufferDesc` vertex/index/uniform/storage/indirect, `ImportedResourceKind`), LUID-locked generation/eviction table (`ImportedResourceTable`), bidirectional `ID3D12Fence` ↔ `VkSemaphore` pass sync (`PassSyncToken`, `PassTimelineClock`), and Windows D3D12 shared-handle export helpers |
 | [`src/d3d11_export.rs`](../crates/ark-swapchain-interop/src/d3d11_export.rs) | ASE D3D11 `ID3D11Texture2D` exporter (`IDXGIResource1::CreateSharedHandle(DXGI_SHARED_RESOURCE_READ)`) + `IDXGIKeyedMutex` RAII guard (`KeyedMutexGuard`) and deterministic `0 -> 1 -> 0` ping-pong tracker |
-| [`src/vk_import.rs`](../crates/ark-swapchain-interop/src/vk_import.rs) | Raw `ash` Vulkan 1.2 device matching `VkPhysicalDeviceIDProperties::deviceLUID` strictly (fail-closed `LuidMismatch`), importing Win32 NT handles via `VK_KHR_external_memory_win32` (`D3D12_RESOURCE` / `D3D11_TEXTURE` + `MemoryDedicatedAllocateInfo`) and `VK_KHR_external_semaphore_win32` (`D3D12_FENCE` timeline/binary), plus clean resize teardown and live Vulkan object leak tracking |
+| [`src/vk_import.rs`](../crates/ark-swapchain-interop/src/vk_import.rs) | Raw `ash` Vulkan device matching `VkPhysicalDeviceIDProperties::deviceLUID` strictly (fail-closed `LuidMismatch`), importing Win32 NT handles via `VK_KHR_external_memory_win32` + `VK_KHR_dedicated_allocation` for swapchain surfaces and generic textures/buffers (`import_win32_texture_on_device`, `import_win32_buffer_on_device`) plus `VK_KHR_external_semaphore_win32` (`D3D12_FENCE` timeline/binary), clean resize/pass teardown, and live Vulkan image/buffer/semaphore leak tracking |
 | [`src/present_hook.rs`](../crates/ark-swapchain-interop/src/present_hook.rs) | Lock-free `IDXGISwapChain3::Present` + `ResizeBuffers` state machine (`StockUe` → `ShadowPreview` → `FullCutoverWithSlate`), monotonic `resize_epoch` invalidation across 2/3/4 backbuffers, automatic fail-closed fallback to `StockUe` on any resize/device-removed/LUID/import/render error, and `PerFrameCleanupIfSkipRenderer` coordination |
 | [`src/cabi.rs`](../crates/ark-swapchain-interop/src/cabi.rs) | `#[repr(C)]` `ark_interop_*` FFI surface (`'ARKI'` magic + `INTEROP_ABI_VERSION = 1`, null/range validation, `catch_unwind` boundaries) for direct linking or `GetProcAddress` |
 
@@ -98,3 +99,28 @@ Run `.runs/renderer/island-qMqUNg` (`1920×1080`, `fmt=24` `R10G10B10A2_UNORM`, 
 - **Remaining gaps before default-on:**
   1. **Translucent dark UI panels / hotbar slot backgrounds:** `FSlateRHIRenderingPolicy` on ASA 98.15 leaves low-opacity dark UI boxes (`1..0` slot squares) nearly transparent on `R10G10B10A2_UNORM` (2-bit alpha / `CW_RGB` writes). Redirecting Slate's backbuffer RT inside `DrawWindows_Private` to a dedicated `R8G8B8A8_UNORM` offscreen target with `CW_RGBA` alpha retention will restore exact dark translucent hotbar boxes, inventory panels, and escape menus.
   2. **3D visual parity & full UI/menu validation:** Track A/B visual parity (higher-res VT mips, wet beach/SSR, tropical GI/foliage LODs) plus interactive menu/inventory/alt-tab live resize soak testing.
+
+---
+
+## 5. Generic Zero-Copy D3D12 → Vulkan 1.3 GPU Resource Import (`d3d12_resource_import.rs` + `vk_import.rs`)
+
+To let `ark-vk-pipeline` execute real UE5 RDG graphics and compute passes directly on live D3D12 resources with **zero VRAM duplication**, `ark-swapchain-interop` provides generic texture and buffer sharing alongside monotonic pass timeline handoff:
+
+1. **Typed Resource Descriptors & Format Matrix (`src/d3d12_resource_import.rs`):**
+   - `D3d12ResourceFormat` & `dxgi_format_to_vk(u32)` map UE5 RDG `DXGI_FORMAT` values (including common `_TYPELESS` resource formats) 1:1 to `vk::Format`:
+     - **SDR / Display:** `RGBA8` (`UNORM`/`SRGB`/`SNORM`/`UINT`), `BGRA8` (`UNORM`/`SRGB`), `R10G10B10A2` (`UNORM`/`UINT`)
+     - **HDR / Float / Scalar / Integer:** `RGBA32F`/`RGBA32U`, `RGBA16F`/`RGBA16_UNORM`, `RG32F`/`RG32U`, `R11G11B10F` (`B10G11R11_UFLOAT_PACK32`), `R9G9B9E5_SHAREDEXP`, `RG16F`/`RG16_UNORM`, `R32F`/`R32_UINT`/`R32_SINT`, `RG8_UNORM`, `R16F`/`R16_UNORM`/`R16_UINT`, `R8_UNORM`/`R8_UINT`
+     - **Depth / Stencil:** `D32_FLOAT`, `D32_FLOAT_S8X24_UINT`, `D24_UNORM_S8_UINT`, `D16_UNORM` (with separate barrier aspect `DEPTH | STENCIL` vs default view aspect `DEPTH`)
+     - **Block-Compressed:** `BC1` (`UNORM`/`SRGB`), `BC2`, `BC3` (`UNORM`/`SRGB`), `BC4` (`UNORM`/`SNORM`), `BC5` (`UNORM`/`SNORM`), `BC6H` (`UF16`/`SF16`), `BC7` (`UNORM`/`SRGB`)
+   - `SharedD3d12TextureDesc` supports `Tex2D`, `Tex2DArray`, and `Tex3D` with mip-chain bounds, MSAA checks, and format-safe `vk::ImageUsageFlags` derivation; `SharedD3d12BufferDesc` covers vertex, index, uniform/CBV, storage SRV/UAV, indirect, and optional `SHADER_DEVICE_ADDRESS` buffers; both unify under `ImportedResourceKind`.
+2. **LUID-Locked Generation Table & Zero-Leak Teardown (`ImportedResourceTable<V>`):**
+   - Rejects zero or mismatched `AdapterLuid` fail-closed (immediately dropping the supplied `OwnedWin32Handle` so `live_win32_handle_count()` stays exact).
+   - Assigns a monotonic `generation` on every `insert_or_replace`, returns displaced entries on replacement/eviction (`invalidate`, `evict_stale`, `drain_all`, `clear_with`), and guarantees `ImportedResourceEntry<V>` drops Vulkan payload `V` **before** closing the Win32 NT handle.
+3. **Windows D3D12 Export & Vulkan Dedicated-Memory Import (`d3d12_resource_import::win32` + `vk_import.rs`):**
+   - Windows D3D12 helpers: `describe_d3d12_resource`, `export_existing_d3d12_resource_handle`, `create_shared_d3d12_texture`, `create_shared_d3d12_buffer`, `signal_pass_acquire_d3d12`, and `wait_pass_signal_d3d12`.
+   - Vulkan `VK_KHR_external_memory_win32` + `VK_KHR_dedicated_allocation` helpers on any Vulkan 1.2/1.3 `ash::Device`: `import_win32_texture_on_device` / `destroy_imported_texture_on_device` (`VkImportedTexture`), `import_win32_buffer_on_device` / `destroy_imported_buffer_on_device` (`VkImportedBuffer`, chaining `VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT` when BDA is requested), and live leak counters (`live_vk_image_count`, `live_vk_buffer_count`, `live_vk_semaphore_count`).
+4. **Bidirectional Pass Timeline Sync (`PassSyncToken` + `PassTimelineClock`):**
+   - Encodes per-pass `acquire_value` / `signal_value` (`0 < acquire_value < signal_value`), `wait_stage_mask`, and direction (`D3d12ToVulkan` / `VulkanToD3d12`), enforcing strict monotonic ordering and LUID agreement across consecutive passes and bidirectional D3D12/Vulkan completion retirement.
+5. **Offline Proof (`RUSTFLAGS="-D warnings"`):**
+   - Linux `cargo test --manifest-path crates/ark-swapchain-interop/Cargo.toml`: **15/15 passed (`6` unit tests in `d3d12_resource_import::tests` + `9` integration tests in `tests/offline_interop.rs`, `0` warnings, `0` failures, `0` leaked Win32 handles)**.
+   - Windows MSVC `cargo xwin check --manifest-path crates/ark-swapchain-interop/Cargo.toml --target x86_64-pc-windows-msvc --tests`: **0 warnings, 0 errors**.
