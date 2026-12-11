@@ -23,6 +23,7 @@ type Window = Parameters<typeof isInWorldWindow>[0] & {
     stock_present?: boolean;
     render_frame?: number;
     render_ms?: number | null;
+    discovery_frames?: number;
     published_unix_us?: number;
     cutover?: {
       desired: boolean;
@@ -81,6 +82,20 @@ type ParityLintSummary = {
   warningCodes?: string[];
   pillarSummary?: ParityLintResult["pillar_summary"];
 };
+
+const MIN_STEADY_CUTOVER_FRAMES = 20;
+
+export function isCutoverTransitionWindow(rec: Window): boolean {
+  return rec.rust_renderer?.stage === "cutover_active"
+    && (rec.rust_renderer.cutover?.cutover_frames ?? 0) > 0
+    && (rec.rust_renderer.cutover?.skip_cleanup_acks ?? 0) > 0;
+}
+
+export function isSteadyCutoverWindow(rec: Window): boolean {
+  return isCutoverTransitionWindow(rec)
+    && (rec.rust_renderer?.cutover?.cutover_frames ?? 0) >= MIN_STEADY_CUTOVER_FRAMES
+    && (rec.rust_renderer?.cutover?.gpu_ms ?? 0) > 0;
+}
 
 function resolveRenderLintCommand(): string[] {
   const candidates = [
@@ -466,11 +481,9 @@ if (import.meta.main && process.argv[2] === "--close-run") {
           }
           const hwnd = hiddenClientWindow(active.pid);
           windowChecks++;
-          const cutoverActive = cutoverMode
-            && rec.rust_renderer?.stage === "cutover_active"
-            && (rec.rust_renderer.cutover?.cutover_frames ?? 0) > 0
-            && (rec.rust_renderer.cutover?.skip_cleanup_acks ?? 0) > 0;
-          const inWorld = isInWorldWindow(rec) || (off >= offWindows && cutoverActive);
+          const cutoverTransition = cutoverMode && isCutoverTransitionWindow(rec);
+          const cutoverActive = cutoverMode && isSteadyCutoverWindow(rec);
+          const inWorld = isInWorldWindow(rec) || (off >= offWindows && cutoverTransition);
           console.log(JSON.stringify({
             window: rec.win, fps: rec.mean_fps, gpuMs: rec.gpu_ms,
             vramMiB: rec.vram_local_mb, world: inWorld, renderer: rec.rust_renderer,
@@ -489,7 +502,11 @@ if (import.meta.main && process.argv[2] === "--close-run") {
               );
             }
           }
-          if ((cutoverMode && cutoverActive) || (!cutoverMode && rec.rust_renderer?.stage === "world_submitted")) {
+          if (cutoverTransition && !cutoverActive) {
+            // Transition window (e.g. cutover_frames=1, gpu_ms=0 still presenting UE5):
+            // wait for the first steady Vulkan cutover window before screenshotting.
+            missed = 0;
+          } else if ((cutoverMode && cutoverActive) || (!cutoverMode && rec.rust_renderer?.stage === "world_submitted")) {
             missed = 0;
             matched.push(rec);
             if (++on === onWindows) {

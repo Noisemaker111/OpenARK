@@ -463,6 +463,17 @@ fn configure_renderer() -> bool {
     opt_registry::override_var(RENDERER_FLAG).as_deref() == Some("1")
 }
 
+/// Retains UE5 CPU-side static/Nanite mesh buffers (`RETAIN_MESH_CPU`) whenever explicitly
+/// requested (`ASA_RENDERER_RETAIN_MESH_CPU=1`) OR by default during Vulkan cutover
+/// (`ASA_RUST_RENDERER_CUTOVER=1`), unless explicitly opted out via `ASA_RENDERER_RETAIN_MESH_CPU=0`.
+fn should_retain_mesh_cpu(env_val: Option<&std::ffi::OsStr>, cutover_opted_in: bool) -> bool {
+    match env_val {
+        Some(v) if v == std::ffi::OsStr::new("1") => true,
+        Some(v) if v == std::ffi::OsStr::new("0") => false,
+        _ => cutover_opted_in,
+    }
+}
+
 fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     verify_pe64_file(&exe, &ARK_CLIENT_98_15, ALL_HOOKS).map_err(|e| e.to_string())?;
@@ -498,9 +509,8 @@ fn install(host: &ClientHostApi) -> Result<Box<Installed>, String> {
         .unwrap_or_else(|| exe.with_file_name("ark_renderer_host.dll"));
     let renderer = Arc::new(RendererHost::open(&path)?);
     let worker = RenderWorker::start(Arc::clone(&renderer))?;
-    if std::env::var_os("ASA_RENDERER_RETAIN_MESH_CPU").as_deref()
-        == Some(std::ffi::OsStr::new("1"))
-    {
+    let retain_env = std::env::var_os("ASA_RENDERER_RETAIN_MESH_CPU");
+    if should_retain_mesh_cpu(retain_env.as_deref(), cutover::is_process_opted_in()) {
         for &(rva, expected, replacement) in RETAIN_MESH_CPU {
             let mut bytes = [0u8; 16];
             if expected.len() > bytes.len() || expected.len() != replacement.len() {
@@ -1123,6 +1133,17 @@ mod tests {
             .err()
             .expect("non-host DLL must be rejected");
         assert_eq!(reason, "missing renderer export ark_host_abi_version");
+    }
+
+    #[test]
+    fn retain_mesh_cpu_defaults_on_for_cutover_unless_explicitly_disabled() {
+        use std::ffi::OsStr;
+        assert!(should_retain_mesh_cpu(None, true));
+        assert!(should_retain_mesh_cpu(Some(OsStr::new("1")), true));
+        assert!(!should_retain_mesh_cpu(Some(OsStr::new("0")), true));
+        assert!(should_retain_mesh_cpu(Some(OsStr::new("1")), false));
+        assert!(!should_retain_mesh_cpu(None, false));
+        assert!(!should_retain_mesh_cpu(Some(OsStr::new("0")), false));
     }
 
     #[test]
