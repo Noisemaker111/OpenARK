@@ -1629,6 +1629,23 @@ fn flush_d3d12_queues_quiet() -> bool {
 /// on timeout leaves it set (routing fails closed natively) and retries
 /// next Present. Never blocks Present beyond
 /// [`D3D12_FLUSH_WAIT_TIMEOUT_MS`].
+/// Phase 2 · Track 3e per-pass cross-API proof: bounded-wait until every
+/// registered D3D12 queue is GPU-quiet *now* (mid-frame), clearing the
+/// coordinator's not-quiet flag on success. The coordinator calls this from
+/// `submit_pass` when the Present-time gate is closed, so a mid-frame
+/// `ExecuteCommandLists` no longer holds every later pass native until the
+/// next Present: the flush snapshot waits exactly the fence values signalled
+/// up to this draw. Returns `false` (fail closed to native) on any timeout
+/// or when no queue has been signalled yet.
+pub fn prove_d3d12_queues_quiet_now() -> bool {
+    if flush_d3d12_queues_quiet() {
+        crate::real_shader_cutover::note_d3d12_sync_pending(false);
+        true
+    } else {
+        false
+    }
+}
+
 fn flush_d3d12_sync_at_present() {
     if !crate::real_shader_cutover::is_active() {
         return;
@@ -1666,8 +1683,10 @@ fn flush_d3d12_sync_at_present() {
 ///   see `append_pending_native_readbacks`). A dedicated list is submitted
 ///   on the same registered DIRECT queue. Queue FIFO ordering makes this
 ///   race-free: UE's not-yet-submitted open CL executes strictly after our
-///   restore barrier, and previously submitted work is already proven quiet
-///   by the T3c sync gate before the coordinator calls us.
+///   restore barrier, and previously submitted work is proven quiet before
+///   the coordinator calls us (T3c Present-time gate, or the T3e per-pass
+///   `prove_d3d12_queues_quiet_now` flush when mid-frame submissions closed
+///   the Present-time gate).
 /// - Submission bypasses our own `ExecuteCommandLists` detour (original fn
 ///   pointer) so decompress/restore does not trip the sync gate's
 ///   not-quiet flag and starve later shadow passes this frame.

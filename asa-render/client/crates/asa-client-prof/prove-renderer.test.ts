@@ -25,6 +25,7 @@ import {
   buildClientEnv,
   buildDxilVkTranslateArgs,
   buildRealShaderCutoverSummary,
+  deriveMaxShadowPassesFromAllowlist,
   buildRealShaderLintArgs,
   CLIENT_CAMERA_OFFSETS,
   computeCameraDrift,
@@ -648,6 +649,33 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     expect(() => parseCliArgs(["--real-shader-cutover", "--capture-d3d12"], {})).toThrow(/--capture-d3d12/);
     expect(() => parseCliArgs(["--shadow-verify", "--cutover"], {})).toThrow(/legacy --cutover/);
     expect(() => parseCliArgs(["--real-shader-cutover", "--max-shadow-passes", "-1"], {})).toThrow(/invalid --max-shadow-passes/);
+  });
+
+  test("scales ASA_REAL_SHADER_MAX_SHADOW_PASSES from a seq= allowlist (Phase 2 Track 3e)", () => {
+    expect(deriveMaxShadowPassesFromAllowlist("seq=0..60")).toBe(61);
+    expect(deriveMaxShadowPassesFromAllowlist("seq=5")).toBe(1);
+    expect(deriveMaxShadowPassesFromAllowlist("seq=0..4,10..19")).toBe(15);
+    expect(deriveMaxShadowPassesFromAllowlist("seq=0..999")).toBe(64);
+    expect(deriveMaxShadowPassesFromAllowlist("class=sky")).toBeUndefined();
+    expect(deriveMaxShadowPassesFromAllowlist("seq=9..2")).toBeUndefined();
+
+    const derived = parseCliArgs(
+      ["--real-shader-cutover", "--shadow-verify", "--pass-allowlist", "seq=0..60"],
+      {},
+    );
+    expect(derived.maxShadowPasses).toBe(61);
+
+    // Explicit env / CLI values always win over the derivation.
+    const fromEnv = parseCliArgs(
+      ["--real-shader-cutover", "--shadow-verify", "--pass-allowlist", "seq=0..60"],
+      { ASA_REAL_SHADER_MAX_SHADOW_PASSES: "4" },
+    );
+    expect(fromEnv.maxShadowPasses).toBe(4);
+    const fromCli = parseCliArgs(
+      ["--real-shader-cutover", "--shadow-verify", "--pass-allowlist", "seq=0..60", "--max-shadow-passes=3"],
+      {},
+    );
+    expect(fromCli.maxShadowPasses).toBe(3);
   });
 
   test("wires ASA_REAL_SHADER_CUTOVER=1, ASA_REAL_SHADER_SHADOW_MODE=1, ASA_REAL_SHADER_MAX_SHADOW_PASSES and --pass-filter cleanly", () => {

@@ -102,8 +102,21 @@ pub const DEFAULT_MAX_SHADOW_PASSES_PER_FRAME: u32 = 8;
 pub const MAX_SHADOW_PASSES_HARD_CAP: u32 = 64;
 /// Default consecutive `world_active` frames before live `ShadowVerify` auto-promotion begins.
 pub const DEFAULT_SHADOW_MIN_WORLD_FRAMES: u64 = 30;
-/// Maximum lazy Vulkan PSO compile attempts per frame during live `ShadowVerify`.
+/// Floor for lazy Vulkan PSO compile attempts per frame during live
+/// `ShadowVerify` (see [`shadow_compile_budget`]).
 const MAX_SHADOW_COMPILE_ATTEMPTS_PER_FRAME: u32 = 8;
+
+/// Per-frame lazy PSO compile budget for live `ShadowVerify`: at least the
+/// historical floor, but never below the configured per-frame execution cap
+/// (Phase 2 · Track 3e) — a `seq=0..60` rung cannot execute 61 passes in its
+/// opening frame if only 8 first-encounter PSOs may compile there. Still
+/// bounded by [`MAX_SHADOW_PASSES_HARD_CAP`] and the VRAM guard, so the
+/// Zero-TDR fail-closed discipline is unchanged.
+pub fn shadow_compile_budget(max_shadow_passes_per_frame: u32) -> u32 {
+    max_shadow_passes_per_frame
+        .max(MAX_SHADOW_COMPILE_ATTEMPTS_PER_FRAME)
+        .min(MAX_SHADOW_PASSES_HARD_CAP)
+}
 /// Maximum retained Vulkan-executed (`ShadowVerify` / `PixelExactCutover`) receipts in memory.
 const MAX_RETAINED_VULKAN_RECEIPTS: usize = 2048;
 /// Maximum retained `NativeOnly` receipts in memory (never evicts Vulkan receipts).
@@ -2233,6 +2246,28 @@ impl RealShaderPassCoordinator {
         !sync_gate_not_quiet()
     }
 
+    /// Phase 2 · Track 3e: prove D3D12 GPU quiescence *at this pass*, not
+    /// only at Present. `true` immediately when the Present-time gate is
+    /// already open; otherwise runs the hooks' bounded per-queue fence flush
+    /// (`prove_d3d12_queues_quiet_now`) over exactly the fence values
+    /// signalled up to this draw and reports its verdict. Mid-frame
+    /// `ExecuteCommandLists` submissions therefore no longer hold passes
+    /// `seq=4..60` native for the rest of the frame — the flush either
+    /// proves the queue quiet (same proof as the Present gate) or the caller
+    /// fails closed to native before any handle export or Vulkan submit.
+    /// Offline (non-Windows) there are no queues to flush, so this reduces
+    /// to the atomic gate.
+    #[cfg(windows)]
+    pub fn prove_d3d12_quiet_before_vulkan(&self) -> bool {
+        self.vulkan_sync_gate_open()
+            || crate::d3d12_capture::hooks::prove_d3d12_queues_quiet_now()
+    }
+
+    #[cfg(not(windows))]
+    pub fn prove_d3d12_quiet_before_vulkan(&self) -> bool {
+        self.vulkan_sync_gate_open()
+    }
+
     /// Lazily promotes an eligible Graphics/Compute PSO to `PassEligibilityC::ShadowVerify` on
     /// `ark_vk_pipeline.dll` without ever setting fatal `last_error` on expected compile/mapping
     /// failures. Returns `Ok(true)` if promoted, `Ok(false)` if deferred for this frame's compile
@@ -2249,7 +2284,9 @@ impl RealShaderPassCoordinator {
         if self.shadow_rejected_psos.contains(&input.pso_hash) {
             return Err(NativeFallbackReasonC::PipelineCreationFailed);
         }
-        if self.shadow_compile_attempts_this_frame >= MAX_SHADOW_COMPILE_ATTEMPTS_PER_FRAME {
+        if self.shadow_compile_attempts_this_frame
+            >= shadow_compile_budget(self.config.max_shadow_passes_per_frame)
+        {
             return Ok(false);
         }
         let Some(backend) = self.backend.as_mut() else {
@@ -3106,14 +3143,20 @@ impl RealShaderPassCoordinator {
             );
         }
 
-        // Cross-API sync gate (Phase 2 · Track 3c): shadow Vulkan executes
-        // synchronously at D3D12 recording time while previously submitted
-        // D3D12 work may still be writing the imported resources it reads.
-        // The hooks signal a per-queue fence after every ExecuteCommandLists
-        // and clear this state only once a bounded wait proves the D3D12
-        // GPU quiet; while pending, fail closed to native BEFORE any handle
-        // export or bridge submit (zero cross-API races, correct pixels).
-        if self.vulkan_may_execute() && !self.vulkan_sync_gate_open() {
+        // Cross-API sync gate (Phase 2 · Track 3c, per-pass proof in 3e):
+        // shadow Vulkan executes synchronously at D3D12 recording time while
+        // previously submitted D3D12 work may still be writing the imported
+        // resources it reads. The hooks signal a per-queue fence after every
+        // ExecuteCommandLists. The Present-time flush (3c) clears this state
+        // once per frame; when a mid-frame submission re-closes it, 3e first
+        // re-proves quiescence *for this pass* with the same bounded fence
+        // flush (`prove_d3d12_quiet_before_vulkan`) — the T3d per-pass
+        // COMMON/DCC barrier+fence runs later on the same DIRECT queue FIFO,
+        // but the gate verdict here covers every registered queue. Only when
+        // no bounded proof succeeds do we fail closed to native BEFORE any
+        // handle export or bridge submit (zero cross-API races, correct
+        // pixels, Zero-TDR intact).
+        if self.vulkan_may_execute() && !self.prove_d3d12_quiet_before_vulkan() {
             static SYNC_GATE_LOG_COUNT: AtomicU64 = AtomicU64::new(0);
             let n = SYNC_GATE_LOG_COUNT.fetch_add(1, Ordering::AcqRel);
             if n < 16 {
@@ -5827,6 +5870,17 @@ mod tests {
             default_sibling,
             PathBuf::from("/game/Win64/ark_vk_pipeline.dll")
         );
+    }
+
+    #[test]
+    fn shadow_compile_budget_scales_with_frame_cap_but_stays_bounded() {
+        // Floor preserved for small rungs; a `seq=0..60` rung (61 passes) must
+        // be able to compile its first-encounter PSOs within the opening
+        // frame instead of being throttled to 8 compiles/frame (3e).
+        assert_eq!(shadow_compile_budget(0), MAX_SHADOW_COMPILE_ATTEMPTS_PER_FRAME);
+        assert_eq!(shadow_compile_budget(4), MAX_SHADOW_COMPILE_ATTEMPTS_PER_FRAME);
+        assert_eq!(shadow_compile_budget(61), 61);
+        assert_eq!(shadow_compile_budget(u32::MAX), MAX_SHADOW_PASSES_HARD_CAP);
     }
 
     #[test]
