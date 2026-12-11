@@ -739,9 +739,9 @@ mod tests {
 
     #[test]
     fn high_tri_rock_selects_near_mid_far_buckets_by_distance() {
-        // Stage 3B: a 15,374-tri rock static must emit near buckets at 10 m,
-        // mid buckets at 40 m, and far buckets at 100 m.
-        let distances_cm = [1_000.0f32, 4_000.0, 10_000.0];
+        // Stage 3B/3C.3: a 15,374-tri rock static must emit near buckets at 10 m,
+        // mid buckets at 60 m, and far buckets at 130 m (55/120 m thresholds).
+        let distances_cm = [1_000.0f32, 6_000.0, 13_000.0];
         let n = distances_cm.len();
         let mut aabbs = AabbSoa::zeroed(n);
         let mut rad_sq = AlignedBuf::zeroed(n);
@@ -838,11 +838,11 @@ mod tests {
         );
         assert_eq!(drawn, 3);
         assert_eq!(pool.vecs[near_idx as usize].len(), 1, "10 m rock must use near LOD");
-        assert_eq!(pool.vecs[mid_idx as usize].len(), 1, "40 m rock must use mid LOD");
-        assert_eq!(pool.vecs[far_idx as usize].len(), 1, "100 m rock must use far LOD");
+        assert_eq!(pool.vecs[mid_idx as usize].len(), 1, "60 m rock must use mid LOD");
+        assert_eq!(pool.vecs[far_idx as usize].len(), 1, "130 m rock must use far LOD");
         assert_eq!(pool.vecs[near_idx as usize][0].rows[0][3], 1_000.0);
-        assert_eq!(pool.vecs[mid_idx as usize][0].rows[0][3], 4_000.0);
-        assert_eq!(pool.vecs[far_idx as usize][0].rows[0][3], 10_000.0);
+        assert_eq!(pool.vecs[mid_idx as usize][0].rows[0][3], 6_000.0);
+        assert_eq!(pool.vecs[far_idx as usize][0].rows[0][3], 13_000.0);
     }
 
     #[test]

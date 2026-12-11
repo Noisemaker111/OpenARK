@@ -20,8 +20,8 @@ use ark_ue_bridge::live_mesh::landscape::{
     LandscapeWeightmapTile,
 };
 use ark_ue_bridge::live_mesh::nanite::{
-    decode_static_mesh_nanite_budgeted, read_static_mesh_nanite_header, DecodedNaniteMesh,
-    NaniteResourcesMeta,
+    decode_static_mesh_nanite_budgeted_diag, read_static_mesh_nanite_header, DecodedNaniteMesh,
+    NaniteFallbackReason, NaniteResourcesMeta,
 };
 #[cfg(test)]
 use ark_ue_bridge::live_mesh::LandscapeMeshData;
@@ -83,11 +83,14 @@ const DESTRUCTIVE_DECIMATE_MIN_TRIS: usize = 20_000;
 /// Small props keep their single near LOD (or the legacy `> 95 m` far LOD) because their
 /// absolute GPU cost is negligible and extra uploads would only churn VRAM.
 pub(super) const HIGH_TRI_LOD_MIN_TRIS: usize = 1_500;
-/// Distance (`25 m`) where high-tri meshes switch near -> mid (`~20%` tris) sections.
-pub(super) const MID_LOD_DIST_CM: f32 = 2_500.0;
+/// Distance (`55 m`) where high-tri meshes switch near -> mid (`~20%` tris) sections.
+/// Stage 3C.3: raised from `25 m` — at `25 m` the mid cut turned close left-cliff
+/// sandstone (`UltimateRock_06` at ~25–45 m) into blocky cubes in the proof frame.
+pub(super) const MID_LOD_DIST_CM: f32 = 5_500.0;
 pub(super) const MID_LOD_DIST_SQ: f32 = MID_LOD_DIST_CM * MID_LOD_DIST_CM;
-/// Distance (`65 m`) where high-tri meshes with both tiers switch mid -> far (`~4%` tris).
-pub(super) const FAR_LOD_DIST_CM: f32 = 6_500.0;
+/// Distance (`120 m`) where high-tri meshes with both tiers switch mid -> far (`~4%` tris).
+/// Stage 3C.3: raised from `65 m` in step with the mid threshold above.
+pub(super) const FAR_LOD_DIST_CM: f32 = 12_000.0;
 pub(super) const FAR_LOD_DIST_SQ: f32 = FAR_LOD_DIST_CM * FAR_LOD_DIST_CM;
 
 /// Deterministic distance-LOD tier for one instance.
@@ -99,9 +102,9 @@ pub(super) enum LodTier {
 }
 
 /// Selects the LOD tier for an instance at `dist_sq` (cm^2, camera-relative).
-/// High-tri (`> 1,500`) meshes: near `< 25 m`, mid `25..65 m` (when a mid tier exists),
-/// far `> 65 m` (only when BOTH tiers exist, so a legacy far-only cut keeps its proven
-/// `> 95 m` threshold and never pops in coarse at 65 m). Low-tri meshes keep legacy
+/// High-tri (`> 1,500`) meshes: near `< 55 m`, mid `55..120 m` (when a mid tier exists),
+/// far `> 120 m` (only when BOTH tiers exist, so a legacy far-only cut keeps its proven
+/// `> 95 m` threshold and never pops in coarse at 120 m). Low-tri meshes keep legacy
 /// behaviour: far only at `> 95 m`.
 #[inline]
 pub(super) fn lod_tier_for_dist_sq(
@@ -388,13 +391,17 @@ fn nanite_decode_mode() -> NaniteDecodeMode {
 /// Per-mesh Nanite decode audit metadata recorded when `ensure_static_mesh` resolves a mesh,
 /// allowing `parity-audit.json` to report `MeshGeometrySource::NaniteLeafPages` accurately for
 /// IoStore-decoded Nanite meshes whose `StreamablePages.Data` pointer is evicted on CPU.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct NaniteMeshAuditMeta {
     pub used_nanite: bool,
     pub root_pages_decoded: usize,
     pub streamable_pages_decoded: usize,
     pub clusters_decoded: usize,
     pub tris_decoded: usize,
+    /// Exact `NaniteFallbackReason` `Display` token (`code:detail`) recorded when the
+    /// budgeted Nanite decode failed and classic `LODResources` was used instead
+    /// (Stage 3C.3: replaces the generic "fell back to classic LODResources" string).
+    pub fallback_reason: Option<String>,
 }
 
 static NANITE_MESH_AUDIT_META: OnceLock<Mutex<HashMap<u64, NaniteMeshAuditMeta>>> = OnceLock::new();
@@ -414,7 +421,7 @@ pub(crate) fn lookup_nanite_mesh_audit_meta(mesh_ptr: u64) -> Option<NaniteMeshA
     nanite_mesh_audit_meta_map()
         .lock()
         .ok()
-        .and_then(|map| map.get(&mesh_ptr).copied())
+        .and_then(|map| map.get(&mesh_ptr).cloned())
 }
 
 pub(crate) fn clear_nanite_mesh_audit_meta() {
@@ -453,7 +460,11 @@ pub(crate) fn classify_nanite_mesh_audit_source(
         }
         return (
             MeshGeometrySource::Lod0Fallback,
-            Some("Nanite mesh fell back to classic LODResources".to_string()),
+            Some(
+                m.fallback_reason
+                    .clone()
+                    .unwrap_or_else(|| "Nanite mesh fell back to classic LODResources".to_string()),
+            ),
         );
     }
     let has_streamable = hdr.streamable_pages_data_ptr != 0 && hdr.streamable_pages_size > 0;
@@ -481,7 +492,7 @@ pub(crate) fn classify_nanite_mesh_audit_source(
 /// fail-closed `LODResources` fallback).
 pub(crate) struct ResolvedStaticMeshLods {
     pub near_mesh: MeshTriangles,
-    /// Stage 3B mid distance LOD (`25..65 m`, `~20%` tris) for high-tri meshes.
+    /// Stage 3B mid distance LOD (`55..120 m`, `~20%` tris) for high-tri meshes.
     pub mid_mesh: Option<MeshTriangles>,
     pub far_mesh: Option<MeshTriangles>,
     pub used_nanite: bool,
@@ -489,6 +500,10 @@ pub(crate) struct ResolvedStaticMeshLods {
     pub nanite_tris_decoded: usize,
     pub nanite_root_pages_decoded: usize,
     pub nanite_streamable_pages_decoded: usize,
+    /// Exact `NaniteFallbackReason` `Display` token when Nanite was attempted but the
+    /// mesh resolved from classic `LODResources` (Stage 3C.3); `None` on Nanite success
+    /// or when no Nanite decode was attempted (non-Nanite mesh).
+    pub nanite_fallback_reason: Option<String>,
 }
 
 /// Returns `true` if destructive spatial vertex-clustering decimation (`decimate_mesh_far_lod`)
@@ -701,7 +716,7 @@ fn synthesize_distance_lods(
             mid = Some(f);
         }
         // Denser existing cuts (> 40%) are dropped as tiers: synthesized tiers are
-        // strictly smaller and the near LOD remains authoritative below 25 m.
+        // strictly smaller and the near LOD remains authoritative below 55 m.
     }
     if mid.is_none() {
         mid = decimate_to_ratio(near, 0.25);
@@ -818,18 +833,23 @@ fn decode_nanite_at_error<R: MemoryReader, F>(
     target_err: f32,
     max_triangles: usize,
     decode_iostore: &mut F,
-) -> (Option<DecodedNaniteMesh>, bool)
+) -> (Option<DecodedNaniteMesh>, bool, Option<NaniteFallbackReason>)
 where
     F: FnMut(&R, u64, u64, f32, usize) -> Option<DecodedNaniteMesh>,
 {
-    let ram_mesh = decode_static_mesh_nanite_budgeted(
+    // Stage 3C.3: use the diagnosed decoder so a RAM failure carries its exact
+    // `NaniteFallbackReason` instead of a blind `None` (cleared when IoStore succeeds).
+    let (ram_mesh, ram_reason) = match decode_static_mesh_nanite_budgeted_diag(
         mem,
         exe_base,
         mesh_ptr,
         target_err,
         max_triangles,
         |_, _| None,
-    );
+    ) {
+        Ok(m) => (Some(m), None),
+        Err(reason) => (None, Some(reason)),
+    };
     let needs_iostore = match &ram_mesh {
         None => true,
         Some(m) => {
@@ -839,13 +859,13 @@ where
         }
     };
     if !needs_iostore {
-        return (ram_mesh, false);
+        return (ram_mesh, false, ram_reason);
     }
     match (
         ram_mesh,
         decode_iostore(mem, exe_base, mesh_ptr, target_err, max_triangles),
     ) {
-        (None, Some(io_mesh)) => (Some(io_mesh), true),
+        (None, Some(io_mesh)) => (Some(io_mesh), true, None),
         (Some(ram), Some(io_mesh)) => {
             let io_tris = io_mesh.indices.len() / 3;
             let ram_tris = ram.indices.len() / 3;
@@ -860,12 +880,12 @@ where
                     || io_mesh.indices.len() > ram.indices.len()
             };
             if io_richer {
-                (Some(io_mesh), true)
+                (Some(io_mesh), true, None)
             } else {
-                (Some(ram), false)
+                (Some(ram), false, None)
             }
         }
-        (ram_opt, None) => (ram_opt, false),
+        (ram_opt, None) => (ram_opt, false, ram_reason),
     }
 }
 
@@ -887,13 +907,46 @@ fn decode_nanite_within_budget<R: MemoryReader, F>(
 where
     F: FnMut(&R, u64, u64, f32, usize) -> Option<DecodedNaniteMesh>,
 {
+    let (mesh, used_io, _reason) = decode_nanite_within_budget_diag(
+        mem,
+        exe_base,
+        mesh_ptr,
+        has_streaming_pages,
+        initial_err,
+        tri_budget,
+        max_vram_bytes,
+        error_ladder,
+        allow_finer_probe,
+        decode_iostore,
+    );
+    (mesh, used_io)
+}
+
+/// Diagnosed variant of [`decode_nanite_within_budget`]: also returns the exact
+/// [`NaniteFallbackReason`] of the last failed decode attempt when no cut fits.
+#[allow(clippy::too_many_arguments)]
+fn decode_nanite_within_budget_diag<R: MemoryReader, F>(
+    mem: &R,
+    exe_base: u64,
+    mesh_ptr: u64,
+    has_streaming_pages: bool,
+    initial_err: f32,
+    tri_budget: usize,
+    max_vram_bytes: u64,
+    error_ladder: &[f32],
+    allow_finer_probe: bool,
+    decode_iostore: &mut F,
+) -> (Option<DecodedNaniteMesh>, bool, Option<NaniteFallbackReason>)
+where
+    F: FnMut(&R, u64, u64, f32, usize) -> Option<DecodedNaniteMesh>,
+{
     let fits = |m: &DecodedNaniteMesh| -> bool {
         let tris = m.indices.len() / 3;
         let bytes = mesh_gpu_vram_bytes(m.positions.len(), m.indices.len());
         tris > 0 && tris <= tri_budget && bytes <= max_vram_bytes
     };
 
-    let (mut best, mut best_used_io) = decode_nanite_at_error(
+    let (mut best, mut best_used_io, mut best_reason) = decode_nanite_at_error(
         mem,
         exe_base,
         mesh_ptr,
@@ -915,7 +968,7 @@ where
                 } else {
                     0.0
                 };
-                let (finer, finer_io) = decode_nanite_at_error(
+                let (finer, finer_io, _finer_reason) = decode_nanite_at_error(
                     mem,
                     exe_base,
                     mesh_ptr,
@@ -926,11 +979,11 @@ where
                 );
                 if let Some(f_mesh) = finer {
                     if fits(&f_mesh) && f_mesh.indices.len() > cur.indices.len() {
-                        return (Some(f_mesh), finer_io);
+                        return (Some(f_mesh), finer_io, None);
                     }
                 }
             }
-            return (best, best_used_io);
+            return (best, best_used_io, None);
         }
 
         // Initial cut exceeded tri_budget or max_vram_bytes -> climb error ladder until it fits.
@@ -938,7 +991,7 @@ where
             if err <= initial_err * 1.15 {
                 continue;
             }
-            let (cand, cand_io) = decode_nanite_at_error(
+            let (cand, cand_io, cand_reason) = decode_nanite_at_error(
                 mem,
                 exe_base,
                 mesh_ptr,
@@ -947,9 +1000,12 @@ where
                 tri_budget,
                 decode_iostore,
             );
+            if cand_reason.is_some() {
+                best_reason = cand_reason;
+            }
             if let Some(c_mesh) = cand {
                 if fits(&c_mesh) {
-                    return (Some(c_mesh), cand_io);
+                    return (Some(c_mesh), cand_io, None);
                 }
                 let smaller = best.as_ref().is_none_or(|b| {
                     mesh_gpu_vram_bytes(c_mesh.positions.len(), c_mesh.indices.len())
@@ -966,9 +1022,9 @@ where
     // Strictly enforce BOTH `tri_budget` and `max_vram_bytes` so no single mega-mesh can ever
     // blow past the per-mesh triangle budget and starve sibling meshes out of VRAM!
     if best.as_ref().is_some_and(|m| !fits(m)) {
-        return (None, false);
+        return (None, false, best_reason);
     }
-    (best, best_used_io)
+    (best, best_used_io, best_reason)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -987,12 +1043,22 @@ where
 {
     let nanite_meta = read_static_mesh_nanite_header(mem, mesh_ptr);
     let has_nanite = nanite_meta.as_ref().is_some_and(|m| m.has_nanite_data());
+    // Stage 3C.3: exact `NaniteFallbackReason` token threaded into the audit meta
+    // whenever this mesh ultimately resolves from classic `LODResources`.
+    let mut nanite_fallback_reason: Option<String> = None;
 
     if has_nanite {
         if mode == NaniteDecodeMode::Disabled {
             counters
                 .nanite_fallback_count
                 .fetch_add(1, Ordering::Relaxed);
+            nanite_fallback_reason = Some(
+                nanite_meta
+                    .as_ref()
+                    .and_then(|m| m.diagnose_missing_data())
+                    .map(|r| r.to_string())
+                    .unwrap_or_else(|| "nanite_decode_disabled_by_mode".to_string()),
+            );
         } else if let Some(near_tri_budget) = vram_budget.near_tri_budget() {
             let has_streaming_pages = nanite_meta
                 .as_ref()
@@ -1003,18 +1069,22 @@ where
             // if a cut exceeds VRAM).
             let initial_err = 0.0;
             let remaining_vram = vram_budget.remaining_bytes();
-            let (nanite_near, used_iostore_near) = decode_nanite_within_budget(
-                mem,
-                exe_base,
-                mesh_ptr,
-                has_streaming_pages,
-                initial_err,
-                near_tri_budget,
-                remaining_vram,
-                NANITE_NEAR_ERROR_LADDER,
-                false,
-                &mut decode_iostore,
-            );
+            let (nanite_near, used_iostore_near, diag_reason) =
+                decode_nanite_within_budget_diag(
+                    mem,
+                    exe_base,
+                    mesh_ptr,
+                    has_streaming_pages,
+                    initial_err,
+                    near_tri_budget,
+                    remaining_vram,
+                    NANITE_NEAR_ERROR_LADDER,
+                    false,
+                    &mut decode_iostore,
+                );
+            if nanite_near.is_none() {
+                nanite_fallback_reason = diag_reason.as_ref().map(|r| r.to_string());
+            }
 
             if let Some(nanite_near) = nanite_near {
                 let nanite_tris = nanite_near.indices.len() / 3;
@@ -1114,7 +1184,7 @@ where
                         .nanite_streamable_pages_decoded
                         .fetch_add(streamable_pages as u64, Ordering::Relaxed);
 
-                    // Stage 3B: synthesize 25/65 m distance tiers for high-tri rocks whose
+                    // Stage 3B: synthesize 55/120 m distance tiers for high-tri rocks whose
                     // Nanite/UE far cut is missing, filtered out, or only mid-density.
                     let (mid_mesh, far_mesh) =
                         synthesize_distance_lods(mesh_name, &near_mesh, far_mesh);
@@ -1127,10 +1197,15 @@ where
                         nanite_tris_decoded: nanite_tris,
                         nanite_root_pages_decoded: root_pages,
                         nanite_streamable_pages_decoded: streamable_pages,
+                        nanite_fallback_reason: None,
                     });
                 }
 
                 // Fallback LOD had strictly more triangles than root-only Nanite decode -> keep richer fallback.
+                if nanite_fallback_reason.is_none() {
+                    nanite_fallback_reason =
+                        Some("nanite_cut_not_preferred_over_classic_lod".to_string());
+                }
                 counters
                     .nanite_fallback_count
                     .fetch_add(1, Ordering::Relaxed);
@@ -1154,6 +1229,12 @@ where
                         nanite_tris_decoded: 0,
                         nanite_root_pages_decoded: 0,
                         nanite_streamable_pages_decoded: 0,
+                        nanite_fallback_reason: diag_reason
+                            .as_ref()
+                            .map(|r| r.to_string())
+                            .or_else(|| {
+                                Some("nanite_cut_not_preferred_over_classic_lod".to_string())
+                            }),
                     });
                 }
             } else {
@@ -1166,6 +1247,13 @@ where
             counters
                 .nanite_fallback_count
                 .fetch_add(1, Ordering::Relaxed);
+            nanite_fallback_reason = Some(
+                nanite_meta
+                    .as_ref()
+                    .and_then(|m| m.diagnose_missing_data())
+                    .map(|r| r.to_string())
+                    .unwrap_or_else(|| "nanite_vram_budget_exhausted".to_string()),
+            );
         }
     }
 
@@ -1190,6 +1278,7 @@ where
         nanite_tris_decoded: 0,
         nanite_root_pages_decoded: 0,
         nanite_streamable_pages_decoded: 0,
+        nanite_fallback_reason,
     })
 }
 
@@ -1260,7 +1349,7 @@ pub(super) struct CachedMeshMeta {
     pub(super) extent: [f32; 3],
     pub(super) radius: f32,
     pub(super) near_sections: Vec<MeshSection>,
-    /// Stage 3B mid distance LOD sections (`25..65 m`, `~20%` tris), uploaded under
+    /// Stage 3B mid distance LOD sections (`55..120 m`, `~20%` tris), uploaded under
     /// `MID_LOD_KEY_BIT` when present.
     pub(super) mid_sections: Option<Vec<MeshSection>>,
     pub(super) far_sections: Option<Vec<MeshSection>>,
@@ -1347,6 +1436,7 @@ impl LiveState {
                 streamable_pages_decoded: resolved.nanite_streamable_pages_decoded,
                 clusters_decoded: resolved.nanite_clusters_decoded,
                 tris_decoded: resolved.nanite_tris_decoded,
+                fallback_reason: resolved.nanite_fallback_reason.clone(),
             },
         );
         let near_mesh = resolved.near_mesh;
@@ -1838,8 +1928,9 @@ mod tests {
     use super::*;
     use ark_ue_bridge::live_mesh::nanite::{offsets as noff, zigzag_encode, UvRange};
 
-    /// Stage 3B: a 15,374-tri rock must select near at 10 m, mid (~20%) at 40 m,
-    /// far (~4%) at 100 m.
+    /// Stage 3B/3C.3: a 15,374-tri rock must select near at 10 m AND at 45 m (the
+    /// `UltimateRock_06` proof cliff that turned blocky under the old 25 m switch),
+    /// mid (~20%) at 55 m, far (~4%) at 120 m.
     #[test]
     fn distance_lod_tiers_select_near_mid_far_for_high_tri_rock() {
         let tris = 15_374usize;
@@ -1849,29 +1940,36 @@ mod tests {
             LodTier::Near
         );
         assert_eq!(
-            lod_tier_for_dist_sq(sq(24.0), tris, true, true),
+            lod_tier_for_dist_sq(sq(45.0), tris, true, true),
+            LodTier::Near,
+            "Stage 3C.3: close cliff at 45 m must stay full-detail near (was blocky at 25 m switch)"
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(54.0), tris, true, true),
             LodTier::Near
         );
         assert_eq!(
-            lod_tier_for_dist_sq(sq(25.0), tris, true, true),
+            lod_tier_for_dist_sq(sq(55.0), tris, true, true),
             LodTier::Mid
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(40.0), tris, true, true),
-            LodTier::Mid
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(64.0), tris, true, true),
-            LodTier::Mid
-        );
-        assert_eq!(
-            lod_tier_for_dist_sq(sq(65.0), tris, true, true),
-            LodTier::Far
         );
         assert_eq!(
             lod_tier_for_dist_sq(sq(100.0), tris, true, true),
+            LodTier::Mid
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(119.0), tris, true, true),
+            LodTier::Mid
+        );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(120.0), tris, true, true),
             LodTier::Far
         );
+        assert_eq!(
+            lod_tier_for_dist_sq(sq(200.0), tris, true, true),
+            LodTier::Far
+        );
+        assert_eq!(MID_LOD_DIST_CM, 5_500.0);
+        assert_eq!(FAR_LOD_DIST_CM, 12_000.0);
         // Legacy far-only high-tri meshes keep the proven 95 m threshold.
         assert_eq!(
             lod_tier_for_dist_sq(sq(40.0), tris, false, true),
@@ -1881,7 +1979,7 @@ mod tests {
             lod_tier_for_dist_sq(sq(100.0), tris, false, true),
             LodTier::Far
         );
-        // Mid-only high-tri meshes use mid beyond 25 m at every farther distance.
+        // Mid-only high-tri meshes use mid beyond 55 m at every farther distance.
         assert_eq!(
             lod_tier_for_dist_sq(sq(100.0), tris, true, false),
             LodTier::Mid
@@ -2986,6 +3084,7 @@ mod tests {
                 streamable_pages_decoded: 3,
                 clusters_decoded: 96,
                 tris_decoded: 12_288,
+                fallback_reason: None,
             },
         );
         let hdr_iostore = make_hdr(12, 1, 0);
@@ -3011,6 +3110,7 @@ mod tests {
                 streamable_pages_decoded: 0,
                 clusters_decoded: 16,
                 tris_decoded: 1_800,
+                fallback_reason: None,
             },
         );
         let (src_root, _) = classify_nanite_mesh_audit_source(
@@ -3030,6 +3130,7 @@ mod tests {
                 streamable_pages_decoded: 0,
                 clusters_decoded: 24,
                 tris_decoded: 2_400,
+                fallback_reason: None,
             },
         );
         let hdr_single = make_hdr(1, 1, 0);
@@ -3041,6 +3142,38 @@ mod tests {
         );
         assert_eq!(src_single, MeshGeometrySource::NaniteLeafPages);
         assert!(reason_single.is_none());
+
+        // 4. Stage 3C.3: failed budgeted decode records its exact
+        // `NaniteFallbackReason` Display token; classify must surface it verbatim
+        // instead of the generic "fell back to classic LODResources" string.
+        let exact = NaniteFallbackReason::NoResidentPages {
+            root_data_len: 0,
+            streamable_pages_data_ptr: 0,
+            streamable_pages_size: 0,
+            streamable_pages_flags: 0,
+            page_streaming_states_num: 12,
+            num_root_pages: 1,
+            runtime_resource_id: 7,
+            root_page_index: 0,
+            resource_flags: 0,
+        }
+        .to_string();
+        let (src_fb, reason_fb) = classify_nanite_mesh_audit_source(
+            Some(NaniteMeshAuditMeta {
+                used_nanite: false,
+                root_pages_decoded: 0,
+                streamable_pages_decoded: 0,
+                clusters_decoded: 0,
+                tris_decoded: 0,
+                fallback_reason: Some(exact.clone()),
+            }),
+            &hdr_iostore,
+            12_288,
+            328,
+        );
+        assert_eq!(src_fb, MeshGeometrySource::Lod0Fallback);
+        assert_eq!(reason_fb.as_deref(), Some(exact.as_str()));
+        assert!(exact.starts_with("no_root_data_or_streamable_pages:"));
     }
 
     #[test]
