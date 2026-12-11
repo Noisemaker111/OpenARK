@@ -36,7 +36,7 @@ Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen 
 - [ ] **Phase 3 · Track 4 — Paired RTX 3070 Speed & VRAM Proof:** Before/after FPS, 1% low, VRAM, RAM, and hitches with `E010` green.
 
 ### Phase 4 · Unified App & Live Rollout (Servers & Streaming Ready)
-- [ ] **Phase 4 · Track 1 — Unified `ark-patcher` Packaging:** Bundle ASA + ASE Vulkan renderers + separate-dir streaming into one `ark-patcher.exe`.
+- [x] **Phase 4 · Track 1 — Unified `ark-patcher` Packaging (`3aa4b46`):** Bundled `ark_vk_pipeline.dll` into ASA + ASE modules (`0.55 MB` release exe, `FORBIDDEN_LEGACY_FILENAMES` blocking `ark_renderer_host.dll`, separate-dir Tiny Install verified untouched, `26/26` Rust + `5/5` Bun + `14/14` isolated-Steam E2E green).
 - [ ] **Phase 4 · Track 2 — Clean Separate-Dir Steam E2E:** Verify install/play/remove with untouched Steam folders on both games.
 - [ ] **Phase 4 · Track 3 — Live Server & Origin Rollout (Needs Jon's Go):** Promote ASE Wave 10 + ASA Wave 11 to `147.135.6.166` and open `:8792`.
 - [ ] **Phase 4 · Track 4 — Push & Release (Needs Jon's Go):** Push branches and cut final release.
