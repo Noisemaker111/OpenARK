@@ -4,18 +4,18 @@
 
 Root owns the [OpenARK roadmap](../STATE.md), [shared policies](../AGENTS.md), and [CLI guide](../docs/CLI.md). Read root `STATE.md` and `AGENTS.md` before acting, and run shared commands from the repository root via `bun tools/openark.ts <command> --engine=asa`.
 
-Local references: [products map](docs/PRODUCTS.md), [exact-parity architecture](docs/EXACT_PARITY_ARCHITECTURE.md), [hack audit](docs/HACK_AUDIT_SOL.md), [server hosting](docs/SERVER_HOSTING.md), [grind workflow](docs/GRIND_WORKFLOW.md), and [ASA history](docs/HISTORY.md).
+Local references: [products map](docs/PRODUCTS.md), [renderer agent playbook](docs/RENDERER_AGENT_PLAYBOOK.md), [hack audit](docs/HACK_AUDIT_SOL.md), [server hosting](docs/SERVER_HOSTING.md), [grind workflow](docs/GRIND_WORKFLOW.md), [ASA history](docs/HISTORY.md), and the [historical doc archive](docs/archive/README.md).
 
 ## Engine Architecture & Ownership
 
-- **Active real-shader renderer path:**
-  - `crates/ark-dxil-vk` — ASA `DXIL -> SPIR-V` shader translator.
-  - `crates/ark-vk-pipeline` — shared Vulkan 1.3 pass runner & fail-closed `PassCutoverRouter` (`'ARKV'` C-ABI).
-  - `crates/ark-swapchain-interop` + `DirectBackbufferBeforeSlate` — zero-copy GPU resource import with unmodified native Slate drawn on top.
-  - `client/crates/asa-client-prof` — live client hooks (`d3d12_capture` + `real_shader_cutover`).
-  - `crates/ark-render-lint` — strict pixel / 8×8 worst-tile differential gate (`E001`–`E010`).
-- **Deleted legacy renderer:** The former `live.wgsl` / `wgpu` simulator crates were removed in `Phase 2 · Track 5`; the real-shader Vulkan path above is the only renderer. Do not reintroduce hand-written scene simulators.
-- **Shared core & contracts:** Keep shared renderer, streaming, companion-app (`crates/ark-patcher`), and C-ABI/contract definitions in one place here — never copy-paste structs or hook tables. Colocate cohesive domain code cleanly and never enforce arbitrary line-count caps or churn files to satisfy a line limit.
+- **Active `200+ FPS` renderer (custom 6-pass Rust Vulkan, per [NORTH_STAR.md](../NORTH_STAR.md)):**
+  - `crates/ark-vk-renderer` + `crates/ark-renderer-host` — the clean-sheet 6-pass renderer (measured `3.20 ms` GPU / `108–129 FPS` on RTX 3070; target `<= 5.0 ms`).
+  - `crates/ark-ue-bridge` + `crates/ark-material-bridge` — live UE5 mesh/material extraction & bridging.
+  - `crates/ark-swapchain-interop` — zero-copy GPU resource import with unmodified native Slate drawn on top.
+  - `client/crates/asa-client-prof` — live client hooks (`cutover.rs` + `renderer.rs`).
+  - `crates/ark-render-lint` — strict pixel / 8×8 worst-tile differential gate (`E001`–`E010`), driven via `render-dev.ts once` (~2 s offline snapshot loop) / `watch`.
+- **Offline research/reference crates only:** `crates/ark-vk-pipeline` and `crates/ark-dxil-vk` (DXIL translation/reference) are **never** the live `200+ FPS` path — UE5's 250–400 RDG passes carry a 16–20 ms floor that cannot reach `200+ FPS`.
+- **Shared core & contracts:** Keep shared renderer, streaming, companion-app (`crates/ark-patcher`), and C-ABI/contract definitions in one place here — never copy-paste structs or hook tables. Keep source modules clean, cohesive, and `<= 1,000` lines per file (split by responsibility into domain subfolders like `nanite/`, `landscape/`, `cache_tex/`), enforced automatically by `bun tools/openark.ts hygiene-check`.
 
 ## Binary, SDK & Engine Truth
 

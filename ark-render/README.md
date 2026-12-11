@@ -2,7 +2,7 @@
 
 ARK: Survival Evolved (UE `4.5`-era fork) engine workspace inside [OpenARK](../README.md).
 
-Roadmap, shared policies, and the unified CLI live at the repository root: [OpenARK roadmap](../STATE.md), [shared instructions](../AGENTS.md), and [CLI guide](../docs/CLI.md). Shared Vulkan 1.3 pass execution (`../asa-render/crates/ark-vk-pipeline`), strict pixel gating (`../asa-render/crates/ark-render-lint`), and the companion app (`../asa-render/crates/ark-patcher`) live in `../asa-render/`.
+Roadmap, shared policies, and the unified CLI live at the repository root: [OpenARK roadmap](../STATE.md), [shared instructions](../AGENTS.md), and [CLI guide](../docs/CLI.md). Shared renderer contracts, strict pixel gating (`../asa-render/crates/ark-render-lint`), and the companion app (`../asa-render/crates/ark-patcher`) live canonically in `../asa-render/`; the live `200+ FPS` renderer there is the custom 6-pass Rust Vulkan path (`ark-vk-renderer` + `ark-renderer-host` + `cutover.rs`, per [NORTH_STAR.md](../NORTH_STAR.md)). This workspace stays a thin UE `4.5` adapter on top of those shared contracts.
 
 For current ASE cluster status, proof records, and measurements, see [STATE.md](STATE.md) and [docs/PERF.md](docs/PERF.md). Agents working in this workspace should read [AGENTS.md](AGENTS.md).
 
@@ -12,7 +12,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/findings.md](docs/fin
 
 1. **Loader & signed payload:** Windows loads `d3d11.dll` (`crates/ark-loader`) next to `ShooterGame.exe` or `ShooterGameServer.exe`. It forwards all 51 D3D11 exports to System32, owns the atomic hook registry, and loads/hot-swaps Ed25519-signed `ark_payload.dll` (`crates/ark-render`) with automatic crash rollback.
 2. **PDB-driven bindings:** Class layouts, vtables, and function addresses are read from the PDBs Wildcard ships next to the exes (`crates/arkpdb` / `pdbscan`). No game binaries, PDBs, or assets are committed here.
-3. **Renderer adapter:** `crates/dxbc` translates UE `4.5` D3D11 shader bytecode (`DXBC -> SPIR-V`) and hands off before unmodified native Slate (`DirectD3d11BeforeSlate`) to the shared Vulkan 1.3 pass runner (`../asa-render/crates/ark-vk-pipeline`).
+3. **Renderer adapter:** `crates/dxbc` translates UE `4.5` D3D11 shader bytecode (`DXBC -> SPIR-V`) and hands off before unmodified native Slate (`DirectD3d11BeforeSlate`), sharing renderer contracts and the strict `E001`–`E010` pixel gate with ASA (`../asa-render/`).
 4. **Dedicated server & live ops:** `libarkfix.so` and `liblivemods.so` hot-swap in-process on Linux cluster maps managed through `ark-panel` ([docs/server.md](docs/server.md), [docs/panel.md](docs/panel.md)).
 5. **Isolated benchmark runner:** `-arkbench` hooks the engine tick, runs scripted benchmarks with `-AltSaveDirectoryName=ArkBench`, and profiles with a 1 kHz sampler ([docs/benchmark.md](docs/benchmark.md)).
 

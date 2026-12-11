@@ -8,8 +8,8 @@ Local ASE records and docs: [ASE cluster & proof record](STATE.md), [ASE history
 
 ## Engine Architecture & Ownership
 
-- **Real-shader Vulkan adapter:** `crates/dxbc` translates real UE `4.5` shaders (`DXBC -> SPIR-V`), `crates/ark-loader` / `crates/ark-render` hand off D3D11 before unmodified native Slate via synchronized `DirectD3d11BeforeSlate`, and ASE plugs into the shared Vulkan 1.3 pass runner (`../asa-render/crates/ark-vk-pipeline`) and strict pixel gate (`../asa-render/crates/ark-render-lint` `E010`).
-- **Thin engine adapter boundary:** Shared renderer, streaming companion (`../asa-render/crates/ark-patcher`), and shared contract crates live canonically in `../asa-render/`. Do not extend frozen legacy `../asa-render/crates/ark-renderer-host` / `live.wgsl` (`Phase 2 · Track 5`). Keep `-arkstream` unset at zero streaming overhead on normal Steam installs. Colocate cohesive domain logic cleanly and never enforce arbitrary line-count caps or churn files to satisfy a line limit.
+- **Thin ASE adapter:** `crates/dxbc` translates UE `4.5` shaders (`DXBC -> SPIR-V`); `crates/ark-loader` / `crates/ark-render` hand off D3D11 before unmodified native Slate via synchronized `DirectD3d11BeforeSlate`. ASE shares renderer contracts and the strict pixel gate (`../asa-render/crates/ark-render-lint` `E001`–`E010`) with ASA; the live `200+ FPS` path is ASA's custom 6-pass Rust Vulkan renderer (`ark-vk-renderer` + `ark-renderer-host` + `cutover.rs`, per [NORTH_STAR.md](../NORTH_STAR.md)) — keep this adapter thin and never fork shared contracts.
+- **Shared core boundary:** Shared renderer, streaming companion (`../asa-render/crates/ark-patcher`), and shared contract crates live canonically in `../asa-render/`. Keep `-arkstream` unset at zero streaming overhead on normal Steam installs. Keep source modules cohesive and `<= 1,000` lines per file (enforced by `openark hygiene-check`).
 
 ## Binary & PDB Truth
 

@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, mkdtempSync, mkdirSync, rmSync, utimesSync, w
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CUTOVER_LIVE_DLL_TARGETS, DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, LIVE_DLL_TARGETS, NORTH_STAR_REQUIRED_MEMBERS, REAL_SHADER_LIVE_DLL_TARGETS, REGISTRY, buildLiveDllsPlan, checkNorthStar, compileSearch, computeNextReleaseTag, defaultDxilSpirvLibDir, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, mainCheckoutPath, openarkRoots, parseBuildLiveDllsArgs, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, planSeedCopies, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, type WorktreeEntry } from "./openark.ts";
+import { CUTOVER_LIVE_DLL_TARGETS, DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, LIVE_DLL_TARGETS, NORTH_STAR_REQUIRED_MEMBERS, REAL_SHADER_LIVE_DLL_TARGETS, REGISTRY, buildLiveDllsPlan, checkHygiene, checkNorthStar, compileSearch, computeNextReleaseTag, defaultDxilSpirvLibDir, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, mainCheckoutPath, openarkRoots, parseBuildLiveDllsArgs, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, planSeedCopies, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
 
 test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
@@ -22,7 +22,7 @@ test("handoff resumes in its own Git worktree and flags a checkpoint from anothe
   };
   try {
     mkdirSync(cliTools, { recursive: true });
-    for (const file of ["openark.ts", "openark-handoff.ts"]) {
+    for (const file of ["openark.ts", "openark-handoff.ts", "openark-ops.ts", "openark-shared.ts", "openark-hygiene.ts"]) {
       copyFileSync(fileURLToPath(new URL(file, import.meta.url)), path.join(cliTools, file));
     }
     writeFileSync(path.join(cliTools, "../STATE.md"), [
@@ -701,6 +701,75 @@ describe("north-star-check", () => {
 
     const bad = run("north-star-check", "--bogus");
     expect(bad.exitCode).toBe(2);
+  });
+});
+
+describe("hygiene-check", () => {
+  function hygieneFixture(mutate?: (root: string) => void): string {
+    const root = mkdtempSync(path.join(os.tmpdir(), "openark-hygiene-"));
+    const write = (rel: string, text: string) => {
+      const p = path.join(root, rel);
+      mkdirSync(path.dirname(p), { recursive: true });
+      writeFileSync(p, text);
+    };
+    for (const doc of HYGIENE_DOC_FILES) write(doc, "# clean\n");
+    for (const f of HYGIENE_ENFORCED_FILES) write(f, "export {};\n");
+    mutate?.(root);
+    return root;
+  }
+  function withHygieneFixture(mutate: ((root: string) => void) | undefined, fn: (root: string) => void) {
+    const root = hygieneFixture(mutate);
+    try { fn(root); } finally { rmSync(root, { recursive: true, force: true }); }
+  }
+  const writeRel = (root: string, rel: string, text: string) => {
+    const p = path.join(root, rel);
+    mkdirSync(path.dirname(p), { recursive: true });
+    writeFileSync(p, text);
+  };
+
+  test("clean fixture passes with no violations; absent enforced dirs are skipped", () => {
+    withHygieneFixture(undefined, (root) => {
+      const report = checkHygiene(root);
+      expect(report.ok).toBe(true);
+      expect(report.violations).toEqual([]);
+      for (const dir of HYGIENE_ENFORCED_DIRS) {
+        expect(report.checks.find((c) => c.id === `line-limit-dir:${dir}`)?.detail).toContain("not present yet (skipped)");
+      }
+    });
+  });
+
+  test("banned stale phrase in a scanned doc fails closed", () => {
+    withHygieneFixture((root) => writeRel(root, "README.md", "the first live ASA pass-by-pass Vulkan proof\n"), (root) => {
+      const report = checkHygiene(root);
+      expect(report.ok).toBe(false);
+      expect(report.checks.find((c) => c.id === "doc-drift:README.md")?.ok).toBe(false);
+      expect(report.violations.join("\n")).toContain("pass-by-pass Vulkan proof");
+    });
+  });
+
+  test(">1,000-line .rs in an enforced dir fails; generated/ files are skipped", () => {
+    const big = Array.from({ length: HYGIENE_MAX_LINES + 1 }, () => "// x").join("\n");
+    withHygieneFixture((root) => writeRel(root, `${HYGIENE_ENFORCED_DIRS[0]}/big.rs`, big), (root) => {
+      const report = checkHygiene(root);
+      expect(report.ok).toBe(false);
+      expect(report.violations.join("\n")).toContain(`exceeds ${HYGIENE_MAX_LINES}-line limit`);
+      expect(report.violations.join("\n")).toContain("big.rs");
+    });
+    withHygieneFixture((root) => writeRel(root, `${HYGIENE_ENFORCED_DIRS[0]}/generated/big.rs`, big), (root) => {
+      expect(checkHygiene(root).ok).toBe(true);
+    });
+  });
+
+  test("CLI --json on the real repo passes; --help works; --bogus fails", () => {
+    const cwd = fileURLToPath(new URL("../", import.meta.url));
+    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
+    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
+    const live = run("hygiene-check", "--json");
+    const report = JSON.parse(live.stdout.toString());
+    expect(report.ok).toBe(true);
+    expect(live.exitCode).toBe(0);
+    expect(run("hygiene-check", "--help").stdout.toString()).toContain("hygiene-check");
+    expect(run("hygiene-check", "--bogus").exitCode).toBe(2);
   });
 });
 
