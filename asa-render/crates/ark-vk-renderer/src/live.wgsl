@@ -484,68 +484,22 @@ fn rayleigh_sun_transmittance(sun_dir: vec3f) -> vec3f {
     return trans * vec3f(1.08, 1.00, 0.94);
 }
 
-// Stage 3C.2: aerial fog factor (0.0..0.86) extracted from apply_aerial_fog so emissive
-// (Obelisk beam / energy core) can be attenuated by the same haze before fog compositing.
-fn aerial_fog_factor(world_pos: vec3f) -> f32 {
-    // Physical UE5 UExponentialHeightFogComponent analytical exp2 line integral relative to
-    // camera-relative fog reference plane (`frame.post_params.w`, <= 0.0) + USkyAtmosphereComponent
-    // Rayleigh/Mie aerial perspective. Never evaluates against world Z = 0 when camera is at -14400 cm!
+// Computes `(fog_factor, aerial_share)` ONCE per fragment (eliminates the old 3x duplicated
+// exp/exp2 line-integral evaluation across emissive attenuation + apply_aerial_fog!).
+fn aerial_fog_terms(world_pos: vec3f) -> vec2f {
     let dist = length(world_pos);
-    let ray_dir = world_pos / max(dist, 1.0);
     let fog_start = max(frame.fog_start_cloud_bounds.x, 0.0);
     let eff = max(dist - fog_start, 0.0);
     if (eff <= 1.0) {
-        return 0.0;
+        return vec2f(0.0, 0.35);
     }
-
+    let inv_dist = 1.0 / max(dist, 1.0);
+    let ray_dir_z = world_pos.z * inv_dist;
     let raw_fog_density = max(frame.sky_horizon_fog.w, 0.0);
     let fog_falloff = max(frame.fog_inscatter_falloff.w, 0.005);
     let falloff_cm = fog_falloff * 0.001;
-
-    // Height above camera-relative fog reference plane (`post_params.w <= 0.0`) so `h0 >= 0.0`
-    // and `exp2(-falloff_cm * h0)` never explodes into a solid white wall at z = -14400 cm.
     let fog_ref_z = min(frame.post_params.w, 0.0);
-    let start_z = ray_dir.z * min(dist, fog_start);
-    let h0 = max(start_z - fog_ref_z, 0.0);
-    let ray_dz = world_pos.z - start_z;
-    let x = clamp(falloff_cm * ray_dz, -12.0, 12.0);
-    let falloff_int = select((1.0 - exp2(-x)) / x, 0.6931472 - 0.2402265 * x, abs(x) < 0.01);
-    let eff_density = raw_fog_density / (1.0 + raw_fog_density * 28.0);
-    let tau_height = min(
-        (eff_density * 0.001) * eff * exp2(-clamp(falloff_cm * h0, 0.0, 12.0)) * falloff_int,
-        2.2,
-    );
-
-    // USkyAtmosphereComponent Rayleigh (8 km) + Mie (1.2 km) aerial perspective: physically driven
-    // by atmosphere thickness (active even when ExponentialHeightFog FogDensity is low, e.g. 0.00065),
-    // giving crisp cool-sky depth separation on far jungle ridges (300 m+) and the Obelisk (600 m+).
-    let dist_m = eff * 0.01;
-    let h_end = max(world_pos.z - fog_ref_z, 0.0);
-    let h_mid_m = 0.5 * (h0 + h_end) * 0.01;
-    let aerial_height_scale = exp(-h_mid_m / 4200.0);
-    let aerial_density_scale = clamp(0.95 + raw_fog_density * 18.0, 0.85, 1.85);
-    let tau_aerial = min(dist_m * (0.00125 * aerial_height_scale * aerial_density_scale), 2.8);
-
-    let tau_total = max(tau_height + tau_aerial, 0.0);
-    return clamp(1.0 - exp2(-tau_total), 0.0, 0.86);
-}
-
-fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
-    let fog = aerial_fog_factor(world_pos);
-    if (fog <= 0.0) {
-        return color;
-    }
-    let dist = length(world_pos);
-    let ray_dir = world_pos / max(dist, 1.0);
-    let raw_fog_density = max(frame.sky_horizon_fog.w, 0.0);
-
-    // Re-derive the aerial share for the fog inscatter color mix (must mirror aerial_fog_factor).
-    let fog_start = max(frame.fog_start_cloud_bounds.x, 0.0);
-    let eff = max(dist - fog_start, 0.0);
-    let fog_falloff = max(frame.fog_inscatter_falloff.w, 0.005);
-    let falloff_cm = fog_falloff * 0.001;
-    let fog_ref_z = min(frame.post_params.w, 0.0);
-    let start_z = ray_dir.z * min(dist, fog_start);
+    let start_z = ray_dir_z * min(dist, fog_start);
     let h0 = max(start_z - fog_ref_z, 0.0);
     let ray_dz = world_pos.z - start_z;
     let x = clamp(falloff_cm * ray_dz, -12.0, 12.0);
@@ -562,28 +516,38 @@ fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
     let aerial_density_scale = clamp(0.95 + raw_fog_density * 18.0, 0.85, 1.85);
     let tau_aerial = min(dist_m * (0.00125 * aerial_height_scale * aerial_density_scale), 2.8);
     let tau_total = max(tau_height + tau_aerial, 1e-5);
+    let fog = clamp(1.0 - exp2(-tau_total), 0.0, 0.86);
+    let aerial_share = clamp(tau_aerial / tau_total, 0.35, 0.90);
+    return vec2f(fog, aerial_share);
+}
 
+fn apply_aerial_fog_with_terms(color: vec3f, world_pos: vec3f, terms: vec2f) -> vec3f {
+    let fog = terms.x;
+    if (fog <= 0.0) {
+        return color;
+    }
+    let ray_dir = normalize(world_pos);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.14;
     let base_fog_col = min(frame.fog_inscatter_falloff.rgb, vec3f(1.05));
     let height_fog_col = base_fog_col
         + frame.sun_color_exposure.rgb * vec3f(0.12, 0.10, 0.08) * (0.30 + sun_inscatter);
-    // Cool tropical Rayleigh aerial haze (matches UE5 cyan-misty far ridges and veiled Obelisk).
     let aerial_sky_col = mix(
         sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.08))),
         vec3f(0.42, 0.62, 0.72),
         0.28,
     );
-    let aerial_share = clamp(tau_aerial / tau_total, 0.35, 0.90);
-    let fog_col = mix(height_fog_col, aerial_sky_col, aerial_share);
+    let fog_col = mix(height_fog_col, aerial_sky_col, terms.y);
     return mix(color, fog_col, fog);
 }
 
-// Stage 3C.2 / 3H: distant emissive (Obelisk beam / energy core) must soft-compress and veil into
-// aerial haze like native UE5 instead of blowing out to solid neon white-purple (+83pp clip!).
-fn aerial_fog_attenuated_emissive(emissive_col: vec3f, world_pos: vec3f) -> vec3f {
-    let fog = aerial_fog_factor(world_pos);
-    let dist_gate = smoothstep(8000.0, 18000.0, length(world_pos));
+fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
+    return apply_aerial_fog_with_terms(color, world_pos, aerial_fog_terms(world_pos));
+}
+
+// Distant emissive (Obelisk beam / energy core) soft-compresses and veils into aerial haze.
+fn aerial_fog_attenuated_emissive_with_fog(emissive_col: vec3f, dist: f32, fog: f32) -> vec3f {
+    let dist_gate = smoothstep(8000.0, 18000.0, dist);
     let e_peak = max(emissive_col.r, max(emissive_col.g, emissive_col.b));
     let compressed = emissive_col / (1.0 + e_peak * 1.65);
     let soft_emissive = mix(emissive_col, compressed * 0.55, dist_gate);
@@ -773,6 +737,14 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             }
         } else {
             albedo_sample = textureSample(albedo_tex, linear_sampler, scaled_uv);
+            // Early alpha-clip BEFORE sampling ORM/emissive/normal or computing tangent TBN:
+            // skips 3 texture fetches + dpdx/dpdy TBN on ~65% empty pixels of every foliage card!
+            if ((uflags & (MAT_FLAG_ALPHA_MASKED | MAT_FLAG_ALPHA_TO_COVERAGE | MAT_FLAG_HAS_ALPHA_MASK_TEX)) == MAT_FLAG_ALPHA_MASKED
+                && (uflags & MAT_FLAG_HAS_ALBEDO_TEX) != 0u
+                && albedo_sample.a < mat.base_color_alpha_clip.w)
+            {
+                discard;
+            }
             orm_sample = vec4<f32>(1.0, 0.5, 0.0, 1.0);
             if ((uflags & MAT_FLAG_HAS_ORM_TEX) != 0u) {
                 orm_sample = textureSample(orm_tex, linear_sampler, scaled_uv);
@@ -899,9 +871,24 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             surf_lit.subsurface_strength = max(surf_lit.subsurface_strength, 0.78);
         }
 
-        // Use geometric normal for rock shadow bias to prevent black triangular acne on steep cliff facets.
+        // Fast 1-tap hardware shadow compare for distant foliage (>35 m) vs 7-tap near hex PCF.
         let shadow_n = select(shade_n, n_geom, is_rock_surface);
-        var shadow = sample_shadow(in.world, shadow_n, in.clip.xy);
+        var shadow: f32;
+        if (is_foliage_mat && cam_dist > 3500.0) {
+            let clip_f = frame.sun_view_proj * vec4f(in.world + sun_dir * 8.0, 1.0);
+            let ndc_f = clip_f.xyz / max(clip_f.w, 1e-5);
+            let edge_f = max(abs(ndc_f.x), abs(ndc_f.y));
+            if (edge_f < 0.98 && ndc_f.z > 0.0 && ndc_f.z < 1.0) {
+                let uv_f = vec2f(ndc_f.x * 0.5 + 0.5, -ndc_f.y * 0.5 + 0.5);
+                let cmp_f = clamp(ndc_f.z - 0.00052, 0.0, 1.0);
+                let tap = textureSampleCompareLevel(shadow_map, shadow_sampler, clamp(uv_f, vec2f(0.0), vec2f(1.0)), cmp_f);
+                shadow = mix(tap, 1.0, smoothstep(0.84, 0.98, edge_f));
+            } else {
+                shadow = 1.0;
+            }
+        } else {
+            shadow = sample_shadow(in.world, shadow_n, in.clip.xy);
+        }
         if (!is_1p_mesh) {
             shadow *= sample_cloud_shadow_transmittance(in.world, sun_dir);
         }
@@ -1009,11 +996,13 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
             }
         }
 
-        // Stage 3C.2: veil distant emissive (Obelisk beam) into aerial haze AFTER emissive is
-        // added, attenuating by (1.0 - fog_factor * 0.85) beyond 100 m; close-up stays vivid.
+        // Compute aerial fog terms ONCE per fragment (used for both distant emissive & fog composite).
+        let fog_terms = aerial_fog_terms(in.world);
         let emissive_total = surf_lit.emissive + obelisk_core_col;
-        color = color - emissive_total + aerial_fog_attenuated_emissive(emissive_total, in.world);
-        color = apply_aerial_fog(color, in.world);
+        if (dot(emissive_total, vec3f(1.0)) > 1e-4) {
+            color = color - emissive_total + aerial_fog_attenuated_emissive_with_fog(emissive_total, cam_dist, fog_terms.x);
+        }
+        color = apply_aerial_fog_with_terms(color, in.world, fog_terms);
         return vec4f(color, 1.0);
     }
 
@@ -1200,9 +1189,11 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         obelisk_core_col = vec3f(0.55, 0.14, 0.16) * core_band * 0.45;
         color += obelisk_core_col;
     }
-    // Stage 3C.2: veil distant emissive (Obelisk beam) into aerial haze beyond 100 m.
-    color = color - obelisk_core_col + aerial_fog_attenuated_emissive(obelisk_core_col, in.world);
-    color = apply_aerial_fog(color, in.world);
+    let fog_terms_l = aerial_fog_terms(in.world);
+    if (dot(obelisk_core_col, vec3f(1.0)) > 1e-4) {
+        color = color - obelisk_core_col + aerial_fog_attenuated_emissive_with_fog(obelisk_core_col, cam_dist, fog_terms_l.x);
+    }
+    color = apply_aerial_fog_with_terms(color, in.world, fog_terms_l);
     return vec4f(color, 1.0);
 }
 
