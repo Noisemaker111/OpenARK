@@ -4,7 +4,7 @@ import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSy
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { commandError, runCapture, wantsJson } from "./openark-shared";
+import { commandError, humanSize, runCapture, wantsJson } from "./openark-shared";
 
 // ---------- prune-worktrees & fast-check ----------
 
@@ -852,8 +852,8 @@ export interface NorthStarCheckReport {
 export const NORTH_STAR_REQUIRED_MEMBERS = ["crates/ark-vk-renderer", "crates/ark-renderer-host"] as const;
 
 /**
- * Pure, fail-closed structural lint of the NORTH_STAR.md contract:
- * 1. `NORTH_STAR.md` exists and carries the `200+ FPS` / `<= 5.0 ms` floor.
+ * Pure, fail-closed structural lint of OpenARK's 200+ FPS (<= 5.0 ms) contract:
+ * 1. `AGENTS.md` exists and carries the `200+ FPS` / `<= 5.0 ms` physics floor.
  * 2. `asa-render/Cargo.toml` lists both required renderer crates as members.
  * 3. `asa-render/client/crates/asa-client-prof/render-dev.ts` exists.
  * `exists`/`readFile` are injectable so unit tests can prove fail-closed
@@ -870,13 +870,13 @@ export function checkNorthStar(root: string, opts: {
     checks.push({ id, ok, detail });
   };
 
-  const northStarPath = path.join(root, "NORTH_STAR.md");
-  if (!exists(northStarPath)) {
-    add("north-star-floor", false, `missing ${northStarPath.replace(/\\/g, "/")}`);
+  const agentsPath = path.join(root, "AGENTS.md");
+  if (!exists(agentsPath)) {
+    add("north-star-floor", false, `missing ${agentsPath.replace(/\\/g, "/")}`);
   } else {
     let text = "";
     try {
-      text = readFile(northStarPath);
+      text = readFile(agentsPath);
     } catch {
       text = "";
     }
@@ -884,7 +884,7 @@ export function checkNorthStar(root: string, opts: {
     add(
       "north-star-floor",
       missing.length === 0,
-      missing.length === 0 ? "NORTH_STAR.md carries the 200+ FPS (<= 5.0 ms) floor" : `NORTH_STAR.md missing contract text: ${missing.join(", ")}`,
+      missing.length === 0 ? "AGENTS.md carries the 200+ FPS (<= 5.0 ms) floor" : `AGENTS.md missing contract text: ${missing.join(", ")}`,
     );
   }
 

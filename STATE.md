@@ -1,8 +1,7 @@
 # OpenARK Roadmap (200+ FPS Custom Rust Vulkan 3D Renderer)
 
 Updated: 2026-12-11
-Immutable Goal & Physics Floor: **[NORTH_STAR.md](NORTH_STAR.md)** (`200+ FPS`, `<= 5.0 ms` GPU, `<= 3.7 GiB` VRAM, 1:1 visuals + unmodified native Slate UI on top).
-Archived history: [ASA](asa-render/docs/HISTORY.md) and [ASE](ark-render/docs/HISTORY.md).
+Immutable Goal & Physics Floor: **`200+ FPS` (`<= 5.0 ms` GPU, `<= 3.7 GiB` VRAM)**, 1:1 visuals + unmodified native Slate UI on top (see [README.md](README.md)).
 
 ## Stage-Based Master Board (`Stage N.1 / N.2 / N.3`)
 

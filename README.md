@@ -1,15 +1,37 @@
 # OpenARK
 
-One small Win32 app (`OpenARK.exe`, `432×312` px) covering **ARK: Survival Ascended (ASA)** and **ARK: Survival Evolved (ASE)**, built around our custom 6-pass Rust Vulkan 3D renderer (`ark-vk-renderer` + `ark-renderer-host` + `cutover.rs`): `200+ FPS` target (`<= 5.0 ms` GPU, `<= 3.7 GiB` VRAM; measured `3.20 ms` / `108–129 FPS` on RTX 3070) with unmodified native Slate HUD on top, optional `<0.65 GiB` separate-folder streaming (never touches a Steam install), and low-RAM bare-metal dedicated servers. The contract is [NORTH_STAR.md](NORTH_STAR.md) — any path replaying UE5's 250–400 RDG passes is disqualified by its 16–20 ms floor.
+One small Win32 app (`OpenARK.exe`, `432×312` px) covering **ARK: Survival Ascended (ASA, UE `5.8.3`)** and **ARK: Survival Evolved (ASE, UE `4.5`)** with:
 
-Both editions share one [roadmap](STATE.md), [architecture map](docs/ARCHITECTURE.md), and [CLI](docs/CLI.md). The [ASE adapter](ark-render/README.md) and [ASA renderer workspace](asa-render/README.md) retain their Cargo workspaces inside this repository. Open this directory as the T3 project root.
+- **`200+ FPS` (`<= 5.0 ms` GPU, `<= 3.7 GiB` VRAM on RTX 3070 1080p)** custom 6-pass Rust Vulkan 3D renderer matching vanilla ARK visuals with unmodified native Slate HUD, menus, and mods composited on top (`DirectBackbufferBeforeSlate`). Any path executing UE5's 250–400 RDG passes has a 16–20 ms GPU floor and cannot reach `200+ FPS`.
+- **Optional `<0.65 GiB` Tiny Streaming** in a separate install folder (never modifies Steam installs; cleanly reversible).
+- **Low-RAM bare-metal dedicated servers** (`147.135.6.166`, 6 ASE maps + ASA server).
+
+## Architecture
+
+| Path | Responsibility |
+|---|---|
+| `asa-render/crates/ark-vk-renderer` | Custom 6-pass Rust Vulkan 3D renderer (`live.wgsl`, `volumetric_clouds.wgsl`, Early-Z `Pass 2A` + `Pass 2B`, half-res clouds, `FarShadowCache`, `DrawStateCache`, `ark_vk_replay` `~2 s` offline snapshot loop) |
+| `asa-render/crates/ark-renderer-host` | Live scene sync, Nanite VRAM/LOD budgets, `cache_tex/` PBR material & VT cache, beach clutter, C-ABI host DLL (`ark_renderer_host.dll`) |
+| `asa-render/crates/ark-ue-bridge` | Read-only UE `5.8.3` memory extraction (`nanite/`, `landscape/`, `iostore_bulk`, `material_vt`, `live_scene`) |
+| `asa-render/crates/ark-material-bridge` | Universal PBR material descriptor & WGSL surface assembly (`universal_pbr.wgsl`) |
+| `asa-render/crates/ark-swapchain-interop` | Zero-copy D3D12 <-> Vulkan shared swapchain & `DedicatedRgba8Redirect` Slate HUD bridge |
+| `asa-render/client/crates/asa-client-prof` | Live `VERSION.dll` client hooks (`cutover.rs`, `renderer.rs`), `prove-renderer.ts` live proof, `render-dev.ts` `~2 s` offline shader loop |
+| `asa-render/crates/ark-render-lint` | Strict 8-pillar + 8×8 worst-tile pixel parity gate (`E001–E010`) |
+| `asa-render/crates/ark-patcher` | Standalone Win32 companion app (`OpenARK.exe`, `432×312` px, reversible patcher + Tiny Streaming) |
+| `asa-render/client-stream` | `<0.65 GiB` separate-folder HTTP range streaming daemon (`asa-client-stream.exe`) |
+| `asa-render/crates/ark-vk-pipeline`, `ark-dxil-vk` | Offline research/reference only (never on the live `200+ FPS` path) |
+| `ark-render/` | ASE (UE `4.5`) thin adapter, `ark_payload.dll` server/client optimizations, and streaming origin |
+| `tools/` | Shared root CLI (`openark.ts`, `openark-ops.ts`, `openark-hygiene.ts`, `check.ts`) |
+
+## Commands
 
 ```sh
-bun tools/openark.ts commands
-bun tools/openark.ts handoff 2 2
-bun tools/openark.ts verify ark-render-lint --dry-run
-bun tools/openark.ts hygiene-check
-bun tools/openark.ts check
+bun tools/openark.ts commands               # List all CLI commands
+bun tools/openark.ts north-star-check       # Verify 200+ FPS (<= 5.0 ms) renderer contract
+bun tools/openark.ts hygiene-check          # Verify 3-file root docs & clean module structure
+bun tools/openark.ts build-live-dlls --cutover
+bun tools/check.ts                          # Fast offline CLI + hygiene + repo-check gate
+bun asa-render/client/crates/asa-client-prof/render-dev.ts once   # ~2 s offline shader replay
 ```
 
-`hygiene-check` fails closed on doc drift (banned stale phrases in the living AGENTS/README docs) and on any `.rs`/`.ts` file over `1,000` lines inside enforced module directories and tool files. The root check covers the CLI and worktree setup. Use `openark check --engine=asa` or `openark check --engine=ase` for an engine's checks.
+See [STATE.md](STATE.md) for current roadmap progress and [AGENTS.md](AGENTS.md) for contributor/agent rules.

@@ -1,7 +1,8 @@
-// openark-hygiene.ts — fail-closed doc-drift + module line-limit gate (Stage U1).
-// Two invariants: (a) no banned stale phrases in the living AGENTS/README/STATE
-// docs, (b) no .rs/.ts file over HYGIENE_MAX_LINES inside enforced module dirs
-// or enforced tool files. Split out of openark.ts (<= 1,000-line standard).
+// openark-hygiene.ts — fail-closed 3-file root docs + doc-drift + clean module size gate.
+// Three invariants:
+//   (a) Exactly 3 markdown files in the entire repo: README.md, AGENTS.md, STATE.md (no docs/, no NORTH_STAR.md, no nested .md).
+//   (b) Zero stale detour contradictions in README.md, AGENTS.md, STATE.md.
+//   (c) Every .rs/.ts file inside enforced domain module dirs & tools stays <= HYGIENE_MAX_LINES (1,000).
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,11 +14,9 @@ export const HYGIENE_DOC_FILES = [
   "README.md",
   "AGENTS.md",
   "STATE.md",
-  "asa-render/AGENTS.md",
-  "asa-render/README.md",
-  "ark-render/AGENTS.md",
-  "ark-render/README.md",
 ] as const;
+
+const ALLOWED_MD_FILES = new Set<string>(HYGIENE_DOC_FILES);
 
 export const BANNED_DOC_PHRASES = [
   "Deleted legacy renderer",
@@ -42,6 +41,8 @@ export const HYGIENE_ENFORCED_FILES = [
   "tools/openark-handoff.ts",
 ] as const;
 
+const SKIP_WALK_DIRS = new Set([".git", "target", "node_modules", ".runs", ".cache", ".tear-failures"]);
+
 export interface HygieneCheck {
   id: string;
   ok: boolean;
@@ -63,6 +64,7 @@ function walkFiles(dir: string): string[] {
     return out;
   }
   for (const e of entries) {
+    if (e.isDirectory() && SKIP_WALK_DIRS.has(e.name)) continue;
     const p = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...walkFiles(p));
     else if (e.isFile()) out.push(p);
@@ -76,9 +78,8 @@ export function countLines(text: string): number {
 
 /**
  * Pure-ish fail-closed lint: injectable exists/readFile/walk for tests.
- * Missing scanned docs and missing enforced files FAIL; enforced module
- * directories that do not exist yet are skipped (parallel Stage U1 tracks
- * land them later) — `generated/` SDK files are always skipped.
+ * Enforces the 3-file markdown rule (README.md, AGENTS.md, STATE.md only),
+ * banned stale phrase detection, and <=1,000-line limits on enforced modules.
  */
 export function checkHygiene(root: string, opts: {
   exists?: (p: string) => boolean;
@@ -92,6 +93,20 @@ export function checkHygiene(root: string, opts: {
   const add = (id: string, ok: boolean, detail: string) => checks.push({ id, ok, detail });
   const rel = (p: string) => path.relative(root, p).replace(/\\/g, "/");
 
+  // 1. Only README.md, AGENTS.md, and STATE.md may exist anywhere in the repo (zero docs/, zero nested .md).
+  const allMd = walk(root)
+    .map(rel)
+    .filter((f) => f.toLowerCase().endsWith(".md") && !f.startsWith(".github/"));
+  const forbiddenMd = allMd.filter((f) => !ALLOWED_MD_FILES.has(f));
+  add(
+    "root-docs-only",
+    forbiddenMd.length === 0,
+    forbiddenMd.length === 0
+      ? "only README.md, AGENTS.md, and STATE.md exist (zero docs/ or nested .md)"
+      : `forbidden markdown file(s) outside {README.md, AGENTS.md, STATE.md}: ${forbiddenMd.join(", ")}`,
+  );
+
+  // 2. Zero banned stale detour claims in README.md, AGENTS.md, STATE.md.
   for (const doc of HYGIENE_DOC_FILES) {
     const p = path.join(root, doc);
     if (!exists(p)) {
@@ -113,6 +128,7 @@ export function checkHygiene(root: string, opts: {
     );
   }
 
+  // 3. <= 1,000-line ceiling on enforced tool files and untangled domain module directories.
   const checkFile = (p: string, id: string) => {
     let text = "";
     try {

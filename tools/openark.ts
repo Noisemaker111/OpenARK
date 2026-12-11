@@ -1,10 +1,11 @@
 #!/usr/bin/env bun
-// openark.ts — OpenARK's root CLI, engine selection, and command registry. See docs/CLI.md.
+// openark.ts — OpenARK's root CLI, engine selection, and command registry.
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { cmdHandoff, handoffUsage } from "./openark-handoff";
-import { commandError, gitOut, runCapture, runCaptureTimeout, wantsJson } from "./openark-shared";
+import { commandError, gitOut, humanSize, runCapture, runCaptureTimeout, wantsJson } from "./openark-shared";
+export { humanSize };
 import { cmdBuildLiveDlls, cmdFastCheck, cmdNorthStarCheck, cmdPruneWorktrees, cmdRelease } from "./openark-ops";
 export * from "./openark-ops";
 import { cmdHygieneCheck } from "./openark-hygiene";
@@ -157,12 +158,6 @@ export async function findArtifacts(stem: string, all = false, roots = artifactR
     }
   }
   return [...found.values()].sort((a, b) => b.mtimeMs - a.mtimeMs);
-}
-
-export function humanSize(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KiB`;
-  return `${(n / (1024 * 1024)).toFixed(2)} MiB`;
 }
 
 // ---------- verify ----------
@@ -457,7 +452,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
   release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
   "build-live-dlls": { blurb: "build the cutover (default) or --real-shader live DLLs+exe set (host MSVC, no --target); fail-closed on missing outputs", usage: "openark build-live-dlls [--cutover|--real-shader] [--dry-run] [--seed-from <mainRoot>] [--json]" },
-  "north-star-check": { blurb: "fail-closed lint of the NORTH_STAR.md 200+ FPS contract (workspace members + render-dev.ts)", usage: "openark north-star-check [--json]" },
+  "north-star-check": { blurb: "fail-closed lint of OpenARK's 200+ FPS (<= 5.0 ms) contract (AGENTS.md + workspace members + render-dev.ts)", usage: "openark north-star-check [--json]" },
   "hygiene-check": { blurb: "fail-closed doc-drift + <=1,000-line module gate (banned stale phrases, enforced dirs/files)", usage: "openark hygiene-check [--json]" },
 };
 

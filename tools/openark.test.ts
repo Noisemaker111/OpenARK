@@ -587,7 +587,7 @@ describe("north-star-check", () => {
 
   function fixture(opts: { northStar?: string | null; cargo?: string | null; renderDev?: boolean } = {}): string {
     const root = mkdtempSync(path.join(os.tmpdir(), "openark-northstar-"));
-    if (opts.northStar !== null) writeFileSync(path.join(root, "NORTH_STAR.md"), opts.northStar ?? validNorthStar);
+    if (opts.northStar !== null) writeFileSync(path.join(root, "AGENTS.md"), opts.northStar ?? validNorthStar);
     const asa = path.join(root, "asa-render");
     mkdirSync(asa, { recursive: true });
     if (opts.cargo !== null) writeFileSync(path.join(asa, "Cargo.toml"), opts.cargo ?? validCargo);
@@ -757,6 +757,20 @@ describe("hygiene-check", () => {
     });
     withHygieneFixture((root) => writeRel(root, `${HYGIENE_ENFORCED_DIRS[0]}/generated/big.rs`, big), (root) => {
       expect(checkHygiene(root).ok).toBe(true);
+    });
+  });
+
+  test("stray docs/ or nested AGENTS.md fails closed on root-docs-only", () => {
+    withHygieneFixture((root) => writeRel(root, "docs/EXTRA.md", "# stray\n"), (root) => {
+      const report = checkHygiene(root);
+      expect(report.ok).toBe(false);
+      expect(report.checks.find((c) => c.id === "root-docs-only")?.ok).toBe(false);
+      expect(report.violations.join("\n")).toContain("docs/EXTRA.md");
+    });
+    withHygieneFixture((root) => writeRel(root, "asa-render/AGENTS.md", "# nested\n"), (root) => {
+      const report = checkHygiene(root);
+      expect(report.ok).toBe(false);
+      expect(report.violations.join("\n")).toContain("asa-render/AGENTS.md");
     });
   });
 
