@@ -821,31 +821,47 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let surf_grad = abs(dpdx(surf_luma)) + abs(dpdy(surf_luma));
         let bump_fade_u = 1.0 - smoothstep(2200.0, 12000.0, cam_dist);
         let is_untextured_rock = !has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk;
-        // Stage 3.2: widen warm-sandstone capture to moderately detailed textured rocks (was cold grey rocks_L).
-        let is_flat_rock = has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk
-            && cam_dist > 160.0 && surf_lit.roughness > 0.65 && surf_lit.metallic < 0.12
-            && surf_grad < 0.030;
+        // Stage 3D.3: textured-rock detection is chroma-based, NOT surf_grad-gated. The old
+        // `surf_grad < 0.030` gate excluded almost every pixel of detailed MI_Shared_Rocks BC7
+        // texture, so sandstone tint / +25% sun / shadow-ambient cut never ran on the cliffs.
+        // Micro-bump synthesis stays low-grad-only (below); tint/boost/ambient apply to all.
+        let surf_max = max(surf_lit.albedo.r, max(surf_lit.albedo.g, surf_lit.albedo.b));
+        let surf_min = min(surf_lit.albedo.r, min(surf_lit.albedo.g, surf_lit.albedo.b));
+        let surf_chroma = surf_max - surf_min;
+        let surf_sat = surf_chroma / max(surf_max, 0.001);
+        let is_low_grad_rock = surf_grad < 0.035;
+        let is_textured_rock = has_albedo_tex_u && !is_foliage_mat && !is_1p_mesh && !is_obelisk
+            && cam_dist > 160.0 && surf_lit.roughness > 0.55 && surf_lit.metallic < 0.12
+            && (surf_chroma < 0.14 || surf_sat < 0.30);
+        let is_flat_rock = is_textured_rock && is_low_grad_rock;
         // Stage 3C.2: rocks/cliffs get +25% direct golden sun (below) and ~30% shadow-ambient cut.
         var is_rock_surface = false;
         var rock_sun_boost = 1.0;
-        if (is_untextured_rock || is_flat_rock) {
+        if (is_untextured_rock || is_textured_rock) {
             is_rock_surface = true;
             rock_sun_boost = 1.25;
             let p_m = in.world * 0.01;
             let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
             let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
             let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
-            let rock_h = n_med * 0.24 + n_fine * 0.38 + n_pore * 0.38;
-            let bump_str = select(0.55, 0.28, has_normal_tex_u) * bump_fade_u;
-            shade_n = perturb_normal_screen(in.world, shade_n, rock_h, bump_str);
-            surf_lit.normal = shade_n;
-            // Stage 3C.2: vibrant warm ochre-amber sandstone (R strong, G warm, B reduced; was olive-grey).
-            let sandstone = mix(vec3f(0.34, 0.205, 0.072), vec3f(0.74, 0.47, 0.18), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
-            let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
-            let detail_blend = select(0.62, 0.84, is_untextured_rock);
-            surf_lit.albedo = mix(surf_lit.albedo, sandstone * pore_mod, detail_blend);
-            surf_lit.ao *= mix(0.52, 1.0, smoothstep(-0.20, 0.52, shade_n.z));
-            surf_lit.roughness = clamp(0.74 + 0.18 * (1.0 - n_fine), 0.56, 0.94);
+            if (is_untextured_rock || is_flat_rock) {
+                // Micro-bump synthesis: only where there is too little real detail to fill in.
+                let rock_h = n_med * 0.24 + n_fine * 0.38 + n_pore * 0.38;
+                let bump_str = select(0.55, 0.28, has_normal_tex_u) * bump_fade_u;
+                shade_n = perturb_normal_screen(in.world, shade_n, rock_h, bump_str);
+                surf_lit.normal = shade_n;
+                surf_lit.ao *= mix(0.52, 1.0, smoothstep(-0.20, 0.52, shade_n.z));
+                surf_lit.roughness = clamp(0.74 + 0.18 * (1.0 - n_fine), 0.56, 0.94);
+            }
+            if (is_untextured_rock) {
+                // Stage 3C.2: vibrant warm ochre-amber sandstone (R strong, G warm, B reduced; was olive-grey).
+                let sandstone = mix(vec3f(0.34, 0.205, 0.072), vec3f(0.74, 0.47, 0.18), clamp(surf_luma * 0.50 + n_med * 0.50, 0.0, 1.0));
+                let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
+                surf_lit.albedo = mix(surf_lit.albedo, sandstone * pore_mod, 0.84);
+            } else {
+                // Textured neutral rock: tint multiplicatively so real BC7 luminance/detail survives.
+                surf_lit.albedo = clamp(surf_lit.albedo * vec3f(1.22, 0.90, 0.50), vec3f(0.0), vec3f(1.0));
+            }
         } else if (is_foliage_mat) {
             // Preserve true UE5 BaseColor * FoliageTint (no artificial yellow-green double-tint!) and
             // clamp grazing leaf roughness so distant canopy cards don't sparkle with HFx > 1.5x.
@@ -1022,27 +1038,33 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
         let luma = dot(tex.rgb, vec3f(0.299, 0.587, 0.114));
         let max_c = max(tex.r, max(tex.g, tex.b));
         let min_c = min(tex.r, min(tex.g, tex.b));
-        let sat = (max_c - min_c) / max(max_c, 0.001);
+        let chroma = max_c - min_c;
+        let sat = chroma / max(max_c, 0.001);
         let tex_grad = abs(dpdx(luma)) + abs(dpdy(luma));
         let dist = length(in.world);
         let bump_fade = 1.0 - smoothstep(2200.0, 12000.0, dist);
         let p_m = in.world * 0.01;
-        let is_pale_rock = dist > 160.0 && roughness > 0.72 && metallic < 0.1
-            && (sat < 0.62 || tex_grad < 0.030);
-        if (is_pale_rock) {
+        // Stage 3D.3 (legacy mirror): chroma-based textured-rock detection, no surf_grad gate.
+        // dist > 160 already excludes 1P mesh (<130); !alpha_masked excludes foliage cards and
+        // the obelisk branch above excludes obelisks; high-chroma pixels (red flowers) stay untouched.
+        let is_textured_rock_l = dist > 160.0 && roughness > 0.55 && metallic < 0.12
+            && (chroma < 0.14 || sat < 0.30);
+        let is_flat_rock_l = is_textured_rock_l && tex_grad < 0.035;
+        if (is_textured_rock_l) {
             is_rock_surface = true;
             rock_sun_boost = 1.25;
-            let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
-            let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
-            let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
-            let sandstone = mix(vec3f(0.34, 0.205, 0.072), vec3f(0.72, 0.46, 0.18), clamp(luma * 0.55 + n_med * 0.45, 0.0, 1.0));
-            let pore_mod = 1.0 + (n_fine - 0.5) * 0.26 + (n_pore - 0.5) * 0.36;
-            let detail_blend = select(0.86, 0.72, tex_grad > 0.010);
-            albedo = mix(albedo_raw, sandstone * pore_mod, detail_blend);
-            cavity_ao = mix(0.48, 1.0, smoothstep(-0.20, 0.52, n.z));
-            let rock_h = luma * 0.22 + n_med * 0.20 + n_fine * 0.28 + n_pore * 0.30;
-            n = perturb_normal_screen(in.world, n, rock_h, 0.60 * bump_fade);
-            roughness = clamp(0.76 + 0.16 * (1.0 - n_fine), 0.58, 0.94);
+            // Tint multiplicatively so real texture luminance/detail survives (no sandstone erase).
+            albedo = clamp(albedo_raw * vec3f(1.22, 0.90, 0.50), vec3f(0.0), vec3f(1.0));
+            if (is_flat_rock_l) {
+                // Micro-bump synthesis only on flat/low-grad textured rock.
+                let n_med = vnoise_t(vec2f(p_m.x * 0.85 + p_m.y * 0.75, p_m.z * 1.15));
+                let n_fine = vnoise_t(p_m.xy * 7.5 + vec2f(p_m.z * 6.5, -p_m.z * 5.0));
+                let n_pore = vnoise_t(p_m.xy * 30.0 + vec2f(p_m.z * 26.0, -p_m.z * 22.0));
+                cavity_ao = mix(0.48, 1.0, smoothstep(-0.20, 0.52, n.z));
+                let rock_h = luma * 0.22 + n_med * 0.20 + n_fine * 0.28 + n_pore * 0.30;
+                n = perturb_normal_screen(in.world, n, rock_h, 0.60 * bump_fade);
+                roughness = clamp(0.76 + 0.16 * (1.0 - n_fine), 0.58, 0.94);
+            }
         } else {
             n = perturb_normal_screen(in.world, n, luma, 0.24 * bump_fade);
         }
