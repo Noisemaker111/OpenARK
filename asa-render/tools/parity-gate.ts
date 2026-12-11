@@ -7,8 +7,11 @@
 //      (`--regions-file`). Extracts all 8 regions (`all`, `sky_clouds`,
 //      `obelisk`, `hands_1p`, `rocks_L`, `beach_shadow`, `water`, `trees_R`):
 //      score, ssim, delta_e, hf_ratio, edge_corr, contrast, d_luma, diagnosis.
-//   2. Pillars: runs `ark-render-lint.exe check ... --out <tmp.json>` (the
-//      stdout-immune flag) for E001–E010 status, OR parses `--lint-file`.
+//   2. Pillars: runs `ark-render-lint.exe check [parity-audit.json] ... --out <tmp.json>` (the
+//      stdout-immune flag) for E001–E010 status, OR parses `--lint-file`. The audit is
+//      `--audit <parity-audit.json>`, else a sibling `parity-audit.json` beside
+//      `--vulkan <vulkanPng>` auto-discovered when present (explicit wins). PNG inputs
+//      accept `--pair <native> <vulkan>` or the `--native`/`--vulkan` aliases.
 //   3. Hard NORTH_STAR.md budget: gpu_ms <= 5.0, vram_gb <= 3.7, fps >= 200.
 //   4. Ranks the top-3 worst visual regions so the fix target is never a guess.
 //   5. Writes ONE atomic JSON scorecard (`--out`, schema_version 1).
@@ -705,6 +708,23 @@ export async function runReplayPair(exe: string, nativePng: string, vulkanPng: s
   }
 }
 
+/** Exact `ark-render-lint check` argv: audit is the positional after `check`, then strict/PNG flags, then `--json --out`. */
+export function buildLintCheckArgs(opts: {
+  audit?: string;
+  nativePng?: string;
+  vulkanPng?: string;
+  strict?: boolean;
+  outPath: string;
+}): string[] {
+  const args = ["check"];
+  if (opts.audit) args.push(opts.audit);
+  if (opts.strict !== false) args.push("--strict");
+  if (opts.nativePng) args.push("--native-png", opts.nativePng);
+  if (opts.vulkanPng) args.push("--vulkan-png", opts.vulkanPng);
+  args.push("--json", "--out", opts.outPath);
+  return args;
+}
+
 /** Run `ark-render-lint check --out <tmp.json>`; parse strictly from the --out file. */
 export async function runLintCheck(opts: {
   exe: string;
@@ -716,12 +736,7 @@ export async function runLintCheck(opts: {
   const tmpDir = path.join(os.tmpdir(), "opencode");
   mkdirSync(tmpDir, { recursive: true });
   const outPath = path.join(tmpDir, `ark-render-lint-${process.pid}-${randomUUID()}.json`);
-  const args = ["check"];
-  if (opts.audit) args.push(opts.audit);
-  if (opts.strict !== false) args.push("--strict");
-  if (opts.nativePng) args.push("--native-png", opts.nativePng);
-  if (opts.vulkanPng) args.push("--vulkan-png", opts.vulkanPng);
-  args.push("--json", "--out", outPath);
+  const args = buildLintCheckArgs({ ...opts, outPath });
   try {
     const { exitCode } = await spawnCollect(opts.exe, args);
     if (!existsSync(outPath)) {
@@ -761,6 +776,21 @@ export interface ParityGateDeps {
   runLint?: (opts: ParityGateOptions) => Promise<LintStatus>;
 }
 
+/** Canonical proof-run audit filename auto-discovered next to the Vulkan PNG. */
+export const PARITY_AUDIT_FILENAME = "parity-audit.json";
+
+/** Sibling `parity-audit.json` next to `--vulkan <png>`, when it exists on disk. */
+export function discoverParityAuditPath(vulkanPng?: string): string | undefined {
+  if (!vulkanPng) return undefined;
+  const candidate = path.join(path.dirname(vulkanPng), PARITY_AUDIT_FILENAME);
+  return existsSync(candidate) ? candidate : undefined;
+}
+
+/** Explicit `--audit` wins; otherwise auto-discover beside `--vulkan`. */
+export function resolveParityAuditPath(opts: ParityGateOptions): string | undefined {
+  return opts.audit ?? discoverParityAuditPath(opts.vulkanPng);
+}
+
 export async function runParityGate(
   opts: ParityGateOptions,
   deps: ParityGateDeps = {},
@@ -786,11 +816,16 @@ export async function runParityGate(
     regionsSource = "injected replay runner";
   } else {
     if (!opts.nativePng || !opts.vulkanPng) {
-      throw new Error("parity-gate needs --pair <nativePng> <vulkanPng> (or --regions-file / --dry-run)");
+      throw new Error(
+        "parity-gate needs --pair <nativePng> <vulkanPng> (or --native <nativePng> --vulkan <vulkanPng>, or --regions-file / --dry-run)",
+      );
     }
     regions = await runReplayPair(findReplayExe(opts.replayExe), opts.nativePng, opts.vulkanPng);
     regionsSource = "ark_vk_replay --ref <native> --pair <vulkan>";
   }
+
+  const effectiveAudit = resolveParityAuditPath(opts);
+  const effectiveOpts: ParityGateOptions = effectiveAudit === opts.audit ? opts : { ...opts, audit: effectiveAudit };
 
   let lint: LintStatus | null = null;
   if (opts.lintFile) {
@@ -798,10 +833,10 @@ export async function runParityGate(
   } else if (!opts.dryRun) {
     try {
       lint = deps.runLint
-        ? await deps.runLint(opts)
+        ? await deps.runLint(effectiveOpts)
         : await runLintCheck({
             exe: findLintExe(opts.lintExe),
-            audit: opts.audit,
+            audit: effectiveAudit,
             nativePng: opts.nativePng,
             vulkanPng: opts.vulkanPng,
             strict: opts.strictLint,
@@ -829,7 +864,8 @@ export async function runParityGate(
       lint_source: lint?.source ?? null,
       native_png: opts.nativePng ?? null,
       vulkan_png: opts.vulkanPng ?? null,
-      audit: opts.audit ?? null,
+      audit: effectiveAudit ?? null,
+      audit_source: opts.audit ? "cli_flag" : effectiveAudit ? "auto_discovered_beside_vulkan_png" : null,
       budget_source: opts.gpuMs !== undefined || opts.vramGb !== undefined || opts.fps !== undefined
         ? "cli_flags"
         : hints.gpu_ms !== undefined || hints.vram_gb !== undefined
@@ -873,7 +909,9 @@ export function parseCliArgs(argv: string[]): ParityGateOptions {
       if (eq === undefined) i++;
       if (second === undefined) throw new Error("--pair requires <nativePng> <vulkanPng>");
       opts.vulkanPng = second;
-    } else if (arg === "--native-png" || arg.startsWith("--native-png=")) opts.nativePng = valueFor("--native-png");
+    } else if (arg === "--native" || arg.startsWith("--native=")) opts.nativePng = valueFor("--native");
+    else if (arg === "--vulkan" || arg.startsWith("--vulkan=")) opts.vulkanPng = valueFor("--vulkan");
+    else if (arg === "--native-png" || arg.startsWith("--native-png=")) opts.nativePng = valueFor("--native-png");
     else if (arg === "--vulkan-png" || arg.startsWith("--vulkan-png=")) opts.vulkanPng = valueFor("--vulkan-png");
     else if (arg === "--audit" || arg.startsWith("--audit=")) opts.audit = valueFor("--audit");
     else if (arg === "--regions-file" || arg.startsWith("--regions-file=")) opts.regionsFile = valueFor("--regions-file");
@@ -890,13 +928,17 @@ export function parseCliArgs(argv: string[]): ParityGateOptions {
     else if (arg === "--no-strict") opts.strictLint = false;
     else if (arg === "--help" || arg === "-h") {
       console.log(
-        "Usage: bun asa-render/tools/parity-gate.ts [--pair <nativePng> <vulkanPng>] [--audit <parity-audit.json>] " +
-          "[--regions-file <replay-output>] [--lint-file <lint-report.json>] [--gpu-ms <n>] [--vram-gb <n>] [--fps <n>] " +
-          "[--top <n>] [--out <scorecard.json>] [--dry-run] [--strict|--no-strict]",
+        "Usage: bun asa-render/tools/parity-gate.ts [--pair <nativePng> <vulkanPng> | --native <nativePng> --vulkan <vulkanPng>] " +
+          "[--audit <parity-audit.json>] [--regions-file <replay-output>] [--lint-file <lint-report.json>] [--gpu-ms <n>] [--vram-gb <n>] [--fps <n>] " +
+          "[--top <n>] [--out <scorecard.json>] [--dry-run] [--strict|--no-strict] " +
+          "(without --audit, a sibling parity-audit.json beside --vulkan is auto-discovered when present)",
       );
       process.exit(0);
     } else throw new Error(`unknown flag: ${arg}`);
   }
+  // Auto-discover a sibling parity-audit.json beside --vulkan (or --pair's
+  // second PNG) unless --audit was given explicitly.
+  opts.audit = resolveParityAuditPath(opts);
   return opts;
 }
 
