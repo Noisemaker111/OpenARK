@@ -644,7 +644,8 @@ pub(super) fn is_tileable_world_aligned_rock_material(mat_name: &str, tex_name: 
 }
 
 /// Returns `true` when a material represents warm sunlit Island cliffs/boulders/sandstone
-/// (excluding snow/ice/volcanic/obsidian/underwater/metal/crystal/coral/ruin surfaces).
+/// (excluding snow/ice/volcanic/obsidian/metal/crystal/coral/ruin surfaces, and underwater
+/// surfaces other than the named coastal boulders `UnderWaterRock_*` / `CoastalRock_*`).
 pub(super) fn is_warm_island_rock_material(mat_name: &str, tex_name: &str, parent_names: &[String]) -> bool {
     let mut combined = mat_name.to_ascii_lowercase();
     combined.push(' ');
@@ -653,6 +654,14 @@ pub(super) fn is_warm_island_rock_material(mat_name: &str, tex_name: &str, paren
         combined.push(' ');
         combined.push_str(&p.to_ascii_lowercase());
     }
+    // Coastal beach boulders (`UnderWaterRock_01` at the Island shoreline) are warm
+    // sunlit rock despite the `UnderWater` prefix; only the underwater/ocean exclusions
+    // are waived for them — snow/coral/etc. below still reject.
+    let is_coastal_warm_rock = combined.contains("underwaterrock")
+        || combined.contains("underwater_rock")
+        || combined.contains("coastalrock")
+        || combined.contains("coastal_rock")
+        || combined.contains("rock_0");
     for exclude in [
         "snow",
         "ice",
@@ -682,11 +691,19 @@ pub(super) fn is_warm_island_rock_material(mat_name: &str, tex_name: &str, paren
         "brick",
         "chalk",
     ] {
+        if is_coastal_warm_rock && (exclude == "underwater" || exclude == "ocean") {
+            continue;
+        }
         if combined.contains(exclude) {
             return false;
         }
     }
-    combined.contains("shared_rocks")
+    combined.contains("underwaterrock")
+        || combined.contains("underwater_rock")
+        || combined.contains("coastalrock")
+        || combined.contains("coastal_rock")
+        || combined.contains("rock_0")
+        || combined.contains("shared_rocks")
         || combined.contains("beachrocks")
         || combined.contains("smallrocks")
         || combined.contains("riverrocks")
@@ -2086,6 +2103,36 @@ fn is_solid_wood_material_name(lower: &str) -> bool {
         || lower.contains("fern"))
 }
 
+/// Returns `true` for character/skin/dino surfaces (`MID_Human_Female_FPV_*`,
+/// `Female_Underwear_MIC`, `MI_EyeRefractive_*`, saddles/armor/clothing) whose
+/// `Masked` blend or `TwoSidedFoliage` shading model must never promote them to
+/// foliage leaf shading. `lower` must already be ASCII-lowercased (matching
+/// [`is_solid_wood_material_name`]).
+fn is_character_or_skin_material_name(lower: &str) -> bool {
+    // `eyebright` is a plant name, not an eye; strip it before the `eye` check.
+    let without_eyebright = lower.replace("eyebright", "");
+    for kw in [
+        "human",
+        "fpv",
+        "skin",
+        "facial",
+        "character",
+        "underwear",
+        "implant",
+        "hair",
+        "dino",
+        "saddle",
+        "armor",
+        "cloth",
+        "player",
+    ] {
+        if lower.contains(kw) {
+            return true;
+        }
+    }
+    without_eyebright.contains("eye")
+}
+
 fn classify_material_flags(resolved: &ResolvedMaterialPbr) -> (bool, bool, bool) {
     let lower_mat = resolved.base.material_name.to_ascii_lowercase();
     let lower_tex = resolved.base.texture_name.to_ascii_lowercase();
@@ -2094,10 +2141,20 @@ fn classify_material_flags(resolved: &ResolvedMaterialPbr) -> (bool, bool, bool)
         || is_volume_or_sky_name(&lower_tex);
     let solid_wood =
         is_solid_wood_material_name(&lower_mat) || (lower_mat.is_empty() && is_solid_wood_material_name(&lower_tex));
-    // Solid opaque wood (bark/cut-surface) never takes the foliage leaf tint
-    // or SSS, even when a foliage-interaction master lends it Masked blend or
-    // the TwoSidedFoliage shading model.
-    let is_foliage = !solid_wood
+    // Character/skin/dino surfaces (1P hands, eyes, underwear, implants) are
+    // often `Masked` and sometimes borrow the `TwoSidedFoliage` shading model;
+    // that must never give them two-sided backlit leaf shading / canopy normals.
+    let character_surface =
+        is_character_or_skin_material_name(&lower_mat) || is_character_or_skin_material_name(&lower_tex);
+    let is_non_foliage_surface =
+        solid_wood || character_surface || resolved.shading_model == ShadingModelKind::Subsurface;
+    // Solid wood, character/skin, and `Subsurface` (skin SSS, not leaf SSS) never
+    // take the foliage leaf tint or SSS, even when Masked / TwoSidedFoliage lends
+    // it foliage signals. `Masked` still preserves alpha-masking via blend_mode;
+    // it just must not set `is_foliage` for these surfaces.
+    let is_foliage = !character_surface
+        && !solid_wood
+        && !(is_non_foliage_surface && resolved.shading_model != ShadingModelKind::TwoSidedFoliage)
         && (resolved.shading_model == ShadingModelKind::TwoSidedFoliage
             || resolved.base.blend_mode == BlendModeKind::Masked
             || is_foliage_keyword(&lower_mat)
@@ -3619,6 +3676,104 @@ mod tests {
             "foliage-name fallback tint: {:?}",
             fallback.tint
         );
+    }
+
+    /// Stage 3J.1 regression: 1P character hands/skin/dinos are `Masked`
+    /// (and sometimes borrow `TwoSidedFoliage`), but must never classify as
+    /// foliage; real masked leaves still must.
+    #[test]
+    fn character_skin_masked_and_subsurface_never_classify_as_foliage() {
+        assert!(is_character_or_skin_material_name(
+            "mid_human_female_fpv_colorized_basemic"
+        ));
+        assert!(is_character_or_skin_material_name("female_underwear_mic"));
+        assert!(is_character_or_skin_material_name("female_implant_mic"));
+        assert!(is_character_or_skin_material_name(
+            "mi_eyerefractive_femalehuman_customization"
+        ));
+        assert!(!is_character_or_skin_material_name("mi_bigpalm_leaves"));
+        assert!(!is_character_or_skin_material_name("mi_eyebright_leaves"));
+
+        for (name, shading_model) in [
+            ("MID_Human_Female_FPV_Colorized_BASEMIC", ShadingModelKind::Subsurface),
+            ("Human_Female_FPV_Colorized_BASEMIC", ShadingModelKind::Subsurface),
+            ("MI_Human_Female_FacialCustomization", ShadingModelKind::Subsurface),
+            (
+                "MI_EyeRefractive_FemaleHuman_Customization",
+                ShadingModelKind::DefaultLit,
+            ),
+            // UE shading model came through as TwoSidedFoliage; the character
+            // name must still force non-foliage.
+            ("Female_Underwear_MIC", ShadingModelKind::TwoSidedFoliage),
+            ("Female_implant_MIC", ShadingModelKind::TwoSidedFoliage),
+            ("Female_implant_MIC", ShadingModelKind::Subsurface),
+        ] {
+            let mut resolved = ResolvedMaterialPbr::default();
+            resolved.base.material_name = name.into();
+            resolved.base.blend_mode = BlendModeKind::Masked;
+            resolved.shading_model = shading_model;
+            let (_, is_foliage, _) = classify_material_flags(&resolved);
+            assert!(!is_foliage, "{name} ({shading_model:?}) is character/skin, not foliage");
+        }
+
+        // `Subsurface` shading alone (character skin SSS, not leaf SSS) blocks
+        // the Masked -> foliage promotion even without a character keyword.
+        let mut subsurface_only = ResolvedMaterialPbr::default();
+        subsurface_only.base.material_name = "MI_GenericSurface_01".into();
+        subsurface_only.base.blend_mode = BlendModeKind::Masked;
+        subsurface_only.shading_model = ShadingModelKind::Subsurface;
+        let (_, is_foliage_subsurface, _) = classify_material_flags(&subsurface_only);
+        assert!(!is_foliage_subsurface);
+
+        // Real masked leaves still classify as foliage.
+        for name in ["MI_BigPalm_Leaves", "MI_Jungle_Fern"] {
+            let mut leaves = ResolvedMaterialPbr::default();
+            leaves.base.material_name = name.into();
+            leaves.base.blend_mode = BlendModeKind::Masked;
+            leaves.shading_model = ShadingModelKind::DefaultLit;
+            let (_, is_foliage_leaves, _) = classify_material_flags(&leaves);
+            assert!(is_foliage_leaves, "{name} masked leaves must stay foliage");
+        }
+        let mut palm = ResolvedMaterialPbr::default();
+        palm.base.material_name = "MI_BigPalm_Leaves".into();
+        palm.base.blend_mode = BlendModeKind::Masked;
+        palm.shading_model = ShadingModelKind::TwoSidedFoliage;
+        let (_, is_foliage_palm, _) = classify_material_flags(&palm);
+        assert!(is_foliage_palm);
+    }
+
+    /// Stage 3J.1: coastal `UnderWaterRock_01` boulders match the warm Island
+    /// rock calibration (neutral-grey albedo gets the warm sandstone tint),
+    /// while snow/coral exclusions still reject.
+    #[test]
+    fn underwater_and_coastal_rocks_match_warm_island_rock_and_calibrate() {
+        assert!(is_warm_island_rock_material("UnderWaterRock_01", "", &[]));
+        assert!(is_warm_island_rock_material(
+            "MI_UnderWaterRock_01",
+            "T_Rock_01_Albedo",
+            &[]
+        ));
+        assert!(is_warm_island_rock_material("MI_CoastalRock_01", "", &[]));
+        assert!(is_warm_island_rock_material("MI_Rock_01", "", &[]));
+        assert!(!is_warm_island_rock_material("MI_UnderWaterCoralRock", "", &[]));
+        assert!(!is_warm_island_rock_material("MI_Snow_Rocks", "T_Rock_01_Albedo", &[]));
+
+        let mut rock = ResolvedMaterialPbr::default();
+        rock.base.material_name = "UnderWaterRock_01".into();
+        let neutral_grey = AlbedoMipSummary {
+            mean_rgb: [0.58, 0.57, 0.56],
+            mean_alpha: 1.0,
+            saturation: 0.03,
+            luma_stddev: 0.11,
+        };
+        assert!(maybe_calibrate_neutral_rock_tint(
+            &mut rock,
+            &RecoveredMaterialExtras::default(),
+            false,
+            false,
+            Some(neutral_grey),
+        ));
+        assert_eq!(rock.color_tint, Some(WARM_ISLAND_SANDSTONE_TINT));
     }
 
     #[test]
