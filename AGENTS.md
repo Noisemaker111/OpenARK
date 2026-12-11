@@ -21,7 +21,7 @@ All ASE and ASA work ships as 4 independently runnable & testable products (`doc
 - **Zero premature FPS/VRAM bragging:** Performance and VRAM savings ONLY count and ONLY get pitched once visuals match native UE4/UE5 1:1 with zero missing features or fallback look.
 - **Zero hacks, name-guessing, or fake-PASS lint:** Never guess materials from texture names, never pretend an observer-only present counter is a live cutover (emit explicit `ObserverOnly` vs `DirectD3d11BeforeSlate` frame receipts), and gate visual parity on strict same-frame pixel differentials.
 - **`ark-patcher` separate-dir Tiny Install rule:** Performance & Bug Fixes patches the existing Steam install reversibly; Tiny Install (Streaming) ALWAYS installs fresh into its own separate `<Game> (Stream)` directory — never shrink, mutate, or delete existing Steam files.
-- **Modular parallel file structure:** Keep renderer code split into small domain modules (`<1,200` lines each) with strict file boundaries so parallel worktree agents never collide.
+- **Cohesive colocation, zero bloat, DRY (no line-count caps):** Colocate cohesive domain logic with clear ownership boundaries so parallel worktree agents don't collide, cut repetition and dead bloat, and **never** enforce arbitrary line-count thresholds (no `<1,200`-line rules or file-splitting churn).
 
 ## What the game is, and where facts come from
 
