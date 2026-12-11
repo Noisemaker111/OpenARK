@@ -404,6 +404,8 @@ describe("createProveRendererExecutor (fake prove-renderer)", () => {
       const cap = readCapture(h, "openark");
       expect(cap.argv).toContain("--real-shader-cutover");
       expect(cap.argv).toContain("--shadow-verify");
+      expect(cap.argv).toContain("--uncapped");
+      expect(cap.argv[cap.argv.indexOf("--pass-allowlist") + 1]).toBe("seq=0..20");
       const outIdx = cap.argv.indexOf("--out");
       expect(outIdx).toBeGreaterThanOrEqual(0);
       expect(cap.argv[outIdx + 1]).toBe(path.join(h.receiptsDir, `step-${step.step_index}-openark.json`));
@@ -423,8 +425,11 @@ describe("createProveRendererExecutor (fake prove-renderer)", () => {
       const result = await h.executor(step);
       expect(result.metrics?.fps_avg).toBe(100);
       const cap = readCapture(h, "native");
+      expect(cap.argv).toContain("--native-baseline");
+      expect(cap.argv).toContain("--uncapped");
       expect(cap.argv).not.toContain("--real-shader-cutover");
       expect(cap.argv).not.toContain("--shadow-verify");
+      expect(cap.argv).not.toContain("--pass-allowlist");
       expect(cap.argv[cap.argv.indexOf("--out") + 1]).toContain("native");
       expect(cap.env).toEqual({
         cutover: "0", visCull: "0", cacheDir: null, validateSpirv: null, passAllowlist: null,
@@ -504,12 +509,23 @@ describe("createProveRendererExecutor (fake prove-renderer)", () => {
 });
 
 describe("buildProveRendererArgs / buildProveRendererEnv", () => {
-  test("args: openark gets cutover+shadow+--out; native gets --out only", () => {
+  test("args: native gets --native-baseline --uncapped --out; openark gets cutover+shadow+--uncapped (+allowlist when configured) --out", () => {
     const plan = buildPairedBenchPlan({ repeats: 1 });
     const native = plan.steps[0]!;
     const openark = plan.steps[1]!;
-    expect(buildProveRendererArgs(openark, "C:\\r.json")).toEqual(["--real-shader-cutover", "--shadow-verify", "--out", "C:\\r.json"]);
-    expect(buildProveRendererArgs(native, "C:\\r.json")).toEqual(["--out", "C:\\r.json"]);
+    expect(buildProveRendererArgs(native, "C:\\r.json")).toEqual(["--native-baseline", "--uncapped", "--out", "C:\\r.json"]);
+    expect(buildProveRendererArgs(openark, "C:\\r.json")).toEqual([
+      "--real-shader-cutover", "--shadow-verify", "--uncapped", "--out", "C:\\r.json",
+    ]);
+
+    const allowPlan = buildPairedBenchPlan({ repeats: 1, passAllowlist: "seq=0..20" });
+    expect(buildProveRendererArgs(allowPlan.steps[1]!, "C:\\r.json")).toEqual([
+      "--real-shader-cutover", "--shadow-verify", "--uncapped", "--pass-allowlist", "seq=0..20", "--out", "C:\\r.json",
+    ]);
+    // Allowlist never leaks to the native baseline.
+    expect(buildProveRendererArgs(allowPlan.steps[0]!, "C:\\r.json")).toEqual([
+      "--native-baseline", "--uncapped", "--out", "C:\\r.json",
+    ]);
   });
 
   test("env: managed keys stripped from parent, exactly the step env applied", () => {

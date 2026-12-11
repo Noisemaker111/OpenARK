@@ -565,15 +565,23 @@ export function buildProveRendererEnv(
 
 /**
  * prove-renderer argv for one step (script path excluded; the spawner
- * prepends `bun <script>`). OpenARK runs the real-shader cutover with
- * shadow-verify so the receipt carries a same-frame E010 verdict; the
- * native half gets NO cutover flag — prove-renderer's current live modes
- * are cutover/capture only, so a native step fails closed in the child
- * rather than being mislabeled as a cutover run. `--out` is always last.
+ * prepends `bun <script>`). Both sides run `--uncapped` (the stock
+ * `-FPS=60` clarity cap would mask real speed deltas): native is the
+ * stock baseline (`--native-baseline`, cutover explicitly OFF), OpenARK
+ * is the real-shader cutover with shadow-verify so the receipt carries
+ * a same-frame E010 verdict, plus `--pass-allowlist <spec>` when the
+ * plan configured one (step env `ASA_REAL_SHADER_PASS_ALLOWLIST`).
+ * `--out` is always last.
  */
 export function buildProveRendererArgs(step: BenchPlanStep, receiptPath: string): string[] {
   const args: string[] = [];
-  if (step.side === "openark") args.push("--real-shader-cutover", "--shadow-verify");
+  if (step.side === "openark") {
+    args.push("--real-shader-cutover", "--shadow-verify", "--uncapped");
+    const spec = step.env.ASA_REAL_SHADER_PASS_ALLOWLIST?.trim();
+    if (spec) args.push("--pass-allowlist", spec);
+  } else {
+    args.push("--native-baseline", "--uncapped");
+  }
   args.push("--out", receiptPath);
   return args;
 }
