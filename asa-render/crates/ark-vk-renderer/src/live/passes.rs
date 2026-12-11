@@ -1002,28 +1002,10 @@ impl LiveBackend {
                 prepass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
             }
 
-            // 2A-masked: masked static/ISM alpha cutout only (`alpha_masked && !shadow_only`
-            // mirrors 2B-masked), depth-only via `fs_zprepass_masked`.
-            if cache.should_set_pipeline(PIPE_ZPREPASS_MASKED) {
-                prepass.set_pipeline(&self.depth_prepass_masked_pipeline);
-            }
-            for draw in &packet.draws {
-                if !draw.alpha_masked || draw.shadow_only {
-                    continue;
-                }
-                let Some(mesh) = self.meshes.get(&draw.mesh_key) else {
-                    continue;
-                };
-                if cache.should_set_material(PIPE_ZPREPASS_MASKED, draw.texture_key) {
-                    let tex_bg = self.resolve_texture_bg(draw.texture_key);
-                    prepass.set_bind_group(1, tex_bg, &[]);
-                }
-                if cache.should_set_mesh(PIPE_ZPREPASS_MASKED, draw.mesh_key, false) {
-                    prepass.set_vertex_buffer(0, mesh.vertices.slice(..));
-                    prepass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-                }
-                prepass.draw_indexed(draw.indices.clone(), 0, draw.instances.clone());
-            }
+            // Masked foliage stays single-pass in 2B-masked: hardware timestamps on RTX 3070 proved
+            // duplicating high-tri foliage vertex/rasterization in 2A-masked adds +7.07 ms for only
+            // -1.22 ms shade savings; distance LOD (`far_mesh` on foliage) cuts triangle count instead.
+            let _ = PIPE_ZPREPASS_MASKED;
             saved_total += cache.state_changes_saved();
         }
 

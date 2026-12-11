@@ -435,11 +435,15 @@ where
                     };
 
                     let far_mesh = nanite_far.or_else(|| {
-                        fallback_pair.and_then(|(_, ue_far)| {
-                            ue_far.filter(|f| {
+                        fallback_pair.and_then(|(ue_lod0, ue_far)| {
+                            let valid = |f: &MeshTriangles| {
                                 let ft = f.indices.len() / 3;
-                                ft >= MIN_CLEAN_FAR_LOD_TRIS && ft < nanite_tris && ft * 5 >= nanite_tris
-                            })
+                                ft >= MIN_CLEAN_FAR_LOD_TRIS && ft.saturating_mul(2) <= nanite_tris
+                            };
+                            // Prefer authored UE far LOD if present; otherwise use UE5's authored
+                            // classic fallback LOD0 (~2k-7k tris on BigPalm_SM/Kapok_SM/UmbrellaTree_SM)
+                            // so distant (>95 m) foliage never rasterizes full 16k near Nanite cuts!
+                            ue_far.filter(valid).or_else(|| Some(ue_lod0).filter(valid))
                         })
                     });
 

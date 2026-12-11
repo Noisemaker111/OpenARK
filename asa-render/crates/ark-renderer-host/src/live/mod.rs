@@ -71,14 +71,14 @@ use cull_static::{cull_static_scene, StaticSceneIndex};
 #[allow(unused_imports)]
 pub use skinning::{append_skin_bone_palette, append_skin_bone_palette_remapped, mul_affine};
 
+#[allow(unused_imports)]
 pub use lighting::live_frame_params_from_scene_lighting;
 
 #[allow(unused_imports)]
 pub(crate) use audit::{
     count_non_finite_uniforms, detect_wgsl_normal_y_convention, format_blend_mode, format_shading_model,
-    record_texture_audit,
+    record_texture_audit, should_flush_parity_audit, should_save_scene_snapshot,
 };
-pub(crate) use audit::{should_flush_parity_audit, should_save_scene_snapshot};
 #[allow(unused_imports)]
 pub(crate) use clutter::{
     build_clutter_rules_from_varieties, build_fallback_clutter_rules, clutter_weight_mask_for_variety,
