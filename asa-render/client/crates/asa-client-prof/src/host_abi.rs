@@ -158,6 +158,54 @@ const _: () = {
     }
 };
 
+/// Number of per-pass GPU timestamp slots exposed by `ark_host_last_pass_gpu_ms`.
+pub const PASS_GPU_MS_COUNT: usize = 6;
+
+/// Labels for the 6 `pass_gpu_ms` slots in host order: slot 2 sums sky+clouds, slot 4
+/// (lighting/AO, fused into Pass 2) stays `0.0`.
+pub const PASS_GPU_MS_LABELS: [&str; PASS_GPU_MS_COUNT] =
+    ["shadow", "opaque", "sky_clouds", "water", "lighting", "post_slate"];
+
+/// Additive C-ABI getter exported by `ark_renderer_host.dll` (`ark_host_last_pass_gpu_ms`):
+/// writes 6 pass GPU times in ms (`PASS_GPU_LABELS` order) into caller storage.
+/// Optional at load time so older ABI-3 hosts without the export keep working.
+pub type ArkHostLastPassGpuMsFn =
+    unsafe extern "C" fn(handle: *mut c_void, out_pass_gpu_ms: *mut f32) -> i32;
+
+/// Sanitizes raw pass GPU ms: non-finite or negative samples become `0.0` so telemetry
+/// JSON never emits `NaN`/`Infinity`/negative durations.
+#[must_use]
+pub fn sanitize_pass_gpu_ms(values: [f32; PASS_GPU_MS_COUNT]) -> [f32; PASS_GPU_MS_COUNT] {
+    let mut out = [0.0f32; PASS_GPU_MS_COUNT];
+    for (dst, src) in out.iter_mut().zip(values.iter()) {
+        *dst = if src.is_finite() && *src > 0.0 { *src } else { 0.0 };
+    }
+    out
+}
+
+/// Serializes `pass_gpu_ms` as the named object `asa-render/tools/frame-profiler.ts`
+/// consumes (`findPassGpuMs` requires an object, not an array): `shadow_ms`, `opaque_ms`,
+/// `sky_clouds_ms` (+ `sky_ms` alias for the profiler's Pass-3 slot, same combined value),
+/// `water_ms`, `lighting_ms`, `post_slate_ms`.
+#[must_use]
+pub fn pass_gpu_ms_json(values: [f32; PASS_GPU_MS_COUNT]) -> String {
+    let v = sanitize_pass_gpu_ms(values);
+    format!(
+        r#"{{"shadow_ms":{:.3},"opaque_ms":{:.3},"sky_clouds_ms":{:.3},"sky_ms":{:.3},"water_ms":{:.3},"lighting_ms":{:.3},"post_slate_ms":{:.3}}}"#,
+        v[0], v[1], v[2], v[2], v[3], v[4], v[5]
+    )
+}
+
+/// Serializes the 6 pass GPU times as a plain JSON array in host slot order.
+#[must_use]
+pub fn pass_gpu_ms_array_json(values: [f32; PASS_GPU_MS_COUNT]) -> String {
+    let v = sanitize_pass_gpu_ms(values);
+    format!(
+        "[{:.3},{:.3},{:.3},{:.3},{:.3},{:.3}]",
+        v[0], v[1], v[2], v[3], v[4], v[5]
+    )
+}
+
 /// Returns the non-empty `ARK_PARITY_AUDIT_OUT` path when live parity auditing is enabled.
 #[inline]
 pub fn parity_audit_out_path() -> Option<String> {
@@ -224,5 +272,36 @@ mod tests {
         let stored = fb_pod.fallback_reason().expect("fallback reason stored");
         assert_eq!(stored.len(), 128);
         assert!(stored.starts_with("fallback: "));
+    }
+
+    #[test]
+    fn pass_gpu_ms_json_matches_frame_profiler_named_fields() {
+        let values = [0.401, 1.202, 2.503, 0.104, 0.0, 0.306];
+        let json = pass_gpu_ms_json(values);
+        for expected in [
+            r#""shadow_ms":0.401"#,
+            r#""opaque_ms":1.202"#,
+            r#""sky_clouds_ms":2.503"#,
+            r#""sky_ms":2.503"#,
+            r#""water_ms":0.104"#,
+            r#""lighting_ms":0.000"#,
+            r#""post_slate_ms":0.306"#,
+        ] {
+            assert!(json.contains(expected), "missing {expected} in {json}");
+        }
+        assert_eq!(
+            pass_gpu_ms_array_json(values),
+            "[0.401,1.202,2.503,0.104,0.000,0.306]"
+        );
+        assert_eq!(PASS_GPU_MS_LABELS[2], "sky_clouds");
+    }
+
+    #[test]
+    fn pass_gpu_ms_json_sanitizes_non_finite_and_negative() {
+        let dirty = [f32::NAN, f32::INFINITY, -1.5, 0.25, f32::NEG_INFINITY, 2.0];
+        assert_eq!(sanitize_pass_gpu_ms(dirty), [0.0, 0.0, 0.0, 0.25, 0.0, 2.0]);
+        let json = pass_gpu_ms_json(dirty);
+        assert!(!json.contains("NaN") && !json.contains("inf"), "{json}");
+        assert!(json.contains(r#""water_ms":0.250"#), "{json}");
     }
 }

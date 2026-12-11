@@ -835,6 +835,44 @@ pub unsafe extern "C" fn ark_host_get_telemetry(
     .unwrap_or(ARK_HOST_ERR_PANIC)
 }
 
+/// Copies the most recently harvested per-pass GPU timestamps (ms) into `out_pass_gpu_ms`
+/// (caller-provided storage for exactly 6 `f32`s in `PASS_GPU_LABELS` order:
+/// `[shadow, main_opaque, sky_clouds, water, lighting_ao, post_slate]`; slot 2 sums sky+clouds
+/// and slot 4 stays `0.0` while lighting/AO remains fused into Pass 2).
+///
+/// Additive ABI-3-safe getter: existing structs keep their byte layout and older hosts simply
+/// lack this export. A live handle with no backend yet (or a standalone host) reports all-zero
+/// passes with [`ARK_HOST_OK`]; non-finite / negative samples are sanitized to `0.0`.
+///
+/// # Safety
+/// - `handle` must be a live handle returned by [`ark_host_create`].
+/// - `out_pass_gpu_ms` must point to writable storage for 6 consecutive `f32`s.
+#[no_mangle]
+pub unsafe extern "C" fn ark_host_last_pass_gpu_ms(
+    handle: *const ArkHostHandle,
+    out_pass_gpu_ms: *mut f32,
+) -> i32 {
+    catch_unwind(AssertUnwindSafe(|| {
+        if handle.is_null() || out_pass_gpu_ms.is_null() {
+            return ARK_HOST_ERR_NULL_PTR;
+        }
+        let h = &*handle;
+        let mut guard = lock_recover(&h.state);
+        let mut passes = [0.0f32; 6];
+        if let HostState::Live(live) = &mut *guard {
+            if let Some(backend) = live.backend.as_ref() {
+                passes = backend.last_pass_gpu_ms();
+            }
+        }
+        let out = unsafe { core::slice::from_raw_parts_mut(out_pass_gpu_ms, 6) };
+        for (dst, src) in out.iter_mut().zip(passes.iter()) {
+            *dst = if src.is_finite() && *src > 0.0 { *src } else { 0.0 };
+        }
+        ARK_HOST_OK
+    }))
+    .unwrap_or(ARK_HOST_ERR_PANIC)
+}
+
 /// Drains all GPU work and destroys the [`RendererHost`] cleanly (`0` leaks).
 /// Passing a null pointer is a safe no-op returning [`ARK_HOST_OK`].
 ///
@@ -1310,6 +1348,28 @@ mod tests {
             assert_eq!(ark_host_update_camera(raw, &cam, 42.5), ARK_HOST_OK);
             cam.origin[0] = f64::NAN;
             assert_eq!(ark_host_update_camera(raw, &cam, 42.5), ARK_HOST_ERR_INVALID_ARG);
+            assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
+        }
+    }
+
+    #[test]
+    fn last_pass_gpu_ms_getter_validates_nulls_and_reports_zero_before_first_frame() {
+        let mut config = ArkHostConfigC::new(EngineFlavor::AsaUe58, 1920, 1080, false);
+        config.mode = HOST_LIVE_INGRESS;
+        let mut raw = core::ptr::null_mut();
+        unsafe {
+            assert_eq!(ark_host_create(&config, &mut raw), ARK_HOST_OK);
+            let mut out = [9.0f32; 6];
+            assert_eq!(
+                ark_host_last_pass_gpu_ms(core::ptr::null(), out.as_mut_ptr()),
+                ARK_HOST_ERR_NULL_PTR
+            );
+            assert_eq!(
+                ark_host_last_pass_gpu_ms(raw, core::ptr::null_mut()),
+                ARK_HOST_ERR_NULL_PTR
+            );
+            assert_eq!(ark_host_last_pass_gpu_ms(raw, out.as_mut_ptr()), ARK_HOST_OK);
+            assert_eq!(out, [0.0f32; 6]);
             assert_eq!(ark_host_destroy(raw), ARK_HOST_OK);
         }
     }

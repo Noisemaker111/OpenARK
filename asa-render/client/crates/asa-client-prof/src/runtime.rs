@@ -83,6 +83,29 @@ mod prof_out_tests {
         }
     }
 
+    #[test]
+    fn rust_renderer_pass_gpu_ms_fragment_matches_frame_profiler() {
+        // `runtime.rs` embeds `renderer::window_json()` as `rust_renderer`; the
+        // `pass_gpu_ms` object + array fragments it emits must match
+        // `asa-render/tools/frame-profiler.ts` named fields (incl. the `sky_ms`
+        // alias for the combined sky+clouds slot).
+        let values = [0.401, 1.202, 2.503, 0.104, 0.0, 0.306];
+        let fragment = format!(
+            r#""pass_gpu_ms":{},"pass_gpu_ms_array":{}"#,
+            crate::host_abi::pass_gpu_ms_json(values),
+            crate::host_abi::pass_gpu_ms_array_json(values)
+        );
+        for expected in [
+            r#""pass_gpu_ms":{"shadow_ms":0.401"#,
+            r#""sky_clouds_ms":2.503"#,
+            r#""sky_ms":2.503"#,
+            r#""post_slate_ms":0.306}"#,
+            r#""pass_gpu_ms_array":[0.401,1.202,2.503,0.104,0.000,0.306]"#,
+        ] {
+            assert!(fragment.contains(expected), "missing {expected} in {fragment}");
+        }
+    }
+
     #[cfg(windows)]
     #[test]
     fn each_window_signals_the_directory_size_watcher() {

@@ -116,6 +116,7 @@ type RenderInteropFrame =
 type UpdateCamera = unsafe extern "C" fn(Handle, *const CameraSnapshot, f64) -> i32;
 type SetCutoverAudit = unsafe extern "C" fn(Handle, *const LiveCutoverAuditPod) -> i32;
 type DumpParityAudit = unsafe extern "C" fn(Handle, *const u8, usize) -> i32;
+type LastPassGpuMs = crate::host_abi::ArkHostLastPassGpuMsFn;
 type GetWorld = unsafe extern "system" fn(u64) -> u64;
 
 #[link(name = "kernel32")]
@@ -179,6 +180,7 @@ pub(crate) struct RendererHost {
     update_camera_fn: Option<UpdateCamera>,
     set_cutover_audit_fn: Option<SetCutoverAudit>,
     dump_parity_audit_fn: Option<DumpParityAudit>,
+    last_pass_gpu_ms_fn: Option<LastPassGpuMs>,
 }
 
 // `ArkHostHandle` internally synchronizes ingress (`pending_live`) and render (`state`) with
@@ -236,6 +238,10 @@ impl RendererHost {
             .symbol(c"ark_host_dump_parity_audit")
             .ok()
             .map(|p| unsafe { std::mem::transmute(p) });
+        let last_pass_gpu_ms_fn: Option<LastPassGpuMs> = library
+            .symbol(c"ark_host_last_pass_gpu_ms")
+            .ok()
+            .map(|p| unsafe { std::mem::transmute(p) });
 
         let mut config = ArkHostConfigC::new(ASA_ENGINE_FLAVOR, 1920, 1080, true);
         config.mode = HOST_LIVE_INGRESS;
@@ -258,6 +264,7 @@ impl RendererHost {
             update_camera_fn,
             set_cutover_audit_fn,
             dump_parity_audit_fn,
+            last_pass_gpu_ms_fn,
         })
     }
 
@@ -341,6 +348,20 @@ impl RendererHost {
         }
     }
 
+    /// Reads the most recent per-pass GPU ms (`PASS_GPU_MS_LABELS` order) via the additive
+    /// `ark_host_last_pass_gpu_ms` export; all-zero when the host predates it or the call fails.
+    pub(crate) fn last_pass_gpu_ms(&self) -> [f32; crate::host_abi::PASS_GPU_MS_COUNT] {
+        let Some(f) = self.last_pass_gpu_ms_fn else {
+            return [0.0; crate::host_abi::PASS_GPU_MS_COUNT];
+        };
+        let mut out = [0.0f32; crate::host_abi::PASS_GPU_MS_COUNT];
+        let rc = unsafe { f(self.handle, out.as_mut_ptr()) };
+        if rc != 0 {
+            return [0.0; crate::host_abi::PASS_GPU_MS_COUNT];
+        }
+        crate::host_abi::sanitize_pass_gpu_ms(out)
+    }
+
     /// Invokes optional `ark_host_dump_parity_audit` cleanly when `ARK_PARITY_AUDIT_OUT` is set.
     pub(crate) fn dump_parity_audit_if_configured(&self) -> Option<i32> {
         let path = parity_audit_out_path()?;
@@ -386,6 +407,7 @@ impl RenderWorker {
                 while let Ok(mut observation) = requests.recv() {
                     observation.render_rc =
                         unsafe { (host.render)(host.handle, &mut observation.telemetry) };
+                    observation.pass_gpu_ms = host.last_pass_gpu_ms();
                     if results.try_send(observation).is_err() {
                         break;
                     }
@@ -447,6 +469,7 @@ struct Observation {
     extract_ms: f64,
     submit_ms: f64,
     render_rc: i32,
+    pass_gpu_ms: [f32; crate::host_abi::PASS_GPU_MS_COUNT],
 }
 
 enum State {
@@ -1006,6 +1029,7 @@ pub fn window_json() -> Option<String> {
                 };
             }
             let timings = std::mem::take(&mut installed.extraction);
+            let host_pass_gpu_ms = installed.host.last_pass_gpu_ms();
             let warmup_ms = installed.scratch.warmup_ms;
             let discovery_ms = installed.scratch.discovery_ms;
             if !next_enabled {
@@ -1046,13 +1070,22 @@ pub fn window_json() -> Option<String> {
             } else {
                 "null".to_owned()
             };
+            let pass_gpu_ms = if !stock_present && cutover_tel.pass_gpu_ms.iter().any(|v| *v > 0.0) {
+                cutover_tel.pass_gpu_ms
+            } else if last.pass_gpu_ms.iter().any(|v| *v > 0.0) {
+                last.pass_gpu_ms
+            } else {
+                host_pass_gpu_ms
+            };
+            let pass_gpu_ms_json = crate::host_abi::pass_gpu_ms_json(pass_gpu_ms);
+            let pass_gpu_ms_array_json = crate::host_abi::pass_gpu_ms_array_json(pass_gpu_ms);
             let cutover_json = if cutover_tel.opted_in {
                 let err_json = match &cutover_tel.last_error {
                     Some(e) => format!(r#""{}""#, crate::metrics::json_escape(e)),
                     None => "null".to_owned(),
                 };
                 format!(
-                    r#","cutover":{{"desired":{},"bound":{},"active_mode":{},"cutover_frames":{},"skip_cleanup_acks":{},"fallback_events":{},"last_fallback_reason":{},"resize_epoch":{},"slate_draws":{},"slate_rgba8_redirect":{},"slate_redirect_hits":{},"slate_dxgi_format":{},"direct_swapchain_share":{},"gpu_ms":{:.3},"cull_ms":{:.3},"max_cull_ms":{:.3},"submit_ms":{:.3},"total_presents":{},"stock_bypasses":{},"last_error":{}}}"#,
+                    r#","cutover":{{"desired":{},"bound":{},"active_mode":{},"cutover_frames":{},"skip_cleanup_acks":{},"fallback_events":{},"last_fallback_reason":{},"resize_epoch":{},"slate_draws":{},"slate_rgba8_redirect":{},"slate_redirect_hits":{},"slate_dxgi_format":{},"direct_swapchain_share":{},"gpu_ms":{:.3},"pass_gpu_ms":{},"cull_ms":{:.3},"max_cull_ms":{:.3},"submit_ms":{:.3},"total_presents":{},"stock_bypasses":{},"last_error":{}}}"#,
                     cutover_tel.desired,
                     cutover_tel.bound,
                     cutover_tel.active_mode,
@@ -1067,6 +1100,7 @@ pub fn window_json() -> Option<String> {
                     cutover_tel.slate_dxgi_format,
                     cutover_tel.direct_swapchain_share,
                     cutover_tel.gpu_ms,
+                    crate::host_abi::pass_gpu_ms_json(cutover_tel.pass_gpu_ms),
                     cutover_tel.cull_ms,
                     cutover_tel.max_cull_ms,
                     cutover_tel.submit_ms,
@@ -1078,7 +1112,7 @@ pub fn window_json() -> Option<String> {
                 String::new()
             };
             Some(format!(
-                r#"{{"stage":"{}","enabled":{},"stock_present":{},"static":{},"ism":{},"ism_instances":{},"skeletal":{},"lights":{},"landscapes":{},"drawn_landscapes":{},"extract_ms":{:.3},"cull_ms":{:.3},"upload_ms":{:.3},"steady_frames":{},"steady_mean_ms":{:.3},"steady_max_ms":{:.3},"discovery_frames":{},"discovery_max_ms":{:.3},"warmup_ms":{:.3},"discovery_cpu_ms":{:.3},"submit_ms":{:.3},"render_ms":{},"render_readback_ms":{:.3},"render_rc":{},"render_frame":{},"drawn_static":{},"drawn_ism":{},"drawn_skeletal":{},"skinned_skeletal_draws":{},"total_instances":{},"drawn_instances":{},"cached_meshes":{},"cached_textures":{},"vt_textures_decoded":{},"draws":{},"published_unix_us":{}{}}}"#,
+                r#"{{"stage":"{}","enabled":{},"stock_present":{},"static":{},"ism":{},"ism_instances":{},"skeletal":{},"lights":{},"landscapes":{},"drawn_landscapes":{},"extract_ms":{:.3},"cull_ms":{:.3},"upload_ms":{:.3},"steady_frames":{},"steady_mean_ms":{:.3},"steady_max_ms":{:.3},"discovery_frames":{},"discovery_max_ms":{:.3},"warmup_ms":{:.3},"discovery_cpu_ms":{:.3},"submit_ms":{:.3},"render_ms":{},"render_readback_ms":{:.3},"render_rc":{},"render_frame":{},"drawn_static":{},"drawn_ism":{},"drawn_skeletal":{},"skinned_skeletal_draws":{},"total_instances":{},"drawn_instances":{},"cached_meshes":{},"cached_textures":{},"vt_textures_decoded":{},"draws":{},"published_unix_us":{},"pass_gpu_ms":{},"pass_gpu_ms_array":{}{}}}"#,
                 last.stage,
                 enabled,
                 stock_present,
@@ -1115,6 +1149,8 @@ pub fn window_json() -> Option<String> {
                 t.vt_textures_decoded,
                 t.indirect_draws,
                 published_unix_us,
+                pass_gpu_ms_json,
+                pass_gpu_ms_array_json,
                 cutover_json,
             ))
         }

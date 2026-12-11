@@ -1076,12 +1076,29 @@ struct CutoverRuntime {
     slate_rgba8_redirect_enabled: bool,
     bound: Option<BoundD3d12>,
     last_telemetry: HostTelemetry,
+    last_pass_gpu_ms: [f32; crate::host_abi::PASS_GPU_MS_COUNT],
     win_frames: u64,
     win_gpu_ms_sum: f64,
+    win_pass_gpu_ms_sum: [f32; crate::host_abi::PASS_GPU_MS_COUNT],
     win_cull_ms_sum: f64,
     win_submit_ms_sum: f64,
     win_max_cull_ms: f64,
     last_error: Option<String>,
+}
+
+/// Harvests `[shadow, opaque, sky_clouds, water, lighting, post_slate]` GPU ms from the host
+/// after a successful interop render and accumulates the window sum (mean aligns with the
+/// window-averaged `gpu_ms`). Free fn over disjoint fields: callers hold `rt.bound` mutably.
+fn note_pass_gpu_ms(
+    host: &RendererHost,
+    last_pass_gpu_ms: &mut [f32; crate::host_abi::PASS_GPU_MS_COUNT],
+    win_pass_gpu_ms_sum: &mut [f32; crate::host_abi::PASS_GPU_MS_COUNT],
+) {
+    let passes = host.last_pass_gpu_ms();
+    *last_pass_gpu_ms = passes;
+    for (sum, v) in win_pass_gpu_ms_sum.iter_mut().zip(passes.iter()) {
+        *sum += *v;
+    }
 }
 
 static INTEROP_STATE: Mutex<Option<CutoverRuntime>> = Mutex::new(None);
@@ -1107,6 +1124,9 @@ pub struct CutoverWindowTelemetry {
     pub slate_dxgi_format: u32,
     pub direct_swapchain_share: bool,
     pub gpu_ms: f64,
+    /// Window-mean per-pass GPU ms (`PASS_GPU_MS_LABELS` order) when frames were counted,
+    /// otherwise the last frame's values.
+    pub pass_gpu_ms: [f32; crate::host_abi::PASS_GPU_MS_COUNT],
     pub cull_ms: f64,
     pub max_cull_ms: f64,
     pub submit_ms: f64,
@@ -1327,8 +1347,10 @@ pub fn attach(
         slate_rgba8_redirect_enabled,
         bound: None,
         last_telemetry: HostTelemetry::default(),
+        last_pass_gpu_ms: [0.0; crate::host_abi::PASS_GPU_MS_COUNT],
         win_frames: 0,
         win_gpu_ms_sum: 0.0,
+        win_pass_gpu_ms_sum: [0.0; crate::host_abi::PASS_GPU_MS_COUNT],
         win_cull_ms_sum: 0.0,
         win_submit_ms_sum: 0.0,
         win_max_cull_ms: 0.0,
@@ -1452,16 +1474,21 @@ pub fn window_telemetry() -> CutoverWindowTelemetry {
             if rt.win_frames > 0 {
                 let n = rt.win_frames as f64;
                 out.gpu_ms = rt.win_gpu_ms_sum / n;
+                for (dst, sum) in out.pass_gpu_ms.iter_mut().zip(rt.win_pass_gpu_ms_sum.iter()) {
+                    *dst = (*sum as f64 / n) as f32;
+                }
                 out.cull_ms = rt.win_cull_ms_sum / n;
                 out.max_cull_ms = rt.win_max_cull_ms;
                 out.submit_ms = rt.win_submit_ms_sum / n;
                 rt.win_frames = 0;
                 rt.win_gpu_ms_sum = 0.0;
+                rt.win_pass_gpu_ms_sum = [0.0; crate::host_abi::PASS_GPU_MS_COUNT];
                 rt.win_cull_ms_sum = 0.0;
                 rt.win_submit_ms_sum = 0.0;
                 rt.win_max_cull_ms = 0.0;
             } else {
                 out.gpu_ms = rt.last_telemetry.gpu_render_ms;
+                out.pass_gpu_ms = rt.last_pass_gpu_ms;
                 out.cull_ms = rt.last_telemetry.avx2_cull_and_bvh_us / 1000.0;
                 out.submit_ms = rt.last_telemetry.total_frame_ms;
             }
@@ -1924,6 +1951,7 @@ fn render_vulkan_3d_into_current_backbuffer(
     let cull_ms = rt.last_telemetry.avx2_cull_and_bvh_us / 1000.0;
     rt.win_frames += 1;
     rt.win_gpu_ms_sum += rt.last_telemetry.gpu_render_ms;
+    note_pass_gpu_ms(&rt.host, &mut rt.last_pass_gpu_ms, &mut rt.win_pass_gpu_ms_sum);
     rt.win_cull_ms_sum += cull_ms;
     rt.win_submit_ms_sum += rt.last_telemetry.total_frame_ms;
     if cull_ms > rt.win_max_cull_ms {
@@ -2853,6 +2881,7 @@ unsafe extern "system" fn detour_dxgi_present(
         let cull_ms = rt.last_telemetry.avx2_cull_and_bvh_us / 1000.0;
         rt.win_frames += 1;
         rt.win_gpu_ms_sum += rt.last_telemetry.gpu_render_ms;
+        note_pass_gpu_ms(&rt.host, &mut rt.last_pass_gpu_ms, &mut rt.win_pass_gpu_ms_sum);
         rt.win_cull_ms_sum += cull_ms;
         rt.win_submit_ms_sum += rt.last_telemetry.total_frame_ms;
         if cull_ms > rt.win_max_cull_ms {
