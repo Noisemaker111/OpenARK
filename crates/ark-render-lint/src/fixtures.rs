@@ -5,10 +5,16 @@
 //!    `0` warnings).
 
 use crate::audit::{
-    ChannelStatus, CutoverAudit, LandscapeTileAuditEntry, LightingState, MaterialAuditEntry,
-    MeshAuditEntry, MeshGeometrySource, NormalYConvention, RenderParityAudit, SceneLightingAudit,
-    ShaderInvariantsAudit, SlateRtMode, TextureAuditEntry, TextureAuditStatus, WeightmapSource,
-    AUDIT_SCHEMA_VERSION,
+    ChannelStatus, ClutterReferenceSource, CutoverAudit, FrameCompositionReceipt,
+    LandscapeTileAuditEntry, LightingState, MapNameSource, MaterialAuditEntry,
+    MaterialBindingProvenance, MeshAuditEntry, MeshGeometrySource, NormalYConvention,
+    PresentOutcome, RenderParityAudit, SceneLightingAudit, SectionEvidence, ShaderCheckProvenance,
+    ShaderInvariantsAudit, SlateRtMode, StrictCutoverAudit, StrictLandscapeTileAuditEntry,
+    StrictMaterialAuditEntry, StrictMeshAuditEntry, StrictParityAudit, StrictSceneLightingAudit,
+    StrictShaderInvariantsAudit, StrictTextureAuditEntry, TangentProvenance, TextureAuditEntry,
+    TextureAuditStatus, TextureDimsProvenance, TypedSlateFormat, WeightmapSource,
+    AUDIT_SCHEMA_VERSION, REQUIRED_LIGHTING_PRESENT_FLAGS, SCENE_LIGHTING_HAS_SKY_ATMOSPHERE,
+    STRICT_AUDIT_SCHEMA_VERSION,
 };
 
 /// Diagnostic fixture capturing every visual regression present in the Phase 2E `TheIsland_WP`
@@ -387,4 +393,116 @@ pub fn clean_1to1_scene_fixture() -> RenderParityAudit {
             total_skeletal_draws: 88,
         },
     }
+}
+
+/// Strict v2 clean 1:1 parity fixture with complete verified provenance across all pillars
+/// (`0` errors, `0` warnings under `lint_strict_audit`).
+#[must_use]
+pub fn clean_strict_1to1_scene_fixture() -> StrictParityAudit {
+    let base = clean_1to1_scene_fixture();
+    StrictParityAudit {
+        schema_version: STRICT_AUDIT_SCHEMA_VERSION,
+        capture_id: base.capture_id,
+        map_name: base.map_name,
+        map_name_source: Some(MapNameSource::LiveWorld),
+        engine_version: base.engine_version,
+        frame_index: base.frame_index,
+        resolution: base.resolution,
+        section_evidence: SectionEvidence::all_present(),
+        missing_audit_file: None,
+        meshes: base
+            .meshes
+            .iter()
+            .map(|m| {
+                let mut s = StrictMeshAuditEntry::from(m);
+                s.nanite_streamable_pages_decoded = Some(12);
+                s.nanite_total_streamable_pages = Some(12);
+                s.static_triangle_cap_applied = Some(false);
+                s.tangent_provenance = Some(TangentProvenance::VerifiedPerVertexStream);
+                s
+            })
+            .collect(),
+        materials: base
+            .materials
+            .iter()
+            .map(|m| {
+                let mut s = StrictMaterialAuditEntry::from(m);
+                s.binding_provenance = Some(MaterialBindingProvenance::VerifiedDrawBindings);
+                s.neutral_view_substituted = Some(false);
+                s.obelisk_or_name_exemption = Some(false);
+                s
+            })
+            .collect(),
+        textures: base
+            .textures
+            .iter()
+            .map(|t| {
+                let mut s = StrictTextureAuditEntry::from(t);
+                s.dims_provenance = Some(TextureDimsProvenance::VerifiedSourceAndGpuView);
+                s.neutral_view_bound = Some(false);
+                s
+            })
+            .collect(),
+        landscape: base
+            .landscape
+            .iter()
+            .map(|l| {
+                let mut s = StrictLandscapeTileAuditEntry::from(l);
+                s.used_fallback_weights = Some(false);
+                s.weightmap_truncated_layers = Some(0);
+                s.clutter_reference_source = Some(ClutterReferenceSource::UePublishedInstanceBuffers);
+                s.host_scatter_capped = Some(false);
+                s
+            })
+            .collect(),
+        scene_lighting: Some(StrictSceneLightingAudit {
+            ue_truth: base.scene_lighting.ue_truth,
+            vulkan_uniforms: base.scene_lighting.vulkan_uniforms,
+            ue_present_flags: Some(
+                REQUIRED_LIGHTING_PRESENT_FLAGS | SCENE_LIGHTING_HAS_SKY_ATMOSPHERE,
+            ),
+            ue_truth_overwritten_from_fallback: Some(false),
+            post_shader_clamps: Vec::new(),
+            post_shader_clamps_verified_none: Some(true),
+            scene_epoch_matched: Some(true),
+        }),
+        cutover: Some(StrictCutoverAudit {
+            slate_format: base.cutover.slate_format,
+            slate_rt_mode: base.cutover.slate_rt_mode,
+            slate_draws_redirected: base.cutover.slate_draws_redirected,
+            fallback_reason: base.cutover.fallback_reason,
+            interop_errors: base.cutover.interop_errors,
+            composition_receipt: Some(FrameCompositionReceipt {
+                frame_index: base.frame_index,
+                typed_slate_format: TypedSlateFormat::R8G8B8A8Unorm,
+                frame_slate_draws: 48,
+                present_outcome: PresentOutcome::CompositedPresented,
+                from_client_telemetry: true,
+            }),
+        }),
+        shader_invariants: Some(StrictShaderInvariantsAudit {
+            normal_y_convention: base.shader_invariants.normal_y_convention,
+            srgb_albedo_decoded_linear: base.shader_invariants.srgb_albedo_decoded_linear,
+            linear_orm_no_srgb: base.shader_invariants.linear_orm_no_srgb,
+            nan_uniform_count: base.shader_invariants.nan_uniform_count,
+            inf_uniform_count: base.shader_invariants.inf_uniform_count,
+            unskinned_skeletal_draws: base.shader_invariants.unskinned_skeletal_draws,
+            total_skeletal_draws: base.shader_invariants.total_skeletal_draws,
+            normal_y_provenance: Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState),
+            srgb_albedo_provenance: Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState),
+            linear_orm_provenance: Some(ShaderCheckProvenance::VerifiedFromExecutableOrGpuState),
+            wgsl_source_excerpt: Some(
+                "fn decode_tangent_normal(xy_in: vec2<f32>) -> vec3<f32> { var xy = xy_in * 2.0 - 1.0; xy.y = -xy.y; return vec3<f32>(xy, sqrt(max(0.0, 1.0 - dot(xy, xy)))); }".to_string(),
+            ),
+        }),
+    }
+}
+
+/// Strict v2 Phase 2E PS2 diagnostic fixture triggering `E001`–`E008`.
+#[must_use]
+pub fn phase_2e_ps2_strict_fixture() -> StrictParityAudit {
+    let mut strict = StrictParityAudit::from_legacy(&phase_2e_ps2_scene_fixture());
+    strict.schema_version = STRICT_AUDIT_SCHEMA_VERSION;
+    strict.map_name_source = Some(MapNameSource::LiveWorld);
+    strict
 }

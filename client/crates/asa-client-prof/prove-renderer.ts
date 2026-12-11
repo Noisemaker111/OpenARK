@@ -69,11 +69,38 @@ type ParityLintResult = {
     warnings: number;
     status: string;
   }>;
+  pixel_diff?: {
+    width: number;
+    height: number;
+    failing_tile_count: number;
+    whole_frame: {
+      delta_e_mean: number;
+      delta_e_p95: number;
+      delta_e_max: number;
+      ssim: number;
+      luma_hist_jsd: number;
+      chroma_hist_jsd: number;
+      hf_ratio: number;
+      luma_mean_delta: number;
+      highlight_clip_delta_pct: number;
+    };
+  };
 };
 
-type ParityLintSummary = {
+export type ParityLintOptions = {
+  nativePngPath?: string;
+  vulkanPngPath?: string;
+  baselinePngPath?: string;
+};
+
+export type ParityLintSummary = {
   auditPath: string;
   lintReportPath?: string;
+  nativePngPath?: string;
+  vulkanPngPath?: string;
+  baselinePngPath?: string;
+  exitCode?: number;
+  strictFailed: boolean;
   missing?: boolean;
   error?: string;
   errorCount?: number;
@@ -81,6 +108,7 @@ type ParityLintSummary = {
   errorCodes?: string[];
   warningCodes?: string[];
   pillarSummary?: ParityLintResult["pillar_summary"];
+  pixelDiff?: ParityLintResult["pixel_diff"];
 };
 
 const MIN_STEADY_CUTOVER_FRAMES = 20;
@@ -110,21 +138,97 @@ function resolveRenderLintCommand(): string[] {
   return ["cargo", "run", "--quiet", "-p", "ark-render-lint", "--"];
 }
 
-function runParityLint(auditPath: string, outputDir: string): ParityLintSummary {
-  if (!existsSync(auditPath)) {
-    console.warn(`ark-render-lint: parity audit file not emitted at ${auditPath}`);
-    return { auditPath, missing: true };
+export function buildParityLintArgs(
+  auditPath: string,
+  options: ParityLintOptions & { json?: boolean } = {},
+): string[] {
+  const args = ["check", auditPath, "--strict"];
+  if (options.nativePngPath && options.vulkanPngPath) {
+    args.push("--native-png", options.nativePngPath, "--vulkan-png", options.vulkanPngPath);
+    if (options.baselinePngPath) {
+      args.push("--baseline-png", options.baselinePngPath);
+    }
   }
+  if (options.json) {
+    args.push("--json");
+  }
+  return args;
+}
+
+export function assertParityLintPassed(summary: ParityLintSummary, allowLintFail: boolean): void {
+  const failed =
+    summary.strictFailed
+    || summary.missing === true
+    || summary.error !== undefined
+    || (summary.errorCount ?? 0) > 0;
+  if (!failed) return;
+
+  const codes = (summary.errorCodes ?? []).join(", ");
+  const reason = summary.missing
+    ? `parity-audit.json missing at ${summary.auditPath}${codes ? ` (codes=[${codes}])` : ""}`
+    : summary.error
+      ? `ark-render-lint failed: ${summary.error}`
+      : `ark-render-lint --strict failed with ${summary.errorCount ?? "unknown"} error(s): [${codes}]`;
+
+  if (allowLintFail) {
+    console.warn(`WARNING (--allow-lint-fail diagnostic override): ${reason}`);
+    return;
+  }
+  throw new Failure(reason);
+}
+
+function runParityLint(
+  auditPath: string,
+  outputDir: string,
+  options: ParityLintOptions = {},
+): ParityLintSummary {
+  const auditMissing = !existsSync(auditPath);
+  const nativePngPath = options.nativePngPath && existsSync(options.nativePngPath)
+    ? options.nativePngPath
+    : undefined;
+  const vulkanPngPath = options.vulkanPngPath && existsSync(options.vulkanPngPath)
+    ? options.vulkanPngPath
+    : undefined;
+  const baselinePngPath = options.baselinePngPath && existsSync(options.baselinePngPath)
+    ? options.baselinePngPath
+    : undefined;
+  const hasPngPair = nativePngPath !== undefined && vulkanPngPath !== undefined;
+
+  if (auditMissing) {
+    console.warn(`ark-render-lint: parity audit file not emitted at ${auditPath}`);
+    if (!hasPngPair) {
+      return {
+        auditPath,
+        missing: true,
+        strictFailed: true,
+        errorCount: 1,
+        errorCodes: ["E009"],
+      };
+    }
+  }
+
   const cmd = resolveRenderLintCommand();
-  const jsonRes = Bun.spawnSync([...cmd, "check", auditPath, "--json"], {
+  const lintOpts: ParityLintOptions = hasPngPair
+    ? { nativePngPath, vulkanPngPath, baselinePngPath }
+    : {};
+  const jsonRes = Bun.spawnSync([...cmd, ...buildParityLintArgs(auditPath, { ...lintOpts, json: true })], {
     cwd: REPO_ROOT,
     stdout: "pipe",
     stderr: "pipe",
   });
   if (jsonRes.exitCode !== 0 && jsonRes.exitCode !== 1) {
     const errText = jsonRes.stderr.toString().trim() || `exit ${jsonRes.exitCode}`;
-    console.warn(`ark-render-lint --json failed: ${errText}`);
-    return { auditPath, error: errText };
+    console.warn(`ark-render-lint --strict --json failed: ${errText}`);
+    return {
+      auditPath,
+      nativePngPath,
+      vulkanPngPath,
+      baselinePngPath,
+      exitCode: jsonRes.exitCode,
+      missing: auditMissing || undefined,
+      strictFailed: true,
+      error: errText,
+    };
   }
   const rawJson = jsonRes.stdout.toString().trim();
   let parsed: ParityLintResult | undefined;
@@ -133,13 +237,22 @@ function runParityLint(auditPath: string, outputDir: string): ParityLintSummary 
   } catch (err) {
     const msg = `failed to parse ark-render-lint JSON output: ${String(err)}`;
     console.warn(msg);
-    return { auditPath, error: msg };
+    return {
+      auditPath,
+      nativePngPath,
+      vulkanPngPath,
+      baselinePngPath,
+      exitCode: jsonRes.exitCode,
+      missing: auditMissing || undefined,
+      strictFailed: true,
+      error: msg,
+    };
   }
   const lintReportPath = path.join(outputDir, "parity-lint.json");
   writeFileSync(lintReportPath, JSON.stringify(parsed, null, 2));
 
-  // Print grouped rustc-style E001-E008 diagnostics + pillar summary cleanly alongside result.json.
-  const humanRes = Bun.spawnSync([...cmd, "check", auditPath], {
+  // Print grouped rustc-style E001-E010 diagnostics + 8x8 pixel diff + pillar summary.
+  const humanRes = Bun.spawnSync([...cmd, ...buildParityLintArgs(auditPath, { ...lintOpts, json: false })], {
     cwd: REPO_ROOT,
     stdout: "pipe",
     stderr: "pipe",
@@ -149,14 +262,22 @@ function runParityLint(auditPath: string, outputDir: string): ParityLintSummary 
     console.log(humanText.trimEnd());
   }
 
+  const strictFailed = auditMissing || jsonRes.exitCode !== 0 || parsed.error_count > 0;
   return {
     auditPath,
     lintReportPath,
+    nativePngPath,
+    vulkanPngPath,
+    baselinePngPath,
+    exitCode: jsonRes.exitCode,
+    strictFailed,
+    missing: auditMissing || undefined,
     errorCount: parsed.error_count,
     warningCount: parsed.warning_count,
     errorCodes: parsed.diagnostics.filter((d) => d.severity === "Error").map((d) => d.code),
     warningCodes: parsed.diagnostics.filter((d) => d.severity === "Warning").map((d) => d.code),
     pillarSummary: parsed.pillar_summary,
+    pixelDiff: parsed.pixel_diff,
   };
 }
 
@@ -361,6 +482,11 @@ if (import.meta.main && process.argv[2] === "--close-run") {
 } else if (import.meta.main) await main("renderer-phase2", async () => {
   const onlyPlan = process.argv.includes("--plan");
   const smoke = process.argv.includes("--smoke");
+  const allowLintFail = process.argv.includes("--allow-lint-fail");
+  const baselineFlagIdx = process.argv.indexOf("--baseline-png");
+  const baselinePngPath = baselineFlagIdx >= 0
+    ? process.argv[baselineFlagIdx + 1]
+    : process.env.ASA_RENDERER_BASELINE_PNG;
   const cutoverMode = process.argv.includes("--cutover") || process.env.ASA_RUST_RENDERER_CUTOVER === "1";
   const offWindows = smoke ? 1 : 3;
   const onWindows = smoke ? 1 : (cutoverMode ? 4 : 3);
@@ -535,14 +661,27 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                   const file = path.join(output, `renderer-rust-${renderer.render_frame}.png`);
                   return existsSync(file) ? [file] : [];
                 });
-            const parityLint = runParityLint(parityAuditPath, output);
+            const nativePngPath = path.join(output, "renderer-off.png");
+            const vulkanPngPath = cutoverMode
+              ? path.join(output, "renderer-cutover-on.png")
+              : (rustPngs[0] ?? path.join(output, "renderer-on.png"));
+            const parityLint = runParityLint(parityAuditPath, output, {
+              nativePngPath,
+              vulkanPngPath,
+              baselinePngPath,
+            });
             parityLintRan = true;
             writeFileSync(
               path.join(output, "result.json"),
-              JSON.stringify({ windowChecks, watcherLatencyMs, matched, rollback: rec, rustPngs, cutoverMode, parityLint }, null, 2),
+              JSON.stringify(
+                { windowChecks, watcherLatencyMs, matched, rollback: rec, rustPngs, cutoverMode, allowLintFail, parityLint },
+                null,
+                2,
+              ),
             );
             completed = true;
             if (rustPngs.length === 0) throw new Failure("the live host produced no timed Vulkan frame or PNG");
+            assertParityLintPassed(parityLint, allowLintFail);
             return;
           }
         }
@@ -577,8 +716,12 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     for (const file of readdirSync(win64)) {
       if (/^asa_client_payload\.active\.\d+\.\d+\.dll$/.test(file)) rmSync(path.join(win64, file));
     }
-    if (!parityLintRan && existsSync(parityAuditPath)) {
-      runParityLint(parityAuditPath, output);
+    if (!parityLintRan && (existsSync(parityAuditPath) || existsSync(path.join(output, "renderer-off.png")))) {
+      runParityLint(parityAuditPath, output, {
+        nativePngPath: path.join(output, "renderer-off.png"),
+        vulkanPngPath: path.join(output, cutoverMode ? "renderer-cutover-on.png" : "renderer-on.png"),
+        baselinePngPath,
+      });
     }
     if (client) {
       console.log(JSON.stringify({ exitCode: client.exitCode, forcedExit, versionDllPresent: existsSync(artifact), output }));
