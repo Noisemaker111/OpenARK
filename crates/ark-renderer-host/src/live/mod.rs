@@ -2217,42 +2217,13 @@ impl LiveState {
             let (has_nanite_resources, nanite_input_tris, source, fallback_reason) =
                 if let Some(hdr) = nanite_hdr {
                     let input_tris = u64::from(hdr.num_input_triangles).max(decoded_tris);
-                    let all_pages_root = hdr.page_streaming_states_num <= hdr.num_root_pages;
-                    let has_streamable =
-                        hdr.streamable_pages_data_ptr != 0 && hdr.streamable_pages_size > 0;
-                    if decoded_tris == 0 {
-                        (
-                            true,
-                            input_tris,
-                            MeshGeometrySource::Missing,
-                            Some("Nanite mesh decoded 0 triangles".to_string()),
-                        )
-                    } else if nanite_stats.nanite_meshes_decoded == 0 {
-                        (
-                            true,
-                            input_tris,
-                            MeshGeometrySource::Lod0Fallback,
-                            Some("Coarse LODResources fallback active (0 Nanite meshes decoded)".to_string()),
-                        )
-                    } else if (has_streamable || all_pages_root)
-                        && decoded_tris.saturating_mul(2) >= input_tris
-                    {
-                        (true, input_tris, MeshGeometrySource::NaniteLeafPages, None)
-                    } else if !has_streamable {
-                        (
-                            true,
-                            input_tris,
-                            MeshGeometrySource::NaniteRootOnly,
-                            Some("FNaniteResources::StreamablePages not CPU-resident (RootData only)".to_string()),
-                        )
-                    } else {
-                        (
-                            true,
-                            input_tris,
-                            MeshGeometrySource::Lod0Fallback,
-                            Some("Decoded triangle count far below Nanite input detail".to_string()),
-                        )
-                    }
+                    let (source, reason) = cache_mesh::classify_nanite_mesh_audit_source(
+                        cache_mesh::lookup_nanite_mesh_audit_meta(mesh_ptr),
+                        &hdr,
+                        decoded_tris,
+                        nanite_stats.nanite_meshes_decoded,
+                    );
+                    (true, input_tris, source, reason)
                 } else {
                     (false, decoded_tris, MeshGeometrySource::Lod0Fallback, None)
                 };
