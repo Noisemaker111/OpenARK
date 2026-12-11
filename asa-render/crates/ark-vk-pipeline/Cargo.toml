@@ -1,0 +1,38 @@
+# Standalone Cargo workspace for Vulkan 1.3 real-shader PSO translation & pass execution.
+# Isolated via `[workspace]` so builds/tests never modify root Cargo.toml or Cargo.lock.
+
+[workspace]
+resolver = "2"
+members = ["."]
+
+[package]
+name = "ark-vk-pipeline"
+version = "0.1.0"
+edition = "2021"
+description = "Vulkan 1.3 real-shader PSO translator, persistent VkPipelineCache, dynamic-rendering graphics & compute pass executor, and E010 pixel-exact readback verifier"
+publish = false
+
+[lib]
+name = "ark_vk_pipeline"
+path = "src/lib.rs"
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "ark-vk-pipeline-cli"
+path = "src/main.rs"
+
+[dependencies]
+ark-dxil-vk = { path = "../ark-dxil-vk" }
+ark-render-lint = { path = "../ark-render-lint" }
+ash = "0.38.0"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+png = "0.18.1"
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+sha2 = "0.10.8"
+thiserror = "2.0.12"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

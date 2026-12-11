@@ -1,0 +1,874 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {
+  assertCameraPoseDriftPassed,
+  assertD3d12CapturePassed,
+  assertParityLintPassed,
+  assertRealShaderCutoverPassed,
+  buildClientEnv,
+  buildDxilVkTranslateArgs,
+  buildParityLintArgs,
+  buildRealShaderCutoverSummary,
+  buildRealShaderLintArgs,
+  CLIENT_CAMERA_OFFSETS,
+  computeCameraDrift,
+  createCameraSettlementState,
+  extractCameraPoseFromWindow,
+  filterManifestPasses,
+  isCutoverTransitionWindow,
+  isSteadyCutoverWindow,
+  MAX_CAMERA_ROTATION_DRIFT_DEG,
+  MAX_CAMERA_TRANSLATION_DRIFT_CM,
+  parseCliArgs,
+  parseDxilVkBatchSummary,
+  parseRealShaderReceiptsFile,
+  readCameraPoseFromMemory,
+  resolveDxilVkCommand,
+  resolveVkPipelineDll,
+  runDxilVkBatchTranslate,
+  runRealShaderPixelLint,
+  shortestAngleDeltaDeg,
+  shouldRecaptureOffAfterRollback,
+  stepCameraSettlement,
+  validateCameraPoseDrift,
+  type CameraPose,
+  type D3d12CaptureManifest,
+  type MemoryReader,
+  type ParityLintSummary,
+  type RealShaderPassReceiptsFile,
+} from "./prove-renderer";
+
+function mkPose(overrides: Partial<CameraPose> = {}): CameraPose {
+  return {
+    x: -142500,
+    y: 231800,
+    z: -13850,
+    pitch: -6.5,
+    yaw: 112.25,
+    roll: 0.0,
+    fov: 90,
+    spawned: true,
+    source: "process_memory",
+    ...overrides,
+  };
+}
+
+function createVirtualMemory(chunks: Array<{ addr: bigint; buf: Buffer }>): MemoryReader {
+  return (address: bigint, size: number): Buffer | undefined => {
+    for (const c of chunks) {
+      const end = c.addr + BigInt(c.buf.length);
+      if (address >= c.addr && address + BigInt(size) <= end) {
+        const off = Number(address - c.addr);
+        return c.buf.subarray(off, off + size);
+      }
+    }
+    return undefined;
+  };
+}
+
+describe("prove-renderer camera settlement detection", () => {
+  test("skips pre-world menu and pre-spawn cove camera (island-iMUaXo regression) until pawn spawns and settles", () => {
+    let state = createCameraSettlementState();
+    const covePreSpawn = mkPose({ x: -180000, y: 260000, z: 4500, pitch: -24, yaw: 42, spawned: false });
+    const beachWakeup1 = mkPose({ x: -142500, y: 231800, z: -13850, pitch: -22.0, yaw: 112.0, spawned: true });
+    const beachSettled1 = mkPose({ x: -142500, y: 231800, z: -13850, pitch: -6.5, yaw: 112.25, spawned: true });
+    const beachSettled2 = mkPose({ x: -142504, y: 231802, z: -13850, pitch: -6.4, yaw: 112.35, spawned: true });
+
+    // 1. Loading / character creation menu (not in world)
+    let res = stepCameraSettlement(state, { inWorld: false, camera: null, windowIndex: 5 });
+    expect(res.action).toBe("wait_in_world");
+    expect(res.state.settled).toBe(false);
+    state = res.state;
+
+    // 2. Pre-spawn cove camera where isInWorldWindow() fires true, but AcknowledgedPawn == 0
+    for (const win of [8, 9, 10]) {
+      res = stepCameraSettlement(state, { inWorld: true, camera: covePreSpawn, windowIndex: win });
+      expect(res.action).toBe("wait_spawn");
+      expect(res.state.settled).toBe(false);
+      state = res.state;
+    }
+    expect(state.preSpawnSkipped).toBe(3);
+
+    // 3. Player spawns onto beach (first spawned window -> not settled yet)
+    res = stepCameraSettlement(state, { inWorld: true, camera: beachWakeup1, windowIndex: 11 });
+    expect(res.action).toBe("wait_settle");
+    expect(res.state.settled).toBe(false);
+    expect(res.state.stableWindows).toBe(1);
+    state = res.state;
+
+    // 4. Wake-up animation rotates pitch by 15.5 deg (> 1.0 deg) -> resets stability counter
+    res = stepCameraSettlement(state, { inWorld: true, camera: beachSettled1, windowIndex: 12 });
+    expect(res.action).toBe("wait_settle");
+    expect(res.state.settled).toBe(false);
+    expect(res.state.unsettledSkipped).toBe(1);
+    expect(res.state.stableWindows).toBe(1);
+    state = res.state;
+
+    // 5. Next consecutive window stays within <= 50 cm and <= 1.0 deg -> settled!
+    res = stepCameraSettlement(state, { inWorld: true, camera: beachSettled2, windowIndex: 13 });
+    expect(res.action).toBe("settled");
+    expect(res.state.settled).toBe(true);
+    expect(res.state.stableWindows).toBe(2);
+    expect(res.state.settledAtWindow).toBe(13);
+    expect(res.state.settledCamera).toEqual(beachSettled2);
+  });
+
+  test("handles missing/zero camera poses and yaw 360->0 wraparound cleanly during settlement", () => {
+    let state = createCameraSettlementState();
+    const zeroPose = mkPose({ x: 0, y: 0, z: 0 });
+    let res = stepCameraSettlement(state, { inWorld: true, camera: zeroPose, windowIndex: 1 });
+    expect(res.action).toBe("wait_camera");
+    expect(res.state.preSpawnSkipped).toBe(1);
+    state = res.state;
+
+    const p1 = mkPose({ yaw: 359.7 });
+    const p2 = mkPose({ yaw: 0.1 }); // 0.4 deg delta across 360 wrap
+    res = stepCameraSettlement(state, { inWorld: true, camera: p1, windowIndex: 2 });
+    expect(res.action).toBe("wait_settle");
+    state = res.state;
+
+    res = stepCameraSettlement(state, { inWorld: true, camera: p2, windowIndex: 3 });
+    expect(res.action).toBe("settled");
+    expect(res.state.settled).toBe(true);
+    expect(res.driftFromPrev?.rotationDeg).toBeCloseTo(0.4, 5);
+  });
+
+  test("smoke mode settles on first valid spawned window when requiredStableWindows=1", () => {
+    const state = createCameraSettlementState();
+    const res = stepCameraSettlement(
+      state,
+      { inWorld: true, camera: mkPose(), windowIndex: 7 },
+      { requiredStableWindows: 1 },
+    );
+    expect(res.action).toBe("settled");
+    expect(res.state.settled).toBe(true);
+    expect(res.state.settledAtWindow).toBe(7);
+  });
+});
+
+describe("prove-renderer UE 5.8.3 memory chain & telemetry camera extraction", () => {
+  function buildCameraMemoryFixture(opts: {
+    acknowledgedPawn: bigint;
+    useViewTargetFallback?: boolean;
+  }): { exeBase: bigint; reader: MemoryReader } {
+    const exeBase = 0x7ff6_0000_0000n;
+    const engine = 0x1_0000_0000n;
+    const worldListData = 0x1_0001_0000n;
+    const nonGameCtx = 0x1_0002_0000n;
+    const gameCtx = 0x1_0003_0000n;
+    const world = 0x1_0004_0000n;
+    const gameInstance = 0x1_0005_0000n;
+    const localPlayersData = 0x1_0006_0000n;
+    const localPlayer = 0x1_0007_0000n;
+    const pc = 0x1_0008_0000n;
+    const camMgr = 0x1_0009_0000n;
+    const viewTarget = 0x1_000a_0000n;
+
+    const gEngineSlot = Buffer.alloc(8);
+    gEngineSlot.writeBigUInt64LE(engine, 0);
+
+    const engineBuf = Buffer.alloc(0x1300);
+    engineBuf.writeBigUInt64LE(worldListData, Number(CLIENT_CAMERA_OFFSETS.ENGINE_WORLD_LIST));
+    engineBuf.writeUInt32LE(2, Number(CLIENT_CAMERA_OFFSETS.ENGINE_WORLD_LIST) + 8);
+    engineBuf.writeUInt32LE(4, Number(CLIENT_CAMERA_OFFSETS.ENGINE_WORLD_LIST) + 12);
+
+    const worldListBuf = Buffer.alloc(16);
+    worldListBuf.writeBigUInt64LE(nonGameCtx, 0);
+    worldListBuf.writeBigUInt64LE(gameCtx, 8);
+
+    const nonGameCtxBuf = Buffer.alloc(0x300);
+    nonGameCtxBuf[0] = 0; // EWorldType::None
+
+    const gameCtxBuf = Buffer.alloc(0x300);
+    gameCtxBuf[0] = 1; // EWorldType::Game
+    gameCtxBuf.writeBigUInt64LE(world, Number(CLIENT_CAMERA_OFFSETS.WORLD_CONTEXT_CURRENT_WORLD));
+
+    const worldBuf = Buffer.alloc(0x600);
+    worldBuf.writeBigUInt64LE(gameInstance, Number(CLIENT_CAMERA_OFFSETS.WORLD_OWNING_GAME_INSTANCE));
+
+    const giBuf = Buffer.alloc(0x100);
+    giBuf.writeBigUInt64LE(localPlayersData, Number(CLIENT_CAMERA_OFFSETS.GAME_INSTANCE_LOCAL_PLAYERS));
+    giBuf.writeUInt32LE(1, Number(CLIENT_CAMERA_OFFSETS.GAME_INSTANCE_LOCAL_PLAYERS) + 8);
+    giBuf.writeUInt32LE(1, Number(CLIENT_CAMERA_OFFSETS.GAME_INSTANCE_LOCAL_PLAYERS) + 12);
+
+    const lpArrayBuf = Buffer.alloc(8);
+    lpArrayBuf.writeBigUInt64LE(localPlayer, 0);
+
+    const lpBuf = Buffer.alloc(0x100);
+    lpBuf.writeBigUInt64LE(pc, Number(CLIENT_CAMERA_OFFSETS.PLAYER_CONTROLLER));
+
+    const pcBuf = Buffer.alloc(0x600);
+    pcBuf.writeBigUInt64LE(opts.acknowledgedPawn, Number(CLIENT_CAMERA_OFFSETS.PC_ACKNOWLEDGED_PAWN));
+    pcBuf.writeBigUInt64LE(camMgr, Number(CLIENT_CAMERA_OFFSETS.PC_PLAYER_CAMERA_MANAGER));
+
+    const camMgrBuf = Buffer.alloc(0x2000);
+    camMgrBuf.writeBigUInt64LE(viewTarget, Number(CLIENT_CAMERA_OFFSETS.PCM_VIEW_TARGET_TARGET));
+    const povOffset = Number(
+      opts.useViewTargetFallback ? CLIENT_CAMERA_OFFSETS.PCM_VIEW_TARGET_POV : CLIENT_CAMERA_OFFSETS.PCM_CAMERA_CACHE_POV,
+    );
+    camMgrBuf.writeDoubleLE(-142512.5, povOffset);
+    camMgrBuf.writeDoubleLE(231845.25, povOffset + 8);
+    camMgrBuf.writeDoubleLE(-13840.75, povOffset + 16);
+    camMgrBuf.writeDoubleLE(-5.25, povOffset + 24);
+    camMgrBuf.writeDoubleLE(114.5, povOffset + 32);
+    camMgrBuf.writeDoubleLE(0.0, povOffset + 40);
+    camMgrBuf.writeFloatLE(90.0, povOffset + 48);
+
+    const reader = createVirtualMemory([
+      { addr: exeBase + CLIENT_CAMERA_OFFSETS.GENGINE_RVA, buf: gEngineSlot },
+      { addr: engine, buf: engineBuf },
+      { addr: worldListData, buf: worldListBuf },
+      { addr: nonGameCtx, buf: nonGameCtxBuf },
+      { addr: gameCtx, buf: gameCtxBuf },
+      { addr: world, buf: worldBuf },
+      { addr: gameInstance, buf: giBuf },
+      { addr: localPlayersData, buf: lpArrayBuf },
+      { addr: localPlayer, buf: lpBuf },
+      { addr: pc, buf: pcBuf },
+      { addr: camMgr, buf: camMgrBuf },
+    ]);
+    return { exeBase, reader };
+  }
+
+  test("reads spawned camera POV and AcknowledgedPawn from UE 5.8.3 memory chain", () => {
+    const pawnPtr = 0x2_0000_1234n;
+    const { exeBase, reader } = buildCameraMemoryFixture({ acknowledgedPawn: pawnPtr });
+    const pose = readCameraPoseFromMemory(reader, exeBase, 14);
+    expect(pose).not.toBeNull();
+    expect(pose?.spawned).toBe(true);
+    expect(pose?.acknowledgedPawn).toBe("0x200001234");
+    expect(pose?.x).toBeCloseTo(-142512.5, 5);
+    expect(pose?.y).toBeCloseTo(231845.25, 5);
+    expect(pose?.z).toBeCloseTo(-13840.75, 5);
+    expect(pose?.pitch).toBeCloseTo(-5.25, 5);
+    expect(pose?.yaw).toBeCloseTo(114.5, 5);
+    expect(pose?.fov).toBeCloseTo(90.0, 5);
+    expect(pose?.window).toBe(14);
+  });
+
+  test("marks pre-spawn camera as spawned=false when AcknowledgedPawn is null and supports ViewTarget.POV fallback", () => {
+    const { exeBase, reader } = buildCameraMemoryFixture({
+      acknowledgedPawn: 0n,
+      useViewTargetFallback: true,
+    });
+    const pose = readCameraPoseFromMemory(reader, exeBase, 8);
+    expect(pose).not.toBeNull();
+    expect(pose?.spawned).toBe(false);
+    expect(pose?.acknowledgedPawn).toBe("0x0");
+    expect(pose?.x).toBeCloseTo(-142512.5, 5);
+  });
+
+  test("extracts telemetry camera pose from flat or tuple fields", () => {
+    const rec = {
+      event: "window" as const,
+      win: 12,
+      frames: 120,
+      gpu_ms: 15,
+      vram_local_mb: 5000,
+      camera: { location: [-1000, 2000, -300] as [number, number, number], rotation: [-3, 95, 0] as [number, number, number], spawned: true },
+    } as Parameters<typeof extractCameraPoseFromWindow>[0];
+    const pose = extractCameraPoseFromWindow(rec);
+    expect(pose).not.toBeNull();
+    expect(pose?.source).toBe("telemetry");
+    expect(pose?.x).toBe(-1000);
+    expect(pose?.yaw).toBe(95);
+    expect(pose?.spawned).toBe(true);
+  });
+});
+
+describe("prove-renderer camera pose drift validation (<=50 cm / <=1.0 deg)", () => {
+  test("passes when translation drift <= 50 cm and rotation drift <= 1.0 deg including wraparound", () => {
+    const off = mkPose({ x: 1000, y: 2000, z: 300, pitch: -5.0, yaw: 359.6, roll: 0.0 });
+    const on = mkPose({ x: 1030, y: 2040, z: 300, pitch: -5.6, yaw: 0.4, roll: 0.0 }); // 50.0 cm, sqrt(0.6^2 + 0.8^2)=1.0 deg
+    const report = validateCameraPoseDrift(off, on);
+    expect(report.passed).toBe(true);
+    expect(report.translationCm).toBeCloseTo(MAX_CAMERA_TRANSLATION_DRIFT_CM, 6);
+    expect(report.rotationDeg).toBeCloseTo(MAX_CAMERA_ROTATION_DRIFT_DEG, 6);
+    expect(shortestAngleDeltaDeg(359.6, 0.4)).toBeCloseTo(0.8, 6);
+    expect(shouldRecaptureOffAfterRollback(off, on)).toBe(false);
+    expect(() => assertCameraPoseDriftPassed(report)).not.toThrow();
+  });
+
+  test("fails when translation drift exceeds 50 cm", () => {
+    const off = mkPose({ x: 1000, y: 2000, z: 300 });
+    const on = mkPose({ x: 1050.5, y: 2000, z: 300 });
+    const report = validateCameraPoseDrift(off, on);
+    expect(report.passed).toBe(false);
+    expect(report.translationCm).toBeCloseTo(50.5, 4);
+    expect(report.reason).toContain("translation drift 50.50 cm > 50.00 cm");
+    expect(shouldRecaptureOffAfterRollback(off, on)).toBe(true);
+    expect(() => assertCameraPoseDriftPassed(report)).toThrow(/translation drift 50\.50 cm/);
+  });
+
+  test("fails when rotation drift exceeds 1.0 deg (single axis or combined 3D)", () => {
+    const off = mkPose({ pitch: -5.0, yaw: 112.0, roll: 0.0 });
+    const onYaw = mkPose({ pitch: -5.0, yaw: 113.1, roll: 0.0 });
+    const rYaw = validateCameraPoseDrift(off, onYaw);
+    expect(rYaw.passed).toBe(false);
+    expect(rYaw.rotationDeg).toBeCloseTo(1.1, 4);
+    expect(() => assertCameraPoseDriftPassed(rYaw)).toThrow(/rotation drift/);
+
+    const onCombined = mkPose({ pitch: -5.8, yaw: 112.8, roll: 0.0 }); // hypot(0.8, 0.8) = 1.131 deg
+    const rComb = validateCameraPoseDrift(off, onCombined);
+    expect(rComb.passed).toBe(false);
+    expect(computeCameraDrift(off, onCombined).rotationDeg).toBeGreaterThan(1.0);
+  });
+
+  test("fails when offCamera is pre-spawn (island-iMUaXo cove vs beach) or missing", () => {
+    const preSpawn = mkPose({ spawned: false });
+    const spawned = mkPose({ spawned: true });
+    const rPre = validateCameraPoseDrift(preSpawn, spawned);
+    expect(rPre.passed).toBe(false);
+    expect(rPre.reason).toContain("pre-spawn camera");
+    expect(shouldRecaptureOffAfterRollback(preSpawn, spawned)).toBe(true);
+
+    const rMissing = validateCameraPoseDrift(null, spawned);
+    expect(rMissing.passed).toBe(false);
+    expect(rMissing.reason).toContain("missing or invalid offCamera");
+  });
+});
+
+describe("prove-renderer --capture-d3d12 CLI, env wiring & ark-dxil-vk summary", () => {
+  test("parses --capture-d3d12 with --pass-filter and --rt-readback and rejects --cutover conflict", () => {
+    const parsed = parseCliArgs(
+      ["--capture-d3d12", "--pass-filter", "BasePass", "--rt-readback", "--capture-frame-index", "120"],
+      { ASA_RUST_RENDERER_CUTOVER: "1" },
+    );
+    expect(parsed.captureD3d12).toBe(true);
+    expect(parsed.cutoverMode).toBe(false);
+    expect(parsed.passFilter).toBe("BasePass");
+    expect(parsed.rtReadback).toBe(true);
+    expect(parsed.captureFrameIndex).toBe(120);
+
+    const eqForm = parseCliArgs(["--capture-d3d12", "--pass-filter=LumenGI"], {});
+    expect(eqForm.passFilter).toBe("LumenGI");
+
+    expect(() => parseCliArgs(["--capture-d3d12", "--cutover"], {})).toThrow(/PresentChecked/);
+    expect(() => parseCliArgs(["--capture-d3d12", "--pass-filter"], {})).toThrow(/requires a value/);
+  });
+
+  test("wires ASA_CAPTURE_D3D12_FRAME=1 and ASA_CAPTURE_D3D12_OUT cleanly without cutover hooks", () => {
+    const runDir = path.join("C:", "runs", "island-test");
+    const env = buildClientEnv({
+      outputDir: runDir,
+      hostDll: "C:/host.dll",
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      parityAuditPath: path.join(runDir, "parity-audit.json"),
+      cli: {
+        cutoverMode: false,
+        captureD3d12: true,
+        passFilter: "BasePass",
+        rtReadback: true,
+        captureFrameIndex: 75,
+      },
+      parentEnv: {},
+    });
+
+    expect(env.ASA_CAPTURE_D3D12_FRAME).toBe("1");
+    expect(env.ASA_CAPTURE_D3D12_OUT).toBe(path.join(runDir, "d3d12-capture"));
+    expect(env.ASA_CAPTURE_D3D12_PASS_FILTER).toBe("BasePass");
+    expect(env.ASA_CAPTURE_D3D12_RT_READBACK).toBe("1");
+    expect(env.ASA_CAPTURE_D3D12_FRAME_INDEX).toBe("75");
+    expect(env.ASA_RUST_RENDERER).toBe("0");
+    expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
+    expect(env.ASA_PROF_RUN).toBe("d3d12_capture");
+  });
+
+  test("builds ark-dxil-vk translate args without invalid --json flag and parses summary JSON", () => {
+    const args = buildDxilVkTranslateArgs("C:/run/d3d12-capture/shaders", "C:/run/spirv", "C:/run/spirv/summary.json");
+    expect(args).toEqual([
+      "translate",
+      "C:/run/d3d12-capture/shaders",
+      "--out",
+      "C:/run/spirv",
+      "--validate",
+      "--summary-out",
+      "C:/run/spirv/summary.json",
+    ]);
+    expect(args).not.toContain("--json");
+
+    const parsed = parseDxilVkBatchSummary(`info: translating...\n${JSON.stringify({
+      backend: "vkd3d-proton/dxil-spirv-c",
+      dxil_spirv_version: "2.80.0",
+      validate_requested: true,
+      total: 42,
+      translated: 42,
+      failed: 0,
+      validated: 42,
+      validation_failed: 0,
+      by_stage: { compute: 20, vertex: 11, pixel: 11 },
+      by_shader_model: { "6.6": 30, "6.0": 12 },
+    })}`);
+    expect(parsed.total).toBe(42);
+    expect(parsed.validated).toBe(42);
+    expect(parsed.by_stage.compute).toBe(20);
+    expect(parsed.by_shader_model["6.6"]).toBe(30);
+    expect(() => parseDxilVkBatchSummary("not json")).toThrow(/no JSON summary/);
+  });
+
+  test("filters manifest RDG passes and runs batch translation end-to-end against temp capture dir", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-d3d12-"));
+    try {
+      const captureDir = path.join(tmp, "d3d12-capture");
+      const shadersDir = path.join(captureDir, "shaders");
+      const spirvDir = path.join(tmp, "spirv");
+      mkdirSync(shadersDir, { recursive: true });
+      writeFileSync(path.join(shadersDir, "aa11.dxil"), Buffer.from("DXBC"));
+      writeFileSync(path.join(shadersDir, "bb22.dxil"), Buffer.from("DXBC"));
+      writeFileSync(path.join(captureDir, "rt_basepass.png"), Buffer.from("PNG"));
+
+      const manifest: D3d12CaptureManifest = {
+        schema_version: 1,
+        frame_index: 305,
+        world_active: true,
+        summary: {
+          total_passes: 3,
+          total_draws: 140,
+          total_dispatches: 28,
+          total_dispatch_mesh: 12,
+          total_execute_indirect: 4,
+          unique_shaders: 2,
+          unique_root_signatures: 1,
+          unique_psos: 2,
+        },
+        psos: [
+          { pso_hash: "pso1", kind: "graphics", shaders: { vs: "aa11", ps: "bb22" } },
+          { pso_hash: "pso2", kind: "compute", shaders: { cs: "cc33" } },
+        ],
+        passes: [
+          { pass_index: 0, name: "BasePass", path: "Scene/BasePass", depth: 2, pso_hashes: ["pso1"] },
+          { pass_index: 1, name: "LumenGI", path: "Scene/LumenGI", depth: 2, pso_hashes: ["pso2"] },
+          { pass_index: 2, name: "BasePassVelocity", path: "Scene/BasePassVelocity", depth: 2, pso_hashes: ["pso1"] },
+        ],
+      };
+      writeFileSync(path.join(captureDir, "manifest.json"), JSON.stringify(manifest, null, 2));
+
+      const filtered = filterManifestPasses(manifest, "basepass");
+      expect(filtered.totalRdgPasses).toBe(3);
+      expect(filtered.matchedPasses.map((p) => p.name)).toEqual(["BasePass", "BasePassVelocity"]);
+      expect(filtered.matchedShaderHashes).toEqual(["aa11", "bb22"]);
+
+      const mockScript = path.join(tmp, "mock-dxil-vk.ts");
+      writeFileSync(
+        mockScript,
+        `import { writeFileSync } from "node:fs";
+const idx = process.argv.indexOf("--summary-out");
+const payload = {
+  backend: "vkd3d-proton/dxil-spirv-c",
+  dxil_spirv_version: "2.80.0",
+  validate_requested: process.argv.includes("--validate"),
+  total: 2, translated: 2, failed: 0, validated: 2, validation_failed: 0,
+  by_stage: { vertex: 1, pixel: 1 }, by_shader_model: { "6.6": 2 },
+};
+const json = JSON.stringify(payload);
+if (idx >= 0) writeFileSync(process.argv[idx + 1]!, json);
+console.log(json);
+`,
+      );
+
+      const summary = runDxilVkBatchTranslate({
+        captureDir,
+        spirvOutDir: spirvDir,
+        passFilter: "BasePass",
+        rtReadback: true,
+        command: [process.execPath, mockScript],
+      });
+
+      expect(summary.frameIndex).toBe(305);
+      expect(summary.worldActive).toBe(true);
+      expect(summary.rdgPassCount).toBe(3);
+      expect(summary.matchedRdgPassCount).toBe(2);
+      expect(summary.matchedPassNames).toEqual(["Scene/BasePass", "Scene/BasePassVelocity"]);
+      expect(summary.matchedShaderCount).toBe(2);
+      expect(summary.rtReadbackFiles).toEqual([path.join(captureDir, "rt_basepass.png")]);
+      expect(summary.translation.total).toBe(2);
+      expect(summary.translation.translated).toBe(2);
+      expect(summary.translation.failed).toBe(0);
+      expect(summary.translation.validated).toBe(2);
+      expect(summary.translation.byStage).toEqual({ vertex: 1, pixel: 1 });
+      expect(summary.translation.byShaderModel).toEqual({ "6.6": 2 });
+      expect(() => assertD3d12CapturePassed(summary, false)).not.toThrow();
+
+      const failedSummary = {
+        ...summary,
+        translation: { ...summary.translation, failed: 1, translated: 1, validated: 1, exitCode: 1 },
+      };
+      expect(() => assertD3d12CapturePassed(failedSummary, false)).toThrow(/1\/2 shaders failed/);
+      expect(() => assertD3d12CapturePassed(failedSummary, true)).not.toThrow();
+
+      const valFailedSummary = {
+        ...summary,
+        translation: { ...summary.translation, validationFailed: 1, validated: 1, exitCode: 1 },
+      };
+      expect(() => assertD3d12CapturePassed(valFailedSummary, false)).toThrow(/1\/2 SPIR-V modules failed validation/);
+
+      const emptySummary = {
+        ...summary,
+        translation: { ...summary.translation, total: 0, translated: 0, validated: 0 },
+      };
+      expect(() => assertD3d12CapturePassed(emptySummary, false)).toThrow(/0 captured \.dxil shaders/);
+
+      // Verify resolveDxilVkCommand prefers compiled crate binary over cargo run fallback.
+      const fakeRepo = path.join(tmp, "repo");
+      const fakeBinDir = path.join(fakeRepo, "crates", "ark-dxil-vk", "target", "release");
+      expect(resolveDxilVkCommand(fakeRepo)[0]).toBe("cargo");
+      mkdirSync(fakeBinDir, { recursive: true });
+      const fakeBin = path.join(fakeBinDir, "ark-dxil-vk.exe");
+      writeFileSync(fakeBin, "");
+      expect(resolveDxilVkCommand(fakeRepo)).toEqual([fakeBin]);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("prove-renderer strict E009/E010 lint gate & cutover state assertions", () => {
+  test("builds --strict parity lint args with native/vulkan/baseline PNGs", () => {
+    const args = buildParityLintArgs("C:/run/parity-audit.json", {
+      nativePngPath: "C:/run/renderer-off.png",
+      vulkanPngPath: "C:/run/renderer-cutover-on.png",
+      baselinePngPath: "C:/baseline/renderer-cutover-on.png",
+      json: true,
+    });
+    expect(args).toEqual([
+      "check",
+      "C:/run/parity-audit.json",
+      "--strict",
+      "--native-png",
+      "C:/run/renderer-off.png",
+      "--vulkan-png",
+      "C:/run/renderer-cutover-on.png",
+      "--baseline-png",
+      "C:/baseline/renderer-cutover-on.png",
+      "--json",
+    ]);
+  });
+
+  test("enforces E009 missing-evidence and E010 pixel diff strict failures unless --allow-lint-fail", () => {
+    const passSummary: ParityLintSummary = {
+      auditPath: "C:/run/parity-audit.json",
+      exitCode: 0,
+      strictFailed: false,
+      errorCount: 0,
+      warningCount: 0,
+      errorCodes: [],
+    };
+    expect(() => assertParityLintPassed(passSummary, false)).not.toThrow();
+
+    const e009Summary: ParityLintSummary = {
+      auditPath: "C:/run/parity-audit.json",
+      missing: true,
+      strictFailed: true,
+      errorCount: 1,
+      errorCodes: ["E009"],
+    };
+    expect(() => assertParityLintPassed(e009Summary, false)).toThrow(/E009/);
+    expect(() => assertParityLintPassed(e009Summary, true)).not.toThrow();
+
+    const e010Summary: ParityLintSummary = {
+      auditPath: "C:/run/parity-audit.json",
+      exitCode: 1,
+      strictFailed: true,
+      errorCount: 1,
+      errorCodes: ["E010"],
+      pixelDiff: {
+        width: 1920,
+        height: 1080,
+        failing_tile_count: 64,
+        whole_frame: {
+          delta_e_mean: 31.13,
+          delta_e_p95: 66.59,
+          delta_e_max: 175.75,
+          ssim: 0.2828,
+          luma_hist_jsd: 0.1404,
+          chroma_hist_jsd: 0.1558,
+          hf_ratio: 1.939,
+          luma_mean_delta: -11.36,
+          highlight_clip_delta_pct: 2.38,
+        },
+      },
+    };
+    expect(() => assertParityLintPassed(e010Summary, false)).toThrow(/E010/);
+    expect(() => assertParityLintPassed(e010Summary, true)).not.toThrow();
+  });
+
+  test("distinguishes transition cutover window from steady Vulkan cutover window", () => {
+    const mkWin = (cutoverFrames: number, gpuMs: number) => ({
+      event: "window" as const,
+      win: 21,
+      frames: 100,
+      gpu_ms: gpuMs,
+      vram_local_mb: 5000,
+      rust_renderer: {
+        stage: "cutover_active",
+        enabled: true,
+        cutover: {
+          desired: true,
+          bound: true,
+          active_mode: 2,
+          cutover_frames: cutoverFrames,
+          skip_cleanup_acks: cutoverFrames,
+          fallback_events: 0,
+          last_fallback_reason: 0,
+          resize_epoch: 0,
+          slate_draws: 40,
+          direct_swapchain_share: true,
+          gpu_ms: gpuMs,
+          cull_ms: 0.2,
+          submit_ms: 0.1,
+          total_presents: 200,
+          stock_bypasses: 0,
+          last_error: null,
+        },
+      },
+    }) as Parameters<typeof isCutoverTransitionWindow>[0];
+
+    expect(isCutoverTransitionWindow(mkWin(1, 0))).toBe(true);
+    expect(isSteadyCutoverWindow(mkWin(1, 0))).toBe(false);
+    expect(isSteadyCutoverWindow(mkWin(25, 1.8))).toBe(true);
+  });
+});
+
+describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 lint", () => {
+  test("parses --real-shader-cutover with --pass-filter and rejects legacy --cutover and --capture-d3d12", () => {
+    const parsed = parseCliArgs(
+      ["--real-shader-cutover", "--pass-filter", "PostProcess,Sky", "--vk-pipeline-dll", "C:/dlls/ark_vk_pipeline.dll"],
+      { ASA_RUST_RENDERER_CUTOVER: "1" },
+    );
+    expect(parsed.realShaderCutover).toBe(true);
+    expect(parsed.cutoverMode).toBe(false);
+    expect(parsed.captureD3d12).toBe(false);
+    expect(parsed.passFilter).toBe("PostProcess,Sky");
+    expect(parsed.vkPipelineDllPath).toBe("C:/dlls/ark_vk_pipeline.dll");
+
+    const fromEnv = parseCliArgs([], { ASA_REAL_SHADER_CUTOVER: "1" });
+    expect(fromEnv.realShaderCutover).toBe(true);
+    expect(fromEnv.cutoverMode).toBe(false);
+
+    expect(() => parseCliArgs(["--real-shader-cutover", "--cutover"], {})).toThrow(/legacy --cutover/);
+    expect(() => parseCliArgs(["--real-shader-cutover", "--capture-d3d12"], {})).toThrow(/--capture-d3d12/);
+  });
+
+  test("wires ASA_REAL_SHADER_CUTOVER=1, ASA_VK_PIPELINE_DLL, ASA_REAL_SHADER_RECEIPTS_OUT and --pass-filter cleanly", () => {
+    const runDir = path.join("C:", "runs", "island-real-vk");
+    const deployedDll = path.join(runDir, "game", "ShooterGame", "Binaries", "Win64", "ark_vk_pipeline.dll");
+    const receiptsPath = path.join(runDir, "pass_receipts.json");
+    const env = buildClientEnv({
+      outputDir: runDir,
+      hostDll: "C:/legacy-host.dll",
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      parityAuditPath: path.join(runDir, "parity-audit.json"),
+      vkPipelineDll: deployedDll,
+      receiptsOutPath: receiptsPath,
+      cli: {
+        cutoverMode: false,
+        captureD3d12: false,
+        realShaderCutover: true,
+        passFilter: "PostProcess,Lighting",
+        rtReadback: false,
+      },
+      parentEnv: {
+        ASA_VK_PIPELINE_CACHE_DIR: "C:/vk-cache",
+      },
+    });
+
+    expect(env.ASA_REAL_SHADER_CUTOVER).toBe("1");
+    expect(env.ASA_VK_PIPELINE_DLL).toBe(deployedDll);
+    expect(env.ASA_REAL_SHADER_RECEIPTS_OUT).toBe(receiptsPath);
+    expect(env.ASA_REAL_SHADER_PASS_FILTER).toBe("PostProcess,Lighting");
+    expect(env.ASA_VK_PIPELINE_CACHE_DIR).toBe("C:/vk-cache");
+    expect(env.ASA_RUST_RENDERER).toBe("0");
+    expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
+    expect(env.ASA_RENDERER_HOST_PATH).toBeUndefined();
+    expect(env.ASA_PROF_RUN).toBe("real_shader_cutover");
+  });
+
+  test("resolves compiled ark_vk_pipeline.dll and validates pass_receipts.json + telemetry summary", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-real-vk-"));
+    try {
+      const fakeRepo = path.join(tmp, "repo");
+      const dllDir = path.join(fakeRepo, "crates", "ark-vk-pipeline", "target", "x86_64-pc-windows-msvc", "release");
+      mkdirSync(dllDir, { recursive: true });
+      const expectedDll = path.join(dllDir, "ark_vk_pipeline.dll");
+      writeFileSync(expectedDll, "MZ");
+      expect(resolveVkPipelineDll(fakeRepo)).toBe(expectedDll);
+
+      const receiptsPayload: RealShaderPassReceiptsFile = {
+        schema_version: 1,
+        telemetry: {
+          active: true,
+          registered_psos: 4,
+          cutover_passes: 1,
+          shadow_passes: 2,
+          native_fallback_passes: 1,
+          total_vulkan_gpu_ms: 1.75,
+          last_error: null,
+        },
+        imported_resources_active: 3,
+        timeline_fence: 6,
+        receipts: [
+          {
+            frame_index: 10,
+            pass_name: "Tonemap",
+            pass_signature: "PostProcess/Tonemap#aabbccdd11223344",
+            pso_hash: "pso_tonemap",
+            spirv_hash: "a".repeat(64),
+            e010_receipt_hash: "e010_hash_1",
+            decision: "PixelExactCutover",
+            fallback_reason: "none",
+            executed_on_vulkan: true,
+            replaced_native: true,
+            vulkan_gpu_ms: 0.75,
+            acquire_fence_value: 1,
+            signal_fence_value: 2,
+            imported_resource_count: 2,
+          },
+          {
+            frame_index: 10,
+            pass_name: "SkyAtmosphere",
+            pass_signature: "Scene/SkyAtmosphere#1122334455667788",
+            pso_hash: "pso_sky",
+            spirv_hash: "b".repeat(64),
+            e010_receipt_hash: null,
+            decision: "ShadowVerify",
+            fallback_reason: "none",
+            executed_on_vulkan: true,
+            replaced_native: false,
+            vulkan_gpu_ms: 0.5,
+            acquire_fence_value: 3,
+            signal_fence_value: 4,
+            imported_resource_count: 1,
+          },
+          {
+            frame_index: 10,
+            pass_name: "Slate::DrawWindows",
+            pass_signature: "Slate::DrawWindows",
+            pso_hash: "pso_slate",
+            spirv_hash: "",
+            e010_receipt_hash: null,
+            decision: "NativeOnly",
+            fallback_reason: "pass_policy_native_only",
+            executed_on_vulkan: false,
+            replaced_native: false,
+            vulkan_gpu_ms: 0,
+            acquire_fence_value: 0,
+            signal_fence_value: 0,
+            imported_resource_count: 0,
+          },
+        ],
+      };
+
+      const parsed = parseRealShaderReceiptsFile(JSON.stringify(receiptsPayload));
+      const summary = buildRealShaderCutoverSummary({
+        receiptsPath: path.join(tmp, "pass_receipts.json"),
+        pipelineDllPath: expectedDll,
+        passFilter: "Tonemap,Sky",
+        receiptsFile: parsed,
+        telemetryWindows: [
+          {
+            event: "window",
+            win: 15,
+            frames: 60,
+            gpu_ms: 8.2,
+            vram_local_mb: 4800,
+            real_shader_cutover: receiptsPayload.telemetry,
+          } as Parameters<typeof buildRealShaderCutoverSummary>[0]["telemetryWindows"] extends Array<infer T> | undefined ? T : never,
+        ],
+      });
+
+      expect(summary.active).toBe(true);
+      expect(summary.registeredPsos).toBe(4);
+      expect(summary.cutoverPasses).toBe(1);
+      expect(summary.shadowPasses).toBe(2);
+      expect(summary.nativeFallbackPasses).toBe(1);
+      expect(summary.totalReceipts).toBe(3);
+      expect(summary.matchedReceipts).toBe(2);
+      expect(summary.vulkanExecutedReceipts).toBe(2);
+      expect(summary.replacedNativeReceipts).toBe(1);
+      expect(summary.fallbackReasons).toEqual({ pass_policy_native_only: 1 });
+      expect(summary.uniquePassNames).toEqual(["SkyAtmosphere", "Slate::DrawWindows", "Tonemap"]);
+      expect(summary.telemetryWindows).toBe(1);
+      expect(() => assertRealShaderCutoverPassed(summary, false)).not.toThrow();
+
+      expect(() => assertRealShaderCutoverPassed({ ...summary, active: false }, false)).toThrow(/not active/);
+      expect(() => assertRealShaderCutoverPassed({ ...summary, registeredPsos: 0 }, false)).toThrow(/0 real DXIL PSOs/);
+      expect(() => assertRealShaderCutoverPassed({ ...summary, lastError: "ABI mismatch" }, false)).toThrow(/ABI mismatch/);
+      expect(() => assertRealShaderCutoverPassed({ ...summary, active: false }, true)).not.toThrow();
+      expect(() => parseRealShaderReceiptsFile("not json")).toThrow(/no JSON object/);
+
+      // Verify strict E010 pixel lint args and runner (ignores legacy E009, enforces E010).
+      const lintArgs = buildRealShaderLintArgs({
+        nativePngPath: path.join(tmp, "native.png"),
+        vulkanPngPath: path.join(tmp, "vulkan.png"),
+        json: true,
+      });
+      expect(lintArgs).toEqual([
+        "check",
+        "--strict",
+        "--native-png",
+        path.join(tmp, "native.png"),
+        "--vulkan-png",
+        path.join(tmp, "vulkan.png"),
+        "--json",
+      ]);
+
+      const nativePng = path.join(tmp, "native.png");
+      const vulkanPng = path.join(tmp, "vulkan.png");
+      writeFileSync(nativePng, Buffer.from("PNG"));
+      writeFileSync(vulkanPng, Buffer.from("PNG"));
+
+      const mockLintPass = path.join(tmp, "mock-lint-pass.ts");
+      writeFileSync(
+        mockLintPass,
+        `if (process.argv.includes("--json")) {
+  console.log(JSON.stringify({
+    capture_id: "real-vk", map_name: "TheIsland_WP", engine_version: "UE 5.8.3", frame_index: 1,
+    error_count: 1, warning_count: 0,
+    diagnostics: [{ code: "E009", slug: "missing-audit", severity: "Error", pillar: "AuditEvidence", impact_score: 100, title: "legacy audit absent" }],
+    pillar_summary: [{ pillar: "VisualPixelDiff", errors: 0, warnings: 0, status: "PASS" }],
+    pixel_diff: { width: 1920, height: 1080, failing_tile_count: 0, whole_frame: { delta_e_mean: 0, delta_e_p95: 0, delta_e_max: 0, ssim: 1, luma_hist_jsd: 0, chroma_hist_jsd: 0, hf_ratio: 1, luma_mean_delta: 0, highlight_clip_delta_pct: 0 } }
+  }));
+  process.exit(1);
+}`,
+      );
+      const passLint = runRealShaderPixelLint(tmp, {
+        nativePngPath: nativePng,
+        vulkanPngPath: vulkanPng,
+        command: [process.execPath, mockLintPass],
+      });
+      expect(passLint.strictFailed).toBe(false);
+      expect(passLint.errorCount).toBe(0);
+      expect(passLint.pixelDiff?.failing_tile_count).toBe(0);
+      expect(() => assertParityLintPassed(passLint, false)).not.toThrow();
+
+      const mockLintFail = path.join(tmp, "mock-lint-fail.ts");
+      writeFileSync(
+        mockLintFail,
+        `if (process.argv.includes("--json")) {
+  console.log(JSON.stringify({
+    capture_id: "real-vk", map_name: "TheIsland_WP", engine_version: "UE 5.8.3", frame_index: 1,
+    error_count: 1, warning_count: 0,
+    diagnostics: [{ code: "E010", slug: "visual-pixel-diff", severity: "Error", pillar: "VisualPixelDiff", impact_score: 100, title: "pixel diff exceeded" }],
+    pillar_summary: [{ pillar: "VisualPixelDiff", errors: 1, warnings: 0, status: "FAIL" }],
+    pixel_diff: { width: 1920, height: 1080, failing_tile_count: 12, whole_frame: { delta_e_mean: 8.5, delta_e_p95: 20.1, delta_e_max: 54.0, ssim: 0.72, luma_hist_jsd: 0.08, chroma_hist_jsd: 0.05, hf_ratio: 1.1, luma_mean_delta: 2.0, highlight_clip_delta_pct: 0.5 } }
+  }));
+  process.exit(1);
+}`,
+      );
+      const failLint = runRealShaderPixelLint(tmp, {
+        nativePngPath: nativePng,
+        vulkanPngPath: vulkanPng,
+        command: [process.execPath, mockLintFail],
+      });
+      expect(failLint.strictFailed).toBe(true);
+      expect(failLint.errorCodes).toContain("E010");
+      expect(() => assertParityLintPassed(failLint, false)).toThrow(/E010/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});

@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ark-hotreload",
+    "crates/ark-material-bridge",
+    "crates/ark-modsync",
+    "crates/ark-render-lint",
+    "crates/ark-renderer-host",
+    "crates/ark-sdk-gen",
+    "crates/ark-ue-bridge",
+    "crates/ark-vk-renderer",
+    "crates/asa-abi",
+    "crates/asa-client-sdk",
+    "crates/asa-loader",
+    "crates/asa-payload",
+    "crates/asa-sdk",
+    "crates/asa-sdk-dump",
+    "crates/asatool",
+]
+exclude = [
+    "crates/ark-simd",
+    "crates/ark-subsystems",
+    "crates/ark-swapchain-interop",
+]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+
+[profile.fast]
+inherits = "release"
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true

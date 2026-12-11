@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "ark-subsystems"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-bloat shared ASA (UE 5.8.3) + ASE (UE 4.5) Rust UE-replacement subsystems: parallel skeletal animation, full-3D spatial BVH, zero-alloc 120Hz net interpolation, and wait-free per-frame bump/generational slab allocators"
+
+[dependencies]
+# Intentionally zero external dependencies for minimal drop-in DLL footprint and sub-second builds.
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

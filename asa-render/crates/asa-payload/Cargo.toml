@@ -1,0 +1,14 @@
+[package]
+name = "asa-payload"
+version = "0.1.0"
+edition = "2021"
+description = "Hot-swappable ASA optimization & GameThread .pdata stack-profiler payload loaded by VERSION.dll"
+
+[lib]
+name = "asa_payload"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+asa-abi = { path = "../asa-abi" }
+asa-sdk = { path = "../asa-sdk" }
+asa-sdk-dump = { path = "../asa-sdk-dump" }
