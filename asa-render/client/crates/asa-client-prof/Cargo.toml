@@ -18,7 +18,7 @@ asa-sdk.workspace = true
 asa-sdk-dump = { path = "../../../crates/asa-sdk-dump" }
 ruzstd = "0.9"
 ark-ue-bridge = { path = "../../../crates/ark-ue-bridge" }
-ark-swapchain-interop = { path = "../../../crates/ark-swapchain-interop", default-features = false }
+ark-swapchain-interop = { path = "../../../crates/ark-swapchain-interop", features = ["vulkan"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62.2"

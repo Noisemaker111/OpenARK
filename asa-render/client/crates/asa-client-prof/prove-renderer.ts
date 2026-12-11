@@ -119,12 +119,41 @@ type Window = Parameters<typeof isInWorldWindow>[0] & {
   event: "window";
   camera?: TelemetryCameraRaw;
   real_shader_cutover?: RealShaderCutoverTelemetry;
+  rust_renderer?: {
+    stage: string;
+    reason?: string;
+    enabled: boolean;
+    stock_present?: boolean;
+    render_frame?: number;
+    render_ms?: number | null;
+    discovery_frames?: number;
+    published_unix_us?: number;
+    camera?: TelemetryCameraRaw;
+    cutover?: {
+      desired: boolean;
+      bound: boolean;
+      active_mode: number;
+      cutover_frames: number;
+      skip_cleanup_acks: number;
+      fallback_events: number;
+      last_fallback_reason: number;
+      resize_epoch: number;
+      slate_draws: number;
+      direct_swapchain_share: boolean;
+      gpu_ms: number;
+      cull_ms: number;
+      submit_ms: number;
+      total_presents: number;
+      stock_bypasses: number;
+      last_error: string | null;
+    };
+  };
 };
 
 type TelemetryRecord =
   | Window
-  | { event: "prof_init"; exe_base?: string }
-  | { event: string };
+  | { event: "prof_init"; exe_base?: string; rust_renderer?: Window["rust_renderer"] }
+  | { event: string; rust_renderer?: Window["rust_renderer"] };
 
 type ParityLintDiagnostic = {
   code: string;
@@ -238,7 +267,7 @@ export const MAX_CAMERA_ROTATION_DRIFT_DEG = 1.0;
 export const DEFAULT_SETTLEMENT_STABLE_WINDOWS = 2;
 
 export type ProveRendererCliOptions = {
-  onlyPlan: boolean; smoke: boolean; allowLintFail: boolean;
+  onlyPlan: boolean; smoke: boolean; allowLintFail: boolean; cutoverMode: boolean;
   /** `--help` / `-h`: print usage and exit 0 without requiring a run mode. */
   help: boolean;
   /** `--dry-run` (alias of `--plan`): print the resolved launch plan, skipping artifact pre-checks. */
@@ -368,6 +397,7 @@ Modes (exactly one):
   --real-shader-cutover     Real-shader Vulkan cutover proof
   --capture-d3d12           Capture live UE5 DXIL shaders/pass RTs (offline translation)
   --native-baseline         Stock native run (cutover/vis-cull OFF) measuring baseline FPS/VRAM/RAM
+  --cutover                 Legacy Rust Vulkan renderer cutover (ark_renderer_host.dll)
 
 Options:
   --shadow-verify           Shadow-verify mode (implies --real-shader-cutover)
@@ -398,6 +428,8 @@ export function missingArtifactMessage(file: string): string {
  */
 export function resolveRequiredArtifacts(opts: {
   realShaderCutover?: boolean;
+  cutoverMode?: boolean;
+  hostDll?: string;
   vkPipelineDll?: string;
   loaderDll?: string;
   profDll?: string;
@@ -409,6 +441,7 @@ export function resolveRequiredArtifacts(opts: {
     opts.streamExe ?? DEFAULT_STREAM_EXE,
   ];
   if (opts.realShaderCutover) files.push(opts.vkPipelineDll ?? resolveVkPipelineDll());
+  if (opts.cutoverMode) files.push(opts.hostDll ?? path.join(REPO_ROOT, "crates/ark-renderer-host/target/release/ark_renderer_host.dll"));
   return files;
 }
 
@@ -449,12 +482,13 @@ export function deriveMaxShadowPassesFromAllowlist(spec: string): number | undef
   }
   return count > 0 ? Math.min(count, 64) : undefined;
 }
+const MIN_STEADY_CUTOVER_FRAMES = 20;
 
 export function parseCliArgs(
   argv: string[],
   env: Record<string, string | undefined> = process.env,
 ): ProveRendererCliOptions {
-  let onlyPlan = false, smoke = false, allowLintFail = false;
+  let onlyPlan = false, smoke = false, allowLintFail = false, cutoverFlag = false;
   let help = false, dryRun = false;
   let realShaderFlag = false, shadowVerifyFlag = false;
   let maxShadowPasses: number | undefined;
@@ -493,7 +527,7 @@ export function parseCliArgs(
     else if (arg === "--plan") { onlyPlan = true; dryRun = true; }
     else if (arg === "--smoke") smoke = true;
     else if (arg === "--allow-lint-fail") allowLintFail = true;
-    else if (arg === "--cutover") throw new Failure("legacy --cutover mode was deleted (Phase 2 Track 5); use --real-shader-cutover or --capture-d3d12");
+    else if (arg === "--cutover") cutoverFlag = true;
     else if (arg === "--real-shader-cutover") realShaderFlag = true;
     else if (arg === "--shadow-verify") shadowVerifyFlag = true;
     else if (arg === "--max-shadow-passes") { maxShadowPasses = parseNonNegInt("--max-shadow-passes", takeValue("--max-shadow-passes", i)); i++; }
@@ -578,10 +612,25 @@ export function parseCliArgs(
   if (shadowRequested && captureD3d12) {
     throw new Failure("--shadow-verify requires --real-shader-cutover (cannot combine with --capture-d3d12)");
   }
+  if (nativeBaseline && cutoverFlag) {
+    throw new Failure("--native-baseline cannot be combined with --cutover (stock baseline run only)");
+  }
+  if (nativeBaseline && env.ASA_RUST_RENDERER_CUTOVER === "1") {
+    throw new Failure("--native-baseline conflicts with ASA_RUST_RENDERER_CUTOVER=1 (unset it or drop --native-baseline)");
+  }
+  if (shadowVerifyFlag && (cutoverFlag || captureD3d12)) {
+    throw new Failure("--shadow-verify requires --real-shader-cutover (cannot combine with --cutover or --capture-d3d12)");
+  }
+  if (realShaderFlag && cutoverFlag) {
+    throw new Failure("--real-shader-cutover cannot be combined with legacy --cutover");
+  }
   if (realShaderFlag && captureD3d12) {
     throw new Failure("--real-shader-cutover cannot be combined with --capture-d3d12");
   }
-  const realShaderCutover = !captureD3d12 && !nativeBaseline && (realShaderFlag || shadowRequested || env.ASA_REAL_SHADER_CUTOVER === "1");
+  if (captureD3d12 && cutoverFlag) {
+    throw new Failure("--capture-d3d12 cannot be combined with --cutover (both hook FD3D12Viewport::PresentChecked)");
+  }
+  const realShaderCutover = !captureD3d12 && !nativeBaseline && !cutoverFlag && (realShaderFlag || shadowRequested || env.ASA_REAL_SHADER_CUTOVER === "1");
   const shadowVerify = realShaderCutover && (shadowRequested || env.ASA_REAL_SHADER_SHADOW_MODE === "1");
   if (maxShadowPasses === undefined && realShaderCutover && env.ASA_REAL_SHADER_MAX_SHADOW_PASSES) {
     maxShadowPasses = parseNonNegInt("ASA_REAL_SHADER_MAX_SHADOW_PASSES", env.ASA_REAL_SHADER_MAX_SHADOW_PASSES);
@@ -595,11 +644,12 @@ export function parseCliArgs(
   if (minVramMb === undefined && env.ASA_REAL_SHADER_MIN_VRAM_MB?.trim()) {
     minVramMb = parseNonNegInt("ASA_REAL_SHADER_MIN_VRAM_MB", env.ASA_REAL_SHADER_MIN_VRAM_MB);
   }
-  if (!captureD3d12 && !realShaderCutover && !nativeBaseline && !help && !onlyPlan && !dryRun) {
-    throw new Failure("prove-renderer requires --capture-d3d12 or --real-shader-cutover (legacy renderer mode deleted in Phase 2 Track 5; use --native-baseline for a stock baseline run)");
+  const cutoverMode = !captureD3d12 && !nativeBaseline && !realShaderCutover && (cutoverFlag || env.ASA_RUST_RENDERER_CUTOVER === "1");
+  if (!captureD3d12 && !realShaderCutover && !cutoverMode && !nativeBaseline && !help && !onlyPlan && !dryRun) {
+    throw new Failure("prove-renderer requires --capture-d3d12, --real-shader-cutover, --cutover, or --native-baseline (use --native-baseline for a stock baseline run)");
   }
   return {
-    onlyPlan, smoke, allowLintFail, help, dryRun, realShaderCutover, shadowVerify, maxShadowPasses, nativeBaseline, uncapped,
+    onlyPlan, smoke, allowLintFail, help, dryRun, cutoverMode, realShaderCutover, shadowVerify, maxShadowPasses, nativeBaseline, uncapped,
     vkPipelineDllPath, baselinePngPath, captureD3d12, passFilter, rtReadback, captureFrameIndex,
     maxCameraDriftCm, maxCameraRotDeg, passAllowlist, minVramMb, crashBreadcrumbPath,
     passLadder,
@@ -632,10 +682,10 @@ export function resolveVkPipelineDll(repoRoot: string = REPO_ROOT, explicit?: st
 }
 
 export function buildClientEnv(opts: {
-  outputDir: string; sidecarPath: string;
-  telemetryPath: string;
+  outputDir: string; hostDll: string; sidecarPath: string;
+  telemetryPath: string; parityAuditPath: string;
   vkPipelineDll?: string; receiptsOutPath?: string; crashBreadcrumbPath?: string;
-  cli: Pick<ProveRendererCliOptions, "captureD3d12" | "passFilter" | "rtReadback" | "captureFrameIndex"> & {
+  cli: Pick<ProveRendererCliOptions, "cutoverMode" | "captureD3d12" | "passFilter" | "rtReadback" | "captureFrameIndex"> & {
     realShaderCutover?: boolean;
     nativeBaseline?: boolean;
     shadowVerify?: boolean;
@@ -668,7 +718,7 @@ export function buildClientEnv(opts: {
       ? String(opts.cli.maxShadowPasses)
       : parentEnv.ASA_REAL_SHADER_MAX_SHADOW_PASSES;
     return {
-      ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+      ASA_RUST_RENDERER: "0", ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
       ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: "real_shader_cutover",
       ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
       ASA_REAL_SHADER_CUTOVER: "1",
@@ -711,7 +761,7 @@ export function buildClientEnv(opts: {
   }
   if (opts.cli.captureD3d12) {
     return {
-      ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+      ASA_RUST_RENDERER: "0", ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
       ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: "d3d12_capture",
       ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
       ASA_CAPTURE_D3D12_FRAME: "1", ASA_CAPTURE_D3D12_OUT: path.join(opts.outputDir, "d3d12-capture"),
@@ -721,7 +771,16 @@ export function buildClientEnv(opts: {
       ...(parentEnv.ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES ? { ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES: parentEnv.ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES } : {}),
     };
   }
-  throw new Failure("buildClientEnv requires --capture-d3d12 or --real-shader-cutover (legacy renderer mode deleted in Phase 2 Track 5)");
+  return {
+    ASA_RUST_RENDERER: "1", ASA_RENDERER_HOST_PATH: opts.hostDll, ASA_OPT_OVERRIDE_FILE: opts.sidecarPath,
+    ASA_RENDERER_FRAME_DIR: opts.outputDir, ASA_RENDERER_RETAIN_MESH_CPU: "1",
+    ARK_PARITY_AUDIT_OUT: opts.parityAuditPath,
+    ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: opts.cli.cutoverMode ? "renderer_phase2e_cutover" : "renderer_phase2",
+    ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
+    ...(opts.cli.cutoverMode ? { ASA_RUST_RENDERER_CUTOVER: "1" } : {}),
+    ...(parentEnv.ASA_SLATE_BLEND_MODE ? { ASA_SLATE_BLEND_MODE: parentEnv.ASA_SLATE_BLEND_MODE } : {}),
+    ...(parentEnv.ASA_RENDERER_DUMP_SCENE ? { ASA_RENDERER_DUMP_SCENE: parentEnv.ASA_RENDERER_DUMP_SCENE } : {}),
+  };
 }
 
 export function isValidCameraPose(pose: CameraPose | null | undefined): pose is CameraPose {
@@ -731,7 +790,7 @@ export function isValidCameraPose(pose: CameraPose | null | undefined): pose is 
 }
 
 export function extractCameraPoseFromWindow(rec: Window): CameraPose | null {
-  const raw = rec.camera;
+  const raw = rec.camera ?? rec.rust_renderer?.camera;
   if (!raw) return null;
   const x = raw.location?.[0] ?? raw.x, y = raw.location?.[1] ?? raw.y, z = raw.location?.[2] ?? raw.z;
   const pitch = raw.rotation?.[0] ?? raw.pitch, yaw = raw.rotation?.[1] ?? raw.yaw, roll = raw.rotation?.[2] ?? raw.roll;
@@ -1363,7 +1422,8 @@ export function buildLaunchPlan(
   const mode = cli.passLadder ? "pass-ladder"
     : cli.nativeBaseline ? "native-baseline"
     : cli.captureD3d12 ? "capture-d3d12"
-    : cli.realShaderCutover ? "real-shader-cutover" : "none";
+    : cli.realShaderCutover ? "real-shader-cutover"
+    : cli.cutoverMode ? "cutover" : "none";
   return {
     dryRun: true,
     mode,
@@ -1378,8 +1438,10 @@ export function buildLaunchPlan(
     passFilter: cli.passFilter ?? null,
     minVramMb: cli.minVramMb ?? null,
     outPath: cli.outPath ?? null,
+    cutoverMode: cli.cutoverMode,
     requiredArtifacts: resolveRequiredArtifacts({
       realShaderCutover: cli.realShaderCutover,
+      cutoverMode: cli.cutoverMode,
       vkPipelineDll: opts.vkPipelineDll,
     }),
   };
@@ -1898,6 +1960,18 @@ export function resolveRealShaderLintPngs(opts: {
   return { nativePngPath: opts.nativePngPath, vulkanPngPath: opts.vulkanPngPath, shadowPair: null };
 }
 
+export function isCutoverTransitionWindow(rec: Window): boolean {
+  return rec.rust_renderer?.stage === "cutover_active"
+    && (rec.rust_renderer.cutover?.cutover_frames ?? 0) > 0
+    && (rec.rust_renderer.cutover?.skip_cleanup_acks ?? 0) > 0;
+}
+
+export function isSteadyCutoverWindow(rec: Window): boolean {
+  return isCutoverTransitionWindow(rec)
+    && (rec.rust_renderer?.cutover?.cutover_frames ?? 0) >= MIN_STEADY_CUTOVER_FRAMES
+    && (rec.rust_renderer?.cutover?.gpu_ms ?? 0) > 0;
+}
+
 function resolveRenderLintCommand(): string[] {
   const candidates = [
     path.join(REPO_ROOT, "target", "release", "ark-render-lint.exe"),
@@ -1911,6 +1985,23 @@ function resolveRenderLintCommand(): string[] {
   return ["cargo", "run", "--quiet", "-p", "ark-render-lint", "--"];
 }
 
+export function buildParityLintArgs(
+  auditPath: string,
+  options: ParityLintOptions & { json?: boolean } = {},
+): string[] {
+  const args = ["check", auditPath, "--strict"];
+  if (options.nativePngPath && options.vulkanPngPath) {
+    args.push("--native-png", options.nativePngPath, "--vulkan-png", options.vulkanPngPath);
+    if (options.baselinePngPath) {
+      args.push("--baseline-png", options.baselinePngPath);
+    }
+  }
+  if (options.json) {
+    args.push("--json");
+  }
+  return args;
+}
+
 export function assertParityLintPassed(summary: ParityLintSummary, allowLintFail: boolean): void {
   const failed =
     summary.strictFailed
@@ -1921,7 +2012,7 @@ export function assertParityLintPassed(summary: ParityLintSummary, allowLintFail
 
   const codes = (summary.errorCodes ?? []).join(", ");
   const reason = summary.missing
-    ? `lint evidence missing at ${summary.auditPath}${codes ? ` (codes=[${codes}])` : ""}`
+    ? `parity-audit.json missing at ${summary.auditPath}${codes ? ` (codes=[${codes}])` : ""}`
     : summary.error
       ? `ark-render-lint failed: ${summary.error}`
       : `ark-render-lint --strict failed with ${summary.errorCount ?? "unknown"} error(s): [${codes}]`;
@@ -1931,6 +2022,110 @@ export function assertParityLintPassed(summary: ParityLintSummary, allowLintFail
     return;
   }
   throw new Failure(reason);
+}
+
+function runParityLint(
+  auditPath: string,
+  outputDir: string,
+  options: ParityLintOptions = {},
+): ParityLintSummary {
+  const auditMissing = !existsSync(auditPath);
+  const nativePngPath = options.nativePngPath && existsSync(options.nativePngPath)
+    ? options.nativePngPath
+    : undefined;
+  const vulkanPngPath = options.vulkanPngPath && existsSync(options.vulkanPngPath)
+    ? options.vulkanPngPath
+    : undefined;
+  const baselinePngPath = options.baselinePngPath && existsSync(options.baselinePngPath)
+    ? options.baselinePngPath
+    : undefined;
+  const hasPngPair = nativePngPath !== undefined && vulkanPngPath !== undefined;
+
+  if (auditMissing) {
+    console.warn(`ark-render-lint: parity audit file not emitted at ${auditPath}`);
+    if (!hasPngPair) {
+      return {
+        auditPath,
+        missing: true,
+        strictFailed: true,
+        errorCount: 1,
+        errorCodes: ["E009"],
+      };
+    }
+  }
+
+  const cmd = resolveRenderLintCommand();
+  const lintOpts: ParityLintOptions = hasPngPair
+    ? { nativePngPath, vulkanPngPath, baselinePngPath }
+    : {};
+  const jsonRes = Bun.spawnSync([...cmd, ...buildParityLintArgs(auditPath, { ...lintOpts, json: true })], {
+    cwd: REPO_ROOT,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (jsonRes.exitCode !== 0 && jsonRes.exitCode !== 1) {
+    const errText = jsonRes.stderr.toString().trim() || `exit ${jsonRes.exitCode}`;
+    console.warn(`ark-render-lint --strict --json failed: ${errText}`);
+    return {
+      auditPath,
+      nativePngPath,
+      vulkanPngPath,
+      baselinePngPath,
+      exitCode: jsonRes.exitCode,
+      missing: auditMissing || undefined,
+      strictFailed: true,
+      error: errText,
+    };
+  }
+  const rawJson = jsonRes.stdout.toString().trim();
+  let parsed: ParityLintResult | undefined;
+  try {
+    parsed = JSON.parse(rawJson) as ParityLintResult;
+  } catch (err) {
+    const msg = `failed to parse ark-render-lint JSON output: ${String(err)}`;
+    console.warn(msg);
+    return {
+      auditPath,
+      nativePngPath,
+      vulkanPngPath,
+      baselinePngPath,
+      exitCode: jsonRes.exitCode,
+      missing: auditMissing || undefined,
+      strictFailed: true,
+      error: msg,
+    };
+  }
+  const lintReportPath = path.join(outputDir, "parity-lint.json");
+  writeFileSync(lintReportPath, JSON.stringify(parsed, null, 2));
+
+  // Print grouped rustc-style E001-E010 diagnostics + 8x8 pixel diff + pillar summary.
+  const humanRes = Bun.spawnSync([...cmd, ...buildParityLintArgs(auditPath, { ...lintOpts, json: false })], {
+    cwd: REPO_ROOT,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const humanText = humanRes.stdout.toString();
+  if (humanText.trim().length > 0) {
+    console.log(humanText.trimEnd());
+  }
+
+  const strictFailed = auditMissing || jsonRes.exitCode !== 0 || parsed.error_count > 0;
+  return {
+    auditPath,
+    lintReportPath,
+    nativePngPath,
+    vulkanPngPath,
+    baselinePngPath,
+    exitCode: jsonRes.exitCode,
+    strictFailed,
+    missing: auditMissing || undefined,
+    errorCount: parsed.error_count,
+    warningCount: parsed.warning_count,
+    errorCodes: parsed.diagnostics.filter((d) => d.severity === "Error").map((d) => d.code),
+    warningCodes: parsed.diagnostics.filter((d) => d.severity === "Warning").map((d) => d.code),
+    pillarSummary: parsed.pillar_summary,
+    pixelDiff: parsed.pixel_diff,
+  };
 }
 
 function cloneInstall(output: string): string {
@@ -2161,7 +2356,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
 } else if (import.meta.main) await main("renderer-phase2", async () => {
   const cli = parseCliArgs(process.argv.slice(2), process.env);
   const {
-    onlyPlan, smoke, allowLintFail, baselinePngPath, realShaderCutover, shadowVerify,
+    onlyPlan, smoke, allowLintFail, baselinePngPath, cutoverMode, realShaderCutover, shadowVerify,
     nativeBaseline, uncapped,
     vkPipelineDllPath, captureD3d12, passFilter, rtReadback, maxCameraDriftCm, maxCameraRotDeg,
     passAllowlist, minVramMb, crashBreadcrumbPath: cliCrashBreadcrumbPath,
@@ -2171,7 +2366,8 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     maxTranslationCm: maxCameraDriftCm,
     maxRotationDeg: maxCameraRotDeg,
   };
-  const onWindows = smoke ? 2 : 3;
+  const offWindows = smoke ? 1 : 3;
+  const onWindows = smoke ? (realShaderCutover ? 2 : 1) : (cutoverMode ? 4 : 3);
   const requiredSettlementWindows = getRequiredSettlementWindows({ smoke, realShaderCutover });
   if (passLadder) {
     // Progressive ladder: one isolated child run per rung (own cwd isolates the
@@ -2237,7 +2433,8 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     await verify("dry-run launch plan resolved", () => plan.dryRun === true && Array.isArray(plan.requiredArtifacts));
     return;
   }
-  const requiredFiles = resolveRequiredArtifacts({ realShaderCutover, vkPipelineDll });
+  const hostDll = path.join(REPO_ROOT, "crates/ark-renderer-host/target/release/ark_renderer_host.dll");
+  const requiredFiles = resolveRequiredArtifacts({ realShaderCutover, vkPipelineDll, cutoverMode, hostDll });
   for (const file of requiredFiles) {
     await need(`built ${path.basename(file)}`, () => existsSync(file) || missingArtifactMessage(file));
   }
@@ -2256,6 +2453,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   const deployedVkPipelineDll = path.join(win64, "ark_vk_pipeline.dll");
   const sidecar = path.join(output, "asa_opt_override.env");
   const telemetry = path.join(output, "asa_client_prof.jsonl");
+  const parityAuditPath = path.join(output, "parity-audit.json");
   const receiptsOutPath = path.join(output, "pass_receipts.json");
   const crashBreadcrumbPath = cliCrashBreadcrumbPath ?? path.join(output, "crash-breadcrumb.txt");
   const d3d12CaptureDir = path.join(output, "d3d12-capture");
@@ -2273,8 +2471,10 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     ...resolveFpsCapArgs(cli)];
   const env = buildClientEnv({
     outputDir: output,
+    hostDll,
     sidecarPath: sidecar,
     telemetryPath: telemetry,
+    parityAuditPath,
     vkPipelineDll: deployedVkPipelineDll,
     receiptsOutPath,
     crashBreadcrumbPath,
@@ -2293,6 +2493,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
   let client: HiddenProcess | undefined;
   let forcedExit = false;
   let completed = false;
+  let parityLintRan = false;
   const closeClientCleanly = async () => {
     if (!client?.isAlive()) return;
     const postClose = async () => {
@@ -2345,14 +2546,16 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     if (realShaderCutover) {
       copyFileSync(vkPipelineDll, deployedVkPipelineDll);
     }
-    writeFileSync(sidecar, "");
+    writeFileSync(sidecar, cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n");
     writeFileSync(telemetry, "");
     client = launch(args, "client.log", { cwd: win64, env });
     const active = client;
     console.log(`ArkAscended.exe PID ${active.pid} on ${active.desktopName}`);
     const pending = new Set<() => void>();
     let rescan = false;
+    let signaledUnixMs = Date.now();
     const wake = () => {
+      signaledUnixMs = Date.now();
       rescan = true;
       for (const notify of pending) notify();
     };
@@ -2365,10 +2568,16 @@ if (import.meta.main && process.argv[2] === "--close-run") {
     let exeBase: bigint | undefined;
     let windowChecks = 0;
     let count = 0;
+    let off = 0;
+    let on = 0;
+    let missed = 0;
+    let rollbackAttempts = 0;
     let settlement = createCameraSettlementState();
     let shadowPairBypassed = false;
     let offCamera: CameraPose | null = null;
+    let initialOffCamera: CameraPose | null = null;
     let onCamera: CameraPose | null = null;
+    let offRecapturedAfterRollback = false;
     const watcherLatencyMs: number[] = [];
     const matched: Window[] = [];
     const sampleCamera = (rec: Window): CameraPose | null =>
@@ -2421,12 +2630,22 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             exeBase = BigInt(parsedRec.exe_base);
             continue;
           }
+          if (parsedRec.rust_renderer?.stage === "rejected") {
+            throw new Failure(parsedRec.rust_renderer.reason ?? "renderer rejected");
+          }
           if (parsedRec.event !== "window") continue;
           const rec = parsedRec as Window;
+          const published = rec.rust_renderer?.published_unix_us;
+          if (published !== undefined) {
+            const latency = signaledUnixMs - published / 1000;
+            if (latency >= -1) watcherLatencyMs.push(Math.max(0, latency));
+          }
           const hwnd = hiddenClientWindow(active.pid);
           windowChecks++;
           const camera = sampleCamera(rec);
-          const inWorld = isInWorldWindow(rec);
+          const cutoverTransition = cutoverMode && isCutoverTransitionWindow(rec);
+          const cutoverActive = cutoverMode && isSteadyCutoverWindow(rec);
+          const inWorld = isInWorldWindow(rec) || (off >= offWindows && cutoverTransition);
           console.log(JSON.stringify({
             window: rec.win, fps: rec.mean_fps, gpuMs: rec.gpu_ms,
             vramMiB: rec.vram_local_mb, world: inWorld,
@@ -2435,6 +2654,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
               pitch: Number(camera.pitch.toFixed(2)), yaw: Number(camera.yaw.toFixed(2)),
               spawned: camera.spawned,
             } : null,
+            renderer: rec.rust_renderer,
             ...(rec.real_shader_cutover ? { realShaderCutover: rec.real_shader_cutover } : {}),
           }));
 
@@ -2586,6 +2806,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
                 vulkanPngPath: lintPngs.vulkanPngPath,
                 baselinePngPath: lintPngs.shadowPair ? undefined : baselinePngPath,
               });
+              parityLintRan = true;
               writeFileSync(
                 path.join(output, "result.json"),
                 JSON.stringify(
@@ -2696,6 +2917,114 @@ if (import.meta.main && process.argv[2] === "--close-run") {
             }
           }
 
+          if (off < offWindows && rec.rust_renderer?.stage === "hot_toggle_off") {
+            matched.push(rec);
+            if (++off === offWindows) {
+              offCamera = sampleCamera(rec) ?? settlement.settledCamera;
+              initialOffCamera = offCamera;
+              await windowOp(active.pid, "screenshot", path.join(output, "renderer-off.png"));
+              writeFileSync(
+                sidecar,
+                cutoverMode ? "ASA_RUST_RENDERER=1\nASA_RUST_RENDERER_CUTOVER=1\n" : "ASA_RUST_RENDERER=1\n",
+              );
+            }
+          }
+          if (cutoverTransition && !cutoverActive) {
+            // Transition window (e.g. cutover_frames=1, gpu_ms=0 still presenting UE5):
+            // wait for the first steady Vulkan cutover window before screenshotting.
+            missed = 0;
+          } else if ((cutoverMode && cutoverActive) || (!cutoverMode && rec.rust_renderer?.stage === "world_submitted")) {
+            missed = 0;
+            matched.push(rec);
+            if (++on === onWindows) {
+              onCamera = sampleCamera(rec);
+              await windowOp(
+                active.pid,
+                "screenshot",
+                path.join(output, cutoverMode ? "renderer-cutover-on.png" : "renderer-on.png"),
+              );
+              writeFileSync(
+                sidecar,
+                cutoverMode ? "ASA_RUST_RENDERER=0\nASA_RUST_RENDERER_CUTOVER=0\n" : "ASA_RUST_RENDERER=0\n",
+              );
+            }
+          } else if (
+            rec.rust_renderer?.enabled
+            && ++missed >= (cutoverMode ? ((rec.rust_renderer.discovery_frames ?? 0) > 0 ? 15 : 5) : 3)
+          ) {
+            throw new Failure(`playable windows without a host submission/cutover: ${JSON.stringify(rec.rust_renderer)}`);
+          }
+          if (rec.rust_renderer?.stage === "hot_toggle_off" && on >= onWindows) {
+            const nativePngPath = path.join(output, "renderer-off.png");
+            if (shouldRecaptureOffAfterRollback(offCamera, onCamera, driftLimits)) {
+              if (rec.frames < 10 && rollbackAttempts < 2) {
+                rollbackAttempts++;
+                continue;
+              }
+              const postOffCamera = sampleCamera(rec);
+              const postDrift = validateCameraPoseDrift(postOffCamera, onCamera, driftLimits);
+              if (postDrift.passed && postOffCamera) {
+                const postOffPath = path.join(output, "renderer-off-post.png");
+                await windowOp(active.pid, "screenshot", postOffPath);
+                if (existsSync(nativePngPath)) {
+                  renameSync(nativePngPath, path.join(output, "renderer-off-pre.png"));
+                }
+                renameSync(postOffPath, nativePngPath);
+                offCamera = postOffCamera;
+                offRecapturedAfterRollback = true;
+              }
+            }
+            const cameraDrift = validateCameraPoseDrift(offCamera, onCamera, driftLimits);
+            const rustPngs = cutoverMode
+              ? [path.join(output, "renderer-cutover-on.png")].filter((f) => existsSync(f))
+              : matched.flatMap((window) => {
+                  const renderer = window.rust_renderer;
+                  if (!renderer?.render_ms || renderer.render_frame === undefined) return [];
+                  const file = path.join(output, `renderer-rust-${renderer.render_frame}.png`);
+                  return existsSync(file) ? [file] : [];
+                });
+            const vulkanPngPath = cutoverMode
+              ? path.join(output, "renderer-cutover-on.png")
+              : (rustPngs[0] ?? path.join(output, "renderer-on.png"));
+            const parityLint = runParityLint(parityAuditPath, output, {
+              nativePngPath,
+              vulkanPngPath,
+              baselinePngPath,
+            });
+            parityLintRan = true;
+            writeFileSync(
+              path.join(output, "result.json"),
+              JSON.stringify(
+                {
+                  windowChecks,
+                  watcherLatencyMs,
+                  offCamera,
+                  onCamera,
+                  ...(offRecapturedAfterRollback ? { initialOffCamera, offRecapturedAfterRollback } : {}),
+                  cameraDrift,
+                  cameraSettlement: {
+                    preSpawnSkipped: settlement.preSpawnSkipped,
+                    unsettledSkipped: settlement.unsettledSkipped,
+                    settledAtWindow: settlement.settledAtWindow,
+                    stableWindows: settlement.stableWindows,
+                  },
+                  matched,
+                  rollback: rec,
+                  rustPngs,
+                  cutoverMode,
+                  allowLintFail,
+                  parityLint,
+                },
+                null,
+                2,
+              ),
+            );
+            completed = true;
+            if (rustPngs.length === 0) throw new Failure("the live host produced no timed Vulkan frame or PNG");
+            assertCameraPoseDriftPassed(cameraDrift);
+            assertParityLintPassed(parityLint, allowLintFail);
+            return;
+          }
         }
         read = lastComplete;
         if (!rescan && !stop.aborted && active.isAlive()) {
@@ -2719,7 +3048,7 @@ if (import.meta.main && process.argv[2] === "--close-run") {
       }
       throw new Failure(
         active.isAlive()
-          ? (captureD3d12 ? "timed out waiting for D3D12 manifest.json capture flush" : "timed out waiting for TheIsland_WP real-shader windows")
+          ? (captureD3d12 ? "timed out waiting for D3D12 manifest.json capture flush" : "timed out waiting for TheIsland_WP A/B windows")
           : `client exited ${active.exitCode}`,
       );
     } finally {
@@ -2756,6 +3085,13 @@ if (import.meta.main && process.argv[2] === "--close-run") {
           ),
         );
       } catch { /* result.json is best-effort on the failure path */ }
+    if (!captureD3d12 && !realShaderCutover && !parityLintRan && (existsSync(parityAuditPath) || existsSync(path.join(output, "renderer-off.png")))) {
+      runParityLint(parityAuditPath, output, {
+        nativePngPath: path.join(output, "renderer-off.png"),
+        vulkanPngPath: path.join(output, cutoverMode ? "renderer-cutover-on.png" : "renderer-on.png"),
+        baselinePngPath,
+      });
+    }
     }
     if (client) {
       console.log(JSON.stringify({ exitCode: client.exitCode, forcedExit, versionDllPresent: existsSync(artifact), output }));

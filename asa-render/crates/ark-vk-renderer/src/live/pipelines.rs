@@ -1,0 +1,1046 @@
+//! Render pipeline & bind group layout creation plus fast live WGSL hot-reload.
+
+use std::borrow::Cow;
+
+use super::{
+    LiveBackend, LiveInstance, LiveSkinnedInstance, LiveSkinnedVertex, LiveVertex,
+};
+
+/// Prepends `ark_material_bridge::UNIVERSAL_PBR_WGSL` when compiling `live.wgsl` (idempotent).
+pub(super) fn compose_live_wgsl(wgsl_source: &str) -> Cow<'_, str> {
+    if wgsl_source.contains("struct UniversalMaterialGpu") {
+        Cow::Borrowed(wgsl_source)
+    } else {
+        let mut combined =
+            String::with_capacity(ark_material_bridge::UNIVERSAL_PBR_WGSL.len() + wgsl_source.len() + 2);
+        combined.push_str(ark_material_bridge::UNIVERSAL_PBR_WGSL);
+        combined.push('\n');
+        combined.push_str(wgsl_source);
+        Cow::Owned(combined)
+    }
+}
+
+pub(super) struct LiveBindGroupLayouts {
+    pub(super) shadow_frame_bgl: wgpu::BindGroupLayout,
+    pub(super) frame_bgl: wgpu::BindGroupLayout,
+    pub(super) texture_bgl: wgpu::BindGroupLayout,
+    pub(super) landscape_weightmap_bgl: wgpu::BindGroupLayout,
+    pub(super) bone_bgl: wgpu::BindGroupLayout,
+    pub(super) water_depth_bgl: wgpu::BindGroupLayout,
+    pub(super) post_bgl: wgpu::BindGroupLayout,
+    pub(super) post_composite_bgl: wgpu::BindGroupLayout,
+}
+
+pub(super) struct LivePipelineLayouts {
+    pub(super) shadow_opaque: wgpu::PipelineLayout,
+    pub(super) shadow_masked: wgpu::PipelineLayout,
+    pub(super) shadow_skinned: wgpu::PipelineLayout,
+    pub(super) terrain: wgpu::PipelineLayout,
+    pub(super) sky: wgpu::PipelineLayout,
+    pub(super) clouds: wgpu::PipelineLayout,
+    pub(super) mesh: wgpu::PipelineLayout,
+    pub(super) mesh_skinned: wgpu::PipelineLayout,
+    pub(super) water: wgpu::PipelineLayout,
+    pub(super) post: wgpu::PipelineLayout,
+    pub(super) post_composite: wgpu::PipelineLayout,
+}
+
+pub(super) struct LivePipelines {
+    pub(super) shadow_opaque_pipeline: wgpu::RenderPipeline,
+    pub(super) shadow_masked_pipeline: wgpu::RenderPipeline,
+    pub(super) shadow_skinned_pipeline: wgpu::RenderPipeline,
+    pub(super) shadow_opaque_near_pipeline: wgpu::RenderPipeline,
+    pub(super) shadow_masked_near_pipeline: wgpu::RenderPipeline,
+    pub(super) shadow_skinned_near_pipeline: wgpu::RenderPipeline,
+    pub(super) mesh_opaque_pipeline: wgpu::RenderPipeline,
+    pub(super) mesh_masked_pipeline: wgpu::RenderPipeline,
+    pub(super) mesh_skinned_pipeline: wgpu::RenderPipeline,
+    pub(super) terrain_pipeline: wgpu::RenderPipeline,
+    pub(super) sky_pipeline: wgpu::RenderPipeline,
+    pub(super) cloud_pipeline: wgpu::RenderPipeline,
+    pub(super) water_pipeline: wgpu::RenderPipeline,
+    pub(super) post_pipeline: wgpu::RenderPipeline,
+}
+
+pub(super) fn create_bind_group_and_pipeline_layouts(
+    device: &wgpu::Device,
+    cloud_bgl: &wgpu::BindGroupLayout,
+) -> (LiveBindGroupLayouts, LivePipelineLayouts) {
+    let shadow_frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live shadow frame bgl"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+
+    let frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live frame bgl"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Storage { read_only: true },
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 6,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 7,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    });
+
+    let texture_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live pbr material texture bgl"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 4,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 5,
+                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+
+    let landscape_weightmap_bgl =
+        device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("live landscape weightmap @group(1) bgl"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+
+    let bone_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live bone palette bgl"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::VERTEX,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Storage { read_only: true },
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        }],
+    });
+
+    let water_depth_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live water depth bgl"),
+        entries: &[wgpu::BindGroupLayoutEntry {
+            binding: 0,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Depth,
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
+            count: None,
+        }],
+    });
+
+    let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live post bgl"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+        ],
+    });
+
+    let post_composite_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live post+slate composite bgl"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 3,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
+    });
+
+    let pipeline_layouts = LivePipelineLayouts {
+        shadow_opaque: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow opaque layout"),
+            bind_group_layouts: &[Some(&shadow_frame_bgl)],
+            immediate_size: 0,
+        }),
+        shadow_masked: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow masked layout"),
+            bind_group_layouts: &[Some(&shadow_frame_bgl), Some(&texture_bgl)],
+            immediate_size: 0,
+        }),
+        shadow_skinned: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("shadow skinned layout"),
+            bind_group_layouts: &[
+                Some(&shadow_frame_bgl),
+                Some(&texture_bgl),
+                Some(&bone_bgl),
+            ],
+            immediate_size: 0,
+        }),
+        terrain: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("terrain weightmap layout"),
+            bind_group_layouts: &[Some(&frame_bgl), Some(&landscape_weightmap_bgl)],
+            immediate_size: 0,
+        }),
+        sky: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sky dome layout"),
+            bind_group_layouts: &[Some(&frame_bgl)],
+            immediate_size: 0,
+        }),
+        clouds: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("volumetric clouds layout"),
+            bind_group_layouts: &[Some(cloud_bgl)],
+            immediate_size: 0,
+        }),
+        mesh: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("mesh pbr layout"),
+            bind_group_layouts: &[Some(&frame_bgl), Some(&texture_bgl)],
+            immediate_size: 0,
+        }),
+        mesh_skinned: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("mesh skinned pbr layout"),
+            bind_group_layouts: &[Some(&frame_bgl), Some(&texture_bgl), Some(&bone_bgl)],
+            immediate_size: 0,
+        }),
+        water: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("water layout"),
+            bind_group_layouts: &[Some(&frame_bgl), Some(&water_depth_bgl)],
+            immediate_size: 0,
+        }),
+        post: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("post layout"),
+            bind_group_layouts: &[Some(&post_bgl), Some(&water_depth_bgl), Some(&frame_bgl)],
+            immediate_size: 0,
+        }),
+        post_composite: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("post+slate composite layout"),
+            bind_group_layouts: &[
+                Some(&post_composite_bgl),
+                Some(&water_depth_bgl),
+                Some(&frame_bgl),
+            ],
+            immediate_size: 0,
+        }),
+    };
+
+    let bgls = LiveBindGroupLayouts {
+        shadow_frame_bgl,
+        frame_bgl,
+        texture_bgl,
+        landscape_weightmap_bgl,
+        bone_bgl,
+        water_depth_bgl,
+        post_bgl,
+        post_composite_bgl,
+    };
+    (bgls, pipeline_layouts)
+}
+
+pub(super) fn build_live_pipelines(
+    device: &wgpu::Device,
+    layouts: &LivePipelineLayouts,
+    wgsl_source: &str,
+) -> Result<LivePipelines, String> {
+    let hdr_format = wgpu::TextureFormat::Rgba16Float;
+    let ldr_format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let depth_format = wgpu::TextureFormat::Depth32Float;
+
+    let composed_wgsl = compose_live_wgsl(wgsl_source);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ASA live 2D shaders"),
+        source: wgpu::ShaderSource::Wgsl(composed_wgsl),
+    });
+
+    let mesh_vertex_buffers = [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<LiveVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3,
+                1 => Float32x3,
+                2 => Float32x2,
+                3 => Float32x4
+            ],
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<LiveInstance>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![
+                4 => Float32x4,
+                5 => Float32x4,
+                6 => Float32x4,
+                7 => Float32x4,
+                8 => Float32x4
+            ],
+        }),
+    ];
+
+    let skinned_vertex_buffers = [
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<LiveSkinnedVertex>() as u64,
+            step_mode: wgpu::VertexStepMode::Vertex,
+            attributes: &wgpu::vertex_attr_array![
+                0 => Float32x3,
+                1 => Float32x3,
+                2 => Float32x2,
+                3 => Float32x4,
+                4 => Uint32x4,
+                5 => Float32x4
+            ],
+        }),
+        Some(wgpu::VertexBufferLayout {
+            array_stride: std::mem::size_of::<LiveSkinnedInstance>() as u64,
+            step_mode: wgpu::VertexStepMode::Instance,
+            attributes: &wgpu::vertex_attr_array![
+                6 => Float32x4,
+                7 => Float32x4,
+                8 => Float32x4,
+                9 => Float32x4,
+                10 => Float32x4,
+                11 => Uint32x2
+            ],
+        }),
+    ];
+
+    let shadow_depth_state = wgpu::DepthStencilState {
+        format: depth_format,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::LessEqual),
+        stencil: Default::default(),
+        bias: wgpu::DepthBiasState {
+            constant: 2,
+            slope_scale: 2.0,
+            clamp: 0.0,
+        },
+    };
+
+    let shadow_opaque_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live shadow opaque"),
+        layout: Some(&layouts.shadow_opaque),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_shadow"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: None,
+        primitive: Default::default(),
+        depth_stencil: Some(shadow_depth_state.clone()),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let shadow_masked_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live shadow masked"),
+        layout: Some(&layouts.shadow_masked),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_shadow_masked"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_shadow_masked"),
+            compilation_options: Default::default(),
+            targets: &[],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(shadow_depth_state.clone()),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let shadow_skinned_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live shadow skinned"),
+        layout: Some(&layouts.shadow_skinned),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_skinned_shadow"),
+            compilation_options: Default::default(),
+            buffers: &skinned_vertex_buffers,
+        },
+        fragment: None,
+        primitive: Default::default(),
+        depth_stencil: Some(shadow_depth_state.clone()),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let shadow_opaque_near_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("live shadow opaque near"),
+            layout: Some(&layouts.shadow_opaque),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow_near"),
+                compilation_options: Default::default(),
+                buffers: &mesh_vertex_buffers,
+            },
+            fragment: None,
+            primitive: Default::default(),
+            depth_stencil: Some(shadow_depth_state.clone()),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+    let shadow_masked_near_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("live shadow masked near"),
+            layout: Some(&layouts.shadow_masked),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_shadow_masked_near"),
+                compilation_options: Default::default(),
+                buffers: &mesh_vertex_buffers,
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_shadow_masked"),
+                compilation_options: Default::default(),
+                targets: &[],
+            }),
+            primitive: Default::default(),
+            depth_stencil: Some(shadow_depth_state.clone()),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+    let shadow_skinned_near_pipeline =
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("live shadow skinned near"),
+            layout: Some(&layouts.shadow_skinned),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_skinned_shadow_near"),
+                compilation_options: Default::default(),
+                buffers: &skinned_vertex_buffers,
+            },
+            fragment: None,
+            primitive: Default::default(),
+            depth_stencil: Some(shadow_depth_state),
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+
+    let rev_z_write = wgpu::DepthStencilState {
+        format: depth_format,
+        depth_write_enabled: Some(true),
+        depth_compare: Some(wgpu::CompareFunction::Greater),
+        stencil: Default::default(),
+        bias: Default::default(),
+    };
+
+    let mesh_opaque_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live mesh pbr opaque"),
+        layout: Some(&layouts.mesh),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(hdr_format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(rev_z_write.clone()),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let mesh_masked_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live mesh pbr masked"),
+        layout: Some(&layouts.mesh),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_main"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(hdr_format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(rev_z_write.clone()),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let mesh_skinned_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live mesh skinned pbr"),
+        layout: Some(&layouts.mesh_skinned),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_skinned_main"),
+            compilation_options: Default::default(),
+            buffers: &skinned_vertex_buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_main"),
+            compilation_options: Default::default(),
+            targets: &[Some(hdr_format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(rev_z_write.clone()),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let terrain_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live landscape terrain"),
+        layout: Some(&layouts.terrain),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_terrain"),
+            compilation_options: Default::default(),
+            buffers: &mesh_vertex_buffers,
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_terrain"),
+            compilation_options: Default::default(),
+            targets: &[Some(hdr_format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(rev_z_write),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live sky atmosphere dome"),
+        layout: Some(&layouts.sky),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_sky"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_sky"),
+            compilation_options: Default::default(),
+            targets: &[Some(hdr_format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Equal),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let cloud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ASA live 3D volumetric clouds shader"),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(super::clouds::VOLUMETRIC_CLOUDS_WGSL)),
+    });
+    let cloud_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live 3D volumetric clouds"),
+        layout: Some(&layouts.clouds),
+        vertex: wgpu::VertexState {
+            module: &cloud_shader,
+            entry_point: Some("vs_volumetric_clouds"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &cloud_shader,
+            entry_point: Some("fs_volumetric_clouds"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: hdr_format,
+                blend: Some(wgpu::BlendState {
+                    color: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::One,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::One,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                }),
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let water_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live water surface"),
+        layout: Some(&layouts.water),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_water"),
+            compilation_options: Default::default(),
+            buffers: &[Some(wgpu::VertexBufferLayout {
+                array_stride: 12,
+                step_mode: wgpu::VertexStepMode::Vertex,
+                attributes: &wgpu::vertex_attr_array![0 => Float32x3],
+            })],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_water"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState {
+                format: hdr_format,
+                blend: None,
+                write_mask: wgpu::ColorWrites::ALPHA,
+            })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: Some(wgpu::DepthStencilState {
+            format: depth_format,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Greater),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    let post_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live ACES post"),
+        layout: Some(&layouts.post),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_post"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_post"),
+            compilation_options: Default::default(),
+            targets: &[Some(ldr_format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+
+    if let Some(err) = pollster::block_on(error_scope.pop()) {
+        return Err(format!("WGSL validation failed: {err}"));
+    }
+
+    Ok(LivePipelines {
+        shadow_opaque_pipeline,
+        shadow_masked_pipeline,
+        shadow_skinned_pipeline,
+        shadow_opaque_near_pipeline,
+        shadow_masked_near_pipeline,
+        shadow_skinned_near_pipeline,
+        mesh_opaque_pipeline,
+        mesh_masked_pipeline,
+        mesh_skinned_pipeline,
+        terrain_pipeline,
+        sky_pipeline,
+        cloud_pipeline,
+        water_pipeline,
+        post_pipeline,
+    })
+}
+
+/// Builds the Pass 6 ACES + native UE5 Slate HUD composite pipeline targeting the exact
+/// swapchain surface format (`Rgba8Unorm`, `Bgra8Unorm`, `Rgb10a2Unorm`, etc.).
+pub(super) fn build_post_composite_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    wgsl_source: &str,
+    target_format: wgpu::TextureFormat,
+) -> Result<wgpu::RenderPipeline, String> {
+    let composed_wgsl = compose_live_wgsl(wgsl_source);
+    let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("ASA live 2E post+slate shader"),
+        source: wgpu::ShaderSource::Wgsl(composed_wgsl),
+    });
+    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some("live ACES + Slate HUD composite"),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: &shader,
+            entry_point: Some("vs_post"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &shader,
+            entry_point: Some("fs_post_composite"),
+            compilation_options: Default::default(),
+            targets: &[Some(target_format.into())],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    });
+    if let Some(err) = pollster::block_on(error_scope.pop()) {
+        return Err(format!("WGSL Pass 6 composite validation failed: {err}"));
+    }
+    Ok(pipeline)
+}
+
+impl LiveBackend {
+    /// Hot-swaps only the WGSL shader module & render pipelines in ~15 ms while keeping
+    /// all uploaded meshes, skinned meshes, textures, and render targets resident in VRAM!
+    pub fn reload_wgsl(&mut self, wgsl_source: &str) -> Result<f64, String> {
+        let t0 = std::time::Instant::now();
+        let pipes = build_live_pipelines(&self.device, &self.pipeline_layouts, wgsl_source)?;
+        if let Some(interop) = self.swapchain_interop.as_mut() {
+            interop.post_composite_pipeline = build_post_composite_pipeline(
+                &self.device,
+                &self.pipeline_layouts.post_composite,
+                wgsl_source,
+                interop.target_wgpu_format,
+            )?;
+        }
+        self.wgsl_source = wgsl_source.to_owned();
+        self.shadow_opaque_pipeline = pipes.shadow_opaque_pipeline;
+        self.shadow_masked_pipeline = pipes.shadow_masked_pipeline;
+        self.shadow_skinned_pipeline = pipes.shadow_skinned_pipeline;
+        self.shadow_opaque_near_pipeline = pipes.shadow_opaque_near_pipeline;
+        self.shadow_masked_near_pipeline = pipes.shadow_masked_near_pipeline;
+        self.shadow_skinned_near_pipeline = pipes.shadow_skinned_near_pipeline;
+        self.mesh_opaque_pipeline = pipes.mesh_opaque_pipeline;
+        self.mesh_masked_pipeline = pipes.mesh_masked_pipeline;
+        self.mesh_skinned_pipeline = pipes.mesh_skinned_pipeline;
+        self.terrain_pipeline = pipes.terrain_pipeline;
+        self.sky_pipeline = pipes.sky_pipeline;
+        self.cloud_pipeline = pipes.cloud_pipeline;
+        self.water_pipeline = pipes.water_pipeline;
+        self.post_pipeline = pipes.post_pipeline;
+        Ok(t0.elapsed().as_secs_f64() * 1000.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::mem::offset_of;
+
+    use super::*;
+    use crate::live::LiveFrameUniform;
+
+    #[test]
+    fn live_wgsl_parses_validates_with_naga_all_flags_and_matches_frame_uniform_layout() {
+        let composed = compose_live_wgsl(include_str!("../live.wgsl"));
+        let module = wgpu::naga::front::wgsl::parse_str(&composed)
+            .unwrap_or_else(|e| panic!("live.wgsl parse failed:\n{}", e.emit_to_string(&composed)));
+
+        let mut validator = wgpu::naga::valid::Validator::new(
+            wgpu::naga::valid::ValidationFlags::all(),
+            wgpu::naga::valid::Capabilities::all(),
+        );
+        validator
+            .validate(&module)
+            .unwrap_or_else(|e| panic!("live.wgsl naga validation failed:\n{e:#?}"));
+
+        let entry_names: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
+        for required in [
+            "vs_shadow",
+            "vs_shadow_near",
+            "vs_skinned_shadow",
+            "vs_skinned_shadow_near",
+            "vs_shadow_masked",
+            "vs_shadow_masked_near",
+            "fs_shadow_masked",
+            "vs_terrain",
+            "fs_terrain",
+            "vs_main",
+            "vs_skinned_main",
+            "fs_main",
+            "vs_sky",
+            "fs_sky",
+            "vs_water",
+            "fs_water",
+            "vs_post",
+            "fs_post",
+            "fs_post_composite",
+        ] {
+            assert!(
+                entry_names.contains(&required),
+                "missing WGSL entry point `{required}` (found {entry_names:?})"
+            );
+        }
+
+        // Verify WGSL `struct FrameUniform` matches Rust `LiveFrameUniform` byte-for-byte!
+        let frame_ty = module
+            .types
+            .iter()
+            .find_map(|(_, ty)| (ty.name.as_deref() == Some("FrameUniform")).then_some(ty))
+            .expect("FrameUniform struct must exist in live.wgsl");
+        let wgpu::naga::TypeInner::Struct { members, span } = &frame_ty.inner else {
+            panic!("FrameUniform must be a WGSL struct");
+        };
+        assert_eq!(
+            *span as usize,
+            std::mem::size_of::<LiveFrameUniform>(),
+            "WGSL FrameUniform span must match Rust size_of::<LiveFrameUniform>()"
+        );
+        let expected: &[(&str, usize)] = &[
+            ("view_proj", offset_of!(LiveFrameUniform, view_proj)),
+            ("inv_view_proj", offset_of!(LiveFrameUniform, inv_view_proj)),
+            ("sun_view_proj", offset_of!(LiveFrameUniform, sun_view_proj)),
+            ("sun_view_proj_near", offset_of!(LiveFrameUniform, sun_view_proj_near)),
+            ("sun_dir_intensity", offset_of!(LiveFrameUniform, sun_dir_intensity)),
+            ("sun_color_exposure", offset_of!(LiveFrameUniform, sun_color_exposure)),
+            ("sky_zenith_time", offset_of!(LiveFrameUniform, sky_zenith_time)),
+            ("sky_horizon_fog", offset_of!(LiveFrameUniform, sky_horizon_fog)),
+            ("water_and_cam", offset_of!(LiveFrameUniform, water_and_cam)),
+            ("viewport_and_lights", offset_of!(LiveFrameUniform, viewport_and_lights)),
+            ("sky_lower_hemi_intensity", offset_of!(LiveFrameUniform, sky_lower_hemi_intensity)),
+            ("fog_inscatter_falloff", offset_of!(LiveFrameUniform, fog_inscatter_falloff)),
+            ("fog_start_cloud_bounds", offset_of!(LiveFrameUniform, fog_start_cloud_bounds)),
+            ("post_params", offset_of!(LiveFrameUniform, post_params)),
+        ];
+        assert_eq!(members.len(), expected.len());
+        for (m, (name, off)) in members.iter().zip(expected.iter()) {
+            assert_eq!(m.name.as_deref(), Some(*name));
+            assert_eq!(
+                m.offset as usize, *off,
+                "FrameUniform offset mismatch for `{name}`"
+            );
+        }
+
+        // Verify vertex layouts carry real 16-byte tangents (48 B LiveVertex, 80 B LiveSkinnedVertex).
+        assert_eq!(std::mem::size_of::<LiveVertex>(), 48);
+        assert_eq!(offset_of!(LiveVertex, tangent), 32);
+        assert_eq!(std::mem::size_of::<LiveSkinnedVertex>(), 80);
+        assert_eq!(offset_of!(LiveSkinnedVertex, tangent), 32);
+        assert_eq!(offset_of!(LiveSkinnedVertex, joints), 48);
+        assert_eq!(offset_of!(LiveSkinnedVertex, weights), 64);
+    }
+}
