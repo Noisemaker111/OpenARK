@@ -330,6 +330,247 @@ impl fmt::Display for NaniteDecodeError {
 
 impl std::error::Error for NaniteDecodeError {}
 
+/// Exact reason a `UStaticMesh` decode fell back to classic `LODResources` instead of returning
+/// Nanite clusters. Every early `None`/`Err`/`continue` exit in the budgeted/ex decoders maps to
+/// one variant here so parity audits never see a blind "unspecified fallback" again (Stage 3B.3:
+/// 75 foliage meshes incl. `BigPalm_SM`/`Kapok_SM` all reported the same generic string).
+/// `Display` emits a stable `snake_case_code:detail` token suitable for `fallback_reason`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NaniteFallbackReason {
+    /// `static_mesh_ptr` sits outside a valid user range (`UStaticMesh::RenderData` unreadable).
+    StaticMeshPtrOutOfRange { addr: u64 },
+    /// `[static_mesh + 0xF0]` (`FStaticMeshRenderData*`) could not be read.
+    RenderDataUnreadable { static_mesh_ptr: u64 },
+    /// `FStaticMeshRenderData*` is null/unmapped/non-canonical.
+    RenderDataPtrInvalid { render_data_ptr: u64 },
+    /// `[render_data + 0x40]` (`NaniteResourcesPtr`) could not be read.
+    NaniteResourcesPtrUnreadable { render_data_ptr: u64 },
+    /// `NaniteResourcesPtr == 0`.
+    NaniteResourcesPtrNull,
+    /// `Nanite::FResources*` is unmapped or smaller than `sizeof(FResources)` (`0x128`).
+    NaniteResourcesPtrInvalid { resources_ptr: u64 },
+    /// Pointer chain was readable but an inner `Nanite::FResources` field failed:
+    /// a `TArray`/`FByteBulkData` header read, bounds/scalar reads, or the precision sanity
+    /// guard in [`read_nanite_resources_at`].
+    ResourcesHeaderUnreadable,
+    /// `NaniteResourcesMeta::has_nanite_data()` is false: no page streaming states, no root
+    /// pages, and no resident/streamable/registered payload (classic mesh or never-streamed asset).
+    NoNaniteData {
+        page_streaming_states_num: u32,
+        num_root_pages: u32,
+        root_data_len: u32,
+        streamable_pages_size: u64,
+        num_resident_clusters: u32,
+        runtime_resource_id: u32,
+        resource_flags: u32,
+    },
+    /// `has_nanite_data()` is true but neither `RootData` nor `StreamablePages` is CPU-resident
+    /// and the resource is not registered with `GStreamingManager` (DDC/`.ucas`-only payload;
+    /// `StreamablePages` flags/size preserved verbatim for the audit).
+    NoResidentPages {
+        root_data_len: u32,
+        streamable_pages_data_ptr: u64,
+        streamable_pages_size: u64,
+        streamable_pages_flags: u32,
+        page_streaming_states_num: u32,
+        num_root_pages: u32,
+        runtime_resource_id: u32,
+        root_page_index: i32,
+        resource_flags: u32,
+    },
+    /// `read_nanite_page_streaming_states` returned `None` (state array ptr unmapped/read failed).
+    PageStreamingStatesUnreadable { page_streaming_states_ptr: u64, page_streaming_states_num: u32 },
+    /// Page streaming states resolved to zero entries (including the `> MAX_SAFE_ARRAY_ELEMENTS` cap).
+    PageStreamingStatesEmpty { page_streaming_states_num: u32 },
+    /// A root page slice could not be cut from `RootData` (evicted, zero/oversized `bulk_size`,
+    /// or `bulk_offset + bulk_size` past `root_data_len`).
+    RootPageBytesUnavailable {
+        page_index: u32,
+        bulk_offset: u32,
+        bulk_size: u32,
+        root_data_len: u32,
+        root_data_ptr: u64,
+    },
+    /// A streaming page slice was unavailable from resident `StreamablePages`, staged
+    /// `GStreamingManager::PendingPages`, and the caller loader (bulk flags preserved verbatim).
+    StreamablePageBytesUnavailable {
+        page_index: u32,
+        bulk_offset: u32,
+        bulk_size: u32,
+        streamable_pages_size: u64,
+        streamable_pages_data_ptr: u64,
+        streamable_pages_flags: u32,
+    },
+    /// All metadata checks passed but the underlying `read_bytes` failed.
+    PageReadFailed { page_index: u32 },
+    /// Page bytes were obtained but header parsing failed closed (`FFixupChunk` magic,
+    /// cluster count, truncated disk headers, ...).
+    PageHeaderParseFailed { page_index: u32, source: NaniteDecodeError },
+    /// Every root and streaming page attempt failed; wraps the first exact page error.
+    NoPagesParsed {
+        root_pages_attempted: u32,
+        streamable_pages_attempted: u32,
+        first_error: Box<NaniteFallbackReason>,
+    },
+    /// Pages parsed but hierarchy/fixup/LOD selection yielded zero clusters.
+    NoClustersSelected { parsed_pages: usize },
+    /// Clusters were selected but every one failed cluster decode; wraps the first exact error.
+    AllClustersFailedDecode { selected_clusters: usize, first_error: String },
+    /// Clusters decoded but merged output had zero positions/indices.
+    ZeroOutputTriangles { decoded_clusters: usize },
+}
+
+impl NaniteFallbackReason {
+    /// Stable machine-readable code prefix (also the leading token of `Display`).
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::StaticMeshPtrOutOfRange { .. } => "static_mesh_ptr_out_of_range",
+            Self::RenderDataUnreadable { .. } => "render_data_unreadable",
+            Self::RenderDataPtrInvalid { .. } => "render_data_ptr_invalid",
+            Self::NaniteResourcesPtrUnreadable { .. } => "nanite_resources_ptr_unreadable",
+            Self::NaniteResourcesPtrNull => "nanite_resources_ptr_null",
+            Self::NaniteResourcesPtrInvalid { .. } => "nanite_resources_ptr_invalid",
+            Self::ResourcesHeaderUnreadable => "nanite_resources_header_unreadable",
+            Self::NoNaniteData { .. } => "no_nanite_data",
+            Self::NoResidentPages { .. } => "no_root_data_or_streamable_pages",
+            Self::PageStreamingStatesUnreadable { .. } => "page_streaming_states_unreadable",
+            Self::PageStreamingStatesEmpty { .. } => "page_streaming_states_empty",
+            Self::RootPageBytesUnavailable { .. } => "root_page_bytes_unavailable",
+            Self::StreamablePageBytesUnavailable { .. } => "streamable_page_bytes_unavailable",
+            Self::PageReadFailed { .. } => "page_read_failed",
+            Self::PageHeaderParseFailed { .. } => "invalid_page_header",
+            Self::NoPagesParsed { .. } => "no_pages_parsed",
+            Self::NoClustersSelected { .. } => "no_clusters_selected",
+            Self::AllClustersFailedDecode { .. } => "cluster_decode_err",
+            Self::ZeroOutputTriangles { .. } => "zero_output_tris",
+        }
+    }
+}
+
+impl fmt::Display for NaniteFallbackReason {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::StaticMeshPtrOutOfRange { addr } => {
+                write!(f, "static_mesh_ptr_out_of_range:addr=0x{addr:X}")
+            }
+            Self::RenderDataUnreadable { static_mesh_ptr } => write!(
+                f,
+                "render_data_unreadable:static_mesh_ptr=0x{static_mesh_ptr:X}"
+            ),
+            Self::RenderDataPtrInvalid { render_data_ptr } => {
+                write!(f, "render_data_ptr_invalid:ptr=0x{render_data_ptr:X}")
+            }
+            Self::NaniteResourcesPtrUnreadable { render_data_ptr } => write!(
+                f,
+                "nanite_resources_ptr_unreadable:render_data_ptr=0x{render_data_ptr:X}"
+            ),
+            Self::NaniteResourcesPtrNull => write!(f, "nanite_resources_ptr_null"),
+            Self::NaniteResourcesPtrInvalid { resources_ptr } => {
+                write!(f, "nanite_resources_ptr_invalid:ptr=0x{resources_ptr:X}")
+            }
+            Self::ResourcesHeaderUnreadable => write!(
+                f,
+                "nanite_resources_header_unreadable:inner FResources TArray/bulk/scalar read or precision sanity failed"
+            ),
+            Self::NoNaniteData {
+                page_streaming_states_num,
+                num_root_pages,
+                root_data_len,
+                streamable_pages_size,
+                num_resident_clusters,
+                runtime_resource_id,
+                resource_flags,
+            } => write!(
+                f,
+                "no_nanite_data:page_streaming_states={page_streaming_states_num} num_root_pages={num_root_pages} root_data_len={root_data_len} streamable_pages_size={streamable_pages_size} num_resident_clusters={num_resident_clusters} runtime_resource_id=0x{runtime_resource_id:08X} resource_flags=0x{resource_flags:08X}"
+            ),
+            Self::NoResidentPages {
+                root_data_len,
+                streamable_pages_data_ptr,
+                streamable_pages_size,
+                streamable_pages_flags,
+                page_streaming_states_num,
+                num_root_pages,
+                runtime_resource_id,
+                root_page_index,
+                resource_flags,
+            } => write!(
+                f,
+                "no_root_data_or_streamable_pages:root_data_len={root_data_len} streamable_pages_data_ptr=0x{streamable_pages_data_ptr:X} streamable_pages_size={streamable_pages_size} bulk_data_flags_0x{streamable_pages_flags:08X} page_streaming_states={page_streaming_states_num} num_root_pages={num_root_pages} runtime_resource_id=0x{runtime_resource_id:08X} root_page_index={root_page_index} resource_flags=0x{resource_flags:08X}"
+            ),
+            Self::PageStreamingStatesUnreadable { page_streaming_states_ptr, page_streaming_states_num } => write!(
+                f,
+                "page_streaming_states_unreadable:ptr=0x{page_streaming_states_ptr:X} num={page_streaming_states_num}"
+            ),
+            Self::PageStreamingStatesEmpty { page_streaming_states_num } => write!(
+                f,
+                "page_streaming_states_empty:declared_num={page_streaming_states_num}"
+            ),
+            Self::RootPageBytesUnavailable { page_index, bulk_offset, bulk_size, root_data_len, root_data_ptr } => write!(
+                f,
+                "root_page_bytes_unavailable:page={page_index} bulk_offset={bulk_offset} bulk_size={bulk_size} root_data_len={root_data_len} root_data_ptr=0x{root_data_ptr:X}"
+            ),
+            Self::StreamablePageBytesUnavailable {
+                page_index,
+                bulk_offset,
+                bulk_size,
+                streamable_pages_size,
+                streamable_pages_data_ptr,
+                streamable_pages_flags,
+            } => write!(
+                f,
+                "streamable_page_bytes_unavailable:page={page_index} bulk_offset={bulk_offset} bulk_size={bulk_size} streamable_pages_size={streamable_pages_size} streamable_pages_data_ptr=0x{streamable_pages_data_ptr:X} bulk_data_flags_0x{streamable_pages_flags:08X}"
+            ),
+            Self::PageReadFailed { page_index } => write!(f, "page_read_failed:page={page_index}"),
+            Self::PageHeaderParseFailed { page_index, source } => {
+                write!(f, "invalid_page_header:page={page_index}: {source}")
+            }
+            Self::NoPagesParsed { root_pages_attempted, streamable_pages_attempted, first_error } => write!(
+                f,
+                "no_pages_parsed:root_attempted={root_pages_attempted} streamable_attempted={streamable_pages_attempted} first_error={first_error}"
+            ),
+            Self::NoClustersSelected { parsed_pages } => {
+                write!(f, "no_clusters_selected:parsed_pages={parsed_pages}")
+            }
+            Self::AllClustersFailedDecode { selected_clusters, first_error } => write!(
+                f,
+                "cluster_decode_err:selected={selected_clusters} first={first_error}"
+            ),
+            Self::ZeroOutputTriangles { decoded_clusters } => {
+                write!(f, "zero_output_tris:decoded_clusters={decoded_clusters}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for NaniteFallbackReason {}
+
+fn no_nanite_data_reason(m: &NaniteResourcesMeta) -> NaniteFallbackReason {
+    NaniteFallbackReason::NoNaniteData {
+        page_streaming_states_num: m.page_streaming_states_num,
+        num_root_pages: m.num_root_pages,
+        root_data_len: m.root_data_len,
+        streamable_pages_size: m.streamable_pages_size,
+        num_resident_clusters: m.num_resident_clusters,
+        runtime_resource_id: m.runtime_resource_id,
+        resource_flags: m.resource_flags,
+    }
+}
+
+fn no_resident_pages_reason(m: &NaniteResourcesMeta) -> NaniteFallbackReason {
+    NaniteFallbackReason::NoResidentPages {
+        root_data_len: m.root_data_len,
+        streamable_pages_data_ptr: m.streamable_pages_data_ptr,
+        streamable_pages_size: m.streamable_pages_size,
+        streamable_pages_flags: m.streamable_pages_flags,
+        page_streaming_states_num: m.page_streaming_states_num,
+        num_root_pages: m.num_root_pages,
+        runtime_resource_id: m.runtime_resource_id,
+        root_page_index: m.root_page_index,
+        resource_flags: m.resource_flags,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Local LE byte helpers (zero unsafe)
 // ---------------------------------------------------------------------------
@@ -469,6 +710,23 @@ impl NaniteResourcesMeta {
     #[inline]
     pub const fn is_registered_in_streaming_manager(&self) -> bool {
         self.runtime_resource_id != u32::MAX && self.root_page_index >= 0
+    }
+
+    /// Exact first reason this header cannot yield CPU-resident Nanite geometry, or `None` when
+    /// resident root or streamable pages exist. Pure metadata check (no memory reads): distinguishes
+    /// classic/never-streamed meshes (`NoNaniteData`) from DDC/`.ucas`-only payloads whose
+    /// `RootData` was released after GPU upload (`NoResidentPages`, incl. verbatim bulk flags).
+    pub fn diagnose_missing_data(&self) -> Option<NaniteFallbackReason> {
+        if self.resources_ptr == 0 {
+            return Some(NaniteFallbackReason::NaniteResourcesPtrNull);
+        }
+        if !self.has_nanite_data() {
+            return Some(no_nanite_data_reason(self));
+        }
+        if !self.has_resident_root_data() && !self.has_resident_streamable_pages() {
+            return Some(no_resident_pages_reason(self));
+        }
+        None
     }
 }
 
@@ -727,6 +985,102 @@ pub fn read_static_mesh_nanite_header(
     let render_data_ptr =
         reader.read_u64(static_mesh_ptr.checked_add(offsets::USTATIC_MESH_RENDER_DATA)?)?;
     read_nanite_resources_header(reader, render_data_ptr)
+}
+
+/// Stepwise diagnosis for when [`read_static_mesh_nanite_header`] returned `None`: re-walks the
+/// `UStaticMesh -> RenderData (+0xF0) -> NaniteResourcesPtr (+0x40) -> FResources` chain and
+/// reports the first unreadable link. If every link is readable, the failure is inside
+/// [`read_nanite_resources_at`] field reads and collapses to `ResourcesHeaderUnreadable`.
+pub fn diagnose_static_mesh_nanite_header(
+    reader: &impl MemoryReader,
+    static_mesh_ptr: u64,
+) -> NaniteFallbackReason {
+    if !is_valid_user_range(static_mesh_ptr, (offsets::USTATIC_MESH_RENDER_DATA + 8) as usize) {
+        return NaniteFallbackReason::StaticMeshPtrOutOfRange { addr: static_mesh_ptr };
+    }
+    let Some(render_data_ptr) = static_mesh_ptr
+        .checked_add(offsets::USTATIC_MESH_RENDER_DATA)
+        .and_then(|a| reader.read_u64(a))
+    else {
+        return NaniteFallbackReason::RenderDataUnreadable { static_mesh_ptr };
+    };
+    if !is_valid_user_range(render_data_ptr, 0x48) {
+        return NaniteFallbackReason::RenderDataPtrInvalid { render_data_ptr };
+    }
+    let Some(resources_ptr) = render_data_ptr
+        .checked_add(offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR)
+        .and_then(|a| reader.read_u64(a))
+    else {
+        return NaniteFallbackReason::NaniteResourcesPtrUnreadable { render_data_ptr };
+    };
+    if resources_ptr == 0 {
+        return NaniteFallbackReason::NaniteResourcesPtrNull;
+    }
+    if !is_valid_user_range(resources_ptr, offsets::FRESOURCES_SIZEOF) {
+        return NaniteFallbackReason::NaniteResourcesPtrInvalid { resources_ptr };
+    }
+    NaniteFallbackReason::ResourcesHeaderUnreadable
+}
+
+/// Pure-metadata diagnosis mirroring [`read_nanite_root_page_bytes`] guards (no memory reads).
+fn diagnose_root_page_bytes(
+    meta: &NaniteResourcesMeta,
+    states: &[PageStreamingState],
+    root_page_index: u32,
+) -> NaniteFallbackReason {
+    let st = states.get(root_page_index as usize);
+    let (bulk_offset, bulk_size) = st.map(|s| (s.bulk_offset, s.bulk_size)).unwrap_or((0, 0));
+    if !meta.has_resident_root_data()
+        || st.is_none()
+        || bulk_size == 0
+        || (bulk_size as usize) > offsets::MAX_SAFE_PAGE_BYTES
+        || (bulk_offset as usize).saturating_add(bulk_size as usize) > meta.root_data_len as usize
+        || meta
+            .root_data_ptr
+            .checked_add(u64::from(bulk_offset))
+            .is_none_or(|a| !is_valid_user_range(a, bulk_size as usize))
+    {
+        return NaniteFallbackReason::RootPageBytesUnavailable {
+            page_index: root_page_index,
+            bulk_offset,
+            bulk_size,
+            root_data_len: meta.root_data_len,
+            root_data_ptr: meta.root_data_ptr,
+        };
+    }
+    NaniteFallbackReason::PageReadFailed { page_index: root_page_index }
+}
+
+/// Pure-metadata diagnosis mirroring [`read_nanite_streamable_page_bytes`] guards (no memory reads);
+/// preserves `StreamablePages` bulk flags verbatim for the audit trail.
+fn diagnose_streamable_page_bytes(
+    meta: &NaniteResourcesMeta,
+    states: &[PageStreamingState],
+    page_index: u32,
+) -> NaniteFallbackReason {
+    let st = states.get(page_index as usize);
+    let (bulk_offset, bulk_size) = st.map(|s| (s.bulk_offset, s.bulk_size)).unwrap_or((0, 0));
+    if !meta.has_resident_streamable_pages()
+        || page_index < meta.num_root_pages
+        || st.is_none()
+        || bulk_size == 0
+        || (bulk_size as usize) > offsets::MAX_SAFE_PAGE_BYTES
+        || u64::from(bulk_offset).saturating_add(u64::from(bulk_size)) > meta.streamable_pages_size
+        || meta
+            .streamable_pages_data_ptr
+            .checked_add(u64::from(bulk_offset))
+            .is_none_or(|a| !is_valid_user_range(a, bulk_size as usize))
+    {
+        return NaniteFallbackReason::StreamablePageBytesUnavailable {
+            page_index,
+            bulk_offset,
+            bulk_size,
+            streamable_pages_size: meta.streamable_pages_size,
+            streamable_pages_data_ptr: meta.streamable_pages_data_ptr,
+            streamable_pages_flags: meta.streamable_pages_flags,
+        };
+    }
+    NaniteFallbackReason::PageReadFailed { page_index }
 }
 
 /// Reads `Nanite::FResources` directly from a verified `resources_ptr` (shared by StaticMesh and SkeletalMesh).
@@ -3555,12 +3909,23 @@ fn decode_single_cluster(
         let mut attr_r = BitReader::new(&disk[attr_off..]);
         let has_color_bits = hdr.color_bits.iter().any(|&b| b > 0);
 
+        // Stage 3B.3: tolerance instead of `?`. Foliage clusters carry extra attribute fields
+        // (wind UVs, color, curve radius) that can legitimately run past the resident page
+        // slice; hard-erroring on the *attribute* stream dropped whole clusters (and, when
+        // every selected cluster did this, whole meshes) to Lod0Fallback. Truncation now
+        // stops attribute decoding and falls through to the smooth-normal / synthetic-UV /
+        // MikkT-tangent fallbacks below — real position/index geometry is never discarded.
+        let mut attr_truncated = false;
         for vi in 0..(num_verts as usize) {
             let vert_start_bit = attr_r.bit_pos();
 
             let n = if hdr.normal_precision > 0 {
-                let oct_x = attr_r.read_bits(hdr.normal_precision)?;
-                let oct_y = attr_r.read_bits(hdr.normal_precision)?;
+                let (Ok(oct_x), Ok(oct_y)) =
+                    (attr_r.read_bits(hdr.normal_precision), attr_r.read_bits(hdr.normal_precision))
+                else {
+                    attr_truncated = true;
+                    break;
+                };
                 decode_octahedral_normal(oct_x, oct_y, hdr.normal_precision)
             } else {
                 [0.0, 0.0, 1.0]
@@ -3568,8 +3933,13 @@ fn decode_single_cluster(
             normals.push(n);
 
             let t = if hdr.has_tangents && hdr.tangent_precision > 0 {
-                let binormal_neg = attr_r.read_bit()?;
-                let angle_q = attr_r.read_bits(hdr.tangent_precision)?;
+                let (Ok(binormal_neg), Ok(angle_q)) =
+                    (attr_r.read_bit(), attr_r.read_bits(hdr.tangent_precision))
+                else {
+                    tangents.truncate(vi);
+                    attr_truncated = true;
+                    break;
+                };
                 decode_tangent_from_normal(n, angle_q, hdr.tangent_precision, binormal_neg)
             } else {
                 orthonormal_tangent(n)
@@ -3577,38 +3947,84 @@ fn decode_single_cluster(
             tangents.push(t);
 
             if has_color_bits {
+                let mut color_ok = true;
                 for &cb in &hdr.color_bits {
-                    let _ = attr_r.read_bits(u32::from(cb))?;
+                    if attr_r.read_bits(u32::from(cb)).is_err() {
+                        color_ok = false;
+                        break;
+                    }
+                }
+                if !color_ok {
+                    tangents.truncate(vi + 1);
+                    attr_truncated = true;
+                    break;
                 }
             }
 
             if let Some(r0) = uv_ranges.first() {
-                let qu = attr_r.read_bits(u32::from(r0.num_bits[0]))?;
-                let qv = attr_r.read_bits(u32::from(r0.num_bits[1]))?;
-                uv0.push(dequantize_uv(r0, qu, qv));
+                // `Ok` short-circuits: on EOF we never push a partial UV0 for this vertex.
+                let uv_bits = (attr_r.read_bits(u32::from(r0.num_bits[0])), attr_r.read_bits(u32::from(r0.num_bits[1])));
+                match uv_bits {
+                    (Ok(qu), Ok(qv)) => uv0.push(dequantize_uv(r0, qu, qv)),
+                    _ => {
+                        tangents.truncate(vi + 1);
+                        attr_truncated = true;
+                        break;
+                    }
+                }
             } else {
                 let p = positions[vi];
                 uv0.push([p[0] * 0.005, p[1] * 0.005]);
             }
 
             if let (Some(r1), Some(ref mut uv1_vec)) = (uv_ranges.get(1), &mut uv1) {
-                let qu = attr_r.read_bits(u32::from(r1.num_bits[0]))?;
-                let qv = attr_r.read_bits(u32::from(r1.num_bits[1]))?;
-                uv1_vec.push(dequantize_uv(r1, qu, qv));
+                match (attr_r.read_bits(u32::from(r1.num_bits[0])), attr_r.read_bits(u32::from(r1.num_bits[1]))) {
+                    (Ok(qu), Ok(qv)) => uv1_vec.push(dequantize_uv(r1, qu, qv)),
+                    _ => {
+                        tangents.truncate(vi + 1);
+                        // Roll back the partial UV1 row so uv1 length stays consistent (resize below).
+                        attr_truncated = true;
+                        break;
+                    }
+                }
             }
 
             // Skip any extra UV2/UV3 channels present in the stream to keep vertex alignment intact.
+            let mut extra_ok = true;
             for extra in uv_ranges.iter().skip(2) {
-                let _ = attr_r.read_bits(u32::from(extra.num_bits[0]))?;
-                let _ = attr_r.read_bits(u32::from(extra.num_bits[1]))?;
+                if attr_r.read_bits(u32::from(extra.num_bits[0])).is_err()
+                    || attr_r.read_bits(u32::from(extra.num_bits[1])).is_err()
+                {
+                    extra_ok = false;
+                    break;
+                }
+            }
+            if !extra_ok {
+                tangents.truncate(vi + 1);
+                attr_truncated = true;
+                break;
             }
 
             // If BitsPerAttribute specifies a fixed per-vertex stride wider than what we read, advance.
             if hdr.bits_per_attribute > 0 {
                 let target_bit = vert_start_bit.saturating_add(hdr.bits_per_attribute as usize);
                 if target_bit > attr_r.bit_pos() && target_bit <= attr_r.total_bits {
-                    attr_r.seek_bit(target_bit)?;
+                    if attr_r.seek_bit(target_bit).is_err() {
+                        attr_truncated = true;
+                        break;
+                    }
                 }
+            }
+        }
+        if attr_truncated {
+            // Restore the strict `len == positions.len()` invariants the fallbacks check:
+            // partial attribute arrays are discarded wholesale (smooth normals regenerate,
+            // uv0 synth + MikkT tangents below). Geometry/index data is unaffected.
+            normals.clear();
+            tangents.clear();
+            uv0.clear();
+            if let Some(ref mut v) = uv1 {
+                v.clear();
             }
         }
     }
@@ -4575,6 +4991,12 @@ fn apply_ready_fixup_groups(
     total_installed
 }
 
+/// Handoff between [`decode_static_mesh_nanite_budgeted_ex`] (core) and its `Option` wrappers.
+struct BudgetedDecodeOutcome {
+    mesh: Option<DecodedNaniteMesh>,
+    reason: Option<NaniteFallbackReason>,
+}
+
 /// Budgeted, progressive, multi-page UE 5.8.3 Nanite decoder with pluggable streaming-page loader.
 ///
 /// Always selects a **complete, hole-free, non-overlapping** hierarchy cut whose triangle count
@@ -4593,19 +5015,81 @@ pub fn decode_static_mesh_nanite_budgeted<R, F>(
     static_mesh_ptr: u64,
     target_lod_error: f32,
     max_triangles: usize,
-    mut load_streaming_page: F,
+    load_streaming_page: F,
 ) -> Option<DecodedNaniteMesh>
 where
     R: MemoryReader,
     F: FnMut(u32, &PageStreamingState) -> Option<Vec<u8>>,
 {
-    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)?;
-    if !meta.has_nanite_data() {
-        return None;
+    decode_static_mesh_nanite_budgeted_ex(
+        reader,
+        exe_base,
+        static_mesh_ptr,
+        target_lod_error,
+        max_triangles,
+        load_streaming_page,
+    )
+    .mesh
+}
+
+/// Diagnosed variant of [`decode_static_mesh_nanite_budgeted`]: identical geometry selection, but
+/// every failure returns the exact [`NaniteFallbackReason`] (never a blind `None`) so callers can
+/// record it verbatim in `fallback_reason`. The `Option` wrappers keep their historic signatures.
+pub fn decode_static_mesh_nanite_budgeted_diag<R, F>(
+    reader: &R,
+    exe_base: u64,
+    static_mesh_ptr: u64,
+    target_lod_error: f32,
+    max_triangles: usize,
+    load_streaming_page: F,
+) -> Result<DecodedNaniteMesh, NaniteFallbackReason>
+where
+    R: MemoryReader,
+    F: FnMut(u32, &PageStreamingState) -> Option<Vec<u8>>,
+{
+    let outcome = decode_static_mesh_nanite_budgeted_ex(
+        reader,
+        exe_base,
+        static_mesh_ptr,
+        target_lod_error,
+        max_triangles,
+        load_streaming_page,
+    );
+    match outcome.mesh {
+        Some(mesh) => Ok(mesh),
+        None => Err(outcome.reason.unwrap_or(NaniteFallbackReason::ResourcesHeaderUnreadable)),
     }
-    let states = read_nanite_page_streaming_states(reader, &meta)?;
+}
+
+fn decode_static_mesh_nanite_budgeted_ex<R, F>(
+    reader: &R,
+    exe_base: u64,
+    static_mesh_ptr: u64,
+    target_lod_error: f32,
+    max_triangles: usize,
+    load_streaming_page: F,
+) -> BudgetedDecodeOutcome
+where
+    R: MemoryReader,
+    F: FnMut(u32, &PageStreamingState) -> Option<Vec<u8>>,
+{
+    let fail = |reason: NaniteFallbackReason| BudgetedDecodeOutcome { mesh: None, reason: Some(reason) };
+    let Some(meta) = read_static_mesh_nanite_header(reader, static_mesh_ptr) else {
+        return fail(diagnose_static_mesh_nanite_header(reader, static_mesh_ptr));
+    };
+    if !meta.has_nanite_data() {
+        return fail(no_nanite_data_reason(&meta));
+    }
+    let Some(states) = read_nanite_page_streaming_states(reader, &meta) else {
+        return fail(NaniteFallbackReason::PageStreamingStatesUnreadable {
+            page_streaming_states_ptr: meta.page_streaming_states_ptr,
+            page_streaming_states_num: meta.page_streaming_states_num,
+        });
+    };
     if states.is_empty() {
-        return None;
+        return fail(NaniteFallbackReason::PageStreamingStatesEmpty {
+            page_streaming_states_num: meta.page_streaming_states_num,
+        });
     }
 
     let root_count = meta.num_root_pages.min(states.len() as u32);
@@ -4616,19 +5100,34 @@ where
 
     let mut parsed_pages: BTreeMap<u32, ParsedNanitePage> = BTreeMap::new();
     let mut root_pages_parsed = 0usize;
+    let mut first_failure: Option<NaniteFallbackReason> = None;
 
-    // 1. Load CPU-resident RootData pages (0..NumRootPages).
+    // 1. Load CPU-resident RootData pages (0..NumRootPages), remembering the FIRST exact failure
+    //    so an all-pages-failed outcome can report it instead of a generic string (Stage 3B.3).
     for root_idx in 0..root_count {
         let Some(page_bytes) = read_nanite_root_page_bytes(reader, &meta, &states, root_idx) else {
+            if first_failure.is_none() {
+                first_failure = Some(diagnose_root_page_bytes(&meta, &states, root_idx));
+            }
             continue;
         };
-        if let Ok(parsed) = parse_nanite_page_headers(
+        match parse_nanite_page_headers(
             page_bytes,
             meta.position_precision,
             meta.normal_precision,
         ) {
-            parsed_pages.insert(root_idx, parsed);
-            root_pages_parsed += 1;
+            Ok(parsed) => {
+                parsed_pages.insert(root_idx, parsed);
+                root_pages_parsed += 1;
+            }
+            Err(e) => {
+                if first_failure.is_none() {
+                    first_failure = Some(NaniteFallbackReason::PageHeaderParseFailed {
+                        page_index: root_idx,
+                        source: e,
+                    });
+                }
+            }
         }
     }
 
@@ -4642,12 +5141,35 @@ where
         BTreeMap::new()
     };
 
+    let mut load_streaming_page = load_streaming_page;
+    let mut first_stream_failure: Option<NaniteFallbackReason> = None;
     let mut fetch_stream_page = |page_idx: u32| -> Option<ParsedNanitePage> {
         let state = states.get(page_idx as usize)?;
-        let raw = read_nanite_streamable_page_bytes(reader, &meta, &states, page_idx)
+        let raw = match read_nanite_streamable_page_bytes(reader, &meta, &states, page_idx)
             .or_else(|| staged_pages.remove(&page_idx))
-            .or_else(|| load_streaming_page(page_idx, state))?;
-        parse_nanite_page_headers(raw, meta.position_precision, meta.normal_precision).ok()
+            .or_else(|| load_streaming_page(page_idx, state))
+        {
+            Some(raw) => raw,
+            None => {
+                if first_stream_failure.is_none() {
+                    first_stream_failure =
+                        Some(diagnose_streamable_page_bytes(&meta, &states, page_idx));
+                }
+                return None;
+            }
+        };
+        match parse_nanite_page_headers(raw, meta.position_precision, meta.normal_precision) {
+            Ok(parsed) => Some(parsed),
+            Err(e) => {
+                if first_stream_failure.is_none() {
+                    first_stream_failure = Some(NaniteFallbackReason::PageHeaderParseFailed {
+                        page_index: page_idx,
+                        source: e,
+                    });
+                }
+                None
+            }
+        }
     };
 
     // Determine whether root pages already carry real UE 5.8.3 FFixupChunk hierarchy tables
@@ -4691,7 +5213,15 @@ where
     }
 
     if parsed_pages.is_empty() {
-        return None;
+        return fail(NaniteFallbackReason::NoPagesParsed {
+            root_pages_attempted: root_count,
+            streamable_pages_attempted: total_pages.saturating_sub(root_count),
+            first_error: Box::new(
+                first_failure
+                    .or(first_stream_failure)
+                    .unwrap_or_else(|| no_resident_pages_reason(&meta)),
+            ),
+        });
     }
 
     let selected_keys: Vec<(u32, usize)> = if root_already_full {
@@ -4825,7 +5355,7 @@ where
     };
 
     if selected_keys.is_empty() {
-        return None;
+        return fail(NaniteFallbackReason::NoClustersSelected { parsed_pages: parsed_pages.len() });
     }
 
     let total_source_clusters: usize = parsed_pages
@@ -4911,8 +5441,9 @@ where
     }
 
     let mut all_clusters = Vec::with_capacity(selected_keys.len());
+    let mut first_cluster_error: Option<String> = None;
     let mut decoded_streamable_pages: BTreeSet<u32> = BTreeSet::new();
-    for (page_idx, cluster_idx) in selected_keys {
+    for &(page_idx, cluster_idx) in &selected_keys {
         let Some(page) = parsed_pages.get(&page_idx) else {
             continue;
         };
@@ -4927,6 +5458,10 @@ where
                     if page_idx >= root_count {
                         decoded_streamable_pages.insert(page_idx);
                     }
+                } else if first_cluster_error.is_none() {
+                    first_cluster_error = Some(format!(
+                        "invalid_page_header:page={page_idx} cluster={cluster_idx} decode returned None (geometry/strip bounds or vertex-ref bitmask mismatch)"
+                    ));
                 }
             }
             ParsedPageFormat::Legacy {
@@ -4934,23 +5469,36 @@ where
                 disk_headers,
             } => {
                 let disk = &page.raw_bytes[page.disk_offset..];
-                if let Ok(cluster) = decode_single_cluster(
+                match decode_single_cluster(
                     cluster_idx,
                     disk,
                     page_hdr,
                     &disk_headers[cluster_idx],
                     &page.packed_clusters[cluster_idx],
                 ) {
-                    all_clusters.push(cluster);
-                    if page_idx >= root_count {
-                        decoded_streamable_pages.insert(page_idx);
+                    Ok(cluster) => {
+                        all_clusters.push(cluster);
+                        if page_idx >= root_count {
+                            decoded_streamable_pages.insert(page_idx);
+                        }
+                    }
+                    Err(e) => {
+                        if first_cluster_error.is_none() {
+                            first_cluster_error = Some(format!(
+                                "cluster_decode_err:page={page_idx} cluster={cluster_idx}: {e}"
+                            ));
+                        }
                     }
                 }
             }
         }
     }
     if all_clusters.is_empty() {
-        return None;
+        return fail(NaniteFallbackReason::AllClustersFailedDecode {
+            selected_clusters: selected_keys.len(),
+            first_error: first_cluster_error
+                .unwrap_or_else(|| "cluster_decode_err:no selected cluster was attempted".to_string()),
+        });
     }
     let mut mesh = merge_clusters_to_mesh(&all_clusters);
     mesh.source_cluster_count = total_source_clusters;
@@ -4958,9 +5506,9 @@ where
     mesh.root_pages_decoded = root_pages_parsed;
     mesh.streamable_pages_decoded = decoded_streamable_pages.len();
     if mesh.positions.is_empty() || mesh.indices.is_empty() {
-        None
+        fail(NaniteFallbackReason::ZeroOutputTriangles { decoded_clusters: all_clusters.len() })
     } else {
-        Some(mesh)
+        BudgetedDecodeOutcome { mesh: Some(mesh), reason: None }
     }
 }
 
@@ -4975,18 +5523,42 @@ pub fn decode_static_mesh_nanite_ex(
     static_mesh_ptr: u64,
     target_lod_error: f32,
 ) -> Option<DecodedNaniteMesh> {
-    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)?;
-    if !meta.has_resident_root_data() && !meta.has_resident_streamable_pages() {
-        return None;
+    decode_static_mesh_nanite_ex_diag(reader, exe_base, static_mesh_ptr, target_lod_error).ok()
+}
+
+/// Diagnosed variant of [`decode_static_mesh_nanite_ex`]. Stage 3B.3 fix: the old resident gate
+/// (`has_resident_root_data || has_resident_streamable_pages`) returned `None` before the core
+/// ever consulted `GStreamingManager::PendingPages` staged buffers, so registered meshes whose
+/// CPU `RootData`/`StreamablePages` were released after GPU upload fell straight to
+/// `Lod0Fallback` even when staged leaf pages were sitting in memory. The core's
+/// `fetch_stream_page` already tries resident -> staged -> loader in order, so the gate is now
+/// purely diagnostic: it is only consulted to report `NoResidentPages` when the core (which had
+/// staged/loader fallbacks) still produced nothing.
+pub fn decode_static_mesh_nanite_ex_diag(
+    reader: &impl MemoryReader,
+    exe_base: u64,
+    static_mesh_ptr: u64,
+    target_lod_error: f32,
+) -> Result<DecodedNaniteMesh, NaniteFallbackReason> {
+    let meta = read_static_mesh_nanite_header(reader, static_mesh_ptr)
+        .ok_or_else(|| diagnose_static_mesh_nanite_header(reader, static_mesh_ptr))?;
+    if !meta.has_nanite_data() {
+        return Err(no_nanite_data_reason(&meta));
     }
-    decode_static_mesh_nanite_budgeted(
+    let resident_reason = (!meta.has_resident_root_data() && !meta.has_resident_streamable_pages())
+        .then(|| meta.diagnose_missing_data())
+        .flatten();
+    match decode_static_mesh_nanite_budgeted_diag(
         reader,
         exe_base,
         static_mesh_ptr,
         target_lod_error,
         usize::MAX,
         |_, _| None,
-    )
+    ) {
+        Ok(mesh) => Ok(mesh),
+        Err(reason) => Err(resident_reason.unwrap_or(reason)),
+    }
 }
 
 /// End-to-end live-memory convenience entry point for `ark-renderer-host/src/live/cache_mesh.rs`.
@@ -5000,6 +5572,15 @@ pub fn decode_static_mesh_nanite(
     target_lod_error: f32,
 ) -> Option<DecodedNaniteMesh> {
     decode_static_mesh_nanite_ex(reader, 0, static_mesh_ptr, target_lod_error)
+}
+
+/// Diagnosed variant of [`decode_static_mesh_nanite`] (see [`decode_static_mesh_nanite_ex_diag`]).
+pub fn decode_static_mesh_nanite_diag(
+    reader: &impl MemoryReader,
+    static_mesh_ptr: u64,
+    target_lod_error: f32,
+) -> Result<DecodedNaniteMesh, NaniteFallbackReason> {
+    decode_static_mesh_nanite_ex_diag(reader, 0, static_mesh_ptr, target_lod_error)
 }
 
 // ===========================================================================
@@ -7263,5 +7844,417 @@ mod tests {
         assert_eq!(cut_full.indices.len() / 3, 1_024);
         assert_eq!(cut_full.selected_cluster_count, 16);
         assert_eq!(cut_full.streamable_pages_decoded, 1);
+    }
+
+    // ---------------------------------------------------------------------------
+    // Stage 3B.3: diagnosed fallbacks + gate/attribute tolerance regressions
+    // ---------------------------------------------------------------------------
+
+    fn stage3b3_meta(overrides: &[(&str, u64)]) -> NaniteResourcesMeta {
+        let mut m = NaniteResourcesMeta {
+            render_data_ptr: 0x10_0000,
+            resources_ptr: 0x20_0000,
+            root_data_ptr: 0x30_0000,
+            root_data_len: 65_536,
+            streamable_pages_ptr: 0x40_0000,
+            streamable_pages_data_ptr: 0x50_0000,
+            streamable_pages_size: 65_536,
+            streamable_pages_flags: 0x4000_0000,
+            hierarchy_nodes_ptr: 0,
+            hierarchy_nodes_num: 0,
+            hierarchy_root_offsets_ptr: 0,
+            hierarchy_root_offsets_num: 0,
+            page_streaming_states_ptr: 0x60_0000,
+            page_streaming_states_num: 4,
+            page_dependencies_ptr: 0,
+            page_dependencies_num: 0,
+            page_range_lookup_ptr: 0,
+            page_range_lookup_num: 0,
+            mesh_bounds: NaniteBounds { origin: [0.0; 3], box_extent: [100.0; 3], sphere_radius: 173.2 },
+            num_root_pages: 1,
+            position_precision: 2,
+            normal_precision: 8,
+            tangent_precision: 0,
+            num_input_triangles: 12_000,
+            num_clusters: 96,
+            num_input_vertices: 8_000,
+            num_input_meshes: 1,
+            num_input_texcoords: 1,
+            resource_flags: 0,
+            voxel_materials_mask: 0,
+            runtime_resource_id: 7,
+            hierarchy_offset: 0,
+            root_page_index: 0,
+            num_resident_clusters: 32,
+            persistent_hash: 0x1234_5678,
+        };
+        for &(k, v) in overrides.iter() {
+            match k {
+                "resources_ptr" => m.resources_ptr = v,
+                "root_data_ptr" => m.root_data_ptr = v,
+                "root_data_len" => m.root_data_len = v as u32,
+                "streamable_pages_data_ptr" => m.streamable_pages_data_ptr = v,
+                "streamable_pages_size" => m.streamable_pages_size = v,
+                "streamable_pages_flags" => m.streamable_pages_flags = v as u32,
+                "page_streaming_states_num" => m.page_streaming_states_num = v as u32,
+                "num_root_pages" => m.num_root_pages = v as u32,
+                "runtime_resource_id" => m.runtime_resource_id = v as u32,
+                "num_resident_clusters" => m.num_resident_clusters = v as u32,
+                "resource_flags" => m.resource_flags = v as u32,
+                _ => panic!("unknown stage3b3_meta override {k}"),
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn stage3b3_fallback_reason_codes_are_exact_and_complete() {
+        // (reason, expected snake_case code prefix) — every variant has a distinct code.
+        let cases: Vec<(NaniteFallbackReason, &str)> = vec![
+            (NaniteFallbackReason::StaticMeshPtrOutOfRange { addr: 0x1_0000_0000 }, "static_mesh_ptr_out_of_range"),
+            (NaniteFallbackReason::RenderDataUnreadable { static_mesh_ptr: 0x10_0000 }, "render_data_unreadable"),
+            (NaniteFallbackReason::RenderDataPtrInvalid { render_data_ptr: 0x1_0000_0000 }, "render_data_ptr_invalid"),
+            (NaniteFallbackReason::NaniteResourcesPtrUnreadable { render_data_ptr: 0x10_0000 }, "nanite_resources_ptr_unreadable"),
+            (NaniteFallbackReason::NaniteResourcesPtrNull, "nanite_resources_ptr_null"),
+            (NaniteFallbackReason::NaniteResourcesPtrInvalid { resources_ptr: 0x1_0000_0000 }, "nanite_resources_ptr_invalid"),
+            (NaniteFallbackReason::ResourcesHeaderUnreadable, "nanite_resources_header_unreadable"),
+            (
+                NaniteFallbackReason::NoNaniteData {
+                    page_streaming_states_num: 0, num_root_pages: 0, root_data_len: 0,
+                    streamable_pages_size: 0, num_resident_clusters: 0, runtime_resource_id: u32::MAX, resource_flags: 0,
+                },
+                "no_nanite_data",
+            ),
+            (
+                NaniteFallbackReason::NoResidentPages {
+                    root_data_len: 0, streamable_pages_data_ptr: 0, streamable_pages_size: 0,
+                    streamable_pages_flags: 0x4000_0000, page_streaming_states_num: 4, num_root_pages: 1,
+                    runtime_resource_id: 7, root_page_index: 0, resource_flags: 0,
+                },
+                "no_root_data_or_streamable_pages",
+            ),
+            (
+                NaniteFallbackReason::PageStreamingStatesUnreadable { page_streaming_states_ptr: 0x60_0000, page_streaming_states_num: 4 },
+                "page_streaming_states_unreadable",
+            ),
+            (NaniteFallbackReason::PageStreamingStatesEmpty { page_streaming_states_num: 0 }, "page_streaming_states_empty"),
+            (
+                NaniteFallbackReason::RootPageBytesUnavailable {
+                    page_index: 0, bulk_offset: 0, bulk_size: 0, root_data_len: 0, root_data_ptr: 0,
+                },
+                "root_page_bytes_unavailable",
+            ),
+            (
+                NaniteFallbackReason::StreamablePageBytesUnavailable {
+                    page_index: 1, bulk_offset: 0, bulk_size: 4096, streamable_pages_size: 0,
+                    streamable_pages_data_ptr: 0, streamable_pages_flags: 0x4000_0000,
+                },
+                "streamable_page_bytes_unavailable",
+            ),
+            (NaniteFallbackReason::PageReadFailed { page_index: 2 }, "page_read_failed"),
+            (
+                NaniteFallbackReason::PageHeaderParseFailed {
+                    page_index: 0,
+                    source: NaniteDecodeError::InvalidClusterCount(0),
+                },
+                "invalid_page_header",
+            ),
+            (
+                NaniteFallbackReason::NoPagesParsed {
+                    root_pages_attempted: 1,
+                    streamable_pages_attempted: 3,
+                    first_error: Box::new(NaniteFallbackReason::RootPageBytesUnavailable {
+                        page_index: 0, bulk_offset: 0, bulk_size: 0, root_data_len: 0, root_data_ptr: 0,
+                    }),
+                },
+                "no_pages_parsed",
+            ),
+            (NaniteFallbackReason::NoClustersSelected { parsed_pages: 2 }, "no_clusters_selected"),
+            (
+                NaniteFallbackReason::AllClustersFailedDecode {
+                    selected_clusters: 3,
+                    first_error: "cluster_decode_err:page=0 cluster=0: x".to_string(),
+                },
+                "cluster_decode_err",
+            ),
+            (NaniteFallbackReason::ZeroOutputTriangles { decoded_clusters: 1 }, "zero_output_tris"),
+        ];
+        assert_eq!(cases.len(), 19);
+        let mut codes: Vec<&str> = cases.iter().map(|(r, _)| r.code()).collect();
+        codes.sort();
+        codes.dedup();
+        assert_eq!(codes.len(), 19, "fallback codes must be unique: {codes:?}");
+        for (reason, code) in &cases {
+            assert_eq!(reason.code(), *code, "{reason:?}");
+            assert!(reason.to_string().starts_with(code), "{reason} must start with {code}");
+        }
+        // Bulk flags survive verbatim in the two resident/streamable diagnostics.
+        let no_res = stage3b3_meta(&[
+            ("root_data_len", 0),
+            ("streamable_pages_data_ptr", 0),
+            ("streamable_pages_size", 0),
+            ("streamable_pages_flags", 0x4000_0000),
+        ])
+        .diagnose_missing_data()
+        .unwrap();
+        let s = no_res.to_string();
+        assert!(s.starts_with("no_root_data_or_streamable_pages:"), "{s}");
+        assert!(s.contains("bulk_data_flags_0x40000000"), "{s}");
+        assert!(s.contains("runtime_resource_id=0x00000007"), "{s}");
+    }
+
+    #[test]
+    fn stage3b3_diagnose_missing_data_memory_free_classification() {
+        // Classic / never-streamed mesh -> no_nanite_data with full counts.
+        let classic = stage3b3_meta(&[
+            ("root_data_len", 0),
+            ("streamable_pages_size", 0),
+            ("page_streaming_states_num", 0),
+            ("num_root_pages", 0),
+            ("num_resident_clusters", 0),
+            ("runtime_resource_id", u32::MAX as u64),
+        ]);
+        let r = classic.diagnose_missing_data().unwrap();
+        assert_eq!(r.code(), "no_nanite_data");
+        assert!(r.to_string().contains("runtime_resource_id=0xFFFFFFFF"), "{r}");
+
+        // Null resources ptr collapses to its own code regardless of the other fields.
+        let null_res = stage3b3_meta(&[("resources_ptr", 0)]);
+        assert_eq!(null_res.diagnose_missing_data().unwrap().code(), "nanite_resources_ptr_null");
+
+        // DDC/.ucas-only foliage shape: Nanite claimed, nothing CPU-resident.
+        let ddc_only = stage3b3_meta(&[
+            ("root_data_len", 0),
+            ("streamable_pages_data_ptr", 0),
+            ("streamable_pages_size", 0),
+        ]);
+        assert!(ddc_only.has_nanite_data());
+        let r = ddc_only.diagnose_missing_data().unwrap();
+        assert_eq!(r.code(), "no_root_data_or_streamable_pages");
+        assert!(r.to_string().contains("bulk_data_flags_0x40000000"), "{r}");
+
+        // Healthy resident header diagnoses to None.
+        assert!(stage3b3_meta(&[]).diagnose_missing_data().is_none());
+    }
+
+    #[test]
+    fn stage3b3_diagnosed_decoder_propagates_exact_failures() {
+        const BASE: u64 = 0x10_0000;
+        const EMPTY_MESH: u64 = BASE;
+        let mut mem_bytes = vec![0u8; 0x2000];
+        // Wire EMPTY_MESH -> RenderData -> Nanite::FResources, then leave FResources all-zero
+        // (classic empty mesh) for the first case.
+        let write_at = |buf: &mut [u8], addr: u64, data: &[u8]| {
+            let off = (addr - BASE) as usize;
+            buf[off..off + data.len()].copy_from_slice(data);
+        };
+        const RD: u64 = BASE + 0x200;
+        const RES: u64 = BASE + 0x400;
+        write_at(&mut mem_bytes, EMPTY_MESH + offsets::USTATIC_MESH_RENDER_DATA, &RD.to_le_bytes());
+        write_at(
+            &mut mem_bytes,
+            RD + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &RES.to_le_bytes(),
+        );
+
+        // Case 1: classic empty FResources -> exact no_nanite_data reason (not a bare None).
+        let mem = SliceMemory::new(BASE, &mem_bytes);
+        let err = decode_static_mesh_nanite_diag(&mem, EMPTY_MESH, 0.0).unwrap_err();
+        assert_eq!(err.code(), "no_nanite_data", "{err}");
+
+        // Case 2: header-chain diagnosis pinpoints the first unreadable link.
+        assert_eq!(
+            diagnose_static_mesh_nanite_header(&mem, 0).code(),
+            "static_mesh_ptr_out_of_range"
+        );
+        assert_eq!(
+            diagnose_static_mesh_nanite_header(&mem, EMPTY_MESH).code(),
+            "nanite_resources_header_unreadable"
+        );
+
+        // Case 3: valid chain, but RootData evicted + StreamablePages empty (DDC-only) while
+        // PageStreamingStates claim pages -> exact no_root_data_or_streamable_pages token.
+        const PAGE_STATES: u64 = BASE + 0x1000;
+        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
+        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
+        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
+        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
+        write_at(&mut mem_bytes, RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID, &7u32.to_le_bytes());
+        // StreamablePages bulk flags = 0x40000000 (memory-mapped), size stays 0.
+        let bulk_flags_addr = RES + offsets::FRESOURCES_STREAMABLE_PAGES + offsets::FBULKDATA_FLAGS;
+        write_at(&mut mem_bytes, bulk_flags_addr, &0x4000_0000u32.to_le_bytes());
+        let mem = SliceMemory::new(BASE, &mem_bytes);
+        let meta = read_static_mesh_nanite_header(&mem, EMPTY_MESH).unwrap();
+        assert!(meta.has_nanite_data());
+        assert!(!meta.has_resident_root_data() && !meta.has_resident_streamable_pages());
+        let err = decode_static_mesh_nanite_diag(&mem, EMPTY_MESH, 0.0).unwrap_err();
+        assert_eq!(err.code(), "no_root_data_or_streamable_pages", "{err}");
+        let s = err.to_string();
+        assert!(s.contains("bulk_data_flags_0x40000000"), "{s}");
+        assert!(s.contains("runtime_resource_id=0x00000007"), "{s}");
+        // And the plain Option API still hard-nulls (no behavior change for existing callers).
+        assert!(decode_static_mesh_nanite(&mem, EMPTY_MESH, 0.0).is_none());
+    }
+
+    #[test]
+    fn stage3b3_truncated_attribute_stream_keeps_real_geometry() {
+        // Regression: a legacy cluster whose attribute stream is truncated mid-UV must still
+        // decode positions+indices (smooth normals / synthetic UVs), not hard-error the whole
+        // cluster. Build a valid page, then chop the tail bytes so the attribute bitstream
+        // hits EOF (positions/indices live in earlier streams and stay intact).
+        let page = build_synthetic_nanite_page(
+            false,
+            &[SynthClusterSpec {
+                pos_start: [0, 0, 0],
+                pos_bits: [10, 10, 10],
+                pos_precision: 4,
+                q_positions: vec![[0, 0, 0], [160, 0, 0], [160, 160, 0], [0, 160, 160]],
+                normals: vec![[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]],
+                normal_bits: 9,
+                tangent_angles: None,
+                tangent_bits: 0,
+                uv0_range: UvRange {
+                    min: [0, 0],
+                    gap_start: [1000, 1000],
+                    gap_length: [0, 0],
+                    precision: 8,
+                    num_bits: [9, 9],
+                },
+                q_uv0: vec![[0, 0], [256, 0], [256, 256], [0, 256]],
+                uv1_range: None,
+                q_uv1: None,
+                triangles: vec![[0, 1, 2], [0, 2, 3]],
+                use_strip: false,
+                bits_per_index: 4,
+                lod_error: 0.0,
+                edge_length: 1.0,
+                flags: offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
+                material_encoding: 0,
+                material_table_entries: Vec::new(),
+                extra_uv_channels: Vec::new(),
+            }],
+        );
+        // Sanity: the intact page decodes.
+        let intact = decode_nanite_page(&page, 4, 9, 0.0).expect("intact page must decode");
+        assert_eq!(intact.len(), 1);
+        assert_eq!(intact[0].indices.len(), 6);
+
+        // Truncate the last 4 bytes (tail of the attribute stream incl. its dword padding).
+        let truncated = &page[..page.len() - 4];
+        let decoded = decode_nanite_page(truncated, 4, 9, 0.0)
+            .expect("truncated attribute stream must keep real geometry");
+        assert_eq!(decoded.len(), 1);
+        let cl = &decoded[0];
+        assert_eq!(cl.positions.len(), 4);
+        assert_eq!(cl.indices.len(), 6);
+        assert_eq!(cl.normals.len(), 4);
+        assert!(cl.normals.iter().all(|n| n.iter().all(|c| c.is_finite())));
+        assert_eq!(cl.uv0.len(), 4);
+        assert!(cl.uv0.iter().all(|uv| uv.iter().all(|c| c.is_finite())));
+        assert_eq!(cl.tangents.len(), 4);
+    }
+
+    #[test]
+    fn stage3b3_ex_gate_no_longer_blocks_staged_pages_without_resident_data() {
+        // Regression for the decode_static_mesh_nanite_ex early gate: RootData released after
+        // GPU upload (root_data_len == 0) + StreamablePages empty, but a leaf page staged in
+        // GStreamingManager::PendingPages. Old gate -> immediate None -> Lod0Fallback. New core
+        // fetches the staged page and decodes it.
+        const HIGH_EXE: u64 = 0x0001_0000_0000;
+        const HIGH_SM: u64 = HIGH_EXE + offsets::GSTREAMING_MANAGER_RVA;
+        const MESH: u64 = HIGH_SM + 0x1000;
+        const RENDER_DATA: u64 = HIGH_SM + 0x1200;
+        const NANITE_RES: u64 = HIGH_SM + 0x1400;
+        const PAGE_STATES: u64 = HIGH_SM + 0x1700;
+        const MEM_HANDLE: u64 = HIGH_SM + 0x2500;
+        const PENDING_ARR: u64 = HIGH_SM + 0x2400;
+        const STAGED_PAGE: u64 = HIGH_SM + 0x2600;
+
+        let make_page = |tris: &[[u32; 3]], flags: u32, lod_error: f32| {
+            build_synthetic_nanite_page(
+                true,
+                &[SynthClusterSpec {
+                    pos_start: [0, 0, 0],
+                    pos_bits: [10, 10, 10],
+                    pos_precision: 4,
+                    q_positions: vec![[0, 0, 0], [160, 0, 0], [160, 160, 0], [0, 160, 160]],
+                    normals: vec![[0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0], [0.0, 0.0, 1.0]],
+                    normal_bits: 8,
+                    tangent_angles: None,
+                    tangent_bits: 0,
+                    uv0_range: UvRange {
+                        min: [0, 0],
+                        gap_start: [1000, 1000],
+                        gap_length: [0, 0],
+                        precision: 8,
+                        num_bits: [9, 9],
+                    },
+                    q_uv0: vec![[0, 0], [256, 0], [256, 256], [0, 256]],
+                    uv1_range: None,
+                    q_uv1: None,
+                    triangles: tris.to_vec(),
+                    use_strip: false,
+                    bits_per_index: 4,
+                    lod_error,
+                    edge_length: 1.0,
+                    flags,
+                    material_encoding: 0,
+                    material_table_entries: Vec::new(),
+                    extra_uv_channels: Vec::new(),
+                }],
+            )
+        };
+        let staged_leaf = make_page(
+            &[[0, 1, 2], [0, 2, 3]],
+            offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF | offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
+            0.0,
+        );
+
+        let mut buf = vec![0u8; 0x4000];
+        let write_at = |b: &mut [u8], addr: u64, data: &[u8]| {
+            let off = (addr - HIGH_SM) as usize;
+            b[off..off + data.len()].copy_from_slice(data);
+        };
+        write_at(&mut buf, MESH + offsets::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write_at(&mut buf, RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR, &NANITE_RES.to_le_bytes());
+        // NO RootData bytes written; RootData TArray stays {ptr=0, num=0} (released after upload).
+        write_at(&mut buf, STAGED_PAGE, &staged_leaf);
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8, &2u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12, &2u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION, &4i32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION, &8i32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_RUNTIME_RESOURCE_ID, &9u32.to_le_bytes());
+        write_at(&mut buf, NANITE_RES + offsets::FRESOURCES_ROOT_PAGE_INDEX, &0i32.to_le_bytes());
+        // PageStreamingStates: [0]=root (bulk_size = staged len, unused), [1]=streaming leaf.
+        write_at(&mut buf, PAGE_STATES, &0u32.to_le_bytes());
+        write_at(&mut buf, PAGE_STATES + 4, &(staged_leaf.len() as u32).to_le_bytes());
+        write_at(&mut buf, PAGE_STATES + 8, &((staged_leaf.len() - 52) as u32).to_le_bytes());
+        let s1 = PAGE_STATES + offsets::FPAGE_STREAMING_STATE_STRIDE as u64;
+        write_at(&mut buf, s1, &0u32.to_le_bytes());
+        write_at(&mut buf, s1 + 4, &(staged_leaf.len() as u32).to_le_bytes());
+        write_at(&mut buf, s1 + 8, &((staged_leaf.len() - 52) as u32).to_le_bytes());
+        // GStreamingManager::PendingPages: one staged entry (res_id=9, page=1).
+        write_at(&mut buf, MEM_HANDLE, &STAGED_PAGE.to_le_bytes());
+        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_MEM_HANDLE, &MEM_HANDLE.to_le_bytes());
+        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_RESOURCE_ID, &9u32.to_le_bytes());
+        write_at(&mut buf, PENDING_ARR + offsets::FSM_PENDING_PAGE_INDEX, &1u32.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES, &PENDING_ARR.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES + 8, &1u32.to_le_bytes());
+        write_at(&mut buf, HIGH_SM + offsets::FSM_PENDING_PAGES + 12, &1u32.to_le_bytes());
+
+        let mem = SliceMemory::new(HIGH_SM, &buf);
+        let meta = read_static_mesh_nanite_header(&mem, MESH).unwrap();
+        assert!(meta.has_nanite_data());
+        assert!(!meta.has_resident_root_data() && !meta.has_resident_streamable_pages());
+        // Diagnosed ex must NOT short-circuit on the old resident gate: staged page decodes.
+        let mesh = decode_static_mesh_nanite_ex_diag(&mem, HIGH_EXE, MESH, 0.0)
+            .expect("staged leaf page must decode despite released RootData");
+        assert_eq!(mesh.streamable_pages_decoded, 1);
+        assert_eq!(mesh.indices.len() / 3, 2);
+        // Option wrapper inherits the fix.
+        let mesh2 = decode_static_mesh_nanite_ex(&mem, HIGH_EXE, MESH, 0.0).expect("Option ex must decode staged page");
+        assert_eq!(mesh2.indices.len() / 3, 2);
     }
 }
