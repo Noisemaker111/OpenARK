@@ -49,6 +49,7 @@ enum ComponentKind {
     Landscape,
     LandscapeCollision,
     WaterMesh,
+    WaterBody,
 }
 
 pub struct ComponentClasses {
@@ -155,10 +156,11 @@ impl ComponentClasses {
                 {
                     return Some(ComponentKind::Landscape);
                 }
-                cls if (self.water_mesh != 0 && cls == self.water_mesh)
-                    || (self.water_body != 0 && cls == self.water_body) =>
-                {
+                cls if self.water_mesh != 0 && cls == self.water_mesh => {
                     return Some(ComponentKind::WaterMesh);
+                }
+                cls if self.water_body != 0 && cls == self.water_body => {
+                    return Some(ComponentKind::WaterBody);
                 }
                 cls if cls == self.scene => return Some(ComponentKind::Scene),
                 _ => class = reader.read_u64(class.checked_add(SUPER_STRUCT)?)?,
@@ -545,6 +547,16 @@ pub fn read_sky_atmosphere_truth(
         return None;
     }
     let mem = SliceMemory::new(component, &buf);
+    let layout = CLIENT_98_15_LAYOUT;
+    let visible = mem
+        .read_bool_bitfield(component, layout.scene_b_visible)
+        .unwrap_or(true);
+    let hidden = mem
+        .read_bool_bitfield(component, layout.scene_b_hidden_in_game)
+        .unwrap_or(false);
+    if !visible || hidden {
+        return None;
+    }
     let bottom_radius_km = mem
         .read_f32(component + sky_atmosphere::BOTTOM_RADIUS as u64)
         .filter(|v| v.is_finite() && *v > 0.0)?;
@@ -595,6 +607,16 @@ pub fn read_volumetric_cloud_truth(
         return None;
     }
     let mem = SliceMemory::new(component, &buf);
+    let layout = CLIENT_98_15_LAYOUT;
+    let visible = mem
+        .read_bool_bitfield(component, layout.scene_b_visible)
+        .unwrap_or(true);
+    let hidden = mem
+        .read_bool_bitfield(component, layout.scene_b_hidden_in_game)
+        .unwrap_or(false);
+    if !visible || hidden {
+        return None;
+    }
     let layer_bottom_km = mem
         .read_f32(component + volumetric_cloud::LAYER_BOTTOM_ALTITUDE as u64)
         .filter(|v| v.is_finite() && *v >= 0.0)?;
@@ -628,6 +650,16 @@ pub fn read_exponential_height_fog_truth(
         return None;
     }
     let mem = SliceMemory::new(component, &buf);
+    let layout = CLIENT_98_15_LAYOUT;
+    let visible = mem
+        .read_bool_bitfield(component, layout.scene_b_visible)
+        .unwrap_or(true);
+    let hidden = mem
+        .read_bool_bitfield(component, layout.scene_b_hidden_in_game)
+        .unwrap_or(false);
+    if !visible || hidden {
+        return None;
+    }
     let fog_density = mem
         .read_f32(component + exponential_height_fog::FOG_DENSITY as u64)
         .filter(|v| v.is_finite() && *v >= 0.0)?;
@@ -742,6 +774,8 @@ struct Components {
     skeletal: Vec<SkeletalMeshPod>,
     lights: Vec<LightPod>,
     landscapes: Vec<LandscapeTilePod>,
+    water_mesh_z: Option<f64>,
+    water_body_z: Option<f64>,
     water_level_z: Option<f64>,
     dir_light_ptrs: Vec<u64>,
     sky_light_ptrs: Vec<u64>,
@@ -887,7 +921,7 @@ impl LiveSceneScratch {
             ComponentKind::DirectionalLight => directional_light::CLASS_SIZE,
             ComponentKind::Landscape => layout.landscape_comp_heightmap_texture + 8,
             ComponentKind::LandscapeCollision => 0x770, // HeightfieldRef at +0x768 (0x049CAE9F)
-            ComponentKind::WaterMesh => (water::FAR_DISTANCE_MESH_HEIGHT_WITHOUT_OCEAN + 8)
+            ComponentKind::WaterMesh | ComponentKind::WaterBody => (water::FAR_DISTANCE_MESH_HEIGHT_WITHOUT_OCEAN + 8)
                 .max(layout.water_mesh_far_height + 8),
         };
         let begin = layout.scene_b_visible.byte_offset & !7;
@@ -1013,10 +1047,12 @@ impl LiveSceneScratch {
                 // ULandscapeHeightfieldCollisionComponent::HeightfieldRef at +0x768 (verified at
                 // 0x049CAE9F & 0x049CB3AB in ArkAscended.exe). Chaos::FHeightField stays 100%
                 // CPU-resident in RAM for physics queries even when HeightmapTexture drops CPU mips.
+                // Verified in sdk-client.json: ComponentLayerInfos is +0x6B0 (TArray, 16 B),
+                // SectionBaseX = +0x6C0, SectionBaseY = +0x6C4, CollisionSizeQuads = +0x6C8.
                 const COLLISION_HEIGHTFIELD_REF: u64 = 0x768;
-                const COLLISION_SECTION_BASE_X: u64 = 0x6B8;
-                const COLLISION_SECTION_BASE_Y: u64 = 0x6BC;
-                const COLLISION_SIZE_QUADS: u64 = 0x6C0;
+                const COLLISION_SECTION_BASE_X: u64 = 0x6C0;
+                const COLLISION_SECTION_BASE_Y: u64 = 0x6C4;
+                const COLLISION_SIZE_QUADS: u64 = 0x6C8;
                 let pod = available
                     .then(|| {
                         let hf_ref = fields.read_u64(component + COLLISION_HEIGHTFIELD_REF)?;
@@ -1058,23 +1094,38 @@ impl LiveSceneScratch {
                     _ => {}
                 }
             }
-            ComponentKind::WaterMesh => {
+            ComponentKind::WaterMesh | ComponentKind::WaterBody => {
                 if available {
-                    if let Some(tr) = ex.read_ftransform(
-                        component + layout.scene_component_to_world as u64,
-                    ) {
-                        let z = tr.translation_xyz[2];
-                        if z.is_finite() {
-                            components.water_level_z = Some(z);
+                    let visible = fields
+                        .read_bool_bitfield(component, layout.scene_b_visible)
+                        .unwrap_or(true);
+                    let hidden = fields
+                        .read_bool_bitfield(component, layout.scene_b_hidden_in_game)
+                        .unwrap_or(false);
+                    if visible && !hidden {
+                        let mut z_opt = ex
+                            .read_ftransform(component + layout.scene_component_to_world as u64)
+                            .map(|tr| tr.translation_xyz[2])
+                            .filter(|z| z.is_finite());
+                        if kind == ComponentKind::WaterMesh && z_opt.is_none() {
+                            z_opt = fields
+                                .read_f64(component + layout.water_mesh_far_height as u64)
+                                .filter(|z| z.is_finite());
                         }
-                    }
-                    if components.water_level_z.is_none() {
-                        if let Some(far_h) =
-                            fields.read_f64(component + layout.water_mesh_far_height as u64)
-                        {
-                            if far_h.is_finite() {
-                                components.water_level_z = Some(far_h);
-                            }
+                        if let Some(z) = z_opt {
+                            // Ocean is always the lowest water surface; inland rivers/lakes
+                            // (e.g. -5000 cm) must never overwrite the ocean (-14455.2 cm).
+                            let slot_z = if kind == ComponentKind::WaterMesh {
+                                &mut components.water_mesh_z
+                            } else {
+                                &mut components.water_body_z
+                            };
+                            *slot_z = Some(match *slot_z {
+                                Some(prev) => prev.min(z),
+                                None => z,
+                            });
+                            components.water_level_z =
+                                components.water_mesh_z.or(components.water_body_z);
                         }
                     }
                 }
@@ -1212,6 +1263,8 @@ impl LiveSceneScratch {
         self.components.skeletal.clear();
         self.components.lights.clear();
         self.components.landscapes.clear();
+        self.components.water_mesh_z = None;
+        self.components.water_body_z = None;
         self.components.water_level_z = None;
         self.components.dir_light_ptrs.clear();
         self.components.sky_light_ptrs.clear();
@@ -1290,9 +1343,22 @@ impl LiveSceneScratch {
                     self.components.landscapes.push(latest);
                 }
             }
-            if self.components.water_level_z.is_none() {
-                self.components.water_level_z = level.components.water_level_z;
+            if let Some(z) = level.components.water_mesh_z {
+                self.components.water_mesh_z = Some(match self.components.water_mesh_z {
+                    Some(prev) => prev.min(z),
+                    None => z,
+                });
             }
+            if let Some(z) = level.components.water_body_z {
+                self.components.water_body_z = Some(match self.components.water_body_z {
+                    Some(prev) => prev.min(z),
+                    None => z,
+                });
+            }
+            self.components.water_level_z = self
+                .components
+                .water_mesh_z
+                .or(self.components.water_body_z);
             macro_rules! merge_ptrs {
                 ($field:ident) => {
                     for &ptr in &level.components.$field {
@@ -1391,31 +1457,62 @@ impl LiveSceneScratch {
             }
         }
 
-        // 4. UVolumetricCloudComponent
+        // 4. UVolumetricCloudComponent (prefer visible component with non-zero LayerBottomAltitude)
+        let mut best_cloud: Option<VolumetricCloudTruth> = None;
         for &ptr in &self.components.volumetric_cloud_ptrs {
-            if let Some(cloud) = read_volumetric_cloud_truth(reader, ptr) {
-                out.present_flags |= SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD;
-                out.cloud_bottom_km = cloud.layer_bottom_km;
-                out.cloud_height_km = cloud.layer_height_km;
-                out.cloud_tracing_max_dist_km = cloud.tracing_max_dist_km;
-                out.cloud_planet_radius_km = cloud.planet_radius_km;
-                break;
+            let Some(cloud) = read_volumetric_cloud_truth(reader, ptr) else {
+                continue;
+            };
+            let take = match best_cloud {
+                None => true,
+                Some(prev) => prev.layer_bottom_km <= 0.0 && cloud.layer_bottom_km > 0.0,
+            };
+            if take {
+                best_cloud = Some(cloud);
+                if cloud.layer_bottom_km > 0.0 {
+                    break;
+                }
             }
         }
+        if let Some(cloud) = best_cloud {
+            out.present_flags |= SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD;
+            out.cloud_bottom_km = cloud.layer_bottom_km;
+            out.cloud_height_km = cloud.layer_height_km;
+            out.cloud_tracing_max_dist_km = cloud.tracing_max_dist_km;
+            out.cloud_planet_radius_km = cloud.planet_radius_km;
+        }
 
-        // 5. UExponentialHeightFogComponent
+        // 5. UExponentialHeightFogComponent: prefer visible outdoor atmospheric fog
+        //    (`0.0 < fog_density <= 0.5`) over dense cave/underwater fog volumes (`fog_density > 0.5`).
+        const MAX_OUTDOOR_FOG_DENSITY: f32 = 0.5;
         let mut best_fog: Option<HeightFogTruth> = None;
         for &ptr in &self.components.height_fog_ptrs {
             let Some(fog) = read_exponential_height_fog_truth(reader, ptr) else {
                 continue;
             };
-            if best_fog.is_none_or(|prev| fog.fog_density > prev.fog_density) {
+            if fog.fog_density <= 0.0 {
+                continue;
+            }
+            let fog_outdoor = fog.fog_density <= MAX_OUTDOOR_FOG_DENSITY;
+            let take = match best_fog {
+                None => true,
+                Some(prev) => {
+                    let prev_outdoor = prev.fog_density <= MAX_OUTDOOR_FOG_DENSITY;
+                    match (fog_outdoor, prev_outdoor) {
+                        (true, false) => true,
+                        (false, true) => false,
+                        (true, true) => fog.fog_density > prev.fog_density,
+                        (false, false) => fog.fog_density < prev.fog_density,
+                    }
+                }
+            };
+            if take {
                 best_fog = Some(fog);
             }
         }
         if let Some(fog) = best_fog {
             out.present_flags |= SCENE_LIGHTING_HAS_HEIGHT_FOG;
-            out.fog_density = fog.fog_density;
+            out.fog_density = fog.fog_density.min(MAX_OUTDOOR_FOG_DENSITY);
             out.fog_height_falloff = fog.fog_height_falloff;
             out.fog_max_opacity = fog.fog_max_opacity;
             out.fog_start_distance = fog.start_distance;
@@ -1430,8 +1527,13 @@ impl LiveSceneScratch {
             let Some(pp) = read_post_process_volume_truth(reader, actor) else {
                 continue;
             };
-            if pp.is_water_pp && pp_waterline_z.is_none() {
-                pp_waterline_z = pp.waterline_z;
+            if pp.is_water_pp {
+                if let Some(wz) = pp.waterline_z {
+                    pp_waterline_z = Some(match pp_waterline_z {
+                        Some(prev) => prev.min(wz),
+                        None => wz,
+                    });
+                }
             }
             if !pp.enabled || pp.blend_weight <= 0.0 {
                 continue;
@@ -2167,6 +2269,150 @@ mod tests {
         assert!(!scratch.topology_rebuilt);
         assert!((sub2.scene_lighting.fog_density - 0.042).abs() < 1e-5);
         assert!((sub2.scene_lighting.exposure_ev100 - 0.85).abs() < 1e-4);
+    }
+
+    #[test]
+    fn prefers_ocean_water_mesh_outdoor_fog_and_positive_cloud_bottom() {
+        const BASE: u64 = 0x10_0000;
+        const LEVEL: u64 = BASE + 0x1000;
+        const ACTORS: u64 = BASE + 0x2000;
+        const LEVELS: u64 = BASE + 0x2100;
+        const FAMILY: u64 = BASE + 0x2200;
+        const VIEW: u64 = BASE + 0x3000;
+        const SCENE: u64 = BASE + 0x4000;
+
+        const CLS_CLOUD: u64 = BASE + 0x5000;
+        const CLS_FOG: u64 = BASE + 0x5100;
+        const CLS_WATER_MESH: u64 = BASE + 0x5200;
+        const CLS_WATER_BODY: u64 = BASE + 0x5300;
+
+        const A_CLOUD_ZERO: u64 = BASE + 0x6000;
+        const A_CLOUD_REAL: u64 = BASE + 0x6400;
+        const A_FOG_CAVE: u64 = BASE + 0x6800;
+        const A_FOG_OUTDOOR: u64 = BASE + 0x6C00;
+        const A_OCEAN: u64 = BASE + 0x7000;
+        const A_RIVER: u64 = BASE + 0x7400;
+
+        const C_CLOUD_ZERO: u64 = BASE + 0x8000;
+        const C_CLOUD_REAL: u64 = BASE + 0x9000;
+        const C_FOG_CAVE: u64 = BASE + 0xA000;
+        const C_FOG_OUTDOOR: u64 = BASE + 0xB000;
+        const C_OCEAN: u64 = BASE + 0xC000;
+        const C_RIVER: u64 = BASE + 0xD000;
+
+        let mut mem = vec![0u8; 0x1_0000];
+        let l = CLIENT_98_15_LAYOUT;
+        let write = |buf: &mut [u8], addr: u64, bytes: &[u8]| {
+            let off = (addr - BASE) as usize;
+            buf[off..off + bytes.len()].copy_from_slice(bytes);
+        };
+        let write_f32 = |buf: &mut [u8], addr: u64, v: f32| write(buf, addr, &v.to_le_bytes());
+        let header = |buf: &mut [u8], addr: u64, data: u64, num: u32| {
+            write(buf, addr, &data.to_le_bytes());
+            write(buf, addr + 8, &num.to_le_bytes());
+            write(buf, addr + 12, &num.to_le_bytes());
+        };
+
+        write(&mut mem, BASE + l.world_scene as u64, &SCENE.to_le_bytes());
+        header(&mut mem, BASE + l.world_levels as u64, LEVELS, 1);
+        write(&mut mem, LEVELS, &LEVEL.to_le_bytes());
+        write(&mut mem, LEVEL + l.level_owning_world as u64, &BASE.to_le_bytes());
+
+        // Order deliberately places zero-altitude cloud BEFORE real cloud, cave 1.0 fog BEFORE
+        // outdoor 0.025 fog, and inland river (-5000 cm) AFTER ocean (-14455.2 cm).
+        let actor_list = [
+            A_CLOUD_ZERO,
+            A_CLOUD_REAL,
+            A_FOG_CAVE,
+            A_FOG_OUTDOOR,
+            A_OCEAN,
+            A_RIVER,
+        ];
+        header(&mut mem, LEVEL + l.level_actors as u64, ACTORS, actor_list.len() as u32);
+        for (i, &a) in actor_list.iter().enumerate() {
+            write(&mut mem, ACTORS + (i * 8) as u64, &a.to_le_bytes());
+        }
+        for (actor, comp, cls) in [
+            (A_CLOUD_ZERO, C_CLOUD_ZERO, CLS_CLOUD),
+            (A_CLOUD_REAL, C_CLOUD_REAL, CLS_CLOUD),
+            (A_FOG_CAVE, C_FOG_CAVE, CLS_FOG),
+            (A_FOG_OUTDOOR, C_FOG_OUTDOOR, CLS_FOG),
+            (A_OCEAN, C_OCEAN, CLS_WATER_MESH),
+            (A_RIVER, C_RIVER, CLS_WATER_BODY),
+        ] {
+            write(&mut mem, actor + l.actor_root_component as u64, &comp.to_le_bytes());
+            write(&mut mem, comp + CLASS_PRIVATE, &cls.to_le_bytes());
+            write(
+                &mut mem,
+                comp + l.scene_b_visible.byte_offset as u64,
+                &[l.scene_b_visible.mask],
+            );
+        }
+
+        // Cloud 0 has unset LayerBottomAltitude=0.0; Cloud 1 has 1.5 km.
+        write_f32(&mut mem, C_CLOUD_ZERO + volumetric_cloud::LAYER_BOTTOM_ALTITUDE as u64, 0.0);
+        write_f32(&mut mem, C_CLOUD_ZERO + volumetric_cloud::LAYER_HEIGHT as u64, 2.7);
+        write_f32(&mut mem, C_CLOUD_REAL + volumetric_cloud::LAYER_BOTTOM_ALTITUDE as u64, 1.5);
+        write_f32(&mut mem, C_CLOUD_REAL + volumetric_cloud::LAYER_HEIGHT as u64, 3.0);
+
+        // Fog 0 is cave/underwater density=1.0; Fog 1 is outdoor atmosphere density=0.025.
+        write_f32(&mut mem, C_FOG_CAVE + exponential_height_fog::FOG_DENSITY as u64, 1.0);
+        write_f32(&mut mem, C_FOG_CAVE + exponential_height_fog::FOG_HEIGHT_FALLOFF as u64, 1.0);
+        write_f32(&mut mem, C_FOG_OUTDOOR + exponential_height_fog::FOG_DENSITY as u64, 0.025);
+        write_f32(&mut mem, C_FOG_OUTDOOR + exponential_height_fog::FOG_HEIGHT_FALLOFF as u64, 0.2);
+
+        // Ocean UWaterMeshComponent at -14455.2 cm; inland river UWaterBodyComponent at -5000.0 cm.
+        write(
+            &mut mem,
+            C_OCEAN + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64 + 48,
+            &(-14455.2f64).to_le_bytes(),
+        );
+        write(
+            &mut mem,
+            C_RIVER + scene_component::COMPONENT_TO_WORLD_NON_REFLECTED as u64 + 48,
+            &(-5000.0f64).to_le_bytes(),
+        );
+
+        header(&mut mem, FAMILY + FAMILY_VIEWS, FAMILY + 0x60, 1);
+        write(&mut mem, FAMILY + 0x60, &VIEW.to_le_bytes());
+        write(&mut mem, FAMILY + FAMILY_SCENE, &SCENE.to_le_bytes());
+        for offset in [0, 40, VIEW_MATRIX + 120] {
+            write(&mut mem, VIEW + VIEW_MATRICES + offset, &1.0f64.to_le_bytes());
+        }
+
+        let classes = ComponentClasses {
+            exe_base: 0,
+            scene: 0,
+            statics: 0,
+            ism: 0,
+            skeletal: 0,
+            light: 0,
+            directional_light: 0,
+            sky_light: 0,
+            sky_atmosphere: 0,
+            volumetric_cloud: CLS_CLOUD,
+            exponential_height_fog: CLS_FOG,
+            post_process_volume: 0,
+            landscape: 0,
+            landscape_collision: 0,
+            water_mesh: CLS_WATER_MESH,
+            water_body: CLS_WATER_BODY,
+            shooter_character: 0,
+        };
+
+        let mut scratch = LiveSceneScratch::default();
+        let sub = loop {
+            match scratch.capture(&SliceMemory::new(BASE, &mem), &classes, BASE, FAMILY) {
+                Ok(sub) => break sub,
+                Err("discovering_scene") => continue,
+                Err(e) => panic!("unexpected capture error: {e}"),
+            }
+        };
+
+        let sl = sub.scene_lighting;
+        assert!((sl.cloud_bottom_km - 1.5).abs() < 1e-4, "positive cloud_bottom_km must beat 0.0");
+        assert!((sl.fog_density - 0.025).abs() < 1e-5, "outdoor fog 0.025 must beat cave fog 1.0");
+        assert!((sl.water_level_z - (-14455.2)).abs() < 0.1, "ocean -14455.2 must beat river -5000.0");
     }
 
     #[cfg(windows)]
