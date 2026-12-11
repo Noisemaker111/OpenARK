@@ -45,6 +45,7 @@ const DEFAULT_REPORT = join(RUNS_DIR, "parity-report.json");
 const DEFAULT_BASELINE = join(RUNS_DIR, "parity-baseline.json");
 const PERF_JSONL = join(RUNS_DIR, "devloop-perf.jsonl");
 const DEFAULT_WGSL = join(REPO, "crates/ark-vk-renderer/src/live.wgsl");
+const DEFAULT_CLOUDS_WGSL = join(REPO, "crates/ark-vk-renderer/src/live/volumetric_clouds.wgsl");
 const FAST_REPLAY_BIN = join(REPO, "crates/ark-renderer-host/target/fast/ark_vk_replay.exe");
 const WORKSPACE_RELEASE_REPLAY_BIN = join(REPO, "target/release/ark_vk_replay.exe");
 const WORKSPACE_FAST_REPLAY_BIN = join(REPO, "target/fast/ark_vk_replay.exe");
@@ -1026,6 +1027,7 @@ function cmdOnce(args: string[]): number {
   const scene = resolveSceneBin(opt("--scene"));
   const refPng = resolveRefPng(opt("--ref"));
   const wgsl = resolve(REPO, opt("--wgsl") ?? DEFAULT_WGSL);
+  const cloudsWgsl = opt("--clouds-wgsl") ? resolve(REPO, opt("--clouds-wgsl")!) : DEFAULT_CLOUDS_WGSL;
   const framesRaw = opt("--frames");
   const frames = framesRaw !== undefined && Number.isFinite(Number(framesRaw)) && Number(framesRaw) >= 2
     ? Math.floor(Number(framesRaw))
@@ -1045,6 +1047,7 @@ function cmdOnce(args: string[]): number {
     replayBin,
     "--scene", scene,
     "--wgsl", wgsl,
+    ...(existsSync(cloudsWgsl) && opt("--clouds-wgsl") ? ["--clouds-wgsl", cloudsWgsl] : []),
     "--frames", String(frames),
     "--json-out", parityJson,
     "--out", vulkanPng,
