@@ -446,6 +446,66 @@ impl ExportedD3d11Surface {
             extra_flags,
         )
     }
+
+    /// Raw exported Win32 NT shared handle (`IDXGIResource1::CreateSharedHandle`).
+    #[inline]
+    pub const fn shared_handle_u64(&self) -> u64 {
+        self.handle.as_raw_u64()
+    }
+
+    /// Value snapshot of this exported surface as a real-shader pass resource
+    /// reference (see [`D3d11SharedResourceRef`]).
+    pub fn shared_resource_ref(&self) -> D3d11SharedResourceRef {
+        D3d11SharedResourceRef {
+            kind: D3d11SharedKind::Texture2d,
+            handle_u64: self.handle.as_raw_u64(),
+            adapter_luid: self.adapter_luid,
+            resize_epoch: self.resize_epoch,
+            width: self.width,
+            height: self.height,
+            dxgi_format: self.format.as_dxgi(),
+            size_bytes: u64::from(self.width) * u64::from(self.height) * 4,
+        }
+    }
+}
+
+/// Kind of D3D11 resource behind a [`D3d11SharedResourceRef`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum D3d11SharedKind {
+    Texture2d,
+    Buffer,
+}
+
+/// Copyable snapshot of a real exported D3D11 shared resource (NT handle +
+/// adapter LUID + geometry) consumed by the ASE real-shader coordinator to
+/// build `'ARKV'` import descriptors. A reference is usable only when
+/// [`D3d11SharedResourceRef::is_valid`] — non-zero handle and non-zero LUID —
+/// which is the Zero-TDR precondition for any Vulkan pass submission.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct D3d11SharedResourceRef {
+    pub kind: D3d11SharedKind,
+    /// Exported Win32 NT shared handle (`HANDLE` as `u64`); `0` = unshared.
+    pub handle_u64: u64,
+    pub adapter_luid: AdapterLuid,
+    pub resize_epoch: u64,
+    pub width: u32,
+    pub height: u32,
+    /// `DXGI_FORMAT` numeric value (`0` for buffers).
+    pub dxgi_format: u32,
+    /// Buffer byte size, or texture byte estimate for textures.
+    pub size_bytes: u64,
+}
+
+impl D3d11SharedResourceRef {
+    #[inline]
+    pub const fn is_valid(&self) -> bool {
+        self.handle_u64 != 0 && !self.adapter_luid.is_zero()
+    }
+
+    #[inline]
+    pub const fn is_texture(&self) -> bool {
+        matches!(self.kind, D3d11SharedKind::Texture2d)
+    }
 }
 
 /// Pure offline state machine enforcing `D3D11 key 0 -> release 1 -> Vulkan key 1 -> release 0`.
@@ -1460,6 +1520,31 @@ impl AseFrameReceipt {
             self.fallback_reason,
         )
     }
+
+    /// Compact JSON object for this frame receipt, embedded in ASE real-shader
+    /// `pass_receipts.json` to correlate Vulkan pass execution with the
+    /// synchronized `DirectD3d11BeforeSlate` presentation proof.
+    pub fn pass_receipt_json(&self) -> String {
+        format!(
+            "{{\"frame_index\":{},\"present_mode\":\"{}\",\"backbuffer_ptr\":{},\"backbuffer_generation\":{},\"backbuffer_epoch\":{},\"backbuffer_width\":{},\"backbuffer_height\":{},\"backbuffer_format\":{},\"vulkan_status\":\"{}\",\"native_ue4_3d_skipped\":{},\"copy_before_slate_executed\":{},\"keyed_mutex_synced\":{},\"present_outcome\":\"{:?}\",\"present_hresult\":{},\"fallback_reason\":\"{:?}\",\"verified_cutover\":{}}}",
+            self.frame_index,
+            self.present_mode,
+            self.backbuffer.resource_ptr,
+            self.backbuffer.generation,
+            self.backbuffer.resize_epoch,
+            self.backbuffer.width,
+            self.backbuffer.height,
+            self.backbuffer.dxgi_format,
+            self.vulkan_status,
+            self.native_ue4_3d_skipped,
+            self.copy_before_slate_executed,
+            self.keyed_mutex_synced,
+            self.present_outcome,
+            self.present_hresult,
+            self.fallback_reason,
+            self.is_verified_cutover(),
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -1922,6 +2007,21 @@ impl SharedVulkanSceneSurface {
         self.handle.as_raw_u64()
     }
 
+    /// Value snapshot of this shared surface as a real-shader pass resource
+    /// reference (see [`D3d11SharedResourceRef`]).
+    pub fn shared_resource_ref(&self) -> D3d11SharedResourceRef {
+        D3d11SharedResourceRef {
+            kind: D3d11SharedKind::Texture2d,
+            handle_u64: self.handle.as_raw_u64(),
+            adapter_luid: self.adapter_luid,
+            resize_epoch: self.resize_epoch,
+            width: self.width,
+            height: self.height,
+            dxgi_format: self.format.as_dxgi(),
+            size_bytes: u64::from(self.width) * u64::from(self.height) * 4,
+        }
+    }
+
     #[inline]
     pub const fn matches_backbuffer(&self, bb: &AcquiredBackbufferIdentity) -> bool {
         bb.is_valid()
@@ -2105,6 +2205,28 @@ impl SharedTextureHandle {
     #[inline]
     pub fn raw(&self) -> HANDLE {
         self.handle.as_raw_handle()
+    }
+
+    /// Raw exported Win32 NT shared handle (`IDXGIResource1::CreateSharedHandle`).
+    #[inline]
+    pub fn shared_handle_u64(&self) -> u64 {
+        self.handle.as_raw_u64()
+    }
+
+    /// Value snapshot as a real-shader pass resource reference. This scaffold
+    /// does not track the adapter LUID, so the caller supplies the verified
+    /// D3D11 adapter LUID (see [`D3d11SharedResourceRef`]).
+    pub fn shared_resource_ref_with_luid(&self, adapter_luid: AdapterLuid) -> D3d11SharedResourceRef {
+        D3d11SharedResourceRef {
+            kind: D3d11SharedKind::Texture2d,
+            handle_u64: self.handle.as_raw_u64(),
+            adapter_luid,
+            resize_epoch: self.resize_epoch,
+            width: self.width,
+            height: self.height,
+            dxgi_format: self.dxgi_format,
+            size_bytes: u64::from(self.width) * u64::from(self.height) * 4,
+        }
     }
 
     #[inline]

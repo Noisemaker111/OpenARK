@@ -10,11 +10,16 @@
 //! - [`extract`]: Guarded `MemoryReader`, PDB-driven UE 4.5 scene & lighting extractor, and incremental cache.
 //! - [`d3d11_interop`]: D3D11 shared-handle Slate export (`IDXGIResource1` + `IDXGIKeyedMutex`),
 //!   lock-free `Present`/`ResizeBuffers` state machine, and fail-closed `AseSwapChainCoordinator`.
+//! - [`real_shader`]: Opt-in ASE real-shader bridge to the shared `'ARKV'` ABI v2 Vulkan pass
+//!   runner (`ARK_REAL_SHADER_CUTOVER=1` / `-arkrealshader`; DXBC -> SPIR-V via the `dxbc` crate,
+//!   Zero-TDR fail-closed resource gate, `pass_receipts.json`). Independent of and alongside the
+//!   `DirectD3d11BeforeSlate` handoff above, which remains untouched.
 //! - [`snapshot`]: Offline binary world snapshot capture (`ARK_RENDERER_SNAPSHOT_OUT`) & replay.
 
 pub mod abi;
 pub mod d3d11_interop;
 pub mod extract;
+pub mod real_shader;
 pub mod snapshot;
 
 pub use abi::*;
@@ -1078,8 +1083,15 @@ pub fn install() {
         });
     }
     INSTALLED.store(true, Ordering::Release);
+
+    // Opt-in ASE real-shader bridge to the shared 'ARKV' v2 Vulkan pass runner.
+    // Independent of DirectD3d11BeforeSlate above (untouched); zero-overhead
+    // no-op unless ARK_REAL_SHADER_CUTOVER=1 / -arkrealshader is set, and
+    // fail-closed to stock D3D11 on any DLL/ABI error.
+    let real_shader_armed = real_shader::attach_from_env(&dir);
+
     crate::log(&format!(
-        "host_bridge: active (EngineFlavor::AseUe45={}, ABI={}, host_mode={host_mode}, present_mode={initial_present_mode}, cutover_armed={cutover_armed}, slate_hooked={}, arkp_export={has_ase_parity}, parity_audit={has_parity_audit}, dll={}, hooks={}, snapshot_armed={})",
+        "host_bridge: active (EngineFlavor::AseUe45={}, ABI={}, host_mode={host_mode}, present_mode={initial_present_mode}, cutover_armed={cutover_armed}, real_shader_armed={real_shader_armed}, slate_hooked={}, arkp_export={has_ase_parity}, parity_audit={has_parity_audit}, dll={}, hooks={}, snapshot_armed={})",
         ASE_ENGINE_FLAVOR,
         HOST_ABI_VERSION,
         SLATE_HOOKED.load(Ordering::Acquire),
@@ -1095,6 +1107,9 @@ pub fn on_deactivate() {
     if !INSTALLED.swap(false, Ordering::AcqRel) {
         return;
     }
+    // Flush ASE real-shader receipts, evict imported resources, and destroy
+    // the 'ARKV' pipeline before the swapchain/host teardown below.
+    real_shader::detach_global();
     SWAPCHAIN_HOOKED.store(false, Ordering::Release);
     SLATE_HOOKED.store(false, Ordering::Release);
     if let Ok(mut guard) = RUNTIME.lock() {
