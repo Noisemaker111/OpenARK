@@ -11,6 +11,112 @@ pub const MAX_TRACKED_SAMPLERS: usize = 4_096;
 pub const MAX_PASS_ROOT_BINDINGS: usize = 128;
 /// `D3D12_HEAP_FLAG_SHARED` (`0x1`) bit required for zero-copy `ID3D12Device::CreateSharedHandle`.
 pub const D3D12_HEAP_FLAG_SHARED_BIT: u32 = 0x1;
+/// `D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER` (`0x2`): incompatible with plain shared export.
+pub const D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT: u32 = 0x2;
+/// `D3D12_HEAP_FLAG_DENY_BUFFERS` (`0x4`).
+pub const D3D12_HEAP_FLAG_DENY_BUFFERS_BIT: u32 = 0x4;
+/// `D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS` (`0x8`).
+pub const D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT: u32 = 0x8;
+/// `D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES` (`0x20`).
+pub const D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT: u32 = 0x20;
+/// `D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES` (`0x40`).
+pub const D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT: u32 = 0x40;
+/// `D3D12_HEAP_TYPE_DEFAULT` (`1`): the only heap type eligible for shared promotion.
+pub const D3D12_HEAP_TYPE_DEFAULT: u32 = 1;
+/// `D3D12_HEAP_TYPE_UPLOAD` (`2`): CPU-visible upload heaps are never promoted.
+pub const D3D12_HEAP_TYPE_UPLOAD: u32 = 2;
+/// `D3D12_HEAP_TYPE_READBACK` (`3`): CPU-visible readback heaps are never promoted.
+pub const D3D12_HEAP_TYPE_READBACK: u32 = 3;
+/// `D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET` (`0x1`).
+pub const D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT: u32 = 0x1;
+/// `D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL` (`0x2`).
+pub const D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT: u32 = 0x2;
+
+/// Pure eligibility predicate for opt-in `D3D12_HEAP_FLAG_SHARED` promotion.
+///
+/// Eligible only for `DEFAULT`-heap, non-MSAA (`sample_count` 0 or 1) `BUFFER` /
+/// `TEXTURE2D` resources that are not already shared and whose existing heap flags do
+/// not conflict with the resource kind (cross-adapter sharing, or `DENY_*` /
+/// `ALLOW_ONLY_BUFFERS` restrictions that the promoted allocation would violate).
+pub fn should_promote_shared_heap(
+    heap_type: Option<u32>,
+    heap_flags: u32,
+    dimension: ResourceDimension,
+    sample_count: u32,
+    resource_flags: u32,
+) -> bool {
+    if heap_type != Some(D3D12_HEAP_TYPE_DEFAULT) {
+        return false;
+    }
+    if (heap_flags & D3D12_HEAP_FLAG_SHARED_BIT) != 0 {
+        return false; // already shared; nothing to promote
+    }
+    if (heap_flags & D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT) != 0 {
+        return false;
+    }
+    if sample_count > 1 {
+        return false; // MSAA resources are never promoted (HW interop rejects them)
+    }
+    match dimension {
+        ResourceDimension::Buffer => {
+            (heap_flags & D3D12_HEAP_FLAG_DENY_BUFFERS_BIT) == 0
+        }
+        ResourceDimension::Texture2D => {
+            if (heap_flags & D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT) != 0 {
+                return false;
+            }
+            let is_rt_ds = (resource_flags
+                & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT
+                    | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT))
+                != 0;
+            if is_rt_ds {
+                (heap_flags & D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT) == 0
+            } else {
+                (heap_flags & D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT) == 0
+            }
+        }
+        _ => false,
+    }
+}
+
+/// Returns `Some(heap_flags | SHARED)` when promotion is eligible, else `None`.
+#[inline]
+pub fn promoted_shared_heap_flags(
+    heap_type: Option<u32>,
+    heap_flags: u32,
+    dimension: ResourceDimension,
+    sample_count: u32,
+    resource_flags: u32,
+) -> Option<u32> {
+    if should_promote_shared_heap(heap_type, heap_flags, dimension, sample_count, resource_flags) {
+        Some(heap_flags | D3D12_HEAP_FLAG_SHARED_BIT)
+    } else {
+        None
+    }
+}
+
+/// Heap-level eligibility for `ID3D12Device::CreateHeap` promotion: a `DEFAULT` heap
+/// whose flags do not already request cross-adapter sharing. Per-resource promotion
+/// inside such a heap is already covered by the heap flag, so placed resources
+/// inherit `D3D12_HEAP_FLAG_SHARED` through `query_heap_flags`.
+#[inline]
+pub const fn should_promote_shared_heap_desc(heap_type: u32, heap_flags: u32) -> bool {
+    heap_type == D3D12_HEAP_TYPE_DEFAULT
+        && (heap_flags & (D3D12_HEAP_FLAG_SHARED_BIT | D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT)) == 0
+}
+
+/// Fail-safe two-attempt allocation helper: run `promoted` first; on error immediately
+/// run `fallback` (the unmodified-flags attempt) so an allocation can never fail
+/// solely because promotion was requested. Returns `(result, used_fallback)`.
+pub fn try_promoted_then_fallback<T, E>(
+    promoted: impl FnOnce() -> Result<T, E>,
+    fallback: impl FnOnce() -> Result<T, E>,
+) -> (Result<T, E>, bool) {
+    match promoted() {
+        Ok(v) => (Ok(v), false),
+        Err(_) => (fallback(), true),
+    }
+}
 
 // =============================================================================
 // 1. Pass Filter (`ASA_CAPTURE_PASS_FILTER`)
@@ -1166,5 +1272,94 @@ mod tests {
         assert_eq!(comp_summary.root_bindings[0].kind, RootBindKind::ComputeSrv);
         assert!(comp_summary.vertex_buffers.is_empty());
         assert!(comp_summary.index_buffer.is_none());
+    }
+
+    #[test]
+    fn should_promote_shared_heap_accepts_default_buffers_and_2d_rts_only() {
+        // Buffers and non-MSAA 2D textures (RT/DSV or plain sampled) on DEFAULT heaps.
+        assert!(should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Buffer, 1, 0));
+        assert!(should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Buffer, 0, 0));
+        assert!(should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture2D, 1,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
+        ));
+        assert!(should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture2D, 1,
+            D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT,
+        ));
+        assert!(should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture2D, 1, 0));
+        // DENY_NON_RT_DS_TEXTURES does not block an RT texture; ALLOW_ONLY_BUFFERS blocks buffers' textures only when set.
+        assert!(should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT,
+            ResourceDimension::Texture2D, 1, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
+        ));
+        assert_eq!(
+            promoted_shared_heap_flags(Some(D3D12_HEAP_TYPE_DEFAULT), 0x10, ResourceDimension::Buffer, 1, 0),
+            Some(0x10 | D3D12_HEAP_FLAG_SHARED_BIT),
+        );
+    }
+
+    #[test]
+    fn should_promote_shared_heap_rejects_msaa_upload_readback_and_conflicts() {
+        // MSAA rejection.
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture2D, 4, 1));
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Buffer, 2, 0));
+        // Upload / Readback / Custom / unknown heap rejection.
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_UPLOAD), 0, ResourceDimension::Buffer, 1, 0));
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_READBACK), 0, ResourceDimension::Texture2D, 1, 1));
+        assert!(!should_promote_shared_heap(Some(4), 0, ResourceDimension::Buffer, 1, 0));
+        assert!(!should_promote_shared_heap(None, 0, ResourceDimension::Buffer, 1, 0));
+        // Already shared / cross-adapter rejection (no double-promotion).
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_SHARED_BIT, ResourceDimension::Buffer, 1, 0));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT),
+            D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT,
+            ResourceDimension::Texture2D, 1, 1,
+        ));
+        // DENY_* / ALLOW_ONLY_BUFFERS conflicts.
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_DENY_BUFFERS_BIT, ResourceDimension::Buffer, 1, 0));
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT, ResourceDimension::Texture2D, 1, 0));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT,
+            ResourceDimension::Texture2D, 1, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
+        ));
+        assert!(!should_promote_shared_heap(
+            Some(D3D12_HEAP_TYPE_DEFAULT), D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT,
+            ResourceDimension::Texture2D, 1, 0,
+        ));
+        // Non-buffer/non-2D dimensions.
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture1D, 1, 0));
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Texture3D, 1, 0));
+        assert!(!should_promote_shared_heap(Some(D3D12_HEAP_TYPE_DEFAULT), 0, ResourceDimension::Unknown, 1, 0));
+        assert_eq!(promoted_shared_heap_flags(Some(D3D12_HEAP_TYPE_UPLOAD), 0, ResourceDimension::Buffer, 1, 0), None);
+        // Heap-desc predicate mirrors the same DEFAULT-only rule.
+        assert!(should_promote_shared_heap_desc(D3D12_HEAP_TYPE_DEFAULT, 0));
+        assert!(!should_promote_shared_heap_desc(D3D12_HEAP_TYPE_UPLOAD, 0));
+        assert!(!should_promote_shared_heap_desc(D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_FLAG_SHARED_BIT));
+        assert!(!should_promote_shared_heap_desc(D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT));
+    }
+
+    #[test]
+    fn promoted_then_fallback_retries_with_original_on_error() {
+        // Promoted attempt succeeds: fallback never runs.
+        let (res, used_fb) = try_promoted_then_fallback(|| Ok::<u32, i32>(7), || panic!("fallback must not run"));
+        assert_eq!(res, Ok(7));
+        assert!(!used_fb);
+        // Promoted attempt fails: fallback runs exactly once with the original flags.
+        let mut calls = 0u32;
+        let (res, used_fb) = try_promoted_then_fallback(
+            || Err::<u32, i32>(-1),
+            || {
+                calls += 1;
+                Ok(9)
+            },
+        );
+        assert_eq!(res, Ok(9));
+        assert!(used_fb);
+        assert_eq!(calls, 1);
+        // Both fail: error propagates (caller sees the fallback/original error, never a promotion-only failure).
+        let (res, used_fb) = try_promoted_then_fallback(|| Err::<u32, i32>(-1), || Err(-2));
+        assert_eq!(res, Err(-2));
+        assert!(used_fb);
     }
 }

@@ -44,10 +44,16 @@ pub use pso_stream::{
     decode_pipeline_state_stream, subobject_type,
 };
 pub use resources::{
-    CmdListBindings, DescriptorViewKind, DescriptorViewRecord, IndexBufferBinding,
-    MAX_PASS_ROOT_BINDINGS, MAX_TRACKED_RESOURCES, MAX_TRACKED_SAMPLERS, PassBindingSummary,
-    PassFilter, ResourceDescRecord, ResourceDimension, ResourceOrigin, ResourceRegistry,
-    RootBindKind, RootBindingRecord, SamplerDescRecord, VertexBufferBinding,
+    CmdListBindings, D3D12_HEAP_FLAG_DENY_BUFFERS_BIT, D3D12_HEAP_FLAG_DENY_NON_RT_DS_TEXTURES_BIT,
+    D3D12_HEAP_FLAG_DENY_RT_DS_TEXTURES_BIT, D3D12_HEAP_FLAG_SHARED_BIT,
+    D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER_BIT, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT,
+    D3D12_HEAP_TYPE_DEFAULT, D3D12_HEAP_TYPE_READBACK, D3D12_HEAP_TYPE_UPLOAD,
+    D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL_BIT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET_BIT,
+    DescriptorViewKind, DescriptorViewRecord, IndexBufferBinding, MAX_PASS_ROOT_BINDINGS,
+    MAX_TRACKED_RESOURCES, MAX_TRACKED_SAMPLERS, PassBindingSummary, PassFilter, ResourceDescRecord,
+    ResourceDimension, ResourceOrigin, ResourceRegistry, RootBindKind, RootBindingRecord,
+    SamplerDescRecord, VertexBufferBinding, promoted_shared_heap_flags, should_promote_shared_heap,
+    should_promote_shared_heap_desc, try_promoted_then_fallback,
 };
 
 /// Opt-in environment flag enabling D3D12 shader/PSO/pass capture (must be `"1"`).
@@ -539,6 +545,116 @@ pub enum ClVtableHookPlan {
     SkipAlreadyHooked,
     /// Patch any remaining slots, then record the vtable seen (once).
     HookRemaining,
+}
+
+/// Whole-instruction prologue prefix selected for an early `D3D12CreateDevice` detour:
+/// total length plus the single RIP-relative displacement (if any) inside the prefix so the
+/// loader can relocate it in the trampoline (`hook_detour_rip`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProloguePrefix {
+    pub len: usize,
+    pub rip_disp_off: Option<usize>,
+    pub rip_insn_end: Option<usize>,
+}
+
+/// Decodes a minimal x64 MSVC prologue subset (REX-prefixed mov/lea/sub/add, push/pop)
+/// from the live `D3D12CreateDevice` bytes and returns the shortest whole-instruction
+/// prefix of at least 14 bytes, or `None` when an unsupported instruction (or a second
+/// RIP-relative reference) appears first — the caller then skips the early hook entirely
+/// and keeps the `PresentChecked` fallback path. Pure and offline-testable.
+pub fn d3d12_create_device_prologue_prefix(bytes: &[u8]) -> Option<ProloguePrefix> {
+    fn modrm_len(bytes: &[u8], modrm_pos: usize, insn_start: usize, rip: &mut Option<(usize, usize)>) -> Option<usize> {
+        let modrm = *bytes.get(modrm_pos)?;
+        let mode = modrm >> 6;
+        let rm = modrm & 0x7;
+        let mut i = modrm_pos + 1;
+        let mut sib_base: Option<u8> = None;
+        if rm == 4 && mode != 3 {
+            let sib = *bytes.get(i)?;
+            sib_base = Some(sib & 0x7);
+            i += 1;
+        }
+        match mode {
+            3 => {}
+            0 => {
+                if rm == 5 {
+                    if rip.is_some() {
+                        return None;
+                    }
+                    *rip = Some((i, i + 4));
+                    i += 4;
+                } else if sib_base == Some(5) {
+                    i += 4;
+                }
+            }
+            1 => i += 1,
+            _ => i += 4,
+        }
+        let _ = insn_start;
+        if i > bytes.len() {
+            None
+        } else {
+            Some(i)
+        }
+    }
+
+    let mut pos = 0usize;
+    let mut rip: Option<(usize, usize)> = None;
+    while pos < 14 {
+        let start = pos;
+        let b = *bytes.get(pos)?;
+        let next = if (0x40..=0x4F).contains(&b) {
+            let op = *bytes.get(pos + 1)?;
+            if (0x50..=0x5F).contains(&op) {
+                pos + 2
+            } else {
+                match op {
+                    0x88 | 0x89 | 0x8A | 0x8B | 0x8D | 0x3B | 0xFF => {
+                        let mut r = rip;
+                        let end = modrm_len(bytes, pos + 2, start, &mut r)?;
+                        rip = r;
+                        end
+                    }
+                    0x83 => {
+                        let mut r = rip;
+                        let end = modrm_len(bytes, pos + 2, start, &mut r)? + 1;
+                        rip = r;
+                        if end > bytes.len() {
+                            return None;
+                        }
+                        end
+                    }
+                    0x81 | 0xC7 => {
+                        let mut r = rip;
+                        let end = modrm_len(bytes, pos + 2, start, &mut r)? + 4;
+                        rip = r;
+                        if end > bytes.len() {
+                            return None;
+                        }
+                        end
+                    }
+                    0x90 => pos + 2,
+                    _ => return None,
+                }
+            }
+        } else if (0x50..=0x5F).contains(&b) || b == 0x90 {
+            pos + 1
+        } else {
+            return None;
+        };
+        if next <= pos || next > bytes.len() {
+            return None;
+        }
+        pos = next;
+    }
+    if pos == 0 || pos > 24 {
+        return None;
+    }
+    Some(ProloguePrefix {
+        len: pos,
+        rip_disp_off: rip.map(|(d, _)| d),
+        rip_insn_end: rip.map(|(_, e)| e),
+    })
 }
 
 /// Pure fast-path decision combining the seen set with the live-slot verification that guards
@@ -1574,6 +1690,34 @@ pub fn detach() {
 mod tests {
     use super::container::test_helpers::{build_dxbc_container, build_dxil_part};
     use super::*;
+
+    #[test]
+    fn create_device_prologue_prefix_walks_system_d3d12_bytes_and_rip_rel() {
+        // Real `D3D12CreateDevice` prologue prefix (system d3d12.dll, Win11):
+        // mov [rsp+8],rbx (5) mov [rsp+0x10],rsi (5) mov [rsp+0x18],rdi (5) -> 15 >= 14.
+        let sys = [
+            0x48, 0x89, 0x5C, 0x24, 0x08, 0x48, 0x89, 0x6C, 0x24, 0x10, 0x48, 0x89, 0x74, 0x24,
+            0x18, 0x57, 0x48, 0x83, 0xEC, 0x30,
+        ];
+        let p = d3d12_create_device_prologue_prefix(&sys).expect("system prefix");
+        assert_eq!(p.len, 15);
+        assert_eq!(p.rip_disp_off, None);
+        assert_eq!(p.rip_insn_end, None);
+
+        // push rbx; push rdi; sub rsp,0x58; mov rax,[rip+0x10] -> len 14, RIP at 9..13.
+        let rip_bytes = [
+            0x53, 0x57, 0x48, 0x83, 0xEC, 0x58, 0x48, 0x8B, 0x05, 0x10, 0x00, 0x00, 0x00, 0x90,
+        ];
+        let p2 = d3d12_create_device_prologue_prefix(&rip_bytes).expect("rip prefix");
+        assert_eq!(p2.len, 14);
+        assert_eq!(p2.rip_disp_off, Some(9));
+        assert_eq!(p2.rip_insn_end, Some(13));
+
+        // Unsupported first instruction / truncated input fail closed.
+        assert_eq!(d3d12_create_device_prologue_prefix(&[0xE8, 0, 0, 0, 0]), None);
+        assert_eq!(d3d12_create_device_prologue_prefix(&[0x48, 0x89]), None);
+        assert_eq!(d3d12_create_device_prologue_prefix(&[]), None);
+    }
 
     #[test]
     fn opt_in_config_defaults_off_and_parses_env_and_aliases() {

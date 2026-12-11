@@ -61,6 +61,13 @@ pub const ENV_REAL_SHADER_SHADOW_MODE: &str = "ASA_REAL_SHADER_SHADOW_MODE";
 pub const ENV_REAL_SHADER_MAX_SHADOW_PASSES: &str = "ASA_REAL_SHADER_MAX_SHADOW_PASSES";
 /// Optional consecutive `world_active` Present frames required before auto-promoting shadow passes (default `30`).
 pub const ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES: &str = "ASA_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES";
+/// Opt-in safe `D3D12_HEAP_FLAG_SHARED` promotion for DEFAULT-heap committed resources and
+/// heaps (strictly `"1"`; honored only while real-shader cutover is active, with fail-safe
+/// retry using the original flags so no allocation can fail from promotion alone).
+pub const ENV_REAL_SHADER_PROMOTE_SHARED_HEAPS: &str = "ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS";
+/// Optional output directory for same-frame ShadowVerify Vulkan pass PNGs
+/// (`shadow_<seq>_vulkan.png`); read by both this host and `ark_vk_pipeline.dll` from env.
+pub const ENV_REAL_SHADER_SHADOW_OUT: &str = "ASA_REAL_SHADER_SHADOW_OUT";
 
 /// Default sibling DLL file name loaded dynamically via `'ARKV'` C-ABI.
 pub const DEFAULT_VK_PIPELINE_DLL_NAME: &str = "ark_vk_pipeline.dll";
@@ -103,6 +110,8 @@ pub struct RealShaderCutoverConfig {
     pub shadow_mode: bool,
     pub max_shadow_passes_per_frame: u32,
     pub shadow_min_world_frames: u64,
+    pub promote_shared_heaps: bool,
+    pub shadow_out: Option<PathBuf>,
 }
 
 impl Default for RealShaderCutoverConfig {
@@ -119,6 +128,8 @@ impl Default for RealShaderCutoverConfig {
             shadow_mode: false,
             max_shadow_passes_per_frame: DEFAULT_MAX_SHADOW_PASSES_PER_FRAME,
             shadow_min_world_frames: DEFAULT_SHADOW_MIN_WORLD_FRAMES,
+            promote_shared_heaps: false,
+            shadow_out: None,
         }
     }
 }
@@ -146,6 +157,7 @@ impl RealShaderCutoverConfig {
         let shadow_min_world_frames = get(ENV_REAL_SHADER_SHADOW_MIN_WORLD_FRAMES)
             .and_then(|s| s.trim().parse::<u64>().ok())
             .unwrap_or(DEFAULT_SHADOW_MIN_WORLD_FRAMES);
+        let promote_shared_heaps = get(ENV_REAL_SHADER_PROMOTE_SHARED_HEAPS).as_deref() == Some("1");
         Self {
             enabled,
             dll_path: non_empty(ENV_VK_PIPELINE_DLL),
@@ -158,6 +170,8 @@ impl RealShaderCutoverConfig {
             shadow_mode,
             max_shadow_passes_per_frame,
             shadow_min_world_frames,
+            promote_shared_heaps,
+            shadow_out: non_empty(ENV_REAL_SHADER_SHADOW_OUT),
         }
     }
 
@@ -170,6 +184,12 @@ impl RealShaderCutoverConfig {
 #[inline]
 pub fn is_enabled() -> bool {
     std::env::var(ENV_REAL_SHADER_CUTOVER).ok().as_deref() == Some("1")
+}
+
+/// Pure opt-in predicate (`ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS=1` strictly).
+#[inline]
+pub fn is_promote_shared_heaps_enabled() -> bool {
+    std::env::var(ENV_REAL_SHADER_PROMOTE_SHARED_HEAPS).ok().as_deref() == Some("1")
 }
 
 /// Resolves the absolute path to `ark_vk_pipeline.dll` from `ASA_VK_PIPELINE_DLL` or the
@@ -710,6 +730,8 @@ pub struct RealShaderCutoverTelemetry {
     pub registered_psos: usize,
     pub skipped_mesh_psos: u64,
     pub unshared_resource_skips: u64,
+    pub promoted_shared_heaps: u64,
+    pub shared_heap_fallbacks: u64,
     pub cutover_passes: u64,
     pub shadow_passes: u64,
     pub native_fallback_passes: u64,
@@ -729,11 +751,13 @@ impl RealShaderCutoverTelemetry {
             None => "null".to_owned(),
         };
         format!(
-            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"unshared_resource_skips":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
+            r#"{{"active":{},"registered_psos":{},"skipped_mesh_psos":{},"unshared_resource_skips":{},"promoted_shared_heaps":{},"shared_heap_fallbacks":{},"cutover_passes":{},"shadow_passes":{},"native_fallback_passes":{},"total_vulkan_gpu_ms":{:.3},"last_error":{}}}"#,
             self.active,
             self.registered_psos,
             self.skipped_mesh_psos,
             self.unshared_resource_skips,
+            self.promoted_shared_heaps,
+            self.shared_heap_fallbacks,
             self.cutover_passes,
             self.shadow_passes,
             self.native_fallback_passes,
@@ -755,6 +779,8 @@ struct TrackedD3d12Resource {
     dxgi_format: u32,
     kind: ImportedResourceKind,
     is_shared: bool,
+    /// `D3D12_HEAP_TYPE_*` when known from creation (`1`=DEFAULT, `2`=UPLOAD, `3`=READBACK).
+    heap_type: Option<u32>,
     debug_name: Option<String>,
 }
 
@@ -944,6 +970,11 @@ impl RealShaderPassCoordinator {
             registered_psos: accepted_psos,
             skipped_mesh_psos: self.skipped_mesh_psos,
             unshared_resource_skips: self.unshared_resource_skips,
+            // Live hook promotions are process-global (recorded in `hooks.rs`); they are
+            // merged into the snapshot by `telemetry_snapshot()`, keeping this pure
+            // coordinator telemetry deterministic for offline tests.
+            promoted_shared_heaps: 0,
+            shared_heap_fallbacks: 0,
             cutover_passes: self.cutover_passes,
             shadow_passes: self.shadow_passes,
             native_fallback_passes: self.native_fallback_passes,
@@ -996,7 +1027,7 @@ impl RealShaderPassCoordinator {
             ImportedResourceKind::Texture(ref tex) => tex.format.as_dxgi(),
             ImportedResourceKind::Buffer(_) => 0,
         };
-        self.track_resource_with_meta(resource_ptr, 0, dxgi_format, kind, is_shared, debug_name);
+        self.track_resource_with_meta(resource_ptr, 0, dxgi_format, kind, is_shared, None, debug_name);
     }
 
     fn track_resource_with_meta(
@@ -1006,6 +1037,7 @@ impl RealShaderPassCoordinator {
         dxgi_format: u32,
         kind: ImportedResourceKind,
         is_shared: bool,
+        heap_type: Option<u32>,
         debug_name: Option<String>,
     ) {
         if resource_ptr == 0 || self.tracked_resources.len() >= MAX_TRACKED_RESOURCES {
@@ -1021,6 +1053,19 @@ impl RealShaderPassCoordinator {
             self.next_resource_id = self.next_resource_id.saturating_add(1);
             id
         };
+        // A resource once observed shared stays shared: later view-based re-tracks can
+        // carry heap_flags=0 (failed GetHeapProperties probe) and must never downgrade
+        // a promoted resource back to unshared.
+        let is_shared = is_shared
+            || self
+                .tracked_resources
+                .get(&resource_ptr)
+                .is_some_and(|e| e.is_shared);
+        let heap_type = heap_type.or_else(|| {
+            self.tracked_resources
+                .get(&resource_ptr)
+                .and_then(|e| e.heap_type)
+        });
         self.tracked_resources.insert(
             resource_ptr,
             TrackedD3d12Resource {
@@ -1028,6 +1073,7 @@ impl RealShaderPassCoordinator {
                 dxgi_format,
                 kind,
                 is_shared,
+                heap_type,
                 debug_name,
             },
         );
@@ -1042,6 +1088,7 @@ impl RealShaderPassCoordinator {
                 rec.dxgi_format,
                 kind,
                 rec.is_shared(),
+                rec.heap_type,
                 None,
             );
         }
@@ -1956,11 +2003,35 @@ impl RealShaderPassCoordinator {
                 all_pass_ptrs.push(ptr);
             }
         }
+        // CPU-visible UPLOAD/READBACK staging buffers (UE root-constant ring buffers)
+        // can never carry D3D12_HEAP_FLAG_SHARED and must not block the whole pass:
+        // they are simply not exported; if the shader truly binds them, the bridge's
+        // validate_real_pass_bindings gate still fails closed before any submit.
+        let required_ptrs: Vec<usize> = all_pass_ptrs
+            .iter()
+            .copied()
+            .filter(|&ptr| {
+                !self
+                    .tracked_resources
+                    .get(&ptr)
+                    .is_some_and(|t| matches!(t.heap_type, Some(2) | Some(3)))
+            })
+            .collect();
 
-        let imported_count = match self.ensure_pass_resources_exported(&all_pass_ptrs, req.frame_index) {
+        let imported_count = match self.ensure_pass_resources_exported(&required_ptrs, req.frame_index) {
             Ok(n) => n,
-            Err(ResourceExportError::UnsharedResource(_)) => {
+            Err(ResourceExportError::UnsharedResource(detail)) => {
                 self.unshared_resource_skips = self.unshared_resource_skips.saturating_add(1);
+                // Bounded diagnostic (first 8 only): names the blocking resource so live
+                // runs show whether promotion coverage or binding capture is the gap.
+                static UNBOUND_LOG_COUNT: AtomicU64 = AtomicU64::new(0);
+                let n = UNBOUND_LOG_COUNT.fetch_add(1, Ordering::AcqRel);
+                if n < 8 {
+                    eprintln!(
+                        "asa-client-prof real_shader_cutover: shadow pass {} blocked unshared (#{n}): {detail}",
+                        req.pass_name
+                    );
+                }
                 return self.record_native_fallback(
                     req.frame_index,
                     &req.pass_name,
@@ -2226,7 +2297,8 @@ impl RealShaderPassCoordinator {
             if let Some(tracked) = self.tracked_resources.get(&ptr) {
                 if !tracked.is_shared {
                     return Err(ResourceExportError::UnsharedResource(format!(
-                        "resource {ptr:#x} lacks D3D12_HEAP_FLAG_SHARED"
+                        "resource {ptr:#x} lacks D3D12_HEAP_FLAG_SHARED (kind={:?})",
+                        tracked.kind
                     )));
                 }
             }
@@ -3080,7 +3152,10 @@ mod win_live {
                 borrowed
                     .cast::<ID3D12Resource>()
                     .map_err(|e| {
-                        ResourceExportError::Fatal(format!(
+                        // Stale/reused pointer (resource destroyed, memory recycled):
+                        // fail closed cleanly like an unshared resource, never poison
+                        // `last_error` for the whole run.
+                        ResourceExportError::UnsharedResource(format!(
                             "cast<ID3D12Resource>({resource_ptr:#x}) failed: {e}"
                         ))
                     })?
@@ -3139,6 +3214,25 @@ pub use win_live::ArkVkPipelineDll;
 
 static CUTOVER_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CUTOVER_OPTED_IN: AtomicBool = AtomicBool::new(false);
+/// Latched from config at `attach()`; promotion additionally requires `CUTOVER_ACTIVE`.
+static PROMOTE_SHARED_HEAPS: AtomicBool = AtomicBool::new(false);
+static PROMOTED_SHARED_HEAPS: AtomicU64 = AtomicU64::new(0);
+static SHARED_HEAP_FALLBACKS: AtomicU64 = AtomicU64::new(0);
+
+/// `true` only when cutover is active AND shared-heap promotion was opted in.
+#[inline]
+pub fn is_shared_heap_promotion_active() -> bool {
+    CUTOVER_ACTIVE.load(Ordering::Acquire) && PROMOTE_SHARED_HEAPS.load(Ordering::Acquire)
+}
+
+/// Records one promotion outcome from the D3D12 hooks (telemetry only, never fatal).
+pub fn note_shared_heap_promotion(used_fallback: bool) {
+    if used_fallback {
+        SHARED_HEAP_FALLBACKS.fetch_add(1, Ordering::AcqRel);
+    } else {
+        PROMOTED_SHARED_HEAPS.fetch_add(1, Ordering::AcqRel);
+    }
+}
 static GLOBAL_COORDINATOR: Mutex<Option<RealShaderPassCoordinator>> = Mutex::new(None);
 static LAST_INIT_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
@@ -3161,7 +3255,10 @@ pub fn telemetry_snapshot() -> RealShaderCutoverTelemetry {
     }
     let guard = lock_recover(&GLOBAL_COORDINATOR);
     if let Some(coord) = guard.as_ref() {
-        coord.telemetry()
+        let mut tel = coord.telemetry();
+        tel.promoted_shared_heaps = PROMOTED_SHARED_HEAPS.load(Ordering::Acquire);
+        tel.shared_heap_fallbacks = SHARED_HEAP_FALLBACKS.load(Ordering::Acquire);
+        tel
     } else {
         let last_error = lock_recover(&LAST_INIT_ERROR).clone();
         RealShaderCutoverTelemetry {
@@ -3214,7 +3311,9 @@ pub fn attach(_host: Option<&crate::host_abi::ClientHostApi>) -> bool {
     }
     let shadow_mode = cfg.shadow_mode;
     let max_shadow = cfg.max_shadow_passes_per_frame;
+    let promote_shared = cfg.promote_shared_heaps;
     let pass_filter = cfg.pass_filter.as_str().map(str::to_owned);
+    PROMOTE_SHARED_HEAPS.store(promote_shared, Ordering::Release);
     CUTOVER_OPTED_IN.store(true, Ordering::Release);
     let self_dir = win_live::current_module_dir();
     let exe_dir = std::env::current_exe()
@@ -3260,6 +3359,7 @@ pub fn attach(_host: Option<&crate::host_abi::ClientHostApi>) -> bool {
 #[cfg(windows)]
 pub fn detach() {
     CUTOVER_ACTIVE.store(false, Ordering::Release);
+    PROMOTE_SHARED_HEAPS.store(false, Ordering::Release);
     CUTOVER_OPTED_IN.store(false, Ordering::Release);
     if let Some(mut coord) = lock_recover(&GLOBAL_COORDINATOR).take() {
         coord.detach();
@@ -3948,6 +4048,8 @@ mod tests {
     fn default_off_config_has_zero_overhead_and_resolves_dll_paths_cleanly() {
         let off = RealShaderCutoverConfig::from_env_fn(|_| None);
         assert!(!off.enabled);
+        assert!(!off.promote_shared_heaps);
+        assert_eq!(off.shadow_out, None);
         assert!(off.enable_gpu);
         assert!(off.validate_spirv);
         assert_eq!(off.dll_path, None);
@@ -3963,7 +4065,7 @@ mod tests {
         assert_eq!(coord.telemetry(), RealShaderCutoverTelemetry::default());
         assert_eq!(
             coord.telemetry().to_json(),
-            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"unshared_resource_skips":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
+            r#"{"active":false,"registered_psos":0,"skipped_mesh_psos":0,"unshared_resource_skips":0,"promoted_shared_heaps":0,"shared_heap_fallbacks":0,"cutover_passes":0,"shadow_passes":0,"native_fallback_passes":0,"total_vulkan_gpu_ms":0.000,"last_error":null}"#
         );
 
         let on = RealShaderCutoverConfig::from_env_fn(|k| match k {
@@ -3971,9 +4073,13 @@ mod tests {
             ENV_VK_PIPELINE_DLL => Some("custom_vk.dll".into()),
             ENV_REAL_SHADER_RECEIPTS_OUT => Some("/tmp/receipts.json".into()),
             ENV_REAL_SHADER_ENABLE_GPU => Some("0".into()),
+            ENV_REAL_SHADER_PROMOTE_SHARED_HEAPS => Some("1".into()),
+            ENV_REAL_SHADER_SHADOW_OUT => Some("/tmp/shadow-passes".into()),
             _ => None,
         });
         assert!(on.enabled);
+        assert!(on.promote_shared_heaps);
+        assert_eq!(on.shadow_out, Some(PathBuf::from("/tmp/shadow-passes")));
         assert!(!on.enable_gpu);
         let resolved = resolve_pipeline_dll_path(&on, Some(Path::new("/bin/dlls")), None).unwrap();
         assert_eq!(resolved, PathBuf::from("/bin/dlls/custom_vk.dll"));
@@ -5306,4 +5412,116 @@ mod tests {
         coord.detach();
         assert_eq!(live_win32_handle_count(), handles_before);
     }
+
+    #[test]
+    fn upload_heap_root_buffer_does_not_block_shadow_verify_pass() {
+        let _lock = HANDLE_TEST_LOCK.lock().unwrap();
+        let handles_before = live_win32_handle_count();
+
+        let (backend, _, submits) = MockPipelineBackend::new();
+        let (exporter, export_calls) = MockResourceExporter::new(TEST_LUID);
+        let mut coord = RealShaderPassCoordinator::new(
+            enabled_cfg(None),
+            Some(Box::new(backend)),
+            Some(Box::new(exporter)),
+        );
+
+        let shared_bit = crate::d3d12_capture::resources::D3D12_HEAP_FLAG_SHARED_BIT;
+        let rt_ptr = 0x6000_0300usize;
+        let upload_ptr = 0x6000_0400usize;
+        // Shared DEFAULT color RT (exportable zero-copy).
+        coord.track_resource_desc(&ResourceDescRecord {
+            resource_id: 20,
+            ptr: rt_ptr,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension: ResourceDimension::Texture2D,
+            width: 1280,
+            height: 720,
+            depth_or_array_size: 1,
+            mip_levels: 1,
+            dxgi_format: dxgi_format::R8G8B8A8_UNORM,
+            sample_count: 1,
+            sample_quality: 0,
+            flags: 0x1,
+            heap_type: Some(1),
+            heap_flags: shared_bit,
+            gpu_va_start: None,
+            gpu_va_size: None,
+        });
+        // UPLOAD-heap root-constant ring buffer: CPU-visible, can never be SHARED.
+        coord.track_resource_desc(&ResourceDescRecord {
+            resource_id: 21,
+            ptr: upload_ptr,
+            origin: crate::d3d12_capture::ResourceOrigin::Committed,
+            dimension: ResourceDimension::Buffer,
+            width: 4_194_304,
+            height: 1,
+            depth_or_array_size: 1,
+            mip_levels: 1,
+            dxgi_format: 0,
+            sample_count: 1,
+            sample_quality: 0,
+            flags: 0x4,
+            heap_type: Some(2),
+            heap_flags: 0x1800,
+            gpu_va_start: Some(0x9000_0000),
+            gpu_va_size: Some(4_194_304),
+        });
+
+        coord.register_pso(sample_gfx_pso(0x9600, "pso_upload_optional")).unwrap();
+        let sig = canonical_pass_signature(
+            "Scene/UploadOptional",
+            PsoKind::Graphics,
+            &[dxgi_format::R8G8B8A8_UNORM],
+            Some(dxgi_format::D32_FLOAT),
+            1,
+        );
+        coord
+            .configure_pass_policy(PassPolicySpec {
+                pass_signature: sig.clone(),
+                pso_hash: "pso_upload_optional".into(),
+                desired_eligibility: PassEligibilityC::ShadowVerify,
+                e010_receipt: None,
+            })
+            .unwrap();
+
+        let out = coord.submit_pass(PassSubmissionRequest {
+            frame_index: 1,
+            pass_name: "UploadOptional".into(),
+            pass_path: "Scene/UploadOptional".into(),
+            pass_signature_override: Some(sig),
+            pso_ptr: 0x9600,
+            pso_hash_override: None,
+            op: DrawOpKind::DrawInstanced,
+            width: 1280,
+            height: 720,
+            args: [3, 1, 0, 0],
+            push_constants: Vec::new(),
+            referenced_resource_ptrs: vec![rt_ptr, upload_ptr],
+            root_buffers: vec![BoundRootBuffer {
+                kind: RootBindKind::GraphicsCbv,
+                root_param_index: 0,
+                resource_ptr: upload_ptr,
+                byte_offset: 0,
+                range_bytes: 4096,
+            }],
+            vertex_buffers: Vec::new(),
+            index_buffer: None,
+            rtv_resource_ptrs: vec![(0, rt_ptr)],
+            dsv_resource_ptr: None,
+        });
+        assert_eq!(out.decision, PassEligibilityC::ShadowVerify);
+        assert!(out.executed_on_vulkan, "upload root buffer must not block shadow execution");
+        assert_eq!(submits.load(Ordering::Acquire), 1);
+        // Only the shared RT is exported; the upload buffer is skipped, never exported.
+        assert_eq!(export_calls.load(Ordering::Acquire), 1);
+        let tel = coord.telemetry();
+        assert_eq!(tel.unshared_resource_skips, 0);
+        assert_eq!(tel.shadow_passes, 1);
+        assert_eq!(tel.last_error, None);
+
+        coord.detach();
+        assert_eq!(live_win32_handle_count(), handles_before);
+    }
+
 }

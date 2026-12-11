@@ -26,7 +26,9 @@ import {
   parseDxilVkBatchSummary,
   parseRealShaderReceiptsFile,
   readCameraPoseFromMemory,
+  findShadowPassPairs,
   resolveDxilVkCommand,
+  resolveRealShaderLintPngs,
   resolveVkPipelineDll,
   runDxilVkBatchTranslate,
   runRealShaderPixelLint,
@@ -720,6 +722,9 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
 
     expect(env.ASA_REAL_SHADER_CUTOVER).toBe("1");
     expect(env.ASA_REAL_SHADER_SHADOW_MODE).toBe("1");
+    // --shadow-verify opts into shared-heap promotion and same-frame shadow PNG capture.
+    expect(env.ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS).toBe("1");
+    expect(env.ASA_REAL_SHADER_SHADOW_OUT).toBe(path.join(runDir, "passes"));
     expect(env.ASA_REAL_SHADER_MAX_SHADOW_PASSES).toBe("8");
     expect(env.ASA_VK_PIPELINE_DLL).toBe(deployedDll);
     expect(env.ASA_REAL_SHADER_RECEIPTS_OUT).toBe(receiptsPath);
@@ -729,6 +734,61 @@ describe("prove-renderer --real-shader-cutover CLI, env wiring, receipts & E010 
     expect(env.ASA_RUST_RENDERER_CUTOVER).toBeUndefined();
     expect(env.ASA_RENDERER_HOST_PATH).toBeUndefined();
     expect(env.ASA_PROF_RUN).toBe("real_shader_cutover");
+
+    // Without --shadow-verify there is no promotion/capture wiring.
+    const plain = buildClientEnv({
+      outputDir: runDir,
+      hostDll: "C:/legacy-host.dll",
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      parityAuditPath: path.join(runDir, "parity-audit.json"),
+      cli: { cutoverMode: false, captureD3d12: false, realShaderCutover: true, shadowVerify: false, rtReadback: false },
+      parentEnv: {},
+    });
+    expect(plain.ASA_REAL_SHADER_PROMOTE_SHARED_HEAPS).toBeUndefined();
+    expect(plain.ASA_REAL_SHADER_SHADOW_OUT).toBeUndefined();
+  });
+
+  test("discovers same-frame shadow PNG pairs and prefers them for E010 lint", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-shadow-pairs-"));
+    try {
+      const passes = path.join(tmp, "passes");
+      mkdirSync(passes, { recursive: true });
+      writeFileSync(path.join(passes, "shadow_2_vulkan.png"), Buffer.from("PNG"));
+      writeFileSync(path.join(passes, "shadow_2_native.png"), Buffer.from("PNG"));
+      writeFileSync(path.join(passes, "shadow_10_vulkan.png"), Buffer.from("PNG")); // unpaired
+      writeFileSync(path.join(passes, "shadow_1_native.png"), Buffer.from("PNG")); // unpaired
+      writeFileSync(path.join(tmp, "shadow_0_vulkan.png"), Buffer.from("PNG"));
+      writeFileSync(path.join(tmp, "shadow_0_native.png"), Buffer.from("PNG"));
+
+      const pairs = findShadowPassPairs(tmp);
+      expect(pairs.map((p) => p.index)).toEqual([0, 2]);
+      expect(pairs[0]!.vulkanPngPath).toBe(path.join(tmp, "shadow_0_vulkan.png"));
+
+      const resolved = resolveRealShaderLintPngs({
+        outputDir: tmp,
+        nativePngPath: path.join(tmp, "real-shader-native.png"),
+        vulkanPngPath: path.join(tmp, "real-shader-cutover.png"),
+      });
+      expect(resolved.shadowPair?.index).toBe(0);
+      expect(resolved.nativePngPath).toBe(path.join(tmp, "shadow_0_native.png"));
+
+      // No pairs -> whole-screen fallback pair.
+      const empty = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-no-pairs-"));
+      try {
+        const fallback = resolveRealShaderLintPngs({
+          outputDir: empty,
+          nativePngPath: path.join(empty, "real-shader-native.png"),
+          vulkanPngPath: path.join(empty, "real-shader-cutover.png"),
+        });
+        expect(fallback.shadowPair).toBeNull();
+        expect(fallback.nativePngPath).toContain("real-shader-native.png");
+      } finally {
+        rmSync(empty, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   test("resolves compiled ark_vk_pipeline.dll and validates pass_receipts.json + telemetry summary", () => {

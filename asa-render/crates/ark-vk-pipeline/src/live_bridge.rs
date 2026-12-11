@@ -34,11 +34,12 @@ use ash::vk::Handle as _;
 
 use crate::device::{
     DeviceError, GpuBuffer, GpuImage, ImageCreateDesc, SamplerSpec, TextureUploadSpec,
-    VkDeviceContext,
+    VkDeviceContext, cmd_transition_image,
 };
 use crate::executor::{
     ComputePassDesc, DrawCommand, ExternalAttachment, ExternalGraphicsPassDesc, GraphicsPassDesc,
-    IndexBufferBinding, PassExecutor, RawBufferBinding, RawIndexBufferBinding, ResourceBinding,
+    IndexBufferBinding, PassExecutor, PassTiming, RawBufferBinding, RawIndexBufferBinding,
+    ResourceBinding,
 };
 use crate::manifest::{parse_rts0_blob, ManifestPsoKind, SampleDescManifest};
 use crate::pass_router::{
@@ -82,6 +83,27 @@ const MAX_SHADOW_EXTENT: u32 = 256;
 const MAX_SHADOW_DISPATCH_XY: u32 = 8;
 const MAX_SHADOW_DISPATCH_Z: u32 = 4;
 const MAX_SHADOW_INSTANCES: u32 = 4;
+/// Environment variable naming the directory for same-frame ShadowVerify Vulkan PNGs
+/// (`shadow_<seq>_vulkan.png`), read at pipeline creation (same process env as the host).
+pub const ENV_REAL_SHADER_SHADOW_OUT: &str = "ASA_REAL_SHADER_SHADOW_OUT";
+/// Hard cap on same-frame ShadowVerify PNGs written per pipeline handle.
+const MAX_SHADOW_PNGS: u64 = 64;
+
+/// Canonical same-frame shadow PNG file name for a Vulkan pass sequence number.
+pub fn shadow_png_filename(seq: u64) -> String {
+    format!("shadow_{seq}_vulkan.png")
+}
+
+/// Pure env resolution for the shadow PNG output directory (empty = disabled).
+pub fn shadow_out_from_env_fn<F>(get: F) -> Option<PathBuf>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    get(ENV_REAL_SHADER_SHADOW_OUT)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .map(PathBuf::from)
+}
 
 enum CompiledBridgePso {
     Graphics {
@@ -461,6 +483,9 @@ struct LivePipelineState {
     scratch: Option<BridgeScratchResources>,
     executor: Option<PassExecutor>,
     ctx: Option<Arc<VkDeviceContext>>,
+    /// Same-frame ShadowVerify PNG output directory (`ASA_REAL_SHADER_SHADOW_OUT`).
+    shadow_out: Option<PathBuf>,
+    shadow_png_count: u64,
 }
 
 struct ResolvedPassBindings {
@@ -935,6 +960,255 @@ fn validate_real_pass_bindings(
     })
 }
 
+/// Copies `w`×`h` of mip 0 from `src_image` (restored to `src_layout` afterwards) into
+/// `dst_image` (left in `GENERAL`). Used to seed ShadowVerify offscreen attachments with
+/// the imported RT/DSV contents for `LOAD` passes without ever writing the live RT.
+fn copy_image_mip0(
+    ctx: &VkDeviceContext,
+    src_image: vk::Image,
+    src_layout: vk::ImageLayout,
+    aspect: vk::ImageAspectFlags,
+    dst_image: vk::Image,
+    width: u32,
+    height: u32,
+) -> Result<(), String> {
+    let src_range = vk::ImageSubresourceRange {
+        aspect_mask: aspect,
+        base_mip_level: 0,
+        level_count: 1,
+        base_array_layer: 0,
+        layer_count: 1,
+    };
+    ctx.submit_one_shot(|cmd| {
+        cmd_transition_image(
+            &ctx.device,
+            cmd,
+            src_image,
+            src_range,
+            src_layout,
+            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE,
+            vk::AccessFlags::TRANSFER_READ,
+            vk::PipelineStageFlags::ALL_COMMANDS,
+            vk::PipelineStageFlags::TRANSFER,
+        );
+        cmd_transition_image(
+            &ctx.device,
+            cmd,
+            dst_image,
+            src_range,
+            vk::ImageLayout::UNDEFINED,
+            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            vk::AccessFlags::empty(),
+            vk::AccessFlags::TRANSFER_WRITE,
+            vk::PipelineStageFlags::TOP_OF_PIPE,
+            vk::PipelineStageFlags::TRANSFER,
+        );
+        let region = vk::ImageCopy {
+            src_subresource: vk::ImageSubresourceLayers {
+                aspect_mask: aspect,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            },
+            src_offset: vk::Offset3D::default(),
+            dst_subresource: vk::ImageSubresourceLayers {
+                aspect_mask: aspect,
+                mip_level: 0,
+                base_array_layer: 0,
+                layer_count: 1,
+            },
+            dst_offset: vk::Offset3D::default(),
+            extent: vk::Extent3D { width, height, depth: 1 },
+        };
+        unsafe {
+            ctx.device.cmd_copy_image(
+                cmd,
+                src_image,
+                vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                dst_image,
+                vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+                &[region],
+            );
+        }
+        cmd_transition_image(
+            &ctx.device,
+            cmd,
+            dst_image,
+            src_range,
+            vk::ImageLayout::TRANSFER_DST_OPTIMAL,
+            vk::ImageLayout::GENERAL,
+            vk::AccessFlags::TRANSFER_WRITE,
+            vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::PipelineStageFlags::ALL_COMMANDS,
+        );
+        cmd_transition_image(
+            &ctx.device,
+            cmd,
+            src_image,
+            src_range,
+            vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+            src_layout,
+            vk::AccessFlags::TRANSFER_READ,
+            vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE,
+            vk::PipelineStageFlags::TRANSFER,
+            vk::PipelineStageFlags::ALL_COMMANDS,
+        );
+        Ok(())
+    })
+    .map_err(|e| format!("shadow offscreen image copy failed: {e}"))
+}
+
+/// Executes a `ShadowVerify` graphics pass against dedicated offscreen Vulkan copies of
+/// every color/depth attachment (never the imported live RTV0/DSV), seeding `LOAD`
+/// attachments by copying the imported contents first. Optionally writes the same-frame
+/// color-0 readback as `shadow_<seq>_vulkan.png` under `shadow_out`. All offscreen
+/// images are destroyed before returning (`0` leaks), on success and on error alike.
+#[allow(clippy::too_many_arguments)]
+fn execute_shadow_graphics_offscreen(
+    exec: &mut PassExecutor,
+    pso: &TranslatedGraphicsPso,
+    vs: &TranslatedShader,
+    ps: Option<&TranslatedShader>,
+    resolved: &ResolvedPassBindings,
+    pass_name: &str,
+    width: u32,
+    height: u32,
+    draw: DrawCommand,
+    push_constants: &[u8],
+    shadow_out: Option<&std::path::Path>,
+    shadow_seq: u64,
+    shadow_png_count: &mut u64,
+) -> Result<PassTiming, String> {
+    let ctx = Arc::clone(exec.device_ctx());
+    let create_offscreen = |format: vk::Format, is_depth: bool| -> Result<GpuImage, String> {
+        let usage = if is_depth {
+            vk::ImageUsageFlags::DEPTH_STENCIL_ATTACHMENT
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST
+        } else {
+            vk::ImageUsageFlags::COLOR_ATTACHMENT
+                | vk::ImageUsageFlags::TRANSFER_SRC
+                | vk::ImageUsageFlags::TRANSFER_DST
+        };
+        ctx.create_image(&ImageCreateDesc {
+            image_type: vk::ImageType::TYPE_2D,
+            view_type: vk::ImageViewType::TYPE_2D,
+            format,
+            extent: vk::Extent3D { width, height, depth: 1 },
+            mip_levels: 1,
+            array_layers: 1,
+            samples: pso.sample_count,
+            usage,
+        })
+        .map_err(|e| format!("shadow offscreen image alloc ({format:?}) failed: {e}"))
+    };
+
+    let mut color_imgs: Vec<GpuImage> = Vec::new();
+    let mut depth_img: Option<GpuImage> = None;
+    let run = (|| -> Result<PassTiming, String> {
+        for &fmt in &pso.color_attachment_formats {
+            color_imgs.push(create_offscreen(fmt, false)?);
+        }
+        if pso.depth_attachment_format != vk::Format::UNDEFINED {
+            depth_img = Some(create_offscreen(pso.depth_attachment_format, true)?);
+        }
+
+        let mut color_atts: Vec<ExternalAttachment> = Vec::with_capacity(color_imgs.len());
+        for (idx, img) in color_imgs.iter().enumerate() {
+            let src = &resolved.color_attachments[idx];
+            let copied = src.load_op == vk::AttachmentLoadOp::LOAD
+                && src.image != vk::Image::null()
+                && src.initial_layout != vk::ImageLayout::UNDEFINED;
+            if copied {
+                copy_image_mip0(&ctx, src.image, src.initial_layout, src.aspect, img.image, width, height)?;
+            }
+            color_atts.push(ExternalAttachment {
+                image: img.image,
+                view: img.view,
+                format: img.format,
+                aspect: vk::ImageAspectFlags::COLOR,
+                initial_layout: if copied { vk::ImageLayout::GENERAL } else { vk::ImageLayout::UNDEFINED },
+                final_layout: vk::ImageLayout::GENERAL,
+                load_op: if copied { vk::AttachmentLoadOp::LOAD } else { vk::AttachmentLoadOp::CLEAR },
+            });
+        }
+        let depth_att = match (&depth_img, &resolved.depth_attachment) {
+            (Some(img), src_opt) => {
+                let copied = src_opt.as_ref().is_some_and(|s| {
+                    s.load_op == vk::AttachmentLoadOp::LOAD
+                        && s.image != vk::Image::null()
+                        && s.initial_layout != vk::ImageLayout::UNDEFINED
+                });
+                if copied {
+                    let s = src_opt.as_ref().expect("copied source present");
+                    copy_image_mip0(&ctx, s.image, s.initial_layout, s.aspect, img.image, width, height)?;
+                }
+                Some(ExternalAttachment {
+                    image: img.image,
+                    view: img.view,
+                    format: img.format,
+                    aspect: img.aspect,
+                    initial_layout: if copied { vk::ImageLayout::GENERAL } else { vk::ImageLayout::UNDEFINED },
+                    final_layout: vk::ImageLayout::GENERAL,
+                    load_op: if copied { vk::AttachmentLoadOp::LOAD } else { vk::AttachmentLoadOp::CLEAR },
+                })
+            }
+            _ => None,
+        };
+
+        let timing = exec
+            .execute_graphics_pass_external(
+                pso,
+                vs,
+                ps,
+                &ExternalGraphicsPassDesc {
+                    name: pass_name,
+                    width,
+                    height,
+                    clear_color: [0.0, 0.0, 0.0, 1.0],
+                    clear_depth: 1.0,
+                    clear_stencil: 0,
+                    color_attachments: &color_atts,
+                    depth_attachment: depth_att,
+                    vertex_buffers: &resolved.vertex_buffers,
+                    index_buffer: resolved.index_buffer,
+                    draw,
+                    bindings: &resolved.descriptors,
+                    push_constants,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+
+        if let (Some(dir), Some(img0), Some(&fmt0)) = (shadow_out, color_imgs.first(), pso.color_attachment_formats.first()) {
+            if *shadow_png_count < MAX_SHADOW_PNGS {
+                let readback = ctx.read_image_bytes(img0.image, fmt0, width, height, vk::ImageLayout::GENERAL);
+                if let Ok(raw) = readback {
+                    if let Some(rgba) = crate::readback::decode_packed_to_rgba8(fmt0, &raw, width, height) {
+                        let path = dir.join(shadow_png_filename(shadow_seq));
+                        if crate::readback::write_rgba8_png(&path, width, height, &rgba).is_ok() {
+                            *shadow_png_count += 1;
+                        } else {
+                            eprintln!("ark_vk_pipeline: shadow PNG write failed for {}", path.display());
+                        }
+                    }
+                } else {
+                    eprintln!("ark_vk_pipeline: shadow PNG readback failed for {pass_name}");
+                }
+            }
+        }
+        Ok(timing)
+    })();
+    for img in color_imgs {
+        ctx.destroy_image(img);
+    }
+    if let Some(img) = depth_img {
+        ctx.destroy_image(img);
+    }
+    run
+}
+
 impl LivePipelineState {
     fn record_failed_pso(
         &mut self,
@@ -1361,6 +1635,8 @@ pub unsafe extern "C" fn ark_vk_pipeline_create(
                     scratch,
                     executor,
                     ctx,
+                    shadow_out: shadow_out_from_env_fn(|k| std::env::var(k).ok()),
+                    shadow_png_count: 0,
                 }),
             }));
         }
@@ -1963,6 +2239,8 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                     ref compiled_psos,
                     ref mut imported_resources,
                     ref mut vk_submit_count,
+                    ref shadow_out,
+                    ref mut shadow_png_count,
                     ..
                 } = *state;
                 let exec = executor.as_mut().expect("executor present");
@@ -2040,37 +2318,65 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                         }
                                     };
                                     *vk_submit_count = vk_submit_count.saturating_add(1);
-                                    match exec.execute_graphics_pass_external(
-                                        pso,
-                                        vs,
-                                        ps.as_ref(),
-                                        &ExternalGraphicsPassDesc {
-                                            name: &pass_name,
-                                            width: eff_w,
-                                            height: eff_h,
-                                            clear_color: [0.0, 0.0, 0.0, 1.0],
-                                            clear_depth: 1.0,
-                                            clear_stencil: 0,
-                                            color_attachments: &resolved.color_attachments,
-                                            depth_attachment: resolved.depth_attachment,
-                                            vertex_buffers: &resolved.vertex_buffers,
-                                            index_buffer: resolved.index_buffer,
-                                            draw: draw_cmd,
-                                            bindings: &resolved.descriptors,
-                                            push_constants: &pc_buf[..needed_pc],
-                                        },
-                                    ) {
+                                    // ShadowVerify NEVER writes the imported live RTV0/DSV:
+                                    // render into dedicated offscreen copies (optionally
+                                    // emitting the same-frame `shadow_<seq>_vulkan.png`).
+                                    let external_res = if is_shadow {
+                                        execute_shadow_graphics_offscreen(
+                                            exec,
+                                            pso,
+                                            vs,
+                                            ps.as_ref(),
+                                            &resolved,
+                                            &pass_name,
+                                            eff_w,
+                                            eff_h,
+                                            draw_cmd,
+                                            &pc_buf[..needed_pc],
+                                            shadow_out.as_deref(),
+                                            *vk_submit_count,
+                                            shadow_png_count,
+                                        )
+                                    } else {
+                                        exec.execute_graphics_pass_external(
+                                            pso,
+                                            vs,
+                                            ps.as_ref(),
+                                            &ExternalGraphicsPassDesc {
+                                                name: &pass_name,
+                                                width: eff_w,
+                                                height: eff_h,
+                                                clear_color: [0.0, 0.0, 0.0, 1.0],
+                                                clear_depth: 1.0,
+                                                clear_stencil: 0,
+                                                color_attachments: &resolved.color_attachments,
+                                                depth_attachment: resolved.depth_attachment,
+                                                vertex_buffers: &resolved.vertex_buffers,
+                                                index_buffer: resolved.index_buffer,
+                                                draw: draw_cmd,
+                                                bindings: &resolved.descriptors,
+                                                push_constants: &pc_buf[..needed_pc],
+                                            },
+                                        )
+                                        .map_err(|e| e.to_string())
+                                    };
+                                    match external_res {
                                         Ok(t) => {
-                                            for tex_id in resolved.transitioned_texture_ids {
-                                                if let Some(entry) =
-                                                    imported_resources.get_mut(&tex_id)
-                                                {
-                                                    entry.current_layout = vk::ImageLayout::GENERAL;
+                                            // Only true cutover transitions the imported RTs;
+                                            // ShadowVerify rendered into offscreen copies and
+                                            // left every imported layout/content untouched.
+                                            if !is_shadow {
+                                                for tex_id in resolved.transitioned_texture_ids {
+                                                    if let Some(entry) =
+                                                        imported_resources.get_mut(&tex_id)
+                                                    {
+                                                        entry.current_layout = vk::ImageLayout::GENERAL;
+                                                    }
                                                 }
                                             }
                                             ExecutionOutcome::Executed(t.gpu_time_ms)
                                         }
-                                        Err(e) => ExecutionOutcome::Failed(e.to_string()),
+                                        Err(e) => ExecutionOutcome::Failed(e),
                                     }
                                 }
                             },
@@ -2201,6 +2507,24 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                 }
             };
 
+            // Bounded diagnostic: first 24 real submissions identify any pass that
+            // hangs the GPU (last logged pass before a TDR is the prime suspect).
+            {
+                use std::sync::atomic::{AtomicU64, Ordering as AOrd};
+                static SUBMIT_LOG: AtomicU64 = AtomicU64::new(0);
+                let n = SUBMIT_LOG.fetch_add(1, AOrd::AcqRel);
+                if n < 24 {
+                    let state_str = match &outcome {
+                        ExecutionOutcome::Executed(_) => "EXECUTED",
+                        ExecutionOutcome::Unbound(_) => "UNBOUND",
+                        ExecutionOutcome::Failed(_) => "FAILED",
+                    };
+                    eprintln!(
+                        "ark_vk_pipeline submit#{n} pass={pass_name} pso={pso_hash} bound={} shadow={is_shadow} -> {state_str}",
+                        bound_resources.len()
+                    );
+                }
+            }
             match outcome {
                 ExecutionOutcome::Executed(ms) => gpu_ms = ms,
                 ExecutionOutcome::Unbound(detail) => {
@@ -2325,6 +2649,18 @@ mod tests {
 
     fn c_buf_to_str(buf: &[u8]) -> &str {
         CStr::from_bytes_until_nul(buf).unwrap().to_str().unwrap()
+    }
+
+    #[test]
+    fn shadow_png_filename_and_env_resolution_are_pure() {
+        assert_eq!(shadow_png_filename(0), "shadow_0_vulkan.png");
+        assert_eq!(shadow_png_filename(42), "shadow_42_vulkan.png");
+        assert_eq!(shadow_out_from_env_fn(|_| None), None);
+        assert_eq!(shadow_out_from_env_fn(|_| Some("  ".into())), None);
+        assert_eq!(
+            shadow_out_from_env_fn(|k| (k == ENV_REAL_SHADER_SHADOW_OUT).then(|| "C:/runs/passes".into())),
+            Some(PathBuf::from("C:/runs/passes"))
+        );
     }
 
     #[test]
@@ -3547,6 +3883,51 @@ mod tests {
             assert!((e010.ssim - 1.0).abs() <= 1e-12, "expected ssim=1.0, got {}", e010.ssim);
             assert_eq!(e010.failing_tile_count, 0);
 
+            // Same-frame ShadowVerify: renders into an offscreen copy (never the live
+            // imported RT 208), emits `shadow_3_vulkan.png`, and leaves RT bytes intact.
+            let shadow_sig = "RDG/RealImportMaterialShadow#v1";
+            let reg_shadow_gfx = ArkVkPsoRegistrationC {
+                desired_eligibility: PassEligibility::ShadowVerify as u32,
+                e010_pixel_exact: 0,
+                e010_ssim: 0.0,
+                pass_signature_utf8: shadow_sig.as_ptr(),
+                pass_signature_len: shadow_sig.len() as u64,
+                e010_receipt_hash_utf8: core::ptr::null(),
+                e010_receipt_hash_len: 0,
+                ..reg_gfx
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_shadow_gfx), ARK_VK_OK);
+            {
+                let mut st = lock_recover(&(*handle).state);
+                st.shadow_out = Some(work_dir.join("passes"));
+            }
+            let sub_shadow = ArkVkPassSubmitC {
+                pass_name_utf8: "RealMaterialShadow".as_ptr(),
+                pass_name_len: 18,
+                pass_signature_utf8: shadow_sig.as_ptr(),
+                pass_signature_len: shadow_sig.len() as u64,
+                ..sub_gfx
+            };
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_shadow, &mut rec), ARK_VK_OK);
+            assert_eq!(rec.decision, PassEligibility::ShadowVerify as u32);
+            assert_eq!(rec.executed_on_vulkan, 1);
+            assert_eq!(rec.replaced_native, 0);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 3);
+            assert_eq!(lock_recover(&(*handle).state).shadow_png_count, 1);
+            let shadow_png = work_dir.join("passes").join(shadow_png_filename(3));
+            assert!(shadow_png.exists(), "same-frame shadow PNG must exist at {shadow_png:?}");
+            let (shadow_e010, _) = verify_png_e010(&ref_png, &shadow_png).unwrap();
+            assert!(shadow_e010.pixel_exact, "offscreen shadow PNG must be pixel-exact: {shadow_e010:?}");
+            // Imported live RT (208) bytes are untouched by the shadow execution.
+            let rt_after_shadow = {
+                let st = lock_recover(&(*handle).state);
+                let ctx = st.ctx.as_ref().unwrap();
+                let entry = st.imported_resources.get(&208).unwrap();
+                let (image, _, format, _, _, layout) = entry.as_texture().unwrap();
+                ctx.read_image_bytes(image, format, width, height, layout).unwrap()
+            };
+            assert_eq!(rt_after_shadow, vk_rgba8);
+
             // Generation replacement (gen=2) replaces cleanly; stale gen=1 rejected;
             // evicting RT (208) hard-rejects subsequent graphics submit with 0 additional submits!
             let imp_rt_gen2 = ArkVkResourceImportC { generation: 2, ..imp_rt };
@@ -3557,7 +3938,7 @@ mod tests {
                 ark_vk_pipeline_submit_pass(handle, &sub_gfx, &mut rec),
                 ARK_VK_ERR_UNBOUND_RESOURCE
             );
-            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 2);
+            assert_eq!(lock_recover(&(*handle).state).vk_submit_count, 3);
 
             // Hardware GPU Zero-TDR invariant: zero-handle buffer/texture import MUST fail closed!
             {
