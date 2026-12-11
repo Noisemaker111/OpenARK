@@ -17,6 +17,7 @@ pub mod metrics;
 pub mod opt_registry;
 #[cfg(windows)]
 mod cutover;
+pub mod real_shader_cutover;
 #[cfg(windows)]
 mod renderer;
 pub mod runtime;
@@ -154,6 +155,7 @@ mod win_entry {
         crate::hooks::attach_with_host(host);
         if check_gate_in_process() == GateDecision::Allowed {
             crate::renderer::attach(host);
+            crate::real_shader_cutover::attach(host);
             crate::d3d12_capture::attach(host);
             crate::runtime::ensure_started();
             crate::sdk_client_dump::ensure_started_if_requested();
@@ -170,6 +172,7 @@ mod win_entry {
         crate::sdk_client_dump::shutdown();
         crate::runtime::stop_and_join();
         crate::d3d12_capture::detach();
+        crate::real_shader_cutover::detach();
         crate::renderer::detach();
         let _summary = crate::hooks::detach_hooks_and_restore_cvars();
         let host_ptr = ATTACHED_HOST_PTR.swap(0, Ordering::AcqRel);

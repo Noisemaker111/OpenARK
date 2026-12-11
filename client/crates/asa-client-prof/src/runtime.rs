@@ -2,9 +2,11 @@
 // Starts lazily outside DllMain loader lock on first VERSION.dll proxy call. Zero code patching in ArkAscended.exe.
 
 /// Process-env marker set once the first payload generation has opened `ASA_PROF_OUT`.
+#[cfg(windows)]
 pub(crate) const PROF_OUT_OPENED_ENV: &str = "ASA_PROF_OUT_OPENED";
 
 /// Only the first payload generation of a process truncates the telemetry log; hot-reloads append.
+#[cfg(any(windows, test))]
 #[inline]
 pub(crate) const fn prof_out_should_truncate(first_generation_in_process: bool) -> bool {
     first_generation_in_process
@@ -57,6 +59,22 @@ mod prof_out_tests {
         drop(reader);
         std::fs::remove_file(path).unwrap();
         assert_eq!(observed, expected);
+    }
+
+    #[test]
+    fn real_shader_cutover_telemetry_field_exposes_all_required_counters() {
+        let json = crate::real_shader_cutover::window_json();
+        for key in [
+            "\"active\":",
+            "\"registered_psos\":",
+            "\"cutover_passes\":",
+            "\"shadow_passes\":",
+            "\"native_fallback_passes\":",
+            "\"total_vulkan_gpu_ms\":",
+            "\"last_error\":",
+        ] {
+            assert!(json.contains(key), "missing key {key} in {json}");
+        }
     }
 
     #[cfg(windows)]
@@ -617,6 +635,8 @@ mod win_runtime {
                 let renderer_json = crate::renderer::window_json()
                     .map(|json| format!(",\"rust_renderer\":{json}"))
                     .unwrap_or_default();
+                let real_shader_cutover_json =
+                    format!(",\"real_shader_cutover\":{}", crate::real_shader_cutover::window_json());
                 if let Some(s) = window.summarize() {
                     let nf = s.frames.max(1) as f64;
                     let rhi_mean = rhi_sum_ms / nf;
@@ -698,7 +718,7 @@ mod win_runtime {
                     let _ = publish_prof_record(
                         &out_path,
                         format_args!(
-                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"avg_fps_engine\":{:.2},\"avg_ms_engine\":{:.3},\"ffx_fi_fps\":{:.2},\"ffx_fi_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"gpu_passes\":{},\"gpu_opts\":{},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vram_hyst\":{{\"active\":{},\"pool_mb\":{},\"pressure_pct\":{:.1},\"shrinks\":{},\"grows\":{}}},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"sl_reflex_loaded\":{},\"amd_ffx_fg_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"d3d12_enhanced_barriers\":{},\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_mb_s\":{:.2},\"vucas_reads_s\":{:.1},\"vucas_unique_offs\":{},\"top_hot_offsets\":[{}],\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"fg_active\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"fsr_fi_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"reflex_en\":{},\"reflex_mode\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{},\"drop_mips\":{},\"hidden_prim_scale\":{:.2},\"io_cache_mb\":{},\"limit_to_vram\":{},\"d3d12_adj_pool\":{},\"frames_full_upd\":{},\"fixed_pool\":{},\"vt_pool_scale\":{:.2},\"nanite_pool_mb\":{},\"eff_tex_pool_mb\":{},\"alloc_tex_pool_mb\":{},\"pool_vram_pct\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]{}}}",
+                        "{{\"event\":\"window\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frames\":{},\"frame_counter\":{},\"mean_fps\":{:.2},\"mean_ms\":{:.3},\"p50_ms\":{:.3},\"p95_ms\":{:.3},\"p99_ms\":{:.3},\"low_1pct_fps\":{:.2},\"low_0_1pct_fps\":{:.2},\"max_ms\":{:.3},\"avg_fps_engine\":{:.2},\"avg_ms_engine\":{:.3},\"ffx_fi_fps\":{:.2},\"ffx_fi_ms\":{:.3},\"gt_ms\":{:.3},\"rt_ms\":{:.3},\"rhi_ms\":{:.3},\"gpu_ms\":{:.3},\"gpu_passes\":{},\"gpu_opts\":{},\"draws\":{},\"prims\":{},\"hitches_25ms\":{},\"hitches_50ms\":{},\"hitches_100ms\":{},\"limiter\":\"{}\",\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vram_hyst\":{{\"active\":{},\"pool_mb\":{},\"pressure_pct\":{:.1},\"shrinks\":{},\"grows\":{}}},\"dlss_is_active\":{},\"dlss_begin_view\":{},\"dlss_passes\":{},\"ngx_evals\":{},\"tsr_passes\":{},\"nvngx_core\":{},\"nvngx_loaded\":{},\"sl_interposer\":{},\"sl_dlss_loaded\":{},\"sl_reflex_loaded\":{},\"amd_ffx_fg_loaded\":{},\"grhi_vendor\":\"0x{:x}\",\"d3d12_enhanced_barriers\":{},\"ngx_proton\":{},\"dlss_d3d12\":{},\"ngx_init_calls\":{},\"ngx_init_rc\":\"0x{:08x}\",\"mem_patches\":{},\"navmesh_caps\":{},\"samples\":{},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_mb_s\":{:.2},\"vucas_reads_s\":{:.1},\"vucas_unique_offs\":{},\"top_hot_offsets\":[{}],\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{},\"hooks\":{{\"installed\":{},\"dlss_lock\":{},\"fg_active\":{},\"apply_calls\":{},\"res_overrides\":{},\"dlss_blocks\":{},\"fsr_fi_blocks\":{},\"cvar_enforces\":{}}},\"cvars\":{{\"screen_pct\":{:.2},\"ngx_en\":{},\"dlss_en\":{},\"dlss_sup\":{},\"dlss_sup_enum\":{},\"dlss_mode_enum\":{},\"fsr_en\":{},\"fsr_fi\":{},\"reflex_en\":{},\"reflex_mode\":{},\"aa_method\":{},\"hzb\":{},\"cloud_ess\":{},\"cloud_async\":{},\"lumen_refl_async\":{},\"lumen_cull_ug\":{},\"anim_budget\":{},\"mesh_pool_mb\":{},\"tex_pool_mb\":{},\"drop_mips\":{},\"hidden_prim_scale\":{:.2},\"io_cache_mb\":{},\"limit_to_vram\":{},\"d3d12_adj_pool\":{},\"frames_full_upd\":{},\"fixed_pool\":{},\"vt_pool_scale\":{:.2},\"nanite_pool_mb\":{},\"eff_tex_pool_mb\":{},\"alloc_tex_pool_mb\":{},\"pool_vram_pct\":{}}},\"top_rvas\":[{}],\"top_leaf\":[{}],\"top_rt_leaf\":[{}],\"top_rhi_leaf\":[{}]{}{}}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
@@ -814,6 +834,7 @@ mod win_runtime {
                         rt_leaf_json,
                         rhi_leaf_json,
                         renderer_json,
+                        real_shader_cutover_json,
                         ),
                     );
                 } else {
@@ -821,7 +842,7 @@ mod win_runtime {
                     let _ = publish_prof_record(
                         &out_path,
                         format_args!(
-                        "{{\"event\":\"heartbeat\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frame_counter\":{},\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{}{}}}",
+                        "{{\"event\":\"heartbeat\",\"win\":{},\"t_sec\":{:.1},\"run\":\"{}\",\"frame_counter\":{},\"priv_mb\":{:.1},\"ws_mb\":{:.1},\"peak_ws_mb\":{:.1},\"cpu_pct\":{:.2},\"cpu_cores\":{:.2},\"vram_local_mb\":{:.1},\"vram_budget_mb\":{:.1},\"vram_spill_mb\":{:.1},\"vucas_reads\":{},\"vucas_bytes\":{},\"vucas_p50_us\":{},\"vucas_p95_us\":{},\"vucas_errors\":{}{}{}}}",
                         win_idx,
                         elapsed_s,
                         json_escape(&run_id),
@@ -840,6 +861,7 @@ mod win_runtime {
                         vsnap.p95_us,
                         vsnap.errors,
                         renderer_json,
+                        real_shader_cutover_json,
                         ),
                     );
                 }
