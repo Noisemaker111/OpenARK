@@ -44,6 +44,8 @@ pub enum ExecutorError {
     UnsupportedAttachmentFormat(vk::Format),
     #[error("invalid descriptor binding: set {set} out of range (layout has {set_count} sets)")]
     DescriptorSetOutOfRange { set: u32, set_count: usize },
+    #[error("texel buffer descriptors unsupported on device `{0}`: Lavapipe segfaults in vkUpdateDescriptorSets for texel buffer views (verified with a minimal C probe on Mesa 24.x and 26.3)")]
+    UnsupportedTexelBufferDevice(String),
     #[error("invalid external attachment configuration: {0}")]
     InvalidExternalAttachment(String),
     #[error("async compute error: {0}")]
@@ -1476,6 +1478,18 @@ impl PassExecutor {
         let set_count = compiled.descriptor_set_layouts.len();
         if set_count == 0 {
             return Ok((None, Vec::new()));
+        }
+        // Lavapipe (llvmpipe) segfaults inside vkUpdateDescriptorSets for ANY
+        // texel-buffer descriptor write (proven with a minimal C probe against
+        // stock Mesa and Mesa 26.3; buffer/image writes on the same device are
+        // fine). Fail closed BEFORE the crashing call instead of taking the
+        // whole process down; real GPUs execute texel descriptors normally.
+        if bindings.iter().any(|b| matches!(b, ResourceBinding::TexelBuffer { .. }))
+            && self.ctx.identity.device_name.to_ascii_lowercase().contains("llvmpipe")
+        {
+            return Err(ExecutorError::UnsupportedTexelBufferDevice(
+                self.ctx.identity.device_name.clone(),
+            ));
         }
 
         let mut pool_counts: HashMap<vk::DescriptorType, u32> = HashMap::new();
