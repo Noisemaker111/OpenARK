@@ -6,23 +6,25 @@
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::ffi::c_void;
-use std::mem::{offset_of, size_of};
+use std::mem::{ManuallyDrop, offset_of, size_of};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use ark_ue_bridge::hooks::ENGINE_GET_CURRENT_PLAY_WORLD;
 use ark_ue_bridge::{MemoryReader, RawProcessMemory, globals};
 use windows::Win32::Graphics::Direct3D12::{
-    D3D12_CLEAR_VALUE, D3D12_COMMAND_LIST_TYPE_COMPUTE, D3D12_COMMAND_LIST_TYPE_DIRECT,
+    D3D12_CLEAR_VALUE, D3D12_COMMAND_LIST_FLAGS, D3D12_COMMAND_LIST_TYPE,
+    D3D12_COMMAND_LIST_TYPE_COMPUTE, D3D12_COMMAND_LIST_TYPE_DIRECT,
     D3D12_COMPUTE_PIPELINE_STATE_DESC, D3D12_CONSTANT_BUFFER_VIEW_DESC,
     D3D12_CPU_DESCRIPTOR_HANDLE, D3D12_DEPTH_STENCIL_VIEW_DESC, D3D12_GPU_DESCRIPTOR_HANDLE,
     D3D12_GRAPHICS_PIPELINE_STATE_DESC, D3D12_HEAP_FLAGS, D3D12_HEAP_PROPERTIES,
     D3D12_INDEX_BUFFER_VIEW, D3D12_PIPELINE_STATE_STREAM_DESC, D3D12_RENDER_TARGET_VIEW_DESC,
     D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, D3D12_SAMPLER_DESC, D3D12_SHADER_BYTECODE,
     D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_UNORDERED_ACCESS_VIEW_DESC, D3D12_VERTEX_BUFFER_VIEW,
-    ID3D12CommandAllocator, ID3D12CommandQueue, ID3D12Device, ID3D12Device_Vtbl, ID3D12Device2,
-    ID3D12Device2_Vtbl, ID3D12GraphicsCommandList, ID3D12GraphicsCommandList_Vtbl,
-    ID3D12GraphicsCommandList6, ID3D12GraphicsCommandList6_Vtbl,
+    ID3D12CommandAllocator, ID3D12CommandQueue, ID3D12CommandQueue_Vtbl, ID3D12Device,
+    ID3D12Device_Vtbl, ID3D12Device2, ID3D12Device2_Vtbl, ID3D12Device4, ID3D12Device4_Vtbl,
+    ID3D12GraphicsCommandList, ID3D12GraphicsCommandList_Vtbl, ID3D12GraphicsCommandList6,
+    ID3D12GraphicsCommandList6_Vtbl,
 };
 use windows_core::{GUID, HRESULT, IUnknown, Interface};
 
@@ -38,7 +40,7 @@ use super::resources::win_res::{
 use super::{
     CaptureConfig, CaptureStore, CapturedFrame, DrawOpKind, FrameTriggerMachine, PsoKind,
     PsoRecord, ResourceOrigin, RootBindKind, SampleDescSummary, TriggerTransition,
-    decode_pipeline_state_stream, decode_pix_event_name, flush_capture_atomic,
+    VtableOrigTable, decode_pipeline_state_stream, decode_pix_event_name, flush_capture_atomic,
 };
 use crate::host_abi::ClientHostApi;
 
@@ -81,7 +83,11 @@ type CreateUavFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_vo
 type CreateSamplerFn = unsafe extern "system" fn(*mut c_void, *const D3D12_SAMPLER_DESC, D3D12_CPU_DESCRIPTOR_HANDLE);
 type CreateCommittedResFn = unsafe extern "system" fn(*mut c_void, *const D3D12_HEAP_PROPERTIES, D3D12_HEAP_FLAGS, *const D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, *const D3D12_CLEAR_VALUE, *const GUID, *mut *mut c_void) -> HRESULT;
 type CreatePlacedResFn = unsafe extern "system" fn(*mut c_void, *mut c_void, u64, *const D3D12_RESOURCE_DESC, D3D12_RESOURCE_STATES, *const D3D12_CLEAR_VALUE, *const GUID, *mut *mut c_void) -> HRESULT;
+type CreateCommandListFn = unsafe extern "system" fn(*mut c_void, u32, D3D12_COMMAND_LIST_TYPE, *mut c_void, *mut c_void, *const GUID, *mut *mut c_void) -> HRESULT;
+type CreateCommandList1Fn = unsafe extern "system" fn(*mut c_void, u32, D3D12_COMMAND_LIST_TYPE, D3D12_COMMAND_LIST_FLAGS, *const GUID, *mut *mut c_void) -> HRESULT;
+type QueueExecuteCommandListsFn = unsafe extern "system" fn(*mut c_void, u32, *const *mut c_void);
 
+type ClCloseFn = unsafe extern "system" fn(*mut c_void) -> i32;
 type ClResetFn = unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> i32;
 type ClDrawInstancedFn = unsafe extern "system" fn(*mut c_void, u32, u32, u32, u32);
 type ClDrawIndexedFn = unsafe extern "system" fn(*mut c_void, u32, u32, u32, i32, u32);
@@ -118,10 +124,15 @@ impl Drop for ReentrancyGuard {
 }
 
 macro_rules! decl_orig_statics {
-    ($($name:ident),* $(,)?) => {
-        $(static $name: AtomicUsize = AtomicUsize::new(0);)*
+    (
+        singles: [$($single:ident),* $(,)?],
+        tables: [$($table:ident),* $(,)?] $(,)?
+    ) => {
+        $(static $single: AtomicUsize = AtomicUsize::new(0);)*
+        $(static $table: VtableOrigTable = VtableOrigTable::new();)*
         fn reset_all_orig_statics() {
-            $($name.store(0, Ordering::Release);)*
+            $($single.store(0, Ordering::Release);)*
+            $($table.reset();)*
         }
     };
 }
@@ -133,15 +144,21 @@ static EXE_BASE: AtomicUsize = AtomicUsize::new(0);
 static ORIG_PRESENT_CHECKED: AtomicUsize = AtomicUsize::new(0);
 
 decl_orig_statics!(
-    ORIG_CREATE_ROOT_SIG, ORIG_CREATE_GRAPHICS_PSO, ORIG_CREATE_COMPUTE_PSO, ORIG_CREATE_PIPELINE_STATE,
-    ORIG_CREATE_RTV, ORIG_CREATE_DSV, ORIG_CREATE_CBV, ORIG_CREATE_SRV, ORIG_CREATE_UAV,
-    ORIG_CREATE_SAMPLER, ORIG_CREATE_COMMITTED_RES, ORIG_CREATE_PLACED_RES,
-    ORIG_CL_RESET, ORIG_CL_DRAW_INSTANCED, ORIG_CL_DRAW_INDEXED, ORIG_CL_DISPATCH, ORIG_CL_DISPATCH_MESH,
-    ORIG_CL_SET_PSO, ORIG_CL_SET_COMP_RS, ORIG_CL_SET_GFX_RS, ORIG_CL_SET_COMP_TABLE, ORIG_CL_SET_GFX_TABLE,
-    ORIG_CL_SET_COMP_CONST, ORIG_CL_SET_GFX_CONST, ORIG_CL_SET_COMP_CONSTS, ORIG_CL_SET_GFX_CONSTS,
-    ORIG_CL_SET_COMP_CBV, ORIG_CL_SET_GFX_CBV, ORIG_CL_SET_COMP_SRV, ORIG_CL_SET_GFX_SRV,
-    ORIG_CL_SET_COMP_UAV, ORIG_CL_SET_GFX_UAV, ORIG_CL_IA_SET_IB, ORIG_CL_IA_SET_VB,
-    ORIG_CL_OM_SET_RTS, ORIG_CL_EXECUTE_INDIRECT, ORIG_CL_BEGIN_EVENT, ORIG_CL_END_EVENT,
+    singles: [
+        ORIG_CREATE_ROOT_SIG, ORIG_CREATE_GRAPHICS_PSO, ORIG_CREATE_COMPUTE_PSO, ORIG_CREATE_PIPELINE_STATE,
+        ORIG_CREATE_RTV, ORIG_CREATE_DSV, ORIG_CREATE_CBV, ORIG_CREATE_SRV, ORIG_CREATE_UAV,
+        ORIG_CREATE_SAMPLER, ORIG_CREATE_COMMITTED_RES, ORIG_CREATE_PLACED_RES,
+        ORIG_CREATE_COMMAND_LIST, ORIG_CREATE_COMMAND_LIST1,
+    ],
+    tables: [
+        ORIG_QUEUE_EXECUTE_CMD_LISTS,
+        ORIG_CL_CLOSE, ORIG_CL_RESET, ORIG_CL_DRAW_INSTANCED, ORIG_CL_DRAW_INDEXED, ORIG_CL_DISPATCH, ORIG_CL_DISPATCH_MESH,
+        ORIG_CL_SET_PSO, ORIG_CL_SET_COMP_RS, ORIG_CL_SET_GFX_RS, ORIG_CL_SET_COMP_TABLE, ORIG_CL_SET_GFX_TABLE,
+        ORIG_CL_SET_COMP_CONST, ORIG_CL_SET_GFX_CONST, ORIG_CL_SET_COMP_CONSTS, ORIG_CL_SET_GFX_CONSTS,
+        ORIG_CL_SET_COMP_CBV, ORIG_CL_SET_GFX_CBV, ORIG_CL_SET_COMP_SRV, ORIG_CL_SET_GFX_SRV,
+        ORIG_CL_SET_COMP_UAV, ORIG_CL_SET_GFX_UAV, ORIG_CL_IA_SET_IB, ORIG_CL_IA_SET_VB,
+        ORIG_CL_OM_SET_RTS, ORIG_CL_EXECUTE_INDIRECT, ORIG_CL_BEGIN_EVENT, ORIG_CL_END_EVENT,
+    ],
 );
 
 #[derive(Clone, Copy)]
@@ -186,6 +203,15 @@ fn with_rt_trylock<F: FnOnce(&mut CaptureRuntime)>(f: F) {
     }
 }
 
+#[inline]
+unsafe fn read_com_vtable(obj: *mut c_void) -> usize {
+    if obj.is_null() {
+        0
+    } else {
+        unsafe { *(obj as *const usize) }
+    }
+}
+
 unsafe fn patch_vtable_slot(vtable: *mut usize, slot: usize, new_fn: usize) -> Option<usize> {
     if vtable.is_null() || new_fn == 0 {
         return None;
@@ -211,16 +237,139 @@ fn install_slot_once(
     if vtable.is_null() {
         return false;
     }
-    if unsafe { *vtable.add(slot) } == detour {
-        return true;
+    let current = unsafe { *vtable.add(slot) };
+    if current == detour {
+        return false;
     }
+    // Publish original BEFORE patching so concurrent callers never observe 0.
+    let _ = orig_atomic.compare_exchange(0, current, Ordering::AcqRel, Ordering::Acquire);
     if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour) } {
-        let _ = orig_atomic.compare_exchange(0, prev, Ordering::AcqRel, Ordering::Acquire);
+        if prev != current {
+            orig_atomic.store(prev, Ordering::Release);
+        }
         patched.push(PatchedSlot { vtable: vtable as usize, slot, orig_fn: prev });
         true
     } else {
         false
     }
+}
+
+fn install_vtable_slot_once(
+    patched: &mut Vec<PatchedSlot>,
+    vtable: *mut usize,
+    slot: usize,
+    detour: usize,
+    orig_table: &VtableOrigTable,
+) -> bool {
+    if vtable.is_null() {
+        return false;
+    }
+    let current = unsafe { *vtable.add(slot) };
+    if current == detour {
+        return false;
+    }
+    // Fail closed if the per-vtable table is full; always register BEFORE patching the vtable.
+    if !orig_table.insert(vtable as usize, current) {
+        return false;
+    }
+    if let Some(prev) = unsafe { patch_vtable_slot(vtable, slot, detour) } {
+        if prev != current {
+            let _ = orig_table.upsert(vtable as usize, prev);
+        }
+        patched.push(PatchedSlot { vtable: vtable as usize, slot, orig_fn: prev });
+        true
+    } else {
+        false
+    }
+}
+
+fn cl_vtable_hooks() -> [(usize, usize, &'static VtableOrigTable); 26] {
+    [
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, Close), detour_cl_close as *const () as usize, &ORIG_CL_CLOSE),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, Reset), detour_cl_reset as *const () as usize, &ORIG_CL_RESET),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, DrawInstanced), detour_cl_draw_instanced as *const () as usize, &ORIG_CL_DRAW_INSTANCED),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, DrawIndexedInstanced), detour_cl_draw_indexed_instanced as *const () as usize, &ORIG_CL_DRAW_INDEXED),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, Dispatch), detour_cl_dispatch as *const () as usize, &ORIG_CL_DISPATCH),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetPipelineState), detour_cl_set_pipeline_state as *const () as usize, &ORIG_CL_SET_PSO),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootSignature), detour_cl_set_compute_root_signature as *const () as usize, &ORIG_CL_SET_COMP_RS),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootSignature), detour_cl_set_graphics_root_signature as *const () as usize, &ORIG_CL_SET_GFX_RS),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootDescriptorTable), detour_cl_set_comp_table as *const () as usize, &ORIG_CL_SET_COMP_TABLE),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootDescriptorTable), detour_cl_set_gfx_table as *const () as usize, &ORIG_CL_SET_GFX_TABLE),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRoot32BitConstant), detour_cl_set_comp_const as *const () as usize, &ORIG_CL_SET_COMP_CONST),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRoot32BitConstant), detour_cl_set_gfx_const as *const () as usize, &ORIG_CL_SET_GFX_CONST),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRoot32BitConstants), detour_cl_set_comp_consts as *const () as usize, &ORIG_CL_SET_COMP_CONSTS),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRoot32BitConstants), detour_cl_set_gfx_consts as *const () as usize, &ORIG_CL_SET_GFX_CONSTS),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootConstantBufferView), detour_cl_set_comp_cbv as *const () as usize, &ORIG_CL_SET_COMP_CBV),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootConstantBufferView), detour_cl_set_gfx_cbv as *const () as usize, &ORIG_CL_SET_GFX_CBV),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootShaderResourceView), detour_cl_set_comp_srv as *const () as usize, &ORIG_CL_SET_COMP_SRV),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootShaderResourceView), detour_cl_set_gfx_srv as *const () as usize, &ORIG_CL_SET_GFX_SRV),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootUnorderedAccessView), detour_cl_set_comp_uav as *const () as usize, &ORIG_CL_SET_COMP_UAV),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootUnorderedAccessView), detour_cl_set_gfx_uav as *const () as usize, &ORIG_CL_SET_GFX_UAV),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, IASetIndexBuffer), detour_cl_ia_set_index_buffer as *const () as usize, &ORIG_CL_IA_SET_IB),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, IASetVertexBuffers), detour_cl_ia_set_vertex_buffers as *const () as usize, &ORIG_CL_IA_SET_VB),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, OMSetRenderTargets), detour_cl_om_set_render_targets as *const () as usize, &ORIG_CL_OM_SET_RTS),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, ExecuteIndirect), detour_cl_execute_indirect as *const () as usize, &ORIG_CL_EXECUTE_INDIRECT),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, BeginEvent), detour_cl_begin_event as *const () as usize, &ORIG_CL_BEGIN_EVENT),
+        (vslot!(ID3D12GraphicsCommandList_Vtbl, EndEvent), detour_cl_end_event as *const () as usize, &ORIG_CL_END_EVENT),
+    ]
+}
+
+/// Hooks all command-list slots (plus `ID3D12GraphicsCommandList6::DispatchMesh`) on `cl`'s
+/// current COM vtable. Returns `(cl_vt_addr, newly_patched_slots)`.
+fn hook_command_list_vtable(rt: &mut CaptureRuntime, cl: &ID3D12GraphicsCommandList) -> (usize, usize) {
+    let cl_vt = unsafe { *(cl.as_raw() as *const *mut usize) };
+    let mut newly_patched = 0usize;
+    for (slot, detour, orig_table) in cl_vtable_hooks() {
+        if install_vtable_slot_once(&mut rt.patched_slots, cl_vt, slot, detour, orig_table) {
+            newly_patched += 1;
+        }
+    }
+    if let Ok(cl6) = cl.cast::<ID3D12GraphicsCommandList6>() {
+        let cl6_vt = unsafe { *(cl6.as_raw() as *const *mut usize) };
+        if install_vtable_slot_once(
+            &mut rt.patched_slots,
+            cl6_vt,
+            vslot!(ID3D12GraphicsCommandList6_Vtbl, DispatchMesh),
+            detour_cl6_dispatch_mesh as *const () as usize,
+            &ORIG_CL_DISPATCH_MESH,
+        ) {
+            newly_patched += 1;
+        }
+    }
+    (cl_vt as usize, newly_patched)
+}
+
+/// Fast lock-free check + slow-path dynamic hook for any distinct command-list vtable discovered
+/// at runtime via `CreateCommandList`, `CreateCommandList1`, `Reset`, `Close`, or `ExecuteCommandLists`.
+fn ensure_cl_vtable_hooked_raw(cl_raw: *mut c_void, source: &str) {
+    if cl_raw.is_null() || !HOOKS_INSTALLED.load(Ordering::Acquire) {
+        return;
+    }
+    let vt = unsafe { read_com_vtable(cl_raw) };
+    if vt <= 1 || ORIG_CL_RESET.lookup_exact(vt).is_some() {
+        return;
+    }
+    let Some(_g) = ReentrancyGuard::try_enter() else {
+        return;
+    };
+    let borrowed = ManuallyDrop::new(unsafe { IUnknown::from_raw(cl_raw) });
+    let Ok(cl) = borrowed.cast::<ID3D12GraphicsCommandList>() else {
+        return;
+    };
+    let cl_vt = unsafe { *(cl.as_raw() as *const *mut usize) } as usize;
+    if cl_vt <= 1 || ORIG_CL_RESET.lookup_exact(cl_vt).is_some() {
+        return;
+    }
+    with_rt_lock(|rt| {
+        let (hooked_vt, added) = hook_command_list_vtable(rt, &cl);
+        if added > 0 {
+            eprintln!(
+                "asa-client-prof d3d12_capture: dynamically hooked CL vtable 0x{hooked_vt:x} via {source} (+{added} slots, cl_vtables={}, total_slots={})",
+                ORIG_CL_RESET.len(),
+                rt.patched_slots.len(),
+            );
+        }
+    });
 }
 
 /// Opt-in initialization invoked from `asa_payload_attach` (zero overhead when both
@@ -257,11 +406,14 @@ pub fn attach(host: Option<&ClientHostApi>) -> bool {
         let mut frame = CapturedFrame::new();
         frame.set_pass_filter(cfg.pass_filter.clone());
         *guard = Some(CaptureRuntime {
-            trigger: FrameTriggerMachine::new(cfg.trigger_frame_index),
+            trigger: FrameTriggerMachine::with_min_world_frames(
+                cfg.trigger_frame_index,
+                cfg.min_world_frames,
+            ),
             config: cfg.clone(),
             store: CaptureStore::new(),
             frame,
-            patched_slots: Vec::with_capacity(48),
+            patched_slots: Vec::with_capacity(128),
             device: None,
             direct_queue: None,
             readback_queue: ReadbackQueueState::new(),
@@ -285,8 +437,8 @@ pub fn attach(host: Option<&ClientHostApi>) -> bool {
     }
 
     eprintln!(
-        "asa-client-prof d3d12_capture: armed (capture={}, real_shader_cutover={}, frame_index={:?}, out={}, pass_filter={:?}, rt_readback={})",
-        cfg.enabled, real_shader_active, cfg.trigger_frame_index, cfg.out_dir.display(), cfg.pass_filter.as_str(), cfg.rt_readback
+        "asa-client-prof d3d12_capture: armed (capture={}, real_shader_cutover={}, frame_index={:?}, min_world_frames={}, out={}, pass_filter={:?}, rt_readback={})",
+        cfg.enabled, real_shader_active, cfg.trigger_frame_index, cfg.min_world_frames, cfg.out_dir.display(), cfg.pass_filter.as_str(), cfg.rt_readback
     );
     true
 }
@@ -349,10 +501,12 @@ fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
     let Some(device) = dev_opt else { return };
 
     let dev_vt = unsafe { *(device.as_raw() as *const *mut usize) };
-    let dev_hooks: [(usize, usize, &AtomicUsize); 11] = [
+    let mut dev_slots = 0usize;
+    let dev_hooks: [(usize, usize, &AtomicUsize); 12] = [
         (vslot!(ID3D12Device_Vtbl, CreateRootSignature), detour_create_root_signature as *const () as usize, &ORIG_CREATE_ROOT_SIG),
         (vslot!(ID3D12Device_Vtbl, CreateGraphicsPipelineState), detour_create_graphics_pso as *const () as usize, &ORIG_CREATE_GRAPHICS_PSO),
         (vslot!(ID3D12Device_Vtbl, CreateComputePipelineState), detour_create_compute_pso as *const () as usize, &ORIG_CREATE_COMPUTE_PSO),
+        (vslot!(ID3D12Device_Vtbl, CreateCommandList), detour_create_command_list as *const () as usize, &ORIG_CREATE_COMMAND_LIST),
         (vslot!(ID3D12Device_Vtbl, CreateRenderTargetView), detour_create_rtv as *const () as usize, &ORIG_CREATE_RTV),
         (vslot!(ID3D12Device_Vtbl, CreateDepthStencilView), detour_create_dsv as *const () as usize, &ORIG_CREATE_DSV),
         (vslot!(ID3D12Device_Vtbl, CreateConstantBufferView), detour_create_cbv as *const () as usize, &ORIG_CREATE_CBV),
@@ -363,71 +517,75 @@ fn try_install_d3d12_vtables(viewport_addr: u64, rt: &mut CaptureRuntime) {
         (vslot!(ID3D12Device_Vtbl, CreatePlacedResource), detour_create_placed_resource as *const () as usize, &ORIG_CREATE_PLACED_RES),
     ];
     for (slot, detour, orig) in dev_hooks {
-        install_slot_once(&mut rt.patched_slots, dev_vt, slot, detour, orig);
+        if install_slot_once(&mut rt.patched_slots, dev_vt, slot, detour, orig) {
+            dev_slots += 1;
+        }
     }
     if let Ok(dev2) = device.cast::<ID3D12Device2>() {
         let dev2_vt = unsafe { *(dev2.as_raw() as *const *mut usize) };
-        install_slot_once(
+        if install_slot_once(
             &mut rt.patched_slots,
             dev2_vt,
             vslot!(ID3D12Device2_Vtbl, CreatePipelineState),
             detour_create_pipeline_state as *const () as usize,
             &ORIG_CREATE_PIPELINE_STATE,
-        );
+        ) {
+            dev_slots += 1;
+        }
+    }
+    if let Ok(dev4) = device.cast::<ID3D12Device4>() {
+        let dev4_vt = unsafe { *(dev4.as_raw() as *const *mut usize) };
+        if install_slot_once(
+            &mut rt.patched_slots,
+            dev4_vt,
+            vslot!(ID3D12Device4_Vtbl, CreateCommandList1),
+            detour_create_command_list1 as *const () as usize,
+            &ORIG_CREATE_COMMAND_LIST1,
+        ) {
+            dev_slots += 1;
+        }
     }
 
-    let cl_hooks: [(usize, usize, &AtomicUsize); 25] = [
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, Reset), detour_cl_reset as *const () as usize, &ORIG_CL_RESET),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, DrawInstanced), detour_cl_draw_instanced as *const () as usize, &ORIG_CL_DRAW_INSTANCED),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, DrawIndexedInstanced), detour_cl_draw_indexed_instanced as *const () as usize, &ORIG_CL_DRAW_INDEXED),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, Dispatch), detour_cl_dispatch as *const () as usize, &ORIG_CL_DISPATCH),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetPipelineState), detour_cl_set_pipeline_state as *const () as usize, &ORIG_CL_SET_PSO),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootSignature), detour_cl_set_compute_root_signature as *const () as usize, &ORIG_CL_SET_COMP_RS),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootSignature), detour_cl_set_graphics_root_signature as *const () as usize, &ORIG_CL_SET_GFX_RS),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootDescriptorTable), detour_cl_set_comp_table as *const () as usize, &ORIG_CL_SET_COMP_TABLE),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootDescriptorTable), detour_cl_set_gfx_table as *const () as usize, &ORIG_CL_SET_GFX_TABLE),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRoot32BitConstant), detour_cl_set_comp_const as *const () as usize, &ORIG_CL_SET_COMP_CONST),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRoot32BitConstant), detour_cl_set_gfx_const as *const () as usize, &ORIG_CL_SET_GFX_CONST),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRoot32BitConstants), detour_cl_set_comp_consts as *const () as usize, &ORIG_CL_SET_COMP_CONSTS),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRoot32BitConstants), detour_cl_set_gfx_consts as *const () as usize, &ORIG_CL_SET_GFX_CONSTS),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootConstantBufferView), detour_cl_set_comp_cbv as *const () as usize, &ORIG_CL_SET_COMP_CBV),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootConstantBufferView), detour_cl_set_gfx_cbv as *const () as usize, &ORIG_CL_SET_GFX_CBV),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootShaderResourceView), detour_cl_set_comp_srv as *const () as usize, &ORIG_CL_SET_COMP_SRV),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootShaderResourceView), detour_cl_set_gfx_srv as *const () as usize, &ORIG_CL_SET_GFX_SRV),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetComputeRootUnorderedAccessView), detour_cl_set_comp_uav as *const () as usize, &ORIG_CL_SET_COMP_UAV),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, SetGraphicsRootUnorderedAccessView), detour_cl_set_gfx_uav as *const () as usize, &ORIG_CL_SET_GFX_UAV),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, IASetIndexBuffer), detour_cl_ia_set_index_buffer as *const () as usize, &ORIG_CL_IA_SET_IB),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, IASetVertexBuffers), detour_cl_ia_set_vertex_buffers as *const () as usize, &ORIG_CL_IA_SET_VB),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, OMSetRenderTargets), detour_cl_om_set_render_targets as *const () as usize, &ORIG_CL_OM_SET_RTS),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, ExecuteIndirect), detour_cl_execute_indirect as *const () as usize, &ORIG_CL_EXECUTE_INDIRECT),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, BeginEvent), detour_cl_begin_event as *const () as usize, &ORIG_CL_BEGIN_EVENT),
-        (vslot!(ID3D12GraphicsCommandList_Vtbl, EndEvent), detour_cl_end_event as *const () as usize, &ORIG_CL_END_EVENT),
-    ];
+    let queue_vt = unsafe { *(queue.as_raw() as *const *mut usize) };
+    let queue_slots = usize::from(install_vtable_slot_once(
+        &mut rt.patched_slots,
+        queue_vt,
+        vslot!(ID3D12CommandQueue_Vtbl, ExecuteCommandLists),
+        detour_queue_execute_command_lists as *const () as usize,
+        &ORIG_QUEUE_EXECUTE_CMD_LISTS,
+    ));
 
-    for cl_type in [D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COMPUTE] {
+    let mut cl_diag: Vec<String> = Vec::new();
+    for (cl_label, cl_type) in [
+        ("direct", D3D12_COMMAND_LIST_TYPE_DIRECT),
+        ("compute", D3D12_COMMAND_LIST_TYPE_COMPUTE),
+    ] {
         let Ok(alloc) = (unsafe { device.CreateCommandAllocator::<ID3D12CommandAllocator>(cl_type) }) else { continue };
         let Ok(cl): Result<ID3D12GraphicsCommandList, _> = (unsafe { device.CreateCommandList(0, cl_type, &alloc, None) }) else { continue };
+        // CRITICAL: Read and hook the OPEN command-list vtable BEFORE cl.Close() swaps the COM vtable!
+        let (open_vt, open_slots) = hook_command_list_vtable(rt, &cl);
+        cl_diag.push(format!("{cl_label}_open@0x{open_vt:x}({open_slots})"));
         let _ = unsafe { cl.Close() };
-        let cl_vt = unsafe { *(cl.as_raw() as *const *mut usize) };
-        for (slot, detour, orig) in cl_hooks {
-            install_slot_once(&mut rt.patched_slots, cl_vt, slot, detour, orig);
-        }
-        if let Ok(cl6) = cl.cast::<ID3D12GraphicsCommandList6>() {
-            let cl6_vt = unsafe { *(cl6.as_raw() as *const *mut usize) };
-            install_slot_once(
-                &mut rt.patched_slots,
-                cl6_vt,
-                vslot!(ID3D12GraphicsCommandList6_Vtbl, DispatchMesh),
-                detour_cl6_dispatch_mesh as *const () as usize,
-                &ORIG_CL_DISPATCH_MESH,
-            );
+        let closed_vt = unsafe { *(cl.as_raw() as *const *mut usize) } as usize;
+        if closed_vt != open_vt {
+            let (_, closed_slots) = hook_command_list_vtable(rt, &cl);
+            cl_diag.push(format!("{cl_label}_closed@0x{closed_vt:x}({closed_slots})"));
         }
     }
 
     rt.device = Some(device);
     rt.direct_queue = Some(queue);
     HOOKS_INSTALLED.store(true, Ordering::Release);
-    eprintln!("asa-client-prof d3d12_capture: hooked {} D3D12 COM vtable slots", rt.patched_slots.len());
+    eprintln!(
+        "asa-client-prof d3d12_capture: hooked {} D3D12 COM vtable slots (dev@0x{:x}={}, queue@0x{:x}={}, distinct_cl_vtables={}, cl_vtables=[{}])",
+        rt.patched_slots.len(),
+        dev_vt as usize,
+        dev_slots,
+        queue_vt as usize,
+        queue_slots,
+        ORIG_CL_RESET.len(),
+        cl_diag.join(", "),
+    );
 }
 
 unsafe extern "system" fn detour_present_checked(viewport: *mut c_void, sync_interval: i32) -> i32 {
@@ -836,13 +994,69 @@ unsafe extern "system" fn detour_create_sampler(dev: *mut c_void, p_desc: *const
     unsafe { orig(dev, p_desc, dest) };
 }
 
+unsafe extern "system" fn detour_create_command_list(
+    dev: *mut c_void,
+    node_mask: u32,
+    cl_type: D3D12_COMMAND_LIST_TYPE,
+    p_alloc: *mut c_void,
+    p_init_pso: *mut c_void,
+    riid: *const GUID,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    let orig: CreateCommandListFn = unsafe { std::mem::transmute(ORIG_CREATE_COMMAND_LIST.load(Ordering::Acquire)) };
+    let hr = unsafe { orig(dev, node_mask, cl_type, p_alloc, p_init_pso, riid, ppv) };
+    if hr.is_ok() && ATTACHED.load(Ordering::Acquire) && !ppv.is_null() {
+        let cl_raw = unsafe { *ppv };
+        ensure_cl_vtable_hooked_raw(cl_raw, "CreateCommandList");
+    }
+    hr
+}
+
+unsafe extern "system" fn detour_create_command_list1(
+    dev: *mut c_void,
+    node_mask: u32,
+    cl_type: D3D12_COMMAND_LIST_TYPE,
+    flags: D3D12_COMMAND_LIST_FLAGS,
+    riid: *const GUID,
+    ppv: *mut *mut c_void,
+) -> HRESULT {
+    let orig: CreateCommandList1Fn = unsafe { std::mem::transmute(ORIG_CREATE_COMMAND_LIST1.load(Ordering::Acquire)) };
+    let hr = unsafe { orig(dev, node_mask, cl_type, flags, riid, ppv) };
+    if hr.is_ok() && ATTACHED.load(Ordering::Acquire) && !ppv.is_null() {
+        let cl_raw = unsafe { *ppv };
+        ensure_cl_vtable_hooked_raw(cl_raw, "CreateCommandList1");
+    }
+    hr
+}
+
+unsafe extern "system" fn detour_queue_execute_command_lists(
+    queue: *mut c_void,
+    num_lists: u32,
+    pp_lists: *const *mut c_void,
+) {
+    let vt = unsafe { read_com_vtable(queue) };
+    if ATTACHED.load(Ordering::Acquire) && HOOKS_INSTALLED.load(Ordering::Acquire) && !pp_lists.is_null() && num_lists > 0 {
+        let n = (num_lists as usize).min(256);
+        for i in 0..n {
+            let cl_raw = unsafe { *pp_lists.add(i) };
+            ensure_cl_vtable_hooked_raw(cl_raw, "ExecuteCommandLists");
+        }
+    }
+    let orig_addr = ORIG_QUEUE_EXECUTE_CMD_LISTS.lookup(vt);
+    if orig_addr != 0 {
+        let orig: QueueExecuteCommandListsFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(queue, num_lists, pp_lists) };
+    }
+}
+
 // =============================================================================
-// Command-List COM Detours (1 Atomic Load Fast-Path When Not Capturing!)
+// Command-List COM Detours (Per-Vtable Original Dispatch + 1-Load Fast-Path)
 // =============================================================================
 
 macro_rules! def_root_va_detour {
     ($name:ident, $orig:ident, $kind:expr) => {
         unsafe extern "system" fn $name(cl: *mut c_void, param: u32, gpu_va: u64) {
+            let vt = unsafe { read_com_vtable(cl) };
             if CAPTURING_ACTIVE.load(Ordering::Acquire) {
                 with_rt_lock(|rt| {
                     let store = &rt.store;
@@ -860,8 +1074,11 @@ macro_rules! def_root_va_detour {
                     crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, res_ptr);
                 }
             }
-            let orig: ClSetRootVaFn = unsafe { std::mem::transmute($orig.load(Ordering::Acquire)) };
-            unsafe { orig(cl, param, gpu_va) };
+            let orig_addr = $orig.lookup(vt);
+            if orig_addr != 0 {
+                let orig: ClSetRootVaFn = unsafe { std::mem::transmute(orig_addr) };
+                unsafe { orig(cl, param, gpu_va) };
+            }
         }
     };
 }
@@ -869,11 +1086,15 @@ macro_rules! def_root_va_detour {
 macro_rules! def_root_table_detour {
     ($name:ident, $orig:ident, $kind:expr) => {
         unsafe extern "system" fn $name(cl: *mut c_void, param: u32, handle: D3D12_GPU_DESCRIPTOR_HANDLE) {
+            let vt = unsafe { read_com_vtable(cl) };
             if CAPTURING_ACTIVE.load(Ordering::Acquire) {
                 with_rt_lock(|rt| rt.frame.on_set_root_descriptor_table(cl as usize, $kind, param, handle.ptr));
             }
-            let orig: ClSetRootTableFn = unsafe { std::mem::transmute($orig.load(Ordering::Acquire)) };
-            unsafe { orig(cl, param, handle) };
+            let orig_addr = $orig.lookup(vt);
+            if orig_addr != 0 {
+                let orig: ClSetRootTableFn = unsafe { std::mem::transmute(orig_addr) };
+                unsafe { orig(cl, param, handle) };
+            }
         }
     };
 }
@@ -881,6 +1102,7 @@ macro_rules! def_root_table_detour {
 macro_rules! def_root_const_detour {
     ($single:ident, $orig_s:ident, $multi:ident, $orig_m:ident, $kind:expr) => {
         unsafe extern "system" fn $single(cl: *mut c_void, param: u32, src: u32, off: u32) {
+            let vt = unsafe { read_com_vtable(cl) };
             if CAPTURING_ACTIVE.load(Ordering::Acquire) {
                 with_rt_lock(|rt| rt.frame.on_set_root_32bit_constants(cl as usize, $kind, param, off, &[src]));
             }
@@ -889,10 +1111,14 @@ macro_rules! def_root_const_detour {
                     cl as usize, $kind.is_compute(), param, off, &[src],
                 );
             }
-            let orig: ClSetRootConstFn = unsafe { std::mem::transmute($orig_s.load(Ordering::Acquire)) };
-            unsafe { orig(cl, param, src, off) };
+            let orig_addr = $orig_s.lookup(vt);
+            if orig_addr != 0 {
+                let orig: ClSetRootConstFn = unsafe { std::mem::transmute(orig_addr) };
+                unsafe { orig(cl, param, src, off) };
+            }
         }
         unsafe extern "system" fn $multi(cl: *mut c_void, param: u32, num: u32, p_src: *const c_void, off: u32) {
+            let vt = unsafe { read_com_vtable(cl) };
             let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
             let cut = crate::real_shader_cutover::is_active();
             if (cap || cut) && !p_src.is_null() && num > 0 {
@@ -906,8 +1132,11 @@ macro_rules! def_root_const_detour {
                     );
                 }
             }
-            let orig: ClSetRootConstsFn = unsafe { std::mem::transmute($orig_m.load(Ordering::Acquire)) };
-            unsafe { orig(cl, param, num, p_src, off) };
+            let orig_addr = $orig_m.lookup(vt);
+            if orig_addr != 0 {
+                let orig: ClSetRootConstsFn = unsafe { std::mem::transmute(orig_addr) };
+                unsafe { orig(cl, param, num, p_src, off) };
+            }
         }
     };
 }
@@ -915,11 +1144,15 @@ macro_rules! def_root_const_detour {
 macro_rules! def_cl_ptr_detour {
     ($name:ident, $orig:ident, $method:ident) => {
         unsafe extern "system" fn $name(cl: *mut c_void, ptr: *mut c_void) {
+            let vt = unsafe { read_com_vtable(cl) };
             if CAPTURING_ACTIVE.load(Ordering::Acquire) {
                 with_rt_lock(|rt| rt.frame.$method(cl as usize, ptr as usize));
             }
-            let orig: ClSetPtrFn = unsafe { std::mem::transmute($orig.load(Ordering::Acquire)) };
-            unsafe { orig(cl, ptr) };
+            let orig_addr = $orig.lookup(vt);
+            if orig_addr != 0 {
+                let orig: ClSetPtrFn = unsafe { std::mem::transmute(orig_addr) };
+                unsafe { orig(cl, ptr) };
+            }
         }
     };
 }
@@ -927,6 +1160,7 @@ macro_rules! def_cl_ptr_detour {
 macro_rules! def_cl_dispatch_detour {
     ($name:ident, $orig:ident, $op:expr) => {
         unsafe extern "system" fn $name(cl: *mut c_void, x: u32, y: u32, z: u32) {
+            let vt = unsafe { read_com_vtable(cl) };
             if CAPTURING_ACTIVE.load(Ordering::Acquire) {
                 with_rt_lock(|rt| {
                     let store = &rt.store;
@@ -939,8 +1173,11 @@ macro_rules! def_cl_dispatch_detour {
                 false
             };
             if !skip_native {
-                let orig: ClDispatchFn = unsafe { std::mem::transmute($orig.load(Ordering::Acquire)) };
-                unsafe { orig(cl, x, y, z) };
+                let orig_addr = $orig.lookup(vt);
+                if orig_addr != 0 {
+                    let orig: ClDispatchFn = unsafe { std::mem::transmute(orig_addr) };
+                    unsafe { orig(cl, x, y, z) };
+                }
             }
         }
     };
@@ -962,17 +1199,22 @@ def_cl_dispatch_detour!(detour_cl_dispatch, ORIG_CL_DISPATCH, DrawOpKind::Dispat
 def_cl_dispatch_detour!(detour_cl6_dispatch_mesh, ORIG_CL_DISPATCH_MESH, DrawOpKind::DispatchMesh);
 
 unsafe extern "system" fn detour_cl_set_pipeline_state(cl: *mut c_void, ptr: *mut c_void) {
+    let vt = unsafe { read_com_vtable(cl) };
     if CAPTURING_ACTIVE.load(Ordering::Acquire) {
         with_rt_lock(|rt| rt.frame.on_set_pipeline_state(cl as usize, ptr as usize));
     }
     if crate::real_shader_cutover::is_active() {
         crate::real_shader_cutover::on_cl_set_pipeline_state(cl as usize, ptr as usize);
     }
-    let orig: ClSetPtrFn = unsafe { std::mem::transmute(ORIG_CL_SET_PSO.load(Ordering::Acquire)) };
-    unsafe { orig(cl, ptr) };
+    let orig_addr = ORIG_CL_SET_PSO.lookup(vt);
+    if orig_addr != 0 {
+        let orig: ClSetPtrFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl, ptr) };
+    }
 }
 
 unsafe extern "system" fn detour_cl_ia_set_vertex_buffers(cl: *mut c_void, start_slot: u32, num_views: u32, p_views: *const D3D12_VERTEX_BUFFER_VIEW) {
+    let vt = unsafe { read_com_vtable(cl) };
     let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
     let cut = crate::real_shader_cutover::is_active();
     if (cap || cut) && !p_views.is_null() && num_views > 0 {
@@ -1004,11 +1246,15 @@ unsafe extern "system" fn detour_cl_ia_set_vertex_buffers(cl: *mut c_void, start
             crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, ptr);
         }
     }
-    let orig: ClIaSetVbFn = unsafe { std::mem::transmute(ORIG_CL_IA_SET_VB.load(Ordering::Acquire)) };
-    unsafe { orig(cl, start_slot, num_views, p_views) };
+    let orig_addr = ORIG_CL_IA_SET_VB.lookup(vt);
+    if orig_addr != 0 {
+        let orig: ClIaSetVbFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl, start_slot, num_views, p_views) };
+    }
 }
 
 unsafe extern "system" fn detour_cl_ia_set_index_buffer(cl: *mut c_void, p_view: *const D3D12_INDEX_BUFFER_VIEW) {
+    let vt = unsafe { read_com_vtable(cl) };
     let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
     let cut = crate::real_shader_cutover::is_active();
     if cap || cut {
@@ -1034,14 +1280,56 @@ unsafe extern "system" fn detour_cl_ia_set_index_buffer(cl: *mut c_void, p_view:
             crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, res_ptr);
         }
     }
-    let orig: ClIaSetIbFn = unsafe { std::mem::transmute(ORIG_CL_IA_SET_IB.load(Ordering::Acquire)) };
-    unsafe { orig(cl, p_view) };
+    let orig_addr = ORIG_CL_IA_SET_IB.lookup(vt);
+    if orig_addr != 0 {
+        let orig: ClIaSetIbFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl, p_view) };
+    }
+}
+
+unsafe extern "system" fn detour_cl_close(cl: *mut c_void) -> i32 {
+    let vt = unsafe { read_com_vtable(cl) };
+    if CAPTURING_ACTIVE.load(Ordering::Acquire) {
+        if let Some(_g) = ReentrancyGuard::try_enter() {
+            with_rt_lock(|rt| {
+                let rb = rt.frame.on_close_cmdlist(cl as usize);
+                if rt.config.rt_readback {
+                    if let Some((idx, name, path, rtv0)) = rb {
+                        if let Some(dev) = rt.device.clone() {
+                            unsafe {
+                                record_rt_readback(&dev, cl, &rt.store, &mut rt.frame, &mut rt.readback_queue, idx, name, path, rtv0);
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    }
+    let orig_addr = ORIG_CL_CLOSE.lookup(vt);
+    let hr = if orig_addr != 0 {
+        let orig: ClCloseFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl) }
+    } else {
+        0
+    };
+    if hr >= 0 {
+        ensure_cl_vtable_hooked_raw(cl, "Close");
+    }
+    hr
 }
 
 unsafe extern "system" fn detour_cl_reset(cl: *mut c_void, p_alloc: *mut c_void, p_pso: *mut c_void) -> i32 {
-    let orig: ClResetFn = unsafe { std::mem::transmute(ORIG_CL_RESET.load(Ordering::Acquire)) };
-    let hr = unsafe { orig(cl, p_alloc, p_pso) };
+    let vt = unsafe { read_com_vtable(cl) };
+    let orig_addr = ORIG_CL_RESET.lookup(vt);
+    let hr = if orig_addr != 0 {
+        let orig: ClResetFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl, p_alloc, p_pso) }
+    } else {
+        0
+    };
     if hr >= 0 {
+        // After Reset succeeds, D3D12 transitions the CL to its OPEN vtable — ensure it is hooked.
+        ensure_cl_vtable_hooked_raw(cl, "Reset");
         if CAPTURING_ACTIVE.load(Ordering::Acquire) {
             with_rt_lock(|rt| {
                 rt.frame.on_reset_cmdlist(cl as usize);
@@ -1058,6 +1346,7 @@ unsafe extern "system" fn detour_cl_reset(cl: *mut c_void, p_alloc: *mut c_void,
 }
 
 unsafe extern "system" fn detour_cl_begin_event(cl: *mut c_void, meta: u32, p_data: *const c_void, size: u32) {
+    let vt = unsafe { read_com_vtable(cl) };
     let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
     let cut = crate::real_shader_cutover::is_active();
     if cap || cut {
@@ -1074,16 +1363,21 @@ unsafe extern "system" fn detour_cl_begin_event(cl: *mut c_void, meta: u32, p_da
             with_rt_lock(|rt| rt.frame.on_begin_event(cl as usize, name));
         }
     }
-    let orig: ClBeginEventFn = unsafe { std::mem::transmute(ORIG_CL_BEGIN_EVENT.load(Ordering::Acquire)) };
-    unsafe { orig(cl, meta, p_data, size) };
+    let orig_addr = ORIG_CL_BEGIN_EVENT.lookup(vt);
+    if orig_addr != 0 {
+        let orig: ClBeginEventFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl, meta, p_data, size) };
+    }
 }
 
 unsafe extern "system" fn detour_cl_end_event(cl: *mut c_void) {
+    let vt = unsafe { read_com_vtable(cl) };
     if CAPTURING_ACTIVE.load(Ordering::Acquire) {
         if let Some(_g) = ReentrancyGuard::try_enter() {
             with_rt_lock(|rt| {
                 if rt.config.rt_readback {
                     if let Some((idx, name, path, rtv0)) = rt.frame.active_pass_rtv0_context(cl as usize) {
+                        rt.frame.mark_pass_rt_readback_attempted(idx);
                         if let Some(dev) = rt.device.clone() {
                             unsafe {
                                 record_rt_readback(&dev, cl, &rt.store, &mut rt.frame, &mut rt.readback_queue, idx, name, path, rtv0);
@@ -1098,13 +1392,17 @@ unsafe extern "system" fn detour_cl_end_event(cl: *mut c_void) {
     if crate::real_shader_cutover::is_active() {
         crate::real_shader_cutover::on_cl_end_event(cl as usize);
     }
-    let orig: ClEndEventFn = unsafe { std::mem::transmute(ORIG_CL_END_EVENT.load(Ordering::Acquire)) };
-    unsafe { orig(cl) };
+    let orig_addr = ORIG_CL_END_EVENT.lookup(vt);
+    if orig_addr != 0 {
+        let orig: ClEndEventFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl) };
+    }
 }
 
 unsafe extern "system" fn detour_cl_om_set_render_targets(
     cl: *mut c_void, num_rtvs: u32, p_rtvs: *const D3D12_CPU_DESCRIPTOR_HANDLE, single: i32, p_dsv: *const D3D12_CPU_DESCRIPTOR_HANDLE,
 ) {
+    let vt = unsafe { read_com_vtable(cl) };
     let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
     let cut = crate::real_shader_cutover::is_active();
     if cap || cut {
@@ -1125,17 +1423,34 @@ unsafe extern "system" fn detour_cl_om_set_render_targets(
         };
         let dsv = (!p_dsv.is_null()).then(|| unsafe { (*p_dsv).ptr }).filter(|&p| p != 0);
         if cap {
-            with_rt_lock(|rt| rt.frame.on_om_set_render_targets(cl as usize, &rtvs[..count], dsv));
+            if let Some(_g) = ReentrancyGuard::try_enter() {
+                with_rt_lock(|rt| {
+                    let rb = rt.frame.on_om_set_render_targets(cl as usize, &rtvs[..count], dsv);
+                    if rt.config.rt_readback {
+                        if let Some((idx, name, path, rtv0)) = rb {
+                            if let Some(dev) = rt.device.clone() {
+                                unsafe {
+                                    record_rt_readback(&dev, cl, &rt.store, &mut rt.frame, &mut rt.readback_queue, idx, name, path, rtv0);
+                                }
+                            }
+                        }
+                    }
+                });
+            }
         }
         if cut {
             crate::real_shader_cutover::on_cl_om_set_render_targets(cl as usize, &rtvs[..count], dsv);
         }
     }
-    let orig: ClOmSetRtsFn = unsafe { std::mem::transmute(ORIG_CL_OM_SET_RTS.load(Ordering::Acquire)) };
-    unsafe { orig(cl, num_rtvs, p_rtvs, single, p_dsv) };
+    let orig_addr = ORIG_CL_OM_SET_RTS.lookup(vt);
+    if orig_addr != 0 {
+        let orig: ClOmSetRtsFn = unsafe { std::mem::transmute(orig_addr) };
+        unsafe { orig(cl, num_rtvs, p_rtvs, single, p_dsv) };
+    }
 }
 
 unsafe extern "system" fn detour_cl_draw_instanced(cl: *mut c_void, vc: u32, ic: u32, sv: u32, si: u32) {
+    let vt = unsafe { read_com_vtable(cl) };
     if CAPTURING_ACTIVE.load(Ordering::Acquire) {
         with_rt_lock(|rt| {
             let store = &rt.store;
@@ -1148,12 +1463,16 @@ unsafe extern "system" fn detour_cl_draw_instanced(cl: *mut c_void, vc: u32, ic:
         false
     };
     if !skip_native {
-        let orig: ClDrawInstancedFn = unsafe { std::mem::transmute(ORIG_CL_DRAW_INSTANCED.load(Ordering::Acquire)) };
-        unsafe { orig(cl, vc, ic, sv, si) };
+        let orig_addr = ORIG_CL_DRAW_INSTANCED.lookup(vt);
+        if orig_addr != 0 {
+            let orig: ClDrawInstancedFn = unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(cl, vc, ic, sv, si) };
+        }
     }
 }
 
 unsafe extern "system" fn detour_cl_draw_indexed_instanced(cl: *mut c_void, ic: u32, inst: u32, si: u32, bv: i32, sinst: u32) {
+    let vt = unsafe { read_com_vtable(cl) };
     if CAPTURING_ACTIVE.load(Ordering::Acquire) {
         with_rt_lock(|rt| {
             let store = &rt.store;
@@ -1166,14 +1485,18 @@ unsafe extern "system" fn detour_cl_draw_indexed_instanced(cl: *mut c_void, ic: 
         false
     };
     if !skip_native {
-        let orig: ClDrawIndexedFn = unsafe { std::mem::transmute(ORIG_CL_DRAW_INDEXED.load(Ordering::Acquire)) };
-        unsafe { orig(cl, ic, inst, si, bv, sinst) };
+        let orig_addr = ORIG_CL_DRAW_INDEXED.lookup(vt);
+        if orig_addr != 0 {
+            let orig: ClDrawIndexedFn = unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(cl, ic, inst, si, bv, sinst) };
+        }
     }
 }
 
 unsafe extern "system" fn detour_cl_execute_indirect(
     cl: *mut c_void, p_sig: *mut c_void, max_cnt: u32, p_arg: *mut c_void, arg_off: u64, p_cnt: *mut c_void, cnt_off: u64,
 ) {
+    let vt = unsafe { read_com_vtable(cl) };
     if CAPTURING_ACTIVE.load(Ordering::Acquire) {
         with_rt_lock(|rt| {
             let store = &rt.store;
@@ -1186,7 +1509,10 @@ unsafe extern "system" fn detour_cl_execute_indirect(
         false
     };
     if !skip_native {
-        let orig: ClExecuteIndirectFn = unsafe { std::mem::transmute(ORIG_CL_EXECUTE_INDIRECT.load(Ordering::Acquire)) };
-        unsafe { orig(cl, p_sig, max_cnt, p_arg, arg_off, p_cnt, cnt_off) };
+        let orig_addr = ORIG_CL_EXECUTE_INDIRECT.lookup(vt);
+        if orig_addr != 0 {
+            let orig: ClExecuteIndirectFn = unsafe { std::mem::transmute(orig_addr) };
+            unsafe { orig(cl, p_sig, max_cnt, p_arg, arg_off, p_cnt, cnt_off) };
+        }
     }
 }

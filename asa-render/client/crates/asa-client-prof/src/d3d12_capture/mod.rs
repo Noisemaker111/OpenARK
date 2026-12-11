@@ -23,6 +23,7 @@ pub mod resources;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub use container::{
     ContainerFormat, ContainerParseError, PIX_EVENT_ANSI_VERSION, PIX_EVENT_PIX3BLOB_VERSION,
@@ -50,21 +51,182 @@ pub use resources::{
 
 /// Opt-in environment flag enabling D3D12 shader/PSO/pass capture (must be `"1"`).
 pub const ENV_CAPTURE_FRAME: &str = "ASA_CAPTURE_D3D12_FRAME";
-/// Optional explicit present-frame index to capture (`u64`); unset = capture first frame once world is active.
+/// Optional explicit present-frame index to capture (`u64`); unset = capture once world settles.
 pub const ENV_CAPTURE_FRAME_INDEX: &str = "ASA_CAPTURE_D3D12_FRAME_INDEX";
+/// Optional minimum number of consecutive `world_active` Present frames before triggering capture
+/// when `ASA_CAPTURE_D3D12_FRAME_INDEX` is unset (defaults to `120` to skip map-load frames).
+pub const ENV_CAPTURE_MIN_WORLD_FRAMES: &str = "ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES";
 /// Optional output directory for `manifest.json`, `shaders/`, `rootsigs/`, and `passes/`.
 pub const ENV_CAPTURE_OUT: &str = "ASA_CAPTURE_D3D12_OUT";
 /// Optional substring (or comma-separated substrings) filtering targeted passes for RT readback.
 pub const ENV_CAPTURE_PASS_FILTER: &str = "ASA_CAPTURE_PASS_FILTER";
+/// Alternate alias accepted for `ASA_CAPTURE_PASS_FILTER`.
+pub const ENV_CAPTURE_PASS_FILTER_ALIAS: &str = "ASA_CAPTURE_D3D12_PASS_FILTER";
 /// Opt-in flag enabling bounded GPU color RT readback at matching RDG pass boundaries (`"1"`).
 pub const ENV_CAPTURE_RT_READBACK: &str = "ASA_CAPTURE_RT_READBACK";
+/// Alternate alias accepted for `ASA_CAPTURE_RT_READBACK`.
+pub const ENV_CAPTURE_RT_READBACK_ALIAS: &str = "ASA_CAPTURE_D3D12_RT_READBACK";
 /// Default output directory when `ASA_CAPTURE_D3D12_OUT` is unset.
 pub const DEFAULT_CAPTURE_OUT: &str = ".runs/d3d12-capture/frame";
+/// Default consecutive `world_active` Present frames to wait when `ASA_CAPTURE_D3D12_FRAME_INDEX` is unset.
+pub const DEFAULT_MIN_WORLD_FRAMES: u64 = 120;
 
 /// Current manifest schema version consumed by downstream DXIL->SPIR-V & pass replay tooling.
 pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
 
+/// Maximum distinct COM vtable pointers tracked per command-list hook slot.
+pub const MAX_VTABLE_ORIG_ENTRIES: usize = 16;
+const VTABLE_CLAIMING_SENTINEL: usize = 1;
+
 const MAX_CAPTURE_EVENTS: usize = 65_536;
+
+// =============================================================================
+// 0. Lock-Free Per-Vtable Original Dispatch Table (Direct / Compute / Open / Closed)
+// =============================================================================
+
+/// Lock-free fixed-capacity `(vtable_ptr -> orig_fn_ptr)` lookup table for COM hook slots
+/// shared across multiple distinct COM vtables (e.g. Direct vs Compute, Open vs Closed, Copy,
+/// or Agility SDK wrappers) so distinct vtables never dispatch into each other's original method.
+pub struct VtableOrigTable {
+    vtables: [AtomicUsize; MAX_VTABLE_ORIG_ENTRIES],
+    origs: [AtomicUsize; MAX_VTABLE_ORIG_ENTRIES],
+}
+
+impl Default for VtableOrigTable {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl VtableOrigTable {
+    pub const fn new() -> Self {
+        Self {
+            vtables: [const { AtomicUsize::new(0) }; MAX_VTABLE_ORIG_ENTRIES],
+            origs: [const { AtomicUsize::new(0) }; MAX_VTABLE_ORIG_ENTRIES],
+        }
+    }
+
+    /// Inserts `(vtable, orig_fn)` if `vtable` is not already present.
+    /// Returns `true` if `vtable` is registered (newly or already), `false` if invalid or full.
+    pub fn insert(&self, vtable: usize, orig_fn: usize) -> bool {
+        if vtable <= VTABLE_CLAIMING_SENTINEL || orig_fn == 0 {
+            return false;
+        }
+        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
+            loop {
+                let cur = self.vtables[i].load(Ordering::Acquire);
+                if cur == VTABLE_CLAIMING_SENTINEL {
+                    std::hint::spin_loop();
+                    continue;
+                }
+                if cur == vtable {
+                    return true;
+                }
+                if cur == 0 {
+                    match self.vtables[i].compare_exchange(
+                        0,
+                        VTABLE_CLAIMING_SENTINEL,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    ) {
+                        Ok(_) => {
+                            self.origs[i].store(orig_fn, Ordering::Release);
+                            self.vtables[i].store(vtable, Ordering::Release);
+                            return true;
+                        }
+                        Err(_) => continue,
+                    }
+                }
+                break;
+            }
+        }
+        false
+    }
+
+    /// Updates `orig_fn` for an already-registered `vtable`, or inserts it if absent.
+    pub fn upsert(&self, vtable: usize, orig_fn: usize) -> bool {
+        if vtable <= VTABLE_CLAIMING_SENTINEL || orig_fn == 0 {
+            return false;
+        }
+        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
+            let cur = self.vtables[i].load(Ordering::Acquire);
+            if cur == vtable {
+                self.origs[i].store(orig_fn, Ordering::Release);
+                return true;
+            }
+            if cur == 0 {
+                break;
+            }
+        }
+        self.insert(vtable, orig_fn)
+    }
+
+    /// Exact lock-free lookup by COM vtable pointer (`None` if `vtable` was never registered).
+    #[inline]
+    pub fn lookup_exact(&self, vtable: usize) -> Option<usize> {
+        if vtable <= VTABLE_CLAIMING_SENTINEL {
+            return None;
+        }
+        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
+            let vt = self.vtables[i].load(Ordering::Acquire);
+            if vt == vtable {
+                let fn_ptr = self.origs[i].load(Ordering::Acquire);
+                return (fn_ptr != 0).then_some(fn_ptr);
+            }
+            if vt == 0 {
+                break;
+            }
+        }
+        None
+    }
+
+    /// Lock-free lookup by COM vtable pointer, falling back cleanly to the first registered
+    /// original if an unexpected wrapper vtable is encountered.
+    #[inline]
+    pub fn lookup(&self, vtable: usize) -> usize {
+        let mut fallback = 0usize;
+        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
+            let vt = self.vtables[i].load(Ordering::Acquire);
+            if vt == vtable && vt > VTABLE_CLAIMING_SENTINEL {
+                let fn_ptr = self.origs[i].load(Ordering::Acquire);
+                if fn_ptr != 0 {
+                    return fn_ptr;
+                }
+            }
+            if vt == 0 {
+                break;
+            }
+            if fallback == 0 && vt > VTABLE_CLAIMING_SENTINEL {
+                fallback = self.origs[i].load(Ordering::Acquire);
+            }
+        }
+        fallback
+    }
+
+    pub fn len(&self) -> usize {
+        let mut count = 0usize;
+        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
+            let vt = self.vtables[i].load(Ordering::Acquire);
+            if vt > VTABLE_CLAIMING_SENTINEL {
+                count += 1;
+            } else if vt == 0 {
+                break;
+            }
+        }
+        count
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn reset(&self) {
+        for i in 0..MAX_VTABLE_ORIG_ENTRIES {
+            self.vtables[i].store(0, Ordering::Release);
+            self.origs[i].store(0, Ordering::Release);
+        }
+    }
+}
 
 // =============================================================================
 // 1. Configuration & Frame Trigger State Machine (Pure, Offline-Testable)
@@ -74,6 +236,7 @@ const MAX_CAPTURE_EVENTS: usize = 65_536;
 pub struct CaptureConfig {
     pub enabled: bool,
     pub trigger_frame_index: Option<u64>,
+    pub min_world_frames: u64,
     pub out_dir: PathBuf,
     pub pass_filter: PassFilter,
     pub rt_readback: bool,
@@ -84,18 +247,27 @@ impl CaptureConfig {
     where
         F: Fn(&str) -> Option<String>,
     {
+        let non_empty = |k: &str| get(k).filter(|s| !s.trim().is_empty());
         let enabled = get(ENV_CAPTURE_FRAME).as_deref() == Some("1");
         let trigger_frame_index =
             get(ENV_CAPTURE_FRAME_INDEX).and_then(|s| s.trim().parse::<u64>().ok());
-        let out_dir = get(ENV_CAPTURE_OUT)
-            .filter(|s| !s.trim().is_empty())
+        let min_world_frames = get(ENV_CAPTURE_MIN_WORLD_FRAMES)
+            .and_then(|s| s.trim().parse::<u64>().ok())
+            .unwrap_or(DEFAULT_MIN_WORLD_FRAMES);
+        let out_dir = non_empty(ENV_CAPTURE_OUT)
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(DEFAULT_CAPTURE_OUT));
-        let pass_filter = PassFilter::new(get(ENV_CAPTURE_PASS_FILTER));
-        let rt_readback = get(ENV_CAPTURE_RT_READBACK).as_deref() == Some("1");
+        let pass_filter = PassFilter::new(
+            non_empty(ENV_CAPTURE_PASS_FILTER).or_else(|| non_empty(ENV_CAPTURE_PASS_FILTER_ALIAS)),
+        );
+        let rt_readback = non_empty(ENV_CAPTURE_RT_READBACK)
+            .or_else(|| non_empty(ENV_CAPTURE_RT_READBACK_ALIAS))
+            .as_deref()
+            == Some("1");
         Self {
             enabled,
             trigger_frame_index,
+            min_world_frames,
             out_dir,
             pass_filter,
             rt_readback,
@@ -131,14 +303,22 @@ pub enum TriggerTransition {
 #[derive(Debug, Clone)]
 pub struct FrameTriggerMachine {
     target_frame_index: Option<u64>,
+    min_world_frames: u64,
+    world_active_frames: u64,
     phase: CapturePhase,
     present_count: u64,
 }
 
 impl FrameTriggerMachine {
     pub fn new(target_frame_index: Option<u64>) -> Self {
+        Self::with_min_world_frames(target_frame_index, DEFAULT_MIN_WORLD_FRAMES)
+    }
+
+    pub fn with_min_world_frames(target_frame_index: Option<u64>, min_world_frames: u64) -> Self {
         Self {
             target_frame_index,
+            min_world_frames,
+            world_active_frames: 0,
             phase: CapturePhase::WaitingForTrigger,
             present_count: 0,
         }
@@ -150,6 +330,14 @@ impl FrameTriggerMachine {
 
     pub fn present_count(&self) -> u64 {
         self.present_count
+    }
+
+    pub fn min_world_frames(&self) -> u64 {
+        self.min_world_frames
+    }
+
+    pub fn world_active_frames(&self) -> u64 {
+        self.world_active_frames
     }
 
     /// Advances the state machine at each `Present` boundary (0-indexed present call).
@@ -170,12 +358,17 @@ impl FrameTriggerMachine {
                 }
             }
             CapturePhase::WaitingForTrigger => {
+                if world_active {
+                    self.world_active_frames = self.world_active_frames.saturating_add(1);
+                } else {
+                    self.world_active_frames = 0;
+                }
                 let should_arm = match self.target_frame_index {
                     Some(target) => {
                         let arm_at = target.saturating_sub(1);
                         cur_frame >= arm_at
                     }
-                    None => world_active,
+                    None => world_active && self.world_active_frames >= self.min_world_frames.max(1),
                 };
                 if should_arm {
                     let captured_idx = cur_frame.saturating_add(1);
@@ -503,6 +696,7 @@ pub struct PassRecord {
     pub events: Vec<DrawDispatchEvent>,
     pub bindings: PassBindingSummary,
     pub rt_readback_png: Option<String>,
+    pub(crate) rt_readback_attempted: bool,
 }
 
 impl PassRecord {
@@ -519,12 +713,95 @@ impl PassRecord {
 struct CmdListTrackState {
     pass_stack: Vec<String>,
     active_pass_idx: Option<usize>,
+    synthetic_pass_active: bool,
+    synthetic_is_compute: bool,
+    synthetic_pso_ptr: usize,
     bound_pso_ptr: usize,
     bound_gfx_rs_ptr: usize,
     bound_comp_rs_ptr: usize,
     bound_rtvs: Vec<usize>,
     bound_dsv: Option<usize>,
     bindings: CmdListBindings,
+}
+
+fn format_dxgi_token(fmt: u32) -> String {
+    if fmt == 0 {
+        return "unknown".to_owned();
+    }
+    let name = dxgi_format_name(fmt);
+    if name == "OTHER" {
+        format!("fmt{fmt}")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn synthetic_pass_name(
+    store: &CaptureStore,
+    state: &CmdListTrackState,
+    op: DrawOpKind,
+    pso_rec: Option<&PsoRecord>,
+    pso_hash: Option<&str>,
+) -> String {
+    if op.is_compute() {
+        if let Some(h) = pso_hash {
+            return format!("compute_{}", &h[..h.len().min(8)]);
+        }
+        if state.bound_pso_ptr != 0 {
+            return format!("compute_ptr_{:x}", state.bound_pso_ptr);
+        }
+        return "compute_unscoped".to_owned();
+    }
+    if let Some(rtv0) = state.bound_rtvs.first().copied().filter(|&h| h != 0) {
+        let fmt = store
+            .rtv_handle_to_format
+            .get(&rtv0)
+            .copied()
+            .filter(|&f| f != 0)
+            .or_else(|| {
+                store
+                    .resources
+                    .lookup_rtv(rtv0)
+                    .map(|v| v.dxgi_format)
+                    .filter(|&f| f != 0)
+            })
+            .or_else(|| {
+                pso_rec
+                    .and_then(|p| p.rt_formats.first().copied())
+                    .filter(|&f| f != 0)
+            })
+            .unwrap_or(0);
+        let fmt_tok = format_dxgi_token(fmt);
+        if let Some(res_id) = store.resources.lookup_rtv(rtv0).and_then(|v| v.resource_id) {
+            return format!("rt_{fmt_tok}_{res_id}");
+        }
+        return format!("rt_{fmt_tok}_h{rtv0:x}");
+    }
+    if let Some(dsv) = state.bound_dsv.filter(|&h| h != 0) {
+        let fmt = store
+            .dsv_handle_to_format
+            .get(&dsv)
+            .copied()
+            .filter(|&f| f != 0)
+            .or_else(|| {
+                store
+                    .resources
+                    .lookup_dsv(dsv)
+                    .map(|v| v.dxgi_format)
+                    .filter(|&f| f != 0)
+            })
+            .or_else(|| pso_rec.and_then(|p| p.dsv_format).filter(|&f| f != 0))
+            .unwrap_or(0);
+        let fmt_tok = format_dxgi_token(fmt);
+        if let Some(res_id) = store.resources.lookup_dsv(dsv).and_then(|v| v.resource_id) {
+            return format!("dsv_{fmt_tok}_{res_id}");
+        }
+        return format!("dsv_{fmt_tok}_h{dsv:x}");
+    }
+    if let Some(h) = pso_hash {
+        return format!("gfx_{}", &h[..h.len().min(8)]);
+    }
+    "<unscoped>".to_owned()
 }
 
 #[derive(Debug, Clone, Default)]
@@ -572,6 +849,42 @@ impl CapturedFrame {
         self.cmd_lists.remove(&cmd_list_id);
     }
 
+    /// Closes any active synthetic (non-PIX) pass on `cmd_list_id` when the command list is about
+    /// to close (`ID3D12GraphicsCommandList::Close`) and returns `(pass_index, name, path, rtv0)`
+    /// if the closing graphics pass matched `pass_filter`, performed `>=1` draw, and has a bound
+    /// color RTV0 eligible for pass-boundary RT readback.
+    pub fn on_close_cmdlist(
+        &mut self,
+        cmd_list_id: usize,
+    ) -> Option<(usize, String, String, usize)> {
+        let state = self.cmd_lists.get_mut(&cmd_list_id)?;
+        if !state.pass_stack.is_empty() || !state.synthetic_pass_active {
+            return None;
+        }
+        let was_compute = state.synthetic_is_compute;
+        let pass_idx = state.active_pass_idx.take();
+        state.synthetic_pass_active = false;
+        state.synthetic_is_compute = false;
+        state.synthetic_pso_ptr = 0;
+        if was_compute {
+            return None;
+        }
+        let pass_idx = pass_idx?;
+        let rtv0 = state.bound_rtvs.first().copied().filter(|&h| h != 0)?;
+        let pass = self.passes.get_mut(pass_idx)?;
+        if !pass.matched_filter || pass.total_draws() == 0 || pass.rt_readback_attempted {
+            return None;
+        }
+        pass.rt_readback_attempted = true;
+        Some((pass_idx, pass.name.clone(), pass.path.clone(), rtv0))
+    }
+
+    pub fn mark_pass_rt_readback_attempted(&mut self, pass_idx: usize) {
+        if let Some(pass) = self.passes.get_mut(pass_idx) {
+            pass.rt_readback_attempted = true;
+        }
+    }
+
     pub fn on_begin_event(&mut self, cmd_list_id: usize, name: String) {
         let label = if name.is_empty() {
             "<unnamed>".to_owned()
@@ -579,6 +892,9 @@ impl CapturedFrame {
             name
         };
         let state = self.cmd_lists.entry(cmd_list_id).or_default();
+        state.synthetic_pass_active = false;
+        state.synthetic_is_compute = false;
+        state.synthetic_pso_ptr = 0;
         state.pass_stack.push(label.clone());
         let path = state.pass_stack.join("/");
         let depth = state.pass_stack.len();
@@ -605,7 +921,7 @@ impl CapturedFrame {
         let state = self.cmd_lists.get(&cmd_list_id)?;
         let pass_idx = state.active_pass_idx?;
         let pass = self.passes.get(pass_idx)?;
-        if !pass.matched_filter || pass.total_draws() == 0 {
+        if !pass.matched_filter || pass.total_draws() == 0 || pass.rt_readback_attempted {
             return None;
         }
         let &rtv0 = state.bound_rtvs.first()?;
@@ -620,6 +936,9 @@ impl CapturedFrame {
             return;
         };
         state.pass_stack.pop();
+        state.synthetic_pass_active = false;
+        state.synthetic_is_compute = false;
+        state.synthetic_pso_ptr = 0;
         if state.pass_stack.is_empty() {
             state.active_pass_idx = None;
         } else {
@@ -645,16 +964,47 @@ impl CapturedFrame {
         state.bindings.comp_root_bindings.clear();
     }
 
+    /// Updates bound RTV/DSV handles on `cmd_list_id`. When no explicit PIX event is open and the
+    /// command list switches render targets, closes the active synthetic pass so the next draw
+    /// starts a fresh synthetic pass. Returns `(pass_index, name, path, prev_rtv0)` when a
+    /// synthetic graphics pass with `>=1` draw switches away from its bound color RTV0 and is
+    /// eligible for opt-in RT readback.
     pub fn on_om_set_render_targets(
         &mut self,
         cmd_list_id: usize,
         rtvs: &[usize],
         dsv: Option<usize>,
-    ) {
+    ) -> Option<(usize, String, String, usize)> {
         let state = self.cmd_lists.entry(cmd_list_id).or_default();
+        let mut readback_ctx = None;
+        let targets_changed = state.bound_rtvs.as_slice() != rtvs || state.bound_dsv != dsv;
+        if state.pass_stack.is_empty() && state.synthetic_pass_active && targets_changed {
+            let prev_rtv0 = state.bound_rtvs.first().copied().filter(|&h| h != 0);
+            let next_rtv0 = rtvs.first().copied().filter(|&h| h != 0);
+            let switched_away_from_rtv0 = prev_rtv0.is_some() && next_rtv0 != prev_rtv0;
+            let was_compute = state.synthetic_is_compute;
+            if let Some(pass_idx) = state.active_pass_idx.take() {
+                if !was_compute && switched_away_from_rtv0 {
+                    if let (Some(rtv0), Some(pass)) = (prev_rtv0, self.passes.get_mut(pass_idx)) {
+                        if pass.matched_filter
+                            && pass.total_draws() > 0
+                            && !pass.rt_readback_attempted
+                        {
+                            pass.rt_readback_attempted = true;
+                            readback_ctx =
+                                Some((pass_idx, pass.name.clone(), pass.path.clone(), rtv0));
+                        }
+                    }
+                }
+            }
+            state.synthetic_pass_active = false;
+            state.synthetic_is_compute = false;
+            state.synthetic_pso_ptr = 0;
+        }
         state.bound_rtvs.clear();
         state.bound_rtvs.extend_from_slice(rtvs);
         state.bound_dsv = dsv;
+        readback_ctx
     }
 
     pub fn on_set_root_va(
@@ -737,29 +1087,47 @@ impl CapturedFrame {
         }
 
         let state = self.cmd_lists.entry(cmd_list_id).or_default();
-        let pass_idx = match state.active_pass_idx {
-            Some(idx) if idx < self.passes.len() => idx,
-            _ => {
-                let idx = self.passes.len();
-                let matched_filter = self.pass_filter.matches("<unscoped>", "<unscoped>");
-                self.passes.push(PassRecord {
-                    pass_index: idx,
-                    name: "<unscoped>".to_owned(),
-                    path: "<unscoped>".to_owned(),
-                    depth: 0,
-                    matched_filter,
-                    ..PassRecord::default()
-                });
-                state.active_pass_idx = Some(idx);
-                idx
-            }
-        };
-
         let pso_rec = store.lookup_pso(state.bound_pso_ptr);
         let pso_hash = pso_rec.map(|p| p.pso_hash.clone());
         if state.bound_pso_ptr != 0 && pso_hash.is_none() {
             self.unresolved_pso_binds += 1;
         }
+
+        if state.pass_stack.is_empty() && state.synthetic_pass_active {
+            let mode_changed = state.synthetic_is_compute != op.is_compute();
+            let compute_pso_changed =
+                op.is_compute() && state.synthetic_pso_ptr != state.bound_pso_ptr;
+            if mode_changed || compute_pso_changed {
+                state.active_pass_idx = None;
+                state.synthetic_pass_active = false;
+                state.synthetic_is_compute = false;
+                state.synthetic_pso_ptr = 0;
+            }
+        }
+
+        let pass_idx = match state.active_pass_idx {
+            Some(idx) if idx < self.passes.len() => idx,
+            _ => {
+                let idx = self.passes.len();
+                let name = synthetic_pass_name(store, state, op, pso_rec, pso_hash.as_deref());
+                let matched_filter = self.pass_filter.matches(&name, &name);
+                self.passes.push(PassRecord {
+                    pass_index: idx,
+                    name: name.clone(),
+                    path: name,
+                    depth: 0,
+                    matched_filter,
+                    ..PassRecord::default()
+                });
+                state.active_pass_idx = Some(idx);
+                if state.pass_stack.is_empty() {
+                    state.synthetic_pass_active = true;
+                    state.synthetic_is_compute = op.is_compute();
+                    state.synthetic_pso_ptr = state.bound_pso_ptr;
+                }
+                idx
+            }
+        };
         let active_rs_ptr = if op.is_compute() {
             state.bound_comp_rs_ptr
         } else {
@@ -884,10 +1252,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn opt_in_config_defaults_off_and_parses_env() {
+    fn opt_in_config_defaults_off_and_parses_env_and_aliases() {
         let off = CaptureConfig::from_env_fn(|_| None);
         assert!(!off.enabled);
         assert_eq!(off.trigger_frame_index, None);
+        assert_eq!(off.min_world_frames, DEFAULT_MIN_WORLD_FRAMES);
         assert_eq!(off.out_dir, PathBuf::from(DEFAULT_CAPTURE_OUT));
         assert!(!off.rt_readback);
         assert!(!off.pass_filter.is_filtered());
@@ -898,6 +1267,7 @@ mod tests {
         let on = CaptureConfig::from_env_fn(|k| match k {
             ENV_CAPTURE_FRAME => Some("1".into()),
             ENV_CAPTURE_FRAME_INDEX => Some("42".into()),
+            ENV_CAPTURE_MIN_WORLD_FRAMES => Some("240".into()),
             ENV_CAPTURE_OUT => Some("/tmp/custom-capture".into()),
             ENV_CAPTURE_PASS_FILTER => Some("BasePass,Tonemap".into()),
             ENV_CAPTURE_RT_READBACK => Some("1".into()),
@@ -905,32 +1275,85 @@ mod tests {
         });
         assert!(on.enabled);
         assert_eq!(on.trigger_frame_index, Some(42));
+        assert_eq!(on.min_world_frames, 240);
         assert_eq!(on.out_dir, PathBuf::from("/tmp/custom-capture"));
         assert!(on.rt_readback);
         assert!(on.pass_filter.is_filtered());
         assert!(on.pass_filter.matches("BasePass", "Scene/BasePass"));
         assert!(on.pass_filter.matches("Tonemap", "Post/Tonemap"));
         assert!(!on.pass_filter.matches("ShadowDepths", "Scene/ShadowDepths"));
+
+        // Verify legacy/alternate D3D12 aliases are accepted when canonical names are unset.
+        let alias = CaptureConfig::from_env_fn(|k| match k {
+            ENV_CAPTURE_FRAME => Some("1".into()),
+            ENV_CAPTURE_PASS_FILTER_ALIAS => Some("rt_R16G16B16A16_FLOAT".into()),
+            ENV_CAPTURE_RT_READBACK_ALIAS => Some("1".into()),
+            _ => None,
+        });
+        assert!(alias.enabled);
+        assert!(alias.rt_readback);
+        assert_eq!(alias.pass_filter.as_str(), Some("rt_R16G16B16A16_FLOAT"));
+
+        // Canonical env var takes precedence over alias when both are present.
+        let precedence = CaptureConfig::from_env_fn(|k| match k {
+            ENV_CAPTURE_RT_READBACK => Some("0".into()),
+            ENV_CAPTURE_RT_READBACK_ALIAS => Some("1".into()),
+            ENV_CAPTURE_PASS_FILTER => Some("Tonemap".into()),
+            ENV_CAPTURE_PASS_FILTER_ALIAS => Some("BasePass".into()),
+            _ => None,
+        });
+        assert!(!precedence.rt_readback);
+        assert_eq!(precedence.pass_filter.as_str(), Some("Tonemap"));
     }
 
     #[test]
-    fn frame_trigger_machine_handles_world_active_and_explicit_index() {
-        let mut m = FrameTriggerMachine::new(None);
-        assert_eq!(m.on_present(false), TriggerTransition::Noop);
-        assert_eq!(m.on_present(false), TriggerTransition::Noop);
+    fn frame_trigger_machine_handles_world_active_settle_delay_and_explicit_override() {
+        // 1. Custom 1-frame settle triggers on first world_active frame.
+        let mut immediate = FrameTriggerMachine::with_min_world_frames(None, 1);
+        assert_eq!(immediate.on_present(false), TriggerTransition::Noop);
+        assert_eq!(immediate.on_present(false), TriggerTransition::Noop);
         assert_eq!(
-            m.on_present(true),
+            immediate.on_present(true),
             TriggerTransition::StartCapture { frame_index: 3 }
         );
         assert_eq!(
-            m.on_present(true),
+            immediate.on_present(true),
             TriggerTransition::FinishAndFlush {
                 frame_index: 3,
                 world_active: true
             }
         );
-        assert_eq!(m.on_present(true), TriggerTransition::Noop);
+        assert_eq!(immediate.on_present(true), TriggerTransition::Noop);
 
+        // 2. Default settle delay (120 consecutive world_active frames) skips early map-load frames
+        // and resets its counter if world_active dips back to false during map transition.
+        let mut settled = FrameTriggerMachine::new(None);
+        assert_eq!(settled.min_world_frames(), DEFAULT_MIN_WORLD_FRAMES);
+        assert_eq!(settled.on_present(true), TriggerTransition::Noop);
+        assert_eq!(settled.on_present(true), TriggerTransition::Noop);
+        assert_eq!(settled.world_active_frames(), 2);
+        assert_eq!(settled.on_present(false), TriggerTransition::Noop);
+        assert_eq!(settled.world_active_frames(), 0);
+        for _ in 0..(DEFAULT_MIN_WORLD_FRAMES - 1) {
+            assert_eq!(settled.on_present(true), TriggerTransition::Noop);
+        }
+        let expected_idx = 3 + DEFAULT_MIN_WORLD_FRAMES;
+        assert_eq!(
+            settled.on_present(true),
+            TriggerTransition::StartCapture {
+                frame_index: expected_idx
+            }
+        );
+        assert_eq!(
+            settled.on_present(true),
+            TriggerTransition::FinishAndFlush {
+                frame_index: expected_idx,
+                world_active: true
+            }
+        );
+        assert_eq!(settled.on_present(true), TriggerTransition::Noop);
+
+        // 3. Explicit frame_index overrides the 120-frame settle delay immediately.
         let mut explicit = FrameTriggerMachine::new(Some(3));
         assert_eq!(explicit.on_present(false), TriggerTransition::Noop);
         assert_eq!(explicit.on_present(false), TriggerTransition::Noop);
@@ -946,6 +1369,221 @@ mod tests {
             }
         );
         assert_eq!(explicit.on_present(true), TriggerTransition::Noop);
+    }
+
+    #[test]
+    fn vtable_orig_table_isolates_distinct_vtables_and_falls_back_cleanly() {
+        let tbl = VtableOrigTable::new();
+        assert!(tbl.is_empty());
+        assert_eq!(tbl.lookup(0x1000), 0);
+
+        let direct_open_vt = 0x7FF8_0001_0000usize;
+        let direct_closed_vt = 0x7FF8_0001_1000usize;
+        let compute_open_vt = 0x7FF8_0002_0000usize;
+        let compute_closed_vt = 0x7FF8_0002_1000usize;
+
+        assert!(tbl.insert(direct_open_vt, 0x1111_0001));
+        assert!(tbl.insert(direct_closed_vt, 0x1111_0002));
+        assert!(tbl.insert(compute_open_vt, 0x2222_0001));
+        assert!(tbl.insert(compute_closed_vt, 0x2222_0002));
+        assert_eq!(tbl.len(), 4);
+
+        // Duplicate insert must not overwrite or consume another slot.
+        assert!(tbl.insert(direct_open_vt, 0xDEAD_BEEF));
+        assert_eq!(tbl.len(), 4);
+
+        // Direct and Compute, Open and Closed each resolve to their own exact original method.
+        assert_eq!(tbl.lookup_exact(direct_open_vt), Some(0x1111_0001));
+        assert_eq!(tbl.lookup_exact(direct_closed_vt), Some(0x1111_0002));
+        assert_eq!(tbl.lookup_exact(compute_open_vt), Some(0x2222_0001));
+        assert_eq!(tbl.lookup_exact(compute_closed_vt), Some(0x2222_0002));
+        assert_eq!(tbl.lookup(direct_open_vt), 0x1111_0001);
+        assert_eq!(tbl.lookup(compute_open_vt), 0x2222_0001);
+
+        // Unknown wrapper vtable returns None on exact lookup and falls back cleanly on lookup().
+        assert_eq!(tbl.lookup_exact(0x7FF8_9999_0000), None);
+        assert_eq!(tbl.lookup(0x7FF8_9999_0000), 0x1111_0001);
+
+        // Upsert updates existing entry in place.
+        assert!(tbl.upsert(compute_open_vt, 0x2222_9999));
+        assert_eq!(tbl.len(), 4);
+        assert_eq!(tbl.lookup_exact(compute_open_vt), Some(0x2222_9999));
+
+        // Invalid inputs rejected cleanly.
+        assert!(!tbl.insert(0, 0x1234));
+        assert!(!tbl.insert(1, 0x1234));
+        assert!(!tbl.insert(0x3000, 0));
+
+        // Fill remaining capacity and confirm fail-closed on overflow.
+        for i in 4..MAX_VTABLE_ORIG_ENTRIES {
+            assert!(tbl.insert(0x7FF8_0010_0000 + i * 0x1000, 0x5000 + i));
+        }
+        assert_eq!(tbl.len(), MAX_VTABLE_ORIG_ENTRIES);
+        assert!(!tbl.insert(0x7FF8_00FF_0000, 0x9999));
+
+        tbl.reset();
+        assert!(tbl.is_empty());
+        assert_eq!(tbl.lookup(direct_open_vt), 0);
+    }
+
+    #[test]
+    fn shipping_pass_splitting_on_rt_transitions_and_close_triggers_rt_readback_without_pix_events()
+    {
+        let mut store = CaptureStore::new();
+        let rt1_id = store
+            .resources
+            .register_resource(ResourceDescRecord {
+                resource_id: 0,
+                ptr: 0xAA01_0000,
+                origin: ResourceOrigin::Committed,
+                dimension: ResourceDimension::Texture2D,
+                width: 1920,
+                height: 1080,
+                depth_or_array_size: 1,
+                mip_levels: 1,
+                dxgi_format: 10, // R16G16B16A16_FLOAT
+                sample_count: 1,
+                sample_quality: 0,
+                flags: 1,
+                heap_type: Some(1),
+                gpu_va_start: None,
+                gpu_va_size: None,
+            })
+            .unwrap();
+        let rt2_id = store
+            .resources
+            .register_resource(ResourceDescRecord {
+                resource_id: 0,
+                ptr: 0xAA02_0000,
+                origin: ResourceOrigin::Committed,
+                dimension: ResourceDimension::Texture2D,
+                width: 1920,
+                height: 1080,
+                depth_or_array_size: 1,
+                mip_levels: 1,
+                dxgi_format: 87, // B8G8R8A8_UNORM
+                sample_count: 1,
+                sample_quality: 0,
+                flags: 1,
+                heap_type: Some(1),
+                gpu_va_start: None,
+                gpu_va_size: None,
+            })
+            .unwrap();
+        store.resources.register_view(DescriptorViewRecord {
+            kind: DescriptorViewKind::Rtv,
+            cpu_handle: 0xD001,
+            resource_ptr: 0xAA01_0000,
+            resource_id: Some(rt1_id),
+            dxgi_format: 10,
+            view_dimension: 4,
+            mip_slice: 0,
+            first_array_slice: 0,
+            buffer_gpu_va: None,
+            buffer_size: None,
+        });
+        store.resources.register_view(DescriptorViewRecord {
+            kind: DescriptorViewKind::Rtv,
+            cpu_handle: 0xD002,
+            resource_ptr: 0xAA02_0000,
+            resource_id: Some(rt2_id),
+            dxgi_format: 87,
+            view_dimension: 4,
+            mip_slice: 0,
+            first_array_slice: 0,
+            buffer_gpu_va: None,
+            buffer_size: None,
+        });
+        let cs_pso_hash = store.register_pso(
+            0xC001,
+            PsoRecord {
+                pso_hash: String::new(),
+                kind: PsoKind::Compute,
+                root_signature_sha256: None,
+                shaders: BTreeMap::new(),
+                rt_formats: Vec::new(),
+                dsv_format: None,
+                sample_desc: None,
+                blend: None,
+                rasterizer: None,
+                depth_stencil: None,
+                primitive_topology_type: None,
+                sample_mask: None,
+            },
+        );
+
+        let mut frame = CapturedFrame::new();
+        let cl = 0xCAFE_0001usize;
+
+        // Switching RTVs with 0 draws must NOT trigger readback or create empty passes.
+        assert_eq!(frame.on_om_set_render_targets(cl, &[0xD001], None), None);
+        assert_eq!(frame.on_om_set_render_targets(cl, &[0xD002], None), None);
+        assert_eq!(frame.passes.len(), 0);
+
+        // Pass 0: draw twice to RTV1 (R16G16B16A16_FLOAT). Redundant OMSetRenderTargets must NOT split.
+        assert_eq!(frame.on_om_set_render_targets(cl, &[0xD001], None), None);
+        frame.on_draw_or_dispatch(&store, cl, DrawOpKind::DrawIndexedInstanced, [36, 1, 0, 0]);
+        assert_eq!(frame.on_om_set_render_targets(cl, &[0xD001], None), None);
+        frame.on_draw_or_dispatch(&store, cl, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(frame.passes.len(), 1);
+        assert_eq!(frame.passes[0].name, format!("rt_R16G16B16A16_FLOAT_{rt1_id}"));
+        assert_eq!(frame.passes[0].total_draws(), 2);
+
+        // Switching away from RTV1 to RTV2 MUST return Pass 0 for RT readback!
+        let rb0 = frame
+            .on_om_set_render_targets(cl, &[0xD002], None)
+            .expect("switching away from drawn RTV0 must trigger RT readback");
+        assert_eq!(rb0.0, 0);
+        assert_eq!(rb0.1, format!("rt_R16G16B16A16_FLOAT_{rt1_id}"));
+        assert_eq!(rb0.3, 0xD001);
+
+        // Pass 1: draw once to RTV2 (B8G8R8A8_UNORM), then close CL -> MUST trigger RT readback for Pass 1!
+        frame.on_draw_or_dispatch(&store, cl, DrawOpKind::DrawInstanced, [6, 1, 0, 0]);
+        assert_eq!(frame.passes.len(), 2);
+        assert_eq!(frame.passes[1].name, format!("rt_B8G8R8A8_UNORM_{rt2_id}"));
+        let rb1 = frame
+            .on_close_cmdlist(cl)
+            .expect("closing CL with drawn synthetic graphics pass must trigger RT readback");
+        assert_eq!(rb1.0, 1);
+        assert_eq!(rb1.1, format!("rt_B8G8R8A8_UNORM_{rt2_id}"));
+        assert_eq!(rb1.3, 0xD002);
+        // Closing again must not double-trigger.
+        assert_eq!(frame.on_close_cmdlist(cl), None);
+
+        // Compute pass on separate command list splits cleanly as compute_<pso_short> with no RT readback.
+        let ccl = 0xCAFE_0002usize;
+        frame.on_set_pipeline_state(ccl, 0xC001);
+        frame.on_draw_or_dispatch(&store, ccl, DrawOpKind::Dispatch, [16, 16, 1, 0]);
+        assert_eq!(frame.passes.len(), 3);
+        assert_eq!(frame.passes[2].name, format!("compute_{}", &cs_pso_hash[..8]));
+        assert_eq!(frame.on_close_cmdlist(ccl), None);
+
+        // Interleaved graphics -> compute -> graphics on the same Direct CL splits compute cleanly.
+        let mixed_cl = 0xCAFE_0003usize;
+        frame.on_om_set_render_targets(mixed_cl, &[0xD001], None);
+        frame.on_draw_or_dispatch(&store, mixed_cl, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        frame.on_set_pipeline_state(mixed_cl, 0xC001);
+        frame.on_draw_or_dispatch(&store, mixed_cl, DrawOpKind::Dispatch, [8, 8, 1, 0]);
+        frame.on_draw_or_dispatch(&store, mixed_cl, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(frame.passes.len(), 6);
+        assert_eq!(frame.passes[3].name, format!("rt_R16G16B16A16_FLOAT_{rt1_id}"));
+        assert_eq!(frame.passes[4].name, format!("compute_{}", &cs_pso_hash[..8]));
+        assert_eq!(frame.passes[5].name, format!("rt_R16G16B16A16_FLOAT_{rt1_id}"));
+
+        // PassFilter still gates synthetic RT readback while recording all pass metadata.
+        let mut filtered = CapturedFrame::new();
+        filtered.set_pass_filter(PassFilter::new(Some("B8G8R8A8".into())));
+        filtered.on_om_set_render_targets(cl, &[0xD001], None);
+        filtered.on_draw_or_dispatch(&store, cl, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        assert_eq!(filtered.on_om_set_render_targets(cl, &[0xD002], None), None);
+        filtered.on_draw_or_dispatch(&store, cl, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
+        let rb_filtered = filtered
+            .on_close_cmdlist(cl)
+            .expect("B8G8R8A8 synthetic pass matches PassFilter");
+        assert_eq!(rb_filtered.0, 1);
+        assert_eq!(rb_filtered.3, 0xD002);
+        assert!(!filtered.passes[0].matched_filter);
+        assert!(filtered.passes[1].matched_filter);
     }
 
     #[test]
@@ -996,7 +1634,7 @@ mod tests {
         assert_eq!(frame.unresolved_pso_binds, 1);
         assert_eq!(frame.total_dispatch_mesh, 1);
         assert_eq!(frame.passes.len(), 2);
-        assert_eq!(frame.passes[0].name, "<unscoped>");
+        assert_eq!(frame.passes[0].name, "rt_R8G8B8A8_UNORM_hf001");
         assert_eq!(frame.passes[0].rt_formats, vec![28]);
         assert_eq!(frame.passes[0].dsv_format, Some(40));
         assert_eq!(frame.passes[1].name, "Nanite::MeshPass");

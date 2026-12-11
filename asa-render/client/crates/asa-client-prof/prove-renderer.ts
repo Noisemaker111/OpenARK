@@ -419,9 +419,10 @@ export function buildClientEnv(opts: {
       ASA_PROF_OUT: opts.telemetryPath, ASA_PROF_RUN: "d3d12_capture",
       ASA_CLIENT_HOOKS: "1", ASA_CLIENT_DLSS: "1", ASA_GPU_PROF: "1", ASA_ALL_OPTS: "1",
       ASA_CAPTURE_D3D12_FRAME: "1", ASA_CAPTURE_D3D12_OUT: path.join(opts.outputDir, "d3d12-capture"),
-      ...(opts.cli.passFilter ? { ASA_CAPTURE_D3D12_PASS_FILTER: opts.cli.passFilter } : {}),
-      ...(opts.cli.rtReadback ? { ASA_CAPTURE_D3D12_RT_READBACK: "1" } : {}),
+      ...(opts.cli.passFilter ? { ASA_CAPTURE_PASS_FILTER: opts.cli.passFilter } : {}),
+      ...(opts.cli.rtReadback ? { ASA_CAPTURE_RT_READBACK: "1" } : {}),
       ...(opts.cli.captureFrameIndex !== undefined ? { ASA_CAPTURE_D3D12_FRAME_INDEX: String(opts.cli.captureFrameIndex) } : {}),
+      ...(parentEnv.ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES ? { ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES: parentEnv.ASA_CAPTURE_D3D12_MIN_WORLD_FRAMES } : {}),
     };
   }
   return {
@@ -790,7 +791,16 @@ export function runDxilVkBatchTranslate(opts: {
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as D3d12CaptureManifest;
   mkdirSync(opts.spirvOutDir, { recursive: true });
   const rtReadbackFiles = opts.rtReadback
-    ? readdirSync(opts.captureDir).filter((f) => /\.(png|bin|raw|dds)$/i.test(f)).map((f) => path.join(opts.captureDir, f))
+    ? [
+        ...readdirSync(opts.captureDir)
+          .filter((f) => /\.(png|bin|raw|dds)$/i.test(f))
+          .map((f) => path.join(opts.captureDir, f)),
+        ...(existsSync(path.join(opts.captureDir, "passes"))
+          ? readdirSync(path.join(opts.captureDir, "passes"))
+              .filter((f) => /\.(png|bin|raw|dds)$/i.test(f))
+              .map((f) => path.join(opts.captureDir, "passes", f))
+          : []),
+      ]
     : undefined;
   const fullCommand = [...(opts.command ?? resolveDxilVkCommand()), ...buildDxilVkTranslateArgs(shadersDir, opts.spirvOutDir, summaryPath)];
   const res = Bun.spawnSync(fullCommand, { cwd: REPO_ROOT, stdout: "pipe", stderr: "pipe" });
