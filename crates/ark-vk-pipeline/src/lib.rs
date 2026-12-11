@@ -7,7 +7,9 @@
 pub mod cache;
 pub mod device;
 pub mod executor;
+pub mod live_bridge;
 pub mod manifest;
+pub mod pass_router;
 pub mod pso_map;
 pub mod readback;
 pub mod replay;
@@ -370,7 +372,14 @@ mod tests {
         let report = run_selftest(&SelftestOptions::new(out_dir.clone()))
             .expect("ark-vk-pipeline selftest failed");
         assert_eq!(report.failed_cases, 0, "selftest failures: {report:#?}");
-        assert_eq!(report.passed_cases, 7);
+        assert_eq!(report.passed_cases, 8);
+        assert!(
+            report
+                .cases
+                .iter()
+                .any(|c| c.name == "multipass_rdg_chain_router_e010" && c.passed),
+            "expected multipass_rdg_chain_router_e010 selftest case to pass"
+        );
         assert!(report.graphics_e010.pixel_exact);
         assert_eq!(report.graphics_e010.delta_e_mean, 0.0);
         assert_eq!(report.graphics_e010.delta_e_max, 0.0);
