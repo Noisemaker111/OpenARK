@@ -6,18 +6,22 @@
 //   - Atomic --out JSON scorecard write + --dry-run CLI mode (no native spawn).
 
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import {
+  buildLintCheckArgs,
   buildReplayPairArgs,
   buildScorecard,
+  discoverParityAuditPath,
   evaluateGpuBudget,
   formatScorecard,
+  PARITY_AUDIT_FILENAME,
   parseCliArgs,
   parseLintReport,
   parseRegionalParity,
   rankWorstRegions,
+  resolveParityAuditPath,
   runParityGate,
   TRACK9_REGIONS_TEXT,
   writeScorecardAtomic,
@@ -336,5 +340,118 @@ describe("--dry-run CLI mode (zero native spawn)", () => {
     expect(parsed.worst_regions[0]).toMatchObject({ region: "trees_R", diagnosis: "COLOR_OR_LIGHTING_MISMATCH" });
     const stdout = new TextDecoder().decode(proc.stdout);
     expect(stdout).toContain("#1 trees_R 42.9% COLOR_OR_LIGHTING_MISMATCH");
+  });
+});
+
+// Stage 3B · 3B.4: --native/--vulkan aliases + --audit forwarding/auto-discovery.
+describe("--native/--vulkan aliases and --audit forwarding (Stage 3B.4)", () => {
+  test("parseCliArgs: --native/--vulkan (space and = forms) equal --pair; --native-png/--vulkan-png still work", () => {
+    const pair = parseCliArgs(["--pair", "native.png", "vulkan.png"]);
+    const spaced = parseCliArgs(["--native", "native.png", "--vulkan", "vulkan.png"]);
+    const equals = parseCliArgs(["--native=native.png", "--vulkan=vulkan.png"]);
+    const longForms = parseCliArgs(["--native-png", "native.png", "--vulkan-png=vulkan.png"]);
+    for (const opts of [spaced, equals, longForms]) {
+      expect({ nativePng: opts.nativePng, vulkanPng: opts.vulkanPng }).toEqual({
+        nativePng: pair.nativePng,
+        vulkanPng: pair.vulkanPng,
+      });
+    }
+    expect(() => parseCliArgs(["--vulkan"])).toThrow(/--vulkan requires a value/);
+    expect(() => parseCliArgs(["--native"])).toThrow(/--native requires a value/);
+  });
+
+  test("parseCliArgs: --audit (space and = forms) records the explicit audit path", () => {
+    expect(parseCliArgs(["--audit", "audit.json"]).audit).toBe("audit.json");
+    expect(parseCliArgs(["--audit=audit.json"]).audit).toBe("audit.json");
+    expect(() => parseCliArgs(["--audit"])).toThrow(/--audit requires a value/);
+  });
+
+  test("discover/resolve: sibling parity-audit.json beside --vulkan is found; explicit --audit wins; absent stays undefined", () => {
+    const dir = tmpDir();
+    const vulkanPng = path.join(dir, "vulkan.png");
+    expect(PARITY_AUDIT_FILENAME).toBe("parity-audit.json");
+    expect(discoverParityAuditPath(vulkanPng)).toBeUndefined();
+    expect(discoverParityAuditPath(undefined)).toBeUndefined();
+    const auditPath = path.join(dir, PARITY_AUDIT_FILENAME);
+    writeFileSync(auditPath, "{}", "utf8");
+    expect(discoverParityAuditPath(vulkanPng)).toBe(auditPath);
+    expect(resolveParityAuditPath({ vulkanPng })).toBe(auditPath);
+    expect(resolveParityAuditPath({ vulkanPng, audit: "explicit.json" })).toBe("explicit.json");
+    expect(resolveParityAuditPath({})).toBeUndefined();
+  });
+
+  test("buildLintCheckArgs forwards the audit as the positional after `check` (all lint pillars), with strict/PNG/--out", () => {
+    expect(
+      buildLintCheckArgs({ audit: "parity-audit.json", nativePng: "n.png", vulkanPng: "v.png", outPath: "out.json" }),
+    ).toEqual(["check", "parity-audit.json", "--strict", "--native-png", "n.png", "--vulkan-png", "v.png", "--json", "--out", "out.json"]);
+    expect(buildLintCheckArgs({ outPath: "out.json" })).toEqual(["check", "--strict", "--json", "--out", "out.json"]);
+    expect(buildLintCheckArgs({ strict: false, outPath: "out.json" })).toEqual(["check", "--json", "--out", "out.json"]);
+  });
+
+  test("runParityGate forwards explicit --audit to the lint runner and records it in meta", async () => {
+    const dir = tmpDir();
+    const regionsFile = path.join(dir, "replay.txt");
+    writeFileSync(regionsFile, TRACK9_REGIONS_TEXT, "utf8");
+    let seenAudit: string | undefined;
+    const card = await runParityGate(
+      { regionsFile, audit: "explicit-audit.json", gpuMs: 3.2, vramGb: 3.6 },
+      {
+        runLint: async (opts) => {
+          seenAudit = opts.audit;
+          return cleanLint();
+        },
+      },
+    );
+    expect(seenAudit).toBe("explicit-audit.json");
+    expect(card.meta.audit).toBe("explicit-audit.json");
+    expect(card.meta.audit_source).toBe("cli_flag");
+    expect(card.ok).toBe(true);
+  });
+
+  test("runParityGate auto-discovers sibling parity-audit.json beside --vulkan and forwards it (explicit still wins)", async () => {
+    const dir = tmpDir();
+    const regionsFile = path.join(dir, "replay.txt");
+    writeFileSync(regionsFile, TRACK9_REGIONS_TEXT, "utf8");
+    const vulkanPng = path.join(dir, "vulkan.png");
+    const discovered = path.join(dir, PARITY_AUDIT_FILENAME);
+    writeFileSync(discovered, "{}", "utf8");
+
+    let seenAudit: string | undefined;
+    const card = await runParityGate(
+      { regionsFile, nativePng: path.join(dir, "native.png"), vulkanPng, gpuMs: 3.2, vramGb: 3.6 },
+      {
+        runLint: async (opts) => {
+          seenAudit = opts.audit;
+          return cleanLint();
+        },
+      },
+    );
+    expect(seenAudit).toBe(discovered);
+    expect(card.meta.audit).toBe(discovered);
+    expect(card.meta.audit_source).toBe("auto_discovered_beside_vulkan_png");
+
+    let seenExplicit: string | undefined;
+    await runParityGate(
+      { regionsFile, vulkanPng, audit: "explicit.json", gpuMs: 3.2, vramGb: 3.6 },
+      {
+        runLint: async (opts) => {
+          seenExplicit = opts.audit;
+          return cleanLint();
+        },
+      },
+    );
+    expect(seenExplicit).toBe("explicit.json");
+  });
+
+  test("parseCliArgs auto-discovers sibling parity-audit.json beside --vulkan (CLI path)", () => {
+    const dir = tmpDir();
+    const vulkanPng = path.join(dir, "vulkan.png");
+    const discovered = path.join(dir, PARITY_AUDIT_FILENAME);
+    writeFileSync(discovered, "{}", "utf8");
+    const opts = parseCliArgs(["--native", path.join(dir, "native.png"), "--vulkan", vulkanPng]);
+    expect(opts.audit).toBe(discovered);
+    // Missing sibling: no invented audit path.
+    const emptyDir = tmpDir();
+    expect(parseCliArgs(["--vulkan", path.join(emptyDir, "vulkan.png")]).audit).toBeUndefined();
   });
 });
