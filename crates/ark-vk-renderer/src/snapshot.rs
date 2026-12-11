@@ -16,12 +16,16 @@ use std::{
 use bytemuck::{cast_slice, Pod, Zeroable};
 
 use crate::live::{
-    LiveBoneMatrix, LiveFramePacket, LiveInstance, LiveLandscapeDraw, LiveLight, LiveMeshDraw,
-    LiveSkinnedDraw, LiveSkinnedInstance, LiveSkinnedVertex, LiveTextureFormat, LiveVertex,
+    LiveBoneMatrix, LiveFramePacket, LiveFrameParams, LiveInstance, LiveLandscapeDraw, LiveLight,
+    LiveMaterialBinding, LiveMeshDraw, LiveSkinnedDraw, LiveSkinnedInstance, LiveSkinnedVertex,
+    LiveTextureFormat, LiveVertex, UniversalMaterialGpu,
 };
 
 const MAGIC_V1: &[u8; 8] = b"ARKVKSP1";
 const MAGIC_V2: &[u8; 8] = b"ARKVKSP2";
+/// Extension trailer tag after Section 5 (`slate_overlay`) for live `UniversalMaterialGpu` table,
+/// per-material texture bindings, and `LiveFrameParams` (EOF-safe for earlier 5-section v2 files).
+const V2_LIVE_EXT_TAG: u8 = 0xA2;
 
 #[derive(Debug, Clone)]
 pub struct SavedMesh {
@@ -123,8 +127,17 @@ pub struct SavedSlateOverlay {
     pub rgba8: Vec<u8>,
 }
 
+/// Per-material GPU texture & `UniversalMaterialGpu` storage-buffer binding descriptor captured
+/// for byte-exact `ARKVKSP2` offline replay.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SavedMaterialBinding {
+    pub key: u64,
+    pub binding: LiveMaterialBinding,
+}
+
 /// Multi-pillar v2 snapshot (`ARKVKSP2`) extending `SceneSnapshot` with PBR materials,
-/// decoded Nanite meshes, Landscape weightmap splats, clutter instances, and Slate HUD overlays.
+/// decoded Nanite meshes, Landscape weightmap splats, clutter instances, Slate HUD overlays,
+/// live `UniversalMaterialGpu` table, per-material texture bindings, and active `LiveFrameParams`.
 /// Backward-compatible: `load_from_file` reads both `ARKVKSP1` (empty v2 sections) and `ARKVKSP2`.
 pub struct SceneSnapshotV2 {
     pub version: u32,
@@ -134,6 +147,57 @@ pub struct SceneSnapshotV2 {
     pub landscape_weightmaps: Vec<SavedLandscapeWeightmap>,
     pub clutter_batches: Vec<SavedClutterBatch>,
     pub slate_overlay: Option<SavedSlateOverlay>,
+    pub universal_materials: Vec<UniversalMaterialGpu>,
+    pub material_table_hash: u64,
+    pub material_bindings: Vec<SavedMaterialBinding>,
+    pub frame_params: Option<LiveFrameParams>,
+}
+
+/// Decodes one 144-byte little-endian `UniversalMaterialGpu` descriptor preserving exact bit patterns.
+#[must_use]
+pub fn universal_material_from_le_bytes(
+    bytes: &[u8; UniversalMaterialGpu::SIZE_BYTES],
+) -> UniversalMaterialGpu {
+    let word = |idx: usize| -> u32 {
+        let off = idx * 4;
+        u32::from_le_bytes([bytes[off], bytes[off + 1], bytes[off + 2], bytes[off + 3]])
+    };
+    let fword = |idx: usize| -> f32 { f32::from_bits(word(idx)) };
+    UniversalMaterialGpu {
+        tex_primary: [word(0), word(1), word(2), word(3)],
+        tex_secondary: [word(4), word(5), word(6), word(7)],
+        flags_and_swizzle: [word(8), word(9), word(10), word(11)],
+        base_color_alpha_clip: [fword(12), fword(13), fword(14), fword(15)],
+        pbr_scalars: [fword(16), fword(17), fword(18), fword(19)],
+        emissive_color_intensity: [fword(20), fword(21), fword(22), fword(23)],
+        subsurface_color_strength: [fword(24), fword(25), fword(26), fword(27)],
+        detail_triplanar_wind: [fword(28), fword(29), fword(30), fword(31)],
+        coat_wetness_uv: [fword(32), fword(33), fword(34), fword(35)],
+    }
+}
+
+/// Encodes one 144-byte little-endian `UniversalMaterialGpu` preserving exact raw bit patterns.
+#[must_use]
+pub fn universal_material_to_exact_le_bytes(
+    m: &UniversalMaterialGpu,
+) -> [u8; UniversalMaterialGpu::SIZE_BYTES] {
+    let mut out = [0u8; UniversalMaterialGpu::SIZE_BYTES];
+    let mut put = |idx: usize, bits: u32| {
+        let off = idx * 4;
+        out[off..off + 4].copy_from_slice(&bits.to_le_bytes());
+    };
+    for i in 0..4 {
+        put(i, m.tex_primary[i]);
+        put(4 + i, m.tex_secondary[i]);
+        put(8 + i, m.flags_and_swizzle[i]);
+        put(12 + i, m.base_color_alpha_clip[i].to_bits());
+        put(16 + i, m.pbr_scalars[i].to_bits());
+        put(20 + i, m.emissive_color_intensity[i].to_bits());
+        put(24 + i, m.subsurface_color_strength[i].to_bits());
+        put(28 + i, m.detail_triplanar_wind[i].to_bits());
+        put(32 + i, m.coat_wetness_uv[i].to_bits());
+    }
+    out
 }
 
 fn format_to_u8(f: LiveTextureFormat) -> u8 {
@@ -172,7 +236,13 @@ fn write_u64(w: &mut impl Write, v: u64) -> std::io::Result<()> {
 }
 
 fn write_f32(w: &mut impl Write, v: f32) -> std::io::Result<()> {
-    w.write_all(&v.to_le_bytes())
+    w.write_all(&v.to_bits().to_le_bytes())
+}
+
+fn write_f32x3(w: &mut impl Write, v: [f32; 3]) -> std::io::Result<()> {
+    write_f32(w, v[0])?;
+    write_f32(w, v[1])?;
+    write_f32(w, v[2])
 }
 
 fn write_string(w: &mut impl Write, s: &str) -> std::io::Result<()> {
@@ -206,7 +276,11 @@ fn read_u64(r: &mut impl Read) -> std::io::Result<u64> {
 fn read_f32(r: &mut impl Read) -> std::io::Result<f32> {
     let mut b = [0u8; 4];
     r.read_exact(&mut b)?;
-    Ok(f32::from_le_bytes(b))
+    Ok(f32::from_bits(u32::from_le_bytes(b)))
+}
+
+fn read_f32x3(r: &mut impl Read) -> std::io::Result<[f32; 3]> {
+    Ok([read_f32(r)?, read_f32(r)?, read_f32(r)?])
 }
 
 fn read_u8(r: &mut impl Read) -> std::io::Result<u8> {
@@ -514,6 +588,10 @@ impl SceneSnapshotV2 {
             landscape_weightmaps: Vec::new(),
             clutter_batches: Vec::new(),
             slate_overlay: None,
+            universal_materials: Vec::new(),
+            material_table_hash: 0,
+            material_bindings: Vec::new(),
+            frame_params: None,
         }
     }
 
@@ -598,6 +676,54 @@ impl SceneSnapshotV2 {
             }
         }
 
+        // Trailing v2 live PBR/environment sections (EOF-safe for earlier 5-section v2 files):
+        w.write_all(&[V2_LIVE_EXT_TAG]).map_err(io)?;
+
+        // Section 6: UniversalMaterialGpu storage-buffer table
+        write_u64(&mut w, self.material_table_hash).map_err(io)?;
+        write_u32(&mut w, self.universal_materials.len() as u32).map_err(io)?;
+        for um in &self.universal_materials {
+            w.write_all(&universal_material_to_exact_le_bytes(um))
+                .map_err(io)?;
+        }
+
+        // Section 7: Per-material texture & slot bindings
+        write_u32(&mut w, self.material_bindings.len() as u32).map_err(io)?;
+        for mb in &self.material_bindings {
+            write_u64(&mut w, mb.key).map_err(io)?;
+            write_u32(&mut w, mb.binding.material_slot).map_err(io)?;
+            write_u32(&mut w, mb.binding.feature_flags).map_err(io)?;
+            write_u64(&mut w, mb.binding.albedo_tex_key).map_err(io)?;
+            write_u64(&mut w, mb.binding.normal_tex_key).map_err(io)?;
+            write_u64(&mut w, mb.binding.orm_tex_key).map_err(io)?;
+            write_u64(&mut w, mb.binding.emissive_tex_key).map_err(io)?;
+        }
+
+        // Section 8: Active UE5 LiveFrameParams
+        match &self.frame_params {
+            Some(fp) => {
+                w.write_all(&[1u8]).map_err(io)?;
+                write_f32(&mut w, fp.sun_intensity).map_err(io)?;
+                write_f32x3(&mut w, fp.sun_color_rgb).map_err(io)?;
+                write_f32(&mut w, fp.sky_intensity).map_err(io)?;
+                write_f32x3(&mut w, fp.sky_zenith_rgb).map_err(io)?;
+                write_f32x3(&mut w, fp.sky_horizon_rgb).map_err(io)?;
+                write_f32x3(&mut w, fp.lower_hemisphere_rgb).map_err(io)?;
+                write_f32(&mut w, fp.fog_density).map_err(io)?;
+                write_f32(&mut w, fp.fog_height_falloff).map_err(io)?;
+                write_f32x3(&mut w, fp.fog_inscattering_rgb).map_err(io)?;
+                write_f32(&mut w, fp.fog_start_distance).map_err(io)?;
+                write_f32(&mut w, fp.cloud_bottom_km).map_err(io)?;
+                write_f32(&mut w, fp.cloud_height_km).map_err(io)?;
+                write_f32(&mut w, fp.exposure_ev100).map_err(io)?;
+                write_f32(&mut w, fp.bloom_intensity).map_err(io)?;
+                write_f32(&mut w, fp.ao_intensity).map_err(io)?;
+            }
+            None => {
+                w.write_all(&[0u8]).map_err(io)?;
+            }
+        }
+
         w.flush().map_err(io)?;
         Ok(())
     }
@@ -628,6 +754,10 @@ impl SceneSnapshotV2 {
                 landscape_weightmaps: Vec::new(),
                 clutter_batches: Vec::new(),
                 slate_overlay: None,
+                universal_materials: Vec::new(),
+                material_table_hash: 0,
+                material_bindings: Vec::new(),
+                frame_params: None,
             });
         }
 
@@ -752,6 +882,81 @@ impl SceneSnapshotV2 {
             None
         };
 
+        // Optional trailing Sections 6–8 (EOF-safe for earlier 5-section ARKVKSP2 files)
+        let (universal_materials, material_table_hash, material_bindings, frame_params) =
+            match read_u8(&mut r) {
+                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+                    (Vec::new(), 0, Vec::new(), None)
+                }
+                Err(e) => return Err(io(e)),
+                Ok(V2_LIVE_EXT_TAG) => {
+                    // Section 6: UniversalMaterialGpu table
+                    let table_hash = read_u64(&mut r).map_err(io)?;
+                    let um_count = read_u32(&mut r).map_err(io)? as usize;
+                    let mut u_mats = Vec::with_capacity(um_count);
+                    let mut raw = [0u8; UniversalMaterialGpu::SIZE_BYTES];
+                    for _ in 0..um_count {
+                        r.read_exact(&mut raw).map_err(io)?;
+                        u_mats.push(universal_material_from_le_bytes(&raw));
+                    }
+
+                    // Section 7: Per-material texture & slot bindings
+                    let mb_count = read_u32(&mut r).map_err(io)? as usize;
+                    let mut m_binds = Vec::with_capacity(mb_count);
+                    for _ in 0..mb_count {
+                        let key = read_u64(&mut r).map_err(io)?;
+                        let material_slot = read_u32(&mut r).map_err(io)?;
+                        let feature_flags = read_u32(&mut r).map_err(io)?;
+                        let albedo_tex_key = read_u64(&mut r).map_err(io)?;
+                        let normal_tex_key = read_u64(&mut r).map_err(io)?;
+                        let orm_tex_key = read_u64(&mut r).map_err(io)?;
+                        let emissive_tex_key = read_u64(&mut r).map_err(io)?;
+                        m_binds.push(SavedMaterialBinding {
+                            key,
+                            binding: LiveMaterialBinding {
+                                material_slot,
+                                feature_flags,
+                                albedo_tex_key,
+                                normal_tex_key,
+                                orm_tex_key,
+                                emissive_tex_key,
+                            },
+                        });
+                    }
+
+                    // Section 8: Active LiveFrameParams
+                    let has_fp = read_u8(&mut r).map_err(io)? != 0;
+                    let fp = if has_fp {
+                        Some(LiveFrameParams {
+                            sun_intensity: read_f32(&mut r).map_err(io)?,
+                            sun_color_rgb: read_f32x3(&mut r).map_err(io)?,
+                            sky_intensity: read_f32(&mut r).map_err(io)?,
+                            sky_zenith_rgb: read_f32x3(&mut r).map_err(io)?,
+                            sky_horizon_rgb: read_f32x3(&mut r).map_err(io)?,
+                            lower_hemisphere_rgb: read_f32x3(&mut r).map_err(io)?,
+                            fog_density: read_f32(&mut r).map_err(io)?,
+                            fog_height_falloff: read_f32(&mut r).map_err(io)?,
+                            fog_inscattering_rgb: read_f32x3(&mut r).map_err(io)?,
+                            fog_start_distance: read_f32(&mut r).map_err(io)?,
+                            cloud_bottom_km: read_f32(&mut r).map_err(io)?,
+                            cloud_height_km: read_f32(&mut r).map_err(io)?,
+                            exposure_ev100: read_f32(&mut r).map_err(io)?,
+                            bloom_intensity: read_f32(&mut r).map_err(io)?,
+                            ao_intensity: read_f32(&mut r).map_err(io)?,
+                        })
+                    } else {
+                        None
+                    };
+                    (u_mats, table_hash, m_binds, fp)
+                }
+                Ok(other) => {
+                    return Err(format!(
+                        "unknown ARKVKSP2 extension tag 0x{other:02x} in {}",
+                        path.display()
+                    ));
+                }
+            };
+
         Ok(Self {
             version: 2,
             base,
@@ -760,6 +965,10 @@ impl SceneSnapshotV2 {
             landscape_weightmaps,
             clutter_batches,
             slate_overlay,
+            universal_materials,
+            material_table_hash,
+            material_bindings,
+            frame_params,
         })
     }
 
@@ -1005,14 +1214,55 @@ mod tests {
             blend_mode: 3,
             rgba8: vec![255, 220, 90, 128].repeat(8),
         });
+        let mut custom_mat = UniversalMaterialGpu::default();
+        custom_mat.tex_primary = [10, 11, 12, 13];
+        custom_mat.tex_secondary = [14, 15, 16, 0x0201];
+        custom_mat.flags_and_swizzle = [0x1F5, 0x3210, 0x0302_0100, 0xCAFE_BABE];
+        custom_mat.base_color_alpha_clip = [0.45, 0.72, 0.22, 0.33];
+        custom_mat.pbr_scalars = [0.62, 0.15, 0.95, 1.25];
+        custom_mat.emissive_color_intensity = [0.2, 0.8, 1.0, 3.5];
+        custom_mat.subsurface_color_strength = [0.4, 0.7, 0.1, 0.6];
+        custom_mat.detail_triplanar_wind = [12.0, 0.4, 0.02, 0.35];
+        custom_mat.coat_wetness_uv = [0.25, 0.10, 0.8, 2.0];
+        v2.universal_materials = vec![UniversalMaterialGpu::default(), custom_mat];
+        v2.material_table_hash = 0xDEAD_BEEF_1234_5678;
+        v2.material_bindings = vec![SavedMaterialBinding {
+            key: 9001,
+            binding: LiveMaterialBinding {
+                material_slot: 1,
+                feature_flags: 0x1F5,
+                albedo_tex_key: 55,
+                normal_tex_key: 56,
+                orm_tex_key: 57,
+                emissive_tex_key: 58,
+            },
+        }];
+        v2.frame_params = Some(LiveFrameParams {
+            sun_intensity: 8.5,
+            sun_color_rgb: [1.0, 0.92, 0.81],
+            sky_intensity: 1.35,
+            sky_zenith_rgb: [0.13, 0.41, 0.64],
+            sky_horizon_rgb: [0.81, 0.86, 0.79],
+            lower_hemisphere_rgb: [0.44, 0.32, 0.20],
+            fog_density: 0.021,
+            fog_height_falloff: 0.23,
+            fog_inscattering_rgb: [0.65, 0.77, 0.83],
+            fog_start_distance: 3800.0,
+            cloud_bottom_km: 1.45,
+            cloud_height_km: 3.60,
+            exposure_ev100: -0.25,
+            bloom_intensity: 0.18,
+            ao_intensity: 0.95,
+        });
 
         v2.save_to_file(&path).expect("save v2");
+        let bytes_first = std::fs::read(&path).expect("read v2 bytes");
 
         // Backward-compatible base load from v2 file succeeds
         let base_only = SceneSnapshot::load_from_file(&path).expect("v1 loader reads v2 base");
         assert_eq!(base_only.width, 320);
 
-        // Full v2 roundtrip preserves every pillar cleanly
+        // Full v2 roundtrip preserves every pillar cleanly + byte-exact on re-save
         let back = SceneSnapshotV2::load_from_file(&path).expect("load v2");
         assert_eq!(back.version, 2);
         assert_eq!(back.materials, v2.materials);
@@ -1023,6 +1273,41 @@ mod tests {
         assert_eq!(back.clutter_batches.len(), 1);
         assert_eq!(back.clutter_batches[0].instances.len(), 1);
         assert_eq!(back.slate_overlay, v2.slate_overlay);
+        assert_eq!(back.material_table_hash, v2.material_table_hash);
+        assert_eq!(back.universal_materials, v2.universal_materials);
+        assert_eq!(back.material_bindings, v2.material_bindings);
+        assert_eq!(back.frame_params, v2.frame_params);
+
+        let path2 = dir.join("scene_v2_resaved.bin");
+        back.save_to_file(&path2).expect("resave v2");
+        let bytes_second = std::fs::read(&path2).expect("read resaved v2 bytes");
+        assert_eq!(
+            bytes_first, bytes_second,
+            "ARKVKSP2 save -> load -> save must be byte-exact"
+        );
+
+        // Backward-compatibility: legacy 5-section ARKVKSP2 file (EOF right after slate_overlay)
+        // still loads cleanly with empty live PBR sections and frame_params = None.
+        // LiveFrameParams has 25 f32 scalars (100 bytes).
+        let ext_len = 1
+            + 8
+            + 4
+            + v2.universal_materials.len() * UniversalMaterialGpu::SIZE_BYTES
+            + 4
+            + v2.material_bindings.len() * (8 + 4 + 4 + 8 * 4)
+            + 1
+            + 25 * 4;
+        let legacy_path = dir.join("scene_v2_legacy5.bin");
+        std::fs::write(&legacy_path, &bytes_first[..bytes_first.len() - ext_len])
+            .expect("write legacy 5-section v2");
+        let legacy = SceneSnapshotV2::load_from_file(&legacy_path).expect("load legacy 5-section v2");
+        assert_eq!(legacy.version, 2);
+        assert_eq!(legacy.landscape_weightmaps, v2.landscape_weightmaps);
+        assert_eq!(legacy.slate_overlay, v2.slate_overlay);
+        assert!(legacy.universal_materials.is_empty());
+        assert_eq!(legacy.material_table_hash, 0);
+        assert!(legacy.material_bindings.is_empty());
+        assert!(legacy.frame_params.is_none());
 
         // Replay packet merges clutter batch cleanly
         let pkt = back.build_replay_packet();
