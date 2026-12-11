@@ -15,6 +15,12 @@ mod tests;
 use crate::extract::is_valid_user_range;
 use crate::MemoryReader;
 
+pub use nanite::{
+    decode_static_mesh_nanite, decode_static_mesh_nanite_budgeted_diag, decode_static_mesh_nanite_diag,
+    decode_static_mesh_nanite_ex, decode_static_mesh_nanite_ex_diag, read_static_mesh_nanite_header,
+    NaniteFallbackReason, NaniteResourcesMeta,
+};
+
 pub use ism::{read_fname, read_ism_batch, read_ism_cull_distances, read_object_name};
 pub use landscape::{
     diagnose_chaos_heightfield, read_chaos_heightfield_mesh, read_chaos_heightfield_mesh_step,
@@ -40,6 +46,57 @@ pub struct MeshSection {
     pub material_index: u32,
     pub first_index: u32,
     pub num_triangles: u32,
+}
+
+/// Diagnosed outcome of a Nanite decode attempt: either decoded geometry, or the EXACT
+/// [`NaniteFallbackReason`] (stable `snake_case_code:...` token) that forced classic
+/// `LODResources` — never an opaque "unspecified fallback" (Stage 3B.3).
+pub struct NaniteDecodeReport {
+    pub mesh: Option<MeshTriangles>,
+    pub fallback_reason: Option<String>,
+    pub used_nanite: bool,
+}
+
+/// Decodes a `UStaticMesh`'s near Nanite geometry (CPU-resident `RootData`/`StreamablePages`)
+/// and reports the exact failure reason on fallback. `render_data_ptr` is only stamped onto the
+/// returned [`MeshTriangles`]; pass `0` when unknown (the host overwrites it with the real
+/// `FStaticMeshRenderData*`).
+pub fn decode_static_mesh_nanite_report(
+    reader: &impl MemoryReader,
+    static_mesh_ptr: u64,
+    render_data_ptr: u64,
+    target_lod_error: f32,
+) -> NaniteDecodeReport {
+    match nanite::decode_static_mesh_nanite_diag(reader, static_mesh_ptr, target_lod_error) {
+        Ok(decoded) => NaniteDecodeReport {
+            mesh: Some(decoded.into_mesh_triangles(render_data_ptr, 0)),
+            fallback_reason: None,
+            used_nanite: true,
+        },
+        Err(reason) => NaniteDecodeReport {
+            mesh: None,
+            fallback_reason: Some(reason.to_string()),
+            used_nanite: false,
+        },
+    }
+}
+
+/// Memory-free diagnosis for callers that already hold a [`NaniteResourcesMeta`] snapshot and
+/// have no live memory reader (offline audits, cached headers): reports the exact fallback
+/// reason when the header claims Nanite data that is not CPU-decodable, or `None` when resident
+/// root/streamable pages exist. This is the `fallback_reason` vocabulary the host's parity
+/// audit records instead of its old generic strings (Stage 3B.3).
+pub fn diagnose_nanite_mesh(meta: &NaniteResourcesMeta) -> Option<String> {
+    if meta.resources_ptr == 0 {
+        return Some(nanite::NaniteFallbackReason::NaniteResourcesPtrNull.to_string());
+    }
+    if !meta.has_nanite_data() {
+        return Some(meta.diagnose_missing_data().expect("no-nanite-data meta must diagnose").to_string());
+    }
+    if !meta.has_resident_root_data() && !meta.has_resident_streamable_pages() {
+        return Some(meta.diagnose_missing_data().expect("non-resident meta must diagnose").to_string());
+    }
+    None
 }
 
 pub struct MeshTriangles {
