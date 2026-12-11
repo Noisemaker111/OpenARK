@@ -486,7 +486,6 @@ impl AseBoundResourceInput {
 #[derive(Debug, Clone)]
 struct TrackedAseResource {
     resource_id: u64,
-    generation: u64,
     /// Real exported shared-resource reference when imported; `None` = metadata-only.
     shared: Option<D3d11SharedResourceRef>,
     is_shared: bool,
@@ -799,7 +798,6 @@ impl AseRealShaderCoordinator {
         }
         let entry = self.tracked_resources.entry(resource_ptr).or_insert_with(|| TrackedAseResource {
             resource_id: 0,
-            generation: 0,
             shared: None,
             is_shared,
         });
@@ -1001,7 +999,6 @@ impl AseRealShaderCoordinator {
             resource_ptr,
             TrackedAseResource {
                 resource_id,
-                generation,
                 shared: Some(shared),
                 is_shared: true,
             },
@@ -2142,6 +2139,32 @@ mod tests {
         assert_eq!(tel.registered_psos, 2);
         assert!(tel.last_error.is_none());
         coord.detach();
+
+        // The recording mock captures the exact registration descriptor it is
+        // handed: PSO hash, shader-slot magic/lengths, desired eligibility.
+        let mut direct = MockVkBackend::default();
+        let vs = synthetic_dxbc(1);
+        let pso_hash = b"pso-direct";
+        let desc = ArkVkPsoRegistrationC {
+            magic: PIPELINE_ABI_MAGIC,
+            abi_version: PIPELINE_ABI_VERSION,
+            flags: ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH,
+            desired_eligibility: PassEligibilityC::PixelExactCutover as u32,
+            pso_hash_utf8: pso_hash.as_ptr(),
+            pso_hash_len: pso_hash.len() as u64,
+            vs_or_cs_dxil: vs.as_ptr(),
+            vs_or_cs_dxil_len: vs.len() as u64,
+            ps_dxil_len: 7,
+            ..ArkVkPsoRegistrationC::default()
+        };
+        assert_eq!(direct.register_pso(&desc), ARK_VK_OK);
+        assert_eq!(direct.registered.len(), 1);
+        let rec = &direct.registered[0];
+        assert_eq!(rec.pso_hash, "pso-direct");
+        assert_eq!(rec.vs_magic, u32::from_le_bytes(vs[0..4].try_into().unwrap()));
+        assert_eq!(rec.vs_len, vs.len());
+        assert_eq!(rec.ps_len, 7);
+        assert_eq!(rec.desired_eligibility, PassEligibilityC::PixelExactCutover as u32);
     }
 
     #[test]
