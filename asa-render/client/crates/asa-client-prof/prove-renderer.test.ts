@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { parseProveRendererReceipt } from "../../../tools/bench-real-shader";
 import os from "node:os";
 import path from "node:path";
 import {
   assertCameraPoseDriftPassed,
   assertPassLadderPassed,
+  buildBenchReceipt,
   buildCrashBreadcrumbDiagnosis,
   DEFAULT_MIN_VRAM_MB,
   DEFAULT_PASS_LADDER_SPEC,
@@ -35,13 +37,16 @@ import {
   findShadowPassPairs,
   resolveDxilVkCommand,
   resolveRealShaderLintPngs,
+  resolveFpsCapArgs,
   resolveVkPipelineDll,
   runDxilVkBatchTranslate,
+  writeBenchReceiptAtomic,
   runRealShaderPixelLint,
   shortestAngleDeltaDeg,
   shouldRecaptureOffAfterRollback,
   stepCameraSettlement,
   validateCameraPoseDrift,
+  type BenchTelemetryWindow,
   type CameraPose,
   type D3d12CaptureManifest,
   type MemoryReader,
@@ -1272,6 +1277,189 @@ describe("prove-renderer --pass-ladder progressive ShadowVerify rungs", () => {
       });
       expect(threw.passed).toBe(false);
       expect(threw.rungs[0]!.diagnosis).toBe("spawn failed boom");
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("prove-renderer --native-baseline / --uncapped / --out bench receipt (Phase 3 · Track 4)", () => {
+  const benchWindows: BenchTelemetryWindow[] = [
+    {
+      frames: 100, mean_fps: 60, low_1pct_fps: 50, p50_ms: 16, p95_ms: 20, p99_ms: 25,
+      hitches_25ms: 2, vram_local_mb: 4000, peak_ws_mb: 6000,
+      real_shader_cutover: { vis_culled_passes: 3, vis_culled_draws: 7 },
+    },
+    {
+      frames: 300, mean_fps: 80, low_1pct_fps: 70, p50_ms: 12, p95_ms: 16, p99_ms: 20,
+      hitches_25ms: 5, vram_local_mb: 4500, peak_ws_mb: 6500,
+      real_shader_cutover: { vis_culled_passes: 4, vis_culled_draws: 9 },
+    },
+  ];
+
+  const passingLint: ParityLintSummary = {
+    auditPath: "C:/run/parity-audit.json",
+    exitCode: 0,
+    strictFailed: false,
+    errorCount: 0,
+    warningCount: 0,
+    errorCodes: [],
+    pixelDiff: {
+      width: 1920,
+      height: 1080,
+      failing_tile_count: 0,
+      whole_frame: {
+        delta_e_mean: 0.5, delta_e_p95: 1.2, delta_e_max: 2.0, ssim: 0.99,
+        luma_hist_jsd: 0.01, chroma_hist_jsd: 0.01, hf_ratio: 1.0,
+        luma_mean_delta: 0.1, highlight_clip_delta_pct: 0.0,
+      },
+    },
+  };
+
+  test("parses --native-baseline alone and with --uncapped/--out; defaults stay uncapped=false", () => {
+    const plain = parseCliArgs(["--native-baseline"], {});
+    expect(plain.nativeBaseline).toBe(true);
+    expect(plain.realShaderCutover).toBe(false);
+    expect(plain.captureD3d12).toBe(false);
+    expect(plain.shadowVerify).toBe(false);
+    expect(plain.uncapped).toBe(false);
+    expect(plain.outPath).toBeUndefined();
+
+    const full = parseCliArgs(["--native-baseline", "--uncapped", "--out", "C:/runs/native-receipt.json"], {});
+    expect(full.nativeBaseline).toBe(true);
+    expect(full.uncapped).toBe(true);
+    expect(full.outPath).toBe("C:/runs/native-receipt.json");
+
+    const eqForm = parseCliArgs(["--real-shader-cutover", "--uncapped", "--out=C:/runs/cutover-receipt.json"], {});
+    expect(eqForm.realShaderCutover).toBe(true);
+    expect(eqForm.uncapped).toBe(true);
+    expect(eqForm.outPath).toBe("C:/runs/cutover-receipt.json");
+
+    // --uncapped alone is not a run mode; --out= with no path fails closed.
+    expect(() => parseCliArgs(["--uncapped"], {})).toThrow(/requires --capture-d3d12 or --real-shader-cutover/);
+    expect(() => parseCliArgs(["--native-baseline", "--out="], {})).toThrow(/--out requires a non-empty path/);
+    expect(() => parseCliArgs(["--native-baseline", "--out"], {})).toThrow(/--out requires a value/);
+  });
+
+  test("rejects --native-baseline combined with cutover/shadow/capture/ladder or an armed env", () => {
+    expect(() => parseCliArgs(["--native-baseline", "--real-shader-cutover"], {})).toThrow(/--real-shader-cutover/);
+    expect(() => parseCliArgs(["--native-baseline", "--shadow-verify"], {})).toThrow(/--shadow-verify/);
+    expect(() => parseCliArgs(["--native-baseline", "--capture-d3d12"], {})).toThrow(/--capture-d3d12/);
+    expect(() => parseCliArgs(["--native-baseline", "--pass-ladder"], {})).toThrow(/--pass-ladder/);
+    expect(() => parseCliArgs(["--native-baseline"], { ASA_REAL_SHADER_CUTOVER: "1" })).toThrow(/ASA_REAL_SHADER_CUTOVER=1/);
+  });
+
+  test("defaults to -FPS=60 for cutover/baseline clarity proofs; --uncapped omits the cap; capture never capped", () => {
+    expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: true, nativeBaseline: false, uncapped: false })).toEqual(["-FPS=60"]);
+    expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: true, nativeBaseline: false, uncapped: true })).toEqual([]);
+    expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: false, nativeBaseline: true, uncapped: false })).toEqual(["-FPS=60"]);
+    expect(resolveFpsCapArgs({ captureD3d12: false, realShaderCutover: false, nativeBaseline: true, uncapped: true })).toEqual([]);
+    expect(resolveFpsCapArgs({ captureD3d12: true, realShaderCutover: false, nativeBaseline: false, uncapped: false })).toEqual([]);
+    expect(resolveFpsCapArgs({ captureD3d12: true, realShaderCutover: false, nativeBaseline: false, uncapped: true })).toEqual([]);
+  });
+
+  test("wires stock native env: CUTOVER=0, VIS_CULL=0, no Vulkan DLL/receipts/capture vars even from an armed parent", () => {
+    const runDir = path.join("C:", "runs", "native-baseline");
+    const env = buildClientEnv({
+      outputDir: runDir,
+      sidecarPath: path.join(runDir, "asa_opt_override.env"),
+      telemetryPath: path.join(runDir, "asa_client_prof.jsonl"),
+      cli: { captureD3d12: false, nativeBaseline: true, rtReadback: false },
+      parentEnv: {
+        ASA_REAL_SHADER_CUTOVER: "1",
+        ASA_REAL_SHADER_VIS_CULL: "1",
+        ASA_VK_PIPELINE_DLL: "C:/armed/ark_vk_pipeline.dll",
+        ASA_REAL_SHADER_RECEIPTS_OUT: "C:/armed/pass_receipts.json",
+      },
+    });
+    expect(env.ASA_REAL_SHADER_CUTOVER).toBe("0");
+    expect(env.ASA_REAL_SHADER_VIS_CULL).toBe("0");
+    expect(env.ASA_PROF_RUN).toBe("native_baseline");
+    expect(env.ASA_CLIENT_HOOKS).toBe("1");
+    expect(env.ASA_GPU_PROF).toBe("1");
+    expect(env.ASA_VK_PIPELINE_DLL).toBeUndefined();
+    expect(env.ASA_REAL_SHADER_RECEIPTS_OUT).toBeUndefined();
+    expect(env.ASA_REAL_SHADER_SHADOW_MODE).toBeUndefined();
+    expect(env.ASA_CAPTURE_D3D12_FRAME).toBeUndefined();
+  });
+
+  test("builds the canonical receipt: frames-weighted FPS/frametimes, summed hitches, peak VRAM/RAM, latest vis-cull counters", () => {
+    const receipt = buildBenchReceipt({
+      mode: "real-shader-cutover",
+      uncapped: true,
+      windows: benchWindows,
+      parityLint: passingLint,
+      vkPipelineCacheHitPct: 42.5,
+    });
+    expect(receipt).toMatchObject({ schema_version: 1, mode: "real-shader-cutover", fps_capped: false, crashed: false, tdr: false });
+    expect(receipt.metrics).toEqual({
+      fps_avg: 75,
+      fps_1pct_low: 65,
+      frame_ms_p50: 13,
+      frame_ms_p95: 17,
+      frame_ms_p99: 21.25,
+      hitch_count_gt25ms: 7,
+      peak_vram_mb: 4500,
+      peak_ram_mb: 6500,
+      vk_pipeline_cache_hit_pct: 42.5,
+      vis_culled_passes: 4,
+      vis_culled_draws: 9,
+    });
+    expect(receipt.e010).toEqual({ passed: true, delta_e_mean: 0.5, ssim: 0.99, failed_tiles: 0 });
+  });
+
+  test("native baseline receipt uses the identity E010 verdict and zero vis-cull/cache counters", () => {
+    const receipt = buildBenchReceipt({ mode: "native-baseline", windows: benchWindows.map(({ real_shader_cutover, ...w }) => w) });
+    expect(receipt.mode).toBe("native-baseline");
+    expect(receipt.fps_capped).toBe(true);
+    expect(receipt.e010).toEqual({ passed: true, delta_e_mean: 0, ssim: 1, failed_tiles: 0 });
+    expect(receipt.metrics.vis_culled_passes).toBe(0);
+    expect(receipt.metrics.vis_culled_draws).toBe(0);
+    expect(receipt.metrics.vk_pipeline_cache_hit_pct).toBe(0);
+  });
+
+  test("receipt fails closed: cutover without lint, no windows, unreported percentiles, non-finite cache pct", () => {
+    expect(() => buildBenchReceipt({ mode: "real-shader-cutover", windows: benchWindows })).toThrow(/parityLint E010/);
+    expect(() => buildBenchReceipt({ mode: "native-baseline", windows: [] })).toThrow(/mean_fps/);
+    expect(() => buildBenchReceipt({
+      mode: "native-baseline",
+      windows: benchWindows.map(({ p99_ms, ...w }) => w),
+    })).toThrow(/p99_ms/);
+    expect(() => buildBenchReceipt({
+      mode: "native-baseline",
+      windows: benchWindows,
+      vkPipelineCacheHitPct: Number.NaN,
+    })).toThrow(/vkPipelineCacheHitPct/);
+    expect(() => buildBenchReceipt({
+      mode: "real-shader-cutover",
+      windows: benchWindows,
+      parityLint: { ...passingLint, strictFailed: true, errorCount: 1, errorCodes: ["E010"] },
+    })).not.toThrow();
+    const failed = buildBenchReceipt({
+      mode: "real-shader-cutover",
+      windows: benchWindows,
+      parityLint: { ...passingLint, strictFailed: true, errorCount: 1, errorCodes: ["E010"] },
+    });
+    expect(failed.e010.passed).toBe(false);
+  });
+
+  test("--out receipt written atomically parses 1:1 through bench-real-shader's parseProveRendererReceipt", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-bench-receipt-"));
+    try {
+      const outPath = path.join(tmp, "nested", "step-0-native.json");
+      const receipt = buildBenchReceipt({ mode: "real-shader-cutover", uncapped: true, windows: benchWindows, parityLint: passingLint });
+      writeBenchReceiptAtomic(outPath, receipt);
+
+      const raw = readFileSync(outPath, "utf8");
+      const parsed = parseProveRendererReceipt(raw);
+      expect(parsed.metrics).toEqual(receipt.metrics);
+      expect(parsed.e010).toEqual(receipt.e010);
+
+      // Atomic write leaves no temp siblings behind, and overwrites cleanly.
+      expect(readdirSync(path.dirname(outPath))).toEqual(["step-0-native.json"]);
+      writeBenchReceiptAtomic(outPath, receipt);
+      expect(readdirSync(path.dirname(outPath))).toEqual(["step-0-native.json"]);
+      expect(parseProveRendererReceipt(readFileSync(outPath, "utf8")).metrics.fps_avg).toBe(75);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
