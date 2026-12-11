@@ -1530,22 +1530,31 @@ macro_rules! def_root_va_detour {
                 });
             }
             if crate::real_shader_cutover::is_active() {
-                let mut resolved: Option<(usize, u64, u64)> = None;
+                let mut resolved: Option<(usize, u64, u64, Option<u32>)> = None;
                 with_rt_trylock(|rt| {
                     if let Some((r, off)) = rt.store.resources.lookup_by_gpu_va(gpu_va) {
                         if r.ptr != 0 {
-                            resolved = Some((r.ptr, off, r.width.saturating_sub(off)));
+                            resolved = Some((r.ptr, off, r.width.saturating_sub(off), r.heap_type));
                         }
                     }
                 });
-                if let Some((res_ptr, byte_off, range_bytes)) = resolved {
-                    crate::real_shader_cutover::on_cl_set_root_va(
+                if let Some((res_ptr, byte_off, range_bytes, heap_type)) = resolved {
+                    // CPU-visible UPLOAD root buffers can never be SHARED:
+                    // map the live range so submit-time snapshots it into a
+                    // real Vulkan buffer instead of dropping the binding.
+                    // Stored `heap_type` is often `None` (ObservedView
+                    // records), so the hook queries live heap properties.
+                    let _ = heap_type;
+                    let cpu_data_ptr =
+                        unsafe { map_upload_root_buffer(res_ptr as *mut c_void, byte_off, range_bytes) };
+                    crate::real_shader_cutover::on_cl_set_root_va_with_cpu(
                         cl as usize,
                         $kind,
                         param,
                         res_ptr,
                         byte_off,
                         range_bytes,
+                        cpu_data_ptr,
                     );
                 }
             }
@@ -1556,6 +1565,42 @@ macro_rules! def_root_va_detour {
             }
         }
     };
+}
+
+/// Maps a CPU-visible UPLOAD-heap root buffer range and returns the CPU
+/// pointer to `byte_off` (kept mapped for the process lifetime — UE upload
+/// rings are persistent; unmapping would race the GPU writer). Returns `0`
+/// on any cast/Map failure (fail closed: binding stays dropped).
+/// # Safety: `res_ptr` must be a live `ID3D12Resource` COM pointer.
+unsafe fn map_upload_root_buffer(res_ptr: *mut c_void, byte_off: u64, range: u64) -> usize {
+    if res_ptr.is_null() || range == 0 {
+        return 0;
+    }
+    let borrowed = ManuallyDrop::new(unsafe { IUnknown::from_raw(res_ptr) });
+    let Ok(resource) = borrowed.cast::<ID3D12Resource>() else {
+        return 0;
+    };
+    // Definitive CPU-visibility probe (stored heap_type is often `None` for
+    // ObservedView-tracked UE ring buffers): only UPLOAD heaps may Map.
+    let mut heap_props = D3D12_HEAP_PROPERTIES::default();
+    if unsafe { resource.GetHeapProperties(Some(&mut heap_props), None) }.is_err()
+        || heap_props.Type.0 != 2
+    {
+        return 0;
+    }
+    let mut mapped: *mut c_void = std::ptr::null_mut();
+    let read_range = D3D12_RANGE {
+        Begin: byte_off as usize,
+        End: byte_off
+            .saturating_add(range)
+            .min(usize::MAX as u64) as usize,
+    };
+    if unsafe { resource.Map(0, Some(&read_range), Some(&mut mapped)) }.is_err()
+        || mapped.is_null()
+    {
+        return 0;
+    }
+    (mapped as usize).saturating_add(byte_off as usize)
 }
 
 macro_rules! def_root_table_detour {
