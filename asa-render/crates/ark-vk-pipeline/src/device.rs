@@ -96,6 +96,7 @@ pub struct VkDeviceContext {
     pub queue_family_index: u32,
     pub cmd_pool: vk::CommandPool,
     pub mem_props: vk::PhysicalDeviceMemoryProperties,
+    pub limits: vk::PhysicalDeviceLimits,
     pub timestamp_period_ns_f64: f64,
     pub identity: DriverIdentity,
     pub optional_features: DeviceOptionalFeatures,
@@ -139,7 +140,18 @@ impl VkDeviceContext {
             }
         })?;
 
-        let mut chosen = None;
+        let device_rank = |dt: vk::PhysicalDeviceType| -> u8 {
+            match dt {
+                vk::PhysicalDeviceType::DISCRETE_GPU => 0,
+                vk::PhysicalDeviceType::INTEGRATED_GPU => 1,
+                vk::PhysicalDeviceType::VIRTUAL_GPU => 2,
+                vk::PhysicalDeviceType::CPU => 3,
+                _ => 4,
+            }
+        };
+
+        let mut chosen: Option<(u8, vk::PhysicalDevice, vk::PhysicalDeviceProperties, u32, u32)> =
+            None;
         for pd in phys_devices {
             let props = unsafe { instance.get_physical_device_properties(pd) };
             if props.api_version < vk::API_VERSION_1_3 {
@@ -150,12 +162,14 @@ impl VkDeviceContext {
                 q.queue_flags
                     .contains(vk::QueueFlags::GRAPHICS | vk::QueueFlags::COMPUTE)
             }) {
-                chosen = Some((pd, props, qf_idx as u32, qf.timestamp_valid_bits));
-                break;
+                let rank = device_rank(props.device_type);
+                if chosen.as_ref().is_none_or(|c| rank < c.0) {
+                    chosen = Some((rank, pd, props, qf_idx as u32, qf.timestamp_valid_bits));
+                }
             }
         }
 
-        let (physical_device, props, queue_family_index, ts_valid_bits) =
+        let (_, physical_device, props, queue_family_index, ts_valid_bits) =
             chosen.ok_or(DeviceError::NoSuitableDevice)?;
 
         let mut vk11_props = vk::PhysicalDeviceVulkan11Properties::default();
@@ -166,11 +180,14 @@ impl VkDeviceContext {
         let identity =
             DriverIdentity::from_vk_props(&props, vk11_props.subgroup_size, ts_valid_bits);
 
-        // Query supported core + Vulkan 1.2 + Vulkan 1.3 features before enabling them.
+        // Query supported Vulkan 1.0 + 1.1 + 1.2 + 1.3 features before enabling all supported
+        // SM 6.6 shader capabilities required by UE 5.8.3 SPIR-V pipelines.
+        let mut sup_vk11 = vk::PhysicalDeviceVulkan11Features::default();
         let mut sup_vk12 = vk::PhysicalDeviceVulkan12Features::default();
         let mut sup_vk13 = vk::PhysicalDeviceVulkan13Features::default();
         let sup_core = {
             let mut sup_feats2 = vk::PhysicalDeviceFeatures2::default()
+                .push_next(&mut sup_vk11)
                 .push_next(&mut sup_vk12)
                 .push_next(&mut sup_vk13);
             unsafe {
@@ -198,53 +215,191 @@ impl VkDeviceContext {
             });
         }
 
+        let supported = |flag: vk::Bool32| flag == vk::TRUE;
+
         let optional_features = DeviceOptionalFeatures {
-            depth_clamp: sup_core.depth_clamp == vk::TRUE,
-            fill_mode_non_solid: sup_core.fill_mode_non_solid == vk::TRUE,
-            depth_bounds: sup_core.depth_bounds == vk::TRUE,
-            sampler_anisotropy: sup_core.sampler_anisotropy == vk::TRUE,
-            independent_blend: sup_core.independent_blend == vk::TRUE,
+            depth_clamp: supported(sup_core.depth_clamp),
+            fill_mode_non_solid: supported(sup_core.fill_mode_non_solid),
+            depth_bounds: supported(sup_core.depth_bounds),
+            sampler_anisotropy: supported(sup_core.sampler_anisotropy),
+            independent_blend: supported(sup_core.independent_blend),
+            dual_src_blend: supported(sup_core.dual_src_blend),
+            descriptor_binding_partially_bound: supported(
+                sup_vk12.descriptor_binding_partially_bound,
+            ),
         };
 
         let core_feats = vk::PhysicalDeviceFeatures::default()
-            .shader_storage_image_read_without_format(
-                sup_core.shader_storage_image_read_without_format == vk::TRUE,
-            )
+            .full_draw_index_uint32(supported(sup_core.full_draw_index_uint32))
+            .image_cube_array(supported(sup_core.image_cube_array))
+            .independent_blend(optional_features.independent_blend)
+            .geometry_shader(supported(sup_core.geometry_shader))
+            .tessellation_shader(supported(sup_core.tessellation_shader))
+            .sample_rate_shading(supported(sup_core.sample_rate_shading))
+            .dual_src_blend(optional_features.dual_src_blend)
+            .multi_draw_indirect(supported(sup_core.multi_draw_indirect))
+            .draw_indirect_first_instance(supported(sup_core.draw_indirect_first_instance))
             .depth_clamp(optional_features.depth_clamp)
+            .depth_bias_clamp(supported(sup_core.depth_bias_clamp))
             .fill_mode_non_solid(optional_features.fill_mode_non_solid)
             .depth_bounds(optional_features.depth_bounds)
+            .multi_viewport(supported(sup_core.multi_viewport))
             .sampler_anisotropy(optional_features.sampler_anisotropy)
-            .independent_blend(optional_features.independent_blend);
+            .texture_compression_bc(supported(sup_core.texture_compression_bc))
+            .occlusion_query_precise(supported(sup_core.occlusion_query_precise))
+            .vertex_pipeline_stores_and_atomics(supported(
+                sup_core.vertex_pipeline_stores_and_atomics,
+            ))
+            .fragment_stores_and_atomics(supported(sup_core.fragment_stores_and_atomics))
+            .shader_image_gather_extended(supported(sup_core.shader_image_gather_extended))
+            .shader_storage_image_extended_formats(supported(
+                sup_core.shader_storage_image_extended_formats,
+            ))
+            .shader_storage_image_multisample(supported(sup_core.shader_storage_image_multisample))
+            .shader_storage_image_read_without_format(supported(
+                sup_core.shader_storage_image_read_without_format,
+            ))
+            .shader_storage_image_write_without_format(supported(
+                sup_core.shader_storage_image_write_without_format,
+            ))
+            .shader_uniform_buffer_array_dynamic_indexing(supported(
+                sup_core.shader_uniform_buffer_array_dynamic_indexing,
+            ))
+            .shader_sampled_image_array_dynamic_indexing(supported(
+                sup_core.shader_sampled_image_array_dynamic_indexing,
+            ))
+            .shader_storage_buffer_array_dynamic_indexing(supported(
+                sup_core.shader_storage_buffer_array_dynamic_indexing,
+            ))
+            .shader_storage_image_array_dynamic_indexing(supported(
+                sup_core.shader_storage_image_array_dynamic_indexing,
+            ))
+            .shader_clip_distance(supported(sup_core.shader_clip_distance))
+            .shader_cull_distance(supported(sup_core.shader_cull_distance))
+            .shader_float64(supported(sup_core.shader_float64))
+            .shader_int64(supported(sup_core.shader_int64))
+            .shader_int16(supported(sup_core.shader_int16))
+            .shader_resource_residency(supported(sup_core.shader_resource_residency))
+            .shader_resource_min_lod(supported(sup_core.shader_resource_min_lod));
 
+        let var_ptr_ssbo = supported(sup_vk11.variable_pointers_storage_buffer);
+        let mut vk11_feats = vk::PhysicalDeviceVulkan11Features::default()
+            .storage_buffer16_bit_access(supported(sup_vk11.storage_buffer16_bit_access))
+            .uniform_and_storage_buffer16_bit_access(supported(
+                sup_vk11.uniform_and_storage_buffer16_bit_access,
+            ))
+            .storage_push_constant16(supported(sup_vk11.storage_push_constant16))
+            .storage_input_output16(supported(sup_vk11.storage_input_output16))
+            .multiview(supported(sup_vk11.multiview))
+            .variable_pointers_storage_buffer(var_ptr_ssbo)
+            .variable_pointers(var_ptr_ssbo && supported(sup_vk11.variable_pointers))
+            .shader_draw_parameters(supported(sup_vk11.shader_draw_parameters));
+
+        let vk_mem_model = supported(sup_vk12.vulkan_memory_model);
         let mut vk12_feats = vk::PhysicalDeviceVulkan12Features::default()
-            .scalar_block_layout(true)
+            .draw_indirect_count(supported(sup_vk12.draw_indirect_count))
+            .storage_buffer8_bit_access(supported(sup_vk12.storage_buffer8_bit_access))
+            .uniform_and_storage_buffer8_bit_access(supported(
+                sup_vk12.uniform_and_storage_buffer8_bit_access,
+            ))
+            .storage_push_constant8(supported(sup_vk12.storage_push_constant8))
+            .shader_buffer_int64_atomics(supported(sup_vk12.shader_buffer_int64_atomics))
+            .shader_shared_int64_atomics(supported(sup_vk12.shader_shared_int64_atomics))
+            .shader_float16(supported(sup_vk12.shader_float16))
+            .shader_int8(supported(sup_vk12.shader_int8))
             .descriptor_indexing(true)
-            .runtime_descriptor_array(sup_vk12.runtime_descriptor_array == vk::TRUE)
-            .descriptor_binding_partially_bound(
-                sup_vk12.descriptor_binding_partially_bound == vk::TRUE,
+            .shader_input_attachment_array_dynamic_indexing(supported(
+                sup_vk12.shader_input_attachment_array_dynamic_indexing,
+            ))
+            .shader_uniform_texel_buffer_array_dynamic_indexing(supported(
+                sup_vk12.shader_uniform_texel_buffer_array_dynamic_indexing,
+            ))
+            .shader_storage_texel_buffer_array_dynamic_indexing(supported(
+                sup_vk12.shader_storage_texel_buffer_array_dynamic_indexing,
+            ))
+            .shader_uniform_buffer_array_non_uniform_indexing(supported(
+                sup_vk12.shader_uniform_buffer_array_non_uniform_indexing,
+            ))
+            .shader_sampled_image_array_non_uniform_indexing(supported(
+                sup_vk12.shader_sampled_image_array_non_uniform_indexing,
+            ))
+            .shader_storage_buffer_array_non_uniform_indexing(supported(
+                sup_vk12.shader_storage_buffer_array_non_uniform_indexing,
+            ))
+            .shader_storage_image_array_non_uniform_indexing(supported(
+                sup_vk12.shader_storage_image_array_non_uniform_indexing,
+            ))
+            .shader_input_attachment_array_non_uniform_indexing(supported(
+                sup_vk12.shader_input_attachment_array_non_uniform_indexing,
+            ))
+            .shader_uniform_texel_buffer_array_non_uniform_indexing(supported(
+                sup_vk12.shader_uniform_texel_buffer_array_non_uniform_indexing,
+            ))
+            .shader_storage_texel_buffer_array_non_uniform_indexing(supported(
+                sup_vk12.shader_storage_texel_buffer_array_non_uniform_indexing,
+            ))
+            .descriptor_binding_uniform_buffer_update_after_bind(supported(
+                sup_vk12.descriptor_binding_uniform_buffer_update_after_bind,
+            ))
+            .descriptor_binding_sampled_image_update_after_bind(supported(
+                sup_vk12.descriptor_binding_sampled_image_update_after_bind,
+            ))
+            .descriptor_binding_storage_image_update_after_bind(supported(
+                sup_vk12.descriptor_binding_storage_image_update_after_bind,
+            ))
+            .descriptor_binding_storage_buffer_update_after_bind(supported(
+                sup_vk12.descriptor_binding_storage_buffer_update_after_bind,
+            ))
+            .descriptor_binding_uniform_texel_buffer_update_after_bind(supported(
+                sup_vk12.descriptor_binding_uniform_texel_buffer_update_after_bind,
+            ))
+            .descriptor_binding_storage_texel_buffer_update_after_bind(supported(
+                sup_vk12.descriptor_binding_storage_texel_buffer_update_after_bind,
+            ))
+            .descriptor_binding_update_unused_while_pending(supported(
+                sup_vk12.descriptor_binding_update_unused_while_pending,
+            ))
+            .descriptor_binding_partially_bound(optional_features.descriptor_binding_partially_bound)
+            .descriptor_binding_variable_descriptor_count(supported(
+                sup_vk12.descriptor_binding_variable_descriptor_count,
+            ))
+            .runtime_descriptor_array(supported(sup_vk12.runtime_descriptor_array))
+            .sampler_filter_minmax(supported(sup_vk12.sampler_filter_minmax))
+            .scalar_block_layout(true)
+            .imageless_framebuffer(supported(sup_vk12.imageless_framebuffer))
+            .uniform_buffer_standard_layout(supported(sup_vk12.uniform_buffer_standard_layout))
+            .shader_subgroup_extended_types(supported(sup_vk12.shader_subgroup_extended_types))
+            .host_query_reset(supported(sup_vk12.host_query_reset))
+            .timeline_semaphore(supported(sup_vk12.timeline_semaphore))
+            .buffer_device_address(supported(sup_vk12.buffer_device_address))
+            .vulkan_memory_model(vk_mem_model)
+            .vulkan_memory_model_device_scope(
+                vk_mem_model && supported(sup_vk12.vulkan_memory_model_device_scope),
             )
-            .shader_sampled_image_array_non_uniform_indexing(
-                sup_vk12.shader_sampled_image_array_non_uniform_indexing == vk::TRUE,
-            )
-            .shader_storage_buffer_array_non_uniform_indexing(
-                sup_vk12.shader_storage_buffer_array_non_uniform_indexing == vk::TRUE,
-            )
-            .shader_uniform_buffer_array_non_uniform_indexing(
-                sup_vk12.shader_uniform_buffer_array_non_uniform_indexing == vk::TRUE,
-            )
-            .shader_storage_image_array_non_uniform_indexing(
-                sup_vk12.shader_storage_image_array_non_uniform_indexing == vk::TRUE,
-            );
+            .shader_output_viewport_index(supported(sup_vk12.shader_output_viewport_index))
+            .shader_output_layer(supported(sup_vk12.shader_output_layer))
+            .subgroup_broadcast_dynamic_id(supported(sup_vk12.subgroup_broadcast_dynamic_id));
 
+        let subgroup_size_ctrl = supported(sup_vk13.subgroup_size_control);
         let mut vk13_feats = vk::PhysicalDeviceVulkan13Features::default()
+            .inline_uniform_block(supported(sup_vk13.inline_uniform_block))
+            .shader_demote_to_helper_invocation(supported(
+                sup_vk13.shader_demote_to_helper_invocation,
+            ))
+            .shader_terminate_invocation(supported(sup_vk13.shader_terminate_invocation))
+            .subgroup_size_control(subgroup_size_ctrl)
+            .compute_full_subgroups(subgroup_size_ctrl && supported(sup_vk13.compute_full_subgroups))
+            .synchronization2(supported(sup_vk13.synchronization2))
+            .shader_zero_initialize_workgroup_memory(supported(
+                sup_vk13.shader_zero_initialize_workgroup_memory,
+            ))
             .dynamic_rendering(true)
-            .synchronization2(sup_vk13.synchronization2 == vk::TRUE)
-            .shader_demote_to_helper_invocation(
-                sup_vk13.shader_demote_to_helper_invocation == vk::TRUE,
-            );
+            .shader_integer_dot_product(supported(sup_vk13.shader_integer_dot_product))
+            .maintenance4(supported(sup_vk13.maintenance4));
 
         let mut feats2 = vk::PhysicalDeviceFeatures2::default()
             .features(core_feats)
+            .push_next(&mut vk11_feats)
             .push_next(&mut vk12_feats)
             .push_next(&mut vk13_feats);
 
@@ -285,6 +440,7 @@ impl VkDeviceContext {
             queue_family_index,
             cmd_pool,
             mem_props,
+            limits: props.limits,
             timestamp_period_ns_f64: f64::from(props.limits.timestamp_period),
             identity,
             optional_features,

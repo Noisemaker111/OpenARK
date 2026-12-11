@@ -11,14 +11,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use ark_dxil_vk::cache::SpirvDiskCache;
-use ark_dxil_vk::dxil_container::sha256_hex;
+use ark_dxil_vk::dxil_container::{sha256_hex, ShaderStage};
 use ark_dxil_vk::translator::{TranslateOptions, TranslatedShader};
 use ash::vk;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use crate::device::{DriverIdentity, VkDeviceContext};
-use crate::pso_map::{PipelineLayoutSpec, TranslatedComputePso, TranslatedGraphicsPso};
+use crate::pso_map::{
+    format_has_depth, format_has_stencil, PipelineLayoutSpec, TranslatedComputePso,
+    TranslatedGraphicsPso,
+};
 
 static CACHE_TMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -36,6 +39,8 @@ pub enum CacheError {
     SpirvCache(String),
     #[error("invalid entry point `{0}` contains interior NUL byte")]
     InvalidEntryPoint(String),
+    #[error("invalid Vulkan pipeline specification (failed closed before driver call): {0}")]
+    InvalidPipelineSpec(String),
 }
 
 /// Composite key uniquely identifying a compiled Vulkan pipeline for a specific GPU & driver.
@@ -94,6 +99,61 @@ struct PsoDiskMeta {
     driver_fingerprint: String,
     pipeline_cache_uuid_hex: String,
     vkpc_bytes: usize,
+}
+
+const SPIRV_MAGIC: u32 = 0x0723_0203;
+const SPIRV_OP_ENTRY_POINT: u16 = 15;
+const SPIRV_EXEC_MODEL_VERTEX: u32 = 0;
+const SPIRV_EXEC_MODEL_FRAGMENT: u32 = 4;
+const SPIRV_EXEC_MODEL_GL_COMPUTE: u32 = 5;
+
+fn validate_spirv_words(words: &[u32], stage: &str) -> Result<(), CacheError> {
+    if words.len() < 5 || words[0] != SPIRV_MAGIC {
+        return Err(CacheError::InvalidPipelineSpec(format!(
+            "{stage} SPIR-V stream invalid (len={}, magic=0x{:08x})",
+            words.len(),
+            words.first().copied().unwrap_or(0)
+        )));
+    }
+    Ok(())
+}
+
+/// Extracts the exact SPIR-V `OpEntryPoint` name for `expected_exec_model` directly from the
+/// validated SPIR-V word stream. `dxil-spirv` normalizes UE 5.8.3 HLSL entry points (e.g.
+/// `MainVS`, `MainPS`, `InstanceCull`) to `"main"` in SPIR-V while reflection retains the HLSL
+/// name; passing the SPIR-V `OpEntryPoint` name ensures `vkCreate*Pipelines` always matches.
+fn spirv_entry_point_name(words: &[u32], expected_exec_model: u32, fallback: &str) -> String {
+    let mut i = 5usize;
+    let mut first_any: Option<String> = None;
+    while i < words.len() {
+        let header = words[i];
+        let wc = (header >> 16) as usize;
+        let op = (header & 0xFFFF) as u16;
+        if wc == 0 || i + wc > words.len() {
+            break;
+        }
+        if op == SPIRV_OP_ENTRY_POINT && wc >= 4 {
+            let exec_model = words[i + 1];
+            let str_words = &words[i + 3..i + wc];
+            let mut bytes = Vec::with_capacity(str_words.len() * 4);
+            for &w in str_words {
+                bytes.extend_from_slice(&w.to_le_bytes());
+            }
+            let nul = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+            if let Ok(name) = std::str::from_utf8(&bytes[..nul]) {
+                if !name.is_empty() {
+                    if exec_model == expected_exec_model {
+                        return name.to_owned();
+                    }
+                    if first_any.is_none() {
+                        first_any = Some(name.to_owned());
+                    }
+                }
+            }
+        }
+        i += wc;
+    }
+    first_any.unwrap_or_else(|| fallback.to_owned())
 }
 
 /// Validate Vulkan 1.x `VkPipelineCacheHeaderVersionOne` (32-byte header) against the current
@@ -279,6 +339,7 @@ impl PipelineCacheManager {
         &mut self,
         spirv_words: &[u32],
     ) -> Result<vk::ShaderModule, CacheError> {
+        validate_spirv_words(spirv_words, "shader")?;
         let key = sha256_hex(bytemuck::cast_slice(spirv_words));
         if let Some(&module) = self.shader_modules.get(&key) {
             self.stats.shader_module_hits += 1;
@@ -311,30 +372,52 @@ impl PipelineCacheManager {
             hit.from_memory_cache = true;
             return Ok(hit);
         }
+        self.validate_graphics_pipeline_spec(pso, vs, ps)?;
         self.stats.pipeline_mem_misses += 1;
 
-        let (pso_vk_cache, warm_disk_hit) = self.open_pso_disk_cache(&key)?;
-        let (dsls, pipeline_layout) = self.create_pipeline_layout(&pso.layout_spec)?;
-
+        let vs_ep_str =
+            spirv_entry_point_name(&vs.spirv, SPIRV_EXEC_MODEL_VERTEX, vs.entry_point.as_str());
+        let vs_ep = CString::new(vs_ep_str.as_str())
+            .map_err(|_| CacheError::InvalidEntryPoint(vs_ep_str))?;
+        let ps_ep_owned = if let Some(ps_shader) = ps {
+            let ps_ep_str = spirv_entry_point_name(
+                &ps_shader.spirv,
+                SPIRV_EXEC_MODEL_FRAGMENT,
+                ps_shader.entry_point.as_str(),
+            );
+            Some(
+                CString::new(ps_ep_str.as_str())
+                    .map_err(|_| CacheError::InvalidEntryPoint(ps_ep_str))?,
+            )
+        } else {
+            None
+        };
         let vs_mod = self.get_or_create_shader_module(&vs.spirv)?;
-        let vs_ep = CString::new(vs.entry_point.as_str())
-            .map_err(|_| CacheError::InvalidEntryPoint(vs.entry_point.clone()))?;
+        let ps_mod = if let Some(ps_shader) = ps {
+            Some(self.get_or_create_shader_module(&ps_shader.spirv)?)
+        } else {
+            None
+        };
+
+        let (pso_vk_cache, warm_disk_hit) = self.open_pso_disk_cache(&key)?;
+        let (dsls, pipeline_layout) = match self.create_pipeline_layout(&pso.layout_spec) {
+            Ok(pair) => pair,
+            Err(e) => {
+                unsafe { self.ctx.device.destroy_pipeline_cache(pso_vk_cache, None) };
+                return Err(e);
+            }
+        };
 
         let mut stage_infos = vec![vk::PipelineShaderStageCreateInfo::default()
             .stage(vk::ShaderStageFlags::VERTEX)
             .module(vs_mod)
             .name(&vs_ep)];
-
-        let ps_ep_owned;
-        if let Some(ps_shader) = ps {
-            let ps_mod = self.get_or_create_shader_module(&ps_shader.spirv)?;
-            ps_ep_owned = CString::new(ps_shader.entry_point.as_str())
-                .map_err(|_| CacheError::InvalidEntryPoint(ps_shader.entry_point.clone()))?;
+        if let (Some(pm), Some(ref pep)) = (ps_mod, &ps_ep_owned) {
             stage_infos.push(
                 vk::PipelineShaderStageCreateInfo::default()
                     .stage(vk::ShaderStageFlags::FRAGMENT)
-                    .module(ps_mod)
-                    .name(&ps_ep_owned),
+                    .module(pm)
+                    .name(pep),
             );
         }
 
@@ -397,14 +480,24 @@ impl PipelineCacheManager {
             hit.from_memory_cache = true;
             return Ok(hit);
         }
+        self.validate_compute_pipeline_spec(pso, cs)?;
         self.stats.pipeline_mem_misses += 1;
 
-        let (pso_vk_cache, warm_disk_hit) = self.open_pso_disk_cache(&key)?;
-        let (dsls, pipeline_layout) = self.create_pipeline_layout(&pso.layout_spec)?;
-
+        let cs_ep_str =
+            spirv_entry_point_name(&cs.spirv, SPIRV_EXEC_MODEL_GL_COMPUTE, cs.entry_point.as_str());
+        let cs_ep = CString::new(cs_ep_str.as_str())
+            .map_err(|_| CacheError::InvalidEntryPoint(cs_ep_str))?;
         let cs_mod = self.get_or_create_shader_module(&cs.spirv)?;
-        let cs_ep = CString::new(cs.entry_point.as_str())
-            .map_err(|_| CacheError::InvalidEntryPoint(cs.entry_point.clone()))?;
+
+        let (pso_vk_cache, warm_disk_hit) = self.open_pso_disk_cache(&key)?;
+        let (dsls, pipeline_layout) = match self.create_pipeline_layout(&pso.layout_spec) {
+            Ok(pair) => pair,
+            Err(e) => {
+                unsafe { self.ctx.device.destroy_pipeline_cache(pso_vk_cache, None) };
+                return Err(e);
+            }
+        };
+
         let ci = pso.to_vk_create_info(cs_mod, &cs_ep, pipeline_layout);
 
         let pipe_res = unsafe {
@@ -529,10 +622,188 @@ impl PipelineCacheManager {
         Ok(())
     }
 
+    fn validate_layout_spec(&self, spec: &PipelineLayoutSpec) -> Result<(), CacheError> {
+        let max_sets = self.ctx.limits.max_bound_descriptor_sets as usize;
+        if spec.sets.len() > max_sets {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "descriptor set count {} exceeds physical device maxBoundDescriptorSets ({max_sets})",
+                spec.sets.len()
+            )));
+        }
+        let unsupported_stages = vk::ShaderStageFlags::MESH_EXT | vk::ShaderStageFlags::TASK_EXT;
+        for set_spec in &spec.sets {
+            for b in &set_spec.bindings {
+                if b.descriptor_count == 0 {
+                    return Err(CacheError::InvalidPipelineSpec(format!(
+                        "set {} binding {} has zero descriptor_count",
+                        set_spec.set, b.binding
+                    )));
+                }
+                if b.descriptor_type == vk::DescriptorType::ACCELERATION_STRUCTURE_KHR {
+                    return Err(CacheError::InvalidPipelineSpec(format!(
+                        "set {} binding {} uses ACCELERATION_STRUCTURE_KHR without ray-tracing extension",
+                        set_spec.set, b.binding
+                    )));
+                }
+                if b.stage_flags.is_empty() || b.stage_flags.intersects(unsupported_stages) {
+                    return Err(CacheError::InvalidPipelineSpec(format!(
+                        "set {} binding {} has unsupported stage_flags {:?}",
+                        set_spec.set, b.binding, b.stage_flags
+                    )));
+                }
+            }
+        }
+        let max_pc = self.ctx.limits.max_push_constants_size;
+        for r in &spec.push_constant_ranges {
+            if r.size == 0 || (r.offset % 4) != 0 || (r.size % 4) != 0 {
+                return Err(CacheError::InvalidPipelineSpec(format!(
+                    "invalid push constant range offset={} size={}",
+                    r.offset, r.size
+                )));
+            }
+            if r.offset.checked_add(r.size).is_none_or(|end| end > max_pc) {
+                return Err(CacheError::InvalidPipelineSpec(format!(
+                    "push constant range [{}..+{}) exceeds maxPushConstantsSize ({max_pc})",
+                    r.offset, r.size
+                )));
+            }
+            if r.stage_flags.is_empty() || r.stage_flags.intersects(unsupported_stages) {
+                return Err(CacheError::InvalidPipelineSpec(format!(
+                    "push constant range has unsupported stage_flags {:?}",
+                    r.stage_flags
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_graphics_pipeline_spec(
+        &self,
+        pso: &TranslatedGraphicsPso,
+        vs: &TranslatedShader,
+        ps: Option<&TranslatedShader>,
+    ) -> Result<(), CacheError> {
+        if vs.stage != ShaderStage::Vertex {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "graphics PSO `{}` VS has wrong stage {:?}",
+                pso.pso_hash, vs.stage
+            )));
+        }
+        validate_spirv_words(&vs.spirv, "VS")?;
+        if let Some(p) = ps {
+            if p.stage != ShaderStage::Pixel {
+                return Err(CacheError::InvalidPipelineSpec(format!(
+                    "graphics PSO `{}` PS has wrong stage {:?}",
+                    pso.pso_hash, p.stage
+                )));
+            }
+            validate_spirv_words(&p.spirv, "PS")?;
+        }
+        let max_rts = self.ctx.limits.max_color_attachments as usize;
+        if pso.color_attachment_formats.len() > max_rts {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "graphics PSO `{}` has {} color attachments (max {max_rts})",
+                pso.pso_hash,
+                pso.color_attachment_formats.len()
+            )));
+        }
+        if pso.color_blend_attachments.len() != pso.color_attachment_formats.len() {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "graphics PSO `{}` blend attachment count {} != color attachment count {}",
+                pso.pso_hash,
+                pso.color_blend_attachments.len(),
+                pso.color_attachment_formats.len()
+            )));
+        }
+        if pso
+            .color_attachment_formats
+            .iter()
+            .any(|&f| f == vk::Format::UNDEFINED)
+        {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "graphics PSO `{}` contains VK_FORMAT_UNDEFINED in color_attachment_formats",
+                pso.pso_hash
+            )));
+        }
+        if pso.depth_attachment_format != vk::Format::UNDEFINED
+            && !format_has_depth(pso.depth_attachment_format)
+        {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "graphics PSO `{}` has non-depth depth_attachment_format {:?}",
+                pso.pso_hash, pso.depth_attachment_format
+            )));
+        }
+        if pso.stencil_attachment_format != vk::Format::UNDEFINED
+            && !format_has_stencil(pso.stencil_attachment_format)
+        {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "graphics PSO `{}` has non-stencil stencil_attachment_format {:?}",
+                pso.pso_hash, pso.stencil_attachment_format
+            )));
+        }
+        if pso.topology == vk::PrimitiveTopology::PATCH_LIST {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "graphics PSO `{}` uses PATCH_LIST topology without tessellation stages",
+                pso.pso_hash
+            )));
+        }
+        if pso.sample_count.as_raw().count_ones() != 1 {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "graphics PSO `{}` has invalid sample_count {:?}",
+                pso.pso_hash, pso.sample_count
+            )));
+        }
+        if !self.ctx.optional_features.dual_src_blend {
+            let uses_dual = pso.color_blend_attachments.iter().any(|att| {
+                att.blend_enable == vk::TRUE
+                    && [
+                        att.src_color_blend_factor,
+                        att.dst_color_blend_factor,
+                        att.src_alpha_blend_factor,
+                        att.dst_alpha_blend_factor,
+                    ]
+                    .into_iter()
+                    .any(|f| {
+                        matches!(
+                            f,
+                            vk::BlendFactor::SRC1_COLOR
+                                | vk::BlendFactor::ONE_MINUS_SRC1_COLOR
+                                | vk::BlendFactor::SRC1_ALPHA
+                                | vk::BlendFactor::ONE_MINUS_SRC1_ALPHA
+                        )
+                    })
+            });
+            if uses_dual {
+                return Err(CacheError::InvalidPipelineSpec(format!(
+                    "graphics PSO `{}` uses dual-source blend without dualSrcBlend feature",
+                    pso.pso_hash
+                )));
+            }
+        }
+        self.validate_layout_spec(&pso.layout_spec)
+    }
+
+    fn validate_compute_pipeline_spec(
+        &self,
+        pso: &TranslatedComputePso,
+        cs: &TranslatedShader,
+    ) -> Result<(), CacheError> {
+        if cs.stage != ShaderStage::Compute {
+            return Err(CacheError::InvalidPipelineSpec(format!(
+                "compute PSO `{}` CS has wrong stage {:?}",
+                pso.pso_hash, cs.stage
+            )));
+        }
+        validate_spirv_words(&cs.spirv, "CS")?;
+        self.validate_layout_spec(&pso.layout_spec)
+    }
+
     fn create_pipeline_layout(
         &self,
         spec: &PipelineLayoutSpec,
     ) -> Result<(Vec<vk::DescriptorSetLayout>, vk::PipelineLayout), CacheError> {
+        self.validate_layout_spec(spec)?;
+        let allow_partial = self.ctx.optional_features.descriptor_binding_partially_bound;
         let mut dsls = Vec::with_capacity(spec.sets.len());
         for set_spec in &spec.sets {
             let vk_bindings: Vec<vk::DescriptorSetLayoutBinding<'_>> = set_spec
@@ -547,12 +818,12 @@ impl PipelineCacheManager {
                 })
                 .collect();
 
-            let has_partial = set_spec.bindings.iter().any(|b| b.partially_bound);
+            let has_partial = allow_partial && set_spec.bindings.iter().any(|b| b.partially_bound);
             let flags: Vec<vk::DescriptorBindingFlags> = set_spec
                 .bindings
                 .iter()
                 .map(|b| {
-                    if b.partially_bound {
+                    if allow_partial && b.partially_bound {
                         vk::DescriptorBindingFlags::PARTIALLY_BOUND
                     } else {
                         vk::DescriptorBindingFlags::empty()
