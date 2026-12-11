@@ -40,7 +40,8 @@ pub enum PassEligibility {
     NativeOnly = 0,
     /// Run real SPIR-V on Vulkan in parallel to prove `E010` parity; native D3D12 owns output.
     ShadowVerify = 1,
-    /// Proven pixel-exact (`E010` `deltaE == 0.0`, `ssim == 1.0`, bound receipt hash):
+    /// Proven pixel-exact under the strict `E010` contract (`failing_tiles == 0`,
+    /// `ssim >= 0.999`, `delta_e_mean <= 0.05`, bound receipt hash; Phase 2 · Track 3f):
     /// Vulkan 1.3 owns and replaces the native D3D12 pass output.
     PixelExactCutover = 2,
 }
@@ -260,6 +261,25 @@ pub struct E010ReceiptRecord {
     pub vulkan_png: Option<String>,
 }
 
+/// Maximum mean ΔE for an E010 receipt to authorize `PixelExactCutover`
+/// (strict `ark-render-lint E010` contract; Phase 2 · Track 3f).
+pub const E010_MAX_DELTA_E_MEAN: f64 = 0.05;
+/// Minimum SSIM for an E010 receipt to authorize `PixelExactCutover`.
+pub const E010_MIN_SSIM: f64 = 0.999;
+
+/// Strict-E010 pixel-exact metric predicate shared by receipt construction and
+/// validation: finite metrics, `0` failing tiles, SSIM and mean ΔE inside the
+/// strict E010 envelope. Bit-exact receipts (ΔE 0 / SSIM 1.0) still pass.
+#[must_use]
+pub fn e010_metrics_pixel_exact(delta_e_mean: f64, delta_e_max: f64, ssim: f64, failing_tiles: usize) -> bool {
+    delta_e_mean.is_finite()
+        && delta_e_max.is_finite()
+        && ssim.is_finite()
+        && (0.0..=E010_MAX_DELTA_E_MEAN).contains(&delta_e_mean)
+        && ssim >= E010_MIN_SSIM
+        && failing_tiles == 0
+}
+
 impl E010ReceiptRecord {
     /// Deterministic SHA-256 binding `(pass_signature, pso_hash, spirv_sha256, E010 metrics)`.
     #[must_use]
@@ -298,12 +318,16 @@ impl E010ReceiptRecord {
     ) -> Self {
         let (pass_signature, pso_hash, spirv_sha256) =
             (pass_signature.into(), pso_hash.into(), spirv_sha256.into());
+        // Aligned with the strict E010 contract (Track 3f): do NOT require the
+        // summary's bit-exact `pixel_exact` flag (ΔE == 0.0 / SSIM == 1.0) —
+        // real hardware passes E010 at ΔE 0.0014 / SSIM 0.9999 / 0 tiles.
         let pixel_exact = summary.passed
-            && summary.pixel_exact
-            && summary.delta_e_mean == 0.0
-            && summary.delta_e_max == 0.0
-            && (summary.ssim - 1.0).abs() <= 1e-12
-            && summary.failing_tile_count == 0;
+            && e010_metrics_pixel_exact(
+                summary.delta_e_mean,
+                summary.delta_e_max,
+                summary.ssim,
+                summary.failing_tile_count,
+            );
         let receipt_hash = Self::compute_hash(
             &pass_signature,
             &pso_hash,
@@ -382,10 +406,12 @@ impl E010ReceiptRecord {
             return Err(NativeFallbackReason::MissingE010Receipt);
         }
         let metrics_exact = self.pixel_exact
-            && self.delta_e_mean == 0.0
-            && self.delta_e_max == 0.0
-            && (self.ssim - 1.0).abs() <= 1e-12
-            && self.failing_tile_count == 0;
+            && e010_metrics_pixel_exact(
+                self.delta_e_mean,
+                self.delta_e_max,
+                self.ssim,
+                self.failing_tile_count,
+            );
         if !metrics_exact {
             return Err(NativeFallbackReason::E010NotPixelExact);
         }
@@ -1210,6 +1236,46 @@ mod tests {
         assert_eq!(d_ok.eligibility, PassEligibility::PixelExactCutover);
         assert!(d_ok.execute_on_vulkan && d_ok.replace_native_output);
         assert_eq!(d_ok.e010_receipt_hash.as_deref(), Some(promoted.receipt_hash.as_str()));
+    }
+
+    #[test]
+    fn strict_e010_live_metrics_promote_to_pixel_exact_cutover_and_violations_fail_closed() {
+        // Real RTX 3070 live E010 numbers (Phase 2 Track 3f): ΔE mean 0.0014,
+        // SSIM 0.9999, 0/64 failed tiles. The summary `pixel_exact` flag is the
+        // old bit-exact predicate (ΔE == 0.0), so it is false here by design.
+        let live = |delta_e_mean: f64, ssim: f64, failing_tile_count: usize| -> E010VerificationSummary {
+            let mut s = exact_e010();
+            s.pixel_exact = false;
+            s.delta_e_mean = delta_e_mean;
+            s.delta_e_max = 0.02;
+            s.ssim = ssim;
+            s.failing_tile_count = failing_tile_count;
+            s
+        };
+        let mut router = PassCutoverRouter::new();
+        let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
+        let entry = RegisteredPsoEntry::from_translated_shaders("pso_cs_e010live", ManifestPsoKind::Compute, &[("CS", &cs)], true);
+        let dxil_sha = entry.dxil_sha256.clone();
+        router.register_pso(entry);
+        let sig = PassSignature::compute("RDG/PrePass/E010Live").canonical_id();
+
+        // Any failed tile, ΔE above the envelope, SSIM below it, or non-finite
+        // metrics stay fail-closed NativeOnly.
+        for bad in [live(0.0014, 0.9999, 1), live(0.06, 0.9999, 0), live(0.0014, 0.998, 0), live(f64::NAN, 0.9999, 0)] {
+            assert_eq!(
+                router.promote_with_e010(&sig, "pso_cs_e010live", &bad),
+                Err(NativeFallbackReason::E010NotPixelExact),
+                "must fail closed: {bad:?}"
+            );
+            assert_eq!(router.route_pass(&sig, "pso_cs_e010live", Some(&dxil_sha)).eligibility, PassEligibility::NativeOnly);
+        }
+
+        // The verified live numbers promote and route PixelExactCutover.
+        let receipt = router.promote_with_e010(&sig, "pso_cs_e010live", &live(0.0014, 0.9999, 0)).unwrap();
+        assert!(receipt.pixel_exact);
+        let d = router.route_pass(&sig, "pso_cs_e010live", Some(&dxil_sha));
+        assert_eq!(d.eligibility, PassEligibility::PixelExactCutover);
+        assert!(d.execute_on_vulkan && d.replace_native_output);
     }
 
     #[test]

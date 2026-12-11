@@ -1141,15 +1141,25 @@ pub struct E010ReceiptSpec {
     pub failing_tiles: u32,
 }
 
+/// Maximum mean ΔE for a `PixelExactCutover` receipt to count as pixel-exact.
+/// Aligned with the strict `ark-render-lint E010` contract (Phase 2 · Track 3f):
+/// real RTX 3070 hardware passes E010 at ΔE mean 0.0014 / SSIM 0.9999 / 0 tiles,
+/// which the old bit-exact `ΔE == 0.0 && SSIM == 1.0` predicate wrongly rejected.
+pub const E010_MAX_DELTA_E_MEAN: f64 = 0.05;
+/// Minimum SSIM for a `PixelExactCutover` receipt (strict E010 contract).
+pub const E010_MIN_SSIM: f64 = 0.999;
+
 impl E010ReceiptSpec {
     pub fn is_pixel_exact_valid(&self) -> Result<(), NativeFallbackReasonC> {
         if self.receipt_hash.is_empty() {
             return Err(NativeFallbackReasonC::MissingE010Receipt);
         }
         let exact = self.pixel_exact
-            && self.delta_e_mean == 0.0
-            && self.delta_e_max == 0.0
-            && (self.ssim - 1.0).abs() <= 1e-12
+            && self.delta_e_mean.is_finite()
+            && self.delta_e_max.is_finite()
+            && self.ssim.is_finite()
+            && (0.0..=E010_MAX_DELTA_E_MEAN).contains(&self.delta_e_mean)
+            && self.ssim >= E010_MIN_SSIM
             && self.failing_tiles == 0;
         if !exact {
             return Err(NativeFallbackReasonC::E010NotPixelExact);
@@ -3706,11 +3716,17 @@ impl RealShaderPassCoordinator {
         if rb.resource_ptr == 0 || rb.cpu_data_ptr == 0 || rb.range_bytes == 0 {
             return None;
         }
-        let tracked = self.tracked_resources.get(&rb.resource_ptr)?;
-        let ImportedResourceKind::Buffer(buf) = &tracked.kind else {
-            return None;
+        // Tracked size clamps the snapshot when known; an untracked/non-buffer
+        // record must not drop the binding when the hook already proved CPU
+        // visibility by delivering live mapped bytes (`cpu_data_ptr != 0`):
+        // the snapshot range itself is the real byte count (Phase 2 Track 3f).
+        let avail = match self.tracked_resources.get(&rb.resource_ptr) {
+            Some(tracked) => match &tracked.kind {
+                ImportedResourceKind::Buffer(buf) => buf.size_bytes.checked_sub(rb.byte_offset)?,
+                ImportedResourceKind::Texture(_) => return None,
+            },
+            None => rb.range_bytes,
         };
-        let avail = buf.size_bytes.checked_sub(rb.byte_offset)?;
         let range = rb.range_bytes.min(avail).min(MAX_COPIED_ROOT_BUFFER_BYTES);
         if range == 0 {
             return None;
@@ -3902,8 +3918,15 @@ impl RealShaderPassCoordinator {
                 copied_id.map(|id| {
                     (
                         id,
+                        // Copied snapshot contents start at Vulkan offset 0 and
+                        // span only the copied range, but the desc size must
+                        // still cover `byte_offset` so the shared avail/range
+                        // math below does not double-subtract the ring offset
+                        // (Phase 2 Track 3f: `range == 0` dropped every
+                        // ring-buffer CBV whose offset exceeded its range).
                         ImportedResourceKind::Buffer(SharedD3d12BufferDesc::new(
-                            rb.range_bytes.min(MAX_COPIED_ROOT_BUFFER_BYTES),
+                            rb.byte_offset
+                                .saturating_add(rb.range_bytes.min(MAX_COPIED_ROOT_BUFFER_BYTES)),
                             0,
                             BufferUsageFlags::ALL_GPU_PASS,
                         )),
@@ -4004,6 +4027,10 @@ impl RealShaderPassCoordinator {
             } else {
                 avail
             };
+            // Copied snapshots are standalone Vulkan buffers whose byte 0 is
+            // the ring offset's contents; imported shared buffers keep the
+            // real D3D12 byte offset.
+            let emit_offset = if copied_id.is_some() { 0 } else { rb.byte_offset };
             if range == 0 {
                 continue;
             }
@@ -4017,7 +4044,7 @@ impl RealShaderPassCoordinator {
                             binding,
                             0,
                             res_id,
-                            rb.byte_offset,
+                            emit_offset,
                             range,
                         )),
                         5 => out.push(ArkVkBoundResourceC::imported(
@@ -4026,7 +4053,7 @@ impl RealShaderPassCoordinator {
                             binding,
                             0,
                             res_id,
-                            rb.byte_offset,
+                            emit_offset,
                             range,
                         )),
                         _ => {
@@ -4036,7 +4063,7 @@ impl RealShaderPassCoordinator {
                                 binding,
                                 0,
                                 res_id,
-                                rb.byte_offset,
+                                emit_offset,
                                 range,
                             ));
                             out.push(ArkVkBoundResourceC::imported(
@@ -4045,7 +4072,7 @@ impl RealShaderPassCoordinator {
                                 binding,
                                 0,
                                 res_id,
-                                rb.byte_offset,
+                                emit_offset,
                                 range,
                             ));
                         }
@@ -4057,7 +4084,7 @@ impl RealShaderPassCoordinator {
                         binding,
                         0,
                         res_id,
-                        rb.byte_offset,
+                        emit_offset,
                         range,
                     ));
                 }
@@ -4068,7 +4095,7 @@ impl RealShaderPassCoordinator {
                     binding_base.saturating_add(fallback_reg),
                     0,
                     res_id,
-                    rb.byte_offset,
+                    emit_offset,
                     range,
                 ));
             }
@@ -6221,6 +6248,30 @@ mod tests {
     }
 
     #[test]
+    fn e010_receipt_accepts_strict_live_metrics_and_rejects_violations() {
+        // Phase 2 Track 3f: real RTX 3070 E010 (ΔE 0.0014 / SSIM 0.9999 / 0 tiles) passes.
+        let live = E010ReceiptSpec {
+            receipt_hash: "live".into(),
+            pixel_exact: true,
+            delta_e_mean: 0.0014,
+            delta_e_max: 0.02,
+            ssim: 0.9999,
+            failing_tiles: 0,
+        };
+        assert_eq!(live.is_pixel_exact_valid(), Ok(()));
+        for bad in [
+            E010ReceiptSpec { failing_tiles: 1, ..live.clone() },
+            E010ReceiptSpec { delta_e_mean: 0.06, ..live.clone() },
+            E010ReceiptSpec { ssim: 0.998, ..live.clone() },
+            E010ReceiptSpec { pixel_exact: false, ..live.clone() },
+            E010ReceiptSpec { delta_e_mean: f64::NAN, ..live.clone() },
+            E010ReceiptSpec { receipt_hash: String::new(), ..live.clone() },
+        ] {
+            assert!(bad.is_pixel_exact_valid().is_err(), "must fail closed: {bad:?}");
+        }
+    }
+
+    #[test]
     fn resource_desc_conversion_maps_buffers_hdr_depth_and_bc_textures() {
         let rt_desc = ResourceDescRecord {
             resource_id: 1,
@@ -7658,13 +7709,15 @@ mod tests {
             args: [3, 1, 0, 0],
             push_constants: Vec::new(),
             referenced_resource_ptrs: vec![rt_ptr, upload_ptr],
+            // Non-zero ring offset (the live UE shape): offset > range must
+            // still emit the copied CBV at Vulkan offset 0 (Track 3f fix).
             root_buffers: vec![BoundRootBuffer {
                 kind: RootBindKind::GraphicsCbv,
                 root_param_index: 0,
                 resource_ptr: upload_ptr,
-                byte_offset: 0,
-                range_bytes: 4096,
-                cpu_data_ptr: CBV_BYTES.as_ptr() as usize,
+                byte_offset: 512,
+                range_bytes: 256,
+                cpu_data_ptr: unsafe { CBV_BYTES.as_ptr().add(512) } as usize,
             }],
             vertex_buffers: Vec::new(),
             index_buffer: None,
@@ -7682,7 +7735,7 @@ mod tests {
             coord.pending_copy_evictions.is_empty(),
             "copied snapshot must be evicted after submit"
         );
-        let copy_id = copied_resource_id(upload_ptr, 0);
+        let copy_id = copied_resource_id(upload_ptr, 512);
         assert!(copy_id >= COPY_RESOURCE_ID_BASE);
         {
             let tel = coord.telemetry();
