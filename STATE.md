@@ -22,7 +22,7 @@ Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen 
 - [x] **Phase 1 · Track 4 — Strict Pixel-Diff Regression Gate:** `crates/ark-render-lint` (`E001`–`E010` 8×8 worst-tile `ΔE`/SSIM/JSD/HF gate) + same-camera settlement in `prove-renderer.ts`.
 - [x] **Phase 1 · Track 5 — Live ASA Shader Capture (`f581b00`, `island-M29Qkq`):** Live RTX 3070 `TheIsland_WP` capture (`exit 0`) captured **`6,766/6,766` (`100%`)** real UE 5.8.3 DXIL shaders (all translated & `spirv-val` valid, `0` errors), **`6,461`** PSOs, **`255`** root sigs, **`5,641`** GPU resources, **`61`** passes, and **`2`** HDR `R11G11B10_FLOAT` pass-boundary RT PNGs via open-CL & dynamic per-vtable hooks.
 
-### Phase 2 · 1:1 Visual Parity — ASA First, Then ASE (`1 / 5` Done)
+### Phase 2 · 1:1 Visual Parity — ASA First, Then ASE (`2 / 5` Done)
 - [x] **Phase 2 · Track 1 — Live ASA Pass-by-Pass Bridge (`fe6480f`):** Wired `ASA_REAL_SHADER_CUTOVER=1` (`real_shader_cutover.rs`, zero-copy `ImportedResourceTable`, single COM hook table, fail-closed native D3D12 fallback, `116/116` Wine MSVC tests).
 - [ ] **Phase 2 · Track 2 — Build & First Live ASA Vulkan Passes (Next):** A test under Wine loaded and called the Windows Vulkan DLL (`d6a9ed5`). Launch ASA with `--real-shader-cutover`, compare OpenARK's post-process, lighting, and sky passes against the native game output, and save the E010 pixel-comparison receipt.
 - [ ] **Phase 2 · Track 3 — Full ASA 1:1 Parity:** Cut over remaining passes (water, shadows, terrain, Nanite, dinos, mods) pass-by-pass until `E010` holds across all biomes.
@@ -31,7 +31,7 @@ Every task must map to an exact `Phase X · Track Y` below. Zero work on frozen 
 
 ### Phase 3 · Speed, VRAM & Stutter Optimization (Locked Behind 1:1 Parity)
 - [ ] **Phase 3 · Track 1 — Zero-Stutter Pipeline Cache & Async Compute:** Persistent Vulkan pipeline cache + async compute overlap.
-- [ ] **Phase 3 · Track 2 — Unified `[!CanSee] -> Zero Work`:** Feed visibility culling into GPU pass scheduling and cut redundant passes.
+- [x] **Phase 3 · Track 2 — Unified `[!CanSee] -> Zero Work` (`0b33117`):** Added deterministic `GpuPassVisCuller` in `visibility.rs` + opt-in `ASA_REAL_SHADER_VIS_CULL=1` in `real_shader_cutover.rs` (culls zero-count draws/dispatches, proven `VisMask::NONE` off-frustum passes & duplicate noop compute; Slate/sky/post/water/Lumen/Nanite fail closed to `Keep`; `150/150` `asa-client-prof` tests, `0` warnings).
 - [ ] **Phase 3 · Track 3 — Hot Shader SPIR-V Optimization:** Optimize verified hot shaders (clouds, water, foliage) in SPIR-V while `E010` guarantees pixel-exact equivalence.
 - [ ] **Phase 3 · Track 4 — Paired RTX 3070 Speed & VRAM Proof:** Before/after FPS, 1% low, VRAM, RAM, and hitches with `E010` green.
 
