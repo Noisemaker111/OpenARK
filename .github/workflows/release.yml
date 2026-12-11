@@ -1,0 +1,124 @@
+name: Release
+# Cuts (or rehearses) a GitHub Release shipping exactly OpenARK.exe + OpenARK.exe.sha256.
+# Releases happen only when Jon says so (docs/RELEASES.md): dispatch this workflow on main,
+# or preview it locally with `bun tools/openark.ts release --bump patch|minor --dry-run`.
+# Any non-main ref, or dry_run=true, is a rehearsal: build + prove everything, publish nothing.
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: Semver bump for the next tag
+        required: true
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+      dry_run:
+        description: Rehearsal only (build + prove, skip tag and publish)
+        required: true
+        default: false
+        type: boolean
+permissions:
+  contents: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Compute next tag and mode
+        id: plan
+        shell: bash
+        env:
+          BUMP: ${{ inputs.bump }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REF: ${{ github.ref }}
+        run: |
+          bun tools/openark.ts release --bump "$BUMP" --dry-run --json > release-plan.json
+          cat release-plan.json
+          NEXT_TAG=$(bun -e 'const p = JSON.parse(await Bun.file("release-plan.json").text()); console.log(p.nextTag);')
+          if [ "$DRY_RUN" = "true" ] || [ "$REF" != "refs/heads/main" ]; then
+            MODE=rehearsal
+          else
+            MODE=publish
+          fi
+          echo "next_tag=$NEXT_TAG" >> "$GITHUB_OUTPUT"
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "Release plan: tag=$NEXT_TAG mode=$MODE bump=$BUMP dry_run=$DRY_RUN ref=$REF"
+      - name: Install engine tool dependencies
+        shell: bash
+        run: |
+          (cd asa-render && bun install --frozen-lockfile)
+          (cd ark-render && bun install --frozen-lockfile)
+      - name: Fast repo checks
+        shell: bash
+        run: |
+          bun run check
+          (cd asa-render && bunx tsc --noEmit -p .)
+          (cd ark-render && bunx tsc --noEmit -p .)
+      - name: Build ark-patcher release binary
+        shell: bash
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/asa-render/crates/ark-patcher/target
+        run: cargo build --release --manifest-path asa-render/crates/ark-patcher/Cargo.toml
+      - name: Package and prove against a mock Steam tree (0 game files, byte-for-byte restore)
+        working-directory: asa-render
+        shell: bash
+        run: bun tools/pack-patcher.ts --skip-build
+      - name: Stage OpenARK.exe and its SHA-256 manifest
+        shell: bash
+        run: |
+          mkdir -p dist-release
+          cp asa-render/crates/ark-patcher/target/release/ark-patcher.exe dist-release/OpenARK.exe
+          HASH=$(sha256sum dist-release/OpenARK.exe | cut -d' ' -f1)
+          printf '%s  OpenARK.exe\n' "$HASH" > dist-release/OpenARK.exe.sha256
+          cat dist-release/OpenARK.exe.sha256
+          (cd dist-release && sha256sum -c OpenARK.exe.sha256)
+          ls -l dist-release
+      - name: Upload release assets (rehearsal output)
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenARK-${{ steps.plan.outputs.next_tag }}
+          path: |
+            dist-release/OpenARK.exe
+            dist-release/OpenARK.exe.sha256
+      - name: Tag and publish GitHub Release
+        if: steps.plan.outputs.mode == 'publish'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+        run: |
+          if git rev-parse "$NEXT_TAG" >/dev/null 2>&1; then
+            echo "Tag $NEXT_TAG already exists; refusing to re-release" >&2
+            exit 1
+          fi
+          git tag "$NEXT_TAG"
+          git push origin "$NEXT_TAG"
+          gh release create "$NEXT_TAG" dist-release/OpenARK.exe dist-release/OpenARK.exe.sha256 --title "$NEXT_TAG" --generate-notes
+      - name: Summary
+        shell: bash
+        env:
+          MODE: ${{ steps.plan.outputs.mode }}
+          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+        run: |
+          {
+            echo "## Release ($MODE)"
+            echo ""
+            echo "- Next tag: \`$NEXT_TAG\`"
+            echo "- Assets: \`OpenARK.exe\`, \`OpenARK.exe.sha256\`"
+            if [ "$MODE" = "publish" ]; then
+              echo "- Published: https://github.com/${{ github.repository }}/releases/tag/$NEXT_TAG"
+            else
+              echo "- Rehearsal only: nothing tagged or published."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

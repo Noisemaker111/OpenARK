@@ -477,6 +477,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   env: { blurb: "local + compute + GPU (+ optional dev-box) environment facts, one call", usage: "openark env [--remote] [--json]" },
   "prune-worktrees": { blurb: "fail-closed pruner for clean, merged worktrees (+branches); dry-run by default", usage: "openark prune-worktrees [--dry-run|--apply] [--json]" },
   "fast-check": { blurb: "canonical --lib cargo checks (warnings=deny workspaces, never toggles RUSTFLAGS)", usage: "openark fast-check [--remote] [--dry-run] [--json]" },
+  release: { blurb: "preview or trigger the GitHub Release workflow (tag + OpenARK.exe); dry-run mutates nothing", usage: "openark release [--bump patch|minor] [--dry-run] [--rehearsal] [--json]" },
 };
 
 export function openarkRoots(fromFile: string = import.meta.url): Partial<Record<RepoId, string>> {
@@ -1045,6 +1046,177 @@ async function cmdFastCheck(args: string[]): Promise<number> {
   return allOk ? 0 : 1;
 }
 
+// ---------- release ----------
+
+export type ReleaseBump = "patch" | "minor";
+
+export interface Semver { major: number; minor: number; patch: number }
+
+/** Strict `vX.Y.Z` parse (no prerelease/build suffixes); returns null for anything else. */
+export function parseVersionTag(tag: string): Semver | null {
+  const m = /^v(\d+)\.(\d+)\.(\d+)$/.exec(tag.trim());
+  return m ? { major: Number(m[1]), minor: Number(m[2]), patch: Number(m[3]) } : null;
+}
+
+/** Highest strict `vX.Y.Z` tag among `tags`, normalized to `vX.Y.Z`; null when none qualify. */
+export function latestReleaseTag(tags: Iterable<string>): string | null {
+  let best: Semver | null = null;
+  for (const tag of tags) {
+    const v = parseVersionTag(tag);
+    if (!v) continue;
+    if (!best || v.major > best.major || (v.major === best.major && (v.minor > best.minor || (v.minor === best.minor && v.patch > best.patch)))) best = v;
+  }
+  return best ? `v${best.major}.${best.minor}.${best.patch}` : null;
+}
+
+/** Next release tag: no prior tag -> v0.1.0 (first release); otherwise bump patch, or minor resetting patch. */
+export function computeNextReleaseTag(latestTag: string | null | undefined, bump: ReleaseBump): string {
+  if (bump !== "patch" && bump !== "minor") throw new Error(`invalid release bump "${String(bump)}" (expected patch|minor)`);
+  if (!latestTag?.trim()) return "v0.1.0";
+  const v = parseVersionTag(latestTag);
+  if (!v) throw new Error(`invalid latest release tag "${latestTag}" (expected vX.Y.Z)`);
+  return bump === "patch" ? `v${v.major}.${v.minor}.${v.patch + 1}` : `v${v.major}.${v.minor + 1}.0`;
+}
+
+/** Standard `<sha256>  <filename>\n` manifest line (two spaces, as `sha256sum -c` expects). */
+export function formatSha256Manifest(sha256: string, filename = "OpenARK.exe"): string {
+  const norm = sha256.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(norm)) throw new Error(`invalid SHA-256 digest "${sha256}" (expected 64 hex chars)`);
+  if (!filename || /[\s/\\]/.test(filename)) throw new Error(`invalid manifest filename "${filename}" (expected a bare filename)`);
+  return `${norm}  ${filename}\n`;
+}
+
+/** A `git status --porcelain` output represents a clean tree only when it prints nothing at all. */
+export function isCleanGitTree(porcelainStatus: string): boolean {
+  return porcelainStatus.trim() === "";
+}
+
+/** Rehearsal whenever this run must never tag/publish: local dry-run, explicit rehearsal, or any non-main branch. */
+export function releaseMode(opts: { branch: string | null | undefined; dryRun?: boolean; rehearsal?: boolean }): "rehearsal" | "publish" {
+  return opts.dryRun || opts.rehearsal || opts.branch !== "main" ? "rehearsal" : "publish";
+}
+
+export function releaseWorkflowCommand(bump: ReleaseBump, dryRun: boolean, ref = "main"): string {
+  return `gh workflow run release.yml --ref ${ref} -f bump=${bump} -f dry_run=${dryRun ? "true" : "false"}`;
+}
+
+export interface ReleasePlan {
+  bump: ReleaseBump;
+  latestTag: string | null;
+  nextTag: string;
+  mode: "rehearsal" | "publish";
+  rehearsal: boolean;
+  dryRun: boolean;
+  branch: string | null;
+  headSha: string | null;
+  clean: boolean;
+  ghReady: boolean;
+  /** Command for the effective mode (dry_run=true in rehearsal); previews never execute it. */
+  workflowCommand: string;
+  /** The live publish command (dry_run=false on main), shown alongside a preview. */
+  publishCommand: string;
+  /** Blockers for a live publish; empty for dry-run/rehearsal previews (checks are still recorded). */
+  errors: string[];
+}
+
+export function planRelease(opts: {
+  bump: ReleaseBump;
+  latestTag: string | null;
+  branch: string | null;
+  headSha: string | null;
+  clean: boolean;
+  ghReady: boolean;
+  dryRun?: boolean;
+  rehearsal?: boolean;
+}): ReleasePlan {
+  const mode = releaseMode(opts);
+  const rehearsal = mode === "rehearsal";
+  const errors: string[] = [];
+  if (mode === "publish") {
+    if (!opts.clean) errors.push("git working tree is not clean");
+    if (!opts.ghReady) errors.push("gh CLI not found on PATH");
+  }
+  return {
+    bump: opts.bump,
+    latestTag: opts.latestTag,
+    nextTag: computeNextReleaseTag(opts.latestTag, opts.bump),
+    mode,
+    rehearsal,
+    dryRun: !!opts.dryRun,
+    branch: opts.branch,
+    headSha: opts.headSha,
+    clean: opts.clean,
+    ghReady: opts.ghReady,
+    workflowCommand: releaseWorkflowCommand(opts.bump, rehearsal),
+    publishCommand: releaseWorkflowCommand(opts.bump, false),
+    errors,
+  };
+}
+
+async function cmdRelease(args: string[]): Promise<number> {
+  const json = wantsJson(args);
+  let bump: string = "patch";
+  let dryRun = false;
+  let rehearsal = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--json") continue;
+    else if (arg === "--dry-run") dryRun = true;
+    else if (arg === "--rehearsal") rehearsal = true;
+    else if (arg === "--bump") {
+      const next = args[++i];
+      if (!next) return commandError("release: --bump requires patch|minor", json);
+      bump = next;
+    } else if (arg.startsWith("--bump=")) bump = arg.slice("--bump=".length);
+    else if (arg === "--help" || arg === "-h") { console.log(`Usage: ${INTERNAL.release?.usage}`); return 0; }
+    else return commandError(`release: unexpected argument "${arg}"`, json);
+  }
+  if (bump !== "patch" && bump !== "minor") return commandError(`release: invalid --bump "${bump}" (expected patch|minor)`, json);
+
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const tagsRun = gitCapture(["tag", "--list", "v*", "--sort=-v:refname"], root);
+  if (tagsRun.code !== 0) return commandError(`release: git tag failed (${tagsRun.out.trim().slice(0, 200)})`, json);
+  const headRun = gitCapture(["rev-parse", "HEAD"], root);
+  const branchRun = gitCapture(["branch", "--show-current"], root);
+  const statusRun = gitCapture(["status", "--porcelain"], root);
+  const plan = planRelease({
+    bump: bump as ReleaseBump,
+    latestTag: latestReleaseTag(tagsRun.out.split(/\r?\n/)),
+    branch: branchRun.code === 0 && branchRun.out.trim() ? branchRun.out.trim() : "HEAD",
+    headSha: headRun.code === 0 && headRun.out.trim() ? headRun.out.trim() : null,
+    clean: statusRun.code === 0 && isCleanGitTree(statusRun.out),
+    ghReady: Bun.which("gh") !== null,
+    dryRun,
+    rehearsal,
+  });
+
+  if (dryRun) {
+    if (json) console.log(JSON.stringify(plan, null, 1));
+    else {
+      console.log(`release plan (${plan.mode}${plan.rehearsal ? ", no tag/publish" : ""}):`);
+      console.log(`  latest tag:  ${plan.latestTag ?? "(none)"}`);
+      console.log(`  next tag:    ${plan.nextTag}`);
+      console.log(`  commit:      ${plan.headSha ?? "(unknown)"}`);
+      console.log(`  branch:      ${plan.branch ?? "(unknown)"}  clean: ${plan.clean}  gh: ${plan.ghReady ? "ready" : "NOT FOUND"}`);
+      console.log(`  workflow:    ${plan.workflowCommand}`);
+      if (plan.mode === "rehearsal") console.log(`  publish was: ${plan.publishCommand}`);
+      console.log("  dry-run: nothing mutated, GitHub Actions not triggered");
+    }
+    return 0;
+  }
+  if (plan.errors.length) {
+    if (json) console.log(JSON.stringify({ ...plan, error: plan.errors.join("; ") }, null, 1));
+    else console.error(`openark: release: ${plan.errors.join("; ")}`);
+    return 2;
+  }
+  if (!plan.ghReady) return commandError("release: gh CLI not found on PATH", json);
+  const ref = plan.mode === "publish" || !plan.branch || plan.branch === "HEAD" ? "main" : plan.branch;
+  const argv = ["gh", "workflow", "run", "release.yml", "--ref", ref, "-f", `bump=${plan.bump}`, "-f", `dry_run=${plan.rehearsal ? "true" : "false"}`];
+  console.log(`$ ${argv.join(" ")}`);
+  const proc = Bun.spawn(argv, { cwd: root, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
+  return proc.exited;
+}
+
 // ---------- main ----------
 
 export function suiteHelp(): string {
@@ -1066,6 +1238,7 @@ export function suiteHelp(): string {
 const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run"], "fast-check": ["--remote", "--dry-run"],
+  release: ["--bump", "--rehearsal", "--dry-run"],
 };
 
 export async function main(argv: string[]): Promise<number> {
@@ -1111,14 +1284,15 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check"].includes(cmd)) {
+  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "release"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
   if (cmd !== "handoff") {
     for (const arg of rest) {
       if (!arg.startsWith("--") || arg === "--json") continue;
       const max = /^--max=[1-9]\d*$/.test(arg) && internalFlags[cmd]?.includes("--max");
-      if (!max && (arg === "--max" || !internalFlags[cmd]?.includes(arg))) {
+      const valued = (internalFlags[cmd] ?? []).some((f) => arg.startsWith(`${f}=`));
+      if (!max && !valued && (arg === "--max" || !internalFlags[cmd]?.includes(arg))) {
         return commandError(`invalid option "${arg}" for ${cmd}. See openark ${cmd} --help.`, json);
       }
     }
@@ -1158,6 +1332,8 @@ export async function main(argv: string[]): Promise<number> {
       return cmdPruneWorktrees(rest);
     case "fast-check":
       return cmdFastCheck(rest);
+    case "release":
+      return cmdRelease(rest);
   }
   return commandError(`missing command handler for ${cmd}`, json);
 }
