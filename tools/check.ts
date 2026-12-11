@@ -16,6 +16,7 @@ const BUN_TEST_CANDIDATES = [
   "tools/pack-live.test.ts",
   "tools/vps-asa.test.ts",
   "tools/openark.test.ts",
+  "tools/usage.test.ts",
   "gcp-node/deploy.test.ts",
   "gcp-node/asa-server.test.ts",
   "client/tools/depot-filter.test.ts",
