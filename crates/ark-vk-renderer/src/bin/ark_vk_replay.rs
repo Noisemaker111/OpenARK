@@ -607,17 +607,17 @@ mod tests {
         src.enable_snapshot_capture();
 
         let mesh_verts = [
-            LiveVertex { pos: [-40.0, 180.0, -20.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0] },
-            LiveVertex { pos: [40.0, 180.0, -20.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0] },
-            LiveVertex { pos: [0.0, 180.0, 60.0], normal: [0.0, -1.0, 0.0], uv: [0.5, 1.0] },
+            LiveVertex { pos: [-40.0, 180.0, -20.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [40.0, 180.0, -20.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [0.0, 180.0, 60.0], normal: [0.0, -1.0, 0.0], uv: [0.5, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
         ];
         src.upload_mesh(11, &mesh_verts, &[0, 1, 2]);
         const TILE_KEY: u64 = (1u64 << 63) | 0x99;
         let tile_verts = [
-            LiveVertex { pos: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0] },
-            LiveVertex { pos: [500.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [5.0, 0.0] },
-            LiveVertex { pos: [500.0, 500.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [5.0, 5.0] },
-            LiveVertex { pos: [0.0, 500.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 5.0] },
+            LiveVertex { pos: [0.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [500.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [5.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [500.0, 500.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [5.0, 5.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [0.0, 500.0, 0.0], normal: [0.0, 0.0, 1.0], uv: [0.0, 5.0], tangent: [1.0, 0.0, 0.0, 1.0] },
         ];
         src.upload_mesh(TILE_KEY, &tile_verts, &[0, 1, 2, 0, 2, 3]);
 

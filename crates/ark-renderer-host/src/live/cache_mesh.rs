@@ -19,11 +19,12 @@ use ark_ue_bridge::live_mesh::landscape::{
 };
 use ark_ue_bridge::live_mesh::nanite::{
     decode_static_mesh_nanite_ex, read_static_mesh_nanite_header, DecodedNaniteMesh,
+    NaniteResourcesMeta,
 };
 #[cfg(test)]
 use ark_ue_bridge::live_mesh::LandscapeMeshData;
 use ark_ue_bridge::live_mesh::{
-    decimate_mesh_far_lod, diagnose_chaos_heightfield, diagnose_texture2d,
+    compute_mikkt_tangents, decimate_mesh_far_lod, diagnose_chaos_heightfield, diagnose_texture2d,
     read_chaos_heightfield_mesh_step, read_landscape_tile_mesh, read_object_name,
     read_static_mesh_materials, skeletal_mesh_skinned_data, static_mesh_lod_pair, MeshSection,
     MeshTriangles,
@@ -37,8 +38,36 @@ use super::{
     SKELETAL_KEY_BIT,
 };
 
+/// Target per-mesh triangle budget for crisp near-camera Nanite cuts (~100x sharper than
+/// 250-tri `LODResources` fallback while preventing 310 × 500k-tri OOM on 8 GB GPUs).
+const NANITE_NEAR_TRI_BUDGET: usize = 28_672;
+
+/// Tightened per-mesh near triangle budget once `< 25%` of total Nanite VRAM headroom remains.
+const NANITE_NEAR_TIGHT_TRI_BUDGET: usize = 8_192;
+
+/// Target per-mesh triangle budget for distant (`> 95 m`) Nanite far-LOD cuts.
+const NANITE_FAR_TRI_BUDGET: usize = 4_096;
+
 /// Nanite far-LOD target error used when decoding a secondary distant (`> 95 m`) Nanite cut.
 const NANITE_FAR_LOD_TARGET_ERROR: f32 = 3.0;
+
+/// Default total GPU VRAM cap for decoded Nanite meshes (`512 MiB`, overridable via
+/// `ASA_NANITE_VRAM_MB`) so 310 live meshes coexist cleanly alongside UE5 on an 8 GB RTX 3070.
+const DEFAULT_NANITE_VRAM_BUDGET_MB: u64 = 512;
+
+/// Minimum remaining Nanite VRAM headroom (`256 KiB`) required before attempting another Nanite
+/// decode (below this floor, meshes fail closed to classic `LODResources`).
+const NANITE_MIN_HEADROOM_BYTES: u64 = 256 * 1024;
+
+/// Conservative estimated GPU bytes per Nanite triangle (`48 B LiveVertex * ~1.75 + 12 B indices`).
+const NANITE_EST_BYTES_PER_TRI: u64 = 96;
+
+/// Ascending LOD error ladder walked when an initial Nanite decode exceeds the per-mesh triangle
+/// or remaining VRAM budget.
+const NANITE_NEAR_ERROR_LADDER: &[f32] = &[0.5, 1.5, 4.0, 10.0, 24.0, 64.0];
+
+/// Ascending LOD error ladder for distant (`> 95 m`) Nanite far-LOD cuts.
+const NANITE_FAR_ERROR_LADDER: &[f32] = &[3.0, 8.0, 20.0, 48.0];
 
 /// Minimum triangle count for accepting a coarser Nanite or UE far LOD so distant silhouettes
 /// never collapse into PS2 blobs.
@@ -47,6 +76,165 @@ const MIN_CLEAN_FAR_LOD_TRIS: usize = 64;
 /// Minimum triangle count on non-hero/non-foliage/non-rock classic meshes before spatial
 /// vertex-clustering decimation is even considered.
 const DESTRUCTIVE_DECIMATE_MIN_TRIS: usize = 20_000;
+
+/// Exact GPU vertex + index buffer byte footprint for one uploaded static/Nanite mesh.
+#[inline]
+pub(crate) fn mesh_gpu_vram_bytes(vert_count: usize, index_count: usize) -> u64 {
+    (vert_count as u64)
+        .saturating_mul(std::mem::size_of::<LiveVertex>() as u64)
+        .saturating_add((index_count as u64).saturating_mul(std::mem::size_of::<u32>() as u64))
+}
+
+/// Parses `ASA_NANITE_VRAM_MB` into a byte budget (default `512 MiB`, clamped `0..=4096 MiB`).
+fn parse_nanite_vram_budget_bytes() -> u64 {
+    let mb = std::env::var("ASA_NANITE_VRAM_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .map(|v| v.min(4096))
+        .unwrap_or(DEFAULT_NANITE_VRAM_BUDGET_MB);
+    mb.saturating_mul(1024 * 1024)
+}
+
+/// Lock-free atomic GPU VRAM budget tracker for decoded Nanite meshes.
+pub(crate) struct NaniteVramBudget {
+    budget_bytes: u64,
+    used_bytes: AtomicU64,
+}
+
+impl NaniteVramBudget {
+    pub(crate) const fn new(budget_bytes: u64) -> Self {
+        Self {
+            budget_bytes,
+            used_bytes: AtomicU64::new(0),
+        }
+    }
+
+    #[cfg(test)]
+    #[inline]
+    pub(crate) fn budget_bytes(&self) -> u64 {
+        self.budget_bytes
+    }
+
+    #[inline]
+    pub(crate) fn used_bytes(&self) -> u64 {
+        self.used_bytes.load(Ordering::Relaxed)
+    }
+
+    #[inline]
+    pub(crate) fn remaining_bytes(&self) -> u64 {
+        self.budget_bytes.saturating_sub(self.used_bytes())
+    }
+
+    #[inline]
+    pub(crate) fn reset(&self) {
+        self.used_bytes.store(0, Ordering::Relaxed);
+    }
+
+    /// Atomically reserves `bytes` if within `budget_bytes`, returning `false` without mutating
+    /// `used_bytes` if the allocation would exceed the cap.
+    pub(crate) fn try_reserve(&self, bytes: u64) -> bool {
+        if bytes == 0 {
+            return true;
+        }
+        let mut cur = self.used_bytes.load(Ordering::Relaxed);
+        loop {
+            let Some(next) = cur.checked_add(bytes) else {
+                return false;
+            };
+            if next > self.budget_bytes {
+                return false;
+            }
+            match self.used_bytes.compare_exchange_weak(
+                cur,
+                next,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return true,
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+
+    /// Releases previously reserved bytes (e.g. if GPU `upload_mesh` returned `false` on OOM).
+    pub(crate) fn release(&self, bytes: u64) {
+        if bytes == 0 {
+            return;
+        }
+        let mut cur = self.used_bytes.load(Ordering::Relaxed);
+        loop {
+            let next = cur.saturating_sub(bytes);
+            match self.used_bytes.compare_exchange_weak(
+                cur,
+                next,
+                Ordering::AcqRel,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return,
+                Err(actual) => cur = actual,
+            }
+        }
+    }
+
+    /// Computes the per-mesh near triangle budget given remaining total Nanite VRAM headroom,
+    /// returning `None` once the budget is exhausted.
+    #[inline]
+    pub(crate) fn near_tri_budget(&self) -> Option<usize> {
+        let rem = self.remaining_bytes();
+        if self.budget_bytes == 0 || rem < NANITE_MIN_HEADROOM_BYTES.min(self.budget_bytes) {
+            return None;
+        }
+        let max_by_vram = (rem / NANITE_EST_BYTES_PER_TRI) as usize;
+        if max_by_vram == 0 {
+            return None;
+        }
+        let target = if rem.saturating_mul(4) < self.budget_bytes {
+            NANITE_NEAR_TIGHT_TRI_BUDGET
+        } else {
+            NANITE_NEAR_TRI_BUDGET
+        };
+        Some(target.min(max_by_vram).max(1))
+    }
+
+    /// Returns `true` while enough Nanite VRAM headroom (`>= 25%`) remains to also cache an
+    /// optional secondary distant far-LOD mesh.
+    #[inline]
+    pub(crate) fn allow_far_lod(&self) -> bool {
+        let rem = self.remaining_bytes();
+        self.budget_bytes > 0 && rem.saturating_mul(4) >= self.budget_bytes
+    }
+}
+
+fn global_nanite_vram_budget() -> &'static NaniteVramBudget {
+    static BUDGET: OnceLock<NaniteVramBudget> = OnceLock::new();
+    BUDGET.get_or_init(|| NaniteVramBudget::new(parse_nanite_vram_budget_bytes()))
+}
+
+/// Computes a crisp adaptive initial Nanite `target_lod_error` from `Nanite::FResources`
+/// metadata and the active per-mesh triangle budget so huge 500k-tri Megascans assets jump
+/// straight to a ~28k-tri hierarchy cut without decoding hundreds of thousands of leaf triangles.
+#[inline]
+pub(crate) fn adaptive_nanite_near_error(
+    meta: Option<&NaniteResourcesMeta>,
+    tri_budget: usize,
+) -> f32 {
+    let Some(m) = meta else {
+        return 0.0;
+    };
+    let input_tris = m.num_input_triangles as usize;
+    if input_tris == 0 || input_tris <= tri_budget {
+        return 0.0;
+    }
+    let ratio = (input_tris as f32 / tri_budget.max(1) as f32).sqrt();
+    let radius_cm = if m.mesh_bounds.sphere_radius.is_finite() && m.mesh_bounds.sphere_radius > 1.0
+    {
+        m.mesh_bounds.sphere_radius
+    } else {
+        200.0
+    };
+    let radius_scale = (radius_cm / 200.0).clamp(0.25, 8.0);
+    (0.35 * ratio * radius_scale).clamp(0.25, 16.0)
+}
 
 /// Runtime mode controlling Nanite cluster decoding (`ASA_NANITE_DECODE` env override).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -230,6 +418,7 @@ pub(crate) fn resolve_static_mesh_lods<R: MemoryReader>(
         mesh_name,
         mode,
         counters,
+        global_nanite_vram_budget(),
         |r, base, ptr, err| oodle_iostore::try_decode_nanite_mesh_iostore(r, base, ptr, err),
     )
 }
@@ -244,6 +433,7 @@ pub(crate) fn resolve_static_mesh_lods_with_iostore<R: MemoryReader>(
     counters: &NaniteDecodeCounters,
     iostore: &mut IoStoreBulkReader,
 ) -> Option<ResolvedStaticMeshLods> {
+    let test_budget = NaniteVramBudget::new(DEFAULT_NANITE_VRAM_BUDGET_MB * 1024 * 1024);
     resolve_static_mesh_lods_with_decoder(
         mem,
         exe_base,
@@ -251,12 +441,149 @@ pub(crate) fn resolve_static_mesh_lods_with_iostore<R: MemoryReader>(
         mesh_name,
         mode,
         counters,
+        &test_budget,
         |r, base, ptr, err| {
             oodle_iostore::decode_nanite_mesh_with_reader(iostore, None, r, base, ptr, err)
         },
     )
 }
 
+fn decode_nanite_at_error<R: MemoryReader, F>(
+    mem: &R,
+    exe_base: u64,
+    mesh_ptr: u64,
+    has_streaming_pages: bool,
+    target_err: f32,
+    decode_iostore: &mut F,
+) -> (Option<DecodedNaniteMesh>, bool)
+where
+    F: FnMut(&R, u64, u64, f32) -> Option<DecodedNaniteMesh>,
+{
+    let ram_mesh = decode_static_mesh_nanite_ex(mem, exe_base, mesh_ptr, target_err);
+    let needs_iostore = match &ram_mesh {
+        None => true,
+        Some(m) => m.streamable_pages_decoded == 0 && has_streaming_pages,
+    };
+    if !needs_iostore {
+        return (ram_mesh, false);
+    }
+    match (ram_mesh, decode_iostore(mem, exe_base, mesh_ptr, target_err)) {
+        (None, Some(io_mesh)) => (Some(io_mesh), true),
+        (Some(ram), Some(io_mesh)) => {
+            let io_richer = io_mesh.streamable_pages_decoded > ram.streamable_pages_decoded
+                || io_mesh.indices.len() > ram.indices.len();
+            if io_richer {
+                (Some(io_mesh), true)
+            } else {
+                (Some(ram), false)
+            }
+        }
+        (ram_opt, None) => (ram_opt, false),
+    }
+}
+
+/// Selects the finest Nanite hierarchy cut whose triangle count fits `tri_budget` and whose GPU
+/// vertex+index buffer footprint fits `max_vram_bytes`.
+#[allow(clippy::too_many_arguments)]
+fn decode_nanite_within_budget<R: MemoryReader, F>(
+    mem: &R,
+    exe_base: u64,
+    mesh_ptr: u64,
+    has_streaming_pages: bool,
+    initial_err: f32,
+    tri_budget: usize,
+    max_vram_bytes: u64,
+    error_ladder: &[f32],
+    allow_finer_probe: bool,
+    decode_iostore: &mut F,
+) -> (Option<DecodedNaniteMesh>, bool)
+where
+    F: FnMut(&R, u64, u64, f32) -> Option<DecodedNaniteMesh>,
+{
+    let fits = |m: &DecodedNaniteMesh| -> bool {
+        let tris = m.indices.len() / 3;
+        let bytes = mesh_gpu_vram_bytes(m.positions.len(), m.indices.len());
+        tris > 0 && tris <= tri_budget && bytes <= max_vram_bytes
+    };
+
+    let (mut best, mut best_used_io) = decode_nanite_at_error(
+        mem,
+        exe_base,
+        mesh_ptr,
+        has_streaming_pages,
+        initial_err,
+        decode_iostore,
+    );
+
+    if let Some(ref cur) = best {
+        if fits(cur) {
+            // If an adaptive near initial_err > 0 jumped much coarser than our budget (< 25% of
+            // budget), probe one finer cut (initial_err * 0.25) so we keep the crispest near LOD
+            // that still fits (disabled for far-LOD cuts, which intentionally stay coarse).
+            let cur_tris = cur.indices.len() / 3;
+            if allow_finer_probe && initial_err > 0.0 && cur_tris.saturating_mul(4) < tri_budget {
+                let finer_err = if initial_err * 0.25 >= 0.125 {
+                    initial_err * 0.25
+                } else {
+                    0.0
+                };
+                let (finer, finer_io) = decode_nanite_at_error(
+                    mem,
+                    exe_base,
+                    mesh_ptr,
+                    has_streaming_pages,
+                    finer_err,
+                    decode_iostore,
+                );
+                if let Some(f_mesh) = finer {
+                    if fits(&f_mesh) && f_mesh.indices.len() > cur.indices.len() {
+                        return (Some(f_mesh), finer_io);
+                    }
+                }
+            }
+            return (best, best_used_io);
+        }
+
+        // Initial cut exceeded tri_budget or max_vram_bytes -> climb error ladder until it fits.
+        for &err in error_ladder {
+            if err <= initial_err * 1.15 {
+                continue;
+            }
+            let (cand, cand_io) = decode_nanite_at_error(
+                mem,
+                exe_base,
+                mesh_ptr,
+                has_streaming_pages,
+                err,
+                decode_iostore,
+            );
+            if let Some(c_mesh) = cand {
+                if fits(&c_mesh) {
+                    return (Some(c_mesh), cand_io);
+                }
+                let smaller = best.as_ref().is_none_or(|b| {
+                    mesh_gpu_vram_bytes(c_mesh.positions.len(), c_mesh.indices.len())
+                        < mesh_gpu_vram_bytes(b.positions.len(), b.indices.len())
+                });
+                if smaller {
+                    best = Some(c_mesh);
+                    best_used_io = cand_io;
+                }
+            }
+        }
+    }
+
+    // Never return a mesh that violates the remaining VRAM cap.
+    if best
+        .as_ref()
+        .is_some_and(|m| mesh_gpu_vram_bytes(m.positions.len(), m.indices.len()) > max_vram_bytes)
+    {
+        return (None, false);
+    }
+    (best, best_used_io)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn resolve_static_mesh_lods_with_decoder<R: MemoryReader, F>(
     mem: &R,
     exe_base: u64,
@@ -264,6 +591,7 @@ fn resolve_static_mesh_lods_with_decoder<R: MemoryReader, F>(
     mesh_name: &str,
     mode: NaniteDecodeMode,
     counters: &NaniteDecodeCounters,
+    vram_budget: &NaniteVramBudget,
     mut decode_iostore: F,
 ) -> Option<ResolvedStaticMeshLods>
 where
@@ -277,42 +605,29 @@ where
             counters
                 .nanite_fallback_count
                 .fetch_add(1, Ordering::Relaxed);
-        } else {
+        } else if let Some(near_tri_budget) = vram_budget.near_tri_budget() {
             let has_streaming_pages = nanite_meta
                 .as_ref()
                 .is_some_and(|m| m.page_streaming_states_num > m.num_root_pages);
-            let ram_near = decode_static_mesh_nanite_ex(mem, exe_base, mesh_ptr, 0.0);
-            let needs_iostore_leaf = match &ram_near {
-                None => true,
-                Some(m) => m.streamable_pages_decoded == 0 && has_streaming_pages,
-            };
-
-            let mut used_iostore_near = false;
-            let nanite_near = if needs_iostore_leaf {
-                match (ram_near, decode_iostore(mem, exe_base, mesh_ptr, 0.0)) {
-                    (None, Some(io_mesh)) => {
-                        used_iostore_near = true;
-                        Some(io_mesh)
-                    }
-                    (Some(ram_mesh), Some(io_mesh)) => {
-                        let io_richer = io_mesh.streamable_pages_decoded
-                            > ram_mesh.streamable_pages_decoded
-                            || io_mesh.indices.len() > ram_mesh.indices.len();
-                        if io_richer {
-                            used_iostore_near = true;
-                            Some(io_mesh)
-                        } else {
-                            Some(ram_mesh)
-                        }
-                    }
-                    (ram_opt, None) => ram_opt,
-                }
-            } else {
-                ram_near
-            };
+            let initial_err = adaptive_nanite_near_error(nanite_meta.as_ref(), near_tri_budget);
+            let remaining_vram = vram_budget.remaining_bytes();
+            let (nanite_near, used_iostore_near) = decode_nanite_within_budget(
+                mem,
+                exe_base,
+                mesh_ptr,
+                has_streaming_pages,
+                initial_err,
+                near_tri_budget,
+                remaining_vram,
+                NANITE_NEAR_ERROR_LADDER,
+                true,
+                &mut decode_iostore,
+            );
 
             if let Some(nanite_near) = nanite_near {
                 let nanite_tris = nanite_near.indices.len() / 3;
+                let near_vram_bytes =
+                    mesh_gpu_vram_bytes(nanite_near.positions.len(), nanite_near.indices.len());
                 let fallback_pair = static_mesh_lod_pair(mem, mesh_ptr);
                 let fallback_tris = fallback_pair
                     .as_ref()
@@ -320,6 +635,7 @@ where
                     .unwrap_or(0);
 
                 let prefer_nanite = nanite_tris > 0
+                    && near_vram_bytes <= remaining_vram
                     && (mode == NaniteDecodeMode::Force
                         || fallback_pair.is_none()
                         || nanite_tris > fallback_tris
@@ -332,35 +648,51 @@ where
                     let render_data_ptr = nanite_meta.map(|m| m.render_data_ptr).unwrap_or(0);
                     let near_mesh = nanite_near.into_mesh_triangles(render_data_ptr, 0);
 
-                    // Prefer a real coarser Nanite LOD cut for distant (> 95 m) instances; never
-                    // run destructive spatial vertex-clustering on Nanite geometry.
-                    let raw_far = if used_iostore_near {
-                        decode_iostore(mem, exe_base, mesh_ptr, NANITE_FAR_LOD_TARGET_ERROR)
-                            .or_else(|| {
-                                decode_static_mesh_nanite_ex(
-                                    mem,
-                                    exe_base,
-                                    mesh_ptr,
-                                    NANITE_FAR_LOD_TARGET_ERROR,
-                                )
+                    // Prefer a real coarser Nanite LOD cut (~4k tris) for distant (> 95 m) instances
+                    // while sufficient VRAM headroom remains; never run destructive vertex-clustering.
+                    let far_budget_bytes = remaining_vram.saturating_sub(near_vram_bytes);
+                    let nanite_far = if vram_budget.allow_far_lod() && far_budget_bytes > 0 {
+                        let (raw_far, _) = if used_iostore_near {
+                            decode_nanite_within_budget(
+                                mem,
+                                exe_base,
+                                mesh_ptr,
+                                has_streaming_pages,
+                                NANITE_FAR_LOD_TARGET_ERROR,
+                                NANITE_FAR_TRI_BUDGET,
+                                far_budget_bytes,
+                                NANITE_FAR_ERROR_LADDER,
+                                false,
+                                &mut decode_iostore,
+                            )
+                        } else {
+                            let mut no_io = |_: &R, _: u64, _: u64, _: f32| None;
+                            decode_nanite_within_budget(
+                                mem,
+                                exe_base,
+                                mesh_ptr,
+                                false,
+                                NANITE_FAR_LOD_TARGET_ERROR,
+                                NANITE_FAR_TRI_BUDGET,
+                                far_budget_bytes,
+                                NANITE_FAR_ERROR_LADDER,
+                                false,
+                                &mut no_io,
+                            )
+                        };
+                        raw_far
+                            .filter(|far| {
+                                let far_tris = far.indices.len() / 3;
+                                far_tris > 0
+                                    && far_tris < nanite_tris
+                                    && far_tris <= NANITE_FAR_TRI_BUDGET
+                                    && (far_tris >= MIN_CLEAN_FAR_LOD_TRIS
+                                        || far_tris * 4 >= nanite_tris)
                             })
+                            .map(|far| far.into_mesh_triangles(render_data_ptr, 1))
                     } else {
-                        decode_static_mesh_nanite_ex(
-                            mem,
-                            exe_base,
-                            mesh_ptr,
-                            NANITE_FAR_LOD_TARGET_ERROR,
-                        )
+                        None
                     };
-                    let nanite_far = raw_far
-                        .filter(|far| {
-                            let far_tris = far.indices.len() / 3;
-                            far_tris > 0
-                                && far_tris < nanite_tris
-                                && (far_tris >= MIN_CLEAN_FAR_LOD_TRIS
-                                    || far_tris * 4 >= nanite_tris)
-                        })
-                        .map(|far| far.into_mesh_triangles(render_data_ptr, 1));
 
                     let far_mesh = nanite_far.or_else(|| {
                         fallback_pair.and_then(|(_, ue_far)| {
@@ -424,6 +756,11 @@ where
                     .nanite_fallback_count
                     .fetch_add(1, Ordering::Relaxed);
             }
+        } else {
+            // Total Nanite VRAM budget reached -> fail closed cleanly to classic LODResources.
+            counters
+                .nanite_fallback_count
+                .fetch_add(1, Ordering::Relaxed);
         }
     }
 
@@ -525,6 +862,8 @@ pub(super) struct CachedMeshMeta {
     pub(super) is_rock_name: bool,
     pub(super) is_bark_name: bool,
     pub(super) is_obelisk_name: bool,
+    #[allow(dead_code)]
+    pub(super) has_tangents: bool,
 }
 
 pub(super) struct CachedSkeletalMeta {
@@ -571,6 +910,9 @@ impl LiveState {
         if self.static_meshes.contains_key(&mesh_ptr) {
             return;
         }
+        if self.static_meshes.is_empty() {
+            global_nanite_vram_budget().reset();
+        }
         let mesh_name = read_object_name(mem, exe_base, mesh_ptr).unwrap_or_default();
         let Some(resolved) = resolve_static_mesh_lods(
             mem,
@@ -583,6 +925,7 @@ impl LiveState {
             self.static_meshes.insert(mesh_ptr, None);
             return;
         };
+        let used_nanite = resolved.used_nanite;
         let near_mesh = resolved.near_mesh;
         let far_mesh = resolved.far_mesh;
         let material_ptrs = read_static_mesh_materials(mem, mesh_ptr);
@@ -591,17 +934,41 @@ impl LiveState {
                 self.ensure_material(mem, exe_base, mat_ptr);
             }
         }
-        let far_sections = far_mesh.as_ref().map(|m| m.sections.clone());
-        let meta = build_mesh_meta(&near_mesh, far_sections, mesh_name, material_ptrs);
+        let mut uploaded_far = false;
+        let mut meta = build_mesh_meta(&near_mesh, None, mesh_name, material_ptrs);
         if !meta.skip_as_volume && !meta.is_water_plane {
             let near_verts = pack_vertices(&near_mesh);
+            let near_bytes = mesh_gpu_vram_bytes(near_verts.len(), near_mesh.indices.len());
             if let Some(backend) = self.backend.as_mut() {
-                backend.upload_mesh(mesh_ptr, &near_verts, &near_mesh.indices);
-                if let Some(far) = &far_mesh {
-                    let far_verts = pack_vertices(far);
-                    backend.upload_mesh(mesh_ptr | FAR_LOD_KEY_BIT, &far_verts, &far.indices);
+                let budget = global_nanite_vram_budget();
+                let near_allowed = !used_nanite || budget.try_reserve(near_bytes);
+                if near_allowed {
+                    if backend.upload_mesh(mesh_ptr, &near_verts, &near_mesh.indices) {
+                        if let Some(far) = &far_mesh {
+                            let far_verts = pack_vertices(far);
+                            let far_bytes = mesh_gpu_vram_bytes(far_verts.len(), far.indices.len());
+                            let far_allowed = !used_nanite
+                                || (budget.allow_far_lod() && budget.try_reserve(far_bytes));
+                            if far_allowed {
+                                if backend.upload_mesh(
+                                    mesh_ptr | FAR_LOD_KEY_BIT,
+                                    &far_verts,
+                                    &far.indices,
+                                ) {
+                                    uploaded_far = true;
+                                } else if used_nanite {
+                                    budget.release(far_bytes);
+                                }
+                            }
+                        }
+                    } else if used_nanite {
+                        budget.release(near_bytes);
+                    }
                 }
             }
+        }
+        if uploaded_far {
+            meta.far_sections = far_mesh.map(|m| m.sections);
         }
         self.static_meshes.insert(mesh_ptr, Some(meta));
     }
@@ -626,18 +993,21 @@ impl LiveState {
             }
         }
         let meta = build_mesh_meta(&skel.triangles, None, mesh_name, skel.material_ptrs);
+        let skel_tangents = resolve_mesh_tangents(&skel.triangles);
         let skinned_verts: Vec<LiveSkinnedVertex> = skel
             .triangles
             .positions
             .iter()
             .zip(&skel.triangles.normals)
             .zip(&skel.triangles.uvs)
+            .zip(skel_tangents.iter())
             .zip(&skel.joints)
             .zip(&skel.weights)
-            .map(|((((&pos, &normal), &uv), &j), &weights)| LiveSkinnedVertex {
+            .map(|(((((&pos, &normal), &uv), &tangent), &j), &weights)| LiveSkinnedVertex {
                 pos,
                 normal,
                 uv,
+                tangent,
                 joints: [
                     u32::from(j[0]),
                     u32::from(j[1]),
@@ -704,12 +1074,24 @@ impl LiveState {
             self.landscape_tiles.insert(tile.component_ptr, None);
             return;
         };
+        let near_tangents = compute_mikkt_tangents(
+            &lmesh.positions,
+            &lmesh.normals,
+            &lmesh.uvs,
+            &lmesh.indices,
+        );
         let verts: Vec<LiveVertex> = lmesh
             .positions
             .iter()
             .zip(&lmesh.normals)
             .zip(&lmesh.uvs)
-            .map(|((&pos, &normal), &uv)| LiveVertex { pos, normal, uv })
+            .zip(&near_tangents)
+            .map(|(((&pos, &normal), &uv), &tangent)| LiveVertex {
+                pos,
+                normal,
+                uv,
+                tangent,
+            })
             .collect();
         let mut has_far_mesh = false;
         if let Some(backend) = self.backend.as_mut() {
@@ -720,12 +1102,24 @@ impl LiveState {
             );
             if tile._pad0 == 1 {
                 if let Some(far_lmesh) = read_chaos_heightfield_mesh_step(mem, tile, 8) {
+                    let far_tangents = compute_mikkt_tangents(
+                        &far_lmesh.positions,
+                        &far_lmesh.normals,
+                        &far_lmesh.uvs,
+                        &far_lmesh.indices,
+                    );
                     let far_verts: Vec<LiveVertex> = far_lmesh
                         .positions
                         .iter()
                         .zip(&far_lmesh.normals)
                         .zip(&far_lmesh.uvs)
-                        .map(|((&pos, &normal), &uv)| LiveVertex { pos, normal, uv })
+                        .zip(&far_tangents)
+                        .map(|(((&pos, &normal), &uv), &tangent)| LiveVertex {
+                            pos,
+                            normal,
+                            uv,
+                            tangent,
+                        })
                         .collect();
                     backend.upload_mesh(
                         tile.component_ptr | LANDSCAPE_KEY_BIT | FAR_LOD_KEY_BIT,
@@ -799,6 +1193,7 @@ pub(super) fn build_mesh_meta(
         || lower.contains("driftwood")
         || lower.contains("stump");
     let is_obelisk_name = lower.contains("obelisk") || lower.contains("beacon");
+    let has_tangents = mesh_has_valid_tangents(mesh);
     CachedMeshMeta {
         center,
         extent,
@@ -815,15 +1210,48 @@ pub(super) fn build_mesh_meta(
         is_rock_name,
         is_bark_name,
         is_obelisk_name,
+        has_tangents,
+    }
+}
+
+/// Returns `true` when `mesh` carries a complete, finite, non-zero per-vertex tangent stream
+/// (`dot(T.xyz, T.xyz) > 0.25`) ready for `LiveVertex` / `LiveSkinnedVertex` GPU TBN upload.
+#[inline]
+pub(super) fn mesh_has_valid_tangents(mesh: &MeshTriangles) -> bool {
+    !mesh.positions.is_empty()
+        && mesh.tangents.len() == mesh.positions.len()
+        && mesh.tangents.iter().all(|t| {
+            let len_sq = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
+            len_sq.is_finite() && len_sq > 0.25 && t[3].is_finite()
+        })
+}
+
+fn resolve_mesh_tangents(mesh: &MeshTriangles) -> std::borrow::Cow<'_, [[f32; 4]]> {
+    if mesh_has_valid_tangents(mesh) {
+        std::borrow::Cow::Borrowed(&mesh.tangents)
+    } else {
+        std::borrow::Cow::Owned(compute_mikkt_tangents(
+            &mesh.positions,
+            &mesh.normals,
+            &mesh.uvs,
+            &mesh.indices,
+        ))
     }
 }
 
 pub(super) fn pack_vertices(mesh: &MeshTriangles) -> Vec<LiveVertex> {
+    let tangents = resolve_mesh_tangents(mesh);
     mesh.positions
         .iter()
         .zip(&mesh.normals)
         .zip(&mesh.uvs)
-        .map(|((&pos, &normal), &uv)| LiveVertex { pos, normal, uv })
+        .zip(tangents.iter())
+        .map(|(((&pos, &normal), &uv), &tangent)| LiveVertex {
+            pos,
+            normal,
+            uv,
+            tangent,
+        })
         .collect()
 }
 
@@ -1522,5 +1950,289 @@ mod tests {
             !clutter.instances.is_empty(),
             "flat 200 cm dry-sand beach tile must generate deterministic beach clutter"
         );
+    }
+
+    #[test]
+    fn pack_vertices_and_parity_audit_record_real_tangents_with_zero_e008_missing_tangents() {
+        use crate::live::cache_tex::CachedMaterialInfo;
+        use ark_material_bridge::OrmChannelSwizzle;
+        use ark_render_lint::rules::lint_audit;
+        use ark_ue_bridge::live_mesh::material_vt::{OrmChannelLayout, ShadingModelKind};
+        use ark_ue_bridge::live_mesh::BlendModeKind;
+        use ark_ue_bridge::StaticMeshInstancePod;
+
+        let mesh = MeshTriangles {
+            positions: vec![[0.0, 0.0, 10.0], [0.0, 10.0, 10.0], [0.0, 0.0, 0.0]],
+            normals: vec![[-1.0, 0.0, 0.0]; 3],
+            tangents: vec![[0.0, 1.0, 0.0, 1.0]; 3],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            indices: vec![0, 1, 2],
+            sections: vec![MeshSection {
+                material_index: 0,
+                first_index: 0,
+                num_triangles: 1,
+            }],
+            render_data_ptr: 0x1000,
+            lod_index: 0,
+        };
+        let packed = pack_vertices(&mesh);
+        assert_eq!(packed.len(), 3);
+        assert_eq!(std::mem::size_of::<LiveVertex>(), 48);
+        assert_eq!(std::mem::size_of::<LiveSkinnedVertex>(), 80);
+        for v in &packed {
+            assert_eq!(v.tangent, [0.0, 1.0, 0.0, 1.0]);
+        }
+
+        let meta = build_mesh_meta(&mesh, None, "SM_NormalMapped_Rock".into(), vec![0x9000]);
+        assert!(meta.has_tangents, "CachedMeshMeta must record has_tangents = true");
+
+        // Verify ark-render-lint sees has_tangents == true and emits ZERO E008 missing_vertex_tangents!
+        let mut state = LiveState::new(1280, 720, false, Default::default());
+        state.static_meshes.insert(0x8000, Some(meta));
+        state.materials.insert(
+            0x9000,
+            CachedMaterialInfo {
+                blend_mode: BlendModeKind::Opaque,
+                two_sided: false,
+                opacity_mask_clip: 0.333,
+                base_color: Some([0.5, 0.4, 0.3, 1.0]),
+                albedo_texture_ptr: 0xA000,
+                has_gpu_texture: true,
+                skip_material: false,
+                is_foliage: false,
+                is_obelisk: false,
+                shading_model: ShadingModelKind::DefaultLit,
+                normal_texture_ptr: 0xA001,
+                normal_vt_layer: None,
+                orm_texture_ptr: 0xA002,
+                orm_vt_layer: None,
+                orm_layout: OrmChannelLayout::Orm,
+                emissive_texture_ptr: 0,
+                subsurface_texture_ptr: 0,
+                has_normal_texture: true,
+                has_orm_texture: true,
+                has_emissive_texture: false,
+                albedo_dims: [128, 128],
+                albedo_is_vt: false,
+                color_tint: None,
+                foliage_tint: None,
+                subsurface_color: None,
+                emissive_color: None,
+                roughness: 0.75,
+                metallic: 0.0,
+                ao: 1.0,
+                subsurface: 0.0,
+                emissive_intensity: 0.0,
+                normal_strength: 1.0,
+                universal_slot: 1,
+                universal_flags: 0,
+                orm_swizzle: OrmChannelSwizzle::default(),
+                gpu_material_bind_key: 0x9000,
+            },
+        );
+        state.statics.push(StaticMeshInstancePod {
+            component_ptr: 0x7000,
+            static_mesh_ptr: 0x8000,
+            transform: TransformPod {
+                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                translation_xyz: [0.0, 0.0, 0.0],
+                scale_xyz: [1.0, 1.0, 1.0],
+            },
+            bounds_scale: 1.0,
+            visibility_id: 0,
+            visible: 1,
+            hidden_in_game: 0,
+            _pad: [0; 6],
+        });
+        let empty_mem = SliceMemory::new(0, &[]);
+        let audit = state.build_parity_audit_with_reader(&empty_mem);
+        assert_eq!(audit.meshes.len(), 1);
+        assert!(audit.meshes[0].uses_normal_map);
+        assert!(audit.meshes[0].has_tangents);
+        let lint = lint_audit(&audit);
+        let missing_tan: Vec<_> = lint
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == "E008" && d.slug == "missing_vertex_tangents")
+            .collect();
+        assert!(
+            missing_tan.is_empty(),
+            "normal-mapped mesh with real 48 B LiveVertex tangents must emit 0 E008 missing_vertex_tangents errors, got: {missing_tan:?}"
+        );
+    }
+
+    #[test]
+    fn adaptive_nanite_lod_error_and_vram_budget_prevent_8gb_gpu_oom() {
+        use ark_ue_bridge::live_mesh::nanite::NaniteBounds;
+
+        // 1. Small mesh (<= 28k tris) keeps full leaf detail (target_lod_error = 0.0), while a
+        //    500k-tri Megascans cliff computes a crisp positive initial LOD error target.
+        let make_meta = |input_tris: u32, radius_cm: f32| NaniteResourcesMeta {
+            render_data_ptr: 0x1000,
+            resources_ptr: 0x2000,
+            root_data_ptr: 0x3000,
+            root_data_len: 1024,
+            streamable_pages_ptr: 0,
+            streamable_pages_data_ptr: 0,
+            streamable_pages_size: 0,
+            streamable_pages_flags: 0,
+            hierarchy_nodes_ptr: 0,
+            hierarchy_nodes_num: 0,
+            hierarchy_root_offsets_ptr: 0,
+            hierarchy_root_offsets_num: 0,
+            page_streaming_states_ptr: 0x4000,
+            page_streaming_states_num: 1,
+            page_dependencies_ptr: 0,
+            page_dependencies_num: 0,
+            page_range_lookup_ptr: 0,
+            page_range_lookup_num: 0,
+            mesh_bounds: NaniteBounds {
+                origin: [0.0; 3],
+                box_extent: [radius_cm; 3],
+                sphere_radius: radius_cm,
+            },
+            num_root_pages: 1,
+            position_precision: 2,
+            normal_precision: 8,
+            tangent_precision: 0,
+            num_input_triangles: input_tris,
+            num_clusters: 100,
+            num_input_vertices: input_tris,
+            num_input_meshes: 1,
+            num_input_texcoords: 1,
+            resource_flags: 0,
+            voxel_materials_mask: 0,
+            runtime_resource_id: 1,
+            hierarchy_offset: 0,
+            root_page_index: 0,
+            num_resident_clusters: 100,
+            persistent_hash: 0,
+        };
+        assert_eq!(
+            adaptive_nanite_near_error(Some(&make_meta(12_000, 150.0)), NANITE_NEAR_TRI_BUDGET),
+            0.0
+        );
+        let cliff_err =
+            adaptive_nanite_near_error(Some(&make_meta(500_000, 600.0)), NANITE_NEAR_TRI_BUDGET);
+        assert!(
+            cliff_err > 1.0 && cliff_err <= 16.0,
+            "500k-tri cliff must start at a positive adaptive LOD error (got {cliff_err})"
+        );
+
+        // 2. NaniteVramBudget enforces the hard cap, tightens near triangle budget below 25%
+        //    headroom, disables optional far-LOD caching under pressure, and fails closed at cap.
+        let budget = NaniteVramBudget::new(4 * 1024 * 1024); // 4 MiB test budget
+        assert_eq!(budget.near_tri_budget(), Some(NANITE_NEAR_TRI_BUDGET));
+        assert!(budget.allow_far_lod());
+
+        assert!(budget.try_reserve(3_200_000)); // ~23.7% remaining -> tightened budget!
+        assert_eq!(budget.near_tri_budget(), Some(NANITE_NEAR_TIGHT_TRI_BUDGET));
+        assert!(!budget.allow_far_lod());
+
+        assert!(!budget.try_reserve(1_500_000)); // exceeds 4 MiB cap -> rejected without mutating!
+        assert_eq!(budget.used_bytes(), 3_200_000);
+
+        assert!(budget.try_reserve(800_000)); // only ~194 KiB left (< 256 KiB floor) -> exhausted!
+        assert_eq!(budget.near_tri_budget(), None);
+
+        budget.release(800_000);
+        assert_eq!(budget.used_bytes(), 3_200_000);
+        budget.reset();
+        assert_eq!(budget.used_bytes(), 0);
+        assert_eq!(budget.budget_bytes(), 4 * 1024 * 1024);
+
+        // 3. Budget-fitting ladder climbs from coarse/fine tiers and fails closed to fallback LOD
+        //    once total Nanite VRAM is exhausted.
+        const BASE: u64 = 0x70_0000;
+        const MESH: u64 = BASE;
+        const RENDER_DATA: u64 = BASE + 0x200;
+        const LOD_ARR: u64 = BASE + 0x280;
+        const LOD0: u64 = BASE + 0x300;
+        const POS_STOR: u64 = BASE + 0x600;
+        const POS_DATA: u64 = BASE + 0x640;
+        const IDX_DATA: u64 = BASE + 0x6A0;
+        const NANITE_RES: u64 = BASE + 0x800;
+        const PAGE_STATES: u64 = BASE + 0xA00;
+        const ROOT_DATA: u64 = BASE + 0xC00;
+
+        let mut buf = vec![0u8; 0x4000];
+        write_fallback_lod(
+            &mut buf, BASE, RENDER_DATA, LOD_ARR, LOD0, POS_STOR, POS_DATA, IDX_DATA,
+        );
+        let mut write = |addr: u64, data: &[u8]| {
+            let off = (addr - BASE) as usize;
+            buf[off..off + data.len()].copy_from_slice(data);
+        };
+        write(MESH + noff::USTATIC_MESH_RENDER_DATA, &RENDER_DATA.to_le_bytes());
+        write(
+            RENDER_DATA + noff::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
+        let page = build_test_nanite_page(&[
+            (
+                vec![[0, 0, 0], [20, 0, 0], [40, 0, 0], [0, 20, 20], [20, 20, 40], [0, 40, 60]],
+                vec![[0, 1, 3], [1, 4, 3], [1, 2, 4], [3, 4, 5]],
+                0,
+                0.0,
+                noff::NANITE_CLUSTER_FLAG_FULL_LEAF,
+            ),
+            (
+                vec![[0, 0, 0], [40, 0, 0], [20, 20, 40], [0, 40, 60]],
+                vec![[0, 1, 2], [0, 2, 3]],
+                0,
+                2.5,
+                0,
+            ),
+        ]);
+        let page_len = page.len() as u32;
+        write(ROOT_DATA, &page);
+        write(NANITE_RES + noff::FRESOURCES_ROOT_DATA, &ROOT_DATA.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_ROOT_DATA + 8, &page_len.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_ROOT_DATA + 12, &page_len.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES, &PAGE_STATES.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 8, &1u32.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_PAGE_STREAMING_STATES + 12, &1u32.to_le_bytes());
+        write(PAGE_STATES, &0u32.to_le_bytes());
+        write(PAGE_STATES + 4, &page_len.to_le_bytes());
+        write(PAGE_STATES + 8, &(page_len - 24).to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_NUM_ROOT_PAGES, &1u32.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_POSITION_PRECISION, &2i32.to_le_bytes());
+        write(NANITE_RES + noff::FRESOURCES_NORMAL_PRECISION, &0i32.to_le_bytes());
+
+        let mem = SliceMemory::new(BASE, &buf);
+        let counters = NaniteDecodeCounters::default();
+        // Zero VRAM budget -> cleanly skips Nanite decode and falls back to 1-tri LODResources!
+        let zero_budget = NaniteVramBudget::new(0);
+        let fb = resolve_static_mesh_lods_with_decoder(
+            &mem,
+            0,
+            MESH,
+            "SM_Cliff_Huge",
+            NaniteDecodeMode::PreferRicher,
+            &counters,
+            &zero_budget,
+            |_, _, _, _| None,
+        )
+        .expect("exhausted Nanite VRAM budget must fail closed to LODResources fallback");
+        assert!(!fb.used_nanite);
+        assert_eq!(fb.near_mesh.indices.len() / 3, 1);
+        assert_eq!(counters.snapshot().nanite_fallback_count, 1);
+
+        // Tight budget that fits ONLY the 2-tri coarse cut (4 verts*48 + 6 idx*4 = 216 B) and NOT
+        // the 4-tri fine cut (6 verts*48 + 12 idx*4 = 336 B) -> ladder climbs to lod_error=2.5!
+        let tight_budget = NaniteVramBudget::new(256);
+        let coarse = resolve_static_mesh_lods_with_decoder(
+            &mem,
+            0,
+            MESH,
+            "SM_Cliff_Tight",
+            NaniteDecodeMode::PreferRicher,
+            &counters,
+            &tight_budget,
+            |_, _, _, _| None,
+        )
+        .expect("tight Nanite VRAM budget must climb error ladder to coarse 2-tri cut");
+        assert!(coarse.used_nanite);
+        assert_eq!(coarse.near_mesh.indices.len() / 3, 2);
     }
 }

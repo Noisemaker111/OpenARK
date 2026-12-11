@@ -14,7 +14,9 @@ use std::fmt;
 
 use crate::extract::{is_valid_user_range, MemoryReader, MAX_SAFE_ARRAY_ELEMENTS};
 
-use super::{compute_smooth_normals, f16_to_f32, MeshSection, MeshTriangles};
+use super::{
+    compute_mikkt_tangents, compute_smooth_normals, f16_to_f32, MeshSection, MeshTriangles,
+};
 
 /// Binary-verified UE 5.8.3 (`ArkAscended.exe`, `TS=0x8B49AECB`) Nanite struct offsets & constants.
 pub mod offsets {
@@ -2053,9 +2055,15 @@ impl DecodedNaniteMesh {
     /// Converts directly into `live_mesh::MeshTriangles` so `ark-renderer-host/src/live/cache_mesh.rs`
     /// can upload decoded Nanite geometry through the exact same Vulkan mesh upload path.
     pub fn into_mesh_triangles(self, render_data_ptr: u64, lod_index: u32) -> MeshTriangles {
+        let tangents = if self.tangents.len() == self.positions.len() {
+            self.tangents
+        } else {
+            compute_mikkt_tangents(&self.positions, &self.normals, &self.uv0, &self.indices)
+        };
         MeshTriangles {
             positions: self.positions,
             normals: self.normals,
+            tangents,
             uvs: self.uv0,
             indices: self.indices,
             sections: self.sections,
@@ -2974,6 +2982,20 @@ fn decode_ue58_page_all_clusters(
         }
     }
 
+    // Pass 3: for clusters without an explicit Nanite tangent stream, generate deterministic
+    // UV-aligned MikkTSpace tangents (rather than arbitrary UV-unaligned orthonormal tangents).
+    for (c, cl_opt) in decoded.iter_mut().enumerate() {
+        let has_explicit = packed_clusters
+            .get(c)
+            .is_some_and(|h| h.has_tangents && h.tangent_precision > 0);
+        if !has_explicit {
+            if let Some(cl) = cl_opt.as_mut() {
+                cl.tangents =
+                    compute_mikkt_tangents(&cl.positions, &cl.normals, &cl.uv0, &cl.indices);
+            }
+        }
+    }
+
     decoded
 }
 
@@ -3373,7 +3395,6 @@ fn decode_single_cluster(
         });
     if !normals_valid {
         normals = compute_smooth_normals(&positions, &indices);
-        tangents = normals.iter().map(|&n| orthonormal_tangent(n)).collect();
     }
     if uv0.len() != positions.len() {
         uv0 = positions.iter().map(|p| [p[0] * 0.005, p[1] * 0.005]).collect();
@@ -3386,6 +3407,12 @@ fn decode_single_cluster(
                 uv[1] = 0.0;
             }
         }
+    }
+    if !normals_valid
+        || !(hdr.has_tangents && hdr.tangent_precision > 0)
+        || tangents.len() != positions.len()
+    {
+        tangents = compute_mikkt_tangents(&positions, &normals, &uv0, &indices);
     }
 
     // 5. Decode material ranges (fast-path inline or slow-path table).
@@ -3441,20 +3468,24 @@ pub fn merge_clusters_to_mesh(clusters: &[DecodedNaniteCluster]) -> DecodedNanit
             normals.extend_from_slice(&computed);
         }
 
-        if cluster.tangents.len() == cluster.positions.len() {
-            tangents.extend_from_slice(&cluster.tangents);
-        } else {
-            for &n in &normals[base_vertex as usize..] {
-                tangents.push(orthonormal_tangent(n));
-            }
-        }
-
         if cluster.uv0.len() == cluster.positions.len() {
             uv0.extend_from_slice(&cluster.uv0);
         } else {
             for p in &cluster.positions {
                 uv0.push([p[0] * 0.005, p[1] * 0.005]);
             }
+        }
+
+        if cluster.tangents.len() == cluster.positions.len() {
+            tangents.extend_from_slice(&cluster.tangents);
+        } else {
+            let computed = compute_mikkt_tangents(
+                &cluster.positions,
+                &normals[base_vertex as usize..],
+                &uv0[base_vertex as usize..],
+                &cluster.indices,
+            );
+            tangents.extend_from_slice(&computed);
         }
 
         if let Some(ref mut uv1_dst) = uv1 {
@@ -5927,5 +5958,17 @@ mod tests {
         assert_eq!(mesh.indices.len(), 6);
         assert_eq!(mesh.sections.len(), 1);
         assert_eq!(mesh.sections[0].material_index, 1);
+        assert_eq!(mesh.tangents.len(), mesh.positions.len());
+
+        // 3. into_mesh_triangles preserves real unit-length orthogonal UV-aligned tangents.
+        let tris = mesh.into_mesh_triangles(RENDER_DATA, 0);
+        assert_eq!(tris.tangents.len(), tris.positions.len());
+        for (n, t) in tris.normals.iter().zip(&tris.tangents) {
+            let len_sq = t[0] * t[0] + t[1] * t[1] + t[2] * t[2];
+            assert!((len_sq - 1.0).abs() < 1e-3, "Nanite tangent must be unit length: {t:?}");
+            let dot_nt = n[0] * t[0] + n[1] * t[1] + n[2] * t[2];
+            assert!(dot_nt.abs() < 1e-3, "Nanite tangent must be orthogonal to normal: dot={dot_nt}");
+            assert!(t[3] == 1.0 || t[3] == -1.0, "Nanite tangent handedness sign must be +-1: {t:?}");
+        }
     }
 }
