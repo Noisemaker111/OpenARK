@@ -1086,7 +1086,7 @@ mod tests {
         let rt_id = store.resources.register_resource(ResourceDescRecord {
             resource_id: 0, ptr: 0xEE00, origin: ResourceOrigin::Committed, dimension: ResourceDimension::Texture2D,
             width: 4, height: 2, depth_or_array_size: 1, mip_levels: 1, dxgi_format: 28,
-            sample_count: 1, sample_quality: 0, flags: 1, heap_type: Some(1), gpu_va_start: None, gpu_va_size: None,
+            sample_count: 1, sample_quality: 0, flags: 1, heap_type: Some(1), heap_flags: 0, gpu_va_start: None, gpu_va_size: None,
         }).unwrap();
         store.resources.register_view(DescriptorViewRecord {
             kind: DescriptorViewKind::Rtv, cpu_handle: 0xD001, resource_ptr: 0xEE00, resource_id: Some(rt_id),

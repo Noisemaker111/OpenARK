@@ -34,8 +34,8 @@ use super::dump::win_readback::{
 use super::pso_stream::win_abi::{blend_from_win32, depth_stencil_from_win32, rasterizer_from_win32};
 use super::resources::win_res::{
     cbv_view_from_win32, dsv_view_from_win32, ensure_resource_tracked, query_buffer_gpu_va,
-    resource_record_from_desc, rtv_view_from_win32, sampler_from_win32, srv_view_from_win32,
-    uav_view_from_win32,
+    query_heap_flags, resource_record_from_desc, rtv_view_from_win32, sampler_from_win32,
+    srv_view_from_win32, uav_view_from_win32,
 };
 use super::{
     CaptureConfig, CaptureStore, CapturedFrame, DrawOpKind, FrameTriggerMachine, PsoKind,
@@ -878,7 +878,14 @@ unsafe extern "system" fn detour_create_committed_resource(
                 let desc = unsafe { &*p_desc };
                 let ht = (!p_hp.is_null()).then(|| unsafe { (*p_hp).Type.0 as u32 });
                 let gpu_va = unsafe { query_buffer_gpu_va(res_ptr, desc) };
-                let mut rec = resource_record_from_desc(res_ptr as usize, ResourceOrigin::Committed, desc, ht, gpu_va);
+                let mut rec = resource_record_from_desc(
+                    res_ptr as usize,
+                    ResourceOrigin::Committed,
+                    desc,
+                    ht,
+                    hf.0 as u32,
+                    gpu_va,
+                );
                 with_rt_trylock(|rt| {
                     if let Some(id) = rt.store.resources.register_resource(rec.clone()) {
                         rec.resource_id = id;
@@ -904,8 +911,16 @@ unsafe extern "system" fn detour_create_placed_resource(
             let res_ptr = unsafe { *ppv };
             if !res_ptr.is_null() {
                 let desc = unsafe { &*p_desc };
+                let heap_flags = unsafe { query_heap_flags(p_heap) };
                 let gpu_va = unsafe { query_buffer_gpu_va(res_ptr, desc) };
-                let mut rec = resource_record_from_desc(res_ptr as usize, ResourceOrigin::Placed, desc, None, gpu_va);
+                let mut rec = resource_record_from_desc(
+                    res_ptr as usize,
+                    ResourceOrigin::Placed,
+                    desc,
+                    None,
+                    heap_flags,
+                    gpu_va,
+                );
                 with_rt_trylock(|rt| {
                     if let Some(id) = rt.store.resources.register_resource(rec.clone()) {
                         rec.resource_id = id;
@@ -1108,14 +1123,23 @@ macro_rules! def_root_va_detour {
                 });
             }
             if crate::real_shader_cutover::is_active() {
-                let mut res_ptr = 0usize;
+                let mut resolved: Option<(usize, u64, u64)> = None;
                 with_rt_trylock(|rt| {
-                    if let Some((r, _)) = rt.store.resources.lookup_by_gpu_va(gpu_va) {
-                        res_ptr = r.ptr;
+                    if let Some((r, off)) = rt.store.resources.lookup_by_gpu_va(gpu_va) {
+                        if r.ptr != 0 {
+                            resolved = Some((r.ptr, off, r.width.saturating_sub(off)));
+                        }
                     }
                 });
-                if res_ptr != 0 {
-                    crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, res_ptr);
+                if let Some((res_ptr, byte_off, range_bytes)) = resolved {
+                    crate::real_shader_cutover::on_cl_set_root_va(
+                        cl as usize,
+                        $kind,
+                        param,
+                        res_ptr,
+                        byte_off,
+                        range_bytes,
+                    );
                 }
             }
             let orig_addr = $orig.lookup(vt);
@@ -1186,11 +1210,14 @@ macro_rules! def_root_const_detour {
 }
 
 macro_rules! def_cl_ptr_detour {
-    ($name:ident, $orig:ident, $method:ident) => {
+    ($name:ident, $orig:ident, $method:ident, $is_compute_rs:expr) => {
         unsafe extern "system" fn $name(cl: *mut c_void, ptr: *mut c_void) {
             let vt = unsafe { read_com_vtable(cl) };
             if CAPTURING_ACTIVE.load(Ordering::Acquire) {
                 with_rt_lock(|rt| rt.frame.$method(cl as usize, ptr as usize));
+            }
+            if crate::real_shader_cutover::is_active() {
+                crate::real_shader_cutover::on_cl_set_root_signature(cl as usize, $is_compute_rs);
             }
             let orig_addr = $orig.lookup(vt);
             if orig_addr != 0 {
@@ -1237,8 +1264,8 @@ def_root_table_detour!(detour_cl_set_gfx_table, ORIG_CL_SET_GFX_TABLE, RootBindK
 def_root_table_detour!(detour_cl_set_comp_table, ORIG_CL_SET_COMP_TABLE, RootBindKind::ComputeDescriptorTable);
 def_root_const_detour!(detour_cl_set_gfx_const, ORIG_CL_SET_GFX_CONST, detour_cl_set_gfx_consts, ORIG_CL_SET_GFX_CONSTS, RootBindKind::Graphics32BitConstants);
 def_root_const_detour!(detour_cl_set_comp_const, ORIG_CL_SET_COMP_CONST, detour_cl_set_comp_consts, ORIG_CL_SET_COMP_CONSTS, RootBindKind::Compute32BitConstants);
-def_cl_ptr_detour!(detour_cl_set_compute_root_signature, ORIG_CL_SET_COMP_RS, on_set_compute_root_signature);
-def_cl_ptr_detour!(detour_cl_set_graphics_root_signature, ORIG_CL_SET_GFX_RS, on_set_graphics_root_signature);
+def_cl_ptr_detour!(detour_cl_set_compute_root_signature, ORIG_CL_SET_COMP_RS, on_set_compute_root_signature, true);
+def_cl_ptr_detour!(detour_cl_set_graphics_root_signature, ORIG_CL_SET_GFX_RS, on_set_graphics_root_signature, false);
 def_cl_dispatch_detour!(detour_cl_dispatch, ORIG_CL_DISPATCH, DrawOpKind::Dispatch);
 def_cl_dispatch_detour!(detour_cl6_dispatch_mesh, ORIG_CL_DISPATCH_MESH, DrawOpKind::DispatchMesh);
 
@@ -1268,26 +1295,46 @@ unsafe extern "system" fn detour_cl_ia_set_vertex_buffers(cl: *mut c_void, start
             let v = unsafe { *p_views.add(i) };
             *slot = (v.BufferLocation, v.SizeInBytes, v.StrideInBytes);
         }
-        let mut res_ptrs = [0usize; 32];
-        let mut res_n = 0usize;
+        let mut vb_binds: [(u32, usize, u64, u64, u32); 32] = [(0, 0, 0, 0, 0); 32];
+        let mut vb_n = 0usize;
         with_rt_lock(|rt| {
             let store = &rt.store;
             if cap {
                 rt.frame.on_ia_set_vertex_buffers(store, cl as usize, start_slot, &views[..count]);
             }
             if cut {
-                for &(va, _, _) in &views[..count] {
-                    if let Some((r, _)) = store.resources.lookup_by_gpu_va(va) {
-                        if r.ptr != 0 && res_n < res_ptrs.len() {
-                            res_ptrs[res_n] = r.ptr;
-                            res_n += 1;
+                for (i, &(va, size_bytes, stride_bytes)) in views[..count].iter().enumerate() {
+                    let slot = start_slot.saturating_add(i as u32);
+                    if va == 0 && size_bytes == 0 {
+                        if vb_n < vb_binds.len() {
+                            vb_binds[vb_n] = (slot, 0, 0, 0, 0);
+                            vb_n += 1;
+                        }
+                        continue;
+                    }
+                    if let Some((r, off)) = store.resources.lookup_by_gpu_va(va) {
+                        if r.ptr != 0 && vb_n < vb_binds.len() {
+                            let sz = if size_bytes > 0 {
+                                u64::from(size_bytes)
+                            } else {
+                                r.width.saturating_sub(off)
+                            };
+                            vb_binds[vb_n] = (slot, r.ptr, off, sz, stride_bytes);
+                            vb_n += 1;
                         }
                     }
                 }
             }
         });
-        for &ptr in &res_ptrs[..res_n] {
-            crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, ptr);
+        for &(slot, ptr, off, sz, stride) in &vb_binds[..vb_n] {
+            crate::real_shader_cutover::on_cl_set_vertex_buffer(
+                cl as usize,
+                slot,
+                ptr,
+                off,
+                sz,
+                stride,
+            );
         }
     }
     let orig_addr = ORIG_CL_IA_SET_VB.lookup(vt);
@@ -1306,22 +1353,40 @@ unsafe extern "system" fn detour_cl_ia_set_index_buffer(cl: *mut c_void, p_view:
             let v = unsafe { *p_view };
             (v.BufferLocation, v.SizeInBytes, v.Format.0 as u32)
         });
-        let mut res_ptr = 0usize;
+        let mut ib_bind: Option<crate::real_shader_cutover::BoundIndexBuffer> = None;
+        let mut ib_clear = false;
         with_rt_lock(|rt| {
             let store = &rt.store;
             if cap {
                 rt.frame.on_ia_set_index_buffer(store, cl as usize, view);
             }
             if cut {
-                if let Some((va, _, _)) = view {
-                    if let Some((r, _)) = store.resources.lookup_by_gpu_va(va) {
-                        res_ptr = r.ptr;
+                match view {
+                    Some((va, size_bytes, dxgi_fmt)) if va != 0 || size_bytes != 0 => {
+                        if let Some((r, off)) = store.resources.lookup_by_gpu_va(va) {
+                            if r.ptr != 0 {
+                                let sz = if size_bytes > 0 {
+                                    u64::from(size_bytes)
+                                } else {
+                                    r.width.saturating_sub(off)
+                                };
+                                ib_bind = Some(crate::real_shader_cutover::BoundIndexBuffer {
+                                    resource_ptr: r.ptr,
+                                    byte_offset: off,
+                                    size_bytes: sz,
+                                    dxgi_format: dxgi_fmt,
+                                });
+                            }
+                        }
+                    }
+                    _ => {
+                        ib_clear = true;
                     }
                 }
             }
         });
-        if res_ptr != 0 {
-            crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, res_ptr);
+        if ib_clear || ib_bind.is_some() {
+            crate::real_shader_cutover::on_cl_set_index_buffer(cl as usize, ib_bind);
         }
     }
     let orig_addr = ORIG_CL_IA_SET_IB.lookup(vt);

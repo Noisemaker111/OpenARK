@@ -111,6 +111,12 @@ pub struct VkDeviceContext {
     /// `true` when `VK_EXT_robustness2` was advertised and enabled (`robustBufferAccess2`,
     /// `robustImageAccess2`, and/or `nullDescriptor`).
     pub robustness2_enabled: bool,
+    /// `true` when `VK_KHR_external_memory_win32` was advertised and enabled on the logical device.
+    pub has_external_memory_win32: bool,
+    /// `true` when `VK_KHR_external_semaphore_win32` was advertised and enabled on the logical device.
+    pub has_external_semaphore_win32: bool,
+    /// Windows adapter LUID reported by `VkPhysicalDeviceIDProperties::deviceLUID` when valid.
+    pub adapter_luid: Option<[u8; 8]>,
 }
 
 impl VkDeviceContext {
@@ -184,21 +190,37 @@ impl VkDeviceContext {
             chosen.ok_or(DeviceError::NoSuitableDevice)?;
 
         let mut vk11_props = vk::PhysicalDeviceVulkan11Properties::default();
-        let mut props2 = vk::PhysicalDeviceProperties2::default().push_next(&mut vk11_props);
+        let mut id_props = vk::PhysicalDeviceIDProperties::default();
+        let mut props2 = vk::PhysicalDeviceProperties2::default()
+            .push_next(&mut vk11_props)
+            .push_next(&mut id_props);
         unsafe {
             instance.get_physical_device_properties2(physical_device, &mut props2);
         }
         let identity =
             DriverIdentity::from_vk_props(&props, vk11_props.subgroup_size, ts_valid_bits);
+        let adapter_luid = if id_props.device_luid_valid == vk::TRUE
+            && id_props.device_luid.iter().any(|&b| b != 0)
+        {
+            Some(id_props.device_luid)
+        } else {
+            None
+        };
 
         let is_cpu_device = props.device_type == vk::PhysicalDeviceType::CPU;
 
-        // Query device extensions so we can enable `VK_EXT_robustness2` when advertised.
+        // Query device extensions so we enable `VK_EXT_robustness2` and Win32 external memory/semaphore
+        // extensions when advertised by the physical device.
         let dev_exts = unsafe { instance.enumerate_device_extension_properties(physical_device) }
             .unwrap_or_default();
-        let has_robustness2_ext = dev_exts.iter().any(|e| unsafe {
-            CStr::from_ptr(e.extension_name.as_ptr()) == ash::ext::robustness2::NAME
-        });
+        let has_ext = |needle: &CStr| {
+            dev_exts
+                .iter()
+                .any(|e| unsafe { CStr::from_ptr(e.extension_name.as_ptr()) == needle })
+        };
+        let has_robustness2_ext = has_ext(ash::ext::robustness2::NAME);
+        let has_external_memory_win32 = has_ext(ash::khr::external_memory_win32::NAME);
+        let has_external_semaphore_win32 = has_ext(ash::khr::external_semaphore_win32::NAME);
 
         // Query supported Vulkan 1.0 + 1.1 + 1.2 + 1.3 (+ optional VK_EXT_robustness2) features
         // before enabling all supported SM 6.6 shader capabilities & GPU robustness guards.
@@ -445,6 +467,12 @@ impl VkDeviceContext {
             enabled_ext_ptrs.push(ash::ext::robustness2::NAME.as_ptr());
             feats2 = feats2.push_next(&mut rob2_feats);
         }
+        if has_external_memory_win32 {
+            enabled_ext_ptrs.push(ash::khr::external_memory_win32::NAME.as_ptr());
+        }
+        if has_external_semaphore_win32 {
+            enabled_ext_ptrs.push(ash::khr::external_semaphore_win32::NAME.as_ptr());
+        }
 
         let priorities = [1.0f32];
         let queue_info = vk::DeviceQueueCreateInfo::default()
@@ -494,6 +522,9 @@ impl VkDeviceContext {
             robust_buffer_access,
             robust_image_access,
             robustness2_enabled,
+            has_external_memory_win32,
+            has_external_semaphore_win32,
+            adapter_luid,
         })
     }
 
@@ -923,6 +954,98 @@ impl VkDeviceContext {
             self.device.destroy_image(img.image, None);
             self.device.free_memory(img.memory, None);
         }
+    }
+
+    /// Reads back mip 0 of a 2D color image into tightly packed host bytes via a staging buffer,
+    /// restoring `current_layout` after the copy.
+    pub fn read_image_bytes(
+        &self,
+        image: vk::Image,
+        format: vk::Format,
+        width: u32,
+        height: u32,
+        current_layout: vk::ImageLayout,
+    ) -> Result<Vec<u8>, DeviceError> {
+        let bpp = format_bytes_per_pixel(format).ok_or_else(|| {
+            DeviceError::InvalidTexture(format!("unsupported readback format {format:?}"))
+        })?;
+        let byte_len = (width as usize) * (height as usize) * bpp;
+        let staging = self.create_host_buffer(
+            byte_len as vk::DeviceSize,
+            vk::BufferUsageFlags::TRANSFER_DST,
+        )?;
+        let range = vk::ImageSubresourceRange {
+            aspect_mask: vk::ImageAspectFlags::COLOR,
+            base_mip_level: 0,
+            level_count: 1,
+            base_array_layer: 0,
+            layer_count: 1,
+        };
+        let copy_res = self.submit_one_shot(|cmd| {
+            if current_layout != vk::ImageLayout::TRANSFER_SRC_OPTIMAL {
+                cmd_transition_image(
+                    &self.device,
+                    cmd,
+                    image,
+                    range,
+                    current_layout,
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    vk::AccessFlags::MEMORY_WRITE,
+                    vk::AccessFlags::TRANSFER_READ,
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                    vk::PipelineStageFlags::TRANSFER,
+                );
+            }
+            let region = vk::BufferImageCopy {
+                buffer_offset: 0,
+                buffer_row_length: 0,
+                buffer_image_height: 0,
+                image_subresource: vk::ImageSubresourceLayers {
+                    aspect_mask: vk::ImageAspectFlags::COLOR,
+                    mip_level: 0,
+                    base_array_layer: 0,
+                    layer_count: 1,
+                },
+                image_offset: vk::Offset3D::default(),
+                image_extent: vk::Extent3D {
+                    width,
+                    height,
+                    depth: 1,
+                },
+            };
+            unsafe {
+                self.device.cmd_copy_image_to_buffer(
+                    cmd,
+                    image,
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    staging.buffer,
+                    &[region],
+                );
+            }
+            if current_layout != vk::ImageLayout::TRANSFER_SRC_OPTIMAL
+                && current_layout != vk::ImageLayout::UNDEFINED
+            {
+                cmd_transition_image(
+                    &self.device,
+                    cmd,
+                    image,
+                    range,
+                    vk::ImageLayout::TRANSFER_SRC_OPTIMAL,
+                    current_layout,
+                    vk::AccessFlags::TRANSFER_READ,
+                    vk::AccessFlags::MEMORY_READ | vk::AccessFlags::MEMORY_WRITE,
+                    vk::PipelineStageFlags::TRANSFER,
+                    vk::PipelineStageFlags::ALL_COMMANDS,
+                );
+            }
+            Ok(())
+        });
+        let read_res = match copy_res {
+            Ok(()) => self.read_buffer_bytes(&staging, byte_len),
+            Err(e) => Err(e),
+        };
+        self.destroy_buffer(staging);
+        read_res
     }
 
     /// Create a real Vulkan `VkSampler` from a full per-slot `SamplerSpec`.

@@ -1597,6 +1597,7 @@ mod tests {
                 sample_quality: 0,
                 flags: 1,
                 heap_type: Some(1),
+                heap_flags: 0,
                 gpu_va_start: None,
                 gpu_va_size: None,
             })
@@ -1617,6 +1618,7 @@ mod tests {
                 sample_quality: 0,
                 flags: 1,
                 heap_type: Some(1),
+                heap_flags: 0,
                 gpu_va_start: None,
                 gpu_va_size: None,
             })

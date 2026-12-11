@@ -9,6 +9,8 @@ pub const MAX_TRACKED_RESOURCES: usize = 65_536;
 pub const MAX_TRACKED_SAMPLERS: usize = 4_096;
 /// Hard safety cap on recorded root bindings per pass in `manifest.json`.
 pub const MAX_PASS_ROOT_BINDINGS: usize = 128;
+/// `D3D12_HEAP_FLAG_SHARED` (`0x1`) bit required for zero-copy `ID3D12Device::CreateSharedHandle`.
+pub const D3D12_HEAP_FLAG_SHARED_BIT: u32 = 0x1;
 
 // =============================================================================
 // 1. Pass Filter (`ASA_CAPTURE_PASS_FILTER`)
@@ -141,8 +143,19 @@ pub struct ResourceDescRecord {
     pub sample_quality: u32,
     pub flags: u32,
     pub heap_type: Option<u32>,
+    /// Raw `D3D12_HEAP_FLAGS` captured at creation or via `ID3D12Resource::GetHeapProperties`.
+    pub heap_flags: u32,
     pub gpu_va_start: Option<u64>,
     pub gpu_va_size: Option<u64>,
+}
+
+impl ResourceDescRecord {
+    /// Returns `true` when the resource was allocated with `D3D12_HEAP_FLAG_SHARED` and is
+    /// eligible for zero-copy Win32 NT handle export via `ID3D12Device::CreateSharedHandle`.
+    #[inline]
+    pub const fn is_shared(&self) -> bool {
+        (self.heap_flags & D3D12_HEAP_FLAG_SHARED_BIT) != 0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -530,6 +543,9 @@ impl ResourceRegistry {
                         existing.origin = rec.origin;
                         existing.heap_type = rec.heap_type;
                     }
+                    if rec.heap_flags != 0 {
+                        existing.heap_flags |= rec.heap_flags;
+                    }
                     if existing.gpu_va_start.is_none() && rec.gpu_va_start.is_some() {
                         existing.gpu_va_start = rec.gpu_va_start;
                         existing.gpu_va_size = rec.gpu_va_size;
@@ -651,10 +667,11 @@ pub(crate) mod win_res {
     use std::ffi::c_void;
 
     use windows::Win32::Graphics::Direct3D12::{
-        D3D12_CONSTANT_BUFFER_VIEW_DESC, D3D12_DEPTH_STENCIL_VIEW_DESC,
+        D3D12_CONSTANT_BUFFER_VIEW_DESC, D3D12_DEPTH_STENCIL_VIEW_DESC, D3D12_HEAP_FLAGS,
         D3D12_RENDER_TARGET_VIEW_DESC, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER,
         D3D12_RTV_DIMENSION_TEXTURE2D, D3D12_RTV_DIMENSION_TEXTURE2DARRAY, D3D12_SAMPLER_DESC,
-        D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_UNORDERED_ACCESS_VIEW_DESC, ID3D12Resource,
+        D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_UNORDERED_ACCESS_VIEW_DESC, ID3D12Heap,
+        ID3D12Resource,
     };
     use windows_core::{IUnknown, Interface};
 
@@ -668,6 +685,7 @@ pub(crate) mod win_res {
         origin: ResourceOrigin,
         desc: &D3D12_RESOURCE_DESC,
         heap_type: Option<u32>,
+        heap_flags: u32,
         gpu_va: Option<u64>,
     ) -> ResourceDescRecord {
         let dim = ResourceDimension::from_d3d12(desc.Dimension.0);
@@ -690,9 +708,22 @@ pub(crate) mod win_res {
             sample_quality: desc.SampleDesc.Quality,
             flags: desc.Flags.0 as u32,
             heap_type,
+            heap_flags,
             gpu_va_start: gpu_va,
             gpu_va_size: va_size,
         }
+    }
+
+    /// Queries `ID3D12Heap::GetDesc().Flags` for placed resources (`0` if unavailable).
+    pub(crate) unsafe fn query_heap_flags(p_heap: *mut c_void) -> u32 {
+        if (p_heap as usize) < 0x1_0000 {
+            return 0;
+        }
+        let borrowed = core::mem::ManuallyDrop::new(unsafe { IUnknown::from_raw(p_heap) });
+        let Ok(heap) = borrowed.cast::<ID3D12Heap>() else {
+            return 0;
+        };
+        unsafe { heap.GetDesc().Flags.0 as u32 }
     }
 
     /// Queries `GetGPUVirtualAddress()` for buffers only (D3D12 forbids calling it on textures).
@@ -729,6 +760,12 @@ pub(crate) mod win_res {
             return None;
         };
         let desc = unsafe { res.GetDesc() };
+        let mut heap_flags_out = D3D12_HEAP_FLAGS(0);
+        let heap_flags = if unsafe { res.GetHeapProperties(None, Some(&mut heap_flags_out)) }.is_ok() {
+            heap_flags_out.0 as u32
+        } else {
+            0
+        };
         let gpu_va = if desc.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER {
             let va = unsafe { res.GetGPUVirtualAddress() };
             (va != 0).then_some(va)
@@ -740,6 +777,7 @@ pub(crate) mod win_res {
             ResourceOrigin::ObservedView,
             &desc,
             None,
+            heap_flags,
             gpu_va,
         );
         registry.register_resource(rec)
@@ -957,6 +995,7 @@ mod tests {
                 sample_quality: 0,
                 flags: 1, // ALLOW_RENDER_TARGET
                 heap_type: Some(1),
+                heap_flags: 0,
                 gpu_va_start: None,
                 gpu_va_size: None,
             })
@@ -978,6 +1017,7 @@ mod tests {
                 sample_quality: 0,
                 flags: 0,
                 heap_type: None,
+                heap_flags: 0,
                 gpu_va_start: Some(0x8000_0000),
                 gpu_va_size: Some(65_536),
             })
@@ -1066,6 +1106,7 @@ mod tests {
                 sample_quality: 0,
                 flags: 0,
                 heap_type: Some(2),
+                heap_flags: 0,
                 gpu_va_start: Some(0x9000_0000),
                 gpu_va_size: Some(4096),
             })
@@ -1085,6 +1126,7 @@ mod tests {
                 sample_quality: 0,
                 flags: 0,
                 heap_type: None,
+                heap_flags: 0,
                 gpu_va_start: Some(0xA000_0000),
                 gpu_va_size: Some(8192),
             })
