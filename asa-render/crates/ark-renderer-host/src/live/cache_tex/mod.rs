@@ -24,18 +24,24 @@ use super::MAX_TEXTURE_DIM;
 pub(super) use classify::is_cut_surface_material_name;
 pub(super) use classify::is_foliage_keyword;
 pub(super) use classify::is_volume_or_sky_name;
+#[cfg(test)]
 pub(super) use classify::{
     is_tileable_world_aligned_rock_material, is_warm_island_rock_material, maybe_calibrate_neutral_rock_tint,
     WARM_ISLAND_SANDSTONE_TINT,
 };
 #[allow(unused_imports)]
 pub(super) use decode::map_albedo_pixel_format_for_dims;
-pub(super) use decode::{map_albedo_pixel_format, map_linear_normal_pixel_format, map_linear_orm_pixel_format};
+pub(super) use decode::map_albedo_pixel_format;
+#[cfg(test)]
+pub(super) use decode::{map_linear_normal_pixel_format, map_linear_orm_pixel_format};
+#[cfg(test)]
 pub(super) use recover::{
     apply_sibling_wood_pbr_inheritance, is_non_pbr_placeholder_texture, recover_material_pbr_channels,
     RecoveredMaterialExtras,
 };
-pub(super) use shading::{build_instance_shading, translate_resolved_material, MaterialBridgeChannels};
+pub(super) use shading::{build_instance_shading, MaterialBridgeChannels};
+#[cfg(test)]
+pub(super) use shading::translate_resolved_material;
 
 /// Target maximum decoded dimension for high-res resident Virtual Textures & hero albedo maps
 /// (upgrades from coarse `64x64`/`128x128` mip-tails to crisp `512x512`/`1024x1024` tiles).

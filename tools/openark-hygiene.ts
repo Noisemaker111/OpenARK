@@ -29,7 +29,13 @@ export const BANNED_DOC_PHRASES = [
 export const HYGIENE_ENFORCED_DIRS = [
   "asa-render/crates/ark-ue-bridge/src/live_mesh/nanite",
   "asa-render/crates/ark-ue-bridge/src/live_mesh/landscape",
+  "asa-render/crates/ark-ue-bridge/src/live_mesh/iostore_bulk",
+  "asa-render/crates/ark-ue-bridge/src/live_mesh/material_vt",
+  "asa-render/crates/ark-ue-bridge/src/live_scene",
   "asa-render/crates/ark-renderer-host/src/live/cache_tex",
+  "asa-render/crates/ark-renderer-host/src/live/cache_mesh",
+  "asa-render/crates/ark-vk-renderer/src/live/resources",
+  "asa-render/client/crates/asa-client-prof/prove-renderer",
 ] as const;
 
 export const HYGIENE_ENFORCED_FILES = [
