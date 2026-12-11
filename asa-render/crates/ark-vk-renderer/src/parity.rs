@@ -1,5 +1,6 @@
 //! Deterministic byte-level visual parity verifier (`SSIM`, `CIELAB ΔE`, `Laplacian HF` texture sharpness,
-//! `Sobel` structural edge correlation, contrast/luma/chroma drift, and worst-64×64 tile localization).
+//! `Sobel` structural edge correlation, contrast/luma/chroma drift, shift-invariant color-histogram
+//! similarity, and worst-64×64 tile localization).
 //!
 //! Rayon-parallelized over rows, regions, and 64×64 tiles with precomputed `RefParityCache` (~15 ms on 1080p!).
 //! Replaces subjective PNG eyeballing with objective, reproducible byte math directly over RGBA buffers.
@@ -39,6 +40,9 @@ pub struct RegionParity {
     pub contrast_ratio: f64,
     pub luma_delta: f64,
     pub chroma_ratio: f64,
+    /// Shift-invariant color-palette similarity: `1.0 - Jensen-Shannon divergence` (bits, `0.0..=1.0`)
+    /// between soft 4×4×4 RGB histograms. `1.0` = identical palette (any pixel permutation / cloud drift).
+    pub hist_sim: f64,
     pub mae_rgb: f64,
     pub score_100: f64,
     pub diagnosis: &'static str,
@@ -144,19 +148,83 @@ fn classify_diagnosis(
     }
 }
 
+/// Soft (triangular-kernel) 4-bins-per-channel RGB histogram: 64 bins total.
+/// Splatting each channel onto its two neighbouring bins keeps `hist_sim` smooth under small
+/// color/exposure drift instead of jumping at hard bin edges, while a pixel permutation
+/// (drifting clouds, swaying fronds) leaves the distribution exactly unchanged.
+const HIST_BINS_PER_CHANNEL: usize = 4;
+const HIST_BINS: usize = HIST_BINS_PER_CHANNEL * HIST_BINS_PER_CHANNEL * HIST_BINS_PER_CHANNEL;
+
+#[inline]
+fn hist_axis(v: u8) -> [(usize, f64); 2] {
+    let x = f64::from(v) / 255.0 * (HIST_BINS_PER_CHANNEL - 1) as f64;
+    let lo = (x.floor() as usize).min(HIST_BINS_PER_CHANNEL - 2);
+    let frac = (x - lo as f64).clamp(0.0, 1.0);
+    [(lo, 1.0 - frac), (lo + 1, frac)]
+}
+
+#[inline]
+fn hist_splat(hist: &mut [f64; HIST_BINS], r: u8, g: u8, b: u8) {
+    for (ri, rw) in hist_axis(r) {
+        for (gi, gw) in hist_axis(g) {
+            for (bi, bw) in hist_axis(b) {
+                hist[(ri * HIST_BINS_PER_CHANNEL + gi) * HIST_BINS_PER_CHANNEL + bi] +=
+                    rw * gw * bw;
+            }
+        }
+    }
+}
+
+/// Palette similarity `1.0 - JSD(p || q)` (Jensen-Shannon divergence in bits, `0.0..=1.0`).
+/// Identical palettes score exactly `1.0`; disjoint palettes approach `0.0`.
+/// Shift-invariant by construction: only the color multiset matters, never pixel positions.
+fn histogram_similarity(got: &[f64; HIST_BINS], refer: &[f64; HIST_BINS]) -> f64 {
+    let got_total: f64 = got.iter().sum();
+    let ref_total: f64 = refer.iter().sum();
+    if got_total <= 0.0 || ref_total <= 0.0 {
+        return if got_total <= 0.0 && ref_total <= 0.0 { 1.0 } else { 0.0 };
+    }
+    let mut jsd = 0.0f64;
+    for i in 0..HIST_BINS {
+        let p = got[i] / got_total;
+        let q = refer[i] / ref_total;
+        let m = 0.5 * (p + q);
+        if p > 0.0 {
+            jsd += 0.5 * p * (p / m).log2();
+        }
+        if q > 0.0 {
+            jsd += 0.5 * q * (q / m).log2();
+        }
+    }
+    (1.0 - jsd).clamp(0.0, 1.0)
+}
+
 fn composite_score(
     ssim: f64,
     delta_e: f64,
     hf_ratio: f64,
     edge_corr: f64,
     contrast_ratio: f64,
+    luma_delta: f64,
+    chroma_ratio: f64,
+    hist_sim: f64,
 ) -> f64 {
     let s_ssim = ssim.clamp(0.0, 1.0);
     let s_de = (1.0 - (delta_e / 45.0)).clamp(0.0, 1.0);
     let s_hf = (1.0 - (hf_ratio.max(0.05).ln().abs() / 1.2)).clamp(0.0, 1.0);
     let s_edge = edge_corr.clamp(0.0, 1.0);
     let s_con = (1.0 - (contrast_ratio.max(0.05).ln().abs() / 0.9)).clamp(0.0, 1.0);
-    (0.35 * s_ssim + 0.25 * s_de + 0.18 * s_hf + 0.14 * s_edge + 0.08 * s_con) * 100.0
+    // Exposure and saturation were previously measured (`luma_delta` / `chroma_ratio`) but weighted
+    // at exactly `0.00`, so grey-ing out warm sandstone or darkening by -60 luma barely moved the score.
+    let s_luma = (1.0 - (luma_delta.abs() / 64.0)).clamp(0.0, 1.0);
+    let s_chroma = (1.0 - (chroma_ratio.max(0.05).ln().abs() / 0.85)).clamp(0.0, 1.0);
+    // Shift-invariant palette term: only 0.28 of the score is pixel-position-locked (`s_ssim` +
+    // `s_edge`, down from 0.49), so drifting clouds / swaying fronds cannot collapse a
+    // palette-matched sky, while `s_hist` still catches a wrong-but-aligned palette.
+    let s_hist = hist_sim.clamp(0.0, 1.0);
+    (0.20 * s_ssim + 0.18 * s_de + 0.10 * s_hf + 0.08 * s_edge + 0.06 * s_con + 0.12 * s_luma +
+        0.12 * s_chroma + 0.14 * s_hist) *
+        100.0
 }
 
 fn compute_luma_plane_par(rgba: &[u8], n: usize) -> Vec<f32> {
@@ -280,6 +348,7 @@ fn eval_rect(
             contrast_ratio: 0.0,
             luma_delta: 0.0,
             chroma_ratio: 0.0,
+            hist_sim: 0.0,
             mae_rgb: 255.0,
             score_100: 0.0,
             diagnosis: "EMPTY_REGION",
@@ -303,6 +372,8 @@ fn eval_rect(
     let mut gs_rs = 0.0f64;
     let mut glap_sq = 0.0f64;
     let mut rlap_sq = 0.0f64;
+    let mut got_hist = [0.0f64; HIST_BINS];
+    let mut ref_hist = [0.0f64; HIST_BINS];
 
     let ref_rgba = &ref_cache.rgba;
     let ref_luma = &ref_cache.luma;
@@ -329,6 +400,8 @@ fn eval_rect(
                 + f64::from((gg as i32 - rg as i32).abs())
                 + f64::from((gb as i32 - rb as i32).abs()))
                 / 3.0;
+            hist_splat(&mut got_hist, gr, gg, gb);
+            hist_splat(&mut ref_hist, rr, rg, rb);
 
             let [l1, a1, b1] = rgb_to_lab_f32(gr, gg, gb, lut);
             let [l2, a2, b2] = ref_lab[idx];
@@ -458,8 +531,11 @@ fn eval_rect(
     let delta_e = de_sum / n;
     let mae_rgb = mae_sum / n;
     let luma_delta = mean_gl - mean_rl;
+    let hist_sim = histogram_similarity(&got_hist, &ref_hist);
     let diagnosis = classify_diagnosis(ssim, delta_e, hf_ratio, edge_corr, luma_delta, contrast_ratio);
-    let score_100 = composite_score(ssim, delta_e, hf_ratio, edge_corr, contrast_ratio);
+    let score_100 = composite_score(
+        ssim, delta_e, hf_ratio, edge_corr, contrast_ratio, luma_delta, chroma_ratio, hist_sim,
+    );
 
     RegionParity {
         name,
@@ -470,6 +546,7 @@ fn eval_rect(
         contrast_ratio,
         luma_delta,
         chroma_ratio,
+        hist_sim,
         mae_rgb,
         score_100,
         diagnosis,
@@ -670,7 +747,7 @@ impl ParityReport {
             }
             let _ = write!(
                 s,
-                "{{\"name\":\"{}\",\"score_100\":{:.2},\"ssim\":{:.4},\"delta_e\":{:.2},\"hf_ratio\":{:.3},\"edge_corr\":{:.4},\"contrast_ratio\":{:.3},\"luma_delta\":{:.2},\"chroma_ratio\":{:.3},\"mae_rgb\":{:.2},\"diagnosis\":\"{}\"}}",
+                "{{\"name\":\"{}\",\"score_100\":{:.2},\"ssim\":{:.4},\"delta_e\":{:.2},\"hf_ratio\":{:.3},\"edge_corr\":{:.4},\"contrast_ratio\":{:.3},\"luma_delta\":{:.2},\"chroma_ratio\":{:.3},\"hist_sim\":{:.4},\"mae_rgb\":{:.2},\"diagnosis\":\"{}\"}}",
                 r.name,
                 r.score_100,
                 r.ssim,
@@ -680,6 +757,7 @@ impl ParityReport {
                 r.contrast_ratio,
                 r.luma_delta,
                 r.chroma_ratio,
+                r.hist_sim,
                 r.mae_rgb,
                 r.diagnosis
             );
@@ -928,6 +1006,64 @@ mod tests {
         img
     }
 
+    /// Warm, saturated, textured image (channels well separated, every channel `> 60` so a
+    /// `-60` luma darkening never clamps) for the scoring property tests below.
+    fn make_colorful_image(w: u32, h: u32) -> Vec<u8> {
+        let mut img = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let detail = ((((x * 37) ^ (y * 73)) & 31) as i32) * 3 - 45;
+                let r = (175 + (x as i32 * 40) / w as i32 + detail).clamp(0, 255) as u8;
+                let g = (115 + (y as i32 * 70) / h as i32 + detail / 2).clamp(0, 255) as u8;
+                let b =
+                    (95 + ((x + y) as i32 * 30) / (w + h) as i32 + detail / 3).clamp(0, 255) as u8;
+                let i = ((y * w + x) * 4) as usize;
+                img[i] = r;
+                img[i + 1] = g;
+                img[i + 2] = b;
+                img[i + 3] = 255;
+            }
+        }
+        img
+    }
+
+    /// Smooth blue-sky / white-cloud blobs. `shift_x` wrap-shifts the SOURCE sampling, i.e. a pure
+    /// pixel permutation (identical palette, displaced clouds). `wrong_palette` keeps the exact
+    /// same cloud geometry aligned but swaps in a magenta/orange palette.
+    fn make_cloud_sky(w: u32, h: u32, shift_x: i32, wrong_palette: bool) -> Vec<u8> {
+        const CENTERS: [(f32, f32, f32); 4] =
+            [(16.0, 14.0, 13.0), (42.0, 26.0, 11.0), (24.0, 46.0, 12.0), (52.0, 50.0, 9.0)];
+        let (sky, cloud) = if wrong_palette {
+            ([222.0, 92.0, 52.0], [246.0, 214.0, 78.0])
+        } else {
+            ([64.0, 128.0, 218.0], [242.0, 246.0, 250.0])
+        };
+        let mut img = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let sx = (x as i32 + shift_x).rem_euclid(w as i32);
+                let mut c = 0.0f32;
+                for &(cx, cy, cr) in &CENTERS {
+                    let d = ((sx as f32 - cx).powi(2) + (y as f32 - cy).powi(2)).sqrt();
+                    let t = (1.0 - d / cr).clamp(0.0, 1.0);
+                    c = c.max(t * t * (3.0 - 2.0 * t));
+                }
+                let detail = ((((sx as u32 * 29) ^ (y * 41)) & 15) as i32 - 7) as f32;
+                let i = ((y * w + x) * 4) as usize;
+                for ch in 0..3 {
+                    img[i + ch] =
+                        (sky[ch] + (cloud[ch] - sky[ch]) * c + detail).clamp(0.0, 255.0) as u8;
+                }
+                img[i + 3] = 255;
+            }
+        }
+        img
+    }
+
+    fn overall_score(got: &[u8], refer: &[u8]) -> RegionParity {
+        analyze_parity(64, 64, got, refer, &ISLAND_REGIONS[..1]).overall().unwrap().clone()
+    }
+
     #[test]
     fn identical_images_score_perfect_parity() {
         let img = make_textured_image(64, 64, 0, false, 0);
@@ -984,6 +1120,121 @@ mod tests {
             hm_diff[0] > 150,
             "expected hot ΔE heatmap pixel on shifted image, got {:?}",
             hm_diff
+        );
+    }
+
+    #[test]
+    fn identical_image_scores_100() {
+        let img = make_colorful_image(64, 64);
+        let all = overall_score(&img, &img);
+        assert!((all.score_100 - 100.0).abs() < 1e-4, "identical scored {}", all.score_100);
+        assert!((all.hist_sim - 1.0).abs() < 1e-9, "identical hist_sim {}", all.hist_sim);
+        assert!((all.luma_delta).abs() < 1e-9);
+        assert!((all.chroma_ratio - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn desaturating_to_grey_strictly_drops_score_by_at_least_12pp() {
+        let refer = make_colorful_image(64, 64);
+        let mut grey = refer.clone();
+        for px in grey.chunks_exact_mut(4) {
+            let luma =
+                (0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2])).round() as u8;
+            px[0] = luma;
+            px[1] = luma;
+            px[2] = luma;
+        }
+        let identical = overall_score(&refer, &refer);
+        let desat = overall_score(&grey, &refer);
+        assert!(desat.chroma_ratio < 0.15, "grey chroma_ratio {}", desat.chroma_ratio);
+        assert!(
+            identical.score_100 - desat.score_100 >= 12.0,
+            "desaturation drop {:.2}pp < 12pp (identical={:.2} desat={:.2} chroma={:.3} hist_sim={:.3} dE={:.1})",
+            identical.score_100 - desat.score_100,
+            identical.score_100,
+            desat.score_100,
+            desat.chroma_ratio,
+            desat.hist_sim,
+            desat.delta_e
+        );
+    }
+
+    #[test]
+    fn darkening_luma_by_60_strictly_drops_score_by_at_least_15pp() {
+        let refer = make_colorful_image(64, 64);
+        let mut dark = refer.clone();
+        for px in dark.chunks_exact_mut(4) {
+            for ch in px[..3].iter_mut() {
+                *ch = ch.saturating_sub(60);
+            }
+        }
+        let identical = overall_score(&refer, &refer);
+        let darkened = overall_score(&dark, &refer);
+        assert!(darkened.luma_delta < -55.0, "expected ~-60 luma_delta, got {}", darkened.luma_delta);
+        assert!(
+            identical.score_100 - darkened.score_100 >= 15.0,
+            "darkening drop {:.2}pp < 15pp (identical={:.2} darkened={:.2} dLuma={:.1} hist_sim={:.3} dE={:.1})",
+            identical.score_100 - darkened.score_100,
+            identical.score_100,
+            darkened.score_100,
+            darkened.luma_delta,
+            darkened.hist_sim,
+            darkened.delta_e
+        );
+    }
+
+    #[test]
+    fn linear_blend_toward_reference_is_monotonically_increasing() {
+        let refer = make_colorful_image(64, 64);
+        // Start far away on every axis the score measures: desaturated and darkened.
+        let mut base = refer.clone();
+        for px in base.chunks_exact_mut(4) {
+            let luma = ((0.299 * f32::from(px[0]) + 0.587 * f32::from(px[1]) + 0.114 * f32::from(px[2]))
+                .round()
+                - 40.0)
+                .clamp(0.0, 255.0) as u8;
+            px[0] = luma;
+            px[1] = luma;
+            px[2] = luma;
+        }
+        let mut scores = Vec::new();
+        for t in [0.0f32, 0.25, 0.5, 0.75, 1.0] {
+            let mut got = base.clone();
+            for ((gpx, bpx), rpx) in
+                got.chunks_exact_mut(4).zip(base.chunks_exact(4)).zip(refer.chunks_exact(4))
+            {
+                for ch in 0..3 {
+                    gpx[ch] =
+                        (f32::from(bpx[ch]) * (1.0 - t) + f32::from(rpx[ch]) * t).round() as u8;
+                }
+            }
+            scores.push(overall_score(&got, &refer).score_100);
+        }
+        for pair in scores.windows(2) {
+            assert!(pair[1] > pair[0], "blend score not strictly increasing: {scores:?}");
+        }
+        assert!((scores[4] - 100.0).abs() < 1e-4, "t=1.0 must be identical: {scores:?}");
+    }
+
+    #[test]
+    fn shifted_clouds_with_matching_palette_outscore_wrong_color_aligned_image() {
+        let refer = make_cloud_sky(64, 64, 0, false);
+        let shifted = make_cloud_sky(64, 64, 4, false);
+        let wrong = make_cloud_sky(64, 64, 0, true);
+        let shifted_parity = overall_score(&shifted, &refer);
+        let wrong_parity = overall_score(&wrong, &refer);
+        assert!(
+            shifted_parity.hist_sim > 0.99,
+            "wrap-shifted palette must be (near-)identical, hist_sim={}",
+            shifted_parity.hist_sim
+        );
+        assert!(
+            shifted_parity.score_100 > wrong_parity.score_100,
+            "palette-matched shifted clouds ({:.2}, hist={:.3}) must outscore wrong-color aligned ({:.2}, hist={:.3})",
+            shifted_parity.score_100,
+            shifted_parity.hist_sim,
+            wrong_parity.score_100,
+            wrong_parity.hist_sim
         );
     }
 }
