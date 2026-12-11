@@ -347,7 +347,7 @@ pub struct LiveFrameUniform {
     pub fog_inscatter_falloff: [f32; 4],
     /// `[fog_start_distance_cm, cloud_bottom_m, cloud_top_m, cloud_coverage]`.
     pub fog_start_cloud_bounds: [f32; 4],
-    /// `[exposure_ev100, bloom_intensity, ao_intensity, 0.0]`.
+    /// `[exposure_ev100, bloom_intensity, ao_intensity, fog_origin_rel_z]`.
     pub post_params: [f32; 4],
 }
 
@@ -452,7 +452,11 @@ pub fn build_live_frame_uniform(
             resolved.exposure_ev100,
             resolved.bloom_intensity,
             resolved.ao_intensity,
-            0.0,
+            if packet.water_enabled {
+                safe_water_z.min(0.0)
+            } else {
+                0.0
+            },
         ],
     }
 }
@@ -2795,6 +2799,370 @@ mod tests {
         assert!(
             skel_up > skel_flipped + 25.0,
             "skinned vertex tangent TBN in vs_skinned_main must light DirectX -Y bump UP brighter than flipped w=+1 (up={skel_up:.1}, flipped={skel_flipped:.1})"
+        );
+    }
+
+    #[test]
+    fn live_backend_ue5_height_fog_and_daylight_exposure_at_beach_z_minus_14400() {
+        let Ok(mut backend) = LiveBackend::new(128, 128) else {
+            return; // Skip if no Vulkan adapter available.
+        };
+
+        // Reversed-Z camera looking along +Y at z = -14400 cm (exact TheIsland_WP beach altitude).
+        let vp: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let inv_vp = mat4_inverse(&vp).unwrap();
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+
+        // 1. Distant lush-green jungle canopy quad at 150 m (y = 15_000 cm) to prove height fog
+        //    at z = -14400 cm with live UE5 fog_density=0.1, fog_height_falloff=0.118275 does NOT
+        //    explode into a solid white fog wall!
+        const FAR_FOLIAGE_MESH: u64 = 950;
+        const NEAR_SAND_MESH: u64 = 951;
+        let idx = [0u32, 1, 2, 0, 2, 3];
+        let far_quad = [
+            LiveVertex { pos: [-8000.0, 15000.0, -4000.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [8000.0, 15000.0, -4000.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [8000.0, 15000.0, 8000.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [-8000.0, 15000.0, 8000.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+        ];
+        let near_sand = [
+            LiveVertex { pos: [-800.0, 1500.0, -800.0], normal: [0.0, -0.35, 0.937], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [800.0, 1500.0, -800.0], normal: [0.0, -0.35, 0.937], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [800.0, 1500.0, 800.0], normal: [0.0, -0.35, 0.937], uv: [1.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [-800.0, 1500.0, 800.0], normal: [0.0, -0.35, 0.937], uv: [0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+        ];
+        backend.upload_mesh(FAR_FOLIAGE_MESH, &far_quad, &idx);
+        backend.upload_mesh(NEAR_SAND_MESH, &near_sand, &idx);
+
+        // Exact island-bQY4z7 live UE5 lighting/fog/exposure parameters:
+        let live_island_params = LiveFrameParams {
+            sun_intensity: 8.0,
+            sun_color_rgb: [1.0, 1.0, 1.0],
+            sky_intensity: 0.626,
+            sky_zenith_rgb: LiveFrameParams::DEFAULT_SKY_ZENITH_RGB,
+            sky_horizon_rgb: LiveFrameParams::DEFAULT_SKY_HORIZON_RGB,
+            lower_hemisphere_rgb: LiveFrameParams::DEFAULT_LOWER_HEMISPHERE_RGB,
+            fog_density: 0.1,
+            fog_height_falloff: 0.118275,
+            fog_inscattering_rgb: [0.66, 0.78, 0.82],
+            fog_start_distance: 0.0,
+            cloud_bottom_km: 1.2,
+            cloud_height_km: 2.7,
+            exposure_ev100: 0.7794,
+            bloom_intensity: 0.675,
+            ao_intensity: 1.0,
+        };
+        let baseline_params = LiveFrameParams::island_daylight();
+
+        let render_center_rgb = |backend: &mut LiveBackend,
+                                 params: LiveFrameParams,
+                                 mesh_key: u64,
+                                 tint: [f32; 4],
+                                 mat_params: [f32; 4]|
+         -> [f32; 3] {
+            backend.set_frame_params(params);
+            let pkt = LiveFramePacket {
+                view_projection: vp,
+                inv_view_projection: inv_vp,
+                camera_world_z: -14400.0,
+                water_level_rel_z: -55.2,
+                water_enabled: true,
+                time_seconds: 1.0,
+                sun_direction: [0.40, -0.52, 0.75],
+                sun_color: [1.0, 1.0, 1.0],
+                sun_intensity: params.sun_intensity,
+                instances: vec![LiveInstance {
+                    rows: ident,
+                    tint,
+                    material_params: mat_params,
+                }],
+                skinned_instances: Vec::new(),
+                bone_matrices: Vec::new(),
+                lights: Vec::new(),
+                draws: vec![LiveMeshDraw {
+                    mesh_key,
+                    texture_key: 0,
+                    indices: 0..6,
+                    instances: 0..1,
+                    alpha_masked: false,
+                    two_sided: true,
+                    cast_shadow: false,
+                    near_shadow: false,
+                    shadow_only: false,
+                }],
+                skinned_draws: Vec::new(),
+                landscape_draws: Vec::new(),
+            };
+            let rgba = backend.render(&pkt).expect("render fog/exposure test").rgba;
+            let px = (64 * 128 + 64) * 4;
+            [f32::from(rgba[px]), f32::from(rgba[px + 1]), f32::from(rgba[px + 2])]
+        };
+
+        // Check 1: Distant lush green canopy at 150 m under live fog_density=0.1 at z=-14400 cm
+        // must keep green dominance and NOT wash out into a white fog wall!
+        let far_green = render_center_rgb(
+            &mut backend,
+            live_island_params,
+            FAR_FOLIAGE_MESH,
+            [0.08, 0.24, 0.05, 0.0],
+            [0.65, 0.0, 0.4, 0.0],
+        );
+        let far_luma = 0.299 * far_green[0] + 0.587 * far_green[1] + 0.114 * far_green[2];
+        assert!(
+            far_green[1] > far_green[0] + 15.0 && far_green[1] > far_green[2] + 10.0,
+            "150 m foliage at z=-14400 cm must retain green color (no white fog wall), got {far_green:?}"
+        );
+        assert!(
+            far_luma < 185.0,
+            "150 m foliage under fog_density=0.1 at z=-14400 cm must not blow out white (luma={far_luma:.1}, rgb={far_green:?})"
+        );
+
+        // Check 2: Sunlit foreground sand under live UE5 sun=8.0 + AutoExposureBias=+0.7794 + bloom=0.675
+        // must match calibrated daylight contrast (sun=4.0, ev=0.0) instead of 3x overexposure!
+        let sand_live = render_center_rgb(
+            &mut backend,
+            live_island_params,
+            NEAR_SAND_MESH,
+            [0.45, 0.30, 0.16, 0.0],
+            [0.85, 0.0, 0.0, 0.0],
+        );
+        let sand_base = render_center_rgb(
+            &mut backend,
+            baseline_params,
+            NEAR_SAND_MESH,
+            [0.45, 0.30, 0.16, 0.0],
+            [0.85, 0.0, 0.0, 0.0],
+        );
+        let luma_live = 0.299 * sand_live[0] + 0.587 * sand_live[1] + 0.114 * sand_live[2];
+        let luma_base = 0.299 * sand_base[0] + 0.587 * sand_base[1] + 0.114 * sand_base[2];
+        assert!(
+            (luma_live - luma_base).abs() < 32.0 && luma_live < 225.0,
+            "live sun=8.0 + ev=0.7794 daylight exposure must match calibrated baseline without 3x blowout (live={sand_live:?} luma={luma_live:.1}, base={sand_base:?} luma={luma_base:.1})"
+        );
+    }
+
+    #[test]
+    fn live_backend_blend_mode_3_dark_translucent_hotbar_boxes_darken_beach() {
+        let Ok(mut backend) = LiveBackend::new(96, 64) else {
+            return; // Skip if no Vulkan adapter available.
+        };
+
+        // 1. Render a bright sunlit beach quad into `backend.hdr_view` first.
+        let vp: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let inv_vp = mat4_inverse(&vp).unwrap();
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+        ];
+        let beach = [
+            LiveVertex { pos: [-500.0, 500.0, -500.0], normal: [0.0, -0.3, 0.95], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [500.0, 500.0, -500.0], normal: [0.0, -0.3, 0.95], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [500.0, 500.0, 500.0], normal: [0.0, -0.3, 0.95], uv: [1.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            LiveVertex { pos: [-500.0, 500.0, 500.0], normal: [0.0, -0.3, 0.95], uv: [0.0, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+        ];
+        backend.upload_mesh(960, &beach, &[0, 1, 2, 0, 2, 3]);
+        let pkt = LiveFramePacket {
+            view_projection: vp,
+            inv_view_projection: inv_vp,
+            camera_world_z: -14400.0,
+            water_level_rel_z: -160.0,
+            water_enabled: false,
+            time_seconds: 1.0,
+            sun_direction: [0.4, -0.5, 0.76],
+            sun_color: [1.0, 0.95, 0.88],
+            sun_intensity: 4.0,
+            instances: vec![LiveInstance {
+                rows: ident,
+                tint: [0.58, 0.42, 0.24, 0.0],
+                material_params: [0.85, 0.0, 0.0, 0.0],
+            }],
+            skinned_instances: Vec::new(),
+            bone_matrices: Vec::new(),
+            lights: Vec::new(),
+            draws: vec![LiveMeshDraw {
+                mesh_key: 960,
+                texture_key: 0,
+                indices: 0..6,
+                instances: 0..1,
+                alpha_masked: false,
+                two_sided: true,
+                cast_shadow: false,
+                near_shadow: false,
+                shadow_only: false,
+            }],
+            skinned_draws: Vec::new(),
+            landscape_draws: Vec::new(),
+        };
+        let _ = backend.render(&pkt).expect("populate HDR beach target");
+
+        // 2. Build a 96x64 Rgba8Unorm Slate RT cleared to [0,0,0,255] (blend_mode = 3 transmittance):
+        //    - x in [0..32):   untouched background [0, 0, 0, 255]  (transmittance = 1.0)
+        //    - x in [32..64):  dark translucent hotbar slot box [0, 0, 0, 115] (rgb = 0, transmittance = 0.451)
+        //    - x in [64..96):  opaque white hotbar digit [255, 255, 255, 0]    (transmittance = 0.0)
+        let (w, h) = (96u32, 64u32);
+        let mut slate_px = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let off = ((y * w + x) * 4) as usize;
+                if x < 32 {
+                    slate_px[off..off + 4].copy_from_slice(&[0, 0, 0, 255]);
+                } else if x < 64 {
+                    slate_px[off..off + 4].copy_from_slice(&[0, 0, 0, 115]);
+                } else {
+                    slate_px[off..off + 4].copy_from_slice(&[255, 255, 255, 0]);
+                }
+            }
+        }
+        let slate_tex = backend.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test_slate_mode3"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        backend.queue.write_texture(
+            slate_tex.as_image_copy(),
+            &slate_px,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w * 4),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        let slate_view = slate_tex.create_view(&Default::default());
+
+        // 3. Run real `fs_post_composite` pipeline with `blend_mode = 3` and `encode_srgb = true`!
+        let comp_pipe = pipelines::build_post_composite_pipeline(
+            &backend.device,
+            &backend.pipeline_layouts.post_composite,
+            &backend.wgsl_source,
+            wgpu::TextureFormat::Rgba8Unorm,
+        )
+        .expect("build fs_post_composite pipeline");
+        let comp_bg = backend.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("test_post_composite_bg"),
+            layout: &backend.post_composite_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&backend.hdr_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&backend.clamp_sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: backend.frame_uniform.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(&slate_view) },
+            ],
+        });
+        let resolved = LiveFrameParams::island_daylight().resolve(pkt.sun_color, pkt.sun_intensity);
+        let sun_vp = build_sun_ortho_zup(pkt.sun_direction, 10_000.0, 26_000.0);
+        let uniform = build_live_frame_uniform(&pkt, &resolved, pkt.sun_direction, sun_vp, sun_vp, w, h, 3, true);
+        backend.queue.write_buffer(&backend.frame_uniform, 0, bytemuck::bytes_of(&uniform));
+
+        let out_tex = backend.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("test_mode3_out"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let out_view = out_tex.create_view(&Default::default());
+        let mut encoder = backend.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("test_mode3_composite"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &out_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&comp_pipe);
+            pass.set_bind_group(0, &comp_bg, &[]);
+            pass.set_bind_group(1, &backend.water_depth_bg, &[]);
+            pass.set_bind_group(2, &backend.frame_bind_group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        let pitch = (w * 4).div_ceil(256) * 256;
+        let rb = backend.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("test_mode3_rb"),
+            size: u64::from(pitch * h),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            out_tex.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &rb,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(pitch),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        backend.queue.submit([encoder.finish()]);
+        let slice = rb.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        let _ = backend.device.poll(wgpu::PollType::Wait {
+            submission_index: None,
+            timeout: None,
+        });
+        rx.recv().unwrap().expect("map mode3 readback");
+        let mapped = slice.get_mapped_range().expect("mapped mode3 range");
+        let sample_luma = |x: u32, y: u32| -> f32 {
+            let off = (y * pitch + x * 4) as usize;
+            0.299 * f32::from(mapped[off])
+                + 0.587 * f32::from(mapped[off + 1])
+                + 0.114 * f32::from(mapped[off + 2])
+        };
+        let untouched = sample_luma(16, 32);
+        let dark_hotbar = sample_luma(48, 32);
+        let white_digit = sample_luma(80, 32);
+        drop(mapped);
+        rb.unmap();
+
+        assert!(
+            untouched > 100.0,
+            "untouched beach under [0,0,0,1] clear must remain bright (got {untouched:.1})"
+        );
+        let ratio = dark_hotbar / untouched;
+        assert!(
+            (0.38..=0.52).contains(&ratio),
+            "blend_mode=3 dark translucent hotbar box [0,0,0,0.45] must darken beach to ~45% (ratio={ratio:.3}, untouched={untouched:.1}, dark_hotbar={dark_hotbar:.1})"
+        );
+        assert!(
+            white_digit > 245.0,
+            "blend_mode=3 opaque white hotbar digit [1,1,1,0] must remain crisp white (got {white_digit:.1})"
         );
     }
 }

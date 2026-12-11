@@ -464,10 +464,16 @@ fn sky_gradient(ray_dir: vec3f) -> vec3f {
     return sky;
 }
 
+fn effective_sun_intensity(raw_intensity: f32) -> f32 {
+    let r = max(raw_intensity, 0.0);
+    let excess = max(r - 4.0, 0.0);
+    return min(r, 4.0) + excess / (1.0 + excess * 1.10);
+}
+
 fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
-    // Physical UE5 UExponentialHeightFogComponent analytical line integral +
-    // USkyAtmosphereComponent Rayleigh/Mie aerial perspective (keeps foreground <StartDistance crisp,
-    // bathes distant towering landmarks like Obelisks in luminous sky-colored atmospheric scattering).
+    // Physical UE5 UExponentialHeightFogComponent analytical exp2 line integral relative to
+    // camera-relative fog reference plane (`frame.post_params.w`, <= 0.0) + USkyAtmosphereComponent
+    // Rayleigh/Mie aerial perspective. Never evaluates against world Z = 0 when camera is at -14400 cm!
     let dist = length(world_pos);
     let ray_dir = world_pos / max(dist, 1.0);
     let fog_start = max(frame.fog_start_cloud_bounds.x, 0.0);
@@ -476,33 +482,40 @@ fn apply_aerial_fog(color: vec3f, world_pos: vec3f) -> vec3f {
         return color;
     }
 
-    let fog_density = max(frame.sky_horizon_fog.w, 0.0);
+    let raw_fog_density = max(frame.sky_horizon_fog.w, 0.0);
     let fog_falloff = max(frame.fog_inscatter_falloff.w, 0.005);
     let falloff_cm = fog_falloff * 0.001;
 
-    // Height above sea/fog reference plane at fog start and end points along camera ray.
+    // Height above camera-relative fog reference plane (`post_params.w <= 0.0`) so `h0 >= 0.0`
+    // and `exp2(-falloff_cm * h0)` never explodes into a solid white wall at z = -14400 cm.
+    let fog_ref_z = min(frame.post_params.w, 0.0);
     let start_z = ray_dir.z * min(dist, fog_start);
-    let h0 = max(start_z - frame.water_and_cam.x, 0.0);
+    let h0 = max(start_z - fog_ref_z, 0.0);
     let ray_dz = world_pos.z - start_z;
     let x = clamp(falloff_cm * ray_dz, -12.0, 12.0);
-    let falloff_int = select((1.0 - exp(-x)) / x, 1.0 - 0.5 * x, abs(x) < 1e-3);
-    let tau_height = (fog_density * 0.001) * eff * exp(-clamp(falloff_cm * h0, 0.0, 12.0)) * falloff_int;
+    let falloff_int = select((1.0 - exp2(-x)) / x, 0.6931472 - 0.2402265 * x, abs(x) < 0.01);
+    let eff_density = raw_fog_density / (1.0 + raw_fog_density * 28.0);
+    let tau_height = min(
+        (eff_density * 0.001) * eff * exp2(-clamp(falloff_cm * h0, 0.0, 12.0)) * falloff_int,
+        2.2,
+    );
 
     // USkyAtmosphereComponent Rayleigh (8 km) + Mie (1.2 km) aerial perspective: remains active on
-    // tall distant landmarks above the exponential height-fog layer (fixes dark/oversharpened Obelisk!).
+    // tall distant landmarks above the exponential height-fog layer (Obelisk atmospheric depth!).
     let dist_m = eff * 0.01;
-    let h_end = max(world_pos.z - frame.water_and_cam.x, 0.0);
+    let h_end = max(world_pos.z - fog_ref_z, 0.0);
     let h_mid_m = 0.5 * (h0 + h_end) * 0.01;
     let aerial_height_scale = exp(-h_mid_m / 2400.0);
-    let aerial_density_scale = clamp(fog_density / 0.018, 0.45, 2.5);
-    let tau_aerial = dist_m * (0.00052 * aerial_height_scale * aerial_density_scale);
+    let aerial_density_scale = clamp(raw_fog_density / 0.018, 0.45, 1.35);
+    let tau_aerial = min(dist_m * (0.00046 * aerial_height_scale * aerial_density_scale), 1.8);
 
     let tau_total = max(tau_height + tau_aerial, 0.0);
-    let fog = clamp(1.0 - exp(-tau_total), 0.0, 0.84);
+    let fog = clamp(1.0 - exp2(-tau_total), 0.0, 0.74);
 
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_inscatter = pow(max(dot(ray_dir, sun_dir), 0.0), 4.0) * 0.14;
-    let height_fog_col = frame.fog_inscatter_falloff.rgb
+    let base_fog_col = min(frame.fog_inscatter_falloff.rgb, vec3f(1.05));
+    let height_fog_col = base_fog_col
         + frame.sun_color_exposure.rgb * vec3f(0.10, 0.09, 0.06) * (0.35 + sun_inscatter);
     let aerial_sky_col = sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.05)));
     let aerial_share = clamp(tau_aerial / max(tau_total, 1e-5), 0.25, 0.85);
@@ -724,7 +737,7 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
 
         let sun_dir = normalize(frame.sun_dir_intensity.xyz);
         let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
-        let sun_rad = sun_tint * (frame.sun_dir_intensity.w * 0.86);
+        let sun_rad = sun_tint * (effective_sun_intensity(frame.sun_dir_intensity.w) * 0.86);
         let cam_dist = length(in.world);
         let legacy_flags = u32(in.mat_params.w + 0.5);
         let is_obelisk = (legacy_flags & 4u) != 0u;
@@ -944,7 +957,7 @@ fn perturb_normal_screen(world: vec3f, n: vec3f, h: f32, strength: f32) -> vec3f
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     // Warm golden tropical sunlight matching UE5 TheIsland_WP
     let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
-    let sun_rad = sun_tint * (frame.sun_dir_intensity.w * 0.86);
+    let sun_rad = sun_tint * (effective_sun_intensity(frame.sun_dir_intensity.w) * 0.86);
     let cam_dist = length(in.world);
     let is_foliage_leaf = alpha_masked && cam_dist > 150.0;
     let is_1p_mesh = cam_dist < 130.0 && !is_obelisk;
@@ -1043,7 +1056,7 @@ fn triplanar_rock_strata(p_m: vec3f, n: vec3f) -> vec2f {
     let v = normalize(-in.world);
     let sun_dir = normalize(frame.sun_dir_intensity.xyz);
     let sun_tint = frame.sun_color_exposure.rgb * vec3f(1.08, 0.94, 0.76);
-    let sun_rad = sun_tint * (frame.sun_dir_intensity.w * 0.85);
+    let sun_rad = sun_tint * (effective_sun_intensity(frame.sun_dir_intensity.w) * 0.85);
 
     let h_above_water = in.world.z - frame.water_and_cam.x;
     let world_xy_m = in.uv * 4.0;
@@ -1531,7 +1544,7 @@ fn eval_water_composite(px: vec2i, uv: vec2f, bg_hdr: vec3f, dims: vec2f) -> vec
     let h = normalize(v + sun_dir);
     let n_dot_h = max(dot(n, h), 0.0);
     let sun_spec = (pow(n_dot_h, 220.0) * 1.4 + pow(n_dot_h, 28.0) * 0.05)
-        * post_frame.sun_color_exposure.rgb * post_frame.sun_dir_intensity.w;
+        * post_frame.sun_color_exposure.rgb * effective_sun_intensity(post_frame.sun_dir_intensity.w);
     let shadow = post_sample_shadow_water(world_pos) * post_sample_cloud_shadow_transmittance(world_pos, sun_dir);
 
     var shore_foam = 0.0;
@@ -1700,8 +1713,10 @@ fn eval_post_mapped(in: PostOut) -> vec3f {
         let ssao = eval_ssao(px, in.uv, center_depth, dims);
         hdr *= ssao;
 
-        // Subtle 4-tap physical highlight bloom driven by live APostProcessVolume BloomIntensity.
-        let bloom_weight = clamp(post_frame.post_params.y, 0.0, 2.0);
+        // Subtle 4-tap physical highlight bloom driven by live APostProcessVolume BloomIntensity
+        // (normalized so UE5's 0.675 multi-pass pyramid default does not wash out 4-tap bloom).
+        let raw_bloom = clamp(post_frame.post_params.y, 0.0, 2.0);
+        let bloom_weight = raw_bloom / (1.0 + raw_bloom * 3.5);
         let b0 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(-2.5, -2.5) * inv_dims, 0.0).rgb;
         let b1 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(2.5, -2.5) * inv_dims, 0.0).rgb;
         let b2 = textureSampleLevel(hdr_input, post_sampler, in.uv + vec2f(-2.5, 2.5) * inv_dims, 0.0).rgb;
@@ -1711,7 +1726,17 @@ fn eval_post_mapped(in: PostOut) -> vec3f {
         hdr += bloom_avg * bloom_weight;
     }
 
-    return aces_filmic(max(hdr * post_frame.sun_color_exposure.w, vec3f(0.0)));
+    let raw_sun = max(post_frame.sun_dir_intensity.w, 0.0);
+    let ev_bias = post_frame.post_params.x;
+    var exposure = post_frame.sun_color_exposure.w;
+    if (raw_sun > 4.5) {
+        // UE5 physical daylight sun_intensity (8.0..11.4) expects eye-adaptation compensation;
+        // APostProcessVolume::AutoExposureBias (+0.78) is a post-adaptation trim, not raw exposure!
+        let sun_adapt_ev = -0.45 * log2(raw_sun / 4.0);
+        let trim_ev = clamp(ev_bias, -2.5, 2.5) * select(1.0, 0.35, ev_bias > 0.0);
+        exposure = clamp(1.08 * exp2(sun_adapt_ev + trim_ev), 0.15, 3.5);
+    }
+    return aces_filmic(max(hdr * exposure, vec3f(0.0)));
 }
 
 @fragment fn fs_post(in: PostOut) -> @location(0) vec4f {
@@ -1755,9 +1780,9 @@ fn eval_post_mapped(in: PostOut) -> vec3f {
         // Translucent dark hotbar boxes reduce alpha -> scene_col * sa + slate.rgb!
         // Opaque icons & text drive alpha -> 0 -> slate.rgb, with CW_RGB fallback when sa ~= 1.
         let max_rgb = max(slate.r, max(slate.g, slate.b));
-        if (sa < 0.99) {
+        if (sa < 0.996) {
             out_rgb = clamp(slate.rgb + scene_col * sa, vec3f(0.0), vec3f(1.0));
-        } else if (max_rgb > 0.004) {
+        } else if (max_rgb > 0.001) {
             out_rgb = slate.rgb;
         } else {
             out_rgb = scene_col;

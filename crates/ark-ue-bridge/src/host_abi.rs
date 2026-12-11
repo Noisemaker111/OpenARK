@@ -20,6 +20,7 @@ pub const SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD: u32 = 1 << 3;
 pub const SCENE_LIGHTING_HAS_HEIGHT_FOG: u32 = 1 << 4;
 pub const SCENE_LIGHTING_HAS_POST_PROCESS: u32 = 1 << 5;
 pub const SCENE_LIGHTING_HAS_WATER_LEVEL: u32 = 1 << 6;
+pub const SCENE_LIGHTING_HAS_FOG_ORIGIN_Z: u32 = 1 << 7;
 
 /// Live Slate cutover mode reported from `asa-client-prof/src/cutover.rs` to `ark-renderer-host`.
 pub const CUTOVER_SLATE_MODE_MISSING: u32 = 0;
@@ -174,8 +175,10 @@ pub struct LiveSceneLightingPod {
     pub bloom_intensity: f32,
     /// `FPostProcessSettings::FilmSlope` (`+0x02DC`).
     pub film_slope: f32,
+    /// `UExponentialHeightFogComponent::ComponentToWorld.Translation.Z` in cm (height-fog reference Z).
+    pub fog_origin_z_cm: f32,
     /// Explicit alignment padding to keep struct size 16-byte aligned (192 bytes).
-    pub _pad: [u32; 3],
+    pub _pad: [u32; 2],
 }
 
 impl LiveSceneLightingPod {
@@ -352,6 +355,8 @@ const _: () = {
     assert!(core::mem::offset_of!(LiveSceneLightingPod, exposure_ev100) == 152);
     assert!(core::mem::offset_of!(LiveSceneLightingPod, water_level_z) == 168);
     assert!(core::mem::offset_of!(LiveSceneLightingPod, bloom_intensity) == 172);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, film_slope) == 176);
+    assert!(core::mem::offset_of!(LiveSceneLightingPod, fog_origin_z_cm) == 180);
 
     assert!(core::mem::size_of::<LiveCutoverAuditPod>() == 160);
     assert!(core::mem::align_of::<LiveCutoverAuditPod>() == 4);

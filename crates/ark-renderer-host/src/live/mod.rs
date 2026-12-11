@@ -247,11 +247,30 @@ pub fn live_frame_params_from_scene_lighting(pod: &LiveSceneLightingPod) -> Live
         }
         if valid_positive_rgb(pod.sky_color) {
             let f = atmo_factor.unwrap_or([1.0, 1.0, 1.0]);
-            params.sky_zenith_rgb = [
-                pod.sky_color[0] * f[0],
-                pod.sky_color[1] * f[1],
-                pod.sky_color[2] * f[2],
-            ];
+            let max_c = pod.sky_color[0]
+                .max(pod.sky_color[1])
+                .max(pod.sky_color[2])
+                .max(1e-5);
+            let min_c = pod.sky_color[0]
+                .min(pod.sky_color[1])
+                .min(pod.sky_color[2]);
+            let sat = (max_c - min_c) / max_c;
+            if sat < 0.08 {
+                // UE5 USkyLightComponent::LightColor defaults to neutral white [1,1,1] as a
+                // tint multiplier on USkyAtmosphere's real-time Rayleigh capture — never overwrite
+                // tropical blue sky zenith with flat white!
+                params.sky_zenith_rgb = [
+                    LiveFrameParams::DEFAULT_SKY_ZENITH_RGB[0] * pod.sky_color[0] * f[0],
+                    LiveFrameParams::DEFAULT_SKY_ZENITH_RGB[1] * pod.sky_color[1] * f[1],
+                    LiveFrameParams::DEFAULT_SKY_ZENITH_RGB[2] * pod.sky_color[2] * f[2],
+                ];
+            } else {
+                params.sky_zenith_rgb = [
+                    pod.sky_color[0] * f[0],
+                    pod.sky_color[1] * f[1],
+                    pod.sky_color[2] * f[2],
+                ];
+            }
         }
         if valid_positive_rgb(pod.sky_lower_hemisphere_color) {
             params.lower_hemisphere_rgb = pod.sky_lower_hemisphere_color;
@@ -401,6 +420,7 @@ pub struct LiveState {
     last_skeletal_unskinned: u32,
     last_skeletal_total: u32,
     last_audit_flushed_frame: u64,
+    has_flushed_parity_audit: bool,
 
     // Persistent CPU-side caches (evicted on world change / reset)
     static_meshes: HashMap<u64, Option<CachedMeshMeta>>,
@@ -418,6 +438,7 @@ pub struct LiveState {
     landscape_tiles: HashMap<u64, Option<CachedLandscapeTile>>,
     landscape_weightmap_synced: HashMap<u64, u64>,
     landscape_clutter_batches: HashMap<u64, CachedLandscapeClutter>,
+    landscape_clutter_water_z: Option<f64>,
     weightmap_tiles_real: u32,
     weightmap_tiles_synthesized: u32,
     clutter_batches_generated: u32,
@@ -483,6 +504,7 @@ impl LiveState {
             last_skeletal_unskinned: 0,
             last_skeletal_total: 0,
             last_audit_flushed_frame: 0,
+            has_flushed_parity_audit: false,
             static_meshes: HashMap::new(),
             skeletal_meshes: HashMap::new(),
             materials: HashMap::new(),
@@ -498,6 +520,7 @@ impl LiveState {
             landscape_tiles: HashMap::new(),
             landscape_weightmap_synced: HashMap::new(),
             landscape_clutter_batches: HashMap::new(),
+            landscape_clutter_water_z: None,
             weightmap_tiles_real: 0,
             weightmap_tiles_synthesized: 0,
             clutter_batches_generated: 0,
@@ -611,6 +634,7 @@ impl LiveState {
         self.landscape_tiles.clear();
         self.landscape_weightmap_synced.clear();
         self.landscape_clutter_batches.clear();
+        self.landscape_clutter_water_z = None;
         self.landscape_audit_meta.clear();
         self.last_clutter_tile_stats.clear();
         self.weightmap_tiles_real = 0;
@@ -618,6 +642,7 @@ impl LiveState {
         self.clutter_batches_generated = 0;
         self.clutter_instances_cached = 0;
         self.last_audit_flushed_frame = 0;
+        self.has_flushed_parity_audit = false;
         self.static_override_mat0.clear();
         self.skel_override_mat0.clear();
         self.leader_pose_cache.clear();
@@ -739,15 +764,7 @@ impl LiveState {
             }
             let ism_cnt = self.sync_ism_index(&mem, exe_base);
             self.sync_static_index(&mem, exe_base);
-            let init_water_z = if self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
-                && self.scene_lighting.water_level_z.is_finite()
-            {
-                Some(f64::from(self.scene_lighting.water_level_z))
-            } else if self.has_water_level {
-                Some(self.water_level_z)
-            } else {
-                self.static_index.water_plane_z
-            };
+            let init_water_z = self.resolve_water_plane_z();
             self.sync_landscape_weightmaps_and_clutter(
                 &mem,
                 exe_base,
@@ -766,17 +783,7 @@ impl LiveState {
 
         self.bucket_pool.reset_frame();
 
-        let water_plane_z: Option<f64> = if self
-            .scene_lighting
-            .has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
-            && self.scene_lighting.water_level_z.is_finite()
-        {
-            Some(f64::from(self.scene_lighting.water_level_z))
-        } else if self.has_water_level {
-            Some(self.water_level_z)
-        } else {
-            self.static_index.water_plane_z
-        };
+        let water_plane_z: Option<f64> = self.resolve_water_plane_z();
         let cull_underwater_rel_z: Option<f32> = water_plane_z
             .filter(|&wz| camera.origin[2] > wz + 20.0)
             .map(|wz| (wz - camera.origin[2]) as f32 - 220.0);
@@ -1068,8 +1075,14 @@ impl LiveState {
         }
         let render_result = backend.render(&packet);
 
-        if !self.snapshot_saved && self.telemetry.frame_index >= 3 {
-            if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE") {
+        if should_save_scene_snapshot(
+            self.snapshot_saved,
+            self.telemetry.frame_index,
+            self.interop_frames_rendered,
+        ) {
+            if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE")
+                .filter(|p| !p.is_empty())
+            {
                 self.snapshot_saved = true;
                 match backend.save_snapshot(&packet, Path::new(&dump_path)) {
                     Ok(()) => eprintln!(
@@ -1236,6 +1249,11 @@ impl LiveState {
             self.backend = Some(backend);
         }
         let backend = self.backend.as_mut().unwrap();
+        if std::env::var_os("ASA_RENDERER_DUMP_SCENE")
+            .is_some_and(|p| !p.is_empty())
+        {
+            backend.enable_snapshot_capture();
+        }
         backend.configure_swapchain_interop(&cfg)?;
         self.width = cfg.width;
         self.height = cfg.height;
@@ -1249,7 +1267,9 @@ impl LiveState {
 
     /// Drains Vulkan and tears down all imported swapchain/Slate Win32 handles (`0` leaks).
     pub fn teardown_interop(&mut self) {
-        if self.telemetry.frame_index > self.last_audit_flushed_frame {
+        if !self.has_flushed_parity_audit
+            || self.telemetry.frame_index > self.last_audit_flushed_frame
+        {
             self.flush_parity_audit_if_configured();
         }
         self.interop_configured = false;
@@ -1360,15 +1380,7 @@ impl LiveState {
             }
             let ism_count = self.sync_ism_index(&mem, exe_base);
             self.sync_static_index(&mem, exe_base);
-            let init_water_z = if self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
-                && self.scene_lighting.water_level_z.is_finite()
-            {
-                Some(f64::from(self.scene_lighting.water_level_z))
-            } else if self.has_water_level {
-                Some(self.water_level_z)
-            } else {
-                self.static_index.water_plane_z
-            };
+            let init_water_z = self.resolve_water_plane_z();
             self.sync_landscape_weightmaps_and_clutter(
                 &mem,
                 exe_base,
@@ -1390,17 +1402,7 @@ impl LiveState {
 
         self.bucket_pool.reset_frame();
 
-        let water_plane_z: Option<f64> = if self
-            .scene_lighting
-            .has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
-            && self.scene_lighting.water_level_z.is_finite()
-        {
-            Some(f64::from(self.scene_lighting.water_level_z))
-        } else if self.has_water_level {
-            Some(self.water_level_z)
-        } else {
-            self.static_index.water_plane_z
-        };
+        let water_plane_z: Option<f64> = self.resolve_water_plane_z();
         let cull_underwater_rel_z: Option<f32> = water_plane_z
             .filter(|&wz| camera.origin[2] > wz + 20.0)
             .map(|wz| (wz - camera.origin[2]) as f32 - 220.0);
@@ -1646,6 +1648,26 @@ impl LiveState {
             blend_mode,
         );
 
+        let next_interop_frame = self.interop_frames_rendered.saturating_add(1);
+        if should_save_scene_snapshot(
+            self.snapshot_saved,
+            self.telemetry.frame_index,
+            next_interop_frame,
+        ) {
+            if let Some(dump_path) = std::env::var_os("ASA_RENDERER_DUMP_SCENE")
+                .filter(|p| !p.is_empty())
+            {
+                self.snapshot_saved = true;
+                match backend.save_snapshot(&packet, Path::new(&dump_path)) {
+                    Ok(()) => eprintln!(
+                        "ark_renderer_host saved live cutover scene snapshot -> {}",
+                        Path::new(&dump_path).display()
+                    ),
+                    Err(e) => eprintln!("ark_renderer_host WARN cutover snapshot save failed: {e}"),
+                }
+            }
+        }
+
         self.instances_buf = packet.instances;
         self.draws_buf = packet.draws;
         self.skinned_instances_buf = packet.skinned_instances;
@@ -1710,6 +1732,51 @@ impl LiveState {
     /// when raw weightmap mips are absent/CPU-stripped), uploads `semantic_splat_rgba8` per tile to
     /// `LiveBackend`, and caches deterministic `ULandscapeGrassType` beach/ground clutter batches.
     /// Runs at most once per unique `(component_ptr, heightmap_texture_ptr)` — zero steady-state cost!
+    /// Resolves the active ocean water surface elevation in cm by preferring the lowest finite
+    /// elevation among live `LiveSceneLightingPod`, submitted `water_level_z`, and any static
+    /// ocean/water plane mesh in `static_index` so an inland lake/zone Z (`-5000.0`) never hides
+    /// a lower ocean surface (`-14455.2`).
+    fn resolve_water_plane_z(&self) -> Option<f64> {
+        let mut best: Option<f64> = None;
+        let mut consider = |z: f64| {
+            if z.is_finite() {
+                best = Some(match best {
+                    Some(prev) => prev.min(z),
+                    None => z,
+                });
+            }
+        };
+        if self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL) {
+            consider(f64::from(self.scene_lighting.water_level_z));
+        }
+        if self.has_water_level {
+            consider(self.water_level_z);
+        }
+        if let Some(z) = self.static_index.water_plane_z {
+            consider(z);
+        }
+        best
+    }
+
+    /// Saves a full `ARKVKSP2` scene snapshot if capture criteria are met (shared by `render`,
+    /// `render_interop`, and offline unit tests).
+    #[cfg(test)]
+    fn maybe_save_scene_snapshot_at(&mut self, packet: &LiveFramePacket, path: &Path) -> Result<bool, String> {
+        if !should_save_scene_snapshot(
+            self.snapshot_saved,
+            self.telemetry.frame_index,
+            self.interop_frames_rendered,
+        ) {
+            return Ok(false);
+        }
+        let Some(backend) = self.backend.as_ref() else {
+            return Err("no backend initialized".into());
+        };
+        backend.save_snapshot(packet, path)?;
+        self.snapshot_saved = true;
+        Ok(true)
+    }
+
     fn sync_landscape_weightmaps_and_clutter(
         &mut self,
         mem: &RawProcessMemory,
@@ -1719,6 +1786,18 @@ impl LiveState {
         if self.landscapes.is_empty() {
             return;
         }
+        if self
+            .landscape_clutter_water_z
+            .is_some_and(|prev| (prev - water_level_z).abs() > 10.0)
+        {
+            self.landscape_weightmap_synced.clear();
+            self.landscape_clutter_batches.clear();
+            self.weightmap_tiles_real = 0;
+            self.weightmap_tiles_synthesized = 0;
+            self.clutter_batches_generated = 0;
+            self.clutter_instances_cached = 0;
+        }
+        self.landscape_clutter_water_z = Some(water_level_z);
         for i in 0..self.landscapes.len() {
             let tile = self.landscapes[i];
             if tile.heightmap_texture_ptr == 0 {
@@ -2014,11 +2093,11 @@ impl LiveState {
 
     fn maybe_flush_parity_audit(&mut self) {
         let frame = self.telemetry.frame_index;
-        let should_flush = frame <= 1
-            || frame == 3
-            || frame == 10
-            || (frame > self.last_audit_flushed_frame && frame % 60 == 0);
-        if should_flush {
+        if should_flush_parity_audit(
+            frame,
+            self.has_flushed_parity_audit,
+            self.last_audit_flushed_frame,
+        ) {
             self.flush_parity_audit_if_configured();
         }
     }
@@ -2034,6 +2113,7 @@ impl LiveState {
         match self.write_parity_audit(path) {
             Ok(()) => {
                 self.last_audit_flushed_frame = self.telemetry.frame_index;
+                self.has_flushed_parity_audit = true;
                 eprintln!(
                     "ark_renderer_host emitted live parity-audit.json (f{}) -> {}",
                     self.telemetry.frame_index,
@@ -2652,6 +2732,32 @@ impl LiveState {
         }
         Ok(())
     }
+}
+
+/// Strictly monotonic audit flush cadence (`f0/f1`, `f3`, `f10`, `f60`, `f120`, ...) that never
+/// re-emits for the same `frame_index` when RHIThread `render_interop` presents multiple times
+/// while GameThread holds a steady ingress frame number.
+#[inline]
+pub(crate) const fn should_flush_parity_audit(
+    frame: u64,
+    has_flushed: bool,
+    last_flushed: u64,
+) -> bool {
+    if has_flushed && frame <= last_flushed {
+        return false;
+    }
+    frame <= 1 || frame == 3 || frame == 10 || frame % 60 == 0
+}
+
+/// Returns true once `frame_index >= 3` or `interop_frames_rendered >= 3` and no snapshot has been
+/// written yet for this world session.
+#[inline]
+pub(crate) const fn should_save_scene_snapshot(
+    snapshot_saved: bool,
+    frame_index: u64,
+    interop_frames_rendered: u32,
+) -> bool {
+    !snapshot_saved && (frame_index >= 3 || interop_frames_rendered >= 3)
 }
 
 fn format_shading_model(model: ShadingModelKind, is_foliage: bool) -> String {
@@ -3982,5 +4088,131 @@ mod track8_landscape_clutter_tests {
         assert_eq!(bucket_pool.touched, vec![bidx]);
         assert_eq!(bucket_pool.vecs[bidx as usize].len(), 8);
         assert!((bucket_pool.vecs[bidx as usize][0].rows[0][3] - 800.0).abs() < 1e-2);
+    }
+
+    #[test]
+    fn render_interop_audit_cadence_dedups_repeated_f10_and_saves_arkvksp2_snapshot() {
+        // 1. Simulate 240 RHIThread interop presents while GameThread stays at frame_index = 10,
+        //    followed by frames 11..180: f10 must emit ONCE (not 240x), then f60, f120, f180 once each!
+        let mut flushed = Vec::new();
+        let mut has_flushed = false;
+        let mut last_flushed = 0u64;
+        for f in [1u64, 2, 3, 3, 10]
+            .into_iter()
+            .chain(std::iter::repeat(10u64).take(240))
+            .chain(11u64..=180)
+        {
+            if should_flush_parity_audit(f, has_flushed, last_flushed) {
+                flushed.push(f);
+                has_flushed = true;
+                last_flushed = f;
+            }
+        }
+        assert_eq!(
+            flushed,
+            vec![1, 3, 10, 60, 120, 180],
+            "parity audit cadence must fire once per milestone frame without f10 spam"
+        );
+
+        // 2. Snapshot trigger activates on frame_index >= 3 OR interop_frames_rendered >= 3, once only.
+        assert!(!should_save_scene_snapshot(false, 2, 2));
+        assert!(should_save_scene_snapshot(false, 3, 0));
+        assert!(should_save_scene_snapshot(false, 1, 3));
+        assert!(!should_save_scene_snapshot(true, 10, 10));
+
+        // 3. Neutral white USkyLightComponent::LightColor ([1,1,1]) must preserve Rayleigh blue zenith!
+        let white_sky_pod = LiveSceneLightingPod {
+            present_flags: SCENE_LIGHTING_HAS_SKY_LIGHT | SCENE_LIGHTING_HAS_SKY_ATMOSPHERE,
+            sky_intensity: 0.626,
+            sky_color: [1.0, 1.0, 1.0],
+            sky_luminance_factor: [1.0, 1.0, 1.0],
+            ..Default::default()
+        };
+        let fp = live_frame_params_from_scene_lighting(&white_sky_pod);
+        assert_eq!(
+            fp.sky_zenith_rgb,
+            LiveFrameParams::DEFAULT_SKY_ZENITH_RGB,
+            "neutral white USkyLightComponent::LightColor must not wash blue sky zenith into white"
+        );
+
+        // 4. resolve_water_plane_z selects lowest ocean plane (-14455.2) even if one source has -5000.0.
+        let mut state = LiveState::new(128, 128, false, HostTelemetry::default());
+        state.scene_lighting = LiveSceneLightingPod {
+            present_flags: SCENE_LIGHTING_HAS_WATER_LEVEL,
+            water_level_z: -5000.0,
+            ..Default::default()
+        };
+        state.static_index.water_plane_z = Some(-14455.2);
+        assert_eq!(state.resolve_water_plane_z(), Some(-14455.2));
+
+        // 5. Real ARKVKSP2 snapshot save via LiveState::maybe_save_scene_snapshot_at (works on Lavapipe!).
+        let Ok(mut backend) = LiveBackend::new(64, 64) else {
+            return;
+        };
+        backend.enable_snapshot_capture();
+        backend.upload_mesh(
+            77,
+            &[
+                LiveVertex { pos: [-10.0, 100.0, -10.0], normal: [0.0, -1.0, 0.0], uv: [0.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+                LiveVertex { pos: [10.0, 100.0, -10.0], normal: [0.0, -1.0, 0.0], uv: [1.0, 0.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+                LiveVertex { pos: [0.0, 100.0, 10.0], normal: [0.0, -1.0, 0.0], uv: [0.5, 1.0], tangent: [1.0, 0.0, 0.0, 1.0] },
+            ],
+            &[0, 1, 2],
+        );
+        state.backend = Some(backend);
+        state.telemetry.frame_index = 1;
+        state.interop_frames_rendered = 3;
+        let ident: Mat4 = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let pkt = LiveFramePacket {
+            view_projection: ident,
+            inv_view_projection: ident,
+            camera_world_z: -14293.6,
+            water_level_rel_z: -161.6,
+            water_enabled: true,
+            time_seconds: 5.0,
+            sun_direction: [0.77, 0.20, 0.60],
+            sun_color: [1.0, 1.0, 1.0],
+            sun_intensity: 8.0,
+            instances: vec![LiveInstance {
+                rows: [
+                    [1.0, 0.0, 0.0, 0.0],
+                    [0.0, 1.0, 0.0, 0.0],
+                    [0.0, 0.0, 1.0, 0.0],
+                ],
+                tint: [1.0, 1.0, 1.0, 0.0],
+                material_params: [0.7, 0.0, 0.0, 0.0],
+            }],
+            skinned_instances: Vec::new(),
+            bone_matrices: Vec::new(),
+            lights: Vec::new(),
+            draws: vec![LiveMeshDraw {
+                mesh_key: 77,
+                texture_key: 0,
+                indices: 0..3,
+                instances: 0..1,
+                alpha_masked: false,
+                two_sided: true,
+                cast_shadow: false,
+                near_shadow: false,
+                shadow_only: false,
+            }],
+            skinned_draws: Vec::new(),
+            landscape_draws: Vec::new(),
+        };
+        let tmp = std::env::temp_dir().join(format!(
+            "ark_interop_dump_test_{}.bin",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&tmp);
+        assert!(state.maybe_save_scene_snapshot_at(&pkt, &tmp).expect("save ARKVKSP2"));
+        assert!(!state.maybe_save_scene_snapshot_at(&pkt, &tmp).expect("dedup second save"));
+        let bytes = std::fs::read(&tmp).expect("read saved ARKVKSP2");
+        assert_eq!(&bytes[..8], b"ARKVKSP2", "cutover snapshot must emit ARKVKSP2 magic");
+        let _ = std::fs::remove_file(&tmp);
     }
 }
