@@ -98,3 +98,36 @@ cargo xwin build --manifest-path crates/ark-vk-pipeline/Cargo.toml \
     8. `track26_manifest_replay_roundtrip`: `6` assertions, replayed `3` PSOs / `3` passes (`1` graphics + `2` compute) from generated Track 26 `manifest.json`, `gpu=6.390 ms`.
 - **Windows MSVC Cross-Check (`RUSTFLAGS="-D warnings" cargo xwin check --manifest-path crates/ark-vk-pipeline/Cargo.toml --target x86_64-pc-windows-msvc`):**
   - Compiled cleanly with `crate-type = ["cdylib", "rlib"]` (`0` errors, `0` warnings), validating all `'ARKV'` C-ABI layout assertions on Windows x86_64 MSVC.
+
+---
+
+## 5. Live ASA Client Wiring (`ASA_REAL_SHADER_CUTOVER=1` in `asa-client-prof`)
+
+`client/crates/asa-client-prof/src/real_shader_cutover.rs` wires `ark_vk_pipeline.dll` (`'ARKV'` v1 C-ABI) and `ark_swapchain_interop::d3d12_resource_import` (`ImportedResourceTable` + `PassTimelineClock`) into the live ASA client payload:
+
+- **Opt-In / Zero Overhead by Default:** Strictly gated on `ASA_REAL_SHADER_CUTOVER=1`. When unset or `"0"`, `asa-client-prof` loads zero Vulkan DLLs, installs zero D3D12 COM vtable hooks (unless `ASA_CAPTURE_D3D12_FRAME=1` is also enabled), and exports zero NT shared handles.
+- **Fail-Closed `'ARKV'` Dynamic Loader (`ArkVkPipelineDll`):**
+  - Resolves `ark_vk_pipeline.dll` from `ASA_VK_PIPELINE_DLL` or as a sibling of `asa_client_prof.dll`.
+  - Verifies `ark_vk_pipeline_abi_version() == 1` before creating `ArkVkPipelineHandle`, with compile-time `size_of` / `offset_of!` layout proofs (`ArkVkPipelineConfigC = 48 B`, `ArkVkPsoRegistrationC = 192 B`, `ArkVkPassSubmitC = 144 B`, `ArkVkPassReceiptC = 312 B`).
+  - Any missing DLL, ABI mismatch, unknown PSO, unsupported stage (e.g. Mesh), missing/imperfect `E010` receipt, adapter LUID mismatch, or runtime Vulkan error fails closed to native D3D12 (`NativeOnly`) without interfering with native UE5 rendering.
+- **Shared D3D12 COM Hook Reuse & Native Slate Protection:**
+  - Reuses the single D3D12 COM vtable hook table in `d3d12_capture/hooks.rs` (zero duplicate hook tables) to forward `CreateGraphicsPipelineState` / `CreateComputePipelineState` / `CreatePipelineState`, resource/view tracking, and command-list `BeginEvent`/`EndEvent`/PSO/root/IA/draw/dispatch boundaries.
+  - Native UE5 Slate passes (`Slate`, `DrawWindows`, `BackBufferPresent`, `ImGui`) are hard-pinned to `NativeOnly` so unmodified native Slate (`DirectBackbufferBeforeSlate`) always composites cleanly on top.
+  - Teardown order in `lib.rs` (`d3d12_capture::detach()` -> `real_shader_cutover::detach()`) restores all D3D12 COM vtables before flushing JSON receipts (`ASA_REAL_SHADER_RECEIPTS_OUT`), draining `ImportedResourceTable` (`0` leaked NT handles), destroying `ArkVkPipelineHandle`, and calling `FreeLibrary`.
+- **Lazy Zero-Copy Resource Export & Monotonic Timeline Sync:**
+  - Tracks observed D3D12 resources lazily by COM pointer without calling `CreateSharedHandle` at resource creation time.
+  - Exports Win32 NT shared handles into `ImportedResourceTable` (keyed by pointer + verified `AdapterLuid`) ONLY for resources referenced by passes eligible for Vulkan execution (`ShadowVerify` or `PixelExactCutover`), reusing cached handles across frames and advancing `PassTimelineClock` (`PassSyncToken` `acquire_value < signal_value`) monotonically.
+- **Live Telemetry (`runtime.rs`):**
+  - Exposes `real_shader_cutover` (`active`, `registered_psos`, `cutover_passes`, `shadow_passes`, `native_fallback_passes`, `total_vulkan_gpu_ms`, `last_error`) in every `asa_client_prof.jsonl` window and heartbeat snapshot.
+
+### Environment Variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `ASA_REAL_SHADER_CUTOVER` | unset (`0`) | Set to `"1"` to enable live pass-by-pass real-shader Vulkan 1.3 routing. |
+| `ASA_VK_PIPELINE_DLL` | `<dll_dir>/ark_vk_pipeline.dll` | Explicit path to `ark_vk_pipeline.dll` (`'ARKV'` ABI v1). |
+| `ASA_REAL_SHADER_RECEIPTS_OUT` | unset | Optional atomic JSON receipt output path flushed on frame updates & `detach()`. |
+| `ASA_VK_PIPELINE_CACHE_DIR` | unset | Optional persistent `VkPipelineCache` directory passed to `ark_vk_pipeline_create`. |
+| `ASA_VK_ICD_PATH` | unset | Optional Vulkan ICD JSON path passed to `ark_vk_pipeline_create`. |
+| `ASA_REAL_SHADER_ENABLE_GPU` | `"1"` | Set to `"0"` for routing/receipt verification without GPU device init. |
+| `ASA_REAL_SHADER_VALIDATE_SPIRV` | `"1"` | Set to `"0"` to skip `spirv-val` during PSO registration. |

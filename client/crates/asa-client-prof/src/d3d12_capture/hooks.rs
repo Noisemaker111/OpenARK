@@ -160,6 +160,7 @@ struct CaptureRuntime {
     device: Option<ID3D12Device>,
     direct_queue: Option<ID3D12CommandQueue>,
     readback_queue: ReadbackQueueState,
+    present_counter: u64,
 }
 
 // D3D12 device/queue/resource COM interfaces are free-threaded.
@@ -222,10 +223,12 @@ fn install_slot_once(
     }
 }
 
-/// Opt-in initialization invoked from `asa_payload_attach` (zero overhead when env != `"1"`).
+/// Opt-in initialization invoked from `asa_payload_attach` (zero overhead when both
+/// `ASA_CAPTURE_D3D12_FRAME` and `ASA_REAL_SHADER_CUTOVER` are inactive).
 pub fn attach(host: Option<&ClientHostApi>) -> bool {
     let cfg = CaptureConfig::from_env();
-    if !cfg.enabled {
+    let real_shader_active = crate::real_shader_cutover::is_active();
+    if !cfg.enabled && !real_shader_active {
         return false;
     }
     let Some(host_api) = host else {
@@ -262,6 +265,7 @@ pub fn attach(host: Option<&ClientHostApi>) -> bool {
             device: None,
             direct_queue: None,
             readback_queue: ReadbackQueueState::new(),
+            present_counter: 0,
         });
     }
 
@@ -281,8 +285,8 @@ pub fn attach(host: Option<&ClientHostApi>) -> bool {
     }
 
     eprintln!(
-        "asa-client-prof d3d12_capture: armed (frame_index={:?}, out={}, pass_filter={:?}, rt_readback={})",
-        cfg.trigger_frame_index, cfg.out_dir.display(), cfg.pass_filter.as_str(), cfg.rt_readback
+        "asa-client-prof d3d12_capture: armed (capture={}, real_shader_cutover={}, frame_index={:?}, out={}, pass_filter={:?}, rt_readback={})",
+        cfg.enabled, real_shader_active, cfg.trigger_frame_index, cfg.out_dir.display(), cfg.pass_filter.as_str(), cfg.rt_readback
     );
     true
 }
@@ -431,40 +435,58 @@ unsafe extern "system" fn detour_present_checked(viewport: *mut c_void, sync_int
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let Some(_guard) = ReentrancyGuard::try_enter() else { return };
             let world_active = is_world_active();
+            let mut newly_bound_device: Option<ID3D12Device> = None;
+            let mut present_frame: Option<u64> = None;
             with_rt_lock(|rt| {
-                if !HOOKS_INSTALLED.load(Ordering::Acquire) {
+                let was_installed = HOOKS_INSTALLED.load(Ordering::Acquire);
+                if !was_installed {
                     try_install_d3d12_vtables(viewport as u64, rt);
+                    if HOOKS_INSTALLED.load(Ordering::Acquire) {
+                        newly_bound_device = rt.device.clone();
+                    }
                 }
                 if !HOOKS_INSTALLED.load(Ordering::Acquire) {
                     return;
                 }
-                match rt.trigger.on_present(world_active) {
-                    TriggerTransition::Noop => {}
-                    TriggerTransition::StartCapture { frame_index } => {
-                        rt.frame.reset();
-                        rt.readback_queue.clear();
-                        CAPTURING_ACTIVE.store(true, Ordering::Release);
-                        eprintln!("asa-client-prof d3d12_capture: recording frame {frame_index} (world_active={world_active})");
-                    }
-                    TriggerTransition::FinishAndFlush { frame_index, world_active: w_active } => {
-                        CAPTURING_ACTIVE.store(false, Ordering::Release);
-                        if let (Some(dev), Some(q)) = (rt.device.as_ref(), rt.direct_queue.as_ref()) {
-                            unsafe { finish_rt_readbacks_with_fence(dev, q, &mut rt.readback_queue, &mut rt.frame) };
-                        } else {
+                rt.present_counter = rt.present_counter.saturating_add(1);
+                present_frame = Some(rt.present_counter);
+                if rt.config.enabled {
+                    match rt.trigger.on_present(world_active) {
+                        TriggerTransition::Noop => {}
+                        TriggerTransition::StartCapture { frame_index } => {
+                            rt.frame.reset();
                             rt.readback_queue.clear();
+                            CAPTURING_ACTIVE.store(true, Ordering::Release);
+                            eprintln!("asa-client-prof d3d12_capture: recording frame {frame_index} (world_active={world_active})");
                         }
-                        match flush_capture_atomic(&rt.config.out_dir, frame_index, w_active, &rt.store, &rt.frame) {
-                            Ok(rep) => eprintln!(
-                                "asa-client-prof d3d12_capture: flushed frame {frame_index} -> {} (passes={}, draws={}, dispatches={}, shaders={}w/{}r, rootsigs={}w/{}r, psos={}, rt_pngs={})",
-                                rep.manifest_path.display(), rep.pass_count, rep.total_draws, rep.total_dispatches,
-                                rep.shaders_written, rep.shaders_reused, rep.rootsigs_written, rep.rootsigs_reused,
-                                rep.pso_count, rep.rt_readbacks_written
-                            ),
-                            Err(err) => eprintln!("asa-client-prof d3d12_capture: atomic flush failed: {err}"),
+                        TriggerTransition::FinishAndFlush { frame_index, world_active: w_active } => {
+                            CAPTURING_ACTIVE.store(false, Ordering::Release);
+                            if let (Some(dev), Some(q)) = (rt.device.as_ref(), rt.direct_queue.as_ref()) {
+                                unsafe { finish_rt_readbacks_with_fence(dev, q, &mut rt.readback_queue, &mut rt.frame) };
+                            } else {
+                                rt.readback_queue.clear();
+                            }
+                            match flush_capture_atomic(&rt.config.out_dir, frame_index, w_active, &rt.store, &rt.frame) {
+                                Ok(rep) => eprintln!(
+                                    "asa-client-prof d3d12_capture: flushed frame {frame_index} -> {} (passes={}, draws={}, dispatches={}, shaders={}w/{}r, rootsigs={}w/{}r, psos={}, rt_pngs={})",
+                                    rep.manifest_path.display(), rep.pass_count, rep.total_draws, rep.total_dispatches,
+                                    rep.shaders_written, rep.shaders_reused, rep.rootsigs_written, rep.rootsigs_reused,
+                                    rep.pso_count, rep.rt_readbacks_written
+                                ),
+                                Err(err) => eprintln!("asa-client-prof d3d12_capture: atomic flush failed: {err}"),
+                            }
                         }
                     }
                 }
             });
+            if let Some(dev) = newly_bound_device {
+                crate::real_shader_cutover::on_d3d12_device_ready(&dev);
+            }
+            if let Some(fidx) = present_frame {
+                if crate::real_shader_cutover::is_active() {
+                    crate::real_shader_cutover::on_present_frame(fidx);
+                }
+            }
         }));
     }
 
@@ -491,6 +513,49 @@ fn register_d3d_bytecode(store: &mut CaptureStore, stage: &str, bc: &D3D12_SHADE
     }
 }
 
+fn build_real_shader_pso_input(
+    store: &CaptureStore,
+    pso_ptr: usize,
+    pso_hash: &str,
+) -> Option<crate::real_shader_cutover::PsoRegistrationInput> {
+    let rec = store.psos.get(pso_hash)?;
+    let primary_stage = match rec.kind {
+        PsoKind::Compute => "CS",
+        PsoKind::Mesh => "MS",
+        PsoKind::Graphics => "VS",
+    };
+    let primary_hash = rec.shaders.get(primary_stage).cloned().unwrap_or_default();
+    let vs_or_cs_dxil = store
+        .shaders
+        .get(&primary_hash)
+        .map(|s| s.bytes.clone())
+        .unwrap_or_default();
+    let ps_dxil = rec
+        .shaders
+        .get("PS")
+        .and_then(|h| store.shaders.get(h))
+        .map(|s| s.bytes.clone())
+        .unwrap_or_default();
+    let root_sig_rts0 = rec
+        .root_signature_sha256
+        .as_ref()
+        .and_then(|h| store.root_sigs.get(h))
+        .map(|rs| rs.bytes.clone())
+        .unwrap_or_default();
+    Some(crate::real_shader_cutover::PsoRegistrationInput {
+        pso_ptr,
+        pso_hash: pso_hash.to_owned(),
+        kind: rec.kind,
+        rt_formats: rec.rt_formats.clone(),
+        dsv_format: rec.dsv_format,
+        sample_count: rec.sample_desc.map_or(1, |sd| sd.count.max(1)),
+        shader_sha256: primary_hash,
+        vs_or_cs_dxil,
+        ps_dxil,
+        root_sig_rts0,
+    })
+}
+
 unsafe extern "system" fn detour_create_root_signature(
     dev: *mut c_void, node: u32, p_blob: *const c_void, len: usize, riid: *const GUID, ppv: *mut *mut c_void,
 ) -> i32 {
@@ -514,6 +579,7 @@ unsafe extern "system" fn detour_create_graphics_pso(
     if hr >= 0 && ATTACHED.load(Ordering::Acquire) && !p_desc.is_null() && !pp_pso.is_null() {
         if let Some(_g) = ReentrancyGuard::try_enter() {
             let (pso_ptr, desc) = (unsafe { *pp_pso } as usize, unsafe { &*p_desc });
+            let mut pso_fwd = None;
             with_rt_lock(|rt| {
                 let mut shaders = BTreeMap::new();
                 for (st, bc) in [("VS", &desc.VS), ("PS", &desc.PS), ("DS", &desc.DS), ("HS", &desc.HS), ("GS", &desc.GS)] {
@@ -533,8 +599,14 @@ unsafe extern "system" fn detour_create_graphics_pso(
                     primitive_topology_type: Some(desc.PrimitiveTopologyType.0 as u32),
                     sample_mask: Some(desc.SampleMask),
                 };
-                let _ = rt.store.register_pso(pso_ptr, record);
+                let hash = rt.store.register_pso(pso_ptr, record);
+                if crate::real_shader_cutover::is_active() {
+                    pso_fwd = build_real_shader_pso_input(&rt.store, pso_ptr, &hash);
+                }
             });
+            if let Some(input) = pso_fwd {
+                crate::real_shader_cutover::on_create_pso(input);
+            }
         }
     }
     hr
@@ -548,6 +620,7 @@ unsafe extern "system" fn detour_create_compute_pso(
     if hr >= 0 && ATTACHED.load(Ordering::Acquire) && !p_desc.is_null() && !pp_pso.is_null() {
         if let Some(_g) = ReentrancyGuard::try_enter() {
             let (pso_ptr, desc) = (unsafe { *pp_pso } as usize, unsafe { &*p_desc });
+            let mut pso_fwd = None;
             with_rt_lock(|rt| {
                 let mut shaders = BTreeMap::new();
                 register_d3d_bytecode(&mut rt.store, "CS", &desc.CS, &mut shaders);
@@ -558,8 +631,14 @@ unsafe extern "system" fn detour_create_compute_pso(
                     shaders, rt_formats: Vec::new(), dsv_format: None, sample_desc: None,
                     blend: None, rasterizer: None, depth_stencil: None, primitive_topology_type: None, sample_mask: None,
                 };
-                let _ = rt.store.register_pso(pso_ptr, record);
+                let hash = rt.store.register_pso(pso_ptr, record);
+                if crate::real_shader_cutover::is_active() {
+                    pso_fwd = build_real_shader_pso_input(&rt.store, pso_ptr, &hash);
+                }
             });
+            if let Some(input) = pso_fwd {
+                crate::real_shader_cutover::on_create_pso(input);
+            }
         }
     }
     hr
@@ -576,6 +655,7 @@ unsafe extern "system" fn detour_create_pipeline_state(
             if !desc.pPipelineStateSubobjectStream.is_null() && desc.SizeInBytes > 0 && desc.SizeInBytes <= MAX_STREAM_BYTES {
                 let bytes = unsafe { std::slice::from_raw_parts(desc.pPipelineStateSubobjectStream.cast::<u8>(), desc.SizeInBytes) };
                 if let Ok(dec) = decode_pipeline_state_stream(bytes) {
+                    let mut pso_fwd = None;
                     with_rt_lock(|rt| {
                         let mut shaders = BTreeMap::new();
                         for (st, opt_ref) in [
@@ -598,8 +678,14 @@ unsafe extern "system" fn detour_create_pipeline_state(
                             depth_stencil: dec.depth_stencil, primitive_topology_type: dec.primitive_topology_type,
                             sample_mask: dec.sample_mask,
                         };
-                        let _ = rt.store.register_pso(pso_ptr, record);
+                        let hash = rt.store.register_pso(pso_ptr, record);
+                        if crate::real_shader_cutover::is_active() {
+                            pso_fwd = build_real_shader_pso_input(&rt.store, pso_ptr, &hash);
+                        }
                     });
+                    if let Some(input) = pso_fwd {
+                        crate::real_shader_cutover::on_create_pso(input);
+                    }
                 }
             }
         }
@@ -622,6 +708,9 @@ unsafe extern "system" fn detour_create_committed_resource(
                 let ht = (!p_hp.is_null()).then(|| unsafe { (*p_hp).Type.0 as u32 });
                 let gpu_va = unsafe { query_buffer_gpu_va(res_ptr, desc) };
                 let rec = resource_record_from_desc(res_ptr as usize, ResourceOrigin::Committed, desc, ht, gpu_va);
+                if crate::real_shader_cutover::is_active() {
+                    crate::real_shader_cutover::on_track_resource(&rec);
+                }
                 with_rt_trylock(|rt| { let _ = rt.store.resources.register_resource(rec); });
             }
         }
@@ -642,6 +731,9 @@ unsafe extern "system" fn detour_create_placed_resource(
                 let desc = unsafe { &*p_desc };
                 let gpu_va = unsafe { query_buffer_gpu_va(res_ptr, desc) };
                 let rec = resource_record_from_desc(res_ptr as usize, ResourceOrigin::Placed, desc, None, gpu_va);
+                if crate::real_shader_cutover::is_active() {
+                    crate::real_shader_cutover::on_track_resource(&rec);
+                }
                 with_rt_trylock(|rt| { let _ = rt.store.resources.register_resource(rec); });
             }
         }
@@ -661,6 +753,9 @@ unsafe extern "system" fn detour_create_rtv(dev: *mut c_void, p_res: *mut c_void
                 }
                 rt.store.resources.register_view(view);
             });
+            if !p_res.is_null() && crate::real_shader_cutover::is_active() {
+                crate::real_shader_cutover::on_track_view_handle(dest.ptr, p_res as usize, false);
+            }
         }
     }
     let orig: CreateRtvFn = unsafe { std::mem::transmute(ORIG_CREATE_RTV.load(Ordering::Acquire)) };
@@ -679,6 +774,9 @@ unsafe extern "system" fn detour_create_dsv(dev: *mut c_void, p_res: *mut c_void
                 }
                 rt.store.resources.register_view(view);
             });
+            if !p_res.is_null() && crate::real_shader_cutover::is_active() {
+                crate::real_shader_cutover::on_track_view_handle(dest.ptr, p_res as usize, true);
+            }
         }
     }
     let orig: CreateDsvFn = unsafe { std::mem::transmute(ORIG_CREATE_DSV.load(Ordering::Acquire)) };
@@ -742,6 +840,17 @@ macro_rules! def_root_va_detour {
                     rt.frame.on_set_root_va(store, cl as usize, $kind, param, gpu_va);
                 });
             }
+            if crate::real_shader_cutover::is_active() {
+                let mut res_ptr = 0usize;
+                with_rt_trylock(|rt| {
+                    if let Some((r, _)) = rt.store.resources.lookup_by_gpu_va(gpu_va) {
+                        res_ptr = r.ptr;
+                    }
+                });
+                if res_ptr != 0 {
+                    crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, res_ptr);
+                }
+            }
             let orig: ClSetRootVaFn = unsafe { std::mem::transmute($orig.load(Ordering::Acquire)) };
             unsafe { orig(cl, param, gpu_va) };
         }
@@ -766,13 +875,27 @@ macro_rules! def_root_const_detour {
             if CAPTURING_ACTIVE.load(Ordering::Acquire) {
                 with_rt_lock(|rt| rt.frame.on_set_root_32bit_constants(cl as usize, $kind, param, off, &[src]));
             }
+            if crate::real_shader_cutover::is_active() {
+                crate::real_shader_cutover::on_cl_set_root_32bit_constants(
+                    cl as usize, $kind.is_compute(), param, off, &[src],
+                );
+            }
             let orig: ClSetRootConstFn = unsafe { std::mem::transmute($orig_s.load(Ordering::Acquire)) };
             unsafe { orig(cl, param, src, off) };
         }
         unsafe extern "system" fn $multi(cl: *mut c_void, param: u32, num: u32, p_src: *const c_void, off: u32) {
-            if CAPTURING_ACTIVE.load(Ordering::Acquire) && !p_src.is_null() && num > 0 {
+            let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
+            let cut = crate::real_shader_cutover::is_active();
+            if (cap || cut) && !p_src.is_null() && num > 0 {
                 let vals = unsafe { std::slice::from_raw_parts(p_src.cast::<u32>(), (num as usize).min(64)) };
-                with_rt_lock(|rt| rt.frame.on_set_root_32bit_constants(cl as usize, $kind, param, off, vals));
+                if cap {
+                    with_rt_lock(|rt| rt.frame.on_set_root_32bit_constants(cl as usize, $kind, param, off, vals));
+                }
+                if cut {
+                    crate::real_shader_cutover::on_cl_set_root_32bit_constants(
+                        cl as usize, $kind.is_compute(), param, off, vals,
+                    );
+                }
             }
             let orig: ClSetRootConstsFn = unsafe { std::mem::transmute($orig_m.load(Ordering::Acquire)) };
             unsafe { orig(cl, param, num, p_src, off) };
@@ -801,8 +924,15 @@ macro_rules! def_cl_dispatch_detour {
                     rt.frame.on_draw_or_dispatch(store, cl as usize, $op, [x, y, z, 0]);
                 });
             }
-            let orig: ClDispatchFn = unsafe { std::mem::transmute($orig.load(Ordering::Acquire)) };
-            unsafe { orig(cl, x, y, z) };
+            let skip_native = if crate::real_shader_cutover::is_active() {
+                crate::real_shader_cutover::on_cl_draw_or_dispatch(cl as usize, $op, [x, y, z, 0])
+            } else {
+                false
+            };
+            if !skip_native {
+                let orig: ClDispatchFn = unsafe { std::mem::transmute($orig.load(Ordering::Acquire)) };
+                unsafe { orig(cl, x, y, z) };
+            }
         }
     };
 }
@@ -817,39 +947,83 @@ def_root_table_detour!(detour_cl_set_gfx_table, ORIG_CL_SET_GFX_TABLE, RootBindK
 def_root_table_detour!(detour_cl_set_comp_table, ORIG_CL_SET_COMP_TABLE, RootBindKind::ComputeDescriptorTable);
 def_root_const_detour!(detour_cl_set_gfx_const, ORIG_CL_SET_GFX_CONST, detour_cl_set_gfx_consts, ORIG_CL_SET_GFX_CONSTS, RootBindKind::Graphics32BitConstants);
 def_root_const_detour!(detour_cl_set_comp_const, ORIG_CL_SET_COMP_CONST, detour_cl_set_comp_consts, ORIG_CL_SET_COMP_CONSTS, RootBindKind::Compute32BitConstants);
-def_cl_ptr_detour!(detour_cl_set_pipeline_state, ORIG_CL_SET_PSO, on_set_pipeline_state);
 def_cl_ptr_detour!(detour_cl_set_compute_root_signature, ORIG_CL_SET_COMP_RS, on_set_compute_root_signature);
 def_cl_ptr_detour!(detour_cl_set_graphics_root_signature, ORIG_CL_SET_GFX_RS, on_set_graphics_root_signature);
 def_cl_dispatch_detour!(detour_cl_dispatch, ORIG_CL_DISPATCH, DrawOpKind::Dispatch);
 def_cl_dispatch_detour!(detour_cl6_dispatch_mesh, ORIG_CL_DISPATCH_MESH, DrawOpKind::DispatchMesh);
 
+unsafe extern "system" fn detour_cl_set_pipeline_state(cl: *mut c_void, ptr: *mut c_void) {
+    if CAPTURING_ACTIVE.load(Ordering::Acquire) {
+        with_rt_lock(|rt| rt.frame.on_set_pipeline_state(cl as usize, ptr as usize));
+    }
+    if crate::real_shader_cutover::is_active() {
+        crate::real_shader_cutover::on_cl_set_pipeline_state(cl as usize, ptr as usize);
+    }
+    let orig: ClSetPtrFn = unsafe { std::mem::transmute(ORIG_CL_SET_PSO.load(Ordering::Acquire)) };
+    unsafe { orig(cl, ptr) };
+}
+
 unsafe extern "system" fn detour_cl_ia_set_vertex_buffers(cl: *mut c_void, start_slot: u32, num_views: u32, p_views: *const D3D12_VERTEX_BUFFER_VIEW) {
-    if CAPTURING_ACTIVE.load(Ordering::Acquire) && !p_views.is_null() && num_views > 0 {
+    let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
+    let cut = crate::real_shader_cutover::is_active();
+    if (cap || cut) && !p_views.is_null() && num_views > 0 {
         let count = (num_views as usize).min(32);
         let mut views = [(0u64, 0u32, 0u32); 32];
         for (i, slot) in views.iter_mut().enumerate().take(count) {
             let v = unsafe { *p_views.add(i) };
             *slot = (v.BufferLocation, v.SizeInBytes, v.StrideInBytes);
         }
+        let mut res_ptrs = [0usize; 32];
+        let mut res_n = 0usize;
         with_rt_lock(|rt| {
             let store = &rt.store;
-            rt.frame.on_ia_set_vertex_buffers(store, cl as usize, start_slot, &views[..count]);
+            if cap {
+                rt.frame.on_ia_set_vertex_buffers(store, cl as usize, start_slot, &views[..count]);
+            }
+            if cut {
+                for &(va, _, _) in &views[..count] {
+                    if let Some((r, _)) = store.resources.lookup_by_gpu_va(va) {
+                        if r.ptr != 0 && res_n < res_ptrs.len() {
+                            res_ptrs[res_n] = r.ptr;
+                            res_n += 1;
+                        }
+                    }
+                }
+            }
         });
+        for &ptr in &res_ptrs[..res_n] {
+            crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, ptr);
+        }
     }
     let orig: ClIaSetVbFn = unsafe { std::mem::transmute(ORIG_CL_IA_SET_VB.load(Ordering::Acquire)) };
     unsafe { orig(cl, start_slot, num_views, p_views) };
 }
 
 unsafe extern "system" fn detour_cl_ia_set_index_buffer(cl: *mut c_void, p_view: *const D3D12_INDEX_BUFFER_VIEW) {
-    if CAPTURING_ACTIVE.load(Ordering::Acquire) {
+    let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
+    let cut = crate::real_shader_cutover::is_active();
+    if cap || cut {
         let view = (!p_view.is_null()).then(|| {
             let v = unsafe { *p_view };
             (v.BufferLocation, v.SizeInBytes, v.Format.0 as u32)
         });
+        let mut res_ptr = 0usize;
         with_rt_lock(|rt| {
             let store = &rt.store;
-            rt.frame.on_ia_set_index_buffer(store, cl as usize, view);
+            if cap {
+                rt.frame.on_ia_set_index_buffer(store, cl as usize, view);
+            }
+            if cut {
+                if let Some((va, _, _)) = view {
+                    if let Some((r, _)) = store.resources.lookup_by_gpu_va(va) {
+                        res_ptr = r.ptr;
+                    }
+                }
+            }
         });
+        if res_ptr != 0 {
+            crate::real_shader_cutover::on_cl_bind_resource_ptr(cl as usize, res_ptr);
+        }
     }
     let orig: ClIaSetIbFn = unsafe { std::mem::transmute(ORIG_CL_IA_SET_IB.load(Ordering::Acquire)) };
     unsafe { orig(cl, p_view) };
@@ -858,26 +1032,38 @@ unsafe extern "system" fn detour_cl_ia_set_index_buffer(cl: *mut c_void, p_view:
 unsafe extern "system" fn detour_cl_reset(cl: *mut c_void, p_alloc: *mut c_void, p_pso: *mut c_void) -> i32 {
     let orig: ClResetFn = unsafe { std::mem::transmute(ORIG_CL_RESET.load(Ordering::Acquire)) };
     let hr = unsafe { orig(cl, p_alloc, p_pso) };
-    if hr >= 0 && CAPTURING_ACTIVE.load(Ordering::Acquire) {
-        with_rt_lock(|rt| {
-            rt.frame.on_reset_cmdlist(cl as usize);
-            if !p_pso.is_null() {
-                rt.frame.on_set_pipeline_state(cl as usize, p_pso as usize);
-            }
-        });
+    if hr >= 0 {
+        if CAPTURING_ACTIVE.load(Ordering::Acquire) {
+            with_rt_lock(|rt| {
+                rt.frame.on_reset_cmdlist(cl as usize);
+                if !p_pso.is_null() {
+                    rt.frame.on_set_pipeline_state(cl as usize, p_pso as usize);
+                }
+            });
+        }
+        if crate::real_shader_cutover::is_active() {
+            crate::real_shader_cutover::on_cl_reset(cl as usize, p_pso as usize);
+        }
     }
     hr
 }
 
 unsafe extern "system" fn detour_cl_begin_event(cl: *mut c_void, meta: u32, p_data: *const c_void, size: u32) {
-    if CAPTURING_ACTIVE.load(Ordering::Acquire) {
+    let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
+    let cut = crate::real_shader_cutover::is_active();
+    if cap || cut {
         let name = if !p_data.is_null() && size > 0 {
             let slice = unsafe { std::slice::from_raw_parts(p_data.cast::<u8>(), (size as usize).min(MAX_PIX_EVENT_BYTES)) };
             decode_pix_event_name(meta, slice)
         } else {
             String::new()
         };
-        with_rt_lock(|rt| rt.frame.on_begin_event(cl as usize, name));
+        if cut {
+            crate::real_shader_cutover::on_cl_begin_event(cl as usize, &name);
+        }
+        if cap {
+            with_rt_lock(|rt| rt.frame.on_begin_event(cl as usize, name));
+        }
     }
     let orig: ClBeginEventFn = unsafe { std::mem::transmute(ORIG_CL_BEGIN_EVENT.load(Ordering::Acquire)) };
     unsafe { orig(cl, meta, p_data, size) };
@@ -900,6 +1086,9 @@ unsafe extern "system" fn detour_cl_end_event(cl: *mut c_void) {
             });
         }
     }
+    if crate::real_shader_cutover::is_active() {
+        crate::real_shader_cutover::on_cl_end_event(cl as usize);
+    }
     let orig: ClEndEventFn = unsafe { std::mem::transmute(ORIG_CL_END_EVENT.load(Ordering::Acquire)) };
     unsafe { orig(cl) };
 }
@@ -907,7 +1096,9 @@ unsafe extern "system" fn detour_cl_end_event(cl: *mut c_void) {
 unsafe extern "system" fn detour_cl_om_set_render_targets(
     cl: *mut c_void, num_rtvs: u32, p_rtvs: *const D3D12_CPU_DESCRIPTOR_HANDLE, single: i32, p_dsv: *const D3D12_CPU_DESCRIPTOR_HANDLE,
 ) {
-    if CAPTURING_ACTIVE.load(Ordering::Acquire) {
+    let cap = CAPTURING_ACTIVE.load(Ordering::Acquire);
+    let cut = crate::real_shader_cutover::is_active();
+    if cap || cut {
         let mut rtvs = [0usize; 8];
         let count = if !p_rtvs.is_null() {
             let n = (num_rtvs as usize).min(8);
@@ -924,7 +1115,12 @@ unsafe extern "system" fn detour_cl_om_set_render_targets(
             0
         };
         let dsv = (!p_dsv.is_null()).then(|| unsafe { (*p_dsv).ptr }).filter(|&p| p != 0);
-        with_rt_lock(|rt| rt.frame.on_om_set_render_targets(cl as usize, &rtvs[..count], dsv));
+        if cap {
+            with_rt_lock(|rt| rt.frame.on_om_set_render_targets(cl as usize, &rtvs[..count], dsv));
+        }
+        if cut {
+            crate::real_shader_cutover::on_cl_om_set_render_targets(cl as usize, &rtvs[..count], dsv);
+        }
     }
     let orig: ClOmSetRtsFn = unsafe { std::mem::transmute(ORIG_CL_OM_SET_RTS.load(Ordering::Acquire)) };
     unsafe { orig(cl, num_rtvs, p_rtvs, single, p_dsv) };
@@ -937,8 +1133,15 @@ unsafe extern "system" fn detour_cl_draw_instanced(cl: *mut c_void, vc: u32, ic:
             rt.frame.on_draw_or_dispatch(store, cl as usize, DrawOpKind::DrawInstanced, [vc, ic, sv, si]);
         });
     }
-    let orig: ClDrawInstancedFn = unsafe { std::mem::transmute(ORIG_CL_DRAW_INSTANCED.load(Ordering::Acquire)) };
-    unsafe { orig(cl, vc, ic, sv, si) };
+    let skip_native = if crate::real_shader_cutover::is_active() {
+        crate::real_shader_cutover::on_cl_draw_or_dispatch(cl as usize, DrawOpKind::DrawInstanced, [vc, ic, sv, si])
+    } else {
+        false
+    };
+    if !skip_native {
+        let orig: ClDrawInstancedFn = unsafe { std::mem::transmute(ORIG_CL_DRAW_INSTANCED.load(Ordering::Acquire)) };
+        unsafe { orig(cl, vc, ic, sv, si) };
+    }
 }
 
 unsafe extern "system" fn detour_cl_draw_indexed_instanced(cl: *mut c_void, ic: u32, inst: u32, si: u32, bv: i32, sinst: u32) {
@@ -948,8 +1151,15 @@ unsafe extern "system" fn detour_cl_draw_indexed_instanced(cl: *mut c_void, ic: 
             rt.frame.on_draw_or_dispatch(store, cl as usize, DrawOpKind::DrawIndexedInstanced, [ic, inst, si, sinst]);
         });
     }
-    let orig: ClDrawIndexedFn = unsafe { std::mem::transmute(ORIG_CL_DRAW_INDEXED.load(Ordering::Acquire)) };
-    unsafe { orig(cl, ic, inst, si, bv, sinst) };
+    let skip_native = if crate::real_shader_cutover::is_active() {
+        crate::real_shader_cutover::on_cl_draw_or_dispatch(cl as usize, DrawOpKind::DrawIndexedInstanced, [ic, inst, si, sinst])
+    } else {
+        false
+    };
+    if !skip_native {
+        let orig: ClDrawIndexedFn = unsafe { std::mem::transmute(ORIG_CL_DRAW_INDEXED.load(Ordering::Acquire)) };
+        unsafe { orig(cl, ic, inst, si, bv, sinst) };
+    }
 }
 
 unsafe extern "system" fn detour_cl_execute_indirect(
@@ -961,6 +1171,13 @@ unsafe extern "system" fn detour_cl_execute_indirect(
             rt.frame.on_draw_or_dispatch(store, cl as usize, DrawOpKind::ExecuteIndirect, [max_cnt, u32::from(!p_cnt.is_null()), 0, 0]);
         });
     }
-    let orig: ClExecuteIndirectFn = unsafe { std::mem::transmute(ORIG_CL_EXECUTE_INDIRECT.load(Ordering::Acquire)) };
-    unsafe { orig(cl, p_sig, max_cnt, p_arg, arg_off, p_cnt, cnt_off) };
+    let skip_native = if crate::real_shader_cutover::is_active() {
+        crate::real_shader_cutover::on_cl_draw_or_dispatch(cl as usize, DrawOpKind::ExecuteIndirect, [max_cnt, u32::from(!p_cnt.is_null()), 0, 0])
+    } else {
+        false
+    };
+    if !skip_native {
+        let orig: ClExecuteIndirectFn = unsafe { std::mem::transmute(ORIG_CL_EXECUTE_INDIRECT.load(Ordering::Acquire)) };
+        unsafe { orig(cl, p_sig, max_cnt, p_arg, arg_off, p_cnt, cnt_off) };
+    }
 }
