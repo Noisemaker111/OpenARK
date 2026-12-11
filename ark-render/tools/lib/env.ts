@@ -53,11 +53,11 @@ export function stageTestmapName(mapArg: string): string {
 
 /** Resolves the main repository checkout from either the main checkout or any git worktree. */
 export function mainCheckout(repoDir = REPO): string {
-  const r = spawnSync("git", ["-C", repoDir, "rev-parse", "--path-format=absolute", "--git-common-dir"], {
+  const r = spawnSync("git", ["-C", repoDir, "rev-parse", "--path-format=absolute", "--git-common-dir", "--show-prefix"], {
     encoding: "utf8",
   });
-  const common = r.status === 0 ? r.stdout.trim() : "";
-  return common ? resolve(common, "..") : repoDir;
+  const [common, prefix = ""] = r.status === 0 ? r.stdout.trimEnd().split(/\r?\n/) : [];
+  return common ? resolve(common, "..", prefix) : repoDir;
 }
 
 export interface PdbscanLocation {

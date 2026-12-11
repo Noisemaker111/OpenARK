@@ -2,11 +2,10 @@
 
 The goal is one unified product covering **ARK: Survival Evolved (ASE)** and sibling **ARK: Survival Ascended (`../asa-render`)**: a full custom Rust Vulkan 1.3 renderer that matches native visuals 1:1 before optimizing speed/VRAM, optional `<0.54 GB` separate-folder streaming, and ultra-cheap Linux dedicated servers — delivered via `../asa-render/crates/ark-patcher`.
 
-Read [`STATE.md`](STATE.md) (live cluster status) and the **canonical Master Phase → Track Board** in [`../asa-render/STATE.md`](../asa-render/STATE.md) before changing anything. Historical logs live in [`docs/HISTORY.md`](docs/HISTORY.md).
+Read the [OpenARK roadmap](../STATE.md). [ASE cluster status](STATE.md) and [history](docs/HISTORY.md) are maintained here.
 
 ## Non-Negotiable Architecture & Focus Rules
 
-- **One Master Plan (`Phase 1–4`, numbered `Track 1..N`):** Every task maps to an active `Phase X · Track Y` in [`../asa-render/STATE.md`](../asa-render/STATE.md). Do not invent ad-hoc Waves, side-quests, or legacy cleanup tracks.
 - **Single Active Renderer Path (Real Shaders Only):**
   - ASE translates real UE 4.5 shaders via `crates/dxbc` (`DXBC -> SPIR-V`), hands off D3D11 to Vulkan via synchronized `DirectD3d11BeforeSlate`, and plugs into the shared Vulkan 1.3 pass runner (`../asa-render/crates/ark-vk-pipeline`) and strict pixel gate (`../asa-render/crates/ark-render-lint` `E010`).
   - **FROZEN LEGACY — DO NOT INVEST:** Do not extend the legacy `../asa-render/crates/ark-renderer-host` / `live.wgsl` UObject-scraping simulator (scheduled for deletion in `Phase 2 · Track 5`).

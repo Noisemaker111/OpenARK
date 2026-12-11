@@ -2,11 +2,10 @@
 
 The goal is one clean product covering **ARK: Survival Ascended (ASA)** and sibling **ARK: Survival Evolved (`../ark-render`)**: a full custom Rust Vulkan 1.3 renderer that matches native visuals 1:1 before chasing speed/VRAM, an optional `<0.65 GiB` separate-folder streaming install, and sub-1 GB dedicated servers — all delivered via `crates/ark-patcher`.
 
-Read [`STATE.md`](STATE.md) (the single canonical **Phase → Track** Master Board for both ASA and ASE) before changing anything. Historical logs live in [`docs/HISTORY.md`](docs/HISTORY.md).
+Read the [OpenARK roadmap](../STATE.md). [ASA history](docs/HISTORY.md) is maintained here.
 
 ## Non-Negotiable Architecture & Focus Rules
 
-- **One Master Plan (`Phase 1–4`, numbered `Track 1..N`):** Every task maps directly to an active `Phase X · Track Y` in [`STATE.md`](STATE.md). Do not invent ad-hoc Waves, side-quests, or legacy cleanup tracks.
 - **Single Active Renderer Path (Real Shaders Only):**
   - Translators: `crates/ark-dxil-vk` (ASA `DXIL -> SPIR-V`) and `../ark-render/crates/dxbc` (ASE `DXBC -> SPIR-V`).
   - Shared Vulkan 1.3 pass runner & router: `crates/ark-vk-pipeline` (`'ARKV'` C-ABI, fail-closed `PassCutoverRouter`).

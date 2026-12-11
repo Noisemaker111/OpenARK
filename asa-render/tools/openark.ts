@@ -96,7 +96,10 @@ export async function scanSymbols(
 // ---------- artifacts ----------
 
 export function artifactRoots(cwd: string = process.cwd()): string[] {
-  const cands = [cwd, path.dirname(cwd), path.join(cwd, "..", "asa-render"), path.join(cwd, "..", "ark-render")];
+  const cands = [
+    cwd, path.join(cwd, "asa-render"), path.join(cwd, "ark-render"),
+    path.dirname(cwd), path.join(cwd, "..", "asa-render"), path.join(cwd, "..", "ark-render"),
+  ];
   const roots: string[] = [];
   for (const c of cands) {
     const abs = path.resolve(c);
@@ -806,7 +809,7 @@ export async function main(argv: string[]): Promise<number> {
     case "pack":
       return cmdPack(rest);
     case "handoff":
-      return cmdHandoff(rest, fileURLToPath(new URL("../STATE.md", import.meta.url)));
+      return cmdHandoff(rest, fileURLToPath(new URL("../../STATE.md", import.meta.url)));
     case "symbols":
     case "sym":
       return cmdSymbols(rest);

@@ -30,4 +30,4 @@ bun tools/pack-patcher.ts                  # Package standalone ark-patcher Win6
 bun tools/ship.ts [--client] [--server]    # 2 s live hot-shipper
 ```
 
-See [STATE.md](STATE.md) (Master Phase → Track Board), [AGENTS.md](AGENTS.md), [docs/PRODUCTS.md](docs/PRODUCTS.md), [docs/HACK_AUDIT_SOL.md](docs/HACK_AUDIT_SOL.md), and [docs/HISTORY.md](docs/HISTORY.md).
+See [OpenARK roadmap](../STATE.md), [AGENTS.md](AGENTS.md), [docs/PRODUCTS.md](docs/PRODUCTS.md), [docs/HACK_AUDIT_SOL.md](docs/HACK_AUDIT_SOL.md), and [docs/HISTORY.md](docs/HISTORY.md).
