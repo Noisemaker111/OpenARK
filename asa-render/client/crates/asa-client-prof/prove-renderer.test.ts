@@ -46,6 +46,7 @@ import {
   readCameraPoseFromMemory,
   findShadowPassPairs,
   resolveDxilVkCommand,
+  resolveRendererHostDll,
   resolveRealShaderLintPngs,
   resolveFpsCapArgs,
   resolveVkPipelineDll,
@@ -1598,6 +1599,47 @@ describe("prove-renderer pre-launch & ladder diagnostics potholes", () => {
     expect(() => assertRequiredArtifactsExist(files, (f) => !f.endsWith("ark_vk_pipeline.dll")))
       .toThrow(/missing .*ark_vk_pipeline\.dll — run: bun tools\/openark\.ts build-live-dlls/);
     expect(() => assertRequiredArtifactsExist(files, () => true)).not.toThrow();
+  });
+
+  test("resolveRendererHostDll prefers asa-render/target/release (build-live-dlls --cutover) and falls back to the crate path", () => {
+    const tmp = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-host-dll-"));
+    try {
+      const workspaceDll = path.join(tmp, "target", "release", "ark_renderer_host.dll");
+      const crateDll = path.join(tmp, "crates", "ark-renderer-host", "target", "release", "ark_renderer_host.dll");
+
+      // Neither built -> workspace-root candidate (the build-live-dlls path), so the hint names it.
+      expect(resolveRendererHostDll(tmp)).toBe(workspaceDll);
+
+      // Only the crate-local build exists -> fall back to it (the Stage 2.1 island-rD4fDj pothole).
+      mkdirSync(path.dirname(crateDll), { recursive: true });
+      writeFileSync(crateDll, "MZ");
+      expect(resolveRendererHostDll(tmp)).toBe(crateDll);
+
+      // Both exist -> workspace-root build wins.
+      mkdirSync(path.dirname(workspaceDll), { recursive: true });
+      writeFileSync(workspaceDll, "MZ");
+      expect(resolveRendererHostDll(tmp)).toBe(workspaceDll);
+
+      // Explicit path always wins (resolved absolute).
+      expect(resolveRendererHostDll(tmp, "C:/custom/ark_renderer_host.dll")).toBe(path.resolve("C:/custom/ark_renderer_host.dll"));
+
+      // Cutover pre-check flows through the same dual lookup; an explicit hostDll still wins.
+      const onlyCrate = mkdtempSync(path.join(os.tmpdir(), "prove-renderer-host-dll-crate-"));
+      try {
+        const crateOnly = path.join(onlyCrate, "crates", "ark-renderer-host", "target", "release", "ark_renderer_host.dll");
+        mkdirSync(path.dirname(crateOnly), { recursive: true });
+        writeFileSync(crateOnly, "MZ");
+        const files = resolveRequiredArtifacts({ cutoverMode: true, repoRoot: onlyCrate });
+        expect(files).toContain(crateOnly);
+        const explicit = resolveRequiredArtifacts({ cutoverMode: true, repoRoot: onlyCrate, hostDll: "C:/custom/ark_renderer_host.dll" });
+        expect(explicit).toContain("C:/custom/ark_renderer_host.dll");
+        expect(explicit).not.toContain(crateOnly);
+      } finally {
+        rmSync(onlyCrate, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   test("missing breadcrumb on a failed ladder rung surfaces child.log FAIL lines in diagnosis", () => {
