@@ -1,15 +1,20 @@
 // bench-real-shader.test.ts — Offline unit tests for the Phase 3 · Track 4 paired bench harness.
 import { describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   BENCH_METRIC_KEYS,
   buildDryRunReport,
   buildPairedBenchPlan,
+  buildProveRendererArgs,
+  buildProveRendererEnv,
   computePairedBenchSummary,
+  createProveRendererExecutor,
+  DEFAULT_PROVE_RENDERER_SCRIPT,
   medianOf,
   parseCliArgs,
+  parseProveRendererReceipt,
   runPairedBench,
   writeJsonAtomic,
   type BenchRunMetrics,
@@ -298,5 +303,300 @@ describe("runPairedBench", () => {
     expect(report.runs[1]?.error).toContain("executor down");
     expect(report.summary?.crashes).toBe(1);
     expect(report.overall_pass).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// createProveRendererExecutor — fake prove-renderer.ts (never the real game)
+// ---------------------------------------------------------------------------
+
+const FAKE_PROVE_RENDERER = [
+  'import { writeFileSync } from "node:fs";',
+  "const argv = process.argv.slice(2);",
+  "const outIdx = argv.indexOf('--out');",
+  "const out = outIdx >= 0 ? argv[outIdx + 1] : '';",
+  "const openark = process.env.ASA_REAL_SHADER_CUTOVER === '1';",
+  "const capture = process.env.FAKE_CAPTURE || '';",
+  "if (capture) writeFileSync(capture + (openark ? '.openark.json' : '.native.json'), JSON.stringify({",
+  "  argv,",
+  "  env: {",
+  "    cutover: process.env.ASA_REAL_SHADER_CUTOVER ?? null,",
+  "    visCull: process.env.ASA_REAL_SHADER_VIS_CULL ?? null,",
+  "    cacheDir: process.env.ASA_VK_PIPELINE_CACHE_DIR ?? null,",
+  "    validateSpirv: process.env.ASA_REAL_SHADER_VALIDATE_SPIRV ?? null,",
+  "    passAllowlist: process.env.ASA_REAL_SHADER_PASS_ALLOWLIST ?? null,",
+  "  },",
+  "}, null, 2));",
+  "// Stdout trap: the executor must ignore this and read only the receipt file.",
+  "console.log(JSON.stringify({ fps_avg: 9999, stdout_trap: true }));",
+  "if (process.env.FAKE_NO_RECEIPT === '1') process.exit(0);",
+  "const e010fail = openark && process.env.FAKE_E010_FAIL === '1';",
+  "const receipt = {",
+  "  metrics: {",
+  "    fps_avg: openark ? 130 : 100, fps_1pct_low: openark ? 104 : 80,",
+  "    frame_ms_p50: openark ? 7.7 : 10, frame_ms_p95: openark ? 10.2 : 14, frame_ms_p99: openark ? 15 : 20,",
+  "    hitch_count_gt25ms: openark ? 1 : 4, peak_vram_mb: openark ? 5400 : 6000, peak_ram_mb: openark ? 7600 : 8000,",
+  "    vk_pipeline_cache_hit_pct: openark ? 98 : 50, vis_culled_passes: openark ? 3 : 0, vis_culled_draws: openark ? 42 : 0,",
+  "  },",
+  "  e010: { passed: !e010fail, delta_e_mean: e010fail ? 4.2 : 0.001, ssim: e010fail ? 0.8 : 0.9999, failed_tiles: e010fail ? 9 : 0 },",
+  "};",
+  "if (out) writeFileSync(out, JSON.stringify(receipt, null, 2));",
+  "process.exit(process.env.FAKE_EXIT ? Number(process.env.FAKE_EXIT) : 0);",
+  "",
+].join("\n");
+
+interface FakeHarness {
+  dir: string;
+  capture: string;
+  receiptsDir: string;
+  executor: ReturnType<typeof createProveRendererExecutor>;
+  cleanup: () => void;
+}
+
+function fakeHarness(extraEnv: Record<string, string> = {}): FakeHarness {
+  const dir = mkdtempSync(path.join(tmpdir(), "bench-fake-prove-"));
+  const script = path.join(dir, "fake-prove-renderer.ts");
+  writeFileSync(script, FAKE_PROVE_RENDERER, "utf8");
+  const capture = path.join(dir, "capture.json");
+  const receiptsDir = path.join(dir, "receipts");
+  // Parent env is deliberately "armed + leaking" OpenARK vars: per-step
+  // isolation must scrub them from the native half.
+  const parentEnv: Record<string, string | undefined> = {
+    ...process.env,
+    ASA_REAL_SHADER_CUTOVER: "1",
+    ASA_REAL_SHADER_VIS_CULL: "1",
+    ASA_VK_PIPELINE_CACHE_DIR: "C:\\leak\\cache",
+    ASA_REAL_SHADER_VALIDATE_SPIRV: "1",
+    ASA_REAL_SHADER_PASS_ALLOWLIST: "leak",
+    FAKE_CAPTURE: capture,
+    ...extraEnv,
+  };
+  return {
+    dir,
+    capture,
+    receiptsDir,
+    executor: createProveRendererExecutor({ scriptPath: script, env: parentEnv, receiptsDir, cwd: dir }),
+    cleanup: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+function readCapture(h: FakeHarness, side: "native" | "openark"): { argv: string[]; env: Record<string, string | null> } {
+  return JSON.parse(readFileSync(`${h.capture}.${side}.json`, "utf8")) as { argv: string[]; env: Record<string, string | null> };
+}
+
+describe("createProveRendererExecutor (fake prove-renderer)", () => {
+  test("default script path resolves to the real in-repo prove-renderer.ts", () => {
+    expect(DEFAULT_PROVE_RENDERER_SCRIPT.replace(/\\/g, "/")).toContain("client/crates/asa-client-prof/prove-renderer.ts");
+    expect(existsSync(DEFAULT_PROVE_RENDERER_SCRIPT)).toBe(true);
+  });
+
+  test("openark step: cutover+shadow flags, exact step env, metrics from receipt (never stdout)", async () => {
+    const h = fakeHarness();
+    try {
+      const plan = buildPairedBenchPlan({ repeats: 1, vkPipelineCacheDir: "C:\\cache\\vkpc", passAllowlist: "seq=0..20" });
+      const step = plan.steps.find((s) => s.side === "openark")!;
+      const result = await h.executor(step);
+      // 130 is in the receipt; 9999 was only on stdout and must be ignored.
+      expect(result.metrics?.fps_avg).toBe(130);
+      expect(result.metrics?.peak_vram_mb).toBe(5400);
+      expect(result.metrics?.vis_culled_draws).toBe(42);
+      expect(result.e010).toEqual({ passed: true, delta_e_mean: 0.001, ssim: 0.9999, failed_tiles: 0 });
+      const cap = readCapture(h, "openark");
+      expect(cap.argv).toContain("--real-shader-cutover");
+      expect(cap.argv).toContain("--shadow-verify");
+      const outIdx = cap.argv.indexOf("--out");
+      expect(outIdx).toBeGreaterThanOrEqual(0);
+      expect(cap.argv[outIdx + 1]).toBe(path.join(h.receiptsDir, `step-${step.step_index}-openark.json`));
+      expect(cap.env).toEqual({
+        cutover: "1", visCull: "1", cacheDir: "C:\\cache\\vkpc", validateSpirv: "1", passAllowlist: "seq=0..20",
+      });
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("native step: stock env, no cutover flag, parent OpenARK leaks scrubbed", async () => {
+    const h = fakeHarness();
+    try {
+      const plan = buildPairedBenchPlan({ repeats: 1, vkPipelineCacheDir: "C:\\cache\\vkpc", passAllowlist: "seq=0..20" });
+      const step = plan.steps.find((s) => s.side === "native")!;
+      const result = await h.executor(step);
+      expect(result.metrics?.fps_avg).toBe(100);
+      const cap = readCapture(h, "native");
+      expect(cap.argv).not.toContain("--real-shader-cutover");
+      expect(cap.argv).not.toContain("--shadow-verify");
+      expect(cap.argv[cap.argv.indexOf("--out") + 1]).toContain("native");
+      expect(cap.env).toEqual({
+        cutover: "0", visCull: "0", cacheDir: null, validateSpirv: null, passAllowlist: null,
+      });
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("paired ABBA run through the fake executor aggregates and passes the gate", async () => {
+    const h = fakeHarness();
+    try {
+      const plan = buildPairedBenchPlan({ repeats: 1 });
+      const report = await runPairedBench(plan, h.executor);
+      expect(report.runs).toHaveLength(2);
+      expect(report.summary?.metrics.fps_avg.native_median).toBe(100);
+      expect(report.summary?.metrics.fps_avg.openark_median).toBe(130);
+      expect(report.summary?.crashes).toBe(0);
+      expect(report.overall_pass).toBe(true);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("E010 hard gate: receipt E010 failure fails overall_pass even when OpenARK is faster", async () => {
+    const h = fakeHarness({ FAKE_E010_FAIL: "1" });
+    try {
+      const plan = buildPairedBenchPlan({ repeats: 1 });
+      const report = await runPairedBench(plan, h.executor);
+      const openarkRun = report.runs.find((r) => r.side === "openark");
+      expect(openarkRun?.crashed).toBeUndefined();
+      expect(openarkRun?.e010?.passed).toBe(false);
+      expect(report.summary?.metrics.fps_avg.improved).toBe(true);
+      expect(report.summary?.e010.all_passed).toBe(false);
+      expect(report.summary?.crashes).toBe(0);
+      expect(report.overall_pass).toBe(false);
+      expect(report.summary?.gate_reasons.join(" ")).toMatch(/E010/);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("non-zero exit fails closed even when a valid receipt was written", async () => {
+    const h = fakeHarness({ FAKE_EXIT: "3" });
+    try {
+      const plan = buildPairedBenchPlan({ repeats: 1 });
+      const step = plan.steps.find((s) => s.side === "openark")!;
+      await expect(h.executor(step)).rejects.toThrow(/exited 3/);
+      // Receipt exists on disk but must stay untrusted: via runPairedBench it is a crashed run.
+      const report = await runPairedBench(plan, h.executor);
+      expect(report.runs.every((r) => r.crashed === true && r.metrics === undefined)).toBe(true);
+      expect(report.summary?.crashes).toBe(2);
+      expect(report.overall_pass).toBe(false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("exit 0 without a receipt fails closed and never reads a stale receipt", async () => {
+    const h = fakeHarness({ FAKE_NO_RECEIPT: "1" });
+    try {
+      const plan = buildPairedBenchPlan({ repeats: 1 });
+      const step = plan.steps.find((s) => s.side === "openark")!;
+      // Pre-seed a stale valid receipt at the exact --out path.
+      const { mkdirSync } = await import("node:fs");
+      mkdirSync(h.receiptsDir, { recursive: true });
+      writeFileSync(
+        path.join(h.receiptsDir, `step-${step.step_index}-openark.json`),
+        JSON.stringify({ metrics: metrics({ fps_avg: 555 }), e010: { passed: true, delta_e_mean: 0, ssim: 1, failed_tiles: 0 } }),
+        "utf8",
+      );
+      await expect(h.executor(step)).rejects.toThrow(/no receipt/);
+    } finally {
+      h.cleanup();
+    }
+  });
+});
+
+describe("buildProveRendererArgs / buildProveRendererEnv", () => {
+  test("args: openark gets cutover+shadow+--out; native gets --out only", () => {
+    const plan = buildPairedBenchPlan({ repeats: 1 });
+    const native = plan.steps[0]!;
+    const openark = plan.steps[1]!;
+    expect(buildProveRendererArgs(openark, "C:\\r.json")).toEqual(["--real-shader-cutover", "--shadow-verify", "--out", "C:\\r.json"]);
+    expect(buildProveRendererArgs(native, "C:\\r.json")).toEqual(["--out", "C:\\r.json"]);
+  });
+
+  test("env: managed keys stripped from parent, exactly the step env applied", () => {
+    const plan = buildPairedBenchPlan({ repeats: 1, vkPipelineCacheDir: "C:\\cache\\vkpc" });
+    const parent = {
+      PATH: "C:\\bin",
+      ASA_REAL_SHADER_CUTOVER: "1",
+      ASA_REAL_SHADER_PASS_ALLOWLIST: "leak",
+      ASA_VK_PIPELINE_CACHE_DIR: "C:\\leak",
+      UNRELATED: "keep",
+    };
+    const nativeEnv = buildProveRendererEnv(plan.steps[0]!, parent);
+    expect(nativeEnv.PATH).toBe("C:\\bin");
+    expect(nativeEnv.UNRELATED).toBe("keep");
+    expect(nativeEnv.ASA_REAL_SHADER_CUTOVER).toBe("0");
+    expect(nativeEnv.ASA_REAL_SHADER_PASS_ALLOWLIST).toBeUndefined();
+    expect(nativeEnv.ASA_VK_PIPELINE_CACHE_DIR).toBeUndefined();
+    const openarkEnv = buildProveRendererEnv(plan.steps[1]!, parent);
+    expect(openarkEnv.ASA_REAL_SHADER_CUTOVER).toBe("1");
+    expect(openarkEnv.ASA_VK_PIPELINE_CACHE_DIR).toBe("C:\\cache\\vkpc");
+    expect(openarkEnv.ASA_REAL_SHADER_PASS_ALLOWLIST).toBeUndefined();
+  });
+});
+
+describe("parseProveRendererReceipt", () => {
+  const canonical = () => ({
+    metrics: metrics(),
+    e010: { passed: true, delta_e_mean: 0.001, ssim: 0.9999, failed_tiles: 0 },
+  });
+
+  test("accepts the canonical metrics+e010 receipt", () => {
+    const parsed = parseProveRendererReceipt(JSON.stringify(canonical()));
+    expect(parsed.metrics.fps_avg).toBe(100);
+    expect(parsed.e010.passed).toBe(true);
+    expect(parsed.crashed).toBeUndefined();
+  });
+
+  test("accepts real telemetry aliases and a parityLint E010 block", () => {
+    const parsed = parseProveRendererReceipt(JSON.stringify({
+      telemetry: {
+        mean_fps: 111, low_1pct_fps: 88, p50_ms: 9, p95_ms: 13, p99_ms: 19,
+        hitches_25ms: 2, vram_local_mb: 6100, peak_ws_mb: 8100,
+        vk_pipeline_cache_hit_pct: 75, vis_culled_passes: 1, vis_culled_draws: 7,
+      },
+      parityLint: {
+        strictFailed: false,
+        errorCodes: [],
+        pixelDiff: { failing_tile_count: 0, whole_frame: { delta_e_mean: 0.002, ssim: 0.999 } },
+      },
+    }));
+    expect(parsed.metrics.fps_avg).toBe(111);
+    expect(parsed.metrics.peak_ram_mb).toBe(8100);
+    expect(parsed.e010).toEqual({ passed: true, delta_e_mean: 0.002, ssim: 0.999, failed_tiles: 0 });
+  });
+
+  test("parityLint strict failure derives passed=false (E010 hard gate)", () => {
+    const parsed = parseProveRendererReceipt(JSON.stringify({
+      metrics: metrics(),
+      parityLint: {
+        strictFailed: true,
+        errorCodes: ["E010"],
+        pixelDiff: { failing_tile_count: 3, whole_frame: { delta_e_mean: 4, ssim: 0.9 } },
+      },
+    }));
+    expect(parsed.e010.passed).toBe(false);
+    expect(parsed.e010.failed_tiles).toBe(3);
+  });
+
+  test("rejects invalid JSON, missing/non-finite metrics, and missing E010", () => {
+    expect(() => parseProveRendererReceipt("{nope")).toThrow(/not valid JSON/);
+    const missing = canonical() as unknown as { metrics: Record<string, unknown> };
+    delete missing.metrics.frame_ms_p99;
+    expect(() => parseProveRendererReceipt(JSON.stringify(missing))).toThrow(/frame_ms_p99/);
+    const stringy = canonical() as unknown as { metrics: Record<string, unknown> };
+    stringy.metrics.fps_avg = "fast";
+    expect(() => parseProveRendererReceipt(JSON.stringify(stringy))).toThrow(/not a finite number/);
+    const noE010 = { metrics: metrics() };
+    expect(() => parseProveRendererReceipt(JSON.stringify(noE010))).toThrow(/e010/);
+    const badPassed = canonical() as { e010: Record<string, unknown> };
+    badPassed.e010.passed = "yes";
+    expect(() => parseProveRendererReceipt(JSON.stringify(badPassed))).toThrow(/boolean/);
+  });
+
+  test("passes through crashed/tdr booleans and rejects non-boolean flags", () => {
+    const parsed = parseProveRendererReceipt(JSON.stringify({ ...canonical(), crashed: true, tdr: false }));
+    expect(parsed.crashed).toBe(true);
+    expect(parsed.tdr).toBe(false);
+    expect(() => parseProveRendererReceipt(JSON.stringify({ ...canonical(), crashed: "yes" }))).toThrow(/boolean/);
   });
 });

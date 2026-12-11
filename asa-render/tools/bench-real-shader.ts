@@ -6,13 +6,19 @@
 //   overall_pass = all(E010 passed) && no crashes && no TDRs
 // Speed gains NEVER count when E010 fails.
 //
-// Live execution is an injected seam (`runPairedBench(plan, executor)`): the
-// default CLI executor fails closed without launching the game, so this file
-// can be dry-run/planned anywhere. Phase 3 · Track 4 wires the real RTX 3070
-// executor (intentionally uncapped FPS, distinct from `-FPS=60` clarity mode).
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+// Live execution is an injected seam (`runPairedBench(plan, executor)`).
+// `--dry-run` is 100% offline (plan only, no spawn, no GPU). The live CLI
+// executor (`proveRendererExecutor`) spawns prove-renderer.ts per step with
+// the step's exact env + `--out` receipt file and reads FPS / frametime /
+// VRAM / RAM / telemetry / E010 strictly from that receipt JSON — never
+// from raw stdout. A non-zero prove-renderer exit, a missing receipt, or a
+// receipt with any missing/non-finite metric fails closed (crashed run),
+// so speed gains can never count without a parsed, passing E010 receipt.
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 export type BenchSide = "native" | "openark";
 
@@ -386,13 +392,296 @@ export function writeJsonAtomic(outPath: string, value: unknown): void {
 
 export type BenchStepExecutor = (step: BenchPlanStep) => Promise<Omit<BenchRunResult, "side" | "round" | "order_index">>;
 
-/** Default live executor: fail closed. Never launches the game or touches a GPU. */
+/** Fail-closed executor (kept for injection/tests). Never launches the game or touches a GPU. */
 export const failClosedStepExecutor: BenchStepExecutor = () => {
   throw new BenchFailure(
     "live Phase 3 · Track 4 execution is not wired in this harness build; " +
       "inject a BenchStepExecutor via runPairedBench() (use --dry-run to emit the plan)",
   );
 };
+
+// ---------------------------------------------------------------------------
+// Live prove-renderer executor
+// ---------------------------------------------------------------------------
+//
+// Canonical prove-renderer bench receipt (`--out` JSON), the ONLY source of
+// run metrics for the live path. `metrics` requires every BenchRunMetrics
+// field as a finite number; `e010` requires a boolean verdict plus finite
+// delta_e_mean / ssim / failed_tiles. Real telemetry aliases (mean_fps,
+// low_1pct_fps, p50_ms, hitches_25ms, vram_local_mb, peak_ws_mb, ...) and a
+// prove-renderer `parityLint.pixelDiff` E010 block are also accepted, but a
+// field present with a non-number/non-finite value always fails closed.
+
+export interface ProveRendererReceipt {
+  metrics: BenchRunMetrics;
+  e010: E010Metrics;
+  crashed?: boolean;
+  tdr?: boolean;
+}
+
+export type ProveRendererStepResult = Omit<BenchRunResult, "side" | "round" | "order_index">;
+
+/** Env keys the bench plan owns outright; stripped from the parent env before the step env is applied. */
+export const BENCH_MANAGED_ENV_KEYS: readonly string[] = [
+  "ASA_REAL_SHADER_CUTOVER",
+  "ASA_REAL_SHADER_VIS_CULL",
+  "ASA_VK_PIPELINE_CACHE_DIR",
+  "ASA_REAL_SHADER_VALIDATE_SPIRV",
+  "ASA_REAL_SHADER_PASS_ALLOWLIST",
+];
+
+const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
+/** `asa-render/client/crates/asa-client-prof/prove-renderer.ts`, resolved from this file. */
+export const DEFAULT_PROVE_RENDERER_SCRIPT = path.join(
+  TOOLS_DIR, "..", "client", "crates", "asa-client-prof", "prove-renderer.ts",
+);
+/** Repo root (`asa-render/tools` -> `asa-render` -> root), used as the child cwd. */
+export const DEFAULT_BENCH_REPO_ROOT = path.resolve(TOOLS_DIR, "..", "..");
+export const DEFAULT_BENCH_RECEIPTS_DIR = path.join(
+  process.env.TEMP ?? ".",
+  "opencode",
+  "asa-bench-receipts",
+);
+
+const METRIC_ALIASES: Partial<Record<BenchMetricKey, string[]>> = {
+  fps_avg: ["mean_fps"],
+  fps_1pct_low: ["low_1pct_fps"],
+  frame_ms_p50: ["p50_ms"],
+  frame_ms_p95: ["p95_ms"],
+  frame_ms_p99: ["p99_ms"],
+  hitch_count_gt25ms: ["hitches_gt25ms", "hitches_25ms"],
+  peak_vram_mb: ["vram_local_mb"],
+  peak_ram_mb: ["peak_ws_mb", "ws_mb"],
+  vk_pipeline_cache_hit_pct: ["pipeline_cache_hit_pct"],
+};
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+function pickFiniteNumber(
+  sources: Record<string, unknown>[],
+  keys: string[],
+  label: string,
+): number {
+  for (const source of sources) {
+    for (const key of keys) {
+      if (!(key in source)) continue;
+      const v = source[key];
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+      throw new BenchFailure(`prove-renderer receipt: ${label} field "${key}" is not a finite number (got ${JSON.stringify(v)})`);
+    }
+  }
+  throw new BenchFailure(`prove-renderer receipt: missing ${label} field (expected one of: ${keys.join(", ")})`);
+}
+
+/**
+ * Strictly parse a prove-renderer `--out` receipt into a step result.
+ * Throws BenchFailure on invalid JSON, any missing/non-finite metric, or a
+ * missing/invalid E010 verdict — never guesses or falls back to stdout.
+ */
+export function parseProveRendererReceipt(rawJson: string): ProveRendererReceipt {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawJson);
+  } catch (err) {
+    throw new BenchFailure(`prove-renderer receipt is not valid JSON: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  if (!isRecord(parsed)) throw new BenchFailure("prove-renderer receipt must be a JSON object");
+
+  const sources: Record<string, unknown>[] = [];
+  if (isRecord(parsed.metrics)) sources.push(parsed.metrics);
+  if (isRecord(parsed.telemetry)) sources.push(parsed.telemetry);
+  sources.push(parsed);
+
+  const metrics = {} as BenchRunMetrics;
+  for (const key of BENCH_METRIC_KEYS) {
+    metrics[key] = pickFiniteNumber(sources, [key, ...(METRIC_ALIASES[key] ?? [])], "metric");
+  }
+
+  let e010: E010Metrics;
+  if (isRecord(parsed.e010)) {
+    const passed = parsed.e010.passed;
+    if (typeof passed !== "boolean") {
+      throw new BenchFailure("prove-renderer receipt: e010.passed must be a boolean");
+    }
+    e010 = {
+      passed,
+      delta_e_mean: pickFiniteNumber([parsed.e010], ["delta_e_mean"], "e010"),
+      ssim: pickFiniteNumber([parsed.e010], ["ssim"], "e010"),
+      failed_tiles: pickFiniteNumber([parsed.e010], ["failed_tiles", "failing_tile_count"], "e010"),
+    };
+  } else if (isRecord(parsed.parityLint) && isRecord(parsed.parityLint.pixelDiff) && isRecord(parsed.parityLint.pixelDiff.whole_frame)) {
+    const whole = parsed.parityLint.pixelDiff.whole_frame;
+    const failedTiles = pickFiniteNumber([parsed.parityLint.pixelDiff], ["failing_tile_count"], "e010");
+    const errorCodes = Array.isArray(parsed.parityLint.errorCodes) ? parsed.parityLint.errorCodes : [];
+    e010 = {
+      passed: parsed.parityLint.strictFailed !== true && failedTiles === 0 && !errorCodes.includes("E010"),
+      delta_e_mean: pickFiniteNumber([whole], ["delta_e_mean"], "e010"),
+      ssim: pickFiniteNumber([whole], ["ssim"], "e010"),
+      failed_tiles: failedTiles,
+    };
+  } else {
+    throw new BenchFailure("prove-renderer receipt: missing e010 verdict");
+  }
+
+  const receipt: ProveRendererReceipt = { metrics, e010 };
+  for (const flag of ["crashed", "tdr"] as const) {
+    const v = parsed[flag];
+    if (v === undefined) continue;
+    if (typeof v !== "boolean") throw new BenchFailure(`prove-renderer receipt: ${flag} must be a boolean`);
+    receipt[flag] = v;
+  }
+  return receipt;
+}
+
+/** Alias kept discoverable for callers that think in run-result terms. */
+export function proveRendererReceiptToResult(receipt: ProveRendererReceipt): ProveRendererStepResult {
+  return {
+    metrics: receipt.metrics,
+    e010: receipt.e010,
+    ...(receipt.crashed !== undefined ? { crashed: receipt.crashed } : {}),
+    ...(receipt.tdr !== undefined ? { tdr: receipt.tdr } : {}),
+  };
+}
+
+/**
+ * Child env for one step: parent env minus every bench-managed key, then the
+ * step's exact env. The native half therefore stays stock (`CUTOVER=0`) and
+ * OpenARK-only vars (pipeline cache dir, pass allowlist, SPIR-V validation)
+ * can never leak in from an armed parent shell.
+ */
+export function buildProveRendererEnv(
+  step: BenchPlanStep,
+  parentEnv: Record<string, string | undefined> = process.env,
+): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(parentEnv)) {
+    if (v !== undefined) env[k] = v;
+  }
+  for (const key of BENCH_MANAGED_ENV_KEYS) delete env[key];
+  return { ...env, ...step.env };
+}
+
+/**
+ * prove-renderer argv for one step (script path excluded; the spawner
+ * prepends `bun <script>`). OpenARK runs the real-shader cutover with
+ * shadow-verify so the receipt carries a same-frame E010 verdict; the
+ * native half gets NO cutover flag — prove-renderer's current live modes
+ * are cutover/capture only, so a native step fails closed in the child
+ * rather than being mislabeled as a cutover run. `--out` is always last.
+ */
+export function buildProveRendererArgs(step: BenchPlanStep, receiptPath: string): string[] {
+  const args: string[] = [];
+  if (step.side === "openark") args.push("--real-shader-cutover", "--shadow-verify");
+  args.push("--out", receiptPath);
+  return args;
+}
+
+export interface ProveSpawnResult {
+  exitCode: number | null;
+  signal?: string;
+  stderr: string;
+}
+
+export type ProveSpawnFn = (
+  command: string,
+  args: string[],
+  opts: { cwd: string; env: Record<string, string>; timeoutMs?: number },
+) => Promise<ProveSpawnResult>;
+
+const defaultProveSpawn: ProveSpawnFn = (command, args, opts) =>
+  new Promise<ProveSpawnResult>((resolve, reject) => {
+    const child = spawn(command, args, { cwd: opts.cwd, env: opts.env, windowsHide: true });
+    let stderr = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Stdout is drained and deliberately discarded: metrics come only from the receipt file.
+    child.stdout?.on("data", () => { /* never parsed for metrics */ });
+    child.stderr?.on("data", (d: Buffer) => {
+      if (stderr.length < 8192) stderr += d.toString();
+    });
+    if (opts.timeoutMs && opts.timeoutMs > 0) {
+      timer = setTimeout(() => child.kill("SIGKILL"), opts.timeoutMs);
+    }
+    child.on("error", (err) => {
+      if (timer) clearTimeout(timer);
+      reject(err);
+    });
+    child.on("close", (code, signal) => {
+      if (timer) clearTimeout(timer);
+      resolve({ exitCode: code, ...(signal ? { signal } : {}), stderr: stderr.slice(-4096) });
+    });
+  });
+
+export interface ProveRendererExecutorOptions {
+  /** prove-renderer.ts path (default: the real in-repo script; tests point this at a fake). */
+  scriptPath?: string;
+  /** Interpreter binary (default: process.execPath — `bun` when run under bun). */
+  executable?: string;
+  /** Child cwd (default: repo root). */
+  cwd?: string;
+  /** Parent env baseline (default: process.env); bench-managed keys are stripped per step. */
+  env?: Record<string, string | undefined>;
+  /** Directory for per-step `--out` receipt files (default: %TEMP%/opencode/asa-bench-receipts). */
+  receiptsDir?: string;
+  /** Optional hard timeout in ms; prove-renderer self-terminates at 240 s. */
+  timeoutMs?: number;
+  /** Spawn injection seam for unit tests (default: node:child_process spawn). */
+  spawnFn?: ProveSpawnFn;
+}
+
+/**
+ * Real live executor: spawns `bun prove-renderer.ts` once per step with the
+ * step's exact env and a fresh `--out` receipt path, then parses metrics /
+ * telemetry / E010 strictly from that receipt. Non-zero exit or signal =
+ * BenchFailure (receipt untrusted); exit 0 without a receipt = BenchFailure
+ * (a stale receipt from an earlier step can never be mistaken for this run).
+ */
+export function createProveRendererExecutor(
+  opts: ProveRendererExecutorOptions = {},
+): BenchStepExecutor {
+  const scriptPath = opts.scriptPath ?? DEFAULT_PROVE_RENDERER_SCRIPT;
+  const executable = opts.executable ?? process.execPath;
+  const cwd = opts.cwd ?? DEFAULT_BENCH_REPO_ROOT;
+  const receiptsDir = opts.receiptsDir ?? DEFAULT_BENCH_RECEIPTS_DIR;
+  const parentEnv = opts.env ?? process.env;
+  const spawnFn = opts.spawnFn ?? defaultProveSpawn;
+
+  return async (step: BenchPlanStep): Promise<ProveRendererStepResult> => {
+    mkdirSync(receiptsDir, { recursive: true });
+    const receiptPath = path.join(receiptsDir, `step-${step.step_index}-${step.side}.json`);
+    rmSync(receiptPath, { force: true });
+    const childEnv = buildProveRendererEnv(step, parentEnv);
+    const args = buildProveRendererArgs(step, receiptPath);
+    const res = await spawnFn(executable, [scriptPath, ...args], {
+      cwd,
+      env: childEnv,
+      ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
+    });
+    if (res.signal) {
+      throw new BenchFailure(
+        `prove-renderer terminated by signal ${res.signal} for ${step.side} step ${step.step_index}: ${res.stderr.trim()}`,
+      );
+    }
+    if (res.exitCode !== 0) {
+      throw new BenchFailure(
+        `prove-renderer exited ${res.exitCode} for ${step.side} step ${step.step_index} (receipt untrusted on failure): ${res.stderr.trim()}`,
+      );
+    }
+    let raw: string;
+    try {
+      raw = readFileSync(receiptPath, "utf8");
+    } catch {
+      throw new BenchFailure(
+        `prove-renderer exited 0 but wrote no receipt at ${receiptPath} for ${step.side} step ${step.step_index}`,
+      );
+    }
+    return proveRendererReceiptToResult(parseProveRendererReceipt(raw));
+  };
+}
+
+/** Shared default live executor (real prove-renderer.ts, no arguments). */
+export const proveRendererExecutor: BenchStepExecutor = createProveRendererExecutor();
 
 export interface PairedBenchReport {
   schema_version: 1;
@@ -464,7 +753,7 @@ if (import.meta.main) {
     });
     const report = opts.dryRun
       ? buildDryRunReport(plan)
-      : await runPairedBench(plan, failClosedStepExecutor);
+      : await runPairedBench(plan, proveRendererExecutor);
     if (opts.out) {
       writeJsonAtomic(opts.out, report);
       console.log(`bench-real-shader: wrote ${opts.out} (dry_run=${report.dry_run}, overall_pass=${report.overall_pass})`);
