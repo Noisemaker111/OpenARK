@@ -16,7 +16,9 @@
 //   foliage still rasterize every frame in the dynamic VSM layer, and direct lighting / speculars / clouds / sky remain
 //   100% continuous every frame.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+#[cfg(windows)]
+use std::sync::atomic::AtomicUsize;
 
 use crate::hooks::ClientDetourSpec;
 

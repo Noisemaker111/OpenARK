@@ -10,7 +10,9 @@
 //! and unbuffered (`write_all` + `sync_all`, i.e. Win32 `FlushFileBuffers`).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+#[cfg(windows)]
+use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::Mutex;
 
 /// Explicit breadcrumb file path (`ASA_CRASH_BREADCRUMB_PATH`).
@@ -107,7 +109,9 @@ static SUBMITS_SO_FAR: AtomicU64 = AtomicU64::new(0);
 static EXCEPTION_CODE: AtomicU32 = AtomicU32::new(0);
 static EXCEPTION_RIP: AtomicU64 = AtomicU64::new(0);
 static CONFIGURED_PATH: Mutex<Option<PathBuf>> = Mutex::new(None);
+#[cfg(windows)]
 static VEH_HANDLE: AtomicUsize = AtomicUsize::new(0);
+#[cfg(windows)]
 static IN_EXCEPTION_HANDLER: AtomicBool = AtomicBool::new(false);
 
 #[inline]
@@ -617,7 +621,14 @@ pub fn uninstall_veh() {
 
 /// `true` when the VEH is currently installed.
 pub fn crash_guard_installed() -> bool {
-    VEH_HANDLE.load(Ordering::Acquire) != 0
+    #[cfg(windows)]
+    {
+        VEH_HANDLE.load(Ordering::Acquire) != 0
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 #[cfg(test)]
