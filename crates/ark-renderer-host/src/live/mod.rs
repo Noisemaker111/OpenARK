@@ -3,6 +3,7 @@
 //! behind-camera foreground shadow casters (`<= 110 m`), dual-LOD switching, and
 //! `<1.5 ms` zero-HashMap hierarchical 8-wide AVX2+FMA culling (`[!CanSee] -> Zero Work`).
 
+pub(crate) mod ase_parity;
 mod cache_mesh;
 mod cache_tex;
 mod cull_ism;
@@ -424,6 +425,7 @@ pub struct LiveState {
     static_override_mat0: HashMap<u64, u64>,
     skel_override_mat0: HashMap<u64, u64>,
     leader_pose_cache: HashMap<u64, Option<(u64, Vec<i32>)>>,
+    ase_parity: ase_parity::AseParityState,
 
     // Reusable zero-alloc per-frame scratch buffers
     bucket_pool: FlatBucketPool,
@@ -503,6 +505,7 @@ impl LiveState {
             static_override_mat0: HashMap::new(),
             skel_override_mat0: HashMap::new(),
             leader_pose_cache: HashMap::new(),
+            ase_parity: ase_parity::AseParityState::default(),
             bucket_pool: FlatBucketPool::default(),
             ism_shards: (0..NUM_ISM_SHARDS)
                 .map(|_| IsmShardScratch::default())
@@ -618,6 +621,7 @@ impl LiveState {
         self.static_override_mat0.clear();
         self.skel_override_mat0.clear();
         self.leader_pose_cache.clear();
+        self.ase_parity.clear();
         self.bucket_pool.clear_all();
         for sh in &mut self.ism_shards {
             sh.clear_all();
@@ -702,49 +706,55 @@ impl LiveState {
         let upload_prep_start = Instant::now();
 
         // 1. Ensure static, ISM, skeletal, and landscape assets are cached on CPU & GPU (zero upload in steady state).
-        for i in 0..self.statics.len() {
-            let pod = self.statics[i];
-            if pod.visible == 0 || pod.hidden_in_game != 0 {
-                continue;
-            }
-            self.ensure_static_mesh(&mem, exe_base, pod.static_mesh_ptr);
-        }
-        for i in 0..self.ism.len() {
-            let batch = self.ism[i];
-            if batch.visible == 0 || batch.hidden_in_game != 0 {
-                continue;
-            }
-            self.ensure_static_mesh(&mem, exe_base, batch.static_mesh_ptr);
-        }
-        for i in 0..self.skeletal.len() {
-            let pod = self.skeletal[i];
-            if pod.visible == 0 || pod.hidden_in_game != 0 {
-                continue;
-            }
-            self.ensure_skeletal_mesh(&mem, exe_base, pod.skinned_asset_ptr);
-        }
-        for i in 0..self.landscapes.len() {
-            let tile = self.landscapes[i];
-            if tile.heightmap_texture_ptr != 0 {
-                self.ensure_landscape_tile(&mem, exe_base, &tile);
-            }
-        }
-        let ism_input_instances = self.sync_ism_index(&mem, exe_base);
-        self.sync_static_index(&mem, exe_base);
-        let init_water_z = if self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
-            && self.scene_lighting.water_level_z.is_finite()
-        {
-            Some(f64::from(self.scene_lighting.water_level_z))
-        } else if self.has_water_level {
-            Some(self.water_level_z)
+        self.sync_ase_parity_to_gpu(&mem);
+        let ism_input_instances = if self.is_ase_engine() {
+            0
         } else {
-            self.static_index.water_plane_z
+            for i in 0..self.statics.len() {
+                let pod = self.statics[i];
+                if pod.visible == 0 || pod.hidden_in_game != 0 {
+                    continue;
+                }
+                self.ensure_static_mesh(&mem, exe_base, pod.static_mesh_ptr);
+            }
+            for i in 0..self.ism.len() {
+                let batch = self.ism[i];
+                if batch.visible == 0 || batch.hidden_in_game != 0 {
+                    continue;
+                }
+                self.ensure_static_mesh(&mem, exe_base, batch.static_mesh_ptr);
+            }
+            for i in 0..self.skeletal.len() {
+                let pod = self.skeletal[i];
+                if pod.visible == 0 || pod.hidden_in_game != 0 {
+                    continue;
+                }
+                self.ensure_skeletal_mesh(&mem, exe_base, pod.skinned_asset_ptr);
+            }
+            for i in 0..self.landscapes.len() {
+                let tile = self.landscapes[i];
+                if tile.heightmap_texture_ptr != 0 {
+                    self.ensure_landscape_tile(&mem, exe_base, &tile);
+                }
+            }
+            let ism_cnt = self.sync_ism_index(&mem, exe_base);
+            self.sync_static_index(&mem, exe_base);
+            let init_water_z = if self.scene_lighting.has_flag(SCENE_LIGHTING_HAS_WATER_LEVEL)
+                && self.scene_lighting.water_level_z.is_finite()
+            {
+                Some(f64::from(self.scene_lighting.water_level_z))
+            } else if self.has_water_level {
+                Some(self.water_level_z)
+            } else {
+                self.static_index.water_plane_z
+            };
+            self.sync_landscape_weightmaps_and_clutter(
+                &mem,
+                exe_base,
+                init_water_z.unwrap_or(camera.origin[2] - 250.0),
+            );
+            ism_cnt
         };
-        self.sync_landscape_weightmaps_and_clutter(
-            &mem,
-            exe_base,
-            init_water_z.unwrap_or(camera.origin[2] - 250.0),
-        );
         let cache_upload_ms = upload_prep_start.elapsed().as_secs_f64() * 1000.0;
 
         // 2. Extract live Directional Sun + Local Lights BEFORE culling so we can cull behind-camera shadow casters!
@@ -826,17 +836,29 @@ impl LiveState {
         let mut bone_matrices = std::mem::take(&mut self.bone_matrices_buf);
         bone_matrices.clear();
         let mut near_skel_diags: Vec<String> = Vec::new();
-        let (skel_input_count, skeletal_drawn, skel_behind_drawn) = self.evaluate_skeletal_draws(
-            &mem,
-            exe_base,
-            camera,
-            &frustum,
-            &sun_frustum,
-            &mut skinned_instances,
-            &mut skinned_draws,
-            &mut bone_matrices,
-            &mut near_skel_diags,
-        );
+        let (skel_input_count, skeletal_drawn, skel_behind_drawn) =
+            if self.has_ase_parity_skeletal() {
+                self.evaluate_ase_skeletal_draws(
+                    camera,
+                    &frustum,
+                    &sun_frustum,
+                    &mut skinned_instances,
+                    &mut skinned_draws,
+                    &mut bone_matrices,
+                )
+            } else {
+                self.evaluate_skeletal_draws(
+                    &mem,
+                    exe_base,
+                    camera,
+                    &frustum,
+                    &sun_frustum,
+                    &mut skinned_instances,
+                    &mut skinned_draws,
+                    &mut bone_matrices,
+                    &mut near_skel_diags,
+                )
+            };
         total_input_instances = total_input_instances.saturating_add(skel_input_count);
         behind_shadow_drawn += skel_behind_drawn;
         let cull_skel_us = t_skel.elapsed().as_secs_f64() * 1e6;
@@ -1274,7 +1296,11 @@ impl LiveState {
         let exe_base = self.exe_base;
 
         let upload_prep_start = Instant::now();
-        let ism_input_instances = if self.scene_dirty {
+        self.sync_ase_parity_to_gpu(&mem);
+        let ism_input_instances = if self.is_ase_engine() {
+            self.scene_dirty = false;
+            0
+        } else if self.scene_dirty {
             let statics_topo_dirty = self.static_index.source_keys.len() != self.statics.len()
                 || self
                     .statics
@@ -1426,17 +1452,28 @@ impl LiveState {
         let mut bone_matrices = std::mem::take(&mut self.bone_matrices_buf);
         bone_matrices.clear();
         let mut near_skel_diags: Vec<String> = Vec::new();
-        let (skel_input_count, skeletal_drawn, _) = self.evaluate_skeletal_draws(
-            &mem,
-            exe_base,
-            camera,
-            &frustum,
-            &sun_frustum,
-            &mut skinned_instances,
-            &mut skinned_draws,
-            &mut bone_matrices,
-            &mut near_skel_diags,
-        );
+        let (skel_input_count, skeletal_drawn, _) = if self.has_ase_parity_skeletal() {
+            self.evaluate_ase_skeletal_draws(
+                camera,
+                &frustum,
+                &sun_frustum,
+                &mut skinned_instances,
+                &mut skinned_draws,
+                &mut bone_matrices,
+            )
+        } else {
+            self.evaluate_skeletal_draws(
+                &mem,
+                exe_base,
+                camera,
+                &frustum,
+                &sun_frustum,
+                &mut skinned_instances,
+                &mut skinned_draws,
+                &mut bone_matrices,
+                &mut near_skel_diags,
+            )
+        };
         total_input_instances = total_input_instances.saturating_add(skel_input_count);
 
         let mut instances = std::mem::take(&mut self.instances_buf);
@@ -2573,7 +2610,11 @@ impl LiveState {
             schema_version: AUDIT_SCHEMA_VERSION,
             capture_id,
             map_name,
-            engine_version: "UE 5.8.3 (ARK 98.15)".to_string(),
+            engine_version: if self.is_ase_engine() {
+                "UE 4.5 (ARK ASE)".to_string()
+            } else {
+                "UE 5.8.3 (ARK 98.15)".to_string()
+            },
             frame_index: self.telemetry.frame_index,
             resolution: [self.width, self.height],
             meshes,
