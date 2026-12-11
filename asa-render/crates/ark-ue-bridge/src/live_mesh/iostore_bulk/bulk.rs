@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use crate::extract::MemoryReader;
 
@@ -119,11 +121,15 @@ pub fn read_vt_chunk_bulk_descriptor(reader: &impl MemoryReader, chunk_addr: u64
 /// Read-only UE 5.8.3 `.utoc`/`.ucas` bulk reader with bounded LRU slice caching, direct Nanite
 /// `StreamablePages` leaf-page decoding, and high-res (`512px`–`2048px`) Virtual Texture chunk
 /// stitching + BC1/BC3/BC4/BC5/BC7 decoding.
+///
+/// Thread-safe for concurrent positional reads: the LRU is interior-locked only for the fast
+/// pre-I/O `get` and post-decompress `insert` (never held across disk I/O or the pluggable
+/// decompressor), block reads use persistent `&File` handles, and `disk_block_reads` is atomic.
 pub struct IoStoreBulkReader {
     pub(super) containers: Vec<MountedContainer>,
     pub(super) decompressor: Option<BlockDecompressor>,
-    pub(super) cache: BoundedSliceLru,
-    pub(super) disk_block_reads: u64,
+    pub(super) cache: Mutex<BoundedSliceLru>,
+    pub(super) disk_block_reads: AtomicU64,
 }
 
 impl Default for IoStoreBulkReader {
@@ -138,8 +144,8 @@ impl IoStoreBulkReader {
         Self {
             containers: Vec::new(),
             decompressor: None,
-            cache: BoundedSliceLru::new(max_cache_bytes),
-            disk_block_reads: 0,
+            cache: Mutex::new(BoundedSliceLru::new(max_cache_bytes)),
+            disk_block_reads: AtomicU64::new(0),
         }
     }
 
@@ -148,9 +154,15 @@ impl IoStoreBulkReader {
         Self {
             containers: Vec::new(),
             decompressor: Some(decompressor),
-            cache: BoundedSliceLru::new(max_cache_bytes),
-            disk_block_reads: 0,
+            cache: Mutex::new(BoundedSliceLru::new(max_cache_bytes)),
+            disk_block_reads: AtomicU64::new(0),
         }
+    }
+
+    /// Locks the LRU for a brief get/insert only; a poisoned lock recovers its inner value so
+    /// one panicking worker cannot wedge every other reader thread.
+    fn lock_cache(&self) -> MutexGuard<'_, BoundedSliceLru> {
+        self.cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Installs or replaces the block decompressor callback used for compressed `.ucas` blocks.
@@ -182,11 +194,12 @@ impl IoStoreBulkReader {
             ucas_paths.push(parent.join(fname));
         }
 
+        let files = open_file_partitions(&ucas_paths)?;
         let count = index.chunk_ids.len();
         self.containers.push(MountedContainer {
             name: stem.to_string(),
             index,
-            backing: ContainerBacking::FilePartitions(ucas_paths),
+            backing: ContainerBacking::FilePartitions(files),
         });
         Ok(count)
     }
@@ -201,6 +214,7 @@ impl IoStoreBulkReader {
         let bytes =
             std::fs::read(utoc_path).map_err(|e| IoStoreBulkError::Io(format!("read {}: {e}", utoc_path.display())))?;
         let index = UtocIndex::parse(&bytes)?;
+        let files = open_file_partitions(&[ucas_path.as_ref().to_path_buf()])?;
         let count = index.chunk_ids.len();
         let name = utoc_path
             .file_name()
@@ -210,7 +224,7 @@ impl IoStoreBulkReader {
         self.containers.push(MountedContainer {
             name,
             index,
-            backing: ContainerBacking::FilePartitions(vec![ucas_path.as_ref().to_path_buf()]),
+            backing: ContainerBacking::FilePartitions(files),
         });
         Ok(count)
     }
@@ -277,20 +291,21 @@ impl IoStoreBulkReader {
 
     /// Returns a snapshot of bounded LRU cache hit/miss/eviction and block I/O telemetry.
     pub fn stats(&self) -> IoStoreCacheStats {
+        let cache = self.lock_cache();
         IoStoreCacheStats {
-            hits: self.cache.hits,
-            misses: self.cache.misses,
-            evictions: self.cache.evictions,
-            disk_block_reads: self.disk_block_reads,
-            cached_entries: self.cache.entries.len(),
-            cached_bytes: self.cache.current_bytes,
-            max_cache_bytes: self.cache.max_bytes,
+            hits: cache.hits,
+            misses: cache.misses,
+            evictions: cache.evictions,
+            disk_block_reads: self.disk_block_reads.load(Ordering::Relaxed),
+            cached_entries: cache.entries.len(),
+            cached_bytes: cache.current_bytes,
+            max_cache_bytes: cache.max_bytes,
         }
     }
 
     /// Clears all cached bulk slices without unmounting containers.
-    pub fn clear_cache(&mut self) {
-        self.cache.clear();
+    pub fn clear_cache(&self) {
+        self.lock_cache().clear();
     }
 
     /// Finds `(container_index, toc_entry_index)` for `chunk_id` across all mounted `.utoc` indices.
@@ -326,7 +341,7 @@ impl IoStoreBulkReader {
     /// decompressing ONLY the compression blocks that overlap the requested byte range and
     /// caching the result in the bounded LRU cache.
     pub fn read_chunk_slice(
-        &mut self,
+        &self,
         chunk_id: IoChunkId,
         offset: u64,
         length: usize,
@@ -349,7 +364,9 @@ impl IoStoreBulkReader {
             offset,
             length,
         };
-        if let Some(hit) = self.cache.get(&cache_key) {
+        // Fast path only: the LRU lock is released before any disk I/O or decompression below,
+        // so worker threads never serialize on it during `read_raw_block` / Oodle decode.
+        if let Some(hit) = self.lock_cache().get(&cache_key) {
             return Ok(hit);
         }
 
@@ -480,7 +497,7 @@ impl IoStoreBulkReader {
             offset_in_block = 0;
         }
 
-        self.disk_block_reads = self.disk_block_reads.saturating_add(blocks_read);
+        self.disk_block_reads.fetch_add(blocks_read, Ordering::Relaxed);
 
         if out.len() != length {
             return Err(IoStoreBulkError::TruncatedBlock {
@@ -490,7 +507,7 @@ impl IoStoreBulkReader {
             });
         }
 
-        self.cache.insert(cache_key, out.clone());
+        self.lock_cache().insert(cache_key, out.clone());
         Ok(out)
     }
 
@@ -498,7 +515,7 @@ impl IoStoreBulkReader {
     /// validating `BulkDataOffset`, `BulkDataSize`, and `BulkChunkId` (handling both
     /// `EIoChunkType::BulkData` and `OptionalBulkData`).
     pub fn read_bulk_descriptor_slice(
-        &mut self,
+        &self,
         desc: &BulkDataDescriptor,
         relative_offset: u64,
         length: usize,
@@ -559,7 +576,7 @@ impl IoStoreBulkReader {
     /// Fetches the raw bytes (`FFixupChunk` + `PageDiskData`) of one streaming leaf page from
     /// `Nanite::FResources::StreamablePages` using `FPageStreamingState::{bulk_offset, bulk_size}`.
     pub fn read_nanite_streamable_page_bytes(
-        &mut self,
+        &self,
         streamable_pages: &BulkDataDescriptor,
         page_state: &PageStreamingState,
     ) -> Result<Vec<u8>, IoStoreBulkError> {
@@ -582,7 +599,7 @@ impl IoStoreBulkReader {
     /// `FPageStreamingState::{bulk_offset, bulk_size}` and feeds it directly into
     /// [`nanite::decode_nanite_page`].
     pub fn decode_nanite_leaf_page(
-        &mut self,
+        &self,
         streamable_pages: &BulkDataDescriptor,
         page_state: &PageStreamingState,
         position_precision: i32,
@@ -604,7 +621,7 @@ impl IoStoreBulkReader {
     /// When streaming leaf pages decode at `target_lod_error <= 0.0`, `FULL_LEAF` / `STREAMING_LEAF`
     /// clusters supersede coarse `ROOT_LEAF` parents so triangles are never double-drawn.
     pub fn decode_static_mesh_nanite_with_iostore(
-        &mut self,
+        &self,
         reader: &impl MemoryReader,
         exe_base: u64,
         static_mesh_ptr: u64,

@@ -410,10 +410,12 @@ fn discover_virtual_proxy_endpoint() -> Option<VirtualStreamEndpoint> {
 }
 
 // ---------------------------------------------------------------------------
-// 3. Lazy Process-Wide IoStoreBulkReader Singleton (OnceLock<Mutex<...>>)
+// 3. Lazy Process-Wide IoStoreBulkReader Singleton (OnceLock, zero outer lock: the reader's
+//    cache is interior-locked only around brief get/insert, disk reads are positional on
+//    persistent `&File` handles, and each worker decompresses its own block concurrently)
 // ---------------------------------------------------------------------------
 
-static GLOBAL_IOSTORE: OnceLock<Mutex<IoStoreBulkReader>> = OnceLock::new();
+static GLOBAL_IOSTORE: OnceLock<IoStoreBulkReader> = OnceLock::new();
 static GLOBAL_VIRTUAL_PROXY: OnceLock<Option<VirtualStreamProxy>> = OnceLock::new();
 
 fn mount_paks_into_readers(paks_dir: &Path) -> (IoStoreBulkReader, Option<VirtualStreamProxy>) {
@@ -471,10 +473,10 @@ fn ensure_global_initialized() {
         )
     };
     let _ = GLOBAL_VIRTUAL_PROXY.set(proxy);
-    let _ = GLOBAL_IOSTORE.set(Mutex::new(reader));
+    let _ = GLOBAL_IOSTORE.set(reader);
 }
 
-fn global_iostore() -> &'static Mutex<IoStoreBulkReader> {
+fn global_iostore() -> &'static IoStoreBulkReader {
     ensure_global_initialized();
     GLOBAL_IOSTORE.get().expect("GLOBAL_IOSTORE initialized")
 }
@@ -487,7 +489,7 @@ fn global_virtual_proxy() -> Option<&'static VirtualStreamProxy> {
 /// Returns a snapshot of the global IoStore bounded LRU cache telemetry.
 #[allow(dead_code)]
 pub(crate) fn iostore_stats() -> IoStoreCacheStats {
-    global_iostore().lock().map(|g| g.stats()).unwrap_or_default()
+    global_iostore().stats()
 }
 
 // ---------------------------------------------------------------------------
@@ -499,7 +501,7 @@ pub(crate) fn iostore_stats() -> IoStoreCacheStats {
 /// coarse-to-fine streaming pages needed to satisfy `max_triangles` and `target_lod_error`
 /// without holes, parent/child overlap, or full-mesh leaf page blowup.
 pub(crate) fn decode_nanite_mesh_with_reader_budgeted<R: MemoryReader>(
-    iostore: &mut IoStoreBulkReader,
+    iostore: &IoStoreBulkReader,
     virtual_proxy: Option<&VirtualStreamProxy>,
     reader: &R,
     exe_base: u64,
@@ -539,7 +541,7 @@ pub(crate) fn decode_nanite_mesh_with_reader_budgeted<R: MemoryReader>(
 #[cfg(test)]
 #[allow(dead_code)]
 pub(crate) fn decode_nanite_mesh_with_reader<R: MemoryReader>(
-    iostore: &mut IoStoreBulkReader,
+    iostore: &IoStoreBulkReader,
     virtual_proxy: Option<&VirtualStreamProxy>,
     reader: &R,
     exe_base: u64,
@@ -566,13 +568,13 @@ pub(crate) fn try_decode_nanite_mesh_iostore_budgeted<R: MemoryReader>(
     target_lod_error: f32,
     max_triangles: usize,
 ) -> Option<DecodedNaniteMesh> {
-    let mut guard = global_iostore().lock().ok()?;
+    let iostore = global_iostore();
     let proxy = global_virtual_proxy();
-    if guard.container_count() == 0 && proxy.is_none() {
+    if iostore.container_count() == 0 && proxy.is_none() {
         return None;
     }
     decode_nanite_mesh_with_reader_budgeted(
-        &mut guard,
+        iostore,
         proxy,
         reader,
         exe_base,
@@ -730,7 +732,7 @@ fn read_vt_mip_via_proxy<R: MemoryReader>(
 }
 
 fn read_non_vt_mip_with_iostore<R: MemoryReader>(
-    iostore: &mut IoStoreBulkReader,
+    iostore: &IoStoreBulkReader,
     virtual_proxy: Option<&VirtualStreamProxy>,
     reader: &R,
     exe_base: u64,
@@ -829,7 +831,7 @@ fn read_non_vt_mip_with_iostore<R: MemoryReader>(
 /// using an explicit [`IoStoreBulkReader`] (and optional [`VirtualStreamProxy`]).
 /// Returns `(mip, is_virtual_texture)`.
 pub(crate) fn read_texture_mip_with_reader<R: MemoryReader>(
-    iostore: &mut IoStoreBulkReader,
+    iostore: &IoStoreBulkReader,
     virtual_proxy: Option<&VirtualStreamProxy>,
     reader: &R,
     exe_base: u64,
@@ -868,10 +870,10 @@ pub(crate) fn try_read_texture_mip_iostore<R: MemoryReader>(
     layer_index: u32,
     max_dim: u32,
 ) -> Option<(TextureMipData, bool)> {
-    let mut guard = global_iostore().lock().ok()?;
+    let iostore = global_iostore();
     let proxy = global_virtual_proxy();
-    if guard.container_count() == 0 && proxy.is_none() {
+    if iostore.container_count() == 0 && proxy.is_none() {
         return None;
     }
-    read_texture_mip_with_reader(&mut guard, proxy, reader, exe_base, tex_ptr, layer_index, max_dim)
+    read_texture_mip_with_reader(iostore, proxy, reader, exe_base, tex_ptr, layer_index, max_dim)
 }

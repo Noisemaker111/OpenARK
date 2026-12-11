@@ -651,3 +651,144 @@ fn vt_unaligned_border_pixel_crop_decodes_cleanly_from_iostore() {
     assert_eq!(decoded.tiles_decoded, 4);
     assert_eq!(&decoded.rgba8[0..4], &[0, 255, 0, 255]);
 }
+
+#[test]
+fn concurrent_positional_reads_from_temp_ucas_across_8_threads() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let comp_id = IoChunkId::new(0xC0FF_EE01, 0, IoChunkType::BulkData);
+    let raw_id = IoChunkId::new(0xC0FF_EE02, 0, IoChunkType::BulkData);
+    let comp_payload: Vec<u8> = (0..5120).map(|i| ((i * 31 + 7) & 0xFF) as u8).collect();
+    let raw_payload: Vec<u8> = (0..4096).map(|i| ((i * 17 + 3) & 0xFF) as u8).collect();
+
+    let mut builder = SyntheticContainerBuilder::new(1024);
+    let oodle_idx = builder.add_method("Oodle");
+    builder.add_chunk(comp_id, comp_payload.clone(), oodle_idx);
+    builder.add_chunk(raw_id, raw_payload.clone(), 0);
+    let (utoc, ucas) = builder.build_with_encoder(|method, src| {
+        assert_eq!(method, "Oodle");
+        let mut out = Vec::with_capacity(4 + src.len());
+        out.extend_from_slice(b"ODL!");
+        out.extend(src.iter().map(|b| b ^ 0xA5));
+        out
+    });
+
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("ark_iostore_concurrent_test_{}_{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir temp");
+    let utoc_path = dir.join("pakchunk99-Windows.utoc");
+    std::fs::write(&utoc_path, &utoc).expect("write utoc");
+    std::fs::write(dir.join("pakchunk99-Windows.ucas"), &ucas).expect("write ucas");
+
+    // Decompressor overlap probe: proves no lock is held across decompression when >= 2
+    // worker threads are inside the callback at once.
+    let in_decomp = Arc::new(AtomicUsize::new(0));
+    let max_in_decomp = Arc::new(AtomicUsize::new(0));
+    let (in_c, max_c) = (in_decomp.clone(), max_in_decomp.clone());
+
+    {
+        let mut io = IoStoreBulkReader::with_decompressor(
+            4 * 1024 * 1024,
+            Box::new(move |method, src, expected| {
+                let now = in_c.fetch_add(1, Ordering::SeqCst) + 1;
+                max_c.fetch_max(now, Ordering::SeqCst);
+                for _ in 0..1000 {
+                    std::hint::spin_loop();
+                }
+                std::thread::yield_now();
+                let decode = || -> Result<Vec<u8>, String> {
+                    if method != "Oodle" || src.get(0..4) != Some(b"ODL!") {
+                        return Err("bad synthetic Oodle frame".into());
+                    }
+                    let dec: Vec<u8> = src[4..].iter().map(|b| b ^ 0xA5).collect();
+                    if dec.len() != expected {
+                        return Err("size mismatch".into());
+                    }
+                    Ok(dec)
+                };
+                let out = decode();
+                in_c.fetch_sub(1, Ordering::SeqCst);
+                out
+            }),
+        );
+        // Real temp .ucas file: partitions are persistent handles opened at mount.
+        assert_eq!(io.mount_utoc_file(&utoc_path).expect("mount temp utoc"), 2);
+
+        // 8 scoped threads share `&IoStoreBulkReader` (Sync proof) over positional reads:
+        // overlapping contested slices plus a distinct slice pair per thread, byte-exact.
+        let total_calls: u64 = std::thread::scope(|scope| {
+            let mut handles = Vec::new();
+            for tid in 0..8u64 {
+                let reader = &io;
+                let comp_payload = &comp_payload;
+                let raw_payload = &raw_payload;
+                handles.push(scope.spawn(move || {
+                    let tasks: [(IoChunkId, u64, usize, Vec<u8>); 5] = [
+                        (comp_id, 1500, 1100, comp_payload[1500..2600].to_vec()),
+                        (comp_id, 0, 512, comp_payload[0..512].to_vec()),
+                        (raw_id, 100, 500, raw_payload[100..600].to_vec()),
+                        (
+                            raw_id,
+                            tid * 256,
+                            256,
+                            raw_payload[(tid * 256) as usize..(tid * 256 + 256) as usize].to_vec(),
+                        ),
+                        (
+                            comp_id,
+                            tid * 512,
+                            512,
+                            comp_payload[(tid * 512) as usize..(tid * 512 + 512) as usize].to_vec(),
+                        ),
+                    ];
+                    let mut done = 0u64;
+                    for _ in 0..25 {
+                        for (chunk_id, offset, length, expected) in &tasks {
+                            let got = reader
+                                .read_chunk_slice(*chunk_id, *offset, *length)
+                                .expect("concurrent positional read");
+                            assert_eq!(got.as_slice(), expected.as_slice());
+                            done += 1;
+                        }
+                    }
+                    done
+                }));
+            }
+            handles
+                .into_iter()
+                .map(|h| h.join().expect("worker thread panicked"))
+                .sum()
+        });
+        assert_eq!(total_calls, 8 * 5 * 25);
+
+        let stats = io.stats();
+        // Every call accounted exactly once as a hit or a miss, despite the races.
+        assert_eq!(stats.hits + stats.misses, total_calls);
+        assert!(stats.disk_block_reads > 0 && stats.disk_block_reads <= total_calls * 2);
+        assert!(stats.cached_bytes <= stats.max_cache_bytes);
+        assert!(
+            max_in_decomp.load(Ordering::SeqCst) >= 2,
+            "decompressor never overlapped across threads (max={})",
+            max_in_decomp.load(Ordering::SeqCst)
+        );
+
+        // Sequential re-read of the contested slice is a pure cache hit (zero block reads).
+        let before = io.stats();
+        let got = io.read_chunk_slice(comp_id, 1500, 1100).expect("warm slice");
+        assert_eq!(got.as_slice(), &comp_payload[1500..2600]);
+        let after = io.stats();
+        assert_eq!(after.hits, before.hits + 1);
+        assert_eq!(after.disk_block_reads, before.disk_block_reads);
+
+        // `clear_cache` takes `&self`: callable through the shared reader with no lock held.
+        io.clear_cache();
+        assert_eq!(io.stats().cached_bytes, 0);
+        assert_eq!(io.stats().cached_entries, 0);
+    }
+
+    // Reader (and its open partition handles) dropped above, so cleanup can remove the files.
+    let _ = std::fs::remove_dir_all(&dir);
+}

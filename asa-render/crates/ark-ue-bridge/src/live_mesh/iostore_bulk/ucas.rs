@@ -2,10 +2,65 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::ErrorKind;
 use std::path::PathBuf;
 
+#[cfg(not(any(windows, unix)))]
+use std::io::{Read, Seek, SeekFrom};
+#[cfg(unix)]
+use std::os::unix::fs::FileExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileExt;
+
 use super::*;
+
+/// Reads exactly `buf.len()` bytes from `file` at absolute `offset` without moving the
+/// shared file cursor, so concurrent `&File` positional reads never contend or serialize.
+pub(super) fn read_exact_at(file: &File, mut offset: u64, mut buf: &mut [u8]) -> std::io::Result<()> {
+    while !buf.is_empty() {
+        let n = match read_at_once(file, offset, buf) {
+            Ok(n) => n,
+            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        if n == 0 {
+            return Err(std::io::Error::new(
+                ErrorKind::UnexpectedEof,
+                "positional read reached end of .ucas partition",
+            ));
+        }
+        offset = offset.saturating_add(n as u64);
+        let rest = buf;
+        buf = &mut rest[n..];
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn read_at_once(file: &File, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+    file.seek_read(buf, offset)
+}
+
+#[cfg(unix)]
+fn read_at_once(file: &File, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+    file.read_at(buf, offset)
+}
+
+#[cfg(not(any(windows, unix)))]
+fn read_at_once(file: &File, offset: u64, buf: &mut [u8]) -> std::io::Result<usize> {
+    let mut cloned = file.try_clone()?;
+    cloned.seek(SeekFrom::Start(offset))?;
+    cloned.read(buf)
+}
+
+/// Opens every `.ucas` partition once at mount time (fail-closed, same `open <path>: <err>`
+/// message the former per-block `File::open` reported at read time).
+pub(super) fn open_file_partitions(paths: &[PathBuf]) -> Result<Vec<File>, IoStoreBulkError> {
+    paths
+        .iter()
+        .map(|path| File::open(path).map_err(|e| IoStoreBulkError::Io(format!("open {}: {e}", path.display()))))
+        .collect()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct BulkSliceKey {
@@ -118,8 +173,9 @@ impl BoundedSliceLru {
 pub type BlockDecompressor = Box<dyn Fn(&str, &[u8], usize) -> Result<Vec<u8>, String> + Send + Sync>;
 
 pub(super) enum ContainerBacking {
-    /// Read-only `.ucas` file paths (`[0]` = `<stem>.ucas`, `[k]` = `<stem>_s{k}.ucas`).
-    FilePartitions(Vec<PathBuf>),
+    /// Persistent read-only `.ucas` handles opened once at mount (`[0]` = `<stem>.ucas`,
+    /// `[k]` = `<stem>_s{k}.ucas`); positional reads on `&File` run concurrently lock-free.
+    FilePartitions(Vec<File>),
     /// In-memory `.ucas` bytes for zero-disk-IO offline unit tests.
     Memory(Vec<u8>),
 }
@@ -166,7 +222,7 @@ impl MountedContainer {
                 })?;
                 Ok(slice.to_vec())
             }
-            ContainerBacking::FilePartitions(paths) => {
+            ContainerBacking::FilePartitions(files) => {
                 let (part_idx, part_off) = if self.index.header.partition_count > 1
                     && self.index.header.partition_size > 0
                     && self.index.header.partition_size != u64::MAX
@@ -177,31 +233,25 @@ impl MountedContainer {
                 } else {
                     (0usize, blk.offset)
                 };
-                let path = paths.get(part_idx).ok_or_else(|| {
+                let file = files.get(part_idx).ok_or_else(|| {
                     IoStoreBulkError::Io(format!(
                         "missing .ucas partition {part_idx} for container {}",
                         self.name
                     ))
                 })?;
-                let mut file =
-                    File::open(path).map_err(|e| IoStoreBulkError::Io(format!("open {}: {e}", path.display())))?;
-                file.seek(SeekFrom::Start(part_off))
-                    .map_err(|e| IoStoreBulkError::Io(format!("seek {}+{part_off}: {e}", path.display())))?;
                 let mut raw = vec![0u8; comp_len];
-                if let Err(e) = file.read_exact(&mut raw) {
-                    if e.kind() == std::io::ErrorKind::UnexpectedEof {
-                        return Err(IoStoreBulkError::TruncatedBlock {
-                            block_index,
-                            expected: comp_len,
-                            actual: 0,
-                        });
-                    }
-                    return Err(IoStoreBulkError::Io(format!(
-                        "read {}+{part_off} ({comp_len} B): {e}",
-                        path.display()
-                    )));
+                match read_exact_at(file, part_off, &mut raw) {
+                    Ok(()) => Ok(raw),
+                    Err(e) if e.kind() == ErrorKind::UnexpectedEof => Err(IoStoreBulkError::TruncatedBlock {
+                        block_index,
+                        expected: comp_len,
+                        actual: 0,
+                    }),
+                    Err(e) => Err(IoStoreBulkError::Io(format!(
+                        "read partition {part_idx} of {}+{part_off} ({comp_len} B): {e}",
+                        self.name
+                    ))),
                 }
-                Ok(raw)
             }
         }
     }
