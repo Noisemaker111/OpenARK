@@ -27,7 +27,7 @@ Local references: [products map](docs/PRODUCTS.md), [exact-parity architecture](
 ## ASA Safety & Operational Guardrails
 
 - **Keep ASA binaries local only (`C:\Users\Jk101\asa-server\`).** Do not put ASA game files on the VPS.
-- **Protect Jon's GPU & PC:** Route heavy builds/tests off Jon's PC via `compute --cloud`. Check `compute status --fast` / run via `compute run --here --need rtx3070` before launching `ArkAscended*.exe`; never run while a game is open, and always clean up `VERSION.dll` and processes on exit.
+- **Protect Jon's GPU & PC (Zero-TDR Rule):** Route heavy builds/tests off Jon's PC via `compute --cloud`. Never execute a game shader with dummy/zeroed scratch buffers on a hardware GPU (hard fail-closed BEFORE `vkQueueSubmit` unless 100% of bindings are real imported GPU resources; `robustBufferAccess` + `robustImageAccess` required; prove on CPU `Lavapipe` first). Check `compute status --fast` before launching `ArkAscended*.exe`; never run while a game is open, and always clean up `VERSION.dll` and processes on exit.
 - **Isolated saves only:** Benchmarks and grinds always use `AltSaveDirectoryName=AsaBench` or `ArkGrind` (`ServerAdminPassword=` LAST in URL).
 - **Prove in code first, zero visual downgrades:** Prove logic in offline `cargo test` / `bun test` first, verify live via `grind.ts` / `prove-renderer.ts` (`ark-render-lint check --strict`), and never disable Clouds, Lumen, VSM, or Nanite to fake FPS.
 
