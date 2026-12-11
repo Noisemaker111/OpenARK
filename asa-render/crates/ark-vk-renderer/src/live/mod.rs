@@ -786,6 +786,16 @@ pub struct LiveBackend {
     /// Redundant draw-state calls skipped by [`DrawStateCache`](passes::DrawStateCache)
     /// dedup during the most recent frame's encodes.
     last_draw_state_changes_saved: u64,
+    /// Stage 3I.2: half-rate far shadow cascade cache (see `passes::FarShadowCache`).
+    far_shadow_cache: passes::FarShadowCache,
+    /// Backend generation/extent the far cache was last validated against; a mismatch
+    /// (cache clear bumps `generation`, resize changes extent) invalidates the cache.
+    far_shadow_cache_generation: u64,
+    far_shadow_cache_extent: (u32, u32),
+    /// Monotonic per-backend render counter feeding [`passes::FarShadowCache`].
+    frame_counter: u64,
+    /// Whether the most recent frame skipped the far shadow cascade (Pass 1B).
+    last_far_shadow_skipped: bool,
 
     // Live UE5 lighting/atmosphere/fog/cloud/exposure overrides (unset/0.0 -> physical TheIsland defaults)
     frame_params: LiveFrameParams,
@@ -1004,6 +1014,11 @@ impl LiveBackend {
             cloud_upsample_bg,
             last_pass_gpu_ms: [0.0; 6],
             last_draw_state_changes_saved: 0,
+            far_shadow_cache: passes::FarShadowCache::new(),
+            far_shadow_cache_generation: 1,
+            far_shadow_cache_extent: (width, height),
+            frame_counter: 0,
+            last_far_shadow_skipped: false,
             frame_params: LiveFrameParams::default(),
             frame_uniform: dyn_bufs.frame_uniform,
             instance_buffer: dyn_bufs.instance_buffer,
@@ -1104,6 +1119,30 @@ impl LiveBackend {
     #[must_use]
     pub fn last_draw_state_changes_saved(&self) -> u64 {
         self.last_draw_state_changes_saved
+    }
+
+    /// Stage 3I.2: whether the most recent render skipped the far shadow cascade
+    /// (Pass 1B) under the half-rate policy, reusing the cached far depth map and its
+    /// exact cached `sun_view_proj`.
+    #[inline]
+    #[must_use]
+    pub fn last_far_shadow_skipped(&self) -> bool {
+        self.last_far_shadow_skipped
+    }
+
+    /// Stage 3I.2: cumulative number of frames that skipped the far shadow cascade.
+    #[inline]
+    #[must_use]
+    pub fn far_shadow_skips(&self) -> u64 {
+        self.far_shadow_cache.skips()
+    }
+
+    /// Stage 3I.2: drop the cached far shadow map so the next render always draws
+    /// Pass 1B (e.g. at snapshot-replay frame 0 / scene reset; automatic invalidation
+    /// also happens on cache clear and render-target resize — see `plan_far_shadow`).
+    pub fn invalidate_far_shadow_cache(&mut self) {
+        self.far_shadow_cache.invalidate();
+        self.last_far_shadow_skipped = false;
     }
 
     /// Whether per-pass Vulkan timestamp queries are active on this adapter.
