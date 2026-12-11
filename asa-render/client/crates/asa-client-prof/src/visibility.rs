@@ -446,6 +446,372 @@ impl VisibilityOracle {
 }
 
 // ---------------------------------------------------------------------------
+// GPU Pass & Draw Culling Oracle (`[!CanSee] -> Zero Work` at submission time)
+// ---------------------------------------------------------------------------
+
+/// Draw/dispatch operation kind as observed at GPU submission time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GpuOpKind {
+    DrawInstanced,
+    DrawIndexedInstanced,
+    Dispatch,
+    DispatchMesh,
+    ExecuteIndirect,
+    Unknown,
+}
+
+impl GpuOpKind {
+    #[inline]
+    pub const fn is_draw(self) -> bool {
+        matches!(self, Self::DrawInstanced | Self::DrawIndexedInstanced)
+    }
+
+    #[inline]
+    pub const fn is_dispatch(self) -> bool {
+        matches!(self, Self::Dispatch | Self::DispatchMesh)
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::DrawInstanced => "DrawInstanced",
+            Self::DrawIndexedInstanced => "DrawIndexedInstanced",
+            Self::Dispatch => "Dispatch",
+            Self::DispatchMesh => "DispatchMesh",
+            Self::ExecuteIndirect => "ExecuteIndirect",
+            Self::Unknown => "Unknown",
+        }
+    }
+}
+
+/// Submission-time category of a GPU pass. Protected categories (Slate UI,
+/// post-process, sky/clouds, water, Lumen, Nanite) fail closed to `Keep` for
+/// every visibility-driven decision, so visible features are never disabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GpuPassCategory {
+    Primary,
+    ShadowCaster,
+    SlateUi,
+    PostProcess,
+    Sky,
+    Water,
+    Lumen,
+    Nanite,
+    Compute,
+    Clear,
+    Unknown,
+}
+
+impl GpuPassCategory {
+    /// True for categories that must never be visibility-culled (Zero-Downgrade rule).
+    #[inline]
+    pub const fn is_protected(self) -> bool {
+        matches!(
+            self,
+            Self::SlateUi | Self::PostProcess | Self::Sky | Self::Water | Self::Lumen | Self::Nanite
+        )
+    }
+}
+
+/// Classifies a pass by name/path (case-insensitive) and op kind. Matching is
+/// deliberately over-inclusive toward protected categories: a false protected
+/// classification only ever costs a missed cull, never a false cull.
+pub fn classify_gpu_pass_category(pass_name: &str, pass_path: &str, op: GpuOpKind) -> GpuPassCategory {
+    let hay = format!("{}{}", pass_name.to_ascii_lowercase(), pass_path.to_ascii_lowercase());
+    let has = |needle: &str| hay.contains(needle);
+    if ["slate", "drawwindows", "drawwindow", "backbufferpresent", "imgui"]
+        .iter()
+        .any(|m| has(m))
+    {
+        return GpuPassCategory::SlateUi;
+    }
+    if ["postprocess", "post_process", "post-process", "tonemap", "tone_map", "bloom", "exposure", "vignette"]
+        .iter()
+        .any(|m| has(m))
+    {
+        return GpuPassCategory::PostProcess;
+    }
+    if has("water") || has("ocean") {
+        return GpuPassCategory::Water;
+    }
+    if has("sky") || has("cloud") || has("atmosphere") {
+        return GpuPassCategory::Sky;
+    }
+    if has("lumen") {
+        return GpuPassCategory::Lumen;
+    }
+    if has("nanite") {
+        return GpuPassCategory::Nanite;
+    }
+    if has("shadow") || has("vsm") || has("virtualshadow") {
+        return GpuPassCategory::ShadowCaster;
+    }
+    if has("clear") {
+        return GpuPassCategory::Clear;
+    }
+    if op.is_dispatch() || has("compute") {
+        return GpuPassCategory::Compute;
+    }
+    if op.is_draw() {
+        return GpuPassCategory::Primary;
+    }
+    GpuPassCategory::Unknown
+}
+
+/// Truthful machine-readable reason a draw/dispatch/pass was culled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GpuCullReason {
+    ZeroInstance,
+    ZeroVertexOrIndexCount,
+    ZeroDispatchGroups,
+    ProvenInvisiblePass,
+    DuplicateClearNoop,
+}
+
+impl GpuCullReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::ZeroInstance => "zero_instance",
+            Self::ZeroVertexOrIndexCount => "zero_vertex_or_index_count",
+            Self::ZeroDispatchGroups => "zero_dispatch_groups",
+            Self::ProvenInvisiblePass => "proven_invisible_pass",
+            Self::DuplicateClearNoop => "duplicate_clear_noop",
+        }
+    }
+}
+
+/// Fail-closed submission decision: anything not explicitly proven
+/// zero-contribution is `Keep`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpuVisDecision {
+    Keep,
+    Cull(GpuCullReason),
+}
+
+impl GpuVisDecision {
+    #[inline]
+    pub const fn is_cull(self) -> bool {
+        matches!(self, Self::Cull(_))
+    }
+
+    #[inline]
+    pub const fn cull_reason(self) -> Option<GpuCullReason> {
+        match self {
+            Self::Keep => None,
+            Self::Cull(r) => Some(r),
+        }
+    }
+}
+
+/// One draw/dispatch submission presented to [`GpuPassVisCuller`]. `args` uses
+/// raw D3D12 values: draws are `[vertex_or_index_count, instance_count, ..]`,
+/// dispatches are `[group_count_x, group_count_y, group_count_z, ..]`.
+/// `vis_mask: None` means the visibility proof is incomplete (fail closed).
+#[derive(Debug, Clone, Default)]
+pub struct GpuWorkProbe {
+    pub frame_index: u64,
+    pub pass_name: String,
+    pub pass_path: String,
+    pub category: GpuPassCategory,
+    pub op: GpuOpKind,
+    pub args: [u32; 4],
+    pub push_constants: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+    pub resource_ptrs: Vec<u64>,
+    pub vis_mask: Option<VisMask>,
+    pub shadow_receiver_intersects: bool,
+    pub is_clear_or_noop: bool,
+}
+
+// `GpuPassCategory`/`GpuOpKind` need `Default` for `GpuWorkProbe::default()`.
+impl Default for GpuPassCategory {
+    fn default() -> Self {
+        Self::Unknown
+    }
+}
+
+impl Default for GpuOpKind {
+    fn default() -> Self {
+        Self::Unknown
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GpuWorkFingerprint {
+    frame_index: u64,
+    pass_name: String,
+    pass_path: String,
+    category: GpuPassCategory,
+    op: GpuOpKind,
+    args: [u32; 4],
+    push_constants: Vec<u8>,
+    width: u32,
+    height: u32,
+    resource_ptrs: Vec<u64>,
+}
+
+impl GpuWorkFingerprint {
+    fn from_probe(probe: &GpuWorkProbe) -> Self {
+        let mut resource_ptrs = probe.resource_ptrs.clone();
+        resource_ptrs.sort_unstable();
+        resource_ptrs.dedup();
+        Self {
+            frame_index: probe.frame_index,
+            pass_name: probe.pass_name.clone(),
+            pass_path: probe.pass_path.clone(),
+            category: probe.category,
+            op: probe.op,
+            args: probe.args,
+            push_constants: probe.push_constants.clone(),
+            width: probe.width,
+            height: probe.height,
+            resource_ptrs,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GpuPassVisCullerStats {
+    pub draws_evaluated: u64,
+    pub dispatches_evaluated: u64,
+    pub passes_evaluated: u64,
+    pub culled_draws: u64,
+    pub culled_dispatches: u64,
+    pub culled_passes: u64,
+}
+
+/// Pure-Rust, deterministic GPU pass/draw culler driven by the existing 6-bit
+/// `VisMask` oracle. It culls ONLY genuinely zero-contribution work:
+///
+/// 1. Zero-instance / zero-vertex-or-index draws and zero-dispatch-group
+///    dispatches (mathematically zero work in D3D12/Vulkan, independent of any
+///    visibility inference).
+/// 2. Primary/shadow-caster passes explicitly proven non-contributing by
+///    `VisMask::NONE` with no shadow-receiver intersection.
+/// 3. Back-to-back duplicate clear/noop compute passes with identical
+///    fingerprint (name, op, args, push constants, size, resources) in the
+///    same frame.
+///
+/// Everything else — Slate UI, post-process, sky/clouds, water, Lumen, Nanite,
+/// any pass whose visibility proof is incomplete, and any visible or
+/// shadow-casting pass — fails closed to `Keep`.
+#[derive(Debug, Clone, Default)]
+pub struct GpuPassVisCuller {
+    enabled: bool,
+    last_frame: u64,
+    last_kept: Option<GpuWorkFingerprint>,
+    stats: GpuPassVisCullerStats,
+}
+
+impl GpuPassVisCuller {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            ..Default::default()
+        }
+    }
+
+    #[inline]
+    pub fn is_enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Marks a new frame boundary; duplicate tracking never crosses frames.
+    pub fn begin_frame(&mut self, frame_index: u64) {
+        if frame_index != self.last_frame {
+            self.last_frame = frame_index;
+            self.last_kept = None;
+        }
+    }
+
+    #[inline]
+    pub fn stats(&self) -> GpuPassVisCullerStats {
+        self.stats
+    }
+
+    fn record_cull(&mut self, reason: GpuCullReason) {
+        match reason {
+            GpuCullReason::ZeroInstance | GpuCullReason::ZeroVertexOrIndexCount => {
+                self.stats.culled_draws += 1;
+            }
+            GpuCullReason::ZeroDispatchGroups => {
+                self.stats.culled_dispatches += 1;
+            }
+            GpuCullReason::ProvenInvisiblePass | GpuCullReason::DuplicateClearNoop => {
+                self.stats.culled_passes += 1;
+            }
+        }
+    }
+
+    pub fn evaluate(&mut self, probe: &GpuWorkProbe) -> GpuVisDecision {
+        self.begin_frame(probe.frame_index);
+        if !self.enabled {
+            // Default-off fast path: zero bookkeeping, always Keep.
+            return GpuVisDecision::Keep;
+        }
+        self.stats.passes_evaluated += 1;
+        if probe.op.is_draw() {
+            self.stats.draws_evaluated += 1;
+        } else if probe.op.is_dispatch() {
+            self.stats.dispatches_evaluated += 1;
+        }
+
+        // Rule 1: objectively zero-count submissions execute no shader work.
+        let zero_reason = match probe.op {
+            GpuOpKind::DrawInstanced | GpuOpKind::DrawIndexedInstanced => {
+                if probe.args[1] == 0 {
+                    Some(GpuCullReason::ZeroInstance)
+                } else if probe.args[0] == 0 {
+                    Some(GpuCullReason::ZeroVertexOrIndexCount)
+                } else {
+                    None
+                }
+            }
+            GpuOpKind::Dispatch | GpuOpKind::DispatchMesh => {
+                if (probe.args[0] | probe.args[1] | probe.args[2]) == 0 {
+                    Some(GpuCullReason::ZeroDispatchGroups)
+                } else {
+                    None
+                }
+            }
+            _ => None,
+        };
+        if let Some(reason) = zero_reason {
+            self.record_cull(reason);
+            return GpuVisDecision::Cull(reason);
+        }
+
+        // Protected categories fail closed for every visibility-driven rule.
+        if probe.category.is_protected() {
+            self.last_kept = Some(GpuWorkFingerprint::from_probe(probe));
+            return GpuVisDecision::Keep;
+        }
+
+        // Rule 2: explicitly proven non-contributing primary/shadow passes.
+        if matches!(probe.category, GpuPassCategory::Primary | GpuPassCategory::ShadowCaster)
+            && probe.vis_mask == Some(VisMask::NONE)
+            && !probe.shadow_receiver_intersects
+        {
+            self.record_cull(GpuCullReason::ProvenInvisiblePass);
+            return GpuVisDecision::Cull(GpuCullReason::ProvenInvisiblePass);
+        }
+
+        // Rule 3: back-to-back duplicate clear/noop compute in the same frame.
+        let fingerprint = GpuWorkFingerprint::from_probe(probe);
+        if matches!(probe.category, GpuPassCategory::Clear | GpuPassCategory::Compute)
+            && probe.is_clear_or_noop
+            && self.last_kept.as_ref() == Some(&fingerprint)
+        {
+            self.record_cull(GpuCullReason::DuplicateClearNoop);
+            return GpuVisDecision::Cull(GpuCullReason::DuplicateClearNoop);
+        }
+
+        self.last_kept = Some(fingerprint);
+        GpuVisDecision::Keep
+    }
+}
+
+// ---------------------------------------------------------------------------
 // HZB Tile Depth Gate for Volumetric Clouds & Fog (Zero Visual Downgrade!)
 // ---------------------------------------------------------------------------
 
@@ -989,5 +1355,184 @@ mod tests {
         let j = oracle.stats_jsonl();
         assert!(j.contains("\"zero_work\":1"));
         assert!(j.contains("\"zero_work_pct\":100.0"));
+    }
+
+    fn probe(name: &str, category: GpuPassCategory, op: GpuOpKind, args: [u32; 4]) -> GpuWorkProbe {
+        GpuWorkProbe {
+            frame_index: 7,
+            pass_name: name.to_owned(),
+            pass_path: name.to_owned(),
+            category,
+            op,
+            args,
+            width: 1920,
+            height: 1080,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn gpu_culler_culls_zero_instance_and_zero_vertex_draws() {
+        let mut c = GpuPassVisCuller::new(true);
+        let p = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawIndexedInstanced, [36, 0, 0, 0]);
+        assert_eq!(c.evaluate(&p), GpuVisDecision::Cull(GpuCullReason::ZeroInstance));
+        let p2 = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawInstanced, [0, 4, 0, 0]);
+        assert_eq!(c.evaluate(&p2), GpuVisDecision::Cull(GpuCullReason::ZeroVertexOrIndexCount));
+        let ok = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawIndexedInstanced, [36, 1, 0, 0]);
+        assert_eq!(c.evaluate(&ok), GpuVisDecision::Keep);
+        assert_eq!(c.stats().culled_draws, 2);
+        assert_eq!(c.stats().draws_evaluated, 3);
+    }
+
+    #[test]
+    fn gpu_culler_culls_zero_dispatch_groups_only_when_all_axes_zero() {
+        let mut c = GpuPassVisCuller::new(true);
+        let zero = probe("ClearUav", GpuPassCategory::Compute, GpuOpKind::Dispatch, [0, 0, 0, 0]);
+        assert_eq!(c.evaluate(&zero), GpuVisDecision::Cull(GpuCullReason::ZeroDispatchGroups));
+        // Brief rule is `(gx|gy|gz) == 0`: a single zero axis is incomplete proof -> Keep.
+        let partial = probe("ClearUav", GpuPassCategory::Compute, GpuOpKind::Dispatch, [0, 5, 5, 0]);
+        assert_eq!(c.evaluate(&partial), GpuVisDecision::Keep);
+        assert_eq!(c.stats().culled_dispatches, 1);
+    }
+
+    #[test]
+    fn gpu_culler_culls_proven_none_shadow_and_primary_passes_but_never_shadow_casters() {
+        let mut c = GpuPassVisCuller::new(true);
+        let mut shadow = probe("VirtualShadowMapCache", GpuPassCategory::ShadowCaster, GpuOpKind::DrawInstanced, [12, 3, 0, 0]);
+        shadow.vis_mask = Some(VisMask::NONE);
+        assert_eq!(c.evaluate(&shadow), GpuVisDecision::Cull(GpuCullReason::ProvenInvisiblePass));
+
+        // Shadow-receiver intersection vetoes the cull even with an NONE mask.
+        let mut recv = shadow.clone();
+        recv.shadow_receiver_intersects = true;
+        assert_eq!(c.evaluate(&recv), GpuVisDecision::Keep);
+
+        // A shadow-casting pass (SHADOW bit) is never culled.
+        let mut casting = shadow.clone();
+        casting.vis_mask = Some(VisMask::SHADOW);
+        assert_eq!(c.evaluate(&casting), GpuVisDecision::Keep);
+
+        // Visible passes of every flavour are never culled.
+        for mask in [
+            VisMask::PRIMARY,
+            VisMask::PRIMARY.union(VisMask::SHADOW),
+            VisMask::LOCAL_SELF,
+            VisMask::STREAM_PRE,
+            VisMask::INTERACTION,
+            VisMask::REFLECTION,
+        ] {
+            let mut p = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawInstanced, [6, 1, 0, 0]);
+            p.vis_mask = Some(mask);
+            assert_eq!(c.evaluate(&p), GpuVisDecision::Keep, "mask {mask:?} must keep");
+        }
+        // Incomplete proof (no mask recorded) always keeps, even for shadow passes.
+        let incomplete = probe("VirtualShadowMapCache", GpuPassCategory::ShadowCaster, GpuOpKind::DrawInstanced, [12, 3, 0, 0]);
+        assert_eq!(c.evaluate(&incomplete), GpuVisDecision::Keep);
+        assert_eq!(c.stats().culled_passes, 1);
+    }
+
+    #[test]
+    fn gpu_culler_never_culls_protected_categories_on_visibility_grounds() {
+        // Zero-Downgrade invariant: the shipped CVar profile stays valid and every
+        // protected category keeps executing with a proven-NONE mask.
+        assert!(validate_zero_downgrade_cvars(UE583_ZERO_DOWNGRADE_CVARS).is_ok());
+        let mut c = GpuPassVisCuller::new(true);
+        for cat in [
+            GpuPassCategory::SlateUi,
+            GpuPassCategory::PostProcess,
+            GpuPassCategory::Sky,
+            GpuPassCategory::Water,
+            GpuPassCategory::Lumen,
+            GpuPassCategory::Nanite,
+        ] {
+            assert!(cat.is_protected());
+            let mut p = probe("AnyPass", cat, GpuOpKind::DrawInstanced, [6, 1, 0, 0]);
+            p.vis_mask = Some(VisMask::NONE);
+            let d = c.evaluate(&p);
+            assert_eq!(d, GpuVisDecision::Keep, "{cat:?} must never be vis-culled");
+            p.is_clear_or_noop = true;
+            assert_eq!(c.evaluate(&p), GpuVisDecision::Keep, "{cat:?} dup must keep");
+        }
+        assert_eq!(c.stats().culled_draws + c.stats().culled_passes, 0);
+    }
+
+    #[test]
+    fn gpu_culler_culls_back_to_back_duplicate_clear_noop_only() {
+        let mut c = GpuPassVisCuller::new(true);
+        let mut clear = probe("SceneClear", GpuPassCategory::Clear, GpuOpKind::Dispatch, [8, 8, 1, 0]);
+        clear.is_clear_or_noop = true;
+        clear.push_constants = vec![1, 2, 3, 4];
+        clear.resource_ptrs = vec![42, 7, 42];
+        assert_eq!(c.evaluate(&clear), GpuVisDecision::Keep);
+        // Identical back-to-back (resource order/dups normalized) -> culled.
+        let mut dup = clear.clone();
+        dup.resource_ptrs = vec![7, 42];
+        assert_eq!(c.evaluate(&dup), GpuVisDecision::Cull(GpuCullReason::DuplicateClearNoop));
+        // A third identical submission is still a duplicate of the kept pass.
+        assert_eq!(c.evaluate(&clear), GpuVisDecision::Cull(GpuCullReason::DuplicateClearNoop));
+        // Changed inputs are not duplicates.
+        let mut changed = clear.clone();
+        changed.push_constants = vec![9, 9, 9, 9];
+        assert_eq!(c.evaluate(&changed), GpuVisDecision::Keep);
+        // An intervening different pass breaks the back-to-back chain.
+        let other = probe("OtherCompute", GpuPassCategory::Compute, GpuOpKind::Dispatch, [4, 4, 1, 0]);
+        assert_eq!(c.evaluate(&other), GpuVisDecision::Keep);
+        assert_eq!(c.evaluate(&clear), GpuVisDecision::Keep);
+        // A new frame resets duplicate tracking.
+        let mut next_frame = clear.clone();
+        next_frame.frame_index = 8;
+        assert_eq!(c.evaluate(&next_frame), GpuVisDecision::Keep);
+        assert_eq!(c.stats().culled_passes, 2);
+    }
+
+    #[test]
+    fn gpu_culler_disabled_is_pure_keep_with_zero_bookkeeping() {
+        let mut c = GpuPassVisCuller::new(false);
+        assert!(!c.is_enabled());
+        let mut p = probe("BasePass", GpuPassCategory::Primary, GpuOpKind::DrawInstanced, [0, 0, 0, 0]);
+        p.vis_mask = Some(VisMask::NONE);
+        assert_eq!(c.evaluate(&p), GpuVisDecision::Keep);
+        assert_eq!(c.stats(), GpuPassVisCullerStats::default());
+    }
+
+    #[test]
+    fn gpu_pass_category_classifier_protects_sky_post_water_slate_lumen_nanite() {
+        use GpuPassCategory as C;
+        let cases = [
+            ("SkyAtmosphere", C::Sky),
+            ("VolumetricCloud", C::Sky),
+            ("WaterSurface", C::Water),
+            ("SlateDrawWindows", C::SlateUi),
+            ("PostProcessTonemap", C::PostProcess),
+            ("LumenReflections", C::Lumen),
+            ("NaniteBasePass", C::Nanite),
+            ("VirtualShadowMap", C::ShadowCaster),
+            ("ShadowDepth", C::ShadowCaster),
+            ("ClearUav", C::Clear),
+        ];
+        for (name, want) in cases {
+            assert_eq!(classify_gpu_pass_category(name, name, GpuOpKind::DrawInstanced), want, "{name}");
+        }
+        assert_eq!(
+            classify_gpu_pass_category("BasePass", "Scene/BasePass", GpuOpKind::DrawIndexedInstanced),
+            C::Primary
+        );
+        assert_eq!(
+            classify_gpu_pass_category("SomeCompute", "Scene/SomeCompute", GpuOpKind::Dispatch),
+            C::Compute
+        );
+        assert_eq!(
+            classify_gpu_pass_category("Opaque", "Scene/Opaque", GpuOpKind::ExecuteIndirect),
+            C::Unknown
+        );
+    }
+
+    #[test]
+    fn gpu_culler_reason_strings_are_stable_for_telemetry() {
+        assert_eq!(GpuCullReason::ZeroInstance.as_str(), "zero_instance");
+        assert_eq!(GpuCullReason::ZeroVertexOrIndexCount.as_str(), "zero_vertex_or_index_count");
+        assert_eq!(GpuCullReason::ZeroDispatchGroups.as_str(), "zero_dispatch_groups");
+        assert_eq!(GpuCullReason::ProvenInvisiblePass.as_str(), "proven_invisible_pass");
+        assert_eq!(GpuCullReason::DuplicateClearNoop.as_str(), "duplicate_clear_noop");
     }
 }

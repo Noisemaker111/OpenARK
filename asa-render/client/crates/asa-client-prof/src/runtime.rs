@@ -72,6 +72,8 @@ mod prof_out_tests {
             "\"cutover_passes\":",
             "\"shadow_passes\":",
             "\"native_fallback_passes\":",
+            "\"vis_culled_draws\":",
+            "\"vis_culled_passes\":",
             "\"total_vulkan_gpu_ms\":",
             "\"last_error\":",
         ] {
