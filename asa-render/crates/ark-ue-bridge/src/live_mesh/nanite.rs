@@ -4592,6 +4592,18 @@ fn select_multipage_cluster_keys(
     }
 
     // 2. Enforce strict parent/child non-duplication across root & streaming pages.
+    // Stage 3H.3: this path's output is the FINAL cut (no parent-replacement step), so a
+    // zero-triangle voxel/curve candidate can only poison it — e.g. a `FULL_LEAF` voxel root
+    // winning the `all_streaming_loaded` early return below while real `STREAMING_LEAF`
+    // triangle leaves are dropped, yielding `zero_output_tris:decoded_clusters=1` on foliage
+    // (`BigPalm_SM`/`Kapok_SM`/`UmbrellaTree_SM`). Drop zero-tri candidates whenever any
+    // triangle candidate exists; they remain reachable only when nothing else was loaded.
+    if candidates
+        .iter()
+        .any(|&(p, c)| pages[&p].packed_clusters[c].num_tris > 0)
+    {
+        candidates.retain(|&(p, c)| pages[&p].packed_clusters[c].num_tris > 0);
+    }
     let has_streaming = candidates.iter().any(|&(p, _)| p >= num_root_pages);
     let all_streaming_loaded =
         total_pages > num_root_pages as usize && (num_root_pages..total_pages as u32).all(|p| pages.contains_key(&p));
@@ -4617,8 +4629,21 @@ fn select_multipage_cluster_keys(
                 })
                 .collect();
 
-            if all_streaming_loaded && !full_leaves.is_empty() {
-                return full_leaves;
+            // Stage 3H.3: the fully-loaded early return must include STREAMING_LEAF-only
+            // streaming clusters (the partial branch below already does). Returning FULL_LEAF
+            // clusters alone dropped real triangle leaves whose flag is STREAMING_LEAF and
+            // could return a lone zero-tri voxel root (`zero_output_tris:decoded_clusters=1`).
+            let full_or_streaming_leaves: Vec<(u32, usize)> = candidates
+                .iter()
+                .copied()
+                .filter(|&(p, c)| {
+                    let f = pages[&p].packed_clusters[c].flags;
+                    (f & offsets::NANITE_CLUSTER_FLAG_FULL_LEAF) != 0
+                        || (p >= num_root_pages && (f & offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF) != 0)
+                })
+                .collect();
+            if all_streaming_loaded && !full_or_streaming_leaves.is_empty() {
+                return full_or_streaming_leaves;
             }
             if !full_leaves.is_empty() || !streaming_leaves.is_empty() {
                 // Partial streaming: keep all FULL_LEAF + STREAMING_LEAF clusters, plus any
@@ -4849,12 +4874,21 @@ fn seed_root_fixup_cut(
 ) -> (BTreeSet<(u32, usize)>, usize) {
     let mut root_leaves: BTreeSet<(u32, usize)> = BTreeSet::new();
     let mut all_root_valid: Vec<(u32, usize)> = Vec::new();
+    // Stage 3H.3: UE 5.8 foliage root pages (`BigPalm_SM`, `Kapok_SM`, `UmbrellaTree_SM`, ...)
+    // carry ONLY zero-triangle voxel/curve clusters (`NumTris == 0`) as far-distance placeholders
+    // whose `GroupFixup` children on streamable pages hold the real triangles. They must seed the
+    // active cut (at 0 tris) or `apply_ready_fixup_groups` can never validate their parents
+    // (`parents_valid` requires the parent in `active_clusters`) and the decoder aborts before
+    // descending — the live `zero_output_tris:decoded_clusters=1` / `no_clusters_selected` foliage
+    // collapse. Placeholders decode vertex-only and are removed atomically when a group installs.
+    let mut zero_tri_placeholders: BTreeSet<(u32, usize)> = BTreeSet::new();
     for (&page_idx, page) in parsed_pages {
         if page_idx >= root_count {
             continue;
         }
         for (c, hdr) in page.packed_clusters.iter().enumerate() {
             if hdr.num_tris == 0 {
+                zero_tri_placeholders.insert((page_idx, c));
                 continue;
             }
             all_root_valid.push((page_idx, c));
@@ -4869,11 +4903,18 @@ fn seed_root_fixup_cut(
         }
     }
 
+    // Every return unions the zero-tri placeholders (0 tris, so budgets/`root_already_full`
+    // are unaffected) so fixup groups parenting on a voxel/curve root cluster can install.
+    let with_placeholders = |mut set: BTreeSet<(u32, usize)>| {
+        set.extend(zero_tri_placeholders.iter().copied());
+        set
+    };
+
     if root_leaves.is_empty() {
         let fallback =
             select_best_error_tier_within_budget(parsed_pages, &all_root_valid, target_lod_error, max_triangles);
         let tris = keys_tri_count(parsed_pages, &fallback);
-        return (fallback.into_iter().collect(), tris);
+        return (with_placeholders(fallback.into_iter().collect()), tris);
     }
 
     let root_leaf_tris: usize = root_leaves
@@ -4881,7 +4922,7 @@ fn seed_root_fixup_cut(
         .map(|&(p, c)| cluster_tri_count(parsed_pages, p, c))
         .sum();
     if root_leaf_tris <= max_triangles {
-        return (root_leaves, root_leaf_tris);
+        return (with_placeholders(root_leaves), root_leaf_tris);
     }
 
     // Root leaves alone exceeded max_triangles (e.g. multi-root-page mega-mesh or tight far LOD):
@@ -4894,7 +4935,7 @@ fn seed_root_fixup_cut(
     if !root_groups.is_empty() {
         let rg_tris = keys_tri_count(parsed_pages, &root_groups);
         if rg_tris <= max_triangles {
-            return (root_groups.into_iter().collect(), rg_tris);
+            return (with_placeholders(root_groups.into_iter().collect()), rg_tris);
         }
     }
 
@@ -4902,9 +4943,9 @@ fn seed_root_fixup_cut(
         select_best_error_tier_within_budget(parsed_pages, &all_root_valid, target_lod_error.max(0.5), max_triangles);
     let tiered_tris = keys_tri_count(parsed_pages, &tiered);
     if tiered_tris < root_leaf_tris {
-        (tiered.into_iter().collect(), tiered_tris)
+        (with_placeholders(tiered.into_iter().collect()), tiered_tris)
     } else {
-        (root_leaves, root_leaf_tris)
+        (with_placeholders(root_leaves), root_leaf_tris)
     }
 }
 
@@ -5017,11 +5058,14 @@ fn apply_ready_fixup_groups(
                     };
                     let range = part_fixup_cluster_range(target_page, part, &fixup.part_fixups);
                     for c in range {
-                        if target_page.packed_clusters[c].num_tris > 0 {
-                            let key = (p_idx, c);
-                            if !added.contains(&key) {
-                                added.push(key);
-                            }
+                        // Stage 3H.3: keep zero-tri clusters as placeholders too — a later
+                        // group may parent on a voxel/curve cluster installed by this group,
+                        // and `parents_valid` requires it in `active_clusters`. They add 0 tris
+                        // and decode vertex-only (`merge_clusters_to_mesh` skips index-less
+                        // clusters), so they never displace real triangle siblings.
+                        let key = (p_idx, c);
+                        if !added.contains(&key) {
+                            added.push(key);
                         }
                     }
                 }
@@ -5044,6 +5088,19 @@ fn apply_ready_fixup_groups(
                 .then_with(|| a.2.cmp(&b.2))
         });
 
+        // Stage 3H.3 (UltimateRock-style mid-budget cracks): the `active_tris == 0` escape below
+        // exists so a mesh whose every covering group alone exceeds the budget still yields SOME
+        // geometry. But when the seed is zero-tri placeholders (voxel foliage roots), installing
+        // the first oversize group made `active_tris > 0` and blocked every later group — a
+        // one-region mesh with holes everywhere else. Only take the escape when NO ready group
+        // fits the budget at pass start, and only for the first group installed in the pass.
+        let any_group_fits = ready.iter().any(|(_, _, _, removed, added)| {
+            let next = (*active_tris)
+                .saturating_sub(keys_tri_count(parsed_pages, removed))
+                .saturating_add(keys_tri_count(parsed_pages, added));
+            next <= max_triangles
+        });
+
         let mut pass_installed = 0usize;
         for (_err, owner_page, g_idx, removed, added) in ready {
             // Re-verify all parents are still active (no overlapping group claimed them this pass).
@@ -5053,7 +5110,7 @@ fn apply_ready_fixup_groups(
             let removed_tris = keys_tri_count(parsed_pages, &removed);
             let added_tris = keys_tri_count(parsed_pages, &added);
             let next_tris = active_tris.saturating_sub(removed_tris).saturating_add(added_tris);
-            if next_tris > max_triangles && *active_tris > 0 {
+            if next_tris > max_triangles && (*active_tris > 0 || any_group_fits || pass_installed > 0) {
                 continue;
             }
             for k in &removed {
@@ -5362,6 +5419,47 @@ where
                 consecutive_no_progress = 0;
             } else {
                 consecutive_no_progress += 1;
+            }
+        }
+
+        // Stage 3H.3 rescue: fixup tables yielded zero covering triangles (e.g. every group
+        // parenting on the voxel root was invalid for a reason other than the seeded
+        // placeholders above). Never emit the old `zero_output_tris` outcome while loaded
+        // pages hold real triangle clusters — fall back to the multipage leaf selection
+        // (tier-clamped to the budget) over the pages already parsed.
+        if active_tris == 0 {
+            let rescue = select_multipage_cluster_keys(
+                &parsed_pages,
+                &nodes,
+                &root_offsets,
+                meta.num_root_pages,
+                states.len(),
+                meta.root_page_index,
+                target_lod_error,
+            );
+            let rescue_tri: Vec<(u32, usize)> = rescue
+                .into_iter()
+                .filter(|&(p, c)| cluster_tri_count(&parsed_pages, p, c) > 0)
+                .collect();
+            if !rescue_tri.is_empty() {
+                let chosen =
+                    if max_triangles < usize::MAX && keys_tri_count(&parsed_pages, &rescue_tri) > effective_budget {
+                        let tiered = select_best_error_tier_within_budget(
+                            &parsed_pages,
+                            &rescue_tri,
+                            target_lod_error,
+                            effective_budget,
+                        );
+                        if tiered.is_empty() {
+                            rescue_tri
+                        } else {
+                            tiered
+                        }
+                    } else {
+                        rescue_tri
+                    };
+                active_clusters.clear();
+                active_clusters.extend(chosen);
             }
         }
 
@@ -8723,6 +8821,336 @@ mod tests {
         assert_eq!(cut_full.indices.len() / 3, 1_024);
         assert_eq!(cut_full.selected_cluster_count, 16);
         assert_eq!(cut_full.streamable_pages_decoded, 1);
+    }
+
+    // ---------------------------------------------------------------------------
+    // Stage 3H.3: voxel/curve root page must descend to streamable triangle leaf pages
+    // (live `BigPalm_SM`/`Kapok_SM`/`UmbrellaTree_SM` = `zero_output_tris:decoded_clusters=1`)
+    // ---------------------------------------------------------------------------
+
+    const S3H_BASE: u64 = 0x7FF3_0000;
+    const S3H_MESH: u64 = S3H_BASE;
+
+    fn s3h_make_cluster(tri_count: usize, lod_error: f32, flags: u32, x_offset: u32) -> SynthClusterSpec {
+        let nverts = if tri_count == 0 { 3 } else { tri_count + 2 };
+        let mut q_positions = Vec::with_capacity(nverts);
+        let mut normals = Vec::with_capacity(nverts);
+        let mut q_uv0 = Vec::with_capacity(nverts);
+        for v in 0..nverts {
+            q_positions.push([x_offset + (v as u32 % 16) * 2, (v as u32 / 16) * 2, (v as u32 % 2) * 2]);
+            normals.push([0.0, 0.0, 1.0]);
+            q_uv0.push([v as u32 % 8, v as u32 / 8]);
+        }
+        let triangles = (0..tri_count).map(|t| [0, (t + 1) as u32, (t + 2) as u32]).collect();
+        SynthClusterSpec {
+            pos_start: [0, 0, 0],
+            pos_precision: 2,
+            pos_bits: [8, 8, 8],
+            q_positions,
+            normal_bits: 6,
+            normals,
+            tangent_bits: 0,
+            tangent_angles: None,
+            uv0_range: UvRange {
+                min: [0, 0],
+                gap_start: [0, 0],
+                gap_length: [0, 0],
+                precision: 4,
+                num_bits: [4, 4],
+            },
+            q_uv0,
+            uv1_range: None,
+            q_uv1: None,
+            triangles,
+            use_strip: false,
+            bits_per_index: 7,
+            lod_error,
+            edge_length: 1.0,
+            flags,
+            material_encoding: 0,
+            material_table_entries: Vec::new(),
+            extra_uv_channels: Vec::new(),
+        }
+    }
+
+    fn s3h_wrap_with_fixup(
+        disk_page: &[u8],
+        num_clusters: u16,
+        group_fixups: &[(u32, u32, u16, u16, u16, u16)],
+        part_fixups: &[(u16, u8, u8)],
+        parent_fixups: &[(u16, u16, u16, u16, u16)],
+        cluster_indices: &[u8],
+    ) -> Vec<u8> {
+        let mut out = vec![0u8; offsets::FFIXUP_CHUNK_HEADER_SIZE];
+        out[0..2].copy_from_slice(&offsets::NANITE_FIXUP_MAGIC.to_le_bytes());
+        out[2..4].copy_from_slice(&(group_fixups.len() as u16).to_le_bytes());
+        out[4..6].copy_from_slice(&(part_fixups.len() as u16).to_le_bytes());
+        out[6..8].copy_from_slice(&num_clusters.to_le_bytes());
+        out[12..16].copy_from_slice(&(parent_fixups.len() as u32).to_le_bytes());
+        out[20..24].copy_from_slice(&(cluster_indices.len() as u32).to_le_bytes());
+        for &(prk, flags, fpart, npart, fpar, npar) in group_fixups {
+            out.extend_from_slice(&prk.to_le_bytes());
+            out.extend_from_slice(&flags.to_le_bytes());
+            out.extend_from_slice(&fpart.to_le_bytes());
+            out.extend_from_slice(&npart.to_le_bytes());
+            out.extend_from_slice(&fpar.to_le_bytes());
+            out.extend_from_slice(&npar.to_le_bytes());
+        }
+        for &(page_idx, start_cl, leaf_cnt) in part_fixups {
+            out.extend_from_slice(&page_idx.to_le_bytes());
+            out.push(start_cl);
+            out.push(leaf_cnt);
+            out.extend_from_slice(&0u32.to_le_bytes());
+            out.extend_from_slice(&0u32.to_le_bytes());
+        }
+        for &(page_idx, part_page_idx, part_idx, num_ci, first_ci) in parent_fixups {
+            out.extend_from_slice(&page_idx.to_le_bytes());
+            out.extend_from_slice(&part_page_idx.to_le_bytes());
+            out.extend_from_slice(&part_idx.to_le_bytes());
+            out.extend_from_slice(&num_ci.to_le_bytes());
+            out.extend_from_slice(&first_ci.to_le_bytes());
+        }
+        out.extend_from_slice(cluster_indices);
+        out.extend_from_slice(disk_page);
+        out
+    }
+
+    fn s3h_set_cluster_group_indices(disk: &mut [u8], num_clusters: usize, group_size: usize) {
+        let raw_f4_off = offsets::FPAGE_DISK_HEADER_SIZE + num_clusters * offsets::FCLUSTER_DISK_HEADER_SIZE;
+        for c in 0..num_clusters {
+            let gid = (c / group_size) as u32;
+            let w3_off = raw_f4_off + c * 16 + 12;
+            disk[w3_off..w3_off + 4].copy_from_slice(&(gid << 16).to_le_bytes());
+        }
+    }
+
+    /// Lays out `UStaticMesh -> RenderData -> Nanite::FResources` in a flat buffer whose
+    /// `RootData` holds `root` (page 0) and whose streaming pages are supplied by the loader.
+    fn s3h_layout(root: &[u8], streaming_lens: &[usize]) -> Vec<u8> {
+        const RENDER_DATA: u64 = S3H_BASE + 0x200;
+        const NANITE_RES: u64 = S3H_BASE + 0x400;
+        const PAGE_STATES: u64 = S3H_BASE + 0x600;
+        const PAGE_DEPS_ARR: u64 = S3H_BASE + 0x700;
+        const ROOT_DATA: u64 = S3H_BASE + 0x800;
+        let total_pages = 1 + streaming_lens.len() as u32;
+        let mut buf = vec![0u8; 0x10000];
+        let write_at = |b: &mut [u8], addr: u64, data: &[u8]| {
+            let off = (addr - S3H_BASE) as usize;
+            b[off..off + data.len()].copy_from_slice(data);
+        };
+        write_at(
+            &mut buf,
+            S3H_MESH + offsets::USTATIC_MESH_RENDER_DATA,
+            &RENDER_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            RENDER_DATA + offsets::FSTATIC_MESH_RENDER_DATA_NANITE_RESOURCES_PTR,
+            &NANITE_RES.to_le_bytes(),
+        );
+        write_at(&mut buf, ROOT_DATA, root);
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA,
+            &ROOT_DATA.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 8,
+            &(root.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_ROOT_DATA + 12,
+            &(root.len() as u32).to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES,
+            &PAGE_STATES.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 8,
+            &total_pages.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_STREAMING_STATES + 12,
+            &total_pages.to_le_bytes(),
+        );
+        // PageDependencies all zero (every streaming page depends on page 0).
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES,
+            &PAGE_DEPS_ARR.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES + 8,
+            &total_pages.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_PAGE_DEPENDENCIES + 12,
+            &total_pages.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NUM_ROOT_PAGES,
+            &1u32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_POSITION_PRECISION,
+            &2i32.to_le_bytes(),
+        );
+        write_at(
+            &mut buf,
+            NANITE_RES + offsets::FRESOURCES_NORMAL_PRECISION,
+            &0i32.to_le_bytes(),
+        );
+        let write_state = |b: &mut [u8], idx: u64, off: u32, bsz: u32, psz: u32, ds: u32, dn: u16| {
+            let a = PAGE_STATES + idx * offsets::FPAGE_STREAMING_STATE_STRIDE as u64;
+            write_at(b, a, &off.to_le_bytes());
+            write_at(b, a + 4, &bsz.to_le_bytes());
+            write_at(b, a + 8, &psz.to_le_bytes());
+            write_at(b, a + 12, &ds.to_le_bytes());
+            write_at(b, a + 16, &dn.to_le_bytes());
+        };
+        write_state(&mut buf, 0, 0, root.len() as u32, root.len() as u32, 0, 0);
+        let mut cum = 0u32;
+        for (i, &len) in streaming_lens.iter().enumerate() {
+            write_state(&mut buf, (i + 1) as u64, cum, len as u32, len as u32, 0, 1);
+            cum += len as u32;
+        }
+        buf
+    }
+
+    #[test]
+    fn stage3h_voxel_root_descends_to_streaming_leaf_pages_fixup_path() {
+        // Root page 0: ONE zero-triangle voxel cluster (BigPalm_SM root shape).
+        // Page 1: 4 real triangle clusters (16 tris each) whose GroupFixup replaces it.
+        let voxel = s3h_make_cluster(
+            0,
+            10.0,
+            offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF | offsets::NANITE_CLUSTER_FLAG_FULL_LEAF,
+            0,
+        );
+        let p0_disk = build_synthetic_nanite_page(false, &[voxel]);
+        let page0 = s3h_wrap_with_fixup(&p0_disk, 1, &[], &[], &[], &[]);
+
+        let p1_specs: Vec<_> = (0..4)
+            .map(|i| s3h_make_cluster(16, 0.5, offsets::NANITE_CLUSTER_FLAG_FULL_LEAF, i * 100))
+            .collect();
+        let mut p1_disk = build_synthetic_nanite_page(false, &p1_specs);
+        s3h_set_cluster_group_indices(&mut p1_disk, 4, 4);
+        let prk_p1 = (1u32 << 30) | (1u32 << 5) | 1u32;
+        let page1 = s3h_wrap_with_fixup(
+            &p1_disk,
+            4,
+            &[(prk_p1, 0, 0, 1, 0, 1)],
+            &[(1, 0, 4)],
+            &[(0, 1, 0, 1, 0)],
+            &[0],
+        );
+
+        let buf = s3h_layout(&page0, &[page1.len()]);
+        let mem = SliceMemory::new(S3H_BASE, &buf);
+        let mesh = decode_static_mesh_nanite_budgeted_diag(&mem, 0, S3H_MESH, 0.0, 16_384, |pi, _| {
+            if pi == 1 {
+                Some(page1.clone())
+            } else {
+                None
+            }
+        })
+        .expect("voxel root must descend to streaming triangle leaves, never ZeroOutputTriangles");
+        assert_eq!(mesh.indices.len() / 3, 64, "all 4x16 leaf triangles must be output");
+        assert_eq!(
+            mesh.selected_cluster_count, 4,
+            "voxel placeholder must be replaced, not drawn"
+        );
+        assert_eq!(mesh.streamable_pages_decoded, 1);
+    }
+
+    #[test]
+    fn stage3h_voxel_root_descends_to_streaming_leaf_pages_nonfixup_path() {
+        // No FFixupChunk tables anywhere: root voxel (FULL_LEAF, finest lod_error 0.1) +
+        // streaming leaves that carry STREAMING_LEAF only / no leaf flags at all. Pre-3H.3
+        // both shapes selected the lone voxel cluster -> `zero_output_tris:decoded_clusters=1`.
+        for (leaf_flags, leaf_lod) in [(offsets::NANITE_CLUSTER_FLAG_STREAMING_LEAF, 1.0f32), (0u32, 1.0f32)] {
+            let voxel = s3h_make_cluster(0, 0.1, offsets::NANITE_CLUSTER_FLAG_FULL_LEAF, 0);
+            let page0 = build_synthetic_nanite_page(false, &[voxel]);
+            let p1_specs: Vec<_> = (0..4)
+                .map(|i| s3h_make_cluster(16, leaf_lod, leaf_flags, i * 100))
+                .collect();
+            let page1 = build_synthetic_nanite_page(false, &p1_specs);
+
+            let buf = s3h_layout(&page0, &[page1.len()]);
+            let mem = SliceMemory::new(S3H_BASE, &buf);
+            let mesh = decode_static_mesh_nanite_budgeted_diag(&mem, 0, S3H_MESH, 0.0, 16_384, |pi, _| {
+                if pi == 1 {
+                    Some(page1.clone())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|e| panic!("voxel root (flags={leaf_flags:#x}) must descend to leaves, got {e}"));
+            assert_eq!(mesh.indices.len() / 3, 64, "flags={leaf_flags:#x}: all leaf triangles");
+            assert_eq!(
+                mesh.selected_cluster_count, 4,
+                "flags={leaf_flags:#x}: voxel must not be selected"
+            );
+            assert_eq!(mesh.streamable_pages_decoded, 1, "flags={leaf_flags:#x}");
+        }
+    }
+
+    #[test]
+    fn stage3h_fixup_budget_escape_does_not_block_fitting_sibling_group() {
+        // Two voxel roots; group 0 (highest parent error, processed first) alone exceeds the
+        // 100-tri budget (256 tris) while group 1 fits (64 tris). Pre-3H.3 the
+        // `active_tris == 0` escape installed group 0 and blocked group 1, leaving a
+        // one-region holey over-budget mesh. The fitting sibling must win instead.
+        let v0 = s3h_make_cluster(0, 10.0, offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF, 0);
+        let v1 = s3h_make_cluster(0, 5.0, offsets::NANITE_CLUSTER_FLAG_ROOT_LEAF, 0);
+        let p0_disk = build_synthetic_nanite_page(false, &[v0, v1]);
+        let page0 = s3h_wrap_with_fixup(&p0_disk, 2, &[], &[], &[], &[]);
+
+        let mut p1_specs: Vec<_> = (0..4).map(|i| s3h_make_cluster(64, 3.0, 0, i * 4)).collect();
+        // x_offset stays within the clusters' 8-bit position quantization (values wrap mod 256).
+        p1_specs
+            .extend((0..4).map(|i| s3h_make_cluster(16, 3.0, offsets::NANITE_CLUSTER_FLAG_FULL_LEAF, 200 - i * 40)));
+        let mut p1_disk = build_synthetic_nanite_page(false, &p1_specs);
+        s3h_set_cluster_group_indices(&mut p1_disk, 8, 4);
+        let prk_p1 = (1u32 << 30) | (1u32 << 5) | 1u32;
+        let page1 = s3h_wrap_with_fixup(
+            &p1_disk,
+            8,
+            &[(prk_p1, 0, 0, 1, 0, 1), (prk_p1, 0, 1, 1, 1, 1)],
+            &[(1, 0, 4), (1, 4, 4)],
+            &[(0, 1, 0, 1, 0), (0, 1, 1, 1, 1)],
+            &[0, 1],
+        );
+
+        let buf = s3h_layout(&page0, &[page1.len()]);
+        let mem = SliceMemory::new(S3H_BASE, &buf);
+        let mesh = decode_static_mesh_nanite_budgeted_diag(&mem, 0, S3H_MESH, 0.0, 100, |pi, _| {
+            if pi == 1 {
+                Some(page1.clone())
+            } else {
+                None
+            }
+        })
+        .expect("fitting sibling group must install under budget");
+        assert_eq!(mesh.indices.len() / 3, 64);
+        // The 4 installed triangle clusters (the still-unrefined voxel0 placeholder
+        // contributes no decoded cluster / no indices).
+        assert_eq!(mesh.selected_cluster_count, 4);
+        let max_x = mesh.positions.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+        assert!(
+            max_x > 40.0,
+            "surviving geometry must come from the far (group 1) region, max_x={max_x}"
+        );
     }
 
     // ---------------------------------------------------------------------------
