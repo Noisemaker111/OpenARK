@@ -10,7 +10,7 @@ Archived history: [ASA](asa-render/docs/HISTORY.md) and [ASE](ark-render/docs/HI
 - [x] **Core Infrastructure & Companion App:** `OpenARK.exe` (`ark-patcher`, `432×312` px, `575 KB`), `<0.65 GiB` separate-dir Tiny Streaming (`28/28` real-PE64 Steam E2E), `.github/workflows/release.yml` (`10/10` rehearsed -> `v0.1.0`), `147.135.6.166` rollout verifier (`ready_for_go=true`, `0` blockers), `ark-render-lint` `E001–E010`, `ark-simd` AVX2, `ark-swapchain-interop` zero-copy shared swapchain + `DirectBackbufferBeforeSlate`, `263/263` ASA Bun tests + `17/17` ASE checks, and ASE native `ark_payload.dll` (`2.16×` CPU FPS on 3,000-piece base).
 
 ### Stage 1 · Restore `3.20 ms` Custom Rust Vulkan 3D Renderer & Lock North Star (`In Progress`)
-- [ ] **Agent 1.1 (`Ember` · `worktree`):** Restore `ark-vk-renderer` (`live.wgsl`, `volumetric_clouds.wgsl`, `ark_vk_replay`, `parity.rs`), `ark-renderer-host`, `asa-client-prof/{cutover.rs,renderer.rs,host_abi.rs}`, `render-dev.ts` (`84 ms` hot-reload loop), and `prove-renderer.ts --cutover` from `3e59e51` (preserving all new `OpenARK.exe`, `release.yml`, `crash_guard.rs`, `visibility.rs`, and fast Cargo wins).
+- [x] **Agent 1.1 (`Ember` · `worktree`, `6ea0a05`):** Restored `ark-vk-renderer` (`35/35`), `ark-renderer-host` (`50/50`), `asa-client-prof` (`185/185` Windows), `render-dev.ts` (`84 ms` loop), and `prove-renderer.ts --cutover` (`42/42` Bun, `tsc` exit 0) from `3e59e51` (`north-star-check` GREEN).
 - [x] **Agent 1.2 (`Neon` · `main`):** Lock immutable `NORTH_STAR.md` (`200+ FPS` / `<= 5.0 ms` GPU physics floor + mandatory `84 ms` regional parity & `5.0 ms` GPU lints) and update `STATE.md` + `AGENTS.md`.
 
 ### Stage 2 · First Live RTX 3070 Proof of the Untested Track 9 Fixes (`Waits for 1.1`)
