@@ -35,6 +35,7 @@ use ark_ue_bridge::live_mesh::landscape::{
     default_beach_clutter_rules, generate_landscape_clutter, read_landscape_grass_varieties, read_landscape_tile_mesh,
     read_landscape_weightmap_tile, recommended_clutter_proj_ratio_sq, synthesize_elevation_slope_weightmap,
     ClutterInstance, ClutterKind, ClutterScatterRule, ClutterWeightMask, LandscapeGrassVarietyDesc, LandscapeLayerKind,
+    MIN_CLUTTER_END_CULL_CM,
 };
 use ark_ue_bridge::live_mesh::material_vt::{read_texture2d_vt_info, OrmChannelSummary, ShadingModelKind};
 use ark_ue_bridge::live_mesh::nanite::read_static_mesh_nanite_header;
@@ -2000,10 +2001,16 @@ impl LiveState {
                 continue;
             };
             if batch.instances.is_empty() {
-                // Legitimately empty surface (fully submerged / vertical cliff):
-                // mark done so steady state never rescans this tile.
+                // Stage 3H.2: do NOT permanently mark a zero-instance tile done.
+                // A first attempt poisoned by a fallback/wrong water level or a
+                // not-yet-classified shoreline mask permanently emptied the
+                // beach tile under the player's feet (`zero_inst=25`, drawn=0).
+                // Bounded backoff retries (scheduler marks done after
+                // `CLUTTER_GEN_MAX_ATTEMPTS`) let the tile re-scatter once the
+                // real ocean level (`-14460.2`) and rules are known; truly
+                // submerged tiles simply exhaust the retries once.
                 self.clutter_gen_skip.zero_inst = self.clutter_gen_skip.zero_inst.saturating_add(1);
-                self.mark_clutter_gen_done(tile.component_ptr, tile.heightmap_texture_ptr);
+                self.schedule_clutter_gen_retry(tile.component_ptr, tile.heightmap_texture_ptr);
                 continue;
             }
 
@@ -2068,7 +2075,12 @@ impl LiveState {
                         tile_origin: batch.tile_origin,
                         local_center,
                         local_extent,
-                        max_end_cull_cm: max_end_cull_cm.max(3_500.0),
+                        // Stage 3H.2: tile-level gate must use the same 60 m
+                        // floor as the per-instance cull, otherwise tiles whose
+                        // AABB edge is 35-60 m from the camera are rejected at
+                        // `tile_dist` even though their instances are legally
+                        // visible (`tile_dist=38` of 83 tiles in live proof).
+                        max_end_cull_cm: max_end_cull_cm.max(MIN_CLUTTER_END_CULL_CM),
                         groups,
                     },
                 );
@@ -3107,11 +3119,13 @@ fn build_clutter_rules_from_varieties(varieties: &[LandscapeGrassVarietyDesc]) -
     let per_rule_cap = (MAX_CLUTTER_PER_TILE / rules.len()).clamp(32, 384);
     for rule in &mut rules {
         rule.max_instances_per_tile = rule.max_instances_per_tile.min(per_rule_cap);
-        // Clamp runaway grass cull distances so distant tiles never scatter/draw sub-pixel pebbles.
+        // Clamp runaway grass cull distances so distant tiles never scatter/draw sub-pixel pebbles,
+        // and floor at 60 m so tiny cooked EndCullDistance values cannot zero the beach foreground.
         if rule.end_cull_cm > 6_500.0 {
             rule.end_cull_cm = 6_500.0;
             rule.start_cull_cm = rule.start_cull_cm.min(5_000.0);
         }
+        rule.end_cull_cm = rule.end_cull_cm.max(MIN_CLUTTER_END_CULL_CM);
     }
     rules
 }
@@ -3228,10 +3242,15 @@ fn submit_single_clutter_batch_into_pool_diag(
                 }
             }
             let d2 = tx * tx + ty * ty + tz * tz;
-            let end_cull = if inst.end_cull_cm > 100.0 {
-                inst.end_cull_cm
+            // Stage 3H.2: floor per-instance cull at 60 m (and cap runaways):
+            // a tiny/absent UE `EndCullDistance` previously rejected every
+            // instance beyond ~15-42 m (`inst_dist=786`, drawn=0) on the one
+            // tile that passed the tile gates. Non-finite values fail closed
+            // to the 60 m floor rather than drawing unbounded.
+            let end_cull = if inst.end_cull_cm.is_finite() {
+                inst.end_cull_cm.clamp(MIN_CLUTTER_END_CULL_CM, 8_000.0)
             } else {
-                4_200.0
+                MIN_CLUTTER_END_CULL_CM
             };
             if d2 > end_cull * end_cull {
                 reject_counts.inst_dist = reject_counts.inst_dist.saturating_add(1);
@@ -4474,6 +4493,117 @@ mod track8_landscape_clutter_tests {
         assert_eq!(bucket_pool.touched, vec![bidx]);
         assert_eq!(bucket_pool.vecs[bidx as usize].len(), 8);
         assert!((bucket_pool.vecs[bidx as usize][0].rows[0][3] - 800.0).abs() < 1e-2);
+    }
+
+    /// Stage 3H.2 regression with the exact live spawn numbers (`island-1k9O8L`):
+    /// camera `(-105183, 225079, -14294)`, ocean `-14460.235`. Pebbles stamped
+    /// with a tiny cooked 15 m `EndCullDistance` at 5-59 m ahead must DRAW
+    /// (60 m floor), a shoreline pebble at -15 cm above the waterline must NOT
+    /// be underwater-culled, and one at 70 m must be the only `inst_dist`.
+    #[test]
+    fn real_island_spawn_beach_clutter_draws_with_floored_end_cull() {
+        use ark_ue_bridge::live_mesh::landscape::{ClutterInstance, ClutterKind, MIN_CLUTTER_END_CULL_CM as MIN_END};
+
+        let camera_origin = [-105_183.0f64, 225_079.0, -14_294.0];
+        let water_level_z = -14_460.235f64;
+        let vp = [
+            [0.0f32, 0.0, 0.0, 1.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 10.0, 0.0],
+        ];
+        let frustum = frustum_from_col_major(&vp);
+
+        // Tile origin 128 m behind/below-left of the camera inside the tile;
+        // camera-relative tile coords are (12800, 12800, +166.235).
+        let tile_origin = [-117_983.0f64, 212_279.0, water_level_z];
+        let mut instances = Vec::new();
+        let mut push_inst = |ahead_cm: f32, side_cm: f32, above_water_cm: f32| {
+            let rel = [12_800.0 + ahead_cm, 12_800.0 + side_cm, above_water_cm];
+            instances.push(ClutterInstance {
+                variety_id: 0,
+                mesh_ptr: 0xBEEF,
+                clutter_kind: ClutterKind::BeachPebble,
+                world_position: [
+                    tile_origin[0] + f64::from(rel[0]),
+                    tile_origin[1] + f64::from(rel[1]),
+                    tile_origin[2] + f64::from(rel[2]),
+                ],
+                rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+                scale_xyz: [1.0, 1.0, 1.0],
+                surface_normal: [0.0, 0.0, 1.0],
+                layer_weight: 0.8,
+                start_cull_cm: 900.0,
+                end_cull_cm: 1_500.0, // tiny cooked UE value — must floor to 60 m
+                tile_relative_rows: [
+                    [1.0, 0.0, 0.0, rel[0]],
+                    [0.0, 1.0, 0.0, rel[1]],
+                    [0.0, 0.0, 1.0, rel[2]],
+                ],
+            });
+        };
+        for i in 0..24 {
+            push_inst(800.0 + (i as f32) * 220.0, ((i % 3) as f32 - 1.0) * 300.0, 150.0);
+        }
+        push_inst(500.0, 0.0, -15.0); // shoreline pebble at the waterline band
+        push_inst(7_000.0, 0.0, 150.0); // beyond the 60 m floor — sole inst_dist reject
+
+        let mut pool = FlatBucketPool::default();
+        let bidx = pool.intern(DrawBucketKey {
+            alpha_masked: false,
+            cast_shadow: false,
+            near_shadow: false,
+            shadow_only: false,
+            mesh_key: 0xBEEF,
+            section_first_index: 0,
+            section_index_count: 36,
+            texture_key: 0,
+            two_sided: false,
+        });
+        let groups = vec![CachedClutterGroup {
+            mesh_radius_cm: 10.0,
+            proj_ratio_sq: recommended_clutter_proj_ratio_sq(10.0, MIN_END),
+            buckets: vec![PrecomputedBucketRef {
+                bucket_idx: bidx,
+                tint: [1.0, 1.0, 1.0, 1.0],
+                mat_params: [0.8, 0.0, 0.0, 0.0],
+            }],
+            instances,
+        }];
+        let (local_center, local_extent) = compute_clutter_batch_bounds(&groups);
+        let batch = CachedLandscapeClutter {
+            tile_origin,
+            local_center,
+            local_extent,
+            max_end_cull_cm: MIN_END, // what sync stamps after the 3H.2 floor
+            groups,
+        };
+
+        let cull_underwater_rel_z = Some((water_level_z - camera_origin[2]) as f32 - 220.0);
+        let mut rejects = ClutterRejectCounts::default();
+        let (drawn, _proj) = submit_single_clutter_batch_into_pool_diag(
+            &batch,
+            camera_origin,
+            &frustum,
+            cull_underwater_rel_z,
+            &mut pool,
+            &mut rejects,
+        );
+        assert_eq!(
+            drawn, 25,
+            "all in-floor beach instances incl. the -15 cm shoreline pebble must draw"
+        );
+        assert_eq!(
+            rejects.underwater, 0,
+            "shoreline pebbles at -15 cm must not be underwater-culled"
+        );
+        assert_eq!(
+            rejects.inst_dist, 1,
+            "only the 70 m instance exceeds the floored 60 m cull"
+        );
+        assert_eq!(rejects.tile_dist, 0);
+        assert_eq!(rejects.tile_frustum, 0);
+        assert_eq!(pool.vecs[bidx as usize].len(), 25);
     }
 
     #[test]
