@@ -8,6 +8,7 @@ import path from "node:path";
 import { exec, Failure, main, need, step, verify, watchRun } from "../lib/run";
 import { MP_LOCAL_ENGINE_INI_BLOCK } from "../client-seed/launch-mp-thin";
 import { buildGcpRecordArgs, resolveGcpProject, sshBaseArgs } from "./deploy";
+import { liveRconPassword } from "../tools/rcon";
 
 export const VM_NAME = "ark-asa-server";
 export const DISK_NAME = "ark-asa-server-disk";
@@ -26,7 +27,6 @@ export const DEFAULT_SESSION_NAME = "JonWave9Cloud";
 export const DEFAULT_GAME_PORT = 7777;
 export const DEFAULT_QUERY_PORT = 27015;
 export const DEFAULT_RCON_PORT = 27020;
-export const DEFAULT_RCON_PASSWORD = "asacloudplay";
 export const ASA_SERVER_FIREWALL_RULES = "tcp:22,tcp:27020,udp:7777-7778,udp:27015";
 
 const GCLOUD = process.platform === "win32" ? "gcloud.cmd" : "gcloud";
@@ -254,7 +254,7 @@ export function parseArgs(argv: string[]): AsaServerOpts {
     gamePort: DEFAULT_GAME_PORT,
     queryPort: DEFAULT_QUERY_PORT,
     rconPort: DEFAULT_RCON_PORT,
-    rconPassword: DEFAULT_RCON_PASSWORD,
+    rconPassword: liveRconPassword(),
     rconCommand: "",
     deleteDisk: false,
     json: false,

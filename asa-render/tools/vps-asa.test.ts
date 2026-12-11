@@ -67,7 +67,7 @@ describe("tools/vps-asa.ts", () => {
   });
 
   test("systemd units enable hot-reload, ServerAdminPassword LAST, graceful ExecStop, and zero ASE interference", () => {
-    const opts = parseVpsAsaArgs(["deploy"], {});
+    const opts = parseVpsAsaArgs(["deploy"], { ASA_RCON_PASSWORD: "test-admin-pw" });
     const srvUnit = buildAsaServerUnit(opts);
     expect(srvUnit).toContain("User=asa");
     expect(srvUnit).toContain("WorkingDirectory=/srv/asa/server/ShooterGame/Binaries/Win64");
@@ -76,7 +76,7 @@ describe("tools/vps-asa.ts", () => {
     expect(srvUnit).toContain("Environment=ASA_HOTSWAP_WATCH=1");
     expect(srvUnit).toContain("Port=7877?QueryPort=27115?RCONEnabled=True?RCONPort=27120");
     // ServerAdminPassword must be the last query parameter in the ASA map URL
-    expect(srvUnit).toMatch(/ServerAdminPassword=asacloudplay"/);
+    expect(srvUnit).toMatch(/ServerAdminPassword=test-admin-pw"/);
     expect(srvUnit).toContain("ExecStop=/srv/asa/scripts/stop-server.sh");
     expect(srvUnit).not.toContain("ark-map@");
     expect(srvUnit).not.toContain("ark-panel");

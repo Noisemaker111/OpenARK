@@ -42,7 +42,7 @@ import {
   type WindowEvent,
 } from "./perf";
 import {
-  DEFAULT_RCON_PASSWORD,
+  liveRconPassword,
   DEFAULT_RCON_PORT,
   DEFAULT_SERVER_HOST,
   parseHostPort,
@@ -3302,7 +3302,7 @@ export async function runPreLaunchLockCheck(opts: {
     try {
       const { host } = parseHostPort(opts.rconHost, opts.rconPort ?? DEFAULT_RCON_PORT);
       const rconPort = opts.rconPort ?? DEFAULT_RCON_PORT;
-      const rconPassword = opts.rconPassword ?? DEFAULT_RCON_PASSWORD;
+      const rconPassword = opts.rconPassword ?? liveRconPassword();
       const listRes = await sendRconCommand({
         host,
         port: rconPort,
@@ -5991,7 +5991,7 @@ export function parseGrindArgs(argv: string[]): ParsedGrindCli {
   let brokerUrl = DEFAULT_GPU_BROKER_URL;
   let rconHost: string | null = null;
   let rconPort = DEFAULT_RCON_PORT;
-  let rconPassword = DEFAULT_RCON_PASSWORD;
+  let rconPassword = liveRconPassword();
   let atlasPath = DEFAULT_WORLD_ATLAS_PATH;
 
   for (let i = startIdx; i < argv.length; i++) {

@@ -14,7 +14,7 @@ import {
   DEFAULT_GAME_PORT,
   DEFAULT_MODSYNC_PORT,
   DEFAULT_MODSYNC_URL,
-  DEFAULT_RCON_PASSWORD,
+  liveRconPassword,
   DEFAULT_RCON_PORT,
   DEFAULT_SERVER_HOST,
   parseHostPort,
@@ -312,7 +312,7 @@ export function parsePlayArgs(
   let host: string | null = null;
   let rconHost: string | null = null;
   let rconPort = DEFAULT_RCON_PORT;
-  let rconPassword = env.ASA_RCON_PASSWORD ?? DEFAULT_RCON_PASSWORD;
+  let rconPassword = liveRconPassword(env);
   let modsyncUrl: string | null = env.ASA_MODSYNC_URL?.trim() || null;
   let noModsync = false;
   let modsOutDir = env.ASA_MODS_DIR ?? DEFAULT_MODS_OUT_DIR;

@@ -181,7 +181,7 @@ mod tests {
             "a?ServerPassword=***?ServerAdminPassword=***?RCON=1"
         );
         assert_eq!(
-            redact_secrets("ShooterGame.exe -NoBattlEye -arkpw=2y8sarc9 -nosplash"),
+            redact_secrets("ShooterGame.exe -NoBattlEye -arkpw=joinpw12 -nosplash"),
             "ShooterGame.exe -NoBattlEye -arkpw=*** -nosplash"
         );
         assert_eq!(
