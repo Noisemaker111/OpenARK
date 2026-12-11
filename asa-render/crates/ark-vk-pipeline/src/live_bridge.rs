@@ -15,10 +15,14 @@ use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ark_dxil_vk::dxil_container::sha256_hex;
-use ark_dxil_vk::translator::{
-    translate_dxil, ResourceKind, TranslateOptions, TranslatedShader, VulkanDescriptorKind,
+use ark_dxil_vk::dxil_container::{
+    sha256_hex, ComponentType, DxilContainerReflection, ShaderModel, ShaderStage, SignatureElement,
 };
+use ark_dxil_vk::translator::{
+    translate_dxil, BoundResource, ResourceClass, ResourceKind, TranslateOptions, TranslatedShader,
+    VertexInputBinding, VulkanDescriptorKind,
+};
+use ark_dxil_vk::validate::validate_spirv;
 use ark_swapchain_interop::d3d12_resource_import::{
     BufferUsageFlags, D3d12ResourceFormat, SharedD3d12BufferDesc, SharedD3d12TextureDesc,
     TextureDimension, TextureUsageFlags,
@@ -61,7 +65,8 @@ pub use crate::abi::{
     ARK_VK_ERR_SPIRV_INVALID, ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_IMPORT_KIND_BUFFER,
     ARK_VK_IMPORT_KIND_SAMPLER, ARK_VK_IMPORT_KIND_TEXTURE_2D,
     ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY, ARK_VK_IMPORT_KIND_TEXTURE_3D, ARK_VK_MAX_PUSH_CONST_LEN,
-    ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE, ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH,
+    ARK_VK_OK, ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH, ARK_VK_PSO_KIND_COMPUTE,
+    ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_PSO_KIND_MESH,
     ARK_VK_RESOURCE_FLAG_IMPORTED_ID, ARK_VK_RESOURCE_KIND_DEPTH_TARGET,
     ARK_VK_RESOURCE_KIND_INDEX_BUFFER, ARK_VK_RESOURCE_KIND_MASK,
     ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
@@ -127,6 +132,8 @@ struct LazyBridgePso {
     dsv_dxgi_format: Option<u32>,
     sample_count: u32,
     dxil_sha256: String,
+    /// `ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH`: slots carry raw SPIR-V, not DXIL.
+    spirv_passthrough: bool,
     vs_or_cs_dxil: Vec<u8>,
     ps_dxil: Vec<u8>,
     root_sig_rts0: Vec<u8>,
@@ -1249,9 +1256,15 @@ impl LivePipelineState {
         let validate = self.validate_spirv;
         let (entry, compiled) = match raw.kind {
             ManifestPsoKind::Graphics => {
-                let vs = match translate_stage_dxil(self.executor.as_ref(), &raw.vs_or_cs_dxil, 0) {
+                let vs = match load_stage_shader(
+                    self.executor.as_ref(),
+                    &raw.vs_or_cs_dxil,
+                    0,
+                    raw.spirv_passthrough,
+                    ShaderStage::Vertex,
+                ) {
                     Ok(s) => s,
-                    Err(err) => {
+                    Err((code, err)) => {
                         self.record_failed_pso(
                             &raw.pso_hash,
                             ManifestPsoKind::Graphics,
@@ -1259,15 +1272,21 @@ impl LivePipelineState {
                             Vec::new(),
                             format!("VS translation failed: {err}"),
                         );
-                        return Err(ARK_VK_ERR_SHADER_TRANSLATE);
+                        return Err(code);
                     }
                 };
                 let ps = if raw.ps_dxil.is_empty() {
                     None
                 } else {
-                    match translate_stage_dxil(self.executor.as_ref(), &raw.ps_dxil, 1) {
+                    match load_stage_shader(
+                        self.executor.as_ref(),
+                        &raw.ps_dxil,
+                        1,
+                        raw.spirv_passthrough,
+                        ShaderStage::Pixel,
+                    ) {
                         Ok(s) => Some(s),
-                        Err(err) => {
+                        Err((code, err)) => {
                             self.record_failed_pso(
                                 &raw.pso_hash,
                                 ManifestPsoKind::Graphics,
@@ -1275,7 +1294,7 @@ impl LivePipelineState {
                                 Vec::new(),
                                 format!("PS translation failed: {err}"),
                             );
-                            return Err(ARK_VK_ERR_SHADER_TRANSLATE);
+                            return Err(code);
                         }
                     }
                 };
@@ -1296,6 +1315,15 @@ impl LivePipelineState {
                 if !entry.unsupported_features.is_empty() {
                     self.router.register_pso(entry);
                     return Err(ARK_VK_ERR_PSO_MAP);
+                }
+                if raw.spirv_passthrough {
+                    // Bind the router policy to SHA-256(vs_spirv || ps_spirv) —
+                    // the exact material ASE submits as `shader_sha256`.
+                    let mut material = vs.spirv_bytes();
+                    if let Some(p) = &ps {
+                        material.extend_from_slice(&p.spirv_bytes());
+                    }
+                    entry.dxil_sha256 = sha256_hex(&material);
                 }
                 let mut pso_rec = default_graphics_pso(
                     &raw.pso_hash,
@@ -1366,9 +1394,15 @@ impl LivePipelineState {
                 (entry, CompiledBridgePso::Graphics { pso: translated, vs, ps })
             }
             ManifestPsoKind::Compute => {
-                let cs = match translate_stage_dxil(self.executor.as_ref(), &raw.vs_or_cs_dxil, 0) {
+                let cs = match load_stage_shader(
+                    self.executor.as_ref(),
+                    &raw.vs_or_cs_dxil,
+                    0,
+                    raw.spirv_passthrough,
+                    ShaderStage::Compute,
+                ) {
                     Ok(s) => s,
-                    Err(err) => {
+                    Err((code, err)) => {
                         self.record_failed_pso(
                             &raw.pso_hash,
                             ManifestPsoKind::Compute,
@@ -1376,7 +1410,7 @@ impl LivePipelineState {
                             Vec::new(),
                             format!("CS translation failed: {err}"),
                         );
-                        return Err(ARK_VK_ERR_SHADER_TRANSLATE);
+                        return Err(code);
                     }
                 };
                 let mut entry = RegisteredPsoEntry::from_translated_shaders(
@@ -1392,6 +1426,9 @@ impl LivePipelineState {
                 if !entry.unsupported_features.is_empty() {
                     self.router.register_pso(entry);
                     return Err(ARK_VK_ERR_PSO_MAP);
+                }
+                if raw.spirv_passthrough {
+                    entry.dxil_sha256 = sha256_hex(&cs.spirv_bytes());
                 }
                 let pso_rec = default_compute_pso(&raw.pso_hash, &cs.reflection.sha256);
                 let translated =
@@ -1554,6 +1591,575 @@ fn receipt_to_c(r: &PassExecutionReceipt) -> ArkVkPassReceiptC {
     out
 }
 
+// =============================================================================
+// SPIR-V passthrough reflection (`ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH`)
+//
+// ASE forwards locally translated `DXBC -> SPIR-V` words in the DXIL slots.
+// `translated_shader_from_spirv` validates the stream (`0x07230203` magic,
+// 4-byte alignment, `spirv-val` when present) and extracts everything the
+// shared pipeline needs — entry point, descriptor bindings, push constants,
+// vertex inputs, compute local size — directly from `OpEntryPoint` /
+// `OpVariable` / decoration operands, producing the identical
+// `TranslatedShader` shape the DXIL translator returns.
+// =============================================================================
+
+const SPIRV_MAGIC_PASSTHROUGH: u32 = 0x0723_0203;
+const SPIRV_OP_TYPE_VOID: u16 = 19;
+const SPIRV_OP_TYPE_BOOL: u16 = 20;
+const SPIRV_OP_TYPE_INT: u16 = 21;
+const SPIRV_OP_TYPE_FLOAT: u16 = 22;
+const SPIRV_OP_TYPE_VECTOR: u16 = 23;
+const SPIRV_OP_TYPE_MATRIX: u16 = 24;
+const SPIRV_OP_TYPE_IMAGE: u16 = 25;
+const SPIRV_OP_TYPE_SAMPLER: u16 = 26;
+const SPIRV_OP_TYPE_SAMPLED_IMAGE: u16 = 27;
+const SPIRV_OP_TYPE_ARRAY: u16 = 28;
+const SPIRV_OP_TYPE_RUNTIME_ARRAY: u16 = 29;
+const SPIRV_OP_TYPE_STRUCT: u16 = 30;
+const SPIRV_OP_TYPE_POINTER: u16 = 32;
+const SPIRV_OP_CONSTANT: u16 = 43;
+const SPIRV_OP_VARIABLE: u16 = 59;
+const SPIRV_OP_DECORATE: u16 = 71;
+const SPIRV_OP_MEMBER_DECORATE: u16 = 72;
+const SPIRV_OP_ENTRY_POINT_PT: u16 = 15;
+const SPIRV_OP_EXECUTION_MODE: u16 = 16;
+const SPIRV_DECORATION_BLOCK: u32 = 2;
+const SPIRV_DECORATION_BUFFER_BLOCK: u32 = 3;
+const SPIRV_DECORATION_LOCATION: u32 = 30;
+const SPIRV_DECORATION_BINDING: u32 = 33;
+const SPIRV_DECORATION_DESCRIPTOR_SET: u32 = 34;
+const SPIRV_STORAGE_UNIFORM_CONSTANT: u32 = 0;
+const SPIRV_STORAGE_INPUT: u32 = 1;
+const SPIRV_STORAGE_UNIFORM: u32 = 2;
+const SPIRV_STORAGE_OUTPUT: u32 = 3;
+const SPIRV_STORAGE_PUSH_CONSTANT: u32 = 9;
+const SPIRV_STORAGE_STORAGE_BUFFER: u32 = 12;
+const SPIRV_EXEC_MODE_LOCAL_SIZE: u32 = 17;
+const SPIRV_DIM_BUFFER: u32 = 5;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum SpirvType {
+    Void,
+    Bool,
+    Int { width: u32, signed: bool },
+    Float { width: u32 },
+    Vector { component: u32, count: u32 },
+    Matrix { column_type: u32, columns: u32 },
+    Image { dim: u32, arrayed: u32, sampled: u32 },
+    Sampler,
+    SampledImage { image: u32 },
+    Array { elem: u32, length_id: u32 },
+    RuntimeArray { elem: u32 },
+    Struct { members: Vec<u32> },
+    Pointer { storage: u32, pointee: u32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SpirvScalar {
+    Float,
+    Sint,
+    Uint,
+    Bool,
+}
+
+fn spirv_exec_model_stage(exec_model: u32) -> ShaderStage {
+    match exec_model {
+        0 => ShaderStage::Vertex,
+        1 => ShaderStage::Hull,
+        2 => ShaderStage::Domain,
+        3 => ShaderStage::Geometry,
+        4 => ShaderStage::Pixel,
+        5 => ShaderStage::Compute,
+        other => ShaderStage::Unknown(other as u16),
+    }
+}
+
+fn spirv_words_from_bytes(bytes: &[u8]) -> Result<Vec<u32>, String> {
+    if bytes.len() % 4 != 0 {
+        return Err(format!(
+            "SPIR-V passthrough stream is not 4-byte aligned ({} bytes)",
+            bytes.len()
+        ));
+    }
+    if bytes.len() < 20 {
+        return Err(format!(
+            "SPIR-V passthrough stream shorter than 5-word header ({} bytes)",
+            bytes.len()
+        ));
+    }
+    let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    if magic != SPIRV_MAGIC_PASSTHROUGH {
+        return Err(format!(
+            "SPIR-V passthrough magic mismatch: got 0x{magic:08x}, expected 0x{SPIRV_MAGIC_PASSTHROUGH:08x}"
+        ));
+    }
+    Ok(bytes
+        .chunks_exact(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect())
+}
+
+fn spirv_type_word_size(
+    id: u32,
+    types: &std::collections::HashMap<u32, SpirvType>,
+    constants: &std::collections::HashMap<u32, u64>,
+    depth: u32,
+) -> u32 {
+    if depth > 16 {
+        return 0;
+    }
+    match types.get(&id) {
+        Some(SpirvType::Int { width, .. }) | Some(SpirvType::Float { width }) => {
+            (width.div_ceil(32)).max(1)
+        }
+        Some(SpirvType::Bool) => 1,
+        Some(SpirvType::Vector { component, count }) => {
+            spirv_type_word_size(*component, types, constants, depth + 1) * count
+        }
+        Some(SpirvType::Matrix { column_type, columns }) => {
+            spirv_type_word_size(*column_type, types, constants, depth + 1) * columns
+        }
+        Some(SpirvType::Array { elem, length_id }) => {
+            let len = constants.get(length_id).copied().unwrap_or(1) as u32;
+            spirv_type_word_size(*elem, types, constants, depth + 1) * len.max(1)
+        }
+        Some(SpirvType::RuntimeArray { elem }) => {
+            spirv_type_word_size(*elem, types, constants, depth + 1)
+        }
+        Some(SpirvType::Struct { members }) => members
+            .iter()
+            .map(|m| spirv_type_word_size(*m, types, constants, depth + 1))
+            .sum(),
+        _ => 0,
+    }
+}
+
+/// `(scalar kind, component count, scalar width)` for scalar/vector/matrix types.
+fn spirv_type_shape(
+    id: u32,
+    types: &std::collections::HashMap<u32, SpirvType>,
+    depth: u32,
+) -> Option<(SpirvScalar, u32, u32)> {
+    if depth > 16 {
+        return None;
+    }
+    match types.get(&id)? {
+        SpirvType::Int { width, signed } => Some((
+            if *signed { SpirvScalar::Sint } else { SpirvScalar::Uint },
+            1,
+            *width,
+        )),
+        SpirvType::Float { width } => Some((SpirvScalar::Float, 1, *width)),
+        SpirvType::Bool => Some((SpirvScalar::Bool, 1, 32)),
+        SpirvType::Vector { component, count } => spirv_type_shape(*component, types, depth + 1)
+            .map(|(k, _, w)| (k, *count, w)),
+        SpirvType::Matrix { column_type, columns } => {
+            spirv_type_shape(*column_type, types, depth + 1).map(|(k, cols, w)| (k, cols * columns, w))
+        }
+        _ => None,
+    }
+}
+
+fn spirv_image_resource_kind(dim: u32, arrayed: u32) -> ResourceKind {
+    match (dim, arrayed) {
+        (2, 0) => ResourceKind::Texture3D,
+        (_, 1) => ResourceKind::Texture2DArray,
+        _ => ResourceKind::Texture2D,
+    }
+}
+
+/// Validates raw SPIR-V bytes and builds a [`TranslatedShader`] by direct
+/// SPIR-V reflection. Fails closed (`Err`) on bad magic/alignment, failed
+/// `spirv-val`, missing/mismatched `OpEntryPoint`, or malformed framing.
+pub fn translated_shader_from_spirv(
+    bytes: &[u8],
+    expected_stage: ShaderStage,
+) -> Result<TranslatedShader, String> {
+    let words = spirv_words_from_bytes(bytes)?;
+    let report = validate_spirv(&words, false);
+    if !report.valid {
+        return Err(format!(
+            "SPIR-V passthrough validation failed ({}): {}",
+            report.validator,
+            report.message.unwrap_or_else(|| "unknown error".to_owned())
+        ));
+    }
+
+    use std::collections::{HashMap, HashSet};
+    let mut types: HashMap<u32, SpirvType> = HashMap::new();
+    let mut constants: HashMap<u32, u64> = HashMap::new();
+    let mut decorations: HashMap<u32, HashMap<u32, Vec<u32>>> = HashMap::new();
+    let mut block_structs: HashSet<u32> = HashSet::new();
+    let mut buffer_block_structs: HashSet<u32> = HashSet::new();
+    let mut variables: Vec<(u32, u32, u32)> = Vec::new(); // (result id, storage, pointee)
+    let mut entry_points: Vec<(u32, u32, String, Vec<u32>)> = Vec::new(); // (exec model, entry id, name, interface)
+    let mut local_sizes: HashMap<u32, [u32; 3]> = HashMap::new();
+
+    let mut i = 5usize;
+    while i < words.len() {
+        let head = words[i];
+        let wc = (head >> 16) as usize;
+        let op = (head & 0xFFFF) as u16;
+        if wc == 0 || i + wc > words.len() {
+            return Err(format!(
+                "malformed SPIR-V instruction at word {i} (opcode={op}, word_count={wc})"
+            ));
+        }
+        let operands = &words[i + 1..i + wc];
+        match op {
+            SPIRV_OP_TYPE_VOID => {
+                if let Some(&id) = operands.first() { types.insert(id, SpirvType::Void); }
+            }
+            SPIRV_OP_TYPE_BOOL => {
+                if let Some(&id) = operands.first() { types.insert(id, SpirvType::Bool); }
+            }
+            SPIRV_OP_TYPE_INT => {
+                if operands.len() >= 3 {
+                    types.insert(operands[0], SpirvType::Int { width: operands[1], signed: operands[2] != 0 });
+                }
+            }
+            SPIRV_OP_TYPE_FLOAT => {
+                if operands.len() >= 2 {
+                    types.insert(operands[0], SpirvType::Float { width: operands[1] });
+                }
+            }
+            SPIRV_OP_TYPE_VECTOR => {
+                if operands.len() >= 3 {
+                    types.insert(operands[0], SpirvType::Vector { component: operands[1], count: operands[2] });
+                }
+            }
+            SPIRV_OP_TYPE_MATRIX => {
+                if operands.len() >= 3 {
+                    types.insert(operands[0], SpirvType::Matrix { column_type: operands[1], columns: operands[2] });
+                }
+            }
+            SPIRV_OP_TYPE_IMAGE => {
+                if operands.len() >= 7 {
+                    types.insert(operands[0], SpirvType::Image { dim: operands[2], arrayed: operands[4], sampled: operands[6] });
+                }
+            }
+            SPIRV_OP_TYPE_SAMPLER => {
+                if let Some(&id) = operands.first() { types.insert(id, SpirvType::Sampler); }
+            }
+            SPIRV_OP_TYPE_SAMPLED_IMAGE => {
+                if operands.len() >= 2 {
+                    types.insert(operands[0], SpirvType::SampledImage { image: operands[1] });
+                }
+            }
+            SPIRV_OP_TYPE_ARRAY => {
+                if operands.len() >= 3 {
+                    types.insert(operands[0], SpirvType::Array { elem: operands[1], length_id: operands[2] });
+                }
+            }
+            SPIRV_OP_TYPE_RUNTIME_ARRAY => {
+                if operands.len() >= 2 {
+                    types.insert(operands[0], SpirvType::RuntimeArray { elem: operands[1] });
+                }
+            }
+            SPIRV_OP_TYPE_STRUCT => {
+                if let Some((&id, members)) = operands.split_first() {
+                    types.insert(id, SpirvType::Struct { members: members.to_vec() });
+                }
+            }
+            SPIRV_OP_TYPE_POINTER => {
+                if operands.len() >= 3 {
+                    types.insert(operands[0], SpirvType::Pointer { storage: operands[1], pointee: operands[2] });
+                }
+            }
+            SPIRV_OP_CONSTANT => {
+                if operands.len() >= 3 {
+                    let lo = operands[2] as u64;
+                    let hi = operands.get(3).copied().unwrap_or(0) as u64;
+                    constants.insert(operands[1], lo | (hi << 32));
+                }
+            }
+            SPIRV_OP_VARIABLE => {
+                if operands.len() >= 3 {
+                    let pointee = match types.get(&operands[0]) {
+                        Some(SpirvType::Pointer { pointee, .. }) => *pointee,
+                        _ => operands[0],
+                    };
+                    variables.push((operands[1], operands[2], pointee));
+                }
+            }
+            SPIRV_OP_DECORATE => {
+                if operands.len() >= 2 {
+                    let (target, deco) = (operands[0], operands[1]);
+                    if deco == SPIRV_DECORATION_BLOCK {
+                        block_structs.insert(target);
+                    } else if deco == SPIRV_DECORATION_BUFFER_BLOCK {
+                        buffer_block_structs.insert(target);
+                    }
+                    decorations.entry(target).or_default().insert(deco, operands[2..].to_vec());
+                }
+            }
+            SPIRV_OP_MEMBER_DECORATE => {
+                if operands.len() >= 3 && operands[2] == SPIRV_DECORATION_BUFFER_BLOCK {
+                    buffer_block_structs.insert(operands[0]);
+                }
+            }
+            SPIRV_OP_ENTRY_POINT_PT => {
+                if operands.len() >= 3 {
+                    let exec_model = operands[0];
+                    let entry_id = operands[1];
+                    let name_words = &operands[2..];
+                    let mut name_bytes = Vec::new();
+                    for &w in name_words {
+                        name_bytes.extend_from_slice(&w.to_le_bytes());
+                    }
+                    let nul = name_bytes.iter().position(|&b| b == 0).unwrap_or(name_bytes.len());
+                    let name = String::from_utf8_lossy(&name_bytes[..nul]).into_owned();
+                    let name_word_len = nul.div_ceil(4).max(1);
+                    let interface = if 2 + name_word_len < operands.len() {
+                        operands[2 + name_word_len..].to_vec()
+                    } else {
+                        Vec::new()
+                    };
+                    entry_points.push((exec_model, entry_id, name, interface));
+                }
+            }
+            SPIRV_OP_EXECUTION_MODE => {
+                if operands.len() >= 5 && operands[1] == SPIRV_EXEC_MODE_LOCAL_SIZE {
+                    local_sizes.insert(operands[0], [operands[2], operands[3], operands[4]]);
+                }
+            }
+            _ => {}
+        }
+        i += wc;
+    }
+
+    let (exec_model, entry_id, entry_name, interface) = entry_points
+        .iter()
+        .find(|(model, _, _, _)| spirv_exec_model_stage(*model) == expected_stage)
+        .cloned()
+        .ok_or_else(|| {
+            format!(
+                "SPIR-V passthrough has no OpEntryPoint for expected stage {expected_stage:?} (found {} entries)",
+                entry_points.len()
+            )
+        })?;
+    let stage = spirv_exec_model_stage(exec_model);
+    let interface_set: HashSet<u32> = interface.iter().copied().collect();
+    let deco_of = |id: u32, deco: u32| -> Option<u32> {
+        decorations.get(&id).and_then(|m| m.get(&deco)).and_then(|v| v.first()).copied()
+    };
+
+    let mut bindings: Vec<BoundResource> = Vec::new();
+    let mut vertex_inputs: Vec<VertexInputBinding> = Vec::new();
+    let mut reflection_inputs: Vec<SignatureElement> = Vec::new();
+    let mut reflection_outputs: Vec<SignatureElement> = Vec::new();
+    let mut push_constant_words: u32 = 0;
+
+    for &(var_id, storage, pointee) in &variables {
+        if storage == SPIRV_STORAGE_PUSH_CONSTANT {
+            push_constant_words =
+                push_constant_words.saturating_add(spirv_type_word_size(pointee, &types, &constants, 0));
+            continue;
+        }
+        if storage == SPIRV_STORAGE_INPUT || storage == SPIRV_STORAGE_OUTPUT {
+            // Some translators (dxil-spirv) emit an empty OpEntryPoint
+            // interface list; only filter by it when it is non-empty.
+            if !interface_set.is_empty() && !interface_set.contains(&var_id) {
+                continue;
+            }
+            // BuiltIn-decorated interface variables (e.g. gl_VertexIndex) are
+            // not user vertex attributes — skip them like DXIL reflection does.
+            if deco_of(var_id, 11).is_some() {
+                continue;
+            }
+            let Some((scalar, comps, _width)) = spirv_type_shape(pointee, &types, 0) else {
+                continue;
+            };
+            let location = deco_of(var_id, SPIRV_DECORATION_LOCATION)
+                .unwrap_or(if storage == SPIRV_STORAGE_INPUT { vertex_inputs.len() as u32 } else { reflection_outputs.len() as u32 });
+            let component_type = match scalar {
+                SpirvScalar::Float => ComponentType::Float32,
+                SpirvScalar::Sint => ComponentType::Sint32,
+                SpirvScalar::Uint => ComponentType::Uint32,
+                SpirvScalar::Bool => ComponentType::Uint32,
+            };
+            let mask: u8 = if comps >= 4 { 0xF } else { ((1u16 << comps) - 1) as u8 };
+            let element = SignatureElement {
+                semantic_name: if storage == SPIRV_STORAGE_INPUT { "INPUT".into() } else { "OUTPUT".into() },
+                semantic_index: location,
+                system_value_type: 0,
+                component_type,
+                register: location,
+                mask,
+                rw_mask: mask,
+                stream: 0,
+                min_precision: 0,
+            };
+            if storage == SPIRV_STORAGE_INPUT {
+                vertex_inputs.push(VertexInputBinding {
+                    semantic: "INPUT".into(),
+                    semantic_index: location,
+                    vk_location: location,
+                });
+                reflection_inputs.push(element);
+            } else {
+                reflection_outputs.push(element);
+            }
+            continue;
+        }
+
+        // Descriptor classification (unwrap one array level for kind + range).
+        let (mut desc_kind, mut class, mut res_kind, mut range_size, mut bindless) = {
+            let mut inner = pointee;
+            let mut range: u32 = 1;
+            let mut is_bindless = false;
+            if let Some(SpirvType::Array { elem, length_id }) = types.get(&pointee) {
+                range = (constants.get(length_id).copied().unwrap_or(1) as u32).max(1);
+                inner = *elem;
+            } else if let Some(SpirvType::RuntimeArray { elem }) = types.get(&pointee) {
+                range = u32::MAX;
+                is_bindless = true;
+                inner = *elem;
+            }
+            let classified = match types.get(&inner) {
+                Some(SpirvType::Sampler) => Some((
+                    VulkanDescriptorKind::Sampler,
+                    ResourceClass::Sampler,
+                    ResourceKind::Sampler,
+                )),
+                Some(SpirvType::SampledImage { image }) => {
+                    let kind = match types.get(image) {
+                        Some(SpirvType::Image { dim, arrayed, .. }) => spirv_image_resource_kind(*dim, *arrayed),
+                        _ => ResourceKind::Texture2D,
+                    };
+                    Some((VulkanDescriptorKind::SampledImage, ResourceClass::Srv, kind))
+                }
+                Some(SpirvType::Image { dim, arrayed, sampled }) => {
+                    let kind = spirv_image_resource_kind(*dim, *arrayed);
+                    if *dim == SPIRV_DIM_BUFFER {
+                        Some((
+                            if *sampled == 2 {
+                                VulkanDescriptorKind::StorageTexelBuffer
+                            } else {
+                                VulkanDescriptorKind::UniformTexelBuffer
+                            },
+                            if *sampled == 2 { ResourceClass::Uav } else { ResourceClass::Srv },
+                            ResourceKind::TypedBuffer,
+                        ))
+                    } else if *sampled == 2 {
+                        Some((VulkanDescriptorKind::StorageImage, ResourceClass::Uav, kind))
+                    } else {
+                        Some((VulkanDescriptorKind::SampledImage, ResourceClass::Srv, kind))
+                    }
+                }
+                Some(SpirvType::Struct { .. }) if buffer_block_structs.contains(&inner) => Some((
+                    VulkanDescriptorKind::StorageBuffer,
+                    ResourceClass::Srv,
+                    ResourceKind::StructuredBuffer,
+                )),
+                Some(SpirvType::Struct { .. }) if block_structs.contains(&inner) => Some((
+                    VulkanDescriptorKind::UniformBuffer,
+                    ResourceClass::Cbv,
+                    ResourceKind::ConstantBuffer,
+                )),
+                Some(SpirvType::RuntimeArray { .. }) | Some(SpirvType::Array { .. }) => Some((
+                    VulkanDescriptorKind::StorageBuffer,
+                    ResourceClass::Srv,
+                    ResourceKind::StructuredBuffer,
+                )),
+                _ => match storage {
+                    SPIRV_STORAGE_UNIFORM => Some((
+                        VulkanDescriptorKind::UniformBuffer,
+                        ResourceClass::Cbv,
+                        ResourceKind::ConstantBuffer,
+                    )),
+                    SPIRV_STORAGE_STORAGE_BUFFER => Some((
+                        VulkanDescriptorKind::StorageBuffer,
+                        ResourceClass::Srv,
+                        ResourceKind::StructuredBuffer,
+                    )),
+                    SPIRV_STORAGE_UNIFORM_CONSTANT => {
+                        Some((VulkanDescriptorKind::SampledImage, ResourceClass::Srv, ResourceKind::Texture2D))
+                    }
+                    _ => None,
+                },
+            };
+            match classified {
+                Some((k, c, rk)) => (k, c, rk, range, is_bindless),
+                None => continue,
+            }
+        };
+        let _ = (&mut desc_kind, &mut class, &mut res_kind, &mut range_size, &mut bindless);
+
+        let set = deco_of(var_id, SPIRV_DECORATION_DESCRIPTOR_SET).unwrap_or(0);
+        let binding = deco_of(var_id, SPIRV_DECORATION_BINDING).unwrap_or(0);
+        bindings.push(BoundResource {
+            class,
+            kind: res_kind,
+            d3d_space: set,
+            d3d_register: binding,
+            range_size,
+            is_bindless_heap: bindless,
+            vk_set: set,
+            vk_binding: binding,
+            vk_descriptor: desc_kind,
+            push_constant_offset_words: None,
+        });
+    }
+
+    vertex_inputs.sort_by_key(|vi| vi.vk_location);
+
+    let workgroup_size = if stage == ShaderStage::Compute {
+        local_sizes.get(&entry_id).copied()
+    } else {
+        None
+    };
+
+    Ok(TranslatedShader {
+        reflection: DxilContainerReflection {
+            sha256: sha256_hex(bytes),
+            total_size: bytes.len(),
+            is_dxil: false,
+            stage,
+            shader_model: ShaderModel { major: 6, minor: 0 },
+            profile: format!("{}_6_0", stage.short_prefix()),
+            dxil_version: None,
+            bitcode_size: None,
+            chunks: Vec::new(),
+            inputs: reflection_inputs,
+            outputs: reflection_outputs,
+            patch_constants: Vec::new(),
+            root_signature: None,
+            feature_flags: 0,
+            feature_names: Vec::new(),
+            psv: None,
+            has_shader_hash: false,
+            has_stat_reflection: false,
+        },
+        entry_point: entry_name,
+        stage,
+        shader_model: ShaderModel { major: 6, minor: 0 },
+        workgroup_size,
+        uses_subgroup_size: false,
+        push_constant_words,
+        bindings,
+        vertex_inputs,
+        warnings: Vec::new(),
+        spirv: words,
+    })
+}
+
+fn load_stage_shader(
+    exec: Option<&PassExecutor>,
+    bytes: &[u8],
+    set_offset: u32,
+    spirv_passthrough: bool,
+    expected_stage: ShaderStage,
+) -> Result<TranslatedShader, (i32, String)> {
+    if spirv_passthrough {
+        translated_shader_from_spirv(bytes, expected_stage)
+            .map_err(|e| (ARK_VK_ERR_SPIRV_INVALID, e))
+    } else {
+        translate_stage_dxil(exec, bytes, set_offset)
+            .map_err(|e| (ARK_VK_ERR_SHADER_TRANSLATE, e))
+    }
+}
+
 fn translate_stage_dxil(
     exec: Option<&PassExecutor>,
     bytes: &[u8],
@@ -1675,6 +2281,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_register_pso(
         let ps_bytes = unsafe { read_bytes(d.ps_dxil, d.ps_dxil_len, MAX_DXIL_LEN)? };
         let rts0_bytes = unsafe { read_bytes(d.root_sig_rts0, d.root_sig_rts0_len, MAX_DXIL_LEN)? };
         let desired_elig = PassEligibility::from_u32(d.desired_eligibility).ok_or(ARK_VK_ERR_INVALID_ARG)?;
+        let spirv_passthrough = d.is_spirv_passthrough();
 
         let mut state = lock_recover(&unsafe { &*handle }.state);
         let kind = match d.pso_kind {
@@ -1709,6 +2316,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_register_pso(
                     dsv_dxgi_format: (d.dsv_dxgi_format != 0).then_some(d.dsv_dxgi_format),
                     sample_count: d.sample_count.max(1),
                     dxil_sha256: dxil_sha.clone(),
+                    spirv_passthrough,
                     vs_or_cs_dxil: vs_or_cs.to_vec(),
                     ps_dxil: ps_bytes.to_vec(),
                     root_sig_rts0: rts0_bytes.to_vec(),
@@ -1739,6 +2347,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_register_pso(
                 dsv_dxgi_format: (d.dsv_dxgi_format != 0).then_some(d.dsv_dxgi_format),
                 sample_count: d.sample_count.max(1),
                 dxil_sha256: dxil_sha,
+                spirv_passthrough,
                 vs_or_cs_dxil: vs_or_cs.to_vec(),
                 ps_dxil: ps_bytes.to_vec(),
                 root_sig_rts0: rts0_bytes.to_vec(),
@@ -2270,7 +2879,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                         (65535, 65535)
                                     };
                                     *vk_submit_count = vk_submit_count.saturating_add(1);
-                                    match exec.execute_compute_pass(
+                                    match exec.execute_compute_pass_async(
                                         pso,
                                         cs,
                                         &ComputePassDesc {
@@ -2424,7 +3033,7 @@ pub unsafe extern "C" fn ark_vk_pipeline_submit_pass(
                                         (64, 64)
                                     };
                                     *vk_submit_count = vk_submit_count.saturating_add(1);
-                                    match exec.execute_compute_pass(
+                                    match exec.execute_compute_pass_async(
                                         pso,
                                         cs,
                                         &ComputePassDesc {
@@ -3957,5 +4566,347 @@ mod tests {
             assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
             let _ = std::fs::remove_dir_all(&work_dir);
         }
+    }
+
+    #[test]
+    fn spirv_passthrough_reflection_and_rejection_are_fail_closed() {
+        use ark_dxil_vk::dxil_container::ShaderStage as Stage;
+
+        // Bad magic, misaligned length, truncated header, wrong stage: all fail closed.
+        let mut bad_magic = vec![0u8; 32];
+        bad_magic[0..4].copy_from_slice(b"DXIL");
+        let err = translated_shader_from_spirv(&bad_magic, Stage::Vertex).unwrap_err();
+        assert!(err.contains("magic"), "bad-magic error must name the magic check: {err}");
+
+        let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
+        let vs_bytes = vs.spirv_bytes();
+        let err = translated_shader_from_spirv(&vs_bytes[..vs_bytes.len() - 1], Stage::Vertex).unwrap_err();
+        assert!(err.contains("aligned"), "odd-length error must name alignment: {err}");
+
+        let err = translated_shader_from_spirv(&vs_bytes[..16], Stage::Vertex).unwrap_err();
+        assert!(err.contains("header"), "truncated error must name the header check: {err}");
+
+        let err = translated_shader_from_spirv(&vs_bytes, Stage::Compute).unwrap_err();
+        assert!(err.contains("OpEntryPoint"), "wrong-stage error must name OpEntryPoint: {err}");
+
+        // Valid VS SPIR-V reflects stage, entry point, vertex inputs, and bindings.
+        let reflected = translated_shader_from_spirv(&vs_bytes, Stage::Vertex).unwrap();
+        assert_eq!(reflected.stage, Stage::Vertex);
+        assert!(!reflected.entry_point.is_empty());
+        assert_eq!(reflected.spirv, vs.spirv);
+        assert!(
+            reflected.vertex_inputs.len() >= 2,
+            "fixture VS must expose >=2 user vertex inputs, got {:?}",
+            reflected.vertex_inputs
+        );
+        assert!(
+            !reflected.bindings.is_empty(),
+            "fixture VS must reflect at least one descriptor binding"
+        );
+
+        // Valid CS SPIR-V reflects compute local size + bindings.
+        let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
+        let cs_reflected = translated_shader_from_spirv(&cs.spirv_bytes(), Stage::Compute).unwrap();
+        assert_eq!(cs_reflected.stage, Stage::Compute);
+        assert_eq!(cs_reflected.workgroup_size, cs.workgroup_size);
+        assert!(!cs_reflected.bindings.is_empty());
+    }
+
+    #[test]
+    fn spirv_passthrough_cabi_register_submit_and_invalid_rejection() {
+        let mut handle = core::ptr::null_mut();
+        let cache_dir = std::env::temp_dir()
+            .join(format!("ark-vk-spirv-passthrough-test-{}", std::process::id()))
+            .to_string_lossy()
+            .into_owned();
+        let cfg = ArkVkPipelineConfigC {
+            enable_gpu: 1,
+            validate_spirv: 1,
+            allow_cpu_scratch: 1,
+            cache_dir_utf8: cache_dir.as_ptr(),
+            cache_dir_len: cache_dir.len() as u64,
+            ..Default::default()
+        };
+        unsafe {
+            assert_eq!(ark_vk_pipeline_create(&cfg, &mut handle), ARK_VK_OK);
+
+            // Invalid passthrough bytes (DXIL container in a SPIR-V slot) fail closed.
+            let bad_id = "pso_spirv_bad";
+            let reg_bad = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+                desired_eligibility: PassEligibility::ShadowVerify as u32,
+                flags: ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH,
+                pso_hash_utf8: bad_id.as_ptr(),
+                pso_hash_len: bad_id.len() as u64,
+                vs_or_cs_dxil: FIXTURE_CS_ALU.as_ptr(),
+                vs_or_cs_dxil_len: FIXTURE_CS_ALU.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_bad), ARK_VK_ERR_SPIRV_INVALID);
+            let sub_bad = ArkVkPassSubmitC {
+                frame_index: 1,
+                pass_name_utf8: "BadSpirv".as_ptr(),
+                pass_name_len: 8,
+                pso_hash_utf8: bad_id.as_ptr(),
+                pso_hash_len: bad_id.len() as u64,
+                ..Default::default()
+            };
+            let mut rec = ArkVkPassReceiptC::default();
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_bad, &mut rec), ARK_VK_OK);
+            assert_eq!(rec.fallback_reason, NativeFallbackReason::SpirvValidationFailed as u32);
+            assert_eq!(rec.executed_on_vulkan, 0);
+
+            // Real compute SPIR-V passthrough executes on Vulkan (CPU scratch path).
+            let cs = translate_dxil(FIXTURE_CS_ALU, &TranslateOptions::default()).unwrap();
+            let cs_bytes = cs.spirv_bytes();
+            let cs_sha = sha256_hex(&cs_bytes);
+            let (cs_pso, cs_sig) = ("pso_spirv_cs", "RDG/SpirvPassthroughCompute#v1");
+            let reg_cs = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_COMPUTE,
+                desired_eligibility: PassEligibility::ShadowVerify as u32,
+                flags: ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH,
+                pso_hash_utf8: cs_pso.as_ptr(),
+                pso_hash_len: cs_pso.len() as u64,
+                pass_signature_utf8: cs_sig.as_ptr(),
+                pass_signature_len: cs_sig.len() as u64,
+                vs_or_cs_dxil: cs_bytes.as_ptr(),
+                vs_or_cs_dxil_len: cs_bytes.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_cs), ARK_VK_OK);
+            let sub_cs = ArkVkPassSubmitC {
+                frame_index: 2,
+                pass_kind: ARK_VK_PSO_KIND_COMPUTE,
+                dispatch_x: 2,
+                pass_name_utf8: "SpirvCompute".as_ptr(),
+                pass_name_len: 11,
+                pass_signature_utf8: cs_sig.as_ptr(),
+                pass_signature_len: cs_sig.len() as u64,
+                pso_hash_utf8: cs_pso.as_ptr(),
+                pso_hash_len: cs_pso.len() as u64,
+                shader_sha256_utf8: cs_sha.as_ptr(),
+                shader_sha256_len: cs_sha.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_cs, &mut rec), ARK_VK_OK);
+            assert_eq!(rec.decision, PassEligibility::ShadowVerify as u32);
+            assert_eq!(rec.executed_on_vulkan, 1);
+            assert_eq!(rec.replaced_native, 0);
+            assert_eq!(c_buf_to_str(&rec.spirv_hash), spirv_words_sha256(&cs.spirv));
+
+            // Real graphics SPIR-V passthrough (VS+PS) executes on Vulkan.
+            let vs = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
+            let ps = translate_dxil(
+                FIXTURE_PS_MAT,
+                &TranslateOptions { descriptor_set_offset: 1, ..Default::default() },
+            )
+            .unwrap();
+            let vs_bytes = vs.spirv_bytes();
+            let ps_bytes = ps.spirv_bytes();
+            let mut material = vs_bytes.clone();
+            material.extend_from_slice(&ps_bytes);
+            let gfx_sha = sha256_hex(&material);
+            let gfx_spv = combine_stage_hashes(&[
+                ("VS", &spirv_words_sha256(&vs.spirv)),
+                ("PS", &spirv_words_sha256(&ps.spirv)),
+            ]);
+            let (gfx_pso, gfx_sig) = ("pso_spirv_gfx", "RDG/SpirvPassthroughBasePass#v1");
+            let mut rt_fmts = [0u32; 8];
+            rt_fmts[0] = 28;
+            let reg_gfx = ArkVkPsoRegistrationC {
+                pso_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                rt_count: 1,
+                rt_dxgi_formats: rt_fmts,
+                dsv_dxgi_format: 40,
+                desired_eligibility: PassEligibility::ShadowVerify as u32,
+                flags: ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH,
+                pso_hash_utf8: gfx_pso.as_ptr(),
+                pso_hash_len: gfx_pso.len() as u64,
+                pass_signature_utf8: gfx_sig.as_ptr(),
+                pass_signature_len: gfx_sig.len() as u64,
+                vs_or_cs_dxil: vs_bytes.as_ptr(),
+                vs_or_cs_dxil_len: vs_bytes.len() as u64,
+                ps_dxil: ps_bytes.as_ptr(),
+                ps_dxil_len: ps_bytes.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_register_pso(handle, &reg_gfx), ARK_VK_OK);
+            let sub_gfx = ArkVkPassSubmitC {
+                frame_index: 3,
+                pass_kind: ARK_VK_PSO_KIND_GRAPHICS,
+                width: 32,
+                height: 32,
+                pass_name_utf8: "SpirvBasePass".as_ptr(),
+                pass_name_len: 12,
+                pass_signature_utf8: gfx_sig.as_ptr(),
+                pass_signature_len: gfx_sig.len() as u64,
+                pso_hash_utf8: gfx_pso.as_ptr(),
+                pso_hash_len: gfx_pso.len() as u64,
+                shader_sha256_utf8: gfx_sha.as_ptr(),
+                shader_sha256_len: gfx_sha.len() as u64,
+                ..Default::default()
+            };
+            assert_eq!(ark_vk_pipeline_submit_pass(handle, &sub_gfx, &mut rec), ARK_VK_OK);
+            assert_eq!(rec.decision, PassEligibility::ShadowVerify as u32);
+            assert_eq!(rec.executed_on_vulkan, 1);
+            assert_eq!(c_buf_to_str(&rec.spirv_hash), gfx_spv);
+
+            assert_eq!(ark_vk_pipeline_destroy(handle), ARK_VK_OK);
+            let _ = std::fs::remove_dir_all(&cache_dir);
+        }
+    }
+
+    #[test]
+    fn spirv_passthrough_graphics_matches_e010_pixel_exact_reference() {
+        use std::sync::Arc;
+
+        use ark_dxil_vk::dxil_container::ShaderStage as Stage;
+
+        use crate::device::{SamplerSpec, TextureUploadSpec, VkDeviceContext};
+        use crate::executor::{DrawCommand, GraphicsPassDesc, IndexBufferBinding, PassExecutor, ResourceBinding};
+        use crate::pso_map::{default_graphics_pso, TranslatedGraphicsPso};
+        use crate::readback::{rgba32f_to_rgba8, verify_png_e010, write_rgba8_png};
+        use crate::selftest::{compute_material_reference, MaterialParams, MatVertex, ViewParams};
+
+        let work_dir = std::env::temp_dir()
+            .join(format!("ark-vk-spirv-e010-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&work_dir);
+        std::fs::create_dir_all(&work_dir).unwrap();
+        let cache_dir = work_dir.join("cache");
+        let ctx = Arc::new(VkDeviceContext::new(None).expect("init Vulkan 1.3 device"));
+        let mut exec = PassExecutor::new(Arc::clone(&ctx), &cache_dir).unwrap();
+
+        // Passthrough shaders: identical SPIR-V words ASE would forward.
+        let vs_dxil = translate_dxil(FIXTURE_VS_MAT, &TranslateOptions::default()).unwrap();
+        let ps_dxil = translate_dxil(
+            FIXTURE_PS_MAT,
+            &TranslateOptions { descriptor_set_offset: 1, ..Default::default() },
+        )
+        .unwrap();
+        let vs = translated_shader_from_spirv(&vs_dxil.spirv_bytes(), Stage::Vertex).unwrap();
+        let ps = translated_shader_from_spirv(&ps_dxil.spirv_bytes(), Stage::Pixel).unwrap();
+        let pso = TranslatedGraphicsPso::from_manifest(
+            &default_graphics_pso("spirv_e010_pso", &vs.reflection.sha256, &ps.reflection.sha256, &[28], None),
+            &vs,
+            Some(&ps),
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(
+            !pso.vertex_bindings.is_empty() && !pso.vertex_attributes.is_empty(),
+            "passthrough VS reflection must infer a vertex layout"
+        );
+
+        let (width, height) = (64u32, 64u32);
+        let albedo_mip0: [[f32; 4]; 4] = [
+            [0.80, 0.25, 0.15, 1.0],
+            [0.20, 0.75, 0.45, 1.0],
+            [0.30, 0.50, 0.90, 1.0],
+            [0.90, 0.80, 0.30, 1.0],
+        ];
+        let mask_mip0: [[f32; 4]; 4] = [
+            [1.0, 0.0, 0.2, 1.0],
+            [0.0, 1.0, 0.5, 1.0],
+            [0.5, 0.5, 0.0, 1.0],
+            [0.25, 0.75, 1.0, 1.0],
+        ];
+        let upload = |px: &[[f32; 4]; 4]| {
+            ctx.create_texture_with_mips(&TextureUploadSpec {
+                image_type: vk::ImageType::TYPE_2D,
+                view_type: vk::ImageViewType::TYPE_2D,
+                format: vk::Format::R32G32B32A32_SFLOAT,
+                extent: vk::Extent3D { width: 2, height: 2, depth: 1 },
+                array_layers: 1,
+                usage: vk::ImageUsageFlags::SAMPLED,
+                final_layout: vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
+                mips: vec![bytemuck::cast_slice(px)],
+            })
+            .unwrap()
+        };
+        let albedo_img = upload(&albedo_mip0);
+        let mask_img = upload(&mask_mip0);
+        let sampler = ctx.create_sampler(&SamplerSpec::nearest_clamp()).unwrap();
+
+        let vert_color = [0.9f32, 0.8, 0.7, 1.0];
+        let verts: [MatVertex; 4] = [
+            MatVertex { pos: [-1.0, -1.0, 0.25, 1.0], uv: [0.0, 0.0], color: vert_color },
+            MatVertex { pos: [1.0, -1.0, 0.25, 1.0], uv: [1.0, 0.0], color: vert_color },
+            MatVertex { pos: [1.0, 1.0, 0.25, 1.0], uv: [1.0, 1.0], color: vert_color },
+            MatVertex { pos: [-1.0, 1.0, 0.25, 1.0], uv: [0.0, 1.0], color: vert_color },
+        ];
+        let indices: [u16; 6] = [0, 1, 2, 0, 2, 3];
+        let view_params = ViewParams {
+            pos_scale_offset: [1.0, 1.0, 0.0, 0.0],
+            uv_scale_offset: [1.0, 1.0, 0.0, 0.0],
+        };
+        let mat_params = MaterialParams {
+            tint_region_r: [0.2, 0.9, 0.4, 1.0],
+            tint_region_g: [0.8, 0.3, 0.95, 1.0],
+            emissive_boost: [0.4, 0.25, 0.1, 0.0],
+        };
+        let vb = ctx.create_host_buffer(std::mem::size_of_val(&verts) as vk::DeviceSize, vk::BufferUsageFlags::VERTEX_BUFFER).unwrap();
+        let ib = ctx.create_host_buffer(std::mem::size_of_val(&indices) as vk::DeviceSize, vk::BufferUsageFlags::INDEX_BUFFER).unwrap();
+        let vs_cbv = ctx.create_host_buffer(std::mem::size_of::<ViewParams>() as vk::DeviceSize, vk::BufferUsageFlags::UNIFORM_BUFFER).unwrap();
+        let ps_cbv = ctx.create_host_buffer(std::mem::size_of::<MaterialParams>() as vk::DeviceSize, vk::BufferUsageFlags::UNIFORM_BUFFER).unwrap();
+        ctx.write_buffer(&vb, &verts).unwrap();
+        ctx.write_buffer(&ib, &indices).unwrap();
+        ctx.write_buffer(&vs_cbv, &[view_params]).unwrap();
+        ctx.write_buffer(&ps_cbv, &[mat_params]).unwrap();
+
+        let bindings = [
+            ResourceBinding::cbv(0, 0, &vs_cbv),
+            ResourceBinding::cbv(1, 0, &ps_cbv),
+            ResourceBinding::srv_image(1, 0, &albedo_img),
+            ResourceBinding::srv_image(1, 1, &mask_img),
+            ResourceBinding::sampler(1, 0, sampler),
+        ];
+        let vbs = [&vb];
+        let res = exec
+            .execute_graphics_pass(
+                &pso,
+                &vs,
+                Some(&ps),
+                &GraphicsPassDesc {
+                    name: "SpirvPassthrough/Material",
+                    width,
+                    height,
+                    clear_color: [0.0, 0.0, 0.0, 1.0],
+                    clear_depth: 1.0,
+                    clear_stencil: 0,
+                    vertex_buffers: &vbs,
+                    index_buffer: Some(IndexBufferBinding { buffer: &ib, index_type: vk::IndexType::UINT16, offset: 0 }),
+                    draw: DrawCommand::DrawIndexed {
+                        index_count: 6,
+                        instance_count: 1,
+                        first_index: 0,
+                        vertex_offset: 0,
+                        first_instance: 0,
+                    },
+                    bindings: &bindings,
+                    push_constants: &[],
+                },
+            )
+            .expect("passthrough graphics pass must execute on Vulkan");
+
+        unsafe { ctx.device.destroy_sampler(sampler, None) };
+        ctx.destroy_image(albedo_img);
+        ctx.destroy_image(mask_img);
+        ctx.destroy_buffer(vb);
+        ctx.destroy_buffer(ib);
+        ctx.destroy_buffer(vs_cbv);
+        ctx.destroy_buffer(ps_cbv);
+
+        let vk_png = work_dir.join("spirv_vulkan.png");
+        let ref_png = work_dir.join("spirv_reference.png");
+        res.pixels.write_png(&vk_png).unwrap();
+        let expected = compute_material_reference(width, height, &albedo_mip0, &mask_mip0, &mat_params, vert_color);
+        write_rgba8_png(&ref_png, width, height, &rgba32f_to_rgba8(&expected)).unwrap();
+        let (e010, _) = verify_png_e010(&ref_png, &vk_png).unwrap();
+        assert!(e010.pixel_exact, "passthrough E010 must be pixel-exact: {e010:?}");
+        assert_eq!(e010.delta_e_mean, 0.0);
+        assert!((e010.ssim - 1.0).abs() <= 1e-12, "ssim must be 1.0 within tolerance: {}", e010.ssim);
+
+        let _ = std::fs::remove_dir_all(&work_dir);
     }
 }

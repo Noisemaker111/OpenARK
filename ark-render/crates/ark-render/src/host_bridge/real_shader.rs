@@ -30,14 +30,13 @@
 //! ASE and ASA share byte-exact layout parity guaranteed by that file's
 //! compile-time assertions.
 //!
-//! Known upstream limitation (fail-closed, owned by ASA): the current
-//! `ark_vk_pipeline.dll` re-translates the `vs_or_cs_dxil`/`ps_dxil` slots as
-//! DXIL containers. ASE forwards its locally translated SPIR-V in those slots,
-//! so live registration against today's DXIL-only pipeline DLL is rejected
-//! (`backend_accepted = false`, passes route `NativeOnly`) until the pipeline
-//! gains a SPIR-V passthrough. The coordinator, gating, resource import, and
-//! receipt machinery are complete and mock-proven; no ASE change is needed
-//! when that lands.
+//! SPIR-V passthrough (Phase 3 · Track 1): registrations set
+//! `ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH` and the `vs_or_cs_dxil`/`ps_dxil` slots
+//! carry ASE's locally translated SPIR-V words. The pipeline validates them
+//! (`spirv-val` + `OpEntryPoint`/descriptor reflection) and compiles them
+//! through the same router/cache path as ASA DXIL. Pass submissions bind the
+//! router policy with `SHA-256(vs_spirv || ps_spirv)` (the pipeline's
+//! passthrough material hash); receipts keep ASE's FNV-1a `spirv_hash`.
 
 use std::collections::HashMap;
 use std::fs;
@@ -63,7 +62,8 @@ pub use arkv_abi::{
     ARK_VK_ERR_PANIC, ARK_VK_ERR_PSO_MAP, ARK_VK_ERR_SHADER_TRANSLATE, ARK_VK_ERR_SPIRV_INVALID,
     ARK_VK_ERR_UNBOUND_RESOURCE, ARK_VK_IMPORT_KIND_BUFFER, ARK_VK_IMPORT_KIND_SAMPLER,
     ARK_VK_IMPORT_KIND_TEXTURE_2D, ARK_VK_IMPORT_KIND_TEXTURE_2D_ARRAY,
-    ARK_VK_IMPORT_KIND_TEXTURE_3D, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK, ARK_VK_PSO_KIND_COMPUTE,
+    ARK_VK_IMPORT_KIND_TEXTURE_3D, ARK_VK_MAX_PUSH_CONST_LEN, ARK_VK_OK,
+    ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH, ARK_VK_PSO_KIND_COMPUTE,
     ARK_VK_PSO_KIND_GRAPHICS, ARK_VK_RESOURCE_FLAG_IMPORTED_ID, ARK_VK_RESOURCE_KIND_MASK,
     ARK_VK_RESOURCE_KIND_RENDER_TARGET, ARK_VK_RESOURCE_KIND_SAMPLED_IMAGE,
     ARK_VK_RESOURCE_KIND_SAMPLER, ARK_VK_RESOURCE_KIND_STORAGE_BUFFER,
@@ -305,6 +305,16 @@ pub struct AseTranslatedShader {
 /// FNV-1a 64-bit hex (`{:016x}`) — the ASE-local content hash used for PSO/SPIR-V ids.
 pub fn fnv1a64_hex(data: &[u8]) -> String {
     format!("{:016x}", dxbc::hash(data))
+}
+
+/// SHA-256 hex over `vs_or_cs_spirv || ps_spirv` — the exact material hash the
+/// pipeline binds passthrough router policies to (`shader_sha256` on submit).
+pub fn spirv_material_sha256_hex(translated: &AseTranslatedShader) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(&translated.vs_or_cs_spirv);
+    h.update(&translated.ps_spirv);
+    h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn spirv_words_to_le_bytes(words: &[u32]) -> Vec<u8> {
@@ -901,9 +911,9 @@ impl AseRealShaderCoordinator {
         let rt_count = entry.input.rt_dxgi_formats.len().min(8);
         rt_fmts[..rt_count].copy_from_slice(&entry.input.rt_dxgi_formats[..rt_count]);
 
-        // NOTE: `vs_or_cs_dxil`/`ps_dxil` carry ASE's locally translated SPIR-V
-        // (see module docs for the pipeline's current DXIL-only limitation;
-        // rejection here is fail-closed and recorded, never a GPU submit).
+        // `vs_or_cs_dxil`/`ps_dxil` carry ASE's locally translated SPIR-V under
+        // `ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH`; backend rejection is fail-closed
+        // and recorded, never a GPU submit.
         let desc = ArkVkPsoRegistrationC {
             magic: PIPELINE_ABI_MAGIC,
             abi_version: PIPELINE_ABI_VERSION,
@@ -918,7 +928,7 @@ impl AseRealShaderCoordinator {
             e010_delta_e_max: e010.map_or(0.0, |r| r.delta_e_max),
             e010_ssim: e010.map_or(0.0, |r| r.ssim),
             e010_failing_tiles: e010.map_or(0, |r| r.failing_tiles),
-            _pad0: 0,
+            flags: ARK_VK_PSO_FLAG_SPIRV_PASSTHROUGH,
             pso_hash_utf8: slice_ptr(pso_hash.as_bytes()),
             pso_hash_len: pso_hash.len() as u64,
             pass_signature_utf8: slice_ptr(pass_sig.as_bytes()),
@@ -1106,6 +1116,9 @@ impl AseRealShaderCoordinator {
             .collect();
 
         // 6. Submit over `'ARKV'` and validate the receipt strictly.
+        // The pipeline binds passthrough policies to SHA-256(spirv material),
+        // so submit that (not ASE's FNV receipt hash) as `shader_sha256`.
+        let shader_sha = spirv_material_sha256_hex(&entry.translated);
         let push_len = req.push_constants.len().min(ARK_VK_MAX_PUSH_CONST_LEN);
         let submit = ArkVkPassSubmitC {
             magic: PIPELINE_ABI_MAGIC,
@@ -1127,8 +1140,8 @@ impl AseRealShaderCoordinator {
             pass_signature_len: req.pass_signature.len() as u64,
             pso_hash_utf8: slice_ptr(req.pso_hash.as_bytes()),
             pso_hash_len: req.pso_hash.len() as u64,
-            shader_sha256_utf8: slice_ptr(entry.translated.spirv_hash.as_bytes()),
-            shader_sha256_len: entry.translated.spirv_hash.len() as u64,
+            shader_sha256_utf8: slice_ptr(shader_sha.as_bytes()),
+            shader_sha256_len: shader_sha.len() as u64,
             push_constants: slice_ptr(&req.push_constants[..push_len]),
             push_constants_len: push_len as u64,
             bound_resources: if bound_c.is_empty() {
@@ -2109,6 +2122,14 @@ mod tests {
         ))
         .expect("re-translation must succeed");
         assert_eq!(again.spirv_hash, translated.spirv_hash);
+
+        // Passthrough material hash: SHA-256(vs || ps), 64 hex chars, stable,
+        // and distinct from the FNV receipt hash.
+        let material_sha = spirv_material_sha256_hex(&translated);
+        assert_eq!(material_sha.len(), 64);
+        assert_eq!(material_sha, spirv_material_sha256_hex(&again));
+        assert_ne!(material_sha, translated.spirv_hash);
+        assert!(material_sha.chars().all(|c| c.is_ascii_hexdigit()));
 
         // Compute registration (stage 5) through the same path.
         let cs = coord
