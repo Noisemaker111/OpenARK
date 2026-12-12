@@ -11,6 +11,8 @@ use std::{
 #[derive(Default)]
 pub(super) struct Library {
     pub tab: u8,
+    pub header: Vec<u8>,
+    pub header_size: (i32, u32),
     pub page: usize,
     pub options: ark_contracts::client_options::Options,
     pub mods: Vec<Mod>,
@@ -19,6 +21,8 @@ pub(super) struct Library {
     pub cache: u32,
     pub editing: bool,
     pub verified: Option<String>,
+    pub fingerprint: Option<String>,
+    pub probing: bool,
     pub jobs: Vec<JoinHandle<Event>>,
     pub enabled: Arc<AtomicBool>,
     pub checking: bool,
@@ -30,7 +34,7 @@ pub(super) enum Event {
     Mods(Vec<Mod>),
     Installed(Result<String, String>),
 }
-fn check_origin(url: &str) -> Result<String, String> {
+fn check_origin(url: &str, expected: Option<&str>) -> Result<String, String> {
     let uri = url
         .parse::<ureq::http::Uri>()
         .map_err(|_| "Enter an HTTPS server URL.")?;
@@ -66,9 +70,46 @@ fn check_origin(url: &str) -> Result<String, String> {
     if j["ok"] != true || n == 0 || j["catalog_fingerprint"].as_str().is_none_or(|s| s.len() != 16) {
         return Err("Server has no usable catalog.".into());
     }
+    if expected.is_some_and(|fp| Some(fp) != j["catalog_fingerprint"].as_str()) {
+        return Err("Server catalog changed. Refresh the server list.".into());
+    }
+    // Verify the actual catalog, not just an HTTP health endpoint.
+    use sha2::{Digest, Sha256};
+    let digest = j["catalog_sha256"].as_str().ok_or("Missing catalog checksum.")?;
+    let catalog = agent
+        .get(format!("{url}/catalog.bin.zst"))
+        .call()
+        .map_err(|_| "Catalog download unavailable.")?
+        .body_mut()
+        .with_config()
+        .limit(32 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|_| "Incomplete or oversized catalog.")?;
+    if catalog.is_empty() || format!("{:x}", Sha256::digest(&catalog)) != digest {
+        return Err("Catalog checksum mismatch. Try another host.".into());
+    }
     Ok(format!("Server online   /   {n} files available"))
 }
 impl AppState {
+    pub(super) fn tiny_ready(&self) -> bool {
+        self.status.stream_readiness.as_ref().is_some_and(|r| r.runnable_ready)
+            && self
+                .lib
+                .receipt
+                .as_ref()
+                .is_some_and(|r| self.lib.verified.as_ref() == Some(&r.stream_origin_url))
+    }
+    pub(super) fn live_stats(&mut self) {
+        for s in self.choices().into_iter().take(if self.lib.tab == 1 {
+            24
+        } else {
+            self.recent.len().min(1)
+        }) {
+            self.lib.jobs.push(std::thread::spawn(move || {
+                Event::Server(s.key(), crate::server_info::query(&s))
+            }))
+        }
+    }
     pub(super) fn restore_stream(&mut self) {
         self.lib.cache = 128;
         if let Some(r) = &self.lib.receipt {
@@ -98,13 +139,19 @@ impl AppState {
                     self.lib.info.insert(k, v);
                 }
                 Ok(Event::Mods(v)) => self.lib.mods = v,
-                Ok(Event::Origin(url, r)) if Some(&url) == self.stream_origin_url.as_ref() => match r {
-                    Ok(msg) => {
-                        self.lib.verified = Some(url);
-                        self.notice = Some(msg)
+                Ok(Event::Origin(url, r)) => {
+                    self.lib.probing = false;
+                    if Some(&url) != self.stream_origin_url.as_ref() {
+                        continue;
                     }
-                    Err(e) => self.error_message = Some(e),
-                },
+                    match r {
+                        Ok(msg) => {
+                            self.lib.verified = Some(url);
+                            self.notice = Some(msg)
+                        }
+                        Err(e) => self.error_message = Some(e),
+                    }
+                }
                 Ok(Event::Update(r)) => {
                     self.lib.checking = false;
                     if self.prefs.auto_update {
@@ -115,6 +162,9 @@ impl AppState {
                     self.busy_message = None;
                     self.refresh();
                     self.restore_stream();
+                    if self.status.stream_installed {
+                        self.remember_tiny_folder();
+                    }
                     match result {
                         Ok(m) => self.notice = Some(m),
                         Err(e) => self.error_message = Some(e),
@@ -138,13 +188,9 @@ impl AppState {
         self.lib.options = ark_contracts::client_options::Options::load();
         if tab == 1 && self.lib.jobs.len() < 3 {
             self.lib.info.clear();
-            for s in self.choices().into_iter().take(24) {
-                self.lib.jobs.push(std::thread::spawn(move || {
-                    Event::Server(s.key(), crate::server_info::query(&s))
-                }))
-            }
+            self.live_stats();
         }
-        if tab == 2 && self.lib.jobs.len() < 4 {
+        if tab == 2 && self.lib.jobs.len() < 28 {
             let a = self.status.game_dir.clone();
             let b = self.status.steam_root.clone();
             self.lib.jobs.push(std::thread::spawn(move || {
@@ -153,6 +199,11 @@ impl AppState {
         }
     }
     pub(super) fn test_origin(&mut self) {
+        if self.lib.probing {
+            return;
+        }
+        self.lib.probing = true;
+        let fp = self.lib.fingerprint.clone();
         self.lib.editing = false;
         self.lib.verified = None;
         let url = self
@@ -164,20 +215,25 @@ impl AppState {
         self.stream_origin_url = Some(url.clone());
         self.notice = Some("Checking catalog…".into());
         self.lib.jobs.push(std::thread::spawn(move || {
-            let result = check_origin(&url);
+            let result = check_origin(&url, fp.as_deref());
             Event::Origin(url, result)
         }));
     }
     pub(super) fn install_tiny(&mut self) {
         let mut cfg = self.current_config();
         let game = self.game;
+        cfg.stream_dir_override = self.status.stream_dir.clone();
+        if cfg.stream_dir_override.is_none() {
+            self.error_message = Some("Choose a separate folder.".into());
+            return;
+        }
         if self.lib.verified.is_none() || self.lib.verified != cfg.stream_origin_url {
             return;
         }
         let download = !self.status.game_dir_valid;
         self.busy_message = Some(
             if download {
-                "Scan the Steam QR code in the download window."
+                "Getting DepotDownloader. Scan the Steam QR code when it appears."
             } else {
                 "Copying startup files to your Tiny folder…"
             }
@@ -187,35 +243,16 @@ impl AppState {
             Event::Installed((|| {
                 let _temp = if download {
                     let dir = tempfile::tempdir().map_err(|_| "Cannot create Steam staging folder.")?;
-                    let list = dir.path().join("core.txt");
-                    std::fs::write(&list, include_str!("core.txt")).map_err(|_| "Cannot prepare Steam file list.")?;
                     let root = dir.path().join("ARK");
-                    let tool = std::env::current_exe()
-                        .map_err(|_| "Cannot locate OpenARK.")?
-                        .with_file_name("DepotDownloader.exe");
-                    if !tool.is_file() {
-                        return Err("Place DepotDownloader.exe beside OpenARK to sign in with Steam.".into());
-                    }
-                    use std::os::windows::process::CommandExt;
-                    let ok = std::process::Command::new(tool)
-                        .creation_flags(0x10)
-                        .args(["-app", "346110", "-depot", "346111", "-qr", "-filelist"])
-                        .arg(list)
-                        .arg("-dir")
-                        .arg(&root)
-                        .status()
-                        .map_err(|_| "Steam download could not start.")?;
-                    if !ok.success() || !game.exe_path(&root).is_file() {
-                        return Err("Steam startup download incomplete.".into());
-                    }
+                    super::depot::download(&root)?;
                     cfg.game_dir_override = Some(root);
                     Some(dir)
                 } else {
                     None
                 };
                 let report = install_modules(&cfg, game, &[PatchModule::Stream])?;
-                Ok(if report.stream_installed {
-                    "Tiny files installed. Check the server before launch."
+                Ok(if report.stream_readiness.is_some_and(|r| r.runnable_ready) {
+                    "Tiny installed. Choose Launch Tiny or join from Servers."
                 } else {
                     "Installation incomplete."
                 }

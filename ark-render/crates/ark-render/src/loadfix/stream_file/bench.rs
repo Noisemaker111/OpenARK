@@ -75,7 +75,7 @@ fn legacy_get_once(url: &HttpOriginUrl, req_path: &str, range: Option<(u64, u64)
             h_req,
             19 | 0x2000_0000,
             std::ptr::null(),
-            (&mut status as *mut u32).cast(),
+            std::ptr::from_mut(&mut status).cast(),
             &mut slen,
             std::ptr::null_mut(),
         );

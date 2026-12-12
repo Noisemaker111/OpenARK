@@ -53,8 +53,12 @@ unsafe fn draw_text_line(
     } else {
         flags |= DT_LEFT;
     }
-    if text.is_empty(){SelectObject(hdc,old);return;} let wtext=wide(text);
-    DrawTextW(hdc, wtext.as_ptr(), (wtext.len()-1) as i32, &mut r, flags);
+    if text.is_empty() {
+        SelectObject(hdc, old);
+        return;
+    }
+    let wtext = wide(text);
+    DrawTextW(hdc, wtext.as_ptr(), (wtext.len() - 1) as i32, &mut r, flags);
     SelectObject(hdc, old);
 }
 
@@ -68,11 +72,15 @@ unsafe fn draw_text_wrapped(hdc: HDC, font: HFONT, color_argb: u32, text: &str, 
         right: x + w,
         bottom: y + h,
     };
-    if text.is_empty(){SelectObject(hdc,old);return;} let wtext=wide(text);
+    if text.is_empty() {
+        SelectObject(hdc, old);
+        return;
+    }
+    let wtext = wide(text);
     DrawTextW(
         hdc,
         wtext.as_ptr(),
-        (wtext.len()-1) as i32,
+        (wtext.len() - 1) as i32,
         &mut r,
         DT_LEFT | DT_WORDBREAK | DT_NOPREFIX,
     );
@@ -199,7 +207,15 @@ pub(super) fn render_window_into_dib(
         }
         let old_bmp = SelectObject(mem_dc, dib as HGDIOBJ);
 
-        paint_ui(mem_dc, width, height, dpi, state);
+        // Reuse the composited background between frames.
+        let top = sc(140, dpi).min(height);
+        let header_len = (width * top * 4) as usize;
+        if state.lib.header_size != (width, dpi) {
+            state.lib.header.clear();
+            state.lib.header_size = (width, dpi);
+        }
+        let cached = state.lib.header.len() == header_len;
+        paint_ui(mem_dc, width, height, dpi, state, cached, bits.cast::<u8>(), header_len);
         BitBlt(hdc_target, 0, 0, width, height, mem_dc, 0, 0, SRCCOPY);
 
         let captured = if state.screenshot_path.is_some() && !state.screenshot_saved {
@@ -232,7 +248,7 @@ const MUTED: u32 = 0xffa7bfc7;
 const CYAN: u32 = 0xff61ecf3;
 const GOLD: u32 = 0xffffcc87;
 
-fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
+fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bool, bits: *mut u8, header_len: usize) {
     use windows_sys::Win32::Graphics::GdiPlus::{GdipDisposeImage, GdipDrawImageRectI, GdipLoadImageFromFile};
     let s = |v| sc(v, dpi);
     let large = create_font_px(dpi, 37, false);
@@ -247,33 +263,36 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
         GdipSetSmoothingMode(g, SmoothingModeHighQuality);
         GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
         fill_rect(g, 0, 0, w, h, BG);
-        fill_rect(g, 0, 0, w, s(BANNER), 0xff194554);
-        if let Some(file) = state.artwork.as_ref() {
-            let mut img = std::ptr::null_mut();
-            let path: Vec<_> = file.as_os_str().encode_wide().chain(Some(0)).collect();
-            if GdipLoadImageFromFile(path.as_ptr(), &mut img) == 0 {
-                GdipDrawImageRectI(g, img, 0, 0, w, s(BANNER));
-                GdipDisposeImage(img);
+        if !cached {
+            fill_rect(g, 0, 0, w, s(BANNER), 0xff194554);
+            if let Some(file) = state.artwork.as_ref() {
+                let mut img = std::ptr::null_mut();
+                let path: Vec<_> = file.as_os_str().encode_wide().chain(Some(0)).collect();
+                if GdipLoadImageFromFile(path.as_ptr(), &mut img) == 0 {
+                    GdipDrawImageRectI(g, img, 0, 0, w, s(BANNER));
+                    GdipDisposeImage(img);
+                }
             }
-        }
-        for x in 0..BASE_W {
-            let alpha = (250 - x * 3 / 4).max(12) as u32;
-            fill_rect(g, s(x), 0, s(x + 1) - s(x), s(BANNER), (alpha << 24) | 0x061821);
-        }
-        for y in 0..54 {
-            fill_rect(
-                g,
-                0,
-                s(BANNER - 54 + y),
-                w,
-                s(BANNER - 53 + y) - s(BANNER - 54 + y),
-                (((y * 4) as u32) << 24) | 0x09171e,
-            );
+            for x in 0..BASE_W {
+                let alpha = (250 - x * 3 / 4).max(12) as u32;
+                fill_rect(g, s(x), 0, s(x + 1) - s(x), s(BANNER), (alpha << 24) | 0x061821);
+            }
+            for y in 0..54 {
+                fill_rect(
+                    g,
+                    0,
+                    s(BANNER - 54 + y),
+                    w,
+                    s(BANNER - 53 + y) - s(BANNER - 54 + y),
+                    (((y * 4) as u32) << 24) | 0x09171e,
+                );
+            }
         }
     }
     let label = |font, color, x, y, width, height, text: &str| unsafe {
         draw_text_line(hdc, font, color, text, s(x), s(y), s(width), s(height), false)
     };
+    let tiny_ready = state.tiny_ready();
     let rows = state.choices();
     let busy = state.busy_message.is_some();
     let mut button = |id, x, y, width, height, text: &str, primary, enabled| {
@@ -312,34 +331,42 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
     let installed = st.perf_installed && st.game_dir_valid;
     let verified = installed && st.integrity_warnings.is_empty();
     let tab = state.lib.tab;
-    let lib = &state.lib;
-    label(large, INK, 22, 44, 112, 48, "OPEN");
-    unsafe {
-        let mut img = std::ptr::null_mut();
-        if let Some(p) = state
-            .artwork
-            .as_ref()
-            .and_then(|p| p.parent())
-            .map(|p| p.join("logo.png"))
-            .filter(|p| GdipLoadImageFromFile(wide(&p.to_string_lossy()).as_ptr(), &mut img) == 0)
-        {
-            let _ = p;
-            GdipDrawImageRectI(g, img, s(125), s(15), s(137), s(106));
-            GdipDisposeImage(img);
-        } else {
-            label(large, CYAN, 130, 44, 120, 48, "ARK")
-        }
-        fill_round_rect(g, s(337), s(26), s(205), s(91), s(10) as f32, 0xe009171e);
-    }
-    label(bold, 0xffff8086, 369, 31, 168, 26, "BattlEye off required");
-    let (action, title, ok) = if tab == 3 {
-        (
-            ControlId::Tiny,
-            "Launch Tiny",
-            lib.receipt
+
+    if !cached {
+        label(large, INK, 22, 44, 112, 48, "OPEN");
+        unsafe {
+            let mut img = std::ptr::null_mut();
+            if let Some(p) = state
+                .artwork
                 .as_ref()
-                .is_some_and(|r| r.runnable_ready && lib.verified.as_ref() == Some(&r.stream_origin_url)),
-        )
+                .and_then(|p| p.parent())
+                .map(|p| p.join("logo.png"))
+                .filter(|p| GdipLoadImageFromFile(wide(&p.to_string_lossy()).as_ptr(), &mut img) == 0)
+            {
+                let _ = p;
+                GdipDrawImageRectI(g, img, s(125), s(15), s(137), s(106));
+                GdipDisposeImage(img);
+            } else {
+                label(large, CYAN, 130, 44, 120, 48, "ARK")
+            }
+            fill_round_rect(g, s(337), s(26), s(205), s(91), s(10) as f32, 0xe009171e);
+        }
+        label(bold, 0xffff8086, 369, 31, 168, 26, "BattlEye off required");
+    }
+    // Cache the static art only. Draw controls after restoring it.
+    unsafe {
+        windows_sys::Win32::Graphics::Gdi::GdiFlush();
+        let pixels = std::slice::from_raw_parts_mut(bits, header_len);
+        if cached {
+            pixels.copy_from_slice(&state.lib.header)
+        } else {
+            state.lib.header.clear();
+            state.lib.header.extend_from_slice(pixels)
+        }
+    }
+    let lib = &state.lib;
+    let (action, title, ok) = if tab == 3 {
+        (ControlId::Tiny, "Launch Tiny", tiny_ready)
     } else if !st.game_dir_valid {
         (ControlId::BrowseFolder, "Locate ARK", true)
     } else if !installed {
@@ -469,15 +496,15 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                         let y = 226 + (i - start) as i32 * 59;
                         let info = lib.info.get(&r.key());
                         let map = info.map(|v| v.map.as_str()).filter(|v| !v.is_empty()).unwrap_or(&r.map);
-                        label(bold, INK, 24, y, 210, 24, &r.name);
+                        label(bold, INK, 24, y, 167, 24, &r.name);
                         label(
                             bold,
                             CYAN,
-                            239,
+                            196,
                             y,
-                            195,
+                            178,
                             24,
-                            &format!("Map   /   {}", if map.is_empty() { "Unknown" } else { map }),
+                            &format!("Map  /  {}", if map.is_empty() { "Unknown" } else { map }),
                         );
                         let live = info
                             .map(|v| {
@@ -489,13 +516,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                                     if v.locked { "Locked" } else { "" }
                                 )
                             })
-                            .unwrap_or_else(|| {
-                                if home {
-                                    "Open Servers for live stats".into()
-                                } else {
-                                    "Live stats unavailable".into()
-                                }
-                            });
+                            .unwrap_or_else(|| "Live stats unavailable".into());
                         label(
                             small,
                             MUTED,
@@ -503,9 +524,34 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                             y + 22,
                             411,
                             21,
-                            &format!("{}    ·    {}", live, crate::server_info::age(r.last_played)),
+                            &format!(
+                                "{}    ·    {}",
+                                live,
+                                if r.last_played == 0 {
+                                    if state.recent.contains(r) {
+                                        "Last play time unavailable"
+                                    } else {
+                                        "No history"
+                                    }
+                                    .into()
+                                } else {
+                                    crate::server_info::age(r.last_played)
+                                }
+                            ),
                         );
-                        button(ControlId::Recent(i), 449, y + 3, 86, 36, "Join", false, verified);
+                        if info.is_some_and(|v| v.origin.is_some()) {
+                            button(ControlId::Discover(i), 376, y + 3, 62, 32, "Tiny", false, true);
+                        }
+                        button(
+                            ControlId::Recent(i),
+                            449,
+                            y + 3,
+                            86,
+                            36,
+                            if tiny_ready { "Join Tiny" } else { "Join" },
+                            false,
+                            verified || tiny_ready,
+                        );
                     }
                     if home {
                         label(section, INK, 24, 291, 510, 30, "Game settings");
@@ -557,7 +603,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                     if st.game_dir_valid {
                         "Copies the core only. Your existing Steam install stays untouched."
                     } else {
-                        "Requires Steam ownership and DepotDownloader.exe beside OpenARK."
+                        "Downloads DepotDownloader for Steam QR sign-in. Ownership required."
                     },
                 );
                 label(bold, CYAN, 24, 257, 340, 22, "TINY INSTALL FOLDER");
@@ -566,7 +612,9 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                     .as_ref()
                     .map(|p| p.display().to_string())
                     .unwrap_or_else(|| "Choose a separate folder".into());
-                label(small, INK, 24, 281, 407, 26, &path);
+                unsafe {
+                    draw_text_wrapped(hdc, small, INK, &path, s(24), s(278), s(403), s(37));
+                }
                 button(
                     if st.stream_installed {
                         ControlId::Open
@@ -601,13 +649,13 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                         state
                             .stream_origin_url
                             .as_deref()
-                            .unwrap_or("Type the server’s HTTPS address"),
+                            .unwrap_or("Type or paste an HTTPS address"),
                         if lib.editing { "|" } else { "" }
                     ),
                     false,
                     !st.stream_installed,
                 );
-                button(ControlId::Test, 438, 347, 98, 36, "Check", false, true);
+                button(ControlId::Test, 438, 347, 98, 36, "Check", false, !lib.probing);
                 label(
                     body,
                     INK,
@@ -615,12 +663,12 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                     397,
                     370,
                     26,
-                    &lib.receipt
+                    &st.stream_readiness
                         .as_ref()
                         .map(|r| {
                             format!(
-                                "{} MiB startup files   /   {} files",
-                                r.hydrated_core_bytes / 1048576,
+                                "{:.1} MiB installed   /   {} startup files",
+                                r.total_bytes as f64 / 1048576.0,
                                 r.hydrated_core_files
                             )
                         })
@@ -659,7 +707,8 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                         "Get core from Steam"
                     },
                     !st.stream_installed,
-                    st.stream_installed || (st.stream_dir_valid && st.payloads.stream_ready && lib.verified.is_some()),
+                    st.stream_installed
+                        || (st.stream_dir_valid && st.payloads.stream_ready && lib.verified.is_some() && !lib.probing),
                 );
                 label(
                     bold,
@@ -712,7 +761,14 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
                     390,
                     510,
                     27,
-                    &format!("OpenARK {}   /   Stable versions only", crate::releases::VERSION),
+                    &format!(
+                        "OpenARK {}   /   Stable versions only",
+                        if crate::releases::VERSION == "v0.0.0-preview" {
+                            "v15 preview"
+                        } else {
+                            crate::releases::VERSION
+                        }
+                    ),
                 );
                 label(
                     body,

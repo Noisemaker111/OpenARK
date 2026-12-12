@@ -16,7 +16,23 @@ fn pref_path() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("OpenARK/launcher.json"))
 }
 
+pub(super) fn saved_tiny_folder() -> Option<PathBuf> {
+    let path = pref_path()?.with_file_name("tiny-folder.json");
+    let dir: PathBuf = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    dir.is_absolute().then_some(dir)
+}
 impl AppState {
+    pub(super) fn remember_tiny_folder(&mut self) {
+        if let (Some(file), Some(dir)) = (pref_path(), &self.status.stream_dir) {
+            let path = file.with_file_name("tiny-folder.json");
+            if fs::create_dir_all(path.parent().unwrap())
+                .and_then(|_| fs::write(path, serde_json::to_vec(dir)?))
+                .is_err()
+            {
+                self.error_message = Some("Could not remember the Tiny folder.".into());
+            }
+        }
+    }
     pub(super) fn read_preferences(&self) -> Preferences {
         pref_path()
             .and_then(|p| fs::read(p).ok())
@@ -58,9 +74,12 @@ impl AppState {
     }
 
     fn launch(&self, server: Option<&Server>, password: &str) -> Result<String, String> {
-        let tiny = self.lib.tab == 3;
+        let tiny = self.lib.tab == 3 || (server.is_some() && self.tiny_ready());
         if !tiny && (!self.status.perf_installed || !self.status.game_dir_valid) {
             return Err("Install OpenARK before joining.".into());
+        }
+        if tiny && !self.tiny_ready() {
+            return Err("Verify your Tiny installation and server first.".into());
         }
         if !self.status.integrity_warnings.is_empty() {
             return Err("Patch files changed. Check the installation before playing.".into());

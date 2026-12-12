@@ -4,17 +4,31 @@ import { mkdirSync, readFileSync, writeFileSync, readdirSync, copyFileSync } fro
 import { join, resolve } from "node:path";
 import { strict as assert } from "node:assert";
 
+import { buildReport } from "../tools/stream-simulation";
+import { renderSimulationHtml } from "../tools/stream-simulation-html";
+import sample from "./ase-sample.json";
+
 const site = import.meta.dir;
 const exe = resolve(process.argv[2] ?? "installer/target/release/ark-patcher.exe");
 const bytes = readFileSync(exe);
 const sha = createHash("sha256").update(bytes).digest("hex");
-assert.equal(sha, "023911dac942e4267155943c13c488da9eb09935dc2653f2851b6deecaf14b11", "Expected approved early build v14");
+assert.equal(sha, "7509e504a7cf594851816fc67b933d7547bc20a57a757a60f1273b3f9cd23575", "Expected approved early build v15");
 const out = join(site, "target/public");
 mkdirSync(out, { recursive: true });
 const assets = ["index.html", "_headers", "guide.js", "island.css", "implant.svg", "installer.png"];
-const allowed = [...assets, "OpenARK.exe", "OpenARK.exe.sha256"];
+const allowed = [...assets, "simulation.html", "simulation.js", "simulation.css", "OpenARK.exe", "OpenARK.exe.sha256"];
 assert(readdirSync(out).every(name => allowed.includes(name)), "Unexpected public files");
 writeFileSync(join(out, "OpenARK.exe"), bytes);
 writeFileSync(join(out, "OpenARK.exe.sha256"), sha + "  OpenARK.exe\n");
 for (const file of assets) copyFileSync(join(site, file), join(out, file));
+// No private local paths or Steam IDs enter this aggregate example.
+const report = renderSimulationHtml(buildReport(sample, 128));
+const css = report.match(/<style>([\s\S]*?)<\/style>/)?.[1];
+const js = report.match(/<script>([\s\S]*?)<\/script>/)?.[1];
+assert(css && js, "Expected self-contained simulator");
+writeFileSync(join(out,"simulation.css"), css + "\nsvg{display:block;width:100%;height:auto;margin:10px 0} #bwout{margin-top:10px}");
+writeFileSync(join(out,"simulation.js"), js);
+writeFileSync(join(out,"simulation.html"), report.replace(/<style>[\s\S]*?<\/style>/,'<link rel="stylesheet" href="/simulation.css">')
+.replace(/<script>[\s\S]*?<\/script>/,'<script src="/simulation.js"></script>')
+.replace(/ style="[^"]*"/g, "").replace("<main>",'<main><a href="/">← OpenARK</a>'));
 console.log("Staged OpenARK.exe", bytes.length, sha);

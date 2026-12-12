@@ -370,7 +370,7 @@ impl WinHttpRangeTransport {
                 (api.set_option)(
                     handle,
                     WINHTTP_OPTION_REDIRECT_POLICY,
-                    (&mut policy as *mut u32).cast(),
+                    std::ptr::from_mut(&mut policy).cast(),
                     std::mem::size_of::<u32>() as u32,
                 )
             } == 0
@@ -383,7 +383,7 @@ impl WinHttpRangeTransport {
                 (api.set_option)(
                     handle,
                     WINHTTP_OPTION_MAX_CONNS_PER_SERVER,
-                    (&mut max_conns as *mut u32).cast(),
+                    std::ptr::from_mut(&mut max_conns).cast(),
                     std::mem::size_of::<u32>() as u32,
                 );
             }
@@ -500,7 +500,7 @@ impl WinHttpRangeTransport {
                 h_req,
                 WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                 std::ptr::null(),
-                (&mut status as *mut u32).cast(),
+                std::ptr::from_mut(&mut status).cast(),
                 &mut status_len,
                 std::ptr::null_mut(),
             );

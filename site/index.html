@@ -39,7 +39,7 @@
 </div>
 </div>
 </section>
-<aside class="notice"><div class="width"><svg viewBox="0 0 30 28" aria-hidden="true"><path d="M15 2 29 26H1Z M15 10v8m0 2v2"/></svg><p><strong>BattlEye off required, and servers opt in.</strong> Solo play and compatible servers only — protected servers won’t accept this patch. v14 passed install and removal tests; v15 is an early build. <a href="#trust">Windows publisher warning</a></p></div></aside>
+<aside class="notice"><div class="width"><svg viewBox="0 0 30 28" aria-hidden="true"><path d="M15 2 29 26H1Z M15 10v8m0 2v2"/></svg><p><strong>BattlEye off required, and servers opt in.</strong> Solo play and compatible servers only — protected servers won’t accept this patch. Early build v15 passed install and removal tests. In-game testing is pending. <a href="#trust">Windows publisher warning</a></p></div></aside>
 <section id="features" class="width block">
 <div class="heading"><h2>Why <em>OpenARK?</em></h2><span class="line"></span></div>
 <div class="benefits">
@@ -91,13 +91,13 @@
 <noscript><p>Enable JavaScript to switch examples. The controls and installation guide below work without it.</p></noscript>
 </section>
 <section id="tiny" class="width block">
-<div class="heading"><h2>Tiny Install, <em>honestly</em></h2><span class="line"></span></div>
+<div class="heading"><h2>Tiny Install. <em>Stream the world.</em></h2><span class="line"></span></div>
 <div class="tinystats" aria-label="Tiny Install measured figures">
 <div><strong>309 MiB</strong><span>measured starter folder on this PC</span></div>
 <div><strong>128 MiB</strong><span>default streamed-data cache in the launcher</span></div>
 <div><strong>0</strong><span>Steam install files modified</span></div>
 </div>
-<div class="tinygrid">
+<p><a href="/simulation">Explore the 13-map download timeline and speed tests →</a></p><div class="tinygrid">
 <article>
 <h3>What it is</h3>
 <p>“Keep startup files here. Stream the world as you play.” Instead of copying the whole game a second time, Tiny Install copies <b>only the core files ARK needs to start</b> into a <b>separate folder</b> you pick with <b>Choose</b> on the <b>Tiny Install</b> tab (default name <code>ARK (Stream)</code>). The large <code>.pak</code> content isn’t copied — maps and textures load on demand from a streaming server you point at. The starter folder measured <b>309 MiB</b> on this PC.</p>
@@ -106,7 +106,7 @@
 <article>
 <h3>What you still need</h3>
 <ul>
-<li><b>Your own paid Steam copy of ARK: Survival Evolved.</b> The core is copied from that install. If ARK isn’t found, <b>Get core from Steam</b> fetches just the startup files instead — that needs <code>DepotDownloader.exe</code> beside <code>OpenARK.exe</code> and a Steam sign-in in the download window. Either way there is no free game and no bypass.</li>
+<li><b>Your own paid Steam copy of ARK: Survival Evolved.</b> The core is copied from that install. If ARK isn’t found, <b>Get core from Steam</b> fetches just the startup files instead. OpenARK downloads and checks DepotDownloader before it opens a Steam QR sign-in window. This fresh-install path still needs a player test.</li>
 <li><b>A streaming server you trust.</b> On the <b>Tiny Install</b> tab you type the server’s HTTPS address (a local <code>127.0.0.1</code> server works too) and press <b>Check</b>. <b>Install Tiny</b> and <b>Launch Tiny</b> stay disabled until it passes with <b>Server checked</b>. No public streaming host is included — this is self-hosted, not a cloud service.</li>
 <li><b>A separate folder</b> for the streamed copy. You pick it with <b>Choose</b>; it never points at your Steam folder, and <b>Open</b> opens it once installed.</li>
 </ul>
@@ -148,7 +148,7 @@
 <li><h3>Launch ARK from OpenARK</h3><p>Press <b>Launch ARK</b>, or <b>Join</b> next to a recent or browsed server. Locked servers prompt for a password that won’t be saved. Keep Steam open and signed in — if it isn’t, OpenARK opens Steam and you press <b>Launch ARK</b> or <b>Join</b> again after signing in. Solo play and compatible servers only.</p></li>
 <li><h3>Setup and removal</h3><p>The <b>Setup</b> tab shows your Steam folder and install state: <b>Install patch</b> / <b>Remove patch</b>, <b>Reapply patch</b> to refresh or enable GitHub updates on older patches, and <b>Remove all</b> when both the patch and Tiny Install are present. It also holds the <b>Automatically update OpenARK and signed patches</b> switch. If files ever fail their check, the top button becomes <b>Check files</b> and takes you there.</p></li>
 </ol>
-<figure><img src="installer.png" alt="OpenARK v15 launcher window" width="432" height="312" loading="lazy">
+<figure><img src="installer.png" alt="OpenARK v15 launcher window" width="560" height="630" loading="lazy">
 <figcaption>The v15 launcher, with <b>Home</b>, <b>Servers</b>, <b>Mods</b>, <b>Tiny Install</b> and <b>Setup</b> tabs. Verify <a href="OpenARK.exe.sha256">OpenARK.exe.sha256</a> against your download before running it.</figcaption></figure>
 </div>
 </section>
@@ -160,7 +160,7 @@
 <details><summary>Are server passwords saved?</summary><p>No. When a locked server needs one, the launcher prompt says “Type the server password. It won’t be saved.” The password is handed to the game through a short-lived file that deletes itself, never through launch arguments or saved history, and the prompt clears when you switch tabs or cancel.</p></details>
 <details><summary>What if I already have an older patch?</summary><p>In <b>Setup</b>, <b>Remove patch</b> restores its backed-up files after you confirm; or use <b>Reapply patch</b> to refresh an installed patch in place — older patches need that once to use GitHub updates. For a manual install, back up the old patch outside the game folder first. Don’t overwrite an unfamiliar loader file. It may belong to another mod.</p></details>
 <details><summary>What does the installer change?</summary><p>It adds a loader, a signed patch, settings and an installation record under ShooterGame → Binaries → Win64, and records the state shown in <b>Setup</b>. The loader checks for signed updates when you opt in. The installer also adjusts ARK launch options in Steam.</p></details>
-<details><summary>What is Tiny Install, and do I need it?</summary><p>Most people don’t. Tiny Install (<a href="#tiny">details above</a>) keeps a measured <b>309 MiB</b> starter folder in a separate location and streams the heavy content from a server you trust and check. The launcher cache defaults to <b>128 MiB</b>, with optional 512 MiB and 3,072 MiB sizes on the cache button. It still needs your own Steam copy of ARK — or a <b>Get core from Steam</b> download with <code>DepotDownloader.exe</code> beside OpenARK — plus a running streaming server. No public host is included, so <b>Install Tiny</b> stays disabled until a server passes <b>Check</b>. For normal play, install the patch on your Steam ARK instead.</p></details>
+<details><summary>What is Tiny Install, and do I need it?</summary><p>Most people don’t. Tiny Install (<a href="#tiny">details above</a>) keeps a measured <b>309 MiB</b> starter folder in a separate location and streams the heavy content from a server you trust and check. The launcher cache defaults to <b>128 MiB</b>, with optional 512 MiB and 3,072 MiB sizes on the cache button. It still needs your own Steam copy of ARK — or a <b>Get core from Steam</b> download with Steam QR sign-in — plus a running streaming server. No public host is included, so <b>Install Tiny</b> stays disabled until a server passes <b>Check</b>. For normal play, install the patch on your Steam ARK instead.</p></details>
 <details><summary>Which features work on my own?</summary><p>Use the map, pings and loading improvements in single-player. The eight <b>Game settings</b> toggles on <b>Home</b> apply at next launch with patch v15+. Turn on <b>Automatically update OpenARK and signed patches</b> in <b>Setup</b> and supported signed patch updates can hot-swap while you play, from stable GitHub releases only. Live server settings, live Workshop changes, reload fixes and arrow hit checks need a server running the corresponding OpenARK features — they aren’t magic client-only tricks.</p></details>
 <details><summary>Can I go back to standard ARK?</summary><p>Exit ARK. Run OpenARK.exe again, open <b>Setup</b>, and choose <b>Remove patch</b> (or <b>Remove all</b> if Tiny Install is also installed) and confirm — backed-up files are restored. Restart Steam once if the launcher asks. Files backed up from an earlier manual patch can come back when you remove OpenARK.</p></details>
 <details><summary>Does it work with Survival Ascended or Epic?</summary><p>Only ARK: Survival Evolved on Steam for 64-bit Windows is supported. You’ll need your own copy of the game.</p></details>

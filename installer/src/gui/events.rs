@@ -63,10 +63,42 @@ fn lparam_xy(lp: LPARAM) -> (i32, i32) {
     (x, y)
 }
 
+// Read the clipboard only on explicit Ctrl+V in the server address field.
+unsafe fn pasted_address(hwnd: HWND) -> Option<String> {
+    use windows_sys::Win32::System::{
+        DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard},
+        Memory::{GlobalLock, GlobalSize, GlobalUnlock},
+    };
+    if OpenClipboard(hwnd) == 0 {
+        return None;
+    }
+    let h = GetClipboardData(13);
+    let mut result = None;
+    if !h.is_null() {
+        let len = (GlobalSize(h) / 2).min(241);
+        let p = GlobalLock(h).cast::<u16>();
+        if !p.is_null() {
+            let buf = std::slice::from_raw_parts(p, len);
+            if let Some(n) = buf.iter().position(|&x| x == 0) {
+                result = String::from_utf16(&buf[..n])
+                    .ok()
+                    .map(|s| s.trim().to_owned())
+                    .filter(|s| !s.chars().any(char::is_control));
+            }
+            GlobalUnlock(h);
+        }
+    }
+    CloseClipboard();
+    result
+}
 unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
         windows_sys::Win32::UI::WindowsAndMessaging::WM_TIMER => {
-            if STATE.with(|c| c.borrow_mut().as_mut().is_some_and(AppState::poll)) {
+            if STATE.with(|c| {
+                c.try_borrow_mut()
+                    .ok()
+                    .is_some_and(|mut b| b.as_mut().is_some_and(AppState::poll))
+            }) {
                 InvalidateRect(hwnd, std::ptr::null(), 0);
             }
             0
@@ -250,6 +282,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                 match id {
                     ControlId::Play
                     | ControlId::Tab(_)
+                    | ControlId::Discover(_)
                     | ControlId::Refresh
                     | ControlId::Page(_)
                     | ControlId::Workshop(_)
@@ -268,6 +301,28 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                             match id {
                                 ControlId::Play | ControlId::Tiny => s.start(None),
                                 ControlId::Tab(i) => s.select_tab(i),
+                                ControlId::Discover(i) => {
+                                    if let Some(origin) = s
+                                        .choices()
+                                        .get(i)
+                                        .and_then(|r| s.lib.info.get(&r.key()))
+                                        .and_then(|v| v.origin.clone())
+                                    {
+                                        s.select_tab(3);
+                                        if s.status.stream_installed
+                                            && s.stream_origin_url.as_ref() != Some(&origin.url)
+                                        {
+                                            s.error_message = Some(
+                                                "Another host is installed. Remove Tiny before changing hosts.".into(),
+                                            )
+                                        } else {
+                                            s.lib.fingerprint = Some(origin.fingerprint_hex());
+                                            s.stream_origin_url = Some(origin.url);
+                                            s.lib.verified = None;
+                                            s.notice = Some("Review this server address, then choose Check.".into())
+                                        }
+                                    }
+                                }
                                 ControlId::Refresh => {
                                     s.refresh();
                                     s.select_tab(s.lib.tab)
@@ -312,6 +367,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                     }
                                 }
                                 ControlId::Source => {
+                                    s.lib.fingerprint = None;
                                     s.lib.editing = true;
                                     s.lib.verified = None;
                                 }
@@ -396,6 +452,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                 if let Some(s) = c.borrow_mut().as_mut() {
                                     s.stream_dir_override = Some(chosen);
                                     s.refresh();
+                                    s.restore_stream();
                                     if s.status.stream_dir_valid {
                                         s.error_message = None;
                                     } else if let Some(err) = s.status.stream_dir_error.clone() {
@@ -413,7 +470,8 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     ControlId::StreamAction => STATE.with(|c| {
                         if let Some(s) = c.borrow_mut().as_mut() {
                             if s.status.stream_installed {
-                                s.toggle_module(PatchModule::Stream)
+                                s.toggle_module(PatchModule::Stream);
+                                s.lib.verified = None;
                             } else {
                                 s.install_tiny()
                             }
@@ -437,6 +495,11 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                     match wparam {
                         8 => {
                             url.pop();
+                        }
+                        22 => {
+                            if let Some(s) = pasted_address(hwnd) {
+                                *url = s
+                            }
                         }
                         13 => st.test_origin(),
                         27 => st.lib.editing = false,

@@ -31,9 +31,9 @@ use crate::map::protocol::{
 };
 use crate::map::regions;
 use crate::map::settings::{
-    self, FPS_CAP_PRESETS, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE,
+    self, LayerFilter, MINIMAP_MAX_SIZE, MINIMAP_MIN_SIZE,
     MapImageryMode, MapSettings, MinimapAnchor, MinimapShape, clamp_minimap_pos_to_fracs,
-    fps_cap_to_slider_frac, minimap_bounds_for_viewport, next_accent_hex,
+    minimap_bounds_for_viewport, next_accent_hex,
     next_ping_vk, sanitize_fps_cap, slider_frac_to_fps_cap,
 };
 use crate::map::tiles::{self, TileMeta};
@@ -42,6 +42,8 @@ use std::collections::HashSet;
 
 mod settings_drawer;
 use settings_drawer::layout_settings_drawer;
+#[cfg(test)]
+use crate::map::settings::{FPS_CAP_PRESETS,fps_cap_to_slider_frac};
 
 #[derive(Clone, Copy, Debug)]
 pub struct MinimapRect {

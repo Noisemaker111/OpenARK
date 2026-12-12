@@ -168,15 +168,10 @@ try {
 "#;
 
 fn extract_exe(zip: &Path, exe: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
     let ok = std::process::Command::new(powershell())
-        .args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            EXTRACT_SCRIPT,
-        ])
+        .args(["-NoProfile", "-NonInteractive", "-Command", EXTRACT_SCRIPT])
+        .creation_flags(0x08000000)
         .env("OPENARK_DEPOT_ZIP", zip)
         .env("OPENARK_DEPOT_EXE", exe)
         .status()
@@ -224,6 +219,7 @@ pub(super) fn download(root: &Path) -> Result<(), String> {
 
     // CREATE_NEW_CONSOLE (0x10): the QR prompt must stay visible to the user.
     let ok = std::process::Command::new(&exe)
+        .current_dir(&staging)
         .creation_flags(0x10)
         .args(depot_args(&list, root))
         .status()

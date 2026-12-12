@@ -284,6 +284,19 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
         let win64 = game.win64_dir(game_dir);
         let mut receipt = PatcherReceipt::load(game, game_dir)?.unwrap_or_else(|| PatcherReceipt::new(game));
 
+        // An older standalone EXE must never reset the signed loader's rollback floor.
+        if let Some(next) = payloads
+            .iter()
+            .find_map(|p| parse_signed_payload_version(p.dest_filename.strip_prefix("ark-payload/")?, ".dll"))
+        {
+            if let Ok(raw) = fs::read(win64.join("ark-payload/state.json")) {
+                let state: serde_json::Value =
+                    serde_json::from_slice(&raw).map_err(|_| "Invalid patch state. Check files before updating.")?;
+                if state["highest_version"].as_u64().unwrap_or(0) > next {
+                    return Err("A newer patch is already installed. Download the latest OpenARK.".into());
+                }
+            }
+        }
         let mut staged_ase_payload_ver: Option<u64> = None;
         let mut staged_ase_state_json = false;
 

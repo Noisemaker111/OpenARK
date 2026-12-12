@@ -151,7 +151,7 @@ export function renderSimulationHtml(r: SimulationReport): string {
     <td>${fmtSec(p.tinyToFirstMapSeconds)}</td><td>${fmtSec(p.tinyFullTourSeconds)}</td><td>${fmtSec(p.tinyTwoSessionsSeconds)}</td></tr>`).join("");
   const phaseRows = phases.map((p) => `<tr>
     <td>${p.step}</td><td>${esc(p.phase)}</td><td>${esc(p.map ?? "—")}</td>
-    <td>${f2(p.downloadBytes)}</td><td>${f2(p.ramHitBytes)}</td><td>${f2(p.l2HitBytes)}</td><td>${p.l2Evictions}</td>
+    <td>${f2(p.downloadBytes)}</td><td data-bytes="${p.downloadBytes}"></td><td data-bytes="${p.cumulativeDownloadBytes + r.tiny.coreInstallBytes}"></td><td>${f2(p.ramHitBytes)}</td><td>${f2(p.l2HitBytes)}</td><td>${p.l2Evictions}</td>
     <td>${f2(p.cumulativeDownloadBytes)}</td><td>${f2(p.diskOccupancyBytes)}</td><td>${f2(p.ramOccupancyBytes)}</td></tr>`).join("");
   const mapRows = inv.maps.map((m) => `<tr><td>${esc(m.map)}</td><td>${f2(m.measuredBytes)}</td><td>${f2(m.footprintBytes)}</td>
     <td>${esc(m.source)}</td><td>${f2(firstVisit.get(m.map) ?? 0)}</td></tr>`).join("");
@@ -208,8 +208,7 @@ export function renderSimulationHtml(r: SimulationReport): string {
 </style></head><body><main>
 <h1>ASE session download &amp; disk timeline simulator</h1>
 <p class="sub">Stock Steam install (“before”) vs ASE Tiny Streaming (“after”), all ${inv.maps.length} maps, one scripted
-tour: startup → travel → base → every map → return to the first three → a second session. Inventory digest
-<code>${esc(r.digest)}</code>; build ${esc(inv.buildId)}. Bandwidth times below are <b>model estimates</b> (simulator),
+tour: startup → travel → base → every map → return to the first three → a second session. Steam build ${esc(inv.buildId)}. Bandwidth times below are <b>model estimates</b> (simulator),
 not measurements and not a guarantee that anything is playable at that time. The “Measured before/after” section is separate and uses real benchmark numbers. Times assume ${a.efficiency * 100}% useful throughput.</p>
 <div class="cards">
  <div class="card bad"><span>Stock install on disk (before)</span><b>${f2(r.stock.installBytes)}</b><small>Steam SizeOnDisk, app ${inv.steamAppId}</small></div>
@@ -222,13 +221,13 @@ not measurements and not a guarantee that anything is playable at that time. The
  <p><small>These numbers were measured on real runs (see labels); everything after this section labelled “simulator/model” is an estimate. VPS chart: synthetic bench-http over <b>loopback</b> on a ${mb.vpsBenchHttpLoopback.corpusMiB} MiB corpus — not WAN/internet speed and not gameplay. Hydration chart: real Steam file hydration on a local Windows PC — <b>local disk</b> copy/plan time, not network download.</small></p>
  ${vpsChart}${hydChart}
  <div class="scroll"><table><thead><tr><th>What you do</th><th>Before (stock path)</th><th>After (Tiny path)</th></tr></thead><tbody>
- <tr><td>Install</td><td>Install the full Steam ASE install (${f2(r.stock.installBytes)} installed on disk); wait the preset time below; keep that much disk free forever.</td><td>Install the measured starter (${f2(r.tiny.coreInstallBytes)} installed bytes — not measured wire-transfer bytes); keep core + L2 ring (≤ ${r.tiny.cacheMiB} MiB wire) free.</td></tr>
- <tr><td>First launch / travel</td><td>Launch any of the ${inv.maps.length} maps immediately — everything is already on disk; no session downloads.</td><td>Launch, then the working set for the map you actually visit streams in (model estimate below; arrival of a working set is <b>not</b> a guarantee the game is playable). Travelling to more maps fetches more.</td></tr>
+ <tr><td>Install</td><td>Install the full Steam ASE install (${f2(r.stock.installBytes)} installed on disk); wait the transfer estimate below; keep that space available while installed.</td><td>Install the measured starter (${f2(r.tiny.coreInstallBytes)} installed bytes — not measured wire-transfer bytes); keep core + L2 ring (≤ ${r.tiny.cacheMiB} MiB wire) free.</td></tr>
+ <tr><td>First launch / travel</td><td>Load any installed map locally — everything is already on disk; no session downloads.</td><td>Launch, then the working set for the map you actually visit streams in (model estimate below; arrival of a working set is <b>not</b> a guarantee the game is playable). Travelling to more maps fetches more.</td></tr>
  <tr><td>Disk over time</td><td>Fixed at the full install size.</td><td>Bounded by starter + L2 ring file; ring evictions mean an old map may need re-download on revisit.</td></tr>
  </tbody></table></div>
 
  <h2>Bandwidth presets (model estimates — installed/disk bytes at a nominal rate)</h2>
- <p><small>Honest-label note: “Stock install” and “Tiny core install” times are arithmetic estimates obtained by sending <b>installed/disk bytes</b> at the chosen nominal rate — they are <b>not</b> measurements of actual Steam or origin wire-transfer bytes (Steam compression/dedup and Tiny’s Zstd wire ratio mean real transferred bytes differ). Tiny session times use modelled Zstd wire bytes. None of these times claims the game is playable when they elapse.</small></p>
+ <p><small>“Stock install” and “Tiny core install” times are arithmetic estimates obtained by sending <b>installed/disk bytes</b> at the chosen nominal rate — they are <b>not</b> measurements of actual Steam or origin wire-transfer bytes (Steam compression/dedup and Tiny’s Zstd wire ratio mean real transferred bytes differ). Tiny session times use modelled Zstd wire bytes. None of these times claims the game is playable when they elapse.</small></p>
 <div class="pick"><label for="bw">Connection: </label>
 <select id="bw">${r.presets.map((p) => `<option value="${p.mbps}"${p.mbps === 100 ? " selected" : ""}>${p.mbps} Mbps</option>`).join("")}</select>
 <div id="bwout" style="margin-top:10px"></div></div>
@@ -246,8 +245,8 @@ ${mapChart}
 
 <h2>Session phases (${phases.length})</h2>
 <p><small>Units: Downloaded / Cumulative = wire (Zstd) bytes over the network. L1/L2 hits and RAM after = raw bytes served/held in RAM. Disk after = core + L2 ring file (wire) bytes on disk.</small></p>
-<details open><summary>Every startup / travel / base / return step</summary>
-<div class="scroll"><table><thead><tr><th>#</th><th>Phase</th><th>Map</th><th>Downloaded (wire)</th><th>L1 hits (raw)</th><th>L2 hits (raw)</th><th>L2 evictions</th><th>Cumulative (wire)</th><th>Disk after</th><th>RAM after</th></tr></thead>
+<details open><summary>Every startup / travel / base / return step · transfer times use the selected speed</summary>
+<div class="scroll"><table><thead><tr><th>#</th><th>Phase</th><th>Map</th><th>Downloaded (wire)</th><th>Transfer time</th><th>Time incl. starter</th><th>L1 hits (raw)</th><th>L2 hits (raw)</th><th>L2 evictions</th><th>Cumulative (wire)</th><th>Disk after</th><th>RAM after</th></tr></thead>
 <tbody>${phaseRows}</tbody></table></div></details>
 
 <h2>Cache-size sensitivity (L1 RAM fixed at ${r.tiny.ramCacheMiB} MiB)</h2>
@@ -270,8 +269,9 @@ only the working set in play (wire bytes), bounds disk with the L2 FIFO ring, an
 const presets=${presetJson};
 const fmt=s=>s<60?s.toFixed(1)+" s":s<3600?(s/60).toFixed(1)+" min":(s/3600).toFixed(2)+" h";
 function show(){const p=presets.find(x=>x.mbps==document.getElementById("bw").value)||presets[0];
+ document.querySelectorAll("[data-bytes]").forEach(cell=>cell.textContent=fmt(Number(cell.dataset.bytes)*8/(p.mbps*1e6*${a.efficiency})));
  document.getElementById("bwout").innerHTML="At <b>"+p.mbps+" Mbps</b> (model estimate): stock install bytes "+fmt(p.stockInstallSeconds)+
- "; Tiny starter bytes "+fmt(p.tinyCoreInstallSeconds)+", first-map working set arrives after ~"+fmt(p.tinyToFirstMapSeconds)+
+ "; Tiny starter bytes "+fmt(p.tinyCoreInstallSeconds)+", then the first map adds ~"+fmt(p.tinyToFirstMapSeconds)+
  " (estimate only — not a playable-game guarantee), full tour "+fmt(p.tinyFullTourSeconds)+", both sessions "+fmt(p.tinyTwoSessionsSeconds)+".";}
 document.getElementById("bw").addEventListener("change",show);show();
 </script>

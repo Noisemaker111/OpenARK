@@ -1,7 +1,7 @@
 //! Settings drawer (tabs incl. Performance) extracted from `map/ui.rs`.
 //! Performance options are cached on `MapUiState` and loaded from disk at most
 //! once (lazily, when the Performance tab first draws or toggles); rendering
-//! never reads the options file, and toggling persists the cached copy.
+//! never reads the options file, and toggling merges with the launcher before saving.
 
 use super::{HitBox, HitId, MapUiState, SettingsTab, point_in_rect, truncate_chars};
 use crate::hud::ark_ui::{draw_ark_box, draw_ark_divider};
@@ -12,45 +12,13 @@ use crate::map::settings::{
     fps_cap_label, fps_cap_to_slider_frac, vk_label,
 };
 use ark_contracts::client_options::{OPTIONS, Options};
-use std::io;
+
 
 /// Cached Performance-tab choices. Loaded once from `options.txt`; afterwards
 /// toggles flip this copy and persist it without re-reading the file.
 pub(in crate::map::ui) struct PerformanceCache {
     pub(in crate::map::ui) options: Options,
     pub(in crate::map::ui) save_failed: bool,
-}
-
-/// Pure flip of one cached choice; `None` for an out-of-range index. No disk I/O.
-fn flip_cached(options: &mut Options, index: usize) -> Option<()> {
-    let value = options.0.get_mut(index)?;
-    *value = !*value;
-    Some(())
-}
-
-/// Serialized `options.txt` body: one line per disabled label (contracts format).
-fn options_file_text(options: &Options) -> String {
-    OPTIONS
-        .iter()
-        .enumerate()
-        .filter_map(|(i, (name, _))| (!options.0[i]).then_some(*name))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// Persist cached choices without re-reading the file first (mirrors the
-/// contracts tmp+rename write so a crash cannot leave a torn file).
-fn save_options(options: &Options) -> io::Result<()> {
-    let dir = std::env::var_os("LOCALAPPDATA")
-        .map(std::path::PathBuf::from)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Local application data unavailable"))?
-        .join("OpenARK");
-    std::fs::create_dir_all(&dir)?;
-    let file = dir.join("options.txt");
-    let tmp = file.with_extension(format!("{}.tmp", std::process::id()));
-    std::fs::write(&tmp, options_file_text(options))?;
-    std::fs::rename(&tmp, &file)?;
-    Ok(())
 }
 
 /// Drawer rectangle in viewport (clip) coordinates.
@@ -131,10 +99,8 @@ impl MapUiState {
     /// happen only here (on toggle), never while drawing a frame.
     pub(super) fn toggle_performance(&mut self, index: usize) {
         let cache = self.performance_cache();
-        if flip_cached(&mut cache.options, index).is_none() {
-            return;
-        }
-        cache.save_failed = save_options(&cache.options).is_err();
+        // Merge with any launcher edits before writing, only on the click.
+        cache.save_failed = cache.options.toggle(index).is_err();
     }
 
     pub(super) fn draw_settings_drawer(
@@ -737,15 +703,6 @@ mod tests {
         let min_h = settings_content_min_height(SettingsTab::Performance);
         assert!(layout_settings_drawer(100.0, 600.0, 0.0, 50.0, 0.0, 50.0, min_h).is_none());
         assert!(layout_settings_drawer(f32::NAN, 600.0, 0.0, 50.0, 0.0, 50.0, min_h).is_none());
-    }
-
-    #[test]
-    fn flip_cached_toggles_one_and_rejects_bad_index() {
-        let mut options = Options::default();
-        assert!(flip_cached(&mut options, 0).is_some());
-        assert!(!options.0[0] && options.0[1]);
-        assert!(flip_cached(&mut options, 999).is_none());
-        assert_eq!(options_file_text(&options), "FPS fixes");
     }
 
     #[test]

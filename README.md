@@ -2,13 +2,16 @@
 
 ## Play ARK: Survival Evolved on Windows
 
-Visit [openark.noisemakerjon.com](https://openark.noisemakerjon.com/) and choose **Download for Windows** to get [OpenARK.exe](https://openark.noisemakerjon.com/OpenARK.exe). Early build v14 has passed install and removal testing. In-game testing is pending and Windows may show an unknown publisher warning.
+Visit [openark.noisemakerjon.com](https://openark.noisemakerjon.com/) and choose **Download for Windows** to get [OpenARK.exe](https://openark.noisemakerjon.com/OpenARK.exe). Early build v15 has passed isolated installation and removal checks. Windows may show an unknown publisher warning. Gameplay verification is pending.
 
-1. Install ARK: Survival Evolved in Steam. Exit ARK and Steam before patching.
-2. Open **OpenARK.exe**. Check the detected ARK folder, then choose **Install** under **Performance & Bug Fixes**. Skip Tiny Install if you already have the game.
-3. Reopen Steam and launch ARK without BattlEye. Protected servers are unavailable with this patch.
+1. Exit ARK and Steam. Open **OpenARK.exe** and check the Steam folder under **Setup**.
+2. Choose **Install OpenARK**. If upgrading the older managed patch, use **Setup → Reapply patch**. Back up and move any unrelated manual loader out of Win64 first.
+3. Open Steam and choose **Launch ARK**. BattlEye must be off. Protected servers won't accept this setup. **Servers** supports direct joins and **Mods** opens Steam Workshop for subscriptions.
+4. To undo the patch, close ARK and Steam and choose **Setup → Remove patch**. Launcher and signed patch updates from GitHub are opt-in.
 
-To undo the installation, exit ARK and Steam, reopen OpenARK and choose **Remove**. If you installed an older loader manually, back it up outside ARK and move it out of Win64 first. Otherwise Remove can restore that loader.
+**Tiny Install** is optional. Choose a separate directory and enter a trusted streaming host or select **Tiny** on a server that advertises one. Choose **Check**, then **Install Tiny**. The regular Steam installation stays untouched. Without local files, **Get core from Steam** uses a verified DepotDownloader download and Steam QR sign-in. This path still needs a real owner test. A server must remain reachable during play. No public origin is bundled.
+
+The [download simulator](https://openark.noisemakerjon.com/simulation) models all 13 maps. Run `bun tools/stream-simulation.ts --out target/simulation` with a Steam install to use local file sizes. The 309 MiB measurement excludes the 128 MiB default data cache, saves, logs and extra mods.
 
 One small Win32 app (`OpenARK.exe`, `installer/`) for **ARK: Survival Evolved (ASE, UE 4.5)** only:
 

@@ -44,6 +44,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 mod library;
 use library::Library;
+mod depot;
 mod events;
 mod paint;
 
@@ -58,6 +59,7 @@ const BANNER: i32 = 144;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlId {
     Tab(u8),
+    Discover(usize),
     Option(usize),
     Auto,
     Refresh,
@@ -138,7 +140,7 @@ impl AppState {
             game: args.initial_game,
             steam_root_override: args.steam_root,
             game_dir_override: args.game_dir,
-            stream_dir_override: args.stream_dir,
+            stream_dir_override: args.stream_dir.or_else(play::saved_tiny_folder),
             payload_dir_override: args.payload_dir,
             stream_origin_url: args.stream_origin_url,
             steam_running_override: args.steam_running_override,
@@ -157,6 +159,9 @@ impl AppState {
         state.prefs = state.read_preferences();
         state.lib.options = ark_contracts::client_options::Options::load();
         state.restore_stream();
+        if state.screenshot_path.is_none() {
+            state.live_stats();
+        }
         if state.prefs.auto_update && state.screenshot_path.is_none() {
             state.update_check();
         }
@@ -177,6 +182,7 @@ impl AppState {
     }
 
     fn refresh(&mut self) {
+        self.lib.header.clear();
         let cfg = self.current_config();
         self.status = inspect_status(&cfg, self.game);
         self.recent = launcher::recent(self.status.game_dir.as_deref(), self.status.steam_root.as_deref());
