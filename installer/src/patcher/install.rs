@@ -352,9 +352,19 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
 
     // 2. Tiny Install / Streaming (`live-stream`) in its OWN separate directory
     if let (Some(sdir), Some(payloads)) = (stream_dir.as_ref(), stream_payloads) {
-        let cache_mb = cfg.cache_mb.unwrap_or(DEFAULT_STREAM_CACHE_MB);
-        let ram_mb = cfg.ram_mb.unwrap_or(DEFAULT_STREAM_RAM_MB);
         let existing_receipt = StreamInstallReceipt::load(game, sdir)?;
+        // Retain an existing receipt's choices on reapply when the caller did
+        // not pick a new size; only a fresh install uses the defaults.
+        let cache_mb = crate::game::resolve_stream_cache_mb(
+            cfg.cache_mb,
+            existing_receipt.as_ref().map(|r| r.stream_cache_mb),
+        );
+        let ram_mb = cfg.ram_mb.unwrap_or_else(|| {
+            existing_receipt
+                .as_ref()
+                .map(|r| r.stream_ram_mb)
+                .unwrap_or(DEFAULT_STREAM_RAM_MB)
+        });
         let was_fresh = existing_receipt.is_none();
 
         let mut s_receipt = existing_receipt.unwrap_or_else(|| {

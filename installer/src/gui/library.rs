@@ -8,7 +8,6 @@ use std::{
     },
     thread::JoinHandle,
 };
-#[derive(Default)]
 pub(super) struct Library {
     pub tab: u8,
     pub header: Vec<u8>,
@@ -26,6 +25,30 @@ pub(super) struct Library {
     pub jobs: Vec<JoinHandle<Event>>,
     pub enabled: Arc<AtomicBool>,
     pub checking: bool,
+}
+impl Default for Library {
+    fn default() -> Self {
+        Self {
+            tab: 0,
+            header: Vec::new(),
+            header_size: (0, 0),
+            page: 0,
+            options: Default::default(),
+            mods: Vec::new(),
+            info: HashMap::new(),
+            receipt: None,
+            // New Tiny installs default to DEFAULT_STREAM_CACHE_MB; an
+            // existing receipt replaces this in `restore_stream` (retained).
+            cache: DEFAULT_STREAM_CACHE_MB,
+            editing: false,
+            verified: None,
+            fingerprint: None,
+            probing: false,
+            jobs: Vec::new(),
+            enabled: Arc::new(AtomicBool::new(false)),
+            checking: false,
+        }
+    }
 }
 pub(super) enum Event {
     Server(String, Option<Info>),
@@ -111,9 +134,13 @@ impl AppState {
         }
     }
     pub(super) fn restore_stream(&mut self) {
-        self.lib.cache = 128;
+        // Retain the receipt's choice when Tiny is installed; only a fresh
+        // (no-receipt) folder gets the new default. No migration.
+        self.lib.cache = crate::game::resolve_stream_cache_mb(
+            None,
+            self.lib.receipt.as_ref().map(|r| r.stream_cache_mb),
+        );
         if let Some(r) = &self.lib.receipt {
-            self.lib.cache = r.stream_cache_mb;
             self.stream_origin_url = Some(r.stream_origin_url.clone());
         }
     }

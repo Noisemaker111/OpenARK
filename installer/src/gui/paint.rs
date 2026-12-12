@@ -680,7 +680,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                     393,
                     129,
                     35,
-                    &format!("{} MiB cache", lib.cache),
+                    &format!("{} cache", format_stream_cache_mb(lib.cache)),
                     false,
                     !st.stream_installed,
                 );

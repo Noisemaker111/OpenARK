@@ -3,7 +3,9 @@
 #![cfg(windows)]
 
 use crate::cli::GuiLaunchArgs;
-use crate::game::{Game, PatchModule};
+use crate::game::{
+    format_stream_cache_mb, next_stream_cache_mb, Game, PatchModule, DEFAULT_STREAM_CACHE_MB,
+};
 use crate::launcher::{self, Preferences, Server};
 use crate::patcher::{inspect_status, install_modules, uninstall_modules, GameStatus, PatcherConfig};
 use std::cell::RefCell;

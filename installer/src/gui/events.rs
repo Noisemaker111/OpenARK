@@ -360,11 +360,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                     );
                                 }
                                 ControlId::Cache => {
-                                    s.lib.cache = match s.lib.cache {
-                                        128 => 512,
-                                        512 => 3072,
-                                        _ => 128,
-                                    }
+                                    s.lib.cache = next_stream_cache_mb(s.lib.cache)
                                 }
                                 ControlId::Source => {
                                     s.lib.fingerprint = None;

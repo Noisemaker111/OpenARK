@@ -4,7 +4,7 @@
 
 use crate::bootstrap::{StreamBootstrap, StreamReadinessReport, STREAM_MANIFEST_FILENAME};
 use crate::game::{
-    Game, PatchModule, DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL, DEFAULT_STREAM_RAM_MB,
+    Game, PatchModule, DEFAULT_STREAM_ORIGIN_URL, DEFAULT_STREAM_RAM_MB,
     STREAM_LAUNCHER_FILENAME,
 };
 use crate::manifest::{
