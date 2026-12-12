@@ -801,3 +801,139 @@ fn clutter_ratio_curve_covers_driftwood_sized_props_to_end_cull() {
     // Large props (>= 120 cm) keep the coarse foliage ratio.
     assert_eq!(recommended_clutter_proj_ratio_sq(200.0, 6_500.0), coarse);
 }
+
+#[test]
+fn clutter_ratio_respects_150m_host_end_cull_floor_not_80m_cap() {
+    // Stage V3.3: `end` must honor 15_000 cm (host floor) instead of the old
+    // 8_000 cm clamp that proj-culled shoreline pebbles at 60-150 m.
+    let at_150m = recommended_clutter_proj_ratio_sq(60.0, 15_000.0);
+    let at_80m_cap = recommended_clutter_proj_ratio_sq(60.0, 8_000.0);
+    let expected = (60.0f32 / 15_000.0) * (60.0 / 15_000.0);
+    assert!(
+        (at_150m - expected).abs() < 1e-12,
+        "60 cm driftwood at 150 m: {at_150m} vs {expected}"
+    );
+    assert!(
+        at_150m < at_80m_cap,
+        "150 m floor must survive farther than the 80 m cap"
+    );
+    // 60 cm driftwood at 120 m survives with the 150 m floor, died under the 80 m cap.
+    assert!(60.0 * 60.0 >= 12_000.0 * 12_000.0 * at_150m);
+    assert!(60.0 * 60.0 < 12_000.0 * 12_000.0 * at_80m_cap);
+    // 15 cm pebble with a 150 m end-cull: ratio clamps at the 0.0015 floor and
+    // the pebble stays drawn at 90 m (the old 80 m cap killed it well before).
+    let pebble = recommended_clutter_proj_ratio_sq(15.0, 15_000.0);
+    assert!(15.0 * 15.0 >= 9_000.0 * 9_000.0 * pebble);
+}
+
+#[test]
+fn landscape_foliage_hism_extraction_dedups_and_bakes_translated_origin() {
+    use std::collections::HashSet;
+
+    const BASE: u64 = 0x01_0000_0000;
+    let exe_base = (BASE + 0x100) - u64::from(globals::GNAME_POOL_RVA) - 0x10;
+    const PROXY: u64 = BASE + 0x4000;
+    const FOL1: u64 = BASE + 0x1000;
+    const FOL_KNOWN: u64 = BASE + 0x1800;
+    const FOL_GPU: u64 = BASE + 0x2000;
+    const MESH: u64 = BASE + 0x2800;
+    const INST1: u64 = BASE + 0x6000;
+    const LIST: u64 = BASE + 0x5000;
+    const TILE_COMP: u64 = BASE + 0x3000;
+    let mut mem = vec![0u8; 0x7000];
+    let l = CLIENT_98_15_LAYOUT;
+
+    // FOL1: CPU-readable HISM, 3 instances, translated origin (100, -50, 25),
+    // component-to-world translation (1000, 2000, 3000) at the layout offset.
+    write_bytes(&mut mem, BASE, FOL1 + l.static_mesh_asset as u64, &MESH.to_le_bytes());
+    write_tarray(&mut mem, BASE, FOL1 + l.ism_per_instance_data as u64, INST1, 3);
+    write_bytes(
+        &mut mem,
+        BASE,
+        FOL1 + l.scene_component_to_world as u64 + 32,
+        &1000.0f64.to_le_bytes(),
+    );
+    write_bytes(
+        &mut mem,
+        BASE,
+        FOL1 + l.scene_component_to_world as u64 + 40,
+        &2000.0f64.to_le_bytes(),
+    );
+    write_bytes(
+        &mut mem,
+        BASE,
+        FOL1 + l.scene_component_to_world as u64 + 48,
+        &3000.0f64.to_le_bytes(),
+    );
+    write_bytes(
+        &mut mem,
+        BASE,
+        FOL1 + offsets::HISM_TRANSLATED_INSTANCE_SPACE_ORIGIN,
+        &100.0f64.to_le_bytes(),
+    );
+    write_bytes(
+        &mut mem,
+        BASE,
+        FOL1 + offsets::HISM_TRANSLATED_INSTANCE_SPACE_ORIGIN + 8,
+        &(-50.0f64).to_le_bytes(),
+    );
+    write_bytes(
+        &mut mem,
+        BASE,
+        FOL1 + offsets::HISM_TRANSLATED_INSTANCE_SPACE_ORIGIN + 16,
+        &25.0f64.to_le_bytes(),
+    );
+
+    // FOL_GPU: empty CPU buffer while HISM renders 480 GPU instances.
+    write_bytes(
+        &mut mem,
+        BASE,
+        FOL_GPU + l.static_mesh_asset as u64,
+        &MESH.to_le_bytes(),
+    );
+    write_tarray(&mut mem, BASE, FOL_GPU + l.ism_per_instance_data as u64, 0, 0);
+    write_bytes(
+        &mut mem,
+        BASE,
+        FOL_GPU + offsets::HISM_INSTANCE_COUNT_TO_RENDER,
+        &480i32.to_le_bytes(),
+    );
+
+    // Proxy FoliageComponents: [FOL1, FOL1 (repeat), FOL_KNOWN (actor-discovered), FOL_GPU].
+    let mut list = Vec::new();
+    for p in [FOL1, FOL1, FOL_KNOWN, FOL_GPU] {
+        list.extend_from_slice(&p.to_le_bytes());
+    }
+    write_bytes(&mut mem, BASE, LIST, &list);
+    write_tarray(&mut mem, BASE, PROXY + offsets::PROXY_FOLIAGE_COMPONENTS, LIST, 4);
+    // Tile component OuterPrivate (+0x20) points at the proxy.
+    write_bytes(
+        &mut mem,
+        BASE,
+        TILE_COMP + offsets::UOBJECT_OUTER_PRIVATE,
+        &PROXY.to_le_bytes(),
+    );
+
+    let reader = SliceMemory::new(BASE, &mem);
+    let tile = LandscapeTilePod {
+        component_ptr: TILE_COMP,
+        _pad0: 0,
+        ..Default::default()
+    };
+    assert_eq!(landscape_proxy_ptrs_for_tiles(&reader, &[tile]), vec![PROXY]);
+
+    let known: HashSet<u64> = HashSet::from([FOL_KNOWN]);
+    let (batches, stats) = read_landscape_foliage_hism_batches(&reader, exe_base, PROXY, &known);
+    assert_eq!(stats.comps, 4);
+    assert_eq!(stats.added, 1, "only FOL1 is new and CPU-readable");
+    assert_eq!(stats.dup, 2, "repeat + actor-discovered known component");
+    assert_eq!(stats.gpu_only, 1);
+    assert_eq!(stats.translated, 1);
+    assert_eq!(stats.total_inst, 3);
+    assert_eq!(batches.len(), 1);
+    assert_eq!(batches[0].component_ptr, FOL1);
+    assert_eq!(batches[0].static_mesh_ptr, MESH);
+    assert_eq!(batches[0].instance_count, 3);
+    // TranslatedInstanceSpaceOrigin baked into world translation.
+    assert_eq!(batches[0].transform.translation_xyz, [1100.0, 1950.0, 3025.0]);
+}

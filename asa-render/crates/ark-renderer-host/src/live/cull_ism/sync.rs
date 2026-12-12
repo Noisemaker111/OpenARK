@@ -3,14 +3,55 @@
 use super::*;
 
 impl LiveState {
+    /// Stage V3.3: (re)discovers real `ALandscapeProxy::FoliageComponents`
+    /// (`+0x06A8`) HISM batches for every landscape tile's owning proxy,
+    /// deduplicated by component pointer against actor-discovered `self.ism`
+    /// (and across proxies) so nothing is ever double-drawn. Logs one
+    /// `landscape_foliage_hism(...)` line per rebuild for live-run visibility.
+    fn refresh_landscape_foliage_ism(&mut self, mem: &RawProcessMemory, exe_base: u64) {
+        let proxies = landscape_proxy_ptrs_for_tiles(mem, &self.landscapes);
+        let mut known: std::collections::HashSet<u64> = self.ism.iter().map(|b| b.component_ptr).collect();
+        let mut fresh = Vec::new();
+        let mut agg = LandscapeFoliageHismStats::default();
+        for proxy in &proxies {
+            let (mut batches, stats) = read_landscape_foliage_hism_batches(mem, exe_base, *proxy, &known);
+            agg.comps = agg.comps.saturating_add(stats.comps);
+            agg.added = agg.added.saturating_add(stats.added);
+            agg.dup = agg.dup.saturating_add(stats.dup);
+            agg.gpu_only = agg.gpu_only.saturating_add(stats.gpu_only);
+            agg.translated = agg.translated.saturating_add(stats.translated);
+            agg.total_inst = agg.total_inst.saturating_add(stats.total_inst);
+            for b in &batches {
+                known.insert(b.component_ptr);
+            }
+            fresh.append(&mut batches);
+        }
+        self.landscape_foliage_ism = fresh;
+        if !proxies.is_empty() {
+            eprintln!(
+                "landscape_foliage_hism(comps={} added={} dup={} gpu_only={} total_inst={})",
+                agg.comps, agg.added, agg.dup, agg.gpu_only, agg.total_inst
+            );
+        }
+        if !self.landscape_foliage_ism.is_empty() {
+            let mesh_ptrs: Vec<u64> = self.landscape_foliage_ism.iter().map(|b| b.static_mesh_ptr).collect();
+            self.ensure_static_meshes(mem, exe_base, &mesh_ptrs);
+        }
+    }
+
     /// Synchronizes `self.ism_index` and `self.ism_batches_vec` when ISM topology changes;
     /// `<0.03 ms` sequential scan with zero allocations or HashMap lookups in steady state.
     pub(in crate::live) fn sync_ism_index(&mut self, mem: &RawProcessMemory, exe_base: u64) -> u32 {
         let mut total_ism_instances = 0u32;
-        let same_len = self.ism_index.source_keys.len() == self.ism.len();
+        let same_len = self.ism_index.source_keys.len() == self.ism.len() + self.landscape_foliage_ism.len();
         let mut dirty = !same_len;
         if !dirty {
-            for (batch, key) in self.ism.iter().zip(&self.ism_index.source_keys) {
+            for (batch, key) in self
+                .ism
+                .iter()
+                .chain(self.landscape_foliage_ism.iter())
+                .zip(&self.ism_index.source_keys)
+            {
                 let vis_flags = (batch.visible & 1) | ((batch.hidden_in_game & 1) << 1);
                 if batch.visible != 0 && batch.hidden_in_game == 0 {
                     total_ism_instances = total_ism_instances.saturating_add(batch.instance_count);
@@ -30,11 +71,21 @@ impl LiveState {
             return total_ism_instances;
         }
 
+        self.refresh_landscape_foliage_ism(mem, exe_base);
+        let all_batches: Vec<ark_ue_bridge::InstancedStaticMeshBatchPod> = self
+            .ism
+            .iter()
+            .chain(self.landscape_foliage_ism.iter())
+            .copied()
+            .collect();
+        let foliage_ptrs: std::collections::HashSet<u64> =
+            self.landscape_foliage_ism.iter().map(|b| b.component_ptr).collect();
+
         total_ism_instances = 0;
         self.ism_index.source_keys.clear();
-        self.ism_index.source_keys.reserve(self.ism.len());
+        self.ism_index.source_keys.reserve(all_batches.len());
         self.ism_index.entries.clear();
-        self.ism_index.entries.reserve(self.ism.len());
+        self.ism_index.entries.reserve(all_batches.len());
         self.ism_index.batch_eff_cull_sq.clear();
         self.ism_index.batch_max_rad_sq.clear();
         self.ism_index.batch_proj_min_dist_sq.clear();
@@ -66,10 +117,10 @@ impl LiveState {
             shadow_only_mid_buckets: Vec<PrecomputedBucketRef>,
             shadow_only_far_buckets: Vec<PrecomputedBucketRef>,
         }
-        let mut pending: Vec<PendingIsmBatch> = Vec::with_capacity(self.ism.len());
+        let mut pending: Vec<PendingIsmBatch> = Vec::with_capacity(all_batches.len());
 
-        for i in 0..self.ism.len() {
-            let batch = self.ism[i];
+        for i in 0..all_batches.len() {
+            let batch = all_batches[i];
             let vis_flags = (batch.visible & 1) | ((batch.hidden_in_game & 1) << 1);
             self.ism_index.source_keys.push(IsmSourceKey {
                 component_ptr: batch.component_ptr,
@@ -156,6 +207,7 @@ impl LiveState {
                 cached.end_cull_distance,
                 is_underwater_prop,
                 is_ground_clutter,
+                foliage_ptrs.contains(&batch.component_ptr),
             );
 
             let Some(Some(meta)) = self.static_meshes.get(&batch.static_mesh_ptr) else {

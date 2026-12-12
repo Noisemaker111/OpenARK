@@ -2,8 +2,11 @@
 //! ISM/HISM clutter diagnostics.
 
 use super::grass::{GrassScalingMode, GrassSurfaceFilter, LandscapeGrassVarietyDesc};
+use std::collections::HashSet;
+
 use super::heightfield::{
-    build_aligned_yaw_frame, dist_xy, infer_mesh_grid_dims, sample_heightfield_mesh, transform_landscape_local_point,
+    build_aligned_yaw_frame, dist_xy, infer_mesh_grid_dims, read_landscape_proxy_foliage_components,
+    resolve_landscape_render_component, sample_heightfield_mesh, transform_landscape_local_point,
     transform_landscape_normal,
 };
 use super::offsets;
@@ -11,7 +14,7 @@ use super::weightmap::{LandscapeLayerKind, LandscapeWeightmapTile};
 use crate::extract::is_valid_user_range;
 use crate::live_mesh::ism::read_object_name;
 use crate::live_mesh::LandscapeMeshData;
-use crate::{LandscapeTilePod, MemoryReader};
+use crate::{InstancedStaticMeshBatchPod, LandscapeTilePod, MemoryReader, SceneExtractor, CLIENT_98_15_LAYOUT};
 
 /// Semantic category for beach/ground procedural clutter meshes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -166,6 +169,104 @@ pub fn diagnose_ism_clutter_component(
         translated_origin: [tx, ty, tz],
         drop_reasons,
     })
+}
+
+/// Per-proxy extraction counters for `ALandscapeProxy::FoliageComponents` HISM glue-in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LandscapeFoliageHismStats {
+    /// Total pointers in the proxy `FoliageComponents` array.
+    pub comps: u32,
+    /// Components converted to CPU-readable ISM batches.
+    pub added: u32,
+    /// Components already known (actor-discovered ISM or repeated in the array).
+    pub dup: u32,
+    /// Components skipped: `PerInstanceSMData` empty while HISM renders on GPU
+    /// (`bKeepInstanceBufferCPUCopy=false`) — not CPU-extractable, counted for telemetry.
+    pub gpu_only: u32,
+    /// Components whose `TranslatedInstanceSpaceOrigin` was baked into the batch transform.
+    pub translated: u32,
+    /// Sum of `instance_count` over added batches.
+    pub total_inst: u32,
+}
+
+/// Resolves the distinct owning `ALandscapeProxy*` for each landscape tile via
+/// `ULandscapeComponent::OuterPrivate` (`+0x20`, verified at `0x049F5365`), following the
+/// collision component's `RenderComponentRef` when `tile._pad0 == 1`.
+pub fn landscape_proxy_ptrs_for_tiles(reader: &impl MemoryReader, tiles: &[LandscapeTilePod]) -> Vec<u64> {
+    let mut out = Vec::new();
+    let mut seen: HashSet<u64> = HashSet::new();
+    for tile in tiles {
+        let outer_of = |comp: u64| {
+            reader
+                .read_u64(comp + offsets::UOBJECT_OUTER_PRIVATE)
+                .filter(|&p| is_valid_user_range(p, 0x6B8))
+                .unwrap_or(0)
+        };
+        let mut proxy = resolve_landscape_render_component(reader, tile).map_or(0, outer_of);
+        if proxy == 0 {
+            proxy = outer_of(tile.component_ptr);
+        }
+        if proxy != 0 && seen.insert(proxy) {
+            out.push(proxy);
+        }
+    }
+    out
+}
+
+/// Extracts CPU-readable ISM batches from one `ALandscapeProxy::FoliageComponents`
+/// (`+0x06A8`) array, skipping components already in `known` (actor-discovered ISMs,
+/// so nothing is ever double-drawn) and GPU-only HISM components with an empty CPU
+/// instance buffer. A non-zero `TranslatedInstanceSpaceOrigin` (`+0x0C70`) is baked
+/// into each batch's world translation — `SceneExtractor::read_ism_component` does
+/// not apply it, and ignoring it shifts every instance by that vector.
+pub fn read_landscape_foliage_hism_batches(
+    reader: &impl MemoryReader,
+    exe_base: u64,
+    proxy_ptr: u64,
+    known: &HashSet<u64>,
+) -> (Vec<InstancedStaticMeshBatchPod>, LandscapeFoliageHismStats) {
+    let mut stats = LandscapeFoliageHismStats::default();
+    let mut out = Vec::new();
+    let ex = SceneExtractor::client_98_15(reader);
+    let mut seen: HashSet<u64> = HashSet::new();
+    for comp in read_landscape_proxy_foliage_components(reader, proxy_ptr) {
+        stats.comps = stats.comps.saturating_add(1);
+        if known.contains(&comp) || !seen.insert(comp) {
+            stats.dup = stats.dup.saturating_add(1);
+            continue;
+        }
+        let Some(diag) = diagnose_ism_clutter_component(reader, exe_base, comp, 0.0) else {
+            continue;
+        };
+        if diag
+            .drop_reasons
+            .contains(&ClutterDropReason::GpuOnlyEmptyCpuInstanceBuffer)
+        {
+            stats.gpu_only = stats.gpu_only.saturating_add(1);
+            continue;
+        }
+        let Some(mut pod) = ex.read_ism_component(comp).filter(|p| {
+            p.instance_count != 0
+                && is_valid_user_range(p.static_mesh_ptr, 8)
+                && is_valid_user_range(
+                    p.instance_data_ptr,
+                    p.instance_count as usize * CLIENT_98_15_LAYOUT.ism_instance_stride,
+                )
+        }) else {
+            continue;
+        };
+        if diag.translated_origin.iter().all(|v| v.is_finite()) && diag.translated_origin.iter().any(|&v| v.abs() > 1.0)
+        {
+            for k in 0..3 {
+                pod.transform.translation_xyz[k] += diag.translated_origin[k];
+            }
+            stats.translated = stats.translated.saturating_add(1);
+        }
+        stats.total_inst = stats.total_inst.saturating_add(pod.instance_count);
+        stats.added = stats.added.saturating_add(1);
+        out.push(pod);
+    }
+    (out, stats)
 }
 
 /// Weightmap mask selector for a clutter scatter rule.

@@ -89,8 +89,12 @@ pub fn recommended_clutter_proj_ratio_sq(mesh_radius_cm: f32, end_cull_cm: f32) 
     if mesh_radius_cm <= 0.0 || !mesh_radius_cm.is_finite() {
         return 0.0110 * 0.0110;
     }
+    // Stage V3.3: honor `end_cull_cm` up to the host clutter floor (150 m,
+    // `HOST_CLUTTER_END_CULL_FLOOR_CM`) instead of clamping at 80 m — the old
+    // 8_000 cm cap projected 669 shoreline pebbles at 60-150 m out of draw
+    // range (`warning[W004]`) even after the host floor was raised to 150 m.
     let end = if end_cull_cm > 500.0 && end_cull_cm.is_finite() {
-        end_cull_cm.min(8_000.0)
+        end_cull_cm.min(15_000.0)
     } else {
         3_500.0
     };

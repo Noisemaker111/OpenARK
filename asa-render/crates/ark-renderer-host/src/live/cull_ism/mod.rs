@@ -19,6 +19,9 @@ use rayon::prelude::*;
 use ark_simd::aligned::{has_avx2_fma, AlignedBuf};
 use ark_simd::frustum::{mask_word_count, AabbSoa, CullFilterParams, FrustumPlanes6};
 use ark_ue_bridge::host_abi::CameraSnapshot;
+use ark_ue_bridge::live_mesh::landscape::clutter::{
+    landscape_proxy_ptrs_for_tiles, read_landscape_foliage_hism_batches, LandscapeFoliageHismStats,
+};
 use ark_ue_bridge::live_mesh::landscape::recommended_clutter_proj_ratio_sq;
 use ark_ue_bridge::live_mesh::{read_ism_batch, read_ism_cull_distances, read_override_materials};
 use ark_ue_bridge::RawProcessMemory;
@@ -103,11 +106,18 @@ pub(super) fn compute_ism_batch_cull_policy(
     end_cull_distance_cm: f32,
     is_underwater_prop: bool,
     is_ground_clutter: bool,
+    is_landscape_foliage: bool,
 ) -> (f32, f32, f32) {
     let min_rad = meta_radius_cm.min(max_inst_rad_cm);
+    // Stage V3.3: real `ALandscapeProxy::FoliageComponents` HISM batches are
+    // ground clutter by construction (beach pebbles, driftwood, shells) even
+    // when the mesh name matches no clutter heuristic — otherwise a 15 cm
+    // pebble (`r/d = 0.0083` at 18 m) dies under the coarse `0.011^2` gate
+    // beyond `ISM_PROJ_MIN_DIST_SQ` (~11 m). Foliage batches get the same
+    // `< 45 m` near-protection as named clutter.
     let is_small_clutter = !is_underwater_prop
         && ((min_rad > 0.0 && min_rad < CLUTTER_SMALL_RADIUS_CM)
-            || (is_ground_clutter && meta_radius_cm <= CLUTTER_NAMED_MAX_RADIUS_CM));
+            || ((is_ground_clutter || is_landscape_foliage) && meta_radius_cm <= CLUTTER_NAMED_MAX_RADIUS_CM));
 
     let effective_cull_dist = if is_underwater_prop {
         if end_cull_distance_cm > 100.0 {

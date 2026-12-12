@@ -278,6 +278,9 @@ pub struct LiveState {
     vt_textures_decoded: u32,
     ism_batches_vec: Vec<CachedIsmBatch>,
     ism_batch_map: HashMap<u64, usize>,
+    /// Real `ALandscapeProxy::FoliageComponents` HISM batches glued in by
+    /// `sync_ism_index` (Stage V3.3), deduplicated against actor-discovered `ism`.
+    landscape_foliage_ism: Vec<InstancedStaticMeshBatchPod>,
     ism_index: IsmSceneIndex,
     static_index: StaticSceneIndex,
     landscape_tiles: HashMap<u64, Option<CachedLandscapeTile>>,
@@ -367,6 +370,7 @@ impl LiveState {
             vt_textures_decoded: 0,
             ism_batches_vec: Vec::new(),
             ism_batch_map: HashMap::new(),
+            landscape_foliage_ism: Vec::new(),
             ism_index: IsmSceneIndex::default(),
             static_index: StaticSceneIndex::default(),
             landscape_tiles: HashMap::new(),
@@ -421,6 +425,7 @@ impl LiveState {
         self.vt_textures_decoded = 0;
         self.ism_batches_vec.clear();
         self.ism_batch_map.clear();
+        self.landscape_foliage_ism.clear();
         self.ism_index = IsmSceneIndex::default();
         self.static_index = StaticSceneIndex::default();
         self.scene_dirty = true;
