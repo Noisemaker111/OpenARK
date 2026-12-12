@@ -325,7 +325,7 @@ impl LiveBackend {
             // 2A-terrain: ALandscape vertex-only (weightmap uniforms bound for vs_terrain).
             if !packet.landscape_draws.is_empty() {
                 if cache.should_set_pipeline(PIPE_ZPREPASS_TERRAIN) {
-                    prepass.set_pipeline(&self.depth_prepass_terrain_pipeline);
+                    prepass.set_pipeline(&self.pipes.depth_prepass_terrain_pipeline);
                 }
                 for tile in &packet.landscape_draws {
                     let Some(mesh) = self.meshes.get(&tile.mesh_key) else {
@@ -345,7 +345,7 @@ impl LiveBackend {
 
             // 2A-mesh: opaque static/ISM only (`!alpha_masked && !shadow_only` mirrors 2B).
             if cache.should_set_pipeline(PIPE_ZPREPASS_MESH) {
-                prepass.set_pipeline(&self.depth_prepass_mesh_pipeline);
+                prepass.set_pipeline(&self.pipes.depth_prepass_mesh_pipeline);
             }
             for draw in &packet.draws {
                 if draw.alpha_masked || draw.shadow_only {
@@ -410,7 +410,7 @@ impl LiveBackend {
         // 2B-terrain: Live ALandscape terrain first (depth-tested, no depth write — Early-Z)
         if !packet.landscape_draws.is_empty() {
             if cache.should_set_pipeline(PIPE_TERRAIN) {
-                pass.set_pipeline(&self.terrain_pipeline);
+                pass.set_pipeline(&self.pipes.terrain_pipeline);
             }
             for tile in &packet.landscape_draws {
                 let Some(mesh) = self.meshes.get(&tile.mesh_key) else {
@@ -430,7 +430,7 @@ impl LiveBackend {
 
         // 2B-opaque: Opaque textured PBR meshes (skip shadow-only behind-camera casters!)
         if cache.should_set_pipeline(PIPE_MESH_OPAQUE) {
-            pass.set_pipeline(&self.mesh_opaque_pipeline);
+            pass.set_pipeline(&self.pipes.mesh_opaque_pipeline);
         }
         for draw in &packet.draws {
             if draw.alpha_masked || draw.shadow_only {
@@ -452,7 +452,7 @@ impl LiveBackend {
 
         // 2B-masked: Alpha-tested foliage cutout PBR meshes (zero-discard `fs_main_opaque`, exact `Equal` vs 2A-masked, no depth write)
         if cache.should_set_pipeline(PIPE_MESH_MASKED) {
-            pass.set_pipeline(&self.mesh_masked_pipeline);
+            pass.set_pipeline(&self.pipes.mesh_masked_pipeline);
         }
         for draw in &packet.draws {
             if !draw.alpha_masked || draw.shadow_only {
@@ -475,7 +475,7 @@ impl LiveBackend {
         // 2B-skinned: GPU-skinned skeletal PBR meshes (animated dinos + 1P arms!)
         if !packet.skinned_draws.is_empty() {
             if cache.should_set_pipeline(PIPE_MESH_SKINNED) {
-                pass.set_pipeline(&self.mesh_skinned_pipeline);
+                pass.set_pipeline(&self.pipes.mesh_skinned_pipeline);
             }
             pass.set_bind_group(0, &self.frame_bind_group, &[]);
             pass.set_bind_group(2, &self.bone_bind_group, &[]);
@@ -528,7 +528,7 @@ impl LiveBackend {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        sky_pass.set_pipeline(&self.sky_pipeline);
+        sky_pass.set_pipeline(&self.pipes.sky_pipeline);
         sky_pass.set_bind_group(0, &self.frame_bind_group, &[]);
         sky_pass.draw(0..3, 0..1);
         saved_total

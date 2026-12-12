@@ -134,10 +134,6 @@ fn has_token(tokens: &[String], target: &str) -> bool {
     tokens.iter().any(|t| t == target)
 }
 
-fn has_any_token(tokens: &[String], targets: &[&str]) -> bool {
-    tokens.iter().any(|t| targets.iter().any(|w| t == w))
-}
-
 /// Matches a word against token prefixes/suffixes so single-token compound UE parameter
 /// names (`rockcolor`, `colortint`, `tint01`, `glowtint`) resolve like their CamelCase forms.
 fn token_affix_match(tokens: &[String], word: &str) -> bool {
@@ -146,8 +142,9 @@ fn token_affix_match(tokens: &[String], word: &str) -> bool {
         .any(|t| t == word || t.starts_with(word) || t.ends_with(word))
 }
 
-fn has_any_affix(tokens: &[String], targets: &[&str]) -> bool {
-    targets.iter().any(|w| token_affix_match(tokens, w))
+/// [`token_affix_match`] over a space-separated word set.
+fn has_any_affix_str(tokens: &[String], words: &str) -> bool {
+    words.split_whitespace().any(|w| token_affix_match(tokens, w))
 }
 
 /// [`token_affix_match`] plus adjacent-token concatenation, so split-camel names such as
@@ -162,8 +159,9 @@ fn tok_word_match(tokens: &[String], word: &str) -> bool {
     })
 }
 
-fn has_any_word_match(tokens: &[String], targets: &[&str]) -> bool {
-    targets.iter().any(|w| tok_word_match(tokens, w))
+/// [`tok_word_match`] over a space-separated word set.
+fn has_any_word_str(tokens: &[String], words: &str) -> bool {
+    words.split_whitespace().any(|w| tok_word_match(tokens, w))
 }
 
 fn has_prefix_token(tokens: &[String], prefixes: &[&str]) -> bool {
@@ -188,36 +186,19 @@ fn is_placeholder_texture(asset_tokens: &[String], asset_lower: &str) -> bool {
         return false;
     }
     let body = strip_asset_prefix(asset_tokens);
-    if has_any_token(
-        body,
-        &[
-            "checker",
-            "checkerboard",
-            "debug",
-            "grid",
-            "flatnormal",
-            "defaultnormal",
-            "defaultdiffuse",
-            "defaulttexture",
-            "defaultmask",
-            "placeholder",
-        ],
-    ) {
+    if has_any_str(body, "checker checkerboard debug grid flatnormal defaultnormal defaultdiffuse defaulttexture defaultmask placeholder") {
         return true;
     }
     if has_token(body, "default")
         && (body.len() <= 2
-            || has_any_token(
+            || has_any_str(
                 body,
-                &[
-                    "bc", "d", "n", "nrm", "normal", "orm", "ord", "diffuse", "albedo", "color", "emissive", "mask",
-                    "white", "black", "gray", "grey", "texture", "tex",
-                ],
+                "bc d n nrm normal orm ord diffuse albedo color emissive mask white black gray grey texture tex",
             ))
     {
         return true;
     }
-    if has_token(body, "flat") && has_any_token(body, &["n", "nrm", "norm", "normal"]) {
+    if has_token(body, "flat") && has_any_str(body, "n nrm norm normal") {
         return true;
     }
     if (body == ["white", "d"] || body == ["black", "d"] || body == ["white"] || body == ["black"])
@@ -229,11 +210,9 @@ fn is_placeholder_texture(asset_tokens: &[String], asset_lower: &str) -> bool {
 }
 
 fn is_detail_or_secondary(tokens: &[String]) -> bool {
-    has_any_token(
+    has_any_str(
         tokens,
-        &[
-            "detail", "micro", "macro", "fine", "layer2", "layer3", "overlay", "blend", "snow", "moss", "scratch",
-        ],
+        "detail micro macro fine layer2 layer3 overlay blend snow moss scratch",
     )
 }
 
@@ -248,19 +227,19 @@ pub fn detect_orm_swizzle(
     compression: TextureCompression,
 ) -> OrmChannelSwizzle {
     let check_tokens = |toks: &[String]| -> Option<OrmChannelSwizzle> {
-        if has_any_token(toks, &["ord"]) {
+        if has_any_str(toks, "ord") {
             return Some(OrmChannelSwizzle::Ord);
         }
-        if has_any_token(toks, &["mra", "mrao"]) {
+        if has_any_str(toks, "mra mrao") {
             return Some(OrmChannelSwizzle::Mrao);
         }
-        if has_any_token(toks, &["rma", "rmo"]) {
+        if has_any_str(toks, "rma rmo") {
             return Some(OrmChannelSwizzle::Rmo);
         }
-        if has_any_token(toks, &["srm"]) {
+        if has_any_str(toks, "srm") {
             return Some(OrmChannelSwizzle::Srm);
         }
-        if has_any_token(toks, &["orm", "arm", "ormh"]) {
+        if has_any_str(toks, "orm arm ormh") {
             return Some(OrmChannelSwizzle::Orm);
         }
 
@@ -290,12 +269,11 @@ pub fn detect_orm_swizzle(
     }
 
     let is_single = pixel_format.is_single_channel() || compression == TextureCompression::Grayscale;
-    let rough_hit = has_any_token(param_tokens, &["r", "rough", "roughness"])
-        || has_any_token(asset_tokens, &["r", "rough", "roughness"]);
-    let metal_hit = has_any_token(param_tokens, &["m", "metal", "metallic", "metalness"])
-        || has_any_token(asset_tokens, &["m", "metal", "metallic", "metalness"]);
-    let ao_hit = has_any_token(param_tokens, &["ao", "occ", "occlusion", "ambient"])
-        || has_any_token(asset_tokens, &["ao", "occ", "occlusion", "ambient"]);
+    let rough_hit = has_any_str(param_tokens, "r rough roughness") || has_any_str(asset_tokens, "r rough roughness");
+    let metal_hit = has_any_str(param_tokens, "m metal metallic metalness")
+        || has_any_str(asset_tokens, "m metal metallic metalness");
+    let ao_hit =
+        has_any_str(param_tokens, "ao occ occlusion ambient") || has_any_str(asset_tokens, "ao occ occlusion ambient");
 
     if is_single || (rough_hit as u8 + metal_hit as u8 + ao_hit as u8) == 1 {
         if rough_hit && !metal_hit && !ao_hit {
@@ -315,6 +293,17 @@ pub fn detect_orm_swizzle(
     OrmChannelSwizzle::Orm
 }
 
+/// [`has_any_token`] over a space-separated token set (`"normal norm nrm"`).
+/// Token sets below are stored this way so each role's keyword list is one line
+/// instead of a 20-50 line array literal; membership semantics are identical.
+fn has_any_str(tokens: &[String], words: &str) -> bool {
+    words.split_whitespace().any(|w| has_token(tokens, w))
+}
+
+fn reject_hit(p_toks: &[String], a_body: &[String], reject: &str) -> bool {
+    has_any_str(p_toks, reject) || has_any_str(a_body, reject)
+}
+
 fn score_albedo(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32 {
     if slot.pixel_format.is_bc5_normal()
         || slot.pixel_format.is_single_channel()
@@ -325,84 +314,13 @@ fn score_albedo(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32
         return -200;
     }
     let a_body = strip_asset_prefix(a_toks);
-    const REJECT: &[&str] = &[
-        "normal",
-        "norm",
-        "nrm",
-        "nor",
-        "nm",
-        "bump",
-        "rough",
-        "roughness",
-        "metal",
-        "metallic",
-        "metalness",
-        "spec",
-        "specular",
-        "orm",
-        "ord",
-        "arm",
-        "mra",
-        "mrao",
-        "rma",
-        "rmo",
-        "srm",
-        "ao",
-        "occ",
-        "occlusion",
-        "ambient",
-        "mask",
-        "msk",
-        "noise",
-        "lut",
-        "flow",
-        "height",
-        "disp",
-        "displacement",
-        "emissive",
-        "emission",
-        "glow",
-        "illum",
-        "selfillum",
-        "opacity",
-        "alpha",
-        "cutout",
-        "subsurface",
-        "sss",
-        "backlight",
-        "translucency",
-        "transmission",
-        "fuzz",
-        "cavity",
-        "wind",
-        "sdf",
-        "splat",
-        "weight",
-        "packed",
-        "wetness",
-        "puddle",
-        "rain",
-    ];
-    if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
+    const REJECT: &str = "normal norm nrm nor nm bump rough roughness metal metallic metalness spec specular orm ord arm mra mrao rma rmo srm ao occ occlusion ambient mask msk noise lut flow height disp displacement emissive emission glow illum selfillum opacity alpha cutout subsurface sss backlight translucency transmission fuzz cavity wind sdf splat weight packed wetness puddle rain";
+    if reject_hit(p_toks, a_body, REJECT) {
         return -120;
     }
 
-    let explicit_albedo_param = has_any_token(
-        p_toks,
-        &[
-            "basecolor",
-            "albedo",
-            "alb",
-            "diffuse",
-            "diff",
-            "d",
-            "bc",
-            "c",
-            "col",
-            "color",
-            "maintex",
-        ],
-    ) || (has_token(p_toks, "base") && has_token(p_toks, "color"));
+    let explicit_albedo_param = has_any_str(p_toks, "basecolor albedo alb diffuse diff d bc c col color maintex")
+        || (has_token(p_toks, "base") && has_token(p_toks, "color"));
 
     let last_asset = a_body.last().map(String::as_str).unwrap_or("");
     if matches!(last_asset, "n" | "r" | "m" | "s" | "e" | "h" | "ss" | "em" | "emi")
@@ -420,26 +338,20 @@ fn score_albedo(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32
     if slot.pixel_format.is_color_capable() {
         score += 10;
     }
-
     if explicit_albedo_param {
         score += 95;
     }
-    if has_any_token(
-        a_body,
-        &["basecolor", "albedo", "alb", "diffuse", "diff", "col", "color"],
-    ) || (has_token(a_body, "base") && has_token(a_body, "color"))
+    if has_any_str(a_body, "basecolor albedo alb diffuse diff col color")
+        || (has_token(a_body, "base") && has_token(a_body, "color"))
     {
         score += 60;
     }
     if matches!(last_asset, "d" | "bc" | "c" | "alb" | "diff" | "col" | "albedo") {
         score += 55;
     }
-    if has_any_token(
+    if has_any_str(
         p_toks,
-        &[
-            "foliage", "leaf", "frond", "bark", "rock", "cliff", "stone", "sand", "terrain", "skin", "crystal",
-            "brass", "reef", "basalt",
-        ],
+        "foliage leaf frond bark rock cliff stone sand terrain skin crystal brass reef basalt",
     ) {
         score += 20;
     }
@@ -457,37 +369,8 @@ fn score_normal_common(slot: &TextureSlot, p_toks: &[String], a_toks: &[String],
         return -150;
     }
     let a_body = strip_asset_prefix(a_toks);
-    const REJECT: &[&str] = &[
-        "basecolor",
-        "albedo",
-        "alb",
-        "diffuse",
-        "diff",
-        "orm",
-        "ord",
-        "arm",
-        "mra",
-        "mrao",
-        "rma",
-        "rmo",
-        "srm",
-        "rough",
-        "roughness",
-        "metal",
-        "metallic",
-        "emissive",
-        "emission",
-        "glow",
-        "opacity",
-        "alpha",
-        "subsurface",
-        "sss",
-        "backlight",
-        "splat",
-        "weight",
-        "lut",
-    ];
-    if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
+    const REJECT: &str = "basecolor albedo alb diffuse diff orm ord arm mra mrao rma rmo srm rough roughness metal metallic emissive emission glow opacity alpha subsurface sss backlight splat weight lut";
+    if reject_hit(p_toks, a_body, REJECT) {
         return -140;
     }
 
@@ -507,11 +390,11 @@ fn score_normal_common(slot: &TextureSlot, p_toks: &[String], a_toks: &[String],
         score += 15;
     }
 
-    const NORMAL_KW: &[&str] = &["normal", "norm", "nrm", "nor", "nm", "bump", "normalmap"];
-    if has_any_token(p_toks, NORMAL_KW) || has_token(p_toks, "n") {
+    const NORMAL_KW: &str = "normal norm nrm nor nm bump normalmap";
+    if has_any_str(p_toks, NORMAL_KW) || has_token(p_toks, "n") {
         score += 85;
     }
-    if has_any_token(a_body, NORMAL_KW) {
+    if has_any_str(a_body, NORMAL_KW) {
         score += 65;
     }
     let last_asset = a_body.last().map(String::as_str).unwrap_or("");
@@ -539,32 +422,8 @@ fn score_orm(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> (i32, 
         return (-180, swizzle);
     }
 
-    const REJECT: &[&str] = &[
-        "normal",
-        "norm",
-        "nrm",
-        "nor",
-        "nm",
-        "bump",
-        "basecolor",
-        "albedo",
-        "alb",
-        "diffuse",
-        "diff",
-        "emissive",
-        "emission",
-        "glow",
-        "subsurface",
-        "sss",
-        "backlight",
-        "opacity",
-        "alpha",
-        "cutout",
-        "splat",
-        "weight",
-        "lut",
-    ];
-    if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
+    const REJECT: &str = "normal norm nrm nor nm bump basecolor albedo alb diffuse diff emissive emission glow subsurface sss backlight opacity alpha cutout splat weight lut";
+    if reject_hit(p_toks, a_body, REJECT) {
         return (-140, swizzle);
     }
 
@@ -576,27 +435,10 @@ fn score_orm(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> (i32, 
         score += 15;
     }
 
-    const ORM_KW: &[&str] = &[
-        "orm",
-        "ord",
-        "arm",
-        "mra",
-        "mrao",
-        "rma",
-        "rmo",
-        "srm",
-        "rough",
-        "roughness",
-        "metal",
-        "metallic",
-        "metalness",
-        "ao",
-        "occ",
-        "occlusion",
-        "packed",
-    ];
+    const ORM_KW: &str =
+        "orm ord arm mra mrao rma rmo srm rough roughness metal metallic metalness ao occ occlusion packed";
     let mut keyword_hits = 0;
-    for kw in ORM_KW {
+    for kw in ORM_KW.split_whitespace() {
         if has_token(p_toks, kw) {
             score += 75;
             keyword_hits += 1;
@@ -626,55 +468,66 @@ fn score_orm(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> (i32, 
     (score, swizzle)
 }
 
-fn score_emissive(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32 {
+/// Data-driven spec for the three keyword roles with the shared skeleton
+/// (format guard `-180`, token reject `-120`, param/asset keyword bonuses,
+/// last-token bonus). Role-specific extras are fields (`extra_param_token`,
+/// `mask_bonus` for alpha, `last_requires_positive` for alpha) plus the small
+/// post-bonus closures in the wrappers below.
+struct RoleSpec {
+    reject: &'static str,
+    kw: &'static str,
+    last: &'static str,
+    param_bonus: i32,
+    asset_bonus: i32,
+    last_bonus: i32,
+    extra_param_token: Option<&'static str>,
+    mask_bonus: bool,
+    last_requires_positive: bool,
+}
+
+fn score_role(slot: &TextureSlot, p_toks: &[String], a_toks: &[String], spec: &RoleSpec) -> i32 {
     if slot.pixel_format.is_bc5_normal() || slot.compression.is_normal() {
         return -180;
     }
     let a_body = strip_asset_prefix(a_toks);
-    const REJECT: &[&str] = &[
-        "normal",
-        "norm",
-        "nrm",
-        "basecolor",
-        "albedo",
-        "diffuse",
-        "orm",
-        "ord",
-        "mra",
-        "mrao",
-        "rma",
-        "rmo",
-        "rough",
-        "roughness",
-        "metal",
-        "metallic",
-        "opacity",
-        "alpha",
-    ];
-    if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
+    if reject_hit(p_toks, a_body, spec.reject) {
         return -120;
     }
     let mut score = 0;
-    const KW: &[&str] = &[
-        "emissive",
-        "emission",
-        "glow",
-        "selfillum",
-        "illum",
-        "emi",
-        "em",
-        "neon",
-    ];
-    if has_any_token(p_toks, KW) || has_token(p_toks, "e") {
-        score += 95;
+    if has_any_str(p_toks, spec.kw) || spec.extra_param_token.is_some_and(|t| has_token(p_toks, t)) {
+        score += spec.param_bonus;
     }
-    if has_any_token(a_body, KW) {
-        score += 75;
+    if has_any_str(a_body, spec.kw) {
+        score += spec.asset_bonus;
+    }
+    if spec.mask_bonus {
+        if has_token(p_toks, "mask") && !has_any_str(p_toks, "color tint layer splat") {
+            score += 55;
+        }
+        if has_token(a_body, "mask") && !has_any_str(a_body, "color tint layer splat") {
+            score += 40;
+        }
     }
     let last_asset = a_body.last().map(String::as_str).unwrap_or("");
-    if matches!(last_asset, "e" | "em" | "emi" | "emissive" | "glow") {
-        score += 65;
+    if spec.last.split_whitespace().any(|t| t == last_asset) && (!spec.last_requires_positive || score > 0) {
+        score += spec.last_bonus;
     }
+    score
+}
+
+fn score_emissive(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32 {
+    const SPEC: RoleSpec = RoleSpec {
+        reject: "normal norm nrm basecolor albedo diffuse orm ord mra mrao rma rmo rough roughness metal metallic opacity alpha",
+        kw: "emissive emission glow selfillum illum emi em neon",
+        last: "e em emi emissive glow",
+        param_bonus: 95,
+        asset_bonus: 75,
+        last_bonus: 65,
+        extra_param_token: Some("e"),
+        mask_bonus: false,
+        last_requires_positive: false,
+    };
+    let score = score_role(slot, p_toks, a_toks, &SPEC);
     if score > 0
         && (slot.pixel_format.is_hdr()
             || matches!(
@@ -682,108 +535,40 @@ fn score_emissive(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i
                 TextureCompression::Hdr | TextureCompression::HdrCompressed
             ))
     {
-        score += 40;
+        score + 40
+    } else {
+        score
     }
-    score
 }
 
 fn score_subsurface(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32 {
-    if slot.pixel_format.is_bc5_normal() || slot.compression.is_normal() {
-        return -180;
-    }
-    let a_body = strip_asset_prefix(a_toks);
-    const REJECT: &[&str] = &[
-        "normal",
-        "norm",
-        "nrm",
-        "orm",
-        "ord",
-        "rough",
-        "roughness",
-        "metal",
-        "metallic",
-        "emissive",
-        "emission",
-        "glow",
-    ];
-    if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
-        return -120;
-    }
-    let mut score = 0;
-    const KW: &[&str] = &[
-        "subsurface",
-        "sss",
-        "ss",
-        "translucency",
-        "transmission",
-        "backlight",
-        "thickness",
-        "fuzz",
-    ];
-    if has_any_token(p_toks, KW) {
-        score += 95;
-    }
-    if has_any_token(a_body, KW) {
-        score += 75;
-    }
-    let last_asset = a_body.last().map(String::as_str).unwrap_or("");
-    if matches!(last_asset, "sss" | "ss" | "subsurface" | "backlight") {
-        score += 60;
-    }
-    score
+    const SPEC: RoleSpec = RoleSpec {
+        reject: "normal norm nrm orm ord rough roughness metal metallic emissive emission glow",
+        kw: "subsurface sss ss translucency transmission backlight thickness fuzz",
+        last: "sss ss subsurface backlight",
+        param_bonus: 95,
+        asset_bonus: 75,
+        last_bonus: 60,
+        extra_param_token: None,
+        mask_bonus: false,
+        last_requires_positive: false,
+    };
+    score_role(slot, p_toks, a_toks, &SPEC)
 }
 
 fn score_alpha_mask(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) -> i32 {
-    if slot.pixel_format.is_bc5_normal() || slot.compression.is_normal() {
-        return -180;
-    }
-    let a_body = strip_asset_prefix(a_toks);
-    const REJECT: &[&str] = &[
-        "normal",
-        "norm",
-        "nrm",
-        "basecolor",
-        "albedo",
-        "diffuse",
-        "orm",
-        "ord",
-        "mra",
-        "mrao",
-        "rma",
-        "rmo",
-        "rough",
-        "roughness",
-        "metal",
-        "metallic",
-        "emissive",
-        "emission",
-        "glow",
-        "wet",
-        "wetness",
-        "rain",
-        "puddle",
-    ];
-    if has_any_token(p_toks, REJECT) || has_any_token(a_body, REJECT) {
-        return -120;
-    }
-    let mut score = 0;
-    const KW: &[&str] = &["opacity", "alpha", "cutout", "clip", "alphamask", "opacitymask"];
-    if has_any_token(p_toks, KW) {
-        score += 95;
-    }
-    if has_any_token(a_body, KW) {
-        score += 75;
-    }
-    if has_token(p_toks, "mask") && !has_any_token(p_toks, &["color", "tint", "layer", "splat"]) {
-        score += 55;
-    }
-    if has_token(a_body, "mask") && !has_any_token(a_body, &["color", "tint", "layer", "splat"]) {
-        score += 40;
-    }
-    let last_asset = a_body.last().map(String::as_str).unwrap_or("");
-    if matches!(last_asset, "opacity" | "alpha" | "mask" | "msk" | "a") && score > 0 {
-        score += 45;
-    }
+    const SPEC: RoleSpec = RoleSpec {
+        reject: "normal norm nrm basecolor albedo diffuse orm ord mra mrao rma rmo rough roughness metal metallic emissive emission glow wet wetness rain puddle",
+        kw: "opacity alpha cutout clip alphamask opacitymask",
+        last: "opacity alpha mask msk a",
+        param_bonus: 95,
+        asset_bonus: 75,
+        last_bonus: 45,
+        extra_param_token: None,
+        mask_bonus: true,
+        last_requires_positive: true,
+    };
+    let score = score_role(slot, p_toks, a_toks, &SPEC);
     if score > 0
         && (slot.pixel_format.is_single_channel()
             || matches!(
@@ -791,9 +576,10 @@ fn score_alpha_mask(slot: &TextureSlot, p_toks: &[String], a_toks: &[String]) ->
                 TextureCompression::Alpha | TextureCompression::Grayscale
             ))
     {
-        score += 40;
+        score + 40
+    } else {
+        score
     }
-    score
 }
 
 fn apply_switch_gate(gates: &mut SwitchGates, name: &str, value: bool) {
@@ -802,54 +588,47 @@ fn apply_switch_gate(gates: &mut SwitchGates, name: &str, value: bool) {
         return;
     }
 
-    if (has_any_token(&toks, &["detail", "micro"]) && has_any_token(&toks, &["normal", "norm", "bump"]))
+    if (has_any_str(&toks, "detail micro") && has_any_str(&toks, "normal norm bump"))
         && gates.use_detail_normal.is_none()
     {
         gates.use_detail_normal = Some(value);
         return;
     }
-    if gates.use_normal.is_none()
-        && has_any_token(&toks, &["normal", "norm", "normalmap"])
-        && !has_any_token(&toks, &["detail", "micro"])
+    if gates.use_normal.is_none() && has_any_str(&toks, "normal norm normalmap") && !has_any_str(&toks, "detail micro")
     {
         gates.use_normal = Some(value);
     }
     if gates.use_orm.is_none()
-        && (has_any_token(&toks, &["orm", "ord", "arm", "mra", "mrao", "rma", "rmo", "packed"])
-            || (has_any_token(&toks, &["use", "enable", "has"]) && has_any_token(&toks, &["roughness", "rough"])))
+        && (has_any_str(&toks, "orm ord arm mra mrao rma rmo packed")
+            || (has_any_str(&toks, "use enable has") && has_any_str(&toks, "roughness rough")))
     {
         gates.use_orm = Some(value);
     }
-    if gates.use_emissive.is_none() && has_any_token(&toks, &["emissive", "emission", "glow", "selfillum"]) {
+    if gates.use_emissive.is_none() && has_any_str(&toks, "emissive emission glow selfillum") {
         gates.use_emissive = Some(value);
     }
-    if gates.use_subsurface.is_none()
-        && has_any_token(
-            &toks,
-            &["subsurface", "sss", "backlight", "translucency", "transmission"],
-        )
-    {
+    if gates.use_subsurface.is_none() && has_any_str(&toks, "subsurface sss backlight translucency transmission") {
         gates.use_subsurface = Some(value);
     }
     if gates.use_color_tint.is_none()
         && toks.iter().any(|t| t.ends_with("tint"))
-        && !has_any_affix(&toks, &["emissive", "glow"])
-        && !has_any_token(&toks, &["sss", "subsurface"])
+        && !has_any_affix_str(&toks, "emissive glow")
+        && !has_any_str(&toks, "sss subsurface")
     {
         gates.use_color_tint = Some(value);
     }
     if gates.use_triplanar.is_none()
         && (has_token(&toks, "triplanar")
-            || (has_token(&toks, "world") && has_any_token(&toks, &["aligned", "align", "proj", "projection"])))
+            || (has_token(&toks, "world") && has_any_str(&toks, "aligned align proj projection")))
     {
         gates.use_triplanar = Some(value);
     }
-    if gates.use_wind.is_none() && has_any_token(&toks, &["wind", "sway", "wpo", "flutter"]) {
+    if gates.use_wind.is_none() && has_any_str(&toks, "wind sway wpo flutter") {
         gates.use_wind = Some(value);
     }
     if gates.use_alpha_mask.is_none()
-        && has_any_token(&toks, &["opacity", "alpha", "cutout"])
-        && has_any_token(&toks, &["mask", "clip", "test", "use", "enable"])
+        && has_any_str(&toks, "opacity alpha cutout")
+        && has_any_str(&toks, "mask clip test use enable")
     {
         gates.use_alpha_mask = Some(value);
     }
@@ -858,7 +637,7 @@ fn apply_switch_gate(gates: &mut SwitchGates, name: &str, value: bool) {
     {
         gates.use_clear_coat = Some(value);
     }
-    if gates.use_wetness.is_none() && has_any_token(&toks, &["wet", "wetness", "rain", "puddle"]) {
+    if gates.use_wetness.is_none() && has_any_str(&toks, "wet wetness rain puddle") {
         gates.use_wetness = Some(value);
     }
 }
@@ -877,26 +656,23 @@ fn classify_vector_param(name: &str) -> Option<(VectorRole, i32)> {
         return None;
     }
 
-    let has_tint_or_color = has_any_affix(&toks, &["tint", "color"]);
+    let has_tint_or_color = has_any_affix_str(&toks, "tint color");
 
-    if has_any_token(
-        &toks,
-        &["subsurface", "sss", "backlight", "translucency", "transmission"],
-    ) || has_any_affix(&toks, &["subsurface", "backlight", "translucency", "transmission"])
+    if has_any_str(&toks, "subsurface sss backlight translucency transmission")
+        || has_any_affix_str(&toks, "subsurface backlight translucency transmission")
     {
         let mut s = 100;
         if has_tint_or_color {
             s += 35;
         }
-        if has_any_word_match(&toks, &["foliage", "leaf", "frond"]) {
+        if has_any_word_str(&toks, "foliage leaf frond") {
             s += 25;
         }
         return Some((VectorRole::SubsurfaceColor, s));
     }
 
-    if (has_any_affix(&toks, &["emissive", "emission", "glow", "neon", "selfillum"])
-        || has_any_token(&toks, &["beam", "core"]))
-        && !has_any_token(&toks, &["uv", "scale", "offset", "speed"])
+    if (has_any_affix_str(&toks, "emissive emission glow neon selfillum") || has_any_str(&toks, "beam core"))
+        && !has_any_str(&toks, "uv scale offset speed")
     {
         let mut s = 100;
         if has_tint_or_color {
@@ -906,55 +682,24 @@ fn classify_vector_param(name: &str) -> Option<(VectorRole, i32)> {
     }
 
     // Hard-reject auxiliary channels that must never become the albedo tint.
-    const AUX_REJECT: &[&str] = &[
-        "shadow",
-        "fresnel",
-        "specular",
-        "fog",
-        "water",
-        "foam",
-        "outline",
-        "rim",
-        "wound",
-        "blood",
-        "burn",
-        "debug",
-        "highlight",
-        "uv",
-        "tiling",
-        "wind",
-        "mask",
-        "channel",
-        "noise",
-        "layer2",
-        "layer3",
-        "detail",
-    ];
-    if has_any_token(&toks, AUX_REJECT) {
+    const AUX_REJECT: &str = "shadow fresnel specular fog water foam outline rim wound blood burn debug highlight uv tiling wind mask channel noise layer2 layer3 detail";
+    if has_any_str(&toks, AUX_REJECT) {
         return None;
     }
 
     // Layer-style tints (wet/snow/moss/dirt) are secondary unless a strong albedo signal
     // (explicit albedo word, or a tint/color word bound to a surface substrate) is present.
-    const SOFT_REJECT: &[&str] = &[
-        "snow", "wet", "puddle", "rain", "scale", "offset", "dirt", "dust", "moss",
-    ];
-    const SUBSTRATE_KW: &[&str] = &[
-        "rock", "sand", "stone", "cliff", "terrain", "ground", "soil", "wood", "bark", "concrete", "marble", "crystal",
-        "coral", "reef", "metal", "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "fern", "bush",
-        "plant", "vine", "shrub", "hedge", "tree", "pine", "kelp", "seaweed", "algae",
-    ];
-    let strong_albedo_signal = has_any_affix(&toks, &["basecolor", "albedo", "diffuse"])
-        || (has_tint_or_color && has_any_word_match(&toks, SUBSTRATE_KW));
-    if has_any_token(&toks, SOFT_REJECT) && !strong_albedo_signal {
+    const SOFT_REJECT: &str = "snow wet puddle rain scale offset dirt dust moss";
+    const SUBSTRATE_KW: &str = "rock sand stone cliff terrain ground soil wood bark concrete marble crystal coral reef metal foliage leaf leaves frond canopy palm grass fern bush plant vine shrub hedge tree pine kelp seaweed algae";
+    let strong_albedo_signal = has_any_affix_str(&toks, "basecolor albedo diffuse")
+        || (has_tint_or_color && has_any_word_str(&toks, SUBSTRATE_KW));
+    if has_any_str(&toks, SOFT_REJECT) && !strong_albedo_signal {
         return None;
     }
 
-    const FOLIAGE_KW: &[&str] = &[
-        "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "plant", "fern", "bush", "seaweed", "algae",
-        "kelp", "moss", "vine", "shrub", "hedge", "tree", "pine",
-    ];
-    if has_any_word_match(&toks, FOLIAGE_KW) && (has_tint_or_color || has_any_affix(&toks, &["albedo", "diffuse"])) {
+    const FOLIAGE_KW: &str =
+        "foliage leaf leaves frond canopy palm grass plant fern bush seaweed algae kelp moss vine shrub hedge tree pine";
+    if has_any_word_str(&toks, FOLIAGE_KW) && (has_tint_or_color || has_any_affix_str(&toks, "albedo diffuse")) {
         let mut s = 125;
         if token_affix_match(&toks, "tint") {
             s += 25;
@@ -962,9 +707,9 @@ fn classify_vector_param(name: &str) -> Option<(VectorRole, i32)> {
         return Some((VectorRole::FoliageTint, s));
     }
 
-    if has_any_affix(&toks, &["basecolor", "albedo", "diffuse", "tint", "color"]) {
+    if has_any_affix_str(&toks, "basecolor albedo diffuse tint color") {
         let mut s = 65;
-        if has_any_affix(&toks, &["basecolor", "albedo", "diffuse"])
+        if has_any_affix_str(&toks, "basecolor albedo diffuse")
             || (has_token(&toks, "base") && has_token(&toks, "color"))
         {
             s += 55;
@@ -1003,6 +748,15 @@ struct ResolvedScalars {
     saw_clear_coat_hint: bool,
 }
 
+/// Sets `out.$field` to the sanitized value on first write when `$cond` holds.
+macro_rules! try_set {
+    ($out:expr, $field:ident, $cond:expr, $val:expr, $lo:expr, $hi:expr, $def:expr) => {
+        if $out.$field.is_none() && $cond {
+            $out.$field = Some(sanitize_f32($val, $lo, $hi, $def));
+        }
+    };
+}
+
 fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     if !raw_val.is_finite() {
         return;
@@ -1013,18 +767,15 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // Detail normal parameters
-    if has_any_token(&toks, &["detail", "micro"]) {
-        if has_any_token(&toks, &["tiling", "tile", "scale", "uv"])
-            && !has_any_token(&toks, &["strength", "intensity", "weight"])
+    if has_any_str(&toks, "detail micro") {
+        if has_any_str(&toks, "tiling tile scale uv")
+            && !has_any_str(&toks, "strength intensity weight")
             && out.detail_normal_scale.is_none()
             && raw_val > 0.0
         {
-            out.detail_normal_scale = Some(sanitize_f32(raw_val, 0.01, 256.0, 8.0));
-        } else if has_any_token(&toks, &["normal", "norm", "bump", "strength", "intensity", "weight"])
-            && out.detail_normal_strength.is_none()
-            && raw_val >= 0.0
-        {
-            out.detail_normal_strength = Some(sanitize_f32(raw_val, 0.0, 2.0, 0.5));
+            try_set!(out, detail_normal_scale, raw_val > 0.0, raw_val, 0.01, 256.0, 8.0);
+        } else if has_any_str(&toks, "normal norm bump strength intensity weight") {
+            try_set!(out, detail_normal_strength, raw_val >= 0.0, raw_val, 0.0, 2.0, 0.5);
         }
         return;
     }
@@ -1032,32 +783,42 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     // Clear coat parameters
     if has_token(&toks, "clearcoat") || (has_token(&toks, "clear") && has_token(&toks, "coat")) {
         out.saw_clear_coat_hint = true;
-        if has_any_token(&toks, &["rough", "roughness"]) {
-            if out.clear_coat_roughness.is_none() && (0.0..=1.0).contains(&raw_val) {
-                out.clear_coat_roughness = Some(sanitize_f32(raw_val, 0.04, 1.0, 0.1));
-            }
-        } else if out.clear_coat.is_none() && (0.0..=1.0).contains(&raw_val) {
-            out.clear_coat = Some(sanitize_f32(raw_val, 0.0, 1.0, 0.65));
+        if has_any_str(&toks, "rough roughness") {
+            try_set!(
+                out,
+                clear_coat_roughness,
+                (0.0..=1.0).contains(&raw_val),
+                raw_val,
+                0.04,
+                1.0,
+                0.1
+            );
+        } else {
+            try_set!(out, clear_coat, (0.0..=1.0).contains(&raw_val), raw_val, 0.0, 1.0, 0.65);
         }
         return;
     }
 
     // Wetness parameters
-    if has_any_token(&toks, &["wet", "wetness", "rain", "puddle"]) {
+    if has_any_str(&toks, "wet wetness rain puddle") {
         out.saw_wetness_hint = true;
-        if out.wetness_response.is_none() && (0.0..=2.0).contains(&raw_val) {
-            out.wetness_response = Some(sanitize_f32(raw_val, 0.0, 1.0, 0.65));
-        }
+        try_set!(
+            out,
+            wetness_response,
+            (0.0..=2.0).contains(&raw_val),
+            raw_val,
+            0.0,
+            1.0,
+            0.65
+        );
         return;
     }
 
     // World-aligned triplanar scale (handles `WorldScale_CM`, `TriplanarScale`, `WorldAlignedSize`, etc.)
-    if has_token(&toks, "triplanar")
-        || (has_token(&toks, "world") && has_any_token(&toks, &["scale", "size", "tiling", "aligned"]))
-    {
+    if has_token(&toks, "triplanar") || (has_token(&toks, "world") && has_any_str(&toks, "scale size tiling aligned")) {
         out.saw_triplanar_hint = true;
         if out.triplanar_world_scale.is_none() && raw_val > 0.0 {
-            let is_cm = has_any_token(&toks, &["cm", "centimeter", "centimeters"]) || raw_val > 10.0;
+            let is_cm = has_any_str(&toks, "cm centimeter centimeters") || raw_val > 10.0;
             let uv_per_meter = if is_cm { 100.0 / raw_val } else { raw_val };
             out.triplanar_world_scale = Some(sanitize_f32(uv_per_meter, 0.0001, 100.0, 0.5));
         }
@@ -1065,115 +826,93 @@ fn apply_scalar_semantic(out: &mut ResolvedScalars, name: &str, raw_val: f32) {
     }
 
     // Wind / WPO foliage sway parameters
-    if has_any_token(&toks, &["wind", "sway", "wpo", "flutter"]) {
+    if has_any_str(&toks, "wind sway wpo flutter") {
         out.saw_wind_hint = true;
-        if out.wind_wpo_strength.is_none() && raw_val >= 0.0 {
-            out.wind_wpo_strength = Some(sanitize_f32(raw_val, 0.0, 4.0, 0.2));
-        }
+        try_set!(out, wind_wpo_strength, raw_val >= 0.0, raw_val, 0.0, 4.0, 0.2);
         return;
     }
 
     // Emissive intensity / HDR boost
-    if has_any_token(&toks, &["emissive", "emission", "glow", "hdr", "selfillum", "neon"])
-        && (has_any_token(
-            &toks,
-            &[
-                "intensity",
-                "strength",
-                "power",
-                "mult",
-                "multiplier",
-                "boost",
-                "scale",
-                "factor",
-            ],
-        ) || toks.len() == 1)
+    if has_any_str(&toks, "emissive emission glow hdr selfillum neon")
+        && (has_any_str(&toks, "intensity strength power mult multiplier boost scale factor") || toks.len() == 1)
     {
-        if out.emissive_intensity.is_none() && raw_val >= 0.0 {
-            out.emissive_intensity = Some(sanitize_f32(raw_val, 0.0, 64.0, 1.0));
-        }
+        try_set!(out, emissive_intensity, raw_val >= 0.0, raw_val, 0.0, 64.0, 1.0);
         return;
     }
 
     // Subsurface / backlight strength
-    if has_any_token(
-        &toks,
-        &["subsurface", "sss", "backlight", "translucency", "transmission"],
-    ) && !has_any_token(&toks, &["color", "tint"])
-    {
-        if out.subsurface_strength.is_none() && raw_val >= 0.0 {
-            out.subsurface_strength = Some(sanitize_f32(raw_val, 0.0, 4.0, 0.5));
-        }
+    if has_any_str(&toks, "subsurface sss backlight translucency transmission") && !has_any_str(&toks, "color tint") {
+        try_set!(out, subsurface_strength, raw_val >= 0.0, raw_val, 0.0, 4.0, 0.5);
         return;
     }
 
     // Normal strength
-    if has_any_token(&toks, &["normal", "norm", "bump"])
-        && has_any_token(&toks, &["intensity", "strength", "scale", "power", "factor"])
-    {
-        if out.normal_strength.is_none() && raw_val >= 0.0 {
-            out.normal_strength = Some(sanitize_f32(raw_val, 0.0, 4.0, 1.0));
-        }
+    if has_any_str(&toks, "normal norm bump") && has_any_str(&toks, "intensity strength scale power factor") {
+        try_set!(out, normal_strength, raw_val >= 0.0, raw_val, 0.0, 4.0, 1.0);
         return;
     }
 
     // Alpha / Opacity mask clip
-    if (has_any_token(&toks, &["opacity", "alpha", "mask", "cutout"])
-        && has_any_token(&toks, &["clip", "cutoff", "threshold", "opacity"]))
+    if (has_any_str(&toks, "opacity alpha mask cutout") && has_any_str(&toks, "clip cutoff threshold opacity"))
         || (toks.last().map(String::as_str) == Some("opacity") && !has_token(&toks, "subsurface"))
     {
-        if out.opacity_mask_clip.is_none() && (0.01..=0.99).contains(&raw_val) {
-            out.opacity_mask_clip = Some(sanitize_f32(raw_val, 0.01, 0.99, 0.333));
-        }
+        try_set!(
+            out,
+            opacity_mask_clip,
+            (0.01..=0.99).contains(&raw_val),
+            raw_val,
+            0.01,
+            0.99,
+            0.333
+        );
         return;
     }
 
     // Roughness (direct or min/max)
-    if (has_token(&toks, "rough") || token_affix_match(&toks, "roughness"))
-        && !has_any_token(&toks, &["layer2", "layer3"])
-    {
+    if (has_token(&toks, "rough") || token_affix_match(&toks, "roughness")) && !has_any_str(&toks, "layer2 layer3") {
         if has_token(&toks, "min") {
-            if out.roughness_min.is_none() && (0.0..=1.0).contains(&raw_val) {
-                out.roughness_min = Some(sanitize_f32(raw_val, 0.04, 1.0, 0.2));
-            }
+            try_set!(
+                out,
+                roughness_min,
+                (0.0..=1.0).contains(&raw_val),
+                raw_val,
+                0.04,
+                1.0,
+                0.2
+            );
         } else if has_token(&toks, "max") {
-            if out.roughness_max.is_none() && (0.0..=1.0).contains(&raw_val) {
-                out.roughness_max = Some(sanitize_f32(raw_val, 0.04, 1.0, 0.9));
-            }
-        } else if out.roughness.is_none()
-            && (0.0..=1.0).contains(&raw_val)
-            && !has_any_token(&toks, &["contrast", "bias"])
-        {
-            out.roughness = Some(sanitize_f32(raw_val, 0.04, 1.0, 0.8));
+            try_set!(
+                out,
+                roughness_max,
+                (0.0..=1.0).contains(&raw_val),
+                raw_val,
+                0.04,
+                1.0,
+                0.9
+            );
+        } else if !has_any_str(&toks, "contrast bias") {
+            try_set!(out, roughness, (0.0..=1.0).contains(&raw_val), raw_val, 0.04, 1.0, 0.8);
         }
         return;
     }
 
     // Metallic
     if (has_token(&toks, "metal") || token_affix_match(&toks, "metallic") || token_affix_match(&toks, "metalness"))
-        && !has_any_token(&toks, &["layer2", "layer3"])
+        && !has_any_str(&toks, "layer2 layer3")
     {
-        if out.metallic.is_none() && (0.0..=1.0).contains(&raw_val) {
-            out.metallic = Some(sanitize_f32(raw_val, 0.0, 1.0, 0.0));
-        }
+        try_set!(out, metallic, (0.0..=1.0).contains(&raw_val), raw_val, 0.0, 1.0, 0.0);
         return;
     }
 
     // AO
-    if (has_token(&toks, "ao") || token_affix_match(&toks, "occlusion")) && !has_any_token(&toks, &["layer2", "layer3"])
-    {
-        if out.ao.is_none() && (0.0..=1.0).contains(&raw_val) {
-            out.ao = Some(sanitize_f32(raw_val, 0.0, 1.0, 1.0));
-        }
+    if (has_token(&toks, "ao") || token_affix_match(&toks, "occlusion")) && !has_any_str(&toks, "layer2 layer3") {
+        try_set!(out, ao, (0.0..=1.0).contains(&raw_val), raw_val, 0.0, 1.0, 1.0);
         return;
     }
 
     // Base UV tiling
-    if has_any_token(&toks, &["tiling", "uvtiling", "uvscale"]) || (has_token(&toks, "uv") && has_token(&toks, "scale"))
-    {
-        if out.uv_tiling_scale.is_none() && raw_val > 0.0 {
-            out.uv_tiling_scale = Some(sanitize_f32(raw_val, 0.01, 256.0, 1.0));
-        }
+    if has_any_str(&toks, "tiling uvtiling uvscale") || (has_token(&toks, "uv") && has_token(&toks, "scale")) {
+        try_set!(out, uv_tiling_scale, raw_val > 0.0, raw_val, 0.01, 256.0, 1.0);
     }
 }
 
@@ -1187,35 +926,46 @@ fn collect_name_tokens(snapshot: &RawUeMaterialSnapshot) -> Vec<String> {
 
 fn has_foliage_semantics(name_tokens: &[String], snapshot: &RawUeMaterialSnapshot) -> bool {
     snapshot.shading_model == UeShadingModel::TwoSidedFoliage
-        || has_any_token(
-            name_tokens,
-            &[
-                "foliage", "leaf", "leaves", "frond", "canopy", "palm", "grass", "fern", "bush",
-                "vine", "shrub", "hedge", "tree", "pine", "kelp", "seaweed", "algae", "moss",
-            ],
-        )
+        || has_any_str(name_tokens, "foliage leaf leaves frond canopy palm grass fern bush vine shrub hedge tree pine kelp seaweed algae moss")
         // Split-camel names (`MI_SeaWeed07` -> `sea` + `weed07`) and compound tokens.
-        || has_any_word_match(
-            name_tokens,
-            &["foliage", "canopy", "seaweed", "leaves", "algae", "shrub", "hedge"],
-        )
+        || has_any_word_str(name_tokens, "foliage canopy seaweed leaves algae shrub hedge")
 }
 
 fn has_triplanar_semantics(name_tokens: &[String]) -> bool {
     has_token(name_tokens, "triplanar")
-        || (has_token(name_tokens, "world") && has_any_token(name_tokens, &["aligned", "align"]))
-        || (has_any_token(name_tokens, &["cliff", "megastructure", "basalt", "cave"])
+        || (has_token(name_tokens, "world") && has_any_str(name_tokens, "aligned align"))
+        || (has_any_str(name_tokens, "cliff megastructure basalt cave")
             && has_prefix_token(name_tokens, &["world", "tri"]))
 }
 
 fn has_wetness_semantics(name_tokens: &[String], snapshot: &RawUeMaterialSnapshot) -> bool {
     snapshot.shading_model == UeShadingModel::Water
-        || has_any_token(
+        || has_any_str(
             name_tokens,
-            &[
-                "wet", "wetness", "rain", "puddle", "shore", "beach", "swamp", "water", "coral", "reef",
-            ],
+            "wet wetness rain puddle shore beach swamp water coral reef",
         )
+}
+
+/// Sorts parent-chain entries by `(chain_depth, lowercase name)` (child shadows parent).
+fn sort_shadow<T>(items: &mut [T], depth: impl Fn(&T) -> u8, name: impl Fn(&T) -> &str) {
+    items.sort_by(|a, b| {
+        depth(a)
+            .cmp(&depth(b))
+            .then_with(|| name(a).to_ascii_lowercase().cmp(&name(b).to_ascii_lowercase()))
+    });
+}
+
+/// Keeps the first entry per `key` (input must already be in shadow order). With
+/// `skip_empty`, empty keys are always kept (untyped default textures).
+fn dedup_shadow<T>(items: Vec<T>, key: impl Fn(&T) -> String, skip_empty: bool) -> Vec<T> {
+    let mut seen: HashSet<String> = HashSet::new();
+    items
+        .into_iter()
+        .filter(|it| {
+            let k = key(it);
+            (skip_empty && k.is_empty()) || seen.insert(k)
+        })
+        .collect()
 }
 
 /// Universally translates any UE5 `RawUeMaterialSnapshot` into a standardized GPU PBR descriptor
@@ -1232,19 +982,12 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
             all_switches.push(entry.clone());
         }
     }
-    all_switches.sort_by(|a, b| {
-        a.chain_depth
-            .cmp(&b.chain_depth)
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
-    });
+    sort_shadow(&mut all_switches, |s| s.chain_depth, |s| &s.name);
+    let all_switches = dedup_shadow(all_switches, |s| s.name.to_ascii_lowercase(), false);
 
-    let mut seen_switches: HashSet<String> = HashSet::new();
     let mut gates = SwitchGates::default();
     for sw in &all_switches {
-        let key = sw.name.to_ascii_lowercase();
-        if seen_switches.insert(key) {
-            apply_switch_gate(&mut gates, &sw.name, sw.value);
-        }
+        apply_switch_gate(&mut gates, &sw.name, sw.value);
     }
 
     // 2. Resolve texture slots with child-shadows-parent priority and deterministic ordering.
@@ -1261,17 +1004,8 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
             .then_with(|| a.texture_id.cmp(&b.texture_id))
     });
 
-    let mut seen_tex_params: HashSet<String> = HashSet::new();
-    let mut active_textures: Vec<&TextureSlot> = Vec::with_capacity(sorted_tex.len());
-    for slot in sorted_tex {
-        if !slot.param_name.is_empty() {
-            let key = slot.param_name.to_ascii_lowercase();
-            if !seen_tex_params.insert(key) {
-                continue; // Shadowed by child MI override!
-            }
-        }
-        active_textures.push(slot);
-    }
+    // Empty param names (untyped defaults) are never shadowed; named params keep the child.
+    let active_textures = dedup_shadow(sorted_tex, |s| s.param_name.to_ascii_lowercase(), true);
 
     // Score each active non-placeholder texture slot across all 7 canonical bindless channels.
     struct ScoredCandidate<'a> {
@@ -1331,9 +1065,7 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
         let a_toks = tokenize_ident(&slot.asset_path);
         let asset_lower = extract_asset_leaf(&slot.asset_path).to_ascii_lowercase();
 
-        if has_any_token(&p_toks, &["wet", "wetness", "rain", "puddle"])
-            || has_any_token(&a_toks, &["wet", "wetness", "rain", "puddle"])
-        {
+        if has_any_str(&p_toks, "wet wetness rain puddle") || has_any_str(&a_toks, "wet wetness rain puddle") {
             saw_wetness_tex = true;
         }
 
@@ -1537,13 +1269,8 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
             chain_depth: dv.chain_depth,
         });
     }
-    vecs.sort_by(|a, b| {
-        a.chain_depth
-            .cmp(&b.chain_depth)
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
-    });
-
-    let mut seen_vecs: HashSet<String> = HashSet::new();
+    sort_shadow(&mut vecs, |v| v.chain_depth, |v| v.name);
+    let vecs = dedup_shadow(vecs, |v| v.name.to_ascii_lowercase(), false);
     // `(rgb, name_score, chain_depth)` per role. Resolution is depth-dominant like the
     // texture/scalar paths: the closest MI in the parent chain that binds a tint for a
     // role wins, even when a deeper ancestor's parameter has a stronger name. Name
@@ -1554,10 +1281,6 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
     let mut emissive_color: Option<([f32; 3], i32, u8)> = None;
 
     for v in &vecs {
-        let key = v.name.to_ascii_lowercase();
-        if !seen_vecs.insert(key) {
-            continue;
-        }
         let Some((role, base_score)) = classify_vector_param(v.name) else {
             continue;
         };
@@ -1595,18 +1318,11 @@ pub fn translate_material(snapshot: &RawUeMaterialSnapshot) -> TranslatedMateria
 
     // 4. Resolve Scalar parameters with child-shadows-parent priority.
     let mut sorted_scalars = snapshot.scalar_params.iter().collect::<Vec<_>>();
-    sorted_scalars.sort_by(|a, b| {
-        a.chain_depth
-            .cmp(&b.chain_depth)
-            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
-    });
-    let mut seen_scalars: HashSet<String> = HashSet::new();
+    sort_shadow(&mut sorted_scalars, |s| s.chain_depth, |s| &s.name);
+    let sorted_scalars = dedup_shadow(sorted_scalars, |s| s.name.to_ascii_lowercase(), false);
     let mut scalars = ResolvedScalars::default();
     for sc in sorted_scalars {
-        let key = sc.name.to_ascii_lowercase();
-        if seen_scalars.insert(key) {
-            apply_scalar_semantic(&mut scalars, &sc.name, sc.value);
-        }
+        apply_scalar_semantic(&mut scalars, &sc.name, sc.value);
     }
 
     // 5. Synthesize MaterialFeatureFlags and sanitized GPU scalar parameters.

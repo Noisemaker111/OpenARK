@@ -6,11 +6,11 @@ use crate::live::LiveFrameUniform;
 #[test]
 fn cloud_half_res_wgsl_parses_and_validates_with_naga() {
     for (label, src) in [
-        ("depth downsample", CLOUD_DEPTH_DOWNSAMPLE_WGSL),
-        ("upsample", CLOUD_UPSAMPLE_WGSL),
+        ("depth downsample", cloud_depth_downsample_wgsl()),
+        ("upsample", cloud_upsample_wgsl()),
     ] {
-        let module = wgpu::naga::front::wgsl::parse_str(src)
-            .unwrap_or_else(|e| panic!("{label} WGSL parse failed:\n{}", e.emit_to_string(src)));
+        let module = wgpu::naga::front::wgsl::parse_str(&src)
+            .unwrap_or_else(|e| panic!("{label} WGSL parse failed:\n{}", e.emit_to_string(&src)));
         let mut validator = wgpu::naga::valid::Validator::new(
             wgpu::naga::valid::ValidationFlags::all(),
             wgpu::naga::valid::Capabilities::all(),

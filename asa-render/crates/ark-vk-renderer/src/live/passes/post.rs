@@ -62,7 +62,7 @@ impl LiveBackend {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.cloud_depth_downsample_pipeline);
+            pass.set_pipeline(&self.pipes.cloud_depth_downsample_pipeline);
             pass.set_bind_group(0, &self.cloud_depth_downsample_bg, &[]);
             pass.draw(0..3, 0..1);
         }
@@ -85,7 +85,7 @@ impl LiveBackend {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.cloud_pipeline);
+            pass.set_pipeline(&self.pipes.cloud_pipeline);
             pass.set_bind_group(0, &self.cloud_half_bg, &[]);
             // Stage V2.3: physical SkyAtmosphere LUTs for sun transmittance/ambient.
             pass.set_bind_group(1, &self.sky_lut_cloud_bg, &[]);
@@ -110,7 +110,7 @@ impl LiveBackend {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&self.cloud_upsample_pipeline);
+            pass.set_pipeline(&self.pipes.cloud_upsample_pipeline);
             pass.set_bind_group(0, &self.cloud_upsample_bg, &[]);
             pass.draw(0..3, 0..1);
         }
@@ -164,7 +164,7 @@ impl LiveBackend {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.water_pipeline);
+        pass.set_pipeline(&self.pipes.water_pipeline);
         pass.set_bind_group(0, &self.frame_bind_group, &[]);
         pass.set_bind_group(1, &self.water_depth_bg, &[]);
         pass.set_vertex_buffer(0, self.water_vb.slice(..));
@@ -190,7 +190,7 @@ impl LiveBackend {
             occlusion_query_set: None,
             multiview_mask: None,
         });
-        pass.set_pipeline(&self.post_pipeline);
+        pass.set_pipeline(&self.pipes.post_pipeline);
         pass.set_bind_group(0, &self.post_bg, &[]);
         pass.set_bind_group(1, &self.water_depth_bg, &[]);
         pass.set_bind_group(2, &self.frame_bind_group, &[]);

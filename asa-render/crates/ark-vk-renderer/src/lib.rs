@@ -20,3 +20,4 @@ pub mod scene_abi;
 pub mod shaders;
 pub mod sky_atmosphere;
 pub mod snapshot;
+pub(crate) mod wgpu_helpers;

@@ -148,7 +148,7 @@ impl LiveBackend {
             let mut cache = DrawStateCache::new();
 
             if cache.should_set_pipeline(PIPE_SHADOW_OPAQUE_NEAR) {
-                pass.set_pipeline(&self.shadow_opaque_near_pipeline);
+                pass.set_pipeline(&self.pipes.shadow_opaque_near_pipeline);
             }
             for draw in &packet.draws {
                 if !draw.cast_shadow || !draw.near_shadow || draw.alpha_masked {
@@ -168,7 +168,7 @@ impl LiveBackend {
             }
 
             if cache.should_set_pipeline(PIPE_SHADOW_MASKED_NEAR) {
-                pass.set_pipeline(&self.shadow_masked_near_pipeline);
+                pass.set_pipeline(&self.pipes.shadow_masked_near_pipeline);
             }
             for draw in &packet.draws {
                 if !draw.cast_shadow || !draw.near_shadow || !draw.alpha_masked {
@@ -193,7 +193,7 @@ impl LiveBackend {
 
             if !packet.skinned_draws.is_empty() {
                 if cache.should_set_pipeline(PIPE_SHADOW_SKINNED_NEAR) {
-                    pass.set_pipeline(&self.shadow_skinned_near_pipeline);
+                    pass.set_pipeline(&self.pipes.shadow_skinned_near_pipeline);
                 }
                 pass.set_bind_group(0, &self.shadow_frame_bind_group, &[]);
                 pass.set_bind_group(1, &self.fallback_texture_bg, &[]);
@@ -242,7 +242,7 @@ impl LiveBackend {
 
             // 1A: Opaque static/ISM/skeletal + landscape shadow casters
             if cache.should_set_pipeline(PIPE_SHADOW_OPAQUE) {
-                pass.set_pipeline(&self.shadow_opaque_pipeline);
+                pass.set_pipeline(&self.pipes.shadow_opaque_pipeline);
             }
             for draw in &packet.draws {
                 if !draw.cast_shadow || draw.alpha_masked {
@@ -273,7 +273,7 @@ impl LiveBackend {
 
             // 1B: Alpha-tested foliage shadow casters (real palm-frond shadows, including behind-camera canopy!)
             if cache.should_set_pipeline(PIPE_SHADOW_MASKED) {
-                pass.set_pipeline(&self.shadow_masked_pipeline);
+                pass.set_pipeline(&self.pipes.shadow_masked_pipeline);
             }
             for draw in &packet.draws {
                 if !draw.cast_shadow || !draw.alpha_masked {
@@ -299,7 +299,7 @@ impl LiveBackend {
             // 1C: GPU-skinned skeletal shadow casters (animated dinos!)
             if !packet.skinned_draws.is_empty() {
                 if cache.should_set_pipeline(PIPE_SHADOW_SKINNED) {
-                    pass.set_pipeline(&self.shadow_skinned_pipeline);
+                    pass.set_pipeline(&self.pipes.shadow_skinned_pipeline);
                 }
                 pass.set_bind_group(0, &self.shadow_frame_bind_group, &[]);
                 pass.set_bind_group(1, &self.fallback_texture_bg, &[]);

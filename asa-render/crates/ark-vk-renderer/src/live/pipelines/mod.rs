@@ -2,62 +2,78 @@
 
 use std::borrow::Cow;
 
+use crate::wgpu_helpers::{
+    bgl, cmp_sampler_entry, depth_tex_entry, filt_sampler_entry, float_tex_entry, layout, storage_ro_entry,
+    uniform_entry,
+};
+
 use super::{LiveBackend, LiveInstance, LiveSkinnedInstance, LiveSkinnedVertex, LiveVertex};
 
-/// Prepends `ark_material_bridge::UNIVERSAL_PBR_WGSL` when compiling `live.wgsl` (idempotent).
+/// Exact UE 5.8.3 ACES WGSL block shared with `shaders.rs` (`aces.wgsl`).
+pub(super) const ACES_WGSL: &str = include_str!("../../aces.wgsl");
+
+/// Prepends `ark_material_bridge::UNIVERSAL_PBR_WGSL` when compiling `live.wgsl` (idempotent),
+/// and injects the shared `aces.wgsl` ACES block when the source does not already define
+/// `ue58_film_tonemap` (the in-tree `live.wgsl` relies on this injection; external `--wgsl`
+/// files that still carry their own copy are left untouched).
 pub(super) fn compose_live_wgsl(wgsl_source: &str) -> Cow<'_, str> {
-    if wgsl_source.contains("struct UniversalMaterialGpu") {
+    let needs_universal = !wgsl_source.contains("struct UniversalMaterialGpu");
+    let needs_aces = !wgsl_source.contains("fn ue58_film_tonemap");
+    if !needs_universal && !needs_aces {
         Cow::Borrowed(wgsl_source)
     } else {
-        let mut combined = String::with_capacity(ark_material_bridge::UNIVERSAL_PBR_WGSL.len() + wgsl_source.len() + 2);
-        combined.push_str(ark_material_bridge::UNIVERSAL_PBR_WGSL);
-        combined.push('\n');
+        let mut combined = String::with_capacity(
+            wgsl_source.len()
+                + usize::from(needs_universal) * (ark_material_bridge::UNIVERSAL_PBR_WGSL.len() + 1)
+                + usize::from(needs_aces) * (ACES_WGSL.len() + 1),
+        );
+        if needs_universal {
+            combined.push_str(ark_material_bridge::UNIVERSAL_PBR_WGSL);
+            combined.push('\n');
+        }
+        if needs_aces {
+            combined.push_str(ACES_WGSL);
+            combined.push('\n');
+        }
         combined.push_str(wgsl_source);
         Cow::Owned(combined)
     }
+}
+
+/// Shared fullscreen-triangle vertex snippet for the Pass 3B half-res helpers:
+/// expands `vid` to the oversized NDC triangle and forwards NDC as `@location(0)`.
+/// `entry` is the `@vertex` function name; the FS half is shader-specific.
+fn fullscreen_vs(entry: &str) -> String {
+    format!(
+        r#"struct VsOut {{ @builtin(position) pos: vec4f, @location(0) ndc: vec2f }};
+@vertex fn {entry}(@builtin(vertex_index) vid: u32) -> VsOut {{
+    var pos = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
+    let p = pos[vid];
+    return VsOut(vec4f(p, 0.0, 1.0), p);
+}}
+"#
+    )
 }
 
 /// WGSL for the Pass 3B half-res depth downsample: writes the nearest (max reversed-Z) of each
 /// `2x2` full-res depth block into the half-res depth target via `@builtin(frag_depth)`, so the
 /// unmodified volumetric cloud shader (which loads depth at fragment `clip.xy`) occludes clouds
 /// correctly when raymarched at `1/2 x 1/2` resolution.
-pub(super) const CLOUD_DEPTH_DOWNSAMPLE_WGSL: &str = r#"
-@group(0) @binding(0) var scene_depth_tex: texture_depth_2d;
-struct VsOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
-@vertex fn vs_depth_downsample(@builtin(vertex_index) vid: u32) -> VsOut {
-    var pos = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
-    let p = pos[vid];
-    return VsOut(vec4f(p, 0.0, 1.0), p);
+pub(super) fn cloud_depth_downsample_wgsl() -> String {
+    format!(
+        "@group(0) @binding(0) var scene_depth_tex: texture_depth_2d;\n{}struct FsOut {{ @builtin(frag_depth) depth: f32 }}\n@fragment fn fs_depth_downsample(in: VsOut) -> FsOut {{\n    let dims = textureDimensions(scene_depth_tex);\n    let max_px = vec2i(i32(max(dims.x, 1u) - 1u), i32(max(dims.y, 1u) - 1u));\n    let base = clamp(vec2i(in.pos.xy) * 2, vec2i(0, 0), max_px);\n    var d = textureLoad(scene_depth_tex, base, 0);\n    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(1, 0), vec2i(0, 0), max_px), 0));\n    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(0, 1), vec2i(0, 0), max_px), 0));\n    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(1, 1), vec2i(0, 0), max_px), 0));\n    return FsOut(d);\n}}\n",
+        fullscreen_vs("vs_depth_downsample")
+    )
 }
-struct FsOut { @builtin(frag_depth) depth: f32 }
-@fragment fn fs_depth_downsample(in: VsOut) -> FsOut {
-    let dims = textureDimensions(scene_depth_tex);
-    let max_px = vec2i(i32(max(dims.x, 1u) - 1u), i32(max(dims.y, 1u) - 1u));
-    let base = clamp(vec2i(in.pos.xy) * 2, vec2i(0, 0), max_px);
-    var d = textureLoad(scene_depth_tex, base, 0);
-    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(1, 0), vec2i(0, 0), max_px), 0));
-    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(0, 1), vec2i(0, 0), max_px), 0));
-    d = max(d, textureLoad(scene_depth_tex, clamp(base + vec2i(1, 1), vec2i(0, 0), max_px), 0));
-    return FsOut(d);
-}
-"#;
 
 /// WGSL for the Pass 3B bilinear upsample composite: samples the half-res premultiplied cloud
 /// radiance/alpha with a linear clamp sampler and blends it over the full-res HDR sky.
-pub(super) const CLOUD_UPSAMPLE_WGSL: &str = r#"
-@group(0) @binding(0) var cloud_tex: texture_2d<f32>;
-@group(0) @binding(1) var cloud_sampler: sampler;
-struct VsOut { @builtin(position) pos: vec4f, @location(0) ndc: vec2f };
-@vertex fn vs_cloud_upsample(@builtin(vertex_index) vid: u32) -> VsOut {
-    var pos = array<vec2f, 3>(vec2f(-1.0, -1.0), vec2f(3.0, -1.0), vec2f(-1.0, 3.0));
-    let p = pos[vid];
-    return VsOut(vec4f(p, 0.0, 1.0), p);
+pub(super) fn cloud_upsample_wgsl() -> String {
+    format!(
+        "@group(0) @binding(0) var cloud_tex: texture_2d<f32>;\n@group(0) @binding(1) var cloud_sampler: sampler;\n{}@fragment fn fs_cloud_upsample(in: VsOut) -> @location(0) vec4f {{\n    let uv = vec2f(in.ndc.x * 0.5 + 0.5, 0.5 - in.ndc.y * 0.5);\n    return textureSample(cloud_tex, cloud_sampler, uv);\n}}\n",
+        fullscreen_vs("vs_cloud_upsample")
+    )
 }
-@fragment fn fs_cloud_upsample(in: VsOut) -> @location(0) vec4f {
-    let uv = vec2f(in.ndc.x * 0.5 + 0.5, 0.5 - in.ndc.y * 0.5);
-    return textureSample(cloud_tex, cloud_sampler, uv);
-}
-"#;
 
 pub(super) struct LiveBindGroupLayouts {
     pub(super) shadow_frame_bgl: wgpu::BindGroupLayout,
@@ -142,6 +158,9 @@ pub(super) fn depth_writing_shading_depth_state(format: wgpu::TextureFormat) -> 
 
 pub(super) struct LivePipelines {
     pub(super) depth_prepass_mesh_pipeline: wgpu::RenderPipeline,
+    // Built (and WGSL-validated via the shared error scope) but not yet bound by any
+    // pass: the masked prepass draw in `passes/opaque.rs` still uses the mesh pipeline.
+    #[allow(dead_code)]
     pub(super) depth_prepass_masked_pipeline: wgpu::RenderPipeline,
     pub(super) depth_prepass_terrain_pipeline: wgpu::RenderPipeline,
     pub(super) shadow_opaque_pipeline: wgpu::RenderPipeline,
@@ -166,458 +185,105 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
     device: &wgpu::Device,
     cloud_bgl: &wgpu::BindGroupLayout,
 ) -> (LiveBindGroupLayouts, LivePipelineLayouts) {
-    let shadow_frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live shadow frame bgl"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Uniform,
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
-    });
-
-    let frame_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live frame bgl"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 4,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Depth,
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 5,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Storage { read_only: true },
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 6,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 7,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            // Stage V2.3: physical SkyAtmosphere LUTs — SkyViewLUT (binding 8) +
-            // TransmittanceLUT (binding 9), Rgba16Float, sampled with the shared
-            // LUT sampler (binding 10). Also visible to the post section, which
-            // binds this same layout at @group(2).
-            wgpu::BindGroupLayoutEntry {
-                binding: 8,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 9,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 10,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
+    const F: wgpu::ShaderStages = wgpu::ShaderStages::FRAGMENT;
+    const V: wgpu::ShaderStages = wgpu::ShaderStages::VERTEX;
+    const VF: wgpu::ShaderStages = wgpu::ShaderStages::VERTEX_FRAGMENT;
+    let shadow_frame_bgl = bgl(device, "live shadow frame bgl", &[uniform_entry(0, VF)]);
+    // Stage V2.3: physical SkyAtmosphere LUTs bound as frame bindings 8/9/10 (also
+    // bound at @group(2) for the post pipelines).
+    let frame_bgl = bgl(
+        device,
+        "live frame bgl",
+        &[
+            uniform_entry(0, VF),
+            storage_ro_entry(1, F),
+            depth_tex_entry(2, F),
+            cmp_sampler_entry(3, F),
+            depth_tex_entry(4, F),
+            storage_ro_entry(5, VF),
+            float_tex_entry(6, F),
+            filt_sampler_entry(7, F),
+            float_tex_entry(8, F),
+            float_tex_entry(9, F),
+            filt_sampler_entry(10, F),
         ],
-    });
-
-    let texture_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live pbr material texture bgl"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 4,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 5,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
+    );
+    let texture_bgl = bgl(
+        device,
+        "live pbr material texture bgl",
+        &[
+            float_tex_entry(0, F),
+            filt_sampler_entry(1, F),
+            float_tex_entry(2, F),
+            float_tex_entry(3, F),
+            float_tex_entry(4, F),
+            uniform_entry(5, VF),
         ],
-    });
-
-    let landscape_weightmap_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live landscape weightmap @group(1) bgl"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
+    );
+    let landscape_weightmap_bgl = bgl(
+        device,
+        "live landscape weightmap @group(1) bgl",
+        &[float_tex_entry(0, F), filt_sampler_entry(1, F), uniform_entry(2, VF)],
+    );
+    let bone_bgl = bgl(device, "live bone palette bgl", &[storage_ro_entry(0, V)]);
+    let water_depth_bgl = bgl(device, "live water depth bgl", &[depth_tex_entry(0, F)]);
+    let post_bgl = bgl(
+        device,
+        "live post bgl",
+        &[float_tex_entry(0, F), filt_sampler_entry(1, F), uniform_entry(2, F)],
+    );
+    let post_composite_bgl = bgl(
+        device,
+        "live post+slate composite bgl",
+        &[
+            float_tex_entry(0, F),
+            filt_sampler_entry(1, F),
+            uniform_entry(2, F),
+            float_tex_entry(3, F),
         ],
-    });
-
-    let bone_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live bone palette bgl"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::VERTEX,
-            ty: wgpu::BindingType::Buffer {
-                ty: wgpu::BufferBindingType::Storage { read_only: true },
-                has_dynamic_offset: false,
-                min_binding_size: None,
-            },
-            count: None,
-        }],
-    });
-
-    let water_depth_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live water depth bgl"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        }],
-    });
-
-    let post_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live post bgl"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-        ],
-    });
-
-    let post_composite_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live post+slate composite bgl"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: false,
-                    min_binding_size: None,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 3,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-        ],
-    });
-
-    let cloud_depth_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("cloud half-res depth downsample bgl"),
-        entries: &[wgpu::BindGroupLayoutEntry {
-            binding: 0,
-            visibility: wgpu::ShaderStages::FRAGMENT,
-            ty: wgpu::BindingType::Texture {
-                sample_type: wgpu::TextureSampleType::Depth,
-                view_dimension: wgpu::TextureViewDimension::D2,
-                multisampled: false,
-            },
-            count: None,
-        }],
-    });
-
-    let cloud_upsample_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("cloud half-res upsample bgl"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-        ],
-    });
-
-    let sky_lut_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("live sky atmosphere LUT bgl (cloud @group(1))"),
-        entries: &[
-            wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 1,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Texture {
-                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                    view_dimension: wgpu::TextureViewDimension::D2,
-                    multisampled: false,
-                },
-                count: None,
-            },
-            wgpu::BindGroupLayoutEntry {
-                binding: 2,
-                visibility: wgpu::ShaderStages::FRAGMENT,
-                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
-                count: None,
-            },
-        ],
-    });
+    );
+    let cloud_depth_bgl = bgl(device, "cloud half-res depth downsample bgl", &[depth_tex_entry(0, F)]);
+    let cloud_upsample_bgl = bgl(
+        device,
+        "cloud half-res upsample bgl",
+        &[float_tex_entry(0, F), filt_sampler_entry(1, F)],
+    );
+    let sky_lut_bgl = bgl(
+        device,
+        "live sky atmosphere LUT bgl (cloud @group(1))",
+        &[float_tex_entry(0, F), float_tex_entry(1, F), filt_sampler_entry(2, F)],
+    );
 
     let pipeline_layouts = LivePipelineLayouts {
-        shadow_opaque: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shadow opaque layout"),
-            bind_group_layouts: &[Some(&shadow_frame_bgl)],
-            immediate_size: 0,
-        }),
-        shadow_masked: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shadow masked layout"),
-            bind_group_layouts: &[Some(&shadow_frame_bgl), Some(&texture_bgl)],
-            immediate_size: 0,
-        }),
-        shadow_skinned: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shadow skinned layout"),
-            bind_group_layouts: &[Some(&shadow_frame_bgl), Some(&texture_bgl), Some(&bone_bgl)],
-            immediate_size: 0,
-        }),
-        terrain: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("terrain weightmap layout"),
-            bind_group_layouts: &[Some(&frame_bgl), Some(&landscape_weightmap_bgl)],
-            immediate_size: 0,
-        }),
-        sky: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("sky dome layout"),
-            bind_group_layouts: &[Some(&frame_bgl)],
-            immediate_size: 0,
-        }),
-        clouds: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("volumetric clouds layout"),
-            bind_group_layouts: &[Some(cloud_bgl), Some(&sky_lut_bgl)],
-            immediate_size: 0,
-        }),
-        mesh: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("mesh pbr layout"),
-            bind_group_layouts: &[Some(&frame_bgl), Some(&texture_bgl)],
-            immediate_size: 0,
-        }),
-        mesh_skinned: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("mesh skinned pbr layout"),
-            bind_group_layouts: &[Some(&frame_bgl), Some(&texture_bgl), Some(&bone_bgl)],
-            immediate_size: 0,
-        }),
-        water: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("water layout"),
-            bind_group_layouts: &[Some(&frame_bgl), Some(&water_depth_bgl)],
-            immediate_size: 0,
-        }),
-        post: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("post layout"),
-            bind_group_layouts: &[Some(&post_bgl), Some(&water_depth_bgl), Some(&frame_bgl)],
-            immediate_size: 0,
-        }),
-        post_composite: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("post+slate composite layout"),
-            bind_group_layouts: &[Some(&post_composite_bgl), Some(&water_depth_bgl), Some(&frame_bgl)],
-            immediate_size: 0,
-        }),
-        cloud_depth_downsample: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("cloud depth downsample layout"),
-            bind_group_layouts: &[Some(&cloud_depth_bgl)],
-            immediate_size: 0,
-        }),
-        cloud_upsample: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("cloud upsample layout"),
-            bind_group_layouts: &[Some(&cloud_upsample_bgl)],
-            immediate_size: 0,
-        }),
+        shadow_opaque: layout(device, "shadow opaque layout", &[&shadow_frame_bgl]),
+        shadow_masked: layout(device, "shadow masked layout", &[&shadow_frame_bgl, &texture_bgl]),
+        shadow_skinned: layout(
+            device,
+            "shadow skinned layout",
+            &[&shadow_frame_bgl, &texture_bgl, &bone_bgl],
+        ),
+        terrain: layout(
+            device,
+            "terrain weightmap layout",
+            &[&frame_bgl, &landscape_weightmap_bgl],
+        ),
+        sky: layout(device, "sky dome layout", &[&frame_bgl]),
+        clouds: layout(device, "volumetric clouds layout", &[cloud_bgl, &sky_lut_bgl]),
+        mesh: layout(device, "mesh pbr layout", &[&frame_bgl, &texture_bgl]),
+        mesh_skinned: layout(
+            device,
+            "mesh skinned pbr layout",
+            &[&frame_bgl, &texture_bgl, &bone_bgl],
+        ),
+        water: layout(device, "water layout", &[&frame_bgl, &water_depth_bgl]),
+        post: layout(device, "post layout", &[&post_bgl, &water_depth_bgl, &frame_bgl]),
+        post_composite: layout(
+            device,
+            "post+slate composite layout",
+            &[&post_composite_bgl, &water_depth_bgl, &frame_bgl],
+        ),
+        cloud_depth_downsample: layout(device, "cloud depth downsample layout", &[&cloud_depth_bgl]),
+        cloud_upsample: layout(device, "cloud upsample layout", &[&cloud_upsample_bgl]),
     };
 
     let bgls = LiveBindGroupLayouts {
