@@ -1425,11 +1425,11 @@ if (import.meta.main) {
           2,
         );
       }
-      const loaderDll = path.join(REPO_ROOT, "target", "release", "asa_loader.dll");
+      const loaderDll = path.join(REPO_ROOT, "..", "client", "target", "release", "asa_loader.dll");
       const payloadDll = path.join(REPO_ROOT, "target", "release", "asa_payload.dll");
       if (!opts.dryRun && (!existsSync(loaderDll) || !existsSync(payloadDll))) {
         throw new Failure(
-          `Missing release DLLs (${loaderDll} / ${payloadDll}). Build with \`cargo build --release -p asa-loader -p asa-payload\`.`,
+          `Missing release DLLs (${loaderDll} / ${payloadDll}). Build with \`cargo build --release --manifest-path ../client/Cargo.toml -p asa-loader\` and \`cargo build --release -p asa-payload\`.`,
           2,
         );
       }

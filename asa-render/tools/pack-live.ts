@@ -131,7 +131,7 @@ export function defaultBundleSources(
     },
     {
       label: "ASA server hot-reload loader",
-      srcPath: path.join(target, "release", "asa_loader.dll"),
+      srcPath: path.join(repoRoot, "..", "client", "target", "release", "asa_loader.dll"),
       destRel: "server/asa_loader.dll",
       required: false,
     },

@@ -260,7 +260,7 @@ async function pingHost(ip: string, count = 10): Promise<{ ip: string; minMs: nu
 }
 
 async function cmdUp(opts: Opts) {
-  const loaderDll = path.join(REPO_ROOT, "target", "release", "asa_loader.dll");
+  const loaderDll = path.join(REPO_ROOT, "..", "client", "target", "release", "asa_loader.dll");
   const payloadDll = path.join(REPO_ROOT, "target", "release", "asa_payload.dll");
 
   await need("asa_loader.dll and asa_payload.dll built", () =>

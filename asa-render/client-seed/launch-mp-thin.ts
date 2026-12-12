@@ -80,7 +80,7 @@ export const DEFAULT_STREAM_EXE = path.join(
 export const DEFAULT_ORIGIN_SCRIPT = path.join(REPO_ROOT, "client-seed", "on-demand-cdn.ts");
 export const DEFAULT_CACHE_DIR = "C:\\Users\\Jk101\\asa-server\\stream-cache";
 export const DEFAULT_SERVER_DIR = "C:\\Users\\Jk101\\asa-server\\server";
-export const DEFAULT_SERVER_LOADER_DLL = path.join(REPO_ROOT, "target", "release", "asa_loader.dll");
+export const DEFAULT_SERVER_LOADER_DLL = path.join(REPO_ROOT, "..", "client", "target", "release", "asa_loader.dll");
 export const DEFAULT_SERVER_PAYLOAD_DLL = path.join(
   REPO_ROOT,
   "target",

@@ -1858,7 +1858,7 @@ async function cmdUp(opts: AsaServerOpts) {
   const tStart = performance.now();
   const project = resolveGcpProject();
   const { vmName, diskName, fwName } = deriveResourceNames(opts.name);
-  const loaderDll = path.join(REPO_ROOT, "target", "release", "asa_loader.dll");
+  const loaderDll = path.join(REPO_ROOT, "..", "client", "target", "release", "asa_loader.dll");
   const payloadDll = path.join(REPO_ROOT, "target", "release", "asa_payload.dll");
 
   await need("CPU-only machine type validated", () => Boolean(validateCpuOnlyMachine(opts.machine)));

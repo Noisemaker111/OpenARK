@@ -128,7 +128,7 @@ export function checkSecretPresence(secretPath: string): SecretPresence {
 export function localArtifactCandidates(openarkRoot = OPENARK_ROOT): ArtifactCheck[] {
   const specs: Array<[string, string]> = [
     ["asa-wave11-payload", path.join(openarkRoot, "asa-render", "target", "release", "asa_payload.dll")],
-    ["asa-wave11-loader", path.join(openarkRoot, "asa-render", "target", "release", "asa_loader.dll")],
+    ["asa-wave11-loader", path.join(openarkRoot, "client", "target", "release", "asa_loader.dll")],
     ["ase-wave10-payload", path.join(openarkRoot, "ark-render", "target", "release", "ark_payload.dll")],
     ["ase-stream-origin", path.join(openarkRoot, "ark-render", "target", "release", "ark-stream")],
   ];

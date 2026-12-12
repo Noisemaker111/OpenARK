@@ -23,7 +23,7 @@ const CLIENT_EXE = path.join(CLIENT_WIN64, "ArkAscended.exe");
 const CLIENT_CFG_DIR = path.join(CLIENT_DIR, "ShooterGame", "Saved", "Config", "Windows");
 const CLIENT_LOGS_DIR = path.join(CLIENT_DIR, "ShooterGame", "Saved", "Logs");
 
-const LOADER_SRC = path.join(REPO, "target", "release", "asa_loader.dll");
+const LOADER_SRC = path.join(REPO, "..", "client", "target", "release", "asa_loader.dll");
 const PAYLOAD_SRC = path.join(REPO, "target", "release", "asa_payload.dll");
 const PROF_SRC = path.join(REPO, "..", "client", "target", "release", "asa_client_prof.dll");
 const ASATOOL = path.join(REPO, "target", "release", "asatool.exe");
