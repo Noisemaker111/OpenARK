@@ -506,22 +506,13 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
             fill_rect(g, s(24), s(576), s(512), s(1), 0xff223b46);
         }
         let version = crate::releases::VERSION;
-        label(
-            small,
-            MUTED,
-            24,
-            582,
-            250,
-            38,
-            &format!(
-                "OpenARK  {}",
-                if version == "v0.0.0-preview" {
-                    "Preview"
-                } else {
-                    version
-                }
-            ),
-        );
+        let version = if version == "v0.0.0-preview" { "Preview" } else { version };
+        unsafe {
+            draw_text_line(
+                hdc, small, MUTED, &format!("OpenARK  {version}"),
+                s(200), s(582), s(160), s(38), true,
+            );
+        }
         label(small, MUTED, 367, 582, 132, 38, "Auto-update app");
         button(ControlId::Auto, 360, 582, 175, 38, "", state.prefs.auto_update, true);
     } else {

@@ -12,7 +12,7 @@ const site = import.meta.dir;
 const exe = resolve(process.argv[2] ?? "installer/target/release/ark-patcher.exe");
 const bytes = readFileSync(exe);
 const sha = createHash("sha256").update(bytes).digest("hex");
-assert.equal(sha, "7509e504a7cf594851816fc67b933d7547bc20a57a757a60f1273b3f9cd23575", "Expected approved early build v15");
+assert.equal(sha, "059ab92d032c1ba39f6277c784f0bbab8cb2bf4c292e5e82f8997807f9a14e94", "Expected approved build v0.1.0");
 const out = join(site, "target/public");
 mkdirSync(out, { recursive: true });
 const assets = ["index.html", "_headers", "guide.js", "island.css", "implant.svg", "installer.png"];
@@ -25,7 +25,7 @@ for (const file of assets) copyFileSync(join(site, file), join(out, file));
 // Move bar widths into the external sheet so the site's CSP preserves charts.
 const widths = new Set<string>();
 const report = renderSimulationHtml(buildReport(sample, ASSUMPTIONS.defaultCacheMiB)).replace("<main>",
-  "<main><p>Preview of the next Tiny client. It keeps downloads as you play. The published v15 still uses a limited cache.</p>").replace(
+  "<main><p>Simulation only. Tiny keeps downloads as you play.</p>").replace(
   / style="width:([0-9.]+)%"/g, (_, n) => {
     widths.add(n);
     return ` data-width="${n}"`;
