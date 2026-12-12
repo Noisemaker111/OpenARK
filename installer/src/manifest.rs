@@ -35,8 +35,6 @@ pub struct ModuleState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_origin_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub stream_cache_mb: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_ram_mb: Option<u32>,
 }
 
@@ -201,7 +199,6 @@ pub struct StreamInstallReceipt {
     pub installed_unix_secs: u64,
     pub version: String,
     pub stream_origin_url: String,
-    pub stream_cache_mb: u32,
     pub stream_ram_mb: u32,
     pub launcher_rel_path: String,
     /// Informational read-only source Steam directory used to hydrate minimal core files (never mutated).
@@ -225,7 +222,6 @@ impl StreamInstallReceipt {
         installed_unix_secs: u64,
         version: String,
         stream_origin_url: String,
-        stream_cache_mb: u32,
         stream_ram_mb: u32,
         launcher_rel_path: String,
     ) -> Self {
@@ -235,7 +231,6 @@ impl StreamInstallReceipt {
             installed_unix_secs,
             version,
             stream_origin_url,
-            stream_cache_mb,
             stream_ram_mb,
             launcher_rel_path,
             hydrated_from_steam_dir: None,

@@ -10,7 +10,7 @@
 // fractions, an explicit LRU block cache. Same inventory + assumptions =>
 // byte-identical simulation output (verified by tests).
 //
-// Usage: bun tools/stream-simulation.ts [--out DIR] [--cache-mb N] [--steam-root PATH]
+// Usage: bun tools/stream-simulation.ts [--out DIR] [--steam-root PATH]
 // Default out dir: %TEMP%/OpenARK-review-v14 (simulation.json + simulation.html).
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -336,7 +336,7 @@ export interface PhaseResult {
 
 export interface SessionResult {
   /** L2 disk (ring) cap for this run, MiB wire. */
-  cacheMiB: number;
+  cacheMiB: number | null;
   /** L1 RAM cap for this run, MiB raw. */
   ramCacheMiB: number;
   phases: PhaseResult[];
@@ -480,9 +480,9 @@ function blocksFor(rawBytes: number): number {
  * cleared (process restart) while the L2 ring persists on disk.
  * `cacheMiB` is the L2 wire cap; `ramMiB` is the L1 raw cap.
  */
-export function simulateSession(footprints: MapFootprint[], cacheMiB: number, ramMiB: number = ASSUMPTIONS.ramCacheMiB): SessionResult {
+export function simulateSession(footprints: MapFootprint[], cacheMiB: number | null, ramMiB: number = ASSUMPTIONS.ramCacheMiB): SessionResult {
   const ram = new RamLru(Math.floor(ramMiB / ASSUMPTIONS.accountingBlockMiB));
-  const disk = new RingL2(Math.floor(cacheMiB * MIB));
+  const disk = new RingL2(cacheMiB === null ? Infinity : Math.floor(cacheMiB * MIB));
   const coreBytes: number = ASSUMPTIONS.tinyCoreBytes;
   const phases: PhaseResult[] = [];
   let cumulative = 0;
@@ -622,26 +622,16 @@ export function inventoryDigest(inv: SteamInventory, footprints: MapFootprint[])
   return hasher.digest("hex").slice(0, 16);
 }
 
-export function buildReport(inv: SteamInventory, cacheMiB: number, ramMiB: number = ASSUMPTIONS.ramCacheMiB) {
+export function buildReport(inv: SteamInventory, cacheMiB: number | null, ramMiB: number = ASSUMPTIONS.ramCacheMiB) {
   const footprints = mapFootprints(inv);
   const sim = simulateSession(footprints, cacheMiB, ramMiB);
   const cold = stages(footprints, cacheMiB);
-  const sizes = [...new Set<number>([...ASSUMPTIONS.sensitivityCacheMiB, cacheMiB])];
-  const sensitivity = sizes.map((m) => {
-    const s = m === cacheMiB ? sim : simulateSession(footprints, m, ramMiB);
-    return {
-      cacheMiB: m, ramCacheMiB: ramMiB, totalDownloadBytes: s.totalDownloadBytes,
-      firstSessionDownloadBytes: s.firstSessionDownloadBytes,
-      secondSessionDownloadBytes: s.secondSessionDownloadBytes,
-      evictions: s.evictions, peakDiskBytes: s.peakDiskBytes,
-    };
-  });
   return {
     schemaVersion: 4,
     stages: cold,
-    replays: cold.filter(r => r.mbps === 5).flatMap(r => sizes.map(m => ({
-      map: r.map, through: r.stage, firstDownloadBytes: r.totalBytes, ...replay(r.totalBytes, m),
-    }))),
+    replays: cold.filter(r => r.mbps === 5).map(r => ({
+      map: r.map, through: r.stage, firstDownloadBytes: r.totalBytes, ...replay(r.totalBytes, cacheMiB),
+    })),
     title: "ASE session download and disk timeline: stock Steam install vs Tiny Streaming",
     inventory: {
       steamAppId: ASE_STEAM_APP_ID,
@@ -666,7 +656,6 @@ export function buildReport(inv: SteamInventory, cacheMiB: number, ramMiB: numbe
       coreInstallBytes: ASSUMPTIONS.tinyCoreBytes,
       ...sim,
     },
-    sensitivity,
     presets: presetRows(inv, sim),
     measuredBenchmarks: MEASURED_BENCHMARKS,
     digest: inventoryDigest(inv, footprints),
@@ -677,15 +666,15 @@ export type SimulationReport = ReturnType<typeof buildReport>;
 
 // ---------- CLI ----------
 
-const USAGE = `Usage: bun tools/stream-simulation.ts [--out DIR] [--cache-mb N] [--ram-mb N] [--steam-root PATH] [--json-only]
+const USAGE = `Usage: bun tools/stream-simulation.ts [--out DIR] [--ram-mb N] [--steam-root PATH] [--json-only]
 Reads the local Steam ASE inventory read-only and simulates stock vs Tiny Streaming
-session downloads + disk timelines for all maps. Defaults: L2 disk cache ${ASSUMPTIONS.defaultCacheMiB} MiB,
+session downloads + disk timelines for all maps. Defaults: keep all downloads,
 L1 RAM cache 512 MiB (new launcher). Writes simulation.json and simulation.html
 (default out: %TEMP%/OpenARK-review-v14).`;
 
-export function parseArgs(argv: string[]): { out?: string; cacheMiB: number; ramMiB: number; steamRoot?: string; jsonOnly: boolean; help: boolean } {
+export function parseArgs(argv: string[]): { out?: string; cacheMiB: number | null; ramMiB: number; steamRoot?: string; jsonOnly: boolean; help: boolean } {
   let out: string | undefined;
-  let cacheMiB: number = ASSUMPTIONS.defaultCacheMiB;
+  const cacheMiB: number | null = ASSUMPTIONS.defaultCacheMiB;
   let ramMiB: number = ASSUMPTIONS.ramCacheMiB;
   let steamRoot: string | undefined;
   let jsonOnly = false;
@@ -698,18 +687,16 @@ export function parseArgs(argv: string[]): { out?: string; cacheMiB: number; ram
       return null;
     };
     const vOut = valued("--out");
-    const vCache = valued("--cache-mb");
     const vRam = valued("--ram-mb");
     const vSteam = valued("--steam-root");
     if (vOut !== null) out = vOut;
-    else if (vCache !== null) cacheMiB = Number(vCache);
     else if (vRam !== null) ramMiB = Number(vRam);
     else if (vSteam !== null) steamRoot = vSteam;
     else if (a === "--json-only") jsonOnly = true;
     else if (a === "--help" || a === "-h") help = true;
     else throw new Error(`unknown argument "${a}"\n${USAGE}`);
   }
-  if (!Number.isFinite(cacheMiB) || cacheMiB <= 0) throw new Error(`--cache-mb must be a positive number\n${USAGE}`);
+  if (cacheMiB !== null && (!Number.isFinite(cacheMiB) || cacheMiB <= 0)) throw new Error(`--cache-mb must be a positive number\n${USAGE}`);
   if (!Number.isFinite(ramMiB) || ramMiB <= 0) throw new Error(`--ram-mb must be a positive number\n${USAGE}`);
   return { out, cacheMiB, ramMiB, steamRoot, jsonOnly, help };
 }
@@ -738,7 +725,7 @@ if (import.meta.main) {
       writeFileSync(htmlPath, renderSimulationHtml(report));
     }
     console.log(`inventory: stock ${fmtGiB(report.stock.installBytes)} on disk (${report.inventory.maps.length} maps, ${report.inventory.depots.length} depots)`);
-    console.log(`tiny: core ${fmtGiB(report.tiny.coreInstallBytes)} + ${report.tiny.cacheMiB} MiB L2 ring (wire) + ${report.tiny.ramCacheMiB} MiB L1 RAM; tour wire download ${fmtGiB(report.tiny.firstSessionDownloadBytes)}, peak disk ${fmtGiB(report.tiny.peakDiskBytes)}, L2 evictions ${report.tiny.evictions}`);
+    console.log(`tiny: core ${fmtGiB(report.tiny.coreInstallBytes)} + saved downloads + ${report.tiny.ramCacheMiB} MiB L1 RAM; tour wire download ${fmtGiB(report.tiny.firstSessionDownloadBytes)}, peak disk ${fmtGiB(report.tiny.peakDiskBytes)}, L2 evictions ${report.tiny.evictions}`);
     console.log(`wrote ${jsonPath}${htmlPath ? ` and ${htmlPath}` : ""}`);
   } catch (e) {
     console.error(`stream-simulation: ${e instanceof Error ? e.message : String(e)}`);

@@ -35,28 +35,14 @@ pub use crate::texwire_meta::{
 };
 use sha2::{Digest, Sha256};
 
-/// Default production L2 persistent ring cache cap (`3.0 GiB`, env-configurable via `ARK_STREAM_L2_MB`).
-pub const DEFAULT_L2_DISK_MB: usize = 3072;
+/// Append downloads without a rotating limit. Finite capacities are used by replay tests.
+pub const KEEP_DOWNLOADS_BYTES: usize = usize::MAX;
 pub const L2_RING_FILE_NAME: &str = "ark-stream-l2.bin";
 pub const L2_INDEX_FILE_NAME: &str = "ark-stream-l2.idx";
 const L2_INDEX_MAGIC: [u8; 8] = *b"ARKL2IDX";
 const L2_INDEX_VERSION: u32 = 1;
 const L2_INDEX_HEADER_LEN: usize = 88;
 const L2_INDEX_ENTRY_LEN: usize = 28;
-
-/// Parses `ARK_STREAM_L2_MB` (falling back to `ARK_STREAM_CACHE_MB`, then `DEFAULT_L2_DISK_MB = 3072`).
-pub fn resolve_l2_disk_mb_from(
-    cli_mb: Option<&str>,
-    l2_env: Option<&str>,
-    legacy_cache_env: Option<&str>,
-) -> usize {
-    for cand in [cli_mb, l2_env, legacy_cache_env].into_iter().flatten() {
-        if let Ok(n) = cand.trim().parse::<usize>() {
-            return n;
-        }
-    }
-    DEFAULT_L2_DISK_MB
-}
 
 /// Deterministic 64-bit FNV-1a catalog fingerprint so persisted L2 ring indexes automatically
 /// invalidate if the origin catalog layout or file metadata changes.
@@ -1032,6 +1018,7 @@ pub struct BlockLruCache {
     max_ram_bytes: usize,
     max_disk_bytes: usize,
     catalog_fingerprint: u64,
+    remaining_write_budget: u64,
     dirty_writes: u64,
     last_index_flush: Instant,
 
@@ -1097,7 +1084,12 @@ impl BlockLruCache {
                     ) {
                         if let Ok(f) = OpenOptions::new().read(true).write(true).open(&bin_path) {
                             l2_restored_blocks = loaded.disk.len() as u64;
-                            ring_write_pos = loaded.ring_write_pos;
+                            // An old bounded cache can have live data beyond its wrap cursor.
+                            ring_write_pos = if max_disk_bytes == KEEP_DOWNLOADS_BYTES {
+                                f.metadata()?.len()
+                            } else {
+                                loaded.ring_write_pos
+                            };
                             disk = loaded.disk;
                             ring_order = loaded.ring_order;
                             disk_bytes = loaded.disk_bytes;
@@ -1130,6 +1122,7 @@ impl BlockLruCache {
             max_ram_bytes: max_ram_bytes.max(4 * 1024 * 1024),
             max_disk_bytes,
             catalog_fingerprint,
+            remaining_write_budget: 0,
             dirty_writes: 0,
             last_index_flush: Instant::now(),
             ram: HashMap::with_capacity(1024),
@@ -1367,6 +1360,24 @@ impl BlockLruCache {
         if self.ring_file.is_none() || self.max_disk_bytes == 0 || wlen > self.max_disk_bytes {
             return Ok(());
         }
+        if self.max_disk_bytes == KEEP_DOWNLOADS_BYTES {
+            if self.disk.contains_key(&key) {
+                return Ok(());
+            }
+            // Recheck free space every 16 MiB. Leave room for saves and index
+            // checkpoints. If space runs low keep serving from RAM and never wrap.
+            if self.remaining_write_budget < wlen as u64 {
+                let dir = self.disk_dir.as_ref().expect("open data file has a directory");
+                let free = fs2::available_space(dir).unwrap_or(0);
+                self.remaining_write_budget = free.saturating_sub(1 << 30).min(16 << 20);
+            }
+            if self.remaining_write_budget < wlen as u64
+                || self.ring_write_pos.saturating_add(wlen as u64) > self.max_disk_bytes as u64
+            {
+                return Ok(());
+            }
+            self.remaining_write_budget -= wlen as u64;
+        }
         if let Some(prev) = self.disk.remove(&key) {
             self.disk_bytes = self.disk_bytes.saturating_sub(prev.wire_len);
         }
@@ -1423,7 +1434,7 @@ impl BlockLruCache {
         self.ring_order.push_back((key, start, wlen));
         self.dirty_writes += 1;
         // Periodically checkpoint index so unexpected process termination retains warm L2 cache.
-        if self.dirty_writes >= 256
+        if self.dirty_writes >= (self.disk.len() as u64 / 32).clamp(256, 8192)
             || (self.dirty_writes > 0 && self.last_index_flush.elapsed() >= Duration::from_secs(5))
         {
             let _ = self.flush_index();
@@ -1732,7 +1743,7 @@ impl Default for OriginClientConfig {
             base_dir: None,
             disk_cache_dir: None,
             max_ram_bytes: 256 * 1024 * 1024,
-            max_disk_bytes: DEFAULT_L2_DISK_MB * 1024 * 1024, // 3.0 GiB production default cap
+            max_disk_bytes: KEEP_DOWNLOADS_BYTES,
             read_ahead_blocks: 8,
             enable_bg_prefetch: true,
             retry_policy: RetryPolicy::default(),

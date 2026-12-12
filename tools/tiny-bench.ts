@@ -62,7 +62,7 @@ ${rows.map(r => `<article>Run ${r.session} · ${r.map} / ${r.stage} · ${r.secon
 }
 
 export function routeReport(text: string) {
-  const stages = ["First visit","Reuse at base","Explore","Return after restart"];
+  const stages = ["First visit","Reuse at base","Explore","Return after restart","Revisit explored area"];
   const rows = text.trim().split(/\r?\n/).map((line,i) => {
     const row = JSON.parse(line);
     if (row.stage !== stages[i] || ![row.bytes_in,row.diskBytes,row.misses,row.catalogBytesPerConnection]
@@ -74,7 +74,7 @@ export function routeReport(text: string) {
   const html = `<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
 <style>body{font:16px system-ui;max-width:680px;margin:auto;padding:16px}article{margin:24px 0}div{background:#d9480f;height:10px;margin:8px 0}</style>
 <h1>ASE · Return to base</h1>
-<p>Scripted local transfer using a map sample. Four base blocks, five repeat visits, 124 other blocks, then a client restart. The small cache forces older data out.</p>
+<p>Scripted local transfer using a map sample. Four base blocks, five repeat visits, 124 other blocks, then a client restart. After restarting, the client reads all 128 blocks again.</p>
 ${rows.map(r=>`<article><b>${r.stage}</b> · ${fmtSize(r.bytes_in)} downloaded
 <div style="width:${100*r.bytes_in/max}%"></div>${r.misses} blocks fetched · ${fmtSize(r.diskBytes)} on disk</article>`).join("")}
 <p>Bars count asset downloads only. Each connection also fetched a catalog of ${rows[0].catalogBytesPerConnection} bytes. Disk counts the cache data file alone.</p>`;
@@ -86,10 +86,10 @@ export function metrics(report: SimulationReport) {
   const result: Record<string, number> = {};
   function add(prefix: string, obj: object) {
     for (const [key, value] of Object.entries(obj))
-      if (typeof value === "number") result[prefix + "." + key] = value;
+      if (key !== "cacheMiB" && typeof value === "number") result[prefix + "." + key] = value;
   }
   add("tour", report.tiny);
-  for (const row of report.replays) add(`replay.${row.map}.${row.through}.${row.cacheMiB}MiB`, row);
+  for (const row of report.replays) add(`replay.${row.map}.${row.through}`, row);
   for (const p of report.tiny.phases) add(`tour.${p.step}.${p.map ?? "menu"}.${p.phase}`, p);
   for (const r of report.stages) {
     const name = `cold.${r.map}.${r.stage}`;
@@ -105,10 +105,10 @@ if (import.meta.main) {
   const { values: v } = parseArgs({options:{
     sample:{type:"boolean"}, list:{type:"boolean"}, help:{type:"boolean"},
     out:{type:"string"}, route:{type:"string"}, trace:{type:"string"}, diag:{type:"string"},
-    "steam-root":{type:"string"}, "cache-mb":{type:"string"}, "ram-mb":{type:"string"},
+    "steam-root":{type:"string"}, "ram-mb":{type:"string"},
   }});
   if (v.help) {
-    console.log("bun run bench [--sample | --steam-root PATH | --route MAP_FILE | --trace seconds.jsonl | --diag ark-render-diag.jsonl] [--list] [--out DIR] [--cache-mb N] [--ram-mb N]");
+    console.log("bun run bench [--sample | --steam-root PATH | --route MAP_FILE | --trace seconds.jsonl | --diag ark-render-diag.jsonl] [--list] [--out DIR] [--ram-mb N]");
     process.exit(0);
   }
   if ([v.sample,v.route,v.trace,v.diag,v["steam-root"]].filter(x=>x!==undefined).length>1) throw Error("Choose one data source");
@@ -120,7 +120,7 @@ if (import.meta.main) {
     console.log(resolve(out,name+".html"));
   }
   if (v.route !== undefined || v.trace || v.diag) {
-    if (v.list || v["cache-mb"] || v["ram-mb"]) throw Error("Simulation options cannot modify recorded data");
+    if (v.list || v["ram-mb"]) throw Error("Simulation options cannot modify recorded data");
     if (v.route !== undefined) {
       const result = Bun.spawnSync(["cargo","run","--profile","fast","-p","ark-stream","--example","return_trip","--",resolve(v.route)],
         {cwd:resolve(import.meta.dir,"../ark-render"),stderr:"inherit"});
@@ -135,9 +135,9 @@ if (import.meta.main) {
       save("milestones",milestoneHtml(rows),rows);
     }
   } else {
-    const cache = Number(v["cache-mb"] ?? ASSUMPTIONS.defaultCacheMiB);
+    const cache = ASSUMPTIONS.defaultCacheMiB;
     const ram = Number(v["ram-mb"] ?? ASSUMPTIONS.ramCacheMiB);
-    if (![cache,ram].every(n=>Number.isSafeInteger(n)&&n>0)) throw Error("Expected positive integer MiB");
+    if (!Number.isSafeInteger(ram) || ram<=0) throw Error("Expected positive integer MiB");
     const report = buildReport(v.sample ? sample : readSteamInventory(v["steam-root"]),cache,ram);
     const values = metrics(report);
     if (v.list) console.log(Object.entries(values).map(([k,n])=>k+"\t"+n).join("\n"));

@@ -23,44 +23,7 @@ pub enum PatchModule {
 
 /// Default local streaming origin URL for ASE `-arkstream=`.
 pub const DEFAULT_STREAM_ORIGIN_URL: &str = "http://127.0.0.1:8088";
-pub const DEFAULT_STREAM_CACHE_MB: u32 = 3072;
 pub const DEFAULT_STREAM_RAM_MB: u32 = 512;
-/// Tiny GUI cache sizes offered by the single cache button, in cycle order (MiB).
-pub const STREAM_CACHE_MB_CHOICES: [u32; 4] = [128, 512, 3072, 8192];
-
-/// Next size in the cache-button cycle. Values between choices (e.g. a receipt
-/// written by another build or the CLI) advance to the next larger choice and
-/// wrap to the smallest, so an override is never silently reset to the default.
-pub fn next_stream_cache_mb(current: u32) -> u32 {
-    STREAM_CACHE_MB_CHOICES
-        .iter()
-        .find(|&&choice| choice > current)
-        .copied()
-        .unwrap_or(STREAM_CACHE_MB_CHOICES[0])
-}
-
-/// Largest offered Tiny cache (MiB). An installed Tiny at or above this size
-/// cannot grow further, so the GUI disables its cache button there.
-pub const MAX_STREAM_CACHE_MB: u32 = *STREAM_CACHE_MB_CHOICES.last().unwrap();
-
-/// Next larger cache size for an already-installed Tiny, or `None` when the
-/// current size is at/above the maximum. Unlike the pre-install cycle this
-/// never wraps: growing in place must never shrink an owner's cache.
-pub fn next_larger_stream_cache_mb(current: u32) -> Option<u32> {
-    STREAM_CACHE_MB_CHOICES.iter().copied().find(|&choice| choice > current)
-}
-
-/// Whether an installed Tiny's cache can no longer grow (button disabled).
-pub fn stream_cache_is_max(current: u32) -> bool {
-    next_larger_stream_cache_mb(current).is_none()
-}
-
-/// Decimal (MB/GB) label for a cache size in MiB, e.g. 3072 MiB -> "3.22 GB".
-/// This is display-only; the persisted value stays in MiB (`cache_mb`).
-pub fn format_stream_cache_mb(cache_mb: u32) -> String {
-    format_stream_bytes(cache_mb as u64 * 1024 * 1024)
-}
-
 pub fn format_stream_bytes(bytes: u64) -> String {
     if bytes >= 1_000_000_000 {
         format!("{:.2} GB", bytes as f64 / 1_000_000_000.0)
@@ -69,14 +32,6 @@ pub fn format_stream_bytes(bytes: u64) -> String {
     }
 }
 
-/// Cache size to write on (re)install: an explicit choice wins, otherwise an
-/// existing receipt's choice is retained (no automatic migration to the new
-/// default), and only a fresh install falls back to `DEFAULT_STREAM_CACHE_MB`.
-pub fn resolve_stream_cache_mb(explicit: Option<u32>, existing_receipt: Option<u32>) -> u32 {
-    explicit
-        .or(existing_receipt)
-        .unwrap_or(DEFAULT_STREAM_CACHE_MB)
-}
 /// Windows launcher script placed in the root of a separate Tiny Install folder.
 pub const STREAM_LAUNCHER_FILENAME: &str = "Launch ARK (Stream).cmd";
 

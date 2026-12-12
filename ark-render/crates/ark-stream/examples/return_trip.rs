@@ -13,7 +13,7 @@ impl Drop for Scratch {
 
 const BLOCK: usize = ORIGIN_BLOCK_SIZE;
 const FILE: &str = "ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/A1_Near.umap";
-const CAP: usize = 16 * BLOCK;
+
 
 fn main() -> std::io::Result<()> {
     let path = std::env::args_os()
@@ -36,7 +36,7 @@ fn main() -> std::io::Result<()> {
             server_addr: addr.clone(),
             disk_cache_dir: Some(scratch.0.join("player")),
             max_ram_bytes: 4 * BLOCK,
-            max_disk_bytes: CAP,
+
             read_ahead_blocks: 0,
             enable_bg_prefetch: false,
             ..Default::default()
@@ -61,13 +61,13 @@ fn main() -> std::io::Result<()> {
         let after = client.metrics();
         let bytes = after.wire_bytes_fetched - before.wire_bytes_fetched;
         let disk = client.measure_disk_bytes_on_fs();
-        assert!(disk <= CAP as u64);
+        assert!(disk <= data.len() as u64);
         println!(
             "{}",
             serde_json::json!({
                 "stage":stage, "ms":elapsed.as_secs_f64()*1000.0, "bytes_in":bytes,
                 "bytes_out":count*repeats*BLOCK, "items":count*repeats, "diskBytes":disk,
-                "diskLimitBytes":CAP, "misses":after.net_misses-before.net_misses,
+                "keepDownloads":true, "misses":after.net_misses-before.net_misses,
                 "restored":after.l2_restored_blocks, "catalogBytesPerConnection":after.catalog_wire_bytes,
                 "lineRateFloorMsAt5Mbps":bytes as f64 * 8.0 / 5000.0
             })
@@ -77,14 +77,13 @@ fn main() -> std::io::Result<()> {
     read(&client, "First visit", 0, 4, 1);
     read(&client, "Reuse at base", 0, 4, 5);
     read(&client, "Explore", 4, 124, 1);
-    assert!(
-        client.metrics().l2_evictions > 0,
-        "choose a sample that fills the disk ring"
-    );
+    assert_eq!(client.metrics().l2_evictions, 0);
     client.shutdown();
     drop(client);
     let restarted = connect()?;
     read(&restarted, "Return after restart", 0, 4, 1);
+    read(&restarted, "Revisit explored area", 4, 124, 1);
+    assert_eq!(restarted.metrics().wire_bytes_fetched, 0, "saved assets downloaded again");
     restarted.shutdown();
     drop(restarted);
     origin.stop();

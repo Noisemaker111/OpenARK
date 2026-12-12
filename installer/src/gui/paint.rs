@@ -656,45 +656,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                     !st.stream_installed,
                 );
                 button(ControlId::Test, 438, 347, 98, 36, "Check", false, !lib.probing);
-                label(
-                    body,
-                    INK,
-                    24,
-                    397,
-                    370,
-                    26,
-                    &st.stream_readiness
-                        .as_ref()
-                        .map(|r| {
-                            format!(
-                                "{} installed   /   {} cache limit",
-                                crate::game::format_stream_bytes(r.total_bytes),
-                                format_stream_cache_mb(lib.cache)
-                            )
-                        })
-                        .unwrap_or_else(|| "Disk cache   /   Older data is replaced as it fills.".into()),
-                );
-                // Same button, two jobs: before install it cycles the choice
-                // for the upcoming install; once Tiny is installed it grows
-                // the cache in place (never shrinks) and disables at the max.
-                let cache_label = if st.stream_installed {
-                    match next_larger_stream_cache_mb(lib.cache) {
-                        Some(next) => format!("Grow to {}", format_stream_cache_mb(next)),
-                        None => format!("{} cache", format_stream_cache_mb(lib.cache)),
-                    }
-                } else {
-                    format!("{} cache", format_stream_cache_mb(lib.cache))
-                };
-                button(
-                    ControlId::Cache,
-                    407,
-                    393,
-                    129,
-                    35,
-                    &cache_label,
-                    false,
-                    !st.stream_installed || !stream_cache_is_max(lib.cache),
-                );
+                label(body, MUTED, 24, 397, 510, 26, "Downloads stay on this PC as you play.");
                 label(
                     small,
                     MUTED,
@@ -702,13 +664,7 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                     436,
                     510,
                     28,
-                    if st.stream_installed && stream_cache_is_max(lib.cache) {
-                        "Largest cache. Older data is replaced when it fills."
-                    } else if st.stream_installed {
-                        "Close ARK, then Grow for a larger cache. Downloaded data stays."
-                    } else {
-                        "Maps and textures load on demand. Stay connected while playing."
-                    },
+                    "Saving pauses when disk space runs low.",
                 );
                 button(
                     ControlId::StreamAction,

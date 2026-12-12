@@ -93,23 +93,20 @@ function groupSummary(map: string, mbps: number, rows: Stage[]): string {
   return `${map} at ${fmtSpeed(mbps)}: total ${fmtSize(total)} downloaded · disk ${fmtSize(disk)} · ${fmtSeconds(secs)} transferring (model estimate)`;
 }
 
-function returnTrips(rows: Stage[], cacheMiB: number): string {
-  const sizes = [...new Set<number>([...ASSUMPTIONS.sensitivityCacheMiB, cacheMiB])].sort((a,b)=>a-b);
+function returnTrips(rows: Stage[], cacheMiB: number | null): string {
   const nearby = rows.find(r => r.stage === "look around");
   if (!nearby) return "";
+  const r = replay(nearby.totalBytes, cacheMiB);
   return `<h3>Quit after looking around, then return</h3>
-    <p class="tiny-note">First trip · ${fmtSize(nearby.totalBytes)}. Bars show how much of that download is still on disk after closing the game.</p>` +
-    sizes.map(m => {
-      const r = replay(nearby.totalBytes, m);
-      return `<div class="tiny-step"><b>${fmtSize(m*1024**2)}${m === cacheMiB ? " · selected" : ""}</b>
+    <p class="tiny-note">First trip · ${fmtSize(nearby.totalBytes)}. The bar shows how much stays on disk after closing the game.</p>` +
+    `<div class="tiny-step"><b>Saved locally</b>
         <span>${fmtSize(r.retainedBytes)} kept</span>
         <span class="tiny-bar"><span class="tiny-fill tiny-fill--disk" style="width:${trim(pct(r.retainedBytes,nearby.totalBytes),1)}%"></span></span>
-        <span>Repeat download</span><span>${r.minimumDownloadBytes ? fmtSize(r.minimumDownloadBytes)+" – "+fmtSize(r.sameOrderDownloadBytes) : "0 MB"}</span></div>`;
-    }).join("") +
-    `<p class="tiny-note">Assumes the same files, no updates or other maps between visits, and an intact index. Reading saved blocks first gives the low end. Fetching missing blocks first can overwrite the rest. Catalog and gameplay traffic are extra.</p>`;
+        <span>Repeat download</span><span>${r.minimumDownloadBytes ? fmtSize(r.minimumDownloadBytes)+" – "+fmtSize(r.sameOrderDownloadBytes) : "0 MB"}</span></div>` +
+    `<p class="tiny-note">Assumes enough free space, unchanged files and an intact index. Catalog and gameplay traffic are extra.</p>`;
 }
 
-function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean, core: number, cacheMiB: number): string {
+function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean, core: number, cacheMiB: number | null): string {
   const maxInc = Math.max(0, ...rows.map((r) => pos(r.downloadBytes)));
   const maxTotal = Math.max(0, ...rows.map((r) => pos(r.totalBytes)));
   const maxDisk = Math.max(0, ...rows.map((r) => pos(r.diskBytes)));
@@ -188,7 +185,7 @@ const ASSUMPTIONS_HTML =
   `<li>There is no actual gameplay behind these figures: this is a modelled estimate, and completing a stage within its window does not guarantee that stage is playable.</li>` +
   `</ul></section>`;
 
-export function tinyCharts(rows: Stage[], coreBytes: number, cacheMiB: number): string {
+export function tinyCharts(rows: Stage[], coreBytes: number, cacheMiB: number | null): string {
   const safe: Stage[] = (Array.isArray(rows) ? rows : []).filter(
     (r): r is Stage => !!r && typeof r === "object",
   ).map(r => ({ ...r, diskBytes: coreBytes + r.diskBytes, source: r.stage === "cold menu" ? "startup assumption" : "map size · " + r.source }));

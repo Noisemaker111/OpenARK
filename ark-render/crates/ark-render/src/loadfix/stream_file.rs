@@ -80,7 +80,6 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
 
     let server_url = settings.origin_url.clone();
     let cache_dir = settings.cache_dir.clone();
-    let max_disk_mb = settings.max_disk_mb;
     let max_ram_mb = settings.max_ram_mb;
     let base_dir = crate::exe_dir().to_string_lossy().replace('/', "\\");
     let http_transport: Option<Arc<dyn HttpRangeTransport>> =
@@ -95,7 +94,6 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
         base_dir: Some(base_dir),
         disk_cache_dir: Some(cache_dir.clone()),
         max_ram_bytes: max_ram_mb.saturating_mul(1024 * 1024),
-        max_disk_bytes: max_disk_mb.saturating_mul(1024 * 1024),
         read_ahead_blocks: 8,
         enable_bg_prefetch: true,
         http_transport,
@@ -110,11 +108,10 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
             let _ = STREAM_CLIENT.set(client);
             STREAM_ACTIVE.store(true, Ordering::Release);
             crate::log(&format!(
-                "ark-stream: connected to {server_url} in {ms:.1} ms ({} virtual files, catalog {:.1} KiB wire, L1={} MiB RAM, L2={} MiB disk [restored={} blks, recover={}] @ {})",
+                "ark-stream: connected to {server_url} in {ms:.1} ms ({} virtual files, catalog {:.1} KiB wire, L1={} MiB RAM, keep downloads [restored={} blks, recover={}] @ {})",
                 m.catalog_files,
                 m.catalog_wire_bytes as f64 / 1024.0,
                 max_ram_mb,
-                max_disk_mb,
                 m.l2_restored_blocks,
                 m.l2_corrupt_recoveries,
                 cache_dir.display(),
@@ -123,8 +120,8 @@ pub(super) fn install_with_settings(settings: &crate::stream_config::ResolvedStr
                 "stream_connected",
                 "ark-stream connected",
                 &format!(
-                    "\"catalog_files\":{},\"catalog_wire_bytes\":{},\"connect_ms\":{:.1},\"disk_cap_mb\":{},\"ram_cap_mb\":{},\"l2_restored_blocks\":{},\"l2_corrupt_recoveries\":{}",
-                    m.catalog_files, m.catalog_wire_bytes, ms, max_disk_mb, max_ram_mb, m.l2_restored_blocks, m.l2_corrupt_recoveries
+                    "\"catalog_files\":{},\"catalog_wire_bytes\":{},\"connect_ms\":{:.1},\"keep_downloads\":true,\"ram_cap_mb\":{},\"l2_restored_blocks\":{},\"l2_corrupt_recoveries\":{}",
+                    m.catalog_files, m.catalog_wire_bytes, ms, max_ram_mb, m.l2_restored_blocks, m.l2_corrupt_recoveries
                 ),
             );
         }

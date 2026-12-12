@@ -469,7 +469,7 @@ pub fn resolve_module_payloads(
     }
 
     // Both `Perf` and `Stream` run inside the Ed25519-signed `ark-payload/payload-vN.{dll,manifest.json}`
-    // verified by `d3d11.dll` (`ark-loader`), gated by `ark-stream.json` (`perf_hooks_enabled` / `stream_enabled`).
+    // verified by `d3d11.dll` (`ark-loader`), gated by `ark-stream.json` (`perf_hooks_enabled` / `origin_url`).
     // Never stage a bare unsigned `Win64/ark_payload.dll`.
     if let Some(signed) = find_signed_ase_payload_bundle(&roots)? {
         out.push(ResolvedPayloadFile {

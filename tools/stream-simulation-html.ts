@@ -103,7 +103,7 @@ export function renderSimulationHtml(r: SimulationReport): string {
     yMax: zoomMax, yTicks: niceTicks(zoomMax),
     series: [{ pts: diskPts, color: "#5fd68a" }],
     yLabel: (v) => `${v.toFixed(1)}`,
-    title: `Tiny disk timeline, zoomed (GB on disk; core ${f2(r.tiny.coreInstallBytes)} + L2 ring file ≤ ${fmtSize(r.tiny.cacheMiB * 1024**2)} wire)`,
+    title: `Tiny disk timeline, zoomed (GB on disk; core ${f2(r.tiny.coreInstallBytes)} + saved downloads)`,
   });
 
   // --- cumulative download chart ---
@@ -156,8 +156,6 @@ export function renderSimulationHtml(r: SimulationReport): string {
   const mapRows = inv.maps.map((m) => `<tr><td>${esc(m.map)}</td><td>${f2(m.measuredBytes)}</td><td>${f2(m.footprintBytes)}</td>
     <td>${esc(m.source)}</td><td>${f2(firstVisit.get(m.map) ?? 0)}</td></tr>`).join("");
   const depotRows = inv.depots.map((d) => `<tr><td>${esc(d.depotId)}</td><td>${esc(d.dlcAppId ?? "—")}</td><td>${f2(d.sizeBytes)}</td></tr>`).join("");
-  const sensRows = r.sensitivity.map((s) => `<tr><td>${fmtSize(s.cacheMiB * 1024**2)}</td><td>${f2(s.firstSessionDownloadBytes)}</td>
-    <td>${f2(s.totalDownloadBytes)}</td><td>${s.evictions}</td><td>${f2(s.peakDiskBytes)}</td></tr>`).join("");
   const a = r.assumptions;
   const assumptionRows = [
     ["Wire ratio (Zstd wire bytes ÷ raw footprint bytes; measured ASE 2.56x)", `${a.wireRatio.toFixed(3)}`],
@@ -169,9 +167,7 @@ export function renderSimulationHtml(r: SimulationReport): string {
     ["Useful throughput factor on nominal bandwidth", `${a.efficiency * 100}%`],
     ["Tiny starter footprint — MEASURED installed bytes on disk (not a measurement of actual Steam/origin wire-transfer bytes; old 0.58 GB estimate replaced)", `${a.tinyCoreBytes.toLocaleString("en-US")} bytes (${f2(a.tinyCoreBytes)})`],
     ["L1 RAM cache (this run; raw decompressed, cleared each session, not disk)", `${fmtSize(r.tiny.ramCacheMiB * 1024**2)}`],
-    ["L2 disk ring cache (this run; wire bytes in ark-stream-l2.bin)", `${fmtSize(r.tiny.cacheMiB * 1024**2)}`],
-    ["Alternative data allowances", a.optionalCacheMiB.map(n=>fmtSize(n*1024**2)).join(" / ")],
-    ["Eviction: L1 true LRU; L2 FIFO ring (hits do not refresh ring order)", "per ark-stream BlockLruCache"],
+    ["Saved downloads", `Keep all`],
     ["Shared-pool threshold (measured < this × median ⇒ median estimate)", `${a.sharedPoolThresholdShare * 100}%`],
     ["Deterministic seed", String(a.seed)],
   ].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("");
@@ -215,18 +211,18 @@ tour: startup → travel → base → every map → return to the first three �
 not measurements and not a guarantee that anything is playable at that time. The “Measured before/after” section is separate and uses real benchmark numbers. Times assume ${a.efficiency * 100}% useful throughput.</p>
 <div class="cards">
  <div class="card bad"><span>Stock install on disk (before)</span><b>${f2(r.stock.installBytes)}</b><small>Steam SizeOnDisk, app ${inv.steamAppId}</small></div>
- <div class="card good"><span>Tiny peak disk (after)</span><b>${f2(r.tiny.peakDiskBytes)}</b><small>measured starter ${f2(r.tiny.coreInstallBytes)} installed bytes (not measured wire transfer) + L2 ring file ≤ ${fmtSize(r.tiny.cacheMiB * 1024**2)} wire; L1 RAM ${fmtSize(r.tiny.ramCacheMiB * 1024**2)} not on disk</small></div>
+ <div class="card good"><span>Tiny peak disk (after)</span><b>${f2(r.tiny.peakDiskBytes)}</b><small>measured starter ${f2(r.tiny.coreInstallBytes)} installed bytes (not measured wire transfer) + saved downloads; L1 RAM ${fmtSize(r.tiny.ramCacheMiB * 1024**2)} not on disk</small></div>
  <div class="card good"><span>Tiny first-session wire download</span><b>${f2(r.tiny.firstSessionDownloadBytes)}</b><small>full ${inv.maps.length}-map tour, Zstd wire bytes</small></div>
- <div class="card"><span>L2 ring evictions (tour + returns)</span><b>${r.tiny.evictions}</b><small>${f2(r.tiny.evictedBytes)} wire churn; L1 evictions ${r.tiny.l1Evictions}</small></div>
+ <div class="card"><span>Discarded blocks (tour + returns)</span><b>${r.tiny.evictions}</b><small>${f2(r.tiny.evictedBytes)} wire churn; L1 evictions ${r.tiny.l1Evictions}</small></div>
 </div>
 
 <h2>Measured before/after (real benchmarks — not simulator estimates)</h2>
  <p><small>These numbers were measured on real runs (see labels); everything after this section labelled “simulator/model” is an estimate. VPS chart: synthetic bench-http over <b>loopback</b> on a ${mb.vpsBenchHttpLoopback.corpusMiB} MiB corpus — not WAN/internet speed and not gameplay. Hydration chart: real Steam file hydration on a local Windows PC — <b>local disk</b> copy/plan time, not network download.</small></p>
  ${vpsChart}${hydChart}
  <div class="scroll"><table><thead><tr><th>What you do</th><th>Before (stock path)</th><th>After (Tiny path)</th></tr></thead><tbody>
- <tr><td>Install</td><td>Install the full Steam ASE install (${f2(r.stock.installBytes)} installed on disk); wait the transfer estimate below; keep that space available while installed.</td><td>Install the measured starter (${f2(r.tiny.coreInstallBytes)} installed bytes — not measured wire-transfer bytes); keep core + L2 ring (≤ ${fmtSize(r.tiny.cacheMiB * 1024**2)} wire) free.</td></tr>
+ <tr><td>Install</td><td>Install the full Steam ASE install (${f2(r.stock.installBytes)} installed on disk); wait the transfer estimate below; keep that space available while installed.</td><td>Install the measured starter (${f2(r.tiny.coreInstallBytes)} installed bytes — not measured wire-transfer bytes); allow room for downloaded assets.</td></tr>
  <tr><td>First launch / travel</td><td>Load any installed map locally — everything is already on disk; no session downloads.</td><td>Launch, then the working set for the map you actually visit streams in (model estimate below; arrival of a working set is <b>not</b> a guarantee the game is playable). Travelling to more maps fetches more.</td></tr>
- <tr><td>Disk over time</td><td>Fixed at the full install size.</td><td>Bounded by starter + L2 ring file; ring evictions mean an old map may need re-download on revisit.</td></tr>
+ <tr><td>Disk over time</td><td>Fixed at the full install size.</td><td>Grows as new assets download. Assumes enough free space.</td></tr>
  </tbody></table></div>
 
  <h2>Bandwidth presets (model estimates — installed/disk bytes at a nominal rate)</h2>
@@ -247,15 +243,10 @@ ${mapChart}
 <tbody>${mapRows}</tbody></table></div>
 
 <h2>Session phases (${phases.length})</h2>
-<p><small>Units: Downloaded / Cumulative = wire (Zstd) bytes over the network. L1/L2 hits and RAM after = raw bytes served/held in RAM. Disk after = core + L2 ring file (wire) bytes on disk.</small></p>
+<p><small>Units: Downloaded / Cumulative = wire (Zstd) bytes over the network. L1/L2 hits and RAM after = raw bytes served/held in RAM. Disk after = core + saved downloads bytes on disk.</small></p>
 <details open><summary>Every startup / travel / base / return step · transfer times use the selected speed</summary>
 <div class="scroll"><table><thead><tr><th>#</th><th>Phase</th><th>Map</th><th>Downloaded (wire)</th><th>Transfer time</th><th>Time incl. starter</th><th>L1 hits (raw)</th><th>L2 hits (raw)</th><th>L2 evictions</th><th>Cumulative (wire)</th><th>Disk after</th><th>RAM after</th></tr></thead>
 <tbody>${phaseRows}</tbody></table></div></details>
-
-<h2>Cache-size sensitivity (L1 RAM fixed at ${fmtSize(r.tiny.ramCacheMiB * 1024**2)})</h2>
-<p><small>Here you visit all 13 maps before returning. Other maps can replace data you wanted to reuse. The single-map chart above models quitting and returning directly.</small></p>
-<div class="scroll"><table><thead><tr><th>Data allowance</th><th>First session (wire)</th><th>Both sessions (wire)</th><th>L2 evictions</th><th>Peak disk</th></tr></thead>
-<tbody>${sensRows}</tbody></table></div>
 
 <h2>Real local inventory (read-only)</h2>
 <p><small>Steam app ${inv.steamAppId}, build ${esc(inv.buildId)}, ${inv.libraryCount} librar${inv.libraryCount === 1 ? "y" : "ies"} scanned.
@@ -265,9 +256,9 @@ Paths are intentionally not shown.</small></p>
 
 <h2>Explicit assumptions</h2>
 <div class="scroll"><table><tbody>${assumptionRows}</tbody></table></div>
-<p><small>Reproduce: <code>bun tools/stream-simulation.ts</code> (defaults: ${fmtSize(a.defaultCacheMiB * 1024**2)} L2 disk, ${fmtSize(a.ramCacheMiB * 1024**2)} L1 RAM) — deterministic for a given inventory
+<p><small>Reproduce: <code>bun tools/stream-simulation.ts</code> (defaults: keep downloads, ${fmtSize(a.ramCacheMiB * 1024**2)} L1 RAM) — deterministic for a given inventory
 (seed ${a.seed}). Stock sessions download 0 after install because every map already occupies disk; Tiny fetches
-only the working set in play (wire bytes), bounds disk with the L2 FIFO ring, and clears L1 RAM between sessions while the L2 ring persists, so revisits after ring eviction re-download.</small></p>
+the assets needed during play. Saved downloads persist across sessions.</small></p>
 <script>
 const presets=${presetJson};
 const fmt=s=>s<60?s.toFixed(1)+" s":s<3600?(s/60).toFixed(1)+" min":(s/3600).toFixed(2)+" h";

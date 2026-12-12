@@ -9,7 +9,7 @@ use ark_stream::origin::ORIGIN_BLOCK_SIZE;
 use crate::vis_oracle::VisibilitySnapshot;
 
     use ark_stream::origin::{
-        resolve_l2_disk_mb_from, OriginIndex, OriginServerHandle, DEFAULT_L2_DISK_MB,
+        OriginIndex, OriginServerHandle,
     };
     use ark_stream::server::NetProfile;
     use crate::vis_oracle::math::PlaneGroup;
@@ -131,9 +131,6 @@ use crate::vis_oracle::VisibilitySnapshot;
             Some("127.0.0.1:17780")
         );
         assert!(!is_active());
-        assert_eq!(DEFAULT_L2_DISK_MB, 3072);
-        assert_eq!(resolve_l2_disk_mb_from(None, None, None), 3072);
-        assert_eq!(resolve_l2_disk_mb_from(None, Some("4096"), Some("1024")), 4096);
         assert!(!file_exists(r"c:\ark\shootergame\content\missing.uasset"));
         assert_eq!(file_size(r"c:\ark\shootergame\content\missing.uasset"), None);
         assert!(open_read(r"c:\ark\shootergame\content\missing.uasset").is_null());

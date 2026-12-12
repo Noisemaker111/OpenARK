@@ -17,7 +17,7 @@ pub(crate) use ark_patcher::manifest::{
     sha256_bytes, sha256_file, PatcherReceipt, StreamInstallReceipt, RECEIPT_FILENAME, STREAM_RECEIPT_FILENAME,
 };
 pub(crate) use ark_patcher::patcher::{
-    grow_stream_cache_in_place, inspect_status, install_modules, uninstall_modules, PatcherConfig,
+    inspect_status, install_modules, uninstall_modules, PatcherConfig,
     PERF_CONFIG_FILENAME, STREAM_CONFIG_FILENAME,
 };
 pub(crate) use ark_patcher::steam::{detect_game_install, discover_library_folders, discover_localconfig_vdfs};
@@ -216,7 +216,6 @@ impl TempFixture {
             stream_dir_override: None,
             payload_dir_override: Some(self.payload_dir.clone()),
             stream_origin_url: None,
-            cache_mb: None,
             ram_mb: None,
             steam_running_override: Some(false),
         }

@@ -96,7 +96,6 @@ fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
     let fx = TempFixture::new("ase-separate-stream", Some("-nomansky -ResX=1920"));
     let mut cfg = fx.cfg();
     cfg.stream_origin_url = Some("http://10.0.0.5:8088".into());
-    cfg.cache_mb = Some(4096);
     cfg.ram_mb = Some(1024);
 
     let orig_ase_snapshot = snapshot_tree(&fx.ase_dir);
@@ -132,10 +131,10 @@ fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
     assert_eq!(sc["schema_version"], 1);
     assert_eq!(sc["game"], "ase");
     assert_eq!(sc["separate_install"], true);
-    assert_eq!(sc["stream_enabled"], true);
+    assert!(sc.get("stream_enabled").is_none());
     assert_eq!(sc["perf_hooks_enabled"], false);
     assert_eq!(sc["origin_url"], "http://10.0.0.5:8088");
-    assert_eq!(sc["cache_mb"], 4096);
+    assert!(sc.get("cache_mb").is_none());
     assert_eq!(sc["ram_mb"], 1024);
     assert_eq!(sc["virtual_container"], "vfs-stream");
 

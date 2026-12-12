@@ -577,7 +577,6 @@ impl StreamBootstrap {
             {
                 Some(v) => {
                     let ok = v["schema_version"] == 1
-                        && v["stream_enabled"] == true
                         && v["separate_install"] == true
                         && v["origin_url"]
                             .as_str()

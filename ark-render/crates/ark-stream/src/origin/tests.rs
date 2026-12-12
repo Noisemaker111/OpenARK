@@ -617,13 +617,8 @@ fn production_http_origin_serves_zstd_blocks_with_bit_exact_parity_and_range_fal
 }
 
 #[test]
-fn default_l2_cap_is_3_gib_and_env_configurable() {
-    assert_eq!(DEFAULT_L2_DISK_MB, 3072);
-    assert_eq!(OriginClientConfig::default().max_disk_bytes, 3 * 1024 * 1024 * 1024);
-    assert_eq!(resolve_l2_disk_mb_from(None, None, None), 3072);
-    assert_eq!(resolve_l2_disk_mb_from(None, Some("4096"), Some("1024")), 4096);
-    assert_eq!(resolve_l2_disk_mb_from(None, None, Some("2048")), 2048);
-    assert_eq!(resolve_l2_disk_mb_from(Some("512"), Some("4096"), None), 512);
+fn default_keeps_downloads() {
+    assert_eq!(OriginClientConfig::default().max_disk_bytes, KEEP_DOWNLOADS_BYTES);
 }
 
 #[test]
@@ -893,4 +888,35 @@ fn l2_checkpoint_cost_grows_with_entry_count() {
     }
     drop(c);
     let _ = fs::remove_dir_all(&base);
+}
+
+#[test]
+fn keep_all_appends_after_wrapped_data_and_restores_every_block() {
+    let dir = std::env::temp_dir().join(format!("keep-all-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let open = |limit| BlockLruCache::open_with_fingerprint(Some(dir.clone()), 0, limit, 123).unwrap();
+    let put = |c: &mut BlockLruCache, i: u8| {
+        let raw = vec![i; 1024];
+        c.put_decompressed(i as u64, Arc::new(raw.clone()), &raw, WireCodec::Raw, false).unwrap();
+    };
+    {
+        let mut c = open(4096);
+        for i in 0..5 { put(&mut c, i); }
+        c.flush_index().unwrap();
+    }
+    {
+        let mut c = open(KEEP_DOWNLOADS_BYTES);
+        assert_eq!(c.l2_restored_blocks, 4);
+        for i in 5..100 { put(&mut c, i); }
+        assert_eq!(c.l2_evictions, 0);
+        assert_eq!(c.ring_write_pos, 99 * 1024);
+        c.flush_index().unwrap();
+    }
+    let mut c = open(KEEP_DOWNLOADS_BYTES);
+    assert_eq!(c.l2_restored_blocks, 99);
+    for i in 1..100 {
+        assert_eq!(c.get(i).unwrap().unwrap().as_slice(), &[i as u8; 1024]);
+    }
+    drop(c);
+    fs::remove_dir_all(dir).unwrap();
 }

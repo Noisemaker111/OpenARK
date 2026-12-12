@@ -17,7 +17,6 @@ pub(super) struct Library {
     pub mods: Vec<Mod>,
     pub info: HashMap<String, Info>,
     pub receipt: Option<StreamInstallReceipt>,
-    pub cache: u32,
     pub editing: bool,
     pub verified: Option<String>,
     pub fingerprint: Option<String>,
@@ -37,9 +36,6 @@ impl Default for Library {
             mods: Vec::new(),
             info: HashMap::new(),
             receipt: None,
-            // New Tiny installs default to DEFAULT_STREAM_CACHE_MB; an
-            // existing receipt replaces this in `restore_stream` (retained).
-            cache: DEFAULT_STREAM_CACHE_MB,
             editing: false,
             verified: None,
             fingerprint: None,
@@ -134,12 +130,6 @@ impl AppState {
         }
     }
     pub(super) fn restore_stream(&mut self) {
-        // Retain the receipt's choice when Tiny is installed; only a fresh
-        // (no-receipt) folder gets the new default. No migration.
-        self.lib.cache = crate::game::resolve_stream_cache_mb(
-            None,
-            self.lib.receipt.as_ref().map(|r| r.stream_cache_mb),
-        );
         if let Some(r) = &self.lib.receipt {
             self.stream_origin_url = Some(r.stream_origin_url.clone());
         }

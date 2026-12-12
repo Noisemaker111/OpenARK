@@ -46,8 +46,8 @@ export const STAGE_WINDOWS_SECONDS = [60, 120, 60, 600, 1800] as const;
 // intervening play are assumed. A FIFO scan of equal-sized distinct blocks
 // larger than the ring can displace every remaining block before its turn.
 // Reading retained blocks first instead gives the lower bound below.
-export function replay(totalBytes: number, cacheMiB: number) {
-  const retainedBytes = Math.min(totalBytes, cacheMiB * MIB);
+export function replay(totalBytes: number, cacheMiB: number | null) {
+  const retainedBytes = cacheMiB === null ? totalBytes : Math.min(totalBytes, cacheMiB * MIB);
   const minimumDownloadBytes = totalBytes - retainedBytes;
   return {
     cacheMiB, retainedBytes, minimumDownloadBytes,
@@ -83,8 +83,8 @@ function requiredMbpsFor(downloadBytes: number, windowSeconds: number): number {
  * Non-finite / non-positive footprintBytes count as 0; a non-positive or
  * non-finite cacheMiB is a zero-byte L2 cap (diskBytes stays 0).
  */
-export function stages(footprints: MapFootprint[], cacheMiB: number): Stage[] {
-  const capBytes = Number.isFinite(cacheMiB) && cacheMiB > 0 ? Math.floor(cacheMiB * MIB) : 0;
+export function stages(footprints: MapFootprint[], cacheMiB: number | null): Stage[] {
+  const capBytes = cacheMiB === null ? Infinity : Number.isFinite(cacheMiB) && cacheMiB > 0 ? Math.floor(cacheMiB * MIB) : 0;
   const menuWireBytes = Math.round(STARTUP_WORKING_SET_MIB * MIB * WIRE_RATIO);
   const out: Stage[] = [];
 

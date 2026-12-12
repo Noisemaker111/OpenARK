@@ -201,7 +201,6 @@ fn plan_matches_bruteforce_oracle_exactly() {
         "test".into(),
         "http://127.0.0.1:1".into(),
         0,
-        0,
         "Launch ARK (Stream).cmd".into(),
     );
     let outcome = StreamBootstrap::hydrate_from_plan(&plan, &dest_root, &mut receipt).unwrap();
@@ -333,7 +332,6 @@ fn real_ase_hydration_bench() {
         1,
         "bench".into(),
         "http://127.0.0.1:1".into(),
-        0,
         0,
         "Launch ARK (Stream).cmd".into(),
     );

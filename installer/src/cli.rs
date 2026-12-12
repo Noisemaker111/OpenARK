@@ -174,7 +174,6 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
         stream_dir_override: cmd.stream_dir.clone(),
         payload_dir_override: cmd.payload_dir.clone(),
         stream_origin_url: cmd.stream_origin_url.clone(),
-        cache_mb: None,
         ram_mb: None,
         steam_running_override: cmd.steam_running_override,
     };

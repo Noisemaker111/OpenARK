@@ -10,20 +10,17 @@ import { replay } from "./tiny-stages";
 test("a new Tiny install grows as needed and preserves the nearby Island trip", () => {
   const r = buildReport(sample, ASSUMPTIONS.defaultCacheMiB);
   const island = r.replays.filter(x=>x.map==="TheIsland" && x.through==="look around");
-  const old = island.find(x=>x.cacheMiB===128)!;
-  const current = island.find(x=>x.cacheMiB===3072)!;
-  expect(old.firstDownloadBytes).toEqual(current.firstDownloadBytes);
-  expect(old.minimumDownloadBytes).toBeGreaterThan(1.5e9);
+  const current = island[0]!;
   expect(current.minimumDownloadBytes).toBe(0);
   expect(current.sameOrderDownloadBytes).toBe(0);
   expect(current.diskBytes).toBe(ASSUMPTIONS.tinyCoreBytes + current.firstDownloadBytes);
   expect(replay(3072*1024**2,3072).sameOrderDownloadBytes).toBe(0);
   expect(replay(3072*1024**2+1,3072).minimumDownloadBytes).toBe(1);
-  expect(r.replays.filter(x=>x.cacheMiB===3072 && x.through==="look around" && x.minimumDownloadBytes===0)).toHaveLength(11);
+  expect(r.replays.filter(x=>x.through==="look around" && x.minimumDownloadBytes===0)).toHaveLength(13);
   const html = renderSimulationHtml(r);
   expect(html).toContain("2.04 GB on disk");
-  expect(html).toContain("3.22 GB · selected");
-  expect(html).toContain("8.59 GB");
+  expect(html).toContain("Saved locally");
+  expect(r.replays.every(x=>x.minimumDownloadBytes===0 && x.sameOrderDownloadBytes===0)).toBe(true);
 });
 
 test("all maps start cold, selectors and retained size agree with JSON", () => {
@@ -64,7 +61,7 @@ test("catalog counted once, session reset, disk gauge may fall, private fields d
 });
 
 test("return trip separates asset transfers from connection overhead", () => {
-  const lines = ["First visit","Reuse at base","Explore","Return after restart"].map((stage,i)=>
+  const lines = ["First visit","Reuse at base","Explore","Return after restart","Revisit explored area"].map((stage,i)=>
     JSON.stringify({stage, bytes_in:i===0 ? 200000 : 0, diskBytes:200000, misses:i===0 ? 4 : 0, catalogBytesPerConnection:110}));
   const report = routeReport(lines.join("\r\n"));
   expect(report.html).toContain("0 MB downloaded");

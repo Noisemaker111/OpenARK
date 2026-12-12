@@ -5,7 +5,7 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 
 ## Shipped / Kept Components
 
-- Stage 18 → 18.1 grow the separate persistent data file as needed (3.22 GB new default, up to 8.59 GB) → 18.2 prove disk reuse across restarts and model repeat trips by map → 18.3 pending Windows gameplay verification and release. The starter target applies before streaming. Existing receipts keep their choices. The v15 download is unchanged.
+- Stage 19 → 19.1 share simultaneous reads → 19.2 keep every downloaded block, ignore historical limits and remove storage controls → 19.3 pending live Tiny verification and release. A scripted Island replay via `bun run bench --route PATH` restored 128/128 blocks and fetched zero asset bytes after restart. Storage grows on demand until about 1 GiB free. Catalog changes and invalid indexes still invalidate saved data. This supersedes the Stage 18 cache choices. Published v15 is unchanged.
 
 - Stage 17 → 17.1 skip resident blocks on repeated TCP spatial hints → 17.2 borrow HTTP payloads directly → 17.3 stream ordered pack runs. The isolated Linux fast-profile `pack_memory_bench` (four workers, 1 GiB repeated raw input, same 65,536-byte shard) measured process peak 1,054,976 → 7,448 KiB and pack wall time 987 → 477 ms. This isolates staging, not real map compression or WAN savings. Reproduce from ark-render with `cargo test --profile fast -p ark-stream --lib pack_memory_bench -- --ignored --nocapture`. The single-pass download model cannot credit repeat-hint savings. Live client/server rollout and replay remain pending.
 

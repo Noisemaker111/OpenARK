@@ -4,12 +4,11 @@
 
 use crate::cli::GuiLaunchArgs;
 use crate::game::{
-    format_stream_cache_mb, next_larger_stream_cache_mb, next_stream_cache_mb,
-    stream_cache_is_max, Game, PatchModule, DEFAULT_STREAM_CACHE_MB,
+    Game, PatchModule,
 };
 use crate::launcher::{self, Preferences, Server};
 use crate::patcher::{
-    grow_stream_cache_in_place, inspect_status, install_modules, uninstall_modules, GameStatus,
+    inspect_status, install_modules, uninstall_modules, GameStatus,
     PatcherConfig,
 };
 use std::cell::RefCell;
@@ -71,7 +70,6 @@ enum ControlId {
     Refresh,
     Page(bool),
     Workshop(u64),
-    Cache,
     Source,
     Test,
     Tiny,
@@ -181,7 +179,6 @@ impl AppState {
             stream_dir_override: self.stream_dir_override.clone(),
             payload_dir_override: self.payload_dir_override.clone(),
             stream_origin_url: self.stream_origin_url.clone(),
-            cache_mb: Some(self.lib.cache),
             ram_mb: None,
             steam_running_override: self.steam_running_override,
         }

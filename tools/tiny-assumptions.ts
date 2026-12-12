@@ -2,13 +2,13 @@
 // Runtime truth this mirrors (ark-render/crates/ark-stream):
 // - Origin blocks are 64 KiB raw (ORIGIN_BLOCK_SIZE, origin.rs); the client
 //   BlockLruCache keeps decompressed raw blocks in L1 RAM and wire (Zstd)
-//   blocks in a single-file L2 ring (ark-stream-l2.bin) with a hard byte cap.
+//   blocks in a persistent data file (ark-stream-l2.bin).
 // - Measured ASE Zstd ratio is 2.56x (ASE_MEASURED_ZSTD_RATIO, maps.rs), so
 //   wire bytes = raw bytes / 2.56. L1 stores raw, L2 stores wire — the
 //   simulator keeps those units separate (hits are raw bytes served,
 //   downloads/disk-ring occupancy are wire bytes).
 // - New Tiny installs grow their persistent file on demand. The shipped
-//   v15 UI used 128 MiB. Existing receipts retain the user's chosen size.
+//   v15 UI used 128 MiB. Current clients ignore historical limits.
 export const ASSUMPTIONS = {
   /** Tiny Streaming wire bytes per raw footprint byte (Zstd, measured 2.56x). */
   wireRatio: 1 / 2.56,
@@ -32,14 +32,10 @@ export const ASSUMPTIONS = {
    *  0.54 GiB estimate. It is installed bytes on disk, NOT a measurement of
    *  actual Steam/origin wire-transfer bytes (which may differ). */
   tinyCoreBytes: 324138512,
-  /** Default persistent L2 disk (ring) cache: new launcher default, MiB wire. */
-  defaultCacheMiB: 3072,
+  /** No disk limit for Tiny. Numeric limits are historical test fixtures. */
+  defaultCacheMiB: null,
   /** L1 RAM cache: new launcher default, MiB raw decompressed (not on disk). */
   ramCacheMiB: 512,
-  /** Alternative disk sizes offered by the launcher, MiB wire. */
-  optionalCacheMiB: [128, 512, 8192],
-  /** Cache sizes used for the sensitivity table: default + optional disks. */
-  sensitivityCacheMiB: [128, 512, 3072, 8192],
   /** Maps whose measured footprint is below this share of the median are
    *  treated as shared-pool maps and estimated at the median (bulk lives in
    *  the shared PrimalEarth pools, not in a per-map folder). */

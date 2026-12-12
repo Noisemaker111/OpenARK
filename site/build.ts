@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync, readdirSync, copyFileSync } fro
 import { join, resolve } from "node:path";
 import { strict as assert } from "node:assert";
 
-import { buildReport } from "../tools/stream-simulation";
+import { ASSUMPTIONS, buildReport } from "../tools/stream-simulation";
 import { renderSimulationHtml } from "../tools/stream-simulation-html";
 import sample from "./ase-sample.json";
 
@@ -24,10 +24,8 @@ for (const file of assets) copyFileSync(join(site, file), join(out, file));
 // No private local paths or Steam IDs enter this aggregate example.
 // Move bar widths into the external sheet so the site's CSP preserves charts.
 const widths = new Set<string>();
-// The downloadable v15 still defaults to 128 MiB. Its largest selectable
-// allowance matches the new desktop default. Don't imply v15 has 8 GiB.
-const report = renderSimulationHtml(buildReport(sample, 128)).replace("<main>",
-  "<main><p>Download v15 starts at 134 MB. Select 3.22 GB in the launcher to keep more data. The 8.59 GB option is a preview.</p>").replace(
+const report = renderSimulationHtml(buildReport(sample, ASSUMPTIONS.defaultCacheMiB)).replace("<main>",
+  "<main><p>Preview of the next Tiny client. It keeps downloads as you play. The published v15 still uses a limited cache.</p>").replace(
   / style="width:([0-9.]+)%"/g, (_, n) => {
     widths.add(n);
     return ` data-width="${n}"`;

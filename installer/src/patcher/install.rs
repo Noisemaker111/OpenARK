@@ -150,7 +150,7 @@ fn generate_perf_config_json(game: Game) -> Vec<u8> {
     format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes()
 }
 
-fn generate_stream_config_json(game: Game, origin_url: &str, cache_mb: u32, ram_mb: u32) -> Vec<u8> {
+fn generate_stream_config_json(game: Game, origin_url: &str, ram_mb: u32) -> Vec<u8> {
     let doc = serde_json::json!({
         "schema_version": 1,
         "product": "live-stream",
@@ -159,10 +159,8 @@ fn generate_stream_config_json(game: Game, origin_url: &str, cache_mb: u32, ram_
         "version": PATCHER_VERSION,
         "install_mode": "separate",
         "separate_install": true,
-        "stream_enabled": true,
         "perf_hooks_enabled": false,
         "origin_url": origin_url,
-        "cache_mb": cache_mb,
         "ram_mb": ram_mb,
         "symbols_file": "ark_symbols.bin",
         "virtual_container": "vfs-stream",
@@ -201,146 +199,6 @@ fn generate_stream_launcher_cmd(_game: Game, origin_url: &str) -> Vec<u8> {
              )\r\n"
     );
     body.into_bytes()
-}
-
-fn ensure_not_symlink(path: &Path, label: &str) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        if fs::symlink_metadata(path).is_ok_and(|m| m.file_attributes() & 0x400 != 0) {
-            return Err(format!("Refusing redirected {label}: {}", path.display()));
-        }
-    }
-    match fs::symlink_metadata(path) {
-        Ok(md) if md.file_type().is_symlink() => {
-            Err(format!("Refusing to follow symlinked {label}: {}", path.display()))
-        }
-        Ok(_) => Ok(()),
-        Err(e) => Err(format!("Cannot inspect {label} {}: {e}", path.display())),
-    }
-}
-
-// Never truncate a pre-existing temporary file or unlink the working config
-// before replacement. A failed rename leaves the destination intact.
-fn replace_cache_setting(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write;
-    let tmp = path.with_extension("json.tmp");
-    let mut file = fs::File::create_new(&tmp).map_err(|e| format!("Cannot stage {}: {e}", path.display()))?;
-    let written = file.write_all(bytes).and_then(|_| file.sync_all());
-    drop(file);
-    written.and_then(|_| fs::rename(&tmp, path)).map_err(|e| {
-        let _ = fs::remove_file(&tmp);
-        format!("Cannot replace {}: {e}", path.display())
-    })
-}
-
-/// Grow an existing managed Tiny Install's disk cache in place to the next
-/// larger offered size, without reinstalling, rehydrating, or wiping any
-/// downloaded cache data. Only `ark-stream.json`'s `cache_mb` and the
-/// matching receipt entry (value + integrity hash) change; every other JSON
-/// field and every other receipt entry is preserved verbatim. Fails closed
-/// (no writes) unless the game is closed and `stream_dir` is a validated,
-/// receipt-managed separate Tiny folder — never a Steam/full install and
-/// never through a symlink. On a write failure after the config commit,
-/// the original config bytes are restored (rollback) before returning Err.
-pub fn grow_stream_cache_in_place(
-    cfg: &PatcherConfig,
-    game: Game,
-    game_running: bool,
-) -> Result<u32, String> {
-    if game_running {
-        return Err("Close ARK before growing the Tiny cache.".into());
-    }
-    let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
-    let (game_dir_opt, _) = resolve_game_dir(cfg, game);
-    let sdir = resolve_stream_dir(cfg, game, steam_root.as_deref(), game_dir_opt.as_deref())
-        .ok_or_else(|| "No separate Tiny Install folder available. Pick a folder first.".to_string())?;
-    validate_stream_dir(game, &sdir, steam_root.as_deref(), game_dir_opt.as_deref())?;
-    ensure_not_symlink(&sdir, "Tiny Install folder")?;
-    ensure_not_symlink(&sdir.join("ShooterGame"), "Tiny game folder")?;
-    ensure_not_symlink(&sdir.join("ShooterGame/Binaries"), "Tiny binaries folder")?;
-
-    let mut receipt = StreamInstallReceipt::load(game, &sdir)?
-        .ok_or_else(|| "No managed Tiny Install found in that folder.".to_string())?;
-    let current_mb = receipt.stream_cache_mb;
-    let target_mb = crate::game::next_larger_stream_cache_mb(current_mb).ok_or_else(|| {
-        format!(
-            "Tiny cache is already at the largest size ({}).",
-            crate::game::format_stream_cache_mb(current_mb)
-        )
-    })?;
-
-    let cfg_rel = format!("ShooterGame/Binaries/Win64/{STREAM_CONFIG_FILENAME}");
-    let cfg_key = StreamInstallReceipt::file_key(&cfg_rel);
-    let managed = receipt
-        .files
-        .get(&cfg_key)
-        .ok_or_else(|| "Tiny config is not managed by OpenARK in that folder.".to_string())?
-        .clone();
-    if managed.origin != StreamFileOrigin::GeneratedConfig {
-        return Err("Tiny config is not managed by OpenARK in that folder.".into());
-    }
-    let win64 = game.win64_dir(&sdir);
-    ensure_not_symlink(&win64, "Tiny Win64 folder")?;
-    let cfg_path = win64.join(STREAM_CONFIG_FILENAME);
-    ensure_not_symlink(&cfg_path, "Tiny config file")?;
-    let receipt_path = StreamInstallReceipt::path_in_stream_dir(&sdir);
-    ensure_not_symlink(&receipt_path, "Tiny receipt file")?;
-
-    // Refuse a tampered/inconsistent config rather than laundering edits by
-    // re-baselining its receipt hash during the grow.
-    let (actual_hash, actual_len) = sha256_file(&cfg_path)?;
-    if actual_hash != managed.sha256 || actual_len != managed.bytes {
-        return Err("Tiny config changed on disk since install. Reinstall Tiny before growing the cache.".into());
-    }
-    let original_cfg_bytes = fs::read(&cfg_path)
-        .map_err(|e| format!("Failed reading {}: {e}", cfg_path.display()))?;
-    let original_receipt_bytes = fs::read(&receipt_path)
-        .map_err(|e| format!("Failed reading {}: {e}", receipt_path.display()))?;
-    let mut doc: serde_json::Value = serde_json::from_slice(&original_cfg_bytes)
-        .map_err(|e| format!("Tiny config is not valid JSON: {e}"))?;
-    let obj = doc
-        .as_object_mut()
-        .ok_or_else(|| "Tiny config is not a JSON object.".to_string())?;
-    let persisted_mb = obj
-        .get("cache_mb")
-        .and_then(serde_json::Value::as_u64)
-        .ok_or_else(|| "Tiny config has no numeric cache_mb.".to_string())?;
-    if persisted_mb != current_mb as u64 {
-        return Err("Tiny config and receipt disagree on cache size. Reinstall Tiny before growing the cache.".into());
-    }
-    obj.insert("cache_mb".into(), serde_json::json!(target_mb));
-    let new_cfg_bytes =
-        format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes();
-
-    // Commit config first, then the receipt; roll the config back if the
-    // receipt commit (or post-write verification) fails.
-    let rollback = |mut err: String| -> String {
-        for (path, bytes) in [(&cfg_path, &original_cfg_bytes), (&receipt_path, &original_receipt_bytes)] {
-            if fs::read(path).ok().as_ref() != Some(bytes) {
-                if let Err(reason) = replace_cache_setting(path, bytes) {
-                    err.push_str(&format!(" Rollback failed: {reason}"));
-                }
-            }
-        }
-        err
-    };
-    receipt.stream_cache_mb = target_mb;
-    if let Some(entry) = receipt.files.get_mut(&cfg_key) {
-        entry.sha256 = sha256_bytes(&new_cfg_bytes);
-        entry.bytes = new_cfg_bytes.len() as u64;
-    }
-    let receipt_bytes = format!("{}\n", serde_json::to_string_pretty(&receipt).map_err(|e| e.to_string())?).into_bytes();
-    replace_cache_setting(&cfg_path, &new_cfg_bytes)?;
-    if let Err(e) = replace_cache_setting(&receipt_path, &receipt_bytes) {
-        return Err(rollback(format!("Failed saving updated Tiny receipt: {e}")));
-    }
-    let verified = fs::read(&cfg_path).ok() == Some(new_cfg_bytes)
-        && fs::read(&receipt_path).ok() == Some(receipt_bytes);
-    if !verified {
-        return Err(rollback("Could not verify the new Tiny cache setting.".into()));
-    }
-    Ok(target_mb)
 }
 
 /// Install one or both independent patch modules (`Perf`, `Stream`) for `game`.
@@ -481,7 +339,6 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
             version: PATCHER_VERSION.to_string(),
             launch_flags: game.launch_flags_for(PatchModule::Perf, None),
             stream_origin_url: None,
-            stream_cache_mb: None,
             stream_ram_mb: None,
         });
 
@@ -493,13 +350,6 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
     // 2. Tiny Install / Streaming (`live-stream`) in its OWN separate directory
     if let (Some(sdir), Some(payloads)) = (stream_dir.as_ref(), stream_payloads) {
         let existing_receipt = StreamInstallReceipt::load(game, sdir)?;
-        // Retain an existing receipt's choices on reapply when the caller did
-        // not pick a new size; only a fresh install uses the defaults. An
-        // existing owner's cache never shrinks on reapply either.
-        let cache_mb = match existing_receipt.as_ref().map(|r| r.stream_cache_mb) {
-            Some(existing) => crate::game::resolve_stream_cache_mb(cfg.cache_mb, Some(existing)).max(existing),
-            None => crate::game::resolve_stream_cache_mb(cfg.cache_mb, None),
-        };
         let ram_mb = cfg.ram_mb.unwrap_or_else(|| {
             existing_receipt
                 .as_ref()
@@ -514,7 +364,6 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                 now,
                 PATCHER_VERSION.to_string(),
                 origin_url.clone(),
-                cache_mb,
                 ram_mb,
                 STREAM_LAUNCHER_FILENAME.to_string(),
             )
@@ -522,7 +371,6 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
         s_receipt.installed_unix_secs = now;
         s_receipt.version = PATCHER_VERSION.to_string();
         s_receipt.stream_origin_url = origin_url.clone();
-        s_receipt.stream_cache_mb = cache_mb;
         s_receipt.stream_ram_mb = ram_mb;
         s_receipt.launcher_rel_path = STREAM_LAUNCHER_FILENAME.to_string();
 
@@ -586,7 +434,7 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
 
             // 2c. Stage `ark-stream.json` + `Launch ARK (Stream).cmd` + `ark-stream-manifest.json`
             let cfg_rel = format!("{win64_prefix}/{STREAM_CONFIG_FILENAME}");
-            let cfg_bytes = generate_stream_config_json(game, &origin_url, cache_mb, ram_mb);
+            let cfg_bytes = generate_stream_config_json(game, &origin_url, ram_mb);
             if install_stream_bytes(
                 &mut s_receipt,
                 sdir,

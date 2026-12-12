@@ -27,7 +27,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod install;
 mod steam;
 
-pub use install::{grow_stream_cache_in_place, install_modules, uninstall_modules};
+pub use install::{install_modules, uninstall_modules};
 pub use steam::inspect_status;
 
 pub const PERF_CONFIG_FILENAME: &str = "ark-perf.json";
@@ -43,7 +43,6 @@ pub struct PatcherConfig {
     pub stream_dir_override: Option<PathBuf>,
     pub payload_dir_override: Option<PathBuf>,
     pub stream_origin_url: Option<String>,
-    pub cache_mb: Option<u32>,
     pub ram_mb: Option<u32>,
     /// Override for tests/screenshots so GUI/CLI can deterministically show or hide the Steam-running notice.
     pub steam_running_override: Option<bool>,
