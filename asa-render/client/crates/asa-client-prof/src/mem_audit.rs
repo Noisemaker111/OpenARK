@@ -109,7 +109,6 @@ mod win_mem_audit {
     const MEM_PRIVATE: u32 = 0x20000;
     const MEM_MAPPED: u32 = 0x40000;
     const MEM_IMAGE: u32 = 0x1000000;
-    const PAGE_READWRITE: u32 = 0x04;
 
     #[repr(C)]
     struct RuntimeFunction {
@@ -180,12 +179,6 @@ mod win_mem_audit {
         fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
         fn GetModuleHandleA(lp_module_name: *const u8) -> *mut c_void;
         fn GetProcAddress(h_module: *mut c_void, lp_proc_name: *const u8) -> *const c_void;
-        fn VirtualProtect(
-            lp_address: *const c_void,
-            dw_size: usize,
-            fl_new_protect: u32,
-            lpfl_old_protect: *mut u32,
-        ) -> i32;
         fn VirtualQuery(lp_address: *const c_void, lp_buffer: *mut MemoryBasicInformation, dw_length: usize) -> usize;
         fn RtlCaptureStackBackTrace(
             frames_to_skip: u32,
@@ -436,14 +429,7 @@ mod win_mem_audit {
         if expected_a != 0 && cur != expected_a && cur != expected_b {
             return None;
         }
-        let mut old_prot: u32 = 0;
-        if unsafe { VirtualProtect(slot_addr as *const c_void, 8, PAGE_READWRITE, &mut old_prot) } == 0 {
-            return None;
-        }
-        unsafe { *(slot_addr as *mut usize) = new_fn };
-        let mut tmp: u32 = 0;
-        let _ = unsafe { VirtualProtect(slot_addr as *const c_void, 8, old_prot, &mut tmp) };
-        Some(cur)
+        unsafe { crate::code_patch::patch_ptr_slot(slot_addr as *mut usize, new_fn) }
     }
 
     /// Loader-lock safe: installs VirtualAlloc/VirtualFree IAT hooks only when `ASA_CLIENT_MEM_AUDIT=1`.

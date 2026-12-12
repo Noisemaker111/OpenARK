@@ -138,7 +138,6 @@ const D3D12_CMDLIST_VTABLE_CLEAR_RTV_SLOT: usize = 48; // +0x180 (`0x0494_5BEF`,
 const DXGI_PRESENT_TEST: u32 = 0x0000_0001;
 const DXGI_ERROR_DEVICE_REMOVED_HR: i32 = -2005270523; // 0x887A0005
 const DXGI_ERROR_DEVICE_RESET_HR: i32 = -2005270521; // 0x887A0007
-const PAGE_READWRITE: u32 = 0x04;
 const MAX_TRACKED_BACKBUFFERS: usize = 8;
 const SLATE_REDIRECT_MISS_FALLBACK_THRESHOLD: u32 = 4;
 
@@ -263,12 +262,6 @@ impl Drop for InternalQueueSubmitGuard {
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
-    fn VirtualProtect(
-        lp_address: *const c_void,
-        dw_size: usize,
-        fl_new_protect: u32,
-        lpfl_old_protect: *mut u32,
-    ) -> i32;
     fn CreateEventW(
         lp_event_attributes: *const c_void,
         b_manual_reset: i32,
@@ -1496,19 +1489,8 @@ pub fn window_telemetry() -> CutoverWindowTelemetry {
 }
 
 unsafe fn patch_vtable_slot(vtable: *mut usize, slot: usize, new_fn: usize) -> Option<usize> {
-    if vtable.is_null() || new_fn == 0 {
-        return None;
-    }
-    let entry = unsafe { vtable.add(slot) };
-    let mut old_prot = 0u32;
-    if unsafe { VirtualProtect(entry.cast(), size_of::<usize>(), PAGE_READWRITE, &mut old_prot) } == 0 {
-        return None;
-    }
-    let slot_atomic = unsafe { &*(entry as *const AtomicUsize) };
-    let prev = slot_atomic.swap(new_fn, Ordering::AcqRel);
-    let mut ignored = 0u32;
-    unsafe { VirtualProtect(entry.cast(), size_of::<usize>(), old_prot, &mut ignored) };
-    Some(prev)
+    // Single implementation lives in `crate::code_patch` (PAGE_READWRITE + atomic swap + restore).
+    unsafe { crate::code_patch::patch_vtable_slot(vtable, slot, new_fn) }
 }
 
 fn restore_swapchain_vtable() {

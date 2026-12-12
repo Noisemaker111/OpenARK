@@ -1019,136 +1019,20 @@ const _: () = {
 };
 
 /// Pure x64 builder for the shared ABI-transparent stage exit thunk.
-/// Touches ONLY `r8, r9, r10, r11` — preserves `rax, rdx, xmm0..xmm15, rsp` and all callee-saved registers!
+/// Implementation lives in `crate::code_patch` (byte-identical, golden-tested there);
+/// this wrapper keeps the `GpuStage`-typed public API.
 pub fn build_stage_exit_thunk(state_addr: usize, passes_num_off: u32) -> Vec<u8> {
-    let mut b = Vec::with_capacity(128);
-    // mov r11, imm64(state_addr)
-    b.extend_from_slice(&[0x49, 0xBB]);
-    b.extend_from_slice(&(state_addr as u64).to_le_bytes());
-    // mov r8d, [r11 + 0x10] (stack_depth)
-    b.extend_from_slice(&[0x45, 0x8B, 0x43, 0x10]);
-    // dec r8d
-    b.extend_from_slice(&[0x41, 0xFF, 0xC8]);
-    // mov [r11 + 0x10], r8d
-    b.extend_from_slice(&[0x45, 0x89, 0x43, 0x10]);
-    // mov r9, [r11 + r8*8 + 0x20] (orig_ret)
-    b.extend_from_slice(&[0x4F, 0x8B, 0x4C, 0xC3, 0x20]);
-    // mov r10d, [r11 + r8*4 + 0xA0] (prev_stage)
-    b.extend_from_slice(&[0x47, 0x8B, 0x94, 0x83, 0xA0, 0x00, 0x00, 0x00]);
-    // mov [r11 + 0x0C], r10d (cur_stage = prev_stage)
-    b.extend_from_slice(&[0x45, 0x89, 0x53, 0x0C]);
-    // mov r8, [r11 + 0x00] (active_builder)
-    b.extend_from_slice(&[0x4D, 0x8B, 0x03]);
-    // test r8, r8
-    b.extend_from_slice(&[0x4D, 0x85, 0xC0]);
-    // jz .ret_now
-    b.extend_from_slice(&[0x0F, 0x84, 0, 0, 0, 0]);
-    let jz1_patch = b.len() - 4;
-    // mov r8d, [r8 + passes_num_off]
-    b.extend_from_slice(&[0x45, 0x8B, 0x80]);
-    b.extend_from_slice(&passes_num_off.to_le_bytes());
-    // and r8d, 0x00FFFFFF
-    b.extend_from_slice(&[0x41, 0x81, 0xE0, 0xFF, 0xFF, 0xFF, 0x00]);
-    // shl r10d, 24
-    b.extend_from_slice(&[0x41, 0xC1, 0xE2, 0x18]);
-    // or r8d, r10d
-    b.extend_from_slice(&[0x45, 0x09, 0xD0]);
-    // mov r10d, [r11 + 0x08] (event_count)
-    b.extend_from_slice(&[0x45, 0x8B, 0x53, 0x08]);
-    // cmp r10d, 1024
-    b.extend_from_slice(&[0x41, 0x81, 0xFA, 0x00, 0x04, 0x00, 0x00]);
-    // jae .ret_now
-    b.extend_from_slice(&[0x0F, 0x83, 0, 0, 0, 0]);
-    let jae_patch = b.len() - 4;
-    // mov [r11 + r10*4 + 0xE0], r8d
-    b.extend_from_slice(&[0x47, 0x89, 0x84, 0x93, 0xE0, 0x00, 0x00, 0x00]);
-    // inc r10d
-    b.extend_from_slice(&[0x41, 0xFF, 0xC2]);
-    // mov [r11 + 0x08], r10d
-    b.extend_from_slice(&[0x45, 0x89, 0x53, 0x08]);
-    // .ret_now:
-    let ret_now = b.len();
-    let d1 = (ret_now as isize - (jz1_patch + 4) as isize) as i32;
-    b[jz1_patch..jz1_patch + 4].copy_from_slice(&d1.to_le_bytes());
-    let d2 = (ret_now as isize - (jae_patch + 4) as isize) as i32;
-    b[jae_patch..jae_patch + 4].copy_from_slice(&d2.to_le_bytes());
-    // jmp r9
-    b.extend_from_slice(&[0x41, 0xFF, 0xE1]);
-    b
+    crate::code_patch::build_stage_exit_thunk(state_addr, passes_num_off)
 }
 
-/// Pure x64 builder for an ABI-transparent stage entry thunk.
-/// Touches ONLY `rax, r10, r11` — leaves `rcx, rdx, r8, r9, xmm0..xmm3, rsp` and ALL stack arguments untouched!
+/// Pure x64 builder for an ABI-transparent stage entry thunk (see `crate::code_patch`).
 pub fn build_stage_entry_thunk(
     state_addr: usize,
     orig_slot_addr: usize,
     stage: GpuStage,
     passes_num_off: u32,
 ) -> Vec<u8> {
-    let stage_u32 = stage as u32;
-    let stage_hi = stage_u32 << 24;
-    let mut b = Vec::with_capacity(192);
-    let mut skip_patches = Vec::with_capacity(4);
-
-    // mov r11, imm64(state_addr)
-    b.extend_from_slice(&[0x49, 0xBB]);
-    b.extend_from_slice(&(state_addr as u64).to_le_bytes());
-    // mov r10, [r11 + 0x00] (active_builder)
-    b.extend_from_slice(&[0x4D, 0x8B, 0x13]);
-    // test r10, r10; jz .skip
-    b.extend_from_slice(&[0x4D, 0x85, 0xD2, 0x0F, 0x84, 0, 0, 0, 0]);
-    skip_patches.push(b.len() - 4);
-    // mov eax, gs:[0x48] (current Win32 TID)
-    b.extend_from_slice(&[0x65, 0x8B, 0x04, 0x25, 0x48, 0x00, 0x00, 0x00]);
-    // cmp eax, [r11 + 0x14] (active_tid); jne .skip
-    b.extend_from_slice(&[0x41, 0x3B, 0x43, 0x14, 0x0F, 0x85, 0, 0, 0, 0]);
-    skip_patches.push(b.len() - 4);
-    // mov eax, [r11 + 0x10] (stack_depth); cmp eax, 16; jae .skip
-    b.extend_from_slice(&[0x41, 0x8B, 0x43, 0x10, 0x83, 0xF8, 0x10, 0x0F, 0x83, 0, 0, 0, 0]);
-    skip_patches.push(b.len() - 4);
-    // mov r10, [rsp]; mov [r11 + rax*8 + 0x20], r10
-    b.extend_from_slice(&[0x4C, 0x8B, 0x14, 0x24, 0x4D, 0x89, 0x54, 0xC3, 0x20]);
-    // mov r10d, [r11 + 0x0C]; mov [r11 + rax*4 + 0xA0], r10d
-    b.extend_from_slice(&[0x45, 0x8B, 0x53, 0x0C, 0x45, 0x89, 0x94, 0x83, 0xA0, 0x00, 0x00, 0x00]);
-    // inc eax; mov [r11 + 0x10], eax
-    b.extend_from_slice(&[0xFF, 0xC0, 0x41, 0x89, 0x43, 0x10]);
-    // mov r10, [r11 + 0x18] (exit_thunk_addr); mov [rsp], r10
-    b.extend_from_slice(&[0x4D, 0x8B, 0x53, 0x18, 0x4C, 0x89, 0x14, 0x24]);
-    // mov dword ptr [r11 + 0x0C], stage_u32
-    b.extend_from_slice(&[0x41, 0xC7, 0x43, 0x0C]);
-    b.extend_from_slice(&stage_u32.to_le_bytes());
-    // mov eax, [r11 + 0x08] (event_count); cmp eax, 1024; jae .skip
-    b.extend_from_slice(&[
-        0x41, 0x8B, 0x43, 0x08, 0x3D, 0x00, 0x04, 0x00, 0x00, 0x0F, 0x83, 0, 0, 0, 0,
-    ]);
-    skip_patches.push(b.len() - 4);
-    // mov r10, [r11 + 0x00] (active_builder)
-    b.extend_from_slice(&[0x4D, 0x8B, 0x13]);
-    // mov r10d, [r10 + passes_num_off]
-    b.extend_from_slice(&[0x45, 0x8B, 0x92]);
-    b.extend_from_slice(&passes_num_off.to_le_bytes());
-    // and r10d, 0x00FFFFFF
-    b.extend_from_slice(&[0x41, 0x81, 0xE2, 0xFF, 0xFF, 0xFF, 0x00]);
-    // or r10d, stage_hi
-    b.extend_from_slice(&[0x41, 0x81, 0xCA]);
-    b.extend_from_slice(&stage_hi.to_le_bytes());
-    // mov [r11 + rax*4 + 0xE0], r10d
-    b.extend_from_slice(&[0x45, 0x89, 0x94, 0x83, 0xE0, 0x00, 0x00, 0x00]);
-    // inc eax; mov [r11 + 0x08], eax
-    b.extend_from_slice(&[0xFF, 0xC0, 0x41, 0x89, 0x43, 0x08]);
-
-    // .skip:
-    let skip_off = b.len();
-    for p in skip_patches {
-        let d = (skip_off as isize - (p + 4) as isize) as i32;
-        b[p..p + 4].copy_from_slice(&d.to_le_bytes());
-    }
-    // mov r11, imm64(orig_slot_addr)
-    b.extend_from_slice(&[0x49, 0xBB]);
-    b.extend_from_slice(&(orig_slot_addr as u64).to_le_bytes());
-    // jmp qword ptr [r11]
-    b.extend_from_slice(&[0x41, 0xFF, 0x23]);
-    b
+    crate::code_patch::build_stage_entry_thunk(state_addr, orig_slot_addr, stage as u32, passes_num_off)
 }
 
 /// Replay packed `(stage_id << 24) | pass_num` stage boundary events into a dense `pass_idx -> GpuStage` map.
@@ -1540,13 +1424,13 @@ mod win_gpu_prof {
     use std::time::{Duration, Instant};
 
     use super::*;
-    use crate::hooks::{build_abs_jmp14_patch, build_trampoline_bytes};
+    use crate::code_patch::{
+        MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, PAGE_READWRITE, alloc_exec_any, alloc_exec_near,
+        flush_instruction_cache, patch_code_bytes, patch_protected_bytes, virtual_alloc, write_bytes,
+    };
+    use crate::code_patch::{build_abs_jmp14_patch, build_trampoline_bytes};
     use crate::host_abi::ClientHostApi;
 
-    const MEM_COMMIT: u32 = 0x1000;
-    const MEM_RESERVE: u32 = 0x2000;
-    const PAGE_READWRITE: u32 = 0x04;
-    const PAGE_EXECUTE_READWRITE: u32 = 0x40;
 
     /// 8 measured frames in flight × 1536 timestamp u64 slots = 12,288 u64s = 96 KiB persistent VirtualAlloc page.
     /// Sampling 1-in-16 frames (`SAMPLE_STRIDE = 16`) keeps amortized GPU + RT overhead `< 0.05 ms` while measuring
@@ -1575,22 +1459,8 @@ mod win_gpu_prof {
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn GetCurrentProcess() -> *mut c_void;
         fn GetCurrentThreadId() -> u32;
-        fn VirtualAlloc(
-            lp_address: *const c_void,
-            dw_size: usize,
-            fl_allocation_type: u32,
-            fl_protect: u32,
-        ) -> *mut c_void;
-        fn VirtualProtect(
-            lp_address: *const c_void,
-            dw_size: usize,
-            fl_new_protect: u32,
-            lpfl_old_protect: *mut u32,
-        ) -> i32;
         fn VirtualQuery(lp_address: *const c_void, lp_buffer: *mut MemoryBasicInformation, dw_length: usize) -> usize;
-        fn FlushInstructionCache(h_process: *mut c_void, lp_base_address: *const c_void, dw_size: usize) -> i32;
     }
 
     /// Minimal UE 5.8.3 `FD3D12RenderQuery` layout read by `0x0495D6A0` (`RHIEndRenderQuery`):
@@ -1746,7 +1616,7 @@ mod win_gpu_prof {
                 }
             }
         }
-        let p = unsafe { VirtualAlloc(std::ptr::null(), RING_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
+        let p = unsafe { virtual_alloc(std::ptr::null(), RING_BYTES, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE) };
         if p.is_null() {
             return 0;
         }
@@ -2111,42 +1981,6 @@ mod win_gpu_prof {
         }
     }
 
-    fn alloc_exec_near(anchor: usize, size: usize) -> Option<*mut u8> {
-        let in_range = |p: usize| (p as isize).wrapping_sub(anchor as isize).unsigned_abs() < 0x5000_0000;
-        let base_aligned = anchor & !0xFFFFusize;
-        for step in 1usize..1280 {
-            let delta = step * 0x0010_0000;
-            for cand in [base_aligned.wrapping_add(delta), base_aligned.wrapping_sub(delta)] {
-                if cand < 0x1000_0000 || !in_range(cand) {
-                    continue;
-                }
-                let p = unsafe {
-                    VirtualAlloc(
-                        cand as *const c_void,
-                        size.max(4096),
-                        MEM_COMMIT | MEM_RESERVE,
-                        PAGE_EXECUTE_READWRITE,
-                    )
-                };
-                if !p.is_null() && in_range(p as usize) {
-                    return Some(p as *mut u8);
-                }
-            }
-        }
-        None
-    }
-
-    fn alloc_exec_any(size: usize) -> Option<*mut u8> {
-        let p = unsafe {
-            VirtualAlloc(
-                std::ptr::null(),
-                size.max(4096),
-                MEM_COMMIT | MEM_RESERVE,
-                PAGE_EXECUTE_READWRITE,
-            )
-        };
-        if p.is_null() { None } else { Some(p as *mut u8) }
-    }
 
     unsafe fn install_detour_with_host(
         base: usize,
@@ -2208,26 +2042,21 @@ mod win_gpu_prof {
             return false;
         };
         unsafe {
-            std::ptr::copy_nonoverlapping(tramp_bytes.as_ptr(), tramp, tramp_bytes.len());
-            FlushInstructionCache(GetCurrentProcess(), tramp.cast(), tramp_bytes.len());
+            write_bytes(tramp, &tramp_bytes);
+            flush_instruction_cache(tramp.cast(), tramp_bytes.len());
             orig_slot.store(tramp as usize, Ordering::Release);
-
-            let mut old = 0u32;
-            if VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+            if !patch_protected_bytes(target as *mut u8, &patch_bytes, PAGE_EXECUTE_READWRITE, || {
+                if let Ok(mut g) = STANDALONE_PATCHES.lock() {
+                    if !g.iter().any(|p| p.target == target) {
+                        g.push(StandalonePatch {
+                            target,
+                            orig_bytes: cur.to_vec(),
+                        });
+                    }
+                }
+            }) {
                 return false;
             }
-            if let Ok(mut g) = STANDALONE_PATCHES.lock() {
-                if !g.iter().any(|p| p.target == target) {
-                    g.push(StandalonePatch {
-                        target,
-                        orig_bytes: cur.to_vec(),
-                    });
-                }
-            }
-            std::ptr::copy_nonoverlapping(patch_bytes.as_ptr(), target as *mut u8, n);
-            let mut _ign = 0u32;
-            VirtualProtect(target as *const c_void, n, old, &mut _ign);
-            FlushInstructionCache(GetCurrentProcess(), target as *const c_void, n);
         }
         true
     }
@@ -2337,7 +2166,7 @@ mod win_gpu_prof {
                 count += 1;
             }
         }
-        unsafe { FlushInstructionCache(GetCurrentProcess(), thunk_page.cast(), cursor) };
+        unsafe { flush_instruction_cache(thunk_page.cast(), cursor) };
 
         GPU_PROF_HOOKS_INSTALLED.store(count, Ordering::Release);
         GPU_PROF_ACTIVE.store(true, Ordering::Release);
@@ -2359,23 +2188,7 @@ mod win_gpu_prof {
         // Restore any standalone code patches (hosted detours are atomically reverted by `host.detach_all()`).
         if let Ok(mut patches) = STANDALONE_PATCHES.lock() {
             for p in patches.drain(..).rev() {
-                let mut old = 0u32;
-                let ok = unsafe {
-                    VirtualProtect(
-                        p.target as *const c_void,
-                        p.orig_bytes.len(),
-                        PAGE_EXECUTE_READWRITE,
-                        &mut old,
-                    )
-                };
-                if ok != 0 {
-                    unsafe {
-                        std::ptr::copy_nonoverlapping(p.orig_bytes.as_ptr(), p.target as *mut u8, p.orig_bytes.len());
-                        let mut _ign = 0u32;
-                        VirtualProtect(p.target as *const c_void, p.orig_bytes.len(), old, &mut _ign);
-                        FlushInstructionCache(GetCurrentProcess(), p.target as *const c_void, p.orig_bytes.len());
-                    }
-                }
+                let _ = unsafe { patch_code_bytes(p.target as *mut u8, &p.orig_bytes) };
             }
         }
 
@@ -2629,13 +2442,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn stage_entry_exit_thunks_preserve_6_args_return_val_and_nesting() {
-        use std::ffi::c_void;
+        use crate::code_patch::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_EXECUTE_READWRITE, virtual_alloc, virtual_free};
 
         #[link(name = "kernel32")]
         unsafe extern "system" {
             fn GetCurrentThreadId() -> u32;
-            fn VirtualAlloc(addr: *const c_void, sz: usize, ty: u32, prot: u32) -> *mut c_void;
-            fn VirtualFree(addr: *mut c_void, sz: usize, ty: u32) -> i32;
         }
 
         #[repr(C)]
@@ -2663,7 +2474,7 @@ mod tests {
             a + b + c + mid
         }
 
-        let page = unsafe { VirtualAlloc(std::ptr::null(), 4096, 0x3000, 0x40) } as *mut u8;
+        let page = unsafe { virtual_alloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) } as *mut u8;
         assert!(!page.is_null());
 
         let state_addr = std::ptr::addr_of_mut!(TEST_STATE) as usize;
@@ -2722,7 +2533,7 @@ mod tests {
             assert_eq!(evs[2], ((GpuStage::LumenGi as u32) << 24) | 15);
             assert_eq!(evs[3], ((GpuStage::Other as u32) << 24) | 19);
 
-            VirtualFree(page.cast(), 0, 0x8000);
+            let _ = virtual_free(page.cast(), 0, MEM_RELEASE);
         }
     }
 

@@ -5,6 +5,7 @@
 
 #[path = "../../../../crates/ark-vk-pipeline/src/abi.rs"]
 pub mod arkv_abi;
+pub mod code_patch;
 pub mod cold_store;
 pub mod crash_guard;
 #[cfg(windows)]

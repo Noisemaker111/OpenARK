@@ -258,23 +258,14 @@ pub fn gpu_opts_snapshot() -> GpuOptsSnapshot {
 #[cfg(target_os = "windows")]
 mod win {
     use super::*;
-    use std::ffi::c_void;
     use std::sync::Mutex;
 
-    use crate::hooks::{build_abs_jmp14_patch, build_trampoline_bytes};
+    use crate::code_patch::{
+        MEM_COMMIT, MEM_RESERVE, PAGE_EXECUTE_READWRITE, build_abs_jmp14_patch, build_trampoline_bytes,
+        flush_instruction_cache, patch_code_bytes, patch_protected_bytes, virtual_alloc, write_bytes,
+    };
     use crate::host_abi::ClientHostApi;
 
-    const MEM_COMMIT: u32 = 0x1000;
-    const MEM_RESERVE: u32 = 0x2000;
-    const PAGE_EXECUTE_READWRITE: u32 = 0x40;
-
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn VirtualAlloc(addr: *const c_void, size: usize, ty: u32, prot: u32) -> *mut c_void;
-        fn VirtualProtect(addr: *const c_void, size: usize, new_prot: u32, old_prot: *mut u32) -> i32;
-        fn FlushInstructionCache(proc: *mut c_void, base: *const c_void, size: usize) -> i32;
-        fn GetCurrentProcess() -> *mut c_void;
-    }
 
     static SUN_CACHE: Mutex<VsmSunSnapCache> = Mutex::new(VsmSunSnapCache::new());
     static STANDALONE_PATCH: Mutex<Option<(usize, Vec<u8>)>> = Mutex::new(None);
@@ -407,7 +398,7 @@ mod win {
                 false
             } else {
                 let tramp = unsafe {
-                    VirtualAlloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) as *mut u8
+                    virtual_alloc(std::ptr::null(), 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE) as *mut u8
                 };
                 if tramp.is_null() {
                     false
@@ -416,22 +407,14 @@ mod win {
                     build_abs_jmp14_patch(detour_vsm_clipmap_ctor as *const () as usize, n),
                 ) {
                     unsafe {
-                        std::ptr::copy_nonoverlapping(tramp_bytes.as_ptr(), tramp, tramp_bytes.len());
-                        FlushInstructionCache(GetCurrentProcess(), tramp.cast(), tramp_bytes.len());
+                        write_bytes(tramp, &tramp_bytes);
+                        flush_instruction_cache(tramp.cast(), tramp_bytes.len());
                         ORIG_VSM_CLIPMAP_CTOR.store(tramp as usize, Ordering::Release);
-                        let mut old = 0u32;
-                        if VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) != 0 {
+                        patch_protected_bytes(target as *mut u8, &patch_bytes, PAGE_EXECUTE_READWRITE, || {
                             if let Ok(mut g) = STANDALONE_PATCH.lock() {
                                 *g = Some((target, cur.to_vec()));
                             }
-                            std::ptr::copy_nonoverlapping(patch_bytes.as_ptr(), target as *mut u8, n);
-                            let mut _ign = 0u32;
-                            VirtualProtect(target as *const c_void, n, old, &mut _ign);
-                            FlushInstructionCache(GetCurrentProcess(), target as *const c_void, n);
-                            true
-                        } else {
-                            false
-                        }
+                        })
                     }
                 } else {
                     false
@@ -449,15 +432,7 @@ mod win {
         if !USED_HOST_API.load(Ordering::Acquire) {
             if let Ok(mut g) = STANDALONE_PATCH.lock() {
                 if let Some((target, orig)) = g.take() {
-                    unsafe {
-                        let mut old = 0u32;
-                        if VirtualProtect(target as *const c_void, orig.len(), PAGE_EXECUTE_READWRITE, &mut old) != 0 {
-                            std::ptr::copy_nonoverlapping(orig.as_ptr(), target as *mut u8, orig.len());
-                            let mut _ign = 0u32;
-                            VirtualProtect(target as *const c_void, orig.len(), old, &mut _ign);
-                            FlushInstructionCache(GetCurrentProcess(), target as *const c_void, orig.len());
-                        }
-                    }
+                    let _ = unsafe { patch_code_bytes(target as *mut u8, &orig) };
                 }
             }
         }

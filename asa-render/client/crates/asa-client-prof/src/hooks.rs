@@ -1538,76 +1538,9 @@ impl HookConfig {
     }
 }
 
-/// Pure x64 trampoline byte builder (tested offline on every build, zero Win32 dependency).
-/// Produces `prologue_bytes` (with optional single RIP-rel disp32 relocated) + 14-byte `FF 25 00 00 00 00 <resume_addr>`.
-pub fn build_trampoline_bytes(
-    orig_addr: usize,
-    tramp_addr: usize,
-    prologue: &[u8],
-    rip_rel: Option<(usize, usize)>,
-) -> Result<Vec<u8>, &'static str> {
-    if prologue.len() < 14 {
-        return Err("prologue shorter than 14 bytes");
-    }
-    let mut out = Vec::with_capacity(prologue.len() + 14);
-    out.extend_from_slice(prologue);
-    if let Some((disp_off, insn_end)) = rip_rel {
-        if disp_off + 4 > insn_end || insn_end > prologue.len() {
-            return Err("invalid RIP-relative bounds");
-        }
-        let old_disp = i32::from_le_bytes(prologue[disp_off..disp_off + 4].try_into().unwrap());
-        let abs_target = (orig_addr + insn_end).wrapping_add_signed(old_disp as isize);
-        let new_rip = tramp_addr + insn_end;
-        let delta = (abs_target as isize).wrapping_sub(new_rip as isize);
-        let new_disp = i32::try_from(delta).map_err(|_| "RIP-relative target out of +/-2GB range")?;
-        out[disp_off..disp_off + 4].copy_from_slice(&new_disp.to_le_bytes());
-    }
-    let resume_addr = (orig_addr + prologue.len()) as u64;
-    out.extend_from_slice(&[0xFF, 0x25, 0x00, 0x00, 0x00, 0x00]);
-    out.extend_from_slice(&resume_addr.to_le_bytes());
-    Ok(out)
-}
-
-/// Pure 14-byte absolute jump patch (`FF 25 00 00 00 00 <target>` padded with `0x90` to `patch_len`).
-pub fn build_abs_jmp14_patch(target: usize, patch_len: usize) -> Result<Vec<u8>, &'static str> {
-    if patch_len < 14 {
-        return Err("patch_len shorter than 14 bytes");
-    }
-    let mut buf = vec![0x90u8; patch_len];
-    buf[0] = 0xFF;
-    buf[1] = 0x25;
-    buf[2..6].copy_from_slice(&0u32.to_le_bytes());
-    buf[6..14].copy_from_slice(&(target as u64).to_le_bytes());
-    Ok(buf)
-}
-
-/// Build an ABI-transparent x64 atomic counter trampoline (zero register/XMM/stack/EFLAGS clobber):
-/// `pushfq; lock inc qword ptr [rip + disp32]; popfq; <prologue>; jmp resume_addr`.
-/// The `u64` counter lives at `tramp_addr + counter_off` inside the same executable page.
-pub fn build_counter_trampoline_bytes(
-    orig_addr: usize,
-    tramp_addr: usize,
-    counter_off: usize,
-    prologue: &[u8],
-    rip_rel: Option<(usize, usize)>,
-) -> Result<Vec<u8>, &'static str> {
-    if prologue.len() < 14 {
-        return Err("prologue shorter than 14 bytes");
-    }
-    const PREFIX_LEN: usize = 10; // 1 (pushfq) + 8 (lock inc [rip+disp32]) + 1 (popfq)
-    if counter_off < PREFIX_LEN + prologue.len() + 14 || (counter_off & 7) != 0 {
-        return Err("counter_off must be 8-byte aligned and past stub end");
-    }
-    let disp = i32::try_from((counter_off as isize) - 9).map_err(|_| "disp overflow")?;
-    let mut out = Vec::with_capacity(PREFIX_LEN + prologue.len() + 14);
-    out.push(0x9C); // pushfq
-    out.extend_from_slice(&[0xF0, 0x48, 0xFF, 0x05]); // lock inc qword ptr [rip + disp32]
-    out.extend_from_slice(&disp.to_le_bytes());
-    out.push(0x9D); // popfq
-    let inner = build_trampoline_bytes(orig_addr, tramp_addr + PREFIX_LEN, prologue, rip_rel)?;
-    out.extend_from_slice(&inner);
-    Ok(out)
-}
+/// Pure x64 trampoline/counter/abs-jump builders live in `crate::code_patch` (single typed
+/// module); re-exported here so existing `crate::hooks::{build_*}` paths keep working.
+pub use crate::code_patch::{build_abs_jmp14_patch, build_counter_trampoline_bytes, build_trampoline_bytes};
 
 /// Lock-free live hook & CVar telemetry snapshot written on GameThread and read by `runtime.rs`.
 #[derive(Debug, Clone, Copy)]
@@ -1837,27 +1770,13 @@ mod win_hooks {
     use crate::host_abi::ClientHostApi;
     use crate::invariants::CvarDriftEvent;
 
-    const MEM_COMMIT: u32 = 0x1000;
-    const MEM_RESERVE: u32 = 0x2000;
-    const PAGE_EXECUTE_READWRITE: u32 = 0x40;
+    use crate::code_patch::{
+        alloc_exec_any, alloc_exec_near, flush_instruction_cache, patch_code_bytes, patch_protected_bytes, write_bytes,
+    };
 
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
-        fn GetCurrentProcess() -> *mut c_void;
-        fn VirtualAlloc(
-            lp_address: *const c_void,
-            dw_size: usize,
-            fl_allocation_type: u32,
-            fl_protect: u32,
-        ) -> *mut c_void;
-        fn VirtualProtect(
-            lp_address: *const c_void,
-            dw_size: usize,
-            fl_new_protect: u32,
-            lpfl_old_protect: *mut u32,
-        ) -> i32;
-        fn FlushInstructionCache(h_process: *mut c_void, lp_base_address: *const c_void, dw_size: usize) -> i32;
         fn RtlCaptureStackBackTrace(
             frames_to_skip: u32,
             frames_to_capture: u32,
@@ -1991,42 +1910,6 @@ mod win_hooks {
         }
     }
 
-    fn alloc_exec_near(anchor: usize, size: usize) -> Option<*mut u8> {
-        let in_range = |p: usize| (p as isize).wrapping_sub(anchor as isize).unsigned_abs() < 0x5000_0000;
-        let base_aligned = anchor & !0xFFFFusize;
-        for step in 1usize..1280 {
-            let delta = step * 0x0010_0000;
-            for cand in [base_aligned.wrapping_add(delta), base_aligned.wrapping_sub(delta)] {
-                if cand < 0x1000_0000 || !in_range(cand) {
-                    continue;
-                }
-                let p = unsafe {
-                    VirtualAlloc(
-                        cand as *const c_void,
-                        size.max(4096),
-                        MEM_COMMIT | MEM_RESERVE,
-                        PAGE_EXECUTE_READWRITE,
-                    )
-                };
-                if !p.is_null() && in_range(p as usize) {
-                    return Some(p as *mut u8);
-                }
-            }
-        }
-        None
-    }
-
-    fn alloc_exec_any(size: usize) -> Option<*mut u8> {
-        let p = unsafe {
-            VirtualAlloc(
-                std::ptr::null(),
-                size.max(4096),
-                MEM_COMMIT | MEM_RESERVE,
-                PAGE_EXECUTE_READWRITE,
-            )
-        };
-        if p.is_null() { None } else { Some(p as *mut u8) }
-    }
 
     unsafe fn install_detour(base: usize, spec: &ClientDetourSpec, detour_fn: usize, orig_slot: &AtomicUsize) -> bool {
         let target = base + spec.rva as usize;
@@ -2089,19 +1972,14 @@ mod win_hooks {
         };
 
         unsafe {
-            std::ptr::copy_nonoverlapping(tramp_bytes.as_ptr(), tramp, tramp_bytes.len());
-            FlushInstructionCache(GetCurrentProcess(), tramp.cast(), tramp_bytes.len());
+            write_bytes(tramp, &tramp_bytes);
+            flush_instruction_cache(tramp.cast(), tramp_bytes.len());
             orig_slot.store(tramp as usize, Ordering::Release);
-
-            let mut old = 0u32;
-            if VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+            if !patch_protected_bytes(target as *mut u8, &patch_bytes, crate::code_patch::PAGE_EXECUTE_READWRITE, || {
+                record_standalone_patch(target, cur);
+            }) {
                 return false;
             }
-            record_standalone_patch(target, cur);
-            std::ptr::copy_nonoverlapping(patch_bytes.as_ptr(), target as *mut u8, n);
-            let mut _ign = 0u32;
-            VirtualProtect(target as *const c_void, n, old, &mut _ign);
-            FlushInstructionCache(GetCurrentProcess(), target as *const c_void, n);
         }
         true
     }
@@ -2136,19 +2014,14 @@ mod win_hooks {
         };
         unsafe {
             std::ptr::write_bytes(page, 0, 256);
-            std::ptr::copy_nonoverlapping(tramp_bytes.as_ptr(), page, tramp_bytes.len());
-            FlushInstructionCache(GetCurrentProcess(), page.cast(), tramp_bytes.len());
+            write_bytes(page, &tramp_bytes);
+            flush_instruction_cache(page.cast(), tramp_bytes.len());
             counter_addr_slot.store((page as usize) + COUNTER_OFF, Ordering::Release);
-
-            let mut old = 0u32;
-            if VirtualProtect(target as *const c_void, n, PAGE_EXECUTE_READWRITE, &mut old) == 0 {
+            if !patch_protected_bytes(target as *mut u8, &patch_bytes, crate::code_patch::PAGE_EXECUTE_READWRITE, || {
+                record_standalone_patch(target, cur);
+            }) {
                 return false;
             }
-            record_standalone_patch(target, cur);
-            std::ptr::copy_nonoverlapping(patch_bytes.as_ptr(), target as *mut u8, n);
-            let mut _ign = 0u32;
-            VirtualProtect(target as *const c_void, n, old, &mut _ign);
-            FlushInstructionCache(GetCurrentProcess(), target as *const c_void, n);
         }
         true
     }
@@ -3463,22 +3336,7 @@ mod win_hooks {
         }
         if let Ok(mut patches) = STANDALONE_PATCHES.lock() {
             for p in patches.drain(..).rev() {
-                let mut old = 0u32;
-                let ok = unsafe {
-                    VirtualProtect(
-                        p.target as *const c_void,
-                        p.orig_bytes.len(),
-                        PAGE_EXECUTE_READWRITE,
-                        &mut old,
-                    )
-                };
-                if ok != 0 {
-                    unsafe {
-                        std::ptr::copy_nonoverlapping(p.orig_bytes.as_ptr(), p.target as *mut u8, p.orig_bytes.len());
-                        let mut _ign = 0u32;
-                        VirtualProtect(p.target as *const c_void, p.orig_bytes.len(), old, &mut _ign);
-                        FlushInstructionCache(GetCurrentProcess(), p.target as *const c_void, p.orig_bytes.len());
-                    }
+                if unsafe { patch_code_bytes(p.target as *mut u8, &p.orig_bytes) } {
                     hooks_detached += 1;
                 }
             }
@@ -3619,32 +3477,7 @@ mod win_hooks {
                 let matched = cur == PATCH_IS_NETWORK_COMPATIBLE.expected_bytes;
                 let mut patched = false;
                 if matched {
-                    let mut old_prot = 0u32;
-                    if VirtualProtect(
-                        target as *const c_void,
-                        LOCAL_MP_COMPAT_PATCH.len(),
-                        PAGE_EXECUTE_READWRITE,
-                        &mut old_prot,
-                    ) != 0
-                    {
-                        std::ptr::copy_nonoverlapping(
-                            LOCAL_MP_COMPAT_PATCH.as_ptr(),
-                            target as *mut u8,
-                            LOCAL_MP_COMPAT_PATCH.len(),
-                        );
-                        VirtualProtect(
-                            target as *const c_void,
-                            LOCAL_MP_COMPAT_PATCH.len(),
-                            old_prot,
-                            &mut old_prot,
-                        );
-                        FlushInstructionCache(
-                            GetCurrentProcess(),
-                            target as *const c_void,
-                            LOCAL_MP_COMPAT_PATCH.len(),
-                        );
-                        patched = true;
-                    }
+                    patched = patch_code_bytes(target as *mut u8, &LOCAL_MP_COMPAT_PATCH);
                 }
                 eprintln!("[asa-client-prof] local_mp IsNetworkCompatible matched={matched} patched={patched}");
                 let eos_target = base + PATCH_EOS_IP_CONN_SKIP_CLOSE.rva as usize;
@@ -3656,32 +3489,7 @@ mod win_hooks {
                 let mut eos_patched = false;
                 if eos_matched {
                     let jmp_addr = eos_target + 3;
-                    let mut old_prot = 0u32;
-                    if VirtualProtect(
-                        jmp_addr as *const c_void,
-                        EOS_IP_CONN_JMP_PATCH.len(),
-                        PAGE_EXECUTE_READWRITE,
-                        &mut old_prot,
-                    ) != 0
-                    {
-                        std::ptr::copy_nonoverlapping(
-                            EOS_IP_CONN_JMP_PATCH.as_ptr(),
-                            jmp_addr as *mut u8,
-                            EOS_IP_CONN_JMP_PATCH.len(),
-                        );
-                        VirtualProtect(
-                            jmp_addr as *const c_void,
-                            EOS_IP_CONN_JMP_PATCH.len(),
-                            old_prot,
-                            &mut old_prot,
-                        );
-                        FlushInstructionCache(
-                            GetCurrentProcess(),
-                            jmp_addr as *const c_void,
-                            EOS_IP_CONN_JMP_PATCH.len(),
-                        );
-                        eos_patched = true;
-                    }
+                    eos_patched = patch_code_bytes(jmp_addr as *mut u8, &EOS_IP_CONN_JMP_PATCH);
                 }
                 eprintln!("[asa-client-prof] local_mp EosIpConnSkipClose matched={eos_matched} patched={eos_patched}");
                 let browse_ok = install_detour(

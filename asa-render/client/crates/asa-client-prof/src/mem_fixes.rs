@@ -415,19 +415,9 @@ mod win_mem_fixes {
 
     use super::*;
 
-    const PAGE_EXECUTE_READWRITE: u32 = 0x40;
-
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetModuleHandleW(lp_module_name: *const u16) -> *mut c_void;
-        fn GetCurrentProcess() -> *mut c_void;
-        fn VirtualProtect(
-            lp_address: *const c_void,
-            dw_size: usize,
-            fl_new_protect: u32,
-            lpfl_old_protect: *mut u32,
-        ) -> i32;
-        fn FlushInstructionCache(h_process: *mut c_void, lp_base_address: *const c_void, dw_size: usize) -> i32;
     }
 
     static APPLIED_ONCE: AtomicBool = AtomicBool::new(false);
@@ -466,17 +456,7 @@ mod win_mem_fixes {
         if cur != spec.expected {
             return false;
         }
-        let mut old_prot = 0u32;
-        if unsafe { VirtualProtect(target as *const c_void, len, PAGE_EXECUTE_READWRITE, &mut old_prot) } == 0 {
-            return false;
-        }
-        unsafe {
-            std::ptr::copy_nonoverlapping(spec.replacement.as_ptr(), target as *mut u8, len);
-            let mut _ign = 0u32;
-            VirtualProtect(target as *const c_void, len, old_prot, &mut _ign);
-            FlushInstructionCache(GetCurrentProcess(), target as *const c_void, len);
-        }
-        true
+        unsafe { crate::code_patch::patch_code_bytes(target as *mut u8, spec.replacement) }
     }
 
     /// Loader-lock safe: pure in-memory VirtualProtect + memcpy + FlushInstructionCache.
