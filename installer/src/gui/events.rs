@@ -360,7 +360,41 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                                     );
                                 }
                                 ControlId::Cache => {
-                                    s.lib.cache = next_stream_cache_mb(s.lib.cache)
+                                    if s.status.stream_installed {
+                                        // Grow in place only: never cycle/shrink
+                                        // an existing owner's cache, no reinstall.
+                                        if crate::steam::process_running("ShooterGame.exe") {
+                                            s.error_message = Some(
+                                                "Close ARK before growing the cache.".into(),
+                                            );
+                                        } else if stream_cache_is_max(s.lib.cache) {
+                                            s.error_message = Some(format!(
+                                                "Cache is already at the largest size ({}).",
+                                                format_stream_cache_mb(s.lib.cache)
+                                            ));
+                                        } else {
+                                            let mut cfg = s.current_config();
+                                            cfg.stream_dir_override = s.status.stream_dir.clone();
+                                            match grow_stream_cache_in_place(&cfg, s.game, false) {
+                                                Ok(new_mb) => {
+                                                    s.lib.cache = new_mb;
+                                                    s.refresh();
+                                                    s.restore_stream();
+                                                    s.notice = Some(format!(
+                                                        "Cache grown to {}. Downloaded data kept.",
+                                                        format_stream_cache_mb(new_mb)
+                                                    ));
+                                                }
+                                                Err(e) => {
+                                                    s.error_message = Some(humanize_error(&e));
+                                                    s.refresh();
+                                                    s.restore_stream();
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        s.lib.cache = next_stream_cache_mb(s.lib.cache)
+                                    }
                                 }
                                 ControlId::Source => {
                                     s.lib.fingerprint = None;

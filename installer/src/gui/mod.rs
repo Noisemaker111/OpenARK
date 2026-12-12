@@ -4,10 +4,14 @@
 
 use crate::cli::GuiLaunchArgs;
 use crate::game::{
-    format_stream_cache_mb, next_stream_cache_mb, Game, PatchModule, DEFAULT_STREAM_CACHE_MB,
+    format_stream_cache_mb, next_larger_stream_cache_mb, next_stream_cache_mb,
+    stream_cache_is_max, Game, PatchModule, DEFAULT_STREAM_CACHE_MB,
 };
 use crate::launcher::{self, Preferences, Server};
-use crate::patcher::{inspect_status, install_modules, uninstall_modules, GameStatus, PatcherConfig};
+use crate::patcher::{
+    grow_stream_cache_in_place, inspect_status, install_modules, uninstall_modules, GameStatus,
+    PatcherConfig,
+};
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fs::File;

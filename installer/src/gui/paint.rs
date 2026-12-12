@@ -674,15 +674,26 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                         })
                         .unwrap_or_else(|| "Disk cache   /   Older data is replaced as it fills.".into()),
                 );
+                // Same button, two jobs: before install it cycles the choice
+                // for the upcoming install; once Tiny is installed it grows
+                // the cache in place (never shrinks) and disables at the max.
+                let cache_label = if st.stream_installed {
+                    match next_larger_stream_cache_mb(lib.cache) {
+                        Some(next) => format!("Grow to {}", format_stream_cache_mb(next)),
+                        None => format!("{} cache", format_stream_cache_mb(lib.cache)),
+                    }
+                } else {
+                    format!("{} cache", format_stream_cache_mb(lib.cache))
+                };
                 button(
                     ControlId::Cache,
                     407,
                     393,
                     129,
                     35,
-                    &format!("{} cache", format_stream_cache_mb(lib.cache)),
+                    &cache_label,
                     false,
-                    !st.stream_installed,
+                    !st.stream_installed || !stream_cache_is_max(lib.cache),
                 );
                 label(
                     small,
@@ -691,7 +702,13 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState, cached: bo
                     436,
                     510,
                     28,
-                    "Maps and textures load on demand. Stay connected while playing.",
+                    if st.stream_installed && stream_cache_is_max(lib.cache) {
+                        "Largest cache. Downloaded maps and textures stay on disk."
+                    } else if st.stream_installed {
+                        "Close ARK, then Grow for a larger cache. Downloaded data stays."
+                    } else {
+                        "Maps and textures load on demand. Stay connected while playing."
+                    },
                 );
                 button(
                     ControlId::StreamAction,

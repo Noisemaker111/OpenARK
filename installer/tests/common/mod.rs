@@ -17,7 +17,8 @@ pub(crate) use ark_patcher::manifest::{
     sha256_bytes, sha256_file, PatcherReceipt, StreamInstallReceipt, RECEIPT_FILENAME, STREAM_RECEIPT_FILENAME,
 };
 pub(crate) use ark_patcher::patcher::{
-    inspect_status, install_modules, uninstall_modules, PatcherConfig, PERF_CONFIG_FILENAME, STREAM_CONFIG_FILENAME,
+    grow_stream_cache_in_place, inspect_status, install_modules, uninstall_modules, PatcherConfig,
+    PERF_CONFIG_FILENAME, STREAM_CONFIG_FILENAME,
 };
 pub(crate) use ark_patcher::steam::{detect_game_install, discover_library_folders, discover_localconfig_vdfs};
 pub(crate) use ark_patcher::vdf::{reconcile_launch_options, split_launch_tokens, VdfDoc};

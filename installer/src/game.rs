@@ -39,6 +39,22 @@ pub fn next_stream_cache_mb(current: u32) -> u32 {
         .unwrap_or(STREAM_CACHE_MB_CHOICES[0])
 }
 
+/// Largest offered Tiny cache (MiB). An installed Tiny at or above this size
+/// cannot grow further, so the GUI disables its cache button there.
+pub const MAX_STREAM_CACHE_MB: u32 = *STREAM_CACHE_MB_CHOICES.last().unwrap();
+
+/// Next larger cache size for an already-installed Tiny, or `None` when the
+/// current size is at/above the maximum. Unlike the pre-install cycle this
+/// never wraps: growing in place must never shrink an owner's cache.
+pub fn next_larger_stream_cache_mb(current: u32) -> Option<u32> {
+    STREAM_CACHE_MB_CHOICES.iter().copied().find(|&choice| choice > current)
+}
+
+/// Whether an installed Tiny's cache can no longer grow (button disabled).
+pub fn stream_cache_is_max(current: u32) -> bool {
+    next_larger_stream_cache_mb(current).is_none()
+}
+
 /// Decimal (MB/GB) label for a cache size in MiB, e.g. 3072 MiB -> "3.22 GB".
 /// This is display-only; the persisted value stays in MiB (`cache_mb`).
 pub fn format_stream_cache_mb(cache_mb: u32) -> String {

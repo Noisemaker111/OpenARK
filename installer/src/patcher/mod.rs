@@ -27,7 +27,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 mod install;
 mod steam;
 
-pub use install::{install_modules, uninstall_modules};
+pub use install::{grow_stream_cache_in_place, install_modules, uninstall_modules};
 pub use steam::inspect_status;
 
 pub const PERF_CONFIG_FILENAME: &str = "ark-perf.json";
