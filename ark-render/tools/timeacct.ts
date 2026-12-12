@@ -9,7 +9,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { parseSince } from "../../asa-render/tools/usage.ts";
+import { parseSince } from "../../tools/usage.ts";
 
 interface Span {
   thread: string;

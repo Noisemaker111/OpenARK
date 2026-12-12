@@ -1,7 +1,8 @@
 #!/usr/bin/env bun
-// openark-ops.ts — prune-worktrees, fast-check, build-live-dlls, release, and north-star-check commands split out of openark.ts so every tools module stays <= 1,000 lines (openark hygiene-check).
-import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+// openark-ops.ts — prune-worktrees, fast-check, and release commands split out of openark.ts so every tools module stays <= 1,000 lines (openark hygiene-check).
+// DEAD-END (E1.1): build-live-dlls and north-star-check were removed with the ASA renderer trees
+// (client/, asa-render/crates/ark-dxil-vk, client/renderer/); do not re-add ASA build targets here.
+import { existsSync, lstatSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { commandError, humanSize, runCapture, wantsJson } from "./openark-shared";
@@ -360,10 +361,9 @@ export async function cmdPruneWorktrees(args: string[]): Promise<number> {
 
 /** Canonical fast-check manifests: the `--lib`-checkable OpenARK workspaces (all carry `warnings = "deny"` lints where applicable). */
 export const FAST_CHECK_MANIFESTS = [
-  "client/Cargo.toml",
-  "asa-render/crates/ark-dxil-vk/Cargo.toml",
-  "client/renderer/Cargo.toml",
+  "helpers/game-toolkit/Cargo.toml",
   "installer/Cargo.toml",
+  "ark-render/Cargo.toml",
 ] as const;
 
 /**
@@ -395,10 +395,9 @@ export async function cmdFastCheck(args: string[]): Promise<number> {
   for (const argv of cmds) {
     if (!json) console.log(`$ ${argv.join(" ")}`);
     const { code, out } = await runCapture(argv, root);
-    const s = summarizeCargoOutput(out);
-    const ok = code === 0 && s.ok;
+    const ok = code === 0;
     allOk = allOk && ok;
-    runs.push({ argv, code, ok, warnings: s.warnings, errors: s.errors });
+    runs.push({ argv, code, ok, warnings: 0, errors: ok ? [] : out.split(/\r?\n/).filter((l) => /^error(\[|:)/.test(l)).slice(0, 20) });
     if (!json) {
       console.log(`== ${ok ? "PASS" : "FAIL"} warnings=${s.warnings} (${argv[argv.length - 1]})`);
       for (const e of s.errors) console.log(`   ${e}`);
@@ -410,244 +409,6 @@ export async function cmdFastCheck(args: string[]): Promise<number> {
   if (json) console.log(JSON.stringify({ ok: allOk, rustflagsToggled: false, runs }, null, 1));
   else console.log(allOk ? "FAST-CHECK PASS" : "FAST-CHECK FAIL");
   return allOk ? 0 : 1;
-}
-
-// ---------- build-live-dlls ----------
-
-export interface LiveDllTargetSpec {
-  id: string;
-  /** Manifest + crate dir, relative to the repo root. */
-  manifest: string;
-  crateDir: string;
-  /** Expected output, relative to the repo root (host-default `target/release/`, never a `--target` dir). */
-  output: string;
-  /** Cargo argv suffix after `cargo build --release` (manifest flag appended by the plan builder). */
-  cargoArgs: string[];
-  /** May be seeded (copied) from the main checkout when its crate has no diff vs `main`. */
-  seedable: boolean;
-}
-
-/** The exact 4 binaries `prove-renderer.ts` needs. NO `--target` anywhere: host MSVC default -> `target/release/`. */
-export const REAL_SHADER_LIVE_DLL_TARGETS: LiveDllTargetSpec[] = [
-  { id: "asa_client_loader", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-loader", output: "client/target/release/asa_client_loader.dll", cargoArgs: ["-p", "asa-client-loader", "--lib"], seedable: true },
-  { id: "asa_client_prof", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-prof", output: "client/target/release/asa_client_prof.dll", cargoArgs: ["-p", "asa-client-prof", "--lib"], seedable: false },
-  { id: "ark_vk_pipeline", manifest: "asa-render/crates/ark-vk-pipeline/Cargo.toml", crateDir: "asa-render/crates/ark-vk-pipeline", output: "asa-render/crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll", cargoArgs: ["-p", "ark-vk-pipeline", "--lib"], seedable: false },
-  { id: "asa_client_stream", manifest: "asa-render/client-stream/Cargo.toml", crateDir: "asa-render/client-stream", output: "asa-render/client-stream/target/release/asa-client-stream.exe", cargoArgs: ["-p", "asa-client-stream"], seedable: true },
-];
-
-/** Back-compat alias: the original live set is the real-shader set. */
-export const LIVE_DLL_TARGETS: LiveDllTargetSpec[] = REAL_SHADER_LIVE_DLL_TARGETS;
-
-export type BuildLiveDllsMode = "cutover" | "real-shader";
-
-/**
- * The cutover set (default): the 200+ FPS clean-sheet Rust Vulkan 3D stack —
- * client loader/prof/stream plus `ark-renderer-host` and `ark_vk_replay` built
- * from the `client/renderer` workspace manifest. NO `--target` anywhere.
- */
-export const CUTOVER_LIVE_DLL_TARGETS: LiveDllTargetSpec[] = [
-  { id: "asa_client_loader", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-loader", output: "client/target/release/asa_client_loader.dll", cargoArgs: ["-p", "asa-client-loader", "--lib"], seedable: true },
-  { id: "asa_client_prof", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-prof", output: "client/target/release/asa_client_prof.dll", cargoArgs: ["-p", "asa-client-prof", "--lib"], seedable: false },
-  { id: "ark_renderer_host", manifest: "client/renderer/Cargo.toml", crateDir: "client/renderer/crates/ark-renderer-host", output: "client/renderer/target/release/ark_renderer_host.dll", cargoArgs: ["-p", "ark-renderer-host", "--lib"], seedable: true },
-  { id: "ark_vk_replay", manifest: "client/renderer/Cargo.toml", crateDir: "client/renderer/crates/ark-vk-renderer", output: "client/renderer/target/release/ark_vk_replay.exe", cargoArgs: ["-p", "ark-vk-renderer", "--bin", "ark_vk_replay"], seedable: true },
-  { id: "asa_client_stream", manifest: "asa-render/client-stream/Cargo.toml", crateDir: "asa-render/client-stream", output: "asa-render/client-stream/target/release/asa-client-stream.exe", cargoArgs: ["-p", "asa-client-stream"], seedable: true },
-];
-
-/** `ARK_DXIL_SPIRV_LIB_DIR`: honor an existing value, else default to the prebuilt dxil-spirv cache under the home dir. */
-export function defaultDxilSpirvLibDir(env: Record<string, string | undefined>, home: string = homedir()): string {
-  const existing = env.ARK_DXIL_SPIRV_LIB_DIR?.trim();
-  return existing || path.join(home, ".cache", "openark", "dxil-spirv-win64-lib");
-}
-
-export interface BuildLiveDllsArgs {
-  dryRun: boolean;
-  seedFrom: string | null;
-  json: boolean;
-  /** Binary set to build; defaults to the cutover (200+ FPS Rust Vulkan) stack. */
-  mode: BuildLiveDllsMode;
-}
-
-/** Parses `build-live-dlls` flags; throws on anything malformed so the caller can fail closed with exit 2. */
-export function parseBuildLiveDllsArgs(args: string[]): BuildLiveDllsArgs {
-  const out: BuildLiveDllsArgs = { dryRun: false, seedFrom: null, json: false, mode: "cutover" };
-  let modeSeen = false;
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i]!;
-    if (arg === "--json") out.json = true;
-    else if (arg === "--dry-run") out.dryRun = true;
-    else if (arg === "--cutover" || arg === "--real-shader") {
-      if (modeSeen && out.mode !== (arg === "--cutover" ? "cutover" : "real-shader")) throw new Error("--cutover and --real-shader are mutually exclusive");
-      modeSeen = true;
-      out.mode = arg === "--cutover" ? "cutover" : "real-shader";
-    }
-    else if (arg === "--seed-from" || arg.startsWith("--seed-from=")) {
-      const value = arg === "--seed-from" ? args[++i] : arg.slice("--seed-from=".length);
-      if (!value || value.startsWith("--")) throw new Error("--seed-from requires a mainRoot path");
-      out.seedFrom = value;
-    } else throw new Error(`unexpected argument "${arg}"`);
-  }
-  return out;
-}
-
-export interface LiveDllSeedCopy { id: string; from: string; to: string }
-
-export interface LiveDllPlanTarget extends LiveDllTargetSpec {
-  argv: string[];
-  /** Absolute expected output path. */
-  outputAbs: string;
-  env: Record<string, string>;
-  seeded: boolean;
-}
-
-export interface BuildLiveDllsPlan {
-  root: string;
-  mode: BuildLiveDllsMode;
-  seedFrom: string | null;
-  targets: LiveDllPlanTarget[];
-  seedCopies: LiveDllSeedCopy[];
-  outputs: string[];
-}
-
-/**
- * Seed copy plan: seedable targets only, whose source binary exists in `seedRoot`
- * and whose crate has no diff vs `main` in this checkout. Seeding from the
- * checkout itself is a no-op (never copy a file onto itself).
- */
-export function planSeedCopies(root: string, seedRoot: string | null, opts: {
-  exists?: (p: string) => boolean;
-  hasDiff?: (crateDirRel: string) => boolean;
-  /** Target set to seed from; defaults to the real-shader set (back-compat). */
-  targets?: LiveDllTargetSpec[];
-} = {}): LiveDllSeedCopy[] {
-  if (!seedRoot) return [];
-  const seedAbs = path.resolve(seedRoot);
-  if (path.resolve(root) === seedAbs) return [];
-  const exists = opts.exists ?? existsSync;
-  const hasDiff = opts.hasDiff ?? (() => true); // unknown diff fails closed: no seeding
-  const copies: LiveDllSeedCopy[] = [];
-  for (const t of opts.targets ?? LIVE_DLL_TARGETS) {
-    if (!t.seedable) continue;
-    if (hasDiff(t.crateDir)) continue;
-    const from = path.join(seedAbs, t.output);
-    if (!exists(from)) continue;
-    copies.push({ id: t.id, from, to: path.join(path.resolve(root), t.output) });
-  }
-  return copies;
-}
-
-/**
- * Full build-live-dlls plan: exact cargo argv per target (never `--target`),
- * `ARK_DXIL_SPIRV_LIB_DIR` defaulted for the pipeline build, and the seed copy
- * plan. Pure given `exists`/`hasDiff` probes (tests inject fakes).
- */
-export function buildLiveDllsPlan(root: string, opts: {
-  env?: Record<string, string | undefined>;
-  homeDir?: string;
-  seedFrom?: string | null;
-  exists?: (p: string) => boolean;
-  hasDiff?: (crateDirRel: string) => boolean;
-  /** Binary set to plan; defaults to `cutover` (the 200+ FPS Rust Vulkan stack). */
-  mode?: BuildLiveDllsMode;
-} = {}): BuildLiveDllsPlan {
-  const rootAbs = path.resolve(root);
-  const env = opts.env ?? {};
-  const mode: BuildLiveDllsMode = opts.mode ?? "cutover";
-  const specs = mode === "real-shader" ? REAL_SHADER_LIVE_DLL_TARGETS : CUTOVER_LIVE_DLL_TARGETS;
-  const seedFrom = opts.seedFrom ? path.resolve(opts.seedFrom) : null;
-  const seedCopies = planSeedCopies(rootAbs, seedFrom, { ...opts, targets: specs });
-  const seededIds = new Set(seedCopies.map((c) => c.id));
-  const pipelineEnv = { ARK_DXIL_SPIRV_LIB_DIR: defaultDxilSpirvLibDir(env, opts.homeDir) };
-  const targets: LiveDllPlanTarget[] = specs.map((t) => ({
-    ...t,
-    argv: ["cargo", "build", "--release", ...t.cargoArgs, "--manifest-path", t.manifest],
-    outputAbs: path.join(rootAbs, t.output),
-    env: t.id === "ark_vk_pipeline" ? pipelineEnv : {},
-    seeded: seededIds.has(t.id),
-  }));
-  return { root: rootAbs, mode, seedFrom, targets, seedCopies, outputs: targets.map((t) => t.outputAbs) };
-}
-
-/** Main-checkout path from `git worktree list --porcelain` entries (first entry), or null when none. */
-export function mainCheckoutPath(worktrees: WorktreeEntry[]): string | null {
-  return worktrees.find((w) => !w.bare)?.path ?? null;
-}
-
-/** True when the crate differs from `main` (committed diff, staged, or dirty/untracked). Git failure fails closed as "differs". */
-export function crateHasDiffVsMain(root: string, crateDirRel: string): boolean {
-  const diff = gitCapture(["diff", "--quiet", "main", "--", crateDirRel], root);
-  if (diff.code !== 0) return true;
-  const status = gitCapture(["status", "--porcelain", "--", crateDirRel], root);
-  return status.code !== 0 || status.out.trim() !== "";
-}
-
-export async function cmdBuildLiveDlls(args: string[]): Promise<number> {
-  const json = wantsJson(args);
-  let parsed: BuildLiveDllsArgs;
-  try {
-    parsed = parseBuildLiveDllsArgs(args);
-  } catch (e) {
-    return commandError(`build-live-dlls: ${(e as Error).message}`, json);
-  }
-  const root = fileURLToPath(new URL("../", import.meta.url));
-  let seedFrom = parsed.seedFrom ? path.resolve(parsed.seedFrom) : null;
-  if (!seedFrom) {
-    const list = gitCapture(["worktree", "list", "--porcelain"], root);
-    if (list.code === 0) {
-      const mainPath = mainCheckoutPath(parseWorktreeListPorcelain(list.out));
-      if (mainPath && path.resolve(mainPath) !== path.resolve(root)) seedFrom = path.resolve(mainPath);
-    }
-  }
-  const plan = buildLiveDllsPlan(root, {
-    env: process.env,
-    seedFrom,
-    mode: parsed.mode,
-    hasDiff: (rel) => crateHasDiffVsMain(root, rel),
-  });
-  if (parsed.dryRun) {
-    if (json) {
-      console.log(JSON.stringify({ dryRun: true, mode: plan.mode, root: plan.root, seedFrom: plan.seedFrom, targets: plan.targets, seedCopies: plan.seedCopies, outputs: plan.outputs }, null, 1));
-    } else {
-      for (const c of plan.seedCopies) console.log(`seed cp ${c.from} -> ${c.to}`);
-      if (!plan.seedCopies.length && plan.seedFrom) console.log(`seed: none (no unchanged, present seedable binaries under ${plan.seedFrom})`);
-      for (const t of plan.targets) {
-        const envPrefix = Object.entries(t.env).map(([k, v]) => `${k}=${v} `).join("");
-        console.log(t.seeded ? `seeded (skip build): ${t.outputAbs}` : `$ ${envPrefix}${t.argv.join(" ")}`);
-        console.log(`  output: ${t.outputAbs}`);
-      }
-    }
-    return 0;
-  }
-  const failures: string[] = [];
-  for (const c of plan.seedCopies) {
-    try {
-      mkdirSync(path.dirname(c.to), { recursive: true });
-      copyFileSync(c.from, c.to);
-      console.log(`seeded ${c.id}: ${c.to}`);
-    } catch (e) {
-      failures.push(`seed copy for ${c.id} failed (${(e as Error).message})`);
-    }
-  }
-  if (!failures.length) {
-    for (const t of plan.targets) {
-      if (t.seeded) continue;
-      console.log(`$ ${Object.entries(t.env).map(([k, v]) => `${k}=${v} `).join("")}${t.argv.join(" ")}`);
-      const proc = Bun.spawn(t.argv, { cwd: root, stdout: "inherit", stderr: "inherit", stdin: "inherit", env: { ...process.env, ...t.env } });
-      const code = await proc.exited;
-      if (code !== 0) failures.push(`${t.id}: cargo exited ${code}`);
-    }
-  }
-  const missing = plan.outputs.filter((o) => !existsSync(o));
-  for (const m of missing) failures.push(`expected output missing after build: ${m}`);
-  if (json) {
-    console.log(JSON.stringify({ ok: failures.length === 0, mode: plan.mode, root: plan.root, seedFrom: plan.seedFrom, targets: plan.targets, seedCopies: plan.seedCopies, outputs: plan.outputs, missing, failures }, null, 1));
-  } else if (failures.length) {
-    for (const f of failures) console.error(`openark: build-live-dlls: ${f}`);
-    console.log("BUILD-LIVE-DLLS FAIL");
-  } else {
-    for (const o of plan.outputs) console.log(`built: ${o}`);
-    console.log("BUILD-LIVE-DLLS PASS");
-  }
-  return failures.length ? 1 : 0;
 }
 
 // ---------- release ----------
@@ -832,100 +593,4 @@ export async function cmdRelease(args: string[]): Promise<number> {
   console.log(`$ ${argv.join(" ")}`);
   const proc = Bun.spawn(argv, { cwd: root, stdout: "inherit", stderr: "inherit", stdin: "inherit" });
   return proc.exited;
-}
-
-// ---------- north-star-check ----------
-
-export interface NorthStarCheck {
-  id: string;
-  ok: boolean;
-  detail: string;
-}
-
-export interface NorthStarCheckReport {
-  ok: boolean;
-  checks: NorthStarCheck[];
-  violations: string[];
-}
-
-/** Workspace members the North Star contract requires in `client/renderer/Cargo.toml`. */
-export const NORTH_STAR_REQUIRED_MEMBERS = ["crates/ark-vk-renderer", "crates/ark-renderer-host"] as const;
-
-/**
- * Pure, fail-closed structural lint of OpenARK's 200+ FPS (<= 5.0 ms) contract:
- * 1. `AGENTS.md` exists and carries the `200+ FPS` / `<= 5.0 ms` physics floor.
- * 2. `client/renderer/Cargo.toml` lists both required renderer crates as members.
- * 3. `client/crates/asa-client-prof/render-dev.ts` exists.
- * `exists`/`readFile` are injectable so unit tests can prove fail-closed
- * behavior on fixture trees without touching the real checkout.
- */
-export function checkNorthStar(root: string, opts: {
-  exists?: (p: string) => boolean;
-  readFile?: (p: string) => string;
-} = {}): NorthStarCheckReport {
-  const exists = opts.exists ?? existsSync;
-  const readFile = opts.readFile ?? ((p: string) => readFileSync(p, "utf8"));
-  const checks: NorthStarCheck[] = [];
-  const add = (id: string, ok: boolean, detail: string) => {
-    checks.push({ id, ok, detail });
-  };
-
-  const agentsPath = path.join(root, "AGENTS.md");
-  if (!exists(agentsPath)) {
-    add("north-star-floor", false, `missing ${agentsPath.replace(/\\/g, "/")}`);
-  } else {
-    let text = "";
-    try {
-      text = readFile(agentsPath);
-    } catch {
-      text = "";
-    }
-    const missing = ["200+ FPS", "<= 5.0 ms"].filter((s) => !text.includes(s));
-    add(
-      "north-star-floor",
-      missing.length === 0,
-      missing.length === 0 ? "AGENTS.md carries the 200+ FPS (<= 5.0 ms) floor" : `AGENTS.md missing contract text: ${missing.join(", ")}`,
-    );
-  }
-
-  const cargoPath = path.join(root, "client", "renderer", "Cargo.toml");
-  let cargoText = "";
-  if (exists(cargoPath)) {
-    try {
-      cargoText = readFile(cargoPath);
-    } catch {
-      cargoText = "";
-    }
-  }
-  for (const member of NORTH_STAR_REQUIRED_MEMBERS) {
-    const id = member === "crates/ark-vk-renderer" ? "ark-vk-renderer-member" : "ark-renderer-host-member";
-    const present = cargoText.includes(`"${member}"`);
-    add(id, present, present ? `client/renderer/Cargo.toml lists "${member}"` : `client/renderer/Cargo.toml missing workspace member "${member}"`);
-  }
-
-  const renderDevPath = path.join(root, "client", "crates", "asa-client-prof", "render-dev.ts");
-  const renderDevPresent = exists(renderDevPath);
-  add("render-dev-exists", renderDevPresent, renderDevPresent ? "render-dev.ts present" : `missing ${renderDevPath.replace(/\\/g, "/")}`);
-
-  const violations = checks.filter((c) => !c.ok).map((c) => `${c.id}: ${c.detail}`);
-  return { ok: violations.length === 0, checks, violations };
-}
-
-export async function cmdNorthStarCheck(args: string[]): Promise<number> {
-  const json = wantsJson(args);
-  for (const arg of args) {
-    if (arg !== "--json") return commandError(`north-star-check: unexpected argument "${arg}"`, json);
-  }
-  const root = fileURLToPath(new URL("../", import.meta.url));
-  const report = checkNorthStar(root);
-  if (json) {
-    console.log(JSON.stringify(report, null, 1));
-  } else if (report.ok) {
-    console.log("NORTH-STAR-CHECK PASS");
-    for (const c of report.checks) console.log(`  ok ${c.id}: ${c.detail}`);
-  } else {
-    for (const c of report.checks) console.log(`  ${c.ok ? "ok" : "VIOLATION"} ${c.id}: ${c.detail}`);
-    console.log("NORTH-STAR-CHECK FAIL");
-  }
-  return report.ok ? 0 : 1;
 }

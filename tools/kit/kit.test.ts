@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { appendJsonl, JsonlLedger, readJsonl, sha256Buffer, sha256File, walkFilesSorted, writeJsonAtomic, writeTextAtomic } from "./fs.ts";
 import { formatHelp, parseFlags } from "./args.ts";
-import { asaExe, asaGameDir, aseGameDir, aseServerExe, engineDirs, humanSize, repoRoot, steamRoot } from "./paths.ts";
+import { aseGameDir, aseServerExe, engineDirs, humanSize, repoRoot, steamRoot } from "./paths.ts";
 import { appendLedgerRecordsCore, loadLedgerCore, makeCellTargets, validateGrindRecord, type GrindRecord } from "./grind-core.ts";
 import { decodePngRgbaCore } from "./parity-png.ts";
 import { computeTileDiff } from "./parity.ts";
@@ -144,7 +144,7 @@ describe("paths.ts", () => {
   test("repoRoot resolves to the checkout root from this file and from a file URL", () => {
     const root = repoRoot();
     expect(existsSync(path.join(root, "tools", "kit", "paths.ts"))).toBe(true);
-    expect(existsSync(path.join(root, "asa-render"))).toBe(true);
+    expect(existsSync(path.join(root, "ark-render"))).toBe(true);
     expect(repoRoot(import.meta.url)).toBe(root);
     expect(path.basename(root)).not.toBe("kit");
   });
@@ -162,9 +162,8 @@ describe("paths.ts", () => {
     const d = engineDirs("/repo");
     expect(d.games).toBe(path.join("/repo", "games"));
     expect(d.helpers).toBe(path.join("/repo", "helpers"));
-    expect(d.asaRender).toBe(path.join("/repo", "asa-render"));
     expect(d.arkRender).toBe(path.join("/repo", "ark-render"));
-    expect(engineDirs().asaRender).toBe(path.join(repoRoot(), "asa-render"));
+    expect(engineDirs().arkRender).toBe(path.join(repoRoot(), "ark-render"));
   });
 
   test("steam/game dirs honor env overrides and default under the Steam root", () => {
@@ -172,10 +171,7 @@ describe("paths.ts", () => {
     expect(steamRoot(env)).toBe("D:\\Steam");
     expect(steamRoot({ OPENARK_STEAM_ROOT: "F:\\Steam" })).toBe("F:\\Steam");
     expect(aseGameDir(env)).toBe("E:\\Games\\ARK");
-    expect(asaGameDir(env)).toBe(path.join("D:\\Steam", "steamapps", "common", "ARK Survival Ascended"));
-    expect(asaGameDir({ ASA_DIR: "G:\\ASA" })).toBe("G:\\ASA");
     expect(aseServerExe(env)).toBe(path.join("E:\\Games\\ARK", "ShooterGame", "Binaries", "Win64", "ShooterGameServer.exe"));
-    expect(asaExe({ ARK_ASA_DIR: "H:\\ASA" })).toBe(path.join("H:\\ASA", "ShooterGame", "Binaries", "Win64", "ArkAscended.exe"));
   });
 });
 
@@ -368,8 +364,8 @@ describe("thin-core.ts", () => {
   });
 });
 
-describe("run.ts (kit re-export)", () => {
-  test("re-exports the ASA lib/run API surface", () => {
+describe("run.ts (kit canonical)", () => {
+  test("exposes the rescued lib/run API surface (no asa-render import)", () => {
     for (const name of ["exec", "step", "need", "verify", "waitFor", "spawn", "main", "parallel", "fresh", "watchRun", "onCleanup"] as const) {
       expect(typeof runKit[name]).toBe("function");
     }

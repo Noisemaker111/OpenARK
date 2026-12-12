@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { countRailPatterns, formatHygieneActionPlan, isRailsExemptPath, tightenRailsBaseline } from "./openark-hygiene.ts";
-import { CUTOVER_LIVE_DLL_TARGETS, DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, LIVE_DLL_TARGETS, NORTH_STAR_REQUIRED_MEMBERS, REAL_SHADER_LIVE_DLL_TARGETS, REGISTRY, buildLiveDllsPlan, checkHygiene, checkNorthStar, compileSearch, computeNextReleaseTag, defaultDxilSpirvLibDir, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, mainCheckoutPath, openarkRoots, parseBuildLiveDllsArgs, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, planSeedCopies, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
+import { DEFAULT_MIN_AGE_MIN, FAST_CHECK_MANIFESTS, REGISTRY, checkHygiene, compileSearch, computeNextReleaseTag, dirSizeBytes, fastCheckCommands, findArtifacts, findMatchesInText, formatSha256Manifest, isCleanGitTree, latestReleaseTag, openarkRoots, parseMergedBranches, parsePruneWorktreesArgs, parseSymbols, parseVersionTag, parseWorktreeListPorcelain, pickRepo, planRelease, releaseMode, selectPrunableWorktrees, summarizeCargoOutput, verifyCommands, worktreeAgeMs, HYGIENE_DOC_FILES, HYGIENE_ENFORCED_DIRS, HYGIENE_ENFORCED_FILES, HYGIENE_MAX_LINES, type WorktreeEntry } from "./openark.ts";
 
 test("handoff resumes in its own Git worktree and flags a checkpoint from another HEAD", () => {
   const temp = mkdtempSync(path.join(os.tmpdir(), "openark-handoff-"));
@@ -391,15 +391,14 @@ describe("prune-worktrees", () => {
 });
 
 describe("fast-check", () => {
-  test("canonical --lib checks over the four workspaces, never toggling RUSTFLAGS", () => {
+  test("canonical --lib checks over installer + helpers + ark-render only (no ASA manifests), never toggling RUSTFLAGS", () => {
     expect(FAST_CHECK_MANIFESTS).toEqual([
-      "client/Cargo.toml",
-      "asa-render/crates/ark-dxil-vk/Cargo.toml",
-      "client/renderer/Cargo.toml",
+      "helpers/game-toolkit/Cargo.toml",
       "installer/Cargo.toml",
+      "ark-render/Cargo.toml",
     ]);
     const local = fastCheckCommands("/repo");
-    expect(local).toHaveLength(4);
+    expect(local).toHaveLength(3);
     for (const [i, cmd] of local.entries()) {
       expect(cmd.slice(0, 3)).toEqual(["cargo", "check", "--lib"]);
       expect(cmd).toContain(FAST_CHECK_MANIFESTS[i]);
@@ -421,286 +420,11 @@ describe("fast-check", () => {
     expect(dry.exitCode).toBe(0);
     const plan = JSON.parse(dry.stdout.toString());
     expect(plan.rustflagsToggled).toBe(false);
-    expect(plan.argv).toHaveLength(4);
+    expect(plan.argv).toHaveLength(3);
     expect(plan.argv.join(" ")).not.toContain("RUSTFLAGS");
     const help = run("prune-worktrees", "--help");
     expect(help.exitCode).toBe(0);
     expect(help.stdout.toString()).toContain("prune-worktrees");
-  });
-});
-
-describe("build-live-dlls", () => {
-  test("exactly the 4 prove binaries, exact cargo argv, never --target", () => {
-    expect(LIVE_DLL_TARGETS.map((t) => t.output)).toEqual([
-      "client/target/release/asa_client_loader.dll",
-      "client/target/release/asa_client_prof.dll",
-      "asa-render/crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
-      "asa-render/client-stream/target/release/asa-client-stream.exe",
-    ]);
-    const plan = buildLiveDllsPlan("/repo", { env: {}, homeDir: "/home/test", mode: "real-shader" });
-    expect(plan.mode).toBe("real-shader");
-    expect(plan.outputs).toHaveLength(4);
-    for (const t of plan.targets) {
-      expect(t.argv).not.toContain("--target");
-      expect(t.argv.join(" ")).not.toContain("--target");
-      expect(t.argv.slice(0, 3)).toEqual(["cargo", "build", "--release"]);
-      expect(t.outputAbs).toContain(`${path.sep}target${path.sep}release${path.sep}`);
-    }
-    expect(plan.targets[0]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-loader", "--lib", "--manifest-path", "client/Cargo.toml"]);
-    expect(plan.targets[1]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-prof", "--lib", "--manifest-path", "client/Cargo.toml"]);
-    expect(plan.targets[2]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-pipeline", "--lib", "--manifest-path", "asa-render/crates/ark-vk-pipeline/Cargo.toml"]);
-    expect(plan.targets[3]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-stream", "--manifest-path", "asa-render/client-stream/Cargo.toml"]);
-  });
-
-  test("ARK_DXIL_SPIRV_LIB_DIR defaults under $HOME/.cache/... and honors an existing value", () => {
-    expect(defaultDxilSpirvLibDir({}, "/home/test")).toBe(path.join("/home/test", ".cache", "openark", "dxil-spirv-win64-lib"));
-    expect(defaultDxilSpirvLibDir({ ARK_DXIL_SPIRV_LIB_DIR: "/custom/dxil" }, "/home/test")).toBe("/custom/dxil");
-    const plan = buildLiveDllsPlan("/repo", { env: {}, homeDir: "/home/test", mode: "real-shader" });
-    expect(plan.targets[2]?.env).toEqual({ ARK_DXIL_SPIRV_LIB_DIR: path.join("/home/test", ".cache", "openark", "dxil-spirv-win64-lib") });
-    for (const t of [plan.targets[0], plan.targets[1], plan.targets[3]]) expect(t?.env).toEqual({});
-    const custom = buildLiveDllsPlan("/repo", { env: { ARK_DXIL_SPIRV_LIB_DIR: "/custom/dxil" }, mode: "real-shader" });
-    expect(custom.targets[2]?.env).toEqual({ ARK_DXIL_SPIRV_LIB_DIR: "/custom/dxil" });
-  });
-
-  test("parseBuildLiveDllsArgs: defaults to cutover, both --seed-from forms, modes, malformed fails closed", () => {
-    expect(parseBuildLiveDllsArgs([])).toEqual({ dryRun: false, seedFrom: null, json: false, mode: "cutover" });
-    expect(parseBuildLiveDllsArgs(["--dry-run", "--json"])).toEqual({ dryRun: true, seedFrom: null, json: true, mode: "cutover" });
-    expect(parseBuildLiveDllsArgs(["--seed-from", "/main"])).toEqual({ dryRun: false, seedFrom: "/main", json: false, mode: "cutover" });
-    expect(parseBuildLiveDllsArgs(["--seed-from=/main"])).toEqual({ dryRun: false, seedFrom: "/main", json: false, mode: "cutover" });
-    expect(parseBuildLiveDllsArgs(["--cutover"]).mode).toBe("cutover");
-    expect(parseBuildLiveDllsArgs(["--real-shader"]).mode).toBe("real-shader");
-    expect(() => parseBuildLiveDllsArgs(["--cutover", "--real-shader"])).toThrow(/mutually exclusive/);
-    expect(() => parseBuildLiveDllsArgs(["--seed-from"])).toThrow(/--seed-from requires/);
-    expect(() => parseBuildLiveDllsArgs(["--seed-from", "--dry-run"])).toThrow(/--seed-from requires/);
-    expect(() => parseBuildLiveDllsArgs(["--bogus"])).toThrow(/unexpected argument/);
-  });
-
-  test("seed copy plan: only loader+stream, only unchanged crates with present sources, never self/internal", () => {
-    const copies = planSeedCopies("/repo", "/main", { exists: () => true, hasDiff: () => false });
-    expect(copies.map((c) => c.id)).toEqual(["asa_client_loader", "asa_client_stream"]);
-    expect(copies[0]?.from).toBe(path.join(path.resolve("/main"), "client/target/release/asa_client_loader.dll"));
-    expect(copies[0]?.to).toBe(path.join(path.resolve("/repo"), "client/target/release/asa_client_loader.dll"));
-    // Changed crate is not seeded.
-    expect(planSeedCopies("/repo", "/main", { exists: () => true, hasDiff: (d) => d.includes("client-stream") }).map((c) => c.id)).toEqual(["asa_client_loader"]);
-    // Missing source binary is not seeded; unknown diff (default probe) seeds nothing.
-    expect(planSeedCopies("/repo", "/main", { exists: () => false, hasDiff: () => false })).toEqual([]);
-    expect(planSeedCopies("/repo", "/main")).toEqual([]);
-    // No seed root / seeding from itself never copies.
-    expect(planSeedCopies("/repo", null, { exists: () => true, hasDiff: () => false })).toEqual([]);
-    expect(planSeedCopies("/repo", "/repo", { exists: () => true, hasDiff: () => false })).toEqual([]);
-    // Plan marks seeded targets so the runner skips their builds.
-    const plan = buildLiveDllsPlan("/repo", { env: {}, seedFrom: "/main", exists: () => true, hasDiff: () => false, mode: "real-shader" });
-    expect(plan.targets.map((t) => t.seeded)).toEqual([true, false, false, true]);
-    expect(plan.seedCopies).toHaveLength(2);
-  });
-
-  test("mainCheckoutPath is the first worktree-list entry", () => {
-    const wts = parseWorktreeListPorcelain("worktree /main\nHEAD aaa\nbranch refs/heads/main\n\nworktree /wt\nHEAD bbb\nbranch refs/heads/t3/x\n");
-    expect(mainCheckoutPath(wts)).toBe("/main");
-    expect(mainCheckoutPath([])).toBeNull();
-  });
-
-  test("CLI --dry-run prints the exact 4 target paths and no --target, without building", () => {
-    const cwd = fileURLToPath(new URL("../", import.meta.url));
-    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
-    const dry = run("build-live-dlls", "--real-shader", "--dry-run");
-    expect(dry.exitCode).toBe(0);
-    const out = dry.stdout.toString();
-    for (const name of ["asa_client_loader.dll", "asa_client_prof.dll", "ark_vk_pipeline.dll", "asa-client-stream.exe"]) {
-      expect(out).toContain(name);
-      expect(out).toContain(`${path.sep}target${path.sep}release${path.sep}${name}`);
-    }
-    expect(out).not.toContain("--target");
-    const json = run("build-live-dlls", "--real-shader", "--dry-run", "--json", "--seed-from", cwd);
-    expect(json.exitCode).toBe(0);
-    const plan = JSON.parse(json.stdout.toString());
-    expect(plan.outputs).toHaveLength(4);
-    expect(plan.seedCopies).toEqual([]); // seeding from this checkout itself is a no-op
-    expect(plan.targets.flatMap((t: { argv: string[] }) => t.argv)).not.toContain("--target");
-    expect(plan.targets[2].env.ARK_DXIL_SPIRV_LIB_DIR).toContain(path.join(".cache", "openark", "dxil-spirv-win64-lib"));
-    const help = run("build-live-dlls", "--help");
-    expect(help.exitCode).toBe(0);
-    expect(help.stdout.toString()).toContain("build-live-dlls");
-  });
-
-  test("cutover set is the default: exact 5 outputs, exact host/replay cargo argv, never --target", () => {
-    expect(LIVE_DLL_TARGETS).toBe(REAL_SHADER_LIVE_DLL_TARGETS);
-    expect(CUTOVER_LIVE_DLL_TARGETS.map((t) => t.output)).toEqual([
-      "client/target/release/asa_client_loader.dll",
-      "client/target/release/asa_client_prof.dll",
-      "client/renderer/target/release/ark_renderer_host.dll",
-      "client/renderer/target/release/ark_vk_replay.exe",
-      "asa-render/client-stream/target/release/asa-client-stream.exe",
-    ]);
-    const plan = buildLiveDllsPlan("/repo", { env: {}, homeDir: "/home/test" });
-    expect(plan.mode).toBe("cutover");
-    expect(plan.outputs).toHaveLength(5);
-    for (const t of plan.targets) {
-      expect(t.argv).not.toContain("--target");
-      expect(t.argv.join(" ")).not.toContain("--target");
-      expect(t.argv.slice(0, 3)).toEqual(["cargo", "build", "--release"]);
-    }
-    expect(plan.targets[2]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-renderer-host", "--lib", "--manifest-path", "client/renderer/Cargo.toml"]);
-    expect(plan.targets[3]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-renderer", "--bin", "ark_vk_replay", "--manifest-path", "client/renderer/Cargo.toml"]);
-    // No pipeline target in cutover mode, so no DXIL env is injected there.
-    expect(plan.targets.every((t) => t.env.ARK_DXIL_SPIRV_LIB_DIR === undefined)).toBe(true);
-    const explicit = buildLiveDllsPlan("/repo", { env: {}, mode: "cutover" });
-    expect(explicit.mode).toBe("cutover");
-    expect(explicit.outputs).toEqual(plan.outputs);
-    // Cutover seeding: loader + host + replay + stream are seedable; prof is not.
-    const seeded = buildLiveDllsPlan("/repo", { env: {}, seedFrom: "/main", exists: () => true, hasDiff: () => false, mode: "cutover" });
-    expect(seeded.targets.map((t) => t.seeded)).toEqual([true, false, true, true, true]);
-    expect(seeded.seedCopies.map((c) => c.id)).toEqual(["asa_client_loader", "ark_renderer_host", "ark_vk_replay", "asa_client_stream"]);
-  });
-
-  test("CLI --cutover --dry-run (and default) prints the 5 cutover paths and no --target, without building", () => {
-    const cwd = fileURLToPath(new URL("../", import.meta.url));
-    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
-    for (const extra of [["--cutover"], []]) {
-      const dry = run("build-live-dlls", ...extra, "--dry-run");
-      expect(dry.exitCode).toBe(0);
-      const out = dry.stdout.toString();
-      for (const name of ["asa_client_loader.dll", "asa_client_prof.dll", "ark_renderer_host.dll", "ark_vk_replay.exe", "asa-client-stream.exe"]) {
-        expect(out).toContain(name);
-      }
-      expect(out).toContain(`${path.sep}client${path.sep}renderer${path.sep}target${path.sep}release${path.sep}ark_renderer_host.dll`);
-      expect(out).toContain(`${path.sep}client${path.sep}renderer${path.sep}target${path.sep}release${path.sep}ark_vk_replay.exe`);
-      expect(out).not.toContain("--target");
-      expect(out).not.toContain("ark_vk_pipeline.dll");
-    }
-    const json = run("build-live-dlls", "--cutover", "--dry-run", "--json", "--seed-from", cwd);
-    expect(json.exitCode).toBe(0);
-    const plan = JSON.parse(json.stdout.toString());
-    expect(plan.mode).toBe("cutover");
-    expect(plan.outputs).toHaveLength(5);
-    expect(plan.seedCopies).toEqual([]);
-    expect(plan.targets.flatMap((t: { argv: string[] }) => t.argv)).not.toContain("--target");
-    expect(plan.targets[2].argv).toEqual(["cargo", "build", "--release", "-p", "ark-renderer-host", "--lib", "--manifest-path", "client/renderer/Cargo.toml"]);
-    expect(plan.targets[3].argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-renderer", "--bin", "ark_vk_replay", "--manifest-path", "client/renderer/Cargo.toml"]);
-  });
-});
-
-describe("north-star-check", () => {
-  const validCargo = `[workspace]\nmembers = [\n    "crates/ark-vk-renderer",\n    "crates/ark-renderer-host",\n]\n`;
-  const validNorthStar = "# OpenARK North Star Contract\n\n1. **`200+ FPS` (`<= 5.0 ms` GPU frame time)**\n";
-
-  function fixture(opts: { northStar?: string | null; cargo?: string | null; renderDev?: boolean } = {}): string {
-    const root = mkdtempSync(path.join(os.tmpdir(), "openark-northstar-"));
-    if (opts.northStar !== null) writeFileSync(path.join(root, "AGENTS.md"), opts.northStar ?? validNorthStar);
-    const asa = path.join(root, "asa-render"); mkdirSync(asa, { recursive: true }); mkdirSync(path.join(root, "client", "renderer"), { recursive: true });
-    if (opts.cargo !== null) writeFileSync(path.join(root, "client", "renderer", "Cargo.toml"), opts.cargo ?? validCargo);
-    if (opts.renderDev !== false) {
-      const prof = path.join(root, "client", "crates", "asa-client-prof");
-      mkdirSync(prof, { recursive: true });
-      writeFileSync(path.join(prof, "render-dev.ts"), "export {};\n");
-    }
-    return root;
-  }
-
-  function withFixture(opts: Parameters<typeof fixture>[0], fn: (root: string) => void) {
-    const root = fixture(opts);
-    try {
-      fn(root);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  }
-
-  test("valid fixture passes every check with no violations", () => {
-    withFixture({}, (root) => {
-      const report = checkNorthStar(root);
-      expect(report.ok).toBe(true);
-      expect(report.violations).toEqual([]);
-      expect(report.checks.map((c) => c.id)).toEqual(["north-star-floor", "ark-vk-renderer-member", "ark-renderer-host-member", "render-dev-exists"]);
-      expect(report.checks.every((c) => c.ok)).toBe(true);
-    });
-  });
-
-  test("missing NORTH_STAR.md fails closed on north-star-floor only", () => {
-    withFixture({ northStar: null }, (root) => {
-      const report = checkNorthStar(root);
-      expect(report.ok).toBe(false);
-      expect(report.checks.find((c) => c.id === "north-star-floor")?.ok).toBe(false);
-      expect(report.violations).toHaveLength(1);
-      expect(report.violations[0]).toContain("north-star-floor");
-    });
-  });
-
-  test("NORTH_STAR.md without the 200+ FPS / <= 5.0 ms floor text fails closed", () => {
-    withFixture({ northStar: "# just vibes\n" }, (root) => {
-      const report = checkNorthStar(root);
-      expect(report.ok).toBe(false);
-      const check = report.checks.find((c) => c.id === "north-star-floor");
-      expect(check?.ok).toBe(false);
-      expect(check?.detail).toContain("200+ FPS");
-      expect(check?.detail).toContain("<= 5.0 ms");
-    });
-  });
-
-  test("missing ark-vk-renderer / ark-renderer-host workspace members fail closed per-crate", () => {
-    expect(NORTH_STAR_REQUIRED_MEMBERS).toEqual(["crates/ark-vk-renderer", "crates/ark-renderer-host"]);
-    withFixture({ cargo: `[workspace]\nmembers = [\n    "crates/ark-renderer-host",\n]\n` }, (root) => {
-      const report = checkNorthStar(root);
-      expect(report.ok).toBe(false);
-      expect(report.checks.find((c) => c.id === "ark-vk-renderer-member")?.ok).toBe(false);
-      expect(report.checks.find((c) => c.id === "ark-renderer-host-member")?.ok).toBe(true);
-      expect(report.violations).toHaveLength(1);
-    });
-    withFixture({ cargo: `[workspace]\nmembers = [\n    "crates/ark-vk-renderer",\n]\n` }, (root) => {
-      const report = checkNorthStar(root);
-      expect(report.ok).toBe(false);
-      expect(report.checks.find((c) => c.id === "ark-vk-renderer-member")?.ok).toBe(true);
-      expect(report.checks.find((c) => c.id === "ark-renderer-host-member")?.ok).toBe(false);
-      expect(report.violations).toHaveLength(1);
-    });
-    withFixture({ cargo: null }, (root) => {
-      const report = checkNorthStar(root);
-      expect(report.ok).toBe(false);
-      expect(report.checks.filter((c) => c.id.endsWith("-member")).every((c) => !c.ok)).toBe(true);
-      expect(report.violations).toHaveLength(2);
-    });
-  });
-
-  test("missing render-dev.ts fails closed on render-dev-exists only", () => {
-    withFixture({ renderDev: false }, (root) => {
-      const report = checkNorthStar(root);
-      expect(report.ok).toBe(false);
-      expect(report.checks.find((c) => c.id === "render-dev-exists")?.ok).toBe(false);
-      expect(report.violations).toHaveLength(1);
-      expect(report.violations[0]).toContain("render-dev.ts");
-    });
-  });
-
-  test("pure injected exists/readFile probes: empty root fails every check", () => {
-    const report = checkNorthStar("/nope", { exists: () => false, readFile: () => "" });
-    expect(report.ok).toBe(false);
-    expect(report.checks).toHaveLength(4);
-    expect(report.violations).toHaveLength(4);
-  });
-
-  test("CLI --json emits ok/checks/violations with exit code matching ok; --help works", () => {
-    const cwd = fileURLToPath(new URL("../", import.meta.url));
-    const script = fileURLToPath(new URL("openark.ts", import.meta.url));
-    const run = (...args: string[]) => Bun.spawnSync([process.execPath, script, ...args], { cwd });
-    const live = run("north-star-check", "--json");
-    const report = JSON.parse(live.stdout.toString());
-    expect(typeof report.ok).toBe("boolean");
-    expect(report.checks.map((c: { id: string }) => c.id)).toEqual(["north-star-floor", "ark-vk-renderer-member", "ark-renderer-host-member", "render-dev-exists"]);
-    expect(report.violations).toEqual(report.checks.filter((c: { ok: boolean }) => !c.ok).map((c: { id: string; detail: string }) => `${c.id}: ${c.detail}`));
-    expect(live.exitCode).toBe(report.ok ? 0 : 1);
-
-    const plain = run("north-star-check");
-    expect(plain.exitCode).toBe(report.ok ? 0 : 1);
-    expect(plain.stdout.toString()).toContain(report.ok ? "NORTH-STAR-CHECK PASS" : "NORTH-STAR-CHECK FAIL");
-
-    const help = run("north-star-check", "--help");
-    expect(help.exitCode).toBe(0);
-    expect(help.stdout.toString()).toContain("north-star-check");
-
-    const bad = run("north-star-check", "--bogus");
-    expect(bad.exitCode).toBe(2);
   });
 });
 
@@ -945,9 +669,9 @@ describe("release", () => {
 describe("REGISTRY", () => {
   test("every delegated script exists in its repo (skips absent sibling checkout)", () => {
     const roots = openarkRoots();
-    expect(roots.asa).toBeTruthy();
+    expect(roots.ark).toBeTruthy();
     for (const entry of REGISTRY) {
-      for (const repo of ["asa", "ark"] as const) {
+      for (const repo of ["ark"] as const) {
         const script = entry.script?.[repo];
         if (!script || !roots[repo]) continue;
         expect(existsSync(path.join(roots[repo] as string, script))).toBe(true);
@@ -976,9 +700,12 @@ describe("REGISTRY", () => {
       argv: [process.execPath, path.join(cwd, "ark-render", "tools", "vps.ts"), "ship", "--json"],
     });
 
-    const wrongEngine = run("prove", "--engine=ase", "--dry-run", "--json");
-    expect(wrongEngine.exitCode).toBe(2);
-    expect(JSON.parse(wrongEngine.stdout.toString()).error).toBe("no prove implementation for engine ase");
+    const unknown = run("prove", "--dry-run", "--json");
+    expect(unknown.exitCode).toBe(2);
+    expect(JSON.parse(unknown.stdout.toString()).error).toContain('unknown command "prove"');
+    const removed = run("build-live-dlls", "--dry-run", "--json");
+    expect(removed.exitCode).toBe(2);
+    expect(JSON.parse(removed.stdout.toString()).error).toContain('unknown command "build-live-dlls"');
 
     const verify = run("verify", "dxbc", "--engine=ase", "--local", "--dry-run", "--json");
     expect(verify.exitCode).toBe(0);
@@ -987,12 +714,26 @@ describe("REGISTRY", () => {
     ]);
   });
 
-  test("pickRepo prefers cwd repo, then flag, then first available", () => {
+  test("pickRepo prefers cwd repo, then flag, then first available (ASE-only)", () => {
     const roots = openarkRoots();
     const grind = REGISTRY.find((e) => e.name === "grind");
-    if (!grind || !roots.asa || !roots.ark) return;
+    if (!grind || !roots.ark) return;
+    expect(grind.script?.asa).toBeUndefined();
     expect(pickRepo(grind, roots, null, path.join(roots.ark, "tools"))).toBe("ark");
-    expect(pickRepo(grind, roots, "asa", path.join(roots.ark, "tools"))).toBe("asa");
-    expect(pickRepo(grind, roots, null, "/somewhere/else")).toBe("asa");
+    expect(pickRepo(grind, roots, "ark", path.join(roots.ark, "tools"))).toBe("ark");
+    expect(pickRepo(grind, roots, null, "/somewhere/else")).toBe("ark");
+  });
+
+  test("no ASA delegations or removed internal commands remain registered", () => {
+    const names = REGISTRY.map((e) => e.name);
+    for (const gone of ["manifest", "perf", "parity", "prove", "play", "pulse", "recon", "server", "rcon", "save", "setup-server", "issues", "live", "tool"] as const) {
+      expect(names).not.toContain(gone);
+    }
+    for (const entry of REGISTRY) {
+      expect(entry.script?.asa).toBeUndefined();
+      expect(entry.bin?.repo).not.toBe("asa");
+    }
+    expect(names).toContain("patcher");
+    expect(names).toContain("usage");
   });
 });
