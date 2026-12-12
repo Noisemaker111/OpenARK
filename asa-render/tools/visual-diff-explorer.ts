@@ -15,8 +15,8 @@
 // Zero-GPU / zero-cargo: pure file parsing. The mapper itself always exits 0 on
 // a successful generation (it reports failures; `parity-gate.ts` is the gate).
 
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { writeJsonAtomic as writeActionMapAtomic } from "../../tools/kit/fs.ts";
 import path from "node:path";
 
 export const REPO_ROOT = path.resolve(import.meta.dir, "..");
@@ -669,19 +669,7 @@ export function formatActionMap(map: ActionMap): string {
 // Atomic writer + run-dir discovery + CLI
 // ============================================================================
 
-/** Atomically write a JSON value: tmp file in the same dir, then rename. */
-export function writeActionMapAtomic(outPath: string, value: unknown): void {
-  const parent = path.dirname(path.resolve(outPath));
-  mkdirSync(parent, { recursive: true });
-  const tmp = path.join(parent, `.${path.basename(outPath)}.tmp-${process.pid}-${randomUUID()}`);
-  try {
-    writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-    renameSync(tmp, outPath);
-  } catch (err) {
-    try { rmSync(tmp, { force: true }); } catch { /* best effort */ }
-    throw err;
-  }
-}
+export { writeActionMapAtomic };
 
 export interface VisualDiffOptions {
   runDir?: string;

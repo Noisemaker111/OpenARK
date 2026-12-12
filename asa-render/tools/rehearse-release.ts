@@ -13,7 +13,6 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -22,6 +21,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { Failure, main, verify } from "../lib/run";
 import { auditZeroCopyrightedGameFiles, sha256File } from "./pack-patcher.ts";
+import { writeJsonAtomic } from "../../tools/kit/fs.ts";
 
 export const ASA_ROOT = path.resolve(import.meta.dir, "..");
 export const REPO_ROOT = path.resolve(ASA_ROOT, "..");
@@ -300,16 +300,9 @@ export function listDirFiles(dir: string): string[] {
   return out.sort();
 }
 
-/** Write the JSON report atomically: temp file in the same directory, then rename over the target. */
+/** Write the JSON report atomically via the shared kit writer (tmp in same dir, then rename). */
 export function writeReportAtomic(outPath: string, report: RehearsalReport): void {
-  mkdirSync(path.dirname(outPath), { recursive: true });
-  const tmp = `${outPath}.tmp-${process.pid}`;
-  try {
-    writeFileSync(tmp, `${JSON.stringify(report, null, 2)}\n`, "utf8");
-    renameSync(tmp, outPath);
-  } finally {
-    rmSync(tmp, { force: true });
-  }
+  writeJsonAtomic(outPath, report);
 }
 
 const tail = (s: string, n = 600): string => s.trim().split(/\r?\n/).slice(-6).join(" | ").slice(-n);

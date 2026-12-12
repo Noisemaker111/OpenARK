@@ -8,13 +8,11 @@
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
-  mkdirSync,
   mkdtempSync,
   readFileSync,
-  renameSync,
   rmSync,
-  writeFileSync,
 } from "node:fs";
+import { writeJsonAtomic as writeReportAtomic } from "../../tools/kit/fs.ts";
 import os from "node:os";
 import path from "node:path";
 
@@ -226,22 +224,7 @@ export function aggregateCorpus(summary: BatchSummaryLike): CorpusAudit {
   };
 }
 
-/** Write `contents` (object serialized as pretty JSON) atomically: tmp file in the same dir, then rename. */
-export function writeReportAtomic(outPath: string, report: unknown): void {
-  const parent = path.dirname(path.resolve(outPath));
-  mkdirSync(parent, { recursive: true });
-  const tmp = path.join(
-    parent,
-    `.${path.basename(outPath)}.${process.pid}.${Date.now()}.tmp`,
-  );
-  try {
-    writeFileSync(tmp, `${JSON.stringify(report, null, 2)}\n`);
-    renameSync(tmp, outPath);
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    throw err;
-  }
-}
+export { writeReportAtomic };
 
 export function exeCandidates(): string[] {
   const envExe = process.env.ARK_DXIL_VK_EXE;

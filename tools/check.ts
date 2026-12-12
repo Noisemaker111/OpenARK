@@ -5,7 +5,7 @@ const cwd = fileURLToPath(new URL("../", import.meta.url));
 const commands = [
   [process.execPath, "tools/openark.ts", "hygiene-check"],
   [
-    process.execPath, "test", "tools/openark.test.ts", "asa-render/tools/usage.test.ts",
+    process.execPath, "test", "tools/openark.test.ts", "tools/kit/kit.test.ts", "asa-render/tools/usage.test.ts",
     "ark-render/tools/worktree-setup.test.ts",
   ],
 ];

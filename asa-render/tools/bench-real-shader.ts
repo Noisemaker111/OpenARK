@@ -15,8 +15,8 @@
 // receipt with any missing/non-finite metric fails closed (crashed run),
 // so speed gains can never count without a parsed, passing E010 receipt.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { writeJsonAtomic } from "../../tools/kit/fs.ts";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -428,19 +428,7 @@ export function parseCliArgs(argv: string[]): BenchCliOptions {
   return opts;
 }
 
-/** Atomic JSON write: temp file in the same directory, then rename over the target. */
-export function writeJsonAtomic(outPath: string, value: unknown): void {
-  const dir = path.dirname(path.resolve(outPath));
-  mkdirSync(dir, { recursive: true });
-  const tmpPath = path.join(dir, `.${path.basename(outPath)}.tmp-${process.pid}-${randomUUID()}`);
-  try {
-    writeFileSync(tmpPath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-    renameSync(tmpPath, outPath);
-  } catch (err) {
-    try { rmSync(tmpPath, { force: true }); } catch { /* best effort */ }
-    throw err;
-  }
-}
+export { writeJsonAtomic };
 
 export type BenchStepExecutor = (step: BenchPlanStep) => Promise<Omit<BenchRunResult, "side" | "round" | "order_index">>;
 

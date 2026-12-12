@@ -4,7 +4,8 @@
 //   bun asa-render/tools/verify-rollout-readiness.ts [--offline] [--out <path>] [--strict] [--host 147.135.6.166] [--ssh-user ubuntu] [--ssh-key <path>] [--json]
 // Exit 0 when a report was written; --strict exits 1 when blockers exist.
 
-import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { writeJsonAtomic } from "../../tools/kit/fs.ts";
 import os from "node:os";
 import path from "node:path";
 import { exec, Failure, main, step } from "../lib/run";
@@ -307,15 +308,7 @@ export function evaluateReadiness(input: ReadinessInput): Omit<ReadinessReport, 
 }
 
 export function writeReportAtomic(outPath: string, report: ReadinessReport): string {
-  mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
-  const tmp = `${outPath}.tmp.${process.pid}`;
-  try {
-    writeFileSync(tmp, JSON.stringify(report, null, 2) + "\n", "utf8");
-    renameSync(tmp, outPath);
-  } catch (err) {
-    rmSync(tmp, { force: true });
-    throw err;
-  }
+  writeJsonAtomic(outPath, report);
   return outPath;
 }
 

@@ -20,7 +20,8 @@
 // spawn a native binary, so the whole gate is unit-testable off-PC.
 
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { writeJsonAtomic as writeScorecardAtomic } from "../../tools/kit/fs.ts";
 import * as os from "node:os";
 import path from "node:path";
 
@@ -704,19 +705,7 @@ export function buildScorecard(input: ScorecardInput): ParityScorecard {
   };
 }
 
-/** Atomically write a JSON value: tmp file in the same dir, then rename. */
-export function writeScorecardAtomic(outPath: string, value: unknown): void {
-  const parent = path.dirname(path.resolve(outPath));
-  mkdirSync(parent, { recursive: true });
-  const tmp = path.join(parent, `.${path.basename(outPath)}.tmp-${process.pid}-${randomUUID()}`);
-  try {
-    writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-    renameSync(tmp, outPath);
-  } catch (err) {
-    try { rmSync(tmp, { force: true }); } catch { /* best effort */ }
-    throw err;
-  }
-}
+export { writeScorecardAtomic };
 
 export function formatScorecard(card: ParityScorecard): string {
   const lines: string[] = [

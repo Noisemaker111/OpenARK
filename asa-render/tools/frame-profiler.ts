@@ -24,8 +24,8 @@
 // Zero-GPU / zero-cargo: pure JSON parsing. Prints a ~20-line summary and
 // atomically writes the full profile to `--out` (tmp+rename, never stdout-only).
 
-import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { writeJsonAtomic as writeProfileAtomic } from "../../tools/kit/fs.ts";
 import path from "node:path";
 
 export const GPU_FLOOR_MS = 5.0;
@@ -384,19 +384,7 @@ export function formatFrameProfile(p: FrameProfile): string {
   return lines.join("\n");
 }
 
-/** Atomically write JSON: tmp file in the same dir, then rename. */
-export function writeProfileAtomic(outPath: string, value: unknown): void {
-  const parent = path.dirname(path.resolve(outPath));
-  mkdirSync(parent, { recursive: true });
-  const tmp = path.join(parent, `.${path.basename(outPath)}.tmp-${process.pid}-${randomUUID()}`);
-  try {
-    writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`, "utf8");
-    renameSync(tmp, outPath);
-  } catch (err) {
-    try { rmSync(tmp, { force: true }); } catch { /* best effort */ }
-    throw err;
-  }
-}
+export { writeProfileAtomic };
 
 function readJsonIfExists(p: string): unknown {
   return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) as unknown : undefined;
