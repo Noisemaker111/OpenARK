@@ -1,8 +1,8 @@
 // prove-renderer D3D12 capture: manifest filtering, DXIL->SPIR-V batch translation (Stage U2.4 untangle).
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { Failure } from "../../../../lib/run";
-import { REPO_ROOT } from "../../../../client-seed/launch-mp-thin";
+import { Failure } from "../../../../asa-render/lib/run";
+import { REPO_ROOT } from "../../../../asa-render/client-seed/launch-mp-thin";
 import type { D3d12CaptureManifest, D3d12CaptureSummary, DxilVkBatchSummary } from "./types";
 
 export function resolveDxilVkCommand(repoRoot: string = REPO_ROOT): string[] {

@@ -4,13 +4,13 @@ import {
   rmSync, watch, writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { spawnHidden, type HiddenProcess } from "../../../../lib/hidden-launch";
-import { Failure, main, need, step, verify, waitFor } from "../../../../lib/run";
-import { isInWorldWindow } from "../../../../tools/grind";
+import { spawnHidden, type HiddenProcess } from "../../../../asa-render/lib/hidden-launch";
+import { Failure, main, need, step, verify, waitFor } from "../../../../asa-render/lib/run";
+import { isInWorldWindow } from "../../../../asa-render/tools/grind";
 import {
   DEFAULT_CACHE_DIR, DEFAULT_CLIENT_LOADER_DLL, DEFAULT_ORIGIN_SCRIPT, DEFAULT_PAK99_UCAS,
   DEFAULT_PAK99_UTOC, DEFAULT_PROF_DLL, DEFAULT_STREAM_EXE, REPO_ROOT,
-} from "../../../../client-seed/launch-mp-thin";
+} from "../../../../asa-render/client-seed/launch-mp-thin";
 import { readCrashBreadcrumb, formatCrashBreadcrumbDiagnosis } from "./breadcrumb";
 import {
   assertCameraPoseDriftPassed, createCameraSettlementState, extractCameraPoseFromWindow,

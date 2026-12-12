@@ -10,7 +10,7 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, readdirSync, readF
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import path from "node:path";
-import { REPO_ROOT } from "../../../../client-seed/launch-mp-thin";
+import { REPO_ROOT } from "../../../../asa-render/client-seed/launch-mp-thin";
 
 export type ProgressScalar = number | string | boolean | null;
 

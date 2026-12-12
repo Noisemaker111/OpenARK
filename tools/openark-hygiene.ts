@@ -6,7 +6,7 @@
 //   (d) Repo-wide ratchet: every other .rs/.ts/.tsx file is <= 1,000 lines unless listed in
 //       tools/hygiene-oversize-baseline.json, whose per-file ceilings may only shrink (`--tighten`).
 //   (e) Rails ratchet (Stage 5.3b): per-file ceilings for transmute / raw pointer casts /
-//       < 0x10000 validity literals in .rs under asa-render/ + ark-render/ + installer/ only, in
+//       < 0x10000 validity literals in .rs under asa-render/ + ark-render/ + installer/ + client/ only, in
 //       tools/hygiene-rails-baseline.json (ceilings only shrink via `--tighten`; new files must be zero).
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -41,7 +41,7 @@ export const HYGIENE_ENFORCED_DIRS = [
   "asa-render/crates/ark-vk-renderer/src",
   "asa-render/crates/ark-render-lint",
   "installer",
-  "asa-render/client/crates/asa-client-prof/prove-renderer",
+  "client/crates/asa-client-prof/prove-renderer",
 ] as const;
 
 export const HYGIENE_ENFORCED_FILES = [
@@ -55,8 +55,8 @@ export const HYGIENE_ENFORCED_FILES = [
 
 export const HYGIENE_BASELINE_FILE = "tools/hygiene-oversize-baseline.json";
 export const HYGIENE_RAILS_BASELINE_FILE = "tools/hygiene-rails-baseline.json";
-const RATCHET_ROOTS = ["asa-render", "ark-render", "tools", "games", "helpers"] as const;
-const RAILS_ROOTS = ["asa-render", "ark-render", "installer"] as const;
+const RATCHET_ROOTS = ["asa-render", "ark-render", "tools", "games", "helpers", "client"] as const;
+const RAILS_ROOTS = ["asa-render", "ark-render", "installer", "client"] as const;
 
 export type RailPatternName = "transmute" | "ptr_cast" | "validity_literal";
 export const RAIL_PATTERN_NAMES = ["transmute", "ptr_cast", "validity_literal"] as const satisfies readonly RailPatternName[];
@@ -122,7 +122,7 @@ export function isRailsExemptPath(relPath: string): boolean {
   return base.startsWith("test") || base.includes("_test");
 }
 
-/** Rails scope: .rs files under asa-render/, ark-render/, or installer/ only, minus exempt paths. */
+/** Rails scope: .rs files under asa-render/, ark-render/, installer/, or client/ only, minus exempt paths. */
 export function isRailsScopedPath(relPath: string): boolean {
   const r = relPath.replace(/\\/g, "/");
   if (!r.endsWith(".rs") || isRailsExemptPath(r)) return false;

@@ -1,6 +1,6 @@
 // prove-renderer camera: telemetry/memory pose extraction, drift validation, settlement (Stage U2.4 untangle).
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { Failure } from "../../../../lib/run";
+import { Failure } from "../../../../asa-render/lib/run";
 import {
   CLIENT_CAMERA_OFFSETS, DEFAULT_SETTLEMENT_STABLE_WINDOWS, MAX_CAMERA_ROTATION_DRIFT_DEG,
   MAX_CAMERA_TRANSLATION_DRIFT_CM,

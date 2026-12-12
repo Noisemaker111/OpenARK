@@ -14,7 +14,7 @@ export * from "./prove-renderer/lint";
 export * from "./prove-renderer/launch";
 export * from "./prove-renderer/runner";
 
-import { Failure } from "../../../lib/run";
+import { Failure } from "../../../asa-render/lib/run";
 import { PROVE_RENDERER_USAGE } from "./prove-renderer/cli";
 import {
   click, getUser32, hiddenClientWindow, inspectLayout, screenshot, windowOp,

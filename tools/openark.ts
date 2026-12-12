@@ -100,11 +100,14 @@ export function artifactGlobs(root: string, stems: string[], all: boolean): stri
     for (const name of [stem, `lib${stem}`]) {
       pats.push(`${r}/target/release/${name}.*`);
       pats.push(`${r}/client/target/release/${name}.*`);
+      pats.push(`${r}/../client/target/release/${name}.*`);
       pats.push(`${r}/crates/*/target/release/${name}.*`);
       pats.push(`${r}/client/crates/*/target/release/${name}.*`);
+      pats.push(`${r}/../client/crates/*/target/release/${name}.*`);
       if (all) {
         pats.push(`${r}/target/release/deps/${name}.*`);
         pats.push(`${r}/client/target/release/deps/${name}.*`);
+        pats.push(`${r}/../client/target/release/deps/${name}.*`);
       }
     }
   }
@@ -214,7 +217,7 @@ export async function resolveManifest(arg: string, cwd: string = process.cwd(), 
   else if (existsSync(path.join(abs, "src"))) candidates.push(path.join(abs, "Cargo.toml"));
   if (!candidates.length) {
     for (const root of engineRoot ? [engineRoot] : artifactRoots(cwd)) {
-      for (const pat of ["crates/*/Cargo.toml", "client/crates/*/Cargo.toml", "client/Cargo.toml", "Cargo.toml"]) {
+      for (const pat of ["crates/*/Cargo.toml", "client/crates/*/Cargo.toml", "client/Cargo.toml", "../client/crates/*/Cargo.toml", "../client/Cargo.toml", "Cargo.toml"]) {
         try {
           for await (const rel of new Bun.Glob(pat).scan({ cwd: root, onlyFiles: true })) {
             candidates.push(path.join(root, rel));
@@ -405,7 +408,7 @@ export const REGISTRY: Delegation[] = [
   { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { asa: "tools/bench.ts", ark: "tools/bench/run.ts" } },
   { name: "perf", group: "run", blurb: "1-command client perf diff + audits", script: { asa: "tools/perf.ts" } },
   { name: "parity", group: "run", blurb: "shared strict pixel comparison (ark-render-lint check)", bin: { repo: "asa", path: "target/release/ark-render-lint" }, prefix: ["check", "--strict"] },
-  { name: "prove", group: "run", blurb: "renderer proof (capture DXIL passes, pixel gate)", script: { asa: "client/crates/asa-client-prof/prove-renderer.ts" } },
+  { name: "prove", group: "run", blurb: "renderer proof (capture DXIL passes, pixel gate)", script: { asa: "../client/crates/asa-client-prof/prove-renderer.ts" } },
   { name: "play", group: "run", blurb: "guarded interactive play launcher", script: { asa: "tools/play.ts" } },
   { name: "pulse", group: "run", blurb: "lead snapshot: git, installs, procs, compute", script: { asa: "tools/pulse.ts" } },
   { name: "recon", group: "run", blurb: "inspect server exe PE/UE5/paks", script: { asa: "tools/recon.ts" } },

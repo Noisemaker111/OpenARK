@@ -471,9 +471,9 @@ export const BENCH_MANAGED_ENV_KEYS: readonly string[] = [
 ];
 
 const TOOLS_DIR = path.dirname(fileURLToPath(import.meta.url));
-/** `asa-render/client/crates/asa-client-prof/prove-renderer.ts`, resolved from this file. */
+/** `client/crates/asa-client-prof/prove-renderer.ts`, resolved from this file. */
 export const DEFAULT_PROVE_RENDERER_SCRIPT = path.join(
-  TOOLS_DIR, "..", "client", "crates", "asa-client-prof", "prove-renderer.ts",
+  TOOLS_DIR, "..", "..", "client", "crates", "asa-client-prof", "prove-renderer.ts",
 );
 /** Repo root (`asa-render/tools` -> `asa-render` -> root), used as the child cwd. */
 export const DEFAULT_BENCH_REPO_ROOT = path.resolve(TOOLS_DIR, "..", "..");

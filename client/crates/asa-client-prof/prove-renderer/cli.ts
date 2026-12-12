@@ -1,10 +1,10 @@
 // prove-renderer CLI: flags, artifact resolution, client env wiring, launch plan (Stage U2.4 untangle).
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { Failure } from "../../../../lib/run";
+import { Failure } from "../../../../asa-render/lib/run";
 import {
   DEFAULT_CLIENT_LOADER_DLL, DEFAULT_PROF_DLL, DEFAULT_STREAM_EXE, REPO_ROOT,
-} from "../../../../client-seed/launch-mp-thin";
+} from "../../../../asa-render/client-seed/launch-mp-thin";
 import {
   DEFAULT_PASS_LADDER_SPEC, DEFAULT_SETTLEMENT_STABLE_WINDOWS, DEFAULT_SNAPSHOT_PATH,
   MAX_CAMERA_ROTATION_DRIFT_DEG, MAX_CAMERA_TRANSLATION_DRIFT_CM, MAX_PASS_LADDER_RUNGS,
@@ -12,7 +12,7 @@ import {
   type PassLadderRung, type ProveRendererCliOptions,
 } from "./types";
 
-export const PROVE_RENDERER_USAGE = `Usage: bun asa-render/client/crates/asa-client-prof/prove-renderer.ts <mode> [options]
+export const PROVE_RENDERER_USAGE = `Usage: bun client/crates/asa-client-prof/prove-renderer.ts <mode> [options]
 
 Modes (exactly one):
   --real-shader-cutover     Real-shader Vulkan cutover proof

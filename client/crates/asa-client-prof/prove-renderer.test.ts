@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { parseProveRendererReceipt } from "../../../tools/bench-real-shader";
+import { parseProveRendererReceipt } from "../../../asa-render/tools/bench-real-shader";
 import os from "node:os";
 import path from "node:path";
 import {

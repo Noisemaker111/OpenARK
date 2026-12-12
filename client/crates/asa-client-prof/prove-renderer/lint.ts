@@ -1,8 +1,8 @@
 // prove-renderer lint: shadow pass pairs, steady-cutover gates, parity lint runner (Stage U2.4 untangle).
 import { existsSync, readdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { Failure } from "../../../../lib/run";
-import { REPO_ROOT } from "../../../../client-seed/launch-mp-thin";
+import { Failure } from "../../../../asa-render/lib/run";
+import { REPO_ROOT } from "../../../../asa-render/client-seed/launch-mp-thin";
 import { MIN_STEADY_CUTOVER_FRAMES } from "./cli";
 import type {
   ParityLintOptions, ParityLintResult, ParityLintSummary, ShadowPassPair, Window,

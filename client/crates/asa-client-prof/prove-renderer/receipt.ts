@@ -1,8 +1,8 @@
 // prove-renderer receipts: bench receipt, real-shader cutover summary, pixel-lint gate (Stage U2.4 untangle).
 import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { Failure } from "../../../../lib/run";
-import { REPO_ROOT } from "../../../../client-seed/launch-mp-thin";
+import { Failure } from "../../../../asa-render/lib/run";
+import { REPO_ROOT } from "../../../../asa-render/client-seed/launch-mp-thin";
 import { formatCrashBreadcrumbDiagnosis, parseCrashBreadcrumb } from "./breadcrumb";
 import { resolveRenderLintCommand } from "./lint";
 import type {

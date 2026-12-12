@@ -163,7 +163,7 @@ describe("diagnostic ownership map (spec-exact, every code)", () => {
   });
   test("E007 Slate -> asa-client-prof cutover.rs", () => {
     expect(DIAGNOSTIC_OWNERSHIP.E007!.owned_files).toEqual([
-      "asa-render/client/crates/asa-client-prof/src/cutover.rs",
+      "client/crates/asa-client-prof/src/cutover.rs",
     ]);
   });
   test("every E001–E010 + W001–W004 code has files AND an exact fast test command", () => {

@@ -58,7 +58,7 @@ const VK_FILES = [
   "asa-render/crates/ark-vk-renderer/src/live/volumetric_clouds.wgsl",
   "asa-render/crates/ark-vk-renderer/src/live/clouds.rs",
 ];
-const SLATE_FILES = ["asa-render/client/crates/asa-client-prof/src/cutover.rs"];
+const SLATE_FILES = ["client/crates/asa-client-prof/src/cutover.rs"];
 const LINT_FILES = [
   "asa-render/crates/ark-render-lint/src/rules.rs",
   "asa-render/crates/ark-render-lint/src/audit.rs",
@@ -140,7 +140,7 @@ export const DIAGNOSTIC_OWNERSHIP: Record<string, CodeOwnership> = {
     test_commands: [
       "cargo test -p ark-vk-renderer --lib",
       "cargo test -p ark-render-lint --lib",
-      "bun asa-render/client/crates/asa-client-prof/render-dev.ts watch",
+      "bun client/crates/asa-client-prof/render-dev.ts watch",
     ],
   },
   W001: {
@@ -188,7 +188,7 @@ export const REGION_NAME_OWNERSHIP: Record<string, string[]> = {
   water: ["asa-render/crates/ark-vk-renderer/src/live.wgsl"],
   beach_shadow: [...LANDSCAPE_FILES, "asa-render/crates/ark-renderer-host/src/live/cull_ism.rs"],
   hands_1p: [
-    "asa-render/client/crates/asa-client-prof/src/cutover.rs",
+    "client/crates/asa-client-prof/src/cutover.rs",
     "asa-render/crates/ark-vk-renderer/src/live.wgsl",
   ],
 };

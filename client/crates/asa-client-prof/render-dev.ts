@@ -29,7 +29,7 @@ import {
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 
-const REPO = resolve(import.meta.dir, "../../..");
+const REPO = resolve(import.meta.dir, "../../../asa-render");
 const RUNS_DIR = join(REPO, ".runs/renderer");
 const DEFAULT_SCENE = join(RUNS_DIR, "island-scene.bin");
 const DEFAULT_REF = join(RUNS_DIR, "island-ref.png");
@@ -852,7 +852,7 @@ async function cmdCheck(args: string[]) {
   const profileArgs = releaseMode ? ["--release"] : ["--profile", "fast"];
   const profileDir = releaseMode ? "release" : "fast";
   const hostEnv = { CARGO_TARGET_DIR: "crates/ark-renderer-host/target" };
-  const clientEnv = { CARGO_TARGET_DIR: "client/target" };
+  const clientEnv = { CARGO_TARGET_DIR: "../client/target" };
 
   const dirty = dirtyPaths();
   const touched = (prefix: string) => runAll || dirty.some((p) => p.startsWith(prefix));
@@ -862,7 +862,7 @@ async function cmdCheck(args: string[]) {
     touched("crates/ark-ue-bridge/") ||
     touched("crates/ark-vk-renderer/") ||
     touched("crates/ark-renderer-host/");
-  const touchedClient = runAll || touched("client/crates/asa-client-prof/") || touched("client/crates/asa-client-loader/");
+  const touchedClient = runAll || touched("../client/crates/asa-client-prof/") || touched("../client/crates/asa-client-loader/");
 
   const jobs: Array<() => Promise<{ label: string; code: number; ms: number; stdout: string; stderr: string }>> = [];
 
@@ -894,8 +894,8 @@ async function cmdCheck(args: string[]) {
     jobs.push(async () => {
       // Only test our owned client renderer crates unless --all is requested!
       const cmd = runAll
-        ? ["cargo", "test", "--release", "--manifest-path", "client/Cargo.toml"]
-        : ["cargo", "test", "--release", "--manifest-path", "client/Cargo.toml", "-p", "asa-client-prof", "renderer::"];
+        ? ["cargo", "test", "--release", "--manifest-path", "../client/Cargo.toml"]
+        : ["cargo", "test", "--release", "--manifest-path", "../client/Cargo.toml", "-p", "asa-client-prof", "renderer::"];
       const r = await runAsync("client-tests", cmd, clientEnv);
       recordPerf("test_client", r.ms, 1, { runAll });
       return r;
@@ -931,7 +931,7 @@ async function cmdCheck(args: string[]) {
         "test",
         "--release",
         "--manifest-path",
-        "client/Cargo.toml",
+        "../client/Cargo.toml",
         "-p",
         "asa-client-prof",
         "dynamic_loader_uses_the_shipped_export_table_and_live_mode",
@@ -951,7 +951,7 @@ async function cmdCheck(args: string[]) {
 
 function cmdLive() {
   const hostEnv = { CARGO_TARGET_DIR: "crates/ark-renderer-host/target" };
-  const clientEnv = { CARGO_TARGET_DIR: "client/target" };
+  const clientEnv = { CARGO_TARGET_DIR: "../client/target" };
   log("-> building production --release DLLs (ark-renderer-host + asa-client-loader + asa-client-prof)");
   const tBuild = performance.now();
   if (
@@ -969,7 +969,7 @@ function cmdLive() {
         "build",
         "--release",
         "--manifest-path",
-        "client/Cargo.toml",
+        "../client/Cargo.toml",
         "-p",
         "asa-client-loader",
         "-p",
@@ -985,7 +985,7 @@ function cmdLive() {
   mkdirSync(RUNS_DIR, { recursive: true });
   log(`-> running live hidden proof + capturing scene snapshot -> ${DEFAULT_SCENE}`);
   const tLive = performance.now();
-  const res = runSync(["bun", "client/crates/asa-client-prof/prove-renderer.ts"], {
+  const res = runSync(["bun", "../client/crates/asa-client-prof/prove-renderer.ts"], {
     ASA_RENDERER_DUMP_SCENE: DEFAULT_SCENE,
   });
   recordPerf("live_prove", performance.now() - tLive, 1);

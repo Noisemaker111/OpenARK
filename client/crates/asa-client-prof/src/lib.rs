@@ -3,7 +3,7 @@
 //   1. Standalone legacy mode when installed directly as `VERSION.dll` (backward-compatible with `launch-mp-thin.ts`), AND
 //   2. Hot-swappable payload mode when loaded by `asa-client-loader` (`VERSION.dll`) via `asa_payload_attach` / `asa_payload_detach`.
 
-#[path = "../../../../crates/ark-vk-pipeline/src/abi.rs"]
+#[path = "../../../../asa-render/crates/ark-vk-pipeline/src/abi.rs"]
 pub mod arkv_abi;
 pub mod code_patch;
 pub mod cold_store;

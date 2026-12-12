@@ -360,7 +360,7 @@ export async function cmdPruneWorktrees(args: string[]): Promise<number> {
 
 /** Canonical fast-check manifests: the `--lib`-checkable OpenARK workspaces (all carry `warnings = "deny"` lints where applicable). */
 export const FAST_CHECK_MANIFESTS = [
-  "asa-render/client/Cargo.toml",
+  "client/Cargo.toml",
   "asa-render/crates/ark-dxil-vk/Cargo.toml",
   "asa-render/crates/ark-swapchain-interop/Cargo.toml",
   "installer/Cargo.toml",
@@ -429,8 +429,8 @@ export interface LiveDllTargetSpec {
 
 /** The exact 4 binaries `prove-renderer.ts` needs. NO `--target` anywhere: host MSVC default -> `target/release/`. */
 export const REAL_SHADER_LIVE_DLL_TARGETS: LiveDllTargetSpec[] = [
-  { id: "asa_client_loader", manifest: "asa-render/client/Cargo.toml", crateDir: "asa-render/client/crates/asa-client-loader", output: "asa-render/client/target/release/asa_client_loader.dll", cargoArgs: ["-p", "asa-client-loader", "--lib"], seedable: true },
-  { id: "asa_client_prof", manifest: "asa-render/client/Cargo.toml", crateDir: "asa-render/client/crates/asa-client-prof", output: "asa-render/client/target/release/asa_client_prof.dll", cargoArgs: ["-p", "asa-client-prof", "--lib"], seedable: false },
+  { id: "asa_client_loader", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-loader", output: "client/target/release/asa_client_loader.dll", cargoArgs: ["-p", "asa-client-loader", "--lib"], seedable: true },
+  { id: "asa_client_prof", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-prof", output: "client/target/release/asa_client_prof.dll", cargoArgs: ["-p", "asa-client-prof", "--lib"], seedable: false },
   { id: "ark_vk_pipeline", manifest: "asa-render/crates/ark-vk-pipeline/Cargo.toml", crateDir: "asa-render/crates/ark-vk-pipeline", output: "asa-render/crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll", cargoArgs: ["-p", "ark-vk-pipeline", "--lib"], seedable: false },
   { id: "asa_client_stream", manifest: "asa-render/client-stream/Cargo.toml", crateDir: "asa-render/client-stream", output: "asa-render/client-stream/target/release/asa-client-stream.exe", cargoArgs: ["-p", "asa-client-stream"], seedable: true },
 ];
@@ -446,8 +446,8 @@ export type BuildLiveDllsMode = "cutover" | "real-shader";
  * from the `asa-render` workspace manifest. NO `--target` anywhere.
  */
 export const CUTOVER_LIVE_DLL_TARGETS: LiveDllTargetSpec[] = [
-  { id: "asa_client_loader", manifest: "asa-render/client/Cargo.toml", crateDir: "asa-render/client/crates/asa-client-loader", output: "asa-render/client/target/release/asa_client_loader.dll", cargoArgs: ["-p", "asa-client-loader", "--lib"], seedable: true },
-  { id: "asa_client_prof", manifest: "asa-render/client/Cargo.toml", crateDir: "asa-render/client/crates/asa-client-prof", output: "asa-render/client/target/release/asa_client_prof.dll", cargoArgs: ["-p", "asa-client-prof", "--lib"], seedable: false },
+  { id: "asa_client_loader", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-loader", output: "client/target/release/asa_client_loader.dll", cargoArgs: ["-p", "asa-client-loader", "--lib"], seedable: true },
+  { id: "asa_client_prof", manifest: "client/Cargo.toml", crateDir: "client/crates/asa-client-prof", output: "client/target/release/asa_client_prof.dll", cargoArgs: ["-p", "asa-client-prof", "--lib"], seedable: false },
   { id: "ark_renderer_host", manifest: "asa-render/Cargo.toml", crateDir: "asa-render/crates/ark-renderer-host", output: "asa-render/target/release/ark_renderer_host.dll", cargoArgs: ["-p", "ark-renderer-host", "--lib"], seedable: true },
   { id: "ark_vk_replay", manifest: "asa-render/Cargo.toml", crateDir: "asa-render/crates/ark-vk-renderer", output: "asa-render/target/release/ark_vk_replay.exe", cargoArgs: ["-p", "ark-vk-renderer", "--bin", "ark_vk_replay"], seedable: true },
   { id: "asa_client_stream", manifest: "asa-render/client-stream/Cargo.toml", crateDir: "asa-render/client-stream", output: "asa-render/client-stream/target/release/asa-client-stream.exe", cargoArgs: ["-p", "asa-client-stream"], seedable: true },
@@ -855,7 +855,7 @@ export const NORTH_STAR_REQUIRED_MEMBERS = ["crates/ark-vk-renderer", "crates/ar
  * Pure, fail-closed structural lint of OpenARK's 200+ FPS (<= 5.0 ms) contract:
  * 1. `AGENTS.md` exists and carries the `200+ FPS` / `<= 5.0 ms` physics floor.
  * 2. `asa-render/Cargo.toml` lists both required renderer crates as members.
- * 3. `asa-render/client/crates/asa-client-prof/render-dev.ts` exists.
+ * 3. `client/crates/asa-client-prof/render-dev.ts` exists.
  * `exists`/`readFile` are injectable so unit tests can prove fail-closed
  * behavior on fixture trees without touching the real checkout.
  */
@@ -903,7 +903,7 @@ export function checkNorthStar(root: string, opts: {
     add(id, present, present ? `asa-render/Cargo.toml lists "${member}"` : `asa-render/Cargo.toml missing workspace member "${member}"`);
   }
 
-  const renderDevPath = path.join(root, "asa-render", "client", "crates", "asa-client-prof", "render-dev.ts");
+  const renderDevPath = path.join(root, "client", "crates", "asa-client-prof", "render-dev.ts");
   const renderDevPresent = exists(renderDevPath);
   add("render-dev-exists", renderDevPresent, renderDevPresent ? "render-dev.ts present" : `missing ${renderDevPath.replace(/\\/g, "/")}`);
 

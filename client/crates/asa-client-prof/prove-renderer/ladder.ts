@@ -1,7 +1,7 @@
 // prove-renderer pass ladder: progressive ShadowVerify rungs (Stage U2.4 untangle).
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { Failure } from "../../../../lib/run";
+import { Failure } from "../../../../asa-render/lib/run";
 import { formatCrashBreadcrumbDiagnosis, parseCrashBreadcrumb } from "./breadcrumb";
 import type {
   PassLadderReceipt, PassLadderRung, PassLadderRungExecutorResult, PassLadderRungResult,

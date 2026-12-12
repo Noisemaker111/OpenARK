@@ -393,7 +393,7 @@ describe("prune-worktrees", () => {
 describe("fast-check", () => {
   test("canonical --lib checks over the four workspaces, never toggling RUSTFLAGS", () => {
     expect(FAST_CHECK_MANIFESTS).toEqual([
-      "asa-render/client/Cargo.toml",
+      "client/Cargo.toml",
       "asa-render/crates/ark-dxil-vk/Cargo.toml",
       "asa-render/crates/ark-swapchain-interop/Cargo.toml",
       "installer/Cargo.toml",
@@ -432,8 +432,8 @@ describe("fast-check", () => {
 describe("build-live-dlls", () => {
   test("exactly the 4 prove binaries, exact cargo argv, never --target", () => {
     expect(LIVE_DLL_TARGETS.map((t) => t.output)).toEqual([
-      "asa-render/client/target/release/asa_client_loader.dll",
-      "asa-render/client/target/release/asa_client_prof.dll",
+      "client/target/release/asa_client_loader.dll",
+      "client/target/release/asa_client_prof.dll",
       "asa-render/crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
       "asa-render/client-stream/target/release/asa-client-stream.exe",
     ]);
@@ -446,8 +446,8 @@ describe("build-live-dlls", () => {
       expect(t.argv.slice(0, 3)).toEqual(["cargo", "build", "--release"]);
       expect(t.outputAbs).toContain(`${path.sep}target${path.sep}release${path.sep}`);
     }
-    expect(plan.targets[0]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-loader", "--lib", "--manifest-path", "asa-render/client/Cargo.toml"]);
-    expect(plan.targets[1]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-prof", "--lib", "--manifest-path", "asa-render/client/Cargo.toml"]);
+    expect(plan.targets[0]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-loader", "--lib", "--manifest-path", "client/Cargo.toml"]);
+    expect(plan.targets[1]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-prof", "--lib", "--manifest-path", "client/Cargo.toml"]);
     expect(plan.targets[2]?.argv).toEqual(["cargo", "build", "--release", "-p", "ark-vk-pipeline", "--lib", "--manifest-path", "asa-render/crates/ark-vk-pipeline/Cargo.toml"]);
     expect(plan.targets[3]?.argv).toEqual(["cargo", "build", "--release", "-p", "asa-client-stream", "--manifest-path", "asa-render/client-stream/Cargo.toml"]);
   });
@@ -478,8 +478,8 @@ describe("build-live-dlls", () => {
   test("seed copy plan: only loader+stream, only unchanged crates with present sources, never self/internal", () => {
     const copies = planSeedCopies("/repo", "/main", { exists: () => true, hasDiff: () => false });
     expect(copies.map((c) => c.id)).toEqual(["asa_client_loader", "asa_client_stream"]);
-    expect(copies[0]?.from).toBe(path.join(path.resolve("/main"), "asa-render/client/target/release/asa_client_loader.dll"));
-    expect(copies[0]?.to).toBe(path.join(path.resolve("/repo"), "asa-render/client/target/release/asa_client_loader.dll"));
+    expect(copies[0]?.from).toBe(path.join(path.resolve("/main"), "client/target/release/asa_client_loader.dll"));
+    expect(copies[0]?.to).toBe(path.join(path.resolve("/repo"), "client/target/release/asa_client_loader.dll"));
     // Changed crate is not seeded.
     expect(planSeedCopies("/repo", "/main", { exists: () => true, hasDiff: (d) => d.includes("client-stream") }).map((c) => c.id)).toEqual(["asa_client_loader"]);
     // Missing source binary is not seeded; unknown diff (default probe) seeds nothing.
@@ -527,8 +527,8 @@ describe("build-live-dlls", () => {
   test("cutover set is the default: exact 5 outputs, exact host/replay cargo argv, never --target", () => {
     expect(LIVE_DLL_TARGETS).toBe(REAL_SHADER_LIVE_DLL_TARGETS);
     expect(CUTOVER_LIVE_DLL_TARGETS.map((t) => t.output)).toEqual([
-      "asa-render/client/target/release/asa_client_loader.dll",
-      "asa-render/client/target/release/asa_client_prof.dll",
+      "client/target/release/asa_client_loader.dll",
+      "client/target/release/asa_client_prof.dll",
       "asa-render/target/release/ark_renderer_host.dll",
       "asa-render/target/release/ark_vk_replay.exe",
       "asa-render/client-stream/target/release/asa-client-stream.exe",
@@ -593,7 +593,7 @@ describe("north-star-check", () => {
     mkdirSync(asa, { recursive: true });
     if (opts.cargo !== null) writeFileSync(path.join(asa, "Cargo.toml"), opts.cargo ?? validCargo);
     if (opts.renderDev !== false) {
-      const prof = path.join(asa, "client", "crates", "asa-client-prof");
+      const prof = path.join(root, "client", "crates", "asa-client-prof");
       mkdirSync(prof, { recursive: true });
       writeFileSync(path.join(prof, "render-dev.ts"), "export {};\n");
     }

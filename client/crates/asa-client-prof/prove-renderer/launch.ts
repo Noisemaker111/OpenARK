@@ -7,9 +7,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { dlopen, FFIType, ptr, toArrayBuffer } from "bun:ffi";
-import { DEFAULT_HIDDEN_DESKTOP, enumDesktopWindows, spawnHidden } from "../../../../lib/hidden-launch";
-import { Failure } from "../../../../lib/run";
-import { DEFAULT_CLIENT_DIR } from "../../../../client-seed/launch-mp-thin";
+import { DEFAULT_HIDDEN_DESKTOP, enumDesktopWindows, spawnHidden } from "../../../../asa-render/lib/hidden-launch";
+import { Failure } from "../../../../asa-render/lib/run";
+import { DEFAULT_CLIENT_DIR } from "../../../../asa-render/client-seed/launch-mp-thin";
 
 /** Facade entrypoint path (spawns must target it, not this module). */
 const PROVE_RENDERER_FACADE_PATH = path.join(path.dirname(import.meta.path), "..", "prove-renderer.ts");

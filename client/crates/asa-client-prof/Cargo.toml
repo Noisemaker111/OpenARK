@@ -15,12 +15,12 @@ workspace = true
 
 [dependencies]
 asa-sdk.workspace = true
-asa-sdk-dump = { path = "../../../../games/ascended/asa-sdk-dump" }
+asa-sdk-dump = { path = "../../../games/ascended/asa-sdk-dump" }
 ruzstd = "0.9"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-ark-ue-bridge = { path = "../../../crates/ark-ue-bridge" }
-ark-swapchain-interop = { path = "../../../crates/ark-swapchain-interop", features = ["vulkan"] }
+ark-ue-bridge = { path = "../../../asa-render/crates/ark-ue-bridge" }
+ark-swapchain-interop = { path = "../../../asa-render/crates/ark-swapchain-interop", features = ["vulkan"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-core = "0.62.2"

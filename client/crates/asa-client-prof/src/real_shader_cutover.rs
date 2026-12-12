@@ -6729,13 +6729,13 @@ mod tests {
         );
 
         const FIXTURE_CS_ALU: &[u8] =
-            include_bytes!("../../../../crates/ark-dxil-vk/fixtures/dxil/cs_6_0_alu_cbv_sbuf.dxil");
+            include_bytes!("../../../../asa-render/crates/ark-dxil-vk/fixtures/dxil/cs_6_0_alu_cbv_sbuf.dxil");
         const FIXTURE_VS_MAT: &[u8] =
-            include_bytes!("../../../../crates/ark-dxil-vk/fixtures/dxil/vs_6_0_material.dxil");
+            include_bytes!("../../../../asa-render/crates/ark-dxil-vk/fixtures/dxil/vs_6_0_material.dxil");
         const FIXTURE_PS_MAT: &[u8] =
-            include_bytes!("../../../../crates/ark-dxil-vk/fixtures/dxil/ps_6_0_material.dxil");
+            include_bytes!("../../../../asa-render/crates/ark-dxil-vk/fixtures/dxil/ps_6_0_material.dxil");
         const FIXTURE_MS_CLUSTER: &[u8] =
-            include_bytes!("../../../../crates/ark-dxil-vk/fixtures/dxil/ms_6_5_mesh_cluster.dxil");
+            include_bytes!("../../../../asa-render/crates/ark-dxil-vk/fixtures/dxil/ms_6_5_mesh_cluster.dxil");
 
         let _lock = HANDLE_TEST_LOCK.lock().unwrap();
         let handles_before = live_win32_handle_count();

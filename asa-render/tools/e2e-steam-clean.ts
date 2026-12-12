@@ -333,21 +333,21 @@ export function binaryCandidates(repoRoot: string = REPO_ROOT, aseRepoRoot: stri
       label: "ASA VERSION.dll loader (asa_client_loader.dll)",
       destRel: "payloads/asa/VERSION.dll",
       candidates: [
-        path.join(repoRoot, "client", "target", "release", "asa_client_loader.dll"),
-        path.join(repoRoot, "client", "target", "fast", "asa_client_loader.dll"),
+        path.join(repoRoot, "..", "client", "target", "release", "asa_client_loader.dll"),
+        path.join(repoRoot, "..", "client", "target", "fast", "asa_client_loader.dll"),
       ],
       requiredExports: [],
-      buildHint: "cargo build --release --manifest-path asa-render/client/Cargo.toml -p asa-client-loader --lib",
+      buildHint: "cargo build --release --manifest-path client/Cargo.toml -p asa-client-loader --lib",
     },
     {
       label: "ASA asa_client_prof.dll",
       destRel: "payloads/asa/asa_client_prof.dll",
       candidates: [
-        path.join(repoRoot, "client", "target", "fast", "asa_client_prof.dll"),
-        path.join(repoRoot, "client", "target", "release", "asa_client_prof.dll"),
+        path.join(repoRoot, "..", "client", "target", "fast", "asa_client_prof.dll"),
+        path.join(repoRoot, "..", "client", "target", "release", "asa_client_prof.dll"),
       ],
       requiredExports: [],
-      buildHint: "cargo build --profile fast --manifest-path asa-render/client/Cargo.toml -p asa-client-prof --lib",
+      buildHint: "cargo build --profile fast --manifest-path client/Cargo.toml -p asa-client-prof --lib",
     },
     {
       label: "ark_vk_pipeline.dll",

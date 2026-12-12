@@ -2,7 +2,7 @@
 import { copyFileSync, existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { isInWorldWindow } from "../../../../tools/grind";
+import { isInWorldWindow } from "../../../../asa-render/tools/grind";
 
 export type TelemetryCameraRaw = {
   x?: number;
