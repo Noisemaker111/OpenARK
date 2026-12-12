@@ -37,7 +37,9 @@ use crate::origin::{
 };
 use crate::pack::OriginPack;
 use crate::prefetch::{parse_prefetch_query, PrefetchIndex};
-use crate::texwire_meta::{compress_block_with, ChunkEnvelope, TexWireMeta, WireCodec};
+use crate::texwire_meta::{
+    compress_block_with, ChunkEnvelope, TexWireMeta, WireCodec, CHUNK_ENVELOPE_MAGIC, CHUNK_ENVELOPE_VERSION,
+};
 
 pub const SERVER_NAME: &str = concat!("ark-stream/", env!("CARGO_PKG_VERSION"));
 /// Default production port (`ark-stream-origin.service`), clear of the 6 ASE maps, ASA `:7877`/`:8790`
@@ -698,6 +700,54 @@ fn etag_matches(header: &str, etag: &str) -> bool {
 // Connection loop & routing
 // ---------------------------------------------------------------------------
 
+/// Writes one HTTP chunked frame `<hex>\r\n<envelope>\r\n` for a `/v1/blocks` block (texwire
+/// always `None` on this path, so flags = 0) straight to `w`: the chunk-size line and the 16-byte
+/// envelope header are built in a stack buffer and the payload is written in place, avoiding the
+/// old staging `Vec` that copied every wire payload (up to one 64 KiB block) before the socket
+/// copy. Returns the frame length (envelope header + payload), matching the previous accounting.
+/// Byte-identical to `write!(w, "{:x}\r\n", frame.len())` + `encode_parts_into(.., None, wire)` +
+/// `"\r\n"` (parity-pinned by `block_chunk_writes_byte_identical_envelope` in tests).
+fn write_block_chunk<W: Write>(w: &mut W, codec: WireCodec, raw_len: u32, wire: &[u8]) -> io::Result<usize> {
+    let frame_len = ChunkEnvelope::FIXED_HEADER_LEN + wire.len();
+    // Stack buffer: lower-hex frame length (<= 16 digits) + CRLF + 16-byte envelope header.
+    let mut hdr = [0u8; 16 + 2 + ChunkEnvelope::FIXED_HEADER_LEN];
+    let mut pos = 0usize;
+    let mut digits = [0u8; 16];
+    let mut nd = 0usize;
+    let mut v = frame_len;
+    loop {
+        digits[nd] = b"0123456789abcdef"[v & 0xf];
+        nd += 1;
+        v >>= 4;
+        if v == 0 {
+            break;
+        }
+    }
+    while nd > 0 {
+        nd -= 1;
+        hdr[pos] = digits[nd];
+        pos += 1;
+    }
+    hdr[pos] = b'\r';
+    hdr[pos + 1] = b'\n';
+    pos += 2;
+    hdr[pos..pos + 4].copy_from_slice(&CHUNK_ENVELOPE_MAGIC);
+    pos += 4;
+    hdr[pos] = CHUNK_ENVELOPE_VERSION;
+    hdr[pos + 1] = codec as u8;
+    hdr[pos + 2] = 0; // flags: no texwire metadata on the blocks path
+    hdr[pos + 3] = 0; // reserved
+    pos += 4;
+    hdr[pos..pos + 4].copy_from_slice(&raw_len.to_le_bytes());
+    pos += 4;
+    hdr[pos..pos + 4].copy_from_slice(&(wire.len() as u32).to_le_bytes());
+    pos += 4;
+    w.write_all(&hdr[..pos])?;
+    w.write_all(wire)?;
+    w.write_all(b"\r\n")?;
+    Ok(frame_len)
+}
+
 struct Conn<'a> {
     sh: &'a Shared,
     w: BufWriter<TcpStream>,
@@ -1077,7 +1127,6 @@ impl Conn<'_> {
         if is_head {
             return Ok(true);
         }
-        let mut frame = Vec::with_capacity(ORIGIN_BLOCK_SIZE + 64);
         let mut wire_total = 0u64;
         if let Some(ref pack) = sh.pack {
             let mut pack_scratch = std::mem::take(&mut self.buf);
@@ -1094,12 +1143,7 @@ impl Conn<'_> {
             let write_res = (|| -> io::Result<()> {
                 for (e, s, end) in spans {
                     let wire_slice = &pack_scratch[s..end];
-                    frame.clear();
-                    ChunkEnvelope::encode_parts_into(&mut frame, e.codec, e.raw_len, None, wire_slice);
-                    write!(self.w, "{:x}\r\n", frame.len())?;
-                    self.w.write_all(&frame)?;
-                    self.w.write_all(b"\r\n")?;
-                    wire_total += frame.len() as u64;
+                    wire_total += write_block_chunk(&mut self.w, e.codec, e.raw_len, wire_slice)? as u64;
                     pack_wire += wire_slice.len() as u64;
                     sh.stats.blocks_served.fetch_add(1, Ordering::Relaxed);
                     sh.stats.blocks_raw_bytes.fetch_add(e.raw_len as u64, Ordering::Relaxed);
@@ -1117,12 +1161,7 @@ impl Conn<'_> {
         }
         for b in first..=last {
             let blk = self.load_block(fid, b, meta.size)?;
-            frame.clear();
-            ChunkEnvelope::encode_parts_into(&mut frame, blk.codec, blk.raw_len, None, &blk.wire_bytes);
-            write!(self.w, "{:x}\r\n", frame.len())?;
-            self.w.write_all(&frame)?;
-            self.w.write_all(b"\r\n")?;
-            wire_total += frame.len() as u64;
+            wire_total += write_block_chunk(&mut self.w, blk.codec, blk.raw_len, &blk.wire_bytes)? as u64;
             sh.stats.blocks_served.fetch_add(1, Ordering::Relaxed);
             sh.stats.blocks_raw_bytes.fetch_add(blk.raw_len as u64, Ordering::Relaxed);
             sh.stats.blocks_wire_bytes.fetch_add(blk.wire_bytes.len() as u64, Ordering::Relaxed);
@@ -1388,5 +1427,76 @@ mod tests {
         assert_eq!(names.len(), N_BUCKETS);
         assert_eq!(bucket_name(bucket_of_path("shootergame/content/primalearth/x.uasset") as usize), "primalearth");
         assert_eq!(bucket_name(bucket_of_path("engine/content/x.uasset") as usize), "engine");
+    }
+
+    #[test]
+    fn block_chunk_writes_byte_identical_envelope_without_staging_copy() {
+        let cases: [(WireCodec, u32, Vec<u8>); 5] = [
+            (WireCodec::Raw, 0, Vec::new()),
+            (WireCodec::Zstd, 5, b"hello".to_vec()),
+            (WireCodec::Lz4, 65_536, (0..65_536u32).map(|i| (i % 251) as u8).collect()),
+            (WireCodec::TexWireBcnRdo, 70_000, (0..70_000u32).map(|i| (i * 31 % 253) as u8).collect()),
+            (WireCodec::Raw, u32::MAX, vec![0xAB; 17]),
+        ];
+        for (codec, raw_len, wire) in &cases {
+            // Old wire format: chunk-size line + encode_parts_into(None texwire) frame + CRLF.
+            let mut frame = Vec::new();
+            ChunkEnvelope::encode_parts_into(&mut frame, *codec, *raw_len, None, wire);
+            let mut want = format!("{:x}\r\n", frame.len()).into_bytes();
+            want.extend_from_slice(&frame);
+            want.extend_from_slice(b"\r\n");
+
+            let mut got = Vec::new();
+            let n = write_block_chunk(&mut got, *codec, *raw_len, wire).unwrap();
+            assert_eq!(n, frame.len(), "frame len for {codec:?}");
+            assert_eq!(got, want, "bytes for {codec:?} raw_len={raw_len}");
+
+            let (dec, used) = ChunkEnvelope::decode_prefix(&frame).unwrap();
+            assert_eq!((dec.codec, dec.raw_len, dec.texwire.as_ref()), (*codec, *raw_len, None));
+            assert_eq!(dec.wire_bytes, *wire);
+            assert_eq!(used, frame.len());
+        }
+    }
+
+    /// Measures the eliminated staging copy: old path memcpy'd each payload into a frame `Vec`
+    /// before writing; new path writes the borrowed payload straight to the sink. Run explicitly:
+    /// `cargo test -p ark-stream block_chunk_staging_copy_cost -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn block_chunk_staging_copy_cost() {
+        use std::hint::black_box;
+        let wire: Vec<u8> = (0..65_536u32).map(|i| (i * 7 % 241) as u8).collect();
+        let iters = 2_000u32;
+
+        let t0 = Instant::now();
+        let mut old_total = 0usize;
+        for _ in 0..iters {
+            let mut frame = Vec::with_capacity(ChunkEnvelope::FIXED_HEADER_LEN + wire.len());
+            ChunkEnvelope::encode_parts_into(&mut frame, WireCodec::Zstd, 65_536, None, &wire);
+            let mut sink = io::sink();
+            write!(sink, "{:x}\r\n", frame.len()).unwrap();
+            sink.write_all(&frame).unwrap();
+            sink.write_all(b"\r\n").unwrap();
+            old_total += frame.len();
+        }
+        let old_ms = t0.elapsed().as_secs_f64() * 1e3;
+
+        let t1 = Instant::now();
+        let mut new_total = 0usize;
+        for _ in 0..iters {
+            let mut sink = io::sink();
+            new_total += write_block_chunk(&mut sink, WireCodec::Zstd, 65_536, &wire).unwrap();
+        }
+        let new_ms = t1.elapsed().as_secs_f64() * 1e3;
+
+        let bytes = iters as f64 * 65_536.0;
+        println!(
+            "staging-copy: old_frame={old_ms:.2}ms ({:.0} MB/s) new_direct={new_ms:.2}ms ({:.0} MB/s) bytes={bytes:.0}",
+            bytes / (old_ms / 1e3) / 1e6,
+            bytes / (new_ms / 1e3) / 1e6,
+        );
+        assert_eq!(old_total, new_total);
+        assert_eq!(old_total, iters as usize * (ChunkEnvelope::FIXED_HEADER_LEN + wire.len()));
+        black_box((old_total, new_total));
     }
 }
