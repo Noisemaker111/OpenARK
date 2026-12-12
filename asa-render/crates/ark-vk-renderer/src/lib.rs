@@ -10,6 +10,7 @@
 //! - [`backend`]: Headless `wgpu` (DX12 / Vulkan) 6-pass execution engine.
 
 pub mod backend;
+pub mod combine_lut;
 pub mod culler;
 pub mod live;
 pub mod math;

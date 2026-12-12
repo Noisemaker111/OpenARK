@@ -7,12 +7,12 @@ use ark_render_lint::ue5_scene_truth::{
 };
 
 use super::*;
+use crate::MemoryReader;
 use crate::host_abi::{
     LiveSceneLightingPod, SCENE_LIGHTING_HAS_FOG_ORIGIN_Z, SCENE_LIGHTING_HAS_HEIGHT_FOG,
     SCENE_LIGHTING_HAS_POST_PROCESS, SCENE_LIGHTING_HAS_SKY_ATMOSPHERE, SCENE_LIGHTING_HAS_SKY_LIGHT,
     SCENE_LIGHTING_HAS_SUN, SCENE_LIGHTING_HAS_VOLUMETRIC_CLOUD, SCENE_LIGHTING_HAS_WATER_LEVEL,
 };
-use crate::MemoryReader;
 
 #[inline]
 fn srgb_u8_to_linear(v: u8) -> f32 {
@@ -209,7 +209,39 @@ pub struct PostProcessVolumeTruth {
     pub exposure_max_brightness: f32,
     pub bloom_intensity: f32,
     pub film_slope: f32,
+    pub film_toe: f32,
+    pub film_shoulder: f32,
+    pub film_black_clip: f32,
+    pub film_white_clip: f32,
+    pub white_temp: f32,
+    pub white_tint: f32,
+    pub vignette_intensity: f32,
     pub waterline_z: Option<f32>,
+}
+
+impl Default for PostProcessVolumeTruth {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            unbound: false,
+            is_water_pp: false,
+            priority: 0.0,
+            blend_weight: 1.0,
+            exposure_ev100: 0.0,
+            exposure_min_brightness: 0.0,
+            exposure_max_brightness: 0.0,
+            bloom_intensity: 0.675,
+            film_slope: 0.88,
+            film_toe: 0.55,
+            film_shoulder: 0.26,
+            film_black_clip: 0.0,
+            film_white_clip: 0.04,
+            white_temp: 6500.0,
+            white_tint: 0.0,
+            vignette_intensity: 0.4,
+            waterline_z: None,
+        }
+    }
 }
 
 /// Reads verified client UE 5.8.3 `UDirectionalLightComponent` ground truth using
@@ -561,6 +593,34 @@ pub fn read_post_process_volume_truth(reader: &impl MemoryReader, actor: u64) ->
         .read_f32(settings + post_process_settings::FILM_SLOPE as u64)
         .filter(|v| v.is_finite() && *v > 0.0)
         .unwrap_or(0.88);
+    let film_toe = reader
+        .read_f32(settings + post_process_settings::FILM_TOE as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.55);
+    let film_shoulder = reader
+        .read_f32(settings + post_process_settings::FILM_SHOULDER as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.26);
+    let film_black_clip = reader
+        .read_f32(settings + post_process_settings::FILM_BLACK_CLIP as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let film_white_clip = reader
+        .read_f32(settings + post_process_settings::FILM_WHITE_CLIP as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.04);
+    let white_temp = reader
+        .read_f32(settings + post_process_settings::WHITE_TEMP as u64)
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .unwrap_or(6500.0);
+    let white_tint = reader
+        .read_f32(settings + post_process_settings::WHITE_TINT as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.0);
+    let vignette_intensity = reader
+        .read_f32(settings + post_process_settings::VIGNETTE_INTENSITY as u64)
+        .filter(|v| v.is_finite())
+        .unwrap_or(0.4);
     let is_water_pp = (reader
         .read_u8(actor + post_process_volume::B_WATER_PP_OFFSET as u64)
         .unwrap_or(0)
@@ -581,6 +641,13 @@ pub fn read_post_process_volume_truth(reader: &impl MemoryReader, actor: u64) ->
         exposure_max_brightness,
         bloom_intensity,
         film_slope,
+        film_toe,
+        film_shoulder,
+        film_black_clip,
+        film_white_clip,
+        white_temp,
+        white_tint,
+        vignette_intensity,
         waterline_z,
     })
 }
