@@ -4,6 +4,27 @@ import sample from "../site/ase-sample.json";
 import { buildReport } from "./stream-simulation";
 import { renderSimulationHtml } from "./stream-simulation-html";
 import { metrics, milestones, milestoneHtml } from "./tiny-bench";
+import { ASSUMPTIONS } from "./tiny-assumptions";
+import { replay } from "./tiny-stages";
+
+test("a new Tiny install grows as needed and preserves the nearby Island trip", () => {
+  const r = buildReport(sample, ASSUMPTIONS.defaultCacheMiB);
+  const island = r.replays.filter(x=>x.map==="TheIsland" && x.through==="look around");
+  const old = island.find(x=>x.cacheMiB===128)!;
+  const current = island.find(x=>x.cacheMiB===3072)!;
+  expect(old.firstDownloadBytes).toEqual(current.firstDownloadBytes);
+  expect(old.minimumDownloadBytes).toBeGreaterThan(1.5e9);
+  expect(current.minimumDownloadBytes).toBe(0);
+  expect(current.sameOrderDownloadBytes).toBe(0);
+  expect(current.diskBytes).toBe(ASSUMPTIONS.tinyCoreBytes + current.firstDownloadBytes);
+  expect(replay(3072*1024**2,3072).sameOrderDownloadBytes).toBe(0);
+  expect(replay(3072*1024**2+1,3072).minimumDownloadBytes).toBe(1);
+  expect(r.replays.filter(x=>x.cacheMiB===3072 && x.through==="look around" && x.minimumDownloadBytes===0)).toHaveLength(11);
+  const html = renderSimulationHtml(r);
+  expect(html).toContain("2.04 GB on disk");
+  expect(html).toContain("3.22 GB · selected");
+  expect(html).toContain("8.59 GB");
+});
 
 test("all maps start cold, selectors and retained size agree with JSON", () => {
   const r = buildReport(sample, 128);
@@ -30,6 +51,11 @@ test("catalog counted once, session reset, disk gauge may fall, private fields d
   const lines = (...rows:object[]) => rows.map(x=>JSON.stringify(x)).join("\n");
   const rows = milestones(lines(connect,menu,world,connect,menu));
   expect(rows.map(x=>x.downloadBytes)).toEqual([600,300,600]);
+  expect(rows.map(x=>x.blockDownloadBytes)).toEqual([500,300,500]);
+  const warm = milestones(lines(connect,{...menu,wire_fetched_bytes:0,l2_restored_blocks:12,l2_hits:8}));
+  expect(warm[0].downloadBytes).toBe(100);
+  expect(warm[0].blockDownloadBytes).toBe(0);
+  expect(milestoneHtml(warm)).toContain("12 blocks restored · 8 disk hits");
   expect(rows[1].meanMBps).toBe(0.00015);
   expect(rows[1].cacheBytes).toBe(10);
   expect(milestoneHtml(rows)).not.toMatch(/private|<script>/);

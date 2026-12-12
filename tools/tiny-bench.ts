@@ -12,6 +12,8 @@ import { fmtSize } from "./tiny-charts";
 export function milestones(text: string) {
   const rows = [];
   let catalog: number | undefined;
+  let previousBlocks = 0;
+  const optionalCount = (value: unknown) => value === undefined ? null : count(value);
   let last = 0, time = 0, session = 0;
   function count(n: unknown): number {
     if (typeof n !== "number" || !Number.isSafeInteger(n) || n < 0) throw Error("Invalid stream counter");
@@ -22,6 +24,7 @@ export function milestones(text: string) {
     const e = JSON.parse(line);
     if (e.kind === "stream_connected") {
       catalog = count(e.catalog_wire_bytes);
+      previousBlocks = 0;
       last = time = 0;
       session++;
     }
@@ -32,8 +35,12 @@ export function milestones(text: string) {
     if (seconds < 0 || total < last) throw Error("Stream counters reset without a connection");
     const label = (s: unknown) => typeof s === "string" && /^[\w .-]{1,80}$/.test(s) ? s : "unknown";
     rows.push({ session, map: label(e.map), stage: label(e.milestone), seconds,
+      blockDownloadBytes: e.wire_fetched_bytes - previousBlocks, catalogBytes: catalog,
+      restoredBlocks: optionalCount(e.l2_restored_blocks), diskHits: optionalCount(e.l2_hits),
+      evictions: optionalCount(e.l2_evictions), recoveries: optionalCount(e.l2_corrupt_recoveries),
       downloadBytes: total - last, totalBytes: total, cacheBytes: count(e.l2_fs_bytes),
       meanMBps: seconds ? (total - last) / seconds / 1e6 : null });
+    previousBlocks = e.wire_fetched_bytes;
     last = total;
     time = e.t_ms;
   }
@@ -49,7 +56,9 @@ export function milestoneHtml(rows: ReturnType<typeof milestones>) {
 <p>Catalog and compressed blocks only. Each interval starts at the previous milestone or client startup. Rates include idle time. Disk shows the measured cache alone. No per-second samples or starter transfer are inferred.</p>
 ${rows.map(r => `<article>Run ${r.session} · ${r.map} / ${r.stage} · ${r.seconds.toFixed(2)} s
 <div style="width:${100*r.downloadBytes/max}%"></div>
-<b>+${fmtSize(r.downloadBytes)}</b> · ${fmtSize(r.totalBytes)} total · ${r.meanMBps == null ? "—" : fmtSize(r.meanMBps * 1e6) + "/s"} · ${fmtSize(r.cacheBytes)} cache</article>`).join("")}`;
+<b>+${fmtSize(r.downloadBytes)}</b> · ${fmtSize(r.totalBytes)} total · ${r.meanMBps == null ? "—" : fmtSize(r.meanMBps * 1e6) + "/s"} · ${fmtSize(r.cacheBytes)} cache
+<p>Asset blocks this interval · ${fmtSize(r.blockDownloadBytes)}<br>Catalog per connection · ${fmtSize(r.catalogBytes)}</p>
+<small>Session so far · ${r.restoredBlocks ?? "—"} blocks restored · ${r.diskHits ?? "—"} disk hits · ${r.evictions ?? "—"} evictions · ${r.recoveries ?? "—"} index recoveries</small></article>`).join("")}`;
 }
 
 // Stable, filterable metric paths for comparing two runs without parsing HTML.
@@ -60,6 +69,7 @@ export function metrics(report: SimulationReport) {
       if (typeof value === "number") result[prefix + "." + key] = value;
   }
   add("tour", report.tiny);
+  for (const row of report.replays) add(`replay.${row.map}.${row.through}.${row.cacheMiB}MiB`, row);
   for (const p of report.tiny.phases) add(`tour.${p.step}.${p.map ?? "menu"}.${p.phase}`, p);
   for (const r of report.stages) {
     const name = `cold.${r.map}.${r.stage}`;

@@ -7,9 +7,8 @@
 //   wire bytes = raw bytes / 2.56. L1 stores raw, L2 stores wire — the
 //   simulator keeps those units separate (hits are raw bytes served,
 //   downloads/disk-ring occupancy are wire bytes).
-// - New launcher defaults (oa5 handoff; passed as -arkstreamcachemb /
-//   -arkstreamrammb, overriding ark-stream's own 3072/256 fallbacks):
-//   128 MiB L2 disk, 512 MiB L1 RAM; optional larger L2 disks are 512/3072.
+// - New Tiny installs grow their persistent file on demand. The shipped
+//   v15 UI used 128 MiB. Existing receipts retain the user's chosen size.
 export const ASSUMPTIONS = {
   /** Tiny Streaming wire bytes per raw footprint byte (Zstd, measured 2.56x). */
   wireRatio: 1 / 2.56,
@@ -34,13 +33,13 @@ export const ASSUMPTIONS = {
    *  actual Steam/origin wire-transfer bytes (which may differ). */
   tinyCoreBytes: 324138512,
   /** Default persistent L2 disk (ring) cache: new launcher default, MiB wire. */
-  defaultCacheMiB: 128,
+  defaultCacheMiB: 3072,
   /** L1 RAM cache: new launcher default, MiB raw decompressed (not on disk). */
   ramCacheMiB: 512,
-  /** Optional larger L2 disk sizes offered by the new launcher, MiB wire. */
-  optionalCacheMiB: [512, 3072],
+  /** Alternative disk sizes offered by the launcher, MiB wire. */
+  optionalCacheMiB: [128, 512, 8192],
   /** Cache sizes used for the sensitivity table: default + optional disks. */
-  sensitivityCacheMiB: [128, 512, 3072],
+  sensitivityCacheMiB: [128, 512, 3072, 8192],
   /** Maps whose measured footprint is below this share of the median are
    *  treated as shared-pool maps and estimated at the median (bulk lives in
    *  the shared PrimalEarth pools, not in a per-map folder). */

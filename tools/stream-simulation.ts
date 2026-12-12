@@ -15,7 +15,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { renderSimulationHtml } from "./stream-simulation-html.ts";
-import { stages } from "./tiny-stages.ts";
+import { replay, stages } from "./tiny-stages.ts";
 
 export const ASE_STEAM_APP_ID = 346110;
 
@@ -625,8 +625,10 @@ export function inventoryDigest(inv: SteamInventory, footprints: MapFootprint[])
 export function buildReport(inv: SteamInventory, cacheMiB: number, ramMiB: number = ASSUMPTIONS.ramCacheMiB) {
   const footprints = mapFootprints(inv);
   const sim = simulateSession(footprints, cacheMiB, ramMiB);
-  const sensitivity = ASSUMPTIONS.sensitivityCacheMiB.map((m) => {
-    const s = simulateSession(footprints, m, ramMiB);
+  const cold = stages(footprints, cacheMiB);
+  const sizes = [...new Set<number>([...ASSUMPTIONS.sensitivityCacheMiB, cacheMiB])];
+  const sensitivity = sizes.map((m) => {
+    const s = m === cacheMiB ? sim : simulateSession(footprints, m, ramMiB);
     return {
       cacheMiB: m, ramCacheMiB: ramMiB, totalDownloadBytes: s.totalDownloadBytes,
       firstSessionDownloadBytes: s.firstSessionDownloadBytes,
@@ -635,8 +637,11 @@ export function buildReport(inv: SteamInventory, cacheMiB: number, ramMiB: numbe
     };
   });
   return {
-    schemaVersion: 3,
-    stages: stages(footprints, cacheMiB),
+    schemaVersion: 4,
+    stages: cold,
+    replays: cold.filter(r => r.mbps === 5).flatMap(r => sizes.map(m => ({
+      map: r.map, through: r.stage, firstDownloadBytes: r.totalBytes, ...replay(r.totalBytes, m),
+    }))),
     title: "ASE session download and disk timeline: stock Steam install vs Tiny Streaming",
     inventory: {
       steamAppId: ASE_STEAM_APP_ID,
@@ -674,7 +679,7 @@ export type SimulationReport = ReturnType<typeof buildReport>;
 
 const USAGE = `Usage: bun tools/stream-simulation.ts [--out DIR] [--cache-mb N] [--ram-mb N] [--steam-root PATH] [--json-only]
 Reads the local Steam ASE inventory read-only and simulates stock vs Tiny Streaming
-session downloads + disk timelines for all maps. Defaults: L2 disk cache 128 MiB,
+session downloads + disk timelines for all maps. Defaults: L2 disk cache ${ASSUMPTIONS.defaultCacheMiB} MiB,
 L1 RAM cache 512 MiB (new launcher). Writes simulation.json and simulation.html
 (default out: %TEMP%/OpenARK-review-v14).`;
 

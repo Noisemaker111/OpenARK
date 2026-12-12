@@ -78,11 +78,11 @@ describe("mapFootprints", () => {
 });
 
 describe("launcher cache defaults", () => {
-  test("new launcher: 128 MiB L2 disk, 512 MiB L1 RAM, optional 512/3072 disks", () => {
-    expect(ASSUMPTIONS.defaultCacheMiB).toBe(128);
+  test("new launcher keeps three GiB of streamed data without increasing RAM", () => {
+    expect(ASSUMPTIONS.defaultCacheMiB).toBe(3072);
     expect(ASSUMPTIONS.ramCacheMiB).toBe(512);
-    expect(ASSUMPTIONS.optionalCacheMiB).toEqual([512, 3072]);
-    expect(ASSUMPTIONS.sensitivityCacheMiB).toEqual([128, 512, 3072]);
+    expect(ASSUMPTIONS.optionalCacheMiB).toEqual([128, 512, 8192]);
+    expect(ASSUMPTIONS.sensitivityCacheMiB).toEqual([128, 512, 3072, 8192]);
     // Real runtime origin block (ORIGIN_BLOCK_SIZE in ark-stream origin.rs).
     expect(ASSUMPTIONS.originBlockKiB).toBe(64);
     expect(ASSUMPTIONS.blockMiB).toBe(64 / 1024);
@@ -209,7 +209,7 @@ describe("bandwidth + report", () => {
     expect(report.measuredBenchmarks.localSteamHydration.freshCopySeconds.before).toEqual([6.22, 6.22]);
     expect(report.presets).toHaveLength(6);
     expect(report.presets[0]?.stockInstallSeconds).toBeGreaterThan(report.presets[5]?.stockInstallSeconds ?? 0);
-    expect(report.sensitivity.map((s) => s.cacheMiB)).toEqual([128, 512, 3072]);
+    expect(report.sensitivity.map((s) => s.cacheMiB)).toEqual([128, 512, 3072, 8192]);
   });
 
   test("report JSON is reproducible (identical digests for identical inventory)", () => {
@@ -227,8 +227,8 @@ describe("html report", () => {
     expect(html).toContain("Cumulative wire download");
     expect(html).toContain("Session phases");
     expect(html).toContain("64 KiB");
-    expect(html).toContain("128 MiB");
-    expect(html).toContain("512 MiB");
+    expect(html).toContain("3.22 GB");
+    expect(html).toContain("537 MB");
     expect(html).toContain("L1 hits (raw)");
     expect(html).toContain("Downloaded (wire)");
     // measured footprint + honest labels
@@ -248,7 +248,7 @@ describe("html report", () => {
 
 describe("parseArgs", () => {
   test("defaults and validation", () => {
-    expect(parseArgs([]).cacheMiB).toBe(128);
+    expect(parseArgs([]).cacheMiB).toBe(3072);
     expect(parseArgs([]).ramMiB).toBe(512);
     expect(parseArgs(["--cache-mb=512"]).cacheMiB).toBe(512);
     expect(parseArgs(["--cache-mb=3072"]).cacheMiB).toBe(3072);

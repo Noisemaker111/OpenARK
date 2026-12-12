@@ -1163,20 +1163,18 @@ impl BlockLruCache {
         f.flush()?;
         let bin_len = f.metadata()?.len();
 
-        // Emit only live entries in exact FIFO ring order.
-        let mut live: Vec<(u64, &BlockDiskEntry)> = Vec::with_capacity(self.disk.len());
-        let mut seen = HashSet::with_capacity(self.disk.len());
+        // Every live key has a queue entry. When lengths match there are no
+        // stale entries, so serialize in FIFO order without building a second
+        // index or staging a vector of references under the read-path lock.
+        let mut seen = (self.ring_order.len() != self.disk.len())
+            .then(|| HashSet::with_capacity(self.disk.len()));
+        let mut body = Vec::with_capacity(self.disk.len() * L2_INDEX_ENTRY_LEN);
         for &(k, off, _) in &self.ring_order {
-            if let Some(e) = self.disk.get(&k) {
-                if e.offset == off && seen.insert(k) {
-                    live.push((k, e));
-                }
+            let Some(e) = self.disk.get(&k) else { continue };
+            if e.offset != off || seen.as_mut().is_some_and(|keys| !keys.insert(k)) {
+                continue;
             }
-        }
-
-        let mut body = Vec::with_capacity(live.len() * L2_INDEX_ENTRY_LEN);
-        for (key, e) in &live {
-            body.extend_from_slice(&key.to_le_bytes());
+            body.extend_from_slice(&k.to_le_bytes());
             body.extend_from_slice(&e.offset.to_le_bytes());
             body.extend_from_slice(&(e.wire_len as u32).to_le_bytes());
             body.extend_from_slice(&(e.raw_len as u32).to_le_bytes());
@@ -1193,7 +1191,9 @@ impl BlockLruCache {
         header.extend_from_slice(&self.ring_write_pos.to_le_bytes());
         header.extend_from_slice(&bin_len.to_le_bytes());
         header.extend_from_slice(&self.catalog_fingerprint.to_le_bytes());
-        header.extend_from_slice(&(live.len() as u32).to_le_bytes());
+        let count = body.len() / L2_INDEX_ENTRY_LEN;
+        debug_assert_eq!(count, self.disk.len());
+        header.extend_from_slice(&(count as u32).to_le_bytes());
         header.extend_from_slice(&0u32.to_le_bytes()); // reserved
         let mut hasher = Sha256::new();
         hasher.update(&header[8..56]);

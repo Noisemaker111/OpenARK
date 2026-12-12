@@ -42,6 +42,20 @@ export const SLOW_LINK_MBPS = [1, 3, 5, 10, 25, 50, 100, 300, 1000] as const;
 /** Illustrative per-stage windows (seconds), aligned with STAGE_DEFS order. */
 export const STAGE_WINDOWS_SECONDS = [60, 120, 60, 600, 1800] as const;
 
+// After quitting at this stage, RAM is empty. An unchanged catalog and no
+// intervening play are assumed. A FIFO scan of equal-sized distinct blocks
+// larger than the ring can displace every remaining block before its turn.
+// Reading retained blocks first instead gives the lower bound below.
+export function replay(totalBytes: number, cacheMiB: number) {
+  const retainedBytes = Math.min(totalBytes, cacheMiB * MIB);
+  const minimumDownloadBytes = totalBytes - retainedBytes;
+  return {
+    cacheMiB, retainedBytes, minimumDownloadBytes,
+    sameOrderDownloadBytes: minimumDownloadBytes > 0 ? totalBytes : 0,
+    diskBytes: ASSUMPTIONS.tinyCoreBytes + retainedBytes,
+  };
+}
+
 import { ASSUMPTIONS } from "./tiny-assumptions";
 const { wireRatio: WIRE_RATIO, efficiency: EFFICIENCY, startupWorkingSetMiB: STARTUP_WORKING_SET_MIB,
   travelFraction: TRAVEL_FRACTION, baseFraction: BASE_FRACTION } = ASSUMPTIONS;

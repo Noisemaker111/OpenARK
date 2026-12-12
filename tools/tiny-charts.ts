@@ -1,5 +1,7 @@
 // tiny-charts.ts — static white/ink/orange chart fragment for Tiny Streaming
 import type { Stage } from "./tiny-stages";
+import { replay } from "./tiny-stages";
+import { ASSUMPTIONS } from "./tiny-assumptions";
 
 const MB = 1e6;
 const GB = 1e9;
@@ -91,7 +93,23 @@ function groupSummary(map: string, mbps: number, rows: Stage[]): string {
   return `${map} at ${fmtSpeed(mbps)}: total ${fmtSize(total)} downloaded · disk ${fmtSize(disk)} · ${fmtSeconds(secs)} transferring (model estimate)`;
 }
 
-function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean, core: number): string {
+function returnTrips(rows: Stage[], cacheMiB: number): string {
+  const sizes = [...new Set<number>([...ASSUMPTIONS.sensitivityCacheMiB, cacheMiB])].sort((a,b)=>a-b);
+  const nearby = rows.find(r => r.stage === "look around");
+  if (!nearby) return "";
+  return `<h3>Quit after looking around, then return</h3>
+    <p class="tiny-note">First trip · ${fmtSize(nearby.totalBytes)}. Bars show how much of that download is still on disk after closing the game.</p>` +
+    sizes.map(m => {
+      const r = replay(nearby.totalBytes, m);
+      return `<div class="tiny-step"><b>${fmtSize(m*1024**2)}${m === cacheMiB ? " · selected" : ""}</b>
+        <span>${fmtSize(r.retainedBytes)} kept</span>
+        <span class="tiny-bar"><span class="tiny-fill tiny-fill--disk" style="width:${trim(pct(r.retainedBytes,nearby.totalBytes),1)}%"></span></span>
+        <span>Repeat download</span><span>${r.minimumDownloadBytes ? fmtSize(r.minimumDownloadBytes)+" – "+fmtSize(r.sameOrderDownloadBytes) : "0 MB"}</span></div>`;
+    }).join("") +
+    `<p class="tiny-note">Assumes the same files, no updates or other maps between visits, and an intact index. Reading saved blocks first gives the low end. Fetching missing blocks first can overwrite the rest. Catalog and gameplay traffic are extra.</p>`;
+}
+
+function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean, core: number, cacheMiB: number): string {
   const maxInc = Math.max(0, ...rows.map((r) => pos(r.downloadBytes)));
   const maxTotal = Math.max(0, ...rows.map((r) => pos(r.totalBytes)));
   const maxDisk = Math.max(0, ...rows.map((r) => pos(r.diskBytes)));
@@ -124,7 +142,8 @@ function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean,
       <span class="tiny-bar"><span class="tiny-fill tiny-fill--inc" style="width:${trim(pct(r.downloadBytes,maxInc),1)}%"></span></span>
       <span class="tiny-bar"><span class="tiny-fill tiny-fill--disk" style="width:${trim(pct(r.diskBytes,maxDisk),1)}%"></span></span>
       <span>${fmtSize(r.totalBytes)} so far · ${fmtSize(r.diskBytes)} on disk</span><span>${fmtSeconds(r.seconds)}</span></div>`).join("") +
-    `<details><summary>Stage charts and slow connection budgets</summary>${stages}</details></section>`;
+    `<details><summary>Stage charts and slow connection budgets</summary>${stages}</details>` +
+    returnTrips(rows, cacheMiB) + "</section>";
 }
 
 function compareHtml(maps: string[], byMap: Map<string, Map<string, Stage[]>>, defaultSpeed: number | null): string {
@@ -169,7 +188,7 @@ const ASSUMPTIONS_HTML =
   `<li>There is no actual gameplay behind these figures: this is a modelled estimate, and completing a stage within its window does not guarantee that stage is playable.</li>` +
   `</ul></section>`;
 
-export function tinyCharts(rows: Stage[], coreBytes: number): string {
+export function tinyCharts(rows: Stage[], coreBytes: number, cacheMiB: number): string {
   const safe: Stage[] = (Array.isArray(rows) ? rows : []).filter(
     (r): r is Stage => !!r && typeof r === "object",
   ).map(r => ({ ...r, diskBytes: coreBytes + r.diskBytes, source: r.stage === "cold menu" ? "startup assumption" : "map size · " + r.source }));
@@ -218,7 +237,7 @@ export function tinyCharts(rows: Stage[], coreBytes: number): string {
           const mbps = Number(key);
           const isDefault =
             map === defaultMap && (defaultSpeed !== null ? mbps === defaultSpeed : i === 0);
-          return groupHtml(map, mbps, list, isDefault, coreBytes);
+          return groupHtml(map, mbps, list, isDefault, coreBytes, cacheMiB);
         });
     })
     .join("");

@@ -214,7 +214,8 @@ fn persistent_l2_ring_index_reloads_100pct_warm_hit_zero_origin_fetches_and_enfo
             server_addr: srv2.addr.to_string(),
             disk_cache_dir: Some(cache_dir.clone()),
             max_ram_bytes: 4 * 1024 * 1024,
-            max_disk_bytes: cap_full,
+            // Growing the allowance must not invalidate a warm installation.
+            max_disk_bytes: cap_full * 4,
             read_ahead_blocks: 2,
             enable_bg_prefetch: false,
             ..Default::default()
@@ -879,10 +880,16 @@ fn l2_checkpoint_cost_grows_with_entry_count() {
             c.put_decompressed(block_key(9, inserted), Arc::new(raw.clone()), &raw, WireCodec::Raw, false).unwrap();
             inserted += 1;
         }
-        let t0 = Instant::now();
-        c.flush_index().unwrap();
+        let mut times = [0.0_f64; 11];
+        for elapsed in &mut times {
+            let t0 = Instant::now();
+            c.flush_index().unwrap();
+            *elapsed = t0.elapsed().as_secs_f64() * 1000.0;
+        }
+        times.sort_by(f64::total_cmp);
         let idx_bytes = fs::metadata(dir.join(L2_INDEX_FILE_NAME)).unwrap().len();
-        eprintln!("checkpoint entries={target} disk_bytes={} idx_bytes={idx_bytes} ms={:.3}", c.disk_bytes, t0.elapsed().as_secs_f64() * 1000.0);
+        eprintln!("checkpoint entries={target} disk_bytes={} idx_bytes={idx_bytes} median_ms={:.3} max_ms={:.3}",
+            c.disk_bytes, times[5], times[10]);
     }
     drop(c);
     let _ = fs::remove_dir_all(&base);
