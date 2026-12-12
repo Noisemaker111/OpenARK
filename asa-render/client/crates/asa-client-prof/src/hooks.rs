@@ -341,6 +341,10 @@ pub struct VerifiedClientCvar {
     pub dlss_only: bool,
 }
 
+#[rustfmt::skip]
+macro_rules! verified_cvar {
+    ($domain:expr, $spec:expr, $value:expr, $dlss_only:expr) => { VerifiedClientCvar { domain: $domain, name: $spec.name, wrapper_rva: $spec.wrapper_rva, ctor_rva: $spec.ctor_rva, value: $value, dlss_only: $dlss_only } };
+}
 /// Compile-time Layer 1A Tier 0 CVar entry: ONLY constructible from `asa_sdk::CvarSpec<T, SchedulingOrCache>`.
 /// Placing any `QualityOrScalability`, `PoolBudget`, `WorldTopology`, `Experimental`, or `WildcardControlled`
 /// CVar inside `TIER0_CVAR_TABLE` fails `cargo check` at Rust compile time.
@@ -350,73 +354,18 @@ pub struct Tier0CvarEntry {
     opt_id: &'static str,
 }
 
+#[rustfmt::skip]
+macro_rules! t0_ctor {
+    (bool_flag, bool, Bool) => { pub const fn bool_flag(domain: DomainTag, opt_id: &'static str, spec: asa_sdk::CvarSpec<bool, asa_sdk::SchedulingOrCache>, value: bool) -> Self { Self { inner: verified_cvar!(domain, spec, CvarValue::Int(if value { 1 } else { 0 }), false), opt_id } } };
+    ($name:ident, $ty:ty, $variant:ident) => { pub const fn $name(domain: DomainTag, opt_id: &'static str, spec: asa_sdk::CvarSpec<$ty, asa_sdk::SchedulingOrCache>, value: $ty) -> Self { Self { inner: verified_cvar!(domain, spec, CvarValue::$variant(value), false), opt_id } } };
+}
+#[rustfmt::skip]
 impl Tier0CvarEntry {
-    pub const fn int(
-        domain: DomainTag,
-        opt_id: &'static str,
-        spec: asa_sdk::CvarSpec<i32, asa_sdk::SchedulingOrCache>,
-        value: i32,
-    ) -> Self {
-        Self {
-            inner: VerifiedClientCvar {
-                domain,
-                name: spec.name,
-                wrapper_rva: spec.wrapper_rva,
-                ctor_rva: spec.ctor_rva,
-                value: CvarValue::Int(value),
-                dlss_only: false,
-            },
-            opt_id,
-        }
-    }
-
-    pub const fn bool_flag(
-        domain: DomainTag,
-        opt_id: &'static str,
-        spec: asa_sdk::CvarSpec<bool, asa_sdk::SchedulingOrCache>,
-        value: bool,
-    ) -> Self {
-        Self {
-            inner: VerifiedClientCvar {
-                domain,
-                name: spec.name,
-                wrapper_rva: spec.wrapper_rva,
-                ctor_rva: spec.ctor_rva,
-                value: CvarValue::Int(if value { 1 } else { 0 }),
-                dlss_only: false,
-            },
-            opt_id,
-        }
-    }
-
-    pub const fn float(
-        domain: DomainTag,
-        opt_id: &'static str,
-        spec: asa_sdk::CvarSpec<f32, asa_sdk::SchedulingOrCache>,
-        value: f32,
-    ) -> Self {
-        Self {
-            inner: VerifiedClientCvar {
-                domain,
-                name: spec.name,
-                wrapper_rva: spec.wrapper_rva,
-                ctor_rva: spec.ctor_rva,
-                value: CvarValue::Float(value),
-                dlss_only: false,
-            },
-            opt_id,
-        }
-    }
-
-    #[inline]
-    pub const fn as_verified(&self) -> VerifiedClientCvar {
-        self.inner
-    }
-
-    #[inline]
-    pub const fn opt_id(&self) -> &'static str {
-        self.opt_id
-    }
+    t0_ctor!(int, i32, Int);
+    t0_ctor!(bool_flag, bool, Bool);
+    t0_ctor!(float, f32, Float);
+    #[inline] pub const fn as_verified(&self) -> VerifiedClientCvar { self.inner }
+    #[inline] pub const fn opt_id(&self) -> &'static str { self.opt_id }
 }
 
 /// Explicit Tier 1 (`Bounded`) CVar entry for bounded pool-stabilization, animation-budget, or
@@ -429,70 +378,18 @@ pub struct Tier1BoundedCvarEntry {
     envelope: &'static str,
 }
 
+#[rustfmt::skip]
+macro_rules! t1_ctor {
+    ($name:ident, $ty:ty, $variant:ident) => { pub const fn $name<C: asa_sdk::CvarProvenance>(domain: DomainTag, opt_id: &'static str, spec: asa_sdk::CvarSpec<$ty, C>, value: $ty, envelope: &'static str) -> Self { Self { inner: verified_cvar!(domain, spec, CvarValue::$variant(value), false), opt_id, provenance: C::CLASS, envelope } } };
+}
+#[rustfmt::skip]
 impl Tier1BoundedCvarEntry {
-    pub const fn int<C: asa_sdk::CvarProvenance>(
-        domain: DomainTag,
-        opt_id: &'static str,
-        spec: asa_sdk::CvarSpec<i32, C>,
-        value: i32,
-        envelope: &'static str,
-    ) -> Self {
-        Self {
-            inner: VerifiedClientCvar {
-                domain,
-                name: spec.name,
-                wrapper_rva: spec.wrapper_rva,
-                ctor_rva: spec.ctor_rva,
-                value: CvarValue::Int(value),
-                dlss_only: false,
-            },
-            opt_id,
-            provenance: C::CLASS,
-            envelope,
-        }
-    }
-
-    pub const fn float<C: asa_sdk::CvarProvenance>(
-        domain: DomainTag,
-        opt_id: &'static str,
-        spec: asa_sdk::CvarSpec<f32, C>,
-        value: f32,
-        envelope: &'static str,
-    ) -> Self {
-        Self {
-            inner: VerifiedClientCvar {
-                domain,
-                name: spec.name,
-                wrapper_rva: spec.wrapper_rva,
-                ctor_rva: spec.ctor_rva,
-                value: CvarValue::Float(value),
-                dlss_only: false,
-            },
-            opt_id,
-            provenance: C::CLASS,
-            envelope,
-        }
-    }
-
-    #[inline]
-    pub const fn as_verified(&self) -> VerifiedClientCvar {
-        self.inner
-    }
-
-    #[inline]
-    pub const fn opt_id(&self) -> &'static str {
-        self.opt_id
-    }
-
-    #[inline]
-    pub const fn provenance(&self) -> asa_sdk::CvarProvenanceClass {
-        self.provenance
-    }
-
-    #[inline]
-    pub const fn envelope(&self) -> &'static str {
-        self.envelope
-    }
+    t1_ctor!(int, i32, Int);
+    t1_ctor!(float, f32, Float);
+    #[inline] pub const fn as_verified(&self) -> VerifiedClientCvar { self.inner }
+    #[inline] pub const fn opt_id(&self) -> &'static str { self.opt_id }
+    #[inline] pub const fn provenance(&self) -> asa_sdk::CvarProvenanceClass { self.provenance }
+    #[inline] pub const fn envelope(&self) -> &'static str { self.envelope }
 }
 
 /// Explicit Tier 2 (`OptIn`) CVar entry for user-requested upscaling/frame-generation features
@@ -505,72 +402,18 @@ pub struct Tier2OptInCvarEntry {
     opt_in_flag: &'static str,
 }
 
+#[rustfmt::skip]
+macro_rules! t2_ctor {
+    ($name:ident, $ty:ty, $variant:ident) => { pub const fn $name<C: asa_sdk::CvarProvenance>(domain: DomainTag, opt_id: &'static str, spec: asa_sdk::CvarSpec<$ty, C>, value: $ty, dlss_only: bool, opt_in_flag: &'static str) -> Self { Self { inner: verified_cvar!(domain, spec, CvarValue::$variant(value), dlss_only), opt_id, provenance: C::CLASS, opt_in_flag } } };
+}
+#[rustfmt::skip]
 impl Tier2OptInCvarEntry {
-    pub const fn int<C: asa_sdk::CvarProvenance>(
-        domain: DomainTag,
-        opt_id: &'static str,
-        spec: asa_sdk::CvarSpec<i32, C>,
-        value: i32,
-        dlss_only: bool,
-        opt_in_flag: &'static str,
-    ) -> Self {
-        Self {
-            inner: VerifiedClientCvar {
-                domain,
-                name: spec.name,
-                wrapper_rva: spec.wrapper_rva,
-                ctor_rva: spec.ctor_rva,
-                value: CvarValue::Int(value),
-                dlss_only,
-            },
-            opt_id,
-            provenance: C::CLASS,
-            opt_in_flag,
-        }
-    }
-
-    pub const fn float<C: asa_sdk::CvarProvenance>(
-        domain: DomainTag,
-        opt_id: &'static str,
-        spec: asa_sdk::CvarSpec<f32, C>,
-        value: f32,
-        dlss_only: bool,
-        opt_in_flag: &'static str,
-    ) -> Self {
-        Self {
-            inner: VerifiedClientCvar {
-                domain,
-                name: spec.name,
-                wrapper_rva: spec.wrapper_rva,
-                ctor_rva: spec.ctor_rva,
-                value: CvarValue::Float(value),
-                dlss_only,
-            },
-            opt_id,
-            provenance: C::CLASS,
-            opt_in_flag,
-        }
-    }
-
-    #[inline]
-    pub const fn as_verified(&self) -> VerifiedClientCvar {
-        self.inner
-    }
-
-    #[inline]
-    pub const fn opt_id(&self) -> &'static str {
-        self.opt_id
-    }
-
-    #[inline]
-    pub const fn provenance(&self) -> asa_sdk::CvarProvenanceClass {
-        self.provenance
-    }
-
-    #[inline]
-    pub const fn opt_in_flag(&self) -> &'static str {
-        self.opt_in_flag
-    }
+    t2_ctor!(int, i32, Int);
+    t2_ctor!(float, f32, Float);
+    #[inline] pub const fn as_verified(&self) -> VerifiedClientCvar { self.inner }
+    #[inline] pub const fn opt_id(&self) -> &'static str { self.opt_id }
+    #[inline] pub const fn provenance(&self) -> asa_sdk::CvarProvenanceClass { self.provenance }
+    #[inline] pub const fn opt_in_flag(&self) -> &'static str { self.opt_in_flag }
 }
 
 /// Direct `.data` wrapper RVAs for key CVars read into telemetry snapshots.
@@ -692,302 +535,87 @@ const _: () = {
     );
 };
 
+#[rustfmt::skip]
+macro_rules! t0_entry {
+    (int, $d:ident, $o:ident, $s:ident, $v:expr) => { Tier0CvarEntry::int(DomainTag::$d, crate::opt_registry::ids::$o, asa_sdk::cvars::client::$s, $v) };
+    (bool_flag, $d:ident, $o:ident, $s:ident, $v:expr) => { Tier0CvarEntry::bool_flag(DomainTag::$d, crate::opt_registry::ids::$o, asa_sdk::cvars::client::$s, $v) };
+}
+#[rustfmt::skip]
+macro_rules! t1_entry {
+    (int, $d:ident, $o:ident, $s:ident, $v:expr, $e:expr) => { Tier1BoundedCvarEntry::int(DomainTag::$d, crate::opt_registry::ids::$o, asa_sdk::cvars::client::$s, $v, $e) };
+    (float, $d:ident, $o:ident, $s:ident, $v:expr, $e:expr) => { Tier1BoundedCvarEntry::float(DomainTag::$d, crate::opt_registry::ids::$o, asa_sdk::cvars::client::$s, $v, $e) };
+}
+#[rustfmt::skip]
+macro_rules! t2_entry {
+    (int, $d:ident, $o:ident, $s:ident, $v:expr, $dlss:expr, $f:expr) => { Tier2OptInCvarEntry::int(DomainTag::$d, crate::opt_registry::ids::$o, asa_sdk::cvars::client::$s, $v, $dlss, $f) };
+    (float, $d:ident, $o:ident, $s:ident, $v:expr, $dlss:expr, $f:expr) => { Tier2OptInCvarEntry::float(DomainTag::$d, crate::opt_registry::ids::$o, asa_sdk::cvars::client::$s, $v, $dlss, $f) };
+}
 /// Layer 1A Tier 0 (`Exact`) CVar table — COMPILE-TIME ENFORCED to accept ONLY
 /// `asa_sdk::CvarSpec<T, SchedulingOrCache>`. Any scalability, quality, pool-budget,
 /// world-topology, experimental, or Wildcard-controlled CVar fails `cargo check` here!
+#[rustfmt::skip]
 pub const TIER0_CVAR_TABLE: &[Tier0CvarEntry] = &[
-    // Domain 1: DATA — pure I/O decompression cache (never evicts GPU resources)
-    Tier0CvarEntry::int(
-        DomainTag::Data,
-        crate::opt_registry::ids::CVAR_TIER0_IO_CACHE,
-        asa_sdk::cvars::client::S_IO_DISPATCHER_CACHE_SIZE_MB,
-        64,
-    ),
-    // Domain 3: COMPUTATIONS — Lumen SurfaceCache culling & VSM HZB/cache invalidation
-    Tier0CvarEntry::int(
-        DomainTag::Computations,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_SURFACE_CULL,
-        asa_sdk::cvars::client::R_LUMEN_SCENE_SURFACE_CACHE_CULL_UNDERGROUND_TEXELS,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Computations,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_SURFACE_CULL,
-        asa_sdk::cvars::client::R_LUMEN_SCENE_SURFACE_CACHE_MESH_CARDS_CULL_FACES,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Computations,
-        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
-        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_CACHE_INVALIDATE_USE_HZB,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Computations,
-        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
-        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Computations,
-        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
-        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_CACHE_FORCE_INVALIDATE_DIRECTIONAL,
-        0,
-    ),
-    // Domain 4: GRAPHICS — HZB occlusion, Async Compute queues, WaveOps, VSM receiver mask, tile sort
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_HZB,
-        asa_sdk::cvars::client::R_HZB_OCCLUSION,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_HZB,
-        asa_sdk::cvars::client::R_SCENE_DEPTH_HZB_ASYNC_COMPUTE,
-        0,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_CLOUDS_ASYNC,
-        asa_sdk::cvars::client::R_VOLUMETRIC_RENDER_TARGET_PREFER_ASYNC_COMPUTE,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_CLOUDS_ASYNC,
-        asa_sdk::cvars::client::R_VOLUMETRIC_CLOUD_APPLY_FOG_LATE,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
-        asa_sdk::cvars::client::R_LUMEN_WAVE_OPS,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
-        asa_sdk::cvars::client::R_LUMEN_ASYNC_COMPUTE,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
-        asa_sdk::cvars::client::R_LUMEN_DIFFUSE_INDIRECT_ASYNC_COMPUTE,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
-        asa_sdk::cvars::client::R_LUMEN_REFLECTIONS_ASYNC_COMPUTE,
-        1,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
-        asa_sdk::cvars::client::R_LUMEN_SCENE_LIGHTING_ASYNC_COMPUTE,
-        1,
-    ),
-    Tier0CvarEntry::bool_flag(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
-        asa_sdk::cvars::client::R_LUMEN_TRANSLUCENCY_REFLECTIONS_HZB_OCCLUSION_TEST,
-        true,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
-        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_NON_NANITE_USE_HZB,
-        1,
-    ),
-    Tier0CvarEntry::bool_flag(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_VSM_HZB_AND_CACHE,
-        asa_sdk::cvars::client::R_SHADOW_VIRTUAL_USE_RECEIVER_MASK_LOCAL,
-        true,
-    ),
-    Tier0CvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER0_LUMEN_ASYNC,
-        asa_sdk::cvars::client::R_LUMEN_RADIANCE_CACHE_SORT_TRACE_TILES,
-        1,
-    ),
+    t0_entry!(int, Data, CVAR_TIER0_IO_CACHE, S_IO_DISPATCHER_CACHE_SIZE_MB, 64),
+    t0_entry!(int, Computations, CVAR_TIER0_LUMEN_SURFACE_CULL, R_LUMEN_SCENE_SURFACE_CACHE_CULL_UNDERGROUND_TEXELS, 1),
+    t0_entry!(int, Computations, CVAR_TIER0_LUMEN_SURFACE_CULL, R_LUMEN_SCENE_SURFACE_CACHE_MESH_CARDS_CULL_FACES, 1),
+    t0_entry!(int, Computations, CVAR_TIER0_VSM_HZB_AND_CACHE, R_SHADOW_VIRTUAL_CACHE_INVALIDATE_USE_HZB, 1),
+    t0_entry!(int, Computations, CVAR_TIER0_VSM_HZB_AND_CACHE, R_SHADOW_VIRTUAL_CACHE_CPU_CULL_INVALIDATIONS_OUTSIDE_LIGHT_RADIUS, 1),
+    t0_entry!(int, Computations, CVAR_TIER0_VSM_HZB_AND_CACHE, R_SHADOW_VIRTUAL_CACHE_FORCE_INVALIDATE_DIRECTIONAL, 0),
+    t0_entry!(int, Graphics, CVAR_TIER0_HZB, R_HZB_OCCLUSION, 1),
+    t0_entry!(int, Graphics, CVAR_TIER0_HZB, R_SCENE_DEPTH_HZB_ASYNC_COMPUTE, 0),
+    t0_entry!(int, Graphics, CVAR_TIER0_CLOUDS_ASYNC, R_VOLUMETRIC_RENDER_TARGET_PREFER_ASYNC_COMPUTE, 1),
+    t0_entry!(int, Graphics, CVAR_TIER0_CLOUDS_ASYNC, R_VOLUMETRIC_CLOUD_APPLY_FOG_LATE, 1),
+    t0_entry!(int, Graphics, CVAR_TIER0_LUMEN_ASYNC, R_LUMEN_WAVE_OPS, 1),
+    t0_entry!(int, Graphics, CVAR_TIER0_LUMEN_ASYNC, R_LUMEN_ASYNC_COMPUTE, 1),
+    t0_entry!(int, Graphics, CVAR_TIER0_LUMEN_ASYNC, R_LUMEN_DIFFUSE_INDIRECT_ASYNC_COMPUTE, 1),
+    t0_entry!(int, Graphics, CVAR_TIER0_LUMEN_ASYNC, R_LUMEN_REFLECTIONS_ASYNC_COMPUTE, 1),
+    t0_entry!(int, Graphics, CVAR_TIER0_LUMEN_ASYNC, R_LUMEN_SCENE_LIGHTING_ASYNC_COMPUTE, 1),
+    t0_entry!(bool_flag, Graphics, CVAR_TIER0_LUMEN_ASYNC, R_LUMEN_TRANSLUCENCY_REFLECTIONS_HZB_OCCLUSION_TEST, true),
+    t0_entry!(int, Graphics, CVAR_TIER0_VSM_HZB_AND_CACHE, R_SHADOW_VIRTUAL_NON_NANITE_USE_HZB, 1),
+    t0_entry!(bool_flag, Graphics, CVAR_TIER0_VSM_HZB_AND_CACHE, R_SHADOW_VIRTUAL_USE_RECEIVER_MASK_LOCAL, true),
+    t0_entry!(int, Graphics, CVAR_TIER0_LUMEN_ASYNC, R_LUMEN_RADIANCE_CACHE_SORT_TRACE_TILES, 1),
 ];
 
 /// Layer 1A Tier 1 (`Bounded`) CVar table — explicitly separated from Tier 0 so pool-stabilization,
 /// animation-budget, and Wildcard-controller overrides carry documented safe envelopes and can be
 /// toggled independently via `opt_registry`.
+#[rustfmt::skip]
 pub const TIER1_BOUNDED_CVAR_TABLE: &[Tier1BoundedCvarEntry] = &[
     // Domain 1: DATA — VRAM pool stabilization (defeats 259 MB/s DXGI/VRAM sawtooth loop)
-    Tier1BoundedCvarEntry::float(
-        DomainTag::Data,
-        crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
-        asa_sdk::cvars::client::R_STREAMING_HIDDEN_PRIMITIVE_SCALE,
-        0.5,
-        "keep stock 0.5 hidden-primitive mip scale (avoids +50% off-screen VRAM inflation)",
-    ),
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Data,
-        crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
-        asa_sdk::cvars::client::R_STREAMING_POOL_SIZE,
-        2600,
-        "healthy >=2600 MB texture streaming pool (+870 MB headroom above ~1.73 GB live alloc)",
-    ),
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Data,
-        crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
-        asa_sdk::cvars::client::R_STREAMING_LIMIT_POOL_SIZE_TO_VRAM,
-        0,
-        "stock=0; prevents UpdateBudget 0x036702E3 from overriding PoolSize with oscillating free VRAM",
-    ),
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Data,
-        crate::opt_registry::ids::CVAR_TIER1_STREAMING_POOL,
-        asa_sdk::cvars::client::D3D12_ADJUST_TEXTURE_POOL_SIZE_BASED_ON_BUDGET,
-        0,
-        "prevents RHIGetTextureMemoryStats 0x04981199 -300MB/tick pool slash sawtooth loop",
-    ),
+    t1_entry!(float, Data, CVAR_TIER1_STREAMING_POOL, R_STREAMING_HIDDEN_PRIMITIVE_SCALE, 0.5, "keep stock 0.5 hidden-primitive mip scale (avoids +50% off-screen VRAM inflation)"),
+    t1_entry!(int, Data, CVAR_TIER1_STREAMING_POOL, R_STREAMING_POOL_SIZE, 2600, "healthy >=2600 MB texture streaming pool (+870 MB headroom above ~1.73 GB live alloc)"),
+    t1_entry!(int, Data, CVAR_TIER1_STREAMING_POOL, R_STREAMING_LIMIT_POOL_SIZE_TO_VRAM, 0, "stock=0; prevents UpdateBudget 0x036702E3 from overriding PoolSize with oscillating free VRAM"),
+    t1_entry!(int, Data, CVAR_TIER1_STREAMING_POOL, D3D12_ADJUST_TEXTURE_POOL_SIZE_BASED_ON_BUDGET, 0, "prevents RHIGetTextureMemoryStats 0x04981199 -300MB/tick pool slash sawtooth loop"),
     // Domain 3/4: Wildcard-controller-touched scheduling CVars
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Computations,
-        crate::opt_registry::ids::CVAR_TIER1_LUMEN_FEEDBACK,
-        asa_sdk::cvars::client::R_LUMEN_SCENE_SURFACE_CACHE_FEEDBACK,
-        1,
-        "restores UE5 SurfaceCache feedback outside cutscene helper 0x0928E080",
-    ),
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::CVAR_TIER1_BLOOM_ASYNC,
-        asa_sdk::cvars::client::R_BLOOM_ASYNC_COMPUTE,
-        1,
-        "restores UE5 stock async-compute FFT bloom (Wildcard 0x06492B70 forces 0)",
-    ),
+    t1_entry!(int, Computations, CVAR_TIER1_LUMEN_FEEDBACK, R_LUMEN_SCENE_SURFACE_CACHE_FEEDBACK, 1, "restores UE5 SurfaceCache feedback outside cutscene helper 0x0928E080"),
+    t1_entry!(int, Graphics, CVAR_TIER1_BLOOM_ASYNC, R_BLOOM_ASYNC_COMPUTE, 1, "restores UE5 stock async-compute FFT bloom (Wildcard 0x06492B70 forces 0)"),
     // Domain 5: ANIMATIONS — UE 5.8.3 Animation Budget Allocator + 0-frame wake
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Animations,
-        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
-        asa_sdk::cvars::client::A_URO_ENABLE,
-        1,
-        "bounded off-screen animation update-rate optimization",
-    ),
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Animations,
-        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
-        asa_sdk::cvars::client::A_BUDGET_ENABLED,
-        1,
-        "bounded UE 5.8.3 animation budget allocator",
-    ),
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Animations,
-        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
-        asa_sdk::cvars::client::A_BUDGET_COMPONENTS_WITH_ZERO_SIG_ARE_NON_RENDERED,
-        1,
-        "zero-significance off-screen skeletal components skip bone eval",
-    ),
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Animations,
-        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
-        asa_sdk::cvars::client::A_BUDGET_MAINTAIN_REDUCE_WORK_WHEN_OFF_SCREEN,
-        1,
-        "reduces off-screen skeletal work while preserving wake invariant",
-    ),
-    Tier1BoundedCvarEntry::int(
-        DomainTag::Animations,
-        crate::opt_registry::ids::CVAR_TIER1_ANIM_BUDGET,
-        asa_sdk::cvars::client::A_BUDGET_FORCE_TICK_WHEN_COMPONENT_EXITS_OFF_SCREEN,
-        1,
-        "enforces 0-frame bone refresh on Unseen->PRIMARY wake transition",
-    ),
+    t1_entry!(int, Animations, CVAR_TIER1_ANIM_BUDGET, A_URO_ENABLE, 1, "bounded off-screen animation update-rate optimization"),
+    t1_entry!(int, Animations, CVAR_TIER1_ANIM_BUDGET, A_BUDGET_ENABLED, 1, "bounded UE 5.8.3 animation budget allocator"),
+    t1_entry!(int, Animations, CVAR_TIER1_ANIM_BUDGET, A_BUDGET_COMPONENTS_WITH_ZERO_SIG_ARE_NON_RENDERED, 1, "zero-significance off-screen skeletal components skip bone eval"),
+    t1_entry!(int, Animations, CVAR_TIER1_ANIM_BUDGET, A_BUDGET_MAINTAIN_REDUCE_WORK_WHEN_OFF_SCREEN, 1, "reduces off-screen skeletal work while preserving wake invariant"),
+    t1_entry!(int, Animations, CVAR_TIER1_ANIM_BUDGET, A_BUDGET_FORCE_TICK_WHEN_COMPONENT_EXITS_OFF_SCREEN, 1, "enforces 0-frame bone refresh on Unseen->PRIMARY wake transition"),
 ];
 
 /// Layer 1A Tier 2 (`OptIn`) Tensor-core DLSS Quality CVar table (active when `dlss_quality_lock == true`).
+#[rustfmt::skip]
 pub const TIER2_OPT_IN_CVAR_TABLE: &[Tier2OptInCvarEntry] = &[
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
-        asa_sdk::cvars::client::R_NGX_DLSS_ENABLE,
-        1,
-        true,
-        "ASA_CLIENT_DLSS",
-    ),
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
-        asa_sdk::cvars::client::R_NGX_DLSS_PRESET,
-        3,
-        true,
-        "ASA_CLIENT_DLSS",
-    ),
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
-        asa_sdk::cvars::client::R_TEMPORAL_AA_UPSCALER,
-        1,
-        true,
-        "ASA_CLIENT_DLSS",
-    ),
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
-        asa_sdk::cvars::client::R_TEMPORAL_AA_UPSAMPLING,
-        1,
-        true,
-        "ASA_CLIENT_DLSS",
-    ),
-    Tier2OptInCvarEntry::float(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_DLSS_QUALITY_LOCK,
-        asa_sdk::cvars::client::R_SCREEN_PERCENTAGE,
-        66.7,
-        true,
-        "ASA_CLIENT_DLSS",
-    ),
+    t2_entry!(int, Graphics, HOOK_DLSS_QUALITY_LOCK, R_NGX_DLSS_ENABLE, 1, true, "ASA_CLIENT_DLSS"),
+    t2_entry!(int, Graphics, HOOK_DLSS_QUALITY_LOCK, R_NGX_DLSS_PRESET, 3, true, "ASA_CLIENT_DLSS"),
+    t2_entry!(int, Graphics, HOOK_DLSS_QUALITY_LOCK, R_TEMPORAL_AA_UPSCALER, 1, true, "ASA_CLIENT_DLSS"),
+    t2_entry!(int, Graphics, HOOK_DLSS_QUALITY_LOCK, R_TEMPORAL_AA_UPSAMPLING, 1, true, "ASA_CLIENT_DLSS"),
+    t2_entry!(float, Graphics, HOOK_DLSS_QUALITY_LOCK, R_SCREEN_PERCENTAGE, 66.7, true, "ASA_CLIENT_DLSS"),
 ];
 
 /// Opt-in Tier 2 FSR 3.1 Frame Generation + NVIDIA Streamline Reflex CVar table.
 /// STRICTLY gated by `ASA_FRAME_GEN=1` (default OFF = `0` — NEVER enforced during native runs!).
+#[rustfmt::skip]
 pub const FRAME_GEN_CVAR_TABLE: &[Tier2OptInCvarEntry] = &[
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
-        asa_sdk::cvars::client::R_FIDELITY_FX_FI_ENABLED,
-        1,
-        false,
-        "ASA_FRAME_GEN",
-    ),
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
-        asa_sdk::cvars::client::R_FIDELITY_FX_FI_OVERRIDE_SWAP_CHAIN_DX12,
-        1,
-        false,
-        "ASA_FRAME_GEN",
-    ),
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
-        asa_sdk::cvars::client::R_FIDELITY_FX_FI_UPDATE_GLOBAL_FRAME_TIME,
-        1,
-        false,
-        "ASA_FRAME_GEN",
-    ),
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
-        asa_sdk::cvars::client::T_STREAMLINE_REFLEX_ENABLE,
-        1,
-        false,
-        "ASA_FRAME_GEN",
-    ),
-    Tier2OptInCvarEntry::int(
-        DomainTag::Graphics,
-        crate::opt_registry::ids::HOOK_FSR_FRAME_GEN,
-        asa_sdk::cvars::client::T_STREAMLINE_REFLEX_MODE,
-        1,
-        false,
-        "ASA_FRAME_GEN",
-    ),
+    t2_entry!(int, Graphics, HOOK_FSR_FRAME_GEN, R_FIDELITY_FX_FI_ENABLED, 1, false, "ASA_FRAME_GEN"),
+    t2_entry!(int, Graphics, HOOK_FSR_FRAME_GEN, R_FIDELITY_FX_FI_OVERRIDE_SWAP_CHAIN_DX12, 1, false, "ASA_FRAME_GEN"),
+    t2_entry!(int, Graphics, HOOK_FSR_FRAME_GEN, R_FIDELITY_FX_FI_UPDATE_GLOBAL_FRAME_TIME, 1, false, "ASA_FRAME_GEN"),
+    t2_entry!(int, Graphics, HOOK_FSR_FRAME_GEN, T_STREAMLINE_REFLEX_ENABLE, 1, false, "ASA_FRAME_GEN"),
+    t2_entry!(int, Graphics, HOOK_FSR_FRAME_GEN, T_STREAMLINE_REFLEX_MODE, 1, false, "ASA_FRAME_GEN"),
 ];
 
 /// Iterate all non-FrameGen CVar entries across Tier 0, Tier 1 Bounded, and Tier 2 DLSS tables
@@ -1910,7 +1538,6 @@ mod win_hooks {
         }
     }
 
-
     unsafe fn install_detour(base: usize, spec: &ClientDetourSpec, detour_fn: usize, orig_slot: &AtomicUsize) -> bool {
         let target = base + spec.rva as usize;
         let n = spec.expected_bytes.len();
@@ -1975,9 +1602,14 @@ mod win_hooks {
             write_bytes(tramp, &tramp_bytes);
             flush_instruction_cache(tramp.cast(), tramp_bytes.len());
             orig_slot.store(tramp as usize, Ordering::Release);
-            if !patch_protected_bytes(target as *mut u8, &patch_bytes, crate::code_patch::PAGE_EXECUTE_READWRITE, || {
-                record_standalone_patch(target, cur);
-            }) {
+            if !patch_protected_bytes(
+                target as *mut u8,
+                &patch_bytes,
+                crate::code_patch::PAGE_EXECUTE_READWRITE,
+                || {
+                    record_standalone_patch(target, cur);
+                },
+            ) {
                 return false;
             }
         }
@@ -2017,9 +1649,14 @@ mod win_hooks {
             write_bytes(page, &tramp_bytes);
             flush_instruction_cache(page.cast(), tramp_bytes.len());
             counter_addr_slot.store((page as usize) + COUNTER_OFF, Ordering::Release);
-            if !patch_protected_bytes(target as *mut u8, &patch_bytes, crate::code_patch::PAGE_EXECUTE_READWRITE, || {
-                record_standalone_patch(target, cur);
-            }) {
+            if !patch_protected_bytes(
+                target as *mut u8,
+                &patch_bytes,
+                crate::code_patch::PAGE_EXECUTE_READWRITE,
+                || {
+                    record_standalone_patch(target, cur);
+                },
+            ) {
                 return false;
             }
         }
