@@ -1,7 +1,7 @@
 # OpenARK State — ASE-Only
 
 Updated: 2026-12-12
-Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** The Ascended tree (`asa-render/`, `client/`, `games/ascended/`, `proof/`, `helpers/{ark-simd,iostore}`) was completely removed from the repo (`387a5e6` + Wave 1/2); nothing under those paths is live code anymore.
+Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custom renderer, and ASA proof tools were completely removed from the repo (`387a5e6`); only ASE remains.
 
 ## Shipped / Kept Components
 
