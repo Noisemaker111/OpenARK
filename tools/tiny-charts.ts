@@ -23,7 +23,7 @@ const trim = (v: number, digits = 2): string => {
 };
 
 /** Decimal size: MB below 1,000 MB, GB at/above it (1 GB = 1,000 MB). */
-const fmtSize = (bytes: number): string => {
+export const fmtSize = (bytes: number): string => {
   const mb = pos(bytes) / MB;
   if (mb >= 1000) return `${trim(pos(bytes) / GB, 2)} GB`;
   if (mb === 0) return "0 MB";
@@ -91,7 +91,7 @@ function groupSummary(map: string, mbps: number, rows: Stage[]): string {
   return `${map} at ${fmtSpeed(mbps)}: total ${fmtSize(total)} downloaded · disk ${fmtSize(disk)} · ${fmtSeconds(secs)} transferring (model estimate)`;
 }
 
-function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean): string {
+function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean, core: number): string {
   const maxInc = Math.max(0, ...rows.map((r) => pos(r.downloadBytes)));
   const maxTotal = Math.max(0, ...rows.map((r) => pos(r.totalBytes)));
   const maxDisk = Math.max(0, ...rows.map((r) => pos(r.diskBytes)));
@@ -116,8 +116,13 @@ function groupHtml(map: string, mbps: number, rows: Stage[], isDefault: boolean)
   return `<section class="tiny-group" data-tiny-group data-map="${esc(map)}" data-tiny-map="${esc(map)}" ` +
     `data-mbps="${trim(mbps, 4)}" data-tiny-mbps="${trim(mbps, 4)}" data-summary="${esc(groupSummary(map, mbps, rows))}"${isDefault ? "" : " hidden"}>` +
     `<h3 class="tiny-group-title">${esc(map)} · ${esc(fmtSpeed(mbps))} · ${fmtUseful(rows[0]!)} during transfers</h3>` +
+    `<p class="tiny-note">The starter takes ${fmtSize(core)}. The data file grows to ${fmtSize(maxDisk-core)} in this run. New blocks overwrite old ones when it fills. A return trip can download them again.</p>
+    <div class="tiny-step"><b>Installed · before launch</b><span>${fmtSize(core)} on disk</span>
+    <span class="tiny-bar"><span class="tiny-fill tiny-fill--disk" style="width:${trim(pct(core,maxDisk),1)}%"></span></span></div>
+    <p class="tiny-key">Orange · new download &nbsp; / &nbsp; Black · disk after each stage<br>Separate scales up to ${fmtSize(maxInc)} and ${fmtSize(maxDisk)}</p>` +
     rows.map(r => `<div class="tiny-step"><b>${esc(r.stage)}</b><strong>+${fmtSize(r.downloadBytes)}</strong>
       <span class="tiny-bar"><span class="tiny-fill tiny-fill--inc" style="width:${trim(pct(r.downloadBytes,maxInc),1)}%"></span></span>
+      <span class="tiny-bar"><span class="tiny-fill tiny-fill--disk" style="width:${trim(pct(r.diskBytes,maxDisk),1)}%"></span></span>
       <span>${fmtSize(r.totalBytes)} so far · ${fmtSize(r.diskBytes)} on disk</span><span>${fmtSeconds(r.seconds)}</span></div>`).join("") +
     `<details><summary>Stage charts and slow connection budgets</summary>${stages}</details></section>`;
 }
@@ -213,7 +218,7 @@ export function tinyCharts(rows: Stage[], coreBytes: number): string {
           const mbps = Number(key);
           const isDefault =
             map === defaultMap && (defaultSpeed !== null ? mbps === defaultSpeed : i === 0);
-          return groupHtml(map, mbps, list, isDefault);
+          return groupHtml(map, mbps, list, isDefault, coreBytes);
         });
     })
     .join("");
@@ -262,6 +267,7 @@ export const tinyCss = `
 .tiny-charts .tiny-group{margin:18px 0}
 .tiny-charts .tiny-step{display:grid;grid-template-columns:1fr auto;gap:5px;font-size:.88rem;margin:16px 0;font-variant-numeric:tabular-nums}
 .tiny-charts .tiny-step b{text-transform:capitalize}
+.tiny-charts .tiny-key{font-size:.84rem;color:#57534e}
 .tiny-charts .tiny-step strong,.tiny-charts summary{color:#a33709}
 .tiny-charts .tiny-step .tiny-bar{grid-column:1/-1;height:9px}
 .tiny-charts .tiny-step span:last-child{text-align:right}

@@ -13,7 +13,10 @@ test("all maps start cold, selectors and retained size agree with JSON", () => {
   expect(m["cold.TheIsland.cold menu.downloadBytes"]).toBe(196608000);
   expect(m["cold.TheIsland.arrival.5Mbps.overBudgetSeconds"]).toBeGreaterThan(0);
   const html = renderSimulationHtml(r);
-  expect(html).toContain("0.46 GB");
+  expect(html).toContain("458 MB on disk");
+  expect(html).toContain("324 MB on disk");
+  expect(html).toContain("+1.16 GB");
+  expect(html).not.toContain("1158 MB");
   expect(html).toContain("0.53 MB/s");
   expect(html.match(/<section class="tiny-group" /g)?.length).toBe(117);
   expect(html.match(/<script>/g)?.length).toBe(1);

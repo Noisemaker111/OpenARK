@@ -6,6 +6,7 @@ import sample from "../site/ase-sample.json";
 import { ASSUMPTIONS, buildReport, readSteamInventory, type SimulationReport } from "./stream-simulation";
 import { renderSimulationHtml } from "./stream-simulation-html";
 import { traceReport } from "./tiny-trace";
+import { fmtSize } from "./tiny-charts";
 
 // Only carry numeric counters and bounded labels out of private game logs.
 export function milestones(text: string) {
@@ -48,7 +49,7 @@ export function milestoneHtml(rows: ReturnType<typeof milestones>) {
 <p>Catalog and compressed blocks only. Each interval starts at the previous milestone or client startup. Rates include idle time. Disk shows the measured cache alone. No per-second samples or starter transfer are inferred.</p>
 ${rows.map(r => `<article>Run ${r.session} · ${r.map} / ${r.stage} · ${r.seconds.toFixed(2)} s
 <div style="width:${100*r.downloadBytes/max}%"></div>
-<b>+${(r.downloadBytes/1e6).toFixed(2)} MB</b> · ${(r.totalBytes/1e9).toFixed(3)} GB total · ${r.meanMBps?.toFixed(3) ?? "—"} MB/s · ${(r.cacheBytes/1e6).toFixed(2)} MB cache</article>`).join("")}`;
+<b>+${fmtSize(r.downloadBytes)}</b> · ${fmtSize(r.totalBytes)} total · ${r.meanMBps == null ? "—" : fmtSize(r.meanMBps * 1e6) + "/s"} · ${fmtSize(r.cacheBytes)} cache</article>`).join("")}`;
 }
 
 // Stable, filterable metric paths for comparing two runs without parsing HTML.
@@ -64,7 +65,8 @@ export function metrics(report: SimulationReport) {
     const name = `cold.${r.map}.${r.stage}`;
     if (r.mbps === 5) add(name, {downloadBytes:r.downloadBytes, totalBytes:r.totalBytes,
       retainedBytes:ASSUMPTIONS.tinyCoreBytes+r.diskBytes, requiredMbps:r.requiredMbps});
-    add(name+"."+r.mbps+"Mbps", {transferSeconds:r.seconds, overBudgetSeconds:Math.max(0,r.seconds-r.windowSeconds)});
+    add(name+"."+r.mbps+"Mbps", {transferSeconds:r.seconds, lineRateFloorSeconds:r.downloadBytes*8/(r.mbps*1e6),
+      overBudgetSeconds:Math.max(0,r.seconds-r.windowSeconds)});
   }
   return result;
 }
