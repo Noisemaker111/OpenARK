@@ -41,6 +41,14 @@ Immutable Goal & Physics Floor: **`200+ FPS` (`<= 5.0 ms` GPU, `<= 3.7 GiB` VRAM
 - [ ] **Agent 4.1 (`Ember` · `147.135.6.166`):** Promote ASE Wave 10 + ASA Wave 11 live servers and open `:8792` (`ready_for_go=true`, `0` blockers).
 - [ ] **Agent 4.2 (`Ember` · `GitHub`):** Push `main` (fast CI green) and run `openark release --bump minor` -> publish `OpenARK.exe` + `OpenARK.exe.sha256`.
 
+### Stage 5 · Slim Rewrite: `~850k -> ~300k` lines, identical behavior (`Needs Jon's Go` for deletions)
+Audit 2026-12-11: `850,581` tracked lines; `275,554` generated SDK; `148` hand-written files over 1,000 lines (`~272k`), frozen by the repo-wide ratchet in `tools/hygiene-oversize-baseline.json` (ceilings only shrink). Bloat is live-but-bloated code, not dead code (only `~2k` high-confidence + `~17k` medium dead).
+- [ ] **5.1 One SDK for the FPS button (`-270k`):** merge `asa-sdk` + `asa-client-sdk` (207 cloned `lib.rs` lines) into one crate; add a per-(class, field/ufunc) allowlist to `ark-sdk-gen` (keep inherited fields; today 97 server items + 71 client CVars are used); point `asa-client-prof` (the "Performance & Bug Fixes" button payload) at the client 98.15 tables; delete the hand-typed CVar/RVA mirrors in `asa-client-prof/src/hooks.rs:577-990` and have `asatool lint` read the typed tables.
+- [ ] **5.2 Delete dead code (`-2k` high, `-17k` medium after confirm):** `ark-render/.../hud/preview_html.rs`, `gcp-node/{launcher-proto,seed-slim-client,asa-server}.ts`, `client-seed/{gcp-seed,analyze-utoc,mp-join-diag}.ts` + `repacker/`, `client/crates/asa-iostore`, unreferenced bench scripts/bins/examples, `asa-render/tools/{e2e-steam-clean,rehearse-release,verify-rollout-readiness,audit-shader-corpus}.ts`.
+- [ ] **5.3 Shared crates instead of twins:** `win32_detour` (VirtualProtect/vtable/thunk code reimplemented in 8 `asa-client-prof` files), `iostore` (repacker + `asatool lint` write the same format), `grind-core` (699 identical lines across ASA/ASE `grind.ts`), one real-shader coordinator for ASA `real_shader_cutover.rs` + ASE `host_bridge/real_shader.rs` (38% exact overlap).
+- [ ] **5.4 Rewrite the 19 biggest files (`30-40%` each):** tests to `tests/`, mock backends to `cfg(test)`, `serde_json` instead of hand JSON/HTTP parsers (`virtual_ucas.rs:379-620`), tables as generated data; one 3-10 min Ember spec per file, ratchet shrinks each time.
+- [ ] **Decision:** `ark-vk-pipeline` (`live_bridge.rs` 6,780 lines) is labeled research-only but `--real-shader` builds still ship it. Retire `--real-shader` mode, or promote the crate to live?
+
 ## Live Infrastructure & Waiting on Jon's Go
 - **Live Bare-Metal Host (`147.135.6.166`, Xeon E3-1270 v6, `62 GiB` RAM, `$30/mo`):** 6 ASE maps + ASA server active (`ready_for_go=true`).
 - **Waiting on Jon's Go:** Live server promotions on `147.135.6.166`, public stream port `:8792`, pushing public `main` / cutting GitHub Release, touching Jon's playable Steam ASE `d3d11.dll`.
