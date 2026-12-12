@@ -173,7 +173,7 @@ pub fn discover_library_folders(steam_root: &Path) -> Vec<PathBuf> {
     libs
 }
 
-/// Detect an installed ARK game (ASA or ASE) across all Steam libraries using `appmanifest_<appid>.acf`.
+/// Detect the installed ARK game across all Steam libraries using `appmanifest_<appid>.acf`.
 pub fn detect_game_install(steam_root: &Path, game: Game) -> Option<DetectedGameInstall> {
     let libraries = discover_library_folders(steam_root);
     let manifest_name = format!("appmanifest_{}.acf", game.steam_app_id());

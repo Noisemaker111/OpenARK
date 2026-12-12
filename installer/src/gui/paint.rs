@@ -367,53 +367,15 @@ fn paint_ui(hdc: HDC, w: i32, h: i32, dpi: u32, state: &mut AppState) {
             false,
         );
 
-        // Compact segmented selector (ASA | ASE) right
+        // Static ASE badge right (single supported game — no tab switching)
         let seg_w = s(108);
         let seg_h = s(28);
         let seg_x = w - pad - seg_w;
         let seg_y = s(14);
-        fill_round_rect(g, seg_x, seg_y, seg_w, seg_h, sf(6.0), BG_SURFACE);
-        stroke_round_rect(g, seg_x, seg_y, seg_w, seg_h, sf(6.0), DIVIDER, stroke_1);
+        fill_round_rect(g, seg_x, seg_y, seg_w, seg_h, sf(6.0), INK_PRIMARY);
+        draw_text_line(hdc, f_btn, BG_WHITE, "ASE", seg_x, seg_y, seg_w, seg_h, true);
 
-        let seg_pad = s(2);
-        let half_w = (seg_w - seg_pad * 2) / 2;
-        let tab_asa = HitRect {
-            id: ControlId::TabAsa,
-            x: seg_x + seg_pad,
-            y: seg_y + seg_pad,
-            w: half_w,
-            h: seg_h - seg_pad * 2,
-            enabled: true,
-        };
-        let tab_ase = HitRect {
-            id: ControlId::TabAse,
-            x: seg_x + seg_pad + half_w,
-            y: seg_y + seg_pad,
-            w: seg_w - seg_pad * 2 - half_w,
-            h: seg_h - seg_pad * 2,
-            enabled: true,
-        };
-        state.hit_rects.push(tab_asa);
-        state.hit_rects.push(tab_ase);
-
-        for (tab, g_kind, label) in [(tab_asa, Game::Asa, "ASA"), (tab_ase, Game::Ase, "ASE")] {
-            let active = state.game == g_kind;
-            let hovered = state.hovered == Some(tab.id);
-            let fill = if active {
-                INK_PRIMARY
-            } else if hovered {
-                BG_NEUTRAL_HOVER
-            } else {
-                0
-            };
-            if fill != 0 {
-                fill_round_rect(g, tab.x, tab.y, tab.w, tab.h, sf(4.5), fill);
-            }
-            let txt_col = if active { BG_WHITE } else { INK_BODY };
-            draw_text_line(hdc, f_btn, txt_col, label, tab.x, tab.y, tab.w, tab.h, true);
-        }
-
-        // One-line muted Steam folder link: "Steam: ARK Survival Ascended · Change"
+        // One-line muted Steam folder link: "Steam: ARK Survival Evolved · Change"
         let sub_y = s(44);
         let sub_h = s(18);
         let (folder_label, action_label, is_valid) = state.steam_folder_label();

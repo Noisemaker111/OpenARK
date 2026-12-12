@@ -2,13 +2,9 @@
 // - Performance & Bug Fixes (`client-perf`): additive Win64 patch + surgical Steam localconfig.vdf on existing Steam install.
 // - Tiny Install (`live-stream`): fresh install in its OWN separate directory (NEVER mutates/deletes existing Steam game files or VDF).
 
-use crate::bootstrap::{
-    StreamBootstrap, StreamReadinessReport, ASA_DEFAULT_LISTEN_ADDR, ASA_DEFAULT_VIRTUAL_CONTAINERS,
-    ASA_PAKS_REL_FROM_WIN64, STREAM_MANIFEST_FILENAME,
-};
+use crate::bootstrap::{StreamBootstrap, StreamReadinessReport, STREAM_MANIFEST_FILENAME};
 use crate::game::{
-    Game, PatchModule, CUTOVER_PATCHER_ENV_VAR, DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL,
-    DEFAULT_STREAM_RAM_MB, RENDERER_HOST_DLL_NAME, RENDERER_ID, RUST_RENDERER_CUTOVER_ENV_VAR, RUST_RENDERER_ENV_VAR,
+    Game, PatchModule, DEFAULT_STREAM_CACHE_MB, DEFAULT_STREAM_ORIGIN_URL, DEFAULT_STREAM_RAM_MB,
     STREAM_LAUNCHER_FILENAME,
 };
 use crate::manifest::{
@@ -16,8 +12,7 @@ use crate::manifest::{
     StreamInstallReceipt, StreamManagedFile, STREAM_RECEIPT_FILENAME,
 };
 use crate::payloads::{
-    parse_signed_payload_version, payload_search_roots, probe_payload_availability, resolve_module_payloads,
-    resolve_module_payloads_with_cutover_options, ModulePayloadOptions, PayloadAvailability,
+    parse_signed_payload_version, probe_payload_availability, resolve_module_payloads, PayloadAvailability,
 };
 use crate::steam::{
     detect_game_install, discover_library_folders, discover_localconfig_vdfs, is_steam_running, resolve_steam_root,
@@ -52,37 +47,6 @@ pub struct PatcherConfig {
     pub ram_mb: Option<u32>,
     /// Override for tests/screenshots so GUI/CLI can deterministically show or hide the Steam-running notice.
     pub steam_running_override: Option<bool>,
-    /// ASA-only opt-in real-shader Vulkan cutover (safe mode = `false`). When enabled, the
-    /// bundled `ark_vk_pipeline.dll` is required and `ark-perf.json` records
-    /// `ASA_REAL_SHADER_CUTOVER=1`; Steam launch flags are never touched for this.
-    /// Kept as a backwards-compatible alias of `cutover`.
-    pub real_shader_cutover: bool,
-    /// ASA-only `--cutover` opt-in (`ASA_RUST_RENDERER=1` + `ASA_RUST_RENDERER_CUTOVER=1`):
-    /// requires the bundled `ark_vk_pipeline.dll` + `ark_renderer_host.dll` and records
-    /// `renderer: "ark-vk-renderer"`, `renderer_host_dll: "ark_renderer_host.dll"`,
-    /// `cutover: true` in `ark-perf.json`. Safe mode (the default) stages those DLLs
-    /// reversibly when bundled but never arms the cutover.
-    pub cutover: bool,
-}
-
-impl PatcherConfig {
-    /// True when the ASA cutover opt-in is set via `--cutover`, the backwards-compatible
-    /// `--real-shader-cutover`, `ARK_PATCHER_CUTOVER=1` /
-    /// `ARK_PATCHER_REAL_SHADER_CUTOVER=1`, or `ASA_RUST_RENDERER=1` together with
-    /// `ASA_RUST_RENDERER_CUTOVER=1`. Default safe mode: off.
-    pub fn cutover_enabled(&self) -> bool {
-        let env_is_1 = |name: &str| std::env::var(name).ok().as_deref() == Some("1");
-        self.cutover
-            || self.real_shader_cutover
-            || env_is_1(crate::game::REAL_SHADER_CUTOVER_PATCHER_ENV_VAR)
-            || env_is_1(CUTOVER_PATCHER_ENV_VAR)
-            || (env_is_1(RUST_RENDERER_ENV_VAR) && env_is_1(RUST_RENDERER_CUTOVER_ENV_VAR))
-    }
-
-    /// Backwards-compatible alias of [`Self::cutover_enabled`].
-    pub fn real_shader_cutover_enabled(&self) -> bool {
-        self.cutover_enabled()
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -130,13 +94,6 @@ pub struct PatchActionReport {
     pub steam_running_warning: bool,
     pub perf_installed: bool,
     pub stream_installed: bool,
-    /// True only for an ASA Performance & Bug Fixes install with the cutover opt-in recorded.
-    pub real_shader_cutover: bool,
-    /// Alias of `real_shader_cutover` for `--cutover` installs.
-    pub cutover: bool,
-    /// `"ark_renderer_host.dll"` when the renderer host was staged for ASA Perf, else `None`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub renderer_host_dll: Option<String>,
     pub stream_dir: Option<PathBuf>,
     pub stream_launcher_path: Option<PathBuf>,
     pub stream_readiness: Option<StreamReadinessReport>,
@@ -163,7 +120,7 @@ fn resolve_game_dir(cfg: &PatcherConfig, game: Game) -> (Option<PathBuf>, Option
 }
 
 /// Resolve the separate Tiny Install folder for `game`.
-/// Defaults to sibling `<SteamLibrary>\steamapps\common\ARK Survival Ascended (Stream)` or `ARK (Stream)`
+/// Defaults to sibling `<SteamLibrary>\steamapps\common\ARK (Stream)`
 /// so an existing full Steam install is NEVER modified or deleted.
 pub fn resolve_stream_dir(
     cfg: &PatcherConfig,
@@ -336,7 +293,7 @@ pub fn validate_stream_dir(
             ));
         }
     }
-    // Check if an existing Steam install for either ARK title lives at this path (even when --game-dir wasn't passed).
+    // Check if an existing Steam install lives at this path (even when --game-dir wasn't passed).
     let has_our_receipt = StreamInstallReceipt::path_in_stream_dir(stream_dir).is_file();
     if !has_our_receipt {
         for g in Game::ALL {

@@ -6,22 +6,21 @@ use common::*;
 
 #[test]
 fn vdf_roundtrip_preserves_unrelated_apps_and_crlf() {
-    let raw = "\u{feff}\"UserLocalConfigStore\"\r\n{\r\n\t// comment\r\n\t\"Software\"\r\n\t{\r\n\t\t\"Valve\"\r\n\t\t{\r\n\t\t\t\"Steam\"\r\n\t\t\t{\r\n\t\t\t\t\"apps\"\r\n\t\t\t\t{\r\n\t\t\t\t\t\"730\"\r\n\t\t\t\t\t{\r\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid \\\"path with spaces\\\"\"\r\n\t\t\t\t\t}\r\n\t\t\t\t\t\"2399830\"\r\n\t\t\t\t\t{\r\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1730000000\"\r\n\t\t\t\t\t}\r\n\t\t\t\t}\r\n\t\t\t}\r\n\t\t}\r\n\t}\r\n}\r\n";
+    let raw = "\u{feff}\"UserLocalConfigStore\"\r\n{\r\n\t// comment\r\n\t\"Software\"\r\n\t{\r\n\t\t\"Valve\"\r\n\t\t{\r\n\t\t\t\"Steam\"\r\n\t\t\t{\r\n\t\t\t\t\"apps\"\r\n\t\t\t\t{\r\n\t\t\t\t\t\"730\"\r\n\t\t\t\t\t{\r\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid \\\"path with spaces\\\"\"\r\n\t\t\t\t\t}\r\n\t\t\t\t\t\"346110\"\r\n\t\t\t\t\t{\r\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1720000000\"\r\n\t\t\t\t\t}\r\n\t\t\t\t}\r\n\t\t\t}\r\n\t\t}\r\n\t}\r\n}\r\n";
     let mut doc = VdfDoc::parse(raw).unwrap();
     assert!(doc.has_bom);
     assert!(doc.use_crlf);
     assert_eq!(doc.get_launch_options("730"), Some("-novid \"path with spaces\""));
-    assert_eq!(doc.get_launch_options("2399830"), None);
+    assert_eq!(doc.get_launch_options("346110"), None);
 
-    doc.set_launch_options("2399830", "-NoBattlEye -NOSPLASH".into())
-        .unwrap();
+    doc.set_launch_options("346110", "-NoBattlEye".into()).unwrap();
     let out = doc.serialize();
     assert!(out.starts_with('\u{feff}'));
     assert!(out.contains("\r\n"));
 
     let reparsed = VdfDoc::parse(&out).unwrap();
     assert_eq!(reparsed.get_launch_options("730"), Some("-novid \"path with spaces\""));
-    assert_eq!(reparsed.get_launch_options("2399830"), Some("-NoBattlEye -NOSPLASH"));
+    assert_eq!(reparsed.get_launch_options("346110"), Some("-NoBattlEye"));
     assert_eq!(
         reparsed.get_str(&[
             "UserLocalConfigStore",
@@ -29,10 +28,10 @@ fn vdf_roundtrip_preserves_unrelated_apps_and_crlf() {
             "Valve",
             "Steam",
             "apps",
-            "2399830",
+            "346110",
             "LastPlayed"
         ]),
-        Some("1730000000")
+        Some("1720000000")
     );
 }
 
@@ -43,38 +42,37 @@ fn vdf_rejects_corrupted_syntax() {
     assert!(VdfDoc::parse("\"Root\" { } }").is_err());
 
     let mut wrong_root = VdfDoc::parse("\"SomethingElse\"\n{\n}\n").unwrap();
-    assert!(wrong_root.set_launch_options("2399830", "-NoBattlEye".into()).is_err());
+    assert!(wrong_root.set_launch_options("346110", "-NoBattlEye".into()).is_err());
 }
 
 #[test]
 fn launch_option_reconcile_preserves_preexisting_user_flags_and_quotes() {
-    let tokens = split_launch_tokens("-d3d12 -ResX=2560 \"-log=my log.txt\" -NoBattlEye");
+    let tokens = split_launch_tokens("-nomansky -ResX=2560 \"-log=my log.txt\" -NoBattlEye");
     assert_eq!(
         tokens,
-        vec!["-d3d12", "-ResX=2560", "\"-log=my log.txt\"", "-NoBattlEye"]
+        vec!["-nomansky", "-ResX=2560", "\"-log=my log.txt\"", "-NoBattlEye"]
     );
 
-    let (merged, managed) =
-        reconcile_launch_options("-d3d12 -NoBattlEye", &[], &["-NoBattlEye".into(), "-NOSPLASH".into()]);
-    assert_eq!(merged, "-d3d12 -NoBattlEye -NOSPLASH");
-    assert_eq!(managed, vec!["-NOSPLASH"]);
+    let (merged, managed) = reconcile_launch_options(
+        "-nomansky -NoBattlEye",
+        &[],
+        &["-NoBattlEye".into(), "-windowed".into()],
+    );
+    assert_eq!(merged, "-nomansky -NoBattlEye -windowed");
+    assert_eq!(managed, vec!["-windowed"]);
 
     let (restored, managed_after) = reconcile_launch_options(&merged, &managed, &[]);
-    assert_eq!(restored, "-d3d12 -NoBattlEye");
+    assert_eq!(restored, "-nomansky -NoBattlEye");
     assert!(managed_after.is_empty());
 }
 
 #[test]
 fn steam_discovery_finds_primary_and_secondary_libraries_and_legacy_vdf() {
-    let fx = TempFixture::new("steam-discover", None, None);
+    let fx = TempFixture::new("steam-discover", None);
     let libs = discover_library_folders(&fx.steam_root);
     assert_eq!(libs.len(), 2);
     assert_eq!(libs[0], fx.steam_root);
     assert_eq!(libs[1], fx.secondary_lib);
-
-    let asa = detect_game_install(&fx.steam_root, Game::Asa).unwrap();
-    assert_eq!(asa.install_dir, fx.asa_dir);
-    assert_eq!(asa.build_id.as_deref(), Some("26821536"));
 
     let ase = detect_game_install(&fx.steam_root, Game::Ase).unwrap();
     assert_eq!(ase.install_dir, fx.ase_dir);
@@ -94,121 +92,8 @@ fn steam_discovery_finds_primary_and_secondary_libraries_and_legacy_vdf() {
 }
 
 #[test]
-fn asa_tiny_install_uses_separate_dir_and_leaves_existing_steam_byte_for_byte_untouched() {
-    let fx = TempFixture::new("asa-separate-stream", Some("-d3d12 -ResX=1920"), None);
-    let cfg = fx.cfg();
-    let orig_steam_snapshot = snapshot_tree(&fx.asa_dir);
-    let orig_vdf_raw = fs::read_to_string(&fx.vdf_path).unwrap();
-
-    // 0. Initial status resolves both full Steam dir and separate default stream dir
-    let st0 = inspect_status(&cfg, Game::Asa);
-    assert!(st0.game_dir_valid);
-    assert!(st0.stream_dir_valid);
-    assert_eq!(st0.stream_dir.as_deref(), Some(fx.asa_stream_dir.as_path()));
-    assert!(!st0.perf_installed);
-    assert!(!st0.stream_installed);
-
-    // 1. Install Tiny Install (Stream) ONLY -> stages inside separate folder, existing Steam copy 100% UNTOUCHED!
-    let r1 = install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap();
-    assert!(!r1.perf_installed);
-    assert!(r1.stream_installed);
-    assert!(
-        r1.vdfs_updated.is_empty(),
-        "Tiny Install must not touch Steam localconfig.vdf"
-    );
-    assert_eq!(r1.stream_dir.as_deref(), Some(fx.asa_stream_dir.as_path()));
-    assert_eq!(
-        r1.stream_launcher_path.as_deref(),
-        Some(fx.asa_stream_dir.join(STREAM_LAUNCHER_FILENAME).as_path())
-    );
-
-    // Existing Steam install + VDF must be byte-for-byte UNTOUCHED!
-    assert_eq!(snapshot_tree(&fx.asa_dir), orig_steam_snapshot);
-    assert_eq!(fs::read_to_string(&fx.vdf_path).unwrap(), orig_vdf_raw);
-    assert!(!fx.vdf_path.with_file_name("localconfig.vdf.ark-patcher.bak").exists());
-
-    // Verify separate stream dir contents
-    let swin64 = Game::Asa.win64_dir(&fx.asa_stream_dir);
-    assert!(swin64.join("VERSION.dll").exists());
-    assert!(swin64.join("asa-client-stream.exe").exists());
-    assert!(swin64.join(STREAM_CONFIG_FILENAME).exists());
-    assert!(fx.asa_stream_dir.join(STREAM_LAUNCHER_FILENAME).exists());
-    assert!(fx.asa_stream_dir.join(STREAM_RECEIPT_FILENAME).exists());
-    let sc: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(swin64.join(STREAM_CONFIG_FILENAME)).unwrap()).unwrap();
-    assert_eq!(sc["separate_install"], true);
-    assert_eq!(sc["install_mode"], "separate");
-    assert_eq!(sc["stream_enabled"], true);
-    assert_eq!(sc["perf_hooks_enabled"], false);
-    assert_eq!(sc["virtual_container"], "pakchunk99-Windows.ucas");
-    assert!(
-        !swin64.join("asa_client_prof.dll").exists(),
-        "Tiny Install keeps perf hooks off (no prof payload in separate dir)"
-    );
-    assert!(
-        !swin64.join("ark_vk_pipeline.dll").exists(),
-        "ASA Tiny Install never stages the Vulkan pipeline DLL (perf hooks off)"
-    );
-    assert!(
-        !swin64.join("ark_renderer_host.dll").exists(),
-        "ASA Tiny Install never stages the renderer host DLL (perf hooks off)"
-    );
-
-    // 2. Install Performance & Bug Fixes alongside Tiny Install -> clean coexistence!
-    let r2 = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
-    assert!(r2.perf_installed);
-    assert!(r2.stream_installed);
-    let win64 = Game::Asa.win64_dir(&fx.asa_dir);
-    assert!(win64.join("VERSION.dll").exists());
-    assert!(win64.join("asa_client_prof.dll").exists());
-    assert!(win64.join("ark_vk_pipeline.dll").exists());
-    assert!(
-        win64.join("ark_renderer_host.dll").exists(),
-        "ASA Perf stages the bundled renderer host reversibly (inert in safe mode)"
-    );
-    assert!(win64.join(PERF_CONFIG_FILENAME).exists());
-    let perf_cfg: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(win64.join(PERF_CONFIG_FILENAME)).unwrap()).unwrap();
-    assert_eq!(perf_cfg["renderer"], "vulkan-1.3-real-shader");
-    assert_eq!(perf_cfg["vk_pipeline_dll"], "ark_vk_pipeline.dll");
-    assert_eq!(perf_cfg["renderer_host_dll"], "ark_renderer_host.dll");
-    assert_eq!(perf_cfg["cutover"], false, "safe mode is the default");
-    assert_eq!(perf_cfg["real_shader_cutover"], false, "safe mode is the default");
-    assert!(perf_cfg["real_shader_cutover_env"].is_null());
-    assert!(!win64.join("asa-client-stream.exe").exists());
-    assert!(!win64.join(STREAM_CONFIG_FILENAME).exists());
-    assert_eq!(
-        fx.read_vdf().get_launch_options("2399830"),
-        Some("-d3d12 -ResX=1920 -NoBattlEye -NOSPLASH")
-    );
-    assert_eq!(fx.read_vdf().get_launch_options("730"), Some("-novid -freq 240"));
-
-    // 3. Remove Tiny Install -> separate stream dir completely deleted (0 leftovers); Perf + full Steam untouched!
-    let r3 = uninstall_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap();
-    assert!(r3.perf_installed);
-    assert!(!r3.stream_installed);
-    assert!(
-        !fx.asa_stream_dir.exists(),
-        "empty managed stream directory must be removed cleanly"
-    );
-    assert!(win64.join("VERSION.dll").exists());
-    assert!(win64.join("asa_client_prof.dll").exists());
-    assert_eq!(
-        fx.read_vdf().get_launch_options("2399830"),
-        Some("-d3d12 -ResX=1920 -NoBattlEye -NOSPLASH")
-    );
-
-    // 4. Remove Performance & Bug Fixes -> full Steam install matches exact original byte-for-byte snapshot!
-    let r4 = uninstall_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
-    assert!(!r4.perf_installed);
-    assert!(!r4.stream_installed);
-    assert_eq!(snapshot_tree(&fx.asa_dir), orig_steam_snapshot);
-    assert_eq!(fx.read_vdf().get_launch_options("2399830"), Some("-d3d12 -ResX=1920"));
-}
-
-#[test]
 fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
-    let fx = TempFixture::new("ase-separate-stream", None, Some("-nomansky -ResX=1920"));
+    let fx = TempFixture::new("ase-separate-stream", Some("-nomansky -ResX=1920"));
     let mut cfg = fx.cfg();
     cfg.stream_origin_url = Some("http://10.0.0.5:8088".into());
     cfg.cache_mb = Some(4096);
@@ -231,7 +116,6 @@ fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
     // Separate ASE stream folder contains loader + signed ark-payload/ + ark_symbols.bin + ark-stream.json + launcher
     let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
     assert!(swin64.join("d3d11.dll").exists());
-    assert!(swin64.join("ark_vk_pipeline.dll").exists());
     assert!(swin64.join("ark_symbols.bin").exists());
     assert!(swin64.join("ark-payload").join("payload-v1.dll").exists());
     assert!(swin64.join("ark-payload").join("payload-v1.manifest.json").exists());
@@ -261,9 +145,12 @@ fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
     assert!(r2.stream_installed);
     let win64 = Game::Ase.win64_dir(&fx.ase_dir);
     assert!(win64.join("d3d11.dll").exists());
-    assert!(win64.join("ark_vk_pipeline.dll").exists());
     assert!(win64.join("ark-payload").join("payload-v1.dll").exists());
     assert!(win64.join(PERF_CONFIG_FILENAME).exists());
+    let perf_cfg: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(win64.join(PERF_CONFIG_FILENAME)).unwrap()).unwrap();
+    assert_eq!(perf_cfg["game"], "ase");
+    assert_eq!(perf_cfg["perf_hooks"], true);
     assert!(!win64.join(STREAM_CONFIG_FILENAME).exists());
     assert!(!win64.join("ark_symbols.bin").exists());
     assert_eq!(
@@ -290,7 +177,7 @@ fn ase_tiny_install_separate_dir_signed_payload_symbols_and_coexistence() {
 
 #[test]
 fn tiny_install_works_without_full_steam_game_and_preserves_user_saves_on_remove() {
-    let fx = TempFixture::new("stream-no-full-game", None, None);
+    let fx = TempFixture::new("stream-no-full-game", None);
     let cfg = fx.cfg();
 
     // Install ASE Tiny Install while full game exists in secondary library
@@ -325,39 +212,43 @@ fn tiny_install_works_without_full_steam_game_and_preserves_user_saves_on_remove
     assert!(!Game::Ase.win64_dir(&fx.ase_stream_dir).exists());
     assert_eq!(fs::read(&user_save).unwrap(), b"PLAYER-SAVED-PROGRESS-BYTES");
 
-    // Fresh player with NO full ASA install at all can still install & remove ASA Tiny Install cleanly
-    fs::remove_dir_all(&fx.asa_dir).unwrap();
-    fs::remove_file(fx.steam_root.join("steamapps").join("appmanifest_2399830.acf")).unwrap();
-    let st_fresh = inspect_status(&cfg, Game::Asa);
+    // Fresh player with NO full ASE install at all can still install & remove ASE Tiny Install cleanly
+    // (explicit stream dir in the secondary library, since auto-discovery has no full install to anchor to)
+    let fx2 = TempFixture::new("stream-fresh-player", None);
+    fs::remove_dir_all(&fx2.ase_dir).unwrap();
+    fs::remove_file(fx2.secondary_lib.join("steamapps").join("appmanifest_346110.acf")).unwrap();
+    let mut cfg2 = fx2.cfg();
+    cfg2.stream_dir_override = Some(fx2.ase_stream_dir.clone());
+    let st_fresh = inspect_status(&cfg2, Game::Ase);
     assert!(!st_fresh.game_dir_valid);
     assert!(st_fresh.stream_dir_valid);
-    install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap();
-    assert!(fx.asa_stream_dir.join(STREAM_LAUNCHER_FILENAME).exists());
-    uninstall_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap();
-    assert!(!fx.asa_stream_dir.exists());
+    install_modules(&cfg2, Game::Ase, &[PatchModule::Stream]).unwrap();
+    assert!(fx2.ase_stream_dir.join(STREAM_LAUNCHER_FILENAME).exists());
+    uninstall_modules(&cfg2, Game::Ase, &[PatchModule::Stream]).unwrap();
+    assert!(!fx2.ase_stream_dir.exists());
 }
 
 #[test]
 fn tiny_install_refuses_to_overlap_existing_steam_install_or_unsafe_dirs() {
-    let fx = TempFixture::new("stream-safety-guards", None, None);
-    let orig_asa = snapshot_tree(&fx.asa_dir);
+    let fx = TempFixture::new("stream-safety-guards", None);
+    let orig_ase = snapshot_tree(&fx.ase_dir);
 
     // 1. Refuses full Steam game folder
     let mut cfg = fx.cfg();
-    cfg.stream_dir_override = Some(fx.asa_dir.clone());
-    let err1 = install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap_err();
+    cfg.stream_dir_override = Some(fx.ase_dir.clone());
+    let err1 = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap_err();
     assert!(err1.contains("separate folder"));
-    assert_eq!(snapshot_tree(&fx.asa_dir), orig_asa);
+    assert_eq!(snapshot_tree(&fx.ase_dir), orig_ase);
 
     // 2. Refuses subdirectory inside full Steam game folder
-    cfg.stream_dir_override = Some(fx.asa_dir.join("StreamSub"));
-    let err2 = install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap_err();
+    cfg.stream_dir_override = Some(fx.ase_dir.join("StreamSub"));
+    let err2 = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap_err();
     assert!(err2.contains("separate folder"));
-    assert_eq!(snapshot_tree(&fx.asa_dir), orig_asa);
+    assert_eq!(snapshot_tree(&fx.ase_dir), orig_ase);
 
     // 3. Refuses Steam library root & steamapps\common
     cfg.stream_dir_override = Some(fx.steam_root.join("steamapps").join("common"));
-    let err3 = install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap_err();
+    let err3 = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap_err();
     assert!(err3.contains("Steam library folder"));
 
     // 4. Refuses arbitrary folder containing full ARK game files even without game_dir_override
@@ -373,17 +264,20 @@ fn tiny_install_refuses_to_overlap_existing_steam_install_or_unsafe_dirs() {
     )
     .unwrap();
     cfg.stream_dir_override = Some(sneaky_dir);
-    let err4 = install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap_err();
+    let err4 = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap_err();
     assert!(err4.contains("full ARK game files"));
 
-    // 5. Refuses cross-game collision in the same custom stream folder
+    // 5. Refuses a folder whose existing stream receipt belongs to another (unsupported) game
     let custom_dir = fx.root.join("MyCustomStream");
+    fs::create_dir_all(&custom_dir).unwrap();
+    fs::write(
+        custom_dir.join(STREAM_RECEIPT_FILENAME),
+        "{\"schema_version\":1,\"game\":\"other-title\",\"installed_unix_secs\":0,\"version\":\"0.1.0\",\"stream_origin_url\":\"http://127.0.0.1:8088\",\"stream_cache_mb\":0,\"stream_ram_mb\":0,\"launcher_rel_path\":\"Launch ARK (Stream).cmd\",\"files\":{}}\n",
+    )
+    .unwrap();
     cfg.stream_dir_override = Some(custom_dir.clone());
-    install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap();
     let err5 = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap_err();
-    assert!(err5.contains("already belongs to ASA"));
-    uninstall_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap();
-    assert!(!custom_dir.exists());
+    assert!(err5.contains("Corrupted stream receipt"), "got: {err5}");
 
     // 6. Refuses shell-metacharacter origin URLs
     cfg.stream_dir_override = Some(fx.root.join("BadUrlStream"));
@@ -394,7 +288,7 @@ fn tiny_install_refuses_to_overlap_existing_steam_install_or_unsafe_dirs() {
 
 #[test]
 fn ase_signed_payload_fail_closed_and_missing_symbols_and_state_generation() {
-    let fx = TempFixture::new("ase-contracts", None, None);
+    let fx = TempFixture::new("ase-contracts", None);
     let cfg = fx.cfg();
     let win64 = Game::Ase.win64_dir(&fx.ase_dir);
     let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
@@ -496,47 +390,47 @@ fn ase_signed_payload_fail_closed_and_missing_symbols_and_state_generation() {
 
 #[test]
 fn preexisting_dll_is_backed_up_and_restored_on_full_uninstall() {
-    let fx = TempFixture::new("preexisting-dll", None, None);
+    let fx = TempFixture::new("preexisting-dll", None);
     let cfg = fx.cfg();
-    let win64 = Game::Asa.win64_dir(&fx.asa_dir);
-    let user_dll = win64.join("VERSION.dll");
+    let win64 = Game::Ase.win64_dir(&fx.ase_dir);
+    let user_dll = win64.join("d3d11.dll");
     fs::write(&user_dll, b"USER-CUSTOM-RESHADE-DLL").unwrap();
 
-    install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
-    assert_eq!(fs::read(&user_dll).unwrap(), b"ASA-LOADER-BYTES-V1");
-    assert!(win64.join("VERSION.dll.ark-patcher.bak").exists());
+    install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
+    assert_eq!(fs::read(&user_dll).unwrap(), b"ASE-LOADER-BYTES-V1");
+    assert!(win64.join("d3d11.dll.ark-patcher.bak").exists());
 
-    let rep = uninstall_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
-    assert_eq!(rep.files_restored, vec!["VERSION.dll"]);
+    let rep = uninstall_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
+    assert_eq!(rep.files_restored, vec!["d3d11.dll"]);
     assert_eq!(fs::read(&user_dll).unwrap(), b"USER-CUSTOM-RESHADE-DLL");
-    assert!(!win64.join("VERSION.dll.ark-patcher.bak").exists());
+    assert!(!win64.join("d3d11.dll.ark-patcher.bak").exists());
     assert!(!win64.join(RECEIPT_FILENAME).exists());
 }
 
 #[test]
 fn user_added_flag_while_patched_is_preserved_on_uninstall() {
-    let fx = TempFixture::new("user-flag-during-patch", Some("-d3d12"), None);
+    let fx = TempFixture::new("user-flag-during-patch", Some("-nomansky"));
     let cfg = fx.cfg();
 
-    install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     let mut doc = fx.read_vdf();
-    let cur = doc.get_launch_options("2399830").unwrap().to_string();
-    doc.set_launch_options("2399830", format!("{cur} -ResX=3440")).unwrap();
+    let cur = doc.get_launch_options("346110").unwrap().to_string();
+    doc.set_launch_options("346110", format!("{cur} -ResX=3440")).unwrap();
     fs::write(&fx.vdf_path, doc.serialize()).unwrap();
 
-    uninstall_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    uninstall_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     let after = fx.read_vdf();
-    assert_eq!(after.get_launch_options("2399830"), Some("-d3d12 -ResX=3440"));
+    assert_eq!(after.get_launch_options("346110"), Some("-nomansky -ResX=3440"));
 }
 
 #[test]
 fn error_handling_missing_path_missing_payload_and_tampered_checksum() {
-    let fx = TempFixture::new("errors", None, None);
+    let fx = TempFixture::new("errors", None);
     let mut cfg = fx.cfg();
 
     // 1. Missing game directory -> fails closed, zero VDF edits
     cfg.game_dir_override = Some(fx.root.join("DoesNotExist"));
-    let err = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap_err();
+    let err = install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap_err();
     assert!(err.contains("does not exist"));
 
     // 2. Missing payload -> fails closed, zero files created in game dir
@@ -544,11 +438,17 @@ fn error_handling_missing_path_missing_payload_and_tampered_checksum() {
     let empty_payloads = fx.root.join("empty_payloads");
     fs::create_dir_all(&empty_payloads).unwrap();
     cfg.payload_dir_override = Some(empty_payloads);
-    let err2 = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap_err();
-    assert!(err2.contains("Missing required ASA"));
+    let err2 = install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap_err();
+    assert!(err2.contains("Missing required ASE"));
     assert_eq!(
-        list_win64_files(&Game::Asa.win64_dir(&fx.asa_dir)),
-        vec!["ArkAscended.exe", "BattlEye", "RedpointEOS"]
+        list_win64_files(&Game::Ase.win64_dir(&fx.ase_dir)),
+        vec![
+            "BattlEye",
+            "ShooterGame.exe",
+            "ShooterGame.pdb",
+            "ShooterGameServer.exe",
+            "steam_api64.dll",
+        ]
     );
 
     // 3. Tampered payload violating SHA256SUMS.txt -> fails closed
@@ -556,26 +456,32 @@ fn error_handling_missing_path_missing_payload_and_tampered_checksum() {
     let wrong_hash = sha256_bytes(b"DIFFERENT-BYTES");
     fs::write(
         fx.payload_dir.join("SHA256SUMS.txt"),
-        format!("{wrong_hash}  asa/VERSION.dll\n"),
+        format!("{wrong_hash}  ase/d3d11.dll\n"),
     )
     .unwrap();
-    let err3 = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap_err();
+    let err3 = install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap_err();
     assert!(err3.contains("checksum mismatch"));
     assert_eq!(
-        list_win64_files(&Game::Asa.win64_dir(&fx.asa_dir)),
-        vec!["ArkAscended.exe", "BattlEye", "RedpointEOS"]
+        list_win64_files(&Game::Ase.win64_dir(&fx.ase_dir)),
+        vec![
+            "BattlEye",
+            "ShooterGame.exe",
+            "ShooterGame.pdb",
+            "ShooterGameServer.exe",
+            "steam_api64.dll",
+        ]
     );
 
     // 4. Corrupted receipts surface clearly in inspect_status
     fs::remove_file(fx.payload_dir.join("SHA256SUMS.txt")).unwrap();
-    fs::write(PatcherReceipt::path_in_game(Game::Asa, &fx.asa_dir), "{not valid json").unwrap();
-    fs::create_dir_all(&fx.asa_stream_dir).unwrap();
+    fs::write(PatcherReceipt::path_in_game(Game::Ase, &fx.ase_dir), "{not valid json").unwrap();
+    fs::create_dir_all(&fx.ase_stream_dir).unwrap();
     fs::write(
-        StreamInstallReceipt::path_in_stream_dir(&fx.asa_stream_dir),
+        StreamInstallReceipt::path_in_stream_dir(&fx.ase_stream_dir),
         "{not valid json",
     )
     .unwrap();
-    let st = inspect_status(&cfg, Game::Asa);
+    let st = inspect_status(&cfg, Game::Ase);
     assert!(st.integrity_warnings.iter().any(|w| w.contains("Corrupted receipt")));
     assert!(st
         .integrity_warnings
@@ -585,7 +491,7 @@ fn error_handling_missing_path_missing_payload_and_tampered_checksum() {
 
 #[test]
 fn cli_parsing_and_end_to_end_json_commands() {
-    let fx = TempFixture::new("cli-e2e", Some("-usecache"), None);
+    let fx = TempFixture::new("cli-e2e", Some("-usecache"));
     let custom_stream = fx.root.join("CustomCliStream");
     let base = vec![
         "--steam-root".to_string(),
@@ -601,7 +507,7 @@ fn cli_parsing_and_end_to_end_json_commands() {
         "--cli".into(),
         "install".into(),
         "--game".into(),
-        "asa".into(),
+        "ase".into(),
         "--all".into(),
         "--json".into(),
     ];
@@ -621,7 +527,7 @@ fn cli_parsing_and_end_to_end_json_commands() {
     assert!(custom_stream.join(STREAM_LAUNCHER_FILENAME).exists());
 
     // Status command
-    let mut args_status = vec!["status".into(), "--game".into(), "asa".into(), "--json".into()];
+    let mut args_status = vec!["status".into(), "--game".into(), "ase".into(), "--json".into()];
     args_status.extend(base.clone());
     let LaunchMode::Cli(st_cmd) = parse_args(&args_status).unwrap() else {
         panic!("expected CLI status");
@@ -629,16 +535,13 @@ fn cli_parsing_and_end_to_end_json_commands() {
     let st_json: serde_json::Value = serde_json::from_str(&run_cli(&st_cmd).unwrap()).unwrap();
     assert_eq!(st_json["perf_installed"], true);
     assert_eq!(st_json["stream_installed"], true);
-    assert_eq!(
-        st_json["steam_users"][0]["launch_options"],
-        "-usecache -NoBattlEye -NOSPLASH"
-    );
+    assert_eq!(st_json["steam_users"][0]["launch_options"], "-usecache -NoBattlEye");
 
     // Uninstall all
     let mut args_un = vec![
         "uninstall".into(),
         "--game".into(),
-        "asa".into(),
+        "ase".into(),
         "--all".into(),
         "--json".into(),
     ];
@@ -657,12 +560,12 @@ fn cli_parsing_and_end_to_end_json_commands() {
     assert!(matches!(gui_mode, LaunchMode::Gui(g) if g.initial_game == Game::Ase));
 
     // Missing module flags on install errors cleanly
-    assert!(parse_args(&["install".into(), "--game".into(), "asa".into()]).is_err());
+    assert!(parse_args(&["install".into(), "--game".into(), "ase".into()]).is_err());
 }
 
 #[test]
 fn multi_account_steam_userdata_and_missing_app_section_creation() {
-    let fx = TempFixture::new("multi-user", Some("-usecache"), None);
+    let fx = TempFixture::new("multi-user", Some("-usecache"));
     let cfg_dir_2 = fx.steam_root.join("userdata").join("987654321").join("config");
     fs::create_dir_all(&cfg_dir_2).unwrap();
     let vdf2_path = cfg_dir_2.join("localconfig.vdf");
@@ -673,16 +576,13 @@ fn multi_account_steam_userdata_and_missing_app_section_creation() {
     .unwrap();
 
     let cfg = fx.cfg();
-    let rep = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    let rep = install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     assert_eq!(rep.vdfs_updated.len(), 2);
 
     let doc1 = fx.read_vdf();
     let doc2 = VdfDoc::parse(&fs::read_to_string(&vdf2_path).unwrap()).unwrap();
-    assert_eq!(
-        doc1.get_launch_options("2399830"),
-        Some("-usecache -NoBattlEye -NOSPLASH")
-    );
-    assert_eq!(doc2.get_launch_options("2399830"), Some("-NoBattlEye -NOSPLASH"));
+    assert_eq!(doc1.get_launch_options("346110"), Some("-usecache -NoBattlEye"));
+    assert_eq!(doc2.get_launch_options("346110"), Some("-NoBattlEye"));
     assert_eq!(
         doc2.get_str(&[
             "UserLocalConfigStore",
@@ -696,53 +596,53 @@ fn multi_account_steam_userdata_and_missing_app_section_creation() {
         Some("1700000000")
     );
 
-    uninstall_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    uninstall_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     let doc1_after = fx.read_vdf();
     let doc2_after = VdfDoc::parse(&fs::read_to_string(&vdf2_path).unwrap()).unwrap();
-    assert_eq!(doc1_after.get_launch_options("2399830"), Some("-usecache"));
-    assert_eq!(doc2_after.get_launch_options("2399830"), None);
+    assert_eq!(doc1_after.get_launch_options("346110"), Some("-usecache"));
+    assert_eq!(doc2_after.get_launch_options("346110"), None);
 }
 
 #[test]
 fn idempotent_reinstall_does_not_duplicate_flags_or_rewrite_unchanged_files() {
-    let fx = TempFixture::new("idempotent", Some("-d3d12"), None);
+    let fx = TempFixture::new("idempotent", Some("-nomansky"));
     let cfg = fx.cfg();
 
-    let r1 = install_modules(&cfg, Game::Asa, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
+    let r1 = install_modules(&cfg, Game::Ase, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
     assert!(!r1.files_written.is_empty());
     assert_eq!(r1.vdfs_updated.len(), 1);
 
-    let r2 = install_modules(&cfg, Game::Asa, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
+    let r2 = install_modules(&cfg, Game::Ase, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
     assert!(r2.files_written.is_empty(), "unchanged files should not be rewritten");
     assert!(r2.vdfs_updated.is_empty(), "unchanged VDF should not be rewritten");
     assert_eq!(
-        fx.read_vdf().get_launch_options("2399830"),
-        Some("-d3d12 -NoBattlEye -NOSPLASH")
+        fx.read_vdf().get_launch_options("346110"),
+        Some("-nomansky -NoBattlEye")
     );
 }
 
 #[test]
 fn integrity_check_detects_missing_or_tampered_installed_files() {
-    let fx = TempFixture::new("integrity", None, None);
+    let fx = TempFixture::new("integrity", None);
     let cfg = fx.cfg();
-    let win64 = Game::Asa.win64_dir(&fx.asa_dir);
-    let swin64 = Game::Asa.win64_dir(&fx.asa_stream_dir);
+    let win64 = Game::Ase.win64_dir(&fx.ase_dir);
+    let swin64 = Game::Ase.win64_dir(&fx.ase_stream_dir);
 
-    install_modules(&cfg, Game::Asa, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
-    let st_ok = inspect_status(&cfg, Game::Asa);
+    install_modules(&cfg, Game::Ase, &[PatchModule::Perf, PatchModule::Stream]).unwrap();
+    let st_ok = inspect_status(&cfg, Game::Ase);
     assert!(st_ok.integrity_warnings.is_empty());
 
-    // Tamper with installed Perf payload + Stream config, delete Perf config + Stream launcher
-    fs::write(win64.join("asa_client_prof.dll"), b"CORRUPTED").unwrap();
+    // Tamper with installed Perf loader + Stream config, delete Perf config + Stream launcher
+    fs::write(win64.join("d3d11.dll"), b"CORRUPTED").unwrap();
     fs::remove_file(win64.join(PERF_CONFIG_FILENAME)).unwrap();
     fs::write(swin64.join(STREAM_CONFIG_FILENAME), b"TAMPERED").unwrap();
-    fs::remove_file(fx.asa_stream_dir.join(STREAM_LAUNCHER_FILENAME)).unwrap();
+    fs::remove_file(fx.ase_stream_dir.join(STREAM_LAUNCHER_FILENAME)).unwrap();
 
-    let st_bad = inspect_status(&cfg, Game::Asa);
+    let st_bad = inspect_status(&cfg, Game::Ase);
     assert!(st_bad
         .integrity_warnings
         .iter()
-        .any(|w| w.contains("Modified on disk") && w.contains("asa_client_prof.dll")));
+        .any(|w| w.contains("Modified on disk") && w.contains("d3d11.dll")));
     assert!(st_bad
         .integrity_warnings
         .iter()
@@ -759,21 +659,21 @@ fn integrity_check_detects_missing_or_tampered_installed_files() {
 
 #[test]
 fn steam_running_warning_surfaces_on_perf_vdf_changes_but_not_separate_stream() {
-    let fx = TempFixture::new("steam-running-warn", None, None);
+    let fx = TempFixture::new("steam-running-warn", None);
     let mut cfg = fx.cfg();
     cfg.steam_running_override = Some(true);
 
-    let st = inspect_status(&cfg, Game::Asa);
+    let st = inspect_status(&cfg, Game::Ase);
     assert!(st.steam_running);
 
     // Tiny Install never edits Steam VDF -> no Steam restart required!
-    let r_stream = install_modules(&cfg, Game::Asa, &[PatchModule::Stream]).unwrap();
+    let r_stream = install_modules(&cfg, Game::Ase, &[PatchModule::Stream]).unwrap();
     assert!(!r_stream.steam_running_warning);
 
     // Performance & Bug Fixes edits Steam VDF -> warns when Steam is running
-    let r_in = install_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    let r_in = install_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     assert!(r_in.steam_running_warning);
 
-    let r_out = uninstall_modules(&cfg, Game::Asa, &[PatchModule::Perf]).unwrap();
+    let r_out = uninstall_modules(&cfg, Game::Ase, &[PatchModule::Perf]).unwrap();
     assert!(r_out.steam_running_warning);
 }

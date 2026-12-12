@@ -195,16 +195,6 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             });
             if let Some(id) = clicked {
                 match id {
-                    ControlId::TabAsa => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut() {
-                            s.switch_game(Game::Asa);
-                        }
-                    }),
-                    ControlId::TabAse => STATE.with(|c| {
-                        if let Some(s) = c.borrow_mut().as_mut() {
-                            s.switch_game(Game::Ase);
-                        }
-                    }),
                     ControlId::BrowseFolder => {
                         let title = STATE.with(|c| {
                             c.borrow()
@@ -215,7 +205,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         if let Some(chosen) = pick_folder_dialog(hwnd, &title) {
                             STATE.with(|c| {
                                 if let Some(s) = c.borrow_mut().as_mut() {
-                                    s.game_dir_overrides[game_idx(s.game)] = Some(chosen);
+                                    s.game_dir_override = Some(chosen);
                                     s.refresh();
                                     if s.status.game_dir_valid {
                                         s.error_message = None;
@@ -236,7 +226,7 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         if let Some(chosen) = pick_folder_dialog(hwnd, &title) {
                             STATE.with(|c| {
                                 if let Some(s) = c.borrow_mut().as_mut() {
-                                    s.stream_dir_overrides[game_idx(s.game)] = Some(chosen);
+                                    s.stream_dir_override = Some(chosen);
                                     s.refresh();
                                     if s.status.stream_dir_valid {
                                         s.error_message = None;

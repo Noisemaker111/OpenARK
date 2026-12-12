@@ -35,53 +35,32 @@ pub(super) fn is_patcher_or_temp_artifact(lower: &str) -> bool {
         || lower == ".ark-patcher-stream.json"
 }
 
-pub(super) fn is_patcher_owned_source_file(game: Game, lower: &str) -> bool {
+pub(super) fn is_patcher_owned_source_file(_game: Game, lower: &str) -> bool {
     if is_patcher_or_temp_artifact(lower) {
         return true;
     }
-    match game {
-        Game::Asa => {
-            has_dir_prefix(lower, "shootergame/binaries/win64/ark-stream-cache")
-                || matches!(
-                    lower,
-                    "shootergame/binaries/win64/version.dll"
-                        | "shootergame/binaries/win64/asa_client_prof.dll"
-                        | "shootergame/binaries/win64/ark_vk_pipeline.dll"
-                        | "shootergame/binaries/win64/ark_renderer_host.dll"
-                        | "shootergame/binaries/win64/asa-client-stream.exe"
-                        | "shootergame/binaries/win64/ark-perf.json"
-                        | "shootergame/binaries/win64/ark-stream.json"
-                        | "shootergame/binaries/win64/ark-stream-manifest.json"
-                )
-        }
-        Game::Ase => {
-            has_dir_prefix(lower, "shootergame/binaries/win64/ark-payload")
-                || lower.strip_prefix("shootergame/binaries/win64/").is_some_and(|leaf| {
-                    !leaf.contains('/')
-                        && (matches!(
-                            leaf,
-                            "d3d11.dll"
-                                | "ark_vk_pipeline.dll"
-                                | "ark_renderer_host.dll"
-                                | "ark_payload.dll"
-                                | "ark_symbols.bin"
-                                | "ark-perf.json"
-                                | "ark-stream.json"
-                                | "ark-stream-manifest.json"
-                                | "ark-stream.exe"
-                                | "ark-render.log"
-                                | "ark-render-diag.jsonl"
-                        ) || is_versioned_ase_dev_dll(leaf))
-                })
-        }
-    }
+    has_dir_prefix(lower, "shootergame/binaries/win64/ark-payload")
+        || lower.strip_prefix("shootergame/binaries/win64/").is_some_and(|leaf| {
+            !leaf.contains('/')
+                && (matches!(
+                    leaf,
+                    "d3d11.dll"
+                        | "ark_payload.dll"
+                        | "ark_symbols.bin"
+                        | "ark-perf.json"
+                        | "ark-stream.json"
+                        | "ark-stream-manifest.json"
+                        | "ark-stream.exe"
+                        | "ark-render.log"
+                        | "ark-render-diag.jsonl"
+                ) || is_versioned_ase_dev_dll(leaf))
+        })
 }
 
 impl StreamBootstrap {
-    /// Classify a relative path from an existing local Steam ARK install according to the
-    /// minimal ~0.642 GiB ASA (`docs/ASA_SUB1GB_STREAMING.md`) and ~0.37 GiB ASE
-    /// (`ark-render/tools/ase-thin-seed.ts`) core contracts.
-    pub fn classify_file(game: Game, rel_path: &str) -> StreamCoreDecision {
+    /// Classify a relative path from an existing local Steam ASE install according to the
+    /// minimal ~0.37 GiB ASE (`ark-render/tools/ase-thin-seed.ts`) core contract.
+    pub fn classify_file(_game: Game, rel_path: &str) -> StreamCoreDecision {
         let norm = normalize_rel(rel_path);
         let lower = norm.to_ascii_lowercase();
 
@@ -92,67 +71,7 @@ impl StreamBootstrap {
             return StreamCoreDecision::SkipExcluded;
         }
 
-        match game {
-            Game::Asa => Self::classify_asa(&lower),
-            Game::Ase => Self::classify_ase(&lower),
-        }
-    }
-
-    fn classify_asa(lower: &str) -> StreamCoreDecision {
-        // 1. Excluded runtime caches, build manifests, debug symbols, optional anti-cheat/crash tools,
-        //    and preexisting patcher files inside Steam Win64 (replaced by verified staged payloads).
-        if lower.ends_with(".pdb") {
-            return StreamCoreDecision::SkipExcluded;
-        }
-        if lower.starts_with("manifest_") && lower.ends_with(".txt") {
-            return StreamCoreDecision::SkipExcluded;
-        }
-        if has_dir_prefix(lower, "shootergame/saved")
-            || has_dir_prefix(lower, "shootergame/content/movies")
-            || has_dir_prefix(lower, "shootergame/binaries/win64/battleye")
-            || has_dir_prefix(lower, "shootergame/binaries/win64/ark-stream-cache")
-            || has_dir_prefix(lower, "engine/programs/crashreportclient")
-            || lower.contains("crashreportclient")
-        {
-            return StreamCoreDecision::SkipExcluded;
-        }
-        if matches!(
-            lower,
-            "shootergame/binaries/win64/arkascendedserver.exe"
-                | "shootergame/binaries/win64/arkascended_be.exe"
-                | "shootergame/binaries/win64/version.dll"
-                | "shootergame/binaries/win64/asa_client_prof.dll"
-                | "shootergame/binaries/win64/ark_vk_pipeline.dll"
-                | "shootergame/binaries/win64/ark_renderer_host.dll"
-                | "shootergame/binaries/win64/asa-client-stream.exe"
-                | "shootergame/binaries/win64/ark-perf.json"
-                | "shootergame/binaries/win64/ark-stream.json"
-                | "shootergame/binaries/win64/ark-stream-manifest.json"
-        ) {
-            return StreamCoreDecision::SkipExcluded;
-        }
-
-        // 2. IoStore & Pak containers: NEVER copy multi-GiB `.pak` or virtualized `.ucas` files!
-        //    Keep ONLY `global.ucas` (4.64 MiB), small `.utoc` TOC indexes, and `.header-blocks.{json,bin}` sidecars.
-        if has_dir_prefix(lower, "shootergame/content/paks") {
-            if lower == "shootergame/content/paks/global.ucas" {
-                return StreamCoreDecision::CopyCore;
-            }
-            if lower.ends_with(".pak") || lower.ends_with(".ucas") {
-                return StreamCoreDecision::StreamOnDemand;
-            }
-            return StreamCoreDecision::CopyCore;
-        }
-
-        // Defense-in-depth: never copy any stray `.pak` or `.ucas` outside Paks either.
-        if lower.ends_with(".pak") || lower.ends_with(".ucas") {
-            return StreamCoreDecision::StreamOnDemand;
-        }
-
-        // 3. Minimal local runtime core (~0.58–0.64 GiB):
-        //    `ArkAscended.exe`, Win64 DLLs (EOS/DML/tbbmalloc/Steam), Engine/Plugins (DLSS/FSR/ORT),
-        //    Engine core, ShooterGame/Config, and small non-movie config/metadata files.
-        StreamCoreDecision::CopyCore
+        Self::classify_ase(&lower)
     }
 
     fn classify_ase(lower: &str) -> StreamCoreDecision {
@@ -180,8 +99,6 @@ impl StreamBootstrap {
                     "shootergameserver.exe"
                         | "shootergame_be.exe"
                         | "d3d11.dll"
-                        | "ark_vk_pipeline.dll"
-                        | "ark_renderer_host.dll"
                         | "ark_payload.dll"
                         | "ark_symbols.bin"
                         | "ark-perf.json"

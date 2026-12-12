@@ -1,4 +1,4 @@
-// payloads.rs — Resolves signed loader, performance payload, ASE Ed25519-signed `ark-payload/` bundle, compact `ark_symbols.bin`, and streaming sidecar artifacts with fail-closed SHA-256 verification.
+// payloads.rs — Resolves the ASE signed loader (`d3d11.dll`), Ed25519-signed `ark-payload/` bundle, compact `ark_symbols.bin`, and optional streaming helper with fail-closed SHA-256 verification.
 
 use crate::game::{Game, PatchModule};
 use crate::manifest::sha256_file;
@@ -23,14 +23,6 @@ pub struct PayloadAvailability {
     pub stream_ready: bool,
     pub missing_perf: Vec<String>,
     pub missing_stream: Vec<String>,
-    /// Informational only: the shared Vulkan pipeline DLL is present in the payload roots.
-    /// Safe-mode installs stage it when present but never require it; only the ASA
-    /// real-shader cutover opt-in fails closed without it.
-    pub vk_pipeline_ready: bool,
-    /// Informational only for ASA: `ark_renderer_host.dll` is present in the payload roots.
-    /// ASA Perf stages it when present; only the `--cutover` opt-in fails closed without it.
-    /// Always `false` for ASE, which never uses the renderer host.
-    pub renderer_host_ready: bool,
     pub search_roots: Vec<PathBuf>,
 }
 
@@ -71,28 +63,9 @@ const ASE_SIGNED_PAYLOAD_DIRS: &[&str] = &[
 ];
 
 /// Candidate relative search paths inside a payload bundle (`payloads/`) or dev workspace.
-fn candidate_rel_paths(game: Game, dest_filename: &str) -> Vec<&'static str> {
-    match (game, dest_filename) {
-        (Game::Asa, "VERSION.dll") => vec![
-            "asa/VERSION.dll",
-            "asa/asa_client_loader.dll",
-            "VERSION.dll",
-            "asa_client_loader.dll",
-            "client/asa_client_loader.dll",
-            "client/target/release/asa_client_loader.dll",
-        ],
-        (Game::Asa, "asa_client_prof.dll") => vec![
-            "asa/asa_client_prof.dll",
-            "asa_client_prof.dll",
-            "client/asa_client_prof.dll",
-            "client/target/release/asa_client_prof.dll",
-        ],
-        (Game::Asa, "asa-client-stream.exe") => vec![
-            "asa/asa-client-stream.exe",
-            "asa-client-stream.exe",
-            "client-stream/target/release/asa-client-stream.exe",
-        ],
-        (Game::Ase, "d3d11.dll") => vec![
+fn candidate_rel_paths(_game: Game, dest_filename: &str) -> Vec<&'static str> {
+    match dest_filename {
+        "d3d11.dll" => vec![
             "ase/d3d11.dll",
             "d3d11.dll",
             "../ark-render/target/vps/d3d11.dll",
@@ -101,7 +74,7 @@ fn candidate_rel_paths(game: Game, dest_filename: &str) -> Vec<&'static str> {
             "target/release/d3d11.dll",
             "../ark-render/target/release/d3d11.dll",
         ],
-        (Game::Ase, "ark_symbols.bin") => vec![
+        "ark_symbols.bin" => vec![
             "ase/ark_symbols.bin",
             "ark_symbols.bin",
             "../ark-render/target/vps/ark_symbols.bin",
@@ -110,33 +83,7 @@ fn candidate_rel_paths(game: Game, dest_filename: &str) -> Vec<&'static str> {
             "../ark-render/dist/ark_symbols.bin",
             "target/release/ark_symbols.bin",
         ],
-        (Game::Asa, "ark_renderer_host.dll") => vec![
-            "asa/ark_renderer_host.dll",
-            "ark_renderer_host.dll",
-            "target/release/ark_renderer_host.dll",
-            "target/x86_64-pc-windows-msvc/release/ark_renderer_host.dll",
-            "crates/ark-renderer-host/target/release/ark_renderer_host.dll",
-            "crates/ark-renderer-host/target/x86_64-pc-windows-msvc/release/ark_renderer_host.dll",
-            "../crates/ark-renderer-host/target/release/ark_renderer_host.dll",
-            "../target/release/ark_renderer_host.dll",
-        ],
-        (Game::Asa, "ark_vk_pipeline.dll") => vec![
-            "asa/ark_vk_pipeline.dll",
-            "ark_vk_pipeline.dll",
-            "crates/ark-vk-pipeline/target/x86_64-pc-windows-msvc/release/ark_vk_pipeline.dll",
-            "crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
-            "../crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
-        ],
-        (Game::Ase, "ark_vk_pipeline.dll") => vec![
-            "ase/ark_vk_pipeline.dll",
-            "ark_vk_pipeline.dll",
-            "crates/ark-vk-pipeline/target/x86_64-pc-windows-msvc/release/ark_vk_pipeline.dll",
-            "crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
-            "../crates/ark-vk-pipeline/target/release/ark_vk_pipeline.dll",
-            "../ark-render/target/vps/ark_vk_pipeline.dll",
-            "../ark-render/target/release/ark_vk_pipeline.dll",
-        ],
-        (Game::Ase, "ark-stream.exe") => vec![
+        "ark-stream.exe" => vec![
             "ase/ark-stream.exe",
             "ark-stream.exe",
             "target/release/ark-stream.exe",
@@ -170,11 +117,9 @@ pub fn payload_search_roots(override_dir: Option<&Path>) -> Vec<PathBuf> {
         if let Some(exe_dir) = exe.parent() {
             push(exe_dir.join("payloads"));
             push(exe_dir.to_path_buf());
-            // Dev workspace fallback: walk up to find repo root containing `client/` (plus legacy `crates/` or `client/Cargo.toml`)
+            // Dev workspace fallback: walk up to find repo root containing `ark-render/`
             for anc in exe_dir.ancestors().take(6) {
-                if anc.join("client").is_dir()
-                    && (anc.join("crates").is_dir() || anc.join("client").join("Cargo.toml").is_file())
-                {
+                if anc.join("ark-render").is_dir() {
                     push(anc.to_path_buf());
                     break;
                 }
@@ -185,9 +130,7 @@ pub fn payload_search_roots(override_dir: Option<&Path>) -> Vec<PathBuf> {
     if let Ok(cwd) = std::env::current_dir() {
         push(cwd.join("payloads"));
         for anc in cwd.ancestors().take(5) {
-            if anc.join("client").is_dir()
-                && (anc.join("crates").is_dir() || anc.join("client").join("Cargo.toml").is_file())
-            {
+            if anc.join("ark-render").is_dir() {
                 push(anc.to_path_buf());
                 break;
             }
@@ -415,47 +358,6 @@ pub fn resolve_module_payloads(
     module: PatchModule,
     override_dir: Option<&Path>,
 ) -> Result<Vec<ResolvedPayloadFile>, String> {
-    resolve_module_payloads_with_options(game, module, override_dir, false)
-}
-
-/// Explicit requirements for [`resolve_module_payloads_with_cutover_options`].
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ModulePayloadOptions {
-    /// Fail closed when the shared Vulkan pipeline DLL is missing (cutover only).
-    pub require_vk_pipeline: bool,
-    /// Fail closed when the ASA renderer-host DLL is missing (cutover only).
-    pub require_renderer_host: bool,
-}
-
-/// Like [`resolve_module_payloads`], with an explicit requirement on the shared Vulkan
-/// pipeline DLL and the ASA renderer-host DLL. Only the ASA cutover opt-in
-/// (`--cutover` / `--real-shader-cutover`) sets these (fail closed when a bundled DLL is
-/// missing); every safe-mode install stages each only when present.
-pub fn resolve_module_payloads_with_options(
-    game: Game,
-    module: PatchModule,
-    override_dir: Option<&Path>,
-    require_vk_pipeline: bool,
-) -> Result<Vec<ResolvedPayloadFile>, String> {
-    resolve_module_payloads_with_cutover_options(
-        game,
-        module,
-        override_dir,
-        ModulePayloadOptions {
-            require_vk_pipeline,
-            require_renderer_host: require_vk_pipeline,
-        },
-    )
-}
-
-/// Resolve with explicit cutover requirements for the Vulkan pipeline and renderer-host DLLs.
-pub fn resolve_module_payloads_with_cutover_options(
-    game: Game,
-    module: PatchModule,
-    override_dir: Option<&Path>,
-    options: ModulePayloadOptions,
-) -> Result<Vec<ResolvedPayloadFile>, String> {
-    let require_vk_pipeline = options.require_vk_pipeline;
     let roots = payload_search_roots(override_dir);
     let mut out = Vec::new();
     let mut missing = Vec::new();
@@ -471,107 +373,47 @@ pub fn resolve_module_payloads_with_cutover_options(
         None => missing.push(loader_name.to_string()),
     }
 
-    // ASE: both `Perf` and `Stream` run inside the Ed25519-signed `ark-payload/payload-vN.{dll,manifest.json}`
+    // Both `Perf` and `Stream` run inside the Ed25519-signed `ark-payload/payload-vN.{dll,manifest.json}`
     // verified by `d3d11.dll` (`ark-loader`), gated by `ark-stream.json` (`perf_hooks_enabled` / `stream_enabled`).
     // Never stage a bare unsigned `Win64/ark_payload.dll`.
-    if game == Game::Ase {
-        if let Some(signed) = find_signed_ase_payload_bundle(&roots)? {
+    if let Some(signed) = find_signed_ase_payload_bundle(&roots)? {
+        out.push(ResolvedPayloadFile {
+            dest_filename: signed.dll_rel_dest,
+            source_path: signed.dll_source,
+            shared_loader: true,
+        });
+        out.push(ResolvedPayloadFile {
+            dest_filename: signed.manifest_rel_dest,
+            source_path: signed.manifest_source,
+            shared_loader: true,
+        });
+        if let Some(state_src) = signed.state_source {
             out.push(ResolvedPayloadFile {
-                dest_filename: signed.dll_rel_dest,
-                source_path: signed.dll_source,
+                dest_filename: "ark-payload/state.json".to_string(),
+                source_path: state_src,
                 shared_loader: true,
             });
-            out.push(ResolvedPayloadFile {
-                dest_filename: signed.manifest_rel_dest,
-                source_path: signed.manifest_source,
-                shared_loader: true,
-            });
-            if let Some(state_src) = signed.state_source {
-                out.push(ResolvedPayloadFile {
-                    dest_filename: "ark-payload/state.json".to_string(),
-                    source_path: state_src,
-                    shared_loader: true,
-                });
-            }
         }
     }
 
-    // Shared real-shader Vulkan pipeline DLL: staged reversibly whenever bundled for the
-    // modules that use it (see `Game::stages_vk_pipeline`). Safe mode never requires it;
-    // the ASA cutover opt-in fails closed without it.
-    if game.stages_vk_pipeline(module) {
-        let vk_name = game.vk_pipeline_dll_name();
-        match find_artifact(&roots, game, vk_name)? {
-            Some(src) => out.push(ResolvedPayloadFile {
-                dest_filename: vk_name.to_string(),
+    if module == PatchModule::Stream {
+        if let Some(src) = find_artifact(&roots, game, "ark-stream.exe")? {
+            // Optional standalone origin helper for ASE if bundled.
+            out.push(ResolvedPayloadFile {
+                dest_filename: "ark-stream.exe".to_string(),
                 source_path: src,
-                shared_loader: true,
-            }),
-            None if require_vk_pipeline => missing.push(vk_name.to_string()),
-            None => {}
+                shared_loader: false,
+            });
         }
-    }
 
-    // ASA renderer-host DLL (`ark_renderer_host.dll`): staged reversibly for ASA Perf
-    // whenever bundled (see `Game::stages_renderer_host`); NEVER for ASA Stream (perf
-    // hooks off) or ASE. Safe mode never requires it; the `--cutover` opt-in fails
-    // closed without it. Ref-counted via the existing receipt (`shared_loader = true`
-    // so a later Stream/Perf owner change can never orphan it — uninstall removes it).
-    if game.stages_renderer_host(module) {
-        if let Some(host_name) = game.renderer_host_dll_name() {
-            match find_artifact(&roots, game, host_name)? {
+        if let Some(sym_bin) = game.stream_symbols_bin_name() {
+            match find_artifact(&roots, game, sym_bin)? {
                 Some(src) => out.push(ResolvedPayloadFile {
-                    dest_filename: host_name.to_string(),
-                    source_path: src,
-                    shared_loader: true,
-                }),
-                None if options.require_renderer_host => missing.push(host_name.to_string()),
-                None => {}
-            }
-        }
-    }
-
-    match module {
-        PatchModule::Perf => {
-            if let Some(payload_name) = game.perf_payload_dll_name() {
-                match find_artifact(&roots, game, payload_name)? {
-                    Some(src) => out.push(ResolvedPayloadFile {
-                        dest_filename: payload_name.to_string(),
-                        source_path: src,
-                        shared_loader: false,
-                    }),
-                    None => missing.push(payload_name.to_string()),
-                }
-            }
-        }
-        PatchModule::Stream => {
-            if let Some(sidecar) = game.stream_sidecar_exe_name() {
-                match find_artifact(&roots, game, sidecar)? {
-                    Some(src) => out.push(ResolvedPayloadFile {
-                        dest_filename: sidecar.to_string(),
-                        source_path: src,
-                        shared_loader: false,
-                    }),
-                    None => missing.push(sidecar.to_string()),
-                }
-            } else if let Some(src) = find_artifact(&roots, game, "ark-stream.exe")? {
-                // Optional standalone origin helper for ASE if bundled.
-                out.push(ResolvedPayloadFile {
-                    dest_filename: "ark-stream.exe".to_string(),
+                    dest_filename: sym_bin.to_string(),
                     source_path: src,
                     shared_loader: false,
-                });
-            }
-
-            if let Some(sym_bin) = game.stream_symbols_bin_name() {
-                match find_artifact(&roots, game, sym_bin)? {
-                    Some(src) => out.push(ResolvedPayloadFile {
-                        dest_filename: sym_bin.to_string(),
-                        source_path: src,
-                        shared_loader: false,
-                    }),
-                    None => missing.push(sym_bin.to_string()),
-                }
+                }),
+                None => missing.push(sym_bin.to_string()),
             }
         }
     }
@@ -608,21 +450,9 @@ pub fn probe_payload_availability(game: Game, override_dir: Option<&Path>) -> Pa
         missing_perf.push(game.loader_dll_name().to_string());
         missing_stream.push(game.loader_dll_name().to_string());
     }
-    if game == Game::Ase {
-        if let Err(err) = find_signed_ase_payload_bundle(&roots) {
-            missing_perf.push(err.clone());
-            missing_stream.push(err);
-        }
-    }
-    if let Some(perf_dll) = game.perf_payload_dll_name() {
-        if find_artifact(&roots, game, perf_dll).ok().flatten().is_none() {
-            missing_perf.push(perf_dll.to_string());
-        }
-    }
-    if let Some(sidecar) = game.stream_sidecar_exe_name() {
-        if find_artifact(&roots, game, sidecar).ok().flatten().is_none() {
-            missing_stream.push(sidecar.to_string());
-        }
+    if let Err(err) = find_signed_ase_payload_bundle(&roots) {
+        missing_perf.push(err.clone());
+        missing_stream.push(err);
     }
     if let Some(sym_bin) = game.stream_symbols_bin_name() {
         if find_artifact(&roots, game, sym_bin).ok().flatten().is_none() {
@@ -630,23 +460,11 @@ pub fn probe_payload_availability(game: Game, override_dir: Option<&Path>) -> Pa
         }
     }
 
-    let vk_pipeline_ready = find_artifact(&roots, game, game.vk_pipeline_dll_name())
-        .ok()
-        .flatten()
-        .is_some();
-
-    let renderer_host_ready = match game.renderer_host_dll_name() {
-        Some(host_name) => find_artifact(&roots, game, host_name).ok().flatten().is_some(),
-        None => false,
-    };
-
     PayloadAvailability {
         perf_ready: missing_perf.is_empty(),
         stream_ready: missing_stream.is_empty(),
         missing_perf,
         missing_stream,
-        vk_pipeline_ready,
-        renderer_host_ready,
         search_roots: roots,
     }
 }

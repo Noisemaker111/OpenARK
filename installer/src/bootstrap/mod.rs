@@ -1,35 +1,19 @@
 // bootstrap.rs — `StreamBootstrap`: safe read-only selective core hydration from an existing local
-// Steam install into a separate runnable `<Game> (Stream)` folder (~0.64 GiB ASA / ~0.37 GiB ASE),
-// sidecar & virtual manifest staging, and post-install runnable readiness verification.
+// Steam install into a separate runnable `<Game> (Stream)` folder (~0.37 GiB ASE),
+// manifest staging, and post-install runnable readiness verification.
 //
 // Invariant: NEVER writes to, shrinks, moves, or deletes ANY file in the source Steam directory.
 
-use crate::game::{Game, RENDERER_HOST_DLL_NAME, STREAM_LAUNCHER_FILENAME};
-use crate::manifest::{sha256_bytes, sha256_file, StreamFileOrigin, StreamInstallReceipt, StreamManagedFile};
-use crate::payloads::verify_against_bundle_checksums;
+use crate::game::{Game, STREAM_LAUNCHER_FILENAME};
+use crate::manifest::{sha256_file, StreamFileOrigin, StreamInstallReceipt, StreamManagedFile};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 /// Virtual streaming manifest written into `<stream_dir>\ShooterGame\Binaries\Win64\`.
 pub const STREAM_MANIFEST_FILENAME: &str = "ark-stream-manifest.json";
-/// Local ASA streaming proxy default bind address (matches `client-stream` & `vucas_bridge.rs`).
-pub const ASA_DEFAULT_LISTEN_ADDR: &str = "127.0.0.1:18791";
-/// Relative path from `ShooterGame\Binaries\Win64` to `ShooterGame\Content\Paks`.
-pub const ASA_PAKS_REL_FROM_WIN64: &str = "../../Content/Paks";
-
-/// Canonical ASA sub-1 GiB virtualized containers (Tier B/C in `docs/ASA_SUB1GB_STREAMING.md`).
-/// `global.ucas` (4.64 MiB) is intentionally kept local on disk and NEVER virtualized.
-pub const ASA_DEFAULT_VIRTUAL_CONTAINERS: &[&str] = &[
-    "pakchunk0-Windows.ucas",
-    "pakchunk0optional-Windows.ucas",
-    "pakchunk98-Windows.ucas",
-    "pakchunk99-Windows.ucas",
-    "pakchunk0-Windows.pak",
-];
 
 /// Classification of a single file inside an existing local Steam ARK install.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,31 +67,31 @@ pub struct HydrationOutcome {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamReadinessReport {
     /// True ONLY when every required runtime binary, loader, config, manifest, launcher, and core
-    /// metadata check passes AND zero virtualized `.ucas`/`.pak`/`.pdb`/`.sm4` files leaked in.
+    /// metadata check passes AND zero streamed `.pak`/`.pdb`/`.sm4` files leaked in.
     pub runnable_ready: bool,
-    /// True when the core game binary (`ArkAscended.exe` / `ShooterGame.exe`) is present in `<stream_dir>`.
+    /// True when the core game binary (`ShooterGame.exe`) is present in `<stream_dir>`.
     pub core_hydrated: bool,
     /// Total tracked bytes on disk in `<stream_dir>` (hydrated core + staged payloads + configs).
     pub total_bytes: u64,
-    /// Bytes hydrated from the local Steam install (minimal non-`.ucas`/`.pak` core).
+    /// Bytes hydrated from the local Steam install (minimal non-`.pak` core).
     pub hydrated_core_bytes: u64,
     /// Count of hydrated core files tracked in `<stream_dir>`.
     pub hydrated_core_files: usize,
-    /// Bytes left untouched in the full Steam install (virtualized `.ucas`/`.pak`/assets + dead weight).
+    /// Bytes left untouched in the full Steam install (streamed `.pak`/assets + dead weight).
     pub skipped_source_bytes: u64,
-    /// Count of `.utoc` TOC index files present in `<stream_dir>\ShooterGame\Content\Paks\`.
+    /// Count of `.utoc` TOC index files present in `<stream_dir>\ShooterGame\Content\Paks\` (always 0 for ASE).
     pub utoc_files: usize,
-    /// Count of verified `.header-blocks.{json,bin}` sidecar files present in `<stream_dir>\ShooterGame\Content\Paks\`.
+    /// Count of staged sidecar files present in `<stream_dir>` (always 0 for ASE).
     pub sidecar_files: usize,
     /// Human-readable list of verified readiness items.
     pub checked_items: Vec<String>,
     /// Required files or invariants missing/violated that prevent Ready status.
     pub missing_items: Vec<String>,
-    /// Non-fatal informational warnings (e.g. optional header sidecars not found in source).
+    /// Non-fatal informational warnings.
     pub warnings: Vec<String>,
 }
 
-/// Compact player-friendly byte formatter (`0.64 GB`, `0.37 GB`, `48.6 MB`, `23.4 KB`, `512 B`).
+/// Compact player-friendly byte formatter (`0.37 GB`, `48.6 MB`, `23.4 KB`, `512 B`).
 pub fn format_compact_size(bytes: u64) -> String {
     const KIB: f64 = 1024.0;
     const MIB: f64 = 1024.0 * 1024.0;
@@ -204,73 +188,7 @@ fn copy_file_atomic_with_sha256(src: &Path, dest: &Path) -> Result<(String, u64)
     Ok((hex, total))
 }
 
-#[derive(Debug, Deserialize)]
-struct SidecarManifestVerify {
-    version: u32,
-    #[serde(default)]
-    entries: Vec<SidecarEntryVerify>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct SidecarEntryVerify {
-    block_idx: usize,
-    compressed_size: u32,
-    bin_offset: usize,
-    sha256: String,
-}
-
-fn verify_header_sidecar_pair(json_path: &Path) -> Result<usize, String> {
-    let raw =
-        fs::read_to_string(json_path).map_err(|e| format!("Failed reading sidecar {}: {e}", json_path.display()))?;
-    let manifest: SidecarManifestVerify =
-        serde_json::from_str(&raw).map_err(|e| format!("Invalid sidecar JSON {}: {e}", json_path.display()))?;
-    if manifest.version != 1 {
-        return Err(format!(
-            "Unsupported sidecar version {} in {}",
-            manifest.version,
-            json_path.display()
-        ));
-    }
-    let bin_path = json_path.with_extension("bin");
-    if !bin_path.is_file() {
-        return Err(format!("Missing paired sidecar binary {}", bin_path.display()));
-    }
-    let bin_bytes =
-        fs::read(&bin_path).map_err(|e| format!("Failed reading sidecar binary {}: {e}", bin_path.display()))?;
-    for ent in &manifest.entries {
-        let end = ent
-            .bin_offset
-            .checked_add(ent.compressed_size as usize)
-            .ok_or_else(|| {
-                format!(
-                    "Sidecar {} block {} offset overflow",
-                    json_path.display(),
-                    ent.block_idx
-                )
-            })?;
-        if end > bin_bytes.len() {
-            return Err(format!(
-                "Sidecar {} block {} exceeds .bin length ({} > {})",
-                json_path.display(),
-                ent.block_idx,
-                end,
-                bin_bytes.len()
-            ));
-        }
-        let actual_sha = sha256_bytes(&bin_bytes[ent.bin_offset..end]);
-        if !actual_sha.eq_ignore_ascii_case(ent.sha256.trim()) {
-            return Err(format!(
-                "Sidecar {} block {} SHA-256 mismatch",
-                json_path.display(),
-                ent.block_idx
-            ));
-        }
-    }
-    Ok(manifest.entries.len())
-}
-
-/// Separate-directory Tiny Install hydrator, sidecar/manifest stager, and readiness verifier.
+/// Separate-directory Tiny Install hydrator, manifest stager, and readiness verifier.
 pub struct StreamBootstrap;
 
 impl StreamBootstrap {
@@ -288,15 +206,8 @@ impl StreamBootstrap {
             source_steam_dir: source_steam_dir.to_path_buf(),
             ..HydrationPlan::default()
         };
-        let mut virtual_set: BTreeSet<String> = BTreeSet::new();
 
-        fn walk(
-            game: Game,
-            base: &Path,
-            dir: &Path,
-            plan: &mut HydrationPlan,
-            virtual_set: &mut BTreeSet<String>,
-        ) -> Result<(), String> {
+        fn walk(game: Game, base: &Path, dir: &Path, plan: &mut HydrationPlan) -> Result<(), String> {
             let rd = fs::read_dir(dir).map_err(|e| format!("Failed scanning {}: {e}", dir.display()))?;
             let mut entries: Vec<_> = rd.flatten().collect();
             entries.sort_by_key(|e| e.file_name());
@@ -320,23 +231,11 @@ impl StreamBootstrap {
                     if has_dir_prefix(&lower_dir, ".depotdownloader") {
                         continue;
                     }
-                    walk(game, base, &full, plan, virtual_set)?;
+                    walk(game, base, &full, plan)?;
                 } else if ft.is_file() {
                     let bytes = ent.metadata().map(|m| m.len()).unwrap_or(0);
                     match StreamBootstrap::classify_file(game, &rel) {
                         StreamCoreDecision::CopyCore => {
-                            let lower = rel.to_ascii_lowercase();
-                            if lower.starts_with("shootergame/content/paks/") {
-                                if let Some(fname) = Path::new(&rel).file_name().and_then(|n| n.to_str()) {
-                                    if lower.ends_with(".utoc") {
-                                        plan.utoc_files.push(fname.to_string());
-                                    } else if lower.ends_with(".header-blocks.json")
-                                        || lower.ends_with(".header-blocks.bin")
-                                    {
-                                        plan.sidecar_files.push(fname.to_string());
-                                    }
-                                }
-                            }
                             plan.core_bytes = plan.core_bytes.saturating_add(bytes);
                             plan.core_files.push(PlannedCoreFile {
                                 rel_path: rel,
@@ -347,16 +246,6 @@ impl StreamBootstrap {
                         StreamCoreDecision::StreamOnDemand => {
                             plan.skipped_streamable_files += 1;
                             plan.skipped_streamable_bytes = plan.skipped_streamable_bytes.saturating_add(bytes);
-                            if game == Game::Asa {
-                                let lower = rel.to_ascii_lowercase();
-                                if lower.starts_with("shootergame/content/paks/")
-                                    && (lower.ends_with(".ucas") || lower.ends_with(".pak"))
-                                {
-                                    if let Some(fname) = Path::new(&rel).file_name().and_then(|n| n.to_str()) {
-                                        virtual_set.insert(fname.to_string());
-                                    }
-                                }
-                            }
                         }
                         StreamCoreDecision::SkipExcluded => {
                             let lower = rel.to_ascii_lowercase();
@@ -371,23 +260,8 @@ impl StreamBootstrap {
             Ok(())
         }
 
-        walk(game, source_steam_dir, source_steam_dir, &mut plan, &mut virtual_set)?;
+        walk(game, source_steam_dir, source_steam_dir, &mut plan)?;
         plan.core_files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
-        plan.utoc_files.sort();
-        plan.sidecar_files.sort();
-
-        if game == Game::Asa {
-            let mut containers: Vec<String> = ASA_DEFAULT_VIRTUAL_CONTAINERS
-                .iter()
-                .map(|s| (*s).to_string())
-                .collect();
-            for discovered in virtual_set {
-                if !containers.iter().any(|c| c.eq_ignore_ascii_case(&discovered)) {
-                    containers.push(discovered);
-                }
-            }
-            plan.virtualized_containers = containers;
-        }
 
         Ok(plan)
     }
@@ -462,85 +336,6 @@ impl StreamBootstrap {
         })
     }
 
-    /// Stage any optional verified ASA `.header-blocks.{json,bin}` sidecars found inside
-    /// `payload_roots` (`asa/sidecars/`, `asa/`, `sidecars/`) into `<stream_root>/ShooterGame/Content/Paks/`.
-    pub fn stage_bundle_sidecars(
-        game: Game,
-        payload_roots: &[PathBuf],
-        stream_root: &Path,
-        receipt: &mut StreamInstallReceipt,
-    ) -> Result<(Vec<String>, Vec<String>), String> {
-        if game != Game::Asa {
-            return Ok((Vec::new(), Vec::new()));
-        }
-
-        let mut files_written = Vec::new();
-        let mut staged_names: BTreeSet<String> = BTreeSet::new();
-        let subdirs = ["asa/sidecars", "asa", "sidecars"];
-
-        for root in payload_roots {
-            for sub in subdirs {
-                let dir = root.join(sub);
-                if !dir.is_dir() {
-                    continue;
-                }
-                let Ok(rd) = fs::read_dir(&dir) else {
-                    continue;
-                };
-                let mut entries: Vec<_> = rd.flatten().collect();
-                entries.sort_by_key(|e| e.file_name());
-                for ent in entries {
-                    let path = ent.path();
-                    if !path.is_file() {
-                        continue;
-                    }
-                    let name = ent.file_name().to_string_lossy().into_owned();
-                    let lower = name.to_ascii_lowercase();
-                    if !(lower.ends_with(".header-blocks.json") || lower.ends_with(".header-blocks.bin")) {
-                        continue;
-                    }
-                    verify_against_bundle_checksums(root, &path)?;
-                    let rel_in_stream = format!("ShooterGame/Content/Paks/{name}");
-                    let key = StreamInstallReceipt::file_key(&rel_in_stream);
-                    let safe_rel = validate_safe_rel(&rel_in_stream)?;
-                    let dest = stream_root.join(&safe_rel);
-                    let (src_sha, src_len) = sha256_file(&path)?;
-
-                    let needs_write = match sha256_file(&dest) {
-                        Ok((cur_sha, _)) => cur_sha != src_sha,
-                        Err(_) => true,
-                    };
-                    if needs_write {
-                        let (written_sha, written_len) = copy_file_atomic_with_sha256(&path, &dest)?;
-                        receipt.files.insert(
-                            key,
-                            StreamManagedFile {
-                                rel_path: rel_in_stream.clone(),
-                                sha256: written_sha,
-                                bytes: written_len,
-                                origin: StreamFileOrigin::StagedPayload,
-                            },
-                        );
-                        files_written.push(rel_in_stream);
-                    } else if !receipt.files.contains_key(&key) {
-                        receipt.files.insert(
-                            key,
-                            StreamManagedFile {
-                                rel_path: rel_in_stream,
-                                sha256: src_sha,
-                                bytes: src_len,
-                                origin: StreamFileOrigin::StagedPayload,
-                            },
-                        );
-                    }
-                    staged_names.insert(name);
-                }
-            }
-        }
-
-        Ok((files_written, staged_names.into_iter().collect()))
-    }
-
     /// Generate the deterministic `ark-stream-manifest.json` describing the separate Tiny Install
     /// core hydration, virtual containers, TOCs/sidecars, and readiness state.
     #[allow(clippy::too_many_arguments)]
@@ -580,7 +375,7 @@ impl StreamBootstrap {
         format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes()
     }
 
-    /// Post-install readiness check verifying every required runtime binary, loader, sidecar,
+    /// Post-install readiness check verifying every required runtime binary, loader,
     /// config, manifest, launcher, and zero-leakage invariant inside `<stream_root>`.
     pub fn verify_readiness(
         game: Game,
@@ -590,7 +385,7 @@ impl StreamBootstrap {
         let win64 = game.win64_dir(stream_root);
         let mut checked_items = Vec::new();
         let mut missing_items = Vec::new();
-        let mut warnings = Vec::new();
+        let warnings: Vec<String> = Vec::new();
 
         let check_non_empty = |rel: &str, path: &Path, checked: &mut Vec<String>, missing: &mut Vec<String>| -> bool {
             match fs::metadata(path) {
@@ -614,7 +409,7 @@ impl StreamBootstrap {
             &mut missing_items,
         );
 
-        // 2. Proxy loader DLL (`VERSION.dll` for ASA, `d3d11.dll` for ASE)
+        // 2. Proxy loader DLL (`d3d11.dll`)
         let loader_rel = format!("ShooterGame/Binaries/Win64/{}", game.loader_dll_name());
         check_non_empty(
             &loader_rel,
@@ -623,115 +418,39 @@ impl StreamBootstrap {
             &mut missing_items,
         );
 
-        // 2b. The ASA Perf renderer host must NEVER leak into a Tiny Install (perf hooks off).
-        if win64.join(RENDERER_HOST_DLL_NAME).exists() {
-            missing_items.push(format!(
-                "Unexpected renderer host inside Tiny Install: ShooterGame/Binaries/Win64/{RENDERER_HOST_DLL_NAME}"
-            ));
-        }
+        // 3. ASE streaming runtime binaries & metadata
+        let utoc_files = 0usize;
+        let sidecar_files = 0usize;
 
-        // 3. Game-specific streaming runtime binaries & metadata
-        let mut utoc_files = 0usize;
-        let mut sidecar_files = 0usize;
+        {
+            check_non_empty(
+                "ShooterGame/Binaries/Win64/ark_symbols.bin",
+                &win64.join("ark_symbols.bin"),
+                &mut checked_items,
+                &mut missing_items,
+            );
 
-        match game {
-            Game::Asa => {
-                check_non_empty(
-                    "ShooterGame/Binaries/Win64/asa-client-stream.exe",
-                    &win64.join("asa-client-stream.exe"),
-                    &mut checked_items,
-                    &mut missing_items,
-                );
-
-                // Inspect `ShooterGame/Content/Paks/` for required `.utoc` TOCs, sidecar integrity,
-                // and ZERO leakage of multi-GiB `.pak` or virtualized `.ucas` containers.
-                let paks_dir = stream_root.join("ShooterGame").join("Content").join("Paks");
-                let mut sidecar_jsons = Vec::new();
-                let mut leaked_containers = Vec::new();
-                if let Ok(rd) = fs::read_dir(&paks_dir) {
-                    let mut entries: Vec<_> = rd.flatten().collect();
-                    entries.sort_by_key(|e| e.file_name());
-                    for ent in entries {
-                        let p = ent.path();
-                        if !p.is_file() {
-                            continue;
-                        }
-                        let name = ent.file_name().to_string_lossy().into_owned();
-                        let lower = name.to_ascii_lowercase();
-                        let len = ent.metadata().map(|m| m.len()).unwrap_or(0);
-                        if lower.ends_with(".utoc") && len > 0 {
-                            utoc_files += 1;
-                        } else if lower.ends_with(".header-blocks.json") {
-                            sidecar_files += 1;
-                            sidecar_jsons.push(p);
-                        } else if lower.ends_with(".header-blocks.bin") && len > 0 {
-                            sidecar_files += 1;
-                        } else if lower.ends_with(".pak") || (lower.ends_with(".ucas") && lower != "global.ucas") {
-                            leaked_containers.push(name);
-                        }
-                    }
-                }
-                if utoc_files > 0 {
-                    checked_items.push(format!("ShooterGame/Content/Paks/*.utoc ({utoc_files})"));
-                } else {
-                    missing_items.push("ShooterGame/Content/Paks/*.utoc".to_string());
-                }
-                for leaked in leaked_containers {
-                    missing_items.push(format!(
-                        "Unexpected virtualized container copied locally: ShooterGame/Content/Paks/{leaked}"
-                    ));
-                }
-                for sj in &sidecar_jsons {
-                    match verify_header_sidecar_pair(sj) {
-                        Ok(blocks) => {
-                            let fname = sj
-                                .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
-                            checked_items.push(format!("ShooterGame/Content/Paks/{fname} ({blocks} verified blocks)"));
-                        }
-                        Err(err) => missing_items.push(err),
-                    }
-                }
-                if sidecar_jsons.is_empty() && utoc_files > 0 {
-                    warnings.push(
-                        "No .header-blocks.{json,bin} sidecars staged yet (optional when serving stock Depot .ucas)."
-                            .to_string(),
-                    );
-                }
+            // Ensure no excluded heavy assets (`.pdb`, `.sm4`, `.pak`, `SeekFreeContent/`) leaked into `<stream_dir>`.
+            if stream_root.join("ShooterGame").join("SeekFreeContent").exists() {
+                missing_items.push("Unexpected ShooterGame/SeekFreeContent directory inside Tiny Install".to_string());
             }
-            Game::Ase => {
-                check_non_empty(
-                    "ShooterGame/Binaries/Win64/ark_symbols.bin",
-                    &win64.join("ark_symbols.bin"),
-                    &mut checked_items,
-                    &mut missing_items,
-                );
-
-                // Ensure no excluded heavy assets (`.pdb`, `.sm4`, `.pak`, `SeekFreeContent/`) leaked into `<stream_dir>`.
-                if stream_root.join("ShooterGame").join("SeekFreeContent").exists() {
-                    missing_items
-                        .push("Unexpected ShooterGame/SeekFreeContent directory inside Tiny Install".to_string());
-                }
-                if win64.join("ShooterGame.pdb").exists() {
-                    missing_items.push(
-                        "Unexpected ShooterGame.pdb inside Tiny Install (replaced by ark_symbols.bin)".to_string(),
-                    );
-                }
-                let paks_dir = stream_root.join("ShooterGame").join("Content").join("Paks");
-                if let Ok(rd) = fs::read_dir(&paks_dir) {
-                    for ent in rd.flatten() {
-                        if ent
-                            .path()
-                            .extension()
-                            .and_then(|e| e.to_str())
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("pak"))
-                        {
-                            missing_items.push(format!(
-                                "Unexpected .pak inside ASE Tiny Install: {}",
-                                ent.file_name().to_string_lossy()
-                            ));
-                        }
+            if win64.join("ShooterGame.pdb").exists() {
+                missing_items
+                    .push("Unexpected ShooterGame.pdb inside Tiny Install (replaced by ark_symbols.bin)".to_string());
+            }
+            let paks_dir = stream_root.join("ShooterGame").join("Content").join("Paks");
+            if let Ok(rd) = fs::read_dir(&paks_dir) {
+                for ent in rd.flatten() {
+                    if ent
+                        .path()
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("pak"))
+                    {
+                        missing_items.push(format!(
+                            "Unexpected .pak inside ASE Tiny Install: {}",
+                            ent.file_name().to_string_lossy()
+                        ));
                     }
                 }
             }
@@ -751,8 +470,7 @@ impl StreamBootstrap {
                         && v["separate_install"] == true
                         && v["origin_url"]
                             .as_str()
-                            .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"))
-                        && (game != Game::Asa || v["virtual_containers"].as_array().is_some_and(|a| !a.is_empty()));
+                            .is_some_and(|u| u.starts_with("http://") || u.starts_with("https://"));
                     if !ok {
                         missing_items.push(format!("{cfg_rel} failed required field check"));
                     }
@@ -783,14 +501,7 @@ impl StreamBootstrap {
             &mut missing_items,
         ) {
             if let Ok(raw) = fs::read_to_string(&launcher_path) {
-                let expected_ok = match game {
-                    Game::Asa => {
-                        raw.contains("asa-client-stream.exe")
-                            && raw.contains("--from-config")
-                            && raw.contains("ArkAscended.exe")
-                    }
-                    Game::Ase => raw.contains("ShooterGame.exe") && raw.contains("-arkstream="),
-                };
+                let expected_ok = raw.contains("ShooterGame.exe") && raw.contains("-arkstream=");
                 if !expected_ok {
                     missing_items.push(format!("{STREAM_LAUNCHER_FILENAME} missing required launch commands"));
                 }

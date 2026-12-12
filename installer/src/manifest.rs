@@ -32,15 +32,6 @@ pub struct ModuleState {
     pub installed_unix_secs: u64,
     pub version: String,
     pub launch_flags: Vec<String>,
-    /// ASA-only opt-in real-shader Vulkan cutover recorded at install time (safe mode = `false`).
-    #[serde(default)]
-    pub real_shader_cutover: bool,
-    /// Alias of `real_shader_cutover` recorded for `--cutover` installs (older receipts default `false`).
-    #[serde(default)]
-    pub cutover: bool,
-    /// `ark_renderer_host.dll` when the Rust renderer host was staged for ASA Perf.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub renderer_host_dll: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_origin_url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -192,7 +183,7 @@ pub enum StreamFileOrigin {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StreamManagedFile {
     /// Path relative to the separate stream install root (forward slashes, e.g.
-    /// `Launch ARK (Stream).cmd` or `ShooterGame/Binaries/Win64/VERSION.dll`).
+    /// `Launch ARK (Stream).cmd` or `ShooterGame/Binaries/Win64/d3d11.dll`).
     pub rel_path: String,
     pub sha256: String,
     pub bytes: u64,
@@ -326,7 +317,7 @@ pub fn sha256_bytes(bytes: &[u8]) -> String {
 }
 
 /// Compute lowercase hex SHA-256 and byte length of a file on disk using streaming 64 KiB reads
-/// so large runtime binaries (e.g. 245 MiB `ArkAscended.exe`) never allocate a whole-file buffer.
+/// so large runtime binaries (e.g. `ShooterGame.exe`) never allocate a whole-file buffer.
 pub fn sha256_file(path: &Path) -> Result<(String, u64), String> {
     let mut file = File::open(path).map_err(|e| format!("Failed opening {} for SHA-256: {e}", path.display()))?;
     let mut hasher = Sha256::new();

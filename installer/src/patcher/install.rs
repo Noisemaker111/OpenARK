@@ -137,42 +137,7 @@ fn prune_empty_parent_dirs(boundary_root: &Path, removed_file: &Path) {
     }
 }
 
-fn generate_perf_config_json(
-    game: Game,
-    real_shader_cutover: bool,
-    vk_pipeline_staged: bool,
-    renderer_host_staged: bool,
-) -> Vec<u8> {
-    let cutover = real_shader_cutover;
-    let cutover_env: Option<&str> = if cutover {
-        Some("ASA_REAL_SHADER_CUTOVER=1")
-    } else {
-        None
-    };
-    let rust_renderer_env: Option<String> = if cutover {
-        Some(format!("{RUST_RENDERER_ENV_VAR}=1"))
-    } else {
-        None
-    };
-    let rust_renderer_cutover_env: Option<String> = if cutover {
-        Some(format!("{RUST_RENDERER_CUTOVER_ENV_VAR}=1"))
-    } else {
-        None
-    };
-    let vk_pipeline_dll: Option<&str> = if vk_pipeline_staged {
-        Some(game.vk_pipeline_dll_name())
-    } else {
-        None
-    };
-    // Cutover installs record the clean-sheet Rust renderer identity exactly; safe mode
-    // keeps the historical renderer label so existing installs/tests stay compatible.
-    let (renderer, renderer_host_dll): (&str, Option<&str>) = if cutover {
-        (RENDERER_ID, Some(RENDERER_HOST_DLL_NAME))
-    } else if renderer_host_staged {
-        ("vulkan-1.3-real-shader", Some(RENDERER_HOST_DLL_NAME))
-    } else {
-        ("vulkan-1.3-real-shader", None)
-    };
+fn generate_perf_config_json(game: Game) -> Vec<u8> {
     let doc = serde_json::json!({
         "schema_version": 1,
         "product": "client-perf",
@@ -181,106 +146,32 @@ fn generate_perf_config_json(
         "version": PATCHER_VERSION,
         "perf_hooks": true,
         "hot_reload": true,
-        "renderer": renderer,
-        "renderer_host_dll": renderer_host_dll,
-        "cutover": cutover,
-        "rust_renderer_env": rust_renderer_env,
-        "rust_renderer_cutover_env": rust_renderer_cutover_env,
-        "vk_pipeline_dll": vk_pipeline_dll,
-        "real_shader_cutover": cutover,
-        "real_shader_cutover_env": cutover_env,
     });
     format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes()
 }
 
-fn generate_stream_config_json(
-    game: Game,
-    origin_url: &str,
-    cache_mb: u32,
-    ram_mb: u32,
-    virtual_containers: &[String],
-) -> Vec<u8> {
-    let doc = match game {
-        Game::Asa => {
-            let containers: Vec<String> = if virtual_containers.is_empty() {
-                ASA_DEFAULT_VIRTUAL_CONTAINERS
-                    .iter()
-                    .map(|s| (*s).to_string())
-                    .collect()
-            } else {
-                virtual_containers.to_vec()
-            };
-            serde_json::json!({
-                "schema_version": 1,
-                "product": "live-stream",
-                "game": game.short_id(),
-                "managed_by": "ark-patcher",
-                "version": PATCHER_VERSION,
-                "install_mode": "separate",
-                "separate_install": true,
-                "stream_enabled": true,
-                "perf_hooks_enabled": false,
-                "origin_url": origin_url,
-                "listen_addr": ASA_DEFAULT_LISTEN_ADDR,
-                "cache_mb": cache_mb,
-                "ram_mb": ram_mb,
-                "paks_dir": ASA_PAKS_REL_FROM_WIN64,
-                "sidecar_dir": ASA_PAKS_REL_FROM_WIN64,
-                "virtual_container": "pakchunk99-Windows.ucas",
-                "virtual_containers": containers,
-            })
-        }
-        Game::Ase => serde_json::json!({
-            "schema_version": 1,
-            "product": "live-stream",
-            "game": game.short_id(),
-            "managed_by": "ark-patcher",
-            "version": PATCHER_VERSION,
-            "install_mode": "separate",
-            "separate_install": true,
-            "stream_enabled": true,
-            "perf_hooks_enabled": false,
-            "origin_url": origin_url,
-            "cache_mb": cache_mb,
-            "ram_mb": ram_mb,
-            "symbols_file": "ark_symbols.bin",
-            "virtual_container": "vfs-stream",
-        }),
-    };
+fn generate_stream_config_json(game: Game, origin_url: &str, cache_mb: u32, ram_mb: u32) -> Vec<u8> {
+    let doc = serde_json::json!({
+        "schema_version": 1,
+        "product": "live-stream",
+        "game": game.short_id(),
+        "managed_by": "ark-patcher",
+        "version": PATCHER_VERSION,
+        "install_mode": "separate",
+        "separate_install": true,
+        "stream_enabled": true,
+        "perf_hooks_enabled": false,
+        "origin_url": origin_url,
+        "cache_mb": cache_mb,
+        "ram_mb": ram_mb,
+        "symbols_file": "ark_symbols.bin",
+        "virtual_container": "vfs-stream",
+    });
     format!("{}\n", serde_json::to_string_pretty(&doc).unwrap()).into_bytes()
 }
 
-fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
-    let body = match game {
-        Game::Asa => format!(
-            "@echo off\r\n\
-             setlocal\r\n\
-             cd /d \"%~dp0\"\r\n\
-             set \"WIN64=%~dp0ShooterGame\\Binaries\\Win64\"\r\n\
-             set \"CFG=%WIN64%\\{STREAM_CONFIG_FILENAME}\"\r\n\
-             \r\n\
-             if not exist \"%WIN64%\\asa-client-stream.exe\" (\r\n\
-             \techo ARK: Survival Ascended ^(Stream^) runtime is missing. Re-install Tiny Install in ARK Patcher.\r\n\
-             \tpause\r\n\
-             \texit /b 1\r\n\
-             )\r\n\
-             if not exist \"%CFG%\" (\r\n\
-             \techo ARK: Survival Ascended ^(Stream^) config is missing. Re-install Tiny Install in ARK Patcher.\r\n\
-             \tpause\r\n\
-             \texit /b 1\r\n\
-             )\r\n\
-             \r\n\
-             start \"\" /B \"%WIN64%\\asa-client-stream.exe\" --from-config \"%CFG%\"\r\n\
-             \r\n\
-             if exist \"%WIN64%\\ArkAscended.exe\" (\r\n\
-             \t\"%WIN64%\\ArkAscended.exe\" -NoBattlEye -NoHangDetection -arkstream %*\r\n\
-             ) else (\r\n\
-             \techo ARK: Survival Ascended ^(Stream^) proxy started from \"%~dp0\".\r\n\
-             \techo Locate your Steam ASA folder in ARK Patcher and re-install Tiny Install to hydrate ArkAscended.exe.\r\n\
-             \tpause\r\n\
-             )\r\n"
-        ),
-        Game::Ase => format!(
+fn generate_stream_launcher_cmd(_game: Game, origin_url: &str) -> Vec<u8> {
+    let body = format!(
             "@echo off\r\n\
              setlocal\r\n\
              cd /d \"%~dp0\"\r\n\
@@ -308,8 +199,7 @@ fn generate_stream_launcher_cmd(game: Game, origin_url: &str) -> Vec<u8> {
              \techo Locate your Steam ASE folder in ARK Patcher and re-install Tiny Install to hydrate ShooterGame.exe.\r\n\
              \tpause\r\n\
              )\r\n"
-        ),
-    };
+    );
     body.into_bytes()
 }
 
@@ -324,20 +214,6 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
 
     let wants_perf = modules.contains(&PatchModule::Perf);
     let wants_stream = modules.contains(&PatchModule::Stream);
-
-    // Real-shader cutover opt-in is ASA Performance-only and off by default (safe mode).
-    // Fail closed before writing anything when misused, so a stray toggle never no-ops silently.
-    let cutover_requested = cfg.cutover_enabled();
-    if cutover_requested && !wants_perf {
-        return Err("--cutover requires --perf (Tiny Install keeps perf hooks off).".into());
-    }
-    if cutover_requested && !game.supports_cutover() {
-        return Err(format!(
-            "--cutover is only supported for ASA right now; {} stages the Vulkan pipeline DLL optionally without it.",
-            game.display_name()
-        ));
-    }
-    let real_shader_cutover = cutover_requested && wants_perf && game.supports_real_shader_cutover();
 
     let steam_root = resolve_steam_root(cfg.steam_root_override.as_deref());
     let (game_dir_opt, _) = resolve_game_dir(cfg, game);
@@ -370,14 +246,10 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
     };
 
     let perf_payloads = if wants_perf {
-        Some(resolve_module_payloads_with_cutover_options(
+        Some(resolve_module_payloads(
             game,
             PatchModule::Perf,
             cfg.payload_dir_override.as_deref(),
-            ModulePayloadOptions {
-                require_vk_pipeline: real_shader_cutover,
-                require_renderer_host: real_shader_cutover,
-            },
         )?)
     } else {
         None
@@ -414,23 +286,13 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
 
         let mut staged_ase_payload_ver: Option<u64> = None;
         let mut staged_ase_state_json = false;
-        let mut staged_vk_pipeline = false;
-        let mut staged_renderer_host = false;
 
         for p in payloads {
-            if p.dest_filename.eq_ignore_ascii_case(game.vk_pipeline_dll_name()) {
-                staged_vk_pipeline = true;
-            }
-            if p.dest_filename.eq_ignore_ascii_case(RENDERER_HOST_DLL_NAME) {
-                staged_renderer_host = true;
-            }
-            if game == Game::Ase {
-                if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
-                    if let Some(v) = parse_signed_payload_version(fname, ".dll") {
-                        staged_ase_payload_ver = Some(v);
-                    } else if fname.eq_ignore_ascii_case("state.json") {
-                        staged_ase_state_json = true;
-                    }
+            if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
+                if let Some(v) = parse_signed_payload_version(fname, ".dll") {
+                    staged_ase_payload_ver = Some(v);
+                } else if fname.eq_ignore_ascii_case("state.json") {
+                    staged_ase_state_json = true;
                 }
             }
             let bytes = fs::read(&p.source_path)
@@ -440,7 +302,7 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
             }
         }
 
-        if game == Game::Ase && !staged_ase_state_json {
+        if !staged_ase_state_json {
             if let Some(ver) = staged_ase_payload_ver {
                 let state_rel = "ark-payload/state.json";
                 let state_bytes = generate_ase_loader_state_json(ver);
@@ -450,7 +312,7 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
             }
         }
 
-        let cfg_bytes = generate_perf_config_json(game, real_shader_cutover, staged_vk_pipeline, staged_renderer_host);
+        let cfg_bytes = generate_perf_config_json(game);
         if install_managed_bytes(
             &mut receipt,
             &win64,
@@ -465,9 +327,6 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
             installed_unix_secs: now,
             version: PATCHER_VERSION.to_string(),
             launch_flags: game.launch_flags_for(PatchModule::Perf, None),
-            real_shader_cutover,
-            cutover: real_shader_cutover,
-            renderer_host_dll: staged_renderer_host.then(|| RENDERER_HOST_DLL_NAME.to_string()),
             stream_origin_url: None,
             stream_cache_mb: None,
             stream_ram_mb: None,
@@ -504,55 +363,31 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
         s_receipt.launcher_rel_path = STREAM_LAUNCHER_FILENAME.to_string();
 
         let stage_res = (|| -> Result<(), String> {
-            // 2a. Hydrate ONLY the minimal ~0.64 GiB ASA / ~0.37 GiB ASE core non-.ucas/.pak files
+            // 2a. Hydrate ONLY the minimal ~0.37 GiB ASE core non-.pak files
             //     from the existing local Steam install via safe read-only copy (Steam stays 100% untouched).
-            let mut virtual_containers: Vec<String> = if game == Game::Asa {
-                ASA_DEFAULT_VIRTUAL_CONTAINERS
-                    .iter()
-                    .map(|s| (*s).to_string())
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            let virtual_containers: Vec<String> = Vec::new();
             let mut utoc_files = Vec::new();
             let mut sidecar_files = Vec::new();
 
             if let Some(plan) = &hydration_plan {
                 let outcome = StreamBootstrap::hydrate_from_plan(plan, sdir, &mut s_receipt)?;
                 files_written.extend(outcome.files_written);
-                if !outcome.virtualized_containers.is_empty() {
-                    virtual_containers = outcome.virtualized_containers;
-                }
                 utoc_files = outcome.utoc_files;
                 sidecar_files = outcome.sidecar_files;
             }
 
-            // 2b. Stage any optional verified ASA `.header-blocks.{json,bin}` sidecars from payload roots.
-            let payload_roots = payload_search_roots(cfg.payload_dir_override.as_deref());
-            let (sidecar_written, bundle_sidecars) =
-                StreamBootstrap::stage_bundle_sidecars(game, &payload_roots, sdir, &mut s_receipt)?;
-            files_written.extend(sidecar_written);
-            for sc in bundle_sidecars {
-                if !sidecar_files.iter().any(|s| s.eq_ignore_ascii_case(&sc)) {
-                    sidecar_files.push(sc);
-                }
-            }
-            sidecar_files.sort();
-
-            // 2c. Stage verified streaming runtime payloads (`VERSION.dll` + `asa-client-stream.exe`
-            //     for ASA; `d3d11.dll` + signed `ark-payload/` + `ark_symbols.bin` for ASE).
+            // 2b. Stage verified streaming runtime payloads (`d3d11.dll` + signed
+            //     `ark-payload/` + `ark_symbols.bin`).
             let win64_prefix = "ShooterGame/Binaries/Win64";
             let mut staged_ase_payload_ver: Option<u64> = None;
             let mut staged_ase_state_json = false;
 
             for p in payloads {
-                if game == Game::Ase {
-                    if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
-                        if let Some(v) = parse_signed_payload_version(fname, ".dll") {
-                            staged_ase_payload_ver = Some(v);
-                        } else if fname.eq_ignore_ascii_case("state.json") {
-                            staged_ase_state_json = true;
-                        }
+                if let Some(fname) = p.dest_filename.strip_prefix("ark-payload/") {
+                    if let Some(v) = parse_signed_payload_version(fname, ".dll") {
+                        staged_ase_payload_ver = Some(v);
+                    } else if fname.eq_ignore_ascii_case("state.json") {
+                        staged_ase_state_json = true;
                     }
                 }
                 let bytes = fs::read(&p.source_path)
@@ -569,7 +404,7 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                 }
             }
 
-            if game == Game::Ase && !staged_ase_state_json {
+            if !staged_ase_state_json {
                 if let Some(ver) = staged_ase_payload_ver {
                     let state_rel = format!("{win64_prefix}/ark-payload/state.json");
                     let state_bytes = generate_ase_loader_state_json(ver);
@@ -585,9 +420,9 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
                 }
             }
 
-            // 2d. Stage `ark-stream.json` + `Launch ARK (Stream).cmd` + `ark-stream-manifest.json`
+            // 2c. Stage `ark-stream.json` + `Launch ARK (Stream).cmd` + `ark-stream-manifest.json`
             let cfg_rel = format!("{win64_prefix}/{STREAM_CONFIG_FILENAME}");
-            let cfg_bytes = generate_stream_config_json(game, &origin_url, cache_mb, ram_mb, &virtual_containers);
+            let cfg_bytes = generate_stream_config_json(game, &origin_url, cache_mb, ram_mb);
             if install_stream_bytes(
                 &mut s_receipt,
                 sdir,
@@ -719,18 +554,6 @@ pub fn install_modules(cfg: &PatcherConfig, game: Game, modules: &[PatchModule])
         steam_running_warning,
         perf_installed: final_perf,
         stream_installed: final_stream,
-        real_shader_cutover: real_shader_cutover && final_perf,
-        cutover: real_shader_cutover && final_perf,
-        renderer_host_dll: if final_perf
-            && game.renderer_host_dll_name().is_some_and(|name| {
-                game_dir_opt
-                    .as_deref()
-                    .is_some_and(|d| game.win64_dir(d).join(name).is_file())
-            }) {
-            Some(RENDERER_HOST_DLL_NAME.to_string())
-        } else {
-            None
-        },
         stream_dir,
         stream_launcher_path,
         stream_readiness,
@@ -908,9 +731,6 @@ pub fn uninstall_modules(
         steam_running_warning,
         perf_installed: final_perf,
         stream_installed: final_stream,
-        real_shader_cutover: false,
-        cutover: false,
-        renderer_host_dll: None,
         stream_dir: stream_dir_opt,
         stream_launcher_path,
         stream_readiness,

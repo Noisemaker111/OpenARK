@@ -80,7 +80,7 @@ pub fn inspect_status(cfg: &PatcherConfig, game: Game) -> GameStatus {
                     if !full.exists() {
                         integrity_warnings.push(format!("Missing stream file: {}", rec.rel_path));
                     } else if rec.origin == StreamFileOrigin::HydratedCore {
-                        // Fast metadata check for hydrated core files (up to ~640 MiB) so UI status stays <5 ms.
+                        // Fast metadata check for hydrated core files (up to ~370 MiB) so UI status stays <5 ms.
                         if let Ok(meta) = fs::metadata(&full) {
                             if meta.len() != rec.bytes {
                                 integrity_warnings.push(format!("Modified stream file on disk: {}", rec.rel_path));

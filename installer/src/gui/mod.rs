@@ -61,7 +61,6 @@ const FOOTER_H: i32 = BASE_H - HEADER_H - ROW_H * 2; // 48 px
 
 // Color palette — Crisp White + Signal Orange (aligned with ui-review)
 const BG_WHITE: u32 = 0xFFFF_FFFF;
-const BG_SURFACE: u32 = 0xFFF2_F4F7;
 const BG_FOOTER: u32 = 0xFFF9_FAFB;
 const BG_ROW_ACTIVE: u32 = 0xFFF4_FBF6;
 const BG_WARN: u32 = 0xFFFF_FBEB;
@@ -88,14 +87,11 @@ const INK_WARN: u32 = 0xFFB4_5309;
 const INK_DANGER: u32 = 0xFFB4_2318;
 const INK_DANGER_PRESSED: u32 = 0xFF91_2018;
 
-const BG_NEUTRAL_HOVER: u32 = 0xFFE4_E7EC;
 const BG_DANGER_HOVER: u32 = 0xFFFE_F2F2;
 const BG_DANGER_PRESSED: u32 = 0xFFFE_E4E2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ControlId {
-    TabAsa,
-    TabAse,
     BrowseFolder,
     BrowseStreamFolder,
     PerfAction,
@@ -130,14 +126,13 @@ enum FooterKind {
 struct AppState {
     game: Game,
     steam_root_override: Option<PathBuf>,
-    game_dir_overrides: [Option<PathBuf>; 2],
-    stream_dir_overrides: [Option<PathBuf>; 2],
+    game_dir_override: Option<PathBuf>,
+    stream_dir_override: Option<PathBuf>,
     payload_dir_override: Option<PathBuf>,
     stream_origin_url: Option<String>,
     steam_running_override: Option<bool>,
-    real_shader_cutover: bool,
     status: GameStatus,
-    needs_steam_restart: [bool; 2],
+    needs_steam_restart: bool,
     busy_message: Option<String>,
     error_message: Option<String>,
     hovered: Option<ControlId>,
@@ -150,25 +145,16 @@ struct AppState {
 
 impl AppState {
     fn new(args: GuiLaunchArgs) -> Self {
-        let mut overrides = [None, None];
-        if let Some(dir) = args.game_dir {
-            overrides[game_idx(args.initial_game)] = Some(dir);
-        }
-        let mut stream_overrides = [None, None];
-        if let Some(dir) = args.stream_dir {
-            stream_overrides[game_idx(args.initial_game)] = Some(dir);
-        }
         let mut state = Self {
             game: args.initial_game,
             steam_root_override: args.steam_root,
-            game_dir_overrides: overrides,
-            stream_dir_overrides: stream_overrides,
+            game_dir_override: args.game_dir,
+            stream_dir_override: args.stream_dir,
             payload_dir_override: args.payload_dir,
             stream_origin_url: args.stream_origin_url,
             steam_running_override: args.steam_running_override,
-            real_shader_cutover: args.real_shader_cutover || args.cutover,
             status: inspect_status(&PatcherConfig::default(), args.initial_game),
-            needs_steam_restart: [false, false],
+            needs_steam_restart: false,
             busy_message: None,
             error_message: None,
             hovered: None,
@@ -185,29 +171,19 @@ impl AppState {
     fn current_config(&self) -> PatcherConfig {
         PatcherConfig {
             steam_root_override: self.steam_root_override.clone(),
-            game_dir_override: self.game_dir_overrides[game_idx(self.game)].clone(),
-            stream_dir_override: self.stream_dir_overrides[game_idx(self.game)].clone(),
+            game_dir_override: self.game_dir_override.clone(),
+            stream_dir_override: self.stream_dir_override.clone(),
             payload_dir_override: self.payload_dir_override.clone(),
             stream_origin_url: self.stream_origin_url.clone(),
             cache_mb: None,
             ram_mb: None,
             steam_running_override: self.steam_running_override,
-            real_shader_cutover: self.real_shader_cutover,
-            cutover: self.real_shader_cutover,
         }
     }
 
     fn refresh(&mut self) {
         let cfg = self.current_config();
         self.status = inspect_status(&cfg, self.game);
-    }
-
-    fn switch_game(&mut self, game: Game) {
-        if self.game != game {
-            self.game = game;
-            self.error_message = None;
-            self.refresh();
-        }
     }
 
     fn toggle_module(&mut self, module: PatchModule) {
@@ -221,11 +197,10 @@ impl AppState {
         } else {
             install_modules(&cfg, self.game, &[module])
         };
-        let idx = game_idx(self.game);
         match res {
             Ok(rep) => {
                 self.error_message = None;
-                self.needs_steam_restart[idx] = rep.steam_running_warning;
+                self.needs_steam_restart = rep.steam_running_warning;
                 self.refresh();
             }
             Err(e) => {
@@ -237,11 +212,10 @@ impl AppState {
 
     fn remove_all(&mut self) {
         let cfg = self.current_config();
-        let idx = game_idx(self.game);
         match uninstall_modules(&cfg, self.game, &[PatchModule::Perf, PatchModule::Stream]) {
             Ok(rep) => {
                 self.error_message = None;
-                self.needs_steam_restart[idx] = rep.steam_running_warning;
+                self.needs_steam_restart = rep.steam_running_warning;
                 self.refresh();
             }
             Err(e) => {
@@ -264,8 +238,7 @@ impl AppState {
                 "Locate your ARK folder above to install patches.".to_string(),
             );
         }
-        let idx = game_idx(self.game);
-        if self.needs_steam_restart[idx] {
+        if self.needs_steam_restart {
             return (
                 FooterKind::SteamRestart,
                 "Restart Steam once, then launch ARK normally.".to_string(),
@@ -358,7 +331,7 @@ fn humanize_error(raw: &str) -> String {
     {
         "Pick a separate folder — Tiny Install never modifies your Steam copy.".to_string()
     } else if raw.contains("already belongs to") {
-        "That folder already holds the other ARK game's stream install.".to_string()
+        "That folder already holds a different ARK stream install.".to_string()
     } else if raw.contains("Missing required") || raw.contains("payload") {
         "Patch files missing — re-extract the full ARK Patcher folder.".to_string()
     } else if raw.contains("checksum mismatch") {
@@ -367,13 +340,6 @@ fn humanize_error(raw: &str) -> String {
         "Selected folder doesn't contain this ARK game.".to_string()
     } else {
         raw.lines().next().unwrap_or("Something went wrong.").to_string()
-    }
-}
-
-fn game_idx(g: Game) -> usize {
-    match g {
-        Game::Asa => 0,
-        Game::Ase => 1,
     }
 }
 
@@ -415,9 +381,7 @@ mod tests {
         assert_eq!(HEADER_H + ROW_H * 2 + FOOTER_H, BASE_H);
 
         let forbidden = [
-            "VERSION.dll",
             "d3d11.dll",
-            "asa_client_prof.dll",
             "ark_payload.dll",
             "ark-stream.json",
             "-NoBattlEye",

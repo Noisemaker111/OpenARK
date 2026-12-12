@@ -23,10 +23,6 @@ pub struct GuiLaunchArgs {
     pub stream_origin_url: Option<String>,
     pub screenshot_path: Option<PathBuf>,
     pub steam_running_override: Option<bool>,
-    /// ASA-only real-shader cutover opt-in (default safe mode off); no GUI toggle, CLI/config only.
-    pub real_shader_cutover: bool,
-    /// ASA-only `--cutover` opt-in (alias of `real_shader_cutover`); no GUI toggle.
-    pub cutover: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,35 +43,24 @@ pub struct CliCommand {
     pub payload_dir: Option<PathBuf>,
     pub stream_origin_url: Option<String>,
     pub steam_running_override: Option<bool>,
-    /// ASA-only real-shader cutover opt-in for `install --perf` (default safe mode off).
-    pub real_shader_cutover: bool,
-    /// ASA-only `--cutover` opt-in for `install --perf` (alias of `real_shader_cutover`).
-    pub cutover: bool,
 }
 
 pub const USAGE: &str = "\
-ark-patcher — Single-binary patcher for ARK: Survival Ascended (ASA) & ARK: Survival Evolved (ASE)
+ark-patcher — Single-binary patcher for ARK: Survival Evolved (ASE)
 
 GUI MODE (default when launched with no subcommand):
-  ark-patcher.exe [--game asa|ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--screenshot <png>]
+  ark-patcher.exe [--game ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--screenshot <png>]
 
 CLI MODE:
-  ark-patcher.exe [--cli] status    --game asa|ase [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--json]
-  ark-patcher.exe [--cli] install   --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--stream-url <url>] [--steam-root <dir>] [--game-dir <dir>] [--payload-dir <dir>] [--json]
-  ark-patcher.exe [--cli] uninstall --game asa|ase (--perf | --stream | --all) [--stream-dir <dir>] [--steam-root <dir>] [--game-dir <dir>] [--json]
-
-ASA RUST RENDERER CUTOVER (opt-in, off by default in safe mode):
-  install --game asa --perf --cutover   (alias: --real-shader-cutover; also: env ARK_PATCHER_CUTOVER=1)
-  Records renderer=ark-vk-renderer, renderer_host_dll=ark_renderer_host.dll, cutover=true
-  (plus ASA_RUST_RENDERER=1 / ASA_RUST_RENDERER_CUTOVER=1) in ark-perf.json and requires the
-  bundled ark_vk_pipeline.dll + ark_renderer_host.dll. ASA Perf stages the renderer host
-  reversibly whenever bundled; Tiny Install (Stream) never does.
+  ark-patcher.exe [--cli] status    [--game ase] [--steam-root <dir>] [--game-dir <dir>] [--stream-dir <dir>] [--payload-dir <dir>] [--json]
+  ark-patcher.exe [--cli] install   [--game ase] (--perf | --stream | --all) [--stream-dir <dir>] [--stream-url <url>] [--steam-root <dir>] [--game-dir <dir>] [--payload-dir <dir>] [--json]
+  ark-patcher.exe [--cli] uninstall [--game ase] (--perf | --stream | --all) [--stream-dir <dir>] [--steam-root <dir>] [--game-dir <dir>] [--json]
 ";
 
 pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
     let mut is_cli = false;
     let mut subcmd: Option<String> = None;
-    let mut game = Game::Asa;
+    let mut game = Game::Ase;
     let mut perf = false;
     let mut stream = false;
     let mut all = false;
@@ -87,8 +72,6 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
     let mut stream_origin_url: Option<String> = None;
     let mut screenshot_path: Option<PathBuf> = None;
     let mut steam_running_override: Option<bool> = None;
-    let mut real_shader_cutover = false;
-    let mut cutover = false;
 
     let mut i = 0;
     while i < args.len() {
@@ -113,7 +96,7 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             }
             "--game" => {
                 let v = next_val(&mut i, "--game")?;
-                game = Game::parse(&v).ok_or_else(|| format!("Invalid --game '{v}' (expected asa or ase)"))?;
+                game = Game::parse(&v).ok_or_else(|| format!("Invalid --game '{v}' (expected ase)"))?;
             }
             "--perf" => perf = true,
             "--stream" => stream = true,
@@ -125,14 +108,6 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             "--payload-dir" => payload_dir = Some(PathBuf::from(next_val(&mut i, "--payload-dir")?)),
             "--stream-url" => stream_origin_url = Some(next_val(&mut i, "--stream-url")?),
             "--screenshot" => screenshot_path = Some(PathBuf::from(next_val(&mut i, "--screenshot")?)),
-            "--real-shader-cutover" => {
-                real_shader_cutover = true;
-                cutover = true;
-            }
-            "--cutover" => {
-                cutover = true;
-                real_shader_cutover = true;
-            }
             "--simulate-steam-running" => steam_running_override = Some(true),
             "--simulate-steam-stopped" => steam_running_override = Some(false),
             other => return Err(format!("Unknown argument: {other}\n\n{USAGE}")),
@@ -150,8 +125,6 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
             stream_origin_url,
             screenshot_path,
             steam_running_override,
-            real_shader_cutover,
-            cutover,
         }));
     }
 
@@ -191,8 +164,6 @@ pub fn parse_args(args: &[String]) -> Result<LaunchMode, String> {
         payload_dir,
         stream_origin_url,
         steam_running_override,
-        real_shader_cutover,
-        cutover,
     }))
 }
 
@@ -206,8 +177,6 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
         cache_mb: None,
         ram_mb: None,
         steam_running_override: cmd.steam_running_override,
-        real_shader_cutover: cmd.real_shader_cutover,
-        cutover: cmd.cutover,
     };
 
     match &cmd.action {
@@ -347,11 +316,6 @@ pub fn run_cli(cmd: &CliCommand) -> Result<String, String> {
                 }
                 if report.steam_running_warning {
                     out.push_str("\n  Note: Steam is running — restart Steam so updated launch options apply.");
-                }
-                if report.real_shader_cutover {
-                    out.push_str(
-                        "\n  Rust Vulkan renderer: cutover opt-in recorded in ark-perf.json (renderer=ark-vk-renderer, renderer_host_dll=ark_renderer_host.dll, cutover=true, ASA_RUST_RENDERER=1, ASA_RUST_RENDERER_CUTOVER=1). Safe mode stays the default without this opt-in.",
-                    );
                 }
                 Ok(out)
             }
