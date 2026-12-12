@@ -20,8 +20,8 @@ import {
 import { assertD3d12CapturePassed, runDxilVkBatchTranslate } from "./capture";
 import {
   buildClientEnv, buildLaunchPlan, getRequiredSettlementWindows, missingArtifactMessage,
-  parseCliArgs, PROVE_WINDOWS_PER_LEGACY_WINDOW, resolveFpsCapArgs, resolveRendererHostDll,
-  resolveRequiredArtifacts, resolveVkPipelineDll,
+  parseCliArgs, PROVE_TELEMETRY_WINDOW_MS, PROVE_WINDOWS_PER_LEGACY_WINDOW, resolveFpsCapArgs,
+  resolveRendererHostDll, resolveRequiredArtifacts, resolveVkPipelineDll,
 } from "./cli";
 import { assertPassLadderPassed, runPassLadder } from "./ladder";
 import {

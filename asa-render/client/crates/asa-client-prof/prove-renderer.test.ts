@@ -1893,7 +1893,7 @@ describe("prove-renderer Stage P1.3 harness speed (500ms cadence, cached seed, s
     try {
       const gameDir = path.join(tmp, "game");
       const cacheDir = path.join(tmp, "cache", "bench-save-AsaBenchRenderer");
-      const saveDir = path.join(gameDir, "ShooterGame", "Saved", "SavedArksLocal", "AsaBenchRenderer");
+      const saveDir = path.join(gameDir, "ShooterGame", "Saved", "AsaBenchRendererLocal", "TheIsland_WP");
 
       // No cache yet: seeding is a no-op and must not invent a save dir.
       expect(seedBenchSave(gameDir, cacheDir)).toBe(false);
@@ -1901,25 +1901,21 @@ describe("prove-renderer Stage P1.3 harness speed (500ms cadence, cached seed, s
 
       // Empty seed file: not a usable seed.
       mkdirSync(cacheDir, { recursive: true });
-      writeFileSync(path.join(cacheDir, "TheIsland_WP.ark"), Buffer.from("ARK"));
-      writeFileSync(path.join(cacheDir, "LocalPlayer.arkprofile"), Buffer.alloc(0));
+      writeFileSync(path.join(cacheDir, "TheIsland_WP.ark"), Buffer.alloc(0));
       expect(seedBenchSave(gameDir, cacheDir)).toBe(false);
 
       // Populated cache seeds into the isolated install (all files copied).
-      writeFileSync(path.join(cacheDir, "LocalPlayer.arkprofile"), Buffer.from("PROFILE"));
+      writeFileSync(path.join(cacheDir, "TheIsland_WP.ark"), Buffer.from("ARK"));
       writeFileSync(path.join(cacheDir, "extra.txt"), Buffer.from("EXTRA"));
       expect(seedBenchSave(gameDir, cacheDir)).toBe(true);
       expect(readFileSync(path.join(saveDir, "TheIsland_WP.ark"), "utf8")).toBe("ARK");
-      expect(readFileSync(path.join(saveDir, "LocalPlayer.arkprofile"), "utf8")).toBe("PROFILE");
       expect(readFileSync(path.join(saveDir, "extra.txt"), "utf8")).toBe("EXTRA");
 
       // Simulate a run updating the save, then harvest atomically into a fresh cache.
       writeFileSync(path.join(saveDir, "TheIsland_WP.ark"), Buffer.from("ARK2"));
-      writeFileSync(path.join(saveDir, "LocalPlayer.arkprofile"), Buffer.from("PROFILE2"));
       const freshCache = path.join(tmp, "cache2");
       expect(harvestBenchSave(gameDir, freshCache)).toBe(true);
       expect(readFileSync(path.join(freshCache, "TheIsland_WP.ark"), "utf8")).toBe("ARK2");
-      expect(readFileSync(path.join(freshCache, "LocalPlayer.arkprofile"), "utf8")).toBe("PROFILE2");
       expect(readdirSync(freshCache).some((f) => f.includes(".harvest-"))).toBe(false);
       expect(statSync(path.join(freshCache, "TheIsland_WP.ark")).size).toBe(4);
 

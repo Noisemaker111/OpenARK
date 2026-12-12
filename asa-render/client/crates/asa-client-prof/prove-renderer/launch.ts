@@ -40,8 +40,8 @@ export function cloneInstall(output: string): string {
   return win64;
 }
 
-/** Files that make a cached `AsaBenchRenderer` save a usable beach-spawn seed. */
-export const BENCH_SAVE_SEED_FILES = ["TheIsland_WP.ark", "LocalPlayer.arkprofile"] as const;
+/** Files that make a cached `AsaBenchRenderer` save a usable beach-spawn seed (ASA SQLite `.ark` holds world + local survivor). */
+export const BENCH_SAVE_SEED_FILES = ["TheIsland_WP.ark"] as const;
 
 /** Default cache dir for the harvested beach seed save (`OPENARK_BENCH_SAVE_DIR` overrides). */
 export const DEFAULT_BENCH_SAVE_CACHE_DIR = path.join(
@@ -56,9 +56,9 @@ export function resolveBenchSaveCacheDir(
   return override ? path.resolve(override) : DEFAULT_BENCH_SAVE_CACHE_DIR;
 }
 
-/** `<gameDir>/ShooterGame/Saved/SavedArksLocal/AsaBenchRenderer` under an isolated install root. */
+/** `<gameDir>/ShooterGame/Saved/AsaBenchRendererLocal/TheIsland_WP` under an isolated install root (verified live UE 5.8.3 ASA `-AltSaveDirectoryName=AsaBenchRenderer` path). */
 export function benchSaveDir(gameDir: string): string {
-  return path.join(gameDir, "ShooterGame", "Saved", "SavedArksLocal", "AsaBenchRenderer");
+  return path.join(gameDir, "ShooterGame", "Saved", "AsaBenchRendererLocal", "TheIsland_WP");
 }
 
 function hasNonEmptyFile(dir: string, name: string): boolean {
