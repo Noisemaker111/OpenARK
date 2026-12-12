@@ -2,7 +2,8 @@
 
 use crate::prefetch::{TraversalReport, build_island_wp_cells, percentile, run_traversal_experiment};
 use crate::server::{LiveIoStoreServer, StreamHttpClient, WireCompression};
-use crate::utoc::{BucketStats, IoStoreContainer, analyze_working_sets, load_paks_dir};
+use crate::utoc::{IoStoreContainer, load_paks_dir, normalize_virtual_path};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -429,4 +430,88 @@ pub fn run_full_benchmark(paks_dir: impl AsRef<Path>) -> io::Result<FullBenchSum
         localhost_benchmarks,
         traversal_benchmarks,
     })
+}
+
+// Working-set analysis (moved from `utoc.rs` in Wave 3I so the container shim
+// stays <=250 lines; re-exported as `crate::utoc::*` for API compatibility).
+
+/// Categorize a virtual asset path into a high-level map/subsystem bucket for working-set analysis.
+pub fn classify_asset_bucket(path: &str) -> String {
+    let p = normalize_virtual_path(path);
+    let parts: Vec<&str> = p.split('/').collect();
+    const TOP: [&str; 9] = [
+        "Maps",
+        "Mods",
+        "PrimalEarth",
+        "Genesis",
+        "Genesis2",
+        "Aberration",
+        "Extinction",
+        "ScorchedEarth",
+        "Plugins",
+    ];
+    if parts.len() >= 2 && TOP.iter().any(|b| parts[0].eq_ignore_ascii_case(b)) {
+        return format!("{}/{}", parts[0], parts[1]);
+    }
+    if !parts.is_empty() {
+        parts[0].to_string()
+    } else {
+        "Other".to_string()
+    }
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct BucketStats {
+    pub bucket: String,
+    pub files: usize,
+    pub unique_blocks: usize,
+    pub compressed_bytes: u64,
+    pub uncompressed_bytes: u64,
+    pub pct_of_total_ucas: f64,
+}
+
+/// Compute per-bucket working-set size across all loaded containers.
+pub fn analyze_working_sets(containers: &[IoStoreContainer]) -> (u64, Vec<BucketStats>) {
+    let total_ucas: u64 = containers.iter().map(|c| c.ucas_size).sum();
+    let mut per_bucket: HashMap<String, HashMap<usize, Vec<usize>>> = HashMap::new();
+    let mut file_counts: HashMap<String, usize> = HashMap::new();
+    for (c_idx, c) in containers.iter().enumerate() {
+        for f in &c.files {
+            let bucket = classify_asset_bucket(&f.path);
+            *file_counts.entry(bucket.clone()).or_default() += 1;
+            per_bucket
+                .entry(bucket)
+                .or_default()
+                .entry(c_idx)
+                .or_default()
+                .push(f.toc_entry_index as usize);
+        }
+    }
+    let mut stats: Vec<BucketStats> = per_bucket
+        .into_iter()
+        .map(|(bucket, by_c)| {
+            let (mut blocks, mut comp, mut uncomp) = (0usize, 0u64, 0u64);
+            for (c_idx, entries) in by_c {
+                let (b, cb, ub) = containers[c_idx].unique_block_bytes(&entries);
+                blocks += b;
+                comp += cb;
+                uncomp += ub;
+            }
+            let pct = if total_ucas > 0 {
+                (comp as f64 / total_ucas as f64) * 100.0
+            } else {
+                0.0
+            };
+            BucketStats {
+                files: file_counts.get(&bucket).copied().unwrap_or(0),
+                bucket,
+                unique_blocks: blocks,
+                compressed_bytes: comp,
+                uncompressed_bytes: uncomp,
+                pct_of_total_ucas: pct,
+            }
+        })
+        .collect();
+    stats.sort_by(|a, b| b.compressed_bytes.cmp(&a.compressed_bytes));
+    (total_ucas, stats)
 }
