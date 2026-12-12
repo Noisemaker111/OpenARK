@@ -43,13 +43,43 @@ Immutable Goal & Physics Floor: **`200+ FPS` (`<= 5.0 ms` GPU, `<= 3.7 GiB` VRAM
 - [ ] **Agent 4.1 (`Ember` · `147.135.6.166`):** Promote ASE Wave 10 + ASA Wave 11 live servers and open `:8792` (`ready_for_go=true`, `0` blockers).
 - [ ] **Agent 4.2 (`Ember` · `GitHub`):** Push `main` (fast CI green) and run `openark release --bump minor` -> publish `OpenARK.exe` + `OpenARK.exe.sha256`.
 
-### Stage 5 · Slim Rewrite: `~850k -> ~300k` lines, identical behavior (`Needs Jon's Go` for deletions)
-Audit 2026-12-11: `850,581` tracked lines; `275,554` generated SDK; `148` hand-written files over 1,000 lines (`~272k`), frozen by the repo-wide ratchet in `tools/hygiene-oversize-baseline.json` (ceilings only shrink). Bloat is live-but-bloated code, not dead code (only `~2k` high-confidence + `~17k` medium dead).
-- [ ] **5.1 One SDK for the FPS button (`-270k`):** merge `asa-sdk` + `asa-client-sdk` (207 cloned `lib.rs` lines) into one crate; add a per-(class, field/ufunc) allowlist to `ark-sdk-gen` (keep inherited fields; today 97 server items + 71 client CVars are used); point `asa-client-prof` (the "Performance & Bug Fixes" button payload) at the client 98.15 tables; delete the hand-typed CVar/RVA mirrors in `asa-client-prof/src/hooks.rs:577-990` and have `asatool lint` read the typed tables.
-- [ ] **5.2 Delete dead code (`-2k` high, `-17k` medium after confirm):** `ark-render/.../hud/preview_html.rs`, `gcp-node/{launcher-proto,seed-slim-client,asa-server}.ts`, `client-seed/{gcp-seed,analyze-utoc,mp-join-diag}.ts` + `repacker/`, `client/crates/asa-iostore`, unreferenced bench scripts/bins/examples, `asa-render/tools/{e2e-steam-clean,rehearse-release,verify-rollout-readiness,audit-shader-corpus}.ts`.
-- [ ] **5.3 Shared crates instead of twins:** `win32_detour` (VirtualProtect/vtable/thunk code reimplemented in 8 `asa-client-prof` files), `iostore` (repacker + `asatool lint` write the same format), `grind-core` (699 identical lines across ASA/ASE `grind.ts`), one real-shader coordinator for ASA `real_shader_cutover.rs` + ASE `host_bridge/real_shader.rs` (38% exact overlap).
-- [ ] **5.4 Rewrite the 19 biggest files (`30-40%` each):** tests to `tests/`, mock backends to `cfg(test)`, `serde_json` instead of hand JSON/HTTP parsers (`virtual_ucas.rs:379-620`), tables as generated data; one 3-10 min Ember spec per file, ratchet shrinks each time.
-- [ ] **Decision:** `ark-vk-pipeline` (`live_bridge.rs` 6,780 lines) is labeled research-only but `--real-shader` builds still ship it. Retire `--real-shader` mode, or promote the crate to live?
+### Stage 5 · Product-First Rebuild: two products, both games, plain names (`Go` 2026-12-11 8:56 PM)
+Why: the repo is split by game (`asa-render/` vs `ark-render/`), so most features exist twice (two SDKs, two renderer coordinators, two streaming stacks, two fix registries, 105k code lines in near-copies). Audit: `850,581` tracked lines, `275,554` generated SDK. Pilot proved copy-dedupe alone saves only `5.5%` (branch `t3/841a63fa`, not merged) — real savings come from one product core per job with thin per-game adapters, then typed helpers.
+"No loss" = nothing players or server owners see changes (renderer pixels/FPS via `render-dev.ts once` + `ark-render-lint`, server behavior/saves, installer flow). Internal tools and report formats may be redesigned or dropped.
+
+Target tree (folder names say what the code does; `ascended` = ASA, `evolved` = ASE; one root Cargo workspace):
+```
+installer/                 OpenARK.exe                       <- asa-render/crates/ark-patcher
+client/
+  loader/                  proxy DLLs + signed hot reload    <- asa-client-loader, asa-loader, ark-loader(-abi), ark-hotreload
+  renderer/                Rust Vulkan renderer core         <- ark-vk-renderer, ark-renderer-host, ark-material-bridge, ark-swapchain-interop, ark-subsystems
+    ascended/              UE5 scene reading + cutover        <- ark-ue-bridge, asa-client-prof/{cutover,real_shader_cutover,renderer,visibility,d3d12_capture}
+    evolved/               UE4 scene reading + cutover        <- ark-render/src/{host_bridge,vulkan,sampler,graphics}, dxbc, vkrhi
+    game-shaders/          run the game's own shaders         <- ark-vk-pipeline, ark-dxil-vk (decision pending)
+  fixes/                   the Performance button             <- asa-client-prof/{hooks,gpu_opts,mem_*,vram,crash_guard,opt_registry}, ark-render/src/*fix + opt_registry
+  server-browser/          fixed server list                  <- ark-render/src/browserfix
+  streaming/               client side of the streaming toggle<- asa-client-prof/virtual_ucas, asa-client-loader/vucas_bridge, ark-render/src/stream_config
+  in-game-ui/              map, minimap, pings, HUD           <- ark-render/src/{map,hud,pings,join_overlay} (keep? Jon to confirm)
+server/
+  fixes/                   automatic bug + speed fixes        <- asa-payload, arkfix, arkhook
+  mods/                    live Workshop mods                 <- livemods, ark-modsync, modharness
+  network/                 fast UDP                           <- ark-net-fast
+  streaming/               server side of the streaming toggle<- ark-stream, client-stream, ark-texwire, client-seed, gcp-node
+games/
+  ascended/                generated SDK, offsets, ABI, binary scanner <- asa-sdk + asa-client-sdk (merged), ark-sdk-gen, asa-sdk-dump, asa-abi, asatool
+  evolved/                 symbols, server ABI                <- arkpdb, ark-server-abi
+helpers/                   small generic helpers only         <- one windows-hooks helper (8 copies today), ark-simd, ark-metrics, ark-contracts
+proof/                     parity and load checks             <- ark-render-lint, difftest, vkcheck, arkswarm, ark-render/src/{vis_oracle,bench,invariants}
+tools/                     one bun CLI                        <- tools/, asa-render/tools, ark-render/tools (+vps, bench, mod), asa-render/lib
+```
+Not moving: `ark-render/crates/panel` (Jon's private panel, not released; private-repo question open).
+
+- [ ] **5.1 Move map + workspace plan (Ember, read-only):** per-crate dependency graph, Windows-only vs Linux-only crates (one root workspace must still `cargo check` on Windows), lockfile version conflicts between the ASA and ASE workspaces, `#[path]`/`include_bytes!`/TS relative paths that break on move, CI + `openark.ts` path references. Output: exact move order and a scripted `git mv` list.
+- [ ] **5.2 Pure moves, slice by slice (no logic changes):** `games/` + `helpers/` -> `client/` -> `server/` -> `proof/` + `tools/`. Each slice: `git mv`, path fixes, hygiene baseline keys renamed (numbers unchanged), proof = `cargo check` + `cargo test --lib` on moved crates, `bun run check`, `render-dev.ts once` unchanged, `build-live-dlls --cutover` builds.
+- [ ] **5.3 Plain crate names:** rename packages to match folders (e.g. `openark-renderer`, `openark-client-fixes`); rename `ascended`/`evolved` DLL artifacts only where the installer is updated in the same commit.
+- [ ] **5.4 One core per job (the real cut):** one SDK (`-270k`, per-field allowlist in the generator, client fixes read client 98.15 tables, hand-typed CVar/RVA mirrors in `hooks.rs:577-990` deleted); one renderer coordinator for both games (38% exact overlap today); one streaming protocol with a client and server half; one fix registry; one windows-hooks helper.
+- [ ] **5.5 Types and helpers pass:** tests out of production files, mocks behind `cfg(test)`, `serde` instead of hand JSON/HTTP/binary parsers, typed tables instead of repeated match blocks; ratchet shrinks every merge.
+- [ ] **Decisions open:** `game-shaders/` live or retired; `in-game-ui/` (map, pings, HUD inspector, ESP) keep or drop; panel to a private repo.
 
 ## Live Infrastructure & Waiting on Jon's Go
 - **Live Bare-Metal Host (`147.135.6.166`, Xeon E3-1270 v6, `62 GiB` RAM, `$30/mo`):** 6 ASE maps + ASA server active (`ready_for_go=true`).
