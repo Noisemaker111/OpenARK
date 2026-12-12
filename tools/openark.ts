@@ -407,7 +407,7 @@ export const REGISTRY: Delegation[] = [
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { asa: "tools/grind.ts", ark: "tools/grind.ts" } },
   { name: "bench", group: "run", blurb: "boot/measure server or client bench", script: { asa: "tools/bench.ts", ark: "tools/bench/run.ts" } },
   { name: "perf", group: "run", blurb: "1-command client perf diff + audits", script: { asa: "tools/perf.ts" } },
-  { name: "parity", group: "run", blurb: "shared strict pixel comparison (ark-render-lint check)", bin: { repo: "asa", path: "target/release/ark-render-lint" }, prefix: ["check", "--strict"] },
+  { name: "parity", group: "run", blurb: "shared strict pixel comparison (ark-render-lint check)", bin: { repo: "asa", path: "../proof/target/release/ark-render-lint" }, prefix: ["check", "--strict"] },
   { name: "prove", group: "run", blurb: "renderer proof (capture DXIL passes, pixel gate)", script: { asa: "../client/crates/asa-client-prof/prove-renderer.ts" } },
   { name: "play", group: "run", blurb: "guarded interactive play launcher", script: { asa: "tools/play.ts" } },
   { name: "pulse", group: "run", blurb: "lead snapshot: git, installs, procs, compute", script: { asa: "tools/pulse.ts" } },
