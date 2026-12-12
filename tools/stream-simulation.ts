@@ -19,26 +19,46 @@ import { renderSimulationHtml } from "./stream-simulation-html.ts";
 export const ASE_STEAM_APP_ID = 346110;
 
 // ---- explicit model assumptions (see also emitted JSON "assumptions") ----
+// Runtime truth this mirrors (ark-render/crates/ark-stream):
+// - Origin blocks are 64 KiB raw (ORIGIN_BLOCK_SIZE, origin.rs); the client
+//   BlockLruCache keeps decompressed raw blocks in L1 RAM and wire (Zstd)
+//   blocks in a single-file L2 ring (ark-stream-l2.bin) with a hard byte cap.
+// - Measured ASE Zstd ratio is 2.56x (ASE_MEASURED_ZSTD_RATIO, maps.rs), so
+//   wire bytes = raw bytes / 2.56. L1 stores raw, L2 stores wire — the
+//   simulator keeps those units separate (hits are raw bytes served,
+//   downloads/disk-ring occupancy are wire bytes).
+// - New launcher defaults (oa5 handoff; passed as -arkstreamcachemb /
+//   -arkstreamrammb, overriding ark-stream's own 3072/256 fallbacks):
+//   128 MiB L2 disk, 512 MiB L1 RAM; optional larger L2 disks are 512/3072.
 export const ASSUMPTIONS = {
-  /** Tiny Streaming wire bytes per raw footprint byte (Zstd chunks). */
-  wireRatio: 0.62,
+  /** Tiny Streaming wire bytes per raw footprint byte (Zstd, measured 2.56x). */
+  wireRatio: 1 / 2.56,
   /** Fraction of a map footprint fetched on first travel arrival. */
   travelFraction: 0.16,
   /** Additional disjoint fraction fetched while roaming the home base area. */
   baseFraction: 0.05,
-  /** Shared engine/menu/first-load working set fetched at every startup. */
+  /** Shared engine/menu/first-load raw working set touched at every startup. */
   startupWorkingSetMiB: 480,
-  /** Cache accounting block size. */
-  blockMiB: 16,
+  /** Real origin block size: 64 KiB raw (ORIGIN_BLOCK_SIZE). */
+  blockMiB: 64 / 1024,
+  originBlockKiB: 64,
+  /** Simulation accounting superblock = 16 origin blocks (1 MiB raw). Scoring
+   *  the tour at 64 KiB granularity would need ~10^6 block touches and large
+   *  id arrays for no material accuracy gain at GiB scale; 1 MiB superblocks
+   *  keep memory/time bounded while capacities are still applied in bytes. */
+  accountingBlockMiB: 1,
   /** Useful-throughput factor applied to nominal bandwidth presets. */
   efficiency: 0.85,
   /** Tiny core install size (matches ASE_THIN_CORE_GIB in install-ase-thin.ts). */
   tinyCoreGiB: 0.54,
-  /** Default persistent L2 disk cache (matches ASE_DEFAULT_CACHE_MB). */
-  defaultCacheMiB: 3072,
-  ramCacheMiB: 256,
-  /** Cache sizes used for the sensitivity table. */
-  sensitivityCacheMiB: [1024, 3072, 8192],
+  /** Default persistent L2 disk (ring) cache: new launcher default, MiB wire. */
+  defaultCacheMiB: 128,
+  /** L1 RAM cache: new launcher default, MiB raw decompressed (not on disk). */
+  ramCacheMiB: 512,
+  /** Optional larger L2 disk sizes offered by the new launcher, MiB wire. */
+  optionalCacheMiB: [512, 3072],
+  /** Cache sizes used for the sensitivity table: default + optional disks. */
+  sensitivityCacheMiB: [128, 512, 3072],
   /** Maps whose measured footprint is below this share of the median are
    *  treated as shared-pool maps and estimated at the median (bulk lives in
    *  the shared PrimalEarth pools, not in a per-map folder). */
@@ -56,25 +76,36 @@ export interface MapSpec {
   map: string;
   /** Game-relative directories whose bytes attribute to this map. */
   dirs: string[];
+  /** Steam DLC AppID (UVictoryCore::OwnsDLC); undefined for base-game TheIsland. */
+  dlcAppId?: number;
 }
 
+/**
+ * Per-map directories mirror ALL_13_MAPS path_prefixes in
+ * ark-render/crates/ark-stream/src/maps.rs (verified against the real install):
+ * story maps live under Maps/<Map> and <Map>/ in both Content and
+ * SeekFreeContent; the six free custom maps (TheCenter, Ragnarok, Valguero,
+ * CrystalIsles, LostIsland, Fjordur) live under Mods/<Dir> — Fjordur's folder
+ * is FjordurOfficial. Numeric Workshop-mod folders under Mods/ are NOT map
+ * content and stay in the residual (see workshopModsBytes).
+ */
 export const MAP_SPECS: readonly MapSpec[] = [
   { map: "TheIsland", dirs: ["SeekFreeContent/Maps/TheIslandSubMaps", "Content/Maps/TheIslandSubMaps", "Content/Maps/TheIsland_sharedassets"] },
-  { map: "ScorchedEarth", dirs: ["Content/ScorchedEarth"] },
-  { map: "Aberration", dirs: ["SeekFreeContent/Maps/Aberration", "Content/Aberration", "Content/Maps/Aberration"] },
-  { map: "Extinction", dirs: ["SeekFreeContent/Maps/Extinction", "Content/Extinction", "Content/Maps/Extinction"] },
-  { map: "TheCenter", dirs: ["Content/TheCenter"] },
-  { map: "Ragnarok", dirs: ["Content/Ragnarok"] },
-  { map: "Valguero", dirs: ["Content/Valguero"] },
-  { map: "CrystalIsles", dirs: ["Content/CrystalIsles"] },
-  { map: "LostIsland", dirs: ["Content/LostIsland"] },
-  { map: "Fjordur", dirs: ["Content/Fjordur"] },
-  { map: "Genesis", dirs: ["SeekFreeContent/Maps/Genesis", "Content/Genesis", "Content/Maps/Genesis"] },
-  { map: "Gen2", dirs: ["SeekFreeContent/Maps/Genesis2", "Content/Genesis2", "Content/Maps/Genesis2"] },
-  { map: "Aquatica", dirs: ["SeekFreeContent/Maps/Abyss", "Content/Abyss", "Content/Maps/Abyss"] },
+  { map: "ScorchedEarth", dlcAppId: 512540, dirs: ["Content/Maps/ScorchedEarth", "SeekFreeContent/Maps/ScorchedEarth", "Content/ScorchedEarth", "SeekFreeContent/ScorchedEarth"] },
+  { map: "Aberration", dlcAppId: 708770, dirs: ["SeekFreeContent/Maps/Aberration", "Content/Aberration", "Content/Maps/Aberration", "SeekFreeContent/Aberration"] },
+  { map: "Extinction", dlcAppId: 887380, dirs: ["SeekFreeContent/Maps/Extinction", "Content/Extinction", "Content/Maps/Extinction", "SeekFreeContent/Extinction"] },
+  { map: "TheCenter", dlcAppId: 473850, dirs: ["Content/Mods/TheCenter", "SeekFreeContent/Mods/TheCenter"] },
+  { map: "Ragnarok", dlcAppId: 642250, dirs: ["Content/Mods/Ragnarok", "SeekFreeContent/Mods/Ragnarok"] },
+  { map: "Valguero", dlcAppId: 1100810, dirs: ["Content/Mods/Valguero", "SeekFreeContent/Mods/Valguero", "Content/Valguero", "SeekFreeContent/Valguero"] },
+  { map: "CrystalIsles", dlcAppId: 1270830, dirs: ["Content/Mods/CrystalIsles", "SeekFreeContent/Mods/CrystalIsles", "Content/CrystalIsles", "SeekFreeContent/CrystalIsles"] },
+  { map: "LostIsland", dlcAppId: 1691800, dirs: ["Content/Mods/LostIsland", "SeekFreeContent/Mods/LostIsland", "Content/LostIsland", "SeekFreeContent/LostIsland"] },
+  { map: "Fjordur", dlcAppId: 1887560, dirs: ["Content/Mods/FjordurOfficial", "SeekFreeContent/Mods/FjordurOfficial", "Content/Fjordur", "SeekFreeContent/Fjordur"] },
+  { map: "Genesis", dlcAppId: 1112810, dirs: ["SeekFreeContent/Maps/Genesis", "Content/Genesis", "Content/Maps/Genesis", "SeekFreeContent/Genesis"] },
+  { map: "Gen2", dlcAppId: 1113410, dirs: ["SeekFreeContent/Maps/Genesis2", "Content/Genesis2", "Content/Maps/Genesis2", "SeekFreeContent/Genesis2"] },
+  { map: "Aquatica", dlcAppId: 3537070, dirs: ["SeekFreeContent/Maps/Abyss", "Content/Abyss", "Content/Maps/Abyss", "SeekFreeContent/Abyss"] },
 ];
 
-/** Shared (non-map-specific) directories walked for the stock inventory. */
+/** Shared (non-map-specific) directories under ShooterGame/ walked for stock. */
 export const SHARED_DIRS: readonly string[] = [
   "Binaries",
   "SeekFreeContent/PrimalEarth",
@@ -82,6 +113,14 @@ export const SHARED_DIRS: readonly string[] = [
   "Content/Movies",
   "Content/Localization",
   "Content/ReflectionCaptures",
+  "Plugins",
+];
+
+/** Shared directories relative to the game root (outside ShooterGame/). */
+export const SHARED_ROOT_DIRS: readonly string[] = [
+  "Engine/Content",
+  "Engine/SeekFreeContent",
+  "Engine/Plugins",
 ];
 
 // ---------- inventory ----------
@@ -99,7 +138,10 @@ export interface SteamInventory {
   /** Per-map measured bytes (0 when no per-map folder exists in this install). */
   measuredByMap: Record<string, number>;
   sharedBytes: number;
-  /** sizeOnDiskBytes - attributed - shared (mods, saves, unlisted content). */
+  /** Numeric Workshop-mod folders under Content/Mods + SeekFreeContent/Mods
+   *  (not official map content; broken out of the residual for attribution). */
+  workshopModsBytes?: number;
+  /** sizeOnDiskBytes - attributed - shared (workshop mods, saves, unlisted). */
   residualBytes: number;
   libraryCount: number;
 }
@@ -109,6 +151,7 @@ export interface MapFootprint {
   measuredBytes: number;
   footprintBytes: number;
   source: "measured" | "shared-pool median estimate";
+  dlcAppId?: number;
 }
 
 export function parseLibraryFolders(vdf: string): string[] {
@@ -225,6 +268,18 @@ export function readSteamInventory(explicitRoot?: string): SteamInventory {
     }
     let sharedBytes = 0;
     for (const rel of SHARED_DIRS) sharedBytes += dirSizeBytes(path.join(gameRoot, "ShooterGame", ...rel.split("/")));
+    for (const rel of SHARED_ROOT_DIRS) sharedBytes += dirSizeBytes(path.join(gameRoot, ...rel.split("/")));
+    // Numeric Workshop mods (Content/Mods/<id>[.mod]) are user content, not
+    // official map bytes even though free DLC maps also sit under Mods/.
+    let workshopModsBytes = 0;
+    for (const modsRel of ["Content/Mods", "SeekFreeContent/Mods"]) {
+      const modsRoot = path.join(gameRoot, "ShooterGame", ...modsRel.split("/"));
+      if (!existsSync(modsRoot)) continue;
+      for (const e of readdirSync(modsRoot, { withFileTypes: true })) {
+        const id = e.name.replace(/\.mod$/i, "");
+        if (/^\d+$/.test(id)) workshopModsBytes += dirSizeBytes(path.join(modsRoot, e.name));
+      }
+    }
     // Content/Maps loose files (MainMenu.umap etc.) count as shared, not per-map.
     const mapsRoot = path.join(gameRoot, "ShooterGame", "Content", "Maps");
     if (existsSync(mapsRoot)) {
@@ -242,6 +297,7 @@ export function readSteamInventory(explicitRoot?: string): SteamInventory {
       depots: manifest.depots,
       measuredByMap,
       sharedBytes,
+      workshopModsBytes,
       residualBytes: Math.max(0, manifest.sizeOnDiskBytes - attributed - sharedBytes),
       libraryCount: libraries.length,
     };
@@ -259,8 +315,8 @@ export function mapFootprints(inv: SteamInventory): MapFootprint[] {
   return MAP_SPECS.map((s, i) => {
     const m = measured[i] ?? 0;
     return m >= threshold && m > 0
-      ? { map: s.map, measuredBytes: m, footprintBytes: m, source: "measured" as const }
-      : { map: s.map, measuredBytes: m, footprintBytes: median, source: "shared-pool median estimate" as const };
+      ? { map: s.map, measuredBytes: m, footprintBytes: m, source: "measured" as const, dlcAppId: s.dlcAppId }
+      : { map: s.map, measuredBytes: m, footprintBytes: median, source: "shared-pool median estimate" as const, dlcAppId: s.dlcAppId };
   });
 }
 
@@ -270,114 +326,251 @@ export interface PhaseResult {
   step: number;
   phase: "startup" | "travel" | "base" | "return" | "second-session";
   map: string | null;
+  /** Wire (Zstd) bytes downloaded from the origin this phase. */
   downloadBytes: number;
+  /** Raw bytes served from cache (L1+L2 hits); never downloads. */
   cacheHitBytes: number;
+  /** Raw bytes served from L1 RAM. */
+  ramHitBytes: number;
+  /** Raw bytes served from L2 disk (promoted into L1 on hit, as at runtime). */
+  l2HitBytes: number;
+  /** Wire bytes evicted from the L2 ring this phase. */
   evictedBytes: number;
+  /** L2 ring evictions this phase (the churn that forces re-downloads). */
   evictions: number;
+  l1Evictions: number;
+  l2Evictions: number;
   cumulativeDownloadBytes: number;
-  /** Tiny footprint on disk after this phase: core + occupied L2 cache. */
+  /** Tiny footprint on disk after this phase: core + L2 ring file bytes. */
   diskOccupancyBytes: number;
+  /** L2 ring file bytes on disk (high-water of the single ring file, <= cap). */
   cacheOccupancyBytes: number;
+  /** Live L2 entry wire bytes (<= ring file bytes; dead ring space excluded). */
+  l2LiveBytes: number;
+  /** L1 RAM occupancy after this phase (raw; not disk). */
+  ramOccupancyBytes: number;
 }
 
 export interface SessionResult {
+  /** L2 disk (ring) cap for this run, MiB wire. */
   cacheMiB: number;
+  /** L1 RAM cap for this run, MiB raw. */
+  ramCacheMiB: number;
   phases: PhaseResult[];
+  /** Total wire bytes downloaded across both sessions. */
   totalDownloadBytes: number;
   firstSessionDownloadBytes: number;
   secondSessionDownloadBytes: number;
+  /** L2 ring evictions across both sessions. */
   evictions: number;
+  l1Evictions: number;
+  l2Evictions: number;
   evictedBytes: number;
+  ramHitBytes: number;
+  l2HitBytes: number;
+  /** Raw bytes fetched over the network (= misses; wire = this x wireRatio). */
+  rawFetchedBytes: number;
   peakDiskBytes: number;
-  /** Bytes to first playable map (startup + first travel). */
+  peakRamBytes: number;
+  /** Wire bytes to first playable map (startup + first travel). */
   toFirstMapBytes: number;
 }
 
-class LruBlocks {
+const ACCOUNTING_BYTES = ASSUMPTIONS.accountingBlockMiB * MIB; // 1 MiB raw
+const WIRE_PER_ACCOUNTING_BLOCK = Math.round(ACCOUNTING_BYTES * ASSUMPTIONS.wireRatio);
+
+/** L1 RAM: true LRU over raw blocks (runtime BlockLruCache ram tier). */
+class RamLru {
   readonly #map = new Map<number, true>(); // insertion order = LRU order
   constructor(readonly capacityBlocks: number) {}
   get size() { return this.#map.size; }
-  /** Touch one block; returns {hit, evicted}. */
-  touch(id: number): { hit: boolean; evicted: boolean } {
+  has(id: number): boolean { return this.#map.has(id); }
+  clear(): void { this.#map.clear(); }
+  /** Touch/insert one block; returns number evicted to make room. */
+  touch(id: number): number {
+    if (this.capacityBlocks <= 0) return 0;
     if (this.#map.has(id)) {
       this.#map.delete(id);
       this.#map.set(id, true);
-      return { hit: true, evicted: false };
+      return 0;
     }
-    let evicted = false;
-    if (this.capacityBlocks > 0) {
-      while (this.#map.size >= this.capacityBlocks) {
-        const oldest = this.#map.keys().next().value as number;
-        this.#map.delete(oldest);
-        evicted = true;
-      }
-      this.#map.set(id, true);
+    let evicted = 0;
+    while (this.#map.size >= this.capacityBlocks) {
+      const oldest = this.#map.keys().next().value as number;
+      this.#map.delete(oldest);
+      evicted++;
     }
-    return { hit: false, evicted };
+    this.#map.set(id, true);
+    return evicted;
   }
 }
 
-function blocksFor(bytes: number): number {
-  return Math.max(1, Math.ceil(bytes / (ASSUMPTIONS.blockMiB * MIB)));
+/**
+ * L2 disk: single-file FIFO ring over wire blocks (runtime BlockLruCache
+ * disk tier). Hits do NOT refresh ring order — eviction always takes the
+ * oldest ring entry (evict_ring_front), wrapping the write position at the
+ * cap. The ring file's on-disk length is the high-water write position, so
+ * it can exceed live entry bytes once the ring has wrapped.
+ */
+class RingL2 {
+  readonly #live = new Map<number, number>(); // key -> ring offset
+  #order: Array<{ key: number; offset: number; wireLen: number }> = [];
+  #head = 0;
+  #liveBytes = 0;
+  #writePos = 0;
+  #fileBytes = 0;
+  constructor(readonly capBytes: number) {}
+  get liveBytes() { return this.#liveBytes; }
+  get fileBytes() { return this.#fileBytes; }
+  has(id: number): boolean { return this.#live.has(id); }
+  #evictFront(): number {
+    while (this.#head < this.#order.length) {
+      const front = this.#order[this.#head] as { key: number; offset: number; wireLen: number };
+      this.#head++;
+      if (this.#live.get(front.key) === front.offset) {
+        this.#live.delete(front.key);
+        this.#liveBytes -= front.wireLen;
+        return front.wireLen;
+      }
+      // stale queue entry (already removed/replaced): skip without counting
+    }
+    if (this.#head > 1024) { this.#order = this.#order.slice(this.#head); this.#head = 0; }
+    return 0;
+  }
+  /** Insert one wire block; returns {evictions, evictedBytes}. */
+  insert(id: number, wireLen: number): { evictions: number; evictedBytes: number } {
+    let evictions = 0;
+    let evictedBytes = 0;
+    if (this.capBytes <= 0 || wireLen > this.capBytes) return { evictions, evictedBytes };
+    const prev = this.#live.get(id);
+    if (prev !== undefined) {
+      // Re-insert of a live key: drop old live bytes (queue entry goes stale).
+      this.#live.delete(id);
+      this.#liveBytes -= wireLen;
+    }
+    if (this.#writePos + wireLen > this.capBytes) {
+      const prevPos = this.#writePos;
+      for (;;) {
+        const front = this.#order[this.#head];
+        if (!front) break;
+        const stale = this.#live.get(front.key) !== front.offset;
+        if (stale || front.offset >= prevPos) {
+          const w = this.#evictFront();
+          if (w > 0) { evictions++; evictedBytes += w; }
+        } else break;
+      }
+      this.#writePos = 0;
+    }
+    const start = this.#writePos;
+    const end = start + wireLen;
+    for (;;) {
+      const front = this.#order[this.#head];
+      if (!front) break;
+      const stale = this.#live.get(front.key) !== front.offset;
+      const overlaps = front.offset < end && front.offset + front.wireLen > start;
+      if (stale || overlaps || this.#liveBytes + wireLen > this.capBytes) {
+        const w = this.#evictFront();
+        if (w > 0) { evictions++; evictedBytes += w; }
+      } else break;
+    }
+    this.#fileBytes = Math.max(this.#fileBytes, end);
+    this.#writePos = end;
+    this.#liveBytes += wireLen;
+    this.#live.set(id, start);
+    this.#order.push({ key: id, offset: start, wireLen });
+    return { evictions, evictedBytes };
+  }
+}
+
+function blocksFor(rawBytes: number): number {
+  return Math.max(1, Math.ceil(rawBytes / ACCOUNTING_BYTES));
 }
 
 /**
  * One scripted session set: startup, tour every map (travel + base), return
  * to the first three maps, then a second session (startup + home map).
  * Block ids are namespaced per map+segment so revisits hit the same blocks.
+ *
+ * Two-tier lookup mirrors the runtime BlockLruCache (origin.rs):
+ * L1 RAM (raw, LRU) -> L2 ring (wire, FIFO; hit promotes into L1) -> network
+ * (wire download, then inserted into both tiers). Between sessions L1 is
+ * cleared (process restart) while the L2 ring persists on disk.
+ * `cacheMiB` is the L2 wire cap; `ramMiB` is the L1 raw cap.
  */
-export function simulateSession(footprints: MapFootprint[], cacheMiB: number): SessionResult {
-  const blockBytes = ASSUMPTIONS.blockMiB * MIB;
-  const cache = new LruBlocks(Math.floor((cacheMiB * MIB) / blockBytes));
+export function simulateSession(footprints: MapFootprint[], cacheMiB: number, ramMiB: number = ASSUMPTIONS.ramCacheMiB): SessionResult {
+  const ram = new RamLru(Math.floor(ramMiB / ASSUMPTIONS.accountingBlockMiB));
+  const disk = new RingL2(Math.floor(cacheMiB * MIB));
   const coreBytes = Math.round(ASSUMPTIONS.tinyCoreGiB * GIB);
   const phases: PhaseResult[] = [];
   let cumulative = 0;
-  let evictions = 0;
-  let evictedBytes = 0;
+  let l2EvictionsTotal = 0;
+  let l1EvictionsTotal = 0;
+  let evictedBytesTotal = 0;
+  let ramHitTotal = 0;
+  let l2HitTotal = 0;
+  let rawFetchedTotal = 0;
   let peakDisk = coreBytes;
+  let peakRam = 0;
   let firstSessionBytes = 0;
   let secondSessionBytes = 0;
   let toFirstMapBytes = 0;
   let step = 0;
 
   const runPhase = (phase: PhaseResult["phase"], map: string | null, blockIds: number[], session: 1 | 2) => {
-    let download = 0;
-    let hit = 0;
-    let phaseEvictions = 0;
-    let phaseEvicted = 0;
+    let download = 0; // wire bytes
+    let ramHit = 0; // raw bytes
+    let l2Hit = 0; // raw bytes
+    let l1Evictions = 0;
+    let l2Evictions = 0;
+    let evicted = 0; // wire bytes evicted from L2
     for (const id of blockIds) {
-      const r = cache.touch(id);
-      if (r.hit) hit += blockBytes;
-      else download += blockBytes;
-      if (r.evicted) {
-        phaseEvictions++;
-        phaseEvicted += blockBytes;
+      if (ram.has(id)) {
+        ram.touch(id);
+        ramHit += ACCOUNTING_BYTES;
+      } else if (disk.has(id)) {
+        l2Hit += ACCOUNTING_BYTES;
+        l1Evictions += ram.touch(id); // promote into L1
+      } else {
+        download += WIRE_PER_ACCOUNTING_BLOCK;
+        rawFetchedTotal += ACCOUNTING_BYTES;
+        const r = disk.insert(id, WIRE_PER_ACCOUNTING_BLOCK);
+        l2Evictions += r.evictions;
+        evicted += r.evictedBytes;
+        l1Evictions += ram.touch(id);
       }
     }
     cumulative += download;
-    evictions += phaseEvictions;
-    evictedBytes += phaseEvicted;
+    l2EvictionsTotal += l2Evictions;
+    l1EvictionsTotal += l1Evictions;
+    evictedBytesTotal += evicted;
+    ramHitTotal += ramHit;
+    l2HitTotal += l2Hit;
     if (session === 1) firstSessionBytes += download;
     else secondSessionBytes += download;
-    const cacheBytes = cache.size * blockBytes;
-    const disk = coreBytes + cacheBytes;
-    peakDisk = Math.max(peakDisk, disk);
+    const ramBytes = ram.size * ACCOUNTING_BYTES;
+    peakRam = Math.max(peakRam, ramBytes);
+    const diskOccupancy = coreBytes + disk.fileBytes;
+    peakDisk = Math.max(peakDisk, diskOccupancy);
     phases.push({
-      step: ++step, phase, map, downloadBytes: download, cacheHitBytes: hit,
-      evictedBytes: phaseEvicted, evictions: phaseEvictions,
-      cumulativeDownloadBytes: cumulative, diskOccupancyBytes: disk,
-      cacheOccupancyBytes: cacheBytes,
+      step: ++step, phase, map, downloadBytes: download,
+      cacheHitBytes: ramHit + l2Hit, ramHitBytes: ramHit, l2HitBytes: l2Hit,
+      evictedBytes: evicted, evictions: l2Evictions,
+      l1Evictions, l2Evictions,
+      cumulativeDownloadBytes: cumulative, diskOccupancyBytes: diskOccupancy,
+      cacheOccupancyBytes: disk.fileBytes, l2LiveBytes: disk.liveBytes,
+      ramOccupancyBytes: ramBytes,
     });
     return download;
   };
 
   const range = (base: number, count: number) => Array.from({ length: count }, (_, i) => base + i);
   // Block-id namespaces: shared=0..., per map i: travel at 1e6*(i+1), base at +500k.
+  // Working sets are RAW bytes; wire conversion happens only on download/disk.
   const startupIds = range(0, blocksFor(ASSUMPTIONS.startupWorkingSetMiB * MIB));
   const travelIds = footprints.map((f, i) =>
-    range(1_000_000 * (i + 1), blocksFor(f.footprintBytes * ASSUMPTIONS.wireRatio * ASSUMPTIONS.travelFraction)));
+    range(1_000_000 * (i + 1), blocksFor(f.footprintBytes * ASSUMPTIONS.travelFraction)));
   const baseIds = footprints.map((f, i) =>
-    range(1_000_000 * (i + 1) + 500_000, blocksFor(f.footprintBytes * ASSUMPTIONS.wireRatio * ASSUMPTIONS.baseFraction)));
+    range(1_000_000 * (i + 1) + 500_000, blocksFor(f.footprintBytes * ASSUMPTIONS.baseFraction)));
 
   const s1 = runPhase("startup", null, startupIds, 1);
   let firstTravel = 0;
@@ -392,16 +585,20 @@ export function simulateSession(footprints: MapFootprint[], cacheMiB: number): S
     runPhase("return", footprints[i]?.map ?? null, travelIds[i] as number[], 1);
     runPhase("return", footprints[i]?.map ?? null, baseIds[i] as number[], 1);
   }
-  // Second session: persistent disk cache survives; startup + home map revisit.
+  // Second session = new process: L1 RAM starts empty, L2 ring persists.
+  ram.clear();
   runPhase("second-session", null, startupIds, 2);
   runPhase("second-session", footprints[0]?.map ?? null, travelIds[0] as number[], 2);
   runPhase("second-session", footprints[0]?.map ?? null, baseIds[0] as number[], 2);
 
   return {
-    cacheMiB, phases, totalDownloadBytes: cumulative,
+    cacheMiB, ramCacheMiB: ramMiB, phases, totalDownloadBytes: cumulative,
     firstSessionDownloadBytes: firstSessionBytes,
     secondSessionDownloadBytes: secondSessionBytes,
-    evictions, evictedBytes, peakDiskBytes: peakDisk, toFirstMapBytes,
+    evictions: l2EvictionsTotal, l1Evictions: l1EvictionsTotal, l2Evictions: l2EvictionsTotal,
+    evictedBytes: evictedBytesTotal,
+    ramHitBytes: ramHitTotal, l2HitBytes: l2HitTotal, rawFetchedBytes: rawFetchedTotal,
+    peakDiskBytes: peakDisk, peakRamBytes: peakRam, toFirstMapBytes,
   };
 }
 
@@ -442,19 +639,20 @@ export function inventoryDigest(inv: SteamInventory, footprints: MapFootprint[])
   return hasher.digest("hex").slice(0, 16);
 }
 
-export function buildReport(inv: SteamInventory, cacheMiB: number) {
+export function buildReport(inv: SteamInventory, cacheMiB: number, ramMiB: number = ASSUMPTIONS.ramCacheMiB) {
   const footprints = mapFootprints(inv);
-  const sim = simulateSession(footprints, cacheMiB);
+  const sim = simulateSession(footprints, cacheMiB, ramMiB);
   const sensitivity = ASSUMPTIONS.sensitivityCacheMiB.map((m) => {
-    const s = simulateSession(footprints, m);
+    const s = simulateSession(footprints, m, ramMiB);
     return {
-      cacheMiB: m, totalDownloadBytes: s.totalDownloadBytes,
+      cacheMiB: m, ramCacheMiB: ramMiB, totalDownloadBytes: s.totalDownloadBytes,
       firstSessionDownloadBytes: s.firstSessionDownloadBytes,
+      secondSessionDownloadBytes: s.secondSessionDownloadBytes,
       evictions: s.evictions, peakDiskBytes: s.peakDiskBytes,
     };
   });
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     title: "ASE session download and disk timeline: stock Steam install vs Tiny Streaming",
     inventory: {
       steamAppId: ASE_STEAM_APP_ID,
@@ -463,6 +661,7 @@ export function buildReport(inv: SteamInventory, cacheMiB: number) {
       libraryCount: inv.libraryCount,
       depots: inv.depots,
       sharedBytes: inv.sharedBytes,
+      workshopModsBytes: inv.workshopModsBytes ?? 0,
       residualBytes: inv.residualBytes,
       maps: footprints,
     },
@@ -488,14 +687,16 @@ export type SimulationReport = ReturnType<typeof buildReport>;
 
 // ---------- CLI ----------
 
-const USAGE = `Usage: bun tools/stream-simulation.ts [--out DIR] [--cache-mb N] [--steam-root PATH] [--json-only]
+const USAGE = `Usage: bun tools/stream-simulation.ts [--out DIR] [--cache-mb N] [--ram-mb N] [--steam-root PATH] [--json-only]
 Reads the local Steam ASE inventory read-only and simulates stock vs Tiny Streaming
-session downloads + disk timelines for all maps. Writes simulation.json and
-simulation.html (default out: %TEMP%/OpenARK-review-v14).`;
+session downloads + disk timelines for all maps. Defaults: L2 disk cache 128 MiB,
+L1 RAM cache 512 MiB (new launcher). Writes simulation.json and simulation.html
+(default out: %TEMP%/OpenARK-review-v14).`;
 
-export function parseArgs(argv: string[]): { out?: string; cacheMiB: number; steamRoot?: string; jsonOnly: boolean; help: boolean } {
+export function parseArgs(argv: string[]): { out?: string; cacheMiB: number; ramMiB: number; steamRoot?: string; jsonOnly: boolean; help: boolean } {
   let out: string | undefined;
   let cacheMiB = ASSUMPTIONS.defaultCacheMiB;
+  let ramMiB = ASSUMPTIONS.ramCacheMiB;
   let steamRoot: string | undefined;
   let jsonOnly = false;
   let help = false;
@@ -508,16 +709,19 @@ export function parseArgs(argv: string[]): { out?: string; cacheMiB: number; ste
     };
     const vOut = valued("--out");
     const vCache = valued("--cache-mb");
+    const vRam = valued("--ram-mb");
     const vSteam = valued("--steam-root");
     if (vOut !== null) out = vOut;
     else if (vCache !== null) cacheMiB = Number(vCache);
+    else if (vRam !== null) ramMiB = Number(vRam);
     else if (vSteam !== null) steamRoot = vSteam;
     else if (a === "--json-only") jsonOnly = true;
     else if (a === "--help" || a === "-h") help = true;
     else throw new Error(`unknown argument "${a}"\n${USAGE}`);
   }
   if (!Number.isFinite(cacheMiB) || cacheMiB <= 0) throw new Error(`--cache-mb must be a positive number\n${USAGE}`);
-  return { out, cacheMiB, steamRoot, jsonOnly, help };
+  if (!Number.isFinite(ramMiB) || ramMiB <= 0) throw new Error(`--ram-mb must be a positive number\n${USAGE}`);
+  return { out, cacheMiB, ramMiB, steamRoot, jsonOnly, help };
 }
 
 export const gib = (bytes: number) => bytes / GIB;
@@ -533,7 +737,7 @@ if (import.meta.main) {
       process.exit(0);
     }
     const inv = readSteamInventory(args.steamRoot);
-    const report = buildReport(inv, args.cacheMiB);
+    const report = buildReport(inv, args.cacheMiB, args.ramMiB);
     const outDir = args.out ?? path.join(process.env.TEMP ?? ".", "OpenARK-review-v14");
     mkdirSync(outDir, { recursive: true });
     const jsonPath = path.join(outDir, "simulation.json");
@@ -544,7 +748,7 @@ if (import.meta.main) {
       writeFileSync(htmlPath, renderSimulationHtml(report));
     }
     console.log(`inventory: stock ${fmtGiB(report.stock.installBytes)} on disk (${report.inventory.maps.length} maps, ${report.inventory.depots.length} depots)`);
-    console.log(`tiny: core ${fmtGiB(report.tiny.coreInstallBytes)} + ${report.tiny.cacheMiB} MiB cache; tour download ${fmtGiB(report.tiny.firstSessionDownloadBytes)}, peak disk ${fmtGiB(report.tiny.peakDiskBytes)}, evictions ${report.tiny.evictions}`);
+    console.log(`tiny: core ${fmtGiB(report.tiny.coreInstallBytes)} + ${report.tiny.cacheMiB} MiB L2 ring (wire) + ${report.tiny.ramCacheMiB} MiB L1 RAM; tour wire download ${fmtGiB(report.tiny.firstSessionDownloadBytes)}, peak disk ${fmtGiB(report.tiny.peakDiskBytes)}, L2 evictions ${report.tiny.evictions}`);
     console.log(`wrote ${jsonPath}${htmlPath ? ` and ${htmlPath}` : ""}`);
   } catch (e) {
     console.error(`stream-simulation: ${e instanceof Error ? e.message : String(e)}`);

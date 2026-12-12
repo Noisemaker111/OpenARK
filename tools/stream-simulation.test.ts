@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   ASSUMPTIONS,
+  MAP_SPECS,
   buildReport,
   mapFootprints,
   parseAppManifest,
@@ -31,6 +32,7 @@ function fixtureInventory(): SteamInventory {
     depots: [{ depotId: "346111", sizeBytes: 180 * GIB }],
     measuredByMap,
     sharedBytes: 20 * GIB,
+    workshopModsBytes: 0,
     residualBytes: 200 * GIB - fps.reduce((s, f) => s + f.measuredBytes, 0) - 20 * GIB,
     libraryCount: 1,
   };
@@ -75,37 +77,96 @@ describe("mapFootprints", () => {
   });
 });
 
+describe("launcher cache defaults", () => {
+  test("new launcher: 128 MiB L2 disk, 512 MiB L1 RAM, optional 512/3072 disks", () => {
+    expect(ASSUMPTIONS.defaultCacheMiB).toBe(128);
+    expect(ASSUMPTIONS.ramCacheMiB).toBe(512);
+    expect(ASSUMPTIONS.optionalCacheMiB).toEqual([512, 3072]);
+    expect(ASSUMPTIONS.sensitivityCacheMiB).toEqual([128, 512, 3072]);
+    // Real runtime origin block (ORIGIN_BLOCK_SIZE in ark-stream origin.rs).
+    expect(ASSUMPTIONS.originBlockKiB).toBe(64);
+    expect(ASSUMPTIONS.blockMiB).toBe(64 / 1024);
+    expect(ASSUMPTIONS.accountingBlockMiB).toBe(1);
+    // Measured ASE Zstd ratio 2.56x (ASE_MEASURED_ZSTD_RATIO in maps.rs).
+    expect(ASSUMPTIONS.wireRatio).toBeCloseTo(1 / 2.56, 9);
+  });
+
+  test("all 13 maps attribute their real Mods/Maps directories, no overlaps", () => {
+    expect(MAP_SPECS).toHaveLength(13);
+    const byMap = new Map(MAP_SPECS.map((s) => [s.map, s.dirs]));
+    for (const modMap of ["TheCenter", "Ragnarok", "Valguero", "CrystalIsles", "LostIsland"]) {
+      expect(byMap.get(modMap)?.some((d) => d.includes(`/Mods/${modMap}`))).toBe(true);
+    }
+    expect(byMap.get("Fjordur")?.some((d) => d.includes("/Mods/FjordurOfficial"))).toBe(true);
+    for (const story of ["ScorchedEarth", "Aberration", "Extinction", "Genesis", "Gen2", "Aquatica"]) {
+      expect(byMap.get(story)?.some((d) => d.includes("/Maps/"))).toBe(true);
+    }
+    // No attributed dir is an ancestor of another (would double-count bytes).
+    const all = MAP_SPECS.flatMap((s) => s.dirs.map((d) => d.toLowerCase()));
+    for (const a of all) for (const b of all) {
+      if (a !== b) expect(b.startsWith(`${a}/`)).toBe(false);
+    }
+  });
+});
+
 describe("simulateSession", () => {
   test("is deterministic for the same inputs", () => {
-    const a = simulateSession(fixtureFootprints(), 3072);
-    const b = simulateSession(fixtureFootprints(), 3072);
+    const a = simulateSession(fixtureFootprints(), ASSUMPTIONS.defaultCacheMiB);
+    const b = simulateSession(fixtureFootprints(), ASSUMPTIONS.defaultCacheMiB);
     expect(a).toEqual(b);
   });
 
+  test("downloads are wire bytes, hits are raw bytes (startup = 480 MiB raw)", () => {
+    const sim = simulateSession(fixtureFootprints(), 3072);
+    const startup = sim.phases[0];
+    const wirePerBlock = Math.round(1024 * 1024 * ASSUMPTIONS.wireRatio);
+    expect(startup?.downloadBytes).toBe(ASSUMPTIONS.startupWorkingSetMiB * wirePerBlock);
+    expect(startup?.cacheHitBytes).toBe(0);
+    expect(sim.rawFetchedBytes).toBeGreaterThan(sim.totalDownloadBytes);
+    expect(sim.rawFetchedBytes).toBeCloseTo(sim.totalDownloadBytes / ASSUMPTIONS.wireRatio, -3);
+  });
+
   test("huge cache: return visits are pure cache hits (zero download)", () => {
-    const sim = simulateSession(fixtureFootprints(), 1024 * 1024); // 1 TiB cache
+    const sim = simulateSession(fixtureFootprints(), 1024 * 1024); // 1 TiB L2
     const returns = sim.phases.filter((p) => p.phase === "return");
     expect(returns.length).toBeGreaterThan(0);
     for (const p of returns) expect(p.downloadBytes).toBe(0);
     expect(sim.evictions).toBe(0);
   });
 
-  test("cache occupancy never exceeds core + cache cap", () => {
-    const sim = simulateSession(fixtureFootprints(), 3072);
-    const cap = Math.round(ASSUMPTIONS.tinyCoreGiB * GIB) + 3072 * 1024 * 1024;
-    for (const p of sim.phases) expect(p.diskOccupancyBytes).toBeLessThanOrEqual(cap);
+  test("disk occupancy never exceeds core + L2 cap; RAM never exceeds L1 cap", () => {
+    const sim = simulateSession(fixtureFootprints(), ASSUMPTIONS.defaultCacheMiB);
+    const cap = Math.round(ASSUMPTIONS.tinyCoreGiB * GIB) + ASSUMPTIONS.defaultCacheMiB * 1024 * 1024;
+    const ramCap = ASSUMPTIONS.ramCacheMiB * 1024 * 1024;
+    for (const p of sim.phases) {
+      expect(p.diskOccupancyBytes).toBeLessThanOrEqual(cap);
+      expect(p.cacheOccupancyBytes).toBeLessThanOrEqual(ASSUMPTIONS.defaultCacheMiB * 1024 * 1024);
+      expect(p.l2LiveBytes).toBeLessThanOrEqual(p.cacheOccupancyBytes);
+      expect(p.ramOccupancyBytes).toBeLessThanOrEqual(ramCap);
+    }
     expect(sim.peakDiskBytes).toBeLessThanOrEqual(cap);
+    expect(sim.peakRamBytes).toBeLessThanOrEqual(ramCap);
   });
 
-  test("one-block cache forces misses and evictions on every revisit", () => {
-    const sim = simulateSession(fixtureFootprints(), 16);
+  test("second session: L1 clears but L2 persists (zero wire with a huge L2)", () => {
+    const sim = simulateSession(fixtureFootprints(), 1024 * 1024, 1); // 1 MiB L1, 1 TiB L2
+    const second = sim.phases.filter((p) => p.phase === "second-session");
+    for (const p of second) {
+      expect(p.downloadBytes).toBe(0);
+      expect(p.ramHitBytes).toBe(0); // L1 was cleared between sessions
+      expect(p.cacheHitBytes).toBeGreaterThan(0); // served from persistent L2
+    }
+  });
+
+  test("one-accounting-block tiers force misses and evictions on every revisit", () => {
+    const sim = simulateSession(fixtureFootprints(), 1, 1);
     expect(sim.evictions).toBeGreaterThan(0);
     const second = sim.phases.filter((p) => p.phase === "second-session" && p.map !== null);
     for (const p of second) expect(p.downloadBytes).toBeGreaterThan(0);
   });
 
   test("tour covers startup, every map travel+base, returns, second session", () => {
-    const sim = simulateSession(fixtureFootprints(), 3072);
+    const sim = simulateSession(fixtureFootprints(), ASSUMPTIONS.defaultCacheMiB);
     expect(sim.phases[0]?.phase).toBe("startup");
     const traveled = new Set(sim.phases.filter((p) => p.phase === "travel").map((p) => p.map));
     expect(traveled.size).toBe(13);
@@ -117,8 +178,8 @@ describe("simulateSession", () => {
     expect(sim.toFirstMapBytes).toBeLessThan(sim.firstSessionDownloadBytes);
   });
 
-  test("larger cache never downloads more than a smaller one", () => {
-    const small = simulateSession(fixtureFootprints(), 512);
+  test("larger L2 disk never downloads more than a smaller one on this tour", () => {
+    const small = simulateSession(fixtureFootprints(), 128);
     const big = simulateSession(fixtureFootprints(), 8192);
     expect(big.totalDownloadBytes).toBeLessThanOrEqual(small.totalDownloadBytes);
   });
@@ -131,18 +192,22 @@ describe("bandwidth + report", () => {
   });
 
   test("report: stock install equals inventory SizeOnDisk; tiny peak far below stock", () => {
-    const report = buildReport(fixtureInventory(), 3072);
+    const report = buildReport(fixtureInventory(), ASSUMPTIONS.defaultCacheMiB);
     expect(report.stock.installBytes).toBe(200 * GIB);
     expect(report.stock.perSessionDownloadBytes).toBe(0);
     expect(report.tiny.peakDiskBytes).toBeLessThan(report.stock.installBytes / 10);
+    expect(report.tiny.peakDiskBytes).toBeLessThanOrEqual(
+      report.tiny.coreInstallBytes + ASSUMPTIONS.defaultCacheMiB * 1024 * 1024,
+    );
+    expect(report.tiny.ramCacheMiB).toBe(512);
     expect(report.presets).toHaveLength(6);
     expect(report.presets[0]?.stockInstallSeconds).toBeGreaterThan(report.presets[5]?.stockInstallSeconds ?? 0);
-    expect(report.sensitivity.map((s) => s.cacheMiB)).toEqual([1024, 3072, 8192]);
+    expect(report.sensitivity.map((s) => s.cacheMiB)).toEqual([128, 512, 3072]);
   });
 
   test("report JSON is reproducible (identical digests for identical inventory)", () => {
-    const a = buildReport(fixtureInventory(), 3072);
-    const b = buildReport(fixtureInventory(), 3072);
+    const a = buildReport(fixtureInventory(), ASSUMPTIONS.defaultCacheMiB);
+    const b = buildReport(fixtureInventory(), ASSUMPTIONS.defaultCacheMiB);
     expect(a.digest).toBe(b.digest);
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
   });
@@ -150,10 +215,15 @@ describe("bandwidth + report", () => {
 
 describe("html report", () => {
   test("standalone: no external URLs, no absolute Windows paths, has charts+tables", () => {
-    const html = renderSimulationHtml(buildReport(fixtureInventory(), 3072));
+    const html = renderSimulationHtml(buildReport(fixtureInventory(), ASSUMPTIONS.defaultCacheMiB));
     expect(html).toContain("<svg");
-    expect(html).toContain("Cumulative download");
+    expect(html).toContain("Cumulative wire download");
     expect(html).toContain("Session phases");
+    expect(html).toContain("64 KiB");
+    expect(html).toContain("128 MiB");
+    expect(html).toContain("512 MiB");
+    expect(html).toContain("L1 hits (raw)");
+    expect(html).toContain("Downloaded (wire)");
     expect(html).not.toMatch(/https?:\/\//);
     expect(html).not.toMatch(/[A-Za-z]:\\/);
     expect(html).not.toContain("Users\\\\");
@@ -162,9 +232,13 @@ describe("html report", () => {
 
 describe("parseArgs", () => {
   test("defaults and validation", () => {
-    expect(parseArgs([]).cacheMiB).toBe(ASSUMPTIONS.defaultCacheMiB);
+    expect(parseArgs([]).cacheMiB).toBe(128);
+    expect(parseArgs([]).ramMiB).toBe(512);
     expect(parseArgs(["--cache-mb=512"]).cacheMiB).toBe(512);
+    expect(parseArgs(["--cache-mb=3072"]).cacheMiB).toBe(3072);
+    expect(parseArgs(["--ram-mb=256"]).ramMiB).toBe(256);
     expect(() => parseArgs(["--bogus"])).toThrow();
     expect(() => parseArgs(["--cache-mb", "0"])).toThrow();
+    expect(() => parseArgs(["--ram-mb", "0"])).toThrow();
   });
 });
