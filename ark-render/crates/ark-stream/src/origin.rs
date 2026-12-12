@@ -602,6 +602,53 @@ fn load_or_compress_block(
     Some(blk)
 }
 
+/// Ranks spatial-prefetch blocks exactly as the origin server does: velocity-predicted
+/// centre (+3 s), radius gate, nearest-first, up to 2 blocks/file, `max_blocks` cap.
+/// Shared server+client so client-side cache filtering cannot drift from wire ranking.
+fn spatial_prefetch_blocks(
+    files: &[OriginFileMeta],
+    x_cm: i32,
+    y_cm: i32,
+    vx_cm_s: i32,
+    vy_cm_s: i32,
+    radius_cm: i32,
+    max_blocks: usize,
+    map_filter: &str,
+) -> Vec<(u32, u32)> {
+    if max_blocks == 0 {
+        return Vec::new();
+    }
+    let map_filter = map_filter.to_ascii_lowercase();
+    let pred_x = x_cm as f64 + (vx_cm_s as f64) * 3.0;
+    let pred_y = y_cm as f64 + (vy_cm_s as f64) * 3.0;
+    let r2 = (radius_cm as f64) * (radius_cm as f64);
+    let mut scored: Vec<(f64, &OriginFileMeta)> = files
+        .iter()
+        .filter_map(|mf| {
+            if !crate::maps::path_matches_map_filter(&mf.lower_path, &map_filter) {
+                return None;
+            }
+            let (wx, wy) = mf.world_xy?;
+            let dx = wx as f64 - pred_x;
+            let dy = wy as f64 - pred_y;
+            let d2 = dx * dx + dy * dy;
+            (d2 <= r2).then_some((d2, mf))
+        })
+        .collect();
+    scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<(u32, u32)> = Vec::with_capacity(max_blocks.min(scored.len() * 2));
+    'outer: for (_, mf) in scored {
+        let n_blk = mf.size.div_ceil(ORIGIN_BLOCK_SIZE as u64).min(2) as u32;
+        for bidx in 0..n_blk {
+            if out.len() >= max_blocks {
+                break 'outer;
+            }
+            out.push((mf.file_id, bidx));
+        }
+    }
+    out
+}
+
 fn simulate_net_delay(net: NetProfile, wire_bytes: usize) {
     let mut delay_us: u64 = net.rtt_ms * 1000;
     if let Some(mbps) = net.bw_mbps {
@@ -748,42 +795,18 @@ fn handle_origin_client(
                 reader.read_exact(&mut pbuf)?;
                 let map_filter = String::from_utf8_lossy(&pbuf).to_ascii_lowercase();
 
-                let pred_x = x_cm as f64 + (vx_cm_s as f64) * 3.0;
-                let pred_y = y_cm as f64 + (vy_cm_s as f64) * 3.0;
-                let r2 = (radius_cm as f64) * (radius_cm as f64);
-
-                let mut scored: Vec<(f64, &OriginFileMeta)> = index
-                    .files
-                    .iter()
-                    .filter_map(|mf| {
-                        if !crate::maps::path_matches_map_filter(&mf.lower_path, &map_filter) {
-                            return None;
-                        }
-                        let (wx, wy) = mf.world_xy?;
-                        let dx = wx as f64 - pred_x;
-                        let dy = wy as f64 - pred_y;
-                        let d2 = dx * dx + dy * dy;
-                        (d2 <= r2).then_some((d2, mf))
-                    })
-                    .collect();
-                scored.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let ranked = spatial_prefetch_blocks(
+                    &index.files, x_cm, y_cm, vx_cm_s, vy_cm_s, radius_cm, max_blocks, &map_filter,
+                );
 
                 let mut out: Vec<(u32, u32, ServerCachedBlock)> = Vec::new();
                 let mut wire_sum = 0usize;
                 let mut raw_sum = 0u64;
-                'outer: for (_, mf) in scored {
-                    let n_blk = mf.size.div_ceil(ORIGIN_BLOCK_SIZE as u64).min(2) as u32;
-                    for bidx in 0..n_blk {
-                        if out.len() >= max_blocks {
-                            break 'outer;
-                        }
-                        if let Some(blk) =
-                            load_or_compress_block(index, &mut pool, cache, stats, mf.file_id, bidx, codec)
-                        {
-                            wire_sum += blk.wire_bytes.len();
-                            raw_sum += blk.raw_len as u64;
-                            out.push((mf.file_id, bidx, blk));
-                        }
+                for (fid, bidx) in ranked {
+                    if let Some(blk) = load_or_compress_block(index, &mut pool, cache, stats, fid, bidx, codec) {
+                        wire_sum += blk.wire_bytes.len();
+                        raw_sum += blk.raw_len as u64;
+                        out.push((fid, bidx, blk));
                     }
                 }
                 simulate_net_delay(net, wire_sum);
@@ -1563,6 +1586,8 @@ impl OriginRpcConn {
         })
     }
 
+    // Retained wire-compat client for OP12; bg prefetch now ranks locally (see bg_prefetch_loop).
+    #[allow(dead_code)]
     fn spatial_prefetch(
         &mut self,
         x_cm: i32,
@@ -2172,9 +2197,10 @@ impl OriginClient {
                 let http_cnt = Arc::clone(&http_range_requests);
                 let tw_cnt = Arc::clone(&texwire_decoded_blocks);
                 let bg_rc = Arc::clone(&bg_tcp_reconnects);
+                let bg_files = Arc::clone(&files);
                 if let Ok(h) = thread::Builder::new()
                     .name("ark-stream-prefetch".into())
-                    .spawn(move || bg_prefetch_loop(bg_transport, q, c, dec, http_cnt, tw_cnt, bg_rc))
+                    .spawn(move || bg_prefetch_loop(bg_transport, q, c, dec, http_cnt, tw_cnt, bg_rc, bg_files))
                 {
                     worker_handle = Some(h);
                 }
@@ -2609,6 +2635,7 @@ fn bg_prefetch_loop(
     http_range_requests: Arc<AtomicU64>,
     texwire_decoded_blocks: Arc<AtomicU64>,
     bg_tcp_reconnects: Arc<AtomicU64>,
+    files: Arc<Vec<OriginFileMeta>>,
 ) {
     let (lock, cvar) = &*queue;
     let dec_ref = texwire_decoder.as_deref();
@@ -2659,16 +2686,26 @@ fn bg_prefetch_loop(
                     map_filter,
                 },
             ) => {
-                let prev_rc = rpc.reconnects;
-                let res = rpc.spatial_prefetch(
-                    x_cm,
-                    y_cm,
-                    vx_cm_s,
-                    vy_cm_s,
-                    radius_cm,
-                    max_blocks,
-                    &map_filter,
+                // Rank locally with the server's scoring, drop blocks already in L1/L2, and
+                // fetch only the missing subset via READ_BLOCKS. The old OP12 round-trip
+                // re-sent every ranked block on each ~2 s tick; the client then discarded
+                // them as already-cached after paying wire+decompress. No RPC at all when
+                // the ranked set is fully cached. Server OP12 handler unchanged (compat).
+                let ranked = spatial_prefetch_blocks(
+                    &files, x_cm, y_cm, vx_cm_s, vy_cm_s, radius_cm,
+                    (max_blocks as usize).min(64), &map_filter,
                 );
+                let missing: Vec<(u32, u32)> = {
+                    let Ok(c) = cache.lock() else { return };
+                    ranked.into_iter()
+                        .filter(|&(fid, bidx)| !c.contains_any(block_key(fid, bidx)))
+                        .collect()
+                };
+                if missing.is_empty() {
+                    continue;
+                }
+                let prev_rc = rpc.reconnects;
+                let res = rpc.read_blocks(&missing);
                 if rpc.reconnects > prev_rc {
                     bg_tcp_reconnects.fetch_add(rpc.reconnects - prev_rc, Ordering::Relaxed);
                 }
@@ -3617,6 +3654,70 @@ mod tests {
 
         // 3) Workshop mod prefetch queues descriptor + mod.info + tiny uassets cleanly
         assert!(client.prefetch_mod_ids(&[1_404_697_612]) >= 3);
+
+        client.shutdown();
+        srv.stop();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn repeated_spatial_hint_does_not_redownload_cached_blocks() {
+        let base = std::env::temp_dir().join(format!("ark-spatial-dedup-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let root = base.join("ARK");
+        let sub_dir = root.join("ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps");
+        fs::create_dir_all(&sub_dir).unwrap();
+        // A1_Far_WIP -> world_xy (-300_000, -300_000); >2 blocks to prove 2-block/file cap.
+        let payload: Vec<u8> = (0usize..(256 * 1024 + 7))
+            .map(|i| ((i.wrapping_mul(17) ^ (i >> 5)) & 0xff) as u8)
+            .collect();
+        fs::write(sub_dir.join("A1_Far_WIP.umap"), &payload).unwrap();
+        let idx = Arc::new(OriginIndex::scan(&root, true).unwrap());
+        let fid = idx.files[0].file_id;
+        assert_eq!(idx.files[0].world_xy, Some((-300_000, -300_000)));
+        let mut srv = OriginServerHandle::start(Arc::clone(&idx), "127.0.0.1:0", NetProfile::LAN, 4 * 1024 * 1024).unwrap();
+        let client = OriginClient::connect(OriginClientConfig {
+            server_addr: srv.addr.to_string(),
+            disk_cache_dir: None,
+            max_ram_bytes: 4 * 1024 * 1024,
+            max_disk_bytes: 0,
+            read_ahead_blocks: 0,
+            enable_bg_prefetch: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let cached = |c: &Arc<OriginClient>| {
+            let cache = c.cache.lock().unwrap();
+            cache.contains_any(block_key(fid, 0)) && cache.contains_any(block_key(fid, 1))
+        };
+        let wait_cached = |c: &Arc<OriginClient>| {
+            let t0 = Instant::now();
+            while t0.elapsed() < Duration::from_secs(5) {
+                if cached(c) { return true; }
+                thread::sleep(Duration::from_millis(10));
+            }
+            cached(c)
+        };
+
+        // Hint 1: downloads nearest 2 blocks (server cap) in background.
+        client.enqueue_spatial_hint(-300_000, -300_000, 0, 0, 1_000, 64, "theisland".into());
+        assert!(wait_cached(&client), "first spatial hint must prefetch blocks 0-1");
+        let sent1 = srv.stats.blocks_sent.load(Ordering::Relaxed);
+        assert_eq!(sent1, 2, "first hint must send exactly 2 blocks, got {sent1}");
+
+        // Hint 2 (same position, as tick_spatial_prefetch re-sends ~every 2s): must send 0.
+        let wire1 = srv.stats.wire_bytes_sent.load(Ordering::Relaxed);
+        client.enqueue_spatial_hint(-300_000, -300_000, 0, 0, 1_000, 64, "theisland".into());
+        thread::sleep(Duration::from_millis(400));
+        assert_eq!(srv.stats.blocks_sent.load(Ordering::Relaxed), sent1,
+            "repeated spatial hint re-downloaded cached blocks");
+        assert_eq!(srv.stats.wire_bytes_sent.load(Ordering::Relaxed), wire1);
+
+        // Parity: prefetched blocks serve exact bytes.
+        let mut fh = client.open_read("ShooterGame/SeekFreeContent/Maps/TheIslandSubMaps/A1_Far_WIP.umap").unwrap();
+        let mut head = vec![0u8; 128 * 1024];
+        assert!(fh.read(&mut head));
+        assert_eq!(head, payload[..128 * 1024]);
 
         client.shutdown();
         srv.stop();
