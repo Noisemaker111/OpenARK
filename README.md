@@ -2,7 +2,7 @@
 
 ## Play ARK: Survival Evolved on Windows
 
-Check [GitHub Releases](https://github.com/Noisemaker111/OpenARK/releases) for **OpenARK.exe**. If no release is listed, there is no public installer yet. GitHub's source ZIP does not contain the app.
+Visit [openark.noisemakerjon.com](https://openark.noisemakerjon.com/) and choose **Download for Windows** to get [OpenARK.exe](https://openark.noisemakerjon.com/OpenARK.exe). Early build v14 has passed install and removal testing. In-game testing is pending and Windows may show an unknown publisher warning.
 
 1. Install ARK: Survival Evolved in Steam. Exit ARK and Steam before patching.
 2. Open **OpenARK.exe**. Check the detected ARK folder, then choose **Install** under **Performance & Bug Fixes**. Skip Tiny Install if you already have the game.

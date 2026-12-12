@@ -18,9 +18,11 @@ Scope: **ARK: Survival Evolved (ASE, UE 4.5) only.** All ASA code, its UE5 custo
 
 ## Open Items
 
+- The Windows early build v14 is distributed directly via [openark.noisemakerjon.com](https://openark.noisemakerjon.com/). The Cloudflare Worker serves only static assets. Run `bun tools/prove-standalone.ts <exe>`, `bun site/build.ts <exe>` and `bunx wrangler deploy --config site/wrangler.jsonc` for an approved build. Update the pinned hash, build number and test disclosures together. GitHub Releases is separate.
+
 - Local standalone v14 passed a clean-folder install/remove check. Build with `OPENARK_BUNDLE` pointing to the absolute folder containing d3d11.dll, ark_symbols.bin and one signed payload-vN.dll / payload-vN.manifest.json pair, and `OPENARK_VERSION=N`. Run `cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml` then `bun tools/prove-standalone.ts`. The release workflow requires a ZIP of those four files at its root, pinned via repository variables OPENARK_BUNDLE_URL and OPENARK_BUNDLE_SHA256. Never include signing keys or game files.
 
-- [ ] **Public release (needs Jon's Go):** push `main` (fast CI green), then `bun tools/openark.ts release --bump minor` to publish `OpenARK.exe` + `OpenARK.exe.sha256` via `.github/workflows/release.yml`.
+- [ ] **GitHub release (needs Jon's Go):** reconcile `main` first, then run `bun tools/openark.ts release --bump minor` after CI passes.
 - [ ] **Live promotions (needs Jon's Go):** ship staged ASE payload/server updates to `147.135.6.166` and open the public stream port when called.
 - [ ] **Steam installs untouched without Go:** never stage test `d3d11.dll`/`ark_payload.dll` in Jon's playable ASE install without explicit approval; bench/test servers keep isolated saves (`AltSaveDirectoryName=ArkBench` etc.).
 - [ ] **Hygiene baselines cleanup (outside docs scope):** post-removal stale entries in `tools/hygiene-oversize-baseline.json` / `tools/hygiene-rails-baseline.json` still fail `hygiene-check` (`ratchet:stale-baseline`, `ratchet:stale-rails-baseline`); doc checks (`root-docs-only`, `doc-drift:*`) pass. Fix via `bun tools/openark.ts hygiene-check --tighten` in its own track.
