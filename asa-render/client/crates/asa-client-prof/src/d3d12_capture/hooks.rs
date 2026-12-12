@@ -37,6 +37,7 @@ use windows_core::{GUID, HRESULT, IUnknown, Interface};
 use super::dump::win_readback::{ReadbackQueueState, finish_rt_readbacks_with_fence, record_rt_readback};
 use super::dump::{dxgi_format_bpp, unpack_rt_to_rgba8};
 use super::pso_stream::win_abi::{blend_from_win32, depth_stencil_from_win32, rasterizer_from_win32};
+use super::readback_aov::resolve_aov_bindings;
 use super::resources::win_res::{
     cbv_view_from_win32, dsv_view_from_win32, ensure_resource_tracked, query_buffer_gpu_va, query_heap_flags,
     resource_record_from_desc, rtv_view_from_win32, sampler_from_win32, srv_view_from_win32, uav_view_from_win32,
@@ -1501,7 +1502,11 @@ unsafe extern "system" fn detour_create_descriptor_heap(
     let orig: CreateDescriptorHeapFn =
         unsafe { std::mem::transmute(ORIG_CREATE_DESCRIPTOR_HEAP.load(Ordering::Acquire)) };
     let hr = unsafe { orig(dev, p_desc, riid, ppv) };
-    if hr.is_ok() && crate::real_shader_cutover::is_active() && !p_desc.is_null() && !ppv.is_null() {
+    if hr.is_ok()
+        && (ATTACHED.load(Ordering::Acquire) || crate::real_shader_cutover::is_active())
+        && !p_desc.is_null()
+        && !ppv.is_null()
+    {
         let heap_ptr = unsafe { *ppv } as usize;
         if heap_ptr != 0 {
             let desc = unsafe { &*p_desc };
@@ -1514,9 +1519,21 @@ unsafe extern "system" fn detour_create_descriptor_heap(
                 let dev_iface = ManuallyDrop::new(ID3D12Device::from_raw(dev));
                 let increment = dev_iface.GetDescriptorHandleIncrementSize(desc.Type);
                 if cpu_start != 0 && increment != 0 {
-                    crate::real_shader_cutover::on_track_descriptor_heap(
-                        heap_ptr, cpu_start, gpu_start, increment, is_sampler,
-                    );
+                    if ATTACHED.load(Ordering::Acquire) {
+                        with_rt_trylock(|rt| {
+                            rt.store.resources.register_descriptor_heap(
+                                cpu_start,
+                                gpu_start as u64,
+                                increment,
+                                is_sampler,
+                            );
+                        });
+                    }
+                    if crate::real_shader_cutover::is_active() {
+                        crate::real_shader_cutover::on_track_descriptor_heap(
+                            heap_ptr, cpu_start, gpu_start, increment, is_sampler,
+                        );
+                    }
                 }
             }
         }
@@ -2443,8 +2460,9 @@ macro_rules! def_root_table_detour {
             let vt = unsafe { read_com_vtable(cl) };
             if CAPTURING_ACTIVE.load(Ordering::Acquire) {
                 with_rt_lock(|rt| {
+                    let store = &rt.store;
                     rt.frame
-                        .on_set_root_descriptor_table(cl as usize, $kind, param, handle.ptr)
+                        .on_set_root_descriptor_table(store, cl as usize, $kind, param, handle.ptr)
                 });
             }
             if crate::real_shader_cutover::is_active() {
@@ -2757,30 +2775,42 @@ unsafe extern "system" fn detour_cl_ia_set_index_buffer(cl: *mut c_void, p_view:
     }
 }
 
+/// Resolves + records every bound AOV (MRT/DSV/UAV) for a pass-boundary context, when enabled.
+fn record_aov_context(rt: &mut CaptureRuntime, cl: *mut c_void, ctx: &super::AovPassContext) {
+    if !rt.config.rt_readback {
+        return;
+    }
+    let Some(dev) = rt.device.clone() else {
+        return;
+    };
+    let bindings = resolve_aov_bindings(&rt.store, ctx);
+    if bindings.is_empty() {
+        return;
+    }
+    let caps = rt.config.aov_caps;
+    unsafe {
+        record_rt_readback(
+            &dev,
+            cl,
+            &rt.store,
+            &mut rt.frame,
+            &mut rt.readback_queue,
+            &caps,
+            ctx.pass_index,
+            ctx.pass_name.clone(),
+            ctx.pass_path.clone(),
+            &bindings,
+        );
+    }
+}
+
 unsafe extern "system" fn detour_cl_close(cl: *mut c_void) -> i32 {
     let vt = unsafe { read_com_vtable(cl) };
     if CAPTURING_ACTIVE.load(Ordering::Acquire) {
         if let Some(_g) = ReentrancyGuard::try_enter() {
             with_rt_lock(|rt| {
-                let rb = rt.frame.on_close_cmdlist(cl as usize);
-                if rt.config.rt_readback {
-                    if let Some((idx, name, path, rtv0)) = rb {
-                        if let Some(dev) = rt.device.clone() {
-                            unsafe {
-                                record_rt_readback(
-                                    &dev,
-                                    cl,
-                                    &rt.store,
-                                    &mut rt.frame,
-                                    &mut rt.readback_queue,
-                                    idx,
-                                    name,
-                                    path,
-                                    rtv0,
-                                );
-                            }
-                        }
-                    }
+                if let Some(ctx) = rt.frame.on_close_cmdlist(cl as usize) {
+                    record_aov_context(rt, cl, &ctx);
                 }
             });
         }
@@ -2856,25 +2886,9 @@ unsafe extern "system" fn detour_cl_end_event(cl: *mut c_void) {
     if CAPTURING_ACTIVE.load(Ordering::Acquire) {
         if let Some(_g) = ReentrancyGuard::try_enter() {
             with_rt_lock(|rt| {
-                if rt.config.rt_readback {
-                    if let Some((idx, name, path, rtv0)) = rt.frame.active_pass_rtv0_context(cl as usize) {
-                        rt.frame.mark_pass_rt_readback_attempted(idx);
-                        if let Some(dev) = rt.device.clone() {
-                            unsafe {
-                                record_rt_readback(
-                                    &dev,
-                                    cl,
-                                    &rt.store,
-                                    &mut rt.frame,
-                                    &mut rt.readback_queue,
-                                    idx,
-                                    name,
-                                    path,
-                                    rtv0,
-                                );
-                            }
-                        }
-                    }
+                if let Some(ctx) = rt.frame.active_pass_aov_context(cl as usize) {
+                    rt.frame.mark_pass_rt_readback_attempted(ctx.pass_index);
+                    record_aov_context(rt, cl, &ctx);
                 }
                 rt.frame.on_end_event(cl as usize);
             });
@@ -2920,25 +2934,8 @@ unsafe extern "system" fn detour_cl_om_set_render_targets(
         if cap {
             if let Some(_g) = ReentrancyGuard::try_enter() {
                 with_rt_lock(|rt| {
-                    let rb = rt.frame.on_om_set_render_targets(cl as usize, &rtvs[..count], dsv);
-                    if rt.config.rt_readback {
-                        if let Some((idx, name, path, rtv0)) = rb {
-                            if let Some(dev) = rt.device.clone() {
-                                unsafe {
-                                    record_rt_readback(
-                                        &dev,
-                                        cl,
-                                        &rt.store,
-                                        &mut rt.frame,
-                                        &mut rt.readback_queue,
-                                        idx,
-                                        name,
-                                        path,
-                                        rtv0,
-                                    );
-                                }
-                            }
-                        }
+                    if let Some(ctx) = rt.frame.on_om_set_render_targets(cl as usize, &rtvs[..count], dsv) {
+                        record_aov_context(rt, cl, &ctx);
                     }
                 });
             }

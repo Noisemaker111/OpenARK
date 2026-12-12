@@ -592,6 +592,15 @@ impl PassBindingSummary {
 // 4. Process-Lifetime Resource & Descriptor Registry
 // =============================================================================
 
+/// Tracked descriptor heap start handles (GPU -> CPU descriptor resolution for root tables).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DescriptorHeapRecord {
+    pub cpu_start: usize,
+    pub gpu_start: u64,
+    pub increment: u32,
+    pub is_sampler: bool,
+}
+
 #[derive(Debug, Default)]
 pub struct ResourceRegistry {
     next_resource_id: u64,
@@ -605,6 +614,7 @@ pub struct ResourceRegistry {
     pub rtv_views: HashMap<usize, DescriptorViewRecord>,
     pub dsv_views: HashMap<usize, DescriptorViewRecord>,
     pub cbv_srv_uav_views: HashMap<usize, DescriptorViewRecord>,
+    pub descriptor_heaps: Vec<DescriptorHeapRecord>,
     pub resource_cap_dropped: u64,
 }
 
@@ -734,6 +744,56 @@ impl ResourceRegistry {
     pub fn lookup_dsv(&self, cpu_handle: usize) -> Option<&DescriptorViewRecord> {
         self.dsv_views.get(&cpu_handle)
     }
+
+    pub fn lookup_uav(&self, cpu_handle: usize) -> Option<&DescriptorViewRecord> {
+        self.cbv_srv_uav_views
+            .get(&cpu_handle)
+            .filter(|v| v.kind == DescriptorViewKind::Uav)
+    }
+
+    pub fn lookup_uav_by_resource_ptr(&self, resource_ptr: usize) -> Option<&DescriptorViewRecord> {
+        self.cbv_srv_uav_views
+            .values()
+            .filter(|v| v.kind == DescriptorViewKind::Uav && v.resource_ptr == resource_ptr)
+            .min_by_key(|v| v.cpu_handle)
+    }
+
+    /// Records a descriptor heap's CPU/GPU starts + per-type increment (deduped by CPU start).
+    pub fn register_descriptor_heap(&mut self, cpu_start: usize, gpu_start: u64, increment: u32, is_sampler: bool) {
+        if cpu_start == 0 || increment == 0 {
+            return;
+        }
+        if let Some(existing) = self.descriptor_heaps.iter_mut().find(|h| h.cpu_start == cpu_start) {
+            existing.gpu_start = gpu_start;
+            existing.increment = increment;
+            existing.is_sampler = is_sampler;
+            return;
+        }
+        self.descriptor_heaps.push(DescriptorHeapRecord {
+            cpu_start,
+            gpu_start,
+            increment,
+            is_sampler,
+        });
+    }
+
+    /// Resolves a GPU descriptor handle inside a tracked heap to `(cpu_handle, increment)`.
+    pub fn resolve_gpu_descriptor(&self, gpu_handle: u64) -> Option<(usize, u32)> {
+        for heap in &self.descriptor_heaps {
+            if gpu_handle >= heap.gpu_start {
+                let offset = gpu_handle - heap.gpu_start;
+                let inc = u64::from(heap.increment);
+                if offset % inc == 0 {
+                    return Some((heap.cpu_start.checked_add(offset as usize)?, heap.increment));
+                }
+            }
+        }
+        None
+    }
+
+    pub fn lookup_cpu_handle(&self, gpu_handle: u64) -> Option<usize> {
+        self.resolve_gpu_descriptor(gpu_handle).map(|(cpu, _)| cpu)
+    }
 }
 
 // =============================================================================
@@ -745,10 +805,12 @@ pub(crate) mod win_res {
     use std::ffi::c_void;
 
     use windows::Win32::Graphics::Direct3D12::{
-        D3D12_CONSTANT_BUFFER_VIEW_DESC, D3D12_DEPTH_STENCIL_VIEW_DESC, D3D12_HEAP_FLAGS,
-        D3D12_RENDER_TARGET_VIEW_DESC, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER,
-        D3D12_RTV_DIMENSION_TEXTURE2D, D3D12_RTV_DIMENSION_TEXTURE2DARRAY, D3D12_SAMPLER_DESC,
-        D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_UNORDERED_ACCESS_VIEW_DESC, ID3D12Heap, ID3D12Resource,
+        D3D12_CONSTANT_BUFFER_VIEW_DESC, D3D12_DEPTH_STENCIL_VIEW_DESC, D3D12_DSV_DIMENSION_TEXTURE2D,
+        D3D12_DSV_DIMENSION_TEXTURE2DARRAY, D3D12_HEAP_FLAGS, D3D12_RENDER_TARGET_VIEW_DESC, D3D12_RESOURCE_DESC,
+        D3D12_RESOURCE_DIMENSION_BUFFER, D3D12_RTV_DIMENSION_TEXTURE2D, D3D12_RTV_DIMENSION_TEXTURE2DARRAY,
+        D3D12_SAMPLER_DESC, D3D12_SHADER_RESOURCE_VIEW_DESC, D3D12_UAV_DIMENSION_TEXTURE2D,
+        D3D12_UAV_DIMENSION_TEXTURE2DARRAY, D3D12_UAV_DIMENSION_TEXTURE3D, D3D12_UNORDERED_ACCESS_VIEW_DESC,
+        ID3D12Heap, ID3D12Resource,
     };
     use windows_core::{IUnknown, Interface};
 
@@ -912,16 +974,24 @@ pub(crate) mod win_res {
         p_desc: *const D3D12_DEPTH_STENCIL_VIEW_DESC,
         fallback_format: u32,
     ) -> DescriptorViewRecord {
-        let (dxgi_format, view_dimension) = if !p_desc.is_null() {
+        let (dxgi_format, view_dimension, mip_slice, first_array_slice) = if !p_desc.is_null() {
             let d = unsafe { &*p_desc };
             let fmt = if d.Format.0 != 0 {
                 d.Format.0 as u32
             } else {
                 fallback_format
             };
-            (fmt, d.ViewDimension.0 as u32)
+            let (mip, slice) = if d.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE2D {
+                (unsafe { d.Anonymous.Texture2D.MipSlice }, 0)
+            } else if d.ViewDimension == D3D12_DSV_DIMENSION_TEXTURE2DARRAY {
+                let a = unsafe { d.Anonymous.Texture2DArray };
+                (a.MipSlice, a.FirstArraySlice)
+            } else {
+                (0, 0)
+            };
+            (fmt, d.ViewDimension.0 as u32, mip, slice)
         } else {
-            (fallback_format, 0)
+            (fallback_format, 0, 0, 0)
         };
         DescriptorViewRecord {
             kind: DescriptorViewKind::Dsv,
@@ -930,8 +1000,8 @@ pub(crate) mod win_res {
             resource_id,
             dxgi_format,
             view_dimension,
-            mip_slice: 0,
-            first_array_slice: 0,
+            mip_slice,
+            first_array_slice,
             buffer_gpu_va: None,
             buffer_size: None,
         }
@@ -969,11 +1039,22 @@ pub(crate) mod win_res {
         resource_id: Option<u64>,
         p_desc: *const D3D12_UNORDERED_ACCESS_VIEW_DESC,
     ) -> DescriptorViewRecord {
-        let (dxgi_format, view_dimension) = if !p_desc.is_null() {
+        let (dxgi_format, view_dimension, mip_slice, first_array_slice) = if !p_desc.is_null() {
             let d = unsafe { &*p_desc };
-            (d.Format.0 as u32, d.ViewDimension.0 as u32)
+            let (mip, slice) = if d.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE2D
+                || d.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE3D
+            {
+                // Texture2D/Texture3D UAV unions share the leading MipSlice field.
+                (unsafe { d.Anonymous.Texture2D.MipSlice }, 0)
+            } else if d.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE2DARRAY {
+                let a = unsafe { d.Anonymous.Texture2DArray };
+                (a.MipSlice, a.FirstArraySlice)
+            } else {
+                (0, 0)
+            };
+            (d.Format.0 as u32, d.ViewDimension.0 as u32, mip, slice)
         } else {
-            (0, 0)
+            (0, 0, 0, 0)
         };
         DescriptorViewRecord {
             kind: DescriptorViewKind::Uav,
@@ -982,8 +1063,8 @@ pub(crate) mod win_res {
             resource_id,
             dxgi_format,
             view_dimension,
-            mip_slice: 0,
-            first_array_slice: 0,
+            mip_slice,
+            first_array_slice,
             buffer_gpu_va: None,
             buffer_size: None,
         }

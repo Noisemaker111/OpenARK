@@ -19,6 +19,7 @@ pub mod dump;
 #[cfg(windows)]
 pub mod hooks;
 pub mod pso_stream;
+pub mod readback_aov;
 pub mod resources;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -40,6 +41,12 @@ pub use pso_stream::{
     BlendStateSummary, DecodedPipelineStream, DepthStencilStateSummary, RasterizerStateSummary,
     RenderTargetBlendSummary, SampleDescSummary, ShaderBytecodeRef, StreamDecodeError, decode_pipeline_state_stream,
     subobject_type,
+};
+pub use readback_aov::{
+    AovBinding, AovDimension, AovKind, AovPassContext, DEFAULT_MAX_AOV_COUNT, DEFAULT_MAX_AOV_FRAME_BYTES,
+    DEFAULT_MAX_AOV_PER_RT_BYTES, ENV_CAPTURE_RT_MAX_BYTES, ENV_CAPTURE_RT_MAX_COUNT, ENV_CAPTURE_RT_MAX_PER_RT_BYTES,
+    ReadbackCaps, depth_to_rgba8, footprint_plane_bpp, is_depth_format, pack_tightly_packed, raw_format_bpp,
+    resolve_aov_bindings, tight_layout,
 };
 pub use resources::{
     CmdListBindings, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS_BIT, D3D12_HEAP_FLAG_DENY_BUFFERS_BIT,
@@ -668,6 +675,7 @@ pub struct CaptureConfig {
     pub out_dir: PathBuf,
     pub pass_filter: PassFilter,
     pub rt_readback: bool,
+    pub aov_caps: ReadbackCaps,
 }
 
 impl CaptureConfig {
@@ -697,6 +705,7 @@ impl CaptureConfig {
             out_dir,
             pass_filter,
             rt_readback,
+            aov_caps: ReadbackCaps::from_env_fn(|k| get(k)),
         }
     }
 
@@ -827,7 +836,9 @@ pub fn dxgi_format_name(fmt: u32) -> &'static str {
         11 => "R16G16B16A16_UNORM",
         16 => "R32G32_FLOAT",
         17 => "R32G32_UINT",
+        19 => "R32G8X24_TYPELESS",
         20 => "D32_FLOAT_S8X24_UINT",
+        21 => "R32_FLOAT_X8X24_TYPELESS",
         23 => "R10G10B10A2_TYPELESS",
         24 => "R10G10B10A2_UNORM",
         26 => "R11G11B10_FLOAT",
@@ -838,10 +849,13 @@ pub fn dxgi_format_name(fmt: u32) -> &'static str {
         34 => "R16G16_FLOAT",
         35 => "R16G16_UNORM",
         36 => "R16G16_UINT",
+        39 => "R32_TYPELESS",
         40 => "D32_FLOAT",
         41 => "R32_FLOAT",
         42 => "R32_UINT",
+        44 => "R24G8_TYPELESS",
         45 => "D24_UNORM_S8_UINT",
+        46 => "R24_UNORM_X8_TYPELESS",
         49 => "R8G8_UNORM",
         50 => "R8G8_UINT",
         54 => "R16_FLOAT",
@@ -1147,6 +1161,8 @@ struct CmdListTrackState {
     bound_comp_rs_ptr: usize,
     bound_rtvs: Vec<usize>,
     bound_dsv: Option<usize>,
+    /// Texture UAV resource pointers from root UAV VA / descriptor-table base bindings.
+    bound_uav_ptrs: Vec<usize>,
     bindings: CmdListBindings,
 }
 
@@ -1271,31 +1287,78 @@ impl CapturedFrame {
         self.cmd_lists.remove(&cmd_list_id);
     }
 
+    /// Snapshots the currently bound MRT/DSV/UAV handles for `pass_idx` into an AOV context.
+    fn snapshot_aov_context(
+        state: &CmdListTrackState,
+        pass_idx: usize,
+        pass_name: &str,
+        pass_path: &str,
+    ) -> Option<AovPassContext> {
+        let mut table_gpus = Vec::new();
+        for rec in state
+            .bindings
+            .gfx_root_bindings
+            .values()
+            .chain(state.bindings.comp_root_bindings.values())
+        {
+            if matches!(
+                rec.kind,
+                RootBindKind::GraphicsDescriptorTable | RootBindKind::ComputeDescriptorTable
+            ) && rec.gpu_va_or_handle != 0
+                && !table_gpus.contains(&rec.gpu_va_or_handle)
+            {
+                table_gpus.push(rec.gpu_va_or_handle);
+            }
+        }
+        let ctx = AovPassContext {
+            pass_index: pass_idx,
+            pass_name: pass_name.to_owned(),
+            pass_path: pass_path.to_owned(),
+            rtv_handles: state.bound_rtvs.iter().copied().filter(|&h| h != 0).collect(),
+            dsv_handle: state.bound_dsv.filter(|&h| h != 0),
+            uav_resource_ptrs: state.bound_uav_ptrs.clone(),
+            descriptor_table_gpus: table_gpus,
+        };
+        ctx.has_any().then_some(ctx)
+    }
+
     /// Closes any active synthetic (non-PIX) pass on `cmd_list_id` when the command list is about
-    /// to close (`ID3D12GraphicsCommandList::Close`) and returns `(pass_index, name, path, rtv0)`
-    /// if the closing graphics pass matched `pass_filter`, performed `>=1` draw, and has a bound
-    /// color RTV0 eligible for pass-boundary RT readback.
-    pub fn on_close_cmdlist(&mut self, cmd_list_id: usize) -> Option<(usize, String, String, usize)> {
+    /// to close (`ID3D12GraphicsCommandList::Close`) and returns its AOV context if the closing
+    /// pass matched `pass_filter`, performed `>=1` draw/dispatch, and has bound MRT/DSV/UAVs.
+    pub fn on_close_cmdlist(&mut self, cmd_list_id: usize) -> Option<AovPassContext> {
         let state = self.cmd_lists.get_mut(&cmd_list_id)?;
         if !state.pass_stack.is_empty() || !state.synthetic_pass_active {
             return None;
         }
-        let was_compute = state.synthetic_is_compute;
-        let pass_idx = state.active_pass_idx.take();
+        let pass_idx = state.active_pass_idx.take()?;
         state.synthetic_pass_active = false;
         state.synthetic_is_compute = false;
         state.synthetic_pso_ptr = 0;
-        if was_compute {
+        let pass = self.passes.get(pass_idx)?;
+        if !pass.matched_filter
+            || (pass.total_draws() == 0 && pass.total_dispatches() == 0)
+            || pass.rt_readback_attempted
+        {
             return None;
         }
-        let pass_idx = pass_idx?;
-        let rtv0 = state.bound_rtvs.first().copied().filter(|&h| h != 0)?;
-        let pass = self.passes.get_mut(pass_idx)?;
-        if !pass.matched_filter || pass.total_draws() == 0 || pass.rt_readback_attempted {
+        let ctx = Self::snapshot_aov_context(state, pass_idx, &pass.name.clone(), &pass.path.clone())?;
+        self.passes[pass_idx].rt_readback_attempted = true;
+        Some(ctx)
+    }
+
+    /// AOV context for the active pass on `cmd_list_id` (PIX-scoped graphics or compute) if it
+    /// matched `pass_filter`, performed `>=1` draw/dispatch, and has any bound AOV handles.
+    pub fn active_pass_aov_context(&self, cmd_list_id: usize) -> Option<AovPassContext> {
+        let state = self.cmd_lists.get(&cmd_list_id)?;
+        let pass_idx = state.active_pass_idx?;
+        let pass = self.passes.get(pass_idx)?;
+        if !pass.matched_filter
+            || (pass.total_draws() == 0 && pass.total_dispatches() == 0)
+            || pass.rt_readback_attempted
+        {
             return None;
         }
-        pass.rt_readback_attempted = true;
-        Some((pass_idx, pass.name.clone(), pass.path.clone(), rtv0))
+        Self::snapshot_aov_context(state, pass_idx, &pass.name, &pass.path)
     }
 
     pub fn mark_pass_rt_readback_attempted(&mut self, pass_idx: usize) {
@@ -1368,43 +1431,46 @@ impl CapturedFrame {
         let state = self.cmd_lists.entry(cmd_list_id).or_default();
         state.bound_gfx_rs_ptr = rs_ptr;
         state.bindings.gfx_root_bindings.clear();
+        state.bound_uav_ptrs.clear();
     }
 
     pub fn on_set_compute_root_signature(&mut self, cmd_list_id: usize, rs_ptr: usize) {
         let state = self.cmd_lists.entry(cmd_list_id).or_default();
         state.bound_comp_rs_ptr = rs_ptr;
         state.bindings.comp_root_bindings.clear();
+        state.bound_uav_ptrs.clear();
     }
 
     /// Updates bound RTV/DSV handles on `cmd_list_id`. When no explicit PIX event is open and the
     /// command list switches render targets, closes the active synthetic pass so the next draw
-    /// starts a fresh synthetic pass. Returns `(pass_index, name, path, prev_rtv0)` when a
-    /// synthetic graphics pass with `>=1` draw switches away from its bound color RTV0 and is
-    /// eligible for opt-in RT readback.
+    /// starts a fresh synthetic pass. Returns the previous pass's AOV context (all bound
+    /// MRT/DSV/UAV handles) when a synthetic graphics pass with `>=1` draw switches targets.
     pub fn on_om_set_render_targets(
         &mut self,
         cmd_list_id: usize,
         rtvs: &[usize],
         dsv: Option<usize>,
-    ) -> Option<(usize, String, String, usize)> {
-        let state = self.cmd_lists.entry(cmd_list_id).or_default();
-        let mut readback_ctx = None;
-        let targets_changed = state.bound_rtvs.as_slice() != rtvs || state.bound_dsv != dsv;
-        if state.pass_stack.is_empty() && state.synthetic_pass_active && targets_changed {
-            let prev_rtv0 = state.bound_rtvs.first().copied().filter(|&h| h != 0);
-            let next_rtv0 = rtvs.first().copied().filter(|&h| h != 0);
-            let switched_away_from_rtv0 = prev_rtv0.is_some() && next_rtv0 != prev_rtv0;
-            let was_compute = state.synthetic_is_compute;
-            if let Some(pass_idx) = state.active_pass_idx.take() {
-                if !was_compute && switched_away_from_rtv0 {
-                    if let (Some(rtv0), Some(pass)) = (prev_rtv0, self.passes.get_mut(pass_idx)) {
+    ) -> Option<AovPassContext> {
+        // Snapshot prev bindings before borrowing state mutably for the switch.
+        let prev_ctx = {
+            let state = self.cmd_lists.entry(cmd_list_id).or_default();
+            let targets_changed = state.bound_rtvs.as_slice() != rtvs || state.bound_dsv != dsv;
+            let mut prev = None;
+            if state.pass_stack.is_empty() && state.synthetic_pass_active && targets_changed {
+                if let Some(pass_idx) = state.active_pass_idx {
+                    if let Some(pass) = self.passes.get(pass_idx) {
                         if pass.matched_filter && pass.total_draws() > 0 && !pass.rt_readback_attempted {
-                            pass.rt_readback_attempted = true;
-                            readback_ctx = Some((pass_idx, pass.name.clone(), pass.path.clone(), rtv0));
+                            prev = Self::snapshot_aov_context(state, pass_idx, &pass.name, &pass.path);
                         }
                     }
                 }
             }
+            prev
+        };
+        let state = self.cmd_lists.entry(cmd_list_id).or_default();
+        let targets_changed = state.bound_rtvs.as_slice() != rtvs || state.bound_dsv != dsv;
+        if state.pass_stack.is_empty() && state.synthetic_pass_active && targets_changed {
+            state.active_pass_idx = None;
             state.synthetic_pass_active = false;
             state.synthetic_is_compute = false;
             state.synthetic_pso_ptr = 0;
@@ -1412,7 +1478,12 @@ impl CapturedFrame {
         state.bound_rtvs.clear();
         state.bound_rtvs.extend_from_slice(rtvs);
         state.bound_dsv = dsv;
-        readback_ctx
+        if let Some(ctx) = &prev_ctx {
+            if let Some(pass) = self.passes.get_mut(ctx.pass_index) {
+                pass.rt_readback_attempted = true;
+            }
+        }
+        prev_ctx
     }
 
     pub fn on_set_root_va(
@@ -1427,10 +1498,19 @@ impl CapturedFrame {
         state
             .bindings
             .set_root_va(&store.resources, kind, root_param_index, gpu_va);
+        // Root UAV (texture buffers resolve via GPU VA; texture UAVs usually arrive via tables).
+        if matches!(kind, RootBindKind::GraphicsUav | RootBindKind::ComputeUav) {
+            if let Some((rec, _)) = store.resources.lookup_by_gpu_va(gpu_va) {
+                if rec.ptr != 0 && !state.bound_uav_ptrs.contains(&rec.ptr) {
+                    state.bound_uav_ptrs.push(rec.ptr);
+                }
+            }
+        }
     }
 
     pub fn on_set_root_descriptor_table(
         &mut self,
+        store: &CaptureStore,
         cmd_list_id: usize,
         kind: RootBindKind,
         root_param_index: u32,
@@ -1440,6 +1520,19 @@ impl CapturedFrame {
         state
             .bindings
             .set_root_descriptor_table(kind, root_param_index, gpu_handle);
+        // Exact table-base UAV, when the base descriptor itself is a UAV view.
+        if matches!(
+            kind,
+            RootBindKind::GraphicsDescriptorTable | RootBindKind::ComputeDescriptorTable
+        ) {
+            if let Some(cpu) = store.resources.lookup_cpu_handle(gpu_handle) {
+                if let Some(view) = store.resources.lookup_uav(cpu) {
+                    if view.resource_ptr != 0 && !state.bound_uav_ptrs.contains(&view.resource_ptr) {
+                        state.bound_uav_ptrs.push(view.resource_ptr);
+                    }
+                }
+            }
+        }
     }
 
     pub fn on_set_root_32bit_constants(
@@ -2002,9 +2095,9 @@ mod tests {
         let rb0 = frame
             .on_om_set_render_targets(cl, &[0xD002], None)
             .expect("switching away from drawn RTV0 must trigger RT readback");
-        assert_eq!(rb0.0, 0);
-        assert_eq!(rb0.1, format!("rt_R16G16B16A16_FLOAT_{rt1_id}"));
-        assert_eq!(rb0.3, 0xD001);
+        assert_eq!(rb0.pass_index, 0);
+        assert_eq!(rb0.pass_name, format!("rt_R16G16B16A16_FLOAT_{rt1_id}"));
+        assert_eq!(rb0.rtv_handles, vec![0xD001]);
 
         // Pass 1: draw once to RTV2 (B8G8R8A8_UNORM), then close CL -> MUST trigger RT readback for Pass 1!
         frame.on_draw_or_dispatch(&store, cl, DrawOpKind::DrawInstanced, [6, 1, 0, 0]);
@@ -2013,9 +2106,9 @@ mod tests {
         let rb1 = frame
             .on_close_cmdlist(cl)
             .expect("closing CL with drawn synthetic graphics pass must trigger RT readback");
-        assert_eq!(rb1.0, 1);
-        assert_eq!(rb1.1, format!("rt_B8G8R8A8_UNORM_{rt2_id}"));
-        assert_eq!(rb1.3, 0xD002);
+        assert_eq!(rb1.pass_index, 1);
+        assert_eq!(rb1.pass_name, format!("rt_B8G8R8A8_UNORM_{rt2_id}"));
+        assert_eq!(rb1.rtv_handles, vec![0xD002]);
         // Closing again must not double-trigger.
         assert_eq!(frame.on_close_cmdlist(cl), None);
 
@@ -2049,8 +2142,8 @@ mod tests {
         let rb_filtered = filtered
             .on_close_cmdlist(cl)
             .expect("B8G8R8A8 synthetic pass matches PassFilter");
-        assert_eq!(rb_filtered.0, 1);
-        assert_eq!(rb_filtered.3, 0xD002);
+        assert_eq!(rb_filtered.pass_index, 1);
+        assert_eq!(rb_filtered.rtv_handles, vec![0xD002]);
         assert!(!filtered.passes[0].matched_filter);
         assert!(filtered.passes[1].matched_filter);
     }

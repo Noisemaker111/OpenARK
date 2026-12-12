@@ -64,27 +64,40 @@ pub struct RtReadbackMetadata {
     pub height: u32,
     pub dxgi_format: u32,
     pub sample_count: u32,
+    /// Tight row pitch of the packed `.raw.bin` (`width * bytes_per_pixel`).
     pub row_pitch: u32,
     pub raw_byte_size: usize,
     pub rgba8_sha256: String,
     pub resource_id: Option<u64>,
     pub status: String,
+    /// AOV slot (`rtv0`, `dsv`, `uav0`, ...).
+    pub binding_slot: String,
+    pub resource_ptr: usize,
+    /// `"Texture2D"` or `"Texture3D"`.
+    pub dimension: String,
+    pub depth: u32,
+    pub slice_pitch: u32,
+    pub bytes_per_pixel: u32,
+    pub raw_rel_path: String,
+    pub raw_sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RtReadbackCapture {
     pub meta: RtReadbackMetadata,
     pub rgba8: Vec<u8>,
+    /// Tightly packed lossless raw bytes (empty for legacy PNG-only captures).
+    pub raw_tight: Vec<u8>,
 }
 
 /// Returns tight bytes-per-pixel for supported color RT formats (`None` = fail closed).
 pub const fn dxgi_format_bpp(dxgi_format: u32) -> Option<usize> {
     match dxgi_format {
-        61 => Some(1), // R8_UNORM
-        49 => Some(2), // R8G8_UNORM
-        23 | 24 | 26 | 27 | 28 | 29 | 87 | 90 | 91 => Some(4),
-        9 | 10 | 11 => Some(8), // R16G16B16A16_{TYPELESS,FLOAT,UNORM}
-        2 => Some(16),          // R32G32B32A32_FLOAT
+        61 => Some(1),      // R8_UNORM
+        49 | 54 => Some(2), // R8G8_UNORM, R16_FLOAT
+        23 | 24 | 26 | 27 | 28 | 29 | 34 | 41 | 87 | 90 | 91 => Some(4),
+        9 | 10 | 11 | 16 => Some(8), // R16G16B16A16_*, R32G32_FLOAT
+        2 => Some(16),               // R32G32B32A32_FLOAT
         _ => None,
     }
 }
@@ -266,6 +279,33 @@ pub fn unpack_rt_to_rgba8(
                     d.copy_from_slice(&[s[0], s[1], 0, 255]);
                 }
             }
+            // Single/dual-channel float previews: grayscale from channel 0 (raw stays lossless).
+            41 => {
+                for (s, d) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
+                    let g = norm_f32_to_u8(f32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+                    d.copy_from_slice(&[g, g, g, 255]);
+                }
+            }
+            54 => {
+                for (s, d) in src_row.chunks_exact(2).zip(dst_row.chunks_exact_mut(4)) {
+                    let g = norm_f32_to_u8(f16_to_f32(u16::from_le_bytes([s[0], s[1]])));
+                    d.copy_from_slice(&[g, g, g, 255]);
+                }
+            }
+            34 => {
+                for (s, d) in src_row.chunks_exact(4).zip(dst_row.chunks_exact_mut(4)) {
+                    let g = norm_f32_to_u8(f16_to_f32(u16::from_le_bytes([s[0], s[1]])));
+                    let b = norm_f32_to_u8(f16_to_f32(u16::from_le_bytes([s[2], s[3]])));
+                    d.copy_from_slice(&[g, b, 0, 255]);
+                }
+            }
+            16 => {
+                for (s, d) in src_row.chunks_exact(8).zip(dst_row.chunks_exact_mut(4)) {
+                    let r = norm_f32_to_u8(f32::from_le_bytes([s[0], s[1], s[2], s[3]]));
+                    let g = norm_f32_to_u8(f32::from_le_bytes([s[4], s[5], s[6], s[7]]));
+                    d.copy_from_slice(&[r, g, 0, 255]);
+                }
+            }
             other => return Err(RtReadbackError::UnsupportedFormat(other)),
         }
     }
@@ -370,6 +410,7 @@ pub struct FlushReport {
     pub total_draws: u64,
     pub total_dispatches: u64,
     pub rt_readbacks_written: usize,
+    pub raw_readbacks_written: usize,
 }
 
 fn write_file_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -443,22 +484,46 @@ fn fmt_dsv_json(dsv: Option<u32>) -> String {
     }
 }
 
-/// Serializes a single pass RT readback sidecar metadata JSON (`passes/<idx>_<pass>.meta.json`).
+fn rel_basename(rel: &str) -> String {
+    rel.rsplit('/').next().unwrap_or(rel).to_owned()
+}
+
+/// Serializes a single AOV readback sidecar (`passes/<idx>_<pass>_<slot>.meta.json`).
+/// Shared schema for Stage V1 Test 2 consumers, with legacy fields (`png_path`,
+/// `dxgi_format_detail` object, `raw_byte_size`, ...) preserved for older tooling.
 pub fn serialize_rt_meta_json(meta: &RtReadbackMetadata) -> String {
+    let fmt_name = dxgi_format_name(meta.dxgi_format);
+    let png_file = if meta.png_rel_path.is_empty() {
+        "null".to_owned()
+    } else {
+        format!("\"{}\"", json_escape(&rel_basename(&meta.png_rel_path)))
+    };
     format!(
-        "{{\n  \"pass_index\": {},\n  \"pass_name\": \"{}\",\n  \"pass_path\": \"{}\",\n  \"png_path\": \"{}\",\n  \"width\": {},\n  \"height\": {},\n  \"dxgi_format\": {{\"dxgi\": {}, \"name\": \"{}\"}},\n  \"sample_count\": {},\n  \"row_pitch\": {},\n  \"raw_byte_size\": {},\n  \"rgba8_sha256\": \"{}\",\n  \"resource_id\": {},\n  \"status\": \"{}\"\n}}\n",
+        "{{\n  \"pass_index\": {},\n  \"pass_name\": \"{}\",\n  \"pass_path\": \"{}\",\n  \"binding_slot\": \"{}\",\n  \"resource_ptr\": \"0x{:x}\",\n  \"dxgi_format\": {},\n  \"dxgi_format_name\": \"DXGI_FORMAT_{}\",\n  \"dxgi_format_detail\": {{\"dxgi\": {}, \"name\": \"{}\"}},\n  \"dimension\": \"{}\",\n  \"width\": {},\n  \"height\": {},\n  \"depth\": {},\n  \"row_pitch\": {},\n  \"slice_pitch\": {},\n  \"bytes_per_pixel\": {},\n  \"raw_file\": \"{}\",\n  \"raw_path\": \"{}\",\n  \"png_file\": {},\n  \"png_path\": \"{}\",\n  \"sample_count\": {},\n  \"raw_byte_size\": {},\n  \"rgba8_sha256\": \"{}\",\n  \"raw_sha256\": \"{}\",\n  \"resource_id\": {},\n  \"status\": \"{}\"\n}}\n",
         meta.pass_index,
         json_escape(&meta.pass_name),
         json_escape(&meta.pass_path),
-        json_escape(&meta.png_rel_path),
+        json_escape(&meta.binding_slot),
+        meta.resource_ptr,
+        meta.dxgi_format,
+        fmt_name,
+        meta.dxgi_format,
+        fmt_name,
+        json_escape(&meta.dimension),
         meta.width,
         meta.height,
-        meta.dxgi_format,
-        dxgi_format_name(meta.dxgi_format),
-        meta.sample_count,
+        meta.depth,
         meta.row_pitch,
+        meta.slice_pitch,
+        meta.bytes_per_pixel,
+        json_escape(&rel_basename(&meta.raw_rel_path)),
+        json_escape(&meta.raw_rel_path),
+        png_file,
+        json_escape(&meta.png_rel_path),
+        meta.sample_count,
         meta.raw_byte_size,
         json_escape(&meta.rgba8_sha256),
+        json_escape(&meta.raw_sha256),
         fmt_opt_u64(meta.resource_id),
         json_escape(&meta.status),
     )
@@ -663,13 +728,17 @@ pub fn serialize_manifest_json(
         let comma = if i + 1 < total_rb { "," } else { "" };
         let _ = writeln!(
             s,
-            "    {{\"pass_index\": {}, \"pass_name\": \"{}\", \"png_path\": \"{}\", \"meta_path\": \"{}\", \"width\": {}, \"height\": {}, \"dxgi_format\": {{\"dxgi\": {}, \"name\": \"{}\"}}, \"sample_count\": {}, \"rgba8_sha256\": \"{}\", \"status\": \"{}\"}}{comma}",
+            "    {{\"pass_index\": {}, \"pass_name\": \"{}\", \"binding_slot\": \"{}\", \"png_path\": \"{}\", \"raw_path\": \"{}\", \"meta_path\": \"{}\", \"dimension\": \"{}\", \"width\": {}, \"height\": {}, \"depth\": {}, \"dxgi_format\": {{\"dxgi\": {}, \"name\": \"{}\"}}, \"sample_count\": {}, \"rgba8_sha256\": \"{}\", \"status\": \"{}\"}}{comma}",
             meta.pass_index,
             json_escape(&meta.pass_name),
+            json_escape(&meta.binding_slot),
             json_escape(&meta.png_rel_path),
+            json_escape(&meta.raw_rel_path),
             json_escape(&meta.meta_rel_path),
+            json_escape(&meta.dimension),
             meta.width,
             meta.height,
+            meta.depth,
             meta.dxgi_format,
             dxgi_format_name(meta.dxgi_format),
             meta.sample_count,
@@ -819,11 +888,23 @@ pub fn flush_capture_atomic(
     }
 
     let mut rt_readbacks_written = 0usize;
+    let mut raw_readbacks_written = 0usize;
     if !frame.rt_readbacks.is_empty() {
         fs::create_dir_all(out_dir.join("passes"))?;
         for cap in &frame.rt_readbacks {
-            if let Ok(png_bytes) = encode_rgba8_png(cap.meta.width, cap.meta.height, &cap.rgba8) {
-                write_file_atomic(&out_dir.join(&cap.meta.png_rel_path), &png_bytes)?;
+            let mut wrote_any = false;
+            if !cap.meta.raw_rel_path.is_empty() && !cap.raw_tight.is_empty() {
+                write_file_atomic(&out_dir.join(&cap.meta.raw_rel_path), &cap.raw_tight)?;
+                raw_readbacks_written += 1;
+                wrote_any = true;
+            }
+            if !cap.meta.png_rel_path.is_empty() && !cap.rgba8.is_empty() {
+                if let Ok(png_bytes) = encode_rgba8_png(cap.meta.width, cap.meta.height, &cap.rgba8) {
+                    write_file_atomic(&out_dir.join(&cap.meta.png_rel_path), &png_bytes)?;
+                    wrote_any = true;
+                }
+            }
+            if wrote_any {
                 write_file_atomic(
                     &out_dir.join(&cap.meta.meta_rel_path),
                     serialize_rt_meta_json(&cap.meta).as_bytes(),
@@ -850,6 +931,7 @@ pub fn flush_capture_atomic(
         total_draws,
         total_dispatches: frame.total_dispatches,
         rt_readbacks_written,
+        raw_readbacks_written,
     })
 }
 
@@ -864,25 +946,28 @@ pub(crate) mod win_readback {
 
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::Graphics::Direct3D12::{
-        D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_CPU_PAGE_PROPERTY_UNKNOWN, D3D12_FENCE_FLAG_NONE, D3D12_HEAP_FLAG_NONE,
-        D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_READBACK, D3D12_MEMORY_POOL_UNKNOWN, D3D12_PLACED_SUBRESOURCE_FOOTPRINT,
-        D3D12_RANGE, D3D12_RESOURCE_BARRIER, D3D12_RESOURCE_BARRIER_0, D3D12_RESOURCE_BARRIER_FLAG_NONE,
-        D3D12_RESOURCE_BARRIER_TYPE_TRANSITION, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER,
-        D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_FLAG_NONE, D3D12_RESOURCE_STATE_COPY_DEST,
-        D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATES,
-        D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_TEXTURE_COPY_LOCATION, D3D12_TEXTURE_COPY_LOCATION_0,
-        D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-        D3D12_TEXTURE_LAYOUT_ROW_MAJOR, ID3D12CommandQueue, ID3D12Device, ID3D12Fence, ID3D12GraphicsCommandList,
-        ID3D12Resource,
+        D3D12_COMMAND_LIST_TYPE_COMPUTE, D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+        D3D12_FENCE_FLAG_NONE, D3D12_HEAP_FLAG_NONE, D3D12_HEAP_PROPERTIES, D3D12_HEAP_TYPE_READBACK,
+        D3D12_MEMORY_POOL_UNKNOWN, D3D12_PLACED_SUBRESOURCE_FOOTPRINT, D3D12_RANGE, D3D12_RESOURCE_BARRIER,
+        D3D12_RESOURCE_BARRIER_0, D3D12_RESOURCE_BARRIER_FLAG_NONE, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
+        D3D12_RESOURCE_BARRIER_TYPE_UAV, D3D12_RESOURCE_DESC, D3D12_RESOURCE_DIMENSION_BUFFER,
+        D3D12_RESOURCE_DIMENSION_TEXTURE2D, D3D12_RESOURCE_DIMENSION_TEXTURE3D, D3D12_RESOURCE_FLAG_NONE,
+        D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE,
+        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATES,
+        D3D12_RESOURCE_TRANSITION_BARRIER, D3D12_RESOURCE_UAV_BARRIER, D3D12_TEXTURE_COPY_LOCATION,
+        D3D12_TEXTURE_COPY_LOCATION_0, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+        D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, D3D12_TEXTURE_LAYOUT_ROW_MAJOR, ID3D12CommandQueue, ID3D12Device,
+        ID3D12Fence, ID3D12GraphicsCommandList, ID3D12Resource,
     };
     use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC};
     use windows_core::{IUnknown, Interface};
 
-    use super::{
-        MAX_FRAME_RT_READBACK_BYTES, MAX_RT_READBACK_BYTES, MAX_RT_READBACKS_PER_FRAME, RtReadbackCapture,
-        RtReadbackMetadata, dxgi_format_bpp, sanitize_pass_filename, unpack_rt_to_rgba8,
-    };
+    use super::{RtReadbackCapture, RtReadbackMetadata, sanitize_pass_filename, unpack_rt_to_rgba8};
     use crate::d3d12_capture::container::sha256_hex;
+    use crate::d3d12_capture::readback_aov::{
+        AovBinding, AovKind, ReadbackCaps, aov_filenames, depth_to_rgba8, footprint_plane_bpp, is_depth_format,
+        pack_tightly_packed,
+    };
     use crate::d3d12_capture::{CaptureStore, CapturedFrame};
 
     const WAIT_OBJECT_0: u32 = 0;
@@ -898,7 +983,8 @@ pub(crate) mod win_readback {
     pub(crate) struct PendingRtReadback {
         readback_buf: ID3D12Resource,
         meta: RtReadbackMetadata,
-        row_pitch: usize,
+        src_row_pitch: usize,
+        src_slice_pitch: usize,
         total_bytes: usize,
     }
 
@@ -944,9 +1030,24 @@ pub(crate) mod win_readback {
         let _ = ManuallyDrop::into_inner(tr.pResource);
     }
 
-    /// Records a bounded `CopyTextureRegion` of the active pass's bound color RTV0 into a
-    /// `D3D12_HEAP_TYPE_READBACK` buffer inline on `cmd_list`, failing closed on MSAA,
-    /// unsupported formats, or budget caps with zero COM leaks.
+    unsafe fn emit_uav_barrier(cl: &ID3D12GraphicsCommandList, res: &ID3D12Resource) {
+        let mut barrier = D3D12_RESOURCE_BARRIER {
+            Type: D3D12_RESOURCE_BARRIER_TYPE_UAV,
+            Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
+            Anonymous: D3D12_RESOURCE_BARRIER_0 {
+                UAV: ManuallyDrop::new(D3D12_RESOURCE_UAV_BARRIER {
+                    pResource: ManuallyDrop::new(Some(res.clone())),
+                }),
+            },
+        };
+        unsafe { cl.ResourceBarrier(std::slice::from_ref(&barrier)) };
+        let uav = unsafe { ManuallyDrop::take(&mut barrier.Anonymous.UAV) };
+        let _ = ManuallyDrop::into_inner(uav.pResource);
+    }
+
+    /// Records bounded `CopyTextureRegion` copies of every bound AOV (all MRT RTVs, the
+    /// bound DSV plane 0, and bound UAV textures incl. Texture3D) inline on `cmd_list`,
+    /// failing closed per binding on MSAA, unsupported formats, or caps with zero COM leaks.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn record_rt_readback(
         device: &ID3D12Device,
@@ -954,191 +1055,282 @@ pub(crate) mod win_readback {
         store: &CaptureStore,
         frame: &mut CapturedFrame,
         rb_state: &mut ReadbackQueueState,
+        caps: &ReadbackCaps,
         pass_index: usize,
         pass_name: String,
         pass_path: String,
-        rtv0_handle: usize,
+        bindings: &[AovBinding],
     ) {
-        if rb_state.pending.len() >= MAX_RT_READBACKS_PER_FRAME {
-            return;
-        }
-        let Some(rtv) = store.resources.lookup_rtv(rtv0_handle) else {
-            return;
-        };
-        if rtv.resource_ptr < 0x1_0000 {
-            return;
-        }
         let cl_b = ManuallyDrop::new(unsafe { IUnknown::from_raw(cmd_list_raw) });
         let Ok(cl) = cl_b.cast::<ID3D12GraphicsCommandList>() else {
             return;
         };
-        if unsafe { cl.GetType() } != D3D12_COMMAND_LIST_TYPE_DIRECT {
+        if !matches!(
+            unsafe { cl.GetType() },
+            D3D12_COMMAND_LIST_TYPE_DIRECT | D3D12_COMMAND_LIST_TYPE_COMPUTE
+        ) {
             return;
         }
-        let rt_b = ManuallyDrop::new(unsafe { IUnknown::from_raw(rtv.resource_ptr as *mut c_void) });
-        let Ok(rt_res) = rt_b.cast::<ID3D12Resource>() else {
-            return;
-        };
-
-        let desc = unsafe { rt_res.GetDesc() };
-        let fmt = if rtv.dxgi_format != 0 {
-            rtv.dxgi_format
-        } else {
-            desc.Format.0 as u32
-        };
         let stem = sanitize_pass_filename(pass_index, &pass_name);
-        let skip = |frame: &mut CapturedFrame, w: u32, h: u32, reason: &str| {
-            frame.rt_readbacks_skipped.push(RtReadbackMetadata {
-                pass_index,
-                pass_name: pass_name.clone(),
-                pass_path: pass_path.clone(),
-                png_rel_path: format!("passes/{stem}.png"),
-                meta_rel_path: format!("passes/{stem}.meta.json"),
-                width: w,
-                height: h,
-                dxgi_format: fmt,
-                sample_count: desc.SampleDesc.Count,
-                row_pitch: 0,
-                raw_byte_size: 0,
-                rgba8_sha256: String::new(),
-                resource_id: rtv.resource_id,
-                status: format!("skipped:{reason}"),
-            });
-        };
-
-        if desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D {
-            return skip(frame, desc.Width as u32, desc.Height, "non_texture2d");
-        }
-        if desc.SampleDesc.Count > 1 {
-            return skip(frame, desc.Width as u32, desc.Height, "msaa_unsupported");
-        }
-        if dxgi_format_bpp(fmt).is_none() {
-            return skip(frame, desc.Width as u32, desc.Height, "format_unsupported");
-        }
-
-        let subresource = rtv
-            .mip_slice
-            .saturating_add(rtv.first_array_slice.saturating_mul(u32::from(desc.MipLevels.max(1))));
-        let mut footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
-        let mut total_bytes_u64 = 0u64;
-        unsafe {
-            device.GetCopyableFootprints(
-                &desc,
-                subresource,
-                1,
-                0,
-                Some(&mut footprint),
-                None,
-                None,
-                Some(&mut total_bytes_u64),
-            );
-        }
-        let total_bytes = total_bytes_u64 as usize;
-        if total_bytes == 0
-            || total_bytes > MAX_RT_READBACK_BYTES
-            || rb_state.total_staged_bytes.saturating_add(total_bytes) > MAX_FRAME_RT_READBACK_BYTES
-        {
-            return skip(
-                frame,
+        for binding in bindings {
+            let slot = binding.binding_slot.clone();
+            let (raw_rel, png_rel_all, meta_rel) = aov_filenames(&stem, &slot);
+            let view = match binding.kind {
+                AovKind::Rtv => store.resources.lookup_rtv(binding.cpu_handle),
+                AovKind::Dsv => store.resources.lookup_dsv(binding.cpu_handle),
+                AovKind::Uav => store.resources.lookup_uav_by_resource_ptr(binding.resource_ptr),
+            };
+            let resource_ptr = view
+                .map(|v| v.resource_ptr)
+                .filter(|&p| p != 0)
+                .unwrap_or(binding.resource_ptr);
+            let resource_id = view.and_then(|v| v.resource_id).or(binding.resource_id);
+            let view_fmt = view
+                .filter(|v| v.dxgi_format != 0)
+                .map(|v| v.dxgi_format)
+                .unwrap_or(binding.view_format);
+            let mip_slice = view.map(|v| v.mip_slice).unwrap_or(binding.mip_slice);
+            let first_array = view.map(|v| v.first_array_slice).unwrap_or(binding.first_array_slice);
+            let skip = |frame: &mut CapturedFrame, reason: &str, fmt: u32, samples: u32, w: u32, h: u32| {
+                frame.rt_readbacks_skipped.push(RtReadbackMetadata {
+                    pass_index,
+                    pass_name: pass_name.clone(),
+                    pass_path: pass_path.clone(),
+                    png_rel_path: String::new(),
+                    meta_rel_path: meta_rel.clone(),
+                    width: w,
+                    height: h,
+                    dxgi_format: fmt,
+                    sample_count: samples,
+                    row_pitch: 0,
+                    raw_byte_size: 0,
+                    rgba8_sha256: String::new(),
+                    resource_id,
+                    status: format!("skipped:{reason}"),
+                    binding_slot: slot.clone(),
+                    resource_ptr,
+                    dimension: String::new(),
+                    depth: 0,
+                    slice_pitch: 0,
+                    bytes_per_pixel: 0,
+                    raw_rel_path: raw_rel.clone(),
+                    raw_sha256: String::new(),
+                });
+            };
+            if resource_ptr < 0x1_0000 {
+                skip(frame, "no_resource", view_fmt, 1, 0, 0);
+                continue;
+            }
+            let rb_holder = ManuallyDrop::new(unsafe { IUnknown::from_raw(resource_ptr as *mut c_void) });
+            let Ok(res) = rb_holder.cast::<ID3D12Resource>() else {
+                skip(frame, "no_resource", view_fmt, 1, 0, 0);
+                continue;
+            };
+            let desc = unsafe { res.GetDesc() };
+            let fmt = if view_fmt != 0 { view_fmt } else { desc.Format.0 as u32 };
+            let (dimension, depth) = if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D {
+                ("Texture2D", 1u32)
+            } else if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D {
+                ("Texture3D", u32::from(desc.DepthOrArraySize.max(1)))
+            } else {
+                skip(
+                    frame,
+                    "non_texture2d_3d",
+                    fmt,
+                    desc.SampleDesc.Count,
+                    desc.Width as u32,
+                    desc.Height,
+                );
+                continue;
+            };
+            if desc.SampleDesc.Count > 1 {
+                skip(
+                    frame,
+                    "msaa_unsupported",
+                    fmt,
+                    desc.SampleDesc.Count,
+                    desc.Width as u32,
+                    desc.Height,
+                );
+                continue;
+            }
+            // DSV: plane 0 only (subresource 0, single-sample only per D3D12 safety).
+            let subresource = if binding.kind == AovKind::Dsv {
+                0
+            } else if dimension == "Texture3D" {
+                mip_slice
+            } else {
+                mip_slice.saturating_add(first_array.saturating_mul(u32::from(desc.MipLevels.max(1))))
+            };
+            let mut footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+            let mut total_bytes_u64 = 0u64;
+            unsafe {
+                device.GetCopyableFootprints(
+                    &desc,
+                    subresource,
+                    1,
+                    0,
+                    Some(&mut footprint),
+                    None,
+                    None,
+                    Some(&mut total_bytes_u64),
+                );
+            }
+            let Some(bpp) = footprint_plane_bpp(
+                fmt,
+                footprint.Footprint.Format.0 as u32,
                 footprint.Footprint.Width,
-                footprint.Footprint.Height,
-                "budget_exceeded",
-            );
-        }
-
-        let heap_props = D3D12_HEAP_PROPERTIES {
-            Type: D3D12_HEAP_TYPE_READBACK,
-            CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
-            MemoryPoolPreference: D3D12_MEMORY_POOL_UNKNOWN,
-            CreationNodeMask: 1,
-            VisibleNodeMask: 1,
-        };
-        let buf_desc = D3D12_RESOURCE_DESC {
-            Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
-            Alignment: 0,
-            Width: total_bytes_u64,
-            Height: 1,
-            DepthOrArraySize: 1,
-            MipLevels: 1,
-            Format: DXGI_FORMAT_UNKNOWN,
-            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
-            Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
-            Flags: D3D12_RESOURCE_FLAG_NONE,
-        };
-        let mut rb_opt: Option<ID3D12Resource> = None;
-        if unsafe {
-            device.CreateCommittedResource(
-                &heap_props,
-                D3D12_HEAP_FLAG_NONE,
-                &buf_desc,
-                D3D12_RESOURCE_STATE_COPY_DEST,
-                None,
-                &mut rb_opt,
-            )
-        }
-        .is_err()
-        {
-            return;
-        }
-        let Some(readback_buf) = rb_opt else { return };
-
-        unsafe {
-            emit_transition(
-                &cl,
-                &rt_res,
-                subresource,
-                D3D12_RESOURCE_STATE_RENDER_TARGET,
-                D3D12_RESOURCE_STATE_COPY_SOURCE,
-            );
-            let mut dst_loc = D3D12_TEXTURE_COPY_LOCATION {
-                pResource: ManuallyDrop::new(Some(readback_buf.clone())),
-                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
-                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
-                    PlacedFootprint: footprint,
-                },
+                footprint.Footprint.RowPitch,
+            ) else {
+                skip(
+                    frame,
+                    "format_unsupported",
+                    fmt,
+                    desc.SampleDesc.Count,
+                    desc.Width as u32,
+                    desc.Height,
+                );
+                continue;
             };
-            let mut src_loc = D3D12_TEXTURE_COPY_LOCATION {
-                pResource: ManuallyDrop::new(Some(rt_res.clone())),
-                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
-                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
-                    SubresourceIndex: subresource,
-                },
+            let total_bytes = total_bytes_u64 as usize;
+            if total_bytes == 0 || !caps.allows(rb_state.pending.len(), rb_state.total_staged_bytes, total_bytes) {
+                skip(
+                    frame,
+                    "budget_exceeded",
+                    fmt,
+                    desc.SampleDesc.Count,
+                    footprint.Footprint.Width,
+                    footprint.Footprint.Height,
+                );
+                continue;
+            }
+            let heap_props = D3D12_HEAP_PROPERTIES {
+                Type: D3D12_HEAP_TYPE_READBACK,
+                CPUPageProperty: D3D12_CPU_PAGE_PROPERTY_UNKNOWN,
+                MemoryPoolPreference: D3D12_MEMORY_POOL_UNKNOWN,
+                CreationNodeMask: 1,
+                VisibleNodeMask: 1,
             };
-            cl.CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None);
-            let _ = ManuallyDrop::take(&mut dst_loc.pResource);
-            let _ = ManuallyDrop::take(&mut src_loc.pResource);
-            emit_transition(
-                &cl,
-                &rt_res,
-                subresource,
-                D3D12_RESOURCE_STATE_COPY_SOURCE,
-                D3D12_RESOURCE_STATE_RENDER_TARGET,
-            );
+            let buf_desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
+                Alignment: 0,
+                Width: total_bytes_u64,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: DXGI_FORMAT_UNKNOWN,
+                SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 },
+                Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
+                Flags: D3D12_RESOURCE_FLAG_NONE,
+            };
+            let mut rb_opt: Option<ID3D12Resource> = None;
+            if unsafe {
+                device.CreateCommittedResource(
+                    &heap_props,
+                    D3D12_HEAP_FLAG_NONE,
+                    &buf_desc,
+                    D3D12_RESOURCE_STATE_COPY_DEST,
+                    None,
+                    &mut rb_opt,
+                )
+            }
+            .is_err()
+            {
+                skip(
+                    frame,
+                    "readback_create_failed",
+                    fmt,
+                    desc.SampleDesc.Count,
+                    desc.Width as u32,
+                    desc.Height,
+                );
+                continue;
+            }
+            let Some(readback_buf) = rb_opt else {
+                skip(
+                    frame,
+                    "readback_create_failed",
+                    fmt,
+                    desc.SampleDesc.Count,
+                    desc.Width as u32,
+                    desc.Height,
+                );
+                continue;
+            };
+            let (before_state, after_state) = match binding.kind {
+                AovKind::Rtv => (D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_RENDER_TARGET),
+                AovKind::Dsv => (D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_DEPTH_WRITE),
+                AovKind::Uav => (
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                ),
+            };
+            unsafe {
+                if binding.kind == AovKind::Uav {
+                    emit_uav_barrier(&cl, &res);
+                }
+                emit_transition(&cl, &res, subresource, before_state, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                let mut dst_loc = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: ManuallyDrop::new(Some(readback_buf.clone())),
+                    Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        PlacedFootprint: footprint,
+                    },
+                };
+                let mut src_loc = D3D12_TEXTURE_COPY_LOCATION {
+                    pResource: ManuallyDrop::new(Some(res.clone())),
+                    Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                    Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                        SubresourceIndex: subresource,
+                    },
+                };
+                cl.CopyTextureRegion(&dst_loc, 0, 0, 0, &src_loc, None);
+                let _ = ManuallyDrop::take(&mut dst_loc.pResource);
+                let _ = ManuallyDrop::take(&mut src_loc.pResource);
+                emit_transition(&cl, &res, subresource, D3D12_RESOURCE_STATE_COPY_SOURCE, after_state);
+                if binding.kind == AovKind::Uav {
+                    emit_uav_barrier(&cl, &res);
+                }
+            }
+            let src_row_pitch = footprint.Footprint.RowPitch as usize;
+            let src_slice_pitch = src_row_pitch.saturating_mul(footprint.Footprint.Height as usize);
+            let tight_row = (footprint.Footprint.Width as usize) * bpp;
+            rb_state.total_staged_bytes = rb_state.total_staged_bytes.saturating_add(total_bytes);
+            rb_state.pending.push(PendingRtReadback {
+                readback_buf,
+                meta: RtReadbackMetadata {
+                    pass_index,
+                    pass_name: pass_name.clone(),
+                    pass_path: pass_path.clone(),
+                    png_rel_path: if dimension == "Texture2D" {
+                        png_rel_all
+                    } else {
+                        String::new()
+                    },
+                    meta_rel_path: meta_rel.clone(),
+                    width: footprint.Footprint.Width,
+                    height: footprint.Footprint.Height,
+                    dxgi_format: fmt,
+                    sample_count: desc.SampleDesc.Count,
+                    row_pitch: tight_row as u32,
+                    raw_byte_size: 0,
+                    rgba8_sha256: String::new(),
+                    resource_id,
+                    status: "ok".to_owned(),
+                    binding_slot: slot,
+                    resource_ptr,
+                    dimension: dimension.to_owned(),
+                    depth,
+                    slice_pitch: (tight_row * footprint.Footprint.Height as usize) as u32,
+                    bytes_per_pixel: bpp as u32,
+                    raw_rel_path: raw_rel,
+                    raw_sha256: String::new(),
+                },
+                src_row_pitch,
+                src_slice_pitch,
+                total_bytes,
+            });
         }
-
-        let row_pitch = footprint.Footprint.RowPitch;
-        rb_state.total_staged_bytes += total_bytes;
-        rb_state.pending.push(PendingRtReadback {
-            readback_buf,
-            meta: RtReadbackMetadata {
-                pass_index,
-                pass_name,
-                pass_path,
-                png_rel_path: format!("passes/{stem}.png"),
-                meta_rel_path: format!("passes/{stem}.meta.json"),
-                width: footprint.Footprint.Width,
-                height: footprint.Footprint.Height,
-                dxgi_format: fmt,
-                sample_count: desc.SampleDesc.Count,
-                row_pitch,
-                raw_byte_size: total_bytes,
-                rgba8_sha256: String::new(),
-                resource_id: rtv.resource_id,
-                status: "ok".to_owned(),
-            },
-            row_pitch: row_pitch as usize,
-            total_bytes,
-        });
     }
 
     /// Signals a one-shot fence on `queue`, waits with a bounded timeout, unpacks every staged RT
@@ -1186,22 +1378,57 @@ pub(crate) mod win_readback {
                 continue;
             }
             let slice = unsafe { std::slice::from_raw_parts(mapped.cast::<u8>(), item.total_bytes) };
-            let unpacked = unpack_rt_to_rgba8(
+            let packed = pack_tightly_packed(
                 slice,
                 item.meta.width,
                 item.meta.height,
-                item.row_pitch,
-                item.meta.dxgi_format,
-                item.meta.sample_count,
+                item.meta.depth,
+                item.src_row_pitch,
+                item.src_slice_pitch,
+                item.meta.bytes_per_pixel as usize,
             );
             unsafe { item.readback_buf.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 })) };
-            match unpacked {
-                Ok(rgba8) => {
-                    item.meta.rgba8_sha256 = sha256_hex(&rgba8);
-                    if let Some(pass) = frame.passes.get_mut(item.meta.pass_index) {
-                        pass.rt_readback_png = Some(item.meta.png_rel_path.clone());
+            match packed {
+                Ok(raw_tight) => {
+                    item.meta.raw_byte_size = raw_tight.len();
+                    item.meta.raw_sha256 = sha256_hex(&raw_tight);
+                    // PNG preview: 2D color via RGBA8 unpack, 2D depth via normalized
+                    // grayscale; Texture3D is raw+meta only.
+                    let rgba8 = if item.meta.depth != 1 {
+                        Vec::new()
+                    } else if is_depth_format(item.meta.dxgi_format) {
+                        depth_to_rgba8(
+                            &raw_tight,
+                            item.meta.width,
+                            item.meta.height,
+                            item.meta.dxgi_format,
+                            item.meta.bytes_per_pixel as usize,
+                        )
+                        .unwrap_or_default()
+                    } else {
+                        unpack_rt_to_rgba8(
+                            &raw_tight,
+                            item.meta.width,
+                            item.meta.height,
+                            item.meta.row_pitch as usize,
+                            item.meta.dxgi_format,
+                            1,
+                        )
+                        .unwrap_or_default()
+                    };
+                    if !rgba8.is_empty() {
+                        item.meta.rgba8_sha256 = sha256_hex(&rgba8);
                     }
-                    frame.rt_readbacks.push(RtReadbackCapture { meta: item.meta, rgba8 });
+                    if item.meta.binding_slot == "rtv0" && !item.meta.png_rel_path.is_empty() && !rgba8.is_empty() {
+                        if let Some(pass) = frame.passes.get_mut(item.meta.pass_index) {
+                            pass.rt_readback_png = Some(item.meta.png_rel_path.clone());
+                        }
+                    }
+                    frame.rt_readbacks.push(RtReadbackCapture {
+                        meta: item.meta,
+                        rgba8,
+                        raw_tight,
+                    });
                 }
                 Err(err) => {
                     item.meta.status = format!("skipped:{err}");
@@ -1454,16 +1681,18 @@ mod tests {
         frame.on_begin_event(cl_id, "BasePass".into());
         frame.on_set_graphics_root_signature(cl_id, 0xAA00);
         frame.on_set_pipeline_state(cl_id, 0xBB00);
-        frame.on_set_root_descriptor_table(cl_id, RootBindKind::GraphicsDescriptorTable, 0, 0x5555);
+        frame.on_set_root_descriptor_table(&store, cl_id, RootBindKind::GraphicsDescriptorTable, 0, 0x5555);
         frame.on_om_set_render_targets(cl_id, &[0xD001, 0xD002], Some(0xD100));
         frame.on_draw_or_dispatch(&store, cl_id, DrawOpKind::DrawIndexedInstanced, [36, 4, 0, 0]);
         frame.on_draw_or_dispatch(&store, cl_id, DrawOpKind::DrawInstanced, [3, 1, 0, 0]);
         frame.on_end_event(cl_id);
 
         let rgba8 = vec![128u8; 4 * 2 * 4];
-        let (png_rel, meta_rel) = (
-            "passes/1_BasePass.png".to_owned(),
-            "passes/1_BasePass.meta.json".to_owned(),
+        let raw_tight = vec![128u8; 4 * 2 * 4];
+        let (png_rel, meta_rel, raw_rel) = (
+            "passes/1_BasePass_rtv0.png".to_owned(),
+            "passes/1_BasePass_rtv0.meta.json".to_owned(),
+            "passes/1_BasePass_rtv0.raw.bin".to_owned(),
         );
         frame.passes[1].rt_readback_png = Some(png_rel.clone());
         frame.rt_readbacks.push(RtReadbackCapture {
@@ -1477,13 +1706,22 @@ mod tests {
                 height: 2,
                 dxgi_format: 28,
                 sample_count: 1,
-                row_pitch: 256,
-                raw_byte_size: 512,
+                row_pitch: 16,
+                raw_byte_size: raw_tight.len(),
                 rgba8_sha256: sha256_hex(&rgba8),
                 resource_id: Some(rt_id),
                 status: "ok".into(),
+                binding_slot: "rtv0".into(),
+                resource_ptr: 0xEE00,
+                dimension: "Texture2D".into(),
+                depth: 1,
+                slice_pitch: 32,
+                bytes_per_pixel: 4,
+                raw_rel_path: raw_rel.clone(),
+                raw_sha256: sha256_hex(&raw_tight),
             },
             rgba8: rgba8.clone(),
+            raw_tight: raw_tight.clone(),
         });
 
         frame.on_begin_event(cl_id, "LumenGI".into());
@@ -1535,6 +1773,8 @@ mod tests {
                 .unwrap()
                 .contains("\"pass_name\": \"BasePass\"")
         );
+        assert_eq!(fs::read(tmp_dir.join(&raw_rel)).unwrap(), raw_tight);
+        assert_eq!(rep1.raw_readbacks_written, 1);
 
         let manifest = fs::read_to_string(&rep1.manifest_path).unwrap();
         for needle in [
@@ -1553,7 +1793,7 @@ mod tests {
             "\"tracked_resources\": 1",
             "\"tracked_samplers\": 1",
             "\"rt_readbacks_captured\": 1",
-            "\"rt_readback_png\": \"passes/1_BasePass.png\"",
+            "\"rt_readback_png\": \"passes/1_BasePass_rtv0.png\"",
         ] {
             assert!(manifest.contains(needle), "manifest missing {needle}");
         }
