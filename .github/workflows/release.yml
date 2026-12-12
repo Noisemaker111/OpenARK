@@ -86,6 +86,18 @@ jobs:
           OPENARK_RELEASE_TAG: ${{ steps.plan.outputs.next_tag }}
           CARGO_TARGET_DIR: ${{ github.workspace }}/installer/target
         run: cargo build --locked --release --features standalone --manifest-path installer/Cargo.toml
+      - name: Prove the exe reports the release tag
+        # A mismatch makes the in-app updater reinstall this build on every start.
+        shell: bash
+        env:
+          NEXT_TAG: ${{ steps.plan.outputs.next_tag }}
+        run: |
+          REPORTED=$(installer/target/release/ark-patcher.exe --version | tr -d '\r')
+          echo "exe reports: $REPORTED"
+          if [ "$REPORTED" != "ark-patcher $NEXT_TAG" ]; then
+            echo "Expected 'ark-patcher $NEXT_TAG'" >&2
+            exit 1
+          fi
       - name: Prove the single executable installs and removes the patch
         shell: bash
         run: bun tools/prove-standalone.ts

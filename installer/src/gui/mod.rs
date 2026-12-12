@@ -134,7 +134,10 @@ struct AppState {
     available_update: Option<crate::releases::ReleaseCandidate>,
     pending_update_prompt: Option<crate::releases::ReleaseCandidate>,
     prompted_update_tag: Option<String>,
-    pending_relaunch: bool,
+    /// Tag just installed; the relaunched copy is told via `OPENARK_UPDATED_TO`.
+    pending_relaunch: Option<String>,
+    /// A tag whose install did not change the running version; never auto-installed again this session.
+    blocked_update_tag: Option<String>,
     relaunch_exe: Option<PathBuf>,
     last_update_check: std::time::Instant,
 }
@@ -172,12 +175,25 @@ impl AppState {
             available_update: None,
             pending_update_prompt: None,
             prompted_update_tag: None,
-            pending_relaunch: false,
+            pending_relaunch: None,
+            blocked_update_tag: None,
             relaunch_exe: std::env::current_exe().ok(),
             last_update_check: std::time::Instant::now(),
         };
         state.refresh();
         state.prefs = state.read_preferences();
+        if let Some(tag) = std::env::var("OPENARK_UPDATED_TO").ok().filter(|t| !t.is_empty()) {
+            std::env::remove_var("OPENARK_UPDATED_TO");
+            if crate::releases::update_took_effect(&tag, crate::releases::VERSION) {
+                state.notice = Some(format!("Updated to {tag}."));
+            } else {
+                state.error_message = Some(format!(
+                    "Update to {tag} did not change this copy (still {}). Automatic updates to {tag} are paused.",
+                    crate::releases::display_version(crate::releases::VERSION)
+                ));
+                state.blocked_update_tag = Some(tag);
+            }
+        }
         state.lib.options = ark_contracts::client_options::Options::load();
         if state.screenshot_path.is_some() && args.screenshot_tab != 0 {
             state.select_tab(args.screenshot_tab.min(2));
@@ -461,8 +477,12 @@ mod tests {
         }
     }
 
+    /// Never the real Steam/ARK install: every path points into a folder that
+    /// does not exist, so Join/Install in a test can only fail, never launch
+    /// ShooterGame.exe or touch the player's game.
     fn test_state() -> AppState {
-        let state = AppState {
+        let fake = std::env::temp_dir().join(format!("openark-gui-test-{}-absent", std::process::id()));
+        let mut state = AppState {
             prefs: Default::default(),
             recent: Vec::new(),
             lib: Library::default(),
@@ -474,13 +494,22 @@ mod tests {
             notice: None,
             artwork: None,
             game: Game::Ase,
-            steam_root_override: None,
-            game_dir_override: None,
-            stream_dir_override: None,
-            payload_dir_override: None,
+            steam_root_override: Some(fake.join("Steam")),
+            game_dir_override: Some(fake.join("ARK")),
+            stream_dir_override: Some(fake.join("ARK (Stream)")),
+            payload_dir_override: Some(fake.join("payload")),
             stream_origin_url: None,
-            steam_running_override: None,
-            status: inspect_status(&PatcherConfig::default(), Game::Ase),
+            steam_running_override: Some(false),
+            status: inspect_status(
+                &PatcherConfig {
+                    steam_root_override: Some(fake.join("Steam")),
+                    game_dir_override: Some(fake.join("ARK")),
+                    stream_dir_override: Some(fake.join("ARK (Stream)")),
+                    steam_running_override: Some(false),
+                    ..Default::default()
+                },
+                Game::Ase,
+            ),
             needs_steam_restart: false,
             busy_message: None,
             error_message: None,
@@ -493,10 +522,13 @@ mod tests {
             available_update: None,
             pending_update_prompt: None,
             prompted_update_tag: None,
-            pending_relaunch: false,
+            pending_relaunch: None,
+            blocked_update_tag: None,
             relaunch_exe: None,
             last_update_check: std::time::Instant::now(),
         };
+        state.refresh();
+        assert!(!state.status.game_dir_valid && !state.status.perf_installed, "test state must not see a real install");
         state
     }
 

@@ -97,6 +97,11 @@ impl AppState {
         origin: Option<&str>,
     ) -> Result<String, String> {
         let tiny = origin.is_some();
+        // Unit tests must never start Steam or ShooterGame.exe on the dev PC.
+        #[cfg(test)]
+        if self.status.perf_installed || self.status.stream_installed || self.status.steam_running {
+            panic!("test reached a real launch: test state sees an installed game or running Steam");
+        }
         if !tiny && (!self.status.perf_installed || !self.status.game_dir_valid) {
             return Err("Install OpenARK or turn on Tiny Install on Home first.".into());
         }

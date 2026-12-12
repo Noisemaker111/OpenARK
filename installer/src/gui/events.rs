@@ -135,16 +135,13 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
             let relaunch_exe = STATE.with(|c| {
                 c.try_borrow_mut().ok().and_then(|mut b| {
                     b.as_mut().and_then(|s| {
-                        if s.pending_relaunch {
-                            s.pending_relaunch = false;
-                            s.relaunch_exe.clone().or_else(|| std::env::current_exe().ok())
-                        } else {
-                            None
-                        }
+                        let tag = s.pending_relaunch.take()?;
+                        let exe = s.relaunch_exe.clone().or_else(|| std::env::current_exe().ok())?;
+                        Some((exe, tag))
                     })
                 })
             });
-            if let Some(exe) = relaunch_exe {
+            if let Some((exe, updated_to)) = relaunch_exe {
                 let mut filtered = Vec::new();
                 let mut args = std::env::args_os().skip(1);
                 while let Some(arg) = args.next() {
@@ -154,7 +151,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
                         filtered.push(arg);
                     }
                 }
-                let _ = std::process::Command::new(exe).args(filtered).spawn();
+                let _ = std::process::Command::new(exe)
+                    .args(filtered)
+                    .env("OPENARK_UPDATED_TO", updated_to)
+                    .spawn();
                 DestroyWindow(hwnd);
             }
             0
@@ -162,6 +162,16 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         windows_sys::Win32::UI::WindowsAndMessaging::WM_CLOSE
             if STATE.with(|c| c.borrow().as_ref().is_some_and(|s| s.busy_message.is_some())) =>
         {
+            0
+        }
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_ACTIVATEAPP if wparam != 0 => {
+            STATE.with(|c| {
+                if let Ok(mut b) = c.try_borrow_mut() {
+                    if let Some(s) = b.as_mut() {
+                        s.recheck_updates_on_focus();
+                    }
+                }
+            });
             0
         }
         WM_CREATE => {

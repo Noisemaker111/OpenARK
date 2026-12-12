@@ -397,6 +397,7 @@ export interface Delegation {
 export const REGISTRY: Delegation[] = [
   // build & check
   { name: "check", group: "build", blurb: "full offline gate (tests + tsc + repo-check)", script: { ark: "tools/check.ts" } },
+  { name: "installer-test", group: "build", blurb: "OpenARK.exe Rust tests with live log, heartbeat, timeout and game-launch guard", script: { ark: "../tools/installer-test.ts" } },
   // run & prove
   { name: "grind", group: "run", blurb: "6-cell perf matrix runner + ledger", script: { ark: "tools/grind.ts" } },
   { name: "tiny-bench", group: "run", blurb: "Tiny Install stage charts, metrics and recorded sessions", script: { ark: "../tools/tiny-bench.ts" } },

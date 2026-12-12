@@ -5,7 +5,6 @@ import { mkdirSync, readFileSync, writeFileSync, readdirSync, copyFileSync, unli
 import { join, resolve } from "node:path";
 import { strict as assert } from "node:assert";
 
-import { latestReleaseTag } from "../tools/openark-ops";
 import { ASSUMPTIONS, buildReport } from "../tools/stream-simulation";
 import { renderSimulationHtml } from "../tools/stream-simulation-html";
 import sample from "./ase-sample.json";
@@ -13,17 +12,7 @@ import sample from "./ase-sample.json";
 const site = import.meta.dir;
 const args = process.argv.slice(2);
 let exeArg: string | undefined;
-let latestGitTag: string | null = null;
-try {
-  const tagsOut = execFileSync("git", ["tag", "--list", "v*"], {
-    cwd: resolve(site, ".."),
-    encoding: "utf8",
-  });
-  latestGitTag = latestReleaseTag(tagsOut.split(/\r?\n/));
-} catch {
-  latestGitTag = null;
-}
-let tag = process.env.OPENARK_RELEASE_TAG || latestGitTag || "v0.1.0";
+let tag = process.env.OPENARK_RELEASE_TAG || "";
 let expectedSha = process.env.OPENARK_EXE_SHA256?.trim().toLowerCase();
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--tag" && args[i + 1]) {
@@ -34,11 +23,23 @@ for (let i = 0; i < args.length; i++) {
     exeArg = args[i];
   }
 }
-assert.match(tag, /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/, `Expected semver tag vX.Y.Z, got ${tag}`);
-
 const exe = resolve(exeArg ?? "installer/target/release/ark-patcher.exe");
 const bytes = readFileSync(exe);
 assert(bytes.length > 0 && bytes[0] === 0x4d && bytes[1] === 0x5a, "Expected valid Windows PE executable");
+
+// version.json must carry the version the exe reports, or the in-app updater
+// reinstalls it on every start. Never guess from the newest Git tag: a dev
+// build would be published under a release label.
+const STRICT_TAG = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+if (process.platform === "win32") {
+  const reported = execFileSync(exe, ["--version"], { encoding: "utf8", timeout: 30_000 }).trim().replace(/^ark-patcher\s+/, "");
+  assert.match(reported, STRICT_TAG, `${exe} reports ${reported}; build it with OPENARK_RELEASE_TAG=vX.Y.Z (dev and preview builds are never published)`);
+  if (tag) assert.equal(reported, tag, `--tag ${tag} does not match the exe version ${reported}`);
+  tag = reported;
+} else {
+  assert(tag && expectedSha, "Off Windows the exe cannot report its version: pass --tag vX.Y.Z and --sha256 from the release");
+}
+assert.match(tag, STRICT_TAG, `Expected semver tag vX.Y.Z, got ${tag}`);
 const sha = createHash("sha256").update(bytes).digest("hex");
 if (expectedSha) {
   assert.equal(sha, expectedSha, `Expected SHA-256 ${expectedSha} for ${tag}`);

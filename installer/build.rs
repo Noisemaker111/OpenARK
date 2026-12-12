@@ -132,21 +132,33 @@ fn resolve_version(repo_root: &Path) -> String {
     "v0.0.0-preview".to_string()
 }
 
-fn emit_rerun_if_changed(manifest_dir: &Path) {
-    let git_path: PathBuf = manifest_dir.join("../.git");
-    let Ok(metadata) = std::fs::metadata(&git_path) else {
+/// Rerun when HEAD moves (new commit, checkout) or tags change. Works in plain
+/// checkouts and linked worktrees: HEAD and the branch ref are resolved through
+/// `git rev-parse`, tags live in the common dir shared by every worktree.
+fn emit_rerun_if_changed(repo_root: &Path) {
+    let abs = |p: String| {
+        let p = PathBuf::from(p);
+        if p.is_absolute() { p } else { repo_root.join(p) }
+    };
+    let Some(git_dir) = git_output(repo_root, &["rev-parse", "--git-dir"]).map(abs) else {
         return;
     };
-    if metadata.is_file() {
-        // Git worktree: `.git` is a file pointing at the real git dir.
-        println!("cargo:rerun-if-changed=../.git");
-        return;
+    let common_dir = git_output(repo_root, &["rev-parse", "--git-common-dir"])
+        .map(abs)
+        .unwrap_or_else(|| git_dir.clone());
+    // `logs/HEAD` also moves on every commit when the branch ref is packed.
+    let mut watch = vec![
+        git_dir.join("HEAD"),
+        git_dir.join("logs/HEAD"),
+        common_dir.join("packed-refs"),
+        common_dir.join("refs/tags"),
+    ];
+    if let Some(branch_ref) = git_output(repo_root, &["symbolic-ref", "-q", "HEAD"]) {
+        watch.push(common_dir.join(branch_ref));
     }
-    if metadata.is_dir() {
-        for rel in ["HEAD", "refs/tags", "packed-refs"] {
-            if git_path.join(rel).exists() {
-                println!("cargo:rerun-if-changed=../.git/{rel}");
-            }
+    for path in watch {
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
         }
     }
 }
@@ -155,12 +167,11 @@ fn main() {
     println!("cargo:rerun-if-env-changed=OPENARK_RELEASE_TAG");
 
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string()));
-    emit_rerun_if_changed(&manifest_dir);
-
     let repo_root = manifest_dir
         .parent()
         .map(Path::to_path_buf)
         .unwrap_or_else(|| manifest_dir.clone());
+    emit_rerun_if_changed(&repo_root);
     let app_version = resolve_version(&repo_root);
     println!("cargo:rustc-env=OPENARK_APP_VERSION={app_version}");
 }

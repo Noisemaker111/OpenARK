@@ -138,6 +138,16 @@ pub fn select_site(raw: &[u8], current: &str) -> Result<Option<ReleaseCandidate>
     }))
 }
 
+/// True when the running build is at least the tag that was just installed.
+/// False means the downloaded exe reports an older version than its release
+/// tag, so auto-update would reinstall it on every restart.
+pub fn update_took_effect(installed_tag: &str, current: &str) -> bool {
+    match (parse_version(installed_tag), parse_version(current)) {
+        (Ok(installed), Ok(running)) => running >= installed,
+        _ => false,
+    }
+}
+
 pub fn pick_newest(candidates: Vec<ReleaseCandidate>) -> Option<ReleaseCandidate> {
     let mut best: Option<(Version, ReleaseCandidate)> = None;
     for candidate in candidates {
@@ -453,6 +463,16 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(site.tag, "v0.1.0");
+    }
+
+    #[test]
+    fn update_took_effect_catches_mislabeled_release_exe() {
+        assert!(update_took_effect("v0.2.0", "v0.2.0"));
+        assert!(update_took_effect("v0.2.0", "v0.3.0"));
+        // Release asset built without OPENARK_RELEASE_TAG: would loop forever.
+        assert!(!update_took_effect("v0.2.0", "v0.0.0-dev+g1234abc"));
+        assert!(!update_took_effect("v0.2.0", "v0.1.0+dev.3.g1234abc"));
+        assert!(!update_took_effect("garbage", "v0.2.0"));
     }
 
     #[test]

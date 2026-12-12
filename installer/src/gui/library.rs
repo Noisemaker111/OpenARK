@@ -134,7 +134,10 @@ fn check_origin(url: &str, expected: &str) -> Result<(), String> {
     }
     Ok(())
 }
-const UPDATE_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_secs(30);
+/// No timer polling. Updates are checked at launch, on the user's click, and
+/// when the window comes back to the front at most this often. GitHub's
+/// anonymous API allows 60 requests/hour per IP, so this also stays well clear.
+const UPDATE_RECHECK_ON_FOCUS: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 impl AppState {
     pub(super) fn load_browser(&mut self) {
@@ -236,7 +239,10 @@ impl AppState {
                     match res {
                         Ok(Some(cand)) => {
                             self.available_update = Some(cand.clone());
-                            if self.prefs.auto_update && self.busy_message.is_none() {
+                            let blocked = self.blocked_update_tag.as_deref() == Some(cand.tag.as_str());
+                            if blocked && !user_initiated {
+                                // Installing it again would restart into the same version: loop.
+                            } else if self.prefs.auto_update && self.busy_message.is_none() && !blocked {
                                 self.start_app_update(cand);
                             } else {
                                 if self.prompt.is_none()
@@ -269,7 +275,7 @@ impl AppState {
                         Ok(tag) => {
                             self.available_update = None;
                             self.notice = Some(format!("Updated to {tag}. Restarting…"));
-                            self.pending_relaunch = true;
+                            self.pending_relaunch = Some(tag);
                         }
                         Err(e) => {
                             self.error_message = Some(e);
@@ -305,15 +311,18 @@ impl AppState {
                 _ => {}
             }
         }
+        changed
+    }
+    /// Called when the window is activated again.
+    pub(super) fn recheck_updates_on_focus(&mut self) {
         if self.screenshot_path.is_none()
             && !self.lib.checking
             && !self.lib.updating
             && self.busy_message.is_none()
-            && self.last_update_check.elapsed() >= UPDATE_POLL_INTERVAL
+            && self.last_update_check.elapsed() >= UPDATE_RECHECK_ON_FOCUS
         {
             self.check_updates(false);
         }
-        changed
     }
     pub(super) fn select_tab(&mut self, tab: u8) {
         self.lib.tab = tab;
