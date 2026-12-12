@@ -119,6 +119,24 @@ describe("traceReport aggregation", () => {
   });
 });
 
+describe("traceReport html decimal units", () => {
+  test("MB below 1000 MB, GB at/above it; Gbps at/above 1000 Mbps; no binary/raw units", () => {
+    const { html } = traceReport(jsonl([
+      { map: "A", stage: "s", second: 0, downloadBytes: 999_000_000, diskBytes: 999_000_000 },
+      { map: "A", stage: "s", second: 1, downloadBytes: 1_000_000, diskBytes: 1_000_000_000 },
+      { map: "A", stage: "s", second: 2, downloadBytes: 500_000_000, diskBytes: 500_000 },
+    ]));
+    expect(html).toContain("999 MB"); // just under the switch
+    expect(html).toContain("1 GB"); // cumulative 1,000 MB
+    expect(html).toContain("1.5 GB"); // total 1,500 MB
+    expect(html).toContain("0.5 MB"); // small bytes shown in MB, not KiB/B
+    expect(html).toContain("Gbps"); // peak 7,992 Mbps
+    expect(html).not.toMatch(/\b(GiB|MiB|KiB)\b/);
+    expect(html).not.toMatch(/\d[\d,]* B\b/);
+    expect(html).not.toContain("Incremental");
+  });
+});
+
 describe("traceReport html", () => {
   test("self-contained document: charts + tables, no script, no external references", () => {
     const { html } = traceReport(fixture());
@@ -136,9 +154,9 @@ describe("traceReport html", () => {
 
   test("graphs and tables every second, idle seconds included", () => {
     const { html } = traceReport(fixture());
-    // Idle second 2 (0 B) appears as its own per-second table row.
+    // Idle second 2 (0 MB) appears as its own per-second table row.
     expect(html).toContain("<td>2</td><td>TheIsland</td><td>travel</td>");
-    expect(html).toContain("0 B");
+    expect(html).toContain("0 MB");
     // Rate chart carries points at the first and last seconds.
     expect(html).toContain("@ 0s");
     expect(html).toContain("@ 4s");

@@ -145,14 +145,20 @@ function buildRows(runs: Run[]): RecordedStage[] {
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
+/** Decimal size: MB below 1,000 MB, GB at/above it (1 GB = 1,000 MB). */
 const fmtBytes = (b: number): string => {
-  if (b >= 1024 ** 3) return `${(b / 1024 ** 3).toFixed(2)} GiB`;
-  if (b >= 1024 ** 2) return `${(b / 1024 ** 2).toFixed(2)} MiB`;
-  if (b >= 1024) return `${(b / 1024).toFixed(1)} KiB`;
-  return `${b} B`;
+  const mb = Math.max(0, b) / 1e6;
+  const trim = (v: number, d: number) => (Math.round(v * 10 ** d) / 10 ** d).toString();
+  if (mb >= 1000) return `${trim(mb / 1000, 2)} GB`;
+  if (mb === 0) return "0 MB";
+  if (mb >= 100) return `${Math.round(mb)} MB`;
+  if (mb >= 10) return `${trim(mb, 1)} MB`;
+  if (mb >= 1) return `${trim(mb, 2)} MB`;
+  return `${trim(mb, mb >= 0.01 ? 3 : 6)} MB`;
 };
-const fmtNum = (b: number) => b.toLocaleString("en-US");
-const fmtMbps = (v: number) => `${v.toFixed(2)} Mbps`;
+/** Decimal bit rate: Mbps below 1,000 Mbps, Gbps at/above it. */
+const fmtMbps = (v: number) =>
+  v >= 1000 ? `${(v / 1000).toFixed(2)} Gbps` : `${v.toFixed(2)} Mbps`;
 
 function niceTicks(max: number, count = 4): number[] {
   if (!(max > 0)) return [0];
@@ -219,7 +225,7 @@ function renderHtml(samples: TraceSample[], runs: Run[], rows: RecordedStage[]):
     title: `Per-second download rate (all ${samples.length} seconds, idle included) — peak ${fmtMbps(peakRate)}`,
     series: rateSeries,
     yMax: peakRate * 1.1,
-    yLabel: (v) => `${v.toFixed(1)} Mbps`,
+    yLabel: (v) => fmtMbps(v),
     xMax: lastSecond,
   });
   const diskChart = lineChart({
@@ -231,18 +237,18 @@ function renderHtml(samples: TraceSample[], runs: Run[], rows: RecordedStage[]):
   });
 
   const stageRows = rows.map((r) => `<tr><td>${esc(r.map)}</td><td>${esc(r.stage)}</td><td>${r.seconds}</td>`
-    + `<td>${fmtBytes(r.downloadBytes)}<br><small>${fmtNum(r.downloadBytes)} B</small></td>`
-    + `<td>${fmtBytes(r.totalBytes)}<br><small>${fmtNum(r.totalBytes)} B</small></td>`
+    + `<td>${fmtBytes(r.downloadBytes)}</td>`
+    + `<td>${fmtBytes(r.totalBytes)}</td>`
     + `<td>${fmtMbps(r.mbps)}</td><td>${fmtMbps(r.requiredMbps)}</td>`
-    + `<td>${fmtBytes(r.diskBytes)}<br><small>${fmtNum(r.diskBytes)} B</small></td><td>${fmtBytes(r.endDiskBytes)}</td></tr>`).join("");
+    + `<td>${fmtBytes(r.diskBytes)}</td><td>${fmtBytes(r.endDiskBytes)}</td></tr>`).join("");
 
   let cumulative = 0;
   const secondRows = samples.map((s) => {
     cumulative += s.downloadBytes;
     return `<tr><td>${s.second}</td><td>${esc(s.map)}</td><td>${esc(s.stage)}</td>`
-      + `<td>${fmtBytes(s.downloadBytes)}<br><small>${fmtNum(s.downloadBytes)} B</small></td>`
+      + `<td>${fmtBytes(s.downloadBytes)}</td>`
       + `<td>${fmtBytes(cumulative)}</td><td>${fmtMbps(mbpsForBytesPerSecond(s.downloadBytes))}</td>`
-      + `<td>${fmtBytes(s.diskBytes)}<br><small>${fmtNum(s.diskBytes)} B</small></td></tr>`;
+      + `<td>${fmtBytes(s.diskBytes)}</td></tr>`;
   }).join("");
 
   return `<!doctype html>
@@ -257,14 +263,15 @@ function renderHtml(samples: TraceSample[], runs: Run[], rows: RecordedStage[]):
  table{border-collapse:collapse;width:100%;font-size:13.5px;background:#101a2e;border-radius:10px;overflow:hidden}
  th,td{padding:8px 10px;border-bottom:1px solid #1d2942;text-align:left;vertical-align:top} th{color:#8fa3c8;font-weight:600}
  .scroll{overflow-x:auto} small{color:#8fa3c8} svg{margin:10px 0}
+ @media (max-width:600px){main{padding:16px 10px 48px}h1{font-size:22px}table{font-size:13px}th,td{padding:7px 8px;overflow-wrap:anywhere}.card b{font-size:20px;overflow-wrap:anywhere}}
 </style></head><body><main>
 <h1>Measured trace — ASE Tiny Streaming</h1>
 <p class="sub">Per-second measured run: ${samples.length} samples, seconds 0–${lastSecond}.
-Rates are decimal Mbps (bytes × 8 / 1e6). Stage “mean” is the stage average rate; “peak (required)” is the
+Sizes are decimal: MB below 1,000 MB, then GB (1 GB = 1,000 MB). Rates are decimal Mbps, switching to Gbps at 1,000 Mbps (bytes × 8 / 1e6). Stage “mean” is the stage average rate; “peak (required)” is the
 busiest single second in the stage. Stage disk is the peak snapshot within the stage; the per-second
-table shows every snapshot, idle seconds (0 B downloaded) included.</p>
+table shows every snapshot, idle seconds (0 MB downloaded) included.</p>
 <div class="cards">
- <div class="card good"><span>Total downloaded</span><b>${fmtBytes(totalDownload)}</b><small>${fmtNum(totalDownload)} B over ${samples.length} s</small></div>
+ <div class="card good"><span>Total downloaded</span><b>${fmtBytes(totalDownload)}</b><small>over ${samples.length} s</small></div>
  <div class="card"><span>Mean rate</span><b>${fmtMbps(meanRate)}</b><small>across all seconds, idle included</small></div>
  <div class="card"><span>Peak 1-second rate</span><b>${fmtMbps(peakRate)}</b><small>busiest single second</small></div>
  <div class="card"><span>Peak disk</span><b>${fmtBytes(peakDisk)}</b><small>final snapshot ${fmtBytes(finalDisk)}</small></div>
