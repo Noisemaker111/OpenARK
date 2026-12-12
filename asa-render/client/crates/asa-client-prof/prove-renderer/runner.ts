@@ -454,7 +454,7 @@ export async function runProveRendererMain(): Promise<void> {
           }));
 
           if (captureD3d12) {
-            if ((!inWorld || !camera?.spawned) && hwnd) {
+            if ((!inWorld || !camera?.spawned) && hwnd && (rec.frames ?? 0) >= 1) {
               clickMenuStep(hwnd, rec.win, camera?.spawned ?? false);
             }
             continue;
@@ -496,13 +496,12 @@ export async function runProveRendererMain(): Promise<void> {
             settlement = stepped.state;
             if (settlement.settled) marks.settledMs ??= Date.now();
             if (!settlement.settled) {
-              // No `frames >= 10` gate: at the 500 ms prove cadence that means
-              // ≥20 FPS sustained, and the main-menu island vista renders at
-              // ~5-10 FPS — the gate starved all menu clicks for 190 s in the
-              // first fast-cadence live run (then timed out). The window's
-              // existence (`hwnd`) is the real "menu is interactive" signal;
-              // clicks during loading simply miss.
-              if (stepped.action !== "wait_settle" && hwnd) {
+              // Require at least 1 rendered frame (`frames >= 1`) so we never
+              // send mouse clicks into a 0-FPS loading window before UE5 Slate
+              // finishes initializing (which caused a null-deref crash in
+              // GameThread), while still working on the 5–10 FPS menu vista
+              // where `frames >= 10` at 500 ms cadence starved clicks.
+              if (stepped.action !== "wait_settle" && hwnd && (rec.frames ?? 0) >= 1) {
                 clickMenuStep(hwnd, rec.win, camera?.spawned ?? false);
               }
               continue;
