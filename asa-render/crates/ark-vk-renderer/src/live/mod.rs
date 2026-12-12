@@ -47,16 +47,16 @@ pub use interop::{
 };
 pub use resources::SwapchainInteropConfig;
 pub use uniforms::{
-    build_live_frame_uniform, build_sun_ortho_zup, mat4_inverse, shadow_instance_culled, LiveFrameParams,
-    LiveFrameUniform, ResolvedFrameParams,
+    build_live_frame_uniform, build_sun_ortho_zup, fill_sky_atmosphere, mat4_inverse, shadow_instance_culled,
+    sky_atmo_factors, LiveFrameParams, LiveFrameUniform, ResolvedFrameParams,
 };
 pub(crate) use uniforms::{build_water_grid, normalize3};
 
 use resources::{
     create_device_and_targets, create_dynamic_buffers, create_fallback_landscape_weightmap,
     create_fallback_pbr_resources, create_water_resources, CachedGpuMesh, CachedGpuTexture, CachedLandscapeWeightmap,
-    CachedMaterialBindGroup, FallbackLandscapeWeightmap, FallbackPbrTextures, SnapshotRecorder,
-    SwapchainInteropTargets,
+    CachedMaterialBindGroup, FallbackLandscapeWeightmap, FallbackPbrTextures, SkyAtmosphereGpuResources,
+    SnapshotRecorder, SwapchainInteropTargets,
 };
 
 /// Vertex format for persistent cached static, skeletal, and landscape GPU meshes (48 bytes).
@@ -300,6 +300,14 @@ pub struct LiveBackend {
     // Live UE5 lighting/atmosphere/fog/cloud/exposure overrides (unset/0.0 -> physical TheIsland defaults)
     frame_params: LiveFrameParams,
 
+    // Stage V2.3: persistent physical SkyAtmosphere LUTs + cached bake (rebaked only
+    // on sun-elevation/parameter changes; see `ensure_sky_atmosphere` in resources).
+    sky_atmo: SkyAtmosphereGpuResources,
+    sky_atmo_cache: Option<crate::sky_atmosphere::SkyAtmosphereParams>,
+    sky_sh_cache: crate::sky_atmosphere::SkySh,
+    /// Same LUT textures bound into the volumetric-cloud pipeline at `@group(1)`.
+    sky_lut_cloud_bg: wgpu::BindGroup,
+
     // Persistent growing dynamic per-frame buffers (zero steady-state buffer creation)
     frame_uniform: wgpu::Buffer,
     instance_buffer: wgpu::Buffer,
@@ -418,11 +426,36 @@ impl LiveBackend {
         // Generate/reuse deterministic 3D volumetric cloud LUTs ONCE at startup (zero per-frame allocs).
         let cloud_assets = VolumetricCloudAssets::shared();
         let cloud_gpu = CloudGpuResources::upload(&dev_targets.device, &dev_targets.queue, cloud_assets);
+        // Stage V2.3: allocate + pre-bake the physical SkyAtmosphere LUTs ONCE at
+        // startup (default sun); the first render rebakes only if its sun differs.
+        let (sky_atmo, sky_sh_cache) = SkyAtmosphereGpuResources::create_and_upload(
+            &dev_targets.device,
+            &dev_targets.queue,
+            &crate::sky_atmosphere::SkyAtmosphereParams::default(),
+        )?;
         // Half-res Pass 3B: same cloud layout, but bound to the downsampled half-res depth so the
         // unmodified raymarch shader loads depth at half-res fragment coordinates.
         let cloud_half_bg = cloud_gpu.create_bind_group(&dev_targets.device, &dev_targets.cloud_half_depth_view);
         let (bgls, pipeline_layouts) =
             create_bind_group_and_pipeline_layouts(&dev_targets.device, &cloud_gpu.bind_group_layout);
+        let sky_lut_cloud_bg = dev_targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sky atmosphere LUT bg (cloud @group(1))"),
+            layout: &bgls.sky_lut_bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&sky_atmo.sky_view_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&sky_atmo.transmittance_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&sky_atmo.sampler),
+                },
+            ],
+        });
         let cloud_depth_downsample_bg = dev_targets.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("cloud half-res depth downsample bg"),
             layout: &bgls.cloud_depth_bgl,
@@ -472,6 +505,9 @@ impl LiveBackend {
             &dev_targets.shadow_sampler,
             &cloud_gpu.weather_view,
             &cloud_gpu.linear_repeat_sampler,
+            &sky_atmo.sky_view_view,
+            &sky_atmo.transmittance_view,
+            &sky_atmo.sampler,
         );
 
         Ok(Self {
@@ -521,6 +557,10 @@ impl LiveBackend {
             frame_counter: 0,
             last_far_shadow_skipped: false,
             frame_params: LiveFrameParams::default(),
+            sky_atmo,
+            sky_atmo_cache: Some(crate::sky_atmosphere::SkyAtmosphereParams::default()),
+            sky_sh_cache,
+            sky_lut_cloud_bg,
             frame_uniform: dyn_bufs.frame_uniform,
             instance_buffer: dyn_bufs.instance_buffer,
             instance_capacity: dyn_bufs.instance_capacity,

@@ -87,6 +87,8 @@ impl LiveBackend {
             });
             pass.set_pipeline(&self.cloud_pipeline);
             pass.set_bind_group(0, &self.cloud_half_bg, &[]);
+            // Stage V2.3: physical SkyAtmosphere LUTs for sun transmittance/ambient.
+            pass.set_bind_group(1, &self.sky_lut_cloud_bg, &[]);
             pass.draw(0..3, 0..1);
         }
 

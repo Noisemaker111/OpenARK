@@ -124,7 +124,7 @@ fn water_grid_has_valid_indices() {
 
 #[test]
 fn live_frame_params_defaults_custom_overrides_and_nan_sanitization() {
-    assert_eq!(std::mem::size_of::<LiveFrameUniform>(), 416);
+    assert_eq!(std::mem::size_of::<LiveFrameUniform>(), 576);
 
     // 1. Default (all 0.0 / unset) resolves to physical TheIsland_WP defaults + packet sun.
     let def = LiveFrameParams::default().resolve([1.0, 0.92, 0.80], 3.8);
@@ -237,9 +237,85 @@ fn live_frame_params_defaults_custom_overrides_and_nan_sanitization() {
         false,
     );
     let floats: &[f32] = bytemuck::cast_slice(bytemuck::bytes_of(&u_clean));
-    assert_eq!(floats.len(), 104);
+    assert_eq!(floats.len(), 144);
     assert!(
         floats.iter().all(|v| v.is_finite()),
         "E008 violation: non-finite float leaked into LiveFrameUniform"
+    );
+}
+
+#[test]
+fn sky_atmosphere_params_from_live_sun_and_dirty_key() {
+    use crate::sky_atmosphere::SkyAtmosphereParams;
+    // Snapshot sun (35.07 deg elevation): elevation derives from direction alone.
+    let p = SkyAtmosphereParams::from_live_sun([0.7999517, 0.1730561, 0.57456857], 4.0, [1.0, 0.94, 0.84], 1.2);
+    assert!(
+        (p.sun_elevation_deg - 35.069).abs() < 0.01,
+        "elev {}",
+        p.sun_elevation_deg
+    );
+    assert_eq!(p.sun_irradiance, 1.0);
+    // Azimuth-only change (same elevation): NOT dirty (LUTs are sun-relative).
+    let az2 = SkyAtmosphereParams::from_live_sun([-0.7999517, -0.1730561, 0.57456857], 4.0, [1.0, 1.0, 1.0], 1.2);
+    assert!(!p.needs_regenerate(&az2));
+    // Sub-threshold elevation wobble (~0.01 deg): NOT dirty.
+    let wobble = SkyAtmosphereParams::from_live_sun([0.7999517, 0.1730561, 0.57475], 4.0, [1.0, 1.0, 1.0], 1.2);
+    assert!(!p.needs_regenerate(&wobble), "wobble elev {}", wobble.sun_elevation_deg);
+    // Real elevation move (sunset): dirty.
+    let sunset = SkyAtmosphereParams::from_live_sun([0.9, 0.1, 0.05], 4.0, [1.0, 1.0, 1.0], 1.2);
+    assert!(p.needs_regenerate(&sunset));
+    // Degenerate direction falls back to the 45 deg default elevation.
+    let fallback = SkyAtmosphereParams::from_live_sun([f32::NAN, 0.0, 0.0], 4.0, [1.0, 1.0, 1.0], 1.2);
+    assert_eq!(fallback.sun_elevation_deg, 45.0);
+}
+
+#[test]
+fn fill_sky_atmosphere_sanitizes_and_sets_valid_flag() {
+    let ident: Mat4 = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ];
+    let pkt = LiveFramePacket {
+        view_projection: ident,
+        inv_view_projection: ident,
+        camera_world_z: 0.0,
+        water_level_rel_z: -50.0,
+        water_enabled: false,
+        time_seconds: 0.0,
+        sun_direction: [0.4, -0.5, 0.7],
+        sun_color: [1.0, 1.0, 1.0],
+        sun_intensity: 3.0,
+        instances: Vec::new(),
+        skinned_instances: Vec::new(),
+        bone_matrices: Vec::new(),
+        lights: Vec::new(),
+        draws: Vec::new(),
+        skinned_draws: Vec::new(),
+        landscape_draws: Vec::new(),
+    };
+    let res = LiveFrameParams::default().resolve([1.0, 1.0, 1.0], 4.0);
+    let mut u = build_live_frame_uniform(&pkt, &res, pkt.sun_direction, ident, ident, 1920, 1080, 0, false);
+    // Builder alone leaves the LUT-valid flag clear (shader legacy fallback).
+    assert_eq!(u.sky_atmo_params, [0.0; 4]);
+    assert_eq!(u.sky_sh, [[0.0; 4]; 9]);
+
+    let mut sh = [[0.25f32, 0.5, 0.75]; 9];
+    sh[3] = [f32::NAN, f32::INFINITY, -1.0];
+    let factors = sky_atmo_factors(&res);
+    fill_sky_atmosphere(&mut u, &sh, factors);
+    assert_eq!(u.sky_atmo_params, [factors[0], factors[1], factors[2], 1.0]);
+    assert_eq!(u.sky_sh[0], [0.25, 0.5, 0.75, 0.0]);
+    // Non-finite coefficients sanitize to 0.0 (negative stays clamped-finite).
+    assert_eq!(u.sky_sh[3], [0.0, 0.0, -1.0, 0.0]);
+    // Default resolved params: luminance = base x sky_rel(1) x sun_rel(1).
+    assert!((factors[0] - 2.3).abs() < 1e-5, "luminance {}", factors[0]);
+    assert!((factors[1] - 0.25).abs() < 1e-5, "sh scale {}", factors[1]);
+    assert!((factors[2] - 1.5).abs() < 1e-5, "disc scale {}", factors[2]);
+    let floats: &[f32] = bytemuck::cast_slice(bytemuck::bytes_of(&u));
+    assert!(
+        floats.iter().all(|v| v.is_finite()),
+        "E008 violation in filled sky uniform"
     );
 }

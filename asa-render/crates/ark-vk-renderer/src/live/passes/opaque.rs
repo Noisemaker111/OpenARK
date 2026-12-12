@@ -31,7 +31,9 @@ impl LiveBackend {
         let (sun_vp, skip_far_shadow) = self.plan_far_shadow(packet, sun_dir, fresh_far_vp);
         let resolved = params.resolve(packet.sun_color, packet.sun_intensity);
 
-        let uniform = build_live_frame_uniform(
+        // Stage V2.3: rebake physical SkyAtmosphere LUTs only on sun/param change.
+        let sky_sh = self.ensure_sky_atmosphere(sun_dir, &resolved);
+        let mut uniform = build_live_frame_uniform(
             packet,
             &resolved,
             sun_dir,
@@ -42,6 +44,7 @@ impl LiveBackend {
             0,
             false,
         );
+        fill_sky_atmosphere(&mut uniform, &sky_sh, sky_atmo_factors(&resolved));
         self.queue
             .write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
         self.upload_cloud_uniforms(packet, sun_dir, &resolved);
@@ -133,7 +136,9 @@ impl LiveBackend {
         let (sun_vp, skip_far_shadow) = self.plan_far_shadow(packet, sun_dir, fresh_far_vp);
         let resolved = params.resolve(packet.sun_color, packet.sun_intensity);
 
-        let uniform = build_live_frame_uniform(
+        // Stage V2.3: rebake physical SkyAtmosphere LUTs only on sun/param change.
+        let sky_sh = self.ensure_sky_atmosphere(sun_dir, &resolved);
+        let mut uniform = build_live_frame_uniform(
             packet,
             &resolved,
             sun_dir,
@@ -144,6 +149,7 @@ impl LiveBackend {
             slate_blend_mode,
             interop_format_needs_srgb_encode(target_format),
         );
+        fill_sky_atmosphere(&mut uniform, &sky_sh, sky_atmo_factors(&resolved));
         self.queue
             .write_buffer(&self.frame_uniform, 0, bytemuck::bytes_of(&uniform));
         self.upload_cloud_uniforms(packet, sun_dir, &resolved);

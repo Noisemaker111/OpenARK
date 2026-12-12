@@ -26,7 +26,9 @@ pub(super) use buffers::{
 };
 pub(super) use device::create_device_and_targets;
 pub(super) use interop::interop_format_needs_srgb_encode;
-pub(super) use textures::{create_fallback_landscape_weightmap, create_fallback_pbr_resources};
+pub(super) use textures::{
+    create_fallback_landscape_weightmap, create_fallback_pbr_resources, SkyAtmosphereGpuResources,
+};
 pub use textures::{
     fallback_pbr_texture_formats, is_wgpu_format_valid_for_role, wgpu_format_for_live_texture, TextureChannelRole,
 };

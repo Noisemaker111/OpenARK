@@ -70,6 +70,10 @@ pub(super) struct LiveBindGroupLayouts {
     pub(super) post_composite_bgl: wgpu::BindGroupLayout,
     pub(super) cloud_depth_bgl: wgpu::BindGroupLayout,
     pub(super) cloud_upsample_bgl: wgpu::BindGroupLayout,
+    /// Stage V2.3: physical SkyAtmosphere LUT pair + sampler for the volumetric
+    /// cloud pipeline (`@group(1)` bindings 0/1/2 there; the live pipelines bind
+    /// the same textures via frame-BG bindings 8/9/10 instead).
+    pub(super) sky_lut_bgl: wgpu::BindGroupLayout,
 }
 
 pub(super) struct LivePipelineLayouts {
@@ -247,6 +251,36 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
             },
             wgpu::BindGroupLayoutEntry {
                 binding: 7,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+            // Stage V2.3: physical SkyAtmosphere LUTs — SkyViewLUT (binding 8) +
+            // TransmittanceLUT (binding 9), Rgba16Float, sampled with the shared
+            // LUT sampler (binding 10). Also visible to the post section, which
+            // binds this same layout at @group(2).
+            wgpu::BindGroupLayoutEntry {
+                binding: 8,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 9,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 10,
                 visibility: wgpu::ShaderStages::FRAGMENT,
                 ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                 count: None,
@@ -486,6 +520,38 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         ],
     });
 
+    let sky_lut_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("live sky atmosphere LUT bgl (cloud @group(1))"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 1,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 2,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                count: None,
+            },
+        ],
+    });
+
     let pipeline_layouts = LivePipelineLayouts {
         shadow_opaque: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow opaque layout"),
@@ -514,7 +580,7 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         }),
         clouds: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("volumetric clouds layout"),
-            bind_group_layouts: &[Some(cloud_bgl)],
+            bind_group_layouts: &[Some(cloud_bgl), Some(&sky_lut_bgl)],
             immediate_size: 0,
         }),
         mesh: device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -565,6 +631,7 @@ pub(super) fn create_bind_group_and_pipeline_layouts(
         post_composite_bgl,
         cloud_depth_bgl,
         cloud_upsample_bgl,
+        sky_lut_bgl,
     };
     (bgls, pipeline_layouts)
 }

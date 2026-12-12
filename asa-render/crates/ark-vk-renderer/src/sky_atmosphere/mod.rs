@@ -56,6 +56,41 @@ impl Default for SkyAtmosphereParams {
 }
 
 impl SkyAtmosphereParams {
+    /// Builds bake parameters from live frame values (directional sun + SkyLight).
+    ///
+    /// Only the sun *elevation* reaches the LUT bake: both LUTs are sun-relative
+    /// (azimuth is applied per-pixel in the shader by rotating the view ray into
+    /// the sun frame), so azimuth changes never trigger a rebake. The bake keeps
+    /// `sun_irradiance = 1.0` — the exact scale of the captured UE5 LUTs — while
+    /// live `sun_intensity` / `sun_color` / `sky_intensity` are applied shader-side
+    /// as the sky luminance factor, sun-disc scale, and Sky SH scale. Non-finite
+    /// or degenerate sun directions fall back to the 45° default elevation.
+    #[must_use]
+    pub fn from_live_sun(
+        sun_dir: [f32; 3],
+        _sun_intensity: f32,
+        _sun_color: [f32; 3],
+        _sky_intensity: f32,
+    ) -> Self {
+        let mut p = Self::default();
+        let len = (sun_dir[0] * sun_dir[0] + sun_dir[1] * sun_dir[1] + sun_dir[2] * sun_dir[2]).sqrt();
+        if sun_dir.iter().all(|v| v.is_finite()) && len > 1e-5 && len.is_finite() {
+            p.sun_elevation_deg = (sun_dir[2] / len).clamp(-1.0, 1.0).asin().to_degrees();
+        }
+        p
+    }
+
+    /// Dirty-check key for the cached bake: `true` when the sun elevation moved by
+    /// more than ~0.05° or any atmosphere parameter changed (azimuth alone never
+    /// dirties, since the LUTs are sun-relative).
+    #[must_use]
+    pub fn needs_regenerate(&self, other: &Self) -> bool {
+        let (mut a, mut b) = (*self, *other);
+        a.sun_elevation_deg = 0.0;
+        b.sun_elevation_deg = 0.0;
+        a != b || (self.sun_elevation_deg - other.sun_elevation_deg).abs() > 0.05
+    }
+
     #[must_use]
     pub fn sun_direction(&self) -> [f32; 3] {
         let el = self.sun_elevation_deg.to_radians();

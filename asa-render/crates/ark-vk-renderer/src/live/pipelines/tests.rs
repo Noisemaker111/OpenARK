@@ -103,6 +103,8 @@ fn live_wgsl_parses_validates_with_naga_all_flags_and_matches_frame_uniform_layo
             offset_of!(LiveFrameUniform, fog_start_cloud_bounds),
         ),
         ("post_params", offset_of!(LiveFrameUniform, post_params)),
+        ("sky_sh", offset_of!(LiveFrameUniform, sky_sh)),
+        ("sky_atmo_params", offset_of!(LiveFrameUniform, sky_atmo_params)),
     ];
     assert_eq!(members.len(), expected.len());
     for (m, (name, off)) in members.iter().zip(expected.iter()) {

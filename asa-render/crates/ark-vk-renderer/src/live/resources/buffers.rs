@@ -144,6 +144,9 @@ pub(in crate::live) fn create_dynamic_buffers(
     shadow_sampler: &wgpu::Sampler,
     cloud_weather_view: &wgpu::TextureView,
     cloud_linear_sampler: &wgpu::Sampler,
+    sky_view_view: &wgpu::TextureView,
+    transmittance_view: &wgpu::TextureView,
+    sky_lut_sampler: &wgpu::Sampler,
 ) -> DynamicFrameBuffers {
     // Pre-allocate persistent dynamic buffers (16k static instances, 256 skinned, 4096 bones, 64 lights, 256 materials)
     let instance_capacity = 16_384;
@@ -200,6 +203,9 @@ pub(in crate::live) fn create_dynamic_buffers(
         &material_buffer,
         cloud_weather_view,
         cloud_linear_sampler,
+        sky_view_view,
+        transmittance_view,
+        sky_lut_sampler,
     );
     let shadow_frame_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("live shadow frame bg"),
@@ -259,6 +265,9 @@ pub(in crate::live) fn make_frame_bg(
     material_buffer: &wgpu::Buffer,
     cloud_weather_view: &wgpu::TextureView,
     cloud_linear_sampler: &wgpu::Sampler,
+    sky_view_view: &wgpu::TextureView,
+    transmittance_view: &wgpu::TextureView,
+    sky_lut_sampler: &wgpu::Sampler,
 ) -> wgpu::BindGroup {
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("live frame bg"),
@@ -295,6 +304,20 @@ pub(in crate::live) fn make_frame_bg(
             wgpu::BindGroupEntry {
                 binding: 7,
                 resource: wgpu::BindingResource::Sampler(cloud_linear_sampler),
+            },
+            // Stage V2.3: physical SkyAtmosphere LUTs (persistent textures, views
+            // stable across rebakes — contents rewritten in place on sun moves).
+            wgpu::BindGroupEntry {
+                binding: 8,
+                resource: wgpu::BindingResource::TextureView(sky_view_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 9,
+                resource: wgpu::BindingResource::TextureView(transmittance_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 10,
+                resource: wgpu::BindingResource::Sampler(sky_lut_sampler),
             },
         ],
     })
@@ -432,6 +455,9 @@ impl LiveBackend {
                     &self.material_buffer,
                     &self.cloud_gpu.weather_view,
                     &self.cloud_gpu.linear_repeat_sampler,
+                    &self.sky_atmo.sky_view_view,
+                    &self.sky_atmo.transmittance_view,
+                    &self.sky_atmo.sampler,
                 );
             }
         }

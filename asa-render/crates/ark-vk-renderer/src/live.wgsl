@@ -19,6 +19,8 @@ struct FrameUniform {
     fog_inscatter_falloff: vec4f,
     fog_start_cloud_bounds: vec4f,
     post_params: vec4f,
+    sky_sh: array<vec4f, 9>,
+    sky_atmo_params: vec4f,
 };
 
 struct Light {
@@ -35,6 +37,10 @@ struct Light {
 @group(0) @binding(5) var<storage, read> materials: array<UniversalMaterialGpu>;
 @group(0) @binding(6) var cloud_weather_map: texture_2d<f32>;
 @group(0) @binding(7) var cloud_weather_sampler: sampler;
+// Stage V2.3: physical SkyAtmosphere LUTs (Rgba16Float, rebaked in place on sun moves).
+@group(0) @binding(8) var sky_view_lut: texture_2d<f32>;
+@group(0) @binding(9) var transmittance_lut: texture_2d<f32>;
+@group(0) @binding(10) var sky_lut_sampler: sampler;
 
 @group(1) @binding(0) var albedo_tex: texture_2d<f32>;
 @group(1) @binding(1) var linear_sampler: sampler;
@@ -446,7 +452,84 @@ fn sample_cloud_shadow_transmittance(world_pos_cm: vec3f, sun_dir: vec3f) -> f32
     return mix(1.0, clamp(trans, 0.78, 1.0), sun_fade);
 }
 
+fn effective_sun_intensity(raw_intensity: f32) -> f32 {
+    let r = max(raw_intensity, 0.0);
+    let excess = max(r - 4.0, 0.0);
+    return min(r, 4.0) + excess / (1.0 + excess * 1.10);
+}
+
+// --- Stage V2.3: physical SkyAtmosphere LUT sampling (sun-relative frame) ---
+// The baked `SkyViewLUT`/`TransmittanceLUT` are sun-relative (azimuth enters only
+// here), so rotating the ray/sun into the sun frame (x = sun azimuth, y = cross,
+// z = up) is the only per-pixel transform; the CPU bake runs solely on elevation.
+fn sun_frame_dir(dir: vec3f, sun_dir: vec3f) -> vec3f {
+    var az = vec2f(sun_dir.x, sun_dir.y);
+    let az_len = length(az);
+    az = select(vec2f(1.0, 0.0), az / max(az_len, 1e-4), az_len > 1e-3);
+    return vec3f(dot(dir.xy, az), dot(dir.xy, vec2f(-az.y, az.x)), dir.z);
+}
+
+fn sky_view_lut_uv(dir_local: vec3f) -> vec2f {
+    let sin_lat = clamp(dir_local.z, -1.0, 1.0);
+    let lat = asin(sin_lat);
+    var phi = atan2(dir_local.y, dir_local.x);
+    if (phi > 0.0) { phi -= 2.0 * PI; }
+    let u = phi / (2.0 * PI) + 1.0;
+    let v = select(0.5 + sqrt(max(-sin_lat, 0.0)) * 0.5, sqrt(max(1.0 - sin_lat, 0.0)) * 0.5, lat >= 0.0);
+    return vec2f(u, v);
+}
+
+fn sample_sky_view_lut(dir: vec3f, sun_dir: vec3f) -> vec3f {
+    let uv = sky_view_lut_uv(sun_frame_dir(normalize(dir), sun_dir));
+    return textureSampleLevel(sky_view_lut, sky_lut_sampler, uv, 0.0).rgb;
+}
+
+// Ground-observer transmittance along the sun direction (`u = 1 - sqrt(mu)`,
+// `v` pinned to the ground texel row), mirroring `sky_atmosphere::transmittance_params_to_uv`.
+fn sample_transmittance_lut(sun_dir: vec3f) -> vec3f {
+    let mu = clamp(normalize(sun_dir).z, 0.0, 1.0);
+    let uv = vec2f(1.0 - sqrt(mu), 0.008);
+    return textureSampleLevel(transmittance_lut, sky_lut_sampler, uv, 0.0).rgb;
+}
+
+// Diffuse sky irradiance from the 9-coeff Sky SH (mirrors CPU `eval_sky_sh_irradiance`:
+// orthonormal L2 basis x cosine-lobe weights `[pi, 2pi/3 x3, pi/4 x5]`).
+fn eval_sky_sh_irradiance(n: vec3f, sun_dir: vec3f) -> vec3f {
+    let ln = sun_frame_dir(normalize(n), sun_dir);
+    let x = ln.x;
+    let y = ln.y;
+    let z = ln.z;
+    let wb = array<vec3f, 9>(
+        vec3f(0.28209479) * 3.14159265,
+        vec3f(0.48860251 * z) * 2.0943952,
+        vec3f(0.48860251 * y) * 2.0943952,
+        vec3f(0.48860251 * x) * 2.0943952,
+        vec3f(1.09254843 * x * y) * 0.7853982,
+        vec3f(1.09254843 * y * z) * 0.7853982,
+        vec3f(1.09254843 * z * x) * 0.7853982,
+        vec3f(0.31539157 * (x * x - y * y)) * 0.7853982,
+        vec3f(0.25330339 * (3.0 * z * z - 1.0)) * 0.7853982,
+    );
+    var out = vec3f(0.0);
+    for (var i = 0; i < 9; i++) {
+        out += frame.sky_sh[i].rgb * wb[i];
+    }
+    return out;
+}
+
 fn sky_gradient(ray_dir: vec3f) -> vec3f {
+    // Stage V2.3: physical SkyViewLUT radiance (captured UE5 scale x live luminance
+    // factor) + sun disc attenuated by the TransmittanceLUT. Falls through to the
+    // legacy synthetic gradient only when no bake has filled the uniform yet.
+    if (frame.sky_atmo_params.w >= 0.5) {
+        let sun_dir = normalize(frame.sun_dir_intensity.xyz);
+        let dir = normalize(ray_dir);
+        var col = sample_sky_view_lut(dir, sun_dir) * frame.sky_atmo_params.x;
+        let sun_cos = max(dot(dir, sun_dir), 0.0);
+        let disc = pow(sun_cos, 700.0) * effective_sun_intensity(frame.sun_dir_intensity.w) * frame.sky_atmo_params.z;
+        col += frame.sun_color_exposure.rgb * sample_transmittance_lut(sun_dir) * disc;
+        return col;
+    }
     // Live UE5 USkyAtmosphereComponent + USkyLightComponent zenith/horizon Rayleigh-Mie gradient.
     let sky_gain = clamp(frame.sky_lower_hemi_intensity.w / 1.20, 0.25, 2.5);
     // Stage 3J: luminous tropical robin's-egg cyan-blue zenith matching vanilla Island sky (q1_tl_ref).
@@ -465,23 +548,29 @@ fn sky_gradient(ray_dir: vec3f) -> vec3f {
     return sky;
 }
 
-fn effective_sun_intensity(raw_intensity: f32) -> f32 {
-    let r = max(raw_intensity, 0.0);
-    let excess = max(r - 4.0, 0.0);
-    return min(r, 4.0) + excess / (1.0 + excess * 1.10);
-}
-
 // Stage 3B.1: UE5 SkyAtmosphere Rayleigh sun transmittance. UE5 sun_color is pure white,
 // but the atmosphere warms the direct sun before it lights the world. Anchored so
 // transmittance == vec3(1.0, 0.87, 0.70) at sun elevation z ~= 0.60 (this scene), shifting
 // warmer (bluer channels attenuated harder, lambda^-4) as elevation drops toward sunset.
 fn rayleigh_sun_transmittance(sun_dir: vec3f) -> vec3f {
+    // Stage V2.3: physical TransmittanceLUT along the sun direction.
+    if (frame.sky_atmo_params.w >= 0.5) {
+        return sample_transmittance_lut(sun_dir);
+    }
     let elev = clamp(normalize(sun_dir).z, 0.0, 1.0);
     // Relative airmass: exactly 1.0 at elev = 0.60, capped so the horizon never goes black.
     let airmass = clamp(0.75 / (elev + 0.15), 0.65, 2.75);
     // Per-channel optical depths -ln(1.0), -ln(0.87), -ln(0.70) at unit airmass.
     let trans = exp(-vec3f(0.0, 0.139262, 0.356675) * airmass);
     return trans * vec3f(1.08, 1.00, 0.94);
+}
+
+// Ambient-path sky (IBL specular reflection + aerial fog): the physical dome
+// radiance is several times brighter than the legacy gradient these tuned
+// terms were calibrated against, so cap it to the legacy magnitude — the dome
+// itself (`fs_sky`) keeps the full physical HDR radiance.
+fn sky_gradient_ambient(ray_dir: vec3f) -> vec3f {
+    return min(sky_gradient(ray_dir), vec3f(0.65));
 }
 
 // Computes `(fog_factor, aerial_share)` ONCE per fragment (eliminates the old 3x duplicated
@@ -533,7 +622,7 @@ fn apply_aerial_fog_with_terms(color: vec3f, world_pos: vec3f, terms: vec2f) -> 
     let height_fog_col = base_fog_col
         + frame.sun_color_exposure.rgb * vec3f(0.12, 0.10, 0.08) * (0.30 + sun_inscatter);
     let aerial_sky_col = mix(
-        sky_gradient(vec3f(ray_dir.xy, max(ray_dir.z, 0.08))),
+        sky_gradient_ambient(vec3f(ray_dir.xy, max(ray_dir.z, 0.08))),
         vec3f(0.42, 0.62, 0.72),
         0.28,
     );
@@ -575,7 +664,14 @@ fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic:
     let sky_upper = mix(frame.sky_horizon_fog.rgb, frame.sky_zenith_time.rgb, smoothstep(0.45, 1.0, up)) * sky_scale;
     let lower_hemi = frame.sky_lower_hemi_intensity.rgb * sun_warm * sky_scale;
     // Calibrated hemisphere diffuse irradiance (brighter upper sky + warm beach bounce for 1P hands & canopy).
-    let diff_irrad = mix(lower_hemi * 0.82, sky_upper * 0.56, smoothstep(0.15, 0.85, up));
+    var diff_irrad = mix(lower_hemi * 0.82, sky_upper * 0.56, smoothstep(0.15, 0.85, up));
+    // Stage V2.3: diffuse sky ambient from the 9-coeff Sky SH fit of the baked
+    // SkyViewLUT (any normal, any biome/time-of-day), keeping a small warm
+    // lower-hemisphere sand bounce the SH ground term underweights.
+    if (frame.sky_atmo_params.w >= 0.5) {
+        let sh_irrad = eval_sky_sh_irradiance(n, normalize(frame.sun_dir_intensity.xyz));
+        diff_irrad = max(sh_irrad, vec3f(0.0)) * frame.sky_atmo_params.y + lower_hemi * 0.10;
+    }
 
     let n_dot_v = max(dot(n, v), 0.02);
     let f0 = mix(vec3f(0.04), albedo, metallic);
@@ -586,7 +682,7 @@ fn eval_ibl_ambient(n: vec3f, v: vec3f, albedo: vec3f, roughness: f32, metallic:
     let refl = reflect(-v, n);
     let env_sharp = select(
         mix(lower_hemi * 0.72, frame.sky_horizon_fog.rgb * 0.58 * sky_scale, clamp(refl.z * 3.0 + 1.0, 0.0, 1.0)),
-        sky_gradient(refl),
+        sky_gradient_ambient(refl),
         refl.z >= 0.0
     );
     let env_filtered = mix(env_sharp, diff_irrad * 1.35, roughness * roughness);
@@ -1465,8 +1561,19 @@ fn eval_sky_and_clouds(ray_dir: vec3f) -> vec3f {
             let hg_phase = 0.78 + 0.55 * pow(sun_cos, 5.0) + 0.40 * pow(sun_cos, 24.0);
             let direct_lit = clamp(beer * mix(0.55, 1.32, powder) * hg_phase, 0.0, 1.45);
 
-            let cloud_shadow = vec3f(0.36, 0.43, 0.50);
-            let cloud_lit = vec3f(2.02, 1.96, 1.86) * frame.sun_color_exposure.rgb;
+            // Stage V2.3: sunlit cumulus radiance from the physical sun
+            // transmittance x soft-capped sun intensity; shadowed bellies from
+            // the SkyViewLUT zenith radiance (legacy constants only pre-bake).
+            let cloud_shadow = select(
+                vec3f(0.36, 0.43, 0.50),
+                sample_sky_view_lut(vec3f(0.0, 0.0, 1.0), sun_dir) * frame.sky_atmo_params.x * 1.6 + vec3f(0.10, 0.12, 0.14),
+                frame.sky_atmo_params.w >= 0.5,
+            );
+            let cloud_lit = select(
+                vec3f(2.02, 1.96, 1.86) * frame.sun_color_exposure.rgb,
+                frame.sun_color_exposure.rgb * sample_transmittance_lut(sun_dir) * effective_sun_intensity(frame.sun_dir_intensity.w) * vec3f(0.62),
+                frame.sky_atmo_params.w >= 0.5,
+            );
             let cloud_col = mix(cloud_shadow, cloud_lit, clamp(direct_lit, 0.0, 1.0))
                 + vec3f(0.22, 0.20, 0.16) * max(direct_lit - 1.0, 0.0);
 
@@ -1559,6 +1666,11 @@ fn water_wave_grad(p_m: vec2f, t: f32) -> vec2f {
 @group(2) @binding(4) var post_shadow_map_near: texture_depth_2d;
 @group(2) @binding(6) var post_cloud_weather_map: texture_2d<f32>;
 @group(2) @binding(7) var post_cloud_weather_sampler: sampler;
+// Stage V2.3: same physical SkyAtmosphere LUTs as @group(0) bindings 8/9/10
+// (the frame bind group is bound at @group(2) for the post pipelines).
+@group(2) @binding(8) var post_sky_view_lut: texture_2d<f32>;
+@group(2) @binding(9) var post_transmittance_lut: texture_2d<f32>;
+@group(2) @binding(10) var post_sky_lut_sampler: sampler;
 
 struct PostOut {
     @builtin(position) clip: vec4f,
@@ -1582,7 +1694,30 @@ struct PostOut {
     return out;
 }
 
+fn post_sample_sky_view_lut(dir: vec3f, sun_dir: vec3f) -> vec3f {
+    let uv = sky_view_lut_uv(sun_frame_dir(normalize(dir), sun_dir));
+    return textureSampleLevel(post_sky_view_lut, post_sky_lut_sampler, uv, 0.0).rgb;
+}
+
+fn post_sample_transmittance_lut(sun_dir: vec3f) -> vec3f {
+    let mu = clamp(normalize(sun_dir).z, 0.0, 1.0);
+    let uv = vec2f(1.0 - sqrt(mu), 0.008);
+    return textureSampleLevel(post_transmittance_lut, post_sky_lut_sampler, uv, 0.0).rgb;
+}
+
 fn post_sky_gradient(ray_dir: vec3f) -> vec3f {
+    // Stage V2.3: identical physical LUT sky as `sky_gradient` (water reflections).
+    if (post_frame.sky_atmo_params.w >= 0.5) {
+        let sun_dir = normalize(post_frame.sun_dir_intensity.xyz);
+        let dir = normalize(ray_dir);
+        var col = post_sample_sky_view_lut(dir, sun_dir) * post_frame.sky_atmo_params.x;
+        let sun_cos = max(dot(dir, sun_dir), 0.0);
+        let disc = pow(sun_cos, 700.0) * effective_sun_intensity(post_frame.sun_dir_intensity.w) * post_frame.sky_atmo_params.z;
+        col += post_frame.sun_color_exposure.rgb * post_sample_transmittance_lut(sun_dir) * disc;
+        // Water-reflection path only: cap to the legacy gradient magnitude the
+        // tuned Fresnel/reflection weights were calibrated against.
+        return min(col, vec3f(0.95));
+    }
     let sky_gain = clamp(post_frame.sky_lower_hemi_intensity.w / 1.20, 0.25, 2.5);
     // Stage 3.2: match sky_gradient zenith softening (bright warm-pale, not dark saturated cyan).
     let sky_zenith = mix(post_frame.sky_zenith_time.rgb, post_frame.sky_horizon_fog.rgb, 0.30) * sky_gain * 1.14 + vec3f(0.012, 0.016, 0.008);

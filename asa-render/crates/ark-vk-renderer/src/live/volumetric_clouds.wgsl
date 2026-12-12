@@ -55,6 +55,18 @@ struct VolumetricCloudUniforms {
 @group(0) @binding(5) var cloud_linear_sampler: sampler;
 /// Reversed-Z scene depth buffer (`0.0` = sky, `> 0.0` = occluded geometry).
 @group(0) @binding(6) var scene_depth_tex: texture_depth_2d;
+/// Stage V2.3: physical SkyAtmosphere LUTs (same resident textures the live
+/// renderer binds at frame bindings 8/9; sun transmittance + sky ambient here).
+@group(1) @binding(0) var cloud_sky_view_lut: texture_2d<f32>;
+@group(1) @binding(1) var cloud_transmittance_lut: texture_2d<f32>;
+@group(1) @binding(2) var cloud_sky_lut_sampler: sampler;
+
+/// Base multiplier from captured `SkyViewLUT` radiance to live scene HDR scale,
+/// mirroring `live.wgsl`'s `SKY_LUMINANCE_BASE` (calibrated on the island snapshot).
+const CLOUD_SKY_LUMINANCE_BASE: f32 = 2.3;
+/// Multiple-scattering ambient boost: UE cloud ambient integrates the whole sky,
+/// far brighter than the single zenith-radiance sample.
+const CLOUD_AMBIENT_MS_BOOST: f32 = 2.5;
 
 struct CloudVertOut {
     @builtin(position) clip: vec4f,
@@ -279,6 +291,40 @@ fn effective_cloud_sun_intensity(raw_intensity: f32) -> f32 {
     return min(r, 4.0) + excess / (1.0 + excess * 1.10);
 }
 
+/// Live sky luminance factor for the LUT radiance, derived from the resolved
+/// horizon color carried in the cloud uniforms (its luminance ratio against the
+/// captured LUT horizon mean ~1.13 tracks `sky_intensity`) x sun-intensity ratio.
+fn cloud_sky_luminance() -> f32 {
+    let horizon_lum = dot(cloud.sky_horizon_top_m.rgb, vec3f(0.299, 0.587, 0.114));
+    let sky_rel = clamp(horizon_lum / 1.13, 0.05, 4.0);
+    let sun_rel = clamp(cloud.sun_dir_intensity.w / 4.0, 0.25, 1.75);
+    return CLOUD_SKY_LUMINANCE_BASE * sky_rel * sun_rel;
+}
+
+fn cloud_sun_frame_dir(dir: vec3f, sun_dir: vec3f) -> vec3f {
+    var az = vec2f(sun_dir.x, sun_dir.y);
+    let az_len = length(az);
+    az = select(vec2f(1.0, 0.0), az / max(az_len, 1e-4), az_len > 1e-3);
+    return vec3f(dot(dir.xy, az), dot(dir.xy, vec2f(-az.y, az.x)), dir.z);
+}
+
+fn cloud_sample_sky_view_lut(dir: vec3f, sun_dir: vec3f) -> vec3f {
+    let dl = cloud_sun_frame_dir(normalize(dir), sun_dir);
+    let sin_lat = clamp(dl.z, -1.0, 1.0);
+    let lat = asin(sin_lat);
+    var phi = atan2(dl.y, dl.x);
+    if (phi > 0.0) { phi -= CLOUD_PI * 2.0; }
+    let u = phi / (CLOUD_PI * 2.0) + 1.0;
+    let v = select(0.5 + sqrt(max(-sin_lat, 0.0)) * 0.5, sqrt(max(1.0 - sin_lat, 0.0)) * 0.5, lat >= 0.0);
+    return textureSampleLevel(cloud_sky_view_lut, cloud_sky_lut_sampler, vec2f(u, v), 0.0).rgb;
+}
+
+fn cloud_sample_transmittance_lut(sun_dir: vec3f) -> vec3f {
+    let mu = clamp(normalize(sun_dir).z, 0.0, 1.0);
+    let uv = vec2f(1.0 - sqrt(mu), 0.008);
+    return textureSampleLevel(cloud_transmittance_lut, cloud_sky_lut_sampler, uv, 0.0).rgb;
+}
+
 /// 3-step sun-direction optical-depth march with Beer-Powder multiple-scattering approximation
 /// (3-octave energy-conserving multi-scatter sum calibrated to UE5's luminous tropical `VolumetricCloud` look).
 fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample: CloudSample, jitter: f32) -> vec3f {
@@ -333,7 +379,9 @@ fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample:
     // sunlit cumulus tops at HDR ~0.95-1.55 after phase/powder, with a soft knee so
     // the forward-scatter silver-lining peak rolls off instead of hard-clipping.
     let eff_sun = effective_cloud_sun_intensity(cloud.sun_dir_intensity.w);
-    let sun_col = cloud.sun_color_coverage.rgb * (eff_sun * 2.35);
+    // Stage V2.3: direct sunlight reaching the cloud deck through the physical
+    // TransmittanceLUT (warm attenuation grows toward sunset automatically).
+    let sun_col = cloud.sun_color_coverage.rgb * cloud_sample_transmittance_lut(sun_dir) * (eff_sun * 2.35);
     let direct_raw = sun_col * direct_scatter * powder_mix;
     let direct_lum = direct_raw / (1.0 + direct_raw * 0.14);
 
@@ -341,10 +389,15 @@ fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample:
     // and soft cool blue-gray shadowed bellies (~0.55-0.85 HDR, matching REF cloud_top 189,197,193).
     let h = local_sample.height_frac;
     let bounce = clamp(cloud.cloud_params.w, 0.0, 0.90);
-    let sky_top = mix(cloud.sky_horizon_top_m.rgb, vec3f(1.0, 1.0, 0.98), 0.42)
+    // Stage V2.3: ambient from the physical sky — zenith radiance (multiple-
+    // scattering boosted) up top, horizon radiance at the base, both at the
+    // live luminance scale instead of the old uniform-color mixes.
+    let sky_lum = cloud_sky_luminance();
+    let sky_top = cloud_sample_sky_view_lut(vec3f(0.0, 0.0, 1.0), sun_dir) * sky_lum * CLOUD_AMBIENT_MS_BOOST
         * (0.95 + 0.35 * bounce);
-    let cool_bottom = mix(cloud.sky_zenith_bottom_m.rgb, cloud.sky_horizon_top_m.rgb, 0.48)
-        * vec3f(0.88, 0.94, 1.04) * (0.58 + 0.45 * bounce);
+    let horizon_dir = normalize(vec3f(sun_dir.xy, 0.02));
+    let cool_bottom = cloud_sample_sky_view_lut(horizon_dir, sun_dir) * sky_lum
+        * vec3f(0.88, 0.94, 1.04) * (0.58 + 0.45 * bounce) * 0.55;
     let ambient_tint = mix(cool_bottom, sky_top, smoothstep(0.05, 0.78, h));
     let ambient_ao = mix(0.76, 1.0, smoothstep(0.0, 0.65, h)) * exp(-tau * 0.04);
     let ambient_lum = ambient_tint * (1.10 * ambient_ao);
@@ -354,14 +407,9 @@ fn march_sun_light(p_rel_m: vec3f, sun_dir: vec3f, cos_theta: f32, local_sample:
 
 /// Evaluates tropical Rayleigh/Mie horizon haze color for depth-gated aerial perspective blending.
 fn eval_cloud_aerial_sky(rd: vec3f, sun_dir: vec3f) -> vec3f {
-    let elev = clamp(rd.z, 0.0, 1.0);
-    let sun_cos = max(dot(rd, sun_dir), 0.0);
-    let sky_mid = mix(cloud.sky_horizon_top_m.rgb, cloud.sky_zenith_bottom_m.rgb, 0.45);
-    var sky = mix(cloud.sky_horizon_top_m.rgb, sky_mid, smoothstep(0.0, 0.24, elev));
-    sky = mix(sky, cloud.sky_zenith_bottom_m.rgb, smoothstep(0.18, 0.80, elev));
-    let horizon_glow = pow(1.0 - elev, 4.0) * 0.22;
-    sky += cloud.sun_color_coverage.rgb * (horizon_glow * (0.45 + 0.55 * pow(sun_cos, 3.0)));
-    return sky;
+    // Stage V2.3: physical SkyViewLUT radiance at the view ray (horizon haze,
+    // forward-scatter glow and sun-side brightening all come from the bake).
+    return cloud_sample_sky_view_lut(rd, sun_dir) * cloud_sky_luminance();
 }
 
 /// Fast reusable volumetric cloud shadow transmittance for Pass 2 terrain, water, and foliage!

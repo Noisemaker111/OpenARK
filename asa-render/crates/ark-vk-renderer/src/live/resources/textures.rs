@@ -127,6 +127,211 @@ fn create_1x1_texture(
     (tex, view)
 }
 
+/// Stage V2.3: persistent physical `SkyAtmosphere` LUT textures (the exact
+/// `TransmittanceLUT 256x64` + `SkyViewLUT 192x104` pair, `Rgba16Float`, ~190 KB
+/// total) shared by the frame bind group (bindings 8/9) and the volumetric-cloud
+/// bind group. Texture objects/views never change after creation — a sun-move
+/// rebake only rewrites texel contents via `queue.write_texture`, so no bind
+/// group is ever recreated and steady-state cost is exactly zero.
+pub(in crate::live) struct SkyAtmosphereGpuResources {
+    pub(in crate::live) _sky_view_tex: wgpu::Texture,
+    pub(in crate::live) sky_view_view: wgpu::TextureView,
+    pub(in crate::live) _transmittance_tex: wgpu::Texture,
+    pub(in crate::live) transmittance_view: wgpu::TextureView,
+    pub(in crate::live) sampler: wgpu::Sampler,
+}
+
+/// Round-to-nearest-even f32 -> f16 bits (LUT values are finite and modest).
+fn f32_to_f16_bits(v: f32) -> u16 {
+    if !v.is_finite() {
+        return 0;
+    }
+    let bits = v.to_bits();
+    let sign = ((bits >> 16) & 0x8000) as u16;
+    let exp = ((bits >> 23) & 0xff) as i32 - 112;
+    let mant = bits & 0x7f_ffff;
+    if exp >= 31 {
+        sign | 0x7c00
+    } else if exp <= 0 {
+        if exp < -10 {
+            sign
+        } else {
+            let m = mant | 0x80_0000;
+            let shift = 14 - exp;
+            let mut half = m >> shift;
+            let rem = m & ((1u32 << shift) - 1);
+            let halfway = 1u32 << (shift - 1);
+            if rem > halfway || (rem == halfway && half & 1 == 1) {
+                half += 1;
+            }
+            sign | half as u16
+        }
+    } else {
+        let mut half = sign | ((exp as u16) << 10) | ((mant >> 13) as u16);
+        let rem = mant & 0x1fff;
+        if rem > 0x1000 || (rem == 0x1000 && half & 1 == 1) {
+            half += 1;
+        }
+        half
+    }
+}
+
+fn lut_to_rgba16_bytes(lut: &crate::sky_atmosphere::LutImage) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(lut.data.len() * 8);
+    for px in &lut.data {
+        for c in 0..3 {
+            bytes.extend_from_slice(&f32_to_f16_bits(px[c].max(0.0)).to_le_bytes());
+        }
+        bytes.extend_from_slice(&f32_to_f16_bits(1.0).to_le_bytes());
+    }
+    bytes
+}
+
+fn create_sky_lut_texture(
+    device: &wgpu::Device,
+    label: &str,
+    width: u32,
+    height: u32,
+) -> Result<wgpu::Texture, String> {
+    try_create_texture(
+        device,
+        &wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width,
+                height,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        },
+    )
+}
+
+impl SkyAtmosphereGpuResources {
+    /// Allocates both LUT textures and uploads the bake for `params`
+    /// (transmittance + multi-scattering + sky-view + 9-coeff Sky SH).
+    pub(in crate::live) fn create_and_upload(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        params: &crate::sky_atmosphere::SkyAtmosphereParams,
+    ) -> Result<(Self, crate::sky_atmosphere::SkySh), String> {
+        use crate::sky_atmosphere::{SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH, TRANSMITTANCE_HEIGHT, TRANSMITTANCE_WIDTH};
+        let sky_view_tex = create_sky_lut_texture(
+            device,
+            "sky atmosphere SkyViewLUT 192x104",
+            SKY_VIEW_WIDTH as u32,
+            SKY_VIEW_HEIGHT as u32,
+        )?;
+        let transmittance_tex = create_sky_lut_texture(
+            device,
+            "sky atmosphere TransmittanceLUT 256x64",
+            TRANSMITTANCE_WIDTH as u32,
+            TRANSMITTANCE_HEIGHT as u32,
+        )?;
+        // Azimuth wraps (u seam sits on the sun azimuth where both edges agree);
+        // elevation clamps to the zenith/nadir rows.
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sky atmosphere LUT sampler"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::ClampToEdge,
+            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
+            ..Default::default()
+        });
+        let res = Self {
+            sky_view_view: sky_view_tex.create_view(&Default::default()),
+            transmittance_view: transmittance_tex.create_view(&Default::default()),
+            _sky_view_tex: sky_view_tex,
+            _transmittance_tex: transmittance_tex,
+            sampler,
+        };
+        let sh = res.upload_bake(queue, params);
+        Ok((res, sh))
+    }
+
+    /// Regenerates all LUTs for `params` on CPU and rewrites the resident
+    /// textures in place; returns the freshly fitted 9-coeff Sky SH.
+    pub(in crate::live) fn upload_bake(
+        &self,
+        queue: &wgpu::Queue,
+        params: &crate::sky_atmosphere::SkyAtmosphereParams,
+    ) -> crate::sky_atmosphere::SkySh {
+        use crate::sky_atmosphere::{
+            generate_multi_scattering_lut, generate_sky_view_lut, generate_transmittance_lut, sky_sh_from_lut,
+            SKY_VIEW_HEIGHT, SKY_VIEW_WIDTH, TRANSMITTANCE_HEIGHT, TRANSMITTANCE_WIDTH,
+        };
+        let transmittance = generate_transmittance_lut(params);
+        let ms = generate_multi_scattering_lut(params);
+        let sky_view = generate_sky_view_lut(params, &ms);
+        queue.write_texture(
+            self._transmittance_tex.as_image_copy(),
+            &lut_to_rgba16_bytes(&transmittance),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(TRANSMITTANCE_WIDTH as u32 * 8),
+                rows_per_image: Some(TRANSMITTANCE_HEIGHT as u32),
+            },
+            wgpu::Extent3d {
+                width: TRANSMITTANCE_WIDTH as u32,
+                height: TRANSMITTANCE_HEIGHT as u32,
+                depth_or_array_layers: 1,
+            },
+        );
+        queue.write_texture(
+            self._sky_view_tex.as_image_copy(),
+            &lut_to_rgba16_bytes(&sky_view),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(SKY_VIEW_WIDTH as u32 * 8),
+                rows_per_image: Some(SKY_VIEW_HEIGHT as u32),
+            },
+            wgpu::Extent3d {
+                width: SKY_VIEW_WIDTH as u32,
+                height: SKY_VIEW_HEIGHT as u32,
+                depth_or_array_layers: 1,
+            },
+        );
+        sky_sh_from_lut(&sky_view)
+    }
+}
+
+impl LiveBackend {
+    /// Stage V2.3 dirty check: rebakes the physical `SkyAtmosphere` LUTs only
+    /// when the sun elevation (dot-equivalent of `< 0.9999`, ~0.8°) or atmosphere
+    /// parameters changed since the cached bake — steady-state frames pay one
+    /// `asin` + struct compare and zero GPU work. Returns the cached/fresh Sky SH.
+    pub(in crate::live) fn ensure_sky_atmosphere(
+        &mut self,
+        sun_dir: [f32; 3],
+        resolved: &super::super::ResolvedFrameParams,
+    ) -> crate::sky_atmosphere::SkySh {
+        let desired = crate::sky_atmosphere::SkyAtmosphereParams::from_live_sun(
+            sun_dir,
+            resolved.sun_intensity,
+            resolved.sun_color_rgb,
+            resolved.sky_intensity,
+        );
+        let dirty = self.sky_atmo_cache.is_none_or(|c| c.needs_regenerate(&desired));
+        if dirty {
+            let sh = self.sky_atmo.upload_bake(&self.queue, &desired);
+            self.sky_atmo_cache = Some(desired);
+            self.sky_sh_cache = sh;
+            eprintln!(
+                "[sky-atmosphere] rebaked LUTs sun_elevation_deg={:.2} sun_intensity={:.3} sky_intensity={:.3}",
+                desired.sun_elevation_deg, resolved.sun_intensity, resolved.sky_intensity
+            );
+        }
+        self.sky_sh_cache
+    }
+}
+
 pub(in crate::live) fn create_fallback_pbr_resources(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -309,6 +514,9 @@ impl LiveBackend {
                     &self.material_buffer,
                     &self.cloud_gpu.weather_view,
                     &self.cloud_gpu.linear_repeat_sampler,
+                    &self.sky_atmo.sky_view_view,
+                    &self.sky_atmo.transmittance_view,
+                    &self.sky_atmo.sampler,
                 );
             }
         }

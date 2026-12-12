@@ -16,12 +16,12 @@ use ash::vk;
 use super::clouds::VolumetricCloudUniforms;
 use super::resources::{interop_format_needs_srgb_encode, CachedGpuMesh, SHADOW_MAP_SIZE};
 use super::{
-    build_live_frame_uniform, build_sun_ortho_zup, half_res_cloud_extent, normalize3, pass2_split_ms_from_timestamps,
-    pass_gpu_ms_from_timestamps, shadow_instance_culled, total_gpu_ms_from_timestamps, LiveBackend, LiveFramePacket,
-    LiveFrameParams, LiveImage, LiveInteropFrameResult, LiveMeshDraw, ResolvedFrameParams, TIMESTAMP_QUERY_COUNT,
-    TIMESTAMP_READBACK_BYTES, TS_CLOUDS_BEGIN, TS_CLOUDS_END, TS_OPAQUE_SHADE_BEGIN, TS_OPAQUE_SHADE_END,
-    TS_POST_BEGIN, TS_POST_END, TS_SHADOW_BEGIN, TS_SHADOW_END, TS_SKY_BEGIN, TS_SKY_END, TS_WATER_BEGIN, TS_WATER_END,
-    TS_Z_PREPASS_BEGIN, TS_Z_PREPASS_END,
+    build_live_frame_uniform, build_sun_ortho_zup, fill_sky_atmosphere, half_res_cloud_extent, normalize3,
+    pass2_split_ms_from_timestamps, pass_gpu_ms_from_timestamps, shadow_instance_culled, sky_atmo_factors,
+    total_gpu_ms_from_timestamps, LiveBackend, LiveFramePacket, LiveFrameParams, LiveImage, LiveInteropFrameResult,
+    LiveMeshDraw, ResolvedFrameParams, TIMESTAMP_QUERY_COUNT, TIMESTAMP_READBACK_BYTES, TS_CLOUDS_BEGIN, TS_CLOUDS_END,
+    TS_OPAQUE_SHADE_BEGIN, TS_OPAQUE_SHADE_END, TS_POST_BEGIN, TS_POST_END, TS_SHADOW_BEGIN, TS_SHADOW_END,
+    TS_SKY_BEGIN, TS_SKY_END, TS_WATER_BEGIN, TS_WATER_END, TS_Z_PREPASS_BEGIN, TS_Z_PREPASS_END,
 };
 
 /// Stable pipeline-variant ids for [`DrawStateCache`] within a single render pass.

@@ -200,8 +200,15 @@ impl LiveFrameParams {
     }
 }
 
-/// GPU frame uniform shared by shadow, PBR, terrain, sky, water, and post passes (416 bytes, 16B aligned).
+/// GPU frame uniform shared by shadow, PBR, terrain, sky, water, and post passes (576 bytes, 16B aligned).
 /// Byte-for-byte matched to WGSL `struct FrameUniform` in `live.wgsl` (verified offline via `naga`).
+///
+/// Stage V2.3 tail (`sky_sh` + `sky_atmo_params`, appended after `post_params`):
+/// the 9-coefficient Sky SH irradiance fit of the baked `SkyViewLUT` (sun-local
+/// frame: x = sun azimuth, y = cross, z = up) plus `[sky_luminance, sh_scale,
+/// sun_disc_scale, lut_valid]`. When `lut_valid < 0.5` (zero-filled by
+/// [`build_live_frame_uniform`]) the shaders fall back to the legacy synthetic
+/// sky gradient / analytic sun transmittance / hemisphere ambient.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct LiveFrameUniform {
@@ -229,6 +236,10 @@ pub struct LiveFrameUniform {
     pub fog_start_cloud_bounds: [f32; 4],
     /// `[exposure_ev100, bloom_intensity, ao_intensity, fog_origin_rel_z]`.
     pub post_params: [f32; 4],
+    /// 9 Sky SH coefficients (RGB each, sun-local frame; `.w` unused padding).
+    pub sky_sh: [[f32; 4]; 9],
+    /// `[sky_luminance_factor, sh_irradiance_scale, sun_disc_scale, lut_valid (0/1)]`.
+    pub sky_atmo_params: [f32; 4],
 }
 
 #[inline]
@@ -333,7 +344,54 @@ pub fn build_live_frame_uniform(
                 0.0
             },
         ],
+        // Zero-filled: `sky_atmo_params.w = 0` selects the shader legacy fallback
+        // until the backend fills the baked Sky SH via `fill_sky_atmosphere`.
+        sky_sh: [[0.0; 4]; 9],
+        sky_atmo_params: [0.0; 4],
     }
+}
+
+/// Base multiplier converting captured-UE5-scale `SkyViewLUT` radiance (baked at
+/// `sun_irradiance = 1.0`, mean RGB ~[0.15, 0.22, 0.33]) into the live scene HDR
+/// scale (captured `scene_color_hdr` clear-sky radiance ~[0.55, 1.15, 1.39] at
+/// 20–35° elevation). Calibrated on `island-snapshot.arkvksp2` (sun elev 35.1°).
+pub(crate) const SKY_LUMINANCE_BASE: f32 = 2.3;
+/// Scale applied to the raw SH irradiance (`sum c_k Y_k A_k`, up-normal value
+/// ~[0.44, 0.77, 1.31] for the island bake) to land diffuse sky irradiance on the
+/// same magnitude the legacy hemisphere ambient used (~[0.28, 0.39, 0.40]).
+pub(crate) const SKY_SH_SCALE_BASE: f32 = 0.25;
+/// Sun-disc radiance scale (multiplied in-shader by transmittance, sun color and
+/// the soft-capped effective sun intensity).
+pub(crate) const SKY_SUN_DISC_SCALE: f32 = 1.5;
+
+/// Derives `[sky_luminance_factor, sh_irradiance_scale, sun_disc_scale]` from the
+/// sanitized live parameters: sky luminance tracks SkyLight intensity and the
+/// directional sun intensity (relative to the `4.0` calibration point), the SH
+/// scale tracks SkyLight intensity only.
+#[must_use]
+pub fn sky_atmo_factors(resolved: &ResolvedFrameParams) -> [f32; 3] {
+    let sky_rel = (resolved.sky_intensity / LiveFrameParams::DEFAULT_SKY_INTENSITY).clamp(0.05, 8.0);
+    let sun_rel = (resolved.sun_intensity / LiveFrameParams::DEFAULT_SUN_INTENSITY).clamp(0.25, 1.75);
+    [
+        SKY_LUMINANCE_BASE * sky_rel * sun_rel,
+        SKY_SH_SCALE_BASE * sky_rel,
+        SKY_SUN_DISC_SCALE,
+    ]
+}
+
+/// Fills the Stage V2.3 Sky SH + atmosphere factors into a built [`LiveFrameUniform`]
+/// (sanitizing every value so the E008 no-non-finite invariant holds).
+pub fn fill_sky_atmosphere(uniform: &mut LiveFrameUniform, sh: &crate::sky_atmosphere::SkySh, factors: [f32; 3]) {
+    let clean = |v: f32, max: f32| if v.is_finite() { v.clamp(-max, max) } else { 0.0 };
+    for (dst, coeff) in uniform.sky_sh.iter_mut().zip(sh.iter()) {
+        *dst = [clean(coeff[0], 64.0), clean(coeff[1], 64.0), clean(coeff[2], 64.0), 0.0];
+    }
+    uniform.sky_atmo_params = [
+        clean(factors[0], 64.0).max(0.0),
+        clean(factors[1], 64.0).max(0.0),
+        clean(factors[2], 64.0).max(0.0),
+        1.0,
+    ];
 }
 
 /// Conservative distance-based shadow culling predicate for one static instance (camera-relative
